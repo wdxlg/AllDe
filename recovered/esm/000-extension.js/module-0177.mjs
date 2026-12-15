@@ -2874,7 +2874,9 @@ function ocLiveTurnSnapshot(live) {
 // 结束后约 4 秒再强制读一次作为最终值；提供商在响应里直接回报的 usage.cost / credits 优先。读不到真实数就不显示。
 // 同一账号同时有别的对话在跑：余额 / 号池 / 额度差会把那一轮也算进去，所以标「≈」并在悬停里说明（响应回报的花费是逐轮的，不受影响）。
 const ocTurnCosts = /* @__PURE__ */ new Map();
-const OC_COST_AG_RETRY_MS = 71e3; // allde-quota-patch-20261215: 第一次最终读数（结束后约 4 秒）之后再等 71 秒 ≈ 结束后 75 秒：覆盖 v1974 的 60 秒节流补刷 + agy 耗时
+// allde-ag-real-quota-20261216: 反重力额度读数还没刷新时分几次重读（结束后约 4 → 15 → 30 → 55 → 100 → 160 秒），刷新到了就定稿；
+//   间隔都 ≥ 11 秒（模块 0161 同一账号 10 秒内只强制读一次）。覆盖模型助手每轮结束后 agy usage 刷新（含 60 秒节流补刷）与 agy 本身耗时。
+const OC_COST_AG_RETRY_STEPS = [11e3, 15e3, 25e3, 45e3, 60e3];
 const ocCostActive = /* @__PURE__ */ new Map();
 const OC_TURN_COST_STATE_KEY = "allde.turnCost.v1";
 let ocTurnCostContext;
@@ -2993,13 +2995,13 @@ function ocCostFinish(key, stats) {
   const finalRead = () => {
     Promise.resolve(probe(entry.runtime, { force: true })).catch(() => null).then((snap) => { if (snap) entry.now = snap; }).finally(() => {
       let wait = false;
-      try { wait = !entry.retried && !!entry.base && !!entry.now && costAwaitsQuotaRefresh(entry.base, entry.now, { startedAt: entry.startedAt }); } catch { wait = false; }
+      const step = entry.agRetries || 0;
+      try { wait = step < OC_COST_AG_RETRY_STEPS.length && !!entry.base && !!entry.now && costAwaitsQuotaRefresh(entry.base, entry.now, { startedAt: entry.startedAt }); } catch { wait = false; }
       if (!wait || !entry.runtime) return persist();
+      entry.agRetries = step + 1;
       entry.retried = true;
       entry.longWait = true;
-      const t2 = setTimeout(() => {
-        Promise.resolve(probe(entry.runtime, { force: true })).catch(() => null).then((snap) => { if (snap) entry.now = snap; }).finally(persist);
-      }, OC_COST_AG_RETRY_MS);
+      const t2 = setTimeout(finalRead, OC_COST_AG_RETRY_STEPS[step]);
       try { t2.unref?.(); } catch {}
     });
   };

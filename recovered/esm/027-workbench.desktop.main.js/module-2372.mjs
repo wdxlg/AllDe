@@ -931,9 +931,9 @@ function allDeRenderTurnCost(container3, usage, hoverService, opts) {
   if (!requestId || typeof opts?.fetch !== "function" || !usage.costTracked || cached?.final) return;
   // 完成时写进回复的是当时的读数；最终余额读数（约完成后 4 秒）由扩展端 allde.turnCost 给，读到定稿就缓存，不再查
   let tries = 0;
-  let longWait = false; // allde-quota-patch-20261215: 扩展端在等反重力额度刷新（结束后约 75 秒定稿）时多等一会儿
+  let longWait = false; // allde-quota-patch-20261215: 扩展端在等反重力额度刷新时多等一会儿（allde-ag-real-quota-20261216: 最长约结束后 160 秒定稿）
   const poll = () => {
-    if (tries++ > (longWait ? 40 : 10)) return;
+    if (tries++ > (longWait ? 60 : 10)) return;
     Promise.resolve(opts.fetch(requestId)).then((res) => {
       if (!res || typeof res !== "object") return;
       longWait = !!res.longWait;
@@ -967,6 +967,10 @@ function renderAllDeTurnUsage(container3, usage, hoverRef, hoverService, costOpt
       if (container3.childElementCount > 0) append(container3, $55("span.chat-response-details-separator", { "aria-hidden": "true" }, "\u2022"));
       append(container3, $55("span.allde-usage-meta", void 0, formatAllDeDuration(ms)));
       container3.classList.remove("hidden");
+    }
+    // allde-ag-real-quota-20261216: 上游没回报 token（如反重力）也显示真实额度消耗（本轮前后该号额度差，扩展端读到才有）；读不到就不显示，不估算 token
+    if (!usage.duty && (usage.costTracked || allDeHasCost(usage.cost))) {
+      try { allDeRenderTurnCost(container3, usage, hoverService, costOpts); container3.classList.remove("hidden"); } catch {}
     }
     return;
   }

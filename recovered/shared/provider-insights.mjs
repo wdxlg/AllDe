@@ -754,7 +754,7 @@ function readArenaAccountPools(tpDir, dataRoot) {
       id: "antigravity", kind: "antigravity", type: agFams.length ? "meter" : "count", label: "反重力账号池", unit: agFams.length ? "族有额度" : "号",
       isFreePool: true,
       remain: agFams.length ? famOk : ready, used: agFams.length ? agFams.length - famOk : 0, total: agFams.length || Number(agSum.accounts) || 0,
-      ratio: agFams.length ? (agFams.reduce((s, f) => s + (Number(f.avgPercent) || 0), 0) / agFams.length) / 100 : (ready ? 1 : 0),
+      ratio: agFams.length ? (agFams.reduce((s, f) => s + (Number(f.avgPercent) || 0), 0) / agFams.length) / 100 : null, // allde-ag-real-quota-20261216: 没有额度族数据时不给比例（原来按「有可用号」写 100%）
       accounts: Number(agSum.accounts) || 0, healthyAccounts: ready,
       features: agFams.map((f) => ({ key: f.family, label: f.label || f.family, value: `${f.avgPercent}% · ${f.withQuota}/${f.accounts}` })),
       badge: [`${ready}/${agSum.accounts} 号可用`, nextReset ? `${quotaFmtTime(nextReset * 1000)} 重置` : "", stale].filter(Boolean).join(" · "),
@@ -771,7 +771,7 @@ function readArenaAccountPools(tpDir, dataRoot) {
       remain: agList.length,
       used: 0,
       total: agList.length,
-      ratio: 1,
+      ratio: null, // allde-ag-real-quota-20261216: 只有同步模型、没有任何额度数据，不再写 100%
       accounts: agList.length,
       healthyAccounts: agList.length,
       badge: `${agList.length} 个模型已同步`
@@ -1178,12 +1178,27 @@ function arenaGeminiWebModel(model) {
   if (!s) return false;
   return /^(gemini\s*[：:]|gemini-web\/)/i.test(s) || detectArenaModelPrefixKind(s) === "gemini";
 }
+// allde-ag-real-quota-20261216: 该号该模型族分组里 agy usage 真实给出的窗口行（Known=false / 非数值的窗口不显示）。
+//   过了重置时间、还没重新读取的窗口按已重置（100%）显示，并在副行注明「已过重置时间，待刷新」。
+function agBucketRows(m, clean, fam) {
+  const rows = [];
+  const grp = m && clean ? agFamilyGroup(m, clean, fam) : null;
+  if (!grp) return rows;
+  for (const b of grp.buckets) {
+    if (!b.known || !Number.isFinite(b.frac)) continue;
+    const raw = Math.round(Math.max(0, Math.min(1, b.frac)) * 100);
+    const rolled = arenaRollPct(raw, b.resetAt);
+    const r = quotaClamp01(rolled.pct / 100);
+    const wasRolled = rolled.pct !== raw;
+    rows.push({ label: agWindowLabel(b.win), value: `剩余 ${quotaPct(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: wasRolled ? "已过重置时间，待刷新" : rolled.resetAt && rolled.pct < 100 ? `${quotaFmtTime(rolled.resetAt)} 重置` : "" });
+  }
+  return rows;
+}
 // AntigravityRuntime.SelectCandidateAccountsLocked(api: true)：启用 + 未要求安全验证 + API 开 + 该模型族未限额 + 额度快照未用完；
 //   排序：agy 未登录的放后 → 该模型剩余多的优先 → 最久没用的优先；同一对话 30 分钟粘在上次的号（网关追踪最近一次「选中」对上就用它）。
 function agServingView(set, ctx) {
   const clean = agCleanModel(ctx.model);
   const fam = agQuotaFamily(clean);
-  const famLabel = AG_FAMILY_LABEL[fam] || "Gemini";
   const list = set.members.map((m) => {
     const q = clean ? agModelQuota(m, clean) : null;
     const lim = m.limits[fam] || null;
@@ -1197,31 +1212,23 @@ function agServingView(set, ctx) {
   const eligible = list.filter((x) => x.eligible).sort((a, b) =>
     ((a.m.agy === false ? 1 : 0) - (b.m.agy === false ? 1 : 0)) || ((b.q ? b.q.pct : 50) - (a.q ? a.q.pct : 50)) || ((a.m.lastUsedAt || 0) - (b.m.lastUsedAt || 0)));
   const status = (x) => [x.m.disabled ? "已停用" : "", x.m.blocked ? "需安全验证" : "", !x.m.disabled && !x.m.apiOn ? "API 关" : "", x.lim && !x.exhausted ? quotaRateText(x.lim.until) : "", x.m.agy === false ? "agy 未登录" : ""].filter(Boolean).join(" · ");
+  // allde-ag-real-quota-20261216: 账号行只写 agy usage 真实给出的窗口（5 小时 / 每周…），不再写「Gemini xx%」——
+  //   那个数是模型助手按分组窗口取最小值推出来的模型级百分比（AntigravityRuntime.QuotaForModel），不是上游单独给的额度项
   const shortRow = (x) => {
-    const r = x.q ? quotaClamp01(x.q.pct / 100) : null;
     if (x.exhausted) return quotaExhaustedRow(x.m.name, x.exUntil, x.exKnown, status(x));
-    return { label: x.m.name, value: x.q ? `${famLabel} ${quotaPct(r)}` : "—", ratio: r, tone: x.eligible ? (r !== null ? quotaToneByRatio(r) : "") : "err", sub: [x.q && x.q.resetAt && x.q.pct < 100 ? `${quotaFmtTime(x.q.resetAt)} 重置` : "", status(x)].filter(Boolean).join(" · ") };
+    const br = agBucketRows(x.m, clean, fam);
+    const w = worstRow(br) || br[0] || null;
+    const r = w ? w.ratio : null;
+    return { label: x.m.name, value: br.length ? br.map((b) => `${b.label} ${quotaPct(b.ratio)}`).join(" · ") : "—", ratio: r, tone: x.eligible ? (r !== null ? quotaToneByRatio(r) : "") : "err", sub: [w && w.sub ? w.sub : "", status(x)].filter(Boolean).join(" · ") };
   };
   if (!eligible.length) return arenaNoneView("反重力", list.slice(0, 6).map(shortRow));
   const lp = ctx.lastPick;
   let pick = lp && lp.name && Number(lp.at) > Date.now() - 30 * 60e3 ? eligible.find((x) => x.m.name === lp.name) : null;
   if (!pick) pick = eligible[0];
-  const rows = [];
-  if (pick.q) {
-    const r = quotaClamp01(pick.q.pct / 100);
-    rows.push({ label: famLabel, value: `剩余 ${quotaPct(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: [pick.q.resetAt && pick.q.pct < 100 ? `${quotaFmtTime(pick.q.resetAt)} 重置` : "", pick.m.agy === false ? "agy 未登录" : ""].filter(Boolean).join(" · ") });
-  }
-  // 该模型族所在分组的用量窗口（每周 / 5 小时…）
-  const grp = agFamilyGroup(pick.m, clean, fam);
-  if (grp) {
-    for (const b of grp.buckets) {
-      if (!b.known || !Number.isFinite(b.frac)) continue;
-      const rolled = arenaRollPct(Math.round(Math.max(0, Math.min(1, b.frac)) * 100), b.resetAt);
-      const r = quotaClamp01(rolled.pct / 100);
-      const wl = agWindowLabel(b.win);
-      rows.push({ label: wl, value: `剩余 ${quotaPct(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: rolled.resetAt && rolled.pct < 100 ? `${quotaFmtTime(rolled.resetAt)} 重置` : "" });
-    }
-  }
+  // allde-ag-real-quota-20261216: 只显示该模型族所在分组里 agy usage 真实给出剩余比例的窗口（每周 / 5 小时…）；
+  //   原来第一行「Gemini 剩余 x%」是模型助手由这些窗口取最小值推出的模型级百分比（不是上游单独的额度项），去掉。没读到任何窗口就不显示。
+  const rows = agBucketRows(pick.m, clean, fam);
+  if (rows.length && pick.m.agy === false) rows[rows.length - 1].sub = [rows[rows.length - 1].sub, "agy 未登录"].filter(Boolean).join(" · ");
   if (!rows.length) return null; // 该账号没有这个模型的额度数据
   const worst = worstRow(rows) || rows[0];
   return { kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio), title: `反重力 · ${pick.m.name}`, rows, account: { name: pick.m.name, plan: pick.m.tier } };
@@ -3232,7 +3239,9 @@ function agDiffCost(base, now, opts = {}) {
   if (bAcct && bAcct.lastUsedAt > bAcct.quotaAt + 2e3) return unknown("开始时该号的额度读数还没刷新（上一轮的用量还没计入），无法求差", who);
   const refreshed = acct.quotaAt > 0 && acct.quotaAt >= acct.lastUsedAt && acct.quotaAt > (bAcct ? bAcct.quotaAt : 0) && acct.quotaAt >= startedAt;
   if (!refreshed) return unknown("本轮结束后该号的额度读数还没刷新", who);
-  const comparable = (b, m) => !b.resetAt || !m.resetAt || Math.abs(b.resetAt - m.resetAt) <= 3 * 60e3;
+  // allde-ag-real-quota-20261216: 开始时窗口还没用过（已用 0%）也可比——未使用的窗口重置时间随读取时间滚动 / 首次使用时才定下，
+  //   这时结束读数的已用百分比全部来自本轮（同号别的使用见悬停说明）
+  const comparable = (b, m) => !b.resetAt || !m.resetAt || Math.abs(b.resetAt - m.resetAt) <= 3 * 60e3 || b.value <= 0.005;
   const pairs = nowM.map((m) => [baseM.find((b) => b.id === m.id), m]).filter(([b]) => b);
   if (!pairs.length) return unknown("开始与结束的窗口对不上", who);
   const rows = [...who, ...pairs.map(([b, m]) => [m.label, comparable(b, m) ? `已用 ${costFmtPct(b.value)} → ${costFmtPct(m.value)}` : `已重置（${costFmtPct(b.value)} → ${costFmtPct(m.value)}，不可比）`, m.resetAt > Date.now() ? `${quotaFmtTime(m.resetAt)} 重置` : ""])];
@@ -3240,8 +3249,10 @@ function agDiffCost(base, now, opts = {}) {
   if (!moved.length) return unknown("刷新后读数没有变化", rows.slice(1));
   const [b, m] = moved[0];
   const d = m.value - b.value;
-  const txt = Math.round(d * 10) / 10 > 0 ? costFmtPct(d) : "<0.1%";
-  return { resolved: true, view: { kind: "pct", text: `${txt} 额度`, title: "实际额度消耗", provider, source: m.source, window: m.label, rows, metric: m.id, shared: true } };
+  // allde-ag-real-quota-20261216: agy usage 的剩余比例精度到万分之一，单轮常见 0.01%–0.1%，小于 0.1% 时保留两位小数
+  const txt = d >= 0.095 ? costFmtPct(d) : Math.round(d * 100) / 100 > 0 ? `${Math.round(d * 100) / 100}%` : "<0.01%";
+  // allde-ag-real-quota-20261216: 显示为「额度 -x%（5 小时）」：取有变化的最短窗口，其它窗口在悬停行里
+  return { resolved: true, view: { kind: "pct", text: `额度 -${txt}（${agWindowLabel(m.win)}）`, title: "实际额度消耗", provider, source: m.source, window: m.label, rows, metric: m.id, shared: true } };
 }
 // allde-quota-patch-20261215: 本轮消耗还在等反重力额度刷新（模型助手 v1974 每轮结束后刷新 agy usage，同一号 60 秒节流、窗口末尾补刷）
 function costAwaitsQuotaRefresh(base, now, opts = {}) {
@@ -3322,7 +3333,8 @@ function diffCostMetrics(base, now, opts = {}) {
   if (now.ag || base.ag) {
     if (!now.ag) return null;
     const r = agDiffCost(base, now, opts);
-    return r.resolved || opts.final ? r.view : null;
+    // allde-ag-real-quota-20261216: 读不到 / 没刷新 / 读数没变都不显示（原来最后一次读取显示「额度消耗未知」）
+    return r.resolved ? r.view : null;
   }
   const startedAt = Number(opts.startedAt) || 0;
   const pairs = [];

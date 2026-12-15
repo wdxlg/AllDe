@@ -1,4 +1,4 @@
-// allde-quota-patch-20261215: 离线回归——Gemini 网页版不显示额度 / 本轮消耗；反重力按「[反重力] 选中」的号求 5 小时 / 每周窗口差；读数没刷新时显示未知；GPT / Codex 不受影响。
+// allde-quota-patch-20261215 / allde-ag-real-quota-20261216: 离线回归——Gemini 网页版不显示额度 / 本轮消耗；反重力按「[反重力] 选中」的号求 5 小时 / 每周窗口差；读数没刷新时显示未知；GPT / Codex 不受影响。
 // 用法：node --test scripts/test-ag-quota-cost.mjs（只用构造的数据，不读本机文件、不调接口）
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -59,6 +59,29 @@ test("反重力额度指示照常显示 5 小时 / 每周，按「[反重力] �
   const labels = v.rows.map((r) => r.label);
   assert.ok(labels.includes("5 小时") && labels.includes("每周"), labels.join(","));
   assert.equal(v.rows.find((r) => r.label === "5 小时").value, "剩余 80%");
+  // allde-ag-real-quota-20261216: 不再有「Gemini 剩余 x%」这一行（模型助手推出来的模型级百分比，不是上游单独的额度项）
+  assert.ok(!labels.includes("Gemini"), labels.join(","));
+  assert.deepEqual(labels, ["5 小时", "每周"]);
+});
+test("反重力：账号没有任何 agy usage 窗口时不显示额度（不显示 100% 占位）", () => {
+  const m = agMember("A", "aa***@gmail.com", null, null);
+  m.models = { "gemini-3-pro": { pct: 100, has: true, resetAt: 0 } };
+  assert.equal(buildQuotaChipView(agInsight([m], pickA(NOW - 60e3)), { model: AG_MODEL }), null);
+  // 窗口 Known=false（agy 没给剩余比例）也不显示
+  const m2 = agMember("A", "aa***@gmail.com", 1, 1);
+  for (const g of m2.groups) for (const b of g.buckets) b.known = false;
+  assert.equal(buildQuotaChipView(agInsight([m2], pickA(NOW - 60e3)), { model: AG_MODEL }), null);
+});
+test("反重力：开始时窗口未使用（已用 0%）、首次使用后重置时间才定下，也能求差", () => {
+  const b0 = agMember("A", "aa***@gmail.com", 1, 1);
+  b0.groups[0].buckets[0].resetAt = START + 5 * 3600e3; b0.groups[0].buckets[1].resetAt = 0;
+  const base = probe(agInsight([b0]), AG_MODEL);
+  const m = agMember("A", "aa***@gmail.com", 0.9899, 0.99, { quotaAt: NOW - 2e3, lastUsedAt: NOW - 10e3 });
+  m.groups[0].buckets[0].resetAt = NOW + 5 * 3600e3 - 15e3; m.groups[0].buckets[1].resetAt = NOW + 7 * 86400e3;
+  const now = probe(agInsight([m], pickA(START + 1e3)), AG_MODEL);
+  const v = diffCostMetrics(base, now, { startedAt: START, final: true });
+  assert.ok(v);
+  assert.equal(v.text, "额度 -1%（5 小时）");
 });
 test("反重力本轮消耗：只按选中号求差", () => {
   const base = probe(agInsight([agMember("A", "aa***@gmail.com", 0.8, 0.9), agMember("B", "bb***@gmail.com", 0.6, 0.7)]), AG_MODEL);
@@ -69,49 +92,43 @@ test("反重力本轮消耗：只按选中号求差", () => {
   assert.equal(costAwaitsQuotaRefresh(base, now, { startedAt: START }), false);
   const v = diffCostMetrics(base, now, { startedAt: START });
   assert.ok(v);
-  assert.equal(v.text, "5% 额度");
+  assert.equal(v.text, "额度 -5%（5 小时）");
   assert.equal(v.window, "5 小时窗口");
   assert.ok(v.rows.some((r) => r[0] === "每周窗口" && r[1] === "已用 10% → 12%"), JSON.stringify(v.rows));
   assert.ok(v.rows.some((r) => r[0] === "账号" && /aa\*\*\*/.test(r[1])));
   assert.ok(!v.rows.some((r) => /bb\*\*\*/.test(r.join(" "))));
 });
-test("反重力读数还没刷新：先不显示，最后一次读取显示未知", () => {
+test("反重力读数还没刷新：不显示（最后一次读取也不显示）", () => {
   const base = probe(agInsight([agMember("A", "aa***@gmail.com", 0.8, 0.9)]), AG_MODEL);
   // 本轮用过（LastUsedUtc 在本轮内）但额度刷新时间还在使用之前
   const now = probe(agInsight([agMember("A", "aa***@gmail.com", 0.8, 0.9, { quotaAt: START - 300e3, lastUsedAt: NOW - 10e3 })], pickA(START + 1e3)), AG_MODEL);
   assert.equal(costAwaitsQuotaRefresh(base, now, { startedAt: START }), true);
   assert.equal(diffCostMetrics(base, now, { startedAt: START, final: false }), null);
-  const v = diffCostMetrics(base, now, { startedAt: START, final: true });
-  assert.equal(v.text, "额度消耗未知");
-  assert.match(v.rows[0][1], /还没刷新/);
+  assert.equal(diffCostMetrics(base, now, { startedAt: START, final: true }), null);
 });
-test("刷新了但读数没变：未知（不估算）", () => {
+test("刷新了但读数没变：不显示（不估算）", () => {
   const base = probe(agInsight([agMember("A", "aa***@gmail.com", 0.8, 0.9)]), AG_MODEL);
   const now = probe(agInsight([agMember("A", "aa***@gmail.com", 0.8, 0.9, { quotaAt: NOW - 2e3, lastUsedAt: NOW - 10e3 })], pickA(START + 1e3)), AG_MODEL);
   assert.equal(costAwaitsQuotaRefresh(base, now, { startedAt: START }), true);
-  assert.equal(diffCostMetrics(base, now, { startedAt: START, final: true }).text, "额度消耗未知");
+  assert.equal(diffCostMetrics(base, now, { startedAt: START, final: true }), null);
 });
-test("读数为空（账号库没读到 / 没有窗口）：未知", () => {
+test("读数为空（账号库没读到 / 没有窗口）：不显示", () => {
   const empty = probe(agInsight([]), AG_MODEL);
   assert.equal(empty.metrics.length, 0);
-  const v = diffCostMetrics(empty, empty, { startedAt: START, final: true });
-  assert.equal(v.text, "额度消耗未知");
+  assert.equal(diffCostMetrics(empty, empty, { startedAt: START, final: true }), null);
   const nob = probe(agInsight([agMember("A", "aa***@gmail.com", null, null)]), AG_MODEL);
   const nob2 = probe(agInsight([agMember("A", "aa***@gmail.com", null, null, { quotaAt: NOW, lastUsedAt: NOW - 5e3 })], pickA(START + 1e3)), AG_MODEL);
-  const v2 = diffCostMetrics(nob, nob2, { startedAt: START, final: true });
-  assert.equal(v2.text, "额度消耗未知");
-  assert.match(v2.rows[0][1], /没有这个模型/);
+  assert.equal(diffCostMetrics(nob, nob2, { startedAt: START, final: true }), null);
   // 账号集合整个缺失
   const ins = agInsight([]); delete ins.quota.accountSets;
   const nil = probe(ins, AG_MODEL);
-  assert.equal(diffCostMetrics(nil, nil, { startedAt: START, final: true }).text, "额度消耗未知");
+  assert.equal(diffCostMetrics(nil, nil, { startedAt: START, final: true }), null);
 });
-test("开始时读数本身是旧的（上一轮用量未刷新）：未知", () => {
+test("开始时读数本身是旧的（上一轮用量未刷新）：不显示", () => {
   const base = probe(agInsight([agMember("A", "aa***@gmail.com", 0.8, 0.9, { quotaAt: START - 300e3, lastUsedAt: START - 30e3 })]), AG_MODEL);
   const now = probe(agInsight([agMember("A", "aa***@gmail.com", 0.7, 0.85, { quotaAt: NOW - 2e3, lastUsedAt: NOW - 10e3 })], pickA(START + 1e3)), AG_MODEL);
-  const v = diffCostMetrics(base, now, { startedAt: START, final: true });
-  assert.equal(v.text, "额度消耗未知");
-  assert.match(v.rows[0][1], /开始时/);
+  assert.equal(diffCostMetrics(base, now, { startedAt: START, final: true }), null);
+  assert.equal(costAwaitsQuotaRefresh(base, now, { startedAt: START }), true);
 });
 test("窗口已重置：不可比 → 看下一个窗口", () => {
   const base = probe(agInsight([agMember("A", "aa***@gmail.com", 0.1, 0.9)]), AG_MODEL);
@@ -119,7 +136,7 @@ test("窗口已重置：不可比 → 看下一个窗口", () => {
   m.groups[0].buckets[0].resetAt = R5H + 5 * 3600e3;
   const now = probe(agInsight([m], pickA(START + 1e3)), AG_MODEL);
   const v = diffCostMetrics(base, now, { startedAt: START, final: true });
-  assert.equal(v.text, "2% 额度");
+  assert.equal(v.text, "额度 -2%（每周）");
   assert.equal(v.window, "每周窗口");
 });
 test("GPT / Codex 照旧：x-codex-* 响应头读数仍参与求差", () => {
@@ -135,4 +152,13 @@ test("GPT / Codex 照旧：x-codex-* 响应头读数仍参与求差", () => {
   assert.equal(v.text, "3% 额度");
   const chip = buildQuotaChipView(ins(40), { model: "codex/gpt-5.5" });
   assert.ok(chip && chip.title === "Codex");
+});
+test("反重力：单轮小消耗按真实读数显示两位小数（实测 5 小时 0.9972 → 0.9967）", () => {
+  const b0 = agMember("A", "aa***@gmail.com", 0.9972, 0.9993);
+  const base = probe(agInsight([b0]), AG_MODEL);
+  const now = probe(agInsight([agMember("A", "aa***@gmail.com", 0.9967, 0.9992, { quotaAt: NOW - 2e3, lastUsedAt: NOW - 9e3 })], pickA(START + 1e3)), AG_MODEL);
+  const v = diffCostMetrics(base, now, { startedAt: START, final: true });
+  assert.ok(v);
+  assert.equal(v.text, "额度 -0.05%（5 小时）");
+  assert.ok(v.rows.some((r) => r[0] === "每周窗口"), JSON.stringify(v.rows));
 });
