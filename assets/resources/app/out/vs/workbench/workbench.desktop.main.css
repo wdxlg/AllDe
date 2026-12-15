@@ -57799,3 +57799,12 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   opacity: 0.6;
   cursor: default;
 }
+
+/* AllDe attach-close-right-20261215：附件小卡（对话输入框、请求里的附件、隐式上下文等）的删除按钮统一放在最右侧，
+   原来跟在图标/缩略图后面，夹在缩略图和文件名中间。 */
+.chat-attached-context .chat-attached-context-attachment > .monaco-button.codicon-close-compact {
+  order: 99;
+  margin-left: auto;
+  padding-left: var(--vscode-spacing-size40, 4px);
+  padding-right: 0;
+}
