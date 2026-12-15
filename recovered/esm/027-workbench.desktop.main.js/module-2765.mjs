@@ -684,8 +684,8 @@ var OC_PERMISSION_CATEGORIES = [
   { id: "mcp", label: "MCP \u5de5\u5177", mcp: true, defaults: { ask: "ask", auto: "allow", fullAuto: "allow", readonly: "deny" } },
   { id: "branchCommand", label: "\u591a\u6a21\u578b\u540e\u53f0\u5206\u652f\u00b7\u7ec8\u7aef\u547d\u4ee4", follow: "terminal" },
   { id: "worktreeEdit", label: "\u9694\u79bb\u5de5\u4f5c\u6811\u6539\u52a8", defaults: { ask: "allow", auto: "allow", fullAuto: "allow", readonly: "deny" } },
-  // fullauto-danger-20261208: 危险操作（删除、写到工作区外、会删除东西的命令、对外发送数据）；跟随模式时全自动 = 允许，其余 = 询问，只读 = 禁止
-  { id: "danger", label: "\u5371\u9669\u64cd\u4f5c\uff08\u5220\u9664\u3001\u5199\u5230\u5de5\u4f5c\u533a\u5916\u3001\u5bf9\u5916\u53d1\u9001\uff09", defaults: { ask: "ask", auto: "ask", fullAuto: "allow", readonly: "deny" } }
+  // fullauto-danger-20261208 / allde-highrisk-autoallow-20261215: 危险操作（删除、写到工作区外、会删除东西的命令、对外发送数据）；跟随模式时自动允许 / 全自动 = 允许，每次询问 = 询问，只读 = 禁止
+  { id: "danger", label: "\u5371\u9669\u64cd\u4f5c\uff08\u5220\u9664\u3001\u5199\u5230\u5de5\u4f5c\u533a\u5916\u3001\u5bf9\u5916\u53d1\u9001\uff09", defaults: { ask: "ask", auto: "allow", fullAuto: "allow", readonly: "deny" } }
 ];
 // 不需要权限的内部工具（读取、搜索、诊断、读取记忆与技能、任务卡与计划）：三种模式下都直接允许，不在「更多」里显示；旧的类别/单工具设置忽略
 var OC_PERMISSION_FREE_CATEGORY_IDS = /* @__PURE__ */ new Set(["read", "search", "diagnostics", "memoryRead", "tasks"]);

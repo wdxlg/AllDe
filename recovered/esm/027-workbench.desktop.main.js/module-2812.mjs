@@ -87,7 +87,8 @@ var OC_PERMISSION_CATEGORY_OF = /* @__PURE__ */ new Map([
 var OC_PERMISSION_ALWAYS_NAMES = /* @__PURE__ */ new Set(["get_command_output", "wait", ...["read_files", "read_image", "present_files", "find_files", "search_files", "list_directory", "get_diagnostics", "lsp", "bridge_memory_brief", "bridge_memory_recall", "bridge_memory_search", "bridge_memory_status", "bridge_memory_digest", "bridge_memory_selftest", "list_skills", "bridge_search_sessions", "set_todos", "update_plan", "report_progress"]]);
 var OC_PERMISSION_MODE_DEFAULTS = {
   ask: { danger: "ask", terminal: "ask", edit: "ask", screen: "allow", desktop: "ask", mcpConfig: "ask", mcp: "ask", other: "ask" },
-  auto: { danger: "ask", terminal: "allow", edit: "allow", screen: "allow", desktop: "allow", mcpConfig: "allow", mcp: "allow", other: "allow" },
+  // allde-highrisk-autoallow-20261215: 自动允许下危险操作默认放行（与扩展 module-0140 一致）
+  auto: { danger: "allow", terminal: "allow", edit: "allow", screen: "allow", desktop: "allow", mcpConfig: "allow", mcp: "allow", other: "allow" },
   // 全自动：工具权限与「自动允许」完全相同（提问自动选推荐项、交接自动发送由 askQuestions 工具与 chatWidget 按同一设置处理）
   fullAuto: { danger: "allow", terminal: "allow", edit: "allow", screen: "allow", desktop: "allow", mcpConfig: "allow", mcp: "allow", other: "allow" },
   readonly: { danger: "deny", terminal: "deny", edit: "deny", screen: "deny", desktop: "deny", mcpConfig: "deny", mcp: "deny", other: "deny" }

@@ -128,7 +128,8 @@ function createToolCallExecutor({ input2, client, availableToolNames, externalTo
         };
       }
       if (!client) throw new Error(`Workspace tool client is unavailable for ${toolName}.`);
-      // loop-hardening-20261204:danger 高危命令（删目录、强推、硬重置、格式化、关机等）：有确认通道时总是先问用户，即使 run_command 设为自动允许
+      // loop-hardening-20261204:danger 高危命令（删目录、强推、硬重置、格式化、关机等）：带 _danger 标注交给扩展按「危险操作」设置决定
+      // allde-highrisk-autoallow-20261215: 扩展在自动允许 / 全自动（危险操作跟随模式 = 允许）下直接回允许，不弹确认
 
       const ocDanger = toolName === "run_command" ? ocDangerousCommand(args?.command) : "";
 
