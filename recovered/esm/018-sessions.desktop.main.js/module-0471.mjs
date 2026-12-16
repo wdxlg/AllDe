@@ -124,6 +124,22 @@ function ocAnimatedRemove(el, ms = 110) {
   el.classList.add("oc-pop-closing");
   setTimeout(() => el.remove(), ms);
 }
+var OC_SCROLLBAR_CSS = `
+/* AllDe scrollbar-unify-20261217: 默认滚动条统一风格；更具体的规则（例如隐藏滚动条的 display:none）照常生效 */
+::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; border: 0; }
+::-webkit-scrollbar-thumb { min-height: 20px; min-width: 20px; border: 0; border-radius: 0; background: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4)); }
+::-webkit-scrollbar-thumb:hover { background: var(--vscode-scrollbarSlider-hoverBackground, rgba(100, 100, 100, 0.7)); }
+::-webkit-scrollbar-thumb:active { background: var(--vscode-scrollbarSlider-activeBackground, rgba(191, 191, 191, 0.4)); }
+.allde-multimodel::-webkit-scrollbar-thumb { border-radius: 0 !important; }
+.allde-bridge-task-shelf .allde-bridge-session-todos-region,
+.chat-terminal-content-part .chat-terminal-content-title .chat-terminal-command-block > .rendered-markdown,
+.allde-multimodel, .allde-skill-page,
+.ai-customization-management-editor .codex-content-container .models-widget,
+.image-carousel-editor .main-image-container.zoomed,
+.oc-inline-img-strip, .oc-reply-task-body { scrollbar-width: auto !important; scrollbar-color: auto !important; }
+`;
 var OC_MOTION_EASE = "cubic-bezier(0.2, 0.9, 0.3, 1)";
 var OC_MOTION_CSS = `
 .monaco-enable-motion .action-widget.action-widget-dropdown { animation: oc-pop-open 150ms ${OC_MOTION_EASE} both; transform-origin: bottom left; }
@@ -148,7 +164,7 @@ var OC_MOTION_CSS = `
 function ensureContextViewMenuMotionStyleSheet() {
   if (!contextViewMenuMotionStyleSheet) {
     contextViewMenuMotionStyleSheet = createStyleSheet(void 0, (style) => {
-      style.textContent = getContextViewMenuMotionCss(".monaco-enable-motion") + OC_MOTION_CSS; // AllDe motion-20261217
+      style.textContent = getContextViewMenuMotionCss(".monaco-enable-motion") + OC_MOTION_CSS + OC_SCROLLBAR_CSS; // AllDe motion-20261217 / scrollbar-unify-20261217
     });
   }
 }

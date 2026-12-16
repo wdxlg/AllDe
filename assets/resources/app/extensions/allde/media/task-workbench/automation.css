@@ -1878,7 +1878,7 @@ body.vscode-high-contrast.tc-body .tc-node.selected .tc-node-box { stroke: var(-
 .tc-pw-input.right { text-align: right; }
 .tc-pw-input::placeholder { color: var(--oc-muted, var(--vscode-descriptionForeground)); font-style: italic; opacity: .85; }
 .tc-pw-input:focus { background: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 14%, transparent); border-radius: 8px; }
-.tc-pw-input.area { padding: 4px 8px; line-height: 14px; resize: none; overflow-y: auto; background: var(--vscode-input-background, rgba(0,0,0,.22)); border: 1px solid var(--vscode-input-border, color-mix(in srgb, var(--vscode-foreground) 12%, transparent)); border-radius: 6px; scrollbar-width: thin; }
+.tc-pw-input.area { padding: 4px 8px; line-height: 14px; resize: none; overflow-y: auto; background: var(--vscode-input-background, rgba(0,0,0,.22)); border: 1px solid var(--vscode-input-border, color-mix(in srgb, var(--vscode-foreground) 12%, transparent)); border-radius: 6px; }
 .tc-pw-input.area:focus { border-color: var(--vscode-focusBorder, #0078d4); background: var(--vscode-input-background, rgba(0,0,0,.22)); }
 .tc-pw-text:focus-within > .tc-widget-box, .tc-pw-num:focus-within > .tc-widget-box { stroke: var(--vscode-focusBorder, #0078d4); }
 
