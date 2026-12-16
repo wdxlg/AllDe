@@ -63656,13 +63656,16 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
  * 工作台边线颜色由 workbench.colorCustomizations 默认值负责（用户 settings 可按键覆盖）；
  * 这里只做：分区底色、AllDe 自研组件的静止透明边、悬停/聚焦、隧道行悬停底色、工作台残留阴影。 */
 .monaco-workbench {
-  --ad-line-hover: color-mix(in srgb, var(--vscode-foreground) 12%, transparent);
-  --ad-line-focus: color-mix(in srgb, var(--vscode-focusBorder) 80%, transparent);
+  /* allde-ui-hover-20261217: 悬停描边只用中性白（浅色主题用对应的黑），聚焦令牌也改成同色，不再出现强调色（蓝）描边 */
+  --ad-line-hover: rgba(255, 255, 255, 0.18);
+  --ad-line-focus: var(--ad-line-hover);
+  --ad-hover-ease: 80ms ease-out;
   --ad-row-hover: color-mix(in srgb, var(--vscode-foreground) 5%, transparent);
   --ad-zone-side: color-mix(in srgb, var(--vscode-sideBar-background) 78%, #000);
   --ad-zone-raise: color-mix(in srgb, var(--vscode-foreground) 4.5%, var(--vscode-sideBar-background));
 }
 .monaco-workbench.vs { --ad-zone-side: color-mix(in srgb, var(--vscode-sideBar-background) 95.5%, #000); }
+.monaco-workbench.vs, .monaco-workbench.hc-light { --ad-line-hover: rgba(0, 0, 0, 0.18); }
 .monaco-workbench.hc-black, .monaco-workbench.hc-light { --ad-zone-side: var(--vscode-sideBar-background); }
 
 /* ---- 1. 工作台分区：标题栏 / 左侧栏 / 状态栏 / 外框 用略深底，编辑区和右侧聊天保持主题底并圆角内嵌 ---- */
@@ -63740,31 +63743,56 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 .allde-bridge .allde-bridge-provider-choice-stack:has(.selected):not(#allde-ui-lines) { background-color: var(--ad-bg-selected, var(--ad-row-hover)) !important; }
 .allde-bridge .allde-bridge-provider-choice-stack:hover:not(#allde-ui-lines) { background-color: color-mix(in srgb, var(--vscode-foreground) 7%, transparent) !important; }
 
-/* ---- 3. 悬停才出淡边（约 .10）：鼠标一进入整块就立即显示，不做边框渐变 ---- */
+/* ---- 3. 悬停描边（allde-ui-hover-20261217）：只用中性白；挂在整块容器的 :hover 上，鼠标一进入就开始显示、一移出就开始消失，
+ *  进出同为 80ms ease-out，无延迟；聚焦/选中不保持描边（移出即消失）。 */
 :is(.ai-customization-management-editor, .allde-bridge, .interactive-session, .interactive-input-part, .allde-bridge-task-shelf, .voice-agent-controls-wrapper)
   :is(.monaco-button, button, .oc-tp-btn, .oc-tp-stat, .oc-tp-tag, .oc-tp-chip, .oc-tp-badge, .allde-bridge-card, .allde-bridge-provider-choices, .allde-bridge-provider-choice-stack,
       .allde-bridge-provider-badge, .allde-bridge-tool, .allde-bridge-tunnel-proxy-table, .oc-tp-mode, .oc-tp-source, .oc-tp-select, .allde-bridge-input, .oc-related-pill, .chat-codeblock-pill-widget,
       .oc-subagent-chip, .oc-session-workspace-chip, .oc-sessions-permission, .oc-chat-changes, .oc-chat-related, .oc-chat-artifact, .oc-inline-live-html, .interactive-result-code-block,
-      .oc-chat-changes-review, .chat-input-container, .oc-p44-seg, .chat-input-picker-item, .chat-input-picker-item .action-label, .rendered-markdown):not(#allde-ui-lines) {
-  transition-property: background-color, color, opacity, transform !important;
+      .oc-chat-changes-review, .chat-input-container, .oc-p44-seg, .chat-input-picker-item, .chat-input-picker-item .action-label, .rendered-markdown, .monaco-inputbox, select, textarea,
+      input:not([type="radio"]):not([type="checkbox"]), .allde-bridge-provider-choice-card,
+      .action-item > .action-label, .monaco-dropdown > .action-label, .monaco-button-dropdown > .monaco-button):not(.monaco-editor *):not(#allde-ui-lines) {
+  transition-property: border-color, box-shadow, outline-color, background-color, color, opacity !important;
+  transition-duration: 80ms !important;
+  transition-timing-function: ease-out !important;
+  transition-delay: 0s !important;
 }
 :is(.ai-customization-management-editor, .allde-bridge, .interactive-session, .interactive-input-part, .allde-bridge-task-shelf, .voice-agent-controls-wrapper)
   :is(.monaco-button, button.oc-tp-mode, .oc-tp-btn, .oc-tp-icon-btn, .oc-tp-primary, .oc-tp-source, .oc-tp-stat, .oc-tp-tag, .oc-tp-chip, .oc-tp-badge,
+      .allde-bridge-card, .allde-bridge-tunnel-proxy-table,
       .allde-bridge-provider-badge, .allde-bridge-tool, .oc-related-pill, .chat-codeblock-pill-widget, .oc-subagent-chip, .oc-session-workspace-chip,
       .oc-chat-changes, .oc-chat-related, .oc-chat-artifact, .oc-inline-live-html, .interactive-result-code-block, .oc-chat-changes-review,
       .oc-tp-select, .allde-bridge-input, .monaco-inputbox, select, textarea, input:not([type="radio"]):not([type="checkbox"]),
-      .chat-input-container, .oc-p44-seg, .allde-bridge-provider-choice-card, .chat-input-picker-item):hover:not(#allde-ui-lines),
+      .chat-input-container, .oc-p44-seg, .allde-bridge-provider-choice-card, .chat-input-picker-item):not(.monaco-editor *):hover:not(#allde-ui-lines),
 :is(.interactive-session, .interactive-input-part, .voice-agent-controls-wrapper) :is(.chat-input-picker-item, .action-item, .monaco-dropdown):hover > .action-label:not(#allde-ui-lines),
 :is(.ai-customization-management-editor, .allde-bridge) :is(.monaco-button-dropdown, .monaco-dropdown):hover > .monaco-button:not(#allde-ui-lines) {
   border-color: var(--ad-line-hover) !important;
 }
-
-/* ---- 4. 聚焦用强调色（两级 id 优先级，聚焦时鼠标停在上面也保持强调色） ---- */
-:is(.ai-customization-management-editor, .allde-bridge, .interactive-session, .interactive-input-part, .allde-bridge-task-shelf, .voice-agent-controls-wrapper)
-  :is(.oc-tp-select, .allde-bridge-input, .monaco-inputbox, select, textarea, input:not([type="radio"]):not([type="checkbox"])):is(:focus, :focus-within, .synthetic-focus):not(#allde-ui-lines):not(#allde-ui-lines-focus),
-:is(.interactive-session, .interactive-input-part, .voice-agent-controls-wrapper) .chat-input-container:is(.focused, :focus-within):not(#allde-ui-lines):not(#allde-ui-lines-focus),
-:is(.ai-customization-management-editor, .allde-bridge, .interactive-session, .interactive-input-part, .allde-bridge-task-shelf, .voice-agent-controls-wrapper)
-  :is(.monaco-button, button, .oc-tp-chip, .oc-related-pill, .chat-input-picker-item):focus-visible:not(#allde-ui-lines):not(#allde-ui-lines-focus) {
-  border-color: var(--ad-line-focus) !important;
+/* 输入框下方选择器胶囊用 inset 阴影画边：整块胶囊悬停即显，同为中性白 */
+:is(.interactive-session, .interactive-input-part, .voice-agent-controls-wrapper) .chat-input-picker-item:hover > .action-label:not(#allde-ui-lines),
+:is(.interactive-session, .interactive-input-part, .voice-agent-controls-wrapper) :is(.oc-subagent-chip, .oc-session-workspace-chip, .oc-sessions-permission):hover:not(#allde-ui-lines) {
+  box-shadow: inset 0 0 0 1px var(--ad-line-hover) !important;
 }
+
+/* ---- 4. 点击/聚焦不出蓝框（allde-ui-hover-20261217）：
+ *  输入框、按钮等被鼠标点中后不保留任何描边或轮廓（VS Code 原生 :focus 轮廓用的是 focusBorder 蓝）；
+ *  只有键盘导航（:focus-visible，输入框除外）保留轮廓，且同样是中性白。 */
+:is(.ai-customization-management-editor, .allde-bridge, .interactive-session, .interactive-input-part, .allde-bridge-task-shelf, .voice-agent-controls-wrapper)
+  :is(input:not([type="radio"]):not([type="checkbox"]), textarea, select, .monaco-inputbox, .oc-tp-select, .allde-bridge-input):not(.monaco-editor *):is(:focus, :focus-within, .synthetic-focus):not(#allde-ui-lines) {
+  outline-color: transparent !important;
+  box-shadow: none !important;
+}
+:is(.ai-customization-management-editor, .allde-bridge, .interactive-session, .interactive-input-part, .allde-bridge-task-shelf, .voice-agent-controls-wrapper)
+  :is(button, a, summary, [role="button"], [tabindex], .monaco-button, .action-label, .monaco-list):not(.monaco-editor *):not(input):not(textarea):not(select):focus:not(:focus-visible):not(#allde-ui-lines),
+:is(.ai-customization-management-editor, .allde-bridge, .interactive-session, .interactive-input-part, .allde-bridge-task-shelf, .voice-agent-controls-wrapper)
+  .monaco-list:not(.monaco-editor *):focus:not(:focus-visible) .monaco-list-row:is(.focused, .selected):not(#allde-ui-lines) {
+  outline-color: transparent !important;
+}
+:is(.ai-customization-management-editor, .allde-bridge, .interactive-session, .interactive-input-part, .allde-bridge-task-shelf, .voice-agent-controls-wrapper)
+  :is(button, a, summary, [role="button"], [tabindex], .monaco-button, .action-label, .monaco-list):not(.monaco-editor *):not(input):not(textarea):not(select):focus-visible:not(#allde-ui-lines),
+:is(.ai-customization-management-editor, .allde-bridge, .interactive-session, .interactive-input-part, .allde-bridge-task-shelf, .voice-agent-controls-wrapper)
+  .monaco-list:not(.monaco-editor *):focus-visible .monaco-list-row.focused:not(#allde-ui-lines) {
+  outline-color: var(--ad-line-hover) !important;
+}
+
 /* ===== /allde-ui-lines-20261217 ===== */
