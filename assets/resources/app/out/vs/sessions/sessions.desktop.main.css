@@ -63146,3 +63146,305 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   border-radius: 6px 6px 0 0;
 }
 /* /allde-chat-polish-20261215b */
+
+/* allde-ui-unify-20261217：统一视觉（参照反重力客户端）——设计令牌 + AllDe 自研界面的统一覆盖。
+   规则：中性灰阶分层，只有一种强调色（主题链接色/按钮色，只给链接、主操作、选中、转圈）；
+   成功/警告/危险色只用于小圆点和简短文字提示；圆角 6/8/12/16；间距 4/8/12/16/24；字号 12–16；字重 400/500/600。
+   全部从当前主题的 --vscode-* 变量推导，浅色主题同样成立。只覆盖 AllDe 自加的类名与少量通用标题样式。 */
+.monaco-workbench {
+  --ad-bg-0: var(--vscode-sideBar-background, var(--vscode-editor-background));
+  --ad-bg-1: color-mix(in srgb, var(--vscode-foreground) 4%, var(--ad-bg-0));
+  --ad-bg-2: color-mix(in srgb, var(--vscode-foreground) 7.5%, var(--ad-bg-0));
+  --ad-bg-hover: color-mix(in srgb, var(--vscode-foreground) 6%, transparent);
+  --ad-fg-1: var(--vscode-foreground);
+  --ad-fg-2: var(--vscode-descriptionForeground);
+  --ad-fg-3: color-mix(in srgb, var(--vscode-descriptionForeground) 72%, transparent);
+  --ad-border: color-mix(in srgb, var(--vscode-foreground) 9%, transparent);
+  --ad-border-strong: color-mix(in srgb, var(--vscode-foreground) 18%, transparent);
+  --ad-accent: var(--vscode-textLink-foreground, var(--vscode-focusBorder));
+  --ad-accent-bg: var(--vscode-button-background);
+  --ad-accent-fg: var(--vscode-button-foreground);
+  --ad-ok: var(--vscode-testing-iconPassed, #73c991);
+  --ad-warn: var(--vscode-editorWarning-foreground, #cca700);
+  --ad-danger: var(--vscode-errorForeground, #f14c4c);
+  --ad-radius-s: 6px;
+  --ad-radius-m: 8px;
+  --ad-radius-l: 12px;
+  --ad-radius-xl: 16px;
+  --ad-space-1: 4px;
+  --ad-space-2: 8px;
+  --ad-space-3: 12px;
+  --ad-space-4: 16px;
+  --ad-space-5: 24px;
+  --ad-fs-xs: 12px;
+  --ad-fs-s: 13px;
+  --ad-fs-m: 14px;
+  --ad-fs-l: 15px;
+  --ad-fs-xl: 16px;
+  --ad-fw-regular: 400;
+  --ad-fw-medium: 500;
+  --ad-fw-semibold: 600;
+  --ad-chat-body: var(--ad-fs-l);
+  --ad-chat-line: 1.65;
+}
+
+/* ---- 通用：视图标题不再强制大写，粗体收为 600 ---- */
+.monaco-workbench .part > .title > .title-label h2,
+.monaco-workbench .part > .composite.title > .title-label h2,
+.monaco-workbench .pane > .pane-header .title,
+.monaco-workbench .pane > .pane-header h3.title {
+  text-transform: none !important;
+}
+.monaco-workbench .pane > .pane-header h3.title { font-weight: var(--ad-fw-medium) !important; font-size: var(--ad-fs-xs) !important; }
+.monaco-workbench .part > .title > .title-label h2 { font-size: var(--ad-fs-xs) !important; font-weight: var(--ad-fw-medium) !important; }
+
+/* ---- 活动栏 / 视图切换栏的数字徽标改为小圆点（数量在悬停提示里） ---- */
+.monaco-workbench .activitybar > .content .monaco-action-bar .badge .badge-content,
+.monaco-workbench .part > .title .composite-bar .badge .badge-content,
+.monaco-workbench .part > .composite.title .composite-bar .badge .badge-content {
+  font-size: 0 !important;
+  min-width: 0 !important;
+  width: 7px !important;
+  height: 7px !important;
+  line-height: 0 !important;
+  padding: 0 !important;
+  border-radius: 50% !important;
+  background-color: var(--ad-accent) !important;
+  box-shadow: 0 0 0 2px var(--ad-bg-0);
+  top: 4px !important;
+  right: 4px !important;
+  left: auto !important;
+}
+.monaco-workbench .activitybar > .content .monaco-action-bar .badge .badge-content .codicon,
+.monaco-workbench .part > .title .composite-bar .badge .badge-content .codicon { display: none !important; }
+
+/* ---- 顶部中间 AllDe 页面按钮：单色灰、同尺寸；打开中的只换强调色，不铺色块 ---- */
+.monaco-workbench .part.titlebar .command-center .monaco-toolbar .action-item .action-label {
+  width: 16px !important;
+  height: 16px !important;
+  padding: 4px !important;
+  font-size: 16px !important;
+  border-radius: var(--ad-radius-s) !important;
+  color: var(--ad-fg-2) !important;
+  background: transparent !important;
+  opacity: 1 !important;
+}
+.monaco-workbench .part.titlebar .command-center .monaco-toolbar .action-item:hover .action-label {
+  color: var(--ad-fg-1) !important;
+  background: var(--ad-bg-hover) !important;
+}
+.monaco-workbench .part.titlebar .command-center .monaco-toolbar .action-item .action-label.checked {
+  color: var(--ad-accent) !important;
+  background: transparent !important;
+}
+
+/* ---- 状态栏：AllDe 自加项目一律灰字，悬停才变亮 ---- */
+.monaco-workbench .part.statusbar > .items-container > .statusbar-item[id^="allde."] {
+  color: var(--ad-fg-3) !important;
+}
+.monaco-workbench .part.statusbar > .items-container > .statusbar-item[id^="allde."]:hover,
+.monaco-workbench .part.statusbar > .items-container > .statusbar-item[id^="allde."]:focus-within {
+  color: var(--ad-fg-1) !important;
+}
+.monaco-workbench .part.statusbar > .items-container > .statusbar-item[id^="allde."] > .statusbar-item-label { padding: 0 6px !important; }
+
+/* ---- 聊天：正文 15px / 1.65，标题 600，粗体 600 ---- */
+.monaco-workbench .interactive-session .interactive-item-container .value .rendered-markdown {
+  font-size: var(--ad-chat-body);
+  line-height: var(--ad-chat-line);
+}
+.monaco-workbench .interactive-session .interactive-item-container .value .rendered-markdown p,
+.monaco-workbench .interactive-session .interactive-item-container .value .rendered-markdown li {
+  line-height: var(--ad-chat-line);
+}
+.monaco-workbench .interactive-session .interactive-item-container .value .rendered-markdown h1 { font-size: 18px !important; font-weight: var(--ad-fw-semibold) !important; margin: 1.2em 0 0.5em !important; }
+.monaco-workbench .interactive-session .interactive-item-container .value .rendered-markdown h2 { font-size: 16.5px !important; font-weight: var(--ad-fw-semibold) !important; margin: 1.15em 0 0.45em !important; }
+.monaco-workbench .interactive-session .interactive-item-container .value .rendered-markdown h3,
+.monaco-workbench .interactive-session .interactive-item-container .value .rendered-markdown h4 { font-size: var(--ad-fs-l) !important; font-weight: var(--ad-fw-semibold) !important; margin: 1em 0 0.4em !important; }
+.monaco-workbench .interactive-session .interactive-item-container .value .rendered-markdown h1,
+.monaco-workbench .interactive-session .interactive-item-container .value .rendered-markdown h2,
+.monaco-workbench .interactive-session .interactive-item-container .value .rendered-markdown h3,
+.monaco-workbench .interactive-session .interactive-item-container .value .rendered-markdown h4 { text-transform: none !important; letter-spacing: 0 !important; }
+.monaco-workbench .interactive-session .interactive-item-container .value .rendered-markdown strong,
+.monaco-workbench .interactive-session .interactive-item-container .value .rendered-markdown b { font-weight: var(--ad-fw-semibold); }
+.monaco-workbench .interactive-session .interactive-item-container .value .rendered-markdown :not(pre) > code { font-size: 0.9em; }
+
+/* 用户消息：淡灰底、无边框、圆角 12 */
+.monaco-workbench .interactive-session .interactive-item-container.interactive-request .value .rendered-markdown {
+  background: var(--ad-bg-2) !important;
+  border: 0 !important;
+  border-radius: var(--ad-radius-l) !important;
+  box-shadow: none !important;
+  padding: 10px 14px !important;
+}
+
+/* 输入框：圆角 16、淡边框，聚焦只加深一点边框 */
+.monaco-workbench .interactive-session .interactive-input-part .chat-input-container {
+  border-radius: var(--ad-radius-xl) !important;
+  border-color: var(--ad-border-strong) !important;
+  background: var(--ad-bg-1) !important;
+}
+.monaco-workbench .interactive-session .interactive-input-part .chat-input-container.focused {
+  border-color: color-mix(in srgb, var(--vscode-foreground) 30%, transparent) !important;
+  box-shadow: none !important;
+}
+.monaco-workbench .interactive-session .interactive-input-part .chat-input-container .interactive-input-editor .monaco-editor,
+.monaco-workbench .interactive-session .interactive-input-part .chat-input-container .interactive-input-editor .monaco-editor-background { background: transparent !important; }
+
+/* 运行中状态行：灰字，只有转圈用强调色 */
+.monaco-workbench .interactive-item-container .allde-run-clock.active {
+  color: var(--ad-fg-2) !important;
+}
+.monaco-workbench .interactive-item-container .allde-run-clock-dot,
+.monaco-workbench .interactive-item-container .allde-run-clock.active .allde-run-clock-dot {
+  border-color: color-mix(in srgb, var(--ad-accent) 22%, transparent) !important;
+  border-top-color: var(--ad-accent) !important;
+}
+.monaco-workbench .interactive-item-container .allde-run-clock .allde-usage-pill,
+.monaco-workbench .interactive-session .chat-footer-details .allde-usage-pill { color: var(--ad-fg-2) !important; }
+
+/* 步骤 / 任务行 / 页脚：统一灰阶 */
+.monaco-workbench .interactive-item-container .completed-response-summary .monaco-button-mdlabel,
+.monaco-workbench .interactive-item-container .chat-footer-details,
+.monaco-workbench .interactive-item-container .chat-footer-details .allde-usage-pill-label { color: var(--ad-fg-2) !important; }
+
+/* 悬停时间戳：和正文同字体，灰字小卡 */
+.oc-chat-hover-time-badge {
+  font-family: var(--vscode-font-family, system-ui) !important;
+  font-size: 11px !important;
+  font-variant-numeric: tabular-nums;
+  color: var(--vscode-descriptionForeground) !important;
+  background: color-mix(in srgb, var(--vscode-foreground) 6%, var(--vscode-sideBar-background, var(--vscode-editor-background))) !important;
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 9%, transparent) !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
+}
+
+/* 聊天标题：去掉大写、粗体收为 600、字号 13 */
+.monaco-workbench .chat-view-title-container .chat-view-title-label {
+  text-transform: none !important;
+  font-weight: var(--ad-fw-semibold) !important;
+  font-size: var(--ad-fs-s) !important;
+  letter-spacing: 0 !important;
+}
+.monaco-workbench .chat-view-title-container .chat-view-title-label-container { font-size: var(--ad-fs-s) !important; }
+/* 任务分段统计、相关文件计数：图标灰阶，数字不铺色 */
+.monaco-workbench .oc-p44-seg .codicon { color: var(--ad-fg-2) !important; }
+.monaco-workbench .oc-related-count { background: var(--ad-bg-2) !important; color: var(--ad-fg-2) !important; }
+
+/* ---- 任务面板 / 会话列表 ---- */
+.monaco-workbench .agent-session-model-label {
+  background: var(--ad-bg-2) !important;
+  color: var(--ad-fg-2) !important;
+  border: 0 !important;
+  border-radius: var(--ad-radius-s) !important;
+}
+.monaco-workbench .oc-p39-badge {
+  background: transparent !important;
+  color: var(--ad-fg-2) !important;
+  padding: 0 2px !important;
+}
+.monaco-workbench .allde-bridge-task-shelf-heading { border-color: var(--ad-border) !important; }
+
+/* ---- MCP / Bridge 页 ---- */
+.monaco-workbench .allde-bridge.allde-bridge .allde-bridge-card {
+  background: var(--ad-bg-1) !important;
+  border: 1px solid var(--ad-border) !important;
+  border-radius: var(--ad-radius-l) !important;
+  box-shadow: none !important;
+}
+.monaco-workbench .allde-bridge.allde-bridge .allde-bridge-connection-body,
+.monaco-workbench .allde-bridge.allde-bridge .allde-bridge-advanced-body,
+.monaco-workbench .allde-bridge.allde-bridge .ocwr-body { border-color: var(--ad-border) !important; }
+/* 卡片里的子卡片不再描边，靠背景层级区分 */
+.monaco-workbench .allde-bridge.allde-bridge .oc-tp-card {
+  background: var(--ad-bg-0) !important;
+  border: 0 !important;
+  border-radius: var(--ad-radius-m) !important;
+}
+.monaco-workbench .allde-bridge.allde-bridge .allde-bridge-provider-choices,
+.monaco-workbench .allde-bridge.allde-bridge .allde-bridge-tunnel-proxy-table {
+  border-color: var(--ad-border) !important;
+  border-radius: var(--ad-radius-m) !important;
+  overflow: hidden;
+}
+.monaco-workbench .allde-bridge.allde-bridge .allde-bridge-provider-choice-stack { background: var(--ad-bg-hover) !important; }
+.monaco-workbench .allde-bridge.allde-bridge .allde-bridge-tunnel-proxy-table th { background: var(--ad-bg-1) !important; }
+/* 字重：微软雅黑只有常规/粗体两档，600 会直接变粗体；标签、选项名用 500（显示为常规），只有卡片标题用 600 */
+.monaco-workbench .allde-bridge.allde-bridge .allde-bridge-provider-choices.allde-bridge-provider-choices.allde-bridge-provider-choices .allde-bridge-provider-title,
+.monaco-workbench .allde-bridge.allde-bridge .allde-bridge-provider-title,
+.monaco-workbench .allde-bridge.allde-bridge .allde-bridge-label { font-weight: var(--ad-fw-medium) !important; }
+.monaco-workbench .allde-bridge.allde-bridge h2 { font-weight: var(--ad-fw-semibold) !important; }
+.monaco-workbench .allde-bridge.allde-bridge h3,
+.monaco-workbench .allde-bridge.allde-bridge strong,
+.monaco-workbench .allde-bridge.allde-bridge b,
+.monaco-workbench .allde-bridge.allde-bridge summary { font-weight: var(--ad-fw-semibold); }
+/* 危险按钮（关闭/清理/删除）：中性描边，悬停才显红 */
+.monaco-workbench .allde-bridge.allde-bridge .allde-bridge-hero-actions > .monaco-button.oc-bridge-stop,
+.monaco-workbench .allde-bridge.allde-bridge .allde-bridge-hero .allde-bridge-hero-actions > .monaco-button.oc-bridge-stop {
+  background: transparent !important;
+  color: var(--ad-fg-1) !important;
+  border: 1px solid var(--ad-border-strong) !important;
+  filter: none !important;
+}
+.monaco-workbench .allde-bridge.allde-bridge .allde-bridge-hero-actions > .monaco-button.oc-bridge-stop:hover {
+  color: var(--ad-danger) !important;
+  border-color: color-mix(in srgb, var(--ad-danger) 55%, transparent) !important;
+  background: color-mix(in srgb, var(--ad-danger) 8%, transparent) !important;
+}
+.monaco-workbench .allde-bridge.allde-bridge button.oc-tp-btn.oc-tp-danger {
+  color: var(--ad-fg-2) !important;
+  border-color: var(--ad-border-strong) !important;
+}
+.monaco-workbench .allde-bridge.allde-bridge button.oc-tp-btn.oc-tp-danger:hover,
+.monaco-workbench .allde-bridge.allde-bridge button.oc-tp-btn.oc-tp-danger.oc-tp-armed { color: var(--ad-danger) !important; border-color: color-mix(in srgb, var(--ad-danger) 55%, transparent) !important; }
+/* 状态行：灰字 + 小圆点 */
+.monaco-workbench .allde-bridge.allde-bridge .allde-bridge-tunnel-state,
+.monaco-workbench .allde-bridge.allde-bridge .allde-bridge-tunnel-state.connected {
+  color: var(--ad-fg-2) !important;
+  font-weight: var(--ad-fw-regular) !important;
+}
+.monaco-workbench .allde-bridge.allde-bridge .oc-hero-tunnel.connected .oc-dot { box-shadow: none !important; }
+.monaco-workbench .allde-bridge.allde-bridge .allde-bridge-state { color: var(--ad-fg-2) !important; }
+.monaco-workbench .allde-bridge.allde-bridge .allde-bridge-state::before { box-shadow: none !important; }
+/* 徽标 / 标签：不再铺实心蓝 */
+.monaco-workbench .allde-bridge.allde-bridge .allde-bridge-provider-choices.allde-bridge-provider-choices.allde-bridge-provider-choices .allde-bridge-provider-badge,
+.monaco-workbench .allde-bridge.allde-bridge .allde-bridge-provider-choices.allde-bridge-provider-choices.allde-bridge-provider-choices .selected .allde-bridge-provider-badge,
+.monaco-workbench .allde-bridge.allde-bridge .allde-bridge-provider-badge,
+.monaco-workbench .allde-bridge.allde-bridge .allde-bridge-tool {
+  background: transparent !important;
+  color: var(--ad-fg-2) !important;
+  border: 1px solid var(--ad-border) !important;
+  border-radius: var(--ad-radius-s) !important;
+  font-weight: var(--ad-fw-regular) !important;
+}
+.monaco-workbench .allde-bridge.allde-bridge .oc-tp-stat {
+  color: var(--ad-fg-2) !important;
+  background: transparent !important;
+  border-color: var(--ad-border) !important;
+}
+.monaco-workbench .allde-bridge.allde-bridge .oc-tp-stat b { color: var(--ad-fg-1) !important; font-weight: var(--ad-fw-medium) !important; }
+.monaco-workbench .allde-bridge.allde-bridge .oc-tp-stat.oc-tp-mode-chip { color: var(--ad-fg-1) !important; }
+.monaco-workbench .allde-bridge.allde-bridge button.allde-bridge-copy-url {
+  background: var(--ad-bg-2) !important;
+  border-color: transparent !important;
+  font-weight: var(--ad-fw-medium) !important;
+}
+/* 测速等区域操作：中性次按钮（页面主操作保留在顶部卡片） */
+.monaco-workbench .allde-bridge.allde-bridge .monaco-button.oc-tp-primary {
+  background: var(--ad-bg-2) !important;
+  color: var(--ad-fg-1) !important;
+  border-color: transparent !important;
+}
+.monaco-workbench .allde-bridge.allde-bridge .monaco-button.oc-tp-primary:hover:not(.disabled) { background: color-mix(in srgb, var(--vscode-foreground) 12%, var(--ad-bg-0)) !important; }
+.monaco-workbench .allde-bridge.allde-bridge .monaco-button.oc-tp-primary .codicon { color: var(--ad-accent) !important; }
+/* 选中的代理方式：只用强调色细边框 */
+.monaco-workbench .allde-bridge.allde-bridge button.oc-tp-mode { border-color: var(--ad-border) !important; background: transparent !important; border-radius: var(--ad-radius-m) !important; }
+.monaco-workbench .allde-bridge.allde-bridge button.oc-tp-mode.oc-tp-on { border-color: color-mix(in srgb, var(--ad-accent) 60%, transparent) !important; background: var(--ad-bg-1) !important; }
+/* 出错详情框：淡红底、细边 */
+.monaco-workbench .allde-bridge.allde-bridge .allde-bridge-startup-failure {
+  background: color-mix(in srgb, var(--ad-danger) 7%, transparent) !important;
+  border-color: color-mix(in srgb, var(--ad-danger) 30%, transparent) !important;
+  border-radius: var(--ad-radius-m) !important;
+}
+/* /allde-ui-unify-20261217 */
