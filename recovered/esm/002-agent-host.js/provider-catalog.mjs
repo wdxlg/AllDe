@@ -596,6 +596,13 @@ function inferArenaKindFromNameOrModels(name, models) {
   if (/官方反代|模型助手.*官方/i.test(n)) return "official";
   if (/模型池/i.test(n)) return "pool";
   if (/调用方/i.test(n)) return "caller";
+  if (/\bhark\b|模型助手.*hark/i.test(n)) return "hark";
+  if (/sesame\s*lite/i.test(n)) return "sesamelite";
+  if (/\bsesame\b/i.test(n)) return "sesame";
+  if (/infinall/i.test(n)) return "infinall";
+  if (/模型助手.*gemini/i.test(n)) return "gemini";
+  if (/模型助手.*dia\b/i.test(n)) return "dia";
+  if (/模型助手.*duck\b/i.test(n)) return "duck";
   const list = Array.isArray(models) ? models : [];
   if (list.length) {
     const kinds = new Set();
@@ -632,7 +639,7 @@ function recognizeProvider(input = {}) {
       id: "arena-companion",
       label: arenaMeta.label,
       shortLabel: arenaMeta.shortLabel,
-      badge: kind && kind !== "all" ? `模型助手 · ${kindLabel}` : "Arena 模型助手 · 全局网关",
+      badge: kind && kind !== "all" ? `模型助手 · ${kindLabel}` : "Arena 模型助手",
       category: arenaMeta.category,
       isOfficial: true,
       isLocal: parts ? parts.isLoopback : true,

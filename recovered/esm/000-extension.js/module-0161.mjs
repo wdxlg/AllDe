@@ -4,7 +4,7 @@
 import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 // AllDe context-default-dsh: 提供商编辑器里“未填窗口按多少计算”的提示与运行时用同一份 dsh 目录
 import { DSH_CONTEXT_CATALOG_JSON, DSH_OUTPUT_CATALOG_JSON } from "./module-0174.mjs";
-import { OC_QUICK_PROVIDER_PRESETS, arenaCategoryLabel, recognizeProvider } from "./provider-catalog.mjs";
+import { OC_QUICK_PROVIDER_PRESETS, arenaCategoryLabel, detectArenaKeyKind, recognizeProvider } from "./provider-catalog.mjs";
 import { buildQuotaChipView, buildCostMetrics, refreshArenaAgQuotaNow, pollArenaPoolChanges as ocPollArenaPoolsForCost, clearAllDeUsageLedger, fetchArenaOverview, fetchProviderQuota, getCachedProviderInsight, sanitizeArenaOverviewForUi } from "./provider-insights.mjs";
 import { OC_INSIGHTS_CSS, OC_INSIGHTS_JS } from "./provider-insights-ui.mjs";
 import { listAiSkills, setAiSkillsEnabled, setAiSkillEnabled, createAiSkill, importAiSkillFolder, deleteAiSkill, listAiPlugins, readAiPluginState, pluginsDirectory, setAiPluginEnabled, addAiPluginSource, installMarketplacePlugin, listMarketplace, removeMarketplace, updateAiPlugin, uninstallAiPlugin, searchOnlineSkills, installOnlineSkill, searchOnlinePlugins, installOnlinePlugin, searchMcpServers, installMcpServer, installedMcpNames, searchOpenVsx } from "./ai-plugins.mjs";
@@ -810,11 +810,11 @@ function ocDpapiBatch(items) {
     return items.map((_, i) => lines[i] ? Buffer.from(lines[i], "base64").toString("utf8") : "");
   } catch { return items.map(() => ""); }
 }
-// Fix 38: Arena 模型助手导入只镜像助手当前显示的内容——设置 → API 里的分类密钥卡片（不含地区子密钥）+ 设置 → 模型里启用的第三方提供商；
-// 模型列表取运行中助手的 /v1/models（按各分类密钥），助手未运行时才用它保存的列表；不再把旧路径 / 内置镜像 / 空分类都列出来。
-var OC_ARENA_KINDS = ["client", "conversation", "pool", "external", "chatgpt2api", "antigravity", "official", "kiro", "workbuddy-cn", "workbuddy-intl", "qoder-cn", "qoder-global", "doubao", "duck", "aws", "lingxi", "sesame", "sesamelite", "hark", "plugin"];
-var OC_ARENA_LABELS = { client: "客户端", conversation: "对话", pool: "模型池", external: "导入的模型", chatgpt2api: "GPT2API", antigravity: "反重力", official: "官方", kiro: "Kiro", "workbuddy-cn": "WorkBuddy 国内版", "workbuddy-intl": "WorkBuddy 国外", "qoder-cn": "Qoder 国内版", "qoder-global": "Qoder 国外", doubao: "豆包", duck: "Duck", aws: "AWS", lingxi: "灵犀", sesame: "Sesame", sesamelite: "Sesame Lite", hark: "Hark", plugin: "插件", dia: "Dia" /* arena-autodetect-20261206-label */ };
-var OC_ARENA_LEGACY_SKIP = /* @__PURE__ */ new Set(["workbuddy", "qoder"]);
+// Fix 38: Arena 模型助手导入只镜像助手当前显示的内容——设置 → API 里的分类密钥卡片（按分类 API 分开，不含全局 API / 地区整体旧密钥）+ 设置 → 模型里启用的第三方提供商；
+// 模型列表取运行中助手的 /v1/models（按各分类密钥，限并发防排队超时），助手未运行时才用它保存的列表；不再把旧路径 / 内置镜像 / 空分类都列出来。
+var OC_ARENA_KINDS = ["client", "conversation", "pool", "external", "chatgpt2api", "antigravity", "gemini", "infinall", "official", "kiro", "workbuddy-cn", "workbuddy-intl", "qoder-cn", "qoder-global", "doubao", "duck", "aws", "lingxi", "sesame", "sesamelite", "hark", "dia", "plugin"];
+var OC_ARENA_LABELS = { client: "客户端", conversation: "对话", pool: "模型池", external: "导入的模型", chatgpt2api: "GPT2API", antigravity: "反重力", gemini: "Gemini", infinall: "infinall", official: "官方", kiro: "Kiro", "workbuddy-cn": "WorkBuddy 国内版", "workbuddy-intl": "WorkBuddy 国外", "qoder-cn": "Qoder 国内版", "qoder-global": "Qoder 国外", doubao: "豆包", duck: "Duck", aws: "AWS", lingxi: "灵犀", sesame: "Sesame", sesamelite: "Sesame Lite", hark: "Hark", plugin: "插件", dia: "Dia" /* arena-autodetect-20261206-label */ };
+var OC_ARENA_LEGACY_SKIP = /* @__PURE__ */ new Set(["all", "workbuddy", "qoder"]);
 function ocArenaEnabledModels(p) {
   return [...new Set((Array.isArray(p?.Models) ? p.Models : []).filter((m) => m && m.Enabled !== false).map((m) => String(m.ModelId || m.Id || "").trim()).filter(Boolean))];
 }
@@ -857,10 +857,10 @@ function ocDetectArenaRoot(found, r) {
   const jobs = [], targets = [];
   if (g?.port && g.enabled !== false) {
     const baseUrl = "http://127.0.0.1:" + g.port + "/v1";
-    targets.push({ name: brand + " · 全局 API", baseUrl, arenaKind: "all", saved: [] }); jobs.push({ c: g.encryptedApiKey || "", e: "" });
     const ciphers = { ...(g.encryptedRegionApiKeys || {}), ...(g.encryptedCategoryApiKeys || {}) };
     // arena-autodetect-20261206-kinds: 除内置分类外，助手新增的分类密钥也自动识别（无需更新 AllDe）
     // allde-catalog-region-20261215: workbuddy / qoder 整体密钥（合并国内 / 国外）已被模型助手停用（403、模型列表为空），不再导入
+    // allde-arena-split-api-20261217: 不再导入合并的「全局 API」（all），按各分类 API 分开导入
     const ocKinds = [...new Set([...OC_ARENA_KINDS, ...Object.keys(ciphers).filter((k) => /^[a-z0-9][a-z0-9_-]{0,40}$/i.test(k))])].filter((k) => !OC_ARENA_LEGACY_SKIP.has(k));
     for (const kind of ocKinds) {
       const c = ciphers[kind];
@@ -886,7 +886,18 @@ async function ocArenaGetJson(url, apiKey, ms) {
   const res = await fetch(url, { headers: apiKey ? { Authorization: "Bearer " + apiKey } : {}, signal: AbortSignal.timeout(ms) });
   return { ok: res.ok, status: res.status, json: await res.json().catch(() => null) };
 }
-// 扫描后异步补齐：找到真正在应答的助手端口（配置端口被旧进程占住时用网页/局域网端口），按各分类密钥取实际模型，空分类不列
+// 扫描后异步补齐：找到真正在应答的助手端口（配置端口被旧进程占住时用网页/局域网端口），按各分类密钥限并发取实际模型，空分类不列
+// allde-arena-split-api-20261217: 限制同时请求数为 4、单次超时 20 秒并重试一次，避免 20+ 分类同时打满助手导致排在后面的分类（如 Hark）超时被静默丢弃
+async function ocArenaRunPool(items, limit, fn) {
+  let next = 0;
+  const n = Math.min(Math.max(1, limit || 1), items.length);
+  await Promise.all(Array.from({ length: n }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      await fn(items[i], i);
+    }
+  }));
+}
 async function ocArenaResolveLive(all) {
   const items = all.filter((f) => f && f.app === "arena" && f.arenaKind);
   if (!items.length) return;
@@ -908,22 +919,32 @@ async function ocArenaResolveLive(all) {
     }
     if (live) {
       const baseUrl = "http://127.0.0.1:" + live + "/v1";
-      const moved = live !== ports[0] ? "全局 API 端口 " + ports[0] + " 无响应，改用助手正在应答的端口 " + live : "";
-      await Promise.all(group.map(async (f) => {
+      const moved = live !== ports[0] ? "配置端口 " + ports[0] + " 无响应，改用助手正在应答的端口 " + live : "";
+      await ocArenaRunPool(group, 4, async (f) => {
         f.baseUrl = baseUrl;
-        try {
-          const r = await ocArenaGetJson(baseUrl + "/models", f.apiKey, 15e3);
-          const ids = r.ok && Array.isArray(r.json?.data) ? r.json.data.map((m) => String(m?.id || "")).filter(Boolean) : null;
-          if (ids && f.arenaLabelGuess && ids.length) { const pm = /^([^：:/]{1,24})[：:/]/.exec(ids[0]); if (pm && ids.every((x) => x.startsWith(pm[1]))) f.name = brand + " · " + pm[1]; }
-          if (ids) { f.models = [...new Set(ids)]; if (!f.models.length && f.arenaKind !== "all") drop.add(f); f.note = "助手实时模型" + (moved && f.arenaKind === "all" ? " · " + moved : ""); return; }
-        } catch {}
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const r = await ocArenaGetJson(baseUrl + "/models", f.apiKey, 2e4);
+            const data = r.ok && Array.isArray(r.json?.data) ? r.json.data : null;
+            const ids = data ? data.map((m) => String(m?.id || "")).filter(Boolean) : null;
+            if (ids && f.arenaLabelGuess && ids.length) { const pm = /^([^：:/]{1,24})[：:/]/.exec(ids[0]); if (pm && ids.every((x) => x.startsWith(pm[1]))) f.name = brand + " · " + pm[1]; }
+            if (ids) {
+              f.models = [...new Set(ids)];
+              f.arenaCaps = data.length ? ocParseGenericCaps(data, baseUrl) : {};
+              if (!f.models.length) drop.add(f);
+              f.note = "助手实时模型" + (moved ? " · " + moved : "");
+              return;
+            }
+            if (r.status >= 400 && r.status < 500) break;
+          } catch {}
+        }
         f.models = f.arenaSaved || []; f.note = "实时获取失败，模型为助手保存的列表";
-        if (!f.models.length && f.arenaKind !== "all") drop.add(f);
-      }));
+        if (!f.models.length) drop.add(f);
+      });
     } else {
       for (const f of group) {
         f.models = f.arenaSaved || []; f.note = brand + "未运行，模型为其保存的列表";
-        if (!f.models.length && f.arenaKind !== "all") drop.add(f);
+        if (!f.models.length) drop.add(f);
       }
     }
   }
@@ -1465,33 +1486,85 @@ async function getAllDeModelCostProbe(context, runtime, opts = {}) {
   return { accountKey, providerName: view.providerName || String(provider.name || ""), metrics: view.metrics, ag: view.ag || null, gemini: !!view.gemini, at: Date.now() }; // allde-quota-patch-20261215: 带上反重力选中号 / Gemini 标记
 }
 
-async function ocArenaQuickConnect(context) {
+async function ocArenaQuickConnect(context, target = {}) {
   const found = [];
   ocDetectArena(found);
   if (!found.length) throw new Error("未检测到模型助手配置目录（Arena 模型助手、Dia助手等），请先启动一次助手");
   await ocArenaResolveLive(found).catch(() => {});
-  const arenaItems = found.filter((f) => f && f.app === "arena" && f.baseUrl && (f.arenaKind === "all" || (Array.isArray(f.models) && f.models.length)));
-  if (!arenaItems.length) throw new Error("Arena 模型助手暂未返回可用模型，请确认助手已启动并启用了全局 API");
-  const primary = arenaItems.find((f) => f.arenaKind === "all") || arenaItems[0];
-  const info = await ocFetchModelsInfo(primary.baseUrl, primary.apiKey).catch(() => ({ models: primary.models || [], caps: {} }));
-  const models = [...new Set(info.models.length ? info.models : (primary.models || []))];
-  if (!models.length) throw new Error("Arena 模型助手全局 API 当前没有已启用的模型");
-  const existing = ocLoadProviders(context).find((p) => {
-    const rec = recognizeProvider({ baseUrl: p.baseUrl, name: p.name, source: p.source });
-    return rec.isArena && (!rec.arenaKind || rec.arenaKind === "all");
+  let arenaItems = found.filter((f) => f && f.app === "arena" && f.arenaKind && f.arenaKind !== "all" && f.baseUrl && f.apiKey && Array.isArray(f.models) && f.models.length);
+  const wantPort = Number(target?.port) || 0;
+  const wantBrand = ocArenaBrandKey(target?.brand || "");
+  if (wantPort || wantBrand) {
+    const picked = arenaItems.filter((f) => (wantPort && (f.arenaPorts || []).includes(wantPort) || wantPort && f.baseUrl === "http://127.0.0.1:" + wantPort + "/v1") && (!wantBrand || ocArenaBrandKey(f.arenaBrand || f.arenaBrandRaw || "") === wantBrand));
+    if (picked.length) arenaItems = picked;
+    else if (wantBrand) {
+      const byBrand = arenaItems.filter((f) => ocArenaBrandKey(f.arenaBrand || f.arenaBrandRaw || "") === wantBrand);
+      if (byBrand.length) arenaItems = byBrand;
+    }
+  }
+  const liveOnly = arenaItems.filter((f) => String(f.note || "").startsWith("助手实时模型"));
+  if (liveOnly.length) arenaItems = liveOnly;
+  if (!arenaItems.length) throw new Error("模型助手暂未返回可用分类模型，请确认助手已启动并启用了 API 服务");
+  const list0 = ocLoadProviders(context);
+  const keyOf = new Map();
+  for (const p of list0) keyOf.set(p.id, (await context.secrets.get(providerSecretKey(p.id))) || "");
+  // allde-arena-split-api-20261217: 移除旧合并的「全局 API」条目，改按各分类 API 分开接入
+  const syncedBases = new Set(arenaItems.map((f) => ocNormalizeBaseUrl(f.baseUrl)));
+  const legacyAll = list0.filter((p) => {
+    const k = keyOf.get(p.id) || "";
+    const rec = recognizeProvider({ baseUrl: p.baseUrl, name: p.name, source: p.source, apiKey: k, models: p.models });
+    const isGlobalKey = detectArenaKeyKind(k) === "all";
+    const isGlobalName = /·\s*全局\s*API$/i.test(String(p.name || "").trim());
+    return rec.isArena && rec.arenaKind === "all" && (isGlobalKey || isGlobalName) && (!syncedBases.size || syncedBases.has(ocNormalizeBaseUrl(p.baseUrl)));
   });
-  const merged = ocMergeCapsIntoMeta(existing?.modelMeta || {}, models, info.caps || {}, "openai-chat-completions");
-  const saved = await ocUpsertProvider(context, {
-    id: existing?.id,
-    name: existing?.name || "Arena 模型助手 · 全局 API",
-    baseUrl: primary.baseUrl,
-    models,
-    protocol: existing?.protocol || "openai-chat-completions",
-    modelMeta: merged.meta,
-    source: "Arena 模型助手"
-  }, primary.apiKey || void 0);
-  await fetchProviderQuota(saved, primary.apiKey || (await context.secrets.get(providerSecretKey(saved.id)) || ""), { force: true }).catch(() => null);
-  return { saved, count: models.length };
+  let removedLegacyAll = 0;
+  if (legacyAll.length) {
+    const dropIds = new Set(legacyAll.map((p) => p.id));
+    await ocSaveProviders(context, list0.filter((p) => !dropIds.has(p.id)));
+    const activeId = context.globalState.get("allde.providers.active");
+    if (activeId && dropIds.has(activeId)) await context.globalState.update("allde.providers.active", void 0);
+    for (const p of legacyAll) {
+      await context.secrets.delete(providerSecretKey(p.id)).catch(() => void 0);
+      keyOf.delete(p.id);
+    }
+    removedLegacyAll = legacyAll.length;
+  }
+  const skip = new Set(context.globalState.get(OC_ARENA_SKIP_KEY) || []);
+  let skipChanged = false;
+  const savedList = [];
+  let totalModels = 0;
+  for (const item of arenaItems) {
+    const models = [...new Set(item.models || [])];
+    if (!models.length) continue;
+    const caps = item.arenaCaps || (await ocFetchModelsInfo(item.baseUrl, item.apiKey).catch(() => ({ caps: {} }))).caps || {};
+    const fresh = ocLoadProviders(context);
+    const existing = fresh.find((p) => keyOf.get(p.id) === item.apiKey && ocArenaIsArenaProvider(p, item.apiKey))
+      || fresh.find((p) => {
+        const k = keyOf.get(p.id) || "";
+        const rec = recognizeProvider({ baseUrl: p.baseUrl, name: p.name, source: p.source, apiKey: k, models: p.models });
+        return rec.isArena && rec.arenaKind === item.arenaKind && (p.name === item.name || ocNormalizeBaseUrl(p.baseUrl) === ocNormalizeBaseUrl(item.baseUrl));
+      });
+    const proto = existing?.protocol || "openai-chat-completions";
+    const merged = ocMergeCapsIntoMeta(existing?.modelMeta || {}, models, caps, proto);
+    const saved = await ocUpsertProvider(context, {
+      id: existing?.id,
+      name: existing?.name || item.name,
+      baseUrl: item.baseUrl,
+      models,
+      protocol: proto,
+      modelMeta: merged.meta,
+      source: existing?.source || item.source || "Arena 模型助手"
+    }, item.apiKey || void 0);
+    keyOf.set(saved.id, item.apiKey);
+    if (skip.delete(ocArenaKeySig(item.apiKey))) skipChanged = true;
+    savedList.push(saved);
+    totalModels += models.length;
+  }
+  if (skipChanged) await context.globalState.update(OC_ARENA_SKIP_KEY, [...skip]);
+  if (!savedList.length) throw new Error("模型助手当前没有已启用的分类模型");
+  const firstKey = keyOf.get(savedList[0].id) || (await context.secrets.get(providerSecretKey(savedList[0].id)) || "");
+  await fetchProviderQuota(savedList[0], firstKey, { force: true }).catch(() => null);
+  return { saved: savedList, providers: savedList.length, count: totalModels, removedLegacyAll };
 }
 // arena-autodetect-20261206-sync: 接入过 Arena 模型助手后，自动跟随助手的分类与模型——新分类自动加入、模型列表随助手更新、端口变化自动改；
 // 只在助手实时应答时同步（不拿保存的旧列表覆盖），不删除任何提供商；用户手动移除的分类不再加回
@@ -1516,9 +1589,9 @@ async function ocArenaAutoSync(context) {
     if (!list0.some((p) => ocArenaIsArenaProvider(p, keyOf.get(p.id)))) return 0;
     const found = [];
     ocDetectArena(found);
-    if (!found.some((f) => f && f.app === "arena" && f.arenaKind)) return 0;
+    if (!found.some((f) => f && f.app === "arena" && f.arenaKind && f.arenaKind !== "all")) return 0;
     await ocArenaResolveLive(found);
-    const live = found.filter((f) => f && f.app === "arena" && f.arenaKind && f.apiKey && String(f.note || "").startsWith("助手实时模型") && Array.isArray(f.models) && f.models.length);
+    const live = found.filter((f) => f && f.app === "arena" && f.arenaKind && f.arenaKind !== "all" && f.apiKey && String(f.note || "").startsWith("助手实时模型") && Array.isArray(f.models) && f.models.length);
     if (!live.length) return 0;
     const skip = new Set(context.globalState.get(OC_ARENA_SKIP_KEY) || []);
     for (const f of live) {
@@ -1528,12 +1601,14 @@ async function ocArenaAutoSync(context) {
       if (hit) {
         const sameModels = JSON.stringify([...(hit.models || [])].sort()) === JSON.stringify([...models].sort());
         if (sameModels && hit.baseUrl === ocNormalizeBaseUrl(f.baseUrl)) continue;
-        await ocUpsertProvider(context, { id: hit.id, name: hit.name, baseUrl: f.baseUrl, models: sameModels ? hit.models : models, protocol: hit.protocol, modelMeta: hit.modelMeta, source: hit.source || "Arena 模型助手" });
+        const merged = f.arenaCaps ? ocMergeCapsIntoMeta(hit.modelMeta || {}, sameModels ? hit.models : models, f.arenaCaps, hit.protocol || "openai-chat-completions") : { meta: hit.modelMeta };
+        await ocUpsertProvider(context, { id: hit.id, name: hit.name, baseUrl: f.baseUrl, models: sameModels ? hit.models : models, protocol: hit.protocol, modelMeta: merged.meta, source: hit.source || f.source || "Arena 模型助手" });
         n++;
       } else {
         if (skip.has(ocArenaKeySig(f.apiKey))) continue;
         if (fresh.some((p) => ocArenaIsArenaProvider(p, keyOf.get(p.id)) && p.name === f.name)) continue;
-        const saved = await ocUpsertProvider(context, { name: f.name, baseUrl: f.baseUrl, models, protocol: "openai-chat-completions", source: "Arena 模型助手" }, f.apiKey);
+        const merged = f.arenaCaps ? ocMergeCapsIntoMeta({}, models, f.arenaCaps, "openai-chat-completions") : { meta: {} };
+        const saved = await ocUpsertProvider(context, { name: f.name, baseUrl: f.baseUrl, models, protocol: "openai-chat-completions", modelMeta: merged.meta, source: f.source || "Arena 模型助手" }, f.apiKey);
         keyOf.set(saved.id, f.apiKey);
         n++;
       }
@@ -1850,9 +1925,9 @@ async function manageAllDeProviders(context, onChanged) {
         return push();
       }
       if (msg.type === "arenaQuickConnect") {
-        const res = await ocArenaQuickConnect(context);
+        const res = await ocArenaQuickConnect(context, { brand: msg.brand, port: msg.port });
         changed();
-        post({ type: "toast", text: `已同步 Arena 模型助手（共 ${res.count} 个模型，能力与价格已就绪）` });
+        post({ type: "toast", text: `已按分类同步模型助手（${res.providers} 个分类 API，共 ${res.count} 个模型）` });
         return push();
       }
       if (msg.type === "clearUsageStats") {
@@ -1984,14 +2059,22 @@ async function manageAllDeProviders(context, onChanged) {
           if (!haveP.has(sg)) haveP.set(sg, p);
         }
         const keep = reqs.filter((r) => detected[r.i] && !detected[r.i].done && !detected[r.i].unreadable);
-        await Promise.all(keep.map(async (r) => {
+        await ocArenaRunPool(keep, 4, async (r) => {
           const item = detected[r.i];
+          // allde-arena-split-api-20261217: 扫描时已实时获取的助手分类直接复用模型与能力，避免批量导入再次并发打满助手
+          if (item.app === "arena" && item.arenaKind && item.arenaCaps && Array.isArray(item.models) && item.models.length) {
+            item.fetchedCaps = item.arenaCaps;
+            item.fetchedModels = Array.isArray(r.models) && r.models.length ? r.models : item.models;
+            return;
+          }
           // AllDe caps-generic: 导入时同时读取端点返回的能力，自动配置思考强度 / 额外配置
           const info = await ocImportTimeout(ocFetchModelsInfo(item.baseUrl, item.apiKey), 20000).catch(() => ({ models: [], caps: {} }));
           item.fetchedCaps = info.caps || {};
           if (Array.isArray(r.models) && r.models.length) { item.fetchedModels = r.models; return; }
           item.fetchedModels = info.models.length ? info.models : (item.models || []);
-        }));
+        });
+        const arenaSkip = new Set(context.globalState.get(OC_ARENA_SKIP_KEY) || []);
+        let arenaSkipChanged = false;
         for (const r of keep.sort((x, y) => x.i - y.i)) {
           const item = detected[r.i], sg = ocSig(item.baseUrl, item.apiKey);
           let models = [...new Set(item.fetchedModels || [])];
@@ -2010,11 +2093,13 @@ async function manageAllDeProviders(context, onChanged) {
             const saved = await ocUpsertProvider(context, { name: item.name, baseUrl: item.baseUrl, models, protocol: item.protocol, modelMeta: merged.meta, source: item.source }, item.apiKey);
             haveP.set(sg, saved);
           }
+          if (item.app === "arena" && item.apiKey && arenaSkip.delete(ocArenaKeySig(item.apiKey))) arenaSkipChanged = true;
           if (!have.has(sg)) have.set(sg, new Set());
           models.forEach((m) => have.get(sg).add(m));
           item.done = true;
           done.push(r.i);
         }
+        if (arenaSkipChanged) await context.globalState.update(OC_ARENA_SKIP_KEY, [...arenaSkip]);
         post({ type: "toast", text: "已导入 " + (done.length - skipped) + " 个提供商" + (skipped ? "，忽略 " + skipped + " 个模型已全部导入过的配置" : "") });
         post({ type: "importDone", done });
         ocImportPosted = true;

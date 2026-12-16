@@ -591,7 +591,8 @@ function ocUpdateFormHint(){
 
   $("arenaBanner")?.addEventListener("click",e=>{
     if(e.target.closest("[data-arena-sync]")){
-      vs.postMessage({type:"arenaQuickConnect"});
+      const ov=ocCurrentAssistant();
+      vs.postMessage({type:"arenaQuickConnect",brand:ov?.brand||"",port:ov?.port||0});
     }else if(e.target.closest("[data-arena-pools]")){
       INS_ARENA_POOLS=!INS_ARENA_POOLS;
       ocRenderArenaBanner();
