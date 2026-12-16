@@ -50,6 +50,8 @@ var MAX_PARALLEL_TOOL_CALLS = 8;
 // loop-hardening-20261204:consts 同一工具同一参数连续失败：第 3 次提醒模型换做法，第 5 次结束本轮交还用户
 var OC_REPEAT_FAIL_WARN = 3;
 var OC_REPEAT_FAIL_STOP = 5;
+var OC_TOOL_ERR_STREAK_STOP = 6;
+var OC_FULL_AUTO_REPEAT_LIMIT = 2;
 // edit-diag-20261210: 编辑后诊断回填（agent-host 侧）。诊断由扩展收集（esm/000-extension.js/oc-edit-diagnostics.mjs），键的算法与那边一致。
 var OC_EDIT_DIAG_MARK = "[编辑后诊断]";
 var OC_EDIT_DIAG_TOOLS = /* @__PURE__ */ new Set(["apply_patch", "write_files", "write_file", "edit_file", "create_file"]);
@@ -1839,6 +1841,8 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     let overflowRetries = 0;
     // loop-hardening-20261204:state
     const ocRepeatFail = /* @__PURE__ */ new Map();
+    const ocToolErrStreak = /* @__PURE__ */ new Map();
+    const ocFullAutoLoops = /* @__PURE__ */ new Map();
     let ocGlobRules; // glob-rules-20261210: 本轮读一次规则目录
     let ocPitfalls; // tool-pitfalls-20261210: 失败→成功参数差分避坑记忆
     let ocStopHookBlocks = 0;
@@ -2829,10 +2833,21 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           ocRepeatFail.set(ocSig, rec);
           const ocKind = ocFailed ? "fail" : "same";
           const ocCount = ocFailed ? rec.fail : rec.same;
-          if (ocCount >= OC_REPEAT_FAIL_STOP) ocAsk.push({ ocDone, ocSig, ocKind, ocCount });
+          const ocErrRec = ocToolErrStreak.get(ocName) ?? { hash: "", count: 0 };
+          if (ocFailed) {
+            const errHash = ocRepeatHash(ocDone.toolText);
+            ocErrRec.count = ocErrRec.hash === errHash ? ocErrRec.count + 1 : 1;
+            ocErrRec.hash = errHash;
+          } else {
+            ocErrRec.count = 0;
+            ocErrRec.hash = "";
+          }
+          ocToolErrStreak.set(ocName, ocErrRec);
+          if (ocCount >= OC_REPEAT_FAIL_STOP) ocAsk.push({ ocDone, ocSig, ocKind, ocCount, ocByErrStreak: false });
+          else if (ocFailed && ocErrRec.count >= OC_TOOL_ERR_STREAK_STOP) ocAsk.push({ ocDone, ocSig, ocKind: "fail", ocCount: ocErrRec.count, ocByErrStreak: true });
           else if (ocCount >= OC_REPEAT_FAIL_WARN) messages.push({ role: "user", content: ocKind === "fail" ? `<system-reminder>\n${ocName} has now failed ${ocCount} times with exactly the same arguments in this turn. Do not repeat it unchanged: read the error, change the arguments or the approach, or ask the user.\n</system-reminder>` : `<system-reminder>\n${ocName} has now returned exactly the same result ${ocCount} times for exactly the same arguments in this turn, so repeating it is not making progress. Use the result you already have, change the arguments or the approach, or ask the user.\n</system-reminder>` });
         }
-        for (const { ocDone, ocSig, ocKind, ocCount } of ocAsk) {
+        for (const { ocDone, ocSig, ocKind, ocCount, ocByErrStreak } of ocAsk) {
           const ocName = String(ocDone.toolName ?? "");
           const ocLast = String(ocDone.toolText ?? "").slice(0, 600);
           let ocArgsShown = "";
@@ -2841,11 +2856,16 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
             ocArgsShown = (typeof a === "string" ? a : JSON.stringify(a ?? {})).slice(0, 400);
           } catch {
           }
-          const ocWhat = ocKind === "fail" ? `${ocName} \u7528\u5b8c\u5168\u76f8\u540c\u7684\u53c2\u6570\u5931\u8d25\u4e86 ${ocCount} \u6b21` : `${ocName} \u7528\u5b8c\u5168\u76f8\u540c\u7684\u53c2\u6570\u8c03\u7528\u4e86 ${ocCount} \u6b21\uff0c\u7ed3\u679c\u5b8c\u5168\u6ca1\u53d8`;
+          const ocWhat = ocByErrStreak ? `${ocName} \u8fde\u7eed ${ocCount} \u6b21\u62a5\u540c\u4e00\u9519\u8bef` : ocKind === "fail" ? `${ocName} \u7528\u5b8c\u5168\u76f8\u540c\u7684\u53c2\u6570\u5931\u8d25\u4e86 ${ocCount} \u6b21` : `${ocName} \u7528\u5b8c\u5168\u76f8\u540c\u7684\u53c2\u6570\u8c03\u7528\u4e86 ${ocCount} \u6b21\uff0c\u7ed3\u679c\u5b8c\u5168\u6ca1\u53d8`;
           let ocVerdict;
-          // fullauto-nonstop-20261208: 全自动不停下来问，也不停止：清零计数、提醒模型换个做法继续
+          // fullauto-nonstop-20261208 + loop-cap-20261217: 全自动模式先自动提醒改道最多 2 轮，超过上限则硬熔断，防止同一工具报错无限死循环烧 token
           if (ocFullAuto) {
-            ocVerdict = { allowed: true, reason: "full-auto" };
+            const autoKey = ocName + "\u0000" + ocKind;
+            const autoCycles = (ocFullAutoLoops.get(autoKey) ?? 0) + 1;
+            ocFullAutoLoops.set(autoKey, autoCycles);
+            ocVerdict = autoCycles <= OC_FULL_AUTO_REPEAT_LIMIT
+              ? { allowed: true, reason: "full-auto" }
+              : { allowed: false, reason: "full-auto-limit" };
           } else if (typeof input2.askLoopGuard === "function") {
             try {
               ocVerdict = await input2.askLoopGuard(`AI \u4f3c\u4e4e\u5728\u539f\u5730\u6253\u8f6c\uff1a${ocWhat}\u3002\u8981\u8ba9\u5b83\u7ee7\u7eed\u5417\uff1f`, `\u53c2\u6570\uff1a${ocArgsShown}\n\n\u6700\u8fd1\u4e00\u6b21\u7ed3\u679c\uff1a${ocLast}\n\n\u5141\u8bb8 = \u7ee7\u7eed\uff08\u91cd\u65b0\u8ba1\u6570\uff09\uff1b\u62d2\u7edd = \u672c\u8f6e\u505c\u5728\u8fd9\u91cc`);
@@ -2856,11 +2876,19 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           }
           if (ocVerdict?.allowed === true) {
             ocRepeatFail.set(ocSig, { fail: 0, same: 0, last: "" });
-            messages.push({ role: "user", content: `<system-reminder>\nThe user saw that ${ocName} kept ${ocKind === "fail" ? "failing" : "returning the same result"} with the same arguments and chose to let you continue. Do not simply repeat it again: change the arguments or the approach.\n</system-reminder>` });
+            if (ocByErrStreak) ocToolErrStreak.set(ocName, { hash: "", count: 0 });
+            const isCardTool = /^(?:set_todos|update_plan)$/.test(ocName);
+            const hint = isCardTool
+              ? `STOP calling ${ocName} in this turn—task card synchronization is failing repeatedly. Proceed directly with the user's actual request without retrying ${ocName}, and briefly disclose the sync failure in your final reply.`
+              : `The user saw that ${ocName} kept ${ocKind === "fail" ? "failing" : "returning the same result"} with the same arguments and chose to let you continue. Do not simply repeat it again: change the arguments or the approach.`;
+            messages.push({ role: "user", content: `<system-reminder>\n${hint}\n</system-reminder>` });
             continue;
           }
           if (ocVerdict || ocKind === "fail") {
-            ocStopText = `\u5df2\u505c\u6b62\uff1a${ocWhat}\u3002${ocVerdict ? "\u4f60\u9009\u62e9\u4e86\u5728\u8fd9\u91cc\u505c\u4e0b\u3002" : "\u4e3a\u907f\u514d\u7a7a\u8f6c\uff0c\u672c\u8f6e\u5148\u505c\u5728\u8fd9\u91cc\u3002"}\u6700\u540e\u4e00\u6b21\u7ed3\u679c\uff1a${ocLast}`;
+            const stopReason = ocVerdict?.reason === "full-auto-limit"
+              ? "\u5168\u81ea\u52a8\u6a21\u5f0f\u5df2\u8fbe\u91cd\u590d\u5931\u8d25\u4e0a\u9650\uff0c\u4e3a\u907f\u514d\u65e0\u9650\u7a7a\u8f6c\u5df2\u81ea\u52a8\u505c\u6b62\u3002"
+              : ocVerdict ? "\u4f60\u9009\u62e9\u4e86\u5728\u8fd9\u91cc\u505c\u4e0b\u3002" : "\u4e3a\u907f\u514d\u7a7a\u8f6c\uff0c\u672c\u8f6e\u5148\u505c\u5728\u8fd9\u91cc\u3002";
+            ocStopText = `\u5df2\u505c\u6b62\uff1a${ocWhat}\u3002${stopReason}\u6700\u540e\u4e00\u6b21\u7ed3\u679c\uff1a${ocLast}`;
             break;
           }
           // 无进展且没有可问的通道：只提醒，不停止

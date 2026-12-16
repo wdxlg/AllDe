@@ -596,12 +596,34 @@ var BridgeTaskStore = class {
     return true;
   }
   update(owner, todos, value) {
-    const input = record2(value);
+    const input = { ...record2(value) };
+    // strict-schema-compat-20261217: strict-nullable tool callers may emit null or empty placeholders for optional fields.
+    for (const key of ["task_id", "expected_revision", "new_task", "handoff", "source_label", "parent_task_id", "subagent", "task_title", "lifecycle", "mode", "overview_session_id", "overview_model", "overview_provider", "explanation"]) {
+      if (input[key] === null) delete input[key];
+    }
+    for (const key of ["task_id", "parent_task_id", "overview_session_id"]) {
+      if (typeof input[key] === "string" && !input[key].trim()) delete input[key];
+    }
     if (input.new_task !== void 0 && typeof input.new_task !== "boolean") throw new Error("new_task must be boolean.");
-    if (input.new_task && (input.task_id !== void 0 || input.expected_revision !== void 0)) throw new Error("new_task cannot resume or revise an existing task.");
+    if (input.handoff !== void 0 && typeof input.handoff !== "boolean") throw new Error("handoff must be boolean.");
+    if (input.new_task && (input.task_id !== void 0 || input.expected_revision !== void 0)) {
+      const existingById = typeof input.task_id === "string" && this.tasks.has(input.task_id);
+      if (existingById || input.handoff === true) {
+        throw new Error("new_task cannot resume or revise an existing task.");
+      }
+      const fakeTaskId = typeof input.task_id === "string" ? input.task_id : void 0;
+      delete input.task_id;
+      delete input.expected_revision;
+      if (input.subagent !== true && typeof input.parent_task_id === "string" && (input.parent_task_id === fakeTaskId || /^(?:none|null)$/i.test(input.parent_task_id.trim()))) {
+        delete input.parent_task_id;
+      }
+      this.addNote(owner, "new_task=true 附带的不存在占位 task_id / expected_revision 已自动忽略（新建任务卡无需传这两个字段）");
+    }
+    if (input.subagent !== true && typeof input.parent_task_id === "string" && /^(?:none|null)$/i.test(input.parent_task_id.trim())) {
+      delete input.parent_task_id;
+    }
     if (input.new_task && this.outstandingForOwner(owner)) throw new Error("WAITING_FOR_USER_ANSWERS: 当前会话仍有未完整回传的用户决策，不能创建新任务绕过等待。");
     if (input.mode !== void 0 && input.mode !== "replace" && input.mode !== "patch") throw new Error("mode must be replace or patch.");
-    if (input.handoff !== void 0 && typeof input.handoff !== "boolean") throw new Error("handoff must be boolean.");
     if (input.handoff === true && (input.new_task || input.task_id === void 0 || input.expected_revision === void 0)) throw new Error("handoff=true requires the source task_id and its expected_revision, and cannot be combined with new_task.");
     if (!input.new_task && input.task_id === void 0 && this.isOwnerHandedOff(owner)) throw new Error(TASK_HANDED_OFF_MESSAGE);
     if (input.lifecycle !== void 0 && !["running", "completed", "blocked", "cancelled"].includes(String(input.lifecycle))) throw new Error("Invalid task lifecycle.");

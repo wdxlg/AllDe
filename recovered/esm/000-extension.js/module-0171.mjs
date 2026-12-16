@@ -2854,7 +2854,8 @@ var AllDeLanguageModelProvider = class {
           type: "function",
           name: tool.name,
           description: tool.description ?? "",
-          parameters: tool.inputSchema ?? { type: "object", properties: {} }
+          parameters: tool.inputSchema ?? { type: "object", properties: {} },
+          strict: false
         }));
         const extra2 = safeExtraBody(config2.extraBody);
         const extraText = objectValue(extra2.text);

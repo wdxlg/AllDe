@@ -1200,10 +1200,10 @@ export class AutomationService {
   // One-call onboarding for clients that never surface MCP server instructions: issues and acknowledges the same
   // effective rules bridge_get_effective_rules returns, for global plus every requested scope. Not proof of understanding.
   start(owner,args={}){
-    if(args.target_arguments!==undefined&&args.workspace_id!==undefined)fail('RULES_TARGET_AMBIGUOUS','workspace_id 与 target_arguments 不能同时提供；请指定单一规则作用域或按工具目标定位。');
+    if(args.target_arguments!=null&&args.workspace_id!=null&&args.workspace_id!=='')fail('RULES_TARGET_AMBIGUOUS','workspace_id 与 target_arguments 不能同时提供；请指定单一规则作用域或按工具目标定位。');
     // One-call connect: external MCP callers get global + AllDe's current active workspace, the same as native chats
     // (native chats use their assigned workspace). workspace_id / target_arguments still select a different scope.
-    const scoped=args.target_arguments!==undefined?this.targetIds(args.target_arguments,owner):[args.workspace_id||this.ownerWorkspaceId(owner)||this.currentWorkspaceId()];
+    const scoped=args.target_arguments!=null?this.targetIds(args.target_arguments,owner):[args.workspace_id||this.ownerWorkspaceId(owner)||this.currentWorkspaceId()];
     /* hark-handshake-slim: start 默认下发规则正文（新对话从没看过正文，按来源去重会漏发）；客户端明确传 full=false 才省略 *//* hark-start-sid: 只有同一对话(overview_session_id)重连且已拿过当前哈希才省略正文 */const full=args.full===true;const ocSid=typeof args.overview_session_id==='string'&&/^[0-9a-fA-F-]{36}$/.test(args.overview_session_id)?args.overview_session_id.toLowerCase():'';const dedupKey=ocSid||(typeof owner==='string'&&owner?'owner:'+owner:'');const ocSeen=this.__ocStartSeen||(this.__ocStartSeen=new Map());if(ocSeen.size>5000)ocSeen.clear();const rules=[...new Set(['global',...scoped])].map(id=>{let known=false;if(!full&&dedupKey){try{const pre=this.effective(id,owner);known=ocSeen.get(dedupKey+'|'+pre.workspace_id)===pre.rules_hash;}catch{known=false;}}const value=this.getRules(owner,id,{forceBrief:!known||!!dedupKey});if(value.memory_sync&&Number(value.memory_sync.revision||0)<=1&&!value.memory_sync.peer_update_count)delete value.memory_sync;if(!full&&dedupKey&&value.memory_sync&&value.memory_sync.revision!=null){const ocMk=dedupKey+'|mem|'+value.workspace_id,ocMr=value.memory_sync.revision;if(ocSeen.get(ocMk)===ocMr){value.memory_sync={...value.memory_sync,action:'none',note:'本会话已收到过 rev='+ocMr+' 的记忆简报，记忆未变化，不再重复下发；需要全文传 full=true'};delete value.memory_sync.text;}else ocSeen.set(ocMk,ocMr);}else if(dedupKey&&value.memory_sync&&value.memory_sync.revision!=null){ocSeen.set(dedupKey+'|mem|'+value.workspace_id,value.memory_sync.revision);}if(known)Object.defineProperty(value,'__known',{value:true,enumerable:false});if(dedupKey)ocSeen.set(dedupKey+'|'+value.workspace_id,value.rules_hash);this.acknowledged.set(this.key(owner,value.workspace_id),value.rules_hash);this.policy.persistAck(this.ackIdentity(owner),value.workspace_id,value.rules_hash);return value;});
     this.touch(owner);
     /* start-slim 2026-11-27: 只精简 start 的输出外壳（去重复/空值/内部字段、空交接单压成一句、rule_names 仅在未下发正文时给），规则正文、哈希、确认与记忆逻辑不变 */
@@ -1410,10 +1410,10 @@ export class AutomationService {
     if(['bridge_claim_task','bridge_update_task','bridge_checkpoint_task','bridge_resume_task'].includes(name)){const filled=this.collaboration.fillTaskHandles(name,args,owner);args=filled.args;normalized=filled.normalized;}
     if(name==='bridge_get_tool_gates')result=this.toolGatesView(args,owner);
     else if(name==='bridge_get_effective_rules'){
-      if(args.target_arguments!==undefined){
-        if(args.workspace_id!==undefined)fail('RULES_TARGET_AMBIGUOUS','workspace_id 与 target_arguments 不能同时提供；请指定单一规则作用域或按工具目标定位。');
+      if(args.target_arguments!=null){
+        if(args.workspace_id!=null&&args.workspace_id!=='')fail('RULES_TARGET_AMBIGUOUS','workspace_id 与 target_arguments 不能同时提供；请指定单一规则作用域或按工具目标定位。');
         result=this.getTargetRules(owner,args.target_arguments);
-      }else{result=this.getRules(owner,args.workspace_id);result={...result,already_acknowledged:this.isAcknowledged(owner,result.workspace_id,result.rules_hash)};}
+      }else{result=this.getRules(owner,args.workspace_id||undefined);result={...result,already_acknowledged:this.isAcknowledged(owner,result.workspace_id,result.rules_hash)};}
     }
     else if(name==='bridge_acknowledge_rules')result=this.acknowledge(owner,args.workspace_id,args.rules_hash);
     else if(name==='start')result=this.start(owner,args);

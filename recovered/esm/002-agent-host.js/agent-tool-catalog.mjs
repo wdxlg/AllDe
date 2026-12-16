@@ -322,7 +322,8 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
     type: "function",
     name: tool.name,
     description: tool.description ?? "",
-    parameters: paramsOf(tool)
+    parameters: paramsOf(tool),
+    strict: false
   }));
   const anthropicTools = advertisedTools.map((tool) => ({
     name: tool.name,
@@ -382,7 +383,7 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
       loadedDeferred.add(name);
       advertisedTools.push(tool);
       tools.push({ type: "function", function: { name: tool.name, description: tool.description ?? "", parameters: paramsOf(tool) } });
-      codexTools.push({ type: "function", name: tool.name, description: tool.description ?? "", parameters: paramsOf(tool) });
+      codexTools.push({ type: "function", name: tool.name, description: tool.description ?? "", parameters: paramsOf(tool), strict: false });
       anthropicTools.push({ name: tool.name, description: tool.description ?? "", input_schema: paramsOf(tool) });
       added.push(tool);
     }
