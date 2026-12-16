@@ -58404,6 +58404,10 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   --vscode-activityBar-background: var(--ad-zone-side);
   background-color: var(--ad-zone-side) !important;
 }
+.monaco-workbench:not(.hc-black):not(.hc-light) .part.sidebar > .title,
+.monaco-workbench:not(.hc-black):not(.hc-light) .part.sidebar > .composite.title,
+.monaco-workbench:not(.hc-black):not(.hc-light) .part.sidebar .composite.header-or-footer { background-color: var(--ad-zone-side) !important; }
+.monaco-workbench:not(.hc-black):not(.hc-light) .part.editor > .content { background-color: var(--vscode-editor-background); }
 .monaco-workbench:not(.hc-black):not(.hc-light) .part.titlebar { box-shadow: none !important; }
 .monaco-workbench:not(.hc-black):not(.hc-light) .part.editor,
 .monaco-workbench:not(.hc-black):not(.hc-light) .part.auxiliarybar,
@@ -58411,14 +58415,13 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   border-radius: 10px;
   overflow: hidden;
 }
-/* 工作台残留的线：分隔条、标签内阴影、视图标题上沿、状态栏上沿、滚动阴影 */
+/* 工作台残留的线（分隔拖拽条与拖放高亮保持原样，不在这里改）：标签内阴影、视图标题上沿、状态栏上沿、滚动阴影 */
 .monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab { box-shadow: none !important; }
 .monaco-workbench .part > .content .composite.header-or-footer,
 .monaco-workbench .pane-composite-part > .header-or-footer { border-bottom-color: transparent !important; }
 .monaco-workbench .pane > .pane-header { border-top-color: transparent !important; }
 .monaco-workbench .part.statusbar.status-border-top::after { background-color: transparent !important; }
 .monaco-workbench .monaco-scrollable-element > .shadow { box-shadow: none !important; }
-.monaco-workbench .monaco-sash:not(:hover):not(.active)::before { background: transparent !important; }
 
 /* ---- 2. AllDe 自研组件：静止边框完全透明（只靠背景层级）。
  *  :not(#allde-ui-lines) 给规则加一级 id 优先级，压过之前各轮带 !important 的多重类名规则与注入样式。 */
@@ -58431,13 +58434,16 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   --ad-border-strong: transparent;
 }
 :is(.ai-customization-management-editor, .allde-bridge, .interactive-session, .interactive-input-part, .allde-bridge-task-shelf, .voice-agent-controls-wrapper)
-  :not(.monaco-editor, .monaco-editor *, .suggest-widget *, .monaco-hover *, .context-view *, .codicon, [class*="spin"], [class*="loading"], [class*="dot"], [class*="radio"], [class*="checkbox"], [class*="switch"], [class*="toggle-"], [class*="progress"], input[type="radio"], input[type="checkbox"], .oc-bridge-stop, .oc-tp-danger, .rendered-markdown table, .rendered-markdown th, .rendered-markdown td, .rendered-markdown hr, .rendered-markdown blockquote):not(#allde-ui-lines) {
+  :not(.monaco-editor, .monaco-editor *, .suggest-widget *, .monaco-hover *, .context-view *, .codicon, [class*="spin"], [class*="loading"], [class*="dot"], [class*="radio"], [class*="checkbox"], [class*="switch"], [class*="toggle-"], [class*="progress"], input[type="radio"], input[type="checkbox"], .oc-bridge-stop, .oc-tp-danger, [class*="drag"], [class*="drop"], .monaco-sash, .rendered-markdown table, .rendered-markdown th, .rendered-markdown td, .rendered-markdown hr, .rendered-markdown blockquote):not(#allde-ui-lines) {
   border-color: transparent !important;
 }
 /* 同类组件不论挂在哪个容器里，都按同样规则 */
 .monaco-workbench :is(.ai-customization-management-editor .contributed-section-container, .oc-chat-changes, .oc-chat-changes-review, .oc-chat-related, .oc-chat-artifact, .oc-art-html-head, .oc-related-pill, .chat-codeblock-pill-widget, .oc-inline-live-html, .oc-inline-live-head, .interactive-result-code-block, .oc-p44-seg, .oc-p44-seg > button, .allde-bridge-task-shelf-heading, .oc-subagent-chip, .oc-session-workspace-chip, .oc-sessions-permission):not(#allde-ui-lines) {
   border-color: transparent !important;
 }
+
+/* 聊天输入框静止无边框，用一层略亮的底色标出范围（圆角保持原样） */
+:is(.interactive-session, .interactive-input-part) .chat-input-container:not(#allde-ui-lines) { background-color: var(--ad-zone-raise) !important; }
 
 /* 隧道模式列表：去掉行间分隔与外框，行悬停变亮底 */
 .allde-bridge .allde-bridge-provider-choices:not(#allde-ui-lines) { background: transparent !important; }
@@ -58446,13 +58452,22 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 .allde-bridge .allde-bridge-provider-choice-stack:has(.selected):not(#allde-ui-lines) { background-color: var(--ad-bg-selected, var(--ad-row-hover)) !important; }
 .allde-bridge .allde-bridge-provider-choice-stack:hover:not(#allde-ui-lines) { background-color: color-mix(in srgb, var(--vscode-foreground) 7%, transparent) !important; }
 
-/* ---- 3. 悬停才出淡边（约 .10） ---- */
+/* ---- 3. 悬停才出淡边（约 .10）：鼠标一进入整块就立即显示，不做边框渐变 ---- */
+:is(.ai-customization-management-editor, .allde-bridge, .interactive-session, .interactive-input-part, .allde-bridge-task-shelf, .voice-agent-controls-wrapper)
+  :is(.monaco-button, button, .oc-tp-btn, .oc-tp-stat, .oc-tp-tag, .oc-tp-chip, .oc-tp-badge, .allde-bridge-card, .allde-bridge-provider-choices, .allde-bridge-provider-choice-stack,
+      .allde-bridge-provider-badge, .allde-bridge-tool, .allde-bridge-tunnel-proxy-table, .oc-tp-mode, .oc-tp-source, .oc-tp-select, .allde-bridge-input, .oc-related-pill, .chat-codeblock-pill-widget,
+      .oc-subagent-chip, .oc-session-workspace-chip, .oc-sessions-permission, .oc-chat-changes, .oc-chat-related, .oc-chat-artifact, .oc-inline-live-html, .interactive-result-code-block,
+      .oc-chat-changes-review, .chat-input-container, .oc-p44-seg, .chat-input-picker-item, .chat-input-picker-item .action-label, .rendered-markdown):not(#allde-ui-lines) {
+  transition-property: background-color, color, opacity, transform !important;
+}
 :is(.ai-customization-management-editor, .allde-bridge, .interactive-session, .interactive-input-part, .allde-bridge-task-shelf, .voice-agent-controls-wrapper)
   :is(.monaco-button, button.oc-tp-mode, .oc-tp-btn, .oc-tp-icon-btn, .oc-tp-primary, .oc-tp-source, .oc-tp-stat, .oc-tp-tag, .oc-tp-chip, .oc-tp-badge,
       .allde-bridge-provider-badge, .allde-bridge-tool, .oc-related-pill, .chat-codeblock-pill-widget, .oc-subagent-chip, .oc-session-workspace-chip,
       .oc-chat-changes, .oc-chat-related, .oc-chat-artifact, .oc-inline-live-html, .interactive-result-code-block, .oc-chat-changes-review,
       .oc-tp-select, .allde-bridge-input, .monaco-inputbox, select, textarea, input:not([type="radio"]):not([type="checkbox"]),
-      .chat-input-container, .oc-p44-seg, .allde-bridge-provider-choice-card, .chat-input-picker-item):hover:not(#allde-ui-lines) {
+      .chat-input-container, .oc-p44-seg, .allde-bridge-provider-choice-card, .chat-input-picker-item):hover:not(#allde-ui-lines),
+:is(.interactive-session, .interactive-input-part, .voice-agent-controls-wrapper) :is(.chat-input-picker-item, .action-item, .monaco-dropdown):hover > .action-label:not(#allde-ui-lines),
+:is(.ai-customization-management-editor, .allde-bridge) :is(.monaco-button-dropdown, .monaco-dropdown):hover > .monaco-button:not(#allde-ui-lines) {
   border-color: var(--ad-line-hover) !important;
 }
 
