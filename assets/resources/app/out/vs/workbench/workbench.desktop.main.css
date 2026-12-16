@@ -58565,5 +58565,32 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   border-color: var(--ad-line-hover) !important;
 }
 
-
+/* 6c AllDe 组件：凡是被第 2 节设成透明的边，悬停该元素即显白线（兜底，保证没有遗漏）；容器悬停时连带显示其内部分隔线 */
+:is(.ai-customization-management-editor, .allde-bridge, .interactive-session, .interactive-input-part, .allde-bridge-task-shelf, .voice-agent-controls-wrapper)
+  :not(.monaco-editor, .monaco-editor *, .suggest-widget *, .monaco-hover *, .context-view *, .codicon, [class*="spin"], [class*="loading"], [class*="dot"], [class*="radio"], [class*="checkbox"], [class*="switch"], [class*="toggle"], [class*="progress"], input[type="radio"], input[type="checkbox"], .oc-bridge-stop, .oc-tp-danger, [class*="drag"], [class*="drop"], .monaco-sash, .monaco-list, .monaco-list-row, .rendered-markdown table, .rendered-markdown th, .rendered-markdown td, .rendered-markdown hr, .rendered-markdown blockquote):hover:not(#allde-ui-lines):not(#allde-ui-hover2),
+.monaco-workbench :is(.ai-customization-management-editor .contributed-section-container, .oc-chat-changes, .oc-chat-changes-review, .oc-chat-related, .oc-chat-artifact, .oc-art-html-head, .oc-related-pill, .chat-codeblock-pill-widget, .oc-inline-live-html, .oc-inline-live-head, .interactive-result-code-block, .oc-p44-seg, .oc-p44-seg > button, .allde-bridge-task-shelf-heading, .oc-subagent-chip, .oc-session-workspace-chip, .oc-sessions-permission):hover:not(#allde-ui-lines):not(#allde-ui-hover2),
+.monaco-workbench .oc-p44-seg:hover > button:not(#allde-ui-lines):not(#allde-ui-hover2),
+.monaco-workbench .allde-bridge-card:hover > :is(summary, .allde-bridge-connection-body, .allde-bridge-advanced-body):not(#allde-ui-lines):not(#allde-ui-hover2),
+.monaco-workbench .allde-bridge-card:hover .allde-bridge-advanced-section:not(#allde-ui-lines):not(#allde-ui-hover2),
+.monaco-workbench :is(.allde-bridge-tunnel-proxy-table, .oc-tp-table):hover :is(th, td):not(#allde-ui-lines):not(#allde-ui-hover2),
+.monaco-workbench .oc-chat-artifact:hover .oc-art-html-head:not(#allde-ui-lines):not(#allde-ui-hover2),
+.monaco-workbench .oc-inline-live-html:hover .oc-inline-live-head:not(#allde-ui-lines):not(#allde-ui-hover2),
+.monaco-workbench :is(.allde-chat-activity, .oc-tool-batch-group):hover .oc-tool-batch-items:not(#allde-ui-lines):not(#allde-ui-hover2) {
+  border-color: var(--ad-line-hover) !important;
+}
+.monaco-workbench :is(.checkpoint-container, .checkpoint-restore-container):hover :is(.checkpoint-line-left, .checkpoint-line-right),
+.monaco-workbench :is(.chat-thinking-tool-wrapper, .chat-thinking-item.markdown-content, .chat-thinking-spinner-item):hover::before,
+.monaco-workbench.modern-ui .monaco-pane-view .pane > .pane-header:hover::before { background-color: var(--ad-line-hover) !important; }
+.monaco-workbench .chat-used-context-label:hover::after,
+.monaco-workbench .chat-question-summary-decision:hover::before,
+.monaco-workbench .multiDiffEntry .header:hover .header-content,
+.monaco-workbench :is(.extension-editor > .body > .navbar, .package-section-title, .package-separator, .test-output-peek-tree):hover,
+.monaco-workbench.modern-ui .monaco-grid-view .part.editor:hover { border-color: var(--ad-line-hover) !important; }
+.monaco-workbench .interactive-session .interactive-item-container .header .avatar:hover { outline-color: var(--ad-line-hover) !important; }
+:is(.allde-bridge, .ai-customization-management-editor, .interactive-session, .allde-bridge-task-shelf) :is(.oc-p44-seg > button, .allde-bridge-provider-choice-stack, .allde-bridge-task-shelf-heading, .contributed-section-container, summary, .allde-bridge-connection-body, .oc-art-html-head, .oc-inline-live-head, .ocwr-body, .oc-tool-batch-items, .allde-chat-activity):not(#allde-ui-lines):not(#allde-ui-hover2) {
+  transition-property: border-color, box-shadow, outline-color, background-color, color, opacity !important;
+  transition-duration: 80ms !important;
+  transition-timing-function: ease-out !important;
+  transition-delay: 0s !important;
+}
 /* ===== /allde-ui-lines-20261217 ===== */
