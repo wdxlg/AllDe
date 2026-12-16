@@ -549,6 +549,24 @@ function arenaStaleText(oldestSecOrMs, minutes = 30) {
   return Date.now() - ms > minutes * 60 * 1000 ? `最早 ${quotaFmtTime(ms)} 更新` : "";
 }
 
+// 与模型助手 IsLegacyGxFixture 使用相同的复合标识。只隔离已知旧回归样本，不能按域名或未同步过滤。
+function isLegacyGxFixture(a) {
+  return String(a.user_id || "").trim() === "acct-router-gx" &&
+    String(a.email || "").trim().toLowerCase() === "router@example.com" &&
+    String(a.source_type || a.type || "").trim().toLowerCase() === "codex";
+}
+
+// 刷新错误可能带有请求地址、账号等信息；只向界面传递固定的分类文案。
+function gptRefreshIssue(a) {
+  const raw = String(a.last_refresh_error || a.last_token_refresh_error || "").trim();
+  if (!raw) return "";
+  if (/401|invalid_grant|token_invalidated|token_revoked|登录失效/i.test(raw)) return "登录失效";
+  if (/429|rate_limit|限流/i.test(raw)) return "刷新受限";
+  if (/超时|timed?\s*out/i.test(raw)) return "刷新超时";
+  if (/节点|代理|网络|连接|failed to fetch|network|proxy/i.test(raw)) return "网络刷新失败";
+  return "账号刷新失败";
+}
+
 // 与模型助手 AccountApiSwitch.GptKey 一致：邮箱 → uid: → tok:
 function arenaGptSwitchKey(a) {
   const e = String(a?.email || "").trim().toLowerCase();
@@ -799,18 +817,19 @@ function readArenaAccountPools(tpDir, dataRoot) {
     let list = null;
     for (const f of roots) {
       const j = safeReadJson(f);
-      const arr = Array.isArray(j) ? j : Array.isArray(j?.accounts) ? j.accounts : null;
-      if (arr && arr.length) { list = arr; break; }
+      const arr = Array.isArray(j) ? j : Array.isArray(j?.items) ? j.items : Array.isArray(j?.accounts) ? j.accounts : null;
+      // 当前号池清空后不能再从旧路径读出已移除的账号。
+      if (arr) { list = arr; break; }
     }
     if (list) {
       const now = Date.now();
       const members = [];
       let gptApiOff = 0;
       for (const a of list) {
-        if (!a || typeof a !== "object") continue;
+        if (!a || typeof a !== "object" || isLegacyGxFixture(a)) continue;
         if (apiOn && !apiOn("gpt", arenaGptSwitchKey(a))) { gptApiOff += 1; continue; }
-        const st = String(a.status || "");
-        const restore = a.restore_at ? Date.parse(String(a.restore_at)) : 0;
+        const st = String(a.status || "").trim();
+        const restore = servingTsMs(a.restore_at);
         const bad = /异常|invalid|封|禁|失效|error/i.test(st);
         const limited = /限|cool|rate/i.test(st) && !bad;
         const features = {};
@@ -818,17 +837,17 @@ function readArenaAccountPools(tpDir, dataRoot) {
         for (const lp of Array.isArray(a.limits_progress) ? a.limits_progress : []) {
           const k = String(lp?.feature_name || "");
           const r = toFiniteNum(lp?.remaining);
-          if (k && Number.isFinite(r)) features[k] = r;
           const ra = k ? servingTsMs(lp?.reset_after) : 0;
-          if (ra > now) featureResets[k] = ra;
+          if (ra > 0) featureResets[k] = ra;
+          if (k && Number.isFinite(r) && (!ra || ra > now)) features[k] = r;
         }
         // hark-quota-adapt-20261215: 网页 / 生图通道限制（ChatGpt2ApiRuntime.IsChannelLimited：limit_web_* / limit_image_*）与 Codex 额外积分（codex_credits）
-        const chanUntil = (ch) => { const t = a[`limit_${ch}_until`] ? Date.parse(String(a[`limit_${ch}_until`])) : 0; return Number.isFinite(t) && t > now ? t : 0; };
+        const chanUntil = (ch) => { const t = servingTsMs(a[`limit_${ch}_until`]); return t > now ? t : 0; };
         const cc = a.codex_credits && typeof a.codex_credits === "object" ? a.codex_credits : null;
         // hark-quota-serving-20261214: 与模型助手选号同口径的字段（ChatGpt2ApiRuntime / ChatGpt2ApiDotClient.SelectDotAccessToken）：
         //   有效套餐 account_type → type；status 禁用 / 异常不选；status=限流 且 restore_at 未到 = 冷却；limit_codex_until 未到 = Codex 通道额度用完 / 限流
         const effPlan = String(a.account_type || a.type || a.plan || "").trim().toLowerCase() || "free";
-        const codexUntil = a.limit_codex_until ? Date.parse(String(a.limit_codex_until)) : 0;
+        const codexUntil = chanUntil("codex");
         members.push({
           [quotaMember]: memberDigest("chatgpt2api", String(a.email || "").trim().toLowerCase() || (a.user_id ? `uid:${String(a.user_id).trim()}` : "")),
           plan: String(a.type || a.plan || "").toLowerCase() || "free",
@@ -837,7 +856,8 @@ function readArenaAccountPools(tpDir, dataRoot) {
           source: String(a.source_type || "").toLowerCase(),
           tone: bad ? "err" : limited ? "warn" : "ok",
           restoreAt: Number.isFinite(restore) && restore > now ? restore : 0,
-          blocked: st === "禁用" || st === "异常",
+          blocked: bad,
+          status: bad ? (st === "禁用" ? "已停用" : "账号异常") : "",
           cooling: st === "限流" && !(Number.isFinite(restore) && restore > 0 && restore <= now),
           codexLimitedUntil: Number.isFinite(codexUntil) && codexUntil > now ? codexUntil : 0,
           codexLimitKind: String(a.limit_codex_kind || ""),
@@ -850,7 +870,9 @@ function readArenaAccountPools(tpDir, dataRoot) {
           webLimitedUntil: chanUntil("web"), webLimitKind: String(a.limit_web_kind || ""),
           imageLimitedUntil: chanUntil("image"), imageLimitKind: String(a.limit_image_kind || ""),
           codexCredits: cc && (cc.unlimited === true || Number(cc.balance) > 0) ? { unlimited: cc.unlimited === true, balance: Math.max(0, Number(cc.balance) || 0) } : null,
-          codexReadError: String(a.codex_rate_limits_error || "").slice(0, 160),
+          codexReadError: !!String(a.codex_rate_limits_error || "").trim(),
+          refreshIssue: gptRefreshIssue(a),
+          profileAt: servingTsMs(a.last_refresh_at),
           ...gptCodexWindows(a, members.length) // hark-turn-cost-20261214
         });
       }
@@ -1328,7 +1350,7 @@ function readKiroAccountSet(tpDir) {
       id: String(a.id), name: String(a.name || "（未命名账号）"), known: !!a.has && limit > 0 && !expired, used, limit, resetAt, plan: String(a.sub || ""), inScope,
       usable: !a.dis && on && inScope && !exhausted && !cooling,
       exhausted: ex && !a.dis && on, exUntil: Math.max(cdQuota ? cdUntil : 0, exhausted ? resetAt : 0),
-      status: [a.dis ? "已停用" : "", !a.dis && !on ? "API 关" : "", cooling && !cdQuota ? quotaRateText(cdUntil) : "", !a.has && a.err ? "用量未查到" : ""].filter(Boolean).join(" · ")
+      status: [a.dis ? "已停用" : "", !a.dis && !on ? "API 关" : "", cooling && !cdQuota ? quotaRateText(cdUntil) : "", !a.has && a.err ? "用量读取失败" : expired ? "重置待刷新" : ""].filter(Boolean).join(" · ")
     };
   });
   return { kind: "kiro", label: "Kiro", routing: String(data.routing || "roundRobin"), members };
@@ -1634,12 +1656,13 @@ function gptCodexWindows(a, index) {
   const wins = [];
   for (const w of arr) {
     if (!w || typeof w !== "object") continue;
-    const used = w.used_percent !== void 0 && w.used_percent !== null ? Number(w.used_percent) : w.remaining_percent !== void 0 && w.remaining_percent !== null ? 100 - Number(w.remaining_percent) : NaN;
+    const remaining = toFiniteNum(w.remaining_percent ?? w.remainingPercent);
+    const used = toFiniteNum(w.used_percent ?? w.usedPercent ?? w.percent_used ?? w.percentUsed) ?? (remaining === null ? null : 100 - remaining);
     if (!Number.isFinite(used)) continue;
-    const resetAt = servingTsMs(w.resets_at);
-    wins.push({ kind: String(w.kind || "").slice(0, 40), label: String(w.label || "").slice(0, 40), used: Math.max(0, Math.min(100, used)), windowMin: Number(w.window_minutes) || 0, resetAt: Number.isFinite(resetAt) ? resetAt : 0 });
+    const resetAt = servingTsMs(w.resets_at ?? w.resetsAt ?? w.reset_at ?? w.resetAt);
+    wins.push({ kind: String(w.kind || "").slice(0, 40), label: String(w.label || "").slice(0, 40), used: Math.max(0, Math.min(100, used)), windowMin: Number(w.window_minutes ?? w.windowDurationMins ?? w.windowMinutes) || 0, resetAt });
   }
-  if (!wins.length) return {};
+  if (!wins.length) return { invalidCodexWindows: true };
   const at = servingTsMs(a.codex_rate_limits_at);
   const id = crypto.createHash("sha256").update(String(a.user_id || a.name || a.id || `#${index}`)).digest("hex").slice(0, 10);
   return { codexWin: { id, at: Number.isFinite(at) ? at : 0, wins } };
@@ -1780,7 +1803,8 @@ function readWorkBuddyPool(tpDir) {
 function arenaPoolFiles(tpDir, dataRoot) {
   if (!tpDir) return [];
   const f = [
-    path.join(tpDir, "workbuddy", "quota-cache.json"), path.join(tpDir, "workbuddy", "accounts"),
+    path.join(tpDir, "workbuddy", "quota-cache.json"), path.join(tpDir, "workbuddy", "accounts"), path.join(tpDir, "workbuddy", "limit-cache.json"),
+    path.join(tpDir, "qoder", "quota-cache.json"), path.join(tpDir, "qoder", "accounts"),
     path.join(tpDir, "qoder", "quota_cache.json"), path.join(tpDir, "lingxi", "accounts.json"),
     path.join(tpDir, "doubao", "accounts.json"), path.join(tpDir, "official", "verified_models.json"),
     path.join(tpDir, "official", "rate-limit.json"), path.join(tpDir, "antigravity", "data", "synced_models.json"),
@@ -2237,7 +2261,7 @@ function pickArenaOverview(ov, baseUrl) {
 }
 
 function toFiniteNum(v) {
-  if (v === null || v === void 0 || v === "") return null;
+  if (typeof v !== "number" && (typeof v !== "string" || !v.trim())) return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 }
@@ -2843,23 +2867,28 @@ function quotaExhaustedRow(label, resetAt, known = true, sub = "") {
   return { label, value: quotaExhaustedText(resetAt, known), ratio: 0, tone: "err", sub };
 }
 // 一个 GPT 账号的 Codex 用量状态（Dot 与 Codex 同一份额度，ChatGpt2ApiRuntime.Quota dot-shared-quota）：
-//   已过重置时间的窗口按已重置（0%）看（同 ChatGpt2ApiQuota.Describe / DotQuotaUsage）；
+//   过期窗口等待新快照，不能将旧值改写成满额。
 //   额度用完 = 某窗口已用 ≥ 99.95% 且未到重置（ExhaustedUntilUtc：取这些窗口里最晚的重置），或 Codex 通道被记为额度用完（limit_codex_kind=quota）；
 //   Codex 通道其它限制（上游限流）/ 整号「限流」冷却 = 暂时不可用（只挡 codex/，dot-any-quota 起 Dot 不看）。
 function gptCodexState(m, ch) {
   const now = Date.now();
-  const wins = (m?.codexWin?.wins || []).map((w) => (w.resetAt > 0 && w.resetAt <= now ? { ...w, used: 0, resetAt: 0 } : w));
+  const all = m?.codexWin?.wins || [];
+  const wins = all.filter((w) => !w.resetAt || w.resetAt > now);
+  const expired = wins.length < all.length;
   let exUntil = 0;
   for (const w of wins) if (w.used >= 99.95 && w.resetAt > now) exUntil = Math.max(exUntil, w.resetAt);
   let known = true;
-  const chanQuota = !!m.codexLimitedUntil && /quota/i.test(m.codexLimitKind || "");
+  const channelUntil = m.codexLimitedUntil > now ? m.codexLimitedUntil : 0;
+  const chanQuota = channelUntil && /quota/i.test(m.codexLimitKind || "");
   if (chanQuota) { if (m.codexLimitedUntil > exUntil) { exUntil = m.codexLimitedUntil; known = m.codexResetKnown !== false; } }
-  const exhausted = exUntil > 0;
+  const exhausted = exUntil > 0 || wins.some((w) => w.used >= 100);
   // allde-nosuffix-dot-20261215: dot/ 与 codex/ 是同一通道（Codex 用量），状态一律按 Codex 口径，不再给 Dot 单独一套
-  const coolUntil = !exhausted ? (m.codexLimitedUntil || (m.cooling ? (m.restoreAt || 0) : 0)) : 0;
-  const cooling = !exhausted && (!!m.codexLimitedUntil || !!m.cooling);
+  const accountCooling = m.cooling && (!m.restoreAt || m.restoreAt > now);
+  const coolUntil = !exhausted ? (channelUntil || (accountCooling ? (m.restoreAt || 0) : 0)) : 0;
+  const cooling = !exhausted && (!!channelUntil || !!accountCooling);
   const binding = wins.length ? Math.max(...wins.map((w) => w.used)) : null;
-  return { wins, exhausted, exUntil, known, cooling, coolUntil, remain: exhausted ? 0 : binding === null ? null : quotaClamp01(1 - binding / 100) };
+  const missing = m.codexReadError ? "用量读取失败" : m.refreshIssue || (expired ? "重置待刷新" : m.invalidCodexWindows ? "窗口无效" : m.codexCredits ? "仅有额外积分" : m.profileAt ? "未返回窗口" : "用量未同步");
+  return { wins, expired, missing, exhausted, exUntil, known, cooling, coolUntil, remain: exhausted ? 0 : binding === null ? null : quotaClamp01(1 - binding / 100) };
 }
 function worstRow(rows) {
   const withRatio = rows.filter((x) => x.ratio !== null && x.ratio !== void 0);
@@ -2881,7 +2910,7 @@ function gptCodexAccountRow(m, st) {
   if (worst && worst.sub) parts.push(`${worst.label} ${worst.sub}`);
   const cr = gptCreditsText(m); if (cr) parts.push(cr);
   return {
-    label, value: rows.length ? rows.map((x) => `${x.label} ${quotaPct(x.ratio)}`).join(" · ") : (m.codexReadError ? "用量读取失败" : "用量未同步"),
+    label, value: rows.length ? rows.map((x) => `${x.label} ${quotaPct(x.ratio)}`).join(" · ") : st.missing,
     ratio: worst ? worst.ratio : null, tone: st.cooling ? "warn" : worst ? worst.tone : "", sub: parts.join(" · ")
   };
 }
@@ -2911,7 +2940,7 @@ function gptCodexPoolView(sp, ctx, chInfo) {
   const order = (x) => (x.st.exhausted ? 2 : x.st.cooling ? 1 : 0);
   items.sort((a, b) => (order(a) - order(b)) || ((b.m.rank || 1) - (a.m.rank || 1)) || (gptCodexSourceRank(b.m) - gptCodexSourceRank(a.m)));
   const withData = items.filter((x) => x.st.exhausted || x.st.remain !== null);
-  const okN = items.filter((x) => !x.st.exhausted && !x.st.cooling).length;
+  const okN = items.filter((x) => !x.st.exhausted && !x.st.cooling && x.st.remain > 0).length;
   const exN = items.filter((x) => x.st.exhausted).length;
   if (!withData.length) {
     // 没有任何号读到用量窗口：有经网关转发的 x-codex-* 响应头就用它，否则只列账号状态（不冒充额度）
@@ -2921,7 +2950,7 @@ function gptCodexPoolView(sp, ctx, chInfo) {
     }
     return { kind: "accounts", ratio: null, tone: "", label: "用量未同步", title: `${chName} · 用量未同步`, rows: items.slice(0, 6).map((x) => gptCodexAccountRow(x.m, x.st)) };
   }
-  if (!okN && exN) {
+  if (exN === items.length) {
     // 全部额度用完：最早什么时候有号恢复
     const soon = items.filter((x) => x.st.exhausted && x.st.exUntil > Date.now() && x.st.known).sort((a, b) => a.st.exUntil - b.st.exUntil)[0];
     return {
@@ -3121,9 +3150,12 @@ function arenaMemberReading(ctx, m) {
   const now = Date.now(), rows = [];
   let status = m.status || "", limited = m.usable === false || !!m.blocked, exhausted = !!m.exhausted;
   let updatedAt = m.quotaAt || m.updatedAt || 0;
+  let resetAt = m.exUntil || m.limitedUntil || m.resetAt || 0, resetKnown = true;
+  let issue = "", note = "";
   const unlimited = pool?.promoUnlimited === true;
   const add = (row, remain, unit, total, resetAt = 0) => {
-    if (!Number.isFinite(remain) || (resetAt > 0 && resetAt <= now)) return;
+    if (!Number.isFinite(remain)) return;
+    if (resetAt > 0 && resetAt <= now) { issue = "重置待刷新"; return; }
     rows.push({ ...row, remain, unit, total, resetAt });
   };
   const amount = (label, b, unit) => {
@@ -3132,31 +3164,45 @@ function arenaMemberReading(ctx, m) {
   };
   if (unlimited) rows.push({ label: "使用限制", value: "不限额", ratio: null });
   else if (codex) {
-    const wins = (m.codexWin?.wins || []).filter((w) => !w.resetAt || w.resetAt > now);
-    const state = gptCodexState({ ...m, codexWin: { wins } }, "codex");
+    const state = gptCodexState(m, "codex");
+    const { wins } = state;
     updatedAt = m.codexWin?.at || 0;
-    exhausted = state.exhausted || wins.some((w) => w.used >= 100);
+    exhausted = state.exhausted;
+    resetAt = state.exUntil;
+    resetKnown = state.known;
     limited ||= state.cooling;
     if (state.cooling) status = quotaRateText(state.coolUntil);
-    else if (!wins.length && m.codexReadError) status = "用量读取失败";
+    if (!wins.length) issue = state.missing;
+    else if (m.codexReadError) note = "最近读取失败，显示上次有效读数";
+    else if (state.expired) note = "部分窗口已重置，等待读取新用量";
     for (const w of wins) add(codexWinRow(w.windowMin, w.label, w.used, w.resetAt), 100 - w.used, "%", 100, w.resetAt);
     if (m.codexCredits) rows.push({ label: "额外积分", value: m.codexCredits.unlimited ? "不限额" : quotaFmtAmt(m.codexCredits.balance), ratio: null });
   } else if (kind === "chatgpt2api") {
-    const image = ch.ch === "image", feature = image ? "image_gen" : /research/i.test(ch.id) ? "deep_research" : "";
-    const until = image ? m.imageLimitedUntil : m.webLimitedUntil;
+    const image = ch.ch === "image", feature = image ? "image_gen" : /research/i.test(ch.id) ? "deep_research" : /reason|thinking/i.test(ch.id) ? "reason" : "";
+    const channelUntil = image ? m.imageLimitedUntil : m.webLimitedUntil;
+    const until = channelUntil > now ? channelUntil : 0;
+    resetAt = until || m.featureResets?.[feature] || 0;
+    updatedAt = m.profileAt || 0;
     exhausted = !!until && /quota/i.test((image ? m.imageLimitKind : m.webLimitKind) || "");
-    if (!exhausted && (until || m.cooling)) { limited = true; status = quotaRateText(until || m.restoreAt); }
-    for (const [key, n] of Object.entries(m.features || {})) {
-      if (feature ? feature !== key : key !== "reason" || !/reason|thinking/i.test(ch.id)) continue;
-      amount(GPT_FEATURE_LABELS[key] || key, { remain: n, resetAt: m.featureResets?.[key] }, "次");
-      if (n === 0) exhausted = true;
+    if (!exhausted && (until || (m.cooling && (!m.restoreAt || m.restoreAt > now)))) { limited = true; status = quotaRateText(until || m.restoreAt); }
+    const n = m.features?.[feature];
+    if (!feature) issue = "未提供额度";
+    else if (m.featureResets?.[feature] > 0 && m.featureResets[feature] <= now) issue = "重置待刷新";
+    else if (!Number.isFinite(n)) issue = m.refreshIssue || "未提供额度";
+    else {
+      amount(GPT_FEATURE_LABELS[feature] || feature, { remain: n, resetAt: m.featureResets?.[feature] }, "次");
+      if (n <= 0) exhausted = true;
     }
   } else if (kind === "antigravity") {
     const clean = agCleanModel(model), fam = agQuotaFamily(clean), lim = m.limits?.[fam];
     if (m.agy === false || m.blocked) { limited = true; status = "登录不可用"; }
-    if (lim && (!lim.until || lim.until > now)) { limited = true; status = /quota/i.test(lim.kind) ? quotaExhaustedText(lim.until, lim.resetKnown) : quotaRateText(lim.until); }
+    if (lim && (!lim.until || lim.until > now)) {
+      if (/quota/i.test(lim.kind)) { exhausted = true; resetAt = lim.until; resetKnown = lim.resetKnown; }
+      else { limited = true; status = quotaRateText(lim.until); }
+    }
     for (const b of agFamilyGroup(m, clean, fam)?.buckets || []) {
-      if (!b.known || !Number.isFinite(b.frac) || (b.resetAt && b.resetAt <= now)) continue;
+      if (!b.known || !Number.isFinite(b.frac)) continue;
+      if (b.resetAt && b.resetAt <= now) { issue = "重置待刷新"; continue; }
       const r = quotaClamp01(b.frac);
       add({ label: agWindowLabel(b.win), value: `剩余 ${agPctText(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: b.resetAt ? `${quotaFmtTime(b.resetAt)} 重置` : "" }, r * 100, "%", 100, b.resetAt);
       if (!r) exhausted = true;
@@ -3189,15 +3235,18 @@ function arenaMemberReading(ctx, m) {
     }
   } else if (kind === "plugin") {
     const st = a2aLimitState(m.cd, a2aParseModel(model).model);
-    if (st) { limited = true; status = st.kind === "rate" ? quotaRateText(st.until) : quotaExhaustedText(st.until, st.known); }
+    if (st?.kind === "rate") { limited = true; status = quotaRateText(st.until); }
+    else if (st) { exhausted = true; resetAt = st.until; resetKnown = st.known; }
   } else if (kind === "doubao") rows.push(...doubaoRows(m));
-  if (exhausted) status = quotaExhaustedText(m.exUntil || m.limitedUntil || m.resetAt || Math.max(0, ...rows.filter((r) => r.remain === 0).map((r) => r.resetAt || 0)));
+  if (exhausted) status = quotaExhaustedText(resetAt || Math.max(0, ...rows.filter((r) => r.remain === 0).map((r) => r.resetAt || 0)), resetKnown);
   else if (limited) status ||= "暂不可用";
   const known = unlimited || rows.some((r) => Number.isFinite(r.remain));
-  const state = exhausted ? "empty" : limited ? "limited" : known ? "known" : "unknown";
+  if (!known && !limited && !exhausted) status = issue || status || (["gemini", "plugin", "doubao"].includes(kind) ? "未提供额度" : "用量未同步");
+  const failed = !known && /失败|超时|失效|窗口无效|刷新受限/.test(status);
+  const state = exhausted ? "empty" : failed ? "failed" : limited ? "limited" : known ? "known" : status === "重置待刷新" ? "expired" : /未提供|仅有额外|未返回/.test(status) ? "absent" : "unknown";
   const main = kind === "qoder" || kind === "aws" ? rows.find((r) => r.remain > 0) || rows[0] : worstRow(rows) || rows[0];
   const name = [m.effPlan || m.tier || m.plan, m.name].filter(Boolean).join(" · ") || "未命名实例";
-  return { name, state, status, rows, main, updatedAt, unlimited };
+  return { name, state, status, rows, main, updatedAt, unlimited, note };
 }
 
 function arenaScopedChip(q, meta) {
@@ -3213,10 +3262,10 @@ function arenaScopedChip(q, meta) {
     }
     const x = hits[0], row = x.main;
     const rows = [{ label: "实例", value: x.name, sub: [x.updatedAt ? `用量更新于 ${quotaFmtTime(x.updatedAt)}` : "", turn.instances.size > 1 ? `本轮使用 ${turn.instances.size} 个实例，显示最近一次` : ""].filter(Boolean).join(" · ") }];
-    if (x.status || !row) rows.push({ label: "状态", value: x.status || "未提供用量", tone: x.state === "empty" ? "err" : "" });
+    if (x.status || x.note || !row) rows.push({ label: "状态", value: x.status || x.note || "未提供用量", tone: x.state === "empty" ? "err" : "", sub: x.status && x.note || "" });
     rows.push(...x.rows);
     const ratio = x.state === "known" ? row?.ratio ?? null : null;
-    const text = x.state === "empty" ? "额度用完" : x.state === "limited" ? "暂不可用" : x.state === "unknown" ? "用量未同步" :
+    const text = x.state === "empty" ? "额度用完" : x.state === "limited" ? "暂不可用" : x.state !== "known" ? x.status :
       x.unlimited ? "不限额" : row?.unit === "%" ? quotaPct(ratio) : `${quotaFmtAmt(row.remain)} ${row.unit}`;
     return { title, kind: x.unlimited ? "free" : ratio !== null ? "limit" : "accounts", account: { name: x.name }, label: text, ratio, tone: x.state === "empty" ? "err" : x.state === "limited" ? "warn" : quotaToneByRatio(ratio), rows };
   }
@@ -3224,14 +3273,16 @@ function arenaScopedChip(q, meta) {
     if (!regional && pool && !pool.members && (pool.type === "accounts" || pool.type === "count")) return { ...poolOnlyView(pool, label), title, ratio: null, kind: "pool" };
     return info("暂无实例", "当前模型没有匹配的号池数据");
   }
-  const counts = { known: 0, unknown: 0, limited: 0, empty: 0 };
+  const counts = { known: 0, unknown: 0, limited: 0, empty: 0, failed: 0, expired: 0, absent: 0 };
   for (const x of items) counts[x.state]++;
-  const noMeter = ["gemini", "plugin", "doubao"].includes(kind);
-  const summary = [[pool?.promoUnlimited ? "不限额" : "有额度", counts.known], [noMeter ? "未提供额度" : "未同步", counts.unknown], ["受限", counts.limited], ["用完", counts.empty]].filter(([, n]) => n).map(([s, n]) => `${s} ${n}`).join(" · ");
-  const rows = items.map((x) => ({ label: x.name, value: x.status || (x.unlimited ? "不限额" : x.state === "unknown" ? (noMeter ? "未提供额度" : "未同步") : x.main?.unit === "%" ? `剩余 ${quotaPct(x.main.ratio)}` : `剩余 ${quotaFmtAmt(x.main.remain)} ${x.main.unit}`),
-    tone: x.state === "empty" ? "err" : x.state === "limited" ? "warn" : x.main?.tone || "", ratio: x.state === "known" ? x.main?.ratio ?? null : null,
-    sub: x.rows.length > 1 || x.main?.unit === "%" || x.status || noMeter ? x.rows.map((r) => `${r.label} ${r.value.replace(/^剩余 /, "")}`).join(" · ") : x.main?.sub || "" }));
-  return { title, kind: "pool", label: `号池 ${items.length}`, ratio: null, tone: !counts.known && !counts.unknown ? "err" : "", summary, rows };
+  const summary = [[pool?.promoUnlimited ? "不限额" : "有额度", counts.known], ["用完", counts.empty], ["受限", counts.limited], ["读取失败", counts.failed], ["重置待刷新", counts.expired], ["未提供额度", counts.absent], ["未同步", counts.unknown]].filter(([, n]) => n).map(([s, n]) => `${s} ${n}`).join(" · ");
+  const rows = items.map((x) => {
+    const value = x.status || (x.unlimited ? "不限额" : x.main?.unit === "%" ? `剩余 ${quotaPct(x.main.ratio)}` : x.main ? `剩余 ${quotaFmtAmt(x.main.remain)} ${x.main.unit}` : "未同步");
+    const detail = x.rows.length > 1 || x.main?.unit === "%" || x.status ? x.rows.map((r) => `${r.label} ${r.value.replace(/^剩余 /, "")}`).join(" · ") : x.main?.sub;
+    const tone = x.state === "empty" ? "err" : ["limited", "failed"].includes(x.state) ? "warn" : x.main?.tone || "";
+    return { label: x.name, value, tone, ratio: x.state === "known" ? x.main?.ratio ?? null : null, sub: [detail, x.note].filter(Boolean).join(" · ") };
+  });
+  return { title, kind: "pool", label: `号池 ${items.length}`, ratio: null, tone: counts.empty + counts.limited === items.length ? "err" : counts.failed ? "warn" : "", summary, rows };
 }
 
 function buildQuotaChipView(insight, meta = {}) {
