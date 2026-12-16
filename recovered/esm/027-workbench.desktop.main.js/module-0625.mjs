@@ -458,6 +458,14 @@ var SplitView = class extends Disposable {
    * @param layoutContext An optional layout context to pass along to {@link IView views}.
    */
   layout(size3, layoutContext) {
+    // AllDe allde-sash-drag-20261217: an outer layout during an active sash drag used to re-apply the
+    // proportions saved before the drag, snapping the views back to their start sizes; the next mousemove
+    // then jumped them forward again (dragged panes bounced). Save the in-progress sizes first and rebase
+    // the drag on the result so the sash keeps following the mouse.
+    const ocDragging = !!this.ocSashDragActive;
+    if (ocDragging) {
+      this.saveProportions();
+    }
     const previousSize = Math.max(this.size, this._contentSize);
     this.size = size3;
     this.layoutContext = layoutContext;
@@ -487,6 +495,16 @@ var SplitView = class extends Disposable {
     }
     this.distributeEmptySpace();
     this.layoutViews();
+    if (ocDragging) {
+      this.ocRebaseSashDrag();
+    }
+  }
+  ocRebaseSashDrag() {
+    // AllDe allde-sash-drag-20261217: restart the drag math from the current sizes and mouse position.
+    try {
+      this.ocSashDragRebase?.();
+    } catch {
+    }
   }
   saveProportions() {
     if (this.proportionalLayout && this._contentSize > 0) {
@@ -572,6 +590,13 @@ var SplitView = class extends Disposable {
       this.sashDragState = { start: start2, current: start2, index: index2, sizes, minDelta, maxDelta, alt: alt2, snapBefore, snapAfter, ocPair, disposable };
     };
     resetSashDragState(start, alt);
+    this.ocSashDragActive = true;
+    this.ocSashDragRebase = () => {
+      const st = this.sashDragState;
+      if (st) {
+        resetSashDragState(st.current, this.inverseAltBehavior ? !st.alt : st.alt);
+      }
+    };
   }
   ocFindCenterIndex() {
     const idx = this.viewItems.findIndex((v2) => v2.priority === 2 /* High */ && v2.visible);
@@ -681,6 +706,8 @@ var SplitView = class extends Disposable {
     this.layoutViews();
   }
   onSashEnd(index2) {
+    this.ocSashDragActive = false;
+    this.ocSashDragRebase = void 0;
     this._onDidSashChange.fire(index2);
     this.sashDragState.disposable.dispose();
     this.saveProportions();
@@ -860,6 +887,10 @@ var SplitView = class extends Disposable {
     this.distributeEmptySpace();
     this.layoutViews();
     this.saveProportions();
+    if (this.ocSashDragActive) {
+      // AllDe allde-sash-drag-20261217: a view changed its size limits mid-drag; continue from here
+      this.ocRebaseSashDrag();
+    }
   }
   resize(index2, delta2, sizes = this.viewItems.map((i2) => i2.size), lowPriorityIndexes, highPriorityIndexes, overloadMinDelta = Number.NEGATIVE_INFINITY, overloadMaxDelta = Number.POSITIVE_INFINITY, snapBefore, snapAfter) {
     if (index2 < 0 || index2 >= this.viewItems.length) {
