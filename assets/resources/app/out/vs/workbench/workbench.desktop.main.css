@@ -58511,7 +58511,20 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   outline-color: var(--ad-line-hover) !important;
 }
 
-/* ---- 5. 分隔拖拽条（allde-ui-hover-20261217）：悬停不显蓝，只有真正按下拖动（.active）时才显示原来的 sash.hoverBorder 蓝。
- *  拖放目标高亮（drop overlay）保持 VS Code 原样，本块没有任何规则命中它。 */
-.monaco-sash.hover:not(.active)::before { background: transparent !important; }
+/* ---- 5. 分隔拖拽条：改为悬停立即显示白线、按下拖动显示蓝色，见第 6a 节（allde-ui-hover2-20261217）。 */
+
+/* ---- 6. 隐藏线悬停即显（allde-ui-hover2-20261217）：所有被设为透明的线，静止透明；鼠标移到线所在的元素/区域上立即显示白线（浅色主题为对应深色），
+ *  移开立即消失（80ms，无延迟）；纯分隔线挂在相邻可悬停容器或分隔拖拽条上。蓝色只在按下拖动分隔条（.monaco-sash.active）时出现；拖放目标高亮不动。 */
+.monaco-workbench { --ad-sash-hover: rgba(255, 255, 255, 0.25); }
+.monaco-workbench.vs, .monaco-workbench.hc-light { --ad-sash-hover: rgba(0, 0, 0, 0.25); }
+
+/* 6a 分隔拖拽条：覆盖 VS Code 的 hoverDelay（.hover 类要等约 300ms），CSS :hover 立即显示 1px 白线；按下拖动显示原 sash.hoverBorder 蓝 */
+.monaco-sash::before { transition: background-color 80ms ease-out !important; transition-delay: 0s !important; }
+.monaco-sash:not(.disabled):not(.active):is(:hover, .hover)::before { background: var(--ad-sash-hover, rgba(128, 128, 128, 0.3)) !important; }
+.monaco-sash.vertical:not(.active)::before { width: 1px !important; left: calc(50% - 0.5px) !important; }
+.monaco-sash.horizontal:not(.active)::before { height: 1px !important; top: calc(50% - 0.5px) !important; }
+.monaco-sash.active::before,
+.monaco-sash.active:hover::before { background: var(--vscode-sash-hoverBorder) !important; }
+
+
 /* ===== /allde-ui-lines-20261217 ===== */
