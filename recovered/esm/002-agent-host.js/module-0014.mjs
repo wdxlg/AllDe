@@ -319,6 +319,8 @@ function parseAgentRunInput(params) {
     extraBody: row.extraBody && typeof row.extraBody === "object" && !Array.isArray(row.extraBody) ? JSON.parse(JSON.stringify(row.extraBody)) : void 0,
     extraHeaders: ocStrMap(row.extraHeaders), // model-param-config-20261208
     quotaTurn: typeof row.quotaTurn === "string" && /^[a-f0-9]{32}$/.test(row.quotaTurn) ? row.quotaTurn : void 0,
+    quotaRoute: typeof row.quotaRoute === "string" && /^[a-f0-9]{32}:(?:[a-f0-9]{32})?:(?:[a-f0-9]{32})?$/.test(row.quotaRoute) ? row.quotaRoute : void 0,
+    promptCacheKey: row.promptCacheKey === false ? false : typeof row.promptCacheKey === "string" && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(row.promptCacheKey) ? row.promptCacheKey : void 0,
     extraQuery: ocStrMap(row.extraQuery, true),
     contextWindow: Number.isInteger(row.contextWindow) ? Number(row.contextWindow) : void 0,
     maxOutputTokens: Number.isInteger(row.maxOutputTokens) ? Number(row.maxOutputTokens) : void 0,

@@ -107,7 +107,14 @@ function buildAgentRequestHeaders({ input2, codex, anthropic, promptCacheKey }) 
     headers.authorization = `Bearer ${input2.apiKey.trim()}`;
   }
   // cache-all-20261214: Stable session routing headers for Arena Model Assistant (WorkBuddy/Codex/AWS/Kiro/Qoder pools) and xAI Grok.
-  if (cachePolicy.isArena && input2.quotaTurn && !input2.subagentSession) headers["X-AllDe-Quota-Turn"] = input2.quotaTurn;
+  if ((cachePolicy.isArena || input2.quotaRoute) && input2.quotaTurn && !input2.subagentSession && !input2.dutyModel && !codex) {
+    let local = false;
+    try { local = ["127.0.0.1", "localhost", "[::1]"].includes(new URL(input2.baseUrl).hostname); } catch {}
+    if (local) {
+      headers["X-AllDe-Quota-Turn"] = input2.quotaTurn;
+      if (input2.quotaRoute) headers["X-AllDe-Route"] = input2.quotaRoute;
+    }
+  }
   if (promptCacheKey) {
     if (cachePolicy.sendArenaSessionHeaders) {
       headers["X-Session-Id"] = promptCacheKey;
@@ -118,7 +125,7 @@ function buildAgentRequestHeaders({ input2, codex, anthropic, promptCacheKey }) 
     }
   }
   // model-param-config-20261208: 参数配置的请求头
-  if (input2.extraHeaders && typeof input2.extraHeaders === "object") for (const [k, v] of Object.entries(input2.extraHeaders)) if (!/^(content-type|content-length|accept|host|connection|transfer-encoding)$/i.test(k)) headers[k] = String(v);
+  if (input2.extraHeaders && typeof input2.extraHeaders === "object") for (const [k, v] of Object.entries(input2.extraHeaders)) if (!/^(content-type|content-length|accept|host|connection|transfer-encoding|x-allde-route|x-allde-quota-turn)$/i.test(k)) headers[k] = String(v);
   return headers;
 }
 function buildChatRequestBody(r, includeUsage = false, includeCacheKey = false) {

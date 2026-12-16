@@ -25,9 +25,12 @@ const QUOTA_TTL_MS = 60 * 1000;
 const ARENA_CACHE = { at: 0, data: null, pending: null };
 const ARENA_TTL_MS = 12 * 1000;
 
-// 与模型助手 GatewayTrace.QuotaInstance 同口径。网关只收到单轮摘要；内部索引不进入提供商面板 JSON。
+// 与 GatewayTrace.QuotaInstance 同口径。单轮用于计费，会话用于路由，内部索引不进入提供商面板 JSON。
 const quotaTurns = Symbol("quotaTurns");
 const quotaMember = Symbol("quotaMember");
+const quotaRouteFile = Symbol("quotaRouteFile");
+const quotaModelLimits = Symbol("quotaModelLimits");
+const sessionPicks = new Map();
 const quotaDigest = (s) => crypto.createHash("sha256").update(s, "utf8").digest("hex").slice(0, 32);
 function quotaTurnKey(requestId, model) {
   return requestId ? quotaDigest(`allde-turn-v1|${requestId}|${String(model || "").trim()}`) : "";
@@ -856,7 +859,7 @@ function readArenaAccountPools(tpDir, dataRoot) {
           source: String(a.source_type || "").toLowerCase(),
           tone: bad ? "err" : limited ? "warn" : "ok",
           restoreAt: Number.isFinite(restore) && restore > now ? restore : 0,
-          blocked: bad,
+          blocked: bad || !String(a.access_token || "").trim(),
           status: bad ? (st === "禁用" ? "已停用" : "账号异常") : "",
           cooling: st === "限流" && !(Number.isFinite(restore) && restore > 0 && restore <= now),
           codexLimitedUntil: Number.isFinite(codexUntil) && codexUntil > now ? codexUntil : 0,
@@ -1468,23 +1471,25 @@ function harkRows(m) {
 // Qoder：quota_cache.json 每号 user / addon 两档（used / total / remaining）；账号 API 开关 qd
 function readQoderAccountSet(tpDir) {
   const raw = safeReadJson(path.join(tpDir, "qoder", "quota_cache.json")) || safeReadJson(path.join(tpDir, "qoder", "quota-cache.json"));
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const apiOn = arenaApiSwitchReader(tpDir);
   // allde-catalog-region-20261215: 账号区域读 qoder\accounts\<id>.json 的 region（与 QoderStore.NormalizeRegion 一致：cn 以外都算 global）
-  const regionOf = new Map();
+  const accounts = new Map();
   try {
     const adir = path.join(tpDir, "qoder", "accounts");
     for (const f of fs.readdirSync(adir)) {
       if (!/\.json$/i.test(f)) continue;
       const a = safeReadJson(path.join(adir, f));
-      if (!a || typeof a !== "object") continue;
+      if (!a || typeof a !== "object" || a.enabled === false || a.needs_reauth) continue;
       const rg = String(a.region || "").trim().toLowerCase() === "cn" ? "cn" : "global";
-      for (const k of [a.id, f.replace(/\.json$/i, "")]) if (k) regionOf.set(String(k), rg);
+      const id = String(a.id || f.replace(/\.json$/i, ""));
+      const file = id.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
+      if (!file || !fs.existsSync(path.join(tpDir, "qoder", "secrets", file + ".token"))) continue;
+      accounts.set(id, { region: rg, name: arenaTraceMask(a.email || a.name || id) });
     }
   } catch {}
   const members = [];
-  for (const [id, v] of Object.entries(raw)) {
-    if (!v || typeof v !== "object") continue;
+  for (const [id, account] of accounts) {
+    const v = raw?.[id] || {};
     const meter = (x) => {
       const total = toFiniteNum(x?.total), used = toFiniteNum(x?.used);
       const remain = toFiniteNum(x?.remaining) ?? (total !== null && used !== null ? total - used : null);
@@ -1494,7 +1499,7 @@ function readQoderAccountSet(tpDir) {
     const addon = meter(v.addon);
     const on = !apiOn || apiOn("qd", id);
     const empty = (user ? user.remain : 0) + (addon ? addon.remain : 0) <= 0 && !!(user || addon);
-    members.push({ id, region: regionOf.get(id) || (v.region ? (String(v.region).toLowerCase() === "cn" ? "cn" : "global") : ""), name: arenaTraceMask(v.email || v.name || id), updatedAt: servingTsMs(v.updated_at ?? v.updatedAt), user, addon, usable: on && !v.error && !empty, exhausted: empty && on && !v.error, exUntil: 0, status: [!on ? "API 关" : "", v.error ? "查询失败" : ""].filter(Boolean).join(" · ") });
+    members.push({ id, ...account, updatedAt: servingTsMs(v.updated_at ?? v.updatedAt), user, addon, usable: on && (!empty || !!v.error), exhausted: empty && on && !v.error, exUntil: 0, status: [!on ? "API 关" : "", v.error ? "查询失败" : ""].filter(Boolean).join(" · ") });
   }
   return members.length ? { kind: "qoder", label: "Qoder", members } : null;
 }
@@ -1593,10 +1598,11 @@ function agent2apiServingView(set, ctx) {
   const known = lim.filter((x) => x.st.known).sort((a, b) => a.st.until - b.st.until)[0];
   return { kind: "limit", ratio: 0, tone: "err", label: "额度用完", title: `${name} · ${known ? quotaExhaustedText(known.st.until, true) : "额度用完 · 重置时间未知"}`, rows };
 }
-function readArenaAccountSets(tpDir, dataRoot) {
+function readArenaAccountSets(tpDir, dataRoot, onlyKind = "") {
   const sets = {};
   if (!tpDir) return sets;
   for (const [k, fn] of [["antigravity", () => readAgAccountSet(tpDir)], ["kiro", () => readKiroAccountSet(tpDir)], ["aws", () => readAwsAccountSet(tpDir)], ["hark", () => readHarkAccountSet(tpDir, dataRoot)], ["qoder", () => readQoderAccountSet(tpDir)], ["doubao", () => readDoubaoAccountSet(tpDir)], ["gemini", () => readGeminiAccountSet(tpDir)], ["plugin", () => readAgent2ApiAccountSet(tpDir)]]) {
+    if (onlyKind && k !== onlyKind) continue;
     try { const s = fn(); if (s) sets[k] = s; } catch {}
   }
   return sets;
@@ -1711,6 +1717,11 @@ function normalizeQoderQuotaCache(obj) {
   return out;
 }
 
+function workBuddyModelId(model) {
+  return String(model || "").trim().toLowerCase().replace(/^workbuddy[：:/]\s*/, "")
+    .replace(/^(?:gx[/:\-]\s*)+/, "").replace(/@(cn|intl|国内|国外|global)$/, "").trim();
+}
+
 function readWorkBuddyAccountsMeta(dir) {
   let names;
   try { names = fs.readdirSync(dir); } catch { return null; }
@@ -1719,7 +1730,12 @@ function readWorkBuddyAccountsMeta(dir) {
     if (!/\.json$/i.test(f) || /^(active_realm|model|settings)\.json$/i.test(f)) continue;
     const j = safeReadJson(path.join(dir, f));
     if (!j || typeof j !== "object" || !j.uid) continue;
-    map.set(String(j.uid), { enabled: j.enabled !== false, realm: j.realm === "cn" ? "cn" : "intl", display: String(j.nickname || "").trim() || String(j.uid).slice(0, 8) });
+    // 只检查凭据存在性；access 过期但能续期的账号仍可用。
+    const saved = (v) => typeof v === "string" && v.trim() && !v.trim().startsWith('{"$wbEncrypted"');
+    const api = j.isApiKey || /^apikey-/i.test(j.uid) || /^(ck_|pt_)/.test(j.accessToken);
+    const exp = servingTsMs(j.expiresAt);
+    const lost = !saved(j.accessToken) || (!api && exp > 0 && exp <= Date.now() && !saved(j.refreshToken));
+    map.set(String(j.uid), { enabled: j.enabled !== false, lost, realm: api || j.realm === "cn" ? "cn" : "intl", display: String(j.nickname || "").trim() || String(j.uid).slice(0, 8) });
   }
   return map;
 }
@@ -1738,8 +1754,22 @@ function readWorkBuddyPool(tpDir) {
   const limits = safeReadJson(path.join(dir, "limit-cache.json")) || {};
   const members = [];
   const nowMs = Date.now();
+  const perModel = new Map();
+  for (const row of Object.values(limits.__model_limits || {})) {
+    if (!row?.uid || !row.model || !(row.until_ms > nowMs)) continue;
+    const uid = String(row.uid);
+    if (!perModel.has(uid)) perModel.set(uid, new Map());
+    perModel.get(uid).set(workBuddyModelId(row.model), Number(row.until_ms));
+  }
+  const availability = (uid, meta) => {
+    const lim = limits[uid], until = Number(lim?.until_ms) || 0;
+    const limited = until > nowMs || (lim?.reset_known === false && until <= 0);
+    return { [quotaMember]: memberDigest("workbuddy", uid), [quotaModelLimits]: perModel.get(uid),
+      blocked: !meta || meta.lost, status: !meta ? "账号信息不可用" : meta.lost ? "登录不可用" : "", usable: !!meta && !meta.lost && !limited,
+      limitedUntil: limited ? until : 0, limitKind: limited ? String(lim.kind || "rate") : "" };
+  };
   for (const [uid, e] of Object.entries(cache && typeof cache === "object" ? cache : {})) {
-    if (!e || typeof e !== "object") continue;
+    if (uid.startsWith("__") || !e || typeof e !== "object") continue;
     const meta = accounts ? accounts.get(uid) : null;
     if (accounts && (!meta || !meta.enabled)) continue; // 已删除 / 停用
     if (!accounts && e.enabled === false) continue;
@@ -1747,21 +1777,17 @@ function readWorkBuddyPool(tpDir) {
     if (!accounts) enabled++;
     seen.add(uid);
     {
-      const lim = limits && typeof limits === "object" ? limits[uid] : null;
-      const limUntil = Number(lim?.until_ms) || 0;
       const known0 = Number(e.updatedAt) > 0 && toFiniteNum(e.remain) !== null && !e.error;
       const rem = Math.max(0, Number(e.remain) || 0), sz = Math.max(0, Number(e.size) || 0);
-      const limited = !!lim && (limUntil > nowMs || (lim.reset_known === false && limUntil <= 0));
       members.push({
-        [quotaMember]: memberDigest("workbuddy", uid),
+        ...availability(uid, meta),
         name: arenaTraceMask(meta?.display || String(uid).slice(0, 8)),
         realm: String(meta?.realm || e.realm || ""),
         remain: rem, total: sz, unit: "积分",
         baseRemain: toFiniteNum(e.baseRemain), baseSize: toFiniteNum(e.baseSize),
         extraRemain: toFiniteNum(e.extraRemain), extraSize: toFiniteNum(e.extraSize),
         known: known0, updatedAt: servingTsMs(e.updatedAt), resetAt: Number(e.resetAtMs) || 0,
-        limitedUntil: limited ? limUntil : 0, limitKind: limited ? String(lim.kind || "") : "",
-        usable: !limited && !(known0 && sz > 0 && rem <= 0) && !e.error,
+        exhausted: Number(e.updatedAt) > 0 && sz > 0 && toFiniteNum(e.remain) !== null && rem <= 0 && !(e.resetAtMs > 0 && e.resetAtMs <= nowMs),
         note: [e.error ? "查询失败" : "", Number(e.extraRemain) > 0 ? `含额外 ${Math.round(Number(e.extraRemain) * 100) / 100}` : "", e.earliestExpireAt ? `最早 ${String(e.earliestExpireAt).slice(0, 10)} 过期` : ""].filter(Boolean).join(" · ")
       });
     }
@@ -1778,7 +1804,7 @@ function readWorkBuddyPool(tpDir) {
   }
   const pendingList = accounts ? [...accounts.entries()].filter(([u, a]) => a.enabled && !off(u) && !seen.has(u)) : [];
   const pending = pendingList.length;
-  for (const [u, a] of pendingList) members.push({ [quotaMember]: memberDigest("workbuddy", u), name: arenaTraceMask(a.display || String(u).slice(0, 8)), realm: a.realm, remain: 0, total: 0, unit: "积分", known: false, updatedAt: 0, resetAt: 0, limitedUntil: 0, limitKind: "", usable: true, note: "积分未查询" });
+  for (const [u, a] of pendingList) members.push({ ...availability(u, a), name: arenaTraceMask(a.display || String(u).slice(0, 8)), realm: a.realm, remain: 0, total: 0, unit: "积分", known: false, updatedAt: 0, resetAt: 0, note: "积分未查询" });
   if (!known && !enabled && !apiOffN) return null;
   const r2 = (v) => Math.round(v * 100) / 100;
   const parts = [!enabled && apiOffN ? `API 全关（${apiOffN} 号）` : `${healthy}/${enabled} 号可用`];
@@ -1804,7 +1830,8 @@ function arenaPoolFiles(tpDir, dataRoot) {
   if (!tpDir) return [];
   const f = [
     path.join(tpDir, "workbuddy", "quota-cache.json"), path.join(tpDir, "workbuddy", "accounts"), path.join(tpDir, "workbuddy", "limit-cache.json"),
-    path.join(tpDir, "qoder", "quota-cache.json"), path.join(tpDir, "qoder", "accounts"),
+    path.join(tpDir, "qoder", "quota-cache.json"), path.join(tpDir, "qoder", "accounts"), path.join(tpDir, "qoder", "secrets"),
+    path.join(tpDir, "allde-session-routes.json"),
     path.join(tpDir, "qoder", "quota_cache.json"), path.join(tpDir, "lingxi", "accounts.json"),
     path.join(tpDir, "doubao", "accounts.json"), path.join(tpDir, "official", "verified_models.json"),
     path.join(tpDir, "official", "rate-limit.json"), path.join(tpDir, "antigravity", "data", "synced_models.json"),
@@ -2568,6 +2595,7 @@ async function fetchArenaProviderQuota(provider, apiKey, arenaOverview) {
     pools: ov.pools,
     lastPicks: ov._lastPicks || {},
     [quotaTurns]: ov[quotaTurns],
+    [quotaRouteFile]: p?.isLoopback && ov._tpDir && (p.port === ov.port || ov.configuredPorts?.includes(p.port)) ? path.join(ov._tpDir, "allde-session-routes.json") : "",
     accountSets: ov._accountSets || {}, // hark-quota-accounts-20261214
     arenaBaseKind: baseKind,
     region: String(OC_ARENA_CATEGORY_META[rec.arenaKind]?.region || ""),
@@ -3115,10 +3143,76 @@ function buildArenaServingView(sp, ctx) {
   return poolOnlyView(sp, name);
 }
 
-// 空 requestId 表示空对话。成员过滤和可比较数值同时供浮层与回复消耗使用。
+// 首次打开对话不等待健康探测、历史统计或远端余额。只读与本机端口匹配的数据目录。
+const routedKinds = new Set(["workbuddy", "qoder", "kiro", "chatgpt2api", "antigravity", "aws", "hark", "lingxi", "infinall", "doubao", "plugin"]);
+function localArenaInsight(runtime, force = false) {
+  const p = parseUrlParts(runtime?.baseUrl);
+  if (!p?.isLoopback || !["127.0.0.1", "localhost", "[::1]"].includes(p.url.hostname) || runtime.providerKey === "oc-duty") return null;
+  const cached = ARENA_CACHE.data;
+  const rec = recognizeProvider({ id: String(runtime.providerKey || "").replace(/^managed-/, ""), name: runtime.providerName,
+    baseUrl: runtime.baseUrl, apiKey: runtime.apiKey, models: [runtime.model], arenaPorts: cached?.allPorts });
+  if (!rec.isArena) return null;
+  const ov = pickArenaOverview(cached, runtime.baseUrl);
+  const matched = ov && (ov.port === p.port || ov.configuredPorts?.includes(p.port)) ? ov : null;
+  let root = matched?._dataRoot, tp = matched?._tpDir;
+  if (!tp) {
+    for (const target of locateAssistantDataRoots()) {
+      const dir = arenaThirdPartyDir(target.root), cfg = safeReadJson(path.join(dir, "global-api.json"));
+      if (![Number(cfg?.port || (target.raw === "Arena模型助手" ? 18426 : 0)), Number(cfg?.webLanPort)].includes(p.port)) continue;
+      root = target.root; tp = dir; break;
+    }
+  }
+  if (!tp) return null;
+  const kind = ["all", "category", "caller"].includes(rec.arenaBaseKind) ? arenaPoolKindForModel(runtime.model) || arenaScopeBaseKind(runtime.arenaKind) : rec.arenaBaseKind;
+  if (!routedKinds.has(kind)) return null;
+  if (matched) pollArenaPoolChanges();
+  const fresh = force || !matched || Date.now() - matched.fetchedAt > ARENA_TTL_MS;
+  const needsPool = ["workbuddy", "chatgpt2api", "lingxi", "infinall"].includes(kind);
+  const pools = !fresh ? matched.pools : kind === "workbuddy" ? [readWorkBuddyPool(tp)].filter(Boolean) : needsPool ? readArenaAccountPools(tp, root) : [];
+  const accountSets = fresh ? readArenaAccountSets(tp, root, kind) : matched._accountSets;
+  return { recognition: rec, quota: { mode: "arena", port: p.port, pools, accountSets,
+    arenaKind: rec.arenaKind, arenaBaseKind: kind, arenaKindLabel: rec.arenaKindLabel, region: rec.arenaRegion,
+    scopedPool: pools.find((x) => x.kind === kind), [quotaTurns]: matched?.[quotaTurns],
+    [quotaRouteFile]: path.join(tp, "allde-session-routes.json"),
+    callerBudget: matched ? resolveArenaCallerBudget(tp, runtime.apiKey, matched._callerUsage) : null } };
+}
+
+function arenaSessionRoute(runtime, requestId, sessionResource) {
+  if (!sessionResource || !requestId) return;
+  try {
+    const insight = localArenaInsight(runtime);
+    if (!insight) return;
+    const scope = arenaScopeSnapshot(insight.quota, { model: runtime.model, providerKey: runtime.providerKey, requestId, sessionResource });
+    if (scope.slot) return `${scope.slot}:${scope.pick?.routeKey || ""}:${scope.lastSeen}`;
+  } catch { /* 本机数据暂时不可读时由网关按原策略选号 */ }
+}
+
+// 同一会话、同一模型只在当前号失效时重选。新回执优先于预选；旧回执不能把刚切出的号再抢回来。
+function selectSessionMember(ctx, items, receipt) {
+  const { slot, turn, codex, ch } = ctx;
+  const lastSeen = /^[a-f0-9]{32}$/.test(receipt?.member || "") ? receipt.member : "";
+  const prior = sessionPicks.get(slot);
+  const eligible = items.filter((x) => x.routeKey && x.eligible);
+  const confirmed = eligible.find((x) => lastSeen ? x.routeKey === lastSeen : x.key && x.key === turn?.current);
+  const retained = eligible.find((x) => x.routeKey === prior?.member);
+  let pick = (lastSeen && prior?.seen !== lastSeen ? confirmed : retained) || confirmed;
+  if (!pick) {
+    // 首选有有效读数的号；读数缺失不等于用完。稳定散列避免列表重排、余额刷新触发轮换。
+    const score = (x) => (codex && !gptIsFreeTierModel(ch.id) && x.m.rank >= 2 ? 2 : 0) + Number(x.state === "known");
+    pick = eligible.sort((a, b) => score(b) - score(a) || a.order.localeCompare(b.order))[0];
+  }
+  if (pick) {
+    sessionPicks.delete(slot);
+    sessionPicks.set(slot, { member: pick.routeKey, seen: lastSeen || prior?.seen || "" });
+    if (sessionPicks.size > 2048) sessionPicks.delete(sessionPicks.keys().next().value);
+  }
+  return { pick, lastSeen, confirmed: !!pick && pick === confirmed };
+}
+
+// 空 requestId 表示空对话。成员过滤和可比较数值同时供浮层、请求与回复消耗使用。
 function arenaScopeSnapshot(q, meta) {
   const model = String(meta.model || "");
-  const kind = arenaGeminiWebModel(model) ? "gemini" : costArenaPoolKind(q, model) || q.arenaBaseKind || "";
+  const kind = arenaGeminiWebModel(model) ? "gemini" : routedKinds.has(q.arenaBaseKind) ? q.arenaBaseKind : costArenaPoolKind(q, model) || q.arenaBaseKind || "";
   const pool = q.scopedPool?.kind === kind ? q.scopedPool : q.pools?.find((p) => p.kind === kind);
   const set = q.accountSets?.[kind] || pool;
   const ch = gptModelChannel(model);
@@ -3128,6 +3222,10 @@ function arenaScopeSnapshot(q, meta) {
     (regional && q.region && q.arenaKindLabel) || set?.label || OC_ARENA_CATEGORY_META[kind]?.label || q.arenaKindLabel || "模型助手";
   const turnKey = quotaTurnKey(meta.requestId, model);
   const turn = turnKey ? q[quotaTurns]?.get(turnKey) : null;
+  const session = turnKey && meta.sessionResource && q[quotaRouteFile] && routedKinds.has(kind) && (!regional || q.region)
+    ? quotaDigest(JSON.stringify(["allde-session-v1", meta.sessionResource, meta.providerKey || "", q.port, kind, q.region || ""])) : "";
+  const slot = session ? quotaDigest(`${session}|${kind === "workbuddy" ? workBuddyModelId(model) : model.trim()}`) : "";
+  const receipt = slot ? safeReadJson(q[quotaRouteFile])?.[slot] : null;
   const selected = a2aParseModel(model);
   const members = (set?.members || []).filter((m) => {
     if (!m || m.enabled === false || m.disabled || m.apiOn === false || m.inScope === false || /API 关|已停用/.test(m.status || "")) return false;
@@ -3136,13 +3234,20 @@ function arenaScopeSnapshot(q, meta) {
     if (kind === "chatgpt2api" && ch.ch === "dot" && !gptIsFreeTierModel(ch.id) && (m.rank || 1) < 2) return false;
     return true;
   });
-  const ctx = { kind, label, ch, codex, pool, model, turn, turnKey, regional, region: q.region };
+  const ctx = { kind, label, ch, codex, pool, model, turn, turnKey, regional, region: q.region, slot };
   const items = members.map((m) => {
     const id = m[quotaMember] || memberDigest(kind, m.id);
     const key = id && turnKey ? quotaDigest(`${turnKey}|${id}`) : "";
-    return { key, m, ...arenaMemberReading(ctx, m) };
+    const routeKey = id && slot ? quotaDigest(`${slot}|${id}`) : "";
+    const order = routeKey ? quotaDigest(`${session}|${id}`) : "";
+    return { key, routeKey, order, m, ...arenaMemberReading(ctx, m) };
   });
-  return { ...ctx, items };
+  // 用于计费的是本轮成功回执，不是预选；保留统计里已知的其他成功实例。
+  if (slot && receipt?.turn === turnKey) {
+    const actual = items.find((x) => x.routeKey && x.routeKey === receipt.member);
+    if (actual) ctx.turn = { ...turn, current: actual.key, instances: new Set([...(turn?.instances || []), actual.key]) };
+  }
+  return { ...ctx, items, ...(slot && !meta.metricsOnly ? selectSessionMember(ctx, items, receipt) : {}) };
 }
 
 function arenaMemberReading(ctx, m) {
@@ -3219,13 +3324,19 @@ function arenaMemberReading(ctx, m) {
     amount("基础额度", m.user);
     if (m.addon?.limit || m.addon?.remain) amount("加量包", m.addon);
   } else if (["workbuddy", "lingxi", "infinall"].includes(kind)) {
+    if (kind === "workbuddy") {
+      const until = m[quotaModelLimits]?.get(workBuddyModelId(model)) || 0;
+      limited = !!m.blocked || until > now;
+      if (until > now) status = `当前模型受限 · ${quotaFmtFull(until)} 恢复`;
+      if (m.resetAt > 0 && m.resetAt <= now) exhausted = false;
+    }
     if (m.known !== false) amount("可用积分", { remain: m.remain, limit: m.total, resetAt: m.resetAt }, m.unit || "积分");
-    if (m.limitedUntil || m.limitKind) {
+    if (m.limitedUntil > now || (!m.limitedUntil && m.limitKind)) {
       limited = true;
       if (/quota/i.test(m.limitKind)) exhausted = true;
       else status = quotaRateText(m.limitedUntil);
     }
-    if (rows.length && m.remain <= 0) exhausted = true;
+    if (rows.length && m.remain <= 0 && (kind !== "workbuddy" || m.total > 0)) exhausted = true;
     if (m.note && rows.length) rows[0].sub = [rows[0].sub, m.note].filter(Boolean).join(" · ");
     else if (!rows.length && m.note) status ||= m.note;
     if (kind === "workbuddy" && rows.length && (m.extraSize > 0 || m.extraRemain > 0)) {
@@ -3246,22 +3357,25 @@ function arenaMemberReading(ctx, m) {
   const state = exhausted ? "empty" : failed ? "failed" : limited ? "limited" : known ? "known" : status === "重置待刷新" ? "expired" : /未提供|仅有额外|未返回/.test(status) ? "absent" : "unknown";
   const main = kind === "qoder" || kind === "aws" ? rows.find((r) => r.remain > 0) || rows[0] : worstRow(rows) || rows[0];
   const name = [m.effPlan || m.tier || m.plan, m.name].filter(Boolean).join(" · ") || "未命名实例";
-  return { name, state, status, rows, main, updatedAt, unlimited, note };
+  return { name, state, status, rows, main, updatedAt, unlimited, note, eligible: !limited && !exhausted };
 }
 
 function arenaScopedChip(q, meta) {
-  const { label, items, turn, turnKey, regional, region, pool, kind } = arenaScopeSnapshot(q, meta);
+  const { label, items, turn, turnKey, regional, region, pool, kind, pick, confirmed, slot } = arenaScopeSnapshot(q, meta);
   const title = `${label} · ${turnKey ? "当前实例" : "号池"}`;
   const info = (text, sub) => ({ title, kind: turnKey ? "accounts" : "pool", label: text, ratio: null, rows: [{ label: "状态", value: text, sub }] });
   if (regional && !region) return info("未指定区域", "请使用国内或国外的分类 API");
   if (turnKey) {
-    const hits = items.filter((x) => x.key && x.key === turn?.current);
-    if (hits.length !== 1) {
-      if (turn && !turn.current) return info("未提供实例", "网关未回报对应实例，仅显示可核实的响应消耗。");
-      return info("实例待确认", turn?.current ? "未能唯一匹配当前模型的实例" : "等待本轮成功请求记录。需配套模型助手并开启网关统计。");
+    const x = slot ? pick : items.find((item) => item.key && item.key === turn?.current);
+    if (!x) {
+      if (!slot) return info("由网关分配", "该通道未提供本机会话绑定，不用其他会话的实例代替。");
+      if (!items.length) return info("暂无可用实例", "当前模型未找到已启用且开放 API 的实例。");
+      const v = info("暂无可用实例", "当前模型的实例均不可用，恢复后自动重选。");
+      v.rows.push(...items.map((item) => ({ label: item.name, value: item.status || "暂不可用", tone: "warn" })));
+      return v;
     }
-    const x = hits[0], row = x.main;
-    const rows = [{ label: "实例", value: x.name, sub: [x.updatedAt ? `用量更新于 ${quotaFmtTime(x.updatedAt)}` : "", turn.instances.size > 1 ? `本轮使用 ${turn.instances.size} 个实例，显示最近一次` : ""].filter(Boolean).join(" · ") }];
+    const row = x.main;
+    const rows = [{ label: slot && !confirmed ? "预选实例" : "实例", value: x.name, sub: [x.updatedAt ? `用量更新于 ${quotaFmtTime(x.updatedAt)}` : "", turn?.instances?.size > 1 ? `本轮使用 ${turn.instances.size} 个实例` : ""].filter(Boolean).join(" · ") }];
     if (x.status || x.note || !row) rows.push({ label: "状态", value: x.status || x.note || "未提供用量", tone: x.state === "empty" ? "err" : "", sub: x.status && x.note || "" });
     rows.push(...x.rows);
     const ratio = x.state === "known" ? row?.ratio ?? null : null;
@@ -3554,7 +3668,7 @@ function costAwaitsQuotaRefresh(base, now, opts = {}) {
 // 开始时尚不知道谁会服务本轮，保留候选的数值快照。结束只比较网关确认过的实例；
 // 不把未选中号的变动、跨周期读数、套餐变更或重名账号当成本轮扣费。
 function arenaTurnMetrics(q, meta, providerName) {
-  const { turnKey, turn, items, label, kind } = arenaScopeSnapshot(q, meta);
+  const { turnKey, turn, items, label, kind } = arenaScopeSnapshot(q, { ...meta, metricsOnly: true });
   const seen = new Set(), duplicates = new Set(), metrics = [];
   for (const x of items) {
     if (!x.key || x.unlimited) continue;
@@ -3765,6 +3879,8 @@ export {
   recognizeProvider,
   buildQuotaChipView,
   quotaTurnKey,
+  arenaSessionRoute,
+  localArenaInsight,
   buildArenaPoolView,
   pollArenaPoolChanges,
   onProviderQuotaChanged,

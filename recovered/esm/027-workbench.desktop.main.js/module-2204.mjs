@@ -2458,7 +2458,8 @@ var ChatInputPart = class extends Disposable {
       this._register(autorun((reader) => {
         const model = this._currentSessionModelObservable.read(reader);
         const request = model?.lastRequestObs.read(reader);
-        this.alldeQuotaChip.setModel(this._currentLanguageModel.read(reader), request?.id || "");
+        const resource = model?.sessionResource || this._currentSessionResourceObservable.read(reader);
+        this.alldeQuotaChip.setModel(this._currentLanguageModel.read(reader), request?.id || "", request ? resource?.toString() || "" : "");
       }));
     } catch (error) {
       onUnexpectedError(error);

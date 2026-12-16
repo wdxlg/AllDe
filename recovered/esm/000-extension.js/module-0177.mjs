@@ -22,7 +22,7 @@ import { createCollabAgentEngine } from "./collab-agent-engine.mjs";
 import { expandChatMentions } from "./chat-mentions.mjs";
 import { GOAL_USAGE, goalMaxRounds, goalRoundPrompt, goalSelfVerdict, parseGoalRequest, runGoalCheck } from "./goal-loop.mjs";
 import { recordUsage } from "./usage-ledger.mjs";
-import { diffCostMetrics, reportedCostView, costAwaitsQuotaRefresh, quotaTurnKey } from "./provider-insights.mjs";
+import { diffCostMetrics, reportedCostView, costAwaitsQuotaRefresh, quotaTurnKey, arenaSessionRoute } from "./provider-insights.mjs";
 var ocAgentsView;
 var NATIVE_READ_MEMORY_TOOL_NAMES = /* @__PURE__ */ new Set([
   ...READ_ONLY_MEMORY_TOOL_NAMES,
@@ -2919,15 +2919,16 @@ function ocCostView(entry, stats) {
   if (!entry.final && view.kind !== "reported") notes.push(entry.done ? "正在读取最终余额" : "运行中，随读数更新");
   return { ...view, approx, note: notes.join("；"), final: !!entry.final };
 }
-function ocCostStart(key, runtime, context) {
+function ocCostStart(key, runtime, context, sessionResource) {
   ocCostEnsureCommand(context);
   const probe = globalThis.__alldeCostProbe;
   const now = Date.now();
   for (const [k, v] of ocTurnCosts) if (now - v.startedAt > 6 * 3600 * 1e3) ocTurnCosts.delete(k);
   const entry = { key, startedAt: now, runtime, accountKey: "", providerName: "", base: null, now: null, stats: null, overlap: false, done: false, final: false, timer: void 0, groupNote: runtime?.groupId ? "模型分组：按本次选中的成员读取" : "" };
+  entry.sessionResource = sessionResource;
   ocTurnCosts.set(key, entry);
   if (typeof probe !== "function" || !runtime) return entry;
-  const read = (force) => Promise.resolve(probe(runtime, { force, requestId: key })).catch(() => null);
+  const read = (force) => Promise.resolve(probe(runtime, { force, requestId: key, sessionResource })).catch(() => null);
   read(true).then((base) => {
     if (!base || entry.final || ocTurnCosts.get(key) !== entry) return;
     entry.base = base;
@@ -2999,7 +3000,7 @@ function ocCostFinish(key, stats) {
   const probe = globalThis.__alldeCostProbe;
   // 等待模型助手统计落盘以及 WorkBuddy / 反重力等延迟刷新。没有可比读数则仅展示响应回报。
   const finalRead = () => {
-    Promise.resolve(probe(entry.runtime, { force: true, requestId: key, final: true })).catch(() => null).then((snap) => {
+    Promise.resolve(probe(entry.runtime, { force: true, requestId: key, sessionResource: entry.sessionResource, final: true })).catch(() => null).then((snap) => {
       entry.now = snap && snap.accountKey === entry.accountKey ? snap : null;
       if (entry.now?.arenaTurn) void Promise.resolve(vscode19.commands.executeCommand("allde.quotaChip.invalidate")).catch(() => {});
     }).finally(() => {
@@ -3949,7 +3950,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     const startedAt = Date.now();
     const ocLive = ocLiveTurnStart(typeof request?.id === "string" && request.id ? request.id : `turn-${startedAt}-${Math.random()}`, () => ({ provider: usageProviderLabel(effectiveRuntimeModel, selectedVendor), previous: sessionUsageFromHistory(chatContext?.history), duty: ocDutyTurn })); // duty-live-20261127
     if (ocDutyTurn) ocLive.duty = true; // watch-no-tok-20261128
-    else ocCostStart(ocLive.key, effectiveRuntimeModel, context); // hark-turn-cost-20261214
+    else ocCostStart(ocLive.key, effectiveRuntimeModel, context, ocThisSessionRes); // hark-turn-cost-20261214
     ocAgentsView?.start(ocLive.key, { title: String(request?.prompt ?? "").replace(/\s+/g, " ").trim().slice(0, 80), model: String(selectedModel || ""), workspace: workspaceRoot3, usage: () => ocLiveTurnSnapshot(ocLive) });
     output2.appendLine(`[native-chat] model=${selectedModel} thinking=${runtimeModel.thinking ?? "provider-default"} reasoningEffort=${runtimeModel.reasoningEffort ?? "provider-default"} pastedImages=${pastedImages.length}`);
     // On-demand task card: never eagerly create an empty placeholder card on every chat message.
@@ -4491,6 +4492,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         model: effectiveModel,
         providerKey: effectiveRuntimeModel.providerKey,
         quotaTurn: ocDutyModelTurn ? void 0 : quotaTurnKey(ocLive.key, effectiveRuntimeModel.model),
+        quotaRoute: ocDutyModelTurn ? void 0 : arenaSessionRoute(effectiveRuntimeModel, ocLive.key, ocThisSessionRes),
         dutyModel: ocDutyModelTurn,
         firstTokenTimeoutMs: effectiveRuntimeModel.firstTokenTimeoutMs,
         idleTimeoutMs: effectiveRuntimeModel.idleTimeoutMs,
@@ -4742,7 +4744,7 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
               active?.delete(old);
               if (active?.size === 0) ocCostActive.delete(old.accountKey);
             }
-            ocCostStart(ocLive.key, ocNext, context);
+            ocCostStart(ocLive.key, ocNext, context, ocThisSessionRes);
           }
         }
       }

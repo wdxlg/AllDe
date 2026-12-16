@@ -241,6 +241,8 @@ export class AllDeQuotaChip {
     this._disposed = false;
     this._view = null;
     this._modelKey = "";
+    this._requestId = "";
+    this._sessionResource = "";
     this._seq = 0;
     this._refreshing = false;
     this._detailsEl = null;
@@ -294,19 +296,24 @@ export class AllDeQuotaChip {
   }
 
   /** 输入框当前选中的模型（ILanguageModelChatMetadataAndIdentifier）。只有 AllDe 提供的模型有额度数据，其余隐藏。 */
-  setModel(lm, requestId = "") {
+  setModel(lm, requestId = "", sessionResource = "") {
     const vendor = String(lm?.metadata?.vendor || "");
     const id = String(lm?.metadata?.id || "");
     const key = vendor === "allde" && id && !/oc-duty:/.test(id) ? id : "";
-    if (key === this._modelKey && requestId === this._requestId) return;
+    const sameSession = key === this._modelKey && sessionResource === this._sessionResource;
+    if (sameSession && requestId === this._requestId) return;
+    const keepView = sameSession && !!sessionResource && !!this._requestId && !!requestId;
+    this._sessionResource = sessionResource;
     this._requestId = requestId;
     this._seq++;
     this._refreshing = false;
-    if (this._detailsEl?.isConnected) this.hoverService?.hideHover?.(true);
-    this._detailsEl = null;
     this._modelKey = key;
-    this._view = null;
-    this.render();
+    if (!keepView) {
+      if (this._detailsEl?.isConnected) this.hoverService?.hideHover?.(true);
+      this._detailsEl = null;
+      this._view = null;
+      this.render();
+    }
     if (key) void this.refresh(false);
   }
 
@@ -318,13 +325,14 @@ export class AllDeQuotaChip {
     this._syncDetails();
     let view = null;
     try {
-      view = await this.commandService.executeCommand(QUOTA_COMMAND, key, !!force, this._requestId);
+      view = await this.commandService.executeCommand(QUOTA_COMMAND, key, !!force, this._requestId, this._sessionResource);
     } catch {
       view = null;
     }
     if (this._disposed || seq !== this._seq) return;
     this._refreshing = false;
     if (key !== this._modelKey) return;
+    if (!view && this._sessionResource && this._view?.account) { this._syncDetails(); return; }
     this._view = view && typeof view === "object" && typeof view.kind === "string" ? view : null;
     this.render();
   }
