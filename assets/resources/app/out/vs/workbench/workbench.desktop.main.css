@@ -58445,6 +58445,10 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 /* 聊天输入框静止无边框，用一层略亮的底色标出范围（圆角保持原样） */
 :is(.interactive-session, .interactive-input-part) .chat-input-container:not(#allde-ui-lines) { background-color: var(--ad-zone-raise) !important; }
 
+/* 输入框内部编辑区背景透明，文字区和底部工具行统一用外框底色（聚焦时一样） */
+:is(.interactive-session, .interactive-input-part) .chat-input-container :is(.interactive-input-editor, .monaco-editor, .monaco-editor .overflow-guard, .monaco-editor-background, .monaco-editor .margin, .monaco-editor .inputarea, .chat-input-toolbars, .chat-attachments-container):not(#allde-ui-lines) { background-color: transparent !important; }
+:is(.interactive-session, .interactive-input-part) .chat-input-container :is(.monaco-editor, .monaco-editor .overflow-guard, .monaco-editor-background, .monaco-editor .margin):not(#allde-ui-lines) { --vscode-editor-background: transparent; }
+
 /* 隧道模式列表：去掉行间分隔与外框，行悬停变亮底 */
 .allde-bridge .allde-bridge-provider-choices:not(#allde-ui-lines) { background: transparent !important; }
 .allde-bridge .allde-bridge-provider-choice-stack { border-radius: 8px; transition: background-color var(--ad-ease, 140ms) ease; }
@@ -58471,12 +58475,12 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   border-color: var(--ad-line-hover) !important;
 }
 
-/* ---- 4. 聚焦用强调色 ---- */
+/* ---- 4. 聚焦用强调色（两级 id 优先级，聚焦时鼠标停在上面也保持强调色） ---- */
 :is(.ai-customization-management-editor, .allde-bridge, .interactive-session, .interactive-input-part, .allde-bridge-task-shelf, .voice-agent-controls-wrapper)
-  :is(.oc-tp-select, .allde-bridge-input, .monaco-inputbox, select, textarea, input:not([type="radio"]):not([type="checkbox"])):is(:focus, :focus-within, .synthetic-focus):not(#allde-ui-lines),
-:is(.interactive-session, .interactive-input-part, .voice-agent-controls-wrapper) .chat-input-container:is(.focused, :focus-within):not(#allde-ui-lines),
+  :is(.oc-tp-select, .allde-bridge-input, .monaco-inputbox, select, textarea, input:not([type="radio"]):not([type="checkbox"])):is(:focus, :focus-within, .synthetic-focus):not(#allde-ui-lines):not(#allde-ui-lines-focus),
+:is(.interactive-session, .interactive-input-part, .voice-agent-controls-wrapper) .chat-input-container:is(.focused, :focus-within):not(#allde-ui-lines):not(#allde-ui-lines-focus),
 :is(.ai-customization-management-editor, .allde-bridge, .interactive-session, .interactive-input-part, .allde-bridge-task-shelf, .voice-agent-controls-wrapper)
-  :is(.monaco-button, button, .oc-tp-chip, .oc-related-pill, .chat-input-picker-item):focus-visible:not(#allde-ui-lines) {
+  :is(.monaco-button, button, .oc-tp-chip, .oc-related-pill, .chat-input-picker-item):focus-visible:not(#allde-ui-lines):not(#allde-ui-lines-focus) {
   border-color: var(--ad-line-focus) !important;
 }
 /* ===== /allde-ui-lines-20261217 ===== */
