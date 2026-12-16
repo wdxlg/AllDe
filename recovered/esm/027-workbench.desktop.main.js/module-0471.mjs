@@ -117,6 +117,35 @@ function ocClaimExclusivePopup(close, owner) {
   return () => { if (g.__alldeExclusivePopup === token) g.__alldeExclusivePopup = void 0; };
 }
 // AllDe motion-20261217: 自绘弹层关闭时轻微淡出（减少动态效果时直接移除）
+// AllDe popup-passthrough-20261217: 遮罩放行鼠标，外部按下即关闭；按在锚点按钮上时关闭并吞掉这次点击（保持开关语义）
+function ocPassThroughPopup(container, block, getAnchor, hide) {
+  for (const b of [].concat(block || [])) { if (b && b.style) b.style.pointerEvents = "none"; }
+  const win = container?.ownerDocument?.defaultView;
+  if (!win) return { dispose() {} };
+  const swallow = (ev) => { ev.preventDefault(); ev.stopImmediatePropagation(); };
+  const onDown = (e) => {
+    const t = e.target;
+    if (!t || typeof t.nodeType !== "number") return;
+    if (container.contains(t)) return;
+    const el = t.nodeType === 1 ? t : t.parentElement;
+    if (el && el.closest && el.closest(".action-widget-hover, .action-list-submenu-panel, .monaco-submenu, .monaco-hover, .workbench-hover-container")) return;
+    let anchor;
+    try { anchor = typeof getAnchor === "function" ? getAnchor() : getAnchor; } catch {}
+    const onAnchor = !!(anchor && anchor.nodeType === 1 && anchor.contains(t));
+    if (onAnchor) {
+      swallow(e);
+      const types = ["mousedown", "mouseup", "click", "auxclick", "dblclick"];
+      const stop = (ev) => swallow(ev);
+      for (const ty of types) win.addEventListener(ty, stop, true);
+      const end = () => { for (const ty of types) win.removeEventListener(ty, stop, true); win.removeEventListener("click", end, true); };
+      win.addEventListener("click", end, true);
+      win.setTimeout(end, 600);
+    }
+    try { hide(); } catch {}
+  };
+  win.addEventListener("pointerdown", onDown, true);
+  return { dispose() { win.removeEventListener("pointerdown", onDown, true); } };
+}
 function ocAnimatedRemove(el, ms = 110) {
   if (!el || !el.isConnected) { el?.remove?.(); return; }
   if (!el.closest?.(".monaco-enable-motion")) { el.remove(); return; }
@@ -481,4 +510,4 @@ var SHADOW_ROOT_CSS = (
 	${getContextViewMenuMotionCss(":host-context(.monaco-enable-motion)")}
 `
 );
-export { ocClaimExclusivePopup, ocAnimatedRemove, isAnchor, getContextViewMenuMotionCss, ensureContextViewMenuMotionStyleSheet, getAnchorRect, CONTEXT_VIEW_MENU_MOTION_CLASS, CONTEXT_VIEW_MENU_MOTION_CLOSING_CLASS, CONTEXT_VIEW_MENU_MOTION_CLOSE_ANIMATION_DURATION, CONTEXT_VIEW_MENU_MOTION_ANCESTOR_CLASSES, CONTEXT_VIEW_CLOSE_ANIMATION_DURATION_VARIABLE, CONTEXT_VIEW_MENU_MOTION_SHADOW_VARIABLE, CONTEXT_VIEW_MENU_MOTION_CLOSE_START_OPACITY_VARIABLE, CONTEXT_VIEW_MENU_MOTION_CLOSE_START_TRANSFORM_VARIABLE, CONTEXT_VIEW_MENU_MOTION_OPEN_DURATION_MS, CONTEXT_VIEW_MENU_MOTION_EASING, contextViewMenuCloseAnimation, contextViewMenuMotionStyleSheet, ContextView, SHADOW_ROOT_CSS };
+export { ocClaimExclusivePopup, ocAnimatedRemove, ocPassThroughPopup, isAnchor, getContextViewMenuMotionCss, ensureContextViewMenuMotionStyleSheet, getAnchorRect, CONTEXT_VIEW_MENU_MOTION_CLASS, CONTEXT_VIEW_MENU_MOTION_CLOSING_CLASS, CONTEXT_VIEW_MENU_MOTION_CLOSE_ANIMATION_DURATION, CONTEXT_VIEW_MENU_MOTION_ANCESTOR_CLASSES, CONTEXT_VIEW_CLOSE_ANIMATION_DURATION_VARIABLE, CONTEXT_VIEW_MENU_MOTION_SHADOW_VARIABLE, CONTEXT_VIEW_MENU_MOTION_CLOSE_START_OPACITY_VARIABLE, CONTEXT_VIEW_MENU_MOTION_CLOSE_START_TRANSFORM_VARIABLE, CONTEXT_VIEW_MENU_MOTION_OPEN_DURATION_MS, CONTEXT_VIEW_MENU_MOTION_EASING, contextViewMenuCloseAnimation, contextViewMenuMotionStyleSheet, ContextView, SHADOW_ROOT_CSS };

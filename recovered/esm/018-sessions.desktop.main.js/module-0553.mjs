@@ -2,7 +2,7 @@
 // Artifact: resources/app/out/vs/sessions/sessions.desktop.main.js
 // Original module marker: src/vs/platform/actionWidget/browser/actionWidget.ts
 import { registerColor } from "./module-0226.mjs";
-import { ocClaimExclusivePopup, ocAnimatedRemove } from "./module-0471.mjs"; // AllDe popup-exclusive-20261217
+import { ocClaimExclusivePopup, ocAnimatedRemove, ocPassThroughPopup } from "./module-0471.mjs"; // AllDe popup-exclusive-20261217
 import { inputActiveOptionBackground } from "./module-0233.mjs";
 import { localize, localize2 } from "./module-0001.mjs";
 import { ContextKeyExpr, IContextKeyService, RawContextKey } from "./module-0089.mjs";
@@ -51,6 +51,7 @@ var ActionWidgetService = class extends Disposable {
   show(user, supportsPreview, items, delegate, anchor, container2, actionBarActions, accessibilityProvider, listOptions) {
     // AllDe popup-exclusive-20261217: 打开前先关掉自绘的下拉（模型 / 附加上下文 / 任务菜单）；同为 contextView 的菜单由 contextView 自己替换
     const ocRelease = ocClaimExclusivePopup(() => this.hide(true), this._contextViewService);
+    this._ocAnchor = anchor; // AllDe popup-passthrough-20261217
     const visibleContext = ActionWidgetContextKeys.Visible.bindTo(this._contextKeyService);
     const list2 = this._instantiationService.createInstance(ActionList, user, supportsPreview, items, delegate, accessibilityProvider, listOptions, anchor);
     this._contextViewService.showContextView({
@@ -166,6 +167,7 @@ var ActionWidgetService = class extends Disposable {
     pointerBlock.classList.add("context-view-pointerBlock");
     renderDisposables.add(addDisposableListener(pointerBlock, EventType.POINTER_MOVE, () => pointerBlock.remove()));
     renderDisposables.add(addDisposableGenericMouseDownListener(pointerBlock, () => pointerBlock.remove()));
+    renderDisposables.add(ocPassThroughPopup(element, [block2, pointerBlock], () => this._ocAnchor, () => this.hide(true))); // AllDe popup-passthrough-20261217
     let actionBarWidth = 0;
     if (actionBarActions.length) {
       const actionBar3 = this._createActionBar(".action-widget-action-bar", actionBarActions);

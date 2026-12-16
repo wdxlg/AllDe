@@ -2,7 +2,7 @@
 // Artifact: resources/app/out/vs/sessions/sessions.desktop.main.js
 // Original module marker: src/vs/platform/contextview/browser/contextMenuHandler.ts
 import { $, EventType, addDisposableListener, getActiveElement, getWindow, isAncestor, isHTMLElement } from "./module-0075.mjs";
-import { ocClaimExclusivePopup, ocAnimatedRemove } from "./module-0471.mjs"; // AllDe popup-exclusive-20261217
+import { ocClaimExclusivePopup, ocAnimatedRemove, ocPassThroughPopup } from "./module-0471.mjs"; // AllDe popup-exclusive-20261217
 import { DisposableStore, combinedDisposable } from "./module-0012.mjs";
 import { ActionRunner } from "./module-0082.mjs";
 import { Menu } from "./module-3867.mjs";
@@ -62,6 +62,7 @@ var ContextMenuHandler = class {
           this.blockDisposable = addDisposableListener(this.block, EventType.MOUSE_DOWN, (e4) => e4.stopPropagation());
         }
         const menuDisposables = new DisposableStore();
+        menuDisposables.add(ocPassThroughPopup(container2, this.block, () => delegate.getAnchor(), () => this.contextViewService.hideContextView(true))); // AllDe popup-passthrough-20261217
         const actionRunner = delegate.actionRunner || menuDisposables.add(new ActionRunner());
         actionRunner.onWillRun((evt) => this.onActionRun(evt, !delegate.skipTelemetry), this, menuDisposables);
         actionRunner.onDidRun(this.onDidActionRun, this, menuDisposables);
