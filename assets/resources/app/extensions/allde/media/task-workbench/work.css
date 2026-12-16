@@ -1032,9 +1032,10 @@ body.vscode-dark .wk-input, body.vscode-high-contrast:not(.vscode-high-contrast-
 body.vscode-high-contrast :is(.wk-card, .wk-col, .ap-item, .ap-run-item, .wk-trow) { border-color: var(--vscode-contrastBorder); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; } }
 
+/* AllDe scrollbar-pill-20261217 */
 ::-webkit-scrollbar { width: 10px !important; height: 10px !important; background: transparent !important; }
 ::-webkit-scrollbar-button { display: none !important; width: 0 !important; height: 0 !important; }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent !important; border: 0 !important; }
-::-webkit-scrollbar-thumb { background: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, .38)) !important; border: 0 !important; border-radius: 0 !important; min-height: 20px; }
-::-webkit-scrollbar-thumb:hover { background: var(--vscode-scrollbarSlider-hoverBackground, rgba(100, 100, 100, .65)) !important; }
-::-webkit-scrollbar-thumb:active { background: var(--vscode-scrollbarSlider-activeBackground, rgba(191, 191, 191, .4)) !important; }
+::-webkit-scrollbar-thumb { min-height: 24px; min-width: 24px; border: 3px solid transparent !important; border-radius: 999px !important; background-clip: padding-box !important; background-color: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4)) !important; }
+::-webkit-scrollbar-thumb:hover { border-width: 1px !important; background-color: var(--vscode-scrollbarSlider-hoverBackground, rgba(100, 100, 100, 0.7)) !important; }
+::-webkit-scrollbar-thumb:active { border-width: 1px !important; background-color: var(--vscode-scrollbarSlider-activeBackground, rgba(191, 191, 191, 0.4)) !important; }

@@ -125,20 +125,27 @@ function ocAnimatedRemove(el, ms = 110) {
   setTimeout(() => el.remove(), ms);
 }
 var OC_SCROLLBAR_CSS = `
-/* AllDe scrollbar-unify-20261217: 默认滚动条统一风格；更具体的规则（例如隐藏滚动条的 display:none）照常生效 */
+/* AllDe scrollbar-unify-20261217 + scrollbar-pill-20261217: 全局滚动条统一为细胶囊，悬停加粗；更具体的隐藏规则（display:none）照常生效 */
 ::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
 ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; border: 0; }
-::-webkit-scrollbar-thumb { min-height: 20px; min-width: 20px; border: 0; border-radius: 0; background: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4)); }
-::-webkit-scrollbar-thumb:hover { background: var(--vscode-scrollbarSlider-hoverBackground, rgba(100, 100, 100, 0.7)); }
-::-webkit-scrollbar-thumb:active { background: var(--vscode-scrollbarSlider-activeBackground, rgba(191, 191, 191, 0.4)); }
-.allde-multimodel::-webkit-scrollbar-thumb { border-radius: 0 !important; }
+::-webkit-scrollbar-thumb { min-height: 24px; min-width: 24px; border: 3px solid transparent !important; border-radius: 999px !important; background-clip: padding-box !important; background-color: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4)) !important; }
+::-webkit-scrollbar-thumb:hover { border-width: 1px !important; background-color: var(--vscode-scrollbarSlider-hoverBackground, rgba(100, 100, 100, 0.7)) !important; }
+::-webkit-scrollbar-thumb:active { border-width: 1px !important; background-color: var(--vscode-scrollbarSlider-activeBackground, rgba(191, 191, 191, 0.4)) !important; }
 .allde-bridge-task-shelf .allde-bridge-session-todos-region,
 .chat-terminal-content-part .chat-terminal-content-title .chat-terminal-command-block > .rendered-markdown,
 .allde-multimodel, .allde-skill-page,
 .ai-customization-management-editor .codex-content-container .models-widget,
 .image-carousel-editor .main-image-container.zoomed,
 .oc-inline-img-strip, .oc-reply-task-body { scrollbar-width: auto !important; scrollbar-color: auto !important; }
+.monaco-scrollable-element > .scrollbar > .slider { border-radius: 999px; }
+.monaco-scrollable-element > .scrollbar.vertical > .slider { clip-path: inset(2px 30% round 999px); }
+.monaco-scrollable-element > .scrollbar.horizontal > .slider { clip-path: inset(30% 2px round 999px); }
+.monaco-scrollable-element > .scrollbar.vertical:hover > .slider,
+.monaco-scrollable-element > .scrollbar.vertical > .slider.active { clip-path: inset(1px 10% round 999px); }
+.monaco-scrollable-element > .scrollbar.horizontal:hover > .slider,
+.monaco-scrollable-element > .scrollbar.horizontal > .slider.active { clip-path: inset(10% 1px round 999px); }
+.monaco-enable-motion .monaco-scrollable-element > .scrollbar > .slider { transition: clip-path 150ms cubic-bezier(0.2, 0, 0, 1), background-color 150ms ease-out; }
 `;
 var OC_MOTION_EASE = "cubic-bezier(0.2, 0.9, 0.3, 1)";
 var OC_MOTION_CSS = `
