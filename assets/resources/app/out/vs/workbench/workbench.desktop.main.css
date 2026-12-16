@@ -58526,5 +58526,44 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 .monaco-sash.active::before,
 .monaco-sash.active:hover::before { background: var(--vscode-sash-hoverBorder) !important; }
 
+/* 6b 工作台被隐藏的线（workbench.colorCustomizations 设透明 + 上面第 1 节 CSS 去掉的）：悬停所在区域即显 */
+.monaco-workbench :is(.part.titlebar, .part.activitybar, .composite.title, .pane-composite-part > .header, .pane-composite-part > .footer, .composite.header-or-footer, .pane > .pane-header,
+  .tabs-container > .tab, .monaco-editor .sticky-widget, .notifications-center .notification-list-item, .notification-toast, .hover-language-status, .modal-editor-sidebar, .part.statusbar) {
+  transition: border-color 80ms ease-out, box-shadow 80ms ease-out !important;
+}
+.monaco-workbench :is(.part.statusbar, .tabs-and-actions-container, .editor-group-container > .title)::after { transition: background-color 80ms ease-out !important; }
+.monaco-workbench :is(.monaco-scrollable-element > .shadow, .monaco-tree-sticky-container, .monaco-editor .scroll-decoration, .monaco-editor .decorationsOverviewRuler, .monaco-diff-editor .editor) { transition: box-shadow 80ms ease-out !important; }
+.monaco-workbench .part.titlebar:hover:not(#allde-ui-hover2) { border-bottom-color: var(--ad-line-hover) !important; }
+.monaco-workbench .part.activitybar:hover:not(#allde-ui-hover2) { border-left-color: var(--ad-line-hover) !important; border-right-color: var(--ad-line-hover) !important; }
+.monaco-workbench .part.activitybar::before { transition: border-color 80ms ease-out !important; }
+.monaco-workbench .part.activitybar:hover::before { border-color: var(--ad-line-hover) !important; }
+.monaco-workbench .composite.title:hover:not(#allde-ui-hover2) { border-bottom-color: var(--ad-line-hover) !important; }
+.monaco-workbench :is(.pane-composite-part > .header, .composite.header-or-footer):hover:not(#allde-ui-lines):not(#allde-ui-hover2) { border-bottom-color: var(--ad-line-hover) !important; }
+.monaco-workbench .pane-composite-part > .footer:hover:not(#allde-ui-hover2) { border-top-color: var(--ad-line-hover) !important; }
+.monaco-workbench .pane > .pane-header:hover:not(#allde-ui-lines):not(#allde-ui-hover2) { border-top-color: var(--ad-line-hover) !important; }
+.monaco-workbench .part.statusbar:hover::after { background-color: var(--ad-line-hover) !important; }
+.monaco-workbench .part.statusbar:hover:not(.status-border-top) { box-shadow: inset 0 1px 0 var(--ad-line-hover) !important; }
+.monaco-workbench .tabs-container > .tab:hover:not(#allde-ui-hover2) { border-right-color: var(--ad-line-hover) !important; }
+.monaco-workbench .tabs-and-actions-container:hover::after,
+.monaco-workbench .editor-group-container > .title:hover::after { background-color: var(--ad-line-hover) !important; }
+.monaco-workbench .monaco-scrollable-element:hover > .shadow.top:not(.left) { box-shadow: inset 0 1px 0 var(--ad-line-hover) !important; }
+.monaco-workbench .monaco-scrollable-element:hover > .shadow.left:not(.top) { box-shadow: inset 1px 0 0 var(--ad-line-hover) !important; }
+.monaco-workbench .monaco-scrollable-element:hover > .shadow.top.left { box-shadow: inset 1px 0 0 var(--ad-line-hover), inset 0 1px 0 var(--ad-line-hover) !important; }
+.monaco-workbench .monaco-editor:hover .scroll-decoration { box-shadow: inset 0 1px 0 var(--ad-line-hover) !important; }
+.monaco-workbench .monaco-editor .sticky-widget:hover { border-bottom-color: var(--ad-line-hover) !important; box-shadow: none !important; }
+.monaco-workbench .monaco-scrollable-element:hover > .monaco-tree-sticky-container:not(.empty) { box-shadow: 0 1px 0 var(--ad-line-hover) !important; }
+.monaco-workbench .monaco-editor:hover .decorationsOverviewRuler { box-shadow: inset 1px 0 0 var(--ad-line-hover) !important; }
+.monaco-workbench .monaco-diff-editor.side-by-side .editor.original:hover { box-shadow: inset -1px 0 0 var(--ad-line-hover) !important; }
+.monaco-workbench .monaco-diff-editor.side-by-side .editor.modified:hover { box-shadow: inset 1px 0 0 var(--ad-line-hover) !important; }
+.monaco-workbench .notifications-center .notification-list-item:hover,
+.monaco-workbench .notification-toast:hover,
+.monaco-workbench .hover-language-status:hover { border-color: var(--ad-line-hover) !important; }
+.monaco-modal-editor-block .modal-editor-sidebar:hover { border-right-color: var(--ad-line-hover) !important; }
+.monaco-workbench.floating-panels .part:is(.sidebar, .auxiliarybar, .panel, .activitybar):hover {
+  --modern-ui-floating-card-edge-color: var(--ad-line-hover);
+  --modern-ui-floating-card-stroke-color: var(--ad-line-hover);
+  border-color: var(--ad-line-hover) !important;
+}
+
 
 /* ===== /allde-ui-lines-20261217 ===== */
