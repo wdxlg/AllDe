@@ -63200,8 +63200,7 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 
 /* ---- 活动栏 / 视图切换栏的数字徽标改为小圆点（数量在悬停提示里） ---- */
 .monaco-workbench .activitybar > .content .monaco-action-bar .badge .badge-content,
-.monaco-workbench .part > .title .composite-bar .badge .badge-content,
-.monaco-workbench .part > .composite.title .composite-bar .badge .badge-content {
+.monaco-workbench .part .composite-bar .badge .badge-content {
   font-size: 0 !important;
   min-width: 0 !important;
   width: 7px !important;
@@ -63216,7 +63215,7 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   left: auto !important;
 }
 .monaco-workbench .activitybar > .content .monaco-action-bar .badge .badge-content .codicon,
-.monaco-workbench .part > .title .composite-bar .badge .badge-content .codicon { display: none !important; }
+.monaco-workbench .part .composite-bar .badge .badge-content .codicon { display: none !important; }
 
 /* ---- 顶部中间 AllDe 页面按钮：单色灰、同尺寸；打开中的只换强调色，不铺色块 ---- */
 .monaco-workbench .part.titlebar .command-center .monaco-toolbar .action-item .action-label {
@@ -63310,7 +63309,7 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 
 /* 悬停时间戳：和正文同字体，灰字小卡 */
 .oc-chat-hover-time-badge {
-  font-family: var(--vscode-font-family, system-ui) !important;
+  font-family: var(--vscode-font-family, -apple-system, "Segoe WPC", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif) !important;
   font-size: 11px !important;
   font-variant-numeric: tabular-nums;
   color: var(--vscode-descriptionForeground) !important;
@@ -63409,7 +63408,8 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 .monaco-workbench .allde-bridge.allde-bridge .allde-bridge-state::before { box-shadow: none !important; }
 /* 徽标 / 标签：不再铺实心蓝 */
 .monaco-workbench .allde-bridge.allde-bridge .allde-bridge-provider-choices.allde-bridge-provider-choices.allde-bridge-provider-choices .allde-bridge-provider-badge,
-.monaco-workbench .allde-bridge.allde-bridge .allde-bridge-provider-choices.allde-bridge-provider-choices.allde-bridge-provider-choices .selected .allde-bridge-provider-badge,
+.monaco-workbench .allde-bridge.allde-bridge .allde-bridge-provider-choices.allde-bridge-provider-choices.allde-bridge-provider-choices .allde-bridge-provider-choice-card.selected .allde-bridge-provider-meta .allde-bridge-provider-badge,
+.monaco-workbench .allde-bridge.allde-bridge .allde-bridge-provider-choices.allde-bridge-provider-choices.allde-bridge-provider-choices .allde-bridge-provider-choice-card .allde-bridge-provider-meta .allde-bridge-provider-badge,
 .monaco-workbench .allde-bridge.allde-bridge .allde-bridge-provider-badge,
 .monaco-workbench .allde-bridge.allde-bridge .allde-bridge-tool {
   background: transparent !important;

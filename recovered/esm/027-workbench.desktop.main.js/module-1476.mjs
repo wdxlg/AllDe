@@ -5450,7 +5450,7 @@ var ocPageToggleController;
 // allde-ui-unify-20261217: 顶部中间按钮减负——MCP、工作常驻（任务面板开关在别处注册，也常驻），市场/记忆库/规则/协作/自动化/运行图收进「更多页面」
 var OC_TITLEBAR_CORE_PAGES = /* @__PURE__ */ new Set(["mcp", "work"]);
 var OC_TITLEBAR_MORE_MENU = MenuId.for("AllDeTitleBarMorePages");
-MenuRegistry.appendMenuItem(MenuId.CommandCenter, { submenu: OC_TITLEBAR_MORE_MENU, title: "\u66F4\u591A\u9875\u9762", icon: Codicon.ellipsis, group: "navigation", order: 11.9, when: ContextKeyExpr.notEquals("config.allde.titleBar.overflow", false) });
+MenuRegistry.appendMenuItem(MenuId.CommandCenter, { submenu: OC_TITLEBAR_MORE_MENU, title: "\u66F4\u591A\u9875\u9762", icon: Codicon.ellipsis, group: "navigation", order: 11.9, when: ContextKeyExpr.not("config.allde.titleBar.flatPages") });
 // AllDe ae-fix23: Bridge 是独立页面（自己的窗口和图标），和 Chat 分开；顶部按钮开/关
 var OC_BRIDGE_PAGE_VIEW = "allde.bridgePage.view", OC_BRIDGE_PAGE_CONTAINER = "allde.bridgePage";
 class OcBridgePageView extends ViewPane {
@@ -5713,12 +5713,12 @@ for (const page of OC_PAGE_TOGGLES) {
         f1: false,
         toggled: { condition: ContextKeyExpr.equals(ocPageOpenContextKey(page.name), true), title: `\u5173\u95ED${page.title}` },
         // AllDe ae-fix18: 页面按钮从聊天标题栏移到窗口最上面中间（命令中心），和聊天无关，侧栏全收起也能点
-        // allde-ui-unify-20261217: 顶部只常驻核心页面按钮，其余收进「更多页面」下拉（功能不删）；设 allde.titleBar.overflow=false 恢复全部平铺
+        // allde-ui-unify-20261217: 顶部只常驻核心页面按钮，其余收进「更多页面」下拉（功能不删）；设 allde.titleBar.flatPages=true 恢复全部平铺（布尔 false 的 equals/notEquals 会被归一成 !key / key，所以用默认未设置即为收起的键）
         menu: OC_TITLEBAR_CORE_PAGES.has(page.name)
           ? [{ id: MenuId.CommandCenter, group: "navigation", order: page.order, when: ContextKeyExpr.notEquals(`config.allde.titleBar.buttons.${page.name}`, false) }]
           : [
-            { id: MenuId.CommandCenter, group: "navigation", order: page.order, when: ContextKeyExpr.and(ContextKeyExpr.equals("config.allde.titleBar.overflow", false), ContextKeyExpr.notEquals(`config.allde.titleBar.buttons.${page.name}`, false)) },
-            { id: OC_TITLEBAR_MORE_MENU, group: "navigation", order: page.order, when: ContextKeyExpr.and(ContextKeyExpr.notEquals("config.allde.titleBar.overflow", false), ContextKeyExpr.notEquals(`config.allde.titleBar.buttons.${page.name}`, false)) }
+            { id: MenuId.CommandCenter, group: "navigation", order: page.order, when: ContextKeyExpr.and(ContextKeyExpr.has("config.allde.titleBar.flatPages"), ContextKeyExpr.notEquals(`config.allde.titleBar.buttons.${page.name}`, false)) },
+            { id: OC_TITLEBAR_MORE_MENU, group: "navigation", order: page.order, when: ContextKeyExpr.and(ContextKeyExpr.not("config.allde.titleBar.flatPages"), ContextKeyExpr.notEquals(`config.allde.titleBar.buttons.${page.name}`, false)) }
           ]
       });
     }
