@@ -585,12 +585,12 @@ async function activate(context) {
       return getAllDeProvidersInsightsSummary(context, !!force);
     }),
     // hark-quota-chip-20261214: 对话输入框额度指示读取所选模型（AllDe 模型 id）的额度精简视图；没有额度信息返回 null
-    vscode22.commands.registerCommand("allde.providers.quotaForModel", async (modelId, force) => {
+    vscode22.commands.registerCommand("allde.providers.quotaForModel", async (modelId, force, requestId) => {
       try {
         const id = typeof modelId === "string" ? modelId.trim() : "";
         if (!id || /oc-duty:/.test(id)) return null;
         const runtime = await apiModelProvider.resolveRuntimeModel(id);
-        return await getAllDeModelQuotaChip(context, runtime, { force: !!force });
+        return await getAllDeModelQuotaChip(context, runtime, { force: !!force, requestId: typeof requestId === "string" ? requestId : "" });
       } catch {
         return null;
       }

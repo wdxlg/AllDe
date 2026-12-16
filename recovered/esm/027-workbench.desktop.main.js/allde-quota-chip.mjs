@@ -21,7 +21,7 @@ const POLL_MS = 60 * 1000;
 const MAX_SEGMENTS = 40;
 
 const CHIP_CSS = `
-.allde-quota-chip{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 4px;margin:0 2px 0 0;border-radius:4px;cursor:pointer;font-size:11px;line-height:22px;color:var(--vscode-descriptionForeground);white-space:nowrap;font-variant-numeric:tabular-nums;user-select:none;flex:none;box-sizing:border-box;vertical-align:middle}
+.allde-quota-chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 5px;margin:0 2px 0 0;border-radius:5px;cursor:pointer;font-size:12px;line-height:22px;color:var(--vscode-descriptionForeground);white-space:nowrap;font-variant-numeric:tabular-nums;user-select:none;flex:0 1 auto;min-width:0;box-sizing:border-box;vertical-align:middle}
 .allde-quota-chip:hover{background:var(--vscode-toolbar-hoverBackground);color:var(--vscode-foreground)}
 .allde-quota-chip:focus{outline:none}
 .allde-quota-chip:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:-1px}
@@ -42,38 +42,42 @@ const CHIP_CSS = `
 .allde-quota-chip .aq-seg.ok,.allde-quota-details .aq-seg.ok{fill:var(--vscode-charts-green,#3fb950)}
 .allde-quota-chip .aq-seg.warn,.allde-quota-details .aq-seg.warn{fill:var(--vscode-editorWarning-foreground,#cca700)}
 .allde-quota-chip .aq-seg.err,.allde-quota-details .aq-seg.err{fill:var(--vscode-errorForeground,#f85149)}
-.allde-quota-details{display:flex;flex-direction:column;gap:10px;min-width:280px;max-width:340px;padding:4px 2px;font-size:12px;line-height:1.4;color:var(--vscode-foreground)}
-.allde-quota-details .aqd-top{display:flex;align-items:center;gap:6px}
-.allde-quota-details .aqd-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.allde-quota-details .aqd-act{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:4px;cursor:pointer;opacity:.7;font-size:14px}
+.monaco-hover.workbench-hover.allde-quota-menu{background:var(--vscode-menu-background,var(--vscode-editorWidget-background))!important;color:var(--vscode-menu-foreground,var(--vscode-foreground));border:1px solid var(--vscode-contrastBorder,var(--vscode-menu-border,color-mix(in srgb,var(--vscode-foreground) 12%,transparent)))!important;border-radius:9px!important;box-shadow:var(--vscode-shadow-lg,0 6px 18px var(--vscode-widget-shadow))!important;overflow:hidden}
+.monaco-hover.allde-quota-menu .hover-row .hover-contents{padding:0!important}
+.allde-quota-details{display:flex;flex-direction:column;box-sizing:border-box;width:min(332px,calc(100vw - 32px));max-width:100%;padding:5px;font:13px/1.45 var(--vscode-font-family,inherit);color:var(--vscode-menu-foreground,var(--vscode-foreground));white-space:normal}
+.allde-quota-details .aqd-top{display:flex;align-items:center;gap:3px;padding:2px 3px 5px 8px}
+.allde-quota-details .aqd-title{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:600}
+.allde-quota-details .aqd-summary{font-size:12px;color:var(--vscode-descriptionForeground);padding:0 8px 7px;overflow-wrap:anywhere}
+.allde-quota-details .aqd-act{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:5px;cursor:pointer;color:var(--vscode-descriptionForeground);font-size:14px}
 .allde-quota-details .aqd-act:hover{opacity:1;background:var(--vscode-toolbar-hoverBackground)}
 .allde-quota-details .aqd-act:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:-1px}
 .allde-quota-details .aqd-act.is-busy{cursor:default;opacity:.5}
 .allde-quota-details .aqd-sum{display:flex;align-items:baseline;gap:8px;min-width:0}
-.allde-quota-details .aqd-big{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.allde-quota-details .aqd-big{font-size:13px;padding:5px 8px;color:var(--vscode-descriptionForeground);font-variant-numeric:tabular-nums}
 .allde-quota-details .aqd-big.warn{color:var(--vscode-editorWarning-foreground,#cca700)}
 .allde-quota-details .aqd-big.err{color:var(--vscode-errorForeground,#f85149)}
 .allde-quota-details .aqd-cap{font-size:12px;opacity:.65;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .allde-quota-details .aqd-main{display:block;width:100%;height:8px}
-.allde-quota-details .aqd-list{display:flex;flex-direction:column;gap:9px}
-.allde-quota-details .aqd-item{display:grid;grid-template-columns:8px minmax(0,1fr) auto;column-gap:8px;row-gap:4px;align-items:center}
-.allde-quota-details .aqd-dot{width:8px;height:8px;border-radius:50%;background:color-mix(in srgb,var(--vscode-foreground) 30%,transparent)}
+.allde-quota-details .aqd-list{border-top:1px solid var(--vscode-menu-separatorBackground,color-mix(in srgb,var(--vscode-foreground) 12%,transparent));padding-top:4px;max-height:min(360px,52vh);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.allde-quota-details .aqd-item{display:grid;grid-template-columns:6px minmax(0,1fr) minmax(0,auto);column-gap:8px;row-gap:4px;align-items:center;padding:7px 8px;border-radius:5px}
+.allde-quota-details .aqd-item:hover{background:var(--vscode-list-hoverBackground,var(--vscode-toolbar-hoverBackground))}
+.allde-quota-details .aqd-dot{width:6px;height:6px;border-radius:50%;background:color-mix(in srgb,var(--vscode-foreground) 30%,transparent)}
 .allde-quota-details .aqd-dot.ok{background:var(--vscode-charts-green,#3fb950)}
 .allde-quota-details .aqd-dot.warn{background:var(--vscode-editorWarning-foreground,#cca700)}
 .allde-quota-details .aqd-dot.err{background:var(--vscode-errorForeground,#f85149)}
-.allde-quota-details .aqd-l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.allde-quota-details .aqd-v{text-align:right;opacity:.75;font-variant-numeric:tabular-nums;white-space:nowrap}
+.allde-quota-details .aqd-l{min-width:0;overflow-wrap:anywhere;white-space:normal}
+.allde-quota-details .aqd-v{text-align:right;max-width:176px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;white-space:normal}
 .allde-quota-details .aqd-v.warn{opacity:1;color:var(--vscode-editorWarning-foreground,#cca700)}
 .allde-quota-details .aqd-v.err{opacity:1;color:var(--vscode-errorForeground,#f85149)}
-.allde-quota-details .aqd-vis{grid-column:2/-1;display:block;width:100%;height:4px}
+.allde-quota-details .aqd-vis{grid-column:2/-1;display:block;width:100%;height:3px}
 .allde-quota-details .aqd-segs{grid-column:2/-1;display:block;height:6px}
 .allde-quota-details .aqd-chips{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:4px}
 .allde-quota-details .aqd-chip{display:inline-flex;gap:4px;padding:0 6px;height:18px;line-height:18px;border-radius:9px;font-size:11px;background:color-mix(in srgb,var(--vscode-foreground) 8%,transparent);color:var(--vscode-descriptionForeground);font-variant-numeric:tabular-nums}
 .allde-quota-details .aqd-chip b{font-weight:600;color:var(--vscode-foreground)}
-.allde-quota-details .aqd-s{grid-column:2/-1;font-size:11px;color:var(--vscode-descriptionForeground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.allde-quota-details .aqd-s{grid-column:2/-1;font-size:12px;color:var(--vscode-descriptionForeground);white-space:normal;overflow-wrap:anywhere}
 `;
 
-const KIND_ICON = { limit: "codicon-dashboard", accounts: "codicon-account", count: "codicon-symbol-namespace", balance: "codicon-credit-card", pool: "codicon-layers", free: "codicon-pass" };
+const KIND_ICON = { limit: "codicon-dashboard", accounts: "codicon-account", count: "codicon-symbol-namespace", balance: "codicon-credit-card", pool: "codicon-layers", free: "codicon-infinity", unknown: "codicon-info" };
 
 const invalidateListeners = new Set();
 let invalidateInstalled = false;
@@ -188,6 +192,7 @@ export function renderAllDeQuotaDetails(doc, box, v, actions = {}) {
   if (actions.manage) top.appendChild(codiconButton(doc, "codicon-settings-gear", "模型与提供商管理", actions.manage));
   if (actions.close) top.appendChild(codiconButton(doc, "codicon-close", "关闭", actions.close));
   box.appendChild(top);
+  if (v.summary) box.appendChild(el(doc, "div", "aqd-summary", v.summary));
 
   const rows = Array.isArray(v.rows) ? v.rows : [];
   // hark-quota-lean-20261214: 有分项行就只画分项（5 小时 / 每周、积分、余额…），不再另画大号数字，避免同一个数显示两次；
@@ -201,11 +206,12 @@ export function renderAllDeQuotaDetails(doc, box, v, actions = {}) {
     return;
   }
   const list = el(doc, "div", "aqd-list");
+  if (rows.length > 5) list.tabIndex = 0;
   for (const r of rows) {
     const item = el(doc, "div", "aqd-item");
     item.appendChild(el(doc, "span", "aqd-dot" + (r.tone ? " " + r.tone : "")));
     item.appendChild(el(doc, "span", "aqd-l", r.label || ""));
-    item.appendChild(el(doc, "span", "aqd-v" + (r.tone === "warn" || r.tone === "err" ? " " + r.tone : ""), r.value || ""));
+    item.appendChild(el(doc, "span", "aqd-v" + (r.tone === "warn" || r.tone === "err" ? " " + r.tone : ""), r.value ?? ""));
     if (r.segments) {
       const s = segments(doc, r.segments, "aqd-segs");
       if (s) item.appendChild(s);
@@ -241,7 +247,8 @@ export class AllDeQuotaChip {
     this._cleanups = [];
     this._hoverOptions = {
       id: "allde.quotaChip",
-      appearance: { showPointer: true, compact: true },
+      additionalClasses: ["allde-quota-menu"],
+      appearance: { showPointer: false, compact: true },
       persistence: { hideOnHover: false },
       trapFocus: true
     };
@@ -287,11 +294,16 @@ export class AllDeQuotaChip {
   }
 
   /** 输入框当前选中的模型（ILanguageModelChatMetadataAndIdentifier）。只有 AllDe 提供的模型有额度数据，其余隐藏。 */
-  setModel(lm) {
+  setModel(lm, requestId = "") {
     const vendor = String(lm?.metadata?.vendor || "");
     const id = String(lm?.metadata?.id || "");
     const key = vendor === "allde" && id && !/oc-duty:/.test(id) ? id : "";
-    if (key === this._modelKey) return;
+    if (key === this._modelKey && requestId === this._requestId) return;
+    this._requestId = requestId;
+    this._seq++;
+    this._refreshing = false;
+    if (this._detailsEl?.isConnected) this.hoverService?.hideHover?.(true);
+    this._detailsEl = null;
     this._modelKey = key;
     this._view = null;
     this.render();
@@ -306,7 +318,7 @@ export class AllDeQuotaChip {
     this._syncDetails();
     let view = null;
     try {
-      view = await this.commandService.executeCommand(QUOTA_COMMAND, key, !!force);
+      view = await this.commandService.executeCommand(QUOTA_COMMAND, key, !!force, this._requestId);
     } catch {
       view = null;
     }
@@ -362,9 +374,12 @@ export class AllDeQuotaChip {
     if (!box) return;
     if (!box.isConnected) { this._detailsEl = null; return; }
     if (this._view) this._fillDetails(box);
+    else this.hoverService?.hideHover?.(true);
   }
 
   _fillDetails(box) {
+    const scroll = box.querySelector(".aqd-list")?.scrollTop || 0;
+    const focus = [...box.querySelectorAll("[tabindex]")].indexOf(this._doc.activeElement);
     renderAllDeQuotaDetails(this._doc, box, this._view, {
       refreshing: this._refreshing,
       refresh: () => { void this.refresh(true); },
@@ -373,6 +388,9 @@ export class AllDeQuotaChip {
       },
       close: () => { try { this.hoverService?.hideHover?.(true); } catch {} }
     });
+    const list = box.querySelector(".aqd-list");
+    if (list && scroll) list.scrollTop = scroll;
+    if (focus >= 0) box.querySelectorAll("[tabindex]")[focus]?.focus({ preventScroll: true });
   }
 
   dispose() {

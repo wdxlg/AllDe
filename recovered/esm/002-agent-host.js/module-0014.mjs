@@ -318,6 +318,7 @@ function parseAgentRunInput(params) {
     serviceTier: typeof row.serviceTier === "string" ? row.serviceTier : void 0,
     extraBody: row.extraBody && typeof row.extraBody === "object" && !Array.isArray(row.extraBody) ? JSON.parse(JSON.stringify(row.extraBody)) : void 0,
     extraHeaders: ocStrMap(row.extraHeaders), // model-param-config-20261208
+    quotaTurn: typeof row.quotaTurn === "string" && /^[a-f0-9]{32}$/.test(row.quotaTurn) ? row.quotaTurn : void 0,
     extraQuery: ocStrMap(row.extraQuery, true),
     contextWindow: Number.isInteger(row.contextWindow) ? Number(row.contextWindow) : void 0,
     maxOutputTokens: Number.isInteger(row.maxOutputTokens) ? Number(row.maxOutputTokens) : void 0,

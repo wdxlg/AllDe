@@ -22,7 +22,7 @@ import { createCollabAgentEngine } from "./collab-agent-engine.mjs";
 import { expandChatMentions } from "./chat-mentions.mjs";
 import { GOAL_USAGE, goalMaxRounds, goalRoundPrompt, goalSelfVerdict, parseGoalRequest, runGoalCheck } from "./goal-loop.mjs";
 import { recordUsage } from "./usage-ledger.mjs";
-import { diffCostMetrics, reportedCostView, costAwaitsQuotaRefresh } from "./provider-insights.mjs"; // hark-turn-cost-20261214 / allde-quota-patch-20261215
+import { diffCostMetrics, reportedCostView, costAwaitsQuotaRefresh, quotaTurnKey } from "./provider-insights.mjs";
 var ocAgentsView;
 var NATIVE_READ_MEMORY_TOOL_NAMES = /* @__PURE__ */ new Set([
   ...READ_ONLY_MEMORY_TOOL_NAMES,
@@ -2904,15 +2904,17 @@ function ocCostView(entry, stats) {
   if (stats) entry.stats = stats;
   let view = null;
   try {
-    view = reportedCostView(entry.stats, entry.providerName) || (entry.base && entry.now ? diffCostMetrics(entry.base, entry.now, { startedAt: entry.startedAt, final: !!entry.final }) : null);
+    const reported = reportedCostView(entry.stats, entry.providerName);
+    const delta = entry.base && entry.now ? diffCostMetrics(entry.base, entry.now, { startedAt: entry.startedAt, final: !!entry.final }) : null;
+    view = reported && delta ? { ...reported, rows: [...reported.rows, ["读数对照", delta.text, delta.source], ...delta.rows], shared: delta.shared } : reported || delta;
   } catch {
     view = null;
   }
   if (!view) return null;
-  const approx = view.kind !== "reported" && entry.overlap;
+  const approx = view.kind !== "reported" && (entry.overlap || view.shared);
   const notes = [];
-  if (approx) notes.push("这段时间同一账号还有其它对话在运行，差值包含了它们的消耗");
-  if (view.shared && !approx) notes.push("按开始与现在两次读数求差，同一账号在其它程序里的使用也会计入");
+  if (view.shared) notes.push("读数差可能包含同一实例的其他请求，不与回报费用相加");
+  if (entry.overlap && view.shared) notes.push("检测到同一 API 有并行对话");
   if (entry.groupNote) notes.push(entry.groupNote);
   if (!entry.final && view.kind !== "reported") notes.push(entry.done ? "正在读取最终余额" : "运行中，随读数更新");
   return { ...view, approx, note: notes.join("；"), final: !!entry.final };
@@ -2922,12 +2924,12 @@ function ocCostStart(key, runtime, context) {
   const probe = globalThis.__alldeCostProbe;
   const now = Date.now();
   for (const [k, v] of ocTurnCosts) if (now - v.startedAt > 6 * 3600 * 1e3) ocTurnCosts.delete(k);
-  const entry = { key, startedAt: now, runtime, accountKey: "", providerName: "", base: null, now: null, stats: null, overlap: false, done: false, final: false, timer: void 0, groupNote: runtime?.groupId ? "模型分组：只读取首选成员所在账号" : "" };
+  const entry = { key, startedAt: now, runtime, accountKey: "", providerName: "", base: null, now: null, stats: null, overlap: false, done: false, final: false, timer: void 0, groupNote: runtime?.groupId ? "模型分组：按本次选中的成员读取" : "" };
   ocTurnCosts.set(key, entry);
   if (typeof probe !== "function" || !runtime) return entry;
-  const read = (force) => Promise.resolve(probe(runtime, { force })).catch(() => null);
+  const read = (force) => Promise.resolve(probe(runtime, { force, requestId: key })).catch(() => null);
   read(true).then((base) => {
-    if (!base) return;
+    if (!base || entry.final || ocTurnCosts.get(key) !== entry) return;
     entry.base = base;
     entry.providerName = base.providerName || "";
     entry.accountKey = base.accountKey || "";
@@ -2945,7 +2947,11 @@ function ocCostStart(key, runtime, context) {
       entry.timer = void 0;
       if (entry.done) return;
       read(false).then((snap) => {
-        if (snap && !entry.final) entry.now = snap;
+        if (snap && !entry.done && snap.accountKey === entry.accountKey) {
+          const changedInstance = snap.arenaTurn && snap.current !== entry.now?.current;
+          entry.now = snap;
+          if (changedInstance) void Promise.resolve(vscode19.commands.executeCommand("allde.quotaChip.invalidate")).catch(() => {});
+        }
       }).finally(() => {
         if (!entry.done) {
           entry.timer = setTimeout(tick, 15e3);
@@ -2974,6 +2980,7 @@ function ocCostFinish(key, stats) {
     if (!set.size) ocCostActive.delete(entry.accountKey);
   }
   const persist = () => {
+    if (ocTurnCosts.get(key) !== entry) return;
     entry.final = true;
     entry.runtime = void 0;
     try {
@@ -2985,18 +2992,20 @@ function ocCostFinish(key, stats) {
       all[entry.key] = { cost: view, at: Date.now() };
       const keys = Object.keys(all);
       for (const k of keys.slice(0, Math.max(0, keys.length - 200))) delete all[k];
-      void ctx.globalState.update(OC_TURN_COST_STATE_KEY, all);
+      void Promise.resolve(ctx.globalState.update(OC_TURN_COST_STATE_KEY, all)).catch(() => {});
     } catch {
     }
   };
   const probe = globalThis.__alldeCostProbe;
-  // allde-quota-patch-20261215: 反重力的额度读数要等模型助手在本轮结束后刷新 agy usage（v1974：同一账号 60 秒内最多刷一次，窗口内结束的最后一轮在
-  //   窗口到期后补刷，再加 agy 本身的耗时）。最终读数（约 4 秒后）还没刷新 / 没变化时，再隔 OC_COST_AG_RETRY_MS 重读一次；仍不行就定稿为「未知」。
+  // 等待模型助手统计落盘以及 WorkBuddy / 反重力等延迟刷新。没有可比读数则仅展示响应回报。
   const finalRead = () => {
-    Promise.resolve(probe(entry.runtime, { force: true })).catch(() => null).then((snap) => { if (snap) entry.now = snap; }).finally(() => {
+    Promise.resolve(probe(entry.runtime, { force: true, requestId: key, final: true })).catch(() => null).then((snap) => {
+      entry.now = snap && snap.accountKey === entry.accountKey ? snap : null;
+      if (entry.now?.arenaTurn) void Promise.resolve(vscode19.commands.executeCommand("allde.quotaChip.invalidate")).catch(() => {});
+    }).finally(() => {
       let wait = false;
       const step = entry.agRetries || 0;
-      try { wait = step < OC_COST_AG_RETRY_STEPS.length && !!entry.base && !!entry.now && costAwaitsQuotaRefresh(entry.base, entry.now, { startedAt: entry.startedAt }); } catch { wait = false; }
+      try { wait = step < OC_COST_AG_RETRY_STEPS.length && !!entry.base && !!entry.now && costAwaitsQuotaRefresh(entry.base, entry.now, { startedAt: entry.startedAt, retry: step }); } catch { wait = false; }
       if (!wait || !entry.runtime) return persist();
       entry.agRetries = step + 1;
       entry.retried = true;
@@ -3336,7 +3345,7 @@ function collectTurnUsageStats(trace) {
     if (typeof data.model === "string" && data.model && !stats.models.includes(data.model)) stats.models.push(data.model);
     const usage = data.usage && typeof data.usage === "object" ? data.usage : void 0;
     if (!usage) continue;
-    stats.reportedSteps += 1;
+    if (!usage.costOnly) stats.reportedSteps += 1;
     stats.input += usageCount(usage.input);
     stats.cacheRead += usageCount(usage.cacheRead);
     stats.cacheWrite += usageCount(usage.cacheWrite);
@@ -3361,7 +3370,7 @@ function sessionUsageFromHistory(history) {
     if (!usage || typeof usage !== "object") continue;
     if (usage.duty) continue; // watch-no-tok-20261128
     session.turns += 1;
-    for (const key of ["steps", "input", "cacheRead", "cacheWrite", "output", "total", "reportedSteps", "speedTokens", "speedMs", "ttftMsTotal", "ttftCount", "llmMs", "toolMs"]) session[key] += usageCount(usage[key]);
+    for (const key of ["steps", "input", "cacheRead", "cacheWrite", "output", "reasoning", "total", "reportedSteps", "speedTokens", "speedMs", "ttftMsTotal", "ttftCount", "llmMs", "toolMs", "costUsd", "costSteps"]) session[key] = (session[key] || 0) + usageCount(usage[key]);
   }
   return session;
 }
@@ -3372,6 +3381,8 @@ function turnUsageMetadata(stats, previous, providerLabel, durationMs) {
     cacheHitRate: stats.input + stats.cacheRead + stats.cacheWrite > 0 ? stats.cacheRead / (stats.input + stats.cacheRead + stats.cacheWrite) : void 0, /*meow:hitrate*/
     steps: stats.steps,
     reportedSteps: stats.reportedSteps,
+    costSteps: stats.costSteps || 0,
+    costUsd: stats.costUsd,
     input: stats.input,
     cacheRead: stats.cacheRead,
     cacheWrite: stats.cacheWrite,
@@ -3393,6 +3404,9 @@ function turnUsageMetadata(stats, previous, providerLabel, durationMs) {
       turns: previous.turns + 1,
       steps: previous.steps + stats.steps,
       reportedSteps: previous.reportedSteps + stats.reportedSteps,
+      reasoning: usageCount(previous.reasoning) + stats.reasoning,
+      costSteps: usageCount(previous.costSteps) + usageCount(stats.costSteps),
+      costUsd: usageCount(previous.costUsd) + usageCount(stats.costUsd),
       input: previous.input + stats.input,
       cacheRead: previous.cacheRead + stats.cacheRead,
       cacheWrite: previous.cacheWrite + stats.cacheWrite,
@@ -3421,6 +3435,7 @@ function usageProviderLabel(runtimeModel, vendor) {
 }
 
 function registerAllDeNativeChat(context, runtime, output2, modelProviders, branchStore, chatTaskBridge) {
+  ocCostEnsureCommand(context); // 恢复历史对话时无需先发出新请求才能读取已保存的单轮消耗
   const checkpointStore = new AgentCheckpointStore(context, output2);
   const ocActiveTurns = /* @__PURE__ */ new Map();
   if (!(globalThis.__ocPendingUpdateCheckpoints instanceof Map)) globalThis.__ocPendingUpdateCheckpoints = /* @__PURE__ */ new Map();
@@ -4475,6 +4490,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         apiKey: effectiveRuntimeModel.apiKey,
         model: effectiveModel,
         providerKey: effectiveRuntimeModel.providerKey,
+        quotaTurn: ocDutyModelTurn ? void 0 : quotaTurnKey(ocLive.key, effectiveRuntimeModel.model),
         dutyModel: ocDutyModelTurn,
         firstTokenTimeoutMs: effectiveRuntimeModel.firstTokenTimeoutMs,
         idleTimeoutMs: effectiveRuntimeModel.idleTimeoutMs,
@@ -4717,6 +4733,17 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
           stream.progress(`${effectiveModel} ${ocMarked.kind === "rate" ? "限流" : ocMarked.kind === "auth" ? "鉴权失败" : "额度用完"}（${ocReason.slice(0, 80)}），换用第 ${ocNext.groupMemberRank} 名：${ocNext.model}`);
           effectiveRuntimeModel = ocNext;
           effectiveModel = ocNext.model;
+          if (!ocDutyTurn) {
+            const old = ocTurnCosts.get(ocLive.key);
+            if (old) {
+              old.done = true;
+              clearTimeout(old.timer);
+              const active = ocCostActive.get(old.accountKey);
+              active?.delete(old);
+              if (active?.size === 0) ocCostActive.delete(old.accountKey);
+            }
+            ocCostStart(ocLive.key, ocNext, context);
+          }
         }
       }
       if (ocGoal) {
@@ -4901,7 +4928,7 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
         }
       }
       if (ocDutyTurn) turnUsageMeta = ocDutyUsageOnly({ durationMs }); // watch-no-tok-20261128: 值守模型只保留真实用时
-      else if (turnUsageMeta) ocCostAttach(turnUsageMeta, ocLive.key, turnUsage); // hark-turn-cost-20261214: 完成时的读数；最终值由 allde.turnCost 补
+      else ocCostAttach(turnUsageMeta ??= { version: 2, durationMs }, ocLive.key, turnUsage);
       output2.appendLine(`[native-chat] completed model=${selectedModel} duration=${durationMs}ms attached=${attachedReferenceCount} tools=${toolCalls.join(",")}${turnUsage ? ` tokens=${turnUsage.total} in=${turnUsage.input} cacheRead=${turnUsage.cacheRead} cacheWrite=${turnUsage.cacheWrite} out=${turnUsage.output}` : ""}`);
       if (autoBranchGroupId) {
         branchStore.setCanonical(autoBranchGroupId, requestVariantId());

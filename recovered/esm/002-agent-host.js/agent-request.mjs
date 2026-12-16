@@ -107,6 +107,7 @@ function buildAgentRequestHeaders({ input2, codex, anthropic, promptCacheKey }) 
     headers.authorization = `Bearer ${input2.apiKey.trim()}`;
   }
   // cache-all-20261214: Stable session routing headers for Arena Model Assistant (WorkBuddy/Codex/AWS/Kiro/Qoder pools) and xAI Grok.
+  if (cachePolicy.isArena && input2.quotaTurn && !input2.subagentSession) headers["X-AllDe-Quota-Turn"] = input2.quotaTurn;
   if (promptCacheKey) {
     if (cachePolicy.sendArenaSessionHeaders) {
       headers["X-Session-Id"] = promptCacheKey;

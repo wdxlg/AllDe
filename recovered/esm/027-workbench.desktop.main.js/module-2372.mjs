@@ -821,6 +821,7 @@ function buildAllDeUsagePanel(usage) {
     append(panel, $55(".allde-usage-panel-rule"));
     allDeUsageRows(append(panel, $55("dl.allde-usage-panel-details")), [
       ["\u63D0\u4F9B\u65B9 / \u6A21\u578B", route],
+      ["Token 回报", usage.steps > usage.reportedSteps ? `${usage.reportedSteps} / ${usage.steps} 步` : void 0],
       ["\u7F13\u5B58\u547D\u4E2D", allDeCacheHit(usage)],
       ["\u672A\u7F13\u5B58\u8F93\u5165", allDeUsageNumber(usage.input) > 0 ? formatAllDeExactTokens(usage.input) : void 0],
       ["\u7F13\u5B58\u8BFB\u53D6", allDeUsageNumber(usage.cacheRead) > 0 ? formatAllDeExactTokens(usage.cacheRead) : void 0],
@@ -847,6 +848,11 @@ function buildAllDeUsagePanel(usage) {
     allDeUsageRows(append(panel, $55("dl.allde-usage-panel-details")), [
       ["\u8F6E\u6B21", allDeUsageNumber(session.steps) > 0 ? `${session.turns} \u8F6E \xB7 ${allDeUsageNumber(session.steps)} \u6B65` : `${session.turns} \u8F6E`],
       ["Token \u7528\u91CF", sessionReported ? formatAllDeExactTokens(session.total) : void 0],
+      ["未缓存输入", session.input > 0 ? formatAllDeExactTokens(session.input) : void 0],
+      ["缓存读取", session.cacheRead > 0 ? formatAllDeExactTokens(session.cacheRead) : void 0],
+      ["缓存写入", session.cacheWrite > 0 ? formatAllDeExactTokens(session.cacheWrite) : void 0],
+      ["输出中的推理", session.reasoning > 0 ? formatAllDeExactTokens(session.reasoning) : void 0],
+      ["已回报费用", session.costSteps > 0 ? `$${Number(session.costUsd).toLocaleString("en-US", { maximumSignificantDigits: 6 })}` : void 0, `（${session.costSteps} / ${session.steps} 步）`],
       ["\u7F13\u5B58\u547D\u4E2D", sessionReported ? allDeCacheHit(session, 0) : void 0],
       ["\u8F93\u51FA", sessionReported && allDeUsageNumber(session.output) > 0 ? formatAllDeExactTokens(session.output) : void 0],
       ["\u8F93\u51FA\u901F\u5EA6", sessionReported && allDeUsageNumber(session.speedMs) > 0 && allDeUsageNumber(session.speedTokens) > 0 ? `${formatAllDeTps(allDeUsageNumber(session.speedTokens) / (session.speedMs / 1e3))} tok/s` : void 0],
@@ -915,7 +921,7 @@ function allDeRenderTurnCost(container3, usage, hoverService, opts) {
   const requestId = typeof opts?.requestId === "string" ? opts.requestId : "";
   const cache = globalThis.__allDeTurnCostCache ??= /* @__PURE__ */ new Map();
   const cached = requestId ? cache.get(requestId) : void 0;
-  let cost = cached && allDeHasCost(cached.cost) ? cached.cost : allDeHasCost(usage.cost) ? usage.cost : void 0;
+  let cost = cached?.final ? cached.cost : allDeHasCost(usage.cost) ? usage.cost : void 0;
   if (!usage.costTracked && !cost) return;
   const el = append(container3, $55("span.allde-usage-pill.allde-turn-cost", { tabindex: "0", role: "button" }));
   const label = append(el, $55("span.allde-usage-pill-label"));
@@ -937,7 +943,7 @@ function allDeRenderTurnCost(container3, usage, hoverService, opts) {
     Promise.resolve(opts.fetch(requestId)).then((res) => {
       if (!res || typeof res !== "object") return;
       longWait = !!res.longWait;
-      if (allDeHasCost(res.cost)) cost = res.cost;
+      if (res.final || allDeHasCost(res.cost)) cost = res.cost;
       if (res.final) {
         cache.set(requestId, { cost: cost ?? null, final: true });
         if (cache.size > 300) cache.delete(cache.keys().next().value);

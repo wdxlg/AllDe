@@ -201,11 +201,14 @@ function normalizeModelUsage(raw, kind) {
     else if (prompt !== void 0) input = Math.max(0, prompt - (cacheRead ?? 0) - (cacheWrite ?? 0));
     reasoning = usageNumber(outputDetails?.reasoning_tokens);
   }
-  if (input === void 0 && output === void 0 && cacheRead === void 0 && cacheWrite === void 0) return void 0;
+  const charges = ocReportedUsageCost(raw);
+  if (input === void 0 && output === void 0 && cacheRead === void 0 && cacheWrite === void 0) {
+    return Object.keys(charges).length ? { ...charges, costOnly: true } : void 0;
+  }
   const usage = { input: input ?? 0, cacheRead: cacheRead ?? 0, cacheWrite: cacheWrite ?? 0, output: output ?? 0 };
   if (reasoning !== void 0) usage.reasoning = reasoning;
   usage.total = usage.input + usage.cacheRead + usage.cacheWrite + usage.output;
-  Object.assign(usage, ocReportedUsageCost(raw)); // hark-turn-cost-20261214
+  Object.assign(usage, charges);
   return usage;
 }
 function mergeUsageRecord(target, source) {
@@ -386,7 +389,11 @@ function createChatEventStreamProcessor(timers, onContentDelta, onReasoningDelta
       return true;
     }
     if (payload?.error) throw new Error(String(payload.error?.message ?? payload.error));
-    if (payload?.usage && typeof payload.usage === "object") usage = normalizeModelUsage(payload.usage, "openai") ?? usage;
+    if (payload?.usage && typeof payload.usage === "object") {
+      const next = normalizeModelUsage(payload.usage, "openai");
+      // 某些网关将费用放在独立的最后一帧。合并快照，不重复累加或覆盖先前的 token。
+      if (next) usage = { ...usage, ...next, costOnly: !!next.costOnly && (!usage || !!usage.costOnly) };
+    }
     for (const choice of Array.isArray(payload?.choices) ? payload.choices : []) {
       const delta = choice?.delta ?? choice?.message;
       if (!delta) continue;

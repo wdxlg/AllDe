@@ -648,7 +648,6 @@ var ChatInputPart = class extends Disposable {
       const lm = this._currentLanguageModel.read(reader);
       this.chatModelIdKey.set(lm?.metadata.id.toLowerCase() ?? "");
       this.contextUsageWidget?.setSelectedModel(lm?.identifier);
-      this.alldeQuotaChip?.setModel(lm); // hark-quota-chip-20261214: 换模型/提供商时额度指示跟着换
       if (lm?.metadata.name) {
         this.accessibilityService.alert(lm.metadata.name);
       }
@@ -2455,7 +2454,12 @@ var ChatInputPart = class extends Disposable {
       this.alldeQuotaChip = this._register(new AllDeQuotaChip(ocQuotaServices));
       // hark-quota-ui-20261214: 额度在左、上下文在右
       this.contextUsageWidgetContainer.insertBefore(this.alldeQuotaChip.domNode, this.contextUsageWidget.domNode);
-      this.alldeQuotaChip.setModel(this._currentLanguageModel.get());
+      // 跟随输入框会话；新建、切换历史、删除最后一轮均会重新计算。
+      this._register(autorun((reader) => {
+        const model = this._currentSessionModelObservable.read(reader);
+        const request = model?.lastRequestObs.read(reader);
+        this.alldeQuotaChip.setModel(this._currentLanguageModel.read(reader), request?.id || "");
+      }));
     } catch (error) {
       onUnexpectedError(error);
     }

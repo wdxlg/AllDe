@@ -1431,13 +1431,13 @@ async function getAllDeModelQuotaChip(context, runtime, opts = {}) {
     provider = { id: pk || baseUrl, name: String(runtime.providerName || (runtime.codex ? "Codex" : "")), baseUrl, models: runtime.model ? [String(runtime.model)] : [] };
     key = String(runtime.apiKey || "");
   }
-  const arenaOv = await fetchArenaOverview(false).catch(() => null);
+  const arenaOv = await fetchArenaOverview(!!opts.force).catch(() => null);
   await Promise.race([
     fetchProviderQuota(provider, key, { force: !!opts.force, probeRelay: !!opts.force, arenaOverview: arenaOv || void 0 }).catch(() => null),
     new Promise((resolve) => setTimeout(resolve, 9e3))
   ]);
   const insight = getCachedProviderInsight(provider, key, arenaOv);
-  return buildQuotaChipView(insight, { providerName: provider.name || "", model: String(runtime.model || "") });
+  return buildQuotaChipView(insight, { providerName: provider.name || "", model: String(runtime.model || ""), requestId: opts.requestId || "" });
 }
 
 // hark-turn-cost-20261214: 对话 token 后面「实际消耗」用的额度读数。提供商解析与 getAllDeModelQuotaChip 相同；
@@ -1467,23 +1467,24 @@ async function getAllDeModelCostProbe(context, runtime, opts = {}) {
     key = String(runtime.apiKey || "");
   }
   const accountKey = ocCostAccountKey(provider.baseUrl || baseUrl, key);
+  const arena = recognizeProvider({ ...provider, apiKey: key }).isArena;
   let force = !!opts.force;
   if (force) {
     const last = ocCostForceAt.get(accountKey) || 0;
-    if (Date.now() - last < 10e3) force = false;
+    if (Date.now() - last < (opts.final ? 2500 : 10e3)) force = false;
     else ocCostForceAt.set(accountKey, Date.now());
     if (ocCostForceAt.size > 100) ocCostForceAt.delete(ocCostForceAt.keys().next().value);
   }
-  if (force) { try { await refreshArenaAgQuotaNow(8e3); } catch {} } // allde-quota-patch-20261215: 反重力账号库变了就立刻重读（不等 60 秒节流）
+  if (arena && force) { try { await refreshArenaAgQuotaNow(8e3); } catch {} }
   try { ocPollArenaPoolsForCost(); } catch {}
-  const arenaOv = await fetchArenaOverview(false).catch(() => null);
+  const arenaOv = await fetchArenaOverview(!!(arena && opts.final && force)).catch(() => null);
   await Promise.race([
     fetchProviderQuota(provider, key, { force, arenaOverview: arenaOv || void 0 }).catch(() => null),
     new Promise((resolve) => setTimeout(resolve, 9e3))
   ]);
   const insight = getCachedProviderInsight(provider, key, arenaOv);
-  const view = buildCostMetrics(insight, { providerName: provider.name || "", model: String(runtime.model || "") });
-  return { accountKey, providerName: view.providerName || String(provider.name || ""), metrics: view.metrics, ag: view.ag || null, gemini: !!view.gemini, at: Date.now() }; // allde-quota-patch-20261215: 带上反重力选中号 / Gemini 标记
+  const view = buildCostMetrics(insight, { providerName: provider.name || "", model: String(runtime.model || ""), requestId: opts.requestId || "" });
+  return { ...view, accountKey, providerName: view.providerName || String(provider.name || ""), at: Date.now() };
 }
 
 async function ocArenaQuickConnect(context, target = {}) {
