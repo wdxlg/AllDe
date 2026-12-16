@@ -58511,4 +58511,7 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   outline-color: var(--ad-line-hover) !important;
 }
 
+/* ---- 5. 分隔拖拽条（allde-ui-hover-20261217）：悬停不显蓝，只有真正按下拖动（.active）时才显示原来的 sash.hoverBorder 蓝。
+ *  拖放目标高亮（drop overlay）保持 VS Code 原样，本块没有任何规则命中它。 */
+.monaco-sash.hover:not(.active)::before { background: transparent !important; }
 /* ===== /allde-ui-lines-20261217 ===== */
