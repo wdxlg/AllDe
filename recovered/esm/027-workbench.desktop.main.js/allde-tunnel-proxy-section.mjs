@@ -106,7 +106,7 @@ function nodeRegion(name) {
 // tunnel-proxy-latency-fix-step01: 节点表滚动条用编辑器主题色（细条、无白底、无箭头），表格不再横向溢出。
 // proxy-ui-20261128: 整块样式重写；颜色全部取编辑器主题变量，日间 / 夜间主题都可用。
 var TABLE_STYLE_ID = "allde-bridge-tunnel-proxy-style";
-var STYLE_VERSION = "proxy-ui-fix-20261128";
+var STYLE_VERSION = "proxy-ui-fix-20261128+ui-unify-20261217";
 var P = ".allde-bridge-tunnel-proxy";
 var T = ".allde-bridge-tunnel-proxy-table";
 // proxy-ui-fix-20261128: 按钮规则要压过 Bridge 页的 .allde-bridge.allde-bridge … .monaco-button（!important），所以前缀加重。
@@ -257,9 +257,13 @@ function ensureTableStyle(doc) {
     `${T} .oc-tp-empty-row td { height: 72px; text-align: center; color: ${MUTED}; white-space: normal; }`,
     // 延迟胶囊（表格与代理方式卡共用）
     `${P} .oc-tp-pill { display: inline-flex; align-items: center; justify-content: center; min-width: 46px; height: 20px; padding: 0 7px; box-sizing: border-box; border-radius: 10px; font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }`,
-    `${P} .oc-tp-pill.oc-tp-good { color: ${GOOD}; background: color-mix(in srgb, ${GOOD} 15%, transparent); }`,
-    `${P} .oc-tp-pill.oc-tp-warn { color: ${WARN}; background: color-mix(in srgb, ${WARN} 15%, transparent); }`,
-    `${P} .oc-tp-pill.oc-tp-bad { color: ${BAD}; background: color-mix(in srgb, ${BAD} 13%, transparent); }`,
+    // allde-ui-unify-20261217: 延迟数字改为单色文字，前面一个小色点表示快/中/慢，不再铺彩色胶囊
+    `${P} .oc-tp-pill.oc-tp-good, ${P} .oc-tp-pill.oc-tp-warn, ${P} .oc-tp-pill.oc-tp-bad { gap: 5px; color: var(--vscode-foreground); background: transparent; font-weight: 400; }`,
+    `${P} .oc-tp-pill.oc-tp-good::before, ${P} .oc-tp-pill.oc-tp-warn::before, ${P} .oc-tp-pill.oc-tp-bad::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; }`,
+    `${P} .oc-tp-pill.oc-tp-good::before { background: ${GOOD}; }`,
+    `${P} .oc-tp-pill.oc-tp-warn::before { background: ${WARN}; }`,
+    `${P} .oc-tp-pill.oc-tp-bad::before { background: ${BAD}; }`,
+    `${P} .oc-tp-pill.oc-tp-bad { color: ${BAD}; }`,
     `${P} .oc-tp-pill.oc-tp-none { color: ${MUTED}; background: transparent; font-weight: 400; }`,
     `${P} .oc-tp-pill.oc-tp-pending { color: ${MUTED}; background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent); font-weight: 400; }`,
     `${P} .oc-tp-mini .oc-tp-pill { min-width: 0; height: 16px; padding: 0 5px; font-size: 10px; }`,
