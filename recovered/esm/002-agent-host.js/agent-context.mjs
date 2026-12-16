@@ -104,7 +104,7 @@ function contextMessagesTokens(list) {
   return total;
 }
 function contextBreakdownOf(messages, tools) {
-  const out = { system: 0, tools: 0, messages: 0, mcp: 0, skills: 0 };
+  const out = { system: 0, tools: 0, messages: 0, toolResults: 0, mcp: 0, skills: 0 };
   try {
     const isSkill = (name) => /skill/i.test(String(name ?? ""));
     for (const tool of Array.isArray(tools) ? tools : []) {
@@ -122,6 +122,7 @@ function contextBreakdownOf(messages, tools) {
       const tokens = contextMessageTokens(message);
       if (index === 0 && message?.role === "system") out.system += tokens;
       else if (message?.role === "tool" && isSkill(callNames.get(message.tool_call_id))) out.mcp += tokens;
+      else if (message?.role === "tool") out.toolResults += tokens;
       else out.messages += tokens;
     });
   } catch {

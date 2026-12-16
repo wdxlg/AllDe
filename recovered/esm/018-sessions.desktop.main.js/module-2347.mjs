@@ -3879,8 +3879,8 @@ var ChatListItemRenderer = class extends Disposable {
     }
     const layout = allTopNodes.map((node) => {
       const tool = node.classList?.contains("allde-chat-card-tool") ? node.querySelector(":scope > details.allde-chat-activity") : null;
-      const group = tool && !tool.classList.contains("state-running") && !node.querySelector(".oc-activity-inline-visual")
-        ? (tool.classList.contains("kind-terminal") ? "terminal" : tool.classList.contains("kind-files") ? "files" : "") : "";
+      const group = tool && !tool.classList.contains("state-running") && !tool.classList.contains("state-error") && !node.querySelector(".oc-activity-inline-visual")
+        ? (tool.classList.contains("kind-terminal") ? "terminal" : (tool.classList.contains("kind-files") || tool.classList.contains("kind-search") || tool.classList.contains("kind-lsp") || tool.classList.contains("kind-diagnostics")) ? "explore" : "") : "";
       return { node, outside: outsideRoots.has(node), group, error: !!tool?.classList.contains("state-error"), inv: outsideRoots.has(node) && ocIsInvisibleChronoNode(node) };
     });
     const prevLayout = templateData._ocChronoToolLayout;
@@ -5666,10 +5666,36 @@ function ocGroupConsecutiveToolNodes(existingDisclosure, stateKey) {
     if (!el || !el.classList?.contains("allde-chat-card-tool")) return "";
     if (el.querySelector(".oc-activity-inline-visual")) return "";
     const det = el.querySelector(":scope > details.allde-chat-activity");
-    if (!det || det.open || det.classList.contains("state-running")) return "";
+    // antigravity-parity-20261217: Never hide running, user-opened, or failed (state-error) cards inside a collapsed stage batch.
+    if (!det || det.open || det.classList.contains("state-running") || det.classList.contains("state-error")) return "";
     if (det.classList.contains("kind-terminal")) return "terminal";
-    if (det.classList.contains("kind-files")) return "files";
+    if (det.classList.contains("kind-files") || det.classList.contains("kind-search") || det.classList.contains("kind-lsp") || det.classList.contains("kind-diagnostics")) return "explore";
     return "";
+  };
+  const exploreSummary = (batchNodes) => {
+    let nFiles = 0, nSearch = 0, nLsp = 0, nDiag = 0;
+    for (const n of batchNodes) {
+      const d = n.querySelector(":scope > details.allde-chat-activity");
+      if (!d) continue;
+      if (d.classList.contains("kind-search")) nSearch++;
+      else if (d.classList.contains("kind-lsp")) nLsp++;
+      else if (d.classList.contains("kind-diagnostics")) nDiag++;
+      else nFiles++;
+    }
+    const count = batchNodes.length;
+    const kinds = (nFiles > 0 ? 1 : 0) + (nSearch > 0 ? 1 : 0) + (nLsp > 0 ? 1 : 0) + (nDiag > 0 ? 1 : 0);
+    if (kinds <= 1) {
+      if (nSearch > 0) return { icon: "codicon-search", text: `\u5DF2\u641C\u7D22 ${count} \u6B21` };
+      if (nLsp > 0) return { icon: "codicon-symbol-class", text: `\u5DF2\u5206\u6790 ${count} \u6B21\u4EE3\u7801\u7B26\u53F7` };
+      if (nDiag > 0) return { icon: "codicon-check", text: `\u5DF2\u68C0\u67E5 ${count} \u6B21\u8BCA\u65AD` };
+      return { icon: "codicon-eye", text: `\u5DF2\u63A2\u7D22 ${count} \u4E2A\u6587\u4EF6` };
+    }
+    const parts = [];
+    if (nFiles > 0) parts.push(`\u6587\u4EF6 ${nFiles}`);
+    if (nSearch > 0) parts.push(`\u641C\u7D22 ${nSearch}`);
+    if (nLsp > 0) parts.push(`\u4EE3\u7801\u5206\u6790 ${nLsp}`);
+    if (nDiag > 0) parts.push(`\u8BCA\u65AD ${nDiag}`);
+    return { icon: "codicon-eye", text: `\u5DF2\u63A2\u7D22 ${count} \u6B65\uFF08${parts.join(" \xB7 ")}\uFF09` };
   };
   let i = 0, grpSeq = 0;
   while (i < children.length) {
@@ -5680,10 +5706,6 @@ function ocGroupConsecutiveToolNodes(existingDisclosure, stateKey) {
     const count = j - i;
     if (count >= 2) {
       const batchNodes = children.slice(i, j);
-      let errCount = 0;
-      for (const n of batchNodes) {
-        if (n.querySelector("details.allde-chat-activity.state-error")) errCount++;
-      }
       const grpKey = `${stateKey}:batch:${k}:${grpSeq++}`;
       const det = doc.createElement("details");
       det.className = "oc-tool-batch-group";
@@ -5699,17 +5721,12 @@ function ocGroupConsecutiveToolNodes(existingDisclosure, stateKey) {
       });
       const chev = doc.createElement("span");
       chev.className = "oc-batch-chev codicon codicon-chevron-right";
+      const meta = k === "terminal" ? { icon: "codicon-terminal", text: `\u5DF2\u8FD0\u884C ${count} \u6761\u547D\u4EE4` } : exploreSummary(batchNodes);
       const ico = doc.createElement("span");
-      ico.className = "codicon " + (k === "terminal" ? "codicon-terminal" : "codicon-eye");
+      ico.className = "codicon " + meta.icon;
       const lbl = doc.createElement("span");
-      lbl.textContent = k === "terminal" ? `已运行 ${count} 条命令` : `已探索 ${count} 个文件`;
+      lbl.textContent = meta.text;
       sum.append(chev, ico, lbl);
-      if (errCount > 0) {
-        const errBadge = doc.createElement("span");
-        errBadge.className = "oc-batch-err";
-        errBadge.textContent = `${errCount} 条失败`;
-        sum.appendChild(errBadge);
-      }
       const itemsWrap = doc.createElement("div");
       itemsWrap.className = "oc-tool-batch-items";
       existingDisclosure.insertBefore(det, batchNodes[0]);

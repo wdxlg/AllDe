@@ -10,7 +10,7 @@ import { DEFAULT_REASONING_EFFORTS, REASONING_EFFORTS, THINKING_MODES, codexReas
 import { DEEPSEEK_CONTEXT_WINDOW_TOKENS, DEEPSEEK_DEFAULT_REASONING_EFFORT, DEEPSEEK_MAX_OUTPUT_TOKENS, DEEPSEEK_REASONING_EFFORTS, isOfficialDeepSeekApiBaseUrl, normalizeOfficialDeepSeekApiBaseUrl, resolveDeepSeekThinkingEffort } from "./module-0173.mjs";
 import { getAllDeModelConfig, ocTriggerProviderAutoRefresh } from "./module-0161.mjs";
 import { ocDeepMerge, ocNormalizeParamGroups, ocParamGroupSchemaProps, ocParamRunFields, ocResolveParamRequest, ocWithParamQuery } from "./model-param-config.mjs";
-import { DEFAULT_API_CONTEXT_WINDOW, DEFAULT_API_MAX_OUTPUT_TOKENS, DEFAULT_CODEX_CONTEXT_WINDOW, DSH_FALLBACK_CONTEXT_WINDOW, dshDefaultContextWindow, dshCatalogMaxOutputTokens } from "./module-0174.mjs";
+import { DEFAULT_API_CONTEXT_WINDOW, DEFAULT_API_MAX_OUTPUT_TOKENS, DEFAULT_CODEX_CONTEXT_WINDOW, DSH_FALLBACK_CONTEXT_WINDOW, dshDefaultContextWindow, dshCatalogMaxContextWindow, dshCatalogMaxOutputTokens } from "./module-0174.mjs";
 import { MODEL_ID_SEPARATOR, deleteRuntimeModelsForNamespace, encodedModelId, normalizeProviderModelId } from "./module-0175.mjs";
 
 
@@ -326,6 +326,7 @@ function parseDiscoveredModels(payload, codex = false) {
       name: stringValue(item.display_name) || id,
       description: stringValue(item.arena_description) || stringValue(item.description) || void 0,
       contextWindow: optionalInteger(ocDshCapacity(item.context_window, item.max_context_window, item.contextWindow, item.context_length, item.max_input_tokens, item.limit?.context) ?? item.context_window ?? item.max_context_window, 1024, 1e7),
+      maxContextWindow: optionalInteger(ocDshCapacity(item.max_context_window, item.maxContextWindow, item.context_window, item.contextWindow, item.context_length, item.max_input_tokens, item.limit?.context), 1024, 1e7),
       maxOutputTokens: optionalInteger(ocDshCapacity(item.max_output_tokens, item.maxOutputTokens, item.maxTokens, item.max_tokens, item.limit?.output, item.top_provider?.max_completion_tokens) ?? item.max_output_tokens, 1, OC_NO_UPPER_LIMIT),
       imageInput: inputModalities ? inputModalities.includes("image") : void 0,
       reasoningEfforts: supportedReasoning.length ? supportedReasoning : void 0,
@@ -1545,7 +1546,13 @@ function ocDshOutputCap(config2, maxTokens, payload) {
 function ocApplyManagedModelMeta(config2, meta) {
   const m = meta && typeof meta === "object" ? meta : {};
   const next = { ...config2 };
+  const hardCeiling = Number(m.official?.maxContextWindow) > 0 ? Math.floor(Number(m.official.maxContextWindow)) : Number(next.maxContextWindow) > 0 ? Math.floor(Number(next.maxContextWindow)) : void 0;
+  if (hardCeiling) next.maxContextWindow = hardCeiling;
   if (Number(m.contextWindow) > 0) next.contextWindow = Math.floor(Number(m.contextWindow));
+  if (hardCeiling && Number(next.contextWindow) > hardCeiling) {
+    next.contextWindowClampedFrom = next.contextWindow;
+    next.contextWindow = hardCeiling;
+  }
   if (Number(m.maxTokens) > 0) {
     next.maxOutputTokens = Math.floor(Number(m.maxTokens));
     // AllDe context-compaction-dsh: 提供商窗口里填写/发现的输出上限，压缩时预留
@@ -1865,10 +1872,14 @@ function ocResolveRequestConfigInner(base, modelConfiguration) {
     reasoningEffort = "medium";
   }
   const allowedServiceTiers = base.codex && base.serviceTiers?.length ? ["default", ...base.serviceTiers.map((tier) => tier.id)] : ["auto", "default", "flex", "scale", "priority", "fast"];
+  const rawConfigContextWindow = optionalInteger(modelConfiguration.contextSize ?? modelConfiguration.contextWindow, 1024, 1e7) ?? base.contextWindow;
+  const maxContextCeiling = Number(base.maxContextWindow) >= 1024 ? Math.floor(Number(base.maxContextWindow)) : void 0;
+  const effectiveContextWindow = maxContextCeiling && rawConfigContextWindow > maxContextCeiling ? maxContextCeiling : rawConfigContextWindow;
   return {
     ...base,
     thinking: resolvedThinking,
-    contextWindow: optionalInteger(modelConfiguration.contextSize ?? modelConfiguration.contextWindow, 1024, 1e7) ?? base.contextWindow,
+    contextWindow: effectiveContextWindow,
+    ...(maxContextCeiling && rawConfigContextWindow > maxContextCeiling ? { contextWindowClampedFrom: rawConfigContextWindow } : {}),
     maxOutputTokens: optionalInteger(modelConfiguration.maxOutputTokens, 1, OC_NO_UPPER_LIMIT) ?? base.maxOutputTokens,
     maxOutputTokensExplicit: optionalInteger(modelConfiguration.maxOutputTokens, 1, OC_NO_UPPER_LIMIT) !== void 0 || base.maxOutputTokensExplicit === true,
     maxOutputTokensUserSet: optionalInteger(modelConfiguration.maxOutputTokens, 1, OC_NO_UPPER_LIMIT) !== void 0 || base.maxOutputTokensUserSet === true,
@@ -2562,8 +2573,8 @@ var AllDeLanguageModelProvider = class {
         const id = encodedModelId(namespace, rawModelId);
         const mMeta = metaMap[rawModelId];
         const mOff = mMeta?.official && typeof mMeta.official === "object" ? mMeta.official : null;
-        // AllDe context-default-dsh: 未在模型设置里填窗口时按 dsh 目录（端点 + 模型 id）取值，查不到用 dsh 回退值；用户填写的值（metaMap）仍优先
-        const config2 = ocApplyManagedModelMeta({ ...base, model: rawModelId, providerKey: namespace, providerName: groupName, arenaKind: mOff?.arenaKind || rec.arenaKind, upstreamModel: mOff?.upstreamModel, imageInput: true, contextWindow: dshDefaultContextWindow(rawModelId, base.baseUrl), ...ocDshOutputFields(base, rawModelId) }, mMeta);
+        // AllDe context-default-dsh: 未在模型设置里填窗口时按 dsh 目录（端点 + 模型 id）取值，查不到用 dsh 回退值；用户填写的值（metaMap）仍优先，但不超过模型物理硬上限 maxContextWindow
+        const config2 = ocApplyManagedModelMeta({ ...base, model: rawModelId, providerKey: namespace, providerName: groupName, arenaKind: mOff?.arenaKind || rec.arenaKind, upstreamModel: mOff?.upstreamModel, imageInput: true, contextWindow: dshDefaultContextWindow(rawModelId, base.baseUrl), maxContextWindow: mOff?.maxContextWindow ?? dshCatalogMaxContextWindow(rawModelId, base.baseUrl), ...ocDshOutputFields(base, rawModelId) }, mMeta);
         this.runtimeModels.set(id, config2);
         if (defaultIndex < 0 && sameBase && rawModelId === curModel) defaultIndex = out.length;
         const tipParts = [`${rawModelId} \xB7 ${groupName}`];
@@ -2691,6 +2702,7 @@ var AllDeLanguageModelProvider = class {
         upstreamModel: discoveredModel.upstreamModel,
         // AllDe context-default-dsh: 发现值 > 用户在配置里填的窗口 > dsh 目录（端点 + 模型 id）> dsh 回退值
         contextWindow: discoveredModel.contextWindow ?? (!base.codex && optionalInteger(configuration?.contextWindow, 1024, 1e7) !== void 0 ? base.contextWindow : dshDefaultContextWindow(rawModelId, base.baseUrl)),
+        maxContextWindow: discoveredModel.maxContextWindow ?? dshCatalogMaxContextWindow(rawModelId, base.baseUrl),
         // AllDe context-compaction-dsh PART A: Codex 不变；其他见 ocDshOutputFields（用户 > 发现 > dsh 目录 > 32768）
         ...base.codex ? { maxOutputTokens: discoveredModel.maxOutputTokens ?? base.maxOutputTokens, maxOutputTokensExplicit: discoveredModel.maxOutputTokens !== void 0 || base.maxOutputTokensExplicit === true } : ocDshOutputFields(base, rawModelId, discoveredModel.maxOutputTokens),
         reasoningEffort,

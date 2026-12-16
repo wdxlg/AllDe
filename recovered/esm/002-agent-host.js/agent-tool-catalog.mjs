@@ -354,6 +354,10 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
     "Use list_directory (shallow), find_files (paths/globs), search_files (literal text by default; is_regex=true for regex), lsp (symbols/refs/hover; empty may be inconclusive—fall back to search_files), read_files (batch independent files, use line ranges for large files), and get_diagnostics (post-edit checks)."
   ] : []).filter((line) => describedToolNames.every((name) => availableToolNames.has(name) || !new RegExp(`\\b${name}\\b`).test(line)));
   if (availableToolNames.has(CONTEXT_EDIT_TOOL_NAME)) toolInstructions.push(contextEditInstructions()); // ctxedit-20261210:instr
+  // antigravity-parity-20261217: Gated read-only subagent research guidance — ONLY when subagents are enabled at root agent.
+  if (input2.subagents !== false && !input2.subagentNode && !input2.subagentToolPolicy && !input2.compactOnly && availableToolNames.has(SUBAGENT_TOOL_NAME)) {
+    toolInstructions.push("Subagent research: for broad read-only exploration (5+ files, large logs, or cross-module tracing) that would bloat main context, delegate to subagent (state read-only scope and ask for a concise file:line summary); handle quick 1-3 step lookups directly.");
+  }
   // cache-all-20261214: Compact single-line-per-group <tool_map> (~400 tokens vs ~5200 tokens before).
   const ocPolicy = input2.subagentToolPolicy;
   const mapTools = availableTools.filter((tool) => tool.name !== TOOL_SEARCH_TOOL_NAME && (!ocPolicy || ocPolicy.full || ocPolicy.executable?.includes(tool.name)));

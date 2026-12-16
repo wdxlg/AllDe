@@ -1644,12 +1644,22 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
   ) : 0;
   const anthropicThinkingEnabled = anthropicThinkingBudget >= ANTHROPIC_MIN_THINKING_BUDGET_TOKENS && anthropicThinkingBudget < anthropicMaxOutputTokens;
   const contextSettings = contextCompactionSettings(input2);
-  // AllDe context-fixes step01: 曾从溢出报错学到的真实窗口（扩展按 提供商+模型 持久化后传回）小于配置值时以它为准。
+  // AllDe context-fixes step01 + antigravity-parity-20261217: 物理硬上限（maxContextWindow）与曾从溢出报错学到的真实窗口（learnedWindow）取更严格者，防止手动把窗口改超物理上限导致不触发自动压缩直接溢出。
+  const maxContextCeiling = Number.isInteger(input2.maxContextWindow) && input2.maxContextWindow >= 1024 ? input2.maxContextWindow : 0;
   const learnedContextWindow = Number.isInteger(contextSettings.learnedWindow) && contextSettings.learnedWindow >= 1024 ? contextSettings.learnedWindow : 0;
-  const withLearnedWindow = (value) => learnedContextWindow && learnedContextWindow < value ? learnedContextWindow : value;
-  let contextWindow = deepSeek ? withLearnedWindow(boundedInteger(input2.contextWindow, DEEPSEEK_CONTEXT_WINDOW_TOKENS, 1024, 1e7)) : 0;
+  const withWindowCaps = (value) => {
+    let capped = value;
+    if (maxContextCeiling && capped > maxContextCeiling) capped = maxContextCeiling;
+    if (learnedContextWindow && learnedContextWindow < capped) capped = learnedContextWindow;
+    return capped;
+  };
+  const requestedContextWindow = deepSeek ? boundedInteger(input2.contextWindow, DEEPSEEK_CONTEXT_WINDOW_TOKENS, 1024, 1e7) : boundedInteger(input2.contextWindow, CONTEXT_FALLBACK_WINDOW, 1024, 1e7);
+  let contextWindow = deepSeek ? withWindowCaps(requestedContextWindow) : 0;
   const maxOutputTokens = deepSeek ? Math.min(contextWindow - 1, boundedInteger(input2.maxOutputTokens, DEEPSEEK_MAX_OUTPUT_TOKENS, 1, Number.MAX_SAFE_INTEGER)) : 0;
-  let managedContextWindow = deepSeek ? contextWindow : withLearnedWindow(boundedInteger(input2.contextWindow, CONTEXT_FALLBACK_WINDOW, 1024, 1e7));
+  let managedContextWindow = deepSeek ? contextWindow : withWindowCaps(requestedContextWindow);
+  if (maxContextCeiling && requestedContextWindow > maxContextCeiling) {
+    console.warn(`[agent-host] contextWindow ${requestedContextWindow} clamped to model hard ceiling ${maxContextCeiling} (${input2.model ?? "model"})`);
+  }
   // AllDe context-fixes step04 / context-compaction-dsh PART B: O 与 dsh 一致——扩展传来的预留（手动填写 / 接口返回 / DeepSeek 官方 256000），
   // 未传时 DeepSeek 官方用其输出上限，其余为 0。不再截断到 W−4096（dsh 不截断，W−O≤0 走下面的配置错误）。
   const contextOutputReserve = () => {

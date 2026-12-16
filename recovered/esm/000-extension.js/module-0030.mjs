@@ -535,7 +535,7 @@ var PRESENT_FILES_TOOL = {
   title: "Present Files",
   description: [
     "Deliver result files to the user: each file becomes an artifact card under your reply that the user can open, preview, reveal in the file manager or copy the path of. This is the only way a file shows up as an artifact; paths written in reply text are not turned into cards.",
-    "Call it once near the end of the turn, after the files are written and checked, with only the deliverables the user asked for or will open next (documents, web pages, images, reports, spreadsheets, slides, archives, a game or app entry file).",
+    "Call it once near the end of the turn, after the files are written and checked, with only the deliverables the user asked for or will open next (documents, web pages, images, reports, implementation plans, spreadsheets, slides, archives, a game or app entry file). For extensive audits or long reports (>~60 lines), prefer writing a Markdown file (e.g. .allde/reports/<slug>.md) and presenting it here while keeping the chat reply concise.",
     "Do not present intermediate, temporary, internal or merely referenced files, folders, or every edited source file: the Files Changed list already shows edits. Ordinary code changes usually need no present_files call.",
     "After it succeeds, do not repeat the full paths as code blocks in the reply; refer to the files by name. Calling it again in the same turn adds more cards.",
     FILE_TOOL_SCOPE_DESCRIPTION

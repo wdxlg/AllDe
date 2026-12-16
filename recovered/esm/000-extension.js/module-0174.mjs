@@ -123,6 +123,19 @@ function dshCatalogContextWindow(modelId, baseUrl) {
 function dshFallbackContextWindow(baseUrl) {
   return dshCatalogHost(baseUrl) === "api.deepseek.com" ? DSH_DEEPSEEK_FALLBACK_CONTEXT_WINDOW : DSH_FALLBACK_CONTEXT_WINDOW;
 }
+// antigravity-parity-20261217: Known physical hard context ceilings (when /models has not yet reported max_context_window).
+var DSH_MAX_CONTEXT_CEILING = {
+  "gpt-6.3-astra": 872000
+};
+function dshCatalogMaxContextWindow(modelId, baseUrl) {
+  const id = String(modelId ?? "").trim();
+  if (!id) return void 0;
+  const stripped = stripArenaModelPrefix(id).toLowerCase();
+  const tail = stripped.includes("/") ? stripped.slice(stripped.lastIndexOf("/") + 1) : stripped;
+  if (Object.prototype.hasOwnProperty.call(DSH_MAX_CONTEXT_CEILING, stripped)) return DSH_MAX_CONTEXT_CEILING[stripped];
+  if (Object.prototype.hasOwnProperty.call(DSH_MAX_CONTEXT_CEILING, tail)) return DSH_MAX_CONTEXT_CEILING[tail];
+  return void 0;
+}
 function dshDefaultContextWindow(modelId, baseUrl) {
   return dshCatalogContextWindow(modelId, baseUrl) ?? dshFallbackContextWindow(baseUrl);
 }
@@ -196,4 +209,4 @@ function dshDefaultMaxOutputTokens(modelId, baseUrl) {
 var DSH_OUTPUT_CATALOG_JSON = JSON.stringify(DSH_OUTPUT_CATALOG_INDEX);
 // 提供商编辑器（webview）用的同一份目录
 var DSH_CONTEXT_CATALOG_JSON = JSON.stringify(DSH_CONTEXT_CATALOG_INDEX);
-export { DEFAULT_API_CONTEXT_WINDOW, DEFAULT_API_MAX_OUTPUT_TOKENS, DEFAULT_CODEX_CONTEXT_WINDOW, DSH_FALLBACK_CONTEXT_WINDOW, DSH_DEEPSEEK_FALLBACK_CONTEXT_WINDOW, DSH_CONTEXT_CATALOG_JSON, dshCatalogContextWindow, dshFallbackContextWindow, dshDefaultContextWindow, DSH_DEEPSEEK_OFFICIAL_MAX_OUTPUT_TOKENS, DSH_OUTPUT_CATALOG_JSON, dshCatalogMaxOutputTokens, dshDefaultMaxOutputTokens };
+export { DEFAULT_API_CONTEXT_WINDOW, DEFAULT_API_MAX_OUTPUT_TOKENS, DEFAULT_CODEX_CONTEXT_WINDOW, DSH_FALLBACK_CONTEXT_WINDOW, DSH_DEEPSEEK_FALLBACK_CONTEXT_WINDOW, DSH_CONTEXT_CATALOG_JSON, dshCatalogContextWindow, dshCatalogMaxContextWindow, dshFallbackContextWindow, dshDefaultContextWindow, DSH_DEEPSEEK_OFFICIAL_MAX_OUTPUT_TOKENS, DSH_OUTPUT_CATALOG_JSON, dshCatalogMaxOutputTokens, dshDefaultMaxOutputTokens };

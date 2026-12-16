@@ -179,6 +179,10 @@ function buildFreshTurnMessages(messages, env, deps) {
           "Runtime instructions and this turn's folder scope are given in a <runtime_context> block in the conversation. Follow the most recent <runtime_context>; it supersedes earlier ones and carries the same authority as this system message.",
           // allde-reply-enhance: Antigravity-style optional callouts & seamless inline interactive widgets
           OC_REPLY_FORMAT_GUIDE,
+          // antigravity-parity-20261217: Artifact-style long reports & plans via present_files (root agent only)
+          ...!input2.subagentNode && !input2.compactOnly && availableToolNames.has("present_files") && availableToolNames.has("apply_patch") ? [
+            "Long reports & plans (artifact style): for extensive audits, multi-section implementation plans, or long diagnostic reports (>~60 lines), write a structured Markdown file (e.g. .allde/reports/<slug>.md) via apply_patch and present it with present_files as a previewable artifact card; keep the main chat reply concise (summary + key decisions) instead of dumping the full report into chat."
+          ] : [],
           ...editingInstructions,
           ...toolInstructions,
           ...availableToolNames.has("run_command") ? [

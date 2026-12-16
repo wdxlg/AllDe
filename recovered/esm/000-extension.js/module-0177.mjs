@@ -3036,8 +3036,8 @@ function ocCostAttach(usage, key, stats) {
   return usage;
 }
 // AllDe: 每步模型调用结束后，把本步提示词 token 上报给输入框旁的「上下文用量」圆环；分项按 agent-host 的估算比例拆分
-// dsh-context-align item6: 技能并入「连接器、MCP 及技能」一类
-const OC_CONTEXT_USAGE_PARTS = [["system", "\u7CFB\u7EDF\u63D0\u793A\u8BCD"], ["tools", "\u5DE5\u5177\u53CA\u5B50\u667A\u80FD\u4F53"], ["messages", "\u5BF9\u8BDD\u6D88\u606F"], ["mcp", "\u8FDE\u63A5\u5668\u3001MCP\u53CA\u6280\u80FD"]];
+// dsh-context-align item6 + antigravity-parity-20261217: 技能并入「连接器、MCP 及技能」，「工具结果」独立拆出
+const OC_CONTEXT_USAGE_PARTS = [["system", "\u7CFB\u7EDF\u63D0\u793A\u8BCD"], ["tools", "\u5DE5\u5177\u53CA\u5B50\u667A\u80FD\u4F53"], ["messages", "\u5BF9\u8BDD\u6D88\u606F"], ["toolResults", "\u5DE5\u5177\u7ED3\u679C"], ["mcp", "\u8FDE\u63A5\u5668\u3001MCP\u53CA\u6280\u80FD"]];
 // AllDe context-fixes step01/05: 按「提供商地址 + 模型」记住从溢出报错学到的真实窗口和 token 估算校准系数，
 // 存在扩展全局存储 learned-model-context.json（不含密钥），下次运行通过 contextCompaction 传回 agent-host。
 const OC_LEARNED_CONTEXT_FILE = "learned-model-context.json";
@@ -3239,6 +3239,7 @@ async function ocResolveSubagentRuntime(ref, modelProviders, context) {
     serviceTier: runtime.codex ? runtime.serviceTier : runtime.ocExtraServiceTier,
     ...ocParamRunFields(runtime), // model-param-config-20261208: 额外配置 + 参数配置（请求体 / 请求头 / URL 参数）
     contextWindow: runtime.contextWindow,
+    ...(Number(runtime.maxContextWindow) >= 1024 ? { maxContextWindow: Math.floor(Number(runtime.maxContextWindow)) } : {}),
     maxOutputTokens: runtime.maxOutputTokens,
     contextCompaction: isDutyRuntime ? { auto: false } : { outputReserve: ocContextOutputReserve(runtime), ...ocLearnedContextGet(context, runtime.baseUrl, runtime.model) }
   };
@@ -4513,6 +4514,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           extraBody: { ...effectiveRuntimeModel.ocExtraBody, oc_duty_turn: ocDutyLiveEntry.routeId }
         } : {}),
         contextWindow: effectiveRuntimeModel.contextWindow,
+        ...(Number(effectiveRuntimeModel.maxContextWindow) >= 1024 ? { maxContextWindow: Math.floor(Number(effectiveRuntimeModel.maxContextWindow)) } : {}),
         maxOutputTokens: effectiveRuntimeModel.maxOutputTokens,
         // cache-all-20261214: Stable per-conversation UUID v4 cache key for OpenAI/Codex/Responses/OpenRouter/xAI/Arena Model Assistant.
         promptCacheKey: (() => {
