@@ -19,9 +19,9 @@ var CONTEXT_VIEW_MENU_MOTION_CLASS = "context-view-menu-motion";
 
 var CONTEXT_VIEW_MENU_MOTION_CLOSING_CLASS = "context-view-menu-motion-closing";
 
-var CONTEXT_VIEW_MENU_MOTION_CLOSE_ANIMATION_DURATION = 150;
+var CONTEXT_VIEW_MENU_MOTION_CLOSE_ANIMATION_DURATION = 110; // AllDe motion-20261217: 150 → 110，关闭更利落
 
-var CONTEXT_VIEW_MENU_MOTION_ANCESTOR_CLASSES = ["modern-ui", "monaco-enable-motion"];
+var CONTEXT_VIEW_MENU_MOTION_ANCESTOR_CLASSES = ["monaco-enable-motion"]; // AllDe motion-20261217: 不再要求 modern-ui（AllDe 不开 experimental.modernUI，菜单原本没有动画），只看「减少动态效果」
 
 var CONTEXT_VIEW_CLOSE_ANIMATION_DURATION_VARIABLE = "--vscode-context-view-close-animation-duration";
 
@@ -31,7 +31,7 @@ var CONTEXT_VIEW_MENU_MOTION_CLOSE_START_OPACITY_VARIABLE = "--vscode-context-vi
 
 var CONTEXT_VIEW_MENU_MOTION_CLOSE_START_TRANSFORM_VARIABLE = "--vscode-context-view-menu-motion-close-start-transform";
 
-var CONTEXT_VIEW_MENU_MOTION_OPEN_DURATION_MS = 250;
+var CONTEXT_VIEW_MENU_MOTION_OPEN_DURATION_MS = 160; // AllDe motion-20261217: 250 → 160，轻一点
 
 var CONTEXT_VIEW_MENU_MOTION_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 
@@ -103,10 +103,52 @@ function getContextViewMenuMotionCss(enabledSelectorPrefix) {
 
 var contextViewMenuMotionStyleSheet;
 
+
+// AllDe popup-exclusive-20261217: 同一窗口内的下拉 / 弹出菜单互斥——打开一个就先关掉前一个，避免两个下拉叠在一起互相挡住。
+// owner 相同（例如都走同一个 contextViewService）时不调用前一个的 close：那边自己会替换，重复 hide 反而会把新菜单关掉。
+function ocClaimExclusivePopup(close, owner) {
+  const g = globalThis;
+  const prev = g.__alldeExclusivePopup;
+  const token = { close, owner };
+  g.__alldeExclusivePopup = token;
+  if (prev && prev !== token && !(owner !== void 0 && prev.owner === owner)) {
+    try { prev.close(); } catch {}
+  }
+  return () => { if (g.__alldeExclusivePopup === token) g.__alldeExclusivePopup = void 0; };
+}
+// AllDe motion-20261217: 自绘弹层关闭时轻微淡出（减少动态效果时直接移除）
+function ocAnimatedRemove(el, ms = 110) {
+  if (!el || !el.isConnected) { el?.remove?.(); return; }
+  if (!el.closest?.(".monaco-enable-motion")) { el.remove(); return; }
+  el.inert = true;
+  el.classList.add("oc-pop-closing");
+  setTimeout(() => el.remove(), ms);
+}
+var OC_MOTION_EASE = "cubic-bezier(0.2, 0.9, 0.3, 1)";
+var OC_MOTION_CSS = `
+.monaco-enable-motion .action-widget.action-widget-dropdown { animation: oc-pop-open 150ms ${OC_MOTION_EASE} both; transform-origin: bottom left; }
+.monaco-enable-motion .context-view.bottom .action-widget.action-widget-dropdown { transform-origin: top left; }
+.monaco-enable-motion .action-widget.action-widget-dropdown.action-widget-dropdown-closing { animation: oc-aw-close 110ms ease-in both; pointer-events: none; }
+.monaco-enable-motion .quick-input-widget:not(.quick-input-widget-overlay) { animation: oc-pop-open 160ms ${OC_MOTION_EASE} both; transform-origin: top center; }
+.monaco-enable-motion .quick-input-widget.quick-input-widget-closing:not(.quick-input-widget-overlay) { animation: oc-pop-close 110ms ease-in both; pointer-events: none; }
+.monaco-enable-motion .oc-mp, .monaco-enable-motion .oc-cx, .monaco-enable-motion .allde-task-context-menu { animation: oc-pop-open 150ms ${OC_MOTION_EASE} both; }
+.monaco-enable-motion .oc-pop-closing { animation: oc-pop-close 110ms ease-in both !important; pointer-events: none; }
+.monaco-enable-motion .action-widget .monaco-list-row,
+.monaco-enable-motion .oc-mp button, .monaco-enable-motion .oc-mp [role="option"],
+.monaco-enable-motion .oc-cx button, .monaco-enable-motion .oc-cx [role="option"],
+.monaco-enable-motion .interactive-input-part .monaco-action-bar .action-label,
+.monaco-enable-motion .interactive-input-part .monaco-action-bar .action-item > a,
+.monaco-enable-motion .chat-input-picker-item .action-label { transition: background-color 120ms ease, color 120ms ease, opacity 120ms ease, border-color 120ms ease; }
+.monaco-enable-motion .action-widget .monaco-custom-toggle, .monaco-enable-motion .action-widget .monaco-custom-toggle::before { transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ${OC_MOTION_EASE}; }
+@keyframes oc-pop-open { 0% { opacity: 0; transform: scale(0.98); } 100% { opacity: 1; transform: scale(1); } }
+@keyframes oc-pop-close { 0% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(0.99); } }
+@keyframes oc-aw-close { 0% { opacity: var(--action-widget-close-start-opacity, 1); transform: var(--action-widget-close-start-transform, scale(1)); } 100% { opacity: 0; transform: scale(0.99); } }
+`;
+
 function ensureContextViewMenuMotionStyleSheet() {
   if (!contextViewMenuMotionStyleSheet) {
     contextViewMenuMotionStyleSheet = createStyleSheet(void 0, (style) => {
-      style.textContent = getContextViewMenuMotionCss(".modern-ui.monaco-enable-motion");
+      style.textContent = getContextViewMenuMotionCss(".monaco-enable-motion") + OC_MOTION_CSS; // AllDe motion-20261217
     });
   }
 }
@@ -413,7 +455,7 @@ var SHADOW_ROOT_CSS = (
 	:host-context(.linux:lang(zh-Hant)) { font-family: system-ui, "Ubuntu", "Droid Sans", "Source Han Sans TC", "Source Han Sans TW", "Source Han Sans", sans-serif; }
 	:host-context(.linux:lang(ja)) { font-family: system-ui, "Ubuntu", "Droid Sans", "Source Han Sans J", "Source Han Sans JP", "Source Han Sans", sans-serif; }
 	:host-context(.linux:lang(ko)) { font-family: system-ui, "Ubuntu", "Droid Sans", "Source Han Sans K", "Source Han Sans JR", "Source Han Sans", "UnDotum", "FBaekmuk Gulim", sans-serif; }
-	${getContextViewMenuMotionCss(":host-context(.modern-ui.monaco-enable-motion)")}
+	${getContextViewMenuMotionCss(":host-context(.monaco-enable-motion)")}
 `
 );
-export { isAnchor, getContextViewMenuMotionCss, ensureContextViewMenuMotionStyleSheet, getAnchorRect, CONTEXT_VIEW_MENU_MOTION_CLASS, CONTEXT_VIEW_MENU_MOTION_CLOSING_CLASS, CONTEXT_VIEW_MENU_MOTION_CLOSE_ANIMATION_DURATION, CONTEXT_VIEW_MENU_MOTION_ANCESTOR_CLASSES, CONTEXT_VIEW_CLOSE_ANIMATION_DURATION_VARIABLE, CONTEXT_VIEW_MENU_MOTION_SHADOW_VARIABLE, CONTEXT_VIEW_MENU_MOTION_CLOSE_START_OPACITY_VARIABLE, CONTEXT_VIEW_MENU_MOTION_CLOSE_START_TRANSFORM_VARIABLE, CONTEXT_VIEW_MENU_MOTION_OPEN_DURATION_MS, CONTEXT_VIEW_MENU_MOTION_EASING, contextViewMenuCloseAnimation, contextViewMenuMotionStyleSheet, ContextView, SHADOW_ROOT_CSS };
+export { ocClaimExclusivePopup, ocAnimatedRemove, isAnchor, getContextViewMenuMotionCss, ensureContextViewMenuMotionStyleSheet, getAnchorRect, CONTEXT_VIEW_MENU_MOTION_CLASS, CONTEXT_VIEW_MENU_MOTION_CLOSING_CLASS, CONTEXT_VIEW_MENU_MOTION_CLOSE_ANIMATION_DURATION, CONTEXT_VIEW_MENU_MOTION_ANCESTOR_CLASSES, CONTEXT_VIEW_CLOSE_ANIMATION_DURATION_VARIABLE, CONTEXT_VIEW_MENU_MOTION_SHADOW_VARIABLE, CONTEXT_VIEW_MENU_MOTION_CLOSE_START_OPACITY_VARIABLE, CONTEXT_VIEW_MENU_MOTION_CLOSE_START_TRANSFORM_VARIABLE, CONTEXT_VIEW_MENU_MOTION_OPEN_DURATION_MS, CONTEXT_VIEW_MENU_MOTION_EASING, contextViewMenuCloseAnimation, contextViewMenuMotionStyleSheet, ContextView, SHADOW_ROOT_CSS };

@@ -2,6 +2,7 @@
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/input/modelPicker/modelPickerWidget.ts
 import { Disposable, DisposableStore, MutableDisposable } from "./module-0012.mjs";
+import { ocClaimExclusivePopup, ocAnimatedRemove } from "./module-0471.mjs"; // AllDe popup-exclusive-20261217
 import { Emitter } from "./module-0017.mjs";
 import { ModelPickerConfiguration } from "./module-2191.mjs";
 import { disposableTimeout } from "./module-0036.mjs";
@@ -789,15 +790,18 @@ var ModelPickerWidget = class extends Disposable {
       } else noMatch?.classList.add("oc-mp-hide");
     };
     const disposables = new DisposableStore();
+    let ocRelease;
     const close = () => {
       if (this._ocPicker !== handle) return;
       this._ocPicker = void 0;
+      ocRelease?.();
       disposables.dispose();
-      root.remove();
+      ocAnimatedRemove(root); // AllDe motion-20261217: 轻微淡出
       this._nameButton?.setAttribute("aria-expanded", "false");
     };
     const handle = { dispose: close };
     this._ocPicker = handle;
+    ocRelease = ocClaimExclusivePopup(close, this); // AllDe popup-exclusive-20261217: 打开模型下拉时关掉权限 / 工作区等其它下拉
     let polling = false;
     const loadAgents = async () => {
       if (polling) return;
@@ -860,6 +864,10 @@ var ModelPickerWidget = class extends Disposable {
     disposables.add(addDisposableListener(doc, "mousedown", (e) => {
       if (!root.contains(e.target) && !this._domNode?.contains(e.target)) close();
     }, true));
+    // AllDe popup-exclusive-20261217: 工具栏按钮在 pointerdown 里 preventDefault 时浏览器不再派发 mousedown，点外部也要能关
+    disposables.add(addDisposableListener(doc, "pointerdown", (e) => {
+      if (!root.contains(e.target) && !this._domNode?.contains(e.target)) close();
+    }, true));
     // AllDe oc-mp-esc-global: 焦点不在弹窗里（例如还没有模型、搜索框没拿到焦点）时 Esc 也能关闭
     disposables.add(addDisposableListener(doc, "keydown", (e) => {
       if (e.key !== "Escape" || root.contains(doc.activeElement)) return;
@@ -885,6 +893,7 @@ var ModelPickerWidget = class extends Disposable {
     root.style.left = Math.max(8, Math.min(rect.left, win.innerWidth - width - 8)) + "px";
     if (above) root.style.bottom = win.innerHeight - rect.top + 4 + "px";
     else root.style.top = rect.bottom + 4 + "px";
+    root.style.transformOrigin = above ? "bottom left" : "top left";
     refreshFilters(); applyFilter(); void loadAgents();
     if (search.value.trim()) {
       list.scrollTop = 0;

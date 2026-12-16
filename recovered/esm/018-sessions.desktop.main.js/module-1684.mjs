@@ -49,9 +49,9 @@ var QUICK_INPUT_MOTION_CLOSING_CLASS = "quick-input-widget-closing";
 
 var QUICK_INPUT_OVERLAY_CLASS = "quick-input-widget-overlay";
 
-var QUICK_INPUT_CLOSE_ANIMATION_DURATION = 150;
+var QUICK_INPUT_CLOSE_ANIMATION_DURATION = 110;
 
-var QUICK_INPUT_MOTION_ANCESTOR_CLASSES = ["modern-ui", "monaco-enable-motion"];
+var QUICK_INPUT_MOTION_ANCESTOR_CLASSES = ["monaco-enable-motion"]; // AllDe popup-exclusive-20261217 / motion-20261217: 不再要求 modern-ui
 
 var QuickInputController = class extends Disposable {
   constructor(options3, layoutService, instantiationService, contextKeyService, storageService, contextMenuService) {

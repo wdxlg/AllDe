@@ -2,6 +2,7 @@
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/platform/actionWidget/browser/actionWidget.ts
 import { registerColor } from "./module-0226.mjs";
+import { ocClaimExclusivePopup, ocAnimatedRemove } from "./module-0471.mjs"; // AllDe popup-exclusive-20261217
 import { inputActiveOptionBackground } from "./module-0233.mjs";
 import { localize, localize2 } from "./module-0001.mjs";
 import { ContextKeyExpr, IContextKeyService, RawContextKey } from "./module-0089.mjs";
@@ -48,6 +49,8 @@ var ActionWidgetService = class extends Disposable {
     return ActionWidgetContextKeys.Visible.getValue(this._contextKeyService) || false;
   }
   show(user, supportsPreview, items, delegate, anchor, container3, actionBarActions, accessibilityProvider, listOptions) {
+    // AllDe popup-exclusive-20261217: 打开前先关掉自绘的下拉（模型 / 附加上下文 / 任务菜单）；同为 contextView 的菜单由 contextView 自己替换
+    const ocRelease = ocClaimExclusivePopup(() => this.hide(true), this._contextViewService);
     const visibleContext = ActionWidgetContextKeys.Visible.bindTo(this._contextKeyService);
     const list2 = this._instantiationService.createInstance(ActionList, user, supportsPreview, items, delegate, accessibilityProvider, listOptions, anchor);
     this._contextViewService.showContextView({
@@ -58,6 +61,7 @@ var ActionWidgetService = class extends Disposable {
       },
       onHide: (didCancel) => {
         visibleContext.reset();
+        ocRelease();
         this._onWidgetClosed(didCancel);
       },
       get anchorPosition() {

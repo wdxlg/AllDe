@@ -2,6 +2,7 @@
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/actions/chatContextActions.ts
 import { DisposableStore, toDisposable } from "./module-0012.mjs";
+import { ocClaimExclusivePopup, ocAnimatedRemove } from "./module-0471.mjs"; // AllDe popup-exclusive-20261217
 import { Action2, MenuId, registerAction2 } from "./module-0092.mjs";
 import { registerCreatePluginAction } from "./module-2553.mjs";
 import { registerPromptActions } from "./module-2552.mjs";
@@ -852,17 +853,20 @@ function ocCtxBuildDropdown(svc, widget, anchor) {
   };
   // ---- 打开/关闭 ----
   const disposables = new DisposableStore();
+  let ocRelease;
   const close = () => {
     if (ocCtxDropdownHandle !== handle) return;
     ocCtxDropdownHandle = void 0;
+    ocRelease?.();
     clearTimeout(timer);
     cts?.dispose(true);
     disposables.dispose();
-    root.remove();
+    ocAnimatedRemove(root); // AllDe motion-20261217
     anchorElement.querySelector?.("[aria-expanded]")?.setAttribute("aria-expanded", "false");
   };
   const handle = { dispose: close, widget };
   ocCtxDropdownHandle = handle;
+  ocRelease = ocClaimExclusivePopup(close, "oc-cx"); // AllDe popup-exclusive-20261217
   addBtn.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
   addBtn.addEventListener("click", () => { void addSelected(); });
   foot.addEventListener("mousedown", (e) => { if (e.target !== search) e.preventDefault(); });
@@ -894,6 +898,9 @@ function ocCtxBuildDropdown(svc, widget, anchor) {
   disposables.add(addDisposableListener(doc, "mousedown", (e) => {
     if (!root.contains(e.target) && !(anchor.button && anchorElement.contains(e.target))) close();
   }, true));
+  disposables.add(addDisposableListener(doc, "pointerdown", (e) => {
+    if (!root.contains(e.target) && !(anchor.button && anchorElement.contains(e.target))) close();
+  }, true));
   disposables.add(addDisposableListener(win, "resize", () => close()));
   disposables.add(addDisposableListener(win, "blur", () => close()));
   host.appendChild(root);
@@ -909,6 +916,7 @@ function ocCtxBuildDropdown(svc, widget, anchor) {
   root.style.left = Math.max(8, Math.min(rect.left, win.innerWidth - width - 8)) + "px";
   if (above) root.style.bottom = win.innerHeight - rect.top + 4 + "px";
   else root.style.top = rect.bottom + 4 + "px";
+  root.style.transformOrigin = above ? "bottom left" : "top left";
   render();
   anchorElement.querySelector?.("[aria-expanded]")?.setAttribute("aria-expanded", "true");
   search.focus();

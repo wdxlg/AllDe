@@ -2,6 +2,7 @@
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/platform/contextview/browser/contextMenuHandler.ts
 import { $, EventType, addDisposableListener, getActiveElement, getWindow, isAncestor, isHTMLElement } from "./module-0075.mjs";
+import { ocClaimExclusivePopup, ocAnimatedRemove } from "./module-0471.mjs"; // AllDe popup-exclusive-20261217
 import { DisposableStore, combinedDisposable } from "./module-0012.mjs";
 import { ActionRunner } from "./module-0082.mjs";
 import { Menu } from "./module-1607.mjs";
@@ -31,6 +32,7 @@ var ContextMenuHandler = class {
     if (!actions.length) {
       return;
     }
+    ocClaimExclusivePopup(() => this.contextViewService.hideContextView(), this.contextViewService); // AllDe popup-exclusive-20261217
     this.focusToReturn = getActiveElement();
     let menu;
     const shadowRootElement = isHTMLElement(delegate.domForShadowRoot) ? delegate.domForShadowRoot : void 0;

@@ -2,6 +2,7 @@
 // Artifact: resources/app/out/vs/sessions/sessions.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/widgetHosts/viewPane/allDeBridgeSessionView.ts
 import { Codicon } from "./module-0085.mjs";
+import { ocClaimExclusivePopup, ocAnimatedRemove } from "./module-0471.mjs"; // AllDe popup-exclusive-20261217
 import { ThemeIcon } from "./module-0086.mjs";
 import { Disposable, toDisposable } from "./module-0012.mjs";
 import { BridgeTaskViewState, isBridgeTaskDisplayExpired, isBridgeTaskDisplayInactive, partitionBridgeTaskDisplay } from "./module-2738.mjs";
@@ -1051,8 +1052,10 @@ var AllDeBridgeSessionView = class extends Disposable {
       menu.setAttribute("role", "menu");
       menu.style.cssText = `position:fixed;z-index:10000;left:${Math.max(0,Math.min(event.clientX,innerWidth-220))}px;top:${Math.max(0,Math.min(event.clientY,innerHeight-160))}px;min-width:196px;padding:4px;background:var(--vscode-menu-background,#252526);color:var(--vscode-menu-foreground,#cccccc);border:1px solid var(--vscode-menu-border,var(--vscode-contrastBorder,#454545));box-shadow:0 2px 8px var(--vscode-widget-shadow,rgba(0,0,0,0.45));border-radius:5px;font-size:13px;line-height:1.4`;
       let outside;
-      const close = () => { menu.remove(); if (outside) card.ownerDocument.removeEventListener("pointerdown", outside, true); if (this.taskContextMenu === menu) { this.taskContextMenu = void 0; this.closeTaskContextMenu = void 0; } };
+      let ocRelease;
+      const close = () => { ocRelease?.(); ocAnimatedRemove(menu); if (outside) card.ownerDocument.removeEventListener("pointerdown", outside, true); if (this.taskContextMenu === menu) { this.taskContextMenu = void 0; this.closeTaskContextMenu = void 0; } };
       this.closeTaskContextMenu = close;
+      ocRelease = ocClaimExclusivePopup(close, "task-menu"); // AllDe popup-exclusive-20261217
       for (const item of actions) {
         if (item instanceof Separator) {
           const sep = append(menu, $("div"));
