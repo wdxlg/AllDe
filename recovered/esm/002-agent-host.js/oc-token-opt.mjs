@@ -13,7 +13,8 @@ import path from "node:path";
 import crypto from "node:crypto";
 
 const OC_TOKEN_OPT_DEFAULTS = { readDedup: true, changedFiles: true, staleDrop: true, staleDropMinTokens: 6e3, staleDropEveryTurns: 4, digest: false, digestMinChars: 4e4 };
-const OC_CLEARED_MARKERS = ["[Old tool result cleared to save context:", "[... tool result middle pruned ...]", "older tool context trimmed to save context", "\n\n[...]\n\n", "[superseded tool result cleared:", "Full formatted result stored at:"];
+const OC_COMPACTED_TOOL_PREFIX = "[Old tool result compacted to save context:";
+const OC_CLEARED_MARKERS = ["[Old tool result cleared to save context:", OC_COMPACTED_TOOL_PREFIX, "[... tool result middle pruned ...]", "older tool context trimmed to save context", "\n\n[...]\n\n", "[superseded tool result cleared:", "Full formatted result stored at:"];
 const OC_STALE_PREFIX = "[superseded tool result cleared:";
 
 function ocTokenOptSettings(input2) {
@@ -279,6 +280,19 @@ function ocDropStaleToolResults(messages, uptoIndex, options = {}) {
     const text = ocContentText(message.content);
     if (call?.name === "apply_patch" && /status: success/.test(text)) {
       for (const match of String(call.args?.patch ?? "").matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm)) lastTouch.set(ocKey(root, match[1].trim()), { index, turn: turnOf[index], why: "edited" });
+    } else if (call?.name === "bridge_batch") {
+      for (const sub of Array.isArray(call.args?.calls) ? call.args.calls : []) {
+        const subName = String(sub?.tool ?? sub?.name ?? "");
+        const subArgs = ocParseArgs(sub?.arguments ?? sub?.args);
+        if (subName === "apply_patch" && /status: success/.test(text)) {
+          for (const match of String(subArgs?.patch ?? "").matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm)) lastTouch.set(ocKey(root, match[1].trim()), { index, turn: turnOf[index], why: "edited" });
+        }
+      }
+      for (const block of ocParseReadBlocks(text)) if (block.status === "success" && block.path) {
+        const key = ocKey(root, block.path);
+        const prev = lastTouch.get(`read:${key}`);
+        lastTouch.set(`read:${key}`, { index, turn: turnOf[index], start: block.start, end: block.end, prev });
+      }
     } else if (call?.name === "read_files") {
       for (const block of ocParseReadBlocks(text)) if (block.status === "success" && block.path) {
         const key = ocKey(root, block.path);
@@ -325,6 +339,66 @@ function ocDropStaleToolResults(messages, uptoIndex, options = {}) {
   return { count: replaced.length, freed };
 }
 
+/**
+ * d) Rolling step-based pruning of older large tool outputs (including bridge_batch / run_command / search_files / read_files).
+ * Inspired by Antigravity / Claude Code context hygiene:
+ * - Only touches tool messages older than the most recent `keepRecentTools`.
+ * - Quantizes the boundary by `stepQuant` tool messages so the prompt prefix stays cache-stable across normal steps.
+ * - Preserves head + tail + any on-disk spill path so key diagnostics and file pointers are never lost.
+ * - Only applies when total freed tokens >= `minTokens`.
+ */
+function ocPruneOldToolOutputs(messages, options = {}) {
+  if (!Array.isArray(messages) || messages.length < 4) return { count: 0, freed: 0 };
+  const keepRecentTools = Math.max(1, Number.isInteger(options.keepRecentTools) ? options.keepRecentTools : 8);
+  const stepQuant = Math.max(1, Number.isInteger(options.stepQuant) ? options.stepQuant : 8);
+  const minChars = Math.max(400, Number.isInteger(options.minChars) ? options.minChars : 1600);
+  const minTokens = Math.max(0, Number.isInteger(options.minTokens) ? options.minTokens : 10000);
+  const keepHeadChars = Math.max(120, Number.isInteger(options.keepHeadChars) ? options.keepHeadChars : 500);
+  const keepTailChars = Math.max(100, Number.isInteger(options.keepTailChars) ? options.keepTailChars : 350);
+  const estimate = options.estimate ?? ((text) => Math.ceil(String(text).length / 4));
+
+  const toolIndexes = [];
+  for (let index = 1; index < messages.length; index += 1) {
+    if (messages[index]?.role === "tool") toolIndexes.push(index);
+  }
+  const rawCut = toolIndexes.length - keepRecentTools;
+  if (rawCut < stepQuant) return { count: 0, freed: 0 };
+  const cutCount = Math.floor(rawCut / stepQuant) * stepQuant;
+  if (cutCount <= 0) return { count: 0, freed: 0 };
+
+  const calls = ocToolCallIndex(messages);
+  const spillRefRe = /\(Omitted\s+\d+\s+bytes\.\s+Full formatted result stored at:[^\n)]+\)/;
+  const candidates = [];
+  let freed = 0;
+
+  for (let ti = 0; ti < cutCount; ti += 1) {
+    const idx = toolIndexes[ti];
+    const message = messages[idx];
+    if (!message || typeof message.content !== "string") continue;
+    const raw = message.content;
+    if (raw.length < minChars) continue;
+    if (raw.startsWith(OC_COMPACTED_TOOL_PREFIX) || raw.startsWith(OC_STALE_PREFIX) || raw.startsWith("[Old tool result cleared to save context:")) continue;
+
+    const call = calls.get(message.tool_call_id);
+    const toolName = String(call?.name ?? "tool");
+    const spillMatch = spillRefRe.exec(raw);
+    const spillHint = spillMatch ? `\n${spillMatch[0]}` : "";
+    const head = raw.slice(0, keepHeadChars).trimEnd();
+    const tail = raw.length > keepHeadChars + keepTailChars + 120 ? raw.slice(raw.length - keepTailChars).trimStart() : "";
+    const next = tail
+      ? `${OC_COMPACTED_TOOL_PREFIX} ${toolName} (${raw.length} chars)]\n${head}\n\n[… ${raw.length - head.length - tail.length} chars omitted …]\n\n${tail}${spillHint}`
+      : `${OC_COMPACTED_TOOL_PREFIX} ${toolName} (${raw.length} chars)]\n${head}${spillHint}`;
+    const saved = Math.max(0, estimate(raw) - estimate(next));
+    if (saved <= 64) continue;
+    freed += saved;
+    candidates.push({ message, next });
+  }
+
+  if (!candidates.length || freed < minTokens) return { count: 0, freed: 0 };
+  for (const { message, next } of candidates) message.content = next;
+  return { count: candidates.length, freed };
+}
+
 /** c) optional digest: the prompt that asks the model for a short digest of an oversized tool output. */
 function ocDigestMessages(toolName, text, maxInputChars = 6e4) {
   const value = String(text ?? "");
@@ -335,4 +409,4 @@ function ocDigestMessages(toolName, text, maxInputChars = 6e4) {
   ];
 }
 
-export { OC_TOKEN_OPT_DEFAULTS, OC_STALE_PREFIX, ocTokenOptSettings, ocToolCallIndex, ocTurnAt, ocParseReadBlocks, ocReadDedupPlan, ocReadDedupNote, ocChangedFiles, ocChangedFilesBlock, ocWithChangedFiles, ocDropStaleToolResults, ocDigestMessages };
+export { OC_TOKEN_OPT_DEFAULTS, OC_STALE_PREFIX, OC_COMPACTED_TOOL_PREFIX, ocTokenOptSettings, ocToolCallIndex, ocTurnAt, ocParseReadBlocks, ocReadDedupPlan, ocReadDedupNote, ocChangedFiles, ocChangedFilesBlock, ocWithChangedFiles, ocDropStaleToolResults, ocPruneOldToolOutputs, ocDigestMessages };

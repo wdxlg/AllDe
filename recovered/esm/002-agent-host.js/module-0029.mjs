@@ -21,7 +21,7 @@ import { extractRateLimitHeaders, recordAllDeModelUsage, recordAllDeRateLimits }
 import { OC_VERIFY_WRITE_TOOLS, createOcVerifyRunner } from "./oc-verify.mjs";
 import { OC_GLOB_RULE_TOOLS, ocLoadGlobRules, ocLoadedRuleKeys, ocGlobRuleAttachments } from "./oc-glob-rules.mjs"; // glob-rules-20261210
 import { createOcToolPitfalls } from "./oc-tool-pitfalls.mjs"; // tool-pitfalls-20261210
-import { ocTokenOptSettings, ocReadDedupPlan, ocReadDedupNote, ocChangedFiles, ocChangedFilesBlock, ocDropStaleToolResults, ocDigestMessages } from "./oc-token-opt.mjs";
+import { ocTokenOptSettings, ocReadDedupPlan, ocReadDedupNote, ocChangedFiles, ocChangedFilesBlock, ocDropStaleToolResults, ocPruneOldToolOutputs, ocDigestMessages } from "./oc-token-opt.mjs";
 import { OC_CHARS_PER_TOKEN, OC_BLOCK_OVERHEAD, ocCharTokenWeight, estimatedTokens, OC_PRIOR_TOOL_CONTEXT_OPEN, OC_PRIOR_TOOL_CONTEXT_CLOSE, OC_PRIOR_TOOL_CONTEXT_TRIMMED, shrinkPriorToolContextBlocks, CONTEXT_IMAGE_TOKENS, CLEARED_TOOL_RESULT_PREFIX, CONTEXT_FALLBACK_WINDOW, isDutyModelInput, contextCompactionSettings, contextTextOf, contextContentTokens, contextMessageTokens, contextMessagesTokens, contextBreakdownOf, contextHistoryItemTokens, contextClip, isContextOverflowError, serializeForCompaction, CONTEXT_COMPACTION_SYSTEM, contextCompactionPrompt, COMPACTION_TOOL_RESULT_MAX_CHARS, COMPACTION_TOOL_RESULT_HEAD_CHARS, COMPACTION_TOOL_RESULT_TAIL_CHARS, trimToolTextForCompaction, trimContextToolResultsForCompaction, clearOldContextToolResults, isContextImagePart, contextMaxImages, offloadOldContextImages, isSyntheticUserMessage, permanentPrefixEnd, WORKSPACE_INSTRUCTIONS_PATH_RE } from "./agent-context.mjs";
 // AllDe context-compaction-dsh PART B: dsh-compaction-basic 默认值（lib/index.js :15/:17/:63/:82）与「每个模型只警告一次」的配置错误记录（:843-850）
 var DSH_COMPACTION_THRESHOLD_RATIO = 0.8;
@@ -1300,9 +1300,9 @@ function ocToolHookWrap(input2, dependencies, emitTrace, fn) {
     return result;
   };
 }
-// dsh-context-align item5: 单个工具结果上限 12,500 token（dsh spill-policy maxInlineTokens）。超出部分完整写到临时文件，
-// 消息里保留头尾各一半 + 「[...]」+ 说明（省略字节数、文件位置、怎么读）。
-var OC_TOOL_RESULT_MAX_TOKENS = 5000;
+// dsh-context-align item5 + rolling-context-hygiene: 单个工具结果内联上限 2,500 token（约 10K 字符，减少 bridge_batch/run_command 每步膨胀），
+// 超出部分完整无损落盘到 .allde/tool-results，消息里保留头尾各一半 + 「[...]」+ 落盘路径说明。
+var OC_TOOL_RESULT_MAX_TOKENS = 2500;
 var OC_SPILL_GAP = "\n\n[...]\n\n";
 var ocSpillRoot;
 function ocSafeHead(text, length) {
@@ -1937,17 +1937,34 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         if (cs.pendingEvictedHistory.length > 0) {
           await compactContext("history", { step });
         }
+        // rolling-tool-prune: 仿反重力 / Claude Code，长任务步内达到压力线（35% 窗口或 90K token 取较小值）时，
+        // 按 8 步量化边界滚动折叠更早的巨型工具输出（覆盖 bridge_batch / run_command / read_files / search_files），
+        // 既避免 1 句话连跑几十步把上下文撑爆，又保持前缀在量化窗口内稳定命中 KV 缓存。
+        if (ocTokenSettings.staleDrop && !input2.compactOnly) {
+          const rollingGate = Math.min(Math.floor(usableContextWindow() * 0.35), 90000);
+          const rollingBefore = currentContextTokens();
+          if (rollingBefore >= rollingGate) {
+            const rollingKeep = Math.max(6, Math.min(10, contextSettings.keepToolResults ?? 8));
+            const rolling = ocPruneOldToolOutputs(messages, { keepRecentTools: rollingKeep, stepQuant: 8, minChars: 1600, minTokens: 10000, estimate: estimatedTokens });
+            if (rolling.count > 0) {
+              cs.measuredContext = void 0;
+              emitTrace({ type: "context_compaction", step, data: { phase: "pruned", reason: "rolling_tool_prune", pruned: rolling.count, freed: rolling.freed, before: rollingBefore, after: currentContextTokens(), window: managedContextWindow } });
+            }
+          }
+        }
         // AllDe context-compaction-dsh PART B: dsh compactIfNeeded("pressure")（lib/index.js :914-961）——低于触发点不动；达到触发点先裁剪工具结果
-        // （>8192 字符留开头 4096 + 结尾 1024）并重新估算，仍达到则按 retain 压缩，最多 2 次；还超过就警告并继续本步。没有 60% 工具结果清理。
+        // （>8192 字符留开头 4096 + 结尾 1024）并重新估算，仍达到则按 retain 压缩，最多 2 次；还超过就警告并继续本步。
         const spec = dshCompactSpec();
         if (spec.error) {
           warnDshCompactConfig(spec, step);
         } else if (currentContextTokens() >= spec.threshold) {
           const prunedBefore = currentContextTokens();
+          const rollingUrgent = ocPruneOldToolOutputs(messages, { keepRecentTools: Math.max(4, Math.min(6, contextSettings.keepToolResults ?? 6)), stepQuant: 1, minChars: 1200, minTokens: 2000, estimate: estimatedTokens });
           const pruned = trimContextToolResultsForCompaction(messages, cs.turnUserMessage ? messages.indexOf(cs.turnUserMessage) : messages.length);
-          if (pruned.count > 0) {
+          const totalPrunedCount = rollingUrgent.count + pruned.count;
+          if (totalPrunedCount > 0) {
             cs.measuredContext = void 0;
-            emitTrace({ type: "context_compaction", step, data: { phase: "pruned", reason: "threshold", pruned: pruned.count, before: prunedBefore, after: currentContextTokens(), window: managedContextWindow, threshold: spec.threshold } });
+            emitTrace({ type: "context_compaction", step, data: { phase: "pruned", reason: "threshold", pruned: totalPrunedCount, before: prunedBefore, after: currentContextTokens(), window: managedContextWindow, threshold: spec.threshold } });
           }
           let usedContext = currentContextTokens();
           if (usedContext >= spec.threshold) {
