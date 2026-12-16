@@ -96,9 +96,9 @@ var colorCustomizationsSchema = {
   description: localize(23565, null),
   allOf: [{ $ref: workbenchColorsSchemaId }],
   // allde-ui-lines-20261217: AllDe 默认把工作台的各种分隔线/边框设为透明或极淡（参照反重力，靠背景深浅分区）。
+  // 不改 contrastBorder 与 sash/拖放相关颜色：拖动、拖放高亮保持 VS Code 原样。
   // 设置合并是按键深合并，用户 settings 里的 workbench.colorCustomizations 同名键会覆盖这里；写成 "default" 可恢复主题原色。
   default: {
-      "contrastBorder": "#00000000",
       "sideBar.border": "#00000000",
       "sideBarSectionHeader.border": "#00000000",
       "sideBarTitle.border": "#00000000",
@@ -121,7 +121,6 @@ var colorCustomizationsSchema = {
       "statusBar.border": "#00000000",
       "statusBar.noFolderBorder": "#00000000",
       "statusBar.debuggingBorder": "#00000000",
-      "sash.hoverBorder": "#80808040",
       "widget.border": "#80808024",
       "widget.shadow": "#00000033",
       "scrollbar.shadow": "#00000000",
