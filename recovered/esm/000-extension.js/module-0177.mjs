@@ -753,15 +753,30 @@ function isCheckpointResumePrompt(prompt) {
   return /^(?:继续|继续生成|继续完成|继续回答|恢复|恢复任务|重试|再试一次|continue|resume|retry)(?:[\s。.!！].*)?$/i.test(normalized);
 }
 
+// checkpoint-fallback-20261218: 只看最近一轮回复。更晚的失败 / 普通 / 取消轮次没有可恢复标记时直接返回空，
+// 不再越过它去拿更早（多半已被删除）的旧检查点 id。没跑起来就被拦下的空结果（无 metadata、只有 errorDetails）不算一轮。
 function checkpointIdFromHistory(context) {
   const history = Array.isArray(context?.history) ? context.history : [];
   for (let index = history.length - 1; index >= 0; index -= 1) {
-    const metadata = history[index]?.result?.metadata;
-    if (!metadata || metadata.allde !== true || metadata[ALLDE_CHECKPOINT_RECOVERABLE_METADATA_KEY] !== true) continue;
+    const result = history[index]?.result;
+    if (!result || typeof result !== "object") continue;
+    const metadata = result.metadata;
+    const emptyMetadata = !metadata || typeof metadata !== "object" || Object.keys(metadata).length === 0;
+    if (emptyMetadata && result.errorDetails) continue;
+    if (emptyMetadata || metadata.allde !== true || metadata[ALLDE_CHECKPOINT_RECOVERABLE_METADATA_KEY] !== true) return void 0;
     const id = metadata[ALLDE_CHECKPOINT_ID_METADATA_KEY];
-    if (typeof id === "string" && id) return id;
+    return typeof id === "string" && id ? id : void 0;
   }
   return void 0;
+}
+
+// checkpoint-fallback-20261218: 上游限流 / 过载 / 网关 / 网络类错误——发生在模型请求上，已存的检查点仍可安全续接
+function isRetryableTurnError(error, message) {
+  const status = Number(error?.status ?? error?.statusCode ?? error?.response?.status);
+  if ([408, 429, 502, 503, 504, 529].includes(status)) return true;
+  const code = String(error?.code ?? error?.cause?.code ?? "");
+  if (/^(?:ECONNRESET|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|EPIPE|EAI_AGAIN|ENOTFOUND|ENETUNREACH|EHOSTUNREACH|UND_ERR_[A-Z_]+)$/.test(code)) return true;
+  return /\b(?:429|502|503|504|529)\b|rate[\s_-]?limit|too many requests|overloaded|server is busy|temporarily unavailable|service unavailable|bad gateway|gateway time-?out|socket hang up|fetch failed|network error|ECONNRESET|ETIMEDOUT|EAI_AGAIN|限流|请求过于频繁|频率限制|服务繁忙|网络(?:错误|异常|中断|连接)/i.test(String(message ?? ""));
 }
 
 function timeoutKindLabel(value) {
