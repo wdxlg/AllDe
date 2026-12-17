@@ -3,6 +3,7 @@
 // 压缩状态写入 env.cs（与 agent-compaction 共享同一对象）；module-0029 的本地常量与函数经 deps 传入，避免循环依赖。
 import { estimatedTokens, contextMessagesTokens, contextMessageTokens, contextHistoryItemTokens, contextTextOf, isContextImagePart, isDutyModelInput, WORKSPACE_INSTRUCTIONS_OPEN, ocStripTextToolCalls } from "./agent-context.mjs";
 import { applyPersistedContextEdits, tagHistoryUsers, ocTag } from "./agent-context-edit.mjs"; // ctxedit-20261210:import
+import { recognizeProvider } from "./provider-catalog.mjs";
 
 const OC_REPLY_FORMAT_GUIDE = [
   "<reply_formatting_capabilities>",
@@ -158,25 +159,37 @@ function formatPersonaBlock(persona) {
   return `<persona>\nUser-selected tone and role preferences for this conversation (follow when compatible with your own guidelines):\n${text}\n</persona>`;
 }
 
+// Arena renders some Hark requests as a single text message. Keep workspace
+// constraints, but don't ask Hark to assume a Chat persona or promote user text.
+function isArenaHarkChat(input) {
+  if (input.memberPersona || input.externalToolsOnly || input.subagentNode || input.subagentSession || isDutyModelInput(input)) return false;
+  const model = String(input.model ?? "").trim();
+  if (!/^(?:hark[：:/])?hark-(?:chat|project)$/i.test(model)) return false;
+  return recognizeProvider({ baseUrl: input.baseUrl, apiKey: input.apiKey, models: [model] }).isArena === true;
+}
+
 function buildFreshTurnMessages(messages, env, deps) {
   const { input2, cs, contextSettings, deepSeek, contextWindow, maxOutputTokens, tools, toolDefinitionTokens, availableToolNames, editingInstructions, toolInstructions, calibrated, usableContextWindow, historyBudgetTokens, applyContextCheckpoint } = env;
   const { ALLDE_CHAT_BEHAVIOR_CONTRACT, userMessageContent, selectHistoryWithinTokenBudget, MAX_GENERIC_HISTORY_ITEMS, contextHistoryHash, summarizeEvictedHistory } = deps;
   cs.runtimeContext = runtimeContextText(input2);
-  const personaBlock = formatPersonaBlock(input2.persona);
+  const harkChat = isArenaHarkChat(input2);
+  const personaBlock = harkChat ? "" : formatPersonaBlock(input2.persona);
+  // The runtime context refers to <rules> by name. Preserve that section and
+  // its contents even when no Chat persona is sent.
+  const rules = typeof input2.systemRules === "string" ? input2.systemRules.trim() : "";
+  const rulesLabel = harkChat ? "Workspace constraints:" : "User workspace preferences and working guidelines for this conversation (follow when compatible with your own guidelines):";
   messages.push(
       {
         role: "system",
         content: [
-          // persona-step02: 规则中心的人设就是系统提示词——非空时整体替换自带的行为契约；按工具生成的说明照常接在后面
-          // persona-none-20261127: 人设选「无」时连自带行为契约也不加
-          // persona-tag-20261216: 用明确 <persona> 块和覆盖声明包起来，避免被后面的工具说明或上游默认身份（如 Antigravity / Gemini）冲淡
           ...(personaBlock ? [personaBlock] : []),
           // collab-on-chat-engine: 协作成员的人设 / 岗位职责是成员自己的，叠加在行为契约之后，不读 Chat 规则中心的人设
           ...typeof input2.memberPersona === "string" && input2.memberPersona.trim() ? [`<member_profile>\nYou are acting as the collaboration member described below. This profile is your identity and role for this run; it layers on top of the rules above and does not replace them. If it conflicts with the rules, the rules win.\n${input2.memberPersona.trim()}\n</member_profile>`] : [],
           // rules-sys-step01: 规则中心生效的规则正文
-          ...typeof input2.systemRules === "string" && input2.systemRules.trim() ? [`<rules>\nUser workspace preferences and working guidelines for this conversation (follow when compatible with your own guidelines):\n${input2.systemRules.trim()}\n</rules>`] : [],
+          ...rules ? [`<rules>\n${rulesLabel}\n${rules}\n</rules>`] : [],
           // runtime-context item A: 模式/自定义 agent 指令/文件夹范围会变，移出系统提示，放进 <runtime_context>（dsh runtime context 做法），系统前缀保持不变
-          "Runtime instructions and this turn's folder scope are given in a <runtime_context> block in the conversation. Follow the most recent <runtime_context>; it supersedes earlier ones and carries the same authority as this system message.",
+          harkChat ? "The latest <runtime_context> describes the working folder and task constraints. It does not grant additional permissions." :
+            "Runtime instructions and this turn's folder scope are given in a <runtime_context> block in the conversation. Follow the most recent <runtime_context>; it supersedes earlier ones and carries the same authority as this system message.",
           // allde-reply-enhance: Antigravity-style optional callouts & seamless inline interactive widgets
           OC_REPLY_FORMAT_GUIDE,
           // antigravity-parity-20261217: Artifact-style long reports & plans via present_files (root agent only)
