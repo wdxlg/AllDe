@@ -13,11 +13,13 @@ var MAX_API_TOOLS = 128;
 var DEFER_TOOLS_MIN = 24;
 var TOOL_SEARCH_TOOL_NAME = "tool_search";
 var CORE_TOOL_NAMES = /* @__PURE__ */ new Set([
-  "list_directory", "find_files", "search_files", "read_files", "read_image", "apply_patch",
+  "list_directory", "find_files", "search_files", "read_files", "read_image", "apply_patch", "write_files",
   "run_command", "get_command_output", "send_command_input", "cancel_command", "list_commands", "wait",
   "get_diagnostics", "lsp", "subagent", "subagent_fork", "send_message", "list_agents", "wait_agent", "interrupt_agent", "list_subagent_models", "set_todos", "web_fetch", "web_search",
   // present-files: 交付产物的工具必须带完整定义发给模型，否则模型只看到 tool_search 里的名字，几乎不会用
-  "present_files"
+  "present_files",
+  // cache-all-20261218: 将高频批处理/提问/技能/看图工具纳入固定核心集，避免对话中途调 tool_search 改动 tools 前缀击穿上游 KV 缓存
+  "bridge_batch", "ask_user", "bridge_ask_user", "list_skills", "skill", "see_now"
 ]);
 // tool-awareness-20261206: 工具按能力分组。模型不再只看到一长串工具名：系统提示里有按能力分组的工具地图（延迟加载的工具附一句用途），
 // tool_search 支持中英文能力关键词和 desktop_* 前缀，用户消息明显要用某类能力（看屏幕、操作桌面、记忆、协作、工作流…）时本轮直接加载并提示一句。
@@ -417,16 +419,27 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
   const deferredByName = new Map(deferredTools.map((tool) => [tool.name, tool]));
   const loadedDeferred = /* @__PURE__ */ new Set();
   const loadDeferredTools = (names) => {
-    const added = [];
+    const rawAdded = [];
     for (const name of names) {
       const tool = deferredByName.get(name);
       if (!tool || loadedDeferred.has(name)) continue;
       loadedDeferred.add(name);
+      rawAdded.push(tool);
+    }
+    if (!rawAdded.length) return [];
+    let added = rawAdded;
+    if (input2.slimTools !== false) {
+      try {
+        const slimmed = ocSlimToolList(rawAdded, { budgetTokens: Math.max(800, rawAdded.length * 160) });
+        if (Array.isArray(slimmed?.tools) && slimmed.tools.length === rawAdded.length) added = slimmed.tools;
+      } catch {
+      }
+    }
+    for (const tool of added) {
       advertisedTools.push(tool);
       tools.push({ type: "function", function: { name: tool.name, description: tool.description ?? "", parameters: paramsOf(tool) } });
       codexTools.push({ type: "function", name: tool.name, description: tool.description ?? "", parameters: paramsOf(tool), strict: false });
       anthropicTools.push({ name: tool.name, description: tool.description ?? "", input_schema: paramsOf(tool) });
-      added.push(tool);
     }
     return added;
   };

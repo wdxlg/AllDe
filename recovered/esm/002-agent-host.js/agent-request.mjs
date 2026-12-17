@@ -20,6 +20,7 @@ function resolveProviderCachePolicy({ baseUrl, apiKey, model, protocol, codex } 
     rec = { id: "unknown", isArena: false };
   }
   const isArena = rec.isArena === true;
+  const isRelay = rec.id === "compatible-relay" || rec.category === "relay";
   const isOpenRouter = rec.id === "openrouter";
   const isXai = rec.id === "xai";
   const modelStr = String(model ?? "");
@@ -28,11 +29,12 @@ function resolveProviderCachePolicy({ baseUrl, apiKey, model, protocol, codex } 
   return {
     providerId: rec.id,
     isArena,
+    isRelay,
     sendPromptCacheKeyBody,
-    sendArenaSessionHeaders: isArena,
+    sendArenaSessionHeaders: isArena || isRelay,
     sendXaiConvHeader: isXai,
     sendOpenRouterCacheControl,
-    sendAnthropicMetadataUserId: protocol === "anthropic-messages" && isArena
+    sendAnthropicMetadataUserId: protocol === "anthropic-messages" && (isArena || isRelay)
   };
 }
 

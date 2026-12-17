@@ -2091,6 +2091,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           warnDshCompactConfig(spec, step);
         } else if (currentContextTokens() >= spec.threshold) {
           const prunedBefore = currentContextTokens();
+          try { offloadOldContextImages(messages, contextMaxImages(input2), { immediate: true }); } catch {}
           const rollingUrgent = ocPruneOldToolOutputs(messages, { keepRecentTools: Math.max(4, Math.min(6, contextSettings.keepToolResults ?? 6)), stepQuant: 1, minChars: 1200, minTokens: 2000, estimate: estimatedTokens });
           const pruned = trimContextToolResultsForCompaction(messages, cs.turnUserMessage ? messages.indexOf(cs.turnUserMessage) : messages.length);
           const totalPrunedCount = rollingUrgent.count + pruned.count;
@@ -2195,7 +2196,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         streamedOutput = true;
         const key = String(info.id || info.index || 0);
         const payload = {
-          id: typeof info.id === "string" && info.id ? info.id : `tool-${stepStartedAt}-${info.index ?? 0}`,
+          id: typeof info.id === "string" && info.id ? info.id : `tool-step-${step}-${info.index ?? 0}`,
           index: Number.isInteger(info.index) ? info.index : 0,
           name: info.name,
           argumentsText: typeof info.argumentsText === "string" ? info.argumentsText : ""

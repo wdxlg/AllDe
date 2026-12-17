@@ -327,10 +327,25 @@ function contextMaxImages(input2) {
   const raw = Number(input2?.contextMaxImages ?? globalThis.process?.env?.ALLDE_CONTEXT_MAX_IMAGES);
   return Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : 6;
 }
-function offloadOldContextImages(messages, maxImages) {
+// cache-all-20261218: Quantized batch image offloading.
+// Avoids rewriting an earlier message on every single new image (which busts 100% of upstream KV cache).
+// Waits until total images reach maxImages + batchSize (e.g., 6 + 6 = 12), then offloads the oldest batch
+// down to maxImages in one step, leaving the next `batchSize` image steps byte-identical in prefix.
+function offloadOldContextImages(messages, maxImages, options = {}) {
   if (!maxImages || !Array.isArray(messages)) return { count: 0, freed: 0 };
   let lastUser = -1;
-  for (let index = messages.length - 1; index >= 0; index -= 1) if (messages[index]?.role === "user" && !/^Visual content returned by tool/.test(contextTextOf(messages[index].content))) { lastUser = index; break; }
+  let totalImages = 0;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (lastUser < 0 && message?.role === "user" && !/^Visual content returned by tool/.test(contextTextOf(message.content))) lastUser = index;
+    if (index >= 1 && Array.isArray(message?.content)) {
+      for (const part of message.content) if (isContextImagePart(part)) totalImages += 1;
+    }
+  }
+  const batchSize = options?.immediate === true
+    ? 1
+    : (Number.isInteger(options?.batchSize) && options.batchSize > 0 ? options.batchSize : Math.max(4, Math.min(6, maxImages)));
+  if (totalImages < maxImages + batchSize) return { count: 0, freed: 0 };
   let kept = 0, count = 0, freed = 0;
   for (let index = messages.length - 1; index >= 1; index -= 1) {
     const message = messages[index];
