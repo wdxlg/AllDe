@@ -79,7 +79,7 @@ function shouldCreateChatTask(hasWorkspace, merging = false) {
 }
 var DUTY_TASK_PLANNING_NOTE = "On-Demand Task Card & Duty Fast Path: Do NOT call `set_todos` for greetings, casual chat, readiness checks, pure Q&A/explanations, or quick 1-2 step read-only lookups — reply directly with your complete final answer in `text` in a single round. Whenever you actually perform a task (editing/creating/deleting files, running commands/builds/tests/desktop actions, or multi-step 3+ investigation/development), you MUST create a Simplified Chinese task card via `set_todos(new_task=true, task_title=..., todos=[...])` (batch it with your first work `tool_calls` in the same `duty_report` or invoke directly via MCP), update it as steps finish, and on your final step submit your complete final `text` together with terminal `set_todos` (`lifecycle: \"completed\"`, or `blocked`/`cancelled` truthfully) in one `duty_report(status=\"done\")`.";
 // taskcard-dedupe-20261215
-var OC_ONE_TASK_CARD_RULE = "One card per goal: if this reply already has a task card (even one you closed), update it with set_todos WITHOUT new_task; never create a second card for the same goal. Mark each step completed only when it is actually done; do not mark the card completed early.";
+var OC_ONE_TASK_CARD_RULE = "One card per goal: update the same card WITHOUT new_task. The plan is editable, not a completion requirement. Revise wrong or obsolete steps. Independently stop retries with lifecycle=cancelled if the plan no longer applies or blocked if stuck. Leave unfinished steps unchecked, explain why you stopped, and only claim completed for work actually delivered.";
 function chatTaskInstructions(taskId, revision, dutyTurn = false) {
   if (!taskId) {
     return dutyTurn ? DUTY_TASK_PLANNING_NOTE : TASK_PLANNING_PRIORITY;
@@ -3500,34 +3500,30 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
   ocCostEnsureCommand(context); // 恢复历史对话时无需先发出新请求才能读取已保存的单轮消耗
   const checkpointStore = new AgentCheckpointStore(context, output2);
   const ocActiveTurns = /* @__PURE__ */ new Map();
+  const updateStops = new Map();
+  let draining = false, handlers = 0;
   if (!(globalThis.__ocPendingUpdateCheckpoints instanceof Map)) globalThis.__ocPendingUpdateCheckpoints = /* @__PURE__ */ new Map();
   globalThis.__ocChatUpdateBridge = {
+    beginDrain() { updateStops.clear(); draining = true; },
+    cancelDrain() {
+      draining = false;
+      if (updateStops.size) void vscode19.window.showWarningMessage('更新已推迟。已保存检查点的对话可在原会话发送“继续”。');
+      updateStops.clear();
+    },
+    async verify(turn) {
+      if (!turn.requestId || !turn.checkpointId || !turn.createdAt) return false;
+      const cp = await checkpointStore.load(turn.checkpointId, turn.modelId, turn.workspaceRoot);
+      return !!cp && cp.checkpoint.nextStep === turn.nextStep && cp.checkpoint.createdAt === turn.createdAt;
+    },
     async prepareForUpdate() {
-      globalThis.__ocUpdatingShutdown = true;
-      const snapshot = [];
-      for (const entry of ocActiveTurns.values()) {
-        if (!entry || !entry.sessionResource) continue;
-        try {
-          await Promise.race([entry.flushCheckpoint?.(), new Promise((r) => setTimeout(r, 900))]);
-        } catch {}
-        const dutyActive = globalThis.__ocDuty?.activeTaskForSession?.(entry.sessionResource) || null;
-        snapshot.push({
-          sessionResource: entry.sessionResource,
-          checkpointId: entry.checkpointId,
-          hasCheckpoint: Boolean(entry.hasCheckpoint?.()),
-          prompt: String(entry.prompt || "").slice(0, 2000),
-          vendor: entry.vendor || "",
-          modelId: entry.modelId || "",
-          providerModelId: entry.providerModelId || "",
-          workspaceRoot: entry.workspaceRoot || "",
-          dutyTaskId: dutyActive?.taskId || "",
-          dutyName: dutyActive?.dutyName || "",
-          savedAt: Date.now()
-        });
+      if (this.activeCount()) throw new Error('仍有对话正在运行，已推迟更新。');
+      const snapshot = [...updateStops.values()];
+      for (const turn of snapshot) {
+        if (!await this.verify(turn)) throw new Error('最新检查点未通过读回校验，已推迟更新。');
       }
       return snapshot;
     },
-    activeCount: () => ocActiveTurns.size
+    activeCount: () => Math.max(handlers, ocActiveTurns.size, runtime.traceListeners?.size || 0)
   };
   // collab-on-chat-engine: 协作成员借用 Chat 的同一个 runAgent 引擎（共用代码层：契约、工具目录、Skill 工具、钩子、AGENTS.md、上下文压缩；
   // 人设与规则由协作侧按成员自己的设定传入，不读 Chat 规则中心的人设）
@@ -3738,11 +3734,23 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     }
     const textMerge = branchPlan?.kind === "merge" && !codeMergeRound;
     const ocThisSessionRes = ocSessionResourceString(request?.sessionResource);
-    const pendingUpdateCpId = !branchPlan && ocThisSessionRes && globalThis.__ocPendingUpdateCheckpoints instanceof Map ? globalThis.__ocPendingUpdateCheckpoints.get(ocThisSessionRes) : void 0;
-    if (pendingUpdateCpId && ocThisSessionRes) globalThis.__ocPendingUpdateCheckpoints.delete(ocThisSessionRes);
+    const ticket = parallelScope?.updateTicket;
+    const pendingUpdateCpId = ticket?.checkpointId;
+    if (ticket && (branchPlan || ticket.sessionResource !== ocThisSessionRes || request.id !== ticket.requestId || ticket.workspaceRoot !== workspaceRoot3 || ticket.modelId !== effectiveModel || ticket.providerModelId !== (selectedProviderModelId || '') || ticket.vendor !== (selectedVendor || ''))) {
+      return { errorDetails: { message: '原请求、模型或工作目录已变化，已停止自动恢复，未重放任务。' } };
+    }
     const resumeRequested = !branchPlan && (Boolean(pendingUpdateCpId) || isCheckpointResumePrompt(prompt));
     const historyCheckpointId = pendingUpdateCpId || (resumeRequested ? checkpointIdFromHistory(chatContext) : void 0);
-    const loadedCheckpoint = historyCheckpointId ? await checkpointStore.load(historyCheckpointId, selectedModel, workspaceRoot3) : void 0;
+    const loadedCheckpoint = historyCheckpointId ? await checkpointStore.load(historyCheckpointId, effectiveModel, workspaceRoot3) : void 0;
+    // checkpoint-fallback-20261218: 自动更新恢复（ticket）仍严格校验，失效就停下，绝不自动重放原请求；
+    // 用户手动发「继续」而检查点已失效（已删除 / 过期 / 模型或目录不符）时不再拦截，按普通消息带完整历史处理，不重放、不从头执行旧任务。
+    if (historyCheckpointId && ticket && (!loadedCheckpoint || ticket.createdAt !== loadedCheckpoint.checkpoint.createdAt || ticket.nextStep !== loadedCheckpoint.checkpoint.nextStep)) {
+      return { errorDetails: { message: '检查点缺失、过期或与当前环境不符，未从头执行。请核对文件和命令结果后再决定是否重新开始。' } };
+    }
+    if (historyCheckpointId && !loadedCheckpoint) {
+      output2.appendLine(`[native-chat] checkpoint=${historyCheckpointId} missing/expired/mismatched; resume prompt handled as a normal message`);
+      stream.progress("上次的检查点已失效，按普通消息继续。");
+    }
     const readTools = ["find_files", "list_directory", "read_files", "read_image", "search_files", "get_diagnostics", "lsp"];
     // AllDe: 以前未打开文件夹时 Code 模式只给 bridge_memory_*，而系统提示仍按 Code 模式描述文件/终端工具，
     // 运行时又因缺少 apply_patch 追加“只读聊天模式”——两处矛盾。现在只要有可用根目录就按模式给完整工具集。
@@ -3805,14 +3813,13 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     }
     const ocPermissionNote = (ocPermission.mode === "fullAuto" ? "\n\nPermission mode (set by the user in the chat panel): FULL-AUTO. The user is not watching and will review the work later. Tool calls are pre-approved except tools the user set to ask/deny individually. Questions are NOT shown for input: every question you ask (vscode_askQuestions or bridge_ask_user) is answered automatically with your recommended option. Therefore every question MUST include exactly one recommended option (recommended: true / recommended_option_id) that you would genuinely choose, with a short reason, and free-text questions should include your recommended answer. Prefer making reasonable decisions yourself instead of asking; continue working after the automatic answer." : "") + (ocPermission.mode === "readonly" ? "\n\nPermission mode (set by the user in the chat panel): READ-ONLY. Only read-only tools and tools the user explicitly allowed are available in this turn. Do not try to modify files, run terminal commands or call write tools unless such a tool is listed; describe the changes you would make instead." : "") + (ocDeniedTools.length ? `\n\nTools disabled by the user's permission settings for this turn: ${ocDeniedTools.slice(0, 30).join(", ")}${ocDeniedTools.length > 30 ? ` and ${ocDeniedTools.length - 30} more` : ""}. Do not try to work around them (for example through bridge_batch, terminal commands or another tool); say what you would have done instead.` : "");
     const chatControlTools = codeWorktree ? [] : textMerge ? BRIDGE_TOOL_DEFINITIONS.filter((tool) => NATIVE_READ_MEMORY_TOOL_NAMES.has(tool.name)).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })) : BRIDGE_TOOL_DEFINITIONS.filter((tool) => !toolRoot ? MEMORY_TOOL_NAMES.has(tool.name) : CHAT_BRIDGE_CONTROL_TOOL_NAMES.has(tool.name)).filter((tool) => !backgroundRun || !PARALLEL_BACKGROUND_EXCLUDED_TOOL_NAMES.has(tool.name)).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })).filter((tool) => !allDePickerDisabled(tool.name));
-    const resumedCheckpoint = loadedCheckpoint && loadedCheckpoint.checkpoint.toolNames.every((name) => allowedTools.includes(name)) ? loadedCheckpoint : void 0;
-    if (loadedCheckpoint && !resumedCheckpoint) {
-      output2.appendLine(`[native-chat] checkpoint=${loadedCheckpoint.id} cannot resume because the current mode or enabled tools changed`);
-    }
+    // Only the agent host knows the final tool catalog, including its injected tools.
+    const resumedCheckpoint = loadedCheckpoint;
+    let checkpointAccepted = false;
     const checkpointId = resumedCheckpoint?.id ?? (0, import_node_crypto25.randomUUID)();
     const requestVariantId = () => typeof request?.id === "string" && request.id ? request.id : checkpointId;
     if (resumedCheckpoint) {
-      output2.appendLine(`[native-chat] resuming checkpoint=${checkpointId} step=${resumedCheckpoint.checkpoint.nextStep}`);
+      output2.appendLine(`[native-chat] requesting checkpoint validation step=${resumedCheckpoint.checkpoint.nextStep}`);
     }
     const branchMetadata = () => ({
       [CHAT_ACTIVE_FOLDER_METADATA_KEY]: activeFolderRoot,
@@ -3958,29 +3965,23 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     };
     let checkpointPersisted = Boolean(resumedCheckpoint);
     let checkpointWrite = Promise.resolve();
+    let checkpointVersion = 0, lastSaved, updateYield = false, boundaryStep = 0;
     const persistCheckpoint = (checkpoint) => {
       if (pastedImages.length > 0) return;
+      const version = ++checkpointVersion;
+      checkpointPersisted = false;
       checkpointWrite = checkpointWrite.then(async () => {
         await checkpointStore.save(checkpointId, checkpoint);
-        checkpointPersisted = true;
+        if (version === checkpointVersion) {
+          lastSaved = { nextStep: checkpoint.nextStep, createdAt: checkpoint.createdAt };
+          checkpointPersisted = true;
+        }
       }).catch((error2) => {
         output2.appendLine(`[checkpoint] failed to persist ${checkpointId}: ${error2 instanceof Error ? error2.message : String(error2)}`);
       });
     };
     const ocActiveTurnKey = !backgroundRun && !branchPlan && ocThisSessionRes ? `${ocThisSessionRes}::${checkpointId}` : "";
-    if (ocActiveTurnKey) {
-      ocActiveTurns.set(ocActiveTurnKey, {
-        sessionResource: ocThisSessionRes,
-        checkpointId,
-        hasCheckpoint: () => checkpointPersisted,
-        flushCheckpoint: () => checkpointWrite,
-        prompt,
-        vendor: selectedVendor || "",
-        modelId: selectedModel || "",
-        providerModelId: selectedProviderModelId || "",
-        workspaceRoot: workspaceRoot3 || ""
-      });
-    }
+    if (ocActiveTurnKey) ocActiveTurns.set(ocActiveTurnKey, true);
     output2.appendLine(`[native-chat] request tools total=${requestTools.total} enabled=${requestTools.enabled} mcp=${requestTools.tools.length} names=${requestTools.tools.map((tool) => tool.name).join(",") || "none"}`);
     let ocToolsChangedNote = "";
     try {
@@ -4116,7 +4117,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       let ocAgentsInstructions;
       let ocGlobRuleDirs = []; // glob-rules-20261210: 规则目录交给 agent-host，读 / 改到匹配文件时把带 globs 的规则附在工具结果里
       // AllDe context-fixes step02 + cache-all-20261214: 任务卡策略与权限模式放进 modeInstructions（由 <runtime_context> 按变化去重，不再每轮重复塞进用户消息）
-      const ocTaskCardRuntimeNote = !textMerge && chatTaskPolicyEnabled ? `<task_card>\n${ocDutyTurn ? `On-demand task card: Skip set_todos for greetings/Q&A/1-2 quick reads. For real tasks (edits, commands, desktop, or 3+ steps), create a Simplified Chinese card via set_todos(new_task=true, task_title, todos), update progress, and pass final text + set_todos(lifecycle="completed") together in one duty_report.` : `On-demand task card: Skip set_todos for greetings/Q&A/1-2 quick reads. For real tasks (edits, commands, desktop, subagents, or 3+ steps), call set_todos(new_task=true, task_title, todos) alongside your first work tool and close with lifecycle="completed"/"blocked"/"cancelled" before finishing.`} ${OC_ONE_TASK_CARD_RULE}\n</task_card>` : "";
+      const ocTaskCardRuntimeNote = !textMerge && chatTaskPolicyEnabled ? `<task_card>\nOn-demand task card: Skip set_todos for greetings/Q&A/1-2 quick reads. For real tasks (edits, commands, desktop, subagents, or 3+ steps), call set_todos(new_task=true, task_title, todos) alongside your first work tool and close with lifecycle="completed"/"blocked"/"cancelled" before finishing. ${ocDutyTurn ? "Send final text and the closing set_todos together in one duty_report. " : ""}${OC_ONE_TASK_CARD_RULE}\n</task_card>` : "";
       if (typeof nativeAutomationContext?.memoryDelta === "string" && nativeAutomationContext.memoryDelta.trim()) ocExtraPromptContext += `\n\n<memory_delta>\n${nativeAutomationContext.memoryDelta.trim()}\n</memory_delta>`;
       // chat-task-context-20261210：Chat 规则组里「参考工作区任务卡」开着时，附上本工作区其他智能体任务卡的简报；没有卡就什么都不加
       try {
@@ -4631,6 +4632,13 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
         // rules-sys-step01: 规则正文只在编辑后才变，放进系统提示词（比放在 <runtime_context> 用户消息里更被遵守，前缀缓存也稳定）
         systemRules: !textMerge && typeof nativeAutomationContext?.text === "string" ? nativeAutomationContext.text : ""
       }, (item) => {
+        if (item.type === 'checkpoint_loaded' && resumedCheckpoint && item.step === resumedCheckpoint.checkpoint.nextStep && !item.data?.subagent) {
+          checkpointAccepted = true;
+          output2.appendLine(`[native-chat] checkpoint loaded by agent host step=${item.step}`);
+          if (ticket) stream.progress(`更新后已载入检查点，从第 ${item.step} 步继续。`);
+          return;
+        }
+        if (updateYield && item.type === 'yield' && item.data?.checkpointBoundary && !item.data?.subagent) boundaryStep = item.step;
         ocLiveTurnTrack(ocLive, item);
         if (item.type === "model_delta" || item.type === "tool_call_delta" || item.type === "tool_call" || item.type === "model_thinking_delta") ocGroupOutputStarted = true;
         if (item.type === "model_delta") {
@@ -4703,12 +4711,14 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
         // hark-auto-retry-20261206: 对话出错后自动重试，和其它步骤一样显示一行进度「自动重试 x/n：原因」
         if (item.type === "auto_retry") {
           const retry = dataRecord(item);
-          output2.appendLine(`[native-chat] auto retry ${String(retry.attempt)}/${String(retry.max)} kind=${String(retry.kind ?? "error")} step=${String(item.step ?? "")} delay=${String(retry.delayMs)}ms partial=${retry.partial === true} continued=${String(retry.continued ?? 0)} reason=${String(retry.reason ?? "")}`);
+          output2.appendLine(`[native-chat] auto retry ${retry.attempt ?? "-"}/${retry.max ?? "-"} total=${retry.total ?? "-"}/${retry.totalMax ?? "-"} kind=${String(retry.kind ?? "error")} step=${String(item.step ?? "")} delay=${String(retry.delayMs)}ms partial=${retry.partial === true} continued=${String(retry.continued ?? 0)} reason=${String(retry.reason ?? "")}`);
           if (token.isCancellationRequested) return;
           try { const ocRest = ocTextToolFilter.flush(); if (ocRest) stream.markdown(ocRest); } catch {} // leak-guard: 断开前缓存的半段文本先放出，不混进重试后的回复
           closeOpenThinking();
           const why = retry.timeoutKind ? `\u7B49\u5F85${timeoutKindLabel(retry.timeoutKind)}\u65F6\u8D85\u65F6` : String(retry.reason ?? "").slice(0, 80);
-          stream.progress(`自动重试 ${String(retry.attempt)}${retry.unlimited ? "（全自动，不限次数）" : "/" + String(retry.max)}${why ? `：${why}` : ""}`);
+          const count = retry.max > 0 ? ` ${retry.attempt}/${retry.max}` : "";
+          const total = retry.totalMax > 0 ? `（本轮累计 ${retry.total}/${retry.totalMax}）` : "";
+          stream.progress(`${retry.kind === "incomplete_turn" ? "核对进度" : "自动重试"}${count}${total}${why ? `：${why}` : ""}`);
           return;
         }
         // dsh-subagents: 子代理运行卡片（运行中实时输出、用时、token、完成/停止/失败）
@@ -4764,7 +4774,12 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
         toolInvocationToken: request.toolInvocationToken,
         cancellationToken: token,
         // steer-step01: 运行中收到「插话」时，工作台把 yieldRequested 置为 true
-        isYieldRequested: () => chatContext?.yieldRequested === true,
+        isYieldRequested: () => {
+          if (chatContext?.yieldRequested === true) return true;
+          if (!draining || !ocActiveTurnKey || ocGoal || ocDutyTurn || pastedImages.length || !request.id || request.command || /^\s*\//.test(prompt) || !checkpointPersisted) return false;
+          updateYield = true;
+          return true;
+        },
         // checkpoint-step01: apply_patch 的修改交给对话编辑会话记录（保留 / 撤销 / 恢复检查点）
         ...ocExternalEditHooks(stream, backgroundRun || codeWorktree ? void 0 : workspaceRoot3, output2),
         onHook: (event, payload) => runHooks(ocHookConfig, event, payload, workspaceRoot3, (line) => output2.appendLine(line)),
@@ -4783,11 +4798,25 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
       for (const ocTried = /* @__PURE__ */ new Set(); ; ) {
         try {
           result = await ocRunAgentOnce();
+          if (updateYield && boundaryStep && !token.isCancellationRequested) {
+            await checkpointWrite;
+            const stop = { requestId: request.id, sessionResource: ocThisSessionRes, checkpointId,
+              vendor: selectedVendor || '', modelId: effectiveModel, providerModelId: selectedProviderModelId || '',
+              workspaceRoot: workspaceRoot3, ...lastSaved, savedAt: Date.now() };
+            const safe = checkpointPersisted && stop.nextStep === boundaryStep && await globalThis.__ocChatUpdateBridge.verify(stop);
+            if (draining && !token.isCancellationRequested) updateStops.set(ocThisSessionRes, safe ? stop : {});
+            finishChatPlaceholder(false);
+            if (safe) stream.progress('已保存执行进度，等待版本切换。若更新取消，请在原会话发送“继续”。');
+            return { ...(!safe ? { errorDetails: { message: '无法验证最新检查点。已暂停，请先核对最后一次操作。' } } : {}),
+              metadata: { allde: true, [CHAT_TASK_OWNER_METADATA_KEY]: chatTaskOwnerId, ...branchMetadata(), ...serializedToolHistory(),
+                ...(safe ? { alldeUpdateCheckpoint: checkpointId, [ALLDE_CHECKPOINT_ID_METADATA_KEY]: checkpointId,
+                  [ALLDE_CHECKPOINT_RECOVERABLE_METADATA_KEY]: true, [ALLDE_CHECKPOINT_REASON_METADATA_KEY]: 'update_restart' } : {}) } };
+          }
           if (effectiveRuntimeModel.groupMemberKey) globalThis.__alldeModelGroupMark?.succeeded(effectiveRuntimeModel.groupMemberKey);
           break;
         } catch (error2) {
           const ocKey = effectiveRuntimeModel.groupMemberKey;
-          if (!ocKey || token.isCancellationRequested) throw error2;
+          if (!ocKey || token.isCancellationRequested || resumedCheckpoint) throw error2;
           const ocReason = error2 instanceof Error ? error2.message : String(error2);
           // 只有额度 / 限流 / 余额 / 鉴权额度类错误才冷却并换下一个候选；普通请求错误直接报出
           const ocMarked = globalThis.__alldeModelGroupMark?.failed(ocKey, ocReason, error2);
@@ -4936,7 +4965,7 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
           : `\u7B49\u5F85${label}\u65F6\u8D85\u65F6${interruption.autoRetried ? `（已自动重试 ${interruption.autoRetried} 次）` : ""}\uFF0C\u5F53\u524D\u751F\u6210\u5DF2\u6682\u505C\u3002${recovery}`;
         output2.appendLine(`[native-chat] interrupted model=${selectedModel} timeout=${String(interruption.timeoutKind)} checkpoint=${checkpointPersisted ? checkpointId : "unavailable"}`);
         return {
-          errorDetails: { message: ocTimeoutMessage },
+          errorDetails: { message: interruption.retryTotal >= interruption.retryLimit ? `本轮自动重试已达上限（${interruption.retryTotal}/${interruption.retryLimit}）。${ocTimeoutMessage}` : ocTimeoutMessage },
           metadata: {
             allde: true,
             [CHAT_TASK_OWNER_METADATA_KEY]: chatTaskOwnerId,
@@ -5039,6 +5068,9 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
             }
           };
         }
+        if (typeof request?.id === "string" && request.id) {
+          try { chatTaskBridge?.dispatcher?.taskStore?.cancelTasksForChatRequest?.(request.id); } catch {}
+        }
         await checkpointStore.delete(checkpointId);
         output2.appendLine("[native-chat] canceled by user");
         return {
@@ -5053,17 +5085,28 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
         };
       }
       const message2 = error2 instanceof Error ? error2.message : String(error2);
-      await checkpointStore.delete(checkpointId);
-      output2.appendLine(`[native-chat] failed: ${message2}`);
+      // checkpoint-fallback-20261218: 上游限流 / 过载 / 网络类错误时，本轮检查点已写入且读回仍有效就保留，
+      // 并在结果里写入 id + 可恢复标记，下次发「继续」能接上；其他错误照旧删除。分支 / 隔离工作树轮次不走检查点恢复，不保留。
+      let ocKeepCheckpoint = false;
+      if (!branchPlan && !codeWorktree && checkpointPersisted && isRetryableTurnError(error2, message2)) {
+        try { ocKeepCheckpoint = Boolean(await checkpointStore.load(checkpointId, effectiveModel, workspaceRoot3)); } catch { ocKeepCheckpoint = false; }
+      }
+      if (!ocKeepCheckpoint && (!resumedCheckpoint || checkpointAccepted)) await checkpointStore.delete(checkpointId);
+      output2.appendLine(`[native-chat] failed: ${message2}${ocKeepCheckpoint ? ` (retryable, checkpoint=${checkpointId} kept)` : ""}`);
       ocAgentsView?.finish(ocLive.key, "failed");
       ocLiveTurnUsage.delete(ocLive.key);
       // AllDe: 失败只通过 errorDetails 显示一次，不再额外输出“AllDe failed”文字
       return {
-        errorDetails: { message: message2 },
+        errorDetails: { message: ocKeepCheckpoint ? `${message2}\n\n已保存的进度仍有效，发送“继续”可从检查点接着执行，不会重复已完成的工具调用。` : message2 },
         metadata: {
           allde: true,
           [CHAT_TASK_OWNER_METADATA_KEY]: chatTaskOwnerId,
           [CHAT_ACTIVE_FOLDER_METADATA_KEY]: activeFolderRoot,
+          ...ocKeepCheckpoint ? {
+            [ALLDE_CHECKPOINT_ID_METADATA_KEY]: checkpointId,
+            [ALLDE_CHECKPOINT_RECOVERABLE_METADATA_KEY]: true,
+            [ALLDE_CHECKPOINT_REASON_METADATA_KEY]: "retryable_error"
+          } : {},
           ...serializedToolHistory()
         }
       };
@@ -5082,7 +5125,20 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
     }
   };
   const handler = async (request, chatContext, stream, token) => {
-    const parallelScope = {};
+    if (globalThis.__ocUpdatingShutdown) return { errorDetails: { message: '正在切换版本，请在重启后发送。' } };
+    const sr = ocSessionResourceString(request?.sessionResource);
+    const ticket = globalThis.__ocPendingUpdateCheckpoints.get(sr);
+    if (ticket) {
+      if (ticket.requestId !== request.id || !vscode19.workspace.isTrusted) return { errorDetails: { message: '原对话已变化或工作区不受信任，未自动执行。' } };
+      globalThis.__ocPendingUpdateCheckpoints.delete(sr);
+    }
+    updateStops.delete(sr);
+    handlers++;
+    try { return await handleTurn(request, chatContext, stream, token, ticket); }
+    finally { handlers--; }
+  };
+  const handleTurn = async (request, chatContext, stream, token, ticket) => {
+    const parallelScope = { updateTicket: ticket };
     const child = runtime.agentChats?.forResource(ocSessionResourceString(request?.sessionResource));
     if (child && (child.runId || child.team)) {
       return runtime.agentChats.replyLive(child, request, stream, token);
