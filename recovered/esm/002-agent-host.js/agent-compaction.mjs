@@ -152,6 +152,7 @@ function createContextCompactor(env, deps) {
         messages: chatMsgs,
         // dsh-context-align item2: 走缓存的摘要请求与主请求同样的 thinking 设置和工具定义，保证前缀一致
         ...deepSeek ? { thinking: { type: withTools && env.deepSeekThinking ? "enabled" : "disabled" }, max_tokens: Math.min(withTools && env.deepSeekThinking ? 32768 : 8192, Math.max(1024, maxOutputTokens)) } : {},
+        ...!deepSeek && (env.genericReasoningEffort || env.responsesReasoningEffort) ? { reasoning_effort: "low" } : {},
         ...withTools && env.tools?.length ? { tools: env.tools } : {},
         ...includeCacheKey && promptCacheKey && cachePolicy.sendPromptCacheKeyBody ? { prompt_cache_key: promptCacheKey } : {},
         stream: true,

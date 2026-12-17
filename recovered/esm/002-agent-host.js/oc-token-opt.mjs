@@ -12,7 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 
-const OC_TOKEN_OPT_DEFAULTS = { readDedup: true, changedFiles: true, staleDrop: true, staleDropMinTokens: 6e3, staleDropEveryTurns: 4, digest: false, digestMinChars: 4e4 };
+const OC_TOKEN_OPT_DEFAULTS = { readDedup: true, changedFiles: true, staleDrop: true, staleDropMinTokens: 16e3, staleDropEveryTurns: 8, digest: false, digestMinChars: 4e4 };
 const OC_COMPACTED_TOOL_PREFIX = "[Old tool result compacted to save context:";
 const OC_CLEARED_MARKERS = ["[Old tool result cleared to save context:", OC_COMPACTED_TOOL_PREFIX, "[... tool result middle pruned ...]", "older tool context trimmed to save context", "\n\n[...]\n\n", "[superseded tool result cleared:", "Full formatted result stored at:"];
 const OC_STALE_PREFIX = "[superseded tool result cleared:";

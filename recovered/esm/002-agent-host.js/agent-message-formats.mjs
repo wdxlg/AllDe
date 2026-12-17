@@ -114,7 +114,7 @@ function toCodexResponsesInput(messages) {
         if (!name) continue;
         input2.push({
           type: "function_call",
-          call_id: row.id ?? `tool-${Date.now()}-${input2.length}`,
+          call_id: row.id ?? `tool-idx-${input2.length}`,
           name,
           arguments: typeof row.function?.arguments === "string" ? row.function.arguments : JSON.stringify(row.function?.arguments ?? {})
         });
@@ -221,7 +221,7 @@ function toAnthropicMessages(messages) {
         if (!name) continue;
         blocks.push({
           type: "tool_use",
-          id: row.id ?? `tool-${Date.now()}-${blocks.length}`,
+          id: row.id ?? `tool-idx-${index}-${blocks.length}`,
           name,
           input: parseToolCallArguments(row.function?.arguments)
         });

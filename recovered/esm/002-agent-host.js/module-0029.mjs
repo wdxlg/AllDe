@@ -1858,7 +1858,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     if (ocProfileTools.size) Object.defineProperty(input2, "__ocProfileTools", { value: ocProfileTools, configurable: true, enumerable: false, writable: true });
     const restoredCheckpoint = usableCheckpoint(input2.checkpoint, input2, availableToolNames);
     const toolDefinitionTokens = advertisedTools.length ? estimatedTokens(advertisedTools.map((tool) => [tool.name, tool.description ?? "", tool.inputSchema ?? {}])) + 4 : 0;
-    const contextCompactor = createContextCompactor({ input2, fetchImpl, emitTrace, availableToolNames, toolDefinitionTokens, codex, anthropic, deepSeek, deepSeekThinking, tools, anthropicTools, codexTools, anthropicMaxOutputTokens, responsesReasoningEffort, codexServiceTier, maxOutputTokens, calibrated, usableContextWindow, keepRecentContextTokens, get messages() { return messages; }, get endpoint() { return endpoint; }, get responses() { return responses; }, get managedContextWindow() { return managedContextWindow; }, get promptCacheKey() { return promptCacheKey; } }, { requestModelStream, requestChatCompletion, contextHistoryHash, summarizeEvictedHistory, streamUsageUnsupportedRoutes, isStreamUsageOptionRejected, promptCacheKeyUnsupportedRoutes, isPromptCacheKeyRejected, writeHistoryTranscript: ocWriteHistoryTranscript, changedFilesNote: () => ocMeowChangedFilesNote(input2, messages) }); /*meow:cfnote*/
+    const contextCompactor = createContextCompactor({ input2, fetchImpl, emitTrace, availableToolNames, toolDefinitionTokens, codex, anthropic, deepSeek, deepSeekThinking, tools, anthropicTools, codexTools, anthropicMaxOutputTokens, genericReasoningEffort, responsesReasoningEffort, codexServiceTier, maxOutputTokens, calibrated, usableContextWindow, keepRecentContextTokens, get messages() { return messages; }, get endpoint() { return endpoint; }, get responses() { return responses; }, get managedContextWindow() { return managedContextWindow; }, get promptCacheKey() { return promptCacheKey; } }, { requestModelStream, requestChatCompletion, contextHistoryHash, summarizeEvictedHistory, streamUsageUnsupportedRoutes, isStreamUsageOptionRejected, promptCacheKeyUnsupportedRoutes, isPromptCacheKeyRejected, writeHistoryTranscript: ocWriteHistoryTranscript, changedFilesNote: () => ocMeowChangedFilesNote(input2, messages) }); /*meow:cfnote*/
     const cs = contextCompactor.state;
     const { applyContextCheckpoint, contextCheckpointResult, currentContextTokens, requestPlainCompletion, compactContext } = contextCompactor;
     let promptCacheKey;
@@ -1881,12 +1881,12 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         } catch {
         }
       }
-      // cache-all-20261214: Only run ocDropStaleToolResults when context is actually under pressure (>=50% of compaction threshold),
-      // so small/medium conversations never mutate earlier tool messages in-place and break prompt cache.
+      // cache-all-20261218: Only run ocDropStaleToolResults under real context pressure (>=65% of compaction threshold),
+      // avoiding premature prefix mutations that bust 46%~90% upstream KV cache on medium conversations.
       if (ocTokenSettings.staleDrop && !input2.compactOnly && !isDutyModel) {
         try {
           const ocPressureSpec = dshCompactSpec();
-          const ocStaleGate = !ocPressureSpec.error && ocPressureSpec.threshold > 0 ? Math.floor(ocPressureSpec.threshold * 0.5) : Math.floor(usableContextWindow() * 0.5);
+          const ocStaleGate = !ocPressureSpec.error && ocPressureSpec.threshold > 0 ? Math.floor(ocPressureSpec.threshold * 0.65) : Math.floor(usableContextWindow() * 0.65);
           if (currentContextTokens() >= ocStaleGate) {
             const ocDropped = ocDropStaleToolResults(messages, cs.turnUserMessage ? messages.indexOf(cs.turnUserMessage) : messages.length, { everyTurns: ocTokenSettings.staleDropEveryTurns, minTokens: ocTokenSettings.staleDropMinTokens, estimate: estimatedTokens, root: input2.workspaceRoot });
             if (ocDropped.count) console.error(`[agent-host] cleared ${ocDropped.count} superseded tool results (~${ocDropped.freed} tokens)`);
@@ -2070,15 +2070,14 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         if (cs.pendingEvictedHistory.length > 0) {
           await compactContext("history", { step });
         }
-        // rolling-tool-prune: 仿反重力 / Claude Code，长任务步内达到压力线（35% 窗口或 90K token 取较小值）时，
-        // 按 8 步量化边界滚动折叠更早的巨型工具输出（覆盖 bridge_batch / run_command / read_files / search_files），
-        // 既避免 1 句话连跑几十步把上下文撑爆，又保持前缀在量化窗口内稳定命中 KV 缓存。
+        // rolling-tool-prune (cache-all-20261218): 仅在真正接近上下文压力线（65% 窗口或 180K token 取较小值）时，
+        // 按 16 步量化边界且至少释放 24K token 才滚动折叠更早工具输出，防止 90K 时过早改写前缀击穿 46%~90% 上游 KV 缓存。
         if (ocTokenSettings.staleDrop && !input2.compactOnly) {
-          const rollingGate = Math.min(Math.floor(usableContextWindow() * 0.35), 90000);
+          const rollingGate = Math.min(Math.floor(usableContextWindow() * 0.65), 180000);
           const rollingBefore = currentContextTokens();
           if (rollingBefore >= rollingGate) {
             const rollingKeep = Math.max(6, Math.min(10, contextSettings.keepToolResults ?? 8));
-            const rolling = ocPruneOldToolOutputs(messages, { keepRecentTools: rollingKeep, stepQuant: 8, minChars: 1600, minTokens: 10000, estimate: estimatedTokens });
+            const rolling = ocPruneOldToolOutputs(messages, { keepRecentTools: rollingKeep, stepQuant: 16, minChars: 1600, minTokens: 24000, estimate: estimatedTokens });
             if (rolling.count > 0) {
               cs.measuredContext = void 0;
               emitTrace({ type: "context_compaction", step, data: { phase: "pruned", reason: "rolling_tool_prune", pruned: rolling.count, freed: rolling.freed, before: rollingBefore, after: currentContextTokens(), window: managedContextWindow } });
