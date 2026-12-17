@@ -359,7 +359,7 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     st.textContent = [
       ".allde-chat-activity-wrap { display: flex; flex-direction: column; gap: 5px; }",
       ".oc-activity-inline-visual { margin: 0 0 4px 20px; display: flex; flex-direction: column; gap: 6px; }",
-      ".oc-inline-img-strip { display: flex; flex-wrap: nowrap; gap: 6px; overflow-x: auto; padding: 2px 0; scrollbar-width: thin; }",
+      ".oc-inline-img-strip { display: flex; flex-wrap: nowrap; gap: 6px; overflow-x: auto; padding: 2px 0; }",
       ".oc-inline-img-thumb { flex: none; width: 84px; height: 58px; border-radius: 5px; overflow: hidden; border: 1px solid var(--vscode-chat-requestBorder, rgba(128,128,128,0.25)); background: var(--vscode-editor-background, #18181b); cursor: zoom-in; padding: 0; transition: border-color 110ms ease, transform 100ms ease; }",
       ".oc-inline-img-thumb:hover { border-color: var(--vscode-focusBorder, #0078d4); }",
       ".oc-inline-img-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }",

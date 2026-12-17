@@ -551,14 +551,6 @@ var ModelPickerWidget = class extends Disposable {
 .oc-mp-agent.is-running b{color:var(--vscode-charts-green,#72cc9c)}
 .oc-mp-empty{padding:10px 12px;color:var(--oc-muted)}
 .oc-mp .oc-mp-foot{display:flex;flex:none;align-items:center;justify-content:flex-start;gap:7px;height:30px;padding:0 12px;border-top:1px solid var(--oc-line);font-size:12px}
-/* Chromium ignores scrollbar pseudo-elements if a non-auto standard width or color wins. */
-.oc-mp :is(.oc-mp-list,.oc-mp-filters,.oc-mp-filters>div){scrollbar-width:auto!important;scrollbar-color:auto!important}
-.oc-mp ::-webkit-scrollbar{width:10px;height:10px;background:transparent}
-.oc-mp ::-webkit-scrollbar-button{display:none;width:0;height:0}
-.oc-mp ::-webkit-scrollbar-track,.oc-mp ::-webkit-scrollbar-corner{background:transparent}
-.oc-mp ::-webkit-scrollbar-thumb{border:0;border-radius:0;min-height:20px;background:var(--vscode-scrollbarSlider-background,rgba(121,121,121,.4))}
-.oc-mp ::-webkit-scrollbar-thumb:hover{background:var(--vscode-scrollbarSlider-hoverBackground,rgba(100,100,100,.7))}
-.oc-mp ::-webkit-scrollbar-thumb:active{background:var(--vscode-scrollbarSlider-activeBackground,rgba(191,191,191,.4))}
 @media(max-width:395px){.oc-mp-nav .codicon{display:none}.oc-mp-nav button{gap:3px;padding-inline:2px}}
 @media(max-height:500px){.oc-mp-filters{max-height:56px}.oc-mp-nav button{height:27px}.oc-mp-search{margin:4px 8px}.oc-mp .oc-mp-foot{height:25px}}
 `;

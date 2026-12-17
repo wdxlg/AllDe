@@ -25223,24 +25223,6 @@ a.allde-chat-activity-item:focus-visible {
   white-space: pre-wrap;
   word-break: break-word;
 }
-.allde-chat-activity-section pre::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-.allde-chat-activity-section pre::-webkit-scrollbar-corner,
-.allde-chat-activity-section pre::-webkit-scrollbar-track {
-  background: transparent;
-}
-.allde-chat-activity-section pre::-webkit-scrollbar-thumb {
-  background: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4));
-  border-radius: 0;
-}
-.allde-chat-activity-section pre::-webkit-scrollbar-thumb:hover {
-  background: var(--vscode-scrollbarSlider-hoverBackground, rgba(100, 100, 100, 0.7));
-}
-.allde-chat-activity-section pre::-webkit-scrollbar-thumb:active {
-  background: var(--vscode-scrollbarSlider-activeBackground, rgba(191, 191, 191, 0.4));
-}
 .allde-chat-mini-diff {
   display: flex;
   min-width: 0;
@@ -25551,7 +25533,6 @@ a.allde-chat-activity-item:focus-visible {
   align-items: center;
   overflow-x: auto;
   overflow-y: hidden;
-  scrollbar-width: thin;
 }
 .chat-terminal-content-part .chat-terminal-content-title .chat-terminal-command-block > .rendered-markdown p {
   display: inline-flex;
@@ -27228,28 +27209,6 @@ div.simple-find-part-wrapper div.button:hover:not(.disabled) {
   pointer-events: none;
   transition: opacity 140ms ease, transform 140ms ease;
   z-index: 20;
-}
-.prompt-timeline-gutter-panel::-webkit-scrollbar {
-  width: var(--prompt-timeline-scrollbar-gutter);
-}
-.prompt-timeline-gutter-panel::-webkit-scrollbar-track {
-  background: var(--vscode-scrollbar-background);
-}
-.prompt-timeline-gutter-panel::-webkit-scrollbar-thumb {
-  min-height: var(--vscode-spacing-size200);
-  border: var(--vscode-strokeThickness) solid transparent;
-  border-radius: var(--vscode-cornerRadius-circle);
-  background: var(--vscode-scrollbarSlider-background);
-  background-clip: padding-box;
-}
-.prompt-timeline-gutter-panel::-webkit-scrollbar-thumb:hover {
-  background-color: var(--vscode-scrollbarSlider-hoverBackground);
-}
-.prompt-timeline-gutter-panel::-webkit-scrollbar-thumb:active {
-  background-color: var(--vscode-scrollbarSlider-activeBackground);
-}
-.prompt-timeline-gutter-panel::-webkit-scrollbar-corner {
-  display: none;
 }
 .prompt-timeline-rail-gutter.revealed .prompt-timeline-gutter-panel {
   opacity: 1;
@@ -31307,26 +31266,6 @@ button.chat-debug-cache-finding.is-clickable:focus-visible {
   overflow-x: hidden;
   overflow-y: auto;
 }
-.ai-customization-management-editor .codex-content-container .models-widget {
-  scrollbar-color: var(--vscode-scrollbarSlider-background) transparent;
-}
-.ai-customization-management-editor .codex-content-container .models-widget::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-.ai-customization-management-editor .codex-content-container .models-widget::-webkit-scrollbar-track,
-.ai-customization-management-editor .codex-content-container .models-widget::-webkit-scrollbar-corner {
-  background: transparent;
-}
-.ai-customization-management-editor .codex-content-container .models-widget::-webkit-scrollbar-thumb {
-  background: var(--vscode-scrollbarSlider-background);
-}
-.ai-customization-management-editor .codex-content-container .models-widget::-webkit-scrollbar-thumb:hover {
-  background: var(--vscode-scrollbarSlider-hoverBackground);
-}
-.ai-customization-management-editor .codex-content-container .models-widget::-webkit-scrollbar-thumb:active {
-  background: var(--vscode-scrollbarSlider-activeBackground);
-}
 .ai-customization-management-editor .models-content-container .models-add-model-button {
   display: none;
 }
@@ -32174,25 +32113,6 @@ button.chat-debug-cache-finding.is-clickable:focus-visible {
   min-width: 0;
   min-height: 0;
   padding: 4px 14px 6px;
-}
-.monaco-dialog-box.automation-dialog .dialog-message-row .dialog-message-container::-webkit-scrollbar {
-  width: 10px;
-}
-.monaco-dialog-box.automation-dialog .dialog-message-row .dialog-message-container::-webkit-scrollbar-track {
-  background-color: transparent;
-}
-.monaco-dialog-box.automation-dialog .dialog-message-row .dialog-message-container::-webkit-scrollbar-thumb {
-  min-height: 20px;
-  background-color: var(--vscode-scrollbarSlider-background);
-}
-.monaco-dialog-box.automation-dialog .dialog-message-row .dialog-message-container::-webkit-scrollbar-thumb:hover {
-  background-color: var(--vscode-scrollbarSlider-hoverBackground);
-}
-.monaco-dialog-box.automation-dialog .dialog-message-row .dialog-message-container::-webkit-scrollbar-thumb:active {
-  background-color: var(--vscode-scrollbarSlider-activeBackground);
-}
-.monaco-dialog-box.automation-dialog .dialog-message-row .dialog-message-container::-webkit-scrollbar-corner {
-  display: none;
 }
 .automation-dialog-open .context-view.monaco-component {
   z-index: 2600 !important;
@@ -33081,24 +33001,6 @@ button.chat-debug-cache-finding.is-clickable:focus-visible {
   overflow: auto;
   scroll-padding-block: 12px;
   color: var(--vscode-foreground);
-}
-.allde-bridge::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-.allde-bridge::-webkit-scrollbar-corner,
-.allde-bridge::-webkit-scrollbar-track {
-  background: transparent;
-}
-.allde-bridge::-webkit-scrollbar-thumb {
-  background: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4));
-  border-radius: 0;
-}
-.allde-bridge::-webkit-scrollbar-thumb:hover {
-  background: var(--vscode-scrollbarSlider-hoverBackground, rgba(100, 100, 100, 0.7));
-}
-.allde-bridge::-webkit-scrollbar-thumb:active {
-  background: var(--vscode-scrollbarSlider-activeBackground, rgba(191, 191, 191, 0.4));
 }
 .allde-bridge-card h2,
 .allde-bridge-card h3,
@@ -34133,29 +34035,9 @@ button.chat-debug-cache-finding.is-clickable:focus-visible {
   overscroll-behavior: contain;
   scroll-padding-block: 12px;
   -webkit-overflow-scrolling: touch;
-  scrollbar-width: thin;
-  scrollbar-color: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4)) transparent;
   color: var(--vscode-foreground);
   font-size: 13px;
   line-height: 1.55;
-}
-.allde-skill-page::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-.allde-skill-page::-webkit-scrollbar-corner,
-.allde-skill-page::-webkit-scrollbar-track {
-  background: transparent;
-}
-.allde-skill-page::-webkit-scrollbar-thumb {
-  background: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4));
-  border-radius: 0;
-}
-.allde-skill-page::-webkit-scrollbar-thumb:hover {
-  background: var(--vscode-scrollbarSlider-hoverBackground, rgba(100, 100, 100, 0.7));
-}
-.allde-skill-page::-webkit-scrollbar-thumb:active {
-  background: var(--vscode-scrollbarSlider-activeBackground, rgba(191, 191, 191, 0.4));
 }
 .allde-skill-page h1 {
   margin: 0 0 6px;
@@ -34876,32 +34758,6 @@ button.chat-debug-cache-finding.is-clickable:focus-visible {
   padding: 0 0 24px;
   overflow: auto;
   color: var(--vscode-foreground);
-  scrollbar-width: thin;
-  scrollbar-color: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4)) transparent;
-}
-.allde-multimodel::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-  background: transparent;
-}
-.allde-multimodel::-webkit-scrollbar-track,
-.allde-multimodel::-webkit-scrollbar-corner {
-  background: transparent;
-}
-.allde-multimodel::-webkit-scrollbar-button {
-  display: none;
-  width: 0;
-  height: 0;
-}
-.allde-multimodel::-webkit-scrollbar-thumb {
-  background: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4));
-  border-radius: 5px;
-}
-.allde-multimodel::-webkit-scrollbar-thumb:hover {
-  background: var(--vscode-scrollbarSlider-hoverBackground, rgba(100, 100, 100, 0.7));
-}
-.allde-multimodel::-webkit-scrollbar-thumb:active {
-  background: var(--vscode-scrollbarSlider-activeBackground, rgba(191, 191, 191, 0.4));
 }
 .allde-multimodel-card {
   box-sizing: border-box;
@@ -36672,30 +36528,6 @@ button.chat-debug-cache-finding.is-clickable:focus-visible {
   overflow: auto;
   overscroll-behavior: contain;
 }
-.allde-bridge-session-view *::-webkit-scrollbar,
-.allde-bridge-session-view ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-.allde-bridge-session-view *::-webkit-scrollbar-corner,
-.allde-bridge-session-view ::-webkit-scrollbar-corner,
-.allde-bridge-session-view *::-webkit-scrollbar-track,
-.allde-bridge-session-view ::-webkit-scrollbar-track {
-  background: transparent;
-}
-.allde-bridge-session-view *::-webkit-scrollbar-thumb,
-.allde-bridge-session-view ::-webkit-scrollbar-thumb {
-  background: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4));
-  border-radius: 0;
-}
-.allde-bridge-session-view *::-webkit-scrollbar-thumb:hover,
-.allde-bridge-session-view ::-webkit-scrollbar-thumb:hover {
-  background: var(--vscode-scrollbarSlider-hoverBackground, rgba(100, 100, 100, 0.7));
-}
-.allde-bridge-session-view *::-webkit-scrollbar-thumb:active,
-.allde-bridge-session-view ::-webkit-scrollbar-thumb:active {
-  background: var(--vscode-scrollbarSlider-activeBackground, rgba(191, 191, 191, 0.4));
-}
 .allde-bridge-session-timeline {
   box-sizing: border-box;
   width: 100%;
@@ -37680,34 +37512,6 @@ button.chat-debug-cache-finding.is-clickable:focus-visible {
   overscroll-behavior: contain;
   max-width: none;
   padding: 6px 9px 8px;
-}
-.allde-bridge-task-shelf .allde-bridge-session-todos-region {
-  scrollbar-width: thin;
-  scrollbar-color: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4)) transparent;
-}
-.allde-bridge-task-shelf .allde-bridge-session-todos-region::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-  background: transparent;
-}
-.allde-bridge-task-shelf .allde-bridge-session-todos-region::-webkit-scrollbar-track,
-.allde-bridge-task-shelf .allde-bridge-session-todos-region::-webkit-scrollbar-corner {
-  background: transparent;
-}
-.allde-bridge-task-shelf .allde-bridge-session-todos-region::-webkit-scrollbar-button {
-  display: none;
-  width: 0;
-  height: 0;
-}
-.allde-bridge-task-shelf .allde-bridge-session-todos-region::-webkit-scrollbar-thumb {
-  background: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4));
-  border-radius: 5px;
-}
-.allde-bridge-task-shelf .allde-bridge-session-todos-region::-webkit-scrollbar-thumb:hover {
-  background: var(--vscode-scrollbarSlider-hoverBackground, rgba(100, 100, 100, 0.7));
-}
-.allde-bridge-task-shelf .allde-bridge-session-todos-region::-webkit-scrollbar-thumb:active {
-  background: var(--vscode-scrollbarSlider-activeBackground, rgba(191, 191, 191, 0.4));
 }
 .allde-bridge-task-shelf .allde-bridge-todos {
   margin: 0 0 7px;
@@ -41029,20 +40833,6 @@ details[open] > .allde-task-group-heading::after {
 .image-carousel-editor .main-image-container.zoomed {
   overflow: auto;
   padding: 0;
-  scrollbar-color: var(--vscode-scrollbarSlider-background) transparent;
-}
-.image-carousel-editor .main-image-container.zoomed::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-.image-carousel-editor .main-image-container.zoomed::-webkit-scrollbar-thumb {
-  background-color: var(--vscode-scrollbarSlider-background);
-}
-.image-carousel-editor .main-image-container.zoomed::-webkit-scrollbar-thumb:hover {
-  background-color: var(--vscode-scrollbarSlider-hoverBackground);
-}
-.image-carousel-editor .main-image-container.zoomed::-webkit-scrollbar-thumb:active {
-  background-color: var(--vscode-scrollbarSlider-activeBackground);
 }
 .image-carousel-editor .main-image {
   border-radius: 4px;
@@ -46574,19 +46364,8 @@ details[open] > .allde-task-group-heading::after {
 .modern-ui .agent-status-pill.compact-mode .agent-status-badge-section.sparkle .action-container {
   border-radius: 0;
 }
-.modern-ui .monaco-scrollable-element > .scrollbar > .slider {
-  border-radius: var(--vscode-cornerRadius-small);
-}
 .modern-ui .monaco-editor .minimap-slider .minimap-slider-horizontal {
   border-radius: var(--vscode-cornerRadius-small);
-}
-.modern-ui .monaco-diff-editor.has-diff-overview .modified-in-monaco-diff-editor .monaco-scrollable-element > .scrollbar.vertical > .slider {
-  border-radius: var(--vscode-cornerRadius-small) 0 0 var(--vscode-cornerRadius-small);
-}
-.modern-ui .xterm .xterm-scrollable-element > .xterm-scrollbar > .xterm-slider {
-  border-radius: var(--vscode-cornerRadius-small);
-  left: calc(var(--vscode-strokeThickness));
-  width: calc(100% - var(--vscode-strokeThickness));
 }
 .modern-ui .monaco-editor .sticky-widget {
   border-radius: 0;
@@ -52847,30 +52626,6 @@ body {
   flex: 1;
   overflow: auto;
 }
-.issue-reporter-wizard *::-webkit-scrollbar,
-.issue-reporter-wizard ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-.issue-reporter-wizard *::-webkit-scrollbar-corner,
-.issue-reporter-wizard ::-webkit-scrollbar-corner,
-.issue-reporter-wizard *::-webkit-scrollbar-track,
-.issue-reporter-wizard ::-webkit-scrollbar-track {
-  background: transparent;
-}
-.issue-reporter-wizard *::-webkit-scrollbar-thumb,
-.issue-reporter-wizard ::-webkit-scrollbar-thumb {
-  background: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4));
-  border-radius: 0;
-}
-.issue-reporter-wizard *::-webkit-scrollbar-thumb:hover,
-.issue-reporter-wizard ::-webkit-scrollbar-thumb:hover {
-  background: var(--vscode-scrollbarSlider-hoverBackground, rgba(100, 100, 100, 0.7));
-}
-.issue-reporter-wizard *::-webkit-scrollbar-thumb:active,
-.issue-reporter-wizard ::-webkit-scrollbar-thumb:active {
-  background: var(--vscode-scrollbarSlider-activeBackground, rgba(191, 191, 191, 0.4));
-}
 .issue-reporter-editor-tab {
   display: flex;
   flex-direction: column;
@@ -54798,15 +54553,6 @@ body.issue-reporter-body {
     margin-left: 0;
   }
 }
-.issue-reporter-body::-webkit-scrollbar {
-  width: 14px;
-}
-.issue-reporter-body::-webkit-scrollbar-thumb {
-  min-height: 20px;
-}
-.issue-reporter-body::-webkit-scrollbar-corner {
-  display: none;
-}
 .issue-reporter-body .issues-container {
   margin-left: 1.5em;
   margin-top: .5em;
@@ -54857,8 +54603,7 @@ body.issue-reporter-body {
   background-color: var(--vscode-input-background);
   color: var(--vscode-input-foreground);
 }
-.issue-reporter-body .monaco-workbench,
-.issue-reporter-body::-webkit-scrollbar-track {
+.issue-reporter-body .monaco-workbench {
   background-color: var(--vscode-editor-background) !important;
 }
 .issue-reporter-body .issue-reporter input[type=text],
@@ -54895,13 +54640,6 @@ body.issue-reporter-body {
 .issue-reporter-body a:hover,
 .issue-reporter-body .workbenchCommand:hover {
   color: var(--vscode-textLink-activeForeground);
-}
-.issue-reporter-body::-webkit-scrollbar-thumb:active {
-  background-color: var(--vscode-scrollbarSlider-activeBackground);
-}
-.issue-reporter-body::-webkit-scrollbar-thumb,
-.issue-reporter-body::-webkit-scrollbar-thumb:hover {
-  background-color: var(--vscode-scrollbarSlider-hoverBackground);
 }
 .issue-reporter-update-banner {
   color: var(--vscode-textLink-foreground);
@@ -56522,15 +56260,6 @@ body.issue-reporter-body {
 .allde-bridge .allde-bridge-provider-choice-card.selected .allde-bridge-provider-badge{border-color:var(--vscode-focusBorder)!important;color:var(--vscode-foreground)!important}
 .allde-bridge .allde-bridge-provider-summary{color:var(--vscode-descriptionForeground);font-size:12px;margin:4px 0 0!important}
 .allde-bridge ul.allde-bridge-provider-facts{margin:6px 0 0!important;padding-left:16px!important;font-size:12px;color:var(--vscode-descriptionForeground)}
-/* oc-bridge-page-redesign-4: 页面滚动条与 VS Code 原生滚动条风格一致（细、方角、无箭头、主题色） */
-*:has(> .allde-bridge)::-webkit-scrollbar{width:10px!important;height:10px!important;background:transparent!important}
-*:has(> .allde-bridge)::-webkit-scrollbar-button{display:none!important;width:0;height:0}
-*:has(> .allde-bridge)::-webkit-scrollbar-track{background:transparent!important;border:0!important;box-shadow:none!important}
-*:has(> .allde-bridge)::-webkit-scrollbar-corner{background:transparent!important}
-*:has(> .allde-bridge)::-webkit-scrollbar-thumb{background:var(--vscode-scrollbarSlider-background)!important;border-radius:0!important;border:0!important;min-height:30px}
-*:has(> .allde-bridge)::-webkit-scrollbar-thumb:hover{background:var(--vscode-scrollbarSlider-hoverBackground)!important}
-*:has(> .allde-bridge)::-webkit-scrollbar-thumb:active{background:var(--vscode-scrollbarSlider-activeBackground)!important}
-*:has(> .allde-bridge){scrollbar-width:auto;scrollbar-color:auto}
 
 /* oc-unified-ui-v1: MCP（Bridge）页精简 + 动效 */
 .allde-bridge .allde-bridge-card{border-radius:6px!important;padding:14px 16px!important;animation:ocu-bridge-in .2s cubic-bezier(.2,0,0,1) both}
@@ -57224,7 +56953,6 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   white-space: nowrap;
 }
 
-/* scrollbar-unify-20261128: 本体里用浏览器滚动条的地方统一成原生样式 */ .monaco-workbench ::-webkit-scrollbar-button{display:none!important} .monaco-workbench ::-webkit-scrollbar-track,.monaco-workbench ::-webkit-scrollbar-corner{background:transparent!important} .monaco-workbench ::-webkit-scrollbar-thumb{background:var(--vscode-scrollbarSlider-background,rgba(121,121,121,.4))!important;border:0!important;border-radius:0!important;background-clip:border-box!important} .monaco-workbench ::-webkit-scrollbar-thumb:hover{background:var(--vscode-scrollbarSlider-hoverBackground,rgba(100,100,100,.7))!important} .monaco-workbench ::-webkit-scrollbar-thumb:active{background:var(--vscode-scrollbarSlider-activeBackground,rgba(191,191,191,.4))!important}
 
 /* allde-arena-notifications-begin */
 /* AllDe Arena BrowserToast bottom-left notification system */
@@ -57714,21 +57442,6 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   opacity: 1 !important;
   pointer-events: auto !important;
   transition: none !important;
-}
-.interactive-session .interactive-request.editing .interactive-input-part .chat-editor-container .monaco-editor .monaco-scrollable-element > .scrollbar.vertical > .slider,
-.interactive-session .interactive-input-part.editing .chat-editor-container .monaco-editor .monaco-scrollable-element > .scrollbar.vertical > .slider {
-  width: 6px !important;
-  left: 2px !important;
-  border-radius: 3px;
-  background: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.42)) !important;
-}
-.interactive-session .interactive-request.editing .interactive-input-part .chat-editor-container .monaco-editor .monaco-scrollable-element > .scrollbar.vertical > .slider:hover,
-.interactive-session .interactive-input-part.editing .chat-editor-container .monaco-editor .monaco-scrollable-element > .scrollbar.vertical > .slider:hover {
-  background: var(--vscode-scrollbarSlider-hoverBackground, rgba(100, 100, 100, 0.7)) !important;
-}
-.interactive-session .interactive-request.editing .interactive-input-part .chat-editor-container .monaco-editor .monaco-scrollable-element > .scrollbar.vertical > .slider.active,
-.interactive-session .interactive-input-part.editing .chat-editor-container .monaco-editor .monaco-scrollable-element > .scrollbar.vertical > .slider.active {
-  background: var(--vscode-scrollbarSlider-activeBackground, rgba(191, 191, 191, 0.4)) !important;
 }
 .oc-json-rename-card {
   display: flex;

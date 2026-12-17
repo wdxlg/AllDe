@@ -102,7 +102,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .monaco-workbench .part.editor > .content .editor-group-container.empty > .title { display: none; }
 .monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-and-actions-container { display: flex; height: var(--editor-group-tab-height); position: relative; }
 .monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-and-actions-container > .monaco-scrollable-element { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
-.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-and-actions-container > .monaco-scrollable-element::-webkit-scrollbar { height: 3px; }
 .monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container { display: flex; height: var(--editor-group-tab-height); }
 .monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab { border-right: 1px solid var(--vscode-tab-border, transparent); align-items: center; flex: none; max-width: 240px; }
 .monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab:hover { background-color: var(--vscode-tab-hoverBackground, inherit); color: var(--vscode-tab-hoverForeground, inherit); }
@@ -302,13 +301,6 @@ body.oc-wr-sashing #main { cursor: inherit; }
 .oc-wr .monaco-keybinding > .monaco-keybinding-key-separator { display: inline-block; }
 .oc-wr-qi-empty { padding: 2px 12px 4px; color: var(--vscode-descriptionForeground); }
 
-/* ---------- 滚动条（VS Code 自绘，这里用原生滚动条套主题色） ---------- */
-.oc-wr ::-webkit-scrollbar { width: 10px; height: 10px; }
-.oc-wr ::-webkit-scrollbar-thumb { background: var(--vscode-scrollbarSlider-background); }
-.oc-wr ::-webkit-scrollbar-thumb:hover { background: var(--vscode-scrollbarSlider-hoverBackground); }
-.oc-wr ::-webkit-scrollbar-thumb:active { background: var(--vscode-scrollbarSlider-activeBackground); }
-.oc-wr ::-webkit-scrollbar-corner, .oc-wr ::-webkit-scrollbar-track { background: transparent; }
-@supports not selector(::-webkit-scrollbar) { .oc-wr * { scrollbar-color: var(--vscode-scrollbarSlider-background) transparent; scrollbar-width: thin; } }
 .oc-wr ::selection { background: var(--vscode-editor-selectionBackground, #264f78); }
 
 /* ---------- 聊天（M2：原生聊天部件的 DOM 和类名，样式来自应用自己的 chat.css；这里只补网页端替代件：textarea 代替 Monaco 输入框、原生滚动代替自绘滚动条） ---------- */
@@ -709,13 +701,6 @@ html[data-kind="light"] .tk-n { color: #098658; } html[data-kind="light"] .tk-f 
 .allde-bridge-task-filter { border: 0px; border-radius: 4px; background: transparent; color: var(--vscode-descriptionForeground); padding: 4px 8px; cursor: pointer; }
 .allde-bridge-task-filter[aria-pressed="true"] { color: var(--vscode-foreground); background: var(--vscode-list-activeSelectionBackground); }
 .allde-bridge-task-shelf .allde-bridge-session-todos-region { flex: 1 1 0%; min-height: 0px; overflow: auto; overscroll-behavior: contain; max-width: none; padding: 6px 9px 8px; }
-.allde-bridge-task-shelf .allde-bridge-session-todos-region { scrollbar-width: thin; scrollbar-color: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4)) transparent; }
-.allde-bridge-task-shelf .allde-bridge-session-todos-region::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
-.allde-bridge-task-shelf .allde-bridge-session-todos-region::-webkit-scrollbar-track, .allde-bridge-task-shelf .allde-bridge-session-todos-region::-webkit-scrollbar-corner { background: transparent; }
-.allde-bridge-task-shelf .allde-bridge-session-todos-region::-webkit-scrollbar-button { display: none; width: 0px; height: 0px; }
-.allde-bridge-task-shelf .allde-bridge-session-todos-region::-webkit-scrollbar-thumb { background: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4)); border-radius: 5px; }
-.allde-bridge-task-shelf .allde-bridge-session-todos-region::-webkit-scrollbar-thumb:hover { background: var(--vscode-scrollbarSlider-hoverBackground, rgba(100, 100, 100, 0.7)); }
-.allde-bridge-task-shelf .allde-bridge-session-todos-region::-webkit-scrollbar-thumb:active { background: var(--vscode-scrollbarSlider-activeBackground, rgba(191, 191, 191, 0.4)); }
 .allde-bridge-task-shelf .allde-bridge-todos { margin: 0px 0px 7px; }
 .allde-bridge-task-origin { flex: 0 0 auto; align-self: center; padding: 2px 5px; border-radius: 4px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); font-size: 10px; }
 .allde-bridge-task-finished { border-top: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); margin-top: 6px; padding-top: 6px; }
@@ -1525,7 +1510,7 @@ html.oc-noperm-ide-settings #sb-tabai-item { display: none !important; }
 .oc-desk-btn.on { background: color-mix(in srgb, var(--focus) 24%, var(--btn2-bg)); border-color: var(--focus); color: var(--vscode-foreground, #fff); }
 .oc-desk-btn.primary { background: var(--btn-bg); border-color: var(--btn-bg); color: var(--btn-fg); }
 .oc-desk-btn.primary:hover:not(:disabled) { background: var(--btn-hover); }
-.oc-desk-keys-bar { flex: none; display: flex; align-items: center; gap: 4px; padding: 4px 10px; background: color-mix(in srgb, var(--vscode-sideBar-background, #191a1b) 70%, var(--bg)); border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: thin; }
+.oc-desk-keys-bar { flex: none; display: flex; align-items: center; gap: 4px; padding: 4px 10px; background: color-mix(in srgb, var(--vscode-sideBar-background, #191a1b) 70%, var(--bg)); border-bottom: 1px solid var(--border); overflow-x: auto;  }
 .oc-desk-keys-bar.hidden { display: none !important; }
 .oc-desk-keychip { flex: none; height: 22px; padding: 0 7px; border-radius: 4px; border: 1px solid var(--border); background: var(--btn2-bg); color: var(--fg); font-family: var(--mono); font-size: 11px; cursor: pointer; }
 .oc-desk-keychip:hover { background: var(--btn2-hover); border-color: var(--focus); }
@@ -1619,3 +1604,11 @@ details.oc-running-tasks-group > .oc-running-tasks-items { padding-left: 12px; m
 @keyframes oc-wr-pending-blink { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .oc-wr-pending-dot { animation: none; } }
 @media (max-width: 760px) { .oc-wr-pending-pill { top: calc(env(safe-area-inset-top, 0px) + 6px); } }
+
+/* AllDe scrollbar-round-20261217：与 module-0471 OC_SCROLLBAR_CSS 同参数的副本（本文档独立，主界面的统一样式进不来） */
+::-webkit-scrollbar{width:10px;height:10px;background:transparent}
+::-webkit-scrollbar-button{display:none;width:0;height:0}
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent;border:0}
+::-webkit-scrollbar-thumb{min-height:24px;min-width:24px;border:2px solid transparent;border-radius:999px;background-clip:padding-box;background-image:none;box-shadow:none;background-color:var(--vscode-scrollbarSlider-background,rgba(121,121,121,.4))}
+::-webkit-scrollbar-thumb:hover{border-width:1px;background-color:var(--vscode-scrollbarSlider-hoverBackground,rgba(100,100,100,.7))}
+::-webkit-scrollbar-thumb:active{border-width:1px;background-color:var(--vscode-scrollbarSlider-activeBackground,rgba(191,191,191,.4))}

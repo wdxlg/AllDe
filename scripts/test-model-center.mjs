@@ -228,18 +228,18 @@ test("descriptions never become source filters",()=>{
   assert.equal(label({vendor:"allde",detail:"Arena 模型助手 · AWS",version:"configured"}),"Arena 模型助手 · AWS");
 });
 
-test("model picker and configuration use themed scrollbars without native arrows",()=>{
+test("model picker and configuration carry no scrollbar styles of their own (scrollbar-purge-20261217)",()=>{
   const src=moduleText("027-workbench.desktop.main.js","2192");
   const picker=src.slice(src.indexOf("  _showAllDePicker(anchorElement, models, onSelect, initialQuery"),src.indexOf("  _updateBadge() {"));
   const ext=moduleText("000-extension.js","0161");
-  const webview=ext.slice(ext.indexOf("var OC_SB_UNIFY"),ext.indexOf("function ocPanelHtml("))+OC_INSIGHTS_CSS;
-  for(const surface of [picker,webview]){
-    assert.match(surface,/scrollbar-width:auto!important;scrollbar-color:auto!important/);
-    assert.match(surface,/::-webkit-scrollbar-button\{display:none/);
-    for(const state of ["background","hoverBackground","activeBackground"])
-      assert.ok(surface.includes("--vscode-scrollbarSlider-"+state));
+  for(const surface of [picker,ext,OC_INSIGHTS_CSS]){
+    assert.doesNotMatch(surface,/::-webkit-scrollbar/);
+    assert.doesNotMatch(surface,/scrollbar-(width|color)\s*:\s*(thin|auto)/);
   }
-  assert.doesNotMatch(picker,/scrollbar-width:\s*thin/);
+  assert.doesNotMatch(ext,/OC_SB_UNIFY/);
+  const unified=moduleText("027-workbench.desktop.main.js","0471");
+  assert.match(unified,/@layer allde-scrollbar \{/);
+  assert.match(unified,/::-webkit-scrollbar-thumb \{[^}]*border-radius: 999px/);
   assert.match(picker,/renderIcon\(kindIcons\[key\]\)/);
   assert.match(OC_INSIGHTS_CSS,/--vscode-panelTitle-activeBorder/);
 });

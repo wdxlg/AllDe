@@ -40,9 +40,7 @@ const OC_INSIGHTS_CSS = `
 .mu-qstrip{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:5px;font-size:11px}
 .mu-pbar-inline{width:56px;height:3px;display:inline-block;vertical-align:middle}
 
-/* Use workbench theme tokens in the model configuration webview. The shared
-   OC_SB_UNIFY pseudo-elements need the Chromium scrollbar properties on auto. */
-:root,body,body *{scrollbar-width:auto!important;scrollbar-color:auto!important}
+/* Use workbench theme tokens in the model configuration webview. */
 :root{
  --mp-line:var(--vscode-widget-border,color-mix(in srgb,var(--vscode-foreground) 13%,transparent));
  --mp-card:var(--vscode-editor-background);

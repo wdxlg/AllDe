@@ -60,7 +60,7 @@ const CHIP_CSS = `
 .allde-quota-details .aqd-big.err{color:var(--vscode-errorForeground,#f85149)}
 .allde-quota-details .aqd-cap{font-size:12px;opacity:.65;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .allde-quota-details .aqd-main{display:block;width:100%;height:8px}
-.allde-quota-details .aqd-list{border-top:1px solid var(--vscode-menu-separatorBackground,color-mix(in srgb,var(--vscode-foreground) 12%,transparent));padding-top:4px;max-height:min(360px,52vh);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.allde-quota-details .aqd-list{border-top:1px solid var(--vscode-menu-separatorBackground,color-mix(in srgb,var(--vscode-foreground) 12%,transparent));padding-top:4px;max-height:min(360px,52vh);overflow:auto;overscroll-behavior:contain}
 .allde-quota-details .aqd-item{display:grid;grid-template-columns:6px minmax(0,1fr) minmax(0,auto);column-gap:8px;row-gap:4px;align-items:center;padding:7px 8px;border-radius:5px}
 .allde-quota-details .aqd-item:hover{background:var(--vscode-list-hoverBackground,var(--vscode-toolbar-hoverBackground))}
 .allde-quota-details .aqd-dot{width:6px;height:6px;border-radius:50%;background:color-mix(in srgb,var(--vscode-foreground) 30%,transparent)}

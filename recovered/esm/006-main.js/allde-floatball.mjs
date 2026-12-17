@@ -173,8 +173,13 @@ transition:transform .21s cubic-bezier(.16,1,.3,1),opacity .14s cubic-bezier(.2,
 #m.save-mode{width:364px;padding:0;border-radius:7px}
 #ed input[hidden],#ed button[hidden]{display:none}
 #pParts{display:flex;flex-wrap:wrap;gap:5px;max-height:74px;overflow-y:auto;overflow-x:hidden}#pParts:empty{display:none}
-#pParts::-webkit-scrollbar,#pBody::-webkit-scrollbar{width:10px;height:10px;background:transparent}
-#pParts::-webkit-scrollbar-thumb,#pBody::-webkit-scrollbar-thumb{min-height:24px;border:2px solid transparent;border-radius:999px;background-clip:padding-box;background-color:rgba(128,128,136,.4)}#pParts::-webkit-scrollbar-thumb:hover,#pBody::-webkit-scrollbar-thumb:hover{border-width:1px;background-color:rgba(128,128,136,.6)}/* AllDe scrollbar-round-20261217 */
+/* AllDe scrollbar-round-20261217：与 module-0471 OC_SCROLLBAR_CSS 同参数的副本（本文档独立，主界面的统一样式进不来） */
+::-webkit-scrollbar{width:10px;height:10px;background:transparent}
+::-webkit-scrollbar-button{display:none;width:0;height:0}
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent;border:0}
+::-webkit-scrollbar-thumb{min-height:24px;min-width:24px;border:2px solid transparent;border-radius:999px;background-clip:padding-box;background-image:none;box-shadow:none;background-color:var(--vscode-scrollbarSlider-background,rgba(121,121,121,.4))}
+::-webkit-scrollbar-thumb:hover{border-width:1px;background-color:var(--vscode-scrollbarSlider-hoverBackground,rgba(100,100,100,.7))}
+::-webkit-scrollbar-thumb:active{border-width:1px;background-color:var(--vscode-scrollbarSlider-activeBackground,rgba(191,191,191,.4))}
 .af{display:inline-flex;align-items:center;gap:5px;max-width:100%;height:26px;padding:0 5px 0 6px;border:1px solid var(--bd);background:color-mix(in srgb,var(--hv) 60%,var(--bg));border-radius:4px;font-size:11px;color:var(--fg)}
 .af span{max-width:116px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:var(--fg)}
 .af button{background:transparent;color:var(--mu);border:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0}
@@ -216,8 +221,13 @@ transition:transform .21s cubic-bezier(.16,1,.3,1),opacity .14s cubic-bezier(.2,
 .i:hover .del{opacity:1;pointer-events:auto}
 .i .del:hover{background:color-mix(in srgb,var(--fg) 12%,transparent);color:#f14c4c}
 #plist{max-height:196px;overflow-y:auto;overflow-x:hidden;padding:1px 0}
-#plist::-webkit-scrollbar{width:10px;height:10px;background:transparent}
-#plist::-webkit-scrollbar-thumb{min-height:24px;border:2px solid transparent;border-radius:999px;background-clip:padding-box;background-color:rgba(128,128,136,.4)}#plist::-webkit-scrollbar-thumb:hover{border-width:1px;background-color:rgba(128,128,136,.6)}
+/* AllDe scrollbar-round-20261217：与 module-0471 OC_SCROLLBAR_CSS 同参数的副本（本文档独立，主界面的统一样式进不来） */
+::-webkit-scrollbar{width:10px;height:10px;background:transparent}
+::-webkit-scrollbar-button{display:none;width:0;height:0}
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent;border:0}
+::-webkit-scrollbar-thumb{min-height:24px;min-width:24px;border:2px solid transparent;border-radius:999px;background-clip:padding-box;background-image:none;box-shadow:none;background-color:var(--vscode-scrollbarSlider-background,rgba(121,121,121,.4))}
+::-webkit-scrollbar-thumb:hover{border-width:1px;background-color:var(--vscode-scrollbarSlider-hoverBackground,rgba(100,100,100,.7))}
+::-webkit-scrollbar-thumb:active{border-width:1px;background-color:var(--vscode-scrollbarSlider-activeBackground,rgba(191,191,191,.4))}
 .sep{height:1px;background:var(--bd);margin:4px 4px;opacity:.85}
 #lv.v-in{animation:ocfb-vleft .17s cubic-bezier(.16,1,.3,1)}
 #ed{display:none;flex-direction:column;gap:0;padding:0}

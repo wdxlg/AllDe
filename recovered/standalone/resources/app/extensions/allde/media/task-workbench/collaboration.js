@@ -1388,12 +1388,8 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
 .tc-rt-count{flex:none;font-size:11px;font-variant-numeric:tabular-nums;color:var(--vscode-descriptionForeground)}
 .tc-rt-chev{flex:none;width:10px;height:10px;color:var(--vscode-descriptionForeground);transition:transform .14s}
 .tc-rt.open .tc-rt-chev{transform:rotate(180deg)}
-.tc-rt-body{display:none;max-height:240px;overflow-x:hidden;overflow-y:auto;padding:4px 6px 6px;border-top:1px solid var(--vscode-widget-border,rgba(128,128,128,.22));scrollbar-width:thin;scrollbar-color:var(--vscode-scrollbarSlider-background) transparent}
+.tc-rt-body{display:none;max-height:240px;overflow-x:hidden;overflow-y:auto;padding:4px 6px 6px;border-top:1px solid var(--vscode-widget-border,rgba(128,128,128,.22))}
 .tc-rt.open .tc-rt-body{display:block}
-.tc-rt-body::-webkit-scrollbar{width:10px;height:0}.tc-rt-body::-webkit-scrollbar-track{background:transparent}
-.tc-rt-body::-webkit-scrollbar-thumb{background:var(--vscode-scrollbarSlider-background);border:3px solid transparent;background-clip:content-box}
-.tc-rt-body::-webkit-scrollbar-thumb:hover{background:var(--vscode-scrollbarSlider-hoverBackground);background-clip:content-box}
-.tc-rt-body::-webkit-scrollbar-thumb:active{background:var(--vscode-scrollbarSlider-activeBackground);background-clip:content-box}
 .tc-rt-title{display:flex;justify-content:space-between;gap:8px;padding:2px 4px 4px;font-size:11px;font-weight:600;color:var(--vscode-descriptionForeground)}
 .tc-rt-title span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tc-rt-item{display:flex;align-items:flex-start;gap:7px;padding:3px 4px;border-radius:4px;font-size:12px;line-height:17px;color:var(--vscode-foreground)}

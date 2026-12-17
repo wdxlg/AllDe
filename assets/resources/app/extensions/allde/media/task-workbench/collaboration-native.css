@@ -529,15 +529,6 @@ html body.tc-body.vscode-high-contrast #page-chat .tc-msg.mine .tc-bubble { bord
    下一次更新在动画途中判断「是否在底部」会得到否，于是列表不再跟随（原生 Chat 也是直接贴底）。发送时 JS 里显式的 smooth scrollTo 不受影响。 */
 html body.tc-body #page-chat .tc-messages { scroll-behavior: auto; }
 
-/* 滚动条：同原生 monaco 滚动条（10px、无箭头、slider 颜色），只在协作页 */
-/* VS Code 的 webview 默认样式在 html 上设了 scrollbar-color（会继承），Chromium 见到它就改用带上下箭头的标准滚动条、忽略 ::-webkit-scrollbar；这里复位成 auto */
-html:has(body.tc-body), html body.tc-body, html body.tc-body * { scrollbar-color: auto; }
-html body.tc-body ::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
-html body.tc-body ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
-html body.tc-body ::-webkit-scrollbar-track, html body.tc-body ::-webkit-scrollbar-corner { background: transparent; }
-html body.tc-body ::-webkit-scrollbar-thumb { background: var(--vscode-scrollbarSlider-background); border: 0; border-radius: 0; }
-html body.tc-body ::-webkit-scrollbar-thumb:hover { background: var(--vscode-scrollbarSlider-hoverBackground); }
-html body.tc-body ::-webkit-scrollbar-thumb:active { background: var(--vscode-scrollbarSlider-activeBackground); }
 
 /* =====================================================================================
    collab-redesign-20261125 — 团队协作整体重新设计（布局层）
@@ -1390,7 +1381,6 @@ html body.tc-body #tc-sub-box .tc-note { font-size: 12px; color: var(--vscode-de
 html body.tc-body.oc-rd #page-chat #tc-voice.on { color: var(--vscode-errorForeground, #f14c4c); background: var(--vscode-inputOption-activeBackground, var(--rd-tbhover)); }
 html body.tc-body.oc-rd #page-chat #tc-voice.busy { opacity: .6; cursor: progress; }
 
-/* scrollbar-unify-20261128: 滚动条统一成原生样式（10px、方角、无箭头、主题色） */ ::-webkit-scrollbar{width:10px!important;height:10px!important;background:transparent!important} ::-webkit-scrollbar-button{display:none!important;width:0!important;height:0!important} ::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent!important;border:0!important;box-shadow:none!important} ::-webkit-scrollbar-thumb{background:var(--vscode-scrollbarSlider-background,rgba(121,121,121,.4))!important;border:0!important;border-radius:0!important;background-clip:border-box!important;box-shadow:none!important;min-height:20px} ::-webkit-scrollbar-thumb:hover{background:var(--vscode-scrollbarSlider-hoverBackground,rgba(100,100,100,.7))!important} ::-webkit-scrollbar-thumb:active{background:var(--vscode-scrollbarSlider-activeBackground,rgba(191,191,191,.4))!important}
 
 /* =====================================================================
    collab-chat-parity-20261127: 团队协作对话与主聊天全功能对齐

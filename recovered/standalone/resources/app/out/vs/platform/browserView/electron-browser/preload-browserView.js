@@ -1602,7 +1602,6 @@ class ElementPicker {
 				overflow-x: hidden;
 				overflow-y: auto;
 				overflow-wrap: anywhere;
-				scrollbar-width: thin;
 				white-space: pre-wrap;
 			}
 			:host(.comment-preview-active) .comment-preview-hit-area,

@@ -156,9 +156,11 @@ function ocAnimatedRemove(el, ms = 110) {
 var OC_SCROLLBAR_CSS = `
 /* AllDe scrollbar-round-20261217：全 AllDe 唯一的滚动条外观——圆角胶囊，默认生效。
    粗细固定：静止 6px、悬停轨道或拖动 8px；两端留白 2px（悬停 1px）；颜色跟主题 scrollbarSlider（静止/悬停/拖动）。
-   放在 @layer 里并加 !important：层内的 important 压过所有未分层的 important（旧的方角规则、.monaco-workbench / :has(> .allde-bridge) 等高特异性规则），与选择器特异性无关。
-   只改外观：不动滚动行为，也不动显示/隐藏与轨道宽度（各处 display:none、width:0 仍然生效）。
-   同参数副本：webview 默认样式 contrib/webview/browser/pre/index.html、悬浮球窗口 allde-floatball.mjs、floatball/panel.css、小组件文档 allde-reply-enhance.mjs。 */
+   scrollbar-purge-20261217：源码里其他各自为政的滚动条样式已全部删除，这里是唯一定义。
+   仍放在 @layer 里并加 !important：保证第三方/动态注入的内容也压不过它（层内 important 高于一切未分层规则，与特异性无关）。
+   只改外观：不动滚动行为，也不动各处 display:none / scrollbar-width:none 的功能性隐藏。
+   同参数副本（独立文档，主界面的样式进不去）：webview 默认样式 contrib/webview/browser/pre/index.html、
+   远程网页 web-remote-ui/app.css 与 web-remote.mjs 的 webview 样式、悬浮球窗口 allde-floatball.mjs、小组件文档 allde-reply-enhance.mjs。 */
 @layer allde-scrollbar {
 ::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
 ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
@@ -166,13 +168,6 @@ var OC_SCROLLBAR_CSS = `
 ::-webkit-scrollbar-thumb { min-height: 24px; min-width: 24px; border: 2px solid transparent !important; border-radius: 999px !important; background-clip: padding-box !important; background-image: none !important; box-shadow: none !important; background-color: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4)) !important; }
 ::-webkit-scrollbar-thumb:hover { border-width: 1px !important; background-color: var(--vscode-scrollbarSlider-hoverBackground, rgba(100, 100, 100, 0.7)) !important; }
 ::-webkit-scrollbar-thumb:active { border-width: 1px !important; background-color: var(--vscode-scrollbarSlider-activeBackground, rgba(191, 191, 191, 0.4)) !important; }
-* { scrollbar-color: auto !important; }
-.allde-bridge-task-shelf .allde-bridge-session-todos-region,
-.chat-terminal-content-part .chat-terminal-content-title .chat-terminal-command-block > .rendered-markdown,
-.allde-multimodel, .allde-skill-page,
-.ai-customization-management-editor .codex-content-container .models-widget,
-.image-carousel-editor .main-image-container.zoomed,
-.oc-inline-img-strip, .oc-reply-task-body, .allde-quota-details .aqd-list { scrollbar-width: auto !important; }
 .monaco-scrollable-element > .scrollbar > .slider,
 .xterm-scrollable-element > .xterm-scrollbar > .xterm-slider { border-radius: 999px !important; }
 .monaco-scrollable-element > .scrollbar.vertical > .slider,

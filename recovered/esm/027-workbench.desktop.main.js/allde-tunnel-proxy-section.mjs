@@ -223,12 +223,6 @@ function ensureTableStyle(doc) {
     `${T} > table { overflow: visible !important; max-width: none !important; margin: 0; }`,
     // 外层「连接设置」卡片是 overflow: hidden，会让表头只相对卡片吸顶（等于不吸顶）；换成同样裁边、但不成为滚动容器的 clip。
     `.allde-bridge details.allde-bridge-card:has(${P}) { overflow: clip; }`,
-    `${T}::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }`,
-    `${T}::-webkit-scrollbar-button { display: none; width: 0; height: 0; }`,
-    `${T}::-webkit-scrollbar-track, ${T}::-webkit-scrollbar-corner { background: transparent; }`,
-    `${T}::-webkit-scrollbar-thumb { background: var(--vscode-scrollbarSlider-background); border-radius: 0; }`,
-    `${T}::-webkit-scrollbar-thumb:hover { background: var(--vscode-scrollbarSlider-hoverBackground); }`,
-    `${T}::-webkit-scrollbar-thumb:active { background: var(--vscode-scrollbarSlider-activeBackground); }`,
     `${T} table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }`,
     `${T} th::before { content: ""; position: absolute; left: -1px; right: -1px; bottom: 100%; height: 12px; background: inherit; pointer-events: none; }`, // 吸顶时盖住表头上方露出的几像素行内容（不吸顶时被外框裁掉）
     `${T} th::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: ${BORDER}; pointer-events: none; }`, // 合并边框不会跟着吸顶，底线用伪元素画

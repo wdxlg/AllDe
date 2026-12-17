@@ -502,11 +502,6 @@ function ocCtxEnsureStyle(doc) {
     ".oc-cx-foot button:hover{background-color:var(--vscode-button-hoverBackground,#1177bb)}",
     ".oc-cx-foot button:disabled{opacity:.5;cursor:default}",
     ".oc-cx .oc-cx-hide{display:none!important}",
-    ".oc-cx-list::-webkit-scrollbar{width:10px;height:10px}",
-    ".oc-cx-list::-webkit-scrollbar-track,.oc-cx-list::-webkit-scrollbar-corner{background:transparent}",
-    ".oc-cx-list::-webkit-scrollbar-button{display:none;width:0;height:0}",
-    ".oc-cx-list::-webkit-scrollbar-thumb{background-color:var(--vscode-scrollbarSlider-background,rgba(121,121,121,.4));border:none;border-radius:0;min-height:20px}",
-    ".oc-cx-list::-webkit-scrollbar-thumb:hover{background-color:var(--vscode-scrollbarSlider-hoverBackground,rgba(100,100,100,.7))}"
   ].join("\n");
   (doc.head || doc.documentElement).appendChild(style);
 }

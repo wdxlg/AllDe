@@ -89,7 +89,7 @@ var OC_NARROW_CSS = "@media (max-width: 600px) { html, body { overflow-x: hidden
 function ocInjectNarrowCss(html) {
   if (typeof html !== "string" || html.includes("oc-narrow-css")) return html;
   const m = /nonce="([^"]+)"/.exec(html);
-  const tag = '<style id="oc-narrow-css"' + (m ? ' nonce="' + m[1] + '"' : "") + ">/* scrollbar-unify-20261128: 滚动条统一成原生样式（10px、方角、无箭头、主题色） */ ::-webkit-scrollbar{width:10px!important;height:10px!important;background:transparent!important} ::-webkit-scrollbar-button{display:none!important;width:0!important;height:0!important} ::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent!important;border:0!important;box-shadow:none!important} ::-webkit-scrollbar-thumb{background:var(--vscode-scrollbarSlider-background,rgba(121,121,121,.4))!important;border:0!important;border-radius:0!important;background-clip:border-box!important;box-shadow:none!important;min-height:20px} ::-webkit-scrollbar-thumb:hover{background:var(--vscode-scrollbarSlider-hoverBackground,rgba(100,100,100,.7))!important} ::-webkit-scrollbar-thumb:active{background:var(--vscode-scrollbarSlider-activeBackground,rgba(191,191,191,.4))!important} " + OC_NARROW_CSS + "</style>";
+  const tag = '<style id="oc-narrow-css"' + (m ? ' nonce="' + m[1] + '"' : "") + ">" + OC_NARROW_CSS + "</style>";
   const i = html.lastIndexOf("</head>");
   return i >= 0 ? html.slice(0, i) + tag + html.slice(i) : tag + html;
 }

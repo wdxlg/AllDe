@@ -1297,15 +1297,8 @@ var OC_REPLY_TASK_BAR_CSS = `
   overflow-y: auto;
   padding: 4px 6px 6px 6px;
   border-top: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.22));
-  scrollbar-width: thin;
-  scrollbar-color: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4)) transparent;
 }
 .oc-reply-task-card.expanded .oc-reply-task-body { display: block; }
-.oc-reply-task-body::-webkit-scrollbar { width: 10px; height: 0; }
-.oc-reply-task-body::-webkit-scrollbar-track { background: transparent; }
-.oc-reply-task-body::-webkit-scrollbar-thumb { background: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4)); border: 3px solid transparent; background-clip: content-box; border-radius: 0; }
-.oc-reply-task-body::-webkit-scrollbar-thumb:hover { background: var(--vscode-scrollbarSlider-hoverBackground, rgba(100, 100, 100, 0.7)); background-clip: content-box; }
-.oc-reply-task-body::-webkit-scrollbar-thumb:active { background: var(--vscode-scrollbarSlider-activeBackground, rgba(191, 191, 191, 0.4)); background-clip: content-box; }
 .oc-reply-task-title-row {
   display: flex;
   align-items: center;

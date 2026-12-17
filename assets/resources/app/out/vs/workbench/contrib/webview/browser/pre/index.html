@@ -5,7 +5,7 @@
 	<meta charset="UTF-8">
 
 	<meta http-equiv="Content-Security-Policy"
-		content="default-src 'none'; script-src 'sha256-FYrswDWMxXzEJdQgC0faUGamVs4mFjL4QZyaj5I/3lw=' 'self'; frame-src 'self'; style-src 'unsafe-inline';">
+		content="default-src 'none'; script-src 'sha256-a+4J6zjKjj7C1ETY62fYjqPZy2h2tWtcT9OTVsm+LqU=' 'self'; frame-src 'self'; style-src 'unsafe-inline';">
 
 	<!-- Disable pinch zooming -->
 	<meta name="viewport"
@@ -102,10 +102,6 @@
 		defaultStyles.id = '_defaultStyles';
 		defaultStyles.textContent = `
 		@layer vscode-default {
-			html {
-				scrollbar-color: auto; /* AllDe scrollbar-pill-20261217 */
-			}
-
 			body {
 				overscroll-behavior-x: none;
 				background-color: transparent;
@@ -172,7 +168,7 @@
 				padding: 1px 3px;
 			}
 
-			/* AllDe scrollbar-round-20261217：与工作台 module-0471 OC_SCROLLBAR_CSS 同参数（静止 6px、悬停/拖动 8px、两端 2px/1px）。thumb 外观加 !important：本层的 important 压过扩展页里未分层的方角 !important 规则 */
+			/* AllDe scrollbar-round-20261217：与工作台 module-0471 OC_SCROLLBAR_CSS 同参数的副本（静止 6px、悬停/拖动 8px、两端 2px/1px）。thumb 外观加 !important、scrollbar-color 复位：本层的 important 压过扩展页（含第三方扩展）里未分层的滚动条规则 */
 			::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
 			::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
 			::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; border: 0; }
