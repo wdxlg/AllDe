@@ -23,6 +23,7 @@ import { getActiveWindow as ocGetActiveWindow } from "./module-0075.mjs";
 import { ModelPickerWidget as OcModelPickerWidget, ocPickerModelEntries } from "./module-2167.mjs"; // AllDe model-picker-unify-20261218
 import { ILanguageModelsService as OcLanguageModelsService } from "./module-0968.mjs";
 import { observableValue as ocObservableValue } from "./module-0048.mjs";
+import { IStorageService as OcStorageService } from "./module-0512.mjs"; // AllDe subagent-split-20261218
 
 
 // src/vs/workbench/contrib/chat/browser/actions/chatToolActions.ts
@@ -410,6 +411,47 @@ OcCommandsRegistry.registerCommand("allde.chat.listModels", (accessor) => {
   if (usesAllDe) models = models.filter((m) => m.metadata.vendor === "allde");
   return ocPickerModelEntries(lm, models);
 });
+// AllDe subagent-split-20261218: 会话窗口也注册子代理运行设置命令（与工作台 module-2203 同名、同一份应用级存储 allde.chat.subagentOptionsDefault），
+// 让这个窗口里调用 allde.chat.subagentSettings / setSubagentSettings 不报「命令不存在」。会话窗口没有输入框「子代理」下拉，也不保存按对话的子代理选项，
+// 所以这里只读写新对话默认值（scope = "default"）；按对话的选项只在工作台窗口里改。
+const OC_SUBAGENT_DEFAULT_KEY_SESS = "allde.chat.subagentOptionsDefault";
+function ocSessSubagentModelRef(m) {
+  return m && typeof m === "object" && typeof m.vendor === "string" && m.vendor && typeof m.id === "string" && m.id ? { vendor: m.vendor, id: m.id, name: typeof m.name === "string" ? m.name : "" } : null;
+}
+function ocSessNormalizeSubagentOptions(value) {
+  const v = value && typeof value === "object" ? value : {};
+  const allowed = [];
+  for (const item of Array.isArray(v.allowedModels) ? v.allowedModels : []) {
+    const ref = ocSessSubagentModelRef(item);
+    if (ref && !allowed.some((x) => x.vendor === ref.vendor && x.id === ref.id)) allowed.push(ref);
+  }
+  return {
+    enabled: v.enabled !== false,
+    maxDepth: Number.isSafeInteger(v.maxDepth) && v.maxDepth >= 1 ? v.maxDepth : 1,
+    maxActive: Number.isSafeInteger(v.maxActive) && v.maxActive > 0 ? v.maxActive : Number.isSafeInteger(v.max) && v.max > 0 ? v.max : 0,
+    model: ocSessSubagentModelRef(v.model),
+    allowModelChoice: v.allowModelChoice === true,
+    allowedModels: allowed
+  };
+}
+function ocSessReadSubagentDefault(storage) {
+  try {
+    const raw = storage.get(OC_SUBAGENT_DEFAULT_KEY_SESS, -1 /* APPLICATION */);
+    return ocSessNormalizeSubagentOptions(raw ? JSON.parse(raw) : {});
+  } catch {
+    return ocSessNormalizeSubagentOptions({});
+  }
+}
+OcCommandsRegistry.registerCommand("allde.chat.subagentSettings", (accessor) => {
+  return { ...ocSessReadSubagentDefault(accessor.get(OcStorageService)), scope: "default" };
+});
+OcCommandsRegistry.registerCommand("allde.chat.setSubagentSettings", (accessor, patch) => {
+  const storage = accessor.get(OcStorageService);
+  const clean = ocSessNormalizeSubagentOptions({ ...ocSessReadSubagentDefault(storage), ...(patch && typeof patch === "object" ? patch : {}) });
+  storage.store(OC_SUBAGENT_DEFAULT_KEY_SESS, JSON.stringify(clean), -1 /* APPLICATION */, 1 /* MACHINE */);
+  return { ...clean, scope: "default" };
+});
+
 function registerChatToolActions() {
   const store = new DisposableStore();
   store.add(registerAction2(AcceptToolConfirmation));
