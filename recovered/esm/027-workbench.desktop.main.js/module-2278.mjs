@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/chatContentParts/codeBlockPart.ts
-import { $, Dimension, addDisposableListener, append, clearNode, getTotalHeight, hide, reset, show } from "./module-0075.mjs";
+import { $, AnimationFrameScheduler, Dimension, DisposableResizeObserver, addDisposableListener, append, clearNode, getTotalHeight, getWindow, hide, reset, show } from "./module-0075.mjs";
 import { Disposable, MutableDisposable, combinedDisposable, thenRegisterOrDispose } from "./module-0012.mjs";
 import { StaticResourceContextKey } from "./module-0949.mjs";
 import { ServiceCollection } from "./module-0440.mjs";
@@ -116,6 +116,19 @@ var CodeBlockPart = class extends Disposable {
       tabFocusMode: true,
       ...this.getEditorOptionsFromConfig()
     });
+    // The list width is only an estimate until the Markdown block is mounted.
+    // Observe the host, not Monaco's explicitly sized child. Ignore height-only changes.
+    const fitEditor = this._register(new AnimationFrameScheduler(editorElement, () => {
+      if (editorElement.isConnected && isResponseVM(this.currentCodeBlockData?.element)) this.layout();
+    }));
+    const hostObserver = this._register(new DisposableResizeObserver("ChatCodeBlock.editorWidth", ([entry]) => {
+      const width = Math.floor(entry.contentRect.width);
+      if (width > 0 && width !== this.editorHostWidth) {
+        this.editorHostWidth = width;
+        if (this.editor.getLayoutInfo().width !== width) fitEditor.schedule();
+      }
+    }, getWindow(editorElement)));
+    this._register(hostObserver.observe(editorElement));
     const toolbarElement = append(this.element, $46(".interactive-result-code-block-toolbar"));
     this._toolbarElement = toolbarElement;
     const editorScopedService = this._register(this.editor.contextKeyService.createScoped(toolbarElement));
@@ -332,6 +345,9 @@ var CodeBlockPart = class extends Disposable {
     }
     const editorBorder = 2;
     width2 = width2 - editorBorder - (this.currentCodeBlockData?.renderOptions?.reserveWidth ?? 0);
+    if (this.editorHostWidth && isResponseVM(this.currentCodeBlockData?.element)) {
+      width2 = Math.max(0, Math.min(width2, this.editorHostWidth));
+    }
     this.editor.layout(
       { width: isRequestVM(this.currentCodeBlockData?.element) ? width2 * 0.9 : width2, height },
       /* postponeRendering */

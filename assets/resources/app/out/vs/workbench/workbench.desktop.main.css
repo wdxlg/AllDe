@@ -57556,10 +57556,27 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 }
 /* /allde-chat-polish-20261215 */
 
+/* 回复代码框统一绘制背景；仅裁剪编辑器，保留同级的悬浮工具栏。 */
+.interactive-session .interactive-response .rendered-markdown .interactive-result-code-block[data-oc-lang] {
+  --vscode-interactive-result-editor-background-color: var(--ad-bg-1, var(--vscode-textCodeBlock-background, var(--vscode-editor-background)));
+  box-sizing: border-box;
+  min-width: 0;
+}
+.interactive-session .interactive-response .rendered-markdown .interactive-result-code-block[data-oc-lang] > .interactive-result-editor {
+  --vscode-interactive-result-editor-background-color: transparent;
+  min-width: 0;
+  max-width: 100%;
+  overflow: clip;
+  border-radius: inherit;
+}
+
 /* allde-chat-polish-20261215b：代码块语言标签（输入框胶囊样式已于 2026-12-15 撤回） */
 .interactive-session .interactive-response .interactive-result-code-block[data-oc-lang]:not([data-oc-lang=""]):not([data-oc-lang="plaintext"])::before {
   content: attr(data-oc-lang);
   display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 4px 10px 2px;
   font-family: var(--monaco-monospace-font);
   font-size: 11px;
