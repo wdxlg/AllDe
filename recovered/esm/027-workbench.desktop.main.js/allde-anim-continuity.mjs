@@ -11,9 +11,32 @@ import { getWindows, onDidRegisterWindow } from "./module-0075.mjs";
 const OC_ANIM_SKIP_NAME = /cursor|blink|caret/i;
 const OC_ANIM_SKIP_SELECTOR = "[data-oc-anim-restart], .cursors-layer, .monaco-editor .cursor";
 
+// allde-scroll-longtask-20261217：以前每次 DOM 变更（含滚动时列表行 top/transform、滚动条 class 的变化）都调用一次全文档 document.getAnimations()，
+//   强制整页样式计算，一轮滚动约 300ms。现在只处理 MutationObserver 报告的新增子树 / class 变化的元素 /
+//   与显示或动画有关的 style 变化，用 el.getAnimations({ subtree: true }) 只取这些子树里的动画，同一帧内合并成一批；
+//   一批里元素太多时才退回全文档扫描。对齐规则（只动无限循环 CSS 动画、跳过光标等）不变。
+var OC_ANIM_MAX_ROOTS = 48;
+var OC_ANIM_STYLE_RE = /display|animation|content-visibility/i;
 function ocAnimAlignDocument(doc) {
   let list;
   try { list = doc.getAnimations(); } catch { return; }
+  ocAnimAlignList(list);
+}
+function ocAnimAlignRoots(doc, roots) {
+  const arr = [];
+  for (const el of roots) if (el && el.isConnected) arr.push(el);
+  if (!arr.length) return;
+  if (arr.length > OC_ANIM_MAX_ROOTS) { ocAnimAlignDocument(doc); return; }
+  for (const el of arr) {
+    let covered = false;
+    for (const o of arr) if (o !== el && o.contains(el)) { covered = true; break; }
+    if (covered) continue;
+    let list;
+    try { list = el.getAnimations({ subtree: true }); } catch { continue; }
+    if (list.length) ocAnimAlignList(list);
+  }
+}
+function ocAnimAlignList(list) {
   for (const a of list) {
     try {
       const name = a.animationName;
@@ -36,10 +59,19 @@ function ocAnimInstall(win) {
     win.__ocAnimContinuity = true;
     let queued = false;
     let lastRun = 0;
+    let full = false;
+    let roots = new Set();
     const run = () => {
       queued = false;
       lastRun = win.performance.now();
-      ocAnimAlignDocument(doc);
+      const batch = roots; roots = new Set();
+      if (full) { full = false; ocAnimAlignDocument(doc); return; }
+      ocAnimAlignRoots(doc, batch);
+    };
+    const add = (n) => {
+      if (!n) return;
+      if (n.nodeType !== 1) n = n.parentElement;
+      if (n) roots.add(n);
     };
     const schedule = () => {
       if (queued) return;
@@ -49,17 +81,29 @@ function ocAnimInstall(win) {
       else win.requestAnimationFrame(run);
     };
     const observer = new win.MutationObserver((records) => {
+      let any = false;
       for (const r of records) {
-        if (r.type === "attributes" || (r.addedNodes && r.addedNodes.length)) { schedule(); return; }
+        if (r.type === "attributes") {
+          if (r.attributeName === "style") {
+            // 滚动 / 布局只改 top、transform、宽高，不会让无限动画重新开始；与显示或动画有关的 style 变化才处理。
+            const now = r.target.getAttribute ? r.target.getAttribute("style") || "" : "";
+            if (!OC_ANIM_STYLE_RE.test(now) && !OC_ANIM_STYLE_RE.test(r.oldValue || "")) continue;
+          }
+          add(r.target); any = true;
+        } else if (r.addedNodes && r.addedNodes.length) {
+          for (const n of r.addedNodes) if (n.nodeType === 1) { add(n); any = true; }
+        }
       }
+      if (any) schedule();
     });
     const start = () => {
-      try { observer.observe(doc.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "style"] }); } catch { }
+      try { observer.observe(doc.documentElement, { subtree: true, childList: true, attributes: true, attributeOldValue: true, attributeFilter: ["class", "style"] }); } catch { }
+      full = true;
       schedule();
     };
     if (doc.documentElement) start(); else win.addEventListener("DOMContentLoaded", start, { once: true });
     // 兜底：直接改样式表或延迟开始的动画。
-    doc.addEventListener("animationstart", schedule, true);
+    doc.addEventListener("animationstart", (e) => { add(e.target); schedule(); }, true);
     win.addEventListener("unload", () => { try { observer.disconnect(); } catch { } }, { once: true });
   } catch { }
 }

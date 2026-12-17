@@ -914,10 +914,28 @@ function ocInstallSpinPhaseSync() {
   globalThis.__ocSpinPhaseSyncInstalled = true;
   const synced = new WeakSet();
   let queued = false;
+  // allde-scroll-longtask-20261217：只扫 MutationObserver 报告的新增子树 / class 变化的元素（el.getAnimations({ subtree: true })），
+  //   不再每帧全文档 getAnimations()；一帧里元素太多或首次启动时才全文档扫描。
+  let full = true;
+  let roots = new Set();
+  const collect = () => {
+    const batch = roots; roots = new Set();
+    if (full || batch.size > 48) { full = false; try { return document.getAnimations(); } catch { return []; } }
+    const arr = [];
+    for (const el of batch) if (el && el.isConnected) arr.push(el);
+    const out = [];
+    for (const el of arr) {
+      let covered = false;
+      for (const o of arr) if (o !== el && o.contains(el)) { covered = true; break; }
+      if (covered) continue;
+      try { for (const a of el.getAnimations({ subtree: true })) out.push(a); } catch {}
+    }
+    return out;
+  };
+  const addRoot = (n) => { if (n && n.nodeType !== 1) n = n.parentElement; if (n) roots.add(n); };
   const align = () => {
     queued = false;
-    let list;
-    try { list = document.getAnimations(); } catch { return; }
+    const list = collect();
     for (const a of list) {
       if (synced.has(a)) continue;
       synced.add(a);
@@ -937,8 +955,15 @@ function ocInstallSpinPhaseSync() {
   };
   const start = () => {
     schedule();
-    new MutationObserver(schedule).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
-    try { document.addEventListener("animationstart", schedule, true); } catch {}
+    new MutationObserver((records) => {
+      let any = false;
+      for (const r of records) {
+        if (r.type === "attributes") { addRoot(r.target); any = true; }
+        else if (r.addedNodes) for (const n of r.addedNodes) if (n.nodeType === 1) { addRoot(n); any = true; }
+      }
+      if (any) schedule();
+    }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
+    try { document.addEventListener("animationstart", (e) => { addRoot(e.target); schedule(); }, true); } catch {}
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
   else start();

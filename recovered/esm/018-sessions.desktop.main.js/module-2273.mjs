@@ -396,9 +396,11 @@ var ChatMarkdownContentPart = class extends Disposable {
         });
         store.add(scrollable);
         katexBlock.replaceWith(scrollable.getDomNode());
-        layoutParticipants.value.add(() => {
+        const ocScan = () => {
           scrollable.scanDomNode();
-        });
+        };
+        ocScan.ocScrollable = scrollable; // allde-scroll-longtask-20261217：ocRunMathLayout 批量读写
+        layoutParticipants.value.add(ocScan);
         scrollable.scanDomNode();
       }
       store.add(wrapTablesWithScrollable(this.domNode, layoutParticipants));
@@ -661,7 +663,23 @@ var ChatMarkdownContentPart = class extends Disposable {
       }
       return;
     }
-    this.mathLayoutParticipants.forEach((layout2) => layout2());
+    // allde-scroll-longtask-20261217：表格 / 公式横向滚动条以前逐个 scanDomNode（读尺寸→写滚动条→下一个再读），N 个表格强制 N 次布局。
+    //   现在先一次读完所有尺寸，再统一写回；其余参与者照旧调用。
+    const ocScans = [];
+    const ocDims = [];
+    this.mathLayoutParticipants.forEach((layout2) => {
+      const s = layout2.ocScrollable;
+      const el = s?._element;
+      if (!el) return;
+      ocScans.push(s);
+      ocDims.push({ width: el.clientWidth, scrollWidth: el.scrollWidth, height: el.clientHeight, scrollHeight: el.scrollHeight, scrollLeft: el.scrollLeft, scrollTop: el.scrollTop });
+    });
+    for (let i = 0; i < ocScans.length; i++) {
+      const d = ocDims[i];
+      ocScans[i].setScrollDimensions({ width: d.width, scrollWidth: d.scrollWidth, height: d.height, scrollHeight: d.scrollHeight });
+      ocScans[i].setScrollPosition({ scrollLeft: d.scrollLeft, scrollTop: d.scrollTop });
+    }
+    this.mathLayoutParticipants.forEach((layout2) => { if (!layout2.ocScrollable?._element) layout2(); });
   }
   onDidRemount() {
     for (const ref of this.allRefs) {

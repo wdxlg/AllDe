@@ -26,9 +26,11 @@ function wrapTablesWithScrollable(domNode, layoutParticipants) {
     const scrollNode = scrollable.getDomNode();
     scrollNode.classList.add("rendered-markdown-table-scroll-wrapper");
     parent?.insertBefore(scrollNode, nextSibling);
-    layoutParticipants.value.add(() => {
+    const ocScan = () => {
       scrollable.scanDomNode();
-    });
+    };
+    ocScan.ocScrollable = scrollable; // allde-scroll-longtask-20261217：ocRunMathLayout 先批量读尺寸再写，避免逐表强制布局
+    layoutParticipants.value.add(ocScan);
     scrollable.scanDomNode();
   }
   return store;

@@ -551,18 +551,40 @@ function rememberOcDisclosureOpen(key, open) {
 }
 
 // 看不见的非 step 节点（空占位、已隐藏的部件）不应把相邻 step 分成多组
-function ocIsInvisibleChronoNode(node) {
+// allde-scroll-longtask-20261217：结果按节点存 WeakMap，一次折叠计算（updateCompletedResponseDisclosure）内只算一次；
+//   以前同一节点在一次计算里最多算 3 次，且夹在移动节点 / 改 class 之间，每次 getComputedStyle 都强制重算样式。
+//   先判断有没有内容（文本用 TreeWalker 找到第一个非空白字符即停，不拼整棵子树的 textContent），没内容直接算不可见，
+//   只有有内容的节点才读计算样式；判定结果与以前相同。
+var ocInvisibleChronoCache = /* @__PURE__ */ new WeakMap();
+var ocInvisibleChronoGen = 0;
+function ocHasNonBlankText(node) {
+  const doc = node.ownerDocument;
+  if (!doc?.createTreeWalker) return Boolean(String(node.textContent || "").trim());
+  const w = doc.createTreeWalker(node, 4 /* SHOW_TEXT */);
+  for (let t = w.nextNode(); t; t = w.nextNode()) if (/\S/.test(t.data)) return true;
+  return false;
+}
+function ocIsInvisibleChronoNodeNow(node) {
   try {
     if (!node) return true;
     if (node.nodeType === 3) return !String(node.textContent || "").trim();
     if (node.nodeType !== 1) return true;
     if (node.hidden) return true;
+    const hasContent = ocHasNonBlankText(node) || !!node.querySelector("img,video,audio,canvas,svg,iframe,input,textarea,button,select,.codicon");
+    if (!hasContent) return true;
     const win = node.ownerDocument?.defaultView;
     const cs = win?.getComputedStyle ? win.getComputedStyle(node) : void 0;
     if (cs && (cs.display === "none" || cs.visibility === "hidden")) return true;
-    if (String(node.textContent || "").trim()) return false;
-    return !node.querySelector("img,video,audio,canvas,svg,iframe,input,textarea,button,select,.codicon");
+    return false;
   } catch { return false; }
+}
+function ocIsInvisibleChronoNode(node) {
+  if (!node || typeof node !== "object") return ocIsInvisibleChronoNodeNow(node);
+  const hit = ocInvisibleChronoCache.get(node);
+  if (hit && hit.g === ocInvisibleChronoGen) return hit.v;
+  const v = ocIsInvisibleChronoNodeNow(node);
+  ocInvisibleChronoCache.set(node, { g: ocInvisibleChronoGen, v });
+  return v;
 }
 
 function formatCompletedResponseDisclosureLabel(stepCount, elapsedMs) {
@@ -1536,6 +1558,9 @@ function ocStampDisclosureAndBatches(valueEl, ownerId, fallbackTs) {
 
 function ocStampChatResponseTimestamps(element, contentList, renderedParts, templateData) {
   if (!templateData?.rowContainer || !element) return;
+  // allde-scroll-longtask-20261217：renderChatContentDiff 逐个部件渲染期间不再每渲染一个部件就把整条回复重标一遍（O(部件数²) 的 querySelectorAll），
+  //   渲染完后统一标一次（renderChatContentDiff 末尾本来就会调用）。
+  if (templateData.ocStampDeferred) { templateData.ocStampPending = true; return; }
   delete templateData.rowContainer.dataset.ocAppearedAt;
   if (templateData.value?.dataset) delete templateData.value.dataset.ocAppearedAt;
   const baseTs = typeof element.model?.timestamp === "number" && element.model.timestamp > 0 ? element.model.timestamp : Date.now();
@@ -4142,8 +4167,10 @@ var ChatListItemRenderer = class extends Disposable {
       }
     });
     try {
+      templateData.ocStampDeferred = true;
       renderParts();
     } finally {
+      templateData.ocStampDeferred = false;
       for (const subagentPart of batchedSubagentParts) {
         try {
           subagentPart.endToolPresentationBatch();
@@ -4302,7 +4329,7 @@ var ChatListItemRenderer = class extends Disposable {
         ocDiag.set(ocKey, { at: ocAt, shown: shown.length });
         if (ocDiag.size > 50) ocDiag.delete(ocDiag.keys().next().value);
         const ocTools = (Array.isArray(content2) ? content2 : []).filter((p) => p && (p.kind === "toolInvocation" || p.kind === "toolInvocationSerialized")).slice(-4).map((p) => { const d = p.toolSpecificData; const ms = Array.isArray(d?.metrics) ? d.metrics : []; return `${p.toolId}:${d?.kind ?? "-"}/${d?.presentationStyle ?? "-"}/${d?.presentationKind ?? "-"}/m${ms.length}/tp${ms.find((m) => m?.label === "__tp_percent")?.value ?? "-"}/done${IChatToolInvocation.isComplete(p) ? 1 : 0}`; });
-        this.logService.info(`[live-slot] el=${ocKey.slice(-8)} complete=${element.isComplete ? 1 : 0} parts=${Array.isArray(content2) ? content2.length : -1} cands=${cands.length} shown=${shown.length} inDom=${slot.isConnected ? 1 : 0} hasProg=${slot.classList.contains("has-progress") ? 1 : 0} h=${slot.offsetHeight} tools=${ocTools.join(",") || "none"}`);
+        this.logService.info(`[live-slot] el=${ocKey.slice(-8)} complete=${element.isComplete ? 1 : 0} parts=${Array.isArray(content2) ? content2.length : -1} cands=${cands.length} shown=${shown.length} inDom=${slot.isConnected ? 1 : 0} hasProg=${slot.classList.contains("has-progress") ? 1 : 0} kids=${slot.childElementCount} tools=${ocTools.join(",") || "none"}`);
       }
     } catch {}
     // live-poll: 回复未结束时定时从实时回复内容重新取进度（卡片原位更新不一定触发重绘）。
@@ -4520,6 +4547,9 @@ var ChatListItemRenderer = class extends Disposable {
     // allde-chat-polish-20261215：回复完成后，最后一段正文之前、夹在步骤之间的过程旁白（markdown）一起折进步骤，
     // 只留一行「Completed N steps」；最后一段正文（结论）和反问/确认/产物/改动等仍外露。
     for (const n of allTopNodes) if (isHTMLElement(n)) n.classList.remove("oc-fold-narration");
+    // allde-scroll-longtask-20261217：先在改 DOM 之前一次读完所有节点的可见性（只触发一次样式计算），后面的分组 / 包装只读缓存。
+    ocInvisibleChronoGen++;
+    for (const n of allTopNodes) ocIsInvisibleChronoNode(n);
     if (OC_FOLD_NARRATION && element.isComplete) {
       const ocMdRoots = [];
       for (let idx = 0; idx < content2.length; idx++) {
