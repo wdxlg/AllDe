@@ -173,8 +173,10 @@ export function ocBuildWidgetDocumentHtml(rawCode, mode = "webview", widgetId = 
 html{margin:0;padding:0;height:auto;background:transparent;overflow-x:auto;overflow-y:hidden;}
 body{margin:0;padding:12px 14px;min-height:0;background:transparent;color:var(--vscode-foreground,#e5e7eb);font-family:var(--vscode-font-family,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif);font-size:var(--vscode-font-size,13px);line-height:1.5;overflow-x:auto;overflow-y:hidden;}
 button,input,select,textarea{font:inherit;color:inherit;}
-::-webkit-scrollbar{width:6px;height:6px;}
-::-webkit-scrollbar-thumb{background:rgba(128,128,128,.35);border-radius:999px;}
+::-webkit-scrollbar{width:10px;height:10px;}
+::-webkit-scrollbar-thumb{min-height:24px;min-width:24px;border:2px solid transparent;border-radius:999px;background-clip:padding-box;background-color:var(--vscode-scrollbarSlider-background,rgba(121,121,121,.4));}
+::-webkit-scrollbar-thumb:hover{border-width:1px;background-color:var(--vscode-scrollbarSlider-hoverBackground,rgba(100,100,100,.7));}
+::-webkit-scrollbar-thumb:active{border-width:1px;background-color:var(--vscode-scrollbarSlider-activeBackground,rgba(191,191,191,.4));}
 ::-webkit-scrollbar-track{background:transparent;}
 </style>`;
 

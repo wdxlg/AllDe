@@ -991,9 +991,9 @@ svg {
 ::-webkit-scrollbar{width:10px!important;height:10px!important;background:transparent!important}
 ::-webkit-scrollbar-button{display:none!important;width:0!important;height:0!important}
 ::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent!important;border:0!important;box-shadow:none!important}
-::-webkit-scrollbar-thumb{background:var(--vscode-scrollbarSlider-background,rgba(121,121,121,.4))!important;border:0!important;border-radius:0!important;background-clip:border-box!important;box-shadow:none!important;min-height:20px}
-::-webkit-scrollbar-thumb:hover{background:var(--vscode-scrollbarSlider-hoverBackground,rgba(100,100,100,.7))!important}
-::-webkit-scrollbar-thumb:active{background:var(--vscode-scrollbarSlider-activeBackground,rgba(191,191,191,.4))!important}
+::-webkit-scrollbar-thumb{background-color:var(--vscode-scrollbarSlider-background,rgba(121,121,121,.4))!important;border:2px solid transparent!important;border-radius:999px!important;background-clip:padding-box!important;box-shadow:none!important;min-height:24px}/* AllDe scrollbar-round-20261217 */
+::-webkit-scrollbar-thumb:hover{border-width:1px!important;background-color:var(--vscode-scrollbarSlider-hoverBackground,rgba(100,100,100,.7))!important}
+::-webkit-scrollbar-thumb:active{border-width:1px!important;background-color:var(--vscode-scrollbarSlider-activeBackground,rgba(191,191,191,.4))!important}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: 0s !important; scroll-behavior: auto !important; }

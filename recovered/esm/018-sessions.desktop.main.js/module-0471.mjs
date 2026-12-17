@@ -154,27 +154,42 @@ function ocAnimatedRemove(el, ms = 110) {
   setTimeout(() => el.remove(), ms);
 }
 var OC_SCROLLBAR_CSS = `
-/* AllDe scrollbar-unify-20261217 + scrollbar-pill-20261217: 全局滚动条统一为细胶囊，悬停加粗；更具体的隐藏规则（display:none）照常生效 */
+/* AllDe scrollbar-round-20261217：全 AllDe 唯一的滚动条外观——圆角胶囊，默认生效。
+   粗细固定：静止 6px、悬停轨道或拖动 8px；两端留白 2px（悬停 1px）；颜色跟主题 scrollbarSlider（静止/悬停/拖动）。
+   放在 @layer 里并加 !important：层内的 important 压过所有未分层的 important（旧的方角规则、.monaco-workbench / :has(> .allde-bridge) 等高特异性规则），与选择器特异性无关。
+   只改外观：不动滚动行为，也不动显示/隐藏与轨道宽度（各处 display:none、width:0 仍然生效）。
+   同参数副本：webview 默认样式 contrib/webview/browser/pre/index.html、悬浮球窗口 allde-floatball.mjs、floatball/panel.css、小组件文档 allde-reply-enhance.mjs。 */
+@layer allde-scrollbar {
 ::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
 ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; border: 0; }
-::-webkit-scrollbar-thumb { min-height: 24px; min-width: 24px; border: 3px solid transparent !important; border-radius: 999px !important; background-clip: padding-box !important; background-color: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4)) !important; }
+::-webkit-scrollbar-thumb { min-height: 24px; min-width: 24px; border: 2px solid transparent !important; border-radius: 999px !important; background-clip: padding-box !important; background-image: none !important; box-shadow: none !important; background-color: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4)) !important; }
 ::-webkit-scrollbar-thumb:hover { border-width: 1px !important; background-color: var(--vscode-scrollbarSlider-hoverBackground, rgba(100, 100, 100, 0.7)) !important; }
 ::-webkit-scrollbar-thumb:active { border-width: 1px !important; background-color: var(--vscode-scrollbarSlider-activeBackground, rgba(191, 191, 191, 0.4)) !important; }
+* { scrollbar-color: auto !important; }
 .allde-bridge-task-shelf .allde-bridge-session-todos-region,
 .chat-terminal-content-part .chat-terminal-content-title .chat-terminal-command-block > .rendered-markdown,
 .allde-multimodel, .allde-skill-page,
 .ai-customization-management-editor .codex-content-container .models-widget,
 .image-carousel-editor .main-image-container.zoomed,
-.oc-inline-img-strip, .oc-reply-task-body { scrollbar-width: auto !important; scrollbar-color: auto !important; }
-.monaco-scrollable-element > .scrollbar > .slider { border-radius: 999px; }
-.monaco-scrollable-element > .scrollbar.vertical > .slider { clip-path: inset(2px 30% round 999px); }
-.monaco-scrollable-element > .scrollbar.horizontal > .slider { clip-path: inset(30% 2px round 999px); }
+.oc-inline-img-strip, .oc-reply-task-body, .allde-quota-details .aqd-list { scrollbar-width: auto !important; }
+.monaco-scrollable-element > .scrollbar > .slider,
+.xterm-scrollable-element > .xterm-scrollbar > .xterm-slider { border-radius: 999px !important; }
+.monaco-scrollable-element > .scrollbar.vertical > .slider,
+.xterm-scrollable-element > .xterm-scrollbar.xterm-vertical > .xterm-slider { clip-path: inset(2px max(0px, calc(50% - 3px)) round 999px) !important; }
+.monaco-scrollable-element > .scrollbar.horizontal > .slider,
+.xterm-scrollable-element > .xterm-scrollbar.xterm-horizontal > .xterm-slider { clip-path: inset(max(0px, calc(50% - 3px)) 2px round 999px) !important; }
 .monaco-scrollable-element > .scrollbar.vertical:hover > .slider,
-.monaco-scrollable-element > .scrollbar.vertical > .slider.active { clip-path: inset(1px 10% round 999px); }
+.monaco-scrollable-element > .scrollbar.vertical > .slider.active,
+.xterm-scrollable-element > .xterm-scrollbar.xterm-vertical:hover > .xterm-slider,
+.xterm-scrollable-element > .xterm-scrollbar.xterm-vertical > .xterm-slider:is(.active, .xterm-active) { clip-path: inset(1px max(0px, calc(50% - 4px)) round 999px) !important; }
 .monaco-scrollable-element > .scrollbar.horizontal:hover > .slider,
-.monaco-scrollable-element > .scrollbar.horizontal > .slider.active { clip-path: inset(10% 1px round 999px); }
-.monaco-enable-motion .monaco-scrollable-element > .scrollbar > .slider { transition: clip-path 150ms cubic-bezier(0.2, 0, 0, 1), background-color 150ms ease-out; }
+.monaco-scrollable-element > .scrollbar.horizontal > .slider.active,
+.xterm-scrollable-element > .xterm-scrollbar.xterm-horizontal:hover > .xterm-slider,
+.xterm-scrollable-element > .xterm-scrollbar.xterm-horizontal > .xterm-slider:is(.active, .xterm-active) { clip-path: inset(max(0px, calc(50% - 4px)) 1px round 999px) !important; }
+.monaco-enable-motion .monaco-scrollable-element > .scrollbar > .slider,
+.monaco-enable-motion .xterm-scrollable-element > .xterm-scrollbar > .xterm-slider { transition: clip-path 150ms cubic-bezier(0.2, 0, 0, 1), background-color 150ms ease-out; }
+}
 `;
 var OC_MOTION_EASE = "cubic-bezier(0.2, 0.9, 0.3, 1)";
 var OC_MOTION_CSS = `
@@ -290,7 +305,7 @@ var ContextView = class _ContextView extends Disposable {
         this.container.appendChild(this.shadowRootHostElement);
         this.shadowRoot = this.shadowRootHostElement.attachShadow({ mode: "open" });
         const style = document.createElement("style");
-        style.textContent = SHADOW_ROOT_CSS;
+        style.textContent = SHADOW_ROOT_CSS + OC_SCROLLBAR_CSS; // AllDe scrollbar-round-20261217: shadow root 里的菜单/弹层也用同一套滚动条
         this.shadowRoot.appendChild(style);
         this.shadowRoot.appendChild(this.view);
         this.shadowRoot.appendChild($("slot"));
