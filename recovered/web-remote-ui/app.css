@@ -36,6 +36,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .hidden { display: none !important; }
 #app { height: 100%; height: 100dvh; }
 #app.booting > section { visibility: hidden; }
+#app:not(.booting) > #boot-status { display: none; }
 
 /* ---------- 登录（应用 CSS 还没加载，自带样式） ---------- */
 .login { height: 100%; display: flex; align-items: center; justify-content: center; padding: 20px; }

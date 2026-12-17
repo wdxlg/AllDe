@@ -21,6 +21,7 @@
      app.css 只补 VS Code 在运行时用 JS 写的那部分样式（各区域背景、列表悬停/选中、尺寸）和网页端自己的布局。 -->
 <body class="oc-wr">
 <div id="app" class="booting">
+  <div id="boot-status" class="login" role="status">正在连接 AllDe…</div>
   <section id="login" class="login hidden">
     <form id="login-form" class="login-card" autocomplete="off">
       <img src="icon.svg" alt="" class="login-logo">
@@ -29,6 +30,7 @@
       <input id="login-password" type="password" placeholder="访问密码" autocomplete="current-password" autocapitalize="off" spellcheck="false" required>
       <button type="submit" class="primary" id="login-submit">登录</button>
       <p id="login-error" class="error" role="alert"></p>
+      <button type="button" id="boot-retry" class="hidden">重新连接</button>
     </form>
   </section>
 

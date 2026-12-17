@@ -33,9 +33,9 @@ First start downloads the official VS Code server of the same version (1.136.1, 
 
 - `Start-AllDe-Web.cmd` passes `--open`: the browser opens when the server listens (~0.2 s), not after a fixed wait;
   an already running server just opens the page. Requests to the VS Code server wait until it listens.
-- The patched workbench bundle (~40 MB) is cached on disk in `<home>/cache/workbench/` (keyed by the build file's size
-  and time) and served gzip-compressed (~7 MB) with an ETag: under Chromium's per-entry cache limit, so a reload is a
-  304 and Chromium reuses its compiled code cache. `index.html` preloads it (`modulepreload`) while the config loads.
+- `index.html` preloads the versioned workbench bundle (~40 MB). A short-lived worker patches it and caches
+  only the requested encoding (Brotli, gzip or raw) in `<home>/cache/workbench/`. Concurrent requests for
+  the same build and encoding share one job. A matching ETag can be answered without loading the bundle.
 - The UI message table (~1 MB) is served once per version under `/__shim/nls/<hash>.json` (immutable); `config.json`
   carries only `nls.messagesUrl` and `web/shim.js` puts the messages back into the configuration.
 - Not done (needs your OK): starting the server at Windows sign-in, so the first page load skips the server start.
@@ -118,7 +118,11 @@ When the desktop's 网页端 switch is on, the bridge HTTP server (the same tunn
 `https://<tunnel host>/web/`) serves this UI too (`web-remote.mjs`, `ocWrCreateFullWeb`):
 
 - A computer browser opening `/web/` is sent to `/`, which is this desktop-identical UI. Phones (by user agent) and
-  `/web/?lite=1` (remembered in a cookie for `/web`) keep the hand-written phone UI.
+  `/web/?lite=1` keep the lightweight UI without pre-starting the full workbench.
+- In **网页端 → 访问账号与权限**, `desktop.view` and `desktop.control` are preselected for new accounts and
+  independent of `full` for edited accounts (`permsVersion: 2`). Legacy full accounts retain both, and other
+  legacy accounts keep their existing allowlist. These gates apply to the web desktop viewer and controls,
+  not to general-purpose tools such as the terminal already included in `full`.
 - Everything outside `/web/`, `/mcp/`, `/healthz/`, `/.well-known/` (http and websockets) is proxied to this server on
   127.0.0.1:`port` (from `data/web-shim/web-shim.json`, default 8750). If nothing answers there, the extension starts
   `allde/web-shim/server.cjs` itself (Node 22.5+ on PATH, else AllDe's own runtime) and stops it again when it

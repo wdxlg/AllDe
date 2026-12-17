@@ -77,7 +77,7 @@ var WorkspaceHubController = class {
         const result = await this.store.publishChat(frame(value), importing === true);
         this.syncError = void 0;
         // webui-smooth-20261124: wake the web remote's chat streams now instead of at their next poll
-        if (importing !== true) { try { globalThis.__ocWebRemoteChatPublished?.(); } catch {} }
+        if (result && importing !== true) { try { globalThis.__ocWebRemoteChatPublished?.(hubChatKey(this.store.workspace.id, value.sessionResource)); } catch {} }
         return result;
       } catch (e) {
         this.syncError = "\u5171\u4EAB\u8BB0\u5F55\u540C\u6B65\u5931\u8D25\uFF0C\u8BF7\u67E5\u770B\u672C\u7A97\u53E3 AllDe \u65E5\u5FD7\u3002";
@@ -87,7 +87,7 @@ var WorkspaceHubController = class {
     register3("finishChat", async (value) => {
       await this.ready;
       await this.store.finishGeneration(frame(value));
-      try { globalThis.__ocWebRemoteChatPublished?.(); } catch {}
+      try { globalThis.__ocWebRemoteChatPublished?.(hubChatKey(this.store.workspace.id, value.sessionResource)); } catch {}
       await this.publishWindow();
     });
     register3("deleteChat", async (resource) => {

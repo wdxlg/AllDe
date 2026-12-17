@@ -92,39 +92,16 @@ function createAuth({ home, token, alldeRoot, loopbackAutoLogin, log }) {
 	}
 	function accountByPassword(given, tunnel) { const g = norm(given); if (!g) { return null; } return accounts(tunnel).find((a) => norm(a.password) && safeEqual(g, norm(a.password))) || null; }
 	const isFull = (a) => !!a && Array.isArray(a.perms) && a.perms.includes('full');
-	// hark-web-desktop: per-tunnel view/control desktop switches written by desktop web-remote.mjs to data/web-desktop-perms.json
-	let dpCache = null;
-	function tunnelDesktopPerms(tunnel) {
-		const f = path.join(dataRootOf(), 'web-desktop-perms.json');
-		let st = null; try { st = fs.statSync(f); } catch { }
-		if (!st) { return { allowView: true, allowControl: true }; }
-		if (!dpCache || dpCache.mt !== st.mtimeMs) {
-			let data = null;
-			try { data = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { }
-			dpCache = { mt: st.mtimeMs, data };
-		}
-		const t = pwTunnel(tunnel);
-		const entry = dpCache.data && dpCache.data.tunnels && dpCache.data.tunnels[t];
-		if (!entry || typeof entry !== 'object') { return { allowView: true, allowControl: true }; }
-		return { allowView: entry.allowView !== false, allowControl: entry.allowControl !== false };
-	}
 	function desktopPerms(req) {
-		// 本机直连（含经本机 Bridge 可信代理转发的本机直连）固定为完整权限，不受远程隧道开关或子账号限制
 		if (loopbackAutoLogin && isDirectLoopback(req)) { return { canView: true, canControl: true }; }
 		const s = sessionOf(req);
 		if (!s) { return { canView: false, canControl: false }; }
-		const t = s.tunnel || tunnelOf(req);
-		const globalP = tunnelDesktopPerms(t);
-		let canView = globalP.allowView;
-		let canControl = globalP.allowControl;
-		if (s.acct) {
-			const a = accounts(t).find((x) => x.id === s.acct);
-			const ps = a && Array.isArray(a.perms) ? a.perms : [];
-			const hasFull = ps.includes('full');
-			canView = canView && (hasFull || ps.includes('desktop.view'));
-			canControl = canControl && (hasFull || ps.includes('desktop.control'));
-		}
-		return { canView, canControl };
+		if (!s.acct) { return { canView: true, canControl: true }; }
+		const a = accounts(s.tunnel || tunnelOf(req)).find((x) => x.id === s.acct);
+		if (!isFull(a)) { return { canView: false, canControl: false }; }
+		// Same account format as web-remote.mjs: only legacy full accounts imply both.
+		const legacy = a.permsVersion == null;
+		return { canView: legacy || a.perms.includes('desktop.view'), canControl: legacy || a.perms.includes('desktop.control') };
 	}
 	// hark-web-tunnel-fix-20261129: a session signed in with a tunnel's access password ends when that tunnel's password changes
 	// (the desktop "regenerate password" button). pwh = hash of the password it signed in with; old sessions without pwh are kept.

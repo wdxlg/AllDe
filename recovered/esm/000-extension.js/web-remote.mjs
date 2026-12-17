@@ -60,10 +60,10 @@ function ocWrNormalizePassword(value) {
 
 
 // ---- hark-webacl：网页端访问账号（每个账号一个访问密码 + 自选权限）。主访问密码 = 全部权限，和以前一样。
-// 账号存在 <AllDe>/data/web-access.json（web-shim 也读它：只有勾了 full 的账号能进桌面同款完整网页端）。
+// 账号按隧道保存在 web-access.<隧道>.json，web-shim 也读它；只有勾了 full 的账号能进完整网页端。
 // 手写网页端（/web/）每个接口按下面的映射逐项检查；没勾的权限一律 403。改权限 / 停用 / 换密码即时生效。
 var OC_WR_PERMS = [
-  ["full", "完整网页端（桌面同款工作台，可以做电脑上的一切，勾了就等于全部权限）"],
+  ["full", "完整网页端（含终端等其他权限；查看电脑、控制电脑分别勾选）"],
   ["chat.view", "查看对话"],
   ["chat.send", "发消息、新建对话、停止生成"],
   ["chat.manage", "重命名、删除、归档、置顶对话，改对话工作区"],
@@ -78,7 +78,7 @@ var OC_WR_PERMS = [
   ["bridge", "Bridge / MCP（含 MCP 地址）"],
   ["voice", "语音输入"],
   ["webviews", "扩展页面"],
-  ["desktop.view", "查看电脑画面（实时显示电脑屏幕）"],
+  ["desktop.view", "查看电脑（实时显示电脑屏幕）"],
   ["desktop.control", "控制电脑（直接操控键鼠或叫 AI 操控）"]
 ];
 var OC_WR_PERM_LABEL = Object.fromEntries(OC_WR_PERMS.map(([k, l]) => [k, l.replace(/（.*$/, "")]));
@@ -103,24 +103,29 @@ function ocWrAccess(file) {
   };
   return api;
 }
-// 会话属于本机直连（s.local）或主密码（acct 为空）= 全部权限；属于账号 = 账号当前勾选的权限（full 包含一切）
-// hark-web-desktop: 远程访问的电脑画面查看 / 控制受全局（按隧道）开关与账号权限双重约束；本机直连一律拥有完整权限。
+// permsVersion 2: the two desktop capabilities are explicit even on full accounts.
+// A legacy full grant implied both; never extend a restricted account's existing allowlist.
+function ocWrAccountPerms(a) {
+  const perms = Array.isArray(a?.perms) ? a.perms : [];
+  if (a?.permsVersion == null && perms.includes("full")) return [...new Set([...perms, "desktop.view", "desktop.control"])];
+  return perms;
+}
+function ocWrAllows(perms, perm) {
+  if (perm === "desktop.view" || perm === "desktop.control") return perms.includes(perm);
+  return perms.includes("full") || perms.includes(perm);
+}
 function ocWrHasPerm(deps, s, perm) {
   if (!perm) return true;
-  if (s && s.local) return true;
-  if (perm === "desktop.view" || perm === "desktop.control") {
-    const dp = typeof deps.desktopPerms === "function" ? deps.desktopPerms() : null;
-    if (dp) {
-      if (perm === "desktop.view" && dp.allowView !== true) return false;
-      if (perm === "desktop.control" && dp.allowControl !== true) return false;
-    }
-  }
-  if (!s || !s.acct) return true;
-  const a = deps.access && deps.access.get(s.acct);
-  if (!a || !Array.isArray(a.perms)) return false;
-  return a.perms.includes("full") || a.perms.includes(perm);
+  if (!s) return false;
+  if (s.local || !s.acct) return true;
+  return ocWrAllows(ocWrAccountPerms(deps.access?.get(s.acct)), perm);
 }
-function ocWrPermList(deps, s) { return OC_WR_PERMS.map(([k]) => k).filter((k) => ocWrHasPerm(deps, s, k)); }
+function ocWrPermList(deps, s) {
+  // Read the account once for the entire snapshot, not once per capability.
+  if (!s) return [];
+  const perms = !s.local && s.acct ? ocWrAccountPerms(deps.access?.get(s.acct)) : null;
+  return OC_WR_PERMS.map(([k]) => k).filter((k) => !perms || ocWrAllows(perms, k));
+}
 function ocWrNeedPerm(p, method) {
   const r = method === "GET" || method === "HEAD";
   if (p.startsWith("/web/wv/") || p.startsWith("/web/api/webviews")) return "webviews";
@@ -1147,7 +1152,7 @@ function ocCreateWebRemoteCore(deps) {
   let globalFailures = [];
   const streams = new Set();
   // webui-smooth-20261124: the hub calls this right after a chat is published in this extension host; streams re-read at once (polling stays as the fallback for other windows)
-  const kickStreams = () => { for (const h of streams) { try { h.kick?.(); } catch {} } };
+  const kickStreams = (key) => { for (const h of streams) { if (!key || h.key === key) { try { h.kick?.(); } catch {} } } };
   globalThis.__ocWebRemoteChatPublished = kickStreams;
   const log = (m) => { try { deps.log?.(`[web-remote] ${m}`); } catch {} try { output(`[${new Date(now()).toLocaleTimeString()}] ${m}`); } catch {} };
   const now = () => (deps.now ? deps.now() : Date.now());
@@ -1711,18 +1716,18 @@ function ocCreateWebRemoteCore(deps) {
     let sentTurns = null;
     let running = false, again = false, lastTickAt = 0, lastApprovalsAt = 0;
     let lastLiveAt = 0, lastLive = "";
-    const handle = { end: () => { if (!closed) { closed = true; clearTimeout(timer); try { response.end(); } catch {} } } };
+    const handle = { key, end: () => { if (!closed) { finish(); try { response.end(); } catch {} } } };
     handle.ocTunnel = deps.tunnel ? deps.tunnel() : ""; // hark-web-tunnel-fix-20261129
     handle.kick = () => {
       if (closed) return;
       if (running) { again = true; return; }
       clearTimeout(timer);
-      timer = setTimeout(() => void tick(), Math.max(15, 60 - (now() - lastTickAt)));
+      timer = setTimeout(() => void tick(), Math.max(15, 150 - (now() - lastTickAt)));
       timer.unref?.();
     };
     streams.add(handle);
     const finish = () => { closed = true; clearTimeout(timer); streams.delete(handle); };
-    request.on("close", finish);
+    request.on("aborted", finish);
     response.on("close", finish);
     const write = (s) => { if (!closed) { response.write(s); lastWrite = now(); } };
     write(`event: hello\ndata: ${JSON.stringify({ resumed: !!resumeFrom })}\n\n`);
@@ -1741,7 +1746,12 @@ function ocCreateWebRemoteCore(deps) {
           }
           s.last = t;
         }
-        const [record, snap] = await Promise.all([readChatRecord(key), ticks === 1 || ticks % 10 === 0 ? deps.chat.list().catch(() => void 0) : Promise.resolve(void 0)]);
+        // Do not keep reading and serialising chat history into a congested SSE connection.
+        if (response.writableNeedDrain) { running = false; timer = setTimeout(tick, 700); timer.unref?.(); return; }
+        const refreshOwner = handle.ownerAt === undefined || now() - handle.ownerAt >= 20000;
+        if (refreshOwner) handle.ownerAt = now();
+        const [record, snap] = await Promise.all([readChatRecord(key), refreshOwner ? deps.chat.list().catch(() => void 0) : Promise.resolve(void 0)]);
+        if (closed) return;
         if (snap) handle.own = snap.workspaceId;
         if (!record || record.deleted) {
           const replacedBy = record ? await replacementOf(key, record).catch(() => void 0) : void 0;
@@ -1752,17 +1762,19 @@ function ocCreateWebRemoteCore(deps) {
         handle.busy = !!record.active;
         const sig = `${record.revision}.${record.active ? 1 : 0}.${record.updatedAt || 0}`;
         if (sig !== lastSig) {
-          lastSig = sig;
           const view = normChat(record, handle.own);
-          const turnJson = new Map((view.turns || []).map((t) => [String(t.id), JSON.stringify(t)]));
+          const { turns, ...meta } = view;
+          const serialized = (turns || []).map((t) => JSON.stringify(t));
+          const turnJson = new Map((turns || []).map((t, i) => [String(t.id), serialized[i]]));
           const changed = sentTurns ? [...turnJson].filter(([id, j]) => sentTurns.get(id) !== j) : null;
-          if (changed && turnJson.size && changed.length < turnJson.size) {
-            const { turns, ...meta } = view;
+          if (changed && turnJson.size === serialized.length && changed.length < turnJson.size) {
             write(`id: ${sig}\nevent: chatd\ndata: {"meta":${JSON.stringify(meta)},"ids":${JSON.stringify([...turnJson.keys()])},"turns":[${changed.map(([, j]) => j).join(",")}]}\n\n`);
           } else {
-            write(`id: ${sig}\nevent: chat\ndata: ${JSON.stringify(view)}\n\n`);
+            const fields = JSON.stringify(meta).slice(1, -1);
+            write(`id: ${sig}\nevent: chat\ndata: {${fields ? fields + "," : ""}"turns":[${serialized.join(",")}]}\n\n`);
           }
           sentTurns = turnJson;
+          lastSig = sig;
         }
         // webui-parity-20261124：生成中约每秒取一次这一轮的实时用量（电脑上运行中那一行每 2 秒取一次）
         if (record.active && deps.chat.liveUsage && now() - lastLiveAt >= 1e3) {
@@ -1793,7 +1805,7 @@ function ocCreateWebRemoteCore(deps) {
       running = false;
       if (ticks > 6000) { handle.end(); return; }
       // webui-live-fix r4：生成中 / 有待审批时 0.7 秒查一次，空闲时 2 秒（每次都要读对话记录）；webui-smooth：发布时由 kick 立即唤醒，这里只是兜底
-      if (!closed) { clearTimeout(timer); timer = setTimeout(() => void tick(), again ? 30 : handle.busy || pendingApprovals ? 700 : 2e3); timer.unref?.(); }
+      if (!closed) { clearTimeout(timer); timer = setTimeout(() => void tick(), again ? 150 : handle.busy || pendingApprovals ? 700 : 2e3); timer.unref?.(); }
     };
     void tick();
   }
@@ -2174,7 +2186,7 @@ function ocCreateWebRemoteCore(deps) {
     const handle = { end: () => { if (!closed) { finish(); try { response.end(); } catch {} } }, ocTunnel: t.tunnel || "" };
     const finish = () => { closed = true; clearInterval(timer); t.listeners.delete(listener); streams.delete(handle); };
     streams.add(handle);
-    request.on("close", finish);
+    request.on("aborted", finish);
     response.on("close", finish);
     write(`event: hello\ndata: ${JSON.stringify(termView(t))}\n\n`);
     const first = t.chunks[0];
@@ -2615,7 +2627,7 @@ function ocCreateWebRemoteCore(deps) {
     if ((sub === "" || sub === "status") && method === "GET") {
       if (!desk || !desk.status) return sendJson(response, 200, { ok: true, supported: false, canView, canControl, error: "当前环境不支持电脑画面。" });
       const st = await desk.status();
-      return sendJson(response, 200, { ok: true, supported: st?.supported !== false, canView, canControl, ...(st || {}) });
+      return sendJson(response, 200, { ok: true, supported: st?.supported !== false, ...(st || {}), canView, canControl });
     }
     if (sub === "screen" && method === "GET") {
       if (!desk || !desk.capture) throw new OcWrHttpError(503, "电脑画面采集不可用。");
@@ -2624,6 +2636,8 @@ function ocCreateWebRemoteCore(deps) {
       const quality = Math.max(25, Math.min(95, Number(url2.searchParams.get("quality") || 72) || 72));
       const cursor = url2.searchParams.get("cursor") !== "0";
       const frame = await desk.capture({ monitor, maxWidth, quality, cursor });
+      if (response.destroyed) return;
+      if (!ocWrHasPerm(deps, session, "desktop.view")) throw new OcWrHttpError(403, "没有「查看电脑」权限。", { perm: "desktop.view" });
       if (!frame || !frame.buffer) throw new OcWrHttpError(503, frame?.error || "获取电脑画面失败。");
       const meta = {
         monitor: frame.monitor || monitor,
@@ -2661,6 +2675,7 @@ function ocCreateWebRemoteCore(deps) {
       const act = String(body.action || "").trim().toLowerCase();
       const allowed = new Set(["move", "click", "down", "up", "drag", "scroll", "type", "shortcut", "key", "switch_window"]);
       if (!allowed.has(act)) throw new OcWrHttpError(400, "不支持的操控动作：" + act);
+      if (!ocWrHasPerm(deps, session, "desktop.control")) throw new OcWrHttpError(403, "没有「控制电脑」权限。", { perm: "desktop.control" });
       const res = await desk.input({ ...body, action: act });
       if (res && res.ok === false) throw new OcWrHttpError(500, res.error || "操控电脑失败。");
       return sendJson(response, 200, { ok: true });
@@ -2671,6 +2686,7 @@ function ocCreateWebRemoteCore(deps) {
       const body = await readBody(request, 65536);
       const prompt = String(body.prompt || "").trim();
       if (!prompt) throw new OcWrHttpError(400, "请输入要让 AI 操控电脑执行的任务。");
+      if (!ocWrHasPerm(deps, session, "desktop.control")) throw new OcWrHttpError(403, "没有「控制电脑」权限。", { perm: "desktop.control" });
       if (desk && typeof desk.ensureAiEnabled === "function") {
         try { await desk.ensureAiEnabled(); } catch {}
       }
@@ -2839,7 +2855,8 @@ function ocCreateWebRemoteCore(deps) {
       const roots = await rootsList();
       let temporary = false;
       try { temporary = deps.temporary?.() === true; } catch {}
-      return sendJson(response, 200, { ok: true, perms: ocWrPermList(deps, session), desktop: { canView: ocWrHasPerm(deps, session, "desktop.view"), canControl: ocWrHasPerm(deps, session, "desktop.control") }, account: session.acct ? String((deps.access.get(session.acct) || {}).name || "") : "", local: direct, workspaceName: deps.workspaceName?.() || roots[0]?.name || "", roots: roots.length, temporary, approvals: !!deps.approvals, workbench: 1, models: !!deps.models, terminal: (deps.shell?.() || ocWrDetectShell()).name, platform: process.platform });
+      const perms = ocWrPermList(deps, session);
+      return sendJson(response, 200, { ok: true, perms, desktop: { canView: perms.includes("desktop.view"), canControl: perms.includes("desktop.control") }, account: session.acct ? String((deps.access.get(session.acct) || {}).name || "") : "", local: direct, workspaceName: deps.workspaceName?.() || roots[0]?.name || "", roots: roots.length, temporary, approvals: !!deps.approvals, workbench: 1, models: !!deps.models, terminal: (deps.shell?.() || ocWrDetectShell()).name, platform: process.platform });
     }
     if (p === "/web/api/desktop" || p.startsWith("/web/api/desktop/")) return apiDesktop(request, response, url2, method, session);
     if (p === "/web/api/approvals" || p.startsWith("/web/api/approvals/")) return apiApprovals(request, response, url2, method);
@@ -2865,7 +2882,7 @@ function ocCreateWebRemoteCore(deps) {
       let view;
       try { view = await deps.workbench(); } catch (e) { log(`workbench failed: ${e instanceof Error ? e.message : String(e)}`); view = { error: String(e instanceof Error ? e.message : e) }; }
       if (view && view.bridge && !ocWrHasPerm(deps, session, "bridge")) view = { ...view, bridge: { state: view.bridge.state } };
-      return sendJson(response, 200, { supported: true, perms: livePerms, ...(view || {}) });
+      return sendJson(response, 200, { supported: true, ...(view || {}), perms: livePerms });
     }
     if (p === "/web/api/output" && method === "GET") {
       const since = Number(url2.searchParams.get("since") || 0) || 0;
@@ -3401,8 +3418,6 @@ function ocRegisterWebRemote(context, bridge, output2) {
   const vscode = require("vscode");
   const KEY_ENABLED = "allde.webRemote.enabled";
   const KEY_PASSWORD = "allde.webRemote.password";
-  const KEY_DESKTOP_VIEW = "allde.webRemote.allowDesktopView";
-  const KEY_DESKTOP_CONTROL = "allde.webRemote.allowDesktopControl";
   let passwordVersion = 1;
   // hark-webacl + Data-Hub: store web-access*.json & web-remote-tunnel.json inside unified Data Hub (never recreate <app>/data residue)
   let accessRoot = ""; try { accessRoot = ocWrPath.resolve(vscode.env.appRoot, "..", ".."); } catch {}
@@ -3442,18 +3457,6 @@ function ocRegisterWebRemote(context, bridge, output2) {
   };
   const ocWrCur = () => { const t = ocWrAls.getStore(); return typeof t === "string" ? t : ocWrMode(); };
   const keyEnabled = (t) => KEY_ENABLED + "." + t, keyPassword = (t) => KEY_PASSWORD + "." + t;
-  const keyDesktopView = (t) => KEY_DESKTOP_VIEW + "." + t, keyDesktopControl = (t) => KEY_DESKTOP_CONTROL + "." + t;
-  const desktopViewFor = (t) => !!t && context.globalState.get(keyDesktopView(t)) !== false;
-  const desktopControlFor = (t) => !!t && context.globalState.get(keyDesktopControl(t)) !== false;
-  const writeDesktopPermsFile = () => {
-    try {
-      ocWrFs.mkdirSync(ocWrDataDir, { recursive: true });
-      const tunnels = {};
-      for (const t of OC_WR_TUNNELS) tunnels[t] = { allowView: desktopViewFor(t), allowControl: desktopControlFor(t) };
-      ocWrFs.writeFileSync(ocWrPath.join(ocWrDataDir, "web-desktop-perms.json"), JSON.stringify({ version: 1, tunnels, at: Date.now() }, null, 2), { mode: 0o600 });
-    } catch {}
-  };
-  writeDesktopPermsFile();
   const ocWrPv = new Map();
   const ocWrAccessByTunnel = new Map();
   const accessFor = (t) => {
@@ -3872,7 +3875,6 @@ function ocRegisterWebRemote(context, bridge, output2) {
     inTunnel: (t, fn) => ocWrAls.run(t, fn), // hark-web-tunnel-fix-20261129
     tunnelEnabled: (t) => enabledFor(t), // hark-web-r3-20261129: 关掉某条隧道的网页端后，它已打开的流在下次巡检时结束
     access: accessProxy,
-    desktopPerms: () => ({ allowView: desktopViewFor(ocWrCur()), allowControl: desktopControlFor(ocWrCur()) }),
     desktop: {
       status: async () => {
         if (process.platform !== "win32") return { supported: false, error: "仅支持 Windows 电脑画面。" };
@@ -3952,9 +3954,7 @@ function ocRegisterWebRemote(context, bridge, output2) {
   // web-ui-parity-20261125：电脑浏览器默认打开桌面同款网页端（web-shim，经本服务同源代理）；/web/ 留给手机和 ?lite=1。
   const fullWebEnabled = Object.assign(() => enabledFor(ocWrCur()), { forTunnel: (t) => enabledFor(t) }); // hark-web-r3-20261129
   const fullWeb = ocWrCreateFullWeb(vscode, output2, fullWebEnabled, () => ocWrCur());
-  // 网页端已开启时后台预热 web-shim，避免首次打开网页等待冷启动
-  const warmTimer = setTimeout(() => { try { if (enabledFor(ocWrMode())) fullWeb.warm(); } catch {} }, 1500);
-  warmTimer.unref?.();
+  // Only a request for the full workbench needs web-shim and its separate VS Code server.
   const handleRef = {
     handle: (request, response) => { const t = ocWrTunnelOf(request); if (!t) return false; response.ocTunnel = t; return ocWrAls.run(t, () => (!core.liteOnly(request) && fullWeb.redirectWeb(request, response)) || core.handle(request, response) || fullWeb.handle(request, response)); },
     upgrade: (request, socket, head) => { const t = ocWrTunnelOf(request); if (!t) return false; return ocWrAls.run(t, () => fullWeb.upgrade(request, socket, head)); }
@@ -3967,8 +3967,6 @@ function ocRegisterWebRemote(context, bridge, output2) {
     return {
       tunnel: mode,
       enabled: enabledFor(mode),
-      allowDesktopView: desktopViewFor(mode),
-      allowDesktopControl: desktopControlFor(mode),
       password: String(passwordFor(mode) || ""),
       bridgeState: status.state,
       publicUrl: running && status.domain ? `https://${status.domain}/web/` : "",
@@ -3984,18 +3982,8 @@ function ocRegisterWebRemote(context, bridge, output2) {
       const on = value === true, mode = ocWrMode();
       if (on) { try { accessFor(mode); } catch {} } // hark-web-r3-20261129: 账号文件随开启一起就位
       await context.globalState.update(keyEnabled(mode), on);
-      if (on) { try { fullWeb.warm(); } catch {} }
       if (!on) { core.invalidateTunnelSessions(mode); try { fullWeb.dropTunnel(mode); } catch {} } // hark-web-r3-20261129: 完整网页端已打开的连接也立即断开
       output2.appendLine(`[web-remote] ${mode}: ${on ? "enabled" : "disabled"}`);
-      return state();
-    }),
-    vscode.commands.registerCommand("allde.webRemote.setDesktopPermissions", async (patch) => {
-      const mode = ocWrMode();
-      const p = patch && typeof patch === "object" ? patch : {};
-      if (typeof p.allowView === "boolean") await context.globalState.update(keyDesktopView(mode), p.allowView);
-      if (typeof p.allowControl === "boolean") await context.globalState.update(keyDesktopControl(mode), p.allowControl);
-      writeDesktopPermsFile();
-      output2.appendLine(`[web-remote] ${mode}: desktop perms view=${desktopViewFor(mode)} control=${desktopControlFor(mode)}`);
       return state();
     }),
     vscode.commands.registerCommand("allde.webRemote.regeneratePassword", async () => {
@@ -4010,7 +3998,11 @@ function ocRegisterWebRemote(context, bridge, output2) {
     vscode.commands.registerCommand("allde.webRemote.manageAccounts", async () => {
       const W = vscode.window;
       const access = accessFor(ocWrMode()); // hark-web-per-tunnel-20261128: 管理的是当前模式这条隧道的访问账号
-      const summary = (a) => { const p = Array.isArray(a.perms) ? a.perms : []; if (p.includes("full")) return "全部权限（含完整网页端）"; return p.length ? p.map((k) => OC_WR_PERM_LABEL[k] || k).join("、") : "没有任何权限"; };
+      const summary = (a) => {
+        const p = ocWrAccountPerms(a);
+        if (p.includes("full")) return `完整网页端 · 查看电脑：${p.includes("desktop.view") ? "开" : "关"} · 控制电脑：${p.includes("desktop.control") ? "开" : "关"}`;
+        return p.length ? p.map((k) => OC_WR_PERM_LABEL[k] || k).join("、") : "没有任何权限";
+      };
       const pickPerms = async (title, cur) => {
         const r = await W.showQuickPick(OC_WR_PERMS.map(([k, l]) => ({ label: l, description: k, k, picked: cur.includes(k) })), { title, canPickMany: true, placeHolder: "勾选这个账号能做的事（回车确定）", ignoreFocusOut: true });
         return r ? r.map((x) => x.k) : null;
@@ -4023,10 +4015,10 @@ function ocRegisterWebRemote(context, bridge, output2) {
         if (pick.act === "new") {
           const name = await W.showInputBox({ title: "新访问账号", prompt: "起个名字（自己认得就行，比如：手机只聊天）", ignoreFocusOut: true, validateInput: (v) => String(v || "").trim() ? null : "写个名字" });
           if (!name) continue;
-          const perms = await pickPerms("「" + name.trim() + "」的权限", ["chat.view", "chat.send"]);
+          const perms = await pickPerms("「" + name.trim() + "」的权限", ["chat.view", "chat.send", "desktop.view", "desktop.control"]);
           if (!perms) continue;
           const pw = ocWrGeneratePassword();
-          access.update((d) => { d.accounts.push({ id: ocWrCrypto.randomBytes(8).toString("hex"), name: name.trim().slice(0, 60), password: pw, perms, enabled: true, pv: 1, created: Date.now() }); });
+          access.update((d) => { d.accounts.push({ id: ocWrCrypto.randomBytes(8).toString("hex"), name: name.trim().slice(0, 60), password: pw, perms, permsVersion: 2, enabled: true, pv: 1, created: Date.now() }); });
           await vscode.env.clipboard.writeText(pw);
           output2.appendLine(`[web-remote] access account added: ${name.trim()} (${perms.join(",")})`);
           void W.showInformationMessage(`已新建「${name.trim()}」，访问密码已复制到剪贴板：${pw}`);
@@ -4044,7 +4036,7 @@ function ocRegisterWebRemote(context, bridge, output2) {
         ], { title: a.name, ignoreFocusOut: true });
         if (!act) continue;
         const upd = (fn) => access.update((d) => { const x = d.accounts.find((y) => y && y.id === a.id); if (x) fn(x); });
-        if (act.k === "perms") { const perms = await pickPerms("「" + a.name + "」的权限", Array.isArray(a.perms) ? a.perms : []); if (perms) upd((x) => { x.perms = perms; }); }
+        if (act.k === "perms") { const perms = await pickPerms("「" + a.name + "」的权限", ocWrAccountPerms(a)); if (perms) upd((x) => { x.perms = perms; x.permsVersion = 2; }); }
         else if (act.k === "copy") { await vscode.env.clipboard.writeText(String(a.password || "")); void W.showInformationMessage("已复制「" + a.name + "」的访问密码。"); }
         else if (act.k === "reset") { const pw = ocWrGeneratePassword(); upd((x) => { x.password = pw; x.pv = (Number(x.pv) || 0) + 1; }); await vscode.env.clipboard.writeText(pw); void W.showInformationMessage(`「${a.name}」的新访问密码已复制：${pw}`); }
         else if (act.k === "rename") { const n = await W.showInputBox({ title: "改名", value: a.name, ignoreFocusOut: true }); if (n && n.trim()) upd((x) => { x.name = n.trim().slice(0, 60); }); }
@@ -4073,7 +4065,6 @@ function ocRegisterWebRemote(context, bridge, output2) {
   ];
   return {
     dispose() {
-      clearTimeout(warmTimer);
       if (globalThis.__ocWebRemote === handleRef) delete globalThis.__ocWebRemote;
       core.close();
       try { fullWeb.dispose(); } catch {}
@@ -4152,6 +4143,7 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
   const probe = (port) => new Promise((resolve) => {
     const r = http.request({ host: "127.0.0.1", port, path: "/__login", method: "GET", timeout: 3000, headers: { "x-forwarded-for": "probe" } }, (res) => {
       let b = ""; res.setEncoding("utf8"); res.on("data", (d) => { if (b.length < 8192) b += d; }); res.on("end", () => resolve(res.statusCode === 200 && b.includes('action="/__login"')));
+      res.on("error", () => resolve(false));
     });
     r.on("timeout", () => r.destroy()); r.on("error", () => resolve(false)); r.end();
   });
@@ -4166,22 +4158,25 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
         const n = nodeCmd();
         const env = { ...process.env };
         for (const k of Object.keys(env)) if (/^(VSCODE_|ELECTRON_RUN_AS_NODE)/.test(k)) delete env[k];
+        if (ocShimDataRoot) env.ALLDE_DATA_ROOT = ocShimDataRoot;
         if (n.electron) env.ELECTRON_RUN_AS_NODE = "1";
         try {
           /* impl-remote-20261210: 设置 allde.webShim.reconnectionGraceSeconds（>0 时）覆盖 web-shim.json 的重连宽限 */
           const shimArgs = [shimJs];
           try { const g = Math.round(Number(vscode.workspace.getConfiguration("allde").get("webShim.reconnectionGraceSeconds", 0))); if (Number.isFinite(g) && g > 0) shimArgs.push("--reconnection-grace-time", String(g)); } catch {}
           child = cp.spawn(n.exe, shimArgs, { cwd: ocRoot, env, stdio: "ignore", windowsHide: true });
-          child.on("error", (e) => log("start failed: " + e.message));
-          child.on("exit", (c) => { log("web-shim exited " + c); ready = false; });
+          const spawned = child;
+          child.on("error", (e) => { log("start failed: " + e.message); if (child === spawned && !spawned.pid) child = null; });
+          child.on("exit", (c) => { log("web-shim exited " + c); if (child === spawned) { ready = false; child = null; } });
           log(`started web-shim (${n.electron ? "AllDe node" : "node"}) pid ${child.pid}`);
         } catch (e) { log("start failed: " + (e && e.message || e)); lastFail = Date.now(); return false; }
       }
       // first start may download the VS Code server (~70 MB)
-      for (let i = 0; i < 420; i++) {
-        await new Promise((r) => setTimeout(r, i < 30 ? 100 : 300));
+      const deadline = Date.now() + 120000;
+      for (let i = 0; Date.now() < deadline; i++) {
+        await new Promise((r) => setTimeout(r, i < 10 ? 100 : i < 30 ? 300 : 1000));
         if (await probe(portOf())) { ready = true; return true; }
-        if (child && child.exitCode !== null) break;
+        if (!child || child.exitCode !== null) break;
       }
       lastFail = Date.now();
       return false;
@@ -4214,7 +4209,7 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
   function startingPage(response, failed) {
     const body = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${failed ? "" : '<meta http-equiv="refresh" content="3">'}<title>AllDe</title>
 <style>body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#1f1f1f;color:#ccc;font:14px system-ui,"Microsoft YaHei",sans-serif}a{color:#3794ff}</style></head>
-<body><p>${failed ? '网页端没能启动（需要 Node.js 22.5+ 或 AllDe 自带运行时）。<a href="/">重试</a> · <a href="/web/?lite=1">打开简化网页端</a>' : "正在启动网页端…"}</p></body></html>`;
+<body><p>${failed ? '完整网页端暂时不可用。<a href="/">重试</a>' : '正在启动完整网页端，首次准备可能需要一些时间…'} · <a href="/web/?lite=1">打开简化网页端</a></p></body></html>`;
     response.writeHead(failed ? 502 : 503, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", ...(failed ? {} : { "Retry-After": "3" }) });
     response.end(body);
   }
@@ -4279,9 +4274,19 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
   function proxyHttp(request, response) {
     const directLocal = isDirectLocalReq(request);
     const pr = http.request({ host: "127.0.0.1", port: portOf(), agent: proxyAgent, method: request.method, path: request.url, headers: proxyHeaders(request) }, (r) => {
+      r.on("error", () => response.destroy());
       response.writeHead(r.statusCode || 502, r.headers); r.pipe(response);
     });
-    pr.on("error", (e) => { ready = false; if (!response.headersSent) { response.writeHead(502, { "Content-Type": "text/plain; charset=utf-8" }); } response.end("web-shim unavailable: " + e.message); });
+    const page = request.method === "GET" && ["/", "/index.html"].includes(pathOf(request));
+    if (page) pr.setTimeout(20000, () => pr.destroy(new Error("web-shim timeout")));
+    response.once("close", () => { if (!response.writableFinished) pr.destroy(); });
+    pr.on("error", (e) => {
+      if (response.destroyed || response.writableEnded) return;
+      ready = false;
+      if (response.headersSent) return response.destroy();
+      if (page) return startingPage(response, true);
+      response.writeHead(502, { "Content-Type": "text/plain; charset=utf-8" }); response.end("web-shim unavailable: " + e.message);
+    });
     const reqHost = String(request.headers.host || ""); hostNow = reqHost; track(request.socket, pr, false, { host: reqHost, tunnel: tunnelNow(), local: directLocal }); // the request itself, not its (possibly pooled) upstream socket
     request.pipe(pr);
   }
@@ -4310,10 +4315,11 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
       if (ready) { proxyHttp(request, response); return true; }
       const page = p === "/" || p === "/index.html";
       let answered = false;
-      const timer = page ? setTimeout(() => { answered = true; startingPage(response, false); }, 8000) : null;
+      const timer = page ? setTimeout(() => { answered = true; if (!response.destroyed) startingPage(response, false); }, 2500) : null;
       ensure().then((ok) => {
         if (timer) clearTimeout(timer);
-        if (answered) return;
+        if (answered || response.destroyed) return;
+        if (!enabled()) { response.writeHead(403); response.end(); return; }
         if (ok) return proxyHttp(request, response);
         if (page) return startingPage(response, true);
         response.writeHead(502); response.end();
@@ -4337,7 +4343,6 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
       const reqHost = String(request.headers.host || ""); hostNow = reqHost; track(socket, up, true, { host: reqHost, tunnel: tunnelNow(), local: isDirectLocalReq(request) });
       return true;
     },
-    warm() { if (enabled() && !ready && !starting) void ensure(); },
     dropTunnel,
     __test: { track, sweepOnce, liveCount: () => live.size }, // hark-web-r4-20261129: unit tests only
     dispose() {

@@ -12,12 +12,31 @@
 		<style>html, body { background: #1f1f1f; margin: 0; height: 100%; overflow: hidden; }
 #oc-boot-splash { position: fixed; inset: 0; z-index: 99999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #1f1f1f; color: #b8bcc4; font: 13px system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; transition: opacity .15s ease; }
 #oc-boot-splash.done { opacity: 0; pointer-events: none; }
+#oc-boot-splash .message { max-width: 85vw; overflow-wrap: anywhere; }
+#oc-boot-splash a, #oc-boot-splash button { font: inherit; color: #6cbaff; background: none; border: none; cursor: pointer; text-decoration: underline; }
+#oc-boot-splash.failed .sp, #oc-boot-splash:not(.failed):not(.slow) .recovery { display: none; }
 #oc-boot-splash .sp { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #35373d; border-top-color: #3794ff; animation: ocspin .75s linear infinite; }
 @keyframes ocspin { to { transform: rotate(360deg); } }</style>
 		<!-- __OC_BOOT_CONFIG__ -->
 	</head>
 	<body aria-label="">
-		<div id="oc-boot-splash" aria-live="polite"><div class="sp"></div><div>正在加载 AllDe…</div></div>
+		<div id="oc-boot-splash" aria-live="polite">
+			<div class="sp"></div><div class="message">正在加载 AllDe…</div>
+			<div class="recovery"><button type="button">重新加载</button> <a hidden href="/web/?lite=1">打开简化网页端</a></div>
+		</div>
+		<script>
+			// Keep recovery usable even if shim.js or the workbench module never arrives.
+			(() => {
+				const splash = document.getElementById('oc-boot-splash');
+				splash.querySelector('button').onclick = () => location.reload();
+				if (window.__OC_BOOT_CONFIG__?._shim?.sameOriginWebviews) splash.querySelector('a').hidden = false;
+				setTimeout(() => {
+					if (!splash.isConnected || splash.classList.contains('failed')) return;
+					splash.classList.add('slow');
+					splash.querySelector('.message').textContent = '加载时间较长，可以继续等待或重新加载。';
+				}, 15000);
+			})();
+		</script>
 		<script src="__SHIM_JS_URL__"></script>
 	</body>
 </html>

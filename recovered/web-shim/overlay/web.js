@@ -24,8 +24,7 @@
 		if (sel && !sel.isCollapsed && String(sel).trim()) { return; }
 		e.preventDefault();
 	});
-	const t = setInterval(() => { if (addBadge()) { clearInterval(t); } }, 250);
-	setTimeout(() => clearInterval(t), 60000);
+	addBadge();
 
 	// ---------- hark-web-desktop: 电脑画面按钮（与协作等同排同款）与查看/操控页面 ----------
 	const el = (tag, cls, text) => {
@@ -54,7 +53,7 @@
 		host: null,
 		ui: null,
 		monitor: store.get('monitor', 'primary'),
-		fps: Number(store.get('fps', 2)) || 2,
+		fps: Number(store.get('fps', 2)),
 		quality: Number(store.get('quality', 72)) || 72,
 		maxWidth: Number(store.get('maxWidth', 1280)) || 1280,
 		fit: store.get('fit', 'fit'),
@@ -62,7 +61,7 @@
 		directOn: true,
 		kbdOn: false,
 		tapMode: 'left',
-		busy: false,
+		frameRequest: null,
 		timer: null,
 		blobUrl: '',
 		meta: null,
@@ -70,12 +69,12 @@
 	};
 
 	function syncToggleBtn() {
+		if (D.open && (!D.perms.canView || !D.perms.supported)) { closeDesktopPage(); return; }
 		const ul = document.querySelector('.monaco-workbench .part.titlebar .command-center .monaco-toolbar .actions-container');
 		if (!ul) { return; }
 		let li = ul.querySelector('li[data-oc-web-desktop="1"]');
 		if (!D.perms.canView || !D.perms.supported) {
 			if (li) { li.remove(); }
-			if (D.open) { closeDesktopPage(); }
 			return;
 		}
 		if (!li) {
@@ -279,8 +278,15 @@
 		const aiLbl = el('span', 'oc-ws-desk-lbl'); aiLbl.innerHTML = CI('sparkle') + '<span>AI 操控</span>';
 		const aiIn = el('input', 'oc-ws-desk-in'); aiIn.type = 'text'; aiIn.placeholder = '让 AI 帮你操控电脑，例如：打开浏览器查一下天气 / 帮我点一下确定…'; aiIn.autocomplete = 'off';
 		const aiStatus = el('span', 'oc-ws-desk-meta', '');
-		const doAi = () => {
+		const doAi = async () => {
 			const p = aiIn.value.trim(); if (!p || !D.perms.canControl) { return; }
+			if (aiBtn.disabled) { return; }
+			aiBtn.disabled = true;
+			const fresh = await pollPerms();
+			aiBtn.disabled = false;
+			if (!D.open || !fresh || !D.perms.canControl || !D.perms.canView) {
+				aiStatus.textContent = '未确认账号权限，未发送。'; return;
+			}
 			dispatchAiToWorkbenchChat(p);
 			aiIn.value = '';
 			aiStatus.textContent = '已发送给右侧 AI 对话操控';
@@ -293,7 +299,7 @@
 		dock.append(typeRow, aiRow);
 
 		const ro = el('div', 'oc-ws-desk-ro hidden');
-		ro.innerHTML = CI('lock') + '<span>当前仅有「查看电脑」权限，未开启「控制电脑」权限（可在电脑端 Bridge → 网页端 中设置）。</span>';
+		ro.innerHTML = CI('lock') + '<span>当前账号只能查看。可在电脑端「网页端 → 访问账号与权限」中开启「控制电脑」。</span>';
 
 		host.append(bar, keysBar, stage, dock, ro);
 
@@ -405,25 +411,31 @@
 
 	function scheduleNext(ms) {
 		clearTimeout(D.timer); D.timer = null;
-		if (!D.open || D.paused || D.fps <= 0) { return; }
+		if (!D.open || document.hidden || D.paused || !(D.fps > 0)) { return; }
 		D.timer = setTimeout(() => pullFrame(false), typeof ms === 'number' ? ms : Math.max(180, Math.round(1000 / D.fps)));
 	}
 
+	function stopFrames() {
+		clearTimeout(D.timer); D.timer = null;
+		D.frameRequest?.abort(); D.frameRequest = null;
+	}
 	async function pullFrame(manual) {
-		if (!D.open || !D.ui || D.busy) { return; }
-		if (!manual && (document.hidden || D.paused)) { scheduleNext(600); return; }
+		if (!D.open || !D.ui || D.frameRequest || document.hidden || (!manual && D.paused)) { return; }
 		if (!D.perms.canView) { closeDesktopPage(); return; }
-		D.busy = true;
+		const request = D.frameRequest = new AbortController();
+		const timeout = setTimeout(() => request.abort(), 20000);
 		const t0 = Date.now();
 		try {
 			const q = new URLSearchParams({ monitor: D.monitor, maxWidth: String(D.maxWidth), quality: String(D.quality), cursor: '1', _: String(t0) });
-			const res = await fetch('/__shim/desktop/screen?' + q.toString(), { credentials: 'same-origin', cache: 'no-store' });
+			const res = await fetch('/__shim/desktop/screen?' + q.toString(), { credentials: 'same-origin', cache: 'no-store', signal: request.signal });
+			if (D.frameRequest !== request) { return; }
 			if (!res.ok) {
 				let msg = '获取电脑画面失败（HTTP ' + res.status + '）';
 				try { const j = await res.json(); if (j && j.error) { msg = j.error; } } catch { }
+				if (D.frameRequest !== request) { return; }
 				D.ui.dot.className = 'oc-ws-desk-dot err'; D.ui.stText.textContent = '画面暂不可用';
 				D.ui.ovMsg.textContent = msg; D.ui.ovRetry.classList.remove('hidden'); D.ui.ov.classList.remove('hidden');
-				if (res.status === 403) { await pollPerms(); return; }
+				if (res.status === 403 || res.status === 401) { closeDesktopPage(); void pollPerms(); return; }
 				scheduleNext(2000);
 				return;
 			}
@@ -431,6 +443,9 @@
 			if (mh) {
 				try {
 					D.meta = JSON.parse(decodeURIComponent(mh));
+					if (typeof D.meta.canControl === 'boolean' && D.perms.canControl !== D.meta.canControl) {
+						D.perms.canControl = D.meta.canControl; syncUiPerms();
+					}
 					if (Array.isArray(D.meta.monitors) && D.meta.monitors.length) {
 						const sig = D.meta.monitors.map((m) => `${m.index}:${m.width}x${m.height}:${m.primary}`).join('|');
 						if (sig !== D.monitorsSig) {
@@ -451,7 +466,7 @@
 				} catch { }
 			}
 			const blob = await res.blob();
-			if (!D.open) { return; }
+			if (D.frameRequest !== request) { return; }
 			const nextUrl = URL.createObjectURL(blob);
 			const prevUrl = D.blobUrl;
 			D.blobUrl = nextUrl;
@@ -462,13 +477,14 @@
 			D.ui.stText.textContent = D.paused ? '已暂停' : (D.fps > 0 ? `实时 · ${Date.now() - t0}ms` : '手动刷新');
 			scheduleNext();
 		} catch (e) {
-			if (!D.open || !D.ui) { return; }
+			if (D.frameRequest !== request) { return; }
 			D.ui.dot.className = 'oc-ws-desk-dot err'; D.ui.stText.textContent = '连接中断';
 			D.ui.ovMsg.textContent = '无法连接电脑画面：' + ((e && e.message) || e);
 			D.ui.ovRetry.classList.remove('hidden'); D.ui.ov.classList.remove('hidden');
 			scheduleNext(2500);
 		} finally {
-			D.busy = false;
+			clearTimeout(timeout);
+			if (D.frameRequest === request) { D.frameRequest = null; }
 		}
 	}
 
@@ -493,8 +509,10 @@
 
 	function closeDesktopPage() {
 		D.open = false;
-		clearTimeout(D.timer); D.timer = null;
+		stopFrames();
 		if (D.host) { D.host.classList.add('hidden'); }
+		if (D.ui) { D.ui.img.removeAttribute('src'); }
+		D.meta = null;
 		if (D.blobUrl) { try { URL.revokeObjectURL(D.blobUrl); } catch { } D.blobUrl = ''; }
 		syncToggleBtn();
 	}
@@ -503,20 +521,34 @@
 		if (D.open) { closeDesktopPage(); } else { openDesktopPage(); }
 	}
 
-	async function pollPerms() {
+	let polling;
+	function pollPerms() {
+		if (!polling) { polling = readPerms().finally(() => { polling = null; }); }
+		return polling;
+	}
+	async function readPerms() {
+		const ctl = new AbortController(), timeout = setTimeout(() => ctl.abort(), 10000);
 		try {
-			const res = await fetch('/__shim/desktop/me', { credentials: 'same-origin', cache: 'no-store' });
-			if (!res.ok) { return; }
-			const data = await res.json();
+			const res = await fetch('/__shim/desktop/me', { credentials: 'same-origin', cache: 'no-store', signal: ctl.signal });
+			if (!res.ok && res.status !== 401 && res.status !== 403) { return false; }
+			const data = res.ok ? await res.json() : {};
 			D.perms = { supported: !!data.supported, canView: !!data.canView, canControl: !!data.canControl };
 			syncToggleBtn();
 			syncUiPerms();
-		} catch { }
+			return res.ok;
+		} catch { return false; }
+		finally { clearTimeout(timeout); }
 	}
 
-	pollPerms();
-	setInterval(() => { syncToggleBtn(); }, 1000);
-	setInterval(() => { if (!document.hidden) { pollPerms(); } }, 4000);
+	let pollTimer;
+	function refresh() {
+		clearTimeout(pollTimer);
+		if (document.hidden) { stopFrames(); return; }
+		void pollPerms();
+		pollTimer = setTimeout(refresh, D.open ? 4000 : 15000);
+	}
+	document.addEventListener('visibilitychange', () => { refresh(); if (!document.hidden) { scheduleNext(0); } });
+	refresh();
 })();
 
 /* impl-remote-20261210: keep this tab awake while it is open. The AllDe extension in the remote host checks that the

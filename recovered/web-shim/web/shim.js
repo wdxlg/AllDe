@@ -9,8 +9,12 @@
 	const errors = [];
 	window.__ocShim = { t0: T0, errors, unhandled: {} };
 	const note = (k) => { window.__ocShim.unhandled[k] = (window.__ocShim.unhandled[k] || 0) + 1; };
-	window.addEventListener('error', e => errors.push(String(e.message || e.error)));
-	window.addEventListener('unhandledrejection', e => errors.push('unhandledrejection: ' + String(e.reason && (e.reason.stack || e.reason.message) || e.reason).slice(0, 600)));
+	function recordError(message) {
+		if (errors.length >= 50) { errors.shift(); }
+		errors.push(String(message).slice(0, 600));
+	}
+	window.addEventListener('error', e => recordError(e.message || e.error));
+	window.addEventListener('unhandledrejection', e => recordError('unhandledrejection: ' + (e.reason && (e.reason.stack || e.reason.message) || e.reason)));
 
 	// ---- vscode-file:// and vscode-webview:// are Electron protocols; map them onto this origin ----
 	let shimCfg = null; // config._shim once loaded
@@ -70,8 +74,6 @@
 	}
 	const appendData = Text.prototype.appendData;
 	Text.prototype.appendData = function (t) { return appendData.call(this, rwCss(t)); };
-	const createText = Document.prototype.createTextNode;
-	Document.prototype.createTextNode = function (t) { return createText.call(this, rwCss(t)); };
 	// Workers: the workbench starts them from a blob bootstrap that import()s a vscode-file:// URL.
 	// Import maps do not apply inside workers, so rewrite the bootstrap text and patch fetch there too.
 	const NW = window.Worker;
@@ -90,33 +92,43 @@
 	};
 	window.Worker.prototype = NW.prototype;
 	// Catch-all for markup/attributes produced by other paths (innerHTML, markdown, ...)
-	const hasVsScheme = (s) => typeof s === 'string' && s.includes('vscode-');
-	const fixEl = (el) => {
-		if (!el || el.nodeType !== 1) { return; }
-		const src = el.getAttribute('src');
-		if (hasVsScheme(src) && (src.startsWith(VF) || src.startsWith(VR) || src.startsWith('vscode-webview://'))) { setAttr.call(el, 'src', rw(src)); }
-		const href = el.getAttribute('href');
-		if (hasVsScheme(href) && (href.startsWith(VF) || href.startsWith(VR) || href.startsWith('vscode-webview://'))) { setAttr.call(el, 'href', rw(href)); }
-		const st = el.getAttribute('style');
-		if (hasVsScheme(st)) { const r = rwCss(st); if (r !== st) { setAttr.call(el, 'style', r); } }
-		if (el.tagName === 'STYLE' && hasVsScheme(el.textContent)) { el.textContent = el.textContent; }
+	const fixAttr = (el, name) => {
+		const value = el.getAttribute(name);
+		if (!value || !value.includes('vscode-')) { return; }
+		const next = name === 'style' ? rwCss(value) : rw(value);
+		if (next !== value) { setAttr.call(el, name, next); }
 	};
+	const fixEl = (el) => {
+		fixAttr(el, 'src'); fixAttr(el, 'href'); fixAttr(el, 'style');
+		if (el.tagName === 'STYLE') {
+			// --vscode-* variables are not URLs. Even assigning identical text creates a new
+			// text node and would keep the mutation microtask queue alive forever.
+			const text = el.textContent, next = rwCss(text);
+			if (next !== text) { el.textContent = next; }
+		}
+	};
+	const urlSelector = '[src^="vscode-"],[href^="vscode-"],[style*="vscode-file"],[style*="vscode-remote-resource"],style';
 	new MutationObserver((recs) => {
-		for (let i = 0; i < recs.length; i++) {
-			const r = recs[i];
-			if (r.type === 'attributes') { fixEl(r.target); continue; }
-			const added = r.addedNodes;
-			for (let j = 0; j < added.length; j++) {
-				const n = added[j];
-				if (n.nodeType === 1) {
-					fixEl(n);
-					if (n.childElementCount > 0) {
-						const list = n.querySelectorAll('[src^="vscode-"],[href^="vscode-"],[style*="vscode-"],style');
-						for (let k = 0; k < list.length; k++) { fixEl(list[k]); }
-					}
-				} else if (n.nodeType === 3 && n.parentNode && n.parentNode.tagName === 'STYLE' && hasVsScheme(n.data)) {
-					fixEl(n.parentNode);
-				}
+		const added = new Set(), styles = new Set();
+		for (const r of recs) {
+			if (r.type === 'attributes') {
+				if (r.attributeName === 'style') { styles.add(r.target); }
+				else if (r.target.isConnected) { fixAttr(r.target, r.attributeName); }
+				continue;
+			}
+			if (r.target.tagName === 'STYLE') { added.add(r.target); continue; }
+			for (const n of r.addedNodes) { if (n.nodeType === 1) { added.add(n); } }
+		}
+		for (const el of styles) { if (el.isConnected && !added.has(el)) { fixAttr(el, 'style'); } }
+		// A single render can attach both a container and hundreds of its descendants.
+		for (const el of added) {
+			if (!el.isConnected) { continue; }
+			let parent = el.parentElement;
+			while (parent && !added.has(parent)) { parent = parent.parentElement; }
+			if (parent) { continue; }
+			fixEl(el);
+			if (el.childElementCount) {
+				for (const child of el.querySelectorAll(urlSelector)) { fixEl(child); }
 			}
 		}
 	}).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'href', 'style'] });
@@ -396,7 +408,7 @@
 	}
 	// hark-web-r4-20261129: 401/403 from the session probe = signed out / web turned off for this address (x-oc-session: revoked)
 	async function sessionGone() {
-		try { const r = await fetch('/__shim/session', { method: 'GET', cache: 'no-store', credentials: 'same-origin' }); return r.status === 401 || r.status === 403 || r.headers.get('x-oc-session') === 'revoked'; } catch { return false; }
+		try { const r = await fetch('/__shim/session', { cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(8000) }); return r.status === 401 || r.status === 403 || r.headers.get('x-oc-session') === 'revoked'; } catch { return false; }
 	}
 	function toLogin() { mainClosing = true; clearTimeout(mainTimer); mainTimer = 0; mainBanner('登录已失效或网页端已关闭，正在转到登录页…'); location.href = '/__login'; }
 	function scheduleMain() {
@@ -404,7 +416,7 @@
 		const wait = Math.min(30000, 1000 * Math.pow(2, Math.min(mainRetry, 5)));
 		mainRetry++;
 		mainBanner('与 AllDe 的连接中断，正在重连…');
-		mainTimer = setTimeout(async () => { mainTimer = 0; if (await sessionGone()) { toLogin(); return; } openMain(); }, wait);
+		mainTimer = setTimeout(async () => { const gone = await sessionGone(); mainTimer = 0; if (mainClosing) { return; } if (gone) { toLogin(); return; } openMain(); }, wait);
 	}
 	function openMain() {
 		const ws = new WebSocket(wsUrl('main'));
@@ -434,7 +446,7 @@
 		};
 		ws.onclose = (e) => {
 			if (mainWs !== ws) { return; }
-			console.warn('[web-shim] main IPC socket closed', e && e.code); errors.push('main IPC socket closed');
+			console.warn('[web-shim] main IPC socket closed', e && e.code); recordError('main IPC socket closed');
 			if (e && (e.code === 4401 || e.code === 4403)) { toLogin(); return; } // session ended on the server: do not reconnect
 			if (!mainClosing) { scheduleMain(); }
 		};
@@ -519,7 +531,8 @@ function fakeExtHost(port) {
 		if (cfgRaw !== undefined) {
 			try { delete window.__OC_BOOT_CONFIG__; } catch { window.__OC_BOOT_CONFIG__ = undefined; }
 		} else {
-			const res = await fetch('/__shim/config.json' + location.search, { cache: 'no-store' });
+			const res = await fetch('/__shim/config.json' + location.search, { cache: 'no-store', signal: AbortSignal.timeout(30000) });
+			if (!res.ok) { throw new Error('配置加载失败：HTTP ' + res.status); }
 			cfgRaw = await res.text();
 		}
 		const cfgText = typeof cfgRaw === 'string' ? cfgRaw : JSON.stringify(cfgRaw);
@@ -529,7 +542,7 @@ function fakeExtHost(port) {
 		const wbJsUrl = urls.workbenchJs || '/__app/out/vs/workbench/workbench.desktop.main.js';
 		if (cfg.nls && cfg.nls.messagesUrl) {
 			// served separately under an immutable URL (browser-cached & preloaded in <head>); the configuration carries it like the desktop's
-			const r = await fetch(cfg.nls.messagesUrl, { credentials: 'same-origin' });
+			const r = await fetch(cfg.nls.messagesUrl, { credentials: 'same-origin', signal: AbortSignal.timeout(30000) });
 			if (!r.ok) { throw new Error('UI messages: HTTP ' + r.status); }
 			cfg.nls = { messages: await r.json(), language: cfg.nls.language };
 		}
@@ -569,7 +582,11 @@ function fakeExtHost(port) {
 		const wb = await import(wbJsUrl);
 		performance.mark('code/didLoadWorkbenchMain');
 		window.__ocShim.tImported = performance.now() - T0;
-		wb.main(cfg);
+		// DesktopMain.open resolves after Workbench.startup; propagate rejection instead of
+		// polling for optional DOM parts every 20 ms (forever on a failed startup).
+		await wb.main(cfg);
+		window.__ocShim.tFirstRender = performance.now() - T0;
+		hideSplash();
 
 		// web-only overlay (customisation layer); never shipped to the desktop app
 		let css = document.querySelector('link[data-oc-overlay-css]');
@@ -580,15 +597,7 @@ function fakeExtHost(port) {
 		const js = document.createElement('script'); js.src = urls.overlayJs || '/__overlay/web.js'; document.body.appendChild(js);
 		watchChanges(css, sh.sigs || {});
 
-		const t = setInterval(() => {
-			if (document.querySelector('.monaco-workbench .part.editor') && document.querySelector('.monaco-workbench .part.statusbar')) {
-				clearInterval(t);
-				hideSplash();
-				window.__ocShim.tFirstRender = performance.now() - T0;
-				report();
-			}
-		}, 20);
-		setTimeout(() => { hideSplash(); report(); }, 15000);
+		report();
 	}
 	// web-only customisation (overlay/customize.json, flattened by the server): window.__ocWebHide answers the hooks
 	// server.cjs puts into the served bundle (menus + command palette, status bar, views, Settings editor, AllDe
@@ -698,9 +707,10 @@ function fakeExtHost(port) {
 		try { navigator.sendBeacon('/__shim/report', JSON.stringify({ t: window.__ocShim, url: location.href })); } catch { }
 	}
 	boot().catch(e => {
-		errors.push('boot: ' + (e && e.stack || e));
+		recordError('boot: ' + (e && e.stack || e));
 		console.error('[web-shim] boot failed', e);
-		document.body.innerHTML = '<pre style="color:#f88;padding:24px;white-space:pre-wrap">web-shim boot failed:\n' + String(e && e.stack || e).replace(/</g, '&lt;') + '</pre>';
+		const splash = document.getElementById('oc-boot-splash');
+		if (splash) { splash.classList.add('failed'); splash.querySelector('.message').textContent = '加载失败：' + (e.message || e); }
 		report();
 	});
 })();

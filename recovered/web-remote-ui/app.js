@@ -94,7 +94,9 @@ window.OC_MP_EXTERNAL_CSS = true;
     document.documentElement.classList.toggle("oc-perm-chatonly", !!PERMS.list && !permHas("files.read") && !permHas("terminal") && !permHas("ide.run") && !hasDesktopTab);
   }
   function applyPerms(list) {
+    const couldUseTerminal = permHas("terminal");
     PERMS.list = Array.isArray(list) ? list.slice() : null;
+    if (couldUseTerminal !== permHas("terminal")) syncTerminalStream();
     const root = document.documentElement;
     // hark-webacl-ui4：没有文件 / 终端 / 运行权限时中间编辑区是空的，聊天占满整个窗口（打开电脑画面时临时展开中间区）
     syncChatOnlyClass();
@@ -118,10 +120,9 @@ window.OC_MP_EXTERNAL_CSS = true;
     if (!PERMS.list) return;
     try {
       if (!permHas("files.read") && !permHas("ide.run")) toggleSidebar(false);
-      if (!permHas("terminal") && !permHas("ide.run")) togglePanel(false);
+      if (!permHas("terminal") && !permHas("ide.run")) { if (!isPhone()) togglePanel(false); }
       else if (!permHas("terminal")) showPanel("output");
-      if (permHas("chat.view")) toggleChat(true); else toggleChat(false);
-      if (isPhone() && !permHas("files.read")) setMobile(permHas("chat.view") ? "chat" : permHas("terminal") ? "terminal" : "explorer");
+      if (!isPhone()) toggleChat(permHas("chat.view"));
     } catch {}
   }
   const permSkip = (e) => { if (!e || e.status !== 403) throw e; };
@@ -129,11 +130,20 @@ window.OC_MP_EXTERNAL_CSS = true;
   async function api(path, opts = {}) {
     const init = { method: opts.method || "GET", credentials: "same-origin", headers: { "X-OC-Web": "1" } };
     if (opts.body !== undefined) { init.headers["Content-Type"] = "application/json"; init.body = JSON.stringify(opts.body); }
-    let res;
-    try { res = await fetch("api/" + path, init); } catch (e) { throw Object.assign(new Error("连不上电脑（隧道或 Bridge 可能已停止）。"), { network: true }); }
-    let data = {};
-    try { data = await res.json(); } catch {}
-    if (res.status === 401 && data.login) { showLogin(); throw Object.assign(new Error("请先登录。"), { status: 401, silent: true }); }
+    // Cover response bodies too. Do not abort or transparently replay state-changing operations.
+    const timeout = path === "me" || path === "login" ? 15000 : init.method === "GET" ? 45000 : 0;
+    const controller = timeout ? new AbortController() : null;
+    if (controller) init.signal = controller.signal;
+    const timer = controller && setTimeout(() => controller.abort(), timeout);
+    let res, data = {};
+    try {
+      res = await fetch("api/" + path, init);
+      try { data = await res.json() || {}; } catch (e) { if (res.ok || controller?.signal.aborted) throw e; }
+    } catch (e) {
+      const msg = controller?.signal.aborted ? "连接超时，请检查网络后重试。" : "连不上电脑或响应不完整，请检查隧道和 Bridge。";
+      throw Object.assign(new Error(msg), { network: true });
+    } finally { clearTimeout(timer); }
+    if (res.status === 401 && path !== "login") { showLogin(); throw Object.assign(new Error("请先登录。"), { status: 401, silent: true }); }
     // hark-webacl: a permission this access account does not have; background reads stay quiet, actions show the message
     if (res.status === 403 && data.perm) throw Object.assign(new Error(data.error || "没有权限。"), { status: 403, perm: data.perm, data, silent: init.method === "GET" });
     if (!res.ok) throw Object.assign(new Error(data.error || ("请求失败 " + res.status)), { status: res.status, data });
@@ -516,7 +526,8 @@ window.OC_MP_EXTERNAL_CSS = true;
     const c = $("center"), hide = force === undefined ? !c.classList.contains("no-panel") : !force;
     if (!hide && DOCK.shown && !DOCK.shown.parts.panel.length) return;
     c.classList.toggle("no-panel", hide); store.set("panelOpen", !hide); syncLayoutToggles();
-    if (!hide) { if (PANEL.which === "terminal") ensureTerminal(); requestAnimationFrame(() => TERM.fitAll()); }
+    if (!hide && PANEL.which === "terminal") ensureTerminal();
+    requestAnimationFrame(() => TERM.fitAll());
   }
   // ---------- sash（webui-parity M3：对齐 VS Code 的 Sash —— 悬停 300ms 后高亮（workbench.sash.hoverDelay 默认值），拖动时 .active，
   // 到最小/最大值时加 .minimum/.maximum（光标变单向箭头），双击恢复默认大小；尺寸存 localStorage；触屏上命中区 20px、高亮仍 4px） ----------
@@ -1710,7 +1721,7 @@ window.OC_MP_EXTERNAL_CSS = true;
   const TERM = {
     list: [], active: null, shell: "",
     byId(id) { return this.list.find((t) => t.id === id); },
-    fitAll() { for (const t of this.list) if (!t.wrap.classList.contains("hidden")) t.fit(); },
+    fitAll() { syncTerminalStream(); const t = this.byId(this.active); if (t && terminalVisible(t)) t.fit(); },
     renderSelect() {
       const sel = $("term-select"); sel.textContent = "";
       for (const t of this.list) { const o = el("option", "", t.name + (t.exited ? "（已退出）" : "")); o.value = t.id; sel.appendChild(o); }
@@ -1723,7 +1734,8 @@ window.OC_MP_EXTERNAL_CSS = true;
       this.active = id;
       for (const t of this.list) t.wrap.classList.toggle("hidden", t.id !== id);
       this.renderSelect();
-      const t = this.byId(id); if (t) requestAnimationFrame(() => { t.fit(); t.focus(); });
+      syncTerminalStream();
+      const t = this.byId(id); if (t) requestAnimationFrame(() => { if (terminalVisible(t)) { t.fit(); t.focus(); } });
     }
   };
   function attachTerminal(info) {
@@ -1784,7 +1796,6 @@ window.OC_MP_EXTERNAL_CSS = true;
     term.onTitle = () => {};
     t.fit = () => { if (term.fit() && t.pty && !t.exited) { clearTimeout(t.rt); t.rt = setTimeout(() => api("terminals/" + t.id + "/resize", { method: "POST", body: { cols: term.cols, rows: term.rows } }).catch(() => {}), 150); } };
     TERM.list.push(t);
-    connectTerminal(t);
     return t;
   }
   function sendInput(t, data) {
@@ -1802,30 +1813,54 @@ window.OC_MP_EXTERNAL_CSS = true;
     t.term.write("\r\n\x1b[2m[进程已退出" + (code !== undefined && code !== null ? "，代码 " + code : "") + "]\x1b[0m\r\n");
     TERM.renderSelect();
   }
+  // Hidden terminals stay alive on the server. Release their HTTP/1.1 connection slots;
+  // since/reset below replays the retained output when this terminal becomes visible again.
+  function terminalVisible(t) {
+    return !!window.EventSource && !document.hidden && permHas("terminal") && !$("main").classList.contains("hidden") &&
+      TERM.byId(TERM.active) === t && t.wrap.getClientRects().length > 0;
+  }
+  function detachTerminal(t) {
+    clearTimeout(t.retryTimer); t.retryTimer = null;
+    if (t.es) { t.es.close(); t.es = null; }
+  }
+  function syncTerminalStream() {
+    for (const t of TERM.list) {
+      if (!terminalVisible(t)) detachTerminal(t);
+      else if (!t.es && !t.finished && !t.retryTimer) connectTerminal(t);
+    }
+  }
   function connectTerminal(t) {
-    if (t.es) t.es.close();
+    if (t.es || t.finished || !terminalVisible(t)) return;
     const es = new EventSource("api/terminals/" + t.id + "/stream" + (t.lastSeq ? "?since=" + t.lastSeq : ""));
     t.es = es;
-    es.addEventListener("hello", () => { t.retry = 0; });
-    es.addEventListener("reset", () => { t.term.reset(); t.lastSeq = 0; });
+    es.addEventListener("hello", () => { if (t.es === es) t.retry = 0; });
+    es.addEventListener("reset", () => { if (t.es !== es) return; t.term.reset(); t.lastSeq = 0; });
     es.addEventListener("data", (ev) => { if (t.es !== es) return; const seq = Number(ev.lastEventId) || 0; if (seq && seq <= t.lastSeq) return; if (seq) t.lastSeq = seq; try { t.term.write(JSON.parse(ev.data)); } catch {} });
-    es.addEventListener("exit", (ev) => { let code; try { code = JSON.parse(ev.data).code; } catch {} markExited(t, code); es.close(); if (t.es === es) t.es = null; });
-    es.addEventListener("auth", () => { es.close(); showLogin(); });
+    es.addEventListener("exit", (ev) => { if (t.es !== es) return; let code; try { code = JSON.parse(ev.data).code; } catch {} t.finished = true; markExited(t, code); detachTerminal(t); });
+    es.addEventListener("auth", () => { if (t.es === es) showLogin(); });
     es.onerror = () => {
       if (t.es !== es) return;
       es.close(); t.es = null;
-      if (t.exited) return;
+      if (t.finished || !terminalVisible(t)) return;
       const delay = Math.min(15000, 800 * Math.pow(2, t.retry++));
-      setTimeout(async () => {
-        try { await api("me"); const list = await api("terminals"); if (!list.terminals.some((x) => x.id === t.id)) { markExited(t); return; } connectTerminal(t); }
-        catch (e) { if (e.status !== 401) setTimeout(() => connectTerminal(t), delay); }
+      const retry = t.retryTimer = setTimeout(async () => {
+        try {
+          const list = await api("terminals");
+          if (retry !== t.retryTimer) return;
+          if (!list.terminals.some((x) => x.id === t.id)) { t.finished = true; markExited(t); return; }
+        } catch (e) { if (e.status === 401 || e.status === 403) return; }
+        finally { if (t.retryTimer === retry) t.retryTimer = null; }
+        connectTerminal(t);
       }, delay);
     };
   }
   async function newTerminal() {
+    const owner = S.me;
+    if (!owner || !permHas("terminal")) return;
     if (!S.roots.length) { toast("没有打开的工作区，不能开终端（终端只在工作区根目录里启动）。", true); return; }
     try {
       const info = await api("terminals", { method: "POST", body: { root: S.root, cols: 100, rows: 30 } });
+      if (owner !== S.me || !permHas("terminal")) return;
       const t = attachTerminal(info); TERM.show(t.id);
       if (isPhone()) setMobile("terminal"); else { togglePanel(true); showPanel("terminal"); }
     } catch (e) { fail(e); }
@@ -1833,13 +1868,16 @@ window.OC_MP_EXTERNAL_CSS = true;
   async function killTerminal(id) {
     const t = TERM.byId(id || TERM.active); if (!t) return;
     try { await api("terminals/" + t.id + "/kill", { method: "POST", body: {} }); } catch (e) { if (e.status !== 404) fail(e); }
-    if (t.es) t.es.close();
+    detachTerminal(t);
     t.wrap.remove(); TERM.list.splice(TERM.list.indexOf(t), 1);
     TERM.show((TERM.list.at(-1) || {}).id || null);
   }
   async function loadTerminals() {
+    const owner = S.me;
     try {
-      const r = await api("terminals"); TERM.shell = r.shell || "";
+      const r = await api("terminals");
+      if (!owner || S.me !== owner || !permHas("terminal")) return;
+      TERM.shell = r.shell || "";
       for (const info of r.terminals) attachTerminal(info);
       if (r.terminals.length) TERM.show(TERM.active && TERM.byId(TERM.active) ? TERM.active : r.terminals.at(-1).id); else TERM.renderSelect();
     } catch (e) { if (!e.silent) outputLocal("读取终端列表失败：" + e.message); }
@@ -1857,7 +1895,8 @@ window.OC_MP_EXTERNAL_CSS = true;
     }
     if (which === "problems") renderProblems();
     if (which === "debug") { pollDebug(true); setTimeout(() => { const o = $("debug-out"); if (o) o.scrollTop = o.scrollHeight; if (!isPhone()) $("debug-input").focus(); }, 0); }
-    if (which === "output") { pollOutput(); } else { requestAnimationFrame(() => TERM.fitAll()); }
+    if (which === "output") pollOutput();
+    requestAnimationFrame(() => TERM.fitAll());
   }
   function outputLocal(text) { appendOutput([{ at: Date.now(), text: "[网页] " + text }]); }
   function appendOutput(lines) {
@@ -1871,11 +1910,13 @@ window.OC_MP_EXTERNAL_CSS = true;
   }
   async function pollOutput() {
     clearTimeout(PANEL.timer);
-    if ($("main").classList.contains("hidden")) return;
+    if (document.hidden || $("main").classList.contains("hidden") || !permHas("ide.run")) return;
     try { const r = await api("output?since=" + PANEL.seq); if (r.lines.length) appendOutput(r.lines); PANEL.seq = r.seq; } catch {}
     if (PANEL.which === "output" && !$("center").classList.contains("no-panel")) PANEL.timer = setTimeout(pollOutput, 2000);
   }
   function initPanel() {
+    // Also catch a detached/docked terminal becoming invisible without a panel click.
+    if (window.ResizeObserver) new ResizeObserver(() => TERM.fitAll()).observe($("panel-terminal"));
     for (const b of document.querySelectorAll("#panel-tabs .action-item")) b.onclick = () => showPanel(b.dataset.panel);
     $("term-new").onclick = newTerminal;
     $("term-kill").onclick = () => killTerminal();
@@ -1904,11 +1945,21 @@ window.OC_MP_EXTERNAL_CSS = true;
   }
 
   // ---------- chat (right side): shared chat history, live stream, approvals, model picker ----------
-  function onChatShown() { loadChats(); if (S.chatKey && !CONN.es && CONN.key !== S.chatKey) openChat(S.chatKey); loadWorkbench(); }
+  function onChatShown() {
+    if (!S.me || document.hidden || !permHas("chat.view") || !chatVisible()) return;
+    loadChats();
+    if (S.chatKey && !CONN.es && CONN.key !== S.chatKey) openChat(S.chatKey);
+    loadWorkbench();
+  }
   const chatVisible = () => !$("main").classList.contains("hidden") && (isPhone() ? S.mobile === "chat" : DOCK.shown ? dockVisible("chat") : !$("workbench").classList.contains("no-chat"));
+  let chatsLoading = null;
   async function loadChats() {
+    const owner = S.me;
+    if (!owner || chatsLoading === owner || !permHas("chat.view")) return;
+    chatsLoading = owner;
     try {
       const data = await api("sessions");
+      if (S.me !== owner) return;
       const sig = JSON.stringify(data);
       if (sig === S.chatsSig && S.chatKey === S.chatsSigKey) { refreshPending(); return; }
       S.chatsSig = sig; S.chatsSigKey = S.chatKey;
@@ -1916,12 +1967,13 @@ window.OC_MP_EXTERNAL_CSS = true;
       if (data.workspaceName) $("explorer-root-name").textContent = data.workspaceName;
       if (!$("chat-list").classList.contains("hidden")) renderChatList();
       // webui-live-fix r5：当前对话暂时不在列表里（电脑上的索引还没落盘、刚换了标识）不等于被删了 —— 先问一下这个对话本身，只有真的不存在才退出
-      if (S.chatKey && !S.chats.some((c) => c.key === S.chatKey)) verifyCurrentChat(S.chatKey);
+      if (S.chatKey && CONN.key !== S.chatKey && !S.chats.some((c) => c.key === S.chatKey)) verifyCurrentChat(S.chatKey);
       // Never auto-select the newest active desktop chat. Only a confirmed create response selects a session.
       if (!S.chatKey && !S.chatPicked) { const run = S.chats.find((c) => c.own && c.status === "running"); S.chatPicked = true; if (run) openChat(run.key); }
       if (!S.chatKey) renderChatList();
       refreshPending(true);
     } catch (e) { fail(e); }
+    finally { if (chatsLoading === owner) chatsLoading = null; }
   }
   function verifyCurrentChat(key) {
     const t = Date.now();
@@ -1936,6 +1988,7 @@ window.OC_MP_EXTERNAL_CSS = true;
     toast("这个对话已被删除。", true); switchComposer(null, true); stopStream(); S.chatKey = null; store.set("chatKey", null); renderChatEmpty();
   }
   function refreshPending(force) {
+    if (!permHas("chat.view") || !S.me) return;
     api("approvals").then((v) => {
       const keys = new Set(((v && v.items) || []).map((i) => i.key).filter(Boolean));
       const ks = [...keys].sort().join(","); if (!force && ks === S.pendingSig) { updatePendingPill(); return; } S.pendingSig = ks;
@@ -2048,6 +2101,7 @@ window.OC_MP_EXTERNAL_CSS = true;
     $("conn-text").textContent = text || (state === "wait" ? "重连中" : state === "off" ? "离线" : "");
   }
   function stopStream() {
+    clearTimeout(CONN.initial); CONN.initial = null;
     clearTimeout(CONN.timer); CONN.timer = null;
     clearInterval(CONN.watchdog); CONN.watchdog = null;
     if (CONN.es) { CONN.es.close(); CONN.es = null; }
@@ -2071,7 +2125,7 @@ window.OC_MP_EXTERNAL_CSS = true;
     };
     es.addEventListener("hello", beat);
     es.addEventListener("ping", beat);
-    es.addEventListener("chat", (ev) => { if (beat(ev)) { try { queueChat(JSON.parse(ev.data)); } catch {} } });
+    es.addEventListener("chat", (ev) => { if (beat(ev)) { try { queueChat(JSON.parse(ev.data)); clearTimeout(CONN.initial); } catch {} } });
     // webui-smooth-20261124：生成中服务端只发变了的轮次（chatd），在最新状态上合并；合并不上（缺轮次）就整份重取
     es.addEventListener("chatd", (ev) => { if (beat(ev)) { let ok = false; try { ok = applyChatDelta(JSON.parse(ev.data)); } catch {} if (!ok) api("sessions/" + key).then((c) => { if (S.chatKey === key) queueChat(c); }).catch(() => {}); } });
     es.addEventListener("approvals", (ev) => { if (beat()) { try { renderApprovals(JSON.parse(ev.data)); } catch {} } });
@@ -2091,14 +2145,15 @@ window.OC_MP_EXTERNAL_CSS = true;
     if (CONN.retry >= 3) startPolling(key);
     CONN.timer = setTimeout(async () => {
       CONN.timer = null;
-      if (S.chatKey !== key) return;
+      if (S.chatKey !== key || CONN.key !== key) return;
       if (navigator.onLine === false) { scheduleReconnect(key); return; }
-      try { await api("me"); } catch (e) { if (e.status !== 401 && S.chatKey === key) scheduleReconnect(key); return; }
-      if (S.chatKey === key) connectStream(key);
+      try { await api("me"); } catch (e) { if (e.status !== 401 && CONN.key === key && S.chatKey === key) scheduleReconnect(key); return; }
+      if (S.chatKey === key && CONN.key === key && !CONN.es) connectStream(key);
     }, delay);
   }
   function reconnectNow() {
-    if (!S.chatKey || $("main").classList.contains("hidden")) return;
+    if (!S.chatKey || !permHas("chat.view") || $("main").classList.contains("hidden")) return;
+    if (!CONN.key) { if (chatVisible()) onChatShown(); return; }
     if (CONN.es && CONN.state === "live" && Date.now() - CONN.lastBeat < 20000) return;
     if (CONN.es) { CONN.es.close(); CONN.es = null; }
     CONN.retry = 0; scheduleReconnect(S.chatKey, true);
@@ -2133,8 +2188,20 @@ window.OC_MP_EXTERNAL_CSS = true;
     if (!keep) { $("chat-body").textContent = ""; $("chat-body").appendChild(el("div", "oc-wr-empty", "加载中…")); $("chat-title").textContent = (S.chats.find((c) => c.key === key) || {}).title || "对话"; $("chat-sub").textContent = ""; renderApprovals(null); }
     updateComposer(); updateEffort(); updateModelStatus();
     const owner = viewToken();
-    api("sessions/" + key).then((c) => { if (sameView(owner) && c?.key === key) { renderChat(c); if (c.approvals) renderApprovals(c.approvals); } }).catch((e) => { if (!sameView(owner)) return; if (e.status === 404) { followOrDrop(key, e.data && e.data.replacedBy); return; } fail(e); });
     connectStream(key);
+    // A fresh stream includes the full chat and approvals. Fall back to GET only if the
+    // first snapshot is delayed or EventSource is unavailable. Never overwrite newer SSE data.
+    CONN.initial = setTimeout(async () => {
+      if (!sameView(owner) || S.chatLive || CONN.key !== key) return;
+      try {
+        const chat = await api("sessions/" + key);
+        if (!sameView(owner) || S.chatLive || CONN.key !== key || chat?.key !== key) return;
+        renderChat(chat); if (chat.approvals) renderApprovals(chat.approvals);
+      } catch (e) {
+        if (!sameView(owner) || S.chatLive || CONN.key !== key) return;
+        if (e.status === 404) followOrDrop(key, e.data && e.data.replacedBy); else fail(e);
+      }
+    }, window.EventSource ? 3000 : 0);
     if (!S.ctl || S.ctl.key !== key) { S.ctlSig = ""; loadCtl(); }
     updatePendingPill();
   }
@@ -2158,9 +2225,11 @@ window.OC_MP_EXTERNAL_CSS = true;
   function startPolling(key) {
     if (S.poll) return;
     const owner = viewToken();
+    let busy = false;
     S.poll = setInterval(() => {
-      if (S.chatKey !== key || document.hidden) return;
-      api("sessions/" + key).then((c) => { if (sameView(owner) && c?.key === key) { renderChat(c); if (c.approvals) renderApprovals(c.approvals); } }).catch(() => {});
+      if (busy || S.chatKey !== key || document.hidden) return;
+      busy = true;
+      api("sessions/" + key).then((c) => { if (S.poll && sameView(owner) && c?.key === key) { renderChat(c); if (c.approvals) renderApprovals(c.approvals); } }).catch(() => {}).finally(() => { busy = false; });
     }, 2500);
   }
   // 确认卡片：和电脑上同一套 .chat-tool-invocation-part > .chat-confirmation-widget-container > .chat-confirmation-widget2，
@@ -3328,10 +3397,12 @@ window.OC_MP_EXTERNAL_CSS = true;
   // 打开的编辑器标签、Bridge 任务（任务面板）、状态栏（问题 / AI 队列 / MCP 模式）、当前对话模型、Bridge 状态。每 5 秒刷新一次（页面可见时）。
   const WB = { data: null, busy: false, seg: null, shelfOpen: store.get("shelfOpen", true), cardOpen: new Set(), deskApplied: false };
   async function loadWorkbench(first) {
-    if (WB.busy && !first) return;
-    WB.busy = true;
+    const owner = S.me;
+    if (!owner || WB.busy === owner) return;
+    WB.busy = owner;
     try {
       const d = await api("workbench");
+      if (S.me !== owner) return;
       LINK.ok = true;
       // webui-live-fix r4：内容没变就不重画（每 5 秒一次的轮询以前每次都重建任务面板 / 标签 / 状态栏）
       const sig = JSON.stringify(d);
@@ -3348,7 +3419,7 @@ window.OC_MP_EXTERNAL_CSS = true;
         const at = activeTab(); if (at && at.kind === "desk") renderDeskTab(at);
       }
     } catch (e) { if (e.network) LINK.ok = false; }
-    finally { WB.busy = false; setConn(CONN.state); }
+    finally { if (WB.busy === owner) { WB.busy = false; setConn(CONN.state); } }
   }
   function renderWorkbenchStatus() {
     const st = (WB.data && WB.data.status) || {}, pr = st.problems || { errors: 0, warnings: 0 };
@@ -3934,7 +4005,7 @@ window.OC_MP_EXTERNAL_CSS = true;
   function buildDesktopView(t) {
     const st = {
       monitor: store.get("desk.monitor", "primary"),
-      fps: Number(store.get("desk.fps", 2)) || 2,
+      fps: Number(store.get("desk.fps", 2)),
       quality: Number(store.get("desk.quality", 72)) || 72,
       maxWidth: Number(store.get("desk.maxWidth", 1280)) || 1280,
       fit: store.get("desk.fit", "fit"),
@@ -4080,7 +4151,7 @@ window.OC_MP_EXTERNAL_CSS = true;
     dock.append(typeRow, aiRow);
 
     const roNote = el("div", "oc-desk-ro-note hidden");
-    roNote.innerHTML = CI("lock") + "<span>当前仅有「查看电脑」权限，未开启「控制电脑」权限（可在电脑端 Bridge → 网页端 中设置）。</span>";
+    roNote.innerHTML = CI("lock") + "<span>当前账号只能查看。可在电脑端「网页端 → 访问账号与权限」中开启「控制电脑」。</span>";
 
     root.append(bar, keysBar, stage, dock, roNote);
     t.el.appendChild(root);
@@ -4279,24 +4350,35 @@ window.OC_MP_EXTERNAL_CSS = true;
 
     function scheduleNext(overrideMs) {
       clearTimeout(st.timer); st.timer = null;
-      if (st.disposed || st.paused || st.fps <= 0) return;
+      if (st.disposed || st.paused || !(st.fps > 0) || !visible()) return;
       const delay = typeof overrideMs === "number" ? overrideMs : Math.max(180, Math.round(1000 / st.fps));
       st.timer = setTimeout(() => pullFrame(false), delay);
     }
 
+    const visible = () => S.me && !document.hidden && S.active === t.id && (!isPhone() || S.mobile === "editor");
+    function stopFrames() {
+      clearTimeout(st.timer); st.timer = null;
+      st.request?.abort(); st.request = null;
+    }
+    function syncFrames() {
+      if (!visible()) stopFrames();
+      else if (!st.blobUrl) pullFrame(true);
+      else scheduleNext(0);
+    }
     async function pullFrame(manual) {
-      if (st.disposed || st.busy) return;
-      if (!manual && (document.hidden || S.active !== t.id || st.paused)) { scheduleNext(600); return; }
+      if (st.disposed || st.request || !visible() || (!manual && st.paused)) return;
       if (!permHas("desktop.view")) {
         dot.className = "oc-desk-dot err"; stText.textContent = "无查看权限";
         ovMsg.textContent = "当前账号没有「查看电脑画面」权限。"; ovRetry.classList.add("hidden"); overlay.classList.remove("hidden");
         return;
       }
-      st.busy = true;
+      const request = st.request = new AbortController();
+      const timeout = setTimeout(() => request.abort(), 20000);
       const t0 = Date.now();
       try {
         const q = new URLSearchParams({ monitor: st.monitor, maxWidth: String(st.maxWidth), quality: String(st.quality), cursor: "1", _: String(t0) });
-        const res = await fetch("api/desktop/screen?" + q.toString(), { credentials: "same-origin", headers: { "X-OC-Web": "1" }, cache: "no-store" });
+        const res = await fetch("api/desktop/screen?" + q.toString(), { credentials: "same-origin", headers: { "X-OC-Web": "1" }, cache: "no-store", signal: request.signal });
+        if (st.request !== request) return;
         if (res.status === 401) { showLogin(); return; }
         if (!res.ok) {
           let errMsg = "获取画面失败（HTTP " + res.status + "）";
@@ -4320,7 +4402,7 @@ window.OC_MP_EXTERNAL_CSS = true;
           } catch {}
         }
         const blob = await res.blob();
-        if (st.disposed) return;
+        if (st.request !== request || !visible()) return;
         const nextUrl = URL.createObjectURL(blob);
         const prevUrl = st.blobUrl;
         st.blobUrl = nextUrl;
@@ -4331,23 +4413,28 @@ window.OC_MP_EXTERNAL_CSS = true;
         stText.textContent = st.paused ? "已暂停" : (st.fps > 0 ? `实时 · ${Date.now() - t0}ms` : "手动刷新");
         scheduleNext();
       } catch (e) {
-        if (st.disposed) return;
+        if (st.request !== request) return;
         dot.className = "oc-desk-dot err"; stText.textContent = "连接中断";
         ovMsg.textContent = "无法连接电脑画面：" + (e && e.message || e);
         ovRetry.classList.remove("hidden"); overlay.classList.remove("hidden");
         scheduleNext(2500);
       } finally {
-        st.busy = false;
+        clearTimeout(timeout);
+        if (st.request === request) st.request = null;
       }
     }
 
+    document.addEventListener("visibilitychange", syncFrames);
+    const visibility = new ResizeObserver(syncFrames);
+    visibility.observe(t.el);
     t.onClose = () => {
       st.disposed = true;
-      clearTimeout(st.timer);
+      visibility.disconnect();
+      document.removeEventListener("visibilitychange", syncFrames);
+      stopFrames();
       clearTimeout(wheelTimer);
       if (st.blobUrl) { try { URL.revokeObjectURL(st.blobUrl); } catch {} st.blobUrl = ""; }
     };
-    pullFrame(true);
   }
 
   function openIdeTab(kind) {
@@ -4580,7 +4667,7 @@ window.OC_MP_EXTERNAL_CSS = true;
   const debugStopped = () => !!(DBG.data && DBG.data.sessions && DBG.data.sessions.some((s) => s.stopped));
   async function pollDebug(force) {
     clearTimeout(DBG.timer);
-    if (document.hidden && !force) { DBG.timer = setTimeout(pollDebug, 3000); return; }
+    if (document.hidden || !S.me || !permHas("ide.run")) return;
     if (!DBG.busy) {
       DBG.busy = true;
       try {
@@ -4595,6 +4682,7 @@ window.OC_MP_EXTERNAL_CSS = true;
       finally { DBG.busy = false; }
     }
     const want = debugActive() ? 600 : (S.view === "run" || PANEL.which === "debug") ? 2500 : 6000;
+    clearTimeout(DBG.timer);
     DBG.timer = setTimeout(pollDebug, want);
   }
   function onDebugChanged() {
@@ -4810,16 +4898,16 @@ window.OC_MP_EXTERNAL_CSS = true;
   const PR = { ver: -1, notes: 0, list: [], shown: null, running: false, typeT: null, kickT: null };
   function promptKick() { clearTimeout(PR.kickT); PR.kickT = setTimeout(() => { PR.ver = -2; }, 0); }
   async function promptLoop() {
-    if (PR.running) return; PR.running = true;
+    if (PR.running || !permHas("ide.commands")) return; PR.running = true;
     let first = true;
-    for (;;) {
+    while (S.me && !document.hidden && permHas("ide.commands")) {
       try {
         const r = await api("ide/prompts?since=" + PR.ver + "&notes=" + PR.notes + "&wait=" + (first ? 0 : 20000));
-        if (r.unsupported) break;
+        if (!S.me || r.unsupported) break;
         if (!first) for (const n of r.notes || []) toast(n.text, n.sev === "error");
         PR.notes = Math.max(PR.notes, r.noteSeq || 0); first = false;
         PR.ver = r.ver; PR.list = r.prompts || []; syncPrompt();
-      } catch (e) { await new Promise((res) => setTimeout(res, e && e.status === 404 ? 60000 : 3000)); }
+      } catch (e) { if (e.status === 401 || e.status === 403) break; await new Promise((res) => setTimeout(res, e && e.status === 404 ? 60000 : 3000)); }
     }
     PR.running = false;
   }
@@ -6322,7 +6410,14 @@ window.OC_MP_EXTERNAL_CSS = true;
   function secretKind(text) { const t = String(text || ""); for (const [re, label] of SECRET_PATTERNS) if (re.test(t)) return label; return ""; }
   function showLogin() {
     keepAwake(false);
+    S.me = null;
     stopStream();
+    if (S.tabs.some((t) => t.id === "ide:desktop")) closeTab("ide:desktop", true);
+    for (const t of TERM.list) { detachTerminal(t); clearTimeout(t.timer); clearTimeout(t.rt); t.wrap.remove(); }
+    TERM.list.length = 0; TERM.active = null;
+    if (wired) TERM.renderSelect();
+    clearTimeout(DBG.timer); clearTimeout(PANEL.timer);
+    $("boot-retry")?.classList.add("hidden");
     $("app").classList.remove("booting");
     $("main").classList.add("hidden");
     $("login").classList.remove("hidden");
@@ -6361,7 +6456,13 @@ window.OC_MP_EXTERNAL_CSS = true;
     document.addEventListener("contextmenu", onContextMenu);
     mq.addEventListener("change", () => { if (isPhone()) setMobile(S.mobile || "explorer"); else { showView(S.view, true); if (!$("workbench").classList.contains("no-chat")) onChatShown(); } requestAnimationFrame(() => TERM.fitAll()); });
     window.addEventListener("beforeunload", (e) => { if (S.tabs.some((t) => t.dirty)) { e.preventDefault(); e.returnValue = ""; } });
-    document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("main").classList.contains("hidden")) { if (chatVisible()) loadChats(); reconnectNow(); } });
+    document.addEventListener("visibilitychange", () => {
+      syncTerminalStream();
+      if (document.hidden || !S.me || $("main").classList.contains("hidden")) return;
+      if (chatVisible()) loadChats();
+      reconnectNow(); promptLoop(); pollDebug(true);
+      if (PANEL.which === "output" && dockVisible("output")) pollOutput();
+    });
     window.addEventListener("online", () => reconnectNow());
     window.addEventListener("offline", () => { if (S.chatKey) setConn("off"); });
     window.addEventListener("pageshow", (e) => { if (e.persisted) reconnectNow(); });
@@ -6369,6 +6470,7 @@ window.OC_MP_EXTERNAL_CSS = true;
   async function boot() {
     try {
       const me = await api("me");
+      if (!me.ok || !Array.isArray(me.perms)) throw new Error("未收到有效的登录状态，请重新连接。");
       wireOnce();
       S.me = me;
       applyPerms(me.perms);
@@ -6384,24 +6486,35 @@ window.OC_MP_EXTERNAL_CSS = true;
       // 并行启动样式、主题、工作区、工作台状态与对话列表加载，避免串行瀑布阻塞首屏
       const vendorCssP = loadVendorCss();
       const themeP = loadTheme().then(() => { renderTree(); renderTabs(); });
-      const rootsP = loadRoots().catch(permSkip);
+      const rootsP = permHas("files.read") ? loadRoots().catch((e) => { if (e.status !== 403) fail(e); }) : Promise.resolve();
       const wbP = loadWorkbench(true);
       await Promise.race([vendorCssP, new Promise((r) => setTimeout(r, 1500))]);
+      if (S.me !== me) return;
       showMain();
       permLayout();
       if (isPhone()) setMobile(permHas("files.read") ? "explorer" : permHas("chat.view") ? "chat" : "terminal");
       renderTaskShelf();
-      if (S.chatKey) openChat(S.chatKey); else renderChatEmpty();
-      if (chatVisible()) loadChats();
-      refreshGit(); loadModels(); loadTerminals(); loadCtl(); pollDebug(true); promptLoop();
-      showPanel(DOCK.shown && DOCK.shown.parts.panel.length ? DOCK.shown.active.panel || DOCK.shown.parts.panel[0] : "terminal");
+      if (!S.chatKey) { renderChatEmpty(); if (permHas("chat.view")) loadCtl(); }
+      if (chatVisible()) onChatShown();
+      if (permHas("chat.view")) loadModels();
+      if (permHas("terminal")) loadTerminals();
+      pollDebug(true); promptLoop();
+      if (permHas("terminal")) showPanel(DOCK.shown && DOCK.shown.parts.panel.length ? DOCK.shown.active.panel || DOCK.shown.parts.panel[0] : "terminal");
       await rootsP;
+      if (S.me !== me) return;
       showView(permHas("files.read") || !permHas("ide.run") ? S.view : "run", true);
-      Promise.resolve().then(() => refreshExplorer()).catch(permSkip);
+      if (permHas("files.read")) {
+        if (S.view !== "git") refreshGit();
+        Promise.resolve().then(() => refreshExplorer()).catch(permSkip);
+      }
       restoreTabs();
       void themeP; void wbP;
-    } catch (e) { if (e.status !== 401) { showLogin(); $("login-error").textContent = e.message; } }
+    } catch (e) {
+      showLogin();
+      if (e.status !== 401) { $("login-error").textContent = e.message; $("boot-retry")?.classList.remove("hidden"); }
+    }
   }
+  $("boot-retry")?.addEventListener("click", () => location.reload());
   $("login-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const btn = $("login-submit"), err = $("login-error");
