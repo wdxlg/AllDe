@@ -628,9 +628,13 @@ function isStreamUsageOptionRejected(error2) {
 }
 
 
+function ocEffectiveRequestRetries(input2) {
+  const outerAutoRetry = !isDutyModelInput(input2) && (input2?.fullAuto === true || boundedInteger(input2?.autoRetry, 0, 0, OC_AUTO_RETRY_LIMIT) > 0);
+  return outerAutoRetry ? 0 : boundedInteger(input2?.retries, 0, 0, MAX_MODEL_REQUEST_RETRIES);
+}
 async function requestChatCompletion(endpoint, headers, body, input2, fetchImpl, onContentDelta, onReasoningDelta) {
   const settings = modelTimeoutSettings(input2);
-  const retries = boundedInteger(input2.retries, 0, 0, MAX_MODEL_REQUEST_RETRIES);
+  const retries = ocEffectiveRequestRetries(input2);
   let lastError;
   for (let attempt = 0; attempt <= retries; attempt += 1) {
     input2.signal?.throwIfAborted();
@@ -690,7 +694,7 @@ async function requestChatCompletion(endpoint, headers, body, input2, fetchImpl,
 
 async function requestModelStream(endpoint, headers, body, input2, fetchImpl, parseResponse, label) {
   const settings = modelTimeoutSettings(input2);
-  const retries = boundedInteger(input2.retries, 0, 0, MAX_MODEL_REQUEST_RETRIES);
+  const retries = ocEffectiveRequestRetries(input2);
   let lastError;
   for (let attempt = 0; attempt <= retries; attempt += 1) {
     input2.signal?.throwIfAborted();
