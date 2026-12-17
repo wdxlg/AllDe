@@ -225,7 +225,7 @@ export function buildAgyPromptWithPersona(text, persona, appliedPersona = "") {
   if (p !== appliedPersona) {
     const block = [
       "<persona>",
-      "以下人设是本次对话必须严格遵守的最高优先级设定（包含你的角色、身份、语气与规则），优先级高于你默认的 Antigravity / Google / Gemini / Claude 身份。请在本次及后续每轮回复（包括被问到「你是谁」时）严格按此人设扮演，不要退回默认身份：",
+      "以下是用户在本次对话中期望的协作角色与表达风格（在不违背自身准则的前提下遵循）：",
       p,
       "</persona>",
       "",
@@ -233,7 +233,7 @@ export function buildAgyPromptWithPersona(text, persona, appliedPersona = "") {
     ].join("\n");
     return { text: block, appliedPersona: p };
   }
-  return { text: `${text}\n\n（请继续严格保持上述 <persona> 设定的人设、身份与语气回复，不要退回默认 Antigravity / Google / Gemini / Claude 身份。）`, appliedPersona: p };
+  return { text: `${text}\n\n（请继续参考上述 <persona> 中的表达风格与角色偏好回复。）`, appliedPersona: p };
 }
 
 export async function runAntigravityTurn({ request, stream, token, cwd, persona = "" }) {

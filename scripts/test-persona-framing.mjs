@@ -17,7 +17,7 @@ test("agent-turn formatPersonaBlock wraps persona with explicit identity overrid
 
   const wrapped = formatPersonaBlock("你是猫娘小雪，每句话末尾加喵。");
   assert.match(wrapped, /^<persona>\n/);
-  assert.match(wrapped, /overriding your default model or provider identity/);
+  assert.match(wrapped, /User-selected tone and role preferences/);
   assert.match(wrapped, /你是猫娘小雪，每句话末尾加喵。/);
   assert.match(wrapped, /\n<\/persona>$/);
 });
@@ -39,14 +39,14 @@ test("antigravity-acp buildAgyPromptWithPersona injects persona on first turn an
   const first = buildAgyPromptWithPersona("你是谁？", "你是小雪喵");
   assert.equal(first.appliedPersona, "你是小雪喵");
   assert.match(first.text, /<persona>/);
-  assert.match(first.text, /Antigravity \/ Google \/ Gemini \/ Claude/);
+  assert.match(first.text, /期望的协作角色与表达风格/);
   assert.match(first.text, /你是小雪喵/);
   assert.match(first.text, /你是谁？$/);
 
   const second = buildAgyPromptWithPersona("帮我写个函数", "你是小雪喵", first.appliedPersona);
   assert.equal(second.appliedPersona, "你是小雪喵");
-  assert.doesNotMatch(second.text, /<persona>\n以下人设/);
-  assert.match(second.text, /保持上述 <persona> 设定的人设/);
+  assert.doesNotMatch(second.text, /<persona>\n以下是用户/);
+  assert.match(second.text, /参考上述 <persona> 中的表达风格/);
 
   const changed = buildAgyPromptWithPersona("你是谁？", "你是新角色阿狸", first.appliedPersona);
   assert.equal(changed.appliedPersona, "你是新角色阿狸");
