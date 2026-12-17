@@ -75,6 +75,9 @@ contextBridge.exposeInMainWorld("ocfb", {
 `;
 var OCFB_ICON = '<svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><path d="M6.4 5.5L3 9l3.4 3.5M11.6 5.5L15 9l-3.4 3.5"/><path d="M10.1 4.6L7.9 13.4"/></svg>';
 function ocfbHexOk(v) { return typeof v === "string" && /^#[0-9a-fA-F]{3,8}$/.test(v.trim()) ? v.trim() : ""; }
+// 主题色可能带透明度（如 toolbar.hoverBackground #5a5d5e50），透明窗口里直接用会把球心变透明：一律叠到下层色上压成不透明色
+function ocfbRgba(v) { let h = String(v || "").trim().replace(/^#/, ""); if (h.length === 3 || h.length === 4) h = h.split("").map((c) => c + c).join(""); if (!/^[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(h)) return null; return [0, 2, 4, 6].map((i) => (i < h.length ? parseInt(h.slice(i, i + 2), 16) : 255)); }
+function ocfbSolid(c, under) { const a = ocfbRgba(c); if (!a) return c; const u = ocfbRgba(under) || [0, 0, 0, 255]; const t = a[3] / 255; return "#" + [0, 1, 2].map((i) => Math.round(a[i] * t + u[i] * (1 - t)).toString(16).padStart(2, "0")).join(""); } // AllDe floatball-solid-size-20261217
 function ocfbPalette(kind, tc) {
   const light = kind === 1 || kind === 4;
   const base = light
@@ -91,6 +94,10 @@ function ocfbPalette(kind, tc) {
     if (ocfbHexOk(tc.inpBd)) base.inpBd = ocfbHexOk(tc.inpBd);
     if (ocfbHexOk(tc.page)) base.page = ocfbHexOk(tc.page);
   }
+  base.page = ocfbSolid(base.page, light ? "#ffffff" : "#1e1e1e");
+  base.bg = ocfbSolid(base.bg, base.page);
+  base.hv = ocfbSolid(base.hv, base.bg);
+  base.inp = ocfbSolid(base.inp, base.bg);
   return base;
 }
 function ocfbBallHtml(kind, tc) {
@@ -98,11 +105,11 @@ function ocfbBallHtml(kind, tc) {
   return `<!doctype html><html><head><meta charset="utf-8"><title>AllDe 悬浮球</title><style>
 :root{--bg:${p.bg};--hv:${p.hv};--bd:${p.bd};--fg:${p.fg};--mu:${p.mu};--ac:${p.ac};--sh:${p.sh};--bx:0px;--by:0px}
 html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none}
-#b{position:absolute;inset:${OCFB_PAD}px;border-radius:50%;cursor:grab;display:flex;align-items:center;justify-content:center;box-sizing:border-box;
+#b{position:absolute;inset:0;margin:auto;width:min(calc(100vw - ${OCFB_PAD * 2}px),calc(100vh - ${OCFB_PAD * 2}px));height:min(calc(100vw - ${OCFB_PAD * 2}px),calc(100vh - ${OCFB_PAD * 2}px));flex:none;border-radius:50%;cursor:grab;display:flex;align-items:center;justify-content:center;box-sizing:border-box;
 background:var(--bg);border:1px solid var(--bd);box-shadow:0 4px 14px var(--sh),inset 0 1px 0 rgba(255,255,255,.04);will-change:transform,opacity;
 transform:translate3d(0,0,0) scale(1);opacity:1;
 transition:background-color .14s cubic-bezier(.2,0,0,1),border-color .14s cubic-bezier(.2,0,0,1),box-shadow .16s cubic-bezier(.2,0,0,1),transform .25s cubic-bezier(.16,1,.3,1),opacity .17s cubic-bezier(.2,0,0,1)}
-#b:hover{background:var(--hv);border-color:var(--ac);transform:translate3d(0,-1px,0) scale(1.05)}
+#b:hover{background:var(--hv);border-color:var(--ac);transform:translate3d(0,0,0) scale(1)}
 #b:active,#b.drag{cursor:grabbing;border-color:var(--ac);transform:translate3d(0,0,0) scale(.93);transition-duration:.09s}
 #b.menu-open{background:var(--hv);border-color:var(--ac)}
 #b.stage{transform:translate3d(var(--bx),var(--by),0) scale(.56)!important;opacity:0!important;transition:none!important}
@@ -682,6 +689,7 @@ function ocfbStart() {
 
   // ---- 位置工具 ----
   const ballWin = () => cfg.ballSize + OCFB_PAD * 2;
+  const lockBallSize = () => { if (!alive(ball)) return; const s = ballWin(); try { ball.setMinimumSize(1, 1); ball.setMaximumSize(s, s); ball.setMinimumSize(s, s); } catch {} };
   const fitIntoScreen = (x, y, w, h) => {
     const d = screen.getDisplayMatching({ x: Math.round(x), y: Math.round(y), width: Math.round(w), height: Math.round(h) });
     const wa = d.workArea;
@@ -705,10 +713,16 @@ function ocfbStart() {
     ball = new BrowserWindow({ ...b, frame: false, transparent: true, resizable: false, movable: true, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, focusable: true, hasShadow: false, thickFrame: false, show: false, title: "AllDe 悬浮球", backgroundColor: "#00000000", webPreferences: webPrefs() });
     ball.setAlwaysOnTop(true, "floating");
     ball.setBounds(b);
+    lockBallSize();
+    // 球窗口固定为正方形：跨不同缩放的显示器拖动、DPI 变化后 Windows 会改窗口尺寸，这里改回
+    ball.on("resize", () => { try { const s = ballWin(), r = ball.getBounds(); if (Math.abs(r.width - s) > 1 || Math.abs(r.height - s) > 1) ball.setBounds({ x: r.x, y: r.y, width: s, height: s }); } catch {} });
+    ball.webContents.on("zoom-changed", () => { try { ball.webContents.setZoomFactor(1); } catch {} });
     ball.setOpacity(cfg.opacity);
     ball.loadURL(ocfbDataUrl(ocfbBallHtml(cfg.themeKind, cfg.themeColors)));
     ball.webContents.on("did-finish-load", () => {
       try {
+        ball.webContents.setZoomFactor(1);
+        ball.webContents.setVisualZoomLevelLimits(1, 1).catch(() => {});
         ball.webContents.send("ocfb:busy", busy);
         ball.webContents.send("ocfb:theme", ocfbPalette(cfg.themeKind, cfg.themeColors));
       } catch {}
@@ -1358,14 +1372,15 @@ function ocfbStart() {
       const c = screen.getCursorScreenPoint(), dx = c.x - dragStart.c.x, dy = c.y - dragStart.c.y;
       if (!dragStart.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
       dragStart.moved = true;
-      ball.setBounds({ x: dragStart.b.x + dx, y: dragStart.b.y + dy, width: dragStart.b.width, height: dragStart.b.height });
+      ball.setBounds({ x: dragStart.b.x + dx, y: dragStart.b.y + dy, width: ballWin(), height: ballWin() });
     }, 16);
   });
   const dropBall = () => {
     if (!alive(ball)) return;
     const b = ball.getBounds();
-    const f = fitIntoScreen(b.x, b.y, b.width, b.height);
-    if (f.x !== b.x || f.y !== b.y) ball.setBounds({ x: f.x, y: f.y, width: b.width, height: b.height });
+    const s = ballWin();
+    const f = fitIntoScreen(b.x, b.y, s, s);
+    if (f.x !== b.x || f.y !== b.y || b.width !== s || b.height !== s) ball.setBounds({ x: f.x, y: f.y, width: s, height: s });
     st.x = f.x; st.y = f.y; saveState();
   };
   on("ocfb:ball-up", () => {
@@ -1542,7 +1557,7 @@ function ocfbStart() {
     const themeChanged = cfg.themeKind !== prev.themeKind || JSON.stringify(cfg.themeColors) !== JSON.stringify(prev.themeColors);
     if (alive(ball)) {
       ball.setOpacity(cfg.opacity);
-      if (cfg.ballSize !== prev.ballSize) ball.setBounds(ballPos());
+      if (cfg.ballSize !== prev.ballSize) { lockBallSize(); ball.setBounds(ballPos()); }
       if (themeChanged) { try { ball.webContents.send("ocfb:theme", ocfbPalette(cfg.themeKind, cfg.themeColors)); } catch {} }
     }
     if (alive(panel)) {
