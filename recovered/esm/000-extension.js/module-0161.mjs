@@ -4318,7 +4318,9 @@ async function ocPickModelViaShared(current, title) {
   }
 }
 OC_ICONS.subagent = '<svg viewBox="0 0 16 16"><rect x="5.5" y="1.5" width="5" height="3.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.1"/><rect x="1.5" y="11" width="5" height="3.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.1"/><rect x="9.5" y="11" width="5" height="3.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="M8 5v3M4 11V8h8v3" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>';
-OC_UI_CSS += ".sa-set{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px 16px;align-items:end}.sa-set .sw-row{display:flex;align-items:center;gap:8px;min-height:28px}.sa-models{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.sa-chip{display:inline-flex;align-items:center;gap:4px;padding:0 4px 0 8px;line-height:22px;border-radius:4px;background:var(--hv);font-size:12px}.sa-chip button{min-width:0;padding:0 4px;height:20px}.sa-mbtn{display:flex;gap:6px;align-items:center}.sa-mbtn .sa-mname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 8px;border:1px solid var(--bd);border-radius:2px;background:var(--vscode-input-background)}.sa-tools{max-height:260px;overflow:auto;border:1px solid var(--bd);border-radius:2px;padding:4px 8px;margin-top:4px}.sa-tools .sa-g{font-size:11px;color:var(--vscode-descriptionForeground);margin:6px 0 2px}.sa-tools label,.sa-calls label{display:flex;gap:6px;align-items:center;font-weight:400;margin:2px 0}.sa-tools label span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sa-calls{display:flex;flex-wrap:wrap;gap:4px 16px}.sa-acts{display:flex;gap:4px;align-items:center}.sa-acts button{padding:2px 8px}.sa-help{font-size:12px;color:var(--vscode-descriptionForeground);margin:2px 0 6px}";
+// AllDe subagent-window-v2-20261218: 子代理窗口与「工具」「指令」「Skill」「插件」「模型提供商」完全同一套实现——
+// createWebviewPanel（viewType allde.subagents，工作台 module-1306 / 会话窗口 module-1305 把它和其他 allde.* 设置窗口一起放进 MODAL_GROUP 模态窗口），
+// 页面用共享框架 ocWinHtml + ocHeader + OC_UI_CSS / OC_VSC_CSS 的现成组件（toolbar / search / pill / bar / grp / item / sw / card form / empty），不再有专用 CSS。
 function manageAllDeSubagents(context) {
   if (ocSubagentsPanel) return ocSubagentsPanel.reveal();
   const panel = vscode10.window.createWebviewPanel("allde.subagents", "子代理", vscode10.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
@@ -4332,6 +4334,7 @@ function manageAllDeSubagents(context) {
   ocSubagentProfileListeners.add(listener);
   const sub = vscode10.lm.onDidChangeTools?.(() => void post());
   panel.onDidDispose(() => { ocSubagentsPanel = void 0; ocSubagentProfileListeners.delete(listener); sub?.dispose(); });
+  panel.onDidChangeViewState(() => { if (panel.visible) void post(); });
   panel.webview.onDidReceiveMessage(async (msg) => {
     if (ocPanelNotice(msg)) return;
     try {
@@ -4351,6 +4354,14 @@ function manageAllDeSubagents(context) {
         return;
       }
       if (msg.type === "toggle") { ocSetSubagentProfileEnabled(String(msg.id || ""), msg.on !== false); return; }
+      if (msg.type === "toggleMany") {
+        const ids = new Set(Array.isArray(msg.ids) ? msg.ids.map(String) : []);
+        const list = ocLoadSubagentProfiles();
+        let n = 0;
+        for (const p of list) if (ids.has(p.id) && p.enabled !== (msg.on !== false)) { p.enabled = msg.on !== false; p.updated = Date.now(); n++; }
+        if (n) ocSaveSubagentProfiles(list); else void post();
+        return;
+      }
       if (msg.type === "duplicate") {
         const list = ocLoadSubagentProfiles();
         const src = list.find((x) => x.id === msg.id);
@@ -4366,10 +4377,11 @@ function manageAllDeSubagents(context) {
         const list = ocLoadSubagentProfiles();
         const p = list.find((x) => x.id === msg.id);
         if (!p) return;
-        const ok = await vscode10.window.showWarningMessage("删除" + (p.kind === "tool" ? "工具" : "子代理") + "「" + p.name + "」？", { modal: true }, "删除");
+        const ok = await vscode10.window.showWarningMessage("删除" + (p.kind === "tool" ? "模型工具" : "子代理") + "「" + p.name + "」？", { modal: true }, "删除");
         if (ok !== "删除") return;
         for (const x of list) x.canCall = x.canCall.filter((n) => n !== p.name);
         ocSaveSubagentProfiles(list.filter((x) => x.id !== p.id));
+        panel.webview.postMessage({ type: "deleted", id: p.id });
         return;
       }
       if (msg.type === "pickModel") {
@@ -4387,60 +4399,75 @@ function manageAllDeSubagents(context) {
       }
     } catch (e) { vscode10.window.showErrorMessage("子代理窗口操作失败：" + (e?.message ?? e)); }
   });
-  panel.webview.html = ocWinHtml("子代理", ocHeader("subagent", "子代理", "编辑子代理和模型工具：给它们取名、写描述、选模型、限定能用的工具和能调用的其他子代理。主代理按描述决定什么时候调用它们。") + `
-<div class="sec"><span class="sec-t">运行设置</span><span id="scope" class="muted"></span></div>
-<div class="card"><div class="sa-set">
-<div class="sw-row"><label class="sw" title="关闭后本对话不向 Agent 提供子代理工具"><input id="sEnabled" type="checkbox"><i></i></label><span>允许使用子代理</span></div>
-<div><label>最大递归深度</label><select id="sDepth"><option value="1">1（仅主代理可创建子代理）</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></div>
-<div><label>同时运行的子代理上限（0 = 不限）</label><input id="sMax" type="number" min="0" max="64" step="1"></div>
-<div><label>默认子代理模型</label><div class="sa-mbtn"><span id="sModel" class="sa-mname"></span><button id="sModelPick">选择…</button><button id="sModelClear" class="ghost" title="跟随当前对话模型">清除</button></div></div>
-</div>
-<div class="sw-row" style="margin-top:10px"><label class="sw"><input id="sChoice" type="checkbox"><i></i></label><span>允许 Agent 为子代理选择模型</span></div>
-<div class="sa-help">开启后，Agent 可以从下面的模型里为每个子代理挑选模型和推理强度；关闭时子代理用默认子代理模型（或跟随对话模型）。</div>
-<div id="sAllowed" class="sa-models"></div>
-</div>
-<div class="toolbar"><label class="search">${OC_ICONS.search}<input id="q" type="text" placeholder="搜索名字或描述"></label><span id="cnt" class="pill"></span></div>
-<div class="bar"><button id="newAgent" class="primary">新建子代理</button><button id="newTool">新建模型工具</button><span class="grow"></span><button id="raw" class="ghost">打开配置文件</button><button id="rf" class="ghost">刷新</button></div>
+  panel.webview.html = ocWinHtml("子代理", ocHeader("subagent", "子代理", "给子代理和模型工具取名、写描述、选模型，限定它们能用的工具和能调用的其他子代理。主代理按描述决定什么时候调用它们，改动下一轮对话生效。") + `
+<div class="toolbar"><label class="search">${OC_ICONS.search}<input id="q" type="text" placeholder="搜索名字或描述"></label><span id="cnt" class="pill"></span><span class="sep"></span><label class="sw" title="总开关：关闭后对话不向 Agent 提供子代理工具"><input id="sEnabled" type="checkbox"><i></i></label><span class="muted">允许使用子代理</span></div>
+<div class="bar"><button id="newAgent" class="primary">新建子代理</button><button id="newTool">新建模型工具</button><span class="grow"></span><button id="raw" class="ghost">${OC_ICONS.file}<span>配置文件</span></button><button id="rf" class="ghost">${OC_ICONS.refresh}<span>刷新</span></button></div>
 <div id="form" class="card form hidden">
+<div class="sec"><span class="sec-t" id="fTitle">新建子代理</span><span class="grow"></span><span id="fHint" class="muted"></span></div>
 <div class="row"><div class="grow"><label id="lName">名字</label><input id="fName" type="text" placeholder="例如 code-reviewer"></div><div><label>类型</label><select id="fKind"><option value="agent">子代理</option><option value="tool">模型工具</option></select></div><div id="kindBox"><label>工具能力</label><select id="fToolKind"><option value="general">通用</option><option value="image">生图</option><option value="search">搜索</option><option value="vision">看图</option></select></div></div>
-<label>描述 / 简介（写给主模型看：它擅长什么、什么时候该叫它、不该叫它做什么）</label><textarea id="fDesc" rows="3" placeholder="例如：审查代码改动，找出 bug 和风险。改完代码后调用；不要让它改文件。"></textarea>
-<div class="row"><div class="grow"><label>模型</label><div class="sa-mbtn"><span id="fModel" class="sa-mname"></span><button id="fModelPick">选择…</button><button id="fModelClear" class="ghost">跟随对话模型</button></div></div><div><label>推理强度</label><select id="fEffort"><option value="">跟随模型设置</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select></div></div>
-<div id="promptBox"><label>系统提示词（它的角色和做事方式，接在子代理默认说明后面）</label><textarea id="fPrompt" rows="5" placeholder="例如：你是严格的代码审查员……"></textarea></div>
-<div class="row"><div><label>允许使用的工具</label><select id="fToolsMode"><option value="inherit">全部继承（与主代理相同）</option><option value="custom">只允许勾选的工具</option><option value="none">不使用工具</option></select></div><div><label id="lMax">同时运行上限（0 = 不限）</label><input id="fMax" type="number" min="0" max="64" step="1"></div><div id="timeoutBox"><label>超时（秒）</label><input id="fTimeout" type="number" min="10" max="1800" step="10"></div></div>
-<div id="toolsBox" class="hidden"><input id="tq" type="text" placeholder="筛选工具"><div id="fTools" class="sa-tools"></div></div>
-<div id="callsBox"><label>可以调用的其他子代理（勾选后它也能用 subagent 工具派出这些子代理）</label><div id="fCalls" class="sa-calls"></div></div>
+<label>描述（写给主模型看：它擅长什么、什么时候该叫它、不该叫它做什么）</label><textarea id="fDesc" rows="3" placeholder="例如：审查代码改动，找出 bug 和风险。改完代码后调用；不要让它改文件。"></textarea>
+<div class="row"><div class="grow"><label>模型</label><div class="row"><input id="fModel" class="grow" type="text" readonly placeholder="跟随当前对话模型"><button id="fModelPick">选择…</button><button id="fModelClear" class="ghost">清除</button></div></div><div><label>推理强度</label><select id="fEffort"><option value="">跟随模型设置</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select></div></div>
+<label id="lPrompt">系统提示词（它的角色和做事方式，接在子代理默认说明后面）</label><textarea id="fPrompt" rows="5" placeholder="例如：你是严格的代码审查员……"></textarea>
+<div class="row"><div><label>允许使用的工具</label><select id="fToolsMode"><option value="inherit">全部继承（与主代理相同）</option><option value="custom">只允许勾选的工具</option><option value="none">不使用工具</option></select></div><div><label id="lMax">同时运行上限（0 = 不限）</label><input id="fMax" type="text" inputmode="numeric" placeholder="0"></div><div id="timeoutBox"><label>超时（秒）</label><input id="fTimeout" type="text" inputmode="numeric" placeholder="300"></div></div>
+<div id="toolsBox" class="hidden"><div class="toolbar"><label class="search">${OC_ICONS.search}<input id="tq" type="text" placeholder="筛选工具"></label><span id="tcnt" class="pill"></span></div><div id="fTools"></div></div>
+<div id="callsBox"><div class="sec"><span class="sec-t">可以调用的其他子代理</span><span class="muted">打开后它也能用 subagent 工具派出这些子代理</span></div><div id="fCalls"></div></div>
 <div class="bar"><button id="fSave" class="primary">保存</button><button id="fCancel">取消</button><span class="grow"></span><span id="ferr" class="muted"></span></div>
 </div>
-<div id="list"></div><div class="muted" id="file" style="margin-top:12px"></div>`,
-`let S={profiles:[],tools:[],settings:null},E=null,FM=null,TS=new Set();
-const KT={general:"通用工具",image:"生图工具",search:"搜索工具",vision:"看图工具"};
+<div id="list"></div><div id="file" class="muted note"></div>`,
+`let S={profiles:[],tools:[],settings:null},E=null,FM=null,TS=new Set(),closed=new Set(),tclosed=null;
+const KT={general:"通用",image:"生图",search:"搜索",vision:"看图"};
 function mname(m){return m?(m.name||m.id):"";}
-function kindLabel(p){return p.kind==="tool"?KT[p.toolKind]||"工具":"子代理";}
-function drawSettings(){const s=S.settings;const box=document.querySelectorAll(".sa-set input,.sa-set select,.sa-set button,#sChoice");box.forEach(x=>x.disabled=!s);if(!s){$("#scope").textContent="（运行设置需要在工作台窗口里修改）";$("#sModel").textContent="";$("#sAllowed").innerHTML="";return;}
-$("#scope").textContent=s.scope==="session"?"正在编辑：当前对话（同时作为新对话默认值）":"正在编辑：新对话默认值";$("#sEnabled").checked=s.enabled!==false;$("#sDepth").value=String(s.maxDepth||1);$("#sMax").value=String(s.maxActive||0);$("#sModel").textContent=s.model?mname(s.model):"跟随当前对话模型";$("#sChoice").checked=!!s.allowModelChoice;
-const al=s.allowedModels||[];$("#sAllowed").innerHTML=al.map((m,i)=>'<span class="sa-chip" title="'+esc(m.vendor+" · "+m.id)+'">'+esc(mname(m))+'<button class="ghost" data-rm="'+i+'" title="移除">×</button></span>').join("")+'<button id="sAddModel" class="ghost">添加可选模型…</button>';}
+function kindLabel(p){return p.kind==="tool"?(KT[p.toolKind]||"通用")+"工具":"子代理";}
+function num(v,d){const n=Math.round(Number(String(v||"").trim()));return Number.isFinite(n)&&n>=0?n:d;}
 function setS(patch){vs.postMessage({type:"setSettings",patch});}
-$("#sEnabled").onchange=e=>setS({enabled:e.target.checked});$("#sDepth").onchange=e=>setS({maxDepth:Number(e.target.value)||1});$("#sMax").onchange=e=>setS({maxActive:Math.max(0,Math.round(Number(e.target.value)||0))});$("#sChoice").onchange=e=>setS({allowModelChoice:e.target.checked});
-$("#sModelPick").onclick=()=>vs.postMessage({type:"pickModel",target:"default",current:S.settings&&S.settings.model,title:"默认子代理模型"});$("#sModelClear").onclick=()=>setS({model:null});
-$("#sAllowed").addEventListener("click",e=>{const rm=e.target.closest("[data-rm]");if(rm){const al=(S.settings.allowedModels||[]).slice();al.splice(Number(rm.dataset.rm),1);setS({allowedModels:al});return;}if(e.target.closest("#sAddModel"))vs.postMessage({type:"pickModel",target:"allowed",title:"Agent 可选择的模型"});});
-function r(){const q=$("#q").value.trim().toLowerCase();const v=S.profiles.filter(p=>!q||p.name.toLowerCase().includes(q)||p.description.toLowerCase().includes(q));$("#cnt").textContent=S.profiles.filter(p=>p.enabled).length+" / "+S.profiles.length+" 已启用";
-$("#list").innerHTML=v.length?v.map(p=>'<div class="item'+(p.enabled?'':' off')+'"><div class="grow"><div class="name">'+esc(p.name)+' <span class="tag">'+esc(kindLabel(p))+'</span>'+(p.model?' <span class="tag">'+esc(mname(p.model))+'</span>':' <span class="tag">跟随对话模型</span>')+(p.reasoningEffort?' <span class="tag">'+esc(p.reasoningEffort)+'</span>':'')+'</div><div class="muted clamp">'+esc(p.description)+'</div></div><div class="sa-acts"><button class="ghost" data-ed="'+esc(p.id)+'">编辑</button><button class="ghost" data-dup="'+esc(p.id)+'">复制</button><button class="ghost" data-del="'+esc(p.id)+'">删除</button><label class="sw" title="启用 / 停用"><input type="checkbox" data-tg="'+esc(p.id)+'"'+(p.enabled?' checked':'')+'><i></i></label></div></div>').join(""):'<div class="card muted">'+(S.profiles.length?"没有匹配的条目":"还没有子代理或模型工具。点「新建子代理」开始。")+'</div>';}
-function kindUi(){const tool=$("#fKind").value==="tool";$("#kindBox").classList.toggle("hidden",!tool);$("#promptBox").querySelector("label").textContent=tool?"系统提示词（调用这个工具时交给模型的说明，可留空）":"系统提示词（它的角色和做事方式，接在子代理默认说明后面）";$("#callsBox").classList.toggle("hidden",tool);$("#timeoutBox").classList.toggle("hidden",!tool);$("#lName").textContent=tool?"工具名（主模型看到的工具名）":"名字（主代理用 agent=名字 调用）";$("#fName").placeholder=tool?"例如 gen_image":"例如 code-reviewer";$("#lMax").textContent=tool?"同时调用上限（0 = 不限）":"同时运行上限（0 = 不限）";toolsUi();}
+function srow(name,desc,ctl){return '<div class="item static"><div class="grow"><div class="name">'+name+'</div>'+(desc?'<div class="muted">'+desc+'</div>':'')+'</div><div class="acts">'+ctl+'</div></div>';}
+function settingsHtml(){const s=S.settings;const hd='<div class="grp-hd" data-tg="__settings"><span class="chev">›</span><span class="grp-t">运行设置</span><span class="pill">'+(s?(s.scope==="session"?"当前对话 · 同时作为新对话默认值":"新对话默认值"):"不可用")+'</span><span class="grow"></span></div>';
+if(!s)return '<section class="grp'+(closed.has("__settings")?' closed':'')+'">'+hd+'<div class="grp-bd">'+srow("运行设置需要在工作台窗口里修改","会话窗口里只能编辑子代理和模型工具。","")+'</div></section>';
+const depth='<select id="sDepth">'+[1,2,3,4,5].map(n=>'<option value="'+n+'"'+((s.maxDepth||1)===n?' selected':'')+'>'+(n===1?"1（仅主代理可派出）":n)+'</option>').join("")+'</select>';
+const al=s.allowedModels||[];
+let h=srow("最大递归深度","子代理还能不能继续派出子代理。",depth)
++srow("同时运行上限","同时运行的子代理数量，0 = 不限。",'<input id="sMax" type="text" inputmode="numeric" value="'+esc(String(s.maxActive||0))+'">')
++srow("默认子代理模型",esc(s.model?mname(s.model):"跟随当前对话模型"),'<button id="sModelPick" class="sm">选择…</button>'+(s.model?'<button id="sModelClear" class="ghost sm">清除</button>':''))
++srow("允许 Agent 为子代理选择模型","开启后 Agent 可以从下面的模型里为每个子代理挑模型和推理强度；关闭时用默认子代理模型。",'<label class="sw"><input id="sChoice" type="checkbox"'+(s.allowModelChoice?' checked':'')+'><i></i></label>');
+if(s.allowModelChoice){h+=al.map((m,i)=>'<div class="item static"><div class="grow"><div class="name">'+esc(mname(m))+'</div><div class="muted">'+esc(m.vendor+" · "+m.id)+'</div></div><div class="acts"><button class="ghost sm danger" data-rm="'+i+'">移除</button></div></div>').join("")+'<div class="item static"><div class="grow muted">'+(al.length?"Agent 只能从这些模型里选。":"还没有可选模型。")+'</div><div class="acts"><button id="sAddModel" class="sm">添加可选模型…</button></div></div>';}
+return '<section class="grp'+(closed.has("__settings")?' closed':'')+'">'+hd+'<div class="grp-bd">'+h+'</div></section>';}
+function groupHtml(key,title,items,q){const on=items.filter(p=>p.enabled).length,all=items.length&&on===items.length;
+const body=items.length?items.map(p=>'<div class="item'+(p.enabled?'':' off')+(E&&E.id===p.id?' sel':'')+'" data-ed="'+esc(p.id)+'"><div class="grow"><div class="name">'+esc(p.name)+'<span class="tag">'+esc(kindLabel(p))+'</span><span class="tag">'+esc(p.model?mname(p.model):"跟随对话模型")+'</span>'+(p.reasoningEffort?'<span class="tag">'+esc(p.reasoningEffort)+'</span>':'')+'</div>'+(p.description?'<div class="muted clamp">'+esc(p.description)+'</div>':'')+'</div><div class="acts"><button class="ghost sm" data-dup="'+esc(p.id)+'">复制</button><button class="ghost sm danger" data-del="'+esc(p.id)+'">删除</button><label class="sw" title="启用 / 停用"><input type="checkbox" data-tgl="'+esc(p.id)+'"'+(p.enabled?' checked':'')+'><i></i></label></div></div>').join(""):'<div class="item static"><div class="grow muted">'+(q?"没有匹配的条目":key==="agent"?"还没有子代理。点「新建子代理」开始。":"还没有模型工具。点「新建模型工具」，把生图、搜索、看图等模型注册成主模型能直接调用的工具。")+'</div></div>';
+return '<section class="grp'+(closed.has(key)&&!q?' closed':'')+'"><div class="grp-hd" data-tg="'+key+'"><span class="chev">›</span><span class="grp-t">'+title+'</span><span class="pill">'+on+' / '+items.length+'</span><span class="grow"></span>'+(items.length?'<label class="sw" title="整组启用 / 停用"><input type="checkbox" data-g="'+key+'"'+(all?' checked':'')+'><i></i></label>':'')+'</div><div class="grp-bd">'+body+'</div></section>';}
+function r(){const q=$("#q").value.trim().toLowerCase();const v=S.profiles.filter(p=>!q||p.name.toLowerCase().includes(q)||p.description.toLowerCase().includes(q));
+$("#cnt").textContent=S.profiles.filter(p=>p.enabled).length+" / "+S.profiles.length+" 已启用";const s=S.settings;$("#sEnabled").checked=!!(s&&s.enabled!==false);$("#sEnabled").disabled=!s;
+$("#list").innerHTML=settingsHtml()+groupHtml("agent","子代理",v.filter(p=>p.kind!=="tool"),q)+groupHtml("tool","模型工具",v.filter(p=>p.kind==="tool"),q);
+$("#file").textContent="配置保存在 "+(S.file||"");}
+function kindUi(){const tool=$("#fKind").value==="tool";$("#kindBox").classList.toggle("hidden",!tool);$("#lPrompt").textContent=tool?"系统提示词（调用这个工具时交给模型的说明，可留空）":"系统提示词（它的角色和做事方式，接在子代理默认说明后面）";$("#callsBox").classList.toggle("hidden",tool);$("#timeoutBox").classList.toggle("hidden",!tool);$("#lName").textContent=tool?"工具名（主模型看到的工具名）":"名字（主代理用 agent=名字 调用）";$("#fName").placeholder=tool?"例如 gen_image":"例如 code-reviewer";$("#lMax").textContent=tool?"同时调用上限（0 = 不限）":"同时运行上限（0 = 不限）";toolsUi();}
 function toolsUi(){$("#toolsBox").classList.toggle("hidden",$("#fToolsMode").value!=="custom");drawTools();}
-function drawTools(){const q=($("#tq").value||"").trim().toLowerCase();const g={};for(const t of S.tools){if(q&&!t.name.toLowerCase().includes(q)&&!t.desc.toLowerCase().includes(q))continue;(g[t.group]=g[t.group]||[]).push(t);}const keys=Object.keys(g);$("#fTools").innerHTML=keys.length?keys.map(k=>'<div class="sa-g">'+esc(k)+'</div>'+g[k].map(t=>'<label title="'+esc(t.desc)+'"><input type="checkbox" data-tool="'+esc(t.name)+'"'+(TS.has(t.name)?' checked':'')+'><span>'+esc(t.name)+'</span></label>').join("")).join(""):'<div class="muted">没有匹配的工具</div>';}
-function drawCalls(){const others=S.profiles.filter(p=>p.kind==="agent"&&(!E||p.id!==E.id));const cc=new Set((E&&E.canCall)||[]);$("#fCalls").innerHTML=others.length?others.map(p=>'<label title="'+esc(p.description)+'"><input type="checkbox" data-call="'+esc(p.name)+'"'+(cc.has(p.name)?' checked':'')+'>'+esc(p.name)+'</label>').join(""):'<span class="muted">还没有其他子代理</span>';}
-function show(p,kind){E=p?JSON.parse(JSON.stringify(p)):{id:"",kind:kind||"agent",toolKind:"general",name:"",description:"",model:null,reasoningEffort:"",systemPrompt:"",toolsMode:kind==="tool"?"none":"inherit",tools:[],canCall:[],maxActive:0,timeoutSec:300,enabled:true};FM=E.model||null;TS=new Set(E.tools||[]);$("#form").classList.remove("hidden");$("#fName").value=E.name;$("#fKind").value=E.kind;$("#fToolKind").value=E.toolKind||"general";$("#fDesc").value=E.description;$("#fEffort").value=E.reasoningEffort||"";$("#fPrompt").value=E.systemPrompt||"";$("#fToolsMode").value=E.toolsMode||"inherit";$("#fMax").value=String(E.maxActive||0);$("#fTimeout").value=String(E.timeoutSec||300);$("#tq").value="";$("#ferr").textContent="";$("#fModel").textContent=FM?mname(FM):"跟随当前对话模型";kindUi();drawCalls();$("#form").scrollIntoView({block:"nearest"});$("#fName").focus();}
-function hide(){E=null;$("#form").classList.add("hidden");}
-$("#newAgent").onclick=()=>show(null,"agent");$("#newTool").onclick=()=>show(null,"tool");$("#fCancel").onclick=hide;$("#fKind").onchange=()=>{if($("#fKind").value==="tool"&&$("#fToolsMode").value==="inherit")$("#fToolsMode").value="none";kindUi();};$("#fToolsMode").onchange=toolsUi;$("#tq").addEventListener("input",drawTools);
-$("#fTools").addEventListener("change",e=>{const n=e.target.dataset.tool;if(!n)return;if(e.target.checked)TS.add(n);else TS.delete(n);});
-$("#fModelPick").onclick=()=>vs.postMessage({type:"pickModel",target:"profile",current:FM,title:"子代理模型"});$("#fModelClear").onclick=()=>{FM=null;$("#fModel").textContent="跟随当前对话模型";};
-$("#fSave").onclick=()=>{if(!E)return;const calls=[...document.querySelectorAll("#fCalls [data-call]")].filter(i=>i.checked).map(i=>i.dataset.call);vs.postMessage({type:"save",profile:{...E,name:$("#fName").value.trim(),kind:$("#fKind").value,toolKind:$("#fToolKind").value,description:$("#fDesc").value.trim(),model:FM,reasoningEffort:$("#fEffort").value,systemPrompt:$("#fPrompt").value,toolsMode:$("#fToolsMode").value,tools:[...TS],canCall:$("#fKind").value==="agent"?calls:[],maxActive:Math.max(0,Math.round(Number($("#fMax").value)||0)),timeoutSec:Number($("#fTimeout").value)||300}});};
-$("#list").addEventListener("click",e=>{const b=e.target.closest("[data-ed],[data-dup],[data-del]");if(!b)return;e.preventDefault();if(b.dataset.ed){const p=S.profiles.find(x=>x.id===b.dataset.ed);if(p)show(p);}else if(b.dataset.dup)vs.postMessage({type:"duplicate",id:b.dataset.dup});else vs.postMessage({type:"delete",id:b.dataset.del});});
-$("#list").addEventListener("change",e=>{const id=e.target.dataset.tg;if(id)vs.postMessage({type:"toggle",id,on:e.target.checked});});
+function drawTools(){const q=($("#tq").value||"").trim().toLowerCase();const g={};for(const t of S.tools){if(q&&!t.name.toLowerCase().includes(q)&&!t.desc.toLowerCase().includes(q))continue;(g[t.group]=g[t.group]||[]).push(t);}const keys=Object.keys(g);if(!tclosed)tclosed=new Set(keys);
+$("#tcnt").textContent=TS.size+" 个已允许";
+$("#fTools").innerHTML=keys.length?keys.map(k=>{const on=g[k].filter(t=>TS.has(t.name)).length,all=on===g[k].length;return '<section class="grp'+(tclosed.has(k)&&!q?' closed':'')+'"><div class="grp-hd" data-ttg="'+esc(k)+'"><span class="chev">›</span><span class="grp-t">'+esc(k)+'</span><span class="pill">'+on+' / '+g[k].length+'</span><span class="grow"></span><label class="sw" title="整组允许"><input type="checkbox" data-tg2="'+esc(k)+'"'+(all?' checked':'')+'><i></i></label></div><div class="grp-bd">'+g[k].map(t=>'<label class="item'+(TS.has(t.name)?'':' off')+'"><div class="grow"><div class="name">'+esc(t.name)+'</div>'+(t.desc?'<div class="muted clamp">'+esc(t.desc)+'</div>':'')+'</div><span class="sw"><input type="checkbox" data-tool="'+esc(t.name)+'"'+(TS.has(t.name)?' checked':'')+'><i></i></span></label>').join("")+'</div></section>';}).join(""):'<div class="empty">没有匹配的工具</div>';}
+function drawCalls(){const others=S.profiles.filter(p=>p.kind!=="tool"&&(!E||p.id!==E.id));const cc=new Set((E&&E.canCall)||[]);
+$("#fCalls").innerHTML=others.length?'<section class="grp"><div class="grp-bd">'+others.map(p=>'<label class="item"><div class="grow"><div class="name">'+esc(p.name)+'</div>'+(p.description?'<div class="muted clamp">'+esc(p.description)+'</div>':'')+'</div><span class="sw"><input type="checkbox" data-call="'+esc(p.name)+'"'+(cc.has(p.name)?' checked':'')+'><i></i></span></label>').join("")+'</div></section>':'<div class="empty">还没有其他子代理</div>';}
+function show(p,kind){E=p?JSON.parse(JSON.stringify(p)):{id:"",kind:kind||"agent",toolKind:"general",name:"",description:"",model:null,reasoningEffort:"",systemPrompt:"",toolsMode:kind==="tool"?"none":"inherit",tools:[],canCall:[],maxActive:0,timeoutSec:300,enabled:true};FM=E.model||null;TS=new Set(E.tools||[]);tclosed=null;
+$("#fTitle").textContent=p?"编辑「"+E.name+"」":(E.kind==="tool"?"新建模型工具":"新建子代理");$("#fHint").textContent=p?kindLabel(E):"";
+$("#form").classList.remove("hidden");$("#fName").value=E.name;$("#fKind").value=E.kind;$("#fToolKind").value=E.toolKind||"general";$("#fDesc").value=E.description;$("#fEffort").value=E.reasoningEffort||"";$("#fPrompt").value=E.systemPrompt||"";$("#fToolsMode").value=E.toolsMode||"inherit";$("#fMax").value=String(E.maxActive||0);$("#fTimeout").value=String(E.timeoutSec||300);$("#tq").value="";$("#ferr").textContent="";$("#fModel").value=FM?mname(FM):"";kindUi();drawCalls();r();$("#form").scrollIntoView({block:"nearest"});$("#fName").focus();}
+function hide(){E=null;$("#form").classList.add("hidden");r();}
+$("#newAgent").onclick=()=>show(null,"agent");$("#newTool").onclick=()=>show(null,"tool");$("#fCancel").onclick=hide;
+$("#fKind").onchange=()=>{if($("#fKind").value==="tool"&&$("#fToolsMode").value==="inherit")$("#fToolsMode").value="none";kindUi();};$("#fToolsMode").onchange=toolsUi;$("#tq").addEventListener("input",drawTools);
+$("#fTools").addEventListener("change",e=>{const d=e.target.dataset;if(d.tool){if(e.target.checked)TS.add(d.tool);else TS.delete(d.tool);drawTools();}else if(d.tg2!==undefined){for(const t of S.tools)if(t.group===d.tg2){if(e.target.checked)TS.add(t.name);else TS.delete(t.name);}drawTools();}});
+$("#fTools").addEventListener("click",e=>{if(e.target.closest(".sw"))return;const h=e.target.closest("[data-ttg]");if(h){const k=h.dataset.ttg;tclosed.has(k)?tclosed.delete(k):tclosed.add(k);drawTools();}});
+$("#fModel").onclick=$("#fModelPick").onclick=()=>vs.postMessage({type:"pickModel",target:"profile",current:FM,title:"子代理模型"});$("#fModelClear").onclick=()=>{FM=null;$("#fModel").value="";};
+$("#fSave").onclick=()=>{if(!E)return;const calls=[...document.querySelectorAll("#fCalls [data-call]")].filter(i=>i.checked).map(i=>i.dataset.call);vs.postMessage({type:"save",profile:{...E,name:$("#fName").value.trim(),kind:$("#fKind").value,toolKind:$("#fToolKind").value,description:$("#fDesc").value.trim(),model:FM,reasoningEffort:$("#fEffort").value,systemPrompt:$("#fPrompt").value,toolsMode:$("#fToolsMode").value,tools:[...TS],canCall:$("#fKind").value==="agent"?calls:[],maxActive:Math.min(64,num($("#fMax").value,0)),timeoutSec:num($("#fTimeout").value,300)||300}});};
+$("#sEnabled").onchange=e=>setS({enabled:e.target.checked});
+$("#list").addEventListener("change",e=>{const t=e.target,d=t.dataset;if(d.tgl){vs.postMessage({type:"toggle",id:d.tgl,on:t.checked});return;}if(d.g){vs.postMessage({type:"toggleMany",on:t.checked,ids:S.profiles.filter(p=>(d.g==="tool")===(p.kind==="tool")).map(p=>p.id)});return;}
+if(t.id==="sDepth")setS({maxDepth:Number(t.value)||1});if(t.id==="sMax")setS({maxActive:Math.min(64,num(t.value,0))});if(t.id==="sChoice")setS({allowModelChoice:t.checked});});
+$("#list").addEventListener("click",e=>{const b=e.target.closest("button");if(b){e.preventDefault();e.stopPropagation();
+if(b.dataset.dup){vs.postMessage({type:"duplicate",id:b.dataset.dup});return;}if(b.dataset.del){vs.postMessage({type:"delete",id:b.dataset.del});return;}
+if(b.dataset.rm!==undefined){const al=((S.settings&&S.settings.allowedModels)||[]).slice();al.splice(Number(b.dataset.rm),1);setS({allowedModels:al});return;}
+if(b.id==="sModelPick"){vs.postMessage({type:"pickModel",target:"default",current:S.settings&&S.settings.model,title:"默认子代理模型"});return;}if(b.id==="sModelClear"){setS({model:null});return;}if(b.id==="sAddModel"){vs.postMessage({type:"pickModel",target:"allowed",title:"Agent 可选择的模型"});return;}return;}
+if(e.target.closest(".sw,input,select"))return;const h=e.target.closest("[data-tg]");if(h){const k=h.dataset.tg;closed.has(k)?closed.delete(k):closed.add(k);r();return;}
+const it=e.target.closest("[data-ed]");if(it){const p=S.profiles.find(x=>x.id===it.dataset.ed);if(p)show(p);}});
 $("#q").addEventListener("input",r);$("#rf").onclick=()=>vs.postMessage({type:"refresh"});$("#raw").onclick=()=>vs.postMessage({type:"openFile"});
-window.addEventListener("message",e=>{const d=e.data;if(d.type==="state"){S=d;r();drawSettings();$("#file").textContent="配置保存在 "+(d.file||"");if(E){drawCalls();drawTools();}}
-if(d.type==="saved"){toast("已保存，下一轮对话生效");hide();}if(d.type==="saveError"){$("#ferr").textContent=d.text;toast(d.text,true);}
-if(d.type==="picked"&&d.model){const m={vendor:d.model.vendor,id:d.model.id,name:d.model.name||d.model.id};if(d.target==="profile"){FM=m;$("#fModel").textContent=mname(m);}else if(d.target==="default")setS({model:m});else if(d.target==="allowed"){const al=((S.settings&&S.settings.allowedModels)||[]).filter(x=>!(x.vendor===m.vendor&&x.id===m.id));al.push(m);setS({allowedModels:al,allowModelChoice:true});}}});
+window.addEventListener("message",e=>{const d=e.data;if(d.type==="state"){S=d;r();if(E){drawCalls();drawTools();}}
+if(d.type==="saved"){toast("已保存，下一轮对话生效");hide();}if(d.type==="saveError"){$("#ferr").textContent=d.text;toast(d.text,true);}if(d.type==="deleted"&&E&&E.id===d.id)hide();
+if(d.type==="picked"&&d.model){const m={vendor:d.model.vendor,id:d.model.id,name:d.model.name||d.model.id};if(d.target==="profile"){FM=m;$("#fModel").value=mname(m);}else if(d.target==="default")setS({model:m});else if(d.target==="allowed"){const al=((S.settings&&S.settings.allowedModels)||[]).filter(x=>!(x.vendor===m.vendor&&x.id===m.id));al.push(m);setS({allowedModels:al,allowModelChoice:true});}}});
 vs.postMessage({type:"ready"});`);
 }
 
