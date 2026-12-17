@@ -2,7 +2,7 @@
 'use strict';
 // rungraph-20261127 v3.3：AI 的完整内容——思考、回复（markdown 全文）、提问和附件、进度消息、引用、编辑正文都画出来，不再截成几行。
 // v3.2：每种工具都有专门画法（找文件目录树、搜索高亮、读文件代码预览、补丁带行号差异、终端窗口+退出码、诊断、LSP 符号、待办进度、子代理、浏览器、工作流、JSON 表格、markdown、图片），结束卡片汇总这一轮做出的东西。
-// v3.1：运行图——完整流程直接画在画布上（参考 Cursor 的过程展示），没有侧栏。
+// 过程回放：完整流程直接画在画布上，保留原有对话和协作来源。
 // 只画对话 / 协作 AI 实际做过的步骤，不编造。每个节点就是一张内容卡片，高度随内容：
 //   · 网页搜索：搜索词 + 结果卡片（网站图标、标题、域名、摘要，点开在浏览器打开）；打开网页：站点卡片 + 正文摘录；
 //   · 代码搜索：匹配按文件分组带行号；读 / 改文件：文件类型标 + 文件名（点开文件）；改文件带差异着色；
@@ -52,7 +52,13 @@ window.addEventListener('message', (ev) => {
   const m = ev.data; if (!m || typeof m !== 'object') return;
   if (m.type === 'result') { const p = pending.get(m.id); if (!p) return; pending.delete(m.id); if (m.error) p.reject(new Error(m.error)); else p.resolve(m.value); return; }
   if (m.type === 'state') renderApprovals(m.value && m.value.approvals);
-  if (m.type === 'state') { const f = m.value && m.value.focus; if (f && f.key && f.at > lastFocusAt) { lastFocusAt = f.at; const same = src && src.key === f.key; src = { kind: f.kind === 'ai' ? 'ai' : 'chat', key: f.key }; persist(); if (!same) { graph = null; graphSig = ''; moved = {}; view = null; userMoved = false; selId = null; render(); } load(true); } }
+  if (m.type === 'blueprint') board?.receive(m.value);
+  const f = m.type === 'state' && m.value?.focus;
+  if (f && f.at > lastFocusAt) {
+    lastFocusAt = f.at; persist();
+    if (f.kind === 'blueprint') switchPage(false);
+    else switchPage(true, f.key ? f : null);
+  }
 });
 
 // hark-approval-r3-20261129: 等待人工确认的工作流——页面顶部的审批条（批准 / 拒绝 / 取消运行），通知关掉后也能在这里处理。
@@ -77,10 +83,10 @@ function renderApprovals(list) {
 }
 
 async function load(force) {
-  if (!src || (busy && !force)) return; busy = true; const want = src;
+  if ($('rg-replay').hidden || !src || (busy && !force)) return; busy = true; const want = src;
   try { const g = await call('graph', { kind: want.kind, key: want.key, sig: force ? '' : graphSig }); if (src !== want) return; if (g && !g.same && (force || g.sig !== graphSig)) { graph = g; graphSig = g.sig; render(); } }
   catch (e) { if (src === want) { graph = null; graphSig = ''; render(String(e.message || e)); } }
-  finally { busy = false; clearTimeout(gTimer); gTimer = setTimeout(() => load(false), document.visibilityState !== 'visible' ? 4000 : graph && graph.active ? 1200 : 6000); }
+  finally { busy = false; clearTimeout(gTimer); if (!$('rg-replay').hidden && !document.hidden) gTimer = setTimeout(() => load(false), graph && graph.active ? 1200 : 6000); }
 }
 
 // ---------- 读懂每一步：参数、网页链接、文件、补丁 ----------
@@ -294,7 +300,7 @@ function renderTop() {
   if (!graph) { top.hidden = true; return; }
   top.hidden = false;
   const t = el('div', 'rg-title');
-  t.append(icon(graph.kind === 'chat' ? 'comment' : 'organization'), el('b', '', one(graph.title || '运行图', 60)));
+  t.append(icon(graph.kind === 'chat' ? 'comment' : 'organization'), el('b', '', one(graph.title || '过程回放', 60)));
   if (graph.client) t.append(el('span', 'tag', graph.client));
   if (graph.active) { const r = el('span', 'tag live'); r.append(el('i', 'dot'), document.createTextNode('运行中')); t.append(r); }
   top.append(t);
@@ -601,7 +607,7 @@ function vizFor(s, type, n) {
   if (!f && type === 'agent') f = VIZ.subagent;
   if (!f && type === 'command' && /OUTPUT BEGIN|exit_code:/.test(s.output || '')) f = VIZ.run_command;
   if (!f) return null;
-  try { const r = f(s, n); if (r && r.parts) { r.parts = r.parts.filter(Boolean); if (s.status === 'error' && s.error) r.parts.unshift(el('div', 'errbox', one(s.error, 300))); return r; } } catch (e) { console.warn('[运行图] 可视化失败', k, e); }
+  try { const r = f(s, n); if (r && r.parts) { r.parts = r.parts.filter(Boolean); if (s.status === 'error' && s.error) r.parts.unshift(el('div', 'errbox', one(s.error, 300))); return r; } } catch (e) { console.warn('[蓝图] 可视化失败', k, e); }
   return null;
 }
 // 一轮的产出：改了哪些文件、去过哪些网站、跑了几条命令、出了几处错
@@ -765,7 +771,7 @@ function render(error) {
   for (const n of [...world.children]) if (n !== edgeSvg) n.remove();
   edgeSvg.replaceChildren(); L = null;
   const show = (t) => { hint.hidden = false; hint.textContent = t; mini.hidden = true; $('zoom').hidden = true; renderTop(); };
-  if (!src) return show('从对话或协作里点「运行图」打开。');
+  if (!src) return show('从上方选择对话或协作成员，查看实际执行过程。');
   if (error) return show(error);
   if (!graph) return show('正在读取…');
   if (!(graph.turns || []).length) return show('还没有内容。');
@@ -862,6 +868,7 @@ $('pct').onclick = () => zoomAt(1, ...center());
 $('z-in').onclick = () => zoomAt((view?.z || 1) * 1.2, ...center());
 $('z-fit').onclick = () => fit(true);
 document.addEventListener('keydown', (e) => {
+  if ($('rg-replay').hidden) return;
   if (e.target && (e.target.isContentEditable || e.target.closest?.('input, textarea, select, button, summary, a, [role="button"], [role="checkbox"], [role="switch"], [role="tab"], [role="menuitem"], [contenteditable="true"]'))) return;
   if (e.code === 'Space' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); if (!spaceDown) { spaceDown = true; vp.classList.add('pan-ready'); } return; }
   if (e.key === '.') { e.preventDefault(); fit(true); }
@@ -891,7 +898,44 @@ mini.addEventListener('wheel', (ev) => { ev.preventDefault(); ev.stopPropagation
 new ResizeObserver(() => drawMini()).observe(vp);
 vp.addEventListener('scroll', () => { vp.scrollLeft = 0; vp.scrollTop = 0; });
 
-render();
+// Both views share one VS Code API instance. Only load a replay when requested.
+const sourceList = $('bp-source');
+function pickSource(next) {
+  if (next && (src?.kind !== next.kind || src?.key !== next.key)) {
+    src = { kind: next.kind, key: next.key };
+    graph = null; graphSig = ''; moved = {}; view = null; userMoved = false; selId = null; persist();
+  }
+  render(); if (src) load(true);
+}
+let sourceSeq = 0;
+async function sources() {
+  const request = ++sourceSeq;
+  try {
+    const data = await call('sources'); if (request !== sourceSeq || $('rg-replay').hidden) return;
+    sourceList.replaceChildren(new Option('选择对话或协作成员', ''));
+    for (const [label, kind, rows] of [['对话', 'chat', data.chats], ['协作成员', 'ai', data.ais]]) {
+      const group = el('optgroup'); group.label = label;
+      for (const r of rows) {
+        const option = new Option(`${r.running ? '● ' : ''}${one(r.title, 70)}`, r.key);
+        option.dataset.kind = kind; option.selected = src?.kind === kind && src.key === r.key; group.append(option);
+      }
+      if (group.children.length) sourceList.append(group);
+    }
+    if (!src && data.current) { sourceList.value = data.current; pickSource({ kind: 'chat', key: data.current }); }
+  } catch (e) { toast(e.message, true); }
+}
+sourceList.onchange = () => { if (sourceList.value) pickSource({ kind: sourceList.selectedOptions[0].dataset.kind, key: sourceList.value }); };
+$('bp-refresh').onclick = sources;
+function switchPage(replay, focus) {
+  $('bp-app').hidden = replay; $('rg-replay').hidden = !replay;
+  $('bp-tab').setAttribute('aria-pressed', String(!replay)); $('bp-replay').setAttribute('aria-pressed', String(replay));
+  clearTimeout(gTimer);
+  if (replay) { pickSource(focus); void sources(); }
+  else board?.show();
+}
+$('bp-tab').onclick = () => switchPage(false);
+$('bp-replay').onclick = () => switchPage(true);
+const board = window.mountBlueprint?.({ $, el, svg, call, toast, openFile, copy, dur, showCanvas: () => switchPage(false) });
 vscode.postMessage({ type: 'ready' });
-if (src) load(true);
+if (!board) switchPage(true);
 })();

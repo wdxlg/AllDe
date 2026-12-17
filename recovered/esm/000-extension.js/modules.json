@@ -9206,6 +9206,10 @@
     {
       "file": "rich-media.mjs",
       "modulePath": "maintained/shared/rich-media.mjs"
+    },
+    {
+      "file": "blueprint.mjs",
+      "modulePath": "maintained/shared/blueprint.mjs"
     }
   ],
   "publicExports": [],

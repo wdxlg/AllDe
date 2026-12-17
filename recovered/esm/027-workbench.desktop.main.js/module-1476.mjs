@@ -5444,7 +5444,7 @@ var OC_PAGE_TOGGLES = [
   { name: "collaboration", command: "allde.collaboration.open", title: "\u591A\u667A\u80FD\u4F53\u534F\u4F5C", icon: Codicon.organization, order: 9.5 },
   { name: "work", command: "allde.work.open", title: "\u5DE5\u4F5C", icon: { id: "allde-work" }, order: 10 },
   { name: "automations", command: "allde.automations.open", title: "\u81EA\u52A8\u5316", icon: { id: "allde-automations" }, order: 11 },
-  { name: "workflows", command: "allde.workflows.open", title: "\u8FD0\u884C\u56FE", icon: { id: "allde-workflows" }, order: 11.5 } /* rungraph-20261126：工作流页换成运行图 */
+  { name: "workflows", command: "allde.workflows.open", title: "蓝图", icon: { id: "allde-workflows" }, order: 11.5 }
 ];
 var ocPageToggleController;
 // allde-ui-borders-20261217: 按用户要求撤回 ui-unify 的「更多页面」收纳，所有页面按钮恢复平铺在顶部（样式仍是单色灰、同尺寸）；单个按钮仍可用 allde.titleBar.buttons.<名字>=false 隐藏

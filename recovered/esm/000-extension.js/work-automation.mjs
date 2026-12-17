@@ -13,6 +13,7 @@ import { WorkStore, handleWorkTool, actorForOwner, WORK_TOOL_NAMES, WORK_STATUS_
 import { AutopilotStore, automationWorkflowInputs, WindowsTaskScheduler, previewSchedule, describeSchedule, runKey, nextPlanned, pidAlive, AUTOPILOT_TOOL_NAMES, MISSED_POLICIES, RUN_MODES, DEFAULT_TIMEZONE } from './autopilot-store.mjs';
 import { nativeMcpResultParts } from './external-mcp-content.mjs';
 import { skillGraph, stepOutline } from './skill-graph.mjs';
+import { createBlueprint } from './blueprint.mjs';
 import { richAction, richLocalRoots, richCsp, richInjectAssets, pdfjsDir, registerWebPreview } from './rich-media.mjs';
 import { WorkflowStore, runWorkflow, WORKFLOW_TOOL_NAMES, STEP_TYPES, ON_ERROR, RUN_STATUS, summarizeWorkflow, summarizeRun } from './workflow-store.mjs';
 
@@ -750,7 +751,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
     setTimeout(() => { void vscode.commands.executeCommand('workbench.action.quit'); }, 1500);
   }
 
-  // ---------------- 运行图（rungraph-20261126：替代原「工作流」编辑画布） ----------------
+  // ---------------- 蓝图 · 过程回放 ----------------
   // 只读、自动生成：对话 = 共享对话记录（allde.workspaceHub.readChat，和网页端 / 悬浮球同一份）里每一轮的工具调用；
   // 协作 AI = canvasConsole 记下的真实 Bridge 工具调用。没有记录就不显示，不编造。
   let rgFocus = null; // { kind: 'chat' | 'ai', key, at }
@@ -948,11 +949,12 @@ export function registerWorkAndAutomations(context, bridge, output) {
     const k = await rgExec('allde.workspaceHub.chatKey', res);
     return typeof k === 'string' && RG_KEY_RE.test(k) ? k : null;
   }
-  async function rgOpen(target) {
+  async function rgOpen(target, replay = false) {
     let t = target && typeof target === 'object' ? target : null;
     if (t && t.sessionResource && !t.key) { try { const k = await rgExec('allde.workspaceHub.chatKey', str(t.sessionResource)); if (typeof k === 'string' && RG_KEY_RE.test(k)) t = { kind: 'chat', key: k }; } catch {} }
-    if (!t || !t.key) { const k = await rgCurrentChatKey().catch(() => null); t = k ? { kind: 'chat', key: k } : null; }
-    if (t && t.key) rgFocus = { kind: t.kind === 'ai' ? 'ai' : 'chat', key: str(t.key), at: Date.now() };
+    if (replay && !t?.key) { const k = await rgCurrentChatKey().catch(() => null); t = k ? { kind: 'chat', key: k } : null; }
+    rgFocus = t?.key ? { kind: t.kind === 'ai' ? 'ai' : 'chat', key: str(t.key), at: Date.now() }
+      : { kind: replay ? 'replay' : 'blueprint', at: Date.now() };
     await open('workflows');
     post('workflows');
   }
@@ -961,8 +963,18 @@ export function registerWorkAndAutomations(context, bridge, output) {
   const screens = {
     work: { viewType: 'allde.work', title: '工作', html: 'work.html', script: 'work.js' },
     automations: { viewType: 'allde.automations', title: '自动化', html: 'automations.html', script: 'automations.js' },
-    workflows: { viewType: 'allde.workflows', title: '运行图', html: 'workflows.html', script: 'workflows.js' }
+    workflows: { viewType: 'allde.workflows', title: '蓝图', html: 'workflows.html', script: 'workflows.js' }
   };
+  // Opening the canvas is passive. Only explicit actions can start a turn.
+  let blueprint;
+  function blueprintHost() {
+    if (!blueprint) {
+      blueprint = createBlueprint({ context, bridge, service, output, workspaceRootPath, modelOptions,
+        notify: value => panels.get('workflows')?.webview.postMessage({ type: 'blueprint', value }) });
+      context.subscriptions.push(blueprint);
+    }
+    return blueprint;
+  }
   let toolCache = [];
   async function toolOptions() { try { return (await Promise.race([bridge.nativeWorkerToolDefinitions(), new Promise((_, reject) => { const t = setTimeout(() => reject(new Error('timeout')), 8000); t.unref?.(); })])).filter(t => toolAllowed(t.name) && !WORKFLOW_TOOL_NAMES.has(t.name)).map(t => ({ name: t.name, description: str(t.description).slice(0, 200) })).sort((x, y) => x.name.localeCompare(y.name)); } catch { return []; } }
   async function modelOptions() { try { const groups = await Promise.allSettled(['allde'].map(vendor => vscode.lm.selectChatModels({ vendor }))); return groups.flatMap(g => g.status === 'fulfilled' ? g.value : []).map(m => ({ vendor: m.vendor, id: m.id, name: m.name })); } catch { return []; } }
@@ -1005,12 +1017,13 @@ export function registerWorkAndAutomations(context, bridge, output) {
       case 'reregister': return ensureTask(true);
     }
     if (page === 'workflows') switch (action) {
+      case 'blueprint': return blueprintHost().handle(input);
       case 'sources': return rgSources();
       // allde-media-20261210：节点里的图片 / 音视频 / PDF / 文档 / 网页预览（共享渲染器 rich-content.js）
-      case 'rich': { const pnl = panels.get('workflows'); if (!pnl) fail2('RUNGRAPH_GONE', '运行图已关闭。'); return richAction(context, pnl.webview, input); }
+      case 'rich': { const pnl = panels.get('workflows'); if (!pnl) fail2('RUNGRAPH_GONE', '蓝图已关闭。'); return richAction(context, pnl.webview, input); }
       case 'approvalDecide': { const r = decideApproval(str(input.runId), ['approve', 'reject', 'cancel'].includes(input.decision) ? input.decision : 'reject', str(input.comment || '')); if (!r.ok) fail2('WORKFLOW_APPROVAL_GONE', r.error); return r; }
       case 'cancelFlow': { const r = decideApproval(str(input.runId), 'cancel'); if (!r.ok) fail2('WORKFLOW_RUN_GONE', r.error); return r; }
-      case 'graph': { const g = input.kind === 'ai' ? rgAiGraph(input.key) : await rgChatGraph(str(input.key)); if (input.sig && g?.sig === input.sig) return { sig: g.sig, same: true }; const pnl = panels.get('workflows'); if (pnl && g?.title) { const t = '运行图 · ' + str(g.title).slice(0, 40); if (pnl.title !== t) pnl.title = t; } return g; }
+      case 'graph': { const g = input.kind === 'ai' ? rgAiGraph(input.key) : await rgChatGraph(str(input.key)); if (input.sig && g?.sig === input.sig) return { sig: g.sig, same: true }; return g; }
       case 'current': return { key: await rgCurrentChatKey().catch(() => null) };
       case 'openChat': { if (!RG_KEY_RE.test(str(input.key))) fail2('RUNGRAPH_BAD_KEY', '不是有效的对话。'); await rgExec('allde.chat.openSharedSession', str(input.key)); return { ok: true }; }
       case 'openCollab': { await rgExec('allde.collaboration.open'); return { ok: true }; }
@@ -1039,9 +1052,18 @@ export function registerWorkAndAutomations(context, bridge, output) {
       ? `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${rc.img}; ${rc.media}; style-src ${panel.webview.cspSource} 'nonce-${nonce}'; font-src ${panel.webview.cspSource}; script-src 'nonce-${nonce}' ${rc.script}; ${rc.worker}; ${rc.frame}; ${rc.connect}; object-src 'none'; base-uri 'none'">`
       : `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${panel.webview.cspSource} data:; style-src ${panel.webview.cspSource} 'nonce-${nonce}'; font-src ${panel.webview.cspSource}; script-src 'nonce-${nonce}'; connect-src 'none'; object-src 'none'; base-uri 'none'">`;
     const fontFace = font ? `<style nonce="${nonce}">@font-face{font-family:"codicon";font-display:block;src:url("${font}") format("truetype")}</style>` : '';
-    if (page === 'workflows') html = richInjectAssets(html, panel.webview, directory, nonce);
+    if (page === 'workflows') {
+      const resource = name => panel.webview.asWebviewUri(vscode.Uri.joinPath(directory, name));
+      html = richInjectAssets(html, panel.webview, directory, nonce)
+        .replace('href="blueprint.css"', `href="${resource('blueprint.css')}"`)
+        .replace('src="blueprint.js"', `nonce="${nonce}" src="${resource('blueprint.js')}"`);
+    }
     panel.webview.html = html.replace(/<style>/g, '<style nonce="' + nonce + '">').replace('<head>', '<head>' + csp + fontFace).replace('href="automation.css"', 'href="' + style + '"').replace('href="work.css"', 'href="' + own + '"').replace('src="' + screen.script + '"', 'nonce="' + nonce + '" src="' + script + '"').replace('<body class="wk-app', font ? '<body class="oc-codicons wk-app' : '<body class="wk-app');
-    panel.onDidDispose(() => { if (panels.get(page) === panel) panels.delete(page); });
+    panel.onDidDispose(() => {
+      if (panels.get(page) !== panel) return;
+      panels.delete(page);
+      if (page === 'workflows') blueprint?.pause();
+    });
     panel.webview.onDidReceiveMessage(async message => {
       if (!message || typeof message !== 'object') return;
       if (message.type === 'ready') {
@@ -1053,7 +1075,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
       if (message.type !== 'action' || typeof message.action !== 'string' || typeof message.id !== 'string') return;
       try { const value = await handle(page, message.action, message.input && typeof message.input === 'object' ? message.input : {}); panel.webview.postMessage({ type: 'result', id: message.id, value: value ?? null }); }
       catch (error) { panel.webview.postMessage({ type: 'result', id: message.id, error: String(error?.reason || error?.message || error).replace(/^[A-Z][A-Z0-9_]+: /, ''), code: error?.code, details: error?.details }); }
-      if (message.action !== 'rich') post(page);
+      if (message.action !== 'rich' && message.action !== 'blueprint') post(page);
     });
   }
 
@@ -1096,7 +1118,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
     vscode.commands.registerCommand('allde.work.open', () => open('work')),
     vscode.commands.registerCommand('allde.automations.open', () => open('automations')),
     vscode.commands.registerCommand('allde.workflows.open', (arg) => rgOpen(arg)),
-    vscode.commands.registerCommand('allde.runGraph.open', (arg) => rgOpen(arg)),
+    vscode.commands.registerCommand('allde.runGraph.open', (arg) => rgOpen(arg, true)),
     vscode.commands.registerCommand('allde.workflows.approvals', () => pickApproval()),
     vscode.commands.registerCommand('allde.workflows.resume', () => pickResume(false)),
     statusWork, statusAuto,

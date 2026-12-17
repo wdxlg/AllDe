@@ -368,13 +368,13 @@
       },
       {
         "command": "allde.workflows.open",
-        "title": "运行图",
+        "title": "蓝图",
         "category": "AllDe",
         "icon": "$(allde-workflows)"
       },
       {
         "command": "allde.runGraph.open",
-        "title": "运行图：查看当前对话实际怎么跑的",
+        "title": "蓝图：回放当前对话的执行过程",
         "category": "AllDe"
       },
       {

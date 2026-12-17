@@ -2718,9 +2718,9 @@ details.tc-att-body>summary::before{content:'▸ ';}details.tc-att-body[open]>su
   }
   const evSig = (v, inGroup) => JSON.stringify([inGroup, v.st, sentenceText(v.P), v.err, actOpen.has('x:' + v.key), rel(v.at), v.ai.name, (v.paths || []).length]);
 
-  // rungraph-20261126：从协作打开「运行图」，看这个 AI 实际一步步怎么做的（只读，跟着运行实时更新）
+  // 从协作直接进入蓝图的过程回放，保留当前成员定位。
   function rgButton(keyOf) {
-    const b = el('button', 'cv-rg', '运行图'); b.type = 'button'; b.title = '打开运行图：看这个 AI 实际一步步怎么做的';
+    const b = el('button', 'cv-rg', '蓝图'); b.type = 'button'; b.title = '在蓝图中回放这个 AI 的执行过程';
     b.style.cssText = 'margin-left:4px;flex:none;border:1px solid var(--vscode-widget-border,#8884);background:transparent;color:var(--vscode-descriptionForeground,#999);font:inherit;font-size:11px;line-height:16px;padding:0 6px;border-radius:4px;cursor:pointer';
     b.addEventListener('pointerdown', (e) => e.stopPropagation());
     b.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); const k = keyOf(); if (k) call('openRunGraph', { ai: k }).catch(() => {}); });
