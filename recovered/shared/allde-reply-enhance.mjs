@@ -907,6 +907,91 @@ export { OC_CALLOUT_PRESETS, OC_WIDGET_LANGS, ocEscapeHtml, ocSanitizeHexColor }
 // 动画（含 ::before/::after 伪元素），把还没对齐过的无限循环动画的 startTime 统一设为 0，
 // 即按同一条文档时间线取相位：同一种动画无论何时被重建，都接着原来的角度继续转。
 // 有延迟（如先播一次入场再循环）、已暂停、非无限循环的动画不动。
+// allde-visibility-cache-20261217：el.getAnimations() 要先把这棵子树的样式算出来，新插入的整行会被提前做一次完整样式计算。
+//   先用样式表预判：收集所有声明了无限循环（animation 里含 infinite / var() 等无法静态判定的值）的规则选择器
+//   （去掉 ::before 等伪元素，按宿主元素算），再加上内联 style 含 animation 的元素；子树里一个都匹配不上时，
+//   这棵子树不可能有无限循环 CSS 动画，直接跳过（选择器匹配不触发样式计算）。样式表变了（增删表 / 规则数变化）自动重建；
+//   遇到解析不了的规则（嵌套规则、非法选择器等）就不做预判，按原来的方式扫描，对齐行为不变。
+var ocSpinSheetCache = /* @__PURE__ */ new WeakMap();
+var ocSpinSelState = /* @__PURE__ */ new WeakMap();
+var ocSpinINF_RE = /animation[\w-]*\s*:[^;]*(?:infinite|var\(|inherit|unset|revert|initial)/i;
+var ocSpinPSEUDO_EL_RE = /::?(?:before|after|marker|placeholder|selection|backdrop|first-line|first-letter|file-selector-button|-webkit-[\w-]+|-moz-[\w-]+)(?:\([^)]*\))?/gi;
+function ocSpinCollectRules(rules, out, parent) {
+  for (const r of rules) {
+    if (r.type === 1 /* STYLE_RULE */) {
+      // 嵌套规则（& .x）：把 & 换成 :is(父选择器)，没写 & 的按后代处理，得到可单独匹配的完整选择器。
+      let sel = String(r.selectorText || "").replace(ocSpinPSEUDO_EL_RE, "");
+      if (parent) sel = sel.includes("&") ? sel.split("&").join(":is(" + parent + ")") : ":is(" + parent + ") :is(" + (sel || "*") + ")";
+      if (r.cssRules && r.cssRules.length && !ocSpinCollectRules(r.cssRules, out, sel || "*")) return false;
+      if (ocSpinINF_RE.test(r.style?.cssText || "")) out.push(sel || "*");
+    } else if (r.cssRules) {
+      if (!ocSpinCollectRules(r.cssRules, out, parent)) return false;
+    }
+  }
+  return true;
+}
+function ocSpinSheetSels(sheet) {
+  let rules;
+  try { rules = sheet.cssRules; } catch { return null; }
+  if (!rules) return null;
+  const c = ocSpinSheetCache.get(sheet);
+  if (c && c.len === rules.length) return c.sels;
+  const sels = [];
+  const ok = ocSpinCollectRules(rules, sels);
+  const v = ok ? sels : null;
+  ocSpinSheetCache.set(sheet, { len: rules.length, sels: v });
+  return v;
+}
+// 返回可用于 matches / querySelector 的选择器；返回 null 表示无法预判（按原方式扫描），"" 表示没有任何无限循环动画规则。
+function ocSpinInfiniteSelector(doc) {
+  try {
+    const sheets = [...doc.styleSheets, ...(doc.adoptedStyleSheets || [])];
+    let st = ocSpinSelState.get(doc);
+    let same = !!st && st.sheets.length === sheets.length;
+    if (same) for (let i = 0; i < sheets.length; i++) {
+      const sh = sheets[i];
+      let len = -1; try { len = sh.cssRules.length; } catch { }
+      if (sh !== st.sheets[i] || len !== st.lens[i]) { same = false; break; }
+    }
+    if (same) return st.sel;
+    const lens = [];
+    const all = ['[style*="animation" i]'];
+    let sel = "";
+    let ok = true;
+    for (const sh of sheets) {
+      let len = -1; try { len = sh.cssRules.length; } catch { }
+      lens.push(len);
+      if (sh.disabled) continue;
+      const s = ocSpinSheetSels(sh);
+      if (s === null) { if (len >= 0) ok = false; continue; } // 跨域表读不到规则：不影响（工作台不用跨域表）；解析失败才放弃
+      for (const x of s) all.push(x);
+    }
+    if (ok) {
+      const good = [];
+      for (const x of all) { try { doc.querySelector(x); good.push(x); } catch { ok = false; break; } }
+      sel = ok ? good.join(",") : null;
+    } else sel = null;
+    ocSpinSelState.set(doc, { sheets, lens, sel });
+    return sel;
+  } catch { return null; }
+}
+function ocSpinTopRoots(roots) {
+  // 先去掉被同批其它根包含的节点（沿父链查集合，O(n·深度)），再做选择器预判，避免对同一棵子树反复匹配。
+  const set = /* @__PURE__ */ new Set();
+  for (const el of roots) if (el && el.isConnected) set.add(el);
+  const top = [];
+  for (const el of set) {
+    let covered = false;
+    for (let p = el.parentElement; p; p = p.parentElement) if (set.has(p)) { covered = true; break; }
+    if (!covered) top.push(el);
+  }
+  return top;
+}
+function ocSpinMayHaveInfinite(el, sel) {
+  if (sel === null || sel === void 0) return true;
+  if (!sel) return false;
+  try { return el.matches(sel) || !!el.querySelector(sel); } catch { return true; }
+}
 function ocInstallSpinPhaseSync() {
   if (typeof document === "undefined" || typeof MutationObserver === "undefined") return;
   if (typeof document.getAnimations !== "function") return;
@@ -920,14 +1005,12 @@ function ocInstallSpinPhaseSync() {
   let roots = new Set();
   const collect = () => {
     const batch = roots; roots = new Set();
-    if (full || batch.size > 48) { full = false; try { return document.getAnimations(); } catch { return []; } }
-    const arr = [];
-    for (const el of batch) if (el && el.isConnected) arr.push(el);
+    if (full) { full = false; try { return document.getAnimations(); } catch { return []; } }
+    const sel = ocSpinInfiniteSelector(document);
+    const arr = ocSpinTopRoots(batch).filter((el) => ocSpinMayHaveInfinite(el, sel)); // allde-visibility-cache-20261217
     const out = [];
+    if (arr.length > 48) { try { return document.getAnimations(); } catch { return []; } }
     for (const el of arr) {
-      let covered = false;
-      for (const o of arr) if (o !== el && o.contains(el)) { covered = true; break; }
-      if (covered) continue;
       try { for (const a of el.getAnimations({ subtree: true })) out.push(a); } catch {}
     }
     return out;

@@ -607,6 +607,112 @@ function ocIsInvisibleChronoNode(node) {
   return v;
 }
 
+// allde-visibility-cache-20261217：已完成回复的折叠可见性按内容部件缓存。
+//   虚拟列表把行滚出视口后回收 DOM，滚回来时整条回复重建，折叠计算要再读一遍每个顶层节点的可见性；
+//   第一次 getComputedStyle 会把刚插入的整行提前做一次完整样式计算（一轮滚动约 300ms，之后改 DOM 又要重算）。
+//   现在对 element.isComplete 的回复，按 回复 id + 落在该节点里的部件（序号 / 类型 / id / 内容 hash）缓存判定结果，
+//   重建时直接用缓存，不读计算样式；命中后在空闲时（样式已算好、读取很便宜）校验一次（同一键 30 秒内不重复），
+//   结果真的变了才更新缓存并重算折叠。还在生成中的回复、对不上部件的节点仍走原来的实时判定。
+var OC_VIS_PART_CACHE = /* @__PURE__ */ new Map();
+var OC_VIS_PART_CACHE_MAX = 6000;
+var OC_VIS_PART_CHECKED = /* @__PURE__ */ new Map();
+var OC_VIS_PART_RECHECK_MS = 10 * 60e3;
+function ocVisHash(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0).toString(36) + "." + str.length;
+}
+function ocVisPartSig(part, idx) {
+  if (!part || typeof part !== "object") return idx + ":?";
+  const kind = String(part.kind || "");
+  const id = String(part.toolCallId || part.subAgentInvocationId || part.id || "");
+  const bits = [];
+  try {
+    for (const k of Object.keys(part)) {
+      const v = part[k];
+      if (v === null || v === void 0) continue;
+      const t = typeof v;
+      if (t === "string" || t === "number" || t === "boolean") bits.push(k + "=" + v);
+      else if (t === "object" && typeof v.value === "string") bits.push(k + "~" + v.value);
+      else if (t === "object" && Array.isArray(v)) bits.push(k + "#" + v.length);
+    }
+    if (kind === "markdownContent") bits.push(String(part.content?.value ?? ""));
+  } catch { }
+  return idx + ":" + kind + ":" + id + ":" + ocVisHash(bits.join("\u0001"));
+}
+// 只在真正空闲时校验（不设超时，滚动期间不插队），按剩余空闲时间分批，读不完的留到下一个空闲期。
+function ocVisIdle(win, fn) {
+  if (typeof win?.requestIdleCallback === "function") win.requestIdleCallback(fn);
+  else setTimeout(() => fn(void 0), 200);
+}
+// 在读可见性之前调用：命中的节点直接写入本代缓存；返回 { keys, hits } 供读完后回填 / 空闲校验。
+function ocVisPrimeFromPartCache(element, content2, templateData, allTopNodes, findRootInValue) {
+  if (!element?.isComplete) return void 0;
+  const rid = String(element.model?.id || element.id || "");
+  if (!rid) return void 0;
+  const sigByRoot = /* @__PURE__ */ new Map();
+  for (let idx = 0; idx < content2.length; idx++) {
+    const domNode = templateData.renderedParts?.[idx]?.domNode;
+    if (!domNode) continue;
+    const root = findRootInValue(domNode);
+    if (!root) continue;
+    let arr = sigByRoot.get(root);
+    if (!arr) sigByRoot.set(root, arr = []);
+    arr.push(ocVisPartSig(content2[idx], idx));
+  }
+  const keys = /* @__PURE__ */ new Map();
+  const hits = [];
+  for (let k = 0; k < allTopNodes.length; k++) {
+    const node = allTopNodes[k];
+    const arr = sigByRoot.get(node);
+    let key;
+    if (arr) key = rid + "|" + arr.join("|");
+    else if (node.nodeType === 1) {
+      // 对不上部件的节点（如重渲染后换了 DOM 的正文）：按 位置 + 标签 / 类名 / 子元素数 / 文本 hash 作键。
+      const text = String(node.textContent || "");
+      key = rid + "|u" + k + ":" + node.tagName + "." + String(node.className || "") + ":" + node.childElementCount + ":" + ocVisHash(text);
+    } else continue;
+    keys.set(node, key);
+    const v = OC_VIS_PART_CACHE.get(key);
+    if (v === void 0) continue;
+    ocInvisibleChronoCache.set(node, { g: ocInvisibleChronoGen, v });
+    hits.push([node, key, v]);
+  }
+  return { keys, hits };
+}
+function ocVisStorePartCache(primed) {
+  if (!primed) return;
+  for (const [node, key] of primed.keys) {
+    const hit = ocInvisibleChronoCache.get(node);
+    if (!hit || hit.g !== ocInvisibleChronoGen) continue;
+    OC_VIS_PART_CACHE.delete(key);
+    OC_VIS_PART_CACHE.set(key, hit.v);
+  }
+  while (OC_VIS_PART_CACHE.size > OC_VIS_PART_CACHE_MAX) OC_VIS_PART_CACHE.delete(OC_VIS_PART_CACHE.keys().next().value);
+}
+function ocVisRevalidateLater(primed, templateData, onChanged) {
+  if (!primed?.hits.length) return;
+  const now = Date.now();
+  const todo = primed.hits.filter(([, key]) => !(now - (OC_VIS_PART_CHECKED.get(key) || 0) < OC_VIS_PART_RECHECK_MS));
+  if (!todo.length) return;
+  for (const [, key] of todo) OC_VIS_PART_CHECKED.set(key, now);
+  if (OC_VIS_PART_CHECKED.size > OC_VIS_PART_CACHE_MAX) OC_VIS_PART_CHECKED.delete(OC_VIS_PART_CHECKED.keys().next().value);
+  const win = templateData.value?.ownerDocument?.defaultView;
+  let i = 0;
+  let changed = false;
+  const step = (deadline) => {
+    for (; i < todo.length; i++) {
+      if (deadline && deadline.timeRemaining() < 4 && !deadline.didTimeout) { ocVisIdle(win, step); return; }
+      const [node, key, v] = todo[i];
+      if (!node.isConnected) { OC_VIS_PART_CHECKED.delete(key); continue; }
+      const real = ocIsInvisibleChronoNodeNow(node);
+      if (real !== v) { OC_VIS_PART_CACHE.set(key, real); changed = true; }
+    }
+    if (changed) onChanged();
+  };
+  ocVisIdle(win, step);
+}
+
 function formatCompletedResponseDisclosureLabel(stepCount, elapsedMs) {
   const elapsed = formatChatResponseElapsedTime(elapsedMs);
   if (stepCount === 1) {
@@ -3881,7 +3987,16 @@ var ChatListItemRenderer = class extends Disposable {
     for (const n of allTopNodes) if (isHTMLElement(n)) n.classList.remove("oc-fold-narration");
     // allde-scroll-longtask-20261217：先在改 DOM 之前一次读完所有节点的可见性（只触发一次样式计算），后面的分组 / 包装只读缓存。
     ocInvisibleChronoGen++;
+    // allde-visibility-cache-20261217：已完成回复先用按部件缓存的结果，命中的节点不再读计算样式。
+    const ocVisPrimed = ocVisPrimeFromPartCache(element, content2, templateData, allTopNodes, findRootInValue);
     for (const n of allTopNodes) ocIsInvisibleChronoNode(n);
+    ocVisStorePartCache(ocVisPrimed);
+    ocVisRevalidateLater(ocVisPrimed, templateData, () => {
+      if (templateData.currentElement === element && templateData.renderedContent) {
+        this.updateCompletedResponseDisclosure(element, templateData.renderedContent, templateData, false);
+        this.fireItemHeightChange(templateData);
+      }
+    });
     if (OC_FOLD_NARRATION && element.isComplete) {
       const ocMdRoots = [];
       for (let idx = 0; idx < content.length; idx++) {
