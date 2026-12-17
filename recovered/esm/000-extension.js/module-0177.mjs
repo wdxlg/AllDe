@@ -298,6 +298,9 @@ content:
 ${boundAttachedReference(value)}`;
   }
   if (value instanceof vscode19.Uri) {
+    if (value.scheme === "file" && kind !== "directory" && /\.(?:png|jpe?g|webp|gif|bmp)$/i.test(value.path)) {
+      return `[Image file - path only]\nname: ${label}\npath: ${value.fsPath}`;
+    }
     return `[${referenceKind(row)}]
 name: ${label}
 path: ${referencePath(value)}`;
@@ -312,7 +315,7 @@ range: ${start.line + 1}:${start.character + 1}-${end.line + 1}:${end.character 
   }
   if (value && typeof value === "object") {
     const binaryValue = value;
-    if (binaryValue.isPasted === true && typeof binaryValue.mimeType === "string" && binaryValue.mimeType.startsWith("image/")) {
+    if (isAttachedImageData(row)) {
       return void 0;
     }
     const binaryReference = binaryValue.reference;
@@ -325,6 +328,11 @@ path: ${referencePath(binaryReference)}`;
   return void 0;
 }
 
+function isAttachedImageData(row) {
+  const binary = row?.value;
+  return (binary?.isPasted === true || row?.kind === "image") && binary?.mimeType?.startsWith?.("image/") && typeof binary.data === "function";
+}
+
 async function collectPastedImages(references) {
   if (!Array.isArray(references)) return [];
   const images = [];
@@ -334,7 +342,8 @@ async function collectPastedImages(references) {
     const value = row.value;
     if (!value || typeof value !== "object" || Array.isArray(value)) continue;
     const binary = value;
-    if (binary.isPasted !== true || typeof binary.mimeType !== "string" || !binary.mimeType.startsWith("image/") || typeof binary.data !== "function") continue;
+    // Explicit binary image attachments already contain bytes. Never read a path-only URI here.
+    if (!isAttachedImageData(row)) continue;
     const raw = await binary.data();
     const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
     if (bytes.byteLength === 0) continue;
@@ -4656,7 +4665,7 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
           else if (ctx.phase === "end") stream.progress(ctx.failed ? `\u6458\u8981\u6A21\u578B\u8C03\u7528\u5931\u8D25\uFF0C\u5DF2\u6539\u7528\u7B80\u8981\u6458\u8981\uFF1A\u7EA6 ${ctx.before} \u2192 ${ctx.after} tokens` : `\u5DF2\u538B\u7F29\u4E0A\u4E0B\u6587\uFF1A\u7EA6 ${ctx.before} \u2192 ${ctx.after} tokens`);
           else if (ctx.phase === "cleared") stream.progress(`\u5DF2\u6E05\u7406 ${ctx.cleared} \u6761\u8F83\u65E9\u7684\u5DE5\u5177\u7ED3\u679C\uFF1A\u7EA6 ${ctx.before} \u2192 ${ctx.after} tokens`);
           // AllDe context-compaction-dsh PART B: dsh 压力压缩的裁剪、仍超触发点、配置错误（每个模型只提示一次）
-          else if (ctx.phase === "pruned") stream.progress(`已裁剪 ${ctx.pruned} 条过长的工具结果：约 ${ctx.before} → ${ctx.after} tokens（触发点 ${ctx.threshold}）`);
+          else if (ctx.phase === "pruned") stream.progress(`已裁剪 ${ctx.pruned} 条过长的工具结果：约 ${ctx.before} → ${ctx.after} tokens${Number.isFinite(ctx.threshold) ? `（触发点 ${ctx.threshold}）` : ""}`);
           else if (ctx.phase === "over") stream.progress(`压缩后上下文仍高于触发点（约 ${ctx.after} / ${ctx.threshold} tokens），继续本步`);
           else if (ctx.phase === "config_error") stream.progress(`自动压缩已跳过（窗口与输出预留配置不满足 dsh 公式）：${String(ctx.error ?? "")}`);
           return;

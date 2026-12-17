@@ -4,6 +4,7 @@
 import { estimatedTokens, contextMessagesTokens, contextMessageTokens, contextHistoryItemTokens, contextTextOf, isContextImagePart, isDutyModelInput, WORKSPACE_INSTRUCTIONS_OPEN, ocStripTextToolCalls } from "./agent-context.mjs";
 import { applyPersistedContextEdits, tagHistoryUsers, ocTag } from "./agent-context-edit.mjs"; // ctxedit-20261210:import
 import { recognizeProvider } from "./provider-catalog.mjs";
+import { ocPruneOldToolOutputs, ocTokenOptSettings } from "./oc-token-opt.mjs";
 
 const OC_REPLY_FORMAT_GUIDE = [
   "<reply_formatting_capabilities>",
@@ -168,6 +169,40 @@ function isArenaHarkChat(input) {
   return recognizeProvider({ baseUrl: input.baseUrl, apiKey: input.apiKey, models: [model] }).isArena === true;
 }
 
+// 失败轮次的工具卡可能保留未截断的批量输出。投影只用于本次预算和发送，
+// 不改存档、检查点哈希、上下文编辑下标或工具调用与回执的配对。
+function historyForReplay(history, startIndex, budget, env) {
+  const settings = ocTokenOptSettings(env.input2);
+  if (!settings.staleDrop || env.input2.compactOnly) return history;
+  const replay = [];
+  let toolTokens = 0;
+  for (let i = startIndex; i < history.length; i++) {
+    if (!Array.isArray(history[i]?.replay)) continue;
+    for (const msg of history[i].replay) {
+      if (!msg || msg.__ocDropped) continue;
+      if (msg.role === "tool" && typeof msg.content === "string") toolTokens += estimatedTokens(msg.content);
+      replay.push(msg);
+    }
+  }
+  // 普通对话不改缓存前缀。只在历史工具输出本身过大时，按完整调用边界裁剪。
+  if (toolTokens < Math.min(48000, budget * 0.35) || toolTokens < settings.staleDropMinTokens) return history;
+  const copies = new Map();
+  const messages = replay.map((msg) => {
+    if (msg.role !== "tool") return msg;
+    const copy = { ...msg };
+    copies.set(msg, copy);
+    return copy;
+  });
+  const { count } = ocPruneOldToolOutputs(messages, {
+    keepRecentTools: env.contextSettings.keepToolResults, stepQuant: 1,
+    minTokens: settings.staleDropMinTokens, estimate: estimatedTokens
+  });
+  if (!count) return history;
+  return history.map((item, i) => i < startIndex || !Array.isArray(item?.replay) ? item : {
+    ...item, replay: item.replay.map((msg) => copies.get(msg) ?? msg)
+  });
+}
+
 function buildFreshTurnMessages(messages, env, deps) {
   const { input2, cs, contextSettings, deepSeek, contextWindow, maxOutputTokens, tools, toolDefinitionTokens, availableToolNames, editingInstructions, toolInstructions, calibrated, usableContextWindow, historyBudgetTokens, applyContextCheckpoint } = env;
   const { ALLDE_CHAT_BEHAVIOR_CONTRACT, userMessageContent, selectHistoryWithinTokenBudget, MAX_GENERIC_HISTORY_ITEMS, contextHistoryHash, summarizeEvictedHistory } = deps;
@@ -257,10 +292,11 @@ function buildFreshTurnMessages(messages, env, deps) {
     const fixedTokens = calibrated(contextMessagesTokens(messages) + toolDefinitionTokens + contextMessageTokens(currentUserMessage));
     // AllDe context-compaction-dsh PART B: 历史预算 = dsh 触发点（配置错误时 W−O），不再用 threshold 比例（未设置时为 undefined）
     const historyBudget = Math.max(0, historyBudgetTokens() - fixedTokens - 4096);
+    const replayHistory = historyForReplay(fullHistory, startIndex, historyBudget, env);
     let usedHistory = 0;
     let firstKept = fullHistory.length;
     for (let index = fullHistory.length - 1; index >= startIndex; index -= 1) {
-      const itemTokens = calibrated(contextHistoryItemTokens(fullHistory[index]));
+      const itemTokens = calibrated(contextHistoryItemTokens(replayHistory[index]));
       if (usedHistory + itemTokens > historyBudget) break;
       usedHistory += itemTokens;
       firstKept = index;
@@ -274,7 +310,7 @@ function buildFreshTurnMessages(messages, env, deps) {
       cs.pendingEvictedHistory.push(evicted);
     }
     for (let index = firstKept; index < fullHistory.length; index += 1) {
-      const item = fullHistory[index];
+      const item = replayHistory[index];
       if (!item?.content?.trim() && !item?.images?.length && !(Array.isArray(item?.replay) && item.replay.length)) continue;
       for (const historyMessage of historyItemMessages(item, env, userMessageContent)) {
         cs.contextHistoryIndex.set(historyMessage, index);

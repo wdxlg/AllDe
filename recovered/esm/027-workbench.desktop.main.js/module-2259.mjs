@@ -501,12 +501,21 @@ function ocCollectTurnEdits(element) {
     parts = element.response?.value ?? [];
   }
   const map = /* @__PURE__ */ new Map();
+  // 原生外部编辑给出真实 URI；旧工具卡可能把相对路径拼到了用户目录。
+  // 整个相对路径只匹配一个本轮外部编辑时才纠正，不能仅凭同名文件跨根合并。
+  const external = new Map();
+  for (const part of parts) {
+    if (part?.kind !== "textEditGroup" || !part.isExternalEdit) continue;
+    const uri = ocReviveUri(part.uri);
+    if (uri?.scheme === "file") external.set(ocUriKey(uri), uri);
+  }
+  const estimates = new Map();
   for (const part of parts) {
     if (part?.kind === "textEditGroup" && part.uri) {
       const u = ocReviveUri(part.uri);
       if (u) {
         const k = ocUriKey(u);
-        if (!map.has(k)) {
+        if (!estimates.has(k)) {
           let add = 0, rem = 0;
           for (const grp of Array.isArray(part.edits) ? part.edits : []) {
             for (const ed of Array.isArray(grp) ? grp : [grp]) {
@@ -517,7 +526,7 @@ function ocCollectTurnEdits(element) {
               }
             }
           }
-          map.set(k, { uri: u, added: add, removed: rem, isNew: false, deleted: false });
+          estimates.set(k, { uri: u, added: add, removed: rem, isNew: false, deleted: false });
         }
       }
       continue;
@@ -533,6 +542,13 @@ function ocCollectTurnEdits(element) {
       let uri5;
       if (item.resource) {
         uri5 = ocReviveUri(item.resource);
+      }
+      if (part.toolId === "apply_patch" && external.size && (!uri5 || (uri5.scheme === "file" && !external.has(ocUriKey(uri5))))) {
+        const rel = label3.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
+        if (rel.includes("/") && !/^(?:\/|[a-z]:|\.\.\/)/.test(rel)) {
+          const matches = [...external.keys()].filter((path) => path.endsWith("/" + rel));
+          if (matches.length === 1) uri5 = external.get(matches[0]);
+        }
       }
       if (!uri5 && (/^[a-z]:[\\/]/i.test(label3) || label3.startsWith("\\\\") || label3.startsWith("/"))) {
         uri5 = URI.file(label3);
@@ -550,6 +566,8 @@ function ocCollectTurnEdits(element) {
       }
     }
   }
+  // 补丁的 +/- 来自真实 diff，原生替换范围包含未改的上下文，只作缺省估算。
+  for (const [key, edit] of estimates) if (!map.has(key)) map.set(key, edit);
   return [...map.values()];
 }
 /** 本轮 present_files（AI 主动交付，工具卡 presentationKind = artifacts）交付了哪些文件。产物只认它。 */

@@ -379,13 +379,20 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
   };
   const geminiSchemasActive = () => geminiSchemas.on;
   const restoreToolArguments = (name, args) => geminiSchemas.on ? restoreGeminiArguments(toolByName(name)?.inputSchema, args) : args;
+  // Use the effective tool list, not the model name or a claim in an old transcript.
+  const enabled = (name) => availableToolNames.has(name) && (!input2.subagentToolPolicy || input2.subagentToolPolicy.full || input2.subagentToolPolicy.executable?.includes(name));
+  const localTools = ["list_directory", "find_files", "search_files", "read_files", "read_image", "apply_patch", "write_files", "run_command"].filter((name) => workspaceToolNames.has(name) && enabled(name));
   const editingInstructions = availableTools.length === 0 ? [
     "No workspace tools are available. Answer from general knowledge and provided context; never claim files or commands were checked."
-  ] : availableToolNames.has("apply_patch") ? [
+  ] : enabled("apply_patch") ? [
     "Edit files with apply_patch (read first, pass expected_versions, batch related edits in one patch, avoid shell edits like sed -i). Confirm destructive deletes/moves/rewrites before acting; re-read on stale hunks."
+  ] : enabled("write_files") ? [
+    "write_files is available for explicitly authorized writes; confirm before overwriting existing content."
   ] : [
-    "No file editing tool (apply_patch) is available in this request; do not claim files were modified."
+    "No local file editing tool is enabled for this request; do not claim files were modified."
   ];
+  if (localTools.length) editingInstructions.unshift(`Live AllDe host tools for this request: ${localTools.join(", ")}. Describe access from these tools and the latest folder scope, not previous replies or attachments. Tool availability is not unrestricted access: respect permissions and report actual denials. Do not perform a write to demonstrate access.`);
+  if (localTools.includes("read_image")) editingInstructions.push("For a screenshot attached as a file path only, inspect it with read_image within the allowed scope before drawing conclusions about its contents or saying it cannot be seen.");
   // AllDe: 工具说明精简版，保留关键契约并大幅降低固定系统提示 token 占用
   const describedToolNames = ["list_directory", "find_files", "search_files", "read_files", "get_diagnostics", "lsp"];
   const toolInstructions = (availableTools.length > 0 ? [

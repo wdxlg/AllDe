@@ -557,8 +557,6 @@ function moveResponseOutcomeToolsAfterFinalResponse(content) {
 }
 
 var ocResponseDisclosureOpenState = /* @__PURE__ */ new Map();
-// allde-chat-polish-20261215：回复完成后把夹在步骤之间的过程旁白一起折进步骤，「Completed N steps」不再切成好几段
-var OC_FOLD_NARRATION = true;
 
 function rememberOcDisclosureOpen(key, open) {
   if (!key) return;
@@ -732,12 +730,8 @@ function formatLiveResponseDisclosureLabel(stepCount, elapsedMs) {
 function getVisibleCompletedResponseItemCount(nodes) {
   let visibleItemCount = 0;
   for (const node of nodes) {
-    if (isHTMLElement(node) && (node.hidden || node.style.display === "none")) {
-      continue;
-    }
-    if (isHTMLElement(node) && node.classList.contains("oc-fold-narration")) {
-      continue;
-    }
+    // 复用本次布局的可见性结果；隐藏的原生工具副本、空进度占位不算第二步。
+    if (ocIsInvisibleChronoNode(node)) continue;
     if (isHTMLElement(node) && node.classList.contains("oc-thought-only")) {
       continue;
     }
@@ -3894,14 +3888,12 @@ var ChatListItemRenderer = class extends Disposable {
       this.removeCompletedResponseDisclosure(templateData);
       return;
     }
-    let finalResponseStartIndex;
     if (isComplete) {
       const responseContent = annotateSpecialMarkdownContent(element.response.value);
       const responseFinalStartIndex = getFinalResponseStartIndexAfterMovingResponseOutcomeTools(responseContent);
       if (responseFinalStartIndex !== void 0) {
         const candidateIdx = responseFinalStartIndex + 1;
         if (isFinalResponseRendered(content, candidateIdx)) {
-          finalResponseStartIndex = candidateIdx;
           const finalResponsePart = templateData.renderedParts?.[candidateIdx];
           if (finalResponsePart instanceof ChatMarkdownContentPart && !finalResponsePart.isRenderComplete) {
             templateData.completedResponseDisclosureDisposables.add(Event2.once(finalResponsePart.onDidFinishRendering)(() => {
@@ -3936,7 +3928,7 @@ var ChatListItemRenderer = class extends Disposable {
     for (let idx = 0; idx < content.length; idx++) {
       const part = content[idx];
       const isOutsideKind =
-        (isComplete && finalResponseStartIndex !== void 0 && idx >= finalResponseStartIndex) ||
+        isResponseOutcomeTool(part) ||
         part.kind === "questionCarousel" ||
         part.kind === "confirmation" ||
         part.kind === "elicitation" ||
@@ -3982,13 +3974,11 @@ var ChatListItemRenderer = class extends Disposable {
         outsideRoots.add(node);
       }
     }
-    // allde-chat-polish-20261215：回复完成后，最后一段正文之前、夹在步骤之间的过程旁白（markdown）一起折进步骤，
-    // 只留一行「Completed N steps」；最后一段正文（结论）和反问/确认/产物/改动等仍外露。
-    for (const n of allTopNodes) if (isHTMLElement(n)) n.classList.remove("oc-fold-narration");
+    // 正文始终是步骤分界。后续工具（包括补交任务卡）不能把先前的回答变成过程消息。
     // allde-scroll-longtask-20261217：先在改 DOM 之前一次读完所有节点的可见性（只触发一次样式计算），后面的分组 / 包装只读缓存。
     ocInvisibleChronoGen++;
     // allde-visibility-cache-20261217：已完成回复先用按部件缓存的结果，命中的节点不再读计算样式。
-    const ocVisPrimed = ocVisPrimeFromPartCache(element, content2, templateData, allTopNodes, findRootInValue);
+    const ocVisPrimed = ocVisPrimeFromPartCache(element, content, templateData, allTopNodes, findRootInValue);
     for (const n of allTopNodes) ocIsInvisibleChronoNode(n);
     ocVisStorePartCache(ocVisPrimed);
     ocVisRevalidateLater(ocVisPrimed, templateData, () => {
@@ -3997,34 +3987,9 @@ var ChatListItemRenderer = class extends Disposable {
         this.fireItemHeightChange(templateData);
       }
     });
-    if (OC_FOLD_NARRATION && element.isComplete) {
-      const ocMdRoots = [];
-      for (let idx = 0; idx < content.length; idx++) {
-        const part = content[idx];
-        if (part.kind !== "markdownContent" || !String(part.content?.value || "").trim()) continue;
-        const domNode = templateData.renderedParts?.[idx]?.domNode;
-        const root = domNode ? findRootInValue(domNode) : void 0;
-        if (root && !ocMdRoots.includes(root)) ocMdRoots.push(root);
-      }
-      const ocLastMd = ocMdRoots[ocMdRoots.length - 1];
-      let ocLastStepIdx = -1;
-      for (let k = 0; k < allTopNodes.length; k++) {
-        const n = allTopNodes[k];
-        if (!outsideRoots.has(n) && !ocIsInvisibleChronoNode(n)) ocLastStepIdx = k;
-      }
-      for (const root of ocMdRoots) {
-        // 只要后面还有 step 就不是结论（报错中断时最后一段说明也收进去）；位于最后一个 step 之后的才留在外面
-        if (!isHTMLElement(root)) continue;
-        const k = allTopNodes.indexOf(root);
-        if (k < 0 || k > ocLastStepIdx) continue;
-        if (root.querySelector?.(".chat-question-carousel-container, .oc-qa-receipt, .chat-confirmation-widget")) continue;
-        outsideRoots.delete(root);
-        root.classList.add("oc-fold-narration");
-      }
-    }
     const layout = allTopNodes.map((node) => {
-      const tool = node.classList?.contains("allde-chat-card-tool") ? node.querySelector(":scope > details.allde-chat-activity") : null;
-      const group = tool && !tool.classList.contains("state-running") && !tool.classList.contains("state-error") && !node.querySelector(".oc-activity-inline-visual")
+      const tool = ocBatchActivity(node);
+      const group = tool && !tool.open && !tool.classList.contains("state-running") && !tool.classList.contains("state-error")
         ? (tool.classList.contains("kind-terminal") ? "terminal" : (tool.classList.contains("kind-files") || tool.classList.contains("kind-search") || tool.classList.contains("kind-lsp") || tool.classList.contains("kind-diagnostics")) ? "explore" : "") : "";
       return { node, outside: outsideRoots.has(node), group, error: !!tool?.classList.contains("state-error"), inv: outsideRoots.has(node) && ocIsInvisibleChronoNode(node) };
     });
@@ -5774,6 +5739,11 @@ function findLastMeaningfulPart(parts) {
 }
 
 var ocToolBatchGroupOpenState = /* @__PURE__ */ new Map();
+// 终端卡多一层进度容器；只合并无可见进度、预览和确认控件的卡片。
+function ocBatchActivity(node) {
+  if (!node.classList?.contains("allde-chat-card-tool") || node.querySelector(".oc-activity-inline-visual, .oc-progress-inline-host.has-progress, .chat-confirmation-widget")) return null;
+  return node.querySelector(":scope > details.allde-chat-activity, :scope > .allde-chat-activity-wrap > details.allde-chat-activity");
+}
 function ocEnsureToolBatchStyle(doc) {
   if (!doc || doc.getElementById("oc-tool-batch-group-style")) return;
   const st = doc.createElement("style");
@@ -5806,11 +5776,9 @@ function ocGroupConsecutiveToolNodes(existingDisclosure, stateKey) {
   const doc = existingDisclosure.ownerDocument;
   ocEnsureToolBatchStyle(doc);
   ocUnwrapToolBatchGroups(existingDisclosure);
-  const children = Array.from(existingDisclosure.children).filter((el) => el.tagName !== "SUMMARY");
+  const children = Array.from(existingDisclosure.children).filter((el) => el.tagName !== "SUMMARY" && !el.matches(".allde-chat-native-tool:not(.has-confirmation)"));
   const classify = (el) => {
-    if (!el || !el.classList?.contains("allde-chat-card-tool")) return "";
-    if (el.querySelector(".oc-activity-inline-visual")) return "";
-    const det = el.querySelector(":scope > details.allde-chat-activity");
+    const det = ocBatchActivity(el);
     // antigravity-parity-20261217: Never hide running, user-opened, or failed (state-error) cards inside a collapsed stage batch.
     if (!det || det.open || det.classList.contains("state-running") || det.classList.contains("state-error")) return "";
     if (det.classList.contains("kind-terminal")) return "terminal";
@@ -5820,7 +5788,7 @@ function ocGroupConsecutiveToolNodes(existingDisclosure, stateKey) {
   const exploreSummary = (batchNodes) => {
     let nFiles = 0, nSearch = 0, nLsp = 0, nDiag = 0;
     for (const n of batchNodes) {
-      const d = n.querySelector(":scope > details.allde-chat-activity");
+      const d = ocBatchActivity(n);
       if (!d) continue;
       if (d.classList.contains("kind-search")) nSearch++;
       else if (d.classList.contains("kind-lsp")) nLsp++;

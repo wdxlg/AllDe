@@ -2080,7 +2080,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
             const rolling = ocPruneOldToolOutputs(messages, { keepRecentTools: rollingKeep, stepQuant: 16, minChars: 1600, minTokens: 24000, estimate: estimatedTokens });
             if (rolling.count > 0) {
               cs.measuredContext = void 0;
-              emitTrace({ type: "context_compaction", step, data: { phase: "pruned", reason: "rolling_tool_prune", pruned: rolling.count, freed: rolling.freed, before: rollingBefore, after: currentContextTokens(), window: managedContextWindow } });
+              emitTrace({ type: "context_compaction", step, data: { phase: "pruned", reason: "rolling_tool_prune", threshold: rollingGate, pruned: rolling.count, freed: rolling.freed, before: rollingBefore, after: currentContextTokens(), window: managedContextWindow } });
             }
           }
         }
