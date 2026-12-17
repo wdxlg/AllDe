@@ -42,8 +42,10 @@ const CHIP_CSS = `
 .allde-quota-chip .aq-seg.ok,.allde-quota-details .aq-seg.ok{fill:var(--vscode-charts-green,#3fb950)}
 .allde-quota-chip .aq-seg.warn,.allde-quota-details .aq-seg.warn{fill:var(--vscode-editorWarning-foreground,#cca700)}
 .allde-quota-chip .aq-seg.err,.allde-quota-details .aq-seg.err{fill:var(--vscode-errorForeground,#f85149)}
-.monaco-hover.workbench-hover.allde-quota-menu{background:var(--vscode-menu-background,var(--vscode-editorWidget-background))!important;color:var(--vscode-menu-foreground,var(--vscode-foreground));border:1px solid var(--vscode-contrastBorder,var(--vscode-menu-border,color-mix(in srgb,var(--vscode-foreground) 12%,transparent)))!important;border-radius:9px!important;box-shadow:var(--vscode-shadow-lg,0 6px 18px var(--vscode-widget-shadow))!important;overflow:hidden}
+.monaco-hover.workbench-hover.allde-quota-menu{background:var(--vscode-menu-background,var(--vscode-editorWidget-background))!important;color:var(--vscode-menu-foreground,var(--vscode-foreground));border:1px solid var(--vscode-menu-border,var(--vscode-editorWidget-border,color-mix(in srgb,var(--vscode-foreground) 12%,transparent)))!important;outline:none!important;border-radius:9px!important;box-shadow:var(--vscode-shadow-lg,0 6px 18px var(--vscode-widget-shadow))!important;overflow:hidden}
 .monaco-hover.allde-quota-menu .hover-row .hover-contents{padding:0!important}
+/* AllDe quota-popup-style-20261217: 与其他下拉弹层一致——弹层获得焦点（trapFocus）时不画工作台的蓝色焦点框，边框用菜单边框色 */
+.monaco-workbench .monaco-hover.allde-quota-menu:focus,.monaco-workbench .monaco-hover.allde-quota-menu:focus-within,.monaco-workbench .monaco-hover.allde-quota-menu:focus-visible{outline:none!important}
 .allde-quota-details{display:flex;flex-direction:column;box-sizing:border-box;width:min(332px,calc(100vw - 32px));max-width:100%;padding:5px;font:13px/1.45 var(--vscode-font-family,inherit);color:var(--vscode-menu-foreground,var(--vscode-foreground));white-space:normal}
 .allde-quota-details .aqd-top{display:flex;align-items:center;gap:3px;padding:2px 3px 5px 8px}
 .allde-quota-details .aqd-title{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:600}
@@ -272,7 +274,17 @@ export class AllDeQuotaChip {
       const d = this.hoverService.setupDelayedHover(root, () => ({ ...this._hoverOptions, content: this._buildDetails() ?? "" }));
       if (d && typeof d.dispose === "function") this._cleanups.push(() => d.dispose());
     }
-    const onClick = (e) => { e.stopPropagation(); this.showDetails(); };
+    // AllDe quota-toggle-20261217: 弹层打开时再点按钮直接收起（与其他下拉一致）。悬停弹层在按下时就被外部点击关掉了，
+    // 所以在按下（捕获阶段，早于弹层的外部关闭）记下「按下时是否开着」，松手的 click 据此收起而不是重新打开。
+    let openAtDown = false;
+    const onDown = (e) => { openAtDown = !!this._detailsEl?.isConnected; };
+    root.addEventListener("pointerdown", onDown, true);
+    this._cleanups.push(() => root.removeEventListener("pointerdown", onDown, true));
+    const onClick = (e) => {
+      e.stopPropagation();
+      if (openAtDown) { openAtDown = false; try { this.hoverService?.hideHover?.(true); } catch {} return; }
+      this.showDetails();
+    };
     const onKey = (e) => {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); this.showDetails(); }
     };

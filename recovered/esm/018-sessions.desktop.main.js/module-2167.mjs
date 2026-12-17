@@ -241,7 +241,8 @@ var ModelPickerWidget = class extends Disposable {
     this._updateBadge();
     this._renderLabel();
     this._registerButtonAction(this._nameButton, () => this.show());
-    this._registerButtonAction(this._configButton, () => this._configuration.show(this._configButton));
+    // AllDe effort-click-20261217: 「思考强度」改为 click 打开（与权限 / 人设等 actionWidget 下拉一致）；按下即打开时松手那一下会把下拉关掉，只能按住选
+    this._registerButtonAction(this._configButton, () => this._configuration.show(this._configButton), true);
     this._register(getBaseLayerHoverDelegate().setupManagedHover(
       getDefaultHoverDelegate("mouse"),
       this._configButton,
@@ -251,8 +252,20 @@ var ModelPickerWidget = class extends Disposable {
   /**
    * Registers mouse-down and Enter/Space key handlers on a button element.
    */
-  _registerButtonAction(element, action) {
+  _registerButtonAction(element, action, openOnClick = false) {
+    if (openOnClick) {
+      this._register(addDisposableListener(element, EventType.CLICK, (e4) => {
+        if (e4.button !== 0) {
+          return;
+        }
+        EventHelper.stop(e4, true);
+        action();
+      }));
+    }
     this._register(addDisposableGenericMouseDownListener(element, (e4) => {
+      if (openOnClick) {
+        return;
+      }
       if (e4.button !== 0) {
         return;
       }
