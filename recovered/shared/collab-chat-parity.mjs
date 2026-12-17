@@ -1542,9 +1542,25 @@ export function normalizeCollabSubagentOptions(raw) {
   };
 }
 
+// subagent-window-20261218: 「子代理」窗口里已启用的子代理 / 模型工具，与原生对话一样交给 agent-host（模型解析不了的条目走默认路线）
+async function buildEngineSubagentProfiles(engine) {
+  let list = [];
+  try { list = await vscode.commands.executeCommand('allde.subagentProfiles.list', true); } catch {}
+  if (!Array.isArray(list) || !list.length) return {};
+  const out = [];
+  for (const p of list.slice(0, 64)) {
+    if (!p || typeof p.name !== 'string' || !p.name) continue;
+    let runtime;
+    if (p.model && typeof p.model === 'object') { try { runtime = await engine.resolveModel(p.model); } catch {} }
+    out.push({ name: p.name, description: String(p.description || ''), kind: p.kind === 'tool' ? 'tool' : 'agent', toolKind: String(p.toolKind || 'general'), systemPrompt: String(p.systemPrompt || ''), toolsMode: String(p.toolsMode || 'inherit'), tools: Array.isArray(p.tools) ? p.tools : [], canCall: Array.isArray(p.canCall) ? p.canCall : [], maxActive: Number(p.maxActive) || 0, timeoutSec: Number(p.timeoutSec) || 300, reasoningEffort: String(p.reasoningEffort || ''), ...(runtime ? { runtime } : {}) });
+  }
+  return out.length ? { subagentProfiles: out } : {};
+}
+
 export async function buildEngineSubagentParams(engine, rawOpts, parentModelRef) {
   const opts = normalizeCollabSubagentOptions(rawOpts);
-  if (!opts.enabled) return { subagents: false };
+  const profileParams = await buildEngineSubagentProfiles(engine);
+  if (!opts.enabled) return { subagents: false, ...profileParams };
   let subagentModel;
   if (opts.model && (opts.model.vendor !== parentModelRef?.vendor || opts.model.id !== parentModelRef?.id)) {
     try {
@@ -1562,6 +1578,7 @@ export async function buildEngineSubagentParams(engine, rawOpts, parentModelRef)
     }
   }
   return {
+    ...profileParams,
     ...(opts.maxDepth !== 1 ? { subagentMaxDepth: opts.maxDepth } : {}),
     ...(opts.maxActive ? { subagentMaxActive: opts.maxActive } : {}),
     ...(subagentModel ? { subagentModel } : {}),
@@ -2242,7 +2259,7 @@ export async function runCollabMemberTurn({
                 const subId = String(d.id || d.agentId || d.name || 'sub');
                 let card = traceItems.find(x => x.k === 'subagent' && x.id === subId);
                 if (!card) {
-                  card = { k: 'subagent', id: subId, name: String(d.name || d.description || '子智能体'), status: 'running', start: Date.now(), output: '' };
+                  card = { k: 'subagent', id: subId, name: String(d.name || d.description || '子代理'), status: 'running', start: Date.now(), output: '' };
                   traceItems.push(card);
                 }
                 if (d.description) card.description = String(d.description);

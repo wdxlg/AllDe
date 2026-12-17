@@ -1,5 +1,5 @@
 // split-0029-step04: 从 runOpenAICompatibleAgent 拆出的工具目录：列出工作区 / 外部工具，按 allowedTools 过滤、裁到 API 上限、
-// 按需加入子智能体工具（dsh-subagents）、按名字排序，生成 Chat Completions / Codex Responses / Anthropic 三种工具定义和工具相关的系统提示。
+// 按需加入子代理工具（dsh-subagents）、按名字排序，生成 Chat Completions / Codex Responses / Anthropic 三种工具定义和工具相关的系统提示。
 // module-0029 原样 re-export 这里的常量，对外接口不变。
 
 import { geminiToolSchema, isGeminiStyleTarget, restoreGeminiArguments } from "./gemini-schema.mjs";
@@ -33,7 +33,7 @@ var OC_TOOL_GROUPS = [
   { id: "tasks", label: "Task card & progress 任务卡/进度", test: /^(?:set_todos|update_plan|report_progress|progress_widget|bridge_(?:create|update|claim|checkpoint|resume|review|integrate)_task|bridge_read_task_result|bridge_get_execution)$/, keywords: ["task", "todo", "plan", "progress", "任务", "任务卡", "进度", "计划", "待办"] },
   { id: "memory", label: "Memory & handoff 记忆/交接", test: /^(?:handoff|bridge_memory_\w+|bridge_search_sessions)$/, keywords: ["memory", "remember", "recall", "handoff", "note", "history", "session", "记忆", "记住", "回忆", "交接", "笔记", "历史"], intent: /记住|记下来|记忆|回忆|上次(?:说|做|聊)|之前(?:说|做|聊)过|交接|remember (?:this|that)|\brecall\b/i },
   { id: "ask", label: "Ask the user 向用户提问", test: /^(?:ask_user|bridge_ask_user|vscode_askQuestions)$/, keywords: ["ask", "question", "confirm", "choice", "提问", "询问", "确认", "选项"] },
-  { id: "subagents", label: "Subagents 子智能体", test: /^(?:subagent|subagent_fork|send_message|list_agents|wait_agent|interrupt_agent|list_subagent_models)$/, keywords: ["subagent", "agent", "parallel", "fork", "子智能体", "子代理", "并行"], intent: /子智能体|子代理|\bsubagents?\b/i },
+  { id: "subagents", label: "Subagents 子代理", test: /^(?:subagent|subagent_fork|send_message|list_agents|wait_agent|interrupt_agent|list_subagent_models)$/, keywords: ["subagent", "agent", "parallel", "fork", "子代理", "子代理", "并行"], intent: /子代理|子代理|\bsubagents?\b/i },
   { id: "collab", label: "Collaboration, team & messages 协作/团队/消息", test: /^bridge_(?:\w*collaboration|\w*team|\w*employees?|send_message|list_messages|wait_messages|ack_message|delegate_task|read_artifact)$/, keywords: ["collaboration", "team", "employee", "member", "message", "delegate", "协作", "团队", "员工", "成员", "消息", "委派"], intent: /协作|团队|员工|委派|分派给|collaborat/i },
   { id: "rules", label: "Rules & tool gates 规则/权限", test: /^bridge_(?:get_effective_rules|acknowledge_rules|get_tool_gates)$/, keywords: ["rule", "rules", "gate", "permission", "规则", "权限"] },
   { id: "work", label: "Work items 工作项", test: /^work_\w+$/, keywords: ["work", "item", "issue", "ticket", "工作项", "工单"], intent: /工作项|工单/ },
@@ -119,10 +119,10 @@ function toolSearchDefinition(deferredTools) {
   };
 }
 
-// dsh-subagents: 子智能体工具与 DeepSeek Harness（packages/subagent/tool-subagent、tool-subagent-control）一致：
-// subagent / subagent_fork 启动后立即返回名字，子智能体独立运行，结束时运行时自动把完成通知（含最终回答）送回；
-// send_message 引导运行中的或继续已结束的子智能体，list_agents 列出子智能体树，wait_agent 等待消息，interrupt_agent 中断；
-// 「允许 Agent 为子智能体选择模型」开启时多出 provider/model/reasoning_effort 参数和 list_subagent_models。
+// dsh-subagents: 子代理工具与 DeepSeek Harness（packages/subagent/tool-subagent、tool-subagent-control）一致：
+// subagent / subagent_fork 启动后立即返回名字，子代理独立运行，结束时运行时自动把完成通知（含最终回答）送回；
+// send_message 引导运行中的或继续已结束的子代理，list_agents 列出子代理树，wait_agent 等待消息，interrupt_agent 中断；
+// 「允许 Agent 为子代理选择模型」开启时多出 provider/model/reasoning_effort 参数和 list_subagent_models。
 var SUBAGENT_TOOL_NAME = "subagent";
 var SUBAGENT_FORK_TOOL_NAME = "subagent_fork";
 var SEND_MESSAGE_TOOL_NAME = "send_message";
@@ -212,14 +212,46 @@ var LIST_SUBAGENT_MODELS_TOOL = {
     }
   }
 };
-// dsh 默认 maxDepth=1（只有主 Agent 能创建子智能体）；对话「子智能体」选项可改
+// dsh 默认 maxDepth=1（只有主 Agent 能创建子代理）；对话「子代理」选项可改
 function subagentMaxDepthOf(input2) {
   return Number.isSafeInteger(input2.subagentMaxDepth) && input2.subagentMaxDepth >= 0 ? input2.subagentMaxDepth : 1;
 }
 function subagentModelChoicesOf(input2) {
   return Array.isArray(input2.subagentModelChoices) ? input2.subagentModelChoices.filter((choice) => choice && typeof choice.provider === "string" && typeof choice.model === "string") : [];
 }
-// 本 agent 能拿到哪些子智能体工具：能创建（深度未到上限）时全套；作为子智能体但已到深度上限时只有 send_message / list_agents / wait_agent（可以给 lead 发消息）
+// subagent-window-20261218: 子代理窗口里配置的条目（module-0014 parseSubagentProfiles）
+function subagentProfilesOf(input2, kind) {
+  return Array.isArray(input2.subagentProfiles) ? input2.subagentProfiles.filter((p) => p && p.kind === kind && typeof p.name === "string") : [];
+}
+// 这个 agent 可以派出的已配置子代理：主代理看到全部；按某个配置启动的子代理只看到它「可以调用的其他子代理」
+function callableAgentProfilesOf(input2) {
+  const all = subagentProfilesOf(input2, "agent");
+  if (!Array.isArray(input2.subagentProfileScope)) return all;
+  const scope = new Set(input2.subagentProfileScope);
+  return all.filter((p) => scope.has(p.name));
+}
+function subagentProfileParam(profiles) {
+  return { agent: { type: "string", enum: profiles.map((p) => p.name), description: `Optional configured subagent to run (uses its configured model, reasoning effort, role prompt and tool set). Omit for a general-purpose subagent. Available: ${profiles.map((p) => `${p.name} — ${String(p.description || "").replace(/\s+/g, " ").slice(0, 240)}`).join("; ")}` } };
+}
+// 模型工具（kind=tool）：注册成主模型可直接调用的工具，名字 / 描述就是配置里的
+var SUBAGENT_PROFILE_TOOL_HINT = { image: " Returns the path(s) of the generated image file(s).", search: " Returns the search result as text.", vision: " Pass the image file path(s) to look at in `images`.", general: "" };
+function profileToolDefinitions(input2) {
+  return subagentProfilesOf(input2, "tool").map((p) => ({
+    name: p.name,
+    description: `${String(p.description || "").trim()}${SUBAGENT_PROFILE_TOOL_HINT[p.toolKind] ?? ""}`.slice(0, 4e3),
+    alwaysLoad: true,
+    ocProfileTool: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        prompt: { type: "string", description: p.toolKind === "image" ? "What to draw: a complete, self-contained image description." : p.toolKind === "search" ? "What to search for and what the answer should contain." : "The complete, self-contained request for this tool." },
+        ...p.toolKind === "vision" || p.toolKind === "image" ? { images: { type: "array", items: { type: "string" }, description: p.toolKind === "vision" ? "Absolute or workspace-relative paths of the images to look at." : "Optional reference image paths." } } : {}
+      },
+      required: ["prompt"]
+    }
+  }));
+}
+// 本 agent 能拿到哪些子代理工具：能创建（深度未到上限）时全套；作为子代理但已到深度上限时只有 send_message / list_agents / wait_agent（可以给 lead 发消息）
 function subagentToolsFor(input2) {
   if (input2.subagents === false) return [];
   const depth = input2.subagentDepth ?? 0;
@@ -227,6 +259,8 @@ function subagentToolsFor(input2) {
   const out = [];
   if (canSpawn) {
     const choices = subagentModelChoicesOf(input2);
+    const profiles = callableAgentProfilesOf(input2);
+    const withProfiles = (tool) => profiles.length ? { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, ...subagentProfileParam(profiles) } } } : tool;
     if (choices.length) {
       const defaultRoute = input2.subagentModel ? `${input2.subagentModel.label || input2.subagentModel.model} (the model the user chose for subagents)` : "the parent agent's model";
       const routeParams = {
@@ -234,11 +268,11 @@ function subagentToolsFor(input2) {
         model: { type: "string", description: "Model id within that provider; requires `provider`." },
         reasoning_effort: { type: "string", description: "Reasoning effort id; requires `provider` and `model`. Omit to use that model's default effort." }
       };
-      out.push({ ...SUBAGENT_TOOL, inputSchema: { ...SUBAGENT_TOOL.inputSchema, properties: { ...SUBAGENT_TOOL.inputSchema.properties, ...routeParams } } });
-      out.push({ ...SUBAGENT_FORK_TOOL, inputSchema: { ...SUBAGENT_FORK_TOOL.inputSchema, properties: { ...SUBAGENT_FORK_TOOL.inputSchema.properties, ...routeParams } } });
+      out.push(withProfiles({ ...SUBAGENT_TOOL, inputSchema: { ...SUBAGENT_TOOL.inputSchema, properties: { ...SUBAGENT_TOOL.inputSchema.properties, ...routeParams } } }));
+      out.push(withProfiles({ ...SUBAGENT_FORK_TOOL, inputSchema: { ...SUBAGENT_FORK_TOOL.inputSchema, properties: { ...SUBAGENT_FORK_TOOL.inputSchema.properties, ...routeParams } } }));
       out.push(LIST_SUBAGENT_MODELS_TOOL);
     } else {
-      out.push(SUBAGENT_TOOL, SUBAGENT_FORK_TOOL);
+      out.push(withProfiles(SUBAGENT_TOOL), withProfiles(SUBAGENT_FORK_TOOL));
     }
     out.push(INTERRUPT_AGENT_TOOL);
   }
@@ -276,9 +310,11 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
     const dropped = availableTools.splice(MAX_API_TOOLS);
     console.error(`[agent-host] tools trimmed to ${MAX_API_TOOLS}; dropped ${dropped.length}: ${dropped.map((tool) => tool.name).join(",")}`);
   }
-  // dsh-subagents: 子智能体工具（有工作区工具时才提供，与原来一致）
-  if (availableTools.some((tool) => tool.name === "read_files")) for (const tool of subagentToolsFor(input2)) if (!availableTools.some((item) => item.name === tool.name)) availableTools.push(tool);
-  // ctxedit-20261210:tool 「上下文编辑」开关打开时，主对话（不含子智能体、值守模型、手动压缩）多一个 edit_context
+  // dsh-subagents: 子代理工具（有工作区工具时才提供，与原来一致）
+  if (availableTools.some((tool) => tool.name === "read_files") || Array.isArray(input2.subagentProfileScope) && input2.subagentProfileScope.length) for (const tool of subagentToolsFor(input2)) if (!availableTools.some((item) => item.name === tool.name)) availableTools.push(tool);
+  // subagent-window-20261218: 模型工具（子代理窗口里 kind=tool 的条目）；作为模型工具运行时（subagentProfileToolRun）不再套娃
+  if (!input2.subagentProfileToolRun && !input2.compactOnly && input2.dutyModel !== true) for (const tool of profileToolDefinitions(input2)) if (!availableTools.some((item) => item.name === tool.name)) availableTools.push(tool);
+  // ctxedit-20261210:tool 「上下文编辑」开关打开时，主对话（不含子代理、值守模型、手动压缩）多一个 edit_context
   if (input2.contextEditing === true && !input2.subagentToolPolicy && !input2.subagentNode && !input2.compactOnly && input2.dutyModel !== true && !availableTools.some((item) => item.name === CONTEXT_EDIT_TOOL_NAME)) availableTools.push(contextEditToolDefinition());
   // prompt-cache-step02: 工具按名字排序，MCP 列表顺序变化不再让请求前缀（工具定义）失效
   availableTools.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
@@ -358,6 +394,11 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
   // antigravity-parity-20261217: Gated read-only subagent research guidance — ONLY when subagents are enabled at root agent.
   if (input2.subagents !== false && !input2.subagentNode && !input2.subagentToolPolicy && !input2.compactOnly && availableToolNames.has(SUBAGENT_TOOL_NAME)) {
     toolInstructions.push("Subagent research: for broad read-only exploration (5+ files, large logs, or cross-module tracing) that would bloat main context, delegate to subagent (state read-only scope and ask for a concise file:line summary); handle quick 1-3 step lookups directly.");
+  }
+  // subagent-window-20261218: 已配置的子代理（subagent 工具 agent 参数）写进系统提示，避免工具描述被精简后看不到它们各自擅长什么
+  if (availableToolNames.has(SUBAGENT_TOOL_NAME)) {
+    const ocProfiles = callableAgentProfilesOf(input2);
+    if (ocProfiles.length) toolInstructions.push(`Configured subagents (pass agent=<name> to subagent / subagent_fork to use one; each runs with its own configured model, role prompt and tools):\n${ocProfiles.map((p) => `- ${p.name}: ${String(p.description || "").replace(/\s+/g, " ").trim().slice(0, 600)}`).join("\n")}`);
   }
   // cache-all-20261214: Compact single-line-per-group <tool_map> (~400 tokens vs ~5200 tokens before).
   const ocPolicy = input2.subagentToolPolicy;
@@ -456,4 +497,4 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
   return { externalToolNames, availableTools, availableToolNames, advertisedTools, deferredTools, loadDeferredTools, searchDeferredTools, tools, codexTools, anthropicTools, editingInstructions, toolInstructions, enableGeminiSchemas, geminiSchemasActive, restoreToolArguments, applyToolIntent };
 }
 
-export { OC_TOOL_GROUPS, ocToolGroupOf, ocToolGist, DEFER_TOOLS_MIN, TOOL_SEARCH_TOOL_NAME, CORE_TOOL_NAMES, MAX_API_TOOLS, SUBAGENT_TOOL_NAME, SUBAGENT_FORK_TOOL_NAME, SEND_MESSAGE_TOOL_NAME, LIST_AGENTS_TOOL_NAME, WAIT_AGENT_TOOL_NAME, INTERRUPT_AGENT_TOOL_NAME, LIST_SUBAGENT_MODELS_TOOL_NAME, SUBAGENT_TOOL_NAMES, SUBAGENT_READ_TOOLS, SUBAGENT_INSTRUCTIONS, SUBAGENT_TOOL, SUBAGENT_FORK_TOOL, subagentMaxDepthOf, subagentModelChoicesOf, buildAgentToolCatalog };
+export { OC_TOOL_GROUPS, ocToolGroupOf, ocToolGist, DEFER_TOOLS_MIN, TOOL_SEARCH_TOOL_NAME, CORE_TOOL_NAMES, MAX_API_TOOLS, SUBAGENT_TOOL_NAME, SUBAGENT_FORK_TOOL_NAME, SEND_MESSAGE_TOOL_NAME, LIST_AGENTS_TOOL_NAME, WAIT_AGENT_TOOL_NAME, INTERRUPT_AGENT_TOOL_NAME, LIST_SUBAGENT_MODELS_TOOL_NAME, SUBAGENT_TOOL_NAMES, subagentProfilesOf, callableAgentProfilesOf, profileToolDefinitions, SUBAGENT_READ_TOOLS, SUBAGENT_INSTRUCTIONS, SUBAGENT_TOOL, SUBAGENT_FORK_TOOL, subagentMaxDepthOf, subagentModelChoicesOf, buildAgentToolCatalog };

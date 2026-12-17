@@ -26,7 +26,10 @@ import { IContextMenuService } from "./module-0488.mjs";
 import { IStorageService } from "./module-0512.mjs";
 import { IQuickInputService } from "./module-0536.mjs";
 import { Separator, SubmenuAction, toAction } from "./module-0082.mjs";
-import { $, EventHelper, EventType, addDisposableListener, append } from "./module-0075.mjs";
+import { $, EventHelper, EventType, addDisposableListener, append, getActiveWindow as ocGetActiveWindow } from "./module-0075.mjs";
+import { ModelPickerWidget as OcModelPickerWidget } from "./module-2192.mjs"; // AllDe model-picker-unify-20261218
+import { ILanguageModelsService as OcLanguageModelsService } from "./module-0967.mjs";
+import { observableValue as ocObservableValue } from "./module-0048.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 
 
@@ -341,6 +344,28 @@ var ConfigureProvidersAction = class _ConfigureProvidersAction extends Action2 {
     return accessor.get(OcCommandService).executeCommand("allde.manageProviders");
   }
 };
+// AllDe subagent-window-20261218: 齿轮菜单「子代理」，打开子代理窗口（allde.manageSubagents：编辑子代理 / 模型工具）
+var ConfigureSubagentsAction = class _ConfigureSubagentsAction extends Action2 {
+  static {
+    this.ID = "workbench.action.chat.alldeManageSubagents";
+  }
+  constructor() {
+    super({
+      id: _ConfigureSubagentsAction.ID,
+      title: { value: "\u5b50\u4ee3\u7406", original: "Subagents" },
+      icon: Codicon.typeHierarchySub ?? Codicon.organization ?? Codicon.settingsCompact,
+      f1: true,
+      category: CHAT_CATEGORY,
+      menu: [
+        { id: MenuId.GlobalActivity, group: "2_configuration", order: 7.45 },
+        { id: MenuId.MenubarPreferencesMenu, group: "2_configuration", order: 7.45 }
+      ]
+    });
+  }
+  async run(accessor) {
+    return accessor.get(OcCommandService).executeCommand("allde.manageSubagents");
+  }
+};
 // AllDe theme-selector-v1: 「主题」（齿轮菜单已由 SelectColorThemeCommandId order 7 提供，此处仅保留命令面板入口避免重复）
 var ConfigureThemesAction = class _ConfigureThemesAction extends Action2 {
   static {
@@ -425,9 +450,9 @@ var ToggleAiTitleAction = class _ToggleAiTitleAction extends Action2 {
   }
 };
 
-// AllDe dsh-subagents（原 chat-subagent-opts）: 对话输入区「子智能体」选项（按对话保存），选项与 DeepSeek Harness「子智能体」设置一致：
-// 运行限制：最大递归深度（dsh 默认 1 = 仅允许主 Agent 创建子智能体）、子智能体并行数量上限（同一主 Agent 下所有层级同时运行的总数；不限 = 默认）；
-// 模型选择：子智能体模型（默认 = 与当前对话模型相同）、允许 Agent 为子智能体选择模型 + Agent 可选择的模型；另有用户要的总开关「允许创建子智能体」。
+// AllDe dsh-subagents（原 chat-subagent-opts）: 对话输入区「子代理」选项（按对话保存），选项与 DeepSeek Harness「子代理」设置一致：
+// 运行限制：最大递归深度（dsh 默认 1 = 仅允许主 Agent 创建子代理）、子代理并行数量上限（同一主 Agent 下所有层级同时运行的总数；不限 = 默认）；
+// 模型选择：子代理模型（默认 = 与当前对话模型相同）、允许 Agent 为子代理选择模型 + Agent 可选择的模型；另有用户要的总开关「允许创建子代理」。
 // 应用级存储 allde.chat.subagentOptions = { [sessionResource]: { enabled, maxDepth, maxActive, model, allowModelChoice, allowedModels, updated } }；
 // allde.chat.subagentOptionsDefault = 上次改动的选项，作为新对话的默认值（与模型选择记住上次所选一致）。
 // 扩展每次请求开始时调用 allde.chat.sessionSubagentOptions 读取并在 agent-host 里执行。
@@ -438,16 +463,16 @@ const OC_SUBAGENT_MAX_CHOICES = [1, 2, 3, 4, 5, 6, 8, 10, 16];
 // dsh ui-settings-subagent locales.ts（zh）原文
 const OC_SUBAGENT_TEXT = {
   depth: "\u6700\u5927\u9012\u5f52\u6df1\u5ea6",
-  depthHelp: "\u9650\u5236 Agent \u521b\u5efa\u5b50\u667a\u80fd\u4f53\u7684\u9012\u5f52\u5c42\u7ea7\u3002",
-  depthOne: "\u4ec5\u5141\u8bb8\u4e3b Agent \u521b\u5efa\u5b50\u667a\u80fd\u4f53",
-  depthZero: "\u7981\u7528\u5b50\u667a\u80fd\u4f53",
-  maxActive: "\u5b50\u667a\u80fd\u4f53\u5e76\u884c\u6570\u91cf\u4e0a\u9650",
-  capacityHelp: "\u540c\u4e00\u4e3b Agent \u4e0b\uff0c\u6240\u6709\u9012\u5f52\u5c42\u7ea7\u540c\u65f6\u5b58\u6d3b\u7684\u5b50\u667a\u80fd\u4f53\u603b\u6570\uff0c\u4e3b Agent \u4e0d\u8ba1\u5165\u3002\u8fbe\u5230\u4e0a\u9650\u65f6\uff0c\u65b0\u7684\u542f\u52a8\u8bf7\u6c42\u4f1a\u88ab\u62d2\u7edd\u3002",
+  depthHelp: "\u9650\u5236 Agent \u521b\u5efa\u5b50\u4ee3\u7406\u7684\u9012\u5f52\u5c42\u7ea7\u3002",
+  depthOne: "\u4ec5\u5141\u8bb8\u4e3b Agent \u521b\u5efa\u5b50\u4ee3\u7406",
+  depthZero: "\u7981\u7528\u5b50\u4ee3\u7406",
+  maxActive: "\u5b50\u4ee3\u7406\u5e76\u884c\u6570\u91cf\u4e0a\u9650",
+  capacityHelp: "\u540c\u4e00\u4e3b Agent \u4e0b\uff0c\u6240\u6709\u9012\u5f52\u5c42\u7ea7\u540c\u65f6\u5b58\u6d3b\u7684\u5b50\u4ee3\u7406\u603b\u6570\uff0c\u4e3b Agent \u4e0d\u8ba1\u5165\u3002\u8fbe\u5230\u4e0a\u9650\u65f6\uff0c\u65b0\u7684\u542f\u52a8\u8bf7\u6c42\u4f1a\u88ab\u62d2\u7edd\u3002",
   limitsTitle: "\u8fd0\u884c\u9650\u5236",
   modelTitle: "\u6a21\u578b\u9009\u62e9",
-  toggle: "\u5141\u8bb8 Agent \u4e3a\u5b50\u667a\u80fd\u4f53\u9009\u62e9\u6a21\u578b",
-  choose: "\u5f00\u542f\u540e\uff0cAgent \u53ef\u4ee5\u4ece\u4e0b\u65b9\u6388\u6743\u6a21\u578b\u4e2d\uff0c\u4e3a\u6bcf\u4e2a\u5b50\u667a\u80fd\u4f53\u9009\u62e9\u63d0\u4f9b\u65b9\u3001\u6a21\u578b\u548c\u63a8\u7406\u5f3a\u5ea6\u3002",
-  off: "\u5173\u95ed\u540e\uff0c\u5b50\u667a\u80fd\u4f53\u4f7f\u7528\u914d\u7f6e\u7684\u9ed8\u8ba4\u6a21\u578b\u6216\u7ee7\u627f\u7236 Agent \u7684\u6a21\u578b\uff1b\u5df2\u9009\u6a21\u578b\u4f1a\u4fdd\u7559\u3002",
+  toggle: "\u5141\u8bb8 Agent \u4e3a\u5b50\u4ee3\u7406\u9009\u62e9\u6a21\u578b",
+  choose: "\u5f00\u542f\u540e\uff0cAgent \u53ef\u4ee5\u4ece\u4e0b\u65b9\u6388\u6743\u6a21\u578b\u4e2d\uff0c\u4e3a\u6bcf\u4e2a\u5b50\u4ee3\u7406\u9009\u62e9\u63d0\u4f9b\u65b9\u3001\u6a21\u578b\u548c\u63a8\u7406\u5f3a\u5ea6\u3002",
+  off: "\u5173\u95ed\u540e\uff0c\u5b50\u4ee3\u7406\u4f7f\u7528\u914d\u7f6e\u7684\u9ed8\u8ba4\u6a21\u578b\u6216\u7ee7\u627f\u7236 Agent \u7684\u6a21\u578b\uff1b\u5df2\u9009\u6a21\u578b\u4f1a\u4fdd\u7559\u3002",
   allowed: "Agent \u53ef\u9009\u62e9\u7684\u6a21\u578b",
   unavailable: "\u5f53\u524d\u4e0d\u53ef\u7528",
   unavailableGroup: "\u5df2\u4fdd\u5b58\u4f46\u5f53\u524d\u4e0d\u53ef\u7528",
@@ -548,6 +573,129 @@ OcCommandsRegistry.registerCommand("allde.chat.sessionSubagentOptions", (accesso
   if (resource && !current.stored) ocSetSubagentOptions(storage, resource, current, false);
   return { enabled: current.enabled, maxDepth: current.maxDepth, maxActive: current.maxActive, model: current.model, allowModelChoice: current.allowModelChoice, allowedModels: current.allowedModels, sessionResource: ocSubagentKey(resource) };
 });
+// AllDe model-picker-unify-20261218: 全应用唯一的模型选择器。直接复用 Chat 输入框的 ModelPickerWidget（同一组件、同一数据源 ILanguageModelsService、同一外观），
+// 任何需要「选一个模型」的地方（子代理窗口、协作成员、合并模型等 webview / 扩展代码）都调用命令 allde.chat.pickModel，
+// 工作台代码直接调用导出的 ocPickModelShared。不要再另写模型下拉。
+// allde.chat.pickModel({ current?: {vendor,id}|identifier, title? }) → {vendor,id,name,identifier} | null（取消）
+function ocSharedPickerModels(lm) {
+  const out = [];
+  let ids = [];
+  try { ids = lm.getLanguageModelIds?.() ?? []; } catch {}
+  for (const identifier of ids) {
+    let metadata;
+    try { metadata = lm.lookupLanguageModel?.(identifier); } catch {}
+    if (!metadata || typeof metadata.id !== "string") continue;
+    try { if (lm.isModelHidden?.(identifier)) continue; } catch {}
+    out.push({ identifier, metadata });
+  }
+  out.sort((a, b) => String(a.metadata.name || a.metadata.id).localeCompare(String(b.metadata.name || b.metadata.id)));
+  return out;
+}
+function ocSharedModelRef(m) {
+  const md = m?.metadata;
+  return md && typeof md.id === "string" ? { vendor: String(md.vendor || ""), id: md.id, name: String(md.name || md.id), identifier: String(m.identifier || "") } : null;
+}
+function ocSharedFindModel(models, cur) {
+  if (!cur) return void 0;
+  if (typeof cur === "string") return models.find((m) => m.identifier === cur || m.metadata.id === cur);
+  return models.find((m) => m.metadata.vendor === cur.vendor && m.metadata.id === cur.id) ?? (cur.identifier ? models.find((m) => m.identifier === cur.identifier) : void 0);
+}
+let ocSharedPickerOpen;
+function ocPickModelShared(instantiationService, languageModelsService, quickInputService, opts = {}) {
+  ocSharedPickerOpen?.(null);
+  const win = ocGetActiveWindow();
+  const doc = win.document;
+  const host = doc.querySelector(".monaco-workbench") ?? doc.body;
+  const models = ocSharedPickerModels(languageModelsService);
+  const current = ocSharedFindModel(models, opts.current);
+  return new Promise((resolve) => {
+    let done = false, timer, widget, sub;
+    const anchor = doc.createElement("div");
+    anchor.className = "oc-shared-model-anchor";
+    anchor.setAttribute("aria-hidden", "true");
+    anchor.style.cssText = `position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;top:${Math.max(40, Math.round(win.innerHeight * 0.06))}px;left:${Math.max(8, Math.round((win.innerWidth - 400) / 2))}px`;
+    const hidden = doc.createElement("div");
+    hidden.style.display = "none";
+    host.appendChild(anchor);
+    host.appendChild(hidden);
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      if (ocSharedPickerOpen === finish) ocSharedPickerOpen = void 0;
+      try { win.clearInterval(timer); } catch {}
+      try { widget?._ocPicker?.dispose(); } catch {}
+      try { sub?.dispose(); } catch {}
+      try { widget?.dispose(); } catch {}
+      anchor.remove();
+      hidden.remove();
+      resolve(value);
+    };
+    ocSharedPickerOpen = finish;
+    const fallback = async () => {
+      // 只有在没有 AllDe 提供商（受限模式等）时才会走到这里：用同一份模型列表的快速选择
+      try {
+        const items = ocSharedPickerModels(languageModelsService).map((m) => ({ label: String(m.metadata.name || m.metadata.id), description: `${m.metadata.vendor} \u00b7 ${m.metadata.id}`, model: m }));
+        const picked = await quickInputService.pick(items, { placeHolder: opts.title || "\u9009\u62e9\u6a21\u578b" });
+        finish(picked ? ocSharedModelRef(picked.model) : null);
+      } catch {
+        finish(null);
+      }
+    };
+    try {
+      const currentModel = ocObservableValue("ocSharedModelPicker", current);
+      const delegate = {
+        currentModel,
+        setModel: (model) => currentModel.set(model, void 0),
+        getModels: () => ocSharedPickerModels(languageModelsService),
+        isCacheWarm: () => false,
+        getPresentationOptions: () => ({ useGroupedModelPicker: true, showManageModelsAction: true, showUnavailableFeatured: false, showFeatured: false, showAutoModel: false, showModelIcon: true })
+      };
+      widget = instantiationService.createInstance(OcModelPickerWidget, delegate);
+      widget.render(hidden);
+      widget.setSelectedModel(current);
+      sub = widget.onDidChangeSelection((model) => finish(ocSharedModelRef(model)));
+      widget.show(anchor);
+      if (!widget._ocPicker) {
+        try { widget.dispose(); } catch {}
+        widget = void 0;
+        void fallback();
+        return;
+      }
+      timer = win.setInterval(() => { if (!widget?._ocPicker) finish(null); }, 200);
+    } catch {
+      widget = void 0;
+      void fallback();
+    }
+  });
+}
+OcCommandsRegistry.registerCommand("allde.chat.pickModel", (accessor, opts) => {
+  const o = opts && typeof opts === "object" ? opts : {};
+  return ocPickModelShared(accessor.get(IInstantiationService), accessor.get(OcLanguageModelsService), accessor.get(IQuickInputService), { current: o.current, title: typeof o.title === "string" ? o.title : "" });
+});
+// 当前可选的模型（与选择器同一数据源），给子代理窗口显示模型名用
+OcCommandsRegistry.registerCommand("allde.chat.listModels", (accessor) => ocSharedPickerModels(accessor.get(OcLanguageModelsService)).map(ocSharedModelRef));
+// AllDe subagent-window-20261218: 子代理窗口里的「运行设置」（原来在输入框子代理下拉里的递归深度 / 并行上限 / 默认模型 / 允许选择模型）。
+// 读写的是当前对话的子代理选项（对话还没开始时就是新对话默认值），与输入框下拉同一份存储。
+function ocSubagentSettingsTarget(accessor) {
+  const storage = accessor.get(IStorageService);
+  const widget = accessor.get(IChatWidgetService).lastFocusedWidget;
+  const resource = widget?.viewModel?.sessionResource;
+  const started = !!resource && ocSubagentStarted(widget, resource);
+  return { storage, resource, started };
+}
+OcCommandsRegistry.registerCommand("allde.chat.subagentSettings", (accessor) => {
+  const { storage, resource, started } = ocSubagentSettingsTarget(accessor);
+  const o = started ? ocGetSubagentOptions(storage, resource) : ocNormalizeSubagentOptions(ocSubagentReadJson(storage, OC_SUBAGENT_DEFAULT_KEY, {}));
+  return { enabled: o.enabled, maxDepth: o.maxDepth, maxActive: o.maxActive, model: o.model, allowModelChoice: o.allowModelChoice, allowedModels: o.allowedModels, scope: started ? "session" : "default" };
+});
+OcCommandsRegistry.registerCommand("allde.chat.setSubagentSettings", (accessor, patch) => {
+  const { storage, resource, started } = ocSubagentSettingsTarget(accessor);
+  const cur = started ? ocGetSubagentOptions(storage, resource) : ocNormalizeSubagentOptions(ocSubagentReadJson(storage, OC_SUBAGENT_DEFAULT_KEY, {}));
+  const next = { ...cur, ...(patch && typeof patch === "object" ? patch : {}) };
+  // 已开始的对话改它自己，同时记成新对话的默认值；新对话只改默认值
+  const clean = started ? ocSetSubagentOptions(storage, resource, next, true) : ocSetSubagentDraft(storage, next);
+  return { ...clean, scope: started ? "session" : "default" };
+});
 function ocSubagentDepthLabel(depth) {
   return depth === 1 ? `1\uff08${OC_SUBAGENT_TEXT.depthOne}\uff09` : String(depth);
 }
@@ -561,14 +709,15 @@ function ocEnsureSubagentStyle(doc) {
   style.textContent = ".oc-subagent-chip{display:flex;align-items:center;gap:3px;height:22px;padding:0 4px;border-radius:4px;cursor:pointer;font-size:12px;line-height:22px;color:var(--vscode-descriptionForeground);white-space:nowrap;max-width:240px;overflow:hidden;outline-offset:-1px}.oc-subagent-chip:hover,.oc-subagent-chip[aria-expanded=true]{background:var(--vscode-toolbar-hoverBackground);color:var(--vscode-foreground)}.oc-subagent-chip .codicon{font-size:14px}.oc-subagent-chip .codicon-chevron-down{font-size:12px;opacity:.8}.oc-subagent-chip-model{overflow:hidden;text-overflow:ellipsis;max-width:120px;opacity:.85}.oc-subagent-chip.oc-subagent-off{opacity:.7}";
   (doc.head ?? doc.documentElement).appendChild(style);
 }
-// 输入框工具栏里的「子智能体」小按钮：点开下拉菜单（开关 / 运行限制 / 模型选择），不弹确认、不发提示
+// 输入框工具栏里的「子代理」小按钮：点开下拉菜单（开关 / 运行限制 / 模型选择），不弹确认、不发提示
 var OcSubagentOptionsViewItem = class extends BaseActionViewItem {
-  constructor(action, delegate, contextMenuService, storageService, quickInputService) {
+  constructor(action, delegate, contextMenuService, storageService, quickInputService, commandService) {
     super(void 0, action);
     this.delegate = delegate;
     this.contextMenuService = contextMenuService;
     this.storageService = storageService;
     this.quickInputService = quickInputService;
+    this.commandService = commandService;
     const listener = () => this.refresh();
     ocSubagentListeners.add(listener);
     ocSubagentItems.add(this);
@@ -626,17 +775,11 @@ var OcSubagentOptionsViewItem = class extends BaseActionViewItem {
     el.replaceChildren();
     append(el, $("span.codicon.codicon-type-hierarchy-sub"));
     const label = append(el, $("span.oc-subagent-chip-label"));
-    label.textContent = !o.enabled ? "\u5b50\u667a\u80fd\u4f53 \u5173" : o.maxActive ? `\u5b50\u667a\u80fd\u4f53 \u2264${o.maxActive}` : "\u5b50\u667a\u80fd\u4f53";
-    if (o.enabled && o.model) append(el, $("span.oc-subagent-chip-model")).textContent = ocSubagentModelName(o.model);
+    // AllDe subagent-window-20261218: 统一叫「子代理」；下拉只放简单开关，复杂设置在「子代理」窗口
+    label.textContent = o.enabled ? "\u5b50\u4ee3\u7406" : "\u5b50\u4ee3\u7406 \u5173";
     append(el, $("span.codicon.codicon-chevron-down"));
     el.classList.toggle("oc-subagent-off", !o.enabled);
-    el.title = o.enabled ? [
-      "\u5b50\u667a\u80fd\u4f53\uff1a\u5141\u8bb8 Agent \u521b\u5efa\u5b50\u667a\u80fd\u4f53",
-      `${OC_SUBAGENT_TEXT.depth}\uff1a${ocSubagentDepthLabel(o.maxDepth)}`,
-      `${OC_SUBAGENT_TEXT.maxActive}\uff1a${o.maxActive ? o.maxActive : "\u4e0d\u9650"}`,
-      `\u5b50\u667a\u80fd\u4f53\u6a21\u578b\uff1a${o.model ? ocSubagentModelName(o.model) : "\u9ed8\u8ba4\uff08\u4e0e\u5f53\u524d\u5bf9\u8bdd\u6a21\u578b\u76f8\u540c\uff09"}`,
-      `${OC_SUBAGENT_TEXT.toggle}\uff1a${o.allowModelChoice ? `\u5f00\uff08${o.allowedModels.length} \u4e2a\u6a21\u578b\uff09` : "\u5173"}`
-    ].join("\n") : `\u5b50\u667a\u80fd\u4f53\uff1a\u5df2\u5173\u95ed\uff08${OC_SUBAGENT_TEXT.depthZero}\uff0c\u4e0d\u5411 Agent \u63d0\u4f9b\u521b\u5efa\u5b50\u667a\u80fd\u4f53\u7684\u5de5\u5177\uff09`;
+    el.title = o.enabled ? "\u5b50\u4ee3\u7406\uff1a\u5141\u8bb8 Agent \u4f7f\u7528\u5b50\u4ee3\u7406\n\u70b9\u5f00\u53ef\u5feb\u901f\u542f\u7528 / \u505c\u7528\u5df2\u914d\u7f6e\u7684\u5b50\u4ee3\u7406\uff0c\u6216\u6253\u5f00\u300c\u7ba1\u7406\u5b50\u4ee3\u7406\u2026\u300d" : "\u5b50\u4ee3\u7406\uff1a\u5df2\u5173\u95ed\uff08\u672c\u5bf9\u8bdd\u4e0d\u5411 Agent \u63d0\u4f9b\u5b50\u4ee3\u7406\u5de5\u5177\uff09";
     el.setAttribute("aria-label", label.textContent);
   }
   async askNumber(prompt, current, min) {
@@ -649,50 +792,35 @@ var OcSubagentOptionsViewItem = class extends BaseActionViewItem {
     return value2.trim() ? Number(value2.trim()) : 0;
   }
   showMenu(anchor = this.element) {
+    void this.showMenuAsync(anchor);
+  }
+  async showMenuAsync(anchor = this.element) {
     if (!anchor) return;
     const resource = this.sessionResource();
     const o = this.currentOptions();
     const set = (patch) => o.started ? ocSetSubagentOptions(this.storageService, resource, { ...o, ...patch }, false) : ocSetSubagentDraft(this.storageService, { ...o, ...patch });
-    const models = this.listModels();
+    let profiles = [];
+    try {
+      const list = await this.commandService?.executeCommand("allde.subagentProfiles.list");
+      if (Array.isArray(list)) profiles = list;
+    } catch {}
     const header = (id, label) => toAction({ id, label, enabled: false, run: () => void 0 });
-    // 运行限制
-    const depthItems = OC_SUBAGENT_DEPTH_CHOICES.map((n) => toAction({ id: `allde.subagents.depth.${n}`, label: ocSubagentDepthLabel(n), tooltip: OC_SUBAGENT_TEXT.depthHelp, checked: o.maxDepth === n, run: () => set({ maxDepth: n }) }));
-    if (!OC_SUBAGENT_DEPTH_CHOICES.includes(o.maxDepth)) depthItems.push(toAction({ id: "allde.subagents.depth.current", label: String(o.maxDepth), checked: true, run: () => void 0 }));
-    depthItems.push(new Separator(), toAction({ id: "allde.subagents.depth.custom", label: "\u81ea\u5b9a\u4e49\u2026", run: async () => {
-      const n = await this.askNumber(`${OC_SUBAGENT_TEXT.depth}\uff08${OC_SUBAGENT_TEXT.depthHelp}1 = ${OC_SUBAGENT_TEXT.depthOne}\uff1b\u7559\u7a7a = 1\uff09`, o.maxDepth, 1);
-      if (n !== void 0) set({ maxDepth: n || 1 });
-    } }));
-    const maxItems = [
-      toAction({ id: "allde.subagents.max.none", label: "\u4e0d\u9650", tooltip: OC_SUBAGENT_TEXT.capacityHelp, checked: !o.maxActive, run: () => set({ maxActive: 0 }) }),
-      ...OC_SUBAGENT_MAX_CHOICES.map((n) => toAction({ id: `allde.subagents.max.${n}`, label: `${n} \u4e2a`, tooltip: OC_SUBAGENT_TEXT.capacityHelp, checked: o.maxActive === n, run: () => set({ maxActive: n }) }))
-    ];
-    if (o.maxActive && !OC_SUBAGENT_MAX_CHOICES.includes(o.maxActive)) maxItems.push(toAction({ id: "allde.subagents.max.current", label: `${o.maxActive} \u4e2a`, checked: true, run: () => void 0 }));
-    maxItems.push(new Separator(), toAction({ id: "allde.subagents.max.custom", label: "\u81ea\u5b9a\u4e49\u2026", run: async () => {
-      const n = await this.askNumber(`${OC_SUBAGENT_TEXT.maxActive}\uff08${OC_SUBAGENT_TEXT.capacityHelp}\u7559\u7a7a = \u4e0d\u9650\uff09`, o.maxActive, 1);
-      if (n !== void 0) set({ maxActive: n });
-    } }));
-    // 模型选择
-    const sameModel = (a, b) => !!a && !!b && a.vendor === b.vendor && a.id === b.id;
-    const modelItems = [toAction({ id: "allde.subagents.model.default", label: "\u9ed8\u8ba4\uff08\u4e0e\u5f53\u524d\u5bf9\u8bdd\u6a21\u578b\u76f8\u540c\uff09", checked: !o.model, run: () => set({ model: null }) })];
-    if (o.model && !models.some((m) => sameModel(m, o.model))) modelItems.push(toAction({ id: "allde.subagents.model.missing", label: `${ocSubagentModelName(o.model)}\uff08${OC_SUBAGENT_TEXT.unavailable}\uff09`, checked: true, run: () => void 0 }));
-    if (models.length) modelItems.push(new Separator(), ...models.map((m, i) => toAction({ id: `allde.subagents.model.${i}`, label: m.name, tooltip: `${m.vendor} \u00b7 ${m.id}`, checked: sameModel(m, o.model), run: () => set({ model: { vendor: m.vendor, id: m.id, name: m.name } }) })));
-    const isAllowed = (m) => o.allowedModels.some((x) => sameModel(x, m));
-    const toggleAllowed = (m) => set({ allowedModels: isAllowed(m) ? o.allowedModels.filter((x) => !sameModel(x, m)) : [...o.allowedModels, { vendor: m.vendor, id: m.id, name: m.name }] });
-    const allowedItems = models.length ? models.map((m, i) => toAction({ id: `allde.subagents.allowed.${i}`, label: m.name, tooltip: `${m.vendor} \u00b7 ${m.id}`, checked: isAllowed(m), run: () => toggleAllowed(m) })) : [header("allde.subagents.allowed.empty", OC_SUBAGENT_TEXT.empty)];
-    const gone = o.allowedModels.filter((x) => !models.some((m) => sameModel(m, x)));
-    if (gone.length) allowedItems.push(new Separator(), header("allde.subagents.allowed.goneHeader", OC_SUBAGENT_TEXT.unavailableGroup), ...gone.map((x, i) => toAction({ id: `allde.subagents.allowed.gone.${i}`, label: `${ocSubagentModelName(x)}\uff08${OC_SUBAGENT_TEXT.unavailable}\uff09`, checked: true, run: () => set({ allowedModels: o.allowedModels.filter((y) => !sameModel(y, x)) }) })));
-    const allowedLabel = !o.allowModelChoice ? OC_SUBAGENT_TEXT.allowed : o.allowedModels.length ? `${OC_SUBAGENT_TEXT.allowed}\uff1a${o.allowedModels.length} \u4e2a` : `${OC_SUBAGENT_TEXT.allowed}\uff1a${OC_SUBAGENT_TEXT.required}`;
+    const kindText = (p) => p.kind === "tool" ? ({ image: "\u751f\u56fe\u5de5\u5177", search: "\u641c\u7d22\u5de5\u5177", vision: "\u770b\u56fe\u5de5\u5177" }[p.toolKind] ?? "\u5de5\u5177") : "\u5b50\u4ee3\u7406";
+    const profileItems = profiles.map((p, i) => toAction({
+      id: `allde.subagents.profile.${i}`,
+      label: `${p.name}\uff08${kindText(p)}\uff09`,
+      tooltip: [p.description, p.modelName ? `\u6a21\u578b\uff1a${p.modelName}` : "\u6a21\u578b\uff1a\u8ddf\u968f\u5bf9\u8bdd"].filter(Boolean).join("\n"),
+      checked: p.enabled !== false,
+      run: async () => {
+        try { await this.commandService.executeCommand("allde.subagentProfiles.setEnabled", p.id, p.enabled === false); } catch {}
+      }
+    }));
     const actions = [
-      toAction({ id: "allde.subagents.enabled", label: "\u5141\u8bb8\u521b\u5efa\u5b50\u667a\u80fd\u4f53", tooltip: `\u5173\u95ed = ${OC_SUBAGENT_TEXT.depthZero}\uff08\u672c\u5bf9\u8bdd\u4e0d\u518d\u5411 Agent \u63d0\u4f9b\u521b\u5efa\u5b50\u667a\u80fd\u4f53\u7684\u5de5\u5177\uff09`, checked: o.enabled, run: () => set({ enabled: !o.enabled }) }),
+      toAction({ id: "allde.subagents.enabled", label: "\u5141\u8bb8\u4f7f\u7528\u5b50\u4ee3\u7406", tooltip: "\u5173\u95ed\u540e\u672c\u5bf9\u8bdd\u4e0d\u518d\u5411 Agent \u63d0\u4f9b\u521b\u5efa\u5b50\u4ee3\u7406\u7684\u5de5\u5177\uff08\u5df2\u914d\u7f6e\u7684\u6a21\u578b\u5de5\u5177\u4e0d\u53d7\u5f71\u54cd\uff09", checked: o.enabled, run: () => set({ enabled: !o.enabled }) }),
       new Separator(),
-      header("allde.subagents.limitsHeader", OC_SUBAGENT_TEXT.limitsTitle),
-      new SubmenuAction("allde.subagents.depth", `${OC_SUBAGENT_TEXT.depth}\uff1a${o.maxDepth}`, depthItems),
-      new SubmenuAction("allde.subagents.max", `${OC_SUBAGENT_TEXT.maxActive}\uff1a${o.maxActive ? o.maxActive : "\u4e0d\u9650"}`, maxItems),
+      ...(profileItems.length ? [header("allde.subagents.profilesHeader", "\u5df2\u914d\u7f6e\u7684\u5b50\u4ee3\u7406 / \u5de5\u5177"), ...profileItems] : [header("allde.subagents.profilesEmpty", "\u8fd8\u6ca1\u6709\u914d\u7f6e\u5b50\u4ee3\u7406")]),
       new Separator(),
-      header("allde.subagents.modelHeader", OC_SUBAGENT_TEXT.modelTitle),
-      new SubmenuAction("allde.subagents.model", `\u5b50\u667a\u80fd\u4f53\u6a21\u578b\uff1a${o.model ? ocSubagentModelName(o.model) : "\u9ed8\u8ba4"}`, modelItems),
-      toAction({ id: "allde.subagents.allowModelChoice", label: OC_SUBAGENT_TEXT.toggle, tooltip: o.allowModelChoice ? OC_SUBAGENT_TEXT.choose : OC_SUBAGENT_TEXT.off, checked: o.allowModelChoice, run: () => set({ allowModelChoice: !o.allowModelChoice }) }),
-      new SubmenuAction("allde.subagents.allowed", allowedLabel, allowedItems)
+      toAction({ id: "allde.subagents.manage", label: "\u7ba1\u7406\u5b50\u4ee3\u7406\u2026", run: () => { void this.commandService?.executeCommand("allde.manageSubagents"); } })
     ];
     anchor.setAttribute?.("aria-expanded", "true");
     this.contextMenuService.showContextMenu({
@@ -709,7 +837,8 @@ var OcSubagentOptionsViewItem = class extends BaseActionViewItem {
 OcSubagentOptionsViewItem = __decorateClass([
   __decorateParam(2, IContextMenuService),
   __decorateParam(3, IStorageService),
-  __decorateParam(4, IQuickInputService)
+  __decorateParam(4, IQuickInputService),
+  __decorateParam(5, OcCommandService)
 ], OcSubagentOptionsViewItem);
 var OcSubagentOptionsAction = class _OcSubagentOptionsAction extends Action2 {
   static {
@@ -718,7 +847,7 @@ var OcSubagentOptionsAction = class _OcSubagentOptionsAction extends Action2 {
   constructor() {
     super({
       id: _OcSubagentOptionsAction.ID,
-      title: { value: "\u5b50\u667a\u80fd\u4f53", original: "Subagents" },
+      title: { value: "\u5b50\u4ee3\u7406", original: "Subagents" },
       icon: Codicon.typeHierarchySub ?? Codicon.organization ?? Codicon.settingsCompact,
       f1: false,
       category: CHAT_CATEGORY,
@@ -746,6 +875,7 @@ function registerChatToolActions() {
   store.add(registerAction2(ConfigureSkillsAction));
   store.add(registerAction2(ConfigurePluginsAction));
   store.add(registerAction2(ConfigureProvidersAction));
+  store.add(registerAction2(ConfigureSubagentsAction));
   store.add(registerAction2(ConfigureThemesAction));
   store.add(registerAction2(ConfigureMarketAction));
   store.add(registerAction2(OpenMemoryLibraryAction));
@@ -753,4 +883,4 @@ function registerChatToolActions() {
   store.add(registerAction2(OcSubagentOptionsAction));
   return store;
 }
-export { registerChatToolActions, AcceptToolConfirmationActionId, SkipToolConfirmationActionId, AcceptToolPostConfirmationActionId, SkipToolPostConfirmationActionId, ToolConfirmationAction, AcceptToolConfirmation, SkipToolConfirmation, ConfigureToolsAction, ConfigureCommandsAction, OcSubagentOptionsAction, OcSubagentOptionsViewItem };
+export { registerChatToolActions, AcceptToolConfirmationActionId, SkipToolConfirmationActionId, AcceptToolPostConfirmationActionId, SkipToolPostConfirmationActionId, ToolConfirmationAction, AcceptToolConfirmation, SkipToolConfirmation, ConfigureToolsAction, ConfigureCommandsAction, ConfigureSubagentsAction, OcSubagentOptionsAction, OcSubagentOptionsViewItem, ocPickModelShared, ocSharedPickerModels };

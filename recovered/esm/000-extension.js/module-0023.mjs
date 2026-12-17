@@ -22,7 +22,7 @@ import { RuntimeClient } from "./module-0183.mjs";
 import { AllDeLanguageModelProvider } from "./module-0171.mjs";
 import { BranchStateStore } from "./module-0163.mjs";
 import { registerAllDeNativeChat, applyBranchWorktreeCommand, discardBranchWorktreeCommand, cleanupBranchWorktreesCommand, cancelParallelBranchesCommand, manageParallelBranchesCommand } from "./module-0177.mjs";
-import { configureAllDeModel, setAllDeApiKey, manageAllDeProviders, getAllDeProvidersInsightsSummary, getAllDeModelQuotaChip, getAllDeModelCostProbe, manageAllDeTools, manageAllDeCommands, manageAllDeSkills, manageAllDePlugins, manageAllDeThemes, manageAllDeMarket, manageAllDeMemory, allDeAttachContext, initAllDeToolFilter } from "./module-0161.mjs";
+import { configureAllDeModel, setAllDeApiKey, manageAllDeProviders, getAllDeProvidersInsightsSummary, getAllDeModelQuotaChip, getAllDeModelCostProbe, manageAllDeTools, manageAllDeCommands, manageAllDeSkills, manageAllDePlugins, manageAllDeThemes, manageAllDeMarket, manageAllDeMemory, manageAllDeSubagents, ocListSubagentProfiles, ocSetSubagentProfileEnabled, ocPickModelViaShared, allDeAttachContext, initAllDeToolFilter } from "./module-0161.mjs";
 import { testOpenAIModelsEndpoint } from "./module-0172.mjs";
 import { bridgeNoticeText } from "./module-0113.mjs";
 import { nativeHelperIfReady, ensureNativeHelper } from "./native-helper.mjs";
@@ -577,6 +577,10 @@ async function activate(context) {
     vscode22.commands.registerCommand("allde.openMarket", (tab, opts) => manageAllDeMarket(context, typeof tab === "string" ? tab : void 0, opts && typeof opts === "object" ? opts : void 0)),
     // AllDe memory-step01: 记忆库窗口
     vscode22.commands.registerCommand("allde.openMemory", () => manageAllDeMemory(context)),
+    // AllDe subagent-window-20261218: 子代理窗口 + 输入框子代理下拉的简单开关 + 运行时读取已启用的子代理 / 模型工具
+    vscode22.commands.registerCommand("allde.manageSubagents", () => manageAllDeSubagents(context)),
+    vscode22.commands.registerCommand("allde.subagentProfiles.list", (full) => ocListSubagentProfiles(full === true || full === "full")),
+    vscode22.commands.registerCommand("allde.subagentProfiles.setEnabled", (id, on) => ocSetSubagentProfileEnabled(String(id ?? ""), on !== false)),
     vscode22.commands.registerCommand("allde.attachContext", () => allDeAttachContext(context)),
     vscode22.commands.registerCommand("allde.manageProviders", async () => {
       await manageAllDeProviders(context, () => apiModelProvider.refresh());
@@ -611,13 +615,22 @@ async function activate(context) {
       branchStore.setActiveVariant(groupId, variantId);
     }),
     vscode22.commands.registerCommand("allde.pickMergeModel", async () => {
+      const current = vscode22.workspace.getConfiguration("allde").get("multiModel.mergeModel", "");
+      // AllDe model-picker-unify-20261218: 合并模型改用与 Chat 输入框相同的共享模型选择器
+      {
+        const slash = String(current || "").indexOf("/");
+        const shared = await ocPickModelViaShared(slash > 0 ? { vendor: current.slice(0, slash), id: current.slice(slash + 1) } : void 0, "\u591a\u6a21\u578b\u535a\u5f08 \u00b7 \u9009\u62e9\u5408\u5e76\u6a21\u578b");
+        if (!shared) return;
+        await vscode22.workspace.getConfiguration("allde").update("multiModel.mergeModel", `${shared.vendor}/${shared.id}`, vscode22.ConfigurationTarget.Global);
+        await vscode22.window.showInformationMessage(`Merge model set to ${shared.name || shared.id} (${shared.vendor}/${shared.id})`);
+        return;
+      }
       const models = await vscode22.lm.selectChatModels({ vendor: "allde" });
       const all = [...models];
       if (all.length === 0) {
         await vscode22.window.showWarningMessage("No AllDe models available to pick as the merge model.");
         return;
       }
-      const current = vscode22.workspace.getConfiguration("allde").get("multiModel.mergeModel", "");
       const picked = await vscode22.window.showQuickPick(
         all.map((model) => ({
           label: model.name,

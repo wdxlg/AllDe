@@ -50,7 +50,7 @@ function ocSessionResourceString(sessionResource) {
     return void 0;
   }
 }
-// session-cfg-20261127: 每个 Chat 对话自己的配置快照（权限 / 隔离沙箱 / 人设；工作区与子智能体各有自己的命令）。
+// session-cfg-20261127: 每个 Chat 对话自己的配置快照（权限 / 隔离沙箱 / 人设；工作区与子代理各有自己的命令）。
 // 工作台 allde.chat.sessionConfig 是唯一来源：对话还没有快照时把「外部」（新对话）配置固定进去；之后外部再改不影响它。
 // 扩展按 owner（native-chat:<uuid>）登记，权限判断（module-0140 readOcChatPermissionSettings(get, ownerId)）、托管终端沙箱、人设都按它取。
 var ocOwnerSessionCfg = globalThis.__ocOwnerSessionCfg instanceof Map ? globalThis.__ocOwnerSessionCfg : globalThis.__ocOwnerSessionCfg = /* @__PURE__ */ new Map();
@@ -3037,7 +3037,7 @@ function ocCostAttach(usage, key, stats) {
 }
 // AllDe: 每步模型调用结束后，把本步提示词 token 上报给输入框旁的「上下文用量」圆环；分项按 agent-host 的估算比例拆分
 // dsh-context-align item6 + antigravity-parity-20261217: 技能并入「连接器、MCP 及技能」，「工具结果」独立拆出
-const OC_CONTEXT_USAGE_PARTS = [["system", "\u7CFB\u7EDF\u63D0\u793A\u8BCD"], ["tools", "\u5DE5\u5177\u53CA\u5B50\u667A\u80FD\u4F53"], ["messages", "\u5BF9\u8BDD\u6D88\u606F"], ["toolResults", "\u5DE5\u5177\u7ED3\u679C"], ["mcp", "\u8FDE\u63A5\u5668\u3001MCP\u53CA\u6280\u80FD"]];
+const OC_CONTEXT_USAGE_PARTS = [["system", "\u7CFB\u7EDF\u63D0\u793A\u8BCD"], ["tools", "\u5DE5\u5177\u53CA\u5b50\u4ee3\u7406"], ["messages", "\u5BF9\u8BDD\u6D88\u606F"], ["toolResults", "\u5DE5\u5177\u7ED3\u679C"], ["mcp", "\u8FDE\u63A5\u5668\u3001MCP\u53CA\u6280\u80FD"]];
 // AllDe context-fixes step01/05: 按「提供商地址 + 模型」记住从溢出报错学到的真实窗口和 token 估算校准系数，
 // 存在扩展全局存储 learned-model-context.json（不含密钥），下次运行通过 contextCompaction 传回 agent-host。
 const OC_LEARNED_CONTEXT_FILE = "learned-model-context.json";
@@ -3062,9 +3062,9 @@ function ocLearnedContextLoad(context) {
   }
   return ocLearnedContextCache;
 }
-// dsh-subagents: 对话输入区「子智能体」选项（工作台按对话保存，命令 allde.chat.sessionSubagentOptions）。选项与 dsh「子智能体」设置一致：
-// enabled=false：不提供子智能体工具；maxDepth：最大递归深度（dsh 默认 1）；maxActive：子智能体并行数量上限（0 = 不限）；
-// model：子智能体模型（null = 默认，与本轮对话模型相同）；allowModelChoice + allowedModels：允许 Agent 为子智能体选择模型 / Agent 可选择的模型
+// dsh-subagents: 对话输入区「子代理」选项（工作台按对话保存，命令 allde.chat.sessionSubagentOptions）。选项与 dsh「子代理」设置一致：
+// enabled=false：不提供子代理工具；maxDepth：最大递归深度（dsh 默认 1）；maxActive：子代理并行数量上限（0 = 不限）；
+// model：子代理模型（null = 默认，与本轮对话模型相同）；allowModelChoice + allowedModels：允许 Agent 为子代理选择模型 / Agent 可选择的模型
 var OC_SUBAGENT_TOOL_CARD_NAMES = /* @__PURE__ */ new Set(["subagent", "subagent_fork", "send_message", "list_agents", "wait_agent", "interrupt_agent", "list_subagent_models"]);
 function ocNormalizeSubagentModelRef(m) {
   return m && typeof m === "object" && typeof m.vendor === "string" && m.vendor && typeof m.id === "string" && m.id ? { vendor: m.vendor, id: m.id, name: typeof m.name === "string" ? m.name : "" } : null;
@@ -3093,11 +3093,11 @@ async function ocReadSubagentOptions(sessionResource) {
     return normalizeOcSubagentOptions(void 0);
   }
 }
-// 只有选了与本轮对话模型不同的具体模型才需要传子智能体模型；默认（或选的就是当前模型）不传，子智能体跟随对话模型
+// 只有选了与本轮对话模型不同的具体模型才需要传子代理模型；默认（或选的就是当前模型）不传，子代理跟随对话模型
 function ocSubagentModelNeedsOverride(options, chatVendor, chatModelId) {
   return Boolean(options?.enabled && options.model && !(options.model.vendor === (chatVendor ?? "allde") && options.model.id === chatModelId));
 }
-// dsh：开启「允许 Agent 为子智能体选择模型」且至少选了一个模型才生效（dsh 保存前要求至少一个）
+// dsh：开启「允许 Agent 为子代理选择模型」且至少选了一个模型才生效（dsh 保存前要求至少一个）
 function ocSubagentChoiceRefs(options) {
   return options?.enabled && options.allowModelChoice ? options.allowedModels : [];
 }
@@ -3110,14 +3110,35 @@ function ocSubagentRunParams(options, subagentModel, choices, parentRoute) {
     ...choices?.length ? { subagentModelChoices: choices, subagentParentRoute: parentRoute } : {}
   };
 }
-// dsh-subagents: 子智能体在对话里的运行卡片（dsh 子智能体列表的状态、用时、token，与完成通知「子智能体已完成任务」）
+// subagent-window-20261218: 「子代理」窗口里已启用的子代理 / 模型工具（扩展命令 allde.subagentProfiles.list），逐个解析所选模型的连接参数后交给 agent-host。
+// 解析不了的模型不阻断：该条目改走默认路线（运行日志写明）。
+async function ocBuildSubagentProfiles(modelProviders, context, output2) {
+  let list = [];
+  try { list = await vscode19.commands.executeCommand("allde.subagentProfiles.list", true); } catch {}
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const p of list.slice(0, 64)) {
+    if (!p || typeof p.name !== "string" || !p.name) continue;
+    let runtime;
+    if (p.model && typeof p.model === "object") {
+      try {
+        runtime = await ocResolveSubagentRuntime(p.model, modelProviders, context);
+      } catch (error2) {
+        output2.appendLine(`[native-chat] subagent profile ${p.name}: model ${p.model.vendor}/${p.model.id} unavailable (${error2 instanceof Error ? error2.message : String(error2)}); it uses the default route`);
+      }
+    }
+    out.push({ name: p.name, description: String(p.description || ""), kind: p.kind === "tool" ? "tool" : "agent", toolKind: String(p.toolKind || "general"), systemPrompt: String(p.systemPrompt || ""), toolsMode: String(p.toolsMode || "inherit"), tools: Array.isArray(p.tools) ? p.tools : [], canCall: Array.isArray(p.canCall) ? p.canCall : [], maxActive: Number(p.maxActive) || 0, timeoutSec: Number(p.timeoutSec) || 300, reasoningEffort: String(p.reasoningEffort || ""), ...runtime ? { runtime } : {} });
+  }
+  return out;
+}
+// dsh-subagents: 子代理在对话里的运行卡片（dsh 子代理列表的状态、用时、token，与完成通知「子代理已完成任务」）
 var OC_SUBAGENT_STATUS_TEXT = { running: "\u8fd0\u884c\u4e2d", completed: "\u5df2\u5b8c\u6210", aborted: "\u5df2\u505c\u6b62", error: "\u5931\u8d25" };
 function ocSubagentTokensText(n) {
   return n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1).replace(/\.0$/, "")}K` : String(n);
 }
 function ocSubagentRunCard(run) {
   const what = [run.displayName || run.name, run.description].filter(Boolean).join(" · ");
-  const title = run.status === "running" ? `\u5b50\u667a\u80fd\u4f53\u8fd0\u884c\u4e2d \u00b7 ${what}` : run.status === "completed" ? `\u5b50\u667a\u80fd\u4f53\u5df2\u5b8c\u6210\u4efb\u52a1 \u00b7 ${what}` : run.status === "aborted" ? `\u5b50\u667a\u80fd\u4f53\u4efb\u52a1\u5df2\u505c\u6b62 \u00b7 ${what}` : `\u5b50\u667a\u80fd\u4f53\u6267\u884c\u5931\u8d25 \u00b7 ${what}`;
+  const title = run.status === "running" ? `\u5b50\u4ee3\u7406\u8fd0\u884c\u4e2d \u00b7 ${what}` : run.status === "completed" ? `\u5b50\u4ee3\u7406\u5df2\u5b8c\u6210\u4efb\u52a1 \u00b7 ${what}` : run.status === "aborted" ? `\u5b50\u4ee3\u7406\u4efb\u52a1\u5df2\u505c\u6b62 \u00b7 ${what}` : `\u5b50\u4ee3\u7406\u6267\u884c\u5931\u8d25 \u00b7 ${what}`;
   const status = OC_SUBAGENT_STATUS_TEXT[run.status] ?? run.status;
   const toolHint = run.status === "running" ? run.preparingTool ? `\u6b63\u5728\u51c6\u5907 ${run.preparingTool}` : run.lastTool ? `\u6700\u8fd1\u8c03\u7528 ${run.lastTool}` : "" : "";
   const summary = [run.name, status, run.tokens ? `${ocSubagentTokensText(run.tokens)} tok` : "", toolHint, run.status === "error" && run.error ? run.error : ""].filter(Boolean).join(" \u00b7 ");
@@ -3132,7 +3153,7 @@ function ocSubagentRunCard(run) {
       isError: run.status === "error",
       durationMs: run.status === "running" ? void 0 : run.durationMs,
       summary,
-      detailsLabel: "\u5b50\u667a\u80fd\u4f53\u5bf9\u8bdd",
+      detailsLabel: "\u5b50\u4ee3\u7406\u5bf9\u8bdd",
       items: []
     }
   };
@@ -3183,7 +3204,7 @@ function ocSubagentTrace(runs, stream, item, useAllDeStyle, cancelled) {
     return;
   }
   if (item.type === "subagent_wait") {
-    if (!cancelled() && Number(data.running) > 0) stream.progress(`\u6b63\u5728\u534f\u8c03\u5b50\u667a\u80fd\u4f53\uff08${Number(data.running)} \u4e2a\u8fd0\u884c\u4e2d\uff09\u2026`);
+    if (!cancelled() && Number(data.running) > 0) stream.progress(`\u6b63\u5728\u534f\u8c03\u5b50\u4ee3\u7406\uff08${Number(data.running)} \u4e2a\u8fd0\u884c\u4e2d\uff09\u2026`);
     return;
   }
   const run = runs.get(name);
@@ -4000,7 +4021,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       if (Array.isArray(history) && history.length > 40) {
         await runtime.automation?.archiveEvictedChatHistory?.(chatTaskOwnerId, activeMemoryRoot, history.slice(0, history.length - 40));
       }
-      // dsh-subagents: 读取本对话的「子智能体」选项；选了具体子智能体模型 / 授权了可选模型时解析它们的连接参数
+      // dsh-subagents: 读取本对话的「子代理」选项；选了具体子代理模型 / 授权了可选模型时解析它们的连接参数
       const ocSubagentOpts = await ocReadSubagentOptions(request?.sessionResource);
       let ocSubagentModel;
       if (ocSubagentModelNeedsOverride(ocSubagentOpts, selectedVendor, selectedProviderModelId)) {
@@ -4011,10 +4032,10 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         } catch (error2) {
           const ocReason = error2 instanceof Error ? error2.message : String(error2);
           output2.appendLine(`[native-chat] subagent model ${ocSubagentOpts.model.vendor}/${ocSubagentOpts.model.id} unavailable (${ocReason}); subagents use the chat model`);
-          stream.progress(`\u5b50\u667a\u80fd\u4f53\u6a21\u578b\u300c${ocSubName}\u300d\u4e0d\u53ef\u7528\uff08${ocReason.slice(0, 80)}\uff09\uff0c\u672c\u8f6e\u5b50\u667a\u80fd\u4f53\u4f7f\u7528\u5f53\u524d\u5bf9\u8bdd\u6a21\u578b`);
+          stream.progress(`\u5b50\u4ee3\u7406\u6a21\u578b\u300c${ocSubName}\u300d\u4e0d\u53ef\u7528\uff08${ocReason.slice(0, 80)}\uff09\uff0c\u672c\u8f6e\u5b50\u4ee3\u7406\u4f7f\u7528\u5f53\u524d\u5bf9\u8bdd\u6a21\u578b`);
         }
       }
-      // dsh「允许 Agent 为子智能体选择模型」：把「Agent 可选择的模型」逐个解析成路线；解析不了的不授权（运行日志写明）
+      // dsh「允许 Agent 为子代理选择模型」：把「Agent 可选择的模型」逐个解析成路线；解析不了的不授权（运行日志写明）
       const ocSubagentChoices = [];
       for (const ref of ocSubagentChoiceRefs(ocSubagentOpts)) {
         try {
@@ -4024,6 +4045,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           output2.appendLine(`[native-chat] subagent model choice ${ref.vendor}/${ref.id} unavailable (${error2 instanceof Error ? error2.message : String(error2)})`);
         }
       }
+      const ocSubagentProfiles = await ocBuildSubagentProfiles(modelProviders, context, output2); // subagent-window-20261218
       const ocContextConfig = vscode19.workspace.getConfiguration("allde.context");
       const ocCompactOnly = !branchPlan && !resumedCheckpoint?.checkpoint && (request?.command === "compact" || /^\s*\/compact\b/i.test(prompt));
       const ocContextCheckpoint = branchPlan || ocDutyTurn ? void 0 : latestAllDeContextCheckpoint(chatContext);
@@ -4556,8 +4578,10 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         // AllDe: 「权限」中需询问的 agent-host 内工具（apply_patch 等）执行前先请求用户确认
         ...ocApproveTools.length ? { approveTools: ocApproveTools } : {},
         hookEvents: ocHookConfig.events.filter((event) => event === "beforeToolUse" || event === "afterToolUse" || event === "stop" /* loop-hardening-20261204:extstop */),
-        // dsh-subagents: 对话「子智能体」选项——关闭时不提供子智能体工具；深度/并行上限/子智能体模型/可选模型只在与默认不同时传
+        // dsh-subagents: 对话「子代理」选项——关闭时不提供子代理工具；深度/并行上限/子代理模型/可选模型只在与默认不同时传
         ...ocSubagentRunParams(ocSubagentOpts, ocSubagentModel, ocSubagentChoices, { provider: selectedVendor ?? "allde", model: selectedProviderModelId }),
+        // subagent-window-20261218: 子代理窗口里配置的子代理（subagent 工具的 agent 参数）与模型工具
+        ...ocSubagentProfiles.length ? { subagentProfiles: ocSubagentProfiles } : {},
         externalTools: [...requestTools.tools.map((tool) => ({ ...tool, contextCategory: "mcp" })), ...chatControlTools, ...ocCustomTools.definitions],
         modeInstructions: (textMerge ? "Multi-model merge: you are merging and verifying independent branch plans for one user question. Use read-only tools only to verify disputed facts. Never modify files or run terminal commands." : `${chatTaskPolicyEnabled ? (ocDutyTurn ? DUTY_TASK_PLANNING_NOTE : TASK_PLANNING_PRIORITY) + "\n\n" : ""}${selectedModeInstructions(request?.modeInstructions2?.content)}${folderInstructions ? `
 
@@ -4648,7 +4672,7 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
           stream.progress(`自动重试 ${String(retry.attempt)}${retry.unlimited ? "（全自动，不限次数）" : "/" + String(retry.max)}${why ? `：${why}` : ""}`);
           return;
         }
-        // dsh-subagents: 子智能体运行卡片（运行中实时输出、用时、token、完成/停止/失败）
+        // dsh-subagents: 子代理运行卡片（运行中实时输出、用时、token、完成/停止/失败）
         if (typeof item.type === "string" && item.type.startsWith("subagent_")) {
           ocSubagentTrace(ocSubagentRuns, stream, item, useAllDeStyle, () => token.isCancellationRequested);
           return;

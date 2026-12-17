@@ -203,6 +203,40 @@ function parseSubagentModelChoices(value) {
   return out.length ? out : void 0;
 }
 
+// subagent-window-20261218: 子代理窗口里配置的条目。kind=agent：subagent 工具的 agent 参数可选的子代理；kind=tool：主模型可直接调用的模型工具。
+// runtime 与 subagentModel 同样校验；名字不合法 / 重复的条目丢掉（不让整轮请求失败）。
+var SUBAGENT_PROFILE_EFFORTS = ["low", "medium", "high", "xhigh"];
+function parseSubagentProfiles(value) {
+  if (!Array.isArray(value)) return void 0;
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const raw of value.slice(0, 64)) {
+    const row = asRecord(raw && typeof raw === "object" ? raw : {});
+    const kind = row.kind === "tool" ? "tool" : "agent";
+    const name = typeof row.name === "string" ? row.name.trim() : "";
+    if (!(kind === "agent" ? /^[a-z][a-z0-9-]{0,31}$/ : /^[a-z][a-z0-9_]{0,47}$/).test(name) || name === "lead" || seen.has(name)) continue;
+    seen.add(name);
+    let runtime;
+    try { runtime = parseSubagentModel(row.runtime); } catch { runtime = void 0; }
+    const strList = (v) => Array.isArray(v) ? v.filter((x) => typeof x === "string" && x).slice(0, 400) : [];
+    out.push({
+      name,
+      kind,
+      toolKind: ["image", "search", "vision"].includes(row.toolKind) ? row.toolKind : "general",
+      description: typeof row.description === "string" ? row.description.slice(0, 4e3) : "",
+      systemPrompt: typeof row.systemPrompt === "string" ? row.systemPrompt.slice(0, 32e3) : "",
+      toolsMode: ["inherit", "custom", "none"].includes(row.toolsMode) ? row.toolsMode : kind === "tool" ? "none" : "inherit",
+      tools: strList(row.tools),
+      canCall: kind === "agent" ? strList(row.canCall) : [],
+      maxActive: Number.isSafeInteger(row.maxActive) && row.maxActive > 0 ? Math.min(64, row.maxActive) : 0,
+      timeoutSec: Number.isFinite(row.timeoutSec) && row.timeoutSec >= 10 ? Math.min(1800, Math.round(row.timeoutSec)) : 300,
+      reasoningEffort: SUBAGENT_PROFILE_EFFORTS.includes(row.reasoningEffort) ? row.reasoningEffort : void 0,
+      runtime
+    });
+  }
+  return out.length ? out : void 0;
+}
+
 function parseAgentRunInput(params) {
   const row = asRecord(params);
   for (const key of ["baseUrl", "model", "workspaceRoot"]) {
@@ -350,14 +384,16 @@ function parseAgentRunInput(params) {
     // tool-defer-step01
     deferTools: typeof row.deferTools === "boolean" ? row.deferTools : void 0,
     hookEvents: Array.isArray(row.hookEvents) ? row.hookEvents.filter((event) => typeof event === "string") : void 0,
-    // dsh-subagents: 对话「子智能体」选项——false 时不提供子智能体工具；最大递归深度（dsh 默认 1）；并行数量上限（不设 = 不限）；
-    // 子智能体模型（不传 = 与对话模型相同）；「允许 Agent 为子智能体选择模型」的授权路线；父 agent 自己的路线（选择关闭时只允许它）
+    // dsh-subagents: 对话「子代理」选项——false 时不提供子代理工具；最大递归深度（dsh 默认 1）；并行数量上限（不设 = 不限）；
+    // 子代理模型（不传 = 与对话模型相同）；「允许 Agent 为子代理选择模型」的授权路线；父 agent 自己的路线（选择关闭时只允许它）
     subagents: row.subagents === false ? false : void 0,
     subagentMaxDepth: Number.isSafeInteger(row.subagentMaxDepth) && Number(row.subagentMaxDepth) >= 0 ? Number(row.subagentMaxDepth) : void 0,
     subagentMaxActive: Number.isSafeInteger(row.subagentMaxActive) && Number(row.subagentMaxActive) >= 1 ? Number(row.subagentMaxActive) : void 0,
     subagentModel: parseSubagentModel(row.subagentModel),
     subagentModelChoices: parseSubagentModelChoices(row.subagentModelChoices),
     subagentParentRoute: row.subagentParentRoute && typeof row.subagentParentRoute === "object" && typeof row.subagentParentRoute.provider === "string" && typeof row.subagentParentRoute.model === "string" ? { provider: row.subagentParentRoute.provider, model: row.subagentParentRoute.model } : void 0,
+    // subagent-window-20261218: 子代理窗口里配置的子代理 / 模型工具
+    subagentProfiles: parseSubagentProfiles(row.subagentProfiles),
     runId: typeof row.runId === "string" ? row.runId : void 0
   };
 }

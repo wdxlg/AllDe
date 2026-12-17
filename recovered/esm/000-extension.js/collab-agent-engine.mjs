@@ -1,5 +1,5 @@
 // collab-on-chat-engine: 协作成员与协作对话复用 Chat 的 agent-host 引擎（runtime.runAgent）。
-// 共用的是代码层：行为契约、工具目录与延迟加载、Skill 工具、工具钩子、AGENTS.md、上下文压缩、换模型交接、子智能体与多模态图片。
+// 共用的是代码层：行为契约、工具目录与延迟加载、Skill 工具、工具钩子、AGENTS.md、上下文压缩、换模型交接、子代理与多模态图片。
 // 不共用的是配置层：人设与规则来自成员/协作对话自己的设定和岗位规则（persona / memberPersona / systemRules），
 // 不读 Chat 规则中心的人设；工具一律交回协作执行器，租约、写入范围、对话权限确认、回执都照旧。
 

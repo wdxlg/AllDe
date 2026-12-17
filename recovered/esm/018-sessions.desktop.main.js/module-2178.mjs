@@ -275,6 +275,29 @@ var ConfigureProvidersAction = class _ConfigureProvidersAction extends Action2 {
   }
 };
 
+// AllDe subagent-window-20261218: 齿轮菜单「子代理」（与工作台窗口一致），打开子代理窗口 allde.manageSubagents
+var ConfigureSubagentsAction = class _ConfigureSubagentsAction extends Action2 {
+  static {
+    this.ID = "workbench.action.chat.alldeManageSubagents";
+  }
+  constructor() {
+    super({
+      id: _ConfigureSubagentsAction.ID,
+      title: { value: "\u5B50\u4EE3\u7406", original: "Subagents" },
+      icon: Codicon.typeHierarchySub ?? Codicon.organization ?? Codicon.settingsCompact,
+      f1: true,
+      category: CHAT_CATEGORY,
+      menu: [
+        { id: MenuId.GlobalActivity, group: "2_configuration", order: 7.45 },
+        { id: MenuId.MenubarPreferencesMenu, group: "2_configuration", order: 7.45 }
+      ]
+    });
+  }
+  async run(accessor) {
+    return accessor.get(OcCommandService).executeCommand("allde.manageSubagents");
+  }
+};
+
 function registerChatToolActions() {
   const store = new DisposableStore();
   store.add(registerAction2(AcceptToolConfirmation));
@@ -284,6 +307,7 @@ function registerChatToolActions() {
   store.add(registerAction2(ConfigureSkillsAction));
   store.add(registerAction2(ConfigurePluginsAction));
   store.add(registerAction2(ConfigureProvidersAction));
+  store.add(registerAction2(ConfigureSubagentsAction));
   return store;
 }
 export { registerChatToolActions, AcceptToolConfirmationActionId, SkipToolConfirmationActionId, AcceptToolPostConfirmationActionId, SkipToolPostConfirmationActionId, ToolConfirmationAction, AcceptToolConfirmation, SkipToolConfirmation, ConfigureToolsAction };

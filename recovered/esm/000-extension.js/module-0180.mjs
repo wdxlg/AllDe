@@ -760,13 +760,13 @@ function runningPresentation(toolName, args, root) {
       return { title: "Waiting", summary: ms !== void 0 ? `Waiting ${formatDurationMs(ms)}.` : "Waiting for the requested duration.", items: [] };
     }
     default:
-      // dsh-subagents: 子智能体工具卡片标题与 dsh 中文界面一致（ui-conversation locales：创建子智能体 / 派生子智能体 / 发送消息 …）
+      // dsh-subagents: 子代理工具卡片标题与 dsh 中文界面一致（ui-conversation locales：创建子代理 / 派生子代理 / 发送消息 …）
       if (OC_SUBAGENT_TOOL_TITLES[toolName]) return ocSubagentToolPresentation(toolName, args);
       if (OC_BRIDGE_COORD_TITLES[toolName]) return ocBridgeCoordPresentation(toolName, args, "", void 0, false);
       return { title: `${toolName} running`, summary: void 0, items: [] };
   }
 }
-var OC_SUBAGENT_TOOL_TITLES = { subagent: "\u521b\u5efa\u5b50\u667a\u80fd\u4f53", subagent_fork: "\u6d3e\u751f\u5b50\u667a\u80fd\u4f53", send_message: "\u53d1\u9001\u6d88\u606f", list_agents: "\u67e5\u770b\u5b50\u667a\u80fd\u4f53", wait_agent: "\u7b49\u5f85\u6d88\u606f\u2026", interrupt_agent: "\u4e2d\u65ad\u667a\u80fd\u4f53", list_subagent_models: "\u67e5\u770b\u53ef\u7528\u6a21\u578b" };
+var OC_SUBAGENT_TOOL_TITLES = { subagent: "\u521b\u5efa\u5b50\u4ee3\u7406", subagent_fork: "\u6d3e\u751f\u5b50\u4ee3\u7406", send_message: "\u53d1\u9001\u6d88\u606f", list_agents: "\u67e5\u770b\u5b50\u4ee3\u7406", wait_agent: "\u7b49\u5f85\u6d88\u606f\u2026", interrupt_agent: "\u4e2d\u65ad\u667a\u80fd\u4f53", list_subagent_models: "\u67e5\u770b\u53ef\u7528\u6a21\u578b" };
 var OC_BRIDGE_COORD_TITLES = {
   set_todos: "任务清单",
   update_plan: "任务计划",

@@ -15,7 +15,7 @@ import { OC_TEXT_TOOL_PLACEHOLDER, ocTextToolCallResidue, ocStripTextToolCalls, 
 import { createContextCompactor } from "./agent-compaction.mjs";
 import { promptToolsInstruction, toPromptToolMessages, buildAgentRequestHeaders, buildChatRequestBody, buildAnthropicRequestBody, buildResponsesRequestBody } from "./agent-request.mjs";
 import { MAX_UNAVAILABLE_TOOL_ATTEMPTS, patchTargetPaths, toolFailureText, createToolCallExecutor } from "./agent-tool-exec.mjs";
-import { TOOL_SEARCH_TOOL_NAME, MAX_API_TOOLS, SUBAGENT_TOOL_NAME, SUBAGENT_FORK_TOOL_NAME, SEND_MESSAGE_TOOL_NAME, LIST_AGENTS_TOOL_NAME, WAIT_AGENT_TOOL_NAME, INTERRUPT_AGENT_TOOL_NAME, LIST_SUBAGENT_MODELS_TOOL_NAME, SUBAGENT_TOOL_NAMES, SUBAGENT_READ_TOOLS, SUBAGENT_INSTRUCTIONS, SUBAGENT_TOOL, subagentMaxDepthOf, subagentModelChoicesOf, buildAgentToolCatalog } from "./agent-tool-catalog.mjs";
+import { TOOL_SEARCH_TOOL_NAME, MAX_API_TOOLS, SUBAGENT_TOOL_NAME, SUBAGENT_FORK_TOOL_NAME, SEND_MESSAGE_TOOL_NAME, LIST_AGENTS_TOOL_NAME, WAIT_AGENT_TOOL_NAME, INTERRUPT_AGENT_TOOL_NAME, LIST_SUBAGENT_MODELS_TOOL_NAME, SUBAGENT_TOOL_NAMES, SUBAGENT_READ_TOOLS, SUBAGENT_INSTRUCTIONS, SUBAGENT_TOOL, subagentMaxDepthOf, subagentModelChoicesOf, buildAgentToolCatalog, subagentProfilesOf, callableAgentProfilesOf } from "./agent-tool-catalog.mjs";
 import { isToolSchemaRejection } from "./gemini-schema.mjs";
 import { extractRateLimitHeaders, recordAllDeModelUsage, recordAllDeRateLimits } from "./provider-insights.mjs";
 import { OC_VERIFY_WRITE_TOOLS, createOcVerifyRunner } from "./oc-verify.mjs";
@@ -920,7 +920,7 @@ function createAgentCheckpoint(input2, messages, nextStep, toolNames) {
 
 // AllDe: 上下文管理——按真实窗口取历史、轮内清理旧工具结果、结构化摘要压缩、超长自动恢复（参考 Claude Code / sst-allde / pi / Codex）
 // AllDe context-default-dsh: 扩展没传窗口时的内部回退，与 dsh pi-ai 回退一致（原 128K）
-// AllDe: 「上下文用量」分项估算（系统提示词 / 工具及子智能体 / 对话消息 / 连接器及MCP / 技能），只用于输入框旁圆环的比例拆分
+// AllDe: 「上下文用量」分项估算（系统提示词 / 工具及子代理 / 对话消息 / 连接器及MCP / 技能），只用于输入框旁圆环的比例拆分
 function contextHistoryHash(items) {
   return (0, import_node_crypto.createHash)("sha256").update(JSON.stringify(items.map((item) => [item?.role ?? "", String(item?.content ?? "").slice(0, 200)]))).digest("hex").slice(0, 32);
 }
@@ -948,12 +948,12 @@ function ocSubagentSessionId() {
     return "sub_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
   }
 }
-// dsh-subagents: 子智能体运行时，语义与 DeepSeek Harness 一致（packages/subagent/subagent manager / activation / continuation-messages）：
-// - 每次顶层运行一棵子智能体树，根是 lead；子智能体名字 = 从根开始的路径（agent-1、agent-1/checker）
-// - subagent / subagent_fork 立即返回名字，子智能体在后台独立运行；结束时把完成通知（含最终回答）投递给创建它的 agent
-// - 运行中的 agent 在下一步收到消息/通知；空闲的子智能体收到消息时开始新的一轮（保留它自己的对话）
-// - 父 agent 写完回答时如果还有子智能体在运行，留在线上等完成通知并继续（dsh：子智能体结束会再唤醒父 agent）
-// - 最大递归深度（默认 1 = 只有主 Agent 能创建）与并行数量上限（同一棵树里同时运行的子智能体总数，lead 不计；不设 = 不限）
+// dsh-subagents: 子代理运行时，语义与 DeepSeek Harness 一致（packages/subagent/subagent manager / activation / continuation-messages）：
+// - 每次顶层运行一棵子代理树，根是 lead；子代理名字 = 从根开始的路径（agent-1、agent-1/checker）
+// - subagent / subagent_fork 立即返回名字，子代理在后台独立运行；结束时把完成通知（含最终回答）投递给创建它的 agent
+// - 运行中的 agent 在下一步收到消息/通知；空闲的子代理收到消息时开始新的一轮（保留它自己的对话）
+// - 父 agent 写完回答时如果还有子代理在运行，留在线上等完成通知并继续（dsh：子代理结束会再唤醒父 agent）
+// - 最大递归深度（默认 1 = 只有主 Agent 能创建）与并行数量上限（同一棵树里同时运行的子代理总数，lead 不计；不设 = 不限）
 var ocSubagentRoots = /* @__PURE__ */ new WeakMap();
 var OC_SUBAGENT_NAME_RE = /^[a-z][a-z0-9-]{0,31}$/;
 var OC_SUBAGENT_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
@@ -1028,7 +1028,7 @@ function ocSubagentWaitInbox(node, timeoutMs, signal) {
     signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
-// 运行中的 agent 在下一步收到；空闲的子智能体开始新的一轮
+// 运行中的 agent 在下一步收到；空闲的子代理开始新的一轮
 function ocSubagentDeliver(target, text) {
   if (!target.parent || target.status === "running") {
     ocSubagentPost(target, text);
@@ -1081,7 +1081,7 @@ function ocSubagentModelOverride(input2, m) {
     }
   };
 }
-// dsh model-selection.ts requestedAgentOptions：不传 = 默认路线（用户指定的子智能体模型，否则父 agent 的模型）；
+// dsh model-selection.ts requestedAgentOptions：不传 = 默认路线（用户指定的子代理模型，否则父 agent 的模型）；
 // 显式选择需要 provider+model 同时给出，且必须在授权列表里（关闭时只能选父 agent 自己的路线）
 function ocSubagentRoute(input2, args) {
   const text = (value) => typeof value === "string" && value.trim() ? value.trim() : void 0;
@@ -1198,6 +1198,11 @@ async function ocSubagentToolCall(input2, dependencies, node, call, toolName, ar
       const maxDepth = subagentMaxDepthOf(input2);
       if (node.depth + 1 > maxDepth) return reply(`subagent depth ${node.depth + 1} exceeds maxDepth ${maxDepth}`, true);
       let shortName = text(args?.name);
+      if (!shortName && profileName && OC_SUBAGENT_NAME_RE.test(profileName) && profileName !== "lead") {
+        let n = 1, candidate = profileName;
+        while (tree.nodes.has(node.parent ? `${node.name}/${candidate}` : candidate)) candidate = `${profileName}-${++n}`.slice(0, 32);
+        shortName = candidate;
+      }
       if (shortName) {
         if (!OC_SUBAGENT_NAME_RE.test(shortName) || shortName === "lead") return reply(`invalid subagent name "${shortName}": use lower-case letters, digits, and hyphens, starting with a letter, at most 32 characters; lead is reserved for the root agent.`, true);
       } else {
@@ -1207,20 +1212,40 @@ async function ocSubagentToolCall(input2, dependencies, node, call, toolName, ar
       const fullName = node.parent ? `${node.name}/${shortName}` : shortName;
       if (tree.nodes.has(fullName)) return reply(`a subagent named "${shortName}" already exists; choose another name, or use send_message to continue it.`, true);
       if (tree.maxActive && ocSubagentActiveCount(tree) >= tree.maxActive) return reply(`subagent limit reached (active child limit: ${tree.maxActive}); wait for an existing child to finish or complete this work with the current agents`, true);
-      const route = ocSubagentRoute(input2, args);
+      // subagent-window-20261218: agent=<名字> 使用子代理窗口里配置的子代理（它的模型 / 推理强度 / 角色提示词 / 工具 / 可调用的子代理 / 并发上限）
+      const profileName = text(args?.agent);
+      let profile;
+      if (profileName) {
+        const callable = callableAgentProfilesOf(input2);
+        profile = callable.find((p) => p.name === profileName);
+        if (!profile) return reply(`unknown configured subagent "${profileName}"; ${callable.length ? `available: ${callable.map((p) => p.name).join(", ")}` : "no configured subagents are available to you"}. Omit agent for a general-purpose subagent.`, true);
+        if (profile.maxActive && [...tree.nodes.values()].filter((item) => item.parent && item.status === "running" && item.profileName === profile.name).length >= profile.maxActive) return reply(`configured subagent ${profile.name} already has ${profile.maxActive} running instance(s), its limit; wait for one to finish or use send_message to continue an existing one.`, true);
+      }
+      const explicitRoute = text(args?.provider) || text(args?.model) || text(args?.reasoning_effort);
+      const route = profile && !explicitRoute && profile.runtime ? { route: "profile", override: ocSubagentModelOverride(input2, profile.runtime), label: profile.runtime.label || profile.runtime.model || "" } : ocSubagentRoute(input2, args);
+      if (profile?.reasoningEffort && !text(args?.reasoning_effort)) route.override = { ...route.override, reasoningEffort: profile.reasoningEffort };
       const child = ocNewSubagentNode(tree, node, fullName, description, node.depth + 1);
       child.fork = fork;
       child.modelLabel = route.label;
       child.route = route.route || "parent";
       child.dependencies = dependencies;
-      // native-subagent: 每个子智能体是自己的会话（parentID = 创建它的子智能体会话，lead 创建的为 null）
+      // native-subagent: 每个子代理是自己的会话（parentID = 创建它的子代理会话，lead 创建的为 null）
       Object.assign(child, { subagentSession: { id: ocSubagentSessionId(), parentID: input2.subagentSession?.id ?? null, depth: node.depth + 1 } });
       const base = { ...input2, ...route.override };
       for (const key of OC_SUBAGENT_RUN_KEYS) delete base[key];
+      if (profile) {
+        child.profileName = profile.name;
+        if (profile.toolsMode === "none") base.allowedTools = [];
+        else if (profile.toolsMode === "custom") base.allowedTools = Array.isArray(input2.allowedTools) ? profile.tools.filter((name) => input2.allowedTools.includes(name)) : [...profile.tools];
+        base.subagentProfileScope = [...profile.canCall];
+        // 配置了「可以调用的其他子代理」就允许它再往下派一层
+        if (profile.canCall.length && subagentMaxDepthOf(base) <= node.depth + 1) base.subagentMaxDepth = node.depth + 2;
+      }
       child.baseInput = base;
       child.history = fork && Array.isArray(input2.history) ? input2.history : [];
-      ocSubagentStartTurn(child, `<subagent_task>\n${SUBAGENT_INSTRUCTIONS}\nYour name in the subagent tree is ${fullName}; you were started by ${node.name}.${fork ? " You inherit the completed turns of that agent's conversation shown above." : ""}\n\nTask:\n${prompt}\n</subagent_task>`, prompt);
-      return reply(`Started subagent ${fullName}${route.label ? ` (model ${route.label})` : ""}. It works independently; its completion notice, with its final answer, is delivered to you automatically. Use send_message to steer it while it runs or to continue its conversation after it finishes.\n${JSON.stringify({ name: fullName })}`);
+      const rolePrompt = profile ? `\n\nYou are the configured subagent "${profile.name}": ${String(profile.description || "").trim()}${profile.systemPrompt?.trim() ? `\nRole instructions (configured by the user):\n${profile.systemPrompt.trim()}` : ""}` : "";
+      ocSubagentStartTurn(child, `<subagent_task>\n${SUBAGENT_INSTRUCTIONS}\nYour name in the subagent tree is ${fullName}; you were started by ${node.name}.${fork ? " You inherit the completed turns of that agent's conversation shown above." : ""}${rolePrompt}\n\nTask:\n${prompt}\n</subagent_task>`, prompt);
+      return reply(`Started subagent ${fullName}${profile ? ` (configured subagent ${profile.name})` : ""}${route.label ? ` (model ${route.label})` : ""}. It works independently; its completion notice, with its final answer, is delivered to you automatically. Use send_message to steer it while it runs or to continue its conversation after it finishes.\n${JSON.stringify({ name: fullName })}`);
     }
     if (toolName === SEND_MESSAGE_TOOL_NAME) {
       const target = ocSubagentResolve(tree, args?.agent, node);
@@ -1277,12 +1302,99 @@ async function ocSubagentToolCall(input2, dependencies, node, call, toolName, ar
     return reply(error2 instanceof Error ? error2.message : String(error2), true);
   }
 }
+// subagent-window-20261218: 模型工具（子代理窗口里 kind=tool 的条目）。主模型调用它时，把请求交给配置的模型跑一轮（不带子代理、不再套娃），
+// 返回它的最终回答；生图时模型返回的图片已由流解析器存成本地文件（![image](file:///...)），这里把文件路径单独列出来。
+var ocProfileToolCounts = new WeakMap();
+function ocProfileToolImages(input2, list) {
+  const out = [];
+  const fs = require("node:fs"), path = require("node:path");
+  const mimes = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp" };
+  for (const raw of Array.isArray(list) ? list.slice(0, 8) : []) {
+    if (typeof raw !== "string" || !raw.trim()) continue;
+    let file = raw.trim();
+    try { if (/^file:/i.test(file)) file = require("node:url").fileURLToPath(file); } catch {}
+    if (!path.isAbsolute(file)) file = path.resolve(input2.workspaceRoot || process.cwd(), file);
+    const mimeType = mimes[path.extname(file).toLowerCase()];
+    if (!mimeType) throw new Error(`not an image file: ${raw}`);
+    const stat = fs.statSync(file);
+    if (stat.size > 20 * 1024 * 1024) throw new Error(`image too large (over 20 MB): ${raw}`);
+    out.push({ mimeType, data: fs.readFileSync(file).toString("base64"), name: path.basename(file) });
+  }
+  return out;
+}
+function ocProfileToolOutputs(answer) {
+  const files = [], urls = [];
+  for (const m of String(answer || "").matchAll(/!\[[^\]]*\]\(([^)\s]+)\)/g)) {
+    const href = m[1];
+    if (/^file:/i.test(href)) { try { files.push(require("node:url").fileURLToPath(href)); } catch {} }
+    else if (/^https?:\/\//i.test(href)) urls.push(href);
+  }
+  return { files: [...new Set(files)], urls: [...new Set(urls)] };
+}
+var OC_PROFILE_TOOL_NOTES = {
+  image: "You are being used as an image-generation tool by another agent. Generate the requested image now using your native image output. Do not ask questions. Reply with the image and at most one short sentence.",
+  search: "You are being used as a search tool by another agent. Search for / look up what is requested and return the findings as concise text, with source URLs when you have them. If you cannot actually search, say so plainly instead of guessing.",
+  vision: "You are being used as an image-understanding tool by another agent. Look at the attached image(s) and answer the request precisely.",
+  general: "You are being used as a tool by another agent. Do exactly what is requested and return only the result."
+};
+async function ocProfileToolCall(input2, dependencies, profile, call, toolName, args, startedAt) {
+  const reply = (text, isError = false) => ({ call, toolName, toolResult: { isError }, toolText: text, toolImages: [], durationMs: Date.now() - startedAt });
+  const prompt = typeof args?.prompt === "string" ? args.prompt.trim() : "";
+  if (!prompt) return reply(`${toolName} needs a non-empty prompt.`, true);
+  let counts = ocProfileToolCounts.get(input2);
+  if (!counts) ocProfileToolCounts.set(input2, counts = /* @__PURE__ */ new Map());
+  if (profile.maxActive && (counts.get(profile.name) ?? 0) >= profile.maxActive) return reply(`${toolName} already has ${profile.maxActive} call(s) running, its limit; wait for them to finish.`, true);
+  let images;
+  try { images = ocProfileToolImages(input2, args?.images); } catch (error2) { return reply(error2 instanceof Error ? error2.message : String(error2), true); }
+  const controller = new AbortController();
+  const onAbort = () => controller.abort(input2.signal?.reason);
+  if (input2.signal?.aborted) controller.abort(input2.signal.reason);
+  else input2.signal?.addEventListener("abort", onAbort, { once: true });
+  const timer = setTimeout(() => controller.abort(new Error(`${toolName} timed out after ${profile.timeoutSec}s`)), (profile.timeoutSec || 300) * 1e3);
+  counts.set(profile.name, (counts.get(profile.name) ?? 0) + 1);
+  try {
+    const override = profile.runtime ? ocSubagentModelOverride(input2, profile.runtime) : {};
+    if (profile.reasoningEffort) override.reasoningEffort = profile.reasoningEffort;
+    const base = { ...input2, ...override };
+    for (const key of OC_SUBAGENT_RUN_KEYS) delete base[key];
+    const allowedTools = profile.toolsMode === "inherit" ? input2.allowedTools : profile.toolsMode === "custom" ? Array.isArray(input2.allowedTools) ? profile.tools.filter((name) => input2.allowedTools.includes(name)) : [...profile.tools] : [];
+    const sub = await runOpenAICompatibleAgent({
+      ...base,
+      prompt: `<tool_request name="${profile.name}">\n${OC_PROFILE_TOOL_NOTES[profile.toolKind] ?? OC_PROFILE_TOOL_NOTES.general}${profile.systemPrompt?.trim() ? `\n\n${profile.systemPrompt.trim()}` : ""}\n\nRequest:\n${prompt}\n</tool_request>`,
+      history: [],
+      ...images.length ? { images } : {},
+      signal: controller.signal,
+      subagents: false,
+      subagentProfiles: void 0,
+      subagentProfileToolRun: true,
+      contextEditing: false,
+      allowedTools
+    }, dependencies);
+    const answer = typeof sub?.answer === "string" ? sub.answer : "";
+    if (sub?.status && sub.status !== "completed") return reply(`${toolName} did not complete (${sub?.interruption?.kind || sub.status}).${answer ? `\nPartial answer:\n${answer}` : ""}`, true);
+    const { files, urls } = ocProfileToolOutputs(answer);
+    if (profile.toolKind === "image") {
+      if (!files.length && !urls.length) return reply(`${toolName}: the model returned no image (the selected model may not support image output).${answer ? `\nModel reply:\n${answer}` : ""}`, true);
+      return reply([`Generated image file(s):`, ...files.map((f) => `- ${f}`), ...urls.map((u) => `- ${u}`), answer.replace(/!\[[^\]]*\]\([^)]*\)/g, "").trim() ? `\nModel note: ${answer.replace(/!\[[^\]]*\]\([^)]*\)/g, "").trim()}` : ""].filter(Boolean).join("\n"));
+    }
+    return reply(answer || "(the model returned an empty answer)");
+  } catch (error2) {
+    input2.signal?.throwIfAborted();
+    return reply(error2 instanceof Error ? error2.message : String(error2), true);
+  } finally {
+    clearTimeout(timer);
+    input2.signal?.removeEventListener("abort", onAbort);
+    counts.set(profile.name, Math.max(0, (counts.get(profile.name) ?? 1) - 1));
+  }
+}
 function ocToolHookWrap(input2, dependencies, emitTrace, fn) {
   return async (prepared) => {
     const { call, toolName, args, unavailableReason } = prepared;
     const startedAt = Date.now();
-    // dsh-subagents: 子智能体工具在本进程里执行（不经过 hooks，与原 spawn_subagent 一致）
+    // dsh-subagents: 子代理工具在本进程里执行（不经过 hooks，与原 spawn_subagent 一致）
     if (!unavailableReason && SUBAGENT_TOOL_NAMES.has(toolName) && input2.__ocSubagentNode) return ocSubagentToolCall(input2, dependencies, input2.__ocSubagentNode, call, toolName, args, startedAt);
+    // subagent-window-20261218: 模型工具在本进程里执行
+    if (!unavailableReason && input2.__ocProfileTools?.has(toolName)) return ocProfileToolCall(input2, dependencies, input2.__ocProfileTools.get(toolName), call, toolName, args, startedAt);
     const events = !unavailableReason && typeof input2.runHook === "function" && Array.isArray(input2.hookEvents) ? input2.hookEvents : [];
     if (events.includes("beforeToolUse")) {
       let verdict;
@@ -1738,9 +1850,12 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     const executeToolCall = createToolCallExecutor({ input2, client, availableToolNames, externalToolNames, fileToolRequestOptions });
     const ocTokenSettings = ocTokenOptSettings(input2); /*meow:toksettings*/
     const toolNames = availableTools.map((tool) => tool.name);
-    // dsh-subagents: 有子智能体工具时挂上子智能体树（顶层 = lead；子运行 = 它自己的节点）
+    // dsh-subagents: 有子代理工具时挂上子代理树（顶层 = lead；子运行 = 它自己的节点）
     const ocSubNode = [...SUBAGENT_TOOL_NAMES].some((name) => availableToolNames.has(name)) || input2.subagentNode ? ocSubagentAttach(input2, emitTrace) : void 0;
     if (ocSubNode) Object.defineProperty(input2, "__ocSubagentNode", { value: ocSubNode, configurable: true, enumerable: false, writable: true });
+    // subagent-window-20261218: 本轮真正提供给模型的模型工具
+    const ocProfileTools = new Map(subagentProfilesOf(input2, "tool").filter((p) => availableTools.some((tool) => tool.name === p.name && tool.ocProfileTool === true)).map((p) => [p.name, p]));
+    if (ocProfileTools.size) Object.defineProperty(input2, "__ocProfileTools", { value: ocProfileTools, configurable: true, enumerable: false, writable: true });
     const restoredCheckpoint = usableCheckpoint(input2.checkpoint, input2, availableToolNames);
     const toolDefinitionTokens = advertisedTools.length ? estimatedTokens(advertisedTools.map((tool) => [tool.name, tool.description ?? "", tool.inputSchema ?? {}])) + 4 : 0;
     const contextCompactor = createContextCompactor({ input2, fetchImpl, emitTrace, availableToolNames, toolDefinitionTokens, codex, anthropic, deepSeek, deepSeekThinking, tools, anthropicTools, codexTools, anthropicMaxOutputTokens, responsesReasoningEffort, codexServiceTier, maxOutputTokens, calibrated, usableContextWindow, keepRecentContextTokens, get messages() { return messages; }, get endpoint() { return endpoint; }, get responses() { return responses; }, get managedContextWindow() { return managedContextWindow; }, get promptCacheKey() { return promptCacheKey; } }, { requestModelStream, requestChatCompletion, contextHistoryHash, summarizeEvictedHistory, streamUsageUnsupportedRoutes, isStreamUsageOptionRejected, promptCacheKeyUnsupportedRoutes, isPromptCacheKeyRejected, writeHistoryTranscript: ocWriteHistoryTranscript, changedFilesNote: () => ocMeowChangedFilesNote(input2, messages) }); /*meow:cfnote*/
@@ -1941,12 +2056,12 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       }
       // steer-step01: 用户在运行中发了「插话」（引导）消息——在两步之间停下，交还给工作台立即处理新消息；
       // 已执行的工具调用都留在本轮记录里，下一轮能看到。
-      // dsh-subagents: 还有子智能体在运行时不交还（交还会结束本次运行、丢下它们），插话在本次回复结束后处理
+      // dsh-subagents: 还有子代理在运行时不交还（交还会结束本次运行、丢下它们），插话在本次回复结束后处理
       if (step > firstStep && input2.shouldYield?.() && !(ocSubNode && ocSubagentRunningDescendants(ocSubNode))) {
         emitTrace({ type: "yield", step, data: { reason: "steering" } });
         return { ...steeringYieldResult({ trace, toolNames, contextCheckpointResult }), ...ocTurnReplayResult(input2, messages, cs) };
       }
-      // dsh-subagents: 上一步之后收到的 agent 消息与子智能体完成通知，在这一步的模型请求前送达
+      // dsh-subagents: 上一步之后收到的 agent 消息与子代理完成通知，在这一步的模型请求前送达
       if (ocSubNode && step > firstStep && ocSubNode.inbox.length) {
         const delivered = ocSubagentDrainInbox(ocSubNode, messages);
         emitTrace({ type: "subagent_inbox", step, data: { name: ocSubNode.name, count: delivered } });
@@ -2411,7 +2526,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           console.error(`[agent-host] step ${step}: tool calls still written as plain text after ${ocTextToolRetryUsed} auto retries; ending the turn`);
           message.content = ocStripped.split(OC_TEXT_TOOL_PLACEHOLDER).join("").trim();
         }
-        // dsh-subagents: dsh 里子智能体结束会再唤醒父 agent；这里父 agent 留在线上等到完成通知（或其他 agent 的消息）后继续
+        // dsh-subagents: dsh 里子代理结束会再唤醒父 agent；这里父 agent 留在线上等到完成通知（或其他 agent 的消息）后继续
         if (ocSubNode && (ocSubNode.inbox.length || ocSubagentRunningDescendants(ocSubNode))) {
           if (!ocSubNode.inbox.length) emitTrace({ type: "subagent_wait", step, data: { name: ocSubNode.name, running: ocSubagentRunningDescendants(ocSubNode) } });
           while (!ocSubNode.inbox.length && ocSubagentRunningDescendants(ocSubNode)) {

@@ -65,7 +65,7 @@ function createContextCompactor(env, deps) {
     // handoff-compaction stage2: 压缩后自动注入 HANDOFF.json 交接卡（子 agent 与仅压缩模式不注入；读失败即为空）
     if (cs.handoffInjection === void 0) {
       try {
-        // 注意：__ocSubagentNode 在主 agent 只要开着子智能体工具也会设置；真正的子 agent 才带 input2.subagentNode
+        // 注意：__ocSubagentNode 在主 agent 只要开着子代理工具也会设置；真正的子 agent 才带 input2.subagentNode
         cs.handoffInjection = input2.subagentNode || input2.compactOnly ? "" : renderHandoffInjection(input2.workspaceRoot);
       } catch {
         cs.handoffInjection = "";

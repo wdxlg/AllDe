@@ -2121,7 +2121,7 @@ var ChatViewPane = class extends ViewPane {
     if (this.ocMenuCapture) { this.ocMenuCapture(buildActions()); return; }
     this.ocShowKeepOpenMenu(anchor, buildActions, "AllDePersonaMenu");
   }
-  // 升级后第一次启动：把已有的（有消息的）对话按当时的外部配置固定一次；子智能体选项同样固定（allde.chat.sessionSubagentOptions 会固定未保存的对话）
+  // 升级后第一次启动：把已有的（有消息的）对话按当时的外部配置固定一次；子代理选项同样固定（allde.chat.sessionSubagentOptions 会固定未保存的对话）
   ocScheduleSessionCfgMigration(attempt) {
     if (this.storageService.getBoolean(OC_SESSION_CFG_MIGRATED_KEY, -1 /* APPLICATION */, false)) return;
     setTimeout(async () => {

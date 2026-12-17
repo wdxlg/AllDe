@@ -3705,7 +3705,7 @@
     card.appendChild(body);
     return card;
   }
-  // ---------- 聊天输入框工具栏（和电脑上一样：＋ 添加上下文 / 模型 / 子智能体 / … | 听写 / 发送；下一行 工作区 / 权限） ----------
+  // ---------- 聊天输入框工具栏（和电脑上一样：＋ 添加上下文 / 模型 / 子代理 / … | 听写 / 发送；下一行 工作区 / 权限） ----------
   function insertMention(path) {
     const ta = $("composer-input"), tok = "#file:" + path + " ";
     const s0 = ta.selectionStart ?? ta.value.length, s1 = ta.selectionEnd ?? s0;
@@ -3843,7 +3843,7 @@
   function initComposerToolbar() {
     $("composer-add").onclick = (e) => { e.preventDefault(); const files = S.tabs.filter((t) => t.kind === "file").slice(0, 8);
       menuAt(e.currentTarget, [{ label: "文件…", key: K("Ctrl+P"), run: () => openQuick("", { insert: true }) }].concat(files.length ? ["-"] : [], files.map((t) => ({ label: "#file:" + t.path, run: () => insertMention(t.path) }))), true); };
-    $("subagent-chip").onclick = (e) => { e.preventDefault(); menuAt(e.currentTarget, [{ label: "子智能体：跟随电脑上的设置", disabled: true, run: () => {} }], true); };
+    $("subagent-chip").onclick = (e) => { e.preventDefault(); menuAt(e.currentTarget, [{ label: "子代理：跟随电脑上的设置", disabled: true, run: () => {} }], true); };
     $("mic-btn").onclick = (e) => { e.preventDefault(); toggleMic(); };
     $("ws-chip").onclick = (e) => { e.preventDefault(); openWsMenu(e.currentTarget); };
     $("perm-chip").onclick = (e) => { e.preventDefault(); openPermMenu(e.currentTarget); };

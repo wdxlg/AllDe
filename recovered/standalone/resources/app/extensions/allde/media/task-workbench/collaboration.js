@@ -439,6 +439,10 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
       const old=cfg.model&&typeof cfg.model==='object'?cfg.model:null;
       if(old&&![...model.options].some(o=>o.value===modelValue(old)))model.append(new Option(old.name||old.id,modelValue(old)));
       model.value=modelValue(old);field(subHost,'子代理模型',model,'subModel');
+      /* model-picker-unify-20261218: 子代理模型也用共享模型选择器；Delete / Backspace 恢复「跟随当前成员模型」 */
+      model.title='点开选择模型（与对话框的模型选择相同）；按 Delete 恢复为跟随当前成员模型';
+      model.addEventListener('mousedown',e=>{if(model.__ocNative)return;e.preventDefault();let cur=null;try{cur=model.value?JSON.parse(model.value):null;}catch{}api('pickModelShared',{current:cur,title:'子代理模型'}).then(m=>{if(!m||!m.vendor||!m.id)return;const v=modelValue(findModel(m)||m);if(![...model.options].some(o=>o.value===v))model.append(new Option(m.name||m.id,v));model.value=v;model.dispatchEvent(new Event('change'));}).catch(()=>{model.__ocNative=true;notice('共享模型选择器不可用，请再点一次使用下拉列表。');});});
+      model.addEventListener('keydown',e=>{if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();model.value='';model.dispatchEvent(new Event('change'));}});
       const choose=check(subHost,'choice','允许在已有许可范围内选择子模型',cfg.allowModelChoice===true);
       readMemberSub=()=>({maxDepth:Number(depth.value),model:model.value?JSON.parse(model.value):null,allowModelChoice:choose.checked,allowedModels:Array.isArray(cfg.allowedModels)?cfg.allowedModels:[]});
     }
@@ -998,7 +1002,9 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
   function fillModels(value){$('tc-model').value=value||'';const list=catalogModels();let ref=null;try{ref=value?JSON.parse(value):null;}catch{}const hit=findModel(ref);
     $('tc-model-label').textContent=hit?hit.name||hit.id:ref?'当前不可用：'+ref.id:list.length?'选择模型':'没有可用模型，请先配置供应商';$('tc-model-group').textContent=hit?modelGroup(hit):'';$('tc-model-btn').classList.toggle('placeholder',!hit);try{memberCustom?.setModel?.(ref);}catch{}}
   function closeModelPop(){mp=null;const pop=$('tc-model-pop');if(pop){pop.hidden=true;$('tc-model-btn').setAttribute('aria-expanded','false');}}
-  function openModelPop(){if(!catalogModels().length){notice('没有可用模型，请先在对话框的模型下拉里「配置供应商」。',true);return;}mp={q:'',focus:-1,rows:[]};$('tc-model-search').value='';$('tc-model-pop').hidden=false;$('tc-model-btn').setAttribute('aria-expanded','true');drawModelList(true);setTimeout(()=>$('tc-model-search').focus(),0);}
+  /* model-picker-unify-20261218: 成员模型改用工作台共享模型选择器（与 Chat 输入框同一个组件、同一份模型列表）；工作台没有该命令时才退回下面的旧弹层 */
+  function openModelPop(){if(!catalogModels().length){notice('没有可用模型，请先在对话框的模型下拉里「配置供应商」。',true);return;}let cur=null;try{cur=$('tc-model').value?JSON.parse($('tc-model').value):null;}catch{}$('tc-model-btn').setAttribute('aria-expanded','true');api('pickModelShared',{current:cur,title:'成员模型'}).then(m=>{$('tc-model-btn').setAttribute('aria-expanded','false');if(m&&m.vendor&&m.id)pickModel(modelValue(findModel(m)||m));}).catch(()=>openModelPopLegacy());}
+  function openModelPopLegacy(){mp={q:'',focus:-1,rows:[]};$('tc-model-search').value='';$('tc-model-pop').hidden=false;$('tc-model-btn').setAttribute('aria-expanded','true');drawModelList(true);setTimeout(()=>$('tc-model-search').focus(),0);}
   function drawModelList(reveal){if(!mp)return;const box=$('tc-model-list'),cur=$('tc-model').value,q=mp.q.trim().toLowerCase(),groups=new Map();box.replaceChildren();mp.rows=[];mp.heads=[];
     for(const x of catalogModels()){const dm=dutyMetaOf(x);if(q&&![x.name,x.id,modelGroup(x),dm?.full].some(s=>String(s||'').toLowerCase().includes(q)))continue;const g=modelGroup(x);if(!groups.has(g))groups.set(g,[]);groups.get(g).push([x,dm]);}
     if(!groups.size){box.append(el('div','没有匹配的模型','tc-mpick-empty'));}
@@ -1782,7 +1788,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
       const sum=el('summary',null,'tc-trace-sum');const chev=el('span',null,'tc-trace-chev');chev.innerHTML='<svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l4 4-4 4"/></svg>';
       const label=el('span',null,'tc-trace-label');
       if(it.k==='think'){if(running){label.append('正在思考');if(it.start)label.append(' · ',liveTime(it.start));}else label.append(typeof it.ms==='number'?'思考了 '+secs(it.ms):'思考过程');}
-      else if(it.k==='subagent'){label.append((running?'正在并行探索 ':it.status==='error'?'子智能体失败 ':'子智能体已完成 ')+(it.name||'子智能体'));if(running&&it.start)label.append(' · ',liveTime(it.start));else if(typeof it.ms==='number')label.append(' · '+secs(it.ms));}
+      else if(it.k==='subagent'){label.append((running?'正在并行探索 ':it.status==='error'?'子代理失败 ':'子代理已完成 ')+(it.name||'子代理'));if(running&&it.start)label.append(' · ',liveTime(it.start));else if(typeof it.ms==='number')label.append(' · '+secs(it.ms));}
       else{label.append((running?'正在调用 ':it.error?'调用出错 ':'已调用 ')+toolShort(it.name));if(running){if(it.start)label.append(' · ',liveTime(it.start));}else if(typeof it.ms==='number')label.append(' · '+secs(it.ms));}
       if(running)phase(label,1500);
       sum.append(chev,el('span',it.k==='subagent'?'⑂':it.k==='tool'?'🔧':'💭','tc-trace-ico'),label);
@@ -1801,7 +1807,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
       let n=Math.min(len,(x.shown||0)+Math.max(dt?rate*dt/1000:0,0));const code=String(x.text).charCodeAt(Math.floor(n)-1);if(code>=0xD800&&code<=0xDBFF)n=Math.min(len,Math.floor(n)+1);x.shown=n;changed=true;if(n<len)more=true;else if(x.done)released=true;}
     if(changed)drawStreamsSoon();if(released){lastChatKey='';drawChat();}if(more)revealRaf=requestAnimationFrame(revealTick);}
   const revealSoon=()=>{if(!revealRaf)revealRaf=requestAnimationFrame(revealTick);};
-  function streamState(x){const tr=x.trace||[];if(!tr.length&&!String(x.text||'').length)return '正在思考';for(let i=tr.length-1;i>=0;i--){const t=tr[i];if(t.k==='subagent'&&t.running)return '子智能体探索中';if(t.k==='tool'&&t.running)return '正在调用 '+toolShort(t.name);}const last=tr.at(-1);if(last&&last.k==='think'&&(last.live||!last.done)&&!x.text)return '正在思考';return '正在回复';}
+  function streamState(x){const tr=x.trace||[];if(!tr.length&&!String(x.text||'').length)return '正在思考';for(let i=tr.length-1;i>=0;i--){const t=tr[i];if(t.k==='subagent'&&t.running)return '子代理探索中';if(t.k==='tool'&&t.running)return '正在调用 '+toolShort(t.name);}const last=tr.at(-1);if(last&&last.k==='think'&&(last.live||!last.done)&&!x.text)return '正在思考';return '正在回复';}
   function drawStreams(){const list=$('tc-messages');if(!list)return;let box=list.querySelector(':scope > .tc-streams');const atBottom=list.scrollHeight-list.scrollTop-list.clientHeight<80;
     const chatNow=team().chat||[];const now=Date.now();
     for(const [k,x] of streams){if(!x.done)continue;const landed=chatNow.some(m=>m.from===x.memberId&&(m.channel||'group')===x.channel&&Date.parse(m.time)>=x.startedAt-2000);if((landed&&revealed(x))||now-x.doneAt>8000)streams.delete(k);}
