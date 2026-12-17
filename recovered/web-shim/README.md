@@ -31,11 +31,15 @@ First start downloads the official VS Code server of the same version (1.136.1, 
 
 ## Startup speed
 
-- `Start-AllDe-Web.cmd` passes `--open`: the browser opens when the server listens (~0.2 s), not after a fixed wait;
-  an already running server just opens the page. Requests to the VS Code server wait until it listens.
-- `index.html` preloads the versioned workbench bundle (~40 MB). A short-lived worker patches it and caches
-  only the requested encoding (Brotli, gzip or raw) in `<home>/cache/workbench/`. Concurrent requests for
-  the same build and encoding share one job. A matching ETag can be answered without loading the bundle.
+- The signed-in shell and assets can load during first-run server preparation. The browser waits for the
+  authenticated `/__shim/remote-status` before starting the remote workbench; the server commit may only
+  become available after installation. Preparation errors are shown in the splash, not an empty explorer.
+- Both the workspace URI and the remote extension host use the public `hostname:port` (including `:443`
+  for HTTPS and `:80` for HTTP). A reverse proxy must forward WebSocket upgrades on that same origin.
+- `index.html` registers the file import map before preloading the versioned workbench. Packaged builds
+  include Brotli and gzip representations under `web-shim/prebuilt/`. A missing/stale representation or
+  custom desktop build falls back to the existing worker and per-version disk cache. Concurrent requests
+  for a build and encoding share one job; a matching ETag avoids loading the bundle.
 - The UI message table (~1 MB) is served once per version under `/__shim/nls/<hash>.json` (immutable); `config.json`
   carries only `nls.messagesUrl` and `web/shim.js` puts the messages back into the configuration.
 - Not done (needs your OK): starting the server at Windows sign-in, so the first page load skips the server start.

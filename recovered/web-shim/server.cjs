@@ -110,6 +110,7 @@ function desktopFolder() {
 const FOLDER_FIXED = cfg.folder || '';
 const folderDefault = () => FOLDER_FIXED || desktopFolder() || os.homedir();
 const NO_SERVER = has('no-server');
+let remoteState = NO_SERVER ? 'disabled' : 'installing';
 const PID_FILE = path.join(HOME, 'web-shim.pid');
 
 if (has('print-token')) { console.log(cfg.token); process.exit(0); }
@@ -274,6 +275,7 @@ function windowConfig(query, proxied) {
 		os: { release: os.release(), hostname: os.hostname(), arch: os.arch() },
 		desktopVersion: product.version,
 		_shim: {
+			remoteState,
 			platform: process.platform, arch: process.arch, node: process.versions.node,
 			commit: product.commit || '', serverCommit: sp.commit || '', serverToken: SERVER_TOKEN,
 			webviewPort: WVPORT, sameOriginWebviews: !!proxied, sigs: monitor.sigs(), folder,
@@ -574,37 +576,32 @@ const WB_MAIN = /^out\/vs\/(workbench\/workbench|sessions\/sessions)\.desktop\.m
 // Keep only the requested representation on disk. Large buffers are shared by concurrent requests,
 // not retained for the lifetime of the server. A cache miss must not block login, IPC or heartbeats.
 const WB_CACHE_DIR = path.join(HOME, 'cache', 'workbench');
-const WB_PATCH_V = '4'; // bump when the hooks or worker output change
+const wbCompiler = path.join(SHIM, 'lib', 'workbench-bundle.cjs');
+const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+const WB_PATCH_V = sha256(fs.readFileSync(wbCompiler));
 const wbPending = new Map();
 let wbQueue = Promise.resolve();
 const md5 = (b) => crypto.createHash('md5').update(b).digest('hex');
-// Hooks for the web-only customisation (overlay/customize.json): each calls window.__ocWebHide (set by web/shim.js
-// before the bundle loads) and is a no-op without it. [name, pattern, replacement]
-const H = 'globalThis.__ocWebHide';
-const WB_HOOKS = [
-	// menus, toolbars, context menus and the command palette (MenuRegistry.getMenuItems)
-	['menus', /(this\._appendImplicitItems\((\w+)\);\s*\}\s*)return \2;(\s*\}\s*_appendImplicitItems\()/,
-		`$1return ${H} ? ${H}.menuItems(arguments[0], $2) : $2;$3`],
-	// status bar entries (StatusbarPart.addEntry)
-	['statusbar', /(\n(\s*)addEntry\((\w+), (\w+), alignment, priorityOrLocation = 0\) \{)(\s*let priority;)/,
-		`$1\n$2  if (${H} && ${H}.statusbar($3, $4)) { return ${H}.noEntry(); }$5`],
-	// views (ViewsRegistry.registerViews2)
-	['views', /(\n\s*registerViews2\((\w+)\) \{)/, `$1 if (${H}) { $2 = ${H}.viewGroups($2); }`],
-	// Settings editor (DefaultSettings.getRegisteredGroups)
-	['settings', /(getRegisteredGroups\(\) \{\s*const (\w+) = Registry\.as\(\w+\.Configuration\);\s*const (\w+) = \{ \.\.\.\2\.getConfigurationProperties\(\) \};)/,
-		`$1 if (${H}) { ${H}.settings($3); }`],
-	// AllDe settings editor sections (AICustomizationWorkspaceService)
-	['sections', /(this\.managementSections = )(\[\s*AICustomizationManagementSection\.[\s\S]*?\]);/, `$1${H} ? ${H}.sections($2) : $2;`],
-	// tab title of the AllDe settings editor (AICustomizationManagementEditorInput, desktop: "MCP")
-	['editorNames', /(getName\(\) \{[^{}]{0,200}?)return "MCP";/, `$1return ${H} ? ${H}.editorName(this.typeId, "MCP") : "MCP";`],
-	// editors that never open in the web (EditorGroupView.doOpenEditor: every open route ends there)
-	['editors', /(async doOpenEditor\((\w+), \w+, \w+\) \{\s*if \(!\2 \|\| \2\.isDisposed\(\))\)/, `$1 || ${H} && ${H}.blockEditor($2))`],
-	// ... nor come back with the last session's tabs (EditorGroupModel deserialize)
-	['editorRestore', /(const editorSerializer = )(\w+)(\.getEditorSerializer\()(\w+)(\.id\);)/, `$1${H} && ${H}.blockEditor($4.id) ? void 0 : $2$3$4$5`],
-	// commands that run another command in the web (CommandService.executeCommand: palette, menus, keybindings, the extension)
-	['redirects', /(async executeCommand\((\w+), \.\.\.(\w+)\) \{\s*this\._logService\.trace\("CommandService#executeCommand", \2\);)/,
-		`$1 if (${H}) { const r = ${H}.redirect($2); if (r) { $2 = r[0]; $3 = r.slice(1); } }`]
-];
+// A different --app or a rolling update must never get an older bundle. Check
+// the desktop file once per version, sharing the read across encoding variants.
+let checkedSource;
+async function sourceDigest(file) {
+	const hash = crypto.createHash('sha256');
+	for await (const chunk of fs.createReadStream(file)) { hash.update(chunk); }
+	return hash.digest('hex');
+}
+async function packagedWorkbench(file, version, encoding) {
+	if (!encoding || path.basename(file) !== 'workbench.desktop.main.js') { return null; }
+	const dir = path.join(SHIM, 'prebuilt');
+	try {
+		const manifest = readJsonCached(path.join(dir, 'workbench.json'));
+		if (manifest.compiler !== WB_PATCH_V || !manifest[encoding]) { return null; }
+		if (checkedSource?.version !== version) { checkedSource = { version, digest: sourceDigest(file) }; }
+		if (await checkedSource.digest !== manifest.source) { return null; }
+		const bytes = await fs.promises.readFile(path.join(dir, 'workbench.js.' + encoding));
+		return sha256(bytes) === manifest[encoding] ? bytes : null;
+	} catch { return null; }
+}
 function workbenchVersion(file, st) {
 	return 'wb-' + md5([WB_PATCH_V, file, st.size, st.mtimeMs].join('|')).slice(0, 16);
 }
@@ -612,11 +609,13 @@ function prepareWorkbench(file, version, encoding) {
 	const name = path.basename(file, '.js');
 	const target = path.join(WB_CACHE_DIR, `${name}-${version}.js${encoding ? '.' + encoding : ''}`);
 	if (wbPending.has(target)) { return wbPending.get(target); }
-	const job = fs.promises.readFile(target).catch(() => {
+	const job = fs.promises.readFile(target).catch(async () => {
+		const packaged = await packagedWorkbench(file, version, encoding);
+		if (packaged) { return packaged; }
 		// A mix of gzip, Brotli and raw clients should not start several large workers at once.
 		const build = wbQueue.then(() => new Promise((resolve, reject) => {
-			const worker = new Worker(path.join(SHIM, 'lib', 'workbench-bundle.cjs'), {
-				workerData: { file, encoding, hooks: WB_HOOKS, name, version, target }
+			const worker = new Worker(wbCompiler, {
+				workerData: { file, encoding, name, version, target }
 			});
 			const timer = setTimeout(() => { void worker.terminate(); reject(new Error('bundle worker timeout')); }, 60000);
 			worker.once('error', reject);
@@ -836,6 +835,11 @@ function handle(req, res) {
 		res.writeHead(401, { 'X-OC-Session': 'revoked', 'Cache-Control': 'no-store' }); return res.end('sign in at /__login');
 	}
 	if (p === '/__shim/session') { res.writeHead(204, { 'Cache-Control': 'no-store' }); return res.end(); } // hark-web-r4-20261129: signed-in probe
+	if (p === '/__shim/remote-status') {
+		// Only reached after the same access checks as config.json. No process details or credentials.
+		res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+		return res.end(JSON.stringify({ state: remoteState, commit: remoteState === 'ready' ? serverProduct().commit : undefined }));
+	}
 	if (p === '/' || p === '/index.html') {
 		firstPageAt = Date.now();
 		lastConfig = windowConfig(u.searchParams, auth.isTrustedProxy(req));
@@ -845,6 +849,7 @@ function handle(req, res) {
 		try { tpl = fs.readFileSync(tplPath, 'utf8'); } catch { res.writeHead(500); return res.end('index.html missing'); }
 		const nlsUrl = lastConfig.nls && lastConfig.nls.messagesUrl ? lastConfig.nls.messagesUrl : '';
 		const preloads = [
+			`<link rel="preload" href="${urls.shimJs}" as="script" fetchpriority="high">`,
 			nlsUrl ? `<link rel="preload" href="${nlsUrl}" as="fetch" crossorigin>` : '',
 			`<link rel="stylesheet" href="${urls.overlayCss}" data-oc-overlay-css="1">`,
 			`<link rel="preload" href="${urls.overlayJs}" as="script">`
@@ -971,21 +976,38 @@ function proxyHeaders(rawHeaders) {
 function proxyPath(url) { return url.replace(ROOT_RE, serverRoot()); }
 // the page can be open before the VS Code server listens (the launcher opens the browser as soon as this server
 // listens): hold proxied requests until it does instead of failing them
-let serverUp = Promise.resolve();
+let serverUp = Promise.resolve(false);
 function watchServerUp(me) {
 	const t0 = Date.now();
 	serverUp = new Promise((resolve) => {
 		const probe = () => {
-			if (child !== me || stopping) { return resolve(); }
+			if (child !== me || stopping) { return resolve(false); }
 			const s = net.connect(SPORT, '127.0.0.1');
-			s.once('connect', () => { s.destroy(); log(`vscode server listening after ${Date.now() - t0} ms`); resolve(); });
-			s.once('error', () => { s.destroy(); if (Date.now() - t0 > 60000) { return resolve(); } setTimeout(probe, Date.now() - t0 < 2000 ? 80 : 500); });
+			s.once('connect', () => {
+				s.destroy();
+				if (child !== me || stopping) { return resolve(false); }
+				remoteState = 'ready';
+				log(`vscode server listening after ${Date.now() - t0} ms`);
+				resolve(true);
+			});
+			s.once('error', () => {
+				s.destroy();
+				if (child !== me || stopping) { return resolve(false); }
+				if (Date.now() - t0 > 60000) { remoteState = 'failed'; log('VS Code server readiness timed out'); return resolve(false); }
+				setTimeout(probe, Date.now() - t0 < 2000 ? 80 : 500);
+			});
 		};
 		probe();
 	});
 }
 const vscodeAgent = new http.Agent({ keepAlive: true, maxSockets: 64, keepAliveMsecs: 30000 });
-function proxyHttp(req, res) { serverUp.then(() => { if (!res.destroyed) { proxyHttpNow(req, res); } }); }
+function proxyHttp(req, res) {
+	serverUp.then(ready => {
+		if (res.destroyed) { return; }
+		if (!ready || remoteState !== 'ready') { res.writeHead(503, { 'Cache-Control': 'no-store', 'Retry-After': '2' }); return res.end('remote service not ready'); }
+		proxyHttpNow(req, res);
+	});
+}
 function proxyHttpNow(req, res) {
 	const pr = http.request({ host: '127.0.0.1', port: SPORT, agent: vscodeAgent, method: req.method, path: proxyPath(req.url), headers: proxyHeaders(req.rawHeaders) }, (r) => {
 		r.on('error', () => res.destroy());
@@ -995,7 +1017,14 @@ function proxyHttpNow(req, res) {
 	pr.on('error', (e) => { if (res.destroyed) { return; } if (res.headersSent) { return res.destroy(); } res.writeHead(502); res.end('vscode server unavailable: ' + e.message); });
 	req.pipe(pr);
 }
-function proxyUpgrade(req, sock, head) { sock.pause(); serverUp.then(() => { sock.resume(); proxyUpgradeNow(req, sock, head); }); }
+function proxyUpgrade(req, sock, head) {
+	sock.pause();
+	serverUp.then(ready => {
+		if (sock.destroyed) { return; }
+		if (!ready || remoteState !== 'ready') { return sock.destroy(); }
+		proxyUpgradeNow(req, sock, head);
+	});
+}
 function proxyUpgradeNow(req, sock, head) {
 	if (sock.destroyed) { return; }
 	const up = net.connect(SPORT, '127.0.0.1', () => {
@@ -1094,6 +1123,12 @@ async function ensureServer() {
 	return fs.existsSync(path.join(SERVER, 'out', 'server-main.js'));
 }
 function startServer() {
+	if (stopping || NO_SERVER) { return; }
+	remoteState = 'starting';
+	try { launchServer(); }
+	catch (e) { remoteState = 'failed'; log('VS Code server unavailable: ' + e.message); }
+}
+function launchServer() {
 	const { extDir } = linkExtensions();
 	const sp = serverProduct();
 	let appVersion = '';
@@ -1117,7 +1152,7 @@ function startServer() {
 	try { child = cp.spawn(nodeExe, args, { env, stdio: ['ignore', out, out], windowsHide: true }); }
 	finally { fs.closeSync(out); }
 	child.once('error', e => { log('VS Code server error: ' + e.message); });
-	if (!child.pid) { child = null; return; }
+	if (!child.pid) { child = null; remoteState = 'failed'; return; }
 	fs.writeFileSync(path.join(HOME, 'vscode-server.pid'), String(child.pid));
 	log(`vscode server ${sp.version || '?'} pid ${child.pid} on 127.0.0.1:${SPORT} (reconnection grace ${GRACE_SECONDS}s)`);
 	const me = child;
@@ -1127,12 +1162,14 @@ function startServer() {
 		if (child !== me || stopping) { return; }
 		child = null;
 		const t = Date.now(); restarts = restarts.filter(x => t - x < 120000); restarts.push(t);
-		if (restarts.length > 4) { log('VS Code server keeps exiting; not restarting it again (see vscode-server.log)'); return; }
+		if (restarts.length > 4) { remoteState = 'failed'; log('VS Code server keeps exiting; not restarting it again (see vscode-server.log)'); return; }
+		remoteState = 'starting';
 		setTimeout(() => { if (!child && !stopping) { startServer(); } }, 2000);
 	});
 }
 function restartServer(reason) {
 	if (!child) { return; }
+	remoteState = 'starting';
 	log('restarting the VS Code server: ' + reason);
 	const old = child; child = null;
 	old.once('exit', () => setTimeout(startServer, 300));
@@ -1178,9 +1215,6 @@ function alreadyRunning() {
 	if (!isLoopbackBind(cfg.host) && !tls) { log(`WARNING: serving ${cfg.host} over plain http. Sign-in is required, but the password and session travel unencrypted unless the network itself is encrypted (e.g. Tailscale); browsers also disable clipboard and webviews (service workers) on non-https origins other than localhost.`); }
 	// a VS Code server left over from a run that was killed without cleanup (e.g. console closed hard)
 	try { const old = Number(fs.readFileSync(path.join(HOME, 'vscode-server.pid'), 'utf8')); if (old && isOurServer(old)) { log('stopping a leftover VS Code server (pid ' + old + ')'); if (process.platform === 'win32') { cp.spawnSync('taskkill', ['/F', '/T', '/PID', String(old)], { stdio: 'ignore', windowsHide: true }); } else { process.kill(old); } } } catch { }
-	if (!NO_SERVER) {
-		try { if (await ensureServer()) { startServer(); } } catch (e) { log('VS Code server unavailable: ' + e.message); }
-	}
 	const mk = (h) => tls ? https.createServer(tls, h) : http.createServer(h);
 	const main = mk(handle);
 	main.on('upgrade', onUpgrade);
@@ -1189,6 +1223,14 @@ function alreadyRunning() {
 	wv.on('error', (e) => log('webview port ' + WVPORT + ' unavailable (' + e.message + '); webviews only work through localhost'));
 	main.listen(PORT, cfg.host, () => {
 		fs.writeFileSync(PID_FILE, String(process.pid));
+		// Serve the signed-in shell and begin transferring assets while the official
+		// server is being prepared. The workbench handshake still waits for readiness.
+		if (!NO_SERVER) {
+			void ensureServer().then(found => {
+				if (!found) { remoteState = 'failed'; return; }
+				startServer();
+			}).catch(e => { remoteState = 'failed'; log('VS Code server unavailable: ' + e.message); });
+		}
 		const proto = tls ? 'https' : 'http';
 		const shown = cfg.host === '127.0.0.1' || cfg.host === '::1' ? 'localhost' : cfg.host === '0.0.0.0' || cfg.host === '::' ? os.hostname() : cfg.host;
 		log(`AllDe web on ${proto}://${shown}:${PORT}/  (bound ${cfg.host}; app=${APP}; home=${HOME})`);

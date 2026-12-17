@@ -176,6 +176,12 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAEklEQVR
 	const rendered = await waitFor(page, () => !!(document.querySelector('.monaco-workbench .part.editor') && document.querySelector('.monaco-workbench .part.statusbar')), 60000);
 	const timing = await page.evaluate(() => window.__ocShim && { tImported: window.__ocShim.tImported, tFirstRender: window.__ocShim.tFirstRender });
 	ok('workbench renders', rendered, timing ? `import ${Math.round(timing.tImported || 0)} ms, first render ${Math.round(timing.tFirstRender || 0)} ms (wall ${Date.now() - t0} ms)` : '');
+	const connectedAddress = await page.evaluate(() => {
+		const c = window.vscode?.context?.configuration();
+		const port = location.port || (location.protocol === 'https:' ? '443' : '80');
+		return c?.remoteAuthority === `${location.hostname}:${port}` && c.workspace?.uri?.authority === c.remoteAuthority;
+	});
+	ok('workspace and remote host share the explicit public port, including 443 and 80', connectedAddress);
 	const explorer = await waitFor(page, () => [...document.querySelectorAll('.explorer-folders-view .monaco-list-row')].some(r => /hello\.ts/.test(r.textContent)), 45000);
 	const explorerAt = Date.now();
 	ok('explorer lists remote folder (token + commit handshake)', explorer);

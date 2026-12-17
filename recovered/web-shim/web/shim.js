@@ -5,7 +5,10 @@
 	'use strict';
 	const T0 = performance.now();
 	const origin = location.origin;
-	const authority = location.host;
+	// Browsers omit :443 / :80 from location.host, but the desktop resolver
+	// requires host:port. The public origin is authoritative even behind a proxy.
+	const publicPort = location.port || (location.protocol === 'https:' ? '443' : '80');
+	const authority = `${location.hostname}:${publicPort}`;
 	const errors = [];
 	window.__ocShim = { t0: T0, errors, unhandled: {} };
 	const note = (k) => { window.__ocShim.unhandled[k] = (window.__ocShim.unhandled[k] || 0) + 1; };
@@ -21,7 +24,7 @@
 	// webviews: locally on <id>.localhost (own origin per webview); remotely (no wildcard DNS) on the
 	// webview port of the same host, under /__webview/<id>/ (an origin separate from the workbench)
 	const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(location.hostname);
-	let wvPort = Number(location.port || (location.protocol === 'https:' ? 443 : 80)) + 2;
+	let wvPort = Number(publicPort) + 2;
 	// through the AllDe web remote proxy (tunnel, one origin) webviews stay on this origin under /__webview/<id>/
 	const wvOrigin = () => shimCfg && shimCfg.sameOriginWebviews ? location.origin : `${location.protocol}//${location.hostname}:${wvPort}`;
 	const VF = 'vscode-file://vscode-app/';
@@ -33,16 +36,19 @@
 		const m = /^vscode-webview:\/\/([^/]+)\/(.*)$/.exec(u);
 		if (m) {
 			if (shimCfg && shimCfg.sameOriginWebviews) { return `${location.origin}/__webview/${m[1]}/${m[2]}`; }
-			return LOCAL ? `${location.protocol}//${m[1]}.localhost:${location.port}/__webview/${m[2]}` : `${wvOrigin()}/__webview/${m[1]}/${m[2]}`;
+			return LOCAL ? `${location.protocol}//${m[1]}.localhost:${publicPort}/__webview/${m[2]}` : `${wvOrigin()}/__webview/${m[1]}/${m[2]}`;
 		}
 		return u;
 	};
 	// values may be TrustedScriptURL objects (AMD loader for xterm etc.), so compare their string form
 	const rwAny = (v) => { if (v == null || (typeof v !== 'string' && typeof v !== 'object')) { return v; } const s = String(v); const r = rw(s); return r !== s ? r : v; };
-	const im = document.createElement('script');
-	im.type = 'importmap';
-	im.textContent = JSON.stringify({ imports: { [VF]: origin + '/__vscode-file/' } });
-	document.head.appendChild(im);
+	// New pages declare the map before modulepreload. Keep older templates usable.
+	if (!document.getElementById('oc-file-imports')) {
+		const im = document.createElement('script');
+		im.type = 'importmap';
+		im.textContent = JSON.stringify({ imports: { [VF]: origin + '/__vscode-file/' } });
+		document.head.appendChild(im);
+	}
 	for (const [C, prop] of [[HTMLIFrameElement, 'src'], [HTMLImageElement, 'src'], [HTMLScriptElement, 'src'], [HTMLLinkElement, 'href'], [HTMLSourceElement, 'src'], [HTMLMediaElement, 'src']]) {
 		const d = Object.getOwnPropertyDescriptor(C.prototype, prop);
 		if (d && d.set) { Object.defineProperty(C.prototype, prop, { ...d, set(v) { d.set.call(this, rwAny(v)); } }); }
@@ -526,26 +532,63 @@ function fakeExtHost(port) {
 		sp.classList.add('done');
 		setTimeout(() => { try { sp.remove(); } catch { } }, 180);
 	}
+	async function readBootJson(url, timeout) {
+		const controller = new AbortController();
+		const timer = setTimeout(() => controller.abort(), timeout);
+		try {
+			const r = await fetch(url, { credentials: 'same-origin', signal: controller.signal });
+			if (!r.ok) { throw Object.assign(new Error(`HTTP ${r.status}`), { status: r.status }); }
+			return await r.json();
+		} finally { clearTimeout(timer); }
+	}
+	async function loadMessages(nls) {
+		if (!nls?.messagesUrl) { return nls; }
+		try {
+			const messages = await readBootJson(nls.messagesUrl, 12000);
+			if (!Array.isArray(messages) || !messages.length) { throw new Error('empty message table'); }
+			return { messages, language: nls.language };
+		} catch (e) {
+			if (e.status === 401 || e.status === 403) { throw e; }
+			// A publish or locale change can invalidate the table between HTML and fetch.
+			recordError('UI messages fallback: ' + e.message);
+			const messages = await readBootJson('/__app/out/nls.messages.json', 12000);
+			if (!Array.isArray(messages) || !messages.length) { throw new Error('界面语言资源不可用'); }
+			return { messages, language: 'en' };
+		}
+	}
+	async function waitForRemote(sh) {
+		if (!sh.remoteState || sh.remoteState === 'ready' || sh.remoteState === 'disabled') { return; }
+		const end = Date.now() + 180000;
+		const message = document.querySelector('#oc-boot-splash .message');
+		let delay = 250;
+		while (Date.now() < end) {
+			if (message) { message.textContent = sh.remoteState === 'installing' ? '正在准备首次运行需要的远程扩展服务…' : '正在连接远程扩展服务…'; }
+			const status = await readBootJson('/__shim/remote-status', 10000);
+			if (status.state === 'ready') {
+				sh.serverCommit = status.commit || sh.serverCommit;
+				return;
+			}
+			if (status.state === 'failed') { throw new Error('远程扩展服务未能启动，请检查主机上的 web-shim.log 和 vscode-server.log 后重试。'); }
+			sh.remoteState = status.state;
+			await new Promise(resolve => setTimeout(resolve, delay));
+			delay = Math.min(delay * 2, 2000);
+		}
+		throw new Error('等待远程扩展服务超时，请检查主机网络和服务状态。');
+	}
 	async function boot() {
 		let cfgRaw = window.__OC_BOOT_CONFIG__;
 		if (cfgRaw !== undefined) {
 			try { delete window.__OC_BOOT_CONFIG__; } catch { window.__OC_BOOT_CONFIG__ = undefined; }
 		} else {
-			const res = await fetch('/__shim/config.json' + location.search, { cache: 'no-store', signal: AbortSignal.timeout(30000) });
-			if (!res.ok) { throw new Error('配置加载失败：HTTP ' + res.status); }
-			cfgRaw = await res.text();
+			cfgRaw = await readBootJson('/__shim/config.json' + location.search, 30000);
 		}
-		const cfgText = typeof cfgRaw === 'string' ? cfgRaw : JSON.stringify(cfgRaw);
-		const cfg = JSON.parse(cfgText.split('__AUTHORITY__').join(authority));
+		const cfg = typeof cfgRaw === 'string' ? JSON.parse(cfgRaw) : cfgRaw;
+		cfg.remoteAuthority = authority;
+		if (cfg.workspace?.uri?.scheme === 'vscode-remote') { cfg.workspace.uri.authority = authority; }
 		const sh = cfg._shim || {};
 		const urls = sh.assetUrls || {};
 		const wbJsUrl = urls.workbenchJs || '/__app/out/vs/workbench/workbench.desktop.main.js';
-		if (cfg.nls && cfg.nls.messagesUrl) {
-			// served separately under an immutable URL (browser-cached & preloaded in <head>); the configuration carries it like the desktop's
-			const r = await fetch(cfg.nls.messagesUrl, { credentials: 'same-origin', signal: AbortSignal.timeout(30000) });
-			if (!r.ok) { throw new Error('UI messages: HTTP ' + r.status); }
-			cfg.nls = { messages: await r.json(), language: cfg.nls.language };
-		}
+		[cfg.nls] = await Promise.all([loadMessages(cfg.nls), waitForRemote(sh)]);
 		shimCfg = sh;
 		if (sh.webviewPort) { wvPort = sh.webviewPort; }
 		const env = {};
@@ -707,6 +750,7 @@ function fakeExtHost(port) {
 		try { navigator.sendBeacon('/__shim/report', JSON.stringify({ t: window.__ocShim, url: location.href })); } catch { }
 	}
 	boot().catch(e => {
+		if (e?.status === 401 || e?.status === 403) { toLogin(); return; }
 		recordError('boot: ' + (e && e.stack || e));
 		console.error('[web-shim] boot failed', e);
 		const splash = document.getElementById('oc-boot-splash');
