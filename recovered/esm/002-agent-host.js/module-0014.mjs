@@ -136,6 +136,9 @@ function parseAgentCheckpoint(value) {
     workspaceRoot: row.workspaceRoot,
     workspaceRoots: Array.isArray(row.workspaceRoots) ? row.workspaceRoots : void 0,
     nextStep: Number(row.nextStep),
+    ...Number.isSafeInteger(row.retryTotal) && row.retryTotal >= 0 ? { retryTotal: row.retryTotal } : {},
+    ...Number.isSafeInteger(row.cardNudges) && row.cardNudges >= 0 ? { cardNudges: row.cardNudges } : {},
+    ...["blocked", "cancelled", "interrupted", "cleared"].includes(row.cardStop) ? { cardStop: row.cardStop } : {},
     toolNames: row.toolNames,
     messages,
     createdAt: typeof row.createdAt === "string" ? row.createdAt : (/* @__PURE__ */ new Date()).toISOString()
@@ -652,6 +655,7 @@ async function dispatch(method, params) {
             const result = asRecord(await requestPeer("ide/tool/invoke", { runId, name, arguments: args, ...(typeof meta?.callId === "string" && meta.callId ? { callId: meta.callId } : {}), ...(meta?.session && typeof meta.session.id === "string" && meta.session.id ? { session: { id: meta.session.id, parentID: typeof meta.session.parentID === "string" && meta.session.parentID ? meta.session.parentID : null, depth: Number(meta.session.depth) || 1 } } : {}) }, brokerTimeoutMs, abortController.signal));
             return {
               text: typeof result.text === "string" ? result.text : JSON.stringify(result),
+              ...result.taskCard ? { taskCard: result.taskCard } : {},
               isError: result.isError === true
             };
           },

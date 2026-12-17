@@ -1813,7 +1813,11 @@ var BridgeToolDispatcher = class {
         const res = await this.dispatch(cur.tool, cur.arguments ?? {}, { ...extra, _batchSubCall: true });
         const packed = packItem(idx, cur, res);
         results.push(packed);
-        if (packed.isError && !continueOnError) {
+        // Do not start later work in a native Chat batch after an acknowledged stop.
+        const cardStop = String(extra.taskOwnerId ?? "").startsWith("native-chat:") && !packed.isError &&
+          packed.structuredContent?.task_protocol === "task-lifecycle-v1" &&
+          ["blocked", "cancelled", "interrupted"].includes(packed.structuredContent.lifecycle);
+        if ((packed.isError && !continueOnError) || (cardStop && idx + 1 < calls.length)) {
           stoppedEarly = true;
           stoppedAtIndex = idx;
           break;

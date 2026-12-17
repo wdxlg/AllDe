@@ -701,10 +701,13 @@ var BridgeTaskStore = class {
       const patch = new Map(todos.map((t) => [t.id, t]));
       todos = [...previous.todos.map((t) => patch.get(t.id) ?? t), ...todos.filter((t) => !previous.todos.some((old) => old.id === t.id))];
     }
+    // A stop is not a clear or a completion. Keep the actual steps even for a status-only stop.
+    const stopping = input.lifecycle === "blocked" || input.lifecycle === "cancelled";
+    if (stopping && !todos.length && previous) todos = copyTodos(previous.todos);
     todos = parseBridgeTodos({ todos }, this.maxTodos);
-    if (sameTurnCard && reopening && todos.length === previous.todos.length && todos.every((todo, index) => todo.id === previous.todos[index].id && todo.title === previous.todos[index].title && todo.status === previous.todos[index].status)) return this.publicTask(previous);
+    if (!stopping && sameTurnCard && reopening && todos.length === previous.todos.length && todos.every((todo, index) => todo.id === previous.todos[index].id && todo.title === previous.todos[index].title && todo.status === previous.todos[index].status)) return this.publicTask(previous);
     const complete = todos.length > 0 && todos.every((t) => t.status === "completed");
-    if (this.outstandingForOwner(owner) && (complete || input.lifecycle === "completed")) {
+    if (!stopping && this.outstandingForOwner(owner) && (complete || input.lifecycle === "completed")) {
       throw new Error("WAITING_FOR_USER_ANSWERS: 必须收到全部用户回答的 MCP 结果才能标记任务完成。");
     }
     if (input.lifecycle === "completed" && !complete) throw new Error("Completion requires a non-empty, fully completed snapshot.");
@@ -718,7 +721,7 @@ var BridgeTaskStore = class {
       if (false && explicit || input.mode === "patch" || input.expected_revision !== void 0) throw new Error("\u5DF2\u963B\u585E\u6216\u4E2D\u65AD\u7684\u4EFB\u52A1\u5361\u4E0D\u80FD\u8FFD\u52A0\u65B0\u6B65\u9AA4\uFF1B\u8BF7\u7528 new_task=true \u65B0\u5EFA\u4EFB\u52A1\u5361\u3002\u539F\u6B65\u9AA4\u4ECD\u53EF\u7EE7\u7EED\u66F4\u65B0\u3002");
       previous = void 0;
     }
-    if (!todos.length && !explicit && !input.new_task) {
+    if (!todos.length && !explicit && !input.new_task && !stopping) {
       if (previous && !isTerminal(previous.state)) {
         const at2 = this.now();
         const revision2 = previous.revision + 1;
@@ -737,7 +740,8 @@ var BridgeTaskStore = class {
     }
     if (!previous && !todos.length && !input.new_task) return void 0;
     // A reopened handoff stays running until the successor itself reports completion.
-    const state = reopening ? (complete && (input.lifecycle === "completed" || (sameTurnCard && input.lifecycle === void 0)) ? "completed" : input.lifecycle && input.lifecycle !== "completed" ? input.lifecycle : "running")
+    const state = stopping ? input.lifecycle
+      : reopening ? (complete && (input.lifecycle === "completed" || (sameTurnCard && input.lifecycle === void 0)) ? "completed" : "running")
       : complete ? "completed" : !todos.length ? input.new_task ? "waiting_plan" : "cleared" : input.lifecycle ?? "running";
     const at = this.now();
     const removed = previous?.todos.filter((t) => !todos.some((next) => next.id === t.id)) ?? [];
@@ -1556,7 +1560,8 @@ var BridgeTaskStore = class {
         continue;
       }
       const allDone = task.todos.length > 0 && task.todos.every((td) => td?.status === "completed");
-      if (allDone) {
+      // blocked/interrupted are resumable, but ending a reply must not turn them into success.
+      if (allDone && isActive(task.state)) {
         task.state = "completed";
         delete task.interruptReason;
       } else if (task.state === "running" || task.state === "waiting_plan") {

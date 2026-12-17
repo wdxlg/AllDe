@@ -826,8 +826,23 @@ var BridgeManager = class {
       return { text: "本对话的提问已在对话内直接作答，回答已随 bridge_ask_user 的结果返回，无需再 check。", isError: false };
     }
     const result = await this.dispatcher.dispatch(name, args, { signal, commandOwnerId: ownerId, taskOwnerId: ownerId, ...(nativeSession?.sessionId ? { ocSession: nativeSession } : {}) });
+    // Forward only the accepted card state, not the full Bridge history/memory or model-supplied intent.
+    // A batch may have succeeded on the card and failed on a later, unrelated tool (or vice versa).
+    let taskCard;
+    const entries = name === "bridge_batch" ? result.structuredContent?.results : [{ tool: name, ...result }];
+    for (const entry of Array.isArray(entries) ? entries : []) {
+      if (entry.tool !== "set_todos" && entry.tool !== "update_plan") continue;
+      const ack = entry.structuredContent;
+      if (entry.isError || ack?.task_protocol !== "task-lifecycle-v1") {
+        taskCard = { lifecycle: "sync_failed" };
+        continue;
+      }
+      const steps = ack.todos ?? ack.plan ?? [];
+      taskCard = { lifecycle: ack.lifecycle ?? "cleared", completed: steps.filter((t) => t.status === "completed").length, total: steps.length };
+    }
     return {
       text: result.content.filter((block) => block.type === "text").map((block) => block.text).join("\n"),
+      ...taskCard ? { taskCard } : {},
       isError: result.isError === true
     };
   }

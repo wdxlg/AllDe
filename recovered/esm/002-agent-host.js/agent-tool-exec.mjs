@@ -121,7 +121,7 @@ function createToolCallExecutor({ input2, client, availableToolNames, externalTo
         return {
           call,
           toolName,
-          toolResult: { isError: toolResult2.isError ?? false },
+          toolResult: { isError: toolResult2.isError ?? false, ...toolResult2.taskCard ? { taskCard: toolResult2.taskCard } : {} },
           toolText: ocToolHint(toolName, args, toolResult2.text),
           toolImages: [],
           durationMs: Date.now() - startedAt

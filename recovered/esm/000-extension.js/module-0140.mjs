@@ -106,7 +106,7 @@ var SET_TODOS_TOOL = {
       parent_task_id: { type: "string", minLength: 1, maxLength: 80, description: "Optional. Set only when this conversation is a subagent started by another AI: the parent's task_id. The AllDe collaboration canvas then shows it under the parent instead of as its own AI or conversation. Does not change task ownership." },
       subagent: { type: "boolean", description: "Optional. true when this conversation is a subagent (use with or without parent_task_id). Display-only hint for the collaboration canvas." },
       task_title: { type: "string", minLength: 1, maxLength: 160, description: "当前任务主标题，与模型名称分开显示，完成后保留。" },
-      lifecycle: { type: "string", enum: ["running", "completed", "blocked", "cancelled"], description: "Explicit task state. Before final reply send completed only if every step is complete; otherwise send blocked/cancelled truthfully." },
+      lifecycle: { type: "string", enum: ["running", "completed", "blocked", "cancelled"], description: "Revise an inaccurate plan or stop retries yourself: blocked if stuck, cancelled if the plan is no longer appropriate. Unfinished steps may remain. Use completed only for delivered work." },
       mode: { type: "string", enum: ["replace", "patch"], description: "replace (default) replaces the full plan. patch merges stable IDs, requires expected_revision, and preserves omitted steps." },
       overview_session_id: { type: "string", pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$", description: "Random UUID v4 generated per conversation and repeated on its task updates. Unverified grouping hint; never infer from client, MCP connection or task owner. Omit if unavailable." },
       overview_model: { type: "string", maxLength: 80, description: "Actual model answering this conversation, if known. Self-reported and unverified; preferred over overview_provider. Never derive from the user task or client name." },
@@ -173,7 +173,7 @@ var UPDATE_PLAN_TOOL = {
       overview_session_id: { type: "string", pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$", description: "Random UUID v4 generated per conversation and repeated on its task updates. Unverified grouping hint; never infer from client, MCP connection or task owner. Omit if unavailable." },
       overview_model: { type: "string", maxLength: 80, description: "Actual model answering this conversation if known; unverified self-report, preferred over provider, never the user task." },
       overview_provider: { type: "string", maxLength: 80, description: "Provider company only when the model is unknown; unverified self-report. Local edits take priority." },
-      lifecycle: { type: "string", enum: ["running", "completed", "blocked", "cancelled"], description: "Explicit task state. Before final reply send completed only if every step is complete; otherwise send blocked/cancelled truthfully." },
+      lifecycle: { type: "string", enum: ["running", "completed", "blocked", "cancelled"], description: "Revise an inaccurate plan or stop retries yourself: blocked if stuck, cancelled if the plan is no longer appropriate. Unfinished steps may remain. Use completed only for delivered work." },
       explanation: {
         type: "string",
         maxLength: 2e3,
