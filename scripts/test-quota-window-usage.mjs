@@ -53,3 +53,15 @@ test('total only, Gemini, Hark mixed and unavailable usage', () => {
   assert.equal(usage({ total_tokens: 0 }), undefined);
   assert.equal(usage({ credits_used: 1.25 }).costOnly, true);
 });
+
+test('gateway: estimates are not billing data; partial and independent credits survive', () => {
+  const usage = x => normalizeModelUsage(x, 'openai');
+  assert.equal(usage({ gx_usage_source: 'estimated', input_tokens: 20, output_tokens: 5 }), undefined);
+  assert.equal(usage({ estimated: true, prompt_tokens: 20, completion_tokens: 8, total_tokens: 28, output_source: 'official' }).total, 8);
+  assert.equal(usage({ estimated: true, input_source: 'official', input_tokens: 20, output_tokens: 9, total_tokens: 24, total_source: 'official' }).total, 24);
+  assert.deepEqual(usage({ usage_source: 'unavailable', credits_used: 0.23 }), { credits: 0.23, costOnly: true });
+  assert.equal(usage({ cost_source: 'estimated', cost_usd: 0.05 }), undefined);
+  const mixed = normalizeModelUsage({ usage_source: 'mixed_official_estimated', input_source: 'official', input_tokens: 9, cache_read_input_tokens: 4, output_tokens: 13 }, 'anthropic');
+  assert.equal(mixed.total, 13);
+  assert.equal(mixed.partial, true);
+});

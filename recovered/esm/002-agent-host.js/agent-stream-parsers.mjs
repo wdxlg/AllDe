@@ -170,9 +170,9 @@ function ocUsageCostNumber(value) {
 function ocReportedUsageCost(raw) {
   const out = {};
   const cost = ocUsageCostNumber(raw.costUsd ?? raw.cost_usd ?? raw.hark_official_usage?.costUsd) ?? ocUsageCostNumber(raw.cost) ?? ocUsageCostNumber(raw.total_cost);
-  if (cost !== void 0) out.costUsd = cost;
+  if (cost !== void 0 && !/estimat|unavailable/i.test(raw.cost_source || "")) out.costUsd = cost;
   const credits = ocUsageCostNumber(raw.credits_used ?? raw.creditsUsed ?? raw.consumed_credits ?? raw.consumedCredits) ?? ocUsageCostNumber(raw.credits) ?? ocUsageCostNumber(raw.points);
-  if (credits !== void 0) out.credits = credits;
+  if (credits !== void 0 && !/estimat|unavailable/i.test(raw.credits_source || "")) out.credits = credits;
   return out;
 }
 function normalizeModelUsage(raw, kind) {
@@ -184,38 +184,34 @@ function normalizeModelUsage(raw, kind) {
   let output;
   let reasoning;
   const official = raw.hark_official_usage;
-  const estimated = raw.estimated === true || raw.estimated === "true" || /estimated/i.test(raw.hark_usage_source || raw.usage_source || "");
-  const total = usageNumber(official?.totalTokens ?? (estimated ? void 0 : raw.total_tokens ?? raw.totalTokens ?? raw.totalTokenCount ?? raw.total_token_count));
+  // Token 来源按分项判断，积分和官方费用可独立于任何 Token 字段回报。
+  const source = raw.usage_source || raw.hark_usage_source || raw.gx_usage_source || "";
+  const estimated = raw.estimated === true || raw.estimated === "true" || /estimat|unavailable/i.test(source);
+  const reported = (flag) => flag ? flag === "official" || flag === "reported" : !estimated;
+  const hasInput = reported(raw.input_source || raw.hark_input_source);
+  const hasOutput = reported(raw.output_source || raw.hark_output_source);
+  const total = usageNumber(official?.totalTokens ?? (reported(raw.total_source) ? raw.total_tokens ?? raw.totalTokens ?? raw.totalTokenCount ?? raw.total_token_count : void 0));
   const gemini = raw.promptTokenCount != null || raw.candidatesTokenCount != null || raw.prompt_token_count != null || raw.candidates_token_count != null;
-  if (estimated) {
-    // Hark 可能只实报一侧，其余字段（包括相加后的 total_tokens）来自字符估算。
-    input = usageNumber(official?.inputTokens ?? (raw.hark_input_source === "official" ? raw.prompt_tokens : void 0));
-    output = usageNumber(official?.outputTokens ?? (raw.hark_output_source === "official" ? raw.completion_tokens : void 0));
-    if (input !== void 0) {
-      cacheRead = Math.min(input, usageNumber(official?.cachedInputTokens ?? official?.cacheReadTokens ?? raw.prompt_tokens_details?.cached_tokens) ?? 0);
-      input -= cacheRead;
-    }
-    if (output !== void 0) reasoning = usageNumber(official?.reasoningTokens);
-  } else if (gemini && raw.prompt_tokens == null && raw.input_tokens == null) {
+  if (gemini && raw.prompt_tokens == null && raw.input_tokens == null) {
     const prompt = usageNumber(raw.promptTokenCount ?? raw.prompt_token_count);
     cacheRead = usageNumber(raw.cachedContentTokenCount ?? raw.cached_content_token_count);
     input = prompt === void 0 ? void 0 : Math.max(0, prompt - (cacheRead ?? 0));
     const candidates = usageNumber(raw.candidatesTokenCount ?? raw.candidates_token_count);
     reasoning = usageNumber(raw.thoughtsTokenCount ?? raw.thoughts_token_count);
     if (candidates !== void 0) output = candidates + (reasoning ?? 0);
-  } else if (kind === "anthropic" && raw.prompt_tokens == null && raw.completion_tokens == null) {
+  } else if (kind === "anthropic" && !official && raw.prompt_tokens == null && raw.completion_tokens == null) {
     input = usageNumber(raw.input_tokens);
     cacheRead = usageNumber(raw.cache_read_input_tokens);
     cacheWrite = usageNumber(raw.cache_creation_input_tokens);
     output = usageNumber(raw.output_tokens);
   } else {
-    const prompt = usageNumber(raw.prompt_tokens ?? raw.input_tokens ?? raw.inputTokens ?? raw.promptTokens ?? official?.inputTokens);
-    output = usageNumber(raw.completion_tokens ?? raw.output_tokens ?? raw.outputTokens ?? raw.completionTokens ?? official?.outputTokens);
+    const prompt = usageNumber(official?.inputTokens ?? raw.prompt_tokens ?? raw.input_tokens ?? raw.inputTokens ?? raw.promptTokens);
+    output = usageNumber(official?.outputTokens ?? raw.completion_tokens ?? raw.output_tokens ?? raw.outputTokens ?? raw.completionTokens);
     const promptDetails = raw.prompt_tokens_details ?? raw.input_tokens_details;
     const outputDetails = raw.completion_tokens_details ?? raw.output_tokens_details;
     const hit = usageNumber(raw.prompt_cache_hit_tokens);
     const miss = usageNumber(raw.prompt_cache_miss_tokens);
-    cacheRead = hit ?? usageNumber(promptDetails?.cached_tokens) ?? usageNumber(raw.cache_read_input_tokens ?? raw.cached_tokens ?? raw.cachedTokens ?? raw.cachedInputTokens ?? official?.cachedInputTokens);
+    cacheRead = hit ?? usageNumber(promptDetails?.cached_tokens) ?? usageNumber(raw.cache_read_input_tokens ?? raw.cached_tokens ?? raw.cachedTokens ?? raw.cachedInputTokens ?? official?.cachedInputTokens ?? official?.cacheReadTokens);
     cacheWrite = usageNumber(promptDetails?.cache_creation_tokens) ?? usageNumber(promptDetails?.cache_write_tokens) ?? usageNumber(raw.cache_creation_input_tokens ?? raw.prompt_cache_write_tokens ?? raw.cache_write_tokens ?? raw.cacheWriteTokens);
     if (prompt !== void 0) {
       cacheRead = Math.min(cacheRead ?? 0, prompt);
@@ -224,6 +220,8 @@ function normalizeModelUsage(raw, kind) {
     } else if (hit !== void 0 && miss !== void 0) input = Math.max(0, miss - (cacheWrite ?? 0));
     reasoning = usageNumber(outputDetails?.reasoning_tokens ?? raw.reasoning_tokens ?? raw.reasoningTokens ?? official?.reasoningTokens);
   }
+  if (!hasInput && usageNumber(official?.inputTokens) === void 0) input = cacheRead = cacheWrite = void 0;
+  if (!hasOutput && usageNumber(official?.outputTokens) === void 0) output = reasoning = void 0;
   const charges = ocReportedUsageCost(raw);
   const sum = (input ?? 0) + (output ?? 0) + (cacheRead ?? 0) + (cacheWrite ?? 0);
   if (!sum && !total) {
@@ -232,7 +230,7 @@ function normalizeModelUsage(raw, kind) {
   const usage = { input: input ?? 0, cacheRead: cacheRead ?? 0, cacheWrite: cacheWrite ?? 0, output: output ?? 0 };
   if (reasoning !== void 0) usage.reasoning = reasoning;
   usage.total = Math.max(total ?? 0, sum);
-  if (!total && (input === void 0 || output === void 0)) usage.partial = true;
+  if (!total && (input === void 0 || output === void 0 || source === "partial")) usage.partial = true;
   if (output === void 0) usage.outputMissing = true;
   Object.assign(usage, charges);
   return usage;

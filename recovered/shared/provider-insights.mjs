@@ -1461,7 +1461,7 @@ function readHarkAccountSet(tpDir, dataRoot) {
       // hark-quota-adapt-20261215: 日 / 月额度剩 0 = 额度用完（之前一律算可用），重置时间取用完那档里最晚的
       const dm = meter(b?.HarkDaily ?? b?.harkDaily), mm = meter(b?.HarkMonth ?? b?.harkMonth);
       const exD = dm?.remain === 0, exM = mm?.remain === 0;
-      members.push({ id, name: d, daily: dm, month: mm, quotaAt: arenaParseResetMs(b?.CheckedAt ?? b?.checkedAt), usable: !exD && !exM, exhausted: exD || exM, exUntil: Math.max(exD ? dm.resetAt || 0 : 0, exM ? mm.resetAt || 0 : 0), status: "" });
+      members.push({ id, name: d, daily: dm, month: mm, quotaAt: servingTsMs(b?.CheckedUtc ?? b?.checkedUtc ?? b?.CheckedAt ?? b?.checkedAt), usable: !exD && !exM, exhausted: exD || exM, exUntil: Math.max(exD ? dm.resetAt || 0 : 0, exM ? mm.resetAt || 0 : 0), status: "" });
     }
     if (members.length) break;
   }
@@ -1693,7 +1693,7 @@ function gptCodexWindows(a, index) {
     const used = toFiniteNum(w.used_percent ?? w.usedPercent ?? w.percent_used ?? w.percentUsed) ?? (remaining === null ? null : 100 - remaining);
     if (used === null && !amount) continue;
     const resetAt = servingTsMs(w.resets_at ?? w.resetsAt ?? w.reset_at ?? w.resetAt);
-    wins.push({ kind: String(w.kind || "").slice(0, 40), label: String(w.label || "").slice(0, 40), ...amount, used: used === null ? null : Math.max(0, Math.min(100, used)), windowMin: Number(w.window_minutes ?? w.windowDurationMins ?? w.windowMinutes) || Number(w.limit_window_seconds) / 60 || 0, resetAt });
+    wins.push({ kind: String(w.kind || "").slice(0, 40), label: String(w.label || "").slice(0, 40), ...amount, at: servingTsMs(w.observed_at), used: used === null ? null : Math.max(0, Math.min(100, used)), windowMin: Number(w.window_minutes ?? w.windowDurationMins ?? w.windowMinutes) || Number(w.limit_window_seconds) / 60 || 0, resetAt });
   }
   if (!wins.length) return { invalidCodexWindows: true };
   const at = servingTsMs(a.codex_rate_limits_at ?? a.codexRateLimitsAt);
@@ -1947,7 +1947,7 @@ function gatewayBreakdown(dates, nested = false) {
     // Explicit allow-list. No request bodies, caller identifiers, error text or traces.
     if (!nested) {
       recent.push({time:date+(stamp?" "+stamp[1]+":"+stamp[2]+":"+stamp[3]:""),mode,model,request,fail,status,
-        tokens:input+output,ms:Number.isFinite(rec.totalMs)&&rec.totalMs>0?rec.totalMs:null,
+        tokens:rec.reportedTotal > 0 ? rec.reportedTotal : input+output,ms:Number.isFinite(rec.totalMs)&&rec.totalMs>0?rec.totalMs:null,
         first:Number.isFinite(rec.ttfbMs)&&rec.ttfbMs>=0?rec.ttfbMs:null,
         stream:!!rec.stream,attempts:Math.max(1,Number(rec.attempts)||1)});
       if (recent.length>100) recent.shift();
@@ -1965,7 +1965,7 @@ function gatewayBreakdown(dates, nested = false) {
       r.write+=Math.max(0,Number(rec.cacheWriteTokens)||0);
       r.retries+=Math.max(0,(Number(rec.attempts)||1)-1);
       if (rec.stream) r.stream++;
-      if (!input && !output) r.missingUsage++;
+      if (!input && !output && !(rec.reportedTotal > 0)) r.missingUsage++;
       if (Number.isFinite(rec.costUsd)) { r.priced++; r.cost+=cost; }
       if (Number.isFinite(rec.ttfbMs) && rec.ttfbMs>=0) r.first.push(rec.ttfbMs);
       if (Number.isFinite(rec.totalMs) && rec.totalMs>0) r.duration.push(rec.totalMs);
@@ -2005,7 +2005,7 @@ async function readArenaGatewayStats(tpDir) {
   const periods = Object.fromEntries([1,7,14,30].map(n=>[n,gatewayBreakdown(monthDays.slice(-n))]));
   let skipped = 0;
   const reports = () => Object.fromEntries(Object.entries(periods).map(([key,g])=>[key,g.finish()]));
-  let totalRequests = 0, totalErrors = 0, totalInput = 0, totalOutput = 0, totalCached = 0, totalCostUsd = 0, ttfbSum = 0, ttfbN = 0;
+  let totalRequests = 0, totalErrors = 0, totalInput = 0, totalOutput = 0, totalTokens = 0, totalCached = 0, totalCostUsd = 0, ttfbSum = 0, ttfbN = 0;
 
   if (!tpDir) {
     return { totalRequests: 0, totalErrors: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, totalCostUsd: 0, avgTtfbMs: 0, daily: [...dailyMap.values()], hourly: [...hourMap.values()], scopes: [], topModels: [], reports: reports(), skipped, callerUsage, lastPicks };
@@ -2044,11 +2044,20 @@ async function readArenaGatewayStats(tpDir) {
         let rec;
         try { rec = JSON.parse(line); } catch { skipped++; continue; }
         if (!rec || typeof rec !== "object" || Array.isArray(rec)) { skipped++; continue; }
-        const inTok = Math.max(0, Number(rec.inputTokens) || 0);
-        const outTok = Math.max(0, Number(rec.outputTokens) || 0);
-        const cacheTok = Math.max(0, Number(rec.cachedTokens) || 0);
-        const tok = inTok + outTok;
-        const cost = Math.max(0, Number(rec.costUsd) || 0);
+        // 预算以网关计数器为准；统计只取实报项。无来源字段的旧日志保持原口径。
+        const legacy = !rec.usageSource || rec.usageSource === "unknown";
+        const rawIn = Math.max(0, toFiniteNum(rec.inputTokens) ?? 0), rawOut = Math.max(0, toFiniteNum(rec.outputTokens) ?? 0);
+        const inTok = legacy || rec.inputSource === "official" ? rawIn : 0;
+        const outTok = legacy || rec.outputSource === "official" ? rawOut : 0;
+        const cacheTok = Math.min(inTok, Math.max(0, toFiniteNum(rec.cachedTokens) ?? 0));
+        const total = Math.max(0, toFiniteNum(rec.reportedTotal) ?? 0);
+        const tok = total || inTok + outTok;
+        const budgetTokens = total || rawIn + rawOut;
+        if (!legacy) {
+          rec.cacheWriteTokens = Math.min(inTok - cacheTok, Math.max(0, toFiniteNum(rec.cacheWriteTokens) ?? 0));
+          rec.costUsd = rec.costSource === "official" ? toFiniteNum(rec.reportedCostUsd) : null;
+        }
+        const cost = Math.max(0, toFiniteNum(rec.costUsd) ?? 0);
         const status = Number(rec.status) || 0;
         const isErr = status < 200 || status >= 400 || !!rec.error;
         const scope = arenaScopeBaseKind(rec.mode || rec.scope || "all") || "all";
@@ -2068,9 +2077,9 @@ async function readArenaGatewayStats(tpDir) {
 
         if (callerId) {
           const cu = callerUsage[callerId] ??= { daily: 0, weekly: 0, monthly: 0, requests: 0 };
-          if (dayDate === todayStr) cu.daily += tok;
-          if (callerWeek.has(dayDate)) cu.weekly += tok;
-          if (inMonth) cu.monthly += tok;
+          if (dayDate === todayStr) cu.daily += budgetTokens;
+          if (callerWeek.has(dayDate)) cu.weekly += budgetTokens;
+          if (inMonth) cu.monthly += budgetTokens;
           cu.requests += 1;
         }
 
@@ -2095,6 +2104,7 @@ async function readArenaGatewayStats(tpDir) {
         if (isErr) totalErrors += 1;
         totalInput += inTok;
         totalOutput += outTok;
+        totalTokens += tok;
         totalCached += cacheTok;
         totalCostUsd += cost;
         if (Number(rec.ttfbMs) > 0) {
@@ -2180,7 +2190,7 @@ async function readArenaGatewayStats(tpDir) {
   return {
     totalRequests,
     totalErrors,
-    totalTokens: totalInput + totalOutput,
+    totalTokens,
     inputTokens: totalInput,
     outputTokens: totalOutput,
     cachedTokens: totalCached,
@@ -3349,6 +3359,7 @@ function arenaMemberReading(ctx, m) {
     else if (state.expired) note = "部分窗口已重置，等待读取新用量";
     for (const w of wins) {
       const row = codexWinRow(w);
+      if (w.at) row.observedAt = w.at;
       if (Number.isFinite(row.remain)) add(row, row.remain, row.unit, row.total, w.resetAt);
       else if (row.ratio !== null) add(row, 100 - w.used, "%", 100, w.resetAt);
     }
@@ -3769,7 +3780,7 @@ function arenaTurnMetrics(q, meta, providerName) {
       if (seen.has(id)) { duplicates.add(id); continue; }
       seen.add(id);
       metrics.push({ id, instance: x.key, account: x.name, label: row.label, unit: row.unit, remain: row.remain, windowMin: row.windowMin,
-        limit: row.total, resetAt: row.resetAt, at: x.updatedAt, lastUsedAt: x.m.lastUsedAt || 0 });
+        limit: row.total, resetAt: row.resetAt, at: row.observedAt || x.updatedAt, lastUsedAt: x.m.lastUsedAt || 0 });
     }
   }
   return { arenaTurn: turnKey, arenaKind: kind, providerName: providerName || label,
