@@ -169,9 +169,9 @@ function ocUsageCostNumber(value) {
 }
 function ocReportedUsageCost(raw) {
   const out = {};
-  const cost = ocUsageCostNumber(raw.cost) ?? ocUsageCostNumber(raw.total_cost) ?? ocUsageCostNumber(raw.cost_usd);
+  const cost = ocUsageCostNumber(raw.costUsd ?? raw.cost_usd ?? raw.hark_official_usage?.costUsd) ?? ocUsageCostNumber(raw.cost) ?? ocUsageCostNumber(raw.total_cost);
   if (cost !== void 0) out.costUsd = cost;
-  const credits = ocUsageCostNumber(raw.credits) ?? ocUsageCostNumber(raw.credits_used) ?? ocUsageCostNumber(raw.consumed_credits) ?? ocUsageCostNumber(raw.points);
+  const credits = ocUsageCostNumber(raw.credits_used ?? raw.creditsUsed ?? raw.consumed_credits ?? raw.consumedCredits) ?? ocUsageCostNumber(raw.credits) ?? ocUsageCostNumber(raw.points);
   if (credits !== void 0) out.credits = credits;
   return out;
 }
@@ -183,31 +183,57 @@ function normalizeModelUsage(raw, kind) {
   let cacheWrite;
   let output;
   let reasoning;
-  if (kind === "anthropic") {
+  const official = raw.hark_official_usage;
+  const estimated = raw.estimated === true || raw.estimated === "true" || /estimated/i.test(raw.hark_usage_source || raw.usage_source || "");
+  const total = usageNumber(official?.totalTokens ?? (estimated ? void 0 : raw.total_tokens ?? raw.totalTokens ?? raw.totalTokenCount ?? raw.total_token_count));
+  const gemini = raw.promptTokenCount != null || raw.candidatesTokenCount != null || raw.prompt_token_count != null || raw.candidates_token_count != null;
+  if (estimated) {
+    // Hark 可能只实报一侧，其余字段（包括相加后的 total_tokens）来自字符估算。
+    input = usageNumber(official?.inputTokens ?? (raw.hark_input_source === "official" ? raw.prompt_tokens : void 0));
+    output = usageNumber(official?.outputTokens ?? (raw.hark_output_source === "official" ? raw.completion_tokens : void 0));
+    if (input !== void 0) {
+      cacheRead = Math.min(input, usageNumber(official?.cachedInputTokens ?? official?.cacheReadTokens ?? raw.prompt_tokens_details?.cached_tokens) ?? 0);
+      input -= cacheRead;
+    }
+    if (output !== void 0) reasoning = usageNumber(official?.reasoningTokens);
+  } else if (gemini && raw.prompt_tokens == null && raw.input_tokens == null) {
+    const prompt = usageNumber(raw.promptTokenCount ?? raw.prompt_token_count);
+    cacheRead = usageNumber(raw.cachedContentTokenCount ?? raw.cached_content_token_count);
+    input = prompt === void 0 ? void 0 : Math.max(0, prompt - (cacheRead ?? 0));
+    const candidates = usageNumber(raw.candidatesTokenCount ?? raw.candidates_token_count);
+    reasoning = usageNumber(raw.thoughtsTokenCount ?? raw.thoughts_token_count);
+    if (candidates !== void 0) output = candidates + (reasoning ?? 0);
+  } else if (kind === "anthropic" && raw.prompt_tokens == null && raw.completion_tokens == null) {
     input = usageNumber(raw.input_tokens);
     cacheRead = usageNumber(raw.cache_read_input_tokens);
     cacheWrite = usageNumber(raw.cache_creation_input_tokens);
     output = usageNumber(raw.output_tokens);
   } else {
-    const prompt = usageNumber(raw.prompt_tokens ?? raw.input_tokens);
-    output = usageNumber(raw.completion_tokens ?? raw.output_tokens);
+    const prompt = usageNumber(raw.prompt_tokens ?? raw.input_tokens ?? raw.inputTokens ?? raw.promptTokens ?? official?.inputTokens);
+    output = usageNumber(raw.completion_tokens ?? raw.output_tokens ?? raw.outputTokens ?? raw.completionTokens ?? official?.outputTokens);
     const promptDetails = raw.prompt_tokens_details ?? raw.input_tokens_details;
     const outputDetails = raw.completion_tokens_details ?? raw.output_tokens_details;
     const hit = usageNumber(raw.prompt_cache_hit_tokens);
     const miss = usageNumber(raw.prompt_cache_miss_tokens);
-    cacheRead = hit ?? usageNumber(promptDetails?.cached_tokens) ?? usageNumber(raw.cache_read_input_tokens);
-    cacheWrite = usageNumber(promptDetails?.cache_creation_tokens) ?? usageNumber(promptDetails?.cache_write_tokens) ?? usageNumber(raw.cache_creation_input_tokens);
-    if (hit !== void 0 && miss !== void 0) input = miss;
-    else if (prompt !== void 0) input = Math.max(0, prompt - (cacheRead ?? 0) - (cacheWrite ?? 0));
-    reasoning = usageNumber(outputDetails?.reasoning_tokens);
+    cacheRead = hit ?? usageNumber(promptDetails?.cached_tokens) ?? usageNumber(raw.cache_read_input_tokens ?? raw.cached_tokens ?? raw.cachedTokens ?? raw.cachedInputTokens ?? official?.cachedInputTokens);
+    cacheWrite = usageNumber(promptDetails?.cache_creation_tokens) ?? usageNumber(promptDetails?.cache_write_tokens) ?? usageNumber(raw.cache_creation_input_tokens ?? raw.prompt_cache_write_tokens ?? raw.cache_write_tokens ?? raw.cacheWriteTokens);
+    if (prompt !== void 0) {
+      cacheRead = Math.min(cacheRead ?? 0, prompt);
+      cacheWrite = Math.min(cacheWrite ?? 0, prompt - cacheRead);
+      input = prompt - cacheRead - cacheWrite;
+    } else if (hit !== void 0 && miss !== void 0) input = Math.max(0, miss - (cacheWrite ?? 0));
+    reasoning = usageNumber(outputDetails?.reasoning_tokens ?? raw.reasoning_tokens ?? raw.reasoningTokens ?? official?.reasoningTokens);
   }
   const charges = ocReportedUsageCost(raw);
-  if (input === void 0 && output === void 0 && cacheRead === void 0 && cacheWrite === void 0) {
+  const sum = (input ?? 0) + (output ?? 0) + (cacheRead ?? 0) + (cacheWrite ?? 0);
+  if (!sum && !total) {
     return Object.keys(charges).length ? { ...charges, costOnly: true } : void 0;
   }
   const usage = { input: input ?? 0, cacheRead: cacheRead ?? 0, cacheWrite: cacheWrite ?? 0, output: output ?? 0 };
   if (reasoning !== void 0) usage.reasoning = reasoning;
-  usage.total = usage.input + usage.cacheRead + usage.cacheWrite + usage.output;
+  usage.total = Math.max(total ?? 0, sum);
+  if (!total && (input === void 0 || output === void 0)) usage.partial = true;
+  if (output === void 0) usage.outputMissing = true;
   Object.assign(usage, charges);
   return usage;
 }
@@ -217,9 +243,18 @@ function mergeUsageRecord(target, source) {
   for (const [key, value] of Object.entries(source)) {
     if (value === null || value === void 0) continue;
     if (typeof value === "number" && value === 0 && typeof next[key] === "number" && next[key] > 0) continue;
-    next[key] = value;
+    if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
+    next[key] = /_tokens_details$|^hark_official_usage$/.test(key) && typeof value === "object" ? { ...next[key], ...value } : value;
   }
   return next;
+}
+// 消息只取本轮协议指定的用量字段。流式帧为累积快照，同一字段不相加。
+function responseUsage(payload, previous) {
+  let record = previous;
+  for (const part of [payload?.usageMetadata, payload?.usage_metadata, payload?.message?.usage, payload?.choices?.[0]?.message?.usage, payload?.choices?.[0]?.usage, payload?.response?.usage, payload?.usage]) {
+    if (part && typeof part === "object") record = mergeUsageRecord(record, part);
+  }
+  return record;
 }
 function ocExtractReasoningDelta(delta) {
   if (!delta || typeof delta !== "object") return "";
@@ -368,7 +403,7 @@ function createChatEventStreamProcessor(timers, onContentDelta, onReasoningDelta
   let finishReason;
   let emittedContent = false;
   let done = false;
-  let usage;
+  let usage, usageRecord;
   let dataEvents = 0;
   let audioB64 = "", audioFormat = "wav"; // media-out-20261213
   const thinkSplitter = ocCreateLeadingThinkSplitter(
@@ -389,10 +424,10 @@ function createChatEventStreamProcessor(timers, onContentDelta, onReasoningDelta
       return true;
     }
     if (payload?.error) throw new Error(String(payload.error?.message ?? payload.error));
-    if (payload?.usage && typeof payload.usage === "object") {
-      const next = normalizeModelUsage(payload.usage, "openai");
-      // 某些网关将费用放在独立的最后一帧。合并快照，不重复累加或覆盖先前的 token。
-      if (next) usage = { ...usage, ...next, costOnly: !!next.costOnly && (!usage || !!usage.costOnly) };
+    const record = responseUsage(payload, usageRecord);
+    if (record !== usageRecord) {
+      usageRecord = record;
+      usage = normalizeModelUsage(record, "openai");
     }
     for (const choice of Array.isArray(payload?.choices) ? payload.choices : []) {
       const delta = choice?.delta ?? choice?.message;
@@ -548,7 +583,7 @@ async function parseChatCompletionResponse(response, endpoint, timers, onContent
     if (content) onContentDelta(content);
     const ocMediaMsg = Array.isArray(message.content) || message.images || message.audio ? { ...message, content: message.content, images: void 0, audio: void 0 } : message; // media-out-20261213
     const normalizedMessage = reasoning && !message.reasoning_content ? { ...ocMediaMsg, content: content || null, reasoning_content: reasoning } : content !== message.content && (typeof message.content === "string" || ocMediaMsg !== message) ? { ...ocMediaMsg, content: content || null } : message;
-    const usage = normalizeModelUsage(payload?.usage, "openai");
+    const usage = normalizeModelUsage(responseUsage(payload), "openai");
     return { message: normalizedMessage, finishReason: choice?.finish_reason, emittedContent: Boolean(content), ...usage ? { usage } : {} };
   }
   if (!response.body) throw new Error("Model endpoint returned an empty event stream.");
@@ -630,7 +665,7 @@ function createCodexEventStreamProcessor(timers, onContentDelta, onReasoningDelt
   let emittedContent = false;
   let emittedReasoning = false;
   let finishReason;
-  let usage;
+  let usage, usageRecord;
   const mergeToolCall = (item, fallbackKey, emitStreamDelta = false, outputIndex = void 0) => {
     if (!item || item.type !== "function_call") return;
     const existingKeyForCallId = typeof item.call_id === "string" ? [...toolCalls.entries()].find(([, call]) => call.id === item.call_id)?.[0] : void 0;
@@ -653,6 +688,11 @@ function createCodexEventStreamProcessor(timers, onContentDelta, onReasoningDelt
   const processPayload = (payload) => {
     if (payload?.error || payload?.type === "error") {
       throw new Error(String(payload?.error?.message ?? payload?.message ?? payload?.error ?? "Codex Responses stream error."));
+    }
+    const record = responseUsage(payload, usageRecord);
+    if (record !== usageRecord) {
+      usageRecord = record;
+      usage = normalizeModelUsage(record, "openai");
     }
     const type = typeof payload?.type === "string" ? payload.type : "";
     if (type === "response.output_text.delta" && typeof payload.delta === "string" && payload.delta) {
@@ -695,7 +735,6 @@ function createCodexEventStreamProcessor(timers, onContentDelta, onReasoningDelt
     if (type === "response.completed" || type === "response.failed" || type === "response.incomplete") {
       const responsePayload = payload.response ?? payload;
       finishReason = responsePayload?.status ?? type;
-      usage = normalizeModelUsage(responsePayload?.usage, "openai") ?? usage;
       if (type === "response.failed" || responsePayload?.status === "failed") {
         throw new Error(String(responsePayload?.error?.message ?? "Codex Responses request failed."));
       }
@@ -796,7 +835,7 @@ async function parseCodexResponse(response, timers, onContentDelta, onReasoningD
     const snapshot = codexOutputSnapshot(payload);
     if (snapshot.reasoning) onReasoningDelta(snapshot.reasoning);
     if (snapshot.content) onContentDelta(snapshot.content);
-    const usage = normalizeModelUsage(payload?.usage, "openai");
+    const usage = normalizeModelUsage(responseUsage(payload), "openai");
     return {
       message: {
         role: "assistant",
@@ -887,13 +926,13 @@ function createAnthropicEventStreamProcessor(timers, onContentDelta, onReasoning
       throw new Error(String(payload?.error?.message ?? payload?.message ?? payload?.error ?? "Anthropic Messages stream error."));
     }
     const type = typeof payload?.type === "string" ? payload.type : "";
+    usageRecord = responseUsage(payload, usageRecord);
     // reply-stuck: message_stop 就是本条消息的结束，不再等连接关闭
     if (type === "message_stop") {
       messageStopped = true;
       return;
     }
     if (type === "message_start") {
-      usageRecord = mergeUsageRecord(usageRecord, payload.message?.usage);
       return;
     }
     if (type === "content_block_start") {
@@ -954,7 +993,6 @@ function createAnthropicEventStreamProcessor(timers, onContentDelta, onReasoning
       return;
     }
     if (type === "message_delta") {
-      usageRecord = mergeUsageRecord(usageRecord, payload.usage);
       if (typeof payload.delta?.stop_reason === "string" && payload.delta.stop_reason) {
         finishReason = anthropicStopReason(payload.delta.stop_reason);
       }
@@ -1040,7 +1078,7 @@ async function parseAnthropicResponse(response, timers, onContentDelta, onReason
     const thinkingText = snapshot.thinking.map((block) => block.thinking).filter(Boolean).join("");
     if (thinkingText) onReasoningDelta(thinkingText);
     if (snapshot.content) onContentDelta(snapshot.content);
-    const usage = normalizeModelUsage(payload?.usage, "anthropic");
+    const usage = normalizeModelUsage(responseUsage(payload), "anthropic");
     return {
       message: {
         role: "assistant",

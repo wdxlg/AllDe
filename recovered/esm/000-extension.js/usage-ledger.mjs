@@ -24,7 +24,7 @@ export function recordUsage(entry, options = {}) {
       provider: entry.provider ? String(entry.provider).slice(0, 80) : void 0,
       models: (Array.isArray(entry.models) && entry.models.length ? entry.models : [entry.model || "unknown"]).map((m) => String(m).slice(0, 120)).slice(0, 4),
       input: n(entry.input), output: n(entry.output), cacheRead: n(entry.cacheRead), cacheWrite: n(entry.cacheWrite), reasoning: n(entry.reasoning),
-      steps: n(entry.steps), durationMs: n(entry.durationMs)
+      total: n(entry.total) || void 0, steps: n(entry.steps), durationMs: n(entry.durationMs)
     };
     fsU.mkdirSync(dir, { recursive: true });
     fsU.appendFileSync(monthFile(at, dir), JSON.stringify(row) + "\n");
@@ -58,7 +58,7 @@ export function summarizeUsage(rows) {
     const m = byModel.get(key) || { model: key, provider: r.provider, turns: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, tokens: 0 };
     for (const t of [m, total]) {
       t.turns += 1; t.input += r.input || 0; t.output += r.output || 0; t.cacheRead += r.cacheRead || 0; t.cacheWrite += r.cacheWrite || 0;
-      t.tokens += (r.input || 0) + (r.output || 0) + (r.cacheRead || 0) + (r.cacheWrite || 0);
+      t.tokens += n(r.total) || (r.input || 0) + (r.output || 0) + (r.cacheRead || 0) + (r.cacheWrite || 0);
     }
     byModel.set(key, m);
   }

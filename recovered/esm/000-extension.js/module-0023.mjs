@@ -469,7 +469,7 @@ async function activate(context) {
     apiModelProvider,
     vscode22.lm.registerLanguageModelChatProvider("allde", apiModelProvider)
   );
-  // hark-quota-chip-20261214: 额度 / 限额数据更新（余额查询、响应头限额、面板刷新）后通知工作台的额度指示重新读取，1.5 秒合并一次
+  // 合并同一批额度变化，避免每个账号分别触发全窗口刷新。
   {
     let ocQuotaTimer;
     const ocQuotaOff = onProviderQuotaChanged(() => {
@@ -477,16 +477,21 @@ async function activate(context) {
       ocQuotaTimer = setTimeout(() => {
         ocQuotaTimer = void 0;
         void Promise.resolve(vscode22.commands.executeCommand("allde.quotaChip.invalidate")).catch(() => void 0);
-      }, 1500);
+      }, 500);
     });
     context.subscriptions.push({ dispose: () => { ocQuotaOff(); if (ocQuotaTimer) clearTimeout(ocQuotaTimer); } });
   }
   // hark-quota-adapt-20261215: 按用户要求删掉窗口最底部状态栏右侧（Tab AI 左边）的「号池 x/y」项（allde.arenaPool）。
   //   输入框上方「上下文」那一行（没有对话时）的号池显示不在这里，保留不动。
-  //   仍保留每 10 秒 stat 一次模型助手号池文件：模型助手写入新额度后立即重读并通知输入框额度指示（不等 60 秒轮询）。
+  // 只比较本地文件签名，变动时加快采样，稳定后恢复低频。
   {
-    const ocPoolWatch = setInterval(() => { try { ocPollArenaPoolChanges(); } catch {} }, 10 * 1000);
-    context.subscriptions.push({ dispose: () => clearInterval(ocPoolWatch) });
+    let timer, activeUntil = 0;
+    const checkPools = () => {
+      try { if (ocPollArenaPoolChanges()) activeUntil = Date.now() + 30000; } catch {}
+      timer = setTimeout(checkPools, Date.now() < activeUntil ? 2000 : 8000);
+    };
+    timer = setTimeout(checkPools, 4000);
+    context.subscriptions.push({ dispose: () => clearTimeout(timer) });
   }
   // antigravity-acp-20261213: 内置「反重力」组，由官方 agy acp 执行（见 antigravity-acp.mjs）
   try { registerAntigravity(context, output2); } catch (e) { output2.appendLine("[antigravity] 初始化失败：" + (e?.message || e)); }

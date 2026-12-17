@@ -224,8 +224,12 @@ function extractRateLimitHeaders(headers) {
   const codex = {};
   for (const slot of ["primary", "secondary"]) {
     const used = parseHeaderInt(headers, [`x-codex-${slot}-used-percent`]);
-    if (used === void 0) continue;
-    codex[`${slot}UsedPct`] = Math.max(0, Math.min(100, used));
+    const left = parseHeaderInt(headers, [`x-codex-${slot}-remaining-tokens`]);
+    const cap = parseHeaderInt(headers, [`x-codex-${slot}-limit-tokens`]);
+    if (used === void 0 && left === void 0) continue;
+    if (used !== void 0) codex[`${slot}UsedPct`] = Math.min(100, used);
+    if (left !== void 0) codex[`${slot}RemainingTokens`] = left;
+    if (cap > 0) codex[`${slot}LimitTokens`] = cap;
     const win = parseHeaderInt(headers, [`x-codex-${slot}-window-minutes`]);
     if (win !== void 0) codex[`${slot}WindowMin`] = win;
     const after = parseHeaderInt(headers, [`x-codex-${slot}-reset-after-seconds`]);
@@ -312,7 +316,10 @@ function recordAllDeModelUsage(event = {}) {
     const inTok = Math.max(0, Math.floor(Number(event.inputTokens) || 0));
     const outTok = Math.max(0, Math.floor(Number(event.outputTokens) || 0));
     const cacheTok = Math.max(0, Math.floor(Number(event.cachedTokens) || 0));
-    const totalTok = inTok + outTok + cacheTok;
+    const split = inTok + outTok + cacheTok;
+    const totalTok = Math.max(split, Math.floor(toFiniteNum(event.totalTokens) || 0));
+    // 保存单报总量的差额，兼容旧账本，不编造输入/输出分项。
+    const unclassified = totalTok - split;
     const isErr = event.ok === false;
 
     bucket.requests += 1;
@@ -321,6 +328,7 @@ function recordAllDeModelUsage(event = {}) {
     bucket.inputTokens += inTok;
     bucket.outputTokens += outTok;
     bucket.cachedTokens += cacheTok;
+    if (unclassified) bucket.unclassified = (bucket.unclassified || 0) + unclassified;
     const writes = Math.max(0,Math.floor(Number(event.cacheWriteTokens)||0));
     bucket.cacheWriteTokens = (bucket.cacheWriteTokens || 0) + writes;
     if (Number(event.latencyMs) > 0) {
@@ -329,7 +337,7 @@ function recordAllDeModelUsage(event = {}) {
     }
     bucket.lastAt = now;
     if (event.rateLimits && typeof event.rateLimits === "object") {
-      bucket.rateLimits = { ...bucket.rateLimits, ...event.rateLimits, at: now };
+      bucket.rateLimits = { ...event.rateLimits, at: now };
       emitProviderQuotaChanged("usage");
     }
 
@@ -339,6 +347,7 @@ function recordAllDeModelUsage(event = {}) {
     day.inputTokens += inTok;
     day.outputTokens += outTok;
     day.cachedTokens += cacheTok;
+    if (unclassified) day.unclassified = (day.unclassified || 0) + unclassified;
     day.cacheWriteTokens = (day.cacheWriteTokens || 0) + writes;
 
     const hr = bucket.hourly[hKey] ??= { requests: 0, tokens: 0 };
@@ -413,7 +422,7 @@ function buildUsageViewForSignature(baseUrl) {
       outputTokens: row?.outputTokens || 0,
       cachedTokens: row?.cachedTokens || 0,
       cacheWriteTokens: row?.cacheWriteTokens || 0,
-      totalTokens: (row?.inputTokens || 0) + (row?.outputTokens || 0) + (row?.cachedTokens || 0)
+      totalTokens: (row?.inputTokens || 0) + (row?.outputTokens || 0) + (row?.cachedTokens || 0) + (row?.unclassified || 0)
     };
   });
   const hourly = hours.map(({ key, label }) => ({
@@ -447,7 +456,7 @@ function buildUsageViewForSignature(baseUrl) {
     ledgerId: sig ? crypto.createHash("sha256").update(sig).digest("hex").slice(0,20) : "",
     totalRequests: b?.requests || 0,
     totalErrors: b?.errors || 0,
-    totalTokens: (b?.inputTokens || 0) + (b?.outputTokens || 0) + (b?.cachedTokens || 0),
+    totalTokens: (b?.inputTokens || 0) + (b?.outputTokens || 0) + (b?.cachedTokens || 0) + (b?.unclassified || 0),
     inputTokens: b?.inputTokens || 0,
     outputTokens: b?.outputTokens || 0,
     cachedTokens: b?.cachedTokens || 0,
@@ -1007,7 +1016,7 @@ if($env:ALLDE_DPAPI_KIND -eq 'antigravity'){
     if($a.Models){ foreach($p in $a.Models.PSObject.Properties){ $q=$p.Value; if($q -eq $null){continue}; $mods[[string]$p.Name]=@([int]$q.RemainingPercent,[bool]$q.HasQuotaInfo,[string]$q.ResetTime) } }
     $lims=@{}
     if($a.FamilyLimits){ foreach($p in $a.FamilyLimits.PSObject.Properties){ $l=$p.Value; if($l -eq $null){continue}; $lims[[string]$p.Name]=@{ k=[string]$l.Kind; u=[string]$l.UntilUtc; rk=[bool]$l.ResetKnown } } }
-    $grps=@(foreach($g in @($a.Groups)){ if($g -eq $null){continue}; @{ n=[string]$g.DisplayName; ids=@(@($g.ModelIds) | % { [string]$_ }); b=@(foreach($b in @($g.Buckets)){ if($b -eq $null){continue}; @{ w=[string]$b.Window; f=[double]$b.RemainingFraction; k=($b.Known -ne $false); r=[string]$b.ResetTime } }) } })
+    $grps=@(foreach($g in @($a.Groups)){ if($g -eq $null){continue}; @{ n=[string]$g.DisplayName; ids=@(@($g.ModelIds) | % { [string]$_ }); b=@(foreach($b in @($g.Buckets)){ if($b -eq $null -or $null -eq $b.RemainingFraction){continue}; @{ w=[string]$b.Window; f=[double]$b.RemainingFraction; k=($b.Known -ne $false); r=[string]$b.ResetTime } }) } })
     $out+=@{ id=[string]$a.Id; name=(M $a.Email); tier=[string]$a.Tier; dis=[bool]$a.Disabled; vb=[bool]$a.ValidationBlocked; agy=$a.AgyLoggedIn; lu=(T $a.LastUsedUtc); lq=(T $a.LastQuotaRefreshUtc); cd=(T $a.CooldownUntilUtc); lim=$lims; grp=$grps; mod=$mods }
   }
   $res=@{ ok=1; accounts=$out }
@@ -1076,7 +1085,7 @@ function arenaDpapiRead(kind, tpDir, opts = {}) {
   if (!st) { e.sig = "-"; e.data = null; return { data: null, pending: null }; }
   const sig = `${st.mtimeMs}:${st.size}`;
   const now = Date.now();
-  if (e.sig !== sig && !e.pending && now - e.spawnAt >= (opts.force ? 0 : 60e3) && now - e.failAt >= 5 * 60e3) {
+  if (e.sig !== sig && !e.pending && now - e.spawnAt >= (opts.force ? 0 : 10e3) && now - e.failAt >= 60e3) {
     e.spawnAt = now;
     e.pending = arenaDpapiRun(kind, file, spec.entropy).then((j) => {
       e.pending = null;
@@ -1218,8 +1227,7 @@ function arenaGeminiWebModel(model) {
   if (!s) return false;
   return /^(gemini\s*[：:]|gemini-web\/)/i.test(s) || detectArenaModelPrefixKind(s) === "gemini";
 }
-// allde-ag-real-quota-20261216: 该号该模型族分组里 agy usage 真实给出的窗口行（Known=false / 非数值的窗口不显示）。
-//   过了重置时间、还没重新读取的窗口按已重置（100%）显示，并在副行注明「已过重置时间，待刷新」。
+// 已过重置时间的窗口不展示，不能把预测的回满当成实测值。
 // allde-ag-real-quota-20261216: agy usage 剩余比例精度到万分之一；整数四舍五入会把 0.9967 显示成「100%」（像没用过），
 //   所以 99.5%–100% 之间与 1% 以下保留两位小数（向下取，不把用过的显示成 100%）
 function agPctText(ratio) {
@@ -1234,12 +1242,9 @@ function agBucketRows(m, clean, fam) {
   if (!grp) return rows;
   for (const b of grp.buckets) {
     if (!b.known || !Number.isFinite(b.frac)) continue;
-    const frac = Math.max(0, Math.min(1, b.frac));
-    const raw = Math.round(frac * 100);
-    const rolled = arenaRollPct(raw, b.resetAt);
-    const wasRolled = rolled.pct !== raw;
-    const r = wasRolled ? quotaClamp01(rolled.pct / 100) : quotaClamp01(frac);
-    rows.push({ label: agWindowLabel(b.win), value: `剩余 ${agPctText(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: wasRolled ? "已过重置时间，待刷新" : rolled.resetAt && rolled.pct < 100 ? `${quotaFmtTime(rolled.resetAt)} 重置` : "" });
+    if (b.resetAt && b.resetAt <= Date.now()) continue;
+    const r = quotaClamp01(b.frac);
+    rows.push({ label: agWindowLabel(b.win), windowMin: agWindowMinutes(b.win), value: `剩余 ${agPctText(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: b.resetAt ? `${quotaFmtTime(b.resetAt)} 重置` : "" });
   }
   return rows;
 }
@@ -1266,7 +1271,7 @@ function agServingView(set, ctx) {
   const shortRow = (x) => {
     if (x.exhausted) return quotaExhaustedRow(x.m.name, x.exUntil, x.exKnown, status(x));
     const br = agBucketRows(x.m, clean, fam);
-    const w = worstRow(br) || br[0] || null;
+    const w = primaryQuotaRow(br) || br[0] || null;
     const r = w ? w.ratio : null;
     return { label: x.m.name, value: br.length ? br.map((b) => `${b.label} ${agPctText(b.ratio)}`).join(" · ") : "—", ratio: r, tone: x.eligible ? (r !== null ? quotaToneByRatio(r) : "") : "err", sub: [w && w.sub ? w.sub : "", status(x)].filter(Boolean).join(" · ") };
   };
@@ -1279,7 +1284,7 @@ function agServingView(set, ctx) {
   const rows = agBucketRows(pick.m, clean, fam);
   if (rows.length && pick.m.agy === false) rows[rows.length - 1].sub = [rows[rows.length - 1].sub, "agy 未登录"].filter(Boolean).join(" · ");
   if (!rows.length) return null; // 该账号没有这个模型的额度数据
-  const worst = worstRow(rows) || rows[0];
+  const worst = primaryQuotaRow(rows) || rows[0];
   return { kind: "limit", ratio: worst.ratio, tone: worst.tone, label: agPctText(worst.ratio), title: `反重力 · ${pick.m.name}`, rows, account: { name: pick.m.name, plan: pick.m.tier } };
 }
 
@@ -1293,17 +1298,17 @@ function arenaRotateView(name, rows) {
   const rs = rows.map((r) => r.ratio).filter((r) => r !== null && r !== void 0 && Number.isFinite(r));
   const avg = rs.length ? quotaClamp01(rs.reduce((a, b) => a + b, 0) / rs.length) : null;
   if (avg !== null) return { kind: "limit", ratio: avg, tone: quotaToneByRatio(avg), label: quotaPct(avg), title: `${name} · ${rows.length} 号轮换`, rows };
-  const w = worstRow(rows);
+  const w = primaryQuotaRow(rows);
   return { kind: "accounts", ratio: null, tone: w && w.tone === "err" ? "warn" : "", label: `${rows.length} 号有额度`, title: `${name} · ${rows.length} 号轮换`, rows };
 }
 function arenaAmountRow(label, remain, total, unit, resetAt) {
   const r = total > 0 ? quotaClamp01(remain / total) : null;
-  return { label, value: `剩余 ${quotaFmtAmt(remain)}${total > 0 ? ` / ${quotaFmtAmt(total)}` : ""}${unit ? " " + unit : ""}`, ratio: r, tone: r !== null ? quotaToneByRatio(r) : (remain > 0 ? "" : "err"), sub: resetAt > Date.now() ? `${quotaFmtTime(resetAt)} 重置` : "" };
+  return { label, remain, total, unit: unit || "额度", resetAt, value: `剩余 ${quotaFmtAmt(remain)}${total > 0 ? ` / ${quotaFmtAmt(total)}` : ""}${unit ? " " + unit : ""}`, ratio: r, tone: r !== null ? quotaToneByRatio(r) : (remain > 0 ? "" : "err"), sub: resetAt > Date.now() ? `${quotaFmtTime(resetAt)} 重置` : "" };
 }
 // 单号视图：rows 是该账号的额度行；没有额度行返回 null（隐藏）
 function arenaSingleView(name, m, rows) {
   if (!rows.length) return null;
-  const worst = worstRow(rows) || rows[0];
+  const worst = primaryQuotaRow(rows) || rows[0];
   return { kind: worst.ratio !== null && worst.ratio !== void 0 ? "limit" : "balance", ratio: worst.ratio ?? null, tone: worst.tone || "", label: worst.ratio !== null && worst.ratio !== void 0 ? quotaPct(worst.ratio) : String(worst.value || "").replace(/^剩余 /, ""), title: `${name} · ${m.name}`, rows, account: { name: m.name } };
 }
 // 通用：最近一次网关「选中」（30 分钟粘性内）→ 唯一可用号 → 规则 pick → 轮询时每号一行
@@ -1313,7 +1318,7 @@ function arenaPickServing(name, members, ctx, rowsOf, rulePick) {
   const shortRow = (m) => {
     if (m.exhausted) return quotaExhaustedRow(m.name, m.exUntil, m.exKnown !== false, m.status || ""); // hark-quota-adapt-20261215
     const rows = rowsOf(m);
-    const w = worstRow(rows) || rows[0] || null;
+    const w = primaryQuotaRow(rows) || rows[0] || null;
     return { label: m.name, value: rows.length ? rows.map((x) => `${x.label} ${x.ratio !== null && x.ratio !== void 0 ? quotaPct(x.ratio) : String(x.value || "").replace(/^剩余 /, "")}`).join(" · ") : "—", ratio: w ? w.ratio ?? null : null, tone: m.usable ? (w?.tone || "") : "err", sub: [w && w.sub ? w.sub : "", m.status || ""].filter(Boolean).join(" · ") };
   };
   if (!usable.length) return arenaNoneView(name, members.slice(0, 6).map(shortRow));
@@ -1445,16 +1450,18 @@ function readHarkAccountSet(tpDir, dataRoot) {
       const b = safeReadJson(path.join(full, "instance-balance.json"));
       const meter = (x) => {
         if (!x || typeof x !== "object") return null;
-        const lim = toFiniteNum(x.Limit), used = toFiniteNum(x.Used), rem = toFiniteNum(x.Remaining) ?? (lim !== null && used !== null ? lim - used : null);
-        if (!Number.isFinite(rem)) return null;
-        let resetAt = arenaParseResetMs(x.ResetsAt), remain = Math.max(0, rem);
+        const lim = toFiniteNum(x.Limit ?? x.limit), used = toFiniteNum(x.Used ?? x.used);
+        const rem = toFiniteNum(x.Remaining ?? x.remaining) ?? (lim > 0 && used !== null ? lim - used : null);
+        const pct = toFiniteNum(x.Percent ?? x.percent);
+        if (rem === null && pct === null) return null;
+        const resetAt = arenaParseResetMs(x.ResetsAt ?? x.resetsAt);
         if (resetAt && resetAt <= Date.now()) return null;
-        return { remain, limit: Number.isFinite(lim) ? Math.max(0, lim) : 0, resetAt };
+        return rem !== null ? { remain: Math.max(0, rem), limit: lim, resetAt } : { remain: Math.max(0, Math.min(100, pct)), limit: 100, unit: "%", resetAt };
       };
       // hark-quota-adapt-20261215: 日 / 月额度剩 0 = 额度用完（之前一律算可用），重置时间取用完那档里最晚的
-      const dm = meter(b?.HarkDaily), mm = meter(b?.HarkMonth);
-      const exD = !!dm && dm.limit > 0 && dm.remain <= 0, exM = !!mm && mm.limit > 0 && mm.remain <= 0;
-      members.push({ id, name: d, daily: dm, month: mm, usable: !exD && !exM, exhausted: exD || exM, exUntil: Math.max(exD ? dm.resetAt || 0 : 0, exM ? mm.resetAt || 0 : 0), status: "" });
+      const dm = meter(b?.HarkDaily ?? b?.harkDaily), mm = meter(b?.HarkMonth ?? b?.harkMonth);
+      const exD = dm?.remain === 0, exM = mm?.remain === 0;
+      members.push({ id, name: d, daily: dm, month: mm, quotaAt: arenaParseResetMs(b?.CheckedAt ?? b?.checkedAt), usable: !exD && !exM, exhausted: exD || exM, exUntil: Math.max(exD ? dm.resetAt || 0 : 0, exM ? mm.resetAt || 0 : 0), status: "" });
     }
     if (members.length) break;
   }
@@ -1463,8 +1470,8 @@ function readHarkAccountSet(tpDir, dataRoot) {
 }
 function harkRows(m) {
   const rows = [];
-  if (m.daily) rows.push(arenaAmountRow("每日", m.daily.remain, m.daily.limit, "", m.daily.resetAt));
-  if (m.month) rows.push(arenaAmountRow("每月", m.month.remain, m.month.limit, "", m.month.resetAt));
+  if (m.daily) rows.push(arenaAmountRow("每日", m.daily.remain, m.daily.limit, m.daily.unit || "tok", m.daily.resetAt));
+  if (m.month) rows.push(arenaAmountRow("每月", m.month.remain, m.month.limit, m.month.unit || "tok", m.month.resetAt));
   return rows;
 }
 
@@ -1598,9 +1605,24 @@ function agent2apiServingView(set, ctx) {
   const known = lim.filter((x) => x.st.known).sort((a, b) => a.st.until - b.st.until)[0];
   return { kind: "limit", ratio: 0, tone: "err", label: "额度用完", title: `${name} · ${known ? quotaExhaustedText(known.st.until, true) : "额度用完 · 重置时间未知"}`, rows };
 }
+// 无计量的 Dia 账号也有零占位字段，只接受明确上限。不要传递原始账号对象。
+function readDiaAccountSet(tpDir) {
+  const data = safeReadJson(path.join(tpDir, "dia", "DiaConsole", "accounts.json"));
+  if (!Array.isArray(data?.accounts)) return null;
+  const members = [];
+  for (const a of data.accounts) {
+    if (!a?.enabled) continue;
+    const q = a.quota, limit = toFiniteNum(q?.limitUnits), remain = toFiniteNum(q?.remainingUnits);
+    const unit = q?.isCurrencyMinor ? `${String(q.currency || "").slice(0, 6)} 最小单位` : "单位";
+    const balance = limit > 0 && remain !== null && remain >= 0 ? { limit, remain, resetAt: servingTsMs(q.periodEndsAt), unit } : null;
+    members.push({ name: `Dia #${members.length + 1}`, balance, quotaAt: servingTsMs(a.lastCheckedAt), blocked: q?.decision === "block" || servingTsMs(a.cooldownUntil) > Date.now() });
+  }
+  return members.length ? { kind: "dia", label: "Dia", members } : null;
+}
 function readArenaAccountSets(tpDir, dataRoot, onlyKind = "") {
   const sets = {};
   if (!tpDir) return sets;
+  if (!onlyKind || onlyKind === "dia") { const dia = readDiaAccountSet(tpDir); if (dia) sets.dia = dia; }
   for (const [k, fn] of [["antigravity", () => readAgAccountSet(tpDir)], ["kiro", () => readKiroAccountSet(tpDir)], ["aws", () => readAwsAccountSet(tpDir)], ["hark", () => readHarkAccountSet(tpDir, dataRoot)], ["qoder", () => readQoderAccountSet(tpDir)], ["doubao", () => readDoubaoAccountSet(tpDir)], ["gemini", () => readGeminiAccountSet(tpDir)], ["plugin", () => readAgent2ApiAccountSet(tpDir)]]) {
     if (onlyKind && k !== onlyKind) continue;
     try { const s = fn(); if (s) sets[k] = s; } catch {}
@@ -1657,19 +1679,24 @@ function gptPlanRank(plan) {
 // hark-turn-cost-20261214: 模型助手 GPT2API 账号里记录的 Codex 用量窗口（codex_rate_limits：已用百分比、窗口分钟、重置时间）；
 // id 是账号标识的不可逆短指纹，只用来前后对比，不带账号信息
 function gptCodexWindows(a, index) {
-  const arr = Array.isArray(a?.codex_rate_limits) ? a.codex_rate_limits : [];
+  const raw = a?.codex_rate_limits ?? a?.codexRateLimits;
+  const arr = Array.isArray(raw) ? raw : ["primary", "secondary"].flatMap((kind) => {
+    const win = raw?.[kind] ?? raw?.[`${kind}_window`];
+    return win && typeof win === "object" ? [{ ...win, kind }] : [];
+  });
   if (!arr.length) return {};
   const wins = [];
   for (const w of arr) {
     if (!w || typeof w !== "object") continue;
     const remaining = toFiniteNum(w.remaining_percent ?? w.remainingPercent);
+    const amount = quotaWindowAmount({ ...w, used_amount: w.used_amount ?? w.usedAmount ?? w.used });
     const used = toFiniteNum(w.used_percent ?? w.usedPercent ?? w.percent_used ?? w.percentUsed) ?? (remaining === null ? null : 100 - remaining);
-    if (!Number.isFinite(used)) continue;
+    if (used === null && !amount) continue;
     const resetAt = servingTsMs(w.resets_at ?? w.resetsAt ?? w.reset_at ?? w.resetAt);
-    wins.push({ kind: String(w.kind || "").slice(0, 40), label: String(w.label || "").slice(0, 40), used: Math.max(0, Math.min(100, used)), windowMin: Number(w.window_minutes ?? w.windowDurationMins ?? w.windowMinutes) || 0, resetAt });
+    wins.push({ kind: String(w.kind || "").slice(0, 40), label: String(w.label || "").slice(0, 40), ...amount, used: used === null ? null : Math.max(0, Math.min(100, used)), windowMin: Number(w.window_minutes ?? w.windowDurationMins ?? w.windowMinutes) || Number(w.limit_window_seconds) / 60 || 0, resetAt });
   }
   if (!wins.length) return { invalidCodexWindows: true };
-  const at = servingTsMs(a.codex_rate_limits_at);
+  const at = servingTsMs(a.codex_rate_limits_at ?? a.codexRateLimitsAt);
   const id = crypto.createHash("sha256").update(String(a.user_id || a.name || a.id || `#${index}`)).digest("hex").slice(0, 10);
   return { codexWin: { id, at: Number.isFinite(at) ? at : 0, wins } };
 }
@@ -1836,14 +1863,22 @@ function arenaPoolFiles(tpDir, dataRoot) {
     path.join(tpDir, "doubao", "accounts.json"), path.join(tpDir, "official", "verified_models.json"),
     path.join(tpDir, "official", "rate-limit.json"), path.join(tpDir, "antigravity", "data", "synced_models.json"),
     path.join(tpDir, "chatgpt2api", "data", "accounts.json"), path.join(tpDir, "infinall", "accounts.json"),
-    path.join(tpDir, "gemini-web2api", "accounts.json"),
+    path.join(tpDir, "gemini-web2api", "accounts.json"), path.join(tpDir, "dia", "DiaConsole", "accounts.json"),
     path.join(tpDir, "infinall", "promo.json"), path.join(tpDir, "antigravity", "data", "quota-summary.json"), path.join(tpDir, "kiro", "quota-summary.json"),
     // hark-quota-accounts-20261214: 单号额度的数据文件
     path.join(tpDir, "antigravity", "data", "accounts.dpapi"), path.join(tpDir, "kiro", "accounts.dpapi"), path.join(tpDir, "aws", "accounts"),
     path.join(tpDir, "aws", "quota-cooldowns.json"), path.join(tpDir, "aws", "gateway-sessions.json"), path.join(tpDir, "hark", "config.json"),
     ...["wb", "qd", "lx", "db", "if", "gpt", "ag", "kiro", "aw", "新实例默认"].map((m) => path.join(tpDir, "API开关", m + ".json"))
   ];
-  if (dataRoot) f.push(path.join(dataRoot, "第三方", "chatgpt2api", "data", "accounts.json"));
+  if (dataRoot) {
+    f.push(path.join(dataRoot, "第三方", "chatgpt2api", "data", "accounts.json"));
+    // Hark 的余额文件独立于账号配置更新。
+    for (const root of [path.join(dataRoot, "数据", "分类实例-Hark"), path.join(dataRoot, "分类实例-Hark")]) {
+      try {
+        for (const d of fs.readdirSync(root, { withFileTypes: true })) if (d.isDirectory()) f.push(path.join(root, d.name, "instance-balance.json"));
+      } catch {}
+    }
+  }
   return f;
 }
 function arenaPoolSignature(tpDir, dataRoot) {
@@ -1984,6 +2019,7 @@ async function readArenaGatewayStats(tpDir) {
   const now = Date.now();
   const todayStr = days[days.length - 1];
   const weekSet = new Set(days.slice(-7));
+  const callerWeek = new Set(days.slice(-(new Date(now).getDay() || 7))); // 调用方预算本地周一重置，图表保留滚动七日
   const monthPrefix = todayStr.slice(0, 7);
 
   let files = [];
@@ -2033,7 +2069,7 @@ async function readArenaGatewayStats(tpDir) {
         if (callerId) {
           const cu = callerUsage[callerId] ??= { daily: 0, weekly: 0, monthly: 0, requests: 0 };
           if (dayDate === todayStr) cu.daily += tok;
-          if (weekSet.has(dayDate)) cu.weekly += tok;
+          if (callerWeek.has(dayDate)) cu.weekly += tok;
           if (inMonth) cu.monthly += tok;
           cu.requests += 1;
         }
@@ -2623,7 +2659,7 @@ async function fetchProviderQuota(provider, apiKey, options = {}) {
   const cacheKey = quotaCacheKey(provider, rec, apiKey);
   if (!options.force && QUOTA_CACHE.has(cacheKey)) {
     const hit = QUOTA_CACHE.get(cacheKey);
-    if (Date.now() - hit.at < (rec.isArena ? 10e3 : QUOTA_TTL_MS)) return { recognition: rec, quota: hit.quota };
+    if (Date.now() - hit.at < (rec.isArena ? 4000 : QUOTA_TTL_MS)) return { recognition: rec, quota: hit.quota };
   }
 
   let quota = null;
@@ -2752,10 +2788,27 @@ function quotaFmtAmt(n) {
   if (Math.abs(v) >= 1e5) return quotaFmtNum(v);
   return String(Math.round(v * 100) / 100);
 }
-// hark-quota-lean-20261214: 一个用量窗口一行——标签「5 小时」「每周」，值「剩余 x%」，细条，副行只写重置时间
-function codexWinRow(windowMin, fallback, usedPct, resetAt) {
-  const r = quotaClamp01(1 - (Number(usedPct) || 0) / 100);
-  return { label: quotaWindowLabel(windowMin) || fallback || "用量", value: `剩余 ${quotaPct(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: Number(resetAt) > Date.now() ? `${quotaFmtTime(resetAt)} 重置` : "" };
+// 只认明确的数量或上限减去已用量。百分比的基数随套餐、周期而变，不反推数量。
+function quotaWindowAmount(w) {
+  const tokens = toFiniteNum(w.remaining_tokens ?? w.remainingTokens);
+  const cap = toFiniteNum(w.limit_tokens ?? w.limitTokens);
+  const tokenUnit = tokens !== null || cap !== null;
+  const total = tokenUnit ? cap : toFiniteNum(w.limit ?? w.total ?? w.limit_amount);
+  const used = tokenUnit ? toFiniteNum(w.used_tokens ?? w.usedTokens) : toFiniteNum(w.used_amount ?? w.usedAmount);
+  const left = tokenUnit ? tokens : toFiniteNum(w.remain ?? w.remaining ?? w.remaining_amount ?? w.remainingAmount);
+  const remain = left ?? (total > 0 && used !== null && used >= 0 ? Math.max(0, total - used) : null);
+  const unit = tokenUnit ? "tok" : String(w.unit || "额度").trim().slice(0, 16);
+  return remain !== null && remain >= 0 && !/^(%|percent|percentage|比例|百分比)$/i.test(unit) ? { remain, total, unit } : null;
+}
+function codexWinRow(w) {
+  const windowMin = Number(w.windowMin) || 0;
+  const label = quotaWindowLabel(windowMin) || w.label || ({ primary: "短周期", secondary: "长周期" })[w.kind] || "用量";
+  const amount = quotaWindowAmount(w);
+  const used = toFiniteNum(w.used);
+  const r = amount?.total > 0 ? quotaClamp01(amount.remain / amount.total) : used !== null ? quotaClamp01(1 - used / 100) : null;
+  const row = amount ? arenaAmountRow(label, amount.remain, amount.total, amount.unit, w.resetAt) : null;
+  const value = row ? row.value + (r === null ? "" : ` · ${quotaPct(r)}`) : `剩余 ${quotaPct(r)}`;
+  return { ...row, label, windowMin, value, ratio: r, tone: quotaToneByRatio(r), sub: w.resetAt > Date.now() ? `${quotaFmtTime(w.resetAt)} 重置` : "" };
 }
 function codexWindowRows(rl) {
   const wins = [];
@@ -2763,8 +2816,9 @@ function codexWindowRows(rl) {
   for (const [slot, fallback] of [["primary", "短周期"], ["secondary", "长周期"]]) {
     const raw = rl[`${slot}UsedPct`];
     if (rl[`${slot}ResetAt`] > 0 && rl[`${slot}ResetAt`] <= Date.now()) continue;
-    if (raw === void 0 || raw === null || !Number.isFinite(Number(raw))) continue;
-    wins.push(codexWinRow(rl[`${slot}WindowMin`], fallback, raw, rl[`${slot}ResetAt`]));
+    const remainingTokens = rl[`${slot}RemainingTokens`];
+    if (toFiniteNum(raw) === null && toFiniteNum(remainingTokens) === null) continue;
+    wins.push(codexWinRow({ windowMin: rl[`${slot}WindowMin`], label: fallback, used: raw, resetAt: rl[`${slot}ResetAt`], remainingTokens, limitTokens: rl[`${slot}LimitTokens`] }));
   }
   return wins;
 }
@@ -2909,18 +2963,32 @@ function gptCodexState(m, ch) {
   const channelUntil = m.codexLimitedUntil > now ? m.codexLimitedUntil : 0;
   const chanQuota = channelUntil && /quota/i.test(m.codexLimitKind || "");
   if (chanQuota) { if (m.codexLimitedUntil > exUntil) { exUntil = m.codexLimitedUntil; known = m.codexResetKnown !== false; } }
-  const exhausted = exUntil > 0 || wins.some((w) => w.used >= 100);
+  const exhausted = exUntil > 0 || wins.some((w) => (quotaWindowAmount(w)?.remain ?? (100 - w.used)) <= 0);
   // allde-nosuffix-dot-20261215: dot/ 与 codex/ 是同一通道（Codex 用量），状态一律按 Codex 口径，不再给 Dot 单独一套
   const accountCooling = m.cooling && (!m.restoreAt || m.restoreAt > now);
   const coolUntil = !exhausted ? (channelUntil || (accountCooling ? (m.restoreAt || 0) : 0)) : 0;
   const cooling = !exhausted && (!!channelUntil || !!accountCooling);
-  const binding = wins.length ? Math.max(...wins.map((w) => w.used)) : null;
+  const main = primaryQuotaRow(wins.map(codexWinRow));
   const missing = m.codexReadError ? "用量读取失败" : m.refreshIssue || (expired ? "重置待刷新" : m.invalidCodexWindows ? "窗口无效" : m.codexCredits ? "仅有额外积分" : m.profileAt ? "未返回窗口" : "用量未同步");
-  return { wins, expired, missing, exhausted, exUntil, known, cooling, coolUntil, remain: exhausted ? 0 : binding === null ? null : quotaClamp01(1 - binding / 100) };
+  return { wins, expired, missing, exhausted, exUntil, known, cooling, coolUntil, remain: exhausted ? 0 : main?.ratio ?? null };
 }
-function worstRow(rows) {
-  const withRatio = rows.filter((x) => x.ratio !== null && x.ratio !== void 0);
-  return withRatio.length ? withRatio.reduce((a, b) => (b.ratio < a.ratio ? b : a)) : null;
+function quotaPeriodMinutes(row) {
+  if (!row) return Infinity;
+  if (row.windowMin > 0) return row.windowMin;
+  const label = String(row.label || "");
+  const m = /([\d.]+)\s*(小时|分钟|天|周|h|m|d|w)/i.exec(label);
+  if (m) return +m[1] * (/小时|h/i.test(m[2]) ? 60 : /天|d/i.test(m[2]) ? 1440 : /周|w/i.test(m[2]) ? 10080 : 1);
+  return /短周期|会话/.test(label) ? 1 : /每日|daily/i.test(label) ? 1440 : /每周|weekly/i.test(label) ? 10080 : /每月|monthly/i.test(label) ? 43200 : Infinity;
+}
+function primaryQuotaRow(rows) {
+  const valid = rows.filter((r) => Number.isFinite(r.remain) || Number.isFinite(r.ratio));
+  if (!valid.length) return null;
+  // 全组同单位才可比较；混合组不能两两使用不同的排序规则。相等时选短窗口。
+  const comparable = valid.every((r) => Number.isFinite(r.remain) && r.unit && r.unit !== "%" && r.unit === valid[0].unit && !r.projected);
+  return valid.reduce((a, b) => comparable && a.remain !== b.remain ? (a.remain < b.remain ? a : b) : quotaPeriodMinutes(b) < quotaPeriodMinutes(a) ? b : a);
+}
+function quotaRowText(row) {
+  return Number.isFinite(row?.remain) && row.unit !== "%" ? `${quotaFmtAmt(row.remain)} ${row.unit}` : quotaPct(row?.ratio);
 }
 function gptCreditsText(m) {
   const c = m.codexCredits;
@@ -2930,15 +2998,15 @@ function gptCreditsText(m) {
 function gptCodexAccountRow(m, st) {
   const label = `${m.effPlan} · ${m.name}`;
   // allde-nosuffix-dot-20261215: 额度用完的号也列出 5 小时 / 每周窗口（小字），与有额度的号同一行式
-  if (st.exhausted) return quotaExhaustedRow(label, st.exUntil, st.known, [st.wins.map((w) => { const r = codexWinRow(w.windowMin, w.label, w.used, w.resetAt); return `${r.label} ${quotaPct(r.ratio)}`; }).join(" · "), gptCreditsText(m)].filter(Boolean).join(" · "));
-  const rows = st.wins.map((w) => codexWinRow(w.windowMin, w.label, w.used, w.resetAt));
-  const worst = worstRow(rows);
+  const rows = st.wins.map(codexWinRow);
+  if (st.exhausted) return quotaExhaustedRow(label, st.exUntil, st.known, [rows.map((r) => `${r.label} ${quotaRowText(r)}`).join(" · "), gptCreditsText(m)].filter(Boolean).join(" · "));
+  const worst = primaryQuotaRow(rows);
   const parts = [];
   if (st.cooling) parts.push(st.coolUntil ? quotaRateText(st.coolUntil) : "限流");
   if (worst && worst.sub) parts.push(`${worst.label} ${worst.sub}`);
   const cr = gptCreditsText(m); if (cr) parts.push(cr);
   return {
-    label, value: rows.length ? rows.map((x) => `${x.label} ${quotaPct(x.ratio)}`).join(" · ") : st.missing,
+    label, value: rows.length ? rows.map((x) => `${x.label} ${quotaRowText(x)}`).join(" · ") : st.missing,
     ratio: worst ? worst.ratio : null, tone: st.cooling ? "warn" : worst ? worst.tone : "", sub: parts.join(" · ")
   };
 }
@@ -2970,11 +3038,11 @@ function gptCodexPoolView(sp, ctx, chInfo) {
   const withData = items.filter((x) => x.st.exhausted || x.st.remain !== null);
   const okN = items.filter((x) => !x.st.exhausted && !x.st.cooling && x.st.remain > 0).length;
   const exN = items.filter((x) => x.st.exhausted).length;
-  if (!withData.length) {
+  if (!withData.length && !items.some((x) => x.st.wins.length)) {
     // 没有任何号读到用量窗口：有经网关转发的 x-codex-* 响应头就用它，否则只列账号状态（不冒充额度）
     if (ctx.codexRows && ctx.codexRows.length) {
-      const worst = worstRow(ctx.codexRows) || ctx.codexRows[0];
-      return { kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio), title: chName, rows: ctx.codexRows };
+      const worst = primaryQuotaRow(ctx.codexRows) || ctx.codexRows[0];
+      return { kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaRowText(worst), title: chName, rows: ctx.codexRows };
     }
     return { kind: "accounts", ratio: null, tone: "", label: "用量未同步", title: `${chName} · 用量未同步`, rows: items.slice(0, 6).map((x) => gptCodexAccountRow(x.m, x.st)) };
   }
@@ -2987,18 +3055,17 @@ function gptCodexPoolView(sp, ctx, chInfo) {
       rows: items.slice(0, 6).map((x) => gptCodexAccountRow(x.m, x.st))
     };
   }
-  const avg = withData.reduce((n, x) => n + (x.st.exhausted ? 0 : x.st.remain), 0) / withData.length;
-  const ratio = quotaClamp01(avg);
+  const ratio = withData.length ? quotaClamp01(withData.reduce((n, x) => n + (x.st.exhausted ? 0 : x.st.remain), 0) / withData.length) : null;
   if (items.length === 1) {
     // 只有一个号：逐窗口一行 + 额外积分
     const { m, st } = items[0];
-    let rows = st.wins.map((w) => codexWinRow(w.windowMin, w.label, w.used, w.resetAt));
+    let rows = st.wins.map(codexWinRow);
     if (ctx.codexRows && ctx.codexRows.length && Number(ctx.rl?.at) > (Number(m.codexWin?.at) || 0)) rows = ctx.codexRows; // 网关转发的响应头更新
     if (st.cooling) rows.unshift({ label: "状态", value: st.coolUntil ? quotaRateText(st.coolUntil) : "限流", ratio: null, tone: "warn", sub: "" });
     if (m.codexCredits) rows.push({ label: "额外积分", value: m.codexCredits.unlimited ? "无限" : `剩余 ${quotaFmtAmt(m.codexCredits.balance)}`, ratio: null, tone: "", sub: "" });
-    const worst = worstRow(rows) || null;
+    const worst = primaryQuotaRow(rows);
     const r1 = worst ? worst.ratio : ratio;
-    return { kind: "limit", ratio: r1, tone: quotaToneByRatio(r1), label: quotaPct(r1), title: `${chName} · ${m.effPlan} · ${m.name}`, rows, account: { name: m.name, plan: m.effPlan } };
+    return { kind: "limit", ratio: r1, tone: quotaToneByRatio(r1), label: worst ? quotaRowText(worst) : quotaPct(r1), title: `${chName} · ${m.effPlan} · ${m.name}`, rows, account: { name: m.name, plan: m.effPlan } };
   }
   return {
     kind: "limit", ratio, tone: okN ? quotaToneByRatio(ratio) : "err", label: quotaPct(ratio),
@@ -3280,7 +3347,11 @@ function arenaMemberReading(ctx, m) {
     if (!wins.length) issue = state.missing;
     else if (m.codexReadError) note = "最近读取失败，显示上次有效读数";
     else if (state.expired) note = "部分窗口已重置，等待读取新用量";
-    for (const w of wins) add(codexWinRow(w.windowMin, w.label, w.used, w.resetAt), 100 - w.used, "%", 100, w.resetAt);
+    for (const w of wins) {
+      const row = codexWinRow(w);
+      if (Number.isFinite(row.remain)) add(row, row.remain, row.unit, row.total, w.resetAt);
+      else if (row.ratio !== null) add(row, 100 - w.used, "%", 100, w.resetAt);
+    }
     if (m.codexCredits) rows.push({ label: "额外积分", value: m.codexCredits.unlimited ? "不限额" : quotaFmtAmt(m.codexCredits.balance), ratio: null });
   } else if (kind === "chatgpt2api") {
     const image = ch.ch === "image", feature = image ? "image_gen" : /research/i.test(ch.id) ? "deep_research" : /reason|thinking/i.test(ch.id) ? "reason" : "";
@@ -3291,7 +3362,13 @@ function arenaMemberReading(ctx, m) {
     exhausted = !!until && /quota/i.test((image ? m.imageLimitKind : m.webLimitKind) || "");
     if (!exhausted && (until || (m.cooling && (!m.restoreAt || m.restoreAt > now)))) { limited = true; status = quotaRateText(until || m.restoreAt); }
     const n = m.features?.[feature];
-    if (!feature) issue = "未提供额度";
+    if (!feature) {
+      issue = "未提供对话额度";
+      for (const [key, left] of Object.entries(m.features || {})) {
+        const at = m.featureResets?.[key];
+        if (Number.isFinite(left) && (!at || at > now)) rows.push({ label: GPT_FEATURE_LABELS[key] || key, value: `剩余 ${left} 次`, sub: at ? `${quotaFmtTime(at)} 重置` : "" });
+      }
+    }
     else if (m.featureResets?.[feature] > 0 && m.featureResets[feature] <= now) issue = "重置待刷新";
     else if (!Number.isFinite(n)) issue = m.refreshIssue || "未提供额度";
     else {
@@ -3309,7 +3386,7 @@ function arenaMemberReading(ctx, m) {
       if (!b.known || !Number.isFinite(b.frac)) continue;
       if (b.resetAt && b.resetAt <= now) { issue = "重置待刷新"; continue; }
       const r = quotaClamp01(b.frac);
-      add({ label: agWindowLabel(b.win), value: `剩余 ${agPctText(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: b.resetAt ? `${quotaFmtTime(b.resetAt)} 重置` : "" }, r * 100, "%", 100, b.resetAt);
+      add({ label: agWindowLabel(b.win), windowMin: agWindowMinutes(b.win), value: `剩余 ${agPctText(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: b.resetAt ? `${quotaFmtTime(b.resetAt)} 重置` : "" }, r * 100, "%", 100, b.resetAt);
       if (!r) exhausted = true;
     }
   } else if (kind === "aws") {
@@ -3317,7 +3394,9 @@ function arenaMemberReading(ctx, m) {
     if (m.session?.limit || m.session?.remain) amount("会话", m.session, m.unit);
     if (m.overage?.limit) amount("超额", m.overage, m.unit);
   } else if (kind === "hark") {
-    amount("每日", m.daily); amount("每月", m.month);
+    amount("每日", m.daily, m.daily?.unit || "tok"); amount("每月", m.month, m.month?.unit || "tok");
+  } else if (kind === "dia") {
+    amount("可用额度", m.balance, m.balance?.unit);
   } else if (kind === "kiro" && m.known) {
     amount("可用积分", { remain: Math.max(0, m.limit - m.used), limit: m.limit, resetAt: m.resetAt }, "Credits");
   } else if (kind === "qoder" && !status) {
@@ -3355,7 +3434,7 @@ function arenaMemberReading(ctx, m) {
   if (!known && !limited && !exhausted) status = issue || status || (["gemini", "plugin", "doubao"].includes(kind) ? "未提供额度" : "用量未同步");
   const failed = !known && /失败|超时|失效|窗口无效|刷新受限/.test(status);
   const state = exhausted ? "empty" : failed ? "failed" : limited ? "limited" : known ? "known" : status === "重置待刷新" ? "expired" : /未提供|仅有额外|未返回/.test(status) ? "absent" : "unknown";
-  const main = kind === "qoder" || kind === "aws" ? rows.find((r) => r.remain > 0) || rows[0] : worstRow(rows) || rows[0];
+  const main = kind === "qoder" ? rows.find((r) => r.remain > 0) || rows[0] : primaryQuotaRow(rows.filter((r) => r.label !== "超额")) || primaryQuotaRow(rows);
   const name = [m.effPlan || m.tier || m.plan, m.name].filter(Boolean).join(" · ") || "未命名实例";
   return { name, state, status, rows, main, updatedAt, unlimited, note, eligible: !limited && !exhausted };
 }
@@ -3368,7 +3447,12 @@ function arenaScopedChip(q, meta) {
   if (turnKey) {
     const x = slot ? pick : items.find((item) => item.key && item.key === turn?.current);
     if (!x) {
-      if (!slot) return info("由网关分配", "该通道未提供本机会话绑定，不用其他会话的实例代替。");
+      if (!slot) {
+        const v = info("由网关分配", "该通道未提供本机会话绑定，不用其他会话的实例代替。");
+        if (!items.length) return v;
+        const overview = arenaScopedChip(q, { ...meta, requestId: "" });
+        return { ...overview, rows: [...v.rows, ...overview.rows] };
+      }
       if (!items.length) return info("暂无可用实例", "当前模型未找到已启用且开放 API 的实例。");
       const v = info("暂无可用实例", "当前模型的实例均不可用，恢复后自动重选。");
       v.rows.push(...items.map((item) => ({ label: item.name, value: item.status || "暂不可用", tone: "warn" })));
@@ -3381,7 +3465,8 @@ function arenaScopedChip(q, meta) {
     const ratio = x.state === "known" ? row?.ratio ?? null : null;
     const text = x.state === "empty" ? "额度用完" : x.state === "limited" ? "暂不可用" : x.state !== "known" ? x.status :
       x.unlimited ? "不限额" : row?.unit === "%" ? quotaPct(ratio) : `${quotaFmtAmt(row.remain)} ${row.unit}`;
-    return { title, kind: x.unlimited ? "free" : ratio !== null ? "limit" : "accounts", account: { name: x.name }, label: text, ratio, tone: x.state === "empty" ? "err" : x.state === "limited" ? "warn" : quotaToneByRatio(ratio), rows };
+    const period = x.state === "known" && Number.isFinite(quotaPeriodMinutes(row)) && x.rows.length > 1 ? row.label : "";
+    return { title, kind: x.unlimited ? "free" : ratio !== null ? "limit" : "accounts", account: { name: x.name }, label: period ? `${period} ${text}` : text, ratio, tone: x.state === "empty" ? "err" : x.state === "limited" ? "warn" : quotaToneByRatio(ratio), rows };
   }
   if (!items.length) {
     if (!regional && pool && !pool.members && (pool.type === "accounts" || pool.type === "count")) return { ...poolOnlyView(pool, label), title, ratio: null, kind: "pool" };
@@ -3412,12 +3497,18 @@ function buildQuotaChipView(insight, meta = {}) {
 
   if (q?.mode === "arena" && typeof meta.requestId === "string") {
     const view = arenaScopedChip(q, meta);
-    if (meta.requestId && q.callerBudget) {
+    if (q.callerBudget) {
       const cb = q.callerBudget;
+      const budgets = [];
       for (const [k, label] of [["daily", "每日"], ["weekly", "每周"], ["monthly", "每月"]]) {
         const total = toFiniteNum(cb[k + "Limit"]), used = toFiniteNum(cb[k + "Used"]);
-        if (total > 0 && used !== null) view.rows.push(arenaAmountRow(`调用方 · ${label}`, Math.max(0, total - used), total, "tok", 0));
+        if (total > 0 && used !== null) budgets.push(arenaAmountRow(`调用方 · ${label}`, Math.max(0, total - used), total, "tok", 0));
       }
+      const budget = primaryQuotaRow(budgets);
+      if (budget && view.ratio == null && !view.tone && !view.rows.some((r) => Number.isFinite(r.remain))) {
+        Object.assign(view, { kind: "limit", label: `预算 ${quotaFmtNum(budget.remain)} tok`, ratio: budget.ratio, tone: budget.tone });
+      }
+      view.rows.push(...budgets);
     }
     return done(view);
   }
@@ -3439,10 +3530,10 @@ function buildQuotaChipView(insight, meta = {}) {
         .filter(([l]) => Number(cb[l]) > 0)
         .map(([l, us, name]) => {
           const lim = Number(cb[l]), used = Number(cb[us]) || 0, r = quotaClamp01((lim - used) / lim);
-          return { label: name, value: `${quotaFmtNum(Math.max(0, lim - used))} / ${quotaFmtNum(lim)} tok`, ratio: r, tone: quotaToneByRatio(r), sub: "" };
+          return { label: name, remain: Math.max(0, lim - used), unit: "tok", value: `${quotaFmtNum(Math.max(0, lim - used))} / ${quotaFmtNum(lim)} tok`, ratio: r, tone: quotaToneByRatio(r), sub: "" };
         });
       if (wins.length) {
-        const worst = worstRow(wins) || wins[0];
+        const worst = primaryQuotaRow(wins) || wins[0];
         return done({
           kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio),
           title: `${cb.name || "调用方"}${cb.disabled ? " · 已停用" : ""}`, rows: wins
@@ -3476,8 +3567,8 @@ function buildQuotaChipView(insight, meta = {}) {
       return served ? done(served) : null; // 对上了号池但没有实际额度数据：隐藏
     }
     if (codexRows.length) {
-      const worst = worstRow(codexRows) || codexRows[0];
-      return done({ kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio), title: "Codex", rows: codexRows });
+      const worst = primaryQuotaRow(codexRows) || codexRows[0];
+      return done({ kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaRowText(worst), title: "Codex", rows: codexRows });
     }
     // 认不出服务账号（总密钥 + 不带分类前缀的模型）：只列各号池的数字
     // hark-chat-quota-20261215: 各号池按同一套规则取实际额度（与选中对应模式的模型时额度指示一致），不再列账号数 / 已验模型数；没有实际额度的号池不列
@@ -3508,8 +3599,8 @@ function buildQuotaChipView(insight, meta = {}) {
   {
     const wins = codexWindowRows(rl);
     if (wins.length && !q?.ok) {
-      const worst = worstRow(wins) || wins[0];
-      return done({ kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio), title: base.providerName || "Codex", rows: wins });
+      const worst = primaryQuotaRow(wins) || wins[0];
+      return done({ kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaRowText(worst), title: base.providerName || "Codex", rows: wins });
     }
   }
 
@@ -3554,7 +3645,7 @@ function buildQuotaChipView(insight, meta = {}) {
       rows.push({ label: "Token", value: `${quotaFmtNum(rl.tokRemaining)} / ${quotaFmtNum(rl.tokLimit)}`, ratio: r, tone: quotaToneByRatio(r), sub: rl.tokReset ? `${rl.tokReset} 重置` : "" });
     }
     if (rows.length) {
-      const worst = worstRow(rows) || rows[0];
+      const worst = rows.reduce((a, b) => b.ratio < a.ratio ? b : a);
       return done({ kind: "limit", ratio: worst.ratio, tone: worst.tone, label: `速率 ${quotaPct(worst.ratio)}`, title: `${base.providerName || "API"} · 速率剩余`, rows });
     }
   }
@@ -3659,7 +3750,7 @@ function costAwaitsQuotaRefresh(base, now, opts = {}) {
   if (now?.arenaTurn && base?.arenaTurn === now.arenaTurn) {
     if (!base.metrics.length || arenaTurnDiff(base, now, opts)) return false;
     // 未取得归属只短暂等网关落盘；反重力额度本身可能延迟 60 秒以上。
-    return (opts.retry || 0) < (now.arenaKind === "antigravity" && now.instances.length ? 5 : 2);
+    return (opts.retry || 0) < (now.instances.length ? (now.arenaKind === "antigravity" ? 5 : 3) : 2);
   }
   if (!base || !now || !now.ag || !Array.isArray(now.metrics)) return false;
   try { return !agDiffCost(base, now, opts).resolved; } catch { return false; }
@@ -3677,12 +3768,12 @@ function arenaTurnMetrics(q, meta, providerName) {
       const id = `${x.key}:${row.label}:${row.unit}`;
       if (seen.has(id)) { duplicates.add(id); continue; }
       seen.add(id);
-      metrics.push({ id, instance: x.key, account: x.name, label: row.label, unit: row.unit, remain: row.remain,
+      metrics.push({ id, instance: x.key, account: x.name, label: row.label, unit: row.unit, remain: row.remain, windowMin: row.windowMin,
         limit: row.total, resetAt: row.resetAt, at: x.updatedAt, lastUsedAt: x.m.lastUsedAt || 0 });
     }
   }
   return { arenaTurn: turnKey, arenaKind: kind, providerName: providerName || label,
-    current: turn?.current || "", instances: [...(turn?.instances || [])], metrics: metrics.filter((m) => !duplicates.has(m.id)) };
+    calls: turn?.calls || 0, current: turn?.current || "", instances: [...(turn?.instances || [])], metrics: metrics.filter((m) => !duplicates.has(m.id)) };
 }
 
 function arenaTurnDiff(base, now, opts) {
@@ -3703,7 +3794,7 @@ function arenaTurnDiff(base, now, opts) {
     changed.push({ ...m, delta });
   }
   if (!changed.length) return null;
-  const first = changed[0];
+  const first = primaryQuotaRow(changed);
   // 周/月并行窗口不可相加。只有同一类、可累加的数值额度跨号才合计。
   const additive = first.unit !== "%" && changed.every((m) => m.unit === first.unit && m.label === first.label);
   const text = additive ? `${costFmtUnits(changed.reduce((n, x) => n + x.delta, 0))} ${first.unit}` :
@@ -3737,6 +3828,7 @@ function buildCostMetrics(insight, meta = {}) {
     if (sp && sp.kind === "chatgpt2api" && Array.isArray(sp.members) && /^(codex|dot)$/.test(gptModelChannel(meta.model).ch)) {
       sp.members.filter((m) => m && m.codexWin).forEach((m, i, list) => {
         for (const w of m.codexWin.wins) {
+          if (!Number.isFinite(w.used)) continue;
           metrics.push({ id: `gpt:${m.codexWin.id}:${w.kind || w.windowMin}`, kind: "pct", value: w.used, display: w.used, group: `w${w.windowMin || w.kind}`, windowMin: w.windowMin, label: `${quotaWindowLabel(w.windowMin) || w.label || "用量"}窗口`, account: list.length > 1 ? `账号 ${i + 1}` : "", resetAt: w.resetAt, at: m.codexWin.at, source: "模型助手 GPT2API 账号记录的 Codex 已用百分比", shared: true });
         }
       });

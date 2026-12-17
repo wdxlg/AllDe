@@ -919,6 +919,7 @@ function buildAllDeUsagePanel(usage) {
     append(panel, $54(".allde-usage-panel-rule"));
     allDeUsageRows(append(panel, $54("dl.allde-usage-panel-details")), [
       ["\u63D0\u4F9B\u65B9 / \u6A21\u578B", route],
+      ["Token 回报", usage.steps > usage.reportedSteps ? `${usage.reportedSteps} / ${usage.steps} 步` : usage.partial ? "仅包含已回报的分项" : void 0],
       ["\u7F13\u5B58\u547D\u4E2D", allDeCacheHit(usage)],
       ["\u672A\u7F13\u5B58\u8F93\u5165", allDeUsageNumber(usage.input) > 0 ? formatAllDeExactTokens(usage.input) : void 0],
       ["\u7F13\u5B58\u8BFB\u53D6", allDeUsageNumber(usage.cacheRead) > 0 ? formatAllDeExactTokens(usage.cacheRead) : void 0],
@@ -973,7 +974,7 @@ function renderAllDeTurnUsage(container3, usage, hoverRef, hoverService) {
   }
   const pill = append(container3, $54("span.allde-usage-pill", { tabindex: "0", role: "button" }));
   append(pill, $54("span.codicon.codicon-database"));
-  append(pill, $54("span.allde-usage-pill-label", void 0, `\u7528\u91CF ${formatAllDeCompactTokens(usage.total)} tok`));
+  append(pill, $54("span.allde-usage-pill-label", void 0, `${usage.partial ? "已回报" : "用量"} ${formatAllDeCompactTokens(usage.total)} tok`));
   const meta = [];
   if (allDeUsageNumber(usage.tps) > 0) meta.push(`${usage.tps >= 10 ? Math.round(usage.tps) : usage.tps} tok/s`);
   if (allDeUsageNumber(usage.durationMs) > 0 && !hasElapsed) meta.push(formatAllDeDuration(usage.durationMs));
@@ -981,6 +982,38 @@ function renderAllDeTurnUsage(container3, usage, hoverRef, hoverService) {
   pill.ariaLabel = `\u672C\u8F6E\u7528\u91CF ${formatAllDeExactTokens(usage.total)}`;
   hoverRef.value = hoverService.setupManagedHover(getDefaultHoverDelegate("element"), pill, { element: () => buildAllDeUsagePanel(usage) });
   container3.classList.remove("hidden");
+}
+
+// Sessions 也需要等待服务实例回执。额度与 token 可分别回报，不能相互作为门槛。
+function renderSessionTurnCost(container, usage, requestId, commands) {
+  if (!usage || usage.duty || (!usage.cost && !usage.costTracked)) return;
+  const cache = globalThis.__allDeTurnCostCache ??= new Map();
+  const saved = requestId && cache.get(requestId);
+  const el = append(container, $54("span.allde-usage-pill.allde-turn-cost"));
+  const paint = (cost) => {
+    el.style.display = cost?.text ? "" : "none";
+    if (!cost?.text) return;
+    el.textContent = `· ${cost.approx ? "≈" : ""}${cost.text}`;
+    el.title = [cost.title, cost.source, ...(cost.rows || []).map((r) => r.filter(Boolean).join(" · ")), cost.note].filter(Boolean).join("\n");
+    container.classList.remove("hidden");
+  };
+  paint(saved?.final ? saved.cost : usage.cost);
+  if (!requestId || saved?.final || !usage.costTracked) return;
+  const poll = async (tries) => {
+    if (tries && !el.isConnected) return;
+    try {
+      const result = await commands.executeCommand("allde.turnCost", requestId);
+      if (!result) return;
+      if (result.final) {
+        cache.set(requestId, { cost: result.cost, final: true });
+        if (cache.size > 300) cache.delete(cache.keys().next().value);
+      }
+      if (!el.isConnected) return;
+      if (result.final || result.cost) paint(result.cost);
+      if (!result.final && tries < (result.longWait ? 60 : 10)) setTimeout(() => poll(tries + 1), 3000);
+    } catch { /* 历史回复可能没有活动的扩展宿主 */ }
+  };
+  void poll(0);
 }
 
 function renderChatRequestTimestamp(container2, timestamp) {
@@ -2464,6 +2497,7 @@ var ChatListItemRenderer = class extends Disposable {
       }
       this.renderAllDeBranchVariantBadge(templateData.footerDetailsContainer, allDeBranchRowInfo, isResponseVM(element));
       renderAllDeTurnUsage(templateData.footerDetailsContainer, footerUsage, templateData.allDeUsageHover, this.hoverService);
+      if (isResponseVM(element)) renderSessionTurnCost(templateData.footerDetailsContainer, footerUsage, element.requestId, this.commandService);
       // allde-footer-duration-20261215: 悬停用时（或退回显示的时间）时用工作台 hover 显示完整完成时间，去掉 title 免得两个提示叠在一起
       if (!timingHover) {
         responseTimingListeners.clear();

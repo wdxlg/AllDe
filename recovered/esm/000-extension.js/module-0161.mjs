@@ -1466,15 +1466,27 @@ async function getAllDeModelCostProbe(context, runtime, opts = {}) {
     else ocCostForceAt.set(accountKey, Date.now());
     if (ocCostForceAt.size > 100) ocCostForceAt.delete(ocCostForceAt.keys().next().value);
   }
+  // 短回复可能在月报统计或账号解密完成前就已扣费。先保存能直接读取的本机基线；
+  // 结束仍需读取网关回执，不能把预选号当作本轮实际服务的实例。
+  const meta = { providerName: provider.name || "", model: String(runtime.model || ""), providerKey: runtime.providerKey, requestId: opts.requestId || "", sessionResource: opts.sessionResource || "" };
+  if (arena && opts.force && !opts.final) {
+    try {
+      const local = localArenaInsight({ ...runtime, apiKey: key, providerName: meta.providerName }, true);
+      if (local) {
+        const view = buildCostMetrics(local, meta);
+        if (view.metrics?.length) return { ...view, accountKey, providerName: view.providerName || meta.providerName, at: Date.now() };
+      }
+    } catch { /* 本地快照不可用时走完整查询 */ }
+  }
   if (arena && force) { try { await refreshArenaAgQuotaNow(8e3); } catch {} }
   try { ocPollArenaPoolsForCost(); } catch {}
-  const arenaOv = await fetchArenaOverview(!!(arena && opts.final && force)).catch(() => null);
+  const arenaOv = await fetchArenaOverview(arena && force).catch(() => null);
   await Promise.race([
     fetchProviderQuota(provider, key, { force, arenaOverview: arenaOv || void 0 }).catch(() => null),
     new Promise((resolve) => setTimeout(resolve, 9e3))
   ]);
   const insight = getCachedProviderInsight(provider, key, arenaOv);
-  const view = buildCostMetrics(insight, { providerName: provider.name || "", model: String(runtime.model || ""), providerKey: runtime.providerKey, requestId: opts.requestId || "", sessionResource: opts.sessionResource || "" });
+  const view = buildCostMetrics(insight, meta);
   return { ...view, accountKey, providerName: view.providerName || String(provider.name || ""), at: Date.now() };
 }
 

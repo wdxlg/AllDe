@@ -18,6 +18,7 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 const QUOTA_COMMAND = "allde.providers.quotaForModel";
 const INVALIDATE_COMMAND = "allde.quotaChip.invalidate";
 const POLL_MS = 60 * 1000;
+const ACTIVE_POLL_MS = 4000;
 const MAX_SEGMENTS = 40;
 
 const CHIP_CSS = `
@@ -293,13 +294,18 @@ export class AllDeQuotaChip {
     root.addEventListener("keydown", onKey);
     this._cleanups.push(() => { root.removeEventListener("click", onClick); root.removeEventListener("keydown", onKey); });
 
-    const onInvalidate = () => { if (this.domNode.isConnected) void this.refresh(false); };
+    const visible = () => this.domNode.isConnected && doc?.visibilityState !== "hidden";
+    const onInvalidate = () => {
+      if (visible()) void this.refresh(false);
+    };
     invalidateListeners.add(onInvalidate);
     this._cleanups.push(() => invalidateListeners.delete(onInvalidate));
 
     const timer = setInterval(() => {
-      if (this._modelKey && this.domNode.isConnected && (!doc || doc.visibilityState !== "hidden")) void this.refresh(false);
-    }, POLL_MS);
+      if (!this._modelKey || this._refreshing || !visible()) return;
+      const active = this._activeUntil > Date.now() || this._detailsEl?.isConnected || this._pinnedEl?.isConnected;
+      if (active || Date.now() - this._lastRead >= POLL_MS) void this.refresh(false);
+    }, ACTIVE_POLL_MS);
     this._cleanups.push(() => clearInterval(timer));
     if (doc) {
       const onVis = () => { if (doc.visibilityState === "visible" && this._modelKey && this.domNode.isConnected) void this.refresh(false); };
@@ -320,6 +326,8 @@ export class AllDeQuotaChip {
     this._requestId = requestId;
     this._seq++;
     this._refreshing = false;
+    this._queued = this._queuedForce = false;
+    this._activeUntil = requestId ? Date.now() + 30000 : 0;
     this._modelKey = key;
     if (!keepView) {
       if (this._detailsEl?.isConnected) this.hoverService?.hideHover?.(true);
@@ -333,9 +341,14 @@ export class AllDeQuotaChip {
   async refresh(force) {
     const key = this._modelKey;
     if (!key || this._disposed || !this.commandService) return;
+    if (this._refreshing) {
+      this._queued = true;
+      this._queuedForce ||= force;
+      return;
+    }
     const seq = ++this._seq;
     this._refreshing = true;
-    this._syncDetails();
+    if (force) this._syncDetails();
     let view = null;
     try {
       view = await this.commandService.executeCommand(QUOTA_COMMAND, key, !!force, this._requestId, this._sessionResource);
@@ -345,9 +358,21 @@ export class AllDeQuotaChip {
     if (this._disposed || seq !== this._seq) return;
     this._refreshing = false;
     if (key !== this._modelKey) return;
-    if (!view && this._sessionResource && this._view?.account) { this._syncDetails(); return; }
-    this._view = view && typeof view === "object" && typeof view.kind === "string" ? view : null;
-    this.render();
+    this._lastRead = Date.now();
+    const next = view && typeof view.kind === "string" ? view : null;
+    if (next && this._view && (next.label !== this._view.label || next.ratio !== this._view.ratio || next.account?.name !== this._view.account?.name)) this._activeUntil = Date.now() + 30000;
+    if (!next && this._sessionResource && this._view?.account) {
+      if (!this._view.stale) this._view = { ...this._view, stale: true, rows: [{ label: "状态", value: "刷新失败，显示上次读数", tone: "warn" }, ...(this._view.rows || [])] };
+      this._syncDetails();
+    } else if (force || JSON.stringify(next) !== JSON.stringify(this._view)) {
+      this._view = next;
+      this.render();
+    }
+    if (this._queued) {
+      const again = this._queuedForce;
+      this._queued = this._queuedForce = false;
+      void this.refresh(again);
+    }
   }
 
   render() {

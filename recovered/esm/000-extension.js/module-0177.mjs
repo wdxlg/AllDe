@@ -2879,7 +2879,7 @@ function ocLiveTurnSnapshot(live) {
   return usage;
 }
 // hark-turn-cost-20261214: 「运行中 / 回复完成」那一行 token 后面的实际消耗。
-// 开始时强制读一次额度作为基线（globalThis.__alldeCostProbe，模块 0161），运行中每 15 秒读一次（走 60 秒缓存，响应头读数实时），
+// 开始时读取额度作为基线；本地模型助手在运行中读缓存和变动文件，不额外请求外部服务。
 // 结束后约 4 秒再强制读一次作为最终值；提供商在响应里直接回报的 usage.cost / credits 优先。读不到真实数就不显示。
 // 同一账号同时有别的对话在跑：余额 / 号池 / 额度差会把那一轮也算进去，所以标「≈」并在悬停里说明（响应回报的花费是逐轮的，不受影响）。
 const ocTurnCosts = /* @__PURE__ */ new Map();
@@ -2915,7 +2915,7 @@ function ocCostView(entry, stats) {
   try {
     const reported = reportedCostView(entry.stats, entry.providerName);
     const delta = entry.base && entry.now ? diffCostMetrics(entry.base, entry.now, { startedAt: entry.startedAt, final: !!entry.final }) : null;
-    view = reported && delta ? { ...reported, rows: [...reported.rows, ["读数对照", delta.text, delta.source], ...delta.rows], shared: delta.shared } : reported || delta;
+    view = reported && delta ? { ...reported, text: `${reported.text} · ≈${delta.text}`, rows: [...reported.rows, ["读数对照", delta.text, delta.source], ...delta.rows], shared: delta.shared } : reported || delta;
   } catch {
     view = null;
   }
@@ -2958,13 +2958,13 @@ function ocCostStart(key, runtime, context, sessionResource) {
       if (entry.done) return;
       read(false).then((snap) => {
         if (snap && !entry.done && snap.accountKey === entry.accountKey) {
-          const changedInstance = snap.arenaTurn && snap.current !== entry.now?.current;
+          const changedInstance = snap.arenaTurn && (snap.current !== entry.now?.current || snap.calls !== entry.now?.calls);
           entry.now = snap;
           if (changedInstance) void Promise.resolve(vscode19.commands.executeCommand("allde.quotaChip.invalidate")).catch(() => {});
         }
       }).finally(() => {
         if (!entry.done) {
-          entry.timer = setTimeout(tick, 15e3);
+          entry.timer = setTimeout(tick, base.arenaTurn ? 5e3 : 15e3);
           try { entry.timer.unref?.(); } catch {}
         }
       });
@@ -3010,12 +3010,20 @@ function ocCostFinish(key, stats) {
   // 等待模型助手统计落盘以及 WorkBuddy / 反重力等延迟刷新。没有可比读数则仅展示响应回报。
   const finalRead = () => {
     Promise.resolve(probe(entry.runtime, { force: true, requestId: key, sessionResource: entry.sessionResource, final: true })).catch(() => null).then((snap) => {
-      entry.now = snap && snap.accountKey === entry.accountKey ? snap : null;
+      if (snap && snap.accountKey === entry.accountKey && (!entry.base?.arenaTurn || snap.arenaTurn === entry.base.arenaTurn)) {
+        // 同一实例的可信回执可能晚于余额落盘。一次缓存未命中不能抹掉已知回执。
+        if (snap.arenaTurn && entry.now?.arenaTurn === snap.arenaTurn) {
+          snap.instances = [...new Set([...entry.now.instances, ...snap.instances])];
+          snap.current ||= entry.now.current;
+          if (!snap.metrics.length) snap.metrics = entry.now.metrics;
+        }
+        entry.now = snap;
+      }
       if (entry.now?.arenaTurn) void Promise.resolve(vscode19.commands.executeCommand("allde.quotaChip.invalidate")).catch(() => {});
     }).finally(() => {
       let wait = false;
       const step = entry.agRetries || 0;
-      try { wait = step < OC_COST_AG_RETRY_STEPS.length && !!entry.base && !!entry.now && costAwaitsQuotaRefresh(entry.base, entry.now, { startedAt: entry.startedAt, retry: step }); } catch { wait = false; }
+      try { wait = step < OC_COST_AG_RETRY_STEPS.length && !!entry.base && (entry.now ? costAwaitsQuotaRefresh(entry.base, entry.now, { startedAt: entry.startedAt, retry: step }) : !!entry.base.arenaTurn && step < 2); } catch { wait = false; }
       if (!wait || !entry.runtime) return persist();
       entry.agRetries = step + 1;
       entry.retried = true;
@@ -3029,7 +3037,7 @@ function ocCostFinish(key, stats) {
     const wait = setTimeout(() => {
       if (entry.base && typeof probe === "function" && entry.runtime) finalRead();
       else persist();
-    }, entry.base ? 0 : 4e3);
+    }, entry.base ? 0 : 10e3);
     try { wait.unref?.(); } catch {}
     return;
   }
@@ -3377,7 +3385,13 @@ function collectTurnUsageStats(trace) {
     if (typeof data.model === "string" && data.model && !stats.models.includes(data.model)) stats.models.push(data.model);
     const usage = data.usage && typeof data.usage === "object" ? data.usage : void 0;
     if (!usage) continue;
-    if (!usage.costOnly) stats.reportedSteps += 1;
+    const buckets = usageCount(usage.input) + usageCount(usage.cacheRead) + usageCount(usage.cacheWrite) + usageCount(usage.output);
+    const total = usageCount(usage.total) || buckets;
+    if (!usage.costOnly && total > 0) {
+      stats.reportedSteps += 1;
+      stats.total += total;
+      if (usage.partial) stats.partial = true;
+    }
     stats.input += usageCount(usage.input);
     stats.cacheRead += usageCount(usage.cacheRead);
     stats.cacheWrite += usageCount(usage.cacheWrite);
@@ -3387,12 +3401,12 @@ function collectTurnUsageStats(trace) {
     if (typeof usage.costUsd === "number" && Number.isFinite(usage.costUsd) && usage.costUsd >= 0) { stats.costUsd = (stats.costUsd || 0) + usage.costUsd; stats.costSteps = (stats.costSteps || 0) + 1; }
     if (typeof usage.credits === "number" && Number.isFinite(usage.credits) && usage.credits >= 0) { stats.credits = (stats.credits || 0) + usage.credits; stats.creditSteps = (stats.creditSteps || 0) + 1; }
     // AllDe dsh-metrics: like dsh, every step with a first token and a numeric output counts (output 0 included)
-    if (typeof data.generationMs === "number" && data.generationMs >= 0 && typeof usage.output === "number" && usage.output >= 0) {
+    if (!usage.outputMissing && typeof data.generationMs === "number" && data.generationMs >= 0 && typeof usage.output === "number" && usage.output >= 0) {
       stats.speedTokens += usage.output;
       stats.speedMs += data.generationMs;
     }
   }
-  stats.total = stats.input + stats.cacheRead + stats.cacheWrite + stats.output;
+  if (stats.reportedSteps && stats.reportedSteps < stats.steps) stats.partial = true;
   return stats.steps > 0 ? stats : void 0;
 }
 function sessionUsageFromHistory(history) {
@@ -3413,6 +3427,7 @@ function turnUsageMetadata(stats, previous, providerLabel, durationMs) {
     cacheHitRate: stats.input + stats.cacheRead + stats.cacheWrite > 0 ? stats.cacheRead / (stats.input + stats.cacheRead + stats.cacheWrite) : void 0, /*meow:hitrate*/
     steps: stats.steps,
     reportedSteps: stats.reportedSteps,
+    partial: !!stats.partial,
     costSteps: stats.costSteps || 0,
     costUsd: stats.costUsd,
     input: stats.input,
@@ -4955,7 +4970,7 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
       if (!ocDutyTurn) ocCostFinish(ocLive.key, turnUsage); // hark-turn-cost-20261214
       if (ocHookConfig.events.includes("stop") && !result?.ocStopHookRan /* loop-hardening-20261204:extstopskip */) void runHooks(ocHookConfig, "stop", { status: token.isCancellationRequested ? "cancelled" : String(result?.status ?? "completed"), workspace: workspaceRoot3 }, workspaceRoot3, (line) => output2.appendLine(line)).catch(() => void 0);
       // usage-ledger-step01: 记入本机用量统计（只记 token 数和模型）。
-      if (turnUsage && !ocDutyTurn) recordUsage({ source: backgroundRun ? "native-chat-background" : "native-chat", provider: usageProviderLabel(effectiveRuntimeModel, selectedVendor), models: turnUsage.models?.length ? turnUsage.models : [selectedModel], input: turnUsage.input, output: turnUsage.output, cacheRead: turnUsage.cacheRead, cacheWrite: turnUsage.cacheWrite, reasoning: turnUsage.reasoning, steps: turnUsage.steps, durationMs });
+      if (turnUsage && !ocDutyTurn) recordUsage({ source: backgroundRun ? "native-chat-background" : "native-chat", provider: usageProviderLabel(effectiveRuntimeModel, selectedVendor), models: turnUsage.models?.length ? turnUsage.models : [selectedModel], total: turnUsage.total, input: turnUsage.input, output: turnUsage.output, cacheRead: turnUsage.cacheRead, cacheWrite: turnUsage.cacheWrite, reasoning: turnUsage.reasoning, steps: turnUsage.steps, durationMs });
       let turnUsageMeta;
       if (turnUsage) {
         try {

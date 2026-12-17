@@ -622,9 +622,8 @@ function parsePromptToolCalls(content, step) {
 }
 function isStreamUsageOptionRejected(error2) {
   const message = error2 instanceof Error ? error2.message : String(error2 ?? "");
-  if (/stream_options|include_usage/i.test(message)) return true;
   const status = typeof error2 === "object" && error2 !== null && "status" in error2 ? Number(error2.status) : NaN;
-  return (status === 400 || status === 422) && /unrecogni[sz]ed|unknown (field|param|parameter|argument|key)|extra (fields|inputs)|additional propert|not permitted/i.test(message);
+  return (!Number.isFinite(status) || status === 400 || status === 422) && /stream_options|include_usage/i.test(message);
 }
 
 
@@ -661,6 +660,7 @@ async function requestChatCompletion(endpoint, headers, body, input2, fetchImpl,
       } else {
         const parsed = await parseChatCompletionResponse(response, endpoint, timers, onContentDelta, onReasoningDelta);
         recordAllDeModelUsage({
+          totalTokens: parsed.usage?.total,
           baseUrl: input2.baseUrl || endpoint,
           codex: !!input2.codex,
           model: input2.model,
@@ -721,6 +721,7 @@ async function requestModelStream(endpoint, headers, body, input2, fetchImpl, pa
       } else {
         const parsed = await parseResponse(response, timers);
         recordAllDeModelUsage({
+          totalTokens: parsed.usage?.total,
           baseUrl: input2.baseUrl || endpoint,
           codex: !!input2.codex,
           model: input2.model,

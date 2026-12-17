@@ -943,7 +943,7 @@ function buildAllDeUsagePanel(usage) {
     append(panel, $55(".allde-usage-panel-rule"));
     allDeUsageRows(append(panel, $55("dl.allde-usage-panel-details")), [
       ["\u63D0\u4F9B\u65B9 / \u6A21\u578B", route],
-      ["Token 回报", usage.steps > usage.reportedSteps ? `${usage.reportedSteps} / ${usage.steps} 步` : void 0],
+      ["Token 回报", usage.steps > usage.reportedSteps ? `${usage.reportedSteps} / ${usage.steps} 步` : usage.partial ? "仅包含已回报的分项" : void 0],
       ["\u7F13\u5B58\u547D\u4E2D", allDeCacheHit(usage)],
       ["\u672A\u7F13\u5B58\u8F93\u5165", allDeUsageNumber(usage.input) > 0 ? formatAllDeExactTokens(usage.input) : void 0],
       ["\u7F13\u5B58\u8BFB\u53D6", allDeUsageNumber(usage.cacheRead) > 0 ? formatAllDeExactTokens(usage.cacheRead) : void 0],
@@ -1061,7 +1061,7 @@ function allDeRenderTurnCost(container3, usage, hoverService, opts) {
   let tries = 0;
   let longWait = false; // allde-quota-patch-20261215: 扩展端在等反重力额度刷新时多等一会儿（allde-ag-real-quota-20261216: 最长约结束后 160 秒定稿）
   const poll = () => {
-    if (tries++ > (longWait ? 60 : 10)) return;
+    if ((tries && !el.isConnected) || tries++ > (longWait ? 60 : 10)) return;
     Promise.resolve(opts.fetch(requestId)).then((res) => {
       if (!res || typeof res !== "object") return;
       longWait = !!res.longWait;
@@ -1107,7 +1107,7 @@ function renderAllDeTurnUsage(container3, usage, hoverRef, hoverService, costOpt
   }
   const pill = append(container3, $55("span.allde-usage-pill", { tabindex: "0", role: "button" }));
   append(pill, $55("span.codicon.codicon-database"));
-  append(pill, $55("span.allde-usage-pill-label", void 0, `\u7528\u91CF ${formatAllDeCompactTokens(usage.total)} tok`));
+  append(pill, $55("span.allde-usage-pill-label", void 0, `${usage.partial ? "已回报" : "用量"} ${formatAllDeCompactTokens(usage.total)} tok`));
   try { allDeRenderTurnCost(container3, usage, hoverService, costOpts); } catch {} // hark-turn-cost-20261214
   const meta = [];
   if (typeof usage.tps === "number" && usage.tps > 0) meta.push(`${formatAllDeTps(usage.tps)} tok/s`);
