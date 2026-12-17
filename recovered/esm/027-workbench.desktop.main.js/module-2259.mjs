@@ -352,6 +352,78 @@ var OC_ARTIFACT_ARCHIVE_EXT = /* @__PURE__ */ new Set(["zip", "7z", "rar", "tar"
 var OC_DELIVERABLE_EXT_RE = /\.(?:html?|xhtml|pdf|docx?|xlsx?|pptx?|csv|tsv|png|jpe?g|gif|webp|svg|avif|mp4|webm|mov|mp3|wav|ogg|flac|m4a|aac|opus|zip|7z|tar|gz|vsix|exe|apk)$/i;
 var OC_ARTIFACT_TRAILING = /[.,;:!?)\]}>'"`，。；：！？、）】》」』…]+$/u;
 var OC_ARTIFACT_TIME_SLACK = 2e3;
+
+// allde-chat-footer-cache-20261217: 回复底部块（产物 / 改动 / 相关文件）按回复缓存计算结果。
+// 虚拟列表把行滚出视口或切走后会回收 DOM，回来时部件重建；以前每次重建都串行 stat 全部文件，再异步补渲染（底部块 42px → 393px 跳动、整列高度来回改）。
+// 现在缓存键 = 会话 + 回复 id + 内容 hash（+ 工作区文件夹），命中时同步出最终 DOM、不显示中间态；
+// 文件状态在空闲时低优先级校验（同一回复 30 秒内不重复），结果真的变了才重渲染；展开 / 折叠等界面状态随回复保存，重建后保持。
+var OC_FOOTER_CACHE = /* @__PURE__ */ new Map();
+var OC_FOOTER_CACHE_MAX = 400;
+var OC_FOOTER_UI = /* @__PURE__ */ new Map();
+var OC_FOOTER_REVALIDATE_MS = 30e3;
+var OC_FOOTER_READS = /* @__PURE__ */ new Map();
+var OC_FOOTER_READ_BYTES = 0;
+var OC_FOOTER_READ_MAX_BYTES = 48 * 1024 * 1024;
+var OC_FOOTER_READ_MAX_ENTRY = 8 * 1024 * 1024;
+function ocFooterHash(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0).toString(36);
+}
+function ocFooterCacheKey(content) {
+  const sig = [
+    (content.edits ?? []).map((x) => `${ocUriKey(x.uri)}:${x.added}:${x.removed}:${x.deleted ? 1 : 0}`).join("|"),
+    (content.artifacts ?? []).map((x) => `${ocUriKey(x.uri)}:${x.presented === true}:${x.title || ""}`).join("|"),
+    (content.relatedUris ?? []).map((u) => ocUriKey(u)).join("|"),
+    (content.candidates ?? []).map((x) => `${x.path}:${x.absolute ? 1 : 0}`).join("|"),
+    String(content.turnStartMs || 0)
+  ].join("#");
+  return `${String(content.sessionResource ?? "")}::${content.requestId}::${ocFooterHash(sig)}.${sig.length}`;
+}
+function ocFooterLru(map, key, value, max) {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > max) map.delete(map.keys().next().value);
+}
+function ocFooterCacheGet(key) {
+  const v = OC_FOOTER_CACHE.get(key);
+  if (v) ocFooterLru(OC_FOOTER_CACHE, key, v, OC_FOOTER_CACHE_MAX);
+  return v;
+}
+function ocFooterIdle(win, fn, timeout) {
+  if (typeof win?.requestIdleCallback === "function") {
+    let h = win.requestIdleCallback(() => { h = 0; fn(); }, { timeout });
+    return toDisposable(() => { if (h) win.cancelIdleCallback(h); });
+  }
+  let t = setTimeout(() => { t = 0; fn(); }, 600);
+  return toDisposable(() => { if (t) clearTimeout(t); });
+}
+/** 产物卡片的小段读取（行数 / 表格尺寸 / 压缩包条目 / 图片）按 文件 + 大小 + 修改时间 + 读取范围 缓存，文件变了键就变。 */
+function ocFooterReadFile(fileService, item, opts) {
+  if (!item || typeof item.size !== "number" || !item.mtime) return fileService.readFile(item.uri, opts);
+  const key = `${ocUriKey(item.uri)}|${item.size}|${item.mtime}|${JSON.stringify(opts ?? null)}`;
+  const hit = OC_FOOTER_READS.get(key);
+  if (hit) { OC_FOOTER_READS.delete(key); OC_FOOTER_READS.set(key, hit); return hit.p; }
+  const entry = { p: void 0, bytes: 0 };
+  entry.p = fileService.readFile(item.uri, opts).then((data) => {
+    const bytes = Number(data?.value?.byteLength) || 0;
+    if (OC_FOOTER_READS.get(key) !== entry) return data;
+    if (bytes > OC_FOOTER_READ_MAX_ENTRY) { OC_FOOTER_READS.delete(key); return data; }
+    entry.bytes = bytes;
+    OC_FOOTER_READ_BYTES += bytes;
+    for (const [k, v] of OC_FOOTER_READS) {
+      if (OC_FOOTER_READ_BYTES <= OC_FOOTER_READ_MAX_BYTES || k === key) break;
+      OC_FOOTER_READS.delete(k);
+      OC_FOOTER_READ_BYTES -= v.bytes;
+    }
+    return data;
+  }, (err) => {
+    if (OC_FOOTER_READS.get(key) === entry) OC_FOOTER_READS.delete(key);
+    throw err;
+  });
+  OC_FOOTER_READS.set(key, entry);
+  return entry.p;
+}
 function ocArtifactExt(name) {
   const i2 = name.lastIndexOf(".");
   return i2 > 0 ? name.slice(i2 + 1).toLowerCase() : "";
@@ -916,9 +988,29 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     this._relatedUris = Array.isArray(content2.relatedUris) ? content2.relatedUris : [];
     this._candidates = Array.isArray(content2.candidates) ? content2.candidates : [];
     this._turnStartMs = typeof content2.turnStartMs === "number" ? content2.turnStartMs : 0;
+    // allde-chat-footer-cache-20261217: 命中缓存就直接用上次算好的产物 / 相关文件，首帧即最终 DOM；界面状态随回复恢复。
+    const ocFolders = (workspaceContextService?.getWorkspace?.()?.folders ?? []).map((f) => String(f?.uri ?? "")).join("|");
+    this._ocUiKey = `${String(content2.sessionResource ?? "")}::${content2.requestId}`;
+    this._ocCacheKey = `${ocFooterCacheKey(content2)}::${ocFooterHash(ocFolders)}`;
+    this._ocBaseArtifacts = this._artifacts;
+    const ocCached = ocFooterCacheGet(this._ocCacheKey);
+    const ocUi = OC_FOOTER_UI.get(this._ocUiKey);
+    if (ocUi) {
+      this._artifactsExpanded = !!ocUi.artifactsExpanded; this._changesExpanded = !!ocUi.changesExpanded;
+      this._webSourcesCollapsed = !!ocUi.webSourcesCollapsed; this._webSourcesShowAll = !!ocUi.webSourcesShowAll;
+      this._relatedCollapsed = !!ocUi.relatedCollapsed; this._relatedExpanded = !!ocUi.relatedExpanded;
+      for (const k of ocUi.htmlCollapsedKeys ?? []) this._htmlCollapsedKeys.add(k);
+    }
+    if (ocCached) {
+      this._artifacts = ocCached.artifacts;
+      this._relatedFiles = ocCached.related;
+      this._ocRenderedSig = ocCached.sig;
+    }
     this._objectUrls = [];
     this._activeAudios = [];
     this.domNode = $(".oc-turn-files");
+    // allde-chat-footer-cache-20261217: 缓存失效（内容变了）时先按上次高度占位，算完再放开，避免虚拟列表高度估算来回抖。
+    if (!ocCached && ocUi?.height > 0) this.domNode.style.minHeight = `${ocUi.height}px`;
     installOcRichArtifactStyle(this.domNode.ownerDocument);
     this._webSourcesNode = this.domNode.appendChild($(".oc-chat-web-sources"));
     this._artifactsNode = this.domNode.appendChild($(".oc-chat-artifacts"));
@@ -932,6 +1024,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
       this._register(toDisposable(() => ro.disconnect()));
     }
     this._register(toDisposable(() => {
+      try { this._ocSaveUi(); } catch {}
       if (this._heightRaf) { try { mainWindow.cancelAnimationFrame(this._heightRaf); } catch {} this._heightRaf = 0; }
       for (const a of this._activeAudios) { try { a.pause(); a.src = ""; } catch {} }
       for (const url of this._objectUrls) { try { URL.revokeObjectURL(url); } catch {} }
@@ -941,7 +1034,12 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     this._renderArtifacts();
     this._renderRelatedFiles();
     this._syncWrapperVisibility();
-    void this._resolveAllFiles();
+    if (!ocCached) {
+      void this._resolveAllFiles(false);
+    } else if (Date.now() - ocCached.checkedAt > OC_FOOTER_REVALIDATE_MS) {
+      ocCached.checkedAt = Date.now();
+      this._register(ocFooterIdle(this.domNode.ownerDocument?.defaultView ?? mainWindow, () => { if (!this._store.isDisposed) void this._resolveAllFiles(true); }, 4e3));
+    }
   }
   _notifyHeightChanged() {
     if (this._store.isDisposed || this._heightRaf) return;
@@ -1080,89 +1178,114 @@ var ChatOcArtifactsContentPart = class extends Disposable {
       }));
     }
   }
-  async _resolveAllFiles() {
+  /** allde-chat-footer-cache-20261217: 并行 stat（同一路径只 stat 一次），再按原来的顺序规则挑出产物与相关文件。不碰 DOM。 */
+  async _ocComputeFiles() {
+    const statOf = /* @__PURE__ */ new Map();
+    const stat = (u) => {
+      const k = ocUriKey(u);
+      let p = statOf.get(k);
+      if (!p) {
+        p = this.fileService.stat(u).then((s) => s, () => null);
+        statOf.set(k, p);
+      }
+      return p;
+    };
     const presented = this._presented;
+    const presentedStats = await Promise.all(presented.map((a) => stat(a.uri)));
+    if (this._store.isDisposed) return null;
     const found = [];
     const seenArt = /* @__PURE__ */ new Set();
-    for (const a of presented) {
-      if (this._store.isDisposed) break;
-      let stat;
-      try {
-        stat = await this.fileService.stat(a.uri);
-      } catch {
+    presented.forEach((a, i) => {
+      const st = presentedStats[i];
+      if (!st) {
         // A delivered path may have moved since the conversation was saved. Keep a passive record,
         // not a guessed replacement or a runnable card for a file that could not be verified.
         if (a.presented === true && a.uri?.scheme === "file" && !a.uri.authority) {
           seenArt.add(ocUriKey(a.uri));
-          found.push({uri:a.uri,name:ocArtifactBaseName(a.uri.fsPath),title:a.title||"",unavailable:true});
+          found.push({ uri: a.uri, name: ocArtifactBaseName(a.uri.fsPath), title: a.title || "", unavailable: true });
         }
-        continue;
+        return;
       }
-      if (stat.isDirectory) continue;
-      seenArt.add(ocUriKey(stat.resource));
-      found.push({ uri: stat.resource, size: stat.size, name: ocArtifactBaseName(stat.resource.fsPath), title: a.title || "", presented: a.presented === true });
-    }
+      if (st.isDirectory) return;
+      seenArt.add(ocUriKey(st.resource));
+      found.push({ uri: st.resource, size: st.size, mtime: Number(st.mtime ?? 0) || 0, name: ocArtifactBaseName(st.resource.fsPath), title: a.title || "", presented: a.presented === true });
+    });
     if (!found.length && this._turnStartMs > 0 && this._candidates.length) {
-      for (const cand of this._candidates) {
-        if (this._store.isDisposed) break;
-        if (!OC_DELIVERABLE_EXT_RE.test(cand.path)) continue;
-        for (const u of this._candidateToUris(cand)) {
+      const cands = this._candidates.filter((c) => OC_DELIVERABLE_EXT_RE.test(c.path)).map((c) => this._candidateToUris(c));
+      await Promise.all(cands.flat().map((u) => stat(u)));
+      if (this._store.isDisposed) return null;
+      for (const uris of cands) {
+        for (const u of uris) {
           if (seenArt.has(ocUriKey(u))) break;
-          try {
-            const stat = await this.fileService.stat(u);
-            const mtime = Number(stat.mtime ?? stat.ctime ?? 0);
-            if (!stat.isDirectory && mtime >= this._turnStartMs - OC_ARTIFACT_TIME_SLACK) {
-              seenArt.add(ocUriKey(stat.resource));
-              found.push({ uri: stat.resource, size: stat.size, name: ocArtifactBaseName(stat.resource.fsPath), title: "" });
-              break;
-            }
-          } catch {}
+          const st = await stat(u);
+          if (!st) continue;
+          const mtime = Number(st.mtime ?? st.ctime ?? 0);
+          if (!st.isDirectory && mtime >= this._turnStartMs - OC_ARTIFACT_TIME_SLACK) {
+            seenArt.add(ocUriKey(st.resource));
+            found.push({ uri: st.resource, size: st.size, mtime: Number(st.mtime ?? 0) || 0, name: ocArtifactBaseName(st.resource.fsPath), title: "" });
+            break;
+          }
         }
       }
     }
-    if (this._store.isDisposed) return;
-    if (found.length) {
-      this._artifacts = found;
-      this._renderArtifacts();
-    }
+    const artifacts = found.length ? found : this._ocBaseArtifacts;
     const excluded = /* @__PURE__ */ new Set([
       ...this._edits.map((e) => ocUriKey(e.uri)),
-      ...this._artifacts.map((a) => ocUriKey(a.uri))
+      ...artifacts.map((a) => ocUriKey(a.uri))
     ]);
-    const relatedFound = [];
-    const tryAddRelated = async (u) => {
-      if (!u || u.scheme !== "file" || relatedFound.length >= 20) return false;
-      const k = ocUriKey(u);
-      if (excluded.has(k)) return false;
-      try {
-        const stat = await this.fileService.stat(u);
-        if (stat.isDirectory) return false;
-        const rk = ocUriKey(stat.resource);
-        if (excluded.has(rk)) return false;
+    const relatedLists = [
+      ...this._relatedUris.map((u) => [u]),
+      ...this._candidates.map((c) => this._candidateToUris(c))
+    ].map((uris) => uris.filter((u) => u && u.scheme === "file"));
+    const relatedCount = this._relatedUris.length;
+    await Promise.all(relatedLists.flat().filter((u) => !excluded.has(ocUriKey(u))).map((u) => stat(u)));
+    if (this._store.isDisposed) return null;
+    const related = [];
+    for (let i = 0; i < relatedLists.length && related.length < 20; i++) {
+      for (const u of relatedLists[i]) {
+        if (related.length >= 20) break;
+        const k = ocUriKey(u);
+        if (excluded.has(k)) { if (i < relatedCount) break; continue; }
+        const st = await stat(u);
+        if (!st || st.isDirectory) continue;
+        const rk = ocUriKey(st.resource);
+        if (excluded.has(rk)) continue;
         excluded.add(rk);
-        const fsP = String(stat.resource.fsPath || "");
+        const fsP = String(st.resource.fsPath || "");
         const segs = fsP.replace(/\\/g, "/").split("/").filter(Boolean);
         const parentDir = segs.length >= 2 ? segs[segs.length - 2] : "";
-        relatedFound.push({ uri: stat.resource, name: ocArtifactBaseName(fsP), parentDir });
-        return true;
-      } catch {
-        return false;
-      }
-    };
-    for (const u of this._relatedUris) {
-      if (this._store.isDisposed || relatedFound.length >= 20) break;
-      await tryAddRelated(u);
-    }
-    for (const cand of this._candidates) {
-      if (this._store.isDisposed || relatedFound.length >= 20) break;
-      for (const u of this._candidateToUris(cand)) {
-        if (await tryAddRelated(u)) break;
+        related.push({ uri: st.resource, name: ocArtifactBaseName(fsP), parentDir });
+        break;
       }
     }
-    if (this._store.isDisposed) return;
-    this._relatedFiles = relatedFound;
+    return { artifacts, related };
+  }
+  async _resolveAllFiles(background) {
+    const res = await this._ocComputeFiles();
+    if (!res || this._store.isDisposed) return;
+    const sig = JSON.stringify([
+      res.artifacts.map((a) => [ocUriKey(a.uri), a.size ?? -1, a.mtime ?? 0, !!a.unavailable, a.title || "", !!a.presented]),
+      res.related.map((x) => [ocUriKey(x.uri), x.parentDir])
+    ]);
+    ocFooterLru(OC_FOOTER_CACHE, this._ocCacheKey, { artifacts: res.artifacts, related: res.related, sig, checkedAt: Date.now() }, OC_FOOTER_CACHE_MAX);
+    this.domNode.style.minHeight = "";
+    if (sig === this._ocRenderedSig) return; // 文件状态没变：不动 DOM，高度不跳
+    this._ocRenderedSig = sig;
+    if (res.artifacts !== this._artifacts) {
+      this._artifacts = res.artifacts;
+      this._renderArtifacts();
+    }
+    this._relatedFiles = res.related;
     this._renderRelatedFiles();
     this._syncWrapperVisibility();
+  }
+  _ocSaveUi() {
+    ocFooterLru(OC_FOOTER_UI, this._ocUiKey, {
+      artifactsExpanded: this._artifactsExpanded, changesExpanded: this._changesExpanded,
+      webSourcesCollapsed: this._webSourcesCollapsed, webSourcesShowAll: this._webSourcesShowAll,
+      relatedCollapsed: this._relatedCollapsed, relatedExpanded: this._relatedExpanded,
+      htmlCollapsedKeys: [...this._htmlCollapsedKeys], height: this._lastReportedHeight
+    }, OC_FOOTER_CACHE_MAX);
   }
   onDidRemount() {
     this._htmlPreviewRemounts.forEach((remount) => remount());
@@ -1351,7 +1474,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
       this._register(this.hoverService.setupDelayedHover(wrap, () => ({ content: fullTip() })));
 
       if (isImage) {
-        this.fileService.readFile(item.uri,{limits:{size:30*1024*1024}}).then((data) => {
+        ocFooterReadFile(this.fileService,item,{limits:{size:30*1024*1024}}).then((data) => {
           if (this._store.isDisposed || this._mediaGeneration!==generation) return;
           const mime = ext === "svg" ? "image/svg+xml" : ext === "jpg" ? "image/jpeg" : ext === "ico" ? "image/x-icon" : `image/${ext}`;
           const url = URL.createObjectURL(new Blob([data.value.buffer], { type: mime }));
@@ -1539,7 +1662,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
           placeholder.textContent = "正在加载预览…";
           mountOrReloadHtml();
         }));
-        this.fileService.readFile(item.uri, { length: 32 * 1024 }).then((d) => {
+        ocFooterReadFile(this.fileService, item, { length: 32 * 1024 }).then((d) => {
           if (cardStore.isDisposed || this._store.isDisposed) return;
           const ln = d.value.toString().split(/\r?\n/).length;
           setHtmlSpec(`${ln} 行`);
@@ -1559,7 +1682,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
 
     const iconSlot = row.appendChild($("span.oc-vsc-file-icon"));
     iconSlot.appendChild(this._createMinimalVectorGlyph(doc, badgeKind, false));
-    if (!isAudio) void ocDecorateArtifactIcon(iconSlot,item.uri,this.instantiationService,()=>!this._store.isDisposed && this._mediaGeneration===generation);
+    if (!isAudio) void ocDecorateArtifactIcon(iconSlot,item.uri,this.instantiationService,()=>!this._store.isDisposed && this._mediaGeneration===generation,`${item.size ?? ""}:${item.mtime ?? ""}`);
 
     const texts = row.appendChild($(".oc-vsc-file-texts"));
     const nameSpan = texts.appendChild($("span.oc-vsc-file-name"));
@@ -1629,7 +1752,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
         }
       }));
     } else if (isTable && item.size > 0 && item.size <= 5 * 1024 * 1024) {
-      this.fileService.readFile(item.uri, { length: 48 * 1024 }).then((data) => {
+      ocFooterReadFile(this.fileService, item, { length: 48 * 1024 }).then((data) => {
         if (this._store.isDisposed) return;
         const { rows, totalRows } = ocFpParseCsv(data.value.toString(), ext === "tsv" ? "\t" : ",", 5);
         if (rows.length) setSpec(`${totalRows}×${Math.max(...rows.map((r) => r.length))}`);
@@ -1637,13 +1760,13 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     } else if (isZip && item.size > 0 && item.size <= 30 * 1024 * 1024) {
       const tailLen = Math.min(item.size, 4 * 1024 * 1024);
       const sliceOffset = item.size > tailLen ? item.size - tailLen : 0;
-      this.fileService.readFile(item.uri, sliceOffset > 0 ? { position: sliceOffset, length: tailLen } : { length: tailLen }).then((data) => {
+      ocFooterReadFile(this.fileService, item, sliceOffset > 0 ? { position: sliceOffset, length: tailLen } : { length: tailLen }).then((data) => {
         if (this._store.isDisposed) return;
         const parsed = ocFpParseZipEntries(data.value.buffer, sliceOffset);
         if (parsed?.totalEntries) setSpec(`${parsed.totalEntries} 项`);
       }, () => {});
     } else if ((isText || isHtml) && item.size > 0 && item.size <= 2 * 1024 * 1024) {
-      this.fileService.readFile(item.uri, { length: 32 * 1024 }).then((data) => {
+      ocFooterReadFile(this.fileService, item, { length: 32 * 1024 }).then((data) => {
         if (this._store.isDisposed) return;
         const lines = data.value.toString().split(/\r?\n/).length;
         setSpec(`${lines} 行`);

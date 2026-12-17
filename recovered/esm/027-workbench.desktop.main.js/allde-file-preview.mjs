@@ -32,11 +32,22 @@ function ocDriveArtifact(uri) {
   return !!uri && uri.scheme === "file" && !uri.authority && !uri.query && !uri.fragment && /^[a-z]:[\\/]/i.test(uri.fsPath);
 }
 export function ocPresentedExeUri(uri) { return ocDriveArtifact(uri) && /\.exe$/i.test(uri.path); }
-export async function ocDecorateArtifactIcon(slot,uri,insta,alive) {
+// allde-chat-footer-cache-20261217: 程序图标按 路径 + 大小 + 修改时间 缓存；回复底部重建时同步贴回，不再每次走主进程取图标、也不闪默认图标。
+const ocArtIconCache = new Map();
+export async function ocDecorateArtifactIcon(slot,uri,insta,alive,stamp) {
   if (!ocDriveArtifact(uri)) return false;
+  const iconKey = uri.fsPath + "|" + (stamp ?? "");
+  const cachedIcon = ocArtIconCache.get(iconKey);
+  if (cachedIcon) {
+    if (!alive()) return false;
+    const img=slot.ownerDocument.createElement("img"); img.alt=""; img.draggable=false;
+    img.style.cssText="display:block;width:100%;height:100%;object-fit:contain";
+    img.src=cachedIcon; slot.replaceChildren(img); return true;
+  }
   try {
     const native = insta.invokeFunction(a=>a.get(INativeHostService));
     const data = await native.ocPresentedFileIcon(uri.fsPath);
+    if (typeof data==="string" && data.length<=65570 && data.startsWith("data:image/png;base64,iVBORw0KGgo")) { ocArtIconCache.set(iconKey,data); while (ocArtIconCache.size>300) ocArtIconCache.delete(ocArtIconCache.keys().next().value); }
     if (!alive() || typeof data!=="string" || data.length>65570 || !data.startsWith("data:image/png;base64,iVBORw0KGgo")) return false;
     const img=slot.ownerDocument.createElement("img"); img.alt=""; img.draggable=false;
     img.style.cssText="display:block;width:100%;height:100%;object-fit:contain";
