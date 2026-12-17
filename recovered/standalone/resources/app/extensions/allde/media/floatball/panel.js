@@ -826,133 +826,27 @@
   }
   $("bCfg").addEventListener("mousedown", (e) => { if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); cfgMenu(); });
   $("bCfg").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); cfgMenu(); } });
-  // 与聊天的模型下拉（modelPickerWidget._showAllDePicker）同样：顶部搜索框、吸顶分组标题、按供应商分组（带数量）、当前模型打勾、底部「配置供应商」
-  let MP = null;
-  function closeModelPicker() { if (MP) { const h = MP; MP = null; h.close(); } }
-  async function modelMenu(initialQuery) {
+  // model-picker-unify-20261218：模型列表就是 Chat 的那一个：oc-model-picker.js 是工作台 module-2192 _showAllDePicker 的同一份实现，
+  // 模型条目由工作台按 Chat 的规则给出（S.st.models = ocPickerModelEntries）。这里不再自己画模型下拉。
+  function closeModelPicker() { window.OcModelPicker?.close(); }
+  function modelMenu() {
     const owner = panelOwner();
     const anchor = $("bModel");
-    if (MP) { closeModelPicker(); return; }
+    if (window.OcModelPicker.isOpen()) { closeModelPicker(); return; }
     closeCtxm(); closeCx(); closeHist();
-    const models = (S.st && S.st.models) || [];
     const cur = curModel();
-    const groups = new Map();
-    for (const m of models) { const g = m.group || m.vendor || "其他"; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(m); }
-    const root = el("div", "oc-mp"); root.tabIndex = -1; root.setAttribute("role", "listbox");
-    const searchBox = el("div", "oc-mp-search", VI.search);
-    const search = el("input"); search.type = "text"; search.placeholder = "搜索模型…"; search.spellcheck = false; search.setAttribute("autocomplete", "off"); search.setAttribute("aria-label", "搜索模型"); search.value = initialQuery || "";
-    searchBox.appendChild(search);
-    const top = el("div", "oc-mp-top"), list = el("div", "oc-mp-list"), foot = el("div", "oc-mp-foot", `${VI.sliders}<span>配置供应商</span>`);
-    root.append(searchBox, top, list, foot);
-    const headers = [], rows = []; let visibleRows = rows, selectedRow;
-    let focusIndex = -1;
-    const focusRow = (index, reveal) => {
-      if (!visibleRows.length) { focusIndex = -1; rows.forEach((r) => r.classList.remove("focused")); return; }
-      focusIndex = Math.max(0, Math.min(visibleRows.length - 1, index));
-      rows.forEach((r) => r.classList.toggle("focused", r === visibleRows[focusIndex]));
-      if (reveal) visibleRows[focusIndex].scrollIntoView({ block: "nearest" });
-    };
-    const close = () => {
-      removePopEl(root);
-      anchor.setAttribute("aria-expanded", "false"); anchor.classList.remove("open");
-      document.removeEventListener("mousedown", onDocDown, true);
-      document.removeEventListener("keydown", onDocKey, true);
-      removeEventListener("blur", onBlur);
-      removeEventListener("resize", onBlur);
-    };
-    const handle = { close };
-    MP = handle;
-    for (const [label, gm] of groups) {
-      const h = el("div", "oc-mp-h"); const t = el("span"); t.textContent = label; const c = el("span", "oc-mp-count"); c.textContent = String(gm.length); h.append(t, c); list.appendChild(h);
-      const header = { el: h, label, count: gm.length, countEl: c, rows: [], hidden: false }; headers.push(header);
-      for (const m of gm) {
-        const selected = !!cur && m.identifier === cur.identifier;
-        const isDuty = !!(m.duty || String(m.id || "").startsWith("oc-duty:"));
-        const dutyStatus = isDuty ? String(m.dutyStatus || (String(m.detail || "").includes("断线") ? "断线等待中" : "值守中")).trim() : "";
-        const dutyInUse = isDuty && (m.dutyInUse === true || dutyStatus.startsWith("使用中") || dutyStatus.startsWith("断线 · 使用中"));
-        const row = el("div", "oc-mp-row" + (selected ? " selected" : "") + (dutyInUse ? " oc-mp-in-use" : ""), `<span class="ck-ic">${selected ? VI.checkRaw : ""}</span><span class="oc-mp-name"></span>`);
-        row.querySelector(".oc-mp-name").textContent = m.name;
-        if (isDuty && dutyStatus) {
-          const cps = Array.from(dutyStatus);
-          const dutyEl = el("span", "oc-mp-duty");
-          dutyEl.textContent = cps.length > 26 ? cps.slice(0, 26).join("") + "..." : dutyStatus;
-          row.appendChild(dutyEl);
-        }
-        row.setAttribute("role", "option"); row.setAttribute("aria-selected", String(selected)); row.title = m.tooltip || (dutyStatus ? `${m.name} · ${dutyStatus}` : m.name);
-        row.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
-        // dropdown-unify-20261210：与「思考强度」一致，选完不关（原位改勾选），点外部或 Esc 关闭
-        row.addEventListener("click", () => { if (!onPanel(owner)) { closeModelPicker(); return; } markSelected(row); localStorage.setItem("ocfb.model:" + (owner.key || "draft"), m.identifier); renderModel(); });
-        row.addEventListener("mousemove", () => focusRow(visibleRows.indexOf(row), false));
-        row._ocSearch = [m.name, m.id, m.identifier, dutyStatus].filter(Boolean).join("\n").toLowerCase();
-        list.appendChild(row); rows.push(row); header.rows.push(row);
-        if (selected) selectedRow = row;
-      }
-    }
-    if (!rows.length) list.appendChild(el("div", "oc-mp-empty", "还没有可用模型，请先在「配置供应商」中添加或导入"));
-    const markSelected = (row) => {
-      if (selectedRow && selectedRow !== row) { selectedRow.classList.remove("selected"); selectedRow.setAttribute("aria-selected", "false"); const ic = selectedRow.querySelector(".ck-ic"); if (ic) ic.innerHTML = ""; }
-      row.classList.add("selected"); row.setAttribute("aria-selected", "true"); const ic = row.querySelector(".ck-ic"); if (ic) ic.innerHTML = VI.checkRaw;
-      selectedRow = row;
-    };
-    let topTarget;
-    const updateTop = () => {
-      const st = list.scrollTop; let current;
-      for (const h of headers) { if (h.hidden) continue; if (h.el.offsetTop < st) current = h; else break; }
-      topTarget = current; top.textContent = "";
-      const t = el("span"), c = el("span", "oc-mp-count");
-      if (current) { t.textContent = current.label; c.textContent = String(current.count); } else { t.textContent = "模型"; c.textContent = String(visibleRows.length); }
-      top.classList.toggle("empty", !current); top.append(t, c);
-    };
-    let noMatch;
-    const applyFilter = () => {
-      const q = search.value.trim().toLowerCase(); visibleRows = [];
-      for (const h of headers) {
-        let n = 0;
-        for (const r of h.rows) { const show = !q || r._ocSearch.includes(q); r.classList.toggle("oc-mp-hide", !show); if (show) { n++; visibleRows.push(r); } }
-        h.hidden = n === 0; h.el.classList.toggle("oc-mp-hide", h.hidden); h.count = n; h.countEl.textContent = q ? n + " / " + h.rows.length : String(h.rows.length);
-      }
-      if (rows.length && !visibleRows.length) { if (!noMatch) { noMatch = el("div", "oc-mp-empty"); list.appendChild(noMatch); } noMatch.textContent = "没有匹配「" + search.value.trim() + "」的模型"; noMatch.classList.remove("oc-mp-hide"); }
-      else noMatch?.classList.add("oc-mp-hide");
-    };
-    top.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
-    top.addEventListener("click", () => { if (topTarget) list.scrollTop = topTarget.el.offsetTop; });
-    foot.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
-    foot.addEventListener("click", () => { closeModelPicker(); api("/fb/api/manage-providers", {}).catch((e) => toast(e.message, true)); });
-    list.addEventListener("scroll", updateTop);
-    root.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeModelPicker(); anchor.focus(); }
-      else if (e.key === "ArrowDown") { e.preventDefault(); focusRow(focusIndex + 1, true); }
-      else if (e.key === "ArrowUp") { e.preventDefault(); focusRow(focusIndex - 1, true); }
-      else if (e.key === "Enter" && focusIndex >= 0 && visibleRows[focusIndex]) { e.preventDefault(); visibleRows[focusIndex].click(); }
+    anchor.classList.add("open");
+    window.OcModelPicker.open({
+      anchor,
+      models: (S.st && S.st.models) || [],
+      selected: cur ? cur.identifier : "",
+      bounds: () => $("app").getBoundingClientRect(),
+      onSelect: (m) => { if (!onPanel(owner)) { closeModelPicker(); return; } localStorage.setItem("ocfb.model:" + (owner.key || "draft"), m.identifier); renderModel(); },
+      onManage: () => { api("/fb/api/manage-providers", {}).catch((e) => toast(e.message, true)); },
+      loadAgents: () => api("/fb/api/subagents").then((r) => r && r.agents),
+      openAgent: (id) => { api("/fb/api/subagent-open", { id }).catch((e) => toast(e.message, true)); },
+      onClose: () => anchor.classList.remove("open")
     });
-    search.addEventListener("input", () => {
-      applyFilter();
-      if (search.value.trim()) { list.scrollTop = 0; focusRow(0, false); }
-      else { const sel = selectedRow ? visibleRows.indexOf(selectedRow) : -1; focusRow(sel >= 0 ? sel : 0, true); }
-      updateTop();
-    });
-    const onDocDown = (e) => { if (!root.contains(e.target) && !anchor.contains(e.target)) closeModelPicker(); };
-    const onDocKey = (e) => { if (e.key !== "Escape" || root.contains(document.activeElement)) return; e.preventDefault(); e.stopPropagation(); closeModelPicker(); };
-    const onBlur = () => { if (MP === handle) closeModelPicker(); };
-    document.addEventListener("mousedown", onDocDown, true);
-    document.addEventListener("keydown", onDocKey, true);
-    addEventListener("blur", onBlur); addEventListener("resize", onBlur);
-    document.body.appendChild(root);
-    const rect = anchor.getBoundingClientRect(), ab = $("app").getBoundingClientRect();
-    const spaceAbove = rect.top - ab.top - 8, spaceBelow = ab.bottom - rect.bottom - 8;
-    const above = spaceAbove >= 200 || spaceAbove >= spaceBelow;
-    root.classList.toggle("below", !above);
-    root.style.maxWidth = Math.max(220, ab.width - 16) + "px";
-    root.style.maxHeight = Math.max(120, Math.min(420, above ? spaceAbove : spaceBelow)) + "px";
-    const width = Math.min(ab.width - 16, Math.max(250, root.offsetWidth));
-    root.style.left = Math.max(ab.left + 8, Math.min(rect.left, ab.right - width - 8)) + "px";
-    if (above) root.style.bottom = (innerHeight - rect.top + 5) + "px"; else root.style.top = (rect.bottom + 5) + "px";
-    applyFilter();
-    if (search.value.trim()) { list.scrollTop = 0; focusRow(0, false); }
-    else if (selectedRow) { list.scrollTop = Math.max(0, selectedRow.offsetTop - (list.clientHeight - selectedRow.offsetHeight) / 2); focusRow(visibleRows.indexOf(selectedRow), false); }
-    updateTop();
-    anchor.setAttribute("aria-expanded", "true"); anchor.classList.add("open");
-    search.focus(); search.setSelectionRange(search.value.length, search.value.length);
   }
   $("bModel").addEventListener("mousedown", (e) => { if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); void modelMenu(); });
   $("bModel").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); void modelMenu(); } });

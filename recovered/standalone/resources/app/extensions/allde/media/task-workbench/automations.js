@@ -433,8 +433,7 @@ function renderEditor(focusName = false) {
   $('f-workflow').replaceChildren(opt('', flowList.length ? '选择工作流…' : '暂无工作流', !a?.workflowId), ...flowList.map(w => opt(w.id, w.name, w.id === a?.workflowId)));
   if (a?.workflowId && !flowList.some(w => w.id === a.workflowId)) $('f-workflow').append(opt(a.workflowId, '（工作流已删除）', true));
   const models = data.models || [];
-  $('f-model').replaceChildren(opt('', models.length ? '默认（' + models[0].name + '）' : '默认（无可用模型）', !a?.model), ...models.map(m => opt(m.vendor + '|' + m.id, m.name + '（' + m.vendor + '/' + m.id + '）', a?.model?.id === m.id && a?.model?.vendor === m.vendor)));
-  if (a?.model && !models.some(m => m.id === a.model.id)) $('f-model').append(opt(a.model.vendor + '|' + a.model.id, (a.model.name || a.model.id) + '（不可用）', true));
+  setModelValue(a?.model ? a.model.vendor + '|' + a.model.id : '', a?.model?.name, false);
   $('f-end').value = toLocalInput(a?.endAt);
   $('f-timeout').value = a?.timeoutMinutes || 20;
   setEnabled(a ? a.enabled : true);
@@ -620,7 +619,28 @@ $('s-kind').addEventListener('keydown', e => {
   else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); setKind(order[(i + 3) % 4]); $('s-kind').querySelector('[aria-checked="true"]').focus(); markDirty(); }
 });
 for (const id of ['s-time', 's-interval', 's-cron', 's-tz', 'f-end']) $(id).addEventListener('input', schedulePreview);
-for (const id of ['f-name', 'f-prompt', 'f-folder', 'f-mode', 'f-workflow', 'f-project', 'f-model', 'f-end', 'f-timeout', 'f-policy', 's-time', 's-interval', 's-cron', 's-tz']) {
+// model-picker-unify-20261218: 执行模型只用 Chat 的模型选择器（扩展执行 allde.chat.pickModel），页面不再有模型下拉
+function setModelValue(value, name, dirty) {
+  $('f-model').value = value || '';
+  const models = data?.models || [];
+  const [vendor, ...rest] = value ? value.split('|') : [];
+  const id = rest.join('|'), hit = value ? models.find(m => m.vendor === vendor && m.id === id) : null;
+  $('f-model-label').value = !value ? (models.length ? '默认（' + models[0].name + '）' : '默认（无可用模型）') : hit ? hit.name + '（' + vendor + '/' + id + '）' : (name || id) + '（不可用）';
+  if (dirty) markDirty();
+}
+async function pickModelShared() {
+  const mv = $('f-model').value, [vendor, ...rest] = mv ? mv.split('|') : [];
+  try {
+    const models = data?.models || [];
+    const ref = await api('pickModel', { current: mv ? { vendor, id: rest.join('|') } : undefined, title: '执行模型', extras: [{ key: 'default', label: '默认', description: models.length ? '不指定模型，执行时用 ' + models[0].name : '不指定模型' }], extraSelected: mv ? undefined : 'default' });
+    if (ref?.extra === 'default') setModelValue('', '', true);
+    else if (ref && typeof ref.id === 'string') setModelValue(ref.vendor + '|' + ref.id, ref.name, true);
+  } catch (e) { notice(String(e?.message || e), true); }
+}
+$('f-model-pick').addEventListener('click', () => void pickModelShared());
+$('f-model-label').addEventListener('click', () => void pickModelShared());
+$('f-model-label').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void pickModelShared(); } else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); setModelValue('', '', true); } });
+for (const id of ['f-name', 'f-prompt', 'f-folder', 'f-mode', 'f-workflow', 'f-project', 'f-end', 'f-timeout', 'f-policy', 's-time', 's-interval', 's-cron', 's-tz']) {
   $(id).addEventListener('input', markDirty);
   $(id).addEventListener('change', markDirty);
 }

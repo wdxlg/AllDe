@@ -1,4 +1,6 @@
 // AllDe 网页端 —— 工作台（web-remote-workbench-20261123，网页版重做）。无外部依赖；所有接口在 /web/api/ 下，登录后用 HttpOnly Cookie。
+// model-picker-unify-20261218：本页 CSP 不允许内联 <style>，模型列表（oc-model-picker.js）的样式已放在 app.css 里
+window.OC_MP_EXTERNAL_CSS = true;
 // 活动栏 + 资源管理器 / 搜索 / 源代码管理、多标签编辑器、终端 + 输出面板、右侧聊天（选模型、直接审批）、Ctrl+P 快速打开、Ctrl+Shift+P 命令面板、状态栏；
 // 颜色和文件图标来自电脑上 AllDe 当前的颜色主题 / 文件图标主题；手机上单列 + 底部标签。
 // 聊天部分沿用 web-remote-2-20261122：审批卡片、SSE 断线自动重连（指数退避 + 事件 id 续传 + 心跳看门狗 + 复查登录）。
@@ -38,7 +40,7 @@
   const PERM_UI = {
     "chat.view": ['#aux-tabs [data-aux="chat"]', '#mobilebar [data-m="chat"]', "#chat-view", "#sb-model-item"],
     "chat.send": ["#composer-part", "#new-chat", "#stop-item"],
-    "chat.mode": ["#model-picker", "#effort-picker", "#model-select", "#perm-chip", "#subagent-chip"],
+    "chat.mode": ["#model-picker", "#effort-picker", "#perm-chip", "#subagent-chip"],
     "chat.manage": ["#ws-chip"],
     "chat.approve": ["#approvals button", "#approvals .monaco-button", "#approvals .oc-wr-approval-actions"],
     "voice": ["#mic-item"],
@@ -2117,7 +2119,7 @@
       autosize();
     }
     const selected = store.get("model:" + (key || "draft"), "");
-    const sel = $("model-select"); sel.value = [...sel.options].some((o) => o.value === selected) ? selected : "";
+    S.modelSel = validModelValue(selected);
     chatViewEpoch++; S.turnDom = null; S.chatForce = true; S.ctl = null; S.ctlSig = ""; S.ctlBusy = null;
   }
   function openChat(key, opt) {
@@ -3147,7 +3149,11 @@
     $("composer-part").classList.toggle("oc-wr-working", working);
     note.textContent = msg;
   }
-  function chosenModel() { const v = $("model-select").value; if (!v) return undefined; try { return JSON.parse(v); } catch { return undefined; } }
+  // model-picker-unify-20261218：选中的模型只存在 S.modelSel（JSON {vendor,id}，空 = 自动），页面里没有模型下拉；列表是 oc-model-picker.js（Chat 模型列表的同一份实现）
+  function modelValueOf(m) { return JSON.stringify({ vendor: m.vendor, id: m.id }); }
+  function validModelValue(v) { if (!v) return ""; if (!S.models || !S.models.length) return v; return S.models.some((m) => modelValueOf(m) === v) ? v : ""; }
+  function selectedModelEntry() { const v = S.modelSel || ""; return v ? (S.models || []).find((m) => modelValueOf(m) === v) : undefined; }
+  function chosenModel() { const v = S.modelSel || ""; if (!v) return undefined; try { return JSON.parse(v); } catch { return undefined; } }
   async function send() { return sendText($("composer-input").value.trim(), true); }
   async function sendText(text, fromComposer) {
     const input = $("composer-input");
@@ -3200,16 +3206,8 @@
     try {
       const r = await api("models");
       S.models = r.models || [];
-      const sel = $("model-select"), saved = store.get("model:" + (S.chatKey || "draft"), "");
-      sel.textContent = ""; const d = el("option", "", "自动（本对话模型或默认模型）"); d.value = ""; sel.appendChild(d);
-      const groups = new Map();
-      for (const m of S.models) { if (!groups.has(m.vendor)) groups.set(m.vendor, []); groups.get(m.vendor).push(m); }
-      for (const [vendor, list] of groups) {
-        const og = el("optgroup"); og.label = vendor;
-        for (const m of list) { const o = el("option", "", m.name || m.id); o.value = JSON.stringify({ vendor: m.vendor, id: m.id }); og.appendChild(o); }
-        sel.appendChild(og);
-      }
-      sel.value = [...sel.options].some((o) => o.value === saved) ? saved : "";
+      S.modelSel = validModelValue(store.get("model:" + (S.chatKey || "draft"), ""));
+      if (window.OcModelPicker?.isOpen()) showModelMenu(true);
       updateModelStatus();
     } catch (e) { if (!e.silent) outputLocal("读取模型列表失败：" + e.message); }
   }
@@ -3223,19 +3221,24 @@
     return tail;
   }
   function sessionModelName() { return S.ctl?.key === S.chatKey && S.ctl?.effort?.modelName || modelNameOf(S.chat?.turns?.at(-1)?.model) || ""; }
-  function showModelMenu() {
-    const a = $("model-picker"), r = a.getBoundingClientRect(), cur = $("model-select").value, dm = sessionModelName();
+  function showModelMenu(refresh) {
+    const a = $("model-picker"), dm = sessionModelName();
+    if (!refresh && window.OcModelPicker.isOpen()) { window.OcModelPicker.close(); return; }
     const owner = viewToken();
-    const pick = (v) => { if (!sameView(owner)) return; $("model-select").value = v; store.set("model:" + (owner.key || "draft"), v); updateModelStatus(); updateEffort(); };
-    const items = [{ label: "自动（本对话模型或默认模型" + (dm ? "：" + dm : "") + "）", checked: !cur, run: () => pick("") }];
-    const groups = new Map(); for (const m of S.models) { if (!groups.has(m.vendor)) groups.set(m.vendor, []); groups.get(m.vendor).push(m); }
-    for (const [, list] of groups) { items.push("-"); for (const m of list) { const v = JSON.stringify({ vendor: m.vendor, id: m.id }); items.push({ label: m.name || m.id, checked: cur === v, run: () => pick(v) }); } }
-    if (!S.models.length) items.push({ label: "电脑上没有可选的模型", disabled: true, run: () => {} });
-    items.push("-", { label: "模型提供商", run: () => openManagePanel("allde.manageProviders", "allde.providers", "模型提供商", "server") });
-    showMenu(r.left, r.top, items, a);
-    const m = $("ctxmenu"), h = m.getBoundingClientRect().height; m.style.top = Math.max(4, r.top - h - 4) + "px";
+    const pick = (v) => { if (!sameView(owner)) return; S.modelSel = v; store.set("model:" + (owner.key || "draft"), v); updateModelStatus(); updateEffort(); };
+    const cur = selectedModelEntry();
+    window.OcModelPicker.open({
+      anchor: a,
+      models: (S.models || []).map((m) => ({ ...m, identifier: m.identifier || modelValueOf(m) })),
+      selected: cur ? (cur.identifier || modelValueOf(cur)) : "",
+      extras: [{ key: "auto", label: "自动", description: "本对话模型或默认模型" + (dm ? "：" + dm : "") }],
+      extraSelected: S.modelSel ? undefined : "auto",
+      onSelect: (m) => pick(modelValueOf(m)),
+      onExtra: () => pick(""),
+      onManage: () => openManagePanel("allde.manageProviders", "allde.providers", "模型提供商", "server")
+    });
   }
-  function updateModelStatus() { const o = $("model-select").selectedOptions[0]; $("model-label").textContent = o && o.value ? o.textContent : (sessionModelName() || "自动"); $("model-label").parentElement.title = "选择模型（" + (o && o.value ? o.textContent : "本对话模型或默认模型") + "）"; $("sb-model").innerHTML = ICO.chat; $("sb-model").appendChild(el("span", "", o && o.value ? o.textContent : "默认模型")); }
+  function updateModelStatus() { const m = selectedModelEntry(), name = m ? m.name || m.id : ""; $("model-label").textContent = name || (sessionModelName() || "自动"); $("model-label").parentElement.title = "选择模型（" + (name || "本对话模型或默认模型") + "）"; $("sb-model").innerHTML = ICO.chat; $("sb-model").appendChild(el("span", "", name || "默认模型")); }
   function showAux(which) {
     S.aux = which; store.set("aux", which);
     if (DOCK.shown) dockActivate(which, dockMovedAway(which)); else { $("bridge-page").classList.toggle("hidden", which !== "bridge"); $("chat-view").classList.toggle("hidden", which !== "chat"); }
@@ -3308,7 +3311,6 @@
     $("chat-title").onclick = () => toggleChatList();
     $("chat-back").onclick = () => newChat();
     $("new-chat").onclick = newChat;
-    $("model-select").onchange = () => { store.set("model:" + (S.chatKey || "draft"), $("model-select").value); updateModelStatus(); updateEffort(); };
     $("model-picker").onclick = (e) => { e.preventDefault(); e.stopPropagation(); showModelMenu(); };
     $("effort-picker").onclick = (e) => { e.preventDefault(); e.stopPropagation(); showEffortMenu(); };
     $("effort-picker").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); showEffortMenu(); } };
@@ -4967,11 +4969,9 @@
       QI.items = t && t.input ? [{ label: Number.isFinite(n) ? "转到第 " + n + " 行" : "输入行号（当前文件共 " + t.lines + " 行）", run: () => { if (Number.isFinite(n)) revealLine(t, Math.max(1, Math.min(n, t.lines)), 0, 0); } }] : [];
       drawQuick("先打开一个文件");
     } else if (v.startsWith("@")) {
-      const q = v.slice(1).trim();
-      const owner = viewToken();
-      const all = [{ label: "本对话模型或默认模型", value: "" }].concat(S.models.map((m) => ({ label: m.name || m.id, desc: m.vendor, value: JSON.stringify({ vendor: m.vendor, id: m.id }) })));
-      QI.items = all.filter((m) => !q || fuzzy(q, m.label + " " + (m.desc || ""))).map((m) => ({ label: m.label, desc: m.desc, run: () => { if (!sameView(owner)) return; $("model-select").value = m.value; store.set("model:" + (owner.key || "draft"), m.value); updateModelStatus(); updateEffort(); } }));
-      drawQuick(S.models.length ? "没有匹配的模型" : "电脑上没有可选的模型");
+      // model-picker-unify-20261218：「@」不再自己列模型，直接打开 Chat 的模型列表
+      QI.items = [{ label: "选择模型…", desc: "打开模型列表（与 Chat 相同）", run: () => setTimeout(() => showModelMenu(), 0) }];
+      drawQuick("");
     } else {
       const q = v.trim(), seq = ++QI.seq;
       const ins = QI.insert, pickF = (root, f) => (ins ? insertMention(f) : openFile(root, f));

@@ -18,6 +18,11 @@ import { autorun } from "./module-0052.mjs";
 import { showToolsPicker } from "./module-2177.mjs";
 import { Iterable } from "./module-0011.mjs";
 import { DisposableStore } from "./module-0012.mjs";
+import { CommandsRegistry as OcCommandsRegistry } from "./module-0087.mjs";
+import { getActiveWindow as ocGetActiveWindow } from "./module-0075.mjs";
+import { ModelPickerWidget as OcModelPickerWidget, ocPickerModelEntries } from "./module-2167.mjs"; // AllDe model-picker-unify-20261218
+import { ILanguageModelsService as OcLanguageModelsService } from "./module-0968.mjs";
+import { observableValue as ocObservableValue } from "./module-0048.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/actions/chatToolActions.ts
@@ -298,6 +303,113 @@ var ConfigureSubagentsAction = class _ConfigureSubagentsAction extends Action2 {
   }
 };
 
+// AllDe model-picker-unify-20261218: 会话窗口也注册共享模型选择器 allde.chat.pickModel / allde.chat.listModels，
+// 实现与工作台 module-2203 逐字相同（复用本窗口 Chat 输入框的 ModelPickerWidget，同一个 _showAllDePicker 列表），没有任何退回实现。
+function ocSharedPickerModels(lm) {
+  const out = [];
+  let ids = [];
+  try { ids = lm.getLanguageModelIds?.() ?? []; } catch {}
+  for (const identifier of ids) {
+    let metadata;
+    try { metadata = lm.lookupLanguageModel?.(identifier); } catch {}
+    if (!metadata || typeof metadata.id !== "string" || metadata.isUserSelectable === false) continue;
+    try { if (lm.isModelHidden?.(identifier)) continue; } catch {}
+    out.push({ identifier, metadata });
+  }
+  out.sort((a, b) => String(a.metadata.name || a.metadata.id).localeCompare(String(b.metadata.name || b.metadata.id)));
+  return out;
+}
+function ocSharedModelRef(m) {
+  const md = m?.metadata;
+  return md && typeof md.id === "string" ? { vendor: String(md.vendor || ""), id: md.id, name: String(md.name || md.id), identifier: String(m.identifier || "") } : null;
+}
+function ocSharedFindModel(models, cur) {
+  if (!cur) return void 0;
+  if (typeof cur === "string") return models.find((m) => m.identifier === cur || m.metadata.id === cur);
+  return models.find((m) => m.metadata.vendor === cur.vendor && m.metadata.id === cur.id) ?? (cur.identifier ? models.find((m) => m.identifier === cur.identifier) : void 0);
+}
+let ocSharedPickerOpen;
+// opts.multi = true：同一个列表的多选模式（按勾选顺序），current 为数组，返回 [{vendor,id,name,identifier}]；没有改动就返回 null（不改原值）。
+// 没有任何退回实现：Chat 的选择器打不开时直接返回 null。
+function ocPickModelShared(instantiationService, languageModelsService, opts = {}) {
+  ocSharedPickerOpen?.(null);
+  const win = ocGetActiveWindow();
+  const doc = win.document;
+  const host = doc.querySelector(".monaco-workbench") ?? doc.body;
+  const models = ocSharedPickerModels(languageModelsService);
+  const multi = !!opts.multi;
+  const current = multi ? void 0 : ocSharedFindModel(models, Array.isArray(opts.current) ? opts.current[0] : opts.current);
+  let multiIds = multi ? [...new Set((Array.isArray(opts.current) ? opts.current : opts.current ? [opts.current] : []).map((c) => ocSharedFindModel(models, c)?.identifier).filter(Boolean))] : [];
+  let touched = false;
+  const multiResult = () => {
+    if (!touched) return null;
+    const now = ocSharedPickerModels(languageModelsService);
+    return multiIds.map((id) => ocSharedModelRef(now.find((m) => m.identifier === id))).filter(Boolean);
+  };
+  return new Promise((resolve) => {
+    let done = false, timer, widget, sub;
+    const anchor = doc.createElement("div");
+    anchor.className = "oc-shared-model-anchor";
+    anchor.setAttribute("aria-hidden", "true");
+    anchor.style.cssText = `position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;top:${Math.max(40, Math.round(win.innerHeight * 0.06))}px;left:${Math.max(8, Math.round((win.innerWidth - 400) / 2))}px`;
+    const hidden = doc.createElement("div");
+    hidden.style.display = "none";
+    host.appendChild(anchor);
+    host.appendChild(hidden);
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      if (ocSharedPickerOpen === finish) ocSharedPickerOpen = void 0;
+      try { win.clearInterval(timer); } catch {}
+      try { widget?._ocPicker?.dispose(); } catch {}
+      try { sub?.dispose(); } catch {}
+      try { widget?.dispose(); } catch {}
+      anchor.remove();
+      hidden.remove();
+      resolve(value);
+    };
+    ocSharedPickerOpen = finish;
+    try {
+      const currentModel = ocObservableValue("ocSharedModelPicker", current);
+      const delegate = {
+        currentModel,
+        setModel: (model) => currentModel.set(model, void 0),
+        getModels: () => ocSharedPickerModels(languageModelsService),
+        isCacheWarm: () => false,
+        getPresentationOptions: () => ({ useGroupedModelPicker: true, showManageModelsAction: true, showUnavailableFeatured: false, showFeatured: false, showAutoModel: false, showModelIcon: true }),
+        multiSelect: multi ? { get: () => multiIds, set: (ids) => { multiIds = ids.slice(); touched = true; } } : void 0,
+        extraItems: !multi && Array.isArray(opts.extras) ? opts.extras.filter((ex) => ex && typeof ex.key === "string" && typeof ex.label === "string").slice(0, 8).map((ex) => ({ key: ex.key, label: ex.label.slice(0, 80), description: typeof ex.description === "string" ? ex.description.slice(0, 200) : "", badge: typeof ex.badge === "string" ? ex.badge.slice(0, 20) : "" })) : void 0,
+        extraSelected: !multi && !current && typeof opts.extraSelected === "string" ? opts.extraSelected : void 0,
+        onExtra: (key) => finish({ extra: key })
+      };
+      widget = instantiationService.createInstance(OcModelPickerWidget, delegate);
+      widget.render(hidden);
+      widget.setSelectedModel(current);
+      if (!multi) sub = widget.onDidChangeSelection((model) => finish(ocSharedModelRef(model)));
+      widget.show(anchor);
+      // 选择器关闭（选完 / 完成 / 点外部 / Esc）即结束；受限模式下 Chat 的选择器走 action widget，同样按可见性判断
+      const isOpen = () => !!widget?._ocPicker || !!widget?._actionWidgetService?.isVisible;
+      timer = win.setInterval(() => { if (!isOpen()) finish(multi ? multiResult() : null); }, 200);
+    } catch (err) {
+      console.error("[AllDe] allde.chat.pickModel", err);
+      finish(null);
+    }
+  });
+}
+OcCommandsRegistry.registerCommand("allde.chat.pickModel", (accessor, opts) => {
+  const o = opts && typeof opts === "object" ? opts : {};
+  return ocPickModelShared(accessor.get(IInstantiationService), accessor.get(OcLanguageModelsService), { current: o.current, title: typeof o.title === "string" ? o.title : "", multi: o.multi === true, extras: o.extras, extraSelected: o.extraSelected });
+});
+// 当前可选的模型：与 Chat 模型列表同一数据源、同一分组规则（ocPickerModelEntries）。子代理窗口显示模型名用；
+// 浏览器里的远程网页拿它渲染同一份模型列表实现（oc-model-picker.js）。有 AllDe 提供商时只列 AllDe 的模型（与 Chat 选择器一致）。
+OcCommandsRegistry.registerCommand("allde.chat.listModels", (accessor) => {
+  const lm = accessor.get(OcLanguageModelsService);
+  let models = ocSharedPickerModels(lm);
+  let usesAllDe = false;
+  try { usesAllDe = lm.getVendors().some((v) => v.vendor === "allde"); } catch {}
+  if (usesAllDe) models = models.filter((m) => m.metadata.vendor === "allde");
+  return ocPickerModelEntries(lm, models);
+});
 function registerChatToolActions() {
   const store = new DisposableStore();
   store.add(registerAction2(AcceptToolConfirmation));

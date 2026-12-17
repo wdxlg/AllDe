@@ -27,7 +27,7 @@ import { IStorageService } from "./module-0512.mjs";
 import { IQuickInputService } from "./module-0536.mjs";
 import { Separator, SubmenuAction, toAction } from "./module-0082.mjs";
 import { $, EventHelper, EventType, addDisposableListener, append, getActiveWindow as ocGetActiveWindow } from "./module-0075.mjs";
-import { ModelPickerWidget as OcModelPickerWidget } from "./module-2192.mjs"; // AllDe model-picker-unify-20261218
+import { ModelPickerWidget as OcModelPickerWidget, ocPickerModelEntries } from "./module-2192.mjs"; // AllDe model-picker-unify-20261218
 import { ILanguageModelsService as OcLanguageModelsService } from "./module-0967.mjs";
 import { observableValue as ocObservableValue } from "./module-0048.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
@@ -577,6 +577,8 @@ OcCommandsRegistry.registerCommand("allde.chat.sessionSubagentOptions", (accesso
 // 任何需要「选一个模型」的地方（子代理窗口、协作成员、合并模型等 webview / 扩展代码）都调用命令 allde.chat.pickModel，
 // 工作台代码直接调用导出的 ocPickModelShared。不要再另写模型下拉。
 // allde.chat.pickModel({ current?: {vendor,id}|identifier, title? }) → {vendor,id,name,identifier} | null（取消）
+// allde.chat.pickModel({ multi: true, current?: [...] }) → [{vendor,id,name,identifier}, ...]（按勾选顺序）| null（未改动）
+// allde.chat.pickModel({ extras: [{key,label,description?,badge?}], extraSelected?: key }) → 选了特殊选项时返回 { extra: key }（如「跟随对话模型」「默认」「无」，显示在同一个列表顶部的「选项」分组）
 function ocSharedPickerModels(lm) {
   const out = [];
   let ids = [];
@@ -584,7 +586,7 @@ function ocSharedPickerModels(lm) {
   for (const identifier of ids) {
     let metadata;
     try { metadata = lm.lookupLanguageModel?.(identifier); } catch {}
-    if (!metadata || typeof metadata.id !== "string") continue;
+    if (!metadata || typeof metadata.id !== "string" || metadata.isUserSelectable === false) continue;
     try { if (lm.isModelHidden?.(identifier)) continue; } catch {}
     out.push({ identifier, metadata });
   }
@@ -601,13 +603,23 @@ function ocSharedFindModel(models, cur) {
   return models.find((m) => m.metadata.vendor === cur.vendor && m.metadata.id === cur.id) ?? (cur.identifier ? models.find((m) => m.identifier === cur.identifier) : void 0);
 }
 let ocSharedPickerOpen;
-function ocPickModelShared(instantiationService, languageModelsService, quickInputService, opts = {}) {
+// opts.multi = true：同一个列表的多选模式（按勾选顺序），current 为数组，返回 [{vendor,id,name,identifier}]；没有改动就返回 null（不改原值）。
+// 没有任何退回实现：Chat 的选择器打不开时直接返回 null。
+function ocPickModelShared(instantiationService, languageModelsService, opts = {}) {
   ocSharedPickerOpen?.(null);
   const win = ocGetActiveWindow();
   const doc = win.document;
   const host = doc.querySelector(".monaco-workbench") ?? doc.body;
   const models = ocSharedPickerModels(languageModelsService);
-  const current = ocSharedFindModel(models, opts.current);
+  const multi = !!opts.multi;
+  const current = multi ? void 0 : ocSharedFindModel(models, Array.isArray(opts.current) ? opts.current[0] : opts.current);
+  let multiIds = multi ? [...new Set((Array.isArray(opts.current) ? opts.current : opts.current ? [opts.current] : []).map((c) => ocSharedFindModel(models, c)?.identifier).filter(Boolean))] : [];
+  let touched = false;
+  const multiResult = () => {
+    if (!touched) return null;
+    const now = ocSharedPickerModels(languageModelsService);
+    return multiIds.map((id) => ocSharedModelRef(now.find((m) => m.identifier === id))).filter(Boolean);
+  };
   return new Promise((resolve) => {
     let done = false, timer, widget, sub;
     const anchor = doc.createElement("div");
@@ -631,16 +643,6 @@ function ocPickModelShared(instantiationService, languageModelsService, quickInp
       resolve(value);
     };
     ocSharedPickerOpen = finish;
-    const fallback = async () => {
-      // 只有在没有 AllDe 提供商（受限模式等）时才会走到这里：用同一份模型列表的快速选择
-      try {
-        const items = ocSharedPickerModels(languageModelsService).map((m) => ({ label: String(m.metadata.name || m.metadata.id), description: `${m.metadata.vendor} \u00b7 ${m.metadata.id}`, model: m }));
-        const picked = await quickInputService.pick(items, { placeHolder: opts.title || "\u9009\u62e9\u6a21\u578b" });
-        finish(picked ? ocSharedModelRef(picked.model) : null);
-      } catch {
-        finish(null);
-      }
-    };
     try {
       const currentModel = ocObservableValue("ocSharedModelPicker", current);
       const delegate = {
@@ -648,32 +650,40 @@ function ocPickModelShared(instantiationService, languageModelsService, quickInp
         setModel: (model) => currentModel.set(model, void 0),
         getModels: () => ocSharedPickerModels(languageModelsService),
         isCacheWarm: () => false,
-        getPresentationOptions: () => ({ useGroupedModelPicker: true, showManageModelsAction: true, showUnavailableFeatured: false, showFeatured: false, showAutoModel: false, showModelIcon: true })
+        getPresentationOptions: () => ({ useGroupedModelPicker: true, showManageModelsAction: true, showUnavailableFeatured: false, showFeatured: false, showAutoModel: false, showModelIcon: true }),
+        multiSelect: multi ? { get: () => multiIds, set: (ids) => { multiIds = ids.slice(); touched = true; } } : void 0,
+        extraItems: !multi && Array.isArray(opts.extras) ? opts.extras.filter((ex) => ex && typeof ex.key === "string" && typeof ex.label === "string").slice(0, 8).map((ex) => ({ key: ex.key, label: ex.label.slice(0, 80), description: typeof ex.description === "string" ? ex.description.slice(0, 200) : "", badge: typeof ex.badge === "string" ? ex.badge.slice(0, 20) : "" })) : void 0,
+        extraSelected: !multi && !current && typeof opts.extraSelected === "string" ? opts.extraSelected : void 0,
+        onExtra: (key) => finish({ extra: key })
       };
       widget = instantiationService.createInstance(OcModelPickerWidget, delegate);
       widget.render(hidden);
       widget.setSelectedModel(current);
-      sub = widget.onDidChangeSelection((model) => finish(ocSharedModelRef(model)));
+      if (!multi) sub = widget.onDidChangeSelection((model) => finish(ocSharedModelRef(model)));
       widget.show(anchor);
-      if (!widget._ocPicker) {
-        try { widget.dispose(); } catch {}
-        widget = void 0;
-        void fallback();
-        return;
-      }
-      timer = win.setInterval(() => { if (!widget?._ocPicker) finish(null); }, 200);
-    } catch {
-      widget = void 0;
-      void fallback();
+      // 选择器关闭（选完 / 完成 / 点外部 / Esc）即结束；受限模式下 Chat 的选择器走 action widget，同样按可见性判断
+      const isOpen = () => !!widget?._ocPicker || !!widget?._actionWidgetService?.isVisible;
+      timer = win.setInterval(() => { if (!isOpen()) finish(multi ? multiResult() : null); }, 200);
+    } catch (err) {
+      console.error("[AllDe] allde.chat.pickModel", err);
+      finish(null);
     }
   });
 }
 OcCommandsRegistry.registerCommand("allde.chat.pickModel", (accessor, opts) => {
   const o = opts && typeof opts === "object" ? opts : {};
-  return ocPickModelShared(accessor.get(IInstantiationService), accessor.get(OcLanguageModelsService), accessor.get(IQuickInputService), { current: o.current, title: typeof o.title === "string" ? o.title : "" });
+  return ocPickModelShared(accessor.get(IInstantiationService), accessor.get(OcLanguageModelsService), { current: o.current, title: typeof o.title === "string" ? o.title : "", multi: o.multi === true, extras: o.extras, extraSelected: o.extraSelected });
 });
-// 当前可选的模型（与选择器同一数据源），给子代理窗口显示模型名用
-OcCommandsRegistry.registerCommand("allde.chat.listModels", (accessor) => ocSharedPickerModels(accessor.get(OcLanguageModelsService)).map(ocSharedModelRef));
+// 当前可选的模型：与 Chat 模型列表同一数据源、同一分组规则（ocPickerModelEntries）。子代理窗口显示模型名用；
+// 浏览器里的远程网页拿它渲染同一份模型列表实现（oc-model-picker.js）。有 AllDe 提供商时只列 AllDe 的模型（与 Chat 选择器一致）。
+OcCommandsRegistry.registerCommand("allde.chat.listModels", (accessor) => {
+  const lm = accessor.get(OcLanguageModelsService);
+  let models = ocSharedPickerModels(lm);
+  let usesAllDe = false;
+  try { usesAllDe = lm.getVendors().some((v) => v.vendor === "allde"); } catch {}
+  if (usesAllDe) models = models.filter((m) => m.metadata.vendor === "allde");
+  return ocPickerModelEntries(lm, models);
+});
 // AllDe subagent-window-20261218: 子代理窗口里的「运行设置」（原来在输入框子代理下拉里的递归深度 / 并行上限 / 默认模型 / 允许选择模型）。
 // 读写的是当前对话的子代理选项（对话还没开始时就是新对话默认值），与输入框下拉同一份存储。
 function ocSubagentSettingsTarget(accessor) {

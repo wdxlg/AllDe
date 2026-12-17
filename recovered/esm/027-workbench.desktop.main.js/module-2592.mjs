@@ -18,6 +18,7 @@ import { mainWindow } from "./module-0002.mjs";
 import { IConfigurationService } from "./module-0132.mjs";
 import { ILanguageModelsService } from "./module-0967.mjs";
 import { buildModelToProviderGroupMap } from "./module-2188.mjs";
+import { ocPickerModelEntries } from "./module-2192.mjs";
 import { IInstantiationService } from "./module-0077.mjs";
 import { IEditorService } from "./module-0934.mjs";
 import { EditorResourceAccessor } from "./module-0925.mjs";
@@ -542,27 +543,22 @@ CommandsRegistry.registerCommand("allde.chat.floatBall", async (accessor, args) 
   const lms = accessor.get(ILanguageModelsService);
   const fbInsta = accessor.get(IInstantiationService);
   const fbTerminals = accessor.get(ITerminalService);
-  // 与聊天模型选择（modelPickerWidget._showAllDePicker）同样的取数与分组：只列 AllDe 供应商的模型，按供应商分组名分组
+  // AllDe model-picker-unify-20261218: 悬浮球用的模型条目与 Chat 模型列表同一数据源、同一分组规则（module-2192 ocPickerModelEntries），
+  // 悬浮球页面用同一份列表实现（media/floatball/oc-model-picker.js）渲染
   const models = () => {
-    const out = [];
-    let groupMap = new Map(), vendorNames = new Map();
-    try { groupMap = buildModelToProviderGroupMap(lms); } catch {}
-    try { vendorNames = new Map(lms.getVendors().map((v) => [v.vendor, v.displayName])); } catch {}
     const ocVendors = new Set(["allde"]);
     let usesOc = false;
     try { usesOc = lms.getVendors().some((v) => ocVendors.has(v.vendor)); } catch {}
+    const list = [];
     for (const id of lms.getLanguageModelIds?.() ?? []) {
       const m = lms.lookupLanguageModel(id);
-      if (!m || m.isUserSelectable === false) continue;
+      if (!m || typeof m.id !== "string" || m.isUserSelectable === false) continue;
+      try { if (lms.isModelHidden?.(id)) continue; } catch {}
       if (usesOc && !ocVendors.has(m.vendor)) continue;
-      const entry = groupMap.get(id); const vendorName = vendorNames.get(m.vendor);
-      const group = entry?.groupName && entry.groupName !== vendorName ? entry.groupName : m.detail || entry?.groupName || vendorName || "\u5176\u4ED6";
-      const isDuty = String(m.id || "").startsWith("oc-duty:") || m.version === "duty";
-      const dutyStatus = isDuty ? String(m.infoText?.dutyStatus || (String(m.detail || "").includes("断线") ? "断线等待中" : "值守中")).trim() : "";
-      const dutyInUse = isDuty && (dutyStatus.startsWith("使用中") || dutyStatus.startsWith("断线 · 使用中"));
-      out.push({ identifier: id, vendor: String(m.vendor || ""), id: String(m.id || ""), name: String(m.name || m.id || id), family: String(m.family || ""), vision: m.capabilities?.vision === true, group: String(group), tooltip: String(m.tooltip || m.name || ""), detail: String(m.detail || ""), duty: isDuty, dutyStatus, dutyInUse });
+      list.push({ identifier: id, metadata: m });
     }
-    return out;
+    list.sort((p, q) => String(p.metadata.name || p.metadata.id).localeCompare(String(q.metadata.name || q.metadata.id)));
+    return ocPickerModelEntries(lms, list);
   };
   if (action === "manageProviders") { await commands.executeCommand("allde.manageProviders"); return { ok: true }; }
   if (action === "ctx") return ocFbCtxList(accessor);

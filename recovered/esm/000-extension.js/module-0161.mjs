@@ -1244,25 +1244,6 @@ async function ocImportProviders(context) {
   await vscode10.window.showInformationMessage(`已导入 ${picks.length} 个提供商。`);
   return picks.length;
 }
-async function ocPickModelAndActivate(context, provider) {
-  let models = provider.models || [];
-  if (!models.length) {
-    const key = await context.secrets.get(providerSecretKey(provider.id));
-    models = await ocFetchModels(provider.baseUrl, key);
-  }
-  let model;
-  if (models.length) {
-    const pick = await vscode10.window.showQuickPick([...models.map((m) => ({ label: m })), { label: "$(edit) 手动输入模型 ID…", manual: true }], { title: `${provider.name} · 选择模型`, ignoreFocusOut: true });
-    if (!pick) return false;
-    model = pick.manual ? await vscode10.window.showInputBox({ title: "模型 ID", ignoreFocusOut: true }) : pick.label;
-  } else {
-    model = await vscode10.window.showInputBox({ title: `${provider.name} · 模型 ID`, ignoreFocusOut: true });
-  }
-  if (!model?.trim()) return false;
-  await ocActivateProvider(context, provider, model.trim());
-  await vscode10.window.showInformationMessage(`已切换到 ${provider.name} · ${model.trim()}`);
-  return true;
-}
 var ocProvidersPanel;
 function ocNonce() {
   return Array.from({ length: 24 }, () => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"[Math.floor(Math.random() * 62)]).join("");
@@ -4326,17 +4307,13 @@ function ocSubagentToolCatalog() {
   out.sort((a, b) => a.group.localeCompare(b.group) || a.name.localeCompare(b.name));
   return out;
 }
-// 共享模型选择器：工作台里打开 Chat 同款选择器；没有该命令的窗口（例如独立的会话窗口）退回同一份模型列表的快速选择
+// AllDe model-picker-unify-20261218: 选模型只用 Chat 的模型选择器（allde.chat.pickModel，工作台和会话窗口都已注册），没有任何退回实现
 async function ocPickModelViaShared(current, title) {
   try {
     const picked = await vscode10.commands.executeCommand("allde.chat.pickModel", { current: current || void 0, title });
-    return picked === void 0 ? null : picked;
-  } catch {}
-  try {
-    const models = await vscode10.lm.selectChatModels({});
-    const picked = await vscode10.window.showQuickPick(models.map((m) => ({ label: m.name, description: m.vendor + " · " + m.id, m })), { title: title || "选择模型" });
-    return picked ? { vendor: picked.m.vendor, id: picked.m.id, name: picked.m.name } : null;
-  } catch {
+    return picked && typeof picked.id === "string" ? picked : null;
+  } catch (err) {
+    void vscode10.window.showErrorMessage("打不开模型选择器：" + (err?.message || err));
     return null;
   }
 }

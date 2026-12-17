@@ -8,7 +8,7 @@
 import { ocWrNormalizeChat } from "./web-remote.mjs";
 
 var OC_FB_IMAGE_TYPES = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp" };
-var OC_FB_STATIC = { "panel.js": "text/javascript; charset=utf-8", "panel.css": "text/css; charset=utf-8" };
+var OC_FB_STATIC = { "panel.js": "text/javascript; charset=utf-8", "panel.css": "text/css; charset=utf-8", "oc-model-picker.js": "text/javascript; charset=utf-8" };
 var OC_FB_DEFAULT_PROMPTS = [
   { label: "解释", prompt: "解释下面的内容：\n\n{content}" },
   { label: "翻译", prompt: "把下面的内容翻译成中文；如果已经是中文，就翻译成英文：\n\n{content}" },
@@ -249,21 +249,8 @@ function ocRegisterFloatBall(context, output2) {
       }
       let models = Array.isArray(st?.models) ? st.models : null;
       if (!models) {
-        try {
-          const hasDutyRegistry = typeof globalThis.__ocDuty?.models === "function";
-          const dutyAll = hasDutyRegistry ? (globalThis.__ocDuty.models() || []) : [];
-          models = (await vscode.lm.selectChatModels({})).map((m) => {
-            const isDuty = String(m.id || "").startsWith("oc-duty:");
-            const d = isDuty ? dutyAll.find((x) => x.name === String(m.id).slice(8) || x.name === m.name) : null;
-            if (isDuty && hasDutyRegistry && !d) return null;
-            const inUse = !!d?.inUse;
-            const statusCore = d ? (inUse ? (d.away ? "断线 · 使用中" : "使用中") : (d.away ? "断线等待中" : "值守中")) : (isDuty ? "值守中" : "");
-            const where = String(d?.usingWhere || "").trim();
-            const extra = d?.extraCount > 0 ? ` (+${d.extraCount})` : (d?.queued > 0 ? ` · 排队 ${d.queued}` : "");
-            const dutyStatus = isDuty ? (inUse ? `${statusCore}${where ? " · " + where : ""}${extra}` : statusCore) : "";
-            return { identifier: `${m.vendor}/${m.id}`, vendor: m.vendor, id: m.id, name: m.name, family: m.family, vision: null, group: isDuty ? (d?.away ? "值守 AI · 断线等待中" : "值守 AI") : "", duty: isDuty, dutyStatus, dutyInUse: inUse, tooltip: isDuty ? `${m.name}（${dutyStatus}）` : m.name };
-          }).filter(Boolean);
-        } catch { models = []; }
+        // model-picker-unify-20261218：工作台状态没带模型时也只用 Chat 模型列表的同一份条目（allde.chat.listModels），不再自己从 vscode.lm 拼
+        try { const list = await exec("allde.chat.listModels"); models = Array.isArray(list) ? list : []; } catch { models = []; }
       }
       return sendJson(res, 200, {
         settings: { show: s.show, quickPrompts: s.quickPrompts, defaultWorkspace: s.defaultWorkspace, hotkey: s.hotkey },
@@ -318,6 +305,19 @@ function ocRegisterFloatBall(context, output2) {
       return sendJson(res, 200, { chat: { ...view, running }, sessionResource: resource, approvals });
     }
     // fb-ctx-20261126：「添加上下文」下拉的数据（与聊天输入栏 "+" 下拉同源：当前文件 / 选区 / 已打开 / 工作区文件夹 / 问题 / 终端；搜索时加文件、文件夹、符号）
+    // model-picker-unify-20261218：悬浮球的模型列表与 Chat 同一份实现（oc-model-picker.js），「子代理」页签的数据与 Chat 列表同源（allde.subagents.list）
+    if (p === "/fb/api/subagents" && method === "GET") {
+      const list = await exec("allde.subagents.list");
+      return sendJson(res, 200, { agents: Array.isArray(list) ? list : [] });
+    }
+    if (p === "/fb/api/subagent-open" && method === "POST") {
+      const b = await readBody(req, 64 * 1024);
+      const id = typeof b?.id === "string" ? b.id.slice(0, 200) : "";
+      if (!id) throw new OcFbHttpError(400, "缺少子代理标识。");
+      await exec("allde.subagents.open", id);
+      try { await exec("allde.chat.focusWindow"); } catch {}
+      return sendJson(res, 200, { ok: true });
+    }
     if (p === "/fb/api/manage-providers" && method === "POST") {
       await exec("allde.chat.floatBall", { action: "manageProviders" });
       return sendJson(res, 200, { ok: true });

@@ -616,62 +616,28 @@ async function activate(context) {
     }),
     vscode22.commands.registerCommand("allde.pickMergeModel", async () => {
       const current = vscode22.workspace.getConfiguration("allde").get("multiModel.mergeModel", "");
-      // AllDe model-picker-unify-20261218: 合并模型改用与 Chat 输入框相同的共享模型选择器
-      {
-        const slash = String(current || "").indexOf("/");
-        const shared = await ocPickModelViaShared(slash > 0 ? { vendor: current.slice(0, slash), id: current.slice(slash + 1) } : void 0, "\u591a\u6a21\u578b\u535a\u5f08 \u00b7 \u9009\u62e9\u5408\u5e76\u6a21\u578b");
-        if (!shared) return;
-        await vscode22.workspace.getConfiguration("allde").update("multiModel.mergeModel", `${shared.vendor}/${shared.id}`, vscode22.ConfigurationTarget.Global);
-        await vscode22.window.showInformationMessage(`Merge model set to ${shared.name || shared.id} (${shared.vendor}/${shared.id})`);
-        return;
-      }
-      const models = await vscode22.lm.selectChatModels({ vendor: "allde" });
-      const all = [...models];
-      if (all.length === 0) {
-        await vscode22.window.showWarningMessage("No AllDe models available to pick as the merge model.");
-        return;
-      }
-      const picked = await vscode22.window.showQuickPick(
-        all.map((model) => ({
-          label: model.name,
-          description: `${model.vendor}/${model.id}`,
-          detail: current === `${model.vendor}/${model.id}` ? "Current merge model" : void 0,
-          vendor: model.vendor,
-          id: model.id
-        })),
-        { title: "Multi-Model Rounds \xB7 Select Merge Model", placeHolder: "Select the model that verifies and summarizes the branch plans" }
-      );
-      if (!picked) return;
-      await vscode22.workspace.getConfiguration("allde").update(
-        "multiModel.mergeModel",
-        `${picked.vendor}/${picked.id}`,
-        vscode22.ConfigurationTarget.Global
-      );
-      await vscode22.window.showInformationMessage(`Merge model set to ${picked.label} (${picked.vendor}/${picked.id})`);
+      // AllDe model-picker-unify-20261218: 合并模型只用 Chat 的模型选择器（allde.chat.pickModel）
+      const slash = String(current || "").indexOf("/");
+      const shared = await ocPickModelViaShared(slash > 0 ? { vendor: current.slice(0, slash), id: current.slice(slash + 1) } : void 0, "\u591a\u6a21\u578b\u535a\u5f08 \u00b7 \u9009\u62e9\u5408\u5e76\u6a21\u578b");
+      if (!shared) return;
+      await vscode22.workspace.getConfiguration("allde").update("multiModel.mergeModel", `${shared.vendor}/${shared.id}`, vscode22.ConfigurationTarget.Global);
+      await vscode22.window.showInformationMessage(`Merge model set to ${shared.name || shared.id} (${shared.vendor}/${shared.id})`);
     }),
     vscode22.commands.registerCommand("allde.pickBranchModels", async () => {
-      const models = await vscode22.lm.selectChatModels({ vendor: "allde" });
-      const all = [...models];
-      if (all.length === 0) {
-        await vscode22.window.showWarningMessage("\u6CA1\u6709\u53EF\u7528\u7684 AllDe \u6A21\u578B\uFF0C\u65E0\u6CD5\u8BBE\u7F6E\u591A\u6A21\u578B\u5206\u652F\u3002");
-        return;
-      }
+      // AllDe model-picker-unify-20261218: 一键分支模型用 Chat 模型选择器的多选模式（同一个组件），按勾选顺序作答
       const configuration = vscode22.workspace.getConfiguration("allde");
       const current = configuration.get("multiModel.branchModels", []);
       const currentList = Array.isArray(current) ? current.filter((item) => typeof item === "string") : [];
-      const picked = await vscode22.window.showQuickPick(
-        all.map((model) => {
-          const identifier = `${model.vendor}/${model.id}`;
-          return { label: model.name, description: identifier, picked: currentList.includes(identifier), identifier };
-        }),
-        { title: "\u591A\u6A21\u578B\u535A\u5F08 \u00B7 \u9009\u62E9\u4E00\u952E\u5206\u652F\u6A21\u578B", placeHolder: "\u52FE\u9009\u70B9\u51FB\u300C\u591A\u6A21\u578B\u5206\u652F\u300D\u65F6\u4F9D\u6B21\u4F5C\u7B54\u7684\u6A21\u578B\uFF08\u6309\u5217\u8868\u987A\u5E8F\u751F\u6210\uFF09", canPickMany: true }
-      );
-      if (!picked) return;
-      const order = all.map((model) => `${model.vendor}/${model.id}`);
-      const chosen = picked.map((item) => item.identifier);
-      const kept = currentList.filter((identifier) => chosen.includes(identifier));
-      const added = chosen.filter((identifier) => !kept.includes(identifier)).sort((a, b) => order.indexOf(a) - order.indexOf(b));
-      await configuration.update("multiModel.branchModels", [...kept, ...added], vscode22.ConfigurationTarget.Global);
+      const refs = currentList.map((s) => { const i = s.indexOf("/"); return i > 0 ? { vendor: s.slice(0, i), id: s.slice(i + 1) } : null; }).filter(Boolean);
+      let picked;
+      try {
+        picked = await vscode22.commands.executeCommand("allde.chat.pickModel", { multi: true, current: refs, title: "\u591A\u6A21\u578B\u535A\u5F08 \u00B7 \u9009\u62E9\u4E00\u952E\u5206\u652F\u6A21\u578B" });
+      } catch (err) {
+        void vscode22.window.showErrorMessage("\u6253\u4E0D\u5F00\u6A21\u578B\u9009\u62E9\u5668\uFF1A" + (err?.message || err));
+        return;
+      }
+      if (!Array.isArray(picked)) return;
+      await configuration.update("multiModel.branchModels", picked.map((m) => `${m.vendor}/${m.id}`), vscode22.ConfigurationTarget.Global);
     }),
     vscode22.commands.registerCommand("allde.multiModel.applyBranch", async (info) => applyBranchWorktreeCommand(info, output2)),
     vscode22.commands.registerCommand("allde.multiModel.discardBranch", async (info) => discardBranchWorktreeCommand(info)),

@@ -219,8 +219,10 @@ test("webview messages enter the main AllDe notification stack once",()=>{
 
 test("descriptions never become source filters",()=>{
   const src=moduleText("027-workbench.desktop.main.js","2192");
-  const start=src.indexOf("const label3 = meta.version");
-  const label=vm.runInNewContext("(meta,entry,vendorName)=>{"+src.slice(start,src.indexOf("if (!groups.has(label3))",start))+"return label3}");
+  const start=src.indexOf("function ocPickerGroupLabel(");
+  const fnSrc=src.slice(start,src.indexOf("\nfunction ocPickerModelEntries(",start));
+  const groupLabel=vm.runInNewContext("("+fnSrc+")");
+  const label=(meta,entry,vendorName)=>groupLabel({identifier:"x",metadata:meta},new Map(entry?[["x",entry]]:[]),new Map(vendorName?[[meta.vendor,vendorName]]:[]));
   for(const detail of ["Legacy fast model for simpler tasks.","Efficient model for visual understanding"]){
     assert.equal(label({vendor:"allde-codex",detail,version:"configured"},null,"Imported"),"Imported");
     assert.equal(label({vendor:"another",detail},null,"My API"),"My API");

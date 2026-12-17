@@ -68,6 +68,7 @@
     "resources/app/extensions/allde/media/task-workbench/automations.js",
     "resources/app/extensions/allde/media/task-workbench/workflows.js",
     "resources/app/extensions/allde/media/task-workbench/rich-content.js",
-    "resources/app/extensions/allde/media/floatball/panel.js"
+    "resources/app/extensions/allde/media/floatball/panel.js",
+    "resources/app/extensions/allde/media/floatball/oc-model-picker.js"
   ]
 }

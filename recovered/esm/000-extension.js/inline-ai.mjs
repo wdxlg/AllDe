@@ -113,9 +113,21 @@ class InlineAi {
     const kind = await vscodeI.window.showQuickPick([{ label: "Tab 补全用的模型", kind: "tab" }, { label: "行内修改（Ctrl+I）用的模型", kind: "edit" }], { title: "选择要设置的功能" });
     if (!kind) return;
     const chat = globalThis.__ocNativeChatModel || this.settings.chatModel;
-    const pick = await vscodeI.window.showQuickPick([{ label: "跟随对话模型", description: chat ? `当前对话：${chat.name || chat.id}` : "对话里选的模型（尚未使用对话时自动选择）", id: "" }, { label: "自动", description: kind.kind === "tab" ? "优先快速模型" : "第一个可用模型", id: AUTO_MODEL }, ...all.map((m) => ({ label: m.name || m.id, description: `${m.vendor} · ${m.id}`, id: m.id }))], { title: kind.label });
+    // AllDe model-picker-unify-20261218: 只用 Chat 的模型选择器（allde.chat.pickModel）；「跟随对话模型」「自动」是同一个列表顶部的选项
+    const cur = kind.kind === "tab" ? this.settings.tabModel : this.settings.editModel;
+    const curModel = cur && cur !== AUTO_MODEL ? all.find((m) => m.id === cur) : void 0;
+    const pick = await vscodeI.commands.executeCommand("allde.chat.pickModel", {
+      title: kind.label,
+      current: curModel ? { vendor: curModel.vendor, id: curModel.id } : void 0,
+      extras: [
+        { key: "follow", label: "跟随对话模型", description: chat ? `当前对话：${chat.name || chat.id}` : "对话里选的模型（尚未使用对话时自动选择）" },
+        { key: "auto", label: "自动", description: kind.kind === "tab" ? "优先快速模型" : "第一个可用模型" }
+      ],
+      extraSelected: !cur ? "follow" : cur === AUTO_MODEL ? "auto" : void 0
+    });
     if (!pick) return;
-    if (kind.kind === "tab") this.settings.tabModel = pick.id || void 0; else this.settings.editModel = pick.id || void 0;
+    const value = pick.extra === "auto" ? AUTO_MODEL : pick.extra ? void 0 : typeof pick.id === "string" ? pick.id : cur;
+    if (kind.kind === "tab") this.settings.tabModel = value; else this.settings.editModel = value;
     writeSettings(this.settings);
     this.renderStatus();
   }

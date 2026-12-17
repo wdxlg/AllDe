@@ -140,7 +140,8 @@ export class NativeTaskWorkers {
     this.catalog = catalogObj;
     return this.catalog;
   }
-  async chooseModel(models) { if (!models.length) throw Error('没有可用的 AllDe 模型；不会自动安装、登录或配置账号。'); return vscode.window.showQuickPick(models.map(model => ({ label: model.name, description: model.vendor + '/' + model.id, model })), { title: '选择未配置任务的默认模型', placeHolder: '任务覆盖优先，其次类别配置，最后才使用这个批次默认值' }).then(item => item?.model); }
+  /* model-picker-unify-20261218: 批次默认模型只用 Chat 的模型选择器（allde.chat.pickModel），不再自己列 QuickPick */
+  async chooseModel(models) { if (!models.length) throw Error('没有可用的 AllDe 模型；不会自动安装、登录或配置账号。'); const ref = await vscode.commands.executeCommand('allde.chat.pickModel', { title: '选择未配置任务的默认模型（任务覆盖优先，其次类别配置，最后才使用这个批次默认值）' }); if (!ref || typeof ref.id !== 'string') return undefined; const hit = models.find(model => model.vendor === ref.vendor && model.id === ref.id); if (!hit) throw Error('所选模型不能用于协作：' + ref.vendor + '/' + ref.id + '；没有静默降级。'); return hit; }
   async authorize(ids, resume = false) {
     this.service.requireCollaboration(); if (!Array.isArray(ids) || !ids.length) return { confirmed: false, queued: 0 };
     const state = this.service.read(), version = state.collaborationVersion || 0, models = await this.models(), entries = [];

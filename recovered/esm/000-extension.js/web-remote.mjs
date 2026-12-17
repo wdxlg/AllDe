@@ -2854,7 +2854,9 @@ function ocCreateWebRemoteCore(deps) {
     if (p === "/web/api/models" && method === "GET") {
       let models = [];
       try { models = (await deps.models?.()) || []; } catch (e) { log(`models failed: ${e instanceof Error ? e.message : String(e)}`); }
-      return sendJson(response, 200, { supported: !!deps.models, models: models.slice(0, 300).map((m) => ({ vendor: String(m.vendor || ""), id: String(m.id || ""), family: String(m.family || ""), name: String(m.name || m.id || "") })).filter((m) => m.vendor && m.id) });
+      // model-picker-unify-20261218：条目与 Chat 模型列表同一数据源、同一分组规则（工作台 allde.chat.listModels），网页用同一份列表实现 oc-model-picker.js 渲染
+      const str = (v, n = 200) => typeof v === "string" ? v.slice(0, n) : "";
+      return sendJson(response, 200, { supported: !!deps.models, models: models.slice(0, 300).map((m) => ({ identifier: str(m.identifier, 400), vendor: str(m.vendor), id: str(m.id), family: str(m.family), name: str(m.name || m.id), group: str(m.group), version: str(m.version, 40), detail: str(m.detail), tooltip: str(m.tooltip, 400), duty: m.duty === true, dutyStatus: str(m.dutyStatus), dutyInUse: m.dutyInUse === true })).filter((m) => m.vendor && m.id) });
     }
     // webui-live-fix-20261123：电脑上工作台的实时状态（打开的编辑器标签、Bridge 任务、状态栏项、当前对话模型），网页端据此对齐界面
     if (p === "/web/api/workbench" && method === "GET") {
@@ -3764,8 +3766,9 @@ function ocRegisterWebRemote(context, bridge, output2) {
     return rg;
   };
   const models = async () => {
-    const list = await vscode.lm.selectChatModels({});
-    return list.map((m) => ({ vendor: m.vendor, id: m.id, family: m.family, name: m.name }));
+    // model-picker-unify-20261218：与 Chat 模型选择器同一份模型条目（工作台命令，带分组）
+    const list = await vscode.commands.executeCommand("allde.chat.listModels");
+    return Array.isArray(list) ? list : [];
   };
   const trash = async (absPath, recursive) => {
     await vscode.workspace.fs.delete(vscode.Uri.file(absPath), { recursive: !!recursive, useTrash: true });

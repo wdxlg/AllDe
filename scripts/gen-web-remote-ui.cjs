@@ -5,7 +5,7 @@ const fs = require("fs"), path = require("path"), crypto = require("crypto");
 const root = path.resolve(__dirname, "..");
 const dir = path.join(root, "recovered", "web-remote-ui");
 const out = path.join(root, "recovered", "esm", "000-extension.js", "web-remote-ui.mjs");
-const names = ["index.html", "app.css", "app.js", "icon.svg", "manifest.webmanifest", "sw.js"];
+const names = ["index.html", "app.css", "app.js", "oc-model-picker.js", "icon.svg", "manifest.webmanifest", "sw.js"];
 const binary = ["icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 const obj = {};
 const hash = crypto.createHash("sha256");

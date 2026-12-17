@@ -506,22 +506,6 @@ body.tc-body { padding: 0; overflow: hidden; --tc-line: var(--oc-border); --tc-s
 .tc-mpick-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tc-mpick-group { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--oc-muted); }
 .tc-mpick-caret { flex: none; font-size:11px; color: var(--oc-muted); }
-.tc-mpick-pop { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 12; display: flex; flex-direction: column; max-height: 360px; background: var(--vscode-menu-background, var(--vscode-quickInput-background, var(--oc-card))); color: var(--vscode-menu-foreground, var(--vscode-foreground)); border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border, var(--tc-line))); border-radius: 6px; box-shadow: 0 8px 24px var(--vscode-widget-shadow,rgba(0,0,0,.36)); overflow: hidden; }
-.tc-mpick-pop[hidden] { display: none; }
-.tc-mpick-search { flex: none; padding: 6px 6px 4px; }
-.tc-mpick-search input { width: 100%; height: 26px; }
-.tc-mpick-h { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; margin-top: 4px; font-size: 11px; font-weight: 600; color: var(--vscode-descriptionForeground, var(--oc-muted)); white-space: nowrap; overflow: hidden; }
-.tc-mpick-top { flex: none; margin-top: 0; border-bottom: 1px solid var(--vscode-menu-separatorBackground, var(--tc-line)); cursor: pointer; }
-.tc-mpick-top.empty { cursor: default; }
-.tc-mpick-count { margin-left: auto; font-weight: 400; opacity: .8; }
-.tc-mpick-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0 0 4px; position: relative; }
-.tc-mpick-row { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; margin: 0 4px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
-.tc-mpick-row.selected { background: var(--vscode-list-inactiveSelectionBackground, rgba(128,128,128,.22)); }
-.tc-mpick-row.selected .tc-mpick-name { font-weight: 600; }
-.tc-mpick-row.focused { background: var(--vscode-menu-selectionBackground, var(--vscode-list-activeSelectionBackground, #04395e)); color: var(--vscode-menu-selectionForeground, var(--vscode-list-activeSelectionForeground, #fff)); }
-.tc-mpick-check { flex: none; width: 16px; text-align: center; font-size: 12px; }
-.tc-mpick-name { overflow: hidden; text-overflow: ellipsis; }
-.tc-mpick-empty { padding: 12px 14px; color: var(--oc-muted); }
 
 /* 画布：平移/框选/多选 */
 .tc-pan-ready .tc-canvas,.tc-pan-ready .tc-node { cursor: grab; }

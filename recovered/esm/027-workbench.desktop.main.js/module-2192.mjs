@@ -47,6 +47,31 @@ import { IInstantiationService } from "./module-0077.mjs";
 // src/vs/workbench/contrib/chat/browser/widget/input/modelPicker/modelPickerWidget.ts
 var CACHE_BREAK_HINT_DISMISSED_STORAGE_KEY = "chat.cacheBreakHintDismissed";
 
+// AllDe model-picker-unify-20261218: Chat 模型列表的分组规则与条目数据，_showAllDePicker、共享入口 allde.chat.listModels、悬浮球、远程网页共用这一份
+function ocPickerGroupLabel(model, groupMap, vendorNames) {
+  const entry = groupMap.get(model.identifier);
+  const meta = model.metadata;
+  const vendorName = vendorNames.get(meta.vendor);
+  return meta.version === "group" ? "\u6a21\u578b\u7ec4"
+    : meta.version === "duty" || String(meta.id || "").startsWith("oc-duty:") ? "\u503c\u5b88"
+    : entry?.groupName && entry.groupName !== vendorName ? entry.groupName
+    : meta.vendor === "allde" && meta.version === "configured" && meta.detail ? meta.detail : entry?.groupName || vendorName || meta.vendor || "\u5176\u4ed6";
+}
+function ocPickerModelEntries(languageModelsService, models) {
+  let groupMap = new Map(), vendorNames = new Map();
+  try { groupMap = buildModelToProviderGroupMap(languageModelsService); } catch {}
+  try { vendorNames = new Map(languageModelsService.getVendors().map((v) => [v.vendor, v.displayName])); } catch {}
+  return models.filter((m) => m?.metadata && typeof m.metadata.id === "string").map((model) => {
+    const meta = model.metadata;
+    const duty = String(meta.id || "").startsWith("oc-duty:") || meta.version === "duty";
+    const dutyStatus = duty ? String(meta.infoText?.dutyStatus || (String(meta.detail || "").includes("\u65ad\u7ebf") ? "\u65ad\u7ebf\u7b49\u5f85\u4e2d" : "\u503c\u5b88\u4e2d")).trim() : "";
+    return {
+      identifier: String(model.identifier || ""), vendor: String(meta.vendor || ""), id: meta.id, name: String(meta.name || meta.id), family: String(meta.family || ""),
+      version: String(meta.version || ""), detail: String(meta.detail || ""), tooltip: typeof meta.tooltip === "string" ? meta.tooltip : "", vision: meta.capabilities?.vision === true,
+      group: ocPickerGroupLabel(model, groupMap, vendorNames), duty, dutyStatus, dutyInUse: duty && (dutyStatus.startsWith("\u4f7f\u7528\u4e2d") || dutyStatus.startsWith("\u65ad\u7ebf \u00b7 \u4f7f\u7528\u4e2d"))
+    };
+  });
+}
 var ModelPickerWidget = class extends Disposable {
   constructor(_delegate2, _actionWidgetService, _commandService, _openerService, _telemetryService, _languageModelsService, _productService, _entitlementService, _updateService, _uriIdentityService, _defaultAccountService, _workspaceTrustManagementService, _workspaceTrustRequestService, _storageService, _configurationService, instantiationService) {
     super();
@@ -344,7 +369,8 @@ var ModelPickerWidget = class extends Disposable {
     };
     const hasAllDeProvider = this._usesAllDeProviders();
     const models = this._getPickerModels();
-    if (hasAllDeProvider && !this.isRestrictedMode()) {
+    // AllDe model-picker-unify-20261218: 多选模式（delegate.multiSelect）只有这一个列表能多选，始终走它
+    if ((hasAllDeProvider && !this.isRestrictedMode()) || this._delegate.multiSelect) {
       this._showAllDePicker(anchorElement, models, onSelect); // AllDe: 按供应商分类的模型选择（参考 DSH）
       return;
     }
@@ -491,9 +517,10 @@ var ModelPickerWidget = class extends Disposable {
     doc.getElementById("oc-model-picker-style-v3")?.remove();
     doc.getElementById("oc-model-picker-style-v4")?.remove();
     doc.getElementById("oc-model-picker-style-v5")?.remove();
-    if (!doc.getElementById("oc-model-picker-style-v6")) {
+    doc.getElementById("oc-model-picker-style-v6")?.remove();
+    if (!doc.getElementById("oc-model-picker-style-v7")) {
       const style = doc.createElement("style");
-      style.id = "oc-model-picker-style-v6";
+      style.id = "oc-model-picker-style-v7";
       style.textContent = `
 .oc-mp{
   --oc-bg:var(--vscode-quickInput-background,var(--vscode-menu-background,var(--vscode-editorWidget-background,#252526)));
@@ -551,6 +578,11 @@ var ModelPickerWidget = class extends Disposable {
 .oc-mp-agent.is-running b{color:var(--vscode-charts-green,#72cc9c)}
 .oc-mp-empty{padding:10px 12px;color:var(--oc-muted)}
 .oc-mp .oc-mp-foot{display:flex;flex:none;align-items:center;justify-content:flex-start;gap:7px;height:30px;padding:0 12px;border-top:1px solid var(--oc-line);font-size:12px}
+.oc-mp-footbar{display:flex;flex:none;border-top:1px solid var(--oc-line)}
+.oc-mp .oc-mp-footbar .oc-mp-foot{border-top:0;flex:1 1 auto}
+.oc-mp .oc-mp-footbar .oc-mp-done{flex:0 0 auto;justify-content:center;padding:0 14px;font-weight:600;color:var(--vscode-textLink-foreground,var(--oc-accent))}
+.oc-mp-ord{flex:none;min-width:14px;text-align:center;font-size:11px;color:var(--oc-muted);font-variant-numeric:tabular-nums}
+.oc-mp-row.focused .oc-mp-ord{color:inherit}
 @media(max-width:395px){.oc-mp-nav .codicon{display:none}.oc-mp-nav button{gap:3px;padding-inline:2px}}
 @media(max-height:500px){.oc-mp-filters{max-height:56px}.oc-mp-nav button{height:27px}.oc-mp-search{margin:4px 8px}.oc-mp .oc-mp-foot{height:25px}}
 `;
@@ -559,18 +591,17 @@ var ModelPickerWidget = class extends Disposable {
     const groupMap = buildModelToProviderGroupMap(this._languageModelsService);
     const vendorNames = new Map(this._languageModelsService.getVendors().map((v) => [v.vendor, v.displayName]));
     const groups = new Map();
-    const selectedGone = this._selectedModel && !models.some((m) => m.identifier === this._selectedModel.identifier) ? this._selectedModel : void 0;
+    // AllDe model-picker-unify-20261218: 多选模式（同一个列表）：delegate.multiSelect = { get(): 已选 identifier（按点击顺序）, set(ids) }，点一行切换勾选，「完成」或点外部 / Esc 关闭
+    const ocMulti = this._delegate.multiSelect;
+    const ocMultiIds = () => ocMulti ? (ocMulti.get() || []) : [];
+    // 调用方的特殊选项（如「跟随对话模型」「默认」「无」），作为同一个列表顶部的「选项」分组；单选模式才有
+    const ocExtras = !ocMulti && Array.isArray(this._delegate.extraItems) ? this._delegate.extraItems.filter((ex) => ex && typeof ex.key === "string" && ex.label) : [];
+    const selectedGone = !ocMulti && this._selectedModel && !models.some((m) => m.identifier === this._selectedModel.identifier) ? this._selectedModel : void 0;
     if (selectedGone) {
       groups.set("\u5F53\u524D\u5BF9\u8BDD\u539F\u6A21\u578B\uFF08\u5DF2\u4E0D\u53EF\u7528\uFF09", [selectedGone]);
     }
     for (const model of models) {
-      const entry = groupMap.get(model.identifier);
-      const vendorName = vendorNames.get(model.metadata.vendor);
-      const meta = model.metadata;
-      const label3 = meta.version === "group" ? "模型组"
-        : meta.version === "duty" || String(meta.id || "").startsWith("oc-duty:") ? "值守"
-        : entry?.groupName && entry.groupName !== vendorName ? entry.groupName
-        : meta.vendor === "allde" && meta.version === "configured" && meta.detail ? meta.detail : entry?.groupName || vendorName || meta.vendor || "其他";
+      const label3 = ocPickerGroupLabel(model, groupMap, vendorNames);
       if (!groups.has(label3)) groups.set(label3, []);
       groups.get(label3).push(model);
     }
@@ -578,7 +609,7 @@ var ModelPickerWidget = class extends Disposable {
     root.className = "oc-mp";
     root.tabIndex = -1;
     root.setAttribute("role", "dialog");
-    root.setAttribute("aria-label", "选择模型或子代理");
+    root.setAttribute("aria-label", ocMulti ? "选择多个模型（按勾选顺序）" : "选择模型或子代理");
     const nav = doc.createElement("div"), filters = doc.createElement("div");
     nav.className = "oc-mp-nav";
     filters.className = "oc-mp-filters";
@@ -598,6 +629,16 @@ var ModelPickerWidget = class extends Disposable {
     const foot = doc.createElement("button");
     foot.className = "oc-mp-foot";
     foot.append(renderIcon(Codicon.settingsGear), doc.createTextNode("\u914D\u7F6E\u4F9B\u5E94\u5546"));
+    let ocDone, footBar = foot;
+    if (ocMulti) {
+      ocDone = doc.createElement("button");
+      ocDone.className = "oc-mp-foot oc-mp-done";
+      ocDone.title = "\u5B8C\u6210\u9009\u62E9\uFF08Ctrl+Enter\uFF09";
+      ocDone.append(renderIcon(Codicon.check), doc.createTextNode("\u5B8C\u6210"));
+      footBar = doc.createElement("div");
+      footBar.className = "oc-mp-footbar";
+      footBar.append(foot, ocDone);
+    }
     list.setAttribute("role", "listbox");
     const glass = doc.createElement("span");
     glass.className = "codicon codicon-search";
@@ -608,11 +649,53 @@ var ModelPickerWidget = class extends Disposable {
     clear.setAttribute("aria-label",clear.title);
     clear.onclick = () => { search.value = ""; resetView(); };
     searchBox.append(clear);
-    root.append(nav, searchBox, filters, list, foot);
+    root.append(nav, searchBox, filters, list, footBar);
     const headers = [];
     const rows = [];
     let visibleRows = rows;
     let selectedRow;
+    if (ocExtras.length) {
+      const h = doc.createElement("div");
+      h.className = "oc-mp-h";
+      const t = doc.createElement("span");
+      t.textContent = "\u9009\u9879";
+      const c = doc.createElement("span");
+      c.className = "oc-mp-count";
+      c.textContent = String(ocExtras.length);
+      h.append(t, c);
+      list.appendChild(h);
+      const header = { el: h, label: "\u9009\u9879", count: ocExtras.length, countEl: c, rows: [], hidden: false };
+      headers.push(header);
+      for (const ex of ocExtras) {
+        const row = doc.createElement("div");
+        const selected = this._delegate.extraSelected === ex.key && !this._selectedModel;
+        row.className = "oc-mp-row" + (selected ? " selected" : "");
+        row.setAttribute("role", "option");
+        row.setAttribute("aria-selected", String(selected));
+        row.title = ex.description ? ex.label + "\n" + ex.description : ex.label;
+        const name = doc.createElement("span");
+        name.className = "oc-mp-name";
+        name.textContent = ex.label;
+        row.append(renderIcon(selected ? Codicon.check : Codicon.blank), name);
+        if (ex.badge) {
+          const badge = doc.createElement("small");
+          badge.className = "oc-mp-badge";
+          badge.textContent = ex.badge;
+          row.append(badge);
+        }
+        row.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
+        row.addEventListener("click", () => { close(); this._delegate.onExtra?.(ex.key); });
+        row.addEventListener("mousemove", () => focusRow(visibleRows.indexOf(row), false));
+        list.appendChild(row);
+        rows.push(row);
+        header.rows.push(row);
+        row._kind = "models";
+        row._type = "\u9009\u9879";
+        row._provider = "\u9009\u9879";
+        row._ocSearch = [ex.label, ex.description, ex.badge].filter(Boolean).join("\n").toLowerCase();
+        if (selected) selectedRow = row;
+      }
+    }
     for (const [label3, groupModels] of groups) {
       const h = doc.createElement("div");
       h.className = "oc-mp-h";
@@ -628,7 +711,7 @@ var ModelPickerWidget = class extends Disposable {
       headers.push(header);
       for (const model of groupModels) {
         const row = doc.createElement("div");
-        const selected = model.identifier === this._selectedModel?.identifier;
+        const selected = ocMulti ? ocMultiIds().includes(model.identifier) : model.identifier === this._selectedModel?.identifier;
         const isGoneRow = model === selectedGone;
         const isDutyModel = !isGoneRow && (String(model.metadata?.id || "").startsWith("oc-duty:") || model.metadata?.version === "duty");
         const rawDutyStatus = isDutyModel ? String(model.metadata?.infoText?.dutyStatus || (String(model.metadata?.detail || "").includes("断线") ? "断线等待中" : "值守中")).trim() : "";
@@ -658,7 +741,8 @@ var ModelPickerWidget = class extends Disposable {
         }
         row.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
         // AllDe dropdown-unify-20261210: 与「思考强度」一致，选完不关：原位改勾选，点外部或 Esc 关闭
-        row.addEventListener("click", () => { markSelected(row); onSelect(model); });
+        row._ocId = model.identifier;
+        row.addEventListener("click", () => { if (ocMulti) { ocToggle(model); return; } markSelected(row); onSelect(model); });
         row.addEventListener("mousemove", () => focusRow(visibleRows.indexOf(row), false));
         list.appendChild(row);
         rows.push(row);
@@ -680,7 +764,32 @@ var ModelPickerWidget = class extends Disposable {
         if (selected) selectedRow = row;
       }
     }
-    if (!rows.length && !this._languageModelsService.hasResolvedVendor?.("allde")) {
+    const ocPaintMulti = () => {
+      if (!ocMulti) return;
+      const ids = ocMultiIds();
+      for (const r of rows) {
+        const i = ids.indexOf(r._ocId), on = i >= 0;
+        r.classList.toggle("selected", on);
+        r.setAttribute("aria-selected", String(on));
+        r.firstChild?.replaceWith(renderIcon(on ? Codicon.check : Codicon.blank));
+        let ord = r.querySelector(".oc-mp-ord");
+        if (on && ids.length > 1) {
+          if (!ord) { ord = doc.createElement("small"); ord.className = "oc-mp-ord"; r.children[1]?.after(ord); }
+          ord.textContent = String(i + 1);
+          ord.title = "\u7B2C " + (i + 1) + " \u4E2A";
+        } else ord?.remove();
+      }
+      ocDone.lastChild.textContent = ids.length ? "\u5B8C\u6210\uFF08" + ids.length + "\uFF09" : "\u5B8C\u6210";
+    };
+    const ocToggle = (model) => {
+      const ids = ocMultiIds().slice();
+      const i = ids.indexOf(model.identifier);
+      if (i >= 0) ids.splice(i, 1); else ids.push(model.identifier);
+      ocMulti.set(ids);
+      ocPaintMulti();
+    };
+    ocPaintMulti();
+    if (rows.length <= ocExtras.length && !this._languageModelsService.hasResolvedVendor?.("allde")) {
       void this._languageModelsService.selectLanguageModels({ vendor: "allde" }).catch(() => void 0);
     }
     const markSelected = (row) => {
@@ -850,9 +959,14 @@ var ModelPickerWidget = class extends Disposable {
       close();
       void this._commandService.executeCommand("allde.manageProviders");
     });
+    if (ocDone) {
+      ocDone.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
+      ocDone.addEventListener("click", () => close());
+    }
     root.addEventListener("keydown", (e) => {
       if (e.altKey && /^[1-4]$/.test(e.key)) { e.preventDefault(); nav.children[Number(e.key)-1].click(); return; }
       if (e.isComposing || (e.key !== "Escape" && ["SELECT","BUTTON"].includes(e.target.tagName))) return;
+      if (ocMulti && e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); close(); return; }
       if (e.key === "Escape") { e.preventDefault(); close(); anchorElement.focus?.(); }
       else if (e.key === "ArrowDown") { e.preventDefault(); focusRow(focusIndex + 1, true); }
       else if (e.key === "ArrowUp") { e.preventDefault(); focusRow(focusIndex - 1, true); }
@@ -1014,4 +1128,4 @@ ModelPickerWidget = __decorateClass([
   __decorateParam(14, IConfigurationService),
   __decorateParam(15, IInstantiationService)
 ], ModelPickerWidget);
-export { CACHE_BREAK_HINT_DISMISSED_STORAGE_KEY, ModelPickerWidget };
+export { CACHE_BREAK_HINT_DISMISSED_STORAGE_KEY, ModelPickerWidget, ocPickerGroupLabel, ocPickerModelEntries };

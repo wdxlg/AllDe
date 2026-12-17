@@ -3,7 +3,7 @@
 "use strict";
 const VERSION = "__OC_SHELL_VERSION__";
 const CACHE = "oc-web-shell-" + VERSION;
-const SHELL = ["./", "app.js", "app.css", "icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png", "manifest.webmanifest"];
+const SHELL = ["./", "oc-model-picker.js", "app.js", "app.css", "icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png", "manifest.webmanifest"];
 const scopePath = new URL(self.registration.scope).pathname;
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((p) => new Request(p, { cache: "no-cache", credentials: "omit" })))).then(() => self.skipWaiting()));
