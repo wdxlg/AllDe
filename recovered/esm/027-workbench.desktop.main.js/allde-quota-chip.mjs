@@ -276,13 +276,14 @@ export class AllDeQuotaChip {
     }
     // AllDe quota-toggle-20261217: 弹层打开时再点按钮直接收起（与其他下拉一致）。悬停弹层在按下时就被外部点击关掉了，
     // 所以在按下（捕获阶段，早于弹层的外部关闭）记下「按下时是否开着」，松手的 click 据此收起而不是重新打开。
+    // 「开着」只看点击打开的那个弹层（_pinnedEl）：鼠标移回按钮时悬停预览会重建内容、改掉 _detailsEl，不能拿它判断。
     let openAtDown = false;
-    const onDown = (e) => { openAtDown = !!this._detailsEl?.isConnected; };
+    const onDown = (e) => { openAtDown = !!this._pinnedEl?.isConnected; };
     root.addEventListener("pointerdown", onDown, true);
     this._cleanups.push(() => root.removeEventListener("pointerdown", onDown, true));
     const onClick = (e) => {
       e.stopPropagation();
-      if (openAtDown) { openAtDown = false; try { this.hoverService?.hideHover?.(true); } catch {} return; }
+      if (openAtDown) { openAtDown = false; this._pinnedEl = null; try { this.hoverService?.hideHover?.(true); } catch {} return; }
       this.showDetails();
     };
     const onKey = (e) => {
@@ -378,6 +379,7 @@ export class AllDeQuotaChip {
     const content = this._buildDetails();
     if (!content || !this.hoverService || typeof this.hoverService.showInstantHover !== "function") return false;
     this.hoverService.showInstantHover({ ...this._hoverOptions, content, target: this.domNode, persistence: { hideOnHover: false, sticky: true } }, true);
+    this._pinnedEl = content;
     return true;
   }
 
@@ -390,7 +392,7 @@ export class AllDeQuotaChip {
   }
 
   _syncDetails() {
-    const box = this._detailsEl;
+    const box = this._detailsEl?.isConnected || !this._pinnedEl?.isConnected ? this._detailsEl : this._pinnedEl;
     if (!box) return;
     if (!box.isConnected) { this._detailsEl = null; return; }
     if (this._view) this._fillDetails(box);
