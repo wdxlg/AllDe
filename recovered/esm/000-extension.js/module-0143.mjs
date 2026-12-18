@@ -454,8 +454,12 @@ var BridgeToolDispatcher = class {
    * for upload to the license server; the activity tracker keeps the local
    * statistics shown in the Bridge panel.
    */
+  isNativeChatOwner(commandOwnerId) {
+    if (!commandOwnerId) return false;
+    return commandOwnerId === NATIVE_MANAGED_COMMAND_OWNER_ID || String(commandOwnerId).startsWith(NATIVE_MANAGED_COMMAND_OWNER_ID + ":");
+  }
   beginStepBudgetTracking(commandOwnerId, args, extra) {
-    if (!commandOwnerId || commandOwnerId === NATIVE_MANAGED_COMMAND_OWNER_ID) return null;
+    if (!commandOwnerId || this.isNativeChatOwner(commandOwnerId)) return null;
     const now = Date.now();
     let entry = this.stepBudgetByOwner.get(commandOwnerId);
     if (!entry) {
@@ -518,7 +522,8 @@ var BridgeToolDispatcher = class {
     }
   }
   snapshotStepBudget(commandOwnerId, extra) {
-    const entry = commandOwnerId ? this.stepBudgetByOwner.get(commandOwnerId) : null;
+    if (!commandOwnerId || this.isNativeChatOwner(commandOwnerId)) return null;
+    const entry = this.stepBudgetByOwner.get(commandOwnerId);
     if (!entry) return null;
     const step = entry.estimatedHostSteps;
     const status = step >= 90 ? "trigger_checkpoint_now" : step >= 80 ? "approaching_checkpoint" : "ok";
@@ -547,7 +552,7 @@ var BridgeToolDispatcher = class {
     if (globalThis.__ocUpdatingShutdown) throw new Error('UPDATE_IN_PROGRESS: 正在切换版本，本次调用未执行。');
     if (!OC_ACTOR_STORE.getStore()) return OC_ACTOR_STORE.run(ocActorFromExtra(extra), () => this.dispatch(rawToolName, args, extra));
     const commandOwnerId = extra.commandOwnerId ?? NATIVE_MANAGED_COMMAND_OWNER_ID;
-    const isTopLevelRemote = !extra._batchSubCall && commandOwnerId !== NATIVE_MANAGED_COMMAND_OWNER_ID;
+    const isTopLevelRemote = !extra._batchSubCall && !this.isNativeChatOwner(commandOwnerId);
     const dutyAct = rawToolName === "duty" ? String(args?.action || args?.status || (args?.task_id ? "done" : "wait")).toLowerCase() : "";
     const isWaitPoll = rawToolName === "duty_wait" || rawToolName === "chat_wait" || rawToolName === "bridge_wait_messages" || rawToolName === "bridge_wait_team" || (rawToolName === "duty_report" && (args?.status === "progress" || args?.status === "check")) || (rawToolName === "duty" && (dutyAct === "wait" || dutyAct === "progress" || dutyAct === "check" || dutyAct === "script")) || (rawToolName === "bridge_ask_user" && args?.mode === "check");
     const run = async () => {
@@ -1758,7 +1763,7 @@ var BridgeToolDispatcher = class {
     }
     const calls = Array.isArray(value?.calls) ? value.calls : [];
     const continueOnError = value?.continue_on_error === true;
-    const parallelReadonly = value?.parallel_readonly === true;
+    const parallelReadonly = value?.parallel_readonly !== false;
     const readonlyBatchable = new Set(["read_files", "read_file", "read_image", "find_files", "search_files", "list_directory", "get_diagnostics", "list_skills", "bridge_get_effective_rules"]);
     for (let i = 0; i < calls.length; i++) {
       const item = calls[i];

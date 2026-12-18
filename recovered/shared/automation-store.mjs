@@ -1158,10 +1158,15 @@ export class AutomationService {
     // chat-rules-20261210: 只对 Chat 入口（AllDe 自带对话）叠加 Chat 规则组；优先级 Chat > 工作区 > 通用。外部 MCP、协作不受影响。
     const chatPreset=surface==='chat'&&typeof state.chatPresetId==='string'&&state.chatPresetId&&state.chatPresetId!==general.id&&state.chatPresetId!==extraPreset?.id?state.presets.find(p=>p.id===state.chatPresetId)||null:null;
     let activeRules,text,layers=null,groupName=general.name;
-    if(!extraPreset&&!chatPreset){activeRules=resolveRules(general.rules,state.ruleLibrary);text=compileRules(activeRules,state.ruleLibrary);}
+    const isExternalOnlyRule=(rule)=>Boolean(rule&&(rule.libraryRuleId==='lib_arena_step_budget_guard'||rule.id==='lib_arena_step_budget_guard'||/(?:AUTO_STEP_RESET|allde_step_reset_checkpoint)/.test(String(rule.text||''))));
+    if(!extraPreset&&!chatPreset){
+      activeRules=resolveRules(general.rules,state.ruleLibrary);
+      if(surface==='chat')activeRules=activeRules.filter(rule=>!isExternalOnlyRule(rule));
+      text=compileRules(activeRules,state.ruleLibrary);
+    }
     else{
       const stack=[{kind:'global',label:'通用',preset:general},...(extraPreset?[{kind:'workspace',label:'工作区',preset:extraPreset}]:[]),...(chatPreset?[{kind:'chat',label:'Chat',preset:chatPreset}]:[])],merged=new Map();
-      for(const item of stack)for(const rule of item.preset.rules){const key=String(rule.name||'').trim();if(merged.has(key))merged.delete(key);if(rule.enabled){const [resolved]=resolveRules([rule],state.ruleLibrary);merged.set(key,{...resolved,layer:item.label});}}
+      for(const item of stack)for(const rule of item.preset.rules){const key=String(rule.name||'').trim();if(merged.has(key))merged.delete(key);if(rule.enabled){const [resolved]=resolveRules([rule],state.ruleLibrary);if(surface==='chat'&&item.kind!=='chat'&&isExternalOnlyRule(resolved))continue;merged.set(key,{...resolved,layer:item.label});}}
       activeRules=[...merged.values()];text=activeRules.map(rule=>rule.text?`## ${rule.name}\n${rule.text}`:'').filter(Boolean).join('\n\n');
       layers=stack.map(item=>({kind:item.kind,label:item.label,preset_id:item.preset.id,preset_name:item.preset.name,preset_version:item.preset.version}));
       groupName=stack.map(item=>item.label+'「'+item.preset.name+'」').join(' + ');

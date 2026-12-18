@@ -138,7 +138,7 @@ function ocReadDedupPlan(messages, args, root) {
     const message = messages[index];
     if (message?.role !== "tool") continue;
     const call = calls.get(message.tool_call_id);
-    if (call?.name !== "read_files") continue;
+    if (call?.name !== "read_files" && call?.name !== "bridge_batch") continue;
     const text = ocContentText(message.content);
     if (!text || !ocIntact(text)) continue;
     const turn = ocTurnAt(messages, index);
@@ -185,6 +185,31 @@ function ocReadDedupNote(hits) {
     `read_files: ${hits.length === 1 ? "this file is" : "these files are"} unchanged since you read ${hits.length === 1 ? "it" : "them"} earlier in this conversation; the content above is current, so it was not sent again:`,
     ...hits.map((hit) => `- ${hit.path} lines ${hit.lines}: unchanged, already read at turn ${hit.turn} (${hit.version.slice(0, 19)})`)
   ].join("\n");
+}
+
+function ocBatchReadDedupPlan(messages, batchArgs, root) {
+  const calls = Array.isArray(batchArgs?.calls) ? batchArgs.calls : [];
+  if (!calls.length || !Array.isArray(messages) || messages.length < 3) return { hits: [], calls };
+  const allHits = [];
+  const nextCalls = [];
+  for (const item of calls) {
+    const name = String(item?.tool ?? item?.name ?? "").trim();
+    if (name !== "read_files") {
+      nextCalls.push(item);
+      continue;
+    }
+    const subArgs = ocParseArgs(item?.arguments ?? item?.args);
+    const plan = ocReadDedupPlan(messages, subArgs, root);
+    if (!plan.hits.length) {
+      nextCalls.push(item);
+      continue;
+    }
+    allHits.push(...plan.hits);
+    if (plan.rest.length) {
+      nextCalls.push({ ...item, arguments: { ...subArgs, files: plan.rest } });
+    }
+  }
+  return { hits: allHits, calls: nextCalls };
 }
 
 /** b) Net +/- lines per file from successful apply_patch results (falls back to the patch text when the result is gone). */
@@ -475,4 +500,4 @@ function ocDigestMessages(toolName, text, maxInputChars = 6e4) {
   ];
 }
 
-export { OC_TOKEN_OPT_DEFAULTS, OC_STALE_PREFIX, OC_COMPACTED_TOOL_PREFIX, ocTokenOptSettings, ocToolCallIndex, ocTurnAt, ocParseReadBlocks, ocReadDedupPlan, ocReadDedupNote, ocChangedFiles, ocChangedFilesBlock, ocWithChangedFiles, ocDropStaleToolResults, ocPruneOldToolOutputs, ocDigestMessages };
+export { OC_TOKEN_OPT_DEFAULTS, OC_STALE_PREFIX, OC_COMPACTED_TOOL_PREFIX, ocTokenOptSettings, ocToolCallIndex, ocTurnAt, ocParseReadBlocks, ocReadDedupPlan, ocBatchReadDedupPlan, ocReadDedupNote, ocChangedFiles, ocChangedFilesBlock, ocWithChangedFiles, ocDropStaleToolResults, ocPruneOldToolOutputs, ocDigestMessages };
