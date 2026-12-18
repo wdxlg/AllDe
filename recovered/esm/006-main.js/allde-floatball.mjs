@@ -56,7 +56,7 @@ contextBridge.exposeInMainWorld("ocfb", {
   panelReady: () => ipcRenderer.send("ocfb:panel-ready"),
   openStaged: () => ipcRenderer.send("ocfb:open-staged"),
   openMain: () => ipcRenderer.send("ocfb:open-main"),
-  resizeStart: () => ipcRenderer.send("ocfb:panel-resize-start"),
+  resizeStart: edge => ipcRenderer.send("ocfb:panel-resize-start", edge),
   panelDown: () => ipcRenderer.send("ocfb:panel-down"),
   panelUp: () => ipcRenderer.send("ocfb:panel-up"),
   resize: (dx, dy) => ipcRenderer.send("ocfb:panel-resize", { dx, dy }),
@@ -945,8 +945,9 @@ function ocfbStart() {
     }
   };
   const panelSize = () => {
-    const w = Number.isFinite(st.panelW) ? ocfbClamp(st.panelW, 320, 1400, cfg.panelWidth) : cfg.panelWidth;
-    const h = Number.isFinite(st.panelH) ? ocfbClamp(st.panelH, 300, 1600, cfg.panelHeight) : cfg.panelHeight;
+    const wa = screen.getDisplayMatching(ballPos()).workArea;
+    const w = ocfbClamp(st.panelW ?? cfg.panelWidth, 320, wa.width, cfg.panelWidth);
+    const h = ocfbClamp(st.panelH ?? cfg.panelHeight, 300, wa.height, cfg.panelHeight);
     return { width: Math.round(w) + OCFB_PAD * 2, height: Math.round(h) + OCFB_PAD * 2 };
   };
   const ensurePanel = () => {
@@ -956,6 +957,7 @@ function ocfbStart() {
     panel.setAlwaysOnTop(true, "floating");
     panel.setOpacity(cfg.panelOpacity);
     panelUrl = ""; panelReady = false;
+    panel.on('hide', () => { stopPDrag(); resizeStart = null; });
     panel.on("closed", () => { panel = null; panelUrl = ""; panelReady = false; panelClosing = panelOpening = false; panelLoadCb = null; writeStatus(); });
     panel.webContents.on("render-process-gone", () => { panelUrl = ""; panelReady = false; });
     panel.webContents.on("did-start-loading", () => { panelReady = false; });
@@ -1540,29 +1542,56 @@ function ocfbStart() {
   });
   let pDrag = null, pTimer = 0;
   const stopPDrag = () => { clearInterval(pTimer); pTimer = 0; pDrag = null; };
-  on("ocfb:panel-down", () => {
+  const isPanelEvent = e => alive(panel) && e.sender === panel.webContents;
+  on("ocfb:panel-down", (_v, e) => {
+    if (!isPanelEvent(e) || resizeStart) return;
     stopPDrag();
     if (!alive(panel)) return;
     pDrag = { b: panel.getBounds(), c: screen.getCursorScreenPoint(), t: Date.now() };
     pTimer = setInterval(() => {
-      if (!pDrag || !alive(panel) || Date.now() - pDrag.t > 120000) { stopPDrag(); return; }
+      if (!pDrag || !panelVisible() || Date.now() - pDrag.t > 120000) { stopPDrag(); return; }
       const c = screen.getCursorScreenPoint();
+      if (c.x === pDrag.last?.x && c.y === pDrag.last?.y) return;
+      pDrag.last = c;
       panel.setBounds({ x: pDrag.b.x + c.x - pDrag.c.x, y: pDrag.b.y + c.y - pDrag.c.y, width: pDrag.b.width, height: pDrag.b.height });
     }, 16);
   });
-  on("ocfb:panel-up", () => stopPDrag());
-  on("ocfb:panel-resize-start", () => { resizeStart = alive(panel) ? panel.getBounds() : null; });
-  on("ocfb:panel-resize", (v) => {
-    if (!alive(panel) || !resizeStart || !v) return;
-    const an = st.anchor || { right: false, bottom: false };
-    const dx = Number(v.dx || 0), dy = Number(v.dy || 0);
-    const w = Math.round(ocfbClamp(resizeStart.width + (an.right ? -dx : dx), 320 + OCFB_PAD * 2, 1400, resizeStart.width));
-    const h = Math.round(ocfbClamp(resizeStart.height + (an.bottom ? -dy : dy), 300 + OCFB_PAD * 2, 1600, resizeStart.height));
-    const x = an.right ? resizeStart.x + resizeStart.width - w : resizeStart.x;
-    const y = an.bottom ? resizeStart.y + resizeStart.height - h : resizeStart.y;
-    panel.setBounds({ x, y, width: w, height: h });
+  on("ocfb:panel-up", (_v, e) => {
+    if (!isPanelEvent(e) || !pDrag) return;
+    const {b,c} = pDrag, cursor = screen.getCursorScreenPoint();
+    stopPDrag();
+    const x = b.x + cursor.x - c.x, y = b.y + cursor.y - c.y;
+    const {wa} = fitIntoScreen(x,y,b.width,b.height);
+    const width = Math.min(b.width, wa.width + 2*OCFB_PAD), height = Math.min(b.height, wa.height + 2*OCFB_PAD);
+    const pos = fitIntoScreen(x,y,width,height);
+    panel.setBounds({x:pos.x,y:pos.y,width,height});
   });
-  on("ocfb:panel-resize-end", () => { resizeStart = null; if (!alive(panel)) return; const b = panel.getBounds(); st.panelW = b.width - OCFB_PAD * 2; st.panelH = b.height - OCFB_PAD * 2; saveState(); });
+  on("ocfb:panel-resize-start", (edge,e) => {
+    if (!isPanelEvent(e) || !panelVisible()) return;
+    stopPDrag();
+    // A panel already loaded by an older renderer supplies no edge.
+    if (edge == null) edge = (st.anchor?.bottom ? 'n' : 's') + (st.anchor?.right ? 'w' : 'e');
+    if (!['n','s','e','w','ne','nw','se','sw'].includes(edge)) return;
+    const b = panel.getBounds();
+    resizeStart = {b, edge, area:screen.getDisplayMatching(b).workArea};
+  });
+  on("ocfb:panel-resize", (v,e) => {
+    if (!isPanelEvent(e) || !resizeStart || !Number.isFinite(v?.dx) || !Number.isFinite(v?.dy)) return;
+    const {b,edge,area} = resizeStart;
+    const west = edge.includes('w'), north = edge.includes('n');
+    const maxW = OCFB_PAD + (west ? b.x + b.width - area.x : area.x + area.width - b.x);
+    const maxH = OCFB_PAD + (north ? b.y + b.height - area.y : area.y + area.height - b.y);
+    const width = west || edge.includes('e') ? Math.round(ocfbClamp(b.width + (west ? -v.dx : v.dx), 320 + 2*OCFB_PAD, Math.max(maxW,b.width), b.width)) : b.width;
+    const height = north || edge.includes('s') ? Math.round(ocfbClamp(b.height + (north ? -v.dy : v.dy), 300 + 2*OCFB_PAD, Math.max(maxH,b.height), b.height)) : b.height;
+    panel.setBounds({x:west ? b.x+b.width-width : b.x, y:north ? b.y+b.height-height : b.y, width, height});
+  });
+  on("ocfb:panel-resize-end", (_v,e) => {
+    if (!isPanelEvent(e) || !resizeStart) return;
+    resizeStart = null;
+    const b = panel.getBounds();
+    st.panelW = b.width - 2*OCFB_PAD; st.panelH = b.height - 2*OCFB_PAD;
+    saveState();
+  });
   on("ocfb:busy", (v) => { busy = !!v; if (alive(ball)) ball.webContents.send("ocfb:busy", busy); });
   on("ocfb:reconnect", () => loadPanel(true));
   handle("ocfb:capture", (v) => capture(v && v.mode === "full" ? "full" : "region"));

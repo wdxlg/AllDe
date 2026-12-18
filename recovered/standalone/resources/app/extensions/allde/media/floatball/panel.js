@@ -516,7 +516,7 @@
       if (!onPanel(owner) || (old && !S.atts.includes(old))) throw Error('原会话或附件已变化。');
       if (!old && S.atts.filter(a => a.kind === 'image').length >= 8) throw Error('每次最多发送 8 张图片。');
     }
-    window.allDeInk.open({ bindTitle:bindPanelDrag, title:old?.name || '截图标注', source:() => fb.editImage(file.path), async commit(blob) {
+    window.allDeInk.open({ bindTitle:bindPanelDrag, doneLabel:'完成', title:old?.name || '截图标注', source:() => fb.editImage(file.path), async commit(blob) {
       check();
       const saved = await fb.pasteImage(new Uint8Array(await blob.arrayBuffer()));
       check();
@@ -1159,27 +1159,43 @@
   $("bSend").onclick = () => send();
 
   // ---------- 标题栏拖动（光标显示为移动） ----------
-  function bindPanelDrag(t) {
-    let dragging = false;
-    const start = e => {
-      if (dragging || !e.isPrimary || e.button !== 0 || !fb?.panelDown || e.target.closest('button,input,select,a')) return;
-      e.preventDefault(); dragging = true; t.classList.add("dragging");
-      try { t.setPointerCapture(e.pointerId); } catch { end(); return; }
-      fb.panelDown();
+  function bindPanelDrag(title, surface) {
+    if (embedded || !fb?.panelDown) return;
+    const events = new AbortController(), options = {signal:events.signal};
+    let gesture;
+    const end = e => {
+      if (!gesture || (e?.pointerId != null && e.pointerId !== gesture.id)) return;
+      const {edge, handle, id} = gesture; gesture = null;
+      title.classList.remove('dragging');
+      if (handle.hasPointerCapture(id)) handle.releasePointerCapture(id);
+      if (edge) fb.resizeEnd(); else fb.panelUp();
     };
-    const end = () => { if (!dragging) return; dragging = false; t.classList.remove("dragging"); try { fb.panelUp(); } catch {} };
-    t.addEventListener('pointerdown', start);
-    t.addEventListener("pointerup", end);
-    t.addEventListener("pointercancel", end);
-    t.addEventListener("lostpointercapture", end);
-    addEventListener("blur", end);
-    return () => {
-      end(); removeEventListener('blur', end);
-      t.removeEventListener('pointerdown', start);
-      for (const kind of ['pointerup','pointercancel','lostpointercapture']) t.removeEventListener(kind, end);
-    };
+    function bind(handle, edge) {
+      handle.addEventListener('pointerdown', e => {
+        if (gesture || !e.isPrimary || e.button !== 0 || e.target.closest('button,input,select,a')) return;
+        e.preventDefault(); e.stopPropagation();
+        try { handle.setPointerCapture(e.pointerId); } catch { return; }
+        gesture = {edge, handle, id:e.pointerId, x:e.screenX, y:e.screenY};
+        if (edge) fb.resizeStart(edge);
+        else { title.classList.add('dragging'); fb.panelDown(); }
+      }, options);
+      if (edge) handle.addEventListener('pointermove', e => {
+        if (gesture?.id === e.pointerId && gesture.handle === handle) fb.resize(e.screenX - gesture.x, e.screenY - gesture.y);
+      }, options);
+      for (const name of ['pointerup','pointercancel','lostpointercapture']) handle.addEventListener(name,end,options);
+    }
+    bind(title);
+    for (const edge of ['n','e','s','w','ne','nw','se','sw']) {
+      const handle = document.createElement('div');
+      handle.className = 'ocfb-edge ' + edge;
+      handle.setAttribute('aria-hidden','true');
+      surface.append(handle); bind(handle,edge);
+    }
+    addEventListener('blur', end, options);
+    addEventListener('pagehide', end, options);
+    return () => { end(); events.abort(); };
   }
-  bindPanelDrag($('title'));
+  bindPanelDrag($('title'), $('app'));
   // ---------- 标题栏 / 空状态快捷操作 ----------
   $("bNew").onclick = () => { closeCx(); closeCtxm(); closeModelPicker(); newChat(); };
   $("bHide").onclick = () => collapse();
@@ -1257,14 +1273,6 @@
     fb.on("ocfb:reset-closed", () => resetClosed());
     fb.on("ocfb:collapse", () => collapse());
   } else { phase = "open"; app.classList.remove("closed"); }
-  // 调整大小：拖面板展开方向那一角的小三角
-  (() => {
-    const g = $("grip"); let d = null;
-    g.addEventListener("pointerdown", (e) => { if (e.button !== 0 || !fb) return; g.setPointerCapture(e.pointerId); d = { x: e.screenX, y: e.screenY }; fb.resizeStart(); e.preventDefault(); });
-    g.addEventListener("pointermove", (e) => { if (d) fb.resize(e.screenX - d.x, e.screenY - d.y); });
-    const end = () => { if (!d) return; d = null; fb.resizeEnd(); };
-    g.addEventListener("pointerup", end); g.addEventListener("pointercancel", end);
-  })();
 
   document.addEventListener("visibilitychange", () => { S.visible = document.visibilityState === "visible"; if (S.visible) poll(true); else cancelVoice(); });
   window.__ocfbPanel = { S, md, send, loadState, poll, openChat, newChat, addImage, addPath, addText, renderAtts, collapse, expand };

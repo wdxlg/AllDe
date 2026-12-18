@@ -4,6 +4,7 @@
 	'use strict';
 	const paths = {
 		ink: 'M3 14 14 3l3 3L6 17H3z M12 5l3 3',
+		clearInk: 'M2.5 5h15M7.5 5V2.5h5V5M4 5l1 12.5h10L16 5M8.5 8v6m3-6v6',
 		mark: 'M2 14V3h16v11h-6 M3 18 13 8 M7 8h6v6',
 		float: 'M6 4V2h12v10h-2 M2 6h12v12H2z M2 9h12',
 		dock: 'M2 3h16v14H2z M2 7h16 M6 7v10',
@@ -335,12 +336,12 @@
 	}
 	// This controller deliberately has no chat, session or upload dependencies.
 	// Keep the alpha layer in the same transformed wrapper as the live image.
-	function screenInk({ root, stage, img, wrap, state, markBtn, settings, dismiss, view, monSel }) {
+	function screenInk({ root, stage, img, wrap, state, markBtn, dismiss, view, monSel }) {
 		const layer = make('canvas', 'dc-screen-ink');
 		layer.width = layer.height = 0;
 		layer.setAttribute('aria-hidden', 'true'); wrap.append(layer);
-		const clear = action(make('button', ''), 'close', '清除画面标注', '清除画面标注');
-		settings.append(clear); clear.hidden = true;
+		const clear = action(make('button', 'dc-ink-clear'), 'clearInk', '清空画面标注');
+		clear.hidden = true; markBtn.after(clear);
 		let editing, monitor, aspect;
 		function placement() {
 			const b = root.getBoundingClientRect(), s = stage.getBoundingClientRect(), r = img.getBoundingClientRect();
@@ -1190,7 +1191,7 @@
 		};
 		let direct = false;
 		const view = viewport(stage, img, wrap, state, fitBtn, settings, cancelDrag, () => direct);
-		const annotations = screenInk({root,stage,img,wrap,state,markBtn,settings,dismiss,view,monSel});
+		const annotations = screenInk({root,stage,img,wrap,state,markBtn,dismiss,view,monSel});
 		const assistant = conversationPanel({ root, dock, chatBtn, dismiss, viewerChat, canChoose, canApprove, canVoice, panelUrl, screenBounds, img, view });
 		function resize() { frame.constrain(); assistant.constrain(); }
 		window.addEventListener('resize', resize);

@@ -7,6 +7,7 @@
     oval: 'M2 12a10 8 0 1 0 20 0 10 8 0 1 0-20 0',
     text: 'M4 8V4h16v4M12 4v16M8 20h8',
     erase: 'M3 14 14 3l7 7-10 11H9z M7 10l7 7M10 21h11',
+    clear: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
     crop: 'M6 2v16h16M2 6h16v16',
     resize: 'M3 4h18v16H3z M7 16 17 8M7 11v5h5M12 8h5v5',
     cut: 'M3 5h12v3M3 5v14h5M12 21l-3-3L19 8l4 4-9 9zM13 14l4 4',
@@ -31,8 +32,10 @@
     header,footer,section{flex:none;padding:5px 8px;background:var(--bar)}
     header{border-bottom:1px solid var(--rule)}footer,section{border-top:1px solid var(--rule)}
     header span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:500;margin:0 8px 0 3px;max-width:36%}
-    nav,section{flex-wrap:wrap;justify-content:center;overscroll-behavior:contain}
-    nav{flex:1;gap:2px}nav button:nth-child(7){margin-left:7px}
+    section{flex-wrap:wrap;justify-content:center;overscroll-behavior:contain}
+    footer{flex-wrap:nowrap}
+    nav{flex:1 1 0;gap:2px;justify-content:safe center;overflow-x:auto;overscroll-behavior:contain;scrollbar-width:none}
+    nav button:nth-child(7){margin-inline-start:6px}
     button,input{flex:none;font:inherit;color:inherit;border:0;border-radius:4px;min-height:26px;background:transparent;padding:4px 6px}
     button{display:grid;place-items:center;cursor:pointer;white-space:nowrap}button:not(:disabled):hover{background:var(--over)}button:disabled{opacity:.38;cursor:default}
     button[aria-pressed=true]{background:var(--vscode-inputOption-activeBackground,#0078d435);color:var(--vscode-inputOption-activeForeground,inherit);box-shadow:inset 0 0 0 1px var(--vscode-inputOption-activeBorder,var(--ring))}
@@ -55,7 +58,12 @@
     .palette:before{content:'';width:14px;height:14px;background:var(--ink);border:1px solid #8889;border-radius:50%}
     .primary{margin-left:6px;padding:4px 15px;color:var(--vscode-button-foreground,#fff);background:var(--vscode-button-background,#0078d4)}.primary:not(:disabled):hover{background:var(--vscode-button-hoverBackground,#106ebe)}
     output{flex:1;min-width:0;color:var(--vscode-descriptionForeground,var(--muted,inherit));font-size:11px;overflow-wrap:anywhere;max-height:3.5em;overflow:auto;font-variant-numeric:tabular-nums}output.error{color:var(--vscode-errorForeground,#f48771)}
-    @container ink (max-width:570px){header,footer{gap:1px;padding:4px}header span{display:none}button{padding:4px 5px}footer{flex-wrap:wrap}nav{flex:1 0 100%;order:-1;flex-wrap:wrap;gap:1px}.primary{margin-left:auto}section{gap:1px;flex-wrap:wrap;padding:3px}input[type=range]{width:60px}}
+    @container ink (max-width:570px){
+      header,footer{gap:1px;padding:5px 6px}header span{display:none}button{padding:4px 5px}
+      nav{gap:1px}nav button:nth-child(7){margin:0}
+      footer .primary{margin-inline-start:3px;padding-inline:9px}
+      section{gap:1px;padding:3px}input[type=range]{width:60px}
+    }
     @media(pointer:coarse){button{min-height:32px;padding-inline:7px}.dot{min-height:20px;width:20px}}
     :host(.in-place),.placed{background:transparent;position:relative;overflow:hidden;cursor:default}
     .placed article{position:absolute;overflow:hidden;outline:1px solid var(--ring);background:var(--paper)}
@@ -66,8 +74,10 @@
     header.panel-title.dragging{cursor:grabbing}
     header.panel-title:before{content:'';flex:none;width:9px;height:15px;margin-inline:3px 6px;opacity:.65;background:radial-gradient(circle,currentColor 1px,transparent 1.2px) 0 0/4.5px 5px}
     .ribbon{position:absolute;width:min(510px,calc(100% - 8px));max-height:calc(100% - 8px);overflow:auto;scrollbar-width:none;border:1px solid var(--rule);border-radius:5px;background:var(--bar);box-shadow:0 3px 14px #0005;cursor:default}
-    .ribbon footer{border:0;flex-wrap:wrap;gap:2px;padding:4px}
-    .ribbon nav{flex:1 1 auto;gap:1px}.ribbon button:not(.primary){padding-inline:5px}
+    .ribbon footer{border:0;gap:2px;padding:4px}
+    .ribbon nav{gap:1px}.ribbon button:not(.primary){padding-inline:5px}
+    footer nav button{flex:0 1 28px;min-width:20px;padding-inline:2px}
+    @container ink (max-width:385px){footer>button:not(.primary){padding-inline:3px}footer .primary{padding-inline:7px}}
     .ribbon output:not(.error){display:none}.ribbon output.error{display:block;padding:5px 9px}
     .ribbon .primary{margin-left:auto}.ribbon input[type=text]{min-width:100px}
   `;
@@ -123,7 +133,7 @@
     make(doc, 'style', root, css);
     const main = make(doc, 'main', root), header = make(doc, 'header', main);
     if (bindTitle) { header.className = 'panel-title'; header.title = '拖动移动窗口'; }
-    const releaseTitle = bindTitle?.(header);
+    const releaseTitle = bindTitle?.(header, dlg);
     const article = make(doc, 'article', main), figure = make(doc, 'figure', article);
     const base = make(doc, 'canvas', figure), ink = make(doc, 'canvas', figure);
     const colors = make(doc, 'section', main), extra = make(doc, 'section', main);
@@ -189,10 +199,20 @@
     const cancel = button(header, '取消 (Esc)', () => { if (!saving) close(); }, 'close');
     const nav = make(doc, 'nav', footer);
     nav.setAttribute('aria-label','标注工具');
+    // At very narrow widths only the tool strip scrolls, never the actions.
+    nav.addEventListener('wheel', e => {
+      if (!e.deltaY || e.deltaX || nav.scrollWidth <= nav.clientWidth) return;
+      e.preventDefault(); nav.scrollLeft += e.deltaY;
+    }, {passive:false});
     for (const [id, label] of Object.entries({pen:'画笔',arrow:'箭头',rect:'矩形',oval:'椭圆',text:'文字批注',erase:'橡皮擦（只擦标注）',crop:'裁剪'})) {
       if (liveLayer && id === 'crop') continue;
       tools.set(id, button(nav, label, () => select(id), id));
     }
+    const clearBtn = button(footer, source ? '清空标注' : '清空画布', () => {
+      if (!ready || saving || active || pan || clearBtn.disabled) return;
+      record({tool:'clear'});
+    }, 'clear');
+    clearBtn.disabled = true;
     const palette = button(footer,'颜色与粗细',() => {
       colors.hidden = !colors.hidden;
       palette.setAttribute('aria-expanded',String(!colors.hidden));
@@ -338,17 +358,28 @@
       }
       c.restore();
     }
-    function resetInk() {
+    // Clear is an undoable boundary in the stroke history, not a destructive
+    // reset of the photo, its crop or the viewer's last committed layer.
+    function replayInk() {
       ctx.clearRect(0,0,view.w,view.h);
-      if (liveLayer?.width) ctx.drawImage(liveLayer,0,0,view.w,view.h);
+      let first = history.length;
+      while (first && history[first - 1].tool !== 'clear') first--;
+      let marked = first === 0 && !!liveLayer?.width;
+      if (marked) ctx.drawImage(liveLayer,0,0,view.w,view.h);
+      for (let i = first; i < history.length; i++) {
+        const op = history[i];
+        if (op.tool === 'crop' || op.tool === 'key' || op.tool === 'cut') continue;
+        if (op.tool !== 'erase') marked = true;
+        paint(op);
+      }
+      return marked;
     }
     // Operations use original pixel coordinates. Crop is a viewport, not a lossy rewrite.
     function replay(resetSize, preview = false) {
       // Shape previews change the annotation layer only. A background color
       // removal can cost millions of pixel visits, so do not run it per move.
       if (preview) {
-        resetInk();
-        for (const op of history) if (op.tool !== 'key' && op.tool !== 'cut') paint(op);
+        replayInk();
         if (active) paint(active);
         return;
       }
@@ -360,11 +391,11 @@
       }
       fit();
       bg.clearRect(0,0,view.w,view.h); bg.drawImage(original,-view.x,-view.y);
-      resetInk();
-      for (const op of history) paint(op);
+      for (const op of history) if (op.tool === 'key' || op.tool === 'cut') paint(op);
+      clearBtn.disabled = !replayInk();
       if (active) paint(active);
       undoBtn.disabled = !history.length; redoBtn.disabled = !redo.length;
-      save.disabled = !source && !history.some(op => !['crop','erase'].includes(op.tool));
+      save.disabled = !source && clearBtn.disabled;
       hint();
     }
     function point(e) {
@@ -431,6 +462,7 @@
       // Screen annotations belong to the viewer, not to the attachment encoder.
       // Store strokes only. The remote frame continues to change underneath.
       if (liveLayer && mode === 'commit') {
+        if (clearBtn.disabled) { liveLayer.width = liveLayer.height = 0; close(); return; }
         liveLayer.width = ink.width; liveLayer.height = ink.height;
         liveLayer.getContext('2d').drawImage(ink,0,0); close(); return;
       }

@@ -730,7 +730,19 @@ svg {
 .send.stop:hover { border-color: var(--err); color: var(--err); }
 
 /* ---- 缩放角标与文件拖入蒙层 ---- */
+/* Hit targets stay inside the visible surface, not in the window shadow. */
+#title, .ocfb-edge { touch-action: none; }
+.ocfb-edge { position: absolute; z-index: 20; -webkit-app-region: no-drag; }
+.ocfb-edge.n, .ocfb-edge.s { left: 12px; right: 12px; height: 5px; cursor: ns-resize; }
+.ocfb-edge.e, .ocfb-edge.w { top: 12px; bottom: 12px; width: 5px; cursor: ew-resize; }
+.ocfb-edge.nw, .ocfb-edge.se, .ocfb-edge.ne, .ocfb-edge.sw { width: 12px; height: 12px; cursor: nwse-resize; }
+.ocfb-edge.ne, .ocfb-edge.sw { cursor: nesw-resize; }
+.ocfb-edge.n, .ocfb-edge.nw, .ocfb-edge.ne { top: 0; }
+.ocfb-edge.s, .ocfb-edge.sw, .ocfb-edge.se { bottom: 0; }
+.ocfb-edge.w, .ocfb-edge.nw, .ocfb-edge.sw { left: 0; }
+.ocfb-edge.e, .ocfb-edge.ne, .ocfb-edge.se { right: 0; }
 #grip {
+  pointer-events: none;
   position: absolute;
   width: 13px;
   height: 13px;
