@@ -5,14 +5,19 @@ window.mountBlueprint = function (api) {
   const { $, el, svg, icon, call, toast, openFile, copy, dur, showCanvas, selectTab, zoomControls, taskProgress, markdown, pickHistory } = api;
   const ui = id => $('bp-' + id);
   const canvas = ui('canvas'), scene = ui('scene'), cards = ui('cards'), links = ui('links');
-  const status = { ready: '待执行', running: '执行中', stopping: '暂停中', done: '已完成', paused: '已暂停', error: '失败', wait: '等待依赖', ask: '待处理' };
-  const roles = { think: 'comment', plan: 'list-tree', expert: 'tools', integrate: 'type-hierarchy', direct: 'play' };
+  const status = { ready: '待执行', running: '执行中', stopping: '暂停中', done: '已完成', paused: '已暂停', error: '失败', wait: '等待依赖', ask: '待处理', skipped: '已跳过' };
   const followChat = { key: 'follow', label: '跟随 Chat', description: '创建时使用 Chat 最近一次请求的模型' };
   let state, project, selected, mode = 'plan', tab = 'chat', creating = false, sending = false;
   let graphKey, fitFrame, drag, modalAction, lastRequest, lastLog, modelRef, picking = false;
   const layout = new Map(), drafts = new Map();
   const camera = { x: 0, y: 0, z: 1, manual: false };
-  const W = 224, H = 112;
+  // Match the collaboration canvas: 28px title, 22px grid and first socket at 43px.
+  const W = 224, H = 146, GRID = 22, TITLE = 28;
+  const selection = new Set(), collapsed = new Set(), undo = [], redo = [];
+  const groupLayer = el('div', 'bp-groups'); scene.prepend(groupLayer);
+  let groups = [], clip, cursor;
+  const popup = ui('context'), marquee = ui('marquee'), mini = ui('mini');
+  let edge, spaceDown = false, lastClick, miniView, renameInput;
   scene.style.setProperty('--node-width', `${W}px`);
   scene.style.setProperty('--node-height', `${H}px`);
   const nodes = () => project?.nodes || [];
@@ -20,9 +25,9 @@ window.mountBlueprint = function (api) {
   const busy = n => ['running', 'stopping'].includes(n.state);
   const running = () => nodes().some(busy);
   const pending = n => state.pending.find(q => q.channel === n.id);
-  const ready = n => n.deps.every(id => find(id)?.state === 'done');
+  const ready = n => n.deps.every(id => find(id)?.skipped ? ready(find(id)) : find(id)?.state === 'done');
   const readOnly = n => state.permission === 'readonly' || project.readOnly || n.readOnly;
-  const visual = n => pending(n) ? 'ask' : n.state === 'ready' && !ready(n) ? 'wait' : n.state;
+  const visual = n => n.skipped ? 'skipped' : pending(n) ? 'ask' : n.state === 'ready' && !ready(n) ? 'wait' : n.state;
   const button = (label, fn, cls = 'wk-btn') => { const b = el('button', cls, label); b.type = 'button'; b.onclick = fn; return b; };
   const set = (id, value) => { if (ui(id).textContent !== value) ui(id).textContent = value; };
   const pressed = (b, yes) => b.setAttribute('aria-pressed', String(yes));
@@ -31,11 +36,10 @@ window.mountBlueprint = function (api) {
     if (!e.isComposing && (e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); e.target.form?.requestSubmit(); }
   };
   const menu = ui('menu'), goalBox = ui('goal'), uploads = [];
-  let options, directory, personaId, language = '', manualRead = false;
+  let options, directory, personaId, manualRead = false;
   let recording = false, dictating = false, loadingFiles = false, menuButton, voiceGeneration = 0;
   const locked = () => directory?.readOnly || manualRead;
   const personaName = id => options?.personas.library.find(p => p.id === id)?.name;
-  const languageName = id => options?.languages.find(([code]) => code === id)?.[1];
   function updateCreate() {
     const busy = sending || picking || loadingFiles;
     ui('begin').disabled = !state || !directory || running() || busy || recording || dictating || !goalBox.value.trim();
@@ -62,8 +66,6 @@ window.mountBlueprint = function (api) {
     ui('permission').title = locked() ? '只读：不写入、不运行命令' : '写入和命令需确认';
     set('persona-name', personaName(personaId) || '人设');
     ui('persona').title = `人设：${personaName(personaId) || '无'}`;
-    set('language-name', language ? languageName(language) : '语言');
-    ui('language').title = `回复语言：${languageName(language) || '自动'}`;
     updateCreate();
   }
   async function loadSettings() {
@@ -116,9 +118,6 @@ window.mountBlueprint = function (api) {
   ]);
   ui('persona').onclick = () => choose(ui('persona'), '选择人设', [{ id: '', name: '无人设' }, ...options.personas.library].map(p => ({
     label: p.name, selected: p.id === personaId, description: p.id && p.id === options.personas.defaultId ? 'Chat 默认' : '', run: () => { personaId = p.id; }
-  })));
-  ui('language').onclick = () => choose(ui('language'), '回复语言', options.languages.map(([id, label]) => ({
-    label, selected: id === language, description: id ? '' : '跟随提问语言', run: () => { language = id; }
   })));
 
   function drawAttachments() {
@@ -209,22 +208,31 @@ window.mountBlueprint = function (api) {
     ui('model').setAttribute('aria-label', `蓝图模型：${label}`);
   }
   chooseModel(null);
-  ui('model').onclick = async () => {
+  async function pickModel(anchor, current, title, fallback, apply) {
     if (picking || sending) return;
-    picking = true; ui('model').setAttribute('aria-expanded', 'true'); updateCreate();
+    picking = true; anchor.setAttribute('aria-expanded', 'true'); updateCreate();
     try {
       // The workbench maps these viewport fractions to the active webview.
-      const { left, right, top, bottom } = ui('model').getBoundingClientRect();
+      const { left, right, top, bottom } = anchor.getBoundingClientRect();
       const ref = await call('pickModel', {
         webviewAnchor: { left: left / innerWidth, right: right / innerWidth, top: top / innerHeight, bottom: bottom / innerHeight },
-        current: modelRef || undefined, title: '蓝图模型', extras: [followChat],
-        extraSelected: modelRef ? undefined : followChat.key
+        current: current || undefined, title, extras: [fallback], extraSelected: current ? undefined : fallback.key
       });
-      if (ref?.extra === followChat.key) chooseModel(null);
-      else if (ref?.vendor && ref.id) chooseModel(ref);
+      if (ref?.extra === fallback.key) await apply(null);
+      else if (ref?.vendor && ref.id) await apply(ref);
     } catch (err) { toast(err.message, true); }
-    finally { picking = false; ui('model').setAttribute('aria-expanded', 'false'); updateCreate(); }
-  };
+    finally { picking = false; anchor.setAttribute('aria-expanded', 'false'); updateCreate(); }
+  }
+  ui('model').onclick = () => pickModel(ui('model'), modelRef, '蓝图模型', followChat, chooseModel);
+  function pickNodeModel(id, anchor) {
+    const owner = project.id, n = find(id);
+    if (!n || running() || n.state === 'done') return;
+    const fallback = { key: 'blueprint', label: '跟随蓝图', description: project.model.name || project.model.id };
+    return pickModel(anchor, n.model, '节点模型', fallback, ref => {
+      if (owner !== project?.id || !find(id) || !anchor.isConnected || ui('app').hidden || creating) return;
+      return send('model', { nodeId: id, model: ref && { vendor: ref.vendor, id: ref.id } });
+    });
+  }
   ui('model').onkeydown = e => { if (e.key === 'Delete' && !picking) chooseModel(null); };
   const modes = ui('modes').querySelectorAll('button');
   for (const b of modes) b.onclick = () => {
@@ -241,13 +249,13 @@ window.mountBlueprint = function (api) {
     const model = modelRef && { vendor: modelRef.vendor, id: modelRef.id };
     const goal = ui('goal').value;
     const attachments = uploads.map(({ name, base64 }) => ({ name, base64 }));
-    if (await send('create', { goal, model, mode, root: directory.root, readOnly: locked(), personaId, language, attachments })) {
+    if (await send('create', { goal, model, mode, root: directory.root, readOnly: locked(), personaId, attachments })) {
       uploads.length = 0; drawAttachments();
       if (ui('goal').value === goal) ui('goal').value = '';
       updateCreate();
     }
   };
-  ui('new').onclick = () => { creating = true; showCanvas(); void refresh(); ui('goal').focus(); };
+  ui('new').onclick = () => { clearGesture(); creating = true; showCanvas(); void refresh(); ui('goal').focus(); };
   ui('back').onclick = () => { creating = false; show(); };
   ui('recent').onclick = async () => {
     if (running() || sending || !project) return;
@@ -265,104 +273,593 @@ window.mountBlueprint = function (api) {
   };
   ui('detail').onkeydown = e => { if (e.key === 'Escape' && !e.isComposing && !e.defaultPrevented) ui('close').click(); };
 
-  // Layout follows dependency depth, not chronological completion order. Task
-  // streams update the existing cards and never recenter a manually panned view.
-  function arrange() {
-    layout.clear(); cards.replaceChildren(); links.replaceChildren();
-    const levels = [];
+  // The drawer and canvas selection are independent. Selecting or moving a
+  // node should not resize the viewport or discard an unfinished answer.
+  const editable = n => n?.kind === 'expert' && n.state !== 'done' && !running();
+  const modelOf = n => n.model || project.model;
+  const height = id => collapsed.has(id) ? TITLE : H;
+  const socketY = id => layout.get(id).y + (collapsed.has(id) ? TITLE / 2 : 43);
+  const palette = ['#4f8cff','#22b8a6','#d9902a','#e0607e','#9b7bf2','#4cbb5e','#e07a3c','#3fa7d6'];
+  function action(name, label, run, cls = 'bp-action') {
+    const b = button('', run, cls); b.title = label; b.setAttribute('aria-label', label);
+    b.append(icon(name)); return b;
+  }
+  function makeCard(id) {
+    const card = el('div', 'bp-card'); card.tabIndex = 0; card.dataset.id = id;
+    card.setAttribute('role', 'group');
+    const head = el('div', 'bp-head'), avatar = el('span', 'bp-avatar'), name = el('b', 'wk-ellipsis wk-flex1'), tag = el('span', 'bp-state');
+    let hash = 0; for (const c of id) hash = (hash * 31 + c.charCodeAt(0)) >>> 0;
+    avatar.style.backgroundColor = palette[hash % palette.length];
+    const more = action('chevron-down', '节点操作', e => nodeMenu(id, e.currentTarget));
+    head.append(el('i', 'bp-dot'), avatar, name, tag, more);
+    const slots = el('div', 'bp-slots');
+    const input = button('前置', e => parents(id, e.currentTarget), 'bp-port in'); input.dataset.side = 'in';
+    const output = button('后续', () => addNode(id), 'bp-port out'); output.dataset.side = 'out';
+    input.title = '单击管理前置依赖；拖动已有连线改接，拖到空白断开'; output.title = '拖到工作节点建立依赖，支持多选；单击添加下游';
+    slots.append(input, output);
+    const desc = button('', () => editNode(id), 'bp-field'), model = button('', e => pickNodeModel(id, e.currentTarget), 'bp-field');
+    const taskText = el('span', 'wk-ellipsis'), modelText = el('span', 'wk-ellipsis');
+    desc.append(el('span', '', '任务'), taskText, icon('edit'));
+    model.append(el('span', '', '模型'), modelText, icon('chevron-down'));
+    const foot = el('div', 'bp-foot'), meta = el('span', 'wk-ellipsis wk-flex1');
+    foot.append(meta, action('go-to-file', '查看文件', () => inspect(id, 'files')), action('comment', '节点对话', () => inspect(id)));
+    card.append(head, slots, desc, model, foot); cards.append(card);
+    return { card, name, avatar, tag, desc, taskText, model, modelText, meta, input, output };
+  }
+  function paintCards() {
     for (const n of nodes()) {
-      const depth = Math.max(0, ...n.deps.map(id => (layout.get(id)?.depth || 0) + 1));
-      (levels[depth] ||= []).push(n);
-      layout.set(n.id, { depth });
+      const p = layout.get(n.id), s = visual(n), model = modelOf(n);
+      p.card.dataset.state = s; p.card.classList.toggle('folded', collapsed.has(n.id));
+      p.card.classList.toggle('chosen', selection.has(n.id));
+      p.card.setAttribute('aria-label', `${n.name}，${status[s]}，${n.task}`);
+      p.card.title = `${n.name} · ${status[s]}\n${n.task}\n双击编辑 · 右键更多操作`;
+      p.name.textContent = n.name; p.avatar.textContent = [...n.name][0]; p.tag.textContent = status[s];
+      p.taskText.textContent = fmt(n.error || n.task); p.desc.title = n.error || n.task;
+      p.modelText.textContent = model.name || model.id; p.model.title = (n.model ? '节点模型：' : '跟随蓝图：') + p.modelText.textContent;
+      p.model.disabled = running() || n.state === 'done';
+      p.meta.textContent = [readOnly(n) ? '只读' : '写入需确认', n.files.length && `${n.files.length} 个文件`, busy(n) ? n.tools.at(-1)?.name : n.elapsed && dur(n.elapsed)].filter(Boolean).join(' · ');
+      p.input.hidden = n === nodes()[0]; p.output.hidden = n.kind === 'integrate';
+      p.input.disabled = !editable(n); p.output.disabled = running() || (n.kind === 'plan' && n.state !== 'done');
+      p.input.classList.toggle('linked', !!n.deps.length);
+      p.output.classList.toggle('linked', nodes().some(x => x.deps.includes(n.id)));
     }
-    const rows = Math.max(1, ...levels.map(group => group.length));
-    levels.forEach((group, col) => group.forEach((n, row) => {
-      const card = button('', e => { if (!e.detail) inspect(n.id); }, 'bp-card');
-      card.dataset.id = n.id;
-      const head = el('span', 'wk-row'), name = el('b', 'wk-ellipsis wk-flex1'), tag = el('span', 'wk-badge');
-      const desc = el('span', 'bp-desc'), meta = el('span', 'wk-ellipsis wk-muted wk-xs');
-      head.append(icon(roles[n.kind]), name, tag); card.append(head, desc, meta); cards.append(card);
-      Object.assign(layout.get(n.id), { x: col * (W + 64), y: (row + (rows - group.length) / 2) * (H + 20), card, name, tag, desc, meta });
-    }));
-    camera.manual = false; drawLinks(); fitSoon();
+    selectionBar();
+  }
+  function snapshot() {
+    return { camera: { ...camera }, folded: [...collapsed], groups, pos: Object.fromEntries([...layout].map(([id, p]) => [id, { x: p.x, y: p.y }])) };
+  }
+  function remember() {
+    if (!project || !layout.size) return;
+    api.canvasViews[project.id] = snapshot();
+    for (const id of Object.keys(api.canvasViews)) if (!state.recent.some(r => r.id === id)) delete api.canvasViews[id];
+    api.persist();
+  }
+  function record(before) {
+    undo.push(before); if (undo.length > 40) undo.shift(); redo.length = 0; remember();
+  }
+  async function restore(from, to) {
+    if (!from.length || sending || drag) return;
+    const view = from.at(-1), inverse = snapshot();
+    if (view.deps) {
+      const ids = Object.keys(view.deps);
+      inverse.deps = depsOf(ids);
+      if (!await send('dependencies', { ids, deps: view.deps }) || from.at(-1) !== view) return;
+    }
+    to.push(inverse); from.pop(); cancelAnimationFrame(fitFrame);
+    groups = view.groups;
+    collapsed.clear(); view.folded.forEach(id => collapsed.add(id)); Object.assign(camera, view.camera);
+    for (const [id, p] of layout) Object.assign(p, view.pos[id]);
+    paintCards(); drawLinks(); transform(); remember();
+  }
+  function fold(ids) {
+    const before = snapshot(), open = ids.every(id => collapsed.has(id));
+    for (const id of ids) open ? collapsed.delete(id) : collapsed.add(id);
+    paintCards(); drawLinks(); record(before);
+  }
+  function autoLayout() {
+    const columns = [];
+    for (const n of nodes()) {
+      const p = layout.get(n.id); (columns[p.depth] ||= []).push(n.id);
+    }
+    const sizes = columns.map(ids => ids.reduce((sum, id) => sum + height(id) + 36, -36));
+    columns.forEach((ids, col) => {
+      let y = (Math.max(...sizes) - sizes[col]) / 2;
+      for (const id of ids) { Object.assign(layout.get(id), { x: col * (W + 120), y }); y += height(id) + 36; }
+    });
+  }
+  function arrange(switched) {
+    const saved = switched ? api.canvasViews[project.id] : snapshot();
+    const keep = saved && Object.keys(saved.pos).length > 1;
+    // Reordering dependencies does not invalidate positions or wire history.
+    if (switched || layout.size !== nodes().length || nodes().some(n => !layout.has(n.id))) undo.length = redo.length = 0;
+    groups = (saved?.groups || []).map(ids => ids.filter(id => find(id))).filter(ids => ids.length > 1);
+    collapsed.clear(); selection.clear(); edge = null; lastClick = null;
+    cancelAnimationFrame(fitFrame); popup.hidePopover(); layout.clear(); cards.replaceChildren(); links.replaceChildren();
+    for (const n of nodes()) {
+      if (saved?.folded.includes(n.id)) collapsed.add(n.id);
+      const depth = Math.max(0, ...n.deps.map(id => (layout.get(id)?.depth || 0) + 1));
+      layout.set(n.id, { depth, ...makeCard(n.id) });
+    }
+    autoLayout();
+    if (keep || (switched && saved && nodes().length === 1)) {
+      Object.assign(camera, saved.camera);
+      const placed = [];
+      for (const [id, p] of layout) if (saved.pos[id]) { Object.assign(p, saved.pos[id]); placed.push(p); }
+      for (const [id, p] of layout) if (!saved.pos[id]) {
+        while (placed.some(q => Math.abs(q.x - p.x) < W + 12 && Math.abs(q.y - p.y) < H + 12)) p.y += H + 36;
+        placed.push(p);
+      }
+    } else camera.manual = false;
+    transform(); if (!camera.manual) fitSoon();
+  }
+  function curve(x, y, endX, endY) {
+    const bend = Math.max(36, Math.min(220, Math.hypot(endX - x, endY - y) * .5));
+    return `M${x} ${y}C${x + bend} ${y} ${endX - bend} ${endY} ${endX} ${endY}`;
+  }
+  function groupSelection(ids) {
+    if (ids.length < 2) return;
+    const before = snapshot();
+    groups = groups.map(g => g.filter(id => !ids.includes(id))).filter(g => g.length > 1);
+    groups.push(ids); drawGroups(); record(before);
+  }
+  function drawGroups() {
+    while (groupLayer.childElementCount > groups.length) groupLayer.lastElementChild.remove();
+    groups.forEach((ids, i) => {
+      let box = groupLayer.children[i];
+      if (!box) {
+        box = el('div', 'bp-group'); box.dataset.group = String(i);
+        box.append(el('span', '', `分组 ${i + 1}`)); groupLayer.append(box);
+      }
+      const x = Math.min(...ids.map(id => layout.get(id).x)) - 16, y = Math.min(...ids.map(id => layout.get(id).y)) - 32;
+      const right = Math.max(...ids.map(id => layout.get(id).x + W)) + 16;
+      const bottom = Math.max(...ids.map(id => layout.get(id).y + height(id))) + 12;
+      Object.assign(box.style, { left: x + 'px', top: y + 'px', width: right - x + 'px', height: bottom - y + 'px' });
+    });
   }
   function drawLinks() {
+    drawGroups();
     const tree = document.createDocumentFragment();
     for (const n of nodes()) {
       const b = layout.get(n.id); if (!b) continue;
       b.card.style.transform = `translate(${b.x}px, ${b.y}px)`;
       for (const dep of n.deps) {
         const a = layout.get(dep); if (!a) continue;
-        const x = a.x + W, y = a.y + H / 2, end = b.y + H / 2, bend = Math.max(44, (b.x - x) * .48);
-        const cls = busy(n) ? 'live' : n.id === selected || dep === selected ? 'focus' : find(dep)?.state === 'done' ? 'passed' : '';
-        const group = svg('g', { class: cls });
-        let d = `M${x} ${y}C${x + bend} ${y} ${b.x - bend} ${end} ${b.x} ${end}`;
-        if (b.depth > a.depth + 1) {
+        if (drag?.moved && drag.lift === dep && drag.id === n.id) continue;
+        const x = a.x + W, y = socketY(dep), end = socketY(n.id);
+        const active = edge?.from === dep && edge.to === n.id;
+        const cls = active ? 'chosen' : busy(n) ? 'live' : selection.has(n.id) || selection.has(dep) ? 'focus' : find(dep)?.state === 'done' ? 'passed' : '';
+        const group = svg('g', { class: cls, 'data-from': dep, 'data-to': n.id });
+        let d = curve(x, y, b.x, end);
+        if (b.depth > a.depth + 1 || b.x <= x) {
           const lane = Math.max(...[...layout.values()].map(p => p.y)) + H + 18 + a.depth * 7;
           d = `M${x} ${y} Q${x + 30} ${y} ${x + 30} ${y + 28} V${lane - 18} Q${x + 30} ${lane} ${x + 48} ${lane} H${b.x - 46} Q${b.x - 28} ${lane} ${b.x - 28} ${lane - 18} V${end + 28} Q${b.x - 28} ${end} ${b.x} ${end}`;
         }
-        group.append(svg('path', { d }), svg('circle', { cx: x, cy: y, r: 3 }), svg('path', { d: `M${b.x - 8} ${end - 4}l6 4-6 4` })); tree.append(group);
+        const hit = svg('path', { d, class: 'bp-hit' });
+        const title = svg('title'); title.textContent = `${find(dep).name} → ${n.name}`; hit.append(title);
+        group.append(svg('path', { d }), hit, svg('path', { d: `M${b.x - 13} ${end - 4}l6 4-6 4` })); tree.append(group);
       }
     }
-    links.replaceChildren(tree);
-  }
-  function paintCards() {
-    for (const n of nodes()) {
-      const { card, name, tag, desc, meta } = layout.get(n.id), s = visual(n);
-      card.dataset.state = s; pressed(card, n.id === selected); card.title = n.task;
-      name.textContent = n.name; tag.textContent = status[s]; desc.textContent = fmt(n.error || n.task);
-      const info = [readOnly(n) ? '只读' : '写入需确认', n.files.length && `${n.files.length} 个文件`,
-        busy(n) ? n.tools.at(-1)?.name : n.elapsed && dur(n.elapsed)].filter(Boolean);
-      meta.textContent = info.join('   ·   ');
-    }
+    for (const d of drag?.paths || []) tree.append(svg('path', { d, class: 'bp-wire' }));
+    links.replaceChildren(tree); drawMini();
   }
   function transform() {
     const { x, y, z } = camera;
     scene.style.transform = `translate(${x}px,${y}px) scale(${z})`;
-    updateScale(z);
+    canvas.style.backgroundSize = `${GRID * z}px ${GRID * z}px`;
+    canvas.style.backgroundPosition = `${x - GRID * z / 2}px ${y - GRID * z / 2}px`;
+    updateScale(z); drawMini();
   }
   function fit() {
     const all = [...layout.values()]; if (!all.length || !canvas.clientWidth) return;
-    const left = Math.min(...all.map(p => p.x)), top = Math.min(...all.map(p => p.y));
-    const w = Math.max(...all.map(p => p.x)) + W - left, h = Math.max(...all.map(p => p.y)) + H - top + 38;
+    const left = Math.min(...all.map(p => p.x)), top = Math.min(...all.map(p => p.y)) - (groups.length ? 32 : 0);
+    const w = Math.max(...all.map(p => p.x)) + W - left, h = Math.max(...[...layout].map(([id, p]) => p.y + height(id))) - top + 38;
     const cw = canvas.clientWidth, ch = canvas.clientHeight - 48;
-    const z = Math.max(.15, Math.min(1, (cw - 32) / w, (ch - 24) / h));
-    Object.assign(camera, { z, x: (cw - w * z) / 2 - left * z, y: (ch - h * z) / 2 - top * z, manual: false }); transform();
+    const z = Math.max(.1, Math.min(1, (cw - 64) / w, (ch - 32) / h));
+    Object.assign(camera, { z, x: (cw - w * z) / 2 - left * z, y: (ch - h * z) / 2 - top * z, manual: false }); transform(); remember();
   }
   function fitSoon() { cancelAnimationFrame(fitFrame); fitFrame = requestAnimationFrame(fit); }
   function zoom(value, x = canvas.clientWidth / 2, y = canvas.clientHeight / 2) {
-    const z = Math.min(2.2, Math.max(.15, value)), factor = z / camera.z;
-    camera.x = x - (x - camera.x) * factor; camera.y = y - (y - camera.y) * factor; camera.z = z; camera.manual = true; transform();
+    cancelAnimationFrame(fitFrame);
+    const z = Math.min(3, Math.max(.1, value)), factor = z / camera.z;
+    camera.x = x - (x - camera.x) * factor; camera.y = y - (y - camera.y) * factor; camera.z = z; camera.manual = true; transform(); remember();
   }
   const updateScale = zoomControls(ui('zoom'), () => camera.z, zoom, fit);
-  ui('arrange').onclick = () => { arrange(); paintCards(); };
+  ui('arrange').onclick = () => { const before = snapshot(); autoLayout(); drawLinks(); fit(); record(before); };
+  function drawMini() {
+    const list = [...layout.values()]; mini.hidden = list.length < 2;
+    if (mini.hidden || !canvas.clientWidth) return;
+    const x0 = Math.min(...list.map(p => p.x)), y0 = Math.min(...list.map(p => p.y));
+    const w = Math.max(...list.map(p => p.x)) + W - x0, h = Math.max(...list.map(p => p.y)) + H - y0;
+    const k = Math.min(152 / w, 88 / h), x = 84 - (x0 + w / 2) * k, y = 52 - (y0 + h / 2) * k;
+    miniView = { k, x, y };
+    const tree = document.createDocumentFragment();
+    for (const [id, p] of layout) {
+      const r = svg('rect', { x: x + p.x * k, y: y + p.y * k, width: W * k, height: height(id) * k, rx: 2, class: 'n' });
+      r.style.fill = selection.has(id) ? 'var(--wk-focus)' : 'var(--wk-muted)'; tree.append(r);
+    }
+    tree.append(svg('rect', { x: x - camera.x / camera.z * k, y: y - camera.y / camera.z * k, width: canvas.clientWidth / camera.z * k, height: canvas.clientHeight / camera.z * k, class: 'vw' }));
+    mini.firstElementChild.replaceChildren(tree);
+  }
+  function miniGo(e) {
+    if (!miniView) return;
+    const r = mini.firstElementChild.getBoundingClientRect(), { k, x, y } = miniView;
+    camera.x = canvas.clientWidth / 2 - ((e.clientX - r.left) * 168 / r.width - x) / k * camera.z;
+    camera.y = canvas.clientHeight / 2 - ((e.clientY - r.top) * 104 / r.height - y) / k * camera.z;
+    camera.manual = true; transform(); remember();
+  }
+  mini.onpointerdown = e => { if (!e.button) { mini.setPointerCapture(e.pointerId); miniGo(e); } };
+  mini.onpointermove = e => { if (mini.hasPointerCapture(e.pointerId)) miniGo(e); };
+  const worldPoint = e => {
+    const r = canvas.getBoundingClientRect();
+    return { x: (e.clientX - r.left - camera.x) / camera.z, y: (e.clientY - r.top - camera.y) / camera.z };
+  };
+  function select(ids, wire = null) {
+    selection.clear(); for (const id of ids) if (find(id)) selection.add(id);
+    edge = wire; paintCards(); drawLinks();
+  }
+  function rename(id) {
+    const n = find(id); if (!n || running() || sending) return;
+    const input = el('input', 'wk-input'); input.value = n.name; input.maxLength = 36;
+    input.setAttribute('aria-label', '节点名称'); renameInput = input;
+    const finish = save => {
+      if (renameInput !== input) return;
+      renameInput = null; input.remove(); const name = input.value.trim();
+      if (save && name && name !== n.name) void send('rename', { nodeId: id, name });
+    };
+    input.onblur = () => finish(true);
+    input.onkeydown = e => {
+      e.stopPropagation(); if (e.isComposing || !['Escape', 'Enter'].includes(e.key)) return;
+      e.preventDefault(); finish(e.key === 'Enter'); canvas.focus({ preventScroll: true });
+    };
+    layout.get(id).name.parentElement.append(input); input.focus({ preventScroll: true }); input.select();
+  }
+  function contextMenu(anchor, title, items, searchable = false) {
+    const rect = anchor.getBoundingClientRect?.(), x = rect?.left ?? anchor.clientX, y = rect?.bottom ?? anchor.clientY;
+    popup.hidePopover(); popup.replaceChildren(el('div', 'bp-caption wk-ellipsis', title));
+    popup.setAttribute('aria-label', title);
+    for (const [glyph, label, run, key, disabled] of items) {
+      const item = action(glyph, label, () => {
+        popup.hidePopover(); canvas.focus({ preventScroll: true }); run();
+      }, 'wk-btn ghost');
+      item.disabled = !!disabled; item.append(el('span', 'wk-ellipsis', label));
+      if (key) item.append(el('kbd', '', key));
+      popup.append(item);
+    }
+    if (searchable) {
+      const input = el('input', 'wk-input'); input.type = 'search'; input.placeholder = '搜索名称、任务或模型…';
+      input.setAttribute('aria-label', input.placeholder); popup.firstElementChild.after(input);
+      const rows = [...popup.querySelectorAll('button')];
+      const empty = el('div', 'bp-caption', '没有匹配的节点'); empty.hidden = true; popup.append(empty);
+      input.oninput = () => {
+        const q = input.value.trim().toLowerCase();
+        for (const b of rows) b.hidden = !b.textContent.toLowerCase().includes(q) && !b.title.toLowerCase().includes(q);
+        empty.hidden = rows.some(b => !b.hidden);
+      };
+    }
+    popup.showPopover();
+    popup.style.left = Math.max(8, Math.min(x, innerWidth - popup.offsetWidth - 8)) + 'px';
+    popup.style.top = Math.max(8, Math.min(y + 3, innerHeight - popup.offsetHeight - 8)) + 'px';
+    popup.querySelector('input,button:enabled')?.focus({ preventScroll: true });
+  }
+  popup.onkeydown = e => {
+    e.stopPropagation();
+    if (e.isComposing) return;
+    if (e.key === 'Escape') { popup.hidePopover(); canvas.focus({ preventScroll: true }); return; }
+    const list = [...popup.querySelectorAll('button:enabled:not([hidden])')];
+    if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); list[0]?.click(); return; }
+    if (!['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    e.preventDefault(); if (!list.length) return;
+    if (e.target.matches('input')) return (e.key === 'ArrowUp' ? list.at(-1) : list[0]).focus();
+    list[(list.indexOf(e.target) + (e.key === 'ArrowUp' ? -1 : 1) + list.length) % list.length]?.focus();
+  };
+  window.addEventListener('resize', () => popup.hidePopover());
+
+  // Only editable dependencies go into the undo stack. Execution results,
+  // permissions and approvals always stay with the host.
+  const depsOf = ids => Object.fromEntries(ids.map(id => [id, [...find(id).deps]]));
+  async function dependencies(deps) {
+    const ids = Object.keys(deps).filter(id => JSON.stringify(deps[id]) !== JSON.stringify(find(id)?.deps));
+    if (!ids.length || sending) return;
+    if (ids.some(id => !editable(find(id)))) return toast('只能修改未完成的工作节点的前置依赖。', true);
+    const before = snapshot(); before.deps = depsOf(ids);
+    if (await send('dependencies', { ids, deps })) record(before);
+  }
+  function connect(from, to) {
+    return dependencies({ [to]: [...new Set([...find(to).deps, from])] });
+  }
+  function wireTargets(d, target) {
+    if (!target || target === d.id || target === d.lift) return [];
+    if (d.lift || !selection.has(target)) return [target];
+    return [...selection].filter(id => id !== d.id);
+  }
+  function dropWire(d, target, e) {
+    const { id, side, lift } = d, targets = wireTargets(d, target);
+    if (target && !targets.length) return;
+    if (lift) {
+      const deps = { [id]: find(id).deps.filter(x => x !== lift) };
+      if (target) deps[target] = [...new Set([...find(target).deps, lift])];
+      return dependencies(deps);
+    }
+    if (!target) return nodePicker(e, d);
+    if (side === 'in') return dependencies({ [id]: targets });
+    const deps = depsOf(targets);
+    for (const list of Object.values(deps)) if (!list.includes(id)) list.push(id);
+    return dependencies(deps);
+  }
+  function disconnect({ from, to }) { return dependencies({ [to]: find(to).deps.filter(d => d !== from) }); }
+  function nodePicker(anchor, wire) {
+    const at = worldPoint(anchor);
+    const choices = nodes().filter(n => !wire || (n.id !== wire.id && (wire.side === 'in' ? n.kind !== 'integrate' : editable(n))));
+    const items = choices.map(n => ['type-hierarchy', n.name, () => {
+      if (wire) return dropWire(wire, n.id, anchor);
+      const p = layout.get(n.id); if (!p) return;
+      cancelAnimationFrame(fitFrame); camera.manual = true;
+      camera.x = canvas.clientWidth / 2 - (p.x + W / 2) * camera.z;
+      camera.y = canvas.clientHeight / 2 - (p.y + height(n.id) / 2) * camera.z;
+      select([n.id]); transform(); remember();
+    }, status[visual(n)]]);
+    if (wire?.side !== 'in') items.push(['add', wire ? '新建下游节点' : '添加工作节点', () => addNode(wire?.id, at), '', ui('add').disabled]);
+    contextMenu(anchor, wire ? '选择连接目标' : '定位或添加节点', items, true);
+    const rows = popup.querySelectorAll('button');
+    choices.forEach((n, i) => { rows[i].title = `${n.name} · ${modelOf(n).name || modelOf(n).id}\n${n.task}`; });
+  }
+  function searchCanvas() {
+    const r = canvas.getBoundingClientRect();
+    nodePicker({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 });
+  }
+  ui('arrange').before(action('search', '搜索节点 (Ctrl+F)', searchCanvas, 'wk-icon-btn'));
+  function parents(id, anchor) {
+    const n = find(id); if (!editable(n)) return;
+    contextMenu(anchor, '前置节点 · 点击切换', nodes().filter(x => x.id !== id && x.kind !== 'integrate').map(x => {
+      const linked = n.deps.includes(x.id);
+      return [linked ? 'check' : 'add', x.name, () => linked ? disconnect({ from: x.id, to: id }) : connect(x.id, id)];
+    }));
+  }
+  function edgeMenu(wire, anchor) {
+    const { from, to } = wire, a = find(from), b = find(to); select([], wire);
+    contextMenu(anchor, `${a.name} → ${b.name}`, [
+      ['comment', '查看上游', () => inspect(from)], ['comment', '查看下游', () => inspect(to)],
+      ['refresh', '反转依赖', () => dependencies({ [from]: [...a.deps, to], [to]: b.deps.filter(d => d !== from) }), '', !editable(a) || !editable(b)],
+      ['remove', '断开连线', () => disconnect(wire), 'Del', !editable(b)]
+    ]);
+  }
+  const workOnly = ids => ids.length > 0 && ids.every(id => find(id)?.kind === 'expert');
+  const canCopy = ids => !running() && workOnly(ids) && nodes().length + ids.length <= 8;
+  const canToggle = ids => !running() && ids.length > 0 && ids.every(id => editable(find(id)) && !find(id).started);
+  const canRemove = ids => canToggle(ids) && (!nodes().some(n => n.kind === 'integrate') || nodes().some(n => n.kind === 'expert' && !ids.includes(n.id)));
+  function removeNodes(ids) {
+    if (!canRemove(ids)) return;
+    dialog('移出画布？', `将删除 ${ids.length} 个未执行的工作节点及相关连线，不会删除文件。`, () => send('remove', { ids }));
+  }
+  // Keep the clipboard local to this blueprint. Only the host can clone the
+  // definition, never the execution result, conversation or pending approvals.
+  function copySelection(ids) {
+    if (!workOnly(ids)) return toast('请选择工作节点进行复制。');
+    clip = [...ids]; toast(`已复制 ${ids.length} 个工作节点`);
+  }
+  async function duplicate(ids, at, detached = false) {
+    if (!canCopy(ids)) return;
+    const existing = new Set(layout.keys()), originals = nodes().filter(n => ids.includes(n.id)).map(n => layout.get(n.id));
+    const dx = at ? at.x - Math.min(...originals.map(p => p.x)) : 24;
+    const dy = at ? at.y - Math.min(...originals.map(p => p.y)) : 24;
+    if (!await send('duplicate', { ids, detached })) return;
+    const copies = nodes().filter(n => !existing.has(n.id));
+    if (copies.length !== originals.length) return;
+    cancelAnimationFrame(fitFrame); camera.manual = true;
+    copies.forEach((n, i) => {
+      const p = layout.get(n.id); p.x = Math.round(originals[i].x + dx); p.y = Math.round(originals[i].y + dy);
+    });
+    select(copies.map(n => n.id)); remember();
+  }
+  function toggleSkip(ids) {
+    if (canToggle(ids)) return send('skip', { ids, skipped: !ids.every(id => find(id).skipped) });
+  }
+  function nodeMenu(id, anchor) {
+    if (!selection.has(id)) select([id]);
+    const ids = [...selection], n = find(id), items = [];
+    if (ids.length === 1) {
+      items.push(['comment', '节点对话', () => inspect(id)], ['go-to-file', '查看文件', () => inspect(id, 'files')],
+        ['history', '查看活动', () => inspect(id, 'tools')], ['edit', '重命名', () => rename(id), 'F2', running()],
+        ['list-tree', '编辑分工', () => editNode(id), '双击', !editable(n)],
+        ['sparkle', '选择模型', () => pickNodeModel(id, layout.get(id).card), '', running() || n.state === 'done'],
+        ['add', '添加下游节点', () => addNode(id), '', ui('add').disabled || n.kind === 'integrate'],
+        ['type-hierarchy', '管理前置依赖', () => parents(id, layout.get(id).card), '', !editable(n)]);
+    }
+    if (ids.length > 1) {
+      const internal = ids.filter(key => editable(find(key)) && find(key).deps.some(dep => selection.has(dep)));
+      items.push(['remove', '断开所选节点之间的连线', () => dependencies(Object.fromEntries(internal.map(key => [key, find(key).deps.filter(dep => !ids.includes(dep))]))), '', !internal.length],
+        ['organization', '为所选节点建分组', () => groupSelection(ids), 'Ctrl+G']);
+    }
+    items.push(['list-tree', ids.every(key => collapsed.has(key)) ? '展开' : '折叠', () => fold(ids), 'Alt+C'],
+      ['circle-slash', ids.every(key => find(key).skipped) ? '恢复执行' : '跳过', () => toggleSkip(ids), 'Ctrl+B', !canToggle(ids)],
+      ['copy', '复制', () => copySelection(ids), 'Ctrl+C', !workOnly(ids)],
+      ['copy', '创建副本', () => duplicate(ids), 'Ctrl+D', !canCopy(ids)],
+      ['remove', '移出画布', () => removeNodes(ids), 'Del', !canRemove(ids)]);
+    contextMenu(anchor, ids.length === 1 ? n.name : `已选 ${ids.length} 个节点`, items);
+  }
+  function canvasMenu(e) {
+    const at = worldPoint(e);
+    contextMenu(e, '画布', [
+      ['add', '添加节点', () => addNode(null, at), '', ui('add').disabled],
+      ['search', '搜索或添加节点', () => nodePicker(e), '双击'],
+      ...(clip ? [
+        ['copy', '粘贴节点', () => duplicate(clip, at, true), 'Ctrl+V', !canCopy(clip)],
+        ['copy', '粘贴（含连线）', () => duplicate(clip, at), 'Ctrl+Shift+V', !canCopy(clip)]
+      ] : []),
+      ['list-tree', '自动排列', () => ui('arrange').click()], ['screen-full', '适应画布', fit, '.'],
+      ['check', '全选', () => select(layout.keys()), 'Ctrl+A'],
+      ['arrow-left', '撤销画布操作', () => restore(undo, redo), 'Ctrl+Z', !undo.length],
+      ['arrow-right', '重做画布操作', () => restore(redo, undo), 'Ctrl+Y', !redo.length]
+    ]);
+  }
+  canvas.oncontextmenu = e => {
+    if (e.target.closest('input,.rg-float,#bp-context')) return;
+    e.preventDefault(); e.stopPropagation(); if (drag) return;
+    const group = e.target.closest('.bp-group');
+    if (group) {
+      const ids = groups[Number(group.dataset.group)]; select(ids);
+      return contextMenu(e, '分组', [
+        ['list-tree', '折叠 / 展开分组节点', () => fold(ids), 'Alt+C'],
+        ['remove', '解散分组，保留节点', () => { const before = snapshot(); groups = groups.filter(g => g !== ids); drawGroups(); record(before); }]
+      ]);
+    }
+    const id = e.target.closest('.bp-card')?.dataset.id, wire = edgeOf(e.target);
+    if (id) nodeMenu(id, e); else if (wire) edgeMenu(wire, e); else canvasMenu(e);
+  };
+  function selectionBar() {
+    const bar = ui('selection'), ids = [...selection], id = ids[0];
+    bar.hidden = !edge && !id; if (bar.hidden) { bar.dataset.key = ''; return; }
+    const key = JSON.stringify([ids, edge, running(), find(id)?.name, find(id)?.state, collapsed.has(id)]);
+    if (bar.dataset.key === key) return;
+    bar.dataset.key = key; bar.replaceChildren();
+    const tool = (glyph, label, run) => bar.append(action(glyph, label, run, 'wk-icon-btn sm'));
+    if (edge) {
+      bar.append(el('span', 'wk-ellipsis', `${find(edge.from).name} → ${find(edge.to).name}`));
+      if (editable(find(edge.to))) tool('remove', '断开连线', () => disconnect(edge));
+    } else {
+      bar.append(el('span', 'wk-ellipsis', ids.length === 1 ? find(id).name : `已选 ${ids.length} 个节点`));
+      if (ids.length === 1) {
+        tool('comment', '节点对话', () => inspect(id));
+        if (editable(find(id))) tool('edit', '编辑分工', () => editNode(id));
+      }
+      tool('chevron-down', '节点操作', e => nodeMenu(id, e.currentTarget));
+    }
+    tool('close', '取消选择', () => select([]));
+  }
+  function clearGesture() {
+    spaceDown = false; lastClick = null; endDrag(true); popup.hidePopover();
+  }
+  canvas.onkeydown = e => {
+    if (e.isComposing || e.defaultPrevented || e.target.closest('input,textarea,[contenteditable=true]')) return;
+    const ctrl = e.ctrlKey || e.metaKey, key = e.key.toLowerCase(), ids = [...selection];
+    const id = e.target.closest('.bp-card')?.dataset.id || (ids.length === 1 && ids[0]);
+    if (key === 'escape') { if (drag) endDrag(true); else if (ids.length || edge) select([]); else inspect(null); }
+    else if (drag) return;
+    else if (e.code === 'Space' && !e.target.closest('button')) spaceDown = true;
+    else if (key === '.' && !ctrl) fit();
+    else if (ctrl && key === 'a') select(layout.keys());
+    else if (ctrl && key === 'f') searchCanvas();
+    else if (ctrl && key === 'c' && ids.length) copySelection(ids);
+    else if (ctrl && key === 'v' && clip) { if (!e.repeat) void duplicate(clip, cursor && worldPoint(cursor), !e.shiftKey); }
+    else if (ctrl && key === 'g' && ids.length > 1) { if (!e.repeat) groupSelection(ids); }
+    else if (ctrl && key === 'z' && !e.shiftKey) restore(undo, redo);
+    else if (ctrl && (key === 'y' || (key === 'z' && e.shiftKey))) restore(redo, undo);
+    else if (ctrl && key === 'd' && ids.length) { if (!e.repeat) void duplicate(ids); }
+    else if (ctrl && key === 'b' && ids.length) { if (!e.repeat) void toggleSkip(ids); }
+    else if (e.altKey && key === 'c' && ids.length) { if (!e.repeat) fold(ids); }
+    else if (key === 'f2' && id) rename(id);
+    else if (key === 'enter' && id && !e.target.closest('button')) editNode(id);
+    else if (key === 'delete' || key === 'backspace') {
+      if (!e.repeat) { if (edge && editable(find(edge.to))) void disconnect(edge); else if (!edge) removeNodes(ids); }
+    } else return;
+    e.preventDefault(); e.stopPropagation();
+  };
+  window.addEventListener('keyup', e => { if (e.code === 'Space') spaceDown = false; });
+  window.addEventListener('blur', clearGesture);
+  const edgeOf = target => {
+    const g = target.closest('g[data-from]'); return g && { from: g.dataset.from, to: g.dataset.to };
+  };
   canvas.onwheel = e => {
-    e.preventDefault(); const rect = canvas.getBoundingClientRect();
-    zoom(camera.z * Math.exp(-e.deltaY * .0014), e.clientX - rect.left, e.clientY - rect.top);
+    if (popup.contains(e.target)) return;
+    e.preventDefault(); if (drag) return;
+    const rect = canvas.getBoundingClientRect(), dy = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+    if (e.shiftKey && !e.ctrlKey && !e.metaKey) { camera.x -= dy || e.deltaX; camera.manual = true; transform(); remember(); return; }
+    zoom(camera.z * Math.exp(-dy * (e.ctrlKey && Math.abs(dy) < 40 ? .01 : .0015)), e.clientX - rect.left, e.clientY - rect.top);
   };
   canvas.onpointerdown = e => {
-    if (e.button !== 0 || e.target.closest('.rg-float')) return;
-    const id = e.target.closest('.bp-card')?.dataset.id;
-    drag = { id, pointer: e.pointerId, x: e.clientX, y: e.clientY, from: { ...(layout.get(id) || camera) } };
+    if (drag || e.button > 1 || e.target.closest('.rg-float,#bp-context,input')) return;
+    const pan = spaceDown || e.button === 1, card = e.target.closest('.bp-card');
+    const side = !pan && e.target.closest('.bp-port')?.dataset.side;
+    if (!pan && !side && e.target.closest('button')) return;
+    if (side && (running() || e.target.closest('button').disabled)) return;
+    e.preventDefault(); canvas.focus({ preventScroll: true });
+    const group = !pan && e.target.closest('.bp-group');
+    const members = group && groups[Number(group.dataset.group)];
+    if (members) select(members);
+    const id = !pan && (members?.[0] || card?.dataset.id), line = !pan && edgeOf(e.target);
+    if (line) { select([], line); return; }
+    const multi = e.ctrlKey || e.metaKey, box = !pan && !id && (multi || e.shiftKey);
+    const lift = side === 'in' && (edge?.to === id ? edge.from : find(id).deps.at(-1));
+    drag = { id, pointer: e.pointerId, x: e.clientX, y: e.clientY, before: snapshot(), side, box, multi, pan, lift, group,
+      title: !!e.target.closest('.bp-head'), ids: selection.has(id) ? [...selection] : [id], prior: e.shiftKey ? [...selection] : [] };
     canvas.setPointerCapture(e.pointerId);
   };
   canvas.onpointermove = e => {
+    cursor = { clientX: e.clientX, clientY: e.clientY };
     if (!drag || drag.pointer !== e.pointerId) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (!drag.moved && Math.hypot(dx, dy) < 4) return;
-    drag.moved = camera.manual = true;
-    const target = layout.get(drag.id) || camera, ratio = target === camera ? 1 : camera.z;
-    target.x = drag.from.x + dx / ratio; target.y = drag.from.y + dy / ratio;
-    if (target === camera) transform(); else drawLinks();
+    drag.moved = true; lastClick = null;
+    const { id, side, before } = drag;
+    if (side) {
+      const p = worldPoint(e), anchor = drag.lift || id, a = layout.get(anchor), y = socketY(anchor);
+      const target = document.elementFromPoint(e.clientX, e.clientY)?.closest('.bp-card')?.dataset.id;
+      const targets = wireTargets(drag, target);
+      drag.paths = (targets.length ? targets : [null]).map(key => {
+        const b = layout.get(key), end = b ? socketY(key) : p.y;
+        return side === 'out' || drag.lift ? curve(a.x + W, y, b ? b.x : p.x, end) : curve(b ? b.x + W : p.x, end, a.x, y);
+      });
+      for (const [key, item] of layout) item.card.classList.toggle('target', targets.includes(key));
+      drawLinks(); return;
+    }
+    if (drag.box) {
+      const r = canvas.getBoundingClientRect(), x = Math.min(drag.x, e.clientX), y = Math.min(drag.y, e.clientY);
+      const w = Math.abs(dx), h = Math.abs(dy); marquee.hidden = false;
+      Object.assign(marquee.style, { left: x - r.left + 'px', top: y - r.top + 'px', width: w + 'px', height: h + 'px' });
+      const hits = [...layout].filter(([, p]) => {
+        const b = p.card.getBoundingClientRect(); return b.right >= x && b.bottom >= y && b.left <= x + w && b.top <= y + h;
+      });
+      select([...drag.prior, ...hits.map(([key]) => key)]); return;
+    }
+    camera.manual = true; cancelAnimationFrame(fitFrame);
+    if (!id) { camera.x = before.camera.x + dx; camera.y = before.camera.y + dy; transform(); return; }
+    if (!selection.has(id)) select([id]);
+    const snap = e.shiftKey ? v => Math.round(v / GRID) * GRID : Math.round;
+    for (const key of drag.ids) {
+      const p = layout.get(key), orig = before.pos[key]; p.x = snap(orig.x + dx / camera.z); p.y = snap(orig.y + dy / camera.z);
+    }
+    drawLinks();
   };
-  canvas.onpointerup = e => { if (drag?.pointer === e.pointerId && !drag.moved) inspect(drag.id); drag = null; };
-  canvas.onlostpointercapture = () => { drag = null; };
-  canvas.onkeydown = e => { if (e.key === '.') fit(); if (e.key === 'Escape') inspect(null); };
-  new ResizeObserver(() => { if (!camera.manual) fitSoon(); }).observe(canvas);
+  function endDrag(cancel) {
+    const d = drag; if (!d) return; drag = null; marquee.hidden = true;
+    if (canvas.hasPointerCapture(d.pointer)) canvas.releasePointerCapture(d.pointer);
+    if (cancel && d.moved && !d.side && !d.box) {
+      Object.assign(camera, d.before.camera); for (const [id, p] of layout) Object.assign(p, d.before.pos[id]); transform();
+    }
+    for (const p of layout.values()) p.card.classList.remove('target');
+    drawLinks(); return d;
+  }
+  canvas.onpointerup = e => {
+    if (drag?.pointer !== e.pointerId) return;
+    const d = endDrag(false), { id, side } = d;
+    if (side) {
+      const p = layout.get(id);
+      if (!d.moved) return side === 'out' ? addNode(id) : parents(id, p.input);
+      const target = document.elementFromPoint(e.clientX, e.clientY);
+      if (!canvas.contains(target) || target.closest('.rg-float')) return;
+      const other = target.closest('.bp-card')?.dataset.id;
+      void dropWire(d, other, e);
+      return;
+    }
+    if (d.moved) { if (id) record(d.before); else if (!d.box) remember(); return; }
+    if (d.pan || d.group) return;
+    const now = performance.now();
+    if (!d.multi && lastClick && lastClick.id === id && lastClick.title === d.title && now - lastClick.at < 450 && Math.hypot(e.clientX - lastClick.x, e.clientY - lastClick.y) < 7) {
+      lastClick = null; if (!id) nodePicker(e); else if (d.title) rename(id); else editNode(id); return;
+    }
+    lastClick = { id, title: d.title, at: now, x: e.clientX, y: e.clientY };
+    if (!id) { select([]); return; }
+    if (d.multi) select(selection.has(id) ? [...selection].filter(k => k !== id) : [...selection, id]);
+    else select(selection.has(id) && selection.size === 1 ? [] : [id]);
+  };
+  canvas.onlostpointercapture = e => { if (drag?.pointer === e.pointerId) endDrag(true); };
+  canvas.onpointercancel = canvas.onlostpointercapture;
+  canvas.onmousedown = e => { if (e.button === 1) e.preventDefault(); };
+  new ResizeObserver(() => { if (!camera.manual) fitSoon(); else drawMini(); }).observe(canvas);
 
-  function inspect(id) {
+  function inspect(id, page = 'chat') {
     if (selected !== id) { selected = id; tab = 'chat'; lastLog = null; ui('note').value = drafts.get(id) || ''; }
-    drawLinks(); paintCards(); detail();
+    tab = page; select(id ? [id] : []); detail();
     if (id && matchMedia('(max-width: 780px)').matches) ui('close').focus({ preventScroll: true });
   }
   for (const b of ui('detail').querySelectorAll('[data-tab]')) b.onclick = () => { tab = b.dataset.tab; detail(); };
@@ -411,7 +908,7 @@ window.mountBlueprint = function (api) {
       }
       if (!n.files.length) content.append(el('p', 'wk-muted', '暂无文件'));
     } else {
-      content.append(el('span', 'wk-muted wk-small', `${project.model.name || project.model.id} · ${readOnly(n) ? '只读' : '写入需确认'}`));
+      content.append(el('span', 'wk-muted wk-small', `${modelOf(n).name || modelOf(n).id} · ${readOnly(n) ? '只读' : '写入需确认'}`));
       if (n.usage) content.append(el('p', '', `输入 ${n.usage.input ?? '—'} · 输出 ${n.usage.output ?? '—'} tokens`));
       for (const t of n.tools) content.append(el('p', t.error ? 'bp-error' : 'bp-tool', `${t.error ? '异常' : t.running ? '执行中' : '已返回'} · ${t.name}  ${dur(t.ms)}`));
       if (n.card) {
@@ -430,9 +927,9 @@ window.mountBlueprint = function (api) {
     renderRequest(pending(n));
     const reviewing = project.review && n.kind !== 'plan';
     ui('reset').disabled = running() || reviewing; ui('edit').hidden = n.kind !== 'expert' || n.state === 'done'; ui('edit').disabled = running();
-    ui('note').hidden = busy(n) || reviewing;
-    ui('send').disabled = n.state === 'stopping' || (!busy(n) && (running() || !ready(n) || reviewing || !state.rootAvailable));
-    set('send', busy(n) ? '暂停节点' : reviewing ? '待确认分工' : !ready(n) ? '等待依赖' : n.state === 'error' ? '重试' : n.state === 'done' ? '发送' : '执行节点');
+    ui('note').hidden = busy(n) || reviewing || !!n.skipped;
+    ui('send').disabled = !!n.skipped || n.state === 'stopping' || (!busy(n) && (running() || !ready(n) || reviewing || !state.rootAvailable));
+    set('send', n.skipped ? '已跳过' : busy(n) ? '暂停节点' : reviewing ? '待确认分工' : !ready(n) ? '等待依赖' : n.state === 'error' ? '重试' : n.state === 'done' ? '发送' : '执行节点');
   }
   // One optional choice plus free text, as expected by the blueprint broker.
   function questionField(item) {
@@ -500,11 +997,26 @@ window.mountBlueprint = function (api) {
   };
   ui('fields').oninput = e => e.target.removeAttribute('aria-invalid');
   ui('dialog-close').onclick = ui('dismiss').onclick = () => ui('dialog').close();
-  ui('add').onclick = () => {
-    const n = find(selected) || nodes()[0];
-    dialog('添加节点', n.kind === 'integrate' ? '作为独立分支加入集成。' : `在「${n.name}」完成后执行。`, fields => send('add', { ...fields, nodeId: n.id }), {});
-  };
-  ui('edit').onclick = () => dialog('编辑分工', '', fields => send('edit', { ...fields, nodeId: selected }), find(selected));
+  function addNode(parent, at) {
+    if (ui('add').disabled || sending) return;
+    const n = find(parent) || nodes()[0], existing = new Set(layout.keys());
+    dialog('添加节点', n.kind === 'integrate' ? '作为独立分支加入集成。' : `在「${n.name}」完成后执行。`, async fields => {
+      if (!await send('add', { ...fields, nodeId: n.id })) return;
+      const added = nodes().find(x => !existing.has(x.id)); if (!added) return;
+      const p = layout.get(added.id);
+      if (at) {
+        cancelAnimationFrame(fitFrame); camera.manual = true;
+        p.x = Math.round(at.x - W / 2); p.y = Math.round(at.y - TITLE / 2);
+      }
+      select([added.id]); remember();
+    }, {});
+  }
+  ui('add').onclick = () => addNode(selection.size === 1 ? [...selection][0] : null);
+  function editNode(id) {
+    const n = find(id); if (!editable(n)) return inspect(id);
+    dialog('编辑分工', '', fields => send('edit', { ...fields, nodeId: id }), n);
+  }
+  ui('edit').onclick = () => editNode(selected);
   ui('reset').onclick = () => dialog('重置节点？', find(selected).kind === 'plan' ? '将清除本次分工和后续节点记录，不撤销文件。' : '将清空当前节点记录，下游需要重新执行。已改动的文件不会被撤销。', () => send('reset', { nodeId: selected }));
   ui('note').oninput = () => drafts.set(selected, ui('note').value);
   ui('steer').onsubmit = e => {
@@ -529,6 +1041,12 @@ window.mountBlueprint = function (api) {
   }
   function receive(data) {
     if (!data || (state && data.revision < state.revision)) return;
+    const key = JSON.stringify(data.current?.nodes.map(n => [n.id, n.deps]));
+    if (project?.id !== data.current?.id || clip?.some(id => !data.current?.nodes.some(n => n.id === id))) clip = cursor = null;
+    if (graphKey !== key) {
+      clearGesture(); const input = renameInput; renameInput = null; input?.remove();
+      for (const id of drafts.keys()) if (!data.current?.nodes.some(n => n.id === id)) drafts.delete(id);
+    }
     state = data;
     const switched = project?.id !== data.current?.id; project = data.current;
     if (switched) { ui('dialog').close(); creating = false; drafts.clear(); selected = null; tab = 'chat'; lastLog = null; ui('note').value = ''; }
@@ -538,26 +1056,22 @@ window.mountBlueprint = function (api) {
     updateCreate();
     if (switched || !project) show();
     if (!project) return;
-    const key = nodes().map(n => n.id).join();
     if (key !== graphKey) {
-      graphKey = key; arrange();
-      if (!find(selected) || project.review) {
-        selected = canvas.clientWidth >= 850 ? nodes()[0].id : null;
-        tab = 'chat'; ui('note').value = drafts.get(selected) || '';
-      }
+      graphKey = key; arrange(switched);
+      if (!find(selected)) { selected = null; tab = 'chat'; ui('note').value = ''; }
     }
     if (data.pending.length && !selected && !creating && data.pending[0].id !== lastRequest) {
       selected = data.pending[0].channel; tab = 'chat'; ui('note').value = drafts.get(selected) || '';
     }
-    const done = nodes().filter(n => n.state === 'done').length;
+    const done = nodes().filter(n => n.state === 'done').length, skipped = nodes().filter(n => n.skipped).length;
     set('title', fmt(project.goal)); ui('title').title = project.goal;
-    set('info', `${done}/${nodes().length} 完成 · ${project.model.name || project.model.id} · ${project.root}`);
-    ui('info').title = [project.root, personaName(project.personaId), languageName(project.language), ...(project.attachments || []).map(a => a.name)].filter(Boolean).join('\n');
+    set('info', `${done}/${nodes().length - skipped} 完成${skipped ? ` · 跳过 ${skipped}` : ''} · ${project.model.name || project.model.id} · ${project.root}`);
+    ui('info').title = [project.root, personaName(project.personaId), ...(project.attachments || []).map(a => a.name)].filter(Boolean).join('\n');
     const blocked = nodes().find(n => n.state === 'error');
     const hint = data.storageError || (!data.rootAvailable ? '请切回原目录后继续。' : project.review ? '请核对任务和读写权限。' : blocked ? `${blocked.name} 失败，请打开节点重试。` : nodes().some(n => n.state === 'paused') ? '已暂停。继续会重新请求模型，保留已有改动。' : '');
     set('hint', hint); ui('hint').hidden = !hint;
     ui('add').disabled = running() || nodes().length >= 8 || (nodes()[0].kind === 'plan' && nodes()[0].state !== 'done');
-    const complete = done === nodes().length;
+    const complete = done + skipped === nodes().length;
     ui('run').disabled = !running() && (complete || !!blocked || !data.rootAvailable);
     ui('run').hidden = complete;
     set('run', running() ? '暂停全部' : project.review ? '确认分工并执行' : '继续执行');
@@ -570,6 +1084,7 @@ window.mountBlueprint = function (api) {
     catch (err) { toast(err.message, true); }
   }
   function hide() {
+    clearGesture();
     menu.hidePopover();
     voiceGeneration++;
     if (recording && !dictating) void dictate('cancel');

@@ -16,21 +16,22 @@ let graph = null, graphSig = '', L = null, view = null, userMoved = false, space
 let moved = {}; // 节点手动挪过的位置（本次打开有效）
 let selId = null, hidden = new Set(saved.hidden || []), query = '', follow = saved.follow !== false, allOpen = saved.allOpen === true;
 const expanded = new Set(saved.expanded || []); // 展开 / 收起过的卡片（allOpen 时记的是收起的）
-const persist = () => vscode.setState({ src, lastFocusAt, hidden: [...hidden], follow, allOpen, expanded: [...expanded].slice(-300) });
+const canvasViews = saved.canvasViews || {};
+const persist = () => vscode.setState({ src, lastFocusAt, hidden: [...hidden], follow, allOpen, expanded: [...expanded].slice(-300), canvasViews, replay: !$('rg-replay').hidden });
 
 const TYPES = {
-  user: { label: '提问', icon: 'comment' }, think: { label: '思考', icon: 'sparkle' },
-  read: { label: '读取', icon: 'book' }, search: { label: '代码搜索', icon: 'search' },
-  websearch: { label: '网页搜索', icon: 'globe' }, webpage: { label: '打开网页', icon: 'link-external' },
-  edit: { label: '修改文件', icon: 'edit' }, command: { label: '命令', icon: 'terminal' },
-  web: { label: '网页', icon: 'globe' }, mcp: { label: 'MCP 工具', icon: 'tools' },
-  tool: { label: '工具', icon: 'tools' }, plan: { label: '任务卡', icon: 'list-tree' },
-  talk: { label: '沟通', icon: 'discussion' }, wait: { label: '等待消息', icon: 'debug-pause' },
-  agent: { label: '子代理', icon: 'type-hierarchy' }, approval: { label: '待确认', icon: 'lock' },
-  reply: { label: '回复', icon: 'symbol-text' }, progress: { label: '进度', icon: 'list-tree' }, warn: { label: '出错', icon: 'error' },
-  end: { label: '结束', icon: 'pass-filled' }
+  user: { label: '提问', icon: 'comment', c: '#3794ff' }, think: { label: '思考', icon: 'sparkle', c: '#8b5cf6' },
+  read: { label: '读取', icon: 'book', c: '#3b82f6' }, search: { label: '代码搜索', icon: 'search', c: '#06b6d4' },
+  websearch: { label: '网页搜索', icon: 'globe', c: '#0ea5e9' }, webpage: { label: '打开网页', icon: 'link-external', c: '#38bdf8' },
+  edit: { label: '修改文件', icon: 'edit', c: '#10b981' }, command: { label: '命令', icon: 'terminal', c: '#f59e0b' },
+  web: { label: '网页', icon: 'globe', c: '#0ea5e9' }, mcp: { label: 'MCP 工具', icon: 'tools', c: '#f97316' },
+  tool: { label: '工具', icon: 'tools', c: '#fb923c' }, plan: { label: '任务卡', icon: 'list-tree', c: '#94a3b8' },
+  talk: { label: '沟通', icon: 'discussion', c: '#ec4899' }, wait: { label: '等待消息', icon: 'debug-pause', c: '#a78bfa' },
+  agent: { label: '子代理', icon: 'type-hierarchy', c: '#a855f7' }, approval: { label: '待确认', icon: 'lock', c: '#f97316' },
+  reply: { label: '回复', icon: 'symbol-text', c: '#22c55e' }, progress: { label: '进度', icon: 'list-tree', c: '#64748b' }, warn: { label: '出错', icon: 'error', c: '#ef4444' },
+  end: { label: '结束', icon: 'pass-filled', c: '#22c55e' }
 };
-const FILTERS = ['think', 'websearch', 'webpage', 'search', 'read', 'edit', 'command', 'talk', 'mcp', 'tool', 'plan', 'agent', 'reply'];
+const FILTERS = Object.keys(TYPES).filter(type => !['user', 'end'].includes(type));
 const AGG = new Set(['read', 'search', 'plan', 'talk', 'wait', 'web', 'websearch', 'webpage', 'mcp', 'tool', 'edit']);
 const STATUS = { ok: '完成', error: '失败', running: '进行中', waiting: '等你确认', cancelled: '已取消' };
 const WIDE = 560; // 思考、回复、提问用宽卡片，正文完整显示
@@ -97,11 +98,22 @@ function renderApprovals(list) {
   }
 }
 
+let graphRequest = 0;
 async function load(force) {
-  if ($('rg-replay').hidden || !src || (busy && !force)) return; busy = true; const want = src;
-  try { const g = await call('graph', { kind: want.kind, key: want.key, sig: force ? '' : graphSig }); if (src !== want) return; if (g && !g.same && (force || g.sig !== graphSig)) { graph = g; graphSig = g.sig; render(); } }
-  catch (e) { if (src === want) { graph = null; graphSig = ''; render(String(e.message || e)); } }
-  finally { busy = false; clearTimeout(gTimer); if (!$('rg-replay').hidden && !document.hidden) gTimer = setTimeout(() => load(false), graph && graph.active ? 1200 : 6000); }
+  if ($('rg-replay').hidden || !src || (busy && !force)) return;
+  busy = true; const want = src, request = ++graphRequest;
+  try {
+    const g = await call('graph', { kind: want.kind, key: want.key, sig: force ? '' : graphSig });
+    if (request !== graphRequest || src !== want) return;
+    if (g && !g.same && (force || g.sig !== graphSig)) { graph = g; graphSig = g.sig; render(); }
+  } catch (e) {
+    if (request === graphRequest && src === want) { graph = null; graphSig = ''; render(String(e.message || e)); }
+  } finally {
+    if (request === graphRequest) {
+      busy = false; clearTimeout(gTimer);
+      if (!$('rg-replay').hidden && !document.hidden) gTimer = setTimeout(() => load(false), graph && graph.active ? 1200 : 6000);
+    }
+  }
 }
 
 // ---------- 读懂每一步：参数、网页链接、文件、补丁 ----------
@@ -335,8 +347,14 @@ function renderTop() {
   for (const ty of FILTERS) {
     if (!cnt[ty]) continue; const T = TYPES[ty];
     const b = el('button', 'wk-btn ghost sm'); b.type = 'button'; b.setAttribute('aria-pressed', String(!hidden.has(ty))); b.title = (hidden.has(ty) ? '显示' : '淡化') + '「' + T.label + '」';
+    b.style.setProperty('--tone', T.c);
     b.append(icon(T.icon), el('span', '', T.label), el('span', 'wk-count', String(cnt[ty])));
-    b.onclick = () => { if (hidden.has(ty)) hidden.delete(ty); else hidden.add(ty); persist(); renderTop(); dimNodes(); };
+    b.onclick = () => {
+      if (hidden.has(ty)) hidden.delete(ty); else hidden.add(ty);
+      b.setAttribute('aria-pressed', String(!hidden.has(ty)));
+      b.title = (hidden.has(ty) ? '显示' : '淡化') + '「' + T.label + '」';
+      persist(); dimNodes();
+    };
     chips.append(b);
   }
   top.insertBefore(chips, controls);
@@ -349,11 +367,19 @@ function renderTop() {
   const q = el('input', 'wk-input'); q.type = 'search'; q.placeholder = '查找步骤…'; q.value = query;
   q.setAttribute('aria-label', '查找步骤'); search.append(icon('search'), q);
   q.oninput = () => { query = q.value.trim().toLowerCase(); dimNodes(); };
-  q.onkeydown = (e) => { if (!e.isComposing && e.key === 'Enter') { const n = L && L.nodes.find((x) => x.kind === 'step' && matchQ(x)); if (n) select(n, true); } e.stopPropagation(); };
+  q.title = 'Enter 下一项，Shift + Enter 上一项';
+  q.onkeydown = e => {
+    e.stopPropagation(); if (e.isComposing || e.key !== 'Enter' || !L) return;
+    const found = L.nodes.filter(n => n.kind === 'step' && !hidden.has(n.type) && matchQ(n));
+    if (!found.length) return;
+    const i = found.findIndex(n => n.id === selId), step = e.shiftKey ? -1 : 1;
+    select(found[((i < 0 && e.shiftKey ? 0 : i) + step + found.length) % found.length], true);
+  };
   const ex = el('button', 'wk-btn ghost'); ex.type = 'button'; ex.title = '展开 / 收起所有卡片'; ex.append(icon('list-tree'), el('span', 'rg-expand-label', allOpen ? '全部收起' : '全部展开'));
   ex.onclick = () => { allOpen = !allOpen; expanded.clear(); persist(); render(); };
   const fl = el('button', 'wk-btn ghost'); fl.type = 'button'; fl.title = '有新步骤时自动跟到最新'; fl.setAttribute('aria-pressed', String(follow)); fl.append(icon('pin'), el('span', '', '跟随最新'));
   fl.onclick = () => { follow = !follow; persist(); fl.setAttribute('aria-pressed', String(follow)); if (follow) { userMoved = false; last(); } };
+  ex.setAttribute('aria-label', ex.title); fl.setAttribute('aria-label', fl.title);
   right.append(search, ex, fl);
   if (graph.kind === 'chat') { const oc = el('button', 'wk-btn ghost'); oc.type = 'button'; oc.title = '打开这个对话'; oc.append(icon('comment'), el('span', '', '打开对话')); oc.onclick = () => call('openChat', { key: graph.key }).catch((e) => toast(e.message)); right.append(oc); }
   top.append(right);
@@ -753,7 +779,7 @@ function body(s, type, n, many) {
 function nodeEl(n) {
   const T = TYPES[n.type] || TYPES.tool;
   const d = el('div', 'rg-node' + (n.kind !== 'step' ? ' term' : '') + (n.status === 'error' ? ' error' : n.status === 'running' ? ' running' : n.status === 'waiting' ? ' waiting' : '') + (n.id === selId ? ' sel' : ''));
-  d.style.width = n.w + 'px'; n.el = d;
+  d.style.setProperty('--tone', T.c); d.style.width = n.w + 'px'; n.el = d;
   const head = el('div', 'hd');
   const ic = el('span', 'ic'); ic.append(icon(n.kind === 'end' ? (n.status === 'error' ? 'error' : n.status === 'running' ? 'play' : n.status === 'cancelled' ? 'circle-slash' : 'pass-filled') : n.kind === 'user' ? 'comment' : T.icon));
   head.append(ic);
@@ -765,6 +791,7 @@ function nodeEl(n) {
     head.append(el('span', 'ty', title));
     if (s.status === 'running') head.append(el('span', 'st running', '进行中'));
     else if (s.status === 'error') head.append(el('span', 'st error', '失败'));
+    else if (s.status === 'waiting' || s.status === 'cancelled') head.append(el('span', 'st ' + s.status, STATUS[s.status]));
     head.append(el('span', 'du', dur(s.durationMs)));
     const hasViz = !!VIZ[toolKey(s)] || n.type === 'plan' || n.type === 'agent';
     if (!s.agg && !hasViz && !['websearch', 'webpage', 'think', 'reply'].includes(n.type)) { const lb = one(s.label, 120); if (lb && lb !== T.label && lb !== (tm && tm[0])) bd.append(el('div', 'ttl', lb)); }
@@ -787,6 +814,7 @@ function nodeEl(n) {
     if (g.childNodes.length) bd.append(g);
     const op = outputsBox(t, n); if (op.length) { bd.append(...op); if (isOpen(n) || op.some((x) => x.classList && x.classList.contains('files') && x.querySelector('.muted'))) bd.append(more(n, 0)); }
   }
+  if (!bd.childElementCount) bd.append(el('span', 'muted', n.status === 'running' ? '等待返回…' : '暂无详情'));
   d.append(head, bd);
   d.addEventListener('pointerdown', (ev) => nodeDown(ev, n));
   return d;
@@ -798,7 +826,11 @@ function render(error) {
   for (const n of [...world.children]) if (n !== edgeSvg) n.remove();
   edgeSvg.replaceChildren(); L = null;
   const show = (t) => { hint.hidden = false; hint.textContent = t; mini.hidden = true; $('zoom').hidden = true; renderTop(); };
-  if (!src) return show('请选择回放来源');
+  if (!src) {
+    show('选择对话或协作成员，查看执行过程');
+    const pick = el('button', 'wk-btn', '选择来源'); pick.onclick = () => sourceButton.click();
+    hint.prepend(icon('history')); hint.append(pick); return;
+  }
   if (error) return show(error);
   if (!graph) return show('正在读取…');
   if (!(graph.turns || []).length) return show('暂无记录');
@@ -809,7 +841,13 @@ function render(error) {
   place(); paint();
   dimNodes(); renderTop();
   if (selId && !L.nodes.some((n) => n.id === selId)) selId = null;
-  if (!view) { view = { x: 0, y: 0, z: 1 }; requestAnimationFrame(() => (graph.active ? last() : fit())); }
+  if (!view) { view = { x: 0, y: 0, z: 1 }; requestAnimationFrame(() => {
+    if (!L || !view || !vp.clientWidth || userMoved) return;
+    if (graph.active && follow) return last();
+    fit();
+    // Large histories should open at a readable first turn, not as a thumbnail.
+    if (view.z < .72) { Object.assign(view, { x: 0, y: 0, z: .9 }); apply(); }
+  }); }
   else if (follow && !userMoved && graph.active && !selId) last();
   apply();
 }
@@ -860,17 +898,19 @@ function select(n, center) {
 // ---------- 视图：和原来的工作流画布一样 ----------
 function apply() { if (!view) return; world.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.z})`; replayScale(view.z); drawMini(); }
 function zoomAt(z, cx, cy) { if (!view) return; z = Math.max(0.1, Math.min(3, z)); view.x = cx - (cx - view.x) * (z / view.z); view.y = cy - (cy - view.y) * (z / view.z); view.z = z; userMoved = true; apply(); }
-const topH = () => ($('top').hidden ? 0 : $('top').offsetHeight || 0);
+// The toolbar occupies its own flex row; the viewport starts below it.
+const topH = () => 0;
 function fit(mark) { if (!L || !view) return; const b = bounds(), W = vp.clientWidth, th = topH(), H = vp.clientHeight - th; if (!W || !H) return; const z = Math.max(0.1, Math.min(1, (W - 80) / b.w, (H - 80) / b.h)); view.z = z; view.x = (W - b.w * z) / 2 - b.x * z; view.y = th + (H - b.h * z) / 2 - b.y * z; if (mark) userMoved = true; apply(); }
 function last() { if (!L || !view || !L.nodes.length) return; const n = L.nodes[L.nodes.length - 1]; if (view.z < 0.4) view.z = 1; view.x = Math.min(40 - (PAD - 40) * view.z, vp.clientWidth - 80 - (n.x + n.w) * view.z); view.y = Math.min(topH() + 20, vp.clientHeight - 80 - (n.y + Math.min(n.h || NH, 400)) * view.z); apply(); }
 const center = () => { const r = vp.getBoundingClientRect(); return [r.width / 2, r.height / 2]; };
 let pan = null, drag = null;
 function nodeDown(ev, n) {
+  if (ev.target.closest('.bdy') && ev.button === 0 && !spaceDown) { ev.stopPropagation(); return; }
   if (ev.button !== 0 || spaceDown) return; if (ev.target.closest('button,a,input,summary,video,audio,iframe,.rx-noz')) { ev.stopPropagation(); return; } ev.stopPropagation(); ev.preventDefault();
   drag = { n, x: ev.clientX, y: ev.clientY, nx: n.x, ny: n.y, moved: false }; vp.setPointerCapture?.(ev.pointerId);
 }
 vp.addEventListener('pointerdown', (ev) => {
-  if (ev.target.closest('.rg-float')) return;
+  if (ev.target.closest('.rg-float,.rg-hint button')) return;
   if (ev.button === 1 || (ev.button === 0 && spaceDown)) { ev.preventDefault(); pan = { x: ev.clientX, y: ev.clientY, vx: view?.x || 0, vy: view?.y || 0, moved: true }; vp.classList.add('panning'); vp.setPointerCapture?.(ev.pointerId); return; }
   if (ev.button !== 0) return; vp.focus({ preventScroll: true });
   pan = { x: ev.clientX, y: ev.clientY, vx: view?.x || 0, vy: view?.y || 0, moved: false }; vp.setPointerCapture?.(ev.pointerId);
@@ -924,7 +964,7 @@ function drawMini() {
   const b0 = bounds(), b = { x: b0.x - 40, y: b0.y - 20, w: b0.w + 80, h: b0.h + 40 }, W = 168, H = 104, pad = 8;
   const k = Math.min((W - pad * 2) / Math.max(1, b.w), (H - pad * 2) / Math.max(1, b.h)), ox = pad + ((W - pad * 2) - b.w * k) / 2 - b.x * k, oy = pad + ((H - pad * 2) - b.h * k) / 2 - b.y * k;
   msv.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  for (const n of L.nodes) { const r = svg('rect', { x: ox + n.x * k, y: oy + n.y * k, width: Math.max(2, n.w * k), height: Math.max(2, (n.h || NH) * k), rx: 2, class: 'n' + (n.id === selId ? ' sel' : '') }); r.style.fill = n.status === 'error' ? 'var(--wk-err)' : n.id === selId || n.status === 'running' ? 'var(--wk-info)' : 'var(--wk-muted)'; msv.append(r); }
+  for (const n of L.nodes) { const r = svg('rect', { x: ox + n.x * k, y: oy + n.y * k, width: Math.max(2, n.w * k), height: Math.max(2, (n.h || NH) * k), rx: 2, class: 'n' + (n.id === selId ? ' sel' : '') }); r.style.fill = n.status === 'error' ? 'var(--wk-err)' : n.id === selId || n.status === 'running' ? 'var(--wk-info)' : (TYPES[n.type] || TYPES.tool).c; msv.append(r); }
   msv.append(svg('rect', { class: 'vw', x: ox + (-view.x / view.z) * k, y: oy + (-view.y / view.z) * k, width: vp.clientWidth / view.z * k, height: vp.clientHeight / view.z * k }));
   mini.k = k; mini.ox = ox; mini.oy = oy;
 }
@@ -977,7 +1017,7 @@ sourceButton.onclick = async () => {
   ++sourceSeq;
   pickSource(next); sourceLabel(next.title);
 };
-$('bp-refresh').onclick = sources;
+$('bp-refresh').onclick = () => { if (src) void load(true); void sources(); };
 function selectTab(active) {
   for (const button of active.parentElement.querySelectorAll('[role="tab"]')) {
     button.setAttribute('aria-selected', String(button === active));
@@ -997,18 +1037,19 @@ function switchPage(replay, focus) {
   $('bp-app').hidden = replay; $('rg-replay').hidden = !replay;
   $('bp-actions').hidden = replay; $('bp-history').hidden = !replay;
   selectTab($(replay ? 'bp-replay' : 'bp-tab'));
-  clearTimeout(gTimer);
+  persist();
+  clearTimeout(gTimer); graphRequest++; busy = false;
   if (replay) { board?.hide(); pickSource(focus); void sources(); }
   else board?.show();
 }
 $('bp-tab').onclick = () => switchPage(false);
 $('bp-replay').onclick = () => switchPage(true);
 const board = window.mountBlueprint?.({
-  $, el, svg, icon, call, toast, openFile, copy, dur, selectTab, zoomControls, taskProgress, pickHistory,
+  $, el, svg, icon, call, toast, openFile, copy, dur, selectTab, zoomControls, taskProgress, pickHistory, canvasViews, persist,
   // Reading a reply must not fetch model-supplied image URLs or local files.
   markdown: text => RX?.markdown(text, { host: rxHost, inlineImages: false }) || el('p', 'bp-text', text),
   showCanvas: () => switchPage(false)
 });
 vscode.postMessage({ type: 'ready' });
-if (!board) switchPage(true);
+if (!board || saved.replay) switchPage(true);
 })();

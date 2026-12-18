@@ -30,21 +30,21 @@
 .codicon-refresh:before{content:"\eb37"}.codicon-remove:before{content:"\eb3b"}.codicon-add:before{content:"\ea60"}.codicon-symbol-structure:before{content:"\ea91"}.codicon-debug-pause:before{content:"\ead1"}
 .codicon-globe:before{content:"\eb01"}.codicon-pin:before{content:"\eb2b"}.codicon-circle-slash:before{content:"\eabd"}.codicon-link-external:before{content:"\ea99"}.codicon-organization:before{content:"\ea7e"}.codicon-discussion:before{content:"\ea6b"}
 
-.rg-vp{overflow:hidden;background:var(--wk-bg)}
+.rg-vp{overflow:hidden;cursor:grab;touch-action:none;background-color:var(--rg-bg);background-image:radial-gradient(color-mix(in srgb,var(--rg-fg) 10%,transparent) 1px,transparent 1px);background-size:20px 20px}
 .rg-vp.panning,.rg-vp.panning .rg-node{cursor:grabbing}.rg-vp.pan-ready,.rg-vp.pan-ready .rg-node{cursor:grab}.rg-vp:focus{outline:none}
 .rg-world{position:absolute;left:0;top:0;transform-origin:0 0}
-.rg-world svg{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+.rg-world > #edges{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
 .rg-edge{fill:none;stroke:color-mix(in srgb,var(--rg-fg) 28%,transparent);stroke-width:1.5}
 .rg-edge.fork{stroke-dasharray:4 3}
 .rg-edge.live{stroke:var(--rg-accent);stroke-dasharray:6 4;animation:rgdash 1s linear infinite}
 @keyframes rgdash{to{stroke-dashoffset:-20}}
 .rg-row{position:absolute;font-size:11px;color:var(--rg-muted);white-space:nowrap;display:flex;gap:6px;align-items:center;pointer-events:none}
 .rg-row b{color:var(--rg-fg);font-weight:600}
-.rg-row .st{padding:0 6px}
+.rg-row .st{padding:0 6px;border:1px solid var(--rg-border);border-radius:10px}
 .rg-row .st.error{color:var(--rg-bad);border-color:color-mix(in srgb,var(--rg-bad) 50%,transparent)}
 .rg-row .st.running{color:var(--rg-accent);border-color:color-mix(in srgb,var(--rg-accent) 50%,transparent)}
 .rg-lane{position:absolute;font-size:11px;color:var(--rg-muted);white-space:nowrap}
-.rg-float{position:absolute;display:flex;gap:2px;align-items:center;padding:2px;border-radius:var(--wk-radius);background:var(--wk-raised);border:1px solid var(--wk-border);cursor:default}
+.rg-float{position:absolute;display:flex;gap:2px;align-items:center;padding:3px;border-radius:8px;background:var(--wk-raised);border:1px solid var(--wk-border-strong);box-shadow:0 2px 8px var(--vscode-widget-shadow,#0002);cursor:default}
 .rg-hint{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--rg-muted);font-size:13px;text-align:center;line-height:1.8;padding:40px;pointer-events:none}
 
 .rg-zoom{right:14px;bottom:14px}
@@ -56,36 +56,44 @@
 .rg-float{z-index:5}
 
 /* rungraph-20261127 v3.1：卡片直接画在画布上 */
-.rg-top{position:absolute;left:0;right:0;top:0;z-index:6;display:flex;flex-wrap:wrap;align-items:center;gap:5px 12px;padding:6px 12px;background:var(--wk-bg);border-bottom:1px solid var(--wk-border);max-height:38%;overflow:auto}
+.rg-top{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:7px 14px 9px;background:var(--rg-bg);border-bottom:1px solid var(--rg-border);max-height:38%;overflow:auto}
 .rg-title{display:flex;align-items:center;gap:7px;min-width:0;font-size:13px}
 .rg-title b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:38vw}
-.rg-title .tag{font-size:var(--wk-fs-xs);color:var(--wk-muted)}
+.rg-title .tag{font-size:var(--wk-fs-xs);color:var(--rg-muted);border-radius:10px;border:1px solid var(--rg-border);padding:1px 7px;white-space:nowrap}
 .rg-title .tag.live{color:var(--rg-accent);border-color:color-mix(in srgb,var(--rg-accent) 50%,transparent);display:inline-flex;align-items:center;gap:5px}
 .dot{width:6px;height:6px;border-radius:50%;background:var(--rg-accent);animation:rgblink 1.1s infinite}
 @keyframes rgblink{50%{opacity:.35}}
-.rg-stats{display:flex;gap:10px;font-size:11px;color:var(--rg-muted)}.rg-stats .bad{color:var(--rg-bad)}
-.rg-chips{display:flex;flex-wrap:wrap;gap:4px}
-.rg-chips .wk-btn[aria-pressed=true]:not(:hover){color:var(--wk-fg);background:transparent;border-color:transparent}
-.rg-chips [aria-pressed=false]{opacity:.6;text-decoration:line-through}
-.rg-right{margin-left:auto;display:flex;flex-wrap:wrap;align-items:center;gap:4px}
-.rg-q{width:150px;max-width:100%}
+.rg-stats{display:flex;flex-wrap:wrap;gap:3px 10px;font-size:11px;color:var(--rg-muted);font-variant-numeric:tabular-nums}.rg-stats .bad{color:var(--rg-bad)}
+.rg-chips{order:1;display:flex;gap:6px;flex:1 0 100%;min-width:0;overflow-x:auto;scrollbar-width:thin;padding:1px}
+.rg-chips:empty{display:none}
+.rg-chips .wk-btn.sm{flex:none;border-radius:13px;border:1px solid var(--rg-border);gap:5px;padding:0 8px;height:24px;font-size:11.5px}
+.rg-chips .wk-btn[aria-pressed=true]{color:var(--rg-fg);background:color-mix(in srgb,var(--tone) 9%,var(--rg-bg));border-color:color-mix(in srgb,var(--tone) 35%,var(--rg-border))}
+.rg-chips .wk-btn[aria-pressed=true] .codicon{color:color-mix(in srgb,var(--tone) 76%,var(--rg-fg))}
+.rg-chips .wk-btn:hover{border-color:var(--rg-accent)}
+.rg-chips [aria-pressed=false]{color:var(--rg-muted);opacity:.7}
+.rg-chips .wk-count{padding:0;background:none;color:var(--rg-muted);font-variant-numeric:tabular-nums}
+.rg-right{margin-left:auto;display:flex;align-items:center;gap:4px;max-width:100%}
+.rg-q{width:165px;min-width:70px;max-width:100%}
+.rg-right .wk-btn{font-size:12px;gap:4px}
+.rg-right .wk-btn[aria-pressed=true]{color:var(--wk-info);background:var(--wk-hover)}
+.rg-hint{flex-direction:column;gap:10px}.rg-hint>.codicon{font-size:30px}.rg-hint button{pointer-events:auto}
+@media(max-width:760px){.rg-right{flex:1 0 100%;margin:0}.rg-q{flex:1}.rg-title b{max-width:56vw}.rg-mini{display:none}.rg-right .wk-btn span:not(.codicon){display:none}}
 .rg-row{gap:8px}
 .rg-lane .codicon{font-size:11px}
 .rg-arrow{fill:color-mix(in srgb,var(--rg-fg) 35%,transparent)}
 /* 卡片 */
-.rg-node,.bp-card{position:absolute;border:1px solid var(--vscode-contrastBorder,var(--wk-border-strong));border-radius:var(--wk-radius-md);background:var(--wk-raised);color:var(--wk-fg);user-select:none}
-.rg-node:hover,.bp-card:hover{border-color:var(--wk-muted)}
-.rg-node.sel,.bp-card[aria-pressed=true]{border-color:var(--wk-focus);outline:1px solid var(--wk-focus);outline-offset:0}
-.rg-node{min-height:56px;cursor:grab}
-.rg-node.error .ic{color:var(--wk-err)}
-.rg-node.running .ic{color:var(--wk-info)}
-.rg-node.waiting .ic{color:var(--wk-warn)}
+.rg-node{position:absolute;min-height:56px;cursor:grab;user-select:none;border:1px solid var(--vscode-contrastBorder,var(--rg-border));border-top:3px solid var(--tone);border-radius:11px;background:var(--rg-card);color:var(--rg-fg);box-shadow:0 2px 6px var(--vscode-widget-shadow,#0002)}
+.rg-node:hover{border-color:color-mix(in srgb,var(--tone) 60%,var(--rg-border));border-top-color:var(--tone)}
+.rg-node.error{--tone:var(--rg-bad)!important;border-color:var(--rg-bad)}
+.rg-node.running{border-color:var(--rg-accent)}.rg-node.running .ic{animation:rgblink 1.4s ease-in-out infinite}
+.rg-node.waiting{border-color:var(--rg-warn)}
+.rg-node.sel{outline:2px solid var(--rg-accent);outline-offset:2px;z-index:2}
 .rg-node.dim{opacity:.2}
-.rg-node .hd{display:flex;align-items:center;gap:8px;height:34px;padding:0 12px}
-.rg-node .ic{display:flex;flex:none;color:var(--wk-muted);font-size:16px}
+.rg-node .hd{display:flex;align-items:center;gap:8px;height:40px;padding:0 12px 0 10px}
+.rg-node .ic{width:24px;height:24px;border-radius:7px;display:grid;place-items:center;flex:none;color:color-mix(in srgb,var(--tone) 75%,var(--rg-fg));background:color-mix(in srgb,var(--tone) 15%,transparent);font-size:14px}
 .rg-node .ty{flex:1;min-width:0;font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rg-node .du{font-size:11px;color:var(--rg-muted);font-variant-numeric:tabular-nums}
-.rg-node .st{font-size:var(--wk-fs-xs)}.rg-node .st.running{color:var(--wk-info)}.rg-node .st.error{color:var(--wk-err)}
+.rg-node .st{font-size:11px;padding:0 6px;border:1px solid currentColor;border-radius:9px;color:var(--rg-muted)}.rg-node .st.running{color:var(--wk-info)}.rg-node .st.error{color:var(--wk-err)}.rg-node .st.waiting{color:var(--rg-warn)}
 .rg-node .bdy{padding:0 12px 10px;display:flex;flex-direction:column;gap:6px;cursor:auto;user-select:text}
 .rg-node .bdy:empty{display:none}
 .rg-node.term .bdy{padding-bottom:10px}
@@ -288,7 +296,6 @@ mark{background:color-mix(in srgb,#f5c518 40%,transparent);color:inherit;border-
         <button type="button" class="wk-btn ghost" id="bp-directory" aria-expanded="false"><span class="codicon codicon-folder" aria-hidden="true"></span><span class="wk-ellipsis" id="bp-folder">目录</span><span class="codicon codicon-chevron-down" aria-hidden="true"></span></button>
         <button type="button" class="wk-btn ghost" id="bp-permission" aria-expanded="false"><span class="codicon codicon-lock" aria-hidden="true"></span><span id="bp-access">权限</span><span class="codicon codicon-chevron-down" aria-hidden="true"></span></button>
         <button type="button" class="wk-btn ghost" id="bp-persona" aria-expanded="false"><svg width="15" height="15" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.5"/><circle cx="10" cy="7" r="2.6"/><path d="M4.5 16a5.7 5.7 0 0 1 11 0"/></svg><span id="bp-persona-name" class="wk-ellipsis">人设</span><span class="codicon codicon-chevron-down" aria-hidden="true"></span></button>
-        <button type="button" class="wk-btn ghost" id="bp-language" aria-expanded="false"><span class="codicon codicon-globe" aria-hidden="true"></span><span id="bp-language-name" class="wk-ellipsis">语言</span><span class="codicon codicon-chevron-down" aria-hidden="true"></span></button>
       </div>
       <div id="bp-menu" popover="auto" role="group"></div>
     </form>
@@ -301,8 +308,12 @@ mark{background:color-mix(in srgb,#f5c518 40%,transparent);color:inherit;border-
     </div>
     <div id="bp-hint" role="status" hidden></div>
     <div id="bp-pane" class="wk-split">
-      <section id="bp-canvas" tabindex="0" aria-label="智能体依赖图，滚轮缩放，拖动画布或节点，句点键适应视图">
+      <section id="bp-canvas" tabindex="0" aria-label="节点画布，双击编辑，右键更多操作，按住 Ctrl 框选，滚轮缩放，句点适应视图">
         <div id="bp-scene"><svg id="bp-links" aria-hidden="true"></svg><div id="bp-cards"></div></div>
+        <div id="bp-marquee" hidden></div>
+        <div id="bp-context" popover="auto" role="group"></div>
+        <div id="bp-mini" class="rg-float rg-mini" title="小地图：拖动定位" hidden><svg viewBox="0 0 168 104" aria-hidden="true"></svg></div>
+        <div id="bp-selection" class="rg-float" hidden></div>
         <div class="rg-float rg-zoom" id="bp-zoom" role="group" aria-label="画布工具">
           <button class="wk-icon-btn" id="bp-arrange" title="重新布局" aria-label="重新布局"><span class="codicon codicon-list-tree" aria-hidden="true"></span></button><span class="wk-divider"></span>
         </div>
