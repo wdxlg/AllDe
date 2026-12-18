@@ -340,15 +340,25 @@ function ocMergeBackRuntimeToCanonical(runtimeUd, canonicalUd) {
 function ocStartLiveUserDataMirror(activeUd, canonicalUd) {
   if (!activeUd || !canonicalUd || ocSameResolvedPath(activeUd, canonicalUd)) return;
   const lastState = new Map();
+  // Avoid re-reading unchanged settings and snippets on Electron's main
+  // thread. Keep the existing watcher, conflict policy and fallback poll.
+  const digests = new Map();
   const hashFile = (f) => {
     try {
-      if (!fs14.existsSync(f)) return null;
-      const st = fs14.statSync(f);
-      if (!st.isFile() || st.size > 16 * 1024 * 1024) return null;
+      const st = fs14.statSync(f, { throwIfNoEntry: false });
+      if (!st?.isFile() || st.size > 16 * 1024 * 1024) { digests.delete(f); return null; }
+      const stamp = `${st.dev}:${st.ino}:${st.ctimeMs}:${st.mtimeMs}:${st.size}`;
+      const hit = digests.get(f), now = Date.now();
+      if (hit?.stamp === stamp && now < hit.until) return hit.value;
       const buf = fs14.readFileSync(f);
       const sha = createHashOc("sha256").update(buf).digest("hex");
-      return { sha, mtimeMs: st.mtimeMs, size: st.size };
+      const value = { sha, mtimeMs: st.mtimeMs, size: st.size };
+      // Stagger the fallback recheck for coarse timestamps and missed events.
+      if (digests.size >= 4096 && !hit) digests.delete(digests.keys().next().value);
+      digests.set(f, { stamp, value, until: now + 60000 + parseInt(sha.slice(0,4),16) });
+      return value;
     } catch {
+      digests.delete(f);
       return null;
     }
   };
@@ -431,7 +441,11 @@ function ocStartLiveUserDataMirror(activeUd, canonicalUd) {
   ]) {
     try {
       fs14.mkdirSync(dir, { recursive: true });
-      const w = fs14.watch(dir, { persistent: false }, () => schedule());
+      const w = fs14.watch(dir, { persistent: false }, (_event, name) => {
+        if (name) digests.delete(path3.join(dir, String(name)));
+        else digests.clear();
+        schedule();
+      });
       w.on("error", () => {});
       watchers.push(w);
     } catch {}
@@ -444,6 +458,7 @@ function ocStartLiveUserDataMirror(activeUd, canonicalUd) {
     if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; }
     clearInterval(interval);
     for (const w of watchers) { try { w.close(); } catch {} }
+    digests.clear();
     tick();
   };
   app15.once("will-quit", () => {

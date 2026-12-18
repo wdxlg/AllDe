@@ -469,7 +469,7 @@
     b.disabled = true;
     try {
       const shot = await fb.capture('region');
-      if (shot?.path && onPanel(owner)) drawImage(null,shot);
+      if (shot?.path && onPanel(owner)) addImage(shot);
     } catch (e) { toast('截图失败：' + (e.message || e), true); }
     finally { b.disabled = false; }
   }

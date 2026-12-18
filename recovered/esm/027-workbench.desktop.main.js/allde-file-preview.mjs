@@ -800,7 +800,9 @@ function ocFpEnsureStyle(doc) {
 .oc-fp-ext-pill{color:var(--vscode-descriptionForeground);background:var(--vscode-toolbar-hoverBackground);font-weight:500}
 .oc-fp-head button{border-radius:4px}.oc-fp-head button:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:-1px}
 .oc-fp-annotate{gap:5px;width:auto;padding:0 7px;font:inherit;margin-inline:4px}.oc-fp-annotate .codicon{font-size:15px}
-.oc-fp-panel.oc-inking{min-height:min(410px,84vh);min-width:min(680px,91vw)}
+.oc-fp-backdrop .oc-fp-panel.oc-inking{position:relative;box-sizing:border-box;width:min(1420px,94vw)!important;height:min(960px,92dvh)!important;min-width:0;min-height:0;max-width:96vw;max-height:96dvh;overflow:hidden}
+.oc-fp-panel.oc-inking>:not([data-allde-ink]){visibility:hidden;pointer-events:none}
+.oc-fp-panel .oc-fp-body,.oc-fp-body :is(pre,code){scrollbar-width:thin;scrollbar-color:var(--vscode-scrollbarSlider-background,#8887) transparent;overscroll-behavior:contain}
 .oc-fp-backdrop:has(.oc-inking) .oc-fp-side-nav{display:none}
 @media(max-width:780px){.oc-fp-head .oc-fp-meta,.oc-fp-head .oc-fp-nav-group,.oc-fp-head .oc-fp-ext-pill{display:none}.oc-fp-backdrop .oc-fp-panel{min-width:0;max-width:96vw;width:96vw}.oc-fp-side-nav{width:28px;height:28px}.oc-fp-side-nav.prev{left:1px}.oc-fp-side-nav.next{right:1px}}
 .oc-fp-body{position:relative;flex:1 1 auto;min-height:0;overflow:auto}
@@ -833,6 +835,7 @@ function ocFpEnsureStyle(doc) {
 }
 
 function ocFpCleanupItem(cur) {
+  cur.imageZoom = undefined;
   if (!cur) return;
   try { cur.mdDispose?.dispose(); cur.mdDispose = null; } catch {}
   try { cur.disposeMsg?.dispose(); cur.disposeMsg = null; } catch {}
@@ -1231,6 +1234,12 @@ async function ocShowFilePreview(accessor, arg, listArg, origin) {
     }
     const tag = e.target?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable) return;
+    if (!e.altKey && cur.imageZoom && ['+','=','-','0','1'].includes(e.key)) {
+      e.preventDefault(); e.stopImmediatePropagation(); cur.imageZoom(e.key); return;
+    }
+    if (!e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'p' && !mark.disabled) {
+      e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) mark.click(); return;
+    }
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     if (e.key === "ArrowLeft" || e.code === "Numpad4" || (e.location === 3 && e.key === "4")) {
       if (cur.list.length > 1) { e.preventDefault(); e.stopPropagation(); navigate(-1); }
@@ -1328,7 +1337,7 @@ async function ocShowFilePreview(accessor, arg, listArg, origin) {
         let scale = 1, tx = 0, ty = 0, dragging = false, sx = 0, sy = 0;
         const applyTf = () => {
           img.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
-          zoomPill.textContent = `${Math.round(scale * 100)}% · 滚轮缩放 · 双击还原`;
+          zoomPill.textContent = `${Math.round(scale * img.clientWidth * 100 / (img.naturalWidth || 1))}% · 0 适应 · 1 原图 · P 标注`;
         };
         img.onload = () => {
           if (img.naturalWidth && img.naturalHeight) {
@@ -1343,6 +1352,12 @@ async function ocShowFilePreview(accessor, arg, listArg, origin) {
           cur.webview = ocFpMountWebview(webviewService, body, uri, ocFpWebviewHtml(uri, "image"), name, win);
           wireWebviewMessages(false);
         };
+        cur.imageZoom = key => {
+          if (!img.clientWidth || !img.naturalWidth) return;
+          if (key === '0' || key === '1') { tx = ty = 0; scale = key === '0' ? 1 : img.naturalWidth / img.clientWidth; }
+          else scale = Math.max(.1,Math.min(12,scale * (key === '-' ? .8 : 1.25)));
+          applyTf();
+        };
         body.onwheel = (we) => {
           we.preventDefault();
           const factor = we.deltaY < 0 ? 1.15 : 1 / 1.15;
@@ -1351,9 +1366,7 @@ async function ocShowFilePreview(accessor, arg, listArg, origin) {
           applyTf();
         };
         body.ondblclick = () => {
-          if (scale !== 1 || tx !== 0 || ty !== 0) { scale = 1; tx = 0; ty = 0; }
-          else scale = 2;
-          applyTf();
+          cur.imageZoom(scale !== 1 || tx || ty ? '0' : '1');
         };
         body.onmousedown = (me) => {
           if (me.button !== 0) return;

@@ -326,6 +326,18 @@
 			}
 		}
 	}
+	// Draw over the visible part of the screen. The input stage stays inert
+	// until the editor closes; only the flattened PNG goes into the draft.
+	function markPlacement(root, stage, source) {
+		return () => {
+			const bounds = root.getBoundingClientRect(), screen = stage.getBoundingClientRect();
+			const scale = Math.min(screen.width / source.width, screen.height / source.height);
+			const w = source.width * scale, h = source.height * scale;
+			return { x:screen.left-bounds.left+(screen.width-w)/2, y:screen.top-bounds.top+(screen.height-h)/2, w, h };
+		};
+	}
+	// The viewer owns the outer window. Inside it use the actual floatball
+	// document, not a second implementation of its composer or turn renderer.
 	function conversationPanel({ root, dock, chatBtn, dismiss, viewerChat, canChoose, canApprove, screenBounds, img, stage, markBtn, view }) {
 		dock.className = 'dc-dock dc-assistant';
 		dock.setAttribute('role', 'region'); dock.setAttribute('aria-label', '对话');
@@ -396,34 +408,14 @@
 		const send = make('button', 'dc-submit');
 		const thumb = action(make('button', ''), 'ink', '编辑待发图片');
 		const remove = action(make('button', ''), 'close', '移除待发图片');
-		let picture, editor, still;
-		// Keep the exact pending PNG visible beside the conversation. A still
-		// must never act as a proxy for clicks on the live computer underneath.
-		function resumeLive() {
-			still?.remove(); still = undefined;
-			stage.classList.remove('dc-obscured');
-		}
-		function showStill(data) {
-			still = make('div','dc-still');
-			const image = make('img',''); image.alt = '待发的电脑标注画面'; image.src = data;
-			const edit = make('button',''); edit.title = '继续标注'; edit.append(image);
-			edit.onclick = () => editPicture('edit');
-			const live = action(make('button','dc-live-return'),'play','返回实时画面，保留待发附件','返回实时');
-			live.onclick = resumeLive;
-			const strip = make('div','dc-still-strip');
-			strip.append(make('span','','待发标注 · 非实时'),live);
-			still.append(edit,strip);
-			stage.after(still); stage.classList.add('dc-obscured');
-		}
-		function setPicture(next, marked = false) {
-			resumeLive();
+		let picture, editor;
+		function setPicture(next) {
 			picture = next;
 			attachment.hidden = !picture;
 			thumb.replaceChildren();
 			if (picture) {
 				const preview = make('img',''); preview.alt = '待发图片'; preview.src = picture;
 				thumb.append(preview, '编辑图片');
-				if (marked) showStill(picture);
 			}
 		}
 		function editPicture(kind) {
@@ -447,7 +439,7 @@
 							reader.readAsDataURL(blob);
 						});
 						if (controller.signal.aborted || !allowed || epoch !== n || working) throw Error('对话已变化，请重新打开。');
-						setPicture(data, kind === 'mark' || !!still); sync(); void open();
+						setPicture(data); sync(); void open();
 					}
 				});
 				if (!opened) editor = null;
@@ -693,38 +685,18 @@
 		metaText.className = 'dc-meta';
 		pill.className = 'dc-readonly';
 		pill.textContent = '只读';
-		info.replaceChildren(icon('monitor'), make('span', 'dc-title', '电脑控制'), dot, stText, pill, metaText);
+		info.replaceChildren(icon('monitor'), dot, stText, pill, metaText);
 		stage.setAttribute('aria-label', '远程电脑画面');
 		const viewTools = make('div', 'dc-tools');
 		const inputTools = make('div', 'dc-tools dc-input-tools');
 		const settingsBtn = action(make('button', ''), 'settings', '画面设置');
 		const keysBtn = make('button', 'dc-keys-toggle');
 		const markBtn = action(make('button','dc-ink-trigger'), 'ink', '在当前画面上标注');
-		const inkStyle = make('style','',`
-			.allde-dc .dc-split > .dc-obscured{display:none!important}
-			.allde-dc .dc-still{flex:1 1 0;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--dc-bg)}
-			.allde-dc .dc-still button{cursor:pointer;background:none;color:var(--dc-fg);border:0;font:inherit;padding:0}
-			.allde-dc .dc-still > button{flex:1 1 0;min-height:0;min-width:0;position:relative;overflow:hidden}
-			.allde-dc .dc-still > button img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
-			.allde-dc .dc-still-strip{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:3px 10px;color:var(--dc-muted);font:12px var(--vscode-font-family,system-ui);border-top:1px solid var(--dc-border)}
-			.allde-dc .dc-still .dc-live-return{display:inline-flex;align-items:center;padding:4px 6px;gap:4px;border-radius:4px;color:var(--dc-blue)}
-			.allde-dc .dc-still button:hover{background:var(--dc-hover)}
-			.allde-dc .dc-still button:focus-visible{outline:1px solid var(--dc-focus);outline-offset:-1px}
-			.allde-dc .dc-live-return svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.5}
-			.allde-dc .dc-ink-trigger{position:absolute;z-index:1;right:14px;bottom:14px;width:34px;height:34px;display:grid;place-items:center;cursor:pointer;color:var(--dc-fg);background:var(--dc-panel);border:1px solid var(--dc-border);border-radius:6px;box-shadow:0 2px 8px #0003;touch-action:manipulation}
-			.allde-dc .dc-ink-trigger[hidden]{display:none}
-			.allde-dc .dc-ink-trigger:is(:hover,:focus-visible){color:var(--dc-blue);border-color:var(--dc-focus)}
-			.allde-dc .dc-ink-trigger svg{width:18px;height:18px;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;fill:none;pointer-events:none}
-		`);
-		for (const event of ['pointerdown','pointermove','pointerup','touchstart','touchmove','touchend','mousedown','mouseup','click','keydown','keyup']) {
-			markBtn.addEventListener(event, e => e.stopPropagation());
-		}
-		stage.append(inkStyle, markBtn);
 		viewTools.append(pauseBtn, fitBtn);
 		inputTools.append(ctlBtn, kbdBtn, keysBtn);
-		const chatBtn = action(make('button', 'dc-chat-btn'), 'chat', '对话', '对话');
+		const chatBtn = action(make('button', 'dc-chat-btn'), 'chat', '对话');
 		const floatBtn = action(make('button', 'dc-float-btn'), 'float', '浮动窗口');
-		bar.replaceChildren(info, viewTools, settingsBtn, inputTools, chatBtn, floatBtn, fullBtn);
+		bar.replaceChildren(info, viewTools, settingsBtn, inputTools, markBtn, chatBtn, floatBtn, fullBtn);
 		const backdrop = make('div', 'dc-backdrop');
 		const settings = make('div', 'dc-popup dc-settings');
 		settings.append(make('strong', 'dc-heading', '画面设置'));
@@ -738,6 +710,7 @@
 			field.append(control, icon('down'));
 			settings.append(field);
 		}
+					doneLabel:'完成', placement:kind === 'mark' ? markPlacement(root, stage, source) : undefined,
 		// Reuse the original shortcut handlers (including the lite touch scroll buttons).
 		keysBar.className = 'dc-popup dc-keys';
 		const modeRow = make('div', 'dc-segment');
@@ -833,7 +806,7 @@
 		function syncMode() {
 			for (const { btn, m } of modes) pressed(btn, m === state.tapMode);
 			const mode = modes.find(x => x.m === state.tapMode)?.btn.textContent || '单击';
-			action(keysBtn, 'shortcuts', `鼠标模式：${mode} · 快捷键`, state.tapMode === 'left' ? '快捷键' : mode);
+			action(keysBtn, 'shortcuts', `鼠标模式：${mode} · 快捷键`);
 			keysBtn.classList.toggle('dc-special', state.tapMode !== 'left');
 		}
 		function syncControl(canControl) {
@@ -850,7 +823,7 @@
 			inputTools.hidden = !canControl;
 			kbdBtn.disabled = keysBtn.disabled = !direct;
 			stage.classList.toggle('ctl-on', direct);
-			action(ctlBtn, 'cursor', direct ? '关闭鼠标操控' : '开启鼠标操控', '操控');
+			action(ctlBtn, 'cursor', direct ? '关闭鼠标操控' : '开启鼠标操控');
 			action(kbdBtn, 'keyboard', state.kbdOn ? '关闭键盘直传' : '开启键盘直传');
 			pressed(ctlBtn, direct); pressed(kbdBtn, state.kbdOn);
 		}

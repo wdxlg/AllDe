@@ -282,10 +282,11 @@ function sessionStateColor(session, tracker = SHARED_TRACKER) {
   return void 0;
 }
 
-function countChatSessionStates(sessions, tracker = SHARED_TRACKER) {
+function countChatSessionStates(sessions, tracker = SHARED_TRACKER, colorKeys) {
   let red = 0, amber = 0, yellow = 0, green = 0;
   for (const session of sessions ?? []) {
     const color = sessionStateColor(session, tracker);
+    colorKeys?.push(`${sessionKey(session)}=${color ?? ""}:${session.status ?? ""}`);
     if (color === "red") red++;
     else if (color === "amber") amber++;
     else if (color === "yellow") yellow++;
@@ -985,8 +986,8 @@ var AllDeChatTaskbarBadge = class extends Disposable {
       return;
     }
     const now = Date.now();
-    const hasActive = safeCall(() => this._agentSessionsService.model.sessions.some((s) => s.status === STATUS_IN_PROGRESS || s.status === STATUS_NEEDS_INPUT), false);
     const docHidden = safeCall(() => mainWindow.document.visibilityState === "hidden", false);
+    const hasActive = !force && !docHidden && safeCall(() => this._agentSessionsService.model.sessions.some((s) => s.status === STATUS_IN_PROGRESS || s.status === STATUS_NEEDS_INPUT), false);
     const minGap = force ? 0 : docHidden ? 8000 : hasActive ? 2000 : 5000;
     if (now - this._lastBridgeFetchAt < minGap) return;
     this._bridgeInFlight = true;
@@ -1080,14 +1081,15 @@ var AllDeChatTaskbarBadge = class extends Disposable {
       }
     }, void 0);
     this._markSeen();
-    const colorsKey = safeCall(() => this._agentSessionsService.model.sessions.map((s) => `${sessionKey(s)}=${sessionStateColor(s, this._tracker) ?? ""}:${s.status ?? ""}`).join(";"), "");
+    const colorKeys = [];
+    const counts = safeCall(() => countChatSessionStates(this._agentSessionsService.model.sessions, this._tracker, colorKeys), void 0);
+    if (!counts) return;
+    const colorsKey = colorKeys.join(";");
     if (colorsKey !== lastColorsKey) {
       lastColorsKey = colorsKey;
       refreshRenderedRows();
       notifyStateListeners();
     }
-    const counts = safeCall(() => countChatSessionStates(this._agentSessionsService.model.sessions, this._tracker), void 0);
-    if (!counts) return;
     const selection = selectBadge(counts);
     const size = overlayPixelSize();
     const key = selection ? `${selection.color}:${selection.count}@${size}` : "none";

@@ -31,14 +31,22 @@
     header,footer,section{flex:none;padding:5px 8px;background:var(--bar)}
     header{border-bottom:1px solid var(--rule)}footer,section{border-top:1px solid var(--rule)}
     header span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:500;margin:0 8px 0 3px;max-width:36%}
-    nav,section{overflow-x:auto;scrollbar-width:thin;justify-content:safe center;overscroll-behavior:contain}
+    nav,section{flex-wrap:wrap;justify-content:center;overscroll-behavior:contain}
     nav{flex:1;gap:2px}nav button:nth-child(7){margin-left:7px}
     button,input{flex:none;font:inherit;color:inherit;border:0;border-radius:4px;min-height:26px;background:transparent;padding:4px 6px}
     button{display:grid;place-items:center;cursor:pointer;white-space:nowrap}button:not(:disabled):hover{background:var(--over)}button:disabled{opacity:.38;cursor:default}
     button[aria-pressed=true]{background:var(--vscode-inputOption-activeBackground,#0078d435);color:var(--vscode-inputOption-activeForeground,inherit);box-shadow:inset 0 0 0 1px var(--vscode-inputOption-activeBorder,var(--ring))}
     button:focus-visible,input:focus-visible{outline:1px solid var(--ring);outline-offset:-1px}
     svg{width:16px;height:16px;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;fill:none}
-    article{flex:1;min-height:0;display:flex;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;background:color-mix(in srgb,var(--paper) 92%,#777)}
+    :host{color-scheme:light dark;min-width:0;min-height:0;isolation:isolate}
+    article{flex:1 1 0;min-width:0;min-height:0;display:flex;overflow:auto;overscroll-behavior:contain;contain:strict;background:color-mix(in srgb,var(--paper) 92%,#777)}
+    article,output{scrollbar-width:thin;scrollbar-color:var(--vscode-scrollbarSlider-background,#8887) transparent}
+    article:hover{scrollbar-color:var(--vscode-scrollbarSlider-hoverBackground,#888a) transparent}
+    article.fitted{overflow:hidden;scrollbar-width:none}
+    article::-webkit-scrollbar,output::-webkit-scrollbar{width:7px;height:7px;background:transparent}
+    article::-webkit-scrollbar-thumb,output::-webkit-scrollbar-thumb{background:var(--vscode-scrollbarSlider-background,#85858566)}
+    article::-webkit-scrollbar-corner{background:transparent}
+    article.panning canvas{cursor:grab!important}article.panning:active canvas{cursor:grabbing!important}
     figure{flex:none;position:relative;margin:auto;box-shadow:0 0 0 1px var(--rule);background:repeating-conic-gradient(var(--paper) 0 25%,var(--bar) 0 50%) 0 0/16px 16px}
     canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair;user-select:none}
     input[type=range]{width:76px;accent-color:var(--ring);padding:0}input[type=color]{width:28px;min-height:24px;height:24px;padding:1px;cursor:pointer}
@@ -49,6 +57,14 @@
     output{flex:1;min-width:0;color:var(--vscode-descriptionForeground,var(--muted,inherit));font-size:11px;overflow-wrap:anywhere;max-height:3.5em;overflow:auto;font-variant-numeric:tabular-nums}output.error{color:var(--vscode-errorForeground,#f48771)}
     @container ink (max-width:570px){header,footer{gap:1px;padding:4px}header span{display:none}button{padding:4px 5px}footer{flex-wrap:wrap}nav{flex:1 0 100%;order:-1;flex-wrap:wrap;gap:1px}.primary{margin-left:auto}section{gap:1px;flex-wrap:wrap;padding:3px}input[type=range]{width:60px}}
     @media(pointer:coarse){button{min-height:32px;padding-inline:7px}.dot{min-height:20px;width:20px}}
+    :host(.in-place),.placed{background:transparent;position:relative;overflow:hidden;cursor:default}
+    .placed article{position:absolute;overflow:hidden;outline:1px solid var(--ring);background:var(--paper)}
+    .placed figure{width:100%;height:100%;margin:0}
+    .ribbon{position:absolute;width:min(510px,calc(100% - 8px));max-height:calc(100% - 8px);overflow:auto;scrollbar-width:none;border:1px solid var(--rule);border-radius:5px;background:var(--bar);box-shadow:0 3px 14px #0005;cursor:default}
+    .ribbon footer{border:0;flex-wrap:wrap;gap:2px;padding:4px}
+    .ribbon nav{flex:1 1 auto;gap:1px}.ribbon button:not(.primary){padding-inline:5px}
+    .ribbon output:not(.error){display:none}.ribbon output.error{display:block;padding:5px 9px}
+    .ribbon .primary{margin-left:auto}.ribbon input[type=text]{min-width:100px}
   `;
   const make = (doc, tag, parent, text) => {
     const el = doc.createElement(tag);
@@ -79,7 +95,7 @@
     canvas.getContext('2d').drawImage(img, x, y, w, h, 0, 0, canvas.width, canvas.height);
     return canvas;
   }
-  function open({ doc = document, source, commit, signal, mount, title, onClose, maxBytes = 12 * 1024 * 1024 }) {
+  function open({ doc = document, source, commit, signal, mount, title, onClose, placement, copyImage, doneLabel = '继续', maxBytes = 12 * 1024 * 1024 }) {
     if (signal?.aborted || (mount || doc).querySelector('[data-allde-ink]')) return false;
     const win = doc.defaultView, previous = doc.activeElement;
     const parent = mount || doc.fullscreenElement || doc.querySelector('.monaco-workbench') || doc.body;
@@ -91,7 +107,7 @@
     dlg.setAttribute('aria-label', title || (source ? '预览标注' : '绘制'));
     dlg.style.cssText = 'padding:0;overflow:hidden;outline:0;-webkit-app-region:no-drag;' + (mount
       ? 'position:absolute;inset:0;z-index:100;display:block;pointer-events:auto;'
-      : 'margin:auto;width:min(1060px,96vw);height:min(790px,91dvh);max-width:100%;max-height:100%;border:1px solid var(--vscode-widget-border,var(--border,#80808066));border-radius:6px;box-shadow:0 10px 38px #0005;background:transparent;');
+      : 'position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(1320px,94vw);height:min(940px,92dvh);max-width:100vw;max-height:100dvh;border:1px solid var(--vscode-widget-border,var(--border,#80808066));border-radius:6px;box-shadow:0 10px 38px #0005;background:transparent;');
     if (!mount && win.innerWidth < 600) dlg.style.cssText += 'width:100vw;height:100dvh;border:0;border-radius:0;';
     const host = make(doc, 'div', dlg);
     const root = host.attachShadow({mode:'open'});
@@ -129,6 +145,9 @@
     function close() {
       if (closed) return;
       closed = true;
+      win.removeEventListener('keydown', hotkey, true);
+      win.removeEventListener('keyup', releaseSpace, true);
+      win.removeEventListener('blur', releaseSpace);
       signal?.removeEventListener('abort', close);
       observer.disconnect(); win.cancelAnimationFrame(frame);
       if (!mount) dlg.close();
@@ -138,19 +157,24 @@
       if (!saving && previous?.isConnected) previous.focus?.({preventScroll:true});
       onClose?.();
     }
-    function magnify(factor) {
-      if (!ready || active) return;
-      zoom = factor ? Math.max(1, Math.min(5, zoom * factor)) : 1;
+    function magnify(factor, at) {
+      if (!ready || active || placement) return;
+      const box = article.getBoundingClientRect(), before = figure.getBoundingClientRect();
+      const x = at?.clientX ?? box.left + box.width / 2, y = at?.clientY ?? box.top + box.height / 2;
+      const u = (x-before.left) / before.width, v = (y-before.top) / before.height;
+      zoom = factor === 'pixel' ? view.w * zoom / before.width : factor ? Math.max(.1, Math.min(12, zoom * factor)) : 1;
       fit();
-      article.scrollLeft = (article.scrollWidth - article.clientWidth) / 2;
-      article.scrollTop = (article.scrollHeight - article.clientHeight) / 2;
+      const after = figure.getBoundingClientRect();
+      article.scrollLeft += after.left + u * after.width - x;
+      article.scrollTop += after.top + v * after.height - y;
     }
-    button(header,'缩小',() => magnify(.8),'minus');
-    button(header,'适应预览',() => magnify(0),'fit');
-    button(header,'放大',() => magnify(1.25),'plus');
+    button(header,'缩小 (-)',() => magnify(.8),'minus');
+    button(header,'适应预览 (0)',() => magnify(0),'fit');
+    button(header,'放大 (+)',() => magnify(1.25),'plus');
+    button(header,'1:1',() => magnify('pixel')).title = '原始尺寸 (1)';
     const undoBtn = button(header, '撤销 Ctrl+Z', () => step(history, redo), 'undo');
     const redoBtn = button(header, '重做 Ctrl+Shift+Z', () => step(redo, history), 'redo');
-    button(header, '取消', () => { if (!saving) close(); }, 'close');
+    const cancel = button(header, '取消 (Esc)', () => { if (!saving) close(); }, 'close');
     const nav = make(doc, 'nav', footer);
     nav.setAttribute('aria-label','标注工具');
     for (const [id, label] of Object.entries({pen:'画笔',arrow:'箭头',rect:'矩形',oval:'椭圆',text:'文字批注',erase:'橡皮擦（只擦标注）',crop:'裁剪'})) {
@@ -183,8 +207,22 @@
       tools.set('cut', button(nav, '擦除原图', () => select('cut'),'cut'));
       tools.set('key', button(nav, '移除背景', () => select('key'),'key'));
     }
-    const save = button(footer, '继续', finish); save.className = 'primary';
-    save.title = '将当前画面加入附件，不发送消息';
+    const save = button(footer, doneLabel, () => finish()); save.className = 'primary';
+    save.title = '将标注图加入对话草稿 (Ctrl+Enter)';
+    const shortcuts = {p:'pen',b:'pen',a:'arrow',r:'rect',o:'oval',t:'text',e:'erase',c:'crop'};
+    for (const [key,id] of Object.entries(shortcuts)) if (key !== 'b') tools.get(id).title += ' ('+key.toUpperCase()+')';
+    let ribbon;
+    if (placement) {
+      host.className = 'in-place'; main.className = 'placed'; header.hidden = true;
+      ribbon = make(doc,'div',main); ribbon.className = 'ribbon';
+      ribbon.append(note,colors,extra,footer); save.before(undoBtn,redoBtn,cancel);
+      // The toolbar is outside the exported canvas. Keep it next to the
+      // selection; at a screen edge prefer the opposite side.
+      const move = button(footer,'将工具栏移到另一侧',() => {
+        ribbon.dataset.top = ribbon.dataset.top === 'yes' ? 'no' : 'yes'; fit();
+      },'fit');
+      footer.prepend(move);
+    }
     function choose(value) {
       color = custom.value = value;
       palette.style.setProperty('--ink',color);
@@ -205,11 +243,25 @@
       message(({text:'点击放置文字',crop:'拖动框选保留区域',erase:'仅擦除标注',cut:'擦除底图像素',key:'点击背景，清除相连的近似颜色',resize:'等比调整导出尺寸'})[tool] || `${width.value} × ${height.value}`);
     }
     function fit() {
-      if (!view) return;
-      const scale = zoom * Math.min(Math.max(1,article.clientWidth - 2) / view.w, Math.max(1,article.clientHeight - 2) / view.h);
+      if (!view || closed) return;
+      if (placement) {
+        const bounds = placement(), rw = ribbon.offsetWidth, rh = ribbon.offsetHeight;
+        const x = bounds.x + view.x * bounds.w / original.width, y = bounds.y + view.y * bounds.h / original.height;
+        const w = view.w * bounds.w / original.width, h = view.h * bounds.h / original.height;
+        Object.assign(article.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});
+        const below = y + h + 7;
+        const top = below + rh + 4 <= main.clientHeight ? below : y >= rh + 11 ? y - rh - 7 : main.clientHeight - rh - 6;
+        ribbon.style.left = Math.max(4,Math.min(main.clientWidth-rw-4,x+w-rw))+'px';
+        const opposite = top > (main.clientHeight-rh)/2 ? 5 : main.clientHeight-rh-5;
+        ribbon.style.top = Math.max(4,ribbon.dataset.top === 'yes' ? opposite : top)+'px';
+        return;
+      }
+      article.classList.toggle('fitted', zoom <= 1);
+      const scale = zoom * Math.min(Math.max(1,article.offsetWidth - 2) / view.w, Math.max(1,article.offsetHeight - 2) / view.h);
       figure.style.width = view.w * scale + 'px'; figure.style.height = view.h * scale + 'px';
     }
-    const observer = new win.ResizeObserver(fit); observer.observe(article);
+    const observer = new win.ResizeObserver(fit); observer.observe(placement ? main : article);
+    if (ribbon) observer.observe(ribbon);
     function step(from, to) {
       if (!ready || drag || saving || !from.length) return;
       const op = from.pop(); to.push(op); replay(op.tool === 'crop');
@@ -271,7 +323,15 @@
       c.restore();
     }
     // Operations use original pixel coordinates. Crop is a viewport, not a lossy rewrite.
-    function replay(resetSize) {
+    function replay(resetSize, preview = false) {
+      // Shape previews change the annotation layer only. A background color
+      // removal can cost millions of pixel visits, so do not run it per move.
+      if (preview) {
+        ctx.clearRect(0,0,view.w,view.h);
+        for (const op of history) if (op.tool !== 'key' && op.tool !== 'cut') paint(op);
+        if (active) paint(active);
+        return;
+      }
       view = {x:0,y:0,w:original.width,h:original.height};
       for (const op of history) if (op.tool === 'crop') view = op.box;
       if (resetSize) { zoom = 1; width.value = view.w; height.value = view.h; }
@@ -292,9 +352,23 @@
       const axis = (a,b,c,d) => Math.max(0, Math.min(d-1, Math.round((a-b)*d/c)));
       return [view.x+axis(e.clientX,r.left,r.width,view.w), view.y+axis(e.clientY,r.top,r.height,view.h)];
     }
+    let space = false, pan;
+    function releaseSpace(e) {
+      if (e && e.type !== 'blur' && e.code !== 'Space') return;
+      space = false; article.classList.remove('panning');
+    }
+    article.addEventListener('wheel', e => {
+      if (placement || !e.deltaY || e.shiftKey) return;
+      e.preventDefault(); magnify(e.deltaY < 0 ? 1.12 : 1/1.12,e);
+    }, {passive:false});
     ink.onpointerdown = e => {
+      if (!placement && ready && !saving && !active && e.isPrimary && (e.button === 1 || space && e.button === 0)) {
+        e.preventDefault(); ink.setPointerCapture(e.pointerId);
+        pan = {id:e.pointerId,x:article.scrollLeft+e.clientX,y:article.scrollTop+e.clientY}; return;
+      }
       if (!ready || saving || drag || e.button !== 0 || tool === 'resize' || !e.isPrimary) return;
       e.preventDefault();
+      dlg.focus({preventScroll:true});
       const op = {tool, color, line:+size.value, points:[point(e)]};
       if (tool === 'text') {
         if (!text.value.trim()) { text.focus(); return; }
@@ -304,17 +378,20 @@
       ink.setPointerCapture(e.pointerId); drag = e.pointerId; active = op; paint(op);
     };
     ink.onpointermove = e => {
+      if (pan?.id === e.pointerId) { article.scrollTo(pan.x-e.clientX,pan.y-e.clientY); return; }
       if (!active || e.pointerId !== drag) return;
       const p = point(e);
       if (['pen','erase','cut'].includes(active.tool)) {
         paint({...active,points:[active.points.at(-1),p]}); active.points.push(p);
       } else {
         active.points[1] = p;
-        if (!frame) frame = win.requestAnimationFrame(() => { frame = 0; if (active) replay(false); });
+        if (!frame) frame = win.requestAnimationFrame(() => { frame = 0; if (active) replay(false,true); });
       }
     };
     ink.onpointercancel = ink.onlostpointercapture = ink.onpointerup = e => {
+      if (pan?.id === e.pointerId) { pan = undefined; return; }
       if (!active || drag !== e.pointerId) return;
+      win.cancelAnimationFrame(frame); frame = 0;
       const op = active; active = drag = null;
       if (e.type !== 'pointerup') return replay(false);
       op.points.push(point(e));
@@ -326,7 +403,7 @@
       }
       record(op);
     };
-    async function finish() {
+    async function finish(mode = 'commit') {
       if (!ready || saving || active || save.disabled) return;
       if (tool === 'text' && text.value.trim()) { message('请先点击画面放置文字。',true); text.focus(); return; }
       const w = +width.value, h = +height.value;
@@ -339,19 +416,50 @@
         const blob = await new Promise(resolve => out.toBlob(resolve,'image/png'));
         if (!blob || blob.size > maxBytes) throw Error('图片太大，请裁剪或调小尺寸。');
         if (closed || !dlg.isConnected) return;
+        if (mode !== 'commit') {
+          if (mode === 'copy') {
+            if (copyImage) { await copyImage(blob); close(); return; }
+            if (!win.navigator.clipboard?.write || !win.ClipboardItem) throw Error('当前窗口无法访问剪贴板。');
+            await win.navigator.clipboard.write([new win.ClipboardItem({'image/png':blob})]);
+          } else {
+            const a = doc.createElement('a'); a.href = win.URL.createObjectURL(blob); a.download = 'AllDe-标注.png'; a.click();
+            win.setTimeout(() => win.URL.revokeObjectURL(a.href),30000);
+          }
+          saving = main.inert = false; hint(); dlg.focus({preventScroll:true}); return;
+        }
         await commit(blob);
         close();
       } catch (err) { saving = main.inert = false; message(err.message || '保存失败', true); }
     }
     dlg.oncancel = e => { e.preventDefault(); if (!saving) close(); };
-    dlg.onkeydown = e => {
-      e.stopPropagation();
-      if (!e.isComposing && e.key === 'Escape') { e.preventDefault(); if (!saving) close(); return; }
-      if (e.isComposing || root.activeElement?.tagName === 'INPUT') return;
-      if ((e.ctrlKey || e.metaKey) && ['z','y'].includes(e.key.toLowerCase())) {
-        e.preventDefault(); (e.shiftKey || e.key.toLowerCase() === 'y' ? redoBtn : undoBtn).click();
+    function hotkey(e) {
+      if (closed || !dlg.isConnected || e.isComposing || e.keyCode === 229 || e.altKey) return;
+      if (mount && !e.composedPath().includes(dlg) && doc.activeElement !== doc.body) return;
+      const target = root.activeElement, key = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+      const typing = target?.matches('input[type=text],input[type=number]');
+      const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+      if (key === 'escape') {
+        stop(); if (saving) return;
+        if (active) { win.cancelAnimationFrame(frame); frame = 0; active = drag = null; replay(false); }
+        else if (typing) dlg.focus({preventScroll:true});
+        else if (!colors.hidden) palette.click(); else close();
+        return;
       }
-    };
+      if (saving) return;
+      if (key === 'enter' && (mod || !typing && target?.tagName !== 'BUTTON')) { stop(); if (!e.repeat) void finish(); return; }
+      if (typing) { if (key === 'enter') { stop(); target.blur(); dlg.focus({preventScroll:true}); } return; }
+      if (mod && (key === 'z' || key === 'y')) { stop(); (e.shiftKey || key === 'y' ? redoBtn : undoBtn).click(); return; }
+      if (mod && (key === 's' || key === 'c')) { stop(); if (!e.repeat) void finish(key === 'c' ? 'copy' : 'download'); return; }
+      if (!placement && ['+','=','-','0','1'].includes(key)) { stop(); magnify(key === '0' ? 0 : key === '1' ? 'pixel' : key === '-' ? .8 : 1.25); return; }
+      if (mod || active) return;
+      if (!placement && e.code === 'Space') { stop(); space = true; article.classList.add('panning'); return; }
+      if (key === '[' || key === ']') { stop(); size.value = +size.value + (key === ']' ? 1 : -1); size.oninput(); return; }
+      if (Object.hasOwn(shortcuts,key)) { stop(); select(shortcuts[key]); if (tool !== 'text') dlg.focus({preventScroll:true}); }
+    }
+    win.addEventListener('keydown',hotkey,true);
+    win.addEventListener('keyup',releaseSpace,true);
+    win.addEventListener('blur',releaseSpace);
+    dlg.onkeydown = e => e.stopPropagation();
     for (const name of ['keyup','pointerdown','pointermove','pointerup','mousedown','mouseup','wheel','click','dblclick','paste','contextmenu']) dlg.addEventListener(name, e => e.stopPropagation());
     signal?.addEventListener('abort', close, {once:true});
     choose(color); select('pen'); save.disabled = undoBtn.disabled = redoBtn.disabled = true;

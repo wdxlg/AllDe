@@ -614,26 +614,52 @@ window.ocfb.panelReady();
 setTimeout(()=>window.ocfb.reconnect(),2000);
 </script></body></html>`;
 }
-function ocfbOverlayHtml() {
+function ocfbOverlayHtml(inkScript) {
   return `<!doctype html><html><head><meta charset="utf-8"><title>AllDe 截图</title><style>
 html,body{margin:0;width:100%;height:100%;overflow:hidden;cursor:crosshair;background:transparent;user-select:none}
 canvas{position:fixed;inset:0}
 #h{position:fixed;left:50%;top:18px;transform:translateX(-50%) translateY(-4px);background:rgba(30,30,30,.94);color:#e6e6e6;border:1px solid rgba(255,255,255,.14);box-shadow:0 4px 16px rgba(0,0,0,.35);font:12px/1.4 "Segoe UI","Microsoft YaHei UI",sans-serif;padding:5px 12px;border-radius:4px;pointer-events:none;opacity:0;transition:opacity .16s ease,transform .18s cubic-bezier(.16,1,.3,1)}
 body.dim #h{opacity:1;transform:translateX(-50%) translateY(0)}
-</style></head><body><canvas id="c"></canvas><div id="h">拖动框选截图区域 · Esc 或右键取消</div><script>
-const c=document.getElementById("c"),g=c.getContext("2d");let r=null,s=false,done=false,dim=false;
+#screen{width:100%;height:100%}body.editing #h{display:none}#editor{position:fixed;inset:0;cursor:default}#editor:empty{display:none}
+</style></head><body><canvas id="screen"></canvas><canvas id="c"></canvas><div id="h">拖动框选，松开即可标注 · Esc 或右键取消</div><div id="editor"></div>
+<script src="data:text/javascript;base64,${inkScript}"></script><script>
+const c=document.getElementById('c'),g=c.getContext('2d'),screenImage=document.getElementById('screen'),editor=document.getElementById('editor');
+let r=null,s=false,done=false,dim=false,editing;
 function size(){c.width=innerWidth;c.height=innerHeight;draw();}
 function draw(){g.clearRect(0,0,c.width,c.height);g.fillStyle=dim?"rgba(0,0,0,.34)":"rgba(0,0,0,.004)";g.fillRect(0,0,c.width,c.height);if(!r)return;const x=Math.min(r.x0,r.x1),y=Math.min(r.y0,r.y1),w=Math.abs(r.x1-r.x0),h=Math.abs(r.y1-r.y0);g.clearRect(x,y,w,h);g.fillStyle="rgba(0,0,0,.004)";g.fillRect(x,y,w,h);g.strokeStyle="#0078d4";g.lineWidth=1;g.strokeRect(x+.5,y+.5,w,h);g.fillStyle="#0078d4";for(const[px,py]of[[x,y],[x+w,y],[x,y+h],[x+w,y+h]])g.fillRect(px-2.5,py-2.5,5,5);const t=w+" × "+h;g.font="11.5px Consolas,Segoe UI,sans-serif";const tw=g.measureText(t).width+12;const ty=Math.max(4,y-22);g.fillStyle="rgba(30,30,30,.92)";g.fillRect(x,ty,tw,18);g.strokeStyle="rgba(255,255,255,.16)";g.strokeRect(x+.5,ty+.5,tw-1,17);g.fillStyle="#f0f0f0";g.fillText(t,x+6,ty+13);}
 function finish(v){if(done)return;done=true;window.ocfb.overlayDone(v);}
-function reset(){r=null;s=false;done=false;dim=false;document.body.classList.remove("dim");size();}
+function reset(){done=true;editing?.abort();editing=null;r=null;s=false;dim=false;screenImage.width=0;document.body.classList.remove('dim','editing');size();}
+function annotate(){
+  const x=Math.min(r.x0,r.x1),y=Math.min(r.y0,r.y1),w=Math.abs(r.x1-r.x0),h=Math.abs(r.y1-r.y0);
+  if(w<4||h<4){r=null;draw();return;}
+  const kx=screenImage.width/innerWidth,ky=screenImage.height/innerHeight;
+  const source=document.createElement('canvas');source.width=Math.round(w*kx);source.height=Math.round(h*ky);
+  source.getContext('2d').drawImage(screenImage,Math.round(x*kx),Math.round(y*ky),source.width,source.height,0,0,source.width,source.height);
+  document.body.classList.add('editing');editing=new AbortController();
+  const opened=window.allDeInk.open({mount:editor,source,signal:editing.signal,placement:()=>({x,y,w,h}),doneLabel:'完成',
+    async copyImage(blob){finish({png:new Uint8Array(await blob.arrayBuffer()),copy:true});},
+    async commit(blob){const bytes=new Uint8Array(await blob.arrayBuffer());finish({png:bytes});},
+    onClose(){if(!done)finish(null);}
+  });
+  if(!opened)finish(null);
+}
 addEventListener("resize",size);
-addEventListener("keydown",e=>{if(e.key==="Escape")finish(null);});
+addEventListener('keydown',e=>{if(!editing&&e.key==='Escape')finish(null);});
 addEventListener("contextmenu",e=>{e.preventDefault();finish(null);});
-addEventListener("pointerdown",e=>{if(e.button!==0||done)return;document.body.setPointerCapture?.(e.pointerId);r={x0:e.clientX,y0:e.clientY,x1:e.clientX,y1:e.clientY};s=true;draw();});
-addEventListener("pointermove",e=>{if(!s)return;r.x1=e.clientX;r.y1=e.clientY;draw();});
-addEventListener("pointerup",e=>{if(!s)return;s=false;r.x1=e.clientX;r.y1=e.clientY;const x=Math.min(r.x0,r.x1),y=Math.min(r.y0,r.y1),w=Math.abs(r.x1-r.x0),h=Math.abs(r.y1-r.y0);if(w<4||h<4){r=null;draw();return;}finish({x,y,w,h,vw:innerWidth,vh:innerHeight});});
-window.ocfb.on("ocfb:overlay-start",()=>{reset();window.focus();});
-window.ocfb.on("ocfb:overlay-dim",()=>{dim=true;document.body.classList.add("dim");draw();});
+addEventListener('pointerdown',e=>{if(e.button!==0||done||!dim||editing||!e.isPrimary)return;c.setPointerCapture(e.pointerId);r={x0:e.clientX,y0:e.clientY,x1:e.clientX,y1:e.clientY};s=true;draw();});
+function move(e){r.x1=Math.min(innerWidth,Math.max(0,e.clientX));r.y1=Math.min(innerHeight,Math.max(0,e.clientY));draw();}
+addEventListener('pointermove',e=>{if(s&&e.isPrimary)move(e);});
+addEventListener('pointercancel',()=>{s=false;r=null;draw();});
+addEventListener('pointerup',e=>{if(!s||!e.isPrimary)return;s=false;move(e);try{annotate();}catch{finish({error:true});}});
+window.ocfb.on('ocfb:overlay-start',async png=>{
+  reset();done=false;window.focus();
+  try{
+    const img=await createImageBitmap(new Blob([png],{type:'image/png'}));
+    if(done){img.close();return;}
+    screenImage.width=img.width;screenImage.height=img.height;screenImage.getContext('2d').drawImage(img,0,0);img.close();
+    dim=true;document.body.classList.add('dim');draw();
+  }catch{finish({error:true});}
+});
 window.ocfb.on("ocfb:overlay-reset",reset);
 size();
 </script></body></html>`;
@@ -1309,16 +1335,16 @@ function ocfbStart() {
     const th = s2.width > 240 ? im.resize({ width: 240, quality: "good" }) : im;
     return { path: f, name: ocfbPath.basename(f), width: s2.width, height: s2.height, mime: "image/png", thumb: th.toDataURL() };
   };
-  const ensureOverlay = () => {
+  const ensureOverlay = (inkScript) => {
     if (alive(overlay)) return overlay;
     overlay = new BrowserWindow({ width: 400, height: 300, frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, thickFrame: false, enableLargerThanScreen: true, show: false, title: "AllDe 截图", backgroundColor: "#00000000", webPreferences: webPrefs() });
     overlay.setAlwaysOnTop(true, "screen-saver");
     overlay.on("closed", () => { overlay = null; if (overlayResolve) overlayResolve(null); });
-    overlay.loadURL(ocfbDataUrl(ocfbOverlayHtml()));
+    overlay.loadURL(ocfbDataUrl(ocfbOverlayHtml(inkScript))).catch(() => overlayResolve?.(null));
     return overlay;
   };
-  const selectRegion = (display, shotP) => new Promise((resolve) => {
-    const o = ensureOverlay();
+  const selectRegion = (display, png, inkScript) => new Promise((resolve) => {
+    const o = ensureOverlay(inkScript);
     const b = display.bounds;
     let settled = false;
     overlayResolve = (v) => {
@@ -1329,8 +1355,7 @@ function ocfbStart() {
     const go = () => {
       if (settled || !alive(o)) return;
       o.setBounds(b); o.show(); o.setBounds(b); o.focus();
-      try { o.webContents.send("ocfb:overlay-start"); } catch {}
-      shotP.then(() => { try { if (!settled && alive(o)) o.webContents.send("ocfb:overlay-dim"); } catch {} }, () => { if (overlayResolve) overlayResolve(null); });
+      try { o.webContents.send('ocfb:overlay-start', png); } catch { overlayResolve?.(null); }
     };
     if (o.webContents.isLoading()) o.webContents.once("did-finish-load", go); else go();
   });
@@ -1355,18 +1380,17 @@ function ocfbStart() {
       if (ballWas) ball.setOpacity(0);
       await new Promise((r) => setTimeout(r, 40));
       const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-      const shotP = grabScreen(display);
-      shotP.catch(() => {});
-      if (mode !== "region") return saveImage(await shotP, "screen");
-      const r = await selectRegion(display, shotP);
+      const image = await grabScreen(display);
+      if (mode !== 'region') return saveImage(image,'screen');
+      // Only the trusted local overlay receives pixels. Never write the full
+      // desktop to disk or expose an arbitrary image path to the renderer.
+      const script = await ocfbFs.promises.readFile(ocfbPath.join(app.getAppPath(),'extensions','allde','media','floatball','ink-editor.js'),'base64');
+      const r = await selectRegion(display, image.toPNG(), script);
       if (!r) return { cancelled: true };
-      let img = await shotP;
-      const isz = img.getSize();
-      const kx = isz.width / (r.vw || display.bounds.width), ky = isz.height / (r.vh || display.bounds.height);
-      const rect = { x: Math.max(0, Math.round(r.x * kx)), y: Math.max(0, Math.round(r.y * ky)), width: Math.max(1, Math.round(r.w * kx)), height: Math.max(1, Math.round(r.h * ky)) };
-      rect.width = Math.min(rect.width, isz.width - rect.x); rect.height = Math.min(rect.height, isz.height - rect.y);
-      img = img.crop(rect);
-      return saveImage(img, "region");
+      if (r.error) throw Error('截图编辑器加载失败，请重试。');
+      const result = rich.pngSource(r.png);
+      if (r.copy) { clipboard.writeImage(result); return { cancelled:true }; }
+      return saveImage(result, 'region');
     } finally {
       capturing = false;
       if (alive(panel)) panel.setOpacity(cfg.panelOpacity);
@@ -1566,7 +1590,10 @@ function ocfbStart() {
   handle("ocfb:thumb", (p) => { try { const im = nativeImage.createFromPath(String(p || "")); if (im.isEmpty()) return ""; const s = im.getSize(); return (s.width > 240 ? im.resize({ width: 240 }) : im).toDataURL(); } catch { return ""; } });
   handle("ocfb:show-main", () => showMain());
   handle("ocfb:overlay-init", () => ({}));
-  on("ocfb:overlay-done", (v) => { if (overlayResolve) overlayResolve(v && typeof v === "object" ? { x: +v.x || 0, y: +v.y || 0, w: +v.w || 0, h: +v.h || 0, vw: +v.vw || 0, vh: +v.vh || 0 } : null); });
+  on('ocfb:overlay-done', (v,e) => {
+    if (!overlayResolve || !alive(overlay) || e.sender !== overlay.webContents || e.senderFrame !== overlay.webContents.mainFrame) return;
+    overlayResolve(v?.error ? {error:true} : v?.png instanceof Uint8Array ? {png:v.png, copy:v.copy===true} : null);
+  });
   const extCommand = (id) => {
     const e = endpoint(); if (!e) return;
     try {
