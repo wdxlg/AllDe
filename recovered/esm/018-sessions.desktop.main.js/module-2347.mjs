@@ -2427,7 +2427,11 @@ var ChatListItemRenderer = class extends Disposable {
       this.clearRenderedParts(templateData);
     }
     templateData.currentElement = element;
-    if (!findParentWithClass(templateData.rowContainer, "monaco-tree-sticky-row")) {
+    const isStickyScrollRow = !!findParentWithClass(templateData.rowContainer, "monaco-tree-sticky-row");
+    const group = !isStickyScrollRow && this.rendererOptions.renderStyle !== "minimal" && isRequestVM(element) && this.delegate.getRequestGroup?.(element.id);
+    if (group) templateData.rowContainer.dataset.ocRequestGroup = group;
+    else delete templateData.rowContainer.dataset.ocRequestGroup;
+    if (!isStickyScrollRow) {
       this.templateDataByRequestId.set(element.id, templateData);
     }
     templateData.rowContainer.classList.remove("pending-item", "pending-divider", "pending-request", "chat-pending-dragging", "terminal-command-request");
@@ -2555,7 +2559,6 @@ var ChatListItemRenderer = class extends Disposable {
     const supportsForkOrRestoration = this.rendererOptions.supportsFork || (this.rendererOptions.restorable ?? true);
     const checkpointEnabled = this.configService.getValue("chat.checkpoints.enabled" /* CheckpointsEnabled */) && supportsForkOrRestoration;
     const isPendingRequest = isRequestVM(element) && !!element.pendingKind;
-    const isStickyScrollRow = !!findParentWithClass(templateData.rowContainer, "monaco-tree-sticky-row");
     templateData.checkpointContainer.classList.toggle("hidden", isStickyScrollRow || isResponseVM(element) || isPendingRequest || isSystemInitiatedRequest || !checkpointEnabled);
     templateData.footerToolbar.refresh();
     templateData.checkpointToolbar.refresh();

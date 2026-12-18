@@ -13,7 +13,7 @@ import { ChatPendingDragController } from "./module-2375.mjs";
 import { WorkbenchObjectTree } from "./module-0636.mjs";
 import { ChatAccessibilityProvider } from "./module-2209.mjs";
 import { isRequestVM, isResponseVM } from "./module-0978.mjs";
-import { ocCompactChatRows } from "./allde-reply-enhance.mjs";
+import { ocCompactChatRows, ocEnsureReplyEnhanceStyles } from "./allde-reply-enhance.mjs";
 import { localize } from "./module-0001.mjs";
 import { asCssVariable, asCssVariableWithDefault } from "./module-0226.mjs";
 import { buttonSecondaryBackground, buttonSecondaryForeground } from "./module-0233.mjs";
@@ -228,6 +228,7 @@ var ChatListWidget = class extends Disposable {
       options3.defaultElementHeight ?? 200
     );
     const rendererDelegate = {
+      getRequestGroup: id => this._requestGroups?.get(id),
       getListLength: () => this._tree.getListRenderCount(null),
       onDidScroll: this.onDidScroll,
       container: this._container,
@@ -671,6 +672,7 @@ var ChatListWidget = class extends Disposable {
    */
   refresh() {
     if (!this._viewModel) {
+      this._requestGroups = undefined;
       this._tree.setChildren(null, []);
       this._lastItem = void 0;
       this._lastItemIdContextKey.set([]);
@@ -678,7 +680,9 @@ var ChatListWidget = class extends Disposable {
     }
     this._syncAllDeBranchVariants();
     const branchItems = this._applyAllDeBranchFilter(this._viewModel.getItems());
-    const items = ocCompactChatRows(branchItems, isRequestVM, isResponseVM);
+    const { items, requestGroups } = ocCompactChatRows(branchItems, isRequestVM, isResponseVM);
+    this._requestGroups = requestGroups;
+    if (requestGroups.size) ocEnsureReplyEnhanceStyles(this._container.ownerDocument);
     this._lastItem = items.at(-1);
     this._lastItemIdContextKey.set(this._lastItem ? [this._lastItem.id] : []);
     const treeItems = this._useTreeHierarchy ? this.createRequestTreeItems(items) : items.map((item) => ({ element: item, collapsed: false, collapsible: false }));
@@ -698,7 +702,7 @@ var ChatListWidget = class extends Disposable {
             `${isResponseVM(element) && element.renderData ? `_${this._visibleChangeCount}` : ""}` + // Re-render once content references are loaded
             (isResponseVM(element) ? `_${element.contentReferences.length}` : "") + // Re-render if element becomes hidden due to undo/redo
             `_${disablement ? `${disablement.afterUndoStop || "1"}` : "0"}_${isEditTarget ? "edit" : ""}_${isBlocked ? "blocked" : ""}` + // Re-render requests when editing starts/stops (for hover button visibility, click handlers)
-            (isRequestVM(element) ? `_${editing ? "1" : "0"}` : "") + // Re-render the old and new tail rows when the list grows or shrinks.
+            (isRequestVM(element) ? `_${editing ? "1" : "0"}_${requestGroups.get(element.id) ?? ""}` : "") + // Re-measure both edges when a request joins or leaves a group.
             `_${isLastItem ? "last" : ""}_setting${this._settingChangeCounter}` + // Rerender request if we got new content references in the response
             // since this may change how we render the corresponding attachments in the request
             (isRequestVM(element) && element.contentReferences ? `_${element.contentReferences?.length}` : "");

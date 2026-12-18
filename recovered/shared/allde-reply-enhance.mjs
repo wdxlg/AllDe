@@ -70,9 +70,8 @@ function ocIsReplyPlaceholder(part) {
 // Project the active branch onto the list, not the stored transcript. Removing
 // the row before tree layout also removes its toolbar, timer and measured height.
 export function ocCompactChatRows(items, isRequestVM, isResponseVM) {
-  if (items.length < 3) return items;
-  const user = row => isRequestVM(row) && row.pendingKind === undefined && !row.isSystemInitiated && !row.confirmation && !row.isTerminalCommand;
-  return items.filter((reply, index) => {
+  const user = row => !!row && isRequestVM(row) && row.pendingKind === undefined && !row.isSystemInitiated && !row.confirmation && !row.isTerminalCommand;
+  const visible = items.filter((reply, index) => {
     if (!isResponseVM(reply) || !reply.isComplete || reply.shouldBeRemovedOnSend) return true;
     const previous = items[index - 1];
     if (!user(previous) || previous.id !== reply.requestId || !user(items[index + 1])) return true;
@@ -88,6 +87,23 @@ export function ocCompactChatRows(items, isRequestVM, isResponseVM) {
       ?? [globalThis.__ocBridgeTasksForTurn?.(session, reply.requestId, reply.username, false)];
     return cards.some(card => card?.todos?.length);
   });
+
+  // Monaco recycles rows and may not mount both neighbours. Derive the group
+  // edges from this list's visible branch rather than DOM siblings or stored VMs.
+  const requestGroups = new Map();
+  let previous;
+  for (const row of visible) {
+    if (!user(row) || row.shouldBeRemovedOnSend) {
+      previous = undefined;
+      continue;
+    }
+    if (previous) {
+      requestGroups.set(previous.id, requestGroups.has(previous.id) ? "middle" : "first");
+      requestGroups.set(row.id, "last");
+    }
+    previous = row;
+  }
+  return { items: visible, requestGroups };
 }
 
 // Resolve to native Codicon keys, never to markup or a class derived from model text.
@@ -393,6 +409,42 @@ export function ocEnsureReplyEnhanceStyles(doc) {
   const style = doc.createElement("style");
   style.id = OC_REPLY_ENHANCE_STYLE_ID;
   style.textContent = `
+/* A run of user bubbles keeps the first checkpoint and the final timestamp.
+   Intermediate controls share the bubble row, including when focused/hovered. */
+.interactive-session:not(.chat-widget > .interactive-session) .interactive-item-container.interactive-request[data-oc-request-group]:not(.editing):not(.editing-input) {
+  &:not([data-oc-request-group="last"]) {
+    padding-bottom: 0;
+    & > .value > :is(.rendered-markdown, .chat-request-attachment-cards):last-child { margin-bottom: 0; }
+    & > .chat-request-timestamp-container { display: none; }
+  }
+  &:not([data-oc-request-group="first"]) {
+    padding-top: 6px;
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    align-items: start;
+    & > .checkpoint-container {
+      grid-area: 1 / 1;
+      width: auto;
+      margin: 6px 4px 0 0;
+      gap: 0;
+    }
+    & > .checkpoint-container > :is(.checkpoint-line-left, .checkpoint-line-right) { display: none; }
+    /* Keep the native label for accessibility and the full confirmation UI,
+       but don't reserve a long, invisible text button beside every bubble. */
+    & > .checkpoint-container .chat-restore-checkpoint-item:not(.confirming) > .action-label:first-child {
+      font-size: 0;
+      padding: 0;
+      justify-content: center;
+      &::before {
+        content: var(--vscode-icon-discard-content, "\\eae2");
+        font: 14px/1 var(--vscode-icon-discard-font-family, codicon);
+      }
+    }
+    & > .request-hover { grid-area: 1 / 2; position: static; margin: 4px 4px 0 0; }
+    & > .value { grid-area: 1 / 3; min-width: 0; }
+    & > .chat-request-timestamp-container, & > .checkpoint-restore-container { grid-column: 1 / -1; }
+  }
+}
 /* === Antigravity-style Callouts (default + custom, on-demand) === */
 .interactive-session .rendered-markdown blockquote[data-severity],
 .rendered-markdown blockquote[data-severity] {
