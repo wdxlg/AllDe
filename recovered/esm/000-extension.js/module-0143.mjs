@@ -31,6 +31,8 @@ import { BRIDGE_BATCH_TOOL, BRIDGE_TOOL_DEFINITIONS, CONFIGURE_MCP_TOOL, DEFAULT
 if (!BRIDGE_TOOL_DEFINITIONS.some((tool) => tool.name === CODEBASE_SEARCH_TOOL.name)) BRIDGE_TOOL_DEFINITIONS.push(CODEBASE_SEARCH_TOOL);
 // canvas-console: 画布控制台的 AI 群聊工具（chat_join/chat_send/chat_read/chat_wait），运行时追加到 Bridge 工具表。
 import { canvasConsole, CANVAS_CHAT_TOOL_DEFINITIONS, CANVAS_CHAT_TOOL_NAMES } from './canvas-console.mjs';
+import { visibleBrowserTool, runVisibleBrowser } from './visible-browser.mjs';
+if (!BRIDGE_TOOL_DEFINITIONS.some(tool => tool.name === visibleBrowserTool.name)) BRIDGE_TOOL_DEFINITIONS.push(visibleBrowserTool);
 // task-calls: per-task call history (run records + the card's own tool events) for the 任务 detail view.
 import { loadRunRecords, taskCallHistory as buildTaskCallHistory } from './multica/task-calls.mjs';
 for (const def of CANVAS_CHAT_TOOL_DEFINITIONS) if (!BRIDGE_TOOL_DEFINITIONS.some((tool) => tool.name === def.name)) BRIDGE_TOOL_DEFINITIONS.push(def);
@@ -1631,9 +1633,14 @@ var BridgeToolDispatcher = class {
         this.finishActivity(activityId, result.isError ? "error" : "completed", Date.now() - startedAt, result.isError ? result.content?.[0]?.text : void 0, bridgePresentation(toolName, args, result.content?.[0]?.text || "", result.structuredContent, !!result.isError));
         return result;
       }
-      if (CANVAS_CHAT_TOOL_NAMES.has(toolName)) {
+      if (toolName === visibleBrowserTool.name || CANVAS_CHAT_TOOL_NAMES.has(toolName)) {
         let result;
-        try { result = await canvasConsole.handleChatTool(toolName, args ?? {}, { owner: taskOwnerId, actor: ocActorFromExtra(extra), ref: extra?.cardRef, signal: extra.signal }); }
+        try {
+          const actor = ocActorFromExtra(extra);
+          result = toolName === visibleBrowserTool.name
+            ? await runVisibleBrowser(args ?? {}, actor, taskOwnerId, extra.signal)
+            : await canvasConsole.handleChatTool(toolName, args ?? {}, { owner: taskOwnerId, actor, ref: extra?.cardRef, signal: extra.signal });
+        }
         catch (error) { result = { isError: true, content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }] }; }
         this.finishActivity(activityId, result.isError ? "error" : "completed", Date.now() - startedAt, result.isError ? result.content?.[0]?.text : void 0, bridgePresentation(toolName, args, result.content?.[0]?.text || "", result.structuredContent, !!result.isError));
         return result;

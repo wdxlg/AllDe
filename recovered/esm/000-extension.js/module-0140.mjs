@@ -373,6 +373,7 @@ var BRIDGE_TOOL_DEFINITIONS = [
   ...AUTOMATION_TOOL_DEFINITIONS.filter((tool) => tool.name !== "start")
 ];
 var CHAT_BRIDGE_CONTROL_TOOL_NAMES = /* @__PURE__ */ new Set([
+  "visible_browser",
   "bridge_batch",
   "set_todos",
   "bridge_ask_user",
@@ -396,7 +397,7 @@ var OC_PERMISSION_CATEGORY_TOOL_NAMES = {
   edit: ["apply_patch"],
   screen: ["see_now", "desktop_status", "desktop_windows", "desktop_inspect", "desktop_wait"],
   // hark-winctl: 原生桌面控制（键鼠、窗口、剪贴板）；只读的桌面工具归入 screen
-  desktop: ["desktop_uia", "desktop_click_text", "desktop_send_text", "desktop_click", "desktop_type", "desktop_scroll", "desktop_move", "desktop_shortcut", "desktop_app", "desktop_clipboard"],
+  desktop: ["visible_browser", "desktop_uia", "desktop_click_text", "desktop_send_text", "desktop_click", "desktop_type", "desktop_scroll", "desktop_move", "desktop_shortcut", "desktop_app", "desktop_clipboard"],
   memoryWrite: ["bridge_memory_append", "bridge_memory_forget", "bridge_memory_draft", "bridge_memory_handoff", "bridge_memory_archive", "bridge_memory_promote", "bridge_memory_scratch", "bridge_memory_consolidate", "bridge_memory_policy"],
   collab: ["start", "bridge_get_effective_rules", "bridge_acknowledge_rules", "bridge_join_collaboration", "bridge_leave_collaboration", "bridge_get_collaboration", "bridge_create_task", "bridge_claim_task", "bridge_update_task", "bridge_get_execution", "bridge_send_message", "bridge_list_messages", "bridge_ack_message", "bridge_checkpoint_task", "bridge_resume_task", "bridge_wait_messages", "bridge_get_tool_gates"],
   mcpConfig: ["configure_mcp"]

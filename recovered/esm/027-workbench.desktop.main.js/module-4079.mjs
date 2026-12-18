@@ -2,6 +2,7 @@
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/browserView/electron-browser/tools/browserTools.contribution.ts
 import { Disposable, DisposableMap, DisposableStore } from "./module-0012.mjs";
+import './visible-browser.mjs';
 import { ILanguageModelToolsService, ToolDataSource } from "./module-0990.mjs";
 import { Codicon } from "./module-0085.mjs";
 import { localize } from "./module-0001.mjs";
