@@ -2144,9 +2144,9 @@ var OC_ICONS = {
   search: '<svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M10.4 10.4l3.6 3.6" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>',
   plug: '<svg viewBox="0 0 16 16"><path d="M6 1.5v3 M10 1.5v3 M4 4.5h8v3a4 4 0 0 1-8 0z M8 11.5v3" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>'
 };
-function ocWinHtml(title, body, script) {
+function ocWinHtml(title, body, script, pageCss = "") {
   const n = ocNonce();
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: https:; style-src 'nonce-${n}'; script-src 'nonce-${n}';"><style nonce="${n}">${OC_UI_CSS}${OC_IMPORT_CSS}${typeof OC_VSC_CSS === "string" ? OC_VSC_CSS : ""}</style><title>${title}</title></head><body>${body}<script nonce="${n}">const vs=acquireVsCodeApi();const $=s=>document.querySelector(s);const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);const IC=${JSON.stringify(OC_ICONS)};document.body.classList.add("oc-enter");setTimeout(()=>document.body.classList.remove("oc-enter"),700);${OC_ARENA_TOAST_JS}${script}</script><script nonce="${n}">${OC_VEC_JS}</script></body></html>`;
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: https:; style-src 'nonce-${n}'; script-src 'nonce-${n}';"><style nonce="${n}">${OC_UI_CSS}${OC_IMPORT_CSS}${typeof OC_VSC_CSS === "string" ? OC_VSC_CSS : ""}${pageCss}</style><title>${title}</title></head><body>${body}<script nonce="${n}">const vs=acquireVsCodeApi();const $=s=>document.querySelector(s);const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);const IC=${JSON.stringify(OC_ICONS)};document.body.classList.add("oc-enter");setTimeout(()=>document.body.classList.remove("oc-enter"),700);${OC_ARENA_TOAST_JS}${script}</script><script nonce="${n}">${OC_VEC_JS}</script></body></html>`;
 }
 // AllDe ui-vscode-step01: 所有 AllDe 窗口统一 VS Code 风格（主题变量、2px 圆角、面板式标签、进度条、骨架屏、进出场动效；尊重“减少动态效果”）。
 var OC_VSC_CSS = ":root{--r:4px;--bd:var(--vscode-widget-border,var(--vscode-editorWidget-border,color-mix(in srgb,var(--vscode-foreground) 14%,transparent)));--bg2:var(--vscode-sideBar-background,color-mix(in srgb,var(--vscode-foreground) 3%,var(--vscode-editor-background)));--hv:var(--vscode-list-hoverBackground);--ease:cubic-bezier(.2,0,0,1);--fast:.1s;--mid:.2s}body{font-size:var(--vscode-font-size,13px);padding:20px 28px 48px;animation:oc-fade .22s var(--ease) both}.hd{gap:14px;margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid var(--bd);animation:oc-rise .28s var(--ease) both}.hd-ic{width:40px;height:40px;border-radius:4px;background:var(--vscode-editorWidget-background,var(--bg2));border:1px solid var(--bd);color:var(--vscode-foreground)}.hd-ic svg{width:22px;height:22px}h1{font-size:20px;font-weight:600;letter-spacing:0}.sub{font-size:12px}button{border-radius:2px;border:1px solid var(--vscode-button-border,transparent);padding:4px 11px;min-height:26px;line-height:16px;background:var(--vscode-button-secondaryBackground,var(--bg2));color:var(--vscode-button-secondaryForeground,var(--vscode-foreground));transition:background-color var(--fast) linear,color var(--fast) linear,border-color var(--fast) linear,opacity var(--mid) var(--ease),transform var(--fast) var(--ease)}button:hover{background:var(--vscode-button-secondaryHoverBackground,var(--hv));border-color:var(--vscode-button-border,transparent)}button:active{transform:translateY(1px)}button:focus{outline:none}button:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:2px}button.primary{background:var(--vscode-button-background);color:var(--vscode-button-foreground);border-color:var(--vscode-button-border,transparent)}button.primary:hover{background:var(--vscode-button-hoverBackground)}button.ghost{background:transparent;border-color:transparent;color:var(--vscode-foreground);opacity:.9}button.ghost:hover{background:var(--vscode-toolbar-hoverBackground,var(--hv));opacity:1}button.ghost.link{color:var(--vscode-textLink-foreground)}button.sm{min-height:22px;padding:2px 8px;font-size:12px}button.danger{color:var(--vscode-errorForeground)}button.danger:hover{background:color-mix(in srgb,var(--vscode-errorForeground) 14%,transparent)}button.icon{padding:3px;min-height:22px;width:24px;justify-content:center}select,input[type=text],input[type=password],input:not([type]),textarea{border-radius:2px;padding:4px 8px;min-height:26px;border:1px solid var(--vscode-input-border,var(--vscode-dropdown-border,transparent));transition:border-color var(--fast) linear,box-shadow var(--fast) linear}select{background:var(--vscode-dropdown-background,var(--vscode-input-background));color:var(--vscode-dropdown-foreground,var(--vscode-input-foreground));border-color:var(--vscode-dropdown-border,var(--vscode-input-border,transparent))}select:focus,input:focus,textarea:focus{outline:1px solid var(--vscode-focusBorder);outline-offset:-1px;border-color:var(--vscode-focusBorder)}input::placeholder,textarea::placeholder{color:var(--vscode-input-placeholderForeground)}.search input{height:26px;padding-left:28px}.search svg{left:8px;width:14px;height:14px}.card{border-radius:var(--r);border-color:var(--bd);background:var(--bg2);transition:border-color var(--mid) var(--ease),box-shadow var(--mid) var(--ease)}.card.list{padding:0;overflow:hidden;background:transparent}.item{border-radius:0;padding:9px 12px;gap:12px;transition:background-color var(--fast) linear}.item+.item{border-top:1px solid color-mix(in srgb,var(--vscode-foreground) 7%,transparent)}.item:hover{background:var(--vscode-list-hoverBackground)}.item.sel{background:var(--vscode-list-inactiveSelectionBackground);color:var(--vscode-list-inactiveSelectionForeground,inherit)}.item:focus-within{outline:1px solid var(--vscode-list-focusOutline,transparent);outline-offset:-1px}body.oc-enter .card,body.oc-enter .grp,body.oc-enter .tile,body.oc-enter .item,.anim>.item,.anim>.sk{animation:oc-rise .24s var(--ease) both}body.oc-enter .empty,.anim>.empty{animation:oc-fade .25s var(--ease) both}.list>.item:nth-child(2){animation-delay:.02s}.list>.item:nth-child(3){animation-delay:.04s}.list>.item:nth-child(4){animation-delay:.06s}.list>.item:nth-child(5){animation-delay:.08s}.list>.item:nth-child(6){animation-delay:.1s}.list>.item:nth-child(7){animation-delay:.12s}.list>.item:nth-child(8){animation-delay:.14s}.list>.item:nth-child(n+9){animation-delay:.16s}.item .acts{opacity:.92;transition:opacity var(--mid) var(--ease)}.item:hover .acts{opacity:1}.tag,.pill{border-radius:2px;padding:0 6px;font-size:11px;line-height:17px;background:var(--vscode-badge-background);color:var(--vscode-badge-foreground)}.item .name .tag{background:transparent;color:var(--vscode-descriptionForeground);padding:0;margin-left:8px}.chip{border-radius:2px;line-height:16px;padding:0 6px;border-color:var(--bd)}.chip.ok{border-color:color-mix(in srgb,var(--vscode-testing-iconPassed,var(--vscode-testing-iconPassed,#3fb950)) 60%,transparent)}.chip.upd{border-color:color-mix(in srgb,var(--vscode-textLink-foreground) 60%,transparent);color:var(--vscode-textLink-foreground)}.chip.warn{border-color:color-mix(in srgb,var(--vscode-editorWarning-foreground) 60%,transparent);color:var(--vscode-editorWarning-foreground)}.chip.bad{border-color:color-mix(in srgb,var(--vscode-errorForeground) 60%,transparent);color:var(--vscode-errorForeground)}.tabs{gap:0;border-bottom:1px solid var(--vscode-panel-border,var(--bd));margin:0 0 12px}.tab{position:relative;padding:6px 12px 7px;border:0;border-radius:0;background:transparent;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--vscode-panelTitle-inactiveForeground,var(--vscode-descriptionForeground));font-weight:400}.tab:after{content:\"\";position:absolute;left:10px;right:10px;bottom:-1px;height:1px;background:var(--vscode-panelTitle-activeBorder,var(--vscode-focusBorder));transform:scaleX(0);transition:transform var(--mid) var(--ease)}.tab:hover{background:transparent;color:var(--vscode-panelTitle-activeForeground,var(--vscode-foreground))}.tab.on{font-weight:400;color:var(--vscode-panelTitle-activeForeground,var(--vscode-foreground));border-bottom-color:transparent}.tab.on:after{transform:scaleX(1)}.tab:active{transform:none}.grp{border-radius:var(--r)}.grp-hd{transition:background-color var(--fast) linear}.grp-bd{animation:oc-open .2s var(--ease) both}.chev{transition:transform var(--mid) var(--ease)}details.more{border-radius:var(--r)}details.more>summary:before{transition:transform var(--mid) var(--ease)}details.more[open]>.in{animation:oc-open .2s var(--ease) both}.empty{border-radius:var(--r);border-style:dashed}.tile{border-radius:var(--r);transition:background-color var(--fast) linear,border-color var(--mid) var(--ease),transform var(--mid) var(--ease)}.tile:hover{border-color:var(--vscode-focusBorder);transform:translateY(-1px)}.tile svg{color:var(--vscode-foreground)}.sw i{transition:background-color var(--mid) var(--ease)}.sw i:after{transition:transform var(--mid) var(--ease)}.ck{accent-color:var(--vscode-checkbox-background,var(--vscode-button-background))}#toast{left:auto;right:16px;bottom:16px;transform:translateY(12px);border-radius:4px;padding:9px 14px;max-width:min(460px,80vw);background:var(--vscode-notifications-background);border:1px solid var(--vscode-notifications-border,var(--bd));box-shadow:0 0 8px 2px var(--vscode-widget-shadow,var(--vscode-widget-shadow,rgba(0,0,0,.36)));transition:opacity var(--mid) var(--ease),transform var(--mid) var(--ease)}#toast.show{transform:translateY(0)}body.busy:before{content:\"\";position:fixed;left:0;top:0;height:2px;width:100%;z-index:100;background:linear-gradient(90deg,transparent 0,var(--vscode-progressBar-background,#0e70c0) 35%,var(--vscode-progressBar-background,#0e70c0) 65%,transparent 100%);background-size:40% 100%;background-repeat:no-repeat;animation:oc-progress 1.1s linear infinite}.status:not(:empty){animation:oc-fade .2s var(--ease) both}.sk{display:flex;gap:12px;align-items:center;padding:12px}.sk+.sk{border-top:1px solid color-mix(in srgb,var(--vscode-foreground) 7%,transparent)}.sk i{display:block;border-radius:2px;background:linear-gradient(90deg,color-mix(in srgb,var(--vscode-foreground) 6%,transparent) 0,color-mix(in srgb,var(--vscode-foreground) 13%,transparent) 50%,color-mix(in srgb,var(--vscode-foreground) 6%,transparent) 100%);background-size:200% 100%;animation:oc-shimmer 1.2s ease-in-out infinite}.sk .a{width:38px;height:38px;flex:none}.sk .b{height:11px;width:40%;margin-bottom:8px}.sk .c{height:9px;width:75%}.mem-cm,.oc-menu{animation:oc-pop .14s var(--ease) both;transform-origin:top right;border-radius:4px;box-shadow:0 2px 8px var(--vscode-widget-shadow,var(--vscode-widget-shadow,rgba(0,0,0,.36)))}@keyframes oc-fade{from{opacity:0}to{opacity:1}}@keyframes oc-rise{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}@keyframes oc-open{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}@keyframes oc-pop{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}@keyframes oc-progress{from{background-position:-40% 0}to{background-position:140% 0}}@keyframes oc-shimmer{from{background-position:100% 0}to{background-position:-100% 0}}@media (prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.001s!important;animation-delay:0s!important;transition-duration:.001s!important}}body.vscode-high-contrast .item:hover,body.vscode-high-contrast button:hover{outline:1px dashed var(--vscode-contrastActiveBorder,var(--vscode-focusBorder));outline-offset:-1px}";
@@ -4225,7 +4225,7 @@ vs.postMessage({type:"ready"});`;
 // 管理两类条目，存在 ~/.allde/subagents.json（所有工作区共用）：
 //   - 子代理（kind=agent）：主代理调用 subagent 工具时用 agent=<名字> 指定，按这里配置的模型 / 推理强度 / 系统提示词 / 允许的工具 / 可调用的子代理运行；
 //   - 模型工具（kind=tool）：注册成主模型可直接调用的工具（名字、描述即配置里的），调用时把请求交给所选模型，返回它的回答（生图返回图片文件路径）。
-// subagent-split-20261218: 运行设置（允许使用子代理 / 递归深度 / 并行上限 / 默认子代理模型 / 允许 Agent 选择模型）只在输入框「子代理」下拉里改（工作台命令 allde.chat.subagentSettings / setSubagentSettings）；这个窗口只编辑子代理和模型工具。
+// 运行限制和模型策略在输入框下拉里改。窗口只编辑子代理和模型工具，显示名和调用标识分离。
 // 模型一律通过工作台共享模型选择器 allde.chat.pickModel 选择（与 Chat 输入框同一个组件）。
 var OC_SUBAGENT_PROFILE_NAME_RE = /^[a-z][a-z0-9-]{0,31}$/;
 var OC_SUBAGENT_TOOL_NAME_RE = /^[a-z][a-z0-9_]{0,47}$/;
@@ -4248,6 +4248,7 @@ function ocNormalizeSubagentProfile(raw) {
   return {
     id: typeof r.id === "string" && /^[A-Za-z0-9_-]{4,64}$/.test(r.id) ? r.id : "sa_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
     name: typeof r.name === "string" ? r.name.trim().slice(0, 48) : "",
+    displayName: typeof r.displayName === "string" ? r.displayName.trim().slice(0, 80) : "",
     description: typeof r.description === "string" ? r.description.trim().slice(0, 4000) : "",
     kind,
     toolKind: kind === "tool" && OC_SUBAGENT_TOOL_KINDS.includes(r.toolKind) ? r.toolKind : "general",
@@ -4282,12 +4283,23 @@ function ocSaveSubagentProfiles(list) {
   oc_cmd_fs.default.renameSync(tmp, file);
   for (const fn of ocSubagentProfileListeners) { try { fn(); } catch {} }
 }
+function ocFreeProfileName(list, kind, label) {
+  const tool = kind === "tool", sep = tool ? "_" : "-", limit = tool ? 48 : 32;
+  const taken = new Set([...OC_SUBAGENT_RESERVED, ...list.map((p) => p.name)]);
+  if (tool) for (const t of ocSubagentToolCatalog()) taken.add(t.name);
+  const base = label.toLowerCase().replace(/[^a-z0-9]+/g, sep).replace(/^[^a-z]+|[-_]+$/g, "") || (tool ? "model_tool" : "agent");
+  for (let i = 1; ; i++) {
+    const suffix = i === 1 ? "" : sep + i;
+    const name = base.slice(0, limit - suffix.length) + suffix;
+    if (!taken.has(name)) return name;
+  }
+}
 function ocValidateSubagentProfile(p, list) {
   if (!p.name) throw new Error("请填写名字");
   if (p.kind === "agent" && !OC_SUBAGENT_PROFILE_NAME_RE.test(p.name)) throw new Error("子代理名字只能用小写字母、数字和 -，以字母开头，最长 32 个字符（主代理用这个名字调用它）");
   if (p.kind === "tool" && !OC_SUBAGENT_TOOL_NAME_RE.test(p.name)) throw new Error("工具名只能用小写字母、数字和 _，以字母开头，最长 48 个字符（主模型看到的工具名就是它）");
   if (OC_SUBAGENT_RESERVED.has(p.name)) throw new Error("「" + p.name + "」是保留名字，请换一个");
-  if (!p.description) throw new Error("请写描述：它擅长什么、什么时候该叫它、不该让它做什么。主模型靠这段话决定要不要调用");
+  if (!p.description) throw new Error("请填写名称或职责");
   if (list.some((x) => x.id !== p.id && x.name === p.name)) throw new Error("已有同名条目：" + p.name);
   if (p.canCall.includes(p.name)) throw new Error("子代理不能调用它自己");
 }
@@ -4295,7 +4307,7 @@ function ocValidateSubagentProfile(p, list) {
 function ocListSubagentProfiles(full) {
   const list = ocLoadSubagentProfiles();
   if (full) return list.filter((p) => p.enabled);
-  return list.map((p) => ({ id: p.id, name: p.name, kind: p.kind, toolKind: p.toolKind, description: p.description.slice(0, 300), enabled: p.enabled, modelName: p.model ? p.model.name || p.model.id : "" }));
+  return list.map((p) => ({ id: p.id, name: p.name, displayName: p.displayName, kind: p.kind, toolKind: p.toolKind, description: p.description.slice(0, 300), enabled: p.enabled, modelName: p.model ? p.model.name || p.model.id : "" }));
 }
 function ocSetSubagentProfileEnabled(id, on) {
   const list = ocLoadSubagentProfiles();
@@ -4320,9 +4332,11 @@ function ocSubagentToolCatalog() {
   return out;
 }
 // AllDe model-picker-unify-20261218: 选模型只用 Chat 的模型选择器（allde.chat.pickModel，工作台和会话窗口都已注册），没有任何退回实现
-async function ocPickModelViaShared(current, title) {
+async function ocPickModelViaShared(current, title, webviewAnchor) {
   try {
-    const picked = await vscode10.commands.executeCommand("allde.chat.pickModel", { current: current || void 0, title });
+    const picked = await vscode10.commands.executeCommand("allde.chat.pickModel", { current: current || void 0, title, webviewAnchor,
+      ...(webviewAnchor ? { extras: [{ key: "follow", label: "跟随", description: "使用调用方的模型" }], extraSelected: current ? void 0 : "follow" } : {}) });
+    if (picked?.extra === "follow") return picked;
     return picked && typeof picked.id === "string" ? picked : null;
   } catch (err) {
     void vscode10.window.showErrorMessage("打不开模型选择器：" + (err?.message || err));
@@ -4332,7 +4346,7 @@ async function ocPickModelViaShared(current, title) {
 OC_ICONS.subagent = '<svg viewBox="0 0 16 16"><rect x="5.5" y="1.5" width="5" height="3.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.1"/><rect x="1.5" y="11" width="5" height="3.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.1"/><rect x="9.5" y="11" width="5" height="3.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="M8 5v3M4 11V8h8v3" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>';
 // AllDe subagent-window-v2-20261218: 子代理窗口与「工具」「指令」「Skill」「插件」「模型提供商」完全同一套实现——
 // createWebviewPanel（viewType allde.subagents，工作台 module-1306 / 会话窗口 module-1305 把它和其他 allde.* 设置窗口一起放进 MODAL_GROUP 模态窗口），
-// 页面用共享框架 ocWinHtml + ocHeader + OC_UI_CSS / OC_VSC_CSS 的现成组件（toolbar / search / pill / bar / grp / item / sw / card form / empty），不再有专用 CSS。
+// 沿用共享框架，列表与编辑视图分开，避免刷新工具目录时重置草稿。
 function manageAllDeSubagents(context) {
   if (ocSubagentsPanel) return ocSubagentsPanel.reveal();
   const panel = vscode10.window.createWebviewPanel("allde.subagents", "子代理", vscode10.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
@@ -4352,8 +4366,20 @@ function manageAllDeSubagents(context) {
         try {
           const list = ocLoadSubagentProfiles();
           const p = ocNormalizeSubagentProfile({ ...msg.profile, updated: Date.now() });
-          ocValidateSubagentProfile(p, list);
           const i = list.findIndex((x) => x.id === p.id);
+          if (msg.profile?.id && i < 0) throw new Error("条目已被删除，请重新新建");
+          const old = list[i];
+          if (old && old.kind !== p.kind) throw new Error("请在对应分类下新建条目");
+          p.displayName ||= p.description.split(/\r?\n/)[0].slice(0, 32) || p.name;
+          if (!p.displayName) throw new Error("填一个名称或一句职责即可");
+          if (list.some((x) => x.id !== p.id && x.kind === p.kind && (x.displayName || x.name) === p.displayName)) throw new Error("该名称已使用，请换一个名称");
+          p.name ||= old?.name || ocFreeProfileName(list, p.kind, p.displayName);
+          p.description ||= p.displayName;
+          if (old) p.enabled = old.enabled;
+          ocValidateSubagentProfile(p, list);
+          if (old && old.name !== p.name && p.kind === "agent") {
+            for (const x of list) x.canCall = x.canCall.map((n) => n === old.name ? p.name : n);
+          }
           if (i >= 0) list[i] = p; else list.push(p);
           ocSaveSubagentProfiles(list);
           panel.webview.postMessage({ type: "saved", id: p.id });
@@ -4375,10 +4401,11 @@ function manageAllDeSubagents(context) {
         const list = ocLoadSubagentProfiles();
         const src = list.find((x) => x.id === msg.id);
         if (!src) return;
-        let n = 2, name;
-        const base = src.name.replace(/[-_]\d+$/, "");
-        do name = (base + (src.kind === "tool" ? "_" : "-") + n++).slice(0, src.kind === "tool" ? 48 : 32); while (list.some((x) => x.name === name));
-        list.push(ocNormalizeSubagentProfile({ ...src, id: void 0, name, updated: Date.now() }));
+        const name = ocFreeProfileName(list, src.kind, src.name);
+        const labels = new Set(list.map((x) => x.displayName || x.name));
+        let n = 1, displayName;
+        do displayName = (src.displayName || src.name).slice(0, 64) + " · 副本 " + n++; while (labels.has(displayName));
+        list.push(ocNormalizeSubagentProfile({ ...src, id: void 0, name, displayName, updated: Date.now() }));
         ocSaveSubagentProfiles(list);
         return;
       }
@@ -4386,15 +4413,18 @@ function manageAllDeSubagents(context) {
         const list = ocLoadSubagentProfiles();
         const p = list.find((x) => x.id === msg.id);
         if (!p) return;
-        const ok = await vscode10.window.showWarningMessage("删除" + (p.kind === "tool" ? "模型工具" : "子代理") + "「" + p.name + "」？", { modal: true }, "删除");
+        const ok = await vscode10.window.showWarningMessage("删除" + (p.kind === "tool" ? "模型工具" : "子代理") + "「" + (p.displayName || p.name) + "」？", { modal: true }, "删除");
         if (ok !== "删除") return;
-        for (const x of list) x.canCall = x.canCall.filter((n) => n !== p.name);
-        ocSaveSubagentProfiles(list.filter((x) => x.id !== p.id));
+        const latest = ocLoadSubagentProfiles();
+        const target = latest.find((x) => x.id === p.id);
+        if (!target) return post();
+        for (const x of latest) x.canCall = x.canCall.filter((n) => n !== target.name);
+        ocSaveSubagentProfiles(latest.filter((x) => x.id !== p.id));
         panel.webview.postMessage({ type: "deleted", id: p.id });
         return;
       }
       if (msg.type === "pickModel") {
-        const model = await ocPickModelViaShared(msg.current, msg.title);
+        const model = await ocPickModelViaShared(msg.current, msg.title, msg.webviewAnchor);
         return panel.webview.postMessage({ type: "picked", target: msg.target, model });
       }
       if (msg.type === "openFile") {
@@ -4404,62 +4434,168 @@ function manageAllDeSubagents(context) {
       }
     } catch (e) { vscode10.window.showErrorMessage("子代理窗口操作失败：" + (e?.message ?? e)); }
   });
-  panel.webview.html = ocWinHtml("子代理", ocHeader("subagent", "子代理", "给子代理和模型工具取名、写描述、选模型，限定它们能用的工具和能调用的其他子代理。主代理按描述决定什么时候调用它们，改动下一轮对话生效。") + `
-<div class="toolbar"><label class="search">${OC_ICONS.search}<input id="q" type="text" placeholder="搜索名字或描述"></label><span id="cnt" class="pill"></span></div>
-<div class="bar"><button id="newAgent" class="primary">新建子代理</button><button id="newTool">新建模型工具</button><span class="grow"></span><button id="raw" class="ghost">${OC_ICONS.file}<span>配置文件</span></button><button id="rf" class="ghost">${OC_ICONS.refresh}<span>刷新</span></button></div>
-<div id="form" class="card form hidden">
-<div class="sec"><span class="sec-t" id="fTitle">新建子代理</span><span class="grow"></span><span id="fHint" class="muted"></span></div>
-<div class="row"><div class="grow"><label id="lName">名字</label><input id="fName" type="text" placeholder="例如 code-reviewer"></div><div><label>类型</label><select id="fKind"><option value="agent">子代理</option><option value="tool">模型工具</option></select></div><div id="kindBox"><label>工具能力</label><select id="fToolKind"><option value="general">通用</option><option value="image">生图</option><option value="search">搜索</option><option value="vision">看图</option></select></div></div>
-<label>描述（写给主模型看：它擅长什么、什么时候该叫它、不该叫它做什么）</label><textarea id="fDesc" rows="3" placeholder="例如：审查代码改动，找出 bug 和风险。改完代码后调用；不要让它改文件。"></textarea>
-<div class="row"><div class="grow"><label>模型</label><div class="row"><input id="fModel" class="grow" type="text" readonly placeholder="跟随当前对话模型"><button id="fModelPick">选择…</button><button id="fModelClear" class="ghost">清除</button></div></div><div><label>推理强度</label><select id="fEffort"><option value="">跟随模型设置</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select></div></div>
-<label id="lPrompt">系统提示词（它的角色和做事方式，接在子代理默认说明后面）</label><textarea id="fPrompt" rows="5" placeholder="例如：你是严格的代码审查员……"></textarea>
-<div class="row"><div><label>允许使用的工具</label><select id="fToolsMode"><option value="inherit">全部继承（与主代理相同）</option><option value="custom">只允许勾选的工具</option><option value="none">不使用工具</option></select></div><div><label id="lMax">同时运行上限（0 = 不限）</label><input id="fMax" type="text" inputmode="numeric" placeholder="0"></div><div id="timeoutBox"><label>超时（秒）</label><input id="fTimeout" type="text" inputmode="numeric" placeholder="300"></div></div>
-<div id="toolsBox" class="hidden"><div class="toolbar"><label class="search">${OC_ICONS.search}<input id="tq" type="text" placeholder="筛选工具"></label><span id="tcnt" class="pill"></span></div><div id="fTools"></div></div>
-<div id="callsBox"><div class="sec"><span class="sec-t">可以调用的其他子代理</span><span class="muted">打开后它也能用 subagent 工具派出这些子代理</span></div><div id="fCalls"></div></div>
-<div class="bar"><button id="fSave" class="primary">保存</button><button id="fCancel">取消</button><span class="grow"></span><span id="ferr" class="muted"></span></div>
+  panel.webview.html = ocWinHtml("子代理", `
+<main id="library">
+  <div class="sa-line"><h1>子代理</h1><span class="muted grow" id="cnt"></span><button id="newAgent" class="primary">新建子代理</button><button id="newTool">新建模型工具</button></div>
+  <p class="muted">对话中将「子代理模型」设为「自选」，主模型就会按职责选择已启用的子代理。修改从下一轮对话生效。</p>
+  <div class="sa-line" id="searchBar"><label class="search grow">${OC_ICONS.search}<input id="q" type="text" placeholder="搜索名称、职责或模型" aria-label="搜索名称、职责或模型"></label><button id="rf" class="ghost">${OC_ICONS.refresh}刷新</button></div>
+  <section id="starter" hidden><h2>从常用职责开始</h2><div class="sa-templates"></div></section>
+  <div id="list"></div>
+  <div class="sa-line sa-file"><button id="raw" class="ghost">${OC_ICONS.file}配置文件</button><span id="file" class="muted"></span></div>
+</main>
+<section id="form" class="form hidden" aria-labelledby="fTitle">
+<h1 id="fTitle">新建子代理</h1><p class="muted" id="fHint"></p>
+<div class="sa-fields">
+  <div><label for="fName">名称</label><input id="fName" type="text" maxlength="80" placeholder="例如：代码审查员"></div>
+  <div id="kindBox"><label for="fToolKind">工具能力</label><select id="fToolKind"><option value="general">通用</option><option value="image">生图</option><option value="search">搜索</option><option value="vision">看图</option></select></div>
 </div>
-<div id="list"></div><div id="file" class="muted note"></div>`,
-`let S={profiles:[],tools:[]},E=null,FM=null,TS=new Set(),closed=new Set(),tclosed=null;
+<label for="fDesc">职责 <span class="muted">· 选填，帮助主模型决定何时调用</span></label><textarea id="fDesc" maxlength="4000" rows="2" placeholder="例如：审查代码改动，说明影响并给出改进建议。"></textarea>
+<label for="fModel">模型</label><button id="fModel" aria-haspopup="dialog" aria-expanded="false"><span></span><span aria-hidden="true">▾</span></button>
+<p id="policy" class="muted">此处的模型用于「自选」。对话中选择「跟随」或指定模型时，以对话设置为准。</p>
+<details id="advanced"><summary>高级设置 <span class="muted">· 提示词、工具权限与运行限制</span></summary>
+<div class="sa-fields"><div><label for="fKey">调用标识</label><input id="fKey" type="text" placeholder="留空自动生成" spellcheck="false"></div>
+<div><label for="fEffort">推理强度</label><select id="fEffort"><option value="">跟随模型设置</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select></div></div>
+<label for="fPrompt">系统提示词</label><textarea id="fPrompt" maxlength="32000" rows="4" placeholder="补充角色、工作方式或输出格式"></textarea>
+<div class="sa-fields"><div><label for="fToolsMode">允许使用的工具</label><select id="fToolsMode"><option value="inherit">继承主代理工具</option><option value="custom">仅允许勾选的工具</option><option value="none">不使用工具</option></select></div><div><label for="fMax">并行上限（0 = 不限）</label><input id="fMax" type="number" min="0" max="64"></div><div id="timeoutBox"><label for="fTimeout">超时（秒）</label><input id="fTimeout" type="number" min="10" max="1800"></div></div>
+<div id="toolsBox" class="hidden"><div class="toolbar"><label class="search">${OC_ICONS.search}<input id="tq" type="text" placeholder="筛选工具"></label><span id="tcnt" class="pill"></span></div><div id="fTools"></div></div>
+<div id="callsBox"><h2>可调用的子代理</h2><p class="muted">仍受对话的嵌套深度和并行上限限制。</p><div id="fCalls"></div></div>
+</details>
+<div class="sa-line sa-actions"><span class="grow" id="ferr" role="alert"></span><button id="fCancel">取消</button><button id="fSave" class="primary" title="Ctrl / ⌘ + Enter">保存</button></div>
+</section>`,
+`let S={profiles:[],tools:[]},E=null,FM=null,TS=new Set(),closed=new Set(),tclosed=null,pickId=0,opener;
 const KT={general:"通用",image:"生图",search:"搜索",vision:"看图"};
 function mname(m){return m?(m.name||m.id):"";}
 function kindLabel(p){return p.kind==="tool"?(KT[p.toolKind]||"通用")+"工具":"子代理";}
 function num(v,d){const n=Math.round(Number(String(v||"").trim()));return Number.isFinite(n)&&n>=0?n:d;}
 function groupHtml(key,title,items,q){const on=items.filter(p=>p.enabled).length,all=items.length&&on===items.length;
-const body=items.length?items.map(p=>'<div class="item'+(p.enabled?'':' off')+(E&&E.id===p.id?' sel':'')+'" data-ed="'+esc(p.id)+'"><div class="grow"><div class="name">'+esc(p.name)+'<span class="tag">'+esc(kindLabel(p))+'</span><span class="tag">'+esc(p.model?mname(p.model):"跟随对话模型")+'</span>'+(p.reasoningEffort?'<span class="tag">'+esc(p.reasoningEffort)+'</span>':'')+'</div>'+(p.description?'<div class="muted clamp">'+esc(p.description)+'</div>':'')+'</div><div class="acts"><button class="ghost sm" data-dup="'+esc(p.id)+'">复制</button><button class="ghost sm danger" data-del="'+esc(p.id)+'">删除</button><label class="sw" title="启用 / 停用"><input type="checkbox" data-tgl="'+esc(p.id)+'"'+(p.enabled?' checked':'')+'><i></i></label></div></div>').join(""):'<div class="item static"><div class="grow muted">'+(q?"没有匹配的条目":key==="agent"?"还没有子代理。点「新建子代理」开始。":"还没有模型工具。点「新建模型工具」，把生图、搜索、看图等模型注册成主模型能直接调用的工具。")+'</div></div>';
+if(!items.length)return "";
+const body=items.map(p=>{
+  const id=esc(p.id),name=esc(p.displayName||p.name);
+  const desc=p.description&&p.description!==(p.displayName||p.name)?'<div class="muted clamp">'+esc(p.description)+'</div>':'';
+  return '<div class="item'+(p.enabled?'':' off')+'" data-ed="'+id+'"><div class="grow"><div class="name">'+name+(p.kind==='tool'?'<span class="tag">'+esc(kindLabel(p))+'</span>':'')+'<span class="tag">'+esc(mname(p.model)||'跟随')+'</span>'+(p.reasoningEffort?'<span class="tag">'+esc(p.reasoningEffort)+'</span>':'')+'</div>'+desc+'</div><div class="acts"><button class="ghost sm" data-edit="'+id+'">编辑</button><button class="ghost sm" data-dup="'+id+'">复制</button><button class="ghost sm danger" data-del="'+id+'">删除</button><label class="sw" title="启用 / 停用"><input type="checkbox" aria-label="启用 '+name+'" data-tgl="'+id+'"'+(p.enabled?' checked':'')+'><i></i></label></div></div>';
+}).join("");
 return '<section class="grp'+(closed.has(key)&&!q?' closed':'')+'"><div class="grp-hd" data-tg="'+key+'"><span class="chev"></span><span class="grp-t">'+title+'</span><span class="pill">'+on+' / '+items.length+'</span><span class="grow"></span>'+(items.length?'<label class="sw" title="整组启用 / 停用"><input type="checkbox" data-g="'+key+'"'+(all?' checked':'')+'><i></i></label>':'')+'</div><div class="grp-bd">'+body+'</div></section>';}
-function r(){const q=$("#q").value.trim().toLowerCase();const v=S.profiles.filter(p=>!q||p.name.toLowerCase().includes(q)||p.description.toLowerCase().includes(q));
-$("#cnt").textContent=S.profiles.filter(p=>p.enabled).length+" / "+S.profiles.length+" 已启用";
-$("#list").innerHTML=groupHtml("agent","子代理",v.filter(p=>p.kind!=="tool"),q)+groupHtml("tool","模型工具",v.filter(p=>p.kind==="tool"),q);
-$("#file").textContent="配置保存在 "+(S.file||"");}
-function kindUi(){const tool=$("#fKind").value==="tool";$("#kindBox").classList.toggle("hidden",!tool);$("#lPrompt").textContent=tool?"系统提示词（调用这个工具时交给模型的说明，可留空）":"系统提示词（它的角色和做事方式，接在子代理默认说明后面）";$("#callsBox").classList.toggle("hidden",tool);$("#timeoutBox").classList.toggle("hidden",!tool);$("#lName").textContent=tool?"工具名（主模型看到的工具名）":"名字（主代理用 agent=名字 调用）";$("#fName").placeholder=tool?"例如 gen_image":"例如 code-reviewer";$("#lMax").textContent=tool?"同时调用上限（0 = 不限）":"同时运行上限（0 = 不限）";toolsUi();}
-function toolsUi(){$("#toolsBox").classList.toggle("hidden",$("#fToolsMode").value!=="custom");drawTools();}
+const starters=[
+  ["代码审查","审查改动，按影响列出问题和具体修改建议。"],
+  ["项目导航","查找相关文件，梳理实现入口和调用关系。"],
+  ["文档整理","把需求和实现整理成简明的使用说明。"]
+];
+for(const [name,description] of starters){
+  const b=document.createElement("button");
+  b.innerHTML='<strong>'+name+'</strong><span class="muted">'+description+'</span>';
+  b.onclick=()=>show(null,"agent",{displayName:name,description});
+  $(".sa-templates").append(b);
+}
+function r(){
+  const q=$("#q").value.trim().toLowerCase();
+  const v=S.profiles.filter(p=>[p.displayName,p.name,p.description,mname(p.model)].join(" ").toLowerCase().includes(q));
+  $("#cnt").textContent=S.profiles.length?S.profiles.filter(p=>p.enabled).length+" / "+S.profiles.length+" 已启用":"";
+  $("#searchBar").hidden=!S.profiles.length&&!q;
+  $("#starter").hidden=!!q||S.profiles.some(p=>p.kind==="agent");
+  $("#list").innerHTML=groupHtml("agent","子代理",v.filter(p=>p.kind!=="tool"),q)+groupHtml("tool","模型工具",v.filter(p=>p.kind==="tool"),q);
+  if(q&&!v.length)$("#list").innerHTML='<div class="empty">没有匹配的条目</div>';
+  $("#file").textContent=S.file||"";
+}
+function toolsUi(){$("#toolsBox").classList.toggle("hidden",$("#fToolsMode").value!=="custom");if($("#fToolsMode").value==="custom")drawTools();}
 function drawTools(){const q=($("#tq").value||"").trim().toLowerCase();const g={};for(const t of S.tools){if(q&&!t.name.toLowerCase().includes(q)&&!t.desc.toLowerCase().includes(q))continue;(g[t.group]=g[t.group]||[]).push(t);}const keys=Object.keys(g);if(!tclosed)tclosed=new Set(keys);
 $("#tcnt").textContent=TS.size+" 个已允许";
 $("#fTools").innerHTML=keys.length?keys.map(k=>{const on=g[k].filter(t=>TS.has(t.name)).length,all=on===g[k].length;return '<section class="grp'+(tclosed.has(k)&&!q?' closed':'')+'"><div class="grp-hd" data-ttg="'+esc(k)+'"><span class="chev"></span><span class="grp-t">'+esc(k)+'</span><span class="pill">'+on+' / '+g[k].length+'</span><span class="grow"></span><label class="sw" title="整组允许"><input type="checkbox" data-tg2="'+esc(k)+'"'+(all?' checked':'')+'><i></i></label></div><div class="grp-bd">'+g[k].map(t=>'<label class="item'+(TS.has(t.name)?'':' off')+'"><div class="grow"><div class="name">'+esc(t.name)+'</div>'+(t.desc?'<div class="muted clamp">'+esc(t.desc)+'</div>':'')+'</div><span class="sw"><input type="checkbox" data-tool="'+esc(t.name)+'"'+(TS.has(t.name)?' checked':'')+'><i></i></span></label>').join("")+'</div></section>';}).join(""):'<div class="empty">没有匹配的工具</div>';}
 function drawCalls(){const others=S.profiles.filter(p=>p.kind!=="tool"&&(!E||p.id!==E.id));const cc=new Set((E&&E.canCall)||[]);
-$("#fCalls").innerHTML=others.length?'<section class="grp"><div class="grp-bd">'+others.map(p=>'<label class="item"><div class="grow"><div class="name">'+esc(p.name)+'</div>'+(p.description?'<div class="muted clamp">'+esc(p.description)+'</div>':'')+'</div><span class="sw"><input type="checkbox" data-call="'+esc(p.name)+'"'+(cc.has(p.name)?' checked':'')+'><i></i></span></label>').join("")+'</div></section>':'<div class="empty">还没有其他子代理</div>';}
-function show(p,kind){E=p?JSON.parse(JSON.stringify(p)):{id:"",kind:kind||"agent",toolKind:"general",name:"",description:"",model:null,reasoningEffort:"",systemPrompt:"",toolsMode:kind==="tool"?"none":"inherit",tools:[],canCall:[],maxActive:0,timeoutSec:300,enabled:true};FM=E.model||null;TS=new Set(E.tools||[]);tclosed=null;
-$("#fTitle").textContent=p?"编辑「"+E.name+"」":(E.kind==="tool"?"新建模型工具":"新建子代理");$("#fHint").textContent=p?kindLabel(E):"";
-$("#form").classList.remove("hidden");$("#fName").value=E.name;$("#fKind").value=E.kind;$("#fToolKind").value=E.toolKind||"general";$("#fDesc").value=E.description;$("#fEffort").value=E.reasoningEffort||"";$("#fPrompt").value=E.systemPrompt||"";$("#fToolsMode").value=E.toolsMode||"inherit";$("#fMax").value=String(E.maxActive||0);$("#fTimeout").value=String(E.timeoutSec||300);$("#tq").value="";$("#ferr").textContent="";$("#fModel").value=FM?mname(FM):"";kindUi();drawCalls();r();$("#form").scrollIntoView({block:"nearest"});$("#fName").focus();}
-function hide(){E=null;$("#form").classList.add("hidden");r();}
+$("#callsBox").hidden=E.kind==="tool"||!others.length;
+$("#fCalls").innerHTML=others.map(p=>'<label class="item"><div class="grow"><div class="name">'+esc(p.displayName||p.name)+'</div></div><span class="sw"><input type="checkbox" data-call="'+esc(p.name)+'"'+(cc.has(p.name)?' checked':'')+'><i></i></span></label>').join("");}
+function calls(){return [...document.querySelectorAll("#fCalls [data-call]:checked")].map(i=>i.dataset.call);}
+function modelLabel(){
+  $("#fModel span").textContent=mname(FM)||"跟随";
+  $("#fModel").title=FM?FM.vendor+" / "+FM.id:"使用调用方的模型";
+  $("#fModel").setAttribute("aria-expanded","false");
+}
+function show(p,kind,defaults={}){
+  opener=document.activeElement;
+  E=p?{...p}:{kind,toolsMode:kind==="tool"?"none":"inherit",enabled:true,...defaults};
+  FM=E.model||null;TS=new Set(E.tools||[]);tclosed=null;
+  const tool=E.kind==="tool";
+  $("#library").hidden=true;$("#form").classList.remove("hidden");$("#advanced").open=false;
+  $("#fTitle").textContent=(p?"编辑":"新建")+(tool?"模型工具":"子代理");
+  $("#fHint").textContent=p?"修改将从下一轮对话生效。":"填一个名称或一句职责即可，调用标识会自动生成。";
+  $("#fName").value=E.displayName||E.name||"";$("#fName").placeholder=tool?"例如：图片生成":"例如：代码审查员";
+  $("#fKey").maxLength=tool?48:32;$("#fKey").value=E.name||"";
+  $("#fDesc").value=E.description||"";$("#fToolKind").value=E.toolKind||"general";
+  $("#kindBox").hidden=$("#timeoutBox").hidden=!tool;$("#policy").hidden=tool;
+  $("#fEffort").value=E.reasoningEffort||"";$("#fPrompt").value=E.systemPrompt||"";
+  $("#fToolsMode").value=E.toolsMode;$("#fMax").value=E.maxActive||0;$("#fTimeout").value=E.timeoutSec||300;
+  $("#tq").value="";$("#ferr").textContent="";$("#fSave").textContent=p?"保存":"创建";
+  modelLabel();toolsUi();drawCalls();window.scrollTo(0,0);$("#fName").focus();
+}
+function hide(){E=null;pickId++;$("#form").classList.add("hidden");$("#library").hidden=false;r();(opener?.isConnected?opener:$("#newAgent")).focus();}
 $("#newAgent").onclick=()=>show(null,"agent");$("#newTool").onclick=()=>show(null,"tool");$("#fCancel").onclick=hide;
-$("#fKind").onchange=()=>{if($("#fKind").value==="tool"&&$("#fToolsMode").value==="inherit")$("#fToolsMode").value="none";kindUi();};$("#fToolsMode").onchange=toolsUi;$("#tq").addEventListener("input",drawTools);
+$("#fToolsMode").onchange=toolsUi;$("#tq").addEventListener("input",drawTools);
 $("#fTools").addEventListener("change",e=>{const d=e.target.dataset;if(d.tool){if(e.target.checked)TS.add(d.tool);else TS.delete(d.tool);drawTools();}else if(d.tg2!==undefined){for(const t of S.tools)if(t.group===d.tg2){if(e.target.checked)TS.add(t.name);else TS.delete(t.name);}drawTools();}});
 $("#fTools").addEventListener("click",e=>{if(e.target.closest(".sw"))return;const h=e.target.closest("[data-ttg]");if(h){const k=h.dataset.ttg;tclosed.has(k)?tclosed.delete(k):tclosed.add(k);drawTools();}});
-$("#fModel").onclick=$("#fModelPick").onclick=()=>vs.postMessage({type:"pickModel",target:"profile",current:FM,title:"子代理模型"});$("#fModelClear").onclick=()=>{FM=null;$("#fModel").value="";};
-$("#fSave").onclick=()=>{if(!E)return;const calls=[...document.querySelectorAll("#fCalls [data-call]")].filter(i=>i.checked).map(i=>i.dataset.call);vs.postMessage({type:"save",profile:{...E,name:$("#fName").value.trim(),kind:$("#fKind").value,toolKind:$("#fToolKind").value,description:$("#fDesc").value.trim(),model:FM,reasoningEffort:$("#fEffort").value,systemPrompt:$("#fPrompt").value,toolsMode:$("#fToolsMode").value,tools:[...TS],canCall:$("#fKind").value==="agent"?calls:[],maxActive:Math.min(64,num($("#fMax").value,0)),timeoutSec:num($("#fTimeout").value,300)||300}});};
-$("#list").addEventListener("change",e=>{const t=e.target,d=t.dataset;if(d.tgl){vs.postMessage({type:"toggle",id:d.tgl,on:t.checked});return;}if(d.g){vs.postMessage({type:"toggleMany",on:t.checked,ids:S.profiles.filter(p=>(d.g==="tool")===(p.kind==="tool")).map(p=>p.id)});return;}
+$("#fModel").onclick=()=>{
+  const btn=$("#fModel"),b=btn.getBoundingClientRect();
+  const webviewAnchor={left:b.left/innerWidth,right:b.right/innerWidth,top:b.top/innerHeight,bottom:b.bottom/innerHeight};
+  btn.setAttribute("aria-expanded","true");
+  vs.postMessage({type:"pickModel",target:++pickId,current:FM,title:"选择模型",webviewAnchor});
+};
+$("#fSave").onclick=()=>{
+  if(!E||$("#fSave").disabled)return;
+  const displayName=$("#fName").value.trim(),description=$("#fDesc").value.trim();
+  if(!displayName&&!description){$("#ferr").textContent="请填写名称或职责";$("#fName").focus();return;}
+  $("#fSave").disabled=$("#fCancel").disabled=true;
+  vs.postMessage({type:"save",profile:{...E,displayName,description,name:$("#fKey").value.trim(),toolKind:$("#fToolKind").value,
+    model:FM,reasoningEffort:$("#fEffort").value,systemPrompt:$("#fPrompt").value,toolsMode:$("#fToolsMode").value,tools:[...TS],
+    canCall:E.kind==="agent"?calls():[],maxActive:Math.min(64,num($("#fMax").value,0)),timeoutSec:num($("#fTimeout").value,300)||300}});
+};
+$("#form").onkeydown=e=>{
+  if(e.isComposing||e.key!=="Enter"||!(e.metaKey||e.ctrlKey||e.target===$("#fName")))return;
+  e.preventDefault();$("#fSave").click();
+};
+$("#list").addEventListener("change",e=>{const t=e.target,d=t.dataset;if(d.tgl){vs.postMessage({type:"toggle",id:d.tgl,on:t.checked});return;}if(d.g){vs.postMessage({type:"toggleMany",on:t.checked,ids:[...t.closest(".grp").querySelectorAll("[data-tgl]")].map(i=>i.dataset.tgl)});return;}
 });
 $("#list").addEventListener("click",e=>{const b=e.target.closest("button");if(b){e.preventDefault();e.stopPropagation();
+if(b.dataset.edit){const p=S.profiles.find(x=>x.id===b.dataset.edit);if(p)show(p);return;}
 if(b.dataset.dup){vs.postMessage({type:"duplicate",id:b.dataset.dup});return;}if(b.dataset.del){vs.postMessage({type:"delete",id:b.dataset.del});return;}
 return;}
 if(e.target.closest(".sw,input,select"))return;const h=e.target.closest("[data-tg]");if(h){const k=h.dataset.tg;closed.has(k)?closed.delete(k):closed.add(k);r();return;}
 const it=e.target.closest("[data-ed]");if(it){const p=S.profiles.find(x=>x.id===it.dataset.ed);if(p)show(p);}});
 $("#q").addEventListener("input",r);$("#rf").onclick=()=>vs.postMessage({type:"refresh"});$("#raw").onclick=()=>vs.postMessage({type:"openFile"});
-window.addEventListener("message",e=>{const d=e.data;if(d.type==="state"){S=d;r();if(E){drawCalls();drawTools();}}
-if(d.type==="saved"){toast("已保存，下一轮对话生效");hide();}if(d.type==="saveError"){$("#ferr").textContent=d.text;toast(d.text,true);}if(d.type==="deleted"&&E&&E.id===d.id)hide();
-if(d.type==="picked"&&d.model){const m={vendor:d.model.vendor,id:d.model.id,name:d.model.name||d.model.id};if(d.target==="profile"){FM=m;$("#fModel").value=mname(m);}}});
-vs.postMessage({type:"ready"});`);
+window.addEventListener("message",e=>{
+  const d=e.data;
+  if(d.type==="state"){S=d;if(E){E.canCall=calls();drawCalls();toolsUi();}else r();}
+  if(d.type==="saved"||d.type==="saveError")$("#fSave").disabled=$("#fCancel").disabled=false;
+  if(d.type==="saved"){if(!E?.id){$("#q").value="";closed.delete(E?.kind);}hide();toast("已保存，下一轮对话生效");}
+  if(d.type==="saveError"){
+    $("#ferr").textContent=d.text;
+    if(/小写字母|保留名字|同名条目|调用它自己/.test(d.text)){$("#advanced").open=true;$("#fKey").focus();}
+  }
+  if(d.type==="deleted"&&E?.id===d.id)hide();
+  if(d.type==="picked"&&E&&d.target===pickId){
+    if(d.model)FM=d.model.extra==="follow"?null:d.model;
+    modelLabel();
+  }
+});
+vs.postMessage({type:"ready"});`, `
+body{max-width:960px;margin-inline:auto;padding:clamp(14px,3vw,32px)}
+[hidden],.hidden{display:none!important}
+h1{font-size:20px}h2{font-size:14px;margin:20px 0 10px}p.muted{margin:6px 0 16px;line-height:1.6}
+.sa-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.sa-line .grow{flex:1;min-width:0}
+#searchBar{margin-block:18px 10px}.sa-file{margin-top:18px;border-top:1px solid var(--bd);padding-top:10px;overflow-wrap:anywhere}
+.sa-templates{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr));gap:10px}
+.sa-templates button{background:var(--bg2);border:1px solid var(--bd);padding:16px;display:grid;gap:6px;text-align:left;white-space:normal;line-height:1.55;justify-content:start;align-content:start}
+.sa-templates button:hover{background:var(--hv);border-color:var(--vscode-focusBorder)}
+#list .name{display:flex;align-items:center;gap:6px;flex-wrap:wrap;overflow-wrap:anywhere}#list .tag{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#list .acts{display:flex;align-items:center;flex-wrap:wrap;gap:4px}#list .acts .sw{margin-inline-start:6px}
+#form{max-width:680px;margin:auto;display:block}#form>label,.sa-fields label{display:block;margin:12px 0 5px}
+#form input:not([type=checkbox]),#form textarea,#form select,#fModel{width:100%;min-width:0;max-width:100%;font:inherit}
+#form input:not([type=checkbox]),#form select,#fModel{min-height:32px}#form textarea{min-height:56px;line-height:1.55}
+#fModel{justify-content:space-between;background:var(--vscode-dropdown-background);color:var(--vscode-dropdown-foreground);border:1px solid var(--vscode-dropdown-border,var(--bd))}
+#fModel span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#fModel[aria-expanded=true]{border-color:var(--vscode-focusBorder)}
+.sa-fields{display:flex;gap:12px;flex-wrap:wrap}.sa-fields>div{flex:1 1 145px;min-width:0}.sa-fields>div:first-child{flex-grow:2}
+#advanced{border-block:1px solid var(--bd);margin-top:18px}#advanced summary{cursor:pointer;padding:12px 0;font-weight:600}#advanced[open]{padding-bottom:18px}
+#advanced summary span{font-weight:400}#fTools{max-height:36vh;overflow:auto}#ferr{color:var(--vscode-errorForeground);overflow-wrap:anywhere}
+.sa-actions{position:sticky;bottom:0;z-index:3;background:var(--vscode-editor-background);padding:14px 0}.sa-actions button{min-width:72px;justify-content:center}
+@media(max-width:530px){#list .item{flex-wrap:wrap}#list .item>.grow{flex:1 1 100%}#list .acts{margin-left:auto}#cnt{flex-basis:50%}.sa-fields{gap:0}.sa-fields>div{flex-basis:100%}}
+`);
 }
 
 export { getAllDeModelConfig, configureAllDeModel, setAllDeApiKey, manageAllDeProviders, getAllDeProvidersInsightsSummary, getAllDeModelQuotaChip, getAllDeModelCostProbe, manageAllDeTools, manageAllDeCommands, manageAllDeSkills, manageAllDePlugins, manageAllDeThemes, manageAllDeMarket, manageAllDeMemory, manageAllDeSubagents, ocListSubagentProfiles, ocSetSubagentProfileEnabled, ocPickModelViaShared, allDeAttachContext, initAllDeToolFilter, ocTriggerProviderAutoRefresh, vscode10, API_KEY_SECRET };

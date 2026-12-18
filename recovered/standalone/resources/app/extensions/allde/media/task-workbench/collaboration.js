@@ -33,6 +33,11 @@
   /* duty-takeover-20261128: 员工用的是值守 AI 时，员工列表和模型配置里也能接班（复制接班提示） */
   function dutyHandoff(ref){const id=String(ref?.id||ref||'');if(!id.startsWith('oc-duty:'))return;vscode.postMessage({type:'canvas',id:'ho_'+Date.now(),action:'dutyHandoff',input:{ai:'ai:'+id.slice(8).toLowerCase()}});}
   function api(action,input={}){return new Promise((resolve,reject)=>{const id='ui_'+(++sequence);pending.set(id,{resolve,reject});vscode.postMessage({type:'action',id,action,input});});}
+  function pickModelAt(anchor,options){
+    const b=anchor?.getBoundingClientRect();
+    const webviewAnchor=b&&{left:b.left/innerWidth,right:b.right/innerWidth,top:b.top/innerHeight,bottom:b.bottom/innerHeight};
+    return api('pickModelShared',{...options,webviewAnchor});
+  }
   async function act(action,input={},button){if(button)button.disabled=true;try{return await api(action,input);}catch(error){notice(error.message,true);throw error;}finally{if(button)button.disabled=false;}}
   function el(tag,text,className){const node=document.createElement(tag);if(text!==undefined&&text!==null)node.textContent=text;if(className)node.className=className;return node;}
   function svg(tag,attrs={}){const node=document.createElementNS(SVG,tag);for(const [k,v] of Object.entries(attrs))node.setAttribute(k,String(v));return node;}
@@ -434,12 +439,29 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
       const cfg=team().settings?.[m?.id]?.subagentOptions||team().draft?.subagents||{};
       const depth=el('select');for(const n of [...new Set([1,2,3,...([4,5].includes(cfg.maxDepth)?[cfg.maxDepth]:[])])])depth.append(new Option(String(n),String(n)));
       depth.value=String(cfg.maxDepth||1);field(subHost,'最大嵌套深度',depth,'subDepth');
-      /* model-picker-unify-20261218: 子代理模型只用 Chat 的模型选择器；「跟随当前成员模型」是同一个列表顶部的选项 */
-      let subRef=cfg.model&&typeof cfg.model==='object'&&cfg.model.id?cfg.model:null;const model=el('button',null,'tc-mpick-btn');model.type='button';model.title='点开选择模型（Chat 的模型选择器）';
-      const paintSub=()=>{const hit=subRef?findModel(subRef):null;model.textContent=subRef?(hit?hit.name||hit.id:(subRef.name||subRef.id)+'（不可用）'):'跟随当前成员模型';model.classList.toggle('placeholder',!subRef);};paintSub();field(subHost,'子代理模型',model,'subModel');
-      model.addEventListener('click',e=>{e.preventDefault();api('pickModelShared',{current:subRef||undefined,title:'子代理模型',extras:[{key:'member',label:'跟随当前成员模型'}],extraSelected:subRef?undefined:'member'}).then(r=>{if(!r)return;if(r.extra==='member')subRef=null;else if(r.vendor&&r.id){const hit=findModel(r);subRef={vendor:r.vendor,id:r.id,name:hit?.name||r.name||r.id};}else return;paintSub();model.dispatchEvent(new Event('change',{bubbles:true}));}).catch(err=>notice(String(err?.message||err),true));});
-      const choose=check(subHost,'choice','允许在已有许可范围内选择子模型',cfg.allowModelChoice===true);
-      readMemberSub=()=>({maxDepth:Number(depth.value),model:subRef?JSON.parse(modelValue(subRef)):null,allowModelChoice:choose.checked,allowedModels:Array.isArray(cfg.allowedModels)?cfg.allowedModels:[]});
+      let subRef=cfg.model?.id&&cfg.modelMode!=='auto'&&cfg.modelMode!=='follow'?cfg.model:null;
+      let modelMode=subRef?'fixed':cfg.modelMode==='auto'||(!cfg.modelMode&&cfg.allowModelChoice===true)?'auto':'follow';
+      const model=el('button',null,'tc-mpick-btn');model.type='button';model.title='跟随当前成员模型、按任务自选子代理或指定模型';
+      const paintSub=()=>{
+        const hit=subRef?findModel(subRef):null;
+        model.textContent=subRef?(hit?hit.name||hit.id:(subRef.name||subRef.id)+'（不可用）'):modelMode==='auto'?'自选':'跟随';
+      };
+      paintSub();field(subHost,'子代理模型',model,'subModel');
+      model.addEventListener('click',async e=>{
+        e.preventDefault();
+        try{
+          const r=await pickModelAt(model,{current:subRef||undefined,title:'子代理模型',extras:[
+            {key:'follow',label:'跟随',badge:'当前成员模型'},
+            {key:'auto',label:'自选',badge:'按任务选择',description:'从已启用的子代理中选择；没有可用配置时跟随当前模型'}
+          ],extraSelected:subRef?undefined:modelMode});
+          if(!r||!model.isConnected)return;
+          if(r.extra==='follow'||r.extra==='auto'){modelMode=r.extra;subRef=null;}
+          else if(r.vendor&&r.id){modelMode='fixed';subRef={vendor:r.vendor,id:r.id,name:findModel(r)?.name||r.name||r.id};}
+          else return;
+          paintSub();model.dispatchEvent(new Event('change',{bubbles:true}));
+        }catch(err){notice(String(err?.message||err),true);}
+      });
+      readMemberSub=()=>({maxDepth:Number(depth.value),modelMode,model:subRef?JSON.parse(modelValue(subRef)):null,allowedModels:Array.isArray(cfg.allowedModels)?cfg.allowedModels:[]});
     }
     setModel(m?.model||null);
     if(opts.open===false){s1.open=!!(m?.personaId||m?.goal||m?.backstory);s2.open=!!(m?.tools||m?.writeScope||m?.confirm);s3.open=true;}
@@ -477,7 +499,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
   function closeWidgetPop(){if(wPop){wPop.box.remove();wPop=null;}}
   function openWidgetPop(id,kind,anchor){closeWidgetEdit(true);if(wPop&&wPop.id===id&&wPop.kind===kind){closeWidgetPop();return;}closeWidgetPop();closeMenus();const m=members().find(x=>x.id===baseOf(id));if(!m)return;
     /* model-picker-unify-20261218: 画布上「换模型」直接打开 Chat 的模型选择器；这个弹层只剩岗位 */
-    if(kind==='model'){api('pickModelShared',{current:m.model&&m.model.id?m.model:undefined,title:'换模型 · '+(m.name||'成员')}).then(r=>{if(r&&r.vendor&&r.id)saveMemberRec(id,{model:JSON.parse(modelValue(findModel(r)||r))},'换模型');}).catch(err=>notice(String(err?.message||err),true));return;}
+    if(kind==='model'){pickModelAt(anchor,{current:m.model&&m.model.id?m.model:undefined,title:'换模型 · '+(m.name||'成员')}).then(r=>{if(r&&r.vendor&&r.id)saveMemberRec(id,{model:JSON.parse(modelValue(findModel(r)||r))},'换模型');}).catch(err=>notice(String(err?.message||err),true));return;}
     const box=el('div',null,'tc-wpop tc-wedit');box.setAttribute('role','listbox');box.dataset.kind=kind;box.dataset.id=id;box.tabIndex=-1;
     for(const t of ['pointerdown','mousedown','dblclick','click','contextmenu','wheel'])box.addEventListener(t,ev=>ev.stopPropagation());
     const list=el('div',null,'tc-wpop-list');let q=null,rows=[],focus=0;
@@ -628,7 +650,12 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
   function editPWidget(id,w){if(w.kind==='combo'||w.kind==='multi')return openPWidgetPop(id,w);const f=document.querySelector(`#tc-pnodes [data-pid="${CSS.escape(id)}"] .tc-pw-input[data-pw="${w.key}"]`);if(f){f.focus();if(f.tagName==='INPUT')f.select();}}
   function stepPWidget(id,w,dir){const cur=w.value;let n;if(cur==null)n=dir>0?(w.int?4096:0.7):(w.int?4096:0.7);else n=cur+dir*w.step;n=Math.min(w.max,Math.max(w.min,w.int?Math.round(n):Math.round(n*10)/10));saveProvider(id,{[w.key]:n},'改'+w.label);}
   function openPWidgetPop(id,w){const p=providersOf()[id];if(!p)return;const anchor=document.querySelector(`#tc-pnodes [data-pid="${CSS.escape(id)}"] [data-pw="${w.key}"]`);if(wPop&&wPop.id===id&&wPop.kind==='p:'+w.key){closeWidgetPop();return;}closePEdit(true);closeWidgetPop();closeMenus();
-    const c=p.config||{},cat=mcat(),multi=w.kind==='multi',isModel=w.key==='model'||w.key==='fallbackModel';/* model-picker-unify-20261218: 模型 / 后备模型只用 Chat 的模型选择器；「跟随 Chat 当前模型」「无」是同一个列表顶部的选项 */if(isModel){const cur=c[w.key]&&typeof c[w.key]==='object'&&c[w.key].id?c[w.key]:null,follow=!!cur&&cur.vendor===FOLLOW_CHAT.vendor;const extras=w.key==='model'?[{key:'follow',label:FOLLOW_CHAT.name,description:'和 Chat 对话框当前选的模型保持一致（Chat 换模型，这位成员跟着换）'}]:[{key:'none',label:'无',description:'不设后备模型'}];api('pickModelShared',{current:cur&&!follow?cur:undefined,title:w.label,extras,extraSelected:follow?'follow':!cur&&w.key==='fallbackModel'?'none':undefined}).then(r=>{if(!r)return;let val;if(r.extra==='follow')val=JSON.parse(modelValue(FOLLOW_CHAT));else if(r.extra==='none')val=null;else if(r.vendor&&r.id)val=JSON.parse(modelValue(findModel(r)||r));else return;saveProvider(id,{[w.key]:val},'改'+w.label);}).catch(err=>notice(String(err?.message||err),true));return;}
+    const c=p.config||{},cat=mcat(),multi=w.kind==='multi',isModel=w.key==='model'||w.key==='fallbackModel';
+    if(isModel){
+      const cur=c[w.key]?.id?c[w.key]:null,follow=cur?.vendor===FOLLOW_CHAT.vendor;
+      const extras=w.key==='model'?[{key:'follow',label:FOLLOW_CHAT.name,description:'和 Chat 对话框当前选的模型保持一致（Chat 换模型，这位成员跟着换）'}]:[{key:'none',label:'无',description:'不设后备模型'}];
+      pickModelAt(anchor,{current:cur&&!follow?cur:undefined,title:w.label,extras,extraSelected:follow?'follow':!cur&&w.key==='fallbackModel'?'none':undefined}).then(r=>{if(!r)return;let val;if(r.extra==='follow')val=JSON.parse(modelValue(FOLLOW_CHAT));else if(r.extra==='none')val=null;else if(r.vendor&&r.id)val=JSON.parse(modelValue(findModel(r)||r));else return;saveProvider(id,{[w.key]:val},'改'+w.label);}).catch(err=>notice(String(err?.message||err),true));return;
+    }
     const box=el('div',null,'tc-wpop tc-wedit');box.setAttribute('role','listbox');if(multi)box.setAttribute('aria-multiselectable','true');box.tabIndex=-1;for(const t of ['pointerdown','mousedown','dblclick','click','contextmenu','wheel'])box.addEventListener(t,ev=>ev.stopPropagation());
     const list=el('div',null,'tc-wpop-list');let q=null,rows=[],focus=0;let picked=multi?new Set(c[w.key]||[]):null;
     const opts=()=>{const out=[];
@@ -856,7 +883,12 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
     if(type==='persona')read=fromCustom({goal:c.goal,backstory:c.backstory},['prompt'],['goal','backstory']);
     else if(type==='perm')read=fromCustom({writeScope:c.writeScope,confirm:c.confirm},['tools'],['writeScope','confirm']);
     else if(type==='tools'){read=fromCustom({tools:c.tools||[]},['tools'],['tools']);}
-    else if(type==='model'){/* model-picker-unify-20261218: 只用 Chat 的模型选择器 */let pref=c.model&&typeof c.model==='object'&&c.model.id?c.model:null;const btn=el('button',null,'tc-mpick-btn');btn.type='button';btn.title='点开选择模型（Chat 的模型选择器）';const paint=()=>{const follow=!!pref&&pref.vendor===FOLLOW_CHAT.vendor,hit=pref&&!follow?findModel(pref):null;btn.textContent=!pref?'（选一个模型）':follow?FOLLOW_CHAT.name+' · Chat':hit?`${hit.name||hit.id} · ${modelGroup(hit)}`:(pref.name||pref.id)+'（不可用）';btn.classList.toggle('placeholder',!pref);};paint();btn.onclick=e=>{e.preventDefault();const follow=!!pref&&pref.vendor===FOLLOW_CHAT.vendor;api('pickModelShared',{current:pref&&!follow?pref:undefined,title:'模型',extras:[{key:'follow',label:FOLLOW_CHAT.name,description:'和 Chat 对话框当前选的模型保持一致（Chat 换模型，这位成员跟着换）'}],extraSelected:follow?'follow':undefined}).then(r=>{if(!r)return;if(r.extra==='follow')pref=JSON.parse(modelValue(FOLLOW_CHAT));else if(r.vendor&&r.id)pref=JSON.parse(modelValue(findModel(r)||r));else return;paint();}).catch(err=>notice(String(err?.message||err),true));};const l=el('div',null,'tc-field');l.append(el('span','模型'),btn);body.append(l);const r2=fromCustom({reasoningEffort:c.reasoningEffort,temperature:c.temperature,maxOutputTokens:c.maxOutputTokens,fallbackModel:c.fallbackModel},['model'],['reasoningEffort','temperature','maxOutputTokens','fallbackModel']);read=()=>{if(!pref)throw Error('先选一个模型。');return {model:pref,...r2()};};}
+    else if(type==='model'){
+      let pref=c.model?.id?c.model:null;const btn=el('button',null,'tc-mpick-btn');btn.type='button';btn.title='点开选择模型（Chat 的模型选择器）';
+      const paint=()=>{const follow=!!pref&&pref.vendor===FOLLOW_CHAT.vendor,hit=pref&&!follow?findModel(pref):null;btn.textContent=!pref?'（选一个模型）':follow?FOLLOW_CHAT.name+' · Chat':hit?`${hit.name||hit.id} · ${modelGroup(hit)}`:(pref.name||pref.id)+'（不可用）';btn.classList.toggle('placeholder',!pref);};paint();
+      btn.onclick=e=>{e.preventDefault();const follow=!!pref&&pref.vendor===FOLLOW_CHAT.vendor;pickModelAt(btn,{current:pref&&!follow?pref:undefined,title:'模型',extras:[{key:'follow',label:FOLLOW_CHAT.name,description:'和 Chat 对话框当前选的模型保持一致（Chat 换模型，这位成员跟着换）'}],extraSelected:follow?'follow':undefined}).then(r=>{if(!r)return;if(r.extra==='follow')pref=JSON.parse(modelValue(FOLLOW_CHAT));else if(r.vendor&&r.id)pref=JSON.parse(modelValue(findModel(r)||r));else return;paint();}).catch(err=>notice(String(err?.message||err),true));};
+      const l=el('div',null,'tc-field');l.append(el('span','模型'),btn);body.append(l);const r2=fromCustom({reasoningEffort:c.reasoningEffort,temperature:c.temperature,maxOutputTokens:c.maxOutputTokens,fallbackModel:c.fallbackModel},['model'],['reasoningEffort','temperature','maxOutputTokens','fallbackModel']);read=()=>{if(!pref)throw Error('先选一个模型。');return {model:pref,...r2()};};
+    }
     else if(type==='workspace'){const t=el('input');t.type='text';t.value=c.dir&&c.dir!=='.'?c.dir:'';t.placeholder='项目内的目录，例如 packages/web；留空 = 项目根目录';const l=el('label',null,'tc-field');l.append(el('span','目录'),t);body.append(l,el('div','接了同一个工作区的成员共用这个目录：一位成员在改的文件，别人 10 分钟内写不进去，会被提示去协调。没接「权限」节点时，写入范围也收窄到这个目录。','tc-provpanel-hint'));read=()=>({dir:t.value.trim()||'.'});}
     else if(type==='doc'){const t=area('内容',c.text,'接口约定、需求说明、示例…',6),ps=area('文件（每行一个，项目内相对路径）',(c.paths||[]).join('\n'),'docs/api.md',3);read=()=>({text:t.value,paths:ps.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean)});}
     else if(type==='rules'){const t=area('规范',c.text,'代码风格、提交前要跑的检查、交付格式…',6);read=()=>({text:t.value});}
@@ -991,7 +1023,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
   // 模型选择：model-picker-unify-20261218 只用 Chat 的模型选择器（allde.chat.pickModel），没有自己的弹层，也没有退回。
   function fillModels(value){$('tc-model').value=value||'';const list=catalogModels();let ref=null;try{ref=value?JSON.parse(value):null;}catch{}const hit=findModel(ref);
     $('tc-model-label').textContent=hit?hit.name||hit.id:ref?'当前不可用：'+ref.id:list.length?'选择模型':'没有可用模型，请先配置供应商';$('tc-model-group').textContent=hit?modelGroup(hit):'';$('tc-model-btn').classList.toggle('placeholder',!hit);try{memberCustom?.setModel?.(ref);}catch{}}
-  function openModelPop(){let cur=null;try{cur=$('tc-model').value?JSON.parse($('tc-model').value):null;}catch{}$('tc-model-btn').setAttribute('aria-expanded','true');api('pickModelShared',{current:cur||undefined,title:'成员模型'}).then(m=>{if(m&&m.vendor&&m.id)pickModel(modelValue(findModel(m)||m));}).catch(err=>notice(String(err?.message||err),true)).finally(()=>$('tc-model-btn').setAttribute('aria-expanded','false'));}
+  function openModelPop(){let cur=null;try{cur=$('tc-model').value?JSON.parse($('tc-model').value):null;}catch{}$('tc-model-btn').setAttribute('aria-expanded','true');pickModelAt($('tc-model-btn'),{current:cur||undefined,title:'成员模型'}).then(m=>{if(m&&m.vendor&&m.id)pickModel(modelValue(findModel(m)||m));}).catch(err=>notice(String(err?.message||err),true)).finally(()=>$('tc-model-btn').setAttribute('aria-expanded','false'));}
   function pickModel(v){fillModels(v);$('tc-model-btn').focus();}
   $('tc-model-btn').onclick=openModelPop;
   var memberCustom=null;

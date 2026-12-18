@@ -234,6 +234,7 @@ function parseSubagentProfiles(value) {
       maxActive: Number.isSafeInteger(row.maxActive) && row.maxActive > 0 ? Math.min(64, row.maxActive) : 0,
       timeoutSec: Number.isFinite(row.timeoutSec) && row.timeoutSec >= 10 ? Math.min(1800, Math.round(row.timeoutSec)) : 300,
       reasoningEffort: SUBAGENT_PROFILE_EFFORTS.includes(row.reasoningEffort) ? row.reasoningEffort : void 0,
+      modelRef: runtime && typeof row.modelRef?.vendor === "string" && typeof row.modelRef?.id === "string" ? { provider: row.modelRef.vendor, model: row.modelRef.id } : void 0,
       runtime
     });
   }
@@ -392,8 +393,10 @@ function parseAgentRunInput(params) {
     subagents: row.subagents === false ? false : void 0,
     subagentMaxDepth: Number.isSafeInteger(row.subagentMaxDepth) && Number(row.subagentMaxDepth) >= 0 ? Number(row.subagentMaxDepth) : void 0,
     subagentMaxActive: Number.isSafeInteger(row.subagentMaxActive) && Number(row.subagentMaxActive) >= 1 ? Number(row.subagentMaxActive) : void 0,
-    subagentModel: parseSubagentModel(row.subagentModel),
-    subagentModelChoices: parseSubagentModelChoices(row.subagentModelChoices),
+    // 三态设置不附加可自由选择的模型路线；旧调用方仍按原来的白名单校验。
+    subagentModelMode: ["follow", "fixed", "auto"].includes(row.subagentModelMode) ? row.subagentModelMode : void 0,
+    subagentModel: ["auto", "follow"].includes(row.subagentModelMode) ? void 0 : parseSubagentModel(row.subagentModel),
+    subagentModelChoices: row.subagentModelMode ? void 0 : parseSubagentModelChoices(row.subagentModelChoices),
     subagentParentRoute: row.subagentParentRoute && typeof row.subagentParentRoute === "object" && typeof row.subagentParentRoute.provider === "string" && typeof row.subagentParentRoute.model === "string" ? { provider: row.subagentParentRoute.provider, model: row.subagentParentRoute.model } : void 0,
     // subagent-window-20261218: 子代理窗口里配置的子代理 / 模型工具
     subagentProfiles: parseSubagentProfiles(row.subagentProfiles),

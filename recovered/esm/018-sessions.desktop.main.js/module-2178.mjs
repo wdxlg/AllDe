@@ -330,6 +330,24 @@ function ocSharedFindModel(models, cur) {
   return models.find((m) => m.metadata.vendor === cur.vendor && m.metadata.id === cur.id) ?? (cur.identifier ? models.find((m) => m.identifier === cur.identifier) : void 0);
 }
 let ocSharedPickerOpen;
+// Webview 只传控件在自己视口内的位置。用实际 iframe 换算，不能把内部 CSS 像素当作工作台坐标。
+function ocSharedPickerAnchor(doc, box) {
+  const win = doc.defaultView;
+  const active = doc.activeElement;
+  if (box && [box.left, box.right, box.top, box.bottom].every(Number.isFinite)) {
+    const frames = [...doc.querySelectorAll("iframe.webview.ready")].filter((f) => f.offsetWidth && f.offsetHeight && f.checkVisibility({ visibilityProperty: true }));
+    const frame = active?.matches("iframe.webview") ? active : frames.length === 1 ? frames[0] : null;
+    const bounds = frame?.getBoundingClientRect();
+    if (bounds?.width && bounds.height) {
+      const x = (n) => bounds.left + Math.min(1, Math.max(0, n)) * bounds.width;
+      const y = (n) => bounds.top + Math.min(1, Math.max(0, n)) * bounds.height;
+      return { left: x(box.left), top: y(box.top), width: Math.max(1, x(box.right) - x(box.left)), height: Math.max(1, y(box.bottom) - y(box.top)) };
+    }
+  }
+  if (active?.matches("button,[role=button]") && active.isConnected) return active.getBoundingClientRect();
+  // 无触发控件的命令使用居中位置。
+  return { left: Math.max(8, (win.innerWidth - 400) / 2), top: Math.max(8, (win.innerHeight - 502) / 2), width: 1, height: 1 };
+}
 // opts.multi = true：同一个列表的多选模式（按勾选顺序），current 为数组，返回 [{vendor,id,name,identifier}]；没有改动就返回 null（不改原值）。
 // 没有任何退回实现：Chat 的选择器打不开时直接返回 null。
 function ocPickModelShared(instantiationService, languageModelsService, opts = {}) {
@@ -348,11 +366,11 @@ function ocPickModelShared(instantiationService, languageModelsService, opts = {
     return multiIds.map((id) => ocSharedModelRef(now.find((m) => m.identifier === id))).filter(Boolean);
   };
   return new Promise((resolve) => {
-    let done = false, timer, widget, sub;
+    let done = false, widget, sub;
     const anchor = doc.createElement("div");
-    anchor.className = "oc-shared-model-anchor";
+    const rect = ocSharedPickerAnchor(doc, opts.webviewAnchor);
     anchor.setAttribute("aria-hidden", "true");
-    anchor.style.cssText = `position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;top:${Math.max(40, Math.round(win.innerHeight * 0.06))}px;left:${Math.max(8, Math.round((win.innerWidth - 400) / 2))}px`;
+    anchor.style.cssText = `position:fixed;opacity:0;pointer-events:none;left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px`;
     const hidden = doc.createElement("div");
     hidden.style.display = "none";
     host.appendChild(anchor);
@@ -361,7 +379,6 @@ function ocPickModelShared(instantiationService, languageModelsService, opts = {
       if (done) return;
       done = true;
       if (ocSharedPickerOpen === finish) ocSharedPickerOpen = void 0;
-      try { win.clearInterval(timer); } catch {}
       try { widget?._ocPicker?.dispose(); } catch {}
       try { sub?.dispose(); } catch {}
       try { widget?.dispose(); } catch {}
@@ -374,6 +391,8 @@ function ocPickModelShared(instantiationService, languageModelsService, opts = {
       const currentModel = ocObservableValue("ocSharedModelPicker", current);
       const delegate = {
         currentModel,
+        pickerTitle: opts.title || "选择模型",
+        onPickerClose: () => queueMicrotask(() => { if (!done && !widget?._ocPicker) finish(multi ? multiResult() : null); }),
         setModel: (model) => currentModel.set(model, void 0),
         getModels: () => ocSharedPickerModels(languageModelsService),
         isCacheWarm: () => false,
@@ -388,9 +407,7 @@ function ocPickModelShared(instantiationService, languageModelsService, opts = {
       widget.setSelectedModel(current);
       if (!multi) sub = widget.onDidChangeSelection((model) => finish(ocSharedModelRef(model)));
       widget.show(anchor);
-      // 选择器关闭（选完 / 完成 / 点外部 / Esc）即结束；受限模式下 Chat 的选择器走 action widget，同样按可见性判断
-      const isOpen = () => !!widget?._ocPicker || !!widget?._actionWidgetService?.isVisible;
-      timer = win.setInterval(() => { if (!isOpen()) finish(multi ? multiResult() : null); }, 200);
+      if (!widget._ocPicker && !widget._actionWidgetService?.isVisible) finish(null);
     } catch (err) {
       console.error("[AllDe] allde.chat.pickModel", err);
       finish(null);
@@ -399,7 +416,7 @@ function ocPickModelShared(instantiationService, languageModelsService, opts = {
 }
 OcCommandsRegistry.registerCommand("allde.chat.pickModel", (accessor, opts) => {
   const o = opts && typeof opts === "object" ? opts : {};
-  return ocPickModelShared(accessor.get(IInstantiationService), accessor.get(OcLanguageModelsService), { current: o.current, title: typeof o.title === "string" ? o.title : "", multi: o.multi === true, extras: o.extras, extraSelected: o.extraSelected });
+  return ocPickModelShared(accessor.get(IInstantiationService), accessor.get(OcLanguageModelsService), { current: o.current, title: typeof o.title === "string" ? o.title : "", webviewAnchor: o.webviewAnchor, multi: o.multi === true, extras: o.extras, extraSelected: o.extraSelected });
 });
 // 当前可选的模型：与 Chat 模型列表同一数据源、同一分组规则（ocPickerModelEntries）。子代理窗口显示模型名用；
 // 浏览器里的远程网页拿它渲染同一份模型列表实现（oc-model-picker.js）。有 AllDe 提供商时只列 AllDe 的模型（与 Chat 选择器一致）。
@@ -420,6 +437,8 @@ function ocSessSubagentModelRef(m) {
 }
 function ocSessNormalizeSubagentOptions(value) {
   const v = value && typeof value === "object" ? value : {};
+  const model = ocSessSubagentModelRef(v.model);
+  const auto = v.modelMode === "auto" || (!v.modelMode && !model && v.allowModelChoice === true);
   const allowed = [];
   for (const item of Array.isArray(v.allowedModels) ? v.allowedModels : []) {
     const ref = ocSessSubagentModelRef(item);
@@ -429,8 +448,9 @@ function ocSessNormalizeSubagentOptions(value) {
     enabled: v.enabled !== false,
     maxDepth: Number.isSafeInteger(v.maxDepth) && v.maxDepth >= 1 ? v.maxDepth : 1,
     maxActive: Number.isSafeInteger(v.maxActive) && v.maxActive > 0 ? v.maxActive : Number.isSafeInteger(v.max) && v.max > 0 ? v.max : 0,
-    model: ocSessSubagentModelRef(v.model),
-    allowModelChoice: v.allowModelChoice === true,
+    modelMode: auto ? "auto" : model && v.modelMode !== "follow" ? "fixed" : "follow",
+    model: auto || v.modelMode === "follow" ? null : model,
+    allowModelChoice: false,
     allowedModels: allowed
   };
 }
@@ -445,9 +465,23 @@ function ocSessReadSubagentDefault(storage) {
 OcCommandsRegistry.registerCommand("allde.chat.subagentSettings", (accessor) => {
   return { ...ocSessReadSubagentDefault(accessor.get(OcStorageService)), scope: "default" };
 });
+// 扩展发起请求时也要读到相同的设置。这里只读工作台已固定的快照，不改写对话。
+OcCommandsRegistry.registerCommand("allde.chat.sessionSubagentOptions", (accessor, arg) => {
+  const storage = accessor.get(OcStorageService);
+  const key = typeof arg === "string" ? arg : arg?.sessionResource?.toString();
+  if (key) {
+    try {
+      const entries = JSON.parse(storage.get("allde.chat.subagentOptions", -1 /* APPLICATION */) || "{}");
+      if (entries?.[key]?.snap) return ocSessNormalizeSubagentOptions(entries[key]);
+    } catch { /* 损坏的对话存储不影响读取默认选项 */ }
+  }
+  return ocSessReadSubagentDefault(storage);
+});
 OcCommandsRegistry.registerCommand("allde.chat.setSubagentSettings", (accessor, patch) => {
   const storage = accessor.get(OcStorageService);
-  const clean = ocSessNormalizeSubagentOptions({ ...ocSessReadSubagentDefault(storage), ...(patch && typeof patch === "object" ? patch : {}) });
+  const next = { ...ocSessReadSubagentDefault(storage), ...(patch && typeof patch === "object" ? patch : {}) };
+  if (!patch?.modelMode && patch && Object.hasOwn(patch, "model")) next.modelMode = patch.model ? "fixed" : "follow";
+  const clean = ocSessNormalizeSubagentOptions(next);
   storage.store(OC_SUBAGENT_DEFAULT_KEY_SESS, JSON.stringify(clean), -1 /* APPLICATION */, 1 /* MACHINE */);
   return { ...clean, scope: "default" };
 });

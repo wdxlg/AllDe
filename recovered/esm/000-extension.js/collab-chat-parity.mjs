@@ -1528,14 +1528,17 @@ export async function generateCollabAiTitle(modelRef, userPrompt) {
 // ---------------------------------------------------------------------------
 export function normalizeCollabSubagentOptions(raw) {
   const obj = raw && typeof raw === 'object' ? raw : {};
+  const auto = obj.modelMode === 'auto' || (!obj.modelMode && !obj.model?.id && obj.allowModelChoice === true);
+  const fixed = !auto && obj.modelMode !== 'follow' && obj.model?.id;
   return {
     enabled: obj.enabled !== false,
     maxDepth: Number.isInteger(obj.maxDepth) ? Math.min(5, Math.max(1, obj.maxDepth)) : 1,
     maxActive: Number.isInteger(obj.maxActive) ? Math.min(16, Math.max(1, obj.maxActive)) : 3,
-    model: obj.model && typeof obj.model === 'object' && obj.model.id
+    modelMode: auto ? 'auto' : fixed ? 'fixed' : 'follow',
+    model: fixed
       ? { vendor: String(obj.model.vendor || 'allde'), id: String(obj.model.id), name: String(obj.model.name || obj.model.id) }
       : null,
-    allowModelChoice: obj.allowModelChoice === true,
+    allowModelChoice: false,
     allowedModels: Array.isArray(obj.allowedModels)
       ? obj.allowedModels.filter(m => m && typeof m === 'object' && m.id).map(m => ({ vendor: String(m.vendor || 'allde'), id: String(m.id), name: String(m.name || m.id) })).slice(0, 24)
       : []
@@ -1543,7 +1546,7 @@ export function normalizeCollabSubagentOptions(raw) {
 }
 
 // subagent-window-20261218: 「子代理」窗口里已启用的子代理 / 模型工具，与原生对话一样交给 agent-host（模型解析不了的条目走默认路线）
-async function buildEngineSubagentProfiles(engine) {
+async function buildEngineSubagentProfiles(engine, opts) {
   let list = [];
   try { list = await vscode.commands.executeCommand('allde.subagentProfiles.list', true); } catch {}
   if (!Array.isArray(list) || !list.length) return {};
@@ -1551,15 +1554,15 @@ async function buildEngineSubagentProfiles(engine) {
   for (const p of list.slice(0, 64)) {
     if (!p || typeof p.name !== 'string' || !p.name) continue;
     let runtime;
-    if (p.model && typeof p.model === 'object') { try { runtime = await engine.resolveModel(p.model); } catch {} }
-    out.push({ name: p.name, description: String(p.description || ''), kind: p.kind === 'tool' ? 'tool' : 'agent', toolKind: String(p.toolKind || 'general'), systemPrompt: String(p.systemPrompt || ''), toolsMode: String(p.toolsMode || 'inherit'), tools: Array.isArray(p.tools) ? p.tools : [], canCall: Array.isArray(p.canCall) ? p.canCall : [], maxActive: Number(p.maxActive) || 0, timeoutSec: Number(p.timeoutSec) || 300, reasoningEffort: String(p.reasoningEffort || ''), ...(runtime ? { runtime } : {}) });
+    if (p.model && (p.kind === 'tool' || opts.enabled && opts.modelMode === 'auto')) { try { runtime = await engine.resolveModel(p.model); } catch {} }
+    out.push({ name: p.name, description: String(p.description || ''), kind: p.kind === 'tool' ? 'tool' : 'agent', toolKind: String(p.toolKind || 'general'), systemPrompt: String(p.systemPrompt || ''), toolsMode: String(p.toolsMode || 'inherit'), tools: Array.isArray(p.tools) ? p.tools : [], canCall: Array.isArray(p.canCall) ? p.canCall : [], maxActive: Number(p.maxActive) || 0, timeoutSec: Number(p.timeoutSec) || 300, reasoningEffort: String(p.reasoningEffort || ''), ...(runtime ? { runtime, modelRef: p.model } : {}) });
   }
   return out.length ? { subagentProfiles: out } : {};
 }
 
 export async function buildEngineSubagentParams(engine, rawOpts, parentModelRef) {
   const opts = normalizeCollabSubagentOptions(rawOpts);
-  const profileParams = await buildEngineSubagentProfiles(engine);
+  const profileParams = await buildEngineSubagentProfiles(engine, opts);
   if (!opts.enabled) return { subagents: false, ...profileParams };
   let subagentModel;
   if (opts.model && (opts.model.vendor !== parentModelRef?.vendor || opts.model.id !== parentModelRef?.id)) {
@@ -1568,21 +1571,12 @@ export async function buildEngineSubagentParams(engine, rawOpts, parentModelRef)
       subagentModel = rt;
     } catch {}
   }
-  const choices = [];
-  if (opts.allowModelChoice && opts.allowedModels.length) {
-    for (const ref of opts.allowedModels) {
-      try {
-        const { label, ...rt } = await engine.resolveModel(ref);
-        choices.push({ provider: ref.vendor, model: ref.id, name: label || ref.name, runtime: rt });
-      } catch {}
-    }
-  }
   return {
     ...profileParams,
+    subagentModelMode: opts.modelMode,
     ...(opts.maxDepth !== 1 ? { subagentMaxDepth: opts.maxDepth } : {}),
     ...(opts.maxActive ? { subagentMaxActive: opts.maxActive } : {}),
-    ...(subagentModel ? { subagentModel } : {}),
-    ...(choices.length ? { subagentModelChoices: choices, subagentParentRoute: { provider: parentModelRef?.vendor || 'allde', model: parentModelRef?.id || '' } } : {})
+    ...(subagentModel ? { subagentModel } : {})
   };
 }
 

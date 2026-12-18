@@ -369,6 +369,11 @@ var ModelPickerWidget = class extends Disposable {
     };
     const hasAllDeProvider = this._usesAllDeProviders();
     const models = this._getPickerModels();
+    // 共享选择框的策略项不能丢，也不能用第二个 ActionWidget 替换父菜单。
+    if (this._delegate.pickerTitle) {
+      this._showAllDePicker(anchorElement, this.isRestrictedMode() ? [] : models, onSelect);
+      return;
+    }
     // AllDe model-picker-unify-20261218: 多选模式（delegate.multiSelect）只有这一个列表能多选，始终走它
     if ((hasAllDeProvider && !this.isRestrictedMode()) || this._delegate.multiSelect) {
       this._showAllDePicker(anchorElement, models, onSelect); // AllDe: 按供应商分类的模型选择（参考 DSH）
@@ -485,6 +490,7 @@ var ModelPickerWidget = class extends Disposable {
       },
       onHide: () => {
         hoverDisposables.dispose();
+        this._delegate.onPickerClose?.();
         this._nameButton?.setAttribute("aria-expanded", "false");
         if (isHTMLElement(previouslyFocusedElement)) {
           previouslyFocusedElement.focus();
@@ -511,7 +517,9 @@ var ModelPickerWidget = class extends Disposable {
     const doc = anchorElement.ownerDocument;
     const win = getWindow(anchorElement);
     // AllDe: 主题色变量只定义在 .monaco-workbench 上，下拉必须挂在工作台容器内，否则变量全部未定义（透明背景、黑字）
-    const host = anchorElement.closest?.(".monaco-workbench") ?? doc.querySelector(".monaco-workbench") ?? doc.body;
+    const parentMenu = this._delegate.parentMenu;
+    const selectOnly = !!this._delegate.pickerTitle;
+    const host = parentMenu ?? anchorElement.closest?.(".monaco-workbench") ?? doc.querySelector(".monaco-workbench") ?? doc.body;
     doc.getElementById("oc-model-picker-style")?.remove();
     doc.getElementById("oc-model-picker-style-v2")?.remove();
     doc.getElementById("oc-model-picker-style-v3")?.remove();
@@ -609,7 +617,7 @@ var ModelPickerWidget = class extends Disposable {
     root.className = "oc-mp";
     root.tabIndex = -1;
     root.setAttribute("role", "dialog");
-    root.setAttribute("aria-label", ocMulti ? "选择多个模型（按勾选顺序）" : "选择模型或子代理");
+    root.setAttribute("aria-label", this._delegate.pickerTitle || (ocMulti ? "选择多个模型（按勾选顺序）" : "选择模型或子代理"));
     const nav = doc.createElement("div"), filters = doc.createElement("div");
     nav.className = "oc-mp-nav";
     filters.className = "oc-mp-filters";
@@ -789,7 +797,7 @@ var ModelPickerWidget = class extends Disposable {
       ocPaintMulti();
     };
     ocPaintMulti();
-    if (rows.length <= ocExtras.length && !this._languageModelsService.hasResolvedVendor?.("allde")) {
+    if (!this.isRestrictedMode() && rows.length <= ocExtras.length && !this._languageModelsService.hasResolvedVendor?.("allde")) {
       void this._languageModelsService.selectLanguageModels({ vendor: "allde" }).catch(() => void 0);
     }
     const markSelected = (row) => {
@@ -821,6 +829,11 @@ var ModelPickerWidget = class extends Disposable {
     const kindIcons = { agents:Codicon.organization, duty:Codicon.radioTower, models:Codicon.hubot, groups:Codicon.layers };
     const kinds = { agents:"子代理", duty:"值守", models:"模型", groups:"组" };
     const refreshFilters = () => {
+      if (selectOnly) {
+        nav.hidden = filters.hidden = true;
+        search.placeholder = "搜索模型、分类或提供商";
+        return;
+      }
       nav.replaceChildren();
       for (const [key, label] of Object.entries(kinds)) {
         const btn = doc.createElement("button"), count = doc.createElement("small");
@@ -879,7 +892,7 @@ var ModelPickerWidget = class extends Disposable {
       for (const h of headers) {
         let n = 0;
         for (const r of h.rows) {
-          const show = r._kind === kind && (kind !== "models" || ((!provider || r._provider === provider) && (!type || r._type === type))) && (!q || r._ocSearch.includes(q));
+          const show = (selectOnly || r._kind === kind) && (kind !== "models" || ((!provider || r._provider === provider) && (!type || r._type === type))) && (!q || r._ocSearch.includes(q));
           r.classList.toggle("oc-mp-hide", !show);
           if (show) { n++; visibleRows.push(r); }
         }
@@ -910,12 +923,19 @@ var ModelPickerWidget = class extends Disposable {
       this._ocPicker = void 0;
       ocRelease?.();
       disposables.dispose();
+      if (parentMenu) {
+        if (anchorElement.hasAttribute("aria-haspopup")) anchorElement.setAttribute("aria-expanded", "false");
+        if (root.contains(doc.activeElement)) anchorElement.closest(".monaco-list")?.focus({ preventScroll: true });
+      }
       ocAnimatedRemove(root); // AllDe motion-20261217: 轻微淡出
       this._nameButton?.setAttribute("aria-expanded", "false");
+      this._delegate.onPickerClose?.();
     };
     const handle = { dispose: close };
     this._ocPicker = handle;
-    ocRelease = ocClaimExclusivePopup(close, this); // AllDe popup-exclusive-20261217: 打开模型下拉时关掉权限 / 工作区等其它下拉
+    // 子层留在父 context-view 内，共享它的外部点击、焦点跟踪和互斥生命周期。
+    if (parentMenu) anchorElement.setAttribute("aria-expanded", "true");
+    else ocRelease = ocClaimExclusivePopup(close, this);
     let polling = false;
     const loadAgents = async () => {
       if (polling) return;
@@ -952,8 +972,10 @@ var ModelPickerWidget = class extends Disposable {
         }
       } finally { polling = false; }
     };
-    const timer = win.setInterval(loadAgents, 950);
-    disposables.add({ dispose: () => win.clearInterval(timer) });
+    if (!selectOnly) {
+      const timer = win.setInterval(loadAgents, 950);
+      disposables.add({ dispose: () => win.clearInterval(timer) });
+    }
     foot.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
     foot.addEventListener("click", () => {
       close();
@@ -964,10 +986,11 @@ var ModelPickerWidget = class extends Disposable {
       ocDone.addEventListener("click", () => close());
     }
     root.addEventListener("keydown", (e) => {
-      if (e.altKey && /^[1-4]$/.test(e.key)) { e.preventDefault(); nav.children[Number(e.key)-1].click(); return; }
+      if (selectOnly) e.stopPropagation();
+      if (!selectOnly && e.altKey && /^[1-4]$/.test(e.key)) { e.preventDefault(); nav.children[Number(e.key)-1].click(); return; }
       if (e.isComposing || (e.key !== "Escape" && ["SELECT","BUTTON"].includes(e.target.tagName))) return;
       if (ocMulti && e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); close(); return; }
-      if (e.key === "Escape") { e.preventDefault(); close(); anchorElement.focus?.(); }
+      if (e.key === "Escape") { e.preventDefault(); close(); if (!parentMenu) anchorElement.focus?.(); }
       else if (e.key === "ArrowDown") { e.preventDefault(); focusRow(focusIndex + 1, true); }
       else if (e.key === "ArrowUp") { e.preventDefault(); focusRow(focusIndex - 1, true); }
       else if ((e.key === "Enter" || (e.key === " " && !search.value)) && focusIndex >= 0 && visibleRows[focusIndex]) { e.preventDefault(); visibleRows[focusIndex].click(); }
@@ -980,13 +1003,13 @@ var ModelPickerWidget = class extends Disposable {
         focusRow(sel >= 0 ? sel : 0, true);
       }
     });
-    disposables.add(addDisposableListener(doc, "mousedown", (e) => {
+    const outside = (e) => {
+      if (parentMenu && anchorElement.contains(e.target)) return;
       if (!root.contains(e.target) && !this._domNode?.contains(e.target)) close();
-    }, true));
+    };
+    disposables.add(addDisposableListener(doc, "mousedown", outside, true));
     // AllDe popup-exclusive-20261217: 工具栏按钮在 pointerdown 里 preventDefault 时浏览器不再派发 mousedown，点外部也要能关
-    disposables.add(addDisposableListener(doc, "pointerdown", (e) => {
-      if (!root.contains(e.target) && !this._domNode?.contains(e.target)) close();
-    }, true));
+    disposables.add(addDisposableListener(doc, "pointerdown", outside, true));
     // AllDe oc-mp-esc-global: 焦点不在弹窗里（例如还没有模型、搜索框没拿到焦点）时 Esc 也能关闭
     disposables.add(addDisposableListener(doc, "keydown", (e) => {
       if (e.key !== "Escape" || root.contains(doc.activeElement)) return;
@@ -999,24 +1022,42 @@ var ModelPickerWidget = class extends Disposable {
       if (this._ocPicker !== handle) return;
       const query = search.value, scroll = list.scrollTop;
       close();
-      this._showAllDePicker(anchorElement, this._getPickerModels(), onSelect, query, {kind, provider, type, scroll});
+      if (anchorElement.isConnected) this._showAllDePicker(anchorElement, this.isRestrictedMode() ? [] : this._getPickerModels(), onSelect, query, {kind, provider, type, scroll});
     }));
     host.appendChild(root);
-    const rect = anchorElement.getBoundingClientRect();
-    const spaceAbove = rect.top - 8;
-    const spaceBelow = win.innerHeight - rect.bottom - 8;
-    // AllDe: 默认在按钮上方展开（输入框在底部），上方空间不足且下方更大时才向下
-    const above = spaceAbove >= 250 || spaceAbove >= spaceBelow;
-    root.style.maxHeight = Math.max(180, Math.min(502, above ? spaceAbove : spaceBelow)) + "px";
-    const width = root.offsetWidth;
-    root.style.left = Math.max(8, Math.min(rect.left, win.innerWidth - width - 8)) + "px";
-    if (above) root.style.bottom = win.innerHeight - rect.top + 4 + "px";
-    else root.style.top = rect.bottom + 4 + "px";
-    root.style.transformOrigin = above ? "bottom left" : "top left";
-    refreshFilters(); applyFilter(); void loadAgents();
+    if (selectOnly && root.showPopover) {
+      // 顶层绘制，不受弹窗/菜单过渡动画的 transform 或裁剪影响，DOM 归属保持不变。
+      root.popover = "manual";
+      Object.assign(root.style, { inset: "auto", margin: "0", padding: "0" });
+      root.showPopover();
+    }
+    const place = () => {
+      const field = parentMenu && anchorElement.querySelector(".title");
+      const rect = (field || anchorElement).getBoundingClientRect();
+      const aboveRoom = rect.top - 12, belowRoom = win.innerHeight - rect.bottom - 12;
+      const above = selectOnly ? belowRoom < 300 && aboveRoom > belowRoom : aboveRoom >= 250 || aboveRoom >= belowRoom;
+      root.style.maxHeight = Math.max(0, Math.min(502, above ? aboveRoom : belowRoom)) + "px";
+      root.style.left = Math.max(8, Math.min(rect.left, win.innerWidth - root.offsetWidth - 8)) + "px";
+      root.style.bottom = above ? win.innerHeight - rect.top + 4 + "px" : "auto";
+      root.style.top = above ? "auto" : rect.bottom + 4 + "px";
+      root.style.transformOrigin = above ? "bottom left" : "top left";
+    };
+    place();
+    if (parentMenu) {
+      const watch = new win.MutationObserver(() => {
+        if (!anchorElement.isConnected || !anchorElement.classList.contains("oc-km-select")) close();
+        else place();
+      });
+      watch.observe(anchorElement.closest(".action-widget"), { subtree: true, childList: true, attributes: true, attributeFilter: ["style", "class"] });
+      disposables.add({ dispose: () => watch.disconnect() });
+    }
+    refreshFilters(); applyFilter(); if (!selectOnly) void loadAgents();
     if (search.value.trim()) {
       list.scrollTop = 0;
       focusRow(0, false);
+    } else if (selectOnly && ocExtras.length) {
+      // 策略项在列表顶部；不要让回车键选中屏幕外的原模型。
+      focusRow(Math.max(0, visibleRows.indexOf(selectedRow)), !!selectedRow);
     } else if (visibleRows.includes(selectedRow)) {
       list.scrollTop = Math.max(0, selectedRow.offsetTop - (list.clientHeight - selectedRow.offsetHeight) / 2);
       focusRow(visibleRows.indexOf(selectedRow), false);

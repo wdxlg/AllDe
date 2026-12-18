@@ -232,8 +232,9 @@ function callableAgentProfilesOf(input2) {
   const scope = new Set(input2.subagentProfileScope);
   return all.filter((p) => scope.has(p.name));
 }
-function subagentProfileParam(profiles) {
-  return { agent: { type: "string", enum: profiles.map((p) => p.name), description: `Optional configured subagent to run (uses its configured model, reasoning effort, role prompt and tool set). Omit for a general-purpose subagent. Available: ${profiles.map((p) => `${p.name} — ${String(p.description || "").replace(/\s+/g, " ").slice(0, 240)}`).join("; ")}` } };
+function subagentProfileParam(profiles, auto) {
+  const hint = auto ? "Choose the best enabled agent for this task by its description. Its model, instructions and tools will be used." : "Optional configured role and tool set. Omit for a general-purpose subagent.";
+  return { agent: { type: "string", enum: profiles.map((p) => p.name), description: `${hint} Available: ${profiles.map((p) => `${p.name} — ${String(p.description || "").replace(/\s+/g, " ").slice(0, 240)}`).join("; ")}` } };
 }
 // 模型工具（kind=tool）：注册成主模型可直接调用的工具，名字 / 描述就是配置里的
 var SUBAGENT_PROFILE_TOOL_HINT = { image: " Returns the path(s) of the generated image file(s).", search: " Returns the search result as text.", vision: " Pass the image file path(s) to look at in `images`.", general: "" };
@@ -262,7 +263,15 @@ function subagentToolsFor(input2) {
   if (canSpawn) {
     const choices = subagentModelChoicesOf(input2);
     const profiles = callableAgentProfilesOf(input2);
-    const withProfiles = (tool) => profiles.length ? { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, ...subagentProfileParam(profiles) } } } : tool;
+    const auto = input2.subagentModelMode === "auto";
+    const withProfiles = (tool) => profiles.length ? {
+      ...tool,
+      inputSchema: {
+        ...tool.inputSchema,
+        properties: { ...tool.inputSchema.properties, ...subagentProfileParam(profiles, auto) },
+        required: auto ? [...tool.inputSchema.required, "agent"] : tool.inputSchema.required
+      }
+    } : tool;
     if (choices.length) {
       const defaultRoute = input2.subagentModel ? `${input2.subagentModel.label || input2.subagentModel.model} (the model the user chose for subagents)` : "the parent agent's model";
       const routeParams = {

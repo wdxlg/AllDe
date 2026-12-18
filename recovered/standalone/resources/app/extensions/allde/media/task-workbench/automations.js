@@ -632,7 +632,9 @@ async function pickModelShared() {
   const mv = $('f-model').value, [vendor, ...rest] = mv ? mv.split('|') : [];
   try {
     const models = data?.models || [];
-    const ref = await api('pickModel', { current: mv ? { vendor, id: rest.join('|') } : undefined, title: '执行模型', extras: [{ key: 'default', label: '默认', description: models.length ? '不指定模型，执行时用 ' + models[0].name : '不指定模型' }], extraSelected: mv ? undefined : 'default' });
+    const b = $('f-model-label').getBoundingClientRect();
+    const webviewAnchor = { left: b.left / innerWidth, right: b.right / innerWidth, top: b.top / innerHeight, bottom: b.bottom / innerHeight };
+    const ref = await api('pickModel', { webviewAnchor, current: mv ? { vendor, id: rest.join('|') } : undefined, title: '执行模型', extras: [{ key: 'default', label: '默认', description: models.length ? '不指定模型，执行时用 ' + models[0].name : '不指定模型' }], extraSelected: mv ? undefined : 'default' });
     if (ref?.extra === 'default') setModelValue('', '', true);
     else if (ref && typeof ref.id === 'string') setModelValue(ref.vendor + '|' + ref.id, ref.name, true);
   } catch (e) { notice(String(e?.message || e), true); }

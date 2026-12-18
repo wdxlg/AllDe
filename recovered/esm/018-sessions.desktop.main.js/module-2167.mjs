@@ -369,6 +369,10 @@ var ModelPickerWidget = class extends Disposable {
     };
     const hasAllDeProvider = this._usesAllDeProviders();
     const baseModels = this._getPickerModels();
+    if (this._delegate.pickerTitle) {
+      this._showAllDePicker(anchorElement, this.isRestrictedMode() ? [] : baseModels, onSelect);
+      return;
+    }
     // AllDe model-picker-unify-20261218: 与工作台 Chat 输入框同一个模型列表（_showAllDePicker，同一份实现、同一数据源）；多选模式也只走它
     if ((hasAllDeProvider && !this.isRestrictedMode()) || this._delegate.multiSelect) {
       this._showAllDePicker(anchorElement, baseModels, onSelect);
@@ -487,6 +491,7 @@ var ModelPickerWidget = class extends Disposable {
       },
       onHide: () => {
         hoverDisposables.dispose();
+        this._delegate.onPickerClose?.();
         this._nameButton?.setAttribute("aria-expanded", "false");
         if (isHTMLElement(previouslyFocusedElement)) {
           previouslyFocusedElement.focus();
@@ -511,6 +516,7 @@ var ModelPickerWidget = class extends Disposable {
     const doc = anchorElement.ownerDocument;
     const win = getWindow(anchorElement);
     // AllDe: 主题色变量只定义在 .monaco-workbench 上，下拉必须挂在工作台容器内，否则变量全部未定义（透明背景、黑字）
+    const selectOnly = !!this._delegate.pickerTitle;
     const host = anchorElement.closest?.(".monaco-workbench") ?? doc.querySelector(".monaco-workbench") ?? doc.body;
     doc.getElementById("oc-model-picker-style")?.remove();
     doc.getElementById("oc-model-picker-style-v2")?.remove();
@@ -609,7 +615,7 @@ var ModelPickerWidget = class extends Disposable {
     root.className = "oc-mp";
     root.tabIndex = -1;
     root.setAttribute("role", "dialog");
-    root.setAttribute("aria-label", ocMulti ? "选择多个模型（按勾选顺序）" : "选择模型或子代理");
+    root.setAttribute("aria-label", this._delegate.pickerTitle || (ocMulti ? "选择多个模型（按勾选顺序）" : "选择模型或子代理"));
     const nav = doc.createElement("div"), filters = doc.createElement("div");
     nav.className = "oc-mp-nav";
     filters.className = "oc-mp-filters";
@@ -789,7 +795,7 @@ var ModelPickerWidget = class extends Disposable {
       ocPaintMulti();
     };
     ocPaintMulti();
-    if (rows.length <= ocExtras.length && !this._languageModelsService.hasResolvedVendor?.("allde")) {
+    if (!this.isRestrictedMode() && rows.length <= ocExtras.length && !this._languageModelsService.hasResolvedVendor?.("allde")) {
       void this._languageModelsService.selectLanguageModels({ vendor: "allde" }).catch(() => void 0);
     }
     const markSelected = (row) => {
@@ -821,6 +827,11 @@ var ModelPickerWidget = class extends Disposable {
     const kindIcons = { agents:Codicon.organization, duty:Codicon.radioTower, models:Codicon.hubot, groups:Codicon.layers };
     const kinds = { agents:"子代理", duty:"值守", models:"模型", groups:"组" };
     const refreshFilters = () => {
+      if (selectOnly) {
+        nav.hidden = filters.hidden = true;
+        search.placeholder = "搜索模型、分类或提供商";
+        return;
+      }
       nav.replaceChildren();
       for (const [key, label] of Object.entries(kinds)) {
         const btn = doc.createElement("button"), count = doc.createElement("small");
@@ -879,7 +890,7 @@ var ModelPickerWidget = class extends Disposable {
       for (const h of headers) {
         let n = 0;
         for (const r of h.rows) {
-          const show = r._kind === kind && (kind !== "models" || ((!provider || r._provider === provider) && (!type || r._type === type))) && (!q || r._ocSearch.includes(q));
+          const show = (selectOnly || r._kind === kind) && (kind !== "models" || ((!provider || r._provider === provider) && (!type || r._type === type))) && (!q || r._ocSearch.includes(q));
           r.classList.toggle("oc-mp-hide", !show);
           if (show) { n++; visibleRows.push(r); }
         }
@@ -912,6 +923,7 @@ var ModelPickerWidget = class extends Disposable {
       disposables.dispose();
       ocAnimatedRemove(root); // AllDe motion-20261217: 轻微淡出
       this._nameButton?.setAttribute("aria-expanded", "false");
+      this._delegate.onPickerClose?.();
     };
     const handle = { dispose: close };
     this._ocPicker = handle;
@@ -952,8 +964,10 @@ var ModelPickerWidget = class extends Disposable {
         }
       } finally { polling = false; }
     };
-    const timer = win.setInterval(loadAgents, 950);
-    disposables.add({ dispose: () => win.clearInterval(timer) });
+    if (!selectOnly) {
+      const timer = win.setInterval(loadAgents, 950);
+      disposables.add({ dispose: () => win.clearInterval(timer) });
+    }
     foot.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
     foot.addEventListener("click", () => {
       close();
@@ -964,7 +978,8 @@ var ModelPickerWidget = class extends Disposable {
       ocDone.addEventListener("click", () => close());
     }
     root.addEventListener("keydown", (e) => {
-      if (e.altKey && /^[1-4]$/.test(e.key)) { e.preventDefault(); nav.children[Number(e.key)-1].click(); return; }
+      if (selectOnly) e.stopPropagation();
+      if (!selectOnly && e.altKey && /^[1-4]$/.test(e.key)) { e.preventDefault(); nav.children[Number(e.key)-1].click(); return; }
       if (e.isComposing || (e.key !== "Escape" && ["SELECT","BUTTON"].includes(e.target.tagName))) return;
       if (ocMulti && e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); close(); return; }
       if (e.key === "Escape") { e.preventDefault(); close(); anchorElement.focus?.(); }
@@ -999,24 +1014,30 @@ var ModelPickerWidget = class extends Disposable {
       if (this._ocPicker !== handle) return;
       const query = search.value, scroll = list.scrollTop;
       close();
-      this._showAllDePicker(anchorElement, this._getPickerModels(), onSelect, query, {kind, provider, type, scroll});
+      if (anchorElement.isConnected) this._showAllDePicker(anchorElement, this.isRestrictedMode() ? [] : this._getPickerModels(), onSelect, query, {kind, provider, type, scroll});
     }));
     host.appendChild(root);
+    if (selectOnly && root.showPopover) {
+      root.popover = "manual";
+      Object.assign(root.style, { inset: "auto", margin: "0", padding: "0" });
+      root.showPopover();
+    }
     const rect = anchorElement.getBoundingClientRect();
-    const spaceAbove = rect.top - 8;
-    const spaceBelow = win.innerHeight - rect.bottom - 8;
-    // AllDe: 默认在按钮上方展开（输入框在底部），上方空间不足且下方更大时才向下
-    const above = spaceAbove >= 250 || spaceAbove >= spaceBelow;
-    root.style.maxHeight = Math.max(180, Math.min(502, above ? spaceAbove : spaceBelow)) + "px";
+    const spaceAbove = rect.top - 12;
+    const spaceBelow = win.innerHeight - rect.bottom - 12;
+    const above = selectOnly ? spaceBelow < 300 && spaceAbove > spaceBelow : spaceAbove >= 250 || spaceAbove >= spaceBelow;
+    root.style.maxHeight = Math.max(0, Math.min(502, above ? spaceAbove : spaceBelow)) + "px";
     const width = root.offsetWidth;
     root.style.left = Math.max(8, Math.min(rect.left, win.innerWidth - width - 8)) + "px";
     if (above) root.style.bottom = win.innerHeight - rect.top + 4 + "px";
     else root.style.top = rect.bottom + 4 + "px";
     root.style.transformOrigin = above ? "bottom left" : "top left";
-    refreshFilters(); applyFilter(); void loadAgents();
+    refreshFilters(); applyFilter(); if (!selectOnly) void loadAgents();
     if (search.value.trim()) {
       list.scrollTop = 0;
       focusRow(0, false);
+    } else if (selectOnly && ocExtras.length) {
+      focusRow(Math.max(0, visibleRows.indexOf(selectedRow)), !!selectedRow);
     } else if (visibleRows.includes(selectedRow)) {
       list.scrollTop = Math.max(0, selectedRow.offsetTop - (list.clientHeight - selectedRow.offsetHeight) / 2);
       focusRow(visibleRows.indexOf(selectedRow), false);

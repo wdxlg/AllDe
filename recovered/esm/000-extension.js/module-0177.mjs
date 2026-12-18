@@ -3105,7 +3105,7 @@ function ocLearnedContextLoad(context) {
 }
 // dsh-subagents: 对话输入区「子代理」选项（工作台按对话保存，命令 allde.chat.sessionSubagentOptions）。选项与 dsh「子代理」设置一致：
 // enabled=false：不提供子代理工具；maxDepth：最大递归深度（dsh 默认 1）；maxActive：子代理并行数量上限（0 = 不限）；
-// model：子代理模型（null = 默认，与本轮对话模型相同）；allowModelChoice + allowedModels：允许 Agent 为子代理选择模型 / Agent 可选择的模型
+// modelMode：follow 跟随调用方，fixed 指定模型，auto 由调用方按任务从启用的子代理配置中选择。
 var OC_SUBAGENT_TOOL_CARD_NAMES = /* @__PURE__ */ new Set(["subagent", "subagent_fork", "send_message", "list_agents", "wait_agent", "interrupt_agent", "list_subagent_models"]);
 function ocNormalizeSubagentModelRef(m) {
   return m && typeof m === "object" && typeof m.vendor === "string" && m.vendor && typeof m.id === "string" && m.id ? { vendor: m.vendor, id: m.id, name: typeof m.name === "string" ? m.name : "" } : null;
@@ -3113,18 +3113,14 @@ function ocNormalizeSubagentModelRef(m) {
 function normalizeOcSubagentOptions(raw) {
   const r = raw && typeof raw === "object" ? raw : {};
   const maxActive = Number.isSafeInteger(r.maxActive) && r.maxActive > 0 ? r.maxActive : Number.isSafeInteger(r.max) && r.max > 0 ? r.max : 0;
-  const allowed = [];
-  for (const item of Array.isArray(r.allowedModels) ? r.allowedModels : []) {
-    const ref = ocNormalizeSubagentModelRef(item);
-    if (ref && !allowed.some((x) => x.vendor === ref.vendor && x.id === ref.id)) allowed.push(ref);
-  }
+  const model = ocNormalizeSubagentModelRef(r.model);
+  const auto = r.modelMode === "auto" || (!r.modelMode && !model && r.allowModelChoice === true);
   return {
     enabled: r.enabled !== false,
     maxDepth: Number.isSafeInteger(r.maxDepth) && r.maxDepth >= 1 ? r.maxDepth : 1,
     maxActive,
-    model: ocNormalizeSubagentModelRef(r.model),
-    allowModelChoice: r.allowModelChoice === true,
-    allowedModels: allowed
+    model: auto || r.modelMode === "follow" ? null : model,
+    modelMode: auto ? "auto" : model && r.modelMode !== "follow" ? "fixed" : "follow"
   };
 }
 async function ocReadSubagentOptions(sessionResource) {
@@ -3138,22 +3134,18 @@ async function ocReadSubagentOptions(sessionResource) {
 function ocSubagentModelNeedsOverride(options, chatVendor, chatModelId) {
   return Boolean(options?.enabled && options.model && !(options.model.vendor === (chatVendor ?? "allde") && options.model.id === chatModelId));
 }
-// dsh：开启「允许 Agent 为子代理选择模型」且至少选了一个模型才生效（dsh 保存前要求至少一个）
-function ocSubagentChoiceRefs(options) {
-  return options?.enabled && options.allowModelChoice ? options.allowedModels : [];
-}
-function ocSubagentRunParams(options, subagentModel, choices, parentRoute) {
+function ocSubagentRunParams(options, subagentModel) {
   if (!options?.enabled) return { subagents: false };
   return {
+    subagentModelMode: options.modelMode,
     ...options.maxDepth !== 1 ? { subagentMaxDepth: options.maxDepth } : {},
     ...options.maxActive ? { subagentMaxActive: options.maxActive } : {},
-    ...subagentModel ? { subagentModel } : {},
-    ...choices?.length ? { subagentModelChoices: choices, subagentParentRoute: parentRoute } : {}
+    ...subagentModel ? { subagentModel } : {}
   };
 }
 // subagent-window-20261218: 「子代理」窗口里已启用的子代理 / 模型工具（扩展命令 allde.subagentProfiles.list），逐个解析所选模型的连接参数后交给 agent-host。
 // 解析不了的模型不阻断：该条目改走默认路线（运行日志写明）。
-async function ocBuildSubagentProfiles(modelProviders, context, output2) {
+async function ocBuildSubagentProfiles(modelProviders, context, output2, options) {
   let list = [];
   try { list = await vscode19.commands.executeCommand("allde.subagentProfiles.list", true); } catch {}
   if (!Array.isArray(list)) return [];
@@ -3161,14 +3153,14 @@ async function ocBuildSubagentProfiles(modelProviders, context, output2) {
   for (const p of list.slice(0, 64)) {
     if (!p || typeof p.name !== "string" || !p.name) continue;
     let runtime;
-    if (p.model && typeof p.model === "object") {
+    if (p.model && typeof p.model === "object" && (p.kind === "tool" || options.enabled && options.modelMode === "auto")) {
       try {
         runtime = await ocResolveSubagentRuntime(p.model, modelProviders, context);
       } catch (error2) {
         output2.appendLine(`[native-chat] subagent profile ${p.name}: model ${p.model.vendor}/${p.model.id} unavailable (${error2 instanceof Error ? error2.message : String(error2)}); it uses the default route`);
       }
     }
-    out.push({ name: p.name, description: String(p.description || ""), kind: p.kind === "tool" ? "tool" : "agent", toolKind: String(p.toolKind || "general"), systemPrompt: String(p.systemPrompt || ""), toolsMode: String(p.toolsMode || "inherit"), tools: Array.isArray(p.tools) ? p.tools : [], canCall: Array.isArray(p.canCall) ? p.canCall : [], maxActive: Number(p.maxActive) || 0, timeoutSec: Number(p.timeoutSec) || 300, reasoningEffort: String(p.reasoningEffort || ""), ...runtime ? { runtime } : {} });
+    out.push({ name: p.name, description: String(p.description || ""), kind: p.kind === "tool" ? "tool" : "agent", toolKind: String(p.toolKind || "general"), systemPrompt: String(p.systemPrompt || ""), toolsMode: String(p.toolsMode || "inherit"), tools: Array.isArray(p.tools) ? p.tools : [], canCall: Array.isArray(p.canCall) ? p.canCall : [], maxActive: Number(p.maxActive) || 0, timeoutSec: Number(p.timeoutSec) || 300, reasoningEffort: String(p.reasoningEffort || ""), ...runtime ? { runtime, modelRef: p.model } : {} });
   }
   return out;
 }
@@ -4076,7 +4068,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       if (Array.isArray(history) && history.length > 40) {
         await runtime.automation?.archiveEvictedChatHistory?.(chatTaskOwnerId, activeMemoryRoot, history.slice(0, history.length - 40));
       }
-      // dsh-subagents: 读取本对话的「子代理」选项；选了具体子代理模型 / 授权了可选模型时解析它们的连接参数
+      // 指定模型只解析一次；自选仅解析用户已启用的配置。
       const ocSubagentOpts = await ocReadSubagentOptions(request?.sessionResource);
       let ocSubagentModel;
       if (ocSubagentModelNeedsOverride(ocSubagentOpts, selectedVendor, selectedProviderModelId)) {
@@ -4090,17 +4082,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           stream.progress(`\u5b50\u4ee3\u7406\u6a21\u578b\u300c${ocSubName}\u300d\u4e0d\u53ef\u7528\uff08${ocReason.slice(0, 80)}\uff09\uff0c\u672c\u8f6e\u5b50\u4ee3\u7406\u4f7f\u7528\u5f53\u524d\u5bf9\u8bdd\u6a21\u578b`);
         }
       }
-      // dsh「允许 Agent 为子代理选择模型」：把「Agent 可选择的模型」逐个解析成路线；解析不了的不授权（运行日志写明）
-      const ocSubagentChoices = [];
-      for (const ref of ocSubagentChoiceRefs(ocSubagentOpts)) {
-        try {
-          const { label, ...runtime } = await ocResolveSubagentRuntime(ref, modelProviders, context);
-          ocSubagentChoices.push({ provider: ref.vendor, model: ref.id, name: label, runtime });
-        } catch (error2) {
-          output2.appendLine(`[native-chat] subagent model choice ${ref.vendor}/${ref.id} unavailable (${error2 instanceof Error ? error2.message : String(error2)})`);
-        }
-      }
-      const ocSubagentProfiles = await ocBuildSubagentProfiles(modelProviders, context, output2); // subagent-window-20261218
+      const ocSubagentProfiles = await ocBuildSubagentProfiles(modelProviders, context, output2, ocSubagentOpts);
       const ocContextConfig = vscode19.workspace.getConfiguration("allde.context");
       const ocCompactOnly = !branchPlan && !resumedCheckpoint?.checkpoint && (request?.command === "compact" || /^\s*\/compact\b/i.test(prompt));
       const ocContextCheckpoint = branchPlan || ocDutyTurn ? void 0 : latestAllDeContextCheckpoint(chatContext);
@@ -4633,8 +4615,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         // AllDe: 「权限」中需询问的 agent-host 内工具（apply_patch 等）执行前先请求用户确认
         ...ocApproveTools.length ? { approveTools: ocApproveTools } : {},
         hookEvents: ocHookConfig.events.filter((event) => event === "beforeToolUse" || event === "afterToolUse" || event === "stop" /* loop-hardening-20261204:extstop */),
-        // dsh-subagents: 对话「子代理」选项——关闭时不提供子代理工具；深度/并行上限/子代理模型/可选模型只在与默认不同时传
-        ...ocSubagentRunParams(ocSubagentOpts, ocSubagentModel, ocSubagentChoices, { provider: selectedVendor ?? "allde", model: selectedProviderModelId }),
+        ...ocSubagentRunParams(ocSubagentOpts, ocSubagentModel),
         // subagent-window-20261218: 子代理窗口里配置的子代理（subagent 工具的 agent 参数）与模型工具
         ...ocSubagentProfiles.length ? { subagentProfiles: ocSubagentProfiles } : {},
         externalTools: [...requestTools.tools.map((tool) => ({ ...tool, contextCategory: "mcp" })), ...chatControlTools, ...ocCustomTools.definitions],

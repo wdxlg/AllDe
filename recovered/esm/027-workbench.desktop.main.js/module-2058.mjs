@@ -75,7 +75,10 @@ function ensureKeepOpenMenuStyles(doc) {
   style.id = KEEP_OPEN_STYLE_ID;
   // 有下一级的项右侧显示 chevron（与 VS Code 菜单相同）；子级顶部的「返回」项用描述色
   style.textContent = `.action-widget .monaco-list-row.action.oc-km-drill::after { content: "\\eab6"; font-family: codicon; font-size: 14px; line-height: inherit; margin-left: auto; padding-left: 8px; opacity: .8; }
-.action-widget .monaco-list-row.action.oc-km-back .title { color: var(--vscode-descriptionForeground); }`;
+.action-widget .monaco-list-row.action.oc-km-back .title { color: var(--vscode-descriptionForeground); }
+.action-widget .monaco-list-row.action.oc-km-select .title { position:relative;display:block;min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:var(--vscode-dropdown-background);color:var(--vscode-dropdown-foreground);border:1px solid var(--vscode-dropdown-border,var(--vscode-widget-border,transparent));border-radius:3px;padding:0 24px 0 6px;line-height:18px; }
+.action-widget .monaco-list-row.action.oc-km-select[aria-expanded=true] .title { border-color:var(--vscode-focusBorder); }
+.action-widget .monaco-list-row.action.oc-km-select .title::after { content:"\\eab4";font:12px/18px codicon;position:absolute;right:6px;top:0; }`;
   (doc.head || doc.documentElement).appendChild(style);
 }
 // 把 Action 树（toAction / Separator / SubmenuAction，与 showContextMenu 用的相同）显示成选完不关的下拉。
@@ -165,6 +168,7 @@ function showKeepOpenActionMenu(actionWidgetService, options3) {
       items.push({
         item: a,
         kind: "action" /* Action */,
+        ...(a.ocSelect ? { className: "oc-km-select", openPicker: (row) => { if (open) a.ocSelect(row); } } : {}),
         label: a.label,
         tooltip: a.tooltip || void 0,
         disabled: a.enabled === false,

@@ -1252,10 +1252,22 @@ async function ocSubagentToolCall(input2, dependencies, node, call, toolName, ar
       if (!description) return reply(`${toolName} needs a short (3-5 word) description of the delegated task.`, true);
       const maxDepth = subagentMaxDepthOf(input2);
       if (node.depth + 1 > maxDepth) return reply(`subagent depth ${node.depth + 1} exceeds maxDepth ${maxDepth}`, true);
+      // 自选只在当前调用者可见的启用配置中选择；没有候选时仍能派出跟随模型的普通子代理。
+      const callable = callableAgentProfilesOf(input2);
+      const auto = input2.subagentModelMode === "auto" && callable.length > 0;
+      const profileName = text(args?.agent) || (auto && callable.length === 1 ? callable[0].name : "");
+      const profile = callable.find((p) => p.name === profileName);
+      if (!profile && (profileName || auto)) {
+        const available = callable.map((p) => p.name).join(", ");
+        return reply(auto ? `Choose the configured agent best suited to this task. Set agent to one of: ${available}.` : `Unknown configured subagent "${profileName}". ${available ? `Available: ${available}. ` : ""}Omit agent for a general-purpose subagent.`, true);
+      }
       let shortName = text(args?.name);
       if (!shortName && profileName && OC_SUBAGENT_NAME_RE.test(profileName) && profileName !== "lead") {
         let n = 1, candidate = profileName;
-        while (tree.nodes.has(node.parent ? `${node.name}/${candidate}` : candidate)) candidate = `${profileName}-${++n}`.slice(0, 32);
+        while (tree.nodes.has(node.parent ? `${node.name}/${candidate}` : candidate)) {
+          const suffix = `-${++n}`;
+          candidate = profileName.slice(0, 32 - suffix.length) + suffix;
+        }
         shortName = candidate;
       }
       if (shortName) {
@@ -1268,16 +1280,15 @@ async function ocSubagentToolCall(input2, dependencies, node, call, toolName, ar
       if (tree.nodes.has(fullName)) return reply(`a subagent named "${shortName}" already exists; choose another name, or use send_message to continue it.`, true);
       if (tree.maxActive && ocSubagentActiveCount(tree) >= tree.maxActive) return reply(`subagent limit reached (active child limit: ${tree.maxActive}); wait for an existing child to finish or complete this work with the current agents`, true);
       // subagent-window-20261218: agent=<名字> 使用子代理窗口里配置的子代理（它的模型 / 推理强度 / 角色提示词 / 工具 / 可调用的子代理 / 并发上限）
-      const profileName = text(args?.agent);
-      let profile;
-      if (profileName) {
-        const callable = callableAgentProfilesOf(input2);
-        profile = callable.find((p) => p.name === profileName);
-        if (!profile) return reply(`unknown configured subagent "${profileName}"; ${callable.length ? `available: ${callable.map((p) => p.name).join(", ")}` : "no configured subagents are available to you"}. Omit agent for a general-purpose subagent.`, true);
+      if (profile) {
         if (profile.maxActive && [...tree.nodes.values()].filter((item) => item.parent && item.status === "running" && item.profileName === profile.name).length >= profile.maxActive) return reply(`configured subagent ${profile.name} already has ${profile.maxActive} running instance(s), its limit; wait for one to finish or use send_message to continue an existing one.`, true);
       }
       const explicitRoute = text(args?.provider) || text(args?.model) || text(args?.reasoning_effort);
-      const route = profile && !explicitRoute && profile.runtime ? { route: "profile", override: ocSubagentModelOverride(input2, profile.runtime), label: profile.runtime.label || profile.runtime.model || "" } : ocSubagentRoute(input2, args);
+      if (input2.subagentModelMode && explicitRoute) return reply("The user controls the model for this subagent. Omit provider, model and reasoning_effort.", true);
+      const useProfileModel = auto || !input2.subagentModelMode;
+      const route = useProfileModel && !explicitRoute && profile?.runtime
+        ? { route: profile.modelRef || "profile", override: ocSubagentModelOverride(input2, profile.runtime), label: profile.runtime.label || profile.runtime.model || "" }
+        : ocSubagentRoute(input2, args);
       if (profile?.reasoningEffort && !text(args?.reasoning_effort)) route.override = { ...route.override, reasoningEffort: profile.reasoningEffort };
       const child = ocNewSubagentNode(tree, node, fullName, description, node.depth + 1);
       child.fork = fork;
@@ -1293,8 +1304,7 @@ async function ocSubagentToolCall(input2, dependencies, node, call, toolName, ar
         if (profile.toolsMode === "none") base.allowedTools = [];
         else if (profile.toolsMode === "custom") base.allowedTools = Array.isArray(input2.allowedTools) ? profile.tools.filter((name) => input2.allowedTools.includes(name)) : [...profile.tools];
         base.subagentProfileScope = [...profile.canCall];
-        // 配置了「可以调用的其他子代理」就允许它再往下派一层
-        if (profile.canCall.length && subagentMaxDepthOf(base) <= node.depth + 1) base.subagentMaxDepth = node.depth + 2;
+        // canCall 只限定可见配置，不得绕过用户设置的最大深度。
       }
       child.baseInput = base;
       child.history = fork && Array.isArray(input2.history) ? input2.history : [];

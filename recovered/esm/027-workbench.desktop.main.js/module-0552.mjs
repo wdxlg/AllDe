@@ -149,6 +149,11 @@ var ActionItemRenderer = class {
     data.container.classList.toggle("action-list-custom", classes2.length > 0);
     data.container.classList.add(...classes2);
     data.previousClassName = element.className;
+    if (element.openPicker) {
+      data.container.setAttribute("aria-haspopup", "dialog");
+      data.container.setAttribute("aria-expanded", "false");
+      data.elementDisposables.add({ dispose: () => data.container.removeAttribute("aria-haspopup") });
+    }
     data.text.textContent = stripNewlines(element.label);
     if (element.badge) {
       data.badge.textContent = element.badge;
@@ -1112,6 +1117,17 @@ var ActionListWidget = class extends Disposable {
       return;
     }
     const element = e.elements[0];
+    if (element.openPicker) {
+      // 取虚拟列表的实际行，鼠标和键盘使用同一锚点。等列表完成本次聚焦后再交给搜索框。
+      const index = e.indexes[0];
+      this._list.setSelection([]);
+      if (this.focusCondition(element)) queueMicrotask(() => {
+        if (!this.domNode.isConnected || index >= this._list.length || this._list.element(index) !== element) return;
+        const row = this._getRowElement(index);
+        if (row) element.openPicker(row);
+      });
+      return;
+    }
     if (element.standaloneToggle) {
       this._list.setSelection([]);
       const toggle = this._standaloneToggles.get(element);
