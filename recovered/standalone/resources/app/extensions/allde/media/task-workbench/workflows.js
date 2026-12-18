@@ -297,42 +297,106 @@ function plan() {
       if (!s.lane) {
         edges.push({ a: prev, b: n, live: s.status === 'running' });
         for (const st of ls.values()) if (!st.joined && st.prev && st.done) { edges.push({ a: st.prev, b: n, fork: true }); st.joined = true; }
-        n.after = prev; prev = n; row.main.push(n);
+        prev = n; row.main.push(n);
       } else {
         let st = ls.get(s.lane);
         if (!st) { st = { prev: null, from: prev }; ls.set(s.lane, st); row.laneNames[s.lane] = s.laneName || '子代理 ' + (laneIds.indexOf(s.lane) + 1); }
         edges.push({ a: st.prev || st.from, b: n, fork: !st.prev, live: s.status === 'running' });
-        n.after = st.prev || st.from; st.prev = n; st.done = s.status !== 'running';
+        st.prev = n; st.done = s.status !== 'running';
         if (!row.lanes.has(s.lane)) row.lanes.set(s.lane, []); row.lanes.get(s.lane).push(n);
       }
     }
     const end = { id: turnKey + ':e', kind: 'end', type: t.state === 'error' ? 'warn' : 'end', w: NW - 40, label: STATUS[t.state] || '结束', status: t.state, turn: t, row, lane: '' };
-    nodes.push(end); edges.push({ a: prev, b: end, live: t.state === 'running' }); end.after = prev; row.main.push(end); row.end = end;
+    nodes.push(end); edges.push({ a: prev, b: end, live: t.state === 'running' }); row.main.push(end); row.end = end;
     for (const st of ls.values()) if (!st.joined && st.prev) edges.push({ a: st.prev, b: end, fork: true });
   });
   return { nodes, edges, rows, lanes: [] };
 }
-const MAXCOL = 6; // 一行主线最多几张卡片，多了折到下一行（蛇形太乱，统一从左边重新开始）
+const SUMMARY_HEIGHT = 112;
+// 让长记录的总宽高接近视口；用偶数列减少执行中反复换行。缩放不改变拓扑。
+function replayColumns() {
+  const ratio = vp.clientHeight ? vp.clientWidth / vp.clientHeight : 1.8;
+  const aspect = Math.max(1.4, Math.min(2.5, ratio));
+  const area = L.nodes.length * (SUMMARY_HEIGHT + HEAD_H + ROW_GAP) / (NW + GX);
+  return Math.max(4, 2 * Math.ceil(Math.sqrt(area * aspect) / 2));
+}
+
+// plan 按目标节点顺序产生边。取所有前驱的最右列，保证分支在分叉后、汇合在分支后。
+function replayBands(limit) {
+  const bands = [];
+  for (const n of L.nodes) n.rank = 0;
+  for (const { a, b } of L.edges) b.rank = Math.max(b.rank, a.rank + 1);
+  for (const row of L.rows) {
+    const columns = [];
+    const add = n => (columns[n.rank] ||= []).push(n);
+    row.main.forEach(add);
+    for (const lane of row.lanes.values()) lane.forEach(add);
+    // 短轮次可并排，但不在两轮之间虚构连线。长轮次独立起行，避免尾部孤卡。
+    let band = bands[bands.length - 1];
+    for (let i = 0; i < columns.length;) {
+      if (!band || i || band.columns.length + columns.length > limit) {
+        band = { columns: [], sections: [], index: bands.length };
+        bands.push(band);
+      }
+      const count = columns.length - i === limit + 1 ? limit - 1 : Math.min(limit, columns.length - i);
+      band.sections.push({ row, first: columns[i][0], offset: i, count, total: columns.length });
+      band.columns.push(...columns.slice(i, i + count));
+      i += count;
+    }
+  }
+  return bands;
+}
+
 function place() {
-  let y = PAD; L.lanes = [];
-  for (const r of L.rows) {
-    r.y = y; let ly0 = y + HEAD_H, col = PAD, lineH = 0, k = 0;
-    for (const n of r.main) {
-      if (k && k % MAXCOL === 0) { ly0 += lineH + LANE_GAP + 10; col = PAD; lineH = 0; }
-      n.x = col; n.y = ly0; col += n.w + GX; lineH = Math.max(lineH, n.h); k++;
+  L.columns = replayColumns();
+  L.lanes = []; L.sections = []; L.right = PAD;
+  let y = PAD;
+  for (const band of replayBands(L.columns)) {
+    const main = [], tracks = new Map();
+    let x = PAD;
+    band.top = y;
+    for (const column of band.columns) {
+      const width = column.reduce((w, n) => Math.max(w, n.w), 0);
+      for (const n of column) {
+        n.x = x; n.outX = x + width + GX / 2; n.band = band;
+        if (!n.lane) main.push(n);
+        else {
+          const lane = n.row.lanes.get(n.lane);
+          if (!tracks.has(lane)) tracks.set(lane, []);
+          tracks.get(lane).push(n);
+        }
+      }
+      x += width + GX;
     }
-    let ly = ly0 + lineH + LANE_GAP;
-    for (const [lane, ns] of r.lanes) {
-      let lc = (ns[0].after.x || PAD) + (ns[0].after.w || 0) + GX, lh = 0;
-      for (const n of ns) { n.x = lc; n.y = ly; lc += n.w + GX; lh = Math.max(lh, n.h); }
-      L.lanes.push({ x: ns[0].x, y: ly - 18, text: r.laneNames[lane] });
-      ly += lh + LANE_GAP;
+    L.right = Math.max(L.right, x - GX);
+    for (const section of band.sections) L.sections.push({ ...section, x: section.first.x, y });
+    y += HEAD_H;
+    // 各行只为实际出现的分支留位；展开卡片只撑开所在轨道。
+    const stack = nodes => {
+      let height = 0;
+      for (const n of nodes) { n.y = y; height = Math.max(height, n.h); }
+      y += height;
+    };
+    stack(main);
+    for (const nodes of tracks.values()) {
+      const first = nodes[0];
+      y += LANE_GAP;
+      L.lanes.push({ x: first.x, y: y - 21, text: first.row.laneNames[first.lane] });
+      stack(nodes);
     }
-    y = (r.lanes.size ? ly - LANE_GAP : ly0 + lineH) + ROW_GAP;
+    band.bottom = y;
+    y += ROW_GAP;
   }
   for (const n of L.nodes) { const m = moved[n.id]; if (m) { n.x = m.x; n.y = m.y; } }
 }
-const bounds = () => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const n of L.nodes) { x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y - HEAD_H); x1 = Math.max(x1, n.x + n.w); y1 = Math.max(y1, n.y + n.h); } return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }; };
+function bounds() {
+  let x0 = PAD - GX / 2, y0 = PAD - ROW_GAP / 2, x1 = L.right + 34, y1 = PAD;
+  for (const n of L.nodes) {
+    x0 = Math.min(x0, n.x - GX / 2); y0 = Math.min(y0, n.y - HEAD_H);
+    x1 = Math.max(x1, n.x + n.w + GX / 2); y1 = Math.max(y1, n.y + n.h);
+  }
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
 
 // ---------- 顶栏：标题、统计、筛选、查找 ----------
 function renderTop() {
@@ -715,7 +779,15 @@ function outputsBox(t, n) {
 // big = 展开后；每块内容都有收起时的上限，超出给「展开」
 // The timeline mounts only one detail; don't make the reader expand it twice.
 const isOpen = (n) => reading || (allOpen ? !expanded.has(n.id) : expanded.has(n.id));
-function more(n, hiddenCount, word) { const b = el('button', 'more', isOpen(n) ? '收起' : '展开' + (hiddenCount ? '另外 ' + hiddenCount + ' ' + (word || '项') : '全部')); b.type = 'button'; b.onclick = () => { if (allOpen) { if (expanded.has(n.id)) expanded.delete(n.id); else expanded.add(n.id); } else { if (expanded.has(n.id)) expanded.delete(n.id); else expanded.add(n.id); } relayout(n); }; return b; }
+function more(n, hiddenCount, word) {
+  const b = el('button', 'more', isOpen(n) ? '收起' : '展开' + (hiddenCount ? '另外 ' + hiddenCount + ' ' + (word || '项') : '全部'));
+  b.type = 'button';
+  b.onclick = () => {
+    if (expanded.has(n.id)) expanded.delete(n.id); else expanded.add(n.id);
+    relayout(n);
+  };
+  return b;
+}
 function clampText(text, lines) { const all = unclip(text).replace(/\r/g, '').split('\n'); return { shown: all.slice(0, lines).join('\n'), rest: Math.max(0, all.length - lines) }; }
 function linkCards(links, compact) {
   const box = el('div', 'links' + (compact ? ' compact' : ''));
@@ -805,13 +877,33 @@ function body(s, type, n, many) {
 }
 function nodeEl(n) {
   const T = TYPES[n.type] || TYPES.tool;
+  const compact = !isOpen(n);
+  if (!reading) {
+    n.detailWidth ??= Math.max(NW, n.w);
+    n.w = compact ? NW : n.detailWidth;
+  }
   const d = el('div', 'rg-node' + (n.kind !== 'step' ? ' term' : '') + (n.status === 'error' ? ' error' : n.status === 'running' ? ' running' : n.status === 'waiting' ? ' waiting' : '') + (n.id === selId ? ' sel' : ''));
   d.style.setProperty('--tone', T.c); d.style.width = n.w + 'px'; n.el = d;
   const head = el('div', 'hd');
   const ic = el('span', 'ic'); ic.append(icon(n.kind === 'end' ? (n.status === 'error' ? 'error' : n.status === 'running' ? 'play' : n.status === 'cancelled' ? 'circle-slash' : 'pass-filled') : n.kind === 'user' ? 'comment' : T.icon));
   head.append(ic);
   const bd = el('div', 'bdy');
-  if (graph.kind === 'blueprint') {
+  if (compact) {
+    // 概览复用时间线摘要，不挂载终端、网页或大图；展开才创建完整内容。
+    const s = n.s;
+    const toolIcon = s && TOOL_META[toolKey(s)]?.[1];
+    if (toolIcon) ic.replaceChildren(icon(toolIcon));
+    const title = el('span', 'ty wk-ellipsis', stepTitle(n));
+    title.title = title.textContent;
+    head.append(title);
+    if (n.status && n.status !== 'ok') head.append(el('span', 'st ' + n.status, STATUS[n.status] || n.status));
+    head.append(el('span', 'du', s ? stepDuration(s) : n.kind === 'user' ? hm(n.turn.time) : dur(n.turn.durationMs)));
+    const text = one(preview(n) || s?.label || n.label || '暂无详情', 180);
+    const summary = el('div', '', text); summary.title = text;
+    Object.assign(summary.style, { display: '-webkit-box', webkitBoxOrient: 'vertical', webkitLineClamp: '3', lineHeight: '18px', maxHeight: '54px', overflow: 'hidden', overflowWrap: 'anywhere' });
+    bd.append(summary);
+    d.style.height = SUMMARY_HEIGHT + 'px';
+  } else if (graph.kind === 'blueprint') {
     const s = n.s;
     if (n.kind === 'end') ic.replaceChildren(icon(flagIcons[n.status] || 'info'));
     if (s?.tool) ic.replaceChildren(icon(TOOL_META[toolKey(s)]?.[1] || T.icon));
@@ -854,6 +946,15 @@ function nodeEl(n) {
     const op = outputsBox(t, n); if (op.length) { bd.append(...op); if (!reading && (isOpen(n) || op.some((x) => x.classList && x.classList.contains('files') && x.querySelector('.muted')))) bd.append(more(n, 0)); }
   }
   if (!bd.childElementCount) bd.append(el('span', 'muted', n.status === 'running' ? '等待返回…' : '暂无详情'));
+  if (!reading) {
+    const toggle = more(n);
+    toggle.className = 'wk-btn ghost';
+    toggle.title = compact ? '展开详情' : '收起详情';
+    toggle.setAttribute('aria-label', toggle.title);
+    toggle.setAttribute('aria-expanded', String(!compact));
+    toggle.replaceChildren(icon(compact ? 'chevron-down' : 'chevron-up'));
+    head.append(toggle);
+  }
   d.append(head, bd);
   if (!reading) d.addEventListener('pointerdown', (ev) => nodeDown(ev, n));
   return d;
@@ -1045,7 +1146,25 @@ timeline.addEventListener('keydown', pauseFollow);
 
 // ---------- 绘制 ----------
 const vp = $('vp'), world = $('world'), edgeSvg = $('edges'), hint = $('hint'), mini = $('mini'), msv = $('mini-svg');
+// 更新、改变列数及批量展开时，保持用户当前阅读位置，而不是只保留旧的像素偏移。
+function viewAnchor() {
+  if (!view || reading || !L?.nodes[0]?.el || !vp.clientWidth) return;
+  const cx = (vp.clientWidth / 2 - view.x) / view.z, cy = (vp.clientHeight / 2 - view.y) / view.z;
+  let best, distance = Infinity;
+  for (const n of L.nodes) {
+    const d = Math.abs(n.x + n.w / 2 - cx) + Math.abs(n.y + n.h / 2 - cy);
+    if (d < distance) { best = n; distance = d; }
+  }
+  if (best) return { id: best.id, x: best.x, y: best.y };
+}
+function restoreAnchor(anchor) {
+  const n = anchor && L.nodes.find(item => item.id === anchor.id);
+  if (!n) return;
+  view.x += (anchor.x - n.x) * view.z;
+  view.y += (anchor.y - n.y) * view.z;
+}
 function render(error) {
+  const anchor = viewAnchor();
   for (const n of [...world.children]) if (n !== edgeSvg) n.remove();
   edgeSvg.replaceChildren(); L = null;
   const show = (t) => {
@@ -1080,16 +1199,22 @@ function render(error) {
     if (view.z < .72) { Object.assign(view, { x: 0, y: 0, z: .9 }); apply(); }
   }); }
   else if (follow && !userMoved && graph.active && !selId) last();
+  else restoreAnchor(anchor);
   apply();
 }
 function paint() {
   for (const e of world.querySelectorAll('.rg-row,.rg-lane')) e.remove();
-  for (const r of L.rows) {
+  for (const { row: r, x, y, offset, count, total } of L.sections) {
     const h = el('div', 'rg-row'); h.append(el('b', '', '#' + (r.ti + 1)), document.createTextNode(hm(r.t.time)));
+    if (count < total) h.append(el('span', '', `第 ${offset + 1}–${offset + count} 列 / ${total}`));
     if (r.t.state === 'error' || r.t.state === 'running') h.append(el('span', 'st ' + r.t.state, STATUS[r.t.state]));
-    h.style.left = PAD + 'px'; h.style.top = r.y + 'px'; world.append(h);
+    h.style.left = x + 'px'; h.style.top = y + 'px'; world.append(h);
   }
-  for (const l of L.lanes) { const n = el('div', 'rg-lane'); n.append(icon('type-hierarchy'), document.createTextNode(' ' + l.text)); n.style.left = l.x + 'px'; n.style.top = l.y + 'px'; world.append(n); }
+  for (const l of L.lanes) {
+    const n = el('div', 'rg-lane wk-ellipsis'); n.title = l.text;
+    n.append(icon('type-hierarchy'), document.createTextNode(' ' + l.text));
+    Object.assign(n.style, { left: l.x + 'px', top: l.y + 'px', maxWidth: NW + 'px' }); world.append(n);
+  }
   for (const n of L.nodes) { n.el.style.left = n.x + 'px'; n.el.style.top = n.y + 'px'; }
   drawEdges();
 }
@@ -1103,20 +1228,34 @@ function relayout(n) {
   const keep = { x: n.x, y: n.y }; place(); paint(); dimNodes();
   if (view) { view.x += (keep.x - n.x) * view.z; view.y += (keep.y - n.y) * view.z; userMoved = true; } // 让刚点的卡片停在原地
   apply(); persist();
+  if (old.contains(document.activeElement) || document.activeElement === document.body) fresh.querySelector('.hd [aria-expanded]')?.focus({ preventScroll: true });
 }
 const anchorY = (n) => n.y + 22;
+// 只沿列缝和行间走线；长分支跨越多行时从最右侧绕过中间的卡片。
+function replayPath(a, b) {
+  const ax = a.x + a.w, ay = anchorY(a), bx = b.x - 3, by = anchorY(b);
+  const start = `M${ax},${ay}`;
+  if (ay === by && bx > ax) return `${start} H${bx}`;
+  if (moved[a.id] || moved[b.id]) {
+    const dx = Math.max(32, Math.abs(bx - ax) / 2);
+    if (bx > ax) return `${start} C${ax + dx},${ay} ${bx - dx},${by} ${bx},${by}`;
+    return `${start} h18 V${b.y - 14} H${bx - 18} V${by} H${bx}`;
+  }
+  const out = a.outX, into = b.x - GX / 2;
+  if (a.band === b.band && b.rank === a.rank + 1) {
+    const bend = Math.sign(by - ay) * 9;
+    return `${start} H${out - 9} q9,0 9,${bend} V${by - bend} q0,${bend} 9,${bend} H${bx}`;
+  }
+  const rail = b.band.top - (a.lane ? 16 : 28);
+  let path = `${start} H${out}`;
+  if (b.band.index > a.band.index + 1) path += ` V${a.band.bottom + 15} H${L.right + 34}`;
+  return `${path} V${rail} H${into} V${by} H${bx}`;
+}
 function drawEdges() {
   edgeSvg.replaceChildren();
   const defs = svg('defs'); const mk = svg('marker', { id: 'arr', viewBox: '0 0 8 8', refX: '7', refY: '4', markerWidth: '7', markerHeight: '7', orient: 'auto-start-reverse' }); mk.append(svg('path', { d: 'M0,0 L8,4 L0,8 z', class: 'rg-arrow' })); defs.append(mk); edgeSvg.append(defs);
   for (const e of L.edges) {
-    const ax = e.a.x + e.a.w, ay = anchorY(e.a), bx = e.b.x - 2, by = anchorY(e.b), dx = Math.max(30, Math.abs(bx - ax) / 2);
-    let d;
-    if (Math.abs(ay - by) < 1 && bx > ax) d = `M${ax},${ay} L${bx},${by}`;
-    else if (bx > ax + 20) d = `M${ax},${ay} C${ax + dx},${ay} ${bx - dx},${by} ${bx},${by}`;
-    else { // 折到下一行 / 往回连：右出 → 下到两行之间 → 左走 → 下 → 右进
-      const R = 10, x1 = ax + 18, x2 = bx - 18, mid = e.b.y > e.a.y + e.a.h ? e.b.y - (LANE_GAP + 10) / 2 : e.b.y - 14;
-      d = `M${ax},${ay} L${x1 - R},${ay} Q${x1},${ay} ${x1},${ay + (mid > ay ? R : -R)} L${x1},${mid + (mid > ay ? -R : R)} Q${x1},${mid} ${x1 - R},${mid} L${x2 + R},${mid} Q${x2},${mid} ${x2},${mid + (by > mid ? R : -R)} L${x2},${by + (by > mid ? -R : R)} Q${x2},${by} ${x2 + R},${by} L${bx},${by}`;
-    }
+    const d = replayPath(e.a, e.b);
     edgeSvg.append(svg('path', { d, class: 'rg-edge' + (e.fork ? ' fork' : '') + (e.live ? ' live' : ''), 'marker-end': 'url(#arr)' }));
   }
 }
@@ -1133,7 +1272,15 @@ function zoomAt(z, cx, cy) { if (!view) return; z = Math.max(0.1, Math.min(3, z)
 // The toolbar occupies its own flex row; the viewport starts below it.
 const topH = () => 0;
 function fit(mark) { if (!L || !view) return; const b = bounds(), W = vp.clientWidth, th = topH(), H = vp.clientHeight - th; if (!W || !H) return; const z = Math.max(0.1, Math.min(1, (W - 80) / b.w, (H - 80) / b.h)); view.z = z; view.x = (W - b.w * z) / 2 - b.x * z; view.y = th + (H - b.h * z) / 2 - b.y * z; if (mark) userMoved = true; apply(); }
-function last() { if (!L || !view || !L.nodes.length) return; const n = L.nodes[L.nodes.length - 1]; if (view.z < 0.4) view.z = 1; view.x = Math.min(40 - (PAD - 40) * view.z, vp.clientWidth - 80 - (n.x + n.w) * view.z); view.y = Math.min(topH() + 20, vp.clientHeight - 80 - (n.y + Math.min(n.h || NH, 400)) * view.z); apply(); }
+function last() {
+  if (reading || !L || !view || !L.nodes.length) return;
+  const n = L.nodes[L.nodes.length - 1];
+  if (view.z < 0.4) view.z = 1;
+  const foot = Math.min(vp.clientHeight / 3, mini.offsetHeight + 65);
+  view.x = Math.min(0, vp.clientWidth - 40 - (n.x + n.w) * view.z);
+  view.y = Math.min(0, Math.max(16 - n.y * view.z, vp.clientHeight - foot - (n.y + Math.min(n.h || NH, 400)) * view.z));
+  apply();
+}
 const center = () => { const r = vp.getBoundingClientRect(); return [r.width / 2, r.height / 2]; };
 let pan = null, drag = null;
 function nodeDown(ev, n) {
@@ -1211,7 +1358,15 @@ mini.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); miniDrag = 
 mini.addEventListener('pointermove', (ev) => { if (miniDrag) miniGo(ev); });
 mini.addEventListener('pointerup', () => { miniDrag = false; });
 mini.addEventListener('wheel', (ev) => { ev.preventDefault(); ev.stopPropagation(); if (view) zoomAt(view.z * Math.exp(-ev.deltaY * 0.0015), ...center()); }, { passive: false });
-new ResizeObserver(() => drawMini()).observe(vp);
+new ResizeObserver(() => {
+  if (reading || !L || !view || !vp.clientWidth || !vp.clientHeight) return;
+  if (L.columns !== replayColumns() && !drag) {
+    const anchor = viewAnchor();
+    place(); paint(); restoreAnchor(anchor);
+  }
+  if (follow && !userMoved && graph.active && !selId) last();
+  else apply();
+}).observe(vp);
 vp.addEventListener('scroll', () => { vp.scrollLeft = 0; vp.scrollTop = 0; });
 
 // Both views share one VS Code API instance. Only load a replay when requested.
