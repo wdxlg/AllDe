@@ -659,7 +659,8 @@ window.mountBlueprint = function (api) {
     const ids = [...selection], n = find(id), items = [];
     if (ids.length === 1) {
       items.push(['comment', '节点对话', () => inspect(id)], ['go-to-file', '查看文件', () => inspect(id, 'files')],
-        ['history', '查看活动', () => inspect(id, 'tools')], ['edit', '重命名', () => rename(id), 'F2', running()],
+        ['history', '回放此节点', () => api.showReplay(project.id, id)],
+        ['tools', '查看活动', () => inspect(id, 'tools')], ['edit', '重命名', () => rename(id), 'F2', running()],
         ['list-tree', '编辑分工', () => editNode(id), '双击', !editable(n)],
         ['sparkle', '选择模型', () => pickNodeModel(id, layout.get(id).card), '', running() || n.state === 'done'],
         ['add', '添加下游节点', () => addNode(id), '', ui('add').disabled || n.kind === 'integrate'],
@@ -887,6 +888,7 @@ window.mountBlueprint = function (api) {
     const n = find(selected); ui('detail').hidden = !n;
     if (!n) return;
     set('name', `${n.name} · ${status[visual(n)]}`);
+    ui('watch-node').onclick = () => api.showReplay(project.id, n.id);
     const activeTab = ui(tab + '-tab'); selectTab(activeTab);
     ui('file-count').hidden = !n.files.length; set('file-count', String(n.files.length));
     const log = ui('log'), key = n.id + tab;
@@ -1049,6 +1051,7 @@ window.mountBlueprint = function (api) {
     }
     state = data;
     const switched = project?.id !== data.current?.id; project = data.current;
+    api.onProjectChange();
     if (switched) { ui('dialog').close(); creating = false; drafts.clear(); selected = null; tab = 'chat'; lastLog = null; ui('note').value = ''; }
     ui('recent').hidden = !project; ui('recent').disabled = ui('new').disabled = running();
     ui('alert').hidden = !data.pending.length; set('alert', `待处理 ${data.pending.length}`);
@@ -1086,11 +1089,17 @@ window.mountBlueprint = function (api) {
   function hide() {
     clearGesture();
     menu.hidePopover();
+    popup.hidePopover();
     voiceGeneration++;
     if (recording && !dictating) void dictate('cancel');
   }
   document.addEventListener('visibilitychange', () => { if (document.hidden) hide(); else void refresh(); });
   updateCreate();
   void refresh();
-  return { show, hide, receive };
+  ui('watch').onclick = () => api.showReplay(project.id);
+  function returnToNode(projectId, id) {
+    if (project?.id !== projectId || !find(id)) return;
+    creating = false; showCanvas(); inspect(id);
+  }
+  return { show, hide, receive, returnToNode, replayState: () => state, activeProject: () => !creating && project?.id };
 };

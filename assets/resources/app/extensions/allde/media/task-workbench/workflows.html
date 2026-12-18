@@ -239,6 +239,48 @@ mark{background:color-mix(in srgb,#f5c518 40%,transparent);color:inherit;border-
 .md.think{color:var(--rg-muted);font-style:italic}.md.think .mh{font-style:normal}
 .prog{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--rg-muted)}.prog .pl{display:flex;gap:4px;align-items:flex-start}
 .refs{display:flex;flex-direction:column;gap:4px;margin-top:4px}
+/* 记录选择和时间线独立于可缩放的节点世界。 */
+#rg-picker{inset:auto;margin:0;padding:8px;width:min(430px,calc(100vw - 16px));max-height:min(530px,calc(100vh - 24px));overflow:hidden;border:1px solid var(--wk-border-strong);border-radius:10px;background:var(--wk-raised);color:var(--rg-fg);box-shadow:0 6px 24px var(--vscode-widget-shadow,#0003)}
+#rg-picker:popover-open{display:flex;flex-direction:column;gap:6px}
+#rg-picker .wk-search{width:100%;flex:none}#rg-picker .wk-input{height:30px}
+#rg-picker .wk-seg{align-self:flex-start;flex:none;max-width:100%;overflow-x:auto}#rg-picker .wk-seg button{font-size:12px;flex:none}
+#rg-records{min-height:0;overflow:auto;overscroll-behavior:contain}
+#rg-records h3{font-size:11px;font-weight:500;color:var(--rg-muted);margin:9px 8px 4px}
+.rg-record{font:inherit;background:none;border:0;display:flex;align-items:center;text-align:left;gap:10px;width:100%;color:inherit;padding:7px 9px;border-radius:6px;cursor:pointer}
+.rg-record:hover,.rg-record:focus-visible,.rg-line:hover,.rg-turn-title:hover{background:var(--wk-hover)}
+.rg-record:focus-visible,.rg-line:focus-visible,.rg-turn-title:focus-visible{outline:1px solid var(--rg-accent);outline-offset:-1px}
+.rg-record>span:nth-child(2){display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:3px;flex:1}.rg-record small,.rg-caption{color:var(--rg-muted);font-size:11px}
+.rg-record[aria-current=true]>.codicon,.rg-record .dot{color:var(--wk-info)}
+#rg-picker .rg-record-foot{border-top:1px solid var(--rg-border);padding:6px 4px 0;display:flex;align-items:center;justify-content:space-between;gap:6px}
+#rg-replay .rg-top{padding:7px 12px;gap:6px 12px}
+#rg-reader{flex:1;min-height:0;display:flex;flex-direction:column;container-type:inline-size;background:var(--rg-bg)}
+.rg-nav{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;padding:8px 14px;border-bottom:1px solid var(--rg-border)}
+.rg-nav .rg-q{flex:1 1 148px;min-width:100px;max-width:320px}.rg-nav .wk-seg{flex:none}
+.rg-nav .wk-btn[aria-pressed=true]{color:var(--wk-info);background:var(--wk-hover)}
+#rg-timeline{overflow:auto;flex:1;min-height:0;padding:12px clamp(8px,3%,32px) 44px;overscroll-behavior:contain;scrollbar-gutter:stable;overflow-anchor:none}
+.rg-turn{max-width:940px;margin:0 auto 8px;border:1px solid var(--vscode-contrastBorder,var(--rg-border));border-radius:9px;background:var(--rg-panel);overflow:hidden}
+.rg-turn-title,.rg-line{font:inherit;color:inherit;border:0;background:none;text-align:left;width:100%;cursor:pointer;display:flex;align-items:center;min-width:0;gap:9px}
+.rg-turn-head{display:flex;align-items:center;gap:3px}.rg-turn-head>.wk-icon-btn{flex:none;margin-right:8px}.rg-turn-head:has([aria-expanded=true]){border-bottom:1px solid var(--rg-border)}
+.rg-turn-title{padding:10px 12px;flex:1}.rg-turn-title[aria-expanded=true] b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+.rg-turn-title .rg-caption{display:block;margin-top:4px;font-variant-numeric:tabular-nums}.rg-turn-title b{display:block;font-size:13px;font-weight:600}
+.rg-index{font-size:11px;font-variant-numeric:tabular-nums;color:var(--rg-muted);min-width:22px}
+.rg-line{padding:7px 14px 7px 23px;font-size:12px;min-height:36px;position:relative}
+.rg-line .rg-bullet{width:22px;height:22px;display:grid;place-items:center;flex:none;border-radius:6px;background:color-mix(in srgb,var(--tone) 11%,transparent);color:color-mix(in srgb,var(--tone) 75%,var(--rg-fg))}
+.rg-line .rg-bullet .codicon{font-size:14px}.rg-line:not(:last-child)::after{content:'';position:absolute;left:34px;bottom:-7px;height:14px;border-left:1px solid var(--rg-border)}
+.rg-line[aria-expanded=true]::after{display:none}.rg-line[aria-expanded=true]{background:color-mix(in srgb,var(--rg-accent) 8%,transparent)}
+.rg-line-label{width:88px;flex:none;font-weight:500}.rg-line .rg-caption{font-size:12px;min-width:0}.rg-line .rg-time{font-variant-numeric:tabular-nums;font-size:11px;color:var(--rg-muted)}
+.rg-summary{min-width:0;flex:1}.rg-line .rg-lane-name{max-width:18%;color:var(--rg-muted);font-size:11px}
+.rg-flag{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--rg-muted);white-space:nowrap}.rg-flag.error{color:var(--rg-bad)}.rg-flag.waiting{color:var(--rg-warn)}.rg-flag.running{color:var(--wk-info)}.rg-flag.ok{color:var(--rg-ok)}
+.rg-t-detail{padding:2px 16px 12px 54px;background:var(--rg-bg)}
+.rg-t-detail .rg-node{position:static;min-height:0;width:100%;max-width:100%;border:0;border-radius:0;box-shadow:none;cursor:auto;outline:0;background:none;user-select:text}
+.rg-t-detail .rg-node>.hd{display:none}.rg-t-detail .rg-node>.bdy{min-width:0;padding:10px 0 0;overflow-wrap:anywhere;overflow-x:auto}
+.rg-t-detail .rg-node .bdy>*{max-width:100%}.rg-t-detail .bp-text{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.rg-t-detail .rg-node .mem{padding-left:14px}.rg-t-detail .rg-node .idx{left:0}
+.rg-no-match{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;padding:28px 10px;color:var(--rg-muted);font-size:12px}
+#rg-replay .rg-top .rg-title{flex:1}#rg-replay .rg-top .rg-title b{max-width:none}
+#rg-replay .rg-title .tag{flex:none}#rg-replay .rg-top .rg-stats{gap:6px}
+@container (max-width:620px){.rg-line{padding:7px 9px;gap:6px}.rg-line:not(:last-child)::after{left:20px}.rg-line-label{width:64px}.rg-line .rg-time,.rg-line .rg-lane-name{display:none}.rg-t-detail{padding:2px 10px 10px 14px}.rg-nav{gap:5px;padding:6px 8px}.rg-nav .wk-seg{order:2}.rg-nav .rg-q{max-width:none}.rg-nav #rg-count{order:3;margin-left:auto}.rg-turn-title{gap:6px;padding:9px}.rg-index{display:none}}
+@media(max-width:760px){#bp-history .rg-action-text,#bp-source .wk-ellipsis,#rg-replay .rg-title .tag:not(.live){display:none}#bp-source{max-width:none}#rg-replay .rg-top .rg-title{flex-basis:50%}#rg-replay .rg-top .rg-stats{order:1}#bp-watch .rg-action-text{display:none}}
 </style>
 <link rel="stylesheet" href="blueprint.css">
 </head>
@@ -258,10 +300,11 @@ mark{background:color-mix(in srgb,#f5c518 40%,transparent);color:inherit;border-
     <button class="wk-icon-btn" id="bp-new" title="新建蓝图" aria-label="新建蓝图" hidden><span class="codicon codicon-add" aria-hidden="true"></span></button>
   </div>
   <div class="wk-row" id="bp-history" hidden>
-    <button type="button" class="wk-btn ghost bp-picker" id="bp-source" aria-haspopup="dialog" aria-expanded="false" title="回放来源">
-      <span class="codicon codicon-discussion" aria-hidden="true"></span><span class="wk-ellipsis" id="bp-source-label">选择对话或协作成员</span><span class="codicon codicon-chevron-down" aria-hidden="true"></span>
+    <button type="button" class="wk-btn ghost" id="rg-current" title="查看当前 Chat 的过程" aria-label="查看当前对话过程" hidden><span class="codicon codicon-comment" aria-hidden="true"></span><span class="rg-action-text">当前对话</span></button>
+    <button type="button" class="wk-btn ghost bp-picker" id="bp-source" aria-controls="rg-picker" aria-haspopup="dialog" aria-expanded="false" title="切换记录">
+      <span class="codicon codicon-history" aria-hidden="true"></span><span class="wk-ellipsis" id="bp-source-label">切换记录</span><span class="codicon codicon-chevron-down" aria-hidden="true"></span>
     </button>
-    <button class="wk-icon-btn" id="bp-refresh" title="刷新来源" aria-label="刷新来源"><span class="codicon codicon-refresh" aria-hidden="true"></span></button>
+    <button class="wk-icon-btn" id="bp-refresh" title="刷新记录和执行过程" aria-label="刷新记录和执行过程"><span class="codicon codicon-refresh" aria-hidden="true"></span></button>
   </div>
 </header>
 <main class="wk-content" id="bp-app" role="tabpanel" aria-labelledby="bp-tab">
@@ -303,6 +346,7 @@ mark{background:color-mix(in srgb,#f5c518 40%,transparent);color:inherit;border-
   <section id="bp-project" class="wk-content" hidden>
     <div class="wk-pane-head bp-strip">
       <div class="bp-summary wk-flex1"><h2 class="wk-ellipsis" id="bp-title"></h2><div class="wk-ellipsis wk-muted wk-xs" id="bp-info"></div></div>
+      <button class="wk-btn ghost" id="bp-watch" title="查看这张蓝图的执行过程" aria-label="查看这张蓝图的执行过程"><span class="codicon codicon-history" aria-hidden="true"></span><span class="rg-action-text">回放本图</span></button>
       <button class="wk-btn ghost" id="bp-add"><span class="codicon codicon-add" aria-hidden="true"></span>添加节点</button>
       <button class="wk-btn primary" id="bp-run"></button>
     </div>
@@ -319,7 +363,7 @@ mark{background:color-mix(in srgb,#f5c518 40%,transparent);color:inherit;border-
         </div>
       </section>
       <aside id="bp-detail" class="wk-detail-pane" data-mobile-open="true" aria-label="节点详情" hidden>
-        <div class="wk-pane-head"><h2 class="wk-ellipsis wk-flex1" id="bp-name"></h2><button class="wk-icon-btn" id="bp-close" aria-label="关闭节点详情" title="关闭 (Esc)"><span class="codicon codicon-close" aria-hidden="true"></span></button></div>
+        <div class="wk-pane-head"><h2 class="wk-ellipsis wk-flex1" id="bp-name"></h2><button class="wk-btn ghost sm" id="bp-watch-node" title="定位到这个节点的过程"><span class="codicon codicon-history" aria-hidden="true"></span>回放</button><button class="wk-icon-btn" id="bp-close" aria-label="关闭节点详情" title="关闭 (Esc)"><span class="codicon codicon-close" aria-hidden="true"></span></button></div>
         <div class="wk-tabs-inline" role="tablist" aria-label="节点内容">
           <button class="wk-tab" id="bp-chat-tab" role="tab" aria-controls="bp-log" data-tab="chat" aria-selected="true">对话</button>
           <button class="wk-tab" id="bp-files-tab" role="tab" aria-controls="bp-log" data-tab="files" aria-selected="false" tabindex="-1">文件<span class="wk-count" id="bp-file-count" hidden></span></button>
@@ -347,8 +391,23 @@ mark{background:color-mix(in srgb,#f5c518 40%,transparent);color:inherit;border-
   </form></dialog>
 </main>
 <section class="wk-content" id="rg-replay" role="tabpanel" aria-labelledby="bp-replay" hidden>
+<section id="rg-picker" popover="auto" role="dialog" aria-label="选择回放记录">
+  <label class="wk-search"><span class="codicon codicon-search" aria-hidden="true"></span><input type="search" id="rg-source-query" class="wk-input" placeholder="搜索记录、工作区或成员" aria-label="搜索回放记录"></label>
+  <div class="wk-seg" id="rg-categories" role="group" aria-label="记录类型"><button data-kind="all" aria-pressed="true">全部</button><button data-kind="blueprint" aria-pressed="false">蓝图</button><button data-kind="chat" aria-pressed="false">对话</button><button data-kind="ai" aria-pressed="false">协作成员</button></div>
+  <div id="rg-records"></div>
+  <div class="rg-record-foot"><span class="rg-caption" role="status" id="rg-record-count"></span><button class="wk-btn ghost sm" id="rg-native" title="使用系统选择器打开对话或协作记录">更多对话与成员…</button></div>
+</section>
 <div id="rg-body">
 <div id="top" class="rg-top" hidden></div>
+<section id="rg-reader" aria-label="按顺序浏览执行过程" hidden>
+  <div class="rg-nav">
+    <div class="wk-seg" role="group" aria-label="时间线筛选" id="rg-filter"><button data-filter="all" aria-pressed="true">全部</button><button data-filter="key" aria-pressed="false">关键步骤</button><button data-filter="issues" aria-pressed="false">异常与待确认</button></div>
+    <span class="rg-caption" role="status" id="rg-count"></span><span class="wk-spacer"></span>
+    <label class="wk-search rg-q"><span class="codicon codicon-search" aria-hidden="true"></span><input class="wk-input" id="rg-query" type="search" placeholder="搜索步骤、文件或内容" aria-label="搜索时间线" title="Enter 下一项，Shift + Enter 上一项"></label>
+    <button class="wk-btn ghost sm" id="rg-latest" title="跳到最新进度并跟随更新">最新</button>
+  </div>
+  <div tabindex="0" aria-label="执行时间线" id="rg-timeline"></div>
+</section>
 <div id="vp" class="rg-vp" tabindex="0" aria-label="执行过程回放">
   <div id="world" class="rg-world"><svg id="edges"></svg></div>
   <div id="hint" class="rg-hint"></div>

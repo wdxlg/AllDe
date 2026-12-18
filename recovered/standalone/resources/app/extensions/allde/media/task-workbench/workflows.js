@@ -2,7 +2,7 @@
 'use strict';
 // rungraph-20261127 v3.3：AI 的完整内容——思考、回复（markdown 全文）、提问和附件、进度消息、引用、编辑正文都画出来，不再截成几行。
 // v3.2：每种工具都有专门画法（找文件目录树、搜索高亮、读文件代码预览、补丁带行号差异、终端窗口+退出码、诊断、LSP 符号、待办进度、子代理、浏览器、工作流、JSON 表格、markdown、图片），结束卡片汇总这一轮做出的东西。
-// 过程回放：完整流程直接画在画布上，保留原有对话和协作来源。
+// 过程回放：时间线先显示摘要，按需复用关系图的详细内容。
 // 只画对话 / 协作 AI 实际做过的步骤，不编造。每个节点就是一张内容卡片，高度随内容：
 //   · 网页搜索：搜索词 + 结果卡片（网站图标、标题、域名、摘要，点开在浏览器打开）；打开网页：站点卡片 + 正文摘录；
 //   · 代码搜索：匹配按文件分组带行号；读 / 改文件：文件类型标 + 文件名（点开文件）；改文件带差异着色；
@@ -17,7 +17,8 @@ let moved = {}; // 节点手动挪过的位置（本次打开有效）
 let selId = null, hidden = new Set(saved.hidden || []), query = '', follow = saved.follow !== false, allOpen = saved.allOpen === true;
 const expanded = new Set(saved.expanded || []); // 展开 / 收起过的卡片（allOpen 时记的是收起的）
 const canvasViews = saved.canvasViews || {};
-const persist = () => vscode.setState({ src, lastFocusAt, hidden: [...hidden], follow, allOpen, expanded: [...expanded].slice(-300), canvasViews, replay: !$('rg-replay').hidden });
+let reading = saved.reading !== false;
+const persist = () => vscode.setState({ src, lastFocusAt, hidden: [...hidden], follow, allOpen, expanded: [...expanded].slice(-300), canvasViews, reading, replay: !$('rg-replay').hidden });
 
 const TYPES = {
   user: { label: '提问', icon: 'comment', c: '#3794ff' }, think: { label: '思考', icon: 'sparkle', c: '#8b5cf6' },
@@ -33,7 +34,7 @@ const TYPES = {
 };
 const FILTERS = Object.keys(TYPES).filter(type => !['user', 'end'].includes(type));
 const AGG = new Set(['read', 'search', 'plan', 'talk', 'wait', 'web', 'websearch', 'webpage', 'mcp', 'tool', 'edit']);
-const STATUS = { ok: '完成', error: '失败', running: '进行中', waiting: '等你确认', cancelled: '已取消' };
+const STATUS = { ok: '完成', error: '失败', running: '进行中', waiting: '等你确认', cancelled: '已取消', paused: '已暂停', skipped: '已跳过', ready: '待执行' };
 const WIDE = 560; // 思考、回复、提问用宽卡片，正文完整显示
 const NW = 340, NH = 56, TW = 220, GX = 46, LANE_GAP = 44, ROW_GAP = 56, HEAD_H = 26, PAD = 40;
 
@@ -103,15 +104,25 @@ async function load(force) {
   if ($('rg-replay').hidden || !src || (busy && !force)) return;
   busy = true; const want = src, request = ++graphRequest;
   try {
+    if (want.kind === 'blueprint') {
+      // The canvas owns the live project. Opening another record must not switch it.
+      const live = board?.replayState();
+      const data = live?.current?.id === want.key ? live : await call('blueprint', { op: 'replay', id: want.key });
+      if (request !== graphRequest || src !== want) return;
+      const latest = board?.replayState();
+      renderProject(latest?.current?.id === want.key ? latest : data);
+      return;
+    }
     const g = await call('graph', { kind: want.kind, key: want.key, sig: force ? '' : graphSig });
     if (request !== graphRequest || src !== want) return;
-    if (g && !g.same && (force || g.sig !== graphSig)) { graph = g; graphSig = g.sig; render(); }
+    if (!g) { graph = null; graphSig = ''; render('这条记录暂时不可用'); }
+    else if (!g.same && (force || g.sig !== graphSig)) { graph = g; graphSig = g.sig; render(); }
   } catch (e) {
     if (request === graphRequest && src === want) { graph = null; graphSig = ''; render(String(e.message || e)); }
   } finally {
     if (request === graphRequest) {
       busy = false; clearTimeout(gTimer);
-      if (!$('rg-replay').hidden && !document.hidden) gTimer = setTimeout(() => load(false), graph && graph.active ? 1200 : 6000);
+      if (want.kind !== 'blueprint' && !$('rg-replay').hidden && !document.hidden) gTimer = setTimeout(() => load(false), graph && graph.active ? 1200 : 6000);
     }
   }
 }
@@ -239,7 +250,7 @@ const copy = (t) => call('copy', { text: t }).then(() => toast('已复制')).cat
 const RX = window.AllDeRich || null, rxHost = RX ? RX.actionHost(vscode, 'rxa_') : null;
 const RICH_TYPES = new Set(['reply', 'command', 'tool', 'mcp', 'read', 'agent', 'web', 'progress', 'talk']);
 let rxRaf = 0;
-function rxResize() { if (rxRaf) return; rxRaf = requestAnimationFrame(() => { rxRaf = 0; if (!L) return; let changed = false; for (const n of L.nodes) { if (!n.el || !n.el.isConnected) continue; const h = Math.max(NH, Math.ceil(n.el.offsetHeight)); if (h !== n.h) { n.h = h; changed = true; } } if (changed) { place(); paint(); dimNodes(); } }); }
+function rxResize() { if (rxRaf || reading) return; rxRaf = requestAnimationFrame(() => { rxRaf = 0; if (!L || reading) return; let changed = false; for (const n of L.nodes) { if (!n.el || !n.el.isConnected) continue; const h = Math.max(NH, Math.ceil(n.el.offsetHeight)); if (h !== n.h) { n.h = h; changed = true; } } if (changed) { place(); paint(); dimNodes(); } }); }
 const rxOpts = (n, extra) => ({ onResize: rxResize, open: isOpen(n), width: Math.max(220, (n.w || WIDE) - 36), webHeight: 380, ...extra });
 function richBox(n, texts, extra = {}) {
   if (!RX) return null;
@@ -256,7 +267,7 @@ function stepsOf(turn) {
   for (const raw of turn.steps || []) {
     const s0 = { ...raw }; s0.type = typeOf(s0);
     const s = { ...s0, members: [s0] }, last = out[out.length - 1];
-    if (last && (last.lane || '') === (s.lane || '') && last.type === s.type && AGG.has(s.type) && toolKey(s) === toolKey(last.members[0])) {
+    if (last && !s.board && last.status === s.status && (last.lane || '') === (s.lane || '') && last.type === s.type && AGG.has(s.type) && toolKey(s) === toolKey(last.members[0])) {
       last.members.push(s0);
       if (s0.status === 'error') last.status = 'error'; else if (s0.status === 'running' && last.status !== 'error') last.status = 'running';
       if (typeof s0.durationMs === 'number') last.durationMs = (last.durationMs || 0) + s0.durationMs;
@@ -275,11 +286,14 @@ function plan() {
     for (const s of steps) if (s.lane && !laneIds.includes(s.lane)) laneIds.push(s.lane);
     const row = { ti, t, steps, laneIds, laneNames: {}, main: [], lanes: new Map() };
     rows.push(row);
-    const start = { id: 't' + ti + ':s', kind: 'user', type: 'user', w: String(t.user || '').length > 120 || (t.attachments || []).length ? WIDE : TW, label: graph.kind === 'chat' ? '提问' : (t.title || '开始'), status: 'ok', turn: t, row, lane: '' };
+    const turnKey = graph.kind === 'blueprint' ? t.id : graph.kind === 'ai' ? 'ai:' + (t.id ?? ti) : 't' + ti;
+    const start = { id: turnKey + ':s', kind: 'user', type: 'user', w: String(t.user || '').length > 120 || (t.attachments || []).length ? WIDE : TW, label: graph.kind === 'chat' ? '提问' : (t.title || '开始'), status: 'ok', turn: t, row, lane: '' };
     nodes.push(start); row.main.push(start);
     let prev = start; const ls = new Map();
     for (const s of steps) {
-      const n = { id: s.id, kind: 'step', type: s.type, w: s.type === 'think' || s.type === 'reply' ? WIDE : NW, s, status: s.status, turn: t, row, lane: s.lane || '' };
+      // Live member replies can reuse an archived turn's local step IDs.
+      const id = graph.kind === 'ai' ? `${turnKey}:${s.id}` : s.id;
+      const n = { id, kind: 'step', type: s.type, w: s.type === 'think' || s.type === 'reply' ? WIDE : NW, s, status: s.status, turn: t, row, lane: s.lane || '' };
       nodes.push(n);
       if (!s.lane) {
         edges.push({ a: prev, b: n, live: s.status === 'running' });
@@ -293,7 +307,7 @@ function plan() {
         if (!row.lanes.has(s.lane)) row.lanes.set(s.lane, []); row.lanes.get(s.lane).push(n);
       }
     }
-    const end = { id: 't' + ti + ':e', kind: 'end', type: t.state === 'error' ? 'warn' : 'end', w: NW - 40, label: t.state === 'running' ? '进行中…' : STATUS[t.state] || '完成', status: t.state === 'ok' ? 'ok' : t.state, turn: t, row, lane: '' };
+    const end = { id: turnKey + ':e', kind: 'end', type: t.state === 'error' ? 'warn' : 'end', w: NW - 40, label: STATUS[t.state] || '结束', status: t.state, turn: t, row, lane: '' };
     nodes.push(end); edges.push({ a: prev, b: end, live: t.state === 'running' }); end.after = prev; row.main.push(end); row.end = end;
     for (const st of ls.values()) if (!st.joined && st.prev) edges.push({ a: st.prev, b: end, fork: true });
   });
@@ -330,19 +344,28 @@ function renderTop() {
   for (const child of [...top.children]) if (child !== controls) child.remove();
   top.hidden = false;
   const t = el('div', 'rg-title');
-  t.append(icon(graph.kind === 'chat' ? 'comment' : 'organization'), el('b', '', one(graph.title || '过程回放', 60)));
+  t.title = graph.title || '过程回放';
+  t.append(icon(graph.kind === 'chat' ? 'comment' : graph.kind === 'blueprint' ? 'type-hierarchy' : 'organization'), el('b', '', one(t.title, 100)));
   if (graph.client) t.append(el('span', 'tag', graph.client));
   if (graph.active) { const r = el('span', 'tag live'); r.append(el('i', 'dot'), document.createTextNode('运行中')); t.append(r); }
   top.insertBefore(t, controls);
   const cnt = {}; let all = 0, ms = 0; const sites = new Set(), files = new Set(); let errs = 0;
-  for (const tr of graph.turns || []) { if (typeof tr.durationMs === 'number') ms += tr.durationMs; for (const raw of tr.steps || []) { const ty = typeOf(raw); cnt[ty] = (cnt[ty] || 0) + 1; all++; if (raw.status === 'error') errs++; if (ty === 'websearch' || ty === 'webpage') for (const l of linksOf({ ...raw, type: ty })) sites.add(host(l.url)); if (ty === 'edit') for (const p of pathsOf(raw)) files.add(p); } }
+  for (const tr of graph.turns || []) {
+    if (typeof tr.durationMs === 'number') ms += tr.durationMs;
+    for (const raw of tr.steps || []) {
+      const ty = typeOf(raw); cnt[ty] = (cnt[ty] || 0) + 1; all++; if (raw.status === 'error') errs++;
+      if (!reading && (ty === 'websearch' || ty === 'webpage')) for (const l of linksOf({ ...raw, type: ty })) sites.add(host(l.url));
+      if (!reading && ty === 'edit') for (const p of pathsOf(raw)) files.add(p);
+    }
+  }
   const st = el('div', 'rg-stats');
-  st.append(el('span', '', (graph.turns || []).length + ' 轮 · ' + all + ' 步'));
-  if (ms) st.append(el('span', '', dur(ms)));
+  st.append(el('span', '', (graph.turns || []).length + (graph.kind === 'blueprint' ? ' 个节点 · ' : ' 轮 · ') + all + ' 步'));
+  if (ms && graph.kind !== 'blueprint') st.append(el('span', '', dur(ms)));
   if (sites.size) st.append(el('span', '', sites.size + ' 个网站'));
   if (files.size) st.append(el('span', '', '改 ' + files.size + ' 个文件'));
   if (errs) st.append(el('span', 'bad', errs + ' 处失败'));
   top.insertBefore(st, controls);
+  if (reading) { if (!controls && L) top.append(readerControls()); return; }
   const chips = el('div', 'rg-chips');
   for (const ty of FILTERS) {
     if (!cnt[ty]) continue; const T = TYPES[ty];
@@ -363,6 +386,7 @@ function renderTop() {
     return;
   }
   const right = el('div', 'rg-right');
+  right.append(viewSwitch());
   const search = el('label', 'wk-search rg-q');
   const q = el('input', 'wk-input'); q.type = 'search'; q.placeholder = '查找步骤…'; q.value = query;
   q.setAttribute('aria-label', '查找步骤'); search.append(icon('search'), q);
@@ -384,7 +408,10 @@ function renderTop() {
   if (graph.kind === 'chat') { const oc = el('button', 'wk-btn ghost'); oc.type = 'button'; oc.title = '打开这个对话'; oc.append(icon('comment'), el('span', '', '打开对话')); oc.onclick = () => call('openChat', { key: graph.key }).catch((e) => toast(e.message)); right.append(oc); }
   top.append(right);
 }
-function textOfStep(s) { return [s.label, s.detail, s.tool, s.input, s.output, ...(s.paths || [])].join('\n').toLowerCase(); }
+function textOfStep(s) {
+  const todos = Array.isArray(s.todos) ? s.todos.map(x => typeof x === 'string' ? x : x?.title || x?.step || x?.text || x?.content) : [];
+  return [s.label, s.detail, s.tool, s.laneName, s.error, s.input, s.output, ...(s.paths || []), ...todos].join('\n').toLowerCase();
+}
 function matchQ(n) { if (!query) return true; if (n.kind !== 'step') return true; const s = n.s; return (s.members || [s]).some((m) => textOfStep(m).includes(query)); }
 function dimNodes() { if (!L) return; for (const n of L.nodes) if (n.el) n.el.classList.toggle('dim', n.kind === 'step' && (hidden.has(n.type) || !matchQ(n))); }
 
@@ -687,7 +714,8 @@ function outputsBox(t, n) {
 
 // ---------- 卡片内容：直接画在画布上 ----------
 // big = 展开后；每块内容都有收起时的上限，超出给「展开」
-const isOpen = (n) => allOpen ? !expanded.has(n.id) : expanded.has(n.id);
+// The timeline mounts only one detail; don't make the reader expand it twice.
+const isOpen = (n) => reading || (allOpen ? !expanded.has(n.id) : expanded.has(n.id));
 function more(n, hiddenCount, word) { const b = el('button', 'more', isOpen(n) ? '收起' : '展开' + (hiddenCount ? '另外 ' + hiddenCount + ' ' + (word || '项') : '全部')); b.type = 'button'; b.onclick = () => { if (allOpen) { if (expanded.has(n.id)) expanded.delete(n.id); else expanded.add(n.id); } else { if (expanded.has(n.id)) expanded.delete(n.id); else expanded.add(n.id); } relayout(n); }; return b; }
 function clampText(text, lines) { const all = unclip(text).replace(/\r/g, '').split('\n'); return { shown: all.slice(0, lines).join('\n'), rest: Math.max(0, all.length - lines) }; }
 function linkCards(links, compact) {
@@ -784,7 +812,19 @@ function nodeEl(n) {
   const ic = el('span', 'ic'); ic.append(icon(n.kind === 'end' ? (n.status === 'error' ? 'error' : n.status === 'running' ? 'play' : n.status === 'cancelled' ? 'circle-slash' : 'pass-filled') : n.kind === 'user' ? 'comment' : T.icon));
   head.append(ic);
   const bd = el('div', 'bdy');
-  if (n.kind === 'step') {
+  if (graph.kind === 'blueprint') {
+    const s = n.s;
+    if (n.kind === 'end') ic.replaceChildren(icon(flagIcons[n.status] || 'info'));
+    if (s?.tool) ic.replaceChildren(icon(TOOL_META[toolKey(s)]?.[1] || T.icon));
+    head.append(el('span', 'ty', s?.label || n.label), el('span', 'du', dur(s?.durationMs ?? n.turn.durationMs)));
+    if (s?.files) for (const f of s.files) {
+      const link = el('button', 'fr', `${f.action || '文件'} · ${f.relPath || f.path}`);
+      link.title = f.path; link.onclick = () => openFile(f.path); bd.append(link);
+    }
+    else if (s?.todos?.length) bd.append(taskProgress(s.todos).box);
+    else if (s?.formatted) bd.append(RX?.markdown(s.output, { host: rxHost, inlineImages: false }) || el('p', 'bp-text', s.output));
+    else bd.append(el('div', 'bp-text', s ? s.output || s.detail || s.label : n.kind === 'user' ? n.turn.user : [n.turn.model, STATUS[n.status]].filter(Boolean).join(' · ')));
+  } else if (n.kind === 'step') {
     const s = n.s, ms = s.members || [s];
     const tm = TOOL_META[toolKey(s)]; if (tm) { ic.replaceChildren(icon(tm[1])); }
     const title = s.agg ? (tm ? tm[0] : T.label) + ' ×' + ms.length : tm ? tm[0] : T.label;
@@ -800,10 +840,10 @@ function nodeEl(n) {
       ms.forEach((m, i) => { const blk = el('div', 'mem'); const r = body(m, n.type, n, true); if (!['websearch', 'think', 'reply'].includes(n.type) && !hasViz) { const lb = one(m.label, 120); if (lb) blk.append(el('div', 'ttl sm', (i + 1) + '. ' + lb)); } else blk.append(el('div', 'idx', String(i + 1))); blk.append(...r.parts); rest += r.rest; word = r.word; bd.append(blk); });
     } else { const r = body(ms[0], n.type, n, false); bd.append(...r.parts); rest = r.rest; word = r.word; }
     if (RX && (RICH_TYPES.has(n.type) || toolKey(s) === 'read_image')) { const rb = richBox(n, ms.flatMap((m) => [m.input, m.output, n.type === 'reply' ? '' : m.detail]), { skipImg: true }); if (rb) bd.append(rb); }
-    if (rest > 0 || isOpen(n)) bd.append(more(n, isOpen(n) ? 0 : rest, word));
+    if (!reading && (rest > 0 || isOpen(n))) bd.append(more(n, isOpen(n) ? 0 : rest, word));
   } else if (n.kind === 'user') {
     const t = n.turn; head.append(el('span', 'ty', n.label), el('span', 'du', hm(t.time)));
-    if (t.user) { const r = md(t.user, n, 200); bd.append(r.box); if (r.rest || isOpen(n)) bd.append(more(n, isOpen(n) ? 0 : r.rest, '行')); }
+    if (t.user) { const r = md(t.user, n, 200); bd.append(r.box); if (!reading && (r.rest || isOpen(n))) bd.append(more(n, isOpen(n) ? 0 : r.rest, '行')); }
     if (Array.isArray(t.attachments) && t.attachments.length) { bd.append(refsBox(t.attachments, '附带')); if (RX) { const items = t.attachments.map((a) => RX.detect({ path: a.path, name: a.name, kind: a.kind === 'image' ? 'image' : undefined })).filter((d) => d && RX.AUTO_KINDS.has(d.kind)); const rb = items.length ? RX.previews('', rxHost, rxOpts(n, { items, max: isOpen(n) ? 12 : 4 })) : null; if (rb) bd.append(rb); } if (t.user && RX) { const rb = richBox(n, [t.user]); if (rb) bd.append(rb); } }
     else if (t.user && RX) { const rb = richBox(n, [t.user]); if (rb) bd.append(rb); }
     if (t.model) bd.append(el('div', 'muted', t.model));
@@ -812,37 +852,225 @@ function nodeEl(n) {
     const g = el('div', 'kv'); if (t.durationMs) g.append(el('span', 'k', '用时'), el('span', 'v', dur(t.durationMs)));
     const u = t.usage || {}; for (const [k, lb] of [['input', '输入'], ['output', '输出'], ['cacheRead', '缓存'], ['total', '合计 tok'], ['steps', '步数']]) if (typeof u[k] === 'number') g.append(el('span', 'k', lb), el('span', 'v', u[k] >= 10000 ? (u[k] / 1000).toFixed(1) + 'k' : String(u[k])));
     if (g.childNodes.length) bd.append(g);
-    const op = outputsBox(t, n); if (op.length) { bd.append(...op); if (isOpen(n) || op.some((x) => x.classList && x.classList.contains('files') && x.querySelector('.muted'))) bd.append(more(n, 0)); }
+    const op = outputsBox(t, n); if (op.length) { bd.append(...op); if (!reading && (isOpen(n) || op.some((x) => x.classList && x.classList.contains('files') && x.querySelector('.muted')))) bd.append(more(n, 0)); }
   }
   if (!bd.childElementCount) bd.append(el('span', 'muted', n.status === 'running' ? '等待返回…' : '暂无详情'));
   d.append(head, bd);
-  d.addEventListener('pointerdown', (ev) => nodeDown(ev, n));
+  if (!reading) d.addEventListener('pointerdown', (ev) => nodeDown(ev, n));
   return d;
 }
+
+// ---------- 时间线：一轮一个摘要，只渲染正在阅读的详情 ----------
+const reader = $('rg-reader'), timeline = $('rg-timeline'), searchBox = $('rg-query');
+let filter = 'all', term = '', openTurn, openItem, locateTurn, followTail = true, timelineRows = [], matches = [];
+const keyTypes = new Set(['user', 'reply', 'end', 'edit', 'plan', 'agent', 'warn', 'approval']);
+const isIssue = n => n.status === 'error' || n.status === 'waiting' || n.type === 'warn';
+const flagIcons = { ok: 'check', running: 'play', error: 'error', waiting: 'lock', paused: 'debug-pause', cancelled: 'circle-slash', skipped: 'circle-slash', ready: 'history' };
+function flag(state) {
+  const tag = el('span', 'rg-flag ' + state); tag.append(icon(flagIcons[state] || 'info'), document.createTextNode(STATUS[state] || state)); return tag;
+}
+function viewSwitch() {
+  const bar = el('div', 'wk-seg'); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', '回放视图');
+  for (const [mode, label] of [[true, '时间线'], [false, '关系图']]) {
+    const b = el('button', '', label); b.setAttribute('aria-pressed', String(reading === mode));
+    b.onclick = () => {
+      if (mode === reading) return;
+      const target = mode ? selId : openItem || timelineRows.find(row => row.token === openTurn)?.items[0]?.id;
+      reading = mode; $('top').replaceChildren(); persist(); render();
+      const n = target && L?.nodes.find(n => n.id === target);
+      if (n && mode) {
+        const item = n.row.items.includes(n) ? n : n.row.items[0];
+        if (!accepts(item)) { searchBox.value = ''; setFilter('all'); }
+        folded.delete(n.row.token); reveal(item);
+      } else if (n) select(n, true);
+      $('top').querySelector('.rg-right .wk-seg [aria-pressed=true]')?.focus({ preventScroll: true });
+    };
+    bar.append(b);
+  }
+  return bar;
+}
+function readerControls() {
+  const right = el('div', 'rg-right'); right.append(viewSwitch());
+  if (graph.kind === 'chat') {
+    const b = el('button', 'wk-btn ghost'); b.title = '打开原对话'; b.setAttribute('aria-label', b.title);
+    b.append(icon('comment'), el('span', '', '原对话')); b.onclick = () => call('openChat', { key: graph.key }).catch(e => toast(e.message, true)); right.append(b);
+  }
+  return right;
+}
+function stepTitle(n) {
+  if (n.kind === 'user') return graph.kind === 'blueprint' ? '分工' : '提问';
+  if (n.kind === 'end') return '本轮小结';
+  const s = n.s, title = s.board ? s.label : TOOL_META[toolKey(s)]?.[0] || TYPES[n.type]?.label || s.label || '工具';
+  return title + (s.agg ? ` ×${s.members.length}` : '');
+}
+function preview(n) {
+  if (n.kind === 'user') return n.turn.user || n.turn.title || '附件';
+  if (n.kind === 'end') return [n.turn.model, STATUS[n.status]].filter(Boolean).join(' · ');
+  const s = n.s, first = s.members[0];
+  if (typeof first.error === 'string' && first.error) return first.error;
+  if (s.board) return first.output || first.detail || STATUS[n.status];
+  if (n.type === 'command') return cmdOf(first) || first.label;
+  if (n.type === 'search' || n.type === 'websearch') return queryOf(first) || first.label;
+  if (n.type === 'edit' || n.type === 'read') {
+    const paths = first.paths || [];
+    if (paths.length) return paths.slice(0, 4).map(base).join('、');
+  }
+  return first.detail || (first.label !== stepTitle(n) && first.label) || first.output || first.tool || first.input || STATUS[n.status];
+}
+function accepts(n) {
+  if (filter === 'issues' && !isIssue(n)) return false;
+  if (filter === 'key' && !keyTypes.has(n.type) && !isIssue(n) && n.status !== 'running') return false;
+  if (!term) return true;
+  if (n.kind !== 'step') return [stepTitle(n), n.turn.title, preview(n), n.turn.model, ...(n.turn.attachments || []).map(a => a.name || a.path)].join(' ').toLowerCase().includes(term);
+  return stepTitle(n).toLowerCase().includes(term) || n.s.members.some(s => textOfStep(s).includes(term));
+}
+function detailCard(n, container) {
+  container.replaceChildren(nodeEl({ ...n, w: Math.max(220, timeline.clientWidth - 92) }));
+}
+function appendStep(section, n) {
+  const b = el('button', 'rg-line'); b.dataset.item = n.id;
+  const type = TYPES[n.type] || TYPES.tool, title = stepTitle(n), desc = one(preview(n), 180);
+  b.style.setProperty('--tone', isIssue(n) ? 'var(--rg-warn)' : type.c);
+  const bullet = el('span', 'rg-bullet'); bullet.append(icon(n.s ? TOOL_META[toolKey(n.s)]?.[1] || type.icon : n.kind === 'end' ? flagIcons[n.status] || 'info' : type.icon));
+  b.append(bullet, el('span', 'rg-line-label wk-ellipsis', title), el('span', 'rg-summary rg-caption wk-ellipsis', desc));
+  if (n.lane) b.append(el('span', 'rg-lane-name wk-ellipsis', n.row.laneNames[n.lane]));
+  if (n.status && n.status !== 'ok') b.append(flag(n.status));
+  if (n.s?.durationMs != null) b.append(el('span', 'rg-time', dur(n.s.durationMs)));
+  const open = openItem === n.id;
+  b.title = `${title} · ${desc}`; b.setAttribute('aria-expanded', String(open)); b.append(icon(open ? 'chevron-down' : 'chevron-right'));
+  b.onclick = () => {
+    if (open) { openItem = null; drawTimeline(); focusRow('item', n.id); }
+    else { reveal(n); focusRow('item', n.id, false); }
+  };
+  section.append(b);
+  if (open) { const content = el('div', 'rg-t-detail'); detailCard(n, content); section.append(content); }
+}
+function focusRow(field, id, scroll = true) {
+  const row = [...timeline.querySelectorAll('button')].find(b => b.dataset[field] === String(id));
+  if (row) { row.focus({ preventScroll: true }); if (scroll) row.scrollIntoView({ block: 'nearest' }); }
+}
+function reveal(n) {
+  openTurn = n.row.token; openItem = n.id; followTail = false; drawTimeline();
+  const b = timeline.querySelector('.rg-line[aria-expanded=true]');
+  if (b) timeline.scrollTop += b.getBoundingClientRect().top - timeline.getBoundingClientRect().top - 6;
+}
+function drawTimeline() {
+  const scroll = timeline.scrollTop, active = timeline.contains(document.activeElement) && document.activeElement.dataset;
+  const page = document.createDocumentFragment(); matches = [];
+  const filtered = !!term || filter !== 'all';
+  for (const row of timelineRows) {
+    const { t, ti, token } = row, items = row.items.filter(accepts);
+    if (!items.length) continue;
+    matches.push(...items);
+    const section = el('section', 'rg-turn'), b = el('button', 'rg-turn-title');
+    const open = filtered ? !folded.has(token) : openTurn === token;
+    const title = one(t.user || t.title, 160) || '对话', summary = el('span', 'rg-summary');
+    const failures = (t.steps || []).filter(s => s.status === 'error');
+    const outcome = t.state === 'error' ? failures.at(-1) : t.steps?.findLast(s => s.type === 'reply');
+    const meta = [t.time && new Date(t.time).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }), `${t.steps?.length || 0} 步`, dur(t.durationMs), failures.length && `${failures.length} 步失败`, !open && outcome && one(outcome.detail || outcome.output || outcome.label, 100)].filter(Boolean);
+    const heading = graph.kind === 'blueprint' && t.title && t.title !== title ? `${t.title} · ${title}` : title;
+    summary.append(el('b', 'wk-ellipsis', heading), el('span', 'rg-caption wk-ellipsis', meta.join('  ·  ')));
+    b.dataset.turn = token; b.title = heading; b.setAttribute('aria-expanded', String(open));
+    b.append(icon(open ? 'chevron-down' : 'chevron-right'), el('span', 'rg-index', `#${ti + 1}`), summary, flag(t.state || 'ok'));
+    b.onclick = () => {
+      followTail = false; openItem = null;
+      if (filtered) { if (open) folded.add(token); else folded.delete(token); }
+      else openTurn = open ? null : token;
+      drawTimeline(); focusRow('turn', token);
+    };
+    const head = el('div', 'rg-turn-head'); head.append(b);
+    if (graph.kind === 'blueprint' && graph.key === board?.replayState()?.current?.id) {
+      const locate = el('button', 'wk-icon-btn'); locate.title = '返回画布查看此节点';
+      locate.setAttribute('aria-label', `${locate.title}：${t.title}`); locate.append(icon('go-to-file'));
+      const key = graph.key; locate.onclick = () => board.returnToNode(key, t.id); head.append(locate);
+    }
+    section.append(head); if (open) for (const n of items) appendStep(section, n);
+    page.append(section);
+  }
+  if (!matches.length) {
+    const box = el('div', 'rg-no-match'), reset = el('button', 'wk-btn ghost', '显示全部');
+    reset.onclick = () => { searchBox.value = ''; setFilter('all'); };
+    box.append(icon('search'), el('span', '', term ? '没有匹配的步骤' : '暂无异常或待确认事项'), reset); page.append(box);
+  }
+  $('rg-count').textContent = filtered ? `${matches.length} 项` : '';
+  $('rg-latest').setAttribute('aria-pressed', String(followTail && graph.active));
+  timeline.replaceChildren(page); timeline.scrollTop = scroll;
+  if (active?.item) focusRow('item', active.item, false); else if (active?.turn) focusRow('turn', active.turn, false);
+}
+const folded = new Set();
+function setFilter(next) {
+  filter = next; term = searchBox.value.trim().toLowerCase(); folded.clear(); openItem = null;
+  for (const b of $('rg-filter').children) b.setAttribute('aria-pressed', String(b.dataset.filter === next));
+  if (L && reading) { drawTimeline(); timeline.scrollTop = 0; }
+}
+for (const b of $('rg-filter').children) b.onclick = () => setFilter(b.dataset.filter);
+searchBox.oninput = e => { if (!e.isComposing) setFilter(filter); };
+searchBox.oncompositionend = () => setFilter(filter);
+searchBox.onkeydown = e => {
+  if (e.isComposing || e.key !== 'Enter' || !matches.length) return;
+  e.preventDefault(); const i = matches.findIndex(n => n.id === openItem);
+  const next = matches[((i < 0 && e.shiftKey ? 0 : i) + (e.shiftKey ? -1 : 1) + matches.length) % matches.length];
+  folded.delete(next.row.token); reveal(next);
+};
+function latestTurn() {
+  return timelineRows.findLast(row => ['running','waiting'].includes(row.t.state)) || timelineRows.findLast(row => row.t.time || row.t.steps?.length) || timelineRows.at(-1);
+}
+function showTimeline() {
+  timelineRows = L.rows;
+  for (const row of timelineRows) { row.token = String(row.t.id ?? row.ti); row.items = []; }
+  for (const n of L.nodes) if (graph.kind !== 'blueprint' || n.kind !== 'end') n.row.items.push(n);
+  const first = openTurn === undefined, live = graph.active && followTail && !term && filter === 'all';
+  const locate = locateTurn; locateTurn = null;
+  if (locate || first || live || (openTurn && !timelineRows.some(row => row.token === openTurn))) {
+    openTurn = timelineRows.find(row => row.token === locate)?.token || latestTurn()?.token;
+  }
+  drawTimeline();
+  if ((locate || first || live) && !term && filter === 'all') {
+    const b = timeline.querySelector('.rg-turn-title[aria-expanded=true]');
+    if (b) timeline.scrollTop += b.getBoundingClientRect().top - timeline.getBoundingClientRect().top - 10;
+    if (live) b?.closest('.rg-turn').lastElementChild.scrollIntoView({ block: 'nearest' });
+  }
+}
+$('rg-latest').onclick = () => {
+  followTail = true; openTurn = undefined; searchBox.value = ''; setFilter('all'); showTimeline();
+  timeline.querySelector('.rg-turn-title[aria-expanded=true]')?.closest('.rg-turn').lastElementChild.scrollIntoView({ block: 'nearest' });
+};
+function pauseFollow() { followTail = false; $('rg-latest').setAttribute('aria-pressed', 'false'); }
+timeline.addEventListener('wheel', pauseFollow, { passive: true });
+timeline.addEventListener('pointerdown', pauseFollow);
+timeline.addEventListener('keydown', pauseFollow);
 
 // ---------- 绘制 ----------
 const vp = $('vp'), world = $('world'), edgeSvg = $('edges'), hint = $('hint'), mini = $('mini'), msv = $('mini-svg');
 function render(error) {
   for (const n of [...world.children]) if (n !== edgeSvg) n.remove();
   edgeSvg.replaceChildren(); L = null;
-  const show = (t) => { hint.hidden = false; hint.textContent = t; mini.hidden = true; $('zoom').hidden = true; renderTop(); };
+  const show = (t) => {
+    reader.hidden = true; timeline.replaceChildren(); vp.hidden = false; hint.hidden = false; hint.textContent = t;
+    mini.hidden = true; $('zoom').hidden = true; renderTop();
+    if (src && (error || graph)) {
+      const pick = el('button', 'wk-btn', '切换记录'); pick.onclick = () => sourceButton.click(); hint.append(pick);
+    }
+  };
   if (!src) {
-    show('选择对话或协作成员，查看执行过程');
-    const pick = el('button', 'wk-btn', '选择来源'); pick.onclick = () => sourceButton.click();
+    show('选择一条记录查看执行过程');
+    const pick = el('button', 'wk-btn', '浏览最近记录'); pick.onclick = () => sourceButton.click();
     hint.prepend(icon('history')); hint.append(pick); return;
   }
   if (error) return show(error);
   if (!graph) return show('正在读取…');
   if (!(graph.turns || []).length) return show('暂无记录');
-  hint.hidden = true; mini.hidden = false; $('zoom').hidden = false;
+  hint.hidden = true; vp.hidden = reading; reader.hidden = !reading; mini.hidden = reading; $('zoom').hidden = reading;
   L = plan();
+  if (reading) { renderTop(); showTimeline(); return; }
+  timeline.replaceChildren();
   for (const n of L.nodes) { const e = nodeEl(n); e.style.left = '0px'; e.style.top = '0px'; world.append(e); }
   for (const n of L.nodes) n.h = Math.max(NH, Math.ceil(n.el.offsetHeight));
   place(); paint();
   dimNodes(); renderTop();
   if (selId && !L.nodes.some((n) => n.id === selId)) selId = null;
   if (!view) { view = { x: 0, y: 0, z: 1 }; requestAnimationFrame(() => {
-    if (!L || !view || !vp.clientWidth || userMoved) return;
+    if (reading || !L || !view || !vp.clientWidth || userMoved) return;
     if (graph.active && follow) return last();
     fit();
     // Large histories should open at a readable first turn, not as a thumbnail.
@@ -865,6 +1093,7 @@ function paint() {
 // 卡片展开 / 收起：只重画这张卡片，再按新高度重新排版
 function relayout(n) {
   if (!L) return;
+  if (reading) { const content = n.el.closest('.rg-t-detail'); if (content) detailCard(n, content); persist(); return; }
   const old = n.el, fresh = nodeEl(n); world.replaceChild(fresh, old);
   fresh.style.left = n.x + 'px'; fresh.style.top = n.y + 'px';
   n.h = Math.max(NH, Math.ceil(fresh.offsetHeight));
@@ -891,7 +1120,7 @@ function drawEdges() {
 function select(n, center) {
   selId = n ? n.id : null;
   if (L) for (const x of L.nodes) if (x.el) x.el.classList.toggle('sel', x.id === selId);
-  if (n && center && view) { view.x = vp.clientWidth / 2 - (n.x + n.w / 2) * view.z; view.y = Math.max(topH() + 20, vp.clientHeight / 2 - (n.y + Math.min(n.h, 300) / 2) * view.z); userMoved = true; apply(); }
+  if (n && center && view) { view.x = vp.clientWidth / 2 - (n.x + n.w / 2) * view.z; view.y = Math.max(20, (vp.clientHeight - Math.min(n.h, 300) * view.z) / 2) - n.y * view.z; userMoved = true; apply(); }
   else drawMini();
 }
 
@@ -948,6 +1177,11 @@ function zoomControls(bar, scale, zoom, fitView) {
 const replayScale = zoomControls($('zoom'), () => view?.z || 1, z => zoomAt(z, ...center()), () => fit(true));
 document.addEventListener('keydown', (e) => {
   if ($('rg-replay').hidden) return;
+  if (picker.matches(':popover-open')) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && L) {
+    e.preventDefault(); const q = reading ? searchBox : $('top').querySelector('input'); q?.focus(); q?.select(); return;
+  }
+  if (reading) return;
   if (e.target && (e.target.isContentEditable || e.target.closest?.('input, textarea, select, button, summary, a, [role="button"], [role="checkbox"], [role="switch"], [role="tab"], [role="menuitem"], [contenteditable="true"]'))) return;
   if (e.code === 'Space' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); if (!spaceDown) { spaceDown = true; vp.classList.add('pan-ready'); } return; }
   if (e.key === '.') { e.preventDefault(); fit(true); }
@@ -960,7 +1194,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 // 小地图
 function drawMini() {
-  msv.replaceChildren(); if (!L || !view) return;
+  msv.replaceChildren(); if (reading || !L || !view) return;
   const b0 = bounds(), b = { x: b0.x - 40, y: b0.y - 20, w: b0.w + 80, h: b0.h + 40 }, W = 168, H = 104, pad = 8;
   const k = Math.min((W - pad * 2) / Math.max(1, b.w), (H - pad * 2) / Math.max(1, b.h)), ox = pad + ((W - pad * 2) - b.w * k) / 2 - b.x * k, oy = pad + ((H - pad * 2) - b.h * k) / 2 - b.y * k;
   msv.setAttribute('viewBox', `0 0 ${W} ${H}`);
@@ -986,33 +1220,134 @@ async function pickHistory(trigger, scope, current) {
   finally { trigger.setAttribute('aria-expanded', 'false'); }
 }
 const sourceButton = $('bp-source');
-function sourceLabel(title) {
-  const label = one(title, 70) || '选择对话或协作成员';
-  $('bp-source-label').textContent = label;
-  sourceButton.title = title || label;
-  sourceButton.setAttribute('aria-label', '回放来源：' + label);
+const picker = $('rg-picker'), records = $('rg-records'), sourceQuery = $('rg-source-query');
+let catalog, category = 'all', catalogError = '', projectFrame;
+const same = (a, b) => !!a && !!b && a.kind === b.kind && a.key === b.key;
+function currentChat() {
+  if (!catalog?.current) return null;
+  const row = catalog.chats.find(r => r.key === catalog.current);
+  return { ...row, kind: 'chat', key: catalog.current, title: row?.title || '当前对话' };
 }
-function pickSource(next) {
-  if (next && (src?.kind !== next.kind || src?.key !== next.key)) {
+function sourceLabel(title) {
+  const label = src ? '切换记录' : '最近记录';
+  $('bp-source-label').textContent = label;
+  sourceButton.title = label + (title ? ` · ${title}` : ''); sourceButton.setAttribute('aria-label', label);
+  $('rg-current').hidden = !currentChat() || same(src, currentChat());
+}
+function pickSource(next, nodeId) {
+  if (next && (!same(src, next) || nodeId)) {
+    clearTimeout(gTimer); ++graphRequest; busy = false; pan = drag = null;
     src = { kind: next.kind, key: next.key };
     sourceLabel(next.title);
-    graph = null; graphSig = ''; moved = {}; view = null; userMoved = false; selId = null; persist();
+    graph = null; graphSig = ''; moved = {}; view = null; userMoved = false; selId = null; query = '';
+    locateTurn = nodeId; openTurn = undefined; openItem = null; timelineRows = []; matches = []; followTail = !nodeId;
+    L = null; expanded.clear(); searchBox.value = ''; setFilter('all'); $('top').replaceChildren(); persist();
   }
   render(); if (src) load(true);
 }
+// Blueprints store recent messages and the latest tool summary per node, not
+// a timestamp per event. Group by node rather than inventing a tool chronology.
+function projectTurn(n, snapshot) {
+  const steps = [], model = n.model || snapshot.current.model || {};
+  const step = (id, type, label, output, extra) => steps.push({ id: `${n.id}:${id}`, board: true, type, label, output, status: 'ok', ...extra });
+  const waiting = snapshot.pending.some(p => p.channel === n.id);
+  const state = n.skipped ? 'skipped' : waiting ? 'waiting' : ({ done: 'ok', stopping: 'running' }[n.state] || n.state);
+  if (n.card?.todos?.length) step('plan', 'plan', '任务进度', n.card.title, { todos: n.card.todos });
+  (n.tools || []).forEach((t, i) => step(`tool${i}`, 'tool', TOOL_META[toolKey({ tool: t.name })]?.[0] || '工具', t.name, { tool: t.name, status: t.error ? 'error' : t.running ? 'running' : 'ok', durationMs: t.ms }));
+  if (n.files?.length) step('files', 'edit', '相关文件', n.files.map(f => f.relPath || f.path).join('、'), { files: n.files, paths: n.files.map(f => f.path) });
+  (n.messages || []).forEach((m, i) => step(`msg${i}`, m.role === 'user' ? 'talk' : 'reply', m.role === 'user' ? '补充要求' : m.role === 'partial' ? '中断前' : '节点回复', m.content, { formatted: m.role === 'assistant' }));
+  if (n.stream && n.kind !== 'plan') step('stream', 'reply', '正在回复', n.stream, { status: 'running' });
+  if (waiting) step('ask', 'approval', '等待确认', '返回画布处理此节点的请求', { status: 'waiting' });
+  if (n.error) step('error', 'warn', state === 'paused' ? '执行中断' : '执行失败', n.error, { status: state === 'paused' ? 'paused' : 'error' });
+  return { id: n.id, title: n.name, user: n.task, time: n.started, durationMs: state === 'running' ? null : n.elapsed, state, steps, model: model.name || model.id };
+}
+function renderProject(snapshot) {
+  const p = snapshot.current;
+  if (!p || src.key !== p.id) return;
+  const sig = p.id + ':' + snapshot.revision + (p.id === board?.replayState()?.current?.id ? ':live' : ':history');
+  if (sig === graphSig) return;
+  const turns = p.nodes.map(n => projectTurn(n, snapshot)).sort((a,b) => (a.time || Infinity) - (b.time || Infinity));
+  graphSig = sig;
+  graph = { kind: 'blueprint', key: p.id, title: p.goal, client: '按节点汇总', turns, active: turns.some(t => t.state === 'running') };
+  sourceLabel(p.goal); render();
+}
+function onProjectChange() {
+  if ($('rg-replay').hidden || projectFrame) return;
+  projectFrame = setTimeout(() => {
+    projectFrame = 0; if ($('rg-replay').hidden) return;
+    const data = board?.replayState();
+    if (src?.kind === 'blueprint' && src.key === data?.current?.id) renderProject(data);
+    if (picker.matches(':popover-open') && !records.contains(document.activeElement)) listRecords(true);
+  }, 240);
+}
+function listRecords(keepScroll = false) {
+  const scroll = keepScroll ? records.scrollTop : 0;
+  const q = sourceQuery.value.trim().toLowerCase(), p = board?.replayState()?.current;
+  const chats = (catalog?.chats || []).map(r => ({ ...r, kind: 'chat' }));
+  const ais = (catalog?.ais || []).map(r => ({ ...r, kind: 'ai' }));
+  const quick = [p && { kind: 'blueprint', key: p.id, title: p.goal, at: p.updated, workspace: base(p.root), sub: '当前蓝图' }, currentChat()].filter(Boolean);
+  const history = (board?.replayState()?.recent || []).map(x => ({ kind: 'blueprint', key: x.id, title: x.goal, at: x.updated, workspace: base(x.root), sub: '蓝图' }));
+  const recent = [...history, ...chats, ...ais].filter(r => !quick.some(x => same(x, r))).sort((a,b) => (b.at || 0) - (a.at || 0));
+  const page = document.createDocumentFragment(); let total = 0;
+  for (const [title, rows] of [['快速打开', quick], ['运行中', recent.filter(r => r.running)], ['最近使用', recent.filter(r => !r.running)]]) {
+    const visible = rows.filter(r => (category === 'all' || category === r.kind) && (!q || [r.title,r.workspace,r.client,r.sub].join(' ').toLowerCase().includes(q)));
+    if (!visible.length) continue;
+    total += visible.length; page.append(el('h3', '', title));
+    for (const r of visible) {
+      const b = el('button', 'rg-record'), text = el('span'); b.type = 'button'; b.title = r.title;
+      const kind = r.sub || (r.kind === 'ai' ? '协作成员' : r.key === catalog?.current ? '当前对话' : '对话');
+      const when = r.at ? new Date(r.at).toLocaleString('zh-CN', { month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false }) : '';
+      text.append(el('span', 'wk-ellipsis', one(r.title, 120) || kind), el('small', 'wk-ellipsis', [kind, r.workspace || r.client, when].filter(Boolean).join(' · ')));
+      b.append(icon(r.kind === 'blueprint' ? 'type-hierarchy' : r.kind === 'ai' ? 'organization' : 'comment'), text);
+      if (r.running) b.append(el('i', 'dot'));
+      if (same(src, r)) { b.setAttribute('aria-current', 'true'); b.append(icon('check')); }
+      b.onclick = () => { picker.hidePopover(); pickSource(r); sourceButton.focus(); }; page.append(b);
+    }
+  }
+  if (!total) page.append(el('div','rg-no-match', catalogError || (!catalog ? '正在读取记录…' : q ? '没有匹配的记录' : '暂无记录')));
+  records.replaceChildren(page); records.scrollTop = scroll; $('rg-record-count').textContent = catalogError || `${total} 条记录`;
+}
+function showRecords() {
+  if (picker.matches(':popover-open')) return;
+  sourceQuery.value = ''; category = 'all';
+  for (const b of $('rg-categories').children) b.setAttribute('aria-pressed', String(b.dataset.kind === category));
+  listRecords(); picker.showPopover(); sourceButton.setAttribute('aria-expanded','true');
+  const r = sourceButton.getBoundingClientRect(); picker.style.right = Math.max(8, Math.min(innerWidth - r.right, innerWidth - picker.offsetWidth - 8)) + 'px';
+  picker.style.top = Math.min(r.bottom + 5, innerHeight - 100) + 'px'; picker.style.maxHeight = `min(530px, calc(100vh - ${r.bottom + 14}px))`;
+  sourceQuery.focus();
+}
+picker.ontoggle = () => sourceButton.setAttribute('aria-expanded', String(picker.matches(':popover-open')));
+sourceQuery.oninput = () => listRecords();
+for (const b of $('rg-categories').children) b.onclick = () => {
+  category = b.dataset.kind; for (const tab of b.parentElement.children) tab.setAttribute('aria-pressed', String(tab === b)); listRecords(); sourceQuery.focus();
+};
+picker.onkeydown = e => {
+  e.stopPropagation(); if (e.isComposing) return;
+  if (e.key === 'Escape') { e.preventDefault(); picker.hidePopover(); sourceButton.focus(); return; }
+  if (e.key === 'Enter' && e.target === sourceQuery) { e.preventDefault(); records.querySelector('button')?.click(); return; }
+  if (!['ArrowDown','ArrowUp'].includes(e.key)) return;
+  e.preventDefault(); const rows = [sourceQuery, ...records.querySelectorAll('button')];
+  rows[(Math.max(0,rows.indexOf(e.target)) + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length].focus();
+};
 let sourceSeq = 0;
-async function sources() {
+async function sources(auto = false) {
   const request = ++sourceSeq;
   try {
     const data = await call('sources'); if (request !== sourceSeq || $('rg-replay').hidden) return;
-    if (!src && data.current) pickSource({ kind: 'chat', key: data.current });
+    catalog = data; catalogError = '';
+    if (auto && !src && data.current) pickSource(currentChat());
     const rows = src?.kind === 'ai' ? data.ais : data.chats;
     sourceLabel(rows.find(r => r.key === src?.key)?.title || graph?.title);
-  } catch (e) { toast(e.message, true); }
+    if (picker.matches(':popover-open')) { if (!records.contains(document.activeElement)) listRecords(true); }
+    else if (auto && !src) showRecords();
+  } catch (e) { if (request !== sourceSeq) return; catalogError = '记录加载失败，请刷新'; if (picker.matches(':popover-open')) listRecords(); else toast(e.message, true); }
 }
-sourceButton.onclick = async () => {
+sourceButton.onclick = () => { showRecords(); void sources(); };
+$('rg-current').onclick = () => pickSource(currentChat());
+$('rg-native').onclick = async () => {
+  picker.hidePopover();
   const request = sourceSeq;
-  const next = await pickHistory(sourceButton, 'source', src);
+  const next = await pickHistory($('rg-native'), 'source', src);
   if (!next || request !== sourceSeq || $('rg-replay').hidden) return;
   ++sourceSeq;
   pickSource(next); sourceLabel(next.title);
@@ -1034,21 +1369,30 @@ for (const list of document.querySelectorAll('[role="tablist"]')) {
   };
 }
 function switchPage(replay, focus) {
+  picker.hidePopover(); ++sourceSeq;
   $('bp-app').hidden = replay; $('rg-replay').hidden = !replay;
   $('bp-actions').hidden = replay; $('bp-history').hidden = !replay;
   selectTab($(replay ? 'bp-replay' : 'bp-tab'));
   persist();
   clearTimeout(gTimer); graphRequest++; busy = false;
-  if (replay) { board?.hide(); pickSource(focus); void sources(); }
+  if (replay) { board?.hide(); pickSource(focus, focus?.nodeId); void sources(true); }
   else board?.show();
 }
 $('bp-tab').onclick = () => switchPage(false);
-$('bp-replay').onclick = () => switchPage(true);
+$('bp-replay').onclick = () => {
+  if (!$('rg-replay').hidden) { sourceButton.click(); return; }
+  const key = board?.activeProject(); switchPage(true, key ? { kind: 'blueprint', key } : null);
+};
 const board = window.mountBlueprint?.({
   $, el, svg, icon, call, toast, openFile, copy, dur, selectTab, zoomControls, taskProgress, pickHistory, canvasViews, persist,
   // Reading a reply must not fetch model-supplied image URLs or local files.
   markdown: text => RX?.markdown(text, { host: rxHost, inlineImages: false }) || el('p', 'bp-text', text),
-  showCanvas: () => switchPage(false)
+  showCanvas: () => switchPage(false), onProjectChange,
+  showReplay: (key, nodeId) => {
+    reading = true; $('top').replaceChildren();
+    if (!nodeId) { openItem = null; openTurn = undefined; followTail = true; searchBox.value = ''; L = null; setFilter('all'); }
+    switchPage(true, { kind: 'blueprint', key, nodeId });
+  }
 });
 vscode.postMessage({ type: 'ready' });
 if (!board || saved.replay) switchPage(true);

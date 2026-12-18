@@ -429,6 +429,16 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
   async function handle(input) {
     const { op, id, nodeId } = input;
     if (op === 'open' || op === 'state') return snapshot();
+    if (op === 'replay') {
+      // Only expose stored display fields. Reading history does not select a
+      // project, restart a node, load files or grant access to approval data.
+      const p = projects.find(item => item.id === id);
+      must(!disposed && p, '这条蓝图记录已不可用，请选择其他记录。');
+      const nodes = p.nodes.map(({ id, name, kind, task, state, skipped, started, elapsed,
+        model, messages, tools, files, error, card }) => ({ id, name, kind, task, state,
+        skipped, started, elapsed, model, messages, tools, files, error, card }));
+      return { revision, current: { id: p.id, goal: p.goal, model: p.model, nodes }, pending: [] };
+    }
     if (op === 'options') return options();
     if (op === 'voice') return voice(input);
     if (op === 'pickRoot') {
