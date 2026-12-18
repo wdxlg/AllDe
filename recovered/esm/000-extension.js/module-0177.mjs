@@ -3570,7 +3570,8 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     async verify(turn) {
       if (!turn.requestId || !turn.checkpointId || !turn.createdAt) return false;
       const cp = await checkpointStore.load(turn.checkpointId, turn.modelId, turn.workspaceRoot);
-      return !!cp && cp.checkpoint.nextStep === turn.nextStep && cp.checkpoint.createdAt === turn.createdAt;
+      return !!cp && cp.checkpoint.nextStep === turn.nextStep && cp.checkpoint.createdAt === turn.createdAt &&
+        (cp.checkpoint.pendingQuestions?.length ?? 0) === (turn.pendingQuestionCount ?? 0);
     },
     async prepareForUpdate() {
       if (this.activeCount()) throw new Error('仍有对话正在运行，已推迟更新。');
@@ -3802,7 +3803,8 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     const loadedCheckpoint = historyCheckpointId ? await checkpointStore.load(historyCheckpointId, effectiveModel, workspaceRoot3) : void 0;
     // checkpoint-fallback-20261218: 自动更新恢复（ticket）仍严格校验，失效就停下，绝不自动重放原请求；
     // 用户手动发「继续」而检查点已失效（已删除 / 过期 / 模型或目录不符）时不再拦截，按普通消息带完整历史处理，不重放、不从头执行旧任务。
-    if (ticket && (!loadedCheckpoint || ticket.createdAt !== loadedCheckpoint.checkpoint.createdAt || ticket.nextStep !== loadedCheckpoint.checkpoint.nextStep)) {
+    if (ticket && (!loadedCheckpoint || ticket.createdAt !== loadedCheckpoint.checkpoint.createdAt || ticket.nextStep !== loadedCheckpoint.checkpoint.nextStep ||
+      (ticket.pendingQuestionCount ?? 0) !== (loadedCheckpoint.checkpoint.pendingQuestions?.length ?? 0))) {
       return { errorDetails: { message: '检查点缺失、过期或与当前环境不符，未从头执行。请核对文件和命令结果后再决定是否重新开始。' } };
     }
     if (historyCheckpointId && !loadedCheckpoint) {
@@ -4031,7 +4033,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       checkpointWrite = checkpointWrite.then(async () => {
         await checkpointStore.save(checkpointId, checkpoint);
         if (version === checkpointVersion) {
-          lastSaved = { nextStep: checkpoint.nextStep, createdAt: checkpoint.createdAt };
+          lastSaved = { nextStep: checkpoint.nextStep, createdAt: checkpoint.createdAt, pendingQuestionCount: checkpoint.pendingQuestions?.length ?? 0 };
           checkpointPersisted = true;
         }
       }).catch((error2) => {
@@ -4833,9 +4835,10 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
         toolInvocationToken: request.toolInvocationToken,
         cancellationToken: token,
         // steer-step01: 运行中收到「插话」时，工作台把 yieldRequested 置为 true
+        restoringQuestions: new Set(resumedCheckpoint?.checkpoint.pendingQuestions?.map(q => q.callId)),
+        shouldParkUpdateQuestions: () => draining && updateYield && !token.isCancellationRequested,
         isYieldRequested: () => {
-          if (chatContext?.yieldRequested === true) return true;
-          if (!draining || !ocActiveTurnKey || ocGoal || ocDutyTurn || pastedImages.length || !request.id || request.command || /^\s*\//.test(prompt)) return false;
+          if (!draining || !ocActiveTurnKey || ocGoal || ocDutyTurn || pastedImages.length || !request.id || request.command || /^\s*\//.test(prompt)) return chatContext?.yieldRequested === true;
           updateYield = true;
           return true;
         },
@@ -4865,7 +4868,7 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
             const safe = checkpointPersisted && stop.nextStep === boundaryStep && await globalThis.__ocChatUpdateBridge.verify(stop);
             if (draining && !token.isCancellationRequested) updateStops.set(ocThisSessionRes, safe ? stop : {});
             finishChatPlaceholder(false);
-            if (safe) stream.progress('已保存执行进度，等待版本切换。若更新取消，请在原会话发送“继续”。');
+            if (safe) stream.progress(stop.pendingQuestionCount ? '已保存待答问题，更新后在本对话继续提问。若更新取消，请发送“继续”。' : '已保存执行进度，等待版本切换。若更新取消，请在原会话发送“继续”。');
             return { ...(!safe ? { errorDetails: { message: '无法验证最新检查点。已暂停，请先核对最后一次操作。' } } : {}),
               metadata: { allde: true, [CHAT_TASK_OWNER_METADATA_KEY]: chatTaskOwnerId, ...branchMetadata(), ...serializedToolHistory(),
                 ...(safe ? { alldeUpdateCheckpoint: checkpointId, [ALLDE_CHECKPOINT_ID_METADATA_KEY]: checkpointId,
@@ -5147,7 +5150,8 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
       // checkpoint-fallback-20261218: 上游限流 / 过载 / 网络类错误时，本轮检查点已写入且读回仍有效就保留，
       // 并在结果里写入 id + 可恢复标记，下次发「继续」能接上；其他错误照旧删除。分支 / 隔离工作树轮次不走检查点恢复，不保留。
       let ocKeepCheckpoint = false;
-      if (!branchPlan && !codeWorktree && checkpointPersisted && isRetryableTurnError(error2, message2)) {
+      const restoringQuestion = resumedCheckpoint?.checkpoint.pendingQuestions?.length && !lastSaved;
+      if (!branchPlan && !codeWorktree && checkpointPersisted && (restoringQuestion || isRetryableTurnError(error2, message2))) {
         try { ocKeepCheckpoint = Boolean(await checkpointStore.load(checkpointId, effectiveModel, workspaceRoot3)); } catch { ocKeepCheckpoint = false; }
       }
       if (!ocKeepCheckpoint && (!resumedCheckpoint || checkpointAccepted)) await checkpointStore.delete(checkpointId);

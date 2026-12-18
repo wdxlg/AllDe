@@ -2200,6 +2200,31 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         after: currentContextTokens(), window: managedContextWindow
       } });
     };
+    // Restore only the unanswered tool results, after the catalog/model/root checks.
+    // Completed calls in the same step (including writes) must not run again.
+    const parked = input2.shouldYield && !input2.subagentSession ? input2.parkedQuestions : undefined;
+    if (restoredCheckpoint?.pendingQuestions?.length) {
+      if (!parked || !availableToolNames.has('bridge_ask_user') || !input2.executeExternalTool) throw new Error('当前环境无法恢复待答问题，已停止。');
+      const seenQuestions = new Set();
+      for (const { callId, args } of restoredCheckpoint.pendingQuestions) {
+        const index = messages.findLastIndex(m => m.role === 'tool' && m.tool_call_id === callId);
+        const slot = messages[index];
+        let parent = index - 1;
+        while (messages[parent]?.role === 'tool') parent--;
+        const call = messages[parent]?.tool_calls?.find(c => c.id === callId);
+        if (!slot || seenQuestions.has(callId) || messages[parent]?.role !== 'assistant' || call?.function?.name !== 'bridge_ask_user') {
+          throw new Error('待答问题与原工具记录不符，未继续执行。');
+        }
+        seenQuestions.add(callId);
+        input2.signal?.throwIfAborted();
+        if (parked.size) { parked.set(callId, args); continue; }
+        const answer = await input2.executeExternalTool('bridge_ask_user', args, { callId });
+        input2.signal?.throwIfAborted();
+        if (parked.has(callId)) continue;
+        if (answer.isError || !answer.text) throw new Error('未能恢复原问题，已停止，未代替用户作答。');
+        slot.content = answer.text;
+      }
+    }
     let ocLoadedInstructions;
     for (let step = firstStep; ; step += 1) {
       input2.signal?.throwIfAborted();
@@ -2210,10 +2235,18 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       // steer-step01: 用户在运行中发了「插话」（引导）消息——在两步之间停下，交还给工作台立即处理新消息；
       // 已执行的工具调用都留在本轮记录里，下一轮能看到。
       // dsh-subagents: 还有子代理在运行时不交还（交还会结束本次运行、丢下它们），插话在本次回复结束后处理
-      if (step > firstStep && input2.shouldYield?.() && !(ocSubNode && ocSubagentRunningDescendants(ocSubNode))) {
+      // A question can be parked again while restoring. Never send its placeholder
+      // to the model, and never detach a running descendant to make an update pass.
+      while (parked?.size && ocSubNode && ocSubagentRunningDescendants(ocSubNode)) {
+        input2.signal?.throwIfAborted();
+        await new Promise(resolve => setTimeout(resolve, 250));
+      }
+      if (parked?.size || (step > firstStep && input2.shouldYield?.() && !(ocSubNode && ocSubagentRunningDescendants(ocSubNode)))) {
         // The last pre-request snapshot predates the completed batch. Hand off
         // its results and the NEXT step before reporting a safe boundary.
-        input2.onCheckpoint?.(ocCheckpoint(step));
+        const checkpoint = ocCheckpoint(step);
+        if (parked?.size) checkpoint.pendingQuestions = Array.from(parked, ([callId, args]) => ({ callId, args }));
+        input2.onCheckpoint?.(checkpoint);
         emitTrace({ type: "yield", step, data: { reason: "steering", checkpointBoundary: true } });
         return { ...steeringYieldResult({ trace, toolNames, contextCheckpointResult }), ...ocTurnReplayResult(input2, messages, cs) };
       }
@@ -3132,6 +3165,9 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           )
         });
       }
+      // No repeat-failure prompt for a suspended question. At this point the
+      // entire tool batch, including any sibling results and images, is recorded.
+      if (parked?.size) continue;
       // 按工具和参数分别计数；轮询除外，重复得到相同结果时不再自动续跑。
       {
         let ocStopText = "";

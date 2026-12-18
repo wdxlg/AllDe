@@ -63577,3 +63577,33 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   transition-delay: 0s !important;
 }
 /* ===== /allde-ui-lines-20261217 ===== */
+
+/* Keep the full native drag target. Only the painted thumb grows, upwards. */
+.monaco-workbench .part.editor .tabs-and-actions-container:not(.wrapping) > .monaco-scrollable-element {
+  align-self: stretch;
+  padding-bottom: 0;
+}
+.monaco-workbench .part.editor .tabs-and-actions-container > .monaco-scrollable-element > .scrollbar.horizontal {
+  top: auto !important;
+  bottom: 0 !important;
+  margin: 0;
+  background: transparent;
+}
+.monaco-workbench .part.editor .tabs-and-actions-container > .monaco-scrollable-element > .scrollbar.horizontal > .slider {
+  top: auto !important;
+  bottom: 0 !important;
+  height: 100% !important;
+  box-sizing: border-box;
+  margin: 0;
+  border: 0;
+  border-top: 4px solid transparent;
+  border-radius: 99px;
+  background-clip: padding-box !important;
+  transition: border-top-width 100ms ease-out, background-color 100ms ease-out;
+}
+.monaco-workbench .part.editor .tabs-and-actions-container > .monaco-scrollable-element > .scrollbar.horizontal:is(:hover, :has(> .slider.active)) > .slider {
+  border-top-width: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .monaco-workbench .part.editor .tabs-and-actions-container > .monaco-scrollable-element > .scrollbar.horizontal > .slider { transition: none; }
+}

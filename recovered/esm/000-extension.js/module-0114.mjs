@@ -803,15 +803,25 @@ var BridgeManager = class {
       return { text: `Chat control tool unavailable: ${name}`, isError: true };
     }
     if (name === "bridge_ask_user" && args && typeof args === "object" && args.mode !== "check") {
+      // A question that was waiting for a human must not acquire an answer just
+      // because the defaults changed during restart.
+      if (nativeSession?.restoringQuestion && (this.isFullAutoPermissionMode(ownerId) || vscode9.workspace.getConfiguration('chat').get('autoReply', false))) {
+        return { isError: true, text: '原问题需要人工回答，已停止自动恢复。' };
+      }
       // AllDe: 原生对话优先在对话内部用内置问题卡片（vscode_askQuestions）提问，不依赖任务卡、不弹顶部输入框
       // 全自动模式下内置问题卡片由工作台直接以推荐项作答（module-2067）；卡片不可用时在这里直接作答，不挂起等待
       if (toolInvocationToken) {
         const inline = await this.askInNativeChatInline(args, toolInvocationToken, signal, {
           ownerId,
           sessionKey: String(nativeSession?.sessionResource ?? nativeSession?.sessionId ?? ownerId),
-          requestId: String(nativeSession?.requestId ?? "")
+          requestId: String(nativeSession?.requestId ?? ""),
+          restoringQuestion: nativeSession?.restoringQuestion === true
         });
         if (inline) return inline;
+        if (signal?.aborted) return { text: '提问已暂停，尚未作答。', isError: true, status: 'cancelled' };
+      }
+      if (nativeSession?.restoringQuestion && this.isFullAutoPermissionMode(ownerId)) {
+        return { text: '原问题需要人工回答，未采用推荐选项。', isError: true };
       }
       if (this.isFullAutoPermissionMode(ownerId)) return this.answerWithRecommendedOptions(args);
       // 任务板只认 recommended_option_id：把选项上的 recommended=true 换算过去
@@ -820,12 +830,18 @@ var BridgeManager = class {
         return marked ? { ...item, recommended_option_id: marked.id } : item;
       };
       const normalized = Array.isArray(args.questions) ? { ...args, questions: args.questions.map(withRecommendedId) } : withRecommendedId(args);
-      return this.askInNativeChat(normalized, ownerId, signal);
+      return this.askInNativeChat(normalized, ownerId, signal, nativeSession?.restoringQuestion === true);
+    }
+    if (name === 'bridge_ask_user' && args?.mode === 'check' && nativeSession?.restoringQuestion && (!args.task_id || !(args.batch_id || args.question_id))) {
+      return { text: '缺少原问题的任务板回执，未继续。', isError: true };
     }
     if (name === "bridge_ask_user" && args?.mode === "check" && toolInvocationToken && !args.task_id && !args.batch_id && !args.question_id) {
       return { text: "本对话的提问已在对话内直接作答，回答已随 bridge_ask_user 的结果返回，无需再 check。", isError: false };
     }
     const result = await this.dispatcher.dispatch(name, args, { signal, commandOwnerId: ownerId, taskOwnerId: ownerId, ...(nativeSession?.sessionId ? { ocSession: nativeSession } : {}) });
+    if (name === 'bridge_ask_user' && args?.mode === 'check' && (nativeSession?.restoringQuestion || signal?.aborted) && result.structuredContent?.status !== 'answered') {
+      return { text: '未取得任务板上原问题的完整答复。', isError: true };
+    }
     // Forward only the accepted card state, not the full Bridge history/memory or model-supplied intent.
     // A batch may have succeeded on the card and failed on a later, unrelated tool (or vice versa).
     let taskCard;
@@ -930,7 +946,7 @@ var BridgeManager = class {
     const scopeBase = String(askMeta?.sessionKey || askMeta?.ownerId || "").trim();
     const reqId = String(askMeta?.requestId || "").trim();
     const batchSig = plans.map((p) => p.text.replace(/\s+/g, " ").trim().toLowerCase() + "||" + p.options.map((o) => stripRecSuffix(o.label).toLowerCase()).join("|")).join("###");
-    const dedupeKey = scopeBase ? `${scopeBase}::${batchSig}` : "";
+    const dedupeKey = scopeBase && !askMeta?.restoringQuestion ? `${scopeBase}::${batchSig}` : "";
     this._inlineAskInFlight ??= new Map();
     this._inlineAskRecent ??= new Map();
     const recentAskMap = this._inlineAskRecent;
@@ -981,7 +997,14 @@ var BridgeManager = class {
       }
       const raw = (result?.content ?? []).map((part) => typeof part?.value === "string" ? part.value : "").join("");
       let answers = {};
-      try { answers = JSON.parse(raw)?.answers ?? {}; } catch { return { text: `用户已在对话内作答：${raw}`, isError: false, status: "answered" }; }
+      try {
+        const response = JSON.parse(raw);
+        if (askMeta?.restoringQuestion && response?.autoAnswered) return { text: '恢复的反问仍需要人工回答。', isError: true };
+        answers = response?.answers ?? {};
+      } catch {
+        if (askMeta?.restoringQuestion) return { text: '无法确认原问题的回答，未继续。', isError: true };
+        return { text: `用户已在对话内作答：${raw}`, isError: false, status: "answered" };
+      }
       const lines = [];
       const structured = [];
       let answered = 0;
@@ -1006,6 +1029,7 @@ var BridgeManager = class {
       const header = answered === 0 ? "用户没有回答这些问题（全部跳过）。不要再追问同一问题；按最稳妥的方式继续，或在最终回复里说明需要用户补充什么。"
         : answered < plans.length ? `用户已在对话内回答 ${answered}/${plans.length} 题，其余跳过：` : "用户已在对话内回答：";
       const out = { text: `${header}\n${lines.join("\n")}\n\nanswers_json: ${JSON.stringify(structured)}`, isError: false, status: answered === 0 ? "skipped" : "answered", structured };
+      if (askMeta?.restoringQuestion && answered !== plans.length) return { text: '原问题尚未全部作答，未继续。', isError: true };
       if (dedupeKey && out.status === "answered") {
         this._inlineAskRecent.set(dedupeKey, { at: Date.now(), requestId: reqId, result: out });
         while (this._inlineAskRecent.size > 64) {
@@ -1028,7 +1052,7 @@ var BridgeManager = class {
   /** Native Chat: register the question(s) on the task card, ask them right away in the editor
    * (quick pick per question), and keep the tool call open until every answer is in. Answers given
    * on the task board still count; whichever arrives first wins. */
-  async askInNativeChat(args, ownerId, signal) {
+  async askInNativeChat(args, ownerId, signal, restoring = false) {
     const toText = (result) => ({
       text: result.content.filter((block) => block.type === "text").map((block) => block.text).join("\n"),
       isError: result.isError === true,
@@ -1045,8 +1069,15 @@ var BridgeManager = class {
     const submitted = await this.dispatcher.dispatch("bridge_ask_user", { ...args, wait_seconds: 0 }, context);
     const state = submitted.structuredContent;
     if (submitted.isError || !state?.task_id || state.status === "answered" || !(state.batch_id || state.question_id)) {
+      if (restoring && state?.status !== 'answered') return { text: '原问题没有有效答复，未继续。', isError: true };
       return toText(submitted);
     }
+    // Cancel only the waiter. Reuse the board receipt even when cancellation
+    // arrives between submitting the question and installing its listener.
+    const checkArgs = state.batch_id ? { mode: 'check', task_id: state.task_id, batch_id: state.batch_id }
+      : { mode: 'check', task_id: state.task_id, question_id: state.question_id };
+    const paused = () => ({ text: '任务板问题仍待答。', isError: true, status: 'cancelled', resumeCheck: checkArgs });
+    if (signal?.aborted) return paused();
     const prompts = new AbortController();
     const stopPrompts = () => prompts.abort();
     signal?.addEventListener("abort", stopPrompts, { once: true });
@@ -1054,9 +1085,15 @@ var BridgeManager = class {
       this.output.appendLine(`[native-chat] ask prompt failed: ${error2 instanceof Error ? error2.message : String(error2)}`);
     });
     try {
-      const checkArgs = state.batch_id ? { mode: "check", task_id: state.task_id, batch_id: state.batch_id }
-        : { mode: "check", task_id: state.task_id, question_id: state.question_id };
-      return toText(await this.dispatcher.dispatch("bridge_ask_user", checkArgs, context));
+      const reply = toText(await this.dispatcher.dispatch("bridge_ask_user", checkArgs, context));
+      if (reply.structuredContent?.status !== 'answered') {
+        if (signal?.aborted) return paused();
+        if (restoring) reply.isError = true;
+      }
+      return reply;
+    } catch (error) {
+      if (signal?.aborted) return paused();
+      throw error;
     } finally {
       prompts.abort();
       signal?.removeEventListener("abort", stopPrompts);

@@ -109,9 +109,12 @@ var RuntimeClient = class {
       onTrace?.(item);
     });
     if (onCheckpoint) this.checkpointListeners.set(runId, onCheckpoint);
+    // A source update may release a question waiter, not the turn's cancellation token.
+    const parkQuestions = invocationContext?.shouldParkUpdateQuestions ? new AbortController() : undefined;
     if (invocationContext) {
       this.runContexts.set(runId, {
         ...invocationContext,
+        questionPause: parkQuestions?.signal,
         defaultWorkspaceRoot: params.workspaceRoot,
         defaultWorkspaceRoots: params.workspaceRoots,
         registeredToolNames: new Set((params.externalTools ?? []).map((tool) => tool.name))
@@ -127,12 +130,17 @@ var RuntimeClient = class {
       void this.request("agent/cancel", { runId }, 1e4).catch(() => void 0);
     }
     // steer-step01: 工作台「插话」会把 chatContext.yieldRequested 置为 true；转成 agent/yield 软停止
-    let yieldSent = false;
+    let yieldSent = false, yieldAccepted = false;
     const yieldTimer = typeof invocationContext?.isYieldRequested === "function" ? setInterval(() => {
-      if (yieldSent || !invocationContext.isYieldRequested()) return;
+      if (!invocationContext.isYieldRequested()) return;
+      if (yieldAccepted && parkQuestions && !parkQuestions.signal.aborted && invocationContext.shouldParkUpdateQuestions()) parkQuestions.abort();
+      if (yieldSent) return;
       yieldSent = true;
       this.output.appendLine(`[runtime] ${runId} yield requested (steering message)`);
-      void this.request("agent/yield", { runId }, 1e4).catch(() => void 0);
+      void this.request("agent/yield", { runId }, 1e4).then(ack => {
+        yieldAccepted = ack?.yielded === true;
+        if (!yieldAccepted) yieldSent = false;
+      }, () => { yieldSent = false; });
     }, 400) : void 0;
     try {
       return await runPromise;
@@ -581,7 +589,21 @@ var RuntimeClient = class {
             overview_session_id: context.chatTaskOwnerId.slice("native-chat:".length)
           } : args;
           // AllDe: 前台对话把 toolInvocationToken 传下去，bridge_ask_user 才能在对话内直接弹出问题卡片
-          result = await this.dispatchChatTool(name, taskArgs, context.chatTaskOwnerId, controller.signal, context.background ? void 0 : context.toolInvocationToken, ocNativeSubagentSession(params.session, context.chatTaskOwnerId));
+          const pause = name === 'bridge_ask_user' && callId && !params.session && !context.background ? context.questionPause : undefined;
+          const signal = pause ? AbortSignal.any([controller.signal, pause]) : controller.signal;
+          if (!pause?.aborted) {
+            const restoring = pause && context.restoringQuestions?.delete(callId);
+            const scope = restoring ? { restoringQuestion: true } : ocNativeSubagentSession(params.session, context.chatTaskOwnerId);
+            try {
+              result = await this.dispatchChatTool(name, taskArgs, context.chatTaskOwnerId, signal, context.background ? void 0 : context.toolInvocationToken, scope);
+            } catch (error) {
+              // Board checks may reject on abort instead of returning a status.
+              if (!pause?.aborted || controller.signal.aborted) throw error;
+            }
+          }
+          if (pause?.aborted && !controller.signal.aborted && (!result || result.isError || result.resumeCheck || result.status === 'cancelled' || result.status === 'skipped')) {
+            result = { text: '更新暂停：问题尚未作答，不能据此继续执行。', isError: true, parkedForUpdate: true, resumeCheck: result?.resumeCheck };
+          }
         } finally {
           cancellation.dispose();
         }

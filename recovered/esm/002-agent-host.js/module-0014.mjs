@@ -124,6 +124,10 @@ function parseAgentCheckpoint(value) {
   if (!Array.isArray(row.messages) || row.messages.length > 1e4) {
     throw new Error("checkpoint.messages must be an array with at most 10000 entries");
   }
+  if (row.pendingQuestions !== undefined && (!Array.isArray(row.pendingQuestions) || row.pendingQuestions.some(q =>
+    !q || typeof q.callId !== 'string' || !q.callId || !q.args || typeof q.args !== 'object' || Array.isArray(q.args)))) {
+    throw new Error('Invalid pending question checkpoint');
+  }
   const messages = row.messages.map((message, index) => {
     if (!message || typeof message !== "object" || Array.isArray(message)) {
       throw new Error(`checkpoint.messages[${index}] must be an object`);
@@ -140,6 +144,7 @@ function parseAgentCheckpoint(value) {
     ...Number.isSafeInteger(row.cardNudges) && row.cardNudges >= 0 ? { cardNudges: row.cardNudges } : {},
     ...["blocked", "cancelled", "interrupted", "cleared"].includes(row.cardStop) ? { cardStop: row.cardStop } : {},
     toolNames: row.toolNames,
+    ...row.pendingQuestions?.length ? { pendingQuestions: row.pendingQuestions } : {},
     messages,
     createdAt: typeof row.createdAt === "string" ? row.createdAt : (/* @__PURE__ */ new Date()).toISOString()
   };
@@ -610,9 +615,12 @@ async function dispatch(method, params) {
       if (runId) activeRuns.set(runId, abortController);
       try {
         const dynamicExternalTools = input2.externalTools ?? [];
+        // Populated only by the IDE response for this run, never by model output.
+        const parkedQuestions = new Map();
         const reservedExternalToolNames = new Set(IDE_TOOL_DEFINITIONS.map((tool) => tool.name));
         return await runOpenAICompatibleAgent({
           ...input2,
+          parkedQuestions,
           signal: abortController.signal,
           bindSubagentInbox: deliver => { abortController.deliver = deliver; },
           shouldYield: runId ? () => yieldRuns.has(runId) : void 0,
@@ -660,6 +668,9 @@ async function dispatch(method, params) {
             // made the model see a timeout while the question stayed pending ("unexpected peer response").
             const brokerTimeoutMs = PEER_UNBOUNDED_WAIT_TOOLS.has(name) ? 0 : 18e4;
             const result = asRecord(await requestPeer("ide/tool/invoke", { runId, name, arguments: args, ...(typeof meta?.callId === "string" && meta.callId ? { callId: meta.callId } : {}), ...(meta?.session && typeof meta.session.id === "string" && meta.session.id ? { session: { id: meta.session.id, parentID: typeof meta.session.parentID === "string" && meta.session.parentID ? meta.session.parentID : null, depth: Number(meta.session.depth) || 1 } } : {}) }, brokerTimeoutMs, abortController.signal));
+            if (name === 'bridge_ask_user' && !meta?.session && meta?.callId && result.parkedForUpdate === true && yieldRuns.has(runId)) {
+              parkedQuestions.set(meta.callId, result.resumeCheck ?? args);
+            }
             return {
               text: typeof result.text === "string" ? result.text : JSON.stringify(result),
               ...result.taskCard ? { taskCard: result.taskCard } : {},
