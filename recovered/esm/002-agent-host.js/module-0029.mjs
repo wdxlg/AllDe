@@ -2031,6 +2031,20 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       const calls = [...toolArgs.values()].filter((call) => call && call.name);
       if (calls.length) ocToolCarry = calls;
     };
+    // Replayed history and resumed checkpoints can be pruned on every new request.
+    // Only outputs actually appended by this run can produce a visible notice.
+    const runToolOutputs = new WeakSet();
+    let pruneReported = false;
+    const snapshotRunTools = () => pruneReported ? [] : messages.filter(m => runToolOutputs.has(m)).map(m => [m, m.content]);
+    const recordPrune = (step, snapshot, totalPruned, details) => {
+      cs.measuredContext = void 0;
+      const pruned = snapshot.filter(([m, content]) => m.content !== content).length;
+      if (pruned) pruneReported = true;
+      emitTrace({ type: "context_compaction", step, data: {
+        phase: pruned ? "pruned" : "prune_stats", pruned, totalPruned, ...details,
+        after: currentContextTokens(), window: managedContextWindow
+      } });
+    };
     let ocLoadedInstructions;
     for (let step = firstStep; ; step += 1) {
       input2.signal?.throwIfAborted();
@@ -2061,10 +2075,10 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           const rollingBefore = currentContextTokens();
           if (rollingBefore >= rollingGate) {
             const rollingKeep = Math.max(6, Math.min(10, contextSettings.keepToolResults ?? 8));
+            const snapshot = snapshotRunTools();
             const rolling = ocPruneOldToolOutputs(messages, { keepRecentTools: rollingKeep, stepQuant: 16, minChars: 1600, minTokens: 24000, estimate: estimatedTokens });
             if (rolling.count > 0) {
-              cs.measuredContext = void 0;
-              emitTrace({ type: "context_compaction", step, data: { phase: "pruned", reason: "rolling_tool_prune", threshold: rollingGate, pruned: rolling.count, freed: rolling.freed, before: rollingBefore, after: currentContextTokens(), window: managedContextWindow } });
+              recordPrune(step, snapshot, rolling.count, { reason: "rolling_tool_prune", threshold: rollingGate, freed: rolling.freed, before: rollingBefore });
             }
           }
         }
@@ -2076,12 +2090,12 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         } else if (currentContextTokens() >= spec.threshold) {
           const prunedBefore = currentContextTokens();
           try { offloadOldContextImages(messages, contextMaxImages(input2), { immediate: true }); } catch {}
+          const snapshot = snapshotRunTools();
           const rollingUrgent = ocPruneOldToolOutputs(messages, { keepRecentTools: Math.max(4, Math.min(6, contextSettings.keepToolResults ?? 6)), stepQuant: 1, minChars: 1200, minTokens: 2000, estimate: estimatedTokens });
           const pruned = trimContextToolResultsForCompaction(messages, cs.turnUserMessage ? messages.indexOf(cs.turnUserMessage) : messages.length);
           const totalPrunedCount = rollingUrgent.count + pruned.count;
           if (totalPrunedCount > 0) {
-            cs.measuredContext = void 0;
-            emitTrace({ type: "context_compaction", step, data: { phase: "pruned", reason: "threshold", pruned: totalPrunedCount, before: prunedBefore, after: currentContextTokens(), window: managedContextWindow, threshold: spec.threshold } });
+            recordPrune(step, snapshot, totalPrunedCount, { reason: "threshold", before: prunedBefore, threshold: spec.threshold });
           }
           let usedContext = currentContextTokens();
           if (usedContext >= spec.threshold) {
@@ -2883,6 +2897,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           // edit-diag-20261210 / glob-rules-20261210: 诊断与规则追加在落盘裁剪之后，保证完整送到模型
           content: (typeof ocDoneItem.ocAfterSpill === "string" && ocDoneItem.ocAfterSpill ? spilledText + ocDoneItem.ocAfterSpill : spilledText) + (ocTaskCardNudgeText && ocDoneIdx === ocTaskCardNudgeIndex ? ocTaskCardNudgeText : "")
         });
+        runToolOutputs.add(messages[messages.length - 1]);
       }
       // ctxedit-20261210:meter 上下文明显变大时，在这批最后一个工具结果末尾提醒一次当前大小
       if (ocContextEditor && completedCalls.length) {
