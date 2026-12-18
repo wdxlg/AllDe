@@ -494,6 +494,14 @@ function ocToolRoutes(raw) {
   }
   return routes;
 }
+// 快捷开关只记录相对全局配置的差异。未覆盖的条目（包括后续新增的条目）跟随管理窗口。
+function ocProfileOverrides(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  return Object.fromEntries(Object.entries(raw).filter(([id, on]) => /^[A-Za-z0-9_-]{4,64}$/.test(id) && typeof on === "boolean"));
+}
+function ocProfileEnabled(p, overrides) {
+  return Object.hasOwn(overrides, p.id) ? overrides[p.id] : p.enabled !== false;
+}
 function ocNormalizeSubagentOptions(value) {
   const v = value && typeof value === "object" ? value : {};
   const model = ocSubagentModelRef(v.model);
@@ -511,6 +519,7 @@ function ocNormalizeSubagentOptions(value) {
     modelMode: auto ? "auto" : model && v.modelMode !== "follow" ? "fixed" : "follow",
     model: auto || v.modelMode === "follow" ? null : model,
     toolRoutes: ocToolRoutes(v.toolRoutes),
+    profileEnabled: ocProfileOverrides(v.profileEnabled),
     allowModelChoice: false,
     allowedModels: allowed
   };
@@ -578,10 +587,10 @@ function ocDropLegacySubagentEntry(storage, resource) {
 OcCommandsRegistry.registerCommand("allde.chat.sessionSubagentOptions", (accessor, arg) => {
   const storage = accessor.get(IStorageService);
   const resource = arg ? typeof arg === "string" ? arg : arg.sessionResource ?? arg : accessor.get(IChatWidgetService).lastFocusedWidget?.viewModel?.sessionResource;
-  const current = ocGetSubagentOptions(storage, resource);
+  const { stored, ...current } = ocGetSubagentOptions(storage, resource);
   // 第一次发送时把（新对话的）默认值固定到这个对话上；之后在别的对话改选项不会影响它
-  if (resource && !current.stored) ocSetSubagentOptions(storage, resource, current, false);
-  return { enabled: current.enabled, maxDepth: current.maxDepth, maxActive: current.maxActive, modelMode: current.modelMode, model: current.model, toolRoutes: current.toolRoutes, allowModelChoice: current.allowModelChoice, allowedModels: current.allowedModels, sessionResource: ocSubagentKey(resource) };
+  if (resource && !stored) ocSetSubagentOptions(storage, resource, current, false);
+  return { ...current, sessionResource: ocSubagentKey(resource) };
 });
 // AllDe model-picker-unify-20261218: 全应用唯一的模型选择器。直接复用 Chat 输入框的 ModelPickerWidget（同一组件、同一数据源 ILanguageModelsService、同一外观），
 // 任何需要「选一个模型」的地方（子代理窗口、协作成员、合并模型等 webview / 扩展代码）都调用命令 allde.chat.pickModel，
@@ -731,7 +740,7 @@ function ocSubagentSettingsTarget(accessor) {
 OcCommandsRegistry.registerCommand("allde.chat.subagentSettings", (accessor) => {
   const { storage, resource, started } = ocSubagentSettingsTarget(accessor);
   const o = started ? ocGetSubagentOptions(storage, resource) : ocNormalizeSubagentOptions(ocSubagentReadJson(storage, OC_SUBAGENT_DEFAULT_KEY, {}));
-  return { enabled: o.enabled, maxDepth: o.maxDepth, maxActive: o.maxActive, modelMode: o.modelMode, model: o.model, toolRoutes: o.toolRoutes, allowModelChoice: o.allowModelChoice, allowedModels: o.allowedModels, scope: started ? "session" : "default" };
+  return { ...ocNormalizeSubagentOptions(o), scope: started ? "session" : "default" };
 });
 OcCommandsRegistry.registerCommand("allde.chat.setSubagentSettings", (accessor, patch) => {
   const { storage, resource, started } = ocSubagentSettingsTarget(accessor);
@@ -873,7 +882,7 @@ var OcSubagentOptionsViewItem = class extends BaseActionViewItem {
   async pickDefaultModel(anchor, signal) {
     if (anchor.getAttribute("aria-expanded") === "true") { ocSharedPickerOpen?.(null); return; }
     const o = this.currentOptions();
-    const hasAgents = this.ocProfiles?.some((p) => p.kind === "agent" && p.enabled !== false);
+    const hasAgents = this.ocProfiles?.some((p) => p.kind === "agent" && ocProfileEnabled(p, o.profileEnabled));
     const picked = await ocPickModelShared(this.instantiationService, this.languageModelsService, {
       anchor, signal,
       current: o.model ?? void 0,
@@ -914,10 +923,10 @@ var OcSubagentOptionsViewItem = class extends BaseActionViewItem {
     }
     if (!signal.aborted) this.actionWidgetService.focusItemById(id);
   }
-  toolActions(profiles, routes, signal) {
+  toolActions(profiles, { toolRoutes: routes, profileEnabled }, signal) {
     const groups = new Map();
     for (const p of profiles) {
-      if (p.kind !== "tool" || !p.toolKey || p.enabled === false) continue;
+      if (p.kind !== "tool" || !p.toolKey || !ocProfileEnabled(p, profileEnabled)) continue;
       if (!groups.has(p.toolKey)) groups.set(p.toolKey, []);
       groups.get(p.toolKey).push(p);
     }
@@ -963,29 +972,38 @@ var OcSubagentOptionsViewItem = class extends BaseActionViewItem {
     const modelSelect = Object.assign(toAction({ id: "allde.subagents.model", label: OC_SUBAGENT_TEXT.modelTitle,
       tooltip: `${modelName}\n跟随当前模型、按任务自选子代理，或指定一个模型`, run: () => void 0
     }), { ocValue: modelName, ocKeepOpen: true, ocSelect: (row) => this.pickDefaultModel(row, signal) });
-    // 已配置的子代理 / 模型工具：快速启停
+    // 与递归深度、模型共用默认值和会话快照；不从快捷菜单写全局配置文件。
     const profiles = Array.isArray(this.ocProfiles) ? this.ocProfiles : [];
-    const toolItems = this.toolActions(profiles, o.toolRoutes, signal);
+    const toolItems = this.toolActions(profiles, o, signal);
     const kindText = (p) => p.kind === "tool" ? p.toolLabel || "工具" : "子代理";
-    const profileItems = profiles.map((p, i) => sw(toAction({
-      id: `allde.subagents.profile.${i}`,
-      label: `${p.displayName || p.name}（${kindText(p)}）`,
-      tooltip: [p.description, p.modelName ? `\u6a21\u578b\uff1a${p.modelName}` : "\u6a21\u578b\uff1a\u8ddf\u968f\u5bf9\u8bdd"].filter(Boolean).join("\n"),
-      checked: p.enabled !== false,
-      run: async () => {
-        try { await this.commandService.executeCommand("allde.subagentProfiles.setEnabled", p.id, p.enabled === false); } catch {}
-        await this.loadProfiles();
-      }
-    })));
+    const scope = o.started ? "仅当前对话" : "新对话默认设置";
+    const profileItems = profiles.map((p) => {
+      const checked = ocProfileEnabled(p, o.profileEnabled);
+      const globalOn = p.enabled !== false;
+      return sw(toAction({
+        id: `allde.subagents.profile.${p.id}`,
+        label: `${p.displayName || p.name}（${kindText(p)}）`,
+        tooltip: [scope, `全局：${globalOn ? "开启" : "关闭"}`, p.description, `模型：${p.modelName || "跟随对话"}`].filter(Boolean).join("\n"),
+        checked,
+        run: () => {
+          if (signal.aborted) return;
+          const nextEnabled = !checked;
+          const profileEnabled = { ...this.currentOptions().profileEnabled };
+          if (nextEnabled === globalOn) delete profileEnabled[p.id];
+          else profileEnabled[p.id] = nextEnabled;
+          set({ profileEnabled });
+        }
+      }));
+    });
     return [
-      header("allde.subagents.scope", o.started ? "仅当前对话" : "新对话默认设置"),
+      header("allde.subagents.scope", scope),
       sw(toAction({ id: "allde.subagents.enabled", label: "\u5141\u8bb8\u4f7f\u7528\u5b50\u4ee3\u7406", tooltip: "\u5173\u95ed\u540e\u672c\u5bf9\u8bdd\u4e0d\u518d\u5411 Agent \u63d0\u4f9b\u521b\u5efa\u5b50\u4ee3\u7406\u7684\u5de5\u5177\uff08\u5df2\u914d\u7f6e\u7684\u6a21\u578b\u5de5\u5177\u4e0d\u53d7\u5f71\u54cd\uff09", checked: o.enabled, run: () => set({ enabled: !this.currentOptions().enabled }) })),
       Object.assign(new SubmenuAction("allde.subagents.depth", OC_SUBAGENT_TEXT.depth, depthItems), { ocValue: String(o.maxDepth) }),
       Object.assign(new SubmenuAction("allde.subagents.max", "同时运行上限", maxItems), { ocValue: o.maxActive ? `${o.maxActive} 个` : "不限" }),
       modelSelect,
       new Separator(),
       ...(toolItems.length ? [header("allde.subagents.toolsHeader", "模型工具"), ...toolItems, new Separator()] : []),
-      ...(profileItems.length ? [new SubmenuAction("allde.subagents.profiles", "启用或停用配置（全局）", profileItems)] : []),
+      ...(profileItems.length ? [new SubmenuAction("allde.subagents.profiles", "配置", profileItems)] : []),
       toAction({ id: "allde.subagents.manage", label: "\u7ba1\u7406\u5b50\u4ee3\u7406\u2026", run: () => { void this.commandService?.executeCommand("allde.manageSubagents"); } })
     ];
   }
@@ -996,6 +1014,7 @@ var OcSubagentOptionsViewItem = class extends BaseActionViewItem {
     if (!anchor) return;
     anchor.setAttribute?.("aria-expanded", "true");
     const lifetime = new AbortController();
+    const menuWidth = Math.min(288, Math.max(0, anchor.ownerDocument.defaultView.innerWidth - 24));
     this.ocMenu = showKeepOpenActionMenu(this.actionWidgetService, {
       user: "AllDeSubagentMenu",
       anchor,
@@ -1005,7 +1024,7 @@ var OcSubagentOptionsViewItem = class extends BaseActionViewItem {
         this.ocMenu = void 0;
         anchor.setAttribute?.("aria-expanded", "false");
       },
-      listOptions: { className: "oc-keep-open-menu oc-subagent-menu", minWidth: 240, maxWidth: Math.min(336, anchor.ownerDocument.defaultView.innerWidth - 16) }
+      listOptions: { className: "oc-keep-open-menu oc-subagent-menu", minVisibleRows: 12, minWidth: menuWidth, maxWidth: menuWidth }
     });
   }
 };

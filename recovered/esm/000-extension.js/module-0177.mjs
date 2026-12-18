@@ -3121,6 +3121,7 @@ function normalizeOcSubagentOptions(raw) {
     maxActive,
     model: auto || r.modelMode === "follow" ? null : model,
     toolRoutes: r.toolRoutes && typeof r.toolRoutes === "object" ? r.toolRoutes : {},
+    profileEnabled: r.profileEnabled && typeof r.profileEnabled === "object" && !Array.isArray(r.profileEnabled) ? r.profileEnabled : {},
     modelMode: auto ? "auto" : model && r.modelMode !== "follow" ? "fixed" : "follow"
   };
 }
@@ -3148,7 +3149,7 @@ function ocSubagentRunParams(options, subagentModel) {
 // 指定工具模型不可用时保留工具并回报错误，不能悄悄交给另一个模型。
 async function ocBuildSubagentProfiles(modelProviders, context, output2, options, allowTool) {
   let list = [];
-  try { list = await vscode19.commands.executeCommand("allde.subagentProfiles.list", true, options.toolRoutes); } catch {}
+  try { list = await vscode19.commands.executeCommand("allde.subagentProfiles.list", true, options.toolRoutes, options.profileEnabled); } catch {}
   if (!Array.isArray(list)) return [];
   const out = [];
   for (const p of list.slice(0, 64)) {

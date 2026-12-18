@@ -4357,10 +4357,16 @@ function ocRoutedProfiles(list, routes) {
   }
   return list.filter((p) => p.kind !== "tool" || selected.has(p));
 }
-function ocListSubagentProfiles(full, routes) {
+function ocListSubagentProfiles(full, routes, profileEnabled) {
   const list = ocLoadSubagentProfiles();
   if (full) {
-    const active = list.filter((p) => p.enabled);
+    // 先按本轮开关筛选，再在同类工具中选路。管理窗口和未传覆盖的调用仍读取全局值。
+    const overrides = profileEnabled && typeof profileEnabled === "object" && !Array.isArray(profileEnabled) ? profileEnabled : {};
+    const active = [];
+    for (const p of list) {
+      const enabled = Object.hasOwn(overrides, p.id) && typeof overrides[p.id] === "boolean" ? overrides[p.id] : p.enabled;
+      if (enabled) active.push({ ...p, enabled });
+    }
     return routes && typeof routes === "object" ? ocRoutedProfiles(active, routes) : active;
   }
   return list.map((p) => ({ id: p.id, name: p.name, displayName: p.displayName, kind: p.kind, toolKind: p.toolKind,

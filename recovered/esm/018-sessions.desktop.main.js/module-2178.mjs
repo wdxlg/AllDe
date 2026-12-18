@@ -446,6 +446,9 @@ function ocSessNormalizeSubagentOptions(value) {
     }
   }
   const model = ocSessSubagentModelRef(v.model);
+  // 独立窗口也读写同一份默认值；修改其他设置时不能丢失按配置 ID 保存的开关。
+  const profileEnabled = v.profileEnabled && typeof v.profileEnabled === "object" && !Array.isArray(v.profileEnabled)
+    ? Object.fromEntries(Object.entries(v.profileEnabled).filter(([id, on]) => /^[A-Za-z0-9_-]{4,64}$/.test(id) && typeof on === "boolean")) : {};
   const auto = v.modelMode === "auto" || (!v.modelMode && !model && v.allowModelChoice === true);
   const allowed = [];
   for (const item of Array.isArray(v.allowedModels) ? v.allowedModels : []) {
@@ -459,6 +462,7 @@ function ocSessNormalizeSubagentOptions(value) {
     modelMode: auto ? "auto" : model && v.modelMode !== "follow" ? "fixed" : "follow",
     model: auto || v.modelMode === "follow" ? null : model,
     toolRoutes,
+    profileEnabled,
     allowModelChoice: false,
     allowedModels: allowed
   };

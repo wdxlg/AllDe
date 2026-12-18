@@ -1550,6 +1550,7 @@ var ActionList = class extends Disposable {
     this._hasLaidOut = false;
     this._anchor = anchor;
     this._preferredAnchorPosition = options3?.anchorPosition;
+    this._minVisibleRows = options3?.minVisibleRows ?? 0;
     this._widgetClassName = options3?.widgetClassName;
     this._widget = this._register(instantiationService.createInstance(
       ActionListWidget,
@@ -1656,15 +1657,19 @@ var ActionList = class extends Disposable {
     const headerHeight = this._widget.headerContainer ? this._widget.headerContainer.offsetHeight || 36 : 0;
     const chromeHeight = filterHeight + footerHeight + headerHeight;
     const targetWindow = getWindow(this.domNode);
+    const fitRows = this._minVisibleRows > 0;
     let availableHeight;
-    if (this.hasDynamicHeight() || this._preferredAnchorPosition !== void 0) {
+    if (fitRows || this.hasDynamicHeight() || this._preferredAnchorPosition !== void 0) {
       const viewportHeight = targetWindow.innerHeight;
       const anchorRect = getAnchorRect(this._anchor);
       const anchorTopInViewport = anchorRect.top - targetWindow.pageYOffset;
       const bottomGap = 30;
       const spaceBelow = viewportHeight - anchorTopInViewport - anchorRect.height - bottomGap;
-      const spaceAbove = anchorTopInViewport;
-      if (this._showAbove === void 0) {
+      const spaceAbove = anchorTopInViewport - (fitRows ? 8 : 0);
+      // 原位切换菜单层级时，旧列表的顶边随内容高度变化。只按按钮两边的空间选方向。
+      if (fitRows && this._preferredAnchorPosition === void 0) {
+        this._showAbove = spaceAbove > spaceBelow;
+      } else if (this._showAbove === void 0) {
         this._showAbove = this._preferredAnchorPosition !== void 0 ? this._preferredAnchorPosition === 1 /* ABOVE */ : chromeHeight + this._widget.computeFullHeight() > spaceBelow && spaceAbove > spaceBelow;
       }
       availableHeight = Math.max(0, (this._showAbove ? spaceAbove : spaceBelow) - this.computeActionWidgetVerticalChromeHeight());
@@ -1676,8 +1681,10 @@ var ActionList = class extends Disposable {
     }
     const viewportMaxHeight = Math.floor(targetWindow.innerHeight * 0.6);
     const actionLineHeight = this._widget.lineHeight;
-    if (this._preferredAnchorPosition !== void 0) {
-      const maxHeight2 = Math.min(availableHeight, viewportMaxHeight);
+    if (fitRows || this._preferredAnchorPosition !== void 0) {
+      // 提高可展示的行数下限，但不撑空短列表，也不越过实际可用空间。
+      const preferredHeight = fitRows ? Math.max(viewportMaxHeight, this._minVisibleRows * actionLineHeight + chromeHeight) : viewportMaxHeight;
+      const maxHeight2 = Math.min(availableHeight, preferredHeight);
       const height2 = Math.min(listHeight + chromeHeight, Math.max(0, maxHeight2));
       return Math.max(0, height2 - chromeHeight);
     }
