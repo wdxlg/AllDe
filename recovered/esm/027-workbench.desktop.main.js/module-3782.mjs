@@ -27,10 +27,10 @@ function createNativeAboutDialogDetails(productService, osProps) {
       process2.versions["chrome"],
       process2.versions["node"],
       process2.versions["v8"],
-      productService.copilotVersions?.runtime || "Unknown",
-      productService.copilotVersions?.sdk || "Unknown",
+      "",
+      "",
       `${osProps.type} ${osProps.arch} ${osProps.release}${isLinuxSnap ? " snap" : ""}`
-    );
+    ).split("\n").filter(line => !/copilot/i.test(line)).join("\n");
   };
   const details = getDetails(true);
   const detailsToCopy = getDetails(false);

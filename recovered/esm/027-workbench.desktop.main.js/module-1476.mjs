@@ -77,9 +77,6 @@ import { IsLinuxContext, IsWindowsContext } from "./module-0635.mjs";
 import { alert } from "./module-0076.mjs";
 import { IChatInputNoticeHubService } from "./module-1469.mjs";
 import { IOpenerService } from "./module-0272.mjs";
-import { GitHubPaths, IDefaultAccountService } from "./module-0741.mjs";
-import { EXTENSIONS_CATEGORY, IExtensionsWorkbenchService } from "./module-1022.mjs";
-import { CopilotUsageExtensionFeatureId } from "./module-1473.mjs";
 import { IChatEntitlementService } from "./module-0953.mjs";
 import { IDialogService } from "./module-0267.mjs";
 import { ITelemetryService } from "./module-0093.mjs";
@@ -106,8 +103,6 @@ import { CancellationToken as OcCancellationToken } from "./module-0025.mjs";
 
 // src/vs/workbench/contrib/chat/browser/actions/chatActions.ts
 var CHAT_CATEGORY = localize2(8516, "Chat");
-
-var COPILOT_CLI_AGENT_HOST_PROVIDER_ID = "copilotcli";
 
 var ACTION_ID_NEW_CHAT = `workbench.action.chat.newChat`;
 
@@ -570,30 +565,7 @@ function registerChatActions() {
         }, {
           id: MenuId.EditorTitle,
           group: "navigation",
-          when: ContextKeyExpr.and(ActiveEditorContext.isEqualTo(ChatEditorInput.EditorID), ChatContextKeys.newChatButtonExperimentIcon.notEqualsTo("copilot"), ChatContextKeys.newChatButtonExperimentIcon.notEqualsTo("new-session"), ChatContextKeys.newChatButtonExperimentIcon.notEqualsTo("comment")),
-          order: 1
-        }]
-      });
-    }
-    async run(accessor) {
-      const widgetService = accessor.get(IChatWidgetService);
-      const input = getNewChatEditorInput(accessor);
-      await widgetService.openSession(input.resource, ACTIVE_GROUP, input.options);
-    }
-  });
-  registerAction2(class NewChatEditorCopilotIconAction extends Action2 {
-    constructor() {
-      super({
-        id: ACTION_ID_OPEN_CHAT + ".copilotIcon",
-        title: localize2(8554, "New Chat Editor"),
-        icon: Codicon.copilot,
-        f1: false,
-        category: CHAT_CATEGORY,
-        precondition: ChatContextKeys.enabled,
-        menu: [{
-          id: MenuId.EditorTitle,
-          group: "navigation",
-          when: ContextKeyExpr.and(ActiveEditorContext.isEqualTo(ChatEditorInput.EditorID), ChatContextKeys.newChatButtonExperimentIcon.isEqualTo("copilot")),
+          when: ContextKeyExpr.and(ActiveEditorContext.isEqualTo(ChatEditorInput.EditorID), ChatContextKeys.newChatButtonExperimentIcon.notEqualsTo("new-session"), ChatContextKeys.newChatButtonExperimentIcon.notEqualsTo("comment")),
           order: 1
         }]
       });
@@ -974,27 +946,6 @@ function registerChatActions() {
       widget?.input.showContextUsageDetails();
     }
   });
-  registerAction2(class CompactAgentHostConversationAction extends Action2 {
-    constructor() {
-      super({
-        id: "workbench.action.chat.compactAgentHostConversation",
-        title: localize2(8546, "Compact Conversation"),
-        category: CHAT_CATEGORY,
-        precondition: ChatContextKeys.enabled,
-        menu: {
-          id: MenuId.ChatContextUsageActions,
-          group: "navigation",
-          when: ContextKeyExpr.and(
-            ChatContextKeys.chatIsAgentHostSession,
-            ChatContextKeys.chatAgentHostProviderId.isEqualTo(COPILOT_CLI_AGENT_HOST_PROVIDER_ID)
-          )
-        }
-      });
-    }
-    async run(_accessor, widget) {
-      await widget?.acceptInput("/compact", { preserveInput: true });
-    }
-  });
   registerAction2(class ToggleShowContextUsageAction extends Action2 {
     constructor() {
       super({
@@ -1014,75 +965,6 @@ function registerChatActions() {
       const configurationService = accessor.get(IConfigurationService);
       const currentValue = configurationService.getValue("chat.contextUsage.enabled" /* ChatContextUsageEnabled */);
       await configurationService.updateValue("chat.contextUsage.enabled" /* ChatContextUsageEnabled */, !currentValue);
-    }
-  });
-  const nonEnterpriseCopilotUsers = ContextKeyExpr.and(ChatContextKeys.enabled, ContextKeyExpr.notEquals(`config.${defaultChat.completionsAdvancedSetting}.authProvider`, defaultChat.provider.enterprise.id));
-  registerAction2(class extends Action2 {
-    constructor() {
-      super({
-        id: "workbench.action.chat.manageSettings",
-        title: localize2(8558, "Manage Copilot Settings"),
-        category: CHAT_CATEGORY,
-        f1: true,
-        precondition: ContextKeyExpr.and(
-          ContextKeyExpr.or(
-            ChatContextKeys.Entitlement.planFree,
-            ChatContextKeys.Entitlement.planEdu,
-            ChatContextKeys.Entitlement.planPro,
-            ChatContextKeys.Entitlement.planProPlus,
-            ChatContextKeys.Entitlement.planMax
-          ),
-          nonEnterpriseCopilotUsers
-        ),
-        menu: {
-          id: MenuId.ChatTitleBarMenu,
-          group: "y_manage",
-          order: 1,
-          when: nonEnterpriseCopilotUsers
-        }
-      });
-    }
-    async run(accessor) {
-      const openerService = accessor.get(IOpenerService);
-      const defaultAccountService = accessor.get(IDefaultAccountService);
-      openerService.open(URI.parse(defaultAccountService.resolveGitHubUrl(GitHubPaths.copilotSettings)));
-    }
-  });
-  registerAction2(class ShowExtensionsUsingCopilot extends Action2 {
-    constructor() {
-      super({
-        id: "workbench.action.chat.showExtensionsUsingCopilot",
-        title: localize2(8571, "Show Extensions using Copilot"),
-        f1: true,
-        category: EXTENSIONS_CATEGORY,
-        precondition: ChatContextKeys.enabled
-      });
-    }
-    async run(accessor) {
-      const extensionsWorkbenchService = accessor.get(IExtensionsWorkbenchService);
-      extensionsWorkbenchService.openSearch(`@contribute:${CopilotUsageExtensionFeatureId}`);
-    }
-  });
-  registerAction2(class ConfigureCopilotCompletions extends Action2 {
-    constructor() {
-      super({
-        id: "workbench.action.chat.configureCodeCompletions",
-        title: localize2(8527, "Configure Inline Suggestions..."),
-        precondition: ContextKeyExpr.and(
-          ChatContextKeys.Setup.installed,
-          ChatContextKeys.Setup.disabled.negate(),
-          ChatContextKeys.Setup.untrusted.negate()
-        ),
-        menu: {
-          id: MenuId.ChatTitleBarMenu,
-          group: "f_completions",
-          order: 10
-        }
-      });
-    }
-    async run(accessor) {
-      const commandService = accessor.get(ICommandService);
-      commandService.executeCommand(defaultChat.completionsMenuCommand);
     }
   });
   registerAction2(class ShowQuotaExceededDialogAction extends Action2 {
@@ -1133,7 +1015,7 @@ function registerChatActions() {
           }
         ],
         custom: {
-          icon: Codicon.copilotWarningLarge,
+          icon: Codicon.warning,
           markdownDetails: coalesce([
             { markdown: new MarkdownString(message, true) },
             upgradeToPro ? { markdown: new MarkdownString(upgradeToPro, true) } : void 0
@@ -5233,7 +5115,7 @@ Registry.as(EditorExtensions.EditorPane).registerEditorPane(
   EditorPaneDescriptor.create(AllDeViewEditorPane, AllDeViewEditorPane.ID, "\u89C6\u56FE\u9875\u9762"),
   [new SyncDescriptor(AllDeViewEditorInput)]
 );
-export { waitForDefaultAgent, getPendingConfirmationInfo, getOpenChatActionIdForMode, registerChatActions, stringifyItem, computeToolEnablementMap, handleCurrentEditingSession, handleModeSwitch, clearChatSessionPreservingType, CHAT_CATEGORY, COPILOT_CLI_AGENT_HOST_PROVIDER_ID, ACTION_ID_NEW_CHAT, ACTION_ID_NEW_EDIT_SESSION, ACTION_ID_OPEN_CHAT, CHAT_OPEN_ACTION_ID, CHAT_SETUP_ACTION_ID, CHAT_SETUP_SUPPORT_ANONYMOUS_ACTION_ID, TOGGLE_CHAT_ACTION_ID, GENERATE_AGENT_INSTRUCTIONS_COMMAND_ID, GENERATE_ON_DEMAND_INSTRUCTIONS_COMMAND_ID, GENERATE_PROMPT_COMMAND_ID, GENERATE_SKILL_COMMAND_ID, GENERATE_AGENT_COMMAND_ID, GENERATE_HOOK_COMMAND_ID, INSERT_FORK_CONVERSATION_COMMAND_ID, INSERT_TROUBLESHOOT_COMMAND_ID, defaultChat, OPEN_CHAT_QUOTA_EXCEEDED_DIALOG, OpenChatGlobalAction, PrimaryOpenChatGlobalAction, ModeOpenChatGlobalAction };
+export { waitForDefaultAgent, getPendingConfirmationInfo, getOpenChatActionIdForMode, registerChatActions, stringifyItem, computeToolEnablementMap, handleCurrentEditingSession, handleModeSwitch, clearChatSessionPreservingType, CHAT_CATEGORY, ACTION_ID_NEW_CHAT, ACTION_ID_NEW_EDIT_SESSION, ACTION_ID_OPEN_CHAT, CHAT_OPEN_ACTION_ID, CHAT_SETUP_ACTION_ID, CHAT_SETUP_SUPPORT_ANONYMOUS_ACTION_ID, TOGGLE_CHAT_ACTION_ID, GENERATE_AGENT_INSTRUCTIONS_COMMAND_ID, GENERATE_ON_DEMAND_INSTRUCTIONS_COMMAND_ID, GENERATE_PROMPT_COMMAND_ID, GENERATE_SKILL_COMMAND_ID, GENERATE_AGENT_COMMAND_ID, GENERATE_HOOK_COMMAND_ID, INSERT_FORK_CONVERSATION_COMMAND_ID, INSERT_TROUBLESHOOT_COMMAND_ID, defaultChat, OPEN_CHAT_QUOTA_EXCEEDED_DIALOG, OpenChatGlobalAction, PrimaryOpenChatGlobalAction, ModeOpenChatGlobalAction };
 
 // AllDe ae-dock-step08: 聊天里的「任务」区和其他面板同一套拖放规则：拖到侧栏/面板/编辑区/窗口外即可；拖回聊天即还原。
 var OC_DOM_DOCK = /* @__PURE__ */ new Map();

@@ -44,7 +44,7 @@ import { ILogService } from "./module-0084.mjs";
 import { IFileService } from "./module-0128.mjs";
 import { INativeEnvironmentService } from "./module-0129.mjs";
 import { IAgentHostCustomizationEnablementService } from "./module-0175.mjs";
-import { ICopilotApiService } from "./module-0168.mjs";
+import { ICopilotApiService } from "./disabled-agent-proxy.mjs";
 import { IAgentHostAuthenticationService } from "./module-0201.mjs";
 import { IAgentHostGitHubEndpointService } from "./module-0161.mjs";
 

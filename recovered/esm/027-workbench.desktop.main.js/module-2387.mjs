@@ -324,25 +324,6 @@ var TIP_CATALOG = [
       OPEN_AGENTS_WINDOW_COMMAND_ID,
       OPEN_WORKSPACE_IN_AGENTS_WINDOW_COMMAND_ID
     ]
-  },
-  {
-    id: "tip.copilotCli",
-    tier: "qol" /* Qol */,
-    buildMessage() {
-      return new MarkdownString(
-        localize(
-          11293,
-          null
-        )
-      );
-    },
-    when: ContextKeyExpr.and(
-      IsSessionsWindowContext.negate(),
-      ChatContextKeys.chatSessionType.isEqualTo(localChatSessionType),
-      ChatContextKeys.chatModeKind.isEqualTo("agent" /* Agent */),
-      ChatContextKeys.hasCanDelegateProviders
-    ),
-    excludeWhenCommandsExecuted: ["workbench.action.chat.openNewChatSessionInPlace.copilotcli"]
   }
 ];
 export { formatKeybinding, extractCommandIds, TIP_CATALOG };

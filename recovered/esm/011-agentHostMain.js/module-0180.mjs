@@ -71,7 +71,7 @@ import { IAgentConfigurationService } from "./module-0104.mjs";
 import { IAgentHostCustomizationEnablementService } from "./module-0175.mjs";
 import { IAgentHostPromptCache } from "./module-0285.mjs";
 import { ITelemetryService } from "./module-0053.mjs";
-import { ICopilotApiService } from "./module-0168.mjs";
+import { ICopilotApiService } from "./disabled-agent-proxy.mjs";
 import { IAgentHostOTelService } from "./module-0137.mjs";
 
 

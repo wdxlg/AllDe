@@ -63,7 +63,7 @@ const ocEditLockRequire = ocCreateEditLockRequire(
 );
 // Bridge 侧栏「发起方」：每次工具调用记录是谁发起的（本机 AllDe 智能体 / 外部 MCP 客户端）。
 const OC_ACTOR_STORE = new OcActorStorage();
-const OC_CLIENT_NAMES = [[/^openai|chatgpt/i, "ChatGPT"], [/claude/i, "Claude"], [/cursor/i, "Cursor"], [/^hark/i, "Hark"], [/codex/i, "Codex"], [/gemini/i, "Gemini"], [/copilot|vscode/i, "VS Code Copilot"], [/windsurf|codeium/i, "Windsurf"], [/cline/i, "Cline"], [/inspector/i, "MCP Inspector"]];
+const OC_CLIENT_NAMES = [[/^openai|chatgpt/i, "ChatGPT"], [/claude/i, "Claude"], [/cursor/i, "Cursor"], [/^hark/i, "Hark"], [/codex/i, "Codex"], [/gemini/i, "Gemini"], [/vscode/i, "VS Code"], [/windsurf|codeium/i, "Windsurf"], [/cline/i, "Cline"], [/inspector/i, "MCP Inspector"]];
 // native-subagent: Bridge calls from an AllDe native subagent carry extra.ocSession = { sessionId, parentID }.
 // Calls whose extra is rebuilt further down (handleExecutionToolCall, batch sub-calls) inherit it from OC_ACTOR_STORE.
 function ocNativeSessionOf(extra) {

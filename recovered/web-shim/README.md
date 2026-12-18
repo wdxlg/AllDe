@@ -164,7 +164,14 @@ the `update` channel reports *disabled*); the marketplace is AllDe's own gallery
 
 Auto-follow: page loads revalidate the build files (ETag = size+mtime); the server watches the build, the AllDe
 extension and the overlay and pushes a one-click "reload" bar (a reload also starts a fresh remote extension host with
-the new extension code; a new extension *version* relinks it and restarts the VS Code server).
+the new extension code; a changed extension manifest triggers a server rescan even at the same version).
+
+Before each managed server start, `lib/extension-profile.cjs` checks the packaged entry point, repairs
+misdirected junctions, reconciles the managed entries in `server-ext/extensions.json` and clears only their
+current removal flags in `.obsolete`. A stale pre-rename profile can otherwise discard AllDe at startup.
+Other extensions and model settings are not reset. The browser waits for the server's `/version` response;
+the workbench excludes the upstream assistant extensions from activation, including remote built-ins.
+After updating the shim itself, restart the full web service once; a tab reload alone cannot update Node code.
 
 ## Known gaps
 

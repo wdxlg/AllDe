@@ -294,6 +294,9 @@ var AbstractExtensionService = class extends Disposable {
     return this._canAddExtension(extension, []);
   }
   _canAddExtension(extension, extensionsBeingRemoved) {
+    if (isExcludedChatExtension(extension)) {
+      return false;
+    }
     const existing = this._registry.getExtensionDescriptionByIdOrUUID(extension.identifier, extension.id);
     if (existing) {
       const isBeingRemoved = extensionsBeingRemoved.some((extensionDescription) => ExtensionIdentifier.equals(extension.identifier, extensionDescription.identifier));
@@ -1156,7 +1159,14 @@ function isResolverExtension2(extension) {
   return !!extension.activationEvents?.some((activationEvent) => activationEvent.startsWith("onResolveRemoteAuthority:"));
 }
 
+// The upstream web server has its own built-ins, independent of our desktop
+// bundle. Exclude these extensions before their chat participants can register.
+function isExcludedChatExtension(extension) {
+  return ExtensionIdentifier.equals(extension.identifier, "github.copilot-chat") || ExtensionIdentifier.equals(extension.identifier, "github.copilot");
+}
+
 function checkEnabledAndProposedAPI(logService, extensionEnablementService, extensionsProposedApi, extensions, ignoreWorkspaceTrust) {
+  extensions = extensions.filter(extension => !isExcludedChatExtension(extension));
   extensionsProposedApi.updateEnabledApiProposals(extensions);
   return filterEnabledExtensions(logService, extensionEnablementService, extensions, ignoreWorkspaceTrust);
 }

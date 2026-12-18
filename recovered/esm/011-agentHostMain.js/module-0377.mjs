@@ -4,7 +4,7 @@
 import { createDecorator } from "./module-0044.mjs";
 import { LoopbackProxyServer, readProxyRequestBody } from "./module-0205.mjs";
 import { join } from "./module-0018.mjs";
-import { CopilotApiError, ICopilotApiService } from "./module-0168.mjs";
+import { CopilotApiError, ICopilotApiService } from "./disabled-agent-proxy.mjs";
 import { buildForwardedChatError, encodeForwardedChatError } from "./module-0278.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { ILogService } from "./module-0084.mjs";

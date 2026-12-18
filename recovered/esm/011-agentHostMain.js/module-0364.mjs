@@ -7,7 +7,7 @@ import { Emitter } from "./module-0016.mjs";
 import { buildErrorEnvelope, formatSseErrorFrame, writeJsonError, writeUpstreamJsonError } from "./module-0366.mjs";
 import { parseProxyBearer } from "./module-0204.mjs";
 import { tryParseClaudeModelId } from "./module-0327.mjs";
-import { COPILOT_API_ERROR_STATUS_STREAMING, CopilotApiError, ICopilotApiService } from "./module-0168.mjs";
+import { COPILOT_API_ERROR_STATUS_STREAMING, CopilotApiError, ICopilotApiService } from "./disabled-agent-proxy.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { ILogService } from "./module-0084.mjs";
 import { filterSupportedBetas } from "./module-0365.mjs";

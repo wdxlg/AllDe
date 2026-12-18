@@ -14,7 +14,7 @@ import { AgentHostStorageService, IAgentHostStorageService } from "./module-0164
 import { AgentHostManagedSettingsService, IAgentHostManagedSettingsService } from "./module-0159.mjs";
 import { AgentHostOctoKitService, IAgentHostOctoKitService } from "./module-0524.mjs";
 import { GitHubService, IGitHubService } from "./module-0472.mjs";
-import { CopilotApiService, ICopilotApiService } from "./module-0168.mjs";
+import { disabledAgentProxy, ICopilotApiService } from "./disabled-agent-proxy.mjs";
 import { AgentHostCustomizationEnablementService, IAgentHostCustomizationEnablementService } from "./module-0175.mjs";
 import { IAgentHostGitStateService } from "./module-0445.mjs";
 import { AgentHostGitStateService } from "./module-0574.mjs";
@@ -72,7 +72,7 @@ function registerAgentHostCoreServices(services, inputs) {
   services.set(IAgentHostManagedSettingsService, new SyncDescriptor(AgentHostManagedSettingsService));
   services.set(IAgentHostOctoKitService, new SyncDescriptor(AgentHostOctoKitService, [inputs.fetchFn]));
   services.set(IGitHubService, new SyncDescriptor(GitHubService, [inputs.gitHubServiceOptions]));
-  services.set(ICopilotApiService, inputs.copilotApiService ?? new SyncDescriptor(CopilotApiService, [inputs.fetchFn]));
+  services.set(ICopilotApiService, disabledAgentProxy);
   services.set(IAgentHostCustomizationEnablementService, new SyncDescriptor(AgentHostCustomizationEnablementService));
   services.set(IAgentHostGitStateService, new SyncDescriptor(AgentHostGitStateService));
   services.set(IAgentHostCheckpointService, new SyncDescriptor(AgentHostCheckpointService));

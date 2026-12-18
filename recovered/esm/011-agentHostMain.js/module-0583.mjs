@@ -23,7 +23,7 @@ import { IByokLmBridgeRegistry, NullByokLmBridgeRegistry } from "./module-0178.m
 import { registerAgentHostCoreServices, registerAgentHostHostServices } from "./module-0579.mjs";
 import { InstantiationService } from "./module-0442.mjs";
 import { IAgentHostOctoKitService } from "./module-0524.mjs";
-import { ICopilotApiService } from "./module-0168.mjs";
+import { ICopilotApiService } from "./disabled-agent-proxy.mjs";
 import { AgentHostSessionTitleController, IAgentHostSessionTitleController } from "./module-0491.mjs";
 import { AgentHostActiveAgentTitleGenerationConfigKey, platformRootSchema } from "./module-0057.mjs";
 import { AgentHostLocalTurns, IAgentHostLocalTurns } from "./module-0498.mjs";
@@ -120,10 +120,7 @@ async function createAgentHostRuntime(options) {
     const copilotApiService = instantiationService.invokeFunction((accessor) => accessor.get(ICopilotApiService));
     services.set(IAgentHostSessionTitleController, infrastructure.add(instantiationService.createInstance(AgentHostSessionTitleController, foundation.stateManager, {
       sessionDataService,
-      getGitHubCopilotToken: () => {
-        const resource = foundation.gitHubEndpointService.getCopilotResource();
-        return foundation.authenticationService.getAuthToken({ resource: resource.resource, scopes: resource.scopes_supported });
-      },
+      getGitHubCopilotToken: () => undefined,
       getGitHubToken: () => {
         const resource = foundation.gitHubEndpointService.getRepoResource();
         return foundation.authenticationService.getAuthToken({ resource: resource.resource, scopes: resource.scopes_supported });

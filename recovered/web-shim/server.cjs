@@ -42,6 +42,7 @@ const { createSecrets } = require('./lib/secrets.cjs');
 const { createAuth, isLoopbackAddr } = require('./lib/auth.cjs');
 const { createDesktop } = require('./lib/desktop.cjs');
 const { createNls, readJsonc } = require('./lib/nls.cjs');
+const { readAllDe, prepareExtensionProfile } = require('./lib/extension-profile.cjs');
 const { createCustomize, webviewIndex } = require('./lib/customize.cjs');
 
 // ---------- args / paths ----------
@@ -254,6 +255,7 @@ function windowConfig(query, proxied) {
 		_: [],
 		'user-data-dir': USER_DATA,
 		'extensions-dir': path.join(HOME, 'local-ext'),
+		'disable-extension': ['github.copilot', 'github.copilot-chat'],
 		logsPath: path.join(USER_DATA, 'logs', new Date().toISOString().replace(/[:.]/g, '').slice(0, 15)),
 		mainPid: process.pid,
 		machineId: machineId(), sqmId: '', devDeviceId: '', isPortable: false,
@@ -979,23 +981,35 @@ function proxyPath(url) { return url.replace(ROOT_RE, serverRoot()); }
 let serverUp = Promise.resolve(false);
 function watchServerUp(me) {
 	const t0 = Date.now();
+	const expected = serverProduct().commit || '';
 	serverUp = new Promise((resolve) => {
 		const probe = () => {
 			if (child !== me || stopping) { return resolve(false); }
-			const s = net.connect(SPORT, '127.0.0.1');
-			s.once('connect', () => {
-				s.destroy();
+			// A listening TCP socket alone can be a leftover service. Wait for
+			// this server's actual HTTP handler and the matching build instead.
+			let settled = false;
+			const finish = ok => {
+				if (settled) { return; }
+				settled = true;
+				clearTimeout(timer);
 				if (child !== me || stopping) { return resolve(false); }
-				remoteState = 'ready';
-				log(`vscode server listening after ${Date.now() - t0} ms`);
-				resolve(true);
-			});
-			s.once('error', () => {
-				s.destroy();
-				if (child !== me || stopping) { return resolve(false); }
+				if (ok) {
+					remoteState = 'ready';
+					log(`vscode server ready after ${Date.now() - t0} ms`);
+					return resolve(true);
+				}
 				if (Date.now() - t0 > 60000) { remoteState = 'failed'; log('VS Code server readiness timed out'); return resolve(false); }
 				setTimeout(probe, Date.now() - t0 < 2000 ? 80 : 500);
+			};
+			const req = http.get({ host: '127.0.0.1', port: SPORT, path: '/version', agent: false }, res => {
+				let body = '';
+				res.setEncoding('utf8');
+				res.on('data', chunk => { if (body.length < 128) { body += chunk; } });
+				res.on('end', () => finish(res.statusCode === 200 && body.trim() === expected));
+				res.on('error', () => finish(false));
 			});
+			const timer = setTimeout(() => { req.destroy(); finish(false); }, 2000);
+			req.once('error', () => finish(false));
 		};
 		probe();
 	});
@@ -1081,28 +1095,7 @@ function tlsOptions() {
 }
 
 // ---------- VS Code server ----------
-let child = null, stopping = false, restarts = [];
-function linkExtension(srcDir, extDir) {
-	const pkg = readJson(path.join(srcDir, 'package.json'));
-	const id = `${pkg.publisher}.${pkg.name}`.toLowerCase();
-	const name = `${pkg.publisher}.${pkg.name}-${pkg.version}`;
-	for (const n of fs.readdirSync(extDir)) {
-		// drop links to older versions of the same extension
-		if (n.toLowerCase().startsWith(id + '-') && n !== name) { try { fs.rmSync(path.join(extDir, n), { recursive: false, force: true }); } catch { try { fs.unlinkSync(path.join(extDir, n)); } catch { } } }
-	}
-	const link = path.join(extDir, name);
-	if (!fs.existsSync(link)) { fs.symlinkSync(srcDir, link, 'junction'); return true; }
-	return false;
-}
-function linkExtensions() {
-	const extDir = path.join(HOME, 'server-ext');
-	fs.mkdirSync(extDir, { recursive: true });
-	let changed = false;
-	// the repo's AllDe extension and the UI language pack, visible to the remote extension host (junctions, no copy)
-	try { changed = linkExtension(OC_EXT, extDir) || changed; } catch (e) { log('allde extension link failed: ' + e.message); }
-	try { const lp = nls.packDir(); if (lp) { changed = linkExtension(lp, extDir) || changed; } } catch (e) { log('language pack link failed: ' + e.message); }
-	return { extDir, changed };
-}
+let child = null, stopping = false, restarts = [], activeManifest = '';
 async function ensureServer() {
 	if (fs.existsSync(path.join(SERVER, 'out', 'server-main.js'))) { return true; }
 	if (cfg.server || !cfg.autoDownloadServer) { log('VS Code server not found at ' + SERVER); return false; }
@@ -1129,7 +1122,12 @@ function startServer() {
 	catch (e) { remoteState = 'failed'; log('VS Code server unavailable: ' + e.message); }
 }
 function launchServer() {
-	const { extDir } = linkExtensions();
+	const extDir = path.join(HOME, 'server-ext');
+	const app = readAllDe(OC_EXT);
+	let languagePack;
+	try { languagePack = nls.packDir(); } catch (e) { log('language pack lookup failed: ' + e.message); }
+	prepareExtensionProfile(extDir, app, languagePack, fileUri, log);
+	activeManifest = JSON.stringify(app.manifest);
 	const sp = serverProduct();
 	let appVersion = '';
 	try { appVersion = readJson(path.join(APP, 'product.json')).version; } catch { }
@@ -1176,9 +1174,12 @@ function restartServer(reason) {
 	if (process.platform === 'win32') { cp.spawnSync('taskkill', ['/F', '/T', '/PID', String(old.pid)], { stdio: 'ignore', windowsHide: true }); } else { old.kill(); }
 }
 function onExtensionChanged() {
-	// a new extension version needs a new link and a server restart (the server only scans its extensions at
-	// start); same version: a page reload starts a fresh remote extension host that loads the new code
-	try { if (linkExtensions().changed) { restartServer('AllDe extension version changed'); } } catch (e) { log('relink failed: ' + e.message); }
+	// Local builds often keep the same version. Rescan changed contributions, but
+	// let page reloads pick up code-only updates without interrupting other tabs.
+	if (!child) { return; }
+	try {
+		if (JSON.stringify(readAllDe(OC_EXT).manifest) !== activeManifest) { restartServer('AllDe extension manifest changed'); }
+	} catch (e) { log('extension update not ready: ' + e.message); }
 }
 function stop() { stopping = true; try { if (child) { if (process.platform === 'win32') { cp.spawnSync('taskkill', ['/F', '/T', '/PID', String(child.pid)], { stdio: 'ignore', windowsHide: true }); } else { child.kill(); } } } catch { } dumpStubs(); try { fs.rmSync(PID_FILE, { force: true }); } catch { } process.exit(0); }
 process.on('SIGINT', stop); process.on('SIGTERM', stop); process.on('SIGHUP', stop);

@@ -28,7 +28,6 @@ import { IAgentHostProviderService } from "./module-0202.mjs";
 import { IAgentHostStateManager } from "./module-0103.mjs";
 import { IAgentHostCompletions } from "./module-0118.mjs";
 import { ErrorTelemetry } from "./module-0587.mjs";
-import { CopilotAgent } from "./module-0119.mjs";
 import { AgentHostClaudeAgentEnabledEnvVar, AgentHostCodexAgentEnabledEnvVar, isAgentEnabled } from "./module-0049.mjs";
 import { ClaudeSdkPackage } from "./module-0321.mjs";
 import { ClaudeAgent } from "./module-0368.mjs";
@@ -133,9 +132,6 @@ async function startAgentHost() {
     const agentSdkDownloader = runtimeServices.agentSdkDownloader;
     const providerService = runtimeServices.providerService;
     sdkDownloadProgress = runtime.sdkDownloadProgress;
-    if (productService.alldeBundledCopilot !== false) {
-      providerService.registerProvider(instantiationService.createInstance(CopilotAgent));
-    }
     if (isAgentEnabled(process.env[AgentHostClaudeAgentEnabledEnvVar], true) && (!environmentService.isBuilt || agentSdkDownloader.isAvailable(ClaudeSdkPackage))) {
       providerService.registerProvider(instantiationService.createInstance(ClaudeAgent));
     }

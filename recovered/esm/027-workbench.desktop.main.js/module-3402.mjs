@@ -182,8 +182,7 @@ TerminalInitialHintContribution = __decorateClass([
   __decorateParam(4, ITerminalConfigurationService)
 ], TerminalInitialHintContribution);
 
-// AllDe: terminal initial hint (type copilot ...) removed per user request
-// registerTerminalContribution(TerminalInitialHintContribution.ID, TerminalInitialHintContribution, false);
+// AllDe does not register the terminal initial hint.
 
 var TerminalInitialHintWidget = class extends Disposable {
   constructor(_instance, _chatEntitlementService, _commandService, _configurationService, _contextMenuService, _keybindingService, _telemetryService) {
@@ -240,24 +239,7 @@ var TerminalInitialHintWidget = class extends Disposable {
     };
     const hintElement = $107("div.terminal-initial-hint");
     hintElement.style.display = "block";
-    const aiFeaturesHidden = this._chatEntitlementService.sentiment.hidden;
-    if (!aiFeaturesHidden) {
-      const handleCopilotCliClick = () => {
-        this._telemetryService.publicLog2("workbenchActionExecuted", {
-          id: "terminalCopilotCli.hintAction",
-          from: "hint"
-        });
-        this._instance.sendText("copilot", false);
-      };
-      const copilotCliHint = localize(20769, null);
-      const copilotCliHintHandler = {
-        callback: () => handleCopilotCliClick(),
-        disposables: this._toDispose
-      };
-      hintElement.appendChild(renderFormattedText(copilotCliHint, { actionHandler: copilotCliHintHandler }));
-      ariaLabelParts.push(localize(20770, null));
-    }
-    const suggestEnabled = aiFeaturesHidden && this._configurationService.getValue("terminal.integrated.suggest.enabled" /* Enabled */);
+    const suggestEnabled = this._configurationService.getValue("terminal.integrated.suggest.enabled" /* Enabled */);
     const suggestKeybinding = suggestEnabled ? this._keybindingService.lookupKeybinding("workbench.action.terminal.triggerSuggest" /* TriggerSuggest */) : void 0;
     const suggestKeybindingLabel = suggestKeybinding?.getLabel();
     if (suggestKeybinding && suggestKeybindingLabel) {

@@ -563,7 +563,15 @@ function fakeExtHost(port) {
 		let delay = 250;
 		while (Date.now() < end) {
 			if (message) { message.textContent = sh.remoteState === 'installing' ? '正在准备首次运行需要的远程扩展服务…' : '正在连接远程扩展服务…'; }
-			const status = await readBootJson('/__shim/remote-status', 10000);
+			let status;
+			try {
+				status = await readBootJson('/__shim/remote-status', 10000);
+			} catch (error) {
+				// Allow short proxy outages during an update, but never retry a
+				// revoked session or a permanent protocol failure.
+				if (![502, 503, 504].includes(error.status) && error.name !== 'AbortError' && !(error instanceof TypeError)) { throw error; }
+				status = { state: 'starting' };
+			}
 			if (status.state === 'ready') {
 				sh.serverCommit = status.commit || sh.serverCommit;
 				return;

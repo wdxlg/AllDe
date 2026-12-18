@@ -1,4 +1,4 @@
-// ai-commit-message-20261210: AI 生成提交信息（像 Cursor / Copilot 源代码管理输入框上的 ✨ 按钮）。
+// ai-commit-message-20261210: 源代码管理输入框的 AI 提交信息按钮。
 // 命令「AllDe：AI 生成提交信息」（源代码管理视图标题栏按钮）：读取暂存区的 diff（没有暂存时用全部未提交改动），
 // 交给 AllDe 已配置的模型（vscode.lm，跟随原生 Chat 当前使用的模型，可用 allde.commitMessage.model 指定），
 // 参照仓库最近的提交标题风格写一条提交信息，填进 SCM 输入框。只读 Git，不暂存、不提交。

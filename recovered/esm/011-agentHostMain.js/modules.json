@@ -6845,6 +6845,10 @@
       "sha256": "60f7f741a1adeb3deb93237b5ad4c227e4477936cbe7445e32f8fb079a9f82e1"
     },
     {
+      "modulePath": "maintained/disabled-agent-proxy.mjs",
+      "file": "disabled-agent-proxy.mjs"
+    },
+    {
       "modulePath": "src/vs/platform/agentHost/node/shared/copilotApiService.ts",
       "file": "module-0168.mjs",
       "exportedBindings": [

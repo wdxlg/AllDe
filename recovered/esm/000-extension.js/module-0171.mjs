@@ -3164,7 +3164,7 @@ function ocDutyNormalizeAskArgs(raw) {
   return a;
 }
 function ocDutyCalls(list) {
-  const askAliases = new Set(["ask_user", "vscode_askQuestions", "AskUserQuestion", "copilot_askQuestions", "request_user_input"]);
+  const askAliases = new Set(["ask_user", "vscode_askQuestions", "AskUserQuestion", "request_user_input"]);
   return (Array.isArray(list) ? list : []).map((c) => {
     const rawName = String(c.name || "").trim();
     const isAsk = askAliases.has(rawName) || rawName === "bridge_ask_user";

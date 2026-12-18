@@ -66,7 +66,7 @@ import { fetchResourceMetadata } from "./module-0181.mjs";
 import { isChatAction } from "./module-0086.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { ILogService } from "./module-0084.mjs";
-import { ICopilotApiService } from "./module-0168.mjs";
+import { ICopilotApiService } from "./disabled-agent-proxy.mjs";
 import { ICodexProxyService } from "./module-0377.mjs";
 import { IAgentConfigurationService } from "./module-0104.mjs";
 import { IAgentHostGitHubEndpointService } from "./module-0161.mjs";

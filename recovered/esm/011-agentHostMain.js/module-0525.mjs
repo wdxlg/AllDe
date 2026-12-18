@@ -13,7 +13,7 @@ import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { IAgentHostAuthenticationService } from "./module-0201.mjs";
 import { IAgentHostOctoKitService } from "./module-0524.mjs";
 import { IAgentHostGitHubEndpointService } from "./module-0161.mjs";
-import { ICopilotApiService } from "./module-0168.mjs";
+import { ICopilotApiService } from "./disabled-agent-proxy.mjs";
 import { IAgentBranchNameGenerator } from "./module-0174.mjs";
 import { ILogService } from "./module-0084.mjs";
 

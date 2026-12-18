@@ -8,7 +8,7 @@ import { URI } from "./module-0023.mjs";
 import { readSessionGitState } from "./module-0047.mjs";
 import { localize } from "./module-0012.mjs";
 import { basename2 } from "./module-0025.mjs";
-import { CopilotApiError, ICopilotApiService } from "./module-0168.mjs";
+import { CopilotApiError, ICopilotApiService } from "./disabled-agent-proxy.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { IAgentHostAuthenticationService } from "./module-0201.mjs";
 import { IAgentHostGitHubEndpointService } from "./module-0161.mjs";

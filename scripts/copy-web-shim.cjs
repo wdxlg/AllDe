@@ -7,7 +7,9 @@ const fs = require('fs'), path = require('path');
 const root = process.env.ALLDE_RECOVERY_ROOT || path.resolve(__dirname, '..');
 const target = path.join(root, 'generated', 'source-build');
 const src = path.join(root, 'recovered', 'web-shim');
-if (!fs.existsSync(target) || !fs.existsSync(path.join(src, 'server.cjs'))) { console.log('[web-shim] nothing to copy (no generated/source-build or recovered/web-shim)'); process.exit(0); }
+if (!fs.existsSync(path.join(src, 'server.cjs'))) { throw new Error('Missing web-shim server'); }
+// Do not ship a working shell with no usable AllDe extension behind it.
+require(path.join(src, 'lib', 'extension-profile.cjs')).readAllDe(path.join(target, 'resources', 'app', 'extensions', 'allde'));
 const dst = path.join(target, 'web-shim');
 fs.rmSync(dst, { recursive: true, force: true });
 let n = 0;

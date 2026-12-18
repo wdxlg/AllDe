@@ -334,35 +334,6 @@ var GetStartedWithAccessibilityFeatures = class _GetStartedWithAccessibilityFeat
   }
 };
 
-var AskVSCodeCopilot = class _AskVSCodeCopilot extends Action2 {
-  static {
-    this.ID = "workbench.action.askVScode";
-  }
-  constructor() {
-    super({
-      id: _AskVSCodeCopilot.ID,
-      title: localize2(5963, "Ask @vscode"),
-      category: Categories.Help,
-      f1: true,
-      precondition: ContextKeyExpr.and(ContextKeyExpr.equals("chatSetupHidden", false), ContextKeyExpr.equals("chatSetupDisabledInWorkspace", false), IsSessionsWindowContext.negate())
-    });
-  }
-  async run(accessor) {
-    const commandService = accessor.get(ICommandService);
-    commandService.executeCommand("workbench.action.chat.open", { mode: "agent", query: "@vscode ", isPartialQuery: true });
-  }
-};
-
-MenuRegistry.appendMenuItem(MenuId.MenubarHelpMenu, {
-  command: {
-    id: AskVSCodeCopilot.ID,
-    title: localize2(5963, "Ask @vscode")
-  },
-  order: 7,
-  group: "1_welcome",
-  when: ContextKeyExpr.and(ContextKeyExpr.equals("chatSetupHidden", false), ContextKeyExpr.equals("chatSetupDisabledInWorkspace", false), IsSessionsWindowContext.negate())
-});
-
 if (KeybindingsReferenceAction.AVAILABLE) {
   registerAction2(KeybindingsReferenceAction);
 }
@@ -401,5 +372,4 @@ if (OpenPrivacyStatementUrlAction.AVAILABLE) {
 
 registerAction2(GetStartedWithAccessibilityFeatures);
 
-registerAction2(AskVSCodeCopilot);
-export { KeybindingsReferenceAction, OpenIntroductoryVideosUrlAction, OpenTipsAndTricksUrlAction, OpenDocumentationUrlAction, OpenNewsletterSignupUrlAction, OpenYouTubeUrlAction, OpenRequestFeatureUrlAction, OpenLicenseUrlAction, OpenPrivacyStatementUrlAction, GetStartedWithAccessibilityFeatures, AskVSCodeCopilot };
+export { KeybindingsReferenceAction, OpenIntroductoryVideosUrlAction, OpenTipsAndTricksUrlAction, OpenDocumentationUrlAction, OpenNewsletterSignupUrlAction, OpenYouTubeUrlAction, OpenRequestFeatureUrlAction, OpenLicenseUrlAction, OpenPrivacyStatementUrlAction, GetStartedWithAccessibilityFeatures };

@@ -4127,7 +4127,7 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
   };
   const portOf = () => { const p = Number(readCfg().port); return p > 0 && p < 65536 ? p : 8750; };
   const proxyAgent = new http.Agent({ keepAlive: true, maxSockets: 64, keepAliveMsecs: 30000 });
-  let ready = false, starting = null, child = null, lastFail = 0;
+  let ready = false, starting = null, child = null, lastFail = 0, disposed = false;
   const nodeCmd = (() => {
     let cached;
     return () => {
@@ -4148,11 +4148,12 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
     r.on("timeout", () => r.destroy()); r.on("error", () => resolve(false)); r.end();
   });
   function ensure() {
+    if (disposed) return Promise.resolve(false);
     if (ready) return Promise.resolve(true);
     if (starting) return starting;
     starting = (async () => {
       if (await probe(portOf())) { ready = true; return true; }
-      if (!available()) return false;
+      if (disposed || !available()) return false;
       if (Date.now() - lastFail < 30000) return false;
       if (!child || child.exitCode !== null) {
         const n = nodeCmd();
@@ -4330,23 +4331,43 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
       const p = pathOf(request);
       if (p !== null && owns(p) && !enabled() && available()) { try { socket.end("HTTP/1.1 401 Unauthorized\r\nX-OC-Session: revoked\r\nConnection: close\r\n\r\n"); } catch {} return true; } // hark-web-r4-20261129
       if (p === null || !owns(p) || !enabled()) return false;
-      if (!ready) { void ensure(); return false; } // 页面先于 HTTP 重连 WebSocket 时：拉起后由客户端重试
       socket.on("error", () => {});
-      const up = net.connect(portOf(), "127.0.0.1", () => {
-        let h = `${request.method} ${request.url} HTTP/1.1\r\n`;
-        for (const [k, v] of Object.entries(proxyHeaders(request))) for (const x of [].concat(v)) h += `${k}: ${x}\r\n`;
-        up.write(h + "\r\n"); if (head && head.length) up.write(head);
-        up.pipe(socket); socket.pipe(up);
-      });
-      up.setNoDelay(true); socket.setNoDelay?.(true);
-      up.on("error", () => socket.destroy()); up.on("close", () => socket.destroy()); socket.on("close", () => up.destroy());
-      const reqHost = String(request.headers.host || ""); hostNow = reqHost; track(socket, up, true, { host: reqHost, tunnel: tunnelNow(), local: isDirectLocalReq(request) });
+      const meta = { host: String(request.headers.host || ""), tunnel: tunnelNow(), local: isDirectLocalReq(request) };
+      hostNow = meta.host;
+      const forward = () => {
+        if (socket.destroyed) return;
+        if (disposed || !enabled()) return socket.destroy();
+        const up = net.connect(portOf(), "127.0.0.1", () => {
+          if (socket.destroyed || disposed || !enabled()) return up.destroy();
+          let h = `${request.method} ${request.url} HTTP/1.1\r\n`;
+          for (const [k, v] of Object.entries(proxyHeaders(request))) for (const x of [].concat(v)) h += `${k}: ${x}\r\n`;
+          up.write(h + "\r\n"); if (head && head.length) up.write(head);
+          up.pipe(socket); socket.pipe(up);
+        });
+        up.setNoDelay(true); socket.setNoDelay?.(true);
+        up.on("error", (error) => { if (error.code === "ECONNREFUSED") ready = false; socket.destroy(); });
+        up.on("close", () => socket.destroy());
+        track(socket, up, true, meta);
+      };
+      if (ready) { forward(); return true; }
+      // After an update a reconnecting tab can send the first upgrade before
+      // any page GET. Claim it synchronously and keep revocation effective.
+      socket.pause();
+      track(socket, null, false, meta);
+      const timeout = setTimeout(() => socket.destroy(), 15000);
+      socket.once("close", () => clearTimeout(timeout));
+      ensure().then(ok => {
+        clearTimeout(timeout);
+        if (!ok || !live.has(socket)) return socket.destroy();
+        forward();
+      }).catch(() => socket.destroy());
       return true;
     },
     dropTunnel,
     __test: { track, sweepOnce, liveCount: () => live.size }, // hark-web-r4-20261129: unit tests only
     dispose() {
       // 只停自己启动的那一个（Start-AllDe-Web.cmd 启动的不动）
+      disposed = true;
       try { proxyAgent.destroy(); } catch {}
       if (child && child.exitCode === null) {
         try { const n = nodeCmd(); cp.spawnSync(n.exe, [shimJs, "--stop"], { cwd: ocRoot, env: n.electron ? { ...process.env, ELECTRON_RUN_AS_NODE: "1" } : process.env, stdio: "ignore", windowsHide: true, timeout: 15000 }); } catch {}

@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/platform/agentHost/node/agentHostMain.js
 // Original module marker: src/vs/platform/agentHost/node/shared/proxyChatError.ts
-import { COPILOT_API_ERROR_STATUS_STREAMING } from "./module-0168.mjs";
+import { COPILOT_API_ERROR_STATUS_STREAMING } from "./disabled-agent-proxy.mjs";
 
 
 // src/vs/platform/agentHost/node/shared/proxyChatError.ts

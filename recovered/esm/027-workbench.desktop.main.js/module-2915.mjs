@@ -7,11 +7,9 @@ import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { IConfigurationService } from "./module-0132.mjs";
 import { WorkbenchPhase, registerWorkbenchContribution2 } from "./module-0870.mjs";
 import { AgentHostContribution } from "./module-2897.mjs";
-import { CopilotConfigSlashSubmitHandlerContribution } from "./module-2909.mjs";
 import { AgentHostSessionListContribution } from "./module-2903.mjs";
 import { AgentHostOpenSessionLinkOpenerContribution } from "./module-2899.mjs";
 import { AgentHostTerminalContribution } from "./module-2905.mjs";
-import { AgentHostCopilotCliSettingsContribution } from "./module-2898.mjs";
 import { AgentHostAllowSignedOutWhenUsableContribution } from "./module-2872.mjs";
 import { AgentHostSignedOutModelsNotificationContribution } from "./module-2904.mjs";
 import { AgentHostSdkSetupNotificationContribution } from "./module-2182.mjs";
@@ -39,15 +37,11 @@ registerWorkbenchContribution2(AgentHostContribution.ID, AgentHostContribution, 
 
 registerWorkbenchContribution2(AgentHostLegacyMigrationGateContribution.ID, AgentHostLegacyMigrationGateContribution, WorkbenchPhase.BlockStartup);
 
-registerWorkbenchContribution2(CopilotConfigSlashSubmitHandlerContribution.ID, CopilotConfigSlashSubmitHandlerContribution, WorkbenchPhase.AfterRestored);
-
 registerWorkbenchContribution2(AgentHostSessionListContribution.ID, AgentHostSessionListContribution, WorkbenchPhase.AfterRestored);
 
 registerWorkbenchContribution2(AgentHostOpenSessionLinkOpenerContribution.ID, AgentHostOpenSessionLinkOpenerContribution, WorkbenchPhase.BlockStartup);
 
 registerWorkbenchContribution2(AgentHostTerminalContribution.ID, AgentHostTerminalContribution, WorkbenchPhase.AfterRestored);
-
-registerWorkbenchContribution2(AgentHostCopilotCliSettingsContribution.ID, AgentHostCopilotCliSettingsContribution, WorkbenchPhase.AfterRestored);
 
 registerWorkbenchContribution2(AgentHostAllowSignedOutWhenUsableContribution.ID, AgentHostAllowSignedOutWhenUsableContribution, WorkbenchPhase.AfterRestored);
 

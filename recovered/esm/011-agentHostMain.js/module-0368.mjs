@@ -41,7 +41,7 @@ import { computeFolderPickerDecisionForRoots } from "./module-0309.mjs";
 import { claudeDirectoryQualifiesForPrimary } from "./module-0320.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { ILogService } from "./module-0084.mjs";
-import { ICopilotApiService } from "./module-0168.mjs";
+import { ICopilotApiService } from "./disabled-agent-proxy.mjs";
 import { IClaudeProxyService } from "./module-0364.mjs";
 import { IAgentSdkDownloader } from "./module-0312.mjs";
 import { IAgentHostSessionTitleSignal } from "./module-0177.mjs";

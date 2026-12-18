@@ -11,7 +11,7 @@ import { localize } from "./module-0001.mjs";
 import { DEFAULT_LOCAL_TRANSCRIPTION_MODEL } from "./module-1341.mjs";
 import { CONFIGURE_DICTATION_INSTRUCTIONS_ACTION_ID, registerConfigureSpeechInstructionsActions } from "./module-2037.mjs";
 import { isMacintosh } from "./module-0014.mjs";
-import { AgentHostAutoReplyEnabledConfigKey, AgentHostEditAutoApprovePatternsConfigKey, AgentHostMigrateLegacyCopilotCliEnabledConfigKey, AgentHostSessionSyncEnabledConfigKey, AgentHostShowExternalSessionsConfigKey } from "./module-2102.mjs";
+import { AgentHostAutoReplyEnabledConfigKey, AgentHostEditAutoApprovePatternsConfigKey, AgentHostShowExternalSessionsConfigKey } from "./module-2102.mjs";
 import { product_default } from "./module-0139.mjs";
 import { COPILOT_ALLOWED_MCP_SERVERS_KEY, COPILOT_ALLOW_MANAGED_HOOKS_ONLY_CONFIG, COPILOT_ALLOW_MANAGED_HOOKS_ONLY_KEY, COPILOT_ALLOW_MANAGED_MCP_SERVERS_ONLY_CONFIG, COPILOT_ALLOW_MANAGED_MCP_SERVERS_ONLY_KEY, COPILOT_DENIED_MCP_SERVERS_KEY, COPILOT_ENABLED_PLUGINS_KEY, COPILOT_EXTRA_MARKETPLACES_KEY, COPILOT_MODEL_KEY, COPILOT_STRICT_MARKETPLACES_KEY, COPILOT_STRICT_PLUGIN_ONLY_CUSTOMIZATION_CONFIG, COPILOT_STRICT_PLUGIN_ONLY_CUSTOMIZATION_KEY, COPILOT_TOP_LEVEL_MODEL_KEY, managedModelValue, managedSettingValue } from "./module-0955.mjs";
 import { LanguageModelToolsService } from "./module-2812.mjs";
@@ -22,10 +22,8 @@ import { mcpAccessConfig, mcpAllowedServersConfig, mcpAppsEnabledConfig, mcpAuto
 import { allDiscoverySources, discoverySourceSettingsLabel, mcpDiscoverySection, mcpEnterpriseManagedAuthIdpSection, mcpServerCollisionBehaviorSection, mcpServerSamplingSection } from "./module-1421.mjs";
 import { AssistedTypes } from "./module-2495.mjs";
 import { AGENT_DOCUMENTATION_URL, AgentHostAgentDebugLogEnabledSettingId, AgentHostAgentDebugLogMaxEventsSettingId, HOOK_DOCUMENTATION_URL, INSTRUCTIONS_DOCUMENTATION_URL, PROMPT_DOCUMENTATION_URL, SKILL_DOCUMENTATION_URL } from "./module-0985.mjs";
-import { AgentHostCopilotModelCapabilityOverridesSettingId, AgentHostCopilotSdkLogLevelSettingId, AgentHostCustomTerminalToolEnabledSettingId, AgentHostMultiTurnContextRoutingEnabledSettingId, AgentHostOpus48PromptEnabledSettingId, AgentHostReasoningEffortOverrideSettingId, AgentHostReasoningSummaryEnabledSettingId, AgentHostToolSearchDeferThresholdSettingId, AgentHostToolSearchEnabledSettingId, CopilotSubagentModelGuidanceEnabledSettingId, copilotSdkLogLevelSettingValues } from "./module-2104.mjs";
+import { AgentHostCustomTerminalToolEnabledSettingId, AgentHostMultiTurnContextRoutingEnabledSettingId, AgentHostOpus48PromptEnabledSettingId, AgentHostReasoningEffortOverrideSettingId, AgentHostReasoningSummaryEnabledSettingId, AgentHostToolSearchDeferThresholdSettingId, AgentHostToolSearchEnabledSettingId } from "./module-2104.mjs";
 import { AgentHostMapLegacySettingsToManagedSettingsSettingId } from "./module-2491.mjs";
-import { CopilotSemanticSearchEnabledSettingId } from "./module-2110.mjs";
-import { reasoningEffortLevels } from "./module-2103.mjs";
 import { PlanAgentDefaultModel } from "./module-2796.mjs";
 import { ExploreAgentDefaultModel } from "./module-2794.mjs";
 import { UtilityModelContribution, UtilitySmallModelContribution } from "./module-2814.mjs";
@@ -49,7 +47,6 @@ import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { IChatSessionsService } from "./module-0960.mjs";
 import { IEditorResolverService } from "./module-1113.mjs";
 import { IInstantiationService } from "./module-0077.mjs";
-import { ITelemetryService } from "./module-0093.mjs";
 import { IChatEntitlementService } from "./module-0953.mjs";
 import { ChatContextKeys } from "./module-0965.mjs";
 import { Event2 } from "./module-0017.mjs";
@@ -91,10 +88,6 @@ import { ChatModelFeedbackSurveyPromptContribution } from "./module-2555.mjs";
 import { ChatImplicitContextContribution } from "./module-2094.mjs";
 import { ChatViewsWelcomeHandler } from "./module-2815.mjs";
 import { ChatGettingStartedContribution } from "./module-2561.mjs";
-import { ChatSetupContribution, ChatTeardownContribution } from "./module-2783.mjs";
-import { ChatQuotaNotificationContribution } from "./module-2775.mjs";
-import { ChatPromoNotificationContribution } from "./module-2772.mjs";
-import { ChatExpNotificationContribution } from "./module-2774.mjs";
 import { HasByokModelsContribution } from "./module-2795.mjs";
 import { BuiltinToolsContribution } from "./module-2519.mjs";
 import { ClientToolSetsContribution } from "./module-2632.mjs";
@@ -144,7 +137,7 @@ import { registerLanguageModelActions } from "./module-2563.mjs";
 import { registerChatPluginActions } from "./module-2571.mjs";
 import { ChatPasteProvidersFeature } from "./module-2091.mjs";
 import { IAgentPluginService, agentPluginDiscoveryRegistry } from "./module-1016.mjs";
-import { AgentPluginService, ConfiguredAgentPluginDiscovery, CopilotCliAgentPluginDiscovery, ExtensionAgentPluginDiscovery, MarketplaceAgentPluginDiscovery } from "./module-2740.mjs";
+import { AgentPluginService, ConfiguredAgentPluginDiscovery, ExtensionAgentPluginDiscovery, MarketplaceAgentPluginDiscovery } from "./module-2740.mjs";
 import { registerSingleton } from "./module-0135.mjs";
 import { ChatTransferService, IChatTransferService } from "./module-2504.mjs";
 import { ChatService } from "./module-2506.mjs";
@@ -161,7 +154,6 @@ import { ChatAccessibilityService } from "./module-2639.mjs";
 import { ChatWidgetHistoryService, IChatWidgetHistoryService } from "./module-1471.mjs";
 import { ILanguageModelsConfigurationService } from "./module-0966.mjs";
 import { ILanguageModelsService, LanguageModelsService } from "./module-0967.mjs";
-import { ILanguageModelStatsService, LanguageModelStatsService } from "./module-1473.mjs";
 import { ChatSlashCommandService, IChatSlashCommandService } from "./module-0988.mjs";
 import { ChatAgentNameService, ChatAgentService, IChatAgentNameService, IChatAgentService } from "./module-0974.mjs";
 import { IChatVariablesService } from "./module-0983.mjs";
@@ -337,7 +329,7 @@ configurationRegistry13.registerConfiguration({
     },
     "dictation.experimental.llmCleanupModel": {
       type: "string",
-      enum: ["auto", "copilot-utility-small", "gpt-5.4-nano", "gpt-5.6-luna"],
+      enum: ["auto", "gpt-5.4-nano", "gpt-5.6-luna"],
       markdownDescription: localize(10250, null),
       default: "auto",
       tags: ["experimental"]
@@ -391,19 +383,6 @@ configurationRegistry13.registerConfiguration({
       markdownDescription: localize(9986, null),
       default: false,
       tags: ["experimental"]
-    },
-    ["chat.agentSessions.migrateLegacyCopilotCli" /* MigrateLegacyCopilotCliSessions */]: {
-      type: "boolean",
-      markdownDescription: localize(9987, null),
-      default: false,
-      tags: ["experimental"],
-      // Migration is a global, one-time behavior over the shared agent host, so it is a
-      // single value for all windows rather than a per-window preference.
-      scope: 1 /* APPLICATION */,
-      experiment: {
-        mode: "startup"
-      },
-      agentHost: { key: AgentHostMigrateLegacyCopilotCliEnabledConfigKey }
     },
     ["chat.agentSessions.showExternal" /* ShowExternalAgentSessions */]: {
       type: "string",
@@ -659,28 +638,6 @@ configurationRegistry13.registerConfiguration({
           }
         }
       }
-    },
-    ["chat.sessionSync.enabled" /* SessionSyncEnabled */]: {
-      default: false,
-      markdownDescription: localize(10187, null),
-      type: "boolean",
-      tags: ["experimental"],
-      experiment: {
-        mode: "auto"
-      },
-      policy: {
-        name: "CopilotSessionSync",
-        category: "InteractiveSession" /* InteractiveSession */,
-        minimumVersion: "1.121",
-        value: (policyData) => policyData.cloud_session_storage_enabled === false ? false : void 0,
-        localization: {
-          description: {
-            key: "chat.sessionSync.enabled.policy",
-            value: localize(10188, null)
-          }
-        }
-      },
-      agentHost: { key: AgentHostSessionSyncEnabledConfigKey }
     },
     ["chat.sessionSync.excludeRepositories" /* SessionSyncExcludeRepositories */]: {
       type: "array",
@@ -1288,7 +1245,7 @@ configurationRegistry13.registerConfiguration({
         type: "string"
       },
       markdownDescription: localize(10173, null),
-      default: ["github/copilot-plugins", "github/awesome-copilot#marketplace"],
+      default: [],
       scope: 1 /* APPLICATION */,
       tags: ["experimental"]
     },
@@ -1517,18 +1474,6 @@ configurationRegistry13.registerConfiguration({
       default: false,
       tags: ["experimental", "advanced"]
     },
-    [AgentHostCopilotSdkLogLevelSettingId]: {
-      type: "string",
-      enum: [...copilotSdkLogLevelSettingValues],
-      enumDescriptions: [
-        localize(9967, null),
-        localize(9968, null)
-      ],
-      markdownDescription: localize(9966, null),
-      default: "info",
-      scope: 1 /* APPLICATION */,
-      tags: ["experimental", "advanced"]
-    },
     [AgentHostMapLegacySettingsToManagedSettingsSettingId]: {
       type: "boolean",
       markdownDescription: localize(9956, null),
@@ -1555,12 +1500,6 @@ configurationRegistry13.registerConfiguration({
       minimum: 0,
       tags: ["experimental", "advanced"]
     },
-    [CopilotSemanticSearchEnabledSettingId]: {
-      type: "boolean",
-      description: localize(10028, null),
-      default: false,
-      tags: ["experimental", "advanced"]
-    },
     [AgentHostReasoningEffortOverrideSettingId]: {
       type: "string",
       markdownDescription: localize(9971, null),
@@ -1579,49 +1518,6 @@ configurationRegistry13.registerConfiguration({
       markdownDescription: localize(9963, null),
       default: false,
       experiment: { mode: "startup" },
-      tags: ["experimental", "advanced"]
-    },
-    [CopilotSubagentModelGuidanceEnabledSettingId]: {
-      type: "boolean",
-      markdownDescription: localize(10029, null),
-      default: false,
-      experiment: { mode: "startup" },
-      tags: ["experimental", "advanced"]
-    },
-    [AgentHostCopilotModelCapabilityOverridesSettingId]: {
-      type: "object",
-      markdownDescription: localize(9957, null),
-      additionalProperties: {
-        type: "object",
-        properties: {
-          family: {
-            type: "string",
-            description: localize(9960, null)
-          },
-          reasoningEffort: {
-            type: "string",
-            enum: [...reasoningEffortLevels],
-            description: localize(9962, null)
-          },
-          availableTools: {
-            type: "array",
-            items: { type: "string" },
-            description: localize(9958, null)
-          },
-          excludedTools: {
-            type: "array",
-            items: { type: "string" },
-            description: localize(9959, null)
-          },
-          modelCapabilities: {
-            type: "object",
-            additionalProperties: true,
-            description: localize(9961, null)
-          }
-        }
-      },
-      default: {},
-      scope: 1 /* APPLICATION */,
       tags: ["experimental", "advanced"]
     },
     [AgentHostAllowSignedOutWhenUsableSettingId]: {
@@ -1686,7 +1582,7 @@ configurationRegistry13.registerConfiguration({
     ["chat.tools.riskAssessment.model" /* ToolRiskAssessmentModel */]: {
       type: "string",
       description: localize(10205, null),
-      default: "copilot-utility-small",
+      default: "",
       tags: ["experimental", "advanced"],
       experiment: {
         mode: "auto"
@@ -1710,19 +1606,17 @@ configurationRegistry13.registerConfiguration({
     },
     ["chat.byokUtilityModelDefault" /* BYOKUtilityModelDefault */]: {
       type: "string",
-      markdownDescription: localize(10019, null, "`#chat.utilityModel#`", "`#chat.utilitySmallModel#`"),
-      enum: ["none" /* None */, "mainAgent" /* MainAgent */, "copilot" /* Copilot */],
+      markdownDescription: "选择自带密钥（BYOK）时的默认辅助模型。单独指定的 `#chat.utilityModel#` 和 `#chat.utilitySmallModel#` 优先。",
+      enum: ["none" /* None */, "mainAgent" /* MainAgent */],
       enumItemLabels: [
         localize(10023, null),
-        localize(10021, null),
-        localize(10018, null)
+        localize(10021, null)
       ],
       markdownEnumDescriptions: [
         localize(10022, null),
-        localize(10020, null),
-        localize(10017, null)
+        localize(10020, null)
       ],
-      default: "copilot" /* Copilot */
+      default: "mainAgent" /* MainAgent */
     },
     ["chat.utilityModel" /* UtilityModel */]: {
       type: "string",
@@ -1923,8 +1817,7 @@ configurationRegistry13.registerConfiguration({
         {
           [AGENTS_SOURCE_FOLDER]: true,
           "my-agents": true,
-          "../shared-agents": true,
-          "~/.copilot/agents": true
+          "../shared-agents": true
         }
       ]
     },
@@ -2428,7 +2321,7 @@ Registry.as(Extensions14.ConfigurationMigration).registerConfigurationMigrations
     migrateFn: (value2, valueAccessor) => {
       const result = [["chat.useCopilotModelsForUtilityModels", { value: void 0 }]];
       if (typeof value2 === "boolean" && valueAccessor("chat.byokUtilityModelDefault" /* BYOKUtilityModelDefault */) === void 0) {
-        result.push(["chat.byokUtilityModelDefault" /* BYOKUtilityModelDefault */, { value: value2 ? "copilot" /* Copilot */ : "none" /* None */ }]);
+        result.push(["chat.byokUtilityModelDefault" /* BYOKUtilityModelDefault */, { value: value2 ? "mainAgent" : "none" }]);
       }
       return result;
     }
@@ -2615,35 +2508,6 @@ ChatResolverContribution = __decorateClass([
   __decorateParam(2, IInstantiationService)
 ], ChatResolverContribution);
 
-var CopilotTelemetryContribution = class extends Disposable {
-  constructor(telemetryService, chatEntitlementService) {
-    super();
-    this.telemetryService = telemetryService;
-    this.chatEntitlementService = chatEntitlementService;
-    this.updateCommonProperties();
-    this._register(this.chatEntitlementService.onDidChangeEntitlement(() => {
-      this.updateCommonProperties();
-    }));
-  }
-  static {
-    this.ID = "workbench.contrib.copilotTelemetry";
-  }
-  updateCommonProperties() {
-    const copilotTrackingId = this.chatEntitlementService.copilotTrackingId;
-    if (copilotTrackingId) {
-      this.telemetryService.setCommonProperty("common.copilotTrackingId", copilotTrackingId);
-    }
-    if (this.chatEntitlementService.isInternal) {
-      this.telemetryService.setCommonProperty("common.msftInternal", true);
-    }
-  }
-};
-
-CopilotTelemetryContribution = __decorateClass([
-  __decorateParam(0, ITelemetryService),
-  __decorateParam(1, IChatEntitlementService)
-], CopilotTelemetryContribution);
-
 var ChatDebugResolverContribution = class {
   static {
     this.ID = "workbench.contrib.chatDebugResolver";
@@ -2718,7 +2582,7 @@ var ChatAgentSettingContribution = class extends Disposable {
   }
   registerNewChatButtonIcon() {
     this.experimentService.getTreatment("chatNewButtonIcon").then((value2) => {
-      const supportedValues = ["copilot", "new-session", "comment"];
+      const supportedValues = ["new-session", "comment"];
       if (typeof value2 === "string" && supportedValues.includes(value2)) {
         this.newChatButtonExperimentIcon.set(value2);
       } else {
@@ -2989,8 +2853,6 @@ Registry.as(EditorExtensions.EditorFactory).registerEditorSerializer(ChatEditorI
 
 Registry.as(EditorExtensions.EditorFactory).registerEditorSerializer(ChatDebugEditorInput.ID, ChatDebugEditorInputSerializer);
 
-registerWorkbenchContribution2(CopilotTelemetryContribution.ID, CopilotTelemetryContribution, WorkbenchPhase.BlockRestore);
-
 registerWorkbenchContribution2(ChatSpeechToTextInitContribution.ID, ChatSpeechToTextInitContribution, WorkbenchPhase.BlockRestore);
 
 registerWorkbenchContribution2(CustomizationMigrationHintContribution.ID, CustomizationMigrationHintContribution, WorkbenchPhase.AfterRestored);
@@ -3033,19 +2895,7 @@ registerWorkbenchContribution2(ChatViewsWelcomeHandler.ID, ChatViewsWelcomeHandl
 
 registerWorkbenchContribution2(ChatGettingStartedContribution.ID, ChatGettingStartedContribution, WorkbenchPhase.Eventually);
 
-registerWorkbenchContribution2(ChatSetupContribution.ID, ChatSetupContribution, WorkbenchPhase.BlockRestore);
-
-registerWorkbenchContribution2(ChatQuotaNotificationContribution.ID, ChatQuotaNotificationContribution, WorkbenchPhase.AfterRestored);
-
-registerWorkbenchContribution2(ChatPromoNotificationContribution.ID, ChatPromoNotificationContribution, WorkbenchPhase.AfterRestored);
-
-registerWorkbenchContribution2(ChatExpNotificationContribution.ID, ChatExpNotificationContribution, WorkbenchPhase.AfterRestored);
-
 registerWorkbenchContribution2(HasByokModelsContribution.ID, HasByokModelsContribution, WorkbenchPhase.BlockRestore);
-
-registerWorkbenchContribution2(ChatTeardownContribution.ID, ChatTeardownContribution, WorkbenchPhase.AfterRestored);
-
-// AllDe deliberately omits the bundled Copilot status-bar icon and dashboard.
 
 registerWorkbenchContribution2(BuiltinToolsContribution.ID, BuiltinToolsContribution, WorkbenchPhase.Eventually);
 
@@ -3181,8 +3031,6 @@ agentPluginDiscoveryRegistry.register(new SyncDescriptor(MarketplaceAgentPluginD
 
 agentPluginDiscoveryRegistry.register(new SyncDescriptor(ExtensionAgentPluginDiscovery), 30 /* Extension */);
 
-agentPluginDiscoveryRegistry.register(new SyncDescriptor(CopilotCliAgentPluginDiscovery), 40 /* CopilotCli */);
-
 registerSingleton(IChatResponseResourceFileSystemProvider, ChatResponseResourceFileSystemProvider, 1 /* Delayed */);
 
 registerSingleton(IChatSpeechToTextService, ChatSpeechToTextService, 0 /* Eager */);
@@ -3216,8 +3064,6 @@ registerSingleton(IChatWidgetHistoryService, ChatWidgetHistoryService, 1 /* Dela
 registerSingleton(ILanguageModelsConfigurationService, LanguageModelsConfigurationService, 1 /* Delayed */);
 
 registerSingleton(ILanguageModelsService, LanguageModelsService, 1 /* Delayed */);
-
-registerSingleton(ILanguageModelStatsService, LanguageModelStatsService, 1 /* Delayed */);
 
 registerSingleton(IChatSlashCommandService, ChatSlashCommandService, 1 /* Delayed */);
 
@@ -3296,4 +3142,4 @@ registerSingleton(IAgentHostImportConversationStore, AgentHostImportConversation
 registerSingleton(ISessionSummaryHoverService, SessionSummaryHoverService, 1 /* Delayed */);
 
 ChatWidget.CONTRIBS.push(ChatDynamicVariableModel);
-export { isStringKeyedObject, migrateChatDefaultConfiguration, migrateAgentMergeMergePullRequest, getCustomModesWithUniqueNames, toolReferenceNameEnumValues, toolReferenceNameEnumDescriptions, jsonContributionRegistry2, configurationRegistry13, ChatResolverContribution, CopilotTelemetryContribution, ChatDebugResolverContribution, ChatAgentSettingContribution, ChatForegroundSessionCountContribution, ChatAgentActionsContribution, HookSchemaAssociationContribution, ToolReferenceNamesContribution, ChatSpeechToTextInitContribution, CustomizationMigrationHintContribution };
+export { isStringKeyedObject, migrateChatDefaultConfiguration, migrateAgentMergeMergePullRequest, getCustomModesWithUniqueNames, toolReferenceNameEnumValues, toolReferenceNameEnumDescriptions, jsonContributionRegistry2, configurationRegistry13, ChatResolverContribution, ChatDebugResolverContribution, ChatAgentSettingContribution, ChatForegroundSessionCountContribution, ChatAgentActionsContribution, HookSchemaAssociationContribution, ToolReferenceNamesContribution, ChatSpeechToTextInitContribution, CustomizationMigrationHintContribution };

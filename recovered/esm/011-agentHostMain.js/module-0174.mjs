@@ -3,7 +3,7 @@
 // Original module marker: src/vs/platform/agentHost/node/shared/agentBranchNameGenerator.ts
 import { createDecorator } from "./module-0044.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
-import { ICopilotApiService } from "./module-0168.mjs";
+import { ICopilotApiService } from "./disabled-agent-proxy.mjs";
 import { ILogService } from "./module-0084.mjs";
 
 
