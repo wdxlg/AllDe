@@ -339,14 +339,61 @@ function ocDropStaleToolResults(messages, uptoIndex, options = {}) {
   return { count: replaced.length, freed };
 }
 
-/**
- * d) Rolling step-based pruning of older large tool outputs (including bridge_batch / run_command / search_files / read_files).
- * Inspired by Antigravity / Claude Code context hygiene:
- * - Only touches tool messages older than the most recent `keepRecentTools`.
- * - Quantizes the boundary by `stepQuant` tool messages so the prompt prefix stays cache-stable across normal steps.
- * - Preserves head + tail + any on-disk spill path so key diagnostics and file pointers are never lost.
- * - Only applies when total freed tokens >= `minTokens`.
- */
+// Summaries describe past calls, never a new command. Do not copy code, command lines,
+// file contents, transport padding, or arbitrary nested values into a summary.
+const compactableCalls = new Set(["apply_patch", "write_files", "read_files", "search_files", "find_files", "list_directory", "run_command", "get_command_output", "get_diagnostics", "lsp", "bridge_batch"]);
+const protectedCalls = /(?:ask_user|askQuestions|approv|permission|confirm|input_required|^skill$|^edit_context$)/i;
+function mustKeepCall(c) {
+  const name = c?.function?.name;
+  if (!name || c.thought_signature || c.thoughtSignature || c.extra_content || protectedCalls.test(name)) return true;
+  if (name !== "bridge_batch") return false;
+  const batch = ocParseArgs(c.function.arguments)?.calls;
+  return !Array.isArray(batch) || !batch.length || batch.some(sub => protectedCalls.test(sub?.tool ?? sub?.name ?? ""));
+}
+function shortCall(call, estimate) {
+  const { name, arguments: raw } = call.function;
+  if (!compactableCalls.has(name) || typeof raw !== "string" || raw.length < 768) return call;
+  const args = ocParseArgs(raw);
+  if (!args || !Object.keys(args).length || args._alldeHistory) return call;
+  const note = { _alldeHistory: "Past call; payload omitted, not executable", chars: raw.length };
+  const paths = new Set();
+  const addPath = p => {
+    if (paths.size < 5 && typeof p === "string" && p && !/[\r\n]/.test(p)) paths.add(p.slice(-140));
+  };
+  const describe = (tool, a) => {
+    if (!a || typeof a !== "object") return;
+    addPath(a.path ?? a.cwd);
+    if (Array.isArray(a.files)) for (const file of a.files.slice(0, 5)) addPath(file?.path);
+    if (tool === "apply_patch" && typeof a.patch === "string") {
+      for (const match of a.patch.matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm)) {
+        addPath(match[1].trim());
+        if (paths.size >= 5) break;
+      }
+    }
+  };
+  if (name === "bridge_batch") {
+    if (!Array.isArray(args.calls) || !args.calls.length) return call;
+    note.tools = args.calls.slice(0, 20).map(c => String(c?.tool ?? c?.name ?? "").slice(0, 48));
+    for (const c of args.calls.slice(0, 20)) describe(c?.tool, ocParseArgs(c?.arguments ?? c?.args));
+  } else describe(name, args);
+  if (paths.size) note.paths = [...paths];
+  const text = JSON.stringify(note);
+  if (estimate(raw) - estimate(text) < 96) return call;
+  return { ...call, function: { ...call.function, arguments: text } };
+}
+
+function shortResult(raw, name, minChars, keepHead, keepTail) {
+  if (raw.length < minChars || [OC_COMPACTED_TOOL_PREFIX, OC_STALE_PREFIX, "[Old tool result cleared to save context:"].some(p => raw.startsWith(p))) return raw;
+  const head = raw.slice(0, keepHead).trimEnd();
+  const tail = raw.slice(-keepTail).trimStart();
+  if (head.length + tail.length + 120 >= raw.length) return raw;
+  const spill = raw.match(/\(Omitted\s+\d+\s+bytes\.\s+Full formatted result stored at:[^\n]+?\)(?=\s|$)/)?.[0];
+  const ref = spill && !head.includes(spill) && !tail.includes(spill) ? `\n${spill}` : "";
+  return `${OC_COMPACTED_TOOL_PREFIX} ${name} (${raw.length} chars)]\n${head}\n\n[… ${raw.length - head.length - tail.length} chars omitted …]\n\n${tail}${ref}`;
+}
+
+// Work on a disposable message view. Match locally, not by a global id map:
+// providers can reuse ids in later turns. A parallel group is either complete or untouched.
 function ocPruneOldToolOutputs(messages, options = {}) {
   if (!Array.isArray(messages) || messages.length < 4) return { count: 0, freed: 0 };
   const keepRecentTools = Math.max(1, Number.isInteger(options.keepRecentTools) ? options.keepRecentTools : 8);
@@ -357,46 +404,65 @@ function ocPruneOldToolOutputs(messages, options = {}) {
   const keepTailChars = Math.max(100, Number.isInteger(options.keepTailChars) ? options.keepTailChars : 350);
   const estimate = options.estimate ?? ((text) => Math.ceil(String(text).length / 4));
 
-  const toolIndexes = [];
-  for (let index = 1; index < messages.length; index += 1) {
-    if (messages[index]?.role === "tool") toolIndexes.push(index);
+  const indexes = [];
+  for (let i = 0; i < messages.length; i++) if (messages[i]?.role === "tool") indexes.push(i);
+  const cutoff = Math.floor((indexes.length - keepRecentTools) / stepQuant) * stepQuant;
+  if (cutoff <= 0) return { count: 0, freed: 0 };
+  const end = indexes[cutoff - 1];
+  const edits = [];
+  let freed = 0, count = 0;
+  for (let i = 0; i < end; i++) {
+    const owner = messages[i], calls = owner?.tool_calls;
+    if (owner?.role !== "assistant" || !Array.isArray(calls) || !calls.length || i + calls.length > end) continue;
+    if (owner.anthropic_thinking?.length || owner.thought_signature || owner.thoughtSignature) continue;
+    const results = new Map();
+    for (let j = i + 1; j <= i + calls.length; j++) {
+      const reply = messages[j];
+      if (reply?.role !== "tool" || !reply.tool_call_id || typeof reply.content !== "string" || !reply.content ||
+          /^(?:\(no result was recorded|PERMISSION_DENIED)|(?:^|\n)(?:status: (?:running|pending|awaiting_user)|waiting_for_input: true)/i.test(reply.content)) break;
+      results.set(reply.tool_call_id, j);
+    }
+    if (results.size !== calls.length || messages[i + calls.length + 1]?.role === "tool" || new Set(calls.map(c => c?.id)).size !== calls.length) continue;
+    if (calls.some(c => !results.has(c?.id) || mustKeepCall(c))) continue;
+    const nextCalls = calls.map(call => {
+      const index = results.get(call.id), reply = messages[index];
+      const next = options.compactArgs === false ? call : shortCall(call, estimate);
+      const text = shortResult(reply.content, call.function.name, minChars, keepHeadChars, keepTailChars);
+      const saving = estimate(reply.content) - estimate(text);
+      if (saving > 64) {
+        edits.push([index, { ...reply, content: text }]);
+        freed += saving;
+      }
+      if (next !== call) freed += estimate(call.function.arguments) - estimate(next.function.arguments);
+      if (next !== call || saving > 64) count++;
+      return next;
+    });
+    if (nextCalls.some((call, j) => call !== calls[j])) edits.push([i, { ...owner, tool_calls: nextCalls }]);
+    i += calls.length;
   }
-  const rawCut = toolIndexes.length - keepRecentTools;
-  if (rawCut < stepQuant) return { count: 0, freed: 0 };
-  const cutCount = Math.floor(rawCut / stepQuant) * stepQuant;
-  if (cutCount <= 0) return { count: 0, freed: 0 };
+  if (!count || freed < minTokens) return { count: 0, freed: 0 };
+  for (const [index, value] of edits) messages[index] = value;
+  return { count, freed };
+}
 
-  const calls = ocToolCallIndex(messages);
-  const spillRefRe = /\(Omitted\s+\d+\s+bytes\.\s+Full formatted result stored at:[^\n)]+\)/;
-  const candidates = [];
-  let freed = 0;
-
-  for (let ti = 0; ti < cutCount; ti += 1) {
-    const idx = toolIndexes[ti];
-    const message = messages[idx];
-    if (!message || typeof message.content !== "string") continue;
-    const raw = message.content;
-    if (raw.length < minChars) continue;
-    if (raw.startsWith(OC_COMPACTED_TOOL_PREFIX) || raw.startsWith(OC_STALE_PREFIX) || raw.startsWith("[Old tool result cleared to save context:")) continue;
-
-    const call = calls.get(message.tool_call_id);
-    const toolName = String(call?.name ?? "tool");
-    const spillMatch = spillRefRe.exec(raw);
-    const spillHint = spillMatch ? `\n${spillMatch[0]}` : "";
-    const head = raw.slice(0, keepHeadChars).trimEnd();
-    const tail = raw.length > keepHeadChars + keepTailChars + 120 ? raw.slice(raw.length - keepTailChars).trimStart() : "";
-    const next = tail
-      ? `${OC_COMPACTED_TOOL_PREFIX} ${toolName} (${raw.length} chars)]\n${head}\n\n[… ${raw.length - head.length - tail.length} chars omitted …]\n\n${tail}${spillHint}`
-      : `${OC_COMPACTED_TOOL_PREFIX} ${toolName} (${raw.length} chars)]\n${head}${spillHint}`;
-    const saved = Math.max(0, estimate(raw) - estimate(next));
-    if (saved <= 64) continue;
-    freed += saved;
-    candidates.push({ message, next });
+// Rolling pruning must not overwrite the executor's arguments, persisted replay,
+// transcript, or interruption checkpoint. Explicit context edits supersede this view.
+export function createToolPromptView() {
+  const edits = new WeakMap();
+  const project = message => {
+    const edit = edits.get(message);
+    return edit && edit.content === message.content && edit.calls === message.tool_calls ? edit.value : message;
+  };
+  function prune(messages, options) {
+    const view = messages.map(project);
+    const result = ocPruneOldToolOutputs(view, options);
+    if (result.count) for (let i = 0; i < view.length; i++) {
+      const original = messages[i];
+      if (view[i] !== project(original)) edits.set(original, { content: original.content, calls: original.tool_calls, value: view[i] });
+    }
+    return result;
   }
-
-  if (!candidates.length || freed < minTokens) return { count: 0, freed: 0 };
-  for (const { message, next } of candidates) message.content = next;
-  return { count: candidates.length, freed };
+  return { project, prune };
 }
 
 /** c) optional digest: the prompt that asks the model for a short digest of an oversized tool output. */
