@@ -691,8 +691,12 @@ function fakeExtHost(port) {
 				if (hit(editor, t)) { hidden.editors.add(t); return true; }
 				return false;
 			},
-			// [command id, ...args] to run instead of this command, or undefined
-			redirect(id) {
+			// false stops a desktop-only action; preserve callers targeting the model manager.
+			redirect(id, args) {
+				if (hit(cmd, id)) {
+					if (id === 'aiCustomization.openManagementEditor' && args?.[0] === 'models') { return ['allde.manageProviders']; }
+					if (/^(?:aiCustomization\.openManagementEditor|allde\.(?:mcp\.|bridgePage\.|bridge\.|pageToggle\.mcp$)|workbench\.action\.chat\.openAllDeBridgeSession$)/i.test(id)) { return false; }
+				}
 				const r = typeof id === 'string' && redirects[id.toLowerCase()];
 				if (!Array.isArray(r)) { return undefined; }
 				hidden.redirects.add(id);

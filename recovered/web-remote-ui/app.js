@@ -51,7 +51,7 @@ window.OC_MP_EXTERNAL_CSS = true;
     "ide.commands": ["#command-center-host", "#page-toggles"],
     "ide.settings": ["#manage"],
     "webviews": [],
-    "bridge": ['#aux-tabs [data-aux="bridge"]', "#bridge-page", "#task-shelf-host", "#sb-ai-item"],
+    "bridge": ["#task-shelf-host", "#sb-ai-item"],
     "desktop.view": ['#page-toggles [data-page-item="desktop"]'],
     "desktop.control": [],
     // hark-webacl-ui4
@@ -69,7 +69,6 @@ window.OC_MP_EXTERNAL_CSS = true;
     "ide.run": ["启动调试", "以非调试模式运行", "停止调试", "重启调试", "单步跳过", "单步调试", "单步跳出", "切换断点", "删除所有断点", "打开配置", "运行和调试", "调试控制台", "输出", "运行任务...", "运行生成任务...", "运行测试任务..."],
     "ide.commands": ["命令面板...", "显示所有命令", "在电脑上打开文件夹...", "在电脑上新建窗口"],
     "ide.settings": ["首选项: 设置", "首选项: 键盘快捷方式", "键盘快捷方式", "设置", "主题", "工具", "指令", "Skill", "插件", "模型提供商"],
-    "bridge": ["Bridge"]
   };
   const PERM_OF_LABEL = new Map();
   for (const [k, labels] of Object.entries(PERM_MENU)) for (const l of labels) PERM_OF_LABEL.set(l, k);
@@ -3366,32 +3365,10 @@ window.OC_MP_EXTERNAL_CSS = true;
   }
   function updateModelStatus() { const m = selectedModelEntry(), name = m ? m.name || m.id : ""; $("model-label").textContent = name || (sessionModelName() || "自动"); $("model-label").parentElement.title = "选择模型（" + (name || "本对话模型或默认模型") + "）"; $("sb-model").innerHTML = ICO.chat; $("sb-model").appendChild(el("span", "", name || "默认模型")); }
   function showAux(which) {
+    if (which === "bridge") which = "chat";
     S.aux = which; store.set("aux", which);
-    if (DOCK.shown) dockActivate(which, dockMovedAway(which)); else { $("bridge-page").classList.toggle("hidden", which !== "bridge"); $("chat-view").classList.toggle("hidden", which !== "chat"); }
-    if (which === "bridge") renderBridgePage();
+    if (DOCK.shown) dockActivate(which, dockMovedAway(which)); else $("chat-view").classList.toggle("hidden", which !== "chat");
     if (which === "chat") onChatShown();
-  }
-  // Bridge 视图（辅助侧边栏第二个图标）：和电脑上同一套 .allde-bridge-session-view 结构 —— 工具活动时间线 + 底部连接状态 / 统计
-  function renderBridgePage() {
-    const host = $("bridge-page"); host.textContent = "";
-    const d = WB.data || {}, b = d.bridge || {}, running = b.state === "running";
-    const root = el("div", "allde-bridge-mode oc-bridge-page"); const main = el("div", "oc-bridge-page-main");
-    const view = el("div", "allde-bridge-session-view oc-p39 " + (running ? "oc-p41-running" : "oc-p41-stopped"));
-    const scroll = el("div", "allde-bridge-session-scroll"), tl = el("div", "allde-bridge-session-timeline oc-conv-list-page");
-    const empty = el("div", "allde-bridge-session-empty"); empty.appendChild(el("span", "codicon codicon-radio-tower")); empty.appendChild(el("strong", "", "暂无工具活动")); empty.appendChild(el("span", "", "收到工具活动后将在这里显示。"));
-    tl.appendChild(empty); scroll.appendChild(tl); view.appendChild(scroll);
-    const foot = el("div", "allde-bridge-session-footer");
-    const row = el("div", "allde-bridge-session-connection-row"), hdr = el("div", "allde-bridge-session-connection-header"), info = el("div", "allde-bridge-session-connection-info"), hd = el("div", "allde-bridge-session-connection-heading");
-    const stateText = running ? "Bridge 运行中" : b.state === "starting" ? "Bridge 正在启动" : "Bridge 未运行";
-    hd.appendChild(el("span", "allde-bridge-session-dot state-" + (running ? "running" : b.state === "starting" ? "starting" : "stopped"))); hd.appendChild(el("strong", "", stateText));
-    info.appendChild(hd); info.appendChild(el("span", "allde-bridge-session-connection-description", running ? (b.activeRequests || 0) + " 个活动请求 · " + (b.toolCount || 0) + " 个工具" : stateText));
-    hdr.appendChild(info); row.appendChild(hdr); foot.appendChild(row);
-    const det = el("div", "allde-bridge-session-footer-details"), stats = el("div", "allde-bridge-session-stats"), st = b.stats || {};
-    const calls = Number(st.toolCalls ?? st.total ?? st.calls ?? 0) || 0, okRate = st.successRate !== undefined && st.successRate !== null ? Math.round(Number(st.successRate) || 0) : 100, avg = Math.round(Number(st.averageDurationMs ?? st.averageMs ?? 0) || 0);
-    const line = el("div", "oc-stats-line"); line.appendChild(el("span", "", calls + " 次调用 · 成功率 " + okRate + "% · 平均 " + avg + " ms")); stats.appendChild(line); det.appendChild(stats);
-    det.appendChild(el("div", "allde-bridge-session-meta", "Streamable HTTP · 启动 / 停止 Bridge 只在电脑上操作（网页端经 Bridge 连接）"));
-    foot.appendChild(det); view.appendChild(foot);
-    main.appendChild(view); root.appendChild(main); host.appendChild(root);
   }
   function initChat() {
     $("composer").addEventListener("submit", (e) => { e.preventDefault(); send(); });
@@ -3472,7 +3449,6 @@ window.OC_MP_EXTERNAL_CSS = true;
         if (first || !WB.deskApplied) applyDesktopTabs(d.editors || []); else syncDeskTabs(d.editors || []);
         syncPageToggles();
         if (PANEL.which === "problems") renderProblems();
-        if (S.aux === "bridge") renderBridgePage();
         const at = activeTab(); if (at && at.kind === "desk") renderDeskTab(at);
       }
     } catch (e) { if (e.network) LINK.ok = false; }
@@ -3545,11 +3521,10 @@ window.OC_MP_EXTERNAL_CSS = true;
     if (activeId) activateTab(activeId); else if (!S.active && S.tabs.length) activateTab(S.tabs[0].id); else renderTabs();
     void before;
   }
-  // 「电脑上的页面」标签：Bridge（MCP）页显示真实的 Bridge 状态；其它 webview / 自定义编辑器只能在电脑上显示内容
+  // 这里只镜像允许在网页打开的编辑器和扩展页面。
   function renderDeskTab(t) {
     if (!t.el) return; const host = t.el;
     const e = t.desk || {};
-    // webui-live-fix r4：Bridge（MCP）页 —— 完整页面，按钮走扩展命令；只在数据变化时重画
     // webui-live-fix r4：扩展的 webview 页面 —— iframe 显示同一份页面
     if (e.kind === "webview" && /^mainThreadWebview-/.test(String(e.viewType || ""))) {
       if (t.wv && t.wv.alive) { wvLoop(t.wv); return; }
@@ -3654,111 +3629,6 @@ window.OC_MP_EXTERNAL_CSS = true;
     return box;
   }
 
-  // ---------- webui-live-fix r4：Bridge（MCP）页 —— 和电脑上 Bridge 编辑器同一组扩展命令 ----------
-  const BRIDGE = { data: null, busy: false, at: 0 };
-  const TUNNELS = [
-    { id: "cloudflare", title: "Cloudflare Quick Tunnel（无需账号或域名）", tag: "默认 · 零配置", desc: "每次重启 Bridge 都会生成新地址，适合优先考虑配置简单、不要求永久地址的场景。" },
-    { id: "cloudflare-named", title: "Cloudflare Named Tunnel", tag: "固定地址", desc: "使用自己的 Cloudflare 域名和 Tunnel Token，地址固定。主机名和 Token 只在电脑上配置。" },
-    { id: "ngrok", title: "ngrok 开发域名", tag: "固定地址", desc: "使用 ngrok 账号的固定开发域名。域名只在电脑上配置。" },
-    { id: "tailscale", title: "Tailscale Funnel", tag: "固定地址", desc: "经 Tailscale Funnel 暴露，需要电脑上已登录 Tailscale。" }
-  ];
-  async function bridgeAction(action, arg, okText) {
-    if (BRIDGE.busy) return null; BRIDGE.busy = true; renderBridgeEditors();
-    try { const r = await api("bridge/action", { method: "POST", body: { action, arg } }); if (okText) status(okText); await loadBridge(true); return r; }
-    catch (x) { toast(x.message, true); return null; }
-    finally { BRIDGE.busy = false; renderBridgeEditors(); }
-  }
-  async function loadBridge(force) {
-    if (!force && BRIDGE.data && Date.now() - BRIDGE.at < 4000) return;
-    try { const d = await api("bridge"); const sig = JSON.stringify(d); BRIDGE.at = Date.now(); if (sig === BRIDGE.sig) return; BRIDGE.sig = sig; BRIDGE.data = d; renderBridgeEditors(); } catch (x) { if (!BRIDGE.data) { BRIDGE.data = { error: x.message }; renderBridgeEditors(); } }
-  }
-  function renderBridgeEditors() { for (const t of S.tabs) if (t.kind === "desk" && t.el && t.el.querySelector(".oc-wr-bridge-mcp")) { const sc = t.el.scrollTop; t.el.textContent = ""; t.el.appendChild(bridgePage()); t.el.scrollTop = sc; } }
-  function bridgeBtn(icon, label, onclick, cls) { const b = el("a", "monaco-button monaco-text-button oc-wr-bridge-btn" + (cls ? " " + cls : "")); b.setAttribute("role", "button"); b.tabIndex = 0; if (icon) b.appendChild(el("span", "codicon codicon-" + icon)); b.appendChild(el("span", "", label)); if (BRIDGE.busy && onclick) b.classList.add("disabled"); if (onclick) b.onclick = () => { if (!b.classList.contains("disabled")) onclick(); }; else b.classList.add("disabled"); return b; }
-  function bridgePage() {
-    const d = BRIDGE.data || {}, wb = (WB.data && WB.data.bridge) || {}, state = String(d.state || wb.state || "stopped"), running = state === "running";
-    const page = el("div", "oc-wr-bridge-mcp oc-wr-bridge-editor");
-    if (!BRIDGE.data) { page.appendChild(el("div", "oc-wr-empty", "正在读取 Bridge 状态…")); loadBridge(true); return page; }
-    const card = el("div", "oc-wr-bridge-card");
-    const top = el("div", "oc-wr-bridge-card-top"); top.appendChild(el("h2", "", "AllDe Bridge"));
-    const acts = el("div", "oc-wr-bridge-top-actions");
-    acts.appendChild(bridgeBtn("empty-window", "新建窗口", () => bridgeAction("newWindow", null, "已在电脑上打开新窗口")));
-    acts.appendChild(bridgeBtn("folder-opened", "打开文件夹", () => bridgeAction("openFolder", null, "已在电脑上弹出「打开文件夹」")));
-    const pill = el("span", "oc-wr-bridge-state " + (running ? "running" : "stopped")); pill.appendChild(el("i")); pill.appendChild(el("span", "", running ? "运行中" : state === "starting" ? "正在启动" : state === "error" ? "出错" : "已停止")); acts.appendChild(pill);
-    top.appendChild(acts); card.appendChild(top);
-    card.appendChild(el("p", "oc-wr-muted", "将当前工作区工具连接到 ChatGPT 或其他远程 MCP 客户端。"));
-    card.appendChild(el("p", "oc-wr-muted", running ? "远程端点已开启 · " + (d.activeRequests || 0) + " 个活动请求" + (d.toolCount ? " · " + d.toolCount + " 个工具" : "") : "启动 Bridge 后自动生成 MCP 地址。"));
-    const sep = () => card.appendChild(el("div", "oc-wr-bridge-sep"));
-    sep();
-    card.appendChild(el("h3", "oc-wr-bridge-label", "MCP 地址"));
-    const row = el("div", "oc-wr-bridge-url-row");
-    const inp = el("input", "monaco-inputbox oc-wr-bridge-url"); inp.readOnly = true; inp.type = "password"; inp.value = d.hasPublicUrl ? "••••••••••••••••••••••••" : ""; inp.placeholder = running ? "正在生成地址…" : "Bridge 未运行"; row.appendChild(inp);
-    const reveal = el("a", "codicon codicon-eye-closed oc-wr-bridge-eye"); reveal.title = "显示 / 隐藏"; reveal.setAttribute("role", "button");
-    reveal.onclick = async () => { if (inp.type === "password") { const r = await bridgeAction("copyMcpUrl"); if (r && r.url) { inp.type = "text"; inp.value = r.url; reveal.className = "codicon codicon-eye oc-wr-bridge-eye"; } } else { inp.type = "password"; inp.value = "••••••••••••••••••••••••"; reveal.className = "codicon codicon-eye-closed oc-wr-bridge-eye"; } };
-    row.appendChild(reveal);
-    row.appendChild(bridgeBtn("", "复制", d.hasPublicUrl ? async () => { const r = await bridgeAction("copyMcpUrl"); if (r && r.url) copyText(r.url); } : null));
-    card.appendChild(row);
-    if (running && d.hasPublicUrl) { const n = el("div", "oc-wr-bridge-note warn"); n.appendChild(el("span", "", (d.tunnelProvider === "cloudflare" || !d.tunnelProvider ? "临时 MCP 地址：每次 Bridge 重启后，请在 ChatGPT 中替换 MCP 地址。" : "固定 MCP 地址。"))); card.appendChild(n); }
-    if (d.lastError) card.appendChild(el("p", "oc-wr-bridge-err", typeof d.lastError === "string" ? d.lastError : (d.lastError.message || JSON.stringify(d.lastError))));
-    const btns = el("div", "oc-wr-bridge-btns");
-    const stop = bridgeBtn("debug-stop", running ? "停止 Bridge" : "启动 Bridge", null, "primary"); stop.title = "网页端本身经 Bridge 连接：启动 / 停止只能在电脑上操作（停止会断开网页端）。"; btns.appendChild(stop);
-    btns.appendChild(bridgeBtn("pulse", "检查连接", () => bridgeAction("checkHealth", null, "已检查 Bridge 连接")));
-    btns.appendChild(el("span", "oc-wr-flex"));
-    btns.appendChild(bridgeBtn("trash", "清理进程", () => { if (confirm("清理残留的隧道进程？（不会停止当前 Bridge）")) bridgeAction("cleanupProcesses", null, "已清理残留进程"); }));
-    card.appendChild(btns);
-    sep();
-    const warn = el("div", "oc-wr-bridge-warn"); warn.appendChild(el("span", "codicon codicon-warning")); warn.appendChild(el("span", "", "Bridge 可以编辑文件并运行终端命令。请勿公开 MCP 地址。")); card.appendChild(warn);
-    page.appendChild(card);
-    // 连接设置
-    const c2 = el("div", "oc-wr-bridge-card");
-    const t2 = el("div", "oc-wr-bridge-card-top"); t2.appendChild(el("h3", "", "连接设置"));
-    const prov = String(d.tunnelProvider || "cloudflare"); const cur = TUNNELS.find((x) => x.id === prov);
-    t2.appendChild(el("span", "oc-wr-muted", (cur ? cur.title.replace(/（.*$/, "") : prov) + (d.hasPublicUrl ? " 已就绪" : running ? " 正在连接" : ""))); c2.appendChild(t2);
-    c2.appendChild(el("h4", "oc-wr-bridge-label", "隧道模式"));
-    const known = TUNNELS.some((x) => x.id === prov) ? TUNNELS : TUNNELS.concat([{ id: prov, title: prov, tag: "当前", desc: "" }]);
-    for (const tn of known) {
-      const it = el("div", "oc-wr-bridge-tunnel" + (tn.id === prov ? " selected" : ""));
-      const head = el("label", "oc-wr-bridge-tunnel-head");
-      const rb = el("input"); rb.type = "radio"; rb.name = "oc-wr-tunnel"; rb.checked = tn.id === prov; rb.disabled = BRIDGE.busy;
-      rb.onchange = () => { if (tn.id !== prov && confirm("切换隧道模式为「" + tn.title + "」？已开的隧道都保持不动，新模式的隧道没开时需要再点开启。")) bridgeAction("setTunnelProvider", tn.id, "已切换隧道模式"); else renderBridgeEditors(); };
-      head.appendChild(rb); head.appendChild(el("span", "oc-wr-bridge-tunnel-title", tn.title)); head.appendChild(el("span", "oc-wr-bridge-tag", tn.tag)); it.appendChild(head);
-      if (tn.id === prov && tn.desc) { it.appendChild(el("p", "oc-wr-muted", tn.desc)); const a = el("div", "oc-wr-bridge-btns"); a.appendChild(bridgeBtn("check", "检查隧道", () => bridgeAction("checkTunnel", null, "已检查隧道"))); it.appendChild(a); }
-      c2.appendChild(it);
-    }
-    page.appendChild(c2);
-    // 工作区范围 + 统计
-    const c3 = el("div", "oc-wr-bridge-card");
-    const t3 = el("div", "oc-wr-bridge-card-top"); t3.appendChild(el("h3", "", "工作区与统计")); c3.appendChild(t3);
-    const scopeRow = el("div", "oc-wr-bridge-btns");
-    scopeRow.appendChild(el("span", "oc-wr-muted", d.folderOpen ? (d.workspaceScope === "workspace" ? "MCP：项目模式（" + (d.workspaceName || "") + "）—— 工具限于工作区目录" : "MCP：临时模式（整机设备）") : "未打开工作区：Bridge 固定使用临时 MCP 模式（整机设备）"));
-    scopeRow.appendChild(el("span", "oc-wr-flex"));
-    if (d.folderOpen) scopeRow.appendChild(bridgeBtn("arrow-swap", "切换模式", () => bridgeAction("toggleWorkspaceScope", null, "已切换 MCP 模式")));
-    scopeRow.appendChild(bridgeBtn("output", "查看日志", () => bridgeAction("showLog", null, "已在电脑上打开 AllDe 日志")));
-    c3.appendChild(scopeRow);
-    const stv = d.stats || wb.stats || {};
-    c3.appendChild(el("p", "oc-wr-muted", "任务 " + (d.taskCount ?? (WB.data && WB.data.tasks || []).length) + " 个 · " + (stv.toolCalls ?? stv.total ?? 0) + " 次调用" + (stv.successRate != null ? " · 成功率 " + stv.successRate + "%" : "") + (stv.averageDurationMs != null ? " · 平均 " + stv.averageDurationMs + " ms" : "") + " · 已连接客户端 " + (d.connected || 0)));
-    page.appendChild(c3);
-    return page;
-  }
-  function bridgeCard() {
-    const d = WB.data || {}, b = d.bridge || {}, running = b.state === "running";
-    const wrap = el("div", "oc-wr-bridge-editor");
-    const card = el("div", "oc-wr-bridge-card");
-    const top = el("div", "oc-wr-bridge-card-top"); top.appendChild(el("h2", "", "AllDe Bridge"));
-    const pill = el("span", "oc-wr-bridge-state " + (running ? "running" : "stopped")); pill.appendChild(el("i")); pill.appendChild(el("span", "", running ? "运行中" : b.state === "starting" ? "正在启动" : "已停止")); top.appendChild(pill);
-    card.appendChild(top);
-    card.appendChild(el("p", "oc-wr-muted", "将当前工作区工具连接到 ChatGPT 或其他远程 MCP 客户端。"));
-    card.appendChild(el("p", "oc-wr-muted", running ? "远程端点已开启 · " + (b.activeRequests || 0) + " 个活动请求 · " + (b.toolCount || 0) + " 个工具" : "启动 Bridge 后自动生成 " + (b.tunnelProvider === "cloudflare" || !b.tunnelProvider ? "Cloudflare 临时" : b.tunnelProvider) + " MCP 地址。"));
-    if (b.lastError) card.appendChild(el("p", "oc-wr-bridge-err", b.lastError));
-    const note = el("div", "oc-wr-bridge-note"); note.appendChild(el("span", "codicon codicon-info")); note.appendChild(el("span", "", "MCP 地址、隧道设置和启动 / 停止 Bridge 只在电脑上操作：网页端本身经 Bridge 连接，停止会断开网页端。"));
-    card.appendChild(note);
-    const warn = el("div", "oc-wr-bridge-warn"); warn.appendChild(el("span", "codicon codicon-warning")); warn.appendChild(el("span", "", "Bridge 可以编辑文件并运行终端命令。请勿公开 MCP 地址。")); card.appendChild(warn);
-    wrap.appendChild(card);
-    const c2 = el("div", "oc-wr-bridge-card"); const t2 = el("div", "oc-wr-bridge-card-top"); t2.appendChild(el("h3", "", "连接设置"));
-    t2.appendChild(el("span", "oc-wr-muted", (b.tunnelProvider ? b.tunnelProvider : "cloudflare") + (b.hasPublicUrl ? " · 已就绪" : ""))); c2.appendChild(t2);
-    const tasks = (d.tasks || []).length; c2.appendChild(el("p", "oc-wr-muted", "任务 " + tasks + " 个 · " + ((b.stats && (b.stats.toolCalls ?? b.stats.total ?? b.stats.calls)) || 0) + " 次调用 · " + "工作区：" + (d.workspaceName || (d.chatWorkspace && d.chatWorkspace.name) || "—")));
-    wrap.appendChild(c2);
-    return wrap;
-  }
   // ---------- 任务面板（和电脑上 Bridge / 聊天视图顶部同一套 DOM：.allde-bridge-task-shelf.oc-p39.oc-p44-seg-mode） ----------
   const TASK_STATE = { running: "进行中", completed: "已完成", blocked: "已阻塞", cancelled: "已取消", awaiting_sync: "已停滞", interrupted: "已中断", waiting_plan: "规划中", awaiting_user: "等待用户确认" };
   function syncTaskToggle() { const a = $("toggle-tasks"); if (!a) return; const on = !$("task-shelf-host").classList.contains("hidden"); a.classList.toggle("checked", on); a.title = on ? "隐藏任务面板" : "显示任务面板"; a.setAttribute("aria-pressed", on ? "true" : "false"); }
@@ -4087,7 +3957,6 @@ window.OC_MP_EXTERNAL_CSS = true;
     const permPill = el("span", "oc-desk-pill", "");
     gLeft.append(dot, stText, metaText, permPill);
 
-    const gRight = el("div", "oc-desk-bar-group");
     const monSel = el("select", "oc-desk-select"); monSel.title = "选择显示器";
     monSel.append(new Option("主屏", "primary"), new Option("全部屏幕", "all"));
     monSel.value = st.monitor;
@@ -4112,7 +3981,7 @@ window.OC_MP_EXTERNAL_CSS = true;
     };
     const pauseBtn = mkBtn("debug-pause", "暂停", "暂停 / 继续刷新", () => {
       st.paused = !st.paused;
-      pauseBtn.innerHTML = CI(st.paused ? "play" : "debug-pause") + "<span>" + (st.paused ? "继续" : "暂停") + "</span>";
+      controls.syncView();
       if (!st.paused) pullFrame(true); else { dot.className = "oc-desk-dot paused"; stText.textContent = "已暂停"; }
     });
     const refreshBtn = mkBtn("refresh", "", "立即刷新画面", () => pullFrame(true));
@@ -4120,7 +3989,7 @@ window.OC_MP_EXTERNAL_CSS = true;
       st.fit = st.fit === "actual" ? "fit" : "actual";
       store.set("desk.fit", st.fit);
       stage.classList.toggle("fit-actual", st.fit === "actual");
-      fitBtn.innerHTML = CI(st.fit === "actual" ? "screen-normal" : "screen-full") + "<span>" + (st.fit === "actual" ? "原始" : "适应") + "</span>";
+      controls.syncView();
     });
     const shotBtn = mkBtn("device-camera", "", "保存当前画面截图", () => {
       if (!st.blobUrl) return;
@@ -4141,8 +4010,6 @@ window.OC_MP_EXTERNAL_CSS = true;
       syncCtlUI();
       if (st.kbdOn) stage.focus();
     });
-    gRight.append(monSel, fpsSel, qualSel, pauseBtn, refreshBtn, fitBtn, shotBtn, fullBtn, ctlBtn, kbdBtn);
-    bar.append(gLeft, el("div", "oc-desk-bar-spacer"), gRight);
 
     // 快捷按键与触控辅助栏（仅拥有控制权限时显示）
     const keysBar = el("div", "oc-desk-keys-bar");
@@ -4195,7 +4062,7 @@ window.OC_MP_EXTERNAL_CSS = true;
     const aiInput = el("input", "oc-desk-input"); aiInput.type = "text"; aiInput.placeholder = "让 AI 帮你操控电脑，例如：打开浏览器查一下天气 / 点一下确定…"; aiInput.autocomplete = "off";
     const aiModeBtn = mkBtn("comment-discussion", "当前对话", "切换：在当前对话或新建对话里让 AI 操控", () => {
       st.aiNewChat = !st.aiNewChat;
-      aiModeBtn.innerHTML = CI(st.aiNewChat ? "add" : "comment-discussion") + "<span>" + (st.aiNewChat ? "新对话" : "当前对话") + "</span>";
+      controls.syncView();
       aiModeBtn.classList.toggle("on", st.aiNewChat);
     });
     const aiSendBtn = mkBtn("sparkle", "叫 AI 操控", "发送给 AI 操控电脑", () => submitAi());
@@ -4210,21 +4077,16 @@ window.OC_MP_EXTERNAL_CSS = true;
     const roNote = el("div", "oc-desk-ro-note hidden");
     roNote.innerHTML = CI("lock") + "<span>当前账号只能查看。可在电脑端「网页端 → 访问账号与权限」中开启「控制电脑」。</span>";
 
-    root.append(bar, keysBar, stage, dock, roNote);
+    const controls = window.AllDeDesktopControls({
+      root, state: st, bar, info: gLeft, dot, stText, metaText, pill: permPill, stage, ro: roNote,
+      monSel, fpsSel, quality: qualSel, pauseBtn, refreshBtn, fitBtn, shotBtn, fullBtn,
+      ctlBtn, kbdBtn, keysBar, modes: modeChips, dock, typeRow, typeInput, typeSend, typeEnter,
+      aiRow, aiInput, aiSend: aiSendBtn, aiModeBtn, aiChatBtn
+    });
     t.el.appendChild(root);
 
     function syncCtlUI() {
-      const canCtl = permHas("desktop.control");
-      permPill.textContent = canCtl ? "可查看 · 可操控" : "仅查看";
-      permPill.classList.toggle("can-ctl", canCtl);
-      ctlBtn.classList.toggle("hidden", !canCtl);
-      kbdBtn.classList.toggle("hidden", !canCtl);
-      keysBar.classList.toggle("hidden", !canCtl || !st.directOn);
-      dock.classList.toggle("hidden", !canCtl);
-      roNote.classList.toggle("hidden", canCtl);
-      ctlBtn.classList.toggle("on", canCtl && st.directOn);
-      kbdBtn.classList.toggle("on", canCtl && st.directOn && st.kbdOn);
-      stage.classList.toggle("ctl-on", canCtl && st.directOn);
+      controls.syncControl(permHas("desktop.view") && permHas("desktop.control"));
     }
     syncCtlUI();
     t.onPermsChanged = () => syncCtlUI();
@@ -4328,6 +4190,7 @@ window.OC_MP_EXTERNAL_CSS = true;
       sendInput({ action: "click", x: pt.x, y: pt.y, button: btn, clicks, modifiers: mods });
       if (st.tapMode !== "left" && e.pointerType === "touch") {
         st.tapMode = "left"; for (const x of modeChips) x.btn.classList.toggle("on", x.m === "left");
+        controls.syncMode();
       }
     });
     img.addEventListener("pointercancel", () => { dragStart = null; });
@@ -4486,6 +4349,7 @@ window.OC_MP_EXTERNAL_CSS = true;
     visibility.observe(t.el);
     t.onClose = () => {
       st.disposed = true;
+      controls.dispose();
       visibility.disconnect();
       document.removeEventListener("visibilitychange", syncFrames);
       stopFrames();
@@ -5263,7 +5127,7 @@ window.OC_MP_EXTERNAL_CSS = true;
       { label: "查看(V)", items: [
         { label: "命令面板...", key: K("Ctrl+Shift+P"), run: commandPalette }, sep,
         { label: "资源管理器", key: K("Ctrl+Shift+E"), run: () => activityClick("explorer") }, { label: "搜索", key: K("Ctrl+Shift+F"), run: () => activityClick("search") }, { label: "源代码管理", key: K("Ctrl+Shift+G"), run: () => activityClick("git") }, { label: "运行和调试", key: K("Ctrl+Shift+D"), run: () => activityClick("run") }, sep,
-        { label: "聊天", key: K("Ctrl+Alt+I"), run: () => { toggleChat(true); showAux("chat"); } }, { label: "Bridge", run: () => { toggleChat(true); showAux("bridge"); } }, sep,
+        { label: "聊天", key: K("Ctrl+Alt+I"), run: () => { toggleChat(true); showAux("chat"); } }, sep,
         { label: "问题", key: K("Ctrl+Shift+M"), run: () => { togglePanel(true); showPanel("problems"); } }, { label: "输出", key: K("Ctrl+Shift+U"), run: () => { togglePanel(true); showPanel("output"); } }, { label: "调试控制台", key: K("Ctrl+Shift+Y"), run: () => { showPanel("debug"); togglePanel(true); } }, { label: "终端", key: K("Ctrl+`"), run: () => { togglePanel(true); showPanel("terminal"); ensureTerminal(); } }, sep,
         { close: true, label: "主侧边栏", key: K("Ctrl+B"), checked: !$("workbench").classList.contains("no-sidebar"), run: () => toggleSidebar() }, { close: true, label: "辅助侧边栏", key: K("Ctrl+Alt+B"), checked: !$("workbench").classList.contains("no-chat"), run: () => toggleChat() }, { close: true, label: "面板", key: K("Ctrl+J"), checked: !$("center").classList.contains("no-panel"), run: () => togglePanel() },
         { label: "重置布局（尺寸、标签顺序和停靠位置）", run: resetLayout }, { label: "按电脑上的布局排列窗口", run: () => dockFollowDesk() }, sep,
@@ -5459,7 +5323,6 @@ window.OC_MP_EXTERNAL_CSS = true;
     terminal: { home: "panel", el: "panel-terminal", title: "终端", icon: "terminal", desk: "terminal", show: () => { showPanel("terminal"); ensureTerminal(); } },
     ports: { home: "panel", el: "panel-ports", title: "端口", icon: "plug", desk: "~remote.forwardedPortsContainer", show: () => showPanel("ports") },
     chat: { home: "aux", el: "chat-view", title: "聊天", icon: "chat-view-icon", desk: "workbench.panel.chat", show: () => showAux("chat") },
-    bridge: { home: "aux", el: "bridge-page", title: "Bridge", icon: "radio-tower", desk: "allde.bridgePage", show: () => showAux("bridge") }
   };
   const DOCK_IDS = Object.keys(DOCK_ITEMS);
   const DOCK_PARTS = {
@@ -5483,11 +5346,18 @@ window.OC_MP_EXTERNAL_CSS = true;
       const ids = Array.isArray(saved) ? saved.filter((id) => dom.includes(id)).concat(dom.filter((id) => !saved.includes(id))) : dom;
       L.parts[p] = ids;
     }
-    L.active = { sidebar: S.view && DOCK_ITEMS[S.view] ? S.view : "explorer", panel: PANEL.which || "terminal", aux: store.get("aux", "chat") === "bridge" ? "bridge" : "chat" };
+    L.active = { sidebar: S.view && DOCK_ITEMS[S.view] ? S.view : "explorer", panel: PANEL.which || "terminal", aux: "chat" };
     return L;
   }
   function dockValid(L) {
     if (!L || L.v !== 1 || !L.parts) return false;
+    // Drop the retired pane without resetting unrelated user dock positions.
+    const withoutBridge = ids => Array.isArray(ids) ? ids.filter(id => id !== "bridge") : ids;
+    for (const key of Object.keys(DOCK_PARTS)) L.parts[key] = withoutBridge(L.parts[key]);
+    for (const cell of L.cells || []) if (cell) cell.items = withoutBridge(cell.items);
+    L.floats = (L.floats || []).filter(f => f?.id !== "bridge");
+    L.pages = withoutBridge(L.pages);
+    for (const key of Object.keys(L.active || {})) if (L.active[key] === "bridge") L.active[key] = L.parts[key]?.[0];
     const seen = new Set(), add = (id) => { if (!DOCK_ITEMS[id] || seen.has(id)) return false; seen.add(id); return true; };
     for (const p of Object.keys(DOCK_PARTS)) { if (!Array.isArray(L.parts[p])) return false; if (!L.parts[p].every(add)) return false; }
     for (const c of L.cells || []) { if (!c || !["left", "right", "top", "bottom"].includes(c.side) || !Array.isArray(c.items) || !c.items.every(add)) return false; }
@@ -6514,7 +6384,7 @@ window.OC_MP_EXTERNAL_CSS = true;
     $("sb-tabai").onclick = () => runDeskCmd({ id: "allde.inlineAi.toggleTab", title: "开关 AI Tab 补全" });
     $("sb-bell").onclick = () => { togglePanel(true); showPanel("output"); };
     if (store.get("taskShelf", true) === false) $("task-shelf-host").classList.add("hidden");
-    showAux(store.get("aux", "chat") === "bridge" ? "bridge" : "chat");
+    showAux("chat");
     setInterval(() => { if (!document.hidden && !$("main").classList.contains("hidden")) loadWorkbench(); }, 5000);
     window.addEventListener("blur", () => $("titlebar").classList.add("inactive"));
     window.addEventListener("focus", () => $("titlebar").classList.remove("inactive"));

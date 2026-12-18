@@ -9,7 +9,15 @@ const names = ["index.html", "app.css", "app.js", "oc-model-picker.js", "icon.sv
 const binary = ["icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 const obj = {};
 const hash = crypto.createHash("sha256");
-for (const n of names) { obj[n] = fs.readFileSync(path.join(dir, n), "utf8").replace(/\r\n/g, "\n"); if (n !== "sw.js") hash.update(n + "\0" + obj[n]); }
+const read = file => fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+const shared = ext => read(path.join(root, "recovered", "web-shim", "overlay", "desktop-controls." + ext));
+for (const n of names) {
+  let text = read(path.join(dir, n));
+  if (n === "app.js") text = shared("js") + "\n;\n" + text;
+  if (n === "app.css") text += "\n" + shared("css");
+  obj[n] = text;
+  if (n !== "sw.js") hash.update(n + "\0" + text);
+}
 for (const n of binary) { const b = fs.readFileSync(path.join(dir, n)); obj[n] = "base64:" + b.toString("base64"); hash.update(n + "\0").update(b); }
 const version = hash.digest("hex").slice(0, 12);
 if (!obj["sw.js"].includes("__OC_SHELL_VERSION__")) throw new Error("sw.js lacks __OC_SHELL_VERSION__");

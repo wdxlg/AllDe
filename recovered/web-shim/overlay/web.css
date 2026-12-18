@@ -45,13 +45,7 @@
 .oc-ws-desk-host.oc-ws-desk-fixed { position: fixed; top: 35px; bottom: 22px; left: 0; right: 0; z-index: 900; }
 .oc-ws-desk-host:fullscreen { position: fixed; inset: 0; z-index: 99999; background: #0d0e10; }
 .oc-ws-desk-host.hidden { display: none !important; }
-.oc-ws-desk-bar {
-	flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px;
-	background: var(--vscode-sideBar-background, #191a1b);
-	border-bottom: 1px solid var(--vscode-editorGroup-border, rgba(128,128,128,.25)); font-size: 12px;
-}
-.oc-ws-desk-grp { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
-.oc-ws-desk-sp { flex: 1 1 8px; }
+/* Viewer chrome is shared with the lite shell in desktop-controls.css. */
 .oc-ws-desk-dot { width: 8px; height: 8px; border-radius: 50%; background: #888; flex: none; }
 .oc-ws-desk-dot.live { background: #3fb950; box-shadow: 0 0 6px #3fb95099; }
 .oc-ws-desk-dot.paused { background: #d29922; }

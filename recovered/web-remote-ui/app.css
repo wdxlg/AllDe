@@ -1439,8 +1439,6 @@ html.oc-noperm-ide-commands.oc-noperm-desktop-view #page-toggles { display: none
 html.oc-noperm-ide-commands #page-toggles .action-item:not([data-page-item="desktop"]) { display: none !important; }
 html.oc-noperm-desktop-view #page-toggles .action-item[data-page-item="desktop"] { display: none !important; }
 html.oc-noperm-ide-settings #manage { display: none !important; }
-html.oc-noperm-bridge #aux-tabs [data-aux="bridge"],
-html.oc-noperm-bridge #bridge-page,
 html.oc-noperm-bridge #task-shelf-host,
 html.oc-noperm-bridge #sb-ai-item { display: none !important; }
 html.oc-noperm-files-read #sb-problems-item,

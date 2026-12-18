@@ -20,7 +20,7 @@ const hooks = [
 	['editors', /(async doOpenEditor\((\w+), \w+, \w+\) \{\s*if \(!\2 \|\| \2\.isDisposed\(\))\)/, `$1 || ${H} && ${H}.blockEditor($2))`],
 	['editorRestore', /(const editorSerializer = )(\w+)(\.getEditorSerializer\()(\w+)(\.id\);)/, `$1${H} && ${H}.blockEditor($4.id) ? void 0 : $2$3$4$5`],
 	['redirects', /(async executeCommand\((\w+), \.\.\.(\w+)\) \{\s*this\._logService\.trace\("CommandService#executeCommand", \2\);)/,
-		`$1 if (${H}) { const r = ${H}.redirect($2); if (r) { $2 = r[0]; $3 = r.slice(1); } }`]
+		`$1 if (${H}) { const r = ${H}.redirect($2, $3); if (r === false) { return; } if (r) { $2 = r[0]; $3 = r.slice(1); } }`]
 ];
 
 function patchWorkbench(source, name, warnings) {

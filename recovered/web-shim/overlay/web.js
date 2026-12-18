@@ -178,7 +178,6 @@
 		const pill = el('span', 'oc-ws-desk-pill', '');
 		gL.append(dot, stText, metaText, pill);
 
-		const gR = el('div', 'oc-ws-desk-grp');
 		const monSel = el('select', 'oc-ws-desk-sel'); monSel.title = '选择显示器';
 		monSel.append(new Option('主屏', 'primary'), new Option('全部屏幕', 'all'));
 		monSel.value = D.monitor;
@@ -203,7 +202,7 @@
 		};
 		const pauseBtn = mkBtn('debug-pause', '暂停', '暂停 / 继续刷新', () => {
 			D.paused = !D.paused;
-			pauseBtn.innerHTML = CI(D.paused ? 'play' : 'debug-pause') + `<span>${D.paused ? '继续' : '暂停'}</span>`;
+			controls.syncView();
 			if (!D.paused) { pullFrame(true); } else { dot.className = 'oc-ws-desk-dot paused'; stText.textContent = '已暂停'; }
 		});
 		const refBtn = mkBtn('refresh', '', '立即刷新', () => pullFrame(true));
@@ -211,7 +210,7 @@
 			D.fit = D.fit === 'actual' ? 'fit' : 'actual';
 			store.set('fit', D.fit);
 			stage.classList.toggle('fit-actual', D.fit === 'actual');
-			fitBtn.innerHTML = CI(D.fit === 'actual' ? 'screen-normal' : 'screen-full') + `<span>${D.fit === 'actual' ? '原始' : '适应'}</span>`;
+			controls.syncView();
 		});
 		const shotBtn = mkBtn('device-camera', '', '保存截图', () => {
 			if (!D.blobUrl) { return; }
@@ -233,8 +232,6 @@
 			if (D.kbdOn) { stage.focus(); }
 		});
 		const closeBtn = mkBtn('close', '', '关闭电脑画面', () => closeDesktopPage());
-		gR.append(monSel, fpsSel, qSel, pauseBtn, refBtn, fitBtn, shotBtn, fullBtn, ctlBtn, kbdBtn, closeBtn);
-		bar.append(gL, el('div', 'oc-ws-desk-sp'), gR);
 
 		const keysBar = el('div', 'oc-ws-desk-keys');
 		const modes = [];
@@ -301,7 +298,12 @@
 		const ro = el('div', 'oc-ws-desk-ro hidden');
 		ro.innerHTML = CI('lock') + '<span>当前账号只能查看。可在电脑端「网页端 → 访问账号与权限」中开启「控制电脑」。</span>';
 
-		host.append(bar, keysBar, stage, dock, ro);
+		const controls = window.AllDeDesktopControls({
+			root: host, state: D, bar, info: gL, dot, stText, metaText, pill, stage, ro,
+			monSel, fpsSel, quality: qSel, pauseBtn, refreshBtn: refBtn, fitBtn, shotBtn, fullBtn, closeBtn,
+			ctlBtn, kbdBtn, keysBar, modes, dock, typeRow, typeInput: typeIn, typeSend, typeEnter,
+			aiRow, aiInput: aiIn, aiSend: aiBtn, aiStatus
+		});
 
 		const mapPt = (cx, cy) => {
 			if (!D.meta || !D.meta.width || !D.meta.height) { return null; }
@@ -389,24 +391,14 @@
 			else if (m) { sendInput({ action: 'shortcut', keys: m }); }
 		});
 
-		D.ui = { host, dot, stText, metaText, pill, monSel, ctlBtn, kbdBtn, keysBar, stage, img, ov, ovMsg, ovRetry, dock, ro, aiStatus };
+		D.ui = { host, dot, stText, metaText, monSel, stage, img, ov, ovMsg, ovRetry, aiStatus, controls };
 		syncUiPerms();
 		return host;
 	}
 
 	function syncUiPerms() {
 		if (!D.ui) { return; }
-		const c = !!D.perms.canControl;
-		D.ui.pill.textContent = c ? '可查看 · 可操控' : '仅查看';
-		D.ui.pill.classList.toggle('can-ctl', c);
-		D.ui.ctlBtn.classList.toggle('hidden', !c);
-		D.ui.kbdBtn.classList.toggle('hidden', !c);
-		D.ui.keysBar.classList.toggle('hidden', !c || !D.directOn);
-		D.ui.dock.classList.toggle('hidden', !c);
-		D.ui.ro.classList.toggle('hidden', c);
-		D.ui.ctlBtn.classList.toggle('on', c && D.directOn);
-		D.ui.kbdBtn.classList.toggle('on', c && D.directOn && D.kbdOn);
-		D.ui.stage.classList.toggle('ctl-on', c && D.directOn);
+		D.ui.controls.syncControl(!!D.perms.canControl && !!D.perms.canView);
 	}
 
 	function scheduleNext(ms) {
@@ -509,6 +501,7 @@
 
 	function closeDesktopPage() {
 		D.open = false;
+		D.ui?.controls.dismiss();
 		stopFrames();
 		if (D.host) { D.host.classList.add('hidden'); }
 		if (D.ui) { D.ui.img.removeAttribute('src'); }

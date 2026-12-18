@@ -76,7 +76,7 @@ var OC_WR_PERMS = [
   ["ide.run", "运行任务、调试、看输出日志"],
   ["ide.commands", "执行电脑上的命令、回答电脑上弹出的选择框"],
   ["ide.settings", "修改设置和快捷键"],
-  ["bridge", "Bridge / MCP（含 MCP 地址）"],
+  ["bridge", "查看任务和 AI 队列"],
   ["voice", "语音输入"],
   ["webviews", "扩展页面"],
   ["desktop.view", "查看电脑（实时显示电脑屏幕）"],
@@ -518,8 +518,8 @@ function ocWrNormalizeChat(record, ownWorkspaceId) {
 // 排序同 AgentSessionsSorter（agentSessions.sorting：created 默认 / updated）。
 // 网页端可以转给电脑执行的命令（标题栏「页面」按钮和电脑上同一个命令；运行 / 调试 / 任务只能在电脑上跑）
 const OC_WR_DESK_COMMANDS = new Set([
-  "allde.pageToggle.mcp", "allde.pageToggle.market", "allde.pageToggle.memory", "allde.pageToggle.rules",
-  "allde.pageToggle.collaboration", "allde.pageToggle.work", "allde.pageToggle.automations", "allde.bridgePage.toggle",
+  "allde.pageToggle.market", "allde.pageToggle.memory", "allde.pageToggle.rules",
+  "allde.pageToggle.collaboration", "allde.pageToggle.work", "allde.pageToggle.automations",
   "allde.manageProviders", "allde.manageTools", "allde.manageCommands", "allde.manageSkills",
   "allde.managePlugins", "allde.manageThemes", "allde.openMarket", "allde.openMemory",
   "workbench.action.debug.start", "workbench.action.debug.run", "workbench.action.debug.stop", "workbench.action.debug.restart",
@@ -2522,42 +2522,6 @@ function ocCreateWebRemoteCore(deps) {
     throw new OcWrHttpError(405, "不支持的方法。");
   }
 
-  // ---------------- webui-live-fix r4：Bridge（MCP）页 —— 电脑上 Bridge 编辑器同一组扩展命令 ----------------
-  const OC_WR_BRIDGE_ACTIONS = { checkTunnel: "allde.bridge.checkTunnel", checkHealth: "allde.bridge.checkHealth", cleanupProcesses: "allde.bridge.cleanupProcesses", setTunnelProvider: "allde.bridge.setTunnelProvider", toggleWorkspaceScope: "allde.bridge.toggleWorkspaceScope", newWindow: "allde.openNewInstance", openFolder: "workbench.action.files.openFolder", showLog: "allde.bridge.showLog", clearActivityLog: "allde.bridge.clearActivityLog" };
-  const cleanOut = (v, depth = 0) => {
-    if (v == null || typeof v === "boolean" || typeof v === "number") return v;
-    if (typeof v === "string") return v.length > 2000 ? v.slice(0, 2000) + "\u2026" : v.replace(/\/mcp\/[a-f0-9]{32}/gi, "/mcp/\u2022\u2022\u2022\u2022");
-    if (depth > 4) return void 0;
-    if (Array.isArray(v)) return v.slice(0, 50).map((x) => cleanOut(x, depth + 1));
-    if (typeof v === "object") { const o = {}; for (const [k, x] of Object.entries(v).slice(0, 80)) { if (/token|secret|password|credential|authorization|cookie/i.test(k)) continue; const c = cleanOut(x, depth + 1); if (c !== void 0) o[k] = c; } return o; }
-    return void 0;
-  };
-  async function apiBridge(request, response, url2, method) {
-    if (!deps.bridgePage) throw new OcWrHttpError(503, "Bridge 接口不可用。");
-    const rest = url2.pathname.slice("/web/api/bridge".length);
-    if ((rest === "" || rest === "/") && method === "GET") return sendJson(response, 200, cleanOut(await deps.bridgePage.status()) || {});
-    if (rest === "/action" && method === "POST") {
-      checkCsrf(request);
-      const body = await readBody(request, 16 * 1024);
-      const action = String(body.action || "");
-      if (action === "copyMcpUrl") {
-        const url = await deps.bridgePage.mcpUrl();
-        if (!url) throw new OcWrHttpError(409, "Bridge 没有运行或还没有生成 MCP 地址。");
-        log("bridge: MCP url copied from web");
-        return sendJson(response, 200, { ok: true, url });
-      }
-      const cmd = OC_WR_BRIDGE_ACTIONS[action];
-      if (!cmd) throw new OcWrHttpError(400, "不允许从网页端执行这个操作。");
-      const args = [];
-      if (action === "setTunnelProvider") { const v = String(body.arg || ""); if (!/^[a-z0-9_-]{2,40}$/i.test(v)) throw new OcWrHttpError(400, "隧道模式无效。"); args.push(v); }
-      let result;
-      try { result = await deps.bridgePage.exec(cmd, ...args); } catch (e) { throw new OcWrHttpError(500, (e instanceof Error ? e.message : String(e)).slice(0, 500)); }
-      log(`bridge action ${action}${args.length ? " " + args[0] : ""}`);
-      return sendJson(response, 200, { ok: true, result: cleanOut(result) });
-    }
-    throw new OcWrHttpError(404, "未知接口。");
-  }
-
   // ---------------- webui-ide-20261124：设置 / 键盘快捷方式 / 任务 / 运行和调试（网页端直接用，走 vscode API） ----------------
   async function apiIde(request, response, url2, method, session) {
     const ide = deps.ide;
@@ -2823,7 +2787,7 @@ function ocCreateWebRemoteCore(deps) {
     }
     if (p.startsWith("/web/wv/")) throw new OcWrHttpError(404, "页面不存在。");
     if (p === "/web/api/webviews" || p.startsWith("/web/api/webviews/")) return apiWebviews(request, response, url2, method, session);
-    if (p === "/web/api/bridge" || p.startsWith("/web/api/bridge/")) return apiBridge(request, response, url2, method);
+    if (p === "/web/api/bridge" || p.startsWith("/web/api/bridge/")) throw new OcWrHttpError(404, "未知接口。");
     if (p === "/web/api/asr/loopback" && method === "POST") {
       checkCsrf(request);
       const ocLbHttp = process.getBuiltinModule ? process.getBuiltinModule("node:http") : require("node:http");
@@ -2917,7 +2881,6 @@ function ocCreateWebRemoteCore(deps) {
       if (!deps.workbench) return sendJson(response, 200, { supported: false, perms: livePerms });
       let view;
       try { view = await deps.workbench(); } catch (e) { log(`workbench failed: ${e instanceof Error ? e.message : String(e)}`); view = { error: String(e instanceof Error ? e.message : e) }; }
-      if (view && view.bridge && !ocWrHasPerm(deps, session, "bridge")) view = { ...view, bridge: { state: view.bridge.state } };
       return sendJson(response, 200, { supported: true, ...(view || {}), perms: livePerms });
     }
     if (p === "/web/api/output" && method === "GET") {
@@ -3150,8 +3113,8 @@ function ocWrHookPrompts(vscode) {
   };
 }
 // webui-full r1：网页端能跑电脑上所有扩展命令（开关 Bridge、MCP 这类除外）
-// hark-routekeep: rotateProviderEndpoint blocked too
-const OC_WR_CMD_BLOCK = /^(allde\.bridge\.(start|stop|cleanupProcesses|rotateEndpoint|rotateProviderEndpoint|installCloudflared|configureNamedTunnel|clearNamedTunnelToken|toggleWorkspaceScope)|allde\.mcp\.|allde\.webRemote\.|allde\.bridgePage\.)/;
+// Management of the local MCP endpoint is not an action exposed to Web clients.
+const OC_WR_CMD_BLOCK = /^(?:allde\.(?:bridge\.|bridgePage\.|mcp\.|webRemote\.|pageToggle\.mcp$)|aiCustomization\.openManagementEditor$|workbench\.action\.chat\.openAllDeBridgeSession$)/i;
 function ocWrCommandList(vscode) {
   const out = [], seen = new Set();
   const loc = (ext, s) => { const m = /^%(.+)%$/.exec(String(s || "")); if (!m) return String(s || ""); try { const nls = ext.packageJSON && ext.packageJSON.__nls; return (nls && nls[m[1]]) || m[1]; } catch { return m[1]; } };
@@ -3440,7 +3403,7 @@ function ocWrMakeIde(vscode, ctx) {
     commands: () => ({ commands: ocWrCommandList(vscode) }),
     async runCommand(id, extra) {
       if (PR) PR.touch();
-      const ok = extra === true || ocWrCommandList(vscode).some((c) => c.id === id);
+      const ok = !OC_WR_CMD_BLOCK.test(id) && (extra === true || ocWrCommandList(vscode).some((c) => c.id === id));
       if (!ok) throw new Error("不允许从网页端执行这个命令。");
       let err = null;
       const run = Promise.resolve(vscode.commands.executeCommand(id)).catch((e) => { err = e; });
@@ -3855,7 +3818,6 @@ function ocRegisterWebRemote(context, bridge, output2, apiModelProvider) {
       updatedAt: Number(t.updatedAt) || 0, executionUnverified: t.executionUnverified === true,
       todos: (Array.isArray(t.todos) ? t.todos : []).slice(0, 60).map((d) => ({ id: String(d.id || ""), title: clipStr(d.title, 300) || "", status: String(d.status || "pending") }))
     }));
-    const stats = st.stats && typeof st.stats === "object" ? Object.fromEntries(Object.entries(st.stats).filter(([, v]) => typeof v === "number" || typeof v === "string").slice(0, 20)) : {};
     let problems = { errors: 0, warnings: 0, infos: 0, items: [] };
     try {
       for (const [uri, list] of vscode.languages.getDiagnostics()) {
@@ -3867,11 +3829,6 @@ function ocRegisterWebRemote(context, bridge, output2, apiModelProvider) {
     } catch {}
     let ai = null;
     try { const c = bridge?.getConcurrencyStatus?.(); if (c) ai = { active: (c.active || 0) + (c.external?.active || 0), waiting: (c.waiting || 0) + (c.external?.waiting || 0), tooltip: `内置 ${c.active}/${c.limit}; 外部 ${c.external?.active}/${c.external?.limit}; 最近排队 ${c.lastTiming?.queueWaitMs || 0}ms / 执行 ${c.lastTiming?.executionMs || 0}ms` }; } catch {}
-    let scope;
-    try {
-      const sc = vscode.workspace.getConfiguration("allde").get("bridge.workspaceScope", "device");
-      { const s2 = globalThis.__ocBridgeWs?.summary?.(); const act = s2?.list?.[0]; const nm = act ? " \u00B7 " + act.name : ""; scope = sc === "workspace" ? { icon: "folder", text: "MCP: \u5DE5\u4F5C\u533A" + nm, tooltip: "\u6574\u53F0\u7535\u8111\u53EF\u8BFB\uFF0C\u53EA\u80FD\u4FEE\u6539\u8D44\u6E90\u7BA1\u7406\u5668\u91CC\u7684\u6587\u4EF6\u5939" } : sc === "readonly" ? { icon: "eye", text: "MCP: \u53EA\u8BFB" + nm, tooltip: "\u53EA\u80FD\u67E5\u770B\uFF0C\u4E0D\u80FD\u4FEE\u6539\u4EFB\u4F55\u6587\u4EF6" } : { icon: "globe", text: "MCP: \u6574\u673A" + nm, tooltip: "\u6574\u53F0\u7535\u8111\u90FD\u80FD\u8BFB\u5199" }; } // hark-ws-multiroot-20261127
-    } catch {}
     let nm = globalThis.__ocNativeChatModel;
     // 本次启动还没发过对话：用上次对话的模型（inline-ai 记在 ~/.allde/inline-ai.json 的 chatModel）
     if (!nm) { try { nm = JSON.parse(ocWrFs.readFileSync(ocWrPath.join(ocWrOs.homedir(), ".allde", "inline-ai.json"), "utf8")).chatModel; } catch {} }
@@ -3887,8 +3844,7 @@ function ocRegisterWebRemote(context, bridge, output2, apiModelProvider) {
       folderOpen: folders.length > 0,
       editors,
       tasks,
-      bridge: { state: String(st.state || "stopped"), activeRequests: Number(st.activeRequests) || 0, connected: Number(st.connected) || 0, toolCount: Number(st.toolCount) || 0, tunnelProvider: clipStr(st.tunnelProvider, 60), hasPublicUrl: !!st.publicUrl, lastError: clipStr(typeof st.lastError === "string" ? st.lastError : st.lastError?.message, 300), noWorkspace: st.noWorkspace === true, stats },
-      status: { problems, ai, scope, tabAi: true },
+      status: { problems, ai, tabAi: true },
       model,
       permission
     };
@@ -3899,18 +3855,6 @@ function ocRegisterWebRemote(context, bridge, output2, apiModelProvider) {
     workbench,
     ide,
     webviews: OC_WR_WV,
-    bridgePage: {
-      status: async () => {
-        let st = {};
-        try { st = (await exec("allde.bridge.getStatus")) || {}; } catch { try { st = bridge?.getStatus?.() || {}; } catch {} }
-        let scope = "device";
-        try { scope = vscode.workspace.getConfiguration("allde").get("bridge.workspaceScope", "device"); } catch {}
-        const { tasks, activity, activityLog, ...rest } = st;
-        return { ...rest, taskCount: Array.isArray(tasks) ? tasks.length : 0, workspaceScope: scope, folderOpen: (vscode.workspace.workspaceFolders || []).length > 0, workspaceName: vscode.workspace.name || lastWsName || "", hasPublicUrl: !!st.publicUrl };
-      },
-      mcpUrl: async () => { let st = {}; try { st = bridge?.getStatus?.() || {}; } catch {} return st.state === "running" && typeof st.publicUrl === "string" ? st.publicUrl : ""; },
-      exec: (id, ...args) => exec(id, ...args)
-    },
     isEnabled: () => enabledFor(ocWrCur()),
     getPassword: () => passwordFor(ocWrCur()),
     passwordVersion: () => ocWrPv.get(ocWrCur()) || passwordVersion,

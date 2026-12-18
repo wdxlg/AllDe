@@ -24,8 +24,8 @@
 //     "hide": ["mcp-connection", "mcp-page", "mine"],
 //     "features": { "mine": { "views": ["outline"], "commands": ["editor.action.toggleWordWrap"] }, "mcp-connection": { ... } }
 {
-	// Only the authenticated full workbench consumes this overlay. Restricted accounts use the permission-gated lite UI.
-	"hide": [],
+	// The local AllDe app owns the Bridge endpoint, even for full-access Web users.
+	"hide": ["mcp-page", "mcp-connection"],
 	"features": {
 		// AllDe's "MCP" page (the AllDe settings editor, aiCustomization.openManagementEditor; in this build it
 		// only holds the Bridge connection section) and every button / command that opens it: the "MCP" button at the
@@ -55,7 +55,7 @@
 		// AllDe's own Bridge MCP endpoint, the one external MCP clients connect to: starting/stopping it, its tunnel
 		// and address, its connected-clients page, its permission/memory mode and its walkthrough. Everything else that
 		// merely mentions MCP stays in the web (MCP servers, MCP settings, market / collaboration MCP UI, ...);
-		// the "MCP" page itself is the "mcp-page" group below.
+		// the "MCP" page itself is the "mcp-page" group above.
 		"mcp-connection": {
 			"commands": [
 				"allde.bridge.start",
@@ -70,11 +70,16 @@
 				"allde.bridge.configureNamedTunnel",
 				"allde.bridge.clearNamedTunnelToken",
 				"allde.bridge.rotateEndpoint",
+				"allde.bridge.rotateProviderEndpoint",
+				"allde.bridge.setTunnelProvider",
+				"allde.bridge.toggleWorkspaceScope",
+				"allde.bridge.workspace.manage",
+				"allde.bridgePage.*",
 				"workbench.action.chat.openAllDeBridgeSession"
 			],
 			"commandTitles": ["AllDe：Bridge"],
-			"statusbar": [],
-			"views": [],
+			"statusbar": ["MCP 权限与记忆模式"],
+			"views": ["allde.bridgePage", "allde.bridgePage.view"],
 			"css": [
 				// AllDe settings page ("MCP" tab): the Bridge endpoint cards (start/stop/copy address, tunnel settings)
 				".allde-bridge-hero",

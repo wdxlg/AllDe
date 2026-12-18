@@ -939,6 +939,15 @@ function handle(req, res) {
 		});
 	}
 	if (p.startsWith('/__shim/')) { const f = path.join(SHIM, 'web', p.slice(8)); return within(path.join(SHIM, 'web'), f) ? sendFile(req, res, f) : (res.writeHead(403), res.end()); }
+	// Reuse the versioned overlay URLs. Their signature includes both files.
+	if (p === '/__overlay/web.js' || p === '/__overlay/web.css') {
+		const ext = path.extname(p);
+		const load = name => fs.promises.readFile(path.join(SHIM, 'overlay', name + ext));
+		return Promise.all([load('web'), load('desktop-controls')]).then(([page, controls]) => {
+			const parts = ext === '.js' ? [controls, Buffer.from('\n;\n'), page] : [page, Buffer.from('\n'), controls];
+			return sendCompressedBuffer(req, res, 200, Buffer.concat(parts), { 'Content-Type': MIME[ext] + '; charset=utf-8', 'Cache-Control': 'no-cache' });
+		}).catch(() => { if (!res.headersSent) res.writeHead(500); res.end(); });
+	}
 	if (p.startsWith('/__overlay/')) { const f = path.join(SHIM, 'overlay', p.slice(11)); return within(path.join(SHIM, 'overlay'), f) ? sendFile(req, res, f) : (res.writeHead(403), res.end()); }
 	if (p.startsWith('/__app/')) { return serveApp(req, res, p.slice(7)); }
 	if (p.startsWith('/__webview/')) { return serveWebview(req, res, p.slice(11)); }

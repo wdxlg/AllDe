@@ -46,9 +46,9 @@ First start downloads the official VS Code server of the same version (1.136.1, 
 
 ## Full and restricted access
 
-The authenticated full workbench uses the desktop UI by default (`hide: []`). The
-two optional MCP concealment groups below are opt-in. Desktop screen viewing and
-input still have their own permissions. A restricted account uses the lite UI;
+The authenticated full workbench uses the desktop UI except for AllDe's desktop-only
+MCP page and connection controls (`mcp-page` and `mcp-connection`). Screen viewing
+and input still have their own permissions. A restricted account uses the lite UI;
 model choices require both `chat.view` and `chat.mode`. Managing providers there
 also needs `webviews`, `ide.commands` and `ide.settings`.
 
@@ -59,7 +59,11 @@ only for authenticated full IPC connections. The desktop supplies the provider
 credential on a fixed upstream route, not in the picker, Web storage or browser.
 Closing the desktop removes these routes; Web-only providers still work.
 
-## Web-only customisation (optional)
+## Web-only customisation
+
+The shipped Web profiles leave AllDe's MCP management and connection UI to the desktop.
+Both desktop viewers share `overlay/desktop-controls.js` and `.css`; after changing them,
+run `node scripts/gen-web-remote-ui.cjs` to update the lite shell and its cache key.
 
 One file decides what the web version leaves out of the desktop workbench: **`overlay/customize.json`**
 (published as `allde\web-shim\overlay\customize.json`). The desktop app never reads it. `"hide"` lists the

@@ -216,20 +216,18 @@
       </div>
 
       <div class="monaco-sash vertical" id="sash-right" role="separator" aria-orientation="vertical"></div>
-      <!-- 辅助侧边栏：Bridge 页 + 聊天（聊天标题栏没有 "..."） -->
+      <!-- 网页端辅助侧边栏只保留聊天与任务。 -->
       <div class="part auxiliarybar right pane-composite-part" id="chatbar" role="none">
         <div class="header-or-footer header">
           <div class="composite-bar-container"><div class="composite-bar"><div class="monaco-action-bar">
             <ul class="actions-container" role="tablist" aria-label="辅助侧边栏" id="aux-tabs">
               <li class="action-item icon checked" role="tab" data-aux="chat" title="聊天 (Ctrl+Alt+I)"><a class="action-label codicon codicon-chat-view-icon" aria-label="聊天"></a><div class="badge hidden" id="chat-badge"><div class="badge-content" id="m-chat-count"></div></div><div class="active-item-indicator"></div></li>
-              <li class="action-item icon" role="tab" data-aux="bridge" title="Bridge"><a class="action-label codicon codicon-radio-tower" aria-label="Bridge"></a><div class="active-item-indicator"></div></li>
             </ul>
           </div></div></div>
         </div>
         <div class="content oc-wr-aux-content">
           <!-- 任务（和电脑上的聊天 / Bridge 两个视图顶部同一块 .oc-bridge-page-shelf） -->
           <div class="allde-bridge-mode oc-wr-shelf-host" id="task-shelf-host"><div class="oc-bridge-page-shelf allde-unified-tasks" id="task-shelf"></div></div>
-          <div class="composite oc-wr-bridge-page hidden" id="bridge-page"></div>
           <div class="composite chat-viewpane" id="chat-view">
             <!-- 对话标题行（打开某个对话时显示；没打开时下面是对话列表，和电脑上一样） -->
             <div class="oc-wr-chat-header" id="aux-title">
