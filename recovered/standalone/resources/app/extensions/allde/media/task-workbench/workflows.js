@@ -51,9 +51,11 @@ function call(action, input = {}) {
   return new Promise((resolve, reject) => {
     const id = 'rg_' + (++seq);
     // The native picker owns its lifetime, including dismissal via Escape.
-    const timer = action === 'pickModel' || action === 'pickHistory' ? undefined : setTimeout(() => {
+    const nativePicker = action === 'pickModel' || action === 'pickHistory' || (action === 'blueprint' && input?.op === 'pickRoot');
+    const dictation = action === 'blueprint' && input?.op === 'voice';
+    const timer = nativePicker ? undefined : setTimeout(() => {
       if (pending.delete(id)) reject(new Error('超时'));
-    }, 30000);
+    }, dictation ? 120000 : 30000);
     pending.set(id, { resolve, reject, timer });
     vscode.postMessage({ type: 'action', id, action, input });
   });
@@ -996,7 +998,7 @@ function switchPage(replay, focus) {
   $('bp-actions').hidden = replay; $('bp-history').hidden = !replay;
   selectTab($(replay ? 'bp-replay' : 'bp-tab'));
   clearTimeout(gTimer);
-  if (replay) { pickSource(focus); void sources(); }
+  if (replay) { board?.hide(); pickSource(focus); void sources(); }
   else board?.show();
 }
 $('bp-tab').onclick = () => switchPage(false);

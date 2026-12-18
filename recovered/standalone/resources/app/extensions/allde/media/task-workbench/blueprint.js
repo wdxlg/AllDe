@@ -30,22 +30,166 @@ window.mountBlueprint = function (api) {
   const hotkey = e => {
     if (!e.isComposing && (e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); e.target.form?.requestSubmit(); }
   };
+  const menu = ui('menu'), goalBox = ui('goal'), uploads = [];
+  let options, directory, personaId, language = '', manualRead = false;
+  let recording = false, dictating = false, loadingFiles = false, menuButton, voiceGeneration = 0;
+  const locked = () => directory?.readOnly || manualRead;
+  const personaName = id => options?.personas.library.find(p => p.id === id)?.name;
+  const languageName = id => options?.languages.find(([code]) => code === id)?.[1];
   function updateCreate() {
-    ui('begin').disabled = !state?.root || running() || sending || picking || !ui('goal').value.trim();
+    const busy = sending || picking || loadingFiles;
+    ui('begin').disabled = !state || !directory || running() || busy || recording || dictating || !goalBox.value.trim();
     ui('model').disabled = sending;
+    ui('attach').disabled = busy;
+    ui('voice').disabled = busy || dictating;
+    ui('back').disabled = recording || dictating || sending;
+    ui('recent').disabled = recording || dictating || sending || running();
+    for (const b of ui('settings').querySelectorAll('button')) b.disabled = busy || !options;
   }
   // Forced read-only is a floor, not a second source of user preferences.
   function syncReadOnly() {
-    const locked = state.permission === 'readonly';
-    for (const id of ['read', 'ro']) {
-      const input = ui(id), node = id === 'ro';
-      const reason = locked ? '工作区已设为只读' : node && project?.readOnly ? '蓝图已设为只读' : '';
-      input.disabled = !!reason;
-      if (reason) input.checked = true;
-      input.parentElement.title = reason || (node ? '仅此节点只读' : '整张蓝图只读');
-      input.setAttribute('aria-description', input.parentElement.title);
+    const input = ui('ro');
+    const reason = state.permission === 'readonly' ? '当前目录只读' : project?.readOnly ? '蓝图已设为只读' : '';
+    input.disabled = !!reason;
+    if (reason) input.checked = true;
+    input.parentElement.title = reason || '仅此节点只读';
+    input.setAttribute('aria-description', input.parentElement.title);
+  }
+  function paintSettings() {
+    set('folder', directory?.label || '选择目录');
+    ui('directory').title = directory?.root || '选择蓝图目录';
+    set('access', locked() ? '只读' : '权限');
+    ui('permission').title = locked() ? '只读：不写入、不运行命令' : '写入和命令需确认';
+    set('persona-name', personaName(personaId) || '人设');
+    ui('persona').title = `人设：${personaName(personaId) || '无'}`;
+    set('language-name', language ? languageName(language) : '语言');
+    ui('language').title = `回复语言：${languageName(language) || '自动'}`;
+    updateCreate();
+  }
+  async function loadSettings() {
+    options = await call('blueprint', { op: 'options' });
+    directory = directory ? options.directories.find(d => d.root === directory.root) : options.directories[0];
+    personaId ??= options.personas.defaultId;
+    if (personaId && !personaName(personaId)) personaId = '';
+    paintSettings();
+  }
+  function choose(trigger, title, rows) {
+    menu.hidePopover(); menu.replaceChildren(); menu.setAttribute('aria-label', title);
+    menuButton = trigger; trigger.setAttribute('aria-expanded', 'true');
+    for (const { label, description, selected, disabled, run } of rows) {
+      const item = button('', async () => {
+        menu.hidePopover(); trigger.focus();
+        try { await run(); paintSettings(); } catch (err) { toast(err.message, true); }
+      }, 'wk-btn ghost');
+      item.disabled = !!disabled; item.append(el('span', '', label));
+      if (selected) { item.append(icon('check')); item.setAttribute('aria-current', 'true'); }
+      if (description) item.append(el('span', 'wk-muted', description));
+      menu.append(item);
+    }
+    menu.showPopover();
+    const r = trigger.getBoundingClientRect();
+    menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + 'px';
+    menu.style.top = Math.max(8, r.bottom + menu.offsetHeight + 10 <= innerHeight ? r.bottom + 4 : r.top - menu.offsetHeight - 4) + 'px';
+    (menu.querySelector('[aria-current]:enabled') || menu.querySelector(':enabled'))?.focus({ preventScroll: true });
+  }
+  menu.onbeforetoggle = e => { if (e.newState === 'closed') menuButton?.setAttribute('aria-expanded', 'false'); };
+  menu.onkeydown = e => {
+    if (e.key === 'Escape') { menu.hidePopover(); menuButton.focus(); return; }
+    if (!['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    e.preventDefault(); const items = [...menu.querySelectorAll('button:enabled')];
+    items[(items.indexOf(document.activeElement) + (e.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length]?.focus();
+  };
+  window.addEventListener('resize', () => menu.hidePopover());
+  ui('directory').onclick = () => choose(ui('directory'), '蓝图目录', [
+    ...options.directories.map(d => ({ label: d.label, description: d.root, selected: d.root === directory?.root, run: () => { directory = d; } })),
+    { label: '选择其他文件夹…', run: async () => {
+      picking = true; updateCreate();
+      try {
+        const d = await call('blueprint', { op: 'pickRoot' });
+        if (d) { directory = d; if (!options.directories.some(x => x.root === d.root)) options.directories.push(d); }
+      } finally { picking = false; updateCreate(); }
+    } }
+  ]);
+  ui('permission').onclick = () => choose(ui('permission'), '蓝图权限', [
+    { label: '每次询问', description: directory?.readOnly ? '当前目录或全局权限限制为只读' : '写入文件和运行命令前需要确认', disabled: directory?.readOnly, selected: !locked(), run: () => { manualRead = false; } },
+    { label: '只读', description: '仅查看和分析，不写入或运行命令', selected: locked(), run: () => { manualRead = true; } }
+  ]);
+  ui('persona').onclick = () => choose(ui('persona'), '选择人设', [{ id: '', name: '无人设' }, ...options.personas.library].map(p => ({
+    label: p.name, selected: p.id === personaId, description: p.id && p.id === options.personas.defaultId ? 'Chat 默认' : '', run: () => { personaId = p.id; }
+  })));
+  ui('language').onclick = () => choose(ui('language'), '回复语言', options.languages.map(([id, label]) => ({
+    label, selected: id === language, description: id ? '' : '跟随提问语言', run: () => { language = id; }
+  })));
+
+  function drawAttachments() {
+    const tray = ui('attachments'); tray.hidden = !uploads.length; tray.replaceChildren();
+    for (const file of uploads) {
+      const chip = el('span', 'bp-attachment'); chip.title = file.name;
+      if (file.preview) { const img = el('img'); img.alt = ''; img.src = file.preview; chip.append(img); }
+      const remove = button('', () => {
+        if (sending) return;
+        uploads.splice(uploads.indexOf(file), 1); drawAttachments(); goalBox.focus();
+      }, 'wk-icon-btn sm');
+      remove.setAttribute('aria-label', `移除 ${file.name}`); remove.append(icon('close'));
+      chip.append(el('span', 'wk-ellipsis', file.name), remove); tray.append(chip);
     }
   }
+  async function attach(files) {
+    if (loadingFiles || sending || !files.length) return;
+    if (uploads.length + files.length > 8 || [...uploads, ...files].reduce((total, f) => total + f.size, 0) > 16 * 1024 * 1024) return toast('最多 8 个附件，合计不超过 16 MB。', true);
+    loadingFiles = true; updateCreate();
+    try {
+      const additions = await Promise.all(files.map(async file => {
+        const image = /\.(png|jpe?g|gif|webp|bmp)$/i.test(file.name);
+        if (!file.size || (!image && file.size > 128 * 1024)) throw Error(`${file.name}：请添加图片或不超过 128 KB 的非空文本。`);
+        const url = await new Promise((resolve, reject) => {
+          const reader = new FileReader(); reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(Error(`无法读取 ${file.name}`)); reader.readAsDataURL(file);
+        });
+        return { name: file.name, size: file.size, preview: image ? url : null, base64: url.slice(url.indexOf(',') + 1) };
+      }));
+      uploads.push(...additions); drawAttachments();
+    } catch (err) { toast(err.message, true); }
+    finally { loadingFiles = false; updateCreate(); }
+  }
+  ui('attach').onclick = () => ui('files').click();
+  ui('files').onchange = e => { void attach([...e.target.files]); e.target.value = ''; };
+  goalBox.onpaste = e => { if (e.clipboardData?.files.length) { e.preventDefault(); void attach([...e.clipboardData.files]); } };
+  const composer = goalBox.parentElement;
+  composer.ondragover = e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); composer.classList.add('dragging'); } };
+  composer.ondragleave = () => composer.classList.remove('dragging');
+  composer.ondrop = e => { composer.classList.remove('dragging'); if (e.dataTransfer.files.length) { e.preventDefault(); void attach([...e.dataTransfer.files]); } };
+
+  async function dictate(action) {
+    if (dictating) return;
+    const generation = voiceGeneration;
+    dictating = true; updateCreate();
+    try {
+      const result = await call('blueprint', { op: 'voice', action });
+      recording = !!result?.recording;
+      if (generation !== voiceGeneration && recording) {
+        recording = false;
+        await call('blueprint', { op: 'voice', action: 'cancel' });
+        return;
+      }
+      if (result?.text) {
+        const room = goalBox.maxLength - goalBox.value.length + goalBox.selectionEnd - goalBox.selectionStart;
+        goalBox.setRangeText(result.text.slice(0, room), goalBox.selectionStart, goalBox.selectionEnd, 'end');
+        if (generation === voiceGeneration) goalBox.focus();
+        if (room < result.text.length) toast('听写内容超出输入长度，已截断。', true);
+      }
+    } catch (err) { recording = false; toast(err.message, true); }
+    finally {
+      dictating = false; pressed(ui('voice'), recording);
+      ui('voice').title = recording ? '正在听写，点击结束或按 Esc 取消' : '语音输入（右键设置识别语言）'; updateCreate();
+    }
+  }
+  ui('voice').onclick = () => dictate(recording ? 'stop' : 'start');
+  ui('voice').oncontextmenu = e => {
+    e.preventDefault(); e.stopPropagation();
+    call('blueprint', { op: 'voice', action: 'menu', x: e.clientX, y: e.clientY }).catch(err => toast(err.message, true));
+  };
+  window.addEventListener('keydown', e => { if (e.key === 'Escape' && recording && !e.isComposing) void dictate('cancel'); });
   async function send(op, data = {}) {
     if (sending) return false;
     sending = true; updateCreate();
@@ -86,7 +230,8 @@ window.mountBlueprint = function (api) {
   for (const b of modes) b.onclick = () => {
     mode = b.dataset.mode;
     for (const item of modes) pressed(item, item === b);
-    set('begin', { think: '开始梳理', plan: '生成分工', direct: '立即执行' }[mode]);
+    const label = { think: '开始梳理', plan: '生成分工', direct: '立即执行' }[mode];
+    ui('begin').setAttribute('aria-label', label); ui('begin').title = label + ' (Ctrl / ⌘ + Enter)';
   };
   ui('goal').oninput = updateCreate;
   ui('goal').onkeydown = ui('note').onkeydown = hotkey;
@@ -95,7 +240,9 @@ window.mountBlueprint = function (api) {
     if (ui('begin').disabled) return;
     const model = modelRef && { vendor: modelRef.vendor, id: modelRef.id };
     const goal = ui('goal').value;
-    if (await send('create', { goal, model, mode, root: state.root, readOnly: ui('read').checked })) {
+    const attachments = uploads.map(({ name, base64 }) => ({ name, base64 }));
+    if (await send('create', { goal, model, mode, root: directory.root, readOnly: locked(), personaId, language, attachments })) {
+      uploads.length = 0; drawAttachments();
       if (ui('goal').value === goal) ui('goal').value = '';
       updateCreate();
     }
@@ -284,7 +431,7 @@ window.mountBlueprint = function (api) {
     const reviewing = project.review && n.kind !== 'plan';
     ui('reset').disabled = running() || reviewing; ui('edit').hidden = n.kind !== 'expert' || n.state === 'done'; ui('edit').disabled = running();
     ui('note').hidden = busy(n) || reviewing;
-    ui('send').disabled = n.state === 'stopping' || (!busy(n) && (running() || !ready(n) || reviewing || project.root !== state.root));
+    ui('send').disabled = n.state === 'stopping' || (!busy(n) && (running() || !ready(n) || reviewing || !state.rootAvailable));
     set('send', busy(n) ? '暂停节点' : reviewing ? '待确认分工' : !ready(n) ? '等待依赖' : n.state === 'error' ? '重试' : n.state === 'done' ? '发送' : '执行节点');
   }
   // One optional choice plus free text, as expected by the blueprint broker.
@@ -389,7 +536,6 @@ window.mountBlueprint = function (api) {
     ui('alert').hidden = !data.pending.length; set('alert', `待处理 ${data.pending.length}`);
     syncReadOnly();
     updateCreate();
-    ui('folder').title = data.root; set('folder', data.root || '请先打开本地文件夹');
     if (switched || !project) show();
     if (!project) return;
     const key = nodes().map(n => n.id).join();
@@ -406,22 +552,30 @@ window.mountBlueprint = function (api) {
     const done = nodes().filter(n => n.state === 'done').length;
     set('title', fmt(project.goal)); ui('title').title = project.goal;
     set('info', `${done}/${nodes().length} 完成 · ${project.model.name || project.model.id} · ${project.root}`);
-    ui('info').title = project.root;
+    ui('info').title = [project.root, personaName(project.personaId), languageName(project.language), ...(project.attachments || []).map(a => a.name)].filter(Boolean).join('\n');
     const blocked = nodes().find(n => n.state === 'error');
-    const hint = data.storageError || (project.root !== data.root ? '请切回原目录后继续。' : project.review ? '请核对任务和读写权限。' : blocked ? `${blocked.name} 失败，请打开节点重试。` : nodes().some(n => n.state === 'paused') ? '已暂停。继续会重新请求模型，保留已有改动。' : '');
+    const hint = data.storageError || (!data.rootAvailable ? '请切回原目录后继续。' : project.review ? '请核对任务和读写权限。' : blocked ? `${blocked.name} 失败，请打开节点重试。` : nodes().some(n => n.state === 'paused') ? '已暂停。继续会重新请求模型，保留已有改动。' : '');
     set('hint', hint); ui('hint').hidden = !hint;
     ui('add').disabled = running() || nodes().length >= 8 || (nodes()[0].kind === 'plan' && nodes()[0].state !== 'done');
     const complete = done === nodes().length;
-    ui('run').disabled = !running() && (complete || !!blocked || project.root !== data.root);
+    ui('run').disabled = !running() && (complete || !!blocked || !data.rootAvailable);
     ui('run').hidden = complete;
     set('run', running() ? '暂停全部' : project.review ? '确认分工并执行' : '继续执行');
     paintCards(); drawLinks(); detail();
   }
   async function refresh() {
-    try { receive(await call('blueprint', { op: 'state' })); }
+    try { await loadSettings(); }
     catch (err) { set('folder', err.message); toast(err.message, true); }
+    try { receive(await call('blueprint', { op: 'state' })); }
+    catch (err) { toast(err.message, true); }
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh(); });
+  function hide() {
+    menu.hidePopover();
+    voiceGeneration++;
+    if (recording && !dictating) void dictate('cancel');
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hide(); else void refresh(); });
+  updateCreate();
   void refresh();
-  return { show, receive };
+  return { show, hide, receive };
 };
