@@ -35,6 +35,7 @@ window.mountBlueprint = function (api) {
   // The iframe only owns layout and the graph target. All input, including
   // clipboard data and drag/drop, stays in the workbench ChatWidget.
   let inputFrame, lastInput, focusInput = false;
+  let retryTimer, retryKey, retries = 0;
   function syncInput() {
     cancelAnimationFrame(inputFrame);
     inputFrame = requestAnimationFrame(() => {
@@ -44,22 +45,40 @@ window.mountBlueprint = function (api) {
       const r = slot.getBoundingClientRect();
       const pane = ui(home ? 'home' : 'detail').getBoundingClientRect();
       const visible = state && !document.hidden && !ui('app').hidden && !ui('dialog').open &&
-        !document.querySelector(':popover-open') && !running() && r.width && r.height &&
+        !document.querySelector(':popover-open') && !running() && innerWidth && innerHeight &&
+        pane.width && pane.height && r.width && r.height &&
         (home || (n && !ui('send').disabled && tab === 'chat'));
       const data = visible ? { id: project?.id || '', nodeId: n?.id, mode,
         box: { left: r.left / innerWidth, top: r.top / innerHeight, width: r.width / innerWidth, height: r.height / innerHeight,
           clipTop: Math.max(0, pane.top - r.top) / r.height, clipBottom: Math.max(0, r.bottom - pane.bottom) / r.height } } : {};
       const key = JSON.stringify([data, n && visible ? state.revision : null]);
-      if (lastInput === key && !focusInput) return;
+      if (lastInput === key && !focusInput && retryKey !== key) return;
+      clearTimeout(retryTimer);
+      retryKey = undefined;
+      if (lastInput !== key || focusInput) retries = 0;
       lastInput = key;
       call('blueprint', { op: 'input', ...data, focus: focusInput }).then(ok => {
-        if (lastInput === key && visible) slot.textContent = ok ? '' : 'Chat 未就绪，点击重试';
+        if (lastInput !== key || !visible) return;
+        // The first measurement may precede registration of the editor pane.
+        // Retry only that pending home layout, never submit or request focus.
+        if (!ok && home && retries < 3) {
+          retryTimer = setTimeout(() => {
+            if (lastInput !== key || document.hidden || ui('app').hidden) return;
+            retryKey = key;
+            syncInput();
+          }, 100 * 2 ** retries++);
+          return;
+        }
+        slot.textContent = ok ? '' : 'Chat 未就绪，点击重试';
       }).catch(err => { if (lastInput === key && visible) slot.textContent = `${err.message} · 点击重试`; });
       focusInput = false;
     });
   }
   const slots = new ResizeObserver(syncInput);
-  for (const id of ['goal-slot', 'note-slot', 'app', 'detail', 'home']) slots.observe(ui(id));
+  // A wrapped mode row or a late font can move the slot without resizing it.
+  for (const id of ['goal-slot', 'note-slot', 'app', 'detail', 'home', 'create', 'modes']) slots.observe(ui(id));
+  document.fonts.ready.then(() => syncInput());
+  document.fonts.addEventListener('loadingdone', () => syncInput());
   for (const id of ['goal-slot', 'note-slot']) ui(id).onclick = () => { focusInput = true; syncInput(); };
   for (const id of ['home', 'detail']) ui(id).addEventListener('scroll', syncInput, { passive: true });
   document.addEventListener('toggle', syncInput, true);
@@ -951,6 +970,8 @@ window.mountBlueprint = function (api) {
   function hide() {
     clearGesture();
     popup.hidePopover();
+    clearTimeout(retryTimer);
+    retryKey = undefined;
     cancelAnimationFrame(inputFrame); lastInput = undefined;
     void call('blueprint', { op: 'input' }).catch(() => {});
   }

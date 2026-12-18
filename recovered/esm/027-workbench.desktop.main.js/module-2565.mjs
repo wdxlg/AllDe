@@ -89,11 +89,44 @@ function mountBlueprintEditor(accessor, webview) {
       }
     });
     widget.render(host);
+    // A fresh session can toggle welcome visibility after the first layout.
+    // Keep its reserved list height out of the input's flow in this host only.
+    for (const panel of [widget.welcomeMessageContainer, widget.listContainer]) {
+      panel.style.setProperty("display", "none", "important");
+      panel.style.setProperty("position", "absolute", "important");
+      panel.style.setProperty("visibility", "hidden", "important");
+    }
+    widget.container.style.setProperty("justify-content", "flex-start", "important");
+    widget.inputPart.element.style.setProperty("margin-top", "0", "important");
     widget.input.options.suppressModelPersistence = true;
     const controls = installAllDeChatSessionControls(owner, widget, host);
     // Blueprint drafts are scoped from the start: using their menus must not
     // mutate the defaults or the draft in the right-hand Chat pane.
     controls.ocSessionStarted = resource => !!(resource ?? widget.viewModel?.sessionResource);
+    // The webview sends fractions. Its host can still be hidden or changing
+    // size when Chat mounts, even if those fractions never change again.
+    const fitInput = () => {
+      if (!visible || store.isDisposed) return;
+      const { clientHeight: height, clientWidth: width } = host;
+      if (!height || !width) return;
+      widget.setInputPartMaxHeightOverride(height + MIN_LIST_HEIGHT);
+      widget.layout(height, width);
+    };
+    const win = host.ownerDocument.defaultView;
+    let fitFrame;
+    const scheduleFit = () => {
+      if (!visible || fitFrame !== undefined) return;
+      fitFrame = win.requestAnimationFrame(() => {
+        fitFrame = undefined;
+        fitInput();
+      });
+    };
+    const resize = new ResizeObserver(scheduleFit);
+    resize.observe(host);
+    store.add(toDisposable(() => {
+      resize.disconnect();
+      if (fitFrame !== undefined) win.cancelAnimationFrame(fitFrame);
+    }));
     const hide = () => {
       visible = false;
       if (active) active.bound = false;
@@ -117,6 +150,7 @@ function mountBlueprintEditor(accessor, webview) {
       }
       if (store.isDisposed) return;
       Object.assign(host.style, { display: "block", left: box.left * 100 + "%", top: box.top * 100 + "%", width: box.width * 100 + "%", height: box.height * 100 + "%" });
+      host.style.background = root ? "var(--vscode-editor-background)" : "transparent";
       host.style.clipPath = `inset(${100 * box.clipTop}% 0 ${100 * box.clipBottom}% 0)`;
       if (active !== draft) {
         if (active) {
@@ -142,12 +176,8 @@ function mountBlueprintEditor(accessor, webview) {
       }
       visible = true;
       widget.setVisible(true);
-      // History and execution live on the graph. Reserve the whole slot for
-      // the native input, including the attachment tray and secondary toolbar.
-      widget.listContainer.style.setProperty("display", "none", "important");
-      widget.welcomeMessageContainer.style.setProperty("display", "none", "important");
-      widget.setInputPartMaxHeightOverride(host.clientHeight + MIN_LIST_HEIGHT);
-      widget.layout(host.clientHeight, host.clientWidth);
+      fitInput();
+      scheduleFit();
       if (spec.focus) widget.focusInput();
       return draft.resource;
     };
