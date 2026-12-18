@@ -69,6 +69,7 @@ function activate(context) {
 	const localTest = createLocalTestServerManager({ appRoot: vscode.env.appRoot, stateDir: store.stateDir, log });
 	const githubClient = createGitHubCloudClient({ vscode, secrets: context.secrets, log });
 	const clientCommit = readClientCommit();
+	const releases = require('./lib/releases.js').createReleases({ vscode, context, store, deployCloudServerOverSsh, log });
 
 	let activeBridge = null;
 	let activeSync = null;
@@ -155,6 +156,8 @@ function activate(context) {
 			isCloudMode: info.isCloud,
 			profileId: pid,
 			profileName: profile.name || '默认云服务器',
+			localBuild: releases.build.slice(0, 10),
+			followBuild: releases.enabled(profile),
 			profiles: store.listProfiles(),
 			transport: profile.transport || 'ssh-tunnel',
 			serverUrl: profile.serverUrl || cfg.serverUrl || '',
@@ -347,6 +350,8 @@ function activate(context) {
 				throw new Error('云服务器的 VS Code Remote 宿主未启用');
 			}
 
+			await releases.beforeSwitch(profile, conn, health, progress);
+			if (pid !== activeProfileId()) throw new Error('目标服务器已切换，请重新连接');
 			const existing = store.findMappingByLocal(localDir);
 			const projectId = (existing && existing.projectId) || deriveProjectId(localDir);
 			progress.report({ message: `准备云端项目目录 (${projectId})...` });
@@ -399,7 +404,8 @@ function activate(context) {
 				title: 'AllDe：切回本地前正在拉取云端最新更改...',
 				cancellable: false
 			}, async () => {
-				try { await activeSync.syncNow(); } catch (err) { log(`[cloud] final sync warning: ${err.message}`); }
+				const result = await activeSync.syncNow();
+				if (result?.skipped || activeSync.getStatus().lastError) throw new Error('同步尚未完成，请确认同步记录后再切回本地');
 			});
 			activeSync.stop();
 			activeSync = null;
@@ -476,6 +482,30 @@ function activate(context) {
 
 	// ---- 3. All-in-One Control Panel ----
 	const panel = createPanelController(vscode, {
+		continuity: async ({ action, profileId }) => {
+			const pid = activeProfileId();
+			if (profileId !== pid) throw new Error('服务器选择已变化，请刷新');
+			const profile = store.getProfile(pid);
+			if (!profile) throw new Error('请先保存服务器配置');
+			if (action === 'follow') {
+				const result = await releases.toggle(profile);
+				await pushPanelState();
+				return result;
+			}
+			if (action === 'chat' || action === 'jobs') {
+				if (!currentRemoteInfo().isCloud) throw new Error('请切换到云端后操作');
+				return vscode.commands.executeCommand('allde.cloud.manageHostedTurn', action);
+			}
+			if (action !== 'backup' && action !== 'restore') throw new Error('无效操作');
+			if (currentRemoteInfo().isCloud) throw new Error('请先切回本地窗口再迁移');
+			if (!vscode.workspace.isTrusted) throw new Error('请在受信任的本地窗口执行迁移');
+			const conn = await resolveEndpoint(pid, { ensureTunnel: true });
+			if (activeProfileId() !== pid || !conn.profile || conn.profile.transport !== profile.transport || conn.profile.sshHost !== profile.sshHost || conn.profile.serverUrl !== profile.serverUrl) throw new Error('服务器选择已变化，请刷新');
+			if (!conn.token || !conn.serverUrl) throw new Error('请先连接目标节点');
+			if (profile.transport !== 'ssh-tunnel' && (!conn.serverUrl.startsWith('https:') || conn.allowInsecureTls)) throw new Error('迁移需要 SSH 隧道或可验证的 HTTPS');
+			const target = profile.transport === 'ssh-tunnel' ? profile.sshHost : new URL(conn.serverUrl).host;
+			return require('./lib/vault.js').transfer({ vscode, context, conn, action, target });
+		},
 		pushState: async () => {
 			await pushPanelState();
 			const pid = activeProfileId();

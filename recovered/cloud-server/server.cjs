@@ -78,6 +78,7 @@ function createCloudServer(options = {}) {
 		overrideTargetPort: options.overrideVscodePort || 0
 	});
 	const sync = createSyncService({ home, cfg, log });
+	const continuity = require('./lib/continuity.cjs').createContinuity(home);
 
 	function telemetry() {
 		const totalMem = os.totalmem();
@@ -102,6 +103,7 @@ function createCloudServer(options = {}) {
 			projectsRoot: cfg.projectsRoot,
 			projectsCount: sync.listProjects().length,
 			activeTunnels: tunnel.getActiveTunnelCount(),
+			...continuity.status(),
 			vscodeServer: vscodeServer.status()
 		};
 	}
@@ -124,6 +126,10 @@ function createCloudServer(options = {}) {
 		try {
 			if (p === '/__oc_cloud/health' && req.method === 'GET') {
 				return sendJson(res, 200, telemetry());
+			}
+			if (p === '/__oc_cloud/vault' && (req.method === 'POST' || req.method === 'GET')) {
+				const body = req.method === 'POST' ? JSON.parse((await readRequestBody(req, 150 * 1024 * 1024)).toString('utf8')) : null;
+				return sendJson(res, 200, continuity.vault(body));
 			}
 
 			if (p === '/__oc_cloud/session' && req.method === 'GET') {

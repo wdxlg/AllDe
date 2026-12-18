@@ -216,6 +216,7 @@ function createVscodeServerManager({ baseDir, home, cfg, serverToken, serverToke
 			if (/^(VSCODE_|ELECTRON_RUN_AS_NODE)/.test(k)) delete env[k];
 		}
 		env.ALLDE_CLOUD_SERVER = '1';
+		env.ALLDE_TURN_WORKER = path.join(__dirname, 'turn-worker.cjs');
 		env.ALLDE_DATA_ROOT = env.ALLDE_DATA_ROOT || path.join(home, 'allde-data');
 		fs.mkdirSync(env.ALLDE_DATA_ROOT, { recursive: true });
 

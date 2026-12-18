@@ -28,6 +28,11 @@ if (fs.existsSync(path.join(srvSrc, 'server.cjs'))) {
 	const srvDst = path.join(target, 'cloud-server');
 	fs.rmSync(srvDst, { recursive: true, force: true });
 	fs.cpSync(srvSrc, srvDst, { recursive: true, filter });
+	// Also identify standalone exports that do not have the desktop receipt.
+	try {
+		const rev = require('node:child_process').execFileSync('git', ['rev-parse','HEAD'], {cwd:root,encoding:'utf8',windowsHide:true}).trim();
+		if (/^[a-f0-9]{40,64}$/i.test(rev)) fs.writeFileSync(path.join(srvDst, 'desktop-build.txt'), rev);
+	} catch { console.warn('[cloud-runtime] source revision unavailable'); }
 	for (const f of ['Start-Cloud-Server.cmd', 'Stop-Cloud-Server.cmd']) {
 		const srcFile = path.join(srvSrc, f);
 		if (fs.existsSync(srcFile)) {

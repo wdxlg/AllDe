@@ -219,6 +219,7 @@ function buildPanelHtml(nonce) {
   .hidden { display: none !important; }
   details summary { cursor: pointer; font-size: 12px; color: var(--muted); user-select: none; margin: 8px 0; }
   .subpanel { padding: 10px 12px; border: 1px solid var(--border); border-radius: 2px; background: var(--surface); margin-bottom: 10px; }
+  ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.css'), 'utf8')}
 </style>
 </head>
 <body>
@@ -227,7 +228,7 @@ function buildPanelHtml(nonce) {
 <div class="topbar">
   <div class="brand">
     ${ICONS.cloud}
-    <span class="brand-title">云服务器控制台</span>
+    <span class="brand-title">云工作区</span>
     <span class="sep"></span>
     <span class="status-inline">
       <span id="topDot" class="dot accent"></span>
@@ -241,25 +242,45 @@ function buildPanelHtml(nonce) {
   </div>
 </div>
 
-<!-- VS Code Underline Tabs -->
-<div class="tabbar">
-  <button class="tab active" data-tab="servers">${ICONS.server}<span>SSH 服务器</span></button>
-  <button class="tab" data-tab="github">${ICONS.github}<span>GitHub 云端</span></button>
+<div class="console-shell">
+<nav class="tabbar" aria-label="云工作区导航">
+  <small>环境</small>
+  <button class="tab active" data-tab="servers" aria-current="page">${ICONS.server}<span>服务器</span></button>
+  <button class="tab" data-tab="github">${ICONS.github}<span>GitHub</span></button>
   <button class="tab" data-tab="local">${ICONS.laptop}<span>本机试跑</span></button>
+  <small>管理</small>
+  <button class="tab" data-tab="continuity">${ICONS.cloud}<span>云端托管</span></button>
   <button class="tab" data-tab="sync">${ICONS.sync}<span>同步与日志</span></button>
-</div>
+</nav>
 
 <div class="main">
-  <div id="notice" class="notice">
+  <div id="notice" class="notice" role="status">
     <span id="noticeText"></span>
     <button id="btnCloseNotice" class="ghost icon-only" title="关闭">&times;</button>
   </div>
 
+  <div id="pane-continuity" class="pane">
+    <div class="section">
+      <div class="section-head"><span class="section-title">${ICONS.cloud}普通对话</span><button class="ghost" data-cloud-action="jobs">${ICONS.log}记录与停止</button></div>
+      <div class="setting-line"><div><strong>离线托管</strong><p>在云端工作区启用。指定模型接收纯文字对话后可关闭电脑。工具与附件仍需在线。</p></div><button data-cloud-action="chat">管理托管</button></div>
+      <p class="continuity-hint">重连后，在原对话发送「取回云端答复」即可查看最近一次结果，不重复调用模型。要终止生成，请使用「记录与停止」。</p>
+    </div>
+    <div class="section">
+      <div class="section-head"><span class="section-title">${ICONS.sync}迁移与恢复</span></div>
+      <div class="setting-line"><div><strong>聊天库与偏好设置</strong><p>在本地窗口加密备份聊天、设置和快捷键。可选模型、MCP 和任务配置。换机后用同一口令恢复。</p></div>
+      <div class="row"><button data-cloud-action="backup">加密备份</button><button class="outline" data-cloud-action="restore">恢复</button></div></div>
+    </div>
+    <div class="section">
+      <div class="section-head"><span class="section-title">${ICONS.server}服务版本</span></div>
+      <div class="setting-line"><div><strong>跟随桌面版升级</strong><p>仅限已授权的 SSH 托管节点。切入云端前自动检查，有活动连接或托管任务时暂缓。</p><code id="releasePair"></code></div><button class="outline" id="followBuild" data-cloud-action="follow">开启</button></div>
+    </div>
+    <div id="jobSummary" class="ledger" role="status" aria-live="polite"></div>
+  </div>
   <!-- TAB 1: SSH & Direct Servers -->
   <div id="pane-servers" class="pane active">
     <div class="section">
       <div class="section-head">
-        <span class="section-title">${ICONS.server}<span>服务器列表</span></span>
+        <span class="section-title">${ICONS.server}<span>我的服务器</span></span>
         <div class="row">
           <button id="btnAddServer" class="outline">${ICONS.plus}<span>新建服务器</span></button>
         </div>
@@ -271,10 +292,10 @@ function buildPanelHtml(nonce) {
 
     <div class="section">
       <div class="section-head">
-        <span class="section-title"><span>连接与部署配置</span></span>
+        <span class="section-title"><span>连接与部署</span></span>
         <div class="seg">
-          <button id="segSsh" class="active" type="button">SSH 托管（自动隧道）</button>
-          <button id="segDirect" type="button">直连 URL + Token</button>
+          <button id="segSsh" class="active" type="button">SSH 托管</button>
+          <button id="segDirect" type="button">直连</button>
         </div>
       </div>
 
@@ -398,7 +419,7 @@ function buildPanelHtml(nonce) {
     <!-- Telemetry -->
     <div class="section">
       <div class="section-head">
-        <span class="section-title"><span>运行遥测</span></span>
+        <span class="section-title"><span>运行状态</span></span>
         <span id="healthMeta" class="muted" style="font-size:11px;">未连接</span>
       </div>
       <div class="telemetry">
@@ -560,6 +581,7 @@ function buildPanelHtml(nonce) {
   </div>
 </div>
 
+</div>
 <script nonce="${nonce}">
 (function(){
   const vscode = acquireVsCodeApi();
@@ -568,6 +590,17 @@ function buildPanelHtml(nonce) {
   let connMode = 'ssh';
   let userSelectedMode = false;
   let lastState = null;
+  const cloudActions = [...document.querySelectorAll('[data-cloud-action]')];
+  cloudActions.forEach(button => button.addEventListener('click', () => {
+    cloudActions.forEach(b => b.disabled = true);
+    $('jobSummary').textContent = '处理中…';
+    vscode.postMessage({ type: 'continuity', action: button.dataset.cloudAction, profileId: lastState?.profileId });
+  }));
+  window.addEventListener('message', event => {
+    if (event.data?.type !== 'continuityDone') return;
+    cloudActions.forEach(b => b.disabled = false);
+    if (event.data.profileId === lastState?.profileId) $('jobSummary').textContent = event.data.summary || '';
+  });
 
   function esc(s) {
     return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -576,6 +609,8 @@ function buildPanelHtml(nonce) {
 
   function switchTab(name) {
     activeTab = name;
+    document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-current', b.dataset.tab === name ? 'page' : 'false'));
+    window.scrollTo(0, 0);
     document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
     document.querySelectorAll('.pane').forEach((p) => p.classList.toggle('active', p.id === 'pane-' + name));
   }
@@ -645,6 +680,12 @@ function buildPanelHtml(nonce) {
 
   function renderProfiles(state) {
     const listEl = $('profileList');
+    listEl.onkeydown = event => {
+      if (event.target.matches('[data-select-profile]') && (event.key === 'Enter' || event.key === ' ')) {
+        event.preventDefault();
+        event.target.click();
+      }
+    };
     const profiles = Array.isArray(state.profiles) ? state.profiles : [];
     if (!profiles.length) {
       listEl.innerHTML = '<div class="empty">暂无已保存的服务器，请在下方填写并一键部署</div>';
@@ -655,7 +696,7 @@ function buildPanelHtml(nonce) {
       const endpoint = p.transport === 'direct' ? (p.serverUrl || '-') : ((p.sshUser || 'root') + '@' + (p.sshHost || '-') + ':' + (p.sshPort || 22));
       const modeTag = p.transport === 'direct' ? '直连' : 'SSH 隧道';
       const dotCls = selected && state.health && state.health.ok ? 'ok' : selected ? 'accent' : '';
-      return '<div class="list-row clickable ' + (selected ? 'selected' : '') + '" data-select-profile="' + esc(p.id) + '">'
+      return '<div class="list-row clickable ' + (selected ? 'selected' : '') + '" data-select-profile="' + esc(p.id) + '" tabindex="0" aria-current="' + (selected ? 'true' : 'false') + '">'
         + '<div class="list-main">'
         + '<span class="dot ' + dotCls + '"></span>'
         + '<div class="list-text"><div class="list-title">' + esc(p.name || p.id) + '</div><div class="list-sub">' + esc(endpoint) + '</div></div>'
@@ -790,6 +831,13 @@ function buildPanelHtml(nonce) {
   function render(state) {
     if (!state) return;
     lastState = state;
+    if ($('jobSummary').dataset.profile !== state.profileId) {
+      $('jobSummary').dataset.profile = state.profileId;
+      $('jobSummary').textContent = '';
+    }
+    $('releasePair').textContent = (state.profileName || '当前节点') + '    ·    桌面  ' + (state.localBuild || '未标记') + '    /    云端  ' + (String(state.health?.desktopBuild || '').slice(0, 10) || '未识别');
+    $('followBuild').textContent = state.followBuild ? '已开启 · 关闭' : '开启';
+    $('followBuild').setAttribute('aria-pressed', String(!!state.followBuild));
     const isCloud = !!state.isCloudMode;
     $('topDot').className = 'dot ' + (isCloud ? 'ok' : 'accent');
     $('topModeText').textContent = isCloud ? '云端运行' : '本地运行';
@@ -1029,6 +1077,11 @@ function createPanelController(vscode, handlers) {
 		panel.webview.onDidReceiveMessage(async (msg) => {
 			try {
 				if (msg.type === 'ready') await handlers.pushState();
+				else if (msg.type === 'continuity') {
+					let summary = '';
+					try { summary = await handlers.continuity(msg); }
+					finally { post({ type: 'continuityDone', summary, profileId: msg.profileId }); }
+				}
 				else if (msg.type === 'selectProfile') await handlers.selectProfile(msg);
 				else if (msg.type === 'createProfile') await handlers.createProfile(msg);
 				else if (msg.type === 'deleteProfile') await handlers.deleteProfile(msg);

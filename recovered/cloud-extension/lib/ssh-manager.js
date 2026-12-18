@@ -222,6 +222,9 @@ function buildTempDeployBundle({ appRoot, onLog = () => {} }) {
 		return keep;
 	};
 	fs.cpSync(cloudDir, stageDir, { recursive: true, filter: filterBase });
+	const release = require('./releases.js').desktopRelease(appRoot);
+	if (release.id) fs.writeFileSync(path.join(stageDir, 'desktop-build.txt'), release.id, 'utf8');
+	fs.writeFileSync(path.join(stageDir, 'desktop-built-at.txt'), String(release.builtAt), 'utf8');
 	if (extDir) {
 		fs.cpSync(extDir, path.join(stageDir, 'extensions', 'allde'), {
 			recursive: true,
@@ -256,7 +259,7 @@ function shQuote(s) {
  * 3) Installs/starts systemd service (or background nohup fallback for non-root/container).
  * 4) Reads back the generated Bearer token and verifies /healthz on remote 127.0.0.1:<port>.
  */
-async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = () => {} }) {
+async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = () => {}, beforeUpload }) {
 	const remoteDir = String(cfg.remoteDir || '/opt/allde-cloud').trim() || '/opt/allde-cloud';
 	const remoteDataDir = String(cfg.remoteDataDir || `${remoteDir}/data`).trim();
 	const remotePort = Math.max(1024, Math.min(65530, Number(cfg.remotePort) || 8760));
@@ -313,6 +316,7 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 	try {
 		onProgress(`[3/5] 正在通过 SSH 上传并解压到 ${remoteDir} ...`);
 		const tarExe = findTarBinary();
+		if (beforeUpload) await beforeUpload();
 		const tarProc = cp.spawn(tarExe, ['-czf', '-', '-C', bundle.stageDir, '.'], {
 			stdio: ['ignore', 'pipe', 'pipe'],
 			windowsHide: true
@@ -320,7 +324,24 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 		let tarErr = '';
 		tarProc.stderr.on('data', (c) => { tarErr += c.toString('utf8'); });
 
-		const extractCmd = `set -e; mkdir -p ${shQuote(remoteDir)} ${shQuote(remoteDataDir)}; rm -rf ${shQuote(remoteDir + '/extensions/allde')} ${shQuote(remoteDir + '/lib')}; tar -xzf - -C ${shQuote(remoteDir)}; echo OC_UPLOAD_OK`;
+		// Never delete the running server before receiving and validating the full archive.
+		const extractCmd = [
+			'set -eu', `dir=${shQuote(remoteDir)}`, `mkdir -p "$dir" ${shQuote(remoteDataDir)}`,
+			'cd "$dir"', 'mkdir .allde-install-lock',
+			`trap 'rmdir .allde-install-lock 2>/dev/null || :' EXIT`,
+			'stage=$(mktemp -d ./.allde-stage.XXXXXXXX)',
+			'tar -xzf - -C "$stage"',
+			'test -s "$stage/server.cjs" && test -s "$stage/lib/turn-worker.cjs" && test -s "$stage/extensions/allde/dist/extension.js" || exit 40',
+			'old=$(mktemp -d ./.allde-previous.XXXXXXXX)',
+			'mkdir -p extensions "$old/extensions"',
+			'for part in lib extensions/allde desktop-build.txt desktop-built-at.txt server.cjs; do',
+			'  if [ -e "$part" ]; then mv "$part" "$old/$part"; fi',
+			'  if [ -e "$stage/$part" ]; then mv "$stage/$part" "$part"; fi',
+			'done',
+			'for item in "$stage"/*; do if [ -f "$item" ]; then mv "$item" ./; fi; done',
+			'rmdir "$stage/extensions" "$stage" 2>/dev/null || :',
+			'echo OC_UPLOAD_OK'
+		].join('\n');
 		const uploadRes = await runSshCommand(cfg, password, extractCmd, {
 			stdinStream: tarProc.stdout,
 			timeoutMs: 300000
@@ -383,7 +404,7 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 	const started = await runSshCommand(cfg, password, startScript, { timeoutMs: 90000 });
 	const resMatch = /OC_DEPLOY_RESULT MODE=(\S+) PORT=(\d+) TOKEN=(\S+)/.exec(started.stdout);
 	if (!resMatch) {
-		throw new Error(`云端服务启动未返回令牌：\n${(started.stdout + '\n' + started.stderr).trim().slice(-600)}`);
+		throw new Error('云端服务启动未返回有效回执，请检查服务器日志');
 	}
 	const [, serviceMode, deployedPort, token] = resMatch;
 	onProgress(`[5/5] 云端服务已启动（模式：${serviceMode}，端口：${deployedPort}），正在建立本机加密连接...`);
