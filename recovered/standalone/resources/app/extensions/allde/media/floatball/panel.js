@@ -2,10 +2,16 @@
 // window.ocfb（预加载脚本）= 截图 / 剪贴板 / 隐藏面板 / 打开主窗口；/fb/api/* = 发消息、读回复、审批（复用电脑上的聊天）。
 (() => {
   "use strict";
-  const q = new URLSearchParams(location.search);
-  const T = q.get("t") || sessionStorage.getItem("ocfbT") || "";
+  // Same document and renderer in the viewer, with a per-frame host instead of
+  // Electron. Never inherit a native token, opener, draft or session key.
+  const embedded = location.hash === "#viewer";
+  const viewer = embedded && window.frameElement?.alldeConversation?.(window);
+  if (embedded && !viewer) return;
+  const q = new URLSearchParams(embedded ? "" : location.search);
+  const T = embedded ? "" : q.get("t") || sessionStorage.getItem("ocfbT") || "";
   if (q.get("t")) { sessionStorage.setItem("ocfbT", T); history.replaceState(null, "", location.pathname); }
-  const fb = window.ocfb || null;
+  const fb = viewer || window.ocfb || null;
+  const draftId = () => crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, "0")).join("");
   const $ = (id) => document.getElementById(id);
   const IC = { add: "\uea60", folder: "\uea83", folderOpened: "\ueaf7", rootFolder: "\ueaf7", goToFile: "\uea94", files: "\ueaf0", selection: "\ueb85", terminal: "\uea85", symbol: "\ueb5b", symMethod: "\uea8c", check: "\ueab2", error: "\uea87", warning: "\uea6c", loading: "\ueb19", file: "\uea7b", media: "\ueaea", close: "\uea76", sparkle: "\uec4f", send: "\uec0f", stop: "\uead7", text: "\uea93", think: "\uec10", edit: "\uea73", chevron: "\ueab4" };
   const VI = {
@@ -65,6 +71,7 @@
 
   // ---------- 接口 ----------
   async function api(path, body) {
+    if (viewer) return viewer.api(path, body);
     let r;
     try {
       r = await fetch(path, { method: body ? "POST" : "GET", headers: { "x-ocfb-token": T, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, cache: "no-store" });
@@ -293,7 +300,7 @@
     const list = $("list"), turnsEl = $("turns");
     const turns = S.chat ? S.chat.turns || [] : [];
     $("empty").classList.toggle("hidden", turns.length > 0);
-    $("ttl").textContent = "临时对话";
+    $("ttl").textContent = viewer ? "对话" : "临时对话";
     $("ttl").title = $("ttl").textContent;
     const sig = JSON.stringify([turns, S.approvals.map((a) => a.id), S.st && S.st.models && S.st.models.length]);
     if (!force && sig === S.sig) {
@@ -346,7 +353,18 @@
     const b = e.target.closest("button[data-copy]");
     if (!b) return;
     const code = b.closest(".code")?.querySelector("code")?.textContent || "";
-    navigator.clipboard.writeText(code).then(() => {
+    // The LAN viewer can be served over HTTP, without the async Clipboard API.
+    const copy = async () => {
+      if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(code);
+      const field = document.createElement("textarea"), focused = document.activeElement;
+      field.value = code; field.style.cssText = "position:fixed;left:-10000px;top:0";
+      document.body.appendChild(field);
+      try {
+        field.select();
+        if (!document.execCommand("copy")) throw Error("复制失败");
+      } finally { field.remove(); focused?.focus({ preventScroll: true }); }
+    };
+    copy().then(() => {
       b.classList.add("copied");
       b.innerHTML = VI.copied;
       setTimeout(() => { b.classList.remove("copied"); b.innerHTML = VI.copy; }, 1200);
@@ -371,6 +389,7 @@
   async function poll(now) {
     const owner = panelOwner(), seq = ++pollSeq;
     clearTimeout(S.timer);
+    if (viewer && !viewer.visible()) { S.visible = false; return; }
     if (S.key) {
       try {
         const j = await api("/fb/api/chat?key=" + S.key);
@@ -381,6 +400,7 @@
         renderChat(false);
       } catch (e) {
         if (seq !== pollSeq || !onPanel(owner)) return;
+        if (viewer) viewer.readError(e.message);
         if (e.status === 404 || e.status === 400) { toast(e.message, true); newChat(); return; }
       }
     } else setRunning(false);
@@ -389,6 +409,7 @@
   }
   function releaseChat(key) {
     if (!key) return;
+    if (viewer) return viewer.release(key);
     void fetch("/fb/api/release", { method: "POST", keepalive: true, headers: { "x-ocfb-token": T, "content-type": "application/json" }, body: JSON.stringify({ key }) }).catch(() => {});
   }
   // 收起只是隐藏窗口；新建或卸载才结束对话。首轮发送中也能按草稿标识释放。
@@ -396,7 +417,8 @@
   function openChat(key) {
     if (!key) {
       if (S.key || S.sending) releaseChat(S.key || draftKey);
-      draftKey = crypto.randomUUID();
+      draftKey = draftId();
+      if (viewer) viewer.begin(draftKey);
       cancelVoice();
       $("input").value = ""; S.atts = []; renderAtts(); autosize();
     }
@@ -431,6 +453,7 @@
 
   // ---------- 附件 ----------
   function renderAtts() {
+    if (viewer) viewer.attachments(S.atts);
     const box = $("atts"); box.innerHTML = "";
     S.atts.forEach((a, i) => {
       const c = el("span", "att");
@@ -468,6 +491,7 @@
     if (b.disabled) return;
     b.disabled = true;
     try {
+      if (viewer) return viewer.capture();
       const shot = await fb.capture('region');
       if (shot?.path && onPanel(owner)) addImage(shot);
     } catch (e) { toast('截图失败：' + (e.message || e), true); }
@@ -485,6 +509,7 @@
     } catch (e) { toast("读取剪贴板失败：" + (e.message || e), true); }
   }
   function drawImage(old, capture) {
+    if (viewer) return viewer.draw(old);
     if (!fb) return toast('面板不可用。',true);
     const owner = panelOwner(), file = old || capture;
     function check() {
@@ -515,6 +540,12 @@
   }
   function cxFoot(msg) {
     const n = CX.checked.size, cur = CX.rows[CX.focus];
+    if (viewer) {
+      $("cxSum").textContent = cur ? "Enter 执行当前操作" : "";
+      $("cxAdd").disabled = !cur;
+      $("cxAdd").textContent = "确定";
+      return;
+    }
     $("cxSum").textContent = msg ?? (n ? "已选 " + n + " 项" : "未选择（Enter 添加当前行）");
     $("cxAdd").disabled = !n && !(cur && !cur._it.action);
     $("cxAdd").textContent = n ? "添加 (" + n + ")" : "添加";
@@ -551,6 +582,22 @@
       row.addEventListener("mousemove", () => { if (CX.rows[CX.focus] !== row) cxFocus(CX.rows.indexOf(row), false); });
       list.appendChild(row); CX.rows.push(row);
     };
+    if (viewer) {
+      // Same picker and keyboard navigation, with browser-owned inputs only.
+      const actions = [
+        [IC.goToFile, '选择文件…', () => viewer.pick(false)],
+        [IC.folderOpened, '选择文件夹…', () => viewer.pick(true)],
+        [IC.media, '截图并标注', () => viewer.capture()],
+        [IC.edit, '绘制', () => viewer.draw()],
+        [IC.text, '从剪贴板添加', () => doClipboard()]
+      ].filter(([, label]) => cxMatch(q, label));
+      header(IC.files, '添加上下文', actions.length);
+      for (const [ic, name, run] of actions) addRow({ key: name, name, ic, action: () => { closeCx(); void run(); } });
+      if (!actions.length) empty('没有匹配的操作');
+      else cxFocus(Math.max(0, CX.rows.findIndex(row => row._it.key === prev)), false);
+      cxFoot();
+      return;
+    }
     const d = CX.data || {}, R = CX.remote;
     const fileIt = (f, tag) => ({ key: "file:" + f.uri, item: { type: "file", uri: f.uri, name: f.name }, ic: IC.file, name: f.name, path: (tag ? tag + " · " : "") + f.path });
     const rows = [], shown = new Set();
@@ -641,6 +688,7 @@
     showPopEl(box);
     CX.data = CX.data || {};
     cxRender(); $("cxQ").focus();
+    if (viewer) return;
     try { CX.data = await api("/fb/api/ctx"); } catch (e) { cxFoot("读取上下文失败：" + e.message); return; }
     if (CX.open) cxRender();
   }
@@ -654,6 +702,7 @@
   $("cxAdd").onclick = () => cxAddSelected();
   $("cxQ").addEventListener("input", () => {
     CX.nav = false; clearTimeout(CX.timer);
+    if (viewer) { cxRender(); $("cxList").scrollTop = 0; return; }
     const v = $("cxQ").value;
     if (v.trim()) { CX.remote = { ...CX.remote, pending: true }; CX.timer = setTimeout(() => cxRemote(v), 150); }
     else { CX.seq++; CX.remote = { q: "", files: [], folders: [], symbols: [], pending: false }; }
@@ -680,6 +729,7 @@
     e.preventDefault(); dragDepth = 0; $("drop").classList.add("hidden");
     const files = [...(e.dataTransfer?.files || [])];
     if (!files.length) { const t = e.dataTransfer?.getData("text/plain"); if (t) addText(t, `拖入文本 · ${t.length} 字`); return; }
+    if (viewer) return viewer.importFiles(files);
     for (const f of files) { const p = fb ? fb.pathForFile(f) : ""; if (p) await addPath(p, f.name); else toast("拿不到文件路径：" + f.name, true); }
   });
   $("input").addEventListener("paste", async (e) => {
@@ -688,6 +738,7 @@
     if(!files.length)return;e.preventDefault();const text=dt.getData("text/plain"),input=$("input");
     if(text){input.setRangeText(text,input.selectionStart,input.selectionEnd,"end");input.dispatchEvent(new Event("input",{bubbles:true}));}
     if(files.length>8){toast("一次最多粘贴 8 个文件",true);return;}
+    if (viewer) return viewer.importFiles(files);
     for(const f of files){try{const p=fb.pathForFile(f);if(p){await addPath(p,f.name);continue;}
       if(!/^image\/(png|jpeg|gif|webp|bmp)$/.test(f.type))throw Error("此剪贴板附件没有可用的文件路径，请用选择文件");
       if(f.size>12*1024*1024)throw Error("图片超过 12 MiB");let png=f;
@@ -716,6 +767,14 @@
     if (id) void loopAction(id, "cancel").catch(e => { if (!document.hidden) toast(e.message, true); });
   }
   function cancelVoice(s = V.active) {
+    if (viewer) {
+      const active = browserMic;
+      browserMic = null;
+      if (active) { try { active.abort(); } catch {} }
+      $("bMic").setAttribute("aria-pressed", "false");
+      $("bMic").classList.remove("recording");
+      return;
+    }
     if (!s) return;
     if (V.active === s) V.active = null;
     s.ctrl.abort(); clearTimeout(s.limit); clearTimeout(s.stopTimer);
@@ -784,7 +843,40 @@
       if (s.loop) s.limit = setTimeout(() => { void finishVoice(s); }, 165000);
     } catch (e) { if (s === V.active) { toast("无法开始语音输入：" + (e.message || e), true); cancelVoice(s); } }
   }
-  $("bMic").onclick = () => { void micToggle(); };
+  // Electron's audio endpoints must never be contacted from an embedded page.
+  let browserMic, syncMic;
+  if (viewer) {
+    const mic = $("bMic"), Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    mic.title = "使用浏览器语音识别";
+    syncMic = () => {
+      const enabled = !!Recognition && window.isSecureContext && viewer.canVoice();
+      mic.style.display = enabled ? "" : "none";
+      if (!enabled && browserMic) cancelVoice();
+    };
+    syncMic();
+    mic.addEventListener("contextmenu", e => { e.preventDefault(); e.stopImmediatePropagation(); }, true);
+    mic.onclick = () => {
+      if (!viewer.visible() || !viewer.canVoice()) return;
+      if (browserMic) { browserMic.stop(); return; }
+      const owner = panelOwner();
+      try {
+        const speech = browserMic = new Recognition();
+        speech.lang = document.documentElement.lang || navigator.language || "zh-CN";
+        speech.onstart = () => {
+          if (browserMic !== speech) return;
+          mic.setAttribute("aria-pressed", "true"); mic.classList.add("recording");
+        };
+        speech.onresult = e => {
+          if (speech !== browserMic || !onPanel(owner) || !viewer.visible() || !viewer.canVoice()) return;
+          const input = $("input"), text = e.results[e.resultIndex]?.[0]?.transcript;
+          if (text) { input.setRangeText(text, input.selectionStart, input.selectionEnd, "end"); input.dispatchEvent(new Event("input", { bubbles: true })); }
+        };
+        speech.onerror = e => { if (browserMic === speech && e.error !== 'aborted') toast('浏览器语音识别不可用：' + e.error, true); };
+        speech.onend = () => { if (browserMic === speech) cancelVoice(); };
+        speech.start();
+      } catch (error) { cancelVoice(); toast(error.message, true); }
+    };
+  } else $("bMic").onclick = () => { void micToggle(); };
   addEventListener("pagehide", () => cancelVoice());
   // ---------- 麦克风右键菜单（与聊天麦克风右键菜单相同：麦克风 / 识别声音 / 识别语言，设置共用） ----------
   const MIC_SRC = [["mic", "只识别麦克风"], ["mix", "麦克风 + 电脑声音"], ["system", "只识别电脑声音"]];
@@ -804,7 +896,7 @@
   // ---------- 模型选择（与聊天一样：输入框底部按钮 + 按提供方分组的列表，当前模型打勾） ----------
   function curModel() {
     const ms = (S.st && S.st.models) || [];
-    const want = localStorage.getItem("ocfb.model:draft") || "";
+    const want = (viewer ? viewer.selection : localStorage.getItem("ocfb.model:draft")) || "";
     return ms.find((m) => m.identifier === want) || ms.find((m) => m.identifier === (S.st && S.st.model)) || ms[0] || null;
   }
   function renderModel() {
@@ -921,10 +1013,12 @@
       models: (S.st && S.st.models) || [],
       selected: cur ? cur.identifier : "",
       bounds: () => $("app").getBoundingClientRect(),
-      onSelect: (m) => { if (!onPanel(owner)) { closeModelPicker(); return; } localStorage.setItem("ocfb.model:draft", m.identifier); renderModel(); },
+      onSelect: (m) => { if (!onPanel(owner)) { closeModelPicker(); return; } if (viewer) viewer.selection = m.identifier; else localStorage.setItem("ocfb.model:draft", m.identifier); renderModel(); },
+      ...(viewer ? {} : {
       onManage: () => { api("/fb/api/manage-providers", {}).catch((e) => toast(e.message, true)); },
       loadAgents: () => api("/fb/api/subagents").then((r) => r && r.agents),
       openAgent: (id) => { api("/fb/api/subagent-open", { id }).catch((e) => toast(e.message, true)); },
+      }),
       onClose: () => anchor.classList.remove("open")
     });
   }
@@ -1040,9 +1134,10 @@
     $("input").value = ""; S.atts = []; renderAtts(); autosize();
     try {
       if (!owner.key) body.draftKey = draftKey;
+      if (viewer && mSel) body.model.id = mSel.identifier;
       const r = await api("/fb/api/send", body);
       if (!onPanel(owner)) { releaseChat(r.key); return; }
-      if (!r.key) throw new Error("临时对话不可用。");
+      if (!r.key) throw new Error(viewer ? "对话不可用。" : "临时对话不可用。");
       if (r.key !== S.key) { openChat(r.key); return; }
       setRunning(true); poll(true);
     } catch (e) {
@@ -1120,6 +1215,7 @@
     if (e.target === app && e.propertyName === "clip-path") endCollapse(epoch);
   });
   function collapse() {
+    if (viewer) return viewer.hidePanel();
     if (phase === "closing" || phase === "closed") return;
     const ticket = ++epoch; phase = "closing";
     fb?.panelClosing?.(); closeCtxm(); closeCx(); closeModelPicker();
@@ -1149,7 +1245,7 @@
       app.style.transition = ""; if (sendAck) fb?.openStaged?.(); requestAnimationFrame(reveal);
     });
   }
-  if (fb) {
+  if (fb && !viewer) {
     fb.on("ocfb:prepare-open", (o) => expand(o, true));
     fb.on("ocfb:shown", (o) => expand(o, false));
     fb.on("ocfb:reset-closed", () => resetClosed());
@@ -1166,6 +1262,16 @@
 
   document.addEventListener("visibilitychange", () => { S.visible = document.visibilityState === "visible"; if (S.visible) poll(true); else cancelVoice(); });
   window.__ocfbPanel = { S, md, send, loadState, poll, openChat, newChat, addImage, addPath, addText, renderAtts, collapse, expand };
+  if (viewer) {
+    document.title = "对话";
+    $("ttl").title = "对话";
+    for (const id of ["title", "grip"]) $(id).style.display = "none";
+    // Only the native window needs the 14px gutter for its drop shadow.
+    Object.assign(app.style, { inset: "0", boxShadow: "none", border: "none", borderRadius: "0", clipPath: "none" });
+    app.inert = false;
+    S.visible = true;
+    viewer.mount(window.__ocfbPanel, { toast, cancelVoice, syncMic, closeModelPicker, closeCx, closeCtxm, autosize });
+  }
   openChat(S.key);
   autosize();
   if (fb) fb.panelReady();

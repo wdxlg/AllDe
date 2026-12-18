@@ -19,6 +19,21 @@ for (const n of names) {
   if (n !== "sw.js") hash.update(n + "\0" + text);
 }
 for (const n of binary) { const b = fs.readFileSync(path.join(dir, n)); obj[n] = "base64:" + b.toString("base64"); hash.update(n + "\0").update(b); }
+// Keep the desktop panel's relative links intact. Use the maintained standalone
+// scripts, not the old static copy of panel.js. Include them in the SW version.
+const ball = "resources/app/extensions/allde/media/floatball";
+for (const name of ["panel.html", "panel.css", "panel.js", "ink-editor.js", "codicon.ttf"]) {
+  if (name === "codicon.ttf") obj[name] = "base64:" + fs.readFileSync(path.join(root, "assets/resources/app/out/media", name)).toString("base64");
+  else if (name === "ink-editor.js") obj[name] = read(path.join(root, "recovered/shared/ink-editor.mjs"));
+  else {
+    let text = read(path.join(root, name.endsWith(".js") ? "recovered/standalone" : "assets", ball, name));
+    if (name === "panel.html") text = text.replace('src="oc-model-picker.js"', 'src="panel-picker.js"');
+    obj[name] = text;
+  }
+  hash.update(name + "\0" + obj[name]);
+}
+obj["panel-picker.js"] = read(path.join(root, "recovered/standalone", ball, "oc-model-picker.js"));
+hash.update("panel-picker.js\0" + obj["panel-picker.js"]);
 const version = hash.digest("hex").slice(0, 12);
 if (!obj["sw.js"].includes("__OC_SHELL_VERSION__")) throw new Error("sw.js lacks __OC_SHELL_VERSION__");
 obj["sw.js"] = obj["sw.js"].replace("__OC_SHELL_VERSION__", version);

@@ -585,7 +585,11 @@ function ocViewerParts(answer) {
       ms = end - start;
       for (const [a, b] of clock?.pauses || []) ms -= Math.max(0, Math.min(end, b) - Math.max(start, a));
     }
-    parts.push({ type, text, done, seconds: Number.isFinite(ms) ? Math.max(0, Math.floor(ms / 1000)) : undefined });
+    const failed = type === "failed";
+    parts.push({ type: failed ? "tool" : type, text, done, failed,
+      ...(tool ? { tool: String(p.toolId || ""), title: text } : {}),
+      appearedAt: appeared, step: start > 0 ? { start, end: done ? end : undefined, pausedAt: clock?.pausedAt, pauses: clock?.pauses } : undefined,
+      seconds: Number.isFinite(ms) ? Math.max(0, Math.floor(ms / 1000)) : undefined });
   }
   return parts;
 }
@@ -597,7 +601,8 @@ function ocViewerSnapshot(model) {
   const busy = !!model.requestInProgress.get() || !!model.hasActiveRequest?.get?.() || approvals.length > 0;
   const turns = model.getRequests().map(request => {
     const answer = request.response;
-    return { user: ocWrConfirmText(request.message?.text ?? request.message), parts: ocViewerParts(answer),
+    return { id: request.id, time: request.timestamp, completedAt: answer?.completedAt,
+      user: ocWrConfirmText(request.message?.text ?? request.message), parts: ocViewerParts(answer),
       cancelled: !!answer?.isCanceled,
       error: ocWrConfirmText(answer?.result?.errorDetails?.message) };
   });
@@ -648,10 +653,12 @@ CommandsRegistry.registerCommand("allde.chat.desktopTemporary", async (accessor,
     for (const id of lms.getLanguageModelIds()) {
       const m = lms.lookupLanguageModel(id);
       if (m?.vendor === "allde" && m.isUserSelectable !== false && !lms.isModelHidden?.(id)) {
-        models.push({ id, name: String(m.name || m.id), sections: ocFbModelConfig(null, lms, id)?.sections || [] });
+        models.push({ identifier: id, metadata: m });
       }
     }
-    return { models };
+    models.sort((a, b) => String(a.metadata.name || a.metadata.id).localeCompare(String(b.metadata.name || b.metadata.id)));
+    const entries = ocPickerModelEntries(lms, models);
+    return { models: entries.map(m => ({ ...m, sections: ocFbModelConfig(null, lms, m.identifier)?.sections || [] })) };
   }
   const text = String(input.text || "").trim();
   if (!text || text.length > 12000) throw new Error("请输入 1 至 12000 字的消息。");
@@ -659,15 +666,19 @@ CommandsRegistry.registerCommand("allde.chat.desktopTemporary", async (accessor,
   const target = ocRemoteChatTarget(chats, widgetService, lms, resource);
   if (!target || target.model !== model) throw new Error("对话不可用。");
   const opts = { attachedContext: [], modeInfo: { isBuiltin: true, telemetryModeId: "agent", kind: "agent" } };
-  if (input.image !== undefined) {
-    const data = input.image;
+  const pictures = input.images ?? (input.image !== undefined ? [input.image] : []);
+  if (!Array.isArray(pictures) || pictures.length > 8) throw Error('最多附加 8 张图片。');
+  let total = 0;
+  for (const [index, data] of pictures.entries()) {
     if (typeof data !== 'string' || data.length > 8388630 || !data.startsWith('data:image/png;base64,iVBORw0KGgo')) throw Error('只支持 6 MB 以内的 PNG 图片。');
     const bytes = ocFbBytes(data.slice(22));
     if (bytes.length < 45) throw Error('图片不完整。');
     const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const w = header.getUint32(16), h = header.getUint32(20);
     if (header.getUint32(12) !== 0x49484452 || !w || !h || w > 8192 || h > 8192 || w*h > 16000000) throw Error('图片尺寸无效。');
-    opts.attachedContext.push({kind:'image',id:`viewer-ink-${Date.now()}`,name:'标注.png',value:bytes,mimeType:'image/png',isPasted:true,references:[]});
+    total += bytes.length;
+    if (total > 6 * 1024 * 1024) throw Error('附图合计不能超过 6 MB。');
+    opts.attachedContext.push({kind:'image',id:`viewer-ink-${Date.now()}-${index}`,name:`附图${index+1}.png`,value:bytes,mimeType:'image/png',isPasted:true,references:[]});
   }
   const id = input.modelId;
   if (id) {

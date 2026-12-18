@@ -142,6 +142,10 @@
 	box-shadow: 0 6px 22px var(--vscode-widget-shadow, #0006);
 }
 .allde-dc .dc-assistant:not(.dc-placed) > .dc-grip { display: none; }
+.allde-dc .dc-dock.dc-assistant:not([hidden]) { display: flex; }
+.allde-dc .dc-assistant > iframe.dc-ball-frame { display: block; position: relative; inset: auto; flex: 1 1 0; width: 100%; height: 0; min-width: 0; min-height: 0; margin: 0; border: 0; background: transparent; }
+.allde-dc .dc-panel-status { flex: none; padding: 8px 12px; overflow-wrap: anywhere; color: var(--dc-muted); }
+.allde-dc .dc-panel-status:empty { display: none; }
 .allde-dc .dc-chat-head, .allde-dc .dc-chat-title, .allde-dc .dc-chat-footer { display: flex; align-items: center; gap: 4px; }
 .allde-dc .dc-chat-head { flex: none; padding: 4px 6px 4px 12px; border-bottom: 1px solid var(--dc-border); }
 .allde-dc .dc-chat-title { flex: 1; align-self: stretch; gap: 7px; font-weight: 500; }

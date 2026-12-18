@@ -338,7 +338,308 @@
 	}
 	// The viewer owns the outer window. Inside it use the actual floatball
 	// document, not a second implementation of its composer or turn renderer.
-	function conversationPanel({ root, dock, chatBtn, dismiss, viewerChat, canChoose, canApprove, screenBounds, img, stage, markBtn, view }) {
+	function conversationPanel({ root, dock, chatBtn, dismiss, viewerChat, canChoose, canApprove, canVoice, panelUrl, screenBounds, img, stage, markBtn, view }) {
+		dock.className = 'dc-dock dc-assistant';
+		dock.setAttribute('role', 'region'); dock.setAttribute('aria-label', '对话');
+		const head = make('div', 'dc-chat-head'), title = make('strong', 'dc-chat-title');
+		title.append(icon('chat'), '对话');
+		const fresh = action(make('button', ''), 'add', '新建对话');
+		const pin = action(make('button', ''), 'float', '浮动对话');
+		const fold = action(make('button', ''), 'minus', '收起，保留对话');
+		head.append(title, fresh, pin, fold);
+		const checks = make('div', 'dc-checks');
+		const notice = make('div', 'dc-panel-status'); notice.setAttribute('role', 'status');
+		dock.replaceChildren(head, notice, checks);
+		const bounds = () => {
+			const r = root.getBoundingClientRect(), v = screenBounds();
+			const x = Math.max(0, v.x - r.left), y = Math.max(root.querySelector('.dc-bar')?.offsetHeight || 0, v.y - r.top);
+			return { x, y, w: Math.min(r.right, v.x + v.w) - r.left - x, h: Math.min(r.bottom, v.y + v.h) - r.top - y, left: r.left, top: r.top };
+		};
+		const panel = movable(dock, title, bounds, on => action(pin, on ? 'dock' : 'float', on ? '停靠对话' : '浮动对话'));
+		pin.onclick = () => {
+			if (panel.placed) return panel.reset();
+			const b = bounds(), w = Math.min(420, b.w - 24), h = Math.min(570, b.h - 24);
+			panel.place({ x: b.x + b.w - w - 12, y: b.y + b.h - h - 12, w, h });
+		};
+		let allowed = false, frame, ui, tools, session, editor, pendingMark, lastCheck, permissions;
+		const visible = () => allowed && !dock.hidden && !!dock.getClientRects().length && !document.hidden;
+		const valid = s => !!s && allowed && s === session;
+		const stale = () => Error('对话已变更，请重新操作。');
+		function constrain() {
+			if (dock.hidden) return;
+			const r = root.getBoundingClientRect(), v = screenBounds();
+			dock.style.setProperty('--dc-lift', Math.max(0, r.bottom - v.y - v.h) + 'px');
+			panel.constrain();
+			if (ui && visible() && !ui.S.visible) { ui.S.visible = true; ui.poll(true); tools.autosize(); }
+		}
+		function sync() {
+			chatBtn.classList.toggle('dc-running', !!ui?.S.running);
+			chatBtn.setAttribute('aria-expanded', String(!dock.hidden));
+			fresh.disabled = !ui;
+		}
+		function focus() {
+			if (visible() && !editor && !matchMedia('(pointer: coarse)').matches) frame?.contentDocument?.getElementById('input')?.focus({ preventScroll: true });
+		}
+		function release(key) {
+			const s = session;
+			if (!s || s.key !== key) return;
+			session = undefined; editor?.abort(); editor = null; pendingMark = null;
+			checks.replaceChildren(); lastCheck = ''; notice.textContent = '';
+			if (s.handle) void viewerChat({ action: 'release', handle: s.handle }).catch(() => {});
+		}
+		function begin(key) {
+			release(session?.key);
+			session = { key, options: new Map(), sent: [], models: [], readSeq: 0 };
+		}
+		// Only the host holds the actual desktop handle. The draft, the first
+		// model lookup and the first send all share a single pending open.
+		async function request(s, action, data = {}) {
+			if (!valid(s)) throw stale();
+			if (!s.handle) {
+				s.opening ??= Promise.resolve().then(() => viewerChat({ action: 'open' })).then(({ handle }) => {
+					if (!handle) throw Error('暂时无法创建对话。');
+					if (!valid(s)) { void viewerChat({ action: 'release', handle }).catch(() => {}); throw stale(); }
+					s.handle = handle;
+				}).finally(() => { s.opening = undefined; });
+				await s.opening;
+			}
+			if (!valid(s)) throw stale();
+			if (action === 'answer' && !canApprove() || (action === 'models' || data.modelId) && !canChoose()) throw Error('对话权限已变更。');
+			const result = await viewerChat({ ...data, action, handle: s.handle });
+			if (!valid(s)) throw stale();
+			return result;
+		}
+		function theme() {
+			const css = getComputedStyle(root), color = key => css.getPropertyValue('--vscode-' + key).trim() || undefined;
+			const light = root.closest('.vs, .hc-light, [data-theme="light"], .light') || css.colorScheme === 'light';
+			return { themeKind: light ? 1 : 2, themeColors: { page: color('editor-background'), fg: color('foreground'),
+				mu: color('descriptionForeground'), bd: color('panel-border'), hv: color('toolbar-hoverBackground'),
+				menu: color('menu-background'), inp: color('input-background'), inpBd: color('input-border'),
+				ac: color('button-background'), acFg: color('button-foreground'), link: color('textLink-foreground') } };
+		}
+		function config(s, model) {
+			const sections = structuredClone(s.models.find(m => m.identifier === model)?.sections || []);
+			const values = s.options.get(model) || {};
+			for (const part of sections) for (const row of part.group === 'ocToggle' ? part.toggles || [] : [part]) {
+				if (Object.hasOwn(values, row.key)) row.value = values[row.key];
+			}
+			return { model, sections };
+		}
+		function questions(s, items) {
+			const signature = JSON.stringify(items);
+			if (lastCheck === signature) return;
+			lastCheck = signature;
+			checks.replaceChildren(...items.map(item => confirmation(item, async answer => {
+				if (!valid(s) || !canApprove() || signature !== lastCheck) return;
+				try { await request(s, 'answer', answer); if (valid(s)) ui.poll(true); }
+				catch (e) { if (valid(s)) tools.toast(e.message, true); }
+			})));
+		}
+		async function read(s) {
+			const seq = ++s.readSeq, data = await request(s, 'read');
+			if (seq !== s.readSeq) throw stale();
+			const pending = canApprove() ? data.approvals || [] : [];
+			questions(s, pending.filter(a => a.questions?.length));
+			const approvals = pending.filter(a => !a.questions?.length).map(a => ({ ...a, sessionResource: s.key }));
+			const turns = (data.turns || []).map((turn, i, all) => {
+				const state = turn.cancelled ? 'cancelled' : turn.error ? 'failed' : i !== all.length - 1 ? 'complete' :
+					pending.length || data.awaitingApproval ? 'input' : data.busy ? 'pending' : 'complete';
+				return { ...turn, ...s.sent[i], id: turn.id || String(i + 1), state };
+			});
+			notice.textContent = data.awaitingApproval ? '等待有权限的用户确认' : '';
+			return { chat: { key: s.key, own: true, turns, running: !!data.busy }, sessionResource: s.key, approvals };
+		}
+		async function api(path, body = {}) {
+			const s = session, url = new URL(path, location.origin);
+			// For model settings, `key` is the option name, not the session id.
+			const key = url.pathname === '/fb/api/setting' ? body.chatKey : body.key || body.draftKey || url.searchParams.get('key');
+			if (!valid(s) || (key && key !== s.key)) throw stale();
+			switch (url.pathname) {
+				case '/fb/api/state': {
+					if (canChoose()) {
+						try {
+							const result = await request(s, 'models');
+							s.models = canChoose() ? result.models || [] : [];
+						} catch (e) { if (!valid(s)) throw e; s.models = []; tools.toast(e.message, true); }
+					} else s.models = [];
+					return { ...theme(), settings: { quickPrompts: [] }, models: s.models, model: canChoose() ? host.selection : '' };
+				}
+				case '/fb/api/chat': return read(s);
+				case '/fb/api/model-config': return canChoose() ? config(s, url.searchParams.get('model')) : null;
+				case '/fb/api/setting': {
+					if (!canChoose() || body.what !== 'modelConfig' || !s.models.some(m => m.identifier === body.model)) throw stale();
+					const value = typeof body.value === 'boolean' ? (body.value ? 'on' : 'off') : body.value;
+					s.options.set(body.model, { ...s.options.get(body.model), [body.key]: value });
+					return { config: config(s, body.model) };
+				}
+				case '/fb/api/send': {
+					const selected = canChoose() && body.model && s.models.find(m => m.identifier === body.model.id);
+					if (body.model && !selected) throw Error('请重新选择可用模型。');
+					const modelId = selected?.identifier;
+					const files = body.attachments || [];
+					if (body.contexts?.length || files.some(a => a.kind !== 'image' || !a.path?.startsWith('data:image/png;base64,'))) throw Error('请通过浏览器选择要附加的图片或文本文件。');
+					if (files.length > 8 || files.reduce((n, a) => n + a.path.length - 22, 0) > 8388640) throw Error('最多附加 8 张图片，合计不超过 6 MB。');
+					if (modelId && body.draftConfig) s.options.set(modelId, body.draftConfig);
+					await request(s, 'send', { text: body.text, modelId: modelId || '', config: modelId ? s.options.get(modelId) : undefined, images: files.map(a => a.path) });
+					s.sent.push({ model: modelId, attachments: files.map(({ kind, name }) => ({ kind, name })) });
+					return { key: s.key };
+				}
+				case '/fb/api/stop': return request(s, 'stop');
+				case '/fb/api/approve':
+					if (!canApprove() || body.sessionResource !== s.key) throw Error('没有审批权限。');
+					return request(s, 'answer', { id: body.id, allow: body.allow === true, option: body.option });
+				default: throw Error('此操作仅在桌面悬浮球中可用。');
+			}
+		}
+		async function imageData(blob, name) {
+			if (!blob || blob.size > 6 * 1024 * 1024) throw Error('图片不可用或超过 6 MB。');
+			const path = await new Promise((resolve, reject) => {
+				const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(reader.error); reader.readAsDataURL(blob);
+			});
+			const image = new Image(); image.src = path; await image.decode();
+			const { naturalWidth: width, naturalHeight: height } = image;
+			if (width > 8192 || height > 8192 || width * height > 16000000) throw Error('图片尺寸过大。');
+			return { path, name, thumb: path, width, height };
+		}
+		function draw(old, source) {
+			const s = session;
+			if (!valid(s) || editor) return;
+			if (!old && ui.S.atts.filter(a => a.kind === 'image').length >= 8) return tools.toast('每次最多发送 8 张图片。', true);
+			const capture = !!source;
+			dismiss(); view.cancel();
+			const controller = editor = new AbortController();
+			try {
+				const opened = window.allDeInk.open({ mount: root, signal: controller.signal, maxBytes: 6 * 1024 * 1024,
+					doneLabel: '完成', placement: capture ? markPlacement(root, stage, source) : undefined,
+					source: source || (old ? Uint8Array.from(atob(old.path.split(',')[1]), c => c.charCodeAt(0)) : null),
+					title: capture ? '标注 · 当前帧' : old?.name || '绘制',
+					onClose() { if (editor === controller) editor = null; focus(); },
+					async commit(blob) {
+						const result = await imageData(blob, old?.name || (capture ? '标注.png' : '绘图.png'));
+						if (!valid(s) || controller.signal.aborted || (old && !ui.S.atts.includes(old))) throw stale();
+						if (old) { Object.assign(old, result); ui.renderAtts(); } else ui.addImage(result);
+					}
+				});
+				if (!opened) editor = null;
+			} catch (e) { editor = null; tools.toast(e.message, true); }
+		}
+		function capture() {
+			if (!allowed || editor) return;
+			try {
+				const source = window.allDeInk.snapshot(img, stage);
+				open(); if (ui) draw(null, source); else pendingMark = source;
+			} catch (e) { open(); notice.textContent = e.message || '无法读取当前画面。'; }
+		}
+		async function importFiles(files) {
+			const s = session;
+			if (files.length > 8) return tools.toast('请一次选择不超过 8 个文件。', true);
+			for (const file of files) {
+				if (!valid(s)) return;
+				try {
+					if (/^image\/(png|jpeg|gif|webp|bmp)$/.test(file.type)) {
+						if (file.size > 12 * 1024 * 1024 || ui.S.atts.filter(a => a.kind === 'image').length >= 8) throw Error('最多附加 8 张图片，单个源文件不超过 12 MB。');
+						const bitmap = await createImageBitmap(file);
+						let blob;
+						try {
+							if (bitmap.width * bitmap.height > 16000000) throw Error('图片尺寸过大。');
+							const canvas = make('canvas', ''); canvas.width = bitmap.width; canvas.height = bitmap.height;
+							canvas.getContext('2d').drawImage(bitmap, 0, 0);
+							blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+						} finally { bitmap.close(); }
+						const item = await imageData(blob, file.name);
+						if (valid(s)) ui.addImage(item);
+					} else {
+						if (file.size > 48000) throw Error('只支持图片和短文本文件。');
+						const text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+						if (!text.trim() || text.includes('\0') || text.length > 12000) throw Error('需要非空的 UTF-8 短文本文件。');
+						if (valid(s)) ui.addText('【' + file.name + '】\n' + text, file.name);
+					}
+				} catch (e) { if (valid(s)) tools.toast(file.name + '：' + e.message, true); }
+			}
+		}
+		const host = {
+			api, begin, release, visible, draw, capture, importFiles, canVoice, selection: '',
+			mount(renderer, helpers) { ui = renderer; tools = helpers; },
+			panelReady() {
+				notice.textContent = ''; sync();
+				if (pendingMark) { const source = pendingMark; pendingMark = null; draw(null, source); } else focus();
+			},
+			setBusy: sync, hidePanel: hide,
+			readError(message) { notice.textContent = message || '读取对话失败。'; },
+			reconnect() { if (visible()) notice.textContent = '连接中断，请重新打开对话。'; },
+			attachments() { sync(); },
+			async pick(folder) {
+				const input = make('input', ''); input.type = 'file'; input.multiple = true;
+				if (folder) input.webkitdirectory = true;
+				const s = session;
+				input.onchange = () => { if (valid(s)) { tools.closeCx(); void importFiles(Array.from(input.files)); } };
+				input.click(); return [];
+			},
+			async clipboard() {
+				if (!navigator.clipboard?.read) throw Error('请直接粘贴到输入框。');
+				const s = session;
+				for (const item of await navigator.clipboard.read()) {
+					if (!valid(s)) return;
+					if (item.types.includes('image/png')) {
+						const image = await imageData(await item.getType('image/png'), '剪贴板图片.png');
+						if (valid(s)) return { image };
+					} else if (item.types.includes('text/plain')) {
+						const text = await (await item.getType('text/plain')).text(); if (valid(s)) return { text };
+					}
+				}
+			}
+		};
+		function hide() {
+			dock.hidden = true; sync();
+			if (ui) { ui.S.visible = false; clearTimeout(ui.S.timer); tools.cancelVoice(); tools.closeModelPicker(); tools.closeCx(); tools.closeCtxm(); }
+			if (allowed) chatBtn.focus({ preventScroll: true });
+		}
+		function end() {
+			hide(); release(session?.key);
+			frame?.remove(); frame = ui = tools = pendingMark = undefined;
+			notice.textContent = ''; host.selection = ''; sync();
+		}
+		function open() {
+			if (!allowed) return;
+			dismiss(); dock.hidden = false; constrain(); sync();
+			if (ui) { ui.S.visible = true; tools.autosize(); ui.poll(true); ui.loadState(); focus(); return; }
+			if (frame) return;
+			notice.textContent = '正在加载对话…';
+			const child = frame = make('iframe', 'dc-ball-frame'); child.title = '对话';
+			child.src = new URL(panelUrl, location.href).href;
+			child.alldeConversation = win => {
+				if (!allowed || child !== frame || win !== child.contentWindow || win.location.href !== child.src) return;
+				delete child.alldeConversation;
+				return host;
+			};
+			child.onload = () => {
+				if (child !== frame || ui) return;
+				notice.textContent = '对话加载失败，收起后重试。'; child.remove(); frame = null;
+			};
+			dock.insertBefore(child, checks);
+		}
+		chatBtn.onclick = () => dock.hidden ? open() : hide();
+		fold.onclick = hide; markBtn.onclick = capture;
+		fresh.onclick = () => { if (!ui) return; tools.closeModelPicker(); tools.closeCx(); tools.closeCtxm(); ui.newChat(); };
+		dock.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape' && !e.isComposing) hide(); });
+		dock.hidden = true; sync();
+		return { end, constrain, access(value) {
+			chatBtn.hidden = markBtn.hidden = !value;
+			const revoked = allowed && !value;
+			allowed = value;
+			if (revoked) end();
+			const next = [canChoose(), canApprove(), canVoice()].join(':');
+			if (ui && permissions !== next) {
+				tools.syncMic();
+				if (!canChoose()) { host.selection = ''; session?.options.clear(); tools.closeModelPicker(); tools.closeCtxm(); }
+				if (!canApprove()) { checks.replaceChildren(); lastCheck = ''; }
+				ui.loadState(); ui.poll(true);
+			}
+			permissions = next;
+		} };
+	}
+
+	function legacyConversationPanel({ root, dock, chatBtn, dismiss, viewerChat, canChoose, canApprove, screenBounds, img, stage, markBtn, view }) {
 		dock.className = 'dc-dock dc-assistant';
 		dock.setAttribute('role', 'region'); dock.setAttribute('aria-label', '对话');
 		const head = make('div', 'dc-chat-head');
@@ -429,6 +730,7 @@
 				// A sibling of the input stage: pointer capture, touch and keyboard
 				// shortcuts must never enter the remote input listeners.
 				const opened = window.allDeInk.open({ mount:root, source, signal:controller.signal, maxBytes:6*1024*1024,
+					doneLabel:'完成', placement:kind === 'mark' ? markPlacement(root, stage, source) : undefined,
 					title:kind === 'mark' ? '标注 · 当前帧' : kind === 'edit' ? '图片预览' : '绘制',
 					onClose() { editor = null; if (picture && !dock.hidden && !matchMedia('(pointer: coarse)').matches) input.focus({preventScroll:true}); },
 					async commit(blob) {
@@ -673,7 +975,8 @@
 		root, state, bar, info, dot, stText, metaText, pill, stage, ro,
 		monSel, fpsSel, quality, pauseBtn, refreshBtn, fitBtn, shotBtn, fullBtn,
 		ctlBtn, kbdBtn, keysBar, modes, dock, typeRow, typeInput, typeSend, typeEnter,
-		img, wrap, cancelDrag, viewerChat, canChat = () => true, canChoose = () => true, canApprove = () => true
+		img, wrap, cancelDrag, viewerChat, canChat = () => true, canChoose = () => true, canApprove = () => true,
+		panelUrl = '/__overlay/floatball/panel.html#viewer', canVoice = () => true
 	}) {
 		root.classList.add('allde-dc');
 		bar.className = 'dc-bar';
@@ -710,7 +1013,6 @@
 			field.append(control, icon('down'));
 			settings.append(field);
 		}
-					doneLabel:'完成', placement:kind === 'mark' ? markPlacement(root, stage, source) : undefined,
 		// Reuse the original shortcut handlers (including the lite touch scroll buttons).
 		keysBar.className = 'dc-popup dc-keys';
 		const modeRow = make('div', 'dc-segment');
@@ -768,7 +1070,7 @@
 		};
 		let direct = false;
 		const view = viewport(stage, img, wrap, state, fitBtn, settings, cancelDrag, () => direct);
-		const assistant = conversationPanel({ root, dock, chatBtn, dismiss, viewerChat, canChoose, canApprove, screenBounds, img, stage, markBtn, view });
+		const assistant = conversationPanel({ root, dock, chatBtn, dismiss, viewerChat, canChoose, canApprove, canVoice, panelUrl, screenBounds, img, stage, markBtn, view });
 		function resize() { frame.constrain(); assistant.constrain(); }
 		window.addEventListener('resize', resize);
 		window.visualViewport?.addEventListener('resize', resize);

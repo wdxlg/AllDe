@@ -1106,10 +1106,9 @@ function ocCreateWebRemoteCore(deps) {
         if (options.length > 40 || options.some(([key, value]) => key.length > 128 || !["string", "boolean", "number"].includes(typeof value) || String(value).length > 256)) throw new OcWrHttpError(400, "无效的模型选项。");
         args.config = Object.fromEntries(options);
       }
-      if (body.image !== undefined) {
-        if (typeof body.image !== 'string' || body.image.length > 8388630 || !body.image.startsWith('data:image/png;base64,iVBORw0KGgo')) throw new OcWrHttpError(400, '无效的标注图片。');
-        args.image = body.image;
-      }
+      const pictures = body.images ?? (body.image !== undefined ? [body.image] : []);
+      if (!Array.isArray(pictures) || pictures.length > 8 || pictures.some(data => typeof data !== 'string' || !data.startsWith('data:image/png;base64,iVBORw0KGgo')) || pictures.reduce((n,data) => n + data.length - 22, 0) > 8388640) throw new OcWrHttpError(400, '最多附加 8 张 PNG 图片，合计不超过 6 MB。');
+      if (pictures.length) args.images = pictures;
     }
     if (action === "answer") {
       if (!ocWrHasPerm(deps, current, "chat.approve")) throw new OcWrHttpError(403, "没有审批权限。");
@@ -1446,20 +1445,26 @@ function ocCreateWebRemoteCore(deps) {
   function serveStatic(response, name, method, request) {
     const file = OC_WEB_REMOTE_UI[name];
     if (typeof file !== "string") return false;
-    const png = name.endsWith(".png");
-    if (png && !file.startsWith("base64:")) return false;
-    const type = png ? "image/png" : name.endsWith(".js") ? "text/javascript; charset=utf-8" : name.endsWith(".css") ? "text/css; charset=utf-8" : name.endsWith(".svg") ? "image/svg+xml" : name.endsWith(".webmanifest") ? "application/manifest+json" : "text/html; charset=utf-8";
-    let body = png ? Buffer.from(file.slice(7), "base64") : Buffer.from(file, "utf8");
+    const binary = name.endsWith(".png") || name === "codicon.ttf";
+    if (binary && !file.startsWith("base64:")) return false;
+    const type = name === "codicon.ttf" ? "font/ttf" : binary ? "image/png" : name.endsWith(".js") ? "text/javascript; charset=utf-8" : name.endsWith(".css") ? "text/css; charset=utf-8" : name.endsWith(".svg") ? "image/svg+xml" : name.endsWith(".webmanifest") ? "application/manifest+json" : "text/html; charset=utf-8";
+    let body = binary ? Buffer.from(file.slice(7), "base64") : Buffer.from(file, "utf8");
     const extra = name === "sw.js" ? { "Service-Worker-Allowed": "/web/" } : {};
     // hark-webgz
     let z = ocWrStaticZip.get(name);
     if (!z || z.src !== file) { z = { src: file, etag: '"' + ocWrCrypto.createHash("md5").update(body).digest("hex").slice(0, 20) + '"', gz: null, br: null }; ocWrStaticZip.set(name, z); }
+    // Only this static child document can be framed, and only by this origin.
+    // Its host is a bound viewer, not the desktop floatball HTTP endpoint.
+    if (name === "panel.html") {
+      extra["X-Frame-Options"] = "SAMEORIGIN";
+      extra["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+    }
     extra.ETag = z.etag; extra.Vary = "Accept-Encoding";
     const reqH = request && request.headers || {};
     if (String(reqH["if-none-match"] || "").split(",").map((x) => x.trim().replace(/^W\//, "")).includes(z.etag)) {
-      securityHeaders(response, { "Cache-Control": "no-cache", ETag: z.etag, Vary: "Accept-Encoding" }); response.writeHead(304); response.end(); return true;
+      securityHeaders(response, { "Cache-Control": "no-cache", ...extra }); response.writeHead(304); response.end(); return true;
     }
-    if (!png && body.length > 1024) {
+    if (!binary && body.length > 1024) {
       const enc = ocWrPickEnc(reqH["accept-encoding"]);
       if (enc === "br") {
         if (!z.br) z.br = ocWrZlib.brotliCompressSync(body, OC_WR_BR_OPTS);

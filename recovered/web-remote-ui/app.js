@@ -4067,6 +4067,7 @@ window.OC_MP_EXTERNAL_CSS = true;
       ctlBtn, kbdBtn, keysBar, modes: modeChips, dock, typeRow, typeInput, typeSend, typeEnter,
       img, wrap, cancelDrag: () => { dragStart = null; },
       viewerChat: body => api("desktop/temporary", { method: "POST", body }),
+      panelUrl: "panel.html#viewer", canVoice: () => permHas("voice"),
       canChat: () => permHas("chat.view") && permHas("chat.send"),
       canChoose: () => canPickModel(), canApprove: () => permHas("chat.approve")
     });

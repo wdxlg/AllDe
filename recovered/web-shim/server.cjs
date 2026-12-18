@@ -940,6 +940,17 @@ function handle(req, res) {
 	}
 	if (p.startsWith('/__shim/')) { const f = path.join(SHIM, 'web', p.slice(8)); return within(path.join(SHIM, 'web'), f) ? sendFile(req, res, f) : (res.writeHead(403), res.end()); }
 	// Reuse the versioned overlay URLs. Their signature includes both files.
+	// Only static floatball assets. No Electron preload, desktop credentials or /fb/api proxy.
+	const ballFile = /^\/__overlay\/floatball\/(panel\.html|panel\.css|panel\.js|oc-model-picker\.js|ink-editor\.js|codicon\.ttf)$/.exec(p)?.[1];
+	if (ballFile) {
+		const file = ballFile === 'codicon.ttf' ? path.join(APP, 'out', 'media', ballFile) : path.join(APP, 'extensions', 'allde', 'media', 'floatball', ballFile);
+		const type = { '.ttf': 'font/ttf', '.css': 'text/css', '.js': 'text/javascript', '.html': 'text/html' }[path.extname(file)];
+		return fs.promises.readFile(file).then(bytes => sendCompressedBuffer(req, res, 200, bytes, {
+			'Content-Type': type === 'font/ttf' ? type : type + '; charset=utf-8', 'Cache-Control': 'no-cache',
+			'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+			'X-Frame-Options': 'SAMEORIGIN'
+		})).catch(() => { if (!res.headersSent) res.writeHead(404); res.end(); });
+	}
 	if (p === '/__overlay/web.js' || p === '/__overlay/web.css') {
 		const ext = path.extname(p);
 		const load = name => fs.promises.readFile(path.join(SHIM, 'overlay', name + ext));
