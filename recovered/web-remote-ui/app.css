@@ -1399,6 +1399,7 @@ html.oc-noperm-chat-send #composer-part,
 html.oc-noperm-chat-send #new-chat,
 html.oc-noperm-chat-send #stop-item { display: none !important; }
 html.oc-noperm-chat-mode #model-picker,
+html.oc-noperm-chat-mode #sb-model-item,
 html.oc-noperm-chat-mode #effort-picker,
 html.oc-noperm-chat-mode #perm-chip,
 html.oc-noperm-chat-mode #subagent-chip { display: none !important; }

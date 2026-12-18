@@ -44,7 +44,22 @@ First start downloads the official VS Code server of the same version (1.136.1, 
   carries only `nls.messagesUrl` and `web/shim.js` puts the messages back into the configuration.
 - Not done (needs your OK): starting the server at Windows sign-in, so the first page load skips the server start.
 
-## Web-only customisation (what the web hides)
+## Full and restricted access
+
+The authenticated full workbench uses the desktop UI by default (`hide: []`). The
+two optional MCP concealment groups below are opt-in. Desktop screen viewing and
+input still have their own permissions. A restricted account uses the lite UI;
+model choices require both `chat.view` and `chat.mode`. Managing providers there
+also needs `webviews`, `ide.commands` and `ide.settings`.
+
+With the desktop open, the full extension host merges the live desktop catalog
+and groups with Web-only entries, preferring desktop IDs. Manage desktop providers
+on the desktop; the Web profile remains separate. The shim renews a short lease
+only for authenticated full IPC connections. The desktop supplies the provider
+credential on a fixed upstream route, not in the picker, Web storage or browser.
+Closing the desktop removes these routes; Web-only providers still work.
+
+## Web-only customisation (optional)
 
 One file decides what the web version leaves out of the desktop workbench: **`overlay/customize.json`**
 (published as `allde\web-shim\overlay\customize.json`). The desktop app never reads it. `"hide"` lists the

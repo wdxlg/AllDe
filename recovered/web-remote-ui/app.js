@@ -40,7 +40,7 @@ window.OC_MP_EXTERNAL_CSS = true;
   const PERM_UI = {
     "chat.view": ['#aux-tabs [data-aux="chat"]', '#mobilebar [data-m="chat"]', "#chat-view", "#sb-model-item"],
     "chat.send": ["#composer-part", "#new-chat", "#stop-item"],
-    "chat.mode": ["#model-picker", "#effort-picker", "#perm-chip", "#subagent-chip"],
+    "chat.mode": ["#model-picker", "#sb-model-item", "#effort-picker", "#perm-chip", "#subagent-chip"],
     "chat.manage": ["#ws-chip"],
     "chat.approve": ["#approvals button", "#approvals .monaco-button", "#approvals .oc-wr-approval-actions"],
     "voice": ["#mic-item"],
@@ -50,6 +50,7 @@ window.OC_MP_EXTERNAL_CSS = true;
     "ide.run": ['#activitybar [data-view="run"]', '#panel-tabs [data-panel="debug"]', '#panel-tabs [data-panel="output"]', '#panel-tabs [data-panel="ports"]', "#debug-clear-item", "#output-clear-item"],
     "ide.commands": ["#command-center-host", "#page-toggles"],
     "ide.settings": ["#manage"],
+    "webviews": [],
     "bridge": ['#aux-tabs [data-aux="bridge"]', "#bridge-page", "#task-shelf-host", "#sb-ai-item"],
     "desktop.view": ['#page-toggles [data-page-item="desktop"]'],
     "desktop.control": [],
@@ -83,6 +84,8 @@ window.OC_MP_EXTERNAL_CSS = true;
     for (const it of items) {
       if (it === "-") { if (out.length && out[out.length - 1] !== "-") out.push(it); continue; }
       const k = permOfItem(it); if (k && !permHas(k)) continue;
+      if (it?.label === "模型提供商" && !canManageProviders()) continue;
+      if (k === "chat.mode" && !canPickModel()) continue;
       if (it && Array.isArray(it.items)) { const sub = permFilter(it.items); if (!sub.some((x) => x !== "-")) continue; out.push(Object.assign({}, it, { items: sub })); continue; }
       out.push(it);
     }
@@ -95,16 +98,31 @@ window.OC_MP_EXTERNAL_CSS = true;
   }
   function applyPerms(list) {
     const couldUseTerminal = permHas("terminal");
+    const couldPick = canPickModel();
+    const couldManage = canManageProviders();
     PERMS.list = Array.isArray(list) ? list.slice() : null;
+    if (couldManage && !canManageProviders()) {
+      window.OcModelPicker?.close();
+      for (const tab of [...S.tabs]) {
+        if (tab.ide === "allde.providers" || tab.desk?.viewType === "mainThreadWebview-allde.providers") closeTab(tab.id, true);
+      }
+    }
+    if (couldPick && !canPickModel()) {
+      modelListRevision++;
+      S.models = [];
+      S.modelSel = "";
+      window.OcModelPicker?.close();
+      updateModelStatus();
+    } else if (!couldPick && canPickModel()) void loadModels();
     if (couldUseTerminal !== permHas("terminal")) syncTerminalStream();
     const root = document.documentElement;
     // hark-webacl-ui4：没有文件 / 终端 / 运行权限时中间编辑区是空的，聊天占满整个窗口（打开电脑画面时临时展开中间区）
     syncChatOnlyClass();
     let css = "";
     for (const [k, sels] of Object.entries(PERM_UI)) {
-      const no = !permHas(k.split(":")[0]);
-      const k0 = k.split(":")[0]; void no;
-      root.classList.toggle("oc-noperm-" + k0.replace(".", "-"), !permHas(k0));
+      const k0 = k.split(":")[0];
+      const no = k0 === "chat.mode" ? !canPickModel() : !permHas(k0);
+      root.classList.toggle("oc-noperm-" + k0.replace(".", "-"), no);
       if (no) css += sels.join(", ") + " { display: none !important; }\n";
     }
     void css; // hark-webacl-ui3：页面 CSP 不允许内联 <style>，规则写在 app.css 里，这里只切 class
@@ -3223,7 +3241,9 @@ window.OC_MP_EXTERNAL_CSS = true;
   function modelValueOf(m) { return JSON.stringify({ vendor: m.vendor, id: m.id }); }
   function validModelValue(v) { if (!v) return ""; if (!S.models || !S.models.length) return v; return S.models.some((m) => modelValueOf(m) === v) ? v : ""; }
   function selectedModelEntry() { const v = S.modelSel || ""; return v ? (S.models || []).find((m) => modelValueOf(m) === v) : undefined; }
-  function chosenModel() { const v = S.modelSel || ""; if (!v) return undefined; try { return JSON.parse(v); } catch { return undefined; } }
+  function canPickModel() { return !!PERMS.list && permHas("chat.view") && permHas("chat.mode"); }
+  function canManageProviders() { return !!PERMS.list && ["webviews", "ide.commands", "ide.settings"].every(permHas); }
+  function chosenModel() { const v = canPickModel() && S.modelSel; if (!v) return undefined; try { return JSON.parse(v); } catch { return undefined; } }
   async function send() { return sendText($("composer-input").value.trim(), true); }
   async function sendText(text, fromComposer) {
     const input = $("composer-input");
@@ -3272,9 +3292,13 @@ window.OC_MP_EXTERNAL_CSS = true;
     S.turnDom = null; S.pendingNew = true; stick = true; scrollBottom(false);
   }
   function autosize() { const t = $("composer-input"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, window.innerHeight * 0.4) + "px"; }
+  let modelListRevision = 0;
   async function loadModels() {
+    if (!canPickModel()) return;
+    const revision = ++modelListRevision;
     try {
       const r = await api("models");
+      if (revision !== modelListRevision || !canPickModel()) return;
       S.models = r.models || [];
       S.modelSel = validModelValue(store.get("model:" + (S.chatKey || "draft"), ""));
       if (window.OcModelPicker?.isOpen()) showModelMenu(true);
@@ -3292,8 +3316,10 @@ window.OC_MP_EXTERNAL_CSS = true;
   }
   function sessionModelName() { return S.ctl?.key === S.chatKey && S.ctl?.effort?.modelName || modelNameOf(S.chat?.turns?.at(-1)?.model) || ""; }
   function showModelMenu(refresh) {
+    if (!canPickModel()) return;
     const a = $("model-picker"), dm = sessionModelName();
     if (!refresh && window.OcModelPicker.isOpen()) { window.OcModelPicker.close(); return; }
+    if (!refresh) void loadModels();
     const owner = viewToken();
     const pick = (v) => { if (!sameView(owner)) return; S.modelSel = v; store.set("model:" + (owner.key || "draft"), v); updateModelStatus(); updateEffort(); };
     const cur = selectedModelEntry();
@@ -3305,7 +3331,8 @@ window.OC_MP_EXTERNAL_CSS = true;
       extraSelected: S.modelSel ? undefined : "auto",
       onSelect: (m) => pick(modelValueOf(m)),
       onExtra: () => pick(""),
-      onManage: () => openManagePanel("allde.manageProviders", "allde.providers", "模型提供商", "server")
+      onManage: canManageProviders()
+        ? () => openManagePanel("allde.manageProviders", "allde.providers", "模型提供商", "server") : undefined
     });
   }
   function updateModelStatus() { const m = selectedModelEntry(), name = m ? m.name || m.id : ""; $("model-label").textContent = name || (sessionModelName() || "自动"); $("model-label").parentElement.title = "选择模型（" + (name || "本对话模型或默认模型") + "）"; $("sb-model").innerHTML = ICO.chat; $("sb-model").appendChild(el("span", "", name || "默认模型")); }
@@ -4222,7 +4249,7 @@ window.OC_MP_EXTERNAL_CSS = true;
             key: st.aiNewChat ? "" : (S.chatKey || ""),
             sessionResource: st.aiNewChat ? "" : (S.chatResource || ""),
             newChat: st.aiNewChat || !S.chatKey,
-            model: S.model || "",
+            model: chosenModel(),
             foreground: (st.meta && st.meta.foreground) || "",
             monitor: st.monitor
           }
@@ -4452,6 +4479,7 @@ window.OC_MP_EXTERNAL_CSS = true;
     return t;
   }
   async function openManagePanel(cmd, viewType, title, icon) {
+    if (cmd === "allde.manageProviders" && !canManageProviders()) return;
     if (isPhone()) setMobile("editor");
     document.documentElement.classList.remove("oc-perm-chatonly");
     const deskVt = "mainThreadWebview-" + viewType;
@@ -5048,9 +5076,14 @@ window.OC_MP_EXTERNAL_CSS = true;
       if (!permHas(need)) { QI.items = []; drawQuick("这个访问账号没有这项权限"); return; } }
     if (v.startsWith(">")) {
       const q = v.slice(1).trim();
-      if (!DCMD.loaded) loadDeskCommands();
+      if (permHas("ide.commands") && !DCMD.loaded) loadDeskCommands();
       const local = new Set(COMMANDS.map((c) => c.label));
-      const all = COMMANDS.concat(DCMD.list.filter((c) => !local.has(c.title)).map((c) => ({ label: c.title, desc: c.own ? "" : c.ext, run: () => runDeskCmd(c) })));
+      const desk = permHas("ide.commands") ? DCMD.list.filter((c) => {
+        if (c.id === "allde.manageProviders" && !canManageProviders()) return false;
+        if ((c.id === "allde.chat.pickModel" || c.id === "allde.chat.listModels") && !canPickModel()) return false;
+        return !local.has(c.title);
+      }) : [];
+      const all = permFilter(COMMANDS.concat(desk.map((c) => ({ label: c.title, desc: c.own ? "" : c.ext, run: () => runDeskCmd(c) }))));
       QI.items = all.map((c) => [fuzzy(q, c.label), c]).filter((x) => x[0] > 0).sort((a, b) => (q ? b[0] - a[0] : 0)).map((x) => ({ label: x[1].label, key: x[1].key, desc: x[1].desc, run: x[1].run }));
       drawQuick(q ? "没有匹配的命令" : "");
     } else if (v.startsWith(":")) {
@@ -5059,8 +5092,8 @@ window.OC_MP_EXTERNAL_CSS = true;
       drawQuick("先打开一个文件");
     } else if (v.startsWith("@")) {
       // model-picker-unify-20261218：「@」不再自己列模型，直接打开 Chat 的模型列表
-      QI.items = [{ label: "选择模型…", desc: "打开模型列表（与 Chat 相同）", run: () => setTimeout(() => showModelMenu(), 0) }];
-      drawQuick("");
+      QI.items = canPickModel() ? [{ label: "选择模型…", desc: "打开模型列表（与 Chat 相同）", run: () => setTimeout(() => showModelMenu(), 0) }] : [];
+      drawQuick(canPickModel() ? "" : "当前账号没有切换模型的权限");
     } else {
       const q = v.trim(), seq = ++QI.seq;
       const ins = QI.insert, pickF = (root, f) => (ins ? insertMention(f) : openFile(root, f));
@@ -6412,6 +6445,11 @@ window.OC_MP_EXTERNAL_CSS = true;
   function showLogin() {
     keepAwake(false);
     S.me = null;
+    PERMS.list = null;
+    modelListRevision++;
+    S.models = [];
+    S.modelSel = "";
+    window.OcModelPicker?.close();
     stopStream();
     if (S.tabs.some((t) => t.id === "ide:desktop")) closeTab("ide:desktop", true);
     for (const t of TERM.list) { detachTerminal(t); clearTimeout(t.timer); clearTimeout(t.rt); t.wrap.remove(); }
@@ -6475,12 +6513,7 @@ window.OC_MP_EXTERNAL_CSS = true;
       wireOnce();
       S.me = me;
       applyPerms(me.perms);
-      // hark-webacl: hide the parts this access account cannot use (the server checks every request anyway)
-      if (Array.isArray(me.perms)) {
-        const has = (k) => (k === "desktop.view" || k === "desktop.control") ? me.perms.includes(k) : (me.perms.includes("full") || me.perms.includes(k));
-        for (const k of ["chat.view", "chat.send", "chat.manage", "chat.mode", "chat.approve", "files.read", "files.write", "terminal", "ide.run", "ide.commands", "ide.settings", "bridge", "voice", "webviews", "desktop.view", "desktop.control"]) document.documentElement.classList.toggle("oc-noperm-" + k.replace(".", "-"), !has(k));
-        if (me.account) document.title = me.account + " — " + document.title;
-      }
+      if (me.account) document.title = me.account + " — " + document.title;
       if (me.workspaceName) { $("explorer-root-name").textContent = me.workspaceName; document.title = me.workspaceName + " — AllDe 网页端"; }
       S.temporary = me.temporary === true; S.platform = me.platform || "";
       $("main").classList.toggle("oc-wr-nofolder", S.temporary); S.local = me.local === true;
@@ -6497,7 +6530,7 @@ window.OC_MP_EXTERNAL_CSS = true;
       renderTaskShelf();
       if (!S.chatKey) { renderChatEmpty(); if (permHas("chat.view")) loadCtl(); }
       if (chatVisible()) onChatShown();
-      if (permHas("chat.view")) loadModels();
+      // applyPerms loads the catalog on grant; reopen also revalidates it.
       if (permHas("terminal")) loadTerminals();
       pollDebug(true); promptLoop();
       if (permHas("terminal")) showPanel(DOCK.shown && DOCK.shown.parts.panel.length ? DOCK.shown.active.panel || DOCK.shown.parts.panel[0] : "terminal");

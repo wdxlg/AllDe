@@ -24,8 +24,8 @@
 //     "hide": ["mcp-connection", "mcp-page", "mine"],
 //     "features": { "mine": { "views": ["outline"], "commands": ["editor.action.toggleWordWrap"] }, "mcp-connection": { ... } }
 {
-	// hark 2026-11-25: user asked to show only the Bridge view and the MCP 临时/工作区 status item (and its toggle) again in the web; everything else stays hidden
-	"hide": ["mcp-connection", "mcp-page"],
+	// Only the authenticated full workbench consumes this overlay. Restricted accounts use the permission-gated lite UI.
+	"hide": [],
 	"features": {
 		// AllDe's "MCP" page (the AllDe settings editor, aiCustomization.openManagementEditor; in this build it
 		// only holds the Bridge connection section) and every button / command that opens it: the "MCP" button at the

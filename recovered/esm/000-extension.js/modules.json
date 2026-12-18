@@ -9048,6 +9048,10 @@
       "modulePath": "maintained/allde/tunnel-proxy.mjs"
     },
     {
+      "file": "full-web-models.mjs",
+      "modulePath": "maintained/allde/full-web-models.mjs"
+    },
+    {
       "file": "web-remote-ui.mjs",
       "modulePath": "maintained/allde/web-remote-ui.mjs"
     },

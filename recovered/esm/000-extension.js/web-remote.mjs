@@ -16,6 +16,7 @@
 // webui-parity-20261123：网页端直接用应用自带的 workbench.desktop.main.css、codicon 字体和 AllDe 注入样式（只读、要登录），
 //  页面按 VS Code / AllDe 真实的 DOM 结构和类名搭，颜色变量按应用自己的颜色注册表 + 当前主题算出（/web/api/theme 的 vars）。
 import { OC_WEB_REMOTE_UI } from "./web-remote-ui.mjs";
+import { serveDesktopModels } from "./full-web-models.mjs";
 import { invokeDesktopRemote, desktopControlEnabled, setDesktopControlEnabled } from "./desktop-control.mjs";
 
 var ocWrCrypto = require("node:crypto");
@@ -1503,7 +1504,22 @@ function ocCreateWebRemoteCore(deps) {
     throw new OcWrHttpError(404, "未知接口。");
   }
 
-  async function apiChat(request, response, url2, method) {
+  function requireModelSelection(session) {
+    for (const perm of ["chat.view", "chat.mode"]) {
+      if (!ocWrHasPerm(deps, session, perm)) throw new OcWrHttpError(403, "这个访问账号没有切换模型的权限。", { perm });
+    }
+  }
+  function canManageProviders(session) {
+    return ["webviews", "ide.commands", "ide.settings"].every((perm) => ocWrHasPerm(deps, session, perm));
+  }
+  function checkProviderCommand(session, id) {
+    if (id === "allde.manageProviders" && !canManageProviders(session)) throw new OcWrHttpError(403, "没有模型提供商管理权限。");
+    if (id === "allde.chat.pickModel" || id === "allde.chat.listModels") requireModelSelection(session);
+  }
+  function visibleWebview(session, entry) {
+    return !["allde.providers", "mainThreadWebview-allde.providers"].includes(entry.viewType) || canManageProviders(session);
+  }
+  async function apiChat(request, response, url2, method, session) {
     const rest = url2.pathname.slice("/web/api/sessions".length);
     if (!deps.chat) throw new OcWrHttpError(503, "聊天接口不可用。");
     if ((rest === "" || rest === "/") && method === "GET") {
@@ -1539,7 +1555,7 @@ function ocCreateWebRemoteCore(deps) {
       const body = await readBody(request, 1024 * 1024);
       const text = String(body.text || "").trim();
       if (!text) throw new OcWrHttpError(400, "消息为空。");
-      const result = await deps.chat.create(text, cleanModel(body.model));
+      const result = await deps.chat.create(text, cleanModel(body.model, session));
       noteWebSend(text, result?.key);
       return sendJson(response, 200, { ok: true, key: result?.key });
     }
@@ -1582,7 +1598,7 @@ function ocCreateWebRemoteCore(deps) {
       if (text.length > 2e5) throw new OcWrHttpError(413, "消息太长。");
       const { record, resource, view, listed } = await sessionTarget(key);
       if (view.active || listed?.status === "running") throw new OcWrHttpError(409, "这个对话还在生成，等它结束后再发。");
-      const sent = await deps.chat.send(key, text, cleanModel(body.model), resource);
+      const sent = await deps.chat.send(key, text, cleanModel(body.model, session), resource);
       const actual = /^[a-f0-9]{64}$/.test(sent?.key || "") ? sent.key : sent?.sessionResource === record.sessionResource ? key : null;
       noteWebSend(text, actual);
       if (actual && actual !== key) log(`chat continued as ${actual.slice(0, 8)} (was ${key.slice(0, 8)})`);
@@ -2281,8 +2297,9 @@ function ocCreateWebRemoteCore(deps) {
     response.writeHead(200);
     response.end(method === "HEAD" ? void 0 : body);
   }
-  function cleanModel(m) {
+  function cleanModel(m, session) {
     if (!m || typeof m !== "object") return void 0;
+    requireModelSelection(session);
     const vendor = typeof m.vendor === "string" ? m.vendor.slice(0, 200) : "", id = typeof m.id === "string" ? m.id.slice(0, 300) : "";
     return vendor && id ? { vendor, id } : void 0;
   }
@@ -2450,12 +2467,13 @@ function ocCreateWebRemoteCore(deps) {
     response.writeHead(200);
     response.end(method === "HEAD" ? void 0 : body);
   }
-  async function apiWebviews(request, response, url2, method) {
+  async function apiWebviews(request, response, url2, method, session) {
     const rest = url2.pathname.slice("/web/api/webviews".length);
-    if ((rest === "" || rest === "/") && method === "GET") return sendJson(response, 200, { supported: !!deps.webviews, webviews: [...wvList().values()].filter((e) => !e.disposed).map(wvView) });
+    if ((rest === "" || rest === "/") && method === "GET") return sendJson(response, 200, { supported: !!deps.webviews, webviews: [...wvList().values()].filter((e) => !e.disposed && visibleWebview(session, e)).map(wvView) });
     const m = /^\/([a-f0-9]{18})\/(post|state|events)$/.exec(rest);
     if (!m) throw new OcWrHttpError(404, "未知接口。");
     const entry = wvById(m[1]);
+    if (!visibleWebview(session, entry)) throw new OcWrHttpError(403, "没有模型提供商管理权限。");
     if (m[2] === "post" && method === "POST") {
       checkCsrf(request);
       const body = await readBody(request, 8 * 1024 * 1024);
@@ -2533,7 +2551,7 @@ function ocCreateWebRemoteCore(deps) {
   }
 
   // ---------------- webui-ide-20261124：设置 / 键盘快捷方式 / 任务 / 运行和调试（网页端直接用，走 vscode API） ----------------
-  async function apiIde(request, response, url2, method) {
+  async function apiIde(request, response, url2, method, session) {
     const ide = deps.ide;
     if (!ide) throw new OcWrHttpError(503, "电脑上的接口不可用。");
     const op = url2.pathname.slice("/web/api/ide/".length);
@@ -2575,7 +2593,12 @@ function ocCreateWebRemoteCore(deps) {
     const body = await readBody(request, 256 * 1024);
     if (op === "chatmenu") { if (!deps.chat || !deps.chat.menu) throw new OcWrHttpError(503, "电脑上的命令接口不可用。"); const { resource } = await sessionTarget(body.key); const r = await wrap(() => deps.chat.menu({ which: "permission", sessionResource: resource, action: "run", id: String(body.id || "").slice(0, 300) })); ctlBust(); return sendJson(response, 200, r); }
     if (op === "prompts/answer") return sendJson(response, 200, await wrap(() => ide.answerPrompt(String(body.id || ""), { cancel: body.cancel === true, picks: Array.isArray(body.picks) ? body.picks.slice(0, 500) : void 0, value: typeof body.value === "string" ? body.value.slice(0, 1e5) : void 0, button: body.button, typing: body.typing === true })));
-    if (op === "command") { const id = String(body.id || ""); if (!/^[A-Za-z0-9_.\-:]{1,200}$/.test(id)) throw new OcWrHttpError(400, "命令名不对。"); return sendJson(response, 200, await wrap(() => ide.runCommand(id, OC_WR_DESK_COMMANDS.has(id)))); }
+    if (op === "command") {
+      const id = String(body.id || "");
+      if (!/^[A-Za-z0-9_.\-:]{1,200}$/.test(id)) throw new OcWrHttpError(400, "命令名不对。");
+      checkProviderCommand(session, id);
+      return sendJson(response, 200, await wrap(() => ide.runCommand(id, OC_WR_DESK_COMMANDS.has(id))));
+    }
     if (op === "settings/set") {
       const key = String(body.key || "");
       if (!/^[A-Za-z0-9_.\-\[\]@ ]{1,200}$/.test(key)) throw new OcWrHttpError(400, "设置名不对。");
@@ -2687,6 +2710,10 @@ function ocCreateWebRemoteCore(deps) {
       const prompt = String(body.prompt || "").trim();
       if (!prompt) throw new OcWrHttpError(400, "请输入要让 AI 操控电脑执行的任务。");
       if (!ocWrHasPerm(deps, session, "desktop.control")) throw new OcWrHttpError(403, "没有「控制电脑」权限。", { perm: "desktop.control" });
+      // Use the same {vendor, id} as Chat. Older clients sent a string ID.
+      const legacyId = typeof body.model === "string" ? body.model.trim() : "";
+      if (legacyId) requireModelSelection(session);
+      const model = legacyId || cleanModel(body.model, session);
       if (desk && typeof desk.ensureAiEnabled === "function") {
         try { await desk.ensureAiEnabled(); } catch {}
       }
@@ -2696,7 +2723,6 @@ function ocCreateWebRemoteCore(deps) {
       if (fg) ctxLines.push(`当前电脑前台窗口：${fg}`);
       if (mon) ctxLines.push(`当前查看显示器：${mon}`);
       const fullPrompt = `[来自网页端「电脑画面」的操控指令]\n请直接使用内置桌面控制工具（see_now / desktop_windows / desktop_inspect / desktop_uia / desktop_click / desktop_type / desktop_shortcut 等）帮助用户在电脑上完成以下操作；先查看当前屏幕/窗口状态再执行，并在完成后简洁汇报结果。${ctxLines.length ? "\n" + ctxLines.join("；") : ""}\n\n用户需求：${prompt}`;
-      const model = typeof body.model === "string" && body.model.trim() ? body.model.trim() : null;
       const key = typeof body.key === "string" && /^[a-f0-9]{64}$/.test(body.key) ? body.key : "";
       const sessionResource = typeof body.sessionResource === "string" ? body.sessionResource : "";
       const useNew = body.newChat === true || !key;
@@ -2784,10 +2810,11 @@ function ocCreateWebRemoteCore(deps) {
     if (wvm) {
       const entry = wvByToken(wvm[1]);
       if (!entry) throw new OcWrHttpError(404, "这个页面在电脑上已经关闭。");
+      if (!visibleWebview(session, entry)) throw new OcWrHttpError(403, "没有模型提供商管理权限。");
       return serveWebviewDoc(request, response, entry, method);
     }
     if (p.startsWith("/web/wv/")) throw new OcWrHttpError(404, "页面不存在。");
-    if (p === "/web/api/webviews" || p.startsWith("/web/api/webviews/")) return apiWebviews(request, response, url2, method);
+    if (p === "/web/api/webviews" || p.startsWith("/web/api/webviews/")) return apiWebviews(request, response, url2, method, session);
     if (p === "/web/api/bridge" || p.startsWith("/web/api/bridge/")) return apiBridge(request, response, url2, method);
     if (p === "/web/api/asr/loopback" && method === "POST") {
       checkCsrf(request);
@@ -2869,11 +2896,12 @@ function ocCreateWebRemoteCore(deps) {
     if (p === "/web/api/theme" && method === "GET") return apiTheme(response, url2);
     if (p === "/web/api/theme/asset" && (method === "GET" || method === "HEAD")) return serveThemeAsset(response, url2, method);
     if (p === "/web/api/models" && method === "GET") {
+      requireModelSelection(session); // chat.view is already enforced by ocWrNeedPerm.
       let models = [];
       try { models = (await deps.models?.()) || []; } catch (e) { log(`models failed: ${e instanceof Error ? e.message : String(e)}`); }
       // model-picker-unify-20261218：条目与 Chat 模型列表同一数据源、同一分组规则（工作台 allde.chat.listModels），网页用同一份列表实现 oc-model-picker.js 渲染
       const str = (v, n = 200) => typeof v === "string" ? v.slice(0, n) : "";
-      return sendJson(response, 200, { supported: !!deps.models, models: models.slice(0, 300).map((m) => ({ identifier: str(m.identifier, 400), vendor: str(m.vendor), id: str(m.id), family: str(m.family), name: str(m.name || m.id), group: str(m.group), version: str(m.version, 40), detail: str(m.detail), tooltip: str(m.tooltip, 400), duty: m.duty === true, dutyStatus: str(m.dutyStatus), dutyInUse: m.dutyInUse === true })).filter((m) => m.vendor && m.id) });
+      return sendJson(response, 200, { supported: !!deps.models, models: models.map((m) => ({ identifier: str(m.identifier, 400), vendor: str(m.vendor), id: str(m.id, 300), family: str(m.family), name: str(m.name || m.id), group: str(m.group), version: str(m.version, 40), detail: str(m.detail), tooltip: str(m.tooltip, 400), duty: m.duty === true, dutyStatus: str(m.dutyStatus), dutyInUse: m.dutyInUse === true })).filter((m) => m.vendor && m.id) });
     }
     // webui-live-fix-20261123：电脑上工作台的实时状态（打开的编辑器标签、Bridge 任务、状态栏项、当前对话模型），网页端据此对齐界面
     if (p === "/web/api/workbench" && method === "GET") {
@@ -2888,8 +2916,8 @@ function ocCreateWebRemoteCore(deps) {
       const since = Number(url2.searchParams.get("since") || 0) || 0;
       return sendJson(response, 200, { lines: outputLines.filter((l) => l.seq > since).slice(-2e3), seq: outputSeq });
     }
-    if (p.startsWith("/web/api/ide/")) return apiIde(request, response, url2, method);
-    if (p === "/web/api/sessions" || p.startsWith("/web/api/sessions/")) return apiChat(request, response, url2, method);
+    if (p.startsWith("/web/api/ide/")) return apiIde(request, response, url2, method, session);
+    if (p === "/web/api/sessions" || p.startsWith("/web/api/sessions/")) return apiChat(request, response, url2, method, session);
     // webui-dock-20261124：电脑上的停靠状态（工作台自动化命令 views.list / parts.state，只读）—— 网页端据此跟随电脑上的窗口位置、顶部页面按钮的打开状态
     if (p === "/web/api/desk/dock" && method === "GET") {
       if (!deps.deskDock) return sendJson(response, 200, { supported: false });
@@ -2906,6 +2934,7 @@ function ocCreateWebRemoteCore(deps) {
       const body = await readBody(request, 4096);
       const id = String(body.id || "");
       if (!OC_WR_DESK_COMMANDS.has(id)) throw new OcWrHttpError(400, "不允许从网页端执行这个命令。");
+      checkProviderCommand(session, id);
       try { await deps.deskCommand(id); } catch (e) { throw new OcWrHttpError(500, "电脑上执行失败：" + (e instanceof Error ? e.message : String(e))); }
       log(`desk command ${id}`);
       return sendJson(response, 200, { ok: true });
@@ -3414,7 +3443,7 @@ function ocWrMakeIde(vscode, ctx) {
     dispose() { for (const d of disposables) { try { d.dispose(); } catch {} } }
   };
 }
-function ocRegisterWebRemote(context, bridge, output2) {
+function ocRegisterWebRemote(context, bridge, output2, apiModelProvider) {
   const vscode = require("vscode");
   const KEY_ENABLED = "allde.webRemote.enabled";
   const KEY_PASSWORD = "allde.webRemote.password";
@@ -3422,7 +3451,13 @@ function ocRegisterWebRemote(context, bridge, output2) {
   // hark-webacl + Data-Hub: store web-access*.json & web-remote-tunnel.json inside unified Data Hub (never recreate <app>/data residue)
   let accessRoot = ""; try { accessRoot = ocWrPath.resolve(vscode.env.appRoot, "..", ".."); } catch {}
   const ocWrDataDir = (() => {
-    const hub = (process.env.ALLDE_DATA_ROOT || process.env.VSCODE_PORTABLE || "").trim();
+    // The standalone shim also honours the Data Hub pointer and isolated installs.
+    // Resolve once so account permissions and model leases use the same root.
+    let hub = (process.env.ALLDE_DATA_ROOT || process.env.VSCODE_PORTABLE || "").trim();
+    if (accessRoot && !vscode.env.remoteName) {
+      const resolver = ocWrPath.join(accessRoot, "web-shim", "lib", "data-root.cjs");
+      if (ocWrFs.existsSync(resolver)) hub = require(resolver).resolveDataRoot(accessRoot);
+    }
     if (hub) {
       const resolvedHub = ocWrPath.resolve(hub);
       try { ocWrFs.mkdirSync(resolvedHub, { recursive: true }); } catch {}
@@ -3953,7 +3988,17 @@ function ocRegisterWebRemote(context, bridge, output2) {
   });
   // web-ui-parity-20261125：电脑浏览器默认打开桌面同款网页端（web-shim，经本服务同源代理）；/web/ 留给手机和 ?lite=1。
   const fullWebEnabled = Object.assign(() => enabledFor(ocWrCur()), { forTunnel: (t) => enabledFor(t) }); // hark-web-r3-20261129
-  const fullWeb = ocWrCreateFullWeb(vscode, output2, fullWebEnabled, () => ocWrCur());
+  const fullWeb = ocWrCreateFullWeb(vscode, output2, fullWebEnabled, () => ocWrCur(), ocWrDataDir);
+  // The full workbench is already a remote extension host. Never re-export its
+  // isolated state (or replace the desktop's discovery record) from there.
+  if (apiModelProvider && !vscode.env.remoteName && !process.env.ALLDE_FULL_WEB_MODEL_HOME) {
+    context.subscriptions.push(serveDesktopModels({
+      home: fullWeb.modelHome,
+      provider: apiModelProvider,
+      verifyLease: fullWeb.verifyModelLease,
+      log: message => output2.appendLine("[web-models] " + message)
+    }));
+  }
   // Only a request for the full workbench needs web-shim and its separate VS Code server.
   const handleRef = {
     handle: (request, response) => { const t = ocWrTunnelOf(request); if (!t) return false; response.ocTunnel = t; return ocWrAls.run(t, () => (!core.liteOnly(request) && fullWeb.redirectWeb(request, response)) || core.handle(request, response) || fullWeb.handle(request, response)); },
@@ -4098,7 +4143,7 @@ function ocWrHostRouter(tunnels, graceMs) {
     return "";
   };
 }
-function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
+function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf, ocShimDataRoot) {
   const http = require("node:http");
   const net = require("node:net");
   const cp = require("node:child_process");
@@ -4106,12 +4151,6 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
   let ocRoot = "";
   try { ocRoot = ocWrPath.resolve(vscode.env.appRoot, "..", ".."); } catch {}
   const shimJs = ocRoot ? ocWrPath.join(ocRoot, "web-shim", "server.cjs") : "";
-  const ocShimDataRoot = (() => {
-    const hub = (process.env.ALLDE_DATA_ROOT || process.env.VSCODE_PORTABLE || "").trim();
-    if (ocRoot && !hub && ocWrFs.existsSync(ocWrPath.join(ocRoot, "data", "web-shim"))) return ocWrPath.join(ocRoot, "data");
-    if (hub) return ocWrPath.resolve(hub);
-    return ocRoot ? ocWrPath.join(ocRoot, "data") : "";
-  })();
   const cfgFile = ocShimDataRoot ? ocWrPath.join(ocShimDataRoot, "web-shim", "web-shim.json") : "";
   const available = () => !!shimJs && ocWrFs.existsSync(shimJs);
   let cfgCache = { sig: "", val: {} };
@@ -4292,18 +4331,28 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
     request.pipe(pr);
   }
   return {
+    modelHome: ocWrPath.dirname(cfgFile),
+    verifyModelLease({ data, proof }) {
+      const token = readCfg().token;
+      if (!token || typeof data !== "string" || typeof proof !== "string" || !/^[a-f0-9]{64}$/.test(proof)) return;
+      const expected = ocWrCrypto.createHmac("sha256", token).update("allde:full-models:1:" + data).digest();
+      if (!ocWrCrypto.timingSafeEqual(expected, Buffer.from(proof, "hex"))) return;
+      const { modes, expires, epoch } = JSON.parse(data);
+      if (typeof epoch !== "string" || !/^[a-f0-9]{48}$/.test(epoch) || !Array.isArray(modes)) return;
+      if (Number.isFinite(expires) && expires > Date.now() && modes.some(t => t === "direct" || isEnabled.forTunnel(t))) return epoch;
+    },
     // 电脑浏览器的 /web、/web/ → /；手机和 ?lite=1（之后记 cookie）保持手写网页端
     redirectWeb(request, response) {
       const p = pathOf(request);
       if (p !== "/web" && p !== "/web/") return false;
       if (request.method !== "GET" && request.method !== "HEAD") return false;
-      if (!enabled() || isPhone(request)) return false;
+      if (!enabled()) return false;
       let q; try { q = new URL(request.url ?? "/", "http://127.0.0.1").searchParams; } catch { return false; }
       // hark-webfix: /web/?lite=0 leaves the lite web (clears the cookie) and goes back to the full web
       if (q.get("lite") === "0") { response.writeHead(302, { "Set-Cookie": "oc_web_lite=; Path=/web; HttpOnly; SameSite=Lax; Max-Age=0", Location: "/", "Cache-Control": "no-store" }); response.end(); return true; }
       // hark-litecookie: on a computer the lite web is only for the page load that asks for it (?lite=1); it is no longer
       // remembered, so a fallback to lite while the full web was down does not stick
-      if (q.get("lite") === "1") { response.setHeader("Set-Cookie", "oc_web_lite=; Path=/web; HttpOnly; SameSite=Lax; Max-Age=0"); return false; }
+      if (q.get("lite") === "1" || isPhone(request)) { response.setHeader("Set-Cookie", "oc_web_lite=; Path=/web; HttpOnly; SameSite=Lax; Max-Age=0"); return false; }
 
       response.writeHead(302, { Location: "/", "Cache-Control": "no-store" });
       response.end();

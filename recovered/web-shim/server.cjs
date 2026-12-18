@@ -1052,6 +1052,35 @@ function proxyUpgradeNow(req, sock, head) {
 	up.on('close', () => sock.destroy()); sock.on('close', () => up.destroy());
 }
 const liveSockets = new Map(); // socket -> session key
+// The official server creates a separate extension host, but every socket
+// allowed into it has already passed full-account authentication. The desktop
+// accepts a short lease only while at least one such connection is still live.
+// No HTTP route, cookie, provider credential or login token is exported here.
+const modelSockets = new Map();
+const modelLeaseFile = path.join(HOME, 'full-model-access.json');
+let modelEpoch = '';
+function renewModelAccess() {
+	try {
+		const modes = new Set();
+		for (const [sock, mode] of modelSockets) {
+			const key = liveSockets.get(sock);
+			if (sock.destroyed || !key || !auth.validKey(key)) { modelSockets.delete(sock); continue; }
+			modes.add(mode);
+		}
+		if (!modes.size) {
+			if (modelEpoch) fs.rmSync(modelLeaseFile, { force: true });
+			modelEpoch = '';
+			return;
+		}
+		modelEpoch ||= crypto.randomBytes(24).toString('hex');
+		const data = JSON.stringify({ epoch: modelEpoch, modes: [...modes], expires: Date.now() + 15000 });
+		const proof = crypto.createHmac('sha256', cfg.token).update('allde:full-models:1:' + data).digest('hex');
+		const tmp = modelLeaseFile + '.' + process.pid + '.tmp';
+		fs.writeFileSync(tmp, JSON.stringify({ data, proof }), { mode: 0o600 });
+		fs.renameSync(tmp, modelLeaseFile);
+	} catch { /* a failed renewal expires closed */ }
+}
+setInterval(renewModelAccess, 5000).unref();
 // hark-web-r4-20261129: a WebSocket whose session ended gets a close frame with code 4401 first, so the page stops reconnecting
 // and goes to the sign-in page instead of retrying forever (the frame is best effort; the socket is destroyed right after).
 function closeRevoked(sock) { try { const reason = Buffer.from('session ended'); sock.write(Buffer.concat([Buffer.from([0x88, 2 + reason.length, 0x11, 0x31]), reason])); } catch { } setTimeout(() => { try { sock.destroy(); } catch { } }, 200).unref?.(); }
@@ -1067,6 +1096,16 @@ function onUpgrade(req, sock, head) {
 	const sessKey = auth.sessionKey ? auth.sessionKey(req) : '';
 	if (sessKey) { liveSockets.set(sock, sessKey); sock.on('close', () => liveSockets.delete(sock)); }
 	const u = new URL(req.url, 'http://x');
+	if (sessKey && u.pathname === '/__ipc') {
+		// Bridge intentionally omits the tunnel header for trusted local clients.
+		// Use the same classification as sign-in, including the validated tunnel list.
+		const mode = auth.isDirectLoopback(req) || !auth.isTrustedProxy(req) ? 'direct' : auth.tunnelOf(req);
+		if (mode) {
+			modelSockets.set(sock, mode);
+			sock.once('close', () => { modelSockets.delete(sock); renewModelAccess(); });
+			renewModelAccess();
+		}
+	}
 	if (u.pathname === '/__ipc') { serveIpc(wsAccept(req, sock, head), u.searchParams.get('kind') || 'main'); return; }
 	proxyUpgrade(req, sock, head);
 }
@@ -1136,6 +1175,9 @@ function launchServer() {
 	const env = { ...process.env };
 	for (const k of Object.keys(env)) { if (/^(VSCODE_|ELECTRON_RUN_AS_NODE)/.test(k)) { delete env[k]; } }
 	// same isolation as allde/Start-Isolated.cmd
+	// Only this authenticated full-workbench server launches the model client.
+	// No provider, credential or session token goes into windowConfig or the environment.
+	env.ALLDE_FULL_WEB_MODEL_HOME = HOME;
 	env.ALLDE_SHARED_LOCALAPPDATA = env.ALLDE_SHARED_LOCALAPPDATA || env.LOCALAPPDATA || '';
 	env.ALLDE_AUTOMATION_HOME = env.ALLDE_AUTOMATION_HOME || path.join(env.ALLDE_SHARED_LOCALAPPDATA, 'AllDe', 'shared-automation');
 	env.USERPROFILE = path.join(prof, 'home'); env.HOME = env.USERPROFILE;

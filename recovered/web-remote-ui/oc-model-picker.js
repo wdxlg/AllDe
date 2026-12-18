@@ -164,7 +164,8 @@
     clear.setAttribute("aria-label", clear.title);
     clear.onclick = () => { search.value = ""; resetView(); };
     searchBox.append(clear);
-    root.append(nav, searchBox, filters, list, footBar);
+    root.append(nav, searchBox, filters, list);
+    if (opts.onManage || ocMulti) root.append(footBar);
     const headers = [], rows = [];
     let visibleRows = rows, selectedRow;
     const addHeader = (label3, count) => {

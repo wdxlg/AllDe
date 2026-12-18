@@ -3,6 +3,7 @@
 // Original module marker: extensions/allde/src/model-provider.ts
 import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { normalizeOpenAIBaseUrl } from "./module-0172.mjs";
+import { desktopModelClient } from "./full-web-models.mjs";
 import { geminiToolSchema, isGeminiStyleTarget, isToolSchemaRejection, restoreGeminiArguments } from "./gemini-schema.mjs";
 import { arenaCategoryLabel, recognizeProvider } from "./provider-catalog.mjs";
 import { recordAllDeModelUsage, recordAllDeRateLimits } from "./provider-insights.mjs";
@@ -2305,6 +2306,9 @@ var AllDeLanguageModelProvider = class {
   constructor(context, providerMode = "api") {
     this.context = context;
     this.providerMode = providerMode;
+    if (providerMode === "api" && vscode16.env.remoteName && process.env.ALLDE_FULL_WEB_MODEL_HOME) {
+      this.desktopModels = desktopModelClient(process.env.ALLDE_FULL_WEB_MODEL_HOME, () => this.refresh());
+    }
   }
   context;
   providerMode;
@@ -2449,7 +2453,7 @@ var AllDeLanguageModelProvider = class {
       groupId = this.lookupModelGroupId(modelId);
       if (!groupId) return null;
     }
-    const group = ocLoadModelGroups(this.context).find((g) => g.id === groupId);
+    const group = this.desktopGroups?.get(groupId) ?? ocLoadModelGroups(this.context).find((g) => g.id === groupId);
     if (!group) return null;
     if (group.members.some((m) => !this.runtimeModels.has(this.groupMemberRuntimeId(m)))) await this.provideManagedProviderModels();
     const now = Date.now();
@@ -2486,6 +2490,11 @@ var AllDeLanguageModelProvider = class {
     };
   }
   async resolveRuntimeModel(modelId, modelConfiguration, options) {
+    // Restored chats can send before the workbench asks us for the picker list.
+    if (this.desktopModels && (!this.desktopIds || this.desktopRevision !== this.desktopModels.revision || this.pendingDesktopList)) {
+      await this.provideManagedProviderModels();
+    }
+    if (!modelId && this.desktopDefault) modelId = this.desktopDefault;
     const explicitDuty = this.providerMode === "api" && typeof modelId === "string" && /^(?:allde\/)?oc-duty:(.+)$/.exec(modelId);
     if (explicitDuty) {
       // The picker cache is advisory. Never resolve a retained duty seat through the legacy API provider.
@@ -2540,6 +2549,70 @@ var AllDeLanguageModelProvider = class {
   }
   // AllDe: 把提供商管理（globalState allde.providers.v1 + SecretStorage 密钥）中的模型按供应商列出
   async provideManagedProviderModels() {
+    if (!this.desktopModels) return this.localManagedModels();
+    if (this.pendingDesktopList) return this.pendingDesktopList;
+    this.pendingDesktopList = this.mergeDesktopModels().finally(() => { this.pendingDesktopList = undefined; });
+    return this.pendingDesktopList;
+  }
+  async mergeDesktopModels() {
+    const catalog = await this.desktopModels.read();
+    // Keep Web-only providers. Never persist desktop rows in the web profile:
+    // the web extension has its own SecretStorage and cannot refresh those keys.
+    // Do not let a malformed Web-only provider erase the authenticated catalog.
+    let local;
+    try { local = await this.localManagedModels(); }
+    catch (error) {
+      if (!catalog) throw error;
+      local = [];
+      this.modelGroupIds.clear();
+    }
+    const localIds = new Set(local.map(item => item.id));
+    for (const id of this.desktopIds || []) if (!localIds.has(id)) this.runtimeModels.delete(id);
+    this.desktopIds = new Set();
+    this.desktopGroups = new Map();
+    this.desktopDefault = undefined;
+    this.desktopRevision = catalog?.revision;
+    if (!catalog) return local;
+    const remote = [];
+    for (const { info, runtime, group } of catalog.models) {
+      if (group) {
+        this.desktopGroups.set(group.id, group);
+        this.modelGroupIds.set(info.id, group.id);
+      } else {
+        this.runtimeModels.set(info.id, runtime);
+      }
+      this.desktopIds.add(info.id);
+      if (info.isDefault) this.desktopDefault = info.id;
+      // Only the picker metadata crosses the extension-host RPC boundary.
+      remote.push(info);
+    }
+    for (const item of local) if (!this.desktopIds.has(item.id)) {
+      if (this.desktopDefault) item.isDefault = false;
+      remote.push(item);
+    }
+    return remote;
+  }
+  async desktopModelCatalog() {
+    const entries = await this.localManagedModels();
+    const groups = new Map(ocLoadModelGroups(this.context).map(group => [group.id, group]));
+    const rows = [];
+    for (const { _alldeRuntimeConfig: runtime, ...info } of entries) {
+      if (!runtime) {
+        const group = groups.get(this.modelGroupIds.get(info.id));
+        if (group) rows.push({ info, group });
+        continue;
+      }
+      try {
+        const route = {};
+        if (runtime.protocol === "anthropic-messages") route.messages = normalizeAnthropicMessagesUrl(runtime.baseUrl);
+        if (runtime.protocol === "openai-responses" || runtime.protocol === "auto") route.responses = normalizeResponsesUrl(runtime.baseUrl);
+        if (runtime.protocol === "openai-chat-completions" || runtime.protocol === "auto") route["chat/completions"] = normalizeChatCompletionsUrl(runtime.baseUrl);
+        rows.push({ info, runtime, route });
+      } catch { /* One malformed endpoint must not suppress other providers. */ }
+    }
+    return rows;
+  }
+  async localManagedModels() {
     // 每次打开/查询模型列表时在后台按 30 秒节流触发一次实时模型同步，不阻塞界面渲染
     void ocTriggerProviderAutoRefresh(this.context, { minIntervalMs: 30e3, includeDiscovery: false }).catch(() => void 0);
     const list = this.context.globalState.get("allde.providers.v1", []);
@@ -2563,7 +2636,9 @@ var AllDeLanguageModelProvider = class {
       const namespace = "managed-" + String(p.id).replace(/[^A-Za-z0-9_-]/g, "-");
       deleteRuntimeModelsForNamespace(this.runtimeModels, namespace);
       const apiKey = ocKeys.get(p) || "";
-      const base = this.configuredRuntimeBase({ baseUrl: p.baseUrl, apiKey, protocol: p.protocol });
+      let base;
+      try { base = this.configuredRuntimeBase({ baseUrl: p.baseUrl, apiKey, protocol: p.protocol }); }
+      catch { continue; }
       const rec = ocRecs.get(p);
       if (rec.arenaLegacyWhole && ocHasRegionProviders) continue;
       const groupName = String(p.name || p.baseUrl).trim();
@@ -3028,6 +3103,7 @@ var AllDeLanguageModelProvider = class {
     );
   }
   dispose() {
+    this.desktopModels?.dispose();
     this.changeEmitter.dispose();
   }
 };
