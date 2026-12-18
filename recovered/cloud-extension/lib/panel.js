@@ -261,7 +261,12 @@ function buildPanelHtml(nonce) {
 
   <div id="pane-continuity" class="pane">
     <div class="section">
-      <div class="section-head"><span class="section-title">${ICONS.cloud}普通对话</span><button class="ghost" data-cloud-action="jobs">${ICONS.log}记录与停止</button></div>
+      <div class="section-head"><span class="section-title">${ICONS.server}常驻工作台</span><button class="ghost" data-cloud-action="residentHelp">部署说明</button></div>
+      <div class="setting-line"><div><strong>连接服务器上的 AllDe</strong><p>电脑和手机打开同一个项目，使用服务器的原生对话、工具和子智能体。关闭浏览器不退出服务器工作台。</p></div><button data-cloud-action="residentOpen">打开工作台</button></div>
+      <p class="continuity-hint">请从这个入口发起任务。不会接续本机进行中的回合，也不会把 SSH 文件服务当成完整工作台。</p>
+    </div>
+    <div class="section">
+      <div class="section-head"><span class="section-title">${ICONS.cloud}仅文字托管</span><button class="ghost" data-cloud-action="jobs">${ICONS.log}记录与停止</button></div>
       <div class="setting-line"><div><strong>离线托管</strong><p>在云端工作区启用。指定模型接收纯文字对话后可关闭电脑。工具与附件仍需在线。</p></div><button data-cloud-action="chat">管理托管</button></div>
       <p class="continuity-hint">重连后，在原对话发送「取回云端答复」即可查看最近一次结果，不重复调用模型。要终止生成，请使用「记录与停止」。</p>
     </div>

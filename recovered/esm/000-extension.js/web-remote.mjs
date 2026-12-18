@@ -16,6 +16,7 @@
 // webui-parity-20261123：网页端直接用应用自带的 workbench.desktop.main.css、codicon 字体和 AllDe 注入样式（只读、要登录），
 //  页面按 VS Code / AllDe 真实的 DOM 结构和类名搭，颜色变量按应用自己的颜色注册表 + 当前主题算出（/web/api/theme 的 vars）。
 import { OC_WEB_REMOTE_UI } from "./web-remote-ui.mjs";
+import { registerResidentListener, isResidentRequest } from './resident-web.mjs';
 import { serveDesktopModels } from "./full-web-models.mjs";
 import { invokeDesktopRemote, desktopControlEnabled } from "./desktop-control.mjs";
 
@@ -213,6 +214,8 @@ function ocWrIsLoopbackHostname(hostHeader) {
   return h === "localhost" || h === "::1" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
 }
 function ocWrIsDirectLocal(request) {
+  // Port forwarding is not a local interactive login, even on loopback.
+  if (isResidentRequest(request)) return false;
   if (!ocWrIsLoopbackAddress(request.socket?.remoteAddress)) return false;
   const headers = request.headers || {};
   for (const h of OC_WR_FORWARD_HEADERS) if (headers[h] !== void 0) return false;
@@ -1338,6 +1341,9 @@ function ocCreateWebRemoteCore(deps) {
     if (!sid || !/^[A-Za-z0-9_-]{30,80}$/.test(sid)) return void 0;
     const s = sessions.get(sid);
     if (!s) return void 0;
+    // Browser cookies do not distinguish TCP ports. A login from another
+    // Bridge entry must never grant access to the resident desktop, or vice versa.
+    if ((s.tunnel === 'resident') !== isResidentRequest(request)) return void 0;
     if (s.local && !ocWrIsDirectLocal(request)) return void 0;
     const t = now();
     if (sessBad(s) || t - s.last > OC_WR_IDLE_MS || t - s.created > OC_WR_ABSOLUTE_MS) {
@@ -3515,6 +3521,7 @@ function ocRegisterWebRemote(context, bridge, output2, apiModelProvider) {
   const ocWrPv = new Map();
   const ocWrAccessByTunnel = new Map();
   const accessFor = (t) => {
+    if (t === 'resident') return { byPassword: () => null, valid: () => false };
     if (!t) return access;
     let a = ocWrAccessByTunnel.get(t);
     if (!a) {
@@ -3533,8 +3540,9 @@ function ocRegisterWebRemote(context, bridge, output2, apiModelProvider) {
   const ocWrWriteMode = () => { try { const dir = ocWrDataDir; ocWrFs.mkdirSync(dir, { recursive: true }); const f = ocWrPath.join(dir, "web-remote-tunnel.json"), m = ocWrMode(); let cur = ""; try { cur = JSON.parse(ocWrFs.readFileSync(f, "utf8")).mode; } catch {} if (cur !== m) ocWrFs.writeFileSync(f, JSON.stringify({ mode: m, at: Date.now() })); } catch {} };
   ocWrWriteMode();
   try { context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("allde.bridge.tunnelProvider")) ocWrWriteMode(); })); } catch {}
-  const enabledFor = (t) => !!t && context.globalState.get(keyEnabled(t)) === true;
-  const passwordFor = (t) => t ? context.globalState.get(keyPassword(t)) : "";
+  let resident;
+  const enabledFor = (t) => t === 'resident' ? !!resident?.available() : !!t && context.globalState.get(keyEnabled(t)) === true;
+  const passwordFor = (t) => t === 'resident' ? resident?.password() || '' : t ? context.globalState.get(keyPassword(t)) : "";
   for (const t of OC_WR_TUNNELS) {
     if (context.globalState.get(keyEnabled(t)) === void 0) void context.globalState.update(keyEnabled(t), context.globalState.get(KEY_ENABLED) === true);
     if (!ocWrNormalizePassword(context.globalState.get(keyPassword(t)))) void context.globalState.update(keyPassword(t), ocWrNormalizePassword(context.globalState.get(KEY_PASSWORD)) ? context.globalState.get(KEY_PASSWORD) : ocWrGeneratePassword());
@@ -3903,7 +3911,7 @@ function ocRegisterWebRemote(context, bridge, output2, apiModelProvider) {
   };
   let ide = null;
   try { ide = ocWrMakeIde(vscode, { userDir: appStateDir ? ocWrPath.dirname(appStateDir) : null }); } catch (e) { output2.appendLine(`[web-remote] ide api unavailable: ${e instanceof Error ? e.message : String(e)}`); }
-  const core = ocCreateWebRemoteCore({
+  const createWebCore = () => ocCreateWebRemoteCore({
     workbench,
     ide,
     webviews: OC_WR_WV,
@@ -3989,6 +3997,7 @@ function ocRegisterWebRemote(context, bridge, output2, apiModelProvider) {
     }
   });
   // web-ui-parity-20261125：电脑浏览器默认打开桌面同款网页端（web-shim，经本服务同源代理）；/web/ 留给手机和 ?lite=1。
+  const core = createWebCore();
   const fullWebEnabled = Object.assign(() => enabledFor(ocWrCur()), { forTunnel: (t) => enabledFor(t) }); // hark-web-r3-20261129
   const fullWeb = ocWrCreateFullWeb(vscode, output2, fullWebEnabled, () => ocWrCur(), ocWrDataDir);
   // The full workbench is already a remote extension host. Never re-export its
@@ -4007,6 +4016,15 @@ function ocRegisterWebRemote(context, bridge, output2, apiModelProvider) {
     upgrade: (request, socket, head) => { const t = ocWrTunnelOf(request); if (!t) return false; return ocWrAls.run(t, () => fullWeb.upgrade(request, socket, head)); }
   };
   globalThis.__ocWebRemote = handleRef;
+  // Deliberately bypass fullWeb.redirectWeb: both PC and phone must reach
+  // the current renderer, chat participant, approval store and agent tree.
+  // Separate auth, open streams, terminal handles and failure budgets;
+  // execution still targets the same native commands and chat resources.
+  let residentCore;
+  resident = registerResidentListener(vscode, output2, (req, res) => {
+    res.ocTunnel = 'resident';
+    return ocWrAls.run('resident', () => (residentCore ??= createWebCore()).handle(req, res));
+  });
   const state = () => {
     const status = bridge.getStatus();
     const running = status.state === "running";
@@ -4113,6 +4131,8 @@ function ocRegisterWebRemote(context, bridge, output2, apiModelProvider) {
   return {
     dispose() {
       if (globalThis.__ocWebRemote === handleRef) delete globalThis.__ocWebRemote;
+      resident?.dispose();
+      residentCore?.close();
       core.close();
       try { fullWeb.dispose(); } catch {}
       try { ide?.dispose(); } catch {}

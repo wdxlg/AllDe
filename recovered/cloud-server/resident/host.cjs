@@ -1,0 +1,103 @@
+'use strict';
+// One foreground desktop per dedicated server account. The service manager, not
+// a browser, owns this process. Never feed the desktop arguments from HTTP.
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const { randomBytes } = require('node:crypto');
+const { spawn } = require('node:child_process');
+const win = process.platform === 'win32';
+const home = path.join(os.homedir(), '.allde-resident');
+const configFile = path.join(home, 'host.json');
+const secretFile = path.join(home, 'web.key');
+const root = path.resolve(__dirname, '../..');
+
+function privateHome() {
+  if (process.getuid?.() === 0) throw Error('请以独立普通用户运行常驻工作台，不要使用 root');
+  if (!win) process.umask(0o077);
+  fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+  const st = fs.lstatSync(home);
+  if (!st.isDirectory() || (!win && (st.uid !== process.getuid() || (st.mode & 0o077)))) throw Error('常驻数据目录必须为当前用户私有：' + home);
+}
+function check(c) {
+  if (!c || c.format !== 1 || !Number.isInteger(c.port) || c.port < 1024 || c.port > 65535) throw Error('无效的常驻配置或端口');
+  if (!path.isAbsolute(c.folder) || !fs.statSync(c.folder).isDirectory()) throw Error('工作区必须是已存在的绝对目录');
+  const dir = fs.realpathSync(c.folder);
+  for (const protectedPath of [home, root]) {
+    const base = fs.realpathSync(protectedPath);
+    const inside = (p, q) => { const rel = path.relative(p, q); return !rel || (!path.isAbsolute(rel) && rel !== '..' && !rel.startsWith('..'+path.sep)); };
+    if (inside(base, dir) || inside(dir, base)) throw Error('工作区不得包含程序或常驻配置目录，也不能位于其中');
+  }
+  if (c.origin) {
+    const u = new URL(c.origin);
+    if (u.protocol !== 'https:' || u.origin !== c.origin || u.username || u.password) throw Error('请输入独立的 HTTPS 来源，如 https://ide.example.com，不含路径或尾部斜线');
+  }
+}
+function readConfig() {
+  const c = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+  check(c);
+  return c;
+}
+function init(folder, port, origin) {
+  if (!folder) throw Error('用法：node host.cjs init <服务器项目目录> [端口] [HTTPS 来源]');
+  const c = { format: 1, folder: fs.realpathSync(folder), port: Number(port || 17891), origin: origin || '' };
+  check(c);
+  if (fs.existsSync(configFile) || fs.existsSync(secretFile)) throw Error('已初始化，不覆盖原配置或访问口令。配置文件：' + configFile);
+  const opts = { flag: 'wx', mode: 0o600 };
+  fs.writeFileSync(secretFile, randomBytes(24).toString('hex') + '\n', opts);
+  fs.writeFileSync(configFile, JSON.stringify(c, null, 2) + '\n', opts);
+  console.log('常驻目录：' + home + '\n访问口令文件：' + secretFile + '（仅在服务器上私下查看）\n尚未启动。请在服务器桌面打开并确认工作区信任、模型与权限。');
+}
+function run(c) {
+  if (process.platform !== 'linux' && !win) throw Error('请使用 Windows 或已组装的 Linux 常驻工作台');
+  if (!win && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) throw Error('需要持续存在的桌面或虚拟显示器，请查看 RESIDENT.md');
+  const exe = path.join(root, win ? 'AllDe.exe' : 'allde');
+  for (const file of [exe, path.join(root,'resources/app/out/main.js'), path.join(root,'resources/app/extensions/allde/dist/extension.js')]) {
+    if (!fs.statSync(file).isFile()) throw Error('缺少原生工作台：' + file);
+  }
+  const keyStat = fs.lstatSync(secretFile);
+  if (!keyStat.isFile() || (!win && (keyStat.uid !== process.getuid() || (keyStat.mode & 0o077))) || !/^[a-f0-9]{48}$/.test(fs.readFileSync(secretFile,'utf8').trim())) throw Error('访问口令文件无效或权限过宽');
+  const env = { ...process.env };
+  for (const k of Object.keys(env)) if (/^(?:VSCODE_|ELECTRON_RUN_AS_NODE|ALLDE_(?:FULL_WEB_|TURN_|CLOUD_|RESIDENT_|DATA_ROOT|AUTOMATION_HOME|SHARED_LOCALAPPDATA))/.test(k)) delete env[k];
+  const data = path.join(home, 'profile');
+  env.ALLDE_DATA_ROOT = data;
+  env.VSCODE_PORTABLE = data;
+  env.ALLDE_AUTOMATION_HOME = path.join(home, 'automation');
+  env.ALLDE_RESIDENT_HOME = home;
+  for (const p of [data, path.join(data,'extensions'), path.join(data,'user-data'), env.ALLDE_AUTOMATION_HOME]) fs.mkdirSync(p, { recursive:true, mode:0o700 });
+  // Keep native workbench services/timers active when the virtual display is occluded.
+  const args = ['--new-window', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
+    '--disable-backgrounding-occluded-windows', '--user-data-dir', path.join(data,'user-data'),
+    '--extensions-dir', path.join(data,'extensions'), c.folder];
+  const app = spawn(exe, args, { cwd: root, env, stdio: 'inherit', shell: false });
+  let stopping = false;
+  for (const sig of ['SIGTERM','SIGINT']) process.once(sig, () => {
+    stopping = true;
+    if (app.exitCode === null && app.pid) app.kill('SIGTERM');
+  });
+  app.once('error', e => { console.error('启动失败：' + e.message); process.exitCode = 1; });
+  app.once('exit', (code, sig) => {
+    if (!stopping) console.error('常驻工作台已退出：' + (sig || code));
+    process.exitCode = stopping ? 0 : (code ?? 1);
+  });
+}
+function status(c) {
+  const req = require('node:http').get({ host:'127.0.0.1', port:c.port, path:'/ready', timeout:4000 }, res => {
+    let body = '';
+    res.on('data', b => { if (body.length < 1024) body += b; });
+    res.on('end', () => {
+      if (res.statusCode === 200 && body === 'allde-resident-v1') console.log('常驻工作台已就绪：' + (c.origin || 'http://127.0.0.1:'+c.port) + '/web/');
+      else { console.error('尚未就绪，请核对端口、工作区、信任及扩展加载状态'); process.exitCode = 1; }
+    });
+  });
+  req.on('timeout', () => req.destroy(Error('探测超时')));
+  req.on('error', e => { console.error('常驻工作台不可达：'+e.message); process.exitCode = 1; });
+}
+try {
+  const [, , action, ...args] = process.argv;
+  if (!['init', 'run', 'status'].includes(action)) throw Error('用法：node host.cjs init <目录> [端口] [HTTPS 来源] | run | status');
+  privateHome();
+  if (action === 'init') init(...args);
+  else if (action === 'run') run(readConfig());
+  else status(readConfig());
+} catch (e) { console.error(e.message); process.exitCode = 1; }

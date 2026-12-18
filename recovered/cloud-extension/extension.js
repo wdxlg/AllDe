@@ -483,6 +483,28 @@ function activate(context) {
 	// ---- 3. All-in-One Control Panel ----
 	const panel = createPanelController(vscode, {
 		continuity: async ({ action, profileId }) => {
+			if (action === 'residentHelp') {
+				const guide = path.resolve(vscode.env.appRoot, '../../cloud-server/resident/RESIDENT.md');
+				await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(vscode.Uri.file(guide)));
+				return '已打开常驻工作台部署说明';
+			}
+			if (action === 'residentOpen') {
+				const key = 'resident.origin.' + activeProfileId();
+				const validate = value => {
+					try {
+						const u = new URL(value.trim());
+						if (!u.username && !u.password && !u.search && !u.hash && ['/', '/web', '/web/'].includes(u.pathname) &&
+							(u.protocol === 'https:' || (u.protocol === 'http:' && u.hostname === '127.0.0.1' && u.port))) return;
+					} catch {}
+					return '请输入独立 HTTPS 站点或本机 127.0.0.1 转发地址，不要包含密码或参数';
+				};
+				const value = await vscode.window.showInputBox({ title: '连接服务器常驻工作台', prompt: '两端请使用同一个服务器入口，不是文件同步端口。请先核实服务器地址。', value: context.globalState.get(key, 'http://127.0.0.1:17891'), validateInput: validate });
+				if (!value || validate(value)) return '未连接';
+				const origin = new URL(value.trim()).origin;
+				if (!await vscode.env.openExternal(vscode.Uri.parse(origin + '/web/?lite=1'))) throw Error('无法打开浏览器');
+				await context.globalState.update(key, origin);
+				return '已请求浏览器打开常驻工作台，请登录并确认项目';
+			}
 			const pid = activeProfileId();
 			if (profileId !== pid) throw new Error('服务器选择已变化，请刷新');
 			const profile = store.getProfile(pid);
