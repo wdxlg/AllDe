@@ -55,7 +55,7 @@
   }
   const IMG_EXT = /\.(png|jpe?g|gif|webp|bmp)$/i;
   const S = {
-    key: localStorage.getItem("ocfb.key") || "",
+    key: "",
     chat: null, running: false, sig: "", approvals: [], sessionResource: "",
     atts: [], st: null,
     sending: false, connFails: 0, timer: 0, visible: true, scrolledUp: false
@@ -259,7 +259,7 @@
     const list = $("list"), turnsEl = $("turns");
     const turns = S.chat ? S.chat.turns || [] : [];
     $("empty").classList.toggle("hidden", turns.length > 0);
-    $("ttl").textContent = S.chat ? (S.chat.title || "新对话") : "新对话";
+    $("ttl").textContent = "临时对话";
     $("ttl").title = $("ttl").textContent;
     const sig = JSON.stringify([turns, S.approvals.map((a) => a.id), S.st && S.st.models && S.st.models.length]);
     if (!force && sig === S.sig) return;
@@ -320,7 +320,8 @@
     updateSend();
   }
   let panelEpoch = 0, pollSeq = 0, stateSeq = 0;
-  const panelDrafts = new Map(), flights = new Set();
+  const flights = new Set();
+  let draftKey;
   const panelOwner = () => ({ key: S.key || "", epoch: panelEpoch });
   const onPanel = (owner) => owner.epoch === panelEpoch && owner.key === (S.key || "");
   const panelFlight = () => S.key || "draft:" + panelEpoch;
@@ -344,18 +345,22 @@
     const wait = S.running ? 700 : (S.visible ? 3000 : 15000);
     S.timer = setTimeout(() => poll(), now ? 300 : wait);
   }
+  function releaseChat(key) {
+    if (!key) return;
+    void fetch("/fb/api/release", { method: "POST", keepalive: true, headers: { "x-ocfb-token": T, "content-type": "application/json" }, body: JSON.stringify({ key }) }).catch(() => {});
+  }
+  // 收起只是隐藏窗口；新建或卸载才结束对话。首轮发送中也能按草稿标识释放。
+  addEventListener("pagehide", () => releaseChat(S.key || draftKey));
   function openChat(key) {
-    const old = S.key || "", input = $("input");
-    if (old !== (key || "") || !key) {
+    if (!key) {
+      if (S.key || S.sending) releaseChat(S.key || draftKey);
+      draftKey = crypto.randomUUID();
       cancelVoice();
-      if (old && (input.value || S.atts.length)) panelDrafts.set(old, { text: input.value, atts: S.atts.slice() }); else panelDrafts.delete(old);
-      if (panelDrafts.size > 50) panelDrafts.delete(panelDrafts.keys().next().value);
-      const draft = key && panelDrafts.get(key); input.value = draft?.text || ""; S.atts = draft?.atts || [];
-      draftOptions = new Map(); renderAtts(); autosize();
+      $("input").value = ""; S.atts = []; renderAtts(); autosize();
     }
+    draftOptions.clear();
     panelEpoch++; ++cfgSeq; S.cfg = null; S.st = null; S.sessionResource = "";
     S.key = key || ""; S.chat = null; S.sig = ""; S.approvals = [];
-    if (S.key) localStorage.setItem("ocfb.key", S.key); else localStorage.removeItem("ocfb.key");
     S.sending = flights.has(panelFlight()); setRunning(false); renderCfg(); renderChat(true);
     loadState(); poll(true);
   }
@@ -558,7 +563,7 @@
     const box = $("cx");
     CX.open = true; CX.checked.clear(); CX.nav = false; CX.remote = { q: "", files: [], folders: [], symbols: [], pending: false };
     $("cxQ").value = ""; $("aAdd").classList.add("on"); $("aAdd").setAttribute("aria-expanded", "true");
-    closeHist(); closeCtxm(); closeModelPicker();
+    closeCtxm(); closeModelPicker();
     const appRect = $("app").getBoundingClientRect(), r = $("aAdd").getBoundingClientRect();
     box.style.left = Math.max(8, Math.min(r.left - appRect.left, appRect.width - Math.min(340, appRect.width - 20) - 8)) + "px";
     box.style.bottom = (appRect.bottom - r.top + 5) + "px";
@@ -729,7 +734,7 @@
   // ---------- 模型选择（与聊天一样：输入框底部按钮 + 按提供方分组的列表，当前模型打勾） ----------
   function curModel() {
     const ms = (S.st && S.st.models) || [];
-    const want = localStorage.getItem("ocfb.model:" + (S.key || "draft")) || "";
+    const want = localStorage.getItem("ocfb.model:draft") || "";
     return ms.find((m) => m.identifier === want) || ms.find((m) => m.identifier === (S.st && S.st.model)) || ms[0] || null;
   }
   function renderModel() {
@@ -795,7 +800,7 @@
   }
   function cfgMenu() {
     if (document.querySelector(".ctxm.cfgm:not(.pop-leave)")) { closeCtxm(); return; }
-    closeCtxm(); closeCx(); closeModelPicker(); closeHist();
+    closeCtxm(); closeCx(); closeModelPicker();
     const secs = (S.cfg && S.cfg.sections) || [];
     if (!secs.length) return;
     const owner = panelOwner(), model = S.cfg.model;
@@ -838,7 +843,7 @@
     const owner = panelOwner();
     const anchor = $("bModel");
     if (window.OcModelPicker.isOpen()) { closeModelPicker(); return; }
-    closeCtxm(); closeCx(); closeHist();
+    closeCtxm(); closeCx();
     const cur = curModel();
     anchor.classList.add("open");
     window.OcModelPicker.open({
@@ -846,7 +851,7 @@
       models: (S.st && S.st.models) || [],
       selected: cur ? cur.identifier : "",
       bounds: () => $("app").getBoundingClientRect(),
-      onSelect: (m) => { if (!onPanel(owner)) { closeModelPicker(); return; } localStorage.setItem("ocfb.model:" + (owner.key || "draft"), m.identifier); renderModel(); },
+      onSelect: (m) => { if (!onPanel(owner)) { closeModelPicker(); return; } localStorage.setItem("ocfb.model:draft", m.identifier); renderModel(); },
       onManage: () => { api("/fb/api/manage-providers", {}).catch((e) => toast(e.message, true)); },
       loadAgents: () => api("/fb/api/subagents").then((r) => r && r.agents),
       openAgent: (id) => { api("/fb/api/subagent-open", { id }).catch((e) => toast(e.message, true)); },
@@ -917,7 +922,7 @@
     return m;
   }
   async function micMenu(x, y) {
-    closeCtxm(); closeCx(); closeModelPicker(); closeHist();
+    closeCtxm(); closeCx(); closeModelPicker();
     const [d, mics] = await Promise.all([loadDict(), listMics(true)]);
     const curLabel = d.micLabel || "";
     const micItems = [{ label: "系统默认", parentLabel: "麦克风：系统默认", checked: !curLabel, run: () => setDict("mic", "") }].concat(mics.map((m, i) => ({ label: m.label || "麦克风 " + (i + 1), parentLabel: "麦克风：" + (m.label || "麦克风 " + (i + 1)), checked: !!curLabel && m.label === curLabel, run: () => setDict("mic", m.label || "") })));
@@ -964,16 +969,14 @@
     const keepText = $("input").value, keepAtts = S.atts.slice();
     $("input").value = ""; S.atts = []; renderAtts(); autosize();
     try {
+      if (!owner.key) body.draftKey = draftKey;
       const r = await api("/fb/api/send", body);
-      if (!onPanel(owner)) return;
-      if (r.key && r.key !== S.key) { openChat(r.key); return; }
-      if (r.key) { setRunning(true); poll(true); }
-      else toast("已发送；目标会话还未同步，请稍后从记录中选择。");
+      if (!onPanel(owner)) { releaseChat(r.key); return; }
+      if (!r.key) throw new Error("临时对话不可用。");
+      if (r.key !== S.key) { openChat(r.key); return; }
+      setRunning(true); poll(true);
     } catch (e) {
-      if (!onPanel(owner)) {
-        if (owner.key && !panelDrafts.has(owner.key)) panelDrafts.set(owner.key, { text: keepText, atts: keepAtts });
-        return;
-      }
+      if (!onPanel(owner)) return;
       if (!$("input").value) $("input").value = keepText;
       S.atts = [...keepAtts, ...S.atts]; renderAtts(); autosize(); toast("发送失败：" + e.message, true);
     } finally { flights.delete(flight); S.sending = flights.has(panelFlight()); updateSend(); }
@@ -1006,17 +1009,11 @@
     t.addEventListener("lostpointercapture", end);
     addEventListener("blur", end);
   }
-  // ---------- 标题栏 / 历史 / 空状态快捷操作 ----------
-  function closeHist() {
-    hidePopEl($("hist"));
-    $("bHist")?.classList.remove("on");
-    $("bHist")?.setAttribute("aria-expanded", "false");
-  }
-  $("bNew").onclick = () => { closeHist(); closeCx(); closeCtxm(); closeModelPicker(); newChat(); };
+  // ---------- 标题栏 / 空状态快捷操作 ----------
+  $("bNew").onclick = () => { closeCx(); closeCtxm(); closeModelPicker(); newChat(); };
   $("bHide").onclick = () => collapse();
   if ($("bMain")) {
     $("bMain").onclick = () => {
-      if (S.key) api("/fb/api/open", { key: S.key }).catch(() => {});
       if (fb && fb.openMain) fb.openMain();
       else { if (fb && fb.showMain) fb.showMain(); collapse(); }
     };
@@ -1027,37 +1024,11 @@
       const act = btn.dataset.emptyAct;
       if (act === "ctx") openCx();
       else if (act === "shot") doCapture();
-      else if (act === "hist") $("bHist").click();
     });
   });
-  const ago = (t) => { if (!t) return ""; const s = (Date.now() - t) / 1000; if (s < 60) return "刚刚"; if (s < 3600) return Math.floor(s / 60) + " 分钟前"; if (s < 86400) return Math.floor(s / 3600) + " 小时前"; return Math.floor(s / 86400) + " 天前"; };
-  $("bHist").onclick = async (e) => {
-    e.stopPropagation();
-    const m = $("hist");
-    if (isPopOpen(m)) { closeHist(); return; }
-    closeCx(); closeCtxm(); closeModelPicker();
-    $("bHist").classList.add("on");
-    $("bHist").setAttribute("aria-expanded", "true");
-    m.innerHTML = `<div class="none">正在读取…</div>`;
-    showPopEl(m);
-    try {
-      const r = await api("/fb/api/sessions");
-      m.innerHTML = "";
-      if (!r.chats.length) m.innerHTML = `<div class="none">还没有对话。</div>`;
-      for (const c of r.chats) {
-        const it = el("button", "mi" + (c.key === S.key ? " on" : ""));
-        it.type = "button"; it.setAttribute("role", "menuitem");
-        it.innerHTML = `${VI.chat}<span class="t">${esc(c.title)}</span>${c.running ? VI.spin : ""}<span class="d">${esc(ago(c.lastMessageAt))}</span>`;
-        it.onclick = () => { closeHist(); openChat(c.key); };
-        m.appendChild(it);
-      }
-    } catch (er) { m.innerHTML = `<div class="none">${esc(er.message)}</div>`; }
-  };
-  document.addEventListener("click", (e) => { if (!e.target.closest("#hist") && !e.target.closest("#bHist")) closeHist(); });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     if (CX.open || isPopOpen($("cx"))) { closeCx(); return; }
-    if (isPopOpen($("hist"))) { closeHist(); return; }
     collapse();
   });
 
@@ -1081,7 +1052,7 @@
   function collapse() {
     if (phase === "closing" || phase === "closed") return;
     const ticket = ++epoch; phase = "closing";
-    fb?.panelClosing?.(); closeHist(); closeCtxm(); closeCx(); closeModelPicker();
+    fb?.panelClosing?.(); closeCtxm(); closeCx(); closeModelPicker();
     cancelVoice();
     app.inert = true; app.classList.add("closed");
     closeFallback = setTimeout(() => endCollapse(ticket), reduceMotion() ? 0 : 210);

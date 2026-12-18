@@ -342,9 +342,7 @@ CommandsRegistry.registerCommand("allde.chat.webChatControl", async (accessor, a
   }
   throw new Error("Unknown web chat action.");
 });
-// floatball-20261125：悬浮球对话面板（扩展 floatball.mjs）经这个命令驱动电脑上的聊天视图，不另起后端：
-// send  = 打开共享对话（同 allde.chat.openSharedSession，但不把主窗口拉到前台）或新建对话 → 新对话按悬浮球设置的工作区 →
-//         附上截图 / 剪贴板图片（与粘贴图片相同的 image 附件，模型能看到图）→ 与 workbench.action.chat.open 同样发送；
+// 悬浮球使用独立的临时模型；网页端仍用 send 新建或继续共享会话。两者复用附件和请求配置。
 // state = 可选模型（含是否支持图片）、聊天输入框当前的模型 / 模式、悬浮球所选模型的思考强度；effort = 改该模型的思考强度；stop = 停止该对话正在生成的回复。
 function ocFbVal(v) {
   if (v && typeof v.get === "function") { try { return String(v.get() ?? ""); } catch { return ""; } }
@@ -525,6 +523,15 @@ async function ocFbCtxEntries(insta, terminalService, items, widget) {
   return { entries: out, failed };
 }
 // fb-redo-20261126：后台发送的会话由这里持有引用（不在聊天视图里打开），超过 30 个时释放最早的空闲会话
+// 每个工作台只保留一个悬浮球引用，不能放入网页会话的 LRU。
+let ocFbTemporaryRef;
+async function ocFbReleaseTemporary(chatService, resource) {
+  const ref = ocFbTemporaryRef;
+  if (!ref || ref.object.sessionResource.toString() !== resource) return;
+  ocFbTemporaryRef = undefined;
+  try { await chatService.cancelCurrentRequestForSession(ref.object.sessionResource, "floatBall"); }
+  finally { ref.dispose(); }
+}
 var ocFbRefs = new Map();
 function ocFbHold(ref) {
   const k = ref.object.sessionResource.toString();
@@ -599,7 +606,32 @@ CommandsRegistry.registerCommand("allde.chat.floatBall", async (accessor, args) 
     try { effort = ocFbEffort(target?.configView, lms, a.model || picked); } catch {}
     return { supported: 1, models: models(), model: picked, modes, mode, effort, sessionResource: String(target?.model.sessionResource || "") };
   }
-  // 生成中的这一轮（共享记录约每轮结束才写盘）：直接取聊天模型里最后一轮的序列化数据，悬浮球据此显示流式回复
+  if (action === "createTemporary") {
+    if (ocFbTemporaryRef) await ocFbReleaseTemporary(chatService, ocFbTemporaryRef.object.sessionResource.toString());
+    const ref = chatService.startNewLocalSession("panel", { temporary: true, canUseTools: true, disableBackgroundKeepAlive: true, debugOwner: "AllDe#floatBallTemporary" });
+    ocFbTemporaryRef = ref;
+    return { sessionResource: ref.object.sessionResource.toString() };
+  }
+  if (action === "releaseTemporary") {
+    await ocFbReleaseTemporary(chatService, a.sessionResource);
+    return { ok: true };
+  }
+  const temporary = ocFbTemporaryRef?.object;
+  if (action === "readTemporary" || action === "sendTemporary" || action === "stopTemporary") {
+    if (!temporary || temporary.sessionResource.toString() !== a.sessionResource || chatService.getSession(temporary.sessionResource) !== temporary) {
+      if (action === "readTemporary") return { ok: false };
+      throw new Error("临时对话已结束。");
+    }
+    if (action === "readTemporary") {
+      const approvals = ocWrPendingConfirmations(temporary).slice(0, 10).map((entry) => ocWrDescribeConfirmation(entry, a.sessionResource));
+      const busy = !!temporary.requestInProgress.get() || !!temporary.hasActiveRequest?.get?.() || approvals.length > 0;
+      // 只传渲染所需的附件名称，避免轮询时重复传输图片和文件内容。
+      const requests = temporary.toJSON().requests.map((r) => ({
+        ...r, variableData: { variables: (r.variableData?.variables || []).map(({ kind, name }) => ({ kind, name })) }
+      }));
+      return { ok: true, busy, approvals, requests: JSON.parse(JSON.stringify(requests)) };
+    }
+  }
   if (action === "live") {
     const model = typeof a.sessionResource === "string" && a.sessionResource ? chatService.getSession(URI.parse(a.sessionResource)) : void 0;
     if (!model) return { ok: false };
@@ -621,7 +653,7 @@ CommandsRegistry.registerCommand("allde.chat.floatBall", async (accessor, args) 
     }
     return action === "effort" ? ocFbEffort(target.configView, lms, id) : ocFbModelConfig(target?.configView, lms, id);
   }
-  if (action === "stop") {
+  if (action === "stop" || action === "stopTemporary") {
     if (typeof a.sessionResource !== "string" || !a.sessionResource) throw new Error("未指定目标会话，没有停止任何对话。");
     const res = URI.parse(a.sessionResource);
     const target = chatService.getSession(res);
@@ -630,13 +662,16 @@ CommandsRegistry.registerCommand("allde.chat.floatBall", async (accessor, args) 
     await chatService.cancelCurrentRequestForSession(target.sessionResource, "floatBall");
     return { ok: true };
   }
-  if (action !== "send") throw new Error("Unknown float ball action.");
+  if (action !== "send" && action !== "sendTemporary") throw new Error("Unknown float ball action.");
   // fb-redo-20261126：悬浮球 / 网页端的消息全部在后台发：直接交给聊天服务（chatService.sendRequest），
   // 不切换桌面焦点。只读目标会话自己的模型、模式和工具；未挂载输入框时使用该会话或服务的默认值。
   const text = String(a.text || "");
   if (!text.trim()) throw new Error("\u6D88\u606F\u4E3A\u7A7A\u3002");
   let resource;
-  if (typeof a.key === "string" && a.key) {
+  if (action === "sendTemporary") {
+    if (temporary.requestInProgress.get() || temporary.hasActiveRequest?.get?.()) throw new Error("临时对话还在生成，请稍后再发。");
+    resource = temporary.sessionResource;
+  } else if (typeof a.key === "string" && a.key) {
     if (!/^[a-f0-9]{64}$/.test(a.key)) throw new Error("Invalid shared chat key.");
     if (!a.sessionResource) throw new Error("缺少目标会话。");
     const reply = await commands.executeCommand("allde.workspaceHub.prepareContinuation", a.key, a.sessionResource);
@@ -658,9 +693,9 @@ CommandsRegistry.registerCommand("allde.chat.floatBall", async (accessor, args) 
     const ref = chatService.startNewLocalSession("panel" /* Chat */, { canUseTools: true, debugOwner: "AllDe#floatBall" });
     ocFbHold(ref);
     resource = ref.object.sessionResource;
-    if (a.workspace && typeof a.workspace === "object" && a.workspace.path) {
-      await commands.executeCommand("allde.chat.webWorkspace", { action: "set", sessionResource: resource.toString(), entry: { kind: "folder", path: String(a.workspace.path), name: String(a.workspace.name || "") } });
-    }
+  }
+  if (!a.key && a.workspace && typeof a.workspace === "object" && a.workspace.path) {
+    await commands.executeCommand("allde.chat.webWorkspace", { action: "set", sessionResource: resource.toString(), entry: { kind: "folder", path: String(a.workspace.path), name: String(a.workspace.name || "") } });
   }
   const attachedContext = [];
   let n = 0;

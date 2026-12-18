@@ -127,6 +127,7 @@ var AllDeSharedChat = class extends Disposable {
     }
   }
   async begin(model) {
+    if (model._ocTemporaryState) return void 0;
     const localId = LocalChatSessionUri.parseLocalSessionId(model.sessionResource);
     model._ocLocalGenerating = true;
     model._ocRemoteStreaming = false;

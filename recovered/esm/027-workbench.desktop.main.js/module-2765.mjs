@@ -133,7 +133,13 @@ function ocWsMap(storage) {
   }
   return ocWsMapCache;
 }
+// 临时会话也要冻结权限、人设和工作区，但快照只随模型存活，不能写入共享元数据。
+function ocTemporaryState(resource) {
+  return resource && ocCfgEnv.chatService?.getSession(ocToResource(resource))?._ocTemporaryState;
+}
 function ocGetSessionWorkspace(storage, resource) {
+  const temp = ocTemporaryState(resource);
+  if (temp) return temp.workspace;
   const key = ocSessionKey(resource);
   return key ? ocWsMap(storage)[key] : void 0;
 }
@@ -147,6 +153,8 @@ function ocDefaultWorkspace(storage, contextService) {
   return ocRecentWorkspaces(storage)[0];
 }
 function ocSetSessionWorkspace(storage, resource, entry) {
+  const temp = ocTemporaryState(resource);
+  if (temp) { temp.workspace = entry; return; }
   const key = ocSessionKey(resource);
   if (!key) return;
   const map = { ...ocWsMap(storage) };
@@ -206,10 +214,14 @@ function ocCfgMap(storage) {
   return ocCfgMapCache;
 }
 function ocGetSessionCfg(storage, resource) {
+  const temp = ocTemporaryState(resource);
+  if (temp) return temp.config;
   const key = ocSessionKey(resource);
   return key && storage ? ocCfgMap(storage)[key] : void 0;
 }
 function ocStoreSessionCfg(storage, resource, cfg) {
+  const temp = ocTemporaryState(resource);
+  if (temp) { temp.config = cfg; return; }
   const key = ocSessionKey(resource);
   if (!key || !storage) return;
   const map = { ...ocCfgMap(storage) };
@@ -624,6 +636,7 @@ CommandsRegistry.registerCommand("allde.chat.webSessionList", async (accessor) =
   return { resolved: model?.resolved !== false, sessions };
 });
 CommandsRegistry.registerCommand("allde.chat.webWorkspace", async (accessor, arg) => {
+  ocCfgBindAccessor(accessor);
   const storage = accessor.get(IStorageService);
   const contextService = accessor.get(IWorkspaceContextService);
   let workspacesService;
@@ -643,7 +656,6 @@ CommandsRegistry.registerCommand("allde.chat.webWorkspace", async (accessor, arg
       ocActiveChatViewPane?.ocRefreshWorkspaceUi?.();
     }
   }
-  ocCfgBindAccessor(accessor);
   const webStarted = !!resource && ocSessionRequestCount(accessor.get(IChatService), resource) > 0;
   const stored = resource ? ocGetSessionWorkspace(storage, resource) ?? (webStarted ? ocFreezeSessionWorkspace(storage, contextService, resource) : undefined) : undefined;
   const current = stored ?? ocDraftWorkspace(storage, contextService);

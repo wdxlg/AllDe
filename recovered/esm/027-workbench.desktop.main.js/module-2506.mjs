@@ -231,7 +231,8 @@ var ChatService = class extends Disposable {
       this._transferredSessionResource = transferredData;
     }
     this._register(storageService.onWillSaveState(() => this.saveState()));
-    this.chatModels = derived(this, (reader) => [...this._sessionModels.observable.read(reader).values()]);
+    // 临时会话仍可凭资源访问，但不参与公共列表、共享同步或自动保存的模型枚举。
+    this.chatModels = derived(this, (reader) => [...this._sessionModels.observable.read(reader).values()].filter((m) => !m._ocTemporaryState));
     this.requestInProgressObs = derived((reader) => {
       const models = this._sessionModels.observable.read(reader).values();
       return Iterable.some(models, (model) => model.requestInProgress.read(reader));
@@ -495,7 +496,7 @@ var ChatService = class extends Disposable {
    * Only persist local sessions from chat that are not imported.
    */
   shouldStoreSession(session) {
-    if (session.isDeleted) {
+    if (session._ocTemporaryState || session.isDeleted) {
       return false;
     }
     if (!LocalChatSessionUri.parseLocalSessionId(session.sessionResource)) {
@@ -632,7 +633,7 @@ var ChatService = class extends Disposable {
     return void 0;
   }
   shouldBeInHistory(entry) {
-    return !entry.isImported && !entry.isDeleted && !!LocalChatSessionUri.parseLocalSessionId(entry.sessionResource) && entry.initialLocation === "panel" /* Chat */;
+    return this.shouldStoreSession(entry);
   }
   async removeHistoryEntry(sessionResource) {
     await this.sharedChatSync()?.remove(sessionResource);
@@ -655,6 +656,7 @@ var ChatService = class extends Disposable {
       location: location2,
       sessionResource,
       canUseTools: options3?.canUseTools ?? true,
+      temporary: options3?.temporary === true,
       disableBackgroundKeepAlive: options3?.disableBackgroundKeepAlive,
       sessionTypeSelectionReason: options3?.sessionTypeSelectionReason
     }, options3?.debugOwner ?? "ChatService#startNewLocalSession");
@@ -662,7 +664,10 @@ var ChatService = class extends Disposable {
   _startSession(props) {
     const { initialData, location: location2, sessionResource, canUseTools, transferEditingSession, disableBackgroundKeepAlive, inputState, isReadOnly: isReadOnly2, sessionTypeSelectionReason } = props;
     const model = this.instantiationService.createInstance(ChatModel, initialData, { initialLocation: location2, canUseTools, resource: sessionResource, disableBackgroundKeepAlive, inputState, isReadOnly: isReadOnly2, sessionTypeSelectionReason });
-    if (location2 === "panel" /* Chat */) {
+    // 必须早于 ChatModelStore 注册；临时会话不创建可恢复的编辑快照。
+    if (props.temporary) {
+      model._ocTemporaryState = {};
+    } else if (location2 === "panel" /* Chat */) {
       model.startEditingSession(true, transferEditingSession);
     }
     this.initializeSession(model);
@@ -1611,7 +1616,7 @@ var ChatService = class extends Disposable {
           await this.extensionService.activateByEvent(`onChatParticipant:${agent.id}`);
           const history = this.getHistoryEntriesFromModel(requests, location2, agent.id);
           const requestProps = buildAgentRequest(agent, command4, enableCommandDetection, !!detectedAgent);
-          this.generateInitialChatTitleIfNeeded(model, requestProps, defaultAgent, token);
+          if (!model._ocTemporaryState) this.generateInitialChatTitleIfNeeded(model, requestProps, defaultAgent, token);
           const pendingRequest = this._pendingRequests.get(sessionResource);
           if (pendingRequest) {
             store.add(autorun((reader) => {
