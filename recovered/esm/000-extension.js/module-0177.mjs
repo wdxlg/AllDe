@@ -4794,7 +4794,7 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
         // steer-step01: 运行中收到「插话」时，工作台把 yieldRequested 置为 true
         isYieldRequested: () => {
           if (chatContext?.yieldRequested === true) return true;
-          if (!draining || !ocActiveTurnKey || ocGoal || ocDutyTurn || pastedImages.length || !request.id || request.command || /^\s*\//.test(prompt) || !checkpointPersisted) return false;
+          if (!draining || !ocActiveTurnKey || ocGoal || ocDutyTurn || pastedImages.length || !request.id || request.command || /^\s*\//.test(prompt)) return false;
           updateYield = true;
           return true;
         },

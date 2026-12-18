@@ -523,13 +523,18 @@ async function activate(context) {
   const stopping = () => bridge.disposed || bridge.stopPromise || bridge.stoppingResources;
   const bridgeWaitReason = () => {
     if (stopping() || bridge.startPromise || bridge.ocPrimaryStarting || bridge.state === 'starting') return 'MCP 正在切换连接';
+    const now = Date.now();
+    let activeFgCmds = 0;
     for (const command of ideToolBroker.terminalManager.states.values()) {
-      if (command.status === 'running') return '终端命令尚未结束';
+      if (command.status === 'running' && command.background !== true && !command.job && !(command.timeoutAt && now >= command.timeoutAt)) {
+        activeFgCmds++;
+      }
     }
-    if (bridge.dispatcher.executingForUpdate) return '工具正在执行或等待确认';
-    if (bridge.mcpTransport.hasUpdateWork()) return 'MCP 调用尚未结束或客户端尚未领取结果';
+    if (activeFgCmds) return `前台终端命令尚未结束（${activeFgCmds} 个）`;
+    if (bridge.dispatcher.executingForUpdate) return `MCP/内置工具正在执行（${bridge.dispatcher.executingForUpdate} 个）`;
+    if (bridge.mcpTransport.hasUpdateWork()) return '外部 MCP 调用尚未结束或结果待领取';
     const queues = bridge.getConcurrencyStatus();
-    return queues.waiting || queues.external.waiting || queues.external.active ? '仍有工具在队列中' : '';
+    return queues.waiting || queues.external.waiting || queues.external.active ? `仍有工具在队列中（排队 ${queues.waiting + queues.external.waiting}，外部活跃 ${queues.external.active}）` : '';
   };
   const bridgeStateForUpdate = savedAt => ({
     savedAt, wasRunning: !stopping() && !bridge.ocPrimaryOff && bridge.mcpTransport.isListening() &&
@@ -911,6 +916,7 @@ async function activate(context) {
           const report = message => {
             if (lastMessage === message) return;
             lastMessage = message;
+            output2.appendLine(`[update-safe] ${message}`);
             progress.report({ message });
           };
           const check = () => {
@@ -926,18 +932,15 @@ async function activate(context) {
           if (token.isCancellationRequested) return false;
           check();
           if (fsSync.readFileSync(marker('ready'), 'utf8') !== digest) throw Error('待切换的版本与确认的版本不一致。');
-          for (let reason; (reason = bridgeWaitReason()); ) {
-            if (token.isCancellationRequested) return false;
-            report(`2/3 · ${reason}，可取消更新`);
-            check(); await updateDelay(700);
-          }
+          // Signal active Chat turns to yield at their next verified step boundary immediately,
+          // before waiting on tools/commands, so running chats do not deadlock bridgeWaitReason().
           chat.beginDrain();
           let quietSince = 0;
-          while (!quietSince || Date.now() - quietSince < 1500) {
+          while (!quietSince || Date.now() - quietSince < 1200) {
             if (token.isCancellationRequested) return false;
             check();
             const reason = await waitReason();
-            report(`2/3 · ${reason || '正在确认对话和工具均已安全暂停'}`);
+            report(`2/3 · ${reason ? `${reason}（可取消更新）` : '正在确认对话和工具均已安全暂停'}`);
             quietSince = reason ? 0 : quietSince || Date.now();
             await updateDelay(450);
           }
@@ -1488,11 +1491,11 @@ async function activate(context) {
       if (delay) await updateDelay(delay);
       if (!canStart()) return false;
       try {
-        if (bridge.state !== 'reconnecting') await bridge.start();
+        if (bridge.state !== 'reconnecting' && bridge.state !== 'running') await bridge.start();
         if (!canStart()) return false;
-        if (bridge.state !== 'running' || !bridge.mcpTransport.isListening()) continue;
+        if (!bridge.mcpTransport.isListening() || (bridge.state !== 'running' && bridge.state !== 'reconnecting')) continue;
         await bridge.verifyLocalHealth();
-        if (!canStart() || bridge.state !== 'running') return false;
+        if (!canStart() || !bridge.mcpTransport.isListening()) return false;
         output2.appendLine('[extension] background MCP local listener verified');
         if (resumeBridge?.wasRunning) vscode22.window.setStatusBarMessage('$(check) 更新后 MCP 本机服务已就绪', 8000);
         return true;

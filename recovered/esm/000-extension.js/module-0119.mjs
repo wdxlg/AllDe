@@ -20,7 +20,7 @@ import { CUSTOM_TOOL_OUTPUT_SCHEMA } from "./module-0029.mjs";
 // tools/call (task-card sync, run records, steer, …) and adds the allde_ops tool. See docs/multica-borrow.md.
 import { multicaRuntime } from "./multica/hooks.mjs";
 // duty-watch-20261210: early return with call_id + wait_result, watch keep-alive responses, per-client auto-degrade.
-import { BridgeLongCallRegistry, LONG_CALL_TOOL_NAME, isWaitLikeTool, longCallToolDefinition, startWatchResponse, watchRequestOf } from "./bridge-long-call.mjs";
+import { BridgeLongCallRegistry, LONG_CALL_TOOL_NAME, isWaitLikeTool, isUpdateNonBlockingTool, longCallToolDefinition, startWatchResponse, watchRequestOf } from "./bridge-long-call.mjs";
 // workbench-control: 让外部 AI 通过 MCP 直接操控工作台（命令/布局/标签/设置/终端），不必屏幕控制。
 import { WORKBENCH_CONTROL_TOOL_NAME, workbenchControlToolDefinition, workbenchControlEnabled, callWorkbenchControl } from "./workbench-control.mjs";
 
@@ -89,9 +89,14 @@ var BridgeMcpTransport = class {
   executingForUpdate = 0;
   hasUpdateWork() {
     if (this.executingForUpdate) return true;
-    // Detached results are held in memory until wait_result consumes them or
-    // normal retention expires. Never discard an uncollected edit receipt.
-    for (const rec of this.longCalls.calls.values()) if (!rec.waitLike) return true;
+    const now = this.now();
+    // Wait for genuinely running non-wait calls, and give recently finished detached results
+    // a brief 15s pickup window—never block live updates for the full 30-minute GC retention.
+    for (const rec of this.longCalls.calls.values()) {
+      if (rec.waitLike || rec.updateNonBlocking) continue;
+      if (!rec.done) return true;
+      if (rec.doneAt && now - rec.doneAt < 15000) return true;
+    }
     return false;
   }
   revision_ = 0;
@@ -739,7 +744,7 @@ var BridgeMcpTransport = class {
       };
       if (toolName === LONG_CALL_TOOL_NAME) return await this.longCalls.waitResult(args, { signal: extra.signal, watch, clientKey, notice });
       // The ops layer never blocks or alters the call unless a feature that defaults to off is enabled.
-      const tracked = !isWaitLikeTool(toolName, args);
+      const tracked = !isUpdateNonBlockingTool(toolName, args);
       const result = await this.longCalls.run({ tool: toolName, args, signal: extra.signal, watch, clientKey, notice }, async callSignal => {
         if (tracked) this.executingForUpdate++;
         try {

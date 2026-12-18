@@ -51,6 +51,19 @@ export function isWaitLikeTool(name, args) {
   return false;
 }
 
+/** Pure waiting/polling/prompting calls that should never block a coordinated live update. */
+export function isUpdateNonBlockingTool(name, args) {
+  if (isWaitLikeTool(name, args)) return true;
+  const t = String(name || "").split("__").pop();
+  const a = args && typeof args === "object" ? args : {};
+  if (t === "bridge_wait_messages" || t === "bridge_wait_team" || t === "wait" || t === "wait_for_event" || t === "wait_agent" || t === "bridge_ask_user" || t === "ask_user" || t === "vscode_askQuestions") return true;
+  if (t === "duty") {
+    const act = String(a.action || a.status || "").trim().toLowerCase();
+    if (act === "progress" || act === "check" || act === "script") return true;
+  }
+  return false;
+}
+
 /** A single tools/call that asked for watch mode (duty wait or wait_result). */
 export function watchRequestOf(body) {
   if (!body || typeof body !== "object" || Array.isArray(body) || body.method !== "tools/call") return null;
@@ -265,12 +278,12 @@ export class BridgeLongCallRegistry {
   makeRecord(tool, args, signal, start) {
     const ac = new AbortController();
     const onAbort = () => { if (rec.attached) ac.abort(signal?.reason); };
-    const rec = { id: this.newId(), tool: String(tool || ""), waitLike: isWaitLikeTool(tool, args), startedAt: this.now(), done: false, result: undefined, error: undefined, attached: true, ac, waiters: new Set(), orphanTimer: null, gcTimer: null,
+    const rec = { id: this.newId(), tool: String(tool || ""), args, waitLike: isWaitLikeTool(tool, args), updateNonBlocking: isUpdateNonBlockingTool(tool, args), startedAt: this.now(), done: false, doneAt: 0, result: undefined, error: undefined, attached: true, ac, waiters: new Set(), orphanTimer: null, gcTimer: null,
       unlink: () => { try { signal?.removeEventListener?.("abort", onAbort); } catch {} } };
     if (signal?.aborted) ac.abort(signal.reason); else signal?.addEventListener?.("abort", onAbort, { once: true });
     rec.promise = Promise.resolve().then(() => start(ac.signal)).then(
-      (r) => { rec.done = true; rec.result = r; },
-      (e) => { rec.done = true; rec.error = e; }
+      (r) => { rec.done = true; rec.doneAt = this.now(); rec.result = r; },
+      (e) => { rec.done = true; rec.doneAt = this.now(); rec.error = e; }
     ).finally(() => {
       for (const w of [...rec.waiters]) { try { w(); } catch {} }
       this.clearOrphan(rec);

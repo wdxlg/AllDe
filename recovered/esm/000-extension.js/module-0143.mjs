@@ -21,7 +21,7 @@ import pathAiReview from 'node:path';
 import fsTakeover from 'node:fs';
 import { SPEC_MODE_TOOL, SPEC_STAGES, SPEC_STAGE_LABELS, SpecModeStore, isSpecGatedTool } from './spec-mode.mjs';
 import { toolTimeoutMs, runWithToolTimeout, spillLargeResult, RepeatCallGuard, SESSION_SEARCH_TOOL, searchSessions } from './tool-guards.mjs';
-import { isWaitLikeTool } from './bridge-long-call.mjs';
+import { isWaitLikeTool, isUpdateNonBlockingTool } from './bridge-long-call.mjs';
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: extensions/allde/src/bridge-tool-dispatcher.ts
@@ -112,7 +112,9 @@ var CONCURRENCY_EXEMPT_TOOLS = /* @__PURE__ */ new Set([
   "run_command",
   "cancel_command",
   "get_command_output",
-  "send_command_input"
+  "send_command_input",
+  "wait",
+  "wait_for_event"
 ]);
 
 function configureMcpActivityArgs(args) {
@@ -591,7 +593,7 @@ var BridgeToolDispatcher = class {
         // dsh-gap-fixes: per-tool deadline, oversized-output spill and repeat-call reminder wrap every call (batch sub-calls included).
         const guardName = this.guardToolName(rawToolName);
         // A deadline may answer the caller before the underlying operation settles.
-        const tracked = !isWaitLikeTool(rawToolName, cleanArgs);
+        const tracked = !isUpdateNonBlockingTool(rawToolName, cleanArgs);
         let res = await runWithToolTimeout(guardName, toolTimeoutMs(guardName, this.guardCategory(rawToolName, guardName)), extra.signal, async signal => {
           if (globalThis.__ocUpdatingShutdown) throw new Error('UPDATE_IN_PROGRESS: 队列中的调用未执行。');
           if (tracked) this.executingForUpdate++;
