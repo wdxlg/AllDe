@@ -326,7 +326,7 @@
 			}
 		}
 	}
-	function conversationPanel({ root, dock, chatBtn, dismiss, viewerChat, canChoose, canApprove, screenBounds, img, markBtn, drawBtn }) {
+	function conversationPanel({ root, dock, chatBtn, dismiss, viewerChat, canChoose, canApprove, screenBounds, img, stage, markBtn, view }) {
 		dock.className = 'dc-dock dc-assistant';
 		dock.setAttribute('role', 'region'); dock.setAttribute('aria-label', '对话');
 		const head = make('div', 'dc-chat-head');
@@ -396,38 +396,65 @@
 		const send = make('button', 'dc-submit');
 		const thumb = action(make('button', ''), 'ink', '编辑待发图片');
 		const remove = action(make('button', ''), 'close', '移除待发图片');
-		let picture, editor;
-		function setPicture(next) {
+		let picture, editor, still;
+		// Keep the exact pending PNG visible beside the conversation. A still
+		// must never act as a proxy for clicks on the live computer underneath.
+		function resumeLive() {
+			still?.remove(); still = undefined;
+			stage.classList.remove('dc-obscured');
+		}
+		function showStill(data) {
+			still = make('div','dc-still');
+			const image = make('img',''); image.alt = '待发的电脑标注画面'; image.src = data;
+			const edit = make('button',''); edit.title = '继续标注'; edit.append(image);
+			edit.onclick = () => editPicture('edit');
+			const live = action(make('button','dc-live-return'),'play','返回实时画面，保留待发附件','返回实时');
+			live.onclick = resumeLive;
+			const strip = make('div','dc-still-strip');
+			strip.append(make('span','','待发标注 · 非实时'),live);
+			still.append(edit,strip);
+			stage.after(still); stage.classList.add('dc-obscured');
+		}
+		function setPicture(next, marked = false) {
+			resumeLive();
 			picture = next;
 			attachment.hidden = !picture;
 			thumb.replaceChildren();
 			if (picture) {
 				const preview = make('img',''); preview.alt = '待发图片'; preview.src = picture;
 				thumb.append(preview, '编辑图片');
+				if (marked) showStill(picture);
 			}
 		}
 		function editPicture(kind) {
-			if (!allowed || working || importing) return;
+			if (!allowed || working || importing || editor) return;
 			if (picture && kind !== 'edit') { void open(); status('请先发送或移除待发图片',true); return; }
 			const n = epoch;
 			try {
-				const source = kind === 'mark' ? window.allDeInk.snapshot(img) : kind === 'edit' ? ocInkBytes(picture) : null;
-				dismiss(); editor = new AbortController();
-				window.allDeInk.open({ source, signal:editor.signal, maxBytes:6*1024*1024, async commit(blob, now) {
-					const data = await new Promise((resolve,reject) => {
-						const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(reader.error); reader.readAsDataURL(blob);
-					});
-					if (!allowed || epoch !== n || working) throw Error('对话已变化，请重新打开。');
-					if (now && busy) throw Error('回复中，请先加入附件。');
-					setPicture(data); sync();
-					const connecting = open(), target = epoch;
-					await connecting;
-					if (now && allowed && epoch === target && handle && !working && !busy && picture === data) submit();
-				}});
-			} catch (err) { void open(); status(err.message || '无法读取画面',true); }
+				const source = kind === 'mark' ? window.allDeInk.snapshot(img, stage) : kind === 'edit' ? ocInkBytes(picture) : null;
+				dismiss(); view.cancel();
+				const controller = editor = new AbortController();
+				// A sibling of the input stage: pointer capture, touch and keyboard
+				// shortcuts must never enter the remote input listeners.
+				const opened = window.allDeInk.open({ mount:root, source, signal:controller.signal, maxBytes:6*1024*1024,
+					title:kind === 'mark' ? '标注 · 当前帧' : kind === 'edit' ? '图片预览' : '绘制',
+					onClose() { editor = null; if (picture && !dock.hidden && !matchMedia('(pointer: coarse)').matches) input.focus({preventScroll:true}); },
+					async commit(blob) {
+						const data = await new Promise((resolve,reject) => {
+							const reader = new FileReader();
+							reader.onload = () => resolve(reader.result);
+							reader.onerror = () => reject(reader.error);
+							reader.readAsDataURL(blob);
+						});
+						if (controller.signal.aborted || !allowed || epoch !== n || working) throw Error('对话已变化，请重新打开。');
+						setPicture(data, kind === 'mark' || !!still); sync(); void open();
+					}
+				});
+				if (!opened) editor = null;
+			} catch (err) { editor?.abort(); editor = null; void open(); status(err.message || '无法读取画面',true); }
 		}
 		function ocInkBytes(data) { return Uint8Array.from(atob(data.split(',')[1]), s => s.charCodeAt(0)); }
-		markBtn.onclick = () => editPicture('mark'); drawBtn.onclick = () => editPicture('draw');
+		markBtn.onclick = () => editPicture('mark');
 		remove.onclick = () => { setPicture(null); sync(); }; thumb.onclick = () => editPicture('edit');
 		async function attach(blob) {
 			if (!blob || !allowed || importing || working) return;
@@ -494,7 +521,7 @@
 			if (working || busy) showOptions(false);
 			action(send, busy ? 'stop' : 'send', busy ? '停止回复' : '发送消息');
 			send.disabled = !allowed || working || !handle || (!busy && (importing || !input.value.trim() && !picture));
-			thumb.disabled = remove.disabled = markBtn.disabled = drawBtn.disabled = working || importing;
+			thumb.disabled = remove.disabled = markBtn.disabled = working || importing;
 			upload.disabled = capture.disabled = working || importing || !!picture;
 			chatBtn.classList.toggle('dc-running', busy);
 			chatBtn.setAttribute('aria-expanded', String(!dock.hidden));
@@ -506,7 +533,7 @@
 				const empty = make('div', 'dc-empty');
 				const mark = action(make('button', ''), 'mark', '标注当前画面', '标注画面');
 				const draw = action(make('button', ''), 'ink', '绘制图片', '绘图');
-				mark.onclick = capture.onclick; draw.onclick = drawBtn.onclick;
+				mark.onclick = capture.onclick; draw.onclick = () => editPicture('draw');
 				empty.append(make('span', '', '收起可续聊，关闭电脑页面后不保留记录。'), mark, draw);
 				log.replaceChildren(empty);
 			} else {
@@ -641,7 +668,7 @@
 		end();
 		return { end, constrain, access(value) {
 			chatBtn.hidden = !value;
-			markBtn.hidden = drawBtn.hidden = !value;
+			markBtn.hidden = !value;
 			if (allowed && !value) end();
 			allowed = value;
 			if (!canChoose()) { model.replaceChildren(); models = []; drafts.clear(); modelChanged(); }
@@ -672,11 +699,28 @@
 		const inputTools = make('div', 'dc-tools dc-input-tools');
 		const settingsBtn = action(make('button', ''), 'settings', '画面设置');
 		const keysBtn = make('button', 'dc-keys-toggle');
-		action(refreshBtn, 'refresh', '刷新画面');
-		action(shotBtn, 'camera', '保存截图');
-		const markBtn = action(make('button',''), 'mark', '标注当前画面并发给 AI', '标注');
-		const drawBtn = action(make('button',''), 'ink', '绘制并发给 AI');
-		viewTools.append(pauseBtn, refreshBtn, fitBtn, shotBtn, markBtn, drawBtn);
+		const markBtn = action(make('button','dc-ink-trigger'), 'ink', '在当前画面上标注');
+		const inkStyle = make('style','',`
+			.allde-dc .dc-split > .dc-obscured{display:none!important}
+			.allde-dc .dc-still{flex:1 1 0;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--dc-bg)}
+			.allde-dc .dc-still button{cursor:pointer;background:none;color:var(--dc-fg);border:0;font:inherit;padding:0}
+			.allde-dc .dc-still > button{flex:1 1 0;min-height:0;min-width:0;position:relative;overflow:hidden}
+			.allde-dc .dc-still > button img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+			.allde-dc .dc-still-strip{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:3px 10px;color:var(--dc-muted);font:12px var(--vscode-font-family,system-ui);border-top:1px solid var(--dc-border)}
+			.allde-dc .dc-still .dc-live-return{display:inline-flex;align-items:center;padding:4px 6px;gap:4px;border-radius:4px;color:var(--dc-blue)}
+			.allde-dc .dc-still button:hover{background:var(--dc-hover)}
+			.allde-dc .dc-still button:focus-visible{outline:1px solid var(--dc-focus);outline-offset:-1px}
+			.allde-dc .dc-live-return svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.5}
+			.allde-dc .dc-ink-trigger{position:absolute;z-index:1;right:14px;bottom:14px;width:34px;height:34px;display:grid;place-items:center;cursor:pointer;color:var(--dc-fg);background:var(--dc-panel);border:1px solid var(--dc-border);border-radius:6px;box-shadow:0 2px 8px #0003;touch-action:manipulation}
+			.allde-dc .dc-ink-trigger[hidden]{display:none}
+			.allde-dc .dc-ink-trigger:is(:hover,:focus-visible){color:var(--dc-blue);border-color:var(--dc-focus)}
+			.allde-dc .dc-ink-trigger svg{width:18px;height:18px;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;fill:none;pointer-events:none}
+		`);
+		for (const event of ['pointerdown','pointermove','pointerup','touchstart','touchmove','touchend','mousedown','mouseup','click','keydown','keyup']) {
+			markBtn.addEventListener(event, e => e.stopPropagation());
+		}
+		stage.append(inkStyle, markBtn);
+		viewTools.append(pauseBtn, fitBtn);
 		inputTools.append(ctlBtn, kbdBtn, keysBtn);
 		const chatBtn = action(make('button', 'dc-chat-btn'), 'chat', '对话', '对话');
 		const floatBtn = action(make('button', 'dc-float-btn'), 'float', '浮动窗口');
@@ -684,6 +728,9 @@
 		const backdrop = make('div', 'dc-backdrop');
 		const settings = make('div', 'dc-popup dc-settings');
 		settings.append(make('strong', 'dc-heading', '画面设置'));
+		const secondary = make('div','dc-tools');
+		secondary.append(action(refreshBtn,'refresh','刷新画面','刷新'),action(shotBtn,'camera','保存截图','保存截图'));
+		settings.append(secondary);
 		for (const [control, label] of [[monSel, '显示器'], [quality, '画质'], [fpsSel, '刷新频率']]) {
 			const field = make('label', 'dc-field', label);
 			control.className = 'dc-select';
@@ -748,7 +795,7 @@
 		};
 		let direct = false;
 		const view = viewport(stage, img, wrap, state, fitBtn, settings, cancelDrag, () => direct);
-		const assistant = conversationPanel({ root, dock, chatBtn, dismiss, viewerChat, canChoose, canApprove, screenBounds, img, markBtn, drawBtn });
+		const assistant = conversationPanel({ root, dock, chatBtn, dismiss, viewerChat, canChoose, canApprove, screenBounds, img, stage, markBtn, view });
 		function resize() { frame.constrain(); assistant.constrain(); }
 		window.addEventListener('resize', resize);
 		window.visualViewport?.addEventListener('resize', resize);

@@ -94,7 +94,7 @@ var KEY_ELEMENT_HOVER_COMPUTED_STYLE_PROPERTIES = [
   "background-color"
 ];
 
-import { ocDecorateArtifactIcon, ocCanPreviewFile, ocFpToUri } from "./allde-file-preview.mjs"; // hark-file-preview
+import { ocDecorateArtifactIcon, ocCanPreviewFile, ocFpToUri, ocPreviewAttachment } from "./allde-file-preview.mjs"; // hark-file-preview
 const ocPreviewAttachments = new WeakMap();
 var AbstractChatAttachmentWidget = class extends Disposable {
   constructor(attachment, options3, container3, contextResourceLabels, currentLanguageModel, commandService, openerService, configurationService, terminalService) {
@@ -131,14 +131,21 @@ var AbstractChatAttachmentWidget = class extends Disposable {
     };
     ocPreviewAttachments.set(this.element, ocUri);
     const previewGroup = () => Array.from(container3.children, node => ocPreviewAttachments.get(node)?.()).filter(Boolean);
-    this._register(addDisposableListener(this.element, EventType.CLICK, (e) => {
-      if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-      if (e.target?.closest?.(".monaco-button")) return;
+    const openPreview = e => {
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      if (e.target?.closest?.('.monaco-button,button,.chat-attached-context-download-button')) return;
       const u = ocUri();
-      if (!u) return;
+      const data = !u && attachment.kind === 'image' ? coerceImageBuffer(attachment.value) : undefined;
+      if (!u && !data?.byteLength) return;
+      if (!ocPreviewAttachment(u, previewGroup(), options3.inkWidget, data, attachment.name)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      this.commandService.executeCommand("allde.previewFile", u, previewGroup());
+    };
+    this._register(addDisposableListener(this.element, EventType.CLICK, e => {
+      if (e.button === 0) openPreview(e);
+    }, true));
+    this._register(addDisposableListener(this.element, EventType.KEY_DOWN, e => {
+      if (e.target === this.element && e.key === 'Enter' && !e.repeat) openPreview(e);
     }, true));
     this._register(addDisposableListener(this.element, EventType.MOUSE_DOWN, (e) => {
       if (e.button === 1 && ocUri()) e.preventDefault();
@@ -535,7 +542,7 @@ var ImageAttachmentWidget = class extends AbstractChatAttachmentWidget {
     }
     this.attachSaveButton(resource, imageData, attachment.name, options3.supportsDeletion);
     const canOpenCarousel = !!imageData && configurationService.getValue("imageCarousel.chat.enabled" /* ImageCarouselEnabled */);
-    if (canOpenCarousel || resource) {
+    if (canOpenCarousel || resource || imageData?.byteLength) {
       this.element.style.cursor = "pointer";
       this._register(registerOpenEditorListeners(this.element, async () => {
         await clickHandler();

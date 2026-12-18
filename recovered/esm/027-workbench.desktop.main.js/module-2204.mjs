@@ -3,7 +3,7 @@
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/input/chatInputPart.ts
 import { $, AnimationFrameScheduler, DisposableResizeObserver, EventType, addDisposableListener, addStandardDisposableListener, append, clearNode, getTotalWidth, getWindow, h, hide, isHTMLElement, isKeyboardEvent, scheduleAtNextAnimationFrame, setVisibility, show } from "./module-0075.mjs";
 import { ChatInputPickerResponsiveLayout, isChatInputPickerResponsiveState } from "./module-2177.mjs";
-import "./ink-editor.mjs";
+import { ocInkDraft } from "./allde-file-preview.mjs";
 import { ChatEditingSessionSubmitAction, ChatSessionPrimaryPickerAction, ChatSubmitAction, OpenDelegationPickerAction, OpenModePickerAction, OpenModelPickerAction, OpenSessionTargetPickerAction, OpenWorkspacePickerAction } from "./module-2062.mjs";
 import { observableMemento } from "./module-1017.mjs";
 import { deserializeUntitledInputAttachments, deserializeUntitledInputState, serializeUntitledInputAttachments, serializeUntitledInputState } from "./module-2053.mjs";
@@ -266,26 +266,8 @@ var emptyInputAttachments = observableMemento({
 
 // Both entry points share the same draft and session guard. The input must not
 // import the attachment action registry, which itself imports ChatWidget.
-export function ocInkAttachment(widget, doc, old, source, beforeAdd) {
-  const model = widget.attachmentModel, session = widget.viewModel?.sessionResource?.toString();
-  function check() {
-    if (widget.attachmentModel !== model || widget.viewModel?.sessionResource?.toString() !== session || (old && !model.attachments.includes(old))) {
-      throw Error('会话或附件已变化，请重新编辑。');
-    }
-  }
-  globalThis.allDeInk.open({ doc, source, async commit(blob, now) {
-    const value = new Uint8Array(await blob.arrayBuffer());
-    check();
-    if (beforeAdd) { await beforeAdd(check); check(); }
-    const next = {
-      kind: 'image', id: `ink-${Date.now()}-${Math.random()}`, name: old ? '标注.png' : '绘制.png',
-      value, mimeType: 'image/png', isPasted: true, references: [], omittedState: 0
-    };
-    if (old) model.clearAndSetContext(...model.attachments.map(item => item === old ? next : item));
-    else model.addContext(next);
-    if (now && !next.omittedState) void widget.acceptInput();
-    doc.defaultView.requestAnimationFrame(() => widget.focusInput());
-  }});
+export function ocInkAttachment(widget, doc, _old, source, beforeAdd) {
+  globalThis.allDeInk.open({ doc, source, title: '绘制', commit: ocInkDraft(widget, doc, '绘制.png', beforeAdd) });
 }
 
 var ChatInputPart = class extends Disposable {
@@ -3255,7 +3237,7 @@ var ChatInputPart = class extends Disposable {
       const range2 = isLocation(attachment.value) ? attachment.value.range : void 0;
       const shouldFocusClearButton = index2 === Math.min(this._indexOfLastAttachedContextDeletedWithKeyboard, attachments.length - 1) && this._indexOfLastAttachedContextDeletedWithKeyboard > -1;
       let attachmentWidget;
-      const options3 = { shouldFocusClearButton, supportsDeletion: true, isCurrentInput: true };
+      const options3 = { shouldFocusClearButton, supportsDeletion: true, isCurrentInput: true, inkWidget: this._widget };
       const lm = this._currentLanguageModel.get();
       if (attachment.kind === "tool" || attachment.kind === "toolset") {
         attachmentWidget = this.instantiationService.createInstance(ToolSetOrToolItemAttachmentWidget, attachment, lm, options3, container3, this._contextResourceLabels);
@@ -3267,12 +3249,10 @@ var ChatInputPart = class extends Disposable {
         attachmentWidget = this.instantiationService.createInstance(PromptTextAttachmentWidget, attachment, void 0, options3, container3, this._contextResourceLabels);
       } else if (resource && (attachment.kind === "file" || attachment.kind === "directory")) {
         attachmentWidget = this.instantiationService.createInstance(FileAttachmentWidget, resource, range2, attachment, void 0, lm, options3, container3, this._contextResourceLabels);
-        if (attachment.kind === 'file' && /\.(png|jpe?g|gif|webp|bmp|avif)$/i.test(resource.path)) this.ocInkButton(attachmentWidget, attachment, resource);
       } else if (attachment.kind === "terminalCommand") {
         attachmentWidget = this.instantiationService.createInstance(TerminalCommandAttachmentWidget, attachment, lm, options3, container3, this._contextResourceLabels);
       } else if (isImageVariableEntry(attachment)) {
         attachmentWidget = this.instantiationService.createInstance(ImageAttachmentWidget, resource, attachment, lm, options3, container3, this._contextResourceLabels);
-        this.ocInkButton(attachmentWidget, attachment, resource);
       } else if (isElementVariableEntry(attachment)) {
         attachmentWidget = this.instantiationService.createInstance(ElementChatAttachmentWidget, attachment, lm, options3, container3, this._contextResourceLabels);
       } else if (isPasteVariableEntry(attachment)) {
@@ -3324,28 +3304,6 @@ var ChatInputPart = class extends Disposable {
       range: new Range2(range2.startLineNumber, range2.startColumn, range2.endLineNumber, endColumn),
       text: ""
     }]);
-  }
-  ocInkButton(chip, attachment, resource) {
-    if (!this._widget || !chip.element) return;
-    const doc = chip.element.ownerDocument, edit = doc.createElement('button');
-    edit.type = 'button'; edit.title = '编辑图片与标注'; edit.setAttribute('aria-label', edit.title);
-    edit.className = 'codicon codicon-edit';
-    edit.style.cssText = 'flex:none;cursor:pointer;border:0;background:none;color:inherit;padding:3px;position:relative;z-index:1';
-    edit.onmousedown = edit.onkeydown = e => e.stopPropagation();
-    edit.onclick = e => {
-      e.preventDefault(); e.stopPropagation();
-      ocInkAttachment(this._widget, doc, attachment, async () => {
-        const value = attachment.value;
-        if (ArrayBuffer.isView(value) && value.byteLength) return value;
-        if (value instanceof ArrayBuffer) return new Uint8Array(value);
-        if (value?.buffer instanceof Uint8Array) return value.buffer;
-        if (Array.isArray(value?.data)) return new Uint8Array(value.data);
-        const file = resource || attachment.references?.[0]?.reference;
-        if (!file || !['file','vscode-remote','vscode-userdata'].includes(file.scheme)) throw Error('没有可编辑的图片数据。');
-        return (await this.fileService.readFile(file, {limits:{size:20*1024*1024}})).value.buffer;
-      });
-    };
-    chip.element.append(edit);
   }
   handleAttachmentDeletion(e, index2, attachment) {
     if (isKeyboardEvent(e)) {

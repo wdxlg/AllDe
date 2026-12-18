@@ -8,31 +8,47 @@
     text: 'M4 8V4h16v4M12 4v16M8 20h8',
     erase: 'M3 14 14 3l7 7-10 11H9z M7 10l7 7M10 21h11',
     crop: 'M6 2v16h16M2 6h16v16',
+    resize: 'M3 4h18v16H3z M7 16 17 8M7 11v5h5M12 8h5v5',
+    cut: 'M3 5h12v3M3 5v14h5M12 21l-3-3L19 8l4 4-9 9zM13 14l4 4',
+    key: 'M3 21 16 8l3 3L6 24zM5 5h6M8 2v6M17 18h6M20 15v6M18 2v4M16 4h4',
+    minus: 'M5 12h14', plus: 'M5 12h14M12 5v14',
+    fit: 'M3 9V4h5M16 4h5v5M3 15v5h5M16 20h5v-5M8 9h8v6H8z',
     undo: 'M9 4 3 10l6 6M3 10h11a6 6 0 0 1 6 6v3',
     redo: 'M15 4l6 6-6 6M21 10H10a6 6 0 0 0-6 6v3',
     close: 'M5 5l14 14M19 5 5 19'
   };
   const css = `
-    :host{all:initial;display:flex;height:100%;font:13px system-ui,sans-serif;color:var(--vscode-foreground,#262932);background:var(--vscode-editor-background,#fff);border-radius:16px;overflow:hidden;-webkit-app-region:no-drag}
+    :host{all:initial;display:flex;width:100%;height:100%;overflow:hidden;container:ink / inline-size;-webkit-app-region:no-drag;
+      --paper:var(--vscode-editor-background,var(--dc-bg,var(--bg,#1e1e1e)));
+      --bar:var(--vscode-editorWidget-background,var(--dc-panel,var(--surface,#252526)));
+      --rule:var(--vscode-widget-border,var(--dc-border,var(--border,#80808042)));
+      --over:var(--vscode-toolbar-hoverBackground,var(--dc-hover,var(--hover,#80808032)));
+      --ring:var(--vscode-focusBorder,var(--dc-focus,var(--focus,#0078d4)));
+      font:12px var(--vscode-font-family,'Segoe UI',system-ui,sans-serif);color:var(--vscode-foreground,var(--dc-fg,var(--fg,#ccc)));background:var(--paper)}
     *{box-sizing:border-box} [hidden]{display:none!important}
-    main{display:flex;flex-flow:column;gap:8px;padding:10px;width:100%;min-width:0}
-    header,footer,nav,section{display:flex;align-items:center;gap:5px;min-width:0}
-    nav,section{overflow-x:auto;scrollbar-width:thin}nav{margin:auto}section{justify-content:safe center}
-    button,input{flex:none;font:inherit;color:inherit;border:0;border-radius:9px;min-height:32px;background:transparent;padding:5px 9px}
-    button{display:grid;place-items:center;cursor:pointer;white-space:nowrap}button:hover{background:#8882}button:disabled{opacity:.38;cursor:default}
-    button[aria-pressed=true]{background:#4589ee32;color:var(--vscode-textLink-foreground,#125acf)}
-    button:focus-visible,input:focus-visible{outline:2px solid #438aed;outline-offset:-2px}
-    svg{width:19px;height:19px;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none}
-    article{flex:1;min-height:0;display:grid;place-items:center;overflow:hidden;background:#80808015;border-radius:10px}
-    figure{position:relative;margin:0;box-shadow:0 0 0 1px #80808033;background:repeating-conic-gradient(#fff 0 25%,#eee 0 50%) 0 0/16px 16px}
+    main{display:flex;flex-direction:column;width:100%;min-width:0;min-height:0;user-select:none}
+    header,footer,nav,section{display:flex;align-items:center;gap:3px;min-width:0}
+    header,footer,section{flex:none;padding:5px 8px;background:var(--bar)}
+    header{border-bottom:1px solid var(--rule)}footer,section{border-top:1px solid var(--rule)}
+    header span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:500;margin:0 8px 0 3px;max-width:36%}
+    nav,section{overflow-x:auto;scrollbar-width:thin;justify-content:safe center;overscroll-behavior:contain}
+    nav{flex:1;gap:2px}nav button:nth-child(7){margin-left:7px}
+    button,input{flex:none;font:inherit;color:inherit;border:0;border-radius:4px;min-height:26px;background:transparent;padding:4px 6px}
+    button{display:grid;place-items:center;cursor:pointer;white-space:nowrap}button:not(:disabled):hover{background:var(--over)}button:disabled{opacity:.38;cursor:default}
+    button[aria-pressed=true]{background:var(--vscode-inputOption-activeBackground,#0078d435);color:var(--vscode-inputOption-activeForeground,inherit);box-shadow:inset 0 0 0 1px var(--vscode-inputOption-activeBorder,var(--ring))}
+    button:focus-visible,input:focus-visible{outline:1px solid var(--ring);outline-offset:-1px}
+    svg{width:16px;height:16px;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;fill:none}
+    article{flex:1;min-height:0;display:flex;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;background:color-mix(in srgb,var(--paper) 92%,#777)}
+    figure{flex:none;position:relative;margin:auto;box-shadow:0 0 0 1px var(--rule);background:repeating-conic-gradient(var(--paper) 0 25%,var(--bar) 0 50%) 0 0/16px 16px}
     canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair;user-select:none}
-    input[type=range]{width:94px;accent-color:#3274de;padding:0}input[type=color]{width:33px;padding:2px;cursor:pointer}
-    input[type=text],input[type=number]{background:#8882;border:1px solid #8885;min-width:0}input[type=text]{flex:1}input[type=number]{width:78px}
-    .dot{min-height:22px;width:22px;padding:0;border:1px solid #8888;border-radius:50%;margin:5px 2px}.dot[aria-pressed=true]{outline:2px solid #438aed;outline-offset:2px}
-    .primary{color:white;background:#2563cc}.primary:hover{background:#1c52af}.save{background:#8882}
-    output{flex:1;min-width:0;font-size:12px;overflow-wrap:anywhere;max-height:3.6em;overflow:auto}output.error{color:var(--vscode-errorForeground,#c03832)}
-    @media(max-width:630px){main{padding:6px;gap:4px}header{flex-wrap:wrap}nav{order:2;flex-basis:100%;justify-content:safe center}header>button:first-child{margin-right:auto}button{padding:5px 7px}section{gap:3px}}
-    @media(max-height:440px){main{gap:2px;padding:4px}header{flex-wrap:nowrap}nav{order:0;flex-basis:auto}button,input{min-height:28px}}
+    input[type=range]{width:76px;accent-color:var(--ring);padding:0}input[type=color]{width:28px;min-height:24px;height:24px;padding:1px;cursor:pointer}
+    input[type=text],input[type=number]{background:var(--vscode-input-background,var(--input-bg,#80808022));border:1px solid var(--rule);min-width:0}input[type=text]{flex:1;max-width:480px;user-select:text}input[type=number]{width:78px}
+    .dot{min-height:16px;width:16px;height:16px;padding:0;border:1px solid #80808088;border-radius:50%;margin:4px 2px}.dot[aria-pressed=true]{outline:1px solid currentColor;outline-offset:2px;box-shadow:none}
+    .palette:before{content:'';width:14px;height:14px;background:var(--ink);border:1px solid #8889;border-radius:50%}
+    .primary{margin-left:6px;padding:4px 15px;color:var(--vscode-button-foreground,#fff);background:var(--vscode-button-background,#0078d4)}.primary:not(:disabled):hover{background:var(--vscode-button-hoverBackground,#106ebe)}
+    output{flex:1;min-width:0;color:var(--vscode-descriptionForeground,var(--muted,inherit));font-size:11px;overflow-wrap:anywhere;max-height:3.5em;overflow:auto;font-variant-numeric:tabular-nums}output.error{color:var(--vscode-errorForeground,#f48771)}
+    @container ink (max-width:570px){header,footer{gap:1px;padding:4px}header span{display:none}button{padding:4px 5px}footer{flex-wrap:wrap}nav{flex:1 0 100%;order:-1;flex-wrap:wrap;gap:1px}.primary{margin-left:auto}section{gap:1px;flex-wrap:wrap;padding:3px}input[type=range]{width:60px}}
+    @media(pointer:coarse){button{min-height:32px;padding-inline:7px}.dot{min-height:20px;width:20px}}
   `;
   const make = (doc, tag, parent, text) => {
     const el = doc.createElement(tag);
@@ -41,22 +57,42 @@
     return el;
   };
   // Capture a live frame immediately, before the next blob URL replaces it.
-  function snapshot(img) {
-    const w = img.naturalWidth, h = img.naturalHeight;
+  function snapshot(img, viewport) {
+    let w = img.naturalWidth, h = img.naturalHeight, x = 0, y = 0;
     if (!w || !h) throw Error('画面尚未就绪，请刷新后再标注。');
+    // A zoomed or panned remote feed may extend past the preview. Only attach
+    // the visible part; the toolbar, cursor and letterboxing are not image data.
+    if (viewport) {
+      const clip = viewport.getBoundingClientRect(), r = img.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) throw Error('请先展开电脑画面。');
+      const sx = w / r.width, sy = h / r.height;
+      x = Math.max(0, Math.ceil((clip.left - r.left) * sx));
+      y = Math.max(0, Math.ceil((clip.top - r.top) * sy));
+      w = Math.min(w, Math.floor((clip.right - r.left) * sx)) - x;
+      h = Math.min(h, Math.floor((clip.bottom - r.top) * sy)) - y;
+      if (w < 1 || h < 1) throw Error('请将画面移回可见区域。');
+    }
     const canvas = img.ownerDocument.createElement('canvas');
     const scale = Math.min(1, 4096 / Math.max(w, h), Math.sqrt(12000000 / (w * h)));
     canvas.width = Math.max(1, Math.round(w * scale));
     canvas.height = Math.max(1, Math.round(h * scale));
-    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    canvas.getContext('2d').drawImage(img, x, y, w, h, 0, 0, canvas.width, canvas.height);
     return canvas;
   }
-  function open({ doc = document, source, commit, signal, maxBytes = 12 * 1024 * 1024 }) {
-    if (signal?.aborted || doc.querySelector('dialog[data-allde-ink]')) return;
-    const win = doc.defaultView, dlg = make(doc, 'dialog', doc.fullscreenElement || doc.body);
+  function open({ doc = document, source, commit, signal, mount, title, onClose, maxBytes = 12 * 1024 * 1024 }) {
+    if (signal?.aborted || (mount || doc).querySelector('[data-allde-ink]')) return false;
+    const win = doc.defaultView, previous = doc.activeElement;
+    const parent = mount || doc.fullscreenElement || doc.querySelector('.monaco-workbench') || doc.body;
+    const siblings = mount ? [...mount.children].filter(el => !el.inert) : [];
+    const dlg = make(doc, mount ? 'div' : 'dialog', parent);
     dlg.dataset.alldeInk = 'true';
-    dlg.setAttribute('aria-label', source ? '编辑图片' : '绘制');
-    dlg.style.cssText = 'border:0;background:transparent;margin:auto;padding:0;width:min(1100px,97vw);height:min(960px,96dvh);max-width:100%;max-height:100%;box-shadow:0 16px 80px #0006;border-radius:16px;overflow:hidden;-webkit-app-region:no-drag';
+    dlg.tabIndex = -1;
+    dlg.setAttribute('role','dialog');
+    dlg.setAttribute('aria-label', title || (source ? '预览标注' : '绘制'));
+    dlg.style.cssText = 'padding:0;overflow:hidden;outline:0;-webkit-app-region:no-drag;' + (mount
+      ? 'position:absolute;inset:0;z-index:100;display:block;pointer-events:auto;'
+      : 'margin:auto;width:min(1060px,96vw);height:min(790px,91dvh);max-width:100%;max-height:100%;border:1px solid var(--vscode-widget-border,var(--border,#80808066));border-radius:6px;box-shadow:0 10px 38px #0005;background:transparent;');
+    if (!mount && win.innerWidth < 600) dlg.style.cssText += 'width:100vw;height:100dvh;border:0;border-radius:0;';
     const host = make(doc, 'div', dlg);
     const root = host.attachShadow({mode:'open'});
     make(doc, 'style', root, css);
@@ -64,10 +100,14 @@
     const article = make(doc, 'article', main), figure = make(doc, 'figure', article);
     const base = make(doc, 'canvas', figure), ink = make(doc, 'canvas', figure);
     const colors = make(doc, 'section', main), extra = make(doc, 'section', main);
-    const footer = make(doc, 'footer', main), note = make(doc, 'output', footer);
+    const footer = make(doc, 'footer', main);
+    const caption = make(doc,'span',header,dlg.getAttribute('aria-label'));
+    caption.title = caption.textContent;
+    const note = make(doc, 'output', header);
     const ctx = ink.getContext('2d'), bg = base.getContext('2d', {willReadFrequently:true});
     let tool = 'pen', color = source ? '#ed303b' : '#141414';
     let original, view, drag, active, frame, ready = false, saving = false;
+    let zoom = 1, closed = false;
     const history = [], redo = [], tools = new Map(), swatches = new Map();
     function message(text, error = false) { note.className = error ? 'error' : ''; note.textContent = text; }
     function button(parent, name, action, icon) {
@@ -87,24 +127,49 @@
       return input;
     }
     function close() {
+      if (closed) return;
+      closed = true;
       signal?.removeEventListener('abort', close);
       observer.disconnect(); win.cancelAnimationFrame(frame);
-      dlg.close(); dlg.remove(); original?.close?.(); original = null;
+      if (!mount) dlg.close();
+      dlg.remove(); original?.close?.(); original = null;
       base.width = ink.width = 0;
+      for (const el of siblings) el.inert = false;
+      if (!saving && previous?.isConnected) previous.focus?.({preventScroll:true});
+      onClose?.();
     }
+    function magnify(factor) {
+      if (!ready || active) return;
+      zoom = factor ? Math.max(1, Math.min(5, zoom * factor)) : 1;
+      fit();
+      article.scrollLeft = (article.scrollWidth - article.clientWidth) / 2;
+      article.scrollTop = (article.scrollHeight - article.clientHeight) / 2;
+    }
+    button(header,'缩小',() => magnify(.8),'minus');
+    button(header,'适应预览',() => magnify(0),'fit');
+    button(header,'放大',() => magnify(1.25),'plus');
+    const undoBtn = button(header, '撤销 Ctrl+Z', () => step(history, redo), 'undo');
+    const redoBtn = button(header, '重做 Ctrl+Shift+Z', () => step(redo, history), 'redo');
     button(header, '取消', () => { if (!saving) close(); }, 'close');
-    const nav = make(doc, 'nav', header);
+    const nav = make(doc, 'nav', footer);
+    nav.setAttribute('aria-label','标注工具');
     for (const [id, label] of Object.entries({pen:'画笔',arrow:'箭头',rect:'矩形',oval:'椭圆',text:'文字批注',erase:'橡皮擦（只擦标注）',crop:'裁剪'})) {
       tools.set(id, button(nav, label, () => select(id), id));
     }
-    const undoBtn = button(header, '撤销 Ctrl+Z', () => step(history, redo), 'undo');
-    const redoBtn = button(header, '重做 Ctrl+Shift+Z', () => step(redo, history), 'redo');
+    const palette = button(footer,'颜色与粗细',() => {
+      colors.hidden = !colors.hidden;
+      palette.setAttribute('aria-expanded',String(!colors.hidden));
+    });
+    palette.className = 'palette'; palette.textContent = '';
+    colors.hidden = true; palette.setAttribute('aria-expanded','false');
     const size = field(colors, 'range', '笔画粗细', 5); size.min = 1; size.max = 32;
+    const weight = make(doc,'span',colors,'5 px');
+    size.oninput = () => { weight.textContent = `${size.value} px`; };
     const custom = field(colors, 'color', '自定义颜色', color);
     custom.oninput = () => choose(custom.value);
     for (const value of ['#141414','#ffffff','#727985','#ed303b','#ff7a24','#f7b500','#13a15a','#069aab','#2668ed','#8b4de5','#df297b']) {
       const b = button(colors, value, () => choose(value));
-      b.className = 'dot'; b.style.background = value; swatches.set(value, b);
+      b.textContent = ''; b.className = 'dot'; b.style.background = value; swatches.set(value, b);
     }
     const text = field(extra, 'text', '文字批注', ''); text.placeholder = '输入批注，再点击图片放置'; text.maxLength = 180;
     const width = field(extra, 'number', '导出宽度（像素）', 1200);
@@ -113,16 +178,16 @@
     for (const input of [width, height]) { input.min = 1; input.max = 8192; }
     width.onchange = () => { if (view) height.value = Math.max(1, Math.round(+width.value * view.h / view.w)); };
     height.onchange = () => { if (view) width.value = Math.max(1, Math.round(+height.value * view.w / view.h)); };
-    const resize = button(nav, '调整大小', () => select('resize')); tools.set('resize', resize);
+    const resize = button(nav, '调整大小', () => select('resize'),'resize'); tools.set('resize', resize);
     if (source) {
-      tools.set('cut', button(nav, '擦除原图', () => select('cut')));
-      tools.set('key', button(nav, '移除背景', () => select('key')));
+      tools.set('cut', button(nav, '擦除原图', () => select('cut'),'cut'));
+      tools.set('key', button(nav, '移除背景', () => select('key'),'key'));
     }
-    const save = button(footer, '加入附件', () => finish(false)); save.className = 'save';
-    const send = button(footer, '发送给 AI', () => finish(true)); send.className = 'primary';
-    send.title = '随当前输入和其他附件一起发送';
+    const save = button(footer, '继续', finish); save.className = 'primary';
+    save.title = '将当前画面加入附件，不发送消息';
     function choose(value) {
       color = custom.value = value;
+      palette.style.setProperty('--ink',color);
       for (const [id, b] of swatches) b.setAttribute('aria-pressed', String(id === color));
     }
     function select(id) {
@@ -141,7 +206,7 @@
     }
     function fit() {
       if (!view) return;
-      const scale = Math.min(article.clientWidth / view.w, article.clientHeight / view.h);
+      const scale = zoom * Math.min(Math.max(1,article.clientWidth - 2) / view.w, Math.max(1,article.clientHeight - 2) / view.h);
       figure.style.width = view.w * scale + 'px'; figure.style.height = view.h * scale + 'px';
     }
     const observer = new win.ResizeObserver(fit); observer.observe(article);
@@ -154,6 +219,7 @@
     }
     // Connected, sample-based background removal. Never upload an image for processing.
     function removeColor(x, y) {
+      if (x < 0 || y < 0 || x >= base.width || y >= base.height) return;
       const {width:w, height:h} = base, data = bg.getImageData(0, 0, w, h), p = data.data;
       const start = Math.floor(y) * w + Math.floor(x), i = start * 4;
       if (!p[i + 3]) return;
@@ -208,7 +274,7 @@
     function replay(resetSize) {
       view = {x:0,y:0,w:original.width,h:original.height};
       for (const op of history) if (op.tool === 'crop') view = op.box;
-      if (resetSize) { width.value = view.w; height.value = view.h; }
+      if (resetSize) { zoom = 1; width.value = view.w; height.value = view.h; }
       if (base.width !== view.w || base.height !== view.h) {
         base.width = ink.width = view.w; base.height = ink.height = view.h;
       }
@@ -218,7 +284,7 @@
       for (const op of history) paint(op);
       if (active) paint(active);
       undoBtn.disabled = !history.length; redoBtn.disabled = !redo.length;
-      send.disabled = save.disabled = !source && !history.some(op => !['crop','erase'].includes(op.tool));
+      save.disabled = !source && !history.some(op => !['crop','erase'].includes(op.tool));
       hint();
     }
     function point(e) {
@@ -260,8 +326,9 @@
       }
       record(op);
     };
-    async function finish(now) {
+    async function finish() {
       if (!ready || saving || active || save.disabled) return;
+      if (tool === 'text' && text.value.trim()) { message('请先点击画面放置文字。',true); text.focus(); return; }
       const w = +width.value, h = +height.value;
       if (![w,h].every(n => Number.isInteger(n) && n > 0 && n <= 8192) || w*h > 16000000) return message('请调整尺寸，最多 1600 万像素。',true);
       saving = main.inert = true; message('正在生成图片…');
@@ -271,37 +338,43 @@
         c.drawImage(base,0,0,w,h); c.drawImage(ink,0,0,w,h);
         const blob = await new Promise(resolve => out.toBlob(resolve,'image/png'));
         if (!blob || blob.size > maxBytes) throw Error('图片太大，请裁剪或调小尺寸。');
-        if (!dlg.open) return;
-        await commit(blob, now);
-        if (dlg.open) close();
+        if (closed || !dlg.isConnected) return;
+        await commit(blob);
+        close();
       } catch (err) { saving = main.inert = false; message(err.message || '保存失败', true); }
     }
     dlg.oncancel = e => { e.preventDefault(); if (!saving) close(); };
     dlg.onkeydown = e => {
       e.stopPropagation();
+      if (!e.isComposing && e.key === 'Escape') { e.preventDefault(); if (!saving) close(); return; }
       if (e.isComposing || root.activeElement?.tagName === 'INPUT') return;
       if ((e.ctrlKey || e.metaKey) && ['z','y'].includes(e.key.toLowerCase())) {
         e.preventDefault(); (e.shiftKey || e.key.toLowerCase() === 'y' ? redoBtn : undoBtn).click();
       }
     };
-    for (const name of ['keyup','pointerdown','pointermove','pointerup','wheel','click','paste']) dlg.addEventListener(name, e => e.stopPropagation());
+    for (const name of ['keyup','pointerdown','pointermove','pointerup','mousedown','mouseup','wheel','click','dblclick','paste','contextmenu']) dlg.addEventListener(name, e => e.stopPropagation());
     signal?.addEventListener('abort', close, {once:true});
-    choose(color); select('pen'); save.disabled = send.disabled = true;
-    dlg.showModal(); message('准备画布…');
+    choose(color); select('pen'); save.disabled = undoBtn.disabled = redoBtn.disabled = true;
+    if (mount) { for (const el of siblings) el.inert = true; } else dlg.showModal();
+    dlg.focus({preventScroll:true}); message('准备画布…');
     (async () => {
       if (!source) {
-        original = doc.createElement('canvas'); original.width = original.height = 1400;
-        const c = original.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0,0,1400,1400);
+        original = doc.createElement('canvas'); original.width = 1440; original.height = 960;
+        const c = original.getContext('2d'); c.fillStyle = win.getComputedStyle(host).backgroundColor;
+        c.fillRect(0,0,original.width,original.height);
+        const [r,g,b] = c.getImageData(0,0,1,1).data;
+        choose(.299*r + .587*g + .114*b < 140 ? '#ffffff' : '#141414');
       } else if (source.getContext) original = source;
       else {
         const bytes = typeof source === 'function' ? await source() : source;
         const image = await win.createImageBitmap(new Blob([bytes]));
-        if (!dlg.open) { image.close(); return; }
+        if (closed) { image.close(); return; }
         original = image;
       }
       if (original.width * original.height > 16000000 || Math.max(original.width,original.height) > 8192) throw Error('原图过大，请先缩小至 1600 万像素内。');
       ready = true; replay(true);
     })().catch(err => { ready = false; message(err.message || '无法加载图片', true); });
+    return true;
   }
   globalThis.allDeInk = { open, snapshot };
 })();

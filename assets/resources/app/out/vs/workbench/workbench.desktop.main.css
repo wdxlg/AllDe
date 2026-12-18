@@ -57530,11 +57530,25 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 
 /* AllDe attach-close-right-20261215：附件小卡（对话输入框、请求里的附件、隐式上下文等）的删除按钮统一放在最右侧，
    原来跟在图标/缩略图后面，夹在缩略图和文件名中间。 */
-.chat-attached-context .chat-attached-context-attachment > .monaco-button.codicon-close-compact {
+.interactive-session .chat-attached-context .chat-attached-context-attachment > .monaco-button.codicon-close-compact {
   order: 99;
-  margin-left: auto;
-  padding-left: var(--vscode-spacing-size40, 4px);
-  padding-right: 0;
+  flex: 0 0 16px;
+  box-sizing: border-box;
+  align-self: center;
+  justify-content: center;
+  width: 16px;
+  min-width: 0;
+  height: 16px;
+  margin: 0 2px 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  outline-offset: -1px;
+  background: transparent !important;
+}
+.interactive-session .chat-attached-context .chat-attached-context-attachment:not(.disabled) > .monaco-button.codicon-close-compact:is(:hover,:focus-visible) {
+  color: var(--vscode-foreground);
+  background: var(--vscode-toolbar-hoverBackground, #80808033) !important;
 }
 
 /* allde-chat-polish-20261215：过程叙述折进已完成步骤、正文去边框、标题收小、代码块无边框、输入框圆角（用户消息卡片已于 2026-12-15 撤回） */

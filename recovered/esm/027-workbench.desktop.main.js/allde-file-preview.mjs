@@ -9,6 +9,9 @@ import { CommandsRegistry, ICommandService } from "./module-0087.mjs";
 import { IFileService } from "./module-0269.mjs";
 import { IDialogService } from "./module-0267.mjs";
 import { INativeHostService } from "./module-2591.mjs";
+import { IChatWidgetService } from "./module-0981.mjs";
+import { getZoomFactor } from "./module-0018.mjs";
+import "./ink-editor.mjs";
 import { IWorkspaceTrustManagementService } from "./module-0854.mjs";
 import { IConfigurationService } from "./module-0132.mjs";
 import { IWebviewService } from "./module-1042.mjs";
@@ -790,6 +793,16 @@ function ocFpEnsureStyle(doc) {
 .oc-fp-side-nav.next{right:18px}
 .oc-fp-side-nav.hidden{display:none}
 .oc-fp-icon-btn.hidden{display:none}
+.oc-fp-panel{border-radius:6px;box-shadow:0 8px 32px var(--vscode-widget-shadow,#0006)}
+.oc-fp-head{gap:4px;padding-inline:10px 6px}
+.oc-fp-name{margin-inline:4px}.oc-fp-meta{margin-right:8px}
+.oc-fp-hint{display:none}.oc-fp-nav-group{background:none;border:0;padding:0}
+.oc-fp-ext-pill{color:var(--vscode-descriptionForeground);background:var(--vscode-toolbar-hoverBackground);font-weight:500}
+.oc-fp-head button{border-radius:4px}.oc-fp-head button:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:-1px}
+.oc-fp-annotate{gap:5px;width:auto;padding:0 7px;font:inherit;margin-inline:4px}.oc-fp-annotate .codicon{font-size:15px}
+.oc-fp-panel.oc-inking{min-height:min(410px,84vh);min-width:min(680px,91vw)}
+.oc-fp-backdrop:has(.oc-inking) .oc-fp-side-nav{display:none}
+@media(max-width:780px){.oc-fp-head .oc-fp-meta,.oc-fp-head .oc-fp-nav-group,.oc-fp-head .oc-fp-ext-pill{display:none}.oc-fp-backdrop .oc-fp-panel{min-width:0;max-width:96vw;width:96vw}.oc-fp-side-nav{width:28px;height:28px}.oc-fp-side-nav.prev{left:1px}.oc-fp-side-nav.next{right:1px}}
 .oc-fp-body{position:relative;flex:1 1 auto;min-height:0;overflow:auto}
 .oc-fp-body iframe,.oc-fp-body webview{width:100%;height:100%;border:0;display:block}
 .oc-fp-panel.oc-fp-media .oc-fp-body{display:flex;align-items:center;justify-content:center;overflow:hidden;background-color:#161618;background-image:linear-gradient(45deg,rgba(255,255,255,.03) 25%,transparent 25%),linear-gradient(-45deg,rgba(255,255,255,.03) 25%,transparent 25%),linear-gradient(45deg,transparent 75%,rgba(255,255,255,.03) 75%),linear-gradient(-45deg,transparent 75%,rgba(255,255,255,.03) 75%);background-size:20px 20px;background-position:0 0,0 10px,10px -10px,-10px 0;cursor:grab}
@@ -832,6 +845,7 @@ function ocFpClose() {
   const cur = ocFpCurrent;
   ocFpCurrent = null;
   if (!cur) return;
+  cur.ink?.abort();
   ocFpCleanupItem(cur);
   try { cur.win.removeEventListener("keydown", cur.onKey, true); } catch {}
   cur.root.remove();
@@ -914,7 +928,82 @@ function ocNormalizePlaylist(initialUri, rawList) {
   return { list: out, idx };
 }
 
-async function ocShowFilePreview(accessor, arg, listArg) {
+// Keep the draft owner local to this renderer: never pass a widget or image
+// bytes through a public command, and never submit the user's input here.
+export function ocInkDraft(widget, doc, name, beforeAdd, signal) {
+  const model = widget.attachmentModel, session = widget.viewModel?.sessionResource?.toString();
+  function check() {
+    if (signal?.aborted || !model || widget.attachmentModel !== model || widget.viewModel?.sessionResource?.toString() !== session) {
+      throw Error('原会话已变化，请重新打开预览。');
+    }
+  }
+  return async blob => {
+    const value = new Uint8Array(await blob.arrayBuffer());
+    check();
+    if (beforeAdd) { await beforeAdd(check); check(); }
+    model.addContext({kind:'image',id:`ink-${Date.now()}-${Math.random()}`,name,value,mimeType:'image/png',isPasted:true,references:[],omittedState:0});
+    doc.defaultView.requestAnimationFrame(() => widget.focusInput());
+  };
+}
+
+export function ocPreviewAttachment(uri, list, widget, bytes, name) {
+  if (!ocFpInsta) return false;
+  const target = uri || URI.from({scheme:'allde-ink',path:'/preview.png'});
+  ocFpInsta.invokeFunction(a => ocShowFilePreview(a, target, list, {widget, bytes, name})).catch(err => console.error('[AllDe Preview]',err));
+  return true;
+}
+
+// Web workbenches have no Electron capturePage. Render only visible text
+// runs from the preview, respecting scroll, wrapping and syntax colours.
+function ocTextFrame(body) {
+  const doc = body.ownerDocument, win = doc.defaultView, bounds = body.getBoundingClientRect();
+  const canvas = doc.createElement('canvas');
+  const scale = Math.min(2, 4096 / Math.max(bounds.width,bounds.height), Math.sqrt(12000000 / (bounds.width*bounds.height)));
+  canvas.width = Math.round(bounds.width*scale); canvas.height = Math.round(bounds.height*scale);
+  const c = canvas.getContext('2d'); c.scale(scale,scale);
+  c.fillStyle = win.getComputedStyle(body.parentElement).backgroundColor; c.fillRect(0,0,bounds.width,bounds.height);
+  c.textBaseline = 'middle';
+  const walk = doc.createTreeWalker(body,4), range = doc.createRange();
+  let drawn = false;
+  for (let node; (node = walk.nextNode());) {
+    if (!node.length || node.parentElement.closest('script,style,[hidden]')) continue;
+    const style = win.getComputedStyle(node.parentElement);
+    if (style.visibility !== 'visible') continue;
+    c.fillStyle = style.color; c.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const draw = (a,b) => {
+      range.setStart(node,a); range.setEnd(node,b);
+      const r = range.getBoundingClientRect();
+      if (!r.width || r.bottom <= bounds.top || r.top >= bounds.bottom || r.left >= bounds.right || r.right <= bounds.left) return;
+      if (b-a > 1 && (b-a > 128 || range.getClientRects().length > 1)) {
+        const m = (a+b) >>> 1; draw(a,m); draw(m,b); return;
+      }
+      c.fillText(node.data.slice(a,b),r.left-bounds.left,r.top-bounds.top+r.height/2,r.width); drawn = true;
+    };
+    draw(0,node.length);
+  }
+  if (!drawn) throw Error('此预览无法提取画面，请使用桌面版标注。');
+  return canvas;
+}
+
+async function ocPreviewFrame(body, win, nativeHost) {
+  const img = body.querySelector('img.oc-fp-img');
+  if (img) return globalThis.allDeInk.snapshot(img);
+  if (!body.firstElementChild || body.querySelector('.oc-fp-msg')) throw Error('预览尚未就绪。');
+  if (!mainWindow.__ocShim && nativeHost?.getScreenshot) {
+    const r = body.getBoundingClientRect(), z = getZoomFactor(win) || 1;
+    // Electron accepts DIP, not device pixels. Round inwards; do not include
+    // any of the surrounding editor or conversation in the attachment.
+    const x = Math.ceil(Math.max(0,r.left)*z), y = Math.ceil(Math.max(0,r.top)*z);
+    const width = Math.floor(Math.min(win.innerWidth,r.right)*z)-x;
+    const height = Math.floor(Math.min(win.innerHeight,r.bottom)*z)-y;
+    if (width < 2 || height < 2) throw Error('预览区域过小。');
+    const image = await nativeHost.getScreenshot({x,y,width,height},{targetWindowId:win.vscodeWindowId});
+    if (image?.buffer?.byteLength) return image.buffer;
+  }
+  return ocTextFrame(body);
+}
+
+async function ocShowFilePreview(accessor, arg, listArg, origin) {
   const rawObj = arg && typeof arg === "object" && !URI.isUri(arg) && arg.uri ? arg : null;
   const uri0 = ocFpToUri(rawObj ? rawObj.uri : arg);
   const explicitList = listArg ?? rawObj?.list;
@@ -924,7 +1013,12 @@ async function ocShowFilePreview(accessor, arg, listArg) {
   const notificationService = accessor.get(INotificationService);
   const commandService = accessor.get(ICommandService);
 
+  const widgets = accessor.get(IChatWidgetService);
+  const targetWidget = origin?.widget || widgets.lastFocusedWidget;
+  const nativeHost = mainWindow.__ocShim ? null : accessor.get(INativeHostService);
+  const memory = origin?.bytes;
   const checkPreviewable = async (u) => {
+    if (memory) return {ok:true,stat:{size:memory.byteLength}};
     const p = u.path;
     if (OC_FP_IMAGE.test(p) || OC_FP_HTML.test(p) || OC_FP_VIDEO.test(p) || OC_FP_AUDIO.test(p) || OC_FP_PDF.test(p) || OC_FP_ZIP.test(p) || OC_FP_OFFICE.test(p)) {
       const st = await fileService.stat(u);
@@ -959,7 +1053,7 @@ async function ocShowFilePreview(accessor, arg, listArg) {
   const doc = win.document;
   ocFpEnsureStyle(doc);
 
-  const { list: initList, idx: initIdx } = ocNormalizePlaylist(uri0, explicitList);
+  const { list: initList, idx: initIdx } = memory ? {list:[uri0],idx:0} : ocNormalizePlaylist(uri0, explicitList);
   const root = doc.createElement("div");
   root.className = "oc-fp-backdrop";
   root.setAttribute("role", "dialog");
@@ -1026,16 +1120,55 @@ async function ocShowFilePreview(accessor, arg, listArg) {
   const close = doc.createElement("button");
   close.className = "oc-fp-close";
   close.type = "button";
-  close.textContent = "✕";
+  close.classList.add('codicon','codicon-close');
   close.title = "关闭 (Esc)";
 
-  head.append(extPill, nm, metaSpan, navGroup, hint, besideBtn, revealBtn, openEdBtn, close);
+  const mark = doc.createElement('button');
+  mark.type = 'button'; mark.className = 'oc-fp-icon-btn oc-fp-annotate';
+  mark.title = '在预览中绘制标注';
+  const pencil = doc.createElement('span'); pencil.className = 'codicon codicon-edit';
+  mark.append(pencil,'标注');
+  head.append(extPill, nm, metaSpan, navGroup, hint, mark, besideBtn, revealBtn, openEdBtn, close);
   const body = doc.createElement("div");
   body.className = "oc-fp-body";
   panel.append(head, body);
   root.append(prevSide, panel, nextSide);
 
   const cur = { root, win, webview: null, disposeMsg: null, onKey: null, urls: [], list: initList, idx: initIdx, loadSeq: 0 };
+
+  mark.onclick = async () => {
+    if (cur.ink || !root.isConnected || ocFpCurrent !== cur) return;
+    const seq = cur.loadSeq, controller = new AbortController();
+    cur.ink = controller; mark.disabled = true;
+    const reset = () => {
+      if (cur.ink !== controller) return;
+      cur.ink = null; mark.disabled = false; panel.classList.remove('oc-inking');
+      if (ocFpCurrent === cur) mark.focus({preventScroll:true});
+    };
+    try {
+      const widget = targetWidget || widgets.lastFocusedWidget;
+      const draft = widget && ocInkDraft(widget,doc,'标注.png',null,controller.signal);
+      const source = await ocPreviewFrame(body,win,nativeHost);
+      if (ocFpCurrent !== cur || cur.loadSeq !== seq || controller.signal.aborted) return reset();
+      panel.classList.add('oc-inking');
+      const opened = globalThis.allDeInk.open({doc, source, mount:panel, title:nm.textContent,
+        signal:controller.signal, onClose:reset, async commit(blob) {
+          if (draft) await draft(blob);
+          else {
+            await commandService.executeCommand('workbench.action.chat.open');
+            const current = widgets.lastFocusedWidget;
+            if (!current) throw Error('请先打开聊天输入框。');
+            await ocInkDraft(current,doc,'标注.png',null,controller.signal)(blob);
+          }
+          if (ocFpCurrent === cur) ocFpClose();
+        }
+      });
+      if (!opened) reset();
+    } catch (err) {
+      if (!controller.signal.aborted) notificationService.warn(err.message || '无法打开标注。');
+      reset();
+    }
+  };
 
   const syncNavVisibility = () => {
     const multi = cur.list.length > 1;
@@ -1057,6 +1190,7 @@ async function ocShowFilePreview(accessor, arg, listArg) {
   syncNavVisibility();
 
   const navigate = (delta) => {
+    if (cur.ink) return;
     const target = cur.idx + delta;
     if (target < 0 || target >= cur.list.length) return;
     cur.idx = target;
@@ -1086,6 +1220,12 @@ async function ocShowFilePreview(accessor, arg, listArg) {
   });
 
   cur.onKey = (e) => {
+    if (cur.ink) {
+      if (e.key === 'Escape' && !panel.querySelector('[data-allde-ink]')) {
+        e.preventDefault(); e.stopPropagation(); cur.ink.abort(); mark.disabled = false; cur.ink = null;
+      }
+      return;
+    }
     if (e.key === "Escape") {
       e.preventDefault(); e.stopPropagation(); ocFpClose(); return;
     }
@@ -1102,7 +1242,7 @@ async function ocShowFilePreview(accessor, arg, listArg) {
 
   let downOnBackdrop = false;
   root.addEventListener("mousedown", (e) => { downOnBackdrop = e.target === root; });
-  root.addEventListener("click", (e) => { if (e.target === root && downOnBackdrop) ocFpClose(); });
+  root.addEventListener("click", (e) => { if (!cur.ink && e.target === root && downOnBackdrop) ocFpClose(); });
   close.addEventListener("click", () => ocFpClose());
 
   (doc.querySelector(".monaco-workbench") || doc.body).append(root);
@@ -1134,6 +1274,8 @@ async function ocShowFilePreview(accessor, arg, listArg) {
   const renderActiveItem = async (preloaded) => {
     const seq = ++cur.loadSeq;
     ocFpCleanupItem(cur);
+    body.onmousedown = body.onwheel = body.ondblclick = null;
+    body.classList.remove('dragging');
     body.replaceChildren();
     body.style.width = "";
     body.style.height = "";
@@ -1143,12 +1285,13 @@ async function ocShowFilePreview(accessor, arg, listArg) {
     const p = uri.path;
     const ext = ocFpExt(name);
     extPill.textContent = (ext || "file").toUpperCase();
-    nm.textContent = name;
+    nm.textContent = memory ? origin.name || '图片' : name;
     nm.title = uri.scheme === "file" ? uri.fsPath : uri.scheme === OC_DOC_SCHEME ? name : uri.toString(true);
     root.setAttribute("aria-label", name);
     metaSpan.textContent = "";
     besideBtn.classList.toggle("hidden", !OC_FP_HTML.test(p));
-    revealBtn.style.display = uri.scheme === OC_DOC_SCHEME ? "none" : "";
+    revealBtn.style.display = memory || uri.scheme === OC_DOC_SCHEME ? "none" : "";
+    openEdBtn.style.display = memory ? 'none' : '';
 
     const showMsg = (txt) => {
       body.replaceChildren();
@@ -1169,9 +1312,9 @@ async function ocShowFilePreview(accessor, arg, listArg) {
       const sizeStr = stat?.size !== undefined ? ocFpFormatSize(stat.size) : "";
       metaSpan.textContent = sizeStr;
 
-      if (OC_FP_IMAGE.test(p) && uri.scheme === "file") {
+      if (OC_FP_IMAGE.test(p)) {
         panel.classList.add("oc-fp-media");
-        const rawData = await fileService.readFile(uri);
+        const rawData = memory ? {value:{buffer:memory}} : await fileService.readFile(uri);
         if (ocFpCurrent !== cur || cur.loadSeq !== seq) return;
         const mime = ext === "jpg" ? "image/jpeg" : ext === "ico" ? "image/x-icon" : ext === "svg" ? "image/svg+xml" : "image/" + ext;
         const src = URL.createObjectURL(new Blob([rawData.value.buffer], { type: mime }));
@@ -1193,6 +1336,8 @@ async function ocShowFilePreview(accessor, arg, listArg) {
           }
         };
         img.onerror = () => {
+          if (ocFpCurrent !== cur || cur.loadSeq !== seq) return;
+          if (memory) { showMsg('图片解码失败。'); return; }
           panel.classList.remove("oc-fp-media");
           body.replaceChildren();
           cur.webview = ocFpMountWebview(webviewService, body, uri, ocFpWebviewHtml(uri, "image"), name, win);
