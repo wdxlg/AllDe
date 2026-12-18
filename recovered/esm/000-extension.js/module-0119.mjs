@@ -20,7 +20,7 @@ import { CUSTOM_TOOL_OUTPUT_SCHEMA } from "./module-0029.mjs";
 // tools/call (task-card sync, run records, steer, …) and adds the allde_ops tool. See docs/multica-borrow.md.
 import { multicaRuntime } from "./multica/hooks.mjs";
 // duty-watch-20261210: early return with call_id + wait_result, watch keep-alive responses, per-client auto-degrade.
-import { BridgeLongCallRegistry, LONG_CALL_TOOL_NAME, longCallToolDefinition, startWatchResponse, watchRequestOf } from "./bridge-long-call.mjs";
+import { BridgeLongCallRegistry, LONG_CALL_TOOL_NAME, isWaitLikeTool, longCallToolDefinition, startWatchResponse, watchRequestOf } from "./bridge-long-call.mjs";
 // workbench-control: 让外部 AI 通过 MCP 直接操控工作台（命令/布局/标签/设置/终端），不必屏幕控制。
 import { WORKBENCH_CONTROL_TOOL_NAME, workbenchControlToolDefinition, workbenchControlEnabled, callWorkbenchControl } from "./workbench-control.mjs";
 
@@ -85,6 +85,15 @@ var BridgeMcpTransport = class {
   localPort;
   sessionPruneTimer;
   activeRequests = 0;
+  // HTTP lifetime is not execution lifetime: a call_id can outlive the POST.
+  executingForUpdate = 0;
+  hasUpdateWork() {
+    if (this.executingForUpdate) return true;
+    // Detached results are held in memory until wait_result consumes them or
+    // normal retention expires. Never discard an uncollected edit receipt.
+    for (const rec of this.longCalls.calls.values()) if (!rec.waitLike) return true;
+    return false;
+  }
   revision_ = 0;
   connectionEpoch = (0, import_node_crypto19.randomUUID)();
   modernConnections = new Map();
@@ -702,6 +711,7 @@ var BridgeMcpTransport = class {
     server.setRequestHandler("tools/call", async (request, extra) => observe(async (commandOwnerId,resolvedTaskOwner) => {
       const toolName = request.params.name;
       const args = request.params.arguments ?? {};
+      if (globalThis.__ocUpdatingShutdown) return { isError: true, content: [{ type: 'text', text: 'UPDATE_IN_PROGRESS: 正在切换版本，本次调用未执行。请等待重新连接。' }] };
       if (EXTERNAL_HIDDEN_TOOLS.has(toolName)) return { isError: true, content: [{ type: "text", text: `${toolName} 已删除。` }] }; // hark-trim
       const reqCtx = bridgeRequestContext.getStore();
       const effectiveSessionId = !modern && typeof resolveSessionId === "function" ? resolveSessionId() : void 0;
@@ -729,8 +739,15 @@ var BridgeMcpTransport = class {
       };
       if (toolName === LONG_CALL_TOOL_NAME) return await this.longCalls.waitResult(args, { signal: extra.signal, watch, clientKey, notice });
       // The ops layer never blocks or alters the call unless a feature that defaults to off is enabled.
-      const result = await this.longCalls.run({ tool: toolName, args, signal: extra.signal, watch, clientKey, notice },
-        (callSignal) => multicaRuntime().runToolCall({ toolName, args, ownerId: commandOwnerId, taskOwnerId: resolvedTaskOwner, signal: callSignal }, () => dispatch(callSignal)));
+      const tracked = !isWaitLikeTool(toolName, args);
+      const result = await this.longCalls.run({ tool: toolName, args, signal: extra.signal, watch, clientKey, notice }, async callSignal => {
+        if (tracked) this.executingForUpdate++;
+        try {
+          return await multicaRuntime().runToolCall({ toolName, args, ownerId: commandOwnerId, taskOwnerId: resolvedTaskOwner, signal: callSignal }, () => dispatch(callSignal));
+        } finally {
+          if (tracked) this.executingForUpdate--;
+        }
+      });
       let outContent = result.content;
       if (result._stepBudgetWarning && Array.isArray(outContent) && outContent.length > 0 && outContent[0]?.type === "text") {
         outContent = [{ ...outContent[0], text: `${outContent[0].text}\n\n${result._stepBudgetWarning}` }, ...outContent.slice(1)];

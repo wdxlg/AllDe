@@ -1652,7 +1652,7 @@
           "type": "boolean",
           "default": false,
           "scope": "application",
-          "description": "Open AllDe in Bridge mode and start the Bridge automatically after the Chat view has finished rendering."
+          "description": "在受信任的工作区启动 AllDe 后，自动在扩展宿主后台启动 Bridge MCP，无需打开 Chat。退出程序时服务停止；安全更新会等待工具空闲后切换并按原状态重连。"
         },
         "allde.bridge.clientGoneStopSeconds": {
           "type": "number",

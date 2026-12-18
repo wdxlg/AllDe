@@ -49,7 +49,18 @@ var AgentCheckpointStore = class {
   }
   context;
   output;
-  async save(id, checkpoint) {
+  // All turns in this workspace share one retention index. Serialize mutations
+  // so that a late save cannot evict a newer entry or resurrect a deleted one.
+  mutations = Promise.resolve();
+  change(fn) {
+    const result = this.mutations.then(fn);
+    this.mutations = result.catch(() => {});
+    return result;
+  }
+  save(id, checkpoint) {
+    return this.change(() => this.saveNow(id, checkpoint));
+  }
+  async saveNow(id, checkpoint) {
     if (!validId(id) || !validCheckpoint(checkpoint)) throw new Error("Invalid AllDe agent checkpoint.");
     const savedAt = Date.now();
     const envelope = {
@@ -93,6 +104,7 @@ var AgentCheckpointStore = class {
   }
   async load(id, model, workspaceRoot3) {
     if (!validId(id)) return void 0;
+    await this.mutations;
     const envelope = await this.readEnvelope(id);
     if (!envelope || envelope.model !== model || envelope.workspaceRoot !== workspaceRoot3) return void 0;
     if (Date.now() - envelope.savedAt > MAX_CHECKPOINT_AGE_MS) {
@@ -101,7 +113,10 @@ var AgentCheckpointStore = class {
     }
     return { id, checkpoint: envelope.checkpoint };
   }
-  async delete(id) {
+  delete(id) {
+    return this.change(() => this.deleteNow(id));
+  }
+  async deleteNow(id) {
     if (!validId(id)) return;
     await this.deleteFile(id);
     const current = asIndex(this.context.workspaceState.get(CHECKPOINT_INDEX_KEY));

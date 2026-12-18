@@ -25,7 +25,6 @@ import { Event2 } from "./module-0017.mjs";
 import { LocalChatSessionUri, getChatSessionType, getNewChatSessionResource, isUntitledChatSession } from "./module-0961.mjs";
 import { $, EventHelper, EventType, addDisposableListener, append, getWindow, setVisibility } from "./module-0075.mjs";
 import { MOUSE_BACK_FORWARD_NAVIGATION_SETTING } from "./module-1494.mjs";
-import { notifyBridgeAutoStartFailure } from "./module-2761.mjs";
 import { ChatViewWelcomeController } from "./module-2383.mjs";
 import { combineVoiceInput } from "./module-2760.mjs";
 import { VOICE_AGENT_PROGRESS_SETTING } from "./module-1342.mjs";
@@ -812,7 +811,6 @@ var ChatViewPane = class extends ViewPane {
     this.activityBadge = this._register(new MutableDisposable());
     this._currentSessionResource = observableValue(this, void 0);
     this.bridgeMode = false;
-    this.persistentBridgeStartupScheduled = false;
     this._voiceBarDisposables = this._register(new DisposableStore());
     this.sessionsViewerOrientation = 1 /* Stacked */;
     this.sessionsViewerOrientationConfiguration = "sideBySide";
@@ -1124,35 +1122,6 @@ var ChatViewPane = class extends ViewPane {
     this.refreshSessionsControlVisibility();
     this.relayout();
     this._widget?.focusInput();
-  }
-  schedulePersistentBridgeStartup(container3) {
-    if (this.persistentBridgeStartupScheduled || this.configurationService.getValue("allde.bridge.persistentMode") !== true) {
-      return;
-    }
-    this.persistentBridgeStartupScheduled = true;
-    const targetWindow = getWindow(container3);
-    let firstFrame = 0;
-    let secondFrame = 0;
-    let startupTimer;
-    firstFrame = targetWindow.requestAnimationFrame(() => {
-      secondFrame = targetWindow.requestAnimationFrame(() => {
-        startupTimer = targetWindow.setTimeout(() => {
-          if (this.configurationService.getValue("allde.bridge.persistentMode") !== true) {
-            this.showChatSession();
-            return;
-          }
-          this.showBridgeSession();
-          void this.commandService.executeCommand("allde.bridge.start").catch((error) => notifyBridgeAutoStartFailure(error, this.commandService, this.notificationService));
-        }, 300);
-      });
-    });
-    this._register(toDisposable(() => {
-      targetWindow.cancelAnimationFrame(firstFrame);
-      targetWindow.cancelAnimationFrame(secondFrame);
-      if (startupTimer !== void 0) {
-        targetWindow.clearTimeout(startupTimer);
-      }
-    }));
   }
   createControls(parent, taskShelfParent) {
     const sessionsControl = this.createSessionsControl(parent);
@@ -2305,7 +2274,6 @@ var ChatViewPane = class extends ViewPane {
       this.bridgeSessionView?.setVisible(this.isBodyVisible(), this.bridgeMode);
     }));
     this._register(autorun((reader) => updateWidgetVisibility(reader)));
-    this.schedulePersistentBridgeStartup(chatControlsContainer);
     return this._widget;
   }
   ocCreateSessionBackBar(parent) {

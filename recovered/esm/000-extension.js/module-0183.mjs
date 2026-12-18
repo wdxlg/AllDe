@@ -95,7 +95,9 @@ var RuntimeClient = class {
     return this.start();
   }
   async runAgent(params, onTrace, onCheckpoint, invocationContext) {
+    if (globalThis.__ocUpdatingShutdown) throw new Error('AllDe 正在切换版本，未开始新的运行。');
     await this.start();
+    if (globalThis.__ocUpdatingShutdown) throw new Error('AllDe 正在切换版本，未开始新的运行。');
     // Skill instructions live outside the dialogue's folder; the agent host's read_files only sees
     // params.workspaceRoots, so add the global Skill directory (same boundary as Bridge fileToolRoots).
     if (Array.isArray(params?.workspaceRoots) && params.workspaceRoots.length) {

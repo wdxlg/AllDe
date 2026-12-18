@@ -21,6 +21,7 @@ import pathAiReview from 'node:path';
 import fsTakeover from 'node:fs';
 import { SPEC_MODE_TOOL, SPEC_STAGES, SPEC_STAGE_LABELS, SpecModeStore, isSpecGatedTool } from './spec-mode.mjs';
 import { toolTimeoutMs, runWithToolTimeout, spillLargeResult, RepeatCallGuard, SESSION_SEARCH_TOOL, searchSessions } from './tool-guards.mjs';
+import { isWaitLikeTool } from './bridge-long-call.mjs';
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: extensions/allde/src/bridge-tool-dispatcher.ts
@@ -183,6 +184,7 @@ function attachNormalized(result, notes) {
   return { ...result, structuredContent: { ...structured, normalized: merged }, content: content.length && content[0]?.type === "text" ? [{ ...content[0], text: `${content[0].text}\n${warning}` }, ...content.slice(1)] : [...content, { type: "text", text: warning }] };
 }
 var BridgeToolDispatcher = class {
+  executingForUpdate = 0;
   constructor(deps, concurrency = DEFAULT_BRIDGE_TOOL_CONCURRENCY) {
     this.deps = deps;
     // ai-review-step01: 「源代码管理 › AI 改动」。基线存在 ~/.allde/ai-review/<工作区哈希>，不写进项目目录。
@@ -542,6 +544,7 @@ var BridgeToolDispatcher = class {
     };
   }
   async dispatch(rawToolName, args, extra) {
+    if (globalThis.__ocUpdatingShutdown) throw new Error('UPDATE_IN_PROGRESS: 正在切换版本，本次调用未执行。');
     if (!OC_ACTOR_STORE.getStore()) return OC_ACTOR_STORE.run(ocActorFromExtra(extra), () => this.dispatch(rawToolName, args, extra));
     const commandOwnerId = extra.commandOwnerId ?? NATIVE_MANAGED_COMMAND_OWNER_ID;
     const isTopLevelRemote = !extra._batchSubCall && commandOwnerId !== NATIVE_MANAGED_COMMAND_OWNER_ID;
@@ -582,7 +585,17 @@ var BridgeToolDispatcher = class {
       try {
         // dsh-gap-fixes: per-tool deadline, oversized-output spill and repeat-call reminder wrap every call (batch sub-calls included).
         const guardName = this.guardToolName(rawToolName);
-        let res = await runWithToolTimeout(guardName, toolTimeoutMs(guardName, this.guardCategory(rawToolName, guardName)), extra.signal, (signal) => this.handleExecutionToolCall(rawToolName, cleanArgs, { signal, commandOwnerId, taskOwnerId: extra.taskOwnerId, executionLease: extra.executionLease, workerCallId: extra.workerCallId, _stepBudget: stepBudget, elicit: extra.elicit, cardRef, sessionId: extra.sessionId, dutySeatToken, dutyName, clientName: extra.clientName, _batchSubCall: extra._batchSubCall, fileScope: extra.fileScope }));
+        // A deadline may answer the caller before the underlying operation settles.
+        const tracked = !isWaitLikeTool(rawToolName, cleanArgs);
+        let res = await runWithToolTimeout(guardName, toolTimeoutMs(guardName, this.guardCategory(rawToolName, guardName)), extra.signal, async signal => {
+          if (globalThis.__ocUpdatingShutdown) throw new Error('UPDATE_IN_PROGRESS: 队列中的调用未执行。');
+          if (tracked) this.executingForUpdate++;
+          try {
+            return await this.handleExecutionToolCall(rawToolName, cleanArgs, { signal, commandOwnerId, taskOwnerId: extra.taskOwnerId, executionLease: extra.executionLease, workerCallId: extra.workerCallId, _stepBudget: stepBudget, elicit: extra.elicit, cardRef, sessionId: extra.sessionId, dutySeatToken, dutyName, clientName: extra.clientName, _batchSubCall: extra._batchSubCall, fileScope: extra.fileScope });
+          } finally {
+            if (tracked) this.executingForUpdate--;
+          }
+        });
         res = spillLargeResult(guardName, res, extra.taskOwnerId ?? commandOwnerId);
         res = this.repeatGuard.annotate(extra.taskOwnerId ?? commandOwnerId, guardName, cleanArgs, res);
         if (stepBudget?.warning && res && !res._stepBudgetEmbedded) {

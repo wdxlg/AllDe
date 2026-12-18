@@ -407,7 +407,7 @@ function ocRegisterDataStorageManager(context, vs, output) {
    （Node）里，不受浏览器后台标签页定时器节流影响；页面那头 overlay/web.js 持有 Web Locks 防止标签页被冻结误判。
    超过 allde.bridge.clientGoneStopSeconds 秒（默认 300，0 = 不检测）没有应答就停 Bridge；页面回来且是我们停的、
    allde.bridge.clientGoneRestart 为 true（默认）时自动再启动。桌面窗口（非远程、非 Web）里不启用。 */
-function ocRegisterClientWatch(bridge, output2) {
+function ocRegisterClientWatch(bridge, output2, manualIntent) {
   const vs = vscode22;
   const remote = !!vs.env.remoteName || (vs.UIKind && vs.env.uiKind === vs.UIKind.Web);
   if (!remote) return { dispose() {} };
@@ -419,13 +419,13 @@ function ocRegisterClientWatch(bridge, output2) {
   const onGone = async (limit) => {
     const st = bridgeState();
     if (st !== "running" && st !== "starting") { log(`页面 ${Math.round(limit / 1000)} 秒没有应答；Bridge 未运行，无需处理`); return; }
-    autoStopped = true;
+    autoStopped = { intent: manualIntent() };
     log(`页面关闭或断开超过 ${Math.round(limit / 1000)} 秒，自动停止 Bridge 隧道（页面回来后自动恢复）`);
     try { await bridge.stop(); } catch (error) { log("停止失败：" + (error instanceof Error ? error.message : String(error))); }
   };
   const onBack = async () => {
     log("页面已重新连上");
-    if (!autoStopped || disposed) return;
+    if (!autoStopped || disposed || autoStopped.intent !== manualIntent() || globalThis.__ocUpdatingShutdown) return;
     autoStopped = false;
     if (cfg().get("bridge.clientGoneRestart", true) === false) return;
     const st = bridgeState();
@@ -462,6 +462,11 @@ import { onProviderQuotaChanged, pollArenaPoolChanges as ocPollArenaPoolChanges 
 async function activate(context) {
   try { ocInstallNarrowWebviewCss(vscode22); } catch (e) { console.warn("[AllDe] narrow css install failed", e); }
   const output2 = vscode22.window.createOutputChannel("AllDe");
+  let updateInFlight = false;
+  const handoffDir = () => (context.storageUri || context.globalStorageUri).fsPath;
+  const updateScope = () => JSON.stringify([process.execPath, vscode22.workspace.workspaceFile?.toString(),
+    ...(vscode22.workspace.workspaceFolders || []).map(folder => folder.uri.toString())]);
+  const updateDelay = ms => new Promise(resolve => setTimeout(resolve, ms));
   try { ocRegisterDataStorageManager(context, vscode22, output2); } catch (e) { output2.appendLine("[data-hub] init failed: " + (e?.message || e)); }
   // AllDe: 模型供应商先于耗时的初始化注册，否则启动后模型选择器会长时间显示 0 个模型
   const apiModelProvider = new AllDeLanguageModelProvider(context, "api");
@@ -511,6 +516,25 @@ async function activate(context) {
     void vscode22.window.showWarningMessage('规则数据未初始化：' + error.message + '。原数据不会被重置，工作区操作将保持受限。');
   });
   const bridge = new BridgeManager(context, output2, ideToolBroker, externalMcp.catalog, automation);
+  // Track the user's intent separately from tunnel cleanup and transient network
+  // state. A delayed startup must not undo a subsequent Stop or endpoint change.
+  let manualIntent = 0;
+  const persistentBridge = () => vscode22.workspace.getConfiguration('allde.bridge').get('persistentMode', false) === true;
+  const stopping = () => bridge.disposed || bridge.stopPromise || bridge.stoppingResources;
+  const bridgeWaitReason = () => {
+    if (stopping() || bridge.startPromise || bridge.ocPrimaryStarting || bridge.state === 'starting') return 'MCP 正在切换连接';
+    for (const command of ideToolBroker.terminalManager.states.values()) {
+      if (command.status === 'running') return '终端命令尚未结束';
+    }
+    if (bridge.dispatcher.executingForUpdate) return '工具正在执行或等待确认';
+    if (bridge.mcpTransport.hasUpdateWork()) return 'MCP 调用尚未结束或客户端尚未领取结果';
+    const queues = bridge.getConcurrencyStatus();
+    return queues.waiting || queues.external.waiting || queues.external.active ? '仍有工具在队列中' : '';
+  };
+  const bridgeStateForUpdate = savedAt => ({
+    savedAt, wasRunning: !stopping() && !bridge.ocPrimaryOff && bridge.mcpTransport.isListening() &&
+      (bridge.state === 'running' || bridge.state === 'reconnecting'), provider: bridge.tunnelProvider
+  });
   registerAutomationWorkbench(context, bridge, output2);
   // 工作（看板）与自动化（定时运行，关闭时经 Windows 计划任务唤起）；见 docs/work-and-automations.md
   try { registerWorkAndAutomations(context, bridge, output2); } catch (error) { output2.appendLine('[work] 初始化失败：' + (error instanceof Error ? error.message : String(error))); }
@@ -529,7 +553,7 @@ async function activate(context) {
   // hark-test-station-20261212: /lab/<令牌>/ 测试站（默认关闭；开关、地址、提示词在 Bridge 页「测试站」）
   try { context.subscriptions.push(ocRegisterTestStation(context, bridge, output2)); } catch (error) { output2.appendLine("[test-station] 初始化失败：" + (error instanceof Error ? error.message : String(error))); }
   // impl-remote-20261210：界面存活检测（只在远程/网页宿主里，例如 web-shim）：页面关掉或断开太久就停掉 Bridge 隧道
-  try { context.subscriptions.push(ocRegisterClientWatch(bridge, output2)); } catch (error) { output2.appendLine("[client-watch] 初始化失败：" + (error instanceof Error ? error.message : String(error))); }
+  try { context.subscriptions.push(ocRegisterClientWatch(bridge, output2, () => manualIntent)); } catch (error) { output2.appendLine("[client-watch] 初始化失败：" + (error instanceof Error ? error.message : String(error))); }
   // floatball-20261125：悬浮球对话面板（窗口在主进程 allde-floatball.mjs，页面 / 接口在 floatball.mjs）
   try { context.subscriptions.push(ocRegisterFloatBall(context, output2)); } catch (error) { output2.appendLine("[floatball] 初始化失败：" + (error instanceof Error ? error.message : String(error))); }
   context.subscriptions.push(createLocalAssistantSourceLink(context, { bridge, workspaceHub, trusted: () => vscode22.workspace.isTrusted, log: message => output2.appendLine(message) }));
@@ -723,6 +747,7 @@ async function activate(context) {
         wsFolder = pathSync.resolve(String(manual));
       }
       void context.globalState.update("allde.lastKnownSourceRepoRoot", wsFolder);
+      let abortUpdate;
       try {
         const fsp = fsSync.promises;
         const norm = (p) => process.platform === "win32" ? pathSync.resolve(p).toLowerCase() : pathSync.resolve(p);
@@ -757,13 +782,15 @@ async function activate(context) {
           if (!srcNames.has(k) && k.toLowerCase() !== "allde-release.json") removedCount++;
         }
 
-        if ((release.packageId && installed.packageId === release.packageId) || (addedCount === 0 && updatedCount === 0 && removedCount === 0)) {
-          void vscode22.window.showInformationMessage("已是最新");
+        const buildLabel = r => [String(r.sourceCommit || '').slice(0, 8), r.sourceDirty ? '含未提交修改' : ''].filter(Boolean).join(' · ');
+        if (addedCount === 0 && updatedCount === 0 && removedCount === 0) {
+          const label = buildLabel(installed);
+          void vscode22.window.showInformationMessage(`当前程序${label ? `（${label}）` : ''}与源码包文件一致，无需重启。`);
           return;
         }
 
-        const curCommit = String(installed?.sourceCommit || "").slice(0, 8);
-        const srcCommit = String(release?.sourceCommit || "").slice(0, 8);
+        const curCommit = buildLabel(installed);
+        const srcCommit = buildLabel(release);
         const diffParts = [];
         if (updatedCount) diffParts.push(`更新 ${updatedCount} 个文件`);
         if (addedCount) diffParts.push(`新增 ${addedCount} 个`);
@@ -773,10 +800,11 @@ async function activate(context) {
         const detail = [
           `当前路径：${targetDir}${curCommit ? ` (${curCommit})` : ""}`,
           `目标路径：${sourceDir}${srcCommit ? ` (${srcCommit})` : ""}`,
-          `差异：${diffText}`
+          `差异：${diffText}`,
+          '后台校验新版，原服务继续工作。对话到达安全断点、MCP 和命令空闲后再重启。重启时连接会短暂断开。'
         ].join("\n");
 
-        const btnUpdate = "立即更新";
+        const btnUpdate = "安全更新";
         const pick = (opts && opts.skipConfirm === true)
           ? btnUpdate
           : await vscode22.window.showInformationMessage("更新到源码新版", { modal: true, detail }, btnUpdate, "更改源码路径…");
@@ -787,81 +815,37 @@ async function activate(context) {
         }
         if (pick !== btnUpdate) return;
 
-        // 落盘内存状态，记住 MCP 运行状态及正在执行的对话（同时同步落盘到 resume-after-update.json，绝不依赖异步 SQLite 刷盘）
-        try { globalThis.__ocDuty?.prepareForUpdate?.(); } catch {}
-        try { globalThis.__ocFlushCanvasConsoleSync?.(); } catch {}
-        try { globalThis.__ocFlushLearnedContext?.(); } catch {}
-        let bridgeResumePayload = null;
-        try {
-          const st = bridge.getStatus();
-          const wasRunning = st && (st.state === "running" || st.state === "starting" || st.state === "reconnecting");
-          if (wasRunning) {
-            bridgeResumePayload = { wasRunning: true, domain: st.domain || "", savedAt: Date.now() };
-            await context.globalState.update("allde.bridge.resumeAfterUpdate", bridgeResumePayload);
-          } else {
-            await context.globalState.update("allde.bridge.resumeAfterUpdate", void 0);
-          }
-        } catch {}
-        const mergedTurns = [];
-        const seenTurnRes = new Set();
-        try {
-          const activeTurns = await globalThis.__ocChatUpdateBridge?.prepareForUpdate?.();
-          for (const t of Array.isArray(activeTurns) ? activeTurns : []) {
-            const sr = typeof t?.sessionResource === "string" ? t.sessionResource.trim() : "";
-            if (!sr || seenTurnRes.has(sr)) continue;
-            seenTurnRes.add(sr);
-            mergedTurns.push(t);
-          }
-        } catch {}
-        try {
-          const wbActive = await vscode22.commands.executeCommand("allde.chat.activeSessions");
-          for (const s of Array.isArray(wbActive) ? wbActive : []) {
-            const sr = typeof s?.sessionResource === "string" ? s.sessionResource.trim() : "";
-            if (!sr || seenTurnRes.has(sr)) continue;
-            seenTurnRes.add(sr);
-            mergedTurns.push({ sessionResource: sr, checkpointId: "", hasCheckpoint: false, vendor: "", modelId: "", providerModelId: "", savedAt: Date.now() });
-          }
-        } catch {}
-        const chatResumePayload = mergedTurns.length ? { turns: mergedTurns, savedAt: Date.now() } : null;
-        try {
-          await context.globalState.update("allde.chat.resumeAfterUpdate", chatResumePayload || void 0);
-        } catch {}
-        try {
-          const resumeFile = pathSync.join(context.globalStorageUri.fsPath, "resume-after-update.json");
-          fsSync.mkdirSync(pathSync.dirname(resumeFile), { recursive: true });
-          if (bridgeResumePayload || chatResumePayload) {
-            fsSync.writeFileSync(resumeFile, JSON.stringify({ bridge: bridgeResumePayload, chat: chatResumePayload, savedAt: Date.now() }, null, 2), "utf8");
-          } else if (fsSync.existsSync(resumeFile)) {
-            fsSync.rmSync(resumeFile, { force: true });
-          }
-        } catch {}
-        output2.appendLine(`[extension] prepared for source update: bridge=${Boolean(bridgeResumePayload)} activeTurns=${mergedTurns.length}`);
-        await new Promise((r) => setTimeout(r, 150));
-
-        // 临时跳过关闭确认弹窗，由更新器在重启前自动恢复原配置
-        let restoreConfirmB64 = "";
-        let userSettingsPath = "";
-        try {
-          if (context?.globalStorageUri?.fsPath) {
-            userSettingsPath = pathSync.resolve(context.globalStorageUri.fsPath, "..", "..", "settings.json");
-          }
-          const winCfg = vscode22.workspace.getConfiguration("window");
-          const inspected = winCfg.inspect("confirmBeforeClose");
-          const effectiveConfirm = winCfg.get("confirmBeforeClose");
-          if (effectiveConfirm && effectiveConfirm !== "never") {
-            const prevSpec = { hadValue: inspected?.globalValue !== void 0, value: inspected?.globalValue };
-            restoreConfirmB64 = Buffer.from(JSON.stringify(prevSpec), "utf8").toString("base64");
-            await Promise.race([
-              winCfg.update("confirmBeforeClose", "never", vscode22.ConfigurationTarget.Global),
-              new Promise((r) => setTimeout(r, 400))
-            ]);
-          }
-        } catch {}
-
+        if (updateInFlight) return void vscode22.window.showInformationMessage('已有更新正在准备。');
+        if (!vscode22.workspace.isTrusted || process.platform !== 'win32') throw Error('请在受信任的 Windows 桌面工作区更新。');
         const updaterSrc = pathSync.join(wsFolder, "scripts", "apply-live-update.cjs");
-        if (!fsSync.existsSync(updaterSrc)) throw Error("缺少更新脚本 scripts/apply-live-update.cjs，请先更新源码仓。");
-        const tmpWorker = pathSync.join(osSync.tmpdir(), `allde-live-updater-${Date.now()}-${process.pid}.cjs`);
-        await fsp.copyFile(updaterSrc, tmpWorker);
+        await notLinked(updaterSrc);
+        const updater = await fsp.readFile(updaterSrc, 'utf8');
+        if (!updater.includes('--coordinated-update-v2')) throw Error('源码更新器版本过旧，未退出当前程序。');
+        const chat = globalThis.__ocChatUpdateBridge;
+        if (!chat?.beginDrain || !chat.verify) throw Error('Chat 断点服务未就绪，请稍后再试。');
+        const checkWindow = async () => {
+          if (await vscode22.commands.executeCommand('allde.chat.updateWindowCount') !== 1) throw Error('请仅保留当前 AllDe 窗口，避免中断其他窗口的工作。');
+        };
+        await checkWindow();
+        if (updateInFlight) return;
+        const scope = updateScope();
+        const resumeFile = pathSync.join(handoffDir(), 'source-update-v2.json');
+        const workDir = fsSync.mkdtempSync(pathSync.join(osSync.tmpdir(), 'allde-switch-'));
+        const tmpWorker = pathSync.join(workDir, 'update.cjs');
+        const marker = name => pathSync.join(workDir, name);
+        let wroteResume = false, cancelled = false, watchdog;
+        updateInFlight = true;
+        abortUpdate = () => {
+          if (cancelled) return;
+          cancelled = true;
+          clearTimeout(watchdog);
+          try { fsSync.writeFileSync(marker('cancel'), '1', { flag: 'wx' }); } catch {}
+          if (wroteResume) try { fsSync.rmSync(resumeFile, { force: true }); } catch {}
+          globalThis.__ocUpdatingShutdown = false;
+          updateInFlight = false;
+          chat.cancelDrain();
+        };
+        await fsp.writeFile(tmpWorker, updater, { flag: 'wx' });
 
         const targetNorm = norm(targetDir);
         const findRunner = () => {
@@ -884,9 +868,8 @@ async function activate(context) {
           return { exe: process.execPath, isElectron: /AllDe\.exe$/i.test(process.execPath) };
         };
         const runner = findRunner();
-        const workerArgs = [tmpWorker, "--source", sourceDir, "--target", targetDir];
-        if (restoreConfirmB64) workerArgs.push("--restore-confirm-close", restoreConfirmB64);
-        if (userSettingsPath) workerArgs.push("--settings-path", userSettingsPath);
+        const digest = cryptoSync.createHash('sha256').update(JSON.stringify(release)).digest('hex');
+        const workerArgs = [tmpWorker, '--source', sourceDir, '--target', targetDir, '--coordinated-update-v2', digest];
 
         let spawned = false;
         if (process.platform === "win32") {
@@ -914,11 +897,89 @@ async function activate(context) {
           for (const k of Object.keys(cleanEnv)) if (/^(VSCODE_|ELECTRON_)/i.test(k)) delete cleanEnv[k];
           if (runner.isElectron) cleanEnv.ELECTRON_RUN_AS_NODE = "1";
           const child = cpSync.spawn(runner.exe, workerArgs, { cwd: osSync.tmpdir(), env: cleanEnv, detached: true, stdio: "ignore", windowsHide: true });
+          await new Promise((resolve, reject) => { child.once('error', reject); child.once('spawn', resolve); });
           child.unref();
         }
-        // 优雅退出以便 VS Code 完整保存当前对话、打开的标签页与状态，更新器完成后自动重开
+        const waitReason = async () => {
+          const sessions = await vscode22.commands.executeCommand('allde.chat.activeSessions', { includeQueued: true });
+          if (!Array.isArray(sessions)) throw Error('无法确认对话状态，未退出。');
+          return bridgeWaitReason() || (sessions.length ? `${sessions.length} 个对话仍在执行或排队` : chat.activeCount() ? '对话正在保存进度或等待子任务结束' : '');
+        };
+        const go = await vscode22.window.withProgress({ location: vscode22.ProgressLocation.Notification, title: 'AllDe 安全更新', cancellable: true }, async (progress, token) => {
+          const deadline = Date.now() + 10 * 60e3;
+          let lastMessage = '';
+          const report = message => {
+            if (lastMessage === message) return;
+            lastMessage = message;
+            progress.report({ message });
+          };
+          const check = () => {
+            if (Date.now() > deadline) throw Error(`安全等待超时，保留原版本。最后状态：${lastMessage}`);
+            if (fsSync.existsSync(marker('failed'))) throw Error('更新器准备失败，请查看 allde-live-update.log。');
+            if (!vscode22.workspace.isTrusted || updateScope() !== scope) throw Error('工作区已变化，请重新更新。');
+          };
+          report('1/3 · 正在后台校验并暂存文件，Chat 和 MCP 继续运行…');
+          while (!fsSync.existsSync(marker('ready'))) {
+            if (token.isCancellationRequested) return false;
+            check(); await updateDelay(400);
+          }
+          if (token.isCancellationRequested) return false;
+          check();
+          if (fsSync.readFileSync(marker('ready'), 'utf8') !== digest) throw Error('待切换的版本与确认的版本不一致。');
+          for (let reason; (reason = bridgeWaitReason()); ) {
+            if (token.isCancellationRequested) return false;
+            report(`2/3 · ${reason}，可取消更新`);
+            check(); await updateDelay(700);
+          }
+          chat.beginDrain();
+          let quietSince = 0;
+          while (!quietSince || Date.now() - quietSince < 1500) {
+            if (token.isCancellationRequested) return false;
+            check();
+            const reason = await waitReason();
+            report(`2/3 · ${reason || '正在确认对话和工具均已安全暂停'}`);
+            quietSince = reason ? 0 : quietSince || Date.now();
+            await updateDelay(450);
+          }
+          await checkWindow(); check();
+          if (token.isCancellationRequested) return false;
+          // Freeze admission only for the final handoff, never while preparing files.
+          globalThis.__ocUpdatingShutdown = true;
+          report('3/3 · 正在读回检查点，核对后重启');
+          const turns = await chat.prepareForUpdate();
+          if (token.isCancellationRequested) return false;
+          const reason = await waitReason();
+          if (reason) throw Error(`${reason}，未切换版本。`);
+          check();
+          const savedAt = Date.now();
+          const id = cryptoSync.randomUUID();
+          const payload = { version: 2, id, scope, savedAt, packageId: release.packageId, sourceCommit: release.sourceCommit,
+            bridge: bridgeStateForUpdate(savedAt), chat: { turns, savedAt } };
+          fsSync.mkdirSync(pathSync.dirname(resumeFile), { recursive: true });
+          const tmp = resumeFile + '.' + cryptoSync.randomUUID();
+          try {
+            fsSync.writeFileSync(tmp, JSON.stringify(payload), { flag: 'wx', mode: 0o600, flush: true });
+            fsSync.renameSync(tmp, resumeFile); wroteResume = true;
+          } finally { fsSync.rmSync(tmp, { force: true }); }
+          globalThis.__ocFlushCanvasConsoleSync?.();
+          globalThis.__ocFlushLearnedContext?.();
+          globalThis.__ocDuty?.prepareForUpdate?.();
+          if (token.isCancellationRequested) return false;
+          fsSync.writeFileSync(marker('go.tmp'), JSON.stringify({ digest, id }), { flag: 'wx', flush: true });
+          fsSync.renameSync(marker('go.tmp'), marker('go'));
+          output2.appendLine(`[extension] verified source update handoff: paused=${turns.length} bridge=${payload.bridge.wasRunning}`);
+          return true;
+        });
+        if (!go) { abortUpdate(); return; }
+        // If a close prompt is vetoed, unfreeze the original host. Never force a quit.
+        watchdog = setTimeout(() => {
+          abortUpdate();
+          void vscode22.window.showWarningMessage('窗口未退出，已取消版本切换。');
+        }, 60000);
+        watchdog.unref?.();
         await vscode22.commands.executeCommand("workbench.action.quit");
       } catch (error) {
+        abortUpdate?.();
         void vscode22.window.showErrorMessage("更新失败：" + (error?.message || String(error)));
       }
     }),
@@ -1132,12 +1193,16 @@ async function activate(context) {
     vscode22.commands.registerCommand("allde.bridge.start", async (domain) => {
       await bridgeReady;
       if (domain !== void 0 && typeof domain !== "string") throw new Error("Bridge domain must be a string.");
+      if (globalThis.__ocUpdatingShutdown) throw new Error('AllDe 正在切换版本，请在重启后启动 MCP。');
+      manualIntent++;
       const status = await bridge.start(domain);
       await vscode22.commands.executeCommand("workbench.action.chat.open");
       await vscode22.commands.executeCommand("_allde.bridge.showSession");
       return status;
     }),
     vscode22.commands.registerCommand("allde.bridge.stop", async () => {
+      manualIntent++;
+      if (globalThis.__ocUpdatingShutdown) cancelBridgeHandoff();
       await bridgeReady;
       return bridge.stop();
     }),
@@ -1305,6 +1370,11 @@ async function activate(context) {
       return bridge.ocExtraExitSetEnabled(String(provider ?? ""), enabled === true);
     }),
     vscode22.commands.registerCommand("allde.bridge.primaryTunnel.setEnabled", async (_provider, enabled) => { // hark-indep-tunnels-20261127
+      manualIntent++;
+      if (globalThis.__ocUpdatingShutdown) {
+        if (enabled === true) throw new Error('AllDe 正在切换版本，请稍后启动隧道。');
+        cancelBridgeHandoff();
+      }
       await bridgeReady;
       return bridge.ocPrimaryTunnelSet(enabled === true);
     }),
@@ -1350,57 +1420,92 @@ async function activate(context) {
   output2.appendLine("[extension] native Language Model provider registered: allde");
   output2.appendLine("[extension] IDE tool broker registered: list_directory, run_command, get_command_output, cancel_command, send_command_input, get_diagnostics, lsp");
   output2.appendLine("[extension] Bridge registered: Streamable HTTP MCP + Cloudflare Quick/Named Tunnel + ngrok + report_progress");
-  if (vscode22.workspace.getConfiguration("allde.bridge").get("persistentMode", false)) {
-    output2.appendLine("[extension] persistent Bridge mode enabled; opening Chat and waiting for the rendered view to start Bridge");
-    setTimeout(() => {
-      void vscode22.commands.executeCommand("workbench.action.chat.open").then(void 0, (error2) => {
-        output2.appendLine(`[extension] failed to open Chat for persistent Bridge mode: ${error2 instanceof Error ? error2.message : String(error2)}`);
-      });
-    }, 100);
+  function cancelBridgeHandoff() {
+    // Preserve paused Chat tickets even when a user stops MCP in the close prompt.
+    const fs = require('node:fs');
+    const file = require('node:path').join(handoffDir(), 'source-update-v2.json');
+    if (!fs.existsSync(file)) return;
+    try {
+      const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (saved.scope !== updateScope()) return;
+      saved.bridge = { wasRunning: false, savedAt: Date.now() };
+      fs.writeFileSync(file, JSON.stringify(saved), { flush: true });
+    } catch { output2.appendLine('[extension] could not invalidate MCP handoff'); }
   }
+  // Only the worker that actually committed this release can complete a v2
+  // handoff. A crash, veto or rollback must not authorize a future replay.
   let diskResume = null;
   try {
     const fsR = require("node:fs");
     const pathR = require("node:path");
-    const resumeFile = pathR.join(context.globalStorageUri.fsPath, "resume-after-update.json");
+    const resumeFile = pathR.join(handoffDir(), 'source-update-v2.json');
     if (fsR.existsSync(resumeFile)) {
-      diskResume = JSON.parse(fsR.readFileSync(resumeFile, "utf8"));
-      try { fsR.rmSync(resumeFile, { force: true }); } catch {}
+      const saved = JSON.parse(fsR.readFileSync(resumeFile, 'utf8'));
+      const installed = JSON.parse(fsR.readFileSync(pathR.join(pathR.dirname(process.execPath), 'ALLDE-RELEASE.json'), 'utf8'));
+      const age = Date.now() - saved.savedAt;
+      if (saved.scope === updateScope() && installed.updateHandoffId === saved.id && saved.id && saved.version === 2 &&
+          installed.sourceCommit === saved.sourceCommit && installed.packageId === saved.packageId && age >= 0 && age < 600000 && vscode22.workspace.isTrusted) {
+        // Unlink before dispatch: two activating windows must never both claim a turn.
+        fsR.unlinkSync(resumeFile);
+        diskResume = saved;
+      } else {
+        output2.appendLine('[extension] update handoff expired or did not match; automatic continuation skipped');
+        if (age >= 600000) fsR.rmSync(resumeFile, { force: true });
+      }
     }
-  } catch {}
-  const resumeBridge = diskResume?.bridge || context.globalState.get("allde.bridge.resumeAfterUpdate");
-  let resumeBridgePromise = Promise.resolve();
-  if (resumeBridge && resumeBridge.wasRunning === true) {
-    void context.globalState.update("allde.bridge.resumeAfterUpdate", void 0);
-    if (Date.now() - Number(resumeBridge.savedAt || 0) < 10 * 60 * 1e3) {
-      output2.appendLine("[extension] auto-reconnecting Bridge MCP after source update");
-      resumeBridgePromise = bridgeReady.then(async () => {
-        const waits = [800, 2000, 3500, 5000, 7000];
-        for (let i = 0; i < waits.length; i++) {
-          await new Promise((r) => setTimeout(r, waits[i]));
-          try {
-            const cur = bridge.getStatus();
-            if (cur && (cur.state === "running" || cur.state === "starting" || cur.state === "reconnecting")) return true;
-            // 更新重启后强制刷新免安装版 tailscaled，避免沿用旧僵死 DERP/Funnel 会话导致公网超时
-            if (i === 0) bridge.tailscaleForceRevive = true;
-            const st = await bridge.start();
-            if (st && st.state === "running") {
-              output2.appendLine(`[extension] Bridge MCP reconnected after update: ${st?.publicUrl || st?.localUrl || st?.state || "ok"}`);
-              return true;
-            }
-            output2.appendLine(`[extension] Bridge MCP auto-reconnect attempt ${i + 1}/${waits.length} state=${st?.state || "unknown"} err=${st?.lastError || ""}`);
-          } catch (error2) {
-            output2.appendLine(`[extension] Bridge MCP auto-reconnect attempt ${i + 1}/${waits.length} failed: ${error2 instanceof Error ? error2.message : String(error2)}`);
-          }
-        }
-        output2.appendLine("[extension] Bridge MCP auto-reconnect exhausted retries");
-        return false;
-      });
+    // A first upgrade from v1 can preserve the Bridge intent. The v1 Chat list
+    // has no request identity or verified post-tool boundary, so never replay it.
+    const legacyFile = pathR.join(context.globalStorageUri.fsPath, 'resume-after-update.json');
+    if (fsR.existsSync(legacyFile)) {
+      const legacy = JSON.parse(fsR.readFileSync(legacyFile, 'utf8'));
+      fsR.unlinkSync(legacyFile);
+      const age = Date.now() - legacy.savedAt;
+      if (!diskResume && age >= 0 && age < 600000 && vscode22.workspace.isTrusted) {
+        diskResume = { bridge: legacy.bridge };
+        if (legacy.chat?.turns?.length) void vscode22.window.showWarningMessage('旧版更新时有未完成的对话，无法核验执行边界，未自动重放。请核对最后操作后在原会话继续。');
+      }
     }
+  } catch (err) { output2.appendLine('[extension] update handoff not claimed: ' + (err?.code || 'invalid')); }
+  for (const key of ['allde.bridge.resumeAfterUpdate', 'allde.chat.resumeAfterUpdate']) {
+    if (context.globalState.get(key)) void context.globalState.update(key, void 0);
   }
-  const resumeChat = (diskResume?.chat && Array.isArray(diskResume.chat.turns) && diskResume.chat.turns.length ? diskResume.chat : null) || context.globalState.get("allde.chat.resumeAfterUpdate");
+  // onStartupFinished activates this host even if no Chat widget is rendered.
+  // A verified update has priority over ordinary startup preferences, including
+  // an explicit stopped state. Do not persist endpoints, tokens or sessions.
+  const resumeBridge = diskResume?.bridge;
+  const generation = bridge.lifecycleGeneration;
+  const canStart = () => !globalThis.__ocUpdatingShutdown && !manualIntent && !stopping() && !bridge.ocPrimaryOff &&
+    bridge.lifecycleGeneration === generation && vscode22.workspace.isTrusted &&
+    (diskResume ? resumeBridge?.wasRunning === true : persistentBridge());
+  const resumeBridgePromise = bridgeReady.then(async () => {
+    if (!canStart()) return false;
+    if (resumeBridge?.provider && resumeBridge.provider !== bridge.readTunnelProvider()) {
+      void vscode22.window.showWarningMessage('MCP 配置的出口已变化，未自动启动。请检查配置后手动连接。');
+      return false;
+    }
+    const backoff = resumeBridge ? [0, 1500, 3000, 5000, 7000] : [0];
+    for (const delay of backoff) {
+      if (delay) await updateDelay(delay);
+      if (!canStart()) return false;
+      try {
+        if (bridge.state !== 'reconnecting') await bridge.start();
+        if (!canStart()) return false;
+        if (bridge.state !== 'running' || !bridge.mcpTransport.isListening()) continue;
+        await bridge.verifyLocalHealth();
+        if (!canStart() || bridge.state !== 'running') return false;
+        output2.appendLine('[extension] background MCP local listener verified');
+        if (resumeBridge?.wasRunning) vscode22.window.setStatusBarMessage('$(check) 更新后 MCP 本机服务已就绪', 8000);
+        return true;
+      } catch {
+        if (!canStart()) return false;
+        output2.appendLine('[extension] MCP background startup or local health check failed');
+      }
+    }
+    if (canStart()) void vscode22.window.showWarningMessage('MCP 后台启动未通过本机健康检查，请在 Bridge 中查看连接状态。');
+    return false;
+  }).catch(() => { output2.appendLine('[extension] Bridge initialization unavailable'); return false; });
+  const resumeChat = diskResume?.chat;
   if (resumeChat && Array.isArray(resumeChat.turns) && resumeChat.turns.length) {
-    void context.globalState.update("allde.chat.resumeAfterUpdate", void 0);
     if (Date.now() - Number(resumeChat.savedAt || 0) < 10 * 60 * 1e3) {
       output2.appendLine(`[extension] auto-resuming ${resumeChat.turns.length} active chat turn(s) after source update`);
       void (async () => {
@@ -1425,56 +1530,49 @@ async function activate(context) {
           await new Promise((r) => setTimeout(r, 400));
         }
         await new Promise((r) => setTimeout(r, 600));
-        if (!(globalThis.__ocPendingUpdateCheckpoints instanceof Map)) globalThis.__ocPendingUpdateCheckpoints = /* @__PURE__ */ new Map();
-        if (!(globalThis.__ocPendingUpdateDutyTasks instanceof Map)) globalThis.__ocPendingUpdateDutyTasks = /* @__PURE__ */ new Map();
+        const pending = globalThis.__ocPendingUpdateCheckpoints;
         const seen = new Set();
         for (const turn of resumeChat.turns) {
           const sr = typeof turn?.sessionResource === "string" ? turn.sessionResource.trim() : "";
           if (!sr || seen.has(sr)) continue;
           seen.add(sr);
-          if (turn.checkpointId && turn.hasCheckpoint) {
-            globalThis.__ocPendingUpdateCheckpoints.set(sr, String(turn.checkpointId));
+          if (!pending || !await globalThis.__ocChatUpdateBridge?.verify(turn)) {
+            void vscode22.window.showWarningMessage('检查点未通过读回校验，未重新执行原请求。');
+            continue;
           }
-          if (turn.dutyTaskId) {
-            const dutyEntry = { taskId: String(turn.dutyTaskId), dutyName: String(turn.dutyName || ""), createdAt: Date.now() };
-            globalThis.__ocPendingUpdateDutyTasks.set(sr, dutyEntry);
-            setTimeout(() => {
-              try {
-                const cur = globalThis.__ocPendingUpdateDutyTasks?.get(sr);
-                if (cur === dutyEntry) globalThis.__ocPendingUpdateDutyTasks.delete(sr);
-              } catch {}
-            }, 25000).unref?.();
-          }
-          const modelArg = (turn.vendor || turn.providerModelId || turn.modelId)
-            ? { vendor: String(turn.vendor || ""), id: String(turn.providerModelId || turn.modelId || "") }
-            : void 0;
-          let ok = false;
-          for (let attempt = 0; attempt < 6; attempt++) {
-            try {
-              const res = await vscode22.commands.executeCommand("allde.chat.resumeAfterUpdate", {
-                sessionResource: sr,
-                seamless: true,
-                model: modelArg
+          const key = JSON.stringify([sr, turn.requestId]);
+          const ticket = { ...turn, expires: Date.now() + 60000 };
+          pending.set(key, ticket);
+          let dispatched = false;
+          try {
+            for (let attempt = 0; attempt < 6 && !ticket.claimed; attempt++) {
+              if (!vscode22.workspace.isTrusted || diskResume.scope !== updateScope() || globalThis.__ocUpdatingShutdown) break;
+              const res = await vscode22.commands.executeCommand('allde.chat.resumeAfterUpdate', {
+                sessionResource: sr, requestId: turn.requestId, checkpointId: turn.checkpointId, seamless: true,
+                model: { vendor: turn.vendor, id: turn.providerModelId || turn.modelId }
               });
-              if (res && res.ok) {
-                output2.appendLine(`[extension] seamlessly resumed chat session after update: ${sr} (seamless=${Boolean(res.seamless)} duty=${turn.dutyTaskId || "none"})`);
-                ok = true;
+              if (res?.dispatched || ticket.claimed) {
+                dispatched = true;
+                output2.appendLine('[extension] checkpoint dispatched; waiting for agent host acknowledgement');
                 break;
               }
-              output2.appendLine(`[extension] chat resume attempt ${attempt + 1} for ${sr}: ${res?.reason || "not_ok"}`);
-            } catch (err4) {
-              output2.appendLine(`[extension] chat resume attempt ${attempt + 1} error: ${err4 instanceof Error ? err4.message : String(err4)}`);
+              if (!['session_not_found', 'original_model_not_ready'].includes(res?.reason)) break;
+              await updateDelay(1500);
             }
-            await new Promise((r) => setTimeout(r, 1500));
+          } catch (err) {
+            // An RPC error after dispatch is ambiguous. No second send.
+            output2.appendLine('[extension] checkpoint dispatch unconfirmed; not retrying');
           }
-          if (!ok && turn.checkpointId) {
-            globalThis.__ocPendingUpdateCheckpoints.delete(sr);
-          }
-          if (!ok && turn.dutyTaskId) {
-            globalThis.__ocPendingUpdateDutyTasks.delete(sr);
+          if (!dispatched && !ticket.claimed) {
+            ticket.expires = 0;
+            void vscode22.window.showWarningMessage('更新后未能确认原会话或模型，未重复发送。请在原会话核对进度。');
+          } else {
+            setTimeout(() => {
+              if (!ticket.accepted && !ticket.finished) void vscode22.window.showWarningMessage('尚未收到断点载入回执，请查看原对话。不会自动重复发送。');
+            }, 60000).unref?.();
           }
         }
-      })();
+      })().catch(err => output2.appendLine('[extension] checkpoint restoration stopped: ' + err.message));
     }
   }
   if (process.env.ALLDE_TERMINAL_SMOKE === "1") {

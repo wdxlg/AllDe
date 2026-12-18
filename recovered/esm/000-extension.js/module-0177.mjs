@@ -3759,7 +3759,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     const loadedCheckpoint = historyCheckpointId ? await checkpointStore.load(historyCheckpointId, effectiveModel, workspaceRoot3) : void 0;
     // checkpoint-fallback-20261218: 自动更新恢复（ticket）仍严格校验，失效就停下，绝不自动重放原请求；
     // 用户手动发「继续」而检查点已失效（已删除 / 过期 / 模型或目录不符）时不再拦截，按普通消息带完整历史处理，不重放、不从头执行旧任务。
-    if (historyCheckpointId && ticket && (!loadedCheckpoint || ticket.createdAt !== loadedCheckpoint.checkpoint.createdAt || ticket.nextStep !== loadedCheckpoint.checkpoint.nextStep)) {
+    if (ticket && (!loadedCheckpoint || ticket.createdAt !== loadedCheckpoint.checkpoint.createdAt || ticket.nextStep !== loadedCheckpoint.checkpoint.nextStep)) {
       return { errorDetails: { message: '检查点缺失、过期或与当前环境不符，未从头执行。请核对文件和命令结果后再决定是否重新开始。' } };
     }
     if (historyCheckpointId && !loadedCheckpoint) {
@@ -4650,7 +4650,10 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
         if (item.type === 'checkpoint_loaded' && resumedCheckpoint && item.step === resumedCheckpoint.checkpoint.nextStep && !item.data?.subagent) {
           checkpointAccepted = true;
           output2.appendLine(`[native-chat] checkpoint loaded by agent host step=${item.step}`);
-          if (ticket) stream.progress(`更新后已载入检查点，从第 ${item.step} 步继续。`);
+          if (ticket) {
+            ticket.accepted = true;
+            stream.progress(`更新后已载入检查点，从第 ${item.step} 步继续。`);
+          }
           return;
         }
         if (updateYield && item.type === 'yield' && item.data?.checkpointBoundary && !item.data?.subagent) boundaryStep = item.step;
@@ -5142,19 +5145,29 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
   const handler = async (request, chatContext, stream, token) => {
     if (globalThis.__ocUpdatingShutdown) return { errorDetails: { message: '正在切换版本，请在重启后发送。' } };
     const sr = ocSessionResourceString(request?.sessionResource);
-    const ticket = globalThis.__ocPendingUpdateCheckpoints.get(sr);
+    const key = JSON.stringify([sr, request?.id]);
+    const ticket = globalThis.__ocPendingUpdateCheckpoints.get(key);
     if (ticket) {
-      if (ticket.requestId !== request.id || !vscode19.workspace.isTrusted) return { errorDetails: { message: '原对话已变化或工作区不受信任，未自动执行。' } };
-      globalThis.__ocPendingUpdateCheckpoints.delete(sr);
+      if (ticket.claimed || ticket.expires <= Date.now() || !vscode19.workspace.isTrusted || request.command || /^\s*\//.test(request.prompt || '') || request.model?.vendor === ANTIGRAVITY_VENDOR) {
+        return { errorDetails: { message: '恢复凭据已使用、已过期或会话发生变化，已停止自动执行。' } };
+      }
+      ticket.claimed = true;
     }
     updateStops.delete(sr);
     handlers++;
     try { return await handleTurn(request, chatContext, stream, token, ticket); }
-    finally { handlers--; }
+    finally {
+      handlers--;
+      if (ticket) {
+        ticket.finished = true;
+        if (ticket.accepted) globalThis.__ocPendingUpdateCheckpoints.delete(key);
+      }
+    }
   };
   const handleTurn = async (request, chatContext, stream, token, ticket) => {
     const parallelScope = { updateTicket: ticket };
     const child = runtime.agentChats?.forResource(ocSessionResourceString(request?.sessionResource));
+    if (ticket && child) return { errorDetails: { message: '无法将主对话检查点交给子代理。' } };
     if (child && (child.runId || child.team)) {
       return runtime.agentChats.replyLive(child, request, stream, token);
     }
@@ -5162,7 +5175,7 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
       // AllDe: 自定义指令 /名字 参数、/run、/commands、/tools
       try {
         const ocRoot = await resolveConversationWorkspace(request?.sessionResource) ?? (globalThis.__ocActiveFolder?.() ?? vscode19.workspace.workspaceFolders?.[0])?.uri.fsPath;
-        const applied = await applyOcCustomCommand(request, stream, ocRoot);
+        const applied = ticket ? { request } : await applyOcCustomCommand(request, stream, ocRoot);
         if (applied.done) return applied.done;
         request = applied.request;
       } catch (error2) {

@@ -1825,6 +1825,12 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     const ocProfileTools = new Map(subagentProfilesOf(input2, "tool").filter((p) => availableTools.some((tool) => tool.name === p.name && tool.ocProfileTool === true)).map((p) => [p.name, p]));
     if (ocProfileTools.size) Object.defineProperty(input2, "__ocProfileTools", { value: ocProfileTools, configurable: true, enumerable: false, writable: true });
     const restoredCheckpoint = usableCheckpoint(input2.checkpoint, input2, availableToolNames);
+    // Only this side knows the final catalog, including host-injected tools.
+    // A rejected continuation is never permission to repeat the original request.
+    if (input2.checkpoint && !restoredCheckpoint) {
+      const missing = input2.checkpoint.toolNames?.filter(name => !availableToolNames.has(name)) || [];
+      throw new Error(`无法恢复检查点：${missing.length ? `当前缺少 ${missing.length} 个所需工具` : '模型、目录或检查点内容不匹配'}。已停止，未从头执行。`);
+    }
     const toolDefinitionTokens = advertisedTools.length ? estimatedTokens(advertisedTools.map((tool) => [tool.name, tool.description ?? "", tool.inputSchema ?? {}])) + 4 : 0;
     const contextCompactor = createContextCompactor({ input2, fetchImpl, emitTrace, availableToolNames, toolDefinitionTokens, codex, anthropic, deepSeek, deepSeekThinking, tools, anthropicTools, codexTools, anthropicMaxOutputTokens, genericReasoningEffort, responsesReasoningEffort, codexServiceTier, maxOutputTokens, calibrated, usableContextWindow, keepRecentContextTokens, get messages() { return messages; }, get endpoint() { return endpoint; }, get responses() { return responses; }, get managedContextWindow() { return managedContextWindow; }, get promptCacheKey() { return promptCacheKey; } }, { requestModelStream, requestChatCompletion, contextHistoryHash, summarizeEvictedHistory, streamUsageUnsupportedRoutes, isStreamUsageOptionRejected, promptCacheKeyUnsupportedRoutes, isPromptCacheKeyRejected, writeHistoryTranscript: ocWriteHistoryTranscript, changedFilesNote: () => ocMeowChangedFilesNote(input2, messages) }); /*meow:cfnote*/
     const cs = contextCompactor.state;
@@ -1835,6 +1841,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     if (restoredCheckpoint) {
       messages = cloneMessages(restoredCheckpoint.messages);
       firstStep = restoredCheckpoint.nextStep;
+      emitTrace({ type: "checkpoint_loaded", step: firstStep, data: { messages: messages.length } });
     } else {
       messages = [];
       buildFreshTurnMessages(messages, { input2, cs, contextSettings, deepSeek, deepSeekThinking, anthropic, contextWindow, maxOutputTokens, tools, toolDefinitionTokens, availableToolNames, editingInstructions, toolInstructions, calibrated, usableContextWindow, historyBudgetTokens, applyContextCheckpoint }, { ALLDE_CHAT_BEHAVIOR_CONTRACT, userMessageContent, selectHistoryWithinTokenBudget, MAX_GENERIC_HISTORY_ITEMS, contextHistoryHash, summarizeEvictedHistory });
@@ -2058,7 +2065,10 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       // 已执行的工具调用都留在本轮记录里，下一轮能看到。
       // dsh-subagents: 还有子代理在运行时不交还（交还会结束本次运行、丢下它们），插话在本次回复结束后处理
       if (step > firstStep && input2.shouldYield?.() && !(ocSubNode && ocSubagentRunningDescendants(ocSubNode))) {
-        emitTrace({ type: "yield", step, data: { reason: "steering" } });
+        // The last pre-request snapshot predates the completed batch. Hand off
+        // its results and the NEXT step before reporting a safe boundary.
+        input2.onCheckpoint?.(ocCheckpoint(step));
+        emitTrace({ type: "yield", step, data: { reason: "steering", checkpointBoundary: true } });
         return { ...steeringYieldResult({ trace, toolNames, contextCheckpointResult }), ...ocTurnReplayResult(input2, messages, cs) };
       }
       // dsh-subagents: 上一步之后收到的 agent 消息与子代理完成通知，在这一步的模型请求前送达

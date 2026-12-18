@@ -10,6 +10,7 @@ import { IKeybindingService } from "./module-0352.mjs";
 import { IChatService } from "./module-0972.mjs";
 import { ChatViewPaneTarget, IChatWidgetService } from "./module-0981.mjs";
 import { IHostService } from "./module-1117.mjs";
+import { INativeHostService } from "./module-2591.mjs";
 import { INotificationService } from "./module-0336.mjs";
 import { URI } from "./module-0032.mjs";
 import { revive } from "./module-0265.mjs";
@@ -707,16 +708,19 @@ CommandsRegistry.registerCommand("allde.chat.floatBall", async (accessor, args) 
   return { ok: true, sessionResource: (result?.newSessionResource || resource).toString(), images: n, files: files.length, contexts: attachedContext.length - n - files.length, contextFailed: ctxFailed };
 });
 
-// 查询当前所有正在生成的对话会话，用于源码更新前兜底采集
-CommandsRegistry.registerCommand("allde.chat.activeSessions", (accessor) => {
+// A process-wide quit would also close other windows whose extension hosts we
+// cannot drain. Do not infer their state from this window's chat models.
+CommandsRegistry.registerCommand("allde.chat.updateWindowCount", accessor => accessor.get(INativeHostService).getWindowCount());
+CommandsRegistry.registerCommand("allde.chat.activeSessions", (accessor, options) => {
   const chatService = accessor.get(IChatService);
   const out = [];
   for (const model of chatService.chatModels?.get?.() ?? []) {
     if (!model?.sessionResource) continue;
-    if (!model.requestInProgress?.get?.() && !model.hasActiveRequest?.get?.()) continue;
+    if (!model.requestInProgress?.get?.() && !model.hasActiveRequest?.get?.() && !(options?.includeQueued && model.getPendingRequests?.()?.length)) continue;
     const lastReq = model.getRequests?.()?.at?.(-1);
     out.push({
       sessionResource: model.sessionResource.toString(),
+      requestId: lastReq?.id,
       modelId: String(lastReq?.modelId || model.inputModel?.state?.get?.()?.selectedModel?.identifier || "")
     });
   }
@@ -748,14 +752,20 @@ CommandsRegistry.registerCommand("allde.chat.resumeAfterUpdate", async (accessor
     }
   }
   if (!existing) return { ok: false, reason: "session_not_found" };
-  if (existing.requestInProgress?.get?.() || existing.hasActiveRequest?.get?.()) {
+  const busy = () => existing.requestInProgress?.get?.() || existing.hasActiveRequest?.get?.() || (seamless && existing.getPendingRequests?.()?.length);
+  if (busy()) {
     return { ok: true, alreadyRunning: true, sessionResource: existing.sessionResource.toString() };
   }
   try {
     await widgetService.openSession(existing.sessionResource, ChatViewPaneTarget);
   } catch {}
+  // Opening the widget yields to the UI. Do not displace a newly queued user turn.
+  if (seamless && busy()) return { ok: false, reason: 'session_busy', terminal: true };
   const target = ocRemoteChatTarget(chatService, widgetService, lms, existing.sessionResource);
   const lastReq = existing.getRequests?.()?.at?.(-1);
+  if (seamless && (!a.requestId || !a.checkpointId || lastReq?.id !== a.requestId || lastReq?.response?.result?.metadata?.alldeUpdateCheckpoint !== a.checkpointId)) {
+    return { ok: false, reason: 'request_or_checkpoint_changed', terminal: true };
+  }
   const opts = {};
   let modelId = "";
   const reqModelId = typeof lastReq?.modelId === "string" ? lastReq.modelId.trim() : "";
@@ -776,29 +786,25 @@ CommandsRegistry.registerCommand("allde.chat.resumeAfterUpdate", async (accessor
       }
     }
   }
+  if (seamless && !modelId) return { ok: false, reason: 'original_model_not_ready' };
   modelId ||= target?.picked?.() || "";
   if (modelId) {
     opts.userSelectedModelId = modelId;
     if (target) opts.userSelectedModelConfiguration = target.read(modelId);
   }
   Object.assign(opts, target?.widgetFor?.()?.getModeRequestOptions?.() || {});
-  if (seamless && lastReq && typeof chatService.resendRequest === "function") {
+  if (seamless && (!lastReq || typeof chatService.resendRequest !== 'function')) return { ok: false, reason: 'resume_unavailable', terminal: true };
+  if (seamless) {
     // 无缝续接：复用原用户消息与原回复气泡（preserveResponseContent=true 保留重启前已输出内容，不插入新用户消息）
     opts.preserveResponseContent = true;
     const resendPromise = chatService.resendRequest(lastReq, opts, true);
-    const early = await Promise.race([
-      resendPromise.then(() => ({ done: true }), (err) => ({ err })),
-      new Promise((r) => setTimeout(() => r({ started: true }), 180))
-    ]);
-    if (early?.err) {
-      return { ok: false, reason: early.err instanceof Error ? early.err.message : String(early.err) };
-    }
-    void resendPromise.catch(() => {});
+    // Dispatch is not proof of restoration. Only the agent host can acknowledge that.
+    void resendPromise.catch(() => console.warn('[AllDe] checkpoint dispatch failed; not replaying the request'));
     try {
       const activeWidget = widgetService.getWidgetBySessionResource?.(existing.sessionResource);
       activeWidget?.onDidChangeItems?.();
     } catch {}
-    return { ok: true, seamless: true, sessionResource: existing.sessionResource.toString() };
+    return { ok: true, dispatched: true, sessionResource: existing.sessionResource.toString() };
   }
   if (!text) return { ok: false, reason: "no_last_request" };
   const result = await chatService.sendRequest(existing.sessionResource, text, opts);

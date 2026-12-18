@@ -3,9 +3,8 @@
 /**
  * apply-live-update.cjs — AllDe 源码 allde 目录独立脱钩更新器（无外部依赖，可复制到 %TEMP% 独立运行）
  * 源目录固定为 <源码>\allde；绝不依赖或生成 .allde-packages / .pending-update.json / .update-stage / .update-backup。
- * 流程：等待当前 AllDe 优雅退出（保护对话与状态落盘）→ 清理残留锁文件子进程 →
- *       SHA-256 校验暂存 → 原子替换（失败自动回滚，绝不动用户数据/对话/配置）→
- *       恢复关闭确认设置 → 自动重开 AllDe.exe（扩展启动后自动重连 MCP）。
+ * v2 在旧宿主继续服务时完成暂存，收到切换许可且确认旧进程退出后才替换。
+ * 不强制关闭窗口或终止进程；旧调用方仍可使用原有参数。
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -30,6 +29,34 @@ const relaunch = !hasFlag('--no-relaunch');
 const skipProcessWait = hasFlag('--skip-process-wait');
 const restoreConfirmB64 = getArg('--restore-confirm-close', '');
 const settingsPathArg = getArg('--settings-path', '');
+const coordinated = hasFlag('--coordinated-update-v2');
+const expectedDigest = getArg('--coordinated-update-v2');
+const marker = name => path.join(__dirname, name);
+const digestOf = receipt => crypto.createHash('sha256').update(JSON.stringify(receipt)).digest('hex');
+let offline = false;
+let handoffId;
+let claimed = false;
+let rollbackIncomplete = false;
+
+function checkCancelled() {
+  if (coordinated && fs.existsSync(marker('cancel'))) throw new Error('更新已取消');
+}
+
+function authorizeSwitch() {
+  checkCancelled();
+  fs.writeFileSync(marker('ready.tmp'), expectedDigest, { flag: 'wx' });
+  fs.renameSync(marker('ready.tmp'), marker('ready'));
+  const until = Date.now() + 11 * 60_000;
+  while (!fs.existsSync(marker('go'))) {
+    checkCancelled();
+    if (Date.now() >= until) throw new Error('未收到旧宿主安全切换许可');
+    sleepSync(200);
+  }
+  checkCancelled();
+  const permit = JSON.parse(fs.readFileSync(marker('go'), 'utf8'));
+  if (permit.digest !== expectedDigest || !/^[0-9a-f-]{36}$/.test(permit.id)) throw new Error('交接标记不匹配');
+  handoffId = permit.id;
+}
 
 function log(msg) {
   const line = `[${new Date().toISOString()}] [pid=${process.pid}] ${msg}\n`;
@@ -94,11 +121,8 @@ function renameWithRetry(from, to, retries = 10) {
         sleepSync(220);
         continue;
       }
-      if (e && e.code === 'EXDEV') {
-        fs.copyFileSync(from, to);
-        fs.unlinkSync(from);
-        return;
-      }
+      // Both sides of a swap must be on the installation volume. Never
+      // substitute a non-atomic copy/unlink when a mount point intervenes.
       throw e;
     }
   }
@@ -149,12 +173,10 @@ function queryTargetProcesses() {
   if (process.platform !== 'win32') return [];
   const prefix = path.resolve(targetDir).replace(/[\\/]+$/, '') + '\\';
   const ps = [
-    "$ErrorActionPreference='SilentlyContinue'",
+    "$ErrorActionPreference='Stop'",
     "$prefix=[IO.Path]::GetFullPath($env:OC_UPD_TARGET).TrimEnd('\\')+'\\'",
-    "$guiSet=@{}; Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { $guiSet[$_.Id]=$true }",
-    `$procs=@(Get-CimInstance Win32_Process -Property ProcessId,Name,ExecutablePath,CommandLine | Where-Object { $_.ProcessId -ne $PID -and $_.ProcessId -ne ${process.pid} -and (($_.ExecutablePath -and $_.ExecutablePath.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)) -or ($_.CommandLine -and $_.CommandLine.Replace('/','\\').IndexOf($prefix,[StringComparison]::OrdinalIgnoreCase) -ge 0)) })`,
-    "$out=@($procs | ForEach-Object { [pscustomobject]@{ Id=$_.ProcessId; Name=$_.Name; HasWindow=[bool]$guiSet[$_.ProcessId] } })",
-    "if($out.Count -eq 0){'[]'}else{$out | ConvertTo-Json -Compress}"
+    `$procs=@(Get-CimInstance Win32_Process -Property ProcessId,ExecutablePath | Where-Object { $_.ProcessId -ne $PID -and $_.ProcessId -ne ${process.pid} -and $_.ExecutablePath -and $_.ExecutablePath.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase) })`,
+    "[string]$procs.Count"
   ].join('; ');
   try {
     const raw = cp.execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], {
@@ -163,77 +185,30 @@ function queryTargetProcesses() {
       windowsHide: true,
       timeout: 12000
     }).trim();
-    if (!raw || raw === '[]') return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [parsed];
+    if (!/^\d+$/.test(raw)) throw new Error('无法确认应用退出状态');
+    return Number(raw);
   } catch (e) {
     log('queryTargetProcesses error: ' + (e.message || e));
-    return [];
-  }
-}
-
-function requestGracefulGuiClose() {
-  if (process.platform !== 'win32') return;
-  const prefix = path.resolve(targetDir).replace(/[\\/]+$/, '') + '\\';
-  const ps = [
-    "$ErrorActionPreference='SilentlyContinue'",
-    "$prefix=[IO.Path]::GetFullPath($env:OC_UPD_TARGET).TrimEnd('\\')+'\\'",
-    "Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Path -and $_.Path.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { [void]$_.CloseMainWindow() }"
-  ].join('; ');
-  try {
-    cp.execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], {
-      env: { ...process.env, OC_UPD_TARGET: prefix },
-      stdio: 'ignore',
-      windowsHide: true,
-      timeout: 8000
-    });
-  } catch {}
-}
-
-function killRemainingTargetProcesses(pids) {
-  if (process.platform !== 'win32' || !pids.length) return;
-  for (const pid of pids) {
-    if (!pid || pid === process.pid) continue;
-    try {
-      cp.execFileSync('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 6000 });
-    } catch {}
+    throw e;
   }
 }
 
 function waitForTargetOffline() {
-  if (skipProcessWait || process.platform !== 'win32') return;
-  sleepSync(600);
-  const start = Date.now();
-  const guiDeadline = start + 45000;
-  let nudged = false;
-  while (Date.now() < guiDeadline) {
-    const procs = queryTargetProcesses();
-    if (!procs.length) return;
-    const guis = procs.filter((p) => p && p.HasWindow);
-    if (!guis.length) break;
-    if (!nudged && Date.now() - start > 2500) {
-      nudged = true;
-      log('GUI still open after 2.5s; sending graceful CloseMainWindow');
-      requestGracefulGuiClose();
+  if (skipProcessWait || process.platform !== 'win32') {
+    if (coordinated) throw new Error('安全更新必须检查 Windows 进程状态');
+    return;
+  }
+  const until = Date.now() + 60_000;
+  while (Date.now() < until) {
+    checkCancelled();
+    if (queryTargetProcesses() === 0) {
+      checkCancelled();
+      offline = true;
+      return;
     }
-    sleepSync(400);
+    sleepSync(650);
   }
-  // 窗口隐藏后给 Electron 主进程最多 4.5 秒把 state.vscdb 和对话 .jsonl 优雅写完，避免过早 /F 强杀
-  const flushDeadline = Date.now() + 4500;
-  while (Date.now() < flushDeadline) {
-    const procs = queryTargetProcesses();
-    if (!procs.length) return;
-    if (!procs.some((p) => /^AllDe\.exe$/i.test(String(p?.Name || '')))) break;
-    sleepSync(350);
-  }
-  const cleanupDeadline = Date.now() + 12000;
-  while (Date.now() < cleanupDeadline) {
-    const procs = queryTargetProcesses();
-    if (!procs.length) return;
-    log('Stopping ' + procs.length + ' lingering process(es) locking target: ' + procs.map((p) => `${p.Name}(${p.Id})`).join(', '));
-    killRemainingTargetProcesses(procs.map((p) => Number(p.Id)).filter(Boolean));
-    sleepSync(450);
-  }
+  throw new Error('原程序仍在运行，取消切换，不强制关闭任何进程');
 }
 
 function relaunchAllDe() {
@@ -269,6 +244,13 @@ function relaunchAllDe() {
 
 function main() {
   log(`START source=${sourceDir} target=${targetDir}`);
+  if (coordinated) {
+    if (!/^[a-f0-9]{64}$/.test(expectedDigest) || !/^allde-switch-[a-zA-Z0-9]+$/.test(path.basename(__dirname)) ||
+        normPath(path.dirname(__dirname)) !== normPath(os.tmpdir())) throw new Error('无效的安全更新参数');
+    // A timed-out launcher can still have spawned us. At most one worker may swap.
+    fs.writeFileSync(marker('owner'), String(process.pid), { flag: 'wx' });
+    claimed = true;
+  }
   if (!targetDir || normPath(targetDir) === normPath(path.parse(targetDir).root)) throw new Error('无效的目标目录');
   if (normPath(sourceDir) === normPath(targetDir)) {
     log('source equals target; nothing to copy');
@@ -281,6 +263,7 @@ function main() {
   noLinks(srcReceiptPath);
   if (!fs.existsSync(srcReceiptPath)) throw new Error('源码 allde 目录缺少 ALLDE-RELEASE.json：' + sourceDir);
   const srcReceipt = JSON.parse(fs.readFileSync(srcReceiptPath, 'utf8'));
+  if (coordinated && digestOf(srcReceipt) !== expectedDigest) throw new Error('源码包已变化，请重新确认更新');
   if (!Array.isArray(srcReceipt?.files) || !srcReceipt.files.length) throw new Error('源码 ALLDE-RELEASE.json 清单不完整');
 
   const dstReceiptPath = path.join(targetDir, RECEIPT_NAME);
@@ -293,7 +276,7 @@ function main() {
     if (k) priorMap.set(k, f);
   }
 
-  waitForTargetOffline();
+  if (!coordinated) waitForTargetOffline();
 
   const srcNames = new Set();
   const added = [];
@@ -301,6 +284,7 @@ function main() {
   const nextFiles = [];
 
   for (const entry of srcReceipt.files) {
+    checkCancelled();
     const rel = checkRel(String(entry.path || entry.rel || '').replaceAll('\\', '/'));
     srcNames.add(rel);
     const srcAbs = path.join(sourceDir, ...rel.split('/'));
@@ -352,18 +336,21 @@ function main() {
 
   log(`diff: added=${added.length} updated=${updated.length} removed=${removed.length} unchanged=${nextFiles.length}`);
 
-  const txDir = fs.mkdtempSync(path.join(os.tmpdir(), 'allde-liveupd-'));
+  // %TEMP% can be on C: while AllDe runs on E:. Keep staging and rollback
+  // next to the installation, not in it or on a different volume.
+  const txDir = fs.mkdtempSync(path.join(path.dirname(targetDir), '.allde-liveupd-'));
   const stageDir = path.join(txDir, 'stage');
   const backupDir = path.join(txDir, 'backup');
-  fs.mkdirSync(stageDir, { recursive: true });
-  fs.mkdirSync(backupDir, { recursive: true });
 
   const allWrite = [...added, ...updated];
   const swapped = [];
   let committed = false;
 
   try {
+    fs.mkdirSync(stageDir);
+    fs.mkdirSync(backupDir);
     for (const item of allWrite) {
+      checkCancelled();
       const stagedPath = path.join(stageDir, ...item.rel.split('/'));
       fs.mkdirSync(path.dirname(stagedPath), { recursive: true });
       fs.copyFileSync(item.srcAbs, stagedPath);
@@ -377,9 +364,23 @@ function main() {
     }
     nextFiles.sort((a, b) => a.path.localeCompare(b.path));
 
+    if (coordinated) {
+      // Preparation is read-only with respect to the running installation. Neither
+      // a timeout nor disappearance of the parent is authorization to proceed.
+      authorizeSwitch();
+      waitForTargetOffline();
+      noLinks(dstReceiptPath);
+      if (digestOf(JSON.parse(fs.readFileSync(dstReceiptPath, 'utf8'))) !== digestOf(dstReceipt)) throw new Error('运行目录已被另一更新更改');
+      for (const item of allWrite) {
+        noLinks(item.stagedPath);
+        if (sha256File(item.stagedPath) !== item.sha256) throw new Error('切换前校验失败：' + item.rel);
+      }
+    }
+    checkCancelled();
     const receiptStage = path.join(stageDir, RECEIPT_NAME);
     fs.writeFileSync(receiptStage, JSON.stringify({
       ...srcReceipt,
+      updateHandoffId: handoffId,
       updatedAt: new Date().toISOString(),
       files: nextFiles
     }, null, 2) + '\n', 'utf8');
@@ -390,6 +391,10 @@ function main() {
       { rel: RECEIPT_NAME, dstAbs: dstReceiptPath, stagedPath: receiptStage }
     ];
 
+    if (coordinated && queryTargetProcesses() !== 0) {
+      offline = false;
+      throw new Error('发现重新打开的窗口，未替换运行文件');
+    }
     for (const op of ops) {
       noLinks(op.dstAbs);
       fs.mkdirSync(path.dirname(op.dstAbs), { recursive: true });
@@ -412,13 +417,18 @@ function main() {
     log('ERROR applying update, rolling back: ' + (err && err.stack || err));
     if (!committed) {
       for (const rec of swapped.reverse()) {
-        try { if (rec.installed && fs.existsSync(rec.dstAbs)) fs.unlinkSync(rec.dstAbs); } catch {}
-        try { if (rec.backupPath && fs.existsSync(rec.backupPath)) renameWithRetry(rec.backupPath, rec.dstAbs); } catch {}
+        try {
+          if (rec.installed && fs.existsSync(rec.dstAbs)) fs.unlinkSync(rec.dstAbs);
+          if (rec.backupPath) renameWithRetry(rec.backupPath, rec.dstAbs);
+        } catch (restoreError) {
+          rollbackIncomplete = true;
+          log(`ROLLBACK FAILED: ${rec.dstAbs}: ${restoreError.message}; retained ${backupDir}`);
+        }
       }
     }
     throw err;
   } finally {
-    try { fs.rmSync(txDir, { recursive: true, force: true }); } catch {}
+    if (!rollbackIncomplete) try { fs.rmSync(txDir, { recursive: true, force: true }); } catch {}
     restoreConfirmBeforeClose();
   }
 }
@@ -428,7 +438,15 @@ try {
   relaunchAllDe();
 } catch (err) {
   log('FATAL: ' + (err && err.stack || err));
+  if (claimed) try { fs.writeFileSync(marker('failed'), '1', { flag: 'wx' }); } catch {}
   restoreConfirmBeforeClose();
-  relaunchAllDe();
-  process.exit(1);
+  if (offline && !rollbackIncomplete) relaunchAllDe();
+  process.exitCode = 1;
+} finally {
+  if (claimed && (offline || fs.existsSync(marker('cancel')))) {
+    for (const file of ['ready.tmp', 'ready', 'go.tmp', 'go', 'cancel', 'failed', 'owner', 'update.cjs']) {
+      try { fs.unlinkSync(marker(file)); } catch {}
+    }
+    try { fs.rmdirSync(__dirname); } catch {}
+  }
 }
