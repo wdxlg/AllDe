@@ -696,6 +696,7 @@ var RuntimeClient = class {
     const controller = new AbortController();
     this.networkFetchControllers.set(streamId, controller);
     let responseStarted = false;
+    let proxyHost;
     const send = (payload) => {
       if (!child.killed) child.stdin.write(`${JSON.stringify(payload)}
 `);
@@ -714,6 +715,16 @@ var RuntimeClient = class {
       const httpConfiguration = vscode20.workspace.getConfiguration("http");
       const configuredProxy = httpConfiguration.get("proxy")?.trim();
       const proxySupport = httpConfiguration.get("proxySupport");
+      // Preserve only the endpoint (never credentials) for identifying a refused
+      // proxy connection. The network policy below still decides the actual route.
+      if (configuredProxy && proxySupport !== 'off') {
+        try {
+          const proxy = new URL(configuredProxy);
+          if (['http:', 'https:', 'socks:', 'socks5:', 'socks5h:'].includes(proxy.protocol) && proxy.hostname) {
+            proxyHost = proxy.protocol + '//' + proxy.host;
+          }
+        } catch { /* keep the original transport's configuration error */ }
+      }
       const response = await fetchWithExtensionHostPolicyOnce(parsedUrl, {
         method,
         headers,
@@ -754,7 +765,18 @@ var RuntimeClient = class {
       if (responseStarted) {
         send({ jsonrpc: "2.0", method: "network/fetch/error", params: { streamId, message: message2 } });
       } else {
-        send({ jsonrpc: "2.0", id: request.id, error: { code: -32020, message: `Extension-host fetch failed: ${message2}` } });
+        // Error.cause is otherwise lost at the JSON-RPC boundary. Only relay
+        // actual socket refusals, not URLs found in a server's error message.
+        const refusals = [];
+        for (let e = error2, depth = 0; e && depth < 6; e = e.cause, depth++) {
+          for (const failure of [e, ...Array.isArray(e.errors) ? e.errors : []]) {
+            if (failure?.code === 'ECONNREFUSED' && failure.address && failure.port) {
+              refusals.push({ address: failure.address, port: failure.port });
+            }
+          }
+        }
+        const data = refusals.length ? { proxyHost, refusals } : undefined;
+        send({ jsonrpc: "2.0", id: request.id, error: { code: -32020, message: `Extension-host fetch failed: ${message2}`, data } });
       }
     } finally {
       this.networkFetchControllers.delete(streamId);

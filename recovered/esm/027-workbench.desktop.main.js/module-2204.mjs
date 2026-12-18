@@ -1797,13 +1797,46 @@ var ChatInputPart = class extends Disposable {
     this._updateInputContentContextKeys();
     this.renderAttachedContext();
   }
+  getResumableRequest() {
+    const widget = this._widget;
+    const model = widget?.viewModel?.model;
+    if (!model || widget._readOnly || widget.viewModel.editing || this._inputEditor?.inComposition === true ||
+        (this.pendingDelegationTarget && this.pendingDelegationTarget !== 'local') ||
+        !this._inputEditor?.getModel() || this._inputEditor.getModel().getValue().trim() ||
+        this._attachmentModel.attachments.length || model.isReadOnly?.get?.() ||
+        model.requestInProgress?.get?.() || model.hasActiveRequest?.get?.() || model.getPendingRequests?.()?.length) return;
+    const request = model.getRequests?.()?.at(-1);
+    const meta = request?.response?.result?.metadata;
+    if (request?.allDeBranchIntent || !request?.response?.isComplete || meta?.allde !== true ||
+        meta.manualCheckpointReady !== true || meta.agentCheckpointRecoverable !== true ||
+        !['model_timeout', 'retryable_error'].includes(meta.agentCheckpointReason) ||
+        typeof meta.agentCheckpointId !== 'string' || !meta.agentCheckpointId) return;
+    return request;
+  }
   _updateInputContentContextKeys() {
     const inputHasText = !!this._inputEditor?.getModel()?.getValue().trim();
     this.inputEditorHasText.set(inputHasText);
     const hasSendableContent = inputHasText || this._attachmentModel.attachments.some(isExplicitFileOrImageVariableEntry);
     // AllDe enter-send-fix: never disable plain Enter or Send button on model-picker state (matches Ctrl+Shift+Enter)
-    this.inputEditorHasSendableContent.set(hasSendableContent);
-    this.inputHasBranch.set(!inputHasText && !hasSendableContent && !this.hasNoAvailableModel() && !this.hasPendingProgrammaticModelSelection && this.isBranchEligible());
+    const resume = !hasSendableContent && !!this.getResumableRequest();
+    this.inputEditorHasSendableContent.set(hasSendableContent || resume);
+    this.inputHasBranch.set(!resume && !inputHasText && !hasSendableContent && !this.hasNoAvailableModel() && !this.hasPendingProgrammaticModelSelection && this.isBranchEligible());
+    const toolbar = this.executeToolbar?.getElement();
+    if (toolbar && resume) toolbar.setAttribute('title', '从中断处继续 (Enter)');
+    else if (toolbar?.getAttribute('title') === '从中断处继续 (Enter)') toolbar.removeAttribute('title');
+    const hint = '按 Enter 或点击发送，从中断处继续';
+    const editor = this._inputEditor;
+    if (editor && resume && !this._resumeHint) {
+      this._resumeHint = { model: this._widget.viewModel, previous: editor.getRawOptions().placeholder };
+      editor.updateOptions({ placeholder: hint });
+    } else if (editor && !resume && this._resumeHint) {
+      const saved = this._resumeHint;
+      this._resumeHint = undefined;
+      if (editor.getRawOptions().placeholder === hint) {
+        const vm = this._widget?.viewModel;
+        editor.updateOptions({ placeholder: vm === saved.model ? saved.previous : vm?.inputPlaceholder });
+      }
+    }
   }
   /**
    * AllDe multi-model: whether an empty send should re-answer the previous
@@ -2585,7 +2618,7 @@ var ChatInputPart = class extends Disposable {
           this._updateInputContentContextKeys();
           const hasTextNow = !!this._inputEditor?.getModel()?.getValue().trim();
           const hasAttachNow = this._attachmentModel.attachments.some(isExplicitFileOrImageVariableEntry);
-          if (hasTextNow || hasAttachNow || this.isBranchEligible()) {
+          if (hasTextNow || hasAttachNow || this.getResumableRequest() || this.isBranchEligible()) {
             e.stopPropagation();
             e.browserEvent?.stopPropagation?.();
             if (targetWidget.viewModel?.editing || (this.pendingDelegationTarget && this.pendingDelegationTarget !== "local")) {

@@ -12,6 +12,7 @@ import { agentToolResultContent } from "./module-0065.mjs";
 import { buildFreshTurnMessages, steeringYieldResult } from "./agent-turn.mjs";
 import { CONTEXT_EDIT_TOOL_NAME, createContextEditor } from "./agent-context-edit.mjs"; // ctxedit-20261210:import
 import { OC_TEXT_TOOL_PLACEHOLDER, ocTextToolCallResidue, ocStripTextToolCalls, ocRepeatLoopDetected } from "./agent-context.mjs";
+import { waitForModelDependency } from "./model-dependency-wait.mjs";
 import { createContextCompactor } from "./agent-compaction.mjs";
 import { promptToolsInstruction, toPromptToolMessages, buildAgentRequestHeaders, buildChatRequestBody, buildAnthropicRequestBody, buildResponsesRequestBody } from "./agent-request.mjs";
 import { MAX_UNAVAILABLE_TOOL_ATTEMPTS, patchTargetPaths, toolFailureText, createToolCallExecutor } from "./agent-tool-exec.mjs";
@@ -2607,8 +2608,11 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
             return { status: "completed", answer: ocRetryCarry + (error2.partialAnswer || ""), answerStreamed: Boolean(input2.onTrace), trace, toolNames, ...contextCheckpointResult(), ...ocTurnReplayResult(input2, messages, cs) };
           }
           // hark-auto-retry-20261206: 可恢复的错误（回复中途断开、网络错误、5xx/限流、等待超时）：消息历史不变，整步重新请求
-          if (ocAutoRetryUsed < ocAutoRetryMax && ocAutoRetryable(error2) && !input2.signal?.aborted && ocRetryBudget.used < OC_AUTO_RETRY_LIMIT) {
-            ocAutoRetryUsed += 1;
+          // Dependency outages suspend this step, even if the error budget is exhausted.
+          const recoveredDependency = !isDutyModel && ocAutoRetryable(error2) && await waitForModelDependency(input2, error2,
+            (reason, elapsedMs) => emitTrace({ type: "dependency_wait", step, data: { reason, elapsedMs } }), ocCardStopped);
+          input2.signal?.throwIfAborted();
+          if (recoveredDependency || (ocAutoRetryUsed < ocAutoRetryMax && ocAutoRetryable(error2) && !input2.signal?.aborted && ocRetryBudget.used < OC_AUTO_RETRY_LIMIT)) {
             // hark-retry-dedup-20261206: 断开前已经显示的文本留着；下次请求带上它，要求模型从断开处接着写
             ocCarryAttempt(ocShownThisAttempt, ocThinkThisAttempt, ocToolArgsThisAttempt); // retry-resume-20261208:carry
             ocSetRetryNote();
@@ -2617,6 +2621,11 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
               emitTrace({ type: "model_delta", step, data: { content: (ocRetryCarry.endsWith("\n") ? "" : "\n") + ocFence.marker + "\n" } });
               ocReopenFence = ocFence.marker + ocFence.info + "\n";
             }
+            if (recoveredDependency) {
+              step -= 1;
+              continue;
+            }
+            ocAutoRetryUsed += 1;
             const ocRetryDelay = ocAutoRetryDelayMs(ocAutoRetryUsed, error2);
             const ocRetryReason = ocAutoRetryReason(error2);
             console.error(`[agent-host] model step ${step} failed (${ocRetryReason}); auto retry ${ocAutoRetryUsed}/${ocAutoRetryMax} in ${ocRetryDelay} ms`);

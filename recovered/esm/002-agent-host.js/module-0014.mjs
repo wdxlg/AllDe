@@ -338,6 +338,7 @@ function parseAgentRunInput(params) {
   return {
     protocol: row.protocol === "chat-completions" || row.protocol === "codex-responses" || row.protocol === "openai-responses" || row.protocol === "auto" || row.protocol === "anthropic-messages" ? row.protocol : void 0,
     providerKey: typeof row.providerKey === "string" ? row.providerKey : void 0,
+    providerName: typeof row.providerName === 'string' ? row.providerName : void 0,
     dutyModel: row.dutyModel === true,
     baseUrl: String(row.baseUrl),
     model: String(row.model),
@@ -737,7 +738,12 @@ function handlePeerResponse(message) {
   const pending = peerPending.get(key);
   if (!pending) return false;
   if ("error" in message) {
-    pending.reject(new Error(`IDE broker ${message.error.code}: ${message.error.message}`));
+    const failure = new Error(`IDE broker ${message.error.code}: ${message.error.message}`);
+    if (message.error.code === -32020 && Array.isArray(message.error.data?.refusals)) {
+      failure.cause = { errors: message.error.data.refusals };
+      failure.proxyHost = message.error.data.proxyHost;
+    }
+    pending.reject(failure);
   } else {
     pending.resolve(message.result);
   }

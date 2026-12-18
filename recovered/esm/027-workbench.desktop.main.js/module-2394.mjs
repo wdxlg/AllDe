@@ -2226,6 +2226,11 @@ var ChatWidget = class extends Disposable {
     if (this._readOnly) {
       return void 0;
     }
+    if ((query === void 0 || query === '') && !options3?.allDeBranchIntent && !options3?.queue && !options3?.preserveInput && this.input.getResumableRequest?.()) {
+      const resource = this.viewModel.sessionResource.toString();
+      await this.input.commandService.executeCommand('allde.chat.resumeInterruptedInPlace', resource);
+      return;
+    }
     if (this.input.hasPendingProgrammaticModelSelection) {
       this.input._modelSelectionController?._clearPendingProgrammaticSelection?.();
     }

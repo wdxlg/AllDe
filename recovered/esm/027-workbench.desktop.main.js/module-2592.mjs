@@ -1039,6 +1039,45 @@ CommandsRegistry.registerCommand("allde.chat.activeSessions", (accessor, options
 });
 
 // 源码更新重启后，在原 sessionResource 上直接续跑被打断的对话（不新建副本、保持原对话上下文）
+// Only the extension which saved the interruption can arm a one-use checkpoint.
+const resumingInterruptions = new Set();
+CommandsRegistry.registerCommand('allde.chat.resumeInterruptedInPlace', async (accessor, resource) => {
+  if (!resource || resumingInterruptions.has(resource)) return;
+  const commands = accessor.get(ICommandService);
+  const chats = accessor.get(IChatService);
+  const widgets = accessor.get(IChatWidgetService);
+  const models = accessor.get(ILanguageModelsService);
+  const uri = URI.parse(resource);
+  const widget = widgets.getWidgetBySessionResource(uri);
+  const session = chats.getSession(uri);
+  const request = widget?.input?.getResumableRequest?.();
+  if (!request || !session || session.getRequests().at(-1) !== request) return;
+  const checkpointId = request.response.result.metadata.agentCheckpointId;
+  const modelId = request.modelId;
+  const args = { sessionResource: resource, requestId: request.id, checkpointId };
+  let lease;
+  resumingInterruptions.add(resource);
+  try {
+    if (!modelId || !models.lookupLanguageModel(modelId)) throw new Error('原模型暂不可用');
+    lease = await commands.executeCommand('allde.chat.prepareInterruptedResume', args);
+    if (!lease) throw new Error('原检查点失效或不可用');
+    if (chats.getSession(uri) !== session || widgets.getWidgetBySessionResource(uri) !== widget ||
+        widget.input.getResumableRequest() !== request || session.getRequests().at(-1) !== request ||
+        request.response.result?.metadata?.agentCheckpointId !== checkpointId) return;
+    const target = ocRemoteChatTarget(chats, widgets, models, uri);
+    // resendRequest waits for responseCompletePromise. Keep the guard across the
+    // entire handoff and relinquish any unclaimed ticket even on early failure.
+    await chats.resendRequest(request, { ...widget.getModeRequestOptions?.(),
+      userSelectedModelId: modelId, userSelectedModelConfiguration: target?.read(modelId),
+      preserveResponseContent: true }, true);
+    widget.onDidChangeItems?.();
+  } catch {
+    await commands.executeCommand('allde.chat.interruptedResumeUnavailable').catch(() => {});
+  } finally {
+    if (lease) await commands.executeCommand('allde.chat.releaseInterruptedResume', args, lease).catch(() => {});
+    resumingInterruptions.delete(resource);
+  }
+});
 CommandsRegistry.registerCommand("allde.chat.resumeAfterUpdate", async (accessor, args) => {
   const residentCommands = accessor.get(ICommandService);
   const a = args && typeof args === "object" ? args : {};

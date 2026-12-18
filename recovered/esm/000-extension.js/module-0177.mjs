@@ -3563,6 +3563,33 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
   const updateStops = new Map();
   let draining = false, handlers = 0;
   if (!(globalThis.__ocPendingUpdateCheckpoints instanceof Map)) globalThis.__ocPendingUpdateCheckpoints = /* @__PURE__ */ new Map();
+  // Keep only a binding, not the model credentials, prompt, or checkpoint body.
+  const interruptedKey = resource => 'allde.interrupted.v1.' + resource;
+  const interruptedTurns = new Map();
+  const resumeHint = '已保存上下文及完成的工具结果。在空输入框按 Enter 或点击发送，从此处继续。';
+  context.subscriptions.push(
+    vscode19.commands.registerCommand('allde.chat.interruptedResumeUnavailable', () => {
+      void vscode19.window.showWarningMessage('原模型或断点不可用，未重新执行原请求。请核对当前模型、工作目录和已完成操作。');
+    }),
+    vscode19.commands.registerCommand('allde.chat.prepareInterruptedResume', async args => {
+      if (draining || !vscode19.workspace.isTrusted || !args?.sessionResource || !args.requestId || !args.checkpointId) return;
+      const saved = interruptedTurns.get(args.sessionResource) ?? context.workspaceState.get(interruptedKey(args.sessionResource));
+      if (!saved || saved.sessionResource !== args.sessionResource || saved.requestId !== args.requestId ||
+          saved.checkpointId !== args.checkpointId || saved.pendingQuestionCount || !(await globalThis.__ocChatUpdateBridge.verify(saved))) return;
+      const pending = globalThis.__ocPendingUpdateCheckpoints;
+      const key = JSON.stringify([saved.sessionResource, saved.requestId]);
+      if (draining || pending.has(key) || ocActiveTurns.has(`${saved.sessionResource}::${saved.checkpointId}`)) return;
+      const manualLease = (0, import_node_crypto25.randomUUID)();
+      pending.set(key, { ...saved, manualLease, expires: Date.now() + 60000 });
+      return manualLease;
+    }),
+    vscode19.commands.registerCommand('allde.chat.releaseInterruptedResume', (args, lease) => {
+      const key = JSON.stringify([args?.sessionResource, args?.requestId]);
+      const pending = globalThis.__ocPendingUpdateCheckpoints;
+      const entry = pending.get(key);
+      if (lease && entry?.manualLease === lease && (!entry.claimed || entry.finished)) pending.delete(key);
+    })
+  );
   globalThis.__ocChatUpdateBridge = {
     beginDrain() { updateStops.clear(); draining = true; },
     cancelDrain() {
@@ -3639,7 +3666,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     if (!parallelJob && branchPlan?.kind === "branch" && branchIntent?.parallel && branchIntent.parallel.models[0]?.identifier === branchIntent.parallel.modelIdentifier && parallelBranchLimit() >= 2 && branchPlan.base && !token.isCancellationRequested) {
       parallelScope.release = startParallelBranchJobs({ runRequest, request, chatContext, branchPlan, parallel: branchIntent.parallel, ownerId: chatTaskOwnerId, output2 });
     }
-    let autoBranchGroupId = !branchIntent && codeBranchesEnabled() && Boolean(folder) && multiModelEnabled() && !isCheckpointResumePrompt(prompt) && prompt.trim().length > 0 ? (0, import_node_crypto25.randomUUID)() : void 0;
+    let autoBranchGroupId = !parallelScope?.updateTicket && !branchIntent && codeBranchesEnabled() && Boolean(folder) && multiModelEnabled() && !isCheckpointResumePrompt(prompt) && prompt.trim().length > 0 ? (0, import_node_crypto25.randomUUID)() : void 0;
     if (branchPlan) {
       output2.appendLine(`[native-chat] ${branchPlan.kind} round group=${branchPlan.groupId}`);
     } else if (branchIntent) {
@@ -4050,6 +4077,18 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       });
     };
     const ocActiveTurnKey = !backgroundRun && !branchPlan && ocThisSessionRes ? `${ocThisSessionRes}::${checkpointId}` : "";
+    let manualEligible = false;
+    const bindInterruption = async () => {
+      if (!manualEligible || !ocActiveTurnKey || !request.id || request.command || /^\s*\//.test(prompt) ||
+          pastedImages.length || ocDutyTurn || !checkpointPersisted || !lastSaved || lastSaved.pendingQuestionCount ||
+          (resumedCheckpoint && !checkpointAccepted)) return false;
+      const saved = { requestId: request.id, sessionResource: ocThisSessionRes, checkpointId,
+        vendor: selectedVendor || '', modelId: effectiveModel, providerModelId: selectedProviderModelId || '',
+        workspaceRoot: workspaceRoot3, ...lastSaved };
+      interruptedTurns.set(ocThisSessionRes, saved);
+      try { await context.workspaceState.update(interruptedKey(ocThisSessionRes), saved); } catch { /* window only */ }
+      return true;
+    };
     if (ocActiveTurnKey) ocActiveTurns.set(ocActiveTurnKey, true);
     output2.appendLine(`[native-chat] request tools total=${requestTools.total} enabled=${requestTools.enabled} mcp=${requestTools.tools.length} names=${requestTools.tools.map((tool) => tool.name).join(",") || "none"}`);
     let ocToolsChangedNote = "";
@@ -4247,6 +4286,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       }
       // goal-loop-step01: /goal 目标 [--check 命令] [--max N] —— 每轮结束后验收，未通过自动继续
       const ocGoal = !textMerge && !branchPlan && !backgroundRun && !ocCompactOnly ? parseGoalRequest(request?.command, prompt) : null;
+      manualEligible = !textMerge && !ocCompactOnly && !ocGoal && !codeWorktree;
       if (ocGoal?.error) {
         stream.markdown(GOAL_USAGE);
         ocLiveTurnUsage.delete(ocLive.key);
@@ -4622,6 +4662,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         apiKey: effectiveRuntimeModel.apiKey,
         model: effectiveModel,
         providerKey: effectiveRuntimeModel.providerKey,
+        providerName: effectiveRuntimeModel.providerName,
         quotaTurn: ocDutyModelTurn ? void 0 : quotaTurnKey(ocLive.key, effectiveRuntimeModel.model),
         quotaRoute: ocDutyModelTurn ? void 0 : arenaSessionRoute(effectiveRuntimeModel, ocLive.key, ocThisSessionRes),
         dutyModel: ocDutyModelTurn,
@@ -4705,7 +4746,11 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
           output2.appendLine(`[native-chat] checkpoint loaded by agent host step=${item.step}`);
           if (ticket) {
             ticket.accepted = true;
-            stream.progress(`${ticket.residentProof ? '常驻工作台重启' : '更新'}后已载入检查点，从第 ${item.step} 步继续。`);
+            if (ticket.manualLease) {
+              interruptedTurns.delete(ocThisSessionRes);
+              void context.workspaceState.update(interruptedKey(ocThisSessionRes), undefined).then(undefined, () => {});
+              stream.progress(`已从中断处继续（第 ${item.step} 步）。`);
+            } else stream.progress(`${ticket.residentProof ? '常驻工作台重启' : '更新'}后已载入检查点，从第 ${item.step} 步继续。`);
           }
           return;
         }
@@ -4780,6 +4825,14 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
           return;
         }
         // hark-auto-retry-20261206: 对话出错后自动重试，和其它步骤一样显示一行进度「自动重试 x/n：原因」
+        if (item.type === 'dependency_wait') {
+          if (token.isCancellationRequested) return;
+          closeOpenThinking();
+          const { reason, elapsedMs } = dataRecord(item);
+          stream.progress(reason ? `${reason}，正在等待恢复。恢复后会自动继续，可点击停止取消。` :
+            `连接已恢复，已等待 ${Math.ceil(elapsedMs / 1000)} 秒，正在从中断处继续。`);
+          return;
+        }
         if (item.type === "auto_retry") {
           const retry = dataRecord(item);
           output2.appendLine(`[native-chat] auto retry ${retry.attempt ?? "-"}/${retry.max ?? "-"} total=${retry.total ?? "-"}/${retry.totalMax ?? "-"} kind=${String(retry.kind ?? "error")} step=${String(item.step ?? "")} delay=${String(retry.delayMs)}ms partial=${retry.partial === true} continued=${String(retry.continued ?? 0)} reason=${String(retry.reason ?? "")}`);
@@ -5032,9 +5085,10 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
         const label = timeoutKindLabel(interruption.timeoutKind);
         const recovery = pastedImages.length > 0 ? "\u672C\u8F6E\u5305\u542B\u56FE\u7247\uFF0C\u56E0\u6B64\u672A\u4FDD\u5B58\u53EF\u6062\u590D\u68C0\u67E5\u70B9\uFF1B\u53D1\u9001\u201C\u7EE7\u7EED\u201D\u65F6\u5C06\u4ECE\u4F1A\u8BDD\u5386\u53F2\u91CD\u65B0\u6574\u7406\u4E0A\u4E0B\u6587\u3002" : checkpointPersisted ? "\u672C\u8F6E\u5DF2\u5B8C\u6210\u7684\u5DE5\u5177\u7ED3\u679C\u548C\u6A21\u578B\u4E0A\u4E0B\u6587\u5DF2\u4FDD\u5B58\u3002\u53D1\u9001\u201C\u7EE7\u7EED\u201D\u5373\u53EF\u4ECE\u68C0\u67E5\u70B9\u6062\u590D\uFF0C\u4E0D\u4F1A\u91CD\u590D\u5DF2\u7ECF\u5B8C\u6210\u7684\u5DE5\u5177\u8C03\u7528\u3002" : "\u672C\u8F6E\u5DE5\u5177\u7ED3\u679C\u4ECD\u4FDD\u7559\u5728\u5F53\u524D\u4F1A\u8BDD\u4E2D\uFF0C\u4F46\u68C0\u67E5\u70B9\u5199\u5165\u5931\u8D25\uFF1B\u53D1\u9001\u201C\u7EE7\u7EED\u201D\u65F6\u5C06\u4ECE\u4F1A\u8BDD\u5386\u53F2\u91CD\u65B0\u6574\u7406\u4E0A\u4E0B\u6587\u3002";
         // AllDe: 超时暂停只用红色 errorDetails 显示，不再输出灰色引用块
-        const ocTimeoutMessage = interruption.timeoutKind === "disconnect" /* retry-resume-20261208:msg */
-          ? `模型连接中途断开${interruption.reason ? `（${String(interruption.reason).slice(0, 160)}）` : ""}${interruption.autoRetried ? `，已自动重试 ${interruption.autoRetried} 次` : ""}，当前生成已暂停，断开前的推理已保存。${recovery}`
-          : `\u7B49\u5F85${label}\u65F6\u8D85\u65F6${interruption.autoRetried ? `（已自动重试 ${interruption.autoRetried} 次）` : ""}\uFF0C\u5F53\u524D\u751F\u6210\u5DF2\u6682\u505C\u3002${recovery}`;
+        const manualResume = await bindInterruption();
+        const help = manualResume ? resumeHint : recovery;
+        const whyPaused = interruption.timeoutKind === 'disconnect' ? `模型连接中途断开${interruption.reason ? `（${String(interruption.reason).replace(/（已自动重试 [^）]+）$/, '').slice(0,160)}）` : ''}` : `等待${label}时超时`;
+        const ocTimeoutMessage = `${whyPaused}${interruption.autoRetried ? `，已自动重试 ${interruption.autoRetried} 次` : ''}，当前生成已暂停。${help}`;
         output2.appendLine(`[native-chat] interrupted model=${selectedModel} timeout=${String(interruption.timeoutKind)} checkpoint=${checkpointPersisted ? checkpointId : "unavailable"}`);
         return {
           errorDetails: { message: interruption.retryTotal >= interruption.retryLimit ? `本轮自动重试已达上限（${interruption.retryTotal}/${interruption.retryLimit}）。${ocTimeoutMessage}` : ocTimeoutMessage },
@@ -5046,6 +5100,7 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
             mode: "code",
             durationMs,
             toolCalls,
+            manualCheckpointReady: !!manualResume,
             ...checkpointPersisted ? {
               [ALLDE_CHECKPOINT_ID_METADATA_KEY]: checkpointId,
               [ALLDE_CHECKPOINT_RECOVERABLE_METADATA_KEY]: true,
@@ -5165,14 +5220,16 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
         try { ocKeepCheckpoint = Boolean(await checkpointStore.load(checkpointId, effectiveModel, workspaceRoot3)); } catch { ocKeepCheckpoint = false; }
       }
       if (!ocKeepCheckpoint && (!resumedCheckpoint || checkpointAccepted)) await checkpointStore.delete(checkpointId);
+      const manualResume = ocKeepCheckpoint && !restoringQuestion && await bindInterruption();
       output2.appendLine(`[native-chat] failed: ${message2}${ocKeepCheckpoint ? ` (retryable, checkpoint=${checkpointId} kept)` : ""}`);
       ocAgentsView?.finish(ocLive.key, "failed");
       ocLiveTurnUsage.delete(ocLive.key);
       // AllDe: 失败只通过 errorDetails 显示一次，不再额外输出“AllDe failed”文字
       return {
-        errorDetails: { message: ocKeepCheckpoint ? `${message2}\n\n已保存的进度仍有效，发送“继续”可从检查点接着执行，不会重复已完成的工具调用。` : message2 },
+        errorDetails: { message: ocKeepCheckpoint ? `${message2}\n\n${manualResume ? resumeHint : '已保存的进度仍有效，发送“继续”可从检查点接着执行。'}` : message2 },
         metadata: {
           allde: true,
+          manualCheckpointReady: !!manualResume,
           [CHAT_TASK_OWNER_METADATA_KEY]: chatTaskOwnerId,
           [CHAT_ACTIVE_FOLDER_METADATA_KEY]: activeFolderRoot,
           ...ocKeepCheckpoint ? {
