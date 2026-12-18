@@ -362,9 +362,10 @@ function modelRetryDelayMs(attempt, error2) {
 // 等待超时、5xx/限流在请求重试用完后都会直接结束整轮。这里在 agent 循环里重新请求同一步：消息历史不变，已执行的工具不会重复执行。
 // 鉴权、额度用完、请求格式/地址配置错误等重试也不会成功的错误不重试。
 var OC_AUTO_RETRY_LIMIT = 10;
+// 兼容层一次调用内的补发保护，不占用整步网络重试或工具纠错次数。
+var OC_TRANSPORT_RESEND_MAX = 10;
 // Only an acknowledged, running card in THIS run can suggest a continuation. A final answer
 // does not have to satisfy the original checklist, even if it still has pending steps.
-var OC_INCOMPLETE_GUARD_MAX = 2;
 function ocProgressOnlyReply(content) {
   if (content != null && typeof content !== "string") return false;
   const s = (content ?? "").trim();
@@ -968,6 +969,7 @@ function createAgentCheckpoint(input2, messages, nextStep, toolNames, retryState
     toolNames: [...toolNames],
     messages: cloneMessages(messages),
     ...retryState ? { retryTotal: retryState.retryTotal, cardNudges: retryState.cardNudges } : {},
+    ...retryState?.lastPromptCompleted >= 0 ? { lastPromptCompleted: retryState.lastPromptCompleted } : {},
     ...retryState?.cardStop ? { cardStop: retryState.cardStop } : {},
     createdAt: (/* @__PURE__ */ new Date()).toISOString()
   };
@@ -2128,23 +2130,24 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     let ocRepeatLoopRetries = 0;
     const ocAutoRetryMax = isDutyModel ? 0 : ocFullAuto ? OC_AUTO_RETRY_LIMIT : boundedInteger(input2.autoRetry, 0, 0, OC_AUTO_RETRY_LIMIT);
     let ocAutoRetryUsed = 0;
-    const ocTextToolRetryMax = Math.max(1, ocAutoRetryMax);
+    const ocTextToolRetryMax = isDutyModel ? 1 : ocFullAuto ? 10 : 3;
     let ocTurnCard = restoredCheckpoint?.cardStop ? { lifecycle: restoredCheckpoint.cardStop } : void 0;
-    let ocIncompleteGuardUsed = boundedInteger(restoredCheckpoint?.cardNudges, 0, 0, OC_INCOMPLETE_GUARD_MAX);
-    let ocLastPromptCompleted = -1;
+    // 每个已完成步骤数只允许提醒一次。换卡片修订号或恢复检查点不能刷新额度。
+    let ocProgressNudges = boundedInteger(restoredCheckpoint?.cardNudges, 0, 0, Number.MAX_SAFE_INTEGER);
+    let ocLastPromptCompleted = boundedInteger(restoredCheckpoint?.lastPromptCompleted, -1, -1, Number.MAX_SAFE_INTEGER);
     const ocCardStopped = () => ["blocked", "cancelled", "interrupted", "cleared"].includes(ocTurnCard?.lifecycle);
-    // One counter per run, shared by its subagents. Successful steps reset only their own streak.
-    const ocRetryBudget = ocSubNode?.tree?.retryBudget ?? { used: boundedInteger(restoredCheckpoint?.retryTotal, 0, 0, OC_AUTO_RETRY_LIMIT) };
-    if (ocSubNode) ocSubNode.tree.retryBudget = ocRetryBudget;
+    // Only telemetry is shared with subagents. Even a legacy checkpoint at 10/10 can resume.
+    const ocRetryStats = ocSubNode?.tree?.retryStats ?? { total: boundedInteger(restoredCheckpoint?.retryTotal, 0, 0, Number.MAX_SAFE_INTEGER) };
+    if (ocSubNode) ocSubNode.tree.retryStats = ocRetryStats;
     const ocTakeRetry = (step, data) => {
-      if (input2.signal?.aborted || ocCardStopped() || ocRetryBudget.used >= OC_AUTO_RETRY_LIMIT) return false;
-      const total = ++ocRetryBudget.used;
-      emitTrace({ type: "auto_retry", step, data: { delayMs: 0, ...data, total, totalMax: OC_AUTO_RETRY_LIMIT } });
+      if (input2.signal?.aborted || ocCardStopped() || (data.max != null && data.attempt > data.max)) return false;
+      ocRetryStats.total = Math.min(Number.MAX_SAFE_INTEGER, ocRetryStats.total + 1);
+      emitTrace({ type: "auto_retry", step, data: { delayMs: 0, ...data, total: ocRetryStats.total } });
       return true;
     };
     // Keep the exported checkpoint builder independent of this run's counters.
     const ocCheckpoint = (step) => createAgentCheckpoint(input2, messages, step, toolNames, {
-      retryTotal: ocRetryBudget.used, cardNudges: ocIncompleteGuardUsed,
+      retryTotal: ocRetryStats.total, cardNudges: ocProgressNudges, lastPromptCompleted: ocLastPromptCompleted,
       ...ocCardStopped() ? { cardStop: ocTurnCard.lifecycle } : {}
     });
     // hark-retry-dedup-20261206: 回复中途断开后重试——断开前已经显示给用户的文本（重试成功后并入这一步的回复），
@@ -2309,13 +2312,14 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       const checkpoint = ocCheckpoint(step);
       input2.onCheckpoint?.(input2.residentGate?.atBoundary(checkpoint) ?? checkpoint);
       // Count protocol fallbacks and transport retries too, but never ordinary first requests.
-      let ocSent = false;
+      let ocSends = 0;
       const ocStepFetch = (...args) => {
         input2.signal?.throwIfAborted();
-        if (ocSent && !ocTakeRetry(step, { kind: "transport", reason: "重新请求模型或切换兼容格式" })) {
-          throw Object.assign(new Error(`本轮自动重试已停止（累计 ${ocRetryBudget.used}/${OC_AUTO_RETRY_LIMIT}）。`), { code: "OC_RETRY_LIMIT" });
+        if (ocSends > 0 && !ocTakeRetry(step, { kind: "transport", attempt: ocSends, max: OC_TRANSPORT_RESEND_MAX, reason: "重新请求模型或切换兼容格式" })) {
+          const reason = ocCardStopped() ? "任务已停止。" : `本次请求的兼容补发已达 ${OC_TRANSPORT_RESEND_MAX} 次。`;
+          throw Object.assign(new Error(reason), { code: "OC_RETRY_LIMIT" });
         }
-        ocSent = true;
+        ocSends += 1;
         return fetchImpl(...args);
       };
       const headers = buildAgentRequestHeaders({ input2, codex, anthropic, promptCacheKey });
@@ -2608,11 +2612,11 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
             return { status: "completed", answer: ocRetryCarry + (error2.partialAnswer || ""), answerStreamed: Boolean(input2.onTrace), trace, toolNames, ...contextCheckpointResult(), ...ocTurnReplayResult(input2, messages, cs) };
           }
           // hark-auto-retry-20261206: 可恢复的错误（回复中途断开、网络错误、5xx/限流、等待超时）：消息历史不变，整步重新请求
-          // Dependency outages suspend this step, even if the error budget is exhausted.
+          // Dependency outages suspend the step without consuming a retry.
           const recoveredDependency = !isDutyModel && ocAutoRetryable(error2) && await waitForModelDependency(input2, error2,
             (reason, elapsedMs) => emitTrace({ type: "dependency_wait", step, data: { reason, elapsedMs } }), ocCardStopped);
           input2.signal?.throwIfAborted();
-          if (recoveredDependency || (ocAutoRetryUsed < ocAutoRetryMax && ocAutoRetryable(error2) && !input2.signal?.aborted && ocRetryBudget.used < OC_AUTO_RETRY_LIMIT)) {
+          if (!ocCardStopped() && (recoveredDependency || (ocAutoRetryUsed < ocAutoRetryMax && ocAutoRetryable(error2)))) {
             // hark-retry-dedup-20261206: 断开前已经显示的文本留着；下次请求带上它，要求模型从断开处接着写
             ocCarryAttempt(ocShownThisAttempt, ocThinkThisAttempt, ocToolArgsThisAttempt); // retry-resume-20261208:carry
             ocSetRetryNote();
@@ -2629,7 +2633,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
             const ocRetryDelay = ocAutoRetryDelayMs(ocAutoRetryUsed, error2);
             const ocRetryReason = ocAutoRetryReason(error2);
             console.error(`[agent-host] model step ${step} failed (${ocRetryReason}); auto retry ${ocAutoRetryUsed}/${ocAutoRetryMax} in ${ocRetryDelay} ms`);
-            if (!ocTakeRetry(step, { attempt: ocAutoRetryUsed, max: ocAutoRetryMax, delayMs: ocRetryDelay, reason: ocRetryReason, partial: streamedOutput, continued: ocRetryCarry.length, ...error2 instanceof ModelStreamTimeoutError ? { timeoutKind: error2.timeoutKind } : {} })) throw error2;
+            if (!ocTakeRetry(step, { kind: "network", attempt: ocAutoRetryUsed, max: ocAutoRetryMax, delayMs: ocRetryDelay, reason: ocRetryReason, partial: streamedOutput, continued: ocRetryCarry.length, ...error2 instanceof ModelStreamTimeoutError ? { timeoutKind: error2.timeoutKind } : {} })) throw error2;
             await retryDelay(ocAutoRetryUsed, input2.signal, ocRetryDelay);
             step -= 1;
             continue;
@@ -2657,7 +2661,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
               kind: "model_timeout",
               timeoutKind: ocDisconnect ? "disconnect" : error2.timeoutKind, // retry-resume-20261208:kind
               ...ocDisconnect ? { reason: ocAutoRetryReason(error2) } : {},
-              retryTotal: ocRetryBudget.used, retryLimit: OC_AUTO_RETRY_LIMIT,
+              retryTotal: ocRetryStats.total,
               timeoutMs: error2.timeoutMs,
               attempt: error2.attempt,
               step,
@@ -2685,6 +2689,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         }
       });
       overflowRetries = 0;
+      ocRepeatLoopRetries = 0;
       ocAutoRetryUsed = 0; // hark-auto-retry-20261206: 这一步成功了，下次出错重新计数
       cs.measuredContext = void 0;
       if (!isDutyModel && completion.usage && completion.usage.input + completion.usage.cacheRead + completion.usage.cacheWrite > 0) {
@@ -2744,7 +2749,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
       if (toolCalls.length === 0) {
         // text-toolcall-guard + hark-texttool-retry-20261206: 本轮没有真正的工具调用，但正文里写了文本形式的工具调用或伪造结果（都没有执行）。
-        // 不再显示提示，按「自动重试 x/n」让模型改用正确格式重来（次数跟随 allde.chat.autoRetry，至少 1 次；有真正的工具调用后重新计数）。
+        // 工具格式独立纠错；只有真正的工具调用才清除连续格式错误。
         if (!ocCardStopped() && ocTextToolCallResidue(message.content)) {
           const ocStripped = ocStripTextToolCalls(String(message.content ?? ""));
           if (ocTextToolRetryUsed < ocTextToolRetryMax && ocTakeRetry(step, { attempt: ocTextToolRetryUsed + 1, max: ocTextToolRetryMax, kind: "text_tool", reason: "工具调用写成了普通文本，已要求改用正确格式" })) {
@@ -2759,7 +2764,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           }
           console.error(`[agent-host] step ${step}: tool calls still written as plain text after ${ocTextToolRetryUsed} auto retries; ending the turn`);
           const text = ocStripped.split(OC_TEXT_TOOL_PLACEHOLDER).join("").trim();
-          const notice = `工具调用格式有误，未执行。已停止自动重试（本轮累计 ${ocRetryBudget.used}/${OC_AUTO_RETRY_LIMIT}）。`;
+          const notice = `工具调用格式有误，未执行。已停止工具格式纠错（连续 ${ocTextToolRetryUsed}/${ocTextToolRetryMax} 次）。`;
           return { status: "completed", answer: text && !completion.emittedContent ? `${text}\n\n${notice}` : notice, trace, toolNames, ...contextCheckpointResult() };
         }
         // dsh-subagents: dsh 里子代理结束会再唤醒父 agent；这里父 agent 留在线上等到完成通知（或其他 agent 的消息）后继续
@@ -2782,9 +2787,9 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         // A second nudge needs actual progress, not another promise or a new card revision.
         if (!isDutyModel && !input2.subagentNode && !input2.subagentToolPolicy && !input2.subagentProfileToolRun &&
             ocTurnCard?.lifecycle === "running" && ocTurnCard.total > ocTurnCard.completed && ocProgressOnlyReply(message.content)) {
-          if (ocTurnCard.completed > ocLastPromptCompleted && ocIncompleteGuardUsed < OC_INCOMPLETE_GUARD_MAX &&
-              ocTakeRetry(step, { attempt: ocIncompleteGuardUsed + 1, max: OC_INCOMPLETE_GUARD_MAX, kind: "incomplete_turn", reason: "回复停在进度说明，请 AI 判断是否继续或结束" })) {
-            ocIncompleteGuardUsed += 1;
+          if (ocTurnCard.completed > ocLastPromptCompleted &&
+              ocTakeRetry(step, { kind: "incomplete_turn", completed: ocTurnCard.completed, steps: ocTurnCard.total, reason: "回复停在进度说明，请 AI 判断是否继续或结束" })) {
+            ocProgressNudges = Math.min(Number.MAX_SAFE_INTEGER, ocProgressNudges + 1);
             ocLastPromptCompleted = ocTurnCard.completed;
             messages.push({
               role: "assistant",
@@ -2797,7 +2802,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
             continue;
           }
           input2.signal?.throwIfAborted();
-          const reason = ocRetryBudget.used >= OC_AUTO_RETRY_LIMIT ? "本轮自动重试已达上限" : ocTurnCard.completed <= ocLastPromptCompleted ? "任务卡没有新增已完成步骤" : "本轮进度提醒已达上限";
+          const reason = ocTurnCard.completed <= ocLastPromptCompleted ? "任务卡没有新增已完成步骤" : "任务已停止";
           return { status: "completed", answer: `${reason}，已停止自动续跑。任务卡仍有 ${ocTurnCard.total - ocTurnCard.completed} 个未完成步骤。`, trace, toolNames, ...contextCheckpointResult() };
         }
         if (!input2.subagentNode && ocStopHookBlocks < 3 && typeof input2.runHook === "function" && Array.isArray(input2.hookEvents) && input2.hookEvents.includes("stop")) {
@@ -3220,6 +3225,8 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           }
           const rec = ocRepeatFail.get(ocSig) ?? { fail: 0, same: 0, last: "" };
           const ocKey = (ocFailed ? "E" : "O") + ocRepeatHash(ocDone.toolText);
+          // Only a successful, changed result re-arms this tool's full-auto redirects.
+          if (!ocFailed && rec.last !== ocKey) ocFullAutoLoops.delete(ocName);
           if (ocFailed) rec.fail += 1;
           else rec.fail = 0;
           if (ocFailed || OC_REPEAT_POLL_TOOLS.has(ocName)) rec.same = 0;
@@ -3254,14 +3261,13 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           const ocWhat = ocByErrStreak ? `${ocName} \u8fde\u7eed ${ocCount} \u6b21\u62a5\u540c\u4e00\u9519\u8bef` : ocKind === "fail" ? `${ocName} \u7528\u5b8c\u5168\u76f8\u540c\u7684\u53c2\u6570\u5931\u8d25\u4e86 ${ocCount} \u6b21` : `${ocName} \u7528\u5b8c\u5168\u76f8\u540c\u7684\u53c2\u6570\u8c03\u7528\u4e86 ${ocCount} \u6b21\uff0c\u7ed3\u679c\u5b8c\u5168\u6ca1\u53d8`;
           let ocVerdict;
           // fullauto-nonstop-20261208 + loop-cap-20261217: 全自动模式先自动提醒改道最多 2 轮，超过上限则硬熔断，防止同一工具报错无限死循环烧 token
-          if (ocKind === "same" || ocRetryBudget.used >= OC_AUTO_RETRY_LIMIT) {
-            ocStopText = `已停止：${ocWhat}。${ocKind === "same" ? "没有新的结果，不再重复执行。" : "本轮自动重试已达上限。"}`;
+          if (ocKind === "same") {
+            ocStopText = `已停止：${ocWhat}。没有新的结果，不再重复执行。`;
             break;
           }
           if (ocFullAuto) {
-            const autoKey = ocName + "\u0000" + ocKind;
-            const autoCycles = (ocFullAutoLoops.get(autoKey) ?? 0) + 1;
-            ocFullAutoLoops.set(autoKey, autoCycles);
+            const autoCycles = (ocFullAutoLoops.get(ocName) ?? 0) + 1;
+            ocFullAutoLoops.set(ocName, autoCycles);
             ocVerdict = autoCycles <= OC_FULL_AUTO_REPEAT_LIMIT && ocTakeRetry(step, { attempt: autoCycles, max: OC_FULL_AUTO_REPEAT_LIMIT, kind: "tool_loop", reason: `${ocName} 重复失败，改用其他方法` })
               ? { allowed: true, reason: "full-auto" }
               : { allowed: false, reason: "full-auto-limit" };

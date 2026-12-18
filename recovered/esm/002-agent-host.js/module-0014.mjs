@@ -143,6 +143,7 @@ function parseAgentCheckpoint(value) {
     nextStep: Number(row.nextStep),
     ...Number.isSafeInteger(row.retryTotal) && row.retryTotal >= 0 ? { retryTotal: row.retryTotal } : {},
     ...Number.isSafeInteger(row.cardNudges) && row.cardNudges >= 0 ? { cardNudges: row.cardNudges } : {},
+    ...Number.isSafeInteger(row.lastPromptCompleted) && row.lastPromptCompleted >= 0 ? { lastPromptCompleted: row.lastPromptCompleted } : {},
     ...["blocked", "cancelled", "interrupted", "cleared"].includes(row.cardStop) ? { cardStop: row.cardStop } : {},
     toolNames: row.toolNames,
     ...row.pendingQuestions?.length ? { pendingQuestions: row.pendingQuestions } : {},

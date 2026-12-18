@@ -4835,14 +4835,18 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
         }
         if (item.type === "auto_retry") {
           const retry = dataRecord(item);
-          output2.appendLine(`[native-chat] auto retry ${retry.attempt ?? "-"}/${retry.max ?? "-"} total=${retry.total ?? "-"}/${retry.totalMax ?? "-"} kind=${String(retry.kind ?? "error")} step=${String(item.step ?? "")} delay=${String(retry.delayMs)}ms partial=${retry.partial === true} continued=${String(retry.continued ?? 0)} reason=${String(retry.reason ?? "")}`);
+          output2.appendLine(`[native-chat] auto retry ${retry.attempt ?? "-"}/${retry.max ?? "-"} total=${retry.total ?? "-"} kind=${String(retry.kind ?? "error")} step=${String(item.step ?? "")} delay=${String(retry.delayMs)}ms partial=${retry.partial === true} continued=${String(retry.continued ?? 0)} reason=${String(retry.reason ?? "")}`);
           if (token.isCancellationRequested) return;
           try { const ocRest = ocTextToolFilter.flush(); if (ocRest) stream.markdown(ocRest); } catch {} // leak-guard: 断开前缓存的半段文本先放出，不混进重试后的回复
           closeOpenThinking();
           const why = retry.timeoutKind ? `\u7B49\u5F85${timeoutKindLabel(retry.timeoutKind)}\u65F6\u8D85\u65F6` : String(retry.reason ?? "").slice(0, 80);
-          const count = retry.max > 0 ? ` ${retry.attempt}/${retry.max}` : "";
-          const total = retry.totalMax > 0 ? `（本轮累计 ${retry.total}/${retry.totalMax}）` : "";
-          stream.progress(`${retry.kind === "incomplete_turn" ? "核对进度" : "自动重试"}${count}${total}${why ? `：${why}` : ""}`);
+          const label = {
+            network: "请求重试", transport: "请求补发", text_tool: "工具格式纠错", tool_loop: "工具改道",
+            overflow: "上下文恢复", repeat_loop: "重复输出纠错", incomplete_turn: "任务续跑", stop_hook: "收尾检查", delivery: "交付检查"
+          }[retry.kind] ?? "自动重试";
+          const count = retry.kind === "incomplete_turn" && retry.steps > 0
+            ? `（已完成 ${retry.completed}/${retry.steps} 步）` : retry.max > 0 ? ` ${retry.attempt}/${retry.max}` : "";
+          stream.progress(`${label}${count}${why ? `：${why}` : ""}`);
           return;
         }
         // dsh-subagents: 子代理运行卡片（运行中实时输出、用时、token、完成/停止/失败）
@@ -5091,7 +5095,7 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
         const ocTimeoutMessage = `${whyPaused}${interruption.autoRetried ? `，已自动重试 ${interruption.autoRetried} 次` : ''}，当前生成已暂停。${help}`;
         output2.appendLine(`[native-chat] interrupted model=${selectedModel} timeout=${String(interruption.timeoutKind)} checkpoint=${checkpointPersisted ? checkpointId : "unavailable"}`);
         return {
-          errorDetails: { message: interruption.retryTotal >= interruption.retryLimit ? `本轮自动重试已达上限（${interruption.retryTotal}/${interruption.retryLimit}）。${ocTimeoutMessage}` : ocTimeoutMessage },
+          errorDetails: { message: ocTimeoutMessage },
           metadata: {
             allde: true,
             [CHAT_TASK_OWNER_METADATA_KEY]: chatTaskOwnerId,
