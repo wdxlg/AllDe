@@ -1444,6 +1444,12 @@ function renderOcTaskSteps(body, todos, isStopped = false) {
     const rawSt = String(td?.status || "pending");
     const st = isStopped && rawSt === "in_progress" ? "pending" : rawSt;
     const item = append(body, $55(`.oc-reply-task-item.status-${st}`));
+    const time = rawSt === "completed" ? td?.completedAt : rawSt === "pending" ? undefined : td?.startedAt;
+    if (Number.isFinite(time) && time > 0) {
+      item.dataset.ocAppearedAt = String(time);
+      // The session preview is outside the message list and has no chat hover badge.
+      if (!body.closest(".oc-reply-task-card")) item.title = ocFormatSecondTimestamp(time, false);
+    }
     const itemIcon = st === "completed" ? "span.codicon.codicon-pass-filled" : st === "in_progress" ? "span.codicon.codicon-loading.codicon-modifier-spin" : st === "blocked" ? "span.codicon.codicon-warning" : isStopped && rawSt === "in_progress" ? "span.codicon.codicon-circle-slash" : "span.codicon.codicon-circle-large-outline";
     append(item, $55(itemIcon, { "aria-hidden": "true" }));
     append(item, $55("span.oc-reply-task-item-label", void 0, `${idx + 1}. ${String(td?.title || td?.id || "")}`));
@@ -1737,10 +1743,6 @@ function ocStampChatResponseTimestamps(element, contentList, renderedParts, temp
     if (taskCard) delete taskCard.dataset.ocAppearedAt;
     const slotHdr = templateData.allDeReplyTaskSlot.querySelector?.(".oc-reply-task-head, :scope > .oc-reply-task-header, :scope > .oc-reply-task-summary, :scope > .monaco-button");
     if (slotHdr) slotHdr.dataset.ocAppearedAt = String(slotTs);
-    const items = templateData.allDeReplyTaskSlot.querySelectorAll?.(".oc-reply-task-item") ?? [];
-    for (let i = 0; i < items.length; i++) {
-      items[i].dataset.ocAppearedAt = String(ocCacheBlockTime(ownerId + ":taskItem:" + i, isDone ? slotTs : Date.now()));
-    }
   }
   const parts = Array.isArray(renderedParts) ? renderedParts : [];
   const contents = Array.isArray(contentList) ? contentList : [];
@@ -2000,7 +2002,10 @@ function installOcChatHoverTime(doc) {
         }
       }
     }
-    let hit = targetEl.closest("[data-oc-appeared-at]");
+    // Pending steps and old cards must not inherit the reply's timestamp.
+    const taskStep = targetEl.closest(".oc-reply-task-item");
+    if (taskStep && !taskStep.dataset.ocAppearedAt) return null;
+    let hit = taskStep || targetEl.closest("[data-oc-appeared-at]");
     while (hit && row.contains(hit) && hit.matches?.(OC_HOVER_CONTAINER_EXCLUDE)) {
       hit = hit.parentElement?.closest?.("[data-oc-appeared-at]") || null;
     }
@@ -2935,7 +2940,7 @@ var ChatListItemRenderer = class extends Disposable {
       const expanded = this._ocExpandedTaskIds.has(task.id);
       const activeStep = todos.find((td) => td?.status === "in_progress") ?? todos.find((td) => td?.status === "blocked") ?? todos.find((td) => td?.status === "pending") ?? todos[todos.length - 1];
       const headline = isAwaiting && pendingQuestion?.question ? `\u7B49\u5F85\u56DE\u590D\uFF1A${pendingQuestion.question}` : String(activeStep?.title || task.title || "\u6B63\u5728\u6267\u884C\u4EFB\u52A1");
-      const key = `${task.id}:${task.revision ?? 0}:${task.state}:${isStopped ? 1 : 0}:${expanded ? 1 : 0}:${isAwaiting ? 1 : 0}:${headline}:${todos.map((t) => `${t.id}:${t.status}:${t.title}`).join("|")}`;
+      const key = `${task.id}:${task.revision ?? 0}:${task.state}:${isStopped ? 1 : 0}:${expanded ? 1 : 0}:${isAwaiting ? 1 : 0}:${headline}:${todos.map((t) => `${t.id}:${t.status}:${t.startedAt ?? ""}:${t.completedAt ?? ""}:${t.title}`).join("|")}`;
       return { task, todos, isAwaiting, doneCount, totalCount, allDone, isStopped, expanded, headline, key };
     });
     if (needSettle) {

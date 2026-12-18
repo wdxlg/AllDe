@@ -1347,10 +1347,6 @@ function ocStampChatResponseTimestamps(element, contentList, renderedParts, temp
     if (taskCard) delete taskCard.dataset.ocAppearedAt;
     const slotHdr = templateData.allDeReplyTaskSlot.querySelector?.(".oc-reply-task-head, :scope > .oc-reply-task-header, :scope > .oc-reply-task-summary, :scope > .monaco-button");
     if (slotHdr) slotHdr.dataset.ocAppearedAt = String(slotTs);
-    const items = templateData.allDeReplyTaskSlot.querySelectorAll?.(".oc-reply-task-item") ?? [];
-    for (let i = 0; i < items.length; i++) {
-      items[i].dataset.ocAppearedAt = String(ocCacheBlockTime(ownerId + ":taskItem:" + i, isDone ? slotTs : Date.now()));
-    }
   }
   const parts = Array.isArray(renderedParts) ? renderedParts : [];
   const contents = Array.isArray(contentList) ? contentList : [];
@@ -1610,7 +1606,10 @@ function installOcChatHoverTime(doc) {
         }
       }
     }
-    let hit = targetEl.closest("[data-oc-appeared-at]");
+    // Pending steps and old cards must not inherit the reply's timestamp.
+    const taskStep = targetEl.closest(".oc-reply-task-item");
+    if (taskStep && !taskStep.dataset.ocAppearedAt) return null;
+    let hit = taskStep || targetEl.closest("[data-oc-appeared-at]");
     while (hit && row.contains(hit) && hit.matches?.(OC_HOVER_CONTAINER_EXCLUDE)) {
       hit = hit.parentElement?.closest?.("[data-oc-appeared-at]") || null;
     }

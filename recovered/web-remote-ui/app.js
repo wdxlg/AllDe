@@ -3697,6 +3697,8 @@ window.OC_MP_EXTERNAL_CSS = true;
     c.appendChild(cb); body.appendChild(c);
     todos.forEach((d, i) => {
       const r = el("div", "allde-bridge-todo " + String(d.status || "pending").replace("_", "-"));
+      const time = d.status === "completed" ? d.completedAt : d.status === "pending" ? undefined : d.startedAt;
+      if (Number.isFinite(time) && time > 0) r.title = wrFmtSecondTs(time);
       r.appendChild(el("span", "allde-bridge-todo-step-index", String(i + 1)));
       r.appendChild(el("span", "allde-bridge-todo-icon codicon codicon-" + (d.status === "completed" ? "check" : d.status === "in_progress" && t.state === "running" ? "loading codicon-modifier-spin" : "circle-large-outline")));
       const l = el("div", "allde-bridge-todo-labels"); l.appendChild(el("span", "allde-bridge-todo-title", d.title)); r.appendChild(l);

@@ -28,6 +28,33 @@ var BRIDGE_LIVE_ACTIVE_MS = 3 * 6e4;
 // without returning a premature `pending` result to the target AI.
 var BRIDGE_QUESTION_POLL_MS = 3e3;
 var copyTodos = (todos) => todos.map((t) => ({ ...t }));
+// Stamp transitions after validation: patches replace whole items and callers do not own the clocks.
+function stampTodoTransitions(todos, previous, at, positional) {
+  const byId = new Map(previous.map((todo) => [todo.id, todo]));
+  for (const todo of todos) {
+    let old = byId.get(todo.id);
+    // update_plan generates IDs by position. Follow an unambiguous move before treating a change as a rename.
+    if (positional && old?.title !== todo.title) {
+      const matches = previous.filter((item) => item.title === todo.title);
+      if (matches.length === 1 && todos.filter((item) => item.title === todo.title).length === 1) {
+        old = matches[0];
+      } else if (previous.length !== todos.length || todos.some((item) => item.title === old?.title)) {
+        old = undefined;
+      }
+    }
+    if (todo.status === "pending") continue;
+    if (todo.status === "in_progress" && old?.status !== "in_progress" && !(old?.status === "blocked" && old.startedAt)) {
+      todo.startedAt = at;
+    } else if (old?.startedAt && (old.status !== "completed" || todo.status === "completed")) {
+      todo.startedAt = old.startedAt;
+    }
+    if (todo.status === "completed") {
+      // Repeated reports (including old records without a timestamp) are not new completion events.
+      if (old?.status !== "completed") todo.completedAt = at;
+      else if (old.completedAt) todo.completedAt = old.completedAt;
+    }
+  }
+}
 var record2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
 var isTerminal = (state) => state === "completed" || state === "cancelled" || state === "cleared";
 var isActive = (state) => state === "running" || state === "waiting_plan";
@@ -744,6 +771,7 @@ var BridgeTaskStore = class {
       : reopening ? (complete && (input.lifecycle === "completed" || (sameTurnCard && input.lifecycle === void 0)) ? "completed" : "running")
       : complete ? "completed" : !todos.length ? input.new_task ? "waiting_plan" : "cleared" : input.lifecycle ?? "running";
     const at = this.now();
+    stampTodoTransitions(todos, previous?.todos ?? [], at, Array.isArray(input.plan));
     const removed = previous?.todos.filter((t) => !todos.some((next) => next.id === t.id)) ?? [];
     const revision = (previous?.revision ?? 0) + 1;
     const label = input.source_label === void 0 ? previous?.source?.label : input.source_label.replace(/[\x00-\x1f\x7f]/g, " ").trim();

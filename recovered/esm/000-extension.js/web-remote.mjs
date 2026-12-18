@@ -3848,7 +3848,10 @@ function ocRegisterWebRemote(context, bridge, output2, apiModelProvider) {
     const tasks = (Array.isArray(st.tasks) ? st.tasks : []).slice(0, 100).map((t) => ({
       id: String(t.id || ""), title: clipStr(t.title, 200) || "", state: String(t.state || ""), revision: Number(t.revision) || 0,
       updatedAt: Number(t.updatedAt) || 0, executionUnverified: t.executionUnverified === true,
-      todos: (Array.isArray(t.todos) ? t.todos : []).slice(0, 60).map((d) => ({ id: String(d.id || ""), title: clipStr(d.title, 300) || "", status: String(d.status || "pending") }))
+      todos: (Array.isArray(t.todos) ? t.todos : []).slice(0, 60).map((d) => ({
+        id: String(d.id || ""), title: clipStr(d.title, 300) || "", status: String(d.status || "pending"),
+        startedAt: d.startedAt, completedAt: d.completedAt
+      }))
     }));
     let problems = { errors: 0, warnings: 0, infos: 0, items: [] };
     try {

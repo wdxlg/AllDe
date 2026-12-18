@@ -1406,6 +1406,8 @@ var AllDeBridgeSessionView = class extends Disposable {
     ));
     for (const todo of todos) {
       const row = append(body, $(`div.allde-bridge-todo.${todo.status.replace("_", "-")}`));
+      const time = todo.status === "completed" ? todo.completedAt : todo.status === "pending" ? undefined : todo.startedAt;
+      if (Number.isFinite(time) && time > 0) row.title = formatTime(time);
       append(row, $("span.allde-bridge-todo-step-index", void 0, String(todos.indexOf(todo) + 1)));
       const statusIcon = append(row, $("span.allde-bridge-todo-icon"));
       const todoIcon = todo.status === "completed" ? Codicon.check : todo.status === "in_progress" && (!task || task.state === "running") ? ThemeIcon.modify(Codicon.loading, "spin") : Codicon.circleLargeOutline;

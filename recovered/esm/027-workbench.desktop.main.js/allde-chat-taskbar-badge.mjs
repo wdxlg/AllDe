@@ -959,7 +959,10 @@ var AllDeChatTaskbarBadge = class extends Disposable {
       createdAt: task.createdAt,
       chatSessionKey: task.chatSessionKey ?? sessKey,
       chatRequestIds: [...task.chatRequestIds],
-      todos: (task.todos ?? []).map((td) => ({ id: td?.id, title: td?.title, status: td?.status })),
+      todos: (task.todos ?? []).map((td) => ({
+        id: td?.id, title: td?.title, status: td?.status,
+        startedAt: td?.startedAt, completedAt: td?.completedAt
+      })),
       questions: (task.questions ?? []).filter((q) => q?.status === "pending").map((q) => ({ status: q.status, question: q.question }))
     }));
     if (!slims.length) return;
