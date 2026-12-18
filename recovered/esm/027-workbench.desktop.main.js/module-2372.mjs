@@ -1332,6 +1332,28 @@ var OC_REPLY_TASK_BAR_CSS = `
   overflow-wrap: anywhere;
   word-break: break-word;
 }
+.agent-session-hover-tasks {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  max-height: min(230px, 35vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 8px 6px;
+  border-top: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.25));
+}
+.agent-session-hover-tasks .oc-reply-task-title-row {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 7px 4px;
+  background: var(--vscode-editorHoverWidget-background, var(--vscode-editorWidget-background));
+}
+.agent-session-hover-tasks .oc-reply-task-title-text {
+  flex: 1;
+  color: var(--vscode-foreground);
+  font-size: 12px;
+}
 /* 工具调用行：压缩行高和行间距 */
 .interactive-item-container .value .chat-tool-invocation-part.allde-chat-card-tool {
   margin: 0 !important;
@@ -1407,6 +1429,46 @@ function installOcReplyTaskBarStyle(doc) {
   style.id = "oc-reply-task-bar-style";
   style.textContent = OC_REPLY_TASK_BAR_CSS;
   (doc.head || doc.documentElement).appendChild(style);
+}
+
+function renderOcTaskMeter(parent, doneCount, totalCount) {
+  const meter = append(parent, $55(".oc-reply-task-meter"));
+  const track = append(meter, $55(".oc-reply-task-track"));
+  const fill = append(track, $55(".oc-reply-task-fill"));
+  fill.style.width = `${totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0}%`;
+  append(meter, $55("span.oc-reply-task-count", void 0, `${doneCount}/${totalCount}`));
+}
+
+function renderOcTaskSteps(body, todos, isStopped = false) {
+  todos.forEach((td, idx) => {
+    const rawSt = String(td?.status || "pending");
+    const st = isStopped && rawSt === "in_progress" ? "pending" : rawSt;
+    const item = append(body, $55(`.oc-reply-task-item.status-${st}`));
+    const itemIcon = st === "completed" ? "span.codicon.codicon-pass-filled" : st === "in_progress" ? "span.codicon.codicon-loading.codicon-modifier-spin" : st === "blocked" ? "span.codicon.codicon-warning" : isStopped && rawSt === "in_progress" ? "span.codicon.codicon-circle-slash" : "span.codicon.codicon-circle-large-outline";
+    append(item, $55(itemIcon, { "aria-hidden": "true" }));
+    append(item, $55("span.oc-reply-task-item-label", void 0, `${idx + 1}. ${String(td?.title || td?.id || "")}`));
+  });
+}
+
+// 悬停预览只复用任务的展示部分，不触发回复卡的展开状态、历史缓存和自动结算。
+export function renderSessionHoverTasks(container, tasks) {
+  clearNode(container);
+  container.hidden = !tasks.length;
+  if (!tasks.length) return;
+  installOcReplyTaskBarStyle(container.ownerDocument);
+  for (const task of tasks) {
+    const group = append(container, $55("section"));
+    const head = append(group, $55(".oc-reply-task-title-row"));
+    const label = task.state === "awaiting_user" ? "待回复" : task.state === "waiting_plan" ? "规划中" : "进行中";
+    const title = String(task.title || "当前任务");
+    append(head, $55("span.oc-reply-task-tag", void 0, label));
+    append(head, $55("span.oc-reply-task-title-text", { title }, title));
+    renderOcTaskMeter(head, task.todos.filter((td) => td?.status === "completed").length, task.todos.length);
+    renderOcTaskSteps(group, task.todos);
+  }
+  const current = container.querySelector(".status-in_progress");
+  container.scrollTop = current && current.offsetTop + current.offsetHeight > container.clientHeight
+    ? current.offsetTop - current.parentElement.firstElementChild.offsetHeight : 0;
 }
 
 function shouldHideChatUserIdentity(username, sessionResource, isResponse, isSessionsWindow, isSystemInitiatedRequest) {
@@ -2491,7 +2553,7 @@ var ChatListItemRenderer = class extends Disposable {
     const detailContainer = append(detailContainerParent ?? user, $55("span.detail-container"));
     const detail2 = append(detailContainer, $55("span.detail"));
     append(detailContainer, $55("span.chat-animated-ellipsis"));
-    const allDeReplyTaskSlot = append(valueParent, $55(".oc-reply-task-slot.hidden"));
+    const allDeReplyTaskSlot = this.rendererOptions.hideReplyTasks ? void 0 : append(valueParent, $55(".oc-reply-task-slot.hidden"));
     const value2 = append(valueParent, $55(".value"));
     const requestTimestampContainer = append(valueParent, $55(".chat-request-timestamp-container"));
     const elementDisposables = templateDisposables.add(new DisposableStore());
@@ -2903,11 +2965,7 @@ var ChatListItemRenderer = class extends Disposable {
       append(head, $55("span.oc-reply-task-tag", void 0, isAwaiting ? "\u5F85\u56DE\u590D" : allDone ? "\u5DF2\u5B8C\u6210" : isStopped ? (task.state === "cancelled" ? "\u5DF2\u53D6\u6D88" : "\u672A\u5B8C\u6210") : "\u8FDB\u884C\u4E2D"));
       const currentEl = append(head, $55("span.oc-reply-task-current", void 0, headline));
       currentEl.title = headline;
-      const meter = append(head, $55(".oc-reply-task-meter"));
-      const track = append(meter, $55(".oc-reply-task-track"));
-      const fill = append(track, $55(".oc-reply-task-fill"));
-      fill.style.width = `${totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0}%`;
-      append(meter, $55("span.oc-reply-task-count", void 0, `${doneCount}/${totalCount}`));
+      renderOcTaskMeter(head, doneCount, totalCount);
       append(head, $55("span.codicon.codicon-chevron-down.oc-reply-task-chevron", { "aria-hidden": "true" }));
       const body = append(card, $55(".oc-reply-task-body"));
       if (task.title) {
@@ -2915,14 +2973,7 @@ var ChatListItemRenderer = class extends Disposable {
         append(titleRow, $55("span.oc-reply-task-title-text", void 0, String(task.title)));
         append(titleRow, $55("span", void 0, `${doneCount}/${totalCount}`));
       }
-      todos.forEach((td, idx) => {
-        const rawSt = String(td?.status || "pending");
-        const st = isStopped && rawSt === "in_progress" ? "pending" : rawSt;
-        const item = append(body, $55(`.oc-reply-task-item.status-${st}`));
-        const itemIcon = st === "completed" ? "span.codicon.codicon-pass-filled" : st === "in_progress" ? "span.codicon.codicon-loading.codicon-modifier-spin" : st === "blocked" ? "span.codicon.codicon-warning" : isStopped && rawSt === "in_progress" ? "span.codicon.codicon-circle-slash" : "span.codicon.codicon-circle-large-outline";
-        append(item, $55(itemIcon, { "aria-hidden": "true" }));
-        append(item, $55("span.oc-reply-task-item-label", void 0, `${idx + 1}. ${String(td?.title || td?.id || "")}`));
-      });
+      renderOcTaskSteps(body, todos, isStopped);
       const toggleExpand = (e) => {
         e.preventDefault();
         e.stopPropagation();

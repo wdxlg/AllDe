@@ -2,7 +2,7 @@
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/agentSessions/agentSessionHoverWidget.ts
 import { Disposable, toDisposable } from "./module-0012.mjs";
-import { $, append, clearNode } from "./module-0075.mjs";
+import { $, DisposableResizeObserver, append, clearNode, getWindow } from "./module-0075.mjs";
 import { CancellationTokenSource } from "./module-0025.mjs";
 import { renderIcon } from "./module-0467.mjs";
 import { ThemeIcon } from "./module-0086.mjs";
@@ -10,7 +10,9 @@ import { Codicon } from "./module-0085.mjs";
 import { RunOnceScheduler } from "./module-0036.mjs";
 import { SESSION_META_EHCLI_ADOPTABLE_KEY } from "./module-1007.mjs";
 import { ChatViewModel } from "./module-0978.mjs";
+import { renderSessionHoverTasks } from "./module-2372.mjs";
 import { ChatListWidget } from "./module-2376.mjs";
+import { partitionBridgeTaskDisplay } from "./module-2763.mjs";
 import { AgentSessionProviders, getAgentSessionProvider, getAgentSessionProviderIcon, getAgentSessionProviderName } from "./module-0982.mjs";
 import { fromNow, getDurationString } from "./module-0120.mjs";
 import { autorun } from "./module-0052.mjs";
@@ -37,6 +39,22 @@ var CHAT_LIST_HEIGHT = 240;
 
 var CHAT_HOVER_WIDTH = 500;
 
+function getSessionHoverTasks(resource, model) {
+  const tasks = globalThis.__ocBridgeStatusSnapshot?.tasks;
+  if (!Array.isArray(tasks) || !tasks.length) return [];
+  const sessionKey = resource.toString();
+  let requestIds;
+  return partitionBridgeTaskDisplay(tasks).slots.filter((task) => {
+    if (!task.id || String(task.id).startsWith("live:") || task.displayDeleted || task.supersededAt || task.supersededBy) return false;
+    if (!Array.isArray(task.todos) || !task.todos.length) return false;
+    // 接班后旧请求仍在卡上；有明确归属时只认当前会话，旧卡只用最近一次绑定的请求兜底。
+    if (task.chatSessionKey) return task.chatSessionKey === sessionKey;
+    if (!model || !Array.isArray(task.chatRequestIds) || !task.chatRequestIds.length) return false;
+    requestIds ??= new Set(model.getRequests().map((req) => req.id));
+    return requestIds.has(task.chatRequestIds.at(-1));
+  });
+}
+
 var AgentSessionHoverWidget = class extends Disposable {
   constructor(session, chatService, instantiationService, chatWidgetService, agentSessionsService) {
     super();
@@ -47,20 +65,44 @@ var AgentSessionHoverWidget = class extends Disposable {
     this.agentSessionsService = agentSessionsService;
     this.domNode = $(".agent-session-hover.interactive-session");
     this.domNode.style.width = `${CHAT_HOVER_WIDTH}px`;
-    this.domNode.style.height = `${HEADER_HEIGHT2 + CHAT_LIST_HEIGHT}px`;
+    this.domNode.style.height = "auto";
+    this.domNode.style.maxHeight = "max(240px, calc(85vh - 16px))";
     this.domNode.style.overflow = "hidden";
+    this.preview = append(this.domNode, $(".agent-session-hover-preview"));
+    this.preview.style.cssText = `display:flex;flex-direction:column;overflow:hidden;height:${HEADER_HEIGHT2 + CHAT_LIST_HEIGHT}px`;
     this.cts = new CancellationTokenSource();
     this._register(toDisposable(() => this.cts.cancel()));
     this.buildHeader();
-    this.contentElement = append(this.domNode, $(".agent-session-hover-content"));
+    this.contentElement = append(this.preview, $(".agent-session-hover-content"));
     this.loadingElement = append(this.contentElement, $(".agent-session-hover-loading"));
     append(this.loadingElement, renderIcon(ThemeIcon.modify(Codicon.loading, "spin")));
+    this.taskArea = append(this.domNode, $(".agent-session-hover-tasks", { role: "region", "aria-label": "当前对话任务", tabindex: "0" }));
+    this.taskArea.hidden = true;
+    this.taskListeners = globalThis.__ocBridgeTasksListeners ??= new Set();
+    this.refreshTasks = () => {
+      if (!this.domNode.isConnected || this._store.isDisposed) return;
+      const tasks = getSessionHoverTasks(this.session.resource, this.model);
+      const key = tasks.map((t) => `${t.id}:${t.revision}:${t.state}:${t.todos.map((td) => td?.status).join(",")}`).join("|");
+      if (key === this.taskKey) return;
+      this.taskKey = key;
+      renderSessionHoverTasks(this.taskArea, tasks);
+    };
+    this._register(toDisposable(() => this.taskListeners.delete(this.refreshTasks)));
     this.renderScheduler = this._register(new RunOnceScheduler(() => this.render(), 200));
   }
+  layoutList() {
+    if (this.domNode.isConnected && this.listWidget) {
+      this.listWidget.layout(this.contentElement.clientHeight || CHAT_LIST_HEIGHT, CHAT_HOVER_WIDTH);
+    }
+  }
   onRendered() {
+    this.taskListeners.add(this.refreshTasks);
+    this.refreshTasks();
+    // 先显示已有快照，再按任务栏的节流策略刷新；快速划过多行不会逐行强制请求。
+    globalThis.__ocRefreshBridgeTasksNow?.(false);
     this.modelRef ??= this.loadModel();
     if (this.listWidget) {
-      this.listWidget.layout(CHAT_LIST_HEIGHT, CHAT_HOVER_WIDTH);
+      this.layoutList();
       this.listWidget.refresh();
       return;
     }
@@ -68,12 +110,16 @@ var AgentSessionHoverWidget = class extends Disposable {
   }
   onHidden() {
     this.renderScheduler.cancel();
+    this.taskListeners.delete(this.refreshTasks);
+    this.taskKey = void 0;
+    this.taskArea.hidden = true;
+    clearNode(this.taskArea);
   }
   async loadModel() {
     if (this.session.metadata?.[SESSION_META_EHCLI_ADOPTABLE_KEY] === true) {
       this.loadingElement.remove();
       const tooltip = this.buildFallbackTooltip(this.session);
-      this.domNode.textContent = typeof tooltip === "string" ? tooltip : tooltip.value;
+      this.preview.textContent = typeof tooltip === "string" ? tooltip : tooltip.value;
       return;
     }
     let modelRef; try { modelRef = await this.chatService.acquireOrLoadSession(this.session.resource, "panel" /* Chat */, this.cts.token, "AgentSessionHoverWidget#loadModel"); } catch { modelRef = void 0; } /* hark-listfix-20261206: 加载失败时显示简要信息，不再一直转圈/空白 */
@@ -84,10 +130,12 @@ var AgentSessionHoverWidget = class extends Disposable {
     if (!modelRef) {
       this.loadingElement.remove();
       const tooltip = this.buildFallbackTooltip(this.session);
-      this.domNode.textContent = typeof tooltip === "string" ? tooltip : tooltip.value;
+      this.preview.textContent = typeof tooltip === "string" ? tooltip : tooltip.value;
       return;
     }
     this._register(modelRef);
+    this.model = modelRef.object;
+    this.refreshTasks();
     return modelRef.object;
   }
   async render() {
@@ -97,7 +145,7 @@ var AgentSessionHoverWidget = class extends Disposable {
       return;
     }
     if (this.listWidget) {
-      this.listWidget.layout(CHAT_LIST_HEIGHT, CHAT_HOVER_WIDTH);
+      this.layoutList();
       this.listWidget.refresh();
       return;
     }
@@ -115,13 +163,16 @@ var AgentSessionHoverWidget = class extends Disposable {
         rendererOptions: {
           renderStyle: "compact",
           noHeader: true,
+          hideReplyTasks: true,
           editable: false
         },
         currentChatMode: () => "ask" /* Ask */
       }
     ));
     this.listWidget = listWidget;
-    listWidget.layout(CHAT_LIST_HEIGHT, CHAT_HOVER_WIDTH);
+    this.layoutList();
+    const resize = this._register(new DisposableResizeObserver("AgentSessionHoverWidget.preview", () => this.layoutList(), getWindow(this.domNode)));
+    this._register(resize.observe(this.contentElement));
     listWidget.setScrollLock(true);
     listWidget.setViewModel(viewModel);
     listWidget.refresh();
@@ -144,7 +195,7 @@ var AgentSessionHoverWidget = class extends Disposable {
   }
   buildHeader() {
     const session = this.session;
-    const header2 = append(this.domNode, $(".agent-session-hover-header"));
+    const header2 = append(this.preview, $(".agent-session-hover-header"));
     const titleRow = append(header2, $(".agent-session-hover-title"));
     append(titleRow, $("span", void 0, session.label));
     const detailsRow = append(header2, $(".agent-session-hover-details"));

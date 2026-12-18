@@ -670,7 +670,7 @@ var AllDeChatTaskbarBadge = class extends Disposable {
     };
     globalThis.__ocRefreshSessionStateColors = () => this._schedule(true);
     this._settledReplyRequests = new Set();
-    globalThis.__ocRefreshBridgeTasksNow = () => { void this._refreshBridgeTasks(true); };
+    globalThis.__ocRefreshBridgeTasksNow = (force = true) => { void this._refreshBridgeTasks(force); };
     globalThis.__ocBridgeTasksForTurn = (sessKey, requestId, agentLabel, isLatestActive) => this._matchBridgeTaskForTurn(sessKey, requestId, agentLabel, isLatestActive);
     globalThis.__ocBridgeTaskListForTurn = (sessKey, requestId) => this._matchBridgeTaskListForTurn(sessKey, requestId);
     globalThis.__ocSettleCompletedReplyTask = (requestId, succeeded) => {
@@ -989,7 +989,7 @@ var AllDeChatTaskbarBadge = class extends Disposable {
       if (snap && typeof snap === "object" && Array.isArray(snap.tasks)) {
         this._bridgeSnapshot = snap;
         globalThis.__ocBridgeStatusSnapshot = snap;
-        const digest = snap.tasks.map((t) => `${t.id}:${t.revision ?? 0}:${t.state}:${(t.chatRequestIds ?? []).join(",")}:${(t.todos ?? []).map((td) => `${td.id}:${td.status}`).join(",")}:${(t.questions ?? []).map((q) => `${q.id ?? ""}:${q.status ?? ""}`).join(",")}`).join("|");
+        const digest = snap.tasks.map((t) => `${t.id}:${t.revision ?? 0}:${t.state}:${t.chatSessionKey ?? ""}:${t.executionUnverified ? 1 : 0}:${(t.chatRequestIds ?? []).join(",")}:${(t.todos ?? []).map((td) => `${td.id}:${td.status}`).join(",")}:${(t.questions ?? []).map((q) => `${q.id ?? ""}:${q.status ?? ""}`).join(",")}`).join("|");
         const ocArchDigest = digest + "#" + (Array.isArray(snap.replyArchive) ? snap.replyArchive.map((t) => `${t.id}:${t.revision ?? 0}:${t.state}`).join("|") : "");
         if (ocArchDigest !== this._lastBridgeDigest) {
           this._lastBridgeDigest = ocArchDigest;

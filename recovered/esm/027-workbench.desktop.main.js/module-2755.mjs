@@ -491,6 +491,7 @@ var AgentSessionRenderer = class extends Disposable {
       id: `agent.session.hover.${session.resource.toString()}`,
       content: widget.domNode,
       style: 1 /* Pointer */,
+      appearance: { maxHeightRatio: 0.85 },
       onDidShow: () => {
         const previousPauseDisposable = pauseDisposable;
         pauseDisposable = this.options.pauseSessionUpdates?.();
