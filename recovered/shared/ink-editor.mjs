@@ -60,6 +60,11 @@
     :host(.in-place),.placed{background:transparent;position:relative;overflow:hidden;cursor:default}
     .placed article{position:absolute;overflow:hidden;outline:1px solid var(--ring);background:var(--paper)}
     .placed figure{width:100%;height:100%;margin:0}
+    .placed.live article,.placed.live figure{background:transparent;outline:0;box-shadow:none}
+    .placed.live figure canvas:first-child{visibility:hidden}
+    header.panel-title{cursor:grab;touch-action:none}
+    header.panel-title.dragging{cursor:grabbing}
+    header.panel-title:before{content:'';flex:none;width:9px;height:15px;margin-inline:3px 6px;opacity:.65;background:radial-gradient(circle,currentColor 1px,transparent 1.2px) 0 0/4.5px 5px}
     .ribbon{position:absolute;width:min(510px,calc(100% - 8px));max-height:calc(100% - 8px);overflow:auto;scrollbar-width:none;border:1px solid var(--rule);border-radius:5px;background:var(--bar);box-shadow:0 3px 14px #0005;cursor:default}
     .ribbon footer{border:0;flex-wrap:wrap;gap:2px;padding:4px}
     .ribbon nav{flex:1 1 auto;gap:1px}.ribbon button:not(.primary){padding-inline:5px}
@@ -95,7 +100,7 @@
     canvas.getContext('2d').drawImage(img, x, y, w, h, 0, 0, canvas.width, canvas.height);
     return canvas;
   }
-  function open({ doc = document, source, commit, signal, mount, title, onClose, placement, copyImage, doneLabel = '继续', maxBytes = 12 * 1024 * 1024 }) {
+  function open({ doc = document, source, commit, signal, mount, title, onClose, placement, copyImage, bindTitle, liveLayer, doneLabel = '继续', maxBytes = 12 * 1024 * 1024 }) {
     if (signal?.aborted || (mount || doc).querySelector('[data-allde-ink]')) return false;
     const win = doc.defaultView, previous = doc.activeElement;
     const parent = mount || doc.fullscreenElement || doc.querySelector('.monaco-workbench') || doc.body;
@@ -108,11 +113,17 @@
     dlg.style.cssText = 'padding:0;overflow:hidden;outline:0;-webkit-app-region:no-drag;' + (mount
       ? 'position:absolute;inset:0;z-index:100;display:block;pointer-events:auto;'
       : 'position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(1320px,94vw);height:min(940px,92dvh);max-width:100vw;max-height:100dvh;border:1px solid var(--vscode-widget-border,var(--border,#80808066));border-radius:6px;box-shadow:0 10px 38px #0005;background:transparent;');
-    if (!mount && win.innerWidth < 600) dlg.style.cssText += 'width:100vw;height:100dvh;border:0;border-radius:0;';
+    if (!mount && (bindTitle || win.innerWidth < 600)) {
+      // The floatball already owns a positioned native window. Cover its client
+      // area exactly, including when it is resized past the compact breakpoint.
+      Object.assign(dlg.style,{margin:'0',width:'100%',height:'100%',maxWidth:'none',maxHeight:'none',border:'0',borderRadius:'0',boxShadow:'none'});
+    }
     const host = make(doc, 'div', dlg);
     const root = host.attachShadow({mode:'open'});
     make(doc, 'style', root, css);
     const main = make(doc, 'main', root), header = make(doc, 'header', main);
+    if (bindTitle) { header.className = 'panel-title'; header.title = '拖动移动窗口'; }
+    const releaseTitle = bindTitle?.(header);
     const article = make(doc, 'article', main), figure = make(doc, 'figure', article);
     const base = make(doc, 'canvas', figure), ink = make(doc, 'canvas', figure);
     const colors = make(doc, 'section', main), extra = make(doc, 'section', main);
@@ -149,6 +160,7 @@
       win.removeEventListener('keyup', releaseSpace, true);
       win.removeEventListener('blur', releaseSpace);
       signal?.removeEventListener('abort', close);
+      releaseTitle?.();
       observer.disconnect(); win.cancelAnimationFrame(frame);
       if (!mount) dlg.close();
       dlg.remove(); original?.close?.(); original = null;
@@ -178,6 +190,7 @@
     const nav = make(doc, 'nav', footer);
     nav.setAttribute('aria-label','标注工具');
     for (const [id, label] of Object.entries({pen:'画笔',arrow:'箭头',rect:'矩形',oval:'椭圆',text:'文字批注',erase:'橡皮擦（只擦标注）',crop:'裁剪'})) {
+      if (liveLayer && id === 'crop') continue;
       tools.set(id, button(nav, label, () => select(id), id));
     }
     const palette = button(footer,'颜色与粗细',() => {
@@ -202,18 +215,20 @@
     for (const input of [width, height]) { input.min = 1; input.max = 8192; }
     width.onchange = () => { if (view) height.value = Math.max(1, Math.round(+width.value * view.h / view.w)); };
     height.onchange = () => { if (view) width.value = Math.max(1, Math.round(+height.value * view.w / view.h)); };
-    const resize = button(nav, '调整大小', () => select('resize'),'resize'); tools.set('resize', resize);
-    if (source) {
+    if (!liveLayer) tools.set('resize', button(nav, '调整大小', () => select('resize'),'resize'));
+    if (source && !liveLayer) {
       tools.set('cut', button(nav, '擦除原图', () => select('cut'),'cut'));
       tools.set('key', button(nav, '移除背景', () => select('key'),'key'));
     }
     const save = button(footer, doneLabel, () => finish()); save.className = 'primary';
-    save.title = '将标注图加入对话草稿 (Ctrl+Enter)';
+    save.title = liveLayer ? '在电脑画面上保留标注 (Ctrl+Enter)' : '将标注图加入对话草稿 (Ctrl+Enter)';
     const shortcuts = {p:'pen',b:'pen',a:'arrow',r:'rect',o:'oval',t:'text',e:'erase',c:'crop'};
+    if (liveLayer) delete shortcuts.c;
     for (const [key,id] of Object.entries(shortcuts)) if (key !== 'b') tools.get(id).title += ' ('+key.toUpperCase()+')';
     let ribbon;
     if (placement) {
       host.className = 'in-place'; main.className = 'placed'; header.hidden = true;
+      if (liveLayer) main.classList.add('live');
       ribbon = make(doc,'div',main); ribbon.className = 'ribbon';
       ribbon.append(note,colors,extra,footer); save.before(undoBtn,redoBtn,cancel);
       // The toolbar is outside the exported canvas. Keep it next to the
@@ -249,6 +264,7 @@
         const x = bounds.x + view.x * bounds.w / original.width, y = bounds.y + view.y * bounds.h / original.height;
         const w = view.w * bounds.w / original.width, h = view.h * bounds.h / original.height;
         Object.assign(article.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});
+        if (bounds.clip) article.style.clipPath = bounds.clip;
         const below = y + h + 7;
         const top = below + rh + 4 <= main.clientHeight ? below : y >= rh + 11 ? y - rh - 7 : main.clientHeight - rh - 6;
         ribbon.style.left = Math.max(4,Math.min(main.clientWidth-rw-4,x+w-rw))+'px';
@@ -322,12 +338,16 @@
       }
       c.restore();
     }
+    function resetInk() {
+      ctx.clearRect(0,0,view.w,view.h);
+      if (liveLayer?.width) ctx.drawImage(liveLayer,0,0,view.w,view.h);
+    }
     // Operations use original pixel coordinates. Crop is a viewport, not a lossy rewrite.
     function replay(resetSize, preview = false) {
       // Shape previews change the annotation layer only. A background color
       // removal can cost millions of pixel visits, so do not run it per move.
       if (preview) {
-        ctx.clearRect(0,0,view.w,view.h);
+        resetInk();
         for (const op of history) if (op.tool !== 'key' && op.tool !== 'cut') paint(op);
         if (active) paint(active);
         return;
@@ -340,7 +360,7 @@
       }
       fit();
       bg.clearRect(0,0,view.w,view.h); bg.drawImage(original,-view.x,-view.y);
-      ctx.clearRect(0,0,view.w,view.h);
+      resetInk();
       for (const op of history) paint(op);
       if (active) paint(active);
       undoBtn.disabled = !history.length; redoBtn.disabled = !redo.length;
@@ -408,6 +428,12 @@
       if (tool === 'text' && text.value.trim()) { message('请先点击画面放置文字。',true); text.focus(); return; }
       const w = +width.value, h = +height.value;
       if (![w,h].every(n => Number.isInteger(n) && n > 0 && n <= 8192) || w*h > 16000000) return message('请调整尺寸，最多 1600 万像素。',true);
+      // Screen annotations belong to the viewer, not to the attachment encoder.
+      // Store strokes only. The remote frame continues to change underneath.
+      if (liveLayer && mode === 'commit') {
+        liveLayer.width = ink.width; liveLayer.height = ink.height;
+        liveLayer.getContext('2d').drawImage(ink,0,0); close(); return;
+      }
       saving = main.inert = true; message('正在生成图片…');
       try {
         const out = doc.createElement('canvas'); out.width = w; out.height = h;

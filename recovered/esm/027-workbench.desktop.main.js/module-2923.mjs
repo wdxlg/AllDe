@@ -98,6 +98,9 @@ var ExtensionRecommendationNotificationService = class extends Disposable {
     return distinct([...JSON.parse(this.storageService.get(ignoreImportantExtensionRecommendationStorageKey, 0 /* PROFILE */, "[]"))].map((i2) => i2.toLowerCase()));
   }
   hasToIgnoreRecommendationNotifications() {
+    // The browser shares the desktop profile. Suppress only unsolicited
+    // recommendations here, without persisting a setting on the host.
+    if (globalThis.__ocShim) return true;
     const config = this.configurationService.getValue("extensions");
     return config.ignoreRecommendations || !!config.showRecommendationsOnlyOnDemand;
   }

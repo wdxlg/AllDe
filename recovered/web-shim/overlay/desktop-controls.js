@@ -96,10 +96,9 @@
 				place({ ...next, x: initial.x + dx, y: initial.y + dy });
 			}
 		}
-		for (const handle of [title, grip]) {
-			const resize = handle === grip;
+		function bindHandle(handle, resize) {
 			handle.onpointerdown = e => {
-				if (drag || floating() || e.button !== 0 || !e.isPrimary) return;
+				if (drag || floating() || e.button !== 0 || !e.isPrimary || (!resize && e.target.closest('button,input,select,a'))) return;
 				e.preventDefault(); e.stopPropagation();
 				drag = { id: e.pointerId, x: e.clientX, y: e.clientY, initial: startBox() };
 				handle.setPointerCapture(e.pointerId);
@@ -111,15 +110,23 @@
 			};
 			handle.onlostpointercapture = handle.onpointercancel = handle.onpointerup = e => { if (drag?.id === e.pointerId) drag = undefined; };
 			handle.onkeydown = e => {
+				if (e.target !== handle) return;
 				const delta = { ArrowLeft: [-12, 0], ArrowRight: [12, 0], ArrowUp: [0, -12], ArrowDown: [0, 12] }[e.key];
 				if (!delta || floating()) return;
 				e.preventDefault(); e.stopPropagation(); change(startBox(), ...delta, resize || e.shiftKey);
 			};
+			return () => {
+				drag = undefined;
+				handle.onpointerdown = handle.onpointermove = handle.onpointerup = null;
+				handle.onlostpointercapture = handle.onpointercancel = handle.onkeydown = null;
+			};
 		}
+		bindHandle(title, false); bindHandle(grip, true);
 		title.tabIndex = 0;
 		title.title = '拖动移动 · 双击复位 · 方向键移动 · Shift + 方向键调整大小';
 		title.ondblclick = reset;
-		return { place, reset, constrain() { if (box) place(box); }, get placed() { return !!box; } };
+		return { place, reset, bindTitle: handle => bindHandle(handle, false),
+			constrain() { if (box) place(box); }, get placed() { return !!box; } };
 	}
 
 	// Size the wrapper itself rather than stretching an object-fit letterbox:
@@ -326,19 +333,138 @@
 			}
 		}
 	}
-	// Draw over the visible part of the screen. The input stage stays inert
-	// until the editor closes; only the flattened PNG goes into the draft.
-	function markPlacement(root, stage, source) {
-		return () => {
-			const bounds = root.getBoundingClientRect(), screen = stage.getBoundingClientRect();
-			const scale = Math.min(screen.width / source.width, screen.height / source.height);
-			const w = source.width * scale, h = source.height * scale;
-			return { x:screen.left-bounds.left+(screen.width-w)/2, y:screen.top-bounds.top+(screen.height-h)/2, w, h };
+	// This controller deliberately has no chat, session or upload dependencies.
+	// Keep the alpha layer in the same transformed wrapper as the live image.
+	function screenInk({ root, stage, img, wrap, state, markBtn, settings, dismiss, view, monSel }) {
+		const layer = make('canvas', 'dc-screen-ink');
+		layer.width = layer.height = 0;
+		layer.setAttribute('aria-hidden', 'true'); wrap.append(layer);
+		const clear = action(make('button', ''), 'close', '清除画面标注', '清除画面标注');
+		settings.append(clear); clear.hidden = true;
+		let editing, monitor, aspect;
+		function placement() {
+			const b = root.getBoundingClientRect(), s = stage.getBoundingClientRect(), r = img.getBoundingClientRect();
+			const edges = [s.top-r.top, r.right-s.right, r.bottom-s.bottom, s.left-r.left];
+			return { x:r.left-b.left-root.clientLeft, y:r.top-b.top-root.clientTop, w:r.width, h:r.height,
+				clip:'inset(' + edges.map(n => Math.max(0,n)+'px').join(' ') + ')' };
+		}
+		function reset() {
+			editing?.abort(); layer.width = layer.height = 0;
+			clear.hidden = true; markBtn.classList.remove('dc-has-ink');
+		}
+		function loaded() {
+			markBtn.disabled = !img.naturalWidth;
+			if (monitor !== state.monitor || Math.abs(img.naturalWidth / img.naturalHeight - aspect) > .01) reset();
+			monitor = state.monitor; aspect = img.naturalWidth / img.naturalHeight;
+		}
+		function finish() {
+			editing = null; layer.hidden = false; clear.hidden = !layer.width;
+			markBtn.classList.toggle('dc-has-ink', !!layer.width); root.classList.remove('dc-marking');
+		}
+		clear.onclick = () => { reset(); dismiss(true); };
+		markBtn.onclick = () => {
+			if (editing || !img.naturalWidth || root.querySelector('[data-allde-ink]')) return;
+			dismiss(); view.cancel(); loaded();
+			try {
+				const source = window.allDeInk.snapshot(img);
+				editing = new AbortController(); layer.hidden = true; root.classList.add('dc-marking');
+				if (!window.allDeInk.open({ mount:root, source, placement, liveLayer:layer, title:'画面标注',
+					doneLabel:'完成', signal:editing.signal, onClose:finish })) finish();
+			} catch (error) { finish(); markBtn.title = error.message || '请等待电脑画面加载后再标注'; }
 		};
+		img.addEventListener('load', loaded); monSel.addEventListener('change', reset); loaded();
+		return { reset, dispose() {
+			img.removeEventListener('load', loaded); monSel.removeEventListener('change', reset);
+			layer.remove(); clear.remove(); markBtn.onclick = null;
+		} };
+	}
+
+	// Freeze only the remote desktop, never the chat or the surrounding page.
+	// On release, give the editor a new canvas containing *only* the selected
+	// pixels. Undo and resize must not be able to reveal the rest of the screen.
+	function selectDesktopRegion({ root, img, signal, commit, onClose, report }) {
+		if (signal.aborted || root.querySelector('[data-allde-ink]')) return false;
+		const frame = window.allDeInk.snapshot(img);
+		const cover = make('div','dc-region'); cover.tabIndex = -1;
+		cover.dataset.alldeInk = 'region'; cover.setAttribute('role','dialog');
+		cover.setAttribute('aria-label','拖动框选截图区域，Esc 取消');
+		const hint = make('div','dc-region-tip','拖动框选截图区域 · Esc 或右键取消');
+		const cancel = make('button','dc-region-cancel','取消');
+		const box = make('div','dc-region-box'); box.hidden = true;
+		const siblings = [...root.children].filter(el => !el.inert);
+		const previous = document.activeElement;
+		for (const el of siblings) el.inert = true;
+		cover.append(frame, box, hint, cancel); root.append(cover);
+		let start, editing = false, closed = false;
+		function layout() {
+			const k = Math.min(cover.clientWidth/frame.width,cover.clientHeight/frame.height);
+			const w = frame.width*k, h = frame.height*k;
+			const x = (cover.clientWidth-w)/2, y = (cover.clientHeight-h)/2;
+			Object.assign(frame.style,{width:w+'px',height:h+'px',left:x+'px',top:y+'px'});
+			return { x,y,k };
+		}
+		let lastSize;
+		const observer = new ResizeObserver(() => {
+			const size = cover.clientWidth + ':' + cover.clientHeight;
+			if (lastSize && lastSize !== size && !editing) { start = null; box.hidden = true; hint.hidden = false; }
+			lastSize = size; layout();
+		});
+		function close() {
+			if (closed) return;
+			closed = true; signal.removeEventListener('abort',close); observer.disconnect(); cover.remove(); frame.width = 0;
+			for (const el of siblings) el.inert = false;
+			if (previous?.isConnected) previous.focus({preventScroll:true});
+			onClose();
+		}
+		function point(e) {
+			const r = frame.getBoundingClientRect();
+			return { x:clamp(Math.round((e.clientX-r.left)*frame.width/r.width),frame.width),
+				y:clamp(Math.round((e.clientY-r.top)*frame.height/r.height),frame.height) };
+		}
+		function selection(e) {
+			const p = point(e);
+			return { x:Math.min(start.x,p.x),y:Math.min(start.y,p.y),w:Math.abs(start.x-p.x),h:Math.abs(start.y-p.y) };
+		}
+		function place(rect) {
+			const {x,y,k} = layout();
+			return { x:x+rect.x*k, y:y+rect.y*k, w:rect.w*k, h:rect.h*k };
+		}
+		frame.onpointerdown = e => {
+			if (editing || start || e.button !== 0 || !e.isPrimary) return;
+			e.preventDefault(); frame.setPointerCapture(e.pointerId);
+			start = { ...point(e), id:e.pointerId }; hint.hidden = true;
+		};
+		frame.onpointermove = e => {
+			if (start?.id !== e.pointerId) return;
+			const rect = selection(e), {x,y,w,h} = place(rect);
+			box.hidden = false; box.dataset.size = rect.w+' × '+rect.h;
+			Object.assign(box.style,{ left:x+'px',top:y+'px',width:w+'px',height:h+'px' });
+		};
+		frame.onlostpointercapture = frame.onpointercancel = e => {
+			if (start?.id === e.pointerId) { start = null; box.hidden = true; hint.hidden = false; }
+		};
+		frame.onpointerup = e => {
+			if (start?.id !== e.pointerId) return;
+			const rect = selection(e); start = null; box.hidden = true;
+			if (rect.w < 4 || rect.h < 4) { hint.hidden = false; return; }
+			const source = make('canvas',''); source.width = rect.w; source.height = rect.h;
+			source.getContext('2d').drawImage(frame,rect.x,rect.y,rect.w,rect.h,0,0,rect.w,rect.h);
+			editing = true; cancel.hidden = true; frame.style.filter = 'brightness(.5)';
+			try {
+				if (!window.allDeInk.open({mount:cover,source,signal,placement:() => place(rect),title:'区域截图',
+					doneLabel:'完成',maxBytes:6*1024*1024,commit,onClose:close})) close();
+			} catch (error) { close(); report(error); }
+		};
+		cancel.onclick = close;
+		cover.onkeydown = e => { e.stopPropagation(); if (!editing && e.key === 'Escape') { e.preventDefault(); close(); } };
+		cover.oncontextmenu = e => { e.preventDefault(); if (!editing) close(); };
+		for (const name of ['pointerdown','pointermove','pointerup','click','dblclick','wheel','keyup']) cover.addEventListener(name,e=>e.stopPropagation());
+		signal.addEventListener('abort',close,{once:true}); layout(); observer.observe(cover); cover.focus({preventScroll:true});
+		return true;
 	}
 	// The viewer owns the outer window. Inside it use the actual floatball
 	// document, not a second implementation of its composer or turn renderer.
-	function conversationPanel({ root, dock, chatBtn, dismiss, viewerChat, canChoose, canApprove, canVoice, panelUrl, screenBounds, img, stage, markBtn, view }) {
+	function conversationPanel({ root, dock, chatBtn, dismiss, viewerChat, canChoose, canApprove, canVoice, panelUrl, screenBounds, img, view }) {
 		dock.className = 'dc-dock dc-assistant';
 		dock.setAttribute('role', 'region'); dock.setAttribute('aria-label', '对话');
 		const head = make('div', 'dc-chat-head'), title = make('strong', 'dc-chat-title');
@@ -361,7 +487,7 @@
 			const b = bounds(), w = Math.min(420, b.w - 24), h = Math.min(570, b.h - 24);
 			panel.place({ x: b.x + b.w - w - 12, y: b.y + b.h - h - 12, w, h });
 		};
-		let allowed = false, frame, ui, tools, session, editor, pendingMark, lastCheck, permissions;
+		let allowed = false, frame, ui, tools, session, editor, lastCheck, permissions;
 		const visible = () => allowed && !dock.hidden && !!dock.getClientRects().length && !document.hidden;
 		const valid = s => !!s && allowed && s === session;
 		const stale = () => Error('对话已变更，请重新操作。');
@@ -383,7 +509,7 @@
 		function release(key) {
 			const s = session;
 			if (!s || s.key !== key) return;
-			session = undefined; editor?.abort(); editor = null; pendingMark = null;
+			session = undefined; editor?.abort(); editor = null;
 			checks.replaceChildren(); lastCheck = ''; notice.textContent = '';
 			if (s.handle) void viewerChat({ action: 'release', handle: s.handle }).catch(() => {});
 		}
@@ -501,35 +627,31 @@
 			if (width > 8192 || height > 8192 || width * height > 16000000) throw Error('图片尺寸过大。');
 			return { path, name, thumb: path, width, height };
 		}
-		function draw(old, source) {
+		function editAttachment(old, region) {
 			const s = session;
 			if (!valid(s) || editor) return;
 			if (!old && ui.S.atts.filter(a => a.kind === 'image').length >= 8) return tools.toast('每次最多发送 8 张图片。', true);
-			const capture = !!source;
 			dismiss(); view.cancel();
 			const controller = editor = new AbortController();
 			try {
-				const opened = window.allDeInk.open({ mount: root, signal: controller.signal, maxBytes: 6 * 1024 * 1024,
-					doneLabel: '完成', placement: capture ? markPlacement(root, stage, source) : undefined,
-					source: source || (old ? Uint8Array.from(atob(old.path.split(',')[1]), c => c.charCodeAt(0)) : null),
-					title: capture ? '标注 · 当前帧' : old?.name || '绘制',
+				const options = { signal:controller.signal,
 					onClose() { if (editor === controller) editor = null; focus(); },
 					async commit(blob) {
-						const result = await imageData(blob, old?.name || (capture ? '标注.png' : '绘图.png'));
+						const result = await imageData(blob, old?.name || (region ? '截图.png' : '绘图.png'));
 						if (!valid(s) || controller.signal.aborted || (old && !ui.S.atts.includes(old))) throw stale();
+						if (!old && ui.S.atts.filter(a => a.kind === 'image').length >= 8) throw Error('每次最多发送 8 张图片。');
 						if (old) { Object.assign(old, result); ui.renderAtts(); } else ui.addImage(result);
 					}
-				});
+				};
+				const opened = region ? selectDesktopRegion({ root,img,...options,report:e=>tools.toast(e.message,true) })
+					: window.allDeInk.open({ ...options, mount:dock, bindTitle:panel.bindTitle, maxBytes:6*1024*1024,
+						source:old ? Uint8Array.from(atob(old.path.split(',')[1]), c=>c.charCodeAt(0)) : null,
+						title:old?.name || '绘制' });
 				if (!opened) editor = null;
 			} catch (e) { editor = null; tools.toast(e.message, true); }
 		}
-		function capture() {
-			if (!allowed || editor) return;
-			try {
-				const source = window.allDeInk.snapshot(img, stage);
-				open(); if (ui) draw(null, source); else pendingMark = source;
-			} catch (e) { open(); notice.textContent = e.message || '无法读取当前画面。'; }
-		}
+		function capture() { editAttachment(null,true); }
+		function draw(old) { editAttachment(old,false); }
 		async function importFiles(files) {
 			const s = session;
 			if (files.length > 8) return tools.toast('请一次选择不超过 8 个文件。', true);
@@ -562,7 +684,7 @@
 			mount(renderer, helpers) { ui = renderer; tools = helpers; },
 			panelReady() {
 				notice.textContent = ''; sync();
-				if (pendingMark) { const source = pendingMark; pendingMark = null; draw(null, source); } else focus();
+				focus();
 			},
 			setBusy: sync, hidePanel: hide,
 			readError(message) { notice.textContent = message || '读取对话失败。'; },
@@ -596,7 +718,7 @@
 		}
 		function end() {
 			hide(); release(session?.key);
-			frame?.remove(); frame = ui = tools = pendingMark = undefined;
+			frame?.remove(); frame = ui = tools = undefined;
 			notice.textContent = ''; host.selection = ''; sync();
 		}
 		function open() {
@@ -619,12 +741,12 @@
 			dock.insertBefore(child, checks);
 		}
 		chatBtn.onclick = () => dock.hidden ? open() : hide();
-		fold.onclick = hide; markBtn.onclick = capture;
+		fold.onclick = hide;
 		fresh.onclick = () => { if (!ui) return; tools.closeModelPicker(); tools.closeCx(); tools.closeCtxm(); ui.newChat(); };
 		dock.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape' && !e.isComposing) hide(); });
 		dock.hidden = true; sync();
 		return { end, constrain, access(value) {
-			chatBtn.hidden = markBtn.hidden = !value;
+			chatBtn.hidden = !value;
 			const revoked = allowed && !value;
 			allowed = value;
 			if (revoked) end();
@@ -639,7 +761,7 @@
 		} };
 	}
 
-	function legacyConversationPanel({ root, dock, chatBtn, dismiss, viewerChat, canChoose, canApprove, screenBounds, img, stage, markBtn, view }) {
+	function legacyConversationPanel({ root, dock, chatBtn, dismiss, viewerChat, canChoose, canApprove, screenBounds, img, view }) {
 		dock.className = 'dc-dock dc-assistant';
 		dock.setAttribute('role', 'region'); dock.setAttribute('aria-label', '对话');
 		const head = make('div', 'dc-chat-head');
@@ -666,7 +788,7 @@
 		const attachment = make('div', 'dc-attachment');
 		const file = make('input', ''); file.type = 'file'; file.accept = 'image/png,image/jpeg,image/webp'; file.hidden = true;
 		const upload = action(make('button', ''), 'image', '添加图片，也可粘贴或拖入');
-		const capture = action(make('button', ''), 'mark', '标注当前画面');
+		const capture = action(make('button', ''), 'camera', '区域截图');
 		const footer = make('div', 'dc-chat-footer');
 		const model = make('select', 'dc-model'); model.setAttribute('aria-label', '选择对话模型');
 		const options = action(make('button', ''), 'settings', '模型选项');
@@ -724,14 +846,12 @@
 			if (picture && kind !== 'edit') { void open(); status('请先发送或移除待发图片',true); return; }
 			const n = epoch;
 			try {
-				const source = kind === 'mark' ? window.allDeInk.snapshot(img, stage) : kind === 'edit' ? ocInkBytes(picture) : null;
+				const source = kind === 'edit' ? ocInkBytes(picture) : null;
 				dismiss(); view.cancel();
 				const controller = editor = new AbortController();
 				// A sibling of the input stage: pointer capture, touch and keyboard
 				// shortcuts must never enter the remote input listeners.
-				const opened = window.allDeInk.open({ mount:root, source, signal:controller.signal, maxBytes:6*1024*1024,
-					doneLabel:'完成', placement:kind === 'mark' ? markPlacement(root, stage, source) : undefined,
-					title:kind === 'mark' ? '标注 · 当前帧' : kind === 'edit' ? '图片预览' : '绘制',
+				const options = { signal:controller.signal,
 					onClose() { editor = null; if (picture && !dock.hidden && !matchMedia('(pointer: coarse)').matches) input.focus({preventScroll:true}); },
 					async commit(blob) {
 						const data = await new Promise((resolve,reject) => {
@@ -743,12 +863,13 @@
 						if (controller.signal.aborted || !allowed || epoch !== n || working) throw Error('对话已变化，请重新打开。');
 						setPicture(data); sync(); void open();
 					}
-				});
+				};
+				const opened = kind === 'region' ? selectDesktopRegion({root,img,...options,report:e=>status(e.message,true)})
+					: window.allDeInk.open({mount:root,source,...options,maxBytes:6*1024*1024,title:kind === 'edit' ? '图片预览' : '绘制'});
 				if (!opened) editor = null;
 			} catch (err) { editor?.abort(); editor = null; void open(); status(err.message || '无法读取画面',true); }
 		}
 		function ocInkBytes(data) { return Uint8Array.from(atob(data.split(',')[1]), s => s.charCodeAt(0)); }
-		markBtn.onclick = () => editPicture('mark');
 		remove.onclick = () => { setPicture(null); sync(); }; thumb.onclick = () => editPicture('edit');
 		async function attach(blob) {
 			if (!blob || !allowed || importing || working) return;
@@ -771,7 +892,7 @@
 			} catch { if (n === epoch) status('图片读取失败，请换一张'); }
 			finally { if (n === epoch) { importing = false; sync(); } }
 		}
-		upload.onclick = () => file.click(); capture.onclick = () => editPicture('mark');
+		upload.onclick = () => file.click(); capture.onclick = () => editPicture('region');
 		file.onchange = () => { void attach(file.files[0]); file.value = ''; };
 		input.onpaste = e => {
 			const image = e.clipboardData?.files[0];
@@ -815,7 +936,7 @@
 			if (working || busy) showOptions(false);
 			action(send, busy ? 'stop' : 'send', busy ? '停止回复' : '发送消息');
 			send.disabled = !allowed || working || !handle || (!busy && (importing || !input.value.trim() && !picture));
-			thumb.disabled = remove.disabled = markBtn.disabled = working || importing;
+			thumb.disabled = remove.disabled = capture.disabled = working || importing;
 			upload.disabled = capture.disabled = working || importing || !!picture;
 			chatBtn.classList.toggle('dc-running', busy);
 			chatBtn.setAttribute('aria-expanded', String(!dock.hidden));
@@ -825,7 +946,7 @@
 			const follow = atEnd();
 			if (!turns.length) {
 				const empty = make('div', 'dc-empty');
-				const mark = action(make('button', ''), 'mark', '标注当前画面', '标注画面');
+				const mark = action(make('button', ''), 'camera', '区域截图', '区域截图');
 				const draw = action(make('button', ''), 'ink', '绘制图片', '绘图');
 				mark.onclick = capture.onclick; draw.onclick = () => editPicture('draw');
 				empty.append(make('span', '', '收起可续聊，关闭电脑页面后不保留记录。'), mark, draw);
@@ -962,7 +1083,6 @@
 		end();
 		return { end, constrain, access(value) {
 			chatBtn.hidden = !value;
-			markBtn.hidden = !value;
 			if (allowed && !value) end();
 			allowed = value;
 			if (!canChoose()) { model.replaceChildren(); models = []; drafts.clear(); modelChanged(); }
@@ -1070,7 +1190,8 @@
 		};
 		let direct = false;
 		const view = viewport(stage, img, wrap, state, fitBtn, settings, cancelDrag, () => direct);
-		const assistant = conversationPanel({ root, dock, chatBtn, dismiss, viewerChat, canChoose, canApprove, canVoice, panelUrl, screenBounds, img, stage, markBtn, view });
+		const annotations = screenInk({root,stage,img,wrap,state,markBtn,settings,dismiss,view,monSel});
+		const assistant = conversationPanel({ root, dock, chatBtn, dismiss, viewerChat, canChoose, canApprove, canVoice, panelUrl, screenBounds, img, view });
 		function resize() { frame.constrain(); assistant.constrain(); }
 		window.addEventListener('resize', resize);
 		window.visualViewport?.addEventListener('resize', resize);
@@ -1130,9 +1251,9 @@
 			pressed(ctlBtn, direct); pressed(kbdBtn, state.kbdOn);
 		}
 		dismiss(); syncMode(); syncView(); syncControl(false);
-		function close() { dismiss(); assistant.end(); view.cancel(); view.reset(); typeInput.value = ''; state.kbdOn = false; }
+		function close() { dismiss(); annotations.reset(); assistant.end(); view.cancel(); view.reset(); typeInput.value = ''; state.kbdOn = false; }
 		return { syncView, syncControl, syncMode, dismiss, close, dispose() {
-			close(); observer.disconnect(); view.dispose();
+			close(); observer.disconnect(); annotations.dispose(); view.dispose();
 			window.removeEventListener('resize', resize);
 			window.visualViewport?.removeEventListener('resize', resize);
 			window.removeEventListener('pagehide', close);

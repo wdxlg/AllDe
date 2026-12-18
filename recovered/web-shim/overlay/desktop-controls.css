@@ -128,6 +128,19 @@
 	.allde-dc .dc-input { height: 34px; font-size: 16px; }
 }
 .allde-dc .dc-bar .dc-chat-btn.dc-running { box-shadow: inset 0 -2px var(--dc-blue); }
+.allde-dc .dc-bar .dc-has-ink { color: var(--dc-blue); box-shadow: inset 0 -2px currentColor; }
+.allde-dc canvas.dc-screen-ink { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.allde-dc.dc-marking .dc-dock.dc-placed { visibility: hidden; }
+.allde-dc .dc-region { position: absolute; inset: 0; z-index: 101; overflow: hidden; background: #101113; outline: none; touch-action: none; user-select: none; }
+.allde-dc .dc-region > canvas { position: absolute; cursor: crosshair; touch-action: none; }
+.allde-dc .dc-region-box { pointer-events: none; position: absolute; outline: 1px solid var(--dc-focus); box-shadow: 0 0 0 100vmax #0007; }
+.allde-dc .dc-region-tip, .allde-dc .dc-region-cancel, .allde-dc .dc-region-box:before {
+	position: absolute; padding: 5px 9px; color: var(--dc-fg); background: var(--dc-panel); border: 1px solid var(--dc-border); border-radius: 4px; font: 12px/1.45 system-ui;
+}
+.allde-dc .dc-region-tip { left: 50%; top: 10px; transform: translateX(-50%); pointer-events: none; }
+.allde-dc .dc-region-cancel { right: 10px; bottom: 10px; cursor: pointer; }
+.allde-dc .dc-region-cancel:hover { background: var(--dc-hover); }
+.allde-dc .dc-region-box:before { content: attr(data-size); left: 0; bottom: calc(100% + 4px); white-space: nowrap; }
 .allde-dc .dc-split { flex: 1 1 0; min-height: 0; display: flex; min-width: 0; }
 .allde-dc .dc-split > :is(.oc-ws-desk-stage,.oc-desk-stage) { flex: 1 1 0; min-width: 0; }
 .allde-dc .dc-dock.dc-assistant {

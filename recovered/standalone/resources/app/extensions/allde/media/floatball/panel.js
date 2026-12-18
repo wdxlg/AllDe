@@ -516,7 +516,7 @@
       if (!onPanel(owner) || (old && !S.atts.includes(old))) throw Error('原会话或附件已变化。');
       if (!old && S.atts.filter(a => a.kind === 'image').length >= 8) throw Error('每次最多发送 8 张图片。');
     }
-    window.allDeInk.open({ title:old?.name || '截图标注', source:() => fb.editImage(file.path), async commit(blob) {
+    window.allDeInk.open({ bindTitle:bindPanelDrag, title:old?.name || '截图标注', source:() => fb.editImage(file.path), async commit(blob) {
       check();
       const saved = await fb.pasteImage(new Uint8Array(await blob.arrayBuffer()));
       check();
@@ -587,7 +587,7 @@
       const actions = [
         [IC.goToFile, '选择文件…', () => viewer.pick(false)],
         [IC.folderOpened, '选择文件夹…', () => viewer.pick(true)],
-        [IC.media, '截图并标注', () => viewer.capture()],
+        [IC.media, '区域截图', () => doCapture()],
         [IC.edit, '绘制', () => viewer.draw()],
         [IC.text, '从剪贴板添加', () => doClipboard()]
       ].filter(([, label]) => cxMatch(q, label));
@@ -1159,21 +1159,27 @@
   $("bSend").onclick = () => send();
 
   // ---------- 标题栏拖动（光标显示为移动） ----------
-  {
-    const t = $("title");
+  function bindPanelDrag(t) {
     let dragging = false;
-    t.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0 || !fb || !fb.panelDown || e.target.closest("button")) return;
+    const start = e => {
+      if (dragging || !e.isPrimary || e.button !== 0 || !fb?.panelDown || e.target.closest('button,input,select,a')) return;
       e.preventDefault(); dragging = true; t.classList.add("dragging");
-      try { t.setPointerCapture(e.pointerId); } catch {}
+      try { t.setPointerCapture(e.pointerId); } catch { end(); return; }
       fb.panelDown();
-    });
+    };
     const end = () => { if (!dragging) return; dragging = false; t.classList.remove("dragging"); try { fb.panelUp(); } catch {} };
+    t.addEventListener('pointerdown', start);
     t.addEventListener("pointerup", end);
     t.addEventListener("pointercancel", end);
     t.addEventListener("lostpointercapture", end);
     addEventListener("blur", end);
+    return () => {
+      end(); removeEventListener('blur', end);
+      t.removeEventListener('pointerdown', start);
+      for (const kind of ['pointerup','pointercancel','lostpointercapture']) t.removeEventListener(kind, end);
+    };
   }
+  bindPanelDrag($('title'));
   // ---------- 标题栏 / 空状态快捷操作 ----------
   $("bNew").onclick = () => { closeCx(); closeCtxm(); closeModelPicker(); newChat(); };
   $("bHide").onclick = () => collapse();
