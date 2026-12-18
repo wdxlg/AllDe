@@ -184,6 +184,48 @@ var OC_SCROLLBAR_CSS = `
 .xterm-scrollable-element > .xterm-scrollbar.xterm-horizontal > .xterm-slider:is(.active, .xterm-active) { clip-path: inset(max(0px, calc(50% - 4px)) 1px round 999px) !important; }
 .monaco-enable-motion .monaco-scrollable-element > .scrollbar > .slider,
 .monaco-enable-motion .xterm-scrollable-element > .xterm-scrollbar > .xterm-slider { transition: clip-path 150ms cubic-bezier(0.2, 0, 0, 1), background-color 150ms ease-out; }
+
+/* Editor tabs: keep Monaco's whole drag target. The global centered clip above
+   must be disabled in this layer, including while hovering and dragging. */
+.part.editor .tabs-and-actions-container > .monaco-scrollable-element > .scrollbar.horizontal > .slider {
+  clip-path: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+.part.editor .tabs-and-actions-container > .monaco-scrollable-element > .scrollbar.horizontal > .slider::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: auto 0 0;
+  height: calc(100% - 6px);
+  border-radius: 3px 3px 0 0;
+  /* A single surface across active, inactive and running tabs. */
+  --tab-thumb-ink: color-mix(in srgb, var(--vscode-focusBorder, currentColor) 38%, var(--vscode-foreground));
+  background: color-mix(in srgb, var(--tab-thumb-ink) 40%, var(--vscode-editor-background));
+}
+.part.editor .tabs-and-actions-container > .monaco-scrollable-element > .scrollbar.horizontal:hover > .slider::before,
+.part.editor .tabs-and-actions-container > .monaco-scrollable-element > .scrollbar.horizontal > .slider.active::before {
+  height: calc(100% - 4px);
+  background: color-mix(in srgb, var(--tab-thumb-ink) 68%, var(--vscode-editor-background));
+}
+.part.editor .tabs-and-actions-container > .monaco-scrollable-element > .scrollbar.horizontal > .slider.active::before {
+  background: var(--tab-thumb-ink);
+}
+.part.editor .tabs-and-actions-container.tabs-border-bottom:has(> .monaco-scrollable-element > .scrollbar.horizontal.visible)::after {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .monaco-enable-motion .part.editor .tabs-and-actions-container > .monaco-scrollable-element > .scrollbar.horizontal > .slider::before {
+    transition: height 120ms ease-out, background-color 120ms ease-out;
+  }
+}
+@media (forced-colors: active) {
+  .part.editor .tabs-and-actions-container > .monaco-scrollable-element > .scrollbar.horizontal > .slider::before {
+    forced-color-adjust: none;
+    background: ButtonText !important;
+  }
+}
 }
 `;
 var OC_MOTION_EASE = "cubic-bezier(0.2, 0.9, 0.3, 1)";
