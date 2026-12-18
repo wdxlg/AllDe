@@ -74,11 +74,15 @@ function ensureKeepOpenMenuStyles(doc) {
   const style = doc.createElement("style");
   style.id = KEEP_OPEN_STYLE_ID;
   // 有下一级的项右侧显示 chevron（与 VS Code 菜单相同）；子级顶部的「返回」项用描述色
-  style.textContent = `.action-widget .monaco-list-row.action.oc-km-drill::after { content: "\\eab6"; font-family: codicon; font-size: 14px; line-height: inherit; margin-left: auto; padding-left: 8px; opacity: .8; }
+  style.textContent = `.action-widget .monaco-list-row.action.oc-km-drill::after,
+.action-widget .monaco-list-row.action.oc-km-select::after { content: "\\eab6"; font-family: codicon; font-size: 14px; line-height: inherit; margin-left: auto; padding-left: 8px; opacity: .8; }
 .action-widget .monaco-list-row.action.oc-km-back .title { color: var(--vscode-descriptionForeground); }
-.action-widget .monaco-list-row.action.oc-km-select .title { position:relative;display:block;min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:var(--vscode-dropdown-background);color:var(--vscode-dropdown-foreground);border:1px solid var(--vscode-dropdown-border,var(--vscode-widget-border,transparent));border-radius:3px;padding:0 24px 0 6px;line-height:18px; }
-.action-widget .monaco-list-row.action.oc-km-select[aria-expanded=true] .title { border-color:var(--vscode-focusBorder); }
-.action-widget .monaco-list-row.action.oc-km-select .title::after { content:"\\eab4";font:12px/18px codicon;position:absolute;right:6px;top:0; }`;
+.action-widget .oc-subagent-menu .monaco-list-row.action .title { min-width:0; white-space:nowrap; }
+.action-widget .oc-subagent-menu .monaco-list-row.action .description {
+  min-width:0; max-width:50%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right; font-variant-numeric:tabular-nums;
+}
+.action-widget .oc-subagent-menu .monaco-list-row.action:is(.focused,:hover) .description { color:inherit; }
+.action-widget .oc-subagent-menu .monaco-list-row.action:is(.oc-km-drill,.oc-km-select)::after { flex:none; padding-left:0; }`;
   (doc.head || doc.documentElement).appendChild(style);
 }
 // 把 Action 树（toAction / Separator / SubmenuAction，与 showContextMenu 用的相同）显示成选完不关的下拉。
@@ -130,6 +134,7 @@ function showKeepOpenActionMenu(actionWidgetService, options3) {
           item: { id: id2, label: a.label, tooltip: a.tooltip ?? "", enabled: a.enabled !== false, ocKeepOpen: true, ocDrill: true, run: () => { path.push(id2); } },
           kind: "action" /* Action */,
           label: a.label,
+          description: a.ocValue,
           tooltip: a.tooltip || void 0,
           className: "oc-km-drill",
           disabled: a.enabled === false,
@@ -168,7 +173,7 @@ function showKeepOpenActionMenu(actionWidgetService, options3) {
       items.push({
         item: a,
         kind: "action" /* Action */,
-        ...(a.ocSelect ? { className: "oc-km-select", openPicker: (row) => { if (open) a.ocSelect(row); } } : {}),
+        ...(a.ocSelect ? { className: "oc-km-select", description: a.ocValue, openPicker: (row) => { if (open) a.ocSelect(row); } } : {}),
         label: a.label,
         tooltip: a.tooltip || void 0,
         disabled: a.enabled === false,

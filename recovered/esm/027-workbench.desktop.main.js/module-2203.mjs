@@ -929,8 +929,8 @@ var OcSubagentOptionsViewItem = class extends BaseActionViewItem {
       const label = selected.toolKind === "custom" ? selected.displayName || selected.name : selected.toolLabel;
       const value = route === "none" ? "无" : ocSubagentModelName(ocSubagentModelRef(route)) || selected.modelName || "跟随";
       const tooltip = route === "none" ? `${label}：使用当前模型自己的能力` : `${label}：${value}\n${selected.displayName || selected.name} · ${selected.description}`;
-      actions.push(Object.assign(toAction({ id, label: `${label}：${value}`, tooltip, run: () => void 0 }), {
-        ocKeepOpen: true, ocSelect: (row) => this.pickToolModel(row, signal, id, key, label, items)
+      actions.push(Object.assign(toAction({ id, label, tooltip, run: () => void 0 }), {
+        ocValue: value, ocKeepOpen: true, ocSelect: (row) => this.pickToolModel(row, signal, id, key, label, items)
       }));
     }
     return actions;
@@ -960,9 +960,9 @@ var OcSubagentOptionsViewItem = class extends BaseActionViewItem {
     // 模型选择
     const missing = o.model && !this.availableModels().some((m) => same(m, o.model));
     const modelName = ocSubagentSelectionLabel(o) + (missing ? `（${OC_SUBAGENT_TEXT.unavailable}）` : "");
-    const modelSelect = Object.assign(toAction({ id: "allde.subagents.model", label: modelName,
+    const modelSelect = Object.assign(toAction({ id: "allde.subagents.model", label: OC_SUBAGENT_TEXT.modelTitle,
       tooltip: `${modelName}\n跟随当前模型、按任务自选子代理，或指定一个模型`, run: () => void 0
-    }), { ocKeepOpen: true, ocSelect: (row) => this.pickDefaultModel(row, signal) });
+    }), { ocValue: modelName, ocKeepOpen: true, ocSelect: (row) => this.pickDefaultModel(row, signal) });
     // 已配置的子代理 / 模型工具：快速启停
     const profiles = Array.isArray(this.ocProfiles) ? this.ocProfiles : [];
     const toolItems = this.toolActions(profiles, o.toolRoutes, signal);
@@ -978,15 +978,10 @@ var OcSubagentOptionsViewItem = class extends BaseActionViewItem {
       }
     })));
     return [
-      header("allde.subagents.scope", o.started ? "\u53ea\u6539\u8fd9\u4e2a\u5bf9\u8bdd" : "\u65b0\u5bf9\u8bdd\u914d\u7f6e\uff1a\u4e0d\u5f71\u54cd\u5df2\u6709\u5bf9\u8bdd"),
-      new Separator(),
+      header("allde.subagents.scope", o.started ? "仅当前对话" : "新对话默认设置"),
       sw(toAction({ id: "allde.subagents.enabled", label: "\u5141\u8bb8\u4f7f\u7528\u5b50\u4ee3\u7406", tooltip: "\u5173\u95ed\u540e\u672c\u5bf9\u8bdd\u4e0d\u518d\u5411 Agent \u63d0\u4f9b\u521b\u5efa\u5b50\u4ee3\u7406\u7684\u5de5\u5177\uff08\u5df2\u914d\u7f6e\u7684\u6a21\u578b\u5de5\u5177\u4e0d\u53d7\u5f71\u54cd\uff09", checked: o.enabled, run: () => set({ enabled: !this.currentOptions().enabled }) })),
-      new Separator(),
-      header("allde.subagents.limitsHeader", OC_SUBAGENT_TEXT.limitsTitle),
-      new SubmenuAction("allde.subagents.depth", `${OC_SUBAGENT_TEXT.depth}\uff1a${o.maxDepth}`, depthItems),
-      new SubmenuAction("allde.subagents.max", `\u540c\u65f6\u8fd0\u884c\u4e0a\u9650\uff1a${o.maxActive ? `${o.maxActive} \u4e2a` : "\u4e0d\u9650"}`, maxItems),
-      new Separator(),
-      header("allde.subagents.modelHeader", OC_SUBAGENT_TEXT.modelTitle),
+      Object.assign(new SubmenuAction("allde.subagents.depth", OC_SUBAGENT_TEXT.depth, depthItems), { ocValue: String(o.maxDepth) }),
+      Object.assign(new SubmenuAction("allde.subagents.max", "同时运行上限", maxItems), { ocValue: o.maxActive ? `${o.maxActive} 个` : "不限" }),
       modelSelect,
       new Separator(),
       ...(toolItems.length ? [header("allde.subagents.toolsHeader", "模型工具"), ...toolItems, new Separator()] : []),
@@ -1010,7 +1005,7 @@ var OcSubagentOptionsViewItem = class extends BaseActionViewItem {
         this.ocMenu = void 0;
         anchor.setAttribute?.("aria-expanded", "false");
       },
-      listOptions: { className: "oc-keep-open-menu", minWidth: 240, maxWidth: Math.min(400, anchor.ownerDocument.defaultView.innerWidth - 16) }
+      listOptions: { className: "oc-keep-open-menu oc-subagent-menu", minWidth: 240, maxWidth: Math.min(336, anchor.ownerDocument.defaultView.innerWidth - 16) }
     });
   }
 };

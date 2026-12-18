@@ -4517,14 +4517,14 @@ function manageAllDeSubagents(context) {
 <h1 id="fTitle">新建子代理</h1><p class="muted" id="fHint"></p>
 <div class="sa-fields">
   <div id="kindBox"><label for="fToolKind">工具类型</label><select id="fToolKind"></select></div>
-  <div><label for="fModel">模型</label><button id="fModel" aria-haspopup="dialog" aria-expanded="false"><span></span><span aria-hidden="true">▾</span></button></div>
+  <div><label for="fModel">模型</label><button id="fModel" aria-haspopup="dialog" aria-expanded="false"><span></span></button></div>
 </div>
 <label for="fName">名称</label><input id="fName" type="text" maxlength="80" placeholder="例如：代码审查员">
 <label for="fDesc"><span id="descTitle">职责</span> <span class="muted">· 选填，可修改</span></label><textarea id="fDesc" maxlength="4000" rows="2"></textarea>
 <p id="policy" class="muted">此处的模型用于「自选」。对话中选择「跟随」或指定模型时，以对话设置为准。</p>
 <details id="advanced"><summary>高级设置 <span class="muted">· 提示词、工具权限与运行限制</span></summary>
 <div class="sa-fields"><div><label for="fKey">调用标识</label><input id="fKey" type="text" placeholder="留空自动生成" spellcheck="false"></div>
-<div><label for="fEffort">推理强度</label><select id="fEffort"><option value="">跟随模型设置</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select></div></div>
+<div><label for="fEffort">推理强度</label><select id="fEffort"><option value="">跟随模型设置</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option><option value="xhigh">极高</option></select></div></div>
 <label for="fPrompt">系统提示词</label><textarea id="fPrompt" maxlength="32000" rows="4" placeholder="补充角色、工作方式或输出格式"></textarea>
 <div class="sa-fields"><div><label for="fToolsMode">允许使用的工具</label><select id="fToolsMode"><option value="inherit">继承主代理工具</option><option value="custom">仅允许勾选的工具</option><option value="none">不使用工具</option></select></div><div><label for="fMax">并行上限（0 = 不限）</label><input id="fMax" type="number" min="0" max="64" step="1"></div></div>
 <div id="toolsBox" class="hidden"><div class="toolbar"><label class="search">${OC_ICONS.search}<input id="tq" type="text" placeholder="筛选工具"></label><span id="tcnt" class="pill"></span></div><div id="fTools"></div></div>
@@ -4694,20 +4694,58 @@ h1{font-size:20px}h2{font-size:14px;margin:20px 0 10px}p.muted{margin:6px 0 16px
 .sa-templates button:hover{background:var(--hv);border-color:var(--vscode-focusBorder)}
 #list .name{display:flex;align-items:center;gap:6px;flex-wrap:wrap;overflow-wrap:anywhere}#list .tag{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #list .acts{display:flex;align-items:center;flex-wrap:wrap;gap:4px}#list .acts .sw{margin-inline-start:6px}
-#form{max-width:720px;margin:auto;display:block}#form>label,#advanced>label,.sa-fields label{display:block;margin:10px 0 5px}
-#form input:not([type=checkbox]),#form textarea,#form select,#fModel{box-sizing:border-box;width:100%;min-width:0;max-width:100%;font:inherit;vertical-align:middle}
-#form input[type=number]{color:var(--vscode-input-foreground,var(--vscode-foreground));background:var(--vscode-input-background,var(--bg2));border:1px solid var(--vscode-input-border,var(--bd));border-radius:4px;padding:5px 8px;appearance:textfield}
-#form :is(input,select,textarea,button){scroll-margin-block:16px 68px}#form .sa-actions{border-top:1px solid var(--bd)}
+#form{
+  --sa-line:var(--vscode-contrastBorder,var(--vscode-dropdown-border,var(--bd)));
+  --sa-muted:var(--vscode-descriptionForeground,var(--vscode-foreground));
+  --sa-control:var(--vscode-dropdown-background,var(--vscode-input-background,var(--bg2)));
+  --sa-text:var(--vscode-dropdown-foreground,var(--vscode-foreground));
+  max-width:640px;margin:auto;display:block
+}
+#form>label,#advanced>label,.sa-fields label{display:block;margin:14px 0 6px;color:var(--vscode-foreground);font-weight:500}
+#form label .muted{font-weight:400}
+#form input:not([type=checkbox]),#form textarea,#form select,#fModel{box-sizing:border-box;width:100%;min-width:0;max-width:100%;font:inherit;vertical-align:middle;border-radius:5px}
+#form>input,#form .sa-fields input,#form textarea{padding:6px 10px;color:var(--vscode-input-foreground,var(--vscode-foreground));background:var(--vscode-input-background,var(--bg2));border:1px solid var(--vscode-input-border,var(--sa-line))}
+#form input[type=number]{appearance:textfield}
+#form :is(input,select,textarea,button){scroll-margin-block:16px 68px}
 #form input[type=number]::-webkit-inner-spin-button,#form input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
-#form input:not([type=checkbox]):focus,#form textarea:focus,#form select:focus,#fModel:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:-1px}
-#form input:not([type=checkbox]),#form select,#fModel{height:32px}#form textarea{min-height:56px;line-height:1.55}
-#form #fHint{margin-bottom:10px}#form #policy{margin-bottom:8px}#form .search{min-width:0;flex:1}
-#fModel{justify-content:space-between;background:var(--vscode-dropdown-background);color:var(--vscode-dropdown-foreground);border:1px solid var(--vscode-dropdown-border,var(--bd))}
-#fModel span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#fModel[aria-expanded=true]{border-color:var(--vscode-focusBorder)}
-.sa-fields{display:flex;gap:12px;flex-wrap:wrap}.sa-fields>div{flex:1 1 145px;min-width:0}.sa-fields>div:first-child{flex-grow:2}.sa-fields>#kindBox{flex:0 1 190px}
+#form input:not([type=checkbox]),#form select,#fModel{height:32px}#form textarea{min-height:70px;line-height:1.55}
+#form #fHint{margin-bottom:6px}#form #policy{margin-bottom:8px}#form .search{min-width:0;flex:1}
+.sa-fields{display:flex;gap:14px;flex-wrap:wrap}.sa-fields>div{flex:1 1 145px;min-width:0}.sa-fields>div:first-child{flex-grow:2}.sa-fields>#kindBox{flex:0 1 34%}
+#form select,#fModel{
+  padding:0 10px;cursor:pointer;white-space:nowrap;text-align:left;
+  background:var(--sa-control);color:var(--sa-text);border:1px solid var(--sa-line)
+}
+#form select:hover,#fModel:hover{border-color:var(--vscode-contrastActiveBorder,color-mix(in srgb,currentColor 34%,transparent))}
+#form input:not([type=checkbox]):focus,#form textarea:focus,#form select:focus-visible,#fModel:focus-visible,#fModel[aria-expanded=true]{outline:1px solid var(--vscode-focusBorder);outline-offset:-1px}
+#fModel{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#fModel:active{transform:none}#fModel span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+#fModel::after{content:"";flex:none;width:6px;height:6px;margin:-3px 3px 0 auto;border:solid var(--sa-muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+#fModel[aria-expanded=true]::after{transform:translateY(3px) rotate(225deg)}
+/* Keep the native select, optgroups, keyboard behavior and change events. The picker lives in the Webview top layer. */
+@supports (appearance:base-select){
+  #form select,#form select::picker(select){appearance:base-select}
+  #form select{display:flex;align-items:center;justify-content:space-between;gap:10px;overflow:hidden;text-overflow:ellipsis}
+  #form select::picker-icon{content:"";flex:none;width:6px;height:6px;margin:-3px 3px 0 auto;border:solid var(--sa-muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+  #form select:open::picker-icon{transform:translateY(3px) rotate(225deg)}
+  #form select:open{border-color:var(--vscode-focusBorder)}
+  #form select::picker(select){
+    box-sizing:border-box;max-height:min(288px,46vh);max-width:calc(100vw - 24px);margin-block:4px;
+    overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--vscode-scrollbarSlider-background) transparent;
+    padding:4px;border:1px solid var(--sa-line);border-radius:7px;box-shadow:0 4px 14px var(--vscode-widget-shadow);
+    background:var(--vscode-dropdown-listBackground,var(--sa-control));color:var(--sa-text);font:inherit
+  }
+  #form select optgroup{padding:3px 0;color:var(--sa-muted);font-size:11px;font-weight:600;line-height:22px}
+  #form select optgroup+optgroup{border-top:1px solid var(--bd);margin-top:3px}
+  #form select option{padding:5px 9px;gap:8px;border-radius:4px;background:transparent;color:var(--sa-text);font:normal 13px/18px var(--vscode-font-family);white-space:normal;overflow-wrap:anywhere}
+  #form select option::checkmark{order:1;margin-left:auto;color:var(--vscode-focusBorder)}
+  #form select option:checked{background:color-mix(in srgb,var(--vscode-focusBorder) 14%,transparent)}
+  #form select option:hover{background:var(--hv);color:var(--vscode-list-hoverForeground,var(--sa-text))}
+  #form select option:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:-1px}
+}
 #advanced{border-top:1px solid var(--bd);margin-top:18px}#advanced summary{cursor:pointer;padding:12px 0;font-weight:600}#advanced[open]{padding-bottom:18px}
 #advanced summary span{font-weight:400}#fTools{max-height:36vh;overflow:auto}#ferr{color:var(--vscode-errorForeground);overflow-wrap:anywhere}
-.sa-actions{position:sticky;bottom:0;z-index:3;background:var(--vscode-editor-background);padding:14px 0}.sa-actions button{min-width:72px;justify-content:center}
+.sa-actions{position:sticky;bottom:0;z-index:3;background:var(--vscode-editor-background);border-top:1px solid var(--bd);margin-top:16px;padding:12px 0}.sa-actions button{min-width:72px;height:28px;border-radius:4px;justify-content:center}
+#fCancel{background:transparent;color:var(--vscode-foreground);border-color:var(--sa-line)}#fCancel:hover{background:var(--hv)}
 @media(max-width:530px){#list .item{flex-wrap:wrap}#list .item>.grow{flex:1 1 100%}#list .acts{margin-left:auto}#cnt{flex-basis:50%}.sa-fields{gap:0}.sa-fields>div,.sa-fields>#kindBox{flex-basis:100%}}
 `);
 }
