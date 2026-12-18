@@ -1465,12 +1465,12 @@ export function renderSessionHoverTasks(container, tasks) {
   for (const task of tasks) {
     const group = append(container, $55("section"));
     const head = append(group, $55(".oc-reply-task-title-row"));
-    const label = task.state === "awaiting_user" ? "待回复" : task.state === "waiting_plan" ? "规划中" : "进行中";
+    const label = task.hoverLabel;
     const title = String(task.title || "当前任务");
     append(head, $55("span.oc-reply-task-tag", void 0, label));
     append(head, $55("span.oc-reply-task-title-text", { title }, title));
     renderOcTaskMeter(head, task.todos.filter((td) => td?.status === "completed").length, task.todos.length);
-    renderOcTaskSteps(group, task.todos);
+    renderOcTaskSteps(group, task.todos, task.hoverStopped);
   }
   const current = container.querySelector(".status-in_progress");
   container.scrollTop = current && current.offsetTop + current.offsetHeight > container.clientHeight

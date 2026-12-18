@@ -24,7 +24,8 @@ import { IChatService } from "./module-0972.mjs";
 import { IInstantiationService } from "./module-0077.mjs";
 import { IChatWidgetService } from "./module-0981.mjs";
 import { IAgentSessionsService } from "./module-1464.mjs";
-import { registerRoundPreview } from "./allde-round-preview.mjs";
+import { IHoverService } from "./module-0520.mjs";
+import { registerRoundPreview, selectHoverTasks } from "./allde-round-preview.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/agentSessions/agentSessionHoverWidget.ts
@@ -41,19 +42,7 @@ var CHAT_LIST_HEIGHT = 240;
 var CHAT_HOVER_WIDTH = 500;
 
 function getSessionHoverTasks(resource, model) {
-  const tasks = globalThis.__ocBridgeStatusSnapshot?.tasks;
-  if (!Array.isArray(tasks) || !tasks.length) return [];
-  const sessionKey = resource.toString();
-  let requestIds;
-  return partitionBridgeTaskDisplay(tasks).slots.filter((task) => {
-    if (!task.id || String(task.id).startsWith("live:") || task.displayDeleted || task.supersededAt || task.supersededBy) return false;
-    if (!Array.isArray(task.todos) || !task.todos.length) return false;
-    // 接班后旧请求仍在卡上；有明确归属时只认当前会话，旧卡只用最近一次绑定的请求兜底。
-    if (task.chatSessionKey) return task.chatSessionKey === sessionKey;
-    if (!model || !Array.isArray(task.chatRequestIds) || !task.chatRequestIds.length) return false;
-    requestIds ??= new Set(model.getRequests().map((req) => req.id));
-    return requestIds.has(task.chatRequestIds.at(-1));
-  });
+  return selectHoverTasks(globalThis.__ocBridgeStatusSnapshot?.tasks, resource, model, partitionBridgeTaskDisplay);
 }
 
 var AgentSessionHoverWidget = class extends Disposable {
@@ -338,5 +327,5 @@ AgentSessionHoverWidget = __decorateClass([
   __decorateParam(3, IChatWidgetService),
   __decorateParam(4, IAgentSessionsService)
 ], AgentSessionHoverWidget);
-registerRoundPreview(AgentSessionHoverWidget, IAgentSessionsService, IChatService, IChatWidgetService);
+registerRoundPreview(AgentSessionHoverWidget, IAgentSessionsService, IHoverService);
 export { HEADER_HEIGHT2, CHAT_LIST_HEIGHT, CHAT_HOVER_WIDTH, AgentSessionHoverWidget };

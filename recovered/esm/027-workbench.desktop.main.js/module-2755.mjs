@@ -477,7 +477,7 @@ var AgentSessionRenderer = class extends Disposable {
       return;
     }
     template2.elementDisposable.add(bindRound(template2.element, this.instantiationService, session.element.resource, {
-      session: session.element, description: template2.description, side: () => this.options.getHoverPosition(),
+      session: session.element, side: () => this.options.getHoverPosition(),
       pause: () => this.options.pauseSessionUpdates?.()
     }));
   }
@@ -896,7 +896,7 @@ var AgentSessionsDataSource = class _AgentSessionsDataSource extends Disposable 
   }
   getChildren(element) {
     if (isAgentSessionsModel(element)) {
-      let filteredSessions = element.sessions.filter((session) => !this.filter?.exclude(session) && this.roundIncludes?.(session) !== false);
+      let filteredSessions = element.sessions.filter((session) => !this.filter?.exclude(session));
       const limitResultsCount = this.filter?.limitResults?.();
       if (!this.filter?.groupResults?.() || typeof limitResultsCount === "number") {
         filteredSessions.sort(this.sorter.compare.bind(this.sorter));

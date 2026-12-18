@@ -131,7 +131,8 @@ var ChatViewTitleControl = class extends Disposable {
   }
   bindTitlePreview() {
     const model = this.model;
-    this.roundBinding.value = this.titleContainer && model?.sessionResource ? bindRound(this.titleContainer, this.instantiationService, model.sessionResource, { title: true, label: model.title }) : undefined;
+    const label = this.titleLabel.value?.titleLabel;
+    this.roundBinding.value = label && model?.sessionResource ? bindRound(label, this.instantiationService, model.sessionResource, { label: model.title }) : undefined;
   }
   update(model) {
     this.model = model;

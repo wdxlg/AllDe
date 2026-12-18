@@ -22,7 +22,10 @@ import { IChatService } from "./module-0973.mjs";
 import { IInstantiationService } from "./module-0077.mjs";
 import { IChatWidgetService } from "./module-0982.mjs";
 import { IAgentSessionsService } from "./module-1463.mjs";
-import { registerRoundPreview } from "./allde-round-preview.mjs";
+import { IHoverService } from "./module-0520.mjs";
+import { ICommandService } from "./module-0087.mjs";
+import { partitionBridgeTaskDisplay } from "./module-2738.mjs";
+import { registerRoundPreview, selectHoverTasks } from "./allde-round-preview.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/agentSessions/agentSessionHoverWidget.ts
@@ -38,6 +41,44 @@ var CHAT_LIST_HEIGHT = 240;
 
 var CHAT_HOVER_WIDTH = 500;
 
+// The sessions window has no workbench taskbar. Coalesce requests across rapid hovers.
+let hoverTasks = [], hoverFetch, hoverFetchAt = 0;
+function loadHoverTasks(inst) {
+  if (hoverFetch) return hoverFetch;
+  if (Date.now() - hoverFetchAt < 2000) return Promise.resolve();
+  hoverFetchAt = Date.now();
+  hoverFetch = Promise.resolve().then(() => inst.invokeFunction(a => a.get(ICommandService).executeCommand("allde.bridge.getStatus")))
+    .then(snapshot => { if (Array.isArray(snapshot?.tasks)) hoverTasks = snapshot.tasks; })
+    .catch(() => {}).finally(() => { hoverFetch = undefined; });
+  return hoverFetch;
+}
+
+function renderSessionHoverTasks(area, tasks) {
+  clearNode(area);
+  area.hidden = !tasks.length;
+  let current;
+  for (const task of tasks) {
+    const group = append(area, $("section"));
+    const done = task.todos.filter(step => step?.status === "completed").length;
+    const head = append(group, $("div"));
+    head.style.cssText = "font-weight:600;padding:6px 0;overflow-wrap:anywhere";
+    head.textContent = `${task.hoverLabel}  ${task.title || "当前任务"}  ${done}/${task.todos.length}`;
+    task.todos.forEach((step, index) => {
+      const status = step?.status;
+      const active = !task.hoverStopped && status === "in_progress";
+      const icon = status === "completed" ? "pass-filled" : active ? "loading.codicon-modifier-spin" : status === "blocked" ? "warning" : "circle-large-outline";
+      const row = append(group, $("div"));
+      row.style.cssText = "display:flex;gap:6px;align-items:center;padding:2px 0;overflow-wrap:anywhere";
+      append(row, $(`span.codicon.codicon-${icon}`, { "aria-hidden": "true" }));
+      append(row, $("span", void 0, `${index + 1}. ${step?.title || step?.id || ""}`));
+      const time = status === "completed" ? step?.completedAt : status === "pending" ? undefined : step?.startedAt;
+      if (Number.isFinite(time) && time > 0) row.title = new Date(time).toLocaleString();
+      if (active) current ??= row;
+    });
+  }
+  area.scrollTop = current && current.offsetTop + current.offsetHeight > area.clientHeight ? current.offsetTop - 28 : 0;
+}
+
 var AgentSessionHoverWidget = class extends Disposable {
   constructor(session, chatService, instantiationService, chatWidgetService, agentSessionsService) {
     super();
@@ -48,17 +89,38 @@ var AgentSessionHoverWidget = class extends Disposable {
     this.agentSessionsService = agentSessionsService;
     this.domNode = $(".agent-session-hover.interactive-session");
     this.domNode.style.width = `${CHAT_HOVER_WIDTH}px`;
-    this.domNode.style.height = `${HEADER_HEIGHT2 + CHAT_LIST_HEIGHT}px`;
+    this.domNode.style.height = "auto";
+    this.domNode.style.maxHeight = "max(240px, calc(85vh - 16px))";
     this.domNode.style.overflow = "hidden";
+    this.preview = append(this.domNode, $(".agent-session-hover-preview"));
+    this.preview.style.cssText = `display:flex;flex-direction:column;overflow:hidden;height:${HEADER_HEIGHT2 + CHAT_LIST_HEIGHT}px`;
     this.cts = new CancellationTokenSource();
     this._register(toDisposable(() => this.cts.cancel()));
     this.buildHeader();
-    this.contentElement = append(this.domNode, $(".agent-session-hover-content"));
+    this.contentElement = append(this.preview, $(".agent-session-hover-content"));
     this.loadingElement = append(this.contentElement, $(".agent-session-hover-loading"));
     append(this.loadingElement, renderIcon(ThemeIcon.modify(Codicon.loading, "spin")));
+    this.taskArea = append(this.domNode, $(".agent-session-hover-tasks", { role: "region", "aria-label": "当前对话任务", tabindex: "0" }));
+    this.taskArea.style.cssText = "position:relative;flex:none;max-height:min(230px,35vh);overflow-y:auto;overscroll-behavior:contain;padding:0 10px 6px;border-top:1px solid var(--vscode-widget-border);font-size:12px";
+    this.taskArea.hidden = true;
+    this._register(toDisposable(() => clearInterval(this.taskTimer)));
     this.renderScheduler = this._register(new RunOnceScheduler(() => this.render(), 200));
   }
+  refreshTasks() {
+    if (!this.domNode.isConnected || this._store.isDisposed || !this.showing) return;
+    const tasks = selectHoverTasks(hoverTasks, this.session.resource, this.model, partitionBridgeTaskDisplay);
+    const key = tasks.map(t => `${t.id}:${t.revision}:${t.hoverLabel}:${t.updatedAt}`).join("|");
+    if (this.taskKey === key) return;
+    this.taskKey = key;
+    renderSessionHoverTasks(this.taskArea, tasks);
+  }
   onRendered() {
+    this.showing = true;
+    this.refreshTasks();
+    const refresh = () => loadHoverTasks(this.instantiationService).then(() => this.refreshTasks());
+    refresh();
+    clearInterval(this.taskTimer);
+    this.taskTimer = setInterval(refresh, 3000);
     this.modelRef ??= this.loadModel();
     if (this.listWidget) {
       this.listWidget.layout(CHAT_LIST_HEIGHT, this.contentElement.clientWidth || CHAT_HOVER_WIDTH);
@@ -68,13 +130,15 @@ var AgentSessionHoverWidget = class extends Disposable {
     this.renderScheduler.schedule();
   }
   onHidden() {
+    this.showing = false;
+    clearInterval(this.taskTimer);
     this.renderScheduler.cancel();
   }
   async loadModel() {
     if (this.session.metadata?.[SESSION_META_EHCLI_ADOPTABLE_KEY] === true) {
       this.loadingElement.remove();
       const tooltip = this.buildFallbackTooltip(this.session);
-      this.domNode.textContent = typeof tooltip === "string" ? tooltip : tooltip.value;
+      this.preview.textContent = typeof tooltip === "string" ? tooltip : tooltip.value;
       return;
     }
     const modelRef = await this.chatService.acquireOrLoadSession(this.session.resource, "panel" /* Chat */, this.cts.token, "AgentSessionHoverWidget#loadModel").catch(() => undefined);
@@ -85,10 +149,12 @@ var AgentSessionHoverWidget = class extends Disposable {
     if (!modelRef) {
       this.loadingElement.remove();
       const tooltip = this.buildFallbackTooltip(this.session);
-      this.domNode.textContent = typeof tooltip === "string" ? tooltip : tooltip.value;
+      this.preview.textContent = typeof tooltip === "string" ? tooltip : tooltip.value;
       return;
     }
     this._register(modelRef);
+    this.model = modelRef.object;
+    this.refreshTasks();
     return modelRef.object;
   }
   async render() {
@@ -145,7 +211,7 @@ var AgentSessionHoverWidget = class extends Disposable {
   }
   buildHeader() {
     const session = this.session;
-    const header2 = append(this.domNode, $(".agent-session-hover-header"));
+    const header2 = append(this.preview, $(".agent-session-hover-header"));
     const titleRow = append(header2, $(".agent-session-hover-title"));
     append(titleRow, $("span", void 0, session.label));
     const detailsRow = append(header2, $(".agent-session-hover-details"));
@@ -287,5 +353,5 @@ AgentSessionHoverWidget = __decorateClass([
   __decorateParam(3, IChatWidgetService),
   __decorateParam(4, IAgentSessionsService)
 ], AgentSessionHoverWidget);
-registerRoundPreview(AgentSessionHoverWidget, IAgentSessionsService, IChatService, IChatWidgetService);
+registerRoundPreview(AgentSessionHoverWidget, IAgentSessionsService, IHoverService);
 export { HEADER_HEIGHT2, CHAT_LIST_HEIGHT, CHAT_HOVER_WIDTH, AgentSessionHoverWidget };
