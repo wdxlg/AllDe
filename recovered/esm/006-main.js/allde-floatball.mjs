@@ -1336,6 +1336,9 @@ function ocfbStart() {
     return { path: f, name: ocfbPath.basename(f), width: s2.width, height: s2.height, mime: "image/png", thumb: th.toDataURL() };
   };
   const ensureOverlay = (inkScript) => {
+    // A cached BrowserWindow retains its first page. Never preload an empty
+    // data: script or all subsequent captures will lack the ink editor.
+    if (!inkScript) throw new Error('截图标注组件未加载');
     if (alive(overlay)) return overlay;
     overlay = new BrowserWindow({ width: 400, height: 300, frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, thickFrame: false, enableLargerThanScreen: true, show: false, title: "AllDe 截图", backgroundColor: "#00000000", webPreferences: webPrefs() });
     overlay.setAlwaysOnTop(true, "screen-saver");
@@ -1717,7 +1720,7 @@ function ocfbStart() {
   if (cfg.enabled && cfg.showOnStartup && !st.hidden) showBall();
   writeStatus();
   setTimeout(() => { try { if (cfg.enabled) { ensureMenu(); ensureTip(); } } catch {} }, 120);
-  setTimeout(() => { try { ensureOverlay(); } catch {} try { if (cfg.enabled) { ensurePanel(); loadPanel(false); } } catch {} }, 800);
+  setTimeout(() => { try { if (cfg.enabled) { ensurePanel(); loadPanel(false); } } catch {} }, 800);
   globalThis.__ocFloatBall = { showBall, hideAll, showPanel, collapsePanel, hidePanel: hidePanelNow, togglePanel, capture, showMenu, hideMenu, get ball() { return ball; }, get panel() { return panel; }, get overlay() { return overlay; }, get menu() { return menu; }, get hotkey() { return { accelerator: hotkeyUsed, ok: hotkeyOk, registered: hotkeyUsed ? globalShortcut.isRegistered(hotkeyUsed) : false }; }, get config() { return cfg; }, get state() { return st; }, mainWindows, displays: () => screen.getAllDisplays().map((d) => ({ id: d.id, bounds: d.bounds, workArea: d.workArea, scaleFactor: d.scaleFactor })) };
 }
 // 第一个工作台窗口加载完 1.5 秒后启动（第二个实例转交参数后就退出，不会建工作台窗口；命令行模式不加载 main.js）
