@@ -1562,11 +1562,12 @@ function installOcChatHoverTime(doc) {
   const resolveHoverItem = (rawTarget, clientX, clientY) => {
     const targetEl = rawTarget?.nodeType === 1 ? rawTarget : rawTarget?.parentElement;
     if (!targetEl || typeof targetEl.closest !== "function") return null;
-    // A disclosure header is both a timestamp target and a control. The badge is
-    // pointer-transparent; suppress only independent actions such as Copy or Retry.
+    // Monaco renders filenames as <a class="label-name"> without href. Skip that
+    // decoration so the filename and icon resolve to the same enclosing action.
     if (targetEl.closest("input,textarea,select,[contenteditable=true]")) return null;
-    const action = targetEl.closest("button,a,[role=button]");
-    if (action && !action.matches(OC_LAZY_STAMP_SELECTOR)) return null;
+    const action = targetEl.closest("button, a[href], a:not(.label-name), [role=button], [role=link]");
+    // The disclosure itself belongs to the timed header, unlike Review/Copy/Retry.
+    if (action && !action.matches(OC_LAZY_STAMP_SELECTOR) && !action.matches(".oc-chat-changes-header > .oc-chat-changes-toggle, .oc-art-html-card > .oc-art-html-head")) return null;
     const row = targetEl.closest(".interactive-item-container");
     if (!row) return null;
     if (row.getAttribute("aria-hidden") === "true" && row.parentElement?.classList?.contains("chat-transcript-progress")) return null;

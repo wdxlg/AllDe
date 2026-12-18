@@ -2581,8 +2581,9 @@ window.OC_MP_EXTERNAL_CSS = true;
       if (e.buttons !== 0 || !e.target || typeof e.target.closest !== "function") return hide();
       const row = e.target.closest(".interactive-item-container");
       if (!row) return hide();
-      const action = e.target.closest("button,a,input,textarea,select,[role=button],[contenteditable=true]");
-      if (action && !action.matches(".chat-confirmation-widget-title, .chat-used-context-label > .monaco-button, .allde-chat-activity-item, .oc-chat-changes-row")) return hide();
+      // A filename's href-less a.label-name is part of the row, not a separate link.
+      const action = e.target.closest("button, a[href], a:not(.label-name), [role=button], [role=link], input, textarea, select, [contenteditable=true]");
+      if (action && !action.matches(".chat-confirmation-widget-title, .chat-used-context-label > .monaco-button, .allde-chat-activity-item, .oc-chat-changes-row, .oc-chat-changes-header > .oc-chat-changes-toggle")) return hide();
       let hit = e.target.closest("[data-oc-appeared-at]");
       while (hit && row.contains(hit) && hit.matches?.(EXCL)) hit = hit.parentElement?.closest?.("[data-oc-appeared-at]") || null;
       if (!hit || !row.contains(hit)) {
