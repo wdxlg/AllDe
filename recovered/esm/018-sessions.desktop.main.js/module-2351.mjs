@@ -13,6 +13,7 @@ import { ChatPendingDragController } from "./module-2350.mjs";
 import { WorkbenchObjectTree } from "./module-0636.mjs";
 import { ChatAccessibilityProvider } from "./module-2184.mjs";
 import { isRequestVM, isResponseVM } from "./module-0979.mjs";
+import { ocCompactChatRows } from "./allde-reply-enhance.mjs";
 import { localize } from "./module-0001.mjs";
 import { asCssVariable, asCssVariableWithDefault } from "./module-0226.mjs";
 import { buttonSecondaryBackground, buttonSecondaryForeground } from "./module-0233.mjs";
@@ -676,7 +677,8 @@ var ChatListWidget = class extends Disposable {
       return;
     }
     this._syncAllDeBranchVariants();
-    const items = this._applyAllDeBranchFilter(this._viewModel.getItems());
+    const branchItems = this._applyAllDeBranchFilter(this._viewModel.getItems());
+    const items = ocCompactChatRows(branchItems, isRequestVM, isResponseVM);
     this._lastItem = items.at(-1);
     this._lastItemIdContextKey.set(this._lastItem ? [this._lastItem.id] : []);
     const treeItems = this._useTreeHierarchy ? this.createRequestTreeItems(items) : items.map((item) => ({ element: item, collapsed: false, collapsible: false }));

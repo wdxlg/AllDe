@@ -3,6 +3,38 @@
 
 const OC_REPLY_ENHANCE_STYLE_ID = "oc-reply-enhance-style";
 
+// Only discard known non-rendering markers. A tool, thinking step, warning or
+// unfamiliar part is evidence of a reply even when its plain text is empty.
+function ocIsReplyPlaceholder(part) {
+  if (part?.kind === "undoStop" || part?.kind === "working") return true;
+  if (part?.kind === "progressMessage" && part.shimmer === true && part.id == null) return true;
+  if (part?.kind !== "markdownContent" && part?.kind !== "progressMessage") return false;
+  return typeof part.content?.value === "string" && !/\S/.test(part.content.value);
+}
+
+// Project the active branch onto the list, not the stored transcript. Removing
+// the row before tree layout also removes its toolbar, timer and measured height.
+export function ocCompactChatRows(items, isRequestVM, isResponseVM) {
+  if (items.length < 3) return items;
+  const user = row => isRequestVM(row) && row.pendingKind === undefined && !row.isSystemInitiated && !row.confirmation && !row.isTerminalCommand;
+  return items.filter((reply, index) => {
+    if (!isResponseVM(reply) || !reply.isComplete || reply.shouldBeRemovedOnSend) return true;
+    const previous = items[index - 1];
+    if (!user(previous) || previous.id !== reply.requestId || !user(items[index + 1])) return true;
+    const parts = reply.response?.value;
+    if (!Array.isArray(parts) || !parts.every(ocIsReplyPlaceholder)) return true;
+    const error = reply.errorDetails;
+    if (error && (error.responseIsFiltered || (error.code !== "canceled" && error.message !== "Canceled"))) return true;
+    if (reply.contentReferences?.length || reply.codeCitations?.length || reply.model?.followups?.length) return true;
+    if (reply.progressMessages?.some(part => !ocIsReplyPlaceholder(part))) return true;
+    // Bridge task cards can be attached to a turn independently of its parts.
+    const session = String(reply.sessionResource ?? "");
+    const cards = globalThis.__ocBridgeTaskListForTurn?.(session, reply.requestId)
+      ?? [globalThis.__ocBridgeTasksForTurn?.(session, reply.requestId, reply.username, false)];
+    return cards.some(card => card?.todos?.length);
+  });
+}
+
 // Resolve to native Codicon keys, never to markup or a class derived from model text.
 // Prefer a known operation over a localized description or a path in its arguments.
 const OC_TOOL_ICONS = new Map([
