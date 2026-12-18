@@ -6,9 +6,8 @@ import { ThemeIcon } from "./module-0086.mjs";
 import { getCompactCodicon } from "./module-2040.mjs";
 import { MarkdownString, markdownStringEqual } from "./module-0462.mjs";
 import { localize } from "./module-0001.mjs";
-import { formatRealDuration } from "./module-2211.mjs";
 import { ChatThinkingStyleContentPart, createThinkingIcon } from "./module-2255.mjs";
-import { ocStepIconName, ocToolIconName } from "./allde-reply-enhance.mjs";
+import { ocStepIconName, ocToolIconName, ocThinkingClock } from "./allde-reply-enhance.mjs";
 import { Emitter } from "./module-0017.mjs";
 import { DisposableMap, DisposableStore, MutableDisposable, toDisposable } from "./module-0012.mjs";
 import { alert } from "./module-0076.mjs";
@@ -323,7 +322,6 @@ var ChatThinkingContentPart = class extends ChatThinkingStyleContentPart {
     this.diffButtonStore = this._register(new DisposableStore());
     this.containsGroupedItems = false;
     this.containsReasoning = containsReasoning;
-    this.reasoningDurationMs = content2.reasoningDurationMs;
     this.id = content2.id;
     this.content = content2;
     this.allThinkingParts.push(content2);
@@ -352,6 +350,8 @@ var ChatThinkingContentPart = class extends ChatThinkingStyleContentPart {
       this.setExpanded(false);
     }
     const node = this.domNode;
+    this.thinkingClock = this._register(ocThinkingClock(this));
+    this.thinkingClock.update();
     if (this._hoverChevron) {
       this._register(addDisposableListener(this._hoverChevron, EventType.CLICK, (event) => {
         EventHelper.stop(event, true);
@@ -521,6 +521,7 @@ var ChatThinkingContentPart = class extends ChatThinkingStyleContentPart {
       this.workingSpinnerElement = spinner.row;
       this.workingSpinnerLabel = spinner.label;
       this.wrapper.appendChild(spinner.row);
+      this.thinkingClock?.update();
       this.updateWorkingSpinnerVisibility();
     }
     if (this.fixedScrollingMode) {
@@ -915,7 +916,8 @@ var ChatThinkingContentPart = class extends ChatThinkingStyleContentPart {
     if (!this._collapseButton) {
       return;
     }
-    const displayTitle = this.getFinalizedDisplayTitle(title);
+    const displayTitle = title;
+    this.thinkingClock?.update();
     this.setStepAction(title);
     this.clearTitleDetail();
     const labelElement = this._collapseButton.labelElement;
@@ -1035,14 +1037,6 @@ var ChatThinkingContentPart = class extends ChatThinkingStyleContentPart {
       }))
     });
   }
-  getFinalizedDisplayTitle(title) {
-    if (this.thinkingDisplayMode !== "collapsed" /* Collapsed */ || !this.containsReasoning || this.containsGroupedItems || !this.reasoningDurationMs) {
-      return title;
-    }
-    const duration = formatRealDuration(this.reasoningDurationMs);
-    if (title === OC_THOUGHT_LABEL) return `${OC_THOUGHT_LABEL} ${duration}`;
-    return localize(12139, null, title, duration);
-  }
   hasReasoningContent() {
     return this.containsReasoning;
   }
@@ -1130,7 +1124,6 @@ var ChatThinkingContentPart = class extends ChatThinkingStyleContentPart {
       return;
     }
     this.content = content2;
-    this.reasoningDurationMs = content2.reasoningDurationMs;
     if (this.allThinkingParts.length) {
       for (let pi = this.allThinkingParts.length - 1; pi >= 0; pi--) {
         if (this.allThinkingParts[pi]?.id === content2.id) {
@@ -1147,6 +1140,7 @@ var ChatThinkingContentPart = class extends ChatThinkingStyleContentPart {
     }
     const raw = extractTextFromPart(content2);
     this.recordReasoningContent(raw);
+    this.thinkingClock?.update();
     const next = raw;
     if (next === this.currentThinkingValue && this.textContainer?.childElementCount) {
       this.ocRestampActiveThinking();
@@ -1198,6 +1192,7 @@ var ChatThinkingContentPart = class extends ChatThinkingStyleContentPart {
   }
   markAsInactive() {
     this.isActive = false;
+    this.thinkingClock?.update();
     this.domNode.classList.remove("chat-thinking-active");
     this.domNode.classList.remove("chat-thinking-fade-top", "chat-thinking-fade-bottom");
     this.processPendingRemovals();
@@ -1218,6 +1213,7 @@ var ChatThinkingContentPart = class extends ChatThinkingStyleContentPart {
     this.domNode.classList.remove("chat-thinking-active");
     this.domNode.classList.remove("chat-thinking-fade-top", "chat-thinking-fade-bottom");
     this.streamingCompleted = true;
+    this.thinkingClock?.update();
     this.setContentAnimationEnabled(!this.fixedScrollingMode);
     this.flushPendingExternalResources();
     if (this.workingSpinnerElement) {
@@ -1619,6 +1615,7 @@ ${this.hookCount > 0 ? `EXAMPLES WITH BLOCKED CONTENT (from hooks):
     }
     if (this.workingSpinnerLabel) {
       const isTerminalTool = toolInvocationOrMarkdown && (toolInvocationOrMarkdown.kind === "toolInvocation" || toolInvocationOrMarkdown.kind === "toolInvocationSerialized") && toolInvocationOrMarkdown.toolSpecificData?.kind === "terminal";
+      this.spinnerShowsTool = true;
       const category11 = isTerminalTool ? "terminal" /* Terminal */ : "tool" /* Tool */;
       this.workingSpinnerLabel.textContent = this.getRandomWorkingMessage(category11);
     }
@@ -2105,6 +2102,7 @@ ${this.hookCount > 0 ? `EXAMPLES WITH BLOCKED CONTENT (from hooks):
     }
     if (this.workingSpinnerLabel) {
       const isTerminalTool = item.toolInvocationOrMarkdown && (item.toolInvocationOrMarkdown.kind === "toolInvocation" || item.toolInvocationOrMarkdown.kind === "toolInvocationSerialized") && item.toolInvocationOrMarkdown.toolSpecificData?.kind === "terminal";
+      this.spinnerShowsTool = true;
       const category11 = isTerminalTool ? "terminal" /* Terminal */ : "tool" /* Tool */;
       this.workingSpinnerLabel.textContent = this.getRandomWorkingMessage(category11);
     }
@@ -2157,9 +2155,11 @@ ${this.hookCount > 0 ? `EXAMPLES WITH BLOCKED CONTENT (from hooks):
         this.lazyItems.push(lazyThinking);
       }
       if (this.workingSpinnerLabel) {
+        this.spinnerShowsTool = false;
         this.workingSpinnerLabel.textContent = this.getRandomWorkingMessage("thinking" /* Thinking */);
       }
     }
+    this.thinkingClock?.update();
     this.updateDropdownClickability();
   }
   setTitle(title, omitPrefix) {

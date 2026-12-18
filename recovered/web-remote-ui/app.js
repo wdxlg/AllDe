@@ -2497,12 +2497,19 @@ window.OC_MP_EXTERNAL_CSS = true;
     if (isOpen) part.classList.add("oc-wr-open");
     cont.appendChild(w); part.appendChild(cont); return part;
   }
-  function thinkingPart(p, id, isOpen, streaming) {
+  const thinkingSeconds = ms => Math.max(0, Math.floor(ms / 1000)) + "秒";
+  function thinkingPart(p, id, isOpen, streaming, start, end) {
     const box = el("div", "chat-thinking-box chat-used-context" + (isOpen ? " oc-wr-open" : " chat-used-context-collapsed") + (streaming ? " chat-thinking-active" : "")); box.dataset.id = id;
     const lab = el("div", "chat-used-context-label");
     const btn = el("button", "monaco-button monaco-text-button monaco-icon-button oc-wr-bare"); btn.type = "button"; btn.setAttribute("role", "button"); btn.tabIndex = 0; btn.setAttribute("aria-expanded", String(isOpen));
     btn.appendChild(el("span", "codicon codicon-circle-filled-compact"));
     const ml = el("span", "monaco-button-mdlabel"); ml.appendChild(el("span", "rendered-markdown collapsible-title-content" + (streaming ? " chat-thinking-title-shimmer" : ""), streaming ? "正在思考" : "已思考")); btn.appendChild(ml);
+    if (start > 0 && (streaming || end >= start)) {
+      const seconds = el("span", "oc-thinking-seconds", thinkingSeconds((streaming ? Date.now() : end) - start));
+      seconds.style.cssText = "flex:none;margin-inline-start:5px;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--vscode-descriptionForeground)";
+      if (streaming) seconds.dataset.since = String(start);
+      btn.appendChild(seconds);
+    }
     lab.appendChild(btn);
     const chev = el("span", "codicon codicon-chevron-right chat-collapsible-hover-chevron" + (isOpen ? " expanded" : "")); btn.appendChild(chev);
     box.appendChild(lab);
@@ -2785,7 +2792,14 @@ window.OC_MP_EXTERNAL_CSS = true;
     RC.raf = 0;
     // 新建的这一行可能还没挂进文档（换对话 / 首屏时列表稍后才插入）：再等一会儿，确实被移除了才停
     if (!RC.label || (!RC.label.isConnected && Date.now() - RC.made > 3e3)) { RC.label = null; return; }
-    if (now - rcPaint >= 50) { rcPaint = now; paintClock(); }
+    if (now - rcPaint >= 50) {
+      rcPaint = now; paintClock();
+      const seconds = RC.label.ocThinkingSeconds;
+      if (seconds) {
+        const value = thinkingSeconds(Date.now() - Number(seconds.dataset.since));
+        if (seconds.textContent !== value) seconds.textContent = value;
+      }
+    }
     RC.raf = requestAnimationFrame(clockTick);
   }
   function setLiveUsage(d) {
@@ -2921,7 +2935,18 @@ window.OC_MP_EXTERNAL_CSS = true;
           for (const node of tp.querySelectorAll(".chat-confirmation-widget-title, .progress-container, .chat-collapsible-io-part > *")) node.dataset.ocAppearedAt = String(pTs);
           value.appendChild(tp);
         }
-        else if (p.type === "thinking") { const streaming = loading && pi === t.parts.length - 1; const box = thinkingPart(p, id, open.has(id), streaming); for (const node of box.querySelectorAll(".chat-used-context-label > .monaco-button, .chat-thinking-item")) node.dataset.ocAppearedAt = String(pTs); const md = box.querySelector(".chat-thinking-item > .rendered-markdown"); const tl = md && makeTail(md, t.id, pi, p.text, streaming, fresh); if (tl) tail = tl; wrStampMdBlocks(md, id + ":th", p.blockTimes, p.listTimes, pTs, streaming); value.appendChild(box); }
+        else if (p.type === "thinking") {
+          const streaming = loading && pi === t.parts.length - 1 && !Number.isFinite(p.step?.end);
+          const start = p.step?.start || p.appearedAt || (streaming ? pTs : 0);
+          const end = p.step?.end ?? t.parts[pi + 1]?.appearedAt;
+          const box = thinkingPart(p, id, open.has(id), streaming, start, end);
+          for (const node of box.querySelectorAll(".chat-used-context-label > .monaco-button, .chat-thinking-item")) node.dataset.ocAppearedAt = String(pTs);
+          const md = box.querySelector(".chat-thinking-item > .rendered-markdown");
+          const tl = md && makeTail(md, t.id, pi, p.text, streaming, fresh);
+          if (tl) tail = tl;
+          wrStampMdBlocks(md, id + ":th", p.blockTimes, p.listTimes, pTs, streaming);
+          value.appendChild(box);
+        }
         else if (p.type === "edit") edits.push(p);
         else if (p.type === "confirm" || p.type === "warning" || p.type === "progress") {
           const note = noteRow(p.type === "progress" ? "info" : "warning", p.type === "confirm" ? "确认：" + p.text : p.text);
@@ -2936,7 +2961,11 @@ window.OC_MP_EXTERNAL_CSS = true;
       if (t.state === "input") value.appendChild(noteRow("warning", "等待输入或确认"));
       resp.appendChild(value);
       if (edits.length) { const tf = el("div", "oc-turn-files"); tf.appendChild(changesCard(edits, "chg:" + S.chatKey + ":" + (t.id || ti))); resp.appendChild(tf); }
-      if (loading) { const rc = runClock(t); clockLabel = rc.label; resp.appendChild(rc.el); }
+      if (loading) {
+        const rc = runClock(t); clockLabel = rc.label;
+        clockLabel.ocThinkingSeconds = value.querySelector(".oc-thinking-seconds[data-since]");
+        resp.appendChild(rc.el);
+      }
       const doneAt = t.completedAt || (t.time && t.elapsedMs ? t.time + t.elapsedMs : 0);
       const showBranch = ti === lastTi && !loading && ckIdx < 0 && canRetry() && branchVisible();
       resp.appendChild(footerToolbar(loading ? null : { at: doneAt, elapsedMs: t.elapsedMs, model: modelNameOf(t.model), details: t.details, usage: t.usage }, mdTexts.join("\n\n"), ti === lastTi && !loading && canRetry() && ckIdx < 0 ? t.user : null, showBranch, t.id));

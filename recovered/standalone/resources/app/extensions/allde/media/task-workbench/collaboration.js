@@ -1750,7 +1750,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
     hist.forEach((h,i)=>{if(h.role==='sub'){const parts=[];if(Array.isArray(h.trace)&&h.trace.length)parts.push(traceView(h.trace,'subtr:'+sa.id+':'+i,false));parts.push(bubble(String(h.text||'（没有输出）')));row('sub:'+sa.id,false,sa.name,'子代理',parts,h.at);}
       else if(h.role==='user'){const parts=[];const ma=renderMsgAttachments(h.attachments);if(ma)parts.push(ma);parts.push(bubble(String(h.text||'')));row('user',true,'我','直接对子代理说',parts,h.at);}
       else row(sa.parentId,false,memberName(sa.parentId),i===0?'交代任务':'继续交代',[bubble(String(h.text||''))],h.at);});
-    if(lv){const parts=[];if(lv.trace?.length)parts.push(traceView(lv.trace,'sublive:'+sa.id+':'+hist.length,true));if(lv.text)parts.push(bubble(lv.text));if(!parts.length)parts.push(el('div','思考中…','tc-sys'));row('sub:'+sa.id,false,sa.name,'工作中',parts,lv.at);}
+    if(lv){const parts=[];if(lv.trace?.length)parts.push(traceView(lv.trace,'sublive:'+sa.id+':'+hist.length,true));if(lv.text)parts.push(bubble(lv.text));if(!parts.length){const wait=el('div','正在思考','tc-sys');if(lv.at>0)wait.append(' ',liveTime(lv.at,thinkSeconds));parts.push(wait);}row('sub:'+sa.id,false,sa.name,'工作中',parts,lv.at);}
     else if(sa.status==='queued')list.append(el('div','排队中，等同时运行的子代理有空位…','tc-sys'));
     if(atBottom)list.scrollTop=list.scrollHeight;else list.scrollTop=keepTop;}
   // Markdown：代码块、表格、引用块、分割线、图片、行内代码、粗体、标题、列表、文件链接；@成员高亮沿用 bubblePlain
@@ -1784,9 +1784,17 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
   const tcReplyMs=m=>m&&typeof m.replyMs==='number'&&Number.isFinite(m.replyMs)&&m.replyMs>=0?m.replyMs:null;
   function tcReplyMeta(m,foot){const ms=tcReplyMs(m),full=tcFullTime(m&&m.time);if(ms===null){if(foot||!full)return [];const t=el('span',new Date(m.time).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}),'tc-msg-time');t.title=full;return [t];}const d=el(foot?'div':'span','用时 '+turnDur(ms),foot?'tc-msg-dur tc-msg-foot':'tc-msg-dur tc-msg-dur-solo');if(full)d.title='完成于 '+full;if(!foot)d.style.marginLeft='auto';return [d];}
   const liveDur=ms=>{const d=Math.max(0,Math.floor((Number(ms)||0)/100)),total=Math.floor(d/10),h=Math.floor(total/3600),m=Math.floor(total/60)%60;return (h>0?h+'小时':'')+(total>=60?m+'分':'')+(total%60)+'.'+(d%10)+'秒';};
-  const liveEls=new Set();let liveRaf=0,liveLast=-1;
-  function liveFrame(now){liveRaf=0;if(liveLast<0||now-liveLast>=50){liveLast=now;const t=Date.now();for(const e of liveEls){if(!e.isConnected){liveEls.delete(e);continue;}const v=liveDur(t-Number(e.dataset.liveStart));if(e.textContent!==v)e.textContent=v;}}if(liveEls.size)liveRaf=requestAnimationFrame(liveFrame);}
-  function liveTime(start){const e=el('span',liveDur(Date.now()-start),'tc-live-time');e.dataset.liveStart=String(start);liveEls.add(e);if(!liveRaf)liveRaf=requestAnimationFrame(liveFrame);return e;}
+  const thinkSeconds=ms=>Math.max(0,Math.floor(ms/1000))+'秒';
+  const liveEls=new Map();let liveRaf=0,liveLast=-1;
+  function liveFrame(now){liveRaf=0;if(liveLast<0||now-liveLast>=50){liveLast=now;const t=Date.now();for(const [e,format] of liveEls){if(!e.isConnected){liveEls.delete(e);continue;}const v=format(t-Number(e.dataset.liveStart));if(e.textContent!==v)e.textContent=v;}}if(liveEls.size)liveRaf=requestAnimationFrame(liveFrame);}
+  function liveTime(start,format=liveDur){const e=el('span',format(Date.now()-start),'tc-live-time');e.dataset.liveStart=String(start);liveEls.set(e,format);if(!liveRaf)liveRaf=requestAnimationFrame(liveFrame);return e;}
+  function liveTail(tail,state,items,start){
+    const thinking=state==='正在思考',last=items?.at(-1);
+    const since=thinking&&last?.k==='think'?last.start:start;
+    const key=thinking+':'+since;if(tail.dataset.clock===key)return;tail.dataset.clock=key;
+    if(thinking){tail.replaceChildren();if(since>0)tail.append(' ',liveTime(since,thinkSeconds));}
+    else tail.replaceChildren('，用时 ',liveTime(start),' ···');
+  }
   const phase=(e,period)=>{e.style.setProperty('--tc-phase',(-(performance.now()%period)).toFixed(0)+'ms');return e;};
   function traceView(trace,base,live){const wrap=el('div',null,'tc-trace-list');trace.forEach((it,i)=>{const key=base+'#'+i,running=live&&(it.k==='think'?(it.live||(!it.done&&i===trace.length-1)):it.running);
       const kindCls=it.k==='subagent'?'subagent':it.k==='tool'?'tool':'think';
@@ -1794,7 +1802,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
       d.addEventListener('toggle',()=>{if(d.open){traceOpen.add(key);traceShut.delete(key);}else{traceOpen.delete(key);traceShut.add(key);}});
       const sum=el('summary',null,'tc-trace-sum');const chev=el('span',null,'tc-trace-chev');chev.innerHTML='<svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l4 4-4 4"/></svg>';
       const label=el('span',null,'tc-trace-label');
-      if(it.k==='think'){if(running){label.append('正在思考');if(it.start)label.append(' · ',liveTime(it.start));}else label.append(typeof it.ms==='number'?'思考了 '+secs(it.ms):'思考过程');}
+      if(it.k==='think'){if(running){label.append('正在思考');if(it.start>0)label.append(' ',liveTime(it.start,thinkSeconds));}else label.append(Number.isFinite(it.ms)?'已思考 '+thinkSeconds(it.ms):'思考过程');}
       else if(it.k==='subagent'){label.append((running?'正在并行探索 ':it.status==='error'?'子代理失败 ':'子代理已完成 ')+(it.name||'子代理'));if(running&&it.start)label.append(' · ',liveTime(it.start));else if(typeof it.ms==='number')label.append(' · '+secs(it.ms));}
       else{label.append((running?'正在调用 ':it.error?'调用出错 ':'已调用 ')+toolShort(it.name));if(running){if(it.start)label.append(' · ',liveTime(it.start));}else if(typeof it.ms==='number')label.append(' · '+secs(it.ms));}
       if(running)phase(label,1500);
@@ -1824,10 +1832,10 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
     if(!box){box=el('div',null,'tc-streams');}if(list.lastElementChild!==box)list.append(box);
     for(const [k,x] of items){let r=streamRows.get(k);
       if(!r||r.start!==x.startedAt){r?.row.remove();const row=el('div',null,'tc-msg member tc-streaming tc-new');row.addEventListener('animationend',ev=>{if(ev.target===row)row.classList.remove('tc-new');});const side=el('div',null,'tc-msg-side');side.append(avatar(x.memberId));const col=el('div',null,'tc-msg-col');const head=el('div',null,'tc-msg-head');head.append(el('strong',speakerName(x.memberId)));
-        const status=el('div',null,'tc-live-status'),state=el('span','','tc-live-state'),tail=el('span',null,'tc-live-tail');tail.append('，用时 ',liveTime(x.startedAt),' ···');status.append(state,tail);phase(status,1500);const body=el('div',null,'tc-stream-body');col.append(head,status,body);row.append(side,col);
+        const status=el('div',null,'tc-live-status'),state=el('span','','tc-live-state'),tail=el('span',null,'tc-live-tail');status.append(state,tail);phase(status,1500);const body=el('div',null,'tc-stream-body');col.append(head,status,body);row.append(side,col);
         r={row,status,state,tail,body,start:x.startedAt,done:false};streamRows.set(k,r);}
       if(x.done&&!r.done&&revealed(x)){r.done=true;r.row.classList.add('tc-stream-done');r.state.textContent='已完成';r.tail.replaceChildren('，用时 '+turnDur(x.doneAt-x.startedAt));{const full=tcFullTime(x.doneAt);if(full)r.tail.title='完成于 '+full;}}
-      else if(!x.done){const st=streamState(x);if(r.state.textContent!==st)r.state.textContent=st;}
+      else if(!x.done){const st=streamState(x);if(r.state.textContent!==st)r.state.textContent=st;liveTail(r.tail,st,x.trace,x.startedAt);}
       if(!x.done||!r.done){const vis=String(x.text||'').slice(0,Math.floor(x.shown||0)),sp=splitCmds(vis),parts=[];if(x.taskCard?.todos?.length)parts.push(replyTaskCard(x.taskCard));if(x.trace?.length)parts.push(traceView(x.trace,'st:'+x.memberId+'|'+x.channel,true));if(sp.body.trim())parts.push(phase(bubble(sp.body),1000));if(sp.cmds.length)parts.push(el('div','执行了 '+sp.cmds.length+' 条命令','tc-stream-cmds'));r.body.replaceChildren(...parts);}
       if(r.row.parentNode!==box)box.append(r.row);}
     if(atBottom)list.scrollTop=list.scrollHeight;}
@@ -1847,7 +1855,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
     items.forEach((x,i)=>{if(x.k==='text'){flush();const sp=splitCmds(x.text);if(sp.body.trim())out.push(running&&i===items.length-1?phase(bubble(sp.body),1000):bubble(sp.body));if(sp.cmds.length)out.push(el('div','执行了 '+sp.cmds.length+' 条命令','tc-stream-cmds'));}else{if(!grp.length)gi=i;grp.push(x);}});flush();return out;}
   function renderTaskLive(box){const tid=box.dataset.taskId,lv=liveOfTask(tid),task=(data.tasks||[]).find(t=>t.id===tid);if(!lv){box.replaceChildren();box.hidden=true;return;}
     const running=!lv.done&&(!task||task.status==='running');box.hidden=false;box.style.marginTop='6px';box.classList.toggle('running',running);
-    if(running){const status=el('div',null,'tc-live-status'),tail=el('span',null,'tc-live-tail');tail.append('，用时 ',liveTime(lv.startedAt||Date.now()),' ···');status.append(el('span',taskLiveState(lv),'tc-live-state'),tail);phase(status,1500);const body=el('div',null,'tc-stream-body');body.append(...taskLiveBody(lv,tid,true));box.replaceChildren(status,body);return;}
+    if(running){const status=el('div',null,'tc-live-status'),tail=el('span',null,'tc-live-tail'),st=taskLiveState(lv);liveTail(tail,st,lv.items,lv.startedAt||Date.now());status.append(el('span',st,'tc-live-state'),tail);phase(status,1500);const body=el('div',null,'tc-stream-body');body.append(...taskLiveBody(lv,tid,true));box.replaceChildren(status,body);return;}
     const n=(lv.items||[]).filter(x=>x.k==='tool').length,dur=lv.doneAt&&lv.startedAt?turnDur(lv.doneAt-lv.startedAt):'';
     const fb=foldBox('执行过程'+(n?' · '+n+' 次工具调用':'')+(dur?' · 用时 '+dur:'')+(lv.done&&!lv.ok&&lv.note?' · 未完成':''),'tlive:'+tid,false);fb.body.append(...taskLiveBody(lv,tid,false));if(lv.done&&!lv.ok&&lv.note)fb.body.append(el('div',lv.note,'tc-sys'));box.replaceChildren(fb.el);}
   let taskLiveRaf=0;const taskLiveDirty=new Set();

@@ -413,10 +413,14 @@ function ocWrNormalizeChat(record, ownWorkspaceId) {
         flush();
         const t = ocWrTextOf(p.value) || (Array.isArray(p.value) ? p.value.map(ocWrTextOf).join("") : "");
         if (t.trim()) {
+          const at = Number(p.metadata?.ocStartedAt);
+          const start = at > 0 && at <= (pAt || Date.now()) ? at : pAt;
+          const duration = p.reasoningDurationMs;
+          const timing = step ?? (start > 0 ? { start, end: Number.isFinite(duration) ? start + duration : undefined } : undefined);
           parts.push({
             type: "thinking",
             text: ocWrClip(t, 2e4),
-            ...(step ? { step } : {}),
+            ...(timing ? { step: timing } : {}),
             ...(pAt > 0 ? { appearedAt: pAt } : {}),
             ...(pBlocks ? { blockTimes: pBlocks } : {}),
             ...(pLists ? { listTimes: pLists } : {})

@@ -832,7 +832,7 @@ function nodeEl(n) {
     if (s.status === 'running') head.append(el('span', 'st running', '进行中'));
     else if (s.status === 'error') head.append(el('span', 'st error', '失败'));
     else if (s.status === 'waiting' || s.status === 'cancelled') head.append(el('span', 'st ' + s.status, STATUS[s.status]));
-    head.append(el('span', 'du', dur(s.durationMs)));
+    head.append(el('span', 'du', stepDuration(s)));
     const hasViz = !!VIZ[toolKey(s)] || n.type === 'plan' || n.type === 'agent';
     if (!s.agg && !hasViz && !['websearch', 'webpage', 'think', 'reply'].includes(n.type)) { const lb = one(s.label, 120); if (lb && lb !== T.label && lb !== (tm && tm[0])) bd.append(el('div', 'ttl', lb)); }
     let rest = 0, word = '项';
@@ -927,6 +927,10 @@ function accepts(n) {
 function detailCard(n, container) {
   container.replaceChildren(nodeEl({ ...n, w: Math.max(220, timeline.clientWidth - 92) }));
 }
+function stepDuration(step) {
+  return step.type === 'think' && Number.isFinite(step.durationMs)
+    ? Math.max(0, Math.floor(step.durationMs / 1000)) + '秒' : dur(step.durationMs);
+}
 function appendStep(section, n) {
   const b = el('button', 'rg-line'); b.dataset.item = n.id;
   const type = TYPES[n.type] || TYPES.tool, title = stepTitle(n), desc = one(preview(n), 180);
@@ -935,7 +939,7 @@ function appendStep(section, n) {
   b.append(bullet, el('span', 'rg-line-label wk-ellipsis', title), el('span', 'rg-summary rg-caption wk-ellipsis', desc));
   if (n.lane) b.append(el('span', 'rg-lane-name wk-ellipsis', n.row.laneNames[n.lane]));
   if (n.status && n.status !== 'ok') b.append(flag(n.status));
-  if (n.s?.durationMs != null) b.append(el('span', 'rg-time', dur(n.s.durationMs)));
+  if (n.s?.durationMs != null) b.append(el('span', 'rg-time', stepDuration(n.s)));
   const open = openItem === n.id;
   b.title = `${title} · ${desc}`; b.setAttribute('aria-expanded', String(open)); b.append(icon(open ? 'chevron-down' : 'chevron-right'));
   b.onclick = () => {

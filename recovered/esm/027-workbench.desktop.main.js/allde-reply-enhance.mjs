@@ -3,6 +3,61 @@
 
 const OC_REPLY_ENHANCE_STYLE_ID = "oc-reply-enhance-style";
 
+// 数字独立于可折叠标题，避免展开、标题生成和缓存重写计时。只统计本组的思考片段。
+export function ocThinkingClock(group) {
+  let timer, badge;
+  function update() {
+    clearTimeout(timer);
+    const label = group._collapseButton?.labelElement;
+    if (!label || !group.containsReasoning || group._store.isDisposed) return;
+    const now = Date.now();
+    const response = group.element?.model?.entireResponse?.value ?? group.element?.response?.value;
+    const live = group.isActive && !group.streamingCompleted && !group.element?.isComplete && !group.element?.isCanceled;
+    const seen = new Set();
+    let total = 0, measured = false, running = false;
+    // 数组形式的同一片段会渲染为多行；同 id 的流式更新以最新一项为准。
+    for (let i = group.allThinkingParts.length - 1; i >= 0; i--) {
+      const part = group.allThinkingParts[i];
+      if (!part?.value?.length) continue;
+      const key = part.id ? `${part.id}:${part.ocAppearedAt ?? ''}` : part;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      let ms = part.reasoningDurationMs;
+      if (!Number.isFinite(ms)) {
+        // 最后一包可能已在模型上结束，但标题仍引用上一包的副本。
+        const index = response?.findLastIndex?.(p => p === part || (p?.kind === 'thinking' && p.ocAppearedAt === part.ocAppearedAt && (!part.id || !p.id || p.id === part.id))) ?? -1;
+        const current = response?.[index] ?? part;
+        const at = Number(current.metadata?.ocStartedAt);
+        const start = at > 0 && at <= now ? at : current.ocAppearedAt;
+        ms = current.reasoningDurationMs;
+        if (!Number.isFinite(ms) && start > 0 && start <= now) {
+          const next = index >= 0 ? response[index + 1] : undefined;
+          if (next?.ocAppearedAt > start) ms = next.ocAppearedAt - start;
+          else if (live && !next && i === group.allThinkingParts.length - 1) {
+            ms = now - start;
+            running = true;
+          }
+        }
+      }
+      if (Number.isFinite(ms) && ms >= 0) { total += ms; measured = true; }
+    }
+    if (!measured) return;
+    const host = running && group.fixedScrollingMode && group.workingSpinnerLabel && !group.spinnerShowsTool ? group.workingSpinnerLabel : label;
+    if (!badge) {
+      badge = label.ownerDocument.createElement('span');
+      badge.className = 'oc-thinking-seconds';
+      badge.style.cssText = 'flex:none;margin-inline-start:5px;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:.92em;color:var(--vscode-descriptionForeground)';
+    }
+    if (host === label) {
+      if (label.nextSibling !== badge) label.after(badge);
+    } else if (badge.parentNode !== host) host.append(badge);
+    const text = `${Math.floor(total / 1000)}秒`;
+    if (badge.textContent !== text) badge.textContent = text;
+    if (running) timer = setTimeout(update, 1000 - total % 1000);
+  }
+  return { update, dispose() { clearTimeout(timer); badge?.remove(); } };
+}
+
 // Only discard known non-rendering markers. A tool, thinking step, warning or
 // unfamiliar part is evidence of a reply even when its plain text is empty.
 function ocIsReplyPlaceholder(part) {

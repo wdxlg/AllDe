@@ -801,6 +801,10 @@ export function registerWorkAndAutomations(context, bridge, output) {
           const last = steps.at(-1);
           if (last && last.type === 'think') { last.output = rgClip(last.output + '\n' + t, 200000); last.detail = rgClip(last.output.replace(/\s+/g, ' '), 140); }
           else push({ type: 'think', label: '思考', detail: rgClip(t.replace(/\s+/g, ' '), 140), output: rgClip(t, 200000), status: 'ok' });
+          if (Number.isFinite(p.reasoningDurationMs)) {
+            const thought = steps.at(-1);
+            thought.durationMs = (thought.durationMs ?? 0) + Math.max(0, p.reasoningDurationMs);
+          }
           continue;
         }
         if (kind === 'toolInvocationSerialized' || kind === 'toolInvocation') {
@@ -867,7 +871,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
       const push = (x) => { x.id = `${turns.length}.${steps.length}`; steps.push(x); };
       for (const it of Array.isArray(msg.trace) ? msg.trace : []) {
         if (!it || typeof it !== 'object') continue;
-        if (it.k === 'think') { const t = str(it.text); if (t.trim()) push({ type: 'think', label: '思考', detail: rgClip(t.replace(/\s+/g, ' '), 140), output: rgClip(t, 200000), status: it.live ? 'running' : 'ok', at: Number(it.start) || null, durationMs: Number(it.ms) || null }); continue; }
+        if (it.k === 'think') { const t = str(it.text); if (t.trim()) push({ type: 'think', label: '思考', detail: rgClip(t.replace(/\s+/g, ' '), 140), output: rgClip(t, 200000), status: it.live ? 'running' : 'ok', at: Number(it.start) || null, durationMs: Number.isFinite(it.ms) ? it.ms : null }); continue; }
         if (it.k === 'tool') push({ type: rgToolKind(it.name, ''), tool: str(it.name), label: str(it.name), status: it.error ? 'error' : it.running && !it.ms ? 'running' : 'ok', input: rgClip(it.input, 40000), output: rgClip(it.output, 60000), at: Number(it.start) || null, durationMs: Number(it.ms) || null, paths: [] });
       }
       const text = str(msg.text).trim();
