@@ -36,6 +36,7 @@ import { ThemeIcon } from "./module-0086.mjs";
 import { IQuickInputService } from "./module-0536.mjs";
 import { ICommandService } from "./module-0087.mjs";
 import { isSupportedChatFileScheme } from "./module-0964.mjs";
+import { ocInkAttachment } from "./module-2204.mjs";
 import { isQuickChat } from "./module-2394.mjs";
 import { AnythingQuickAccessProvider } from "./module-2544.mjs";
 import { SymbolsQuickAccessProvider } from "./module-2541.mjs";
@@ -554,26 +555,6 @@ async function ocCtxOpenDropdown(accessor, widgetHint) {
     return false;
   }
 }
-import "./ink-editor.mjs";
-
-// Edits create a new in-memory attachment, never mutate the original file or sent message.
-function ocInkAttachment(widget, doc, old, source, beforeAdd) {
-  const model = widget.attachmentModel, session = widget.viewModel?.sessionResource?.toString();
-  function check() {
-    if (widget.attachmentModel !== model || widget.viewModel?.sessionResource?.toString() !== session || (old && !model.attachments.includes(old))) throw Error('会话或附件已变化，请重新编辑。');
-  }
-  globalThis.allDeInk.open({ doc, source, async commit(blob, now) {
-    const value = new Uint8Array(await blob.arrayBuffer());
-    check();
-    if (beforeAdd) { await beforeAdd(); check(); }
-    const next = {kind:'image',id:`ink-${Date.now()}-${Math.random()}`,name:old ? '标注.png' : '绘制.png',value,mimeType:'image/png',isPasted:true,references:[],omittedState:0};
-    if (old) model.clearAndSetContext(...model.attachments.map(item => item === old ? next : item));
-    else model.addContext(next);
-    if (now) void widget.acceptInput();
-    doc.defaultView.requestAnimationFrame(() => widget.focusInput());
-  }});
-}
-export { ocInkAttachment };
 
 function ocCtxBuildDropdown(svc, widget, anchor) {
   const anchorElement = anchor.el;
@@ -858,8 +839,11 @@ function ocCtxBuildDropdown(svc, widget, anchor) {
   const draw = () => {
     const keep = [...checked.values()];
     close();
-    ocInkAttachment(widget, doc, null, null, async () => {
-      if (keep.length) await ocCtxAttachItems(svc.instaService, svc.terminalService, widget, await resolveItems(keep));
+    ocInkAttachment(widget, doc, null, null, async check => {
+      if (!keep.length) return;
+      const items = await resolveItems(keep);
+      check();
+      await ocCtxAttachItems(svc.instaService, svc.terminalService, widget, items);
     });
   };
   const pick = async (folder) => {

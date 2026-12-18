@@ -3,7 +3,7 @@
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/input/chatInputPart.ts
 import { $, AnimationFrameScheduler, DisposableResizeObserver, EventType, addDisposableListener, addStandardDisposableListener, append, clearNode, getTotalWidth, getWindow, h, hide, isHTMLElement, isKeyboardEvent, scheduleAtNextAnimationFrame, setVisibility, show } from "./module-0075.mjs";
 import { ChatInputPickerResponsiveLayout, isChatInputPickerResponsiveState } from "./module-2177.mjs";
-import { ocInkAttachment } from "./module-2554.mjs";
+import "./ink-editor.mjs";
 import { ChatEditingSessionSubmitAction, ChatSessionPrimaryPickerAction, ChatSubmitAction, OpenDelegationPickerAction, OpenModePickerAction, OpenModelPickerAction, OpenSessionTargetPickerAction, OpenWorkspacePickerAction } from "./module-2062.mjs";
 import { observableMemento } from "./module-1017.mjs";
 import { deserializeUntitledInputAttachments, deserializeUntitledInputState, serializeUntitledInputAttachments, serializeUntitledInputState } from "./module-2053.mjs";
@@ -263,6 +263,30 @@ var emptyInputAttachments = observableMemento({
   toStorage: serializeUntitledInputAttachments,
   fromStorage: deserializeUntitledInputAttachments
 });
+
+// Both entry points share the same draft and session guard. The input must not
+// import the attachment action registry, which itself imports ChatWidget.
+export function ocInkAttachment(widget, doc, old, source, beforeAdd) {
+  const model = widget.attachmentModel, session = widget.viewModel?.sessionResource?.toString();
+  function check() {
+    if (widget.attachmentModel !== model || widget.viewModel?.sessionResource?.toString() !== session || (old && !model.attachments.includes(old))) {
+      throw Error('会话或附件已变化，请重新编辑。');
+    }
+  }
+  globalThis.allDeInk.open({ doc, source, async commit(blob, now) {
+    const value = new Uint8Array(await blob.arrayBuffer());
+    check();
+    if (beforeAdd) { await beforeAdd(check); check(); }
+    const next = {
+      kind: 'image', id: `ink-${Date.now()}-${Math.random()}`, name: old ? '标注.png' : '绘制.png',
+      value, mimeType: 'image/png', isPasted: true, references: [], omittedState: 0
+    };
+    if (old) model.clearAndSetContext(...model.attachments.map(item => item === old ? next : item));
+    else model.addContext(next);
+    if (now && !next.omittedState) void widget.acceptInput();
+    doc.defaultView.requestAnimationFrame(() => widget.focusInput());
+  }});
+}
 
 var ChatInputPart = class extends Disposable {
   constructor(location2, options3, styles, inline3, modelService, instantiationService, contextKeyService, configurationService, keybindingService, accessibilityService, languageModelsService, logService, fileService, editorService, themeService, textModelResolverService, storageService, dialogService, agentService, sharedWebExtracterService, entitlementService, chatModeService, toolService, chatSessionsService, chatContextService, agentSessionsService, speechToTextService, dictationOnboardingService, chatInputNoticeHubService, workspaceContextService, scmService, layoutService, viewDescriptorService, _chatAttachmentWidgetRegistry, chatInputNotificationService, chatPhoneInputPresenter, productService, voiceModeOnboardingService, chatWidgetService, voiceSessionController, chatService, environmentService, chatPetService, actionViewItemService) {
