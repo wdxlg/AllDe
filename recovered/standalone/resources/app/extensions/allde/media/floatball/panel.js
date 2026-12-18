@@ -373,6 +373,11 @@
       const tc = st.themeColors;
       const s = document.body.style;
       const map = [["--bg", tc?.page], ["--surface", tc?.menu], ["--fg", tc?.fg], ["--muted", tc?.mu], ["--border", tc?.bd], ["--hover", tc?.hv], ["--input", tc?.inp], ["--input-bg", tc?.inp], ["--input-border", tc?.inpBd], ["--btn", tc?.ac], ["--btn-fg", tc?.acFg], ["--focus", tc?.ac], ["--link", tc?.link], ["--menu", tc?.menu], ["--code-bg", tc?.code], ["--req-bg", tc?.req]];
+      map.push(
+        ["--vscode-scrollbarSlider-background", tc?.scrollbar],
+        ["--vscode-scrollbarSlider-hoverBackground", tc?.scrollbarHover],
+        ["--vscode-scrollbarSlider-activeBackground", tc?.scrollbarActive]
+      );
       for (const [k, v] of map) { if (typeof v === "string" && /^#[0-9a-fA-F]{3,8}$/.test(v.trim())) s.setProperty(k, v.trim()); else s.removeProperty(k); }
     } catch (e) { if (!e.conn) banner("err", esc(e.message)); }
   }

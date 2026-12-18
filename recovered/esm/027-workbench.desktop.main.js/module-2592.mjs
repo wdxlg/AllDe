@@ -703,6 +703,10 @@ CommandsRegistry.registerCommand("allde.chat.floatBall", async (accessor, args) 
   }
   if (chatService.getSession(resource) !== target.model) throw new Error("目标会话已关闭，未发送消息。");
   Object.assign(opts, target.widgetFor()?.getModeRequestOptions?.() || {});
+  // 后台新建或续聊时可能没有输入框。省略模式会按 ask 查找，而 AllDe 只注册了 agent。
+  if (!opts.modeInfo?.kind) {
+    opts.modeInfo = { isBuiltin: true, telemetryModeId: "agent", ...opts.modeInfo, kind: "agent" };
+  }
   const result = await chatService.sendRequest(resource, text, opts);
   if (result && result.kind === "rejected") throw new Error(String(result.reason || "\u53D1\u9001\u88AB\u62D2\u7EDD\u3002"));
   return { ok: true, sessionResource: (result?.newSessionResource || resource).toString(), images: n, files: files.length, contexts: attachedContext.length - n - files.length, contextFailed: ctxFailed };

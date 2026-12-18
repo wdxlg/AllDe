@@ -74,6 +74,14 @@ body.light {
 }
 
 *, *::before, *::after { box-sizing: border-box; }
+/* AllDe scrollbar-round-20261217：面板是独立文档，按 module-0471 OC_SCROLLBAR_CSS 统一设置，包含动态模型列表。 */
+::-webkit-scrollbar{width:10px;height:10px;background:transparent}
+::-webkit-scrollbar-button{display:none;width:0;height:0}
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent;border:0}
+::-webkit-scrollbar-thumb{min-height:24px;min-width:24px;border:2px solid transparent;border-radius:999px;background-clip:padding-box;background-image:none;box-shadow:none;background-color:var(--vscode-scrollbarSlider-background,rgba(121,121,121,.4))}
+::-webkit-scrollbar-thumb:hover{border-width:1px;background-color:var(--vscode-scrollbarSlider-hoverBackground,rgba(100,100,100,.7))}
+::-webkit-scrollbar-thumb:active{border-width:1px;background-color:var(--vscode-scrollbarSlider-activeBackground,rgba(191,191,191,.4))}
+
 html, body { margin: 0; height: 100%; background: transparent; }
 body {
   color: var(--fg);
