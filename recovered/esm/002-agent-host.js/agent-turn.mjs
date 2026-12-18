@@ -224,6 +224,8 @@ function historyForReplay(history, startIndex, budget, env) {
   return view;
 }
 
+import { historyAnchor } from './agent-history-read.mjs';
+
 function buildFreshTurnMessages(messages, env, deps) {
   const { input2, cs, contextSettings, deepSeek, contextWindow, maxOutputTokens, tools, toolDefinitionTokens, availableToolNames, editingInstructions, toolInstructions, calibrated, usableContextWindow, historyBudgetTokens, applyContextCheckpoint } = env;
   const { ALLDE_CHAT_BEHAVIOR_CONTRACT, userMessageContent, selectHistoryWithinTokenBudget, MAX_GENERIC_HISTORY_ITEMS, contextHistoryHash, summarizeEvictedHistory } = deps;
@@ -285,10 +287,11 @@ function buildFreshTurnMessages(messages, env, deps) {
   cs.turnUserMessage = currentUserMessage;
   cs.fullHistoryForContext = fullHistory;
   const isDuty = isDutyModelInput(input2);
-  if (!isDuty && contextSettings.auto) {
-    const saved = input2.contextCheckpoint;
+  const saved = input2.contextCheckpoint;
+  const matchesHistory = !isDuty && saved && typeof saved.summary === 'string' && saved.summary.trim() && Number.isInteger(saved.covered) && saved.covered > 0 && saved.covered <= fullHistory.length && saved.hash === contextHistoryHash(fullHistory.slice(0, saved.covered));
+  if (!isDuty && (contextSettings.auto || input2.compactOnly || matchesHistory)) {
     let startIndex = 0;
-    if (saved && typeof saved.summary === "string" && saved.summary.trim() && Number.isInteger(saved.covered) && saved.covered > 0 && saved.covered <= fullHistory.length && saved.hash === contextHistoryHash(fullHistory.slice(0, saved.covered))) {
+    if (matchesHistory) {
       cs.compactionSummary = saved.summary;
       cs.compactionCount = Number.isInteger(saved.count) ? saved.count : 1;
       cs.coveredHistory = saved.covered;
@@ -330,6 +333,14 @@ function buildFreshTurnMessages(messages, env, deps) {
       cs.contextHistoryIndex.set(evicted, index);
       cs.pendingEvictedHistory.push(evicted);
     }
+    // A manual summary remains useful with auto-compaction off, but the loop
+    // won't drain pendingEvictedHistory in that mode. Account for the gap now.
+    if (!contextSettings.auto && !input2.compactOnly && firstKept > startIndex) {
+      const omitted = summarizeEvictedHistory(fullHistory.slice(startIndex, firstKept), availableToolNames);
+      const hint = historyAnchor(firstKept, availableToolNames, input2, startIndex + 1);
+      if (omitted || hint) messages.push({ role: 'user', content: (omitted || '') + hint });
+      cs.pendingEvictedHistory.length = 0;
+    }
     for (let index = firstKept; index < fullHistory.length; index += 1) {
       const item = replayHistory[index];
       if (!item?.content?.trim() && !item?.images?.length && !(Array.isArray(item?.replay) && item.replay.length)) continue;
@@ -349,7 +360,8 @@ function buildFreshTurnMessages(messages, env, deps) {
   if (!isDuty && fullHistory.length > history.length && messages[0]?.role === "system") {
     const digestBlock = summarizeEvictedHistory(fullHistory.slice(0, fullHistory.length - history.length), availableToolNames);
     // dsh-context-align item4: 摘要不再拼进系统提示（保持系统前缀不变），作为用户消息放在常驻前缀之后
-    if (digestBlock) messages.push({ role: "user", content: digestBlock });
+    const hint = historyAnchor(fullHistory.length - history.length, availableToolNames, input2);
+    if (digestBlock || hint) messages.push({ role: "user", content: (digestBlock || '') + hint });
   }
   for (const item of history) {
     if (!item?.content?.trim() && !item?.images?.length && !(Array.isArray(item?.replay) && item.replay.length)) continue;

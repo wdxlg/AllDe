@@ -3,6 +3,7 @@
 // Original module marker: extensions/allde/src/bridge-mcp-transport.ts
 import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { BridgeSessionRegistry } from "./module-0137.mjs";
+import { BridgeRejoin, claimToolCalls, handshakeOf, routeScope } from './bridge-rejoin.mjs';
 import { bridgeManagedCommandOwnerId } from "./module-0138.mjs";
 import { createBridgeHttpRoutes, handleBridgeHttpRequest, writeBridgeJsonError, writeBridgeJsonRpcError } from "./module-0132.mjs";
 import { ocSlimToolList } from './oc-tool-slim.mjs';
@@ -54,6 +55,7 @@ function bridgeMethodOf(body) {
 var BridgeMcpTransport = class {
   constructor(deps) {
     this.deps = deps;
+    this.rejoin = new BridgeRejoin(() => this.now(), owner => this.releaseDisconnectedOwner(owner));
     deps.log("[bridge] session continuity: bounded-retention-v1 (capacity bounded; explicit close/shutdown still apply)");
     this.sessions = new BridgeSessionRegistry({
       closeSession: (session) => {
@@ -68,11 +70,7 @@ var BridgeMcpTransport = class {
       },
       onSessionDestroyed: (sessionId, _session, reason) => {
         const commandOwnerId = _session.owner || bridgeManagedCommandOwnerId(sessionId);
-        // A replacement connection for this proven source retains its command scope.
-        if (!this.hasOwnerPeer(commandOwnerId)) {
-          this.deps.endRemoteConversation(commandOwnerId);
-          this.deps.releaseCommandOwner(commandOwnerId);
-        }
+        if (this.deleteInFlightSessionIds.has(sessionId) || !this.rejoin.remember(_session, reason)) this.releaseDisconnectedOwner(commandOwnerId);
         this.revision_ += 1;
         this.deps.log(`[bridge] session destroyed: ${sessionId} reason=${reason}`);
       }
@@ -193,6 +191,7 @@ var BridgeMcpTransport = class {
       this.sessionPruneTimer = void 0;
     }
     this.sessions.destroyAll("bridge-shutdown");
+    this.rejoin.clear();
     this.modernConnections.clear();
   }
   /**
@@ -325,6 +324,12 @@ var BridgeMcpTransport = class {
     const sourceTag = ":assistant-source:" + binding.bindingId;
     return bridgeManagedCommandOwnerId(String(scope || "").includes(sourceTag) ? scope : scope + sourceTag);
   }
+  releaseDisconnectedOwner(owner) {
+    if (!this.hasOwnerPeer(owner)) {
+      this.deps.endRemoteConversation(owner);
+      this.deps.releaseCommandOwner(owner);
+    }
+  }
   hasOwnerPeer(owner) {
     if (this.sessions.values().some(session => session.owner === owner && session.confirmed && !session.superseded)) return true;
     const peer = this.modernConnections.get(owner);
@@ -388,6 +393,47 @@ var BridgeMcpTransport = class {
   sameAssistantBinding(session,binding,response) {
     if((session.assistantBindingId||null)!==(binding?.bindingId||null)){writeBridgeJsonError(response,403,"The MCP session belongs to another assistant source.");return false;}return true;
   }
+  acceptsSession(session, binding, request, response) {
+    if (!this.sameAssistantBinding(session, binding, response)) return false;
+    if (session.routeScope && session.routeScope !== routeScope(request)) {
+      writeBridgeJsonError(response, 403, 'MCP session route changed.');
+      return false;
+    }
+    return true;
+  }
+  async rejoinSession(id, binding, request, response) {
+    const receipt = this.rejoin.lookup(id);
+    if (!receipt || this.deleteInFlightSessionIds.has(id) || !this.isListening()) return;
+    if (!this.acceptsSession(receipt, binding, request, response)) return false;
+    // A waiter may lose its capability while another request negotiates.
+    const stillAuthorized = () => {
+      const token = /^\/mcp\/([^/?#]+)/.exec(request.url || '')?.[1];
+      if (token && this.deps.isActiveRouteToken && !this.deps.isActiveRouteToken(token, 'mcp')) return false;
+      const fresh = this.deps.resolveAssistantSource?.(request) || null;
+      return (fresh?.bindingId || null) === receipt.assistantBindingId && routeScope(request) === receipt.routeScope;
+    };
+    this.activeRequests += 1;
+    try {
+      const restored = await this.rejoin.reconnect(receipt,
+        () => this.createSession(binding, request.ocTunnel, receipt), candidate => {
+          if (!this.isListening() || this.sessions.has(id) || this.deleteInFlightSessionIds.has(id)) return;
+          if (!stillAuthorized()) return;
+          if (!this.sessions.makeRoom(MAX_SESSIONS) || this.rejoin.lookup(id) !== receipt) return;
+          return candidate.publish();
+        });
+      if (!restored || this.sessions.get(id) !== restored || this.deleteInFlightSessionIds.has(id) || !this.isListening()) return;
+      if (request.aborted || response.destroyed || response.writableEnded) return false;
+      if (!stillAuthorized()) {
+        writeBridgeJsonError(response, 403, 'MCP session authorization changed.');
+        return false;
+      }
+      this.deps.diag('MCP session rejoined in place');
+      return restored;
+    } catch {
+      this.deps.diag('MCP session rejoin unavailable; client must initialize');
+      return;
+    } finally { this.activeRequests -= 1; }
+  }
   async handlePost(request, response, body, sessionId) {
     const source=this.assistantBinding(request,response);if(!source.ok)return;
     const reqDutyCtx = {
@@ -405,13 +451,18 @@ var BridgeMcpTransport = class {
       return;
     }
     if (sessionId) {
-      const session = this.sessions.get(sessionId);
+      const session = this.sessions.get(sessionId) ?? await this.rejoinSession(sessionId, source.binding, request, response);
+      if (session === false) return;
       if (!session) {
         this.deps.diag(`POST no-session sid=${sessionId.slice(0, 8)} -> 404`);
         writeBridgeJsonError(response, 404, "Session not found. The MCP session may have expired.");
         return;
       }
-      if(!this.sameAssistantBinding(session,source.binding,response))return;
+      if (!this.acceptsSession(session, source.binding, request, response)) return;
+      if (this.deleteInFlightSessionIds.has(sessionId) || this.sessions.get(sessionId) !== session) {
+        writeBridgeJsonError(response, 404, 'MCP session closed.');
+        return;
+      }
       if (session.superseded) { writeBridgeJsonError(response,409,"This dialogue already has a newer confirmed MCP connection. Reuse its current connection instead of opening duplicates."); return; }
       session.lastActivity = this.now();
       const requestIds = requestIdsOfRequest(body);
@@ -425,6 +476,12 @@ var BridgeMcpTransport = class {
           "Duplicate JSON-RPC request id is already in flight for this MCP session.",
           claim.conflictId
         );
+        return;
+      }
+      const replay = claimToolCalls(session, body);
+      if (replay) {
+        session.requestIds.release(requestIds);
+        writeBridgeJsonRpcError(response, 409, -32009, 'Tool request already accepted. Check its outcome before sending a new request.', replay.duplicate);
         return;
       }
       session.activeRequests += 1;
@@ -453,7 +510,7 @@ var BridgeMcpTransport = class {
       writeBridgeJsonError(response, 503, "Bridge session capacity reached. Close an existing MCP session and retry.");
       return;
     }
-    const { transport, server } = this.createSession(source.binding, request.ocTunnel);
+    const { transport, server } = this.createSession(source.binding, request.ocTunnel, { routeScope: routeScope(request), handshake: handshakeOf(body) });
     this.activeRequests += 1;
     try {
       await server.connect(transport);
@@ -481,13 +538,18 @@ var BridgeMcpTransport = class {
   }
   async handleGet(request, response, sessionId) {
     const source=this.assistantBinding(request,response);if(!source.ok)return;
-    const session = this.sessions.get(sessionId);
+    const session = this.sessions.get(sessionId) ?? await this.rejoinSession(sessionId, source.binding, request, response);
+    if (session === false) return;
     if (!session) {
       this.deps.diag(`GET no-session sid=${sessionId.slice(0, 8)} -> 404`);
       writeBridgeJsonError(response, 404, "Session not found. The MCP session may have expired.");
       return;
     }
-    if(!this.sameAssistantBinding(session,source.binding,response))return;
+    if (!this.acceptsSession(session, source.binding, request, response)) return;
+    if (this.deleteInFlightSessionIds.has(sessionId) || this.sessions.get(sessionId) !== session) {
+      writeBridgeJsonError(response, 404, 'MCP session closed.');
+      return;
+    }
     if (session.superseded) { writeBridgeJsonError(response,409,"This dialogue has a newer MCP connection."); return; }
     const getStartedAt = this.now();
     this.deps.diag(`GET stream open sid=${sessionId.slice(0, 8)}`);
@@ -516,7 +578,12 @@ var BridgeMcpTransport = class {
   }
   async handleDelete(request, response, sessionId) {
     const source=this.assistantBinding(request,response);if(!source.ok)return;
-    const existing=this.sessions.get(sessionId);if(existing&&!this.sameAssistantBinding(existing,source.binding,response))return;
+    const existing = this.sessions.get(sessionId) ?? this.rejoin.lookup(sessionId);
+    if (existing && !this.acceptsSession(existing, source.binding, request, response)) return;
+    if (existing && !this.sessions.has(sessionId)) {
+      this.rejoin.drop(sessionId);
+      response.writeHead(204); response.end(); return;
+    }
     this.deleteInFlightSessionIds.add(sessionId);
     try {
       const destroyed = await this.sessions.destroyAfter(
@@ -542,24 +609,38 @@ var BridgeMcpTransport = class {
     map.set(owner, tunnel);
     if (map.size > 2000) map.delete(map.keys().next().value);
   }
-  createSession(sourceBinding=null, tunnel) {
-    const initialSessionId = (0, import_node_crypto19.randomUUID)();
+  createSession(sourceBinding=null, tunnel, seed = {}) {
+    const initialSessionId = seed.id ?? (0, import_node_crypto19.randomUUID)();
     const initialOwner = this.commandOwner(initialSessionId, sourceBinding);
     this.ocNoteOwnerTunnel(initialOwner, tunnel);
     const server = this.instantiateMcpServer(initialOwner);
-    let transport;
+    let transport, staged, closed = false;
+    const eventStore = seed.eventStore ?? new BoundedInMemoryEventStore(SESSION_EVENT_STORE_LIMIT);
+    const closeCurrent = sid => {
+      closed = true;
+      if (sid && this.sessions.get(sid)?.transport === transport) this.destroyClosedSession(sid);
+    };
+    const publish = () => {
+      if (closed || !staged || this.sessions.has(initialSessionId)) return;
+      this.deps.bindAssistantSource?.(staged.owner, sourceBinding);
+      this.sessions.set(staged.id, staged);
+      this.revision_ += 1;
+      return staged;
+    };
     const options = {
       sessionIdGenerator: () => initialSessionId,
       // perf-unify T1: plain JSON responses for every tunnel provider (Tailscale Funnel, Cloudflare named and ngrok stalled or buffered SSE); allde.bridge.jsonResponse=false restores SSE.
       enableJsonResponse: this.jsonResponseMode(),
-      eventStore: new BoundedInMemoryEventStore(SESSION_EVENT_STORE_LIMIT),
+      eventStore,
       keepAliveMs: SESSION_KEEPALIVE_INTERVAL_MS,
       retryInterval: SESSION_RETRY_INTERVAL_MS,
       onsessioninitialized: (sid) => {
         const owner = this.commandOwner(sid, sourceBinding);
-        this.deps.bindAssistantSource?.(owner,sourceBinding);
-        this.sessions.set(sid, {
-          id: sid, owner, confirmed: false, confirmedAt: 0, lastConfirmedAt: 0, superseded: false,
+        if (sid !== initialSessionId || (seed.id && owner !== seed.owner)) throw new Error('Session identity mismatch');
+        const at = seed.id ? this.now() : 0;
+        staged = {
+          id: sid, owner, confirmed: !!seed.id, confirmedAt: at, lastConfirmedAt: at, superseded: false,
+          handshake: seed.handshake, routeScope: seed.routeScope, eventStore, toolIds: seed.toolIds ?? new Set(),
           transport,
           server,
           requestIds: new JsonRpcRequestIdRegistry(),
@@ -568,22 +649,19 @@ var BridgeMcpTransport = class {
           activeStreams: 0,
           assistantBindingId: sourceBinding?.bindingId||null,
           assistantConnectionBinding: sourceBinding
-        });
-        this.revision_ += 1;
-        this.deps.log(`[bridge] new MCP session: ${sid}`);
+        };
+        if (!seed.id) publish();
       },
-      onsessionclosed: (sid) => {
-        this.destroyClosedSession(sid);
-      }
+      onsessionclosed: closeCurrent
     };
     transport = this.deps.createSessionTransport ? this.deps.createSessionTransport(options) : new NodeStreamableHTTPServerTransport(options);
-    server.oninitialized = () => this.confirmSession(transport.sessionId);
+    server.oninitialized = () => { if (!closed && this.sessions.get(transport.sessionId)?.transport === transport) this.confirmSession(transport.sessionId); };
     this.registerToolHandlers(server, () => transport.sessionId, undefined, sourceBinding, false, tunnel);
-    transport.onclose = () => {
-      const sid = transport.sessionId;
-      if (sid) this.destroyClosedSession(sid);
-    };
-    return { transport, server };
+    transport.onclose = () => closeCurrent(transport.sessionId);
+    return { transport, server, publish, initialize: async () => {
+      await server.connect(transport);
+      await transport.resumeHandshake(seed.handshake, initialSessionId);
+    } };
   }
   /**
    * Build a bare MCP server carrying the Bridge identity, capabilities and instructions.
@@ -856,6 +934,7 @@ var BridgeMcpTransport = class {
     }
   }
   pruneSessions() {
+    this.rejoin.prune();
     this.sessions.prune(this.now(), SESSION_IDLE_TIMEOUT_MS, MAX_SESSIONS);
   }
   /** Attribute a close to DELETE only while that request is actively handled. */

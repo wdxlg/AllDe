@@ -7,6 +7,7 @@ import { parseAnthropicResponse, parseCodexResponse } from "./agent-stream-parse
 import { anthropicSystemPrompt, toAnthropicMessages, codexInstructions, toCodexResponsesInput, withAnthropicMessageCacheControl, withOpenRouterMessageCacheControl } from "./agent-message-formats.mjs";
 import { ocWithChangedFiles, createToolPromptView } from "./oc-token-opt.mjs";
 import { renderHandoffInjection, saveCompactionHandoff } from "./agent-handoff-hook.mjs";
+import { historyAnchor } from './agent-history-read.mjs';
 
 // handoff-transcript item2: Cursor 的做法——压缩是有损的，把完整对话写成文件，摘要里给出路径，模型缺细节时自己去搜。
 function transcriptTextOf(message) {
@@ -72,7 +73,7 @@ function createContextCompactor(env, deps) {
       }
     }
     const handoffHint = cs.handoffInjection ? `\n\n${cs.handoffInjection}` : "";
-    const content = `${dshFrameSummary(cs.compactionSummary)}${transcriptHint}${recallHint}${pinned}${runtimeHint}${handoffHint}`;
+    const content = `${dshFrameSummary(cs.compactionSummary)}${historyAnchor(cs.coveredHistory, availableToolNames, input2)}${transcriptHint}${recallHint}${pinned}${runtimeHint}${handoffHint}`;
     if (existing > 0) {
       env.messages[existing].content = content;
       return;
@@ -231,7 +232,12 @@ function createContextCompactor(env, deps) {
     let mode = "replay";
     // dsh-context-align item2: dsh 做法——原样重放 系统提示 + 常驻前缀 + 要压缩的那段消息（含旧摘要），最后追加 8 段式指令，复用主请求的前缀缓存。
     const instruction = options.focus ? `${DSH_COMPACTION_INSTRUCTION}\n- Additional focus requested by the user: ${options.focus}` : DSH_COMPACTION_INSTRUCTION;
-    const evictedAsMessages = cs.pendingEvictedHistory.map((item) => ({ role: item.role === "assistant" ? "assistant" : "user", content: typeof item.content === "string" ? item.content : contextTextOf(item.content) }));
+    // Label copies only: never change canonical text, replay hashes or the cached prefix.
+    const numbered = item => {
+      const index = cs.contextHistoryIndex.get(item);
+      return index === undefined || typeof item.content !== 'string' ? item : { ...item, content: `[#${index + 1}] ${item.content}` };
+    };
+    const evictedAsMessages = cs.pendingEvictedHistory.map(numbered).map(item => ({ role: item.role === 'assistant' ? 'assistant' : 'user', content: typeof item.content === 'string' ? item.content : contextTextOf(item.content) }));
     const priorSummary = region.length && isCheckpointSummaryMessage(region[0]) ? [region[0]] : [];
     const replayMessages = [...env.messages.slice(0, prefixEnd), ...priorSummary, ...evictedAsMessages, ...region.slice(priorSummary.length).map(view.project), { role: "user", content: instruction }];
     const replayTokens = calibrated(contextMessagesTokens(replayMessages) + toolDefinitionTokens);
@@ -248,7 +254,7 @@ function createContextCompactor(env, deps) {
       // 回退：对话太长无法原样重放（或重放请求失败）时，按旧做法把这段对话序列化成文字再摘要
       mode = "transcript";
       const previousSummary = region.some(isCheckpointSummaryMessage) ? cs.compactionSummary : "";
-      const transcriptHead = head.filter((item) => !isCheckpointSummaryMessage(item));
+      const transcriptHead = head.filter((item) => !isCheckpointSummaryMessage(item)).map(numbered);
       let lines = serializeForCompaction(transcriptHead, 2e3, 6e3);
       const promptBudget = Math.max(2048, Math.floor(usableContextWindow() * 0.7) - calibrated(estimatedTokens(previousSummary)) - 2048);
       if (calibrated(estimatedTokens(lines.join("\n\n"))) > promptBudget) lines = serializeForCompaction(transcriptHead, 500, 2e3);

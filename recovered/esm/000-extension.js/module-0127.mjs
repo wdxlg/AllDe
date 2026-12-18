@@ -31,6 +31,26 @@ var NodeStreamableHTTPServerTransport = class {
   get sessionId() {
     return this._webStandardTransport.sessionId;
   }
+  // Re-negotiate with our own SDK transport in memory. Never replay a tool RPC.
+  async resumeHandshake(params, sid) {
+    const exchange = async (message, extra = {}) => {
+      const req = new Request('http://localhost/mcp', { method: 'POST',
+        headers: { 'content-type': 'application/json', 'mcp-method': message.method, accept: 'application/json, text/event-stream', ...extra },
+        body: JSON.stringify(message) });
+      const result = await this._webStandardTransport.handleRequest(req, { parsedBody: message });
+      if (!result.ok) throw new Error('MCP negotiation rejected');
+      return result;
+    };
+    const response = await exchange({ jsonrpc: '2.0', id: 'allde-rejoin', method: 'initialize', params });
+    const text = await response.text();
+    const payload = response.headers.get('content-type')?.includes('text/event-stream')
+      ? text.split(/\r?\n/).filter(line => /^data:\s*\{/.test(line)).map(line => JSON.parse(line.slice(5))).find(m => m.id === 'allde-rejoin')
+      : JSON.parse(text);
+    const version = payload?.result?.protocolVersion;
+    if (payload?.id !== 'allde-rejoin' || typeof version !== 'string' || !version || this.sessionId !== sid) throw new Error('MCP rejoin failed');
+    await exchange({ jsonrpc: '2.0', method: 'notifications/initialized' },
+      { 'mcp-session-id': sid, 'mcp-protocol-version': version });
+  }
   /**
   * Sets callback for when the transport is closed.
   */

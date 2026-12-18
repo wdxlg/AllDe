@@ -133,6 +133,8 @@ function ocToolSuggestion(command, availableToolNames, hinted) {
   return lines.join("\n");
 }
 
+import { HISTORY_TOOL, canReadHistory, readConversationHistory } from './agent-history-read.mjs';
+
 function createToolCallExecutor({ input2, client, availableToolNames, externalToolNames, fileToolRequestOptions }) {
   let unavailableToolAttempts = 0;
   const ocHinted = /* @__PURE__ */ new Set();
@@ -165,6 +167,10 @@ function createToolCallExecutor({ input2, client, availableToolNames, externalTo
       };
     }
     try {
+      if (toolName === HISTORY_TOOL && availableToolNames.has(HISTORY_TOOL) && canReadHistory(input2)) {
+        const { isError, text } = readConversationHistory(input2, args);
+        return { call, toolName, toolResult: { isError }, toolText: text, toolImages: [], durationMs: Date.now() - startedAt };
+      }
       if (externalToolNames.has(toolName)) {
         if (!input2.executeExternalTool) {
           throw new Error(`External tool executor is unavailable for ${toolName}.`);

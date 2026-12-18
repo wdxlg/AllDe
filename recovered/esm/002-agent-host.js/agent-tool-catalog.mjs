@@ -295,6 +295,8 @@ function subagentToolsFor(input2) {
   return out;
 }
 
+import { HISTORY_TOOL, canReadHistory, historyToolDefinition } from './agent-history-read.mjs';
+
 async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
   // collab-on-chat-engine: externalToolsOnly 时不列 agent-host 自带的工作区工具，同名工具全部由扩展（协作执行器）执行
   const listed = client && input2.externalToolsOnly !== true ? await client.listTools(fileToolRequestOptions) : { tools: [] };
@@ -320,6 +322,14 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
   const allTools = [...workspaceTools, ...externalTools];
   const allowedToolNames = input2.allowedTools === void 0 ? void 0 : new Set(input2.allowedTools);
   const availableTools = allowedToolNames ? allTools.filter((tool) => allowedToolNames.has(tool.name)) : allTools;
+  // Reserve the local name only in native chats. Do not advertise an external
+  // same-name tool as a source of this conversation's history.
+  if (canReadHistory(input2)) {
+    const other = availableTools.findIndex(t => t.name === HISTORY_TOOL);
+    if (other >= 0) availableTools.splice(other, 1);
+    externalToolNames.delete(HISTORY_TOOL);
+    availableTools.unshift(historyToolDefinition());
+  }
   // AllDe: 工具太多时裁剪到 API 上限（内置工具优先，其次 MCP 工具按原顺序），并在运行日志写明裁掉了哪些
   if (availableTools.length > MAX_API_TOOLS) {
     const dropped = availableTools.splice(MAX_API_TOOLS);
@@ -340,8 +350,8 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
   // ctxedit-20261210:tool 「上下文编辑」开关打开时，主对话（不含子代理、值守模型、手动压缩）多一个 edit_context
   if (input2.contextEditing === true && !input2.subagentToolPolicy && !input2.subagentNode && !input2.compactOnly && input2.dutyModel !== true && !availableTools.some((item) => item.name === CONTEXT_EDIT_TOOL_NAME)) availableTools.push(contextEditToolDefinition());
   // 给本轮实际启用的模型工具预留槽位，避免 MCP 工具很多时超出接口上限。
-  if (availableTools.length > MAX_API_TOOLS && availableTools.some(t => t.ocProfileTool)) {
-    const pinned = availableTools.filter(t => t.ocProfileTool || SUBAGENT_TOOL_NAMES.has(t.name) || t.name === CONTEXT_EDIT_TOOL_NAME);
+  if (availableTools.length > MAX_API_TOOLS && availableTools.some(t => t.ocProfileTool || t.name === HISTORY_TOOL)) {
+    const pinned = availableTools.filter(t => t.ocProfileTool || SUBAGENT_TOOL_NAMES.has(t.name) || t.name === CONTEXT_EDIT_TOOL_NAME || t.name === HISTORY_TOOL).slice(0, MAX_API_TOOLS);
     const others = availableTools.filter(t => !pinned.includes(t));
     const keep = MAX_API_TOOLS - pinned.length;
     console.error(`[agent-host] reserved model/agent slots; omitted: ${others.slice(keep).map(t => t.name).join(",")}`);
