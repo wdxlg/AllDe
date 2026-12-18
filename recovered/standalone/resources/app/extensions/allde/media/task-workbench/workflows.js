@@ -19,16 +19,16 @@ const expanded = new Set(saved.expanded || []); // 展开 / 收起过的卡片�
 const persist = () => vscode.setState({ src, lastFocusAt, hidden: [...hidden], follow, allOpen, expanded: [...expanded].slice(-300) });
 
 const TYPES = {
-  user: { label: '提问', icon: 'comment', c: '#3794ff' }, think: { label: '思考', icon: 'sparkle', c: '#8b5cf6' },
-  read: { label: '读取', icon: 'book', c: '#3b82f6' }, search: { label: '代码搜索', icon: 'search', c: '#06b6d4' },
-  websearch: { label: '网页搜索', icon: 'globe', c: '#0ea5e9' }, webpage: { label: '打开网页', icon: 'link-external', c: '#38bdf8' },
-  edit: { label: '改文件', icon: 'edit', c: '#10b981' }, command: { label: '命令', icon: 'terminal', c: '#f59e0b' },
-  web: { label: '网页', icon: 'globe', c: '#0ea5e9' }, mcp: { label: 'MCP 工具', icon: 'tools', c: '#f97316' },
-  tool: { label: '工具', icon: 'tools', c: '#fb923c' }, plan: { label: '任务卡', icon: 'list-tree', c: '#94a3b8' },
-  talk: { label: '沟通', icon: 'discussion', c: '#ec4899' }, wait: { label: '等消息', icon: 'debug-pause', c: '#a78bfa' },
-  agent: { label: '子代理', icon: 'type-hierarchy', c: '#a855f7' }, approval: { label: '等你确认', icon: 'lock', c: '#f97316' },
-  reply: { label: '回复', icon: 'symbol-text', c: '#22c55e' }, progress: { label: '进度', icon: 'pulse', c: '#64748b' }, warn: { label: '出错', icon: 'error', c: '#ef4444' },
-  end: { label: '结束', icon: 'pass-filled', c: '#22c55e' }
+  user: { label: '提问', icon: 'comment' }, think: { label: '思考', icon: 'sparkle' },
+  read: { label: '读取', icon: 'book' }, search: { label: '代码搜索', icon: 'search' },
+  websearch: { label: '网页搜索', icon: 'globe' }, webpage: { label: '打开网页', icon: 'link-external' },
+  edit: { label: '修改文件', icon: 'edit' }, command: { label: '命令', icon: 'terminal' },
+  web: { label: '网页', icon: 'globe' }, mcp: { label: 'MCP 工具', icon: 'tools' },
+  tool: { label: '工具', icon: 'tools' }, plan: { label: '任务卡', icon: 'list-tree' },
+  talk: { label: '沟通', icon: 'discussion' }, wait: { label: '等待消息', icon: 'debug-pause' },
+  agent: { label: '子代理', icon: 'type-hierarchy' }, approval: { label: '待确认', icon: 'lock' },
+  reply: { label: '回复', icon: 'symbol-text' }, progress: { label: '进度', icon: 'list-tree' }, warn: { label: '出错', icon: 'error' },
+  end: { label: '结束', icon: 'pass-filled' }
 };
 const FILTERS = ['think', 'websearch', 'webpage', 'search', 'read', 'edit', 'command', 'talk', 'mcp', 'tool', 'plan', 'agent', 'reply'];
 const AGG = new Set(['read', 'search', 'plan', 'talk', 'wait', 'web', 'websearch', 'webpage', 'mcp', 'tool', 'edit']);
@@ -47,10 +47,20 @@ const dirOf = (p) => { const s = String(p || ''); const i = Math.max(s.lastIndex
 const one = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n) + '…' : t; };
 const unclip = (s) => String(s || '').replace(/…（共 \d+ 字）$/, '');
 
-function call(action, input = {}) { return new Promise((resolve, reject) => { const id = 'rg_' + (++seq); pending.set(id, { resolve, reject }); vscode.postMessage({ type: 'action', id, action, input }); setTimeout(() => { if (pending.has(id)) { pending.delete(id); reject(new Error('超时')); } }, 30000); }); }
+function call(action, input = {}) {
+  return new Promise((resolve, reject) => {
+    const id = 'rg_' + (++seq);
+    // The native picker owns its lifetime, including dismissal via Escape.
+    const timer = action === 'pickModel' ? undefined : setTimeout(() => {
+      if (pending.delete(id)) reject(new Error('超时'));
+    }, 30000);
+    pending.set(id, { resolve, reject, timer });
+    vscode.postMessage({ type: 'action', id, action, input });
+  });
+}
 window.addEventListener('message', (ev) => {
   const m = ev.data; if (!m || typeof m !== 'object') return;
-  if (m.type === 'result') { const p = pending.get(m.id); if (!p) return; pending.delete(m.id); if (m.error) p.reject(new Error(m.error)); else p.resolve(m.value); return; }
+  if (m.type === 'result') { const p = pending.get(m.id); if (!p) return; pending.delete(m.id); clearTimeout(p.timer); if (m.error) p.reject(new Error(m.error)); else p.resolve(m.value); return; }
   if (m.type === 'state') renderApprovals(m.value && m.value.approvals);
   if (m.type === 'blueprint') board?.receive(m.value);
   const f = m.type === 'state' && m.value?.focus;
@@ -74,7 +84,7 @@ function renderApprovals(list) {
     const msg = el('div', '', a.message || ''); msg.style.whiteSpace = 'pre-wrap'; msg.style.wordBreak = 'break-word';
     const due = el('div', '', '截止 ' + (a.deadline ? new Date(a.deadline).toLocaleString('zh-CN', { hour12: false }) : '') + '，超时自动拒绝'); due.style.opacity = '.7'; due.style.fontSize = '11px';
     text.append(title, msg, due); card.appendChild(text);
-    const btn = (label, decision, primary) => { const b = el('button', 'rg-btn', label); Object.assign(b.style, { padding: '3px 10px', cursor: 'pointer', border: '1px solid var(--vscode-button-border, transparent)', borderRadius: '3px', background: primary ? 'var(--vscode-button-background)' : 'var(--vscode-button-secondaryBackground)', color: primary ? 'var(--vscode-button-foreground)' : 'var(--vscode-button-secondaryForeground)' });
+    const btn = (label, decision, primary) => { const b = el('button', primary ? 'wk-btn primary' : 'wk-btn', label);
       b.addEventListener('click', async () => { for (const x of card.querySelectorAll('button')) x.disabled = true; try { await call(decision === 'cancel' ? 'cancelFlow' : 'approvalDecide', { runId: a.runId, decision }); card.remove(); } catch (e) { for (const x of card.querySelectorAll('button')) x.disabled = false; due.textContent = String(e.message || e); } });
       return b; };
     card.append(btn('批准', 'approve', true), btn('拒绝', 'reject'), btn('取消运行', 'cancel'));
@@ -316,22 +326,22 @@ function renderTop() {
   const chips = el('div', 'rg-chips');
   for (const ty of FILTERS) {
     if (!cnt[ty]) continue; const T = TYPES[ty];
-    const b = el('button', 'chip'); b.type = 'button'; b.style.setProperty('--c', T.c); b.setAttribute('aria-pressed', String(!hidden.has(ty))); b.title = (hidden.has(ty) ? '显示' : '淡化') + '「' + T.label + '」';
-    b.append(icon(T.icon), el('span', '', T.label), el('em', '', String(cnt[ty])));
+    const b = el('button', 'wk-btn ghost sm'); b.type = 'button'; b.setAttribute('aria-pressed', String(!hidden.has(ty))); b.title = (hidden.has(ty) ? '显示' : '淡化') + '「' + T.label + '」';
+    b.append(icon(T.icon), el('span', '', T.label), el('span', 'wk-count', String(cnt[ty])));
     b.onclick = () => { if (hidden.has(ty)) hidden.delete(ty); else hidden.add(ty); persist(); renderTop(); dimNodes(); };
     chips.append(b);
   }
   top.append(chips);
   const right = el('div', 'rg-right');
-  const q = el('input', 'rg-q'); q.type = 'search'; q.placeholder = '查找步骤…'; q.value = query;
+  const q = el('input', 'wk-input rg-q'); q.type = 'search'; q.placeholder = '查找步骤…'; q.value = query;
   q.oninput = () => { query = q.value.trim().toLowerCase(); dimNodes(); };
   q.onkeydown = (e) => { if (e.key === 'Enter') { const n = L && L.nodes.find((x) => x.kind === 'step' && matchQ(x)); if (n) select(n, true); } e.stopPropagation(); };
-  const ex = el('button', 'rg-btn ghost'); ex.type = 'button'; ex.title = '展开 / 收起所有卡片'; ex.append(icon('list-tree'), el('span', '', allOpen ? '全部收起' : '全部展开'));
+  const ex = el('button', 'wk-btn ghost'); ex.type = 'button'; ex.title = '展开 / 收起所有卡片'; ex.append(icon('list-tree'), el('span', '', allOpen ? '全部收起' : '全部展开'));
   ex.onclick = () => { allOpen = !allOpen; expanded.clear(); persist(); render(); };
-  const fl = el('button', 'rg-btn ghost'); fl.type = 'button'; fl.title = '有新步骤时自动跟到最新'; fl.setAttribute('aria-pressed', String(follow)); fl.append(icon('pin'), el('span', '', '跟随最新'));
+  const fl = el('button', 'wk-btn ghost'); fl.type = 'button'; fl.title = '有新步骤时自动跟到最新'; fl.setAttribute('aria-pressed', String(follow)); fl.append(icon('pin'), el('span', '', '跟随最新'));
   fl.onclick = () => { follow = !follow; persist(); fl.setAttribute('aria-pressed', String(follow)); if (follow) { userMoved = false; last(); } };
   right.append(q, ex, fl);
-  if (graph.kind === 'chat') { const oc = el('button', 'rg-btn ghost'); oc.type = 'button'; oc.title = '打开这个对话'; oc.append(icon('comment'), el('span', '', '打开对话')); oc.onclick = () => call('openChat', { key: graph.key }).catch((e) => toast(e.message)); right.append(oc); }
+  if (graph.kind === 'chat') { const oc = el('button', 'wk-btn ghost'); oc.type = 'button'; oc.title = '打开这个对话'; oc.append(icon('comment'), el('span', '', '打开对话')); oc.onclick = () => call('openChat', { key: graph.key }).catch((e) => toast(e.message)); right.append(oc); }
   top.append(right);
 }
 function textOfStep(s) { return [s.label, s.detail, s.tool, s.input, s.output, ...(s.paths || [])].join('\n').toLowerCase(); }
@@ -451,12 +461,16 @@ function todos(s, n) {
   const j = parseJSON(s.input) || {}; let list = j.todos || j.plan || j.steps || j.items || (Array.isArray(j) ? j : null);
   if (!Array.isArray(list)) { const o = parseJSON(s.output) || {}; list = o.todos || o.plan || o.steps || null; }
   if (!Array.isArray(list) || !list.length) return null;
+  const result = taskProgress(list, isOpen(n));
+  const note = j.explanation || j.message || j.note; if (note) result.box.append(el('div', 'muted', one(note, 200)));
+  return result;
+}
+function taskProgress(list, open = true) {
   const items = list.map((x) => typeof x === 'string' ? { t: x, st: 'pending' } : { t: x.title || x.content || x.step || x.text || x.name || '', st: String(x.status || x.state || 'pending').toLowerCase() });
-  const done = items.filter((x) => /complet|done/.test(x.st)).length, open = isOpen(n), show = open ? items : items.slice(0, 8);
+  const done = items.filter((x) => /complet|done/.test(x.st)).length, show = open ? items : items.slice(0, 8);
   const wrap = el('div', 'todos');
   const bar = el('div', 'pbar'); const fill = el('i'); fill.style.width = Math.round(done / items.length * 100) + '%'; bar.append(fill); const hd = el('div', 'phd'); hd.append(el('span', '', done + ' / ' + items.length + ' 完成'), bar); wrap.append(hd);
   for (const it of show) { const [ic, cls] = TODO_IC[it.st] || ['circle-large-outline', '']; const r = el('div', 'td ' + cls); r.append(icon(ic), el('span', '', it.t)); wrap.append(r); }
-  const note = j.explanation || j.message || j.note; if (note) wrap.append(el('div', 'muted', one(note, 200)));
   return { box: wrap, rest: items.length - show.length };
 }
 const SEV = { error: ['error', 'bad'], warning: ['warning', 'warn'], warn: ['warning', 'warn'], information: ['info', 'info'], info: ['info', 'info'], hint: ['lightbulb', 'info'] };
@@ -725,7 +739,7 @@ function body(s, type, n, many) {
 function nodeEl(n) {
   const T = TYPES[n.type] || TYPES.tool;
   const d = el('div', 'rg-node' + (n.kind !== 'step' ? ' term' : '') + (n.status === 'error' ? ' error' : n.status === 'running' ? ' running' : n.status === 'waiting' ? ' waiting' : '') + (n.id === selId ? ' sel' : ''));
-  d.style.width = n.w + 'px'; d.style.setProperty('--c', T.c); n.el = d;
+  d.style.width = n.w + 'px'; n.el = d;
   const head = el('div', 'hd');
   const ic = el('span', 'ic'); ic.append(icon(n.kind === 'end' ? (n.status === 'error' ? 'error' : n.status === 'running' ? 'play' : n.status === 'cancelled' ? 'circle-slash' : 'pass-filled') : n.kind === 'user' ? 'comment' : T.icon));
   head.append(ic);
@@ -746,7 +760,6 @@ function nodeEl(n) {
     } else { const r = body(ms[0], n.type, n, false); bd.append(...r.parts); rest = r.rest; word = r.word; }
     if (RX && (RICH_TYPES.has(n.type) || toolKey(s) === 'read_image')) { const rb = richBox(n, ms.flatMap((m) => [m.input, m.output, n.type === 'reply' ? '' : m.detail]), { skipImg: true }); if (rb) bd.append(rb); }
     if (rest > 0 || isOpen(n)) bd.append(more(n, isOpen(n) ? 0 : rest, word));
-    if (!bd.childNodes.length) bd.append(el('div', 'muted', '这一步只记下了名称。'));
   } else if (n.kind === 'user') {
     const t = n.turn; head.append(el('span', 'ty', n.label), el('span', 'du', hm(t.time)));
     if (t.user) { const r = md(t.user, n, 200); bd.append(r.box); if (r.rest || isOpen(n)) bd.append(more(n, isOpen(n) ? 0 : r.rest, '行')); }
@@ -771,10 +784,10 @@ function render(error) {
   for (const n of [...world.children]) if (n !== edgeSvg) n.remove();
   edgeSvg.replaceChildren(); L = null;
   const show = (t) => { hint.hidden = false; hint.textContent = t; mini.hidden = true; $('zoom').hidden = true; renderTop(); };
-  if (!src) return show('从上方选择对话或协作成员，查看实际执行过程。');
+  if (!src) return show('请选择回放来源');
   if (error) return show(error);
   if (!graph) return show('正在读取…');
-  if (!(graph.turns || []).length) return show('还没有内容。');
+  if (!(graph.turns || []).length) return show('暂无记录');
   hint.hidden = true; mini.hidden = false; $('zoom').hidden = false;
   L = plan();
   for (const n of L.nodes) { const e = nodeEl(n); e.style.left = '0px'; e.style.top = '0px'; world.append(e); }
@@ -831,7 +844,7 @@ function select(n, center) {
 }
 
 // ---------- 视图：和原来的工作流画布一样 ----------
-function apply() { if (!view) return; world.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.z})`; $('pct').textContent = Math.round(view.z * 100) + '%'; drawMini(); }
+function apply() { if (!view) return; world.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.z})`; replayScale(view.z); drawMini(); }
 function zoomAt(z, cx, cy) { if (!view) return; z = Math.max(0.1, Math.min(3, z)); view.x = cx - (cx - view.x) * (z / view.z); view.y = cy - (cy - view.y) * (z / view.z); view.z = z; userMoved = true; apply(); }
 const topH = () => ($('top').hidden ? 0 : $('top').offsetHeight || 0);
 function fit(mark) { if (!L || !view) return; const b = bounds(), W = vp.clientWidth, th = topH(), H = vp.clientHeight - th; if (!W || !H) return; const z = Math.max(0.1, Math.min(1, (W - 80) / b.w, (H - 80) / b.h)); view.z = z; view.x = (W - b.w * z) / 2 - b.x * z; view.y = th + (H - b.h * z) / 2 - b.y * z; if (mark) userMoved = true; apply(); }
@@ -863,10 +876,22 @@ vp.addEventListener('wheel', (ev) => {
   if (ev.shiftKey && !ev.ctrlKey && !ev.metaKey) { view.x -= dy || ev.deltaX; userMoved = true; apply(); return; }
   const r = vp.getBoundingClientRect(); zoomAt(view.z * Math.exp(-dy * (ev.ctrlKey && Math.abs(dy) < 40 ? 0.01 : 0.0015)), ev.clientX - r.left, ev.clientY - r.top);
 }, { passive: false });
-$('z-out').onclick = () => zoomAt((view?.z || 1) / 1.2, ...center());
-$('pct').onclick = () => zoomAt(1, ...center());
-$('z-in').onclick = () => zoomAt((view?.z || 1) * 1.2, ...center());
-$('z-fit').onclick = () => fit(true);
+// Live and replay views share controls, but keep independent cameras.
+function zoomControls(bar, scale, zoom, fitView) {
+  function control(name, title, run) {
+    const button = el('button', name ? 'wk-icon-btn' : 'wk-btn ghost pct');
+    button.type = 'button'; button.title = title; button.onclick = run;
+    if (name) { button.setAttribute('aria-label', title); button.append(icon(name)); }
+    bar.append(button); return button;
+  }
+  control('remove', '缩小', () => zoom(scale() / 1.2));
+  const pct = control(null, '回到 100%', () => zoom(1));
+  control('add', '放大', () => zoom(scale() * 1.2));
+  control('screen-full', '适应画布（.）', fitView);
+  const update = z => { pct.textContent = Math.round(z * 100) + '%'; };
+  update(scale()); return update;
+}
+const replayScale = zoomControls($('zoom'), () => view?.z || 1, z => zoomAt(z, ...center()), () => fit(true));
 document.addEventListener('keydown', (e) => {
   if ($('rg-replay').hidden) return;
   if (e.target && (e.target.isContentEditable || e.target.closest?.('input, textarea, select, button, summary, a, [role="button"], [role="checkbox"], [role="switch"], [role="tab"], [role="menuitem"], [contenteditable="true"]'))) return;
@@ -885,7 +910,7 @@ function drawMini() {
   const b0 = bounds(), b = { x: b0.x - 40, y: b0.y - 20, w: b0.w + 80, h: b0.h + 40 }, W = 168, H = 104, pad = 8;
   const k = Math.min((W - pad * 2) / Math.max(1, b.w), (H - pad * 2) / Math.max(1, b.h)), ox = pad + ((W - pad * 2) - b.w * k) / 2 - b.x * k, oy = pad + ((H - pad * 2) - b.h * k) / 2 - b.y * k;
   msv.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  for (const n of L.nodes) { const r = svg('rect', { x: ox + n.x * k, y: oy + n.y * k, width: Math.max(2, n.w * k), height: Math.max(2, (n.h || NH) * k), rx: 2, class: 'n' + (n.id === selId ? ' sel' : '') }); r.style.fill = n.status === 'error' ? '#ef4444' : (TYPES[n.type] || TYPES.tool).c; msv.append(r); }
+  for (const n of L.nodes) { const r = svg('rect', { x: ox + n.x * k, y: oy + n.y * k, width: Math.max(2, n.w * k), height: Math.max(2, (n.h || NH) * k), rx: 2, class: 'n' + (n.id === selId ? ' sel' : '') }); r.style.fill = n.status === 'error' ? 'var(--wk-err)' : n.id === selId || n.status === 'running' ? 'var(--wk-info)' : 'var(--wk-muted)'; msv.append(r); }
   msv.append(svg('rect', { class: 'vw', x: ox + (-view.x / view.z) * k, y: oy + (-view.y / view.z) * k, width: vp.clientWidth / view.z * k, height: vp.clientHeight / view.z * k }));
   mini.k = k; mini.ox = ox; mini.oy = oy;
 }
@@ -926,16 +951,37 @@ async function sources() {
 }
 sourceList.onchange = () => { if (sourceList.value) pickSource({ kind: sourceList.selectedOptions[0].dataset.kind, key: sourceList.value }); };
 $('bp-refresh').onclick = sources;
+function selectTab(active) {
+  for (const button of active.parentElement.querySelectorAll('[role="tab"]')) {
+    button.setAttribute('aria-selected', String(button === active));
+    button.tabIndex = button === active ? 0 : -1;
+  }
+}
+for (const list of document.querySelectorAll('[role="tablist"]')) {
+  list.onkeydown = e => {
+    const tabs = [...list.querySelectorAll('[role="tab"]')], index = tabs.indexOf(e.target);
+    if (index < 0) return;
+    const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: tabs.length - 1 }[e.key];
+    if (next == null) return;
+    e.preventDefault(); const target = tabs[(next + tabs.length) % tabs.length]; target.focus(); target.click();
+  };
+}
 function switchPage(replay, focus) {
   $('bp-app').hidden = replay; $('rg-replay').hidden = !replay;
-  $('bp-tab').setAttribute('aria-pressed', String(!replay)); $('bp-replay').setAttribute('aria-pressed', String(replay));
+  $('bp-actions').hidden = replay; $('bp-history').hidden = !replay;
+  selectTab($(replay ? 'bp-replay' : 'bp-tab'));
   clearTimeout(gTimer);
   if (replay) { pickSource(focus); void sources(); }
   else board?.show();
 }
 $('bp-tab').onclick = () => switchPage(false);
 $('bp-replay').onclick = () => switchPage(true);
-const board = window.mountBlueprint?.({ $, el, svg, call, toast, openFile, copy, dur, showCanvas: () => switchPage(false) });
+const board = window.mountBlueprint?.({
+  $, el, svg, icon, call, toast, openFile, copy, dur, selectTab, zoomControls, taskProgress,
+  // Reading a reply must not fetch model-supplied image URLs or local files.
+  markdown: text => RX?.markdown(text, { host: rxHost, inlineImages: false }) || el('p', 'bp-text', text),
+  showCanvas: () => switchPage(false)
+});
 vscode.postMessage({ type: 'ready' });
 if (!board) switchPage(true);
 })();

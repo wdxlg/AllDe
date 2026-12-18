@@ -995,7 +995,13 @@ export function registerWorkAndAutomations(context, bridge, output) {
     if (action === 'refresh') { if (page === 'automations') modelCache = await modelOptions(); return null; }
     if (action === 'pickFolder') return pickFolder(input.title || '选择文件夹');
     // model-picker-unify-20261218: 页面里选模型一律打开 Chat 的模型选择器
-    if (action === 'pickModel') return (await vscode.commands.executeCommand('allde.chat.pickModel', { current: input.current && typeof input.current === 'object' ? input.current : undefined, title: typeof input.title === 'string' ? input.title.slice(0, 80) : '', extras: Array.isArray(input.extras) ? input.extras : undefined, extraSelected: typeof input.extraSelected === 'string' ? input.extraSelected : undefined })) ?? null;
+    if (action === 'pickModel') return (await vscode.commands.executeCommand('allde.chat.pickModel', {
+      current: input.current && typeof input.current === 'object' ? input.current : undefined,
+      title: typeof input.title === 'string' ? input.title.slice(0, 80) : '',
+      extras: Array.isArray(input.extras) ? input.extras : undefined,
+      extraSelected: typeof input.extraSelected === 'string' ? input.extraSelected : undefined,
+      webviewAnchor: input.webviewAnchor
+    })) ?? null;
     if (action === 'openPage') { if (screens[input.page]) void open(input.page); return null; }
     if (page === 'work') switch (action) {
       case 'saveProject': return work.saveProject(input);

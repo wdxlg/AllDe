@@ -95,7 +95,7 @@ function nodePrompt(p, n, note) {
 export function createBlueprint({ context, bridge, service, output, workspaceRootPath, modelOptions, notify }) {
   const projects = context.workspaceState.get(STORE, []).filter(p => p?.id && Array.isArray(p.nodes));
   const active = new Map();
-  let current = projects[0] || null, models = [], auto = false, revision = 0, timer, disposed = false, storageError = '';
+  let current = projects[0] || null, auto = false, revision = 0, timer, disposed = false, storageError = '';
   // Restoring a window is never consent to repeat a turn, particularly a write.
   for (const p of projects) for (const n of p.nodes) {
     if (['running', 'stopping'].includes(n.state)) { n.state = 'paused'; n.error = '上一次执行中断，请先检查已产生的改动。'; }
@@ -248,21 +248,32 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
     must(broker.respond(entry.id, payload).ok, '请求已过期。');
   }
 
+  // The shared Chat picker owns discovery. Validate the selected identity at
+  // creation, never a display name or a list cached when the panel opened.
+  async function creationModel(ref) {
+    if (ref == null || ref === '') {
+      try { return ocResolveFollowChatModel({ vendor: 'allde-follow-chat' }); }
+      catch { throw new Error('Chat 暂无最近使用的模型，请选择模型。'); }
+    }
+    // Older, already open panels send a bare AllDe model id.
+    const { vendor, id } = typeof ref === 'string' ? { vendor: 'allde', id: ref } : ref;
+    const model = (await modelOptions()).find(m => m.vendor === vendor && m.id === id);
+    must(model?.id, '模型不可用，请重新选择。');
+    return model;
+  }
+
   async function handle(input) {
     const { op, id, nodeId } = input;
-    if (op === 'open') {
-      models = await modelOptions();
-      return { ...snapshot(), models };
-    }
-    if (op === 'state') return snapshot();
-    must(!disposed && (current?.id || '') === id, '蓝图已切换，请刷新后再操作。');
+    if (op === 'open' || op === 'state') return snapshot();
+    const checkCurrent = () => must(!disposed && (current?.id || '') === id, '蓝图已切换，请刷新后再操作。');
+    checkCurrent();
     const idle = () => must(!active.size, '先暂停当前蓝图，等待节点结束。');
     if (op === 'create') {
       idle(); checkRoot(input.root);
       const goal = text(input.goal), kind = input.mode;
       must(goal && ['think', 'plan', 'direct'].includes(kind), '请填写目标并选择开始方式。');
-      const model = input.model ? models.find(m => m.id === input.model) : ocResolveFollowChatModel({ vendor: 'allde-follow-chat' });
-      must(model?.id, '请选择可用模型。');
+      const model = await creationModel(input.model);
+      checkCurrent(); idle(); checkRoot(input.root);
       const first = node(kind, ...ROLES[kind], [], kind !== 'direct');
       current = { id: 'bp_' + randomUUID(), root: input.root, goal, model, nodes: [first], mode: kind,
         readOnly: input.readOnly === true || permission() === 'readonly', review: false };

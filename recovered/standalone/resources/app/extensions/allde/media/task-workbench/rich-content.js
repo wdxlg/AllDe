@@ -511,6 +511,7 @@ function inlineMd(s, into, ctx) {
     else if (t.startsWith('**') || t.startsWith('__')) into.append(el('b', '', t.slice(2, -2)));
     else if (t.startsWith('~~')) into.append(el('s', '', t.slice(2, -2)));
     else if (t[0] === '*') into.append(el('i', '', t.slice(1, -1)));
+    else if (t[0] === '!' && ctx?.inlineImages === false) into.append(document.createTextNode(t));
     else if (t[0] === '!') { const mm = t.match(/^!\[([^\]]*)\]\(([^)\s]+)\)$/); let src = mm[2]; if (!/^(https?:|data:|file:|[a-zA-Z]:[\\/]|\/)/i.test(src) && ctx && ctx.dir) src = ctx.dir + (ctx.dir.includes('\\') ? '\\' : '/') + src.replace(/^\.[\\/]/, '').replace(/\//g, ctx.dir.includes('\\') ? '\\' : '/'); const d = detect({ src, name: mm[1] }); if (d && ctx && ctx.host && d.kind === 'image') into.append(renderImage(d, ctx.host, { compact: true, onResize: ctx.onResize })); else into.append(document.createTextNode(t)); }
     else { const mm = t.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/); const href = mm ? mm[2] : t, label = mm ? mm[1] : t; const a = el('a', 'rx-link', label); a.href = '#'; a.title = href; a.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (!ctx || !ctx.host) return; if (isWebUrl(href)) ctx.host.panel(href); else if (isAbsLocal(href)) ctx.host.preview(href); }); into.append(a); }
     last = m.index + m[0].length;

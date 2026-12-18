@@ -9,21 +9,18 @@
 <style>
 /* 蓝图 · 对话与协作 AI 的只读过程回放 */
 :root{
-  --rg-bg:var(--vscode-editor-background,#1e1e1e);
-  --rg-panel:var(--vscode-sideBar-background,var(--vscode-editorWidget-background,#252526));
-  --rg-card:var(--vscode-editorWidget-background,#252526);
-  --rg-border:var(--vscode-widget-border,var(--vscode-panel-border,#80808040));
-  --rg-muted:var(--vscode-descriptionForeground,#9d9d9d);
-  --rg-fg:var(--vscode-foreground,#ccc);
-  --rg-accent:var(--vscode-focusBorder,#3794ff);
-  --rg-ok:var(--vscode-testing-iconPassed,#3fb950);
-  --rg-bad:var(--vscode-testing-iconFailed,#f85149);
-  --rg-warn:var(--vscode-editorWarning-foreground,#d29922);
-  --rg-grid:color-mix(in srgb,var(--rg-fg) 7%,transparent);
+  --rg-bg:var(--wk-bg);
+  --rg-panel:var(--wk-surface);
+  --rg-card:var(--wk-raised);
+  --rg-border:var(--wk-border);
+  --rg-muted:var(--wk-muted);
+  --rg-fg:var(--wk-fg);
+  --rg-accent:var(--wk-focus);
+  --rg-ok:var(--wk-ok);
+  --rg-bad:var(--wk-err);
+  --rg-warn:var(--wk-warn);
 }
-*{box-sizing:border-box}
 [hidden]{display:none!important}
-body.rg{margin:0;height:100vh;overflow:hidden;background:var(--rg-bg);color:var(--rg-fg);font-family:var(--vscode-font-family);font-size:13px}
 .codicon{font-family:codicon;font-style:normal;font-weight:normal;display:inline-block;line-height:1;-webkit-font-smoothing:antialiased;user-select:none}
 .codicon-sparkle:before{content:"\ec10"}.codicon-terminal:before{content:"\ea85"}.codicon-tools:before{content:"\eb6d"}.codicon-type-hierarchy:before{content:"\ebb9"}
 .codicon-screen-full:before{content:"\eb4c"}.codicon-copy:before{content:"\ebcc"}.codicon-folder:before{content:"\ea83"}.codicon-history:before{content:"\ea82"}
@@ -33,15 +30,7 @@ body.rg{margin:0;height:100vh;overflow:hidden;background:var(--rg-bg);color:var(
 .codicon-refresh:before{content:"\eb37"}.codicon-remove:before{content:"\eb3b"}.codicon-add:before{content:"\ea60"}.codicon-symbol-structure:before{content:"\ea91"}.codicon-debug-pause:before{content:"\ead1"}
 .codicon-globe:before{content:"\eb01"}.codicon-pin:before{content:"\eb2b"}.codicon-circle-slash:before{content:"\eabd"}.codicon-link-external:before{content:"\ea99"}.codicon-organization:before{content:"\ea7e"}.codicon-discussion:before{content:"\ea6b"}
 
-body.rg{margin:0;height:100vh;overflow:hidden}
-.rg-btn{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px;border-radius:5px;border:1px solid var(--rg-border);background:var(--vscode-button-secondaryBackground,#3a3d41);color:var(--vscode-button-secondaryForeground,#fff);font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
-.rg-btn:hover{background:var(--vscode-button-secondaryHoverBackground,#45494e)}
-.rg-btn.ghost{background:transparent;border-color:transparent;color:var(--rg-fg)}
-.rg-btn.ghost:hover{background:var(--vscode-toolbar-hoverBackground,#5a5d5e50)}
-.rg-btn.icon{width:26px;padding:0;justify-content:center}
-.rg-btn[aria-pressed=true]{background:var(--vscode-button-background,#0e639c);color:var(--vscode-button-foreground,#fff);border-color:transparent}
-.rg-btn:focus-visible{outline:1px solid var(--rg-accent);outline-offset:1px}
-.rg-vp{position:relative;width:100vw;height:100vh;overflow:hidden;background-color:var(--rg-bg);background-image:radial-gradient(var(--rg-grid) 1px,transparent 1px);background-size:20px 20px}
+.rg-vp{overflow:hidden;background:var(--wk-bg)}
 .rg-vp.panning,.rg-vp.panning .rg-node{cursor:grabbing}.rg-vp.pan-ready,.rg-vp.pan-ready .rg-node{cursor:grab}.rg-vp:focus{outline:none}
 .rg-world{position:absolute;left:0;top:0;transform-origin:0 0}
 .rg-world svg{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
@@ -51,27 +40,11 @@ body.rg{margin:0;height:100vh;overflow:hidden}
 @keyframes rgdash{to{stroke-dashoffset:-20}}
 .rg-row{position:absolute;font-size:11px;color:var(--rg-muted);white-space:nowrap;display:flex;gap:6px;align-items:center;pointer-events:none}
 .rg-row b{color:var(--rg-fg);font-weight:600}
-.rg-row .st{padding:0 6px;border-radius:8px;border:1px solid var(--rg-border)}
+.rg-row .st{padding:0 6px}
 .rg-row .st.error{color:var(--rg-bad);border-color:color-mix(in srgb,var(--rg-bad) 50%,transparent)}
 .rg-row .st.running{color:var(--rg-accent);border-color:color-mix(in srgb,var(--rg-accent) 50%,transparent)}
 .rg-lane{position:absolute;font-size:11px;color:var(--rg-muted);white-space:nowrap}
-.rg-node{position:absolute;cursor:grab;width:184px;height:54px;border-radius:8px;background:var(--rg-card);border:1px solid var(--rg-border);box-shadow:0 1px 3px #0004;display:flex;align-items:stretch;overflow:hidden;user-select:none}
-.rg-node:hover{border-color:color-mix(in srgb,var(--rg-fg) 40%,transparent)}
-.rg-node.sel{border-color:var(--rg-accent);box-shadow:0 0 0 1px var(--rg-accent),0 2px 8px #0006}
-.rg-node .bar{width:4px;flex:none;background:var(--c,#888)}
-.rg-node .ic{width:28px;flex:none;display:flex;align-items:center;justify-content:center;color:var(--c,#888);font-size:15px}
-.rg-node .tx{flex:1;min-width:0;padding:7px 8px 0 0;display:flex;flex-direction:column;gap:3px}
-.rg-node .l1{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rg-node .l2{font-size:11px;color:var(--rg-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rg-node.error{border-color:color-mix(in srgb,var(--rg-bad) 65%,transparent)}
-.rg-node.error .l2{color:var(--rg-bad)}
-.rg-node.running{border-color:color-mix(in srgb,var(--rg-accent) 70%,transparent)}
-.rg-node.running .ic{animation:rgblink 1.1s infinite}
-.rg-node.waiting{border-color:color-mix(in srgb,var(--rg-warn) 70%,transparent)}
-.rg-node.term{width:120px}
-.rg-node.dim{opacity:.35}
-.rg-node .cnt{position:absolute;right:6px;top:5px;font-size:10px;padding:0 5px;border-radius:8px;background:var(--vscode-badge-background,#4d4d4d);color:var(--vscode-badge-foreground,#fff)}
-.rg-float{position:absolute;display:flex;gap:2px;align-items:center;padding:3px;border-radius:8px;background:var(--rg-panel);border:1px solid var(--rg-border);box-shadow:0 2px 8px #0005}
+.rg-float{position:absolute;display:flex;gap:2px;align-items:center;padding:2px;border-radius:var(--wk-radius);background:var(--wk-raised);border:1px solid var(--wk-border);cursor:default}
 .rg-hint{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--rg-muted);font-size:13px;text-align:center;line-height:1.8;padding:40px;pointer-events:none}
 
 .rg-zoom{right:14px;bottom:14px}
@@ -83,38 +56,36 @@ body.rg{margin:0;height:100vh;overflow:hidden}
 .rg-float{z-index:5}
 
 /* rungraph-20261127 v3.1：卡片直接画在画布上 */
-.rg-top{position:absolute;left:0;right:0;top:0;z-index:6;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:8px 12px;background:color-mix(in srgb,var(--rg-bg) 88%,transparent);backdrop-filter:blur(6px);border-bottom:1px solid var(--rg-border)}
+.rg-top{position:absolute;left:0;right:0;top:0;z-index:6;display:flex;flex-wrap:wrap;align-items:center;gap:5px 12px;padding:6px 12px;background:var(--wk-bg);border-bottom:1px solid var(--wk-border);max-height:38%;overflow:auto}
 .rg-title{display:flex;align-items:center;gap:7px;min-width:0;font-size:13px}
 .rg-title b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:38vw}
-.rg-title .tag{font-size:11px;padding:1px 7px;border-radius:9px;border:1px solid var(--rg-border);color:var(--rg-muted)}
+.rg-title .tag{font-size:var(--wk-fs-xs);color:var(--wk-muted)}
 .rg-title .tag.live{color:var(--rg-accent);border-color:color-mix(in srgb,var(--rg-accent) 50%,transparent);display:inline-flex;align-items:center;gap:5px}
 .dot{width:6px;height:6px;border-radius:50%;background:var(--rg-accent);animation:rgblink 1.1s infinite}
 @keyframes rgblink{50%{opacity:.35}}
 .rg-stats{display:flex;gap:10px;font-size:11px;color:var(--rg-muted)}.rg-stats .bad{color:var(--rg-bad)}
 .rg-chips{display:flex;flex-wrap:wrap;gap:4px}
-.chip{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:11px;border:1px solid color-mix(in srgb,var(--c) 45%,transparent);background:color-mix(in srgb,var(--c) 14%,transparent);color:var(--rg-fg);font:inherit;font-size:11px;cursor:pointer}
-.chip .codicon{color:var(--c);font-size:12px}.chip em{font-style:normal;color:var(--rg-muted)}.chip[aria-pressed=false]{opacity:.45;background:transparent}
-.rg-right{margin-left:auto;display:flex;align-items:center;gap:4px}
-.rg-q{height:24px;width:150px;border-radius:5px;border:1px solid var(--vscode-input-border,var(--rg-border));background:var(--vscode-input-background,#3c3c3c);color:var(--vscode-input-foreground,var(--rg-fg));padding:0 8px;font:inherit;font-size:12px}
-.rg-q:focus{outline:1px solid var(--rg-accent)}
-.rg-btn.ghost[aria-pressed=true]{color:var(--rg-accent)}
+.rg-chips .wk-btn[aria-pressed=true]:not(:hover){color:var(--wk-fg);background:transparent;border-color:transparent}
+.rg-chips [aria-pressed=false]{opacity:.6;text-decoration:line-through}
+.rg-right{margin-left:auto;display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.rg-q{width:150px;max-width:100%}
 .rg-row{gap:8px}
 .rg-lane .codicon{font-size:11px}
 .rg-arrow{fill:color-mix(in srgb,var(--rg-fg) 35%,transparent)}
 /* 卡片 */
-.rg-node{display:block;height:auto;min-height:56px;border-radius:12px;overflow:visible;cursor:grab;user-select:none;background:var(--rg-card);border:1px solid var(--rg-border);border-top:3px solid var(--c);box-shadow:0 2px 10px #0005;transition:border-color .12s,box-shadow .12s,opacity .12s}
-.rg-node:hover{border-color:color-mix(in srgb,var(--c) 60%,var(--rg-border));border-top-color:var(--c)}
-.rg-node.sel{box-shadow:0 0 0 2px var(--c),0 6px 20px #0008}
-.rg-node.error{border-color:color-mix(in srgb,var(--rg-bad) 65%,transparent);border-top-color:var(--rg-bad)}
-.rg-node.running{border-color:color-mix(in srgb,var(--rg-accent) 70%,transparent)}
-.rg-node.running .ic{animation:rgblink 1.1s infinite}
-.rg-node.waiting{border-color:color-mix(in srgb,var(--rg-warn) 70%,transparent)}
+.rg-node,.bp-card{position:absolute;border:1px solid var(--vscode-contrastBorder,var(--wk-border-strong));border-radius:var(--wk-radius-md);background:var(--wk-raised);color:var(--wk-fg);user-select:none}
+.rg-node:hover,.bp-card:hover{border-color:var(--wk-muted)}
+.rg-node.sel,.bp-card[aria-pressed=true]{border-color:var(--wk-focus);outline:1px solid var(--wk-focus);outline-offset:0}
+.rg-node{min-height:56px;cursor:grab}
+.rg-node.error .ic{color:var(--wk-err)}
+.rg-node.running .ic{color:var(--wk-info)}
+.rg-node.waiting .ic{color:var(--wk-warn)}
 .rg-node.dim{opacity:.2}
-.rg-node .hd{display:flex;align-items:center;gap:8px;height:40px;padding:0 12px 0 10px}
-.rg-node .ic{width:24px;height:24px;flex:none;border-radius:7px;display:flex;align-items:center;justify-content:center;color:var(--c);background:color-mix(in srgb,var(--c) 18%,transparent);font-size:14px}
+.rg-node .hd{display:flex;align-items:center;gap:8px;height:34px;padding:0 12px}
+.rg-node .ic{display:flex;flex:none;color:var(--wk-muted);font-size:16px}
 .rg-node .ty{flex:1;min-width:0;font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rg-node .du{font-size:11px;color:var(--rg-muted);font-variant-numeric:tabular-nums}
-.rg-node .st{font-size:10px;padding:0 6px;border-radius:8px;border:1px solid currentColor}.rg-node .st.running{color:var(--rg-accent)}.rg-node .st.error{color:var(--rg-bad)}
+.rg-node .st{font-size:var(--wk-fs-xs)}.rg-node .st.running{color:var(--wk-info)}.rg-node .st.error{color:var(--wk-err)}
 .rg-node .bdy{padding:0 12px 10px;display:flex;flex-direction:column;gap:6px;cursor:auto;user-select:text}
 .rg-node .bdy:empty{display:none}
 .rg-node.term .bdy{padding-bottom:10px}
@@ -168,7 +139,7 @@ body.rg{margin:0;height:100vh;overflow:hidden}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:11.5px}.kv .k{color:var(--rg-muted)}.kv .v{word-break:break-word}
 .more{align-self:flex-start;border:0;background:transparent;color:var(--vscode-textLink-foreground,#3794ff);font:inherit;font-size:11.5px;padding:2px 0;cursor:pointer}
 .more:hover{text-decoration:underline}
-.rg-mini .n.sel{stroke:#fff;stroke-width:1.5}
+.rg-mini .n.sel{stroke:var(--wk-fg);stroke-width:1.5}
 .oc-at-pill{position:fixed!important;left:14px!important;right:auto!important;bottom:14px;z-index:2600;box-sizing:border-box;display:inline-flex!important;align-items:center;min-height:32px;height:32px;max-width:calc(100vw - 28px)!important;padding:0 12px 0 36px!important;margin:0;border:0!important;border-radius:4px!important;background:rgba(36,37,41,.96)!important;color:#f2f2f4!important;box-shadow:0 4px 16px rgba(0,0,0,.28),0 0 0 1px rgba(255,255,255,.07)!important;font-family:"Microsoft YaHei UI","Segoe UI",system-ui,-apple-system,sans-serif;font-size:12px!important;font-weight:400;line-height:16px!important;cursor:pointer;user-select:none;overflow:hidden;opacity:0;pointer-events:none;transform:translate3d(0,6px,0)!important;transition:opacity .18s ease-out,transform .18s cubic-bezier(.215,.61,.355,1),max-width .19s cubic-bezier(.215,.61,.355,1)}
 .oc-at-pill.show{opacity:1!important;pointer-events:auto!important;transform:translate3d(0,0,0)!important}
 .oc-at-pill[hidden],.oc-at-pill.hidden,.oc-at-pill:empty{display:none!important}
@@ -231,7 +202,7 @@ mark{background:color-mix(in srgb,#f5c518 40%,transparent);color:inherit;border-
 .td.run .codicon{color:var(--rg-accent);animation:rgspin 1.2s linear infinite}.td.run span:last-child{font-weight:600}
 .td.warn .codicon{color:var(--rg-warn)}.td.off{opacity:.55}.td.off span:last-child{text-decoration:line-through}.td.bad .codicon{color:var(--rg-bad)}
 @keyframes rgspin{to{transform:rotate(360deg)}}
-.agentv{border:1px solid color-mix(in srgb,#a855f7 40%,var(--rg-border));border-radius:8px;padding:6px 8px;background:color-mix(in srgb,#a855f7 7%,transparent)}
+.agentv{border-left:2px solid var(--wk-border-strong);padding:4px 8px}
 .agh{display:flex;align-items:center;gap:7px;font-size:12px}.agh b{flex:1}
 .agt{margin-top:4px;font-size:11.5px;color:var(--rg-muted);white-space:pre-wrap;line-height:1.45}
 .browser{border:1px solid var(--rg-border);border-radius:8px;overflow:hidden}
@@ -264,86 +235,100 @@ mark{background:color-mix(in srgb,#f5c518 40%,transparent);color:inherit;border-
 <link rel="stylesheet" href="blueprint.css">
 </head>
 <body class="wk-app rg">
-<header class="bp bp-bar">
-  <div class="bp-brand"><svg viewBox="0 0 28 28" fill="none" aria-hidden="true"><path d="m14 2 12 7-12 7L2 9Z" fill="currentColor" opacity=".26"/><path d="m14 2 12 7-12 7L2 9Zm-12 13 12 7 12-7M2 20l12 7 12-7M14 9v7" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>蓝图</div>
-  <nav aria-label="蓝图视图"><button id="bp-tab" aria-pressed="true">协作画布</button><button id="bp-replay" aria-pressed="false">过程回放</button></nav>
-  <span class="bp-spacer"></span>
-  <button id="bp-alert" class="bp-amber" hidden></button>
-  <select id="bp-recent" aria-label="最近的蓝图" title="最近的蓝图" hidden></select>
-  <button id="bp-new" title="创建新蓝图" hidden>＋ 新建</button>
+<header class="wk-toolbar bp-bar">
+  <h1 class="wk-title"><span class="codicon codicon-type-hierarchy" aria-hidden="true"></span>蓝图</h1>
+  <div class="wk-tabs-inline" role="tablist" aria-label="蓝图视图">
+    <button class="wk-tab" role="tab" id="bp-tab" aria-controls="bp-app" aria-selected="true">画布</button>
+    <button class="wk-tab" role="tab" id="bp-replay" aria-controls="rg-replay" aria-selected="false" tabindex="-1">过程回放</button>
+  </div>
+  <span class="wk-spacer"></span>
+  <button id="bp-alert" class="wk-btn ghost" hidden></button>
+  <div class="wk-row" id="bp-actions">
+    <select class="wk-select" id="bp-recent" aria-label="最近的蓝图" title="最近的蓝图" hidden></select>
+    <button class="wk-icon-btn" id="bp-new" title="新建蓝图" aria-label="新建蓝图" hidden><span class="codicon codicon-add" aria-hidden="true"></span></button>
+  </div>
+  <div class="wk-row" id="bp-history" hidden>
+    <select class="wk-select" id="bp-source" aria-label="回放来源"><option>选择对话或协作成员</option></select>
+    <button class="wk-icon-btn" id="bp-refresh" title="刷新来源" aria-label="刷新来源"><span class="codicon codicon-refresh" aria-hidden="true"></span></button>
+  </div>
 </header>
-<main class="bp" id="bp-app">
-  <section id="bp-home">
-    <div class="bp-intro">
-      <svg viewBox="0 0 196 64" width="196" height="64" fill="none" aria-hidden="true">
-        <g stroke="currentColor" stroke-width="1.5"><path d="M98 22v12H32q-6 0-6 6v6m72-12h66q6 0 6 6v6m-72-12v12" opacity=".58"/>
-        <rect x="76" y="1" width="44" height="22" rx="6" fill="currentColor" fill-opacity=".15"/><path d="m98 6 6 6-6 6-6-6Z" fill="currentColor"/>
-        <g fill="var(--bp-surface)"><rect x="6" y="45" width="40" height="17" rx="5"/><rect x="78" y="45" width="40" height="17" rx="5"/><rect x="150" y="45" width="40" height="17" rx="5"/></g>
-        <path d="M15 54h5m4 0h12m51 0h5m4 0h12m51 0h5m4 0h12" stroke-linecap="round"/></g>
-      </svg>
-      <h1>你想完成什么？</h1><p>写下一个目标，在画布上查看分工、调整方向、接收成果。</p>
-      <form id="bp-create">
-        <div class="bp-composer">
-          <textarea id="bp-goal" aria-label="项目目标" rows="4" maxlength="4000" required placeholder="例如：给这个项目做一个能搜索、筛选和导出记录的日志面板…"></textarea>
-          <div class="bp-row bp-options"><select id="bp-model" aria-label="选择蓝图模型"><option value="">跟随 Chat 当前模型</option></select>
-            <label><input type="checkbox" id="bp-read">只读</label><span class="bp-spacer"></span>
-            <button class="bp-primary" id="bp-begin" type="submit" disabled title="Ctrl / ⌘ + Enter">生成分工 ↗</button>
-          </div>
+<main class="wk-content" id="bp-app" role="tabpanel" aria-labelledby="bp-tab">
+  <section id="bp-home" class="wk-scroll">
+    <form id="bp-create" class="wk-section" aria-labelledby="bp-heading-new">
+      <div class="wk-row">
+        <button type="button" class="wk-icon-btn" id="bp-back" title="返回当前蓝图" aria-label="返回当前蓝图" hidden><span class="codicon codicon-arrow-left" aria-hidden="true"></span></button>
+        <h2 id="bp-heading-new">新建蓝图</h2>
+        <span class="wk-chip wk-grow"><span class="codicon codicon-folder" aria-hidden="true"></span><span class="wk-ellipsis" id="bp-folder" role="status"></span></span>
+      </div>
+      <div class="wk-row">
+        <div id="bp-modes" class="wk-seg" role="group" aria-label="开始方式">
+          <button type="button" data-mode="think" aria-pressed="false" title="只读梳理需求"><span class="codicon codicon-comment" aria-hidden="true"></span>梳理需求</button>
+          <button type="button" data-mode="plan" aria-pressed="true" title="确认分工后执行"><span class="codicon codicon-organization" aria-hidden="true"></span>规划分工</button>
+          <button type="button" data-mode="direct" aria-pressed="false" title="单节点立即执行"><span class="codicon codicon-play" aria-hidden="true"></span>直接执行</button>
         </div>
-        <div id="bp-modes" role="group" aria-label="开始方式">
-          <button type="button" data-mode="think" aria-pressed="false"><span>01</span><b>想明白</b><small>澄清问题，整理设计文档</small></button>
-          <button type="button" data-mode="plan" aria-pressed="true"><span>02</span><b>帮我分工</b><small>先看方案，确认后团队开工</small></button>
-          <button type="button" data-mode="direct" aria-pressed="false"><span>03</span><b>直接做</b><small>一个通用节点立即执行</small></button>
+      </div>
+      <div class="bp-composer">
+        <textarea class="wk-textarea" id="bp-goal" aria-label="蓝图目标" rows="5" maxlength="4000" required placeholder="输入任务目标…"></textarea>
+        <div class="wk-row bp-options">
+          <button type="button" class="wk-btn ghost" id="bp-model" aria-haspopup="dialog" aria-expanded="false" title="选择模型">
+            <span class="codicon codicon-sparkle" aria-hidden="true"></span><span class="wk-ellipsis" id="bp-model-label">跟随 Chat</span><span class="codicon codicon-chevron-down" aria-hidden="true"></span>
+          </button>
+          <label class="bp-check"><input type="checkbox" id="bp-read">只读</label>
+          <span class="wk-spacer"></span>
+          <button class="wk-btn primary" id="bp-begin" type="submit" disabled title="Ctrl / ⌘ + Enter">生成分工</button>
         </div>
-        <p class="bp-meta" id="bp-folder"></p>
-        <p class="bp-meta">节点使用所选模型，按实际调用计费。最近 8 张蓝图保存在本地工作区。</p>
-      </form>
-      <div class="bp-examples"><span>试试模板</span><button data-example="website">个人网站</button><button data-example="game">3D 小游戏</button><button data-example="review">项目梳理</button></div>
-      <button id="bp-back" hidden>返回当前蓝图</button>
-    </div>
+      </div>
+    </form>
   </section>
-  <section id="bp-project" hidden>
-    <div class="bp-row bp-strip"><div class="bp-summary"><strong id="bp-title"></strong><small id="bp-info"></small></div>
-      <button id="bp-add">＋ 添加节点</button><button class="bp-primary" id="bp-run"></button></div>
+  <section id="bp-project" class="wk-content" hidden>
+    <div class="wk-pane-head bp-strip">
+      <div class="bp-summary wk-flex1"><h2 class="wk-ellipsis" id="bp-title"></h2><div class="wk-ellipsis wk-muted wk-xs" id="bp-info"></div></div>
+      <button class="wk-btn ghost" id="bp-add"><span class="codicon codicon-add" aria-hidden="true"></span>添加节点</button>
+      <button class="wk-btn primary" id="bp-run"></button>
+    </div>
     <div id="bp-hint" role="status" hidden></div>
-    <div id="bp-pane">
+    <div id="bp-pane" class="wk-split">
       <section id="bp-canvas" tabindex="0" aria-label="智能体依赖图，滚轮缩放，拖动画布或节点，句点键适应视图">
         <div id="bp-scene"><svg id="bp-links" aria-hidden="true"></svg><div id="bp-cards"></div></div>
-        <div class="bp-row bp-controls"><button id="bp-minus" title="缩小" aria-label="缩小">−</button><button id="bp-scale" title="原始大小">100%</button><button id="bp-plus" title="放大" aria-label="放大">＋</button><i></i><button id="bp-fit" title="适应画布（.）">适应</button><button id="bp-arrange">整理</button></div>
+        <div class="rg-float rg-zoom" id="bp-zoom" role="group" aria-label="画布工具">
+          <button class="wk-icon-btn" id="bp-arrange" title="重新布局" aria-label="重新布局"><span class="codicon codicon-list-tree" aria-hidden="true"></span></button><span class="wk-divider"></span>
+        </div>
       </section>
-      <aside id="bp-detail" aria-label="节点详情" hidden>
-        <div class="bp-row bp-dhead"><strong id="bp-name"></strong><span class="bp-spacer"></span><button id="bp-close" aria-label="关闭节点详情">×</button></div>
-        <div class="bp-row bp-tabs"><button data-tab="chat" aria-pressed="true">对话</button><button data-tab="files">文件</button><button data-tab="tools">活动</button></div>
-        <div id="bp-log"></div>
+      <aside id="bp-detail" class="wk-detail-pane" data-mobile-open="true" aria-label="节点详情" hidden>
+        <div class="wk-pane-head"><h2 class="wk-ellipsis wk-flex1" id="bp-name"></h2><button class="wk-icon-btn" id="bp-close" aria-label="关闭节点详情" title="关闭 (Esc)"><span class="codicon codicon-close" aria-hidden="true"></span></button></div>
+        <div class="wk-tabs-inline" role="tablist" aria-label="节点内容">
+          <button class="wk-tab" id="bp-chat-tab" role="tab" aria-controls="bp-log" data-tab="chat" aria-selected="true">对话</button>
+          <button class="wk-tab" id="bp-files-tab" role="tab" aria-controls="bp-log" data-tab="files" aria-selected="false" tabindex="-1">文件<span class="wk-count" id="bp-file-count" hidden></span></button>
+          <button class="wk-tab" id="bp-tools-tab" role="tab" aria-controls="bp-log" data-tab="tools" aria-selected="false" tabindex="-1">活动</button>
+        </div>
+        <div id="bp-log" class="wk-scroll" role="tabpanel" tabindex="0" aria-labelledby="bp-chat-tab"></div>
         <div id="bp-interact" hidden></div>
-        <form id="bp-steer"><textarea id="bp-note" rows="2" maxlength="4000" aria-label="给节点的补充指令" placeholder="补充要求或调整方向…"></textarea>
-          <div class="bp-row"><button type="button" id="bp-reset">重置</button><button type="button" id="bp-edit">编辑分工</button><span class="bp-spacer"></span><button class="bp-primary" id="bp-send"></button></div>
+        <form id="bp-steer" class="wk-pane-foot"><textarea class="wk-textarea" id="bp-note" rows="2" maxlength="4000" aria-label="给节点的补充指令" placeholder="补充要求…"></textarea>
+          <div class="wk-row">
+            <button type="button" class="wk-icon-btn" id="bp-reset" title="重置节点" aria-label="重置节点"><span class="codicon codicon-debug-restart" aria-hidden="true"></span></button>
+            <button type="button" class="wk-btn ghost" id="bp-edit"><span class="codicon codicon-edit" aria-hidden="true"></span>编辑分工</button>
+            <span class="wk-spacer"></span><button class="wk-btn primary" id="bp-send"></button>
+          </div>
         </form>
       </aside>
     </div>
   </section>
-  <dialog id="bp-dialog"><form id="bp-form">
-    <h2 id="bp-heading">添加节点</h2><p id="bp-desc"></p>
-    <div id="bp-fields"><label>岗位名称<input id="bp-role" maxlength="36" placeholder="例如：交互设计师"></label>
-    <label>职责和交付物<textarea id="bp-task" rows="5" maxlength="2000"></textarea></label>
-    <label><input type="checkbox" id="bp-ro" checked>只读节点</label></div>
-    <div class="bp-row"><span class="bp-spacer"></span><button type="button" id="bp-dismiss">取消</button><button id="bp-ok" class="bp-primary" type="submit">确认</button></div>
+  <dialog id="bp-dialog" aria-labelledby="bp-heading" aria-describedby="bp-desc"><form id="bp-form" class="wk-section">
+    <h2 id="bp-heading">添加节点</h2><p id="bp-desc" class="wk-wrap-any wk-small" role="status"></p>
+    <div id="bp-fields" class="wk-section"><label class="wk-field">岗位名称<input class="wk-input" id="bp-role" maxlength="36"></label>
+    <label class="wk-field">任务<textarea class="wk-textarea" id="bp-task" rows="5" maxlength="2000"></textarea></label>
+    <label class="bp-check"><input type="checkbox" id="bp-ro" checked>只读</label></div>
+    <div class="wk-row"><span class="wk-spacer"></span><button class="wk-btn" type="button" id="bp-dismiss">取消</button><button id="bp-ok" class="wk-btn primary" type="submit">确认</button></div>
   </form></dialog>
 </main>
-<section id="rg-replay" hidden>
-<div class="bp bp-history"><select id="bp-source" aria-label="回放来源"><option>选择对话或协作成员</option></select><button id="bp-refresh">刷新来源</button></div>
+<section class="wk-content" id="rg-replay" role="tabpanel" aria-labelledby="bp-replay" hidden>
 <div id="rg-body">
 <div id="top" class="rg-top" hidden></div>
 <div id="vp" class="rg-vp" tabindex="0" aria-label="执行过程回放">
   <div id="world" class="rg-world"><svg id="edges"></svg></div>
   <div id="hint" class="rg-hint"></div>
   <div id="mini" class="rg-float rg-mini" title="小地图：点或拖动跳到那里" hidden><svg id="mini-svg"></svg></div>
-  <div id="zoom" class="rg-float rg-zoom" hidden>
-    <button id="z-out" class="rg-btn icon ghost" type="button" title="缩小" aria-label="缩小"><span class="codicon codicon-remove" aria-hidden="true"></span></button>
-    <button id="pct" class="rg-btn ghost pct" type="button" title="回到 100%">100%</button>
-    <button id="z-in" class="rg-btn icon ghost" type="button" title="放大" aria-label="放大"><span class="codicon codicon-add" aria-hidden="true"></span></button>
-    <button id="z-fit" class="rg-btn icon ghost" type="button" title="适应画布（.）" aria-label="适应画布"><span class="codicon codicon-screen-full" aria-hidden="true"></span></button>
-  </div>
+  <div id="zoom" class="rg-float rg-zoom" role="group" aria-label="回放缩放" hidden></div>
 </div>
 </div></section>
 <div id="toast" class="rg-toast" hidden></div>
