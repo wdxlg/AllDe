@@ -3,6 +3,57 @@
 
 const OC_REPLY_ENHANCE_STYLE_ID = "oc-reply-enhance-style";
 
+// Resolve to native Codicon keys, never to markup or a class derived from model text.
+// Prefer a known operation over a localized description or a path in its arguments.
+const OC_TOOL_ICONS = new Map([
+  ['bridge_batch', 'layers'], ['read_files', 'files'], ['read_image', 'fileMedia'],
+  ['list_directory', 'folderOpened'], ['find_files', 'search'], ['search_files', 'search'],
+  ['apply_patch', 'diff'], ['write_files', 'pencil'], ['get_diagnostics', 'checklist'],
+  ['lsp', 'symbolMethod'], ['run_command', 'terminal'], ['send_command_input', 'terminal'],
+  ['get_command_output', 'output'], ['cancel_command', 'stop'], ['wait', 'clock'],
+  ['set_todos', 'tasklist'], ['update_plan', 'tasklist'], ['handoff', 'briefcase'],
+  ['bridge_ask_user', 'question'], ['ask_user', 'question'], ['present_files', 'archive'],
+  ['skill', 'extensions'], ['list_skills', 'extensions'], ['tool_search', 'search'],
+  ['subagent', 'organization'], ['subagent_fork', 'gitBranch'], ['list_agents', 'organization'],
+  ['send_message', 'comment'], ['wait_agent', 'clock'], ['interrupt_agent', 'stop']
+]);
+
+export function ocToolIconName(toolId) {
+  const name = String(toolId ?? '').toLowerCase().split(/__|[.:/]/).pop();
+  return OC_TOOL_ICONS.get(name);
+}
+
+// Match the action, not keywords later in the sentence (e.g. “Preparing implementation”).
+const OC_STEP_ICONS = [
+  [/^(?:check(?:ing|ed)?\b|检查|核对|核查|确认|审查)/i, 'checklist'],
+  [/^(?:inspect(?:ing|ed)?\b|review(?:ing|ed)?\b|查看|查阅|审阅|审视|复核)/i, 'inspect'],
+  [/^(?:search|find|locat|explor|scan|look(?:ing)? (?:up|for)|查找|定位|检索|搜索|探索|扫描)/i, 'search'],
+  [/^(?:read|load|open|读[取入]|阅读|打开|加载)/i, 'book'],
+  [/^(?:defin|design|map(?:ping)?\b|outline|定义|设计|梳理|拆解)/i, 'listTree'],
+  [/^(?:plan|schedul|规划|计划|安排|分解)/i, 'tasklist'],
+  [/^(?:prepar|initializ|setup\b|setting up|准备|初始化|预备)/i, 'briefcase'],
+  [/^(?:implement|cod(?:ing|e)\b|develop|refactor|实现|开发|重构|编写代码)/i, 'code'],
+  [/^(?:edit|writ|wrote|patch|updat|chang|add|creat|apply|adjust|修改|编辑|写入|更新|调整|添加|新增|创建)/i, 'pencil'],
+  [/^(?:debug|fix|trac|diagnos|investigat|troubleshoot|调试|修复|排查|诊断|追踪)/i, 'bug'],
+  [/^(?:compar|diff\b|merg|对比|比较|合并)/i, 'diff'],
+  [/^(?:test|verif|validat|running tests|测试|验证|校验)/i, 'beaker'],
+  [/^(?:build|compil|packag|bundl|打包|构建|编译)/i, 'package'],
+  [/^(?:commit|git commit|提交)/i, 'gitCommit'],
+  [/^(?:execut|run(?:ning)?\b|ran\b|执行|运行)/i, 'terminal'],
+  [/^(?:analy[sz]|evaluat|assess|分析|评估)/i, 'graph'],
+  [/^(?:wait|await|等待)/i, 'clock'],
+  [/^(?:delegat|subagent|assign|子代理|分派|委派)/i, 'organization'],
+  [/^(?:summari[sz]|finali[sz]|wrap(?:ping)? up|总结|汇总|整理|收尾)/i, 'note']
+];
+
+export function ocStepIconName(title) {
+  const action = String(title ?? '').slice(0, 120)
+    .replace(/^[\s#>*_`•\-]+/, '')
+    .replace(/^(?:(?:step|步骤)\s*\d+|\d+)\s*[.:)、：-]\s*/i, '')
+    .replace(/^(?:正在|开始|继续|已完成|已)\s*/, '');
+  return OC_STEP_ICONS.find(([pattern]) => pattern.test(action))?.[1] ?? 'lightbulb';
+}
+
 const OC_CALLOUT_PRESETS = Object.freeze({
   note: { severity: "note", icon: "info", title: "NOTE", color: "#3b82f6" },
   tip: { severity: "tip", icon: "light-bulb", title: "TIP", color: "#22c55e" },

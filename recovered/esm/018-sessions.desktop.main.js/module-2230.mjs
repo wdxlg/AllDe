@@ -23,11 +23,9 @@ var ChatThinkingStyleContentPart = class extends ChatCollapsibleContentPart {
     const node = super.init();
     node.classList.add("chat-thinking-box");
     node.classList.toggle("chat-thinking-active", this._thinkingActive);
+    this._collapseButton.iconElement.setAttribute("aria-hidden", "true");
     this._register(autorun((reader) => {
-      const expanded2 = this.expanded.read(reader);
-      if (this._collapseButton) {
-        this._collapseButton.icon = this.getThinkingIcon(this._thinkingActive, expanded2);
-      }
+      this.refreshStepIcon(this._overrideIcon.read(reader), this._showCheckmarks.read(reader));
     }));
     return node;
   }
@@ -38,16 +36,16 @@ var ChatThinkingStyleContentPart = class extends ChatCollapsibleContentPart {
   setThinkingActive(active) {
     this._thinkingActive = active;
     this.domNode.classList.toggle("chat-thinking-active", active);
-    if (this._collapseButton) {
-      this._collapseButton.icon = this.getThinkingIcon(active, this.isExpanded());
-    }
+    this.refreshStepIcon();
   }
-  /**
-   * The header icon for a given state. The default settles to a checkmark and
-   * shows a status dot while working; override to vary while working.
-   */
-  getThinkingIcon(active, _expanded) {
-    return active ? Codicon.circleFilledCompact : Codicon.checkCompact;
+  // The trailing chevron owns expansion. Keep one leading icon across title changes.
+  refreshStepIcon(override = this.icon, showChecks = this._showCheckmarks.get()) {
+    if (!this._collapseButton) return;
+    this._collapseButton.icon = override ?? (showChecks && !this.thinkingActive
+      ? Codicon.checkCompact : getCompactCodicon(this.getThinkingIcon()));
+  }
+  getThinkingIcon() {
+    return this.content?.kind === "autoModeResolution" ? Codicon.gitBranch : Codicon.organization;
   }
   /**
    * Renders the title as a shimmering span, reusing the existing one so the

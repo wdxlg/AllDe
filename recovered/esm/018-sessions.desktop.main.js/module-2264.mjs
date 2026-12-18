@@ -8,6 +8,7 @@ import { stripIcons } from "./module-0461.mjs";
 import { renderAsPlaintext } from "./module-0468.mjs";
 import { ThemeIcon } from "./module-0086.mjs";
 import { Codicon } from "./module-0085.mjs";
+import { ocStepIconName, ocToolIconName } from "./allde-reply-enhance.mjs";
 import { renderFileWidgets } from "./module-2115.mjs";
 import { getToolApprovalMessage, isAskQuestionsToolInvocation } from "./module-2260.mjs";
 import { IChatToolInvocation } from "./module-0973.mjs";
@@ -49,7 +50,10 @@ var ChatProgressContentPart = class extends Disposable {
     }
     const isLoadingIcon = icon2 && ThemeIcon.isEqual(icon2, ThemeIcon.modify(Codicon.loading, "spin"));
     const useShimmer = (shimmer ?? (!icon2 || isLoadingIcon)) && this.showSpinner;
-    const codicon = useShimmer ? Codicon.check : icon2 ?? (this.showSpinner ? ThemeIcon.modify(Codicon.loading, "spin") : Codicon.check);
+    const inferIcon = (!icon2 || isLoadingIcon || icon2.id === Codicon.check.id || icon2.id === Codicon.tools.id)
+      && (useShimmer || (!this.showSpinner && !configurationService.getValue("accessibility.chat.showCheckmarks")));
+    const codicon = inferIcon ? this.progressIcon(progress.content)
+      : icon2 ?? (this.showSpinner ? ThemeIcon.modify(Codicon.loading, "spin") : Codicon.check);
     const result = this.chatContentMarkdownRenderer.render(progress.content);
     result.element.classList.add("progress-step");
     renderFileWidgets(result.element, this.instantiationService, this.chatMarkdownAnchorService, this._fileWidgetStore);
@@ -59,6 +63,7 @@ var ChatProgressContentPart = class extends Disposable {
     const tooltip = this.createApprovalMessage();
     const progressPart = this._register(instantiationService.createInstance(ChatProgressSubPart, result.element, codicon, tooltip));
     this.domNode = progressPart.domNode;
+    if (inferIcon) this.stepProgress = progressPart;
     if (useShimmer) {
       this.domNode.classList.add("shimmer-progress");
     }
@@ -122,11 +127,16 @@ var ChatProgressContentPart = class extends Disposable {
     }
     return spans;
   }
+  progressIcon(content) {
+    const name = ocToolIconName(this.toolInvocation?.toolId) ?? ocStepIconName(content?.value ?? content);
+    return Codicon[name] ?? Codicon.lightbulb;
+  }
   updateMessage(content) {
     if (this.isHidden) {
       return;
     }
     const result = this._register(this.chatContentMarkdownRenderer.render(content));
+    this.stepProgress?.setIcon(this.progressIcon(content));
     result.element.classList.add("progress-step");
     this._fileWidgetStore.clear();
     renderFileWidgets(result.element, this.instantiationService, this.chatMarkdownAnchorService, this._fileWidgetStore);
@@ -200,7 +210,8 @@ var ChatProgressSubPart = class extends Disposable {
     super();
     this.domNode = $(".progress-container");
     const iconElement = $("div");
-    iconElement.classList.add(...ThemeIcon.asClassNameArray(getCompactCodicon(icon2)));
+    this.iconElement = iconElement;
+    this.setIcon(icon2);
     if (tooltip) {
       this._register(hoverService.setupDelayedHover(iconElement, {
         content: tooltip,
@@ -214,6 +225,9 @@ var ChatProgressSubPart = class extends Disposable {
     append(this.domNode, iconElement);
     messageElement.classList.add("progress-step");
     append(this.domNode, messageElement);
+  }
+  setIcon(icon) {
+    this.iconElement.className = ThemeIcon.asClassNameArray(getCompactCodicon(icon)).join(" ");
   }
 };
 

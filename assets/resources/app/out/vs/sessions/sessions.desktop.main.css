@@ -15013,7 +15013,7 @@ div.preview.inline .monaco-editor .comment-range-glyph {
     }
   }
   &.shimmer-progress > .codicon {
-    display: none;
+    flex: none;
   }
   &.shimmer-progress .rendered-markdown.progress-step:not(.chat-progress-partial-shimmer) > p,
   &.shimmer-progress .rendered-markdown.progress-step.chat-progress-partial-shimmer .chat-progress-shimmer-text {
@@ -22672,6 +22672,17 @@ div.chat-welcome-view {
     align-items: center;
     line-height: 1.5em;
     font-size: 13px;
+    column-gap: 5px;
+    > .codicon:first-child:not(.chat-collapsible-hover-chevron) {
+      display: inline-flex;
+      flex: 0 0 16px;
+      justify-content: center;
+      align-items: center;
+      margin: 0;
+    }
+    > .monaco-button-mdlabel {
+      min-width: 0;
+    }
     &.chat-thinking-title-with-diff {
       padding-right: var(--vscode-spacing-size20);
     }
@@ -22807,6 +22818,10 @@ div.chat-welcome-view {
       position: relative;
     }
     .chat-thinking-tool-wrapper {
+      /* The timeline already owns the icon in a grouped tool row. */
+      &:has(> .chat-thinking-icon) .progress-container > .codicon:first-child:not(.codicon-error-compact):not(.codicon-warning-compact) {
+        display: none;
+      }
       .chat-used-context {
         margin-bottom: 0px;
         margin-left: 4px;

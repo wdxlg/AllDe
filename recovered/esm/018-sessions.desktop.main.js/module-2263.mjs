@@ -8,6 +8,7 @@ import { MarkdownString, markdownStringEqual } from "./module-0462.mjs";
 import { localize } from "./module-0001.mjs";
 import { formatRealDuration } from "./module-2186.mjs";
 import { ChatThinkingStyleContentPart, createThinkingIcon } from "./module-2230.mjs";
+import { ocStepIconName, ocToolIconName } from "./allde-reply-enhance.mjs";
 import { Emitter } from "./module-0017.mjs";
 import { DisposableMap, DisposableStore, MutableDisposable, toDisposable } from "./module-0012.mjs";
 import { alert } from "./module-0076.mjs";
@@ -83,6 +84,10 @@ function getToolInvocationIcon(toolId, registeredIcon, resultText) {
   if (isNoProblemsFoundResult(toolId, resultText)) {
     return Codicon.search;
   }
+  const mapped = ocToolIconName(toolId);
+  if (mapped && (!registeredIcon || registeredIcon.id === Codicon.tools.id)) {
+    return Codicon[mapped] ?? Codicon.tools;
+  }
   if (registeredIcon) {
     return registeredIcon;
   }
@@ -108,6 +113,15 @@ function getToolInvocationIcon(toolId, registeredIcon, resultText) {
 function setThinkingIcon(iconElement, icon2) {
   iconElement.className = "chat-thinking-icon";
   iconElement.classList.add(...ThemeIcon.asClassNameArray(getCompactCodicon(icon2)));
+}
+
+function syncReasoningIcon(row, markdown) {
+  const icon = row?.firstElementChild;
+  if (!icon?.classList.contains("chat-thinking-icon")) return;
+  const name = ocStepIconName(markdown);
+  if (icon.dataset.stepIcon === name) return;
+  icon.dataset.stepIcon = name;
+  setThinkingIcon(icon, Codicon[name] ?? Codicon.lightbulb);
 }
 
 function extractTitleFromThinkingContent(content) {
@@ -478,12 +492,15 @@ var ChatThinkingContentPart = class extends ChatThinkingStyleContentPart {
       }
     }
   }
-  // @TODO: @justschen Convert to template for each setting?
-  getThinkingIcon(_active2, expanded2) {
-    if (this.streamingCompleted || this.element.isComplete) {
-      return Codicon.checkCompact;
-    }
-    return !this.fixedScrollingMode && expanded2 ? Codicon.chevronDownCompact : Codicon.circleFilledCompact;
+  get thinkingActive() {
+    return !this.streamingCompleted && !this.element.isComplete;
+  }
+  getThinkingIcon() {
+    return Codicon[this.stepIconName ?? ocStepIconName(this.currentTitle)] ?? Codicon.lightbulb;
+  }
+  setStepAction(title) {
+    this.stepIconName = ocStepIconName(title);
+    this.refreshStepIcon();
   }
   initContent() {
     this.wrapper = this.createThinkingBody();
@@ -739,6 +756,7 @@ var ChatThinkingContentPart = class extends ChatThinkingStyleContentPart {
         this.textContainer.appendChild(rendered.element);
       }
     }
+    syncReasoningIcon(this.textContainer, cleanedContent);
     this.ocStampThinkingItem(this.textContainer, 0, -1, "");
   }
   ocStampThinkingItem(container2, blockOffset = 0, blockCount = -1, rowSuffix = "") {
@@ -811,6 +829,7 @@ var ChatThinkingContentPart = class extends ChatThinkingStyleContentPart {
       container2.appendChild(createThinkingIcon(Codicon.circleFilled));
       container2.appendChild(rendered.element);
     }
+    syncReasoningIcon(container2, markdown);
     previous?.dispose();
     this.summaryRowResults[index2] = rendered;
     this.summaryRowTexts[index2] = markdown;
@@ -894,6 +913,7 @@ var ChatThinkingContentPart = class extends ChatThinkingStyleContentPart {
       return;
     }
     const displayTitle = this.getFinalizedDisplayTitle(title);
+    this.setStepAction(title);
     this.clearTitleDetail();
     const labelElement = this._collapseButton.labelElement;
     labelElement.textContent = "";
@@ -1201,9 +1221,7 @@ var ChatThinkingContentPart = class extends ChatThinkingStyleContentPart {
       this.workingSpinnerElement = void 0;
       this.workingSpinnerLabel = void 0;
     }
-    if (this._collapseButton) {
-      this._collapseButton.icon = Codicon.checkCompact;
-    }
+    this.refreshStepIcon();
     this.updateScrollDimensionsForCompletion();
     this.updateDropdownClickability();
     if (this.droppedSummaryHeader) {
@@ -1555,7 +1573,6 @@ ${this.hookCount > 0 ? `EXAMPLES WITH BLOCKED CONTENT (from hooks):
     this.streamingCompleted = true;
     this.flushPendingExternalResources();
     if (this._collapseButton) {
-      this._collapseButton.icon = Codicon.checkCompact;
       this.setFinalizedTitle(finalLabel);
     }
     this.updateDropdownClickability();
@@ -2138,6 +2155,7 @@ ${this.hookCount > 0 ? `EXAMPLES WITH BLOCKED CONTENT (from hooks):
     if (!titleValue || this.element.isComplete) {
       return;
     }
+    this.setStepAction(titleValue);
     if (omitPrefix) {
       this.clearTitleDetail();
       if (this._collapseButton) {
