@@ -5,7 +5,7 @@ import { buildAgentRequestHeaders, resolveProviderCachePolicy } from "./agent-re
 import { contextClip, contextTextOf, contextMessagesTokens, contextMessageTokens, estimatedTokens, serializeForCompaction, CONTEXT_COMPACTION_SYSTEM, contextCompactionPrompt, trimContextToolResultsForCompaction, DSH_COMPACTION_INSTRUCTION, dshFrameSummary, dshUnframeSummary, isCheckpointSummaryMessage, isDutyModelInput, permanentPrefixEnd } from "./agent-context.mjs";
 import { parseAnthropicResponse, parseCodexResponse } from "./agent-stream-parsers.mjs";
 import { anthropicSystemPrompt, toAnthropicMessages, codexInstructions, toCodexResponsesInput, withAnthropicMessageCacheControl, withOpenRouterMessageCacheControl } from "./agent-message-formats.mjs";
-import { ocWithChangedFiles } from "./oc-token-opt.mjs";
+import { ocWithChangedFiles, createToolPromptView } from "./oc-token-opt.mjs";
 import { renderHandoffInjection, saveCompactionHandoff } from "./agent-handoff-hook.mjs";
 
 // handoff-transcript item2: Cursor 的做法——压缩是有损的，把完整对话写成文件，摘要里给出路径，模型缺细节时自己去搜。
@@ -88,11 +88,16 @@ function createContextCompactor(env, deps) {
       ...cs.transcript?.path ? { transcript: cs.transcript.path, transcriptInWorkspace: cs.transcript.inWorkspace } : {}
     }
   } : {};
+  const view = createToolPromptView();
+  cs.toolPrompt = view;
   const currentContextTokens = () => {
-    if (cs.measuredContext && cs.measuredContext.length <= env.messages.length) {
-      return cs.measuredContext.tokens + calibrated(contextMessagesTokens(env.messages.slice(cs.measuredContext.length + 1)));
+    // Anchor on the provider's last input, not its input + generated/hidden tokens.
+    // Count the actual assistant message and subsequent results once, after projection.
+    const base = cs.measuredContext;
+    if (base && base.length <= env.messages.length) {
+      return base.tokens + calibrated(contextMessagesTokens(env.messages.slice(base.length).map(view.project)));
     }
-    return calibrated(contextMessagesTokens(env.messages) + toolDefinitionTokens);
+    return calibrated(contextMessagesTokens(env.messages.map(view.project)) + toolDefinitionTokens);
   };
   const requestPlainCompletion = async (plainMessages, options = {}) => {
     const withTools = options.tools === true;
@@ -200,7 +205,7 @@ function createContextCompactor(env, deps) {
       let tail = 0;
       let assistantCut = -1;
       for (let index = env.messages.length - 1; index >= prefixEnd; index -= 1) {
-        tail += contextMessageTokens(env.messages[index]);
+        tail += contextMessageTokens(view.project(env.messages[index]));
         if (tail > keep) break;
         if (env.messages[index]?.role === "user" && !isCheckpointSummaryMessage(env.messages[index])) cut = index;
         else if (env.messages[index]?.role === "assistant") assistantCut = index;
@@ -228,7 +233,7 @@ function createContextCompactor(env, deps) {
     const instruction = options.focus ? `${DSH_COMPACTION_INSTRUCTION}\n- Additional focus requested by the user: ${options.focus}` : DSH_COMPACTION_INSTRUCTION;
     const evictedAsMessages = cs.pendingEvictedHistory.map((item) => ({ role: item.role === "assistant" ? "assistant" : "user", content: typeof item.content === "string" ? item.content : contextTextOf(item.content) }));
     const priorSummary = region.length && isCheckpointSummaryMessage(region[0]) ? [region[0]] : [];
-    const replayMessages = [...env.messages.slice(0, prefixEnd), ...priorSummary, ...evictedAsMessages, ...region.slice(priorSummary.length), { role: "user", content: instruction }];
+    const replayMessages = [...env.messages.slice(0, prefixEnd), ...priorSummary, ...evictedAsMessages, ...region.slice(priorSummary.length).map(view.project), { role: "user", content: instruction }];
     const replayTokens = calibrated(contextMessagesTokens(replayMessages) + toolDefinitionTokens);
     const replayBudget = Math.max(2048, usableContextWindow() - 8192);
     if (replayTokens <= replayBudget) {

@@ -36,7 +36,7 @@ function isSameContextUsageData(a, b) {
   if (!a || !b) {
     return false;
   }
-  return a.usedTokens === b.usedTokens && a.completionTokens === b.completionTokens && a.totalContextWindow === b.totalContextWindow && a.percentage === b.percentage && a.outputBufferPercentage === b.outputBufferPercentage && a.sessionCost === b.sessionCost && equals(a.promptTokenDetails, b.promptTokenDetails, (x, y) => x.category === y.category && x.label === y.label && x.percentageOfPrompt === y.percentageOfPrompt);
+  return a.usedTokens === b.usedTokens && a.completionTokens === b.completionTokens && a.totalContextWindow === b.totalContextWindow && a.percentage === b.percentage && a.outputBufferPercentage === b.outputBufferPercentage && a.sessionCost === b.sessionCost && equals(a.promptTokenDetails, b.promptTokenDetails, (x, y) => x.category === y.category && x.label === y.label && x.percentageOfPrompt === y.percentageOfPrompt && x.alldeSource === y.alldeSource && x.cacheReadTokens === y.cacheReadTokens && x.cacheWriteTokens === y.cacheWriteTokens);
 }
 
 var CircularProgressIndicator = class _CircularProgressIndicator {
@@ -318,8 +318,9 @@ var ChatContextUsageWidget = class extends Disposable {
     this._currentData.set(data, void 0);
     this.progressIndicator.setProgress(data.percentage);
     const roundedPercentage = Math.min(100, Math.round(data.percentage));
-    this.percentageLabel.textContent = `${roundedPercentage}%`;
-    this.domNode.setAttribute("aria-label", localize(12699, null, roundedPercentage));
+    const approximate = ["estimate", "hybrid"].includes(data.promptTokenDetails?.[0]?.alldeSource);
+    this.percentageLabel.textContent = `${approximate ? "≈" : ""}${roundedPercentage}%`;
+    this.domNode.setAttribute("aria-label", (approximate ? "估算：" : "") + localize(12699, null, roundedPercentage));
     this.domNode.classList.remove("warning", "error");
     if (data.percentage >= 90) {
       this.domNode.classList.add("error");

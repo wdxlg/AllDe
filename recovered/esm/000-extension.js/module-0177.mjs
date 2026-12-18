@@ -107,34 +107,39 @@ function ocWorkspaceTaskBrief(store, ownerId) {
   const cards = [];
   for (const t of store.tasks.values()) {
     if (!t || t.displayDeleted || t.state === "cleared" || own.has(t.owner)) continue;
-    let pub; try { pub = store.publicTask(t); } catch { continue; }
-    cards.push({ t, pub, at: ts(t.updatedAt) });
+    const active = ["running", "waiting_plan", "awaiting_user", "awaiting_sync"].includes(t.state);
+    cards.push({ t, active, at: ts(t.updatedAt) });
   }
   if (!cards.length) { ocTaskBriefSeen.delete(ownerId); return null; }
-  cards.sort((a, b) => b.at - a.at);
-  const fp = cards.map(({ t }) => `${t.id}:${t.revision}:${t.state}`).sort().join("|");
-  const changed = ocTaskBriefSeen.get(ownerId) !== fp;
-  ocTaskBriefSeen.delete(ownerId); ocTaskBriefSeen.set(ownerId, fp);
+  // Prioritize concurrent work; a single revision must not expand every archived card.
+  cards.sort((a, b) => Number(b.active) - Number(a.active) || b.at - a.at);
+  const previous = ocTaskBriefSeen.get(ownerId);
+  const selected = cards.slice(0, Math.min(8, cards.filter(c => c.active).length + 3));
+  const fingerprint = new Map(selected.map(({ t }) => [t.id, `${t.revision}:${t.state}`]));
+  const changed = previous?.size !== fingerprint.size || selected.some(({ t }) => previous?.get(t.id) !== fingerprint.get(t.id));
+  ocTaskBriefSeen.delete(ownerId); ocTaskBriefSeen.set(ownerId, fingerprint);
   if (ocTaskBriefSeen.size > 300) ocTaskBriefSeen.delete(ocTaskBriefSeen.keys().next().value);
   const STATE = { running: "进行中", waiting_plan: "待规划", awaiting_user: "等用户回答", awaiting_sync: "等同步（可能已断开）", interrupted: "已中断", completed: "已完成", cancelled: "已取消", blocked: "受阻", failed: "失败" };
   const clip = (s, n) => { const v = String(s ?? "").replace(/\s+/g, " ").trim(); return v.length > n ? v.slice(0, n - 1) + "…" : v; };
   const todoText = (d) => clip(d?.content ?? d?.title ?? d?.text ?? d?.step ?? "", 160);
   const who = (pub, t) => clip(globalThis.__ocCollabOwnerLabels?.get?.(t.owner) || pub.source?.label || t.clientLabel || (pub.originKind === "chat" ? "其他 Chat 对话" : "远端 MCP 智能体"), 40);
   const when = (at) => at ? new Date(at).toLocaleString("zh-CN", { hour12: false }) : "";
-  const MAX_CARDS = 20, BUDGET = 6000;
+  const BUDGET = 1800;
   const lines = [];
   let used = 0, shown = 0;
-  for (const { t, pub, at } of cards.slice(0, MAX_CARDS)) {
+  for (const { t, active, at } of selected) {
+    let pub; try { pub = store.publicTask(t); } catch { continue; }
     const todos = Array.isArray(t.todos) ? t.todos : [];
     const done = todos.filter((d) => d.status === "completed").length;
     const cur = todos.find((d) => d.status === "in_progress");
     let block;
-    if (changed) {
+    if (active && previous?.get(t.id) !== fingerprint.get(t.id)) {
       const rows = [`### 「${clip(pub.title || t.title || "未命名任务", 80)}」 · ${STATE[pub.state] || pub.state} · ${who(pub, t)}${at ? " · 更新于 " + when(at) : ""}`];
       if (todos.length) {
         rows.push(`进度 ${done}/${todos.length}`);
-        for (const d of todos.slice(0, 30)) rows.push(`- [${d.status === "completed" ? "x" : d.status === "in_progress" ? ">" : d.status === "cancelled" ? "-" : " "}] ${todoText(d)}`);
-        if (todos.length > 30) rows.push(`- …另有 ${todos.length - 30} 步`);
+        if (cur) rows.push(`当前：${todoText(cur)}`);
+        const next = todos.find(d => d.status === "pending");
+        if (next) rows.push(`下一步：${todoText(next)}`);
       }
       const pending = (t.questions || []).filter((q) => q?.status === "pending");
       for (const q of pending.slice(0, 3)) rows.push(`待用户回答：${clip(q.question ?? q.text ?? q.title ?? "", 160)}`);
@@ -148,9 +153,9 @@ function ocWorkspaceTaskBrief(store, ownerId) {
   }
   const rest = cards.length - shown;
   const head = changed
-    ? "本工作区其他智能体的任务卡（自上一轮以来有新建或更新，以下是完整摘要，只读参考）："
+    ? "本工作区其他智能体的任务卡（近期有更新，优先列出进行中的任务，只读参考）："
     : "本工作区其他智能体的任务卡（自上一轮以来没有变化，以下是概要）：";
-  return { text: [head, "", lines.join(changed ? "\n\n" : "\n"), rest > 0 ? `\n…另有 ${rest} 张较早的卡未列出。` : ""].join("\n").trim(), count: shown, changed };
+  return { text: [head, "", lines.join(changed ? "\n\n" : "\n"), rest > 0 ? `\n…另有 ${rest} 张卡未列出。` : ""].join("\n").trim(), count: shown, changed };
 }
 
 var vscode19 = __toESM(require("vscode"));
@@ -3069,7 +3074,11 @@ function ocCostAttach(usage, key, stats) {
 }
 // AllDe: 每步模型调用结束后，把本步提示词 token 上报给输入框旁的「上下文用量」圆环；分项按 agent-host 的估算比例拆分
 // dsh-context-align item6 + antigravity-parity-20261217: 技能并入「连接器、MCP 及技能」，「工具结果」独立拆出
-const OC_CONTEXT_USAGE_PARTS = [["system", "\u7CFB\u7EDF\u63D0\u793A\u8BCD"], ["tools", "\u5DE5\u5177\u53CA\u5b50\u4ee3\u7406"], ["messages", "\u5BF9\u8BDD\u6D88\u606F"], ["toolResults", "\u5DE5\u5177\u7ED3\u679C"], ["mcp", "\u8FDE\u63A5\u5668\u3001MCP\u53CA\u6280\u80FD"]];
+const OC_CONTEXT_USAGE_PARTS = [
+  ["system", "系统提示词"], ["tools", "工具及子代理定义"], ["mcp", "MCP 及技能定义"],
+  ["user", "用户消息"], ["assistant", "AI 回复及推理"], ["supplemental", "记忆、规则及附加上下文"],
+  ["toolArgs", "工具调用参数"], ["toolResults", "工具结果"], ["messages", "对话消息（旧版合计）"]
+];
 // AllDe context-fixes step01/05: 按「提供商地址 + 模型」记住从溢出报错学到的真实窗口和 token 估算校准系数，
 // 存在扩展全局存储 learned-model-context.json（不含密钥），下次运行通过 contextCompaction 传回 agent-host。
 const OC_LEARNED_CONTEXT_FILE = "learned-model-context.json";
@@ -3358,16 +3367,22 @@ function ocReportContextUsage(stream, item) {
     const usage = data.usage && typeof data.usage === "object" ? data.usage : {};
     const rawBreakdown = data.contextBreakdown && typeof data.contextBreakdown === "object" ? data.contextBreakdown : {};
     const breakdown = { ...rawBreakdown, mcp: usageCount(rawBreakdown.mcp) + usageCount(rawBreakdown.skills) };
+    if ("toolArgs" in rawBreakdown || "user" in rawBreakdown || "assistant" in rawBreakdown) delete breakdown.messages;
     const estimated = OC_CONTEXT_USAGE_PARTS.reduce((sum, [key]) => sum + usageCount(breakdown[key]), 0);
     const reported = usageCount(usage.input) + usageCount(usage.cacheRead) + usageCount(usage.cacheWrite);
     const ratio = typeof data.tokenRatio === "number" && Number.isFinite(data.tokenRatio) && data.tokenRatio >= 0.3 && data.tokenRatio <= 3 ? data.tokenRatio : 1;
-    // AllDe dsh-metrics: ring uses provider-reported prompt tokens only; no usage -> no ring update (dsh hides it)
-    // dsh-context-align item6: context_live（工具结果进来后）用 实测基线 + 新增消息估算，圆环在步骤之间实时上涨
-    const promptTokens = item.type === "context_live" ? usageCount(data.promptTokens) : reported;
+    // Only the ring gets a fallback. The turn ledger remains provider-only.
+    const live = item.type === "context_live";
+    const promptTokens = (live ? usageCount(data.promptTokens) : reported) || Math.ceil(estimated * ratio);
     if (!promptTokens) return;
-    // AllDe context-fixes step05: 提供商没返回 usage 时圆环里的数字是本地估算，分项标签加「≈估算」区分实测。
-    const estimateMark = "";
-    const promptTokenDetails = estimated > 0 ? OC_CONTEXT_USAGE_PARTS.map(([key, label]) => ({ category: key, label: `${label}${estimateMark}`, percentageOfPrompt: usageCount(breakdown[key]) / estimated * 100 })) : [];
+    const source = live && data.anchored ? "hybrid" : !live && reported > 0 ? "provider" : "estimate";
+    const promptTokenDetails = OC_CONTEXT_USAGE_PARTS.filter(([key]) => usageCount(breakdown[key]) > 0).map(([category, label]) => ({
+      category, label, percentageOfPrompt: usageCount(breakdown[category]) / estimated * 100
+    }));
+    // The native bridge forwards details but discards extra fields at the top level.
+    if (promptTokenDetails.length) Object.assign(promptTokenDetails[0], {
+      alldeSource: source, cacheReadTokens: usageCount(usage.cacheRead), cacheWriteTokens: usageCount(usage.cacheWrite)
+    });
     stream.usage({ promptTokens, completionTokens: usageCount(usage.output), promptTokenDetails });
   } catch {
   }

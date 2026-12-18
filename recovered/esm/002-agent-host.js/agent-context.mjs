@@ -87,13 +87,19 @@ function contextContentTokens(content) {
   }
   return total;
 }
+function contextCallTokens(message) {
+  let total = 0;
+  if (Array.isArray(message?.tool_calls)) for (const call of message.tool_calls) {
+    total += estimatedTokens(call?.function?.name ?? call?.name ?? "") + estimatedTokens(call?.function?.arguments ?? call?.arguments ?? "") + OC_BLOCK_OVERHEAD;
+  }
+  return total;
+}
 function contextMessageTokens(message) {
   if (message?.role === "system") {
     const text = contextTextOf(message.content);
     return text.length ? estimatedTokens(text) + OC_BLOCK_OVERHEAD : 0;
   }
-  let total = 4 + contextContentTokens(message?.content);
-  if (Array.isArray(message?.tool_calls)) for (const call of message.tool_calls) total += estimatedTokens(String(call?.function?.name ?? call?.name ?? "")) + estimatedTokens(String(call?.function?.arguments ?? call?.arguments ?? "")) + OC_BLOCK_OVERHEAD;
+  let total = 4 + contextContentTokens(message?.content) + contextCallTokens(message);
   if (typeof message?.reasoning_content === "string" && message.reasoning_content) total += estimatedTokens(message.reasoning_content) + OC_BLOCK_OVERHEAD;
   if (Array.isArray(message?.anthropic_thinking)) total += estimatedTokens(message.anthropic_thinking) + OC_BLOCK_OVERHEAD;
   return total;
@@ -103,8 +109,18 @@ function contextMessagesTokens(list) {
   for (const message of list) total += contextMessageTokens(message);
   return total;
 }
+// Classification is display-only; supplemental text is subtracted from the user bucket.
+function supplementalTokens(message, total) {
+  if (isPermanentPrefixMessage(message) || isCheckpointSummaryMessage(message)) return total;
+  const text = contextTextOf(message.content);
+  if (/^<(?:system-reminder|workspace_instructions|compacted-summary|subagent_notification)\b/.test(text)) return total;
+  if (!text.includes("<")) return 0;
+  let chars = 0;
+  for (const match of text.matchAll(/(?:^|\n\n)<(workspace_tasks|runtime_context|memory_delta|background_jobs|tools_changed|allde_attached_context)>[\s\S]*?<\/\1>/g)) chars += match[0].length;
+  return Math.min(total, Math.ceil(chars / OC_CHARS_PER_TOKEN));
+}
 function contextBreakdownOf(messages, tools) {
-  const out = { system: 0, tools: 0, messages: 0, toolResults: 0, mcp: 0, skills: 0 };
+  const out = { system: 0, tools: 0, user: 0, assistant: 0, supplemental: 0, toolArgs: 0, toolResults: 0, mcp: 0 };
   try {
     const isSkill = (name) => /skill/i.test(String(name ?? ""));
     for (const tool of Array.isArray(tools) ? tools : []) {
@@ -113,18 +129,21 @@ function contextBreakdownOf(messages, tools) {
       if (isSkill(tool?.name) || tool?.contextCategory === "mcp" || /^mcp_/i.test(String(tool?.name ?? ""))) out.mcp += tokens;
       else out.tools += tokens;
     }
-    const callNames = new Map();
     for (const message of Array.isArray(messages) ? messages : []) {
-      if (message?.role !== "assistant" || !Array.isArray(message.tool_calls)) continue;
-      for (const call of message.tool_calls) if (call?.id) callNames.set(call.id, call.function?.name ?? call.name);
-    }
-    (Array.isArray(messages) ? messages : []).forEach((message, index) => {
       const tokens = contextMessageTokens(message);
-      if (index === 0 && message?.role === "system") out.system += tokens;
-      else if (message?.role === "tool" && isSkill(callNames.get(message.tool_call_id))) out.mcp += tokens;
+      if (message?.role === "system") out.system += tokens;
       else if (message?.role === "tool") out.toolResults += tokens;
-      else out.messages += tokens;
-    });
+      else if (message?.role === "assistant") {
+        const calls = contextCallTokens(message);
+        const callOnly = calls > 0 && !message.content && !message.reasoning_content && !message.anthropic_thinking?.length;
+        out.toolArgs += callOnly ? tokens : calls;
+        if (!callOnly) out.assistant += tokens - calls;
+      } else if (message?.role === "user") {
+        const extra = supplementalTokens(message, tokens);
+        out.supplemental += extra;
+        out.user += tokens - extra;
+      } else out.supplemental += tokens;
+    }
   } catch {
   }
   return out;

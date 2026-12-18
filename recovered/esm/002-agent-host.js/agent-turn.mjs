@@ -176,31 +176,52 @@ function historyForReplay(history, startIndex, budget, env) {
   if (!settings.staleDrop || env.input2.compactOnly) return history;
   const replay = [];
   let toolTokens = 0;
+  // Only the host-generated suffix of replayUser is replaceable. Never rewrite
+  // user-authored tags, attachment text, rules in the latest snapshot or memory deltas.
+  let hasBrief = typeof env.input2.prompt === "string" && env.input2.prompt.includes("\n\n<workspace_tasks>\n本工作区其他智能体的任务卡");
+  let hasRuntime = false;
+  const view = history.slice();
+  for (let i = history.length - 1; i >= startIndex; i--) {
+    const item = history[i];
+    if (item?.role !== "user" || typeof item.content !== "string" || !item.content || typeof item.replayUser !== "string" || !item.replayUser.startsWith(item.content)) continue;
+    const suffix = item.replayUser.slice(item.content.length);
+    const slim = suffix.replace(/\n\n<(workspace_tasks|runtime_context)>\n([\s\S]*?)\n<\/\1>/g, (block, key, body) => {
+      if (key === "workspace_tasks" && body.startsWith("本工作区其他智能体的任务卡")) {
+        if (hasBrief) return "";
+        hasBrief = true;
+      } else if (key === "runtime_context" && body.startsWith("Current runtime context. This snapshot supersedes earlier runtime-context snapshots.")) {
+        if (hasRuntime) return "";
+        hasRuntime = true;
+      }
+      return block;
+    });
+    if (slim !== suffix) view[i] = { ...item, replayUser: item.content + slim };
+  }
+  const offsets = new Map();
   for (let i = startIndex; i < history.length; i++) {
     if (!Array.isArray(history[i]?.replay)) continue;
+    // Separate turns, even when two providers reuse a call id or a reply is missing.
+    replay.push(null);
+    offsets.set(i, replay.length);
     for (const msg of history[i].replay) {
-      if (!msg || msg.__ocDropped) continue;
+      if (!msg || msg.__ocDropped) { replay.push(null); continue; }
       if (msg.role === "tool" && typeof msg.content === "string") toolTokens += estimatedTokens(msg.content);
+      if (msg.role === "assistant" && Array.isArray(msg.tool_calls)) {
+        for (const c of msg.tool_calls) toolTokens += estimatedTokens(c?.function?.arguments ?? "");
+      }
       replay.push(msg);
     }
   }
-  // 普通对话不改缓存前缀。只在历史工具输出本身过大时，按完整调用边界裁剪。
-  if (toolTokens < Math.min(48000, budget * 0.35) || toolTokens < settings.staleDropMinTokens) return history;
-  const copies = new Map();
-  const messages = replay.map((msg) => {
-    if (msg.role !== "tool") return msg;
-    const copy = { ...msg };
-    copies.set(msg, copy);
-    return copy;
-  });
-  const { count } = ocPruneOldToolOutputs(messages, {
+  if (toolTokens < Math.min(48000, budget * 0.35) || toolTokens < settings.staleDropMinTokens) return view;
+  const { count } = ocPruneOldToolOutputs(replay, {
     keepRecentTools: env.contextSettings.keepToolResults, stepQuant: 1,
     minTokens: settings.staleDropMinTokens, estimate: estimatedTokens
   });
-  if (!count) return history;
-  return history.map((item, i) => i < startIndex || !Array.isArray(item?.replay) ? item : {
-    ...item, replay: item.replay.map((msg) => copies.get(msg) ?? msg)
-  });
+  if (count) for (const [i, start] of offsets) {
+    const item = view[i];
+    view[i] = { ...item, replay: item.replay.map((msg, j) => replay[start + j] ?? msg) };
+  }
+  return view;
 }
 
 function buildFreshTurnMessages(messages, env, deps) {

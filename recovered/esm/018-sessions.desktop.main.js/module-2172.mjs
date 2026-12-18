@@ -160,19 +160,31 @@ var ChatContextUsageDetails = class extends Disposable {
     summary.style.cssText = "display:flex;align-items:baseline;gap:10px;";
     const big = summary.appendChild($40("span"));
     big.style.cssText = "font-size:22px;font-weight:600;";
-    big.textContent = `${pct.toFixed(1)}%`;
+    const info = promptTokenDetails?.[0];
+    const source = info?.alldeSource;
+    const approximate = source === "estimate" || source === "hybrid";
+    big.textContent = `${approximate ? "≈" : ""}${pct.toFixed(1)}%`;
     const used = summary.appendChild($40("span"));
     used.style.cssText = "font-size:12px;opacity:0.65;";
     used.textContent = `\u5DF2\u4F7F\u7528 ${this.formatTokenCount(usedTokens, 1)}/ ${this.formatTokenCount(totalContextWindow, 1)}`;
     const bar = root.appendChild($40("div"));
     bar.style.cssText = "display:flex;gap:1px;height:8px;border-radius:4px;overflow:hidden;background:rgba(128,128,128,0.18);";
-    const colors = ["#10b981", "#e0b252", "#8b5cf6", "#22c3d6", "#5b7cf6"];
+    const colors = ["#10b981", "#e0b252", "#8b5cf6", "#22c3d6", "#5b7cf6", "#db7dbe", "#f49052", "#98bc56"];
+    const categories = ["system", "tools", "user", "toolResults", "mcp", "assistant", "toolArgs", "supplemental"];
+    if (source) {
+      const note = root.appendChild($40("div"));
+      note.style.cssText = "font-size:12px;line-height:1.5;color:var(--vscode-descriptionForeground);white-space:pre-line;";
+      const basis = source === "provider" ? "模型上报" : source === "hybrid" ? "模型上报 + 新增内容估算" : "本地估算";
+      note.textContent = `${basis} · 非整轮累计\n分项为估算值，占比以窗口上限为准`;
+      if (info.cacheReadTokens || info.cacheWriteTokens) note.textContent += `\n已含缓存：读 ${this.formatTokenCount(info.cacheReadTokens, 1)} · 写 ${this.formatTokenCount(info.cacheWriteTokens, 1)}`;
+    }
     const promptPct = totalContextWindow > 0 ? Math.max(0, usedTokens - (completionTokens ?? 0)) / totalContextWindow * 100 : 0;
     const rows = (Array.isArray(promptTokenDetails) ? promptTokenDetails : []).map((item, index) => ({
       label: item.label,
-      color: colors[index % colors.length],
+      color: colors[categories.indexOf(item.category)] ?? colors[index % colors.length],
       value: Math.max(0, item.percentageOfPrompt ?? 0) / 100 * promptPct
     }));
+    if (source && completionTokens > 0 && totalContextWindow > 0) rows.push({ label: "本次模型输出", color: "#94a3b8", value: completionTokens / totalContextWindow * 100 });
     let filled = 0;
     for (const row of rows) {
       if (row.value <= 0 || filled >= 100) continue;
@@ -197,7 +209,8 @@ var ChatContextUsageDetails = class extends Disposable {
         label.textContent = row.label;
         const value = line.appendChild($40("span"));
         value.style.cssText = "opacity:0.65;font-variant-numeric:tabular-nums;";
-        value.textContent = row.value > 0 ? `${row.value.toFixed(1)}%` : "0%";
+        const share = row.value > 0 && row.value < 0.1 ? "<0.1%" : `${row.value.toFixed(1)}%`;
+        value.textContent = source ? `${this.formatTokenCount(Math.round(row.value * totalContextWindow / 100), 1)} · ${share}` : share;
       }
     }
   }

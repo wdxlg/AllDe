@@ -21,7 +21,7 @@ import { extractRateLimitHeaders, recordAllDeModelUsage, recordAllDeRateLimits }
 import { OC_VERIFY_WRITE_TOOLS, createOcVerifyRunner } from "./oc-verify.mjs";
 import { OC_GLOB_RULE_TOOLS, ocLoadGlobRules, ocLoadedRuleKeys, ocGlobRuleAttachments } from "./oc-glob-rules.mjs"; // glob-rules-20261210
 import { createOcToolPitfalls } from "./oc-tool-pitfalls.mjs"; // tool-pitfalls-20261210
-import { ocTokenOptSettings, ocReadDedupPlan, ocReadDedupNote, ocChangedFiles, ocChangedFilesBlock, ocDropStaleToolResults, ocPruneOldToolOutputs, ocDigestMessages } from "./oc-token-opt.mjs";
+import { ocTokenOptSettings, ocReadDedupPlan, ocReadDedupNote, ocChangedFiles, ocChangedFilesBlock, ocDropStaleToolResults, ocDigestMessages } from "./oc-token-opt.mjs";
 import { OC_CHARS_PER_TOKEN, OC_BLOCK_OVERHEAD, ocCharTokenWeight, estimatedTokens, OC_PRIOR_TOOL_CONTEXT_OPEN, OC_PRIOR_TOOL_CONTEXT_CLOSE, OC_PRIOR_TOOL_CONTEXT_TRIMMED, shrinkPriorToolContextBlocks, CONTEXT_IMAGE_TOKENS, CLEARED_TOOL_RESULT_PREFIX, CONTEXT_FALLBACK_WINDOW, isDutyModelInput, contextCompactionSettings, contextTextOf, contextContentTokens, contextMessageTokens, contextMessagesTokens, contextBreakdownOf, contextHistoryItemTokens, contextClip, isContextOverflowError, serializeForCompaction, CONTEXT_COMPACTION_SYSTEM, contextCompactionPrompt, COMPACTION_TOOL_RESULT_MAX_CHARS, COMPACTION_TOOL_RESULT_HEAD_CHARS, COMPACTION_TOOL_RESULT_TAIL_CHARS, trimToolTextForCompaction, trimContextToolResultsForCompaction, clearOldContextToolResults, isContextImagePart, contextMaxImages, offloadOldContextImages, isSyntheticUserMessage, permanentPrefixEnd, WORKSPACE_INSTRUCTIONS_PATH_RE } from "./agent-context.mjs";
 // AllDe context-compaction-dsh PART B: dsh-compaction-basic 默认值（lib/index.js :15/:17/:63/:82）与「每个模型只警告一次」的配置错误记录（:843-850）
 var DSH_COMPACTION_THRESHOLD_RATIO = 0.8;
@@ -2034,11 +2034,13 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     // Replayed history and resumed checkpoints can be pruned on every new request.
     // Only outputs actually appended by this run can produce a visible notice.
     const runToolOutputs = new WeakSet();
+    const toolPrompt = cs.toolPrompt;
+    let completedStage = 0;
     let pruneReported = false;
-    const snapshotRunTools = () => pruneReported ? [] : messages.filter(m => runToolOutputs.has(m)).map(m => [m, m.content]);
+    const snapshotRunTools = () => pruneReported ? [] : messages.filter(m => runToolOutputs.has(m)).map(m => [m, toolPrompt.project(m).content]);
     const recordPrune = (step, snapshot, totalPruned, details) => {
       cs.measuredContext = void 0;
-      const pruned = snapshot.filter(([m, content]) => m.content !== content).length;
+      const pruned = snapshot.filter(([m, content]) => toolPrompt.project(m).content !== content).length;
       if (pruned) pruneReported = true;
       emitTrace({ type: "context_compaction", step, data: {
         phase: pruned ? "pruned" : "prune_stats", pruned, totalPruned, ...details,
@@ -2068,22 +2070,23 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         if (cs.pendingEvictedHistory.length > 0) {
           await compactContext("history", { step });
         }
-        // rolling-tool-prune (cache-all-20261218): 仅在真正接近上下文压力线（65% 窗口或 180K token 取较小值）时，
-        // 按 16 步量化边界且至少释放 24K token 才滚动折叠更早工具输出，防止 90K 时过早改写前缀击穿 46%~90% 上游 KV 缓存。
+        // Ordinary steps keep the 16-result cache boundary. Only an acknowledged
+        // milestone may trigger an earlier pass, and only for substantial savings.
         if (ocTokenSettings.staleDrop && !input2.compactOnly) {
           const rollingGate = Math.min(Math.floor(usableContextWindow() * 0.65), 180000);
           const rollingBefore = currentContextTokens();
-          if (rollingBefore >= rollingGate) {
-            const rollingKeep = Math.max(6, Math.min(10, contextSettings.keepToolResults ?? 8));
+          const milestone = ocTurnCard?.lifecycle === "running" && ocTurnCard.completed > completedStage;
+          if (milestone) completedStage = ocTurnCard.completed;
+          if (rollingBefore >= rollingGate || milestone && rollingBefore >= Math.min(rollingGate, 96000)) {
+            const rollingKeep = Math.max(6, contextSettings.keepToolResults ?? 8);
             const snapshot = snapshotRunTools();
-            const rolling = ocPruneOldToolOutputs(messages, { keepRecentTools: rollingKeep, stepQuant: 16, minChars: 1600, minTokens: 24000, estimate: estimatedTokens });
+            const rolling = toolPrompt.prune(messages, { keepRecentTools: rollingKeep, stepQuant: milestone ? 1 : 16, minChars: 1600, minTokens: Math.max(24000, ocTokenSettings.staleDropMinTokens), estimate: estimatedTokens });
             if (rolling.count > 0) {
               recordPrune(step, snapshot, rolling.count, { reason: "rolling_tool_prune", threshold: rollingGate, freed: rolling.freed, before: rollingBefore });
             }
           }
         }
-        // AllDe context-compaction-dsh PART B: dsh compactIfNeeded("pressure")（lib/index.js :914-961）——低于触发点不动；达到触发点先裁剪工具结果
-        // （>8192 字符留开头 4096 + 结尾 1024）并重新估算，仍达到则按 retain 压缩，最多 2 次；还超过就警告并继续本步。
+        // Recalculate after projecting older pairs; only summarize if pressure persists.
         const spec = dshCompactSpec();
         if (spec.error) {
           warnDshCompactConfig(spec, step);
@@ -2091,9 +2094,8 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           const prunedBefore = currentContextTokens();
           try { offloadOldContextImages(messages, contextMaxImages(input2), { immediate: true }); } catch {}
           const snapshot = snapshotRunTools();
-          const rollingUrgent = ocPruneOldToolOutputs(messages, { keepRecentTools: Math.max(4, Math.min(6, contextSettings.keepToolResults ?? 6)), stepQuant: 1, minChars: 1200, minTokens: 2000, estimate: estimatedTokens });
-          const pruned = trimContextToolResultsForCompaction(messages, cs.turnUserMessage ? messages.indexOf(cs.turnUserMessage) : messages.length);
-          const totalPrunedCount = rollingUrgent.count + pruned.count;
+          const rollingUrgent = toolPrompt.prune(messages, { keepRecentTools: contextSettings.keepToolResults, stepQuant: 1, minChars: 1200, minTokens: 2000, estimate: estimatedTokens, compactArgs: ocTokenSettings.staleDrop });
+          const totalPrunedCount = rollingUrgent.count;
           if (totalPrunedCount > 0) {
             recordPrune(step, snapshot, totalPrunedCount, { reason: "threshold", before: prunedBefore, threshold: spec.threshold });
           }
@@ -2127,12 +2129,13 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         return fetchImpl(...args);
       };
       const headers = buildAgentRequestHeaders({ input2, codex, anthropic, promptCacheKey });
-      const availableOutputTokens = deepSeek ? contextWindow - estimatedTokens({ messages, tools }) - 1024 : 0;
+      const promptMessages = messages.map(toolPrompt.project);
+      const availableOutputTokens = deepSeek ? contextWindow - estimatedTokens({ messages: promptMessages, tools }) - 1024 : 0;
       if (deepSeek && availableOutputTokens < 1) {
         throw new Error("The DeepSeek request exceeds the configured context window after reserving response space.");
       }
       // After an explicit stop, allow a final explanation but no more tool work.
-      const requestParams = () => ({ input2, messages, promptToolMode, availableTools: advertisedTools, deepSeek, thinking, maxOutputTokens, availableOutputTokens, deepSeekReasoningEffort, genericReasoningEffort, tools, deepSeekThinking, anthropicMaxOutputTokens, anthropicThinkingEnabled, anthropicThinkingBudget, anthropicTools, responsesReasoningEffort, codexServiceTier, codexTools, codex, promptCacheKey,
+      const requestParams = () => ({ input2, messages: promptMessages, promptToolMode, availableTools: advertisedTools, deepSeek, thinking, maxOutputTokens, availableOutputTokens, deepSeekReasoningEffort, genericReasoningEffort, tools, deepSeekThinking, anthropicMaxOutputTokens, anthropicThinkingEnabled, anthropicThinkingBudget, anthropicTools, responsesReasoningEffort, codexServiceTier, codexTools, codex, promptCacheKey,
         ...ocCardStopped() ? { tools: [], anthropicTools: [], codexTools: [], availableTools: [], promptToolMode: false } : {} });
       const chatBody = (includeUsage = false, includeCacheKey = false) => ocWithModelExtras(input2, codex, buildChatRequestBody(requestParams(), includeUsage, includeCacheKey));
       const responsesBody = (includeCacheKey = true) => ocWithModelExtras(input2, codex, buildResponsesRequestBody(requestParams(), includeCacheKey));
@@ -2462,7 +2465,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           protocol: anthropic ? "anthropic-messages" : responses ? codex ? "codex-responses" : "openai-responses" : "chat-completions",
           ...completion.usage ? { usage: completion.usage } : {},
           // dsh-context-align item6: 工具占比只算真正发给模型的工具定义（延迟加载未发出的不算）
-          contextBreakdown: contextBreakdownOf(messages, advertisedTools),
+          contextBreakdown: contextBreakdownOf(promptMessages, ocCardStopped() ? [] : advertisedTools),
           ...tokenRatioSamples || tokenRatio !== 1 ? { tokenRatio } : {},
           llmMs: stepEndedAt - stepStartedAt,
           ...firstDeltaAt !== void 0 ? { ttftMs: firstDeltaAt - stepStartedAt, generationMs: stepEndedAt - firstDeltaAt } : {}
@@ -2470,13 +2473,12 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       });
       overflowRetries = 0;
       ocAutoRetryUsed = 0; // hark-auto-retry-20261206: 这一步成功了，下次出错重新计数
+      cs.measuredContext = void 0;
       if (!isDutyModel && completion.usage && completion.usage.input + completion.usage.cacheRead + completion.usage.cacheWrite > 0) {
-        // dsh-metrics-20261119 (AH): dsh measure(): provider usage is the baseline only if it is >= the local estimate of tools + surface + reply; otherwise the estimate. No ratio learning.
         {
-          const localEstimate = contextMessagesTokens(messages) + toolDefinitionTokens + contextMessageTokens(completion.message);
-          cs.measuredContext = { tokens: completion.usage.total >= localEstimate ? completion.usage.total : localEstimate, length: messages.length };
-          const rawEstimate = contextMessagesTokens(messages) + toolDefinitionTokens;
+          const rawEstimate = contextMessagesTokens(promptMessages) + (ocCardStopped() ? 0 : toolDefinitionTokens);
           const reportedPrompt = completion.usage.input + completion.usage.cacheRead + completion.usage.cacheWrite;
+          cs.measuredContext = { tokens: reportedPrompt, length: promptMessages.length };
           if (rawEstimate >= 2e3 && reportedPrompt > 0) {
             const sample = Math.min(3, Math.max(0.3, reportedPrompt / rawEstimate));
             const previousRatio = tokenRatio;
@@ -2703,7 +2705,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         // meow-borrow-20261125 item5a: a range already in the conversation, intact and unchanged on disk, is not sent again /*meow:dedup*/
         if (toolName === "read_files" && ocTokenSettings.readDedup) {
           try {
-            const ocPlan = ocReadDedupPlan(messages, args, input2.workspaceRoot);
+            const ocPlan = ocReadDedupPlan(promptMessages, args, input2.workspaceRoot);
             if (ocPlan.hits.length && !ocPlan.rest.length) return { call, toolName, args, ocShortCircuit: ocReadDedupNote(ocPlan.hits) };
             if (ocPlan.hits.length) return { call, toolName, args: { ...args, files: ocPlan.rest }, ocDedupNote: ocReadDedupNote(ocPlan.hits) };
           } catch {
@@ -3074,7 +3076,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       }
       // dsh-context-align item6: 工具结果进来后立即上报估算的上下文占用（提供商实测基线 + 之后新增消息的估算），圆环随之上涨
       try {
-        if (!isDutyModel) emitTrace({ type: "context_live", step, data: { promptTokens: currentContextTokens(), contextBreakdown: contextBreakdownOf(messages, advertisedTools) } });
+        if (!isDutyModel) emitTrace({ type: "context_live", step, data: { promptTokens: currentContextTokens(), contextBreakdown: contextBreakdownOf(messages.map(toolPrompt.project), advertisedTools), anchored: Boolean(cs.measuredContext) } });
       } catch {
       }
     }
