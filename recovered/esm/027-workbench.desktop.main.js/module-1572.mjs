@@ -4,7 +4,7 @@ import { redrawRoundTab, releaseRoundTab } from "./allde-round-preview.mjs";
 // Original module marker: src/vs/workbench/browser/parts/editor/multiEditorTabsControl.ts
 import { $, Dimension, DragAndDropObserver, EventHelper, EventType, ModifierKeyEmitter, addDisposableListener, clearNode, findParentWithClass, getWindow, isMouseEvent, scheduleAtNextAnimationFrame } from "./module-0075.mjs";
 import { EditorCommandsContextActionRunner, EditorTabsControl } from "./module-1570.mjs";
-import { CloseEditorTabAction, CloseOtherEditorTabsInGroupAction, UnpinEditorAction } from "./module-1558.mjs";
+import { CloseEditorTabAction, UnpinEditorAction } from "./module-1558.mjs";
 import { DEFAULT_LABELS_CONTAINER, ResourceLabels } from "./module-1323.mjs";
 import { DisposableStore, MutableDisposable, combinedDisposable, dispose, toDisposable } from "./module-0012.mjs";
 import { isLinux, isMacintosh, isWindows } from "./module-0014.mjs";
@@ -63,7 +63,6 @@ var MultiEditorTabsControl = class extends EditorTabsControl {
     this.treeViewsDragAndDropService = treeViewsDragAndDropService;
     this.closeEditorAction = this._register(this.instantiationService.createInstance(CloseEditorTabAction, CloseEditorTabAction.ID, CloseEditorTabAction.LABEL));
     this.unpinEditorAction = this._register(this.instantiationService.createInstance(UnpinEditorAction, UnpinEditorAction.ID, UnpinEditorAction.LABEL));
-    this.closeOtherEditorTabsInGroupAction = this._register(this.instantiationService.createInstance(CloseOtherEditorTabsInGroupAction, CloseOtherEditorTabsInGroupAction.ID, CloseOtherEditorTabsInGroupAction.LABEL));
     this.tabResourceLabels = this._register(this.instantiationService.createInstance(ResourceLabels, DEFAULT_LABELS_CONTAINER));
     this.tabLabels = [];
     this.tabActionBars = [];
@@ -79,7 +78,6 @@ var MultiEditorTabsControl = class extends EditorTabsControl {
     this.updateEditorLabelScheduler = this._register(new RunOnceScheduler(() => this.doUpdateEditorLabels(), 0));
     (async () => this.path = await this.pathService.path)();
     this._register(this.tabResourceLabels.onDidChangeDecorations(() => this.doHandleDecorationsChange()));
-    this._register(modifierKeyEmitter.event(() => this.updateTabActionForHoveredTab()));
   }
   static {
     this.SCROLLBAR_SIZES = {
@@ -105,36 +103,6 @@ var MultiEditorTabsControl = class extends EditorTabsControl {
   }
   static {
     this.MOUSE_WHEEL_DISTANCE_THRESHOLD = 1.5;
-  }
-  updateTabActionForHoveredTab() {
-    if (typeof this.hoveredTabIndex !== "number") {
-      return;
-    }
-    this.redrawTabActionAtIndex(this.hoveredTabIndex);
-  }
-  redrawTabActionAtIndex(tabIndex) {
-    const editor = this.tabsModel.getEditorByIndex(tabIndex);
-    if (editor) {
-      this.doWithTab(tabIndex, editor, (editor2, tabIndex2, tabContainer, tabLabelWidget, tabLabel, tabActionBar) => this.redrawTabAction(editor2, tabIndex2, tabContainer, tabActionBar));
-    }
-  }
-  // Tracks which tab (if any) the mouse is currently over so the Alt-hold "Close
-  // Others" swap (see redrawTabAction()) applies only to that single tab.
-  setHoveredTab(tabIndex) {
-    if (this.hoveredTabIndex === tabIndex) {
-      return;
-    }
-    const previousHoveredTabIndex = this.hoveredTabIndex;
-    this.hoveredTabIndex = tabIndex;
-    if (!modifierKeyEmitter.keyStatus.altKey) {
-      return;
-    }
-    if (typeof previousHoveredTabIndex === "number") {
-      this.redrawTabActionAtIndex(previousHoveredTabIndex);
-    }
-    if (typeof tabIndex === "number") {
-      this.redrawTabActionAtIndex(tabIndex);
-    }
   }
   create(parent) {
     super.create(parent);
@@ -289,9 +257,6 @@ var MultiEditorTabsControl = class extends EditorTabsControl {
       if (e.button === 1) {
         e.preventDefault();
       }
-    }));
-    this._register(addDisposableListener(tabsContainer, EventType.MOUSE_LEAVE, () => {
-      this.setHoveredTab(void 0);
     }));
     if (isLinux) {
       this._register(addDisposableListener(tabsContainer, EventType.MOUSE_UP, (e) => {
@@ -475,9 +440,6 @@ var MultiEditorTabsControl = class extends EditorTabsControl {
     this.handleClosedEditors();
   }
   handleClosedEditors() {
-    if (typeof this.hoveredTabIndex === "number" && this.hoveredTabIndex >= this.tabsModel.count) {
-      this.setHoveredTab(void 0);
-    }
     if (this.tabsModel.count) {
       const tabsContainer = assertReturnsDefined(this.tabsContainer);
       while (this.tabCount > this.tabsModel.count) {
@@ -631,7 +593,7 @@ var MultiEditorTabsControl = class extends EditorTabsControl {
     });
     const tabActionBar = new ActionBar(tabActionsContainer, { ariaLabel: localize(6767, null), actionRunner: tabActionRunner });
     const tabActionListener = tabActionBar.onWillRun((e) => {
-      if (e.action.id === this.closeEditorAction.id || e.action.id === this.closeOtherEditorTabsInGroupAction.id) {
+      if (e.action.id === this.closeEditorAction.id) {
         this.blockRevealActiveTabOnce();
       }
     });
@@ -695,14 +657,6 @@ var MultiEditorTabsControl = class extends EditorTabsControl {
     };
     disposables.add(addDisposableListener(tab, EventType.MOUSE_DOWN, (e) => handleClickOrTouch(e, false)));
     disposables.add(addDisposableListener(tab, EventType2.Tap, (e) => handleClickOrTouch(e, true)));
-    disposables.add(addDisposableListener(tab, EventType.MOUSE_ENTER, () => {
-      this.setHoveredTab(tabIndex);
-    }));
-    disposables.add(addDisposableListener(tab, EventType.MOUSE_LEAVE, () => {
-      if (this.hoveredTabIndex === tabIndex) {
-        this.setHoveredTab(void 0);
-      }
-    }));
     disposables.add(addDisposableListener(tab, EventType2.Change, (e) => {
       tabsScrollbar.setScrollPosition({ scrollLeft: tabsScrollbar.getScrollPosition().scrollLeft - e.translationX });
     }));
@@ -1263,19 +1217,13 @@ var MultiEditorTabsControl = class extends EditorTabsControl {
     const hasUnpinAction = isTabSticky && options3.tabActionUnpinVisibility;
     const hasCloseAction = isCloseable && !hasUnpinAction && options3.tabActionCloseVisibility;
     const hasAction = hasUnpinAction || hasCloseAction;
-    const wantsCloseOthersAction = hasCloseAction && modifierKeyEmitter.keyStatus.altKey && tabIndex === this.hoveredTabIndex;
-    this.closeOtherEditorTabsInGroupAction.enabled = this.groupView.count > 1;
-    let tabAction;
-    if (hasAction) {
-      tabAction = hasUnpinAction ? this.unpinEditorAction : wantsCloseOthersAction ? this.closeOtherEditorTabsInGroupAction : this.closeEditorAction;
-    } else {
-      tabAction = isTabSticky ? this.unpinEditorAction : this.closeEditorAction;
-    }
+    // Keep Close Others in the context menu, never on the tab's close button.
+    const tabAction = isTabSticky && !hasCloseAction ? this.unpinEditorAction : this.closeEditorAction;
     if (!tabActionBar.hasAction(tabAction)) {
       if (!tabActionBar.isEmpty()) {
         tabActionBar.clear();
       }
-      const keybinding = tabAction === this.closeOtherEditorTabsInGroupAction ? isMacintosh ? localize(6766, null) : localize(6765, null) : this.getKeybindingLabel(tabAction);
+      const keybinding = this.getKeybindingLabel(tabAction);
       tabActionBar.push(tabAction, { icon: true, label: false, keybinding });
     }
     tabContainer.classList.toggle(`pinned-action-off`, isTabSticky && !hasUnpinAction);

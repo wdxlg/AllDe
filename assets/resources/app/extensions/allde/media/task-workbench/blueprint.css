@@ -10,12 +10,37 @@
 #rg-body .rg-vp { position:relative; flex:1; min-height:0; width:100%; }
 
 /* Goal editor */
-#bp-home { padding:clamp(20px,12vh,120px) var(--wk-gap-5) var(--wk-gap-5); }
-#bp-create { max-width:680px; margin:0 auto; gap:var(--wk-gap-3); }
-#bp-modes { max-width:100%; height:auto; flex-wrap:wrap; }
-.bp-chat-slot { width:100%; height:clamp(190px,32vh,310px); flex:none; color:var(--wk-muted); }
+#bp-home {
+  position:relative; isolation:isolate; flex:1 1 0; min-height:0; min-width:0;
+  padding:var(--wk-gap-5); overflow:auto; background:var(--wk-bg);
+}
+#bp-home:not([hidden]) { display:flex; flex-direction:column; }
+/* Auto margins collapse in short panes so the top controls remain reachable. */
+#bp-create { flex:none; width:min(100%,680px); margin:auto; gap:var(--wk-gap-3); }
+#bp-create > .wk-row { justify-content:center; }
+#bp-heading-new { font-size:20px; line-height:1.4; letter-spacing:.04em; }
+#bp-modes { max-width:100%; height:auto; flex-wrap:wrap; justify-content:center; }
+.bp-chat-slot { width:100%; flex:none; color:var(--wk-muted); }
+#bp-goal-slot { height:clamp(208px,26vh,244px); }
 #bp-note-slot { height:clamp(176px,27vh,254px); }
 .wk-switch-label .codicon-lock { color:var(--wk-muted); }
+
+/* Home only. Keep the real graph and Chat's measured slot out of the animation. */
+.bp-flow {
+  position:absolute; inset:0; width:100%; height:100%; overflow:hidden; z-index:-1;
+  pointer-events:none; user-select:none; color:var(--wk-info);
+  mask-image:radial-gradient(ellipse max(375px,34%) max(190px,22%) at center, transparent 66%, #000 132%);
+}
+.bp-flow-network { animation:bp-drift 16s ease-in-out infinite alternate; }
+.bp-flow-signals { stroke-dasharray:1.3 31; animation:bp-transmit 5s linear infinite; }
+.bp-flow-halos { animation:bp-glow 3.6s ease-in-out infinite alternate; }
+@keyframes bp-drift { from { transform:translate(-18px,12px); } to { transform:translate(18px,-12px); } }
+@keyframes bp-transmit { to { stroke-dashoffset:-32.3; } }
+@keyframes bp-glow { from { opacity:.07; } to { opacity:.22; } }
+@media (prefers-reduced-motion:reduce) {
+  .bp-flow-network, .bp-flow-signals, .bp-flow-halos { animation:none; }
+  .bp-flow-signals { display:none; }
+}
 
 /* Graph and selection */
 .bp-strip { padding:6px 14px; }

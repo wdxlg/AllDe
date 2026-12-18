@@ -309,6 +309,32 @@ mark{background:color-mix(in srgb,#f5c518 40%,transparent);color:inherit;border-
 </header>
 <main class="wk-content" id="bp-app" role="tabpanel" aria-labelledby="bp-tab">
   <section id="bp-home" class="wk-scroll">
+    <svg class="bp-flow" viewBox="0 0 1200 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+      <defs>
+        <g id="bp-flow-routes">
+          <path pathLength="100" d="M-60 225H110C235 225 205 124 330 124H508C642 124 612 228 746 228H965C1125 228 1060 78 1260 78"/>
+          <path pathLength="100" d="M-60 45H12C124 45 0 225 110 225S150 375 265 375H420C570 375 490 218 657 218"/>
+          <path pathLength="100" d="M508 124C635 124 627 46 760 46H845C994 46 816 228 965 228S946 408 1095 408H1260"/>
+          <path pathLength="100" d="M-60 570H98C240 570 176 710 318 710H492C604 710 552 625 664 625H837C970 625 919 513 1052 513H1260"/>
+          <path pathLength="100" d="M-60 820H131C250 820 199 710 318 710S332 852 466 852H598C720 852 660 758 782 758H989C1115 758 1076 642 1260 642"/>
+          <path pathLength="100" d="M-60 392H15C140 392 -27 570 98 570S167 474 312 474H463C604 474 523 625 664 625S641 758 782 758S798 868 956 868H1260"/>
+        </g>
+        <g id="bp-flow-points">
+          <circle cx="110" cy="225" r="5"/><circle cx="330" cy="124" r="4"/><circle cx="508" cy="124" r="6"/>
+          <circle cx="760" cy="46" r="4"/><circle cx="746" cy="228" r="4"/><circle cx="965" cy="228" r="6"/>
+          <circle cx="265" cy="375" r="4"/><circle cx="1095" cy="408" r="4"/><circle cx="1052" cy="513" r="5"/>
+          <circle cx="98" cy="570" r="6"/><circle cx="318" cy="710" r="6"/><circle cx="492" cy="710" r="4"/>
+          <circle cx="664" cy="625" r="5"/><circle cx="837" cy="625" r="4"/><circle cx="131" cy="820" r="4"/>
+          <circle cx="598" cy="852" r="4"/><circle cx="782" cy="758" r="6"/><circle cx="989" cy="758" r="4"/>
+        </g>
+      </defs>
+      <g class="bp-flow-network" fill="none" stroke="currentColor" stroke-linecap="round">
+        <use href="#bp-flow-routes" stroke-width="1.4" opacity=".26"/>
+        <use href="#bp-flow-routes" class="bp-flow-signals" stroke-width="2.5" opacity=".8"/>
+        <use href="#bp-flow-points" class="bp-flow-halos" stroke-width="11" opacity=".12"/>
+        <use href="#bp-flow-points" stroke-width="1.8" fill="var(--wk-bg)" opacity=".9"/>
+      </g>
+    </svg>
     <form id="bp-create" class="wk-section" aria-labelledby="bp-heading-new" novalidate>
       <div class="wk-row">
         <button type="button" class="wk-icon-btn" id="bp-back" title="返回当前蓝图" aria-label="返回当前蓝图" hidden><span class="codicon codicon-arrow-left" aria-hidden="true"></span></button>
