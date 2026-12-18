@@ -590,7 +590,7 @@ function ocSerializeListTimes(listTimes) {
 }
 
 var Response = class extends AbstractResponse {
-  constructor(value2, ocPartTimestamps, fallbackTimestamp) {
+  constructor(value2, ocPartTimestamps, fallbackTimestamp, trackSteps = false) {
     const mapped = asArray(value2).map((v2, idx) => {
       const part = "kind" in v2 ? v2 : isMarkdownString(v2) ? { content: v2, kind: "markdownContent" } : { kind: "treeData", treeData: v2 };
       const saved = Array.isArray(ocPartTimestamps) ? ocPartTimestamps[idx] : void 0;
@@ -604,6 +604,8 @@ var Response = class extends AbstractResponse {
       return part;
     });
     super(mapped);
+    // 临时面板按快照轮询；在事件发生时记下边界，避免漏掉两次轮询之间完成的步骤。
+    if (trackSteps) this._stepTimes = new WeakMap();
     this._store = new DisposableStore();
     this._onDidChangeValue = this._store.add(new Emitter());
     this._citations = [];
@@ -744,12 +746,14 @@ var Response = class extends AbstractResponse {
       }
       this._contentChanged(quiet);
     } else if (progress.kind === "progressTask") {
+      if (progress.task) this._stepTimes?.set(progress, { start: ocNow });
       const responsePosition = this._responseParts.push(progress) - 1;
       this._contentChanged(quiet);
       const disp = progress.onDidAddProgress(() => {
         this._contentChanged(false);
       });
       progress.task?.().then((content2) => {
+        this._stepTimes?.set(progress, { start: ocNow, end: Date.now() });
         disp.dispose();
         if (typeof content2 === "string") {
           this._responseParts[responsePosition].content = new MarkdownString(content2);
@@ -757,10 +761,24 @@ var Response = class extends AbstractResponse {
         this._contentChanged(false);
       });
     } else if (progress.kind === "toolInvocation") {
+      const clock = this._stepTimes && { start: ocNow };
+      if (clock) this._stepTimes.set(progress, clock);
       registerAutorunSelfDisposable(this._store, (reader) => {
-        progress.state.read(reader);
+        const state = progress.state.read(reader);
+        const done = IChatToolInvocation.isComplete(progress, reader);
+        if (clock) {
+          const now = Date.now(), kinds = IChatToolInvocation.StateKind;
+          if (state.type === kinds.WaitingForConfirmation || state.type === kinds.WaitingForPostApproval || state.type === kinds.WaitingForAuthentication) {
+            clock.pausedAt ??= now;
+          } else if (clock.pausedAt) {
+            // 保留暂停区间，合并并行步骤时才不会扣掉另一个工具的运行时间。
+            (clock.pauses ??= []).push([clock.pausedAt, now]);
+            delete clock.pausedAt;
+          }
+          if (done) clock.end = now;
+        }
         this._contentChanged(false);
-        if (IChatToolInvocation.isComplete(progress, reader)) {
+        if (done) {
           reader.dispose();
         }
       });
@@ -774,6 +792,7 @@ var Response = class extends AbstractResponse {
       if (idx === -1) {
         this._responseParts.push(progress);
       } else {
+        if (this._stepTimes) progress.ocAppearedAt = this._responseParts[idx].ocAppearedAt ?? ocNow;
         this._responseParts[idx] = progress;
       }
       this._contentChanged(quiet);
@@ -800,6 +819,18 @@ var Response = class extends AbstractResponse {
     this._activeReasoning.part.reasoningDurationMs = Math.max(0, Date.now() - this._activeReasoning.startedAt);
     this._activeReasoning = void 0;
   }
+  stepTime(part) {
+    if (!this._stepTimes) return;
+    if (part.kind === "thinking") {
+      const at = Number(part.metadata?.ocStartedAt);
+      const start = at > 0 && at <= part.ocAppearedAt ? at : part.ocAppearedAt;
+      return { start, end: Number.isFinite(part.reasoningDurationMs) ? start + part.reasoningDurationMs : undefined };
+    }
+    if (part.kind === "textEditGroup" || part.kind === "notebookEditGroup") {
+      return { start: part.ocAppearedAt, end: part.done ? this._stepTimes.get(part)?.end ?? part.ocAppearedAt : undefined };
+    }
+    return this._stepTimes.get(part);
+  }
   addCitation(citation) {
     this._citations.push(citation);
     this._contentChanged();
@@ -825,6 +856,7 @@ var Response = class extends AbstractResponse {
       if (candidate.kind === "textEditGroup" && !candidate.done && isEqual2(candidate.uri, uri5)) {
         candidate.edits.push(edits);
         candidate.done = done;
+        if (done) this._stepTimes?.set(candidate, { end: Date.now() });
         return;
       }
     }
@@ -835,6 +867,7 @@ var Response = class extends AbstractResponse {
       if (candidate.kind === "notebookEditGroup" && !candidate.done && isEqual2(candidate.uri, uri5)) {
         candidate.edits.push(edits);
         candidate.done = done;
+        if (done) this._stepTimes?.set(candidate, { end: Date.now() });
         return;
       }
     }
@@ -949,7 +982,7 @@ var ChatResponseModel = class extends Disposable {
     this._shouldBeRemovedOnSend = params.shouldBeRemovedOnSend;
     this._shouldBeBlocked.set(params.shouldBeBlocked ?? false, void 0);
     this._isStale = Array.isArray(params.responseContent) && (params.responseContent.length !== 0 || isMarkdownString(params.responseContent) && params.responseContent.value.length !== 0);
-    this._response = this._register(new Response(params.responseContent, params.ocPartTimestamps, this._timestamp));
+    this._response = this._register(new Response(params.responseContent, params.ocPartTimestamps, this._timestamp, !!params.session?._ocTemporaryState));
     this._codeBlockInfos = params.codeBlockInfos ? [...params.codeBlockInfos] : void 0;
     const signal = observableSignalFromEvent(this, this.onDidChange);
     const _pendingInfo = signal.map((_value, r2) => {
@@ -1376,7 +1409,8 @@ var ChatResponseModel = class extends Disposable {
       responseTimestamp: this._timestamp,
       ocPartTimestamps: this.entireResponse.value.filter((item) => item.kind !== "voiceProgress").map((item) => {
         const listItems = ocSerializeListTimes(item.ocListTimes);
-        return { at: item.ocAppearedAt, ...(Array.isArray(item.ocBlockTimes) ? { blocks: item.ocBlockTimes.slice(0, 200) } : {}), ...(listItems ? { listItems } : {}) };
+        const step = this._session?._ocTemporaryState && this._response.stepTime(item);
+        return { at: item.ocAppearedAt, ...(step ? { step } : {}), ...(Array.isArray(item.ocBlockTimes) ? { blocks: item.ocBlockTimes.slice(0, 200) } : {}), ...(listItems ? { listItems } : {}) };
       }),
       timeSpentWaiting: (pendingConfirmation ? Date.now() - pendingConfirmation.startedWaitingAt : 0) + this._timeSpentWaitingAccumulator,
       promptTokens: this.usage?.promptTokens,

@@ -386,6 +386,7 @@ function ocWrNormalizeChat(record, ownWorkspaceId) {
       if (!p || typeof p !== "object") continue;
       const kind = p.kind;
       const tsMeta = kind === "voiceProgress" ? void 0 : tsList[tsIdx++];
+      const step = tsMeta?.step;
       const pAt = typeof tsMeta?.at === "number" && tsMeta.at > 0 ? tsMeta.at : (typeof p.ocAppearedAt === "number" && p.ocAppearedAt > 0 ? p.ocAppearedAt : 0);
       const pBlocks = Array.isArray(tsMeta?.blocks) && tsMeta.blocks.length ? tsMeta.blocks : (Array.isArray(p.ocBlockTimes) && p.ocBlockTimes.length ? p.ocBlockTimes : null);
       const pLists = tsMeta?.listItems && typeof tsMeta.listItems === "object" ? tsMeta.listItems : (p.ocListTimes && typeof p.ocListTimes === "object" ? p.ocListTimes : null);
@@ -415,6 +416,7 @@ function ocWrNormalizeChat(record, ownWorkspaceId) {
           parts.push({
             type: "thinking",
             text: ocWrClip(t, 2e4),
+            ...(step ? { step } : {}),
             ...(pAt > 0 ? { appearedAt: pAt } : {}),
             ...(pBlocks ? { blockTimes: pBlocks } : {}),
             ...(pLists ? { listTimes: pLists } : {})
@@ -432,9 +434,11 @@ function ocWrNormalizeChat(record, ownWorkspaceId) {
           input = typeof sd.input === "string" ? sd.input : sd.input !== void 0 ? JSON.stringify(sd.input) : "";
           output2 = typeof sd.output === "string" ? sd.output : sd.output !== void 0 ? JSON.stringify(sd.output) : "";
         }
-        const done = p.isComplete === true;
+        // 工具序列化默认写入 isComplete: true，临时面板要以实际结束事件为准。
+        const done = step ? Number.isFinite(step.end) || Number.isFinite(r.modelState?.completedAt) : p.isComplete === true;
         parts.push({
           type: "tool",
+          ...(step ? { step } : {}),
           tool: String(p.toolId || ""),
           title: ocWrClip(ocWrTextOf(done ? p.pastTenseMessage || p.invocationMessage : p.invocationMessage) || String(p.toolId || "工具"), 400),
           done,
@@ -446,7 +450,7 @@ function ocWrNormalizeChat(record, ownWorkspaceId) {
       } else if (kind === "progressMessage" || kind === "progressTask" || kind === "warning") {
         flush();
         const t = ocWrTextOf(p.content);
-        if (t.trim()) parts.push({ type: kind === "warning" ? "warning" : "progress", text: ocWrClip(t, 2e3), ...(pAt > 0 ? { appearedAt: pAt } : {}) });
+        if (t.trim()) parts.push({ type: kind === "warning" ? "warning" : "progress", text: ocWrClip(t, 2e3), ...(step ? { step } : {}), ...(pAt > 0 ? { appearedAt: pAt } : {}) });
       } else if (kind === "confirmation" || kind === "elicitation") {
         flush();
         parts.push({ type: "confirm", text: ocWrClip([ocWrTextOf(p.title), ocWrTextOf(p.message)].filter(Boolean).join("\n"), 2e3), ...(pAt > 0 ? { appearedAt: pAt } : {}) });
@@ -468,7 +472,7 @@ function ocWrNormalizeChat(record, ownWorkspaceId) {
             if (nonEmptyRange) removed += span > 0 ? span + (txt.length ? 0 : 1) : 1;
           }
         }
-        if (uriPath) parts.push({ type: "edit", text: decodeURIComponent(uriPath).replace(/^\/([a-zA-Z]:)/, "$1"), ...(added ? { added } : {}), ...(removed ? { removed } : {}) });
+        if (uriPath) parts.push({ type: "edit", text: decodeURIComponent(uriPath).replace(/^\/([a-zA-Z]:)/, "$1"), ...(step ? { step } : {}), ...(added ? { added } : {}), ...(removed ? { removed } : {}) });
       }
     }
     flush();

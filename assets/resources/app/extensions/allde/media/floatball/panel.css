@@ -513,6 +513,8 @@ svg {
 .tool .ok { color: var(--ok); }
 .tool .bad { color: var(--err); }
 .tool .tt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step-time { flex: none; white-space: nowrap; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--muted); }
+.prog .step-time { margin-inline-start: 5px; }
 .prog { color: var(--muted); font-size: 12px; margin: 2px 0 5px; }
 .spin { animation: spin 1.05s linear infinite; transform-origin: 50% 50%; }
 @keyframes spin { to { transform: rotate(360deg); } }

@@ -163,13 +163,40 @@
   // ---------- 渲染对话 ----------
   const fmtTime = (t) => { if (!t) return ""; const d = new Date(t), n = new Date(); const z = (x) => String(x).padStart(2, "0"); return d.toDateString() === n.toDateString() ? `${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}` : `${d.getMonth() + 1}/${d.getDate()} ${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`; };
   const modelName = (id) => { const m = (S.st?.models || []).find((x) => x.identifier === id || x.id === id || `${x.vendor}/${x.id}` === id); return m ? m.name : (id ? String(id).split("/").pop() : ""); };
-  function partHtml(p) {
+  const stepSeconds = (ms) => `${Math.max(0, Math.floor(ms / 1000))}秒`;
+  function stepLabel(ms, live, now) {
+    const since = live ? ` data-since="${now - ms}"` : "";
+    return `<span class="step-time"${since}>${stepSeconds(ms)}</span>`;
+  }
+  // 普通进度消息没有完成事件，以下一段内容的出现时间为界；并行工具各自计时。
+  function stepDuration(p, next, turn, now, ranges) {
+    const clock = p.step;
+    const start = clock?.start ?? p.appearedAt;
+    if (!Number.isFinite(start) || start <= 0) return;
+    const boundary = !clock || p.type === "thinking" ? next?.appearedAt ?? next?.step?.start : undefined;
+    const stop = clock?.end ?? clock?.pausedAt ?? boundary ?? turn.completedAt;
+    const live = stop == null && (turn.state === "pending" || (turn.state === "input" && p.type === "tool" && !!clock));
+    if (!live && !Number.isFinite(stop)) return;
+    const end = Math.min(stop ?? now, turn.completedAt ?? now);
+    let cursor = start, ms = 0;
+    for (const [pause, resume] of clock?.pauses || []) {
+      const until = Math.min(end, pause);
+      if (until > cursor) {
+        ranges.push({ start: cursor, end: until });
+        ms += until - cursor;
+      }
+      cursor = Math.max(cursor, resume);
+    }
+    ranges.push({ start: Math.min(cursor, end), end, live });
+    return stepLabel(ms + Math.max(0, end - cursor), live, now);
+  }
+  function partHtml(p, time) {
     if (p.type === "md") return md(p.text);
-    if (p.type === "thinking") return `<details class="think"><summary>${VI.chevR}${VI.think}<span>思考过程</span></summary><div class="tx">${esc(p.text)}</div></details>`;
-    if (p.type === "tool") return `<div class="tool" title="${esc(p.tool)}">${p.failed ? VI.error : p.done ? VI.check : VI.spin}<span class="tt">${esc(p.title)}</span></div>`;
-    if (p.type === "edit") return `<div class="tool">${VI.edit}<span class="tt">已修改 ${esc(p.text)}</span></div>`;
+    if (p.type === "thinking") return `<details class="think"><summary>${VI.chevR}${VI.think}<span>思考过程</span>${time}</summary><div class="tx">${esc(p.text)}</div></details>`;
+    if (p.type === "tool") return `<div class="tool" title="${esc(p.tool)}">${p.failed ? VI.error : p.done ? VI.check : VI.spin}<span class="tt">${esc(p.title)}</span>${time}</div>`;
+    if (p.type === "edit") return `<div class="tool">${VI.edit}<span class="tt">已修改 ${esc(p.text)}</span>${time}</div>`;
     if (p.type === "warning") return `<div class="note warn">${VI.warn}<div>${esc(p.text)}</div></div>`;
-    if (p.type === "progress" || p.type === "confirm") return `<div class="prog">${esc(p.text)}</div>`;
+    if (p.type === "progress" || p.type === "confirm") return `<div class="prog">${esc(p.text)}${time}</div>`;
     return "";
   }
   // fix37：节点签名（FNV-1a + 长度），用来判断一轮 / 一块内容有没有变
@@ -202,25 +229,32 @@
     const parts = t.parts || [];
     const lastMd = parts.map((p) => p.type).lastIndexOf("md");
     const isStep = (p) => p.type === "thinking" || p.type === "tool" || p.type === "progress" || p.type === "edit";
-    let stepsBox = null;
-    const target = (p, i) => {
-      if (!isStep(p)) { stepsBox = null; return body; }
-      if (!stepsBox) {
-        const done = t.state !== "pending" || i < lastMd;
-        const det = el("details", "steps");
-        if (!done) det.open = true;
-        det.appendChild(el("summary", "", `${VI.chevR}<span class="st"></span>`));
-        stepsBox = el("div", "in"); det.appendChild(stepsBox); body.appendChild(det);
-        stepsBox._sum = det.querySelector(".st"); stepsBox._n = 0; stepsBox._done = done;
+    const now = Date.now();
+    for (let i = 0; i < parts.length;) {
+      if (!isStep(parts[i])) {
+        body.insertAdjacentHTML("beforeend", partHtml(parts[i++], ""));
+        continue;
       }
-      stepsBox._n++;
-      stepsBox._sum.textContent = (stepsBox._done ? "已完成 " : "进行中 · ") + stepsBox._n + " 个步骤";
-      return stepsBox;
-    };
-    for (let i = 0; i < parts.length; i++) {
-      const p = parts[i];
-      const box = target(p, i);
-      box.insertAdjacentHTML("beforeend", partHtml(p));
+      const first = i, ranges = [], box = el("div", "in");
+      while (i < parts.length && isStep(parts[i])) {
+        const time = stepDuration(parts[i], parts[i + 1], t, now, ranges);
+        box.insertAdjacentHTML("beforeend", partHtml(parts[i], time || ""));
+        i++;
+      }
+      // 折叠时显示这组步骤的总用时，重叠区间只算一次。
+      let total = 0, until = 0;
+      for (const r of ranges.sort((a, b) => a.start - b.start)) {
+        total += Math.max(0, r.end - Math.max(until, r.start));
+        until = Math.max(until, r.end);
+      }
+      const live = ranges.some((r) => r.live);
+      const time = ranges.length ? stepLabel(total, live, now) : "";
+      const det = el("details", "steps");
+      const waiting = t.state === "input" && parts.slice(first, i).some((p) => p.step?.pausedAt);
+      det.open = live || waiting || (t.state === "pending" && first > lastMd);
+      const label = (waiting ? "等待确认 · " : live ? "进行中 · " : "已完成 ") + (i - first) + " 个步骤";
+      det.append(el("summary", "", `${VI.chevR}<span class="st">${label}</span>${time}`), box);
+      body.appendChild(det);
     }
     if (t.state === "pending") body.insertAdjacentHTML("beforeend", `<div class="gen">${VI.spin}<span>正在生成…</span></div>`);
     if (t.state === "failed") body.insertAdjacentHTML("beforeend", `<div class="note err">${VI.error}<div>${esc(t.error || "这一轮回复失败了。")}</div></div>`);
@@ -262,7 +296,15 @@
     $("ttl").textContent = "临时对话";
     $("ttl").title = $("ttl").textContent;
     const sig = JSON.stringify([turns, S.approvals.map((a) => a.id), S.st && S.st.models && S.st.models.length]);
-    if (!force && sig === S.sig) return;
+    if (!force && sig === S.sig) {
+      // 流式内容不变时复用面板轮询，只刷新数字，不重建对话或另开计时器。
+      const now = Date.now();
+      for (const node of turnsEl.querySelectorAll(".step-time[data-since]")) {
+        const text = stepSeconds(now - Number(node.dataset.since));
+        if (node.textContent !== text) node.textContent = text;
+      }
+      return;
+    }
     S.sig = sig;
     const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
     // fix37：生成中每次轮询（约 0.7 秒）都整块 innerHTML="" 重建会让所有气泡重播 .turn 的入场动画（闪）、
