@@ -199,7 +199,7 @@ var ChatService = class extends Disposable {
             } else {
               await this._chatSessionStore.deleteSession(localSessionId);
             }
-          } else if (this._saveModelsEnabled && !model._ocRemoteStreaming && !(model._ocSyncedFromExternal && !model._ocLocallyTouched)) {
+          } else if (this._saveModelsEnabled && this.shouldWriteLocalModel(model)) {
             logChangesToStateModel(model.inputModel, `disposing session ${model.sessionResource} (${localSessionId}) with title, storing to storage`, void 0, void 0, this.logService);
             await this._chatSessionStore.storeSessions([model]);
           }
@@ -417,9 +417,8 @@ var ChatService = class extends Disposable {
       clearTimeout(this._ocStreamSaveTimer);
       this._ocStreamSaveTimer = null;
     }
-    const localBatch = forceAll
-      ? Array.from(this._sessionModels.values()).filter((s) => this.shouldStoreSession(s) && (s.getRequests().length > 0 || s.customTitle))
-      : Array.from(this._ocDirtyLocal).filter((s) => !s.isDeleted && this.shouldStoreSession(s) && (s.getRequests().length > 0 || s.customTitle));
+    const localBatch = Array.from(forceAll ? this._sessionModels.values() : this._ocDirtyLocal)
+      .filter((s) => this.shouldWriteLocalModel(s) && (s.getRequests().length > 0 || s.customTitle));
     const extBatch = forceAll
       ? Array.from(this._sessionModels.values()).filter((s) => this.shouldStoreExternalSession(s) && s.getRequests().length > 0)
       : Array.from(this._ocDirtyExternal).filter((s) => !s.isDeleted && this.shouldStoreExternalSession(s) && s.getRequests().length > 0);
@@ -463,14 +462,15 @@ var ChatService = class extends Disposable {
           } else {
             void this._chatSessionStore.readSession(updId).then((diskRes) => {
               const raw = diskRes?.value || diskRes;
-              if (raw && !openModel._ocLocalGenerating) {
+              if (raw && this._sessionModels.get(res) === openModel && !openModel._ocLocalGenerating && !this._chatSessionStore.ocGetLatestExternalSnapshot?.(updId)) {
                 openModel.ocApplyExternalSnapshot?.(typeof raw.toJSON === "function" ? raw.toJSON() : raw, false);
               }
             }).catch(() => {});
           }
         }
       }
-      this._onDidChangeSharedHistory.fire();
+      // Streaming frames still update open transcripts, without rebuilding the history list.
+      if (evt?.indexChanged !== false || deletedIds.length || evt?.hiddenIds?.length) this._onDidChangeSharedHistory.fire();
     } catch {}
   }
   saveState() {
@@ -479,11 +479,17 @@ var ChatService = class extends Disposable {
     }
     if (this._ocDirtyLocal) this._ocDirtyLocal.clear();
     if (this._ocDirtyExternal) this._ocDirtyExternal.clear();
-    const liveLocalChats = Array.from(this._sessionModels.values()).filter((session) => this.shouldStoreSession(session) && !session._ocRemoteStreaming && !(session._ocSyncedFromExternal && !session._ocLocallyTouched) && (!session._ocRestoredFromDisk || session._ocLocallyTouched));
+    const liveLocalChats = Array.from(this._sessionModels.values()).filter((session) => this.shouldWriteLocalModel(session));
     const liveNonLocalChats = Array.from(this._sessionModels.values()).filter((session) => this.shouldStoreExternalSession(session));
     this._chatSessionStore.updateAndFlushIndexSync(liveLocalChats, liveNonLocalChats);
     this._chatSessionStore.storeSessions(liveLocalChats);
     this._chatSessionStore.storeSessionsMetadataOnly(liveNonLocalChats);
+  }
+  shouldWriteLocalModel(model) {
+    if (!this.shouldStoreSession(model) || model._ocRemoteStreaming) return false;
+    if (model._ocLocallyTouched) return true;
+    if (model._ocSyncedFromExternal) return false;
+    return !model._ocRestoredFromDisk || model.inputModel.state.get() !== model._ocInitialInputState;
   }
   /**
    * Only persist local sessions from chat that are not imported.

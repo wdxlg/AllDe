@@ -52,7 +52,7 @@ function activeThisLaunch(session, chatModel) {
   ].some((t) => typeof t === "number" && t >= LAUNCH_TIME);
 }
 
-// tracker: Map key -> { baseline: status at first sight, live: counted from now until restart }
+// tracker: Map key -> { live: genuine activity observed since launch }
 // Shared by the taskbar circle and the conversation list tint so both always agree.
 var SHARED_TRACKER = new Map();
 
@@ -76,14 +76,7 @@ function sessionActivityStamp(session, chatModel) {
   const reqs = safeCall(() => chatModel?.getRequests?.(), void 0);
   const liveReqCount = Array.isArray(reqs) ? reqs.length : void 0;
   const lastReqId = Array.isArray(reqs) && reqs.length ? String(reqs[reqs.length - 1]?.id ?? "") : "";
-  // hark-seenfix-20261214: 有 ChatModel 时用最后一条请求/回复自身的时间。chatModel.timing.lastRequestEnded
-  // 含 _updatedAt（改标题、切模型、保存都会刷新），会把已看过的对话误判为有新活动。
-  if (Array.isArray(reqs) && reqs.length) {
-    const last = reqs[reqs.length - 1];
-    const reqStart = Number(last?.timestamp ?? 0) || 0;
-    const respEnd = Number(last?.response?.completedAt ?? last?.response?.timestamp ?? 0) || 0;
-    return { startedAt: reqStart || startedAt, endedAt: respEnd || (reqStart ? 0 : endedAt), createdAt, liveReqCount, lastReqId };
-  }
+  // Use the same message-only timestamps as the index, even during restoration.
   return { startedAt, endedAt, createdAt, liveReqCount, lastReqId };
 }
 
@@ -243,10 +236,11 @@ function sessionStateColor(session, tracker = SHARED_TRACKER) {
   if (tracker) {
     let entry = tracker.get(key);
     if (!entry) {
-      entry = { baseline: status, live: needsInput || inProgress };
+      entry = { live: needsInput || inProgress };
       tracker.set(key, entry);
     }
-    if (!entry.live && (needsInput || inProgress || status !== entry.baseline || activeThisLaunch(session, chatModel))) entry.live = true;
+    // Restoring an old terminal status is not a new completion.
+    if (!entry.live && (needsInput || inProgress || activeThisLaunch(session, chatModel))) entry.live = true;
     if (!entry.live) return void 0;
   }
   if (needsInput) {

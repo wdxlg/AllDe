@@ -1,6 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/common/model/chatModel.ts
+import { sessionTiming } from "./allde-session-activity.mjs";
 import { IChatRequestVariableEntry, isImplicitVariableEntry, isStringImplicitContextValue, isStringVariableEntry } from "./module-0979.mjs";
 import { URI } from "./module-0032.mjs";
 import { observableValue } from "./module-0048.mjs";
@@ -1165,6 +1166,8 @@ var ChatResponseModel = class extends Disposable {
     this._progressMessages = otherResp._progressMessages;
     this._followups = otherResp._followups;
     this._vote = otherResp._vote;
+    this._timestamp = otherResp.timestamp;
+    this._completionTimestamp = isRemoteStreaming ? void 0 : otherResp.completionTimestamp;
     if (isRemoteStreaming) {
       this._modelState.set({ value: 0 /* Pending */ }, void 0);
     } else {
@@ -1364,7 +1367,7 @@ var ChatResponseModel = class extends Disposable {
       result: this.result,
       responseMarkdownInfo: this.codeBlockInfos?.map((info) => ({ suggestionId: info.suggestionId })),
       followups: this.followups,
-      modelState: modelState.value === 0 /* Pending */ || modelState.value === 4 /* NeedsInput */ ? { value: 2 /* Cancelled */, completedAt: Date.now() } : modelState,
+      modelState: modelState.value === 0 /* Pending */ || modelState.value === 4 /* NeedsInput */ ? { value: 2 /* Cancelled */ } : { ...modelState, completedAt: this._completionTimestamp },
       vote: this.vote,
       slashCommand: this.slashCommand,
       usedContext: this.usedContext,
@@ -1435,7 +1438,7 @@ function normalizeOldFields(raw) {
     raw.sessionId = generateUuid();
   }
   if (!raw.creationDate) {
-    raw.creationDate = getLastYearDate();
+    raw.creationDate = raw.requests?.[0]?.timestamp || raw.lastMessageDate || getLastYearDate();
   }
   if (raw.initialLocation === "editing-session") {
     raw.initialLocation = "panel" /* Chat */;
@@ -1573,14 +1576,15 @@ var ChatModel = class extends Disposable {
     this._ocSyncedFromExternal = false;
     this._ocSuppressSyncPublish = false;
     this._ocLastAppliedExternalFp = "";
-    this._timestamp = isValidFullData && initialData.creationDate || Date.now();
+    this._timestamp = isValidFullData && (initialData.creationDate || initialData.requests?.[0]?.timestamp) || Date.now();
     this._requests = initialData ? this._deserialize(initialData) : [];
     this._customTitle = isValidFullData ? initialData.customTitle : void 0;
-    const initLastReq = this._requests.at(-1);
-    const initLastEnd = initLastReq?.response?.completedAt ?? initLastReq?.response?.timestamp ?? initLastReq?.timestamp ?? 0;
-    this._updatedAt = Math.max(isValidFullData && typeof initialData.updatedAt === "number" ? initialData.updatedAt : 0, isValidFullData && typeof initialData.lastMessageDate === "number" ? initialData.lastMessageDate : 0, initLastEnd, this._timestamp);
+    this.ocModelLabel = initialData?.ocModelLabel;
     const serializedInputState = initialModelProps.inputState || (isValidFullData && initialData.inputState ? initialData.inputState : void 0);
     this.inputModel = new InputModel(serializedInputState && reviveSerializableInputState(serializedInputState), this.logService, this._sessionId);
+    // InputModel replaces this value on edits. Opening a hover preview alone
+    // should not rewrite the transcript, but changing/clearing a draft must save.
+    this._ocInitialInputState = this.inputModel.state.get();
     this.dataSerializer = dataRef?.serializer;
     this._initialResponderUsername = initialData?.responderUsername;
     this._repoData = isValidFullData && initialData.repoData ? initialData.repoData : void 0;
@@ -1781,21 +1785,11 @@ var ChatModel = class extends Disposable {
   get timing() {
     const lastRequest2 = this._requests.at(-1);
     const lastResponse = lastRequest2?.response;
-    const lastRequestStarted = lastRequest2?.timestamp;
-    const rawEnded = lastResponse?.completedAt ?? lastResponse?.timestamp;
-    const updated = Math.max(this._updatedAt || 0, rawEnded || 0, lastRequestStarted || 0, this._timestamp || 0);
-    const lastRequestEnded = Math.max(rawEnded || 0, this._updatedAt || 0) || void 0;
-    return {
-      created: this._timestamp,
-      lastRequestStarted,
-      lastRequestEnded,
-      updated
-    };
+    return sessionTiming(this._timestamp, lastRequest2?.timestamp, lastResponse?.timestamp,
+      lastResponse?.completionTimestamp, !lastResponse?.isComplete);
   }
   get lastMessageDate() {
-    const lastReq = this._requests.at(-1);
-    const rawEnded = lastReq?.response?.completedAt ?? lastReq?.response?.timestamp;
-    return Math.max(this._updatedAt || 0, rawEnded || 0, lastReq?.timestamp || 0, this._timestamp || 0);
+    return this.timing.updated;
   }
   get _defaultAgent() {
     return this.chatAgentService.getDefaultAgent("panel" /* Chat */, "ask" /* Ask */);
@@ -1879,6 +1873,12 @@ var ChatModel = class extends Disposable {
       return false;
     }
     const lastRawReq = normalized.requests[normalized.requests.length - 1];
+    // A delayed read can finish after a new local turn, even if the file was
+    // rewritten more recently. Do not replace that turn with an older snapshot.
+    const current = this.lastRequest;
+    if (current?.requestTimestamp && lastRawReq?.timestamp && lastRawReq.timestamp < current.requestTimestamp) return false;
+    if (!isRemoteStreaming && current?.id && current.id === lastRawReq?.requestId &&
+        current.response?.completionTimestamp > (lastRawReq.modelState?.completedAt || lastRawReq.responseTimestamp || 0)) return false;
     let lastRawRespSig = "";
     try {
       lastRawRespSig = lastRawReq ? JSON.stringify(lastRawReq.response ?? null) : "";
@@ -1886,6 +1886,9 @@ var ChatModel = class extends Disposable {
     const fp = [
       normalized.requests.length,
       lastRawReq?.requestId || "",
+      lastRawReq?.modelState?.value,
+      !isRemoteStreaming && lastRawReq?.modelState?.completedAt,
+      normalized.ocModelLabel,
       lastRawRespSig.length,
       lastRawRespSig.slice(-96),
       normalized.customTitle || "",
@@ -1899,7 +1902,7 @@ var ChatModel = class extends Disposable {
       this._ocSyncedFromExternal = true;
       this._ocLocallyTouched = false;
       this._ocRemoteStreaming = Boolean(isRemoteStreaming);
-      this._updatedAt = Date.now();
+      this.ocModelLabel = normalized.ocModelLabel;
       if (typeof normalized.customTitle === "string" && normalized.customTitle && normalized.customTitle !== this._customTitle) {
         this._customTitle = normalized.customTitle;
         this._onDidChange.fire({ kind: "setCustomTitle", title: normalized.customTitle });
@@ -1949,7 +1952,7 @@ var ChatModel = class extends Disposable {
       if (!isRemoteStreaming) {
         const tailReq = this._requests[this._requests.length - 1];
         if (tailReq?.response && !tailReq.response.isComplete) {
-          tailReq.response._modelState.set({ value: 1 /* Complete */, completedAt: Date.now() }, void 0);
+          tailReq.response._modelState.set({ value: 1 /* Complete */, completedAt: tailReq.response.completionTimestamp ?? tailReq.timestamp }, void 0);
           tailReq.response._onDidChange.fire(defaultChatResponseModelChangeReason);
         }
       }
@@ -2006,9 +2009,10 @@ var ChatModel = class extends Disposable {
         // eslint-disable-next-line local/code-no-dangerous-type-assertions
         { errorDetails: raw.responseErrorDetails }
       ) : raw.result;
-      let modelState = raw.modelState || { value: raw.isCanceled ? 2 /* Cancelled */ : 1 /* Complete */, completedAt: Date.now() };
+      const fallbackTime = raw.responseTimestamp || request2.timestamp;
+      let modelState = raw.modelState || { value: raw.isCanceled ? 2 /* Cancelled */ : 1 /* Complete */, completedAt: fallbackTime };
       if (modelState.value === 0 /* Pending */ || modelState.value === 4 /* NeedsInput */) {
-        modelState = { value: 2 /* Cancelled */, completedAt: Date.now() };
+        modelState = { value: 2 /* Cancelled */, completedAt: fallbackTime };
       }
       if (raw.response) {
         for (const part of raw.response) {
@@ -2026,7 +2030,7 @@ var ChatModel = class extends Disposable {
         modelState,
         completionTimestamp: raw.modelState && "completedAt" in raw.modelState && Number.isFinite(raw.modelState.completedAt) && raw.modelState.completedAt > 0 ? raw.modelState.completedAt : null,
         vote: raw.vote,
-        timestamp: typeof raw.responseTimestamp === "number" && raw.responseTimestamp > 0 ? raw.responseTimestamp : requestTimestamp,
+        timestamp: typeof raw.responseTimestamp === "number" && raw.responseTimestamp > 0 ? raw.responseTimestamp : request2.timestamp,
         result,
         followups: raw.followups,
         restoredId: raw.responseId,
@@ -2187,12 +2191,7 @@ var ChatModel = class extends Disposable {
       codeBlockInfos: void 0
     });
     this._requests.push(request2);
-    this._updatedAt = Math.max(this._updatedAt || 0, request2.timestamp || Date.now());
-    if (request2.response) {
-      this._register(request2.response.onDidChange(() => {
-        this._updatedAt = Date.now();
-      }));
-    }
+    this.ocModelLabel = void 0;
     markChat(this.sessionResource, ChatPerfMark.RequestUiUpdated);
     this._onDidChange.fire({ kind: "addRequest", request: request2 });
     return request2;
@@ -2203,19 +2202,11 @@ var ChatModel = class extends Disposable {
   }
   updateRequest(request2, variableData) {
     request2.variableData = variableData;
-    this._updatedAt = Date.now();
     this._onDidChange.fire({ kind: "changedRequest", request: request2 });
   }
   notifyRequestReopened(request2) {
     if (!request2) {
       return;
-    }
-    this._updatedAt = Date.now();
-    if (request2.response && !request2._ocReopenListenerAttached) {
-      request2._ocReopenListenerAttached = true;
-      this._register(request2.response.onDidChange(() => {
-        this._updatedAt = Date.now();
-      }));
     }
     this._onDidChange.fire({ kind: "changedRequest", request: request2 });
   }

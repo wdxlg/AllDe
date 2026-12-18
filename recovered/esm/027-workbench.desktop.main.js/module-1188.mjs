@@ -41,14 +41,19 @@ async function awaitStatsForSession(model) {
     return void 0;
   }
   await Promise.all(model.editingSession.entries.get().map((entry) => entry.getDiffInfo?.()));
-  if (!model.editingSession) {
-    return void 0;
-  }
-  const diffs = model.editingSession.entries.get();
+  return currentSessionStats(model);
+}
+
+// List rows only need the already available counters. Do not start a diff or
+// wait for the editing session on every streamed token.
+function currentSessionStats(model, reader) {
+  const read = observable => reader ? observable?.read(reader) : observable?.get();
+  const diffs = read(model.editingSession?.entries);
+  if (!diffs?.length) return void 0;
   const reduceResult = diffs.reduce((acc, diff4) => {
     acc.fileUris.add(diff4.originalURI);
-    acc.added += diff4.linesAdded?.get() ?? 0;
-    acc.removed += diff4.linesRemoved?.get() ?? 0;
+    acc.added += read(diff4.linesAdded) ?? 0;
+    acc.removed += read(diff4.linesRemoved) ?? 0;
     return acc;
   }, { fileUris: new ResourceSet(), added: 0, removed: 0 });
   if (reduceResult.fileUris.size > 0 && (reduceResult.added > 0 || reduceResult.removed > 0)) {
@@ -60,4 +65,4 @@ async function awaitStatsForSession(model) {
   }
   return void 0;
 }
-export { checkModeOption, migrateLegacyTerminalToolSpecificData, awaitStatsForSession };
+export { checkModeOption, migrateLegacyTerminalToolSpecificData, awaitStatsForSession, currentSessionStats };

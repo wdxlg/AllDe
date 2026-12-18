@@ -1,6 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/common/chatService/allDeSharedChat.ts
+import { sessionModelLabel } from "./allde-session-activity.mjs";
 import { Disposable, DisposableStore } from "./module-0012.mjs";
 import { RunOnceScheduler } from "./module-0036.mjs";
 import { autorun } from "./module-0052.mjs";
@@ -89,6 +90,7 @@ var AllDeSharedChat = class extends Disposable {
   }
   frame(item, generation = item.generation) {
     const data = JSON.parse(stringifyEntryWithFallback(item.model));
+    data.ocModelLabel = sessionModelLabel(item.model.inputModel.state.get()?.selectedModel, item.model.lastRequest, item.model.ocModelLabel);
     delete data.inputState;
     delete data.pendingRequests;
     return { sessionId: LocalChatSessionUri.parseLocalSessionId(item.model.sessionResource), sessionResource: item.model.sessionResource.toString(), serialized: JSON.stringify(data), sequence: ++item.sequence, generation };
@@ -176,6 +178,7 @@ var AllDeSharedChat = class extends Disposable {
       /* hark-empty-hub-20261206: 没发过消息的空对话不发布到共享记录，否则其它窗口会把它当成「新对话」列出来 */
       if (!(Array.isArray(stored.value?.requests) && stored.value.requests.length > 0)) continue;
       const data = { ...stored.value, inputState: void 0, pendingRequests: void 0 };
+      data.ocModelLabel = sessionModelLabel(stored.value.inputState?.selectedModel, data.requests.at(-1), index[id2]?.ocModelLabel);
       await this.commands.executeCommand("allde.workspaceHub.publishChat", { sessionId: id2, sessionResource: resource, serialized: JSON.stringify(data), sequence: 0 }, true);
     }
   }

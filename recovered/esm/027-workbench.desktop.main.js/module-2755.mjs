@@ -1,6 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/agentSessions/agentSessionsViewer.ts
+import { displayModelLabel } from "./allde-session-activity.mjs";
 import { Disposable, DisposableStore, MutableDisposable } from "./module-0012.mjs";
 import { clearNode, h, isHTMLElement } from "./module-0075.mjs";
 import { asCssVariable } from "./module-0226.mjs";
@@ -128,12 +129,12 @@ function getAgentSessionStatusIcon(session) {
   if (session.isArchived()) {
     return { ...Codicon.passFilled, color: themeColorFromId("agentSessionReadIndicator.foreground") };
   }
-  // AllDe sessions-click-1717: 已完成 = 绿色（未读仍用实心大圆点区分）
+  // Only an unread completion should draw attention.
   const ocDone = session.status === 1 /* Completed */;
   if (!session.isRead()) {
     return { ...Codicon.circleFilled, color: themeColorFromId(ocDone ? "charts.green" : "textLink.foreground") };
   }
-  return { ...Codicon.circleSmallFilled, color: themeColorFromId(ocDone ? "charts.green" : "agentSessionReadIndicator.foreground") };
+  return { ...Codicon.circleSmallFilled, color: themeColorFromId("agentSessionReadIndicator.foreground") };
 }
 
 var AgentSessionRenderer = class extends Disposable {
@@ -282,7 +283,7 @@ var AgentSessionRenderer = class extends Disposable {
       template2.detailsIcon.className = "agent-session-details-icon";
     }
     const meta = session.element.metadata || {};
-    const modelLabel = [meta.ocModelLabel, meta.modelName, meta.modelId].find(s => typeof s === "string" && s.trim());
+    const modelLabel = displayModelLabel(meta.ocModelLabel, meta.modelName, meta.modelId);
     const chip = template2.modelLabel;
     chip.style.cssText = "flex:0 1 auto;min-width:0;max-width:46%;margin-inline-start:5px;padding:0 4px;border-radius:3px;background:var(--vscode-badge-background);color:var(--vscode-badge-foreground);font-size:10px;line-height:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis";
     chip.textContent = modelLabel || "未记录模型";
@@ -1314,6 +1315,9 @@ var AgentSessionsCompressionDelegate = class {
 function ocGetSessionUpdatedMs(session) {
   const t = session?.timing;
   if (!t) return 0;
+  if (session.providerType === AgentSessionProviders.Local) {
+    return Math.max(t.lastRequestEnded || 0, t.lastRequestStarted || 0) || t.created || 0;
+  }
   return Math.max(t.updated ?? 0, t.lastRequestEnded ?? 0, t.lastRequestStarted ?? 0, t.created ?? 0);
 }
 
@@ -1365,7 +1369,7 @@ var AgentSessionsSorter = class {
     const sortBy = this.getSortBy();
     const timeA = sortBy === "created" /* Created */ ? sessionA.timing.created : ocGetSessionUpdatedMs(sessionA);
     const timeB = sortBy === "created" /* Created */ ? sessionB.timing.created : ocGetSessionUpdatedMs(sessionB);
-    return timeB - timeA;
+    return timeB - timeA || sessionA.resource.toString().localeCompare(sessionB.resource.toString());
   }
 };
 

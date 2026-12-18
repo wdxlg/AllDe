@@ -3,12 +3,12 @@
 // Original module marker: src/vs/workbench/contrib/chat/browser/agentSessions/agentSessionsModel.ts
 import { AgentSessionProviders, getAgentSessionProvider, getAgentSessionProviderIcon, getAgentSessionProviderName, isBuiltInAgentSessionProvider } from "./module-0982.mjs";
 import { URI } from "./module-0032.mjs";
-import { IChatSessionsService, isAgentHostTarget, isSessionInProgressStatus } from "./module-0960.mjs";
+import { IChatSessionsService, isAgentHostTarget, isSessionInProgressStatus, localChatSessionType } from "./module-0960.mjs";
 import { localize } from "./module-0001.mjs";
 import { Disposable, DisposableMap } from "./module-0012.mjs";
 import { Registry } from "./module-0090.mjs";
 import { Extensions15, IOutputService } from "./module-1245.mjs";
-import { safeStringify } from "./module-0098.mjs";
+import { safeStringify, equals4 } from "./module-0098.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { ILogService } from "./module-0095.mjs";
 import { IChatEntitlementService } from "./module-0953.mjs";
@@ -19,7 +19,7 @@ import { dedupeMigratedCopilotCliSessions } from "./module-1109.mjs";
 import { CancellationToken } from "./module-0025.mjs";
 import { observableSignalFromEvent } from "./module-0062.mjs";
 import { derived } from "./module-0054.mjs";
-import { ThrottledDelayer } from "./module-0036.mjs";
+import { ThrottledDelayer, RunOnceScheduler } from "./module-0036.mjs";
 import { Codicon } from "./module-0085.mjs";
 import { ILifecycleService } from "./module-0868.mjs";
 import { IInstantiationService } from "./module-0077.mjs";
@@ -308,6 +308,8 @@ var AgentSessionsModel = class extends Disposable {
       this._sessions.set(session.resource, session);
     }
     this.sessionStates = this.cache.loadSessionStates();
+    this.pendingStateChanges = new ResourceMap();
+    this.saveStates = this._register(new RunOnceScheduler(() => this.flushStateChanges(), 80));
     this.logger = this._register(this.instantiationService.createInstance(
       AgentSessionsLogger,
       () => ({
@@ -346,10 +348,53 @@ var AgentSessionsModel = class extends Disposable {
     }));
     this._register(this.workspaceContextService.onDidChangeWorkspaceFolders(() => this.resolve(void 0)));
     this._register(this.workspaceTrustManagementService.onDidChangeTrust(() => this.resolve(void 0)));
+    this._register(this.storageService.onDidChangeValue(-1 /* APPLICATION */, AgentSessionsCache.STATE_STORAGE_KEY, this._store)((event) => {
+      if (!event.external) return;
+      const states = this.cache.loadSessionStates();
+      this.mergePendingChanges(states);
+      let changed = states.size !== this.sessionStates.size;
+      for (const [resource, state] of states) {
+        const old = this.sessionStates.get(resource);
+        if (state.archived !== old?.archived || state.pinned !== old?.pinned || state.read !== old?.read) changed = true;
+        if (state.read === AgentSessionsModel.UNREAD_MARKER && old?.read !== state.read) {
+          globalThis.__ocClearSessionSeen?.(resource);
+        }
+      }
+      this.sessionStates = states;
+      if (changed) this._onDidChangeSessions.fire();
+    }));
     this._register(this.storageService.onWillSaveState(() => {
       this.cache.saveCachedSessions(Array.from(this._sessions.values()));
-      this.cache.saveSessionStates(this.sessionStates);
+      this.saveStates.flush();
     }));
+  }
+  // Never write a stale window's entire state over another window's read marks.
+  changeState(resource, patch) {
+    this.sessionStates.set(resource, { ...this.sessionStates.get(resource), ...patch });
+    this.pendingStateChanges.set(resource, { ...this.pendingStateChanges.get(resource), ...patch });
+    if (!this.saveStates.isScheduled()) this.saveStates.schedule();
+  }
+  mergePendingChanges(states) {
+    for (const [resource, patch] of this.pendingStateChanges) {
+      if (patch === null) {
+        states.delete(resource);
+        continue;
+      }
+      const current = states.get(resource);
+      const merged = { ...current, ...patch };
+      if (patch.readAt && current?.readAt > patch.readAt) {
+        merged.read = current.read;
+        merged.readAt = current.readAt;
+      }
+      states.set(resource, merged);
+    }
+  }
+  flushStateChanges() {
+    if (!this.pendingStateChanges.size) return;
+    const latest = this.cache.loadSessionStates();
+    this.mergePendingChanges(latest);
+    this.cache.saveSessionStates(latest);
+    this.pendingStateChanges.clear();
   }
   getSession(resource) {
     return this._sessions.get(resource);
@@ -395,14 +440,19 @@ var AgentSessionsModel = class extends Disposable {
     }
     let resolver = this.resolvers.get(provider);
     if (!resolver) {
-      resolver = new ThrottledDelayer(500);
+      resolver = new ThrottledDelayer(provider === localChatSessionType ? 0 : 500);
       this.resolvers.set(provider, resolver);
     }
+    if (provider === localChatSessionType && options3.refreshProvider) this.localRefreshRequested = true;
     return resolver.trigger(async (token) => {
       if (token.isCancellationRequested || this.lifecycleService.willShutdown) {
         return;
       }
       try {
+        if (provider === localChatSessionType) {
+          options3 = { refreshProvider: !!this.localRefreshRequested };
+          this.localRefreshRequested = false;
+        }
         this._onWillResolve.fire(provider);
         return await this.doResolveProvider(provider, options3, token);
       } catch (error) {
@@ -494,13 +544,27 @@ var AgentSessionsModel = class extends Disposable {
         this.explicitlyMarkedUnreadSessions.delete(resource);
       }
     }
+    if (token.isCancellationRequested) return;
+    let changed = !this._resolved || sessions.size !== this._sessions.size;
     const sessionsWithChangedArchivedState = [];
     for (const [, session] of sessions) {
       const previousSession = this._sessions.get(session.resource);
+      if (session === previousSession) continue;
+      if (previousSession && session.providerType === localChatSessionType && previousSession.providerType === localChatSessionType &&
+          session.label === previousSession.label && session.description === previousSession.description &&
+          session.status === previousSession.status && session.archived === previousSession.archived &&
+          session.providerIsRead === previousSession.providerIsRead && session.icon?.id === previousSession.icon?.id &&
+          equals4(session.timing, previousSession.timing) && equals4(session.metadata, previousSession.metadata) &&
+          equals4(session.changes, previousSession.changes)) {
+        sessions.set(session.resource, previousSession);
+        continue;
+      }
+      changed = true;
       if (previousSession && this.isArchived(previousSession) !== this.isArchived(session)) {
         sessionsWithChangedArchivedState.push(session);
       }
     }
+    if (!changed) return;
     this._sessions = sessions;
     this._resolved = true;
     this.migrateReadStateToProvider(sessions.values());
@@ -549,8 +613,9 @@ var AgentSessionsModel = class extends Disposable {
     if (prev === void 0) {
       return void 0;
     }
-    this.sessionStates.set(session.resource, { ...prev });
+    this.changeState(session.resource, prev);
     this.sessionStates.delete(legacy);
+    this.pendingStateChanges.set(legacy, null);
     return this.sessionStates.get(session.resource);
   }
   isArchived(session) {
@@ -570,8 +635,7 @@ var AgentSessionsModel = class extends Disposable {
       this.chatSessionsService.setChatSessionItemArchived(session.resource, archived);
       return;
     }
-    const state = this.resolveStateEntry(session) ?? {};
-    this.sessionStates.set(session.resource, { ...state, archived });
+    this.changeState(session.resource, { archived });
     const agentSession = this._sessions.get(session.resource);
     if (agentSession) {
       this._onDidChangeSessionArchivedState.fire(agentSession);
@@ -585,8 +649,7 @@ var AgentSessionsModel = class extends Disposable {
     if (pinned === this.isPinned(session)) {
       return;
     }
-    const state = this.resolveStateEntry(session) ?? {};
-    this.sessionStates.set(session.resource, { ...state, pinned });
+    this.changeState(session.resource, { pinned });
     this._onDidChangeSessions.fire();
   }
   isMarkedUnread(session) {
@@ -655,7 +718,7 @@ var AgentSessionsModel = class extends Disposable {
       const activityTime = this.sessionTimeForReadStateTracking(session);
       const newRead = Math.max(Date.now(), activityTime);
       if (typeof state.read !== "number" || state.read < activityTime) {
-        this.sessionStates.set(session.resource, { ...state, read: newRead });
+        this.changeState(session.resource, { read: newRead, readAt: Date.now() });
       }
       return true;
     }
@@ -674,7 +737,7 @@ var AgentSessionsModel = class extends Disposable {
     return readDate >= this.sessionTimeForReadStateTracking(session) - AgentSessionsModel.READ_GRACE_WINDOW;
   }
   sessionTimeForReadStateTracking(session) {
-    return session.timing.lastRequestEnded ?? session.timing.created;
+    return session.timing.lastRequestEnded ?? session.timing.lastRequestStarted ?? session.timing.created;
   }
   setRead(session, read, skipEvent) {
     if (!read && typeof globalThis.__ocClearSessionSeen === "function") {
@@ -700,7 +763,7 @@ var AgentSessionsModel = class extends Disposable {
     if (read) {
       const activityTime = this.sessionTimeForReadStateTracking(session);
       newRead = Math.max(Date.now(), activityTime);
-      if (typeof state.read === "number" && state.read >= activityTime && state.read >= newRead - 1e3) {
+      if (typeof state.read === "number" && state.read >= activityTime) {
         return;
       }
     } else {
@@ -709,7 +772,7 @@ var AgentSessionsModel = class extends Disposable {
         return;
       }
     }
-    this.sessionStates.set(session.resource, { ...state, read: newRead });
+    this.changeState(session.resource, { read: newRead, readAt: Date.now() });
     if (!skipEvent) {
       this._onDidChangeSessions.fire();
     }
@@ -870,7 +933,8 @@ var AgentSessionsCache = class {
       resource: resource.toString(),
       archived: state.archived,
       pinned: state.pinned,
-      read: state.read
+      read: state.read,
+      readAt: state.readAt
     }));
     this.storageService.store(AgentSessionsCache.STATE_STORAGE_KEY, JSON.stringify(serialized), -1 /* APPLICATION */, 1 /* MACHINE */);
   }
@@ -889,7 +953,8 @@ var AgentSessionsCache = class {
         states.set(typeof entry.resource === "string" ? URI.parse(entry.resource) : URI.revive(entry.resource), {
           archived: entry.archived,
           pinned: entry.pinned,
-          read: entry.read
+          read: entry.read,
+          readAt: entry.readAt
         });
       }
     } catch {

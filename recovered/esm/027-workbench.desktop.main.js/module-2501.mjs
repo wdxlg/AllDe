@@ -1,6 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/common/model/chatSessionStore.ts
+import { olderActivity, sessionModelLabel, snapshotActivity } from "./allde-session-activity.mjs";
 import { Disposable } from "./module-0012.mjs";
 import { Sequencer } from "./module-0036.mjs";
 import { basename2, dirname2, isEqual2, joinPath } from "./module-0034.mjs";
@@ -150,7 +151,7 @@ var ChatSessionStore = class extends Disposable {
         if (delTs > (entry.lastMessageDate || 0)) continue;
         delete mergedDeleted[id];
         const old = mergedEntries[id];
-        if (!old || (entry.lastMessageDate || 0) >= (old.lastMessageDate || 0) || entry.title !== old.title) {
+        if (!olderActivity(entry, old)) {
           mergedEntries[id] = entry;
         }
       }
@@ -246,7 +247,10 @@ var ChatSessionStore = class extends Disposable {
       clearInterval(pollHandle);
     } });
 
-    await this.ocPollExternalSessions();
+    // The initial Hub scan can involve thousands of JSON files. A restored
+    // local index is immediately usable; don't hold storeQueue behind that scan.
+    const initialPoll = this.ocPollExternalSessions();
+    if (!Object.keys(this.indexCache?.entries || {}).length) await initialPoll;
   }
   ocMergeStorageMapKey(storageKey, incomingMap) {
     if (!incomingMap || typeof incomingMap !== "object") return false;
@@ -272,7 +276,11 @@ var ChatSessionStore = class extends Disposable {
     }
   }
   async ocPollExternalSessions() {
-    if (this.shuttingDown || this._ocSyncPollRunning) return;
+    if (this.shuttingDown) return;
+    if (this._ocSyncPollRunning) {
+      this._ocPollAgain = true;
+      return;
+    }
     this._ocSyncPollRunning = true;
     try {
       const index = this.internalGetIndex();
@@ -285,10 +293,10 @@ var ChatSessionStore = class extends Disposable {
       try {
         const metaStat = await this.fileService.resolve(metaUri, { resolveMetadata: true });
         if ((metaStat.mtime || 0) !== this._ocSharedMetaMtime || (metaStat.size ?? -1) !== this._ocSharedMetaSize) {
-          this._ocSharedMetaMtime = metaStat.mtime || 0;
-          this._ocSharedMetaSize = metaStat.size ?? -1;
           const rawMeta = JSON.parse((await this.fileService.readFile(metaUri)).value.toString());
           if (rawMeta && typeof rawMeta === "object") {
+            this._ocSharedMetaMtime = metaStat.mtime || 0;
+            this._ocSharedMetaSize = metaStat.size ?? -1;
             if (rawMeta.deleted && typeof rawMeta.deleted === "object") {
               for (const [id, delTsRaw] of Object.entries(rawMeta.deleted)) {
                 const delTs = Number(delTsRaw || 0);
@@ -307,14 +315,23 @@ var ChatSessionStore = class extends Disposable {
             }
             if (rawMeta.entries && typeof rawMeta.entries === "object") {
               for (const [id, inc] of Object.entries(rawMeta.entries)) {
-                if (!inc || typeof inc !== "object" || this._ocLocalGeneratingIds.has(id)) continue;
+                if (!isChatSessionEntryMetadata(inc) || this._ocLocalGeneratingIds.has(id)) continue;
                 const delTs = this.ocDeletedAt.get(id) || 0;
                 if (delTs > (inc.lastMessageDate || 0)) continue;
                 this.ocDeleted.delete(id);
                 const cur = index.entries[id];
-                if (!cur || (inc.lastMessageDate || 0) > (cur.lastMessageDate || 0) || (inc.title && inc.title !== cur.title)) {
-                  index.entries[id] = { ...cur, ...inc, sessionId: id };
-                  updatedIds.add(id);
+                if (olderActivity(inc, cur)) continue;
+                const newer = !cur || inc.lastMessageDate !== cur.lastMessageDate ||
+                  (inc.ocLastRequestId && inc.ocLastRequestId !== cur.ocLastRequestId);
+                if (newer || (inc.title && inc.title !== cur.title) || (inc.ocModelLabel && inc.ocModelLabel !== cur.ocModelLabel)) {
+                  // Metadata-only writes must not replace a running/finished state
+                  // or replay a cached transcript into an already open editor.
+                  const next = newer ? { ...cur, ...inc } : { ...cur, title: inc.title || cur.title };
+                  next.sessionId = id;
+                  next.timing ??= { created: next.lastMessageDate, lastRequestEnded: next.lastMessageDate };
+                  next.ocModelLabel = inc.ocModelLabel || cur?.ocModelLabel;
+                  index.entries[id] = next;
+                  if (newer) updatedIds.add(id);
                   indexChanged = true;
                 }
               }
@@ -403,7 +420,7 @@ var ChatSessionStore = class extends Disposable {
           if (!sessionId || this._ocLocalGeneratingIds.has(sessionId)) continue;
 
           const updatedMs = parseHubTs(rec.updatedAt, ch.mtime || Date.now());
-          const lastMsgMs = parseHubTs(rec.lastMessageAt, updatedMs);
+          const lastMsgMs = parseHubTs(rec.lastMessageAt);
           if (rec.deleted) {
             const cur = index.entries[sessionId];
             if (cur && updatedMs >= (cur.lastMessageDate || 0) - 2000) {
@@ -434,7 +451,14 @@ var ChatSessionStore = class extends Disposable {
 
           const recSeq = Number(rec.revision ?? rec.sourceSequence ?? rec.sequence ?? 0);
           const prevSnap = this._ocLatestHubSnapshots.get(sessionId);
+          const cur = index.entries[sessionId];
+          const activity = snapshotActivity(rec.data, isRemoteStreaming, cur, lastMsgMs);
+          if (olderActivity(activity, cur) && !(isRemoteStreaming && activity.ocLastRequestId && activity.ocLastRequestId === cur?.ocLastRequestId &&
+              (!prevSnap || recSeq > prevSnap.sequence || updatedMs > prevSnap.updatedMs))) continue;
+          if (prevSnap?.sequence && recSeq && (prevSnap.sequence > recSeq ||
+              (prevSnap.sequence === recSeq && prevSnap.updatedMs > updatedMs))) continue;
           const snapChanged = !prevSnap || prevSnap.updatedMs !== updatedMs || prevSnap.sequence !== recSeq || prevSnap.isRemoteStreaming !== isRemoteStreaming;
+          if (!snapChanged && cur && !updatedIds.has(sessionId)) continue;
           if (snapChanged) {
             this._ocLatestHubSnapshots.set(sessionId, {
               data: rec.data,
@@ -466,32 +490,17 @@ var ChatSessionStore = class extends Disposable {
             } catch {}
           }
 
-          const cur = index.entries[sessionId];
-          const ocHubCur = index.entries[sessionId];
-          const desiredState = isRemoteStreaming ? 0 /* Pending */ : (ocHubCur && ocHubCur.lastResponseState !== void 0 && ocHubCur.lastResponseState !== 0 /* Pending */ && !(((rec.lastMessageAt ? lastMsgMs : updatedMs)) > (ocHubCur.lastMessageDate || 0)) ? ocHubCur.lastResponseState : 1 /* Complete */); /* hark-listfix-state-20261206: 没有新消息时保留原状态，共享记录重新保存不再把状态改成完成/失败 */
           const resolvedTitle = rec.title || rec.data.customTitle || cur?.title || "New Chat";
-          const picked = rec.data.inputState?.selectedModel, last = Array.isArray(rec.data.requests) ? rec.data.requests.at(-1) : void 0;
-          const modelLabel = picked?.metadata?.name || picked?.metadata?.id || picked?.identifier || last?.modelMetadata?.name || last?.modelId;
-          const ocModelLabel = typeof modelLabel === "string" ? modelLabel.slice(0, 220) : cur?.ocModelLabel;
-          const effectiveMsgDate = rec.lastMessageAt ? lastMsgMs : updatedMs; /* hark-listfix-20261206: 列表时间只看最后一条消息，共享记录被重新保存（打开、悬停、切模型）不再把时间刷成现在 */
-          if (!cur || cur.isEmpty === true /* hark-empty-hub-20261206: 之前被当成空对话隐藏的，有消息后重新显示 */ || (ocModelLabel && ocModelLabel !== cur.ocModelLabel) || effectiveMsgDate > (cur.lastMessageDate || 0) || cur.lastResponseState !== desiredState || (resolvedTitle && cur.title !== resolvedTitle)) {
-            const createdMs = cur?.timing?.created || rec.data.creationDate || effectiveMsgDate;
+          if (!cur || cur.isEmpty || cur.title !== resolvedTitle || activityChanged(cur, activity)) {
             index.entries[sessionId] = {
               ...cur,
               sessionId,
               title: resolvedTitle,
-              ocModelLabel,
-              lastMessageDate: Math.max(effectiveMsgDate, cur?.lastMessageDate || 0),
-              timing: {
-                created: createdMs,
-                lastRequestStarted: effectiveMsgDate,
-                lastRequestEnded: isRemoteStreaming ? cur?.timing?.lastRequestEnded : effectiveMsgDate
-              },
+              ...activity,
               initialLocation: cur?.initialLocation || rec.data.initialLocation || "panel",
               hasPendingEdits: false,
               isEmpty: false,
-              isExternal: false,
-              lastResponseState: desiredState
+              isExternal: false
             };
             updatedIds.add(sessionId);
             indexChanged = true;
@@ -528,11 +537,13 @@ var ChatSessionStore = class extends Disposable {
           const fMtime = ch.mtime || 0;
           const fSize = ch.size ?? -1;
           if (prevF && prevF.mtime === fMtime && prevF.size === fSize) continue;
-          this._ocSessionFileState.set(sessionId, { mtime: fMtime, size: fSize });
-
-          if (!prevF && index.entries[sessionId]) continue;
+          if (!prevF && index.entries[sessionId]) {
+            this._ocSessionFileState.set(sessionId, { mtime: fMtime, size: fSize });
+            continue;
+          }
           if (this._ocLocalGeneratingIds.has(sessionId)) continue;
           if (Date.now() - (this._ocSelfWriteAt.get(sessionId) || 0) < 3000) continue;
+          this._ocSessionFileState.set(sessionId, { mtime: fMtime, size: fSize });
           const delTs = this.ocDeletedAt.get(sessionId) || 0;
           if (delTs > fMtime + 1000) continue;
 
@@ -542,8 +553,12 @@ var ChatSessionStore = class extends Disposable {
           const loc = this.getStorageLocation(sessionId);
           const parsed = await this.readSessionFromLocation(loc.flat, loc.log, sessionId);
           const normContent = parsed?.value;
+          if (this._ocLocalGeneratingIds.has(sessionId) || this.ocDeleted.has(sessionId)) continue;
           if (!normContent || ((!normContent.requests || normContent.requests.length === 0) && !normContent.customTitle)) continue;
 
+          const cur = index.entries[sessionId];
+          const activity = snapshotActivity(normContent, false, cur);
+          if (olderActivity(activity, cur)) continue;
           this._ocLatestHubSnapshots.set(sessionId, {
             data: normContent,
             updatedMs: fMtime || Date.now(),
@@ -551,23 +566,18 @@ var ChatSessionStore = class extends Disposable {
             isRemoteStreaming: false,
             title: normContent.customTitle || ""
           });
-          const ocLastReq = Array.isArray(normContent.requests) ? normContent.requests.at(-1) : void 0;
-          const ocMsgVals = [normContent.lastMessageDate, ocLastReq?.timestamp, ocLastReq?.responseTimestamp, ocLastReq?.modelState?.completedAt].filter((v) => typeof v === "number" && Number.isFinite(v) && v > 0);
-          const ocMsgMs = ocMsgVals.length ? Math.max(...ocMsgVals) : (fMtime || Date.now()); /* hark-listfix-20261206: 用消息时间，不用文件修改时间 */
-          if (!index.entries[sessionId] || ocMsgMs > (index.entries[sessionId].lastMessageDate || 0)) {
+          if (!cur || activityChanged(cur, activity) || (normContent.customTitle && cur.title !== normContent.customTitle)) {
             const firstMsg = normContent.requests?.[0]?.message;
             const fallbackTitle = (typeof firstMsg === "string" ? firstMsg : firstMsg?.text || "")?.trim()?.slice(0, 80) || "Chat";
             index.entries[sessionId] = {
               ...index.entries[sessionId],
               sessionId,
               title: normContent.customTitle || index.entries[sessionId]?.title || fallbackTitle,
-              lastMessageDate: Math.max(ocMsgMs, index.entries[sessionId]?.lastMessageDate || 0),
-              timing: index.entries[sessionId]?.timing || { created: normContent.creationDate || ocMsgMs, lastRequestStarted: ocMsgMs, lastRequestEnded: ocMsgMs },
+              ...activity,
               initialLocation: normContent.initialLocation || "panel",
               hasPendingEdits: false,
               isEmpty: false,
-              isExternal: false,
-              lastResponseState: index.entries[sessionId]?.lastResponseState ?? 1 /* Complete */ /* hark-listfix-state-20261206 */
+              isExternal: false
             };
             indexChanged = true;
           }
@@ -575,6 +585,14 @@ var ChatSessionStore = class extends Disposable {
         }
         for (const trackedId of [...this._ocSessionFileState.keys()]) {
           if (!seenDiskIds.has(trackedId)) {
+            // An atomic save can briefly remove the file between two renames.
+            // Only explicit tombstones take effect without a second observation.
+            const tracked = this._ocSessionFileState.get(trackedId);
+            if (!tracked.missingSince) {
+              this._ocSessionFileState.set(trackedId, { missingSince: Date.now() });
+              continue;
+            }
+            if (Date.now() - tracked.missingSince < 900) continue;
             this._ocSessionFileState.delete(trackedId);
             if (!this._ocLocalGeneratingIds.has(trackedId) && Date.now() - (this._ocSelfWriteAt.get(trackedId) || 0) > 3000) {
               const snap = this._ocLatestHubSnapshots.get(trackedId);
@@ -597,8 +615,9 @@ var ChatSessionStore = class extends Disposable {
           this._ocApplyingSharedStorage = false;
         }
       }
-      if (updatedIds.size > 0 || deletedIds.size > 0 || hiddenIds.size > 0) {
+      if (indexChanged || updatedIds.size > 0 || deletedIds.size > 0 || hiddenIds.size > 0) {
         this._onDidChangeSharedIndex.fire({
+          indexChanged,
           updatedIds: [...updatedIds],
           deletedIds: [...deletedIds],
           hiddenIds: [...hiddenIds]
@@ -606,6 +625,10 @@ var ChatSessionStore = class extends Disposable {
       }
     } catch {} finally {
       this._ocSyncPollRunning = false;
+      if (this._ocPollAgain && !this.shuttingDown) {
+        this._ocPollAgain = false;
+        void this.ocPollExternalSessions();
+      }
     }
   }
   async handleWorkspaceTransition(oldWorkspace, newWorkspace) {
@@ -1210,7 +1233,12 @@ var ChatSessionStore = class extends Disposable {
           const snapNorm = normalizeSerializableChatData(revived);
           const snapReqLen = snapNorm?.requests?.length || 0;
           const diskReqLen = diskRes?.value?.requests?.length || 0;
-          if (!diskRes || snap.isRemoteStreaming || snapReqLen > diskReqLen || (snap.updatedMs > (this._ocSessionFileState?.get(sessionId)?.mtime || 0) + 500 && snapReqLen >= diskReqLen)) {
+          const fromHub = snapshotActivity(snapNorm, snap.isRemoteStreaming);
+          const onDisk = diskRes?.value && snapshotActivity(diskRes.value, false);
+          const sameActiveTurn = snap.isRemoteStreaming && fromHub.ocLastRequestId && fromHub.ocLastRequestId === onDisk?.ocLastRequestId;
+          if (!onDisk || sameActiveTurn || (!olderActivity(fromHub, onDisk) &&
+              (fromHub.lastMessageDate > onDisk.lastMessageDate || snap.isRemoteStreaming || snapReqLen > diskReqLen ||
+                (snap.updatedMs > (this._ocSessionFileState?.get(sessionId)?.mtime || 0) + 500 && snapReqLen >= diskReqLen)))) {
             return { value: snapNorm, serializer: diskRes?.serializer || new ChatSessionOperationLog() };
           }
         } catch {}
@@ -1363,6 +1391,13 @@ function isChatSessionIndex(data) {
   return true;
 }
 
+function activityChanged(cur, next) {
+  return cur.lastMessageDate !== next.lastMessageDate || cur.lastResponseState !== next.lastResponseState ||
+    cur.ocLastRequestId !== next.ocLastRequestId || cur.ocModelLabel !== next.ocModelLabel ||
+    cur.timing?.lastRequestStarted !== next.timing.lastRequestStarted || cur.timing?.lastRequestEnded !== next.timing.lastRequestEnded ||
+    cur.timing?.updated !== next.timing.updated;
+}
+
 function getSessionMetadataSync(session) {
   const title = session.customTitle || session.title;
   let lastResponseState = session.lastRequest?.response?.state ?? 1 /* Complete */;
@@ -1371,7 +1406,7 @@ function getSessionMetadataSync(session) {
   }
   const isExternal = !LocalChatSessionUri.parseLocalSessionId(session.sessionResource);
   const selected = session.inputModel.state.get()?.selectedModel, last = session.lastRequest;
-  const ocModelLabel = selected?.metadata?.name || selected?.metadata?.id || selected?.identifier || last?.modelMetadata?.name || last?.modelId;
+  const ocModelLabel = sessionModelLabel(selected, last, session.ocModelLabel);
   const rawInputState = isExternal ? session.inputModel.toJSON() : void 0;
   const inputState = rawInputState ? { ...rawInputState, attachments: [] } : void 0;
   return {
@@ -1384,7 +1419,8 @@ function getSessionMetadataSync(session) {
     isEmpty: session.getRequests().length === 0,
     isExternal,
     lastResponseState,
-    ocModelLabel: typeof ocModelLabel === "string" ? ocModelLabel.slice(0, 220) : void 0,
+    ocModelLabel,
+    ocLastRequestId: last?.id,
     permissionLevel: session.inputModel.state.get()?.permissionLevel,
     inputState,
     workingDirectory: session.workingDirectory?.toString()
@@ -1397,21 +1433,14 @@ async function getSessionMetadata(session) {
     metadata.stats = await awaitStatsForSession(session);
     return metadata;
   }
-  const lastMessageDate = session.requests.at(-1)?.timestamp ?? session.creationDate;
   return {
     sessionId: session.sessionId,
     title: session.customTitle || localize(12998, null),
-    lastMessageDate,
-    timing: {
-      created: session.creationDate,
-      lastRequestStarted: session.requests.at(-1)?.timestamp,
-      lastRequestEnded: lastMessageDate
-    },
+    ...snapshotActivity(session, false),
     initialLocation: session.initialLocation,
     hasPendingEdits: false,
     isEmpty: session.requests.length === 0,
-    isExternal: false,
-    lastResponseState: 1 /* Complete */
+    isExternal: false
   };
 }
 export { isChatSessionEntryMetadata, isChatSessionIndex, getSessionMetadataSync, getSessionMetadata, maxPersistedSessions, ChatIndexStorageKey, ChatTransferIndexStorageKey, ChatSessionStore };

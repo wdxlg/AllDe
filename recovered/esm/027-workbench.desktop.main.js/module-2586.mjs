@@ -9,8 +9,9 @@ import { getChatSessionType } from "./module-0961.mjs";
 import { CancellationToken } from "./module-0025.mjs";
 import { observableSignalFromEvent } from "./module-0062.mjs";
 import { autorun } from "./module-0052.mjs";
-import { chatModelToChatDetail } from "./module-2506.mjs";
-import { coalesce } from "./module-0007.mjs";
+import { currentSessionStats } from "./module-1188.mjs";
+import { sessionModelLabel } from "./allde-session-activity.mjs";
+import { localize } from "./module-0001.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { IChatService, convertLegacyChatSessionTiming } from "./module-0972.mjs";
 import { Codicon } from "./module-0085.mjs";
@@ -32,6 +33,7 @@ var LocalAgentsSessionsController = class extends Disposable {
     this.onDidChangeChatSessionItems = this._onDidChangeChatSessionItems.event;
     this._modelListeners = this._register(new DisposableResourceMap());
     this._isDisposed = false;
+    this._refreshRevision = 0;
     this._items = new ResourceMap();
     this._register(this.chatSessionsService.registerChatSessionItemController(this.chatSessionType, this));
     this.registerListeners();
@@ -47,7 +49,26 @@ var LocalAgentsSessionsController = class extends Disposable {
     return Array.from(this._items.values());
   }
   async refresh(token) {
-    const newItems = await this.provideChatSessionItems(token);
+    if (token.isCancellationRequested || this._isDisposed) return;
+    const revision = ++this._refreshRevision;
+    let history;
+    try {
+      history = await this.chatService.getHistorySessionItems();
+    } catch {
+      // A failed read is not an empty index. Keep the current list.
+      return;
+    }
+    if (this._isDisposed || token.isCancellationRequested || revision !== this._refreshRevision) return;
+    // Sample live state *after* the asynchronous read. A stale history result
+    // cannot replace a row that was opened or updated while the read ran.
+    const newItems = [];
+    for (const model of this.chatService.chatModels.get()) {
+      const item = this.liveItem(model);
+      if (item) newItems.push(item);
+    }
+    for (const detail of history) {
+      if (!this.chatService.getSession(detail.sessionResource)) newItems.push(new LocalChatSessionItem(detail));
+    }
     const newResources = new ResourceSet(newItems.map((i2) => i2.resource));
     const addedOrUpdated = [];
     const removed = [];
@@ -62,8 +83,8 @@ var LocalAgentsSessionsController = class extends Disposable {
         removed.push(resource);
       }
     }
-    this._items.clear();
-    for (const item of newItems) {
+    for (const resource of removed) this._items.delete(resource);
+    for (const item of addedOrUpdated) {
       this._items.set(item.resource, item);
     }
     if (addedOrUpdated.length > 0 || removed.length > 0) {
@@ -74,23 +95,18 @@ var LocalAgentsSessionsController = class extends Disposable {
     }
   }
   registerListeners() {
-    const addModelListeners = async (model) => {
+    const addModelListeners = (model) => {
       if (getChatSessionType(model.sessionResource) !== this.chatSessionType) {
         return;
       }
-      await this.refresh(CancellationToken.None);
-      if (this._isDisposed) {
-        return;
-      }
-      this.tryUpdateLiveSessionItem(model);
       const requestChangeListener = model.lastRequestObs.map((last) => last?.response && observableSignalFromEvent("chatSessions.modelRequestChangeListener", last.response.onDidChange));
       const modelChangeListener = observableSignalFromEvent("chatSessions.modelChangeListener", model.onDidChange);
-      const selectedModel = model.inputModel.state.map(s => s?.selectedModel?.identifier);
+      const selectedModel = model.inputModel.state.map(s => s?.selectedModel);
       this._modelListeners.set(model.sessionResource, autorun((reader) => {
         selectedModel.read(reader);
         requestChangeListener.read(reader)?.read(reader);
         modelChangeListener.read(reader);
-        this.tryUpdateLiveSessionItem(model);
+        this.tryUpdateLiveSessionItem(model, reader);
       }));
     };
     this._register(this.chatService.onDidCreateModel((model) => addModelListeners(model)));
@@ -106,7 +122,7 @@ var LocalAgentsSessionsController = class extends Disposable {
         // AllDe sessions-close-1740: 模型被释放（例如关闭编辑器标签页）≠ 会话被删除。
         // ChatService 在触发本事件前已把有内容的会话写入历史（willDisposeModel → storeSessions），
         // 因此这里重新读取历史：仍在历史中的会话原地保留（换成历史条目），只有真正删除/空会话才从列表移除。
-        this.ocHandleDisposedSessions(removedSessionResources);
+        void this.refresh(CancellationToken.None);
       }
     }));
     if (this.chatService.onDidChangeSharedHistory) {
@@ -117,42 +133,9 @@ var LocalAgentsSessionsController = class extends Disposable {
       }));
     }
   }
-  async ocHandleDisposedSessions(resources) {
-    // AllDe sessions-close-1740
-    let historyItems = [];
-    try {
-      historyItems = await this.getHistoryItems();
-    } catch {
-      historyItems = [];
-    }
-    if (this._isDisposed) {
-      return;
-    }
-    const historyByResource = new ResourceMap();
-    for (const item of historyItems) {
-      historyByResource.set(item.resource, item);
-    }
-    const removed = [];
-    const addedOrUpdated = [];
-    for (const resource of resources) {
-      const historyItem = this.chatService.getSession(resource) ? void 0 : historyByResource.get(resource);
-      if (historyItem) {
-        this._items.set(resource, historyItem);
-        addedOrUpdated.push(historyItem);
-      } else if (this._items.has(resource) || !this.chatService.getSession(resource)) {
-        this._items.delete(resource);
-        removed.push(resource);
-      }
-    }
-    if (addedOrUpdated.length > 0 || removed.length > 0) {
-      this._onDidChangeChatSessionItems.fire({
-        ...addedOrUpdated.length > 0 ? { addedOrUpdated } : void 0,
-        ...removed.length > 0 ? { removed } : void 0
-      });
-    }
-  }
-  async tryUpdateLiveSessionItem(model) {
-    const updated = this.toChatSessionItem(await chatModelToChatDetail(model));
+  tryUpdateLiveSessionItem(model, reader) {
+    if (this._isDisposed) return;
+    const updated = this.liveItem(model, reader);
     if (!updated) {
       if (this._items.has(model.sessionResource)) {
         this._items.delete(model.sessionResource);
@@ -167,41 +150,18 @@ var LocalAgentsSessionsController = class extends Disposable {
     this._items.set(updated.resource, updated);
     this._onDidChangeChatSessionItems.fire({ addedOrUpdated: [updated] });
   }
-  async provideChatSessionItems(token) {
-    const sessions = [];
-    const sessionsByResource = new ResourceSet();
-    for (const sessionDetail of await this.chatService.getLiveSessionItems()) {
-      const editorSession = this.toChatSessionItem(sessionDetail);
-      if (!editorSession) {
-        continue;
-      }
-      sessionsByResource.add(sessionDetail.sessionResource);
-      sessions.push(editorSession);
-    }
-    if (!token.isCancellationRequested) {
-      const history = await this.getHistoryItems();
-      sessions.push(...history.filter((historyItem) => !sessionsByResource.has(historyItem.resource)));
-    }
-    return sessions;
-  }
-  async getHistoryItems() {
-    try {
-      const historyItems = await this.chatService.getHistorySessionItems();
-      return coalesce(historyItems.map((history) => this.toChatSessionItem(history)));
-    } catch (error) {
-      return [];
-    }
-  }
-  toChatSessionItem(chat) {
-    const model = this.chatService.getSession(chat.sessionResource);
-    if (model) {
-      if (!model.hasRequests) {
-        return void 0;
-      }
-    } else if (chat.isActive) {
-      return void 0;
-    }
-    return new LocalChatSessionItem(chat, model);
+  liveItem(model, reader) {
+    if (!model.hasRequests || !this.chatService.shouldBeInHistory(model)) return;
+    const prev = this._items.get(model.sessionResource);
+    return new LocalChatSessionItem({
+      sessionResource: model.sessionResource,
+      title: model.title || localize(12941, null),
+      timing: model.timing,
+      stats: currentSessionStats(model, reader),
+      lastResponseState: model.lastRequest?.response?.state ?? 0,
+      workingDirectory: model.workingDirectory,
+      ocModelLabel: model.ocModelLabel || (prev?.timing.lastRequestStarted === model.timing.lastRequestStarted ? prev?.metadata.ocModelLabel : void 0)
+    }, model);
   }
 };
 
@@ -225,7 +185,7 @@ var LocalChatSessionItem = class {
     } : void 0;
     const workingDirectoryPath = chatDetail.workingDirectory?.scheme === Schemas.file ? chatDetail.workingDirectory.fsPath : void 0;
     const selected = model?.inputModel.state.get()?.selectedModel || chatDetail.inputState?.selectedModel, last = model?.lastRequest;
-    const label = selected?.metadata?.name || selected?.metadata?.id || selected?.identifier || last?.modelMetadata?.name || last?.modelId || chatDetail.ocModelLabel;
+    const label = sessionModelLabel(selected, last, chatDetail.ocModelLabel);
     this.metadata = { ...(workingDirectoryPath ? { workingDirectoryPath } : {}), ...(typeof label === "string" && label ? { ocModelLabel: label.slice(0, 220) } : {}) };
   }
   isEqual(other) {
