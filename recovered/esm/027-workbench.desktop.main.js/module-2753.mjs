@@ -24,6 +24,7 @@ import { IChatService } from "./module-0972.mjs";
 import { IInstantiationService } from "./module-0077.mjs";
 import { IChatWidgetService } from "./module-0981.mjs";
 import { IAgentSessionsService } from "./module-1464.mjs";
+import { registerRoundPreview } from "./allde-round-preview.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/agentSessions/agentSessionHoverWidget.ts
@@ -92,7 +93,7 @@ var AgentSessionHoverWidget = class extends Disposable {
   }
   layoutList() {
     if (this.domNode.isConnected && this.listWidget) {
-      this.listWidget.layout(this.contentElement.clientHeight || CHAT_LIST_HEIGHT, CHAT_HOVER_WIDTH);
+      this.listWidget.layout(this.contentElement.clientHeight || CHAT_LIST_HEIGHT, this.contentElement.clientWidth || CHAT_HOVER_WIDTH);
     }
   }
   onRendered() {
@@ -337,4 +338,5 @@ AgentSessionHoverWidget = __decorateClass([
   __decorateParam(3, IChatWidgetService),
   __decorateParam(4, IAgentSessionsService)
 ], AgentSessionHoverWidget);
+registerRoundPreview(AgentSessionHoverWidget, IAgentSessionsService, IChatService, IChatWidgetService);
 export { HEADER_HEIGHT2, CHAT_LIST_HEIGHT, CHAT_HOVER_WIDTH, AgentSessionHoverWidget };

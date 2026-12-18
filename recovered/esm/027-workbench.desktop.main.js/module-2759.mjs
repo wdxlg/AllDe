@@ -1,4 +1,5 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
+import { roundFilters } from "./allde-round-preview.mjs";
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/agentSessions/agentSessionsControl.ts
 import { Disposable, toDisposable } from "./module-0012.mjs";
@@ -473,6 +474,7 @@ var AgentSessionsControl = class extends Disposable {
       }
     }));
     this.computeRecentRepositoryLabels();
+    this._register(roundFilters(this.container, model, this.options.filter, this.sessionsDataSource, () => this.update()));
     list2.setInput(model);
     this._register(list2.onDidOpen((e) => this.openAgentSession(e)));
     // AllDe sessions-click-1717: 列表内按下中键时不触发浏览器自动滚动，保证 auxclick 正常到达
@@ -778,7 +780,7 @@ var AgentSessionsControl = class extends Disposable {
     }
   }
   layout(height, width2) {
-    this.sessionsList?.layout(height, width2);
+    this.sessionsList?.layout(Math.max(0, height - 30), width2);
   }
   focus() {
     this.sessionsList?.domFocus();

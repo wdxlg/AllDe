@@ -26,7 +26,8 @@ import { CancellationTokenSource } from "./module-0025.mjs";
 import { allowedChatMarkdownHtmlTags } from "./module-2117.mjs";
 import { fromNow, getDurationString } from "./module-0120.mjs";
 import { IntervalTimer } from "./module-0036.mjs";
-import { AgentSessionHoverWidget } from "./module-2728.mjs";
+import "./module-2728.mjs";
+import { bindRound } from "./allde-round-preview.mjs";
 import { BugIndicatingError } from "./module-0004.mjs";
 import { Button } from "./module-0546.mjs";
 import { defaultButtonStyles } from "./module-0513.mjs";
@@ -149,7 +150,6 @@ var AgentSessionRenderer = class extends Disposable {
     this.accessibilityService = accessibilityService;
     this.voicePlaybackService = voicePlaybackService;
     this.templateId = AgentSessionRenderer.TEMPLATE_ID;
-    this.sessionHover = this._register(new MutableDisposable());
     this._onDidChangeItemHeight = this._register(new Emitter());
     this.onDidChangeItemHeight = this._onDidChangeItemHeight.event;
   }
@@ -460,39 +460,10 @@ var AgentSessionRenderer = class extends Disposable {
     if (this.options.disableHover) {
       return;
     }
-    if (!isSessionInProgressStatus(session.element.status) && session.element.isRead()) {
-      return;
-    }
-    const reducedDelay = session.element.status === 3 /* NeedsInput */;
-    template2.elementDisposable.add(
-      this.hoverService.setupDelayedHover(template2.element, () => this.buildHoverContent(session.element), { groupId: "agent.sessions", reducedDelay })
-    );
-  }
-  buildHoverContent(session) {
-    if (this.sessionHover.value?.session.resource.toString() !== session.resource.toString()) {
-      this.sessionHover.value = this.instantiationService.createInstance(AgentSessionHoverWidget, session);
-    }
-    const widget = this.sessionHover.value;
-    let pauseDisposable;
-    return {
-      id: `agent.session.hover.${session.resource.toString()}`,
-      content: widget.domNode,
-      style: 1 /* Pointer */,
-      onDidShow: () => {
-        const previousPauseDisposable = pauseDisposable;
-        pauseDisposable = this.options.pauseSessionUpdates?.();
-        previousPauseDisposable?.dispose();
-        widget.onRendered();
-      },
-      onDidHide: () => {
-        widget.onHidden();
-        pauseDisposable?.dispose();
-        pauseDisposable = void 0;
-      },
-      position: {
-        hoverPosition: this.options.getHoverPosition()
-      }
-    };
+    template2.elementDisposable.add(bindRound(template2.element, this.instantiationService, session.element.resource, {
+      session: session.element, description: template2.description, side: () => this.options.getHoverPosition(),
+      pause: () => this.options.pauseSessionUpdates?.()
+    }));
   }
   renderApprovalRow(session, template2) {
     if (this._approvalModel === void 0) {
@@ -909,7 +880,7 @@ var AgentSessionsDataSource = class _AgentSessionsDataSource extends Disposable 
   }
   getChildren(element) {
     if (isAgentSessionsModel(element)) {
-      let filteredSessions = element.sessions.filter((session) => !this.filter?.exclude(session));
+      let filteredSessions = element.sessions.filter((session) => !this.filter?.exclude(session) && this.roundIncludes?.(session) !== false);
       const limitResultsCount = this.filter?.limitResults?.();
       if (!this.filter?.groupResults?.() || typeof limitResultsCount === "number") {
         filteredSessions.sort(this.sorter.compare.bind(this.sorter));

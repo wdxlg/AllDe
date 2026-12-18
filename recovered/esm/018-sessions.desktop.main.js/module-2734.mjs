@@ -1,4 +1,5 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
+import { roundFilters } from "./allde-round-preview.mjs";
 // Artifact: resources/app/out/vs/sessions/sessions.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/agentSessions/agentSessionsControl.ts
 import { Disposable, toDisposable } from "./module-0012.mjs";
@@ -468,6 +469,7 @@ var AgentSessionsControl = class extends Disposable {
       }
     }));
     this.computeRecentRepositoryLabels();
+    this._register(roundFilters(this.container, model, this.options.filter, this.sessionsDataSource, () => this.update()));
     list2.setInput(model);
     this._register(list2.onDidOpen((e4) => this.openAgentSession(e4)));
     this._register(list2.onContextMenu((e4) => this.showContextMenu(e4)));
@@ -762,7 +764,7 @@ var AgentSessionsControl = class extends Disposable {
     }
   }
   layout(height, width2) {
-    this.sessionsList?.layout(height, width2);
+    this.sessionsList?.layout(Math.max(0, height - 30), width2);
   }
   focus() {
     this.sessionsList?.domFocus();

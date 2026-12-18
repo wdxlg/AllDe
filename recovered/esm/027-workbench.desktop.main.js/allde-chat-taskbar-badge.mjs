@@ -24,6 +24,7 @@ import { IHostService } from "./module-1117.mjs";
 import { IEditorService } from "./module-0934.mjs";
 
 // ChatSessionStatus: 0 Failed, 1 Completed, 2 InProgress, 3 NeedsInput
+import { roundVisible, syncedRoundRead } from "./allde-round-preview.mjs";
 var STATUS_FAILED = 0;
 var STATUS_COMPLETED = 1;
 var STATUS_IN_PROGRESS = 2;
@@ -81,6 +82,7 @@ function sessionActivityStamp(session, chatModel) {
 }
 
 function recordSessionSeen(key, session, chatModel) {
+  if (!roundVisible(key)) return false;
   if (!key || !session) return false;
   const stamp = sessionActivityStamp(session, chatModel);
   const prev = SEEN.get(key);
@@ -144,6 +146,7 @@ function isSessionSeen(key, session, chatModel) {
 }
 
 function persistSessionReadOnce(key, session, chatModel) {
+  if (!roundVisible(key)) return false;
   if (!key || !session) return false;
   const stamp = sessionActivityStamp(session, chatModel);
   const token = `${stamp.startedAt}|${stamp.endedAt}|${stamp.lastReqId}`;
@@ -253,7 +256,8 @@ function sessionStateColor(session, tracker = SHARED_TRACKER) {
     PERSISTED_READ.delete(key);
     return "yellow";
   }
-  const visibleInForeground = safeCall(() => FOREGROUND_CHECKER?.(key) === true, false);
+  if (syncedRoundRead(session) === true) return void 0;
+  const visibleInForeground = roundVisible(key) && safeCall(() => FOREGROUND_CHECKER?.(key) === true, false);
   if (status === STATUS_FAILED || status === STATUS_COMPLETED) {
     if (visibleInForeground) {
       recordSessionSeen(key, session, chatModel);

@@ -354388,6 +354388,10 @@
     {
       "file": "allde-reply-enhance.mjs",
       "modulePath": "maintained/shared/allde-reply-enhance.mjs"
+    },
+    {
+      "file": "allde-round-preview.mjs",
+      "modulePath": "maintained/shared/allde-round-preview.mjs"
     }
   ],
   "publicExports": [

@@ -1,4 +1,5 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
+import { roundVisible, syncedRoundRead, publishRoundRead } from "./allde-round-preview.mjs";
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/agentSessions/agentSessionsModel.ts
 import { AgentSessionProviders, getAgentSessionProvider, getAgentSessionProviderIcon, getAgentSessionProviderName, isBuiltInAgentSessionProvider } from "./module-0982.mjs";
@@ -669,6 +670,7 @@ var AgentSessionsModel = class extends Disposable {
     return this.chatSessionsService.canSetChatSessionItemRead(session.resource);
   }
   isSessionVisibleInForegroundWidget(resource) {
+    if (!roundVisible(resource)) return false;
     if (typeof globalThis.__ocIsSessionVisibleInForeground === "function") {
       try {
         return globalThis.__ocIsSessionVisibleInForeground(resource) === true;
@@ -704,6 +706,8 @@ var AgentSessionsModel = class extends Disposable {
     if (this.isArchived(session)) {
       return true;
     }
+    const synced = syncedRoundRead(session);
+    if (synced !== undefined) return synced;
     if (this.ownsReadState(session)) {
       return session.providerIsRead ?? true;
     }
@@ -741,6 +745,7 @@ var AgentSessionsModel = class extends Disposable {
     return session.timing.lastRequestEnded ?? session.timing.lastRequestStarted ?? session.timing.created;
   }
   setRead(session, read, skipEvent) {
+    publishRoundRead(session, read);
     if (!read && typeof globalThis.__ocClearSessionSeen === "function") {
       try {
         globalThis.__ocClearSessionSeen(session.resource);

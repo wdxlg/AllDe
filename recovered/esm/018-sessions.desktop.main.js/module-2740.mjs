@@ -1197,15 +1197,7 @@ var ChatViewPane = class extends ViewPane {
     }
     this.titleControl?.update(model);
     this.updateActions();
-    if (oldModelResource) {
-      const capturedOldResource = oldModelResource;
-      this._register(disposableTimeout(() => {
-        const oldSession = this.agentSessionsService.model.getSession(capturedOldResource);
-        if (oldSession && !oldSession.isMarkedUnread()) {
-          oldSession.setRead(true);
-        }
-      }, 0));
-    }
+    // Switching away is not evidence that the final reply was visible.
     return model;
   }
   async updateWidgetLockState(sessionType) {

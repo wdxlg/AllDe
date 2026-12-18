@@ -1,4 +1,5 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
+import { redrawRoundTab, releaseRoundTab } from "./allde-round-preview.mjs";
 // Artifact: resources/app/out/vs/sessions/sessions.desktop.main.js
 // Original module marker: src/vs/workbench/browser/parts/editor/multiEditorTabsControl.ts
 import { $, Dimension, DragAndDropObserver, EventHelper, EventType, ModifierKeyEmitter, addDisposableListener, clearNode, findParentWithClass, getWindow, isMouseEvent, scheduleAtNextAnimationFrame } from "./module-0075.mjs";
@@ -630,7 +631,7 @@ var MultiEditorTabsControl = class extends EditorTabsControl {
     const tabBorderBottomContainer = $(".tab-border-bottom-container");
     tabContainer.appendChild(tabBorderBottomContainer);
     const eventsDisposable = this.registerTabListeners(tabContainer, tabIndex, tabsContainer, tabsScrollbar);
-    this.tabDisposables.push(combinedDisposable(gestureDisposable, eventsDisposable, tabActionBarDisposable, editorLabel));
+    this.tabDisposables.push(combinedDisposable(gestureDisposable, eventsDisposable, tabActionBarDisposable, editorLabel, { dispose: () => releaseRoundTab(tabContainer) }));
     return tabContainer;
   }
   toEditorIndex(tabIndex) {
@@ -1186,6 +1187,7 @@ var MultiEditorTabsControl = class extends EditorTabsControl {
     this.redrawTabSelectedActiveAndDirty(this.groupsView.activeGroup === this.groupView, editor, tabContainer, tabActionBar);
   }
   redrawTabLabel(editor, tabIndex, tabContainer, tabLabelWidget, tabLabel) {
+    const roundTab = redrawRoundTab(tabContainer, this.instantiationService, editor);
     const options3 = this.groupsView.partOptions;
     let name;
     let namePrefix;
@@ -1211,7 +1213,7 @@ var MultiEditorTabsControl = class extends EditorTabsControl {
     tabLabelWidget.setResource(
       { name, description, resource: EditorResourceAccessor.getOriginalUri(editor, { supportSideBySide: 3 /* BOTH */ }) },
       {
-        title: this.getHoverTitle(editor),
+        title: roundTab ? "" : this.getHoverTitle(editor),
         extraClasses: coalesce(["tab-label", fileDecorationBadges ? "tab-label-has-badge" : void 0].concat(editor.getLabelExtraClasses())),
         italic: !this.tabsModel.isPinned(editor),
         forceLabel,

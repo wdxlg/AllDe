@@ -1,4 +1,5 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
+import { watchRoundWidget } from "./allde-round-preview.mjs";
 // Artifact: resources/app/out/vs/sessions/sessions.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/chatWidget.ts
 import { $, Dimension, EventType, addDisposableListener, addStandardDisposableListener, append, clearNode, findParentWithClass, getTopLeftOffset, getWindow, isAncestor, scheduleAtNextAnimationFrame, setVisibility } from "./module-0075.mjs";
@@ -2085,6 +2086,7 @@ var ChatWidget = class extends Disposable {
     };
     updatePendingRequestKeys(false);
     this.viewModelDisposables.add(model.onDidChangePendingRequests(() => updatePendingRequestKeys(true)));
+    this.viewModelDisposables.add(watchRoundWidget(this, model));
     this.refreshParsedInput();
     this.viewModelDisposables.add(model.onDidChange((e4) => {
       if (e4.kind === "setAgent") {
@@ -2108,9 +2110,7 @@ var ChatWidget = class extends Disposable {
           this.inputPart?.clearTodoListWidget(this.viewModel?.sessionResource, true);
         }
         this.renderChatSuggestNextWidget();
-        if (this.visible && this.viewModel?.sessionResource) {
-          this.agentSessionsService.getSession(this.viewModel.sessionResource)?.setRead(true);
-        }
+        // watchRoundWidget waits for the foreground list to show the final reply.
       }
     }));
     if (this.listWidget && this.visible) {

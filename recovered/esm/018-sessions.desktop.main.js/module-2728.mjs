@@ -22,6 +22,7 @@ import { IChatService } from "./module-0973.mjs";
 import { IInstantiationService } from "./module-0077.mjs";
 import { IChatWidgetService } from "./module-0982.mjs";
 import { IAgentSessionsService } from "./module-1463.mjs";
+import { registerRoundPreview } from "./allde-round-preview.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/agentSessions/agentSessionHoverWidget.ts
@@ -60,7 +61,7 @@ var AgentSessionHoverWidget = class extends Disposable {
   onRendered() {
     this.modelRef ??= this.loadModel();
     if (this.listWidget) {
-      this.listWidget.layout(CHAT_LIST_HEIGHT, CHAT_HOVER_WIDTH);
+      this.listWidget.layout(CHAT_LIST_HEIGHT, this.contentElement.clientWidth || CHAT_HOVER_WIDTH);
       this.listWidget.refresh();
       return;
     }
@@ -76,7 +77,7 @@ var AgentSessionHoverWidget = class extends Disposable {
       this.domNode.textContent = typeof tooltip === "string" ? tooltip : tooltip.value;
       return;
     }
-    const modelRef = await this.chatService.acquireOrLoadSession(this.session.resource, "panel" /* Chat */, this.cts.token, "AgentSessionHoverWidget#loadModel");
+    const modelRef = await this.chatService.acquireOrLoadSession(this.session.resource, "panel" /* Chat */, this.cts.token, "AgentSessionHoverWidget#loadModel").catch(() => undefined);
     if (this._store.isDisposed) {
       modelRef?.dispose();
       return;
@@ -97,7 +98,7 @@ var AgentSessionHoverWidget = class extends Disposable {
       return;
     }
     if (this.listWidget) {
-      this.listWidget.layout(CHAT_LIST_HEIGHT, CHAT_HOVER_WIDTH);
+      this.listWidget.layout(CHAT_LIST_HEIGHT, this.contentElement.clientWidth || CHAT_HOVER_WIDTH);
       this.listWidget.refresh();
       return;
     }
@@ -121,7 +122,7 @@ var AgentSessionHoverWidget = class extends Disposable {
       }
     ));
     this.listWidget = listWidget;
-    listWidget.layout(CHAT_LIST_HEIGHT, CHAT_HOVER_WIDTH);
+    listWidget.layout(CHAT_LIST_HEIGHT, this.contentElement.clientWidth || CHAT_HOVER_WIDTH);
     listWidget.setScrollLock(true);
     listWidget.setViewModel(viewModel);
     listWidget.refresh();
@@ -286,4 +287,5 @@ AgentSessionHoverWidget = __decorateClass([
   __decorateParam(3, IChatWidgetService),
   __decorateParam(4, IAgentSessionsService)
 ], AgentSessionHoverWidget);
+registerRoundPreview(AgentSessionHoverWidget, IAgentSessionsService, IChatService, IChatWidgetService);
 export { HEADER_HEIGHT2, CHAT_LIST_HEIGHT, CHAT_HOVER_WIDTH, AgentSessionHoverWidget };

@@ -1,4 +1,5 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
+import { watchRoundWidget } from "./allde-round-preview.mjs";
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/chatWidget.ts
 import { $, Dimension, EventType, addDisposableListener, addStandardDisposableListener, append, clearNode, findParentWithClass, getTopLeftOffset, getWindow, isAncestor, scheduleAtNextAnimationFrame, setVisibility } from "./module-0075.mjs";
@@ -2083,6 +2084,7 @@ var ChatWidget = class extends Disposable {
     };
     updatePendingRequestKeys(false);
     this.viewModelDisposables.add(model.onDidChangePendingRequests(() => updatePendingRequestKeys(true)));
+    this.viewModelDisposables.add(watchRoundWidget(this, model));
     this.refreshParsedInput();
     this.viewModelDisposables.add(model.onDidChange((e) => {
       if (e.kind === "setAgent") {
@@ -2106,14 +2108,7 @@ var ChatWidget = class extends Disposable {
           this.inputPart?.clearTodoListWidget(this.viewModel?.sessionResource, true);
         }
         this.renderChatSuggestNextWidget();
-        // AllDe: only count as read when the window is in front; otherwise stay green until the
-        // user brings the window forward on this conversation (allde-chat-taskbar-badge.mjs).
-        if (this.visible && this.viewModel?.sessionResource && getWindow(this.domNode).document.visibilityState !== "hidden") {
-          if (getWindow(this.domNode).document.hasFocus()) {
-            this.agentSessionsService.getSession(this.viewModel.sessionResource)?.setRead(true);
-          }
-          globalThis.__ocRefreshSessionStateColors?.();
-        }
+        globalThis.__ocRefreshSessionStateColors?.();
       }
     }));
     if (this.listWidget && this.visible) {

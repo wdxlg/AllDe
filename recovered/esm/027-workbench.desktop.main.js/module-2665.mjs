@@ -139,7 +139,7 @@ async function openSessionDefault(accessor, session, openOptions) {
   const notificationService = accessor.get(INotificationService);
   const logService = accessor.get(ILogService);
   try {
-    session.setRead(true);
+    // Opening can target a background group. Only the visible widget marks a reply read.
     let sessionOptions;
     if (isLocalAgentSessionItem(session)) {
       sessionOptions = {};

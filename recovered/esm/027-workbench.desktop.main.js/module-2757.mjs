@@ -1,4 +1,5 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
+import { bindRound } from "./allde-round-preview.mjs";
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/widgetHosts/viewPane/chatViewTitleControl.ts
 import { Disposable, MutableDisposable } from "./module-0012.mjs";
@@ -29,6 +30,7 @@ var ChatViewTitleControl = class extends Disposable {
     this.onDidChangeHeight = this._onDidChangeHeight.event;
     this.title = void 0;
     this.titleLabel = this._register(new MutableDisposable());
+    this.roundBinding = this._register(new MutableDisposable());
     this.modelDisposables = this._register(new MutableDisposable());
     this.lastKnownHeight = 0;
     this.render(this.container);
@@ -125,9 +127,15 @@ var ChatViewTitleControl = class extends Disposable {
       }));
     }, true));
     parent.appendChild(this.titleContainer);
+    this.bindTitlePreview();
+  }
+  bindTitlePreview() {
+    const model = this.model;
+    this.roundBinding.value = this.titleContainer && model?.sessionResource ? bindRound(this.titleContainer, this.instantiationService, model.sessionResource, { title: true, label: model.title }) : undefined;
   }
   update(model) {
     this.model = model;
+    this.bindTitlePreview();
     this.modelDisposables.value = model?.onDidChange((e) => {
       if (e.kind === "setCustomTitle" || e.kind === "addRequest") {
         this.doUpdate();

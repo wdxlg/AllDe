@@ -95,7 +95,6 @@ var AgentSessionProjectionService = class extends Disposable {
    * Opens a session in the chat panel without entering projection mode.
    */
   async _openSessionInChatPanel(session) {
-    session.setRead(true);
     await this.chatSessionsService.activateChatSessionItemProvider(session.providerType);
     await this.chatWidgetService.openSession(session.resource, void 0, {
       title: { preferred: session.label },
