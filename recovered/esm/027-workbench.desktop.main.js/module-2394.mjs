@@ -2018,7 +2018,8 @@ var ChatWidget = class extends Disposable {
     this.chatSuggestNextWidget.hide();
     this.chatTipService.resetSession();
     this.clearGettingStartedTip();
-    this.inputPart.setInputModel(model.inputModel, model.getRequests().length === 0, model.sessionResource);
+    // Embedded drafts belong to their own input model, not the shared empty Chat draft.
+    this.inputPart.setInputModel(model.inputModel, !this.viewOptions.isolateDraft && model.getRequests().length === 0, model.sessionResource);
     this.viewModel = this.instantiationService.createInstance(ChatViewModel, model, void 0);
     if (!this.viewOptions.isSessionsWindow) {
       this.viewModelDisposables.add(autorun((reader) => this.setReadOnly(model.isReadOnly.read(reader))));
@@ -2356,8 +2357,10 @@ var ChatWidget = class extends Disposable {
       }
       this._submitHandlerInFlight = true;
       try {
+        const submittingViewModel = this.viewModel;
         const inputValue2 = !query ? this.getInput() : query.query;
         await saveAllBeforeChatSend(this.configurationService, this.editorService);
+        if (this.viewModel !== submittingViewModel) return;
         savedBeforeSend = true;
         const attachedContext2 = this.input.getAttachedContext().asArray();
         const handled = await this.viewOptions.submitHandler(inputValue2, this.input.currentModeKind, attachedContext2, options3.isVoiceModeInput);

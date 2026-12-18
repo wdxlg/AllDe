@@ -280,7 +280,7 @@ function referenceKind(row, fallback = "Resource") {
   return fallback;
 }
 
-function serializeExplicitReference(reference) {
+function serializeExplicitReference(reference, pathFor = referencePath) {
   if (!reference || typeof reference !== "object") return void 0;
   const row = reference;
   const label = referenceLabel(row);
@@ -308,14 +308,14 @@ ${boundAttachedReference(value)}`;
     }
     return `[${referenceKind(row)}]
 name: ${label}
-path: ${referencePath(value)}`;
+path: ${pathFor(value)}`;
   }
   if (value instanceof vscode19.Location) {
     const start = value.range.start;
     const end = value.range.end;
     return `[File]
 name: ${label}
-path: ${referencePath(value.uri)}
+path: ${pathFor(value.uri)}
 range: ${start.line + 1}:${start.character + 1}-${end.line + 1}:${end.character + 1}`;
   }
   if (value && typeof value === "object") {
@@ -327,7 +327,7 @@ range: ${start.line + 1}:${start.character + 1}-${end.line + 1}:${end.character 
     if (binaryReference instanceof vscode19.Uri) {
       return `[File]
 name: ${label}
-path: ${referencePath(binaryReference)}`;
+path: ${pathFor(binaryReference)}`;
     }
   }
   return void 0;
@@ -361,19 +361,19 @@ async function collectPastedImages(references) {
   return images;
 }
 
-function serializeExplicitReferences(references) {
+function serializeExplicitReferences(references, pathFor) {
   if (!Array.isArray(references) || references.length === 0) return "";
   const chunks = [];
   for (const reference of references) {
-    const value = serializeExplicitReference(reference);
+    const value = serializeExplicitReference(reference, pathFor);
     if (!value) continue;
     chunks.push("--- ATTACHMENT ---\n" + value);
   }
   return chunks.join("\n\n");
 }
 
-function promptWithReferences(prompt, references) {
-  const attached = serializeExplicitReferences(references);
+function promptWithReferences(prompt, references, pathFor) {
+  const attached = serializeExplicitReferences(references, pathFor);
   if (!attached) return prompt;
   return [
     prompt,
@@ -5139,9 +5139,117 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
       } catch {}
     }
   };
+  // Workflow slots are real local Chat sessions. Only resources returned by
+  // the workbench can be bound; never infer routing from focus or prompt text.
+  const blueprintInputs = new Map();
+  const nativeTools = new Set(BRIDGE_TOOL_DEFINITIONS.map(tool => tool.name));
+  nativeTools.add('wait');
+  const inputCommand = spec => vscode19.commands.executeCommand('allde.chat.blueprintInput', spec);
+  let inputGeneration = 0, inputQueue = Promise.resolve(), activeInput;
+  // Keep stale resources routed here (with no submit callback) until disposal:
+  // an in-flight send from a closed pane must never start an ordinary Chat turn.
+  if (chatTaskBridge) chatTaskBridge.blueprintChat = {
+    layout(spec, submit) {
+      const generation = ++inputGeneration;
+      if (activeInput) blueprintInputs.set(activeInput.resource, null);
+      activeInput = undefined;
+      const apply = async () => {
+        if (generation !== inputGeneration) return false;
+        const resource = await inputCommand(spec);
+        if (!resource || !spec.box) return false;
+        blueprintInputs.set(resource, null);
+        if (generation !== inputGeneration) return false;
+        const binding = { key: spec.key, resource, action: spec.action };
+        activeInput = binding;
+        blueprintInputs.set(resource, data => submit(data, () => activeInput?.resource === resource && activeInput.action === binding.action && !data.token.isCancellationRequested));
+        const bound = await inputCommand({ bind: resource });
+        if (!bound && activeInput === binding) {
+          activeInput = undefined;
+          blueprintInputs.set(resource, null);
+        }
+        return !!bound;
+      };
+      inputQueue = inputQueue.then(apply, apply);
+      return inputQueue;
+    },
+    async submitNode(key) {
+      await inputQueue;
+      if (!activeInput || activeInput.key !== key || !await inputCommand({ submit: activeInput.resource })) throw new Error('节点输入框未就绪，请重新打开节点。');
+    },
+    // Use the same resolver at discovery and dispatch. A graph's hard read-only
+    // boundary wins even over a per-tool allow from the parent Chat session.
+    rules(chat, readOnlyTools) {
+      const servers = new Map(chat.mcp || []);
+      const settings = chat.permissions;
+      return {
+        categories: settings.categories,
+        bindOwner(owner) {
+          // The runtime uses the graph node owner for model tools and sandbox decisions.
+          const perm = readOnlyTools ? { mode: 'readonly', sandbox: chat.config.perm.sandbox } : chat.config.perm;
+          ocRegisterOwnerSessionCfg(owner, { perm, persona: chat.config.persona });
+          runtime.automation?.setOwnerPersona?.(owner, chat.config.persona);
+        },
+        async subagentParams(model, tools) {
+          if (readOnlyTools || !chat.subagents) return { subagents: false };
+          const options = chat.subagents;
+          const override = ocSubagentModelNeedsOverride(options, model.vendor, model.id)
+            ? await ocResolveSubagentRuntime(options.model, modelProviders, context) : undefined;
+          const profiles = await ocBuildSubagentProfiles(modelProviders, context, output2, options, name =>
+            !BUILTIN_AGENT_TOOL_NAMES.has(name) && !tools.has(name) && !allDePickerDisabled(name) &&
+            resolveOcChatToolPermission(settings, name, { custom: true }).decision !== 'deny');
+          return { ...ocSubagentRunParams(options, override), subagentProfiles: profiles };
+        },
+        resolve(name, category, via) {
+          if (allDePickerDisabled(name)) return { decision: 'deny' };
+          const mcp = category === 'mcp', custom = via === 'custom';
+          if (mcp && !servers.has(name)) return { decision: 'deny' };
+          if (!mcp && !custom && !nativeTools.has(name) && !via?.startsWith('parity-')) return { decision: 'deny' };
+          const verdict = resolveOcChatToolPermission(settings, name, { mcp, mcpServer: servers.get(name), custom });
+          if (readOnlyTools && !readOnlyTools.has(name) && verdict.source !== 'always') return { decision: 'deny' };
+          return verdict;
+        }
+      };
+    }
+  };
+  context.subscriptions.push({ dispose() { inputGeneration++; activeInput = undefined; blueprintInputs.clear(); } });
+  async function submitBlueprint(request, stream, token, submit) {
+    try {
+      if (!submit) throw new Error('蓝图输入已切换，请回到对应节点。');
+      const owner = 'blueprint:' + ocSessionResourceString(request.sessionResource);
+      // Fail closed if this particular draft can no longer supply a snapshot.
+      ocOwnerSessionCfg.delete(owner);
+      const cfg = await ocResolveSessionConfig(request.sessionResource, owner, runtime.automation?.personaFor?.('chat')?.id ?? '', output2);
+      const root = await resolveConversationWorkspace(request.sessionResource);
+      if (!root || !cfg?.perm) throw new Error('无法读取 Chat 的目录或权限，请重新选择。');
+      const permissions = ocChatPermissionSettings(owner);
+      const model = request.model;
+      if (!model?.id || !model.vendor || model._ocMissingSelectedModelId) throw new Error('请选择可用的 Chat 模型。');
+      const images = await collectPastedImages(request.references);
+      // Workspace-relative labels are ambiguous when the blueprint targets a subfolder.
+      const promptBlock = promptWithReferences('', request.references, uri => uri.scheme === 'file' ? uri.fsPath : referencePath(uri));
+      const names = (request.references || []).filter(Boolean).map(referenceLabel);
+      const subagents = await ocReadSubagentOptions(request.sessionResource);
+      if (token.isCancellationRequested) return {};
+      const result = await submit({
+        root, prompt: String(request.prompt ?? '').trim(), model: { vendor: model.vendor, id: model.id, name: model.name || model.id },
+        config: { perm: cfg.perm, persona: cfg.persona ?? '' }, permissions, subagents,
+        mcp: [...collectEnabledMcpTools(request.tools).servers], modeInstructions: selectedModeInstructions(request.modeInstructions2?.content),
+        modelConfig: request.modelConfiguration, payload: { images, promptBlock, names }, token
+      });
+      if (!result) await inputCommand({ restore: ocSessionResourceString(request.sessionResource) });
+      if (result) stream.markdown('已提交至蓝图画布。');
+      return { metadata: { allde: true, blueprint: true } };
+    } catch (error) {
+      const message = String(error?.message || error);
+      await Promise.resolve(inputCommand({ restore: ocSessionResourceString(request.sessionResource) })).catch(() => {});
+      void vscode19.window.showErrorMessage('蓝图：' + message);
+      return { errorDetails: { message } };
+    }
+  }
   const handler = async (request, chatContext, stream, token) => {
     if (globalThis.__ocUpdatingShutdown) return { errorDetails: { message: '正在切换版本，请在重启后发送。' } };
     const sr = ocSessionResourceString(request?.sessionResource);
+    if (sr && blueprintInputs.has(sr)) return submitBlueprint(request, stream, token, blueprintInputs.get(sr));
     const key = JSON.stringify([sr, request?.id]);
     const ticket = globalThis.__ocPendingUpdateCheckpoints.get(key);
     if (ticket) {

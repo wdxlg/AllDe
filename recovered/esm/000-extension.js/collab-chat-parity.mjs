@@ -1373,8 +1373,10 @@ export async function collectCollabChatTools({ bridge, workspaceRoot, team, memb
     if (EXCLUDED_COLLAB_CHAT_TOOLS.has(tool.name)) return;
     if (disabledSet.has(tool.name)) return;
     const cat = classifyCollabToolCategory(tool.name);
-    // Member-level tool whitelist check
-    if (member) {
+    // Native Chat sessions supply their own capability resolver, including
+    // their MCP selection. Ordinary team members keep the team policy.
+    const nativeRule = permRules?.resolve?.(tool.name, cat, meta.via);
+    if (member && !nativeRule) {
       if (cat === 'mcp') {
         if (!memberWantsMcp(member, tool.name)) return;
       } else if (cat !== 'control' && !memberAllowsTool(member, tool.name)) {
@@ -1382,7 +1384,7 @@ export async function collectCollabChatTools({ bridge, workspaceRoot, team, memb
       }
     }
     // Per-channel permission rules check: explicit 'deny' removes tool from offer list
-    const ruleDecision = permRules?.tools?.[tool.name] || permRules?.categories?.[cat] || '';
+    const ruleDecision = nativeRule?.decision || permRules?.tools?.[tool.name] || permRules?.categories?.[cat] || '';
     if (ruleDecision === 'deny') return;
     // Read-only mode: only offer read & control tools unless explicitly allowed by rule
     if (permMode === 'readonly' && cat !== 'read' && cat !== 'control' && ruleDecision !== 'allow' && ruleDecision !== 'ask') {
@@ -1602,6 +1604,9 @@ export async function runCollabMemberTurn({
   userPrompt,
   conversationHistory = [],
   attachments = [],
+  attachmentPayload,
+  nativeModeInstructions,
+  requestConfiguration,
   extraLocalTools = [],
   workspaceRoot,
   workspaceScope = '',
@@ -1623,6 +1628,7 @@ export async function runCollabMemberTurn({
   onCheckpoint
 }) {
   const owner = deterministicOwnerUuid(`${teamId}|${channel}|${member?.id || 'sub'}`);
+  permRules?.bindOwner?.(owner);
   // team-tools-20261210: team_* 工具按 owner 认出是哪个团队的哪个成员
   try { const reg = globalThis.__ocCollabOwnerMembers instanceof Map ? globalThis.__ocCollabOwnerMembers : (globalThis.__ocCollabOwnerMembers = new Map()); if (member?.id) reg.set(owner, { teamId, channel, memberId: member.id }); } catch {}
   // chat-collab-20261210: 成员模型选「跟随 Chat 当前模型」时用 Chat 最近一次用的模型
@@ -1649,7 +1655,7 @@ export async function runCollabMemberTurn({
     nativeCtx = await service.prepareNative(owner, workspaceRoot || undefined, permMode === 'readonly' ? 'ask' : 'code', member?.roleId, {
       stableBrief: true,
       model: String(modelRef?.id || ''),
-      surface: 'collab' // chat-collab-20261210: 协作身份按「协作」入口取规则，Chat 专属规则组不会混进来
+      surface: nativeModeInstructions ? 'chat' : 'collab'
     });
   } catch {}
 
@@ -1658,9 +1664,9 @@ export async function runCollabMemberTurn({
   let chatTask = null;
 
   // 3. Build attachments, @mentions, .allde/rules/*.md, memory_delta, background_jobs
-  const { images, promptBlock: attBlock } = attachmentStore
+  const { images, promptBlock: attBlock } = attachmentPayload ?? (attachmentStore
     ? attachmentStore.buildTurnAttachmentsPayload(attachments)
-    : { images: [], promptBlock: '' };
+    : { images: [], promptBlock: '' });
 
   let mentionBlock = '';
   if (!compactOnly && (workspaceRoot || /@(?:problems|errors)\b/i.test(userPrompt))) {
@@ -1735,6 +1741,8 @@ export async function runCollabMemberTurn({
   const executeSingleTool = async (name, rawArgs, callToken) => {
     const def = toolMap.get(name);
     if (!def) return { isError: true, content: [{ type: 'text', text: `未启用或未知的工具：${name}` }] };
+    const nativeRule = permRules?.resolve?.(name, def.category, def.via);
+    if (nativeRule?.decision === 'deny') return toolError('CHAT_DENIED', `当前对话权限禁止 ${name}。`);
     let args = rawArgs && typeof rawArgs === 'object' ? { ...rawArgs } : {};
     if (typeof rootFixArgs === 'function' && def.via !== 'local' && !name.startsWith('parity-')) {
       try {
@@ -1766,7 +1774,8 @@ export async function runCollabMemberTurn({
         cts
       });
     }
-    if (def.via === 'parity-wait-event' || name === 'wait_for_event') {
+    const waitEvent = def.via === 'parity-wait-event' || name === 'wait_for_event';
+    if (waitEvent && !nativeRule) {
       return await executeWaitForEvent(args, callToken || cts?.token, workspaceRoot);
     }
 
@@ -1786,7 +1795,7 @@ export async function runCollabMemberTurn({
     // Permission check (category/tool override -> readonly -> read-only shell auto-approve -> learned approvals.json -> high-risk guard -> inline card)
     const cat = def.category || classifyCollabToolCategory(name);
     if (def.via !== 'local') {
-      const ruleDecision = permRules?.tools?.[name] || permRules?.categories?.[cat] || '';
+      const ruleDecision = nativeRule?.decision || permRules?.tools?.[name] || permRules?.categories?.[cat] || '';
       if (ruleDecision === 'deny') {
         return { isError: true, content: [{ type: 'text', text: `当前对话权限设置禁止了工具 ${name}。` }] };
       }
@@ -1798,7 +1807,8 @@ export async function runCollabMemberTurn({
       const isReadOnlyCmd = name === 'run_command' && !danger && isSafeReadOnlyShellCommand(args.command);
       // allde-highrisk-same-20261215: high-risk calls follow the same rules as every other call (remembered approvals, allow rules, mode);
       // only an explicit 危险操作 setting (categories.danger) makes them stricter, and a tool set to 允许 still wins
-      const dangerRule = danger && permRules?.tools?.[name] !== 'allow' ? (permRules?.categories?.danger || '') : '';
+      const explicitAllow = nativeRule ? nativeRule.source === 'tool' && ruleDecision === 'allow' : permRules?.tools?.[name] === 'allow';
+      const dangerRule = danger && !explicitAllow ? (permRules?.categories?.danger || '') : '';
       if (dangerRule === 'deny') {
         return { isError: true, content: [{ type: 'text', text: `当前对话权限设置禁止了危险操作（${danger}），${name} 没有执行。` }] };
       }
@@ -1847,6 +1857,7 @@ export async function runCollabMemberTurn({
       }
     }
 
+    if (waitEvent) return await executeWaitForEvent(args, callToken || cts?.token, workspaceRoot);
     // Snapshot files before apply_patch so we can compute exact +/- lines & Review diff!
     if (name === 'apply_patch' && typeof args.patch === 'string') {
       diffTracker.snapshotBeforePatch(args.patch);
@@ -1975,7 +1986,9 @@ export async function runCollabMemberTurn({
         usedEngine = true;
         const subParams = compactOnly
           ? { subagents: false }
-          : await buildEngineSubagentParams(engine, subagentOpts, modelRef);
+          : permRules?.subagentParams
+            ? await permRules.subagentParams(modelRef, toolMap)
+            : await buildEngineSubagentParams(engine, subagentOpts, modelRef);
 
         const ocContextConfig = vscode.workspace.getConfiguration('allde.context');
         const contextCompaction = {
@@ -1992,7 +2005,7 @@ export async function runCollabMemberTurn({
           } catch { return undefined; }
         })();
 
-        const modeInstructions = [
+        const modeInstructions = nativeModeInstructions || [
           `Permission mode: ${permMode === 'readonly' ? 'Read-Only (inspect only; file edits and terminal commands disabled)' : permMode} (AllDe Team Collaboration Chat).`,
           `You are speaking and acting directly inside the Team Collaboration conversation as member "${member?.name || '协作成员'}" (${member?.roleName || 'member'}).`,
           workspaceRoot ? `Active conversation workspace directory: ${workspaceRoot}. Use absolute paths inside this workspace or relative paths resolved against it.` : '',
@@ -2203,7 +2216,7 @@ export async function runCollabMemberTurn({
             isYieldRequested: () => Boolean(yieldState?.yieldRequested),
             chatTaskOwnerId: owner,
             cancellationToken: cts.token,
-            requestConfiguration: memberRequestOptions(member).configuration,
+            requestConfiguration: requestConfiguration ?? memberRequestOptions(member).configuration,
             onTrace: item => {
               const d = item?.data && typeof item.data === 'object' ? item.data : {};
               if (item?.type === 'model_thinking_delta') {
@@ -2343,7 +2356,7 @@ export async function runCollabMemberTurn({
       finalAnswer = await withFallbackModel(lmModel, member, async (useLm, mark) => {
         const userParts = [
           new vscode.LanguageModelTextPart(
-            [personaText, memberLayer, effectiveSystemRules, nativeBrief, fullPrompt].filter(Boolean).join('\n\n')
+            [personaText, memberLayer, effectiveSystemRules, nativeModeInstructions, nativeBrief, fullPrompt].filter(Boolean).join('\n\n')
           )
         ];
         if (images.length && vscode.LanguageModelDataPart?.image) {
@@ -2358,7 +2371,7 @@ export async function runCollabMemberTurn({
         let acc = '';
         for (let round = 0; !cts.token.isCancellationRequested && !yieldState?.yieldRequested; round++) {
           const resp = await useLm.sendRequest(msgs, {
-            ...memberRequestOptions(member),
+            ...(requestConfiguration ? { configuration: requestConfiguration } : memberRequestOptions(member)),
             ...(lmTools.length ? { tools: lmTools } : {})
           }, cts.token);
           let seg = '';

@@ -53,11 +53,10 @@ function call(action, input = {}) {
   return new Promise((resolve, reject) => {
     const id = 'rg_' + (++seq);
     // The native picker owns its lifetime, including dismissal via Escape.
-    const nativePicker = action === 'pickModel' || action === 'pickHistory' || (action === 'blueprint' && input?.op === 'pickRoot');
-    const dictation = action === 'blueprint' && input?.op === 'voice';
+    const nativePicker = action === 'pickModel' || action === 'pickHistory';
     const timer = nativePicker ? undefined : setTimeout(() => {
       if (pending.delete(id)) reject(new Error('超时'));
-    }, dictation ? 120000 : 30000);
+    }, 30000);
     pending.set(id, { resolve, reject, timer });
     vscode.postMessage({ type: 'action', id, action, input });
   });

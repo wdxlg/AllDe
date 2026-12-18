@@ -321,26 +321,7 @@ mark{background:color-mix(in srgb,#f5c518 40%,transparent);color:inherit;border-
           <button type="button" data-mode="direct" aria-pressed="false" title="单节点立即执行"><span class="codicon codicon-play" aria-hidden="true"></span>直接执行</button>
         </div>
       </div>
-      <div class="bp-composer">
-        <div id="bp-attachments" aria-live="polite" aria-label="蓝图附件" hidden></div>
-        <textarea class="wk-textarea" id="bp-goal" aria-label="蓝图目标" rows="4" maxlength="4000" required placeholder="描述任务目标，或粘贴截图补充说明…"></textarea>
-        <div class="wk-row bp-options">
-          <input type="file" id="bp-files" multiple hidden>
-          <button type="button" class="wk-icon-btn" id="bp-attach" title="添加图片或文本文件（也可粘贴、拖入）" aria-label="添加附件"><span class="codicon codicon-add" aria-hidden="true"></span></button>
-          <button type="button" class="wk-btn ghost" id="bp-model" aria-haspopup="dialog" aria-expanded="false" title="选择模型">
-            <span class="codicon codicon-sparkle" aria-hidden="true"></span><span class="wk-ellipsis" id="bp-model-label">跟随 Chat</span><span class="codicon codicon-chevron-down" aria-hidden="true"></span>
-          </button>
-          <span class="wk-spacer"></span>
-          <button type="button" class="wk-icon-btn" id="bp-voice" aria-pressed="false" aria-label="语音输入" title="语音输入（右键设置识别语言）"><svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="2" width="6" height="10" rx="3"/><path d="M4 9a6 6 0 0 0 12 0M10 15v3M7 18h6"/></svg></button>
-          <button class="wk-btn primary" id="bp-begin" type="submit" disabled aria-label="生成分工" title="生成分工 (Ctrl / ⌘ + Enter)"><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4M4.5 9.5 10 4l5.5 5.5"/></svg></button>
-        </div>
-      </div>
-      <div id="bp-settings" class="wk-row" role="group" aria-label="蓝图设置">
-        <button type="button" class="wk-btn ghost" id="bp-directory" aria-expanded="false"><span class="codicon codicon-folder" aria-hidden="true"></span><span class="wk-ellipsis" id="bp-folder">目录</span><span class="codicon codicon-chevron-down" aria-hidden="true"></span></button>
-        <button type="button" class="wk-btn ghost" id="bp-permission" aria-expanded="false"><span class="codicon codicon-lock" aria-hidden="true"></span><span id="bp-access">权限</span><span class="codicon codicon-chevron-down" aria-hidden="true"></span></button>
-        <button type="button" class="wk-btn ghost" id="bp-persona" aria-expanded="false"><svg width="15" height="15" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.5"/><circle cx="10" cy="7" r="2.6"/><path d="M4.5 16a5.7 5.7 0 0 1 11 0"/></svg><span id="bp-persona-name" class="wk-ellipsis">人设</span><span class="codicon codicon-chevron-down" aria-hidden="true"></span></button>
-      </div>
-      <div id="bp-menu" popover="auto" role="group"></div>
+      <div id="bp-goal-slot" class="bp-chat-slot" role="status" aria-label="蓝图目标"></div>
     </form>
   </section>
   <section id="bp-project" class="wk-content" hidden>
@@ -371,7 +352,7 @@ mark{background:color-mix(in srgb,#f5c518 40%,transparent);color:inherit;border-
         </div>
         <div id="bp-log" class="wk-scroll" role="tabpanel" tabindex="0" aria-labelledby="bp-chat-tab"></div>
         <div id="bp-interact" hidden></div>
-        <form id="bp-steer" class="wk-pane-foot"><textarea class="wk-textarea" id="bp-note" rows="2" maxlength="4000" aria-label="给节点的补充指令" placeholder="补充要求…"></textarea>
+        <form id="bp-steer" class="wk-pane-foot"><div id="bp-note-slot" class="bp-chat-slot" role="status" aria-label="给节点的补充指令"></div>
           <div class="wk-row">
             <button type="button" class="wk-icon-btn" id="bp-reset" title="重置节点" aria-label="重置节点"><span class="codicon codicon-debug-restart" aria-hidden="true"></span></button>
             <button type="button" class="wk-btn ghost" id="bp-edit"><span class="codicon codicon-edit" aria-hidden="true"></span>编辑分工</button>

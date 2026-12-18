@@ -8,7 +8,7 @@ import { clearChatEditor } from "./module-2564.mjs";
 import { ServiceCollection } from "./module-0440.mjs";
 import { IContextKeyService } from "./module-0089.mjs";
 import { ChatContextKeys } from "./module-0965.mjs";
-import { ChatWidget } from "./module-2394.mjs";
+import { ChatWidget, MIN_LIST_HEIGHT } from "./module-2394.mjs";
 import { editorBackground, editorForeground } from "./module-0229.mjs";
 import { EDITOR_DRAG_AND_DROP_BACKGROUND } from "./module-0912.mjs";
 import { inputBackground } from "./module-0233.mjs";
@@ -30,6 +30,166 @@ import { ITextResourceConfigurationService } from "./module-0204.mjs";
 import { IEditorService } from "./module-0934.mjs";
 import { IEditorGroupsService } from "./module-0933.mjs";
 import { createOpenCodeEditorOverflowDomNode, installAllDeChatSessionControls } from "./module-2765.mjs";
+import { CommandsRegistry, ICommandService } from "./module-0087.mjs";
+import { DisposableStore, toDisposable } from "./module-0012.mjs";
+
+// Both editor surfaces own a real ChatWidget. Keep input contributions, context
+// actions, paste/drop, model configuration and the native send path together.
+function createEditorChat(owner, parent, options) {
+  parent.classList.add("chat-editor-relative");
+  const scope = owner._register(owner.contextKeyService.createScoped(parent));
+  const services = owner._register(owner.instantiationService.createChild(new ServiceCollection([IContextKeyService, scope])));
+  ChatContextKeys.inChatEditor.bindTo(scope).set(true);
+  const widget = owner._register(services.createInstance(ChatWidget, "panel", void 0, {
+    autoScroll: mode => mode !== "ask",
+    readOnlyBannerAtTop: true, renderFollowups: true, supportsFileReferences: true, enableFind: true,
+    rendererOptions: {
+      renderTextEditsAsSummary: () => true,
+      referencesExpandedWhenEmptyResponse: false,
+      progressMessageAtBottomOfResponse: mode => mode !== "ask"
+    },
+    editorOverflowWidgetsDomNode: createOpenCodeEditorOverflowDomNode(owner, parent),
+    enableImplicitContext: true, enableWorkingSet: "explicit", supportsChangingModes: true,
+    dndContainer: parent, ...options
+  }, {
+    listForeground: editorForeground, listBackground: editorBackground,
+    overlayBackground: EDITOR_DRAG_AND_DROP_BACKGROUND, inputEditorBackground: inputBackground,
+    resultEditorBackground: editorBackground
+  }));
+  return { widget, scope };
+}
+
+// The workflow page lives in a sandboxed iframe. Its only input here is the
+// position of a slot; the widget is a workbench-owned sibling, never iframe HTML.
+const blueprintEditors = new Map();
+function mountBlueprintEditor(accessor, webview) {
+  const store = new DisposableStore();
+  const owner = {
+    instantiationService: accessor.get(IInstantiationService),
+    contextKeyService: accessor.get(IContextKeyService),
+    _register: value => store.add(value)
+  };
+  const chat = accessor.get(IChatService), commands = accessor.get(ICommandService);
+  const host = append(webview.container, $(".allde-blueprint-input"));
+  host.style.cssText = "position:absolute;z-index:2;display:none;overflow:auto;pointer-events:auto;background:var(--vscode-editor-background)";
+  store.add(toDisposable(() => { host.remove(); blueprintEditors.delete(webview); }));
+  store.add(webview.onDidDispose(() => store.dispose()));
+  const drafts = new Map();
+  let active, visible = false;
+  try {
+    const { widget } = createEditorChat(owner, host, {
+      renderInputOnTop: true, isolateDraft: true,
+      clear: () => { widget.setInput(""); widget.attachmentModel.clear(); },
+      // The participant receives the original ChatRequest, including resolved
+      // variables. Never let an unbound or hidden draft send to ordinary Chat.
+      submitHandler: async () => {
+        if (!visible || !active?.bound || active.ref.object !== widget.viewModel?.model) return true;
+        active.submitted = { text: widget.getInput(), attachments: [...widget.attachmentModel.attachments] };
+        return false;
+      }
+    });
+    widget.render(host);
+    widget.input.options.suppressModelPersistence = true;
+    const controls = installAllDeChatSessionControls(owner, widget, host);
+    // Blueprint drafts are scoped from the start: using their menus must not
+    // mutate the defaults or the draft in the right-hand Chat pane.
+    controls.ocSessionStarted = resource => !!(resource ?? widget.viewModel?.sessionResource);
+    const hide = () => {
+      visible = false;
+      if (active) active.bound = false;
+      widget.setVisible(false);
+      host.style.display = "none";
+    };
+    const layout = async spec => {
+      if (!spec?.box) { hide(); return; }
+      const { key, box, root, model, config } = spec;
+      if (![box.left, box.top, box.width, box.height, box.clipTop, box.clipBottom].every(Number.isFinite) || box.width <= 0 || box.height <= 0) { hide(); return; }
+      let draft = drafts.get(key);
+      if (draft !== active || !draft) hide();
+      if (!draft) {
+        const ref = store.add(chat.startNewLocalSession("panel", { canUseTools: true, temporary: true, debugOwner: "AllDe#blueprint" }));
+        draft = { ref, resource: ref.object.sessionResource.toString(), bound: false };
+        if (root) {
+          await commands.executeCommand("allde.chat.webWorkspace", { action: "set", sessionResource: draft.resource, entry: { kind: "folder", path: root } });
+          if (config) await commands.executeCommand("allde.chat.sessionConfig", { op: "set", sessionResource: draft.resource, patch: config });
+        }
+        drafts.set(key, draft);
+      }
+      if (store.isDisposed) return;
+      Object.assign(host.style, { display: "block", left: box.left * 100 + "%", top: box.top * 100 + "%", width: box.width * 100 + "%", height: box.height * 100 + "%" });
+      host.style.clipPath = `inset(${100 * box.clipTop}% 0 ${100 * box.clipBottom}% 0)`;
+      if (active !== draft) {
+        if (active) {
+          widget.inputPart.flushInputStateToModel();
+          active.submitted = undefined;
+        }
+        active = draft;
+        widget.setModel(draft.ref.object);
+        for (const [oldKey, old] of drafts) if (old !== active && !spec.keep.includes(oldKey)) {
+          drafts.delete(oldKey);
+          store.delete(old.ref);
+        }
+        widget.setInputPlaceholder(root ? "补充要求，或添加上下文…" : "描述蓝图目标，或添加上下文…");
+        controls.ocMountInputChips();
+        controls.ocRefreshWorkspaceUi(true);
+      }
+      if (model && draft.model !== model.vendor + ":" + model.id) {
+        const selected = widget.input.getModels().find(m => m.metadata.vendor === model.vendor && m.metadata.id === model.id);
+        if (selected) {
+          widget.input.setCurrentLanguageModel(selected, false, false);
+          draft.model = model.vendor + ":" + model.id;
+        }
+      }
+      visible = true;
+      widget.setVisible(true);
+      // History and execution live on the graph. Reserve the whole slot for
+      // the native input, including the attachment tray and secondary toolbar.
+      widget.listContainer.style.setProperty("display", "none", "important");
+      widget.welcomeMessageContainer.style.setProperty("display", "none", "important");
+      widget.setInputPartMaxHeightOverride(host.clientHeight + MIN_LIST_HEIGHT);
+      widget.layout(host.clientHeight, host.clientWidth);
+      if (spec.focus) widget.focusInput();
+      return draft.resource;
+    };
+    const entry = {
+      layout, hide,
+      restore(resource) {
+        if (active?.resource !== resource || !active?.submitted || widget.viewModel?.model !== active.ref.object) return;
+        const { text, attachments } = active.submitted;
+        active.submitted = undefined;
+        // A newer edit always wins over a late rejection or dismissed replan.
+        if (widget.getInput() || widget.attachmentModel.attachments.length) return;
+        widget.setInput(text);
+        widget.attachmentModel.clearAndSetContext(...attachments);
+      },
+      bind(resource) {
+        if (!visible || active?.resource !== resource) return false;
+        active.bound = true;
+        return true;
+      },
+      async submit(resource) {
+        if (!visible || !active?.bound || active.resource !== resource || widget.viewModel?.model !== active.ref.object) return false;
+        if (widget.viewModel.model.hasActiveRequest.get()) return false;
+        // The explicit execute/retry button also submits the editor's current
+        // attachments and settings, even when there is no additional text.
+        await widget.acceptInput(widget.getInput().trim() ? void 0 : "执行当前节点任务。", { noCommandDetection: true });
+        return true;
+      }
+    };
+    blueprintEditors.set(webview, entry);
+    return entry;
+  } catch (err) { store.dispose(); throw err; }
+}
+CommandsRegistry.registerCommand("allde.chat.blueprintInput", (accessor, spec) => {
+  if (!spec?.box && !spec?.bind && !spec?.submit && !spec?.restore) { for (const host of blueprintEditors.values()) host.hide(); return; }
+  const pane = accessor.get(IEditorService).visibleEditorPanes.find(p => p.input?.viewType === "mainThreadWebview-allde.workflows");
+  const webview = pane?.input?.webview;
+  if (!webview) return;
+  if (spec.bind) return blueprintEditors.get(webview)?.bind(spec.bind);
+  if (spec.restore) return blueprintEditors.get(webview)?.restore(spec.restore);
+  if (spec.submit) return blueprintEditors.get(webview)?.submit(spec.submit);
+  return (blueprintEditors.get(webview) ?? mountBlueprintEditor(accessor, webview)).layout(spec);
+});
 
 
 // src/vs/workbench/contrib/chat/browser/widgetHosts/editor/chatEditor.ts
@@ -57,45 +217,9 @@ var ChatEditor = class extends AbstractEditorWithViewState {
   }
   createEditor(parent) {
     this._editorContainer = parent;
-    parent.classList.add("chat-editor-relative");
-    this._scopedContextKeyService = this._register(this.contextKeyService.createScoped(parent));
-    const scopedInstantiationService = this._register(this.instantiationService.createChild(new ServiceCollection([IContextKeyService, this.scopedContextKeyService])));
-    ChatContextKeys.inChatEditor.bindTo(this._scopedContextKeyService).set(true);
-    const editorOverflowWidgetsDomNode = createOpenCodeEditorOverflowDomNode(this, parent);
-    this._widget = this._register(
-      scopedInstantiationService.createInstance(
-        ChatWidget,
-        "panel" /* Chat */,
-        void 0,
-        {
-          autoScroll: (mode) => mode !== "ask" /* Ask */,
-          readOnlyBannerAtTop: true,
-          renderFollowups: true,
-          supportsFileReferences: true,
-          clear: (resolvedSessionType) => this.clear(resolvedSessionType),
-          enableFind: true,
-          rendererOptions: {
-            renderTextEditsAsSummary: (uri5) => {
-              return true;
-            },
-            referencesExpandedWhenEmptyResponse: false,
-            progressMessageAtBottomOfResponse: (mode) => mode !== "ask" /* Ask */
-          },
-          editorOverflowWidgetsDomNode,
-          enableImplicitContext: true,
-          enableWorkingSet: "explicit",
-          supportsChangingModes: true,
-          dndContainer: parent
-        },
-        {
-          listForeground: editorForeground,
-          listBackground: editorBackground,
-          overlayBackground: EDITOR_DRAG_AND_DROP_BACKGROUND,
-          inputEditorBackground: inputBackground,
-          resultEditorBackground: editorBackground
-        }
-      )
-    );
+    const { widget, scope } = createEditorChat(this, parent, { clear: type => this.clear(type) });
+    this._widget = widget;
+    this._scopedContextKeyService = scope;
     this._register(this.widget.onDidSubmitAgent(() => {
       this.group.pinEditor(this.input);
     }));

@@ -6,10 +6,9 @@ window.mountBlueprint = function (api) {
   const ui = id => $('bp-' + id);
   const canvas = ui('canvas'), scene = ui('scene'), cards = ui('cards'), links = ui('links');
   const status = { ready: '待执行', running: '执行中', stopping: '暂停中', done: '已完成', paused: '已暂停', error: '失败', wait: '等待依赖', ask: '待处理', skipped: '已跳过' };
-  const followChat = { key: 'follow', label: '跟随 Chat', description: '创建时使用 Chat 最近一次请求的模型' };
   let state, project, selected, mode = 'plan', tab = 'chat', creating = false, sending = false;
-  let graphKey, fitFrame, drag, modalAction, lastRequest, lastLog, modelRef, picking = false;
-  const layout = new Map(), drafts = new Map();
+  let graphKey, fitFrame, drag, modalAction, lastRequest, lastLog, picking = false;
+  const layout = new Map();
   const camera = { x: 0, y: 0, z: 1, manual: false };
   // Match the collaboration canvas: 28px title, 22px grid and first socket at 43px.
   const W = 224, H = 146, GRID = 22, TITLE = 28;
@@ -26,188 +25,71 @@ window.mountBlueprint = function (api) {
   const running = () => nodes().some(busy);
   const pending = n => state.pending.find(q => q.channel === n.id);
   const ready = n => n.deps.every(id => find(id)?.skipped ? ready(find(id)) : find(id)?.state === 'done');
-  const readOnly = n => state.permission === 'readonly' || project.readOnly || n.readOnly;
+  const readOnly = n => state.permission === 'readonly' || project.readOnly || n.readOnly || n.permission === 'readonly';
+  const permissionLabel = n => readOnly(n) ? '只读' : ({ auto: '自动允许', fullAuto: '全自动', ask: '每次询问' })[n.permission || state.permission];
   const visual = n => n.skipped ? 'skipped' : pending(n) ? 'ask' : n.state === 'ready' && !ready(n) ? 'wait' : n.state;
   const button = (label, fn, cls = 'wk-btn') => { const b = el('button', cls, label); b.type = 'button'; b.onclick = fn; return b; };
   const set = (id, value) => { if (ui(id).textContent !== value) ui(id).textContent = value; };
   const pressed = (b, yes) => b.setAttribute('aria-pressed', String(yes));
   const fmt = s => String(s || '').replace(/\s+/g, ' ').trim();
-  const hotkey = e => {
-    if (!e.isComposing && (e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); e.target.form?.requestSubmit(); }
-  };
-  const menu = ui('menu'), goalBox = ui('goal'), uploads = [];
-  let options, directory, personaId, manualRead = false;
-  let recording = false, dictating = false, loadingFiles = false, menuButton, voiceGeneration = 0;
-  const locked = () => directory?.readOnly || manualRead;
-  const personaName = id => options?.personas.library.find(p => p.id === id)?.name;
+  // The iframe only owns layout and the graph target. All input, including
+  // clipboard data and drag/drop, stays in the workbench ChatWidget.
+  let inputFrame, lastInput, focusInput = false;
+  function syncInput() {
+    cancelAnimationFrame(inputFrame);
+    inputFrame = requestAnimationFrame(() => {
+      const home = !project || creating;
+      const slot = ui(home ? 'goal-slot' : 'note-slot');
+      const n = home ? null : find(selected);
+      const r = slot.getBoundingClientRect();
+      const pane = ui(home ? 'home' : 'detail').getBoundingClientRect();
+      const visible = state && !document.hidden && !ui('app').hidden && !ui('dialog').open &&
+        !document.querySelector(':popover-open') && !running() && r.width && r.height &&
+        (home || (n && !ui('send').disabled && tab === 'chat'));
+      const data = visible ? { id: project?.id || '', nodeId: n?.id, mode,
+        box: { left: r.left / innerWidth, top: r.top / innerHeight, width: r.width / innerWidth, height: r.height / innerHeight,
+          clipTop: Math.max(0, pane.top - r.top) / r.height, clipBottom: Math.max(0, r.bottom - pane.bottom) / r.height } } : {};
+      const key = JSON.stringify([data, n && visible ? state.revision : null]);
+      if (lastInput === key && !focusInput) return;
+      lastInput = key;
+      call('blueprint', { op: 'input', ...data, focus: focusInput }).then(ok => {
+        if (lastInput === key && visible) slot.textContent = ok ? '' : 'Chat 未就绪，点击重试';
+      }).catch(err => { if (lastInput === key && visible) slot.textContent = `${err.message} · 点击重试`; });
+      focusInput = false;
+    });
+  }
+  const slots = new ResizeObserver(syncInput);
+  for (const id of ['goal-slot', 'note-slot', 'app', 'detail', 'home']) slots.observe(ui(id));
+  for (const id of ['goal-slot', 'note-slot']) ui(id).onclick = () => { focusInput = true; syncInput(); };
+  for (const id of ['home', 'detail']) ui(id).addEventListener('scroll', syncInput, { passive: true });
+  document.addEventListener('toggle', syncInput, true);
+  new MutationObserver(syncInput).observe(ui('dialog'), { attributes: true, attributeFilter: ['open'] });
+  window.addEventListener('resize', syncInput);
   function updateCreate() {
-    const busy = sending || picking || loadingFiles;
-    ui('begin').disabled = !state || !directory || running() || busy || recording || dictating || !goalBox.value.trim();
-    ui('model').disabled = sending;
-    ui('attach').disabled = busy;
-    ui('voice').disabled = busy || dictating;
-    ui('back').disabled = recording || dictating || sending;
-    ui('recent').disabled = recording || dictating || sending || running();
-    for (const b of ui('settings').querySelectorAll('button')) b.disabled = busy || !options;
+    ui('back').disabled = sending;
+    ui('recent').disabled = sending || running();
+    syncInput();
   }
   // Forced read-only is a floor, not a second source of user preferences.
   function syncReadOnly() {
     const input = ui('ro');
-    const reason = state.permission === 'readonly' ? '当前目录只读' : project?.readOnly ? '蓝图已设为只读' : '';
+    const reason = project?.readOnly ? '蓝图已设为只读' : state.permission === 'readonly' ? '当前目录只读' : '';
     input.disabled = !!reason;
     if (reason) input.checked = true;
     input.parentElement.title = reason || '仅此节点只读';
     input.setAttribute('aria-description', input.parentElement.title);
   }
-  function paintSettings() {
-    set('folder', directory?.label || '选择目录');
-    ui('directory').title = directory?.root || '选择蓝图目录';
-    set('access', locked() ? '只读' : '权限');
-    ui('permission').title = locked() ? '只读：不写入、不运行命令' : '写入和命令需确认';
-    set('persona-name', personaName(personaId) || '人设');
-    ui('persona').title = `人设：${personaName(personaId) || '无'}`;
-    updateCreate();
-  }
-  async function loadSettings() {
-    options = await call('blueprint', { op: 'options' });
-    directory = directory ? options.directories.find(d => d.root === directory.root) : options.directories[0];
-    personaId ??= options.personas.defaultId;
-    if (personaId && !personaName(personaId)) personaId = '';
-    paintSettings();
-  }
-  function choose(trigger, title, rows) {
-    menu.hidePopover(); menu.replaceChildren(); menu.setAttribute('aria-label', title);
-    menuButton = trigger; trigger.setAttribute('aria-expanded', 'true');
-    for (const { label, description, selected, disabled, run } of rows) {
-      const item = button('', async () => {
-        menu.hidePopover(); trigger.focus();
-        try { await run(); paintSettings(); } catch (err) { toast(err.message, true); }
-      }, 'wk-btn ghost');
-      item.disabled = !!disabled; item.append(el('span', '', label));
-      if (selected) { item.append(icon('check')); item.setAttribute('aria-current', 'true'); }
-      if (description) item.append(el('span', 'wk-muted', description));
-      menu.append(item);
-    }
-    menu.showPopover();
-    const r = trigger.getBoundingClientRect();
-    menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + 'px';
-    menu.style.top = Math.max(8, r.bottom + menu.offsetHeight + 10 <= innerHeight ? r.bottom + 4 : r.top - menu.offsetHeight - 4) + 'px';
-    (menu.querySelector('[aria-current]:enabled') || menu.querySelector(':enabled'))?.focus({ preventScroll: true });
-  }
-  menu.onbeforetoggle = e => { if (e.newState === 'closed') menuButton?.setAttribute('aria-expanded', 'false'); };
-  menu.onkeydown = e => {
-    if (e.key === 'Escape') { menu.hidePopover(); menuButton.focus(); return; }
-    if (!['ArrowUp', 'ArrowDown'].includes(e.key)) return;
-    e.preventDefault(); const items = [...menu.querySelectorAll('button:enabled')];
-    items[(items.indexOf(document.activeElement) + (e.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length]?.focus();
-  };
-  window.addEventListener('resize', () => menu.hidePopover());
-  ui('directory').onclick = () => choose(ui('directory'), '蓝图目录', [
-    ...options.directories.map(d => ({ label: d.label, description: d.root, selected: d.root === directory?.root, run: () => { directory = d; } })),
-    { label: '选择其他文件夹…', run: async () => {
-      picking = true; updateCreate();
-      try {
-        const d = await call('blueprint', { op: 'pickRoot' });
-        if (d) { directory = d; if (!options.directories.some(x => x.root === d.root)) options.directories.push(d); }
-      } finally { picking = false; updateCreate(); }
-    } }
-  ]);
-  ui('permission').onclick = () => choose(ui('permission'), '蓝图权限', [
-    { label: '每次询问', description: directory?.readOnly ? '当前目录或全局权限限制为只读' : '写入文件和运行命令前需要确认', disabled: directory?.readOnly, selected: !locked(), run: () => { manualRead = false; } },
-    { label: '只读', description: '仅查看和分析，不写入或运行命令', selected: locked(), run: () => { manualRead = true; } }
-  ]);
-  ui('persona').onclick = () => choose(ui('persona'), '选择人设', [{ id: '', name: '无人设' }, ...options.personas.library].map(p => ({
-    label: p.name, selected: p.id === personaId, description: p.id && p.id === options.personas.defaultId ? 'Chat 默认' : '', run: () => { personaId = p.id; }
-  })));
-
-  function drawAttachments() {
-    const tray = ui('attachments'); tray.hidden = !uploads.length; tray.replaceChildren();
-    for (const file of uploads) {
-      const chip = el('span', 'bp-attachment'); chip.title = file.name;
-      if (file.preview) { const img = el('img'); img.alt = ''; img.src = file.preview; chip.append(img); }
-      const remove = button('', () => {
-        if (sending) return;
-        uploads.splice(uploads.indexOf(file), 1); drawAttachments(); goalBox.focus();
-      }, 'wk-icon-btn sm');
-      remove.setAttribute('aria-label', `移除 ${file.name}`); remove.append(icon('close'));
-      chip.append(el('span', 'wk-ellipsis', file.name), remove); tray.append(chip);
-    }
-  }
-  async function attach(files) {
-    if (loadingFiles || sending || !files.length) return;
-    if (uploads.length + files.length > 8 || [...uploads, ...files].reduce((total, f) => total + f.size, 0) > 16 * 1024 * 1024) return toast('最多 8 个附件，合计不超过 16 MB。', true);
-    loadingFiles = true; updateCreate();
-    try {
-      const additions = await Promise.all(files.map(async file => {
-        const image = /\.(png|jpe?g|gif|webp|bmp)$/i.test(file.name);
-        if (!file.size || (!image && file.size > 128 * 1024)) throw Error(`${file.name}：请添加图片或不超过 128 KB 的非空文本。`);
-        const url = await new Promise((resolve, reject) => {
-          const reader = new FileReader(); reader.onload = () => resolve(reader.result);
-          reader.onerror = () => reject(Error(`无法读取 ${file.name}`)); reader.readAsDataURL(file);
-        });
-        return { name: file.name, size: file.size, preview: image ? url : null, base64: url.slice(url.indexOf(',') + 1) };
-      }));
-      uploads.push(...additions); drawAttachments();
-    } catch (err) { toast(err.message, true); }
-    finally { loadingFiles = false; updateCreate(); }
-  }
-  ui('attach').onclick = () => ui('files').click();
-  ui('files').onchange = e => { void attach([...e.target.files]); e.target.value = ''; };
-  goalBox.onpaste = e => { if (e.clipboardData?.files.length) { e.preventDefault(); void attach([...e.clipboardData.files]); } };
-  const composer = goalBox.parentElement;
-  composer.ondragover = e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); composer.classList.add('dragging'); } };
-  composer.ondragleave = () => composer.classList.remove('dragging');
-  composer.ondrop = e => { composer.classList.remove('dragging'); if (e.dataTransfer.files.length) { e.preventDefault(); void attach([...e.dataTransfer.files]); } };
-
-  async function dictate(action) {
-    if (dictating) return;
-    const generation = voiceGeneration;
-    dictating = true; updateCreate();
-    try {
-      const result = await call('blueprint', { op: 'voice', action });
-      recording = !!result?.recording;
-      if (generation !== voiceGeneration && recording) {
-        recording = false;
-        await call('blueprint', { op: 'voice', action: 'cancel' });
-        return;
-      }
-      if (result?.text) {
-        const room = goalBox.maxLength - goalBox.value.length + goalBox.selectionEnd - goalBox.selectionStart;
-        goalBox.setRangeText(result.text.slice(0, room), goalBox.selectionStart, goalBox.selectionEnd, 'end');
-        if (generation === voiceGeneration) goalBox.focus();
-        if (room < result.text.length) toast('听写内容超出输入长度，已截断。', true);
-      }
-    } catch (err) { recording = false; toast(err.message, true); }
-    finally {
-      dictating = false; pressed(ui('voice'), recording);
-      ui('voice').title = recording ? '正在听写，点击结束或按 Esc 取消' : '语音输入（右键设置识别语言）'; updateCreate();
-    }
-  }
-  ui('voice').onclick = () => dictate(recording ? 'stop' : 'start');
-  ui('voice').oncontextmenu = e => {
-    e.preventDefault(); e.stopPropagation();
-    call('blueprint', { op: 'voice', action: 'menu', x: e.clientX, y: e.clientY }).catch(err => toast(err.message, true));
-  };
-  window.addEventListener('keydown', e => { if (e.key === 'Escape' && recording && !e.isComposing) void dictate('cancel'); });
   async function send(op, data = {}) {
     if (sending) return false;
     sending = true; updateCreate();
     try {
       const value = await call('blueprint', { op, id: project?.id || '', ...data });
       receive(value);
-      if (op === 'create' || op === 'select') { creating = false; showCanvas(); }
+      if (op === 'select') { creating = false; showCanvas(); }
       return true;
     } catch (err) { toast(err.message, true); return false; }
     finally { sending = false; updateCreate(); }
   }
-  function chooseModel(ref) {
-    modelRef = ref;
-    const label = ref ? ref.name || ref.id : followChat.label;
-    set('model-label', label);
-    ui('model').title = ref ? `${label} · ${ref.vendor} / ${ref.id}（Delete 恢复跟随）` : followChat.description;
-    ui('model').setAttribute('aria-label', `蓝图模型：${label}`);
-  }
-  chooseModel(null);
   async function pickModel(anchor, current, title, fallback, apply) {
     if (picking || sending) return;
     picking = true; anchor.setAttribute('aria-expanded', 'true'); updateCreate();
@@ -223,7 +105,6 @@ window.mountBlueprint = function (api) {
     } catch (err) { toast(err.message, true); }
     finally { picking = false; anchor.setAttribute('aria-expanded', 'false'); updateCreate(); }
   }
-  ui('model').onclick = () => pickModel(ui('model'), modelRef, '蓝图模型', followChat, chooseModel);
   function pickNodeModel(id, anchor) {
     const owner = project.id, n = find(id);
     if (!n || running() || n.state === 'done') return;
@@ -233,29 +114,14 @@ window.mountBlueprint = function (api) {
       return send('model', { nodeId: id, model: ref && { vendor: ref.vendor, id: ref.id } });
     });
   }
-  ui('model').onkeydown = e => { if (e.key === 'Delete' && !picking) chooseModel(null); };
   const modes = ui('modes').querySelectorAll('button');
   for (const b of modes) b.onclick = () => {
     mode = b.dataset.mode;
     for (const item of modes) pressed(item, item === b);
-    const label = { think: '开始梳理', plan: '生成分工', direct: '立即执行' }[mode];
-    ui('begin').setAttribute('aria-label', label); ui('begin').title = label + ' (Ctrl / ⌘ + Enter)';
+    syncInput();
   };
-  ui('goal').oninput = updateCreate;
-  ui('goal').onkeydown = ui('note').onkeydown = hotkey;
-  ui('create').onsubmit = async e => {
-    e.preventDefault();
-    if (ui('begin').disabled) return;
-    const model = modelRef && { vendor: modelRef.vendor, id: modelRef.id };
-    const goal = ui('goal').value;
-    const attachments = uploads.map(({ name, base64 }) => ({ name, base64 }));
-    if (await send('create', { goal, model, mode, root: directory.root, readOnly: locked(), personaId, attachments })) {
-      uploads.length = 0; drawAttachments();
-      if (ui('goal').value === goal) ui('goal').value = '';
-      updateCreate();
-    }
-  };
-  ui('new').onclick = () => { clearGesture(); creating = true; showCanvas(); void refresh(); ui('goal').focus(); };
+  ui('create').onsubmit = e => e.preventDefault();
+  ui('new').onclick = () => { clearGesture(); creating = true; focusInput = true; showCanvas(); void refresh(); };
   ui('back').onclick = () => { creating = false; show(); };
   ui('recent').onclick = async () => {
     if (running() || sending || !project) return;
@@ -317,7 +183,7 @@ window.mountBlueprint = function (api) {
       p.taskText.textContent = fmt(n.error || n.task); p.desc.title = n.error || n.task;
       p.modelText.textContent = model.name || model.id; p.model.title = (n.model ? '节点模型：' : '跟随蓝图：') + p.modelText.textContent;
       p.model.disabled = running() || n.state === 'done';
-      p.meta.textContent = [readOnly(n) ? '只读' : '写入需确认', n.files.length && `${n.files.length} 个文件`, busy(n) ? n.tools.at(-1)?.name : n.elapsed && dur(n.elapsed)].filter(Boolean).join(' · ');
+      p.meta.textContent = [permissionLabel(n), n.files.length && `${n.files.length} 个文件`, busy(n) ? n.tools.at(-1)?.name : n.elapsed && dur(n.elapsed)].filter(Boolean).join(' · ');
       p.input.hidden = n === nodes()[0]; p.output.hidden = n.kind === 'integrate';
       p.input.disabled = !editable(n); p.output.disabled = running() || (n.kind === 'plan' && n.state !== 'done');
       p.input.classList.toggle('linked', !!n.deps.length);
@@ -859,7 +725,7 @@ window.mountBlueprint = function (api) {
   new ResizeObserver(() => { if (!camera.manual) fitSoon(); else drawMini(); }).observe(canvas);
 
   function inspect(id, page = 'chat') {
-    if (selected !== id) { selected = id; tab = 'chat'; lastLog = null; ui('note').value = drafts.get(id) || ''; }
+    if (selected !== id) { selected = id; tab = 'chat'; lastLog = null; }
     tab = page; select(id ? [id] : []); detail();
     if (id && matchMedia('(max-width: 780px)').matches) ui('close').focus({ preventScroll: true });
   }
@@ -885,6 +751,7 @@ window.mountBlueprint = function (api) {
     return history;
   }
   function detail() {
+    syncInput();
     const n = find(selected); ui('detail').hidden = !n;
     if (!n) return;
     set('name', `${n.name} · ${status[visual(n)]}`);
@@ -910,7 +777,7 @@ window.mountBlueprint = function (api) {
       }
       if (!n.files.length) content.append(el('p', 'wk-muted', '暂无文件'));
     } else {
-      content.append(el('span', 'wk-muted wk-small', `${modelOf(n).name || modelOf(n).id} · ${readOnly(n) ? '只读' : '写入需确认'}`));
+      content.append(el('span', 'wk-muted wk-small', `${modelOf(n).name || modelOf(n).id} · ${permissionLabel(n)}`));
       if (n.usage) content.append(el('p', '', `输入 ${n.usage.input ?? '—'} · 输出 ${n.usage.output ?? '—'} tokens`));
       for (const t of n.tools) content.append(el('p', t.error ? 'bp-error' : 'bp-tool', `${t.error ? '异常' : t.running ? '执行中' : '已返回'} · ${t.name}  ${dur(t.ms)}`));
       if (n.card) {
@@ -929,8 +796,9 @@ window.mountBlueprint = function (api) {
     renderRequest(pending(n));
     const reviewing = project.review && n.kind !== 'plan';
     ui('reset').disabled = running() || reviewing; ui('edit').hidden = n.kind !== 'expert' || n.state === 'done'; ui('edit').disabled = running();
-    ui('note').hidden = busy(n) || reviewing || !!n.skipped;
     ui('send').disabled = !!n.skipped || n.state === 'stopping' || (!busy(n) && (running() || !ready(n) || reviewing || !state.rootAvailable));
+    ui('note-slot').hidden = tab !== 'chat' || busy(n) || ui('send').disabled;
+    ui('send').hidden = n.state === 'done' && !ui('send').disabled;
     set('send', n.skipped ? '已跳过' : busy(n) ? '暂停节点' : reviewing ? '待确认分工' : !ready(n) ? '等待依赖' : n.state === 'error' ? '重试' : n.state === 'done' ? '发送' : '执行节点');
   }
   // One optional choice plus free text, as expected by the blueprint broker.
@@ -1020,20 +888,16 @@ window.mountBlueprint = function (api) {
   }
   ui('edit').onclick = () => editNode(selected);
   ui('reset').onclick = () => dialog('重置节点？', find(selected).kind === 'plan' ? '将清除本次分工和后续节点记录，不撤销文件。' : '将清空当前节点记录，下游需要重新执行。已改动的文件不会被撤销。', () => send('reset', { nodeId: selected }));
-  ui('note').oninput = () => drafts.set(selected, ui('note').value);
   ui('steer').onsubmit = e => {
     e.preventDefault(); const n = find(selected); if (!n || ui('send').disabled) return;
     if (busy(n)) return void send('pause', { nodeId: n.id });
-    const note = ui('note').value.trim();
-    if (n.state === 'done' && !note) return ui('note').focus();
-    const submit = async () => {
-      if (await send('start', { nodeId: n.id, note })) { drafts.delete(n.id); if (selected === n.id) ui('note').value = ''; }
-    };
-    if (n.kind === 'plan' && nodes().length > 1) dialog('重新规划？', '现有分工和下游节点记录将被替换，不会撤销文件。', submit);
-    else void submit();
+    if (n.state === 'done') return;
+    if (tab !== 'chat') return inspect(n.id);
+    void call('blueprint', { op: 'submitNode', id: project.id, nodeId: n.id }).catch(err => toast(err.message, true));
   };
 
   function show() {
+    syncInput();
     const home = !project || creating;
     ui('home').hidden = !home; ui('project').hidden = home; ui('new').hidden = home; ui('back').hidden = !project;
     const label = home ? '最近的蓝图' : fmt(project.goal);
@@ -1047,12 +911,11 @@ window.mountBlueprint = function (api) {
     if (project?.id !== data.current?.id || clip?.some(id => !data.current?.nodes.some(n => n.id === id))) clip = cursor = null;
     if (graphKey !== key) {
       clearGesture(); const input = renameInput; renameInput = null; input?.remove();
-      for (const id of drafts.keys()) if (!data.current?.nodes.some(n => n.id === id)) drafts.delete(id);
     }
     state = data;
     const switched = project?.id !== data.current?.id; project = data.current;
     api.onProjectChange();
-    if (switched) { ui('dialog').close(); creating = false; drafts.clear(); selected = null; tab = 'chat'; lastLog = null; ui('note').value = ''; }
+    if (switched) { ui('dialog').close(); creating = false; selected = null; tab = 'chat'; lastLog = null; }
     ui('recent').hidden = !project; ui('recent').disabled = ui('new').disabled = running();
     ui('alert').hidden = !data.pending.length; set('alert', `待处理 ${data.pending.length}`);
     syncReadOnly();
@@ -1061,15 +924,15 @@ window.mountBlueprint = function (api) {
     if (!project) return;
     if (key !== graphKey) {
       graphKey = key; arrange(switched);
-      if (!find(selected)) { selected = null; tab = 'chat'; ui('note').value = ''; }
+      if (!find(selected)) { selected = null; tab = 'chat'; }
     }
     if (data.pending.length && !selected && !creating && data.pending[0].id !== lastRequest) {
-      selected = data.pending[0].channel; tab = 'chat'; ui('note').value = drafts.get(selected) || '';
+      selected = data.pending[0].channel; tab = 'chat';
     }
     const done = nodes().filter(n => n.state === 'done').length, skipped = nodes().filter(n => n.skipped).length;
     set('title', fmt(project.goal)); ui('title').title = project.goal;
     set('info', `${done}/${nodes().length - skipped} 完成${skipped ? ` · 跳过 ${skipped}` : ''} · ${project.model.name || project.model.id} · ${project.root}`);
-    ui('info').title = [project.root, personaName(project.personaId), ...(project.attachments || []).map(a => a.name)].filter(Boolean).join('\n');
+    ui('info').title = [project.root, project.personaName, ...(project.attachments || []).map(a => a.name)].filter(Boolean).join('\n');
     const blocked = nodes().find(n => n.state === 'error');
     const hint = data.storageError || (!data.rootAvailable ? '请切回原目录后继续。' : project.review ? '请核对任务和读写权限。' : blocked ? `${blocked.name} 失败，请打开节点重试。` : nodes().some(n => n.state === 'paused') ? '已暂停。继续会重新请求模型，保留已有改动。' : '');
     set('hint', hint); ui('hint').hidden = !hint;
@@ -1081,17 +944,15 @@ window.mountBlueprint = function (api) {
     paintCards(); drawLinks(); detail();
   }
   async function refresh() {
-    try { await loadSettings(); }
-    catch (err) { set('folder', err.message); toast(err.message, true); }
+    lastInput = undefined;
     try { receive(await call('blueprint', { op: 'state' })); }
     catch (err) { toast(err.message, true); }
   }
   function hide() {
     clearGesture();
-    menu.hidePopover();
     popup.hidePopover();
-    voiceGeneration++;
-    if (recording && !dictating) void dictate('cancel');
+    cancelAnimationFrame(inputFrame); lastInput = undefined;
+    void call('blueprint', { op: 'input' }).catch(() => {});
   }
   document.addEventListener('visibilitychange', () => { if (document.hidden) hide(); else void refresh(); });
   updateCreate();
