@@ -518,6 +518,7 @@ var ModelPickerWidget = class extends Disposable {
     const win = getWindow(anchorElement);
     // AllDe: 主题色变量只定义在 .monaco-workbench 上，下拉必须挂在工作台容器内，否则变量全部未定义（透明背景、黑字）
     const parentMenu = this._delegate.parentMenu;
+    const toolsOnly = Array.isArray(this._delegate.toolItems);
     const selectOnly = !!this._delegate.pickerTitle;
     const host = parentMenu ?? anchorElement.closest?.(".monaco-workbench") ?? doc.querySelector(".monaco-workbench") ?? doc.body;
     doc.getElementById("oc-model-picker-style")?.remove();
@@ -573,6 +574,9 @@ var ModelPickerWidget = class extends Disposable {
 .oc-mp-row .codicon{width:14px}
 .oc-mp-duty,.oc-mp-badge,.oc-mp-gone-tag{font-size:11.5px;color:var(--oc-muted);margin-left:auto;flex:none;max-width:44%}
 .oc-mp-badge{max-width:24%}
+.oc-mp-tool{display:grid;grid-template-columns:14px minmax(0,1fr) fit-content(42%);gap:2px 6px;height:auto;min-height:30px;padding-block:5px}
+.oc-mp-tool .oc-mp-badge{max-width:100%}
+.oc-mp-tool .oc-mp-summary{grid-column:2/-1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--oc-muted)}
 .oc-mp-row.selected{background:var(--vscode-list-inactiveSelectionBackground,var(--oc-hover));color:var(--vscode-list-inactiveSelectionForeground,inherit)}
 .oc-mp-row.selected .oc-mp-name{font-weight:600}
 .oc-mp-row.oc-mp-in-use .oc-mp-duty{color:var(--vscode-editorWarning-foreground,var(--oc-muted))}
@@ -596,14 +600,14 @@ var ModelPickerWidget = class extends Disposable {
 `;
       (doc.head || doc.documentElement).appendChild(style);
     }
-    const groupMap = buildModelToProviderGroupMap(this._languageModelsService);
-    const vendorNames = new Map(this._languageModelsService.getVendors().map((v) => [v.vendor, v.displayName]));
+    const groupMap = toolsOnly ? void 0 : buildModelToProviderGroupMap(this._languageModelsService);
+    const vendorNames = toolsOnly ? void 0 : new Map(this._languageModelsService.getVendors().map((v) => [v.vendor, v.displayName]));
     const groups = new Map();
     // AllDe model-picker-unify-20261218: 多选模式（同一个列表）：delegate.multiSelect = { get(): 已选 identifier（按点击顺序）, set(ids) }，点一行切换勾选，「完成」或点外部 / Esc 关闭
     const ocMulti = this._delegate.multiSelect;
     const ocMultiIds = () => ocMulti ? (ocMulti.get() || []) : [];
     // 调用方的特殊选项（如「跟随对话模型」「默认」「无」），作为同一个列表顶部的「选项」分组；单选模式才有
-    const ocExtras = !ocMulti && Array.isArray(this._delegate.extraItems) ? this._delegate.extraItems.filter((ex) => ex && typeof ex.key === "string" && ex.label) : [];
+    const ocExtras = toolsOnly ? this._delegate.toolItems : !ocMulti && Array.isArray(this._delegate.extraItems) ? this._delegate.extraItems.filter((ex) => ex && typeof ex.key === "string" && ex.label) : [];
     const selectedGone = !ocMulti && this._selectedModel && !models.some((m) => m.identifier === this._selectedModel.identifier) ? this._selectedModel : void 0;
     if (selectedGone) {
       groups.set("\u5F53\u524D\u5BF9\u8BDD\u539F\u6A21\u578B\uFF08\u5DF2\u4E0D\u53EF\u7528\uFF09", [selectedGone]);
@@ -657,7 +661,8 @@ var ModelPickerWidget = class extends Disposable {
     clear.setAttribute("aria-label",clear.title);
     clear.onclick = () => { search.value = ""; resetView(); };
     searchBox.append(clear);
-    root.append(nav, searchBox, filters, list, footBar);
+    root.append(nav, searchBox, filters, list);
+    if (!toolsOnly) root.append(footBar);
     const headers = [];
     const rows = [];
     let visibleRows = rows;
@@ -666,9 +671,10 @@ var ModelPickerWidget = class extends Disposable {
       const h = doc.createElement("div");
       h.className = "oc-mp-h";
       const t = doc.createElement("span");
-      t.textContent = "\u9009\u9879";
+      t.textContent = toolsOnly ? this._delegate.pickerTitle : "\u9009\u9879";
       const c = doc.createElement("span");
       c.className = "oc-mp-count";
+      c.hidden = toolsOnly;
       c.textContent = String(ocExtras.length);
       h.append(t, c);
       list.appendChild(h);
@@ -680,7 +686,8 @@ var ModelPickerWidget = class extends Disposable {
         row.className = "oc-mp-row" + (selected ? " selected" : "");
         row.setAttribute("role", "option");
         row.setAttribute("aria-selected", String(selected));
-        row.title = ex.description ? ex.label + "\n" + ex.description : ex.label;
+        if (toolsOnly) row.classList.add("oc-mp-tool");
+        row.title = [ex.label, toolsOnly && ex.badge && `模型：${ex.badge}`, ex.description].filter(Boolean).join("\n");
         const name = doc.createElement("span");
         name.className = "oc-mp-name";
         name.textContent = ex.label;
@@ -691,6 +698,12 @@ var ModelPickerWidget = class extends Disposable {
           badge.textContent = ex.badge;
           row.append(badge);
         }
+        if (toolsOnly && ex.description) {
+          const summary = doc.createElement("small");
+          summary.className = "oc-mp-summary";
+          summary.textContent = ex.description;
+          row.append(summary);
+        }
         row.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
         row.addEventListener("click", () => { close(); this._delegate.onExtra?.(ex.key); });
         row.addEventListener("mousemove", () => focusRow(visibleRows.indexOf(row), false));
@@ -700,7 +713,7 @@ var ModelPickerWidget = class extends Disposable {
         row._kind = "models";
         row._type = "\u9009\u9879";
         row._provider = "\u9009\u9879";
-        row._ocSearch = [ex.label, ex.description, ex.badge].filter(Boolean).join("\n").toLowerCase();
+        row._ocSearch = [ex.label, ex.alias, ex.description, ex.badge].filter(Boolean).join("\n").toLowerCase();
         if (selected) selectedRow = row;
       }
     }
@@ -797,7 +810,7 @@ var ModelPickerWidget = class extends Disposable {
       ocPaintMulti();
     };
     ocPaintMulti();
-    if (!this.isRestrictedMode() && rows.length <= ocExtras.length && !this._languageModelsService.hasResolvedVendor?.("allde")) {
+    if (!toolsOnly && !this.isRestrictedMode() && rows.length <= ocExtras.length && !this._languageModelsService.hasResolvedVendor?.("allde")) {
       void this._languageModelsService.selectLanguageModels({ vendor: "allde" }).catch(() => void 0);
     }
     const markSelected = (row) => {
@@ -831,7 +844,8 @@ var ModelPickerWidget = class extends Disposable {
     const refreshFilters = () => {
       if (selectOnly) {
         nav.hidden = filters.hidden = true;
-        search.placeholder = "搜索模型、分类或提供商";
+        search.placeholder = toolsOnly ? "搜索工具名称或描述" : "搜索模型、分类或提供商";
+        search.setAttribute("aria-label", search.placeholder);
         return;
       }
       nav.replaceChildren();
@@ -908,7 +922,7 @@ var ModelPickerWidget = class extends Disposable {
       }
       if (!visibleRows.length) {
         if (!noMatch) { noMatch = doc.createElement("div"); noMatch.className = "oc-mp-empty"; list.appendChild(noMatch); }
-        noMatch.textContent = q ? "没有匹配的" + kinds[kind] : ({
+        noMatch.textContent = toolsOnly ? "没有匹配的工具" : q ? "没有匹配的" + kinds[kind] : ({
           agents:!agentsReady?(agentsFailed?"暂时无法读取子代理，正在重试…":"正在读取子代理…"):"尚未创建子代理。主对话或协作成员派出任务后，会在这里显示。",
           duty:"暂无值守中的 AI", groups:"暂无模型组，可在配置中创建",
           models:!this._languageModelsService.hasResolvedVendor?.("allde") ? "正在加载模型…" : "暂无可用模型，请先配置提供商"
@@ -1018,7 +1032,7 @@ var ModelPickerWidget = class extends Disposable {
     disposables.add(addDisposableListener(win, "resize", () => close()));
     disposables.add(addDisposableListener(win, "blur", () => close()));
     // AllDe: 打开期间模型列表变化（扩展晚于界面完成加载）时原位刷新
-    disposables.add(this._languageModelsService.onDidChangeLanguageModels(() => {
+    if (!toolsOnly) disposables.add(this._languageModelsService.onDidChangeLanguageModels(() => {
       if (this._ocPicker !== handle) return;
       const query = search.value, scroll = list.scrollTop;
       close();

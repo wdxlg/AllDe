@@ -483,7 +483,7 @@ function ocSubagentKey(resource) {
 function ocSubagentModelRef(m) {
   return m && typeof m === "object" && typeof m.vendor === "string" && m.vendor && typeof m.id === "string" && m.id ? { vendor: m.vendor, id: m.id, name: typeof m.name === "string" ? m.name : "" } : null;
 }
-// 不存在 = 使用工具配置；none = 不注册这个行为；profile:… = 指定同类工具；模型引用 = 对话覆盖。
+// 不存在 = 首个启用的同类工具；none = 使用模型自身；profile:… = 指定工具。旧模型引用仅用于匹配同类工具。
 function ocToolRoutes(raw) {
   const routes = {};
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return routes;
@@ -648,8 +648,11 @@ function ocPickModelShared(instantiationService, languageModelsService, opts = {
   const win = opts.anchor?.ownerDocument.defaultView ?? ocGetActiveWindow();
   const doc = win.document;
   const host = doc.querySelector(".monaco-workbench") ?? doc.body;
-  const models = ocSharedPickerModels(languageModelsService);
-  const multi = !!opts.multi;
+  // 工具列表只借用搜索、定位和焦点管理，不枚举或选择语言模型。
+  const toolsOnly = Array.isArray(opts.toolItems);
+  const getModels = () => toolsOnly ? [] : ocSharedPickerModels(languageModelsService);
+  const models = getModels();
+  const multi = !toolsOnly && !!opts.multi;
   const current = multi ? void 0 : ocSharedFindModel(models, Array.isArray(opts.current) ? opts.current[0] : opts.current);
   let multiIds = multi ? [...new Set((Array.isArray(opts.current) ? opts.current : opts.current ? [opts.current] : []).map((c) => ocSharedFindModel(models, c)?.identifier).filter(Boolean))] : [];
   let touched = false;
@@ -693,7 +696,8 @@ function ocPickModelShared(instantiationService, languageModelsService, opts = {
         parentMenu: opts.anchor?.closest(".context-view"),
         onPickerClose: () => queueMicrotask(() => { if (!done && !widget?._ocPicker) finish(multi ? multiResult() : null); }),
         setModel: (model) => currentModel.set(model, void 0),
-        getModels: () => ocSharedPickerModels(languageModelsService),
+        getModels,
+        toolItems: opts.toolItems,
         isCacheWarm: () => false,
         getPresentationOptions: () => ({ useGroupedModelPicker: true, showManageModelsAction: true, showUnavailableFeatured: false, showFeatured: false, showAutoModel: false, showModelIcon: true }),
         multiSelect: multi ? { get: () => multiIds, set: (ids) => { multiIds = ids.slice(); touched = true; } } : void 0,
@@ -704,7 +708,7 @@ function ocPickModelShared(instantiationService, languageModelsService, opts = {
       widget = instantiationService.createInstance(OcModelPickerWidget, delegate);
       widget.render(hidden);
       widget.setSelectedModel(current);
-      if (!multi) sub = widget.onDidChangeSelection((model) => finish(ocSharedModelRef(model)));
+      if (!multi && !toolsOnly) sub = widget.onDidChangeSelection((model) => finish(ocSharedModelRef(model)));
       widget.show(anchor);
       if (!widget._ocPicker && !widget._actionWidgetService?.isVisible) finish(null);
     } catch (err) {
@@ -898,28 +902,27 @@ var OcSubagentOptionsViewItem = class extends BaseActionViewItem {
     else if (picked.vendor && picked.id) this.setOptions({ modelMode: "fixed", model: ocSubagentModelRef(picked) });
     if (!signal.aborted) this.actionWidgetService.focusItemById("allde.subagents.model");
   }
-  async pickToolModel(anchor, signal, id, key, label, profiles) {
+  async pickTool(anchor, signal, id, key, label, profiles, selectedKey) {
     if (anchor.getAttribute("aria-expanded") === "true") { ocSharedPickerOpen?.(null); return; }
-    const route = this.currentOptions().toolRoutes[key];
-    const current = ocSubagentModelRef(route);
-    const extras = [
-      { key: "none", label: "无", badge: "模型自身", description: "不调用该工具，使用当前模型自己的能力" },
-      { key: "default", label: "使用工具配置", badge: profiles[0].modelName || "跟随", description: "跟随首个已启用的同类工具" }
-    ];
-    if (profiles.length > 1) for (const p of profiles) {
-      extras.push({ key: `profile:${p.id}`, label: p.displayName || p.name, badge: p.modelName || "跟随", description: p.description });
+    const toolItems = [{ key: "none", label: "无", description: "使用当前模型自身的能力" }];
+    for (const p of profiles) {
+      const name = p.displayName || p.name;
+      const duplicate = profiles.some((other) => other.id !== p.id && (other.displayName || other.name) === name);
+      toolItems.push({
+        key: `profile:${p.id}`, label: duplicate ? `${name} · ${p.name}` : name,
+        description: p.description, badge: p.modelName || "跟随对话", alias: p.name
+      });
     }
     const picked = await ocPickModelShared(this.instantiationService, this.languageModelsService, {
-      title: `${label} · 选择模型`, anchor, signal, current, extras,
-      extraSelected: current ? void 0 : extras.some((x) => x.key === route) ? route : "default"
+      title: `${label} · 选择工具`, anchor, signal, toolItems, extraSelected: selectedKey
     });
-    if (!signal.aborted && picked) {
-      const toolRoutes = { ...this.currentOptions().toolRoutes };
-      if (picked.extra === "default") delete toolRoutes[key];
-      else if (extras.some((x) => x.key === picked.extra)) toolRoutes[key] = picked.extra;
-      else if (ocSubagentModelRef(picked)) toolRoutes[key] = ocSubagentModelRef(picked);
-      else return;
-      this.setOptions({ toolRoutes });
+    if (signal.aborted) return;
+    if (picked && toolItems.some((item) => item.key === picked.extra)) {
+      const { toolRoutes, profileEnabled } = this.currentOptions();
+      // 弹层打开期间配置可能已被停用、删除或改为其他类型。
+      if (picked.extra === "none" || this.ocProfiles?.some((p) => p.kind === "tool" && p.toolKey === key && `profile:${p.id}` === picked.extra && ocProfileEnabled(p, profileEnabled))) {
+        this.setOptions({ toolRoutes: { ...toolRoutes, [key]: picked.extra } });
+      }
     }
     if (!signal.aborted) this.actionWidgetService.focusItemById(id);
   }
@@ -935,11 +938,13 @@ var OcSubagentOptionsViewItem = class extends BaseActionViewItem {
       const id = `allde.subagents.tool.${key}`;
       const route = routes[key];
       const selected = items.find((p) => route === `profile:${p.id}` || route?.vendor && p.model?.vendor === route.vendor && p.model.id === route.id) ?? items[0];
-      const label = selected.toolKind === "custom" ? selected.displayName || selected.name : selected.toolLabel;
-      const value = route === "none" ? "无" : ocSubagentModelName(ocSubagentModelRef(route)) || selected.modelName || "跟随";
-      const tooltip = route === "none" ? `${label}：使用当前模型自己的能力` : `${label}：${value}\n${selected.displayName || selected.name} · ${selected.description}`;
+      const selectedKey = route === "none" ? "none" : `profile:${selected.id}`;
+      const toolName = selected.displayName || selected.name;
+      const label = selected.toolKind === "custom" ? toolName : selected.toolLabel;
+      const value = route === "none" ? "无" : selected.toolKind === "custom" ? "已选用" : toolName;
+      const tooltip = route === "none" ? `${label}：使用当前模型自身的能力` : [`工具：${toolName}`, `模型：${selected.modelName || "跟随对话"}`, selected.description].filter(Boolean).join("\n");
       actions.push(Object.assign(toAction({ id, label, tooltip, run: () => void 0 }), {
-        ocValue: value, ocKeepOpen: true, ocSelect: (row) => this.pickToolModel(row, signal, id, key, label, items)
+        ocValue: value, ocKeepOpen: true, ocSelect: (row) => this.pickTool(row, signal, id, key, label, items, selectedKey)
       }));
     }
     return actions;

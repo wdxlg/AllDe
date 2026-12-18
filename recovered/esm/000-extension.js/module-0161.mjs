@@ -4349,9 +4349,9 @@ function ocRoutedProfiles(list, routes) {
   for (const [key, profiles] of groups) {
     const route = Object.hasOwn(routes, key) ? routes[key] : void 0;
     if (route === "none") continue;
-    const model = ocSubagentModelRefClean(route);
-    const chosen = profiles.find((p) => route === `profile:${p.id}` || model && p.model?.vendor === model.vendor && p.model.id === model.id) ?? profiles[0];
-    if (model) chosen.model = model;
+    // 旧版的模型引用只用于定位同类型工具，不能再替换工具配置中的模型。
+    const legacyModel = ocSubagentModelRefClean(route);
+    const chosen = profiles.find((p) => route === `profile:${p.id}` || legacyModel && p.model?.vendor === legacyModel.vendor && p.model.id === legacyModel.id) ?? profiles[0];
     chosen.toolLabel = ocToolTypes.get(chosen.toolKind).label;
     selected.add(chosen);
   }
