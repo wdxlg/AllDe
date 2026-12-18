@@ -1,6 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/chatListRenderer.ts
+import { styleHoverTask } from "./allde-round-preview.mjs";
 import { $, DisposableResizeObserver, EventType, WindowIntervalTimer, addDisposableListener, addStandardDisposableListener, append, clearNode, findParentWithClass, getActiveElement, getWindow, hide, isAncestorOfActiveElement, isHTMLElement, reset, scheduleAtNextAnimationFrame, show } from "./module-0075.mjs";
 import { MarkdownString, escapeMarkdownSyntaxTokens } from "./module-0462.mjs";
 import { URI } from "./module-0032.mjs";
@@ -1437,6 +1438,7 @@ function renderOcTaskMeter(parent, doneCount, totalCount) {
   const fill = append(track, $55(".oc-reply-task-fill"));
   fill.style.width = `${totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0}%`;
   append(meter, $55("span.oc-reply-task-count", void 0, `${doneCount}/${totalCount}`));
+  return fill;
 }
 
 function renderOcTaskSteps(body, todos, isStopped = false) {
@@ -1465,11 +1467,11 @@ export function renderSessionHoverTasks(container, tasks) {
   for (const task of tasks) {
     const group = append(container, $55("section"));
     const head = append(group, $55(".oc-reply-task-title-row"));
-    const label = task.hoverLabel;
     const title = String(task.title || "当前任务");
-    append(head, $55("span.oc-reply-task-tag", void 0, label));
+    const tag = append(head, $55("span.oc-reply-task-tag", void 0, task.hoverLabel));
     append(head, $55("span.oc-reply-task-title-text", { title }, title));
-    renderOcTaskMeter(head, task.todos.filter((td) => td?.status === "completed").length, task.todos.length);
+    const fill = renderOcTaskMeter(head, task.todos.filter((td) => td?.status === "completed").length, task.todos.length);
+    styleHoverTask(tag, task, fill);
     renderOcTaskSteps(group, task.todos, task.hoverStopped);
   }
   const current = container.querySelector(".status-in_progress");

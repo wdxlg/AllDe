@@ -34,12 +34,30 @@ export function selectHoverTasks(tasks, resource, model, partition) {
   });
   const id = requestOf(latest);
   const round = id ? candidates.filter(task => requestOf(task) === id) : [latest];
-  return round.map(task => ({
-    ...task,
-    hoverLabel: task.executionUnverified && ['running', 'waiting_plan', 'awaiting_user'].includes(task.state)
-      ? '待核实' : labels[task.state] ?? '状态未知',
-    hoverStopped: slots.length === 0
-  }));
+  return round.map(task => {
+    const live = ['running', 'waiting_plan', 'awaiting_user'].includes(task.state);
+    const unverified = live && task.executionUnverified;
+    const awaiting = task.state === 'awaiting_user' || (live && Array.isArray(task.questions) && task.questions.some(q => q?.status === 'pending'));
+    const done = task.state === 'completed' || (live && !awaiting && task.todos.every(step => step?.status === 'completed'));
+    const hoverStopped = !slots.length || !live || !!unverified || done;
+    const hoverLabel = unverified ? '待核实' : awaiting ? labels.awaiting_user : done ? labels.completed : labels[task.state] ?? '状态未知';
+    const hoverTone = unverified ? 'stopped' : awaiting ? 'awaiting' : done ? 'done' : hoverStopped ? 'stopped' : 'running';
+    return { ...task, hoverLabel, hoverStopped, hoverTone };
+  });
+}
+
+// Compact previews lack the reply card ancestor that normally scopes these colors.
+export const taskColors = {
+  running: '#e2b93d', awaiting: '#e68214', done: '#3fb950', stopped: 'var(--vscode-descriptionForeground, #9d9d9d)'
+};
+export function styleHoverTask(tag, task, fill) {
+  const color = taskColors[task.hoverTone] ?? taskColors.stopped;
+  tag.style.color = color;
+  tag.style.backgroundColor = `color-mix(in srgb, ${color} ${task.hoverTone === 'awaiting' ? 16 : 14}%, transparent)`;
+  if (fill) fill.style.backgroundColor = color;
+}
+export function hoverTaskKey(tasks) {
+  return JSON.stringify(tasks.map(t => [t.id, t.revision, t.updatedAt, t.hoverLabel, t.hoverTone, t.hoverStopped, t.todos.map(step => step?.status)]));
 }
 
 // The list, title and Chat tabs share the native widget and its cold-session loader.

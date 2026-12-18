@@ -25,7 +25,7 @@ import { IInstantiationService } from "./module-0077.mjs";
 import { IChatWidgetService } from "./module-0981.mjs";
 import { IAgentSessionsService } from "./module-1464.mjs";
 import { IHoverService } from "./module-0520.mjs";
-import { registerRoundPreview, selectHoverTasks } from "./allde-round-preview.mjs";
+import { registerRoundPreview, selectHoverTasks, hoverTaskKey } from "./allde-round-preview.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/agentSessions/agentSessionHoverWidget.ts
@@ -72,7 +72,7 @@ var AgentSessionHoverWidget = class extends Disposable {
     this.refreshTasks = () => {
       if (!this.domNode.isConnected || this._store.isDisposed) return;
       const tasks = getSessionHoverTasks(this.session.resource, this.model);
-      const key = tasks.map((t) => `${t.id}:${t.revision}:${t.state}:${t.todos.map((td) => td?.status).join(",")}`).join("|");
+      const key = hoverTaskKey(tasks);
       if (key === this.taskKey) return;
       this.taskKey = key;
       renderSessionHoverTasks(this.taskArea, tasks);

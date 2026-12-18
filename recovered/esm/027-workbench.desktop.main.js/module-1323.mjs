@@ -453,7 +453,10 @@ var ResourceLabelWidget = class extends IconLabel {
     if (this.options?.title !== void 0) {
       iconLabelOptions.title = this.options.title;
     }
-    if (resource && resource.scheme !== Schemas.data && (!this.options?.title || typeof this.options.title !== "string" && !this.options.title.markdownNotSupportedFallback)) {
+    // A rich hover owns this target. Empty titles otherwise fall back to the URI.
+    if (this.options?.suppressResourceHover) {
+      iconLabelOptions.title = void 0;
+    } else if (resource && resource.scheme !== Schemas.data && (!this.options?.title || typeof this.options.title !== "string" && !this.options.title.markdownNotSupportedFallback)) {
       if (!this.computedPathLabel) {
         this.computedPathLabel = this.labelService.getUriLabel(resource);
       }

@@ -25,7 +25,7 @@ import { IAgentSessionsService } from "./module-1463.mjs";
 import { IHoverService } from "./module-0520.mjs";
 import { ICommandService } from "./module-0087.mjs";
 import { partitionBridgeTaskDisplay } from "./module-2738.mjs";
-import { registerRoundPreview, selectHoverTasks } from "./allde-round-preview.mjs";
+import { registerRoundPreview, selectHoverTasks, hoverTaskKey, styleHoverTask, taskColors } from "./allde-round-preview.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/agentSessions/agentSessionHoverWidget.ts
@@ -62,14 +62,20 @@ function renderSessionHoverTasks(area, tasks) {
     const done = task.todos.filter(step => step?.status === "completed").length;
     const head = append(group, $("div"));
     head.style.cssText = "font-weight:600;padding:6px 0;overflow-wrap:anywhere";
-    head.textContent = `${task.hoverLabel}  ${task.title || "当前任务"}  ${done}/${task.todos.length}`;
+    const tag = append(head, $("span", void 0, task.hoverLabel));
+    tag.style.cssText = "display:inline-block;font-size:11px;line-height:16px;padding:0 6px;border-radius:3px;margin-right:6px";
+    styleHoverTask(tag, task);
+    append(head, $("span", void 0, `${task.title || "当前任务"}  ${done}/${task.todos.length}`));
     task.todos.forEach((step, index) => {
       const status = step?.status;
       const active = !task.hoverStopped && status === "in_progress";
-      const icon = status === "completed" ? "pass-filled" : active ? "loading.codicon-modifier-spin" : status === "blocked" ? "warning" : "circle-large-outline";
+      const icon = status === "completed" ? "pass-filled" : active ? "loading.codicon-modifier-spin" : status === "blocked" ? "warning" : status === "in_progress" ? "circle-slash" : "circle-large-outline";
       const row = append(group, $("div"));
       row.style.cssText = "display:flex;gap:6px;align-items:center;padding:2px 0;overflow-wrap:anywhere";
-      append(row, $(`span.codicon.codicon-${icon}`, { "aria-hidden": "true" }));
+      if (active) row.style.backgroundColor = `color-mix(in srgb, ${taskColors.running} 10%, transparent)`;
+      if (status === "completed") row.style.color = taskColors.stopped;
+      const mark = append(row, $(`span.codicon.codicon-${icon}`, { "aria-hidden": "true" }));
+      mark.style.color = status === "completed" ? taskColors.done : active ? taskColors.running : status === "blocked" ? taskColors.awaiting : taskColors.stopped;
       append(row, $("span", void 0, `${index + 1}. ${step?.title || step?.id || ""}`));
       const time = status === "completed" ? step?.completedAt : status === "pending" ? undefined : step?.startedAt;
       if (Number.isFinite(time) && time > 0) row.title = new Date(time).toLocaleString();
@@ -109,7 +115,7 @@ var AgentSessionHoverWidget = class extends Disposable {
   refreshTasks() {
     if (!this.domNode.isConnected || this._store.isDisposed || !this.showing) return;
     const tasks = selectHoverTasks(hoverTasks, this.session.resource, this.model, partitionBridgeTaskDisplay);
-    const key = tasks.map(t => `${t.id}:${t.revision}:${t.hoverLabel}:${t.updatedAt}`).join("|");
+    const key = hoverTaskKey(tasks);
     if (this.taskKey === key) return;
     this.taskKey = key;
     renderSessionHoverTasks(this.taskArea, tasks);

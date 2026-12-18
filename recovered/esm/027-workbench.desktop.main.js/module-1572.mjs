@@ -1335,6 +1335,7 @@ var MultiEditorTabsControl = class extends EditorTabsControl {
       { name, description, resource: EditorResourceAccessor.getOriginalUri(editor, { supportSideBySide: 3 /* BOTH */ }) },
       {
         title: roundTab ? "" : this.getHoverTitle(editor),
+        suppressResourceHover: roundTab,
         extraClasses: coalesce(["tab-label", fileDecorationBadges ? "tab-label-has-badge" : void 0].concat(editor.getLabelExtraClasses())),
         italic: !this.tabsModel.isPinned(editor),
         forceLabel,
