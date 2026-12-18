@@ -23,7 +23,15 @@ import { buildModelToProviderGroupMap } from "./module-2188.mjs";
 import { ocPickerModelEntries } from "./module-2192.mjs";
 import { IInstantiationService } from "./module-0077.mjs";
 import { IEditorService } from "./module-0934.mjs";
-import { EditorResourceAccessor } from "./module-0925.mjs";
+import { EditorExtensions, EditorResourceAccessor } from "./module-0925.mjs";
+import { EditorInput } from "./module-0928.mjs";
+import { EditorPane } from "./module-1089.mjs";
+import { EditorPaneDescriptor } from "./module-1084.mjs";
+import { Registry } from "./module-0090.mjs";
+import { SyncDescriptor } from "./module-0134.mjs";
+import { ITelemetryService } from "./module-0093.mjs";
+import { IThemeService } from "./module-0287.mjs";
+import { IStorageService } from "./module-0512.mjs";
 import { Range2 } from "./module-0106.mjs";
 import { CancellationTokenSource } from "./module-0025.mjs";
 import { TerminalContext } from "./module-2167.mjs";
@@ -536,6 +544,51 @@ async function ocViewerRelease(id, chatService) {
   try { await chatService.cancelCurrentRequestForSession(entry.model.sessionResource, "desktopViewer"); }
   finally { entry.ref.dispose(); }
 }
+// Only send display data. Never forward a serialized response, tool inputs or context.
+function ocViewerParts(answer) {
+  if (!answer) return [];
+  const items = (answer.entireResponse?.value || answer.response?.value || []).filter(p => p.kind !== "voiceProgress");
+  const snapshot = answer.toJSON?.();
+  const times = snapshot?.ocPartTimestamps || [];
+  const completed = snapshot?.modelState?.completedAt;
+  const now = Date.now(), parts = [];
+  for (const [i, p] of items.entries()) {
+    if (p.kind === "markdownContent" || p.kind === "warning") {
+      const text = ocWrConfirmText(p.content);
+      const type = p.kind === "warning" ? "warning" : "md";
+      if (type === "md" && parts.at(-1)?.type === type) parts.at(-1).text += text;
+      else if (text) parts.push({ type, text });
+      continue;
+    }
+    const clock = times[i]?.step;
+    const appeared = times[i]?.at || p.ocAppearedAt;
+    const thinking = p.kind === "thinking" || p.kind === "thinkingProgress";
+    const tool = p.kind === "toolInvocation" || p.kind === "toolInvocationSerialized";
+    const boundary = times[i + 1]?.at;
+    let type, text;
+    const done = !!completed || !!answer.isComplete || Number.isFinite(clock?.end) || (tool ? !clock && p.isComplete === true : !!boundary);
+    if (thinking) {
+      type = "thinking";
+      text = ocWrConfirmClip(Array.isArray(p.value) ? p.value.map(v => ocWrConfirmText(v)).join("") : ocWrConfirmText(p.value), 20000);
+    } else if (tool) {
+      type = p.resultDetails?.isError === true || p.isConfirmed?.type === 0 ? "failed" : "tool";
+      text = ocWrConfirmClip(ocWrConfirmText(done && p.pastTenseMessage || p.invocationMessage) || String(p.toolId || "工具"), 400);
+    } else if (p.kind === "progressMessage") {
+      type = "progress";
+      text = ocWrConfirmClip(ocWrConfirmText(p.content), 400);
+    } else continue;
+    const started = thinking && Number(p.metadata?.ocStartedAt);
+    const start = clock?.start ?? (started > 0 && started <= (appeared || now) ? started : appeared);
+    const end = clock?.end ?? clock?.pausedAt ?? (tool ? completed : boundary) ?? (!done ? now : undefined);
+    let ms = thinking && Number.isFinite(p.reasoningDurationMs) ? p.reasoningDurationMs : undefined;
+    if (ms === undefined && start > 0 && end >= start) {
+      ms = end - start;
+      for (const [a, b] of clock?.pauses || []) ms -= Math.max(0, Math.min(end, b) - Math.max(start, a));
+    }
+    parts.push({ type, text, done, seconds: Number.isFinite(ms) ? Math.max(0, Math.floor(ms / 1000)) : undefined });
+  }
+  return parts;
+}
 function ocViewerSnapshot(model) {
   const approvals = ocWrPendingConfirmations(model).slice(0, 10).map(p => {
     const { sessionResource, requestText, ...approval } = ocWrDescribeConfirmation(p, "");
@@ -544,16 +597,8 @@ function ocViewerSnapshot(model) {
   const busy = !!model.requestInProgress.get() || !!model.hasActiveRequest?.get?.() || approvals.length > 0;
   const turns = model.getRequests().map(request => {
     const answer = request.response;
-    const text = [];
-    let progress = "";
-    for (const part of answer?.response?.value || []) {
-      if (part.kind === "markdownContent") text.push(ocWrConfirmText(part.content));
-      if (part.kind === "toolInvocation") progress = ocWrConfirmText(part.pastTenseMessage || part.invocationMessage) || part.toolId;
-      if (part.kind === "progressMessage") progress = ocWrConfirmText(part.content);
-      if (part.kind === "warning") text.push("\n" + ocWrConfirmText(part.content));
-    }
-    return { user: ocWrConfirmText(request.message?.text ?? request.message), reply: text.join(""),
-      progress: ocWrConfirmClip(String(progress || ""), 240), cancelled: !!answer?.isCanceled,
+    return { user: ocWrConfirmText(request.message?.text ?? request.message), parts: ocViewerParts(answer),
+      cancelled: !!answer?.isCanceled,
       error: ocWrConfirmText(answer?.result?.errorDetails?.message) };
   });
   return { busy, turns, approvals };
@@ -566,7 +611,7 @@ CommandsRegistry.registerCommand("allde.chat.desktopTemporary", async (accessor,
   const { action, handle } = input || {};
   if (action === "release") { await ocViewerRelease(handle, chats); return { ok: true }; }
   if (action === "open") {
-    if (ocViewerChats.size >= 24) throw new Error("临时对话过多，请先关闭不用的窗口。");
+    if (ocViewerChats.size >= 24) throw new Error("对话过多，请先关闭不用的电脑页面。");
     const ref = chats.startNewLocalSession("panel", { temporary: true, canUseTools: true, disableBackgroundKeepAlive: true, debugOwner: "AllDe#desktopViewer" });
     const id = generateUuid();
     const entry = { ref, model: ref.object, sending: false, touch() {
@@ -579,7 +624,7 @@ CommandsRegistry.registerCommand("allde.chat.desktopTemporary", async (accessor,
     return { handle: id };
   }
   const entry = ocViewerChats.get(handle);
-  if (!entry || chats.getSession(entry.model.sessionResource) !== entry.model) throw new Error("临时对话已结束，请新建对话。");
+  if (!entry || chats.getSession(entry.model.sessionResource) !== entry.model) throw new Error("对话已结束，请新建对话。");
   entry.touch();
   const model = entry.model;
   const resource = model.sessionResource;
@@ -596,13 +641,15 @@ CommandsRegistry.registerCommand("allde.chat.desktopTemporary", async (accessor,
     })) throw new Error("这项确认已失效，请刷新对话。");
     return { ok: true };
   }
-  if (action !== "send" && action !== "models") throw new Error("未知临时对话操作。");
+  if (action !== "send" && action !== "models") throw new Error("未知对话操作。");
   if (action === "models") {
     try { await lms.selectLanguageModels({ vendor: "allde" }); } catch {}
     const models = [];
     for (const id of lms.getLanguageModelIds()) {
       const m = lms.lookupLanguageModel(id);
-      if (m?.vendor === "allde" && m.isUserSelectable !== false && !lms.isModelHidden?.(id)) models.push({ id, name: String(m.name || m.id) });
+      if (m?.vendor === "allde" && m.isUserSelectable !== false && !lms.isModelHidden?.(id)) {
+        models.push({ id, name: String(m.name || m.id), sections: ocFbModelConfig(null, lms, id)?.sections || [] });
+      }
     }
     return { models };
   }
@@ -610,7 +657,7 @@ CommandsRegistry.registerCommand("allde.chat.desktopTemporary", async (accessor,
   if (!text || text.length > 12000) throw new Error("请输入 1 至 12000 字的消息。");
   if (entry.sending || model.requestInProgress.get() || model.hasActiveRequest?.get?.() || ocWrPendingConfirmations(model).length) throw new Error("请等待当前回复结束。");
   const target = ocRemoteChatTarget(chats, widgetService, lms, resource);
-  if (!target || target.model !== model) throw new Error("临时对话不可用。");
+  if (!target || target.model !== model) throw new Error("对话不可用。");
   const opts = { attachedContext: [], modeInfo: { isBuiltin: true, telemetryModeId: "agent", kind: "agent" } };
   if (input.image !== undefined) {
     const data = input.image;
@@ -627,7 +674,10 @@ CommandsRegistry.registerCommand("allde.chat.desktopTemporary", async (accessor,
     const meta = lms.lookupLanguageModel(id);
     if (meta?.vendor !== "allde" || meta.isUserSelectable === false || lms.isModelHidden?.(id)) throw new Error("选定的模型已不可用。");
     opts.userSelectedModelId = id;
-    opts.userSelectedModelConfiguration = target.read(id);
+    const config = Object.entries(input.config ?? {});
+    if (config.length > 40 || config.some(([key, value]) => key.length > 128 || !["string", "number", "boolean"].includes(typeof value) || String(value).length > 256)) throw new Error("无效的模型选项。");
+    // Per-request overrides only: don't mutate the profile or any other chat widget.
+    opts.userSelectedModelConfiguration = { ...target.read(id), ...Object.fromEntries(config.map(([key, value]) => [key, ocRemoteOption(lms, id, key, value)])) };
   }
   entry.sending = true;
   try {
@@ -641,24 +691,88 @@ CommandsRegistry.registerCommand("allde.chat.desktopTemporary", async (accessor,
 // The full Web viewer runs in the same renderer as the workbench. Expose only
 // the viewer operation, never a generic command executor, to the overlay.
 if (mainWindow.__ocShim) {
+  class ViewerInput extends EditorInput {
+    constructor(page) { super(); this.page = page; }
+    get typeId() { return "allde.web.desktopInput"; }
+    get capabilities() { return super.capabilities | 8 /* Singleton */; }
+    get resource() { return undefined; }
+    getName() { return "电脑控制"; }
+    matches(other) { return other instanceof ViewerInput; }
+    dispose() {
+      if (this.isDisposed()) return;
+      this.page.host.remove();
+      this.page.closed();
+      super.dispose();
+    }
+  }
+  class ViewerPane extends EditorPane {
+    static ID = "allde.web.desktopPane";
+    constructor(group, telemetry, theme, storage) { super(ViewerPane.ID, group, telemetry, theme, storage); }
+    createEditor(parent) {
+      this.mount = parent.ownerDocument.createElement("div");
+      this.mount.className = "oc-ws-desk-pane";
+      parent.appendChild(this.mount);
+    }
+    layout(size) {
+      this.mount.style.width = size.width + "px";
+      this.mount.style.height = size.height + "px";
+    }
+    async setInput(input, options, context, token) {
+      await super.setInput(input, options, context, token);
+      if (token.isCancellationRequested || input.isDisposed() || this.input !== input) return;
+      this.mount.appendChild(input.page.host);
+      input.page.visible(this.isVisible());
+    }
+    setEditorVisible(visible) {
+      const page = this.input?.page;
+      if (page && page.host.parentNode === this.mount) page.visible(visible);
+    }
+    clearInput() {
+      // The pane is recycled when switching tabs. Only the input owns the session.
+      this.setEditorVisible(false);
+      super.clearInput();
+    }
+  }
+  ITelemetryService(ViewerPane, undefined, 1);
+  IThemeService(ViewerPane, undefined, 2);
+  IStorageService(ViewerPane, undefined, 3);
+  Registry.as(EditorExtensions.EditorPane).registerEditorPane(EditorPaneDescriptor.create(ViewerPane, ViewerPane.ID, "电脑控制"), [new SyncDescriptor(ViewerInput)]);
   class ViewerChatContribution {
-    constructor(commands) {
+    constructor(commands, editors) {
       const shim = mainWindow.__ocShim;
+      let queue = Promise.resolve();
+      const pageAction = async page => {
+        const existing = editors.getEditors(0).find(item => item.editor instanceof ViewerInput);
+        if (!page) {
+          if (existing) await editors.closeEditor(existing);
+          return;
+        }
+        const input = existing?.editor || new ViewerInput(page);
+        try {
+          await editors.openEditor(input, { pinned: true, revealIfOpened: true }, existing?.groupId);
+        } finally {
+          if (!editors.getEditors(0).some(item => item.editor === input)) input.dispose();
+        }
+      };
+      const viewerPage = page => queue = queue.catch(() => {}).then(() => pageAction(page));
       const call = args => commands.executeCommand("allde.chat.desktopTemporary", args);
       const owned = new Set();
       this.invoke = async args => {
-        if (args.action !== "open" && !owned.has(args.handle)) throw new Error("请新建临时对话。");
+        if (args.action !== "open" && !owned.has(args.handle)) throw new Error("请新建对话。");
         if (args.action === "release") { owned.delete(args.handle); return call(args); }
         const res = await mainWindow.fetch("/__shim/desktop/me", { cache: "no-store", credentials: "same-origin" });
         const perms = res.ok && await res.json();
         if (!perms.canView || !perms.canControl) throw new Error("未获得电脑查看和控制权限。");
-        if (args.action !== "open" && !owned.has(args.handle)) throw new Error("临时对话已结束。");
+        if (args.action !== "open" && !owned.has(args.handle)) throw new Error("对话已结束。");
         const result = await call(args);
         if (args.action === "open") owned.add(result.handle);
         return result;
       };
       shim.viewerChat = this.invoke;
+      shim.viewerPage = viewerPage;
+      mainWindow.dispatchEvent(new mainWindow.Event("allde-viewer-ready"));
       this.dispose = () => {
+        if (shim.viewerPage === viewerPage) delete shim.viewerPage;
         if (shim.viewerChat === this.invoke) delete shim.viewerChat;
         for (const handle of owned) void call({ action: "release", handle }).catch(() => {});
         owned.clear();
@@ -666,6 +780,7 @@ if (mainWindow.__ocShim) {
     }
   }
   ICommandService(ViewerChatContribution, undefined, 0);
+  IEditorService(ViewerChatContribution, undefined, 1);
   registerWorkbenchContribution2("allde.web.viewerChat", ViewerChatContribution, WorkbenchPhase.AfterRestored);
 }
 

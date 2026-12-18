@@ -73,7 +73,7 @@
 		const ul = document.querySelector('.monaco-workbench .part.titlebar .command-center .monaco-toolbar .actions-container');
 		if (!ul) { return; }
 		let li = ul.querySelector('li[data-oc-web-desktop="1"]');
-		if (!D.perms.canView || !D.perms.supported) {
+		if (!D.perms.canView || !D.perms.supported || !window.__ocShim?.viewerPage) {
 			if (li) { li.remove(); }
 			return;
 		}
@@ -100,7 +100,7 @@
 	}
 
 	async function sendInput(payload) {
-		if (!D.perms.canControl) { return false; }
+		if (!D.visible || document.hidden || !D.perms.canView || !D.perms.canControl) { return false; }
 		try {
 			const res = await fetch('/__shim/desktop/input', {
 				method: 'POST', credentials: 'same-origin',
@@ -182,7 +182,6 @@
 			syncUiPerms();
 			if (D.kbdOn) { stage.focus(); }
 		});
-		const closeBtn = mkBtn('close', '', '关闭电脑画面', () => closeDesktopPage());
 
 		const keysBar = el('div', 'oc-ws-desk-keys');
 		const modes = [];
@@ -227,7 +226,7 @@
 
 		const controls = window.AllDeDesktopControls({
 			root: host, state: D, bar, info: gL, dot, stText, metaText, pill, stage, ro,
-			monSel, fpsSel, quality: qSel, pauseBtn, refreshBtn: refBtn, fitBtn, shotBtn, fullBtn, closeBtn,
+			monSel, fpsSel, quality: qSel, pauseBtn, refreshBtn: refBtn, fitBtn, shotBtn, fullBtn,
 			ctlBtn, kbdBtn, keysBar, modes, dock, typeRow, typeInput: typeIn, typeSend, typeEnter,
 			img, wrap, viewerChat, cancelDrag: () => { drag0 = null; }
 		});
@@ -326,7 +325,7 @@
 
 	function scheduleNext(ms) {
 		clearTimeout(D.timer); D.timer = null;
-		if (!D.open || document.hidden || D.paused || !(D.fps > 0)) { return; }
+		if (!D.visible || document.hidden || D.paused || !(D.fps > 0)) { return; }
 		D.timer = setTimeout(() => pullFrame(false), typeof ms === 'number' ? ms : Math.max(180, Math.round(1000 / D.fps)));
 	}
 
@@ -335,7 +334,7 @@
 		D.frameRequest?.abort(); D.frameRequest = null;
 	}
 	async function pullFrame(manual) {
-		if (!D.open || !D.ui || D.frameRequest || document.hidden || (!manual && D.paused)) { return; }
+		if (!D.visible || !D.ui || D.frameRequest || document.hidden || (!manual && D.paused)) { return; }
 		if (!D.perms.canView) { closeDesktopPage(); return; }
 		const request = D.frameRequest = new AbortController();
 		const timeout = setTimeout(() => request.abort(), 20000);
@@ -404,26 +403,36 @@
 	}
 
 	function openDesktopPage() {
-		if (!D.perms.canView) { return; }
+		if (D.open || !D.perms.canView || !window.__ocShim?.viewerPage) return;
 		if (!D.host) { D.host = buildPage(); }
-		const editorPart = document.querySelector('.monaco-workbench .part.editor');
-		if (editorPart) {
-			D.host.classList.remove('oc-ws-desk-fixed');
-			if (getComputedStyle(editorPart).position === 'static') { editorPart.style.position = 'relative'; }
-			if (D.host.parentElement !== editorPart) { editorPart.appendChild(D.host); }
-		} else {
-			D.host.classList.add('oc-ws-desk-fixed');
-			if (D.host.parentElement !== document.body) { document.body.appendChild(D.host); }
-		}
 		D.open = true;
-		D.host.classList.remove('hidden');
+		const page = D.page = {
+			host: D.host,
+			visible(on) {
+				if (D.page !== page) return;
+				D.visible = on && D.perms.canView && !D.closing;
+				D.host.classList.toggle('hidden', !D.visible);
+				if (!D.visible) { stopFrames(); D.ui.controls.dismiss(); return; }
+				if (!D.paused || !D.blobUrl) void pullFrame(true);
+			},
+			closed() { if (D.page === page) releaseDesktopPage(); }
+		};
 		syncUiPerms();
 		syncToggleBtn();
-		pullFrame(true);
+		window.__ocShim.viewerPage(page).catch(e => { page.closed(); console.warn('无法打开电脑页面', e); });
 	}
 
 	function closeDesktopPage() {
-		D.open = false;
+		if (!D.open || D.closing) return;
+		const page = D.page;
+		D.closing = true;
+		page.visible(false);
+		Promise.resolve(window.__ocShim?.viewerPage?.()).catch(e => console.warn('无法关闭电脑页面', e)).finally(page.closed);
+	}
+
+	function releaseDesktopPage() {
+		D.open = D.visible = D.closing = false;
+		D.page = undefined;
 		D.ui?.controls.close();
 		stopFrames();
 		if (D.host) { D.host.classList.add('hidden'); }
@@ -456,6 +465,7 @@
 		finally { clearTimeout(timeout); }
 	}
 
+	window.addEventListener('allde-viewer-ready', syncToggleBtn);
 	let pollTimer;
 	function refresh() {
 		clearTimeout(pollTimer);

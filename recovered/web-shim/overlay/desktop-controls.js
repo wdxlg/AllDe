@@ -26,6 +26,9 @@
 		ai: 'M8 4q.6 6.4 7 7-6.4.6-7 7-.6-6.4-7-7 6.4-.6 7-7Z M15 1v6 M12 4h6',
 		send: 'M2 3l16 7-16 7 2-7Z M4 10h7', enter: 'M17 5v7H3 M7 8l-4 4 4 4',
 		chat: 'M2 3h16v11H9l-5 3v-3H2z M6 7h8 M6 10h5', add: 'M10 3v14 M3 10h14',
+		copy: 'M7 7h10v11H7z M13 5V2H3v11h2', reuse: 'M8 4 2 10l6 6 M2 10h10q5 0 5 6',
+		image: 'M2 3h16v14H2z M2 14l5-5 4 4 3-3 4 4 M14 6.5a1 1 0 1 1-2 0 1 1 0 1 1 2 0',
+		check: 'M3 10l5 5 9-10',
 		lock: 'M4 9h12v8H4z M6 9V6a4 4 0 1 1 8 0v3 M10 12v2'
 	};
 	function icon(name) {
@@ -258,41 +261,153 @@
 		return card;
 	}
 
-	function temporaryPanel({ root, dock, chatBtn, dismiss, viewerChat, canChoose, canApprove, screenBounds, img, markBtn, drawBtn }) {
+	function copyButton(text) {
+		const button = action(make('button', ''), 'copy', '复制');
+		button.onclick = async () => {
+			try {
+				await navigator.clipboard.writeText(text);
+				action(button, 'check', '已复制');
+				setTimeout(() => action(button, 'copy', '复制'), 1300);
+			} catch { window.prompt('请复制以下内容', text); }
+		};
+		return button;
+	}
+	// Render text nodes only. In particular, never inject model HTML into the workbench.
+	function replyText(node, text) {
+		const blocks = text.split(/^```([^\n`]*)\n?/gm);
+		for (let i = 0; i < blocks.length; i += 4) {
+			for (const part of blocks[i].split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g)) {
+				if (part.startsWith('`') && part.endsWith('`') && part.length > 2) node.append(make('code', '', part.slice(1, -1)));
+				else if (part.startsWith('**') && part.endsWith('**') && part.length > 4) node.append(make('strong', '', part.slice(2, -2)));
+				else node.append(part);
+			}
+			if (i + 2 < blocks.length) {
+				const code = blocks[i + 2], bar = make('div', 'dc-code-head', blocks[i + 1].trim());
+				bar.append(copyButton(code));
+				node.append(bar, make('pre', '', code));
+			}
+		}
+	}
+	function updateReply(reply, parts) {
+		// Reuse each disclosure across polls so reading earlier steps remains undisturbed.
+		let index = 0, group, steps;
+		for (const p of parts) {
+			const prose = p.type === 'md' || p.type === 'warning';
+			if (!prose && group) { steps.push(p); continue; }
+			group = null;
+			const type = prose ? p.type : 'steps';
+			let item = reply.children[index++];
+			if (item?.dataset.kind !== type) {
+				const next = make(prose ? 'div' : 'details', 'dc-' + type);
+				next.dataset.kind = type;
+				if (item) item.replaceWith(next); else reply.append(next);
+				item = next;
+			}
+			if (prose) {
+				if (item.source !== p.text) { item.source = p.text; item.replaceChildren(); replyText(item, p.text); }
+			} else {
+				group = item; steps = group.steps = [p];
+			}
+		}
+		while (reply.children.length > index) reply.lastChild.remove();
+		for (const block of reply.querySelectorAll('.dc-steps')) {
+			const list = block.steps, key = JSON.stringify(list);
+			if (block.source === key) continue;
+			block.source = key;
+			const current = list.find(p => !p.done) || list.at(-1);
+			const label = p => p.type === 'thinking' ? (p.done ? '思考' : '思考中…') : p.text;
+			const time = p => Number.isFinite(p.seconds) ? ` · ${p.seconds}秒` : '';
+			const summary = make('summary', '', list.length > 1 && list.every(p => p.done) ? `${list.length} 个步骤` : label(current) + time(current));
+			if (list.some(p => p.type === 'failed')) summary.classList.add('dc-error');
+			block.replaceChildren(summary);
+			for (const p of list) {
+				block.append(make('div', p.type === 'failed' ? 'dc-error' : '', label(p) + time(p)));
+				if (p.type === 'thinking' && p.text) block.append(make('div', 'dc-detail', p.text));
+			}
+		}
+	}
+	function conversationPanel({ root, dock, chatBtn, dismiss, viewerChat, canChoose, canApprove, screenBounds, img, markBtn, drawBtn }) {
 		dock.className = 'dc-dock dc-assistant';
-		dock.setAttribute('role', 'region'); dock.setAttribute('aria-label', '临时对话');
+		dock.setAttribute('role', 'region'); dock.setAttribute('aria-label', '对话');
 		const head = make('div', 'dc-chat-head');
 		const title = make('strong', 'dc-chat-title');
-		title.append(icon('ai'), '临时对话');
-		const fresh = action(make('button', ''), 'add', '结束当前对话并新建');
+		title.append(icon('chat'), '对话');
+		const fresh = action(make('button', ''), 'add', '新建对话');
 		const fold = action(make('button', ''), 'minus', '收起，保留对话');
-		const exit = action(make('button', ''), 'close', '停止并结束临时对话');
-		head.append(title, fresh, fold, exit);
+		const pin = action(make('button', ''), 'float', '浮动对话');
+		head.append(title, fresh, pin, fold);
 		const log = make('div', 'dc-log'); log.tabIndex = 0;
 		log.setAttribute('aria-label', '对话内容');
+		const history = make('div', 'dc-history');
+		const latest = action(make('button', 'dc-latest'), 'down', '回到最新消息');
+		latest.hidden = true;
+		const atEnd = () => log.scrollHeight - log.clientHeight - log.scrollTop < 36;
+		log.onscroll = () => { latest.hidden = atEnd(); };
+		latest.onclick = () => { log.scrollTop = log.scrollHeight; latest.hidden = true; };
+		history.append(log, latest);
 		const checks = make('div', 'dc-checks');
 		const notice = make('div', 'dc-notice'); notice.setAttribute('role', 'status');
 		const retry = action(make('button', ''), 'refresh', '重试连接（不会重发消息）');
+		const feedback = make('div', 'dc-status'); feedback.append(notice, retry);
+		const composer = make('div', 'dc-composer');
+		const attachment = make('div', 'dc-attachment');
+		const file = make('input', ''); file.type = 'file'; file.accept = 'image/png,image/jpeg,image/webp'; file.hidden = true;
+		const upload = action(make('button', ''), 'image', '添加图片，也可粘贴或拖入');
+		const capture = action(make('button', ''), 'mark', '标注当前画面');
 		const footer = make('div', 'dc-chat-footer');
-		const model = make('select', 'dc-model'); model.setAttribute('aria-label', '临时对话模型');
+		const model = make('select', 'dc-model'); model.setAttribute('aria-label', '选择对话模型');
+		const options = action(make('button', ''), 'settings', '模型选项');
+		const config = make('div', 'dc-config');
+		let models = [], drafts = new Map(), importing = false;
+		function showOptions(on) {
+			config.hidden = !on; options.setAttribute('aria-expanded', String(on));
+		}
+		function modelChanged() {
+			config.replaceChildren(); showOptions(false);
+			const selected = models.find(m => m.id === model.value);
+			model.title = selected?.name || '默认模型';
+			if (selected && canChoose()) {
+				const draft = drafts.get(selected.id) || Object.create(null);
+				drafts.set(selected.id, draft);
+				for (const section of selected.sections || []) {
+					for (const field of section.toggles || [section]) {
+						const row = make('label', 'dc-field', field.title);
+						const select = make('select', 'dc-select');
+						for (const opt of field.options || [{ value: 'on', label: '开启' }, { value: 'off', label: '关闭' }]) {
+							const option = new Option(opt.label, String(opt.value)); option.title = opt.description || ''; select.append(option);
+						}
+						select.value = String(draft[field.key] ?? field.value);
+						select.onchange = () => { draft[field.key] = select.value; };
+						row.title = field.description || ''; row.append(select, icon('down')); config.append(row);
+					}
+				}
+			}
+			options.hidden = !config.childElementCount;
+		}
+		model.onchange = modelChanged;
+		options.onclick = () => showOptions(config.hidden);
 		const input = make('textarea', 'dc-prompt');
-		input.placeholder = '发消息，或请 AI 帮你操作电脑'; input.maxLength = 12000; input.rows = 2;
-		input.setAttribute('aria-label', '给临时对话发消息');
+		input.placeholder = '发消息，或让 AI 操作电脑'; input.maxLength = 12000; input.rows = 1;
+		input.setAttribute('aria-label', '发送消息，Shift + Enter 换行');
+		function grow() {
+			if (!input.clientWidth) return;
+			input.style.height = 'auto'; input.style.height = input.scrollHeight + 'px';
+		}
 		const send = make('button', 'dc-submit');
 		const thumb = action(make('button', ''), 'ink', '编辑待发图片');
 		const remove = action(make('button', ''), 'close', '移除待发图片');
 		let picture, editor;
 		function setPicture(next) {
 			picture = next;
-			thumb.hidden = remove.hidden = !picture;
+			attachment.hidden = !picture;
 			thumb.replaceChildren();
 			if (picture) {
 				const preview = make('img',''); preview.alt = '待发图片'; preview.src = picture;
-				preview.style.cssText = 'width:28px;height:24px;object-fit:contain'; thumb.append(preview);
+				thumb.append(preview, '编辑图片');
 			}
 		}
 		function editPicture(kind) {
-			if (!allowed || working) return;
+			if (!allowed || working || importing) return;
 			if (picture && kind !== 'edit') { void open(); status('请先发送或移除待发图片',true); return; }
 			const n = epoch;
 			try {
@@ -314,52 +429,111 @@
 		function ocInkBytes(data) { return Uint8Array.from(atob(data.split(',')[1]), s => s.charCodeAt(0)); }
 		markBtn.onclick = () => editPicture('mark'); drawBtn.onclick = () => editPicture('draw');
 		remove.onclick = () => { setPicture(null); sync(); }; thumb.onclick = () => editPicture('edit');
-		footer.append(thumb, remove, model, notice, retry, send);
-		dock.replaceChildren(head, log, checks, input, footer);
+		async function attach(blob) {
+			if (!blob || !allowed || importing || working) return;
+			if (picture) return status('请先发送或移除待发图片');
+			if (!file.accept.split(',').includes(blob.type) || blob.size > 12 * 1024 * 1024) return status('请选择 12 MB 以内的 PNG、JPEG 或 WebP 图片');
+			const n = epoch;
+			importing = true; sync();
+			try {
+				const bitmap = await createImageBitmap(blob);
+				const canvas = document.createElement('canvas');
+				try {
+					if (n !== epoch) return;
+					const scale = Math.min(1, 2400 / Math.max(bitmap.width, bitmap.height));
+					canvas.width = Math.max(1, Math.round(bitmap.width * scale)); canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+					canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+				} finally { bitmap.close(); }
+				const data = canvas.toDataURL('image/png');
+				if (data.length > 8388630) return status('转换后的 PNG 超过 6 MB，请缩小图片');
+				setPicture(data); status(''); input.focus({ preventScroll: true });
+			} catch { if (n === epoch) status('图片读取失败，请换一张'); }
+			finally { if (n === epoch) { importing = false; sync(); } }
+		}
+		upload.onclick = () => file.click(); capture.onclick = () => editPicture('mark');
+		file.onchange = () => { void attach(file.files[0]); file.value = ''; };
+		input.onpaste = e => {
+			const image = e.clipboardData?.files[0];
+			if (image) { e.preventDefault(); e.stopPropagation(); void attach(image); }
+		};
+		dock.ondragover = dock.ondrop = e => {
+			if (!e.dataTransfer.types.includes('Files')) return;
+			e.preventDefault(); e.stopPropagation();
+			if (e.type === 'drop') void attach(e.dataTransfer.files[0]);
+		};
+		attachment.append(thumb, remove); footer.append(file, upload, capture, model, options, send);
+		composer.append(attachment, input, footer);
+		dock.replaceChildren(head, history, checks, feedback, config, composer);
 		dock.addEventListener('keydown', e => {
 			e.stopPropagation();
-			if (e.key === 'Escape' && !e.isComposing && e.target !== model) { e.preventDefault(); hide(); }
+			if (e.key === 'Escape' && !e.isComposing && e.target.tagName !== 'SELECT') {
+				e.preventDefault(); if (!config.hidden) showOptions(false); else hide();
+			}
 		});
-		const panel = movable(dock, title, () => {
+		const bounds = () => {
 			const r = root.getBoundingClientRect(), v = screenBounds();
 			const x = Math.max(0, v.x - r.left), y = Math.max(root.querySelector('.dc-bar')?.offsetHeight || 0, v.y - r.top);
 			return { x, y, w: Math.min(r.right, v.x + v.w) - r.left - x, h: Math.min(r.bottom, v.y + v.h) - r.top - y, left: r.left, top: r.top };
-		});
+		};
+		const panel = movable(dock, title, bounds, on => action(pin, on ? 'dock' : 'float', on ? '停靠对话' : '浮动对话'));
+		pin.onclick = () => {
+			if (panel.placed) return panel.reset();
+			const b = bounds(), w = Math.min(372, b.w - 24), h = Math.min(460, b.h - 24);
+			panel.place({ x: b.x + b.w - w - 12, y: b.y + b.h - h - 12, w, h });
+		};
 		let allowed = false, epoch = 0, handle, timer, busy = false, working = false, lastCheck = '', reading;
 		const request = async (action, data = {}) => viewerChat({ action, handle, ...data });
 		function status(message, error = false) {
+			feedback.hidden = !message;
 			notice.textContent = message; notice.title = message;
 			notice.classList.toggle('dc-error', error); retry.hidden = !error;
 		}
 		function sync() {
 			model.hidden = !canChoose() || model.options.length < 2;
-			model.disabled = working || busy;
+			model.disabled = options.disabled = working || busy;
+			if (working || busy) showOptions(false);
 			action(send, busy ? 'stop' : 'send', busy ? '停止回复' : '发送消息');
-			send.disabled = !allowed || working || !handle || (!busy && !input.value.trim() && !picture);
-			thumb.disabled = remove.disabled = markBtn.disabled = drawBtn.disabled = working;
+			send.disabled = !allowed || working || !handle || (!busy && (importing || !input.value.trim() && !picture));
+			thumb.disabled = remove.disabled = markBtn.disabled = drawBtn.disabled = working || importing;
+			upload.disabled = capture.disabled = working || importing || !!picture;
 			chatBtn.classList.toggle('dc-running', busy);
 			chatBtn.setAttribute('aria-expanded', String(!dock.hidden));
 		}
 		function render(data) {
 			const turns = data.turns || [];
-			const follow = log.scrollHeight - log.clientHeight - log.scrollTop < 36;
+			const follow = atEnd();
 			if (!turns.length) {
-				log.replaceChildren(make('div', 'dc-empty', '可以直接聊天，也可以明确告诉我需要在电脑上做什么。\n\n不加入聊天历史。收起可续聊，关闭窗口即结束。'));
+				const empty = make('div', 'dc-empty');
+				const mark = action(make('button', ''), 'mark', '标注当前画面', '标注画面');
+				const draw = action(make('button', ''), 'ink', '绘制图片', '绘图');
+				mark.onclick = capture.onclick; draw.onclick = drawBtn.onclick;
+				empty.append(make('span', '', '收起可续聊，关闭电脑页面后不保留记录。'), mark, draw);
+				log.replaceChildren(empty);
 			} else {
 				if (log.firstChild?.classList.contains('dc-empty')) log.replaceChildren();
 				turns.forEach((turn, i) => {
 					let pair = log.children[i];
 					if (!pair) {
 						pair = make('div', 'dc-turn');
-						pair.append(make('div', 'dc-user'), make('div', 'dc-reply'), make('div', 'dc-step'));
+						const reuse = action(make('button', ''), 'reuse', '将这条消息填回输入框');
+						reuse.onclick = () => {
+							const text = input.value ? input.value + '\n' + turn.user : turn.user;
+							if (text.length > input.maxLength) return status('消息超过 12000 字');
+							input.value = text; input.focus(); grow(); sync();
+						};
+						const user = make('div', 'dc-user'); user.append(reuse, make('span', '', turn.user));
+						pair.append(user, make('div', 'dc-reply'), make('div', 'dc-step'), make('div', 'dc-reply-actions'));
 						log.append(pair);
 					}
-					const step = turn.error || (turn.cancelled ? '已停止' : turn.progress || (data.busy && i === turns.length - 1 && !turn.reply ? '正在思考…' : ''));
-					[turn.user, turn.reply, step].forEach((value, j) => {
-						const line = pair.children[j];
-						if (line.textContent !== (value || '')) line.textContent = value || '';
-					});
-					pair.lastChild.classList.toggle('dc-error', !!turn.error);
+					const [, reply, step, actions] = pair.children;
+					const parts = turn.parts || (turn.reply ? [{ type: 'md', text: turn.reply }] : []);
+					updateReply(reply, parts);
+					step.textContent = turn.error || (turn.cancelled ? '已停止' : '');
+					step.classList.toggle('dc-error', !!turn.error);
+					if (!actions.childElementCount && (!data.busy || i < turns.length - 1)) {
+						const text = parts.filter(p => p.type === 'md').map(p => p.text).join('\n');
+						if (text) actions.append(copyButton(text));
+					}
 				});
 				while (log.children.length > turns.length) log.lastChild.remove();
 			}
@@ -373,6 +547,7 @@
 			status(data.awaitingApproval || pending.length ? '等待确认' : busy ? '回复中…' : '');
 			sync();
 			if (follow) log.scrollTop = log.scrollHeight;
+			latest.hidden = atEnd();
 		}
 		async function read() {
 			if (!handle || working || reading) return;
@@ -394,7 +569,7 @@
 			try {
 				await request(actionName, args);
 				if (n !== epoch) return;
-				if (actionName === 'send' && input.value.trim() === args.text) input.value = '';
+				if (actionName === 'send' && input.value.trim() === args.text) { input.value = ''; grow(); }
 				if (actionName === 'send' && args.image && args.image === picture) setPicture(null);
 				working = false; busy = actionName !== 'stop'; sync();
 				void read();
@@ -402,18 +577,19 @@
 				if (n === epoch) { working = false; status(e.message || '请求失败', true); sync(); }
 			}
 		}
-		function hide() { dock.hidden = true; sync(); if (allowed) chatBtn.focus({ preventScroll: true }); }
+		function hide() { dock.hidden = true; showOptions(false); sync(); if (allowed) chatBtn.focus({ preventScroll: true }); }
 		function end() {
 			editor?.abort(); editor = null; setPicture(null);
 			++epoch; clearTimeout(timer); reading = null;
 			if (handle) void request('release').catch(() => {});
 			handle = undefined; working = busy = false; dock.hidden = true;
 			lastCheck = input.value = ''; model.replaceChildren(); checks.replaceChildren(); log.replaceChildren();
+			importing = false; models = []; drafts.clear(); modelChanged();
 			status(''); sync();
 		}
 		async function open() {
 			if (!allowed) return;
-			dismiss(); dock.hidden = false; constrain(); sync();
+			dismiss(); dock.hidden = false; constrain(); grow(); sync();
 			if (!matchMedia('(pointer: coarse)').matches) input.focus({ preventScroll: true });
 			if (working) return;
 			if (handle) return read();
@@ -422,13 +598,15 @@
 			try {
 				const session = await request('open');
 				if (n !== epoch) { void request('release', { handle: session.handle }).catch(() => {}); return; }
-				if (!session?.handle) throw new Error('暂时无法创建临时对话。');
+				if (!session?.handle) throw new Error('暂时无法创建对话。');
 				handle = session.handle;
 				working = false; status(''); sync();
 				if (canChoose()) {
 					const data = await request('models');
 					if (n !== epoch || !canChoose()) return;
-					model.replaceChildren(new Option('默认模型', ''), ...data.models.map(m => new Option(m.name, m.id)));
+					models = data.models;
+					model.replaceChildren(new Option('默认模型', ''), ...models.map(m => new Option(m.name, m.id)));
+					modelChanged();
 					sync();
 				}
 			} catch (e) {
@@ -444,10 +622,11 @@
 		function submit() {
 			if (send.disabled) return;
 			if (busy) return void change('stop');
-			void change('send', { text: input.value.trim() || '请看附图。', image:picture || undefined, modelId: canChoose() ? model.value : '' });
+			const modelId = canChoose() ? model.value : '';
+			void change('send', { text: input.value.trim() || '请看附图。', image: picture || undefined, modelId, config: modelId ? drafts.get(modelId) : undefined });
 		}
 		send.onclick = submit;
-		input.oninput = sync;
+		input.oninput = () => { grow(); sync(); };
 		input.onkeydown = e => {
 			if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return;
 			if (matchMedia('(pointer: coarse)').matches && !e.ctrlKey && !e.metaKey) return;
@@ -455,15 +634,17 @@
 		};
 		chatBtn.onclick = () => dock.hidden ? open() : hide();
 		retry.onclick = () => open(); fold.onclick = hide;
-		exit.onclick = () => { end(); chatBtn.focus(); };
-		fresh.onclick = () => { end(); void open(); };
+		fresh.onclick = () => {
+			if ((working || busy || picture || input.value || log.querySelector('.dc-turn')) && !window.confirm('新建对话会停止当前回复，并清除消息和草稿。继续吗？')) return;
+			end(); void open();
+		};
 		end();
 		return { end, constrain, access(value) {
 			chatBtn.hidden = !value;
 			markBtn.hidden = drawBtn.hidden = !value;
 			if (allowed && !value) end();
 			allowed = value;
-			if (!canChoose()) model.replaceChildren();
+			if (!canChoose()) { model.replaceChildren(); models = []; drafts.clear(); modelChanged(); }
 			if (!canApprove()) { checks.replaceChildren(); lastCheck = ''; }
 			sync();
 		} };
@@ -471,7 +652,7 @@
 
 	window.AllDeDesktopControls = function ({
 		root, state, bar, info, dot, stText, metaText, pill, stage, ro,
-		monSel, fpsSel, quality, pauseBtn, refreshBtn, fitBtn, shotBtn, fullBtn, closeBtn,
+		monSel, fpsSel, quality, pauseBtn, refreshBtn, fitBtn, shotBtn, fullBtn,
 		ctlBtn, kbdBtn, keysBar, modes, dock, typeRow, typeInput, typeSend, typeEnter,
 		img, wrap, cancelDrag, viewerChat, canChat = () => true, canChoose = () => true, canApprove = () => true
 	}) {
@@ -497,10 +678,9 @@
 		const drawBtn = action(make('button',''), 'ink', '绘制并发给 AI');
 		viewTools.append(pauseBtn, refreshBtn, fitBtn, shotBtn, markBtn, drawBtn);
 		inputTools.append(ctlBtn, kbdBtn, keysBtn);
-		const chatBtn = action(make('button', 'dc-chat-btn'), 'chat', '临时对话', '临时对话');
+		const chatBtn = action(make('button', 'dc-chat-btn'), 'chat', '对话', '对话');
 		const floatBtn = action(make('button', 'dc-float-btn'), 'float', '浮动窗口');
 		bar.replaceChildren(info, viewTools, settingsBtn, inputTools, chatBtn, floatBtn, fullBtn);
-		if (closeBtn) bar.append(action(closeBtn, 'close', '关闭电脑画面'));
 		const backdrop = make('div', 'dc-backdrop');
 		const settings = make('div', 'dc-popup dc-settings');
 		settings.append(make('strong', 'dc-heading', '画面设置'));
@@ -568,7 +748,7 @@
 		};
 		let direct = false;
 		const view = viewport(stage, img, wrap, state, fitBtn, settings, cancelDrag, () => direct);
-		const assistant = temporaryPanel({ root, dock, chatBtn, dismiss, viewerChat, canChoose, canApprove, screenBounds, img, markBtn, drawBtn });
+		const assistant = conversationPanel({ root, dock, chatBtn, dismiss, viewerChat, canChoose, canApprove, screenBounds, img, markBtn, drawBtn });
 		function resize() { frame.constrain(); assistant.constrain(); }
 		window.addEventListener('resize', resize);
 		window.visualViewport?.addEventListener('resize', resize);
@@ -592,7 +772,8 @@
 		keysBar.prepend(make('strong', 'dc-heading', '输入文字'), typeRow);
 		ro.className = 'dc-readonly-note';
 		ro.replaceChildren(icon('lock'), '仅查看 · 如需操控，请在 AllDe 本体中授权');
-		root.append(bar, backdrop, settings, keysBar, stage, dock, ro);
+		const split = make('div', 'dc-split'); split.append(stage, dock);
+		root.append(bar, backdrop, settings, keysBar, split, ro);
 		function syncView() {
 			action(pauseBtn, state.paused ? 'play' : 'pause', state.paused ? '继续刷新' : '暂停刷新');
 			const actual = state.fit === 'actual';

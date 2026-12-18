@@ -37,12 +37,12 @@
 	color: var(--vscode-textLink-foreground, #3794ff) !important;
 	background-color: color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 18%, transparent) !important;
 }
+.oc-ws-desk-pane { position: relative; }
 .oc-ws-desk-host {
-	position: absolute; inset: 0; z-index: 60; display: flex; flex-direction: column; min-height: 0;
+	position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0;
 	background: var(--vscode-editor-background, #121314); color: var(--vscode-foreground, #ccc);
 	font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
 }
-.oc-ws-desk-host.oc-ws-desk-fixed { position: fixed; top: 35px; bottom: 22px; left: 0; right: 0; z-index: 900; }
 .oc-ws-desk-host:fullscreen { position: fixed; inset: 0; z-index: 99999; background: #0d0e10; }
 .oc-ws-desk-host.hidden { display: none !important; }
 /* Viewer chrome is shared with the lite shell in desktop-controls.css. */

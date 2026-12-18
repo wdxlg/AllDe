@@ -1072,11 +1072,11 @@ function ocCreateWebRemoteCore(deps) {
     if (!viewerAllowed(session)) throw new OcWrHttpError(403, '没有电脑对话权限。');
     const body = await readBody(request, 65536 + 8 * 1024 * 1024);
     const action = body?.action;
-    if (!deps.desktop?.temporary) throw new OcWrHttpError(503, "临时对话暂不可用。");
+    if (!deps.desktop?.temporary) throw new OcWrHttpError(503, "对话暂不可用。");
     const current = sessionOf(request);
-    if (!current || current.sid !== session.sid || !viewerAllowed(current)) throw new OcWrHttpError(403, "临时对话需要查看、控制电脑和对话收发权限。");
+    if (!current || current.sid !== session.sid || !viewerAllowed(current)) throw new OcWrHttpError(403, "需要查看、控制电脑和对话收发权限。");
     if (action === "open") {
-      if (viewerChats.size >= 24 || [...viewerChats.values()].filter(item => item.sid === session.sid).length >= 4) throw new OcWrHttpError(429, "请先关闭其他临时对话。");
+      if (viewerChats.size >= 24 || [...viewerChats.values()].filter(item => item.sid === session.sid).length >= 4) throw new OcWrHttpError(429, "请先关闭其他电脑页面。");
       const { handle } = await deps.desktop.temporary({ action });
       const id = ocWrCrypto.randomBytes(24).toString("base64url");
       const item = { sid: session.sid, handle, last: now() };
@@ -1088,18 +1088,24 @@ function ocCreateWebRemoteCore(deps) {
       item.timer = setInterval(sweep, 5000);
       item.timer.unref?.();
       sweep();
-      if (response.destroyed || !viewerChats.has(id)) { releaseViewer(id); return sendJson(response, 403, { error: "临时对话已关闭。" }); }
+      if (response.destroyed || !viewerChats.has(id)) { releaseViewer(id); return sendJson(response, 403, { error: "对话已关闭。" }); }
       return sendJson(response, 200, { handle: id });
     }
     const item = viewerChats.get(body.handle);
-    if (!item || item.sid !== session.sid) throw new OcWrHttpError(404, "临时对话已结束，请新建对话。");
+    if (!item || item.sid !== session.sid) throw new OcWrHttpError(404, "对话已结束，请新建对话。");
     if (action === "release") { releaseViewer(body.handle); return sendJson(response, 200, { ok: true }); }
-    if (!["read", "send", "stop", "answer", "models"].includes(action)) throw new OcWrHttpError(400, "未知临时对话操作。");
+    if (!["read", "send", "stop", "answer", "models"].includes(action)) throw new OcWrHttpError(400, "未知对话操作。");
     const args = { action, handle: item.handle };
     if (action === "models" || action === "send" && body.modelId) requireModelSelection(current);
     if (action === "send") {
       args.text = typeof body.text === "string" ? body.text : "";
       args.modelId = typeof body.modelId === "string" ? body.modelId : "";
+      if (body.config !== undefined) {
+        if (!args.modelId || !body.config || typeof body.config !== "object" || Array.isArray(body.config)) throw new OcWrHttpError(400, "请选择模型后再设置选项。");
+        const options = Object.entries(body.config);
+        if (options.length > 40 || options.some(([key, value]) => key.length > 128 || !["string", "boolean", "number"].includes(typeof value) || String(value).length > 256)) throw new OcWrHttpError(400, "无效的模型选项。");
+        args.config = Object.fromEntries(options);
+      }
       if (body.image !== undefined) {
         if (typeof body.image !== 'string' || body.image.length > 8388630 || !body.image.startsWith('data:image/png;base64,iVBORw0KGgo')) throw new OcWrHttpError(400, '无效的标注图片。');
         args.image = body.image;
@@ -1112,7 +1118,8 @@ function ocCreateWebRemoteCore(deps) {
     item.last = now();
     const result = await deps.desktop.temporary(args);
     const fresh = sessionOf(request);
-    if (fresh?.sid !== item.sid || !viewerAllowed(fresh) || !viewerChats.has(body.handle)) throw new OcWrHttpError(403, "临时对话的权限已变更。");
+    if (fresh?.sid !== item.sid || !viewerAllowed(fresh) || !viewerChats.has(body.handle)) throw new OcWrHttpError(403, "对话权限已变更。");
+    if (action === "models") requireModelSelection(fresh);
     if (action === "read" && !ocWrHasPerm(deps, fresh, "chat.approve")) {
       result.awaitingApproval = !!result.approvals?.length;
       result.approvals = [];
