@@ -305,7 +305,7 @@ var AgentSessionRenderer = class extends Disposable {
     const hasBadge = this.renderBadge(session, template2);
     let hasDiff = false;
     const { changes: diff4 } = session.element;
-    if (!isSessionInProgressStatus(session.element.status) && diff4 && hasValidDiff(diff4)) {
+    if (diff4 && hasValidDiff(diff4)) {
       if (this.renderDiff(session, template2)) {
         hasDiff = true;
       }
@@ -321,10 +321,10 @@ var AgentSessionRenderer = class extends Disposable {
     const hasStatus = this.renderStatus(session, template2);
     const hideDetails = hasDescription && isSessionInProgressStatus(session.element.status);
     template2.badge.classList.toggle("has-badge", hasBadge && !hideDetails);
-    template2.diffContainer.classList.toggle("has-diff", hasDiff && !hideDetails);
+    template2.diffContainer.classList.toggle("has-diff", hasDiff);
     template2.statusContainer.classList.toggle("hidden", !hasStatus);
     template2.separator.classList.toggle("has-separator", !hideDetails && hasBadge && hasDiff);
-    template2.description.classList.toggle("has-separator", hasDescription && !hideDetails && (hasBadge || hasDiff));
+    template2.description.classList.toggle("has-separator", hasDescription && ((!hideDetails && hasBadge) || hasDiff));
     template2.statusContainer.classList.toggle("has-separator", hasStatus && (hasDescription || (!hideDetails && (hasBadge || hasDiff))));
     this.renderHover(session, template2);
     if (this._approvalModel) {

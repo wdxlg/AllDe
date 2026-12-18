@@ -1095,14 +1095,13 @@ function writeFilesPresentation(text2, durationMs, root, args) {
     const filePath = parseJsonString(field2(head, "path"));
     if (!filePath) continue;
     const action = field2(head, "action") || "updated";
-    const bytes = integerField(head, "bytes_written");
     const resUri = relativeResource(root, filePath) ?? vscode18.Uri.file(filePath);
     items.push({
       label: filePath,
       description: action === "created" ? "Created" : "Updated",
       resource: resUri,
-      added: bytes !== void 0 ? Math.max(1, Math.round(bytes / 60)) : 1,
-      removed: 0
+      added: integerField(head, "additions"),
+      removed: integerField(head, "deletions")
     });
   }
   if (!items.length && args && Array.isArray(args.files)) {

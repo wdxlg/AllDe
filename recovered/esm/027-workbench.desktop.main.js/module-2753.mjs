@@ -219,10 +219,10 @@ var AgentSessionHoverWidget = class extends Disposable {
         if (diff4.files > 0) {
           append(diffContainer, $("span", void 0, diff4.files === 1 ? localize(9065, null) : localize(9066, null, diff4.files)));
         }
-        if (diff4.insertions > 0) {
+        if (diff4.insertions >= 0 && (diff4.insertions || diff4.deletions)) {
           append(diffContainer, $("span.insertions", void 0, `+${diff4.insertions}`));
         }
-        if (diff4.deletions > 0) {
+        if (diff4.deletions >= 0 && (diff4.insertions || diff4.deletions)) {
           append(diffContainer, $("span.deletions", void 0, `-${diff4.deletions}`));
         }
       } else {
@@ -276,10 +276,10 @@ var AgentSessionHoverWidget = class extends Disposable {
       if (diff4.files > 0) {
         diffParts.push(diff4.files === 1 ? localize(9065, null) : localize(9066, null, diff4.files));
       }
-      if (diff4.insertions > 0) {
+      if (diff4.insertions >= 0 && (diff4.insertions || diff4.deletions)) {
         diffParts.push(`+${diff4.insertions}`);
       }
-      if (diff4.deletions > 0) {
+      if (diff4.deletions >= 0 && (diff4.insertions || diff4.deletions)) {
         diffParts.push(`-${diff4.deletions}`);
       }
       if (diffParts.length > 0) {

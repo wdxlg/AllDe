@@ -515,7 +515,7 @@ function ocCollectTurnEdits(element) {
       const u = ocReviveUri(part.uri);
       if (u) {
         const k = ocUriKey(u);
-        if (!estimates.has(k)) {
+        if (!part.isExternalEdit && !estimates.has(k)) {
           let add = 0, rem = 0;
           for (const grp of Array.isArray(part.edits) ? part.edits : []) {
             for (const ed of Array.isArray(grp) ? grp : [grp]) {
@@ -568,7 +568,22 @@ function ocCollectTurnEdits(element) {
   }
   // 补丁的 +/- 来自真实 diff，原生替换范围包含未改的上下文，只作缺省估算。
   for (const [key, edit] of estimates) if (!map.has(key)) map.set(key, edit);
+  for (const [key, uri] of external) if (!map.has(key)) map.set(key, { uri, added: 0, removed: 0, snapshotOnly: true });
   return [...map.values()];
+}
+
+// Native diffs replace (never add to) the tool's per-file figures. An external
+// textEditGroup can represent a failed write or a no-op, not a whole-file edit.
+function ocMergeRequestEdits(base, diffs) {
+  const byPath = new Map(base.map(edit => [ocUriKey(edit.uri), edit]));
+  for (const diff of diffs ?? []) {
+    if (!diff?.modifiedURI || diff.isBusy || diff.quitEarly) continue;
+    const uri = ChatEditingSnapshotTextModelContentProvider.getOriginalFileURI(diff.modifiedURI) ?? diff.modifiedURI;
+    const key = ocUriKey(uri);
+    if (diff.identical) byPath.delete(key);
+    else if (diff.added || diff.removed) byPath.set(key, { ...byPath.get(key), uri, added: diff.added, removed: diff.removed, snapshotOnly: false });
+  }
+  return [...byPath.values()].filter(edit => !edit.snapshotOnly);
 }
 /** 本轮 present_files（AI 主动交付，工具卡 presentationKind = artifacts）交付了哪些文件。产物只认它。 */
 function ocCollectTurnArtifacts(element) {
@@ -1048,7 +1063,24 @@ var ChatOcArtifactsContentPart = class extends Disposable {
       for (const url of this._objectUrls) { try { URL.revokeObjectURL(url); } catch {} }
     }));
     this._renderWebSources();
-    this._renderChanges();
+    const baseEdits = this._edits;
+    const session = this.chatService?.getSession?.(content2.sessionResource)?.editingSession;
+    const requestDiffs = session?.getDiffsForFilesInRequest?.(content2.requestId);
+    let previous;
+    this._register(autorun(reader => {
+      const diffs = requestDiffs?.read(reader) ?? [];
+      const edits = ocMergeRequestEdits(baseEdits, diffs);
+      const receipt = !edits.some(e => e.added || e.removed) && !diffs.some(d => d.identical) ? content2.editReceipt : void 0;
+      const key = JSON.stringify([receipt, edits.map(e => [ocUriKey(e.uri), e.added, e.removed])]);
+      if (key === previous) return;
+      const refreshRelated = previous !== void 0;
+      previous = key;
+      this._editReceipt = receipt;
+      this._edits = edits;
+      this._renderChanges();
+      if (refreshRelated) this._renderRelatedFiles();
+      this._syncWrapperVisibility();
+    }));
     this._renderArtifacts();
     this._renderRelatedFiles();
     this._syncWrapperVisibility();
@@ -1072,7 +1104,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     });
   }
   _syncWrapperVisibility() {
-    const hasAny = this._webSources.length > 0 || this._artifacts.length > 0 || this._edits.length > 0 || this._relatedFiles.length > 0;
+    const hasAny = this._webSources.length > 0 || this._artifacts.length > 0 || this._edits.length > 0 || !!this._editReceipt || this._relatedFiles.length > 0;
     this.domNode.style.display = hasAny ? "" : "none";
     this._notifyHeightChanged();
   }
@@ -1815,7 +1847,15 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     const node = this._changesNode;
     clearNode(node);
     const edits = this._edits;
-    node.style.display = edits.length ? "" : "none";
+    node.style.display = edits.length || this._editReceipt ? "" : "none";
+    if (this._editReceipt) {
+      const summary = node.appendChild($(".oc-chat-changes-header"));
+      summary.appendChild($("span.oc-chat-changes-title")).textContent = "补丁记录";
+      const totals = summary.appendChild($("span.oc-chat-changes-totals"));
+      totals.appendChild($("span.insertions")).textContent = `+${this._editReceipt.added}`;
+      totals.appendChild($("span.deletions")).textContent = `-${this._editReceipt.removed}`;
+      return;
+    }
     node.classList.toggle("is-expanded", !!this._changesExpanded);
     if (!edits.length) return;
     let totalAdded = 0, totalRemoved = 0;
@@ -1830,8 +1870,8 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     toggle.appendChild($("span.oc-chat-changes-title")).textContent = edits.length === 1 ? "1 file changed" : `${edits.length} files changed`;
     if (totalAdded > 0 || totalRemoved > 0) {
       const totals = toggle.appendChild($("span.oc-chat-changes-totals"));
-      if (totalAdded > 0) totals.appendChild($("span.insertions")).textContent = `+${totalAdded}`;
-      if (totalRemoved > 0) totals.appendChild($("span.deletions")).textContent = `-${totalRemoved}`;
+      totals.appendChild($("span.insertions")).textContent = `+${totalAdded}`;
+      totals.appendChild($("span.deletions")).textContent = `-${totalRemoved}`;
     }
     const chev = toggle.appendChild($("span.oc-chat-changes-chev"));
     chev.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronRight));
@@ -1872,12 +1912,10 @@ var ChatOcArtifactsContentPart = class extends Disposable {
         const label3 = this._labels.create(labelHost, { supportIcons: true });
         label3.setFile(item.uri, { fileKind: 0, hidePath: true, title: item.uri.scheme === "file" ? item.uri.fsPath : item.uri.path });
         const counts = row.appendChild($(".oc-chat-changes-counts"));
-        if (item.added) {
+        if (item.added || item.removed) {
           const a = counts.appendChild($("span.insertions"));
           a.textContent = `+${item.added}`;
           a.style.minWidth = `${width}ch`;
-        }
-        if (item.removed) {
           const d = counts.appendChild($("span.deletions"));
           d.textContent = `-${item.removed}`;
           d.style.minWidth = `${widthDel}ch`;
@@ -1910,7 +1948,8 @@ var ChatOcArtifactsContentPart = class extends Disposable {
   _renderRelatedFiles() {
     const node = this._relatedNode;
     clearNode(node);
-    const items = this._relatedFiles;
+    const changed = new Set(this._edits.map(e => ocUriKey(e.uri)));
+    const items = this._relatedFiles.filter(file => !changed.has(ocUriKey(file.uri ?? file)));
     node.style.display = items.length ? "" : "none";
     if (!items.length) return;
     const bar = node.appendChild($(".oc-related-bar"));
@@ -1976,6 +2015,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
   }
   hasSameContent(other, followingContent, element) {
     const sig = (c) => (c.edits ?? []).map((x) => `${ocUriKey(x.uri)}:${x.added}:${x.removed}`).join("|");
+    if (other.editReceipt?.added !== this.content.editReceipt?.added || other.editReceipt?.removed !== this.content.editReceipt?.removed) return false;
     const sigA = (c) => (c.artifacts ?? []).map((x) => `${ocUriKey(x.uri)}:${x.presented===true}:${x.title || ""}`).join("|");
     const sigW = (c) => (c.webSources ?? []).map((x) => `${x.url}:${x.title}`).join("|");
     const sigR = (c) => [(c.relatedUris ?? []).map((u) => ocUriKey(u)).join("|"), (c.candidates ?? []).map((x) => x.path).join("|")].join("#");

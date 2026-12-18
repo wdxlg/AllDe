@@ -37,7 +37,9 @@ var PromptTimelineCard = class extends Disposable {
   }
   refreshIfShowing(tick) {
     if (this._activeTickId === tick.requestId && !this._element.classList.contains("hidden")) {
+      const leaving = this._hideTimer !== void 0;
       this.show(tick, this._lastAnchorY);
+      if (leaving) this.scheduleHide();
     }
   }
   /** Builds the card for a tick and positions it centered on `anchorCenterY` (relative to the container). */
@@ -80,8 +82,11 @@ var PromptTimelineCard = class extends Disposable {
     if (tick.count > 1) {
       append(head, $(".prompt-timeline-card-meta")).textContent = localize(11577, null, tick.count);
     }
-    const files = tick.stat ? this._filesProvider(tick) : [];
-    if (tick.stat) {
+    const files = tick.stat && !tick.stat.receiptOnly ? this._filesProvider(tick) : [];
+    if (tick.stat?.receiptOnly) {
+      this._renderStat(append(head, $("span.prompt-timeline-card-stat")), tick.stat.added, tick.stat.removed);
+      append(head, $("span.prompt-timeline-card-meta")).textContent = "补丁记录";
+    } else if (tick.stat) {
       const diffAction = append(head, $("button.prompt-timeline-card-diff-action"));
       diffAction.setAttribute("aria-label", localize(
         11581,
@@ -96,7 +101,7 @@ var PromptTimelineCard = class extends Disposable {
         this.hide();
       }));
     } else {
-      append(head, $("div.prompt-timeline-card-no-edits")).textContent = localize(11579, null);
+      append(head, $("div.prompt-timeline-card-no-edits")).textContent = tick.editStatus || "本轮无已记录的改动";
     }
     if (files.length > 0) {
       const list2 = append(this._element, $(".prompt-timeline-card-files"));

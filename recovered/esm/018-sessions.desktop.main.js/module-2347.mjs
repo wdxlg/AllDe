@@ -1,3 +1,4 @@
+import { recordedTurnStats } from "./module-1188.mjs";
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/sessions/sessions.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/chatListRenderer.ts
@@ -3009,10 +3010,11 @@ var ChatListItemRenderer = class extends Disposable {
     const artifacts = ocCollectTurnArtifacts(element);
     const webSources = ocCollectTurnWebSources(element);
     const related = ocCollectTurnRelatedFiles(element);
-    if (!edits.length && !artifacts.length && !webSources.length && !related.uris.length && !related.candidates.length) {
+    const editReceipt = recordedTurnStats(element.model ?? element);
+    if (!editReceipt && !edits.length && !artifacts.length && !webSources.length && !related.uris.length && !related.candidates.length) {
       return void 0;
     }
-    return { kind: "ocArtifacts", requestId: element.requestId, sessionResource: element.sessionResource, text: "", edits, artifacts, webSources, relatedUris: related.uris, candidates: related.candidates, turnStartMs: related.turnStartMs };
+    return { kind: "ocArtifacts", requestId: element.requestId, sessionResource: element.sessionResource, text: "", edits, editReceipt, artifacts, webSources, relatedUris: related.uris, candidates: related.candidates, turnStartMs: related.turnStartMs };
   }
   getChatTurnPillsPart(element) {
     if (!this.shouldShowPillsSummary(element)) {

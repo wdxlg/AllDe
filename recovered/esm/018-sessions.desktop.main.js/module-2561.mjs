@@ -10,6 +10,7 @@ import { CancellationToken } from "./module-0025.mjs";
 import { observableSignalFromEvent } from "./module-0062.mjs";
 import { autorun } from "./module-0052.mjs";
 import { chatModelToChatDetail } from "./module-2480.mjs";
+import { currentSessionStats } from "./module-1188.mjs";
 import { coalesce } from "./module-0007.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { IChatService, convertLegacyChatSessionTiming } from "./module-0973.mjs";
@@ -82,7 +83,6 @@ var LocalAgentsSessionsController = class extends Disposable {
       if (this._isDisposed) {
         return;
       }
-      this.tryUpdateLiveSessionItem(model);
       const requestChangeListener = model.lastRequestObs.map((last) => last?.response && observableSignalFromEvent("chatSessions.modelRequestChangeListener", last.response.onDidChange));
       const modelChangeListener = observableSignalFromEvent("chatSessions.modelChangeListener", model.onDidChange);
       const selectedModel = model.inputModel.state.map(s => s?.selectedModel?.identifier);
@@ -90,7 +90,7 @@ var LocalAgentsSessionsController = class extends Disposable {
         selectedModel.read(reader);
         requestChangeListener.read(reader)?.read(reader);
         modelChangeListener.read(reader);
-        this.tryUpdateLiveSessionItem(model);
+        this.tryUpdateLiveSessionItem(model, reader);
       }));
     };
     this._register(this.chatService.onDidCreateModel((model) => addModelListeners(model)));
@@ -110,8 +110,15 @@ var LocalAgentsSessionsController = class extends Disposable {
       }
     }));
   }
-  async tryUpdateLiveSessionItem(model) {
-    const updated = this.toChatSessionItem(await chatModelToChatDetail(model));
+  _liveUpdates = new WeakMap();
+  async tryUpdateLiveSessionItem(model, reader) {
+    // Subscribe before awaiting: a diff can settle after the last response event.
+    const stats = currentSessionStats(model, reader);
+    const update = {};
+    this._liveUpdates.set(model, update);
+    const detail = await chatModelToChatDetail(model);
+    if (this._isDisposed || this._liveUpdates.get(model) !== update || !this._modelListeners.has(model.sessionResource)) return;
+    const updated = this.toChatSessionItem(detail && !detail.stats && stats ? { ...detail, stats } : detail);
     if (!updated) {
       if (this._items.has(model.sessionResource)) {
         this._items.delete(model.sessionResource);

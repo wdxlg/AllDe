@@ -27,7 +27,7 @@ import { IConfigurationService } from "./module-0132.mjs";
 import { IWorkspaceEditingService } from "./module-1313.mjs";
 import { IDialogService } from "./module-0267.mjs";
 import { IOpenerService } from "./module-0272.mjs";
-import { awaitStatsForSession } from "./module-1188.mjs";
+import { awaitStatsForSession, currentSessionStats } from "./module-1188.mjs";
 
 
 // src/vs/workbench/contrib/chat/common/model/chatSessionStore.ts
@@ -735,6 +735,7 @@ function getSessionMetadataSync(session) {
     timing: session.timing,
     initialLocation: session.initialLocation,
     hasPendingEdits: session.editingSession?.entries.get().some((e4) => e4.state.get() === 0 /* Modified */) ?? false,
+    stats: currentSessionStats(session),
     isEmpty: session.getRequests().length === 0,
     isExternal,
     lastResponseState,

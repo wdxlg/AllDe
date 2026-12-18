@@ -1,6 +1,7 @@
 // split-0029-step05: 从 runOpenAICompatibleAgent 拆出的单个工具调用执行。每轮对话创建一个执行器（不可用工具计数跨步骤累计，
 // 与拆分前同一变量的语义一致）；子 agent 与项目 hooks 仍由 module-0029 的 ocToolHookWrap 包在外面。
 import { agentToolResultContent } from "./module-0065.mjs";
+import path from "node:path";
 
 var MAX_UNAVAILABLE_TOOL_ATTEMPTS = 5;
 
@@ -40,6 +41,62 @@ function patchTargetPaths(patch) {
     if (value && !paths.includes(value)) paths.push(value);
   }
   return paths.slice(0, 50);
+}
+
+// One externalEdit per invocation, including a mixed/partially successful batch.
+// Only explicit targets: never attribute the rest of a shared Git tree to this turn.
+function editTargets(name, args, root) {
+  const targets = new Map();
+  const add = (file, cwd = root) => {
+    if (typeof file !== "string" || !file.trim() || file.includes("\0") || targets.size >= 50) return;
+    if (!root) {
+      if (name === "apply_patch") targets.set(file, file);
+      return;
+    }
+    const absolute = path.resolve(root, cwd || ".", file);
+    const rel = path.relative(root, absolute);
+    if (!rel || rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel) || /(?:^|[\\/])\.git(?:[\\/]|$)/i.test(rel)) return;
+    targets.set(process.platform === "win32" ? absolute.toLowerCase() : absolute, absolute);
+  };
+  const collect = (tool, input) => {
+    if (tool === "apply_patch") {
+      for (const file of patchTargetPaths(input?.patch)) add(file);
+    } else if (tool === "write_files" && Array.isArray(input?.files)) {
+      for (const file of input.files) if (file?.encoding !== "base64") add(file?.path);
+    } else if (["write_file", "edit_file", "create_file"].includes(tool)) {
+      add(input?.path);
+    } else if (tool === "run_command" && !input?.background && typeof input?.command === "string") {
+      // Restrict shell tracking to simple foreground writes with literal destinations.
+      // Never interpret substitutions, globs, pipelines, here-docs or changes of cwd.
+      const cmd = input.command.trim();
+      if (/[\r\n;&|`$*?<>()[\]{}]/.test(cmd.replace(/>>?[^>]*$/, "")) || /[\r\n]/.test(cmd)) return;
+      const match = /^(?:(?:echo|printf|cat)\s+[^>]*?\s*>>?\s*|sed\s+-i\s+\S+\s+|tee\s+(?:-a\s+)?)(?:"([^"$`\\]+)"|'([^']+)'|([^\s'"$`\\*?<>;&|(){}\[\]]+))$/.exec(cmd);
+      const target = match && (match[1] || match[2] || match[3]);
+      if (target && !target.startsWith("-") && !target.startsWith("~") && !/^(?:nul|con|aux|prn)$/i.test(target)) add(target, input.cwd);
+    }
+  };
+  if (name === "bridge_batch" && Array.isArray(args?.calls)) {
+    for (const step of args.calls.slice(0, 20)) collect(step?.tool, step?.arguments);
+  } else collect(name, args);
+  return [...targets.values()];
+}
+
+async function withEditTracking(input, name, args, invoke) {
+  let ticket;
+  if (typeof input.beginEdit === "function" && typeof input.endEdit === "function") {
+    try {
+      const files = editTargets(name, args, input.workspaceRoot);
+      if (files.length) ticket = await input.beginEdit(files);
+    } catch { /* A tracking failure must not retry or block a tool. */ }
+  }
+  try {
+    input.signal?.throwIfAborted();
+    return await invoke();
+  } finally {
+    if (ticket) {
+      try { await input.endEdit(ticket); } catch { /* Keep the actual tool result. */ }
+    }
+  }
 }
 
 function toolFailureText(toolName, error2) {
@@ -117,7 +174,8 @@ function createToolCallExecutor({ input2, client, availableToolNames, externalTo
           ...call?.id ? { callId: call.id } : {},
           ...input2.subagentSession?.id ? { session: input2.subagentSession } : {}
         };
-        const toolResult2 = await input2.executeExternalTool(toolName, args, Object.keys(extMeta).length ? extMeta : void 0);
+        const toolResult2 = await withEditTracking(input2, toolName, args, () =>
+          input2.executeExternalTool(toolName, args, Object.keys(extMeta).length ? extMeta : void 0));
         return {
           call,
           toolName,
@@ -158,18 +216,8 @@ function createToolCallExecutor({ input2, client, availableToolNames, externalTo
           };
         }
       }
-      // checkpoint-step01: apply_patch 写文件前通知扩展用 externalEdit 包住这次修改，
-      // 对话里就能看到改动、逐个保留 / 撤销，并可「恢复到检查点」
-      const ocEditTicket = toolName === "apply_patch" && typeof input2.beginEdit === "function" ? await input2.beginEdit(patchTargetPaths(args?.patch)).catch(() => void 0) : void 0;
-      let toolResult;
-      try {
-        toolResult = await client.callTool(
-          { name: toolName, arguments: args },
-          fileToolRequestOptions
-        );
-      } finally {
-        if (ocEditTicket) await input2.endEdit?.(ocEditTicket).catch(() => void 0);
-      }
+      const toolResult = await withEditTracking(input2, toolName, args, () =>
+        client.callTool({ name: toolName, arguments: args }, fileToolRequestOptions));
       const toolContent = agentToolResultContent(toolResult);
       return {
         call,

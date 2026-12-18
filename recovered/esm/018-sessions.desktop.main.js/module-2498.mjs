@@ -4,6 +4,7 @@
 import { OC_PELICAN_PROMPT } from "./oc-builtin-pelican.mjs";
 import { ocChoosePelicanUri, ocReadPelicanDrawing } from "./oc-pelican-preview.mjs";
 import { ocCollectTurnArtifacts } from "./module-2234.mjs";
+import { recordedTurnStats } from "./module-1188.mjs";
 import { isRequestVM, isResponseVM } from "./module-0979.mjs";
 import { Disposable, MutableDisposable } from "./module-0012.mjs";
 import { observableValue } from "./module-0048.mjs";
@@ -217,8 +218,7 @@ var PromptTimelineModel = class extends Disposable {
     this._ticks = derived(this, (reader) => {
       const base = this._baseTicks.read(reader);
       return base.map((tick) => {
-        const stat = this._statForRequests(tick.allRequestIds, reader);
-        return stat ? { ...tick, stat } : tick;
+        return this._withEditStats(tick, reader);
       });
     });
     /**
@@ -239,8 +239,7 @@ var PromptTimelineModel = class extends Disposable {
           ...this._pelicanTick(prompt),
           ...(prompt.ocMath ? { ocMath: prompt.ocMath, ocMathReply: prompt.ocMathReply ?? "" } : {})
         };
-        const stat = this._statForRequests(base.allRequestIds, reader);
-        return stat ? { ...base, stat } : base;
+        return this._withEditStats(base, reader);
       });
     });
     this._activeRequestId = observableValue(this, void 0);
@@ -416,6 +415,7 @@ var PromptTimelineModel = class extends Disposable {
     return preview;
   }
   _bindViewModel() {
+    this._turnResults = new Map();
     this._signalCache.clear();
     this._previewCache.clear();
     this._viewModelListener.value = this.widget.viewModel?.onDidChange(() => this._recompute());
@@ -485,7 +485,27 @@ var PromptTimelineModel = class extends Disposable {
         prompts.push({ requestId: item.id, text: this._requestPreview(item), timestamp: item.timestamp });
       }
     }
-    if (promptsEqual(prompts, this._prompts.get())) {
+    // A response can finish without changing its prompt. Invalidate exactly then,
+    // not on every streamed token. Keep receipts scoped to this view model.
+    const results = new Map();
+    let changed = false;
+    for (const item of items) {
+      if (!isResponseVM(item)) continue;
+      const response = item.model ?? item;
+      const id = item.requestId;
+      const old = this._turnResults.get(id);
+      const complete = !!item.isComplete;
+      const result = response.result;
+      if (old && old.response === response && old.complete === complete && old.result === result) {
+        results.set(id, old);
+      } else {
+        changed = true;
+        results.set(id, { response, complete, result, receipt: recordedTurnStats(response) });
+      }
+    }
+    changed ||= results.size !== this._turnResults.size;
+    this._turnResults = results;
+    if (!changed && promptsEqual(prompts, this._prompts.get())) {
       this._updateActive();
       return;
     }
@@ -589,7 +609,7 @@ var PromptTimelineModel = class extends Disposable {
     const byPath = /* @__PURE__ */ new Map();
     for (const requestId of tick.allRequestIds) {
       for (const diff4 of this._diffsForRequest(requestId)) {
-        if (diff4.identical) {
+        if (diff4.identical || diff4.isBusy || diff4.quitEarly || !(diff4.added || diff4.removed)) {
           continue;
         }
         const key3 = diff4.modifiedURI.toString();
@@ -689,32 +709,48 @@ var PromptTimelineModel = class extends Disposable {
     if (resource) {
       const provided = this.chatResponseFileChangesService.getChangesForRequest(resource, requestId);
       if (provided) {
-        return reader ? provided.read(reader) : provided.get();
+        const changes = reader ? provided.read(reader) : provided.get();
+        if (changes?.length) return changes;
       }
     }
     const session = reader ? this._editingSession.read(reader) : this._editingSession.get();
     if (session) {
       const obs = session.getDiffsForFilesInRequest(requestId);
-      return reader ? obs.read(reader) : obs.get();
+      return (reader ? obs.read(reader) : obs.get()) ?? [];
     }
     return [];
   }
-  /** Sums the diff stats across the given requests, or undefined when nothing changed. */
-  _statForRequests(requestIds, reader) {
-    let added = 0;
-    let removed = 0;
-    const files = /* @__PURE__ */ new Set();
-    for (const requestId of requestIds) {
-      for (const diff4 of this._diffsForRequest(requestId, reader)) {
-        if (diff4.identical) {
-          continue;
-        }
-        added += diff4.added;
-        removed += diff4.removed;
-        files.add(diff4.modifiedURI.toString());
+  _withEditStats(tick, reader) {
+    let added = 0, removed = 0, receiptFiles = 0;
+    let pending = false, missing = false, identical = false;
+    const files = new Set(), keys = [];
+    for (const id of tick.allRequestIds) {
+      const turn = this._turnResults?.get(id);
+      const changes = this._diffsForRequest(id, reader);
+      let measured = false;
+      for (const diff of changes) {
+        if (diff.isBusy) { pending = true; continue; }
+        if (diff.identical) { identical = measured = true; continue; }
+        if (diff.quitEarly || !(diff.added || diff.removed)) { missing = true; continue; }
+        measured = true;
+        added += diff.added;
+        removed += diff.removed;
+        const key = diff.modifiedURI.toString();
+        files.add(key);
+        keys.push([key, diff.added, diff.removed]);
       }
+      if (!measured && turn?.receipt) {
+        added += turn.receipt.added;
+        removed += turn.receipt.removed;
+        receiptFiles += turn.receipt.fileCount;
+        keys.push([id, turn.receipt.added, turn.receipt.removed, turn.receipt.fileCount]);
+      }
+      if (turn && !turn.complete && !measured) pending = true;
+      if (!changes.length && turn?.result?.metadata?.alldeEditStatsUnavailable) missing = true;
     }
-    return files.size > 0 ? { added, removed, fileCount: files.size } : void 0;
+    if (added || removed) return { ...tick, stat: { added, removed, fileCount: files.size + receiptFiles, receiptOnly: receiptFiles > 0, signature: JSON.stringify(keys) } };
+    const editStatus = pending ? "正在统计改动…" : missing ? "未获取到改动行数" : identical ? "本轮无内容变化" : "本轮无已记录的改动";
+    return { ...tick, editStatus };
   }
 };
 

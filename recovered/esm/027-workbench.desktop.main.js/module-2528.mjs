@@ -223,6 +223,7 @@ var PromptTimelineRulerRail = class extends Disposable {
     this._marks[nextIndex]?.button.focus();
   }
   _renderMark(entry, tick) {
+    const previous = entry.tick;
     entry.tick = tick;
     entry.button.setAttribute("aria-label", tick.ariaLabel);
     clearNode(entry.bar);
@@ -238,6 +239,9 @@ var PromptTimelineRulerRail = class extends Disposable {
       return;
     }
     const stat = tick.stat;
+    if (previous.text !== tick.text || previous.stat?.signature !== stat?.signature || previous.editStatus !== tick.editStatus) {
+      this._card.refreshIfShowing(tick);
+    }
     const edited = !!stat && stat.added + stat.removed > 0;
     entry.bar.classList.toggle("edited", edited);
     if (edited) {

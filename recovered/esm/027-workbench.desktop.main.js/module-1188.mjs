@@ -32,15 +32,29 @@ function migrateLegacyTerminalToolSpecificData(data) {
   return data;
 }
 
+// Receipts are a fallback, not an increment to the native net diff.
+export function recordedTurnStats(response) {
+  const stats = response?.result?.metadata?.alldeEditStats;
+  if (stats && [stats.added, stats.removed, stats.fileCount].every(n => Number.isSafeInteger(n) && n >= 0) && stats.added + stats.removed > 0) return stats;
+}
+
+function recordedSessionStats(model) {
+  let added = 0, removed = 0, fileCount = 0;
+  for (const request of model.getRequests()) {
+    const stats = recordedTurnStats(request.response);
+    if (!stats) continue;
+    added += stats.added;
+    removed += stats.removed;
+    fileCount += stats.fileCount;
+  }
+  return added || removed ? { added, removed, fileCount } : void 0;
+}
+
 async function awaitStatsForSession(model) {
-  if (!model.editingSession) {
-    return void 0;
-  }
-  await chatEditingSessionIsReady(model.editingSession);
-  if (!model.editingSession) {
-    return void 0;
-  }
-  await Promise.all(model.editingSession.entries.get().map((entry) => entry.getDiffInfo?.()));
+  const session = model.editingSession;
+  if (!session) return recordedSessionStats(model);
+  await chatEditingSessionIsReady(session);
+  if (session === model.editingSession) await Promise.allSettled(session.entries.get().map((entry) => entry.getDiffInfo?.()));
   return currentSessionStats(model);
 }
 
@@ -49,7 +63,7 @@ async function awaitStatsForSession(model) {
 function currentSessionStats(model, reader) {
   const read = observable => reader ? observable?.read(reader) : observable?.get();
   const diffs = read(model.editingSession?.entries);
-  if (!diffs?.length) return void 0;
+  if (!diffs?.length) return recordedSessionStats(model);
   const reduceResult = diffs.reduce((acc, diff4) => {
     acc.fileUris.add(diff4.originalURI);
     acc.added += read(diff4.linesAdded) ?? 0;

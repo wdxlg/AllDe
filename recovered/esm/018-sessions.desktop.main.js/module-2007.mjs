@@ -105,8 +105,8 @@ var MultiEditorTabsControl = class extends EditorTabsControl {
   }
   static {
     this.SCROLLBAR_SIZES = {
-      default: 3,
-      large: 10
+      default: 10,
+      large: 12
     };
   }
   static {

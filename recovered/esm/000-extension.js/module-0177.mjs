@@ -988,6 +988,39 @@ function ocParseGitNumstat(numstatText) {
 function ocCreateTurnChangeTracker(output2) {
   const baselines = /* @__PURE__ */ new Map();
   const reportedFsPaths = /* @__PURE__ */ new Set();
+  // Persist numeric receipts only. Never use the repository-wide Git fallback as a turn diff.
+  const receipts = new Map();
+  const trackEdits = vscode19.workspace.getConfiguration("allde.chat").get("trackEdits", true) !== false;
+  const writeTools = new Set(["apply_patch", "write_files", "write_file", "edit_file", "create_file"]);
+  let writeReported = false;
+  function recordPatch(data) {
+    if (!trackEdits) return;
+    const batch = data.name === "bridge_batch";
+    let calls = data.raw_input?.calls ?? data.arguments?.calls;
+    if (batch && !Array.isArray(calls) && typeof data.arguments === "string") {
+      try { calls = JSON.parse(data.arguments)?.calls; } catch { /* Truncated tool input. */ }
+    }
+    if (!data.isError && !data.is_error && (writeTools.has(data.name) || (batch && Array.isArray(calls) && calls.some(step => writeTools.has(step?.tool))))) writeReported = true;
+    const id = data.call_id || data.id;
+    if (!id || receipts.has(id) || (data.name !== "apply_patch" && data.name !== "bridge_batch")) return;
+    const text = typeof data.text === "string" && data.text ? data.text : data.output;
+    if (typeof text !== "string") return;
+    const rows = [];
+    // An earlier patch may have succeeded even if a later step failed.
+    const sections = batch ? text.split(/^=== \[(?=\d+\/\d+\] )/m).slice(1, 21) : [text];
+    for (let part of sections) {
+      if (batch) {
+        const header = /^(\d+)\/\d+\] apply_patch(?: \([^\r\n]*\))? \[OK\] ===\r?\n/.exec(part);
+        if (!header || (Array.isArray(calls) && calls[Number(header[1]) - 1]?.tool !== "apply_patch")) continue;
+        part = part.slice(header[0].length);
+      } else if (data.isError || data.is_error) continue;
+      const match = /^\s*=== APPLY_PATCH BEGIN ===\r?\nstatus: success\r?\nfiles_changed: (\d+)\r?\nadditions: (\d+)\r?\ndeletions: (\d+)\s/m.exec(part.slice(0, 512));
+      if (!match || match.index !== 0) continue;
+      const [files, added, removed] = match.slice(1).map(Number);
+      if (files > 0 && added + removed > 0 && [files, added, removed].every(Number.isSafeInteger)) rows.push({ files, added, removed });
+    }
+    if (rows.length) receipts.set(id, rows);
+  }
   const normKey = (fsP) => String(fsP || "").replace(/\\/g, "/").toLowerCase();
   return {
     ensureBaseline(candidatePath) {
@@ -1018,9 +1051,20 @@ function ocCreateTurnChangeTracker(output2) {
       }
       return repoRoot;
     },
+    editMetadata() {
+      if (!receipts.size) return writeReported ? { alldeEditStatsUnavailable: true } : {};
+      const stats = { fileCount: 0, added: 0, removed: 0 };
+      for (const rows of receipts.values()) for (const row of rows) {
+        stats.fileCount += row.files;
+        stats.added += row.added;
+        stats.removed += row.removed;
+      }
+      return { alldeEditStats: stats };
+    },
     noteReportedTool(item, rootUri) {
       if (!item || item.type !== "tool_result") return;
       const data = dataRecord(item);
+      recordPatch(data);
       if (data.isError || data.is_error) return;
       const tName = String(data.name || "");
       if (presentationKind(tName) !== "edit") return;
@@ -3975,7 +4019,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       // replay-fix-20261208:meta 结构化工具记录；成功轮次已有 alldeReplay 时不重复保存
       let toolReplay;
       if (!ocHasReplay) try { toolReplay = toolHistory.replayMessages(); } catch {}
-      return { ...toolContext ? { [ALLDE_TOOL_CONTEXT_METADATA_KEY]: toolContext } : {}, ...toolReplay ? { alldeToolReplay: { version: 1, model: selectedModel, messages: toolReplay } } : {} };
+      return { ...(!codeWorktree && !backgroundRun ? ocTurnChanges.editMetadata() : {}), ...toolContext ? { [ALLDE_TOOL_CONTEXT_METADATA_KEY]: toolContext } : {}, ...toolReplay ? { alldeToolReplay: { version: 1, model: selectedModel, messages: toolReplay } } : {} };
     };
     let checkpointPersisted = Boolean(resumedCheckpoint);
     let checkpointWrite = Promise.resolve();
