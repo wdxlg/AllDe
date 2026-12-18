@@ -1362,18 +1362,9 @@ html body.tc-body .tc-mtoggles { display: flex; flex-direction: column; gap: 6px
 html body.tc-body .tc-mtoggles-h { font-size: 12px; color: var(--vscode-descriptionForeground); }
 html body.tc-body .tc-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 24px; cursor: pointer; }
 html body.tc-body .tc-switch-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-html body.tc-body input.tc-switch { -webkit-appearance: none; appearance: none; flex: none; position: relative; width: 28px; height: 16px; margin: 0; border-radius: 8px; background: var(--vscode-input-background, #3c3c3c); border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, #555)); cursor: pointer; transition: background .12s; }
-html body.tc-body input.tc-switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--vscode-foreground, #ccc); transition: left .12s; }
-html body.tc-body input.tc-switch:checked { background: var(--vscode-button-background, #0e639c); border-color: var(--vscode-button-background, #0e639c); }
-html body.tc-body input.tc-switch:checked::after { left: 14px; background: var(--vscode-button-foreground, #fff); }
-html body.tc-body input.tc-switch:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
 /* collab-subopt-20261126: 允许创建子代理 = 普通开关选项；打开后才在下面显示它自己的选项 */
 html body.tc-body #tc-sub-box { border: 0 !important; background: transparent !important; padding: 0 !important; margin: 4px 0 0 !important; box-shadow: none !important; }
 html body.tc-body #tc-sub-box > .tc-check:first-child { display: flex; flex-direction: row-reverse; align-items: center; justify-content: space-between; gap: 10px; min-height: 24px; margin: 0; cursor: pointer; }
-html body.tc-body #tc-sub-box #tc-allow-sub { -webkit-appearance: none; appearance: none; flex: none; position: relative; width: 28px; height: 16px; margin: 0; border-radius: 8px; background: var(--vscode-input-background, #3c3c3c); border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, #555)); cursor: pointer; transition: background .12s; }
-html body.tc-body #tc-sub-box #tc-allow-sub::after { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--vscode-foreground, #ccc); transition: left .12s; }
-html body.tc-body #tc-sub-box #tc-allow-sub:checked { background: var(--vscode-button-background, #0e639c); border-color: var(--vscode-button-background, #0e639c); }
-html body.tc-body #tc-sub-box #tc-allow-sub:checked::after { left: 14px; background: var(--vscode-button-foreground, #fff); }
 html body.tc-body #tc-sub-box:not(:has(#tc-allow-sub:checked)) > :not(.tc-check:first-child) { display: none !important; }
 html body.tc-body #tc-sub-box:has(#tc-allow-sub:checked) > :not(.tc-check:first-child) { margin-left: 12px; padding-left: 10px; border-left: 1px solid var(--vscode-widget-border, rgba(128,128,128,.35)); }
 html body.tc-body #tc-sub-box .tc-note { font-size: 12px; color: var(--vscode-descriptionForeground); margin: 4px 0 0; }
@@ -1540,7 +1531,7 @@ html body.tc-body #page-chat .tc-msg-act {
 html body.tc-body #page-chat .tc-msg-act:hover { color: var(--vscode-foreground); background: var(--vscode-toolbar-hoverBackground); }
 html body.tc-body #page-chat .tc-msg-editbox { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; width: 100%; }
 html body.tc-body #page-chat .tc-msg-editta {
-  width: 100%; box-sizing: border-box; padding: 6px 8px; border-radius: 4px; resize: vertical;
+  width: 100%; box-sizing: border-box; padding: 6px 8px; border-radius: 4px; field-sizing: content; max-height: 45vh;
   background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-focusBorder); font: inherit;
 }
 html body.tc-body #page-chat .tc-msg-editacts { display: flex; justify-content: flex-end; gap: 6px; }

@@ -58,16 +58,16 @@
 </div>
 <label class="tc-field"><span>执行方式</span><select id="tc-kind"><option value="api">模型（可对话、可执行）</option><option value="mcp">外部 MCP 代理（只领任务）</option><option value="chat">AllDe Chat（主对话：共用模型、记忆和规则）</option></select></label>
 <div class="tc-field" id="tc-model-row"><span>模型</span><input type="hidden" id="tc-model"><div class="tc-mpick"><button type="button" id="tc-model-btn" class="tc-mpick-btn" aria-haspopup="dialog" aria-expanded="false" title="点开选择模型（Chat 的模型选择器）"><span id="tc-model-label" class="tc-mpick-label">选择模型</span><span id="tc-model-group" class="tc-mpick-group"></span><span class="tc-mpick-caret">▾</span></button></div></div>
-<label class="tc-check"><input id="tc-enabled" type="checkbox" checked><span>启用</span></label>
+<label class="tc-check"><input id="tc-enabled" class="wk-switch" type="checkbox" role="switch" checked><span>启用</span></label>
 <div class="tc-subcard" id="tc-sub-box">
-<label class="tc-check"><input id="tc-allow-sub" type="checkbox"><span>允许创建子代理</span></label>
+<label class="tc-check"><input id="tc-allow-sub" class="wk-switch" type="checkbox" role="switch"><span>允许创建子代理</span></label>
 <label class="tc-field tc-inline" id="tc-sub-max-row"><span>最多同时</span><input id="tc-sub-max" type="number" min="1" value="3"><span>个</span></label>
 <div id="tc-sub-list" class="tc-sub-list"></div>
 <p class="tc-note">子代理是临时帮手，继承该成员的模型，只向它汇报，用完可随时删除。</p>
 </div>
 <details class="tc-more"><summary>权限</summary>
 <label class="tc-field"><span>可写目录（每行一个，. 为整个项目）</span><textarea id="tc-paths" rows="2">.</textarea></label>
-<label class="tc-check"><input id="tc-shell" type="checkbox"><span>允许执行 Shell 命令</span></label>
+<label class="tc-check"><input id="tc-shell" class="wk-switch" type="checkbox" role="switch"><span>允许执行 Shell 命令</span></label>
 </details>
 <div id="tc-custom" class="tc-custom-host"></div>
 <div class="tc-drawer-actions"><button id="tc-delete" type="button" class="tc-danger-link">删除成员</button><button id="tc-dm" type="button" class="tc-ghost">💬 私聊</button><span class="tc-grow"></span><button id="tc-save" type="submit">保存</button></div>

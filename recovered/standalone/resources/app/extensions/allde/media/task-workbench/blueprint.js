@@ -2,14 +2,14 @@
 // shared Markdown renderer; streams and tool output stay plain text.
 window.mountBlueprint = function (api) {
   'use strict';
-  const { $, el, svg, icon, call, toast, openFile, copy, dur, showCanvas, selectTab, zoomControls, taskProgress, markdown } = api;
+  const { $, el, svg, icon, call, toast, openFile, copy, dur, showCanvas, selectTab, zoomControls, taskProgress, markdown, pickHistory } = api;
   const ui = id => $('bp-' + id);
   const canvas = ui('canvas'), scene = ui('scene'), cards = ui('cards'), links = ui('links');
   const status = { ready: '待执行', running: '执行中', stopping: '暂停中', done: '已完成', paused: '已暂停', error: '失败', wait: '等待依赖', ask: '待处理' };
   const roles = { think: 'comment', plan: 'list-tree', expert: 'tools', integrate: 'type-hierarchy', direct: 'play' };
   const followChat = { key: 'follow', label: '跟随 Chat', description: '创建时使用 Chat 最近一次请求的模型' };
   let state, project, selected, mode = 'plan', tab = 'chat', creating = false, sending = false;
-  let graphKey, fitFrame, drag, modalAction, lastRequest, lastLog, lastRecent, modelRef, picking = false;
+  let graphKey, fitFrame, drag, modalAction, lastRequest, lastLog, modelRef, picking = false;
   const layout = new Map(), drafts = new Map();
   const camera = { x: 0, y: 0, z: 1, manual: false };
   const W = 224, H = 112;
@@ -33,6 +33,18 @@ window.mountBlueprint = function (api) {
   function updateCreate() {
     ui('begin').disabled = !state?.root || running() || sending || picking || !ui('goal').value.trim();
     ui('model').disabled = sending;
+  }
+  // Forced read-only is a floor, not a second source of user preferences.
+  function syncReadOnly() {
+    const locked = state.permission === 'readonly';
+    for (const id of ['read', 'ro']) {
+      const input = ui(id), node = id === 'ro';
+      const reason = locked ? '工作区已设为只读' : node && project?.readOnly ? '蓝图已设为只读' : '';
+      input.disabled = !!reason;
+      if (reason) input.checked = true;
+      input.parentElement.title = reason || (node ? '仅此节点只读' : '整张蓝图只读');
+      input.setAttribute('aria-description', input.parentElement.title);
+    }
   }
   async function send(op, data = {}) {
     if (sending) return false;
@@ -90,9 +102,13 @@ window.mountBlueprint = function (api) {
   };
   ui('new').onclick = () => { creating = true; showCanvas(); void refresh(); ui('goal').focus(); };
   ui('back').onclick = () => { creating = false; show(); };
-  ui('recent').onchange = async () => {
-    const target = ui('recent').value;
-    if (!target || !(await send('select', { target }))) ui('recent').value = creating ? '' : project?.id || '';
+  ui('recent').onclick = async () => {
+    if (running() || sending || !project) return;
+    const before = project.id;
+    const target = await pickHistory(ui('recent'), 'recent', creating ? null : before);
+    if (!target || !project || project.id !== before || running() || sending || ui('app').hidden) return;
+    if (target === before) { creating = false; show(); }
+    else await send('select', { target });
   };
   ui('alert').onclick = () => { creating = false; showCanvas(); inspect(state.pending[0]?.channel); };
   ui('run').onclick = () => running() ? send('pause') : send('run', { confirm: project.review });
@@ -100,7 +116,7 @@ window.mountBlueprint = function (api) {
     const card = layout.get(selected)?.card;
     inspect(null); (card || canvas).focus({ preventScroll: true });
   };
-  ui('detail').onkeydown = e => { if (e.key === 'Escape' && !e.isComposing && e.target.tagName !== 'SELECT') ui('close').click(); };
+  ui('detail').onkeydown = e => { if (e.key === 'Escape' && !e.isComposing && !e.defaultPrevented) ui('close').click(); };
 
   // Layout follows dependency depth, not chronological completion order. Task
   // streams update the existing cards and never recenter a manually panned view.
@@ -271,43 +287,72 @@ window.mountBlueprint = function (api) {
     ui('send').disabled = n.state === 'stopping' || (!busy(n) && (running() || !ready(n) || reviewing || project.root !== state.root));
     set('send', busy(n) ? '暂停节点' : reviewing ? '待确认分工' : !ready(n) ? '等待依赖' : n.state === 'error' ? '重试' : n.state === 'done' ? '发送' : '执行节点');
   }
+  // One optional choice plus free text, as expected by the blueprint broker.
+  function questionField(item) {
+    const field = el('div', 'wk-field'), list = el('div', 'wk-list');
+    field.setAttribute('role', 'group'); field.setAttribute('aria-label', item.question);
+    field.append(el('b', '', item.question));
+    if (item.recommendation) field.append(el('span', 'wk-field-hint', item.recommendation));
+    let choice = '';
+    for (const opt of item.options) {
+      const row = button('', () => {
+        choice = choice === opt.id ? '' : opt.id;
+        for (const child of list.children) pressed(child, child === row && choice !== '');
+      }, 'wk-list-item');
+      pressed(row, false);
+      const text = el('span', 'wk-grow');
+      text.append(el('span', '', opt.label));
+      if (opt.description) text.append(el('span', 'wk-field-hint', opt.description));
+      row.append(icon('check'), text);
+      if (opt.recommended || item.recommended_option_id === opt.id) row.append(el('span', 'wk-badge', '推荐'));
+      list.append(row);
+    }
+    if (list.childElementCount) field.append(list);
+    const answer = el('textarea', 'wk-textarea'); answer.placeholder = '自定义回复'; answer.maxLength = 2000;
+    answer.setAttribute('aria-label', item.question + ' · 自定义回复');
+    if (item.allow_custom) field.append(answer);
+    ui('interact').append(field);
+    return () => ({ choice, custom: answer.value });
+  }
   // Never rebuild a question while another node streams: preserve typed replies.
   function renderRequest(q) {
     const box = ui('interact'); box.hidden = !q;
     if (lastRequest === q?.id) return;
     lastRequest = q?.id; box.replaceChildren(); if (!q) return;
     const respond = data => send('respond', { request: q.id, ...data });
+    const actions = el('div', 'wk-row');
     if (q.kind === 'confirm') {
-      box.append(el('b', '', q.title), el('p', '', q.detail), el('p', 'bp-error', q.dangerReason),
-        button('拒绝', () => respond({ decision: 'deny' })), button('仅允许本次', () => respond({ decision: 'allow_once' }), 'wk-btn primary'));
+      box.append(el('b', '', q.title), el('p', '', q.detail));
+      if (q.dangerReason) box.append(el('p', 'bp-error', q.dangerReason));
+      actions.append(button('拒绝', () => respond({ decision: 'deny' })), button('仅允许本次', () => respond({ decision: 'allow_once' }), 'wk-btn primary'));
     } else {
-      const inputs = q.questions.map(item => {
-        box.append(el('b', '', item.question));
-        if (item.recommendation) box.append(el('p', '', item.recommendation));
-        const select = el('select', 'wk-select'); select.append(new Option('请选择', '')); select.setAttribute('aria-label', item.question);
-        for (const opt of item.options) {
-          const option = new Option(opt.label + (opt.recommended ? '（推荐）' : ''), opt.id); option.title = opt.description; select.append(option);
-        }
-        if (item.options.length) box.append(select);
-        const answer = el('textarea', 'wk-textarea'); answer.placeholder = '自定义回复'; answer.maxLength = 2000; answer.setAttribute('aria-label', item.question);
-        if (item.allow_custom) box.append(answer);
-        return () => ({ choice: select.value, custom: answer.value });
-      });
-      box.append(button('提交回答', () => respond({ answers: inputs.map(get => get()) }), 'wk-btn primary'));
+      const inputs = q.questions.map(questionField);
+      actions.append(button('提交回答', () => respond({ answers: inputs.map(get => get()) }), 'wk-btn primary'));
     }
+    box.append(actions);
   }
   function dialog(title, description, action, edit) {
     set('heading', title); set('desc', description); modalAction = action;
     ui('fields').hidden = !edit; ui('role').value = edit?.name || ''; ui('task').value = edit?.task || '';
-    ui('ro').disabled = project.readOnly || state.permission === 'readonly'; ui('ro').checked = ui('ro').disabled || edit?.readOnly !== false;
+    ui('ro').checked = edit?.readOnly !== false; syncReadOnly();
+    for (const id of ['role', 'task']) ui(id).removeAttribute('aria-invalid');
+    ui('desc').classList.remove('bp-error');
     ui('dialog').showModal();
+    ui(edit ? 'role' : 'dismiss').focus();
   }
   ui('form').onsubmit = async e => {
     e.preventDefault();
-    if (!ui('fields').hidden && (!ui('role').value.trim() || !ui('task').value.trim())) { set('desc', '请填写岗位名称和任务。'); return; }
+    if (!ui('fields').hidden) {
+      const missing = ['role', 'task'].map(ui).filter(input => !input.value.trim());
+      if (missing.length) {
+        for (const input of missing) input.setAttribute('aria-invalid', 'true');
+        set('desc', '请填写岗位名称和任务。'); ui('desc').classList.add('bp-error'); missing[0].focus(); return;
+      }
+    }
     ui('dialog').close(); await modalAction({ name: ui('role').value, task: ui('task').value, readOnly: ui('ro').checked });
   };
-  ui('dismiss').onclick = () => ui('dialog').close();
+  ui('fields').oninput = e => e.target.removeAttribute('aria-invalid');
+  ui('dialog-close').onclick = ui('dismiss').onclick = () => ui('dialog').close();
   ui('add').onclick = () => {
     const n = find(selected) || nodes()[0];
     dialog('添加节点', n.kind === 'integrate' ? '作为独立分支加入集成。' : `在「${n.name}」完成后执行。`, fields => send('add', { ...fields, nodeId: n.id }), {});
@@ -330,22 +375,19 @@ window.mountBlueprint = function (api) {
   function show() {
     const home = !project || creating;
     ui('home').hidden = !home; ui('project').hidden = home; ui('new').hidden = home; ui('back').hidden = !project;
-    ui('recent').value = creating ? '' : project?.id || '';
+    const label = home ? '最近的蓝图' : fmt(project.goal);
+    set('recent-label', label); ui('recent').title = label;
+    ui('recent').setAttribute('aria-label', home ? label : `切换蓝图：${label}`);
     if (!home && !camera.manual) fitSoon();
   }
   function receive(data) {
     if (!data || (state && data.revision < state.revision)) return;
     state = data;
     const switched = project?.id !== data.current?.id; project = data.current;
-    if (switched) { creating = false; drafts.clear(); selected = null; tab = 'chat'; lastLog = null; ui('note').value = ''; }
-    const recentKey = data.recent.map(p => p.id).join();
-    if (lastRecent !== recentKey) {
-      lastRecent = recentKey; ui('recent').replaceChildren(new Option('最近的蓝图', ''));
-      for (const r of data.recent) ui('recent').append(new Option(fmt(r.goal), r.id));
-    }
+    if (switched) { ui('dialog').close(); creating = false; drafts.clear(); selected = null; tab = 'chat'; lastLog = null; ui('note').value = ''; }
     ui('recent').hidden = !project; ui('recent').disabled = ui('new').disabled = running();
     ui('alert').hidden = !data.pending.length; set('alert', `待处理 ${data.pending.length}`);
-    ui('read').disabled = data.permission === 'readonly'; if (ui('read').disabled) ui('read').checked = true;
+    syncReadOnly();
     updateCreate();
     ui('folder').title = data.root; set('folder', data.root || '请先打开本地文件夹');
     if (switched || !project) show();

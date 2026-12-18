@@ -1,3 +1,4 @@
+@import url("./controls.css");
 /* AllDe 「自动化」与「工作」统一 VS Code 主从分栏简约矢量设计系统
  * 架构准则：
  * 1. 常驻主从双栏（Master-Detail Split）：桌面端左主列表/看板 + 右常驻详情编辑区，1px 垂直分割线，点击切换零宽度跳动；窄分栏（<=780px）自动降级为按需抽屉覆盖。
@@ -181,7 +182,7 @@ button, input, select, textarea { font-family: inherit; font-size: var(--wk-fs-s
   color: var(--vscode-inputOption-activeForeground, var(--wk-fg));
 }
 .wk-btn.sm { height: 22px; padding: 0 7px; font-size: var(--wk-fs-xs); }
-.wk-btn:disabled, .wk-icon-btn:disabled, .wk-switch:disabled { opacity: .42; cursor: default; }
+.wk-btn:disabled, .wk-icon-btn:disabled { opacity: .42; cursor: default; }
 
 .wk-icon-btn {
   display: inline-flex;
@@ -264,7 +265,8 @@ button, input, select, textarea { font-family: inherit; font-size: var(--wk-fs-s
   height: auto;
   min-height: 82px;
   padding: 6px 8px;
-  resize: vertical;
+  field-sizing: content;
+  max-height: max(120px, 45vh);
   line-height: 1.5;
   width: 100%;
   display: block;
@@ -274,36 +276,8 @@ button, input, select, textarea { font-family: inherit; font-size: var(--wk-fs-s
 body.vscode-dark .wk-input, body.vscode-high-contrast:not(.vscode-high-contrast-light) .wk-input { color-scheme: dark; }
 
 .wk-search { position: relative; display: inline-flex; align-items: center; min-width: 136px; }
-.wk-search > .wk-vi { position: absolute; left: 7px; width: 12.5px; height: 12.5px; color: var(--wk-muted); pointer-events: none; }
+.wk-search > :is(.wk-vi, .codicon) { position: absolute; left: 7px; width: 12.5px; height: 12.5px; color: var(--wk-muted); pointer-events: none; }
 .wk-search .wk-input { height: 24px; padding-left: 24px; width: 100%; }
-
-/* 极简线性拨动开关 */
-.wk-switch {
-  position: relative;
-  width: 26px;
-  height: 14px;
-  border-radius: 7px;
-  border: 1px solid var(--vscode-checkbox-border, var(--wk-border-strong));
-  background: transparent;
-  padding: 0;
-  cursor: pointer;
-  flex: none;
-  transition: background-color .12s, border-color .12s;
-}
-.wk-switch::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--wk-muted);
-  transition: transform .12s var(--wk-ease), background-color .12s;
-}
-.wk-switch:hover:not(:disabled) { border-color: var(--wk-fg); }
-.wk-switch[aria-checked="true"] { background: color-mix(in srgb, var(--wk-focus) 20%, transparent); border-color: var(--wk-focus); }
-.wk-switch[aria-checked="true"]::after { transform: translateX(12px); background: var(--wk-focus); }
 
 /* ---- 纯矢量状态与无框元数据标记 ---- */
 .wk-badge, .wk-status-chip {

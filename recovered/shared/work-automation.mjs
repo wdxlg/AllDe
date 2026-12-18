@@ -1024,6 +1024,37 @@ export function registerWorkAndAutomations(context, bridge, output) {
     }
     if (page === 'workflows') switch (action) {
       case 'blueprint': return blueprintHost().handle(input);
+      case 'pickHistory': {
+        // Resolve the records here: a Webview can choose a scope, not inject picker items.
+        const recent = input.scope === 'recent';
+        const items = [];
+        const title = value => str(value).replace(/\s+/g, ' ').trim().replace(/\$\(/g, '\\$(');
+        if (recent) {
+          const snapshot = await blueprintHost().handle({ op: 'state' });
+          for (const p of snapshot.recent) items.push({
+            label: title(p.goal) || '未命名蓝图', description: title(p.root),
+            detail: input.current === p.id ? '当前蓝图' : undefined, value: p.id
+          });
+        } else {
+          const { chats, ais } = await rgSources();
+          for (const [kind, label, rows] of [['chat', '对话', chats], ['ai', '协作成员', ais]]) {
+            if (!rows.length) continue;
+            items.push({ kind: vscode.QuickPickItemKind.Separator, label });
+            for (const row of rows) {
+              const current = input.current?.kind === kind && input.current.key === row.key;
+              items.push({ label: title(row.title) || label,
+                description: [current && '当前', row.running && '运行中', title(row.workspace || row.client)].filter(Boolean).join(' · '),
+                value: { kind, key: row.key, title: row.title } });
+            }
+          }
+        }
+        if (!items.length) throw new Error(recent ? '暂无蓝图' : '暂无可回放的对话或协作成员');
+        const selected = await vscode.window.showQuickPick(items, {
+          title: recent ? '最近的蓝图' : '回放来源', matchOnDescription: true,
+          placeHolder: recent ? '搜索蓝图或工作区' : '搜索对话或协作成员'
+        });
+        return selected?.value ?? null;
+      }
       case 'sources': return rgSources();
       // allde-media-20261210：节点里的图片 / 音视频 / PDF / 文档 / 网页预览（共享渲染器 rich-content.js）
       case 'rich': { const pnl = panels.get('workflows'); if (!pnl) fail2('RUNGRAPH_GONE', '蓝图已关闭。'); return richAction(context, pnl.webview, input); }

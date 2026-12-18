@@ -1,3 +1,4 @@
+@import url("./controls.css");
 /* AllDe 规则中心 / 多任务协作：与“自定义”编辑器（Bridge、多模型协作）同一套扁平卡片、按钮、胶囊与提示样式，全部取宿主主题令牌（含高对比度）。 */
 :root { color-scheme: light dark; }
 body { --oc-border: var(--vscode-widget-border,var(--vscode-editorWidget-border,var(--vscode-panel-border))); --oc-card: var(--vscode-editorWidget-background,var(--vscode-editor-background)); --oc-inset: var(--vscode-editor-background); --oc-shadow: none; --oc-muted: var(--vscode-descriptionForeground); --oc-radius: 6px; --oc-radius-sm: 4px; --oc-pill: 10px; }
@@ -17,8 +18,8 @@ button:disabled { cursor: default; opacity: .5; }
 input,textarea,select { color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border,transparent); border-radius: var(--oc-radius-sm); min-width: 0; min-height: 28px; padding: 4px 8px; }
 input:focus,textarea:focus,select:focus { border-color: var(--vscode-focusBorder); outline: none; }
 select { color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border-color: var(--vscode-dropdown-border,transparent); }
-textarea { width: 100%; resize: vertical; line-height: 1.6; font-family: var(--vscode-editor-font-family,var(--vscode-font-family)); }
-input[type=checkbox] { accent-color: var(--vscode-focusBorder); width: auto; min-height: 0; margin: 0 6px 0 0; }
+textarea { width: 100%; line-height: 1.6; font-family: var(--vscode-editor-font-family,var(--vscode-font-family)); }
+.checkbox-label { gap: 6px; }
 label { display: block; font-weight: 600; margin: 0 0 5px; }
 h1 { font-size: 20px; line-height: 1.3; font-weight: 600; margin: 0; }
 h2 { font-size: 13px; font-weight: 600; margin: 0 0 9px; }
@@ -1175,7 +1176,7 @@ body.rv .rv-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
 body.rv .rv-row.rv-nowrap { flex-wrap: nowrap; }
 body.rv .rv-row > select { flex: 0 1 260px; }
 body.rv .rv-preset-name { flex: 0 1 180px; }
-body.rv .rv-code { display: block; width: 100%; min-height: 360px; font-family: var(--vscode-editor-font-family, monospace); font-size: var(--vscode-editor-font-size, 12px); line-height: 1.55; resize: vertical; }
+body.rv .rv-code { display: block; width: 100%; min-height: 360px; font-family: var(--vscode-editor-font-family, monospace); font-size: var(--vscode-editor-font-size, 12px); line-height: 1.55; field-sizing: content; max-height: 70vh; }
 body.rv .rv-warn:not(:empty) { color: var(--vscode-editorWarning-foreground, var(--vscode-foreground)); }
 body.rv .rv-check { display: flex; align-items: center; gap: 4px; height: 26px; }
 body.rv .rv-add { margin-top: 6px; color: var(--vscode-textLink-foreground) !important; }
@@ -1429,7 +1430,7 @@ body.tc-body .tc-feedback:empty { display: none !important; }
 .tc-cust-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 4px 12px; }
 .tc-cust-checks .tc-check { font-size: 12px; min-width: 0; }
 .tc-cust-checks .tc-check span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tc-cust textarea { resize: vertical; min-height: 44px; font: inherit; }
+.tc-cust textarea { field-sizing: content; min-height: 44px; max-height: 40vh; font: inherit; }
 .tc-cust input[type=number]::placeholder, .tc-cust textarea::placeholder { color: var(--vscode-input-placeholderForeground, var(--vscode-descriptionForeground)); }
 .tc-wmore { cursor: pointer; }
 .tc-wmore-box { fill: transparent; stroke: transparent; stroke-width: 1; }

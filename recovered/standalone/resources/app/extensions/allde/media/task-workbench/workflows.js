@@ -51,7 +51,7 @@ function call(action, input = {}) {
   return new Promise((resolve, reject) => {
     const id = 'rg_' + (++seq);
     // The native picker owns its lifetime, including dismissal via Escape.
-    const timer = action === 'pickModel' ? undefined : setTimeout(() => {
+    const timer = action === 'pickModel' || action === 'pickHistory' ? undefined : setTimeout(() => {
       if (pending.delete(id)) reject(new Error('超时'));
     }, 30000);
     pending.set(id, { resolve, reject, timer });
@@ -75,14 +75,17 @@ window.addEventListener('message', (ev) => {
 function renderApprovals(list) {
   let box = $('wf-approvals');
   if (!Array.isArray(list) || !list.length) { if (box) box.remove(); return; }
-  if (!box) { box = el('div', 'wf-approvals'); box.id = 'wf-approvals'; Object.assign(box.style, { position: 'fixed', top: '8px', left: '50%', transform: 'translateX(-50%)', zIndex: '50', maxWidth: '720px', width: 'calc(100% - 40px)', display: 'flex', flexDirection: 'column', gap: '6px' }); document.body.appendChild(box); }
+  if (!box) {
+    box = el('section', 'wf-approvals'); box.id = 'wf-approvals'; box.setAttribute('aria-label', '工作流审批');
+    document.querySelector('.bp-bar').after(box);
+  }
   box.textContent = '';
   for (const a of list) {
-    const card = el('div', 'wf-approval'); Object.assign(card.style, { background: 'var(--vscode-editorWidget-background)', border: '1px solid var(--vscode-editorWarning-foreground, #f97316)', borderRadius: '6px', padding: '8px 10px', boxShadow: '0 2px 8px rgba(0,0,0,.25)', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' });
-    const text = el('div'); text.style.flex = '1 1 300px'; text.style.minWidth = '0';
-    const title = el('div', '', '等你确认 · ' + a.workflowName + ' · ' + a.stepName); title.style.fontWeight = '600';
-    const msg = el('div', '', a.message || ''); msg.style.whiteSpace = 'pre-wrap'; msg.style.wordBreak = 'break-word';
-    const due = el('div', '', '截止 ' + (a.deadline ? new Date(a.deadline).toLocaleString('zh-CN', { hour12: false }) : '') + '，超时自动拒绝'); due.style.opacity = '.7'; due.style.fontSize = '11px';
+    const card = el('div', 'wk-row wf-approval');
+    const text = el('div', 'wk-grow wk-wrap-any');
+    const title = el('h3', '', a.workflowName + ' · ' + a.stepName);
+    const msg = el('div', 'bp-text', a.message || '');
+    const due = el('div', 'wk-field-hint', (a.deadline ? '截止 ' + new Date(a.deadline).toLocaleString('zh-CN', { hour12: false }) + '，' : '') + '超时自动拒绝');
     text.append(title, msg, due); card.appendChild(text);
     const btn = (label, decision, primary) => { const b = el('button', primary ? 'wk-btn primary' : 'wk-btn', label);
       b.addEventListener('click', async () => { for (const x of card.querySelectorAll('button')) x.disabled = true; try { await call(decision === 'cancel' ? 'cancelFlow' : 'approvalDecide', { runId: a.runId, decision }); card.remove(); } catch (e) { for (const x of card.querySelectorAll('button')) x.disabled = false; due.textContent = String(e.message || e); } });
@@ -306,14 +309,17 @@ const bounds = () => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -I
 
 // ---------- 顶栏：标题、统计、筛选、查找 ----------
 function renderTop() {
-  const top = $('top'); top.replaceChildren();
-  if (!graph) { top.hidden = true; return; }
+  const top = $('top');
+  if (!graph) { top.hidden = true; top.replaceChildren(); return; }
+  // Leave the live search field connected while polling, including during IME composition.
+  const controls = top.querySelector('.rg-right');
+  for (const child of [...top.children]) if (child !== controls) child.remove();
   top.hidden = false;
   const t = el('div', 'rg-title');
   t.append(icon(graph.kind === 'chat' ? 'comment' : 'organization'), el('b', '', one(graph.title || '过程回放', 60)));
   if (graph.client) t.append(el('span', 'tag', graph.client));
   if (graph.active) { const r = el('span', 'tag live'); r.append(el('i', 'dot'), document.createTextNode('运行中')); t.append(r); }
-  top.append(t);
+  top.insertBefore(t, controls);
   const cnt = {}; let all = 0, ms = 0; const sites = new Set(), files = new Set(); let errs = 0;
   for (const tr of graph.turns || []) { if (typeof tr.durationMs === 'number') ms += tr.durationMs; for (const raw of tr.steps || []) { const ty = typeOf(raw); cnt[ty] = (cnt[ty] || 0) + 1; all++; if (raw.status === 'error') errs++; if (ty === 'websearch' || ty === 'webpage') for (const l of linksOf({ ...raw, type: ty })) sites.add(host(l.url)); if (ty === 'edit') for (const p of pathsOf(raw)) files.add(p); } }
   const st = el('div', 'rg-stats');
@@ -322,7 +328,7 @@ function renderTop() {
   if (sites.size) st.append(el('span', '', sites.size + ' 个网站'));
   if (files.size) st.append(el('span', '', '改 ' + files.size + ' 个文件'));
   if (errs) st.append(el('span', 'bad', errs + ' 处失败'));
-  top.append(st);
+  top.insertBefore(st, controls);
   const chips = el('div', 'rg-chips');
   for (const ty of FILTERS) {
     if (!cnt[ty]) continue; const T = TYPES[ty];
@@ -331,16 +337,22 @@ function renderTop() {
     b.onclick = () => { if (hidden.has(ty)) hidden.delete(ty); else hidden.add(ty); persist(); renderTop(); dimNodes(); };
     chips.append(b);
   }
-  top.append(chips);
+  top.insertBefore(chips, controls);
+  if (controls) {
+    controls.querySelector('.rg-expand-label').textContent = allOpen ? '全部收起' : '全部展开';
+    return;
+  }
   const right = el('div', 'rg-right');
-  const q = el('input', 'wk-input rg-q'); q.type = 'search'; q.placeholder = '查找步骤…'; q.value = query;
+  const search = el('label', 'wk-search rg-q');
+  const q = el('input', 'wk-input'); q.type = 'search'; q.placeholder = '查找步骤…'; q.value = query;
+  q.setAttribute('aria-label', '查找步骤'); search.append(icon('search'), q);
   q.oninput = () => { query = q.value.trim().toLowerCase(); dimNodes(); };
-  q.onkeydown = (e) => { if (e.key === 'Enter') { const n = L && L.nodes.find((x) => x.kind === 'step' && matchQ(x)); if (n) select(n, true); } e.stopPropagation(); };
-  const ex = el('button', 'wk-btn ghost'); ex.type = 'button'; ex.title = '展开 / 收起所有卡片'; ex.append(icon('list-tree'), el('span', '', allOpen ? '全部收起' : '全部展开'));
+  q.onkeydown = (e) => { if (!e.isComposing && e.key === 'Enter') { const n = L && L.nodes.find((x) => x.kind === 'step' && matchQ(x)); if (n) select(n, true); } e.stopPropagation(); };
+  const ex = el('button', 'wk-btn ghost'); ex.type = 'button'; ex.title = '展开 / 收起所有卡片'; ex.append(icon('list-tree'), el('span', 'rg-expand-label', allOpen ? '全部收起' : '全部展开'));
   ex.onclick = () => { allOpen = !allOpen; expanded.clear(); persist(); render(); };
   const fl = el('button', 'wk-btn ghost'); fl.type = 'button'; fl.title = '有新步骤时自动跟到最新'; fl.setAttribute('aria-pressed', String(follow)); fl.append(icon('pin'), el('span', '', '跟随最新'));
   fl.onclick = () => { follow = !follow; persist(); fl.setAttribute('aria-pressed', String(follow)); if (follow) { userMoved = false; last(); } };
-  right.append(q, ex, fl);
+  right.append(search, ex, fl);
   if (graph.kind === 'chat') { const oc = el('button', 'wk-btn ghost'); oc.type = 'button'; oc.title = '打开这个对话'; oc.append(icon('comment'), el('span', '', '打开对话')); oc.onclick = () => call('openChat', { key: graph.key }).catch((e) => toast(e.message)); right.append(oc); }
   top.append(right);
 }
@@ -924,10 +936,24 @@ new ResizeObserver(() => drawMini()).observe(vp);
 vp.addEventListener('scroll', () => { vp.scrollLeft = 0; vp.scrollTop = 0; });
 
 // Both views share one VS Code API instance. Only load a replay when requested.
-const sourceList = $('bp-source');
+async function pickHistory(trigger, scope, current) {
+  if (trigger.getAttribute('aria-expanded') === 'true') return null;
+  trigger.setAttribute('aria-expanded', 'true');
+  try { return await call('pickHistory', { scope, current }); }
+  catch (err) { toast(err.message, true); return null; }
+  finally { trigger.setAttribute('aria-expanded', 'false'); }
+}
+const sourceButton = $('bp-source');
+function sourceLabel(title) {
+  const label = one(title, 70) || '选择对话或协作成员';
+  $('bp-source-label').textContent = label;
+  sourceButton.title = title || label;
+  sourceButton.setAttribute('aria-label', '回放来源：' + label);
+}
 function pickSource(next) {
   if (next && (src?.kind !== next.kind || src?.key !== next.key)) {
     src = { kind: next.kind, key: next.key };
+    sourceLabel(next.title);
     graph = null; graphSig = ''; moved = {}; view = null; userMoved = false; selId = null; persist();
   }
   render(); if (src) load(true);
@@ -937,19 +963,18 @@ async function sources() {
   const request = ++sourceSeq;
   try {
     const data = await call('sources'); if (request !== sourceSeq || $('rg-replay').hidden) return;
-    sourceList.replaceChildren(new Option('选择对话或协作成员', ''));
-    for (const [label, kind, rows] of [['对话', 'chat', data.chats], ['协作成员', 'ai', data.ais]]) {
-      const group = el('optgroup'); group.label = label;
-      for (const r of rows) {
-        const option = new Option(`${r.running ? '● ' : ''}${one(r.title, 70)}`, r.key);
-        option.dataset.kind = kind; option.selected = src?.kind === kind && src.key === r.key; group.append(option);
-      }
-      if (group.children.length) sourceList.append(group);
-    }
-    if (!src && data.current) { sourceList.value = data.current; pickSource({ kind: 'chat', key: data.current }); }
+    if (!src && data.current) pickSource({ kind: 'chat', key: data.current });
+    const rows = src?.kind === 'ai' ? data.ais : data.chats;
+    sourceLabel(rows.find(r => r.key === src?.key)?.title || graph?.title);
   } catch (e) { toast(e.message, true); }
 }
-sourceList.onchange = () => { if (sourceList.value) pickSource({ kind: sourceList.selectedOptions[0].dataset.kind, key: sourceList.value }); };
+sourceButton.onclick = async () => {
+  const request = sourceSeq;
+  const next = await pickHistory(sourceButton, 'source', src);
+  if (!next || request !== sourceSeq || $('rg-replay').hidden) return;
+  ++sourceSeq;
+  pickSource(next); sourceLabel(next.title);
+};
 $('bp-refresh').onclick = sources;
 function selectTab(active) {
   for (const button of active.parentElement.querySelectorAll('[role="tab"]')) {
@@ -977,7 +1002,7 @@ function switchPage(replay, focus) {
 $('bp-tab').onclick = () => switchPage(false);
 $('bp-replay').onclick = () => switchPage(true);
 const board = window.mountBlueprint?.({
-  $, el, svg, icon, call, toast, openFile, copy, dur, selectTab, zoomControls, taskProgress,
+  $, el, svg, icon, call, toast, openFile, copy, dur, selectTab, zoomControls, taskProgress, pickHistory,
   // Reading a reply must not fetch model-supplied image URLs or local files.
   markdown: text => RX?.markdown(text, { host: rxHost, inlineImages: false }) || el('p', 'bp-text', text),
   showCanvas: () => switchPage(false)

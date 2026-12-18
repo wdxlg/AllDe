@@ -1,6 +1,7 @@
 {
   "version": 1,
   "static": [
+    "resources/app/extensions/allde/media/task-workbench/controls.css",
     "resources/app/extensions/allde/media/task-workbench/automation.css",
     "resources/app/extensions/allde/media/task-workbench/rules.html",
     "resources/app/extensions/allde/media/task-workbench/persona.html",
