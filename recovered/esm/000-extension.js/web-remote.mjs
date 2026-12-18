@@ -17,7 +17,7 @@
 //  页面按 VS Code / AllDe 真实的 DOM 结构和类名搭，颜色变量按应用自己的颜色注册表 + 当前主题算出（/web/api/theme 的 vars）。
 import { OC_WEB_REMOTE_UI } from "./web-remote-ui.mjs";
 import { serveDesktopModels } from "./full-web-models.mjs";
-import { invokeDesktopRemote, desktopControlEnabled, setDesktopControlEnabled } from "./desktop-control.mjs";
+import { invokeDesktopRemote, desktopControlEnabled } from "./desktop-control.mjs";
 
 var ocWrCrypto = require("node:crypto");
 var ocWrFs = require("node:fs");
@@ -1054,6 +1054,66 @@ function ocWrRuntimeCss(parsed) {
 }
 function ocCreateWebRemoteCore(deps) {
   const sessions = new Map();
+  // Only this login can use its viewer's temporary chat. The workbench handle
+  // never crosses the HTTP boundary; no main-chat key or URI is accepted.
+  const viewerChats = new Map();
+  function releaseViewer(id) {
+    const item = viewerChats.get(id);
+    if (!item) return;
+    viewerChats.delete(id);
+    clearInterval(item.timer);
+    void deps.desktop.temporary({ action: "release", handle: item.handle }).catch(() => {});
+  }
+  function viewerAllowed(s) {
+    return ["desktop.view", "desktop.control", "chat.view", "chat.send"].every(p => ocWrHasPerm(deps, s, p));
+  }
+  async function viewerChat(request, response, session) {
+    checkCsrf(request);
+    const body = await readBody(request, 65536);
+    const action = body?.action;
+    if (!deps.desktop?.temporary) throw new OcWrHttpError(503, "临时对话暂不可用。");
+    const current = sessionOf(request);
+    if (!current || current.sid !== session.sid || !viewerAllowed(current)) throw new OcWrHttpError(403, "临时对话需要查看、控制电脑和对话收发权限。");
+    if (action === "open") {
+      if (viewerChats.size >= 24 || [...viewerChats.values()].filter(item => item.sid === session.sid).length >= 4) throw new OcWrHttpError(429, "请先关闭其他临时对话。");
+      const { handle } = await deps.desktop.temporary({ action });
+      const id = ocWrCrypto.randomBytes(24).toString("base64url");
+      const item = { sid: session.sid, handle, last: now() };
+      viewerChats.set(id, item);
+      const sweep = () => {
+        const s = sessions.get(item.sid), t = now();
+        if (!s || t - item.last > 25 * 60 * 1000 || t - s.last > OC_WR_IDLE_MS || t - s.created > OC_WR_ABSOLUTE_MS || sessBad(s, s.tunnel || "") || !viewerAllowed(s)) releaseViewer(id);
+      };
+      item.timer = setInterval(sweep, 5000);
+      item.timer.unref?.();
+      sweep();
+      if (response.destroyed || !viewerChats.has(id)) { releaseViewer(id); return sendJson(response, 403, { error: "临时对话已关闭。" }); }
+      return sendJson(response, 200, { handle: id });
+    }
+    const item = viewerChats.get(body.handle);
+    if (!item || item.sid !== session.sid) throw new OcWrHttpError(404, "临时对话已结束，请新建对话。");
+    if (action === "release") { releaseViewer(body.handle); return sendJson(response, 200, { ok: true }); }
+    if (!["read", "send", "stop", "answer", "models"].includes(action)) throw new OcWrHttpError(400, "未知临时对话操作。");
+    const args = { action, handle: item.handle };
+    if (action === "models" || action === "send" && body.modelId) requireModelSelection(current);
+    if (action === "send") {
+      args.text = typeof body.text === "string" ? body.text : "";
+      args.modelId = typeof body.modelId === "string" ? body.modelId : "";
+    }
+    if (action === "answer") {
+      if (!ocWrHasPerm(deps, current, "chat.approve")) throw new OcWrHttpError(403, "没有审批权限。");
+      Object.assign(args, { id: body.id, allow: body.allow === true, option: body.option, answers: body.answers });
+    }
+    item.last = now();
+    const result = await deps.desktop.temporary(args);
+    const fresh = sessionOf(request);
+    if (fresh?.sid !== item.sid || !viewerAllowed(fresh) || !viewerChats.has(body.handle)) throw new OcWrHttpError(403, "临时对话的权限已变更。");
+    if (action === "read" && !ocWrHasPerm(deps, fresh, "chat.approve")) {
+      result.awaitingApproval = !!result.approvals?.length;
+      result.approvals = [];
+    }
+    return sendJson(response, 200, result);
+  }
   // webui-live-fix r3：网页端列表里来自电脑上统一对话索引的会话（key → resource），用于只在本地会话文件里的对话
   const deskSessions = new Map();
   // 电脑上聊天列表里的对话视为可继续（own），只在本地会话文件里的对话只读
@@ -1239,10 +1299,12 @@ function ocCreateWebRemoteCore(deps) {
   /** hark-web-per-tunnel-20261128: 只让某一条隧道的网页登录失效，其他隧道不受影响 */
   function invalidateTunnelSessions(tunnel) {
     for (const [sid, s] of sessions) if ((s.tunnel || "") === tunnel) sessions.delete(sid);
+    for (const [id, item] of viewerChats) if (!sessions.has(item.sid)) releaseViewer(id);
     for (const s of [...streams]) { if (s && s.ocTunnel === tunnel) { try { s.end(); } catch {} streams.delete(s); } }
     for (const t of [...terminals.values()]) if ((t.tunnel || "") === tunnel) { killTerminal(t); terminals.delete(t.id); for (const l of t.listeners) { try { l("exit", t.seq, t.exitCode ?? null); } catch {} } }
   }
   function invalidateSessions() {
+    for (const id of viewerChats.keys()) releaseViewer(id);
     sessions.clear();
     killAllTerminals();
     for (const s of streams) { try { s.end(); } catch {} }
@@ -2675,40 +2737,7 @@ function ocCreateWebRemoteCore(deps) {
       if (res && res.ok === false) throw new OcWrHttpError(500, res.error || "操控电脑失败。");
       return sendJson(response, 200, { ok: true });
     }
-    if (sub === "ai" && method === "POST") {
-      checkCsrf(request);
-      if (!deps.chat) throw new OcWrHttpError(503, "AI 对话接口不可用。");
-      const body = await readBody(request, 65536);
-      const prompt = String(body.prompt || "").trim();
-      if (!prompt) throw new OcWrHttpError(400, "请输入要让 AI 操控电脑执行的任务。");
-      if (!ocWrHasPerm(deps, session, "desktop.control")) throw new OcWrHttpError(403, "没有「控制电脑」权限。", { perm: "desktop.control" });
-      // Use the same {vendor, id} as Chat. Older clients sent a string ID.
-      const legacyId = typeof body.model === "string" ? body.model.trim() : "";
-      if (legacyId) requireModelSelection(session);
-      const model = legacyId || cleanModel(body.model, session);
-      if (desk && typeof desk.ensureAiEnabled === "function") {
-        try { await desk.ensureAiEnabled(); } catch {}
-      }
-      const fg = String(body.foreground || "").trim();
-      const mon = String(body.monitor || "").trim();
-      const ctxLines = [];
-      if (fg) ctxLines.push(`当前电脑前台窗口：${fg}`);
-      if (mon) ctxLines.push(`当前查看显示器：${mon}`);
-      const fullPrompt = `[来自网页端「电脑画面」的操控指令]\n请直接使用内置桌面控制工具（see_now / desktop_windows / desktop_inspect / desktop_uia / desktop_click / desktop_type / desktop_shortcut 等）帮助用户在电脑上完成以下操作；先查看当前屏幕/窗口状态再执行，并在完成后简洁汇报结果。${ctxLines.length ? "\n" + ctxLines.join("；") : ""}\n\n用户需求：${prompt}`;
-      const key = typeof body.key === "string" && /^[a-f0-9]{64}$/.test(body.key) ? body.key : "";
-      const sessionResource = typeof body.sessionResource === "string" ? body.sessionResource : "";
-      const useNew = body.newChat === true || !key;
-      let sent;
-      if (useNew && deps.chat.create) {
-        sent = await deps.chat.create(fullPrompt, model);
-      } else if (deps.chat.send) {
-        sent = await deps.chat.send(key, fullPrompt, model, sessionResource);
-      } else {
-        throw new OcWrHttpError(503, "当前版本不支持发送 AI 操控指令。");
-      }
-      log(`desktop ai control: ${prompt.slice(0, 80)}`);
-      return sendJson(response, 200, { ok: true, key: String(sent?.key || key || ""), sessionResource: String(sent?.sessionResource || sessionResource || ""), created: useNew });
-    }
+    if (sub === "temporary" && method === "POST") return viewerChat(request, response, session);
     throw new OcWrHttpError(404, "未知接口。");
   }
 
@@ -2771,7 +2800,10 @@ function ocCreateWebRemoteCore(deps) {
     }
     if (p === "/web/api/logout" && method === "POST") {
       checkCsrf(request);
-      if (session) sessions.delete(session.sid);
+      if (session) {
+        sessions.delete(session.sid);
+        for (const [id, item] of viewerChats) if (item.sid === session.sid) releaseViewer(id);
+      }
       return sendJson(response, 200, { ok: true }, { "Set-Cookie": `${OC_WR_COOKIE}=; Path=/web/; HttpOnly; SameSite=Strict; Max-Age=0` });
     }
     if (!session) throw new OcWrHttpError(401, "请先登录。", { login: true });
@@ -3114,7 +3146,7 @@ function ocWrHookPrompts(vscode) {
 }
 // webui-full r1：网页端能跑电脑上所有扩展命令（开关 Bridge、MCP 这类除外）
 // Management of the local MCP endpoint is not an action exposed to Web clients.
-const OC_WR_CMD_BLOCK = /^(?:allde\.(?:bridge\.|bridgePage\.|mcp\.|webRemote\.|pageToggle\.mcp$)|aiCustomization\.openManagementEditor$|workbench\.action\.chat\.openAllDeBridgeSession$)/i;
+const OC_WR_CMD_BLOCK = /^(?:allde\.(?:bridge\.|bridgePage\.|mcp\.|webRemote\.|pageToggle\.mcp$|chat\.desktopTemporary$)|aiCustomization\.openManagementEditor$|workbench\.action\.chat\.openAllDeBridgeSession$)/i;
 function ocWrCommandList(vscode) {
   const out = [], seen = new Set();
   const loc = (ext, s) => { const m = /^%(.+)%$/.exec(String(s || "")); if (!m) return String(s || ""); try { const nls = ext.packageJSON && ext.packageJSON.__nls; return (nls && nls[m[1]]) || m[1]; } catch { return m[1]; } };
@@ -3905,9 +3937,7 @@ function ocRegisterWebRemote(context, bridge, output2, apiModelProvider) {
         const r = await invokeDesktopRemote("remote_input", body);
         return r.isError ? { ok: false, error: r.structuredContent?.message || r.text } : { ok: true };
       },
-      ensureAiEnabled: async () => {
-        if (!desktopControlEnabled()) await setDesktopControlEnabled(true);
-      }
+      temporary: args => exec("allde.chat.desktopTemporary", args)
     },
     log: (m) => output2.appendLine(m),
     roots,

@@ -113,59 +113,10 @@
 		} catch { return false; }
 	}
 
-	function dispatchAiToWorkbenchChat(prompt) {
-		const fg = (D.meta && D.meta.foreground) ? `\n当前电脑前台窗口：${D.meta.foreground}` : '';
-		const fullPrompt = `[来自网页端「电脑画面」的操控指令]\n请直接使用内置桌面控制工具（see_now / desktop_windows / desktop_inspect / desktop_uia / desktop_click / desktop_type / desktop_shortcut 等）帮助用户在电脑上完成以下操作；先查看当前屏幕/窗口状态再执行，并在完成后简洁汇报结果。${fg}\n\n用户需求：${prompt}`;
-		const findChatInput = () => {
-			const hosts = document.querySelectorAll('.interactive-input-part, .chat-input-container');
-			for (const h of hosts) {
-				const ta = h.querySelector('textarea.inputarea, textarea');
-				if (ta) { return { host: h, ta }; }
-			}
-			return null;
-		};
-		const trySubmit = (found) => {
-			if (!found || !found.ta) { return false; }
-			found.ta.focus();
-			let inserted = false;
-			try {
-				document.execCommand('selectAll', false, null);
-				inserted = document.execCommand('insertText', false, fullPrompt);
-			} catch { }
-			if (!inserted) {
-				try {
-					const dt = new DataTransfer();
-					dt.setData('text/plain', fullPrompt);
-					found.ta.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
-				} catch {
-					found.ta.value = fullPrompt;
-					found.ta.dispatchEvent(new Event('input', { bubbles: true }));
-				}
-			}
-			setTimeout(() => {
-				const btn = found.host.querySelector('.chat-execute-toolbar .chat-submit-button .action-label, .chat-submit-button a, a.codicon-send, a.codicon-arrow-up-compact');
-				if (btn) { btn.click(); }
-				else {
-					found.ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
-				}
-			}, 120);
-			return true;
-		};
-		const cur = findChatInput();
-		if (cur && cur.ta.getClientRects().length > 0) {
-			return trySubmit(cur);
-		}
-		// 尝试打开右侧聊天面板后再发送
-		const chatToggle = document.querySelector('.part.titlebar .action-label.codicon-chat-sparkle, .part.titlebar .action-label.codicon-comment-discussion, .part.auxiliarybar .action-label.codicon-chat-view-icon');
-		if (chatToggle) { chatToggle.click(); }
-		setTimeout(() => {
-			const after = findChatInput();
-			if (!trySubmit(after)) {
-				try { navigator.clipboard.writeText(fullPrompt); } catch { }
-				if (D.ui && D.ui.aiStatus) { D.ui.aiStatus.textContent = '请展开聊天窗口后粘贴发送（指令已复制到剪贴板）'; }
-			}
-		}, 450);
-		return true;
+	function viewerChat(args) {
+		const invoke = window.__ocShim?.viewerChat;
+		if (!invoke) throw new Error('工作台正在加载，请稍后重试。');
+		return invoke(args);
 	}
 
 	function buildPage() {
@@ -271,30 +222,6 @@
 		typeRow.append(typeLbl, typeIn, typeSend, typeEnter);
 		typeRow.onsubmit = (e) => { e.preventDefault(); doType(true); };
 
-		const aiRow = el('form', 'oc-ws-desk-row');
-		const aiLbl = el('span', 'oc-ws-desk-lbl'); aiLbl.innerHTML = CI('sparkle') + '<span>AI 操控</span>';
-		const aiIn = el('input', 'oc-ws-desk-in'); aiIn.type = 'text'; aiIn.placeholder = '让 AI 帮你操控电脑，例如：打开浏览器查一下天气 / 帮我点一下确定…'; aiIn.autocomplete = 'off';
-		const aiStatus = el('span', 'oc-ws-desk-meta', '');
-		const doAi = async () => {
-			const p = aiIn.value.trim(); if (!p || !D.perms.canControl) { return; }
-			if (aiBtn.disabled) { return; }
-			aiBtn.disabled = true;
-			const fresh = await pollPerms();
-			aiBtn.disabled = false;
-			if (!D.open || !fresh || !D.perms.canControl || !D.perms.canView) {
-				aiStatus.textContent = '未确认账号权限，未发送。'; return;
-			}
-			dispatchAiToWorkbenchChat(p);
-			aiIn.value = '';
-			aiStatus.textContent = '已发送给右侧 AI 对话操控';
-			setTimeout(() => { if (aiStatus.textContent === '已发送给右侧 AI 对话操控') { aiStatus.textContent = ''; } }, 4000);
-		};
-		const aiBtn = mkBtn('sparkle', '叫 AI 操控', '发给 AI 操控电脑', doAi);
-		aiBtn.classList.add('primary');
-		aiRow.append(aiLbl, aiIn, aiBtn, aiStatus);
-		aiRow.onsubmit = (e) => { e.preventDefault(); doAi(); };
-		dock.append(typeRow, aiRow);
-
 		const ro = el('div', 'oc-ws-desk-ro hidden');
 		ro.innerHTML = CI('lock') + '<span>当前账号只能查看。可在电脑端「网页端 → 访问账号与权限」中开启「控制电脑」。</span>';
 
@@ -302,7 +229,7 @@
 			root: host, state: D, bar, info: gL, dot, stText, metaText, pill, stage, ro,
 			monSel, fpsSel, quality: qSel, pauseBtn, refreshBtn: refBtn, fitBtn, shotBtn, fullBtn, closeBtn,
 			ctlBtn, kbdBtn, keysBar, modes, dock, typeRow, typeInput: typeIn, typeSend, typeEnter,
-			aiRow, aiInput: aiIn, aiSend: aiBtn, aiStatus
+			img, wrap, viewerChat, cancelDrag: () => { drag0 = null; }
 		});
 
 		const mapPt = (cx, cy) => {
@@ -311,7 +238,7 @@
 			if (!r.width || !r.height) { return null; }
 			const rx = Math.max(0, Math.min(1, (cx - r.left) / r.width));
 			const ry = Math.max(0, Math.min(1, (cy - r.top) / r.height));
-			return { x: Math.round(D.meta.x + rx * D.meta.width), y: Math.round(D.meta.y + ry * D.meta.height), px: rx * r.width, py: ry * r.height };
+			return { x: D.meta.x + Math.min(D.meta.width - 1, Math.floor(rx * D.meta.width)), y: D.meta.y + Math.min(D.meta.height - 1, Math.floor(ry * D.meta.height)), px: rx * r.width, py: ry * r.height };
 		};
 		const rip = (px, py, right) => {
 			const d = el('div', 'oc-ws-desk-rip' + (right ? ' right' : ''));
@@ -350,12 +277,8 @@
 			sendInput({ action: 'click', x: pt.x, y: pt.y, button: btn, clicks, modifiers: mods });
 		});
 		img.addEventListener('pointercancel', () => { drag0 = null; });
-		img.addEventListener('dblclick', (e) => {
-			if (!D.perms.canControl || !D.directOn || D.tapMode === 'dbl') { return; }
-			const pt = mapPt(e.clientX, e.clientY); if (!pt) { return; }
-			e.preventDefault(); rip(pt.px, pt.py, false);
-			sendInput({ action: 'click', x: pt.x, y: pt.y, button: 'left', clicks: 2 });
-		});
+		// Both pointer releases have already been forwarded.
+		img.addEventListener('dblclick', e => e.preventDefault());
 		img.addEventListener('contextmenu', (e) => {
 			if (!D.perms.canControl || !D.directOn) { return; }
 			const pt = mapPt(e.clientX, e.clientY); if (!pt) { return; }
@@ -391,7 +314,7 @@
 			else if (m) { sendInput({ action: 'shortcut', keys: m }); }
 		});
 
-		D.ui = { host, dot, stText, metaText, monSel, stage, img, ov, ovMsg, ovRetry, aiStatus, controls };
+		D.ui = { host, dot, stText, metaText, monSel, stage, img, ov, ovMsg, ovRetry, controls };
 		syncUiPerms();
 		return host;
 	}
@@ -501,7 +424,7 @@
 
 	function closeDesktopPage() {
 		D.open = false;
-		D.ui?.controls.dismiss();
+		D.ui?.controls.close();
 		stopFrames();
 		if (D.host) { D.host.classList.add('hidden'); }
 		if (D.ui) { D.ui.img.removeAttribute('src'); }

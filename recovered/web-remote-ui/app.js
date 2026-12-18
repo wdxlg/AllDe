@@ -3945,8 +3945,7 @@ window.OC_MP_EXTERNAL_CSS = true;
       timer: null,
       blobUrl: "",
       meta: null,
-      monitorsSig: "",
-      aiNewChat: false
+      monitorsSig: ""
     };
     const root = el("div", "oc-desk-view");
     const bar = el("div", "oc-desk-bar");
@@ -4047,7 +4046,7 @@ window.OC_MP_EXTERNAL_CSS = true;
     overlay.append(ovMsg, ovRetry);
     stage.append(wrap, overlay);
 
-    // 底部操控区：直接输入文字 + 叫 AI 操控
+    // Text entry lives in the keyboard menu; the temporary chat owns its own composer.
     const dock = el("div", "oc-desk-dock");
     const typeRow = el("form", "oc-desk-dock-row");
     const typeLbl = el("span", "oc-desk-dock-label"); typeLbl.innerHTML = CI("keyboard") + "<span>直接输入</span>";
@@ -4057,23 +4056,6 @@ window.OC_MP_EXTERNAL_CSS = true;
     typeRow.append(typeLbl, typeInput, typeSend, typeEnter);
     typeRow.onsubmit = (e) => { e.preventDefault(); submitType(true); };
 
-    const aiRow = el("form", "oc-desk-dock-row");
-    const aiLbl = el("span", "oc-desk-dock-label"); aiLbl.innerHTML = CI("sparkle") + "<span>AI 操控</span>";
-    const aiInput = el("input", "oc-desk-input"); aiInput.type = "text"; aiInput.placeholder = "让 AI 帮你操控电脑，例如：打开浏览器查一下天气 / 点一下确定…"; aiInput.autocomplete = "off";
-    const aiModeBtn = mkBtn("comment-discussion", "当前对话", "切换：在当前对话或新建对话里让 AI 操控", () => {
-      st.aiNewChat = !st.aiNewChat;
-      controls.syncView();
-      aiModeBtn.classList.toggle("on", st.aiNewChat);
-    });
-    const aiSendBtn = mkBtn("sparkle", "叫 AI 操控", "发送给 AI 操控电脑", () => submitAi());
-    aiSendBtn.classList.add("primary");
-    const aiChatBtn = mkBtn("chat-view-icon", "看聊天", "展开右侧聊天面板查看 AI 操作进度", () => {
-      if (isPhone()) setMobile("chat"); else { toggleChat(true); showAux("chat"); }
-    });
-    aiRow.append(aiLbl, aiInput, aiModeBtn, aiSendBtn, aiChatBtn);
-    aiRow.onsubmit = (e) => { e.preventDefault(); submitAi(); };
-    dock.append(typeRow, aiRow);
-
     const roNote = el("div", "oc-desk-ro-note hidden");
     roNote.innerHTML = CI("lock") + "<span>当前账号只能查看。可在电脑端「网页端 → 访问账号与权限」中开启「控制电脑」。</span>";
 
@@ -4081,7 +4063,10 @@ window.OC_MP_EXTERNAL_CSS = true;
       root, state: st, bar, info: gLeft, dot, stText, metaText, pill: permPill, stage, ro: roNote,
       monSel, fpsSel, quality: qualSel, pauseBtn, refreshBtn, fitBtn, shotBtn, fullBtn,
       ctlBtn, kbdBtn, keysBar, modes: modeChips, dock, typeRow, typeInput, typeSend, typeEnter,
-      aiRow, aiInput, aiSend: aiSendBtn, aiModeBtn, aiChatBtn
+      img, wrap, cancelDrag: () => { dragStart = null; },
+      viewerChat: body => api("desktop/temporary", { method: "POST", body }),
+      canChat: () => permHas("chat.view") && permHas("chat.send"),
+      canChoose: () => canPickModel(), canApprove: () => permHas("chat.approve")
     });
     t.el.appendChild(root);
 
@@ -4098,8 +4083,8 @@ window.OC_MP_EXTERNAL_CSS = true;
       const rx = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
       const ry = Math.max(0, Math.min(1, (clientY - r.top) / r.height));
       return {
-        x: Math.round(st.meta.x + rx * st.meta.width),
-        y: Math.round(st.meta.y + ry * st.meta.height),
+        x: st.meta.x + Math.min(st.meta.width - 1, Math.floor(rx * st.meta.width)),
+        y: st.meta.y + Math.min(st.meta.height - 1, Math.floor(ry * st.meta.height)),
         px: rx * r.width,
         py: ry * r.height
       };
@@ -4126,34 +4111,6 @@ window.OC_MP_EXTERNAL_CSS = true;
         const ok = await sendInput({ action: "type", text, press_enter: pressEnter });
         if (ok) typeInput.value = "";
       } finally { typeSend.disabled = typeEnter.disabled = false; }
-    }
-    async function submitAi() {
-      const prompt = aiInput.value.trim();
-      if (!prompt) { aiInput.focus(); return; }
-      if (!permHas("desktop.control")) { toast("没有「控制电脑」权限。", true); return; }
-      aiSendBtn.disabled = true;
-      try {
-        const res = await api("desktop/ai", {
-          method: "POST",
-          body: {
-            prompt,
-            key: st.aiNewChat ? "" : (S.chatKey || ""),
-            sessionResource: st.aiNewChat ? "" : (S.chatResource || ""),
-            newChat: st.aiNewChat || !S.chatKey,
-            model: chosenModel(),
-            foreground: (st.meta && st.meta.foreground) || "",
-            monitor: st.monitor
-          }
-        });
-        aiInput.value = "";
-        status("已发送给 AI 操控电脑");
-        if (permHas("chat.view")) {
-          if (!isPhone()) { toggleChat(true); showAux("chat"); }
-          loadChats();
-          if (res && res.key) openChat(res.key);
-        }
-      } catch (e) { fail(e); }
-      finally { aiSendBtn.disabled = false; }
     }
 
     // 鼠标 / 触控直接操控
@@ -4194,14 +4151,7 @@ window.OC_MP_EXTERNAL_CSS = true;
       }
     });
     img.addEventListener("pointercancel", () => { dragStart = null; });
-    img.addEventListener("dblclick", (e) => {
-      if (!permHas("desktop.control") || !st.directOn || st.tapMode === "dbl") return;
-      const pt = mapCoords(e.clientX, e.clientY);
-      if (!pt) return;
-      e.preventDefault();
-      ripple(pt.px, pt.py, false);
-      sendInput({ action: "click", x: pt.x, y: pt.y, button: "left", clicks: 2 });
-    });
+    img.addEventListener("dblclick", e => e.preventDefault());
     img.addEventListener("contextmenu", (e) => {
       if (!permHas("desktop.control") || !st.directOn) return;
       const pt = mapCoords(e.clientX, e.clientY);

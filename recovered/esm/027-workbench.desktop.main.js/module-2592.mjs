@@ -3,6 +3,7 @@
 // Original module marker: src/vs/workbench/contrib/chat/browser/actions/allDeSharedChatActions.ts
 import { MarkdownString } from "./module-0462.mjs";
 import { CommandsRegistry, ICommandService } from "./module-0087.mjs";
+import { WorkbenchPhase, registerWorkbenchContribution2 } from "./module-0870.mjs";
 import { IChatSpeechToTextService } from "./module-1348.mjs";
 import { getDictationContextMenuActions } from "./module-2081.mjs";
 import { IContextMenuService } from "./module-0488.mjs";
@@ -523,6 +524,141 @@ async function ocFbCtxEntries(insta, terminalService, items, widget) {
   return { entries: out, failed };
 }
 // fb-redo-20261126：后台发送的会话由这里持有引用（不在聊天视图里打开），超过 30 个时释放最早的空闲会话
+// The viewer has its own temporary references. Never select a widget, borrow
+// the float ball singleton, or accept a session URI supplied by a browser.
+const ocViewerChats = new Map();
+const ocViewerModels = new WeakSet();
+async function ocViewerRelease(id, chatService) {
+  const entry = ocViewerChats.get(id);
+  if (!entry) return;
+  ocViewerChats.delete(id);
+  clearTimeout(entry.timeout);
+  try { await chatService.cancelCurrentRequestForSession(entry.model.sessionResource, "desktopViewer"); }
+  finally { entry.ref.dispose(); }
+}
+function ocViewerSnapshot(model) {
+  const approvals = ocWrPendingConfirmations(model).slice(0, 10).map(p => {
+    const { sessionResource, requestText, ...approval } = ocWrDescribeConfirmation(p, "");
+    return approval;
+  });
+  const busy = !!model.requestInProgress.get() || !!model.hasActiveRequest?.get?.() || approvals.length > 0;
+  const turns = model.getRequests().map(request => {
+    const answer = request.response;
+    const text = [];
+    let progress = "";
+    for (const part of answer?.response?.value || []) {
+      if (part.kind === "markdownContent") text.push(ocWrConfirmText(part.content));
+      if (part.kind === "toolInvocation") progress = ocWrConfirmText(part.pastTenseMessage || part.invocationMessage) || part.toolId;
+      if (part.kind === "progressMessage") progress = ocWrConfirmText(part.content);
+      if (part.kind === "warning") text.push("\n" + ocWrConfirmText(part.content));
+    }
+    return { user: ocWrConfirmText(request.message?.text ?? request.message), reply: text.join(""),
+      progress: ocWrConfirmClip(String(progress || ""), 240), cancelled: !!answer?.isCanceled,
+      error: ocWrConfirmText(answer?.result?.errorDetails?.message) };
+  });
+  return { busy, turns, approvals };
+}
+CommandsRegistry.registerCommand("allde.chat.desktopTemporary", async (accessor, input) => {
+  const chats = accessor.get(IChatService);
+  const commands = accessor.get(ICommandService);
+  const lms = accessor.get(ILanguageModelsService);
+  const widgetService = accessor.get(IChatWidgetService);
+  const { action, handle } = input || {};
+  if (action === "release") { await ocViewerRelease(handle, chats); return { ok: true }; }
+  if (action === "open") {
+    if (ocViewerChats.size >= 24) throw new Error("临时对话过多，请先关闭不用的窗口。");
+    const ref = chats.startNewLocalSession("panel", { temporary: true, canUseTools: true, disableBackgroundKeepAlive: true, debugOwner: "AllDe#desktopViewer" });
+    const id = generateUuid();
+    const entry = { ref, model: ref.object, sending: false, touch() {
+      clearTimeout(this.timeout);
+      this.timeout = setTimeout(() => { void ocViewerRelease(id, chats).catch(() => {}); }, 30 * 60 * 1000);
+    } };
+    ocViewerModels.add(entry.model);
+    ocViewerChats.set(id, entry);
+    entry.touch();
+    return { handle: id };
+  }
+  const entry = ocViewerChats.get(handle);
+  if (!entry || chats.getSession(entry.model.sessionResource) !== entry.model) throw new Error("临时对话已结束，请新建对话。");
+  entry.touch();
+  const model = entry.model;
+  const resource = model.sessionResource;
+  if (action === "read") return ocViewerSnapshot(model);
+  if (action === "stop") {
+    await chats.cancelCurrentRequestForSession(resource, "desktopViewer");
+    return { ok: true };
+  }
+  if (action === "answer") {
+    const pending = ocWrPendingConfirmations(model).some(p => ocWrDescribeConfirmation(p, "").id === input.id);
+    if (!pending || !await commands.executeCommand("allde.chat.resolveConfirmation", {
+      sessionResource: resource.toString(), id: input.id, allow: input.allow === true,
+      option: typeof input.option === "string" ? input.option : undefined, answers: input.answers
+    })) throw new Error("这项确认已失效，请刷新对话。");
+    return { ok: true };
+  }
+  if (action !== "send" && action !== "models") throw new Error("未知临时对话操作。");
+  if (action === "models") {
+    try { await lms.selectLanguageModels({ vendor: "allde" }); } catch {}
+    const models = [];
+    for (const id of lms.getLanguageModelIds()) {
+      const m = lms.lookupLanguageModel(id);
+      if (m?.vendor === "allde" && m.isUserSelectable !== false && !lms.isModelHidden?.(id)) models.push({ id, name: String(m.name || m.id) });
+    }
+    return { models };
+  }
+  const text = String(input.text || "").trim();
+  if (!text || text.length > 12000) throw new Error("请输入 1 至 12000 字的消息。");
+  if (entry.sending || model.requestInProgress.get() || model.hasActiveRequest?.get?.() || ocWrPendingConfirmations(model).length) throw new Error("请等待当前回复结束。");
+  const target = ocRemoteChatTarget(chats, widgetService, lms, resource);
+  if (!target || target.model !== model) throw new Error("临时对话不可用。");
+  const opts = { attachedContext: [], modeInfo: { isBuiltin: true, telemetryModeId: "agent", kind: "agent" } };
+  const id = input.modelId;
+  if (id) {
+    const meta = lms.lookupLanguageModel(id);
+    if (meta?.vendor !== "allde" || meta.isUserSelectable === false || lms.isModelHidden?.(id)) throw new Error("选定的模型已不可用。");
+    opts.userSelectedModelId = id;
+    opts.userSelectedModelConfiguration = target.read(id);
+  }
+  entry.sending = true;
+  try {
+    const result = await chats.sendRequest(resource, text, opts);
+    if (result?.kind === "rejected") throw new Error(String(result.reason || "发送被拒绝。"));
+    if (!ocViewerChats.has(handle)) await chats.cancelCurrentRequestForSession(resource, "desktopViewer");
+    return { ok: true };
+  } finally { entry.sending = false; }
+});
+
+// The full Web viewer runs in the same renderer as the workbench. Expose only
+// the viewer operation, never a generic command executor, to the overlay.
+if (mainWindow.__ocShim) {
+  class ViewerChatContribution {
+    constructor(commands) {
+      const shim = mainWindow.__ocShim;
+      const call = args => commands.executeCommand("allde.chat.desktopTemporary", args);
+      const owned = new Set();
+      this.invoke = async args => {
+        if (args.action !== "open" && !owned.has(args.handle)) throw new Error("请新建临时对话。");
+        if (args.action === "release") { owned.delete(args.handle); return call(args); }
+        const res = await mainWindow.fetch("/__shim/desktop/me", { cache: "no-store", credentials: "same-origin" });
+        const perms = res.ok && await res.json();
+        if (!perms.canView || !perms.canControl) throw new Error("未获得电脑查看和控制权限。");
+        if (args.action !== "open" && !owned.has(args.handle)) throw new Error("临时对话已结束。");
+        const result = await call(args);
+        if (args.action === "open") owned.add(result.handle);
+        return result;
+      };
+      shim.viewerChat = this.invoke;
+      this.dispose = () => {
+        if (shim.viewerChat === this.invoke) delete shim.viewerChat;
+        for (const handle of owned) void call({ action: "release", handle }).catch(() => {});
+        owned.clear();
+      };
+    }
+  }
+  ICommandService(ViewerChatContribution, undefined, 0);
+  registerWorkbenchContribution2("allde.web.viewerChat", ViewerChatContribution, WorkbenchPhase.AfterRestored);
+}
+
 // 每个工作台只保留一个悬浮球引用，不能放入网页会话的 LRU。
 let ocFbTemporaryRef;
 async function ocFbReleaseTemporary(chatService, resource) {
@@ -857,7 +993,7 @@ CommandsRegistry.registerCommand("allde.chat.pendingConfirmations", (accessor) =
   const chatService = accessor.get(IChatService);
   const items = [];
   for (const model of chatService.chatModels?.get?.() ?? []) {
-    if (!model?.sessionResource) continue;
+    if (!model?.sessionResource || ocViewerModels.has(model)) continue;
     const resource = model.sessionResource.toString();
     for (const entry of ocWrPendingConfirmations(model)) items.push(ocWrDescribeConfirmation(entry, resource));
   }
