@@ -48,7 +48,9 @@ function init(folder, port, origin) {
   fs.writeFileSync(configFile, JSON.stringify(c, null, 2) + '\n', opts);
   console.log('常驻目录：' + home + '\n访问口令文件：' + secretFile + '（仅在服务器上私下查看）\n尚未启动。请在服务器桌面打开并确认工作区信任、模型与权限。');
 }
-function run(c) {
+function run(c, supervise = false) {
+  const [major,minor] = process.versions.node.split('.').map(Number);
+  if (major < 22 || (major === 22 && minor < 14)) throw Error('常驻实例锁要求 Node.js 22.14 或更新版本');
   if (process.platform !== 'linux' && !win) throw Error('请使用 Windows 或已组装的 Linux 常驻工作台');
   if (!win && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) throw Error('需要持续存在的桌面或虚拟显示器，请查看 RESIDENT.md');
   const exe = path.join(root, win ? 'AllDe.exe' : 'allde');
@@ -69,17 +71,40 @@ function run(c) {
   const args = ['--new-window', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
     '--disable-backgrounding-occluded-windows', '--user-data-dir', path.join(data,'user-data'),
     '--extensions-dir', path.join(data,'extensions'), c.folder];
-  const app = spawn(exe, args, { cwd: root, env, stdio: 'inherit', shell: false });
-  let stopping = false;
+  // The kernel releases the ownership handle even after a supervisor crash.
+  // Never launch two desktops against the same portable profile.
+  const name = 'allde-resident-' + require('node:crypto').createHash('sha256').update(home).digest('hex').slice(0,32);
+  const guard = require('node:net').createServer(socket => socket.destroy());
+  let stopping = false, child, timer, failures = 0;
+  function finish(code) {
+    stopping = true;
+    clearTimeout(timer);
+    if (guard.listening) guard.close();
+    process.exitCode = code;
+  }
+  function launch() {
+    if (stopping) return;
+    const since = Date.now();
+    const app = child = spawn(exe, args, { cwd: root, env, stdio: 'inherit', shell: false });
+    app.once('error', e => console.error('启动失败：' + e.message));
+    app.once('close', (code, sig) => {
+      child = undefined;
+      if (stopping || code === 0) return finish(0);
+      if (Date.now()-since >= 300000) failures = 0;
+      console.error('常驻工作台异常退出：' + (sig || code));
+      if (!supervise || ++failures > 4) return finish(1);
+      const delay = 5000 * 2 ** (failures - 1);
+      console.error('将在 ' + delay/1000 + ' 秒后重新打开原工作区，不重新发送任务。');
+      timer = setTimeout(launch, delay);
+    });
+  }
   for (const sig of ['SIGTERM','SIGINT']) process.once(sig, () => {
     stopping = true;
-    if (app.exitCode === null && app.pid) app.kill('SIGTERM');
+    if (child?.pid && child.exitCode === null) child.kill('SIGTERM');
+    else finish(0);
   });
-  app.once('error', e => { console.error('启动失败：' + e.message); process.exitCode = 1; });
-  app.once('exit', (code, sig) => {
-    if (!stopping) console.error('常驻工作台已退出：' + (sig || code));
-    process.exitCode = stopping ? 0 : (code ?? 1);
-  });
+  guard.once('error', e => { console.error('无法独占常驻配置，请检查已有工作台：' + e.code); finish(1); });
+  guard.listen(win ? '\\\\.\\pipe\\' + name : '\0' + name, launch);
 }
 function status(c) {
   const req = require('node:http').get({ host:'127.0.0.1', port:c.port, path:'/ready', timeout:4000 }, res => {
@@ -95,9 +120,9 @@ function status(c) {
 }
 try {
   const [, , action, ...args] = process.argv;
-  if (!['init', 'run', 'status'].includes(action)) throw Error('用法：node host.cjs init <目录> [端口] [HTTPS 来源] | run | status');
+  if (!['init', 'run', 'watch', 'status'].includes(action)) throw Error('用法：node host.cjs init <目录> [端口] [HTTPS 来源] | run | watch | status');
   privateHome();
   if (action === 'init') init(...args);
-  else if (action === 'run') run(readConfig());
+  else if (action === 'run' || action === 'watch') run(readConfig(), action === 'watch');
   else status(readConfig());
 } catch (e) { console.error(e.message); process.exitCode = 1; }

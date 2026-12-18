@@ -483,6 +483,11 @@ function activate(context) {
 	// ---- 3. All-in-One Control Panel ----
 	const panel = createPanelController(vscode, {
 		continuity: async ({ action, profileId }) => {
+			if (['residentDeploy', 'residentEnable', 'residentStatus', 'residentKit'].includes(action)) {
+				const id = activeProfileId();
+				if (profileId && profileId !== id) throw Error('服务器配置已切换，请刷新后重试');
+				return require('./lib/resident-deploy.js').manage(vscode, store, id, action);
+			}
 			if (action === 'residentHelp') {
 				const guide = path.resolve(vscode.env.appRoot, '../../cloud-server/resident/RESIDENT.md');
 				await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(vscode.Uri.file(guide)));

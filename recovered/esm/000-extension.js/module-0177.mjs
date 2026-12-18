@@ -1,4 +1,5 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
+import { startResidentReceipt } from './resident-recovery.mjs';
 // Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: extensions/allde/src/native-chat.ts
 import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
@@ -3572,6 +3573,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       if (!turn.requestId || !turn.checkpointId || !turn.createdAt) return false;
       const cp = await checkpointStore.load(turn.checkpointId, turn.modelId, turn.workspaceRoot);
       return !!cp && cp.checkpoint.nextStep === turn.nextStep && cp.checkpoint.createdAt === turn.createdAt &&
+        (!turn.residentNonce || cp.checkpoint.residentNonce === turn.residentNonce) &&
         (cp.checkpoint.pendingQuestions?.length ?? 0) === (turn.pendingQuestionCount ?? 0);
     },
     async prepareForUpdate() {
@@ -3805,6 +3807,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     // checkpoint-fallback-20261218: 自动更新恢复（ticket）仍严格校验，失效就停下，绝不自动重放原请求；
     // 用户手动发「继续」而检查点已失效（已删除 / 过期 / 模型或目录不符）时不再拦截，按普通消息带完整历史处理，不重放、不从头执行旧任务。
     if (ticket && (!loadedCheckpoint || ticket.createdAt !== loadedCheckpoint.checkpoint.createdAt || ticket.nextStep !== loadedCheckpoint.checkpoint.nextStep ||
+      (ticket.residentProof && (!ticket.validated || !ticket.residentNonce || loadedCheckpoint.checkpoint.residentNonce !== ticket.residentNonce)) ||
       (ticket.pendingQuestionCount ?? 0) !== (loadedCheckpoint.checkpoint.pendingQuestions?.length ?? 0))) {
       return { errorDetails: { message: '检查点缺失、过期或与当前环境不符，未从头执行。请核对文件和命令结果后再决定是否重新开始。' } };
     }
@@ -4027,6 +4030,9 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     let checkpointPersisted = Boolean(resumedCheckpoint);
     let checkpointWrite = Promise.resolve();
     let checkpointVersion = 0, lastSaved, updateYield = false, boundaryStep = 0;
+    const recovery = !backgroundRun && !branchPlan && !request.command && !pastedImages.length && !ticket && ocThisSessionRes && request.id &&
+      startResidentReceipt(vscode19, token, { requestId:request.id, sessionResource:ocThisSessionRes, checkpointId,
+        vendor:selectedVendor || '', modelId:effectiveModel, providerModelId:selectedProviderModelId || '', workspaceRoot:workspaceRoot3 },output2);
     const persistCheckpoint = (checkpoint) => {
       if (pastedImages.length > 0) return;
       const version = ++checkpointVersion;
@@ -4036,6 +4042,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         if (version === checkpointVersion) {
           lastSaved = { nextStep: checkpoint.nextStep, createdAt: checkpoint.createdAt, pendingQuestionCount: checkpoint.pendingQuestions?.length ?? 0 };
           checkpointPersisted = true;
+          if (recovery && checkpoint.residentNonce && !draining) recovery.saved(checkpoint.residentNonce,lastSaved);
         }
       }).catch((error2) => {
         output2.appendLine(`[checkpoint] failed to persist ${checkpointId}: ${error2 instanceof Error ? error2.message : String(error2)}`);
@@ -4685,6 +4692,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         modeInstructions: (textMerge ? "Multi-model merge: you are merging and verifying independent branch plans for one user question. Use read-only tools only to verify disputed facts. Never modify files or run terminal commands." : `${chatTaskPolicyEnabled ? (ocDutyTurn ? DUTY_TASK_PLANNING_NOTE : TASK_PLANNING_PRIORITY) + "\n\n" : ""}${selectedModeInstructions(request?.modeInstructions2?.content)}${folderInstructions ? `
 
 ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNote}` : ""}${ocPermissionNote.trim() ? `\n\n<permission_mode>\n${ocPermissionNote.trim()}\n</permission_mode>` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n" + (!textMerge && typeof nativeAutomationContext.text === "string" && nativeAutomationContext.text.trim() ? nativeAutomationContext.instructions.replace(nativeAutomationContext.text, "\uFF08\u89C4\u5219\u6B63\u6587\u5728\u7CFB\u7EDF\u63D0\u793A\u8BCD\u7684 <rules> \u6BB5\uFF09") : nativeAutomationContext.instructions) : ""),
+        ...(recovery && !ocRoundHistory ? {residentEpoch:recovery.epoch} : {}),
         checkpoint: ocRoundHistory ? void 0 : resumedCheckpoint?.checkpoint,
         // persona-step01: 规则中心生效的人设放进系统提示词（合并模式不带）
         persona: !textMerge && typeof nativeAutomationContext?.persona === "string" ? nativeAutomationContext.persona : "",
@@ -4696,7 +4704,7 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
           output2.appendLine(`[native-chat] checkpoint loaded by agent host step=${item.step}`);
           if (ticket) {
             ticket.accepted = true;
-            stream.progress(`更新后已载入检查点，从第 ${item.step} 步继续。`);
+            stream.progress(`${ticket.residentProof ? '常驻工作台重启' : '更新'}后已载入检查点，从第 ${item.step} 步继续。`);
           }
           return;
         }
@@ -5175,6 +5183,7 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
         }
       };
     } finally {
+      if (recovery) recovery.close();
       if (ocActiveTurnKey) ocActiveTurns.delete(ocActiveTurnKey);
       try { ocCostFinish(ocLive.key); } catch {} // hark-turn-cost-20261214
       try { ocDutyCancelSub?.dispose?.(); } catch {}
@@ -5303,6 +5312,7 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
     const key = JSON.stringify([sr, request?.id]);
     const ticket = globalThis.__ocPendingUpdateCheckpoints.get(key);
     if (ticket) {
+      if (ticket.residentProof && !ticket.validated) return { errorDetails: { message: '常驻恢复尚未通过原会话校验，未执行请求。' } };
       if (ticket.claimed || ticket.expires <= Date.now() || !vscode19.workspace.isTrusted || request.command || /^\s*\//.test(request.prompt || '') || request.model?.vendor === ANTIGRAVITY_VENDOR) {
         return { errorDetails: { message: '恢复凭据已使用、已过期或会话发生变化，已停止自动执行。' } };
       }

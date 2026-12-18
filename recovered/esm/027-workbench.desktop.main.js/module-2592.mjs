@@ -1040,6 +1040,7 @@ CommandsRegistry.registerCommand("allde.chat.activeSessions", (accessor, options
 
 // 源码更新重启后，在原 sessionResource 上直接续跑被打断的对话（不新建副本、保持原对话上下文）
 CommandsRegistry.registerCommand("allde.chat.resumeAfterUpdate", async (accessor, args) => {
+  const residentCommands = accessor.get(ICommandService);
   const a = args && typeof args === "object" ? args : {};
   const rawRes = typeof a.sessionResource === "string" ? a.sessionResource.trim() : "";
   const text = String(a.text || "").trim();
@@ -1074,7 +1075,7 @@ CommandsRegistry.registerCommand("allde.chat.resumeAfterUpdate", async (accessor
   if (seamless && busy()) return { ok: false, reason: 'session_busy', terminal: true };
   const target = ocRemoteChatTarget(chatService, widgetService, lms, existing.sessionResource);
   const lastReq = existing.getRequests?.()?.at?.(-1);
-  if (seamless && (!a.requestId || !a.checkpointId || lastReq?.id !== a.requestId || lastReq?.response?.result?.metadata?.alldeUpdateCheckpoint !== a.checkpointId)) {
+  if (seamless && (!a.requestId || !a.checkpointId || lastReq?.id !== a.requestId || (!a.residentProof && lastReq?.response?.result?.metadata?.alldeUpdateCheckpoint !== a.checkpointId))) {
     return { ok: false, reason: 'request_or_checkpoint_changed', terminal: true };
   }
   const opts = {};
@@ -1105,6 +1106,13 @@ CommandsRegistry.registerCommand("allde.chat.resumeAfterUpdate", async (accessor
   }
   Object.assign(opts, target?.widgetFor?.()?.getModeRequestOptions?.() || {});
   if (seamless && (!lastReq || typeof chatService.resendRequest !== 'function')) return { ok: false, reason: 'resume_unavailable', terminal: true };
+  if (seamless && a.residentProof) {
+    const stillLast = () => !busy() && existing.getRequests?.()?.at?.(-1) === lastReq && existing.sessionResource.toString() === rawRes &&
+      !lastReq.response?.result?.metadata?.alldeUpdateCheckpoint && !lastReq.response?.result?.metadata?.allde && !lastReq.response?.result?.errorDetails;
+    if (!stillLast() || !await residentCommands.executeCommand('allde.resident.confirmCheckpoint', {
+      sessionResource:rawRes,requestId:lastReq.id,checkpointId:a.checkpointId,residentProof:a.residentProof
+    }) || !stillLast()) return {ok:false,reason:'resident_checkpoint_denied',terminal:true};
+  }
   if (seamless) {
     // 无缝续接：复用原用户消息与原回复气泡（preserveResponseContent=true 保留重启前已输出内容，不插入新用户消息）
     opts.preserveResponseContent = true;

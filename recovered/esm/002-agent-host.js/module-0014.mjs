@@ -1,6 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/extensions/allde/runtime/agent-host.js
 // Original module marker: src/agent-host.ts
+import { openResidentGate } from './resident-gate.mjs';
 import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { FILE_TOOL_NAMES } from "./module-0015.mjs";
 import { IDE_TOOL_DEFINITIONS, IDE_TOOL_NAMES } from "./module-0027.mjs";
@@ -611,6 +612,7 @@ async function dispatch(method, params) {
     case "agent/run": {
       const parsed = parseAgentRunInput(params);
       const { runId, ...input2 } = parsed;
+      const residentGate = runId ? openResidentGate(asRecord(params).residentEpoch) : undefined;
       const abortController = new AbortController();
       if (runId) activeRuns.set(runId, abortController);
       try {
@@ -620,6 +622,7 @@ async function dispatch(method, params) {
         const reservedExternalToolNames = new Set(IDE_TOOL_DEFINITIONS.map((tool) => tool.name));
         return await runOpenAICompatibleAgent({
           ...input2,
+          residentGate,
           parkedQuestions,
           signal: abortController.signal,
           bindSubagentInbox: deliver => { abortController.deliver = deliver; },
@@ -690,6 +693,7 @@ async function dispatch(method, params) {
         if (runId) {
           activeRuns.delete(runId);
           yieldRuns.delete(runId);
+          residentGate?.finish();
         }
       }
     }

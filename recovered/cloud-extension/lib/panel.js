@@ -262,6 +262,8 @@ function buildPanelHtml(nonce) {
   <div id="pane-continuity" class="pane">
     <div class="section">
       <div class="section-head"><span class="section-title">${ICONS.server}常驻工作台</span><button class="ghost" data-cloud-action="residentHelp">部署说明</button></div>
+      <div class="setting-line"><div><strong>安装与更新</strong><p>使用已保存的 Linux SSH 节点。首次部署后在服务器确认项目信任和模型，再启用常驻。更新不会停止工作中的实例。</p></div><div style="display:flex;flex-wrap:wrap;gap:6px"><button data-cloud-action="residentDeploy">SSH 部署 / 更新</button><button class="ghost" data-cloud-action="residentEnable">启用常驻</button><button class="ghost" data-cloud-action="residentStatus">检查状态</button></div></div>
+      <div class="setting-line"><div><strong>离线部署包</strong><p>可导出 Windows 完整桌面或 Linux 组装包。不包含本机账号、项目和聊天记录。</p></div><button class="ghost" data-cloud-action="residentKit">导出部署包</button></div>
       <div class="setting-line"><div><strong>连接服务器上的 AllDe</strong><p>电脑和手机打开同一个项目，使用服务器的原生对话、工具和子智能体。关闭浏览器不退出服务器工作台。</p></div><button data-cloud-action="residentOpen">打开工作台</button></div>
       <p class="continuity-hint">请从这个入口发起任务。不会接续本机进行中的回合，也不会把 SSH 文件服务当成完整工作台。</p>
     </div>

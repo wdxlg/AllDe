@@ -1012,7 +1012,7 @@ function ocSubagentSessionId() {
 var ocSubagentRoots = /* @__PURE__ */ new WeakMap();
 var OC_SUBAGENT_NAME_RE = /^[a-z][a-z0-9-]{0,31}$/;
 var OC_SUBAGENT_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
-var OC_SUBAGENT_RUN_KEYS = ["prompt", "history", "images", "checkpoint", "contextCheckpoint", "compactOnly", "onCheckpoint", "onTrace", "shouldYield", "subagentNode", "signal", "runId", "subagentToolPolicy"];
+var OC_SUBAGENT_RUN_KEYS = ["prompt", "history", "images", "checkpoint", "contextCheckpoint", "compactOnly", "onCheckpoint", "onTrace", "shouldYield", "subagentNode", "signal", "runId", "subagentToolPolicy", "residentGate", "residentEpoch"];
 function ocNewSubagentNode(tree, parent, name, description, depth) {
   const node = { tree, parent, name, shortName: name.split("/").pop(), description, depth, children: [], status: "inactive", inbox: [], waiters: /* @__PURE__ */ new Set(), counter: 0, history: [], turns: 0, stopReason: void 0, tokens: 0, durationMs: 0 };
   tree.nodes.set(name, node);
@@ -2306,7 +2306,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         }
       }
       const checkpoint = ocCheckpoint(step);
-      input2.onCheckpoint?.(checkpoint);
+      input2.onCheckpoint?.(input2.residentGate?.atBoundary(checkpoint) ?? checkpoint);
       // Count protocol fallbacks and transport retries too, but never ordinary first requests.
       let ocSent = false;
       const ocStepFetch = (...args) => {
@@ -2936,6 +2936,9 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         if (!unavailableReason && toolName === TOOL_SEARCH_TOOL_NAME) return immediate(searchDeferredTools(args));
         return executeToolCall(prepared);
       }, readReference);
+      // Revoke the on-disk capability before *any* member of this parallel
+      // batch can execute. A trace or an async IPC notification is too late.
+      input2.residentGate?.beforeBatch(preparedCalls);
       /* loop-hardening-20261204:usebatches */ const completedCalls = await ocRunToolBatches(
         preparedCalls,
         MAX_PARALLEL_TOOL_CALLS,

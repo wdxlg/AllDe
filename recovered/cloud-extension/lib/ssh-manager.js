@@ -100,7 +100,7 @@ function buildSshArgs(cfg, extra = []) {
 	if (!host) throw new Error('请填写云服务器 IP 或域名');
 	const args = [
 		'-p', String(port),
-		'-o', 'StrictHostKeyChecking=accept-new',
+		'-o', cfg.requireKnownHost === true ? 'StrictHostKeyChecking=yes' : 'StrictHostKeyChecking=accept-new',
 		'-o', 'ServerAliveInterval=15',
 		'-o', 'ServerAliveCountMax=3',
 		'-o', 'ConnectTimeout=15'
@@ -624,6 +624,7 @@ function createLocalTestServerManager({ appRoot, stateDir, log = () => {} }) {
 }
 
 module.exports = {
+	runSshCommand,
 	findLocalSshKeys,
 	findSshBinary,
 	findTarBinary,

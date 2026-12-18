@@ -1,4 +1,5 @@
 import * as http from 'node:http';
+import { attachResidentRecovery } from './resident-recovery.mjs';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -52,6 +53,7 @@ export function registerResidentListener(v, out, dispatch) {
   try { cfg = readHost(home); } catch (e) { log(e.message); return; }
   let disposed = false, bound = false, commandsReady = false, timer, starting = false;
   const available = () => !disposed && bound && commandsReady && sameWorkspace(v, cfg);
+  let recovery;
   const sockets = new Set();
   const server = http.createServer((req, res) => {
     const end = (code, body = '') => { res.writeHead(code, { 'Cache-Control': 'no-store', 'Content-Type': 'text/plain; charset=utf-8' }); res.end(body); };
@@ -79,6 +81,7 @@ export function registerResidentListener(v, out, dispatch) {
   function dispose() {
     if (disposed) return;
     disposed = true;
+    recovery?.dispose();
     clearTimeout(timer);
     if (server.listening) server.close();
     for (const s of sockets) s.destroy();
@@ -100,6 +103,10 @@ export function registerResidentListener(v, out, dispatch) {
     server.listen(cfg.port, '127.0.0.1', () => {
       if (disposed) return server.close();
       bound = true;
+      if (cfg.autoResume !== false) {
+        try { recovery = attachResidentRecovery(v,home,cfg.folder,available,out); }
+        catch (e) { log('未启用检查点恢复：' + e.message); }
+      }
       log('原生会话入口已启用，端口 ' + cfg.port + '，浏览器退出不会关闭工作台。');
     });
   }
