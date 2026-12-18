@@ -1532,6 +1532,12 @@ var InputModel = class {
   }
 };
 
+// Skip blank lines (including CRLF) and invisible prefixes without splitting a long prompt.
+export function firstChatTitleLine(text) {
+  if (typeof text !== "string") return "";
+  return text.match(/[^\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}][^\r\n\u2028\u2029]*/u)?.[0].trimEnd() ?? "";
+}
+
 var ChatModel = class extends Disposable {
   constructor(dataRef, initialModelProps, logService, chatAgentService, chatEditingService, chatService) {
     super();
@@ -1578,7 +1584,7 @@ var ChatModel = class extends Disposable {
     this._ocLastAppliedExternalFp = "";
     this._timestamp = isValidFullData && (initialData.creationDate || initialData.requests?.[0]?.timestamp) || Date.now();
     this._requests = initialData ? this._deserialize(initialData) : [];
-    this._customTitle = isValidFullData ? initialData.customTitle : void 0;
+    this._customTitle = isValidFullData && firstChatTitleLine(initialData.customTitle) ? initialData.customTitle : void 0;
     this.ocModelLabel = initialData?.ocModelLabel;
     const serializedInputState = initialModelProps.inputState || (isValidFullData && initialData.inputState ? initialData.inputState : void 0);
     this.inputModel = new InputModel(serializedInputState && reviveSerializableInputState(serializedInputState), this.logService, this._sessionId);
@@ -1640,9 +1646,12 @@ var ChatModel = class extends Disposable {
     }
   }
   static getDefaultTitle(requests) {
-    const firstRequestMessage = requests.at(0)?.message ?? "";
-    const message = typeof firstRequestMessage === "string" ? firstRequestMessage : firstRequestMessage.text;
-    return message.split("\n")[0].substring(0, 200);
+    for (const request of requests ?? []) {
+      const message = request?.message;
+      const line = firstChatTitleLine(typeof message === "string" ? message : message?.text);
+      if (line) return line.slice(0, 200);
+    }
+    return "";
   }
   get repoData() {
     return this._repoData;
@@ -1903,9 +1912,8 @@ var ChatModel = class extends Disposable {
       this._ocLocallyTouched = false;
       this._ocRemoteStreaming = Boolean(isRemoteStreaming);
       this.ocModelLabel = normalized.ocModelLabel;
-      if (typeof normalized.customTitle === "string" && normalized.customTitle && normalized.customTitle !== this._customTitle) {
-        this._customTitle = normalized.customTitle;
-        this._onDidChange.fire({ kind: "setCustomTitle", title: normalized.customTitle });
+      if (normalized.customTitle && normalized.customTitle !== this._customTitle) {
+        this.setCustomTitle(normalized.customTitle);
       }
       const incomingRequests = this._deserialize(normalized);
       let commonLen = 0;
@@ -2197,6 +2205,7 @@ var ChatModel = class extends Disposable {
     return request2;
   }
   setCustomTitle(title) {
+    if (title != null && !firstChatTitleLine(title)) return;
     this._customTitle = title;
     this._onDidChange.fire({ kind: "setCustomTitle", title });
   }

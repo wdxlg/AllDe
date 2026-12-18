@@ -289,7 +289,8 @@ var AgentSessionRenderer = class extends Disposable {
     chip.textContent = modelLabel || "未记录模型";
     chip.title = modelLabel ? "此对话的模型：" + modelLabel : "此对话没有记录模型";
     const markdownTitle = new MarkdownString(session.element.label);
-    template2.title.setLabel(renderAsPlaintext(markdownTitle), void 0, { matches: createMatches(session.filterData) });
+    const title = renderAsPlaintext(markdownTitle) || session.element.label || localize(12998, null);
+    template2.title.setLabel(title, void 0, { matches: createMatches(session.filterData) });
     ChatContextKeys.isArchivedAgentSession.bindTo(template2.contextKeyService).set(session.element.isArchived());
     ChatContextKeys.isPinnedAgentSession.bindTo(template2.contextKeyService).set(session.element.isPinned());
     ChatContextKeys.isReadAgentSession.bindTo(template2.contextKeyService).set(session.element.isRead());

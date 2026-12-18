@@ -14,7 +14,7 @@ import { LocalChatSessionUri, getChatSessionStorageResource } from "./module-096
 import { stringifyEntryWithFallback } from "./module-2499.mjs";
 import { VSBuffer } from "./module-0038.mjs";
 import { revive } from "./module-0265.mjs";
-import { ChatModel, normalizeSerializableChatData } from "./module-1193.mjs";
+import { ChatModel, firstChatTitleLine, normalizeSerializableChatData } from "./module-1193.mjs";
 import { ChatSessionOperationLog } from "./module-2500.mjs";
 import { toErrorMessage } from "./module-0094.mjs";
 import { MarkdownString } from "./module-0462.mjs";
@@ -323,10 +323,11 @@ var ChatSessionStore = class extends Disposable {
                 if (olderActivity(inc, cur)) continue;
                 const newer = !cur || inc.lastMessageDate !== cur.lastMessageDate ||
                   (inc.ocLastRequestId && inc.ocLastRequestId !== cur.ocLastRequestId);
-                if (newer || (inc.title && inc.title !== cur.title) || (inc.ocModelLabel && inc.ocModelLabel !== cur.ocModelLabel)) {
+                const title = firstChatTitleLine(inc.title) ? inc.title : cur?.title ?? "";
+                if (newer || title !== cur.title || (inc.ocModelLabel && inc.ocModelLabel !== cur.ocModelLabel)) {
                   // Metadata-only writes must not replace a running/finished state
                   // or replay a cached transcript into an already open editor.
-                  const next = newer ? { ...cur, ...inc } : { ...cur, title: inc.title || cur.title };
+                  const next = newer ? { ...cur, ...inc, title } : { ...cur, title };
                   next.sessionId = id;
                   next.timing ??= { created: next.lastMessageDate, lastRequestEnded: next.lastMessageDate };
                   next.ocModelLabel = inc.ocModelLabel || cur?.ocModelLabel;
@@ -458,14 +459,15 @@ var ChatSessionStore = class extends Disposable {
           if (prevSnap?.sequence && recSeq && (prevSnap.sequence > recSeq ||
               (prevSnap.sequence === recSeq && prevSnap.updatedMs > updatedMs))) continue;
           const snapChanged = !prevSnap || prevSnap.updatedMs !== updatedMs || prevSnap.sequence !== recSeq || prevSnap.isRemoteStreaming !== isRemoteStreaming;
-          if (!snapChanged && cur && !updatedIds.has(sessionId)) continue;
+          if (!snapChanged && firstChatTitleLine(cur?.title) && !updatedIds.has(sessionId)) continue;
+          const resolvedTitle = firstChatTitleLine(rec.title) || storedChatTitle(rec.data, cur?.title);
           if (snapChanged) {
             this._ocLatestHubSnapshots.set(sessionId, {
               data: rec.data,
               updatedMs,
               sequence: recSeq,
               isRemoteStreaming,
-              title: rec.title || rec.data.customTitle || ""
+              title: resolvedTitle
             });
             updatedIds.add(sessionId);
           }
@@ -490,7 +492,6 @@ var ChatSessionStore = class extends Disposable {
             } catch {}
           }
 
-          const resolvedTitle = rec.title || rec.data.customTitle || cur?.title || "New Chat";
           if (!cur || cur.isEmpty || cur.title !== resolvedTitle || activityChanged(cur, activity)) {
             index.entries[sessionId] = {
               ...cur,
@@ -537,7 +538,7 @@ var ChatSessionStore = class extends Disposable {
           const fMtime = ch.mtime || 0;
           const fSize = ch.size ?? -1;
           if (prevF && prevF.mtime === fMtime && prevF.size === fSize) continue;
-          if (!prevF && index.entries[sessionId]) {
+          if (!prevF && firstChatTitleLine(index.entries[sessionId]?.title)) {
             this._ocSessionFileState.set(sessionId, { mtime: fMtime, size: fSize });
             continue;
           }
@@ -559,20 +560,19 @@ var ChatSessionStore = class extends Disposable {
           const cur = index.entries[sessionId];
           const activity = snapshotActivity(normContent, false, cur);
           if (olderActivity(activity, cur)) continue;
+          const resolvedTitle = storedChatTitle(normContent, cur?.title);
           this._ocLatestHubSnapshots.set(sessionId, {
             data: normContent,
             updatedMs: fMtime || Date.now(),
             sequence: 0,
             isRemoteStreaming: false,
-            title: normContent.customTitle || ""
+            title: resolvedTitle
           });
-          if (!cur || activityChanged(cur, activity) || (normContent.customTitle && cur.title !== normContent.customTitle)) {
-            const firstMsg = normContent.requests?.[0]?.message;
-            const fallbackTitle = (typeof firstMsg === "string" ? firstMsg : firstMsg?.text || "")?.trim()?.slice(0, 80) || "Chat";
+          if (!cur || activityChanged(cur, activity) || cur.title !== resolvedTitle) {
             index.entries[sessionId] = {
               ...index.entries[sessionId],
               sessionId,
-              title: normContent.customTitle || index.entries[sessionId]?.title || fallbackTitle,
+              title: resolvedTitle,
               ...activity,
               initialLocation: normContent.initialLocation || "panel",
               hasPendingEdits: false,
@@ -957,10 +957,6 @@ var ChatSessionStore = class extends Disposable {
             if (!ok) continue;
             const meta = await getSessionMetadata(data);
             meta.sessionId = id2;
-            if (!data.customTitle) {
-              const first = String(data.requests[0]?.message?.text ?? "").replace(/\s+/g, " ").trim();
-              if (first) meta.title = first.slice(0, 60);
-            }
             index2.entries[id2] = meta;
             added++;
             if (folder && folder.scheme === "file") {
@@ -1004,23 +1000,25 @@ var ChatSessionStore = class extends Disposable {
       }
       let recovered = 0;
       for (const [id2, files] of byId) {
-        if (index2.entries[id2] || this.ocDeleted?.has(id2)) continue;
+        const existing = index2.entries[id2];
+        if (this.ocDeleted?.has(id2) || existing?.isExternal || firstChatTitleLine(existing?.title)) continue;
         try {
           const read = await this.readSessionFromLocation(files.json || joinPath(this.storageRoot, id2 + ".json"), files.jsonl, id2);
           const data = read?.value;
-          if (!data || ((!Array.isArray(data.requests) || data.requests.length === 0) && !data.customTitle)) continue;
-          const meta = await getSessionMetadata(data);
-          meta.sessionId = id2;
-          if (!data.customTitle && Array.isArray(data.requests) && data.requests.length > 0) {
-            const first = String(data.requests[0]?.message?.text ?? "").replace(/\s+/g, " ").trim();
-            if (first) meta.title = first.slice(0, 60);
+          if (!data || (!data.requests?.length && !firstChatTitleLine(data.customTitle))) continue;
+          if (this.ocDeleted?.has(id2) || index2.entries[id2] !== existing) continue;
+          if (existing) {
+            // Older versions indexed a lone CR. Repair only the title, never stats or activity.
+            if (firstChatTitleLine(existing.title)) continue;
+            existing.title = storedChatTitle(data);
+          } else {
+            index2.entries[id2] = { ...await getSessionMetadata(data), sessionId: id2 };
           }
-          index2.entries[id2] = meta;
           recovered++;
         } catch {}
       }
       if (recovered > 0) {
-        this.logService.info(`ChatSessionStore: recovered ${recovered} unindexed session(s) from disk`);
+        this.logService.info(`ChatSessionStore: recovered ${recovered} session index entries or titles from disk`);
         await this.flushIndex();
         try { await this.storageService.flush(); } catch {}
       }
@@ -1113,6 +1111,7 @@ var ChatSessionStore = class extends Disposable {
     });
   }
   async setSessionTitle(sessionId, title) {
+    if (!firstChatTitleLine(title)) return;
     await this.storeQueue.queue(async () => {
       const index2 = this.internalGetIndex();
       const entry = index2.entries[sessionId];
@@ -1427,6 +1426,12 @@ function getSessionMetadataSync(session) {
   };
 }
 
+function storedChatTitle(session, previousTitle) {
+  if (firstChatTitleLine(session.customTitle)) return session.customTitle;
+  if (firstChatTitleLine(previousTitle)) return previousTitle;
+  return ChatModel.getDefaultTitle(session.requests) || localize(12998, null);
+}
+
 async function getSessionMetadata(session) {
   if (session instanceof ChatModel) {
     const metadata = getSessionMetadataSync(session);
@@ -1435,7 +1440,7 @@ async function getSessionMetadata(session) {
   }
   return {
     sessionId: session.sessionId,
-    title: session.customTitle || localize(12998, null),
+    title: storedChatTitle(session),
     ...snapshotActivity(session, false),
     initialLocation: session.initialLocation,
     hasPendingEdits: false,

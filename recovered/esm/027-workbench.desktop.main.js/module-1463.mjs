@@ -5,6 +5,7 @@ import { AgentSessionProviders, getAgentSessionProvider, getAgentSessionProvider
 import { URI } from "./module-0032.mjs";
 import { IChatSessionsService, isAgentHostTarget, isSessionInProgressStatus, localChatSessionType } from "./module-0960.mjs";
 import { localize } from "./module-0001.mjs";
+import { firstChatTitleLine } from "./module-1193.mjs";
 import { Disposable, DisposableMap } from "./module-0012.mjs";
 import { Registry } from "./module-0090.mjs";
 import { Extensions15, IOutputService } from "./module-1245.mjs";
@@ -508,8 +509,7 @@ var AgentSessionsModel = class extends Disposable {
           providerType: chatSessionType,
           providerLabel,
           resource: session.resource,
-          label: session.label.split("\n")[0],
-          // protect against weird multi-line labels that break our layout
+          label: session.label,
           description: session.description,
           icon: icon2,
           badge: session.badge,
@@ -577,6 +577,7 @@ var AgentSessionsModel = class extends Disposable {
   toAgentSession(data) {
     return {
       ...data,
+      label: firstChatTitleLine(data.label) || localize(12998, null),
       isArchived: () => this.isArchived(data),
       setArchived: (archived) => this.setArchived(data, archived),
       isPinned: () => this.isPinned(data),

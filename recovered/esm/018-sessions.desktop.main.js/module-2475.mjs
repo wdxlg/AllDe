@@ -12,7 +12,7 @@ import { LocalChatSessionUri, getChatSessionStorageResource } from "./module-096
 import { stringifyEntryWithFallback } from "./module-2473.mjs";
 import { VSBuffer } from "./module-0038.mjs";
 import { revive } from "./module-0265.mjs";
-import { ChatModel, normalizeSerializableChatData } from "./module-1193.mjs";
+import { ChatModel, firstChatTitleLine, normalizeSerializableChatData } from "./module-1193.mjs";
 import { ChatSessionOperationLog } from "./module-2474.mjs";
 import { toErrorMessage } from "./module-0094.mjs";
 import { MarkdownString } from "./module-0462.mjs";
@@ -363,23 +363,25 @@ var ChatSessionStore = class extends Disposable {
       }
       let recovered = 0;
       for (const [id2, files] of byId) {
-        if (index2.entries[id2] || this.ocDeleted?.has(id2)) continue;
+        const existing = index2.entries[id2];
+        if (this.ocDeleted?.has(id2) || existing?.isExternal || firstChatTitleLine(existing?.title)) continue;
         try {
           const read = await this.readSessionFromLocation(files.json || joinPath(this.storageRoot, id2 + ".json"), files.jsonl, id2);
           const data = read?.value;
-          if (!data || ((!Array.isArray(data.requests) || data.requests.length === 0) && !data.customTitle)) continue;
-          const meta = await getSessionMetadata(data);
-          meta.sessionId = id2;
-          if (!data.customTitle && Array.isArray(data.requests) && data.requests.length > 0) {
-            const first = String(data.requests[0]?.message?.text ?? "").replace(/\s+/g, " ").trim();
-            if (first) meta.title = first.slice(0, 60);
+          if (!data || (!data.requests?.length && !firstChatTitleLine(data.customTitle))) continue;
+          if (this.ocDeleted?.has(id2) || index2.entries[id2] !== existing) continue;
+          if (existing) {
+            // Older versions indexed a lone CR. Repair only the title, never stats or activity.
+            if (firstChatTitleLine(existing.title)) continue;
+            existing.title = storedChatTitle(data);
+          } else {
+            index2.entries[id2] = { ...await getSessionMetadata(data), sessionId: id2 };
           }
-          index2.entries[id2] = meta;
           recovered++;
         } catch {}
       }
       if (recovered > 0) {
-        this.logService.info(`ChatSessionStore: recovered ${recovered} unindexed session(s) from disk`);
+        this.logService.info(`ChatSessionStore: recovered ${recovered} session index entries or titles from disk`);
         await this.flushIndex();
         try { await this.storageService.flush(); } catch {}
       }
@@ -464,6 +466,7 @@ var ChatSessionStore = class extends Disposable {
     });
   }
   async setSessionTitle(sessionId, title) {
+    if (!firstChatTitleLine(title)) return;
     await this.storeQueue.queue(async () => {
       const index2 = this.internalGetIndex();
       const entry = index2.entries[sessionId];
@@ -742,6 +745,11 @@ function getSessionMetadataSync(session) {
   };
 }
 
+function storedChatTitle(session) {
+  if (firstChatTitleLine(session.customTitle)) return session.customTitle;
+  return ChatModel.getDefaultTitle(session.requests) || localize(12998, null);
+}
+
 async function getSessionMetadata(session) {
   if (session instanceof ChatModel) {
     const metadata = getSessionMetadataSync(session);
@@ -751,7 +759,7 @@ async function getSessionMetadata(session) {
   const lastMessageDate = session.requests.at(-1)?.timestamp ?? session.creationDate;
   return {
     sessionId: session.sessionId,
-    title: session.customTitle || localize(12998, null),
+    title: storedChatTitle(session),
     lastMessageDate,
     timing: {
       created: session.creationDate,
