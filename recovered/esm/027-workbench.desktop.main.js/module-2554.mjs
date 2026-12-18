@@ -554,6 +554,27 @@ async function ocCtxOpenDropdown(accessor, widgetHint) {
     return false;
   }
 }
+import "./ink-editor.mjs";
+
+// Edits create a new in-memory attachment, never mutate the original file or sent message.
+function ocInkAttachment(widget, doc, old, source, beforeAdd) {
+  const model = widget.attachmentModel, session = widget.viewModel?.sessionResource?.toString();
+  function check() {
+    if (widget.attachmentModel !== model || widget.viewModel?.sessionResource?.toString() !== session || (old && !model.attachments.includes(old))) throw Error('会话或附件已变化，请重新编辑。');
+  }
+  globalThis.allDeInk.open({ doc, source, async commit(blob, now) {
+    const value = new Uint8Array(await blob.arrayBuffer());
+    check();
+    if (beforeAdd) { await beforeAdd(); check(); }
+    const next = {kind:'image',id:`ink-${Date.now()}-${Math.random()}`,name:old ? '标注.png' : '绘制.png',value,mimeType:'image/png',isPasted:true,references:[],omittedState:0};
+    if (old) model.clearAndSetContext(...model.attachments.map(item => item === old ? next : item));
+    else model.addContext(next);
+    if (now) void widget.acceptInput();
+    doc.defaultView.requestAnimationFrame(() => widget.focusInput());
+  }});
+}
+export { ocInkAttachment };
+
 function ocCtxBuildDropdown(svc, widget, anchor) {
   const anchorElement = anchor.el;
   const doc = anchorElement.ownerDocument;
@@ -717,6 +738,7 @@ function ocCtxBuildDropdown(svc, widget, anchor) {
     for (const r of roots) if (match(q, r.name, rel(r.uri))) { folderSeen.add(r.uri.toString()); fileRows.push({ key: "folder:" + r.uri.toString(), item: { type: "folder", uri: r.uri.toString() }, iconEl: icon("rootFolder", "folder"), name: r.name, path: "\u5DE5\u4F5C\u533A\u6587\u4EF6\u5939" }); }
     if (q && remote.q === q) for (const u of remote.folders) if (!folderSeen.has(u.toString())) { folderSeen.add(u.toString()); fileRows.push({ key: "folder:" + u.toString(), item: { type: "folder", uri: u.toString() }, iconEl: icon("folder"), name: base(u), path: rel(u) }); }
     const actions = [
+      { key: "act:draw", action: () => draw(), iconEl: icon("edit", "file"), name: "绘制…", path: "" },
       { key: "act:file", action: () => pick(false), iconEl: icon("goToFile", "file"), name: "\u9009\u62E9\u6587\u4EF6\u2026", path: "" },
       { key: "act:folder", action: () => pick(true), iconEl: icon("folderOpened", "folder"), name: "\u9009\u62E9\u6587\u4EF6\u5939\u2026", path: "" }
     ].filter((a) => match(q, a.name, "\u9009\u62E9", "file", "folder", "\u6587\u4EF6"));
@@ -832,6 +854,13 @@ function ocCtxBuildDropdown(svc, widget, anchor) {
     if (!row) return;
     if (row._oc.action) return row._oc.action();
     return addItems([row._oc.item]);
+  };
+  const draw = () => {
+    const keep = [...checked.values()];
+    close();
+    ocInkAttachment(widget, doc, null, null, async () => {
+      if (keep.length) await ocCtxAttachItems(svc.instaService, svc.terminalService, widget, await resolveItems(keep));
+    });
   };
   const pick = async (folder) => {
     const keep = [...checked.values()];

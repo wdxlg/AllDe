@@ -2,6 +2,13 @@ const fs=require('fs'),path=require('path');const root=path.resolve(__dirname,'.
 const shared=['default-system-prompt.mjs','spec-mode.mjs','shadow-checkpoints.mjs','task-handoff-prompts.mjs','task-memory-fork.mjs','shared-skills-paths.mjs','bundled-leanrea.mjs','rea-integration.mjs','version-paths.mjs','concurrency-runtime.mjs','default-bootstrap.mjs','builtin-extension-uninstall.mjs','automation-store.mjs','automation-workbench.mjs','collaboration-review.mjs','collaboration-merge.mjs','worktree-merge-files.mjs','collaboration-contracts.mjs','collaboration-policy.mjs','collaboration-workspaces.mjs','collaboration-runtime.mjs','collaboration-workers.mjs','collab-agent-engine.mjs','collab-chat-parity.mjs','collaboration-staff-contracts.mjs','collaboration-staff-store.mjs','collaboration-staff.mjs','collaboration-staff-integration.mjs','external-mcp-content.mjs','windows-mcp-integration.mjs','desktop-control.mjs','assistant-source-registry.mjs','assistant-source-local.mjs','project-memory.mjs','workspace-activity.mjs','tool-guards.mjs','sandbox-lowil.mjs','work-store.mjs','autopilot-store.mjs','workflow-store.mjs','skill-graph.mjs','work-automation.mjs','canvas-console.mjs','member-custom.mjs','collab-ports.mjs','native-helper.mjs','gemini-schema.mjs','provider-catalog.mjs','provider-insights.mjs','provider-insights-ui.mjs','oc-command-jobs.mjs','oc-tool-slim.mjs','oc-verify.mjs','oc-approval-rules.mjs','oc-token-opt.mjs','secret-redact.mjs'];
 shared.push('oc-builtin-pelican.mjs','oc-pelican-preview.mjs','allde-reply-enhance.mjs');
 shared.push('allde-round-preview.mjs');
+shared.push('ink-editor.mjs');
+// Floatball serves classic scripts. Keep it byte-identical to the workbench source.
+{
+  const ink = fs.readFileSync(root + '/recovered/shared/ink-editor.mjs');
+  const dst = root + '/recovered/standalone/resources/app/extensions/allde/media/floatball/ink-editor.js';
+  if (!fs.existsSync(dst) || !fs.readFileSync(dst).equals(ink)) fs.writeFileSync(dst, ink);
+}
 shared.push('rich-media.mjs', 'blueprint.mjs');
 shared.push('allde-quota-chip.mjs'); // hark-quota-chip-20261214：对话输入框右下角额度指示（027 工作台 chatInputPart 引用）
 // see-now (vendored dsh-see-now core + AllDe glue): mirror recovered/shared/see-now/*.js|*.mjs into the extension bundle.

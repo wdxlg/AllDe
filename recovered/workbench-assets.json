@@ -72,6 +72,7 @@
     "resources/app/extensions/allde/media/task-workbench/blueprint.js",
     "resources/app/extensions/allde/media/task-workbench/rich-content.js",
     "resources/app/extensions/allde/media/floatball/panel.js",
+    "resources/app/extensions/allde/media/floatball/ink-editor.js",
     "resources/app/extensions/allde/media/floatball/oc-model-picker.js"
   ]
 }

@@ -438,6 +438,10 @@
       if (a.kind === "image" && a.thumb) { const im = el("img"); im.src = a.thumb; im.alt = ""; c.appendChild(im); }
       else c.appendChild(el("span", "ci k" + (a.cls ? " " + a.cls : ""), a.icon || (a.kind === "image" ? IC.media : a.kind === "text" ? IC.text : IC.file)));
       c.appendChild(el("span", "n", esc(a.name)));
+      if (a.kind === 'image') {
+        const edit = el('button','x','✎'); edit.title = '编辑图片'; edit.setAttribute('aria-label',edit.title);
+        edit.onclick = () => drawImage(a); c.appendChild(edit);
+      }
       const x = el("button", "x", VI.close); x.title = "移除";
       x.onclick = () => { S.atts.splice(i, 1); renderAtts(); };
       c.appendChild(x);
@@ -474,6 +478,35 @@
       if (!n && c.text && c.text.trim()) { const t = $("input"); t.setRangeText(c.text, t.selectionStart, t.selectionEnd, "end"); autosize(); n++; }
     } catch (e) { toast("读取剪贴板失败：" + (e.message || e), true); }
   }
+  function drawImage(old, capture) {
+    if (!fb) return toast('面板不可用。',true);
+    const owner = panelOwner(), file = old || capture;
+    function check(now) {
+      if (!onPanel(owner) || (old && !S.atts.includes(old))) throw Error('原会话或附件已变化。');
+      if (now && (S.running || S.sending || flights.has(panelFlight()))) throw Error('回复尚未结束，可先加入附件。');
+      if (!old && S.atts.filter(a => a.kind === 'image').length >= 8) throw Error('每次最多发送 8 张图片。');
+    }
+    window.allDeInk.open({ source:file ? () => fb.editImage(file.path) : null, async commit(blob, now) {
+      check(now);
+      const saved = await fb.pasteImage(new Uint8Array(await blob.arrayBuffer()));
+      check(now);
+      if (!saved?.path) throw Error('未能保存图片。');
+      const next = {kind:'image',name:file ? '标注.png' : '绘制.png',path:saved.path,thumb:saved.thumb};
+      if (old) S.atts.splice(S.atts.indexOf(old),1,next); else S.atts.push(next);
+      renderAtts();
+      if (now) void send();
+      requestAnimationFrame(() => $('input').focus());
+    }});
+  }
+  $('aDraw').onclick = () => drawImage();
+  $('aMark').onclick = async () => {
+    const owner = panelOwner(), btn = $('aMark'); btn.disabled = true;
+    try {
+      const shot = await fb.capture('region');
+      if (shot?.path && onPanel(owner)) drawImage(null,shot);
+    } catch (err) { toast(err.message || '截图失败',true); }
+    finally { btn.disabled = false; }
+  };
   $("aShot").onclick = () => doCapture();
   // ---------- 添加上下文（与聊天输入栏 "+" 下拉同一套：文件 / 符号 / 问题 / 终端，可多选） ----------
   const CX = { open: false, data: null, remote: { q: "", files: [], folders: [], symbols: [], pending: false }, checked: new Map(), rows: [], focus: -1, nav: false, timer: 0, seq: 0, busy: false };

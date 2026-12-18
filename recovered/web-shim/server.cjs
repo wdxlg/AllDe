@@ -943,8 +943,9 @@ function handle(req, res) {
 	if (p === '/__overlay/web.js' || p === '/__overlay/web.css') {
 		const ext = path.extname(p);
 		const load = name => fs.promises.readFile(path.join(SHIM, 'overlay', name + ext));
-		return Promise.all([load('web'), load('desktop-controls')]).then(([page, controls]) => {
-			const parts = ext === '.js' ? [controls, Buffer.from('\n;\n'), page] : [page, Buffer.from('\n'), controls];
+		const inkScript = ext === '.js' && fs.promises.readFile(path.join(APP, 'extensions', 'allde', 'media', 'floatball', 'ink-editor.js'));
+		return Promise.all([load('web'), load('desktop-controls'), inkScript]).then(([page, controls, ink]) => {
+			const parts = ext === '.js' ? [ink, Buffer.from('\n;\n'), controls, Buffer.from('\n;\n'), page] : [page, Buffer.from('\n'), controls];
 			return sendCompressedBuffer(req, res, 200, Buffer.concat(parts), { 'Content-Type': MIME[ext] + '; charset=utf-8', 'Cache-Control': 'no-cache' });
 		}).catch(() => { if (!res.headersSent) res.writeHead(500); res.end(); });
 	}

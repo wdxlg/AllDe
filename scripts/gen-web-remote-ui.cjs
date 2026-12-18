@@ -13,7 +13,7 @@ const read = file => fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n");
 const shared = ext => read(path.join(root, "recovered", "web-shim", "overlay", "desktop-controls." + ext));
 for (const n of names) {
   let text = read(path.join(dir, n));
-  if (n === "app.js") text = shared("js") + "\n;\n" + text;
+  if (n === "app.js") text = read(path.join(root, "recovered/shared/ink-editor.mjs")) + "\n;\n" + shared("js") + "\n;\n" + text;
   if (n === "app.css") text += "\n" + shared("css");
   obj[n] = text;
   if (n !== "sw.js") hash.update(n + "\0" + text);

@@ -612,6 +612,16 @@ CommandsRegistry.registerCommand("allde.chat.desktopTemporary", async (accessor,
   const target = ocRemoteChatTarget(chats, widgetService, lms, resource);
   if (!target || target.model !== model) throw new Error("临时对话不可用。");
   const opts = { attachedContext: [], modeInfo: { isBuiltin: true, telemetryModeId: "agent", kind: "agent" } };
+  if (input.image !== undefined) {
+    const data = input.image;
+    if (typeof data !== 'string' || data.length > 8388630 || !data.startsWith('data:image/png;base64,iVBORw0KGgo')) throw Error('只支持 6 MB 以内的 PNG 图片。');
+    const bytes = ocFbBytes(data.slice(22));
+    if (bytes.length < 45) throw Error('图片不完整。');
+    const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const w = header.getUint32(16), h = header.getUint32(20);
+    if (header.getUint32(12) !== 0x49484452 || !w || !h || w > 8192 || h > 8192 || w*h > 16000000) throw Error('图片尺寸无效。');
+    opts.attachedContext.push({kind:'image',id:`viewer-ink-${Date.now()}`,name:'标注.png',value:bytes,mimeType:'image/png',isPasted:true,references:[]});
+  }
   const id = input.modelId;
   if (id) {
     const meta = lms.lookupLanguageModel(id);

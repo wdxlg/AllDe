@@ -47,6 +47,7 @@ contextBridge.exposeInMainWorld("ocfb", {
   richOCR: data => ipcRenderer.invoke("ocfb:rich-ocr", data),
   richCopy: v => ipcRenderer.invoke("ocfb:rich-copy", v),
   pasteImage: data => ipcRenderer.invoke("ocfb:panel-paste-image", data),
+  editImage: path => ipcRenderer.invoke("ocfb:edit-image", path),
   menuDeletePrompt: (id) => ipcRenderer.invoke("ocfb:menu-delete-prompt", String(id || "")),
   menuReadClipboard: () => ipcRenderer.invoke("ocfb:menu-read-clipboard"),
   hidePanel: () => ipcRenderer.send("ocfb:panel-hide"),
@@ -1289,12 +1290,21 @@ function ocfbStart() {
 
   // ---- 截图 ----
   const stamp = () => { const d = new Date(), z = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}-${String(d.getMilliseconds()).padStart(3, "0")}`; };
+  // Never expose a general read-by-path IPC. Only return images previously
+  // produced by this panel or explicitly selected via the native picker.
+  const editableImages = new Set();
+  const rememberImage = file => {
+    if (!/\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(file)) return;
+    if (editableImages.size >= 128) editableImages.delete(editableImages.values().next().value);
+    editableImages.add(file);
+  };
   const saveImage = (img, prefix) => {
     let im = img;
     const sz = im.getSize();
     if (sz.width > 2560) im = im.resize({ width: 2560, quality: "good" });
     const f = ocfbPath.join(F.shots, `${prefix}-${stamp()}.png`);
     ocfbFs.writeFileSync(f, im.toPNG());
+    rememberImage(f);
     const s2 = im.getSize();
     const th = s2.width > 240 ? im.resize({ width: 240, quality: "good" }) : im;
     return { path: f, name: ocfbPath.basename(f), width: s2.width, height: s2.height, mime: "image/png", thumb: th.toDataURL() };
@@ -1529,6 +1539,12 @@ function ocfbStart() {
   on("ocfb:busy", (v) => { busy = !!v; if (alive(ball)) ball.webContents.send("ocfb:busy", busy); });
   on("ocfb:reconnect", () => loadPanel(true));
   handle("ocfb:capture", (v) => capture(v && v.mode === "full" ? "full" : "region"));
+  handle('ocfb:edit-image', (file, e) => {
+    if (!alive(panel) || !panel.isVisible() || e.sender !== panel.webContents || e.senderFrame !== panel.webContents.mainFrame || !editableImages.has(file)) throw Error('请通过选择文件重新添加这张图片。');
+    const stat = ocfbFs.lstatSync(file);
+    if (!stat.isFile() || stat.size > 20*1024*1024) throw Error('请选择不超过 20 MB 的图片文件。');
+    return ocfbFs.readFileSync(file);
+  });
   handle("ocfb:panel-paste-image", (data,e) => {
     if(!alive(panel)||!panel.isVisible()||e.sender!==panel.webContents||e.senderFrame!==panel.webContents.mainFrame)throw Error("面板已关闭");
     return saveImage(rich.pngSource(data), "paste");
@@ -1544,6 +1560,7 @@ function ocfbStart() {
   handle("ocfb:pick", async (v) => {
     const folder = !!(v && v.folder);
     const r = await dialog.showOpenDialog(alive(panel) ? panel : undefined, { title: folder ? "选择文件夹" : "选择文件", buttonLabel: "添加到对话", properties: [folder ? "openDirectory" : "openFile", "multiSelections"] });
+    if (!folder && !r?.canceled) for (const file of (r?.filePaths || []).slice(0,40)) rememberImage(file);
     return r && !r.canceled ? (r.filePaths || []).slice(0, 40) : [];
   });
   handle("ocfb:thumb", (p) => { try { const im = nativeImage.createFromPath(String(p || "")); if (im.isEmpty()) return ""; const s = im.getSize(); return (s.width > 240 ? im.resize({ width: 240 }) : im).toDataURL(); } catch { return ""; } });

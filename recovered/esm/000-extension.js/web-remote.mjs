@@ -1069,7 +1069,8 @@ function ocCreateWebRemoteCore(deps) {
   }
   async function viewerChat(request, response, session) {
     checkCsrf(request);
-    const body = await readBody(request, 65536);
+    if (!viewerAllowed(session)) throw new OcWrHttpError(403, '没有电脑对话权限。');
+    const body = await readBody(request, 65536 + 8 * 1024 * 1024);
     const action = body?.action;
     if (!deps.desktop?.temporary) throw new OcWrHttpError(503, "临时对话暂不可用。");
     const current = sessionOf(request);
@@ -1099,6 +1100,10 @@ function ocCreateWebRemoteCore(deps) {
     if (action === "send") {
       args.text = typeof body.text === "string" ? body.text : "";
       args.modelId = typeof body.modelId === "string" ? body.modelId : "";
+      if (body.image !== undefined) {
+        if (typeof body.image !== 'string' || body.image.length > 8388630 || !body.image.startsWith('data:image/png;base64,iVBORw0KGgo')) throw new OcWrHttpError(400, '无效的标注图片。');
+        args.image = body.image;
+      }
     }
     if (action === "answer") {
       if (!ocWrHasPerm(deps, current, "chat.approve")) throw new OcWrHttpError(403, "没有审批权限。");

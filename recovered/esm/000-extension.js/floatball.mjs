@@ -7,6 +7,7 @@ import { ocWrNormalizeChat } from "./web-remote.mjs";
 
 var OC_FB_IMAGE_TYPES = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp" };
 var OC_FB_STATIC = { "panel.js": "text/javascript; charset=utf-8", "panel.css": "text/css; charset=utf-8", "oc-model-picker.js": "text/javascript; charset=utf-8" };
+OC_FB_STATIC['ink-editor.js'] = 'text/javascript; charset=utf-8';
 var OC_FB_DEFAULT_PROMPTS = [
   { label: "解释", prompt: "解释下面的内容：\n\n{content}" },
   { label: "翻译", prompt: "把下面的内容翻译成中文；如果已经是中文，就翻译成英文：\n\n{content}" },

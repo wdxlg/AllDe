@@ -345403,6 +345403,10 @@
     {
       "file": "allde-round-preview.mjs",
       "modulePath": "maintained/shared/allde-round-preview.mjs"
+    },
+    {
+      "file": "ink-editor.mjs",
+      "modulePath": "maintained/shared/ink-editor.mjs"
     }
   ],
   "publicExports": [

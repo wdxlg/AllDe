@@ -3,6 +3,8 @@
 (() => {
 	'use strict';
 	const paths = {
+		ink: 'M3 14 14 3l3 3L6 17H3z M12 5l3 3',
+		mark: 'M2 14V3h16v11h-6 M3 18 13 8 M7 8h6v6',
 		float: 'M6 4V2h12v10h-2 M2 6h12v12H2z M2 9h12',
 		dock: 'M2 3h16v14H2z M2 7h16 M6 7v10',
 		grip: 'M5 17 17 5 M11 17l6-6 M16 17l1-1',
@@ -256,7 +258,7 @@
 		return card;
 	}
 
-	function temporaryPanel({ root, dock, chatBtn, dismiss, viewerChat, canChoose, canApprove, screenBounds }) {
+	function temporaryPanel({ root, dock, chatBtn, dismiss, viewerChat, canChoose, canApprove, screenBounds, img, markBtn, drawBtn }) {
 		dock.className = 'dc-dock dc-assistant';
 		dock.setAttribute('role', 'region'); dock.setAttribute('aria-label', '临时对话');
 		const head = make('div', 'dc-chat-head');
@@ -277,7 +279,42 @@
 		input.placeholder = '发消息，或请 AI 帮你操作电脑'; input.maxLength = 12000; input.rows = 2;
 		input.setAttribute('aria-label', '给临时对话发消息');
 		const send = make('button', 'dc-submit');
-		footer.append(model, notice, retry, send);
+		const thumb = action(make('button', ''), 'ink', '编辑待发图片');
+		const remove = action(make('button', ''), 'close', '移除待发图片');
+		let picture, editor;
+		function setPicture(next) {
+			picture = next;
+			thumb.hidden = remove.hidden = !picture;
+			thumb.replaceChildren();
+			if (picture) {
+				const preview = make('img',''); preview.alt = '待发图片'; preview.src = picture;
+				preview.style.cssText = 'width:28px;height:24px;object-fit:contain'; thumb.append(preview);
+			}
+		}
+		function editPicture(kind) {
+			if (!allowed || working) return;
+			if (picture && kind !== 'edit') { void open(); status('请先发送或移除待发图片',true); return; }
+			const n = epoch;
+			try {
+				const source = kind === 'mark' ? window.allDeInk.snapshot(img) : kind === 'edit' ? ocInkBytes(picture) : null;
+				dismiss(); editor = new AbortController();
+				window.allDeInk.open({ source, signal:editor.signal, maxBytes:6*1024*1024, async commit(blob, now) {
+					const data = await new Promise((resolve,reject) => {
+						const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(reader.error); reader.readAsDataURL(blob);
+					});
+					if (!allowed || epoch !== n || working) throw Error('对话已变化，请重新打开。');
+					if (now && busy) throw Error('回复中，请先加入附件。');
+					setPicture(data); sync();
+					const connecting = open(), target = epoch;
+					await connecting;
+					if (now && allowed && epoch === target && handle && !working && !busy && picture === data) submit();
+				}});
+			} catch (err) { void open(); status(err.message || '无法读取画面',true); }
+		}
+		function ocInkBytes(data) { return Uint8Array.from(atob(data.split(',')[1]), s => s.charCodeAt(0)); }
+		markBtn.onclick = () => editPicture('mark'); drawBtn.onclick = () => editPicture('draw');
+		remove.onclick = () => { setPicture(null); sync(); }; thumb.onclick = () => editPicture('edit');
+		footer.append(thumb, remove, model, notice, retry, send);
 		dock.replaceChildren(head, log, checks, input, footer);
 		dock.addEventListener('keydown', e => {
 			e.stopPropagation();
@@ -298,7 +335,8 @@
 			model.hidden = !canChoose() || model.options.length < 2;
 			model.disabled = working || busy;
 			action(send, busy ? 'stop' : 'send', busy ? '停止回复' : '发送消息');
-			send.disabled = !allowed || working || !handle || (!busy && !input.value.trim());
+			send.disabled = !allowed || working || !handle || (!busy && !input.value.trim() && !picture);
+			thumb.disabled = remove.disabled = markBtn.disabled = drawBtn.disabled = working;
 			chatBtn.classList.toggle('dc-running', busy);
 			chatBtn.setAttribute('aria-expanded', String(!dock.hidden));
 		}
@@ -357,6 +395,7 @@
 				await request(actionName, args);
 				if (n !== epoch) return;
 				if (actionName === 'send' && input.value.trim() === args.text) input.value = '';
+				if (actionName === 'send' && args.image && args.image === picture) setPicture(null);
 				working = false; busy = actionName !== 'stop'; sync();
 				void read();
 			} catch (e) {
@@ -365,6 +404,7 @@
 		}
 		function hide() { dock.hidden = true; sync(); if (allowed) chatBtn.focus({ preventScroll: true }); }
 		function end() {
+			editor?.abort(); editor = null; setPicture(null);
 			++epoch; clearTimeout(timer); reading = null;
 			if (handle) void request('release').catch(() => {});
 			handle = undefined; working = busy = false; dock.hidden = true;
@@ -404,7 +444,7 @@
 		function submit() {
 			if (send.disabled) return;
 			if (busy) return void change('stop');
-			void change('send', { text: input.value.trim(), modelId: canChoose() ? model.value : '' });
+			void change('send', { text: input.value.trim() || '请看附图。', image:picture || undefined, modelId: canChoose() ? model.value : '' });
 		}
 		send.onclick = submit;
 		input.oninput = sync;
@@ -420,6 +460,7 @@
 		end();
 		return { end, constrain, access(value) {
 			chatBtn.hidden = !value;
+			markBtn.hidden = drawBtn.hidden = !value;
 			if (allowed && !value) end();
 			allowed = value;
 			if (!canChoose()) model.replaceChildren();
@@ -452,7 +493,9 @@
 		const keysBtn = make('button', 'dc-keys-toggle');
 		action(refreshBtn, 'refresh', '刷新画面');
 		action(shotBtn, 'camera', '保存截图');
-		viewTools.append(pauseBtn, refreshBtn, fitBtn, shotBtn);
+		const markBtn = action(make('button',''), 'mark', '标注当前画面并发给 AI', '标注');
+		const drawBtn = action(make('button',''), 'ink', '绘制并发给 AI');
+		viewTools.append(pauseBtn, refreshBtn, fitBtn, shotBtn, markBtn, drawBtn);
 		inputTools.append(ctlBtn, kbdBtn, keysBtn);
 		const chatBtn = action(make('button', 'dc-chat-btn'), 'chat', '临时对话', '临时对话');
 		const floatBtn = action(make('button', 'dc-float-btn'), 'float', '浮动窗口');
@@ -525,7 +568,7 @@
 		};
 		let direct = false;
 		const view = viewport(stage, img, wrap, state, fitBtn, settings, cancelDrag, () => direct);
-		const assistant = temporaryPanel({ root, dock, chatBtn, dismiss, viewerChat, canChoose, canApprove, screenBounds });
+		const assistant = temporaryPanel({ root, dock, chatBtn, dismiss, viewerChat, canChoose, canApprove, screenBounds, img, markBtn, drawBtn });
 		function resize() { frame.constrain(); assistant.constrain(); }
 		window.addEventListener('resize', resize);
 		window.visualViewport?.addEventListener('resize', resize);

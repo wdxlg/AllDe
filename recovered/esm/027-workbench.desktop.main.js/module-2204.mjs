@@ -3,6 +3,7 @@
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/input/chatInputPart.ts
 import { $, AnimationFrameScheduler, DisposableResizeObserver, EventType, addDisposableListener, addStandardDisposableListener, append, clearNode, getTotalWidth, getWindow, h, hide, isHTMLElement, isKeyboardEvent, scheduleAtNextAnimationFrame, setVisibility, show } from "./module-0075.mjs";
 import { ChatInputPickerResponsiveLayout, isChatInputPickerResponsiveState } from "./module-2177.mjs";
+import { ocInkAttachment } from "./module-2554.mjs";
 import { ChatEditingSessionSubmitAction, ChatSessionPrimaryPickerAction, ChatSubmitAction, OpenDelegationPickerAction, OpenModePickerAction, OpenModelPickerAction, OpenSessionTargetPickerAction, OpenWorkspacePickerAction } from "./module-2062.mjs";
 import { observableMemento } from "./module-1017.mjs";
 import { deserializeUntitledInputAttachments, deserializeUntitledInputState, serializeUntitledInputAttachments, serializeUntitledInputState } from "./module-2053.mjs";
@@ -3242,10 +3243,12 @@ var ChatInputPart = class extends Disposable {
         attachmentWidget = this.instantiationService.createInstance(PromptTextAttachmentWidget, attachment, void 0, options3, container3, this._contextResourceLabels);
       } else if (resource && (attachment.kind === "file" || attachment.kind === "directory")) {
         attachmentWidget = this.instantiationService.createInstance(FileAttachmentWidget, resource, range2, attachment, void 0, lm, options3, container3, this._contextResourceLabels);
+        if (attachment.kind === 'file' && /\.(png|jpe?g|gif|webp|bmp|avif)$/i.test(resource.path)) this.ocInkButton(attachmentWidget, attachment, resource);
       } else if (attachment.kind === "terminalCommand") {
         attachmentWidget = this.instantiationService.createInstance(TerminalCommandAttachmentWidget, attachment, lm, options3, container3, this._contextResourceLabels);
       } else if (isImageVariableEntry(attachment)) {
         attachmentWidget = this.instantiationService.createInstance(ImageAttachmentWidget, resource, attachment, lm, options3, container3, this._contextResourceLabels);
+        this.ocInkButton(attachmentWidget, attachment, resource);
       } else if (isElementVariableEntry(attachment)) {
         attachmentWidget = this.instantiationService.createInstance(ElementChatAttachmentWidget, attachment, lm, options3, container3, this._contextResourceLabels);
       } else if (isPasteVariableEntry(attachment)) {
@@ -3297,6 +3300,28 @@ var ChatInputPart = class extends Disposable {
       range: new Range2(range2.startLineNumber, range2.startColumn, range2.endLineNumber, endColumn),
       text: ""
     }]);
+  }
+  ocInkButton(chip, attachment, resource) {
+    if (!this._widget || !chip.element) return;
+    const doc = chip.element.ownerDocument, edit = doc.createElement('button');
+    edit.type = 'button'; edit.title = '编辑图片与标注'; edit.setAttribute('aria-label', edit.title);
+    edit.className = 'codicon codicon-edit';
+    edit.style.cssText = 'flex:none;cursor:pointer;border:0;background:none;color:inherit;padding:3px;position:relative;z-index:1';
+    edit.onmousedown = edit.onkeydown = e => e.stopPropagation();
+    edit.onclick = e => {
+      e.preventDefault(); e.stopPropagation();
+      ocInkAttachment(this._widget, doc, attachment, async () => {
+        const value = attachment.value;
+        if (ArrayBuffer.isView(value) && value.byteLength) return value;
+        if (value instanceof ArrayBuffer) return new Uint8Array(value);
+        if (value?.buffer instanceof Uint8Array) return value.buffer;
+        if (Array.isArray(value?.data)) return new Uint8Array(value.data);
+        const file = resource || attachment.references?.[0]?.reference;
+        if (!file || !['file','vscode-remote','vscode-userdata'].includes(file.scheme)) throw Error('没有可编辑的图片数据。');
+        return (await this.fileService.readFile(file, {limits:{size:20*1024*1024}})).value.buffer;
+      });
+    };
+    chip.element.append(edit);
   }
   handleAttachmentDeletion(e, index2, attachment) {
     if (isKeyboardEvent(e)) {
