@@ -1368,33 +1368,60 @@ async function ocSubagentToolCall(input2, dependencies, node, call, toolName, ar
   }
 }
 // subagent-window-20261218: 模型工具（子代理窗口里 kind=tool 的条目）。主模型调用它时，把请求交给配置的模型跑一轮（不带子代理、不再套娃），
-// 返回它的最终回答；生图时模型返回的图片已由流解析器存成本地文件（![image](file:///...)），这里把文件路径单独列出来。
+// 参考图走当前请求的 read_image 权限和文件范围；返回时保留流解析器生成的媒体链接。
 var ocProfileToolCounts = new WeakMap();
-function ocProfileToolImages(input2, list) {
-  const out = [];
-  const fs = require("node:fs"), path = require("node:path");
-  const mimes = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp" };
-  for (const raw of Array.isArray(list) ? list.slice(0, 8) : []) {
-    if (typeof raw !== "string" || !raw.trim()) continue;
-    let file = raw.trim();
-    try { if (/^file:/i.test(file)) file = require("node:url").fileURLToPath(file); } catch {}
-    if (!path.isAbsolute(file)) file = path.resolve(input2.workspaceRoot || process.cwd(), file);
-    const mimeType = mimes[path.extname(file).toLowerCase()];
-    if (!mimeType) throw new Error(`not an image file: ${raw}`);
-    const stat = fs.statSync(file);
-    if (stat.size > 20 * 1024 * 1024) throw new Error(`image too large (over 20 MB): ${raw}`);
-    out.push({ mimeType, data: fs.readFileSync(file).toString("base64"), name: path.basename(file) });
-  }
-  return out;
+// 只对独立、明确的动作请求指定首步函数。带条件、多步骤、配置讨论及自定义匹配交给模型结合上下文判断。
+const OC_DIRECT_TOOL_ACTIONS = [
+  ["video", /^(?:生视频|(?:生成|制作|做)(?:(?:一?[段个条]|\d+秒)[^。！？,，;；\n]{0,48}?)?(?:短)?视频(?!脚本|文案|方案|分镜|标题|教程)|(?:generate|make|create) (?:a )?(?:short )?video\b)/i],
+  ["image", /^(?:生图|画(?:一张|一幅|个|一个)|(?:生成|绘制|创建)(?:一?[张幅个][^。！？,，;；\n]{0,48}?)?(?:图片|图像|插画|海报|头像|图(?!表|纸|标库|层))|(?:generate|draw|create) (?:an? )?(?:image|picture|illustration|poster)\b)/i],
+  ["edit_image", /^(?:修图[：:]|把这张图(?:片)?的背景换|去掉这张图(?:片)?的背景|edit this (?:image|photo)\b)/i],
+  ["vision", /^(?:看图[：:]|分析这张(?:图|照片)|描述这张(?:图|照片)|describe this (?:image|photo)\b)/i],
+  ["ocr", /^(?:识别|提取|读出)(?:这张)?(?:图片?|截图|照片)(?:中|里|上)的(?:文字|文本)/],
+  ["search", /^(?:联网搜(?:索)?|上网查|搜索一下|search the web\b)/i],
+  ["translate", /^(?:翻译(?:成|为|以下|下面|[：:])|translate (?:this|the following|into)\b)/i],
+  ["summary", /^(?:总结(?:一下)?(?:以下|下面|这段|[：:])|summarize (?:this|the following)\b)/i],
+  ["rewrite", /^(?:润色|改写)(?:一下)?(?:以下|下面|这段|[：:])/],
+  ["tts", /^(?:文字转语音|朗读以下|语音合成)[：:]/],
+  ["music", /^(?:生成|创作)(?:一首歌(?!词)|一段音乐|一首音乐)/],
+  ["sound", /^(?:生成|制作)(?:一段|一个)?音效/],
+  ["extract", /^(?:提取以下信息|从以下内容中提取)[：:]/],
+  ["review", /^(?:审查(?:以下|这段)代码|review the following code)\s*[：:]/i]
+];
+function ocDirectModelTool(input, profiles) {
+  if (!profiles.size || input.checkpoint || input.subagentNode || input.subagentProfileToolRun || input.compactOnly) return;
+  const text = String(input.prompt || "").split(/<allde_attached_context>|<runtime_context>|<tools_changed>/, 1)[0].trim();
+  if (!text || /[?？]|不要|不需要|禁止|别用|如果|能否|如何|怎么|配置|下拉|设置|界面|工具|按钮|功能|提示词|教程|模型|接口|脚本|然后|再帮|先别|暂不|只需说明|\b(?:how|if|instead|do not|don't|prompt|tool|settings?|script|api)\b/i.test(text)) return;
+  const request = text.replace(/^(?:请|麻烦|帮我|给我|为我|please\s+|\s)+/i, "");
+  const action = OC_DIRECT_TOOL_ACTIONS.find(([, pattern]) => pattern.test(request));
+  if (!action || action[0] !== "review" && text.includes("代码")) return;
+  if (["vision", "edit_image", "ocr"].includes(action[0]) && !input.images?.length) return;
+  return [...profiles.values()].find(p => p.toolKind === action[0])?.name;
 }
-function ocProfileToolOutputs(answer) {
-  const files = [], urls = [];
-  for (const m of String(answer || "").matchAll(/!\[[^\]]*\]\(([^)\s]+)\)/g)) {
-    const href = m[1];
-    if (/^file:/i.test(href)) { try { files.push(require("node:url").fileURLToPath(href)); } catch {} }
-    else if (/^https?:\/\//i.test(href)) urls.push(href);
+async function ocProfileToolImages(input2, args, readImage) {
+  const images = args.use_attached_images === true ? [...(input2.images ?? [])] : [];
+  const paths = Array.isArray(args.images) ? args.images : [];
+  if (images.length + paths.length > 8) throw new Error("最多支持 8 张参考图");
+  for (const path of paths) {
+    if (!readImage || typeof path !== "string" || !path.trim()) throw new Error("参考图需要本轮已授权的 read_image 工具和有效路径");
+    const result = await readImage(/^file:/i.test(path) ? require("node:url").fileURLToPath(path) : path);
+    if (result.toolResult?.isError || !result.toolImages?.length) throw new Error(result.toolResult?.isError ? result.toolText : "无法读取参考图");
+    images.push(result.toolImages[0]);
   }
-  return { files: [...new Set(files)], urls: [...new Set(urls)] };
+  return images;
+}
+const OC_PROFILE_MEDIA = new Map([
+  ["image", "image"], ["edit_image", "image"], ["enhance", "image"], ["video", "video"], ["edit_video", "video"],
+  ["tts", "audio"], ["music", "audio"], ["sound", "audio"]
+]);
+function ocHasMediaOutput(answer, type) {
+  const formats = { image: /\.(?:png|jpe?g|gif|webp|avif)$/i, video: /\.(?:mp4|webm|mov|m4v)$/i, audio: /\.(?:mp3|wav|ogg|flac|aac|m4a)$/i };
+  for (const m of answer.matchAll(/(!?)\[([^\]]*)\]\(((?:https?:\/\/|file:\/\/)[^\s)]+)\)/gi)) {
+    const path = m[3].split(/[?#]/)[0];
+    if (formats[type].test(path)) return true;
+    if (!/^https?:/i.test(m[3]) || Object.values(formats).some(re => re.test(path))) continue;
+    if (type === "image" ? m[1] : type === "video" ? /视频|video/i.test(m[2]) : /音频|audio/i.test(m[2])) return true;
+  }
+  return false;
 }
 var OC_PROFILE_TOOL_NOTES = {
   image: "You are being used as an image-generation tool by another agent. Generate the requested image now using your native image output. Do not ask questions. Reply with the image and at most one short sentence.",
@@ -1402,15 +1429,18 @@ var OC_PROFILE_TOOL_NOTES = {
   vision: "You are being used as an image-understanding tool by another agent. Look at the attached image(s) and answer the request precisely.",
   general: "You are being used as a tool by another agent. Do exactly what is requested and return only the result."
 };
-async function ocProfileToolCall(input2, dependencies, profile, call, toolName, args, startedAt) {
+async function ocProfileToolCall(input2, dependencies, profile, call, toolName, args, startedAt, readImage) {
   const reply = (text, isError = false) => ({ call, toolName, toolResult: { isError }, toolText: text, toolImages: [], durationMs: Date.now() - startedAt });
   const prompt = typeof args?.prompt === "string" ? args.prompt.trim() : "";
   if (!prompt) return reply(`${toolName} needs a non-empty prompt.`, true);
+  if (profile.modelUnavailable) return reply(`${profile.displayName || toolName}：指定的模型不可用，请在子代理菜单中重新选择。`, true);
+  if (input2.approveTools?.includes(toolName)) {
+    const decision = await input2.approveTool?.(toolName, args);
+    if (decision?.allowed !== true) return reply(`PERMISSION_DENIED: ${toolName} was not approved.`, true);
+  }
   let counts = ocProfileToolCounts.get(input2);
   if (!counts) ocProfileToolCounts.set(input2, counts = /* @__PURE__ */ new Map());
   if (profile.maxActive && (counts.get(profile.name) ?? 0) >= profile.maxActive) return reply(`${toolName} already has ${profile.maxActive} call(s) running, its limit; wait for them to finish.`, true);
-  let images;
-  try { images = ocProfileToolImages(input2, args?.images); } catch (error2) { return reply(error2 instanceof Error ? error2.message : String(error2), true); }
   const controller = new AbortController();
   const onAbort = () => controller.abort(input2.signal?.reason);
   if (input2.signal?.aborted) controller.abort(input2.signal.reason);
@@ -1418,31 +1448,39 @@ async function ocProfileToolCall(input2, dependencies, profile, call, toolName, 
   const timer = setTimeout(() => controller.abort(new Error(`${toolName} timed out after ${profile.timeoutSec}s`)), (profile.timeoutSec || 300) * 1e3);
   counts.set(profile.name, (counts.get(profile.name) ?? 0) + 1);
   try {
+    const images = await ocProfileToolImages(input2, args, readImage);
+    controller.signal.throwIfAborted();
+    if (!images.length && ["edit_image", "enhance", "vision", "ocr"].includes(profile.toolKind)) return reply(`${toolName}: pass image paths or use_attached_images for pasted images.`, true);
+    const media = OC_PROFILE_MEDIA.get(profile.toolKind);
+    const task = [OC_PROFILE_TOOL_NOTES[profile.toolKind] ?? OC_PROFILE_TOOL_NOTES.general,
+      `Action: ${profile.toolLabel || profile.toolKind}. Name: ${profile.displayName || profile.name}. ${profile.description || ""}`,
+      media ? `Return actual ${media} output, not a description or a made-up URL. If unsupported, say so.` : "",
+      profile.systemPrompt?.trim()].filter(Boolean).join("\n");
     const override = profile.runtime ? ocSubagentModelOverride(input2, profile.runtime) : {};
     if (profile.reasoningEffort) override.reasoningEffort = profile.reasoningEffort;
     const base = { ...input2, ...override };
     for (const key of OC_SUBAGENT_RUN_KEYS) delete base[key];
-    const allowedTools = profile.toolsMode === "inherit" ? input2.allowedTools : profile.toolsMode === "custom" ? Array.isArray(input2.allowedTools) ? profile.tools.filter((name) => input2.allowedTools.includes(name)) : [...profile.tools] : [];
+    const policy = input2.subagentToolPolicy;
+    const parentTools = policy && !policy.full ? (policy.executable ?? []).filter(name => !input2.allowedTools || input2.allowedTools.includes(name)) : input2.allowedTools;
+    const allowedTools = profile.toolsMode === "inherit" ? parentTools : profile.toolsMode === "custom" ? profile.tools.filter(name => !parentTools || parentTools.includes(name)) : [];
     const sub = await runOpenAICompatibleAgent({
       ...base,
-      prompt: `<tool_request name="${profile.name}">\n${OC_PROFILE_TOOL_NOTES[profile.toolKind] ?? OC_PROFILE_TOOL_NOTES.general}${profile.systemPrompt?.trim() ? `\n\n${profile.systemPrompt.trim()}` : ""}\n\nRequest:\n${prompt}\n</tool_request>`,
+      prompt: `<tool_request name="${profile.name}">\n${task}\n\nRequest:\n${prompt}\n</tool_request>`,
       history: [],
       ...images.length ? { images } : {},
       signal: controller.signal,
       subagents: false,
       subagentProfiles: void 0,
       subagentProfileToolRun: true,
+      profileToolKind: profile.toolKind,
+      subagentProfileScope: void 0,
       contextEditing: false,
       allowedTools
     }, dependencies);
     const answer = typeof sub?.answer === "string" ? sub.answer : "";
     if (sub?.status && sub.status !== "completed") return reply(`${toolName} did not complete (${sub?.interruption?.kind || sub.status}).${answer ? `\nPartial answer:\n${answer}` : ""}`, true);
-    const { files, urls } = ocProfileToolOutputs(answer);
-    if (profile.toolKind === "image") {
-      if (!files.length && !urls.length) return reply(`${toolName}: the model returned no image (the selected model may not support image output).${answer ? `\nModel reply:\n${answer}` : ""}`, true);
-      return reply([`Generated image file(s):`, ...files.map((f) => `- ${f}`), ...urls.map((u) => `- ${u}`), answer.replace(/!\[[^\]]*\]\([^)]*\)/g, "").trim() ? `\nModel note: ${answer.replace(/!\[[^\]]*\]\([^)]*\)/g, "").trim()}` : ""].filter(Boolean).join("\n"));
-    }
-    return reply(answer || "(the model returned an empty answer)");
+    if (media && !ocHasMediaOutput(answer, media)) return reply(`${toolName}: no ${media} was returned by the selected model. Do not report success.${answer ? `\nModel reply:\n${answer}` : ""}`, true);
+    return answer.trim() ? reply(answer) : reply(`${toolName}: empty model output.`, true);
   } catch (error2) {
     input2.signal?.throwIfAborted();
     return reply(error2 instanceof Error ? error2.message : String(error2), true);
@@ -1452,14 +1490,12 @@ async function ocProfileToolCall(input2, dependencies, profile, call, toolName, 
     counts.set(profile.name, Math.max(0, (counts.get(profile.name) ?? 1) - 1));
   }
 }
-function ocToolHookWrap(input2, dependencies, emitTrace, fn) {
+function ocToolHookWrap(input2, dependencies, emitTrace, fn, readImage) {
   return async (prepared) => {
     const { call, toolName, args, unavailableReason } = prepared;
     const startedAt = Date.now();
     // dsh-subagents: 子代理工具在本进程里执行（不经过 hooks，与原 spawn_subagent 一致）
     if (!unavailableReason && SUBAGENT_TOOL_NAMES.has(toolName) && input2.__ocSubagentNode) return ocSubagentToolCall(input2, dependencies, input2.__ocSubagentNode, call, toolName, args, startedAt);
-    // subagent-window-20261218: 模型工具在本进程里执行
-    if (!unavailableReason && input2.__ocProfileTools?.has(toolName)) return ocProfileToolCall(input2, dependencies, input2.__ocProfileTools.get(toolName), call, toolName, args, startedAt);
     const events = !unavailableReason && typeof input2.runHook === "function" && Array.isArray(input2.hookEvents) ? input2.hookEvents : [];
     if (events.includes("beforeToolUse")) {
       let verdict;
@@ -1471,7 +1507,8 @@ function ocToolHookWrap(input2, dependencies, emitTrace, fn) {
         return { call, toolName, toolResult: { isError: true }, toolText: `BLOCKED_BY_HOOK: ${verdict.reason || "a project hook blocked this call"}. Nothing was run. Do not retry the same call unchanged; adjust it or explain.`, toolImages: [], durationMs: Date.now() - startedAt };
       }
     }
-    const result = await fn(prepared);
+    const profile = !unavailableReason && prepared.ocShortCircuit === void 0 && input2.__ocProfileTools?.get(toolName);
+    const result = profile ? await ocProfileToolCall(input2, dependencies, profile, call, toolName, args, startedAt, readImage) : await fn(prepared);
     if (events.includes("afterToolUse")) {
       try {
         const verdict = await input2.runHook("afterToolUse", { tool: toolName, args: ocClipJson(args), isError: result?.toolResult?.isError === true, output: typeof result?.toolText === "string" ? result.toolText.slice(0, 4e3) : "" });
@@ -1913,6 +1950,12 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
   try {
     const { externalToolNames, availableTools, availableToolNames, advertisedTools, loadDeferredTools, searchDeferredTools, tools, codexTools, anthropicTools, editingInstructions, toolInstructions, enableGeminiSchemas, geminiSchemasActive, restoreToolArguments, applyToolIntent } = await buildAgentToolCatalog(input2, client, fileToolRequestOptions);
     const executeToolCall = createToolCallExecutor({ input2, client, availableToolNames, externalToolNames, fileToolRequestOptions });
+    const canReadImage = availableToolNames.has("read_image") && !externalToolNames.has("read_image") &&
+      (!input2.subagentToolPolicy || input2.subagentToolPolicy.full || input2.subagentToolPolicy.executable?.includes("read_image")) &&
+      (!input2.approveTools?.includes("read_image") || typeof input2.approveTool === "function");
+    const readReference = canReadImage ? (path) => ocToolHookWrap(input2, dependencies, emitTrace, executeToolCall)({
+      toolName: "read_image", args: { path, include_data_uri: true }
+    }) : void 0;
     const ocTokenSettings = ocTokenOptSettings(input2); /*meow:toksettings*/
     const toolNames = availableTools.map((tool) => tool.name);
     // dsh-subagents: 有子代理工具时挂上子代理树（顶层 = lead；子运行 = 它自己的节点）
@@ -1920,6 +1963,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     if (ocSubNode) Object.defineProperty(input2, "__ocSubagentNode", { value: ocSubNode, configurable: true, enumerable: false, writable: true });
     // subagent-window-20261218: 本轮真正提供给模型的模型工具
     const ocProfileTools = new Map(subagentProfilesOf(input2, "tool").filter((p) => availableTools.some((tool) => tool.name === p.name && tool.ocProfileTool === true)).map((p) => [p.name, p]));
+    let routeTool = ocDirectModelTool(input2, ocProfileTools);
     if (ocProfileTools.size) Object.defineProperty(input2, "__ocProfileTools", { value: ocProfileTools, configurable: true, enumerable: false, writable: true });
     const restoredCheckpoint = usableCheckpoint(input2.checkpoint, input2, availableToolNames);
     // Only this side knows the final catalog, including host-injected tools.
@@ -2248,6 +2292,9 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       }
       // After an explicit stop, allow a final explanation but no more tool work.
       const requestParams = () => ({ input2, messages: promptMessages, promptToolMode, availableTools: advertisedTools, deepSeek, thinking, maxOutputTokens, availableOutputTokens, deepSeekReasoningEffort, genericReasoningEffort, tools, deepSeekThinking, anthropicMaxOutputTokens, anthropicThinkingEnabled, anthropicThinkingBudget, anthropicTools, responsesReasoningEffort, codexServiceTier, codexTools, codex, promptCacheKey,
+        firstRequest: step === 1 && !restoredCheckpoint,
+        toolsStopped: ocCardStopped(),
+        routeTool: step === 1 && !promptToolMode && !ocCardStopped() ? routeTool : void 0,
         ...ocCardStopped() ? { tools: [], anthropicTools: [], codexTools: [], availableTools: [], promptToolMode: false } : {} });
       const chatBody = (includeUsage = false, includeCacheKey = false) => ocWithModelExtras(input2, codex, buildChatRequestBody(requestParams(), includeUsage, includeCacheKey));
       const responsesBody = (includeCacheKey = true) => ocWithModelExtras(input2, codex, buildResponsesRequestBody(requestParams(), includeCacheKey));
@@ -2388,6 +2435,11 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         try {
           return await requestChat(chatEndpoint);
         } catch (error2) {
+          // 不支持指定函数不代表不支持原生工具；先去掉首步强制选择，不污染路由能力缓存。
+          if (routeTool && step === 1 && !streamedOutput && !input2.signal?.aborted && [400, 422].includes(Number(error2?.status)) && /tool[_ ]?choice/i.test(String(error2?.message))) {
+            routeTool = void 0;
+            return requestChatOrPrompt(chatEndpoint);
+          }
           // gemini-schema-20261125: 带工具的请求被上游按 Gemini 规则拒收（uniqueItems、非字符串 enum 等）时，改写 schema 重试一次并记住路由
           if (!promptToolMode && tools.length > 0 && !streamedOutput && !input2.signal?.aborted && !geminiSchemasActive() && isToolSchemaRejection(error2) && enableGeminiSchemas()) {
             if (geminiSchemaRoutes.size >= 64) geminiSchemaRoutes.delete(geminiSchemaRoutes.values().next().value);
@@ -2456,6 +2508,13 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           return { status: "completed", answer: "任务卡已停止，未完成的步骤已保留。生成收尾说明失败，未继续重试。", trace, toolNames, ...contextCheckpointResult() };
         }
         if (error2?.code === "OC_RETRY_LIMIT") throw error2;
+        // Some compatible gateways support functions but reject named tool_choice. Keep the same tools and routing instructions.
+        if (routeTool && step === 1 && !streamedOutput && [400, 422].includes(Number(error2?.status)) && /tool[_ ]?choice/i.test(String(error2?.message))) {
+          routeTool = void 0;
+          if (!ocTakeRetry(step, { kind: "transport", reason: "该模型不支持指定首步工具，保留工具分派指令" })) throw error2;
+          step -= 1;
+          continue;
+        }
         if (autoProtocol && openaiResponses && !streamedOutput && !input2.signal?.aborted && isUnsupportedRouteError(error2)) {
           endpoint = ocExtraQueryUrl(normalizeChatCompletionsUrl(deepSeekBaseUrl), input2.extraQuery);
           openaiResponses = false;
@@ -2833,7 +2892,17 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         return { call, toolName, args };
       });
       const batchStartedAt = Date.now();
-      const baseToolRunner = ocToolHookWrap(input2, dependencies, emitTrace, async (prepared) => prepared.ocShortCircuit !== void 0 ? { call: prepared.call, toolName: prepared.toolName, toolResult: { isError: prepared.ocShortCircuitIsError === true /* loop-hardening-20261204:shortcircuiterr */ }, toolText: prepared.ocShortCircuit, toolImages: [], durationMs: 0 } : !prepared.unavailableReason && prepared.toolName === CONTEXT_EDIT_TOOL_NAME && ocContextEditor ? /* ctxedit-20261210:run */ (() => { const ocEdit = ocContextEditor.run(prepared.args); return { call: prepared.call, toolName: prepared.toolName, toolResult: { isError: ocEdit.isError }, toolText: ocEdit.text, toolImages: [], durationMs: 0 }; })() : !prepared.unavailableReason && prepared.toolName === TOOL_SEARCH_TOOL_NAME ? /*meow:short*/ { call: prepared.call, toolName: prepared.toolName, toolResult: { isError: false }, toolText: searchDeferredTools(prepared.args), toolImages: [], durationMs: 0 } : executeToolCall(prepared));
+      const baseToolRunner = ocToolHookWrap(input2, dependencies, emitTrace, async (prepared) => {
+        const { call, toolName, args, unavailableReason, ocShortCircuit } = prepared;
+        const immediate = (toolText, isError = false) => ({ call, toolName, toolResult: { isError }, toolText, toolImages: [], durationMs: 0 });
+        if (ocShortCircuit !== void 0) return immediate(ocShortCircuit, prepared.ocShortCircuitIsError === true);
+        if (!unavailableReason && toolName === CONTEXT_EDIT_TOOL_NAME && ocContextEditor) {
+          const edit = ocContextEditor.run(args);
+          return immediate(edit.text, edit.isError);
+        }
+        if (!unavailableReason && toolName === TOOL_SEARCH_TOOL_NAME) return immediate(searchDeferredTools(args));
+        return executeToolCall(prepared);
+      }, readReference);
       /* loop-hardening-20261204:usebatches */ const completedCalls = await ocRunToolBatches(
         preparedCalls,
         MAX_PARALLEL_TOOL_CALLS,

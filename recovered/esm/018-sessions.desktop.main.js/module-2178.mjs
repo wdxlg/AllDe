@@ -437,6 +437,14 @@ function ocSessSubagentModelRef(m) {
 }
 function ocSessNormalizeSubagentOptions(value) {
   const v = value && typeof value === "object" ? value : {};
+  const toolRoutes = {};
+  if (v.toolRoutes && typeof v.toolRoutes === "object" && !Array.isArray(v.toolRoutes)) {
+    for (const [key, value] of Object.entries(v.toolRoutes).slice(0, 128)) {
+      if (!/^[a-z][A-Za-z0-9_-]{0,79}$/.test(key)) continue;
+      const route = value === "none" || typeof value === "string" && /^profile:[A-Za-z0-9_-]{4,64}$/.test(value) ? value : ocSessSubagentModelRef(value);
+      if (route) toolRoutes[key] = route;
+    }
+  }
   const model = ocSessSubagentModelRef(v.model);
   const auto = v.modelMode === "auto" || (!v.modelMode && !model && v.allowModelChoice === true);
   const allowed = [];
@@ -450,6 +458,7 @@ function ocSessNormalizeSubagentOptions(value) {
     maxActive: Number.isSafeInteger(v.maxActive) && v.maxActive > 0 ? v.maxActive : Number.isSafeInteger(v.max) && v.max > 0 ? v.max : 0,
     modelMode: auto ? "auto" : model && v.modelMode !== "follow" ? "fixed" : "follow",
     model: auto || v.modelMode === "follow" ? null : model,
+    toolRoutes,
     allowModelChoice: false,
     allowedModels: allowed
   };

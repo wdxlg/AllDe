@@ -3120,6 +3120,7 @@ function normalizeOcSubagentOptions(raw) {
     maxDepth: Number.isSafeInteger(r.maxDepth) && r.maxDepth >= 1 ? r.maxDepth : 1,
     maxActive,
     model: auto || r.modelMode === "follow" ? null : model,
+    toolRoutes: r.toolRoutes && typeof r.toolRoutes === "object" ? r.toolRoutes : {},
     modelMode: auto ? "auto" : model && r.modelMode !== "follow" ? "fixed" : "follow"
   };
 }
@@ -3144,23 +3145,27 @@ function ocSubagentRunParams(options, subagentModel) {
   };
 }
 // subagent-window-20261218: 「子代理」窗口里已启用的子代理 / 模型工具（扩展命令 allde.subagentProfiles.list），逐个解析所选模型的连接参数后交给 agent-host。
-// 解析不了的模型不阻断：该条目改走默认路线（运行日志写明）。
-async function ocBuildSubagentProfiles(modelProviders, context, output2, options) {
+// 指定工具模型不可用时保留工具并回报错误，不能悄悄交给另一个模型。
+async function ocBuildSubagentProfiles(modelProviders, context, output2, options, allowTool) {
   let list = [];
-  try { list = await vscode19.commands.executeCommand("allde.subagentProfiles.list", true); } catch {}
+  try { list = await vscode19.commands.executeCommand("allde.subagentProfiles.list", true, options.toolRoutes); } catch {}
   if (!Array.isArray(list)) return [];
   const out = [];
   for (const p of list.slice(0, 64)) {
     if (!p || typeof p.name !== "string" || !p.name) continue;
+    if (p.kind === "tool" && !allowTool(p.name)) continue;
     let runtime;
     if (p.model && typeof p.model === "object" && (p.kind === "tool" || options.enabled && options.modelMode === "auto")) {
       try {
         runtime = await ocResolveSubagentRuntime(p.model, modelProviders, context);
       } catch (error2) {
-        output2.appendLine(`[native-chat] subagent profile ${p.name}: model ${p.model.vendor}/${p.model.id} unavailable (${error2 instanceof Error ? error2.message : String(error2)}); it uses the default route`);
+        output2.appendLine(`[native-chat] profile ${p.name}: model ${p.model.vendor}/${p.model.id} unavailable; ${p.kind === "tool" ? "tool blocked" : "using default subagent route"}`);
       }
     }
-    out.push({ name: p.name, description: String(p.description || ""), kind: p.kind === "tool" ? "tool" : "agent", toolKind: String(p.toolKind || "general"), systemPrompt: String(p.systemPrompt || ""), toolsMode: String(p.toolsMode || "inherit"), tools: Array.isArray(p.tools) ? p.tools : [], canCall: Array.isArray(p.canCall) ? p.canCall : [], maxActive: Number(p.maxActive) || 0, timeoutSec: Number(p.timeoutSec) || 300, reasoningEffort: String(p.reasoningEffort || ""), ...runtime ? { runtime, modelRef: p.model } : {} });
+    out.push({ name: p.name, displayName: p.displayName, description: String(p.description || ""), kind: p.kind === "tool" ? "tool" : "agent",
+      toolKind: p.toolKind, toolLabel: p.toolLabel, systemPrompt: p.systemPrompt, toolsMode: p.toolsMode, tools: p.tools, canCall: p.canCall,
+      maxActive: p.maxActive, timeoutSec: p.timeoutSec, reasoningEffort: p.reasoningEffort,
+      ...runtime || p.kind === "tool" && p.model ? { runtime, modelRef: p.model } : {} });
   }
   return out;
 }
@@ -3541,6 +3546,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       runtime,
       output: output2,
       resolveModel: (ref) => ocResolveSubagentRuntime(ref, modelProviders, context),
+      modelToolPermission: (name, owner) => allDePickerDisabled(name) ? "deny" : resolveOcChatToolPermission(ocChatPermissionSettings(owner), name, { custom: true, background: true }).decision,
       prepareSkillTool,
       buildAgentsInstructions: (root, dedupeAgainst) => root && vscode19.workspace.isTrusted !== false && vscode19.workspace.getConfiguration("allde.context").get("readAgentsMd", true) !== false ? buildDshAgentsInstructions(root, { budgetBytes: 65536, dedupeAgainst }) : void 0,
       loadHookConfig: (root) => loadHooks(ocCustomRoots(root).map((item) => ({ file: import_node_path_mm.default.join(item.dir, "hooks.json"), workspace: item.scope === "workspace" })), vscode19.workspace.isTrusted !== false),
@@ -4082,7 +4088,16 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           stream.progress(`\u5b50\u4ee3\u7406\u6a21\u578b\u300c${ocSubName}\u300d\u4e0d\u53ef\u7528\uff08${ocReason.slice(0, 80)}\uff09\uff0c\u672c\u8f6e\u5b50\u4ee3\u7406\u4f7f\u7528\u5f53\u524d\u5bf9\u8bdd\u6a21\u578b`);
         }
       }
-      const ocSubagentProfiles = await ocBuildSubagentProfiles(modelProviders, context, output2, ocSubagentOpts);
+      const ocSubagentProfiles = await ocBuildSubagentProfiles(modelProviders, context, output2, ocSubagentOpts, (name) => {
+        if (textMerge || backgroundRun || codeWorktree || BUILTIN_AGENT_TOOL_NAMES.has(name) || allDePickerDisabled(name)) return false;
+        if (Array.isArray(ocCustomCommandInfo?.tools) && ocCustomCommandInfo.tools.length && !ocCustomCommandInfo.tools.includes(name)) return false;
+        if (allowedTools.includes(name) || ocDeniedTools.includes(name)) return false;
+        const { decision } = resolveOcChatToolPermission(ocPermission, name, { custom: true });
+        if (decision === "deny") return false;
+        if (decision === "ask") ocApproveTools.push(name);
+        allowedTools.push(name);
+        return true;
+      });
       const ocContextConfig = vscode19.workspace.getConfiguration("allde.context");
       const ocCompactOnly = !branchPlan && !resumedCheckpoint?.checkpoint && (request?.command === "compact" || /^\s*\/compact\b/i.test(prompt));
       const ocContextCheckpoint = branchPlan || ocDutyTurn ? void 0 : latestAllDeContextCheckpoint(chatContext);

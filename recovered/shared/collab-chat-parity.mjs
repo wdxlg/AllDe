@@ -1535,6 +1535,7 @@ export function normalizeCollabSubagentOptions(raw) {
     maxDepth: Number.isInteger(obj.maxDepth) ? Math.min(5, Math.max(1, obj.maxDepth)) : 1,
     maxActive: Number.isInteger(obj.maxActive) ? Math.min(16, Math.max(1, obj.maxActive)) : 3,
     modelMode: auto ? 'auto' : fixed ? 'fixed' : 'follow',
+    toolRoutes: obj.toolRoutes && typeof obj.toolRoutes === 'object' && !Array.isArray(obj.toolRoutes) ? obj.toolRoutes : {},
     model: fixed
       ? { vendor: String(obj.model.vendor || 'allde'), id: String(obj.model.id), name: String(obj.model.name || obj.model.id) }
       : null,
@@ -1545,17 +1546,20 @@ export function normalizeCollabSubagentOptions(raw) {
   };
 }
 
-// subagent-window-20261218: 「子代理」窗口里已启用的子代理 / 模型工具，与原生对话一样交给 agent-host（模型解析不了的条目走默认路线）
+// 与原生对话共享按类型选工具的逻辑；显式选模解析失败时不允许静默回退。
 async function buildEngineSubagentProfiles(engine, opts) {
   let list = [];
-  try { list = await vscode.commands.executeCommand('allde.subagentProfiles.list', true); } catch {}
+  try { list = await vscode.commands.executeCommand('allde.subagentProfiles.list', true, opts.toolRoutes); } catch {}
   if (!Array.isArray(list) || !list.length) return {};
   const out = [];
   for (const p of list.slice(0, 64)) {
     if (!p || typeof p.name !== 'string' || !p.name) continue;
     let runtime;
     if (p.model && (p.kind === 'tool' || opts.enabled && opts.modelMode === 'auto')) { try { runtime = await engine.resolveModel(p.model); } catch {} }
-    out.push({ name: p.name, description: String(p.description || ''), kind: p.kind === 'tool' ? 'tool' : 'agent', toolKind: String(p.toolKind || 'general'), systemPrompt: String(p.systemPrompt || ''), toolsMode: String(p.toolsMode || 'inherit'), tools: Array.isArray(p.tools) ? p.tools : [], canCall: Array.isArray(p.canCall) ? p.canCall : [], maxActive: Number(p.maxActive) || 0, timeoutSec: Number(p.timeoutSec) || 300, reasoningEffort: String(p.reasoningEffort || ''), ...(runtime ? { runtime, modelRef: p.model } : {}) });
+    out.push({ name: p.name, displayName: p.displayName, description: String(p.description || ''), kind: p.kind === 'tool' ? 'tool' : 'agent',
+      toolKind: p.toolKind, toolLabel: p.toolLabel, systemPrompt: p.systemPrompt, toolsMode: p.toolsMode, tools: p.tools, canCall: p.canCall,
+      maxActive: p.maxActive, timeoutSec: p.timeoutSec, reasoningEffort: p.reasoningEffort,
+      ...(runtime || p.kind === 'tool' && p.model ? { runtime, modelRef: p.model } : {}) });
   }
   return out.length ? { subagentProfiles: out } : {};
 }

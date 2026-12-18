@@ -483,6 +483,17 @@ function ocSubagentKey(resource) {
 function ocSubagentModelRef(m) {
   return m && typeof m === "object" && typeof m.vendor === "string" && m.vendor && typeof m.id === "string" && m.id ? { vendor: m.vendor, id: m.id, name: typeof m.name === "string" ? m.name : "" } : null;
 }
+// 不存在 = 使用工具配置；none = 不注册这个行为；profile:… = 指定同类工具；模型引用 = 对话覆盖。
+function ocToolRoutes(raw) {
+  const routes = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return routes;
+  for (const [key, value] of Object.entries(raw).slice(0, 128)) {
+    if (!/^[a-z][A-Za-z0-9_-]{0,79}$/.test(key)) continue;
+    const route = value === "none" || typeof value === "string" && /^profile:[A-Za-z0-9_-]{4,64}$/.test(value) ? value : ocSubagentModelRef(value);
+    if (route) routes[key] = route;
+  }
+  return routes;
+}
 function ocNormalizeSubagentOptions(value) {
   const v = value && typeof value === "object" ? value : {};
   const model = ocSubagentModelRef(v.model);
@@ -499,6 +510,7 @@ function ocNormalizeSubagentOptions(value) {
     maxActive: Number.isSafeInteger(v.maxActive) && v.maxActive > 0 ? v.maxActive : Number.isSafeInteger(v.max) && v.max > 0 ? v.max : 0,
     modelMode: auto ? "auto" : model && v.modelMode !== "follow" ? "fixed" : "follow",
     model: auto || v.modelMode === "follow" ? null : model,
+    toolRoutes: ocToolRoutes(v.toolRoutes),
     allowModelChoice: false,
     allowedModels: allowed
   };
@@ -569,7 +581,7 @@ OcCommandsRegistry.registerCommand("allde.chat.sessionSubagentOptions", (accesso
   const current = ocGetSubagentOptions(storage, resource);
   // 第一次发送时把（新对话的）默认值固定到这个对话上；之后在别的对话改选项不会影响它
   if (resource && !current.stored) ocSetSubagentOptions(storage, resource, current, false);
-  return { enabled: current.enabled, maxDepth: current.maxDepth, maxActive: current.maxActive, modelMode: current.modelMode, model: current.model, allowModelChoice: current.allowModelChoice, allowedModels: current.allowedModels, sessionResource: ocSubagentKey(resource) };
+  return { enabled: current.enabled, maxDepth: current.maxDepth, maxActive: current.maxActive, modelMode: current.modelMode, model: current.model, toolRoutes: current.toolRoutes, allowModelChoice: current.allowModelChoice, allowedModels: current.allowedModels, sessionResource: ocSubagentKey(resource) };
 });
 // AllDe model-picker-unify-20261218: 全应用唯一的模型选择器。直接复用 Chat 输入框的 ModelPickerWidget（同一组件、同一数据源 ILanguageModelsService、同一外观），
 // 任何需要「选一个模型」的地方（子代理窗口、协作成员、合并模型等 webview / 扩展代码）都调用命令 allde.chat.pickModel，
@@ -676,7 +688,7 @@ function ocPickModelShared(instantiationService, languageModelsService, opts = {
         isCacheWarm: () => false,
         getPresentationOptions: () => ({ useGroupedModelPicker: true, showManageModelsAction: true, showUnavailableFeatured: false, showFeatured: false, showAutoModel: false, showModelIcon: true }),
         multiSelect: multi ? { get: () => multiIds, set: (ids) => { multiIds = ids.slice(); touched = true; } } : void 0,
-        extraItems: !multi && Array.isArray(opts.extras) ? opts.extras.filter((ex) => ex && typeof ex.key === "string" && typeof ex.label === "string").slice(0, 8).map((ex) => ({ key: ex.key, label: ex.label.slice(0, 80), description: typeof ex.description === "string" ? ex.description.slice(0, 200) : "", badge: typeof ex.badge === "string" ? ex.badge.slice(0, 20) : "" })) : void 0,
+        extraItems: !multi && Array.isArray(opts.extras) ? opts.extras.filter((ex) => ex && typeof ex.key === "string" && typeof ex.label === "string").slice(0, opts.anchor ? 66 : 8).map((ex) => ({ key: ex.key, label: ex.label.slice(0, 80), description: typeof ex.description === "string" ? ex.description.slice(0, 200) : "", badge: typeof ex.badge === "string" ? ex.badge.slice(0, 20) : "" })) : void 0,
         extraSelected: !multi && !current && typeof opts.extraSelected === "string" ? opts.extraSelected : void 0,
         onExtra: (key) => finish({ extra: key })
       };
@@ -719,7 +731,7 @@ function ocSubagentSettingsTarget(accessor) {
 OcCommandsRegistry.registerCommand("allde.chat.subagentSettings", (accessor) => {
   const { storage, resource, started } = ocSubagentSettingsTarget(accessor);
   const o = started ? ocGetSubagentOptions(storage, resource) : ocNormalizeSubagentOptions(ocSubagentReadJson(storage, OC_SUBAGENT_DEFAULT_KEY, {}));
-  return { enabled: o.enabled, maxDepth: o.maxDepth, maxActive: o.maxActive, modelMode: o.modelMode, model: o.model, allowModelChoice: o.allowModelChoice, allowedModels: o.allowedModels, scope: started ? "session" : "default" };
+  return { enabled: o.enabled, maxDepth: o.maxDepth, maxActive: o.maxActive, modelMode: o.modelMode, model: o.model, toolRoutes: o.toolRoutes, allowModelChoice: o.allowModelChoice, allowedModels: o.allowedModels, scope: started ? "session" : "default" };
 });
 OcCommandsRegistry.registerCommand("allde.chat.setSubagentSettings", (accessor, patch) => {
   const { storage, resource, started } = ocSubagentSettingsTarget(accessor);
@@ -877,6 +889,52 @@ var OcSubagentOptionsViewItem = class extends BaseActionViewItem {
     else if (picked.vendor && picked.id) this.setOptions({ modelMode: "fixed", model: ocSubagentModelRef(picked) });
     if (!signal.aborted) this.actionWidgetService.focusItemById("allde.subagents.model");
   }
+  async pickToolModel(anchor, signal, id, key, label, profiles) {
+    if (anchor.getAttribute("aria-expanded") === "true") { ocSharedPickerOpen?.(null); return; }
+    const route = this.currentOptions().toolRoutes[key];
+    const current = ocSubagentModelRef(route);
+    const extras = [
+      { key: "none", label: "无", badge: "模型自身", description: "不调用该工具，使用当前模型自己的能力" },
+      { key: "default", label: "使用工具配置", badge: profiles[0].modelName || "跟随", description: "跟随首个已启用的同类工具" }
+    ];
+    if (profiles.length > 1) for (const p of profiles) {
+      extras.push({ key: `profile:${p.id}`, label: p.displayName || p.name, badge: p.modelName || "跟随", description: p.description });
+    }
+    const picked = await ocPickModelShared(this.instantiationService, this.languageModelsService, {
+      title: `${label} · 选择模型`, anchor, signal, current, extras,
+      extraSelected: current ? void 0 : extras.some((x) => x.key === route) ? route : "default"
+    });
+    if (!signal.aborted && picked) {
+      const toolRoutes = { ...this.currentOptions().toolRoutes };
+      if (picked.extra === "default") delete toolRoutes[key];
+      else if (extras.some((x) => x.key === picked.extra)) toolRoutes[key] = picked.extra;
+      else if (ocSubagentModelRef(picked)) toolRoutes[key] = ocSubagentModelRef(picked);
+      else return;
+      this.setOptions({ toolRoutes });
+    }
+    if (!signal.aborted) this.actionWidgetService.focusItemById(id);
+  }
+  toolActions(profiles, routes, signal) {
+    const groups = new Map();
+    for (const p of profiles) {
+      if (p.kind !== "tool" || !p.toolKey || p.enabled === false) continue;
+      if (!groups.has(p.toolKey)) groups.set(p.toolKey, []);
+      groups.get(p.toolKey).push(p);
+    }
+    const actions = [];
+    for (const [key, items] of groups) {
+      const id = `allde.subagents.tool.${key}`;
+      const route = routes[key];
+      const selected = items.find((p) => route === `profile:${p.id}` || route?.vendor && p.model?.vendor === route.vendor && p.model.id === route.id) ?? items[0];
+      const label = selected.toolKind === "custom" ? selected.displayName || selected.name : selected.toolLabel;
+      const value = route === "none" ? "无" : ocSubagentModelName(ocSubagentModelRef(route)) || selected.modelName || "跟随";
+      const tooltip = route === "none" ? `${label}：使用当前模型自己的能力` : `${label}：${value}\n${selected.displayName || selected.name} · ${selected.description}`;
+      actions.push(Object.assign(toAction({ id, label: `${label}：${value}`, tooltip, run: () => void 0 }), {
+        ocKeepOpen: true, ocSelect: (row) => this.pickToolModel(row, signal, id, key, label, items)
+      }));
+    }
+    return actions;
+  }
   buildActions(signal) {
     const o = this.currentOptions();
     const set = (patch) => this.setOptions(patch);
@@ -907,7 +965,8 @@ var OcSubagentOptionsViewItem = class extends BaseActionViewItem {
     }), { ocKeepOpen: true, ocSelect: (row) => this.pickDefaultModel(row, signal) });
     // 已配置的子代理 / 模型工具：快速启停
     const profiles = Array.isArray(this.ocProfiles) ? this.ocProfiles : [];
-    const kindText = (p) => p.kind === "tool" ? ({ image: "\u751f\u56fe\u5de5\u5177", search: "\u641c\u7d22\u5de5\u5177", vision: "\u770b\u56fe\u5de5\u5177" }[p.toolKind] ?? "\u5de5\u5177") : "\u5b50\u4ee3\u7406";
+    const toolItems = this.toolActions(profiles, o.toolRoutes, signal);
+    const kindText = (p) => p.kind === "tool" ? p.toolLabel || "工具" : "子代理";
     const profileItems = profiles.map((p, i) => sw(toAction({
       id: `allde.subagents.profile.${i}`,
       label: `${p.displayName || p.name}（${kindText(p)}）`,
@@ -930,8 +989,8 @@ var OcSubagentOptionsViewItem = class extends BaseActionViewItem {
       header("allde.subagents.modelHeader", OC_SUBAGENT_TEXT.modelTitle),
       modelSelect,
       new Separator(),
-      ...(profileItems.length ? [header("allde.subagents.profilesHeader", "\u5df2\u914d\u7f6e\u7684\u5b50\u4ee3\u7406 / \u5de5\u5177"), ...profileItems] : [header("allde.subagents.profilesEmpty", "\u8fd8\u6ca1\u6709\u914d\u7f6e\u5b50\u4ee3\u7406")]),
-      new Separator(),
+      ...(toolItems.length ? [header("allde.subagents.toolsHeader", "模型工具"), ...toolItems, new Separator()] : []),
+      ...(profileItems.length ? [new SubmenuAction("allde.subagents.profiles", "启用或停用配置（全局）", profileItems)] : []),
       toAction({ id: "allde.subagents.manage", label: "\u7ba1\u7406\u5b50\u4ee3\u7406\u2026", run: () => { void this.commandService?.executeCommand("allde.manageSubagents"); } })
     ];
   }

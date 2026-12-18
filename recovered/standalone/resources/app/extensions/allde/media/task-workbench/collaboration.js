@@ -461,7 +461,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
           paintSub();model.dispatchEvent(new Event('change',{bubbles:true}));
         }catch(err){notice(String(err?.message||err),true);}
       });
-      readMemberSub=()=>({maxDepth:Number(depth.value),modelMode,model:subRef?JSON.parse(modelValue(subRef)):null,allowedModels:Array.isArray(cfg.allowedModels)?cfg.allowedModels:[]});
+      readMemberSub=()=>({maxDepth:Number(depth.value),modelMode,model:subRef?JSON.parse(modelValue(subRef)):null,toolRoutes:cfg.toolRoutes||{},allowedModels:Array.isArray(cfg.allowedModels)?cfg.allowedModels:[]});
     }
     setModel(m?.model||null);
     if(opts.open===false){s1.open=!!(m?.personaId||m?.goal||m?.backstory);s2.open=!!(m?.tools||m?.writeScope||m?.confirm);s3.open=true;}

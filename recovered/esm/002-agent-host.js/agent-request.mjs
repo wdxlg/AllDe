@@ -156,7 +156,7 @@ function buildChatRequestBody(r, includeUsage = false, includeCacheKey = false) 
     ...r.genericReasoningEffort ? { reasoning_effort: r.genericReasoningEffort } : {},
     ...r.tools.length > 0 ? {
       tools: r.tools,
-      ...!r.deepSeekThinking ? { tool_choice: "auto" } : {}
+      ...!r.deepSeekThinking ? { tool_choice: r.routeTool ? { type: "function", function: { name: r.routeTool } } : "auto" } : {}
     } : {},
     ...sendKey ? { prompt_cache_key: r.promptCacheKey } : {},
     stream: true,
@@ -178,7 +178,7 @@ function buildAnthropicRequestBody(r) {
     ...anthropicSystemPrompt(r.messages) ? { system: [{ type: "text", text: anthropicSystemPrompt(r.messages), cache_control: { type: "ephemeral" } }] } : {},
     max_tokens: r.anthropicMaxOutputTokens,
     ...r.anthropicThinkingEnabled ? { thinking: { type: "enabled", budget_tokens: r.anthropicThinkingBudget } } : {},
-    ...r.anthropicTools.length > 0 ? { tools: r.anthropicTools.map((tool, index) => index === r.anthropicTools.length - 1 ? { ...tool, cache_control: { type: "ephemeral" } } : tool), tool_choice: { type: "auto" } } : {},
+    ...r.anthropicTools.length > 0 ? { tools: r.anthropicTools.map((tool, index) => index === r.anthropicTools.length - 1 ? { ...tool, cache_control: { type: "ephemeral" } } : tool), tool_choice: r.routeTool && !r.anthropicThinkingEnabled ? { type: "tool", name: r.routeTool } : { type: "auto" } } : {},
     ...cachePolicy.sendAnthropicMetadataUserId && r.promptCacheKey ? { metadata: { user_id: r.promptCacheKey } } : {},
     stream: true
   };
@@ -192,6 +192,13 @@ function buildResponsesRequestBody(r, includeCacheKey = true) {
     codex: r.codex
   });
   const sendKey = Boolean(includeCacheKey && r.promptCacheKey && (r.codex || cachePolicy.sendPromptCacheKeyBody));
+  // Only a tool's own run may request hosted capabilities. Never inject them in the caller.
+  const action = !r.toolsStopped && r.input2.subagentProfileToolRun && r.input2.profileToolKind;
+  const hosted = action && (r.codex || /^https:\/\/api\.openai\.com(?:\/|$)/i.test(r.input2.baseUrl))
+    ? ["image", "edit_image", "enhance"].includes(action) ? "image_generation" : ["search", "research", "web"].includes(action) ? "web_search" : null
+    : null;
+  const tools = hosted ? [...r.codexTools, { type: hosted }] : r.codexTools;
+  const choice = r.routeTool ? { type: "function", name: r.routeTool } : hosted && r.firstRequest ? { type: hosted } : "auto";
   return {
     model: r.input2.model,
     instructions: codexInstructions(r.messages),
@@ -201,7 +208,7 @@ function buildResponsesRequestBody(r, includeCacheKey = true) {
     ...sendKey ? { prompt_cache_key: r.promptCacheKey } : {},
     ...r.responsesReasoningEffort ? { reasoning: { effort: r.responsesReasoningEffort } } : {},
     ...r.codexServiceTier ? { service_tier: r.codexServiceTier } : {},
-    ...r.codexTools.length > 0 ? { tools: r.codexTools, tool_choice: "auto", parallel_tool_calls: true } : {}
+    ...tools.length > 0 ? { tools, tool_choice: choice, parallel_tool_calls: choice === "auto" } : {}
   };
 }
 

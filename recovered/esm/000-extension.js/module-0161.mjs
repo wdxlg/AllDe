@@ -4231,7 +4231,39 @@ var OC_SUBAGENT_PROFILE_NAME_RE = /^[a-z][a-z0-9-]{0,31}$/;
 var OC_SUBAGENT_TOOL_NAME_RE = /^[a-z][a-z0-9_]{0,47}$/;
 var OC_SUBAGENT_RESERVED = new Set(["lead", "subagent", "subagent_fork", "send_message", "list_agents", "wait_agent", "interrupt_agent", "list_subagent_models", "tool_search", "edit_context"]);
 var OC_SUBAGENT_EFFORT_CHOICES = ["", "low", "medium", "high", "xhigh"];
-var OC_SUBAGENT_TOOL_KINDS = ["general", "image", "search", "vision"];
+// 工具类型只在这里定义。菜单和运行时都使用同一份标识、中文行为及默认描述。
+const OC_MODEL_TOOL_TYPES = [
+  ["image", "生图", "图像", "根据描述或参考图生成新图片。"],
+  ["edit_image", "修图", "图像", "修改已有图片，包括局部重绘、换背景和去除物体。"],
+  ["enhance", "图片增强", "图像", "放大、修复或增强图片清晰度。"],
+  ["vision", "看图", "图像", "理解图片、截图或图表，回答有关内容的问题。"],
+  ["ocr", "文字识别", "图像", "识别图片中的文字、公式和表格，保留原始结构。"],
+  ["video", "生视频", "视频与音频", "根据描述或参考图生成视频。"],
+  ["edit_video", "视频编辑", "视频与音频", "根据要求剪辑或改编提供的视频素材。"],
+  ["video_analysis", "视频理解", "视频与音频", "分析视频内容，提取关键事件和时间点。"],
+  ["tts", "语音合成", "视频与音频", "把文字转换成朗读或配音音频。"],
+  ["asr", "语音转写", "视频与音频", "把录音中的语音转换成文字或字幕。"],
+  ["music", "生成音乐", "视频与音频", "根据风格、歌词和时长生成音乐。"],
+  ["sound", "生成音效", "视频与音频", "根据场景描述生成音效或环境声。"],
+  ["search", "联网搜索", "检索与分析", "在线查找最新信息，附可核查的来源链接。"],
+  ["web", "网页阅读", "检索与分析", "读取给定网址，提取相关正文和事实。"],
+  ["research", "深度研究", "检索与分析", "围绕问题开展多来源调研，交叉验证并引用来源。"],
+  ["document", "文档解析", "检索与分析", "解析提供的文档内容，提取结构和要点。"],
+  ["data", "数据分析", "检索与分析", "分析数据、趋势、异常和统计指标。"],
+  ["math", "数学计算", "检索与分析", "完成数学计算、推导或公式验证。"],
+  ["translate", "翻译", "文字与代码", "按要求翻译内容，保留术语、格式和语气。"],
+  ["summary", "摘要", "文字与代码", "归纳内容、提炼要点和行动项。"],
+  ["writing", "写作", "文字与代码", "根据给定主题和受众撰写文章或文案。"],
+  ["rewrite", "改写润色", "文字与代码", "校对或改写现有文字，改善表达和可读性。"],
+  ["extract", "信息提取", "文字与代码", "把指定信息整理为结构化数据。"],
+  ["code", "代码生成", "文字与代码", "根据明确需求生成代码片段。"],
+  ["review", "代码审查", "文字与代码", "审查提供的代码，指出问题和修改建议。"],
+  ["custom", "自定义", "其他", ""]
+];
+const ocToolTypes = new Map(OC_MODEL_TOOL_TYPES.map(([id, label, group, description]) => [id, { label, group, description }]));
+function ocModelToolKey(p) {
+  return p.toolKind === "custom" ? `custom_${p.id}` : p.toolKind;
+}
 var ocSubagentsPanel;
 var ocSubagentProfileListeners = new Set();
 function ocSubagentProfilesFile() {
@@ -4251,7 +4283,8 @@ function ocNormalizeSubagentProfile(raw) {
     displayName: typeof r.displayName === "string" ? r.displayName.trim().slice(0, 80) : "",
     description: typeof r.description === "string" ? r.description.trim().slice(0, 4000) : "",
     kind,
-    toolKind: kind === "tool" && OC_SUBAGENT_TOOL_KINDS.includes(r.toolKind) ? r.toolKind : "general",
+    // 旧版 general 由名称和描述判断，与自定义一致。
+    toolKind: kind === "tool" ? ocToolTypes.has(r.toolKind) ? r.toolKind : "custom" : "general",
     enabled: r.enabled !== false,
     model: ocSubagentModelRefClean(r.model),
     reasoningEffort: OC_SUBAGENT_EFFORT_CHOICES.includes(r.reasoningEffort) ? r.reasoningEffort : "",
@@ -4303,11 +4336,36 @@ function ocValidateSubagentProfile(p, list) {
   if (list.some((x) => x.id !== p.id && x.name === p.name)) throw new Error("已有同名条目：" + p.name);
   if (p.canCall.includes(p.name)) throw new Error("子代理不能调用它自己");
 }
-// 给输入框下拉（简单开关）和运行时用：full=true 时返回完整配置（只含已启用的）
-function ocListSubagentProfiles(full) {
+// 一个预设行为只暴露一个实现；自定义逐个保留。覆盖仅作用于本次请求，不写回全局配置。
+function ocRoutedProfiles(list, routes) {
+  const groups = new Map();
+  for (const p of list) {
+    if (p.kind !== "tool") continue;
+    const key = ocModelToolKey(p);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(p);
+  }
+  const selected = new Set();
+  for (const [key, profiles] of groups) {
+    const route = Object.hasOwn(routes, key) ? routes[key] : void 0;
+    if (route === "none") continue;
+    const model = ocSubagentModelRefClean(route);
+    const chosen = profiles.find((p) => route === `profile:${p.id}` || model && p.model?.vendor === model.vendor && p.model.id === model.id) ?? profiles[0];
+    if (model) chosen.model = model;
+    chosen.toolLabel = ocToolTypes.get(chosen.toolKind).label;
+    selected.add(chosen);
+  }
+  return list.filter((p) => p.kind !== "tool" || selected.has(p));
+}
+function ocListSubagentProfiles(full, routes) {
   const list = ocLoadSubagentProfiles();
-  if (full) return list.filter((p) => p.enabled);
-  return list.map((p) => ({ id: p.id, name: p.name, displayName: p.displayName, kind: p.kind, toolKind: p.toolKind, description: p.description.slice(0, 300), enabled: p.enabled, modelName: p.model ? p.model.name || p.model.id : "" }));
+  if (full) {
+    const active = list.filter((p) => p.enabled);
+    return routes && typeof routes === "object" ? ocRoutedProfiles(active, routes) : active;
+  }
+  return list.map((p) => ({ id: p.id, name: p.name, displayName: p.displayName, kind: p.kind, toolKind: p.toolKind,
+    ...p.kind === "tool" ? { toolKey: ocModelToolKey(p), toolLabel: ocToolTypes.get(p.toolKind).label, model: p.model } : {},
+    description: p.description.slice(0, 300), enabled: p.enabled, modelName: p.model ? p.model.name || p.model.id : "" }));
 }
 function ocSetSubagentProfileEnabled(id, on) {
   const list = ocLoadSubagentProfiles();
@@ -4370,10 +4428,22 @@ function manageAllDeSubagents(context) {
           if (msg.profile?.id && i < 0) throw new Error("条目已被删除，请重新新建");
           const old = list[i];
           if (old && old.kind !== p.kind) throw new Error("请在对应分类下新建条目");
+          if (p.kind === "tool") {
+            const type = ocToolTypes.get(p.toolKind);
+            p.name = old?.name || "";
+            if (p.toolKind === "custom" && !p.displayName) throw new Error("请给自定义工具起一个名称");
+            p.displayName ||= type.label;
+            p.description ||= type.description;
+            if (!old) {
+              p.toolsMode = "none";
+              p.tools = [];
+              if (p.toolKind === "video" || p.toolKind === "edit_video") p.timeoutSec = 900;
+            }
+          }
           p.displayName ||= p.description.split(/\r?\n/)[0].slice(0, 32) || p.name;
           if (!p.displayName) throw new Error("填一个名称或一句职责即可");
           if (list.some((x) => x.id !== p.id && x.kind === p.kind && (x.displayName || x.name) === p.displayName)) throw new Error("该名称已使用，请换一个名称");
-          p.name ||= old?.name || ocFreeProfileName(list, p.kind, p.displayName);
+          p.name ||= old?.name || ocFreeProfileName(list, p.kind, p.kind === "tool" ? `model_${p.toolKind}` : p.displayName);
           p.description ||= p.displayName;
           if (old) p.enabled = old.enabled;
           ocValidateSubagentProfile(p, list);
@@ -4437,7 +4507,7 @@ function manageAllDeSubagents(context) {
   panel.webview.html = ocWinHtml("子代理", `
 <main id="library">
   <div class="sa-line"><h1>子代理</h1><span class="muted grow" id="cnt"></span><button id="newAgent" class="primary">新建子代理</button><button id="newTool">新建模型工具</button></div>
-  <p class="muted">对话中将「子代理模型」设为「自选」，主模型就会按职责选择已启用的子代理。修改从下一轮对话生效。</p>
+  <p class="muted">「自选」让主模型按职责选择子代理。模型工具按行为单独生效，在对话的子代理菜单中选「无」即可改用模型自身能力。</p>
   <div class="sa-line" id="searchBar"><label class="search grow">${OC_ICONS.search}<input id="q" type="text" placeholder="搜索名称、职责或模型" aria-label="搜索名称、职责或模型"></label><button id="rf" class="ghost">${OC_ICONS.refresh}刷新</button></div>
   <section id="starter" hidden><h2>从常用职责开始</h2><div class="sa-templates"></div></section>
   <div id="list"></div>
@@ -4446,26 +4516,49 @@ function manageAllDeSubagents(context) {
 <section id="form" class="form hidden" aria-labelledby="fTitle">
 <h1 id="fTitle">新建子代理</h1><p class="muted" id="fHint"></p>
 <div class="sa-fields">
-  <div><label for="fName">名称</label><input id="fName" type="text" maxlength="80" placeholder="例如：代码审查员"></div>
-  <div id="kindBox"><label for="fToolKind">工具能力</label><select id="fToolKind"><option value="general">通用</option><option value="image">生图</option><option value="search">搜索</option><option value="vision">看图</option></select></div>
+  <div id="kindBox"><label for="fToolKind">工具类型</label><select id="fToolKind"></select></div>
+  <div><label for="fModel">模型</label><button id="fModel" aria-haspopup="dialog" aria-expanded="false"><span></span><span aria-hidden="true">▾</span></button></div>
 </div>
-<label for="fDesc">职责 <span class="muted">· 选填，帮助主模型决定何时调用</span></label><textarea id="fDesc" maxlength="4000" rows="2" placeholder="例如：审查代码改动，说明影响并给出改进建议。"></textarea>
-<label for="fModel">模型</label><button id="fModel" aria-haspopup="dialog" aria-expanded="false"><span></span><span aria-hidden="true">▾</span></button>
+<label for="fName">名称</label><input id="fName" type="text" maxlength="80" placeholder="例如：代码审查员">
+<label for="fDesc"><span id="descTitle">职责</span> <span class="muted">· 选填，可修改</span></label><textarea id="fDesc" maxlength="4000" rows="2"></textarea>
 <p id="policy" class="muted">此处的模型用于「自选」。对话中选择「跟随」或指定模型时，以对话设置为准。</p>
 <details id="advanced"><summary>高级设置 <span class="muted">· 提示词、工具权限与运行限制</span></summary>
 <div class="sa-fields"><div><label for="fKey">调用标识</label><input id="fKey" type="text" placeholder="留空自动生成" spellcheck="false"></div>
 <div><label for="fEffort">推理强度</label><select id="fEffort"><option value="">跟随模型设置</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select></div></div>
 <label for="fPrompt">系统提示词</label><textarea id="fPrompt" maxlength="32000" rows="4" placeholder="补充角色、工作方式或输出格式"></textarea>
-<div class="sa-fields"><div><label for="fToolsMode">允许使用的工具</label><select id="fToolsMode"><option value="inherit">继承主代理工具</option><option value="custom">仅允许勾选的工具</option><option value="none">不使用工具</option></select></div><div><label for="fMax">并行上限（0 = 不限）</label><input id="fMax" type="number" min="0" max="64"></div><div id="timeoutBox"><label for="fTimeout">超时（秒）</label><input id="fTimeout" type="number" min="10" max="1800"></div></div>
+<div class="sa-fields"><div><label for="fToolsMode">允许使用的工具</label><select id="fToolsMode"><option value="inherit">继承主代理工具</option><option value="custom">仅允许勾选的工具</option><option value="none">不使用工具</option></select></div><div><label for="fMax">并行上限（0 = 不限）</label><input id="fMax" type="number" min="0" max="64" step="1"></div></div>
 <div id="toolsBox" class="hidden"><div class="toolbar"><label class="search">${OC_ICONS.search}<input id="tq" type="text" placeholder="筛选工具"></label><span id="tcnt" class="pill"></span></div><div id="fTools"></div></div>
 <div id="callsBox"><h2>可调用的子代理</h2><p class="muted">仍受对话的嵌套深度和并行上限限制。</p><div id="fCalls"></div></div>
 </details>
 <div class="sa-line sa-actions"><span class="grow" id="ferr" role="alert"></span><button id="fCancel">取消</button><button id="fSave" class="primary" title="Ctrl / ⌘ + Enter">保存</button></div>
 </section>`,
 `let S={profiles:[],tools:[]},E=null,FM=null,TS=new Set(),closed=new Set(),tclosed=null,pickId=0,opener;
-const KT={general:"通用",image:"生图",search:"搜索",vision:"看图"};
+const types=${JSON.stringify(Object.fromEntries(ocToolTypes))};
+const typeGroups=new Map();
+for(const [key,type] of Object.entries(types)){
+  if(!typeGroups.has(type.group)){
+    const group=document.createElement("optgroup");group.label=type.group;
+    typeGroups.set(type.group,group);$("#fToolKind").append(group);
+  }
+  typeGroups.get(type.group).append(new Option(type.label,key));
+}
+let autoName="",autoDesc="";
+function syncType(){
+  const key=$("#fToolKind").value,t=types[key],custom=key==="custom";
+  const name=$("#fName"),desc=$("#fDesc");
+  if(!name.value.trim()||name.value===autoName){
+    let label=custom?"":t.label;
+    for(let i=2;label&&S.profiles.some(p=>p.id!==E.id&&p.kind==="tool"&&(p.displayName||p.name)===label);i++)label=t.label+" "+i;
+    name.value=autoName=label;
+  }
+  if(!desc.value.trim()||desc.value===autoDesc)desc.value=autoDesc=t.description;
+  name.placeholder=custom?"例如：品牌用语检查":"给这个工具起名";
+  desc.placeholder=custom?"例如：发布文案前，检查是否符合品牌用语规范。":"说明这个工具的适用场景和期望结果";
+  $("#fHint").textContent=custom?"主模型根据名称和描述判断何时调用。":"需要「"+t.label+"」时调用此工具。请选择支持该能力的模型。";
+}
+$("#fToolKind").onchange=syncType;
 function mname(m){return m?(m.name||m.id):"";}
-function kindLabel(p){return p.kind==="tool"?(KT[p.toolKind]||"通用")+"工具":"子代理";}
+function kindLabel(p){return p.kind==="tool"?(types[p.toolKind]||types.custom).label:"子代理";}
 function num(v,d){const n=Math.round(Number(String(v||"").trim()));return Number.isFinite(n)&&n>=0?n:d;}
 function groupHtml(key,title,items,q){const on=items.filter(p=>p.enabled).length,all=items.length&&on===items.length;
 if(!items.length)return "";
@@ -4488,7 +4581,7 @@ for(const [name,description] of starters){
 }
 function r(){
   const q=$("#q").value.trim().toLowerCase();
-  const v=S.profiles.filter(p=>[p.displayName,p.name,p.description,mname(p.model)].join(" ").toLowerCase().includes(q));
+  const v=S.profiles.filter(p=>[kindLabel(p),p.displayName,p.name,p.description,mname(p.model)].join(" ").toLowerCase().includes(q));
   $("#cnt").textContent=S.profiles.length?S.profiles.filter(p=>p.enabled).length+" / "+S.profiles.length+" 已启用":"";
   $("#searchBar").hidden=!S.profiles.length&&!q;
   $("#starter").hidden=!!q||S.profiles.some(p=>p.kind==="agent");
@@ -4519,12 +4612,21 @@ function show(p,kind,defaults={}){
   $("#fHint").textContent=p?"修改将从下一轮对话生效。":"填一个名称或一句职责即可，调用标识会自动生成。";
   $("#fName").value=E.displayName||E.name||"";$("#fName").placeholder=tool?"例如：图片生成":"例如：代码审查员";
   $("#fKey").maxLength=tool?48:32;$("#fKey").value=E.name||"";
-  $("#fDesc").value=E.description||"";$("#fToolKind").value=E.toolKind||"general";
-  $("#kindBox").hidden=$("#timeoutBox").hidden=!tool;$("#policy").hidden=tool;
+  $("#fDesc").value=E.description||"";$("#fToolKind").value=tool?(E.toolKind||"image"):"custom";
+  $("#kindBox").hidden=!tool;$("#policy").hidden=$("#advanced").hidden=tool;
+  $("#descTitle").textContent=tool?"描述":"职责";
+  $("#fDesc").placeholder="例如：审查代码改动，说明影响并给出改进建议。";
+  autoName=autoDesc="";
+  if(tool){
+    const t=types[$("#fToolKind").value];
+    if(p&&p.displayName===t.label)autoName=t.label;
+    if(p&&p.description===t.description)autoDesc=t.description;
+    syncType();
+  }
   $("#fEffort").value=E.reasoningEffort||"";$("#fPrompt").value=E.systemPrompt||"";
-  $("#fToolsMode").value=E.toolsMode;$("#fMax").value=E.maxActive||0;$("#fTimeout").value=E.timeoutSec||300;
+  $("#fToolsMode").value=E.toolsMode;$("#fMax").value=E.maxActive||0;
   $("#tq").value="";$("#ferr").textContent="";$("#fSave").textContent=p?"保存":"创建";
-  modelLabel();toolsUi();drawCalls();window.scrollTo(0,0);$("#fName").focus();
+  modelLabel();if(!tool){toolsUi();drawCalls();}window.scrollTo(0,0);$(tool?"#fToolKind":"#fName").focus({preventScroll:true});
 }
 function hide(){E=null;pickId++;$("#form").classList.add("hidden");$("#library").hidden=false;r();(opener?.isConnected?opener:$("#newAgent")).focus();}
 $("#newAgent").onclick=()=>show(null,"agent");$("#newTool").onclick=()=>show(null,"tool");$("#fCancel").onclick=hide;
@@ -4540,11 +4642,18 @@ $("#fModel").onclick=()=>{
 $("#fSave").onclick=()=>{
   if(!E||$("#fSave").disabled)return;
   const displayName=$("#fName").value.trim(),description=$("#fDesc").value.trim();
+  if(E.kind==="tool"){
+    if(!displayName&&$("#fToolKind").value==="custom"){$("#ferr").textContent="请给自定义工具起一个名称";$("#fName").focus();return;}
+    $("#fSave").disabled=$("#fCancel").disabled=true;
+    vs.postMessage({type:"save",profile:{...E,toolKind:$("#fToolKind").value,displayName,description,model:FM}});
+    return;
+  }
   if(!displayName&&!description){$("#ferr").textContent="请填写名称或职责";$("#fName").focus();return;}
+  if(!$("#fMax").checkValidity()){$("#advanced").open=true;$("#fMax").focus();$("#ferr").textContent="并行上限应为 0 到 64 的整数";return;}
   $("#fSave").disabled=$("#fCancel").disabled=true;
   vs.postMessage({type:"save",profile:{...E,displayName,description,name:$("#fKey").value.trim(),toolKind:$("#fToolKind").value,
     model:FM,reasoningEffort:$("#fEffort").value,systemPrompt:$("#fPrompt").value,toolsMode:$("#fToolsMode").value,tools:[...TS],
-    canCall:E.kind==="agent"?calls():[],maxActive:Math.min(64,num($("#fMax").value,0)),timeoutSec:num($("#fTimeout").value,300)||300}});
+    canCall:calls(),maxActive:Math.min(64,num($("#fMax").value,0))}});
 };
 $("#form").onkeydown=e=>{
   if(e.isComposing||e.key!=="Enter"||!(e.metaKey||e.ctrlKey||e.target===$("#fName")))return;
@@ -4561,12 +4670,12 @@ const it=e.target.closest("[data-ed]");if(it){const p=S.profiles.find(x=>x.id===
 $("#q").addEventListener("input",r);$("#rf").onclick=()=>vs.postMessage({type:"refresh"});$("#raw").onclick=()=>vs.postMessage({type:"openFile"});
 window.addEventListener("message",e=>{
   const d=e.data;
-  if(d.type==="state"){S=d;if(E){E.canCall=calls();drawCalls();toolsUi();}else r();}
+  if(d.type==="state"){S=d;if(!E)r();else if(E.kind==="agent"){E.canCall=calls();drawCalls();toolsUi();}}
   if(d.type==="saved"||d.type==="saveError")$("#fSave").disabled=$("#fCancel").disabled=false;
   if(d.type==="saved"){if(!E?.id){$("#q").value="";closed.delete(E?.kind);}hide();toast("已保存，下一轮对话生效");}
   if(d.type==="saveError"){
     $("#ferr").textContent=d.text;
-    if(/小写字母|保留名字|同名条目|调用它自己/.test(d.text)){$("#advanced").open=true;$("#fKey").focus();}
+    if(E?.kind==="agent"&&/小写字母|保留名字|同名条目|调用它自己/.test(d.text)){$("#advanced").open=true;$("#fKey").focus();}
   }
   if(d.type==="deleted"&&E?.id===d.id)hide();
   if(d.type==="picked"&&E&&d.target===pickId){
@@ -4585,16 +4694,21 @@ h1{font-size:20px}h2{font-size:14px;margin:20px 0 10px}p.muted{margin:6px 0 16px
 .sa-templates button:hover{background:var(--hv);border-color:var(--vscode-focusBorder)}
 #list .name{display:flex;align-items:center;gap:6px;flex-wrap:wrap;overflow-wrap:anywhere}#list .tag{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #list .acts{display:flex;align-items:center;flex-wrap:wrap;gap:4px}#list .acts .sw{margin-inline-start:6px}
-#form{max-width:680px;margin:auto;display:block}#form>label,.sa-fields label{display:block;margin:12px 0 5px}
-#form input:not([type=checkbox]),#form textarea,#form select,#fModel{width:100%;min-width:0;max-width:100%;font:inherit}
-#form input:not([type=checkbox]),#form select,#fModel{min-height:32px}#form textarea{min-height:56px;line-height:1.55}
+#form{max-width:720px;margin:auto;display:block}#form>label,#advanced>label,.sa-fields label{display:block;margin:10px 0 5px}
+#form input:not([type=checkbox]),#form textarea,#form select,#fModel{box-sizing:border-box;width:100%;min-width:0;max-width:100%;font:inherit;vertical-align:middle}
+#form input[type=number]{color:var(--vscode-input-foreground,var(--vscode-foreground));background:var(--vscode-input-background,var(--bg2));border:1px solid var(--vscode-input-border,var(--bd));border-radius:4px;padding:5px 8px;appearance:textfield}
+#form :is(input,select,textarea,button){scroll-margin-block:16px 68px}#form .sa-actions{border-top:1px solid var(--bd)}
+#form input[type=number]::-webkit-inner-spin-button,#form input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+#form input:not([type=checkbox]):focus,#form textarea:focus,#form select:focus,#fModel:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:-1px}
+#form input:not([type=checkbox]),#form select,#fModel{height:32px}#form textarea{min-height:56px;line-height:1.55}
+#form #fHint{margin-bottom:10px}#form #policy{margin-bottom:8px}#form .search{min-width:0;flex:1}
 #fModel{justify-content:space-between;background:var(--vscode-dropdown-background);color:var(--vscode-dropdown-foreground);border:1px solid var(--vscode-dropdown-border,var(--bd))}
 #fModel span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#fModel[aria-expanded=true]{border-color:var(--vscode-focusBorder)}
-.sa-fields{display:flex;gap:12px;flex-wrap:wrap}.sa-fields>div{flex:1 1 145px;min-width:0}.sa-fields>div:first-child{flex-grow:2}
-#advanced{border-block:1px solid var(--bd);margin-top:18px}#advanced summary{cursor:pointer;padding:12px 0;font-weight:600}#advanced[open]{padding-bottom:18px}
+.sa-fields{display:flex;gap:12px;flex-wrap:wrap}.sa-fields>div{flex:1 1 145px;min-width:0}.sa-fields>div:first-child{flex-grow:2}.sa-fields>#kindBox{flex:0 1 190px}
+#advanced{border-top:1px solid var(--bd);margin-top:18px}#advanced summary{cursor:pointer;padding:12px 0;font-weight:600}#advanced[open]{padding-bottom:18px}
 #advanced summary span{font-weight:400}#fTools{max-height:36vh;overflow:auto}#ferr{color:var(--vscode-errorForeground);overflow-wrap:anywhere}
 .sa-actions{position:sticky;bottom:0;z-index:3;background:var(--vscode-editor-background);padding:14px 0}.sa-actions button{min-width:72px;justify-content:center}
-@media(max-width:530px){#list .item{flex-wrap:wrap}#list .item>.grow{flex:1 1 100%}#list .acts{margin-left:auto}#cnt{flex-basis:50%}.sa-fields{gap:0}.sa-fields>div{flex-basis:100%}}
+@media(max-width:530px){#list .item{flex-wrap:wrap}#list .item>.grow{flex:1 1 100%}#list .acts{margin-left:auto}#cnt{flex-basis:50%}.sa-fields{gap:0}.sa-fields>div,.sa-fields>#kindBox{flex-basis:100%}}
 `);
 }
 

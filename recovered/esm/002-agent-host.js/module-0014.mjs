@@ -225,7 +225,11 @@ function parseSubagentProfiles(value) {
     out.push({
       name,
       kind,
-      toolKind: ["image", "search", "vision"].includes(row.toolKind) ? row.toolKind : "general",
+      // 类型表由扩展维护；旧 general 按名称与描述进行语义匹配。
+      toolKind: kind === "tool" && typeof row.toolKind === "string" && /^[a-z][a-z0-9_]{0,39}$/.test(row.toolKind) && row.toolKind !== "general" ? row.toolKind : "custom",
+      toolLabel: typeof row.toolLabel === "string" ? row.toolLabel.trim().slice(0, 80) : "",
+      displayName: typeof row.displayName === "string" ? row.displayName.trim().slice(0, 80) : "",
+      modelUnavailable: kind === "tool" && !runtime && Boolean(row.modelRef || row.runtime),
       description: typeof row.description === "string" ? row.description.slice(0, 4e3) : "",
       systemPrompt: typeof row.systemPrompt === "string" ? row.systemPrompt.slice(0, 32e3) : "",
       toolsMode: ["inherit", "custom", "none"].includes(row.toolsMode) ? row.toolsMode : kind === "tool" ? "none" : "inherit",

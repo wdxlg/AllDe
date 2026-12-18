@@ -149,6 +149,15 @@ export function createCollabAgentEngine(deps) {
       const subagentBlock = options.subagentParams && typeof options.subagentParams === 'object'
         ? options.subagentParams
         : { subagents: false };
+      const allowedTools = definitions.map(tool => tool.name);
+      const approveTools = [];
+      for (const profile of subagentBlock.subagentProfiles || []) {
+        if (profile.kind !== 'tool' || executors.has(profile.name)) continue;
+        const decision = deps.modelToolPermission?.(profile.name, options.chatTaskOwnerId);
+        if (!['ask', 'allow', 'own'].includes(decision)) continue;
+        allowedTools.push(profile.name);
+        if (decision === 'ask') approveTools.push(profile.name);
+      }
       const isDutyModel = runtimeModel.dutyModel === true || runtimeModel.providerKey === 'oc-duty' || options.model?.vendor === 'oc-duty' || String(options.model?.id || '').includes('oc-duty:');
       const effectiveCompaction = isDutyModel
         ? { auto: false }
@@ -194,7 +203,7 @@ export function createCollabAgentEngine(deps) {
         history: Array.isArray(options.history) ? options.history : [],
         workspaceRoot: root,
         workspaceRoots: roots,
-        allowedTools: definitions.map(tool => tool.name),
+        allowedTools, approveTools,
         externalTools: definitions,
         // 所有工具都走协作执行器，agent-host 不再用自己的工作区工具绕过租约、写入范围和对话权限。
         externalToolsOnly: true,

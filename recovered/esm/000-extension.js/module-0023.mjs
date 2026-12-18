@@ -613,7 +613,7 @@ async function activate(context) {
     vscode22.commands.registerCommand("allde.openMemory", () => manageAllDeMemory(context)),
     // AllDe subagent-window-20261218: 子代理窗口 + 输入框子代理下拉的简单开关 + 运行时读取已启用的子代理 / 模型工具
     vscode22.commands.registerCommand("allde.manageSubagents", () => manageAllDeSubagents(context)),
-    vscode22.commands.registerCommand("allde.subagentProfiles.list", (full) => ocListSubagentProfiles(full === true || full === "full")),
+    vscode22.commands.registerCommand("allde.subagentProfiles.list", (full, routes) => ocListSubagentProfiles(full === true || full === "full", routes)),
     vscode22.commands.registerCommand("allde.subagentProfiles.setEnabled", (id, on) => ocSetSubagentProfileEnabled(String(id ?? ""), on !== false)),
     vscode22.commands.registerCommand("allde.attachContext", () => allDeAttachContext(context)),
     vscode22.commands.registerCommand("allde.manageProviders", async () => {

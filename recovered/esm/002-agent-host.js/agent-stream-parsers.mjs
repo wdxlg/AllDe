@@ -38,11 +38,14 @@ function ocSaveMediaMarkdown(b64, mime) {
     return "";
   }
 }
-function ocMediaFromUrl(url) {
+function ocMediaFromUrl(url, type = "image") {
   if (typeof url !== "string" || !url) return "";
   const m = url.match(/^data:([^;,]+)?(?:;[^,]*)?;base64,(.*)$/s);
   if (m) return ocSaveMediaMarkdown(m[2], m[1]);
-  if (/^https?:\/\//i.test(url)) return "\n\n![image](" + url + ")\n\n";
+  if (/^https?:\/\//i.test(url)) {
+    const label = /video/i.test(type) ? "[视频]" : /audio/i.test(type) ? "[音频]" : "![image]";
+    return `\n\n${label}(${url.replace(/\(/g, "%28").replace(/\)/g, "%29").replace(/\s/g, encodeURIComponent)})\n\n`;
+  }
   return "";
 }
 function ocMediaPartText(part) {
@@ -50,20 +53,30 @@ function ocMediaPartText(part) {
   if (!part || typeof part !== "object") return "";
   if ((part.type === "text" || part.type === "output_text") && typeof part.text === "string") return part.text;
   if (typeof part.refusal === "string") return part.refusal;
+  const video = part.video_url ?? part.videoUrl;
+  if (video) return ocMediaFromUrl(typeof video === "string" ? video : video.url, "video");
+  const audio = part.audio_url ?? part.audioUrl;
+  if (audio) return ocMediaFromUrl(typeof audio === "string" ? audio : audio.url, "audio");
+  if (/^(output_)?video$/.test(part.type) && (part.data || part.b64_json)) return ocSaveMediaMarkdown(part.data || part.b64_json, part.mime_type || `video/${part.format || "mp4"}`);
   const iu = part.image_url ?? part.imageUrl;
   if (iu) return ocMediaFromUrl(typeof iu === "string" ? iu : iu.url);
   if (typeof part.b64_json === "string") return ocSaveMediaMarkdown(part.b64_json, part.mime_type ?? "image/png");
   const inline = part.inline_data ?? part.inlineData;
   if (inline?.data) return ocSaveMediaMarkdown(inline.data, inline.mime_type ?? inline.mimeType);
   if (part.source?.type === "base64" && part.source.data) return ocSaveMediaMarkdown(part.source.data, part.source.media_type);
-  if (typeof part.source?.url === "string") return ocMediaFromUrl(part.source.url);
+  if (typeof part.source?.url === "string") return ocMediaFromUrl(part.source.url, part.source.media_type || part.type);
   if (part.type === "output_audio" || part.type === "input_audio") return ocSaveMediaMarkdown(part.data ?? part.input_audio?.data, "audio/" + (part.format ?? part.input_audio?.format ?? "wav"));
-  if (typeof part.url === "string" && /^(data:|https?:)/i.test(part.url) && /image|video|audio/i.test(String(part.type || ""))) return ocMediaFromUrl(part.url);
+  if (typeof part.url === "string" && /^(data:|https?:)/i.test(part.url) && /image|video|audio/i.test(String(part.type || ""))) return ocMediaFromUrl(part.url, part.type);
   return "";
 }
 function ocMediaExtrasText(message) {
   let out = "";
-  for (const p of Array.isArray(message?.images) ? message.images : []) out += ocMediaPartText(p);
+  for (const [type, parts] of [["image", message?.images], ["video", message?.videos], ["audio", message?.audios]]) {
+    for (const part of Array.isArray(parts) ? parts : []) {
+      out += typeof part === "string" ? ocMediaFromUrl(part, type) : ocMediaPartText({ type, ...part });
+    }
+  }
+  if (message?.video_url || message?.videoUrl || message?.audio_url || message?.audioUrl) out += ocMediaPartText(message);
   return out;
 }
 
@@ -579,7 +592,8 @@ async function parseChatCompletionResponse(response, endpoint, timers, onContent
     }
     if (reasoning) onReasoningDelta(reasoning);
     if (content) onContentDelta(content);
-    const ocMediaMsg = Array.isArray(message.content) || message.images || message.audio ? { ...message, content: message.content, images: void 0, audio: void 0 } : message; // media-out-20261213
+    const ocMediaMsg = Array.isArray(message.content) || message.images || message.audio || message.videos || message.audios || message.video_url || message.videoUrl || message.audio_url || message.audioUrl
+      ? { ...message, content: content || null, images: void 0, audio: void 0, videos: void 0, audios: void 0, video_url: void 0, videoUrl: void 0, audio_url: void 0, audioUrl: void 0 } : message;
     const normalizedMessage = reasoning && !message.reasoning_content ? { ...ocMediaMsg, content: content || null, reasoning_content: reasoning } : content !== message.content && (typeof message.content === "string" || ocMediaMsg !== message) ? { ...ocMediaMsg, content: content || null } : message;
     const usage = normalizeModelUsage(responseUsage(payload), "openai");
     return { message: normalizedMessage, finishReason: choice?.finish_reason, emittedContent: Boolean(content), ...usage ? { usage } : {} };
@@ -621,20 +635,26 @@ async function parseChatCompletionResponse(response, endpoint, timers, onContent
   }
   return processor.result();
 }
-function codexOutputSnapshot(payload) {
+function ocResponseMedia(item) {
+  if (item?.type === "image_generation_call" && typeof item.result === "string" && item.result) return ocSaveMediaMarkdown(item.result, "image/" + (item.output_format ?? "png"));
+  if (item?.type === "message") return (Array.isArray(item.content) ? item.content : []).filter(part => part && typeof part === "object" && !["output_text", "text", "refusal"].includes(part.type)).map(ocMediaPartText).join("");
+  return /^(?:output_)?(?:image|video|audio)(?:_url)?$/.test(item?.type) ? ocMediaPartText(item) : "";
+}
+function codexOutputSnapshot(payload, collectMedia = ocResponseMedia) {
   const content = [];
   const reasoning = [];
   const toolCalls = [];
   const response = payload?.response ?? payload;
-  for (const item of Array.isArray(response?.output) ? response.output : []) {
+  for (const [index, item] of (Array.isArray(response?.output) ? response.output : []).entries()) {
     if (item?.type === "message") {
       for (const part of Array.isArray(item.content) ? item.content : []) {
         if (part?.type === "output_text" && typeof part.text === "string") content.push(part.text);
         if (part?.type === "refusal" && typeof part.refusal === "string") content.push(part.refusal);
-        if (part && part.type !== "output_text" && part.type !== "refusal") { const t = ocMediaPartText(part); if (t) content.push(t); } // media-out-20261213
+        if (part?.type === "text" && typeof part.text === "string") content.push(part.text);
       }
     }
-    if (item?.type === "image_generation_call" && typeof item.result === "string" && item.result) { const t = ocSaveMediaMarkdown(item.result, "image/" + (item.output_format ?? "png")); if (t) content.push(t); } // media-out-20261213
+    const media = collectMedia(item, index);
+    if (media) content.push(media);
     if (item?.type === "reasoning") {
       for (const part of Array.isArray(item.summary) ? item.summary : []) {
         if (typeof part?.text === "string" && part.text) reasoning.push(part.text);
@@ -658,6 +678,17 @@ function codexOutputSnapshot(payload) {
 }
 function createCodexEventStreamProcessor(timers, onContentDelta, onReasoningDelta, requireCompletedEvent) {
   const toolCalls = /* @__PURE__ */ new Map();
+  // output_item.done 与 response.completed 经常包含相同的文件；只写入一次。
+  const mediaItems = new Set();
+  const emitMedia = (item, index) => {
+    const key = item?.id ?? index;
+    if (mediaItems.has(key)) return;
+    const markdown = ocResponseMedia(item);
+    if (!markdown) return;
+    mediaItems.add(key);
+    content += markdown;
+    onContentDelta(markdown);
+  };
   let buffer = "";
   let content = "";
   let emittedContent = false;
@@ -704,11 +735,7 @@ function createCodexEventStreamProcessor(timers, onContentDelta, onReasoningDelt
       onReasoningDelta(payload.delta);
       return;
     }
-    if (type === "response.output_item.done" && payload.item?.type === "image_generation_call" && typeof payload.item.result === "string" && payload.item.result) { // media-out-20261213
-      const t = ocSaveMediaMarkdown(payload.item.result, "image/" + (payload.item.output_format ?? "png"));
-      if (t) { content += t; emittedContent = true; onContentDelta(t); }
-      return;
-    }
+    if (type === "response.output_item.done") emitMedia(payload.item, payload.output_index);
     if (type === "response.output_item.added" || type === "response.output_item.done") {
       mergeToolCall(payload.item, `item-${payload.output_index ?? toolCalls.size}`, type === "response.output_item.added", payload.output_index);
       return;
@@ -740,16 +767,17 @@ function createCodexEventStreamProcessor(timers, onContentDelta, onReasoningDelt
         const reason = responsePayload?.incomplete_details?.reason;
         throw new Error(`Codex Responses request incomplete${typeof reason === "string" ? `: ${reason}` : "."}`);
       }
-      const snapshot = codexOutputSnapshot(responsePayload);
+      const snapshot = codexOutputSnapshot(responsePayload, emitMedia);
       if (!emittedReasoning && snapshot.reasoning) {
         emittedReasoning = true;
         onReasoningDelta(snapshot.reasoning);
       }
       if (!emittedContent && snapshot.content) {
-        content = snapshot.content;
+        content += snapshot.content;
         emittedContent = true;
         onContentDelta(snapshot.content);
       }
+      if (mediaItems.size) emittedContent = true;
       snapshot.toolCalls.forEach((call, index) => mergeToolCall({
         type: "function_call",
         call_id: call.id,

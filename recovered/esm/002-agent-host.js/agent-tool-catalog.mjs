@@ -237,18 +237,22 @@ function subagentProfileParam(profiles, auto) {
   return { agent: { type: "string", enum: profiles.map((p) => p.name), description: `${hint} Available: ${profiles.map((p) => `${p.name} — ${String(p.description || "").replace(/\s+/g, " ").slice(0, 240)}`).join("; ")}` } };
 }
 // 模型工具（kind=tool）：注册成主模型可直接调用的工具，名字 / 描述就是配置里的
-var SUBAGENT_PROFILE_TOOL_HINT = { image: " Returns the path(s) of the generated image file(s).", search: " Returns the search result as text.", vision: " Pass the image file path(s) to look at in `images`.", general: "" };
+const OC_IMAGE_INPUT_ACTIONS = new Set(["image", "edit_image", "enhance", "vision", "ocr", "video"]);
 function profileToolDefinitions(input2) {
   return subagentProfilesOf(input2, "tool").map((p) => ({
     name: p.name,
-    description: `${String(p.description || "").trim()}${SUBAGENT_PROFILE_TOOL_HINT[p.toolKind] ?? ""}`.slice(0, 4e3),
+    description: `${p.displayName || p.name} · ${p.toolLabel || p.toolKind}: ${p.description || ""}`.replace(/\s+/g, " ").slice(0, 4e3),
     alwaysLoad: true,
     ocProfileTool: true,
+    ocToolKind: p.toolKind,
     inputSchema: {
       type: "object",
       properties: {
         prompt: { type: "string", description: p.toolKind === "image" ? "What to draw: a complete, self-contained image description." : p.toolKind === "search" ? "What to search for and what the answer should contain." : "The complete, self-contained request for this tool." },
-        ...p.toolKind === "vision" || p.toolKind === "image" ? { images: { type: "array", items: { type: "string" }, description: p.toolKind === "vision" ? "Absolute or workspace-relative paths of the images to look at." : "Optional reference image paths." } } : {}
+        ...OC_IMAGE_INPUT_ACTIONS.has(p.toolKind) ? {
+          images: { type: "array", items: { type: "string" }, description: "Reference image paths within the permitted scope." },
+          use_attached_images: { type: "boolean", description: "Use the current user's pasted images if requested as input." }
+        } : {}
       },
       required: ["prompt"]
     }
@@ -324,9 +328,25 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
   // dsh-subagents: 子代理工具（有工作区工具时才提供，与原来一致）
   if (availableTools.some((tool) => tool.name === "read_files") || Array.isArray(input2.subagentProfileScope) && input2.subagentProfileScope.length) for (const tool of subagentToolsFor(input2)) if (!availableTools.some((item) => item.name === tool.name)) availableTools.push(tool);
   // subagent-window-20261218: 模型工具（子代理窗口里 kind=tool 的条目）；作为模型工具运行时（subagentProfileToolRun）不再套娃
-  if (!input2.subagentProfileToolRun && !input2.compactOnly && input2.dutyModel !== true) for (const tool of profileToolDefinitions(input2)) if (!availableTools.some((item) => item.name === tool.name)) availableTools.push(tool);
+  if (!input2.subagentProfileToolRun && !input2.compactOnly && input2.dutyModel !== true) {
+    const policy = input2.subagentToolPolicy;
+    for (const tool of profileToolDefinitions(input2)) {
+      if (allowedToolNames && !allowedToolNames.has(tool.name)) continue;
+      if (policy && !policy.full && !policy.executable?.includes(tool.name)) continue;
+      if (workspaceToolNames.has(tool.name) || externalToolNames.has(tool.name) || SUBAGENT_TOOL_NAMES.has(tool.name) || [CONTEXT_EDIT_TOOL_NAME, TOOL_SEARCH_TOOL_NAME].includes(tool.name)) continue;
+      if (!availableTools.some((item) => item.name === tool.name)) availableTools.push(tool);
+    }
+  }
   // ctxedit-20261210:tool 「上下文编辑」开关打开时，主对话（不含子代理、值守模型、手动压缩）多一个 edit_context
   if (input2.contextEditing === true && !input2.subagentToolPolicy && !input2.subagentNode && !input2.compactOnly && input2.dutyModel !== true && !availableTools.some((item) => item.name === CONTEXT_EDIT_TOOL_NAME)) availableTools.push(contextEditToolDefinition());
+  // 给本轮实际启用的模型工具预留槽位，避免 MCP 工具很多时超出接口上限。
+  if (availableTools.length > MAX_API_TOOLS && availableTools.some(t => t.ocProfileTool)) {
+    const pinned = availableTools.filter(t => t.ocProfileTool || SUBAGENT_TOOL_NAMES.has(t.name) || t.name === CONTEXT_EDIT_TOOL_NAME);
+    const others = availableTools.filter(t => !pinned.includes(t));
+    const keep = MAX_API_TOOLS - pinned.length;
+    console.error(`[agent-host] reserved model/agent slots; omitted: ${others.slice(keep).map(t => t.name).join(",")}`);
+    availableTools.splice(0, availableTools.length, ...others.slice(0, keep), ...pinned);
+  }
   // prompt-cache-step02: 工具按名字排序，MCP 列表顺序变化不再让请求前缀（工具定义）失效
   availableTools.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   const availableToolNames = new Set(availableTools.map((tool) => tool.name));
@@ -409,6 +429,12 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
     "Use list_directory (shallow), find_files (paths/globs), search_files (literal text by default; is_regex=true for regex), lsp (symbols/refs/hover; empty may be inconclusive—fall back to search_files), read_files (batch independent files, use line ranges for large files), and get_diagnostics (post-edit checks)."
   ] : []).filter((line) => describedToolNames.every((name) => availableToolNames.has(name) || !new RegExp(`\\b${name}\\b`).test(line)));
   if (availableToolNames.has(CONTEXT_EDIT_TOOL_NAME)) toolInstructions.push(contextEditInstructions()); // ctxedit-20261210:instr
+  // 工具 schema 被压缩后仍须保留用户指定的行为及自定义工具的匹配依据。
+  const routed = availableTools.filter(t => t.ocProfileTool && enabled(t.name));
+  if (routed.length) {
+    toolInstructions.push("User-selected model tools: for each matching action you MUST call its configured tool even if you have the same built-in capability. Do not substitute native output, another model or a script. For custom tools decide applicability by the display name and description. Discussing an action is not a request to perform it. Respect instructions and permissions. Report failed calls; never invent files or links.");
+    for (const t of routed) toolInstructions.push(`- ${t.ocToolKind === "custom" ? "custom (if relevant)" : t.ocToolKind} -> ${t.name}: ${t.description.slice(0, 600)}`);
+  }
   // antigravity-parity-20261217: Gated read-only subagent research guidance — ONLY when subagents are enabled at root agent.
   if (input2.subagents !== false && !input2.subagentNode && !input2.subagentToolPolicy && !input2.compactOnly && availableToolNames.has(SUBAGENT_TOOL_NAME)) {
     toolInstructions.push("Subagent research: for broad read-only exploration (5+ files, large logs, or cross-module tracing) that would bloat main context, delegate to subagent (state read-only scope and ask for a concise file:line summary); handle quick 1-3 step lookups directly.");
