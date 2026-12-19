@@ -676,6 +676,10 @@ html body.tc-body.oc-rd .tc-head select#workspace {
   font: 12px var(--vscode-font-family); color: var(--vscode-foreground);
   background: transparent; border: 1px solid transparent; -webkit-appearance: none; appearance: none;
 }
+html body.tc-body.oc-rd .tc-head select#workspace::picker-icon {
+  display: none !important;
+  content: none !important;
+}
 html body.tc-body.oc-rd .tc-head .cv-proj::after {
   content: ""; position: absolute; right: 4px; top: 5px; width: 14px; height: 14px; pointer-events: none; background-color: var(--rd-icon);
   -webkit-mask: var(--ci-chevron-down) center / 14px 14px no-repeat; mask: var(--ci-chevron-down) center / 14px 14px no-repeat;

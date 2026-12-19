@@ -97,6 +97,7 @@ test("task workbench, collaboration, floatball, and web-remote-ui have no legacy
 
   const collabCss = read("assets/resources/app/extensions/allde/media/task-workbench/collaboration-native.css");
   assert.doesNotMatch(collabCss, /border-radius:\s*2px/, "collaboration-native.css must not use legacy 2px control radii");
+  assert.match(collabCss, /select#workspace::picker-icon\s*\{[^}]*display:\s*none\s*!important/, "collaboration-native.css must hide base-select ::picker-icon on #workspace to avoid duplicate chevron alongside .cv-proj::after");
 
   const collabJs = read("recovered/standalone/resources/app/extensions/allde/media/task-workbench/collaboration.js");
   assert.doesNotMatch(collabJs, /\.tcx\s+(?:\.sb|button)\{[^}]*border-radius:\s*2px/, "collaboration.js .tcx popup must not use 2px control radii");
