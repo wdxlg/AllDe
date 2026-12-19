@@ -188,7 +188,74 @@ export function attachSurface(parent, tab, onFrameSize) {
   position();
   const size = new win.ResizeObserver(position);
   size.observe(area);
-  let inView = false;
+  let inView = false, downPt, wheelWait = 0;
+  const interactive = !onFrameSize && typeof tab.interact === 'function';
+  if (interactive) {
+    scene.tabIndex = 0;
+    scene.style.outline = 'none';
+    scene.style.cursor = 'default';
+    const mapPoint = e => {
+      if (!canvas.width || !canvas.height) return null;
+      const r = scene.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) return null;
+      const x = Math.max(0, Math.min(canvas.width - 1, Math.round(((e.clientX - r.left) / r.width) * canvas.width)));
+      const y = Math.max(0, Math.min(canvas.height - 1, Math.round(((e.clientY - r.top) / r.height) * canvas.height)));
+      return {x, y};
+    };
+    scene.addEventListener('pointerdown', e => {
+      if (e.button > 2) return;
+      scene.focus({preventScroll:true});
+      tab.touch?.();
+      downPt = mapPoint(e);
+    });
+    scene.addEventListener('pointerup', e => {
+      const pt = mapPoint(e);
+      const start = downPt;
+      downPt = undefined;
+      if (!pt) return;
+      tab.touch?.();
+      if (start && Math.hypot(pt.x - start.x, pt.y - start.y) >= 16 && tab.input?.arenaDevice) {
+        void tab.interact({type:'swipe', x:start.x, y:start.y, x2:pt.x, y2:pt.y});
+      } else {
+        void tab.interact({type:'click', x:pt.x, y:pt.y, button:e.button === 2 ? 'right' : e.button === 1 ? 'middle' : 'left', clickCount:Math.min(3, Math.max(1, e.detail || 1))});
+      }
+    });
+    scene.addEventListener('contextmenu', e => e.preventDefault());
+    scene.addEventListener('wheel', e => {
+      e.preventDefault();
+      const now = Date.now();
+      if (now - wheelWait < 75) return;
+      wheelWait = now;
+      const pt = mapPoint(e);
+      if (!pt) return;
+      tab.touch?.();
+      void tab.interact({type:'wheel', x:pt.x, y:pt.y, deltaX:Math.round(e.deltaX), deltaY:Math.round(e.deltaY)});
+    }, {passive:false});
+    scene.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') return;
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1) {
+        e.preventDefault(); e.stopPropagation();
+        tab.touch?.();
+        void tab.interact({type:'text', text:e.key});
+        return;
+      }
+      const mapped = ({Enter:'Enter',Backspace:'Backspace',Delete:'Delete',Tab:'Tab',Escape:'Escape',
+        ArrowUp:'ArrowUp',ArrowDown:'ArrowDown',ArrowLeft:'ArrowLeft',ArrowRight:'ArrowRight',
+        Home:'Home',End:'End',PageUp:'PageUp',PageDown:'PageDown'})[e.key];
+      if (mapped) {
+        e.preventDefault(); e.stopPropagation();
+        tab.touch?.();
+        void tab.interact({type:'key', key:mapped});
+      }
+    });
+    scene.addEventListener('paste', e => {
+      const clip = e.clipboardData?.getData('text/plain');
+      if (!clip) return;
+      e.preventDefault(); e.stopPropagation();
+      tab.touch?.();
+      void tab.interact({type:'text', text:clip.slice(0, 1000)});
+    });
+  }
   const watch = () => {
     if (disposed) return;
     if (inView && !doc.hidden) stop ??= tab.surface.subscribe(render);

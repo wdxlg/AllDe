@@ -144,31 +144,58 @@ function elements(action,origin,ref,value,serial){
   if(location.origin!==origin)throw Error('origin');
   const allowedInput=e=>!e.matches('input')||['','text','search','url','email','tel','number'].includes((e.getAttribute('type')||'').toLowerCase());
   const privateField=e=>!allowedInput(e)||/\b(?:password|passwd|cc-number|cc-csc|credit-?card)\b|密码|支付|信用卡|银行卡/i.test([e.autocomplete,e.name,e.id,e.placeholder,e.getAttribute('aria-label')].join(' '));
+  const roleOf=e=>e.matches('button,[role=button]')?'按钮':e.matches('a,[role=link]')?'链接':e.matches('input,textarea,[contenteditable=true]')?'输入框':'元素';
+  const inspectEl=e=>{
+    const r=e.getBoundingClientRect(), style=getComputedStyle(e);
+    const x=Math.max(0,r.left), y=Math.max(0,r.top);
+    const w=Math.min(innerWidth,r.right)-x, h=Math.min(innerHeight,r.bottom)-y;
+    const visible=w>0&&h>0&&style.visibility==='visible'&&style.opacity!=='0';
+    const hit=visible&&document.elementFromPoint(x+w/2,y+h/2);
+    return {role:roleOf(e),visible,disabled:!!(e.disabled||e.closest(':disabled,[aria-disabled=true],[inert]')),
+      covered:visible&&(!hit||!e.contains(hit)),rect:visible&&innerWidth>0&&innerHeight>0?[x/innerWidth,y/innerHeight,w/innerWidth,h/innerHeight]:null};
+  };
   if(action==='read'){
+    if(ref){
+      const target=globalThis.arenaRefs?.get(ref);
+      if(!target?.isConnected||privateField(target))return false;
+      const facts=inspectEl(target);
+      const refs=globalThis.arenaRefs,items=[];
+      for(const [k,el] of refs.entries()){
+        if(!el?.isConnected||privateField(el))continue;
+        items.push({ref:k,type:el.tagName,label:(el.getAttribute('aria-label')||el.placeholder||el.innerText||el.title||'').slice(0,100)});
+        if(items.length>=120)break;
+      }
+      return {title:document.title.slice(0,128),url:location.href,text:(document.body?.innerText||'').slice(0,6000),items,facts};
+    }
     const refs=globalThis.arenaRefs=new Map(),items=[];
-    for(const el of document.querySelectorAll('a,button,input,textarea,select,[role=button],[role=link],[contenteditable=true]')){
+    for(const el of document.querySelectorAll('a,button,input,textarea,select,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=combobox],[contenteditable=true]')){
       const box=el.getBoundingClientRect();if(!box.width||!box.height||privateField(el))continue;
       const key='e'+serial+'_'+refs.size;refs.set(key,el);
       items.push({ref:key,type:el.tagName,label:(el.getAttribute('aria-label')||el.placeholder||el.innerText||el.title||'').slice(0,100)});
       if(items.length>=120)break;
     }
-    return {title:document.title.slice(0,128),text:(document.body?.innerText||'').slice(0,6000),items};
+    return {title:document.title.slice(0,128),url:location.href,text:(document.body?.innerText||'').slice(0,6000),items};
   }
-  if(action==='scroll'){window.scrollBy(0,innerHeight*(value==='up'?-.75:.75));return true;}
+  if(action==='scroll'){window.scrollBy(0,innerHeight*(value==='up'?-.75:.75));return {ok:true};}
   const el=globalThis.arenaRefs?.get(ref);
   if(!el?.isConnected||privateField(el)||el.disabled)return false;
   el.scrollIntoView({block:'center',behavior:'instant'});
   const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
   if(!el.contains(document.elementFromPoint(x,y)))return false;
+  const facts=inspectEl(el);
   if(action==='fill'){
-    if(!el.matches('input,textarea')||el.readOnly)return false;
+    const ce=el.matches('[contenteditable=true]');
+    if((!el.matches('input,textarea')&&!ce)||el.readOnly)return false;
     el.focus();if(!el.isConnected||privateField(el)||document.activeElement!==el)return false;
-    const setter=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value')?.set;
-    if(setter)setter.call(el,value);else el.value=value;
-    el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));return true;
+    if(ce){el.textContent=value;}
+    else{
+      const setter=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value')?.set;
+      if(setter)setter.call(el,value);else el.value=value;
+    }
+    el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));return {ok:true,facts};
   }
   if(action==='click')el.click();else el.dispatchEvent(new MouseEvent('mouseover',{bubbles:true,clientX:x,clientY:y}));
-  return true;
+  return {ok:true,facts};
 }
 export async function pageDriver(p,a,signal){
   const fresh=a.mode==='isolated', isolated=a.mode==='node'||fresh;
@@ -198,9 +225,17 @@ export async function pageDriver(p,a,signal){
     currentOrigin=url.origin;
     return frameTree.frame.id;
   }
+  async function navState(s){
+    try{
+      const {currentIndex,entries}=await send('Page.getNavigationHistory',{},s);
+      const cur=entries?.[currentIndex];
+      return {url:cur?.url||'',title:(cur?.title||'').slice(0,128),canGoBack:currentIndex>0,canGoForward:currentIndex+1<(entries?.length||0)};
+    }catch{return {url:'',title:'',canGoBack:false,canGoForward:false};}
+  }
   async function dom(action,arg,s){
     const frameId=await check(s);
-    if(action==='read')world=(await send('Page.createIsolatedWorld',{frameId,worldName:p.id},s)).executionContextId;
+    if(action==='read'&&!arg.ref)world=(await send('Page.createIsolatedWorld',{frameId,worldName:p.id},s)).executionContextId;
+    else if(!world)world=(await send('Page.createIsolatedWorld',{frameId,worldName:p.id},s)).executionContextId;
     const values=[action,currentOrigin,arg.ref,arg.text||arg.direction,++serial];
     const r=await send('Runtime.evaluate',{contextId:world,expression:`(${elements.toString()})(...${JSON.stringify(values)})`,returnByValue:true},s);
     if(!r.result?.value||r.exceptionDetails)throw Error('元素已失效或禁止操作，请重新读取');return r.result.value;
@@ -238,6 +273,7 @@ export async function pageDriver(p,a,signal){
     try{await check(signal);}catch(ce){throw lastCheckErr||ce;}
     return {dispose,async operate(b,s){
       await check(s);
+      let actionFacts;
       if(['back','forward'].includes(b.action)){
         const {currentIndex,entries}=await send('Page.getNavigationHistory',{},s);
         const e=entries[currentIndex+(b.action==='back'?-1:1)];
@@ -245,9 +281,46 @@ export async function pageDriver(p,a,signal){
         await validateUrl(p.chat,p.id,e.url);await send('Page.navigateToHistoryEntry',{entryId:e.id},s);
         await pause(300,undefined,{signal:s});await check(s);
       }else if(b.action==='reload'){await send('Page.reload',{},s);await pause(400,undefined,{signal:s});await check(s);}
-      else if(!['open','read'].includes(b.action))await dom(b.action,b,s);
+      else if(!['open','read'].includes(b.action)){
+        const actRes=await dom(b.action,b,s);
+        actionFacts=actRes?.facts;
+      }
       if(b.action!=='read')await pause(220,undefined,{signal:s});
-      return dom('read',b,s);
+      const snap=await dom('read',b.action==='read'?b:{},s);
+      const nav=await navState(s);
+      return {...nav,...snap,facts:actionFacts||snap.facts};
+    },async interact(ev,s){
+      await check(s);
+      if(ev.type==='click'&&Number.isInteger(ev.x)&&Number.isInteger(ev.y)){
+        const button=ev.button==='right'?'right':ev.button==='middle'?'middle':'left';
+        const clickCount=ev.clickCount||1;
+        await send('Input.dispatchMouseEvent',{type:'mousePressed',x:ev.x,y:ev.y,button,clickCount},s);
+        await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:ev.x,y:ev.y,button,clickCount},s);
+        await pause(140,undefined,{signal:s});
+      }else if(ev.type==='wheel'&&Number.isInteger(ev.x)&&Number.isInteger(ev.y)){
+        await send('Input.dispatchMouseEvent',{type:'mouseWheel',x:ev.x,y:ev.y,deltaX:ev.deltaX||0,deltaY:ev.deltaY||0},s);
+        await pause(90,undefined,{signal:s});
+      }else if(ev.type==='text'&&ev.text){
+        const safeFocus=await send('Runtime.evaluate',{expression:`(()=>{const e=document.activeElement;if(!e)return false;const t=(e.getAttribute?.('type')||'').toLowerCase();if(t==='password')return false;return !/\\b(?:password|passwd|cc-number|cc-csc|credit-?card)\\b|密码|支付|信用卡|银行卡/i.test([e.autocomplete,e.name,e.id,e.placeholder,e.getAttribute?.('aria-label')].join(' '));})()`,returnByValue:true},s);
+        if(safeFocus?.result?.value===true){
+          await send('Input.insertText',{text:String(ev.text).slice(0,1000)},s);
+          await pause(80,undefined,{signal:s});
+        }
+      }else if(ev.type==='key'&&ev.key){
+        const vk=({Enter:13,Backspace:8,Delete:46,Tab:9,Escape:27,ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40,PageUp:33,PageDown:34,End:35,Home:36})[ev.key]||0;
+        await send('Input.dispatchKeyEvent',{type:'rawKeyDown',key:ev.key,code:ev.key,windowsVirtualKeyCode:vk,nativeVirtualKeyCode:vk},s);
+        if(ev.key==='Enter')await send('Input.dispatchKeyEvent',{type:'char',text:'\r',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,nativeVirtualKeyCode:13},s);
+        await send('Input.dispatchKeyEvent',{type:'keyUp',key:ev.key,code:ev.key,windowsVirtualKeyCode:vk,nativeVirtualKeyCode:vk},s);
+        await pause(110,undefined,{signal:s});
+      }else if(ev.type==='back'||ev.type==='forward'){
+        const {currentIndex,entries}=await send('Page.getNavigationHistory',{},s);
+        const e=entries?.[currentIndex+(ev.type==='back'?-1:1)];
+        if(e){await validateUrl(p.chat,p.id,e.url);await send('Page.navigateToHistoryEntry',{entryId:e.id},s);await pause(280,undefined,{signal:s});}
+      }else if(ev.type==='reload'){
+        await send('Page.reload',{},s);await pause(320,undefined,{signal:s});
+      }
+      await check(s).catch(()=>{});
+      return navState(s);
     },async frame(s){
       await check(s);const frame=await send('Page.captureScreenshot',{format:'jpeg',quality:76},s);await check(s);return frame.data;
     }};

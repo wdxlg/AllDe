@@ -314,7 +314,8 @@ var BrowserViewWorkbenchService = class extends Disposable {
             session: createOptions3?.session ?? { scope: await this._resolveStorageScope(data.storageScope) },
             initialAudiences: createOptions3?.initialAudiences,
             initialUrl: createOptions3 ? createOptions3.initialUrl : data.url,
-            openSource: createOptions3?.openSource
+            openSource: createOptions3?.openSource,
+            proxyInfo: createOptions3?.proxyInfo
           }
         );
         return this._createModel(info);

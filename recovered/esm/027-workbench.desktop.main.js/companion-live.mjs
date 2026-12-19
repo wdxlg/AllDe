@@ -84,7 +84,17 @@ export function createCompanionBar(root) {
     const model = item?.kind === 'page' && item.input?.model;
     bar.hidden = !item; bar.classList.toggle('web',!!model);
     const native = typeof model?.layout === 'function';
-    controls.forEach(b => { b.hidden = !model || (!native && b !== close); });
+    const remote = !native && !!model?.interactive;
+    const device = !!item?.input?.arenaDevice;
+    controls.forEach(b => {
+      if (!model) { b.hidden = true; return; }
+      if (native) { b.hidden = false; return; }
+      if (remote) {
+        b.hidden = device ? (b !== back && b !== refresh && b !== close) : (b !== back && b !== forward && b !== refresh && b !== close);
+        return;
+      }
+      b.hidden = b !== close;
+    });
     const label = item?.title || '';
     if (name.textContent !== label) name.textContent = label;
     const minutes = model && item.idleMinutes?.();
@@ -100,6 +110,10 @@ export function createCompanionBar(root) {
       refresh.describe(model.loading ? 'stop':'reload',model.loading ? '停止加载':'刷新');
       smaller.disabled = !model.canZoomOut; larger.disabled = !model.canZoomIn;
       fit.describe('fit',`适应侧栏宽度 · ${Math.round(100*model.zoomFactor)}%`);
+    } else if (remote) {
+      back.disabled = device ? false : !model.canGoBack;
+      forward.disabled = !model.canGoForward;
+      refresh.describe('reload', device ? '刷新画面' : '刷新');
     }
     if (item.caption && item.order !== lastOrder) {
       clearTimeout(clearStatus); clearStatus = undefined;

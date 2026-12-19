@@ -14,7 +14,7 @@ function sameProxyInfo(a, b) {
   if (!a || !b) {
     return false;
   }
-  return a.url === b.url && a.certFingerprint === b.certFingerprint && a.credentials.username === b.credentials.username && a.credentials.password === b.credentials.password;
+  return a.url === b.url && a.certFingerprint === b.certFingerprint && a.credentials?.username === b.credentials?.username && a.credentials?.password === b.credentials?.password;
 }
 
 var BrowserSessionRemote;

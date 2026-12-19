@@ -371,7 +371,7 @@ var init_browserViewMainService = __esm({
       /**
        * Create a browser view backed by the given {@link BrowserSession}.
        */
-      _createNativeBrowserView(id2, hostWindowId, owner, browserSession, associatedResource, options) {
+      _createNativeBrowserView(id2, hostWindowId, owner, browserSession, associatedResource, options, proxyInfo) {
         if (this.browserViews.has(id2)) {
           throw new Error(`Browser view with id ${id2} already exists`);
         }
@@ -380,7 +380,7 @@ var init_browserViewMainService = __esm({
         if (typeof windowConfiguration?.maxHistoryEntries === "number") {
           browserSession.history.setMaxEntries(windowConfiguration.maxHistoryEntries);
         }
-        browserSession.remote.acquire(id2, windowConfiguration?.proxyInfo);
+        browserSession.remote.acquire(id2, proxyInfo ?? windowConfiguration?.proxyInfo);
         const view = this.instantiationService.createInstance(
           BrowserView,
           id2,
@@ -414,7 +414,7 @@ var init_browserViewMainService = __esm({
       }
       _createBrowserView(id2, options, editorOpenRequest, electronOptions) {
         const browserSession = this._resolveBrowserSession(id2, options.hostWindowId, options.session);
-        const view = this._createNativeBrowserView(id2, options.hostWindowId, options.owner, browserSession, URI.revive(options.associatedResource), electronOptions);
+        const view = this._createNativeBrowserView(id2, options.hostWindowId, options.owner, browserSession, URI.revive(options.associatedResource), electronOptions, options.proxyInfo);
         if (options.initialAudiences) {
           view.setAudiences(options.initialAudiences);
         }

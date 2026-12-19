@@ -1,4 +1,4 @@
-import { CommandsRegistry } from './module-0087.mjs';
+import { CommandsRegistry, ICommandService } from './module-0087.mjs';
 import { registerCompanionPage } from './allde-companion.mjs';
 import { URI } from './module-0032.mjs';
 import { IEditorService } from './module-0934.mjs';
@@ -9,7 +9,8 @@ import { browserZoomDefaultIndex, getAgentBrowserViewCreationDefaults } from './
 
 const labels = new Map([
   ['open', ''], ['read', '正在阅读页面'],
-  ['hover', '正在悬停'], ['click', '正在点击'], ['fill', '正在填写'], ['scroll', '正在滚动']
+  ['hover', '正在悬停'], ['click', '正在点击'], ['fill', '正在填写'], ['scroll', '正在滚动'],
+  ['back', '正在后退'], ['forward', '正在前进'], ['reload', '正在刷新'], ['close', '']
 ]);
 const targeted = new Set(['hover', 'click', 'fill']);
 
@@ -275,6 +276,7 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
   const editors = accessor.get(IEditorService);
   const driver = accessor.get(IPlaywrightService);
   const filter = accessor.get(IAgentNetworkFilterService);
+  const commandService = accessor.get(ICommandService);
   const job = {session,request,pageId:args.page_id,cancelled:false};
   jobs.set(session,job);
   let finish, clock;
@@ -287,9 +289,11 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
     if (action === 'open') {
       const url = checkedUrl(args.url,filter);
       const sid = 'allde-browser:/' + crypto.randomUUID();
+      const proxyInfo = typeof args.proxyUrl === 'string' && /^http:\/\/127\.0\.0\.1:\d+$/.test(args.proxyUrl) ? {url:args.proxyUrl} : undefined;
+      const proxyLease = typeof args.proxyLease === 'string' && /^arena-[0-9a-f-]{36}$/.test(args.proxyLease) ? args.proxyLease : undefined;
       // An agent-only page belongs to the conversation, not an editor group.
-      const input = await views.createBrowserView({...getAgentBrowserViewCreationDefaults(sid),openSource:'cdpCreated'}, chat ? undefined : {pinned:true,preserveFocus:true});
-      record = {session,sid,input,chat,origin:url.origin};
+      const input = await views.createBrowserView({...getAgentBrowserViewCreationDefaults(sid),openSource:'cdpCreated',proxyInfo}, chat ? undefined : {pinned:true,preserveFocus:true});
+      record = {session,sid,input,chat,origin:url.origin,proxyLease};
       job.pageId = input.id;
       pages.set(input.id,record);
       let sharing;
@@ -299,6 +303,7 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
         sharing?.dispose();
         record.idle?.dispose();
         void driver.disposeSession(sid).catch(() => {});
+        if (record.proxyLease) void commandService.executeCommand('_allde.releaseProxyLease', record.proxyLease).catch(() => {});
         record.companion?.dispose();
       };
       input.onWillDispose(forget);
@@ -362,11 +367,15 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
       }
     }
     if (!record || record.session !== session || record.chat !== chat) throw new Error('此页已关闭或不属于本对话，请用 open 新建页面。');
-    const {input,sid,origin} = record;
+    const {input,sid} = record;
+    if (action === 'close') {
+      input.dispose();
+      return {page_id:input.id,closed:true,status:'已关闭页面。'};
+    }
     const ensureShared = () => {
       check();
       if (pages.get(input.id) !== record || input.model?.sharingState !== 'shared') throw new Error('页面已关闭或不再共享。');
-      if (checkedUrl(input.url,filter).origin !== origin) throw new Error('页面已跨站，请用 open 打开新站点。');
+      record.origin = checkedUrl(input.url,filter).origin;
     };
     const ensureVisible = () => {
       ensureShared();
@@ -389,9 +398,15 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
     const caption = label && record.companion ? record.companion.describe(label,operator) : label;
     const value = action === 'fill' ? args.text : args.direction === 'up' ? -1 : 1;
     finish ??= record.companion?.start(caption,turnId,action);
-    const run = async () => driver.invokeFunctionRaw(sid,input.id,perform.toString(),ref,action,value,origin,caption,!!record.companion);
+    const run = async () => driver.invokeFunctionRaw(sid,input.id,perform.toString(),ref,action,value,record.origin,caption,!!record.companion);
     let detail = '';
-    if (action === 'open' || (action === 'read' && !inspect)) {
+    if (action === 'back' || action === 'forward' || action === 'reload') {
+      if (action === 'back') { if (!input.model.canGoBack) throw new Error('没有可后退的历史记录。'); await input.model.goBack(); }
+      else if (action === 'forward') { if (!input.model.canGoForward) throw new Error('没有可前进的历史记录。'); await input.model.goForward(); }
+      else await input.model.reload(false);
+      await new Promise(r => setTimeout(r, 350));
+      record.origin = checkedUrl(input.url,filter).origin;
+    } else if (action === 'open' || (action === 'read' && !inspect)) {
       // Opening a tab updates the title and progress line only.
       if (action === 'read' && (!record.companion || record.companion.mounted || input.model?.visible)) void run().catch(() => {});
     } else {

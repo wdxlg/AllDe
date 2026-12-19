@@ -121,7 +121,7 @@ export function registerCompanionPage(key, input, close, io) {
   // Only actors actually dispatched to this exact page count. Other tabs,
   // chats and members merely present on the team must not affect this label.
   const operators = new Map();
-  const tab = {input,close,surface,editors:io.editors,reveal:io.reveal,touch:io.touch,idleMinutes:io.idleMinutes,id:input.id,turns:new Set(),kind:'page',order:++sequence};
+  const tab = {input,close,surface,editors:io.editors,reveal:io.reveal,touch:io.touch,idleMinutes:io.idleMinutes,interact:io.interact,id:input.id,turns:new Set(),kind:'page',order:++sequence};
   s.tabs.set(tab.id,tab);
   s.history.set(tab.id,tab);
   const update = () => {
