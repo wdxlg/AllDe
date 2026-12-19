@@ -1971,6 +1971,12 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     // subagent-window-20261218: 本轮真正提供给模型的模型工具
     const ocProfileTools = new Map(subagentProfilesOf(input2, "tool").filter((p) => availableTools.some((tool) => tool.name === p.name && tool.ocProfileTool === true)).map((p) => [p.name, p]));
     let routeTool = ocDirectModelTool(input2, ocProfileTools);
+    // A legacy enabled chat can have no saved objective. Use the existing
+    // first-step route (including its tool_choice compatibility fallback)
+    // rather than starting another turn or deriving a goal from the task title.
+    if (!routeTool && sessionGoal && !input2.chatGoal.objective?.trim() && advertisedTools.some(t => t.name === GOAL_TOOL)) {
+      routeTool = GOAL_TOOL;
+    }
     if (ocProfileTools.size) Object.defineProperty(input2, "__ocProfileTools", { value: ocProfileTools, configurable: true, enumerable: false, writable: true });
     const restoredCheckpoint = usableCheckpoint(input2.checkpoint, input2, availableToolNames);
     // Only this side knows the final catalog, including host-injected tools.

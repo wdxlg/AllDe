@@ -19,7 +19,10 @@ export function installChatGoals(context, api) {
   const describe = id => {
     const state = read(id);
     if (!state) return;
-    return { status: state.status, objective: String(state.objective || '').trim() };
+    // Legacy turns may only have the user's opening request. It is not an AI-authored goal.
+    const objective = String(state.objective || '').trim();
+    const origin = objective ? '' : String(state.origin || '').split('<allde_attached_context>')[0].trim();
+    return { status: state.status, objective, origin, pending: !objective && running.has(id) };
   };
   const notify = id => { void api.commands.executeCommand('allde.chat.goalChanged', id).then(undefined, () => {}); };
   function save(id, state) {
@@ -90,7 +93,9 @@ export function installChatGoals(context, api) {
       get input() { return { ...read(id), enabled: true }; },
       trace(data) {
         if (running.get(id) !== run || source.token.isCancellationRequested || !statuses.has(data?.status) || data.detail === 'continue') return;
-        const next = { ...read(id), objective: String(data.objective || '').slice(0, 4000), status: data.status, reason: String(data.reason || '').slice(0, 1500) };
+        const previous = read(id);
+        const objective = typeof data.objective === 'string' ? data.objective.trim().slice(0, 4000) : '';
+        const next = { ...previous, objective: objective || previous.objective, status: data.status, reason: String(data.reason || '').slice(0, 1500) };
         void save(id, next);
       },
       async release() {
@@ -99,7 +104,7 @@ export function installChatGoals(context, api) {
           running.delete(id);
           if (token.isCancellationRequested && read(id)?.status === 'active') {
             void save(id, { ...read(id), status: 'paused', reason: '用户已停止执行。' });
-          }
+          } else if (!read(id)?.objective) notify(id);
         }
         source.dispose();
         await writes.get(id);

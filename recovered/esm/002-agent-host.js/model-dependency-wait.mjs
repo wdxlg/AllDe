@@ -2,7 +2,7 @@
 // timer alive for the lifetime of a cancelled conversation.
 import { networkInterfaces } from 'node:os';
 import { createConnection } from 'node:net';
-import { request as localGet } from 'node:http';
+import { request as localRequest } from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { recognizeProvider } from './provider-catalog.mjs';
 
@@ -13,6 +13,20 @@ function shared(key, check) {
     probes.set(key, result);
   }
   return probes.get(key);
+}
+
+// A waiter may be cancelled while another conversation is using the same probe.
+// Detach just this listener; the underlying socket has its own deadline.
+async function observeProbe(probe, signal) {
+  if (!signal) return probe;
+  signal.throwIfAborted();
+  let abort;
+  const cancelled = new Promise((_, reject) => {
+    abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+  });
+  try { return await Promise.race([probe, cancelled]); }
+  finally { signal.removeEventListener('abort', abort); }
 }
 
 function offline() {
@@ -50,9 +64,9 @@ function failedProxy(url, err) {
     try {
       const proxy = new URL(candidate);
       const port = Number(proxy.port || (proxy.protocol.startsWith('socks') ? 1080 : proxy.protocol === 'https:' ? 443 : 80));
-      const match = e => Number(e?.port) === port && (e.address === proxy.hostname ||
-        e.hostname === proxy.hostname || local(proxy.hostname) && local(e.address));
-      const target = url.hostname === proxy.hostname && Number(url.port || (url.protocol === 'https:' ? 443 : 80)) === port;
+      const sameHost = host => !!host && (host === proxy.hostname || local(proxy.hostname) && local(host));
+      const match = e => Number(e?.port) === port && (sameHost(e.address) || sameHost(e.hostname));
+      const target = sameHost(url.hostname) && Number(url.port || (url.protocol === 'https:' ? 443 : 80)) === port;
       if (!target && (match(cause) || cause?.errors?.some(match) || cause?.socket && match({
         port: cause.socket.remotePort, address: cause.socket.remoteAddress
       }))) return { host: proxy.hostname, port };
@@ -68,7 +82,7 @@ function readLocal(url, path, key) {
     const finish = value => { clearTimeout(timer); resolve(value); };
     const endpoint = new URL(url.origin);
     endpoint.pathname = path;
-    const req = localGet(endpoint, {
+    const req = localRequest(endpoint, {
       method: 'GET', agent: false, headers: key ? { Authorization: `Bearer ${key}` } : {}
     }, response => {
       let raw = '';
@@ -77,6 +91,7 @@ function readLocal(url, path, key) {
         raw += chunk;
         if (raw.length > 1024 * 1024) { finish({ status: 413 }); req.destroy(); }
       });
+      response.once('aborted', () => finish(null));
       response.on('error', () => finish(null));
       response.on('end', () => {
         let json;
@@ -84,28 +99,38 @@ function readLocal(url, path, key) {
         finish({ status: response.statusCode, json });
       });
     });
-    timer = setTimeout(() => { finish(null); req.destroy(); }, 3500);
-    req.on('error', () => finish(null));
+    // Arena can refresh the catalog synchronously. Use the same 20 s allowance
+    // as model discovery; /health is independent and should remain fast.
+    timer = setTimeout(() => { finish(null); req.destroy(); }, path === '/health' ? 3500 : 20000);
+    req.on('error', e => finish(e.code === 'ECONNREFUSED' || e.errors?.length && e.errors.every(c => c.code === 'ECONNREFUSED') ? { refused: true } : null));
+    // http.request (unlike http.get) does not send a bodyless GET on its own.
+    req.end();
   });
 }
 
+const helperDown = '模型助手已关闭或正在重启';
+const helperStarting = '模型助手正在启动';
 async function assistantState(url, input) {
-  const health = await shared('health:' + url.origin, () => readLocal(url, '/health'));
-  if (!health) return '模型助手已关闭或正在重启';
+  const health = await observeProbe(shared('health:' + url.origin, () => readLocal(url, '/health')), input.signal);
+  if (health?.refused) return helperDown;
+  if (!health) return '模型助手健康检查暂未响应';
   const info = health.json;
-  if (health.status === 503 || health.status === 502) return '模型助手正在启动';
+  if ([502, 503, 504].includes(health.status) && !/-global-api$/i.test(String(info?.service || ''))) return '模型助手健康检查暂不可用';
   if (!/-global-api$/i.test(String(info?.service || ''))) return null;
-  if (info.ready === false || info.initializing === true || /^(?:starting|restarting|initializing|loading)$/i.test(info.status)) return '模型助手正在启动';
+  if (info.ready === false || info.initializing === true || /^(?:starting|restarting|initializing|loading)$/i.test(info.status)) return helperStarting;
   if (health.status !== 200) return null;
+  input.signal?.throwIfAborted();
   const base = url.pathname.replace(/\/+$/, '').replace(/\/(?:chat\/completions|responses|messages)$/i, '');
   const path = (base || '/v1') + '/models';
-  const models = await shared(['models', url.origin, path, input.apiKey].join('\n'), () => readLocal(url, path, input.apiKey));
-  if (!models || [502, 503].includes(models.status)) return '模型助手正在启动';
+  const models = await observeProbe(shared(['models', url.origin, path, input.apiKey].join('\n'), () => readLocal(url, path, input.apiKey)), input.signal);
+  if (models?.refused) return helperDown;
+  if (!models || [502, 503, 504].includes(models.status)) return '模型助手已响应，模型目录暂不可用';
   if (models.status !== 200 || !Array.isArray(models.json?.data)) return null;
   if (!models.json.data.length) return '模型助手正在加载模型';
-  // A populated catalog without this model can indicate a configuration
-  // change. Do not silently substitute a different model or run forever.
-  return models.json.data.some(m => (m?.id ?? m) === input.model) ? '' : null;
+  const model = models.json.data.find(m => (m?.id ?? m) === input.model);
+  if (!model) return null;
+  // Older helpers do not send arena_ready. Only an explicit false means cold.
+  return model.arena_ready === false ? '模型助手已响应，原模型尚未就绪' : '';
 }
 
 export async function waitForModelDependency(input, error, notify, stopped) {
@@ -127,18 +152,30 @@ export async function waitForModelDependency(input, error, notify, stopped) {
   if (!transport && !proxy && !(assistant && (status || /启动|重启|starting|initializing/i.test(error?.message)))) return false;
   if (!assistant && local(url.hostname)) return false;
   const started = Date.now();
-  let reason = '', delay = 1500;
+  let reason = '', delay = 1500, uncertainSince;
   while (!stopped()) {
     signal?.throwIfAborted();
     let next = '';
-    if ((!status || assistant) && offline()) next = '电脑网络已断开';
-    else if (proxy) {
-      const alive = await listening(proxy.host, proxy.port);
-      if (alive === false || alive === null && reason) next = '依赖的代理服务已关闭';
-    }
-    else if (assistant) {
+    // When the network comes back, also check the dependency that failed.
+    // A reachable loopback endpoint by itself says nothing about the network.
+    if (!status && offline()) next = '电脑网络已断开';
+    if (!next && assistant) {
       next = await assistantState(url, input);
       if (next === null) return false;
+      // A missing catalog, a slow health endpoint or an unready account is
+      // not proof of shutdown. Let normal bounded error handling take over.
+      if (next && next !== helperDown && next !== helperStarting) {
+        // Give the helper time to refresh its catalog after startup. Do not
+        // make this depend on how fast the helper returns empty results.
+        uncertainSince ??= Date.now();
+        if (Date.now() - uncertainSince >= 60000) return false;
+      } else uncertainSince = undefined;
+    }
+    if (!next && proxy) {
+      const alive = await observeProbe(listening(proxy.host, proxy.port), signal);
+      if (alive === false) next = '依赖的代理服务已关闭';
+      // DNS failures/timeouts do not prove refusal, even after an offline wait.
+      if (alive === null) return false;
     }
     signal?.throwIfAborted();
     if (stopped()) return false;
@@ -149,7 +186,7 @@ export async function waitForModelDependency(input, error, notify, stopped) {
     if (reason !== next) notify(next, Date.now() - started);
     reason = next;
     await sleep(delay, undefined, { signal });
-    delay = Math.min(8000, delay * 1.5);
+    delay = Math.min(4000, delay * 1.5);
   }
   return false;
 }

@@ -386,7 +386,10 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
     try {
       const slimmed = ocSlimToolList(advertisedTools, { budgetTokens: slimChatBudget });
       if (Array.isArray(slimmed?.tools) && slimmed.tools.length === advertisedTools.length) {
-        advertisedTools = slimmed.tools;
+        // `objective` is conditionally required. Required-only slimming would
+        // remove it, leaving set/revise impossible to express to strict clients.
+        const goalDefinition = advertisedTools.find(t => t.name === GOAL_TOOL && t.alwaysLoad === true);
+        advertisedTools = goalDefinition ? slimmed.tools.map(t => t.name === GOAL_TOOL ? goalDefinition : t) : slimmed.tools;
       }
     } catch {
     }
