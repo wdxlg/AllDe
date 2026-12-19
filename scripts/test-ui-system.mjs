@@ -1,0 +1,116 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+
+const ROOT = path.resolve(import.meta.dirname, "..");
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+
+test("host webview pre/index.html injects single canonical _alldeUiStyles after _defaultStyles (CSP-safe)", () => {
+  const html = read("assets/resources/app/out/vs/workbench/contrib/webview/browser/pre/index.html");
+  assert.match(html, /alldeUiStyles\.id\s*=\s*'_alldeUiStyles'/, "missing #_alldeUiStyles definition in pre/index.html");
+  assert.match(html, /defaultEl\.insertAdjacentElement\('afterend',\s*alldeUiStyles\.cloneNode\(true\)\)/, "alldeUiStyles must be injected right after #_defaultStyles (before CSP meta)");
+  assert.match(html, /:root\[data-allde-ui="1"\]/, "_alldeUiStyles must be scoped to data-allde-ui=1");
+  assert.match(html, /@supports\s*\(\s*appearance:\s*base-select\s*\)/, "host _alldeUiStyles must own base-select picker styling");
+  assert.match(html, /::-webkit-inner-spin-button/, "host _alldeUiStyles must own number spin-button suppression");
+});
+
+test("both workbench and sessions webview hosts whitelist AllDe UI viewTypes", () => {
+  for (const rel of [
+    "recovered/esm/027-workbench.desktop.main.js/module-4041.mjs",
+    "recovered/esm/018-sessions.desktop.main.js/module-4152.mjs"
+  ]) {
+    const src = read(rel);
+    assert.match(src, /alldeCloudPanel/, `${rel} must whitelist alldeCloudPanel`);
+    assert.match(src, /alldeUi/, `${rel} must pass alldeUi flag to webview pre/index.html`);
+    assert.match(src, /providers\|tools\|commands\|attachContext\|skills\|plugins\|market\|memory\|themes\|subagents\|work\|automations\|workflows\|rules\|collaboration\|personas\|usage/, `${rel} must whitelist all AllDe UI viewTypes`);
+  }
+});
+
+test("cloud server panel has no legacy inline CSS and console.css is the sole stylesheet", () => {
+  const panelJs = read("recovered/cloud-extension/lib/panel.js");
+  const styleMatches = [...panelJs.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)];
+  assert.equal(styleMatches.length, 1, "panel.js must have exactly one <style> tag loading console.css");
+  assert.match(styleMatches[0][1].trim(), /^\$\{require\('node:fs'\)\.readFileSync\(require\('node:path'\)\.join\(__dirname,\s*'console\.css'\),\s*'utf8'\)\}$/, "panel.js <style> must only inline console.css with zero legacy inline rules");
+  assert.doesNotMatch(panelJs, /border-radius:\s*2px/i, "panel.js must not contain legacy 2px rules");
+
+  const consoleCss = read("recovered/cloud-extension/lib/console.css");
+  assert.doesNotMatch(consoleCss, /--vscode-button-border/, "console.css must not use --vscode-button-border");
+  assert.doesNotMatch(consoleCss, /::-webkit-inner-spin-button/, "console.css must rely on host _alldeUiStyles for spin-button suppression");
+  assert.doesNotMatch(consoleCss, /appearance:\s*base-select/, "console.css must rely on host _alldeUiStyles for base-select");
+});
+
+test("settings modals and shared provider insights have no legacy override layers or duplicate base-select", () => {
+  const mod161 = read("recovered/esm/000-extension.js/module-0161.mjs");
+  assert.doesNotMatch(mod161, /\bOC_VSC_CSS\b/, "legacy OC_VSC_CSS must stay deleted");
+  assert.doesNotMatch(mod161, /oc-unified-ui-v1/, "legacy oc-unified-ui-v1 patch must stay deleted");
+  assert.doesNotMatch(mod161, /appearance:\s*base-select/, "module-0161 must not duplicate base-select CSS");
+  assert.doesNotMatch(mod161, /::-webkit-inner-spin-button/, "module-0161 must not duplicate number spin-button CSS");
+  assert.doesNotMatch(mod161, /::-webkit-scrollbar/, "module-0161 must not define legacy scrollbar hacks");
+  assert.doesNotMatch(mod161, /--vscode-button-border/, "module-0161 must not use --vscode-button-border");
+
+  const insights = read("recovered/shared/provider-insights-ui.mjs");
+  assert.doesNotMatch(insights, /appearance:\s*base-select/, "provider-insights-ui must not duplicate base-select CSS");
+  assert.doesNotMatch(insights, /border-radius:\s*2px/, "provider-insights-ui must not use 2px control radii");
+  assert.doesNotMatch(insights, /--vscode-button-border/, "provider-insights-ui must not use --vscode-button-border");
+});
+
+test("task workbench, collaboration, floatball, and web-remote-ui have no legacy competing styles", () => {
+  const controlsCss = read("assets/resources/app/extensions/allde/media/task-workbench/controls.css");
+  assert.doesNotMatch(controlsCss, /@supports\s*\(\s*appearance:\s*base-select\s*\)/, "controls.css must not duplicate base-select");
+  assert.doesNotMatch(controlsCss, /::-webkit-inner-spin-button/, "controls.css must not duplicate number spin-button suppression");
+  assert.doesNotMatch(controlsCss, /::-webkit-scrollbar/, "controls.css must not define legacy webkit scrollbars");
+
+  for (const rel of [
+    "assets/resources/app/extensions/allde/media/task-workbench/controls.css",
+    "assets/resources/app/extensions/allde/media/task-workbench/work.css",
+    "assets/resources/app/extensions/allde/media/task-workbench/automation.css",
+    "assets/resources/app/extensions/allde/media/task-workbench/collaboration-native.css",
+    "assets/resources/app/extensions/allde/media/floatball/panel.css",
+    "recovered/standalone/resources/app/extensions/allde/media/task-workbench/collaboration.js",
+    "recovered/web-remote-ui/app.css"
+  ]) {
+    const css = read(rel);
+    assert.doesNotMatch(css, /--vscode-button-border/, `${rel} must not use --vscode-button-border (causes blue borders in Dark 2026)`);
+  }
+
+  const workCss = read("assets/resources/app/extensions/allde/media/task-workbench/work.css");
+  assert.doesNotMatch(workCss, /2px 锐利几何/, "work.css must not carry stale 2px design comments");
+
+  const collabCss = read("assets/resources/app/extensions/allde/media/task-workbench/collaboration-native.css");
+  assert.doesNotMatch(collabCss, /border-radius:\s*2px/, "collaboration-native.css must not use legacy 2px control radii");
+
+  const collabJs = read("recovered/standalone/resources/app/extensions/allde/media/task-workbench/collaboration.js");
+  assert.doesNotMatch(collabJs, /\.tcx\s+(?:\.sb|button)\{[^}]*border-radius:\s*2px/, "collaboration.js .tcx popup must not use 2px control radii");
+});
+
+test("retired orphan legacy UI files are deleted and registered in static-assets.json", () => {
+  for (const rel of [
+    "assets/resources/app/extensions/allde/media/workspace-hub.html",
+    "assets/resources/app/extensions/allde/media/workspace-hub.css"
+  ]) {
+    assert.equal(fs.existsSync(path.join(ROOT, rel)), false, `${rel} must remain deleted`);
+  }
+
+  const manifest = JSON.parse(read("reports/static-assets.json"));
+  const activePaths = new Set((manifest.files || []).map((f) => f.path));
+  const retiredPaths = new Set((manifest.retiredArtifacts || []).map((f) => f.path));
+  for (const rel of [
+    "resources/app/extensions/allde/media/workspace-hub.html",
+    "resources/app/extensions/allde/media/workspace-hub.css"
+  ]) {
+    assert.equal(activePaths.has(rel), false, `${rel} must not be in static-assets.json files`);
+    assert.equal(retiredPaths.has(rel), true, `${rel} must be registered in static-assets.json retiredArtifacts`);
+  }
+});
+
+test("UI design system doc and agent redline guardrail exist", () => {
+  const spec = read("docs/ui-design-system.md");
+  assert.match(spec, /_alldeUiStyles/);
+  assert.match(spec, /--vscode-button-border/);
+  assert.match(spec, /test:ui-system/);
+
+  const agents = read(".allde-project/AGENTS.md");
+  assert.match(agents, /docs\/ui-design-system\.md/);
+  assert.match(agents, /test:ui-system/);
+});

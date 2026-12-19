@@ -238,14 +238,14 @@ body.oc-wr-sashing #main { cursor: inherit; }
 /* 源代码管理 */
 .scm-viewlet .scm-view { display: flex; flex-direction: column; height: 100%; }
 .scm-viewlet .scm-editor { flex: none; padding: 4px 12px 6px 16px; display: flex; flex-direction: column; gap: 6px; }
-.oc-wr-scm-input { width: 100%; min-height: 28px; max-height: 160px; resize: vertical; padding: 4px 6px; font: inherit; line-height: 18px; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, transparent); border-radius: 2px; outline: none; }
-.oc-wr-scm-input:focus { border-color: var(--vscode-focusBorder); }
+.oc-wr-scm-input { width: 100%; min-height: 30px; max-height: 160px; resize: vertical; padding: 5px 8px; font: inherit; line-height: 18px; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid transparent; border-radius: 6px; outline: none; transition: border-color 80ms ease-out; }
+.oc-wr-scm-input:hover, .oc-wr-scm-input:focus { border-color: var(--ad-line-hover, rgba(255, 255, 255, .18)); }
 .oc-wr-scm-input::placeholder { color: var(--vscode-input-placeholderForeground); }
 .scm-viewlet .scm-provider-actions .monaco-button-dropdown { display: flex; }
-.oc-wr .monaco-button:not(.oc-wr-bare) { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 4px; width: 100%; box-sizing: border-box; text-align: center; cursor: pointer; border-radius: 2px; border: 1px solid var(--vscode-button-border, transparent); background-color: var(--vscode-button-background); color: var(--vscode-button-foreground); line-height: 18px; text-decoration: none; }
+.oc-wr .monaco-button:not(.oc-wr-bare) { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 5px 10px; width: 100%; box-sizing: border-box; text-align: center; cursor: pointer; border-radius: 6px; border: 1px solid transparent; background-color: var(--vscode-button-background); color: var(--vscode-button-foreground); line-height: 18px; text-decoration: none; transition: background-color 80ms ease-out, border-color 80ms ease-out; }
 .oc-wr .monaco-button:not(.oc-wr-bare):hover { background-color: var(--vscode-button-hoverBackground); }
-.oc-wr .monaco-button:not(.oc-wr-bare).secondary { background-color: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
-.oc-wr .monaco-button:not(.oc-wr-bare).secondary:hover { background-color: var(--vscode-button-secondaryHoverBackground); }
+.oc-wr .monaco-button:not(.oc-wr-bare).secondary { background-color: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); border-color: transparent; }
+.oc-wr .monaco-button:not(.oc-wr-bare).secondary:hover { background-color: var(--vscode-button-secondaryHoverBackground); border-color: var(--ad-line-hover, rgba(255, 255, 255, .18)); }
 .oc-wr .monaco-button.disabled { opacity: .5; cursor: default; pointer-events: none; }
 .oc-wr-scm-branch { font-size: 12px; color: var(--vscode-descriptionForeground); }
 .scm-viewlet #git-lists { flex: 1; min-height: 0; }
@@ -344,7 +344,7 @@ body.oc-wr-sashing #main { cursor: inherit; }
 .interactive-session .chat-confirmation-widget2 .chat-confirmation-widget-message [data-code] { margin: 0 0 9px; }
 .interactive-session .chat-confirmation-widget2.done { opacity: .55; }
 .interactive-session .chat-confirmation-widget-buttons .chat-buttons .monaco-button { width: auto; padding: 4px 8px; border-radius: var(--vscode-cornerRadius-small, 4px); line-height: 16px; font-size: 12px; }
-.oc-wr .monaco-button.secondary:not(.oc-wr-bare) { border-color: var(--vscode-button-secondaryBorder, var(--vscode-button-border, transparent)); }
+.oc-wr .monaco-button.secondary:not(.oc-wr-bare) { border-color: transparent; }
 .interactive-session .chat-thinking-box .chat-thinking-item .rendered-markdown { font-size: var(--vscode-chat-font-size-body-s); }
 .interactive-session .oc-wr-note.oc-wr-note-error .codicon { color: var(--vscode-errorForeground) !important; }
 .interactive-session .oc-wr-note.oc-wr-note-warning .codicon { color: var(--vscode-editorWarning-foreground) !important; }
@@ -357,7 +357,7 @@ body.oc-wr-sashing #main { cursor: inherit; }
 .oc-wr #chat-body .chat-tool-invocation-part.oc-wr-open .chat-confirmation-widget:not(.collapsed) > .chat-confirmation-widget-message { display: block; visibility: visible; max-height: none; }
 /* 闪光文字里的 `code` 不能有底色，否则遮住渐变（电脑上用的是 inline anchor，没有底色） */
 .interactive-session .shimmer-progress .progress-step code, .interactive-session .chat-confirmation-widget.shimmer-progress .chat-confirmation-widget-title code { background: none !important; }
-.interactive-session .chat-scroll-down { align-items: center; justify-content: center; box-sizing: border-box; padding: 0; z-index: 10; cursor: pointer; background-color: var(--vscode-chat-list-background, var(--vscode-button-secondaryBackground)); color: var(--vscode-button-secondaryForeground); border: 1px solid var(--vscode-button-border, var(--vscode-widget-border, transparent)); }
+.interactive-session .chat-scroll-down { align-items: center; justify-content: center; box-sizing: border-box; padding: 0; z-index: 10; cursor: pointer; background-color: var(--vscode-chat-list-background, var(--vscode-button-secondaryBackground)); color: var(--vscode-button-secondaryForeground); border: 1px solid var(--ad-line-hover, rgba(255, 255, 255, .18)); }
 .oc-wr-clamp-wrap { position: relative; }
 .oc-wr-clamp-wrap:not(.open) > :first-child { max-height: 260px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
 .oc-wr-clamp-btn { display: inline-block; font-size: 12px; color: var(--vscode-textLink-foreground); cursor: pointer; margin: 2px 0 8px; }
@@ -530,11 +530,11 @@ html[data-kind="light"] .tk-n { color: #098658; } html[data-kind="light"] .tk-f 
 }
 
 /* 修正：输入区竖排；网页端自带部件的按钮/输入框 */
-.term-line input, .ed-banner input { background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, transparent); border-radius: 2px; padding: 3px 6px; outline: none; min-width: 0; }
-.term-line input:focus { border-color: var(--vscode-focusBorder); }
-.term-line button, .term-keys button, .ed-banner button { cursor: pointer; border: 1px solid var(--vscode-button-border, transparent); border-radius: 2px; padding: 2px 10px; line-height: 18px; font-size: 12px; background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
-.term-line button:hover, .term-keys button:hover, .ed-banner button:hover { background: var(--vscode-button-secondaryHoverBackground); }
-.term-line button.primary, .ed-banner button.primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+.term-line input, .ed-banner input { background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid transparent; border-radius: 6px; padding: 4px 8px; outline: none; min-width: 0; transition: border-color 80ms ease-out; }
+.term-line input:hover, .term-line input:focus, .ed-banner input:hover, .ed-banner input:focus { border-color: var(--ad-line-hover, rgba(255, 255, 255, .18)); }
+.term-line button, .term-keys button, .ed-banner button { cursor: pointer; border: 1px solid transparent; border-radius: 6px; padding: 3px 10px; line-height: 18px; font-size: 12px; background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); transition: background-color 80ms ease-out, border-color 80ms ease-out; }
+.term-line button:hover, .term-keys button:hover, .ed-banner button:hover { background: var(--vscode-button-secondaryHoverBackground); border-color: var(--ad-line-hover, rgba(255, 255, 255, .18)); }
+.term-line button.primary, .ed-banner button.primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border-color: transparent; }
 .ed-banner { background: var(--vscode-editorWidget-background) !important; border-bottom: 1px solid var(--vscode-widget-border, transparent) !important; color: var(--vscode-descriptionForeground); }
 .monaco-workbench .quick-input-widget .quick-input-list-row > .monaco-icon-label { justify-content: flex-start; text-align: left; }
 .monaco-workbench .quick-input-widget .quick-input-list-row .monaco-icon-label-container { flex: 1; text-align: left; }
@@ -611,11 +611,11 @@ html[data-kind="light"] .tk-n { color: #098658; } html[data-kind="light"] .tk-f 
 .allde-bridge-task-archive-title { font-size: 13px; font-weight: 600; }
 .allde-bridge-task-archive-status { flex: 0 0 auto; padding: 2px 7px; border-radius: 999px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); font-size: 11px; }
 .allde-bridge-task-archive-description { margin: 0px; color: var(--vscode-descriptionForeground); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
-.allde-bridge-task-archive-toggle, .allde-bridge-task-archive-clear { max-width: 100%; min-height: 30px; padding: 5px 10px; border: 1px solid var(--vscode-button-border, transparent); border-radius: 5px; background: var(--vscode-button-background); color: var(--vscode-button-foreground); font-style: inherit; font-variant: inherit; font-weight: inherit; font-stretch: inherit; line-height: inherit; font-family: inherit; font-optical-sizing: inherit; font-size-adjust: inherit; font-kerning: inherit; font-feature-settings: inherit; font-variation-settings: inherit; font-language-override: inherit; font-size: 12px; cursor: pointer; text-align: left; overflow-wrap: anywhere; }
+.allde-bridge-task-archive-toggle, .allde-bridge-task-archive-clear { max-width: 100%; min-height: 30px; padding: 5px 10px; border: 1px solid transparent; border-radius: 6px; background: var(--vscode-button-background); color: var(--vscode-button-foreground); font-style: inherit; font-variant: inherit; font-weight: inherit; font-stretch: inherit; line-height: inherit; font-family: inherit; font-optical-sizing: inherit; font-size-adjust: inherit; font-kerning: inherit; font-feature-settings: inherit; font-variation-settings: inherit; font-language-override: inherit; font-size: 12px; cursor: pointer; text-align: left; overflow-wrap: anywhere; transition: background-color 80ms ease-out, border-color 80ms ease-out; }
 .allde-bridge-task-archive-toggle:hover { background: var(--vscode-button-hoverBackground); }
 .allde-bridge-task-archive-toggle[aria-pressed="true"], .allde-bridge-task-archive-clear { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
-.allde-bridge-task-archive-toggle[aria-pressed="true"]:hover, .allde-bridge-task-archive-clear:hover { background: var(--vscode-button-secondaryHoverBackground); }
-.allde-bridge-task-archive-toggle:focus-visible, .allde-bridge-task-archive-clear:focus-visible, .allde-bridge-task-archive-history summary:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 2px; }
+.allde-bridge-task-archive-toggle[aria-pressed="true"]:hover, .allde-bridge-task-archive-clear:hover { background: var(--vscode-button-secondaryHoverBackground); border-color: var(--ad-line-hover, rgba(255, 255, 255, .18)); }
+.allde-bridge-task-archive-toggle:focus-visible, .allde-bridge-task-archive-clear:focus-visible, .allde-bridge-task-archive-history summary:focus-visible { outline: 1px solid var(--ad-line-hover, rgba(255, 255, 255, .18)); outline-offset: 1px; }
 .allde-bridge-task-archive-history { box-sizing: border-box; width: 100%; min-width: 0px; padding-top: 8px; border-top: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); color: var(--vscode-descriptionForeground); font-size: 12px; overflow-wrap: anywhere; }
 .allde-bridge-task-archive-history summary { color: var(--vscode-foreground); cursor: pointer; }
 .allde-bridge-task-archive-history div { margin-top: 6px; line-height: 1.5; }
@@ -1009,7 +1009,7 @@ details[open] > .allde-task-group-heading::after { transform: rotate(45deg); }
 /* 运行和调试 */
 .oc-wr-run-welcome { padding: 10px 20px; font-size: 13px; color: var(--vscode-foreground); }
 .oc-wr-run-welcome p { margin: 0 0 10px; line-height: 1.5; }
-.oc-wr-run-welcome .monaco-button { display: flex; justify-content: center; padding: 4px; border-radius: 2px; cursor: pointer; background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+.oc-wr-run-welcome .monaco-button { display: flex; justify-content: center; padding: 5px 10px; border-radius: 6px; cursor: pointer; background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
 .oc-wr-run-welcome .monaco-button:hover { background: var(--vscode-button-hoverBackground); }
 /* 面板：问题 / 调试控制台 / 端口 */
 .oc-wr-problems, .oc-wr-panel-msg { position: absolute; inset: 0; overflow: auto; }
@@ -1050,7 +1050,7 @@ details[open] > .allde-task-group-heading::after { transform: rotate(45deg); }
 /* 输入框：工作区 / 权限行在输入框下面（应用把 .interactive-input-and-side-toolbar 设成横向 flex） */
 .interactive-session #composer.interactive-input-and-side-toolbar { flex-direction: column; align-items: stretch; }
 .interactive-session #composer > .chat-input-container { width: auto; flex: none; }
-.oc-wr-desk-msg .oc-wr-desk-open { display: inline-flex; margin-top: 12px; padding: 4px 12px; border-radius: 2px; cursor: pointer; background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+.oc-wr-desk-msg .oc-wr-desk-open { display: inline-flex; margin-top: 12px; padding: 5px 12px; border-radius: 6px; cursor: pointer; background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
 .oc-wr-desk-msg .oc-wr-desk-open:hover { background: var(--vscode-button-hoverBackground); }
 
 /* webui-live-fix r3：对话列表分组（和电脑上 Agent Sessions 一样：工作区分组可折叠 / 显示更多 / 已归档） */
@@ -1072,9 +1072,9 @@ details[open] > .allde-task-group-heading::after { transform: rotate(45deg); }
 .oc-wr-webview { display: block; width: 100%; height: 100%; border: 0; background: var(--vscode-editor-background); color-scheme: normal; }
 .oc-wr-bridge-mcp { padding-bottom: 24px; }
 .oc-wr-bridge-top-actions { display: flex; align-items: center; gap: 8px; }
-.oc-wr-bridge-btn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; min-height: 26px; box-sizing: border-box; border-radius: 4px; cursor: pointer; border: 1px solid var(--vscode-button-border, var(--vscode-widget-border, rgba(128,128,128,.35))); background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); font-size: 13px; white-space: nowrap; }
-.oc-wr-bridge-btn:hover { background: var(--vscode-button-secondaryHoverBackground); }
-.oc-wr-bridge-btn.primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+.oc-wr-bridge-btn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; min-height: 28px; box-sizing: border-box; border-radius: 6px; cursor: pointer; border: 1px solid transparent; background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); font-size: 13px; white-space: nowrap; transition: background-color 80ms ease-out, border-color 80ms ease-out; }
+.oc-wr-bridge-btn:hover { background: var(--vscode-button-secondaryHoverBackground); border-color: var(--ad-line-hover, rgba(255, 255, 255, .18)); }
+.oc-wr-bridge-btn.primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border-color: transparent; }
 .oc-wr-bridge-btn.disabled { opacity: .5; cursor: default; pointer-events: auto; }
 .oc-wr-bridge-sep { height: 1px; background: var(--vscode-widget-border, var(--vscode-panel-border)); margin: 12px 0; }
 .oc-wr-bridge-label { margin: 6px 0 8px; font-size: 13px; font-weight: 600; color: var(--vscode-foreground); }
@@ -1124,8 +1124,8 @@ details[open] > .allde-task-group-heading::after { transform: rotate(45deg); }
 /* ---------- webui-ide-20261124：设置 / 键盘快捷方式 / 运行和调试 / 调试控制台 ---------- */
 .oc-ide { display: flex; flex-direction: column; height: 100%; min-height: 0; font-size: 13px; color: var(--vscode-foreground); background: var(--vscode-editor-background); }
 .oc-ide-head { display: flex; align-items: center; gap: 8px; padding: 12px 20px 10px; border-bottom: 1px solid var(--vscode-settings-headerBorder, var(--vscode-panel-border, rgba(128,128,128,.25))); flex: none; flex-wrap: wrap; }
-.oc-ide-search { flex: 1 1 260px; width: auto; min-width: 160px; height: 28px; padding: 0 8px; font: inherit; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--vscode-settings-textInputBorder, transparent)); border-radius: 2px; outline: none; }
-.oc-ide-search:focus, .oc-ide-input:focus, .oc-ide-json:focus, .oc-ide-select:focus { border-color: var(--vscode-focusBorder); }
+.oc-ide-search { flex: 1 1 260px; width: auto; min-width: 160px; height: 30px; padding: 0 10px; font: inherit; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid transparent; border-radius: 6px; outline: none; transition: border-color 80ms ease-out; }
+.oc-ide-search:hover, .oc-ide-search:focus, .oc-ide-input:hover, .oc-ide-input:focus, .oc-ide-json:hover, .oc-ide-json:focus, .oc-ide-select:hover, .oc-ide-select:focus { border-color: var(--ad-line-hover, rgba(255, 255, 255, .18)); }
 .oc-ide-scopes { display: flex; gap: 2px; }
 .oc-ide-scope { padding: 4px 10px; cursor: pointer; border-bottom: 1px solid transparent; color: var(--vscode-panelTitle-inactiveForeground, var(--vscode-descriptionForeground)); }
 .oc-ide-scope.on { color: var(--vscode-panelTitle-activeForeground, var(--vscode-foreground)); border-bottom-color: var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder)); }
@@ -1149,13 +1149,13 @@ details[open] > .allde-task-group-heading::after { transform: rotate(45deg); }
 .oc-ide-ctl { max-width: 520px; }
 .oc-ide-check { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; line-height: 1.45; color: var(--vscode-descriptionForeground); max-width: 900px; }
 .oc-ide-check input { margin: 2px 0 0; accent-color: var(--vscode-checkbox-background, var(--vscode-focusBorder)); }
-.oc-ide-input, .oc-ide-select, .oc-ide-json { width: 100%; box-sizing: border-box; font: inherit; color: var(--vscode-settings-textInputForeground, var(--vscode-input-foreground)); background: var(--vscode-settings-textInputBackground, var(--vscode-input-background)); border: 1px solid var(--vscode-settings-textInputBorder, var(--vscode-input-border, rgba(128,128,128,.35))); border-radius: 2px; padding: 4px 6px; outline: none; }
+.oc-ide-input, .oc-ide-select, .oc-ide-json { width: 100%; box-sizing: border-box; font: inherit; color: var(--vscode-settings-textInputForeground, var(--vscode-input-foreground)); background: var(--vscode-settings-textInputBackground, var(--vscode-input-background)); border: 1px solid transparent; border-radius: 6px; padding: 5px 8px; outline: none; transition: border-color 80ms ease-out; }
 .oc-ide-select { color: var(--vscode-settings-dropdownForeground, var(--vscode-dropdown-foreground)); background: var(--vscode-settings-dropdownBackground, var(--vscode-dropdown-background)); }
 .oc-ide-json { font-family: var(--mono, monospace); font-size: 12px; resize: vertical; }
-.oc-ide-btn { display: inline-flex; align-items: center; padding: 3px 12px; margin-top: 6px; cursor: pointer; border-radius: 2px; color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+.oc-ide-btn { display: inline-flex; align-items: center; padding: 4px 12px; margin-top: 6px; cursor: pointer; border-radius: 6px; color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
 .oc-ide-head .oc-ide-btn { margin-top: 0; }
 .oc-ide-btn:hover, .oc-ide-more:hover { background: var(--vscode-button-hoverBackground); }
-.oc-ide-more { display: block; width: max-content; margin: 14px auto; padding: 4px 14px; cursor: pointer; border-radius: 2px; color: var(--vscode-button-secondaryForeground, var(--vscode-button-foreground)); background: var(--vscode-button-secondaryBackground, var(--vscode-button-background)); }
+.oc-ide-more { display: block; width: max-content; margin: 14px auto; padding: 5px 14px; cursor: pointer; border-radius: 6px; color: var(--vscode-button-secondaryForeground, var(--vscode-button-foreground)); background: var(--vscode-button-secondaryBackground, var(--vscode-button-background)); }
 .oc-ide-note { margin: 8px 0; padding: 6px 10px; border-left: 3px solid var(--vscode-editorWarning-foreground, #cca700); background: var(--vscode-inputValidation-warningBackground, rgba(204,167,0,.1)); }
 .oc-ide-iconbtn { cursor: pointer; padding: 3px; border-radius: 4px; }
 .oc-ide-iconbtn:hover { background: var(--vscode-toolbar-hoverBackground); }
@@ -1183,7 +1183,7 @@ details[open] > .allde-task-group-heading::after { transform: rotate(45deg); }
 .oc-dbg-bar .action-label, .oc-dbg-toolbar .action-label, .oc-dbg-secacts .action-label, .oc-dbg-row > .action-label { cursor: pointer; padding: 3px; border-radius: 4px; }
 .oc-dbg-bar .action-label:hover, .oc-dbg-toolbar .action-label:hover, .oc-dbg-secacts .action-label:hover, .oc-dbg-row > .action-label:hover { background: var(--vscode-toolbar-hoverBackground); }
 .oc-dbg-go { color: var(--vscode-debugIcon-startForeground, #89d185); }
-.oc-dbg-config { flex: 1; min-width: 0; height: 24px; font: inherit; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); border-radius: 2px; }
+.oc-dbg-config { flex: 1; min-width: 0; height: 26px; font: inherit; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid transparent; border-radius: 6px; }
 .oc-dbg-toolbar { display: flex; gap: 2px; margin: 0 12px 6px; padding: 2px 4px; width: max-content; border-radius: 4px; background: var(--vscode-debugToolBar-background, var(--vscode-editorWidget-background)); border: 1px solid var(--vscode-debugToolBar-border, transparent); }
 .oc-dbg-toolbar .codicon-debug-continue, .oc-dbg-toolbar .codicon-debug-pause { color: var(--vscode-debugIcon-continueForeground, #75beff); }
 .oc-dbg-toolbar .codicon-debug-step-over, .oc-dbg-toolbar .codicon-debug-step-into, .oc-dbg-toolbar .codicon-debug-step-out { color: var(--vscode-debugIcon-stepOverForeground, #75beff); }
@@ -1638,13 +1638,13 @@ details.oc-running-tasks-group > .oc-running-tasks-items { padding-left: 12px; m
 .oc-mp-nav small,.oc-mp-count{font-size:11px;opacity:.82;font-weight:400;font-variant-numeric:tabular-nums}
 .oc-mp-nav button[aria-pressed=true]{color:var(--oc-fg);font-weight:600}
 .oc-mp-nav button[aria-pressed=true]::after{content:"";position:absolute;height:2px;bottom:-1px;left:6px;right:6px;background:var(--ocmp-tab-active,var(--vscode-panelTitle-activeBorder,var(--oc-accent)))}
-.oc-mp-search{display:flex;align-items:center;flex:none;gap:6px;margin:8px;padding:0 6px;height:27px;border-radius:2px;
-  background:var(--ocmp-input-bg,var(--vscode-input-background,var(--oc-bg)));color:var(--ocmp-input-fg,var(--vscode-input-foreground,var(--oc-fg)));border:1px solid var(--ocmp-input-border,var(--vscode-input-border,var(--oc-line)))}
-.oc-mp-search:focus-within{border-color:var(--oc-accent)}
+.oc-mp-search{display:flex;align-items:center;flex:none;gap:6px;margin:8px;padding:0 8px;height:30px;border-radius:6px;
+  background:var(--ocmp-input-bg,var(--vscode-input-background,var(--oc-bg)));color:var(--ocmp-input-fg,var(--vscode-input-foreground,var(--oc-fg)));border:1px solid transparent;transition:border-color 80ms ease-out}
+.oc-mp-search:hover,.oc-mp-search:focus-within{border-color:var(--ad-line-hover,rgba(255,255,255,.18))}
 .oc-mp-search>.oc-mp-ic{color:var(--ocmp-icon,var(--vscode-icon-foreground,var(--oc-muted)))}
 .oc-mp-search input,.oc-mp-search input:focus{min-width:0;flex:1;outline:none!important;box-shadow:none;border:0;margin:0;padding:0;background:none;color:inherit;font:inherit;height:auto}
 .oc-mp-search input::placeholder{color:var(--ocmp-placeholder,var(--vscode-input-placeholderForeground,var(--oc-muted)))}
-.oc-mp-search button{width:20px;height:20px;border-radius:2px}
+.oc-mp-search button{width:20px;height:20px;border-radius:4px}
 .oc-mp-list{position:relative;flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;scroll-padding-top:25px;padding-bottom:4px}
 .oc-mp-h{display:flex;align-items:center;position:sticky;top:0;z-index:1;background:var(--oc-bg);height:25px;gap:6px;padding:0 12px;color:var(--ocmp-group-fg,var(--vscode-quickInputList-groupForeground,var(--oc-muted)));font-size:11.5px;font-weight:600}
 .oc-mp-h>span:first-child,.oc-mp-name,.oc-mp-duty,.oc-mp-badge{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}

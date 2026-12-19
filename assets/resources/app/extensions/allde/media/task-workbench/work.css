@@ -2,7 +2,7 @@
 /* AllDe 「自动化」与「工作」统一 VS Code 主从分栏简约矢量设计系统
  * 架构准则：
  * 1. 常驻主从双栏（Master-Detail Split）：桌面端左主列表/看板 + 右常驻详情编辑区，1px 垂直分割线，点击切换零宽度跳动；窄分栏（<=780px）自动降级为按需抽屉覆盖。
- * 2. 去框化扁平排版：以 --vscode-editor-background 为主画布，消除框套框、虚线空框与花哨彩色胶囊，统一 2px 锐利几何与清晰字重层级。
+ * 2. 去框化扁平排版：以 --vscode-editor-background 为主画布，统一采用 AllDe 6/8/12px 圆角、静止无线、80ms 中性淡白悬停与无蓝框聚焦设计系统（见 docs/ui-design-system.md）。
  * 3. 纯单线矢量图标：16x16 像素网格、1.3px 均匀线宽、单色继承（仅状态图标线条点缀 VS Code 语义色）。
  * 4. 严格零内联样式：100% 遵守 Webview CSP（style-src 无 unsafe-inline）。
  */

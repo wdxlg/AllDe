@@ -37,6 +37,7 @@
     "test:r3": "node --test scripts/test-r3-fixes.mjs",
     "test:r5": "node --test scripts/test-r5-fixes.mjs",
     "test:ui-regress": "node scripts/test-ui-regress.cjs",
+    "test:ui-system": "node --test scripts/test-ui-system.mjs",
     "test:cloud": "node --test scripts/test-cloud-runtime.mjs",
     "test:ag-quota-cost": "node --test scripts/test-ag-quota-cost.mjs",
     "test:gx-quota": "node --test scripts/test-gx-quota.mjs",

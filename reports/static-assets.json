@@ -1746,16 +1746,6 @@
       "sha256": "59e78076ff21dbec0b1e12123bfed7c7a764c7a38c63cf19739dfb31ea462493"
     },
     {
-      "path": "resources/app/extensions/allde/media/workspace-hub.css",
-      "bytes": 19778,
-      "sha256": "3b22e7b4c0ca0bf7bd2a4c2611bdb932e9e45a16d3b09034289ff72469dcac69"
-    },
-    {
-      "path": "resources/app/extensions/allde/media/workspace-hub.html",
-      "bytes": 3615,
-      "sha256": "6d45ce06d6a283ec17495c257b4be42dd4786dc5f8e20737de48ba34b0fd726a"
-    },
-    {
       "path": "resources/app/extensions/allde/package.json",
       "bytes": 79691,
       "sha256": "4abd8bf8f41e965d8740633b57d7df74e6185a4c765fad88e08546f84e93fe38"
@@ -5215,6 +5205,14 @@
     {
       "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/warning.mp3",
       "sha256": "2687e2e7a28d78630f2ce47ae673223118545adb1d759cacc84f3fb8beab1f1a"
+    },
+    {
+      "path": "resources/app/extensions/allde/media/workspace-hub.css",
+      "sha256": "3b22e7b4c0ca0bf7bd2a4c2611bdb932e9e45a16d3b09034289ff72469dcac69"
+    },
+    {
+      "path": "resources/app/extensions/allde/media/workspace-hub.html",
+      "sha256": "6d45ce06d6a283ec17495c257b4be42dd4786dc5f8e20737de48ba34b0fd726a"
     }
   ]
 }

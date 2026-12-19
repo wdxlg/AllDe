@@ -105,65 +105,14 @@ body :is(button.wk-switch, input[type=checkbox]):focus-visible {
   outline-offset: 2px;
 }
 
-/* Match the provider settings picker. Native option values, groups, filtering
-   and focus remain available on Web clients without customizable selects. */
+/* Select picker styling (appearance: base-select) and number spin-button suppression
+   are provided centrally by AllDe host webview CSS (_alldeUiStyles in pre/index.html). */
 body select:disabled { opacity: .6; cursor: default; }
 body select:enabled { cursor: pointer; }
 body select option { color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); }
-@supports (appearance: base-select) {
-  body select:not([multiple], [size]), body select:not([multiple], [size])::picker(select) { appearance: base-select; }
-  body select:not([multiple], [size]) {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    justify-content: space-between;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  body select::picker-icon {
-    content: '';
-    flex: none;
-    width: 7px;
-    height: 7px;
-    margin: -3px 3px 0 auto;
-    border: solid var(--control-muted);
-    border-width: 0 1px 1px 0;
-    transform: rotate(45deg);
-  }
-  body select:open { border-color: var(--control-line-hover); }
-  body select:open::picker-icon { transform: translateY(3px) rotate(225deg); }
-  body select::picker(select) {
-    padding: 4px;
-    max-height: min(320px, 65vh);
-    max-width: 94vw;
-    overflow: auto;
-    background: var(--ad-bg-menu, var(--vscode-dropdown-listBackground, var(--vscode-dropdown-background, var(--vscode-editor-background))));
-    border: 1px solid var(--vscode-contrastBorder, var(--control-line-hover));
-    border-radius: var(--ad-radius-m, 8px);
-    box-shadow: var(--ad-shadow-menu, 0 10px 28px rgba(0, 0, 0, 0.4));
-  }
-  body select:where(:not([multiple], [size])) option {
-    padding: 6px 9px;
-    gap: 8px;
-    border-radius: var(--ad-radius-s, 6px);
-    font: 12.5px/1.4 var(--vscode-font-family);
-    white-space: normal;
-    overflow-wrap: anywhere;
-    background: transparent;
-  }
-  body select option:enabled:not(:checked):hover { background: var(--control-hover); }
-  body select option:checked {
-    color: var(--vscode-foreground);
-    background: color-mix(in srgb, var(--control-focus) 14%, transparent);
-  }
-  body select option:focus-visible { outline: 1px solid var(--control-line-hover); outline-offset: -1px; }
-  body select option:disabled { color: var(--vscode-disabledForeground, var(--control-muted)); }
-}
 
 /* Preserve native keyboard stepping, date/time validation and search clearing. */
 body input:is([type=number], [type=time], [type=datetime-local]) { font-variant-numeric: tabular-nums; }
-body input[type=number]::-webkit-inner-spin-button { appearance: none; margin: 0; }
 body input::-webkit-calendar-picker-indicator { cursor: pointer; opacity: .8; }
 body input[type=search]::-webkit-search-cancel-button {
   appearance: none;
@@ -186,11 +135,6 @@ body input[type=range]::-webkit-slider-thumb {
 }
 body textarea { resize: none; }
 body textarea::-webkit-resizer { background: transparent; }
-body ::-webkit-scrollbar { width: 10px; height: 10px; }
-body ::-webkit-scrollbar-thumb { background: var(--vscode-scrollbarSlider-background); }
-body ::-webkit-scrollbar-thumb:hover { background: var(--vscode-scrollbarSlider-hoverBackground); }
-body ::-webkit-scrollbar-thumb:active { background: var(--vscode-scrollbarSlider-activeBackground); }
-body ::-webkit-scrollbar-corner { background: transparent; }
 @media (prefers-reduced-motion: reduce) {
   body :is(button.wk-switch, input.wk-switch, input.tc-switch),
   body :is(button.wk-switch, input.wk-switch, input.tc-switch)::after { transition: none; }

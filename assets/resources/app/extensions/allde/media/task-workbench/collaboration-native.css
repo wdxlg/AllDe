@@ -15,7 +15,7 @@ html body.tc-body {
   --nc-sel: var(--vscode-list-inactiveSelectionBackground, var(--vscode-list-hoverBackground));
   --nc-selfg: var(--vscode-list-inactiveSelectionForeground, var(--vscode-foreground));
   --nc-widget: var(--vscode-editorWidget-background, var(--vscode-sideBar-background));
-  --nc-r-s: 4px; --nc-r-m: 6px;
+  --nc-r-s: var(--ad-radius-s, 6px); --nc-r-m: var(--ad-radius-m, 8px);
   --nc-fs: var(--vscode-font-size, 13px);
   --nc-mono: var(--vscode-editor-font-family, Consolas, "Courier New", monospace);
   --nc-maxw: 950px;
@@ -70,7 +70,7 @@ html body.tc-body .tc-head .tc-tabs button::after {
   background: var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder));
 }
 html body.tc-body .tc-head .tc-tabs button[aria-selected=true]::after { opacity: 1; }
-html body.tc-body .tc-head .tc-tabs button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+html body.tc-body .tc-head .tc-tabs button:focus-visible { outline: 1px solid var(--ad-line-hover, rgba(255, 255, 255, .18)); outline-offset: -1px; }
 html body.tc-body .tc-tab-dot { width: 6px; height: 6px; margin-left: 4px; vertical-align: 1px; border-radius: 50%; background: var(--vscode-activityBarBadge-background, var(--vscode-badge-background)); box-shadow: none; }
 html body.tc-body .tc-tab-badge:not([hidden]) {
   display: inline-block; min-width: 16px; height: 16px; line-height: 16px; margin-left: 4px; padding: 0 4px; box-sizing: border-box; border-radius: 8px;
@@ -89,39 +89,42 @@ html body.tc-body .tc-head .tc-icon-btn {
   color: var(--nc-icon); font-size: 0; line-height: 0; display: inline-flex; align-items: center; justify-content: center;
 }
 html body.tc-body .tc-head .tc-icon-btn:hover { background: var(--nc-tbhover); color: var(--nc-fg); }
-html body.tc-body .tc-head .tc-icon-btn:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+html body.tc-body .tc-head .tc-icon-btn:focus-visible { outline: 1px solid var(--ad-line-hover, rgba(255, 255, 255, .18)); outline-offset: -1px; }
 html body.tc-body .tc-head .tc-icon-btn :is(svg, .tc-ic) { width: 16px; height: 16px; }
 
 /* =====================================================================
    通用控件：按钮 / 输入框 / 下拉 / 徽标 —— 同原生 monaco-button / inputbox / select / badge
    ===================================================================== */
 html body.tc-body .tc-primary, html body.tc-body button#tc-save {
-  display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 26px; min-height: 26px; box-sizing: border-box; padding: 0 10px;
-  border: 1px solid var(--vscode-button-border, transparent); border-radius: var(--nc-r-s); box-shadow: none;
-  font: 12px/16px var(--vscode-font-family); font-weight: 400; background: var(--vscode-button-background); color: var(--vscode-button-foreground); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 28px; min-height: 28px; box-sizing: border-box; padding: 0 11px;
+  border: 1px solid transparent; border-radius: var(--nc-r-s); box-shadow: none;
+  font: 12px/16px var(--vscode-font-family); font-weight: 500; background: var(--vscode-button-background); color: var(--vscode-button-foreground); cursor: pointer;
+  transition: background-color 80ms ease-out;
 }
 html body.tc-body .tc-primary:hover, html body.tc-body button#tc-save:hover { background: var(--vscode-button-hoverBackground, var(--vscode-button-background)); }
-html body.tc-body .tc-primary.small { height: 24px; min-height: 24px; padding: 0 8px; }
+html body.tc-body .tc-primary.small { height: 25px; min-height: 25px; padding: 0 9px; }
 html body.tc-body .tc-primary .tc-ic, html body.tc-body .tc-ghost .tc-ic { width: 14px; height: 14px; }
 html body.tc-body .tc-ghost {
-  display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 24px; min-height: 24px; box-sizing: border-box; padding: 0 8px;
-  border: 1px solid var(--vscode-button-secondaryBorder, var(--vscode-button-border, var(--nc-wline))); border-radius: var(--nc-r-s); box-shadow: none;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 26px; min-height: 26px; box-sizing: border-box; padding: 0 9px;
+  border: 1px solid transparent; border-radius: var(--nc-r-s); box-shadow: none;
   font: 12px/16px var(--vscode-font-family); font-weight: 400; cursor: pointer;
-  background: var(--vscode-button-secondaryBackground, transparent); color: var(--vscode-button-secondaryForeground, var(--nc-fg));
+  background: var(--ad-bg-2, var(--vscode-button-secondaryBackground, transparent)); color: var(--vscode-foreground);
+  transition: background-color 80ms ease-out, border-color 80ms ease-out;
 }
-html body.tc-body .tc-ghost:hover { background: var(--vscode-button-secondaryHoverBackground, var(--nc-tbhover)); }
-html body.tc-body :is(.tc-primary, .tc-ghost, .tc-ibtn, .tc-icon-btn, .tc-sendbtn):focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
+html body.tc-body .tc-ghost:hover { background: var(--ad-bg-hover, var(--nc-tbhover)); border-color: var(--ad-line-hover, rgba(255, 255, 255, .18)); }
+html body.tc-body :is(.tc-primary, .tc-ghost, .tc-ibtn, .tc-icon-btn, .tc-sendbtn):focus-visible { outline: 1px solid var(--ad-line-hover, rgba(255, 255, 255, .18)); outline-offset: 1px; }
 html body.tc-body :is(.tc-primary, .tc-ghost):disabled { opacity: .5; cursor: default; }
 html body.tc-body .tc-danger-link { border: 0; background: transparent; color: var(--vscode-errorForeground); font-size: 12px; padding: 0 4px; height: 24px; cursor: pointer; }
 html body.tc-body .tc-danger-link:hover { text-decoration: underline; }
 
 html body.tc-body :is(#page-members, #page-activity, #page-canvas, #tc-rules-box) :is(input:not([type]), input[type=text], input[type=search], input[type=number], textarea, select):not(.tc-pw-input):not(.tc-wpop-search) {
-  box-sizing: border-box; min-height: 26px; padding: 3px 6px; border-radius: var(--nc-r-s);
+  box-sizing: border-box; min-height: 28px; padding: 4px 8px; border-radius: var(--nc-r-s);
   font: 13px var(--vscode-font-family); color: var(--vscode-input-foreground, var(--nc-fg));
-  background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--nc-wline)); box-shadow: none; outline: none;
+  background: var(--ad-bg-input, var(--vscode-input-background)); border: 1px solid var(--ad-line-rest, transparent); box-shadow: none; outline: none;
+  transition: border-color 80ms ease-out, background-color 80ms ease-out;
 }
-html body.tc-body :is(#page-members, #page-activity, #page-canvas) select:not(.tc-pw-input) { background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); border-color: var(--vscode-dropdown-border, var(--nc-wline)); }
-html body.tc-body :is(#page-members, #page-activity, #page-canvas, #tc-rules-box) :is(input, textarea, select):not(.tc-pw-input):focus { border-color: var(--vscode-focusBorder); outline: none; }
+html body.tc-body :is(#page-members, #page-activity, #page-canvas) select:not(.tc-pw-input) { background: var(--ad-bg-input, var(--vscode-dropdown-background)); color: var(--vscode-dropdown-foreground); border-color: var(--ad-line-rest, transparent); }
+html body.tc-body :is(#page-members, #page-activity, #page-canvas, #tc-rules-box) :is(input, textarea, select):not(.tc-pw-input):is(:hover, :focus) { border-color: var(--ad-line-hover, rgba(255, 255, 255, .18)); outline: none; }
 html body.tc-body :is(#page-members, #page-activity, #page-canvas) :is(input, textarea)::placeholder { color: var(--vscode-input-placeholderForeground, var(--nc-dim)); }
 
 /* =====================================================================
@@ -145,7 +148,7 @@ html body.tc-body #page-chat .tc-conv {
 }
 html body.tc-body #page-chat .tc-conv:hover { background: var(--nc-hover); }
 html body.tc-body #page-chat .tc-conv.active { background: var(--nc-sel); color: var(--nc-selfg); }
-html body.tc-body #page-chat .tc-conv:focus-visible { outline: 1px solid var(--vscode-list-focusOutline, var(--vscode-focusBorder)); outline-offset: -1px; }
+html body.tc-body #page-chat .tc-conv:focus-visible { outline: 1px solid var(--ad-line-hover, rgba(255, 255, 255, .18)); outline-offset: -1px; }
 html body.tc-body #page-chat .tc-conv::before { display: none; }
 html body.tc-body #page-chat .tc-conv.tc-conv-sub { padding-left: 26px; }
 html body.tc-body #page-chat .tc-conv.tc-conv-sub::before { display: block; left: 16px; border-color: var(--nc-line); }
@@ -702,8 +705,8 @@ html body.tc-body.oc-rd .tc-head .cv-avs .cv-av:first-child { margin-left: 0; }
 html body.tc-body.oc-rd .tc-feedback:not(:empty) { margin: 6px 12px 0; }
 
 /* 通用按钮（同原生 monaco-button） */
-html body.tc-body.oc-rd :is(.tc-primary, button#tc-save) { height: 24px; min-height: 24px; padding: 0 10px; border-radius: 2px; font-size: 12px; }
-html body.tc-body.oc-rd .tc-ghost { height: 24px; min-height: 24px; padding: 0 8px; border-radius: 2px; font-size: 12px; }
+html body.tc-body.oc-rd :is(.tc-primary, button#tc-save) { height: 26px; min-height: 26px; padding: 0 11px; border-radius: var(--ad-radius-s, 6px); font-size: 12px; }
+html body.tc-body.oc-rd .tc-ghost { height: 26px; min-height: 26px; padding: 0 9px; border-radius: var(--ad-radius-s, 6px); font-size: 12px; }
 
 /* =====================================================================
    聊天：左会话列表 | 对话列（标题栏 / 消息 / 输入框）
@@ -1047,7 +1050,7 @@ html body.tc-body.oc-rd #page-members .tc-mhead {
 html body.tc-body.oc-rd #page-members .tc-mhead h2 { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .02em; color: var(--vscode-sideBarTitle-foreground, var(--vscode-foreground)); }
 html body.tc-body.oc-rd #page-members .tc-mhead h2::before { display: none; }
 html body.tc-body.oc-rd #page-members .tc-mcount { margin-left: 2px; padding: 0 6px; height: 16px; line-height: 16px; border-radius: 8px; font-size: 10px; font-weight: 400; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); text-transform: none; }
-html body.tc-body.oc-rd #page-members .tc-msearch { flex: 1; max-width: 360px; height: 24px; min-height: 24px; font-size: 12px !important; border-radius: 2px !important; }
+html body.tc-body.oc-rd #page-members .tc-msearch { flex: 1; max-width: 360px; height: 26px; min-height: 26px; font-size: 12px !important; border-radius: var(--ad-radius-s, 6px) !important; }
 html body.tc-body.oc-rd #page-members .tc-mlist { padding: 0; gap: 0; display: flex; flex-direction: column; }
 html body.tc-body.oc-rd #page-members .tc-mrow {
   position: relative; display: flex; align-items: center; gap: 12px; min-height: 62px; margin: 0; padding: 8px 12px 8px 14px; box-sizing: border-box;
@@ -1112,7 +1115,7 @@ html body.tc-body.oc-rd #page-activity .ca-card[aria-pressed=true]::before { col
 html body.tc-body.oc-rd #page-activity .ca-card-n { font-weight: 700; font-size: 12px; }
 html body.tc-body.oc-rd #page-activity .ca-card-l { font-size: 12px; color: inherit; opacity: .85; }
 html body.tc-body.oc-rd #page-activity .ca-tools { display: flex; gap: 6px; }
-html body.tc-body.oc-rd #page-activity :is(.ca-aisel, .ca-search) { height: 24px !important; min-height: 24px !important; font-size: 12px !important; border-radius: 2px !important; padding: 0 6px !important; }
+html body.tc-body.oc-rd #page-activity :is(.ca-aisel, .ca-search) { height: 26px !important; min-height: 26px !important; font-size: 12px !important; border-radius: var(--ad-radius-s, 6px) !important; padding: 0 8px !important; }
 html body.tc-body.oc-rd #page-activity .ca-search { width: 200px; }
 html body.tc-body.oc-rd #page-activity .ca-body { padding: 0; }
 html body.tc-body.oc-rd #page-activity .ca-list { padding: 0 0 16px; gap: 0; }
@@ -1180,7 +1183,7 @@ html body.tc-body.oc-rd #page-chat .tc-conv-newbtn {
   background: transparent; color: var(--vscode-foreground); font: inherit; font-size: 12px; font-weight: 400;
 }
 html body.tc-body.oc-rd #page-chat .tc-conv-newbtn:hover { background: var(--vscode-toolbar-hoverBackground); }
-html body.tc-body.oc-rd #page-chat .tc-conv-newbtn:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+html body.tc-body.oc-rd #page-chat .tc-conv-newbtn:focus-visible { outline: 1px solid var(--ad-line-hover, rgba(255, 255, 255, .18)); outline-offset: -1px; }
 html body.tc-body.oc-rd #page-chat .tc-conv-newico,
 html body.tc-body.oc-rd #page-chat .tc-conv-act,
 html body.tc-body.oc-rd #page-chat .tc-fold-caret,
@@ -1203,7 +1206,7 @@ html body.tc-body.oc-rd #page-chat .tc-conv-act { position: relative; }
 html body.tc-body.oc-rd #page-chat .tc-conv-acts { background: transparent; }
 html body.tc-body.oc-rd #page-chat .tc-conv-rename {
   width: 100%; min-width: 0; height: 22px; box-sizing: border-box; padding: 0 6px; margin: 0; font: inherit; font-size: 13px;
-  color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-focusBorder); border-radius: 2px; outline: 0;
+  color: var(--vscode-input-foreground); background: var(--ad-bg-input, var(--vscode-input-background)); border: 1px solid var(--ad-line-hover, rgba(255, 255, 255, .18)); border-radius: var(--ad-radius-s, 6px); outline: 0;
 }
 html body.tc-body.oc-rd #page-chat .tc-conv-thread .tc-avatar-chip,
 html body.tc-body.oc-rd #page-chat .tc-conv:not(.tc-conv-sub) > .tc-av-wrap > .tc-avatar-chip:not(.has-img) { }

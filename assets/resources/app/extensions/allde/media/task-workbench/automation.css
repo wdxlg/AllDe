@@ -531,40 +531,40 @@ body.tc-body { padding: 0; overflow: hidden; --tc-line: var(--oc-border); --tc-s
 .tc-preset-new input { flex: 1; min-width: 0; }
 .tc-preset-new .tc-primary { white-space: nowrap; }
 
-/* ===== 团队协作：VS Code 原生风格 + 动效（覆盖层，追加在文件末尾） ===== */
+/* ===== 团队协作：AllDe 统一风格 + 动效 ===== */
 body.tc-body {
-  --tc-r: 2px; --tc-r2: 4px;
+  --tc-r: var(--ad-radius-s, 6px); --tc-r2: var(--ad-radius-m, 8px);
   --tc-ease: cubic-bezier(.2,0,0,1);
-  --tc-fast: .12s; --tc-mid: .2s;
-  --tc-accent: var(--vscode-focusBorder);
-  --tc-hover: var(--vscode-list-hoverBackground, color-mix(in srgb, var(--vscode-foreground) 7%, transparent));
-  --tc-sel: var(--vscode-list-activeSelectionBackground, var(--vscode-list-inactiveSelectionBackground));
-  --tc-sel-fg: var(--vscode-list-activeSelectionForeground, var(--vscode-foreground));
-  --tc-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0,0,0,.36));
+  --tc-fast: 80ms; --tc-mid: .2s;
+  --tc-accent: var(--ad-accent, var(--vscode-focusBorder));
+  --tc-hover: var(--ad-bg-hover, var(--vscode-list-hoverBackground, color-mix(in srgb, var(--vscode-foreground) 6.5%, transparent)));
+  --tc-sel: var(--ad-bg-selected, var(--vscode-list-inactiveSelectionBackground));
+  --tc-sel-fg: var(--vscode-foreground);
+  --tc-shadow: var(--ad-shadow-menu, 0 8px 24px rgba(0,0,0,.4));
   background: var(--vscode-editor-background);
 }
-/* 控件：VS Code 的 2px 圆角、令牌颜色、平滑过渡 */
+/* 控件：AllDe 6/8px 圆角、静止无线、80ms 淡白悬停 */
 .tc-body button, .tc-body input, .tc-body select, .tc-body textarea,
 .tc-body .tc-primary, .tc-body .tc-ghost, .tc-body .tc-chip, .tc-body .tc-seg button {
   border-radius: var(--tc-r);
-  transition: background-color var(--tc-fast) var(--tc-ease), border-color var(--tc-fast) var(--tc-ease), color var(--tc-fast) var(--tc-ease), opacity var(--tc-fast), transform var(--tc-fast) var(--tc-ease);
+  transition: background-color var(--tc-fast) ease-out, border-color var(--tc-fast) ease-out, color var(--tc-fast) ease-out, opacity var(--tc-fast);
 }
-.tc-body button:active:not(:disabled) { transform: translateY(.5px); }
-.tc-body .tc-ghost { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); border: 1px solid var(--vscode-button-border, transparent); }
-.tc-body .tc-ghost:hover { background: var(--vscode-button-secondaryHoverBackground); }
-.tc-body .tc-primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border: 1px solid var(--vscode-button-border, transparent); }
+.tc-body button:active:not(:disabled) { transform: none; }
+.tc-body .tc-ghost { background: var(--ad-bg-2, var(--vscode-button-secondaryBackground)); color: var(--vscode-foreground); border: 1px solid transparent; }
+.tc-body .tc-ghost:hover { background: var(--ad-bg-hover, var(--vscode-button-secondaryHoverBackground)); border-color: var(--ad-line-hover, rgba(255,255,255,.18)); }
+.tc-body .tc-primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border: 1px solid transparent; }
 .tc-body .tc-primary:hover { background: var(--vscode-button-hoverBackground); }
-.tc-body .tc-icon-btn { border-radius:4px; color: var(--vscode-icon-foreground, var(--vscode-foreground)); }
+.tc-body .tc-icon-btn { border-radius: var(--tc-r); color: var(--vscode-icon-foreground, var(--vscode-foreground)); }
 .tc-body .tc-icon-btn:hover { background: var(--vscode-toolbar-hoverBackground, var(--tc-hover)); }
-.tc-body select { background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); border: 1px solid var(--vscode-dropdown-border, transparent); }
+.tc-body select { background: var(--ad-bg-input, var(--vscode-dropdown-background)); color: var(--vscode-dropdown-foreground); border: 1px solid var(--ad-line-rest, transparent); }
 
-/* 页头：像编辑器标题栏 */
-.tc-head { min-height: 35px; padding: 4px 12px; background: var(--vscode-editorGroupHeader-tabsBackground, var(--vscode-editor-background)); border-bottom: 1px solid var(--vscode-editorGroupHeader-tabsBorder, var(--tc-line)); }
+/* 页头 */
+.tc-head { min-height: 36px; padding: 4px 12px; background: var(--vscode-editorGroupHeader-tabsBackground, var(--vscode-editor-background)); border-bottom: 1px solid var(--vscode-editorGroupHeader-tabsBorder, var(--tc-line)); }
 .tc-head h1 { font-size: 13px; font-weight: 600; }
 
-/* 页签：面板页签样式（大写小字 + 下划线滑入） */
+/* 页签 */
 .tc-tabs { background: transparent; border: none; gap: 2px; padding: 0; }
-.tc-tabs button { position: relative; background: transparent !important; border: none; border-radius: 0; padding: 4px 10px; font-size: 11px; letter-spacing: .4px; text-transform: uppercase; color: var(--vscode-panelTitle-inactiveForeground, var(--vscode-descriptionForeground)); box-shadow: none; }
+.tc-tabs button { position: relative; background: transparent !important; border: none; border-radius: 0; padding: 4px 10px; font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--vscode-panelTitle-inactiveForeground, var(--vscode-descriptionForeground)); box-shadow: none; }
 .tc-tabs button:hover { color: var(--vscode-panelTitle-activeForeground, var(--vscode-foreground)); }
 .tc-tabs button[aria-selected=true] { color: var(--vscode-panelTitle-activeForeground, var(--vscode-foreground)); }
 .tc-tabs button::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 1px; background: var(--vscode-panelTitle-activeBorder, var(--tc-accent)); transform: scaleX(0); transition: transform var(--tc-mid) var(--tc-ease); }
@@ -733,7 +733,7 @@ body.tc-body .tc-mrow .tc-avatar-chip { width: 26px; height: 26px; font-size:12p
 body.tc-body .tc-mpanel { width: 360px; background: var(--vscode-sideBar-background, var(--vscode-editor-background)); }
 body.tc-body .tc-mpanel form { gap: 12px; padding: 12px 16px 20px; }
 body.tc-body .tc-field > span { font-size: 12px; font-weight: 600; color: var(--vscode-settings-headerForeground, var(--vscode-foreground)); }
-body.tc-body .tc-subcard { border-radius: 2px; background: transparent; border: 1px solid var(--vscode-widget-border, var(--tc-line)); }
+body.tc-body .tc-subcard { border-radius: var(--ad-radius-m, 8px); background: var(--ad-bg-1, transparent); border: 1px solid var(--ad-line-rest, transparent); }
 
 /* ---------- 画布：浮动工具栏 = 编辑器小部件 ---------- */
 body.tc-body .tc-floatbar { top: 8px; left: 8px; padding: 3px; gap: 4px; border-radius: 4px; }
@@ -1132,7 +1132,7 @@ body.rv .rv-icon:hover:not(:disabled) { background: var(--rv-hover) !important; 
 body.rv .rv-ghost { color: var(--vscode-foreground) !important; background: transparent !important; border: 1px solid transparent !important; padding: 0 6px; }
 body.rv .rv-ghost:hover:not(:disabled) { background: var(--rv-hover) !important; }
 body.rv .rv-ghost .rv-ic, body.rv .rv-ghost .rv-ic svg { width: 14px; height: 14px; }
-body.rv .rv-primary { color: var(--vscode-button-foreground) !important; background: var(--vscode-button-background) !important; border: 1px solid var(--vscode-button-border, transparent) !important; }
+body.rv .rv-primary { color: var(--vscode-button-foreground) !important; background: var(--vscode-button-background) !important; border: 1px solid transparent !important; }
 body.rv .rv-primary:hover { background: var(--vscode-button-hoverBackground) !important; }
 body.rv button:disabled { opacity: .4; }
 body.rv .rv-grow { flex: 1 1 auto; }
@@ -1163,7 +1163,7 @@ body.rv .rv-item.selected { background: var(--ad-bg-selected, var(--rv-hover)) !
 body.rv .rv-item.selected:focus-visible, body.rv .rv-item:focus-visible { outline: 1px solid var(--oc-border-hover); outline-offset: -1px; }
 body.rv .rv-item-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 body.rv .rv-count { font-size: 11px; color: var(--vscode-descriptionForeground); margin-left: 6px; font-variant-numeric: tabular-nums; }
-body.rv .rv-badge { flex: none; font-size: 10px; line-height: 16px; padding: 0 5px; border-radius: 2px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); white-space: nowrap; }
+body.rv .rv-badge { flex: none; font-size: 10px; line-height: 16px; padding: 0 6px; border-radius: var(--ad-radius-s, 6px); background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); white-space: nowrap; }
 body.rv .rv-badge-muted { background: transparent; color: var(--vscode-descriptionForeground); box-shadow: inset 0 0 0 1px var(--rv-line); }
 
 /* 编辑区 */
@@ -1204,7 +1204,7 @@ body.rv .rule-drag-handle { width: 14px; text-align: center; opacity: .35; font-
 body.rv .rule-entry-header:hover .rule-drag-handle { opacity: .8; }
 body.rv .rule-name-picker { flex: 1 1 auto; min-width: 0; }
 body.rv .rule-name-input { width: 100%; background: transparent !important; border: 1px solid transparent !important; }
-body.rv .rule-name-input:focus { background: var(--vscode-input-background) !important; border-color: var(--vscode-focusBorder) !important; }
+body.rv .rule-name-input:focus { background: var(--ad-bg-input, var(--vscode-input-background)) !important; border-color: var(--oc-border-hover) !important; }
 body.rv .rule-entry .rule-fold-toggle { width: 24px; min-width: 24px; height: 24px; padding: 0; justify-content: center; color: var(--vscode-icon-foreground, var(--vscode-foreground)) !important; background: transparent !important; border: 0 !important; }
 body.rv .rule-entry .rule-fold-toggle:hover { background: var(--rv-hover) !important; }
 body.rv .rule-entry .rv-icon[data-icon=trash] { opacity: 0; }
@@ -1223,7 +1223,7 @@ body.rv .rv-setting-label b { display: block; font-weight: 600; font-size: 13px;
 body.rv .rv-setting-label .hint { display: block; margin: 2px 0 0; }
 body.rv .rv-setting > select { max-width: 340px; }
 body.rv .rv-section-head { display: flex; align-items: center; justify-content: space-between; margin: 18px 0 0; font-size: 11px; font-weight: 600; letter-spacing: .5px; text-transform: uppercase; color: var(--vscode-descriptionForeground); }
-body.rv .layer-list { gap: 0; border: 1px solid var(--rv-line); border-radius: 2px; margin: 6px 0 0; }
+body.rv .layer-list { gap: 0; border: 1px solid var(--rv-line); border-radius: var(--ad-radius-m, 8px); margin: 6px 0 0; overflow: hidden; }
 body.rv .layer-list > .empty { margin: 0; padding: 10px 12px; color: var(--vscode-descriptionForeground); }
 body.rv .layer-row { padding: 4px 6px; gap: 6px; border: 0; border-bottom: 1px solid var(--rv-line); border-radius: 0; background: transparent; grid-template-columns: 110px minmax(120px,1fr) auto minmax(120px,1fr) auto 24px; }
 body.rv .layer-row:last-child { border-bottom: 0; }
@@ -1234,7 +1234,7 @@ body.rv .rv-source { margin: 10px 0 6px; font-size: 12px; color: var(--vscode-de
 body.rv .effective-rules { border-top: 1px solid var(--rv-line); }
 body.rv .effective-rule { padding: 10px 0; }
 body.rv .effective-rule h3 { display: flex; align-items: center; gap: 6px; font-size: 12px; }
-body.rv .effective-rule pre { max-height: 200px; overflow: auto; margin: 0; padding: 6px 8px; white-space: pre-wrap; background: var(--vscode-textCodeBlock-background, transparent); border-radius: 2px; font-size: var(--vscode-editor-font-size, 12px); }
+body.rv .effective-rule pre { max-height: 200px; overflow: auto; margin: 0; padding: 8px 10px; white-space: pre-wrap; background: var(--vscode-textCodeBlock-background, transparent); border-radius: var(--ad-radius-s, 6px); font-size: var(--vscode-editor-font-size, 12px); }
 body.rv .rv-details { margin: 12px 0; }
 body.rv .rv-details > summary { cursor: pointer; font-size: 12px; color: var(--vscode-descriptionForeground); }
 body.rv .rv-details pre { max-height: 260px; overflow: auto; white-space: pre-wrap; padding: 6px 8px; background: var(--vscode-textCodeBlock-background, transparent); }
@@ -1490,52 +1490,52 @@ body.tc-body {
   --cs-run: var(--vscode-charts-blue, var(--vscode-focusBorder));
   --cs-warn: var(--vscode-editorWarning-foreground, var(--vscode-charts-yellow, #cca700));
   --cs-err: var(--vscode-errorForeground, var(--vscode-charts-red, #f14c4c));
-  --cs-pop-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0,0,0,.36));
-  --cs-r: 3px;
+  --cs-pop-shadow: var(--ad-shadow-menu, 0 8px 24px rgba(0,0,0,.4));
+  --cs-r: var(--ad-radius-s, 6px);
   --cs-ease: ease-out;
-  --cs-fast: .1s; --cs-mid: .15s;
+  --cs-fast: 80ms; --cs-mid: .15s;
   --tc-shadow: none;
-  --tc-accent: var(--vscode-focusBorder);
+  --tc-accent: var(--ad-accent, var(--vscode-focusBorder));
   letter-spacing: normal;
 }
 
-/* ---------- 按钮 / 输入：VS Code 原生 ---------- */
+/* ---------- 按钮 / 输入：AllDe 统一风格 ---------- */
 body.tc-body :is(.tc-primary, .tc-ghost, .tc-icon-btn, .tc-ibtn, .tc-sendbtn, .cv-chip, .cv-seg, .cv-rtab, .tc-cmenu-item) { transition: background-color var(--cs-fast) var(--cs-ease), border-color var(--cs-fast) var(--cs-ease), color var(--cs-fast) var(--cs-ease), opacity var(--cs-fast); }
 body.tc-body :is(.tc-primary, .tc-ghost, .tc-icon-btn, .tc-ibtn, .tc-sendbtn, .cv-chip, .cv-seg, .cv-zoombar button):active:not(:disabled) { transform: none; scale: none; }
-body.tc-body .tc-primary { border-radius: 2px; box-shadow: none; font-weight: 400; background: var(--vscode-button-background); color: var(--vscode-button-foreground); border: 1px solid var(--vscode-button-border, transparent); }
+body.tc-body .tc-primary { border-radius: var(--ad-radius-s, 6px); box-shadow: none; font-weight: 500; background: var(--vscode-button-background); color: var(--vscode-button-foreground); border: 1px solid transparent; }
 body.tc-body .tc-primary:hover:not(:disabled) { background: var(--vscode-button-hoverBackground); box-shadow: none; }
-body.tc-body .tc-ghost { border-radius: 2px; box-shadow: none; }
-body.tc-body .tc-ghost:hover:not(:disabled) { background: var(--vscode-toolbar-hoverBackground, var(--cs-hover)); }
-body.tc-body .tc-icon-btn, body.tc-body .tc-ibtn { border-radius: 5px; box-shadow: none; }
+body.tc-body .tc-ghost { border-radius: var(--ad-radius-s, 6px); box-shadow: none; border: 1px solid transparent; }
+body.tc-body .tc-ghost:hover:not(:disabled) { background: var(--vscode-toolbar-hoverBackground, var(--cs-hover)); border-color: var(--ad-line-hover, rgba(255,255,255,.18)); }
+body.tc-body .tc-icon-btn, body.tc-body .tc-ibtn { border-radius: var(--ad-radius-s, 6px); box-shadow: none; }
 body.tc-body :is(.tc-icon-btn, .tc-ibtn):hover:not(:disabled) { background: var(--vscode-toolbar-hoverBackground, var(--cs-hover)); }
 body.tc-body #refresh { transition: background-color var(--cs-fast); }
 body.tc-body #refresh:active:not(:disabled) { rotate: none; }
-body.tc-body :is(input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea) { border-radius: 2px; box-shadow: none; transition: border-color var(--cs-fast) var(--cs-ease); }
-body.tc-body :is(input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea) { background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, transparent); }
-body.tc-body select { background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); border: 1px solid var(--vscode-dropdown-border, transparent); }
-body.tc-body :is(input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea):focus { outline: 1px solid var(--cs-accent); outline-offset: -1px; border-color: var(--cs-accent); box-shadow: none; }
+body.tc-body :is(input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea) { border-radius: var(--ad-radius-s, 6px); box-shadow: none; transition: border-color var(--cs-fast) var(--cs-ease), background-color var(--cs-fast) var(--cs-ease); }
+body.tc-body :is(input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea) { background: var(--ad-bg-input, var(--vscode-input-background)); color: var(--vscode-input-foreground); border: 1px solid var(--ad-line-rest, transparent); }
+body.tc-body select { background: var(--ad-bg-input, var(--vscode-dropdown-background)); color: var(--vscode-dropdown-foreground); border: 1px solid var(--ad-line-rest, transparent); }
+body.tc-body :is(input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea):is(:hover, :focus) { outline: none; border-color: var(--ad-line-hover, rgba(255,255,255,.18)); box-shadow: none; }
 
-/* ---------- 顶栏：35px，和 VS Code 面板标题一样；页签 = 面板页签（下划线，不用胶囊） ---------- */
-body.tc-body .tc-head { height: 35px; min-height: 35px; padding: 0 8px 0 12px; gap: 4px; background: var(--vscode-editor-background); border-bottom: 1px solid var(--cs-border); box-shadow: none; position: relative; z-index: 3; }
-body.tc-body .tc-head h1 { display: inline-flex; align-items: center; gap: 0; margin: 0 12px 0 0; font-size: 11px; font-weight: 400; letter-spacing: .5px; text-transform: uppercase; color: var(--vscode-panelTitle-activeForeground, var(--cs-fg)); opacity: 1; }
+/* ---------- 顶栏 ---------- */
+body.tc-body .tc-head { height: 38px; min-height: 38px; padding: 0 8px 0 12px; gap: 4px; background: var(--vscode-editor-background); border-bottom: 1px solid var(--cs-border); box-shadow: none; position: relative; z-index: 3; }
+body.tc-body .tc-head h1 { display: inline-flex; align-items: center; gap: 0; margin: 0 12px 0 0; font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--vscode-panelTitle-activeForeground, var(--cs-fg)); opacity: 1; }
 body.tc-body .tc-head h1::before { content: none; display: none; }
-body.tc-body .tc-head .tc-tabs { align-self: stretch; height: 35px; padding: 0; gap: 0; margin: 0; border-radius: 0; background: transparent; box-shadow: none; }
-body.tc-body .tc-head .tc-tabs button { height: 35px; padding: 0 10px; border: none; border-radius: 0; font-size: 11px; font-weight: 400; letter-spacing: .5px; text-transform: uppercase; color: var(--vscode-panelTitle-inactiveForeground, var(--cs-muted)); background: transparent !important; box-shadow: none !important; transition: color var(--cs-fast) var(--cs-ease); }
-body.tc-body .tc-head .tc-tabs button::after { display: block; content: ''; position: absolute; left: 10px; right: 10px; top: auto; bottom: 4px; height: 1px; background: var(--vscode-panelTitle-activeBorder, var(--cs-accent)); transform: none; opacity: 0; transition: opacity var(--cs-fast) var(--cs-ease); }
+body.tc-body .tc-head .tc-tabs { align-self: stretch; height: 38px; padding: 0; gap: 0; margin: 0; border-radius: 0; background: transparent; box-shadow: none; }
+body.tc-body .tc-head .tc-tabs button { height: 38px; padding: 0 10px; border: none; border-radius: 0; font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--vscode-panelTitle-inactiveForeground, var(--cs-muted)); background: transparent !important; box-shadow: none !important; transition: color var(--cs-fast) var(--cs-ease); }
+body.tc-body .tc-head .tc-tabs button::after { display: block; content: ''; position: absolute; left: 10px; right: 10px; top: auto; bottom: 4px; height: 2px; border-radius: 2px; background: var(--vscode-panelTitle-activeBorder, var(--cs-accent)); transform: none; opacity: 0; transition: opacity var(--cs-fast) var(--cs-ease); }
 body.tc-body .tc-head .tc-tabs button:hover { color: var(--vscode-panelTitle-activeForeground, var(--cs-fg)); background: transparent !important; }
-body.tc-body .tc-head .tc-tabs button[aria-selected=true] { color: var(--vscode-panelTitle-activeForeground, var(--cs-fg)); font-weight: 400; background: transparent !important; box-shadow: none !important; }
+body.tc-body .tc-head .tc-tabs button[aria-selected=true] { color: var(--vscode-panelTitle-activeForeground, var(--cs-fg)); font-weight: 600; background: transparent !important; box-shadow: none !important; }
 body.tc-body .tc-head .tc-tabs button[aria-selected=true]::after { opacity: 1; }
 body.tc-body .tc-tab-dot { top: 8px; right: 2px; width: 6px; height: 6px; background: var(--vscode-activityBarBadge-background, var(--cs-accent)); box-shadow: none; animation: none; }
-body.tc-body .cv-proj .tc-project { height: 22px; min-height: 22px; padding: 0 6px; border-radius: 2px; border: 1px solid var(--vscode-dropdown-border, var(--cs-border)); background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground, var(--cs-fg)); font-weight: 400; box-shadow: none; }
-body.tc-body .cv-proj .tc-project:hover { border-color: var(--vscode-dropdown-border, var(--cs-border)); }
-body.tc-body .tc-head .tc-icon-btn { width: 22px; height: 22px; min-width: 22px; }
-body.tc-body .cv-online { height: 22px; padding: 0 8px 0 6px; border-radius: 2px; border: none; background: transparent; box-shadow: none; color: var(--cs-muted); font-size: 12px; }
+body.tc-body .cv-proj .tc-project { height: 26px; min-height: 26px; padding: 0 8px; border-radius: var(--ad-radius-s, 6px); border: 1px solid var(--ad-line-rest, transparent); background: var(--ad-bg-input, var(--vscode-dropdown-background)); color: var(--vscode-dropdown-foreground, var(--cs-fg)); font-weight: 400; box-shadow: none; }
+body.tc-body .cv-proj .tc-project:hover { border-color: var(--ad-line-hover, rgba(255,255,255,.18)); }
+body.tc-body .tc-head .tc-icon-btn { width: 24px; height: 24px; min-width: 24px; }
+body.tc-body .cv-online { height: 24px; padding: 0 8px 0 6px; border-radius: var(--ad-radius-s, 6px); border: none; background: transparent; box-shadow: none; color: var(--cs-muted); font-size: 12px; }
 body.tc-body .cv-online .cv-dot-on { position: relative; width: 6px; height: 6px; background: var(--cs-ok); box-shadow: none; }
 body.tc-body .cv-online .cv-dot-on::after { content: none; }
 body.tc-body .cv-avs .cv-av { border-color: var(--cs-bg); transition: none; translate: none; }
 
 /* ---------- 左侧「画布上的 AI」：资源管理器列表 ---------- */
-body.tc-body .cv-st.needs { border-radius: 2px; padding: 0 4px; color: var(--vscode-badge-foreground); background: var(--vscode-badge-background); font-weight: 400; }
+body.tc-body .cv-st.needs { border-radius: var(--ad-radius-s, 6px); padding: 0 6px; color: var(--vscode-badge-foreground); background: var(--vscode-badge-background); font-weight: 400; }
 
 /* ---------- 画布舞台：编辑器底色 + 淡点阵，无光晕 ---------- */
 body.tc-body .cv-one .tc-scroll { background: var(--vscode-editor-background); }
@@ -1608,7 +1608,7 @@ body.tc-body .cv-card.sel { border-color: var(--cs-accent); box-shadow: none; }
 body.tc-body .cv-card.needs { border-color: var(--cs-warn); box-shadow: none; }
 body.tc-body .cv-card.stuck { border-color: var(--cs-err); }
 body.tc-body .cv-card-name { font-size: 13px; font-weight: 600; }
-body.tc-body .cv-pill { height: 16px; padding: 0 5px; border-radius: 2px; font-size: 11px; font-weight: 400; background: transparent; color: var(--cs-muted); border: 1px solid var(--cs-border); }
+body.tc-body .cv-pill { height: 18px; padding: 0 6px; border-radius: var(--ad-radius-s, 6px); font-size: 11px; font-weight: 400; background: transparent; color: var(--cs-muted); border: 1px solid var(--cs-border); }
 body.tc-body .cv-pill.working { color: var(--cs-run); border-color: color-mix(in srgb, var(--cs-run) 50%, transparent); background: transparent; }
 body.tc-body .cv-pill.waiting { color: var(--cs-ok); border-color: color-mix(in srgb, var(--cs-ok) 50%, transparent); background: transparent; }
 body.tc-body .cv-pill.idle { color: var(--cs-muted); border-color: var(--cs-border); background: transparent; }
@@ -1635,7 +1635,8 @@ body.tc-body .tc-minimap:hover { opacity: 1; box-shadow: none; }
 body.tc-body .tc-mini-view { rx: 0; fill: var(--vscode-minimapSlider-background, rgba(121,121,121,.2)); stroke: none; }
 body.tc-body .tc-mini-node { opacity: .55; }
 body.tc-body .tc-mini-node.selected { opacity: .9; stroke: var(--cs-accent); }
-body.tc-body .cv-chip { height: 22px; padding: 0 8px; border-radius: 2px; border: 1px solid var(--cs-wborder); background: var(--cs-widget); box-shadow: none; backdrop-filter: none; }
+body.tc-body .cv-chip { height: 24px; padding: 0 9px; border-radius: var(--ad-radius-s, 6px); border: 1px solid var(--ad-line-rest, transparent); background: var(--cs-widget); box-shadow: none; backdrop-filter: none; }
+body.tc-body .cv-chip:hover { border-color: var(--ad-line-hover, rgba(255,255,255,.18)); }
 body.tc-body .cv-chip[aria-pressed="true"] { border-color: var(--cs-accent); background: var(--cs-widget); }
 body.tc-body .cv-chip.warn { color: var(--cs-warn); border-color: color-mix(in srgb, var(--cs-warn) 50%, transparent); }
 body.tc-body .cv-chip.warn[aria-pressed="true"] { background: var(--cs-widget); border-color: var(--cs-warn); }
@@ -1658,14 +1659,14 @@ body.tc-body :is(.tc-search-item, .tc-wpop-row, .tc-at-item, .tc-mpick-row, .tc-
 body.tc-body .tc-cmenu-head { padding: 4px 10px 2px; font-size: 11px; font-weight: 400; color: var(--cs-muted); letter-spacing: 0; }
 body.tc-body .tc-cmenu-sep { margin: 4px 0; background: var(--vscode-menu-separatorBackground, var(--cs-wborder)); }
 body.tc-body .tc-cmenu-key { padding: 0; border-radius: 0; background: transparent; color: var(--cs-muted); }
-body.tc-body :is(.tc-search-input, .tc-wpop-search) { border-radius: 2px; }
-body.tc-body .tc-wedit-name input { border-radius: 2px; box-shadow: none; outline: 1px solid var(--cs-accent); outline-offset: -1px; animation: none; }
+body.tc-body :is(.tc-search-input, .tc-wpop-search) { border-radius: var(--ad-radius-s, 6px); }
+body.tc-body .tc-wedit-name input { border-radius: var(--ad-radius-s, 6px); box-shadow: none; outline: none; border-color: var(--ad-line-hover, rgba(255,255,255,.18)); animation: none; }
 
 /* ---------- 裁剪头像对话框 ---------- */
 body.tc-body .tc-crop { background: rgb(0 0 0 / .3); backdrop-filter: none; animation: cs-fade var(--cs-mid) var(--cs-ease) both; }
-body.tc-body .tc-crop-card { border-radius: 4px; padding: 14px 16px; gap: 10px; border: 1px solid var(--cs-wborder); background: var(--cs-widget); box-shadow: var(--cs-pop-shadow); animation: cs-dialog var(--cs-mid) var(--cs-ease) both; }
+body.tc-body .tc-crop-card { border-radius: var(--ad-radius-l, 12px); padding: 14px 16px; gap: 10px; border: 1px solid var(--ad-line-hover, var(--cs-wborder)); background: var(--cs-widget); box-shadow: var(--cs-pop-shadow); animation: cs-dialog var(--cs-mid) var(--cs-ease) both; }
 body.tc-body .tc-crop-title { font-size: 13px; font-weight: 600; }
-body.tc-body .tc-crop-stage { border-radius: 2px; box-shadow: none; outline: 1px solid var(--cs-wborder); }
+body.tc-body .tc-crop-stage { border-radius: var(--ad-radius-m, 8px); box-shadow: none; outline: 1px solid var(--cs-wborder); }
 body.tc-body .tc-crop-ring { border-color: rgb(255 255 255 / .85); }
 body.tc-body .tc-crop-zoom { accent-color: var(--vscode-button-background, var(--cs-accent)); }
 
@@ -1676,7 +1677,7 @@ body.tc-body .tc-feedback.oc-at-pill:not(:empty) { border-radius: 6px !important
 body.tc-body .tc-mhead { height: 35px; padding: 0 12px; gap: 8px; }
 body.tc-body .tc-mhead h2 { font-size: 11px; font-weight: 400; letter-spacing: .5px; text-transform: uppercase; }
 body.tc-body .tc-mcount { padding: 0 5px; border-radius: 9px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); font-size: 11px; text-transform: none; letter-spacing: 0; }
-body.tc-body .tc-msearch { height: 24px; padding: 0 6px; border-radius: 2px; }
+body.tc-body .tc-msearch { height: 26px; padding: 0 8px; border-radius: var(--ad-radius-s, 6px); }
 body.tc-body .tc-mlist { padding: 4px 0; gap: 0; }
 body.tc-body .tc-mrow { padding: 3px 12px; min-height: 28px; border-radius: 0; border: none; outline-offset: -1px; box-shadow: none; transition: none; translate: none; }
 body.tc-body .tc-mrow:hover { background: var(--cs-hover); border-color: transparent; box-shadow: none; translate: none; }
@@ -1691,14 +1692,14 @@ body.tc-body .tc-mpanel form { gap: 12px; }
 body.tc-body .tc-subcard { border-radius: 4px; box-shadow: none; }
 body.tc-body .tc-avatar-chip.tc-avatar-big { border-radius: 50%; box-shadow: none; outline: 1px solid var(--cs-wborder); transition: outline-color var(--cs-fast); }
 body.tc-body .tc-avatar-chip.tc-avatar-big:hover { scale: none; box-shadow: none; outline-color: var(--cs-accent); }
-body.tc-body .tc-pill { border-radius: 2px; }
+body.tc-body .tc-pill { border-radius: var(--ad-radius-s, 6px); }
 
 /* ---------- 聊天页：只给新消息播入场（修：整列重画时不再全部重播） ---------- */
 body.tc-body .tc-msg:not(.tc-new) { animation: none; }
 body.tc-body .tc-conv { transition: none; translate: none; }
 body.tc-body .tc-conv:hover { translate: none; }
-body.tc-body .tc-composer { border-radius: 2px; }
-body.tc-body .tc-composer:focus-within { box-shadow: none !important; border-color: var(--cs-accent); }
+body.tc-body .tc-composer { border-radius: var(--ad-radius-m, 8px); }
+body.tc-body .tc-composer:focus-within { box-shadow: none !important; border-color: var(--ad-line-hover, rgba(255,255,255,.18)); }
 body.tc-body .tc-sendbtn:not(:disabled):hover { scale: none; }
 
 /* ---------- 右侧面板：面板页签（下划线） ---------- */
@@ -1710,11 +1711,11 @@ body.tc-body .cv-rtab[aria-selected="true"]::after { opacity: 1; scale: none; }
 body.tc-body .cv-rtab:hover { color: var(--vscode-panelTitle-activeForeground, var(--cs-fg)); }
 body.tc-body :is(.cv-ae, .cv-change) { margin: 0; border-radius: 0; border-bottom-color: transparent; transition: none; }
 body.tc-body :is(.cv-ae, .cv-change):hover { background: var(--cs-hover); }
-body.tc-body .cv-seg { height: 22px; padding: 0 8px; border-radius: 2px; }
+body.tc-body .cv-seg { height: 24px; padding: 0 9px; border-radius: var(--ad-radius-s, 6px); }
 body.tc-body .cv-seg[aria-pressed="true"] { box-shadow: none; background: var(--vscode-inputOption-activeBackground, var(--cs-sel)); border-color: var(--vscode-inputOption-activeBorder, transparent); }
-body.tc-body .cv-aichip { border-radius: 2px; }
+body.tc-body .cv-aichip { border-radius: var(--ad-radius-s, 6px); }
 body.tc-body .cv-aichip[aria-pressed="true"] { border-color: var(--cs-accent); background: transparent; }
-body.tc-body .cv-bview img { border-radius: 2px; box-shadow: none; outline: 1px solid var(--cs-wborder); }
+body.tc-body .cv-bview img { border-radius: var(--ad-radius-m, 8px); box-shadow: none; outline: 1px solid var(--cs-wborder); }
 
 /* collab-ports 的协作演出：同样去掉光晕与粗描边脉冲（结构/颜色在 collab-ports 块） */
 body.tc-body .tc-ev-dot { filter: none; }
@@ -1722,8 +1723,8 @@ body.tc-body .tc-node.tc-ev-hit .tc-node-box, body.tc-body .tc-pnode.tc-ev-hit .
 body.tc-body .tc-pnode-box { filter: none; }
 body.tc-body .tc-pnode:hover .tc-pnode-box, body.tc-body .tc-pnode.selected .tc-pnode-box { stroke-width: 1; }
 body.tc-body .tc-pnode.selected .tc-pnode-box { stroke: var(--cs-accent); }
-body.tc-body .tc-evpanel { border-radius: 4px; box-shadow: var(--cs-pop-shadow); }
-body.tc-body .tc-evrow-kind { border-radius: 2px; }
+body.tc-body .tc-evpanel { border-radius: var(--ad-radius-m, 8px); box-shadow: var(--cs-pop-shadow); }
+body.tc-body .tc-evrow-kind { border-radius: var(--ad-radius-s, 6px); }
 
 /* 高对比度：无投影，边框用对比色 */
 body.vscode-high-contrast.tc-body .tc-node .tc-node-box, body.vscode-high-contrast.tc-body .tc-flow, body.vscode-high-contrast.tc-body .tc-wire { filter: none !important; }
@@ -1821,8 +1822,8 @@ body.vscode-high-contrast.tc-body .tc-node.selected .tc-node-box { stroke: var(-
 /* 右侧「活动 › 协作」：成员之间的协作 */
 .cv-collab-head { display: flex; align-items: center; gap: 6px; margin: 6px 0 4px; font-size: 11px; font-weight: 600; color: var(--vscode-descriptionForeground); }
 .cv-collab-count { font-weight: 400; }
-.cv-collab-play { margin-left: auto; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--vscode-button-border, transparent); background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); font: inherit; font-size: 11px; cursor: pointer; }
-.cv-collab-play:hover:not(:disabled) { background: var(--vscode-button-secondaryHoverBackground); }
+.cv-collab-play { margin-left: auto; padding: 2px 9px; border-radius: var(--ad-radius-s, 6px); border: 1px solid transparent; background: var(--ad-bg-2, var(--vscode-button-secondaryBackground)); color: var(--vscode-foreground); font: inherit; font-size: 11px; cursor: pointer; transition: background-color 80ms ease-out, border-color 80ms ease-out; }
+.cv-collab-play:hover:not(:disabled) { background: var(--ad-bg-hover, var(--vscode-button-secondaryHoverBackground)); border-color: var(--ad-line-hover, rgba(255,255,255,.18)); }
 .cv-collab-play:disabled { opacity: .5; cursor: default; }
 .cv-collab-range { width: 100%; margin: 0 0 6px; }
 .cv-collab-kind { flex: none; padding: 0 6px; border-radius: 8px; font-size: 11px; line-height: 17px; color: #fff; background: var(--k, #888); }
@@ -1917,7 +1918,7 @@ body.tc-body #page-chat .tc-chat-title h2 { margin: 0; font-size: 13px; font-wei
 body.tc-body #page-chat .tc-chat-sub { font-size: 12px; color: var(--cx-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 body.tc-body #page-chat .tc-chat-head .tc-ghost { height: 22px; padding: 0 6px; font-size: 12px; border: 0; border-radius: 4px; background: transparent; color: var(--cx-fg); box-shadow: none; }
 body.tc-body #page-chat .tc-chat-head .tc-ghost:hover { background: var(--cx-hover); }
-body.tc-body #page-chat .tc-chat-head select { height: 22px; padding: 0 4px; font-size: 12px; border-radius: 2px; background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); border: 1px solid var(--vscode-dropdown-border, transparent); }
+body.tc-body #page-chat .tc-chat-head select { height: 26px; padding: 0 8px; font-size: 12px; border-radius: var(--ad-radius-s, 6px); background: var(--ad-bg-input, var(--vscode-dropdown-background)); color: var(--vscode-dropdown-foreground); border: 1px solid var(--ad-line-rest, transparent); }
 body.tc-body #page-chat .tc-typing { font-size: 12px; color: var(--cx-dim); }
 /* 成员状态条：平的，像 Chat 顶上的小标签 */
 body.tc-body #page-chat .tc-status { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 10px; border-bottom: 1px solid var(--vscode-panel-border, var(--cx-line)); background: transparent; }
@@ -2084,15 +2085,15 @@ body.tc-body .cv-actpage .ca-card[aria-pressed="true"] { border-color: var(--vsc
 body.tc-body .cv-actpage .ca-card.bad { border-left: 3px solid var(--vscode-errorForeground, #f14c4c); padding-left: 10px; }
 .cv-actpage .ca-card.live .ca-card-n { color: var(--vscode-charts-blue, var(--vscode-focusBorder)); }
 .cv-actpage .ca-tools { flex: 0 1 auto; margin-left: auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
-body.tc-body .cv-actpage .ca-aisel { flex: 0 1 auto; width: auto; max-width: 140px; min-width: 0; height: 26px; padding: 0 4px; font-size: 12px; border-radius: 2px; background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); border: 1px solid var(--vscode-dropdown-border, transparent); }
-body.tc-body .cv-actpage .ca-search { flex: 0 1 160px; width: 160px; min-width: 80px; height: 26px; margin: 0; padding: 0 8px; font-size: 12px; border-radius: 2px; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, transparent); outline: none; box-sizing: border-box; }
-body.tc-body .cv-actpage .ca-search:focus { border-color: var(--vscode-focusBorder); }
+body.tc-body .cv-actpage .ca-aisel { flex: 0 1 auto; width: auto; max-width: 140px; min-width: 0; height: 26px; padding: 0 8px; font-size: 12px; border-radius: var(--ad-radius-s, 6px); background: var(--ad-bg-input, var(--vscode-dropdown-background)); color: var(--vscode-dropdown-foreground); border: 1px solid var(--ad-line-rest, transparent); }
+body.tc-body .cv-actpage .ca-search { flex: 0 1 160px; width: 160px; min-width: 80px; height: 26px; margin: 0; padding: 0 8px; font-size: 12px; border-radius: var(--ad-radius-s, 6px); background: var(--ad-bg-input, var(--vscode-input-background)); color: var(--vscode-input-foreground); border: 1px solid var(--ad-line-rest, transparent); outline: none; box-sizing: border-box; }
+body.tc-body .cv-actpage .ca-search:hover, body.tc-body .cv-actpage .ca-search:focus { border-color: var(--ad-line-hover, rgba(255,255,255,.18)); }
 body.tc-body .cv-actpage .ca-search::placeholder { color: var(--vscode-input-placeholderForeground); }
 
 .cv-actpage .ca-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .cv-actpage .ca-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0 8px 16px; overflow-anchor: auto; }
 .cv-actpage .ca-day { position: sticky; top: 0; z-index: 1; padding: 12px 8px 4px; font-size: 11px; font-weight: 600; letter-spacing: .3px; color: var(--vscode-descriptionForeground); background: var(--vscode-editor-background); }
-.cv-actpage .ca-ev { position: relative; padding: 4px 8px; border-left: 2px solid transparent; border-radius: 2px; min-width: 0; }
+.cv-actpage .ca-ev { position: relative; padding: 4px 8px; border-left: 2px solid transparent; border-radius: var(--ad-radius-s, 6px); min-width: 0; }
 .cv-actpage .ca-ev:hover { background: var(--vscode-list-hoverBackground); }
 .cv-actpage .ca-ev.fail { border-left-color: var(--vscode-errorForeground, #f14c4c); }
 .cv-actpage .ca-ev.sub { margin-left: 24px; padding-left: 8px; border-left-color: var(--vscode-tree-indentGuidesStroke, var(--vscode-panel-border, rgba(128,128,128,.35))); border-radius: 0; }
