@@ -5335,7 +5335,8 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
       // 并在结果里写入 id + 可恢复标记，下次发「继续」能接上；其他错误照旧删除。分支 / 隔离工作树轮次不走检查点恢复，不保留。
       let ocKeepCheckpoint = false;
       const restoringQuestion = resumedCheckpoint?.checkpoint.pendingQuestions?.length && !lastSaved;
-      if (!branchPlan && !codeWorktree && checkpointPersisted && (restoringQuestion || isRetryableTurnError(error2, message2))) {
+      const unacceptedResume = Boolean(resumedCheckpoint && !checkpointAccepted);
+      if (!branchPlan && !codeWorktree && checkpointPersisted && (restoringQuestion || unacceptedResume || isRetryableTurnError(error2, message2))) {
         try { ocKeepCheckpoint = Boolean(await checkpointStore.load(checkpointId, effectiveModel, workspaceRoot3)); } catch { ocKeepCheckpoint = false; }
       }
       if (!ocKeepCheckpoint && (!resumedCheckpoint || checkpointAccepted)) await checkpointStore.delete(checkpointId);

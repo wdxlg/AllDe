@@ -950,12 +950,22 @@ function cloneMessages(messages) {
   return JSON.parse(JSON.stringify(messages));
 }
 
+function normCheckpointRoot(value) {
+  if (typeof value !== "string" || !value) return "";
+  const trimmed = value.replace(/[\\/]+$/, "");
+  return process.platform === "win32" ? trimmed.replace(/\//g, "\\").toLowerCase() : trimmed;
+}
+
 function usableCheckpoint(checkpoint, input2, availableToolNames) {
   if (!checkpoint || checkpoint.version !== 1) return void 0;
-  if (checkpoint.model !== input2.model || checkpoint.workspaceRoot !== input2.workspaceRoot) return void 0;
-  if (JSON.stringify(checkpoint.workspaceRoots ?? [checkpoint.workspaceRoot]) !== JSON.stringify(input2.workspaceRoots ?? [input2.workspaceRoot])) return void 0;
+  if (checkpoint.model !== input2.model || normCheckpointRoot(checkpoint.workspaceRoot) !== normCheckpointRoot(input2.workspaceRoot)) return void 0;
   if (!Number.isInteger(checkpoint.nextStep) || checkpoint.nextStep < 1 || !Array.isArray(checkpoint.messages)) return void 0;
-  if (!Array.isArray(checkpoint.toolNames) || checkpoint.toolNames.some((name) => typeof name !== "string" || !availableToolNames.has(name))) return void 0;
+  if (!Array.isArray(checkpoint.toolNames) || checkpoint.toolNames.some((name) => typeof name !== "string")) return void 0;
+  if (checkpoint.toolNames.length > 0 && availableToolNames.size === 0) return void 0;
+  if (Array.isArray(checkpoint.pendingQuestions) && checkpoint.pendingQuestions.length > 0 && !availableToolNames.has("bridge_ask_user")) return void 0;
+  const hadWriteTools = checkpoint.toolNames.includes("apply_patch") || checkpoint.toolNames.includes("run_command");
+  const hasWriteTools = availableToolNames.has("apply_patch") || availableToolNames.has("run_command");
+  if (hadWriteTools && !hasWriteTools) return void 0;
   if (checkpoint.messages.some((message) => !message || typeof message !== "object" || Array.isArray(message))) return void 0;
   return checkpoint;
 }
@@ -1988,8 +1998,11 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     // Only this side knows the final catalog, including host-injected tools.
     // A rejected continuation is never permission to repeat the original request.
     if (input2.checkpoint && !restoredCheckpoint) {
-      const missing = input2.checkpoint.toolNames?.filter(name => !availableToolNames.has(name)) || [];
-      throw new Error(`无法恢复检查点：${missing.length ? `当前缺少 ${missing.length} 个所需工具` : '模型、目录或检查点内容不匹配'}。已停止，未从头执行。`);
+      const cpTools = Array.isArray(input2.checkpoint.toolNames) ? input2.checkpoint.toolNames : [];
+      const hadWrite = cpTools.includes("apply_patch") || cpTools.includes("run_command");
+      const hasWrite = availableToolNames.has("apply_patch") || availableToolNames.has("run_command");
+      const reason = hadWrite && !hasWrite ? "当前对话已切换为只读权限，缺少写文件或终端工具" : "模型、目录或检查点内容不匹配";
+      throw new Error(`无法恢复检查点：${reason}。已停止，未从头执行。`);
     }
     const toolDefinitionTokens = advertisedTools.length ? estimatedTokens(advertisedTools.map((tool) => [tool.name, tool.description ?? "", tool.inputSchema ?? {}])) + 4 : 0;
     const contextCompactor = createContextCompactor({ input2, fetchImpl, emitTrace, availableToolNames, toolDefinitionTokens, codex, anthropic, deepSeek, deepSeekThinking, tools, anthropicTools, codexTools, anthropicMaxOutputTokens, genericReasoningEffort, responsesReasoningEffort, codexServiceTier, maxOutputTokens, calibrated, usableContextWindow, keepRecentContextTokens, get messages() { return messages; }, get endpoint() { return endpoint; }, get responses() { return responses; }, get managedContextWindow() { return managedContextWindow; }, get promptCacheKey() { return promptCacheKey; } }, { requestModelStream, requestChatCompletion, contextHistoryHash, summarizeEvictedHistory, streamUsageUnsupportedRoutes, isStreamUsageOptionRejected, promptCacheKeyUnsupportedRoutes, isPromptCacheKeyRejected, writeHistoryTranscript: ocWriteHistoryTranscript, changedFilesNote: () => ocMeowChangedFilesNote(input2, messages) }); /*meow:cfnote*/
@@ -2001,6 +2014,16 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     if (restoredCheckpoint) {
       messages = cloneMessages(restoredCheckpoint.messages);
       firstStep = restoredCheckpoint.nextStep;
+      const prevTools = new Set(restoredCheckpoint.toolNames);
+      const removedCpTools = restoredCheckpoint.toolNames.filter((name) => !availableToolNames.has(name));
+      const addedCpTools = checkpointTools.filter((name) => !prevTools.has(name));
+      if ((removedCpTools.length > 0 || addedCpTools.length > 0) && !Array.isArray(messages.at(-1)?.tool_calls)) {
+        const changeParts = ["<tools_changed>", "Tool catalog changed after update/restart; use only currently available tools."];
+        if (addedCpTools.length) changeParts.push(`Added: ${addedCpTools.join(", ")}.`);
+        if (removedCpTools.length) changeParts.push(`Removed (do not call): ${removedCpTools.join(", ")}.`);
+        changeParts.push("</tools_changed>");
+        messages.push({ role: "user", content: changeParts.join(" ") });
+      }
       emitTrace({ type: "checkpoint_loaded", step: firstStep, data: { messages: messages.length } });
     } else {
       messages = [];
