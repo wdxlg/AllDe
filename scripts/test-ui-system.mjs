@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -8,6 +9,12 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 
 test("host webview pre/index.html injects single canonical _alldeUiStyles after _defaultStyles (CSP-safe)", () => {
   const html = read("assets/resources/app/out/vs/workbench/contrib/webview/browser/pre/index.html");
+  const scriptMatch = html.match(/<script\b[^>]*>([\s\S]*?)<\/script>/);
+  assert.ok(scriptMatch, "missing inline <script> in pre/index.html");
+  const expectedHash = crypto.createHash("sha256").update(scriptMatch[1].replace(/\r\n/g, "\n"), "utf8").digest("base64");
+  const cspMatch = html.match(/script-src[^;]*'sha256-([^']+)'/);
+  assert.ok(cspMatch, "missing script-src sha256 CSP hash in pre/index.html");
+  assert.equal(cspMatch[1], expectedHash, "pre/index.html CSP script-src sha256 hash is out of date — recalculate it after editing pre/index.html or all Webviews will render blank!");
   assert.match(html, /alldeUiStyles\.id\s*=\s*'_alldeUiStyles'/, "missing #_alldeUiStyles definition in pre/index.html");
   assert.match(html, /defaultEl\.insertAdjacentElement\('afterend',\s*alldeUiStyles\.cloneNode\(true\)\)/, "alldeUiStyles must be injected right after #_defaultStyles (before CSP meta)");
   assert.match(html, /:root\[data-allde-ui="1"\]/, "_alldeUiStyles must be scoped to data-allde-ui=1");
