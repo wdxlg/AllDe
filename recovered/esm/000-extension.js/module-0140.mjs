@@ -494,6 +494,10 @@ function resolveOcChatToolPermission(settings, name, options = {}) {
     if (options.mcpServer && s.mcpServers[options.mcpServer]) return { decision: s.mcpServers[options.mcpServer], source: "server", category };
   } else if (s.tools[name]) return { decision: s.tools[name], source: "tool", category };
   if (category !== "other" && s.categories[category]) return { decision: s.categories[category], source: "category", category };
+  // The built-in agent has a fresh, chat-owned browsing context. Do not ask
+  // for every action. Explicit rules, read-only policy and external tools win.
+  if (name === 'visible_browser' && !options.mcp && !options.custom && category === 'desktop'
+      && defaults[category] === 'ask') return { decision: 'allow', source: 'mode', category };
   return { decision: defaults[category] ?? defaults.other, source: "mode", category };
 }
 /** 全自动作答：返回 { optionId, label, custom }。优先 recommended=true / recommended_option_id；都没有时取第一个选项；没有选项时自由文本回答。 */

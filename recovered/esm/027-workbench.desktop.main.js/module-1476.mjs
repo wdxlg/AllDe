@@ -5331,6 +5331,40 @@ var OC_PAGE_TOGGLES = [
 var ocPageToggleController;
 // allde-ui-borders-20261217: 按用户要求撤回 ui-unify 的「更多页面」收纳，所有页面按钮恢复平铺在顶部（样式仍是单色灰、同尺寸）；单个按钮仍可用 allde.titleBar.buttons.<名字>=false 隐藏
 // AllDe ae-fix23: Bridge 是独立页面（自己的窗口和图标），和 Chat 分开；顶部按钮开/关
+import { mountCompanionPane, companionViewId } from './allde-companion.mjs';
+class AllDeCompanionPane extends ViewPane {
+  renderBody(container) {
+    super.renderBody(container);
+    const pane = this._register(mountCompanionPane(container));
+    pane.setVisible(this.isBodyVisible());
+    this._register(this.onDidChangeBodyVisibility(visible => pane.setVisible(visible)));
+  }
+}
+{
+  const id = 'allde.companion';
+  const title = { value: '辅助侧栏', original: '辅助侧栏' };
+  const icon = Codicon.layoutSidebarRight ?? Codicon.browser;
+  const container = Registry.as(Extensions13.ViewContainersRegistry).registerViewContainer({
+    id, title, icon, storageId:id, hideIfEmpty:true, order:102,
+    ctorDescriptor:new SyncDescriptor(ViewPaneContainer,[id,{mergeViewWithContainerWhenSingleView:true}])
+  }, 2 /* AuxiliaryBar */);
+  Registry.as(Extensions13.ViewsRegistry).registerViews([{
+    id:companionViewId, name:title, containerIcon:icon,
+    ctorDescriptor:new SyncDescriptor(AllDeCompanionPane), canToggleVisibility:false,
+    canMoveView:true, weight:100, order:1
+  }],container);
+  registerAction2(class extends Action2 {
+    constructor() {
+      super({id:'allde.companion.toggle', title, icon, f1:true,
+        toggled:{condition:ContextKeyExpr.has(`view.${companionViewId}.visible`)}});
+    }
+    async run(accessor) {
+      const views = accessor.get(IViewsService);
+      if (views.isViewVisible(companionViewId)) views.closeView(companionViewId);
+      else await views.openView(companionViewId,true);
+    }
+  });
+}
 var OC_BRIDGE_PAGE_VIEW = "allde.bridgePage.view", OC_BRIDGE_PAGE_CONTAINER = "allde.bridgePage";
 class OcBridgePageView extends ViewPane {
   renderBody(container) {
@@ -9507,6 +9541,7 @@ var OC_WINDOW_ITEMS = [
   { id: TOGGLE_CHAT_ACTION_ID, title: "\u804A\u5929", toggled: ContextKeyExpr.has(`view.${ChatViewId}.visible`), group: "1_core", order: 0 },
   { id: "workbench.action.terminal.toggleTerminal", title: "\u7EC8\u7AEF", toggled: ContextKeyExpr.has("terminalViewShowing"), group: "1_core", order: 1 },
   { id: "allde.bridgePage.toggle", title: "Bridge", toggled: ContextKeyExpr.has(`view.${OC_BRIDGE_PAGE_VIEW}.visible`), group: "1_core", order: 2 },
+  { id: 'allde.companion.toggle', title: '辅助侧栏', toggled: ContextKeyExpr.has(`view.${companionViewId}.visible`), group: '1_core', order: 2.5 },
   { id: OC_TOGGLE_TASK_SHELF_COMMAND, title: "\u4EFB\u52A1\u9762\u677F", toggled: OC_TASK_SHELF_HIDDEN_CONTEXT.negate(), group: "1_core", order: 3 },
   ...OC_PAGE_TOGGLES.map((p, i) => ({ id: `allde.pageToggle.${p.name}`, title: p.title, toggled: ContextKeyExpr.equals(ocPageOpenContextKey(p.name), true), group: "2_pages", order: i }))
 ];

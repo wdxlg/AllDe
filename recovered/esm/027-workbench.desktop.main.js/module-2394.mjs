@@ -1,5 +1,6 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 import { watchRoundWidget } from "./allde-round-preview.mjs";
+import { bindCompanionChat } from './allde-companion.mjs';
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/chatWidget.ts
 import { $, Dimension, EventType, addDisposableListener, addStandardDisposableListener, append, clearNode, findParentWithClass, getTopLeftOffset, getWindow, isAncestor, scheduleAtNextAnimationFrame, setVisibility } from "./module-0075.mjs";
@@ -510,6 +511,7 @@ var ChatWidget = class extends Disposable {
     } else {
       this.logService.debug("ChatWidget#setViewModel: no viewModel");
     }
+    this._ocCompanion?.change();
     this._onDidChangeViewModel.fire({ previousSessionResource, currentSessionResource: this._viewModel?.sessionResource });
   }
   get viewModel() {
@@ -692,6 +694,7 @@ var ChatWidget = class extends Disposable {
     const renderStyle = this.viewOptions.renderStyle;
     const renderInputToolbarBelowInput = this.viewOptions.renderInputToolbarBelowInput ?? false;
     this.container = append(parent, $58(".interactive-session"));
+    this._ocCompanion = this._register(bindCompanionChat(this.container, () => this.viewModel, () => this._visible));
     if (this.viewOptions.persistentContentHeight) {
       this.container.classList.add(chatFloatingPersistentContentClass);
       this.container.style.setProperty(chatPersistentContentHeightVariable, `${this.viewOptions.persistentContentHeight}px`);
@@ -1475,6 +1478,7 @@ var ChatWidget = class extends Disposable {
   setVisible(visible) {
     const wasVisible = this._visible;
     this._visible = visible;
+    this._ocCompanion?.change();
     this.visibleChangeCount++;
     this.listWidget.setVisible(visible);
     this.input.setVisible(visible);

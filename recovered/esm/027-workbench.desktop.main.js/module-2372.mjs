@@ -1185,6 +1185,8 @@ var forceVerboseLayoutTracing = false;
 
 var mostRecentResponseClassName = "chat-most-recent-response";
 
+import { syncBrowserDisclosure } from './allde-companion.mjs';
+import { IViewsService as CompanionViewsService } from './module-1246.mjs';
 var OC_REPLY_TASK_BAR_CSS = `
 .oc-reply-task-slot {
   position: relative;
@@ -2913,6 +2915,8 @@ var ChatListItemRenderer = class extends Disposable {
     }
     const isCurrentReply = lastResp === element || !element.isComplete;
     const sessKey = String(element.sessionResource?.toString?.() ?? element.sessionResource ?? "");
+    syncBrowserDisclosure(templateData, element, sessKey, isCurrentReply,
+      () => this.fireItemHeightChange(templateData), id => this.instantiationService.invokeFunction(a => a.get(CompanionViewsService).openView(id,true)));
     const agentLabel = String(element.username || element.agent?.fullName || element.agent?.name || "").trim();
     // 任务完成后仍留在这次回复顶部：每条回复都查它自己的任务（含已保存的完成记录）。
     // 按需多卡：这次回复里新开的、接手的每一张任务卡都显示，按出现顺序排列。

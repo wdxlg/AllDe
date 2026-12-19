@@ -15,6 +15,7 @@ import { ICommandService } from "./module-0087.mjs";
 import { IFileService } from "./module-0269.mjs";
 import { IWebviewService } from "./module-1042.mjs";
 import { asWebviewUri } from "./module-1911.mjs";
+import { markCompanionOutput } from './allde-companion.mjs';
 import { FileAccess } from "./module-0033.mjs";
 import { getActiveWindow, getWindow } from "./module-0075.mjs";
 import { mainWindow } from "./module-0002.mjs";
@@ -488,6 +489,11 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     if (!imgItems.length && !webItems.length && !htmlFileItems.length) return null;
     this.ensureInlineVisualStyle(doc);
     const box = $(".oc-activity-inline-visual");
+
+    if (state === 'completed' && (kind === 'edit' || kind === 'artifacts') && this.fileService) {
+      const local = [...htmlFileItems, ...imgItems.filter(entry => entry.isLocal)];
+      if (local.length) markCompanionOutput(box, local, this.fileService, this.webviewService);
+    }
 
     // 1. Inline Image Thumbnail Filmstrip (like Arena "Searched images for ...")
     if (imgItems.length) {

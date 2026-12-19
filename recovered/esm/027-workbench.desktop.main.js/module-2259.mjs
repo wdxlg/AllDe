@@ -586,6 +586,7 @@ function ocMergeRequestEdits(base, diffs) {
   return [...byPath.values()].filter(edit => !edit.snapshotOnly);
 }
 /** 本轮 present_files（AI 主动交付，工具卡 presentationKind = artifacts）交付了哪些文件。产物只认它。 */
+import { publishCompanionFiles } from './allde-companion.mjs';
 function ocCollectTurnArtifacts(element) {
   let parts = [];
   try {
@@ -1341,6 +1342,8 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     this._htmlPreviewRemounts.forEach((remount) => remount());
   }
   _renderArtifacts() {
+    const files = this.fileService;
+    publishCompanionFiles(this.content, this._artifacts, item => ocFooterReadFile(files, item, { limits: { size: 30 * 1024 * 1024 } }), this.webviewService);
     const node = this._artifactsNode;
     this._mediaGeneration = (this._mediaGeneration || 0) + 1;
     for (const a of this._activeAudios.splice(0)) {try{a.pause();a.src="";}catch{}}

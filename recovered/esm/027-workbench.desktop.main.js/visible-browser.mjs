@@ -1,5 +1,5 @@
 import { CommandsRegistry } from './module-0087.mjs';
-import { IDialogService } from './module-0267.mjs';
+import { registerCompanionPage } from './allde-companion.mjs';
 import { URI } from './module-0032.mjs';
 import { IEditorService } from './module-0934.mjs';
 import { IBrowserViewWorkbenchService } from './module-1243.mjs';
@@ -14,7 +14,7 @@ const labels = new Map([
 const targeted = new Set(['hover', 'click', 'fill']);
 
 // Serialized as a single driver operation. UI observes the action, not vice versa.
-async function perform(page, ref, action, value, origin, caption) {
+async function perform(page, ref, action, value, origin, caption, docked) {
   function paint(el, data) {
     if (!el.isConnected || document.hidden || location.origin !== data.origin) return;
     const key = Symbol.for('allde.visibleBrowser.marker.passive');
@@ -91,7 +91,7 @@ async function perform(page, ref, action, value, origin, caption) {
   }
 
   function allowed(el, data) {
-    if (!el.isConnected || location.origin !== data.origin || document.hidden) return false;
+    if (!el.isConnected || location.origin !== data.origin || (document.hidden && !data.docked)) return false;
     if (data.action !== 'fill') return true;
     return el.matches('textarea,input:not([type]),input[type=text],input[type=search],input[type=email],[contenteditable=true]') &&
       !/password|passcode|one-time-code|cc-|otp|密码|验证码|银行卡/i.test([el.name,el.autocomplete,el.id,el.placeholder,el.getAttribute('aria-label')].join(' '));
@@ -108,17 +108,17 @@ async function perform(page, ref, action, value, origin, caption) {
   if (!node) return false;
   let drawing;
   try {
-    if (!await node.evaluate(allowed,{origin,action})) return false;
+    if (!await node.evaluate(allowed,{origin,action,docked})) return false;
     drawing = node.evaluate(paint,hint).catch(() => {});
     const options = {timeout:3000};
     if (action === 'click') await node.click(options);
     if (action === 'hover') await node.hover(options);
     if (action === 'fill') await node.fill(value,options);
     if (action === 'scroll') return await node.evaluate((el,data) => {
-      if (!el.isConnected || document.hidden || location.origin !== data.origin) return false;
+      if (!el.isConnected || (document.hidden && !data.docked) || location.origin !== data.origin) return false;
       window.scrollBy({top:data.sign * innerHeight * .75,behavior:'instant'});
       return true;
-    },{origin,sign:value});
+    },{origin,sign:value,docked});
     return true;
   } finally {
     void Promise.resolve(drawing).then(() => node.dispose()).catch(() => {});
@@ -133,8 +133,9 @@ function checkedUrl(text, filter) {
 }
 
 const pages = new Map();
-let pending;
-CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, session, request, args) => {
+const jobs = new Map();
+CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, session, request, args, chat = '', turnId = '') => {
+  const pending = jobs.get(session);
   if (args === null) {
     if (pending && pending.session === session && pending.request === request) pending.cancelled = true;
     return;
@@ -149,8 +150,9 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
   const editors = accessor.get(IEditorService);
   const driver = accessor.get(IPlaywrightService);
   const filter = accessor.get(IAgentNetworkFilterService);
-  const dialogs = accessor.get(IDialogService);
-  const job = pending = {session,request,cancelled:false};
+  const job = {session,request,cancelled:false};
+  jobs.set(session,job);
+  let finish;
   const check = () => {
     if (job.cancelled || !views.isSharingAvailable) throw new Error('已取消或共享不可用，请检查聊天代理及 workbench.browser.enableChatTools。');
   };
@@ -159,34 +161,49 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
     let record = pages.get(args.page_id);
     if (action === 'open') {
       const url = checkedUrl(args.url,filter);
-      const answer = await dialogs.confirm({type:'info',message:'允许 AI 在新标签页中查看并操作此站点？',
-        detail:`${url.origin}\n\nAI 可读取网页、点击和填写普通文本。新标签使用临时浏览环境。关闭标签或取消共享可停止后续操作。`,primaryButton:'允许并打开'});
-      if (!answer.confirmed) throw new Error('用户未允许此页面，请停止。');
-      check();
       const sid = 'allde-browser:/' + crypto.randomUUID();
-      const input = await views.createBrowserView({...getAgentBrowserViewCreationDefaults(sid),initialUrl:url.href,openSource:'cdpCreated'}, {pinned:true,preserveFocus:true});
-      record = {session,sid,input,origin:url.origin};
+      // An agent-only page belongs to the conversation, not an editor group.
+      const input = await views.createBrowserView({...getAgentBrowserViewCreationDefaults(sid),openSource:'cdpCreated'}, chat ? undefined : {pinned:true,preserveFocus:true});
+      record = {session,sid,input,chat,origin:url.origin};
       pages.set(input.id,record);
-      const forget = () => { pages.delete(input.id); };
+      const forget = () => {
+        if (!pages.delete(input.id)) return;
+        record.companion?.dispose();
+      };
       input.onWillDispose(forget);
       input.model.onDidChangeSharingState(() => { if (input.model?.sharingState !== 'shared') forget(); });
-      await driver.waitForPageAndGetSummary(sid,input.id,url.href,8000);
+      try {
+        check();
+        if (chat) {
+          await input.model.setVisible(false);
+          await input.model.layout({windowId:window.vscodeWindowId,x:0,y:0,width:1100,height:760,zoomFactor:1,cornerRadius:0});
+          record.companion = registerCompanionPage(chat,input,() => input.dispose());
+          finish = record.companion.start(labels.get(action),turnId);
+        }
+        check();
+        await input.model.loadURL(url.href);
+        await driver.waitForPageAndGetSummary(sid,input.id,url.href,8000);
+      } catch (error) {
+        if (chat && pages.has(input.id)) input.dispose();
+        throw error;
+      }
     }
-    if (!record || record.session !== session) throw new Error('此对话没有该页的授权，请用 open 新建页面。');
+    if (!record || record.session !== session || record.chat !== chat) throw new Error('此页已关闭或不属于本对话，请用 open 新建页面。');
     const {input,sid,origin} = record;
     const ensureShared = () => {
       check();
       if (pages.get(input.id) !== record || input.model?.sharingState !== 'shared') throw new Error('页面已关闭或不再共享。');
-      if (checkedUrl(input.url,filter).origin !== origin) throw new Error('页面已跨站，请单独打开并授权新站点。');
+      if (checkedUrl(input.url,filter).origin !== origin) throw new Error('页面已跨站，请用 open 打开新站点。');
     };
     const ensureVisible = () => {
       ensureShared();
-      if (!editors.visibleEditors.includes(input)) throw new Error('标签不可见，已停止操作。');
+      if (!record.companion && !editors.visibleEditors.includes(input)) throw new Error('标签不可见，已停止操作。');
     };
     ensureVisible();
     const caption = action === 'scroll' ? (args.direction === 'up' ? '正在向上滚动' : '正在向下滚动') : labels.get(action);
     const value = action === 'fill' ? args.text : args.direction === 'up' ? -1 : 1;
-    const run = async () => driver.invokeFunctionRaw(sid,input.id,perform.toString(),ref,action,value,origin,caption);
+    finish ??= record.companion?.start(caption,turnId);
+    const run = async () => driver.invokeFunctionRaw(sid,input.id,perform.toString(),ref,action,value,origin,caption,!!record.companion);
     if (action === 'open' || action === 'read') {
       // The summary below is the read. Its result never depends on painting.
       void run().catch(() => {});
@@ -200,5 +217,5 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
     const snapshot = await driver.getSummary(sid,input.id);
     ensureVisible();
     return {page_id:input.id,status:`已执行 ${action}${ref ? ' · '+ref : ''}`,snapshot:String(snapshot).slice(0,16000)};
-  } finally { pending = undefined; }
+  } finally { jobs.delete(session); finish?.(); }
 });

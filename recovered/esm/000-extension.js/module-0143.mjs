@@ -1637,8 +1637,13 @@ var BridgeToolDispatcher = class {
         let result;
         try {
           const actor = ocActorFromExtra(extra);
+          // Host-provided turn identity only: a tool cannot choose the chat that receives its UI.
+          const localBrowser = toolName === visibleBrowserTool.name && actor.kind === 'local';
+          const turn = localBrowser ? this.taskStore.activeChatTurns?.get(taskOwnerId) : undefined;
+          const resource = localBrowser ? turn?.sessionKey || this.taskStore.ownerChatSessions?.get(taskOwnerId)
+            || globalThis.__ocOwnerSessionCfg?.get(taskOwnerId)?.sessionResource : undefined;
           result = toolName === visibleBrowserTool.name
-            ? await runVisibleBrowser(args ?? {}, actor, taskOwnerId, extra.signal)
+            ? await runVisibleBrowser(args ?? {}, actor, taskOwnerId, extra.signal, resource, turn?.requestId)
             : await canvasConsole.handleChatTool(toolName, args ?? {}, { owner: taskOwnerId, actor, ref: extra?.cardRef, signal: extra.signal });
         }
         catch (error) { result = { isError: true, content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }] }; }
