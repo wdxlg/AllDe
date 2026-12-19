@@ -1848,6 +1848,9 @@ var ChatInputPart = class extends Disposable {
    * no request in progress and the allde.multiModel.enabled setting.
    */
   isBranchEligible() {
+    // A draft containing an attachment (including a quote) is not an empty
+    // request. Never substitute the previous question for that draft.
+    if (this._attachmentModel.attachments.length) return false;
     if (!(this.configurationService.getValue("allde.multiModel.enabled") ?? true)) {
       return false;
     }

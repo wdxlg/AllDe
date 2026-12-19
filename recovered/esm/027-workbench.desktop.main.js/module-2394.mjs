@@ -2236,9 +2236,13 @@ var ChatWidget = class extends Disposable {
     if (this._readOnly) {
       return void 0;
     }
-    if ((query === void 0 || query === '') && !options3?.allDeBranchIntent && !options3?.queue && !options3?.preserveInput && this.input.getResumableRequest?.()) {
+    const interrupted = (query === void 0 || query === '') && !options3?.allDeBranchIntent && !options3?.queue && !options3?.preserveInput && this.input.getResumableRequest?.();
+    if (interrupted) {
       const resource = this.viewModel.sessionResource.toString();
-      await this.input.commandService.executeCommand('allde.chat.resumeInterruptedInPlace', resource);
+      await this.input.commandService.executeCommand('allde.chat.resumeInterruptedInPlace', resource, {
+        inputUri: this.input.inputUri.toString(), requestId: interrupted.id,
+        checkpointId: interrupted.response.result.metadata.agentCheckpointId
+      });
       return;
     }
     if (this.input.hasPendingProgrammaticModelSelection) {

@@ -239,12 +239,12 @@ function ocWrDescribeConfirmation(entry, sessionResource) {
 // A page/float client owns a resource, not the last desktop widget. A resource may be headless.
 // Background overrides live on the model instance; a closed session cannot seed a different one.
 const ocRemoteModelOptions = new WeakMap();
-function ocRemoteChatTarget(chats, widgets, lms, raw) {
+function ocRemoteChatTarget(chats, widgets, lms, raw, originWidget) {
   const uri = typeof raw === "string" && raw ? URI.parse(raw) : raw || undefined;
   const model = uri && chats.getSession(uri);
   if (!model || model.sessionResource.toString() !== uri.toString()) return undefined;
   const widgetFor = () => {
-    const w = widgets.getWidgetBySessionResource(uri);
+    const w = originWidget ?? widgets.getWidgetBySessionResource(uri);
     return w?.viewModel?.model === model && w.viewModel.sessionResource.toString() === uri.toString() ? w : undefined;
   };
   const state = () => model.inputModel?.state?.get?.();
@@ -1041,7 +1041,7 @@ CommandsRegistry.registerCommand("allde.chat.activeSessions", (accessor, options
 // 源码更新重启后，在原 sessionResource 上直接续跑被打断的对话（不新建副本、保持原对话上下文）
 // Only the extension which saved the interruption can arm a one-use checkpoint.
 const resumingInterruptions = new Set();
-CommandsRegistry.registerCommand('allde.chat.resumeInterruptedInPlace', async (accessor, resource) => {
+CommandsRegistry.registerCommand('allde.chat.resumeInterruptedInPlace', async (accessor, resource, origin) => {
   if (!resource || resumingInterruptions.has(resource)) return;
   const commands = accessor.get(ICommandService);
   const chats = accessor.get(IChatService);
@@ -1049,10 +1049,14 @@ CommandsRegistry.registerCommand('allde.chat.resumeInterruptedInPlace', async (a
   const models = accessor.get(ILanguageModelsService);
   const notifications = accessor.get(INotificationService);
   const uri = URI.parse(resource);
-  const widget = widgets.getWidgetBySessionResource(uri);
   const session = chats.getSession(uri);
+  // The editor and side panel may show the same session with different drafts.
+  const findOrigin = () => origin?.inputUri && widgets.getAllWidgets().find(w =>
+    w.viewModel?.model === session && w.input?.inputUri?.toString() === origin.inputUri);
+  const widget = findOrigin();
   const request = widget?.input?.getResumableRequest?.();
-  if (!request || !session || session.getRequests().at(-1) !== request) {
+  if (!request || !session || session.getRequests().at(-1) !== request ||
+      request.id !== origin.requestId || request.response.result.metadata.agentCheckpointId !== origin.checkpointId) {
     notifications.warn('当前对话或最后一条请求已变化，请回到暂停的对话再继续。');
     return;
   }
@@ -1071,17 +1075,18 @@ CommandsRegistry.registerCommand('allde.chat.resumeInterruptedInPlace', async (a
       notifications.warn('无法验证原检查点，请核对工作区和暂停的对话。未从头执行。');
       return;
     }
-    if (chats.getSession(uri) !== session || widgets.getWidgetBySessionResource(uri) !== widget ||
+    if (chats.getSession(uri) !== session || findOrigin() !== widget ||
         widget.input.getResumableRequest() !== request || session.getRequests().at(-1) !== request ||
-        request.response.result?.metadata?.agentCheckpointId !== checkpointId) {
+        request.response.result?.metadata?.agentCheckpointId !== checkpointId || request.modelId !== modelId ||
+        !models.lookupLanguageModel(modelId)) {
       notifications.warn('校验期间对话、输入或检查点已变化，本次未继续。');
       return;
     }
-    const target = ocRemoteChatTarget(chats, widgets, models, uri);
+    const target = ocRemoteChatTarget(chats, widgets, models, uri, widget);
     // resendRequest waits for responseCompletePromise. Keep the guard across the
     // entire handoff and relinquish any unclaimed ticket even on early failure.
     const completion = chats.resendRequest(request, { ...widget.getModeRequestOptions?.(),
-      noCommandDetection: true, agentId: 'allde.agent',
+      noCommandDetection: true, agentId: 'allde.agent', allDeResumeLease: lease,
       userSelectedModelId: modelId, userSelectedModelConfiguration: target?.read(modelId),
       preserveResponseContent: true }, true);
     // Refresh the reopened reply now, not only after the entire turn finishes.

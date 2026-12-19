@@ -3613,6 +3613,12 @@ var ChatAgentRequest;
       isSystemInitiated: request.isSystemInitiated,
       allDeBranchIntent: request.allDeBranchIntent
     };
+    if (request.allDeResumeLease !== void 0) {
+      if (request.agentId !== 'allde.agent' || !isProposedApiEnabled(extension, 'chatParticipantPrivate')) {
+        throw new Error('Invalid checkpoint participant');
+      }
+      requestWithAllProps.allDeResumeLease = request.allDeResumeLease;
+    }
     if (!isProposedApiEnabled(extension, "chatParticipantPrivate")) {
       delete requestWithAllProps.id;
       delete requestWithAllProps.attempt;

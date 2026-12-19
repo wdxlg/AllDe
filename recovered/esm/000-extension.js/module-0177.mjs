@@ -3581,7 +3581,12 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           saved.checkpointId !== args.checkpointId || saved.pendingQuestionCount || !(await globalThis.__ocChatUpdateBridge.verify(saved))) return;
       const pending = globalThis.__ocPendingUpdateCheckpoints;
       const key = JSON.stringify([saved.sessionResource, saved.requestId]);
-      if (draining || pending.has(key) || ocActiveTurns.has(`${saved.sessionResource}::${saved.checkpointId}`)) return;
+      const old = pending.get(key);
+      if (old?.manualLease && (old.finished || (!old.claimed && old.expires <= Date.now()))) pending.delete(key);
+      const current = interruptedTurns.get(args.sessionResource) ?? context.workspaceState.get(interruptedKey(args.sessionResource));
+      if (draining || !vscode19.workspace.isTrusted || pending.has(key) || ocActiveTurns.has(`${saved.sessionResource}::${saved.checkpointId}`) ||
+          current?.checkpointId !== saved.checkpointId || current.requestId !== saved.requestId ||
+          current.createdAt !== saved.createdAt || current.nextStep !== saved.nextStep) return;
       const manualLease = (0, import_node_crypto25.randomUUID)();
       pending.set(key, { ...saved, manualLease, expires: Date.now() + 60000 });
       return manualLease;
@@ -5386,9 +5391,18 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
   const handler = async (request, chatContext, stream, token) => {
     if (globalThis.__ocUpdatingShutdown) return { errorDetails: { message: '正在切换版本，请在重启后发送。' } };
     const sr = ocSessionResourceString(request?.sessionResource);
-    if (sr && blueprintInputs.has(sr)) return submitBlueprint(request, stream, token, blueprintInputs.get(sr));
     const key = JSON.stringify([sr, request?.id]);
     const ticket = globalThis.__ocPendingUpdateCheckpoints.get(key);
+    // Session/request IDs are reused by normal retries too. A failed checkpoint
+    // handoff must not fall through to a new, cloud or blueprint request.
+    const lease = request?.allDeResumeLease;
+    if (lease !== void 0 || ticket?.manualLease !== void 0) {
+      if (!ticket || typeof lease !== 'string' || !lease || lease !== ticket.manualLease ||
+          draining || token.isCancellationRequested || blueprintInputs.has(sr) || request.allDeBranchIntent) {
+        return { errorDetails: { message: '本次续接与原检查点不匹配，未重新执行原请求。' } };
+      }
+    }
+    if (sr && blueprintInputs.has(sr)) return submitBlueprint(request, stream, token, blueprintInputs.get(sr));
     if (ticket) {
       if (ticket.residentProof && !ticket.validated) return { errorDetails: { message: '常驻恢复尚未通过原会话校验，未执行请求。' } };
       if (ticket.claimed || ticket.expires <= Date.now() || !vscode19.workspace.isTrusted || request.command || /^\s*\//.test(request.prompt || '') || request.model?.vendor === ANTIGRAVITY_VENDOR) {
@@ -5409,7 +5423,9 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
       handlers--;
       if (ticket) {
         ticket.finished = true;
-        if (ticket.accepted) globalThis.__ocPendingUpdateCheckpoints.delete(key);
+        if ((ticket.accepted || ticket.manualLease) && globalThis.__ocPendingUpdateCheckpoints.get(key) === ticket) {
+          globalThis.__ocPendingUpdateCheckpoints.delete(key);
+        }
       }
     }
   };

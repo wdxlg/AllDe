@@ -1107,8 +1107,15 @@ var ChatService = class extends Disposable {
   }
   async resendRequest(request2, options3, preserveRequestId = false) {
     const model = this._sessionModels.get(request2.session.sessionResource);
-    if (!model && model !== request2.session) {
+    if (!model || model !== request2.session) {
       throw new Error(`Unknown session: ${request2.session.sessionResource}`);
+    }
+    // Checkpoint recovery must never cancel a newer request or degrade to remove/add.
+    if (options3?.allDeResumeLease !== void 0 && (!preserveRequestId || !options3.allDeResumeLease ||
+        !(request2 instanceof ChatRequestModel) || model.getRequests().at(-1) !== request2 ||
+        !request2.response?.isComplete || model.isReadOnly.get() || this._pendingRequests.has(model.sessionResource) ||
+        model.getPendingRequests().length || options3.agentId !== 'allde.agent' || request2.allDeBranchIntent)) {
+      throw new Error('原请求已变化或有其他请求正在执行，未启动续接。');
     }
     if (model.isReadOnly.get()) {
       return;
@@ -1131,7 +1138,8 @@ var ChatService = class extends Disposable {
     if (!preservedRequest) {
       model.removeRequest(request2.id, 1 /* Resend */);
     }
-    const resendOptions = {
+    // A one-use checkpoint must not be retained in telemetry, pending options or another resend.
+    const { allDeResumeLease, ...resendOptions } = {
       ...options3,
       // A retried branch/merge answer must keep its round intent, otherwise
       // the extension treats it as a brand new question and opens a new
@@ -1141,7 +1149,7 @@ var ChatService = class extends Disposable {
       locationData: request2.locationData,
       attachedContext: request2.attachedContext
     };
-    await this._sendRequestAsync(model, model.sessionResource, request2.message, attempt, enableCommandDetection, defaultAgent, location2, resendOptions, preservedRequest, preserveRequestId ? request2.id : void 0).responseCompletePromise;
+    await this._sendRequestAsync(model, model.sessionResource, request2.message, attempt, enableCommandDetection, defaultAgent, location2, resendOptions, preservedRequest, preserveRequestId ? request2.id : void 0, allDeResumeLease).responseCompletePromise;
   }
   queuePendingRequest(model, sessionResource, request2, options3) {
     const location2 = options3.location ?? model.initialLocation;
@@ -1348,12 +1356,17 @@ var ChatService = class extends Disposable {
     this._sessionFollowupCancelTokens.set(sessionResource, newTokenSource);
     return newTokenSource.token;
   }
-  _sendRequestAsync(model, sessionResource, parsedRequest, attempt, enableCommandDetection, defaultAgent, location2, options3, preservedRequest, requestId) {
+  _sendRequestAsync(model, sessionResource, parsedRequest, attempt, enableCommandDetection, defaultAgent, location2, options3, preservedRequest, requestId, resumeLease) {
     const followupsCancelToken = this.refreshFollowupsCancellationToken(sessionResource);
     let request2;
     const agentPart = parsedRequest.parts.find((r2) => r2 instanceof ChatRequestAgentPart);
     const agentSlashCommandPart = parsedRequest.parts.find((r2) => r2 instanceof ChatRequestAgentSubcommandPart);
     const commandPart = parsedRequest.parts.find((r2) => r2 instanceof ChatRequestSlashCommandPart);
+    if (resumeLease !== void 0 && (typeof resumeLease !== 'string' || !resumeLease || !preservedRequest ||
+        commandPart || agentSlashCommandPart || options3?.allDeBranchIntent || enableCommandDetection ||
+        (agentPart?.agent ?? defaultAgent)?.id !== 'allde.agent')) {
+      throw new Error('续接不能转为其他命令、分支或参与者。');
+    }
     const requests = model.getRequests().filter((request3) => request3 !== preservedRequest);
     const isTerminalCommand = isTerminalCommandPrompt(parsedRequest.text, this.chatSessionService.getCapabilitiesForSessionType(getChatSessionType(sessionResource))?.terminalCommandPrefix);
     const requestTelemetry = this.instantiationService.createInstance(ChatRequestTelemetry, {
@@ -1682,7 +1695,17 @@ var ChatService = class extends Disposable {
               this.logService?.warn?.("[MCP 发送前] ensureReady 出错", err);
             }
           }
-          const agentResult = await this.chatAgentService.invokeAgent(agent.id, requestProps, progressCallback, history, token);
+          // Bind only this invocation. Never put the one-use value in chat history,
+          // prompt text, title generation, followups, or another participant's request.
+          if (resumeLease !== void 0) {
+            if (token.isCancellationRequested) return;
+            if (agent.id !== 'allde.agent' || command4 || request2 !== preservedRequest ||
+                model !== this._sessionModels.get(sessionResource) || model.getRequests().at(-1) !== request2 || model.isReadOnly.get()) {
+              throw new Error('续接目标已变化，未重放任务。');
+            }
+          }
+          const invocation = resumeLease ? { ...requestProps, allDeResumeLease: resumeLease } : requestProps;
+          const agentResult = await this.chatAgentService.invokeAgent(agent.id, invocation, progressCallback, history, token);
           rawResult = agent.id === 'allde.agent' ? withReplySources(agentResult, request2, requests) : agentResult;
           agentOrCommandFollowups = this.chatAgentService.getFollowups(agent.id, requestProps, agentResult, history, followupsCancelToken);
         } else if (commandPart && this.chatSlashCommandService.hasCommand(commandPart.slashCommand.command, getChatSessionType(model.sessionResource))) {
