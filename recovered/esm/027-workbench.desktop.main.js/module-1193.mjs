@@ -949,6 +949,65 @@ function sumModelOutputTokens(modelTotals) {
   return modelTotals?.reduce((total, entry) => total + entry.outputTokens, 0);
 }
 
+var OC_POISONED_WAIT_THRESHOLD_MS = 31536e6; // 1 year: guards against legacy bug where epoch timestamp was serialized as timeSpentWaiting
+
+function ocLastPartTimestamp(ocPartTimestamps, fallbackTime) {
+  let best = typeof fallbackTime === "number" && Number.isFinite(fallbackTime) && fallbackTime > 0 ? fallbackTime : Date.now();
+  const now = Date.now();
+  if (Array.isArray(ocPartTimestamps)) {
+    for (const entry of ocPartTimestamps) {
+      const at = Number(entry?.at);
+      if (Number.isFinite(at) && at > best && at <= now + 5e3) best = at;
+      if (Array.isArray(entry?.blocks)) {
+        for (const b of entry.blocks) {
+          const bat = Number(b);
+          if (Number.isFinite(bat) && bat > best && bat <= now + 5e3) best = bat;
+        }
+      }
+    }
+  }
+  return Math.min(now, best);
+}
+
+function ocRepairResponseElapsedMs(rawElapsed, rawWait, timestamp, completionTimestamp, result, ocPartTimestamps) {
+  const ts = typeof timestamp === "number" && Number.isFinite(timestamp) && timestamp > 0 ? timestamp : 0;
+  const poisonedWait = typeof rawWait === "number" && Number.isFinite(rawWait) && (rawWait >= OC_POISONED_WAIT_THRESHOLD_MS || (ts > 0 && rawWait === ts));
+  const metaDur = Number(result?.metadata?.alldeTurnUsage?.durationMs ?? result?.metadata?.durationMs);
+  const maxPartAt = ts > 0 && Array.isArray(ocPartTimestamps) && ocPartTimestamps.length > 0 ? ocLastPartTimestamp(ocPartTimestamps, ts) : 0;
+  if (typeof rawElapsed === "number" && Number.isFinite(rawElapsed) && rawElapsed > 0) {
+    return rawElapsed;
+  }
+  if (rawElapsed === 0 && !poisonedWait && !(Number.isFinite(metaDur) && metaDur >= 1500) && !(maxPartAt > ts + 1500)) {
+    return 0;
+  }
+  if (rawElapsed === 0 || (poisonedWait && rawElapsed === void 0)) {
+    if (Number.isFinite(metaDur) && metaDur > 0) return metaDur;
+    const comp = typeof completionTimestamp === "number" && Number.isFinite(completionTimestamp) && completionTimestamp > ts ? completionTimestamp : 0;
+    if (maxPartAt > ts && comp > maxPartAt + 6e5) return maxPartAt - ts;
+    if (comp > ts) return comp - ts;
+    if (maxPartAt > ts) return maxPartAt - ts;
+    return void 0;
+  }
+  return rawElapsed;
+}
+
+function ocSanitizeWaitingDuration(rawWait, timestamp, completedAt, elapsedMs) {
+  const now = Date.now();
+  const ts = typeof timestamp === "number" && Number.isFinite(timestamp) && timestamp > 0 ? timestamp : now;
+  const maxSpan = typeof completedAt === "number" && Number.isFinite(completedAt) && completedAt >= ts
+    ? Math.max(0, completedAt - ts)
+    : Math.max(0, now - ts);
+  const w = typeof rawWait === "number" && Number.isFinite(rawWait) && rawWait > 0 ? rawWait : 0;
+  const poisoned = w >= OC_POISONED_WAIT_THRESHOLD_MS || w === ts || (typeof completedAt === "number" && Number.isFinite(completedAt) && completedAt >= ts && ts + w > completedAt + 5e3);
+  if (poisoned) {
+    if (typeof elapsedMs === "number" && Number.isFinite(elapsedMs) && elapsedMs > 0 && typeof completedAt === "number" && Number.isFinite(completedAt) && completedAt > ts) {
+      return Math.min(maxSpan, Math.max(0, completedAt - ts - elapsedMs));
+    }
+    return 0;
+  }
+  return Math.min(maxSpan, w);
+}
+
 var ChatResponseModel = class extends Disposable {
   constructor(params) {
     super();
@@ -973,8 +1032,9 @@ var ChatResponseModel = class extends Disposable {
       this._modelState.set(params.modelState, void 0);
     }
     this._completionTimestamp = params.completionTimestamp === null ? void 0 : params.completionTimestamp ?? (params.modelState && "completedAt" in params.modelState ? params.modelState.completedAt : void 0);
-    this._timeSpentWaitingAccumulator = params.timeSpentWaiting || 0;
-    this._elapsedMs = params.elapsedMs;
+    const _repairedElapsed = ocRepairResponseElapsedMs(params.elapsedMs, params.timeSpentWaiting, this._timestamp, this._completionTimestamp, params.result, params.ocPartTimestamps);
+    this._timeSpentWaitingAccumulator = ocSanitizeWaitingDuration(params.timeSpentWaiting, this._timestamp, this._completionTimestamp ?? (params.modelState && "completedAt" in params.modelState ? params.modelState.completedAt : void 0), _repairedElapsed);
+    this._elapsedMs = _repairedElapsed;
     this._vote = params.vote;
     this._result = params.result;
     this._followups = params.followups ? [...params.followups] : void 0;
@@ -1047,6 +1107,14 @@ var ChatResponseModel = class extends Disposable {
         }
         this._timeSpentWaitingAccumulator += Date.now() - lastStartedWaitingAt;
         lastStartedWaitingAt = void 0;
+      }
+      const maxBound = this.isComplete && typeof this.completedAt === "number" && this.completedAt >= this._timestamp
+        ? Math.max(0, this.completedAt - this._timestamp)
+        : Math.max(0, Date.now() - this._timestamp);
+      if (!Number.isFinite(this._timeSpentWaitingAccumulator) || this._timeSpentWaitingAccumulator < 0) {
+        this._timeSpentWaitingAccumulator = 0;
+      } else if (this._timeSpentWaitingAccumulator > maxBound) {
+        this._timeSpentWaitingAccumulator = maxBound;
       }
       return this._timestamp + this._timeSpentWaitingAccumulator;
     }).recomputeInitiallyAndOnChange(this._store);
@@ -1344,11 +1412,19 @@ var ChatResponseModel = class extends Disposable {
       }
       this._result = result;
     }
+    const nowReopen = Date.now();
+    const prevElapsed = typeof this._elapsedMs === "number" && Number.isFinite(this._elapsedMs) && this._elapsedMs > 0 ? this._elapsedMs : void 0;
+    if (!Number.isFinite(this._timeSpentWaitingAccumulator) || this._timeSpentWaitingAccumulator < 0 || this._timestamp + this._timeSpentWaitingAccumulator > nowReopen) {
+      this._timeSpentWaitingAccumulator = prevElapsed !== void 0 ? Math.max(0, nowReopen - this._timestamp - prevElapsed) : 0;
+    }
     if (this.completedAt !== void 0) {
-      this._timeSpentWaitingAccumulator += Math.max(0, Date.now() - this.completedAt);
+      this._timeSpentWaitingAccumulator += Math.max(0, nowReopen - this.completedAt);
+      if (this._timestamp + this._timeSpentWaitingAccumulator > nowReopen) {
+        this._timeSpentWaitingAccumulator = prevElapsed !== void 0 ? Math.max(0, nowReopen - this._timestamp - prevElapsed) : Math.max(0, nowReopen - this._timestamp);
+      }
       this._timingChanged.trigger(void 0);
-    } else if (typeof this._elapsedMs === "number" && Number.isFinite(this._elapsedMs) && this._elapsedMs >= 0) {
-      this._timeSpentWaitingAccumulator = Math.max(this._timeSpentWaitingAccumulator, Math.max(0, Date.now() - this._timestamp - this._elapsedMs));
+    } else if (prevElapsed !== void 0) {
+      this._timeSpentWaitingAccumulator = Math.min(Math.max(0, nowReopen - this._timestamp), Math.max(this._timeSpentWaitingAccumulator, Math.max(0, nowReopen - this._timestamp - prevElapsed)));
       this._timingChanged.trigger(void 0);
     }
     this._completionTimestamp = void 0;
@@ -2082,9 +2158,10 @@ var ChatModel = class extends Disposable {
         { errorDetails: raw.responseErrorDetails }
       ) : raw.result;
       const fallbackTime = raw.responseTimestamp || request2.timestamp;
-      let modelState = raw.modelState || { value: raw.isCanceled ? 2 /* Cancelled */ : 1 /* Complete */, completedAt: fallbackTime };
+      const pendingStopAt = ocLastPartTimestamp(raw.ocPartTimestamps, fallbackTime);
+      let modelState = raw.modelState || { value: raw.isCanceled ? 2 /* Cancelled */ : 1 /* Complete */, completedAt: pendingStopAt };
       if (modelState.value === 0 /* Pending */ || modelState.value === 4 /* NeedsInput */) {
-        modelState = { value: 2 /* Cancelled */, completedAt: fallbackTime };
+        modelState = { value: 2 /* Cancelled */, completedAt: pendingStopAt };
       }
       if (raw.response) {
         for (const part of raw.response) {

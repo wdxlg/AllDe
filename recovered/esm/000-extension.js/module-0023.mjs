@@ -547,9 +547,10 @@ async function activate(context) {
   activeBridge = bridge;
   const performanceItem=vscode22.window.createStatusBarItem(vscode22.StatusBarAlignment.Left,10);
   performanceItem.name='AllDe AI scheduling';performanceItem.command='allde.bridge.showConcurrency';
-  const updatePerformance=()=>{const c=bridge.getConcurrencyStatus();const text=`$(pulse) AI ${c.active+c.external.active} | 队列 ${c.waiting+c.external.waiting}`;if(performanceItem.text!==text)performanceItem.text=text;performanceItem.tooltip=`内置 ${c.active}/${c.limit}; 外部 ${c.external.active}/${c.external.limit}; 最近排队 ${c.lastTiming.queueWaitMs||0}ms / 执行 ${c.lastTiming.executionMs||0}ms`;};
-  updatePerformance();performanceItem.show();const performanceTimer=setInterval(updatePerformance,2000);performanceTimer.unref?.();
-  context.subscriptions.push(performanceItem,{dispose(){clearInterval(performanceTimer);}},vscode22.commands.registerCommand('allde.bridge.showConcurrency',()=>{const c=bridge.getConcurrencyStatus();output2.appendLine('[scheduler] '+JSON.stringify(c));output2.show(true);return c;}));
+  const updatePerformance=()=>{const c=bridge.getConcurrencyStatus();const chatActive=Math.max(0,Number(globalThis.__ocChatUpdateBridge?.activeCount?.())||0);const aiActive=Math.max(chatActive,c.active)+c.external.active;const text=`$(pulse) AI ${aiActive} | 队列 ${c.waiting+c.external.waiting}`;if(performanceItem.text!==text)performanceItem.text=text;performanceItem.tooltip=`对话运行中 ${chatActive}; 内置工具 ${c.active}/${c.limit}; 外部 ${c.external.active}/${c.external.limit}; 最近排队 ${c.lastTiming.queueWaitMs||0}ms / 执行 ${c.lastTiming.executionMs||0}ms`;};
+  globalThis.__ocUpdatePerformanceStatusBar=updatePerformance;
+  updatePerformance();performanceItem.show();const performanceTimer=setInterval(updatePerformance,1000);performanceTimer.unref?.();
+  context.subscriptions.push(performanceItem,{dispose(){clearInterval(performanceTimer);if(globalThis.__ocUpdatePerformanceStatusBar===updatePerformance)delete globalThis.__ocUpdatePerformanceStatusBar;}},vscode22.commands.registerCommand('allde.bridge.showConcurrency',()=>{const c=bridge.getConcurrencyStatus();const chatActive=Math.max(0,Number(globalThis.__ocChatUpdateBridge?.activeCount?.())||0);const snap={...c,chatActive};output2.appendLine('[scheduler] '+JSON.stringify(snap));output2.show(true);return snap;}));
   const bridgeReady = bridge.initialize();
   const workspaceHub = new WorkspaceHubController(context, bridge, output2);
   activeWorkspaceHub = workspaceHub;

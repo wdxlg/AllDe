@@ -1470,7 +1470,7 @@ var ChatService = class extends Disposable {
           const initialCommand = agentSlashCommandPart?.command;
           const initVariableData = { variables: [] };
           request2 = preservedRequest ?? model.addRequest(parsedRequest, initVariableData, attempt, options3?.modeInfo, initialAgent, initialCommand, options3?.confirmation, options3?.locationData, options3?.attachedContext, void 0, options3?.userSelectedModelId, options3?.userSelectedTools?.get(), requestId, options3?.isSystemInitiated, options3?.systemInitiatedLabel, options3?.terminalExecutionId, isTerminalCommand, void 0, options3?.hideFromTranscript, void 0, options3?.allDeBranchIntent);
-          preservedRequest?.response?.reopen();
+          preservedRequest?.response?.reopen(Boolean(options3?.preserveResponseContent));
           const thisRequest = request2;
           completeResponseCreated();
           try {

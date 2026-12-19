@@ -491,7 +491,7 @@ function ocWrNormalizeChat(record, ownWorkspaceId) {
       user: ocWrClip(ocWrTextOf(r.message), 1e5),
       time: typeof r.timestamp === "number" ? r.timestamp : void 0,
       model: typeof r.modelId === "string" ? r.modelId : void 0,
-      elapsedMs: typeof r.elapsedMs === "number" ? r.elapsedMs : r.result?.timings?.totalElapsed,
+      elapsedMs: typeof r.elapsedMs === "number" && (r.elapsedMs > 0 || !(typeof r.timeSpentWaiting === "number" && r.timeSpentWaiting >= 31536e6)) ? r.elapsedMs : (r.result?.metadata?.alldeTurnUsage?.durationMs ?? r.result?.metadata?.durationMs ?? r.result?.timings?.totalElapsed),
       completedAt: typeof r.modelState?.completedAt === "number" ? r.modelState.completedAt : void 0,
       state,
       error: errorMessage ? ocWrClip(errorMessage, 4e3) : void 0,

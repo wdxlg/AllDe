@@ -126,8 +126,13 @@ var requestSchema = object({
   usedContext: v((m) => m.response?.usedContext, equals4),
   contentReferences: v((m) => m.response?.contentReferences, equals4),
   codeCitations: v((m) => m.response?.codeCitations, equals4),
-  timeSpentWaiting: v((m) => m.response?.timestamp),
-  // based on response timestamp
+  timeSpentWaiting: v((m) => {
+    if (!m.response) return void 0;
+    const pending = m.response.isPendingConfirmation?.get?.();
+    const cur = pending ? Math.max(0, Date.now() - pending.startedWaitingAt) : 0;
+    return cur + Math.max(0, Number(m.response._timeSpentWaitingAccumulator) || 0);
+  }),
+  // accumulated confirmation/resume wait duration in ms
   completionTokens: v((m) => m.response?.completionTokenCount),
   promptTokens: v((m) => m.response?.usage?.promptTokens),
   outputBuffer: v((m) => m.response?.usage?.outputBuffer),
@@ -135,7 +140,7 @@ var requestSchema = object({
   copilotCredits: v((m) => m.response?.usage?.copilotCredits),
   modelTotals: v((m) => m.response?.usage?.modelTotals, equals4),
   sessionCopilotCredits: v((m) => m.response?.usage?.sessionCopilotCredits),
-  elapsedMs: v((m) => m.response?.elapsedMs ?? (m.response?.completedAt ? Math.max(0, m.response.completedAt - m.response.confirmationAdjustedTimestamp.get()) : void 0)),
+  elapsedMs: v((m) => m.response?.elapsedMs ?? (m.response?.completedAt && m.response?.completionTimestamp !== void 0 ? Math.max(0, m.response.completedAt - m.response.confirmationAdjustedTimestamp.get()) : void 0)),
   modeInfo: v((m) => m.modeInfo, equals4),
   isSystemInitiated: v((m) => m.isSystemInitiated),
   systemInitiatedLabel: v((m) => m.systemInitiatedLabel),

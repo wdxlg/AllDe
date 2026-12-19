@@ -4076,11 +4076,15 @@ var ChatListItemRenderer = class extends Disposable {
       return;
     }
     const startedAt = typeof element.model?.timestamp === "number" ? element.model.timestamp : Date.now();
+    const effectiveStartedAt = () => {
+      const adj = element.model?.confirmationAdjustedTimestamp?.get?.();
+      return typeof adj === "number" && Number.isFinite(adj) ? adj : startedAt;
+    };
     const computeLabel = (count2, segDone) => {
       if (element.isComplete || segDone) {
         return formatCompletedResponseDisclosureLabel(count2, element.isComplete ? element.model.elapsedMs : void 0);
       }
-      const liveMs = Math.max(0, Date.now() - startedAt);
+      const liveMs = Math.max(0, Date.now() - effectiveStartedAt());
       return formatLiveResponseDisclosureLabel(count2, liveMs);
     };
     let didAutoCollapseOnComplete = false;
