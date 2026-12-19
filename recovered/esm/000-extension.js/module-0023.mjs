@@ -848,6 +848,7 @@ async function activate(context) {
           try { fsSync.writeFileSync(marker('cancel'), '1', { flag: 'wx' }); } catch {}
           if (wroteResume) try { fsSync.rmSync(resumeFile, { force: true }); } catch {}
           globalThis.__ocUpdatingShutdown = false;
+          globalThis.__ocSourceUpdateDraining = false;
           updateInFlight = false;
           chat.cancelDrain();
           void Promise.resolve(vscode22.commands.executeCommand('allde.chat.setSourceUpdateActive', false)).catch(() => {});
@@ -941,25 +942,32 @@ async function activate(context) {
           if (fsSync.readFileSync(marker('ready'), 'utf8') !== digest) throw Error('待切换的版本与确认的版本不一致。');
 
           report('2/2 · 正在保存对话断点并立即切换新版…');
+          globalThis.__ocSourceUpdateDraining = true;
           const preservedDuty = globalThis.__ocDuty?.prepareForUpdate?.({ detach: true }) || [];
           await chat.suspendForUpdate?.(preservedDuty);
-          const settleUntil = Date.now() + 1500;
+          const settleUntil = Date.now() + 2400;
           while (Date.now() < settleUntil && (chat.activeCount() > 0 || bridge.dispatcher.executingForUpdate > 0)) {
             if (token.isCancellationRequested) return false;
-            check(); await updateDelay(80);
+            check(); await updateDelay(50);
           }
           await checkWindow(); check();
           if (token.isCancellationRequested) return false;
           globalThis.__ocUpdatingShutdown = true;
-          const remainingSessions = await Promise.resolve(vscode22.commands.executeCommand('allde.chat.activeSessions', { includeQueued: true })).catch(() => []);
+          let remainingSessions = await Promise.resolve(vscode22.commands.executeCommand('allde.chat.activeSessions', { includeQueued: true })).catch(() => []);
+          const wbSettleUntil = Date.now() + 600;
+          while (Array.isArray(remainingSessions) && remainingSessions.length > 0 && chat.activeCount() === 0 && Date.now() < wbSettleUntil) {
+            await updateDelay(50);
+            remainingSessions = await Promise.resolve(vscode22.commands.executeCommand('allde.chat.activeSessions', { includeQueued: true })).catch(() => []);
+          }
           if (Array.isArray(remainingSessions) && remainingSessions.length > 0) {
             await Promise.resolve(vscode22.commands.executeCommand('allde.chat.cancelRemainingForUpdate')).catch(() => {});
-            const cancelWaitUntil = Date.now() + 400;
+            const cancelWaitUntil = Date.now() + 1200;
             while (Date.now() < cancelWaitUntil && chat.activeCount() > 0) {
               await updateDelay(50);
             }
           }
           const turns = await chat.prepareForUpdate({ allowFallback: true });
+          await Promise.resolve(vscode22.commands.executeCommand('allde.chat.flushBeforeUpdateQuit')).catch(() => {});
           if (token.isCancellationRequested) return false;
           check();
           const savedAt = Date.now();
@@ -1575,7 +1583,7 @@ async function activate(context) {
               if (!vscode22.workspace.isTrusted || diskResume.scope !== updateScope() || globalThis.__ocUpdatingShutdown) break;
               const res = await vscode22.commands.executeCommand('allde.chat.resumeAfterUpdate', {
                 sessionResource: sr, requestId: turn.requestId, checkpointId: turn.checkpointId,
-                ...(turn.dutyTaskId ? { dutyTaskId: turn.dutyTaskId } : {}), seamless: true,
+                ...(turn.dutyTaskId ? { dutyTaskId: turn.dutyTaskId } : {}), seamless: true, verifiedUpdateHandoff: true,
                 model: { vendor: turn.vendor, id: turn.providerModelId || turn.modelId }
               });
               if (res?.dispatched || ticket.claimed) {

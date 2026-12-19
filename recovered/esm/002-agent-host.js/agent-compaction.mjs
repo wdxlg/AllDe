@@ -113,6 +113,8 @@ function createContextCompactor(env, deps) {
       codex
     });
     const noop = () => void 0;
+    const reqSignal = input2.updateSuspendSignal ? AbortSignal.any([input2.signal, input2.updateSuspendSignal].filter(Boolean)) : input2.signal;
+    const reqInput = reqSignal === input2.signal ? input2 : { ...input2, signal: reqSignal };
     let completion2;
     if (anthropic) {
       const system = anthropicSystemPrompt(plainMessages);
@@ -127,7 +129,7 @@ function createContextCompactor(env, deps) {
         ...cachePolicy.sendAnthropicMetadataUserId && promptCacheKey ? { metadata: { user_id: promptCacheKey } } : {},
         max_tokens: Math.min(anthropicMaxOutputTokens, 16384),
         stream: true
-      }), input2, fetchImpl, (response, timers) => parseAnthropicResponse(response, timers, noop, noop), "Anthropic Messages (context compaction)");
+      }), reqInput, fetchImpl, (response, timers) => parseAnthropicResponse(response, timers, noop, noop), "Anthropic Messages (context compaction)");
     } else if (env.responses) {
       const usageRouteKey = `${env.endpoint}\n${input2.model}`;
       const withKey = Boolean(promptCacheKey) && (codex || cachePolicy.sendPromptCacheKeyBody) && !deps.promptCacheKeyUnsupportedRoutes?.has(usageRouteKey);
@@ -143,11 +145,11 @@ function createContextCompactor(env, deps) {
         ...codexServiceTier ? { service_tier: codexServiceTier } : {}
       });
       try {
-        completion2 = await requestModelStream(env.endpoint, headers2, respBody(withKey), input2, fetchImpl, (response, timers) => parseCodexResponse(response, timers, noop, noop, codex), "OpenAI Responses (context compaction)");
+        completion2 = await requestModelStream(env.endpoint, headers2, respBody(withKey), reqInput, fetchImpl, (response, timers) => parseCodexResponse(response, timers, noop, noop, codex), "OpenAI Responses (context compaction)");
       } catch (error2) {
-        if (!withKey || input2.signal?.aborted || !deps.isPromptCacheKeyRejected?.(error2)) throw error2;
+        if (!withKey || reqSignal?.aborted || !deps.isPromptCacheKeyRejected?.(error2)) throw error2;
         deps.promptCacheKeyUnsupportedRoutes?.add(usageRouteKey);
-        completion2 = await requestModelStream(env.endpoint, headers2, respBody(false), input2, fetchImpl, (response, timers) => parseCodexResponse(response, timers, noop, noop, codex), "OpenAI Responses (context compaction)");
+        completion2 = await requestModelStream(env.endpoint, headers2, respBody(false), reqInput, fetchImpl, (response, timers) => parseCodexResponse(response, timers, noop, noop, codex), "OpenAI Responses (context compaction)");
       }
     } else {
       // chat-gaps item6: 摘要请求同样要 usage（stream_options），提供商拒收时去掉重试并按路由记住（与主请求共用记录）
@@ -168,17 +170,17 @@ function createContextCompactor(env, deps) {
       const sendChat = async (allowUsage) => {
         const withKey = Boolean(promptCacheKey) && cachePolicy.sendPromptCacheKeyBody && !deps.promptCacheKeyUnsupportedRoutes?.has(usageRouteKey);
         try {
-          return await requestChatCompletion(env.endpoint, headers2, chatBody(allowUsage, withKey), input2, fetchImpl, noop, noop);
+          return await requestChatCompletion(env.endpoint, headers2, chatBody(allowUsage, withKey), reqInput, fetchImpl, noop, noop);
         } catch (error2) {
-          if (!withKey || input2.signal?.aborted || !deps.isPromptCacheKeyRejected?.(error2)) throw error2;
+          if (!withKey || reqSignal?.aborted || !deps.isPromptCacheKeyRejected?.(error2)) throw error2;
           deps.promptCacheKeyUnsupportedRoutes?.add(usageRouteKey);
-          return await requestChatCompletion(env.endpoint, headers2, chatBody(allowUsage, false), input2, fetchImpl, noop, noop);
+          return await requestChatCompletion(env.endpoint, headers2, chatBody(allowUsage, false), reqInput, fetchImpl, noop, noop);
         }
       };
       try {
         completion2 = await sendChat(usageAllowed);
       } catch (error2) {
-        if (!usageAllowed || input2.signal?.aborted || !deps.isStreamUsageOptionRejected?.(error2)) throw error2;
+        if (!usageAllowed || reqSignal?.aborted || !deps.isStreamUsageOptionRejected?.(error2)) throw error2;
         deps.streamUsageUnsupportedRoutes?.add(usageRouteKey);
         completion2 = await sendChat(false);
       }
@@ -247,6 +249,7 @@ function createContextCompactor(env, deps) {
         summary = dshUnframeSummary(await requestPlainCompletion(replayMessages, { tools: true, step: options.step }));
       } catch (error2) {
         input2.signal?.throwIfAborted();
+        input2.updateSuspendSignal?.throwIfAborted();
         console.error(`[agent-host] context compaction (replay) request failed: ${error2 instanceof Error ? error2.message.slice(0, 300) : String(error2)}`);
       }
     }
@@ -271,6 +274,7 @@ function createContextCompactor(env, deps) {
         ]));
       } catch (error2) {
         input2.signal?.throwIfAborted();
+        input2.updateSuspendSignal?.throwIfAborted();
         console.error(`[agent-host] context compaction request failed: ${error2 instanceof Error ? error2.message.slice(0, 300) : String(error2)}`);
       }
     }

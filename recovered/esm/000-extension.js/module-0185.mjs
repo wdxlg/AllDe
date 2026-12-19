@@ -41,7 +41,7 @@ function validHubWorkspace(value) {
 function parseFrame(frame2) {
   if (typeof frame2.sessionId !== "string" || !frame2.sessionId || frame2.sessionId.length > 256 || /[\/\\\0]/.test(frame2.sessionId)) throw new Error("Invalid chat session ID.");
   if (typeof frame2.sessionResource !== "string" || !/^vscode-chat-session:\/\/local\/[A-Za-z0-9_=-]+$/.test(frame2.sessionResource)) throw new Error("Only native local chat sessions can be shared.");
-  if (!Number.isSafeInteger(frame2.sequence) || frame2.sequence < 0 || typeof frame2.serialized !== "string" || Buffer.byteLength(frame2.serialized) > HUB_MAX_CHAT_BYTES) throw new Error("Chat snapshot is invalid or exceeds 32 MiB. The original history is retained.");
+  if (!Number.isSafeInteger(frame2.sequence) || frame2.sequence < 0 || typeof frame2.serialized !== "string" || Buffer.byteLength(frame2.serialized) > HUB_MAX_CHAT_BYTES) throw new Error(`Chat snapshot is invalid or exceeds ${Math.round(HUB_MAX_CHAT_BYTES / 1048576)} MiB. The original history is retained.`);
   const canonicalResource = `vscode-chat-session://local/${Buffer.from(frame2.sessionId).toString("base64url")}`;
   if (frame2.sessionResource !== canonicalResource) throw new Error("Chat resource does not match its session ID.");
   const data = JSON.parse(frame2.serialized);

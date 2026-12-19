@@ -2316,6 +2316,10 @@ var ChatListItemRenderer = class extends Disposable {
       return;
     }
     const startedAt = typeof element.model.timestamp === "number" ? element.model.timestamp : Date.now();
+    const effectiveStartedAt = () => {
+      const adj = element.model.confirmationAdjustedTimestamp?.get?.();
+      return typeof adj === "number" && Number.isFinite(adj) ? adj : startedAt;
+    };
     append(clock, $54("span.allde-run-clock-dot", { "aria-hidden": "true" }));
     const label3 = append(clock, $54("span.allde-run-clock-label"));
     clock.classList.add("active");
@@ -2345,7 +2349,7 @@ var ChatListItemRenderer = class extends Disposable {
       }
       const docHidden = ownerDoc?.visibilityState === "hidden";
       if (!docHidden && clock.isConnected) {
-        const text = `\u8FD0\u884C\u4E2D\uFF0C\u7528\u65F6 ${formatDshLiveDuration(Date.now() - startedAt)}`;
+        const text = `\u8FD0\u884C\u4E2D\uFF0C\u7528\u65F6 ${formatDshLiveDuration(Math.max(0, Date.now() - effectiveStartedAt()))}`;
         if (label3.textContent !== text) label3.textContent = text;
       }
       const focused = !docHidden && (ownerDoc?.hasFocus?.() !== false);

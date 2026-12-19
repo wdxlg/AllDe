@@ -8,16 +8,18 @@ import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 init_define_ALLDE_BUILD_INFO();
 
 var vscode17 = __toESM(require("vscode"));
+var fsCp = require("node:fs/promises");
+var pathCp = require("node:path");
 
 var CHECKPOINT_INDEX_KEY = "allde.agentCheckpoints.v1";
 
 var CHECKPOINT_DIRECTORY = "agent-checkpoints";
 
-var MAX_CHECKPOINTS = 8;
+var MAX_CHECKPOINTS = 16;
 
 var MAX_CHECKPOINT_AGE_MS = 7 * 24 * 60 * 60 * 1e3;
 
-var MAX_CHECKPOINT_BYTES = 16 * 1024 * 1024;
+var MAX_CHECKPOINT_BYTES = 32 * 1024 * 1024;
 
 var ALLDE_CHECKPOINT_ID_METADATA_KEY = "agentCheckpointId";
 
@@ -75,19 +77,34 @@ var AgentCheckpointStore = class {
     if (bytes.byteLength > MAX_CHECKPOINT_BYTES) {
       throw new Error(`Agent checkpoint exceeds ${MAX_CHECKPOINT_BYTES} bytes.`);
     }
-    const directory = vscode17.Uri.joinPath(this.context.globalStorageUri, CHECKPOINT_DIRECTORY);
-    const target = vscode17.Uri.joinPath(directory, `${id}.json`);
-    const temporary = vscode17.Uri.joinPath(directory, `${id}.${process.pid}.tmp`);
-    await vscode17.workspace.fs.createDirectory(directory);
-    try {
-      await vscode17.workspace.fs.writeFile(temporary, bytes);
-      await vscode17.workspace.fs.rename(temporary, target, { overwrite: true });
-    } catch (error2) {
+    const localRoot = this.context.globalStorageUri?.scheme === "file" ? this.context.globalStorageUri.fsPath : "";
+    if (localRoot) {
+      const dirPath = pathCp.join(localRoot, CHECKPOINT_DIRECTORY);
+      const targetPath = pathCp.join(dirPath, `${id}.json`);
+      const tempPath = pathCp.join(dirPath, `${id}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`);
+      await fsCp.mkdir(dirPath, { recursive: true });
       try {
-        await vscode17.workspace.fs.delete(temporary);
-      } catch {
+        await fsCp.writeFile(tempPath, bytes, { flush: true });
+        await fsCp.rename(tempPath, targetPath);
+      } catch (error2) {
+        try { await fsCp.rm(tempPath, { force: true }); } catch {}
+        throw error2;
       }
-      throw error2;
+    } else {
+      const directory = vscode17.Uri.joinPath(this.context.globalStorageUri, CHECKPOINT_DIRECTORY);
+      const target = vscode17.Uri.joinPath(directory, `${id}.json`);
+      const temporary = vscode17.Uri.joinPath(directory, `${id}.${process.pid}.tmp`);
+      await vscode17.workspace.fs.createDirectory(directory);
+      try {
+        await vscode17.workspace.fs.writeFile(temporary, bytes);
+        await vscode17.workspace.fs.rename(temporary, target, { overwrite: true });
+      } catch (error2) {
+        try {
+          await vscode17.workspace.fs.delete(temporary);
+        } catch {
+        }
+        throw error2;
+      }
     }
     const cutoff = savedAt - MAX_CHECKPOINT_AGE_MS;
     const current = asIndex(this.context.workspaceState.get(CHECKPOINT_INDEX_KEY));
@@ -97,7 +114,12 @@ var AgentCheckpointStore = class {
       ...current.filter((entry) => entry.id !== id && entry.savedAt >= cutoff)
     ].sort((a, b) => b.savedAt - a.savedAt);
     const retained = ordered.slice(0, MAX_CHECKPOINTS);
-    await this.context.workspaceState.update(CHECKPOINT_INDEX_KEY, retained);
+    const indexWrite = Promise.resolve(this.context.workspaceState.update(CHECKPOINT_INDEX_KEY, retained)).catch(() => {});
+    if (globalThis.__ocSourceUpdateDraining || globalThis.__ocUpdatingShutdown) {
+      await Promise.race([indexWrite, new Promise((r) => setTimeout(r, 250))]);
+    } else {
+      await indexWrite;
+    }
     for (const stale of [...expired, ...ordered.slice(MAX_CHECKPOINTS)]) {
       await this.deleteFile(stale.id);
     }
@@ -131,8 +153,14 @@ var AgentCheckpointStore = class {
   }
   async readEnvelope(id) {
     try {
-      const uri = vscode17.Uri.joinPath(this.context.globalStorageUri, CHECKPOINT_DIRECTORY, `${id}.json`);
-      const bytes = await vscode17.workspace.fs.readFile(uri);
+      const localRoot = this.context.globalStorageUri?.scheme === "file" ? this.context.globalStorageUri.fsPath : "";
+      let bytes;
+      if (localRoot) {
+        bytes = await fsCp.readFile(pathCp.join(localRoot, CHECKPOINT_DIRECTORY, `${id}.json`));
+      } else {
+        const uri = vscode17.Uri.joinPath(this.context.globalStorageUri, CHECKPOINT_DIRECTORY, `${id}.json`);
+        bytes = await vscode17.workspace.fs.readFile(uri);
+      }
       if (bytes.byteLength > MAX_CHECKPOINT_BYTES) return void 0;
       const value = JSON.parse(Buffer.from(bytes).toString("utf8"));
       if (!value || typeof value !== "object" || Array.isArray(value)) return void 0;
@@ -141,17 +169,22 @@ var AgentCheckpointStore = class {
       if (typeof row.model !== "string" || typeof row.workspaceRoot !== "string" || typeof row.savedAt !== "number") return void 0;
       return row;
     } catch (error2) {
-      if (error2 instanceof vscode17.FileSystemError && error2.code === "FileNotFound") return void 0;
+      if (error2?.code === "ENOENT" || (error2 instanceof vscode17.FileSystemError && error2.code === "FileNotFound")) return void 0;
       this.output.appendLine(`[checkpoint] failed to read ${id}: ${error2 instanceof Error ? error2.message : String(error2)}`);
       return void 0;
     }
   }
   async deleteFile(id) {
     try {
+      const localRoot = this.context.globalStorageUri?.scheme === "file" ? this.context.globalStorageUri.fsPath : "";
+      if (localRoot) {
+        await fsCp.rm(pathCp.join(localRoot, CHECKPOINT_DIRECTORY, `${id}.json`), { force: true });
+        return;
+      }
       const uri = vscode17.Uri.joinPath(this.context.globalStorageUri, CHECKPOINT_DIRECTORY, `${id}.json`);
       await vscode17.workspace.fs.delete(uri);
     } catch (error2) {
-      if (error2 instanceof vscode17.FileSystemError && error2.code === "FileNotFound") return;
+      if (error2?.code === "ENOENT" || (error2 instanceof vscode17.FileSystemError && error2.code === "FileNotFound")) return;
       this.output.appendLine(`[checkpoint] failed to delete ${id}: ${error2 instanceof Error ? error2.message : String(error2)}`);
     }
   }

@@ -2739,6 +2739,10 @@ var ChatListItemRenderer = class extends Disposable {
       return;
     }
     const startedAt = typeof element.model.timestamp === "number" ? element.model.timestamp : Date.now();
+    const effectiveStartedAt = () => {
+      const adj = element.model.confirmationAdjustedTimestamp?.get?.();
+      return typeof adj === "number" && Number.isFinite(adj) ? adj : startedAt;
+    };
     append(clock, $55("span.allde-run-clock-dot", { "aria-hidden": "true" }));
     const label3 = append(clock, $55("span.allde-run-clock-label"));
     // AllDe: 只有拿到真实 token 用量时才在「运行中，用时」后面显示实时 token 与悬停清单；值守或未返回 token 时绝不显示「0 tok」或「未返回」悬停框
@@ -2752,7 +2756,7 @@ var ChatListItemRenderer = class extends Disposable {
     ocTok.style.display = ocShowTok ? "" : "none";
     if (ocShowTok) ocTok.ariaLabel = `\u672C\u8F6E\u7528\u91CF ${formatAllDeExactTokens(ocLiveUsage.total)}`;
     let ocLivePending = false;
-    const ocHover = this.hoverService.setupManagedHover(getDefaultHoverDelegate("element"), ocTok, { element: () => ocShowTok && allDeHasReportedTokens(ocLiveUsage) ? buildAllDeUsagePanel({ ...ocLiveUsage, durationMs: Math.max(allDeUsageNumber(ocLiveUsage.durationMs), Date.now() - startedAt) }) : $55("span") });
+    const ocHover = this.hoverService.setupManagedHover(getDefaultHoverDelegate("element"), ocTok, { element: () => ocShowTok && allDeHasReportedTokens(ocLiveUsage) ? buildAllDeUsagePanel({ ...ocLiveUsage, durationMs: Math.max(allDeUsageNumber(ocLiveUsage.durationMs), Date.now() - effectiveStartedAt()) }) : $55("span") });
     templateData.elementDisposables.add(ocHover);
     // hark-turn-cost-20261214: token 后面的实际消耗（与 token 一样，只有真实读数时才显示），随 allde.liveTurnUsage 一起刷新
     const ocCost = append(clock, $55("span.allde-usage-pill.allde-run-clock-tokens.allde-run-clock-cost", { tabindex: "0", role: "button" }));
@@ -2772,7 +2776,7 @@ var ChatListItemRenderer = class extends Disposable {
     ocPaintCost();
     templateData.elementDisposables.add(this.hoverService.setupManagedHover(getDefaultHoverDelegate("element"), ocCost, { element: () => ocShowTok && allDeHasCost(ocCostNow) ? buildAllDeCostPanel(ocCostNow) : $55("span") }));
     const ocPaintClock = () => {
-      const text = `\u8FD0\u884C\u4E2D\uFF0C\u7528\u65F6 ${formatDshLiveDuration(Date.now() - startedAt)}${ocShowTok ? " \xB7" : ""}`;
+      const text = `\u8FD0\u884C\u4E2D\uFF0C\u7528\u65F6 ${formatDshLiveDuration(Math.max(0, Date.now() - effectiveStartedAt()))}${ocShowTok ? " \xB7" : ""}`;
       if (label3.textContent !== text) label3.textContent = text;
     };
     const ocFetchLive = () => {

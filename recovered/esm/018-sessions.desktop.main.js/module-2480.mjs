@@ -1473,7 +1473,12 @@ var ChatService = class extends Disposable {
           preservedRequest?.response?.reopen();
           const thisRequest = request2;
           completeResponseCreated();
-          sharedGeneration = await this.sharedChatSync()?.begin(model);
+          try {
+            sharedGeneration = await this.sharedChatSync()?.begin(model);
+          } catch (syncErr) {
+            if (/另一个窗口|正在同步最新内容|共享记录已删除/.test(String(syncErr?.message || syncErr))) throw syncErr;
+            this.logService.warn("[AllDe shared chat] begin skipped", syncErr);
+          }
           if (token.isCancellationRequested) return;
           const [hooksResult, instructionEntries, customizationMigrationHint] = await Promise.all([
             collectHooks(),
@@ -1614,7 +1619,12 @@ var ChatService = class extends Disposable {
           if (commandPart.slashCommand.silent !== true) {
             request2 = model.addRequest(parsedRequest, { variables: [] }, attempt, options3?.modeInfo);
             completeResponseCreated();
-            sharedGeneration = await this.sharedChatSync()?.begin(model);
+            try {
+              sharedGeneration = await this.sharedChatSync()?.begin(model);
+            } catch (syncErr) {
+              if (/另一个窗口|正在同步最新内容|共享记录已删除/.test(String(syncErr?.message || syncErr))) throw syncErr;
+              this.logService.warn("[AllDe shared chat] begin skipped", syncErr);
+            }
             if (token.isCancellationRequested) return;
           }
           const history = [];

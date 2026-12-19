@@ -1027,6 +1027,16 @@ CommandsRegistry.registerCommand("allde.chat.setSourceUpdateActive", (_accessor,
   globalThis.__ocSourceUpdateActive = active === true;
   return globalThis.__ocSourceUpdateActive;
 });
+CommandsRegistry.registerCommand("allde.chat.flushBeforeUpdateQuit", async accessor => {
+  const chatService = accessor.get(IChatService);
+  try {
+    await Promise.race([
+      Promise.resolve(chatService.ocFlushAutoPersist?.(true)),
+      new Promise(r => setTimeout(r, 1500))
+    ]);
+  } catch {}
+  return true;
+});
 CommandsRegistry.registerCommand("allde.chat.cancelRemainingForUpdate", async accessor => {
   globalThis.__ocSourceUpdateActive = true;
   const chatService = accessor.get(IChatService);
@@ -1151,17 +1161,23 @@ CommandsRegistry.registerCommand("allde.chat.resumeAfterUpdate", async (accessor
   if (busy()) {
     return { ok: true, alreadyRunning: true, sessionResource: existing.sessionResource.toString() };
   }
-  try {
-    await widgetService.openSession(existing.sessionResource, ChatViewPaneTarget);
-  } catch {}
+  const alreadyShownWidget = widgetService.getWidgetBySessionResource?.(existing.sessionResource);
+  const focusedModel = widgetService.lastFocusedWidget?.viewModel?.model;
+  const sidebarBusy = Boolean(focusedModel && focusedModel !== existing && (focusedModel.requestInProgress?.get?.() || focusedModel.hasActiveRequest?.get?.()));
+  if (!alreadyShownWidget && !sidebarBusy) {
+    try {
+      await widgetService.openSession(existing.sessionResource, ChatViewPaneTarget);
+    } catch {}
+  }
   // Opening the widget yields to the UI. Do not displace a newly queued user turn.
   if (seamless && busy()) return { ok: false, reason: 'session_busy', terminal: true };
   const target = ocRemoteChatTarget(chatService, widgetService, lms, existing.sessionResource);
   const lastReq = existing.getRequests?.()?.at?.(-1);
   const lastMeta = lastReq?.response?.result?.metadata;
+  const verifiedFallbackOk = Boolean(a.verifiedUpdateHandoff && !lastReq?.response?.result?.errorDetails && !lastMeta?.canceled);
   const handoffMatched = a.dutyTaskId
-    ? lastMeta?.alldeUpdateDutyTask === a.dutyTaskId
-    : (Boolean(a.checkpointId) && (Boolean(a.residentProof) || lastMeta?.alldeUpdateCheckpoint === a.checkpointId));
+    ? (lastMeta?.alldeUpdateDutyTask === a.dutyTaskId || verifiedFallbackOk)
+    : (Boolean(a.checkpointId) && (Boolean(a.residentProof) || lastMeta?.alldeUpdateCheckpoint === a.checkpointId || verifiedFallbackOk));
   if (seamless && (!a.requestId || lastReq?.id !== a.requestId || !handoffMatched)) {
     return { ok: false, reason: 'request_or_checkpoint_changed', terminal: true };
   }
@@ -1192,6 +1208,9 @@ CommandsRegistry.registerCommand("allde.chat.resumeAfterUpdate", async (accessor
     if (target) opts.userSelectedModelConfiguration = target.read(modelId);
   }
   Object.assign(opts, target?.widgetFor?.()?.getModeRequestOptions?.() || {});
+  if (!opts.modeInfo?.kind) {
+    opts.modeInfo = { isBuiltin: true, telemetryModeId: "agent", ...opts.modeInfo, kind: "agent" };
+  }
   if (seamless && (!lastReq || typeof chatService.resendRequest !== 'function')) return { ok: false, reason: 'resume_unavailable', terminal: true };
   if (seamless && a.residentProof) {
     const stillLast = () => !busy() && existing.getRequests?.()?.at?.(-1) === lastReq && existing.sessionResource.toString() === rawRes &&

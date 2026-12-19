@@ -692,23 +692,39 @@ async function dispatch(method, params) {
             ));
           } : void 0,
           // hooks-step01: 项目 hooks（beforeToolUse / afterToolUse）在扩展进程里运行
-          runHook: runId && input2.hookEvents?.length ? async (event, payload) => asRecord(await requestPeer("ide/hook", { runId, event, payload }, 66e4, abortController.signal)) : void 0,
+          runHook: runId && input2.hookEvents?.length ? async (event, payload) => asRecord(await raceSuspend(
+            requestPeer("ide/hook", { runId, event, payload }, 66e4, abortController.signal),
+            () => ({}),
+            250
+          )) : void 0,
           // checkpoint-step01: apply_patch 前后通知扩展（externalEdit），失败不影响修改本身
           beginEdit: runId ? async (paths) => {
             if (!Array.isArray(paths) || paths.length === 0) return void 0;
             // edit-snapshot: 工作台给大文件 / 多文件拍快照可能超过 15 秒；等满 60 秒，避免没拍完快照就先写文件
-            const result = asRecord(await requestPeer("ide/edit/begin", { runId, paths }, 6e4, abortController.signal));
+            const result = asRecord(await raceSuspend(
+              requestPeer("ide/edit/begin", { runId, paths }, 6e4, abortController.signal),
+              () => ({}),
+              400
+            ));
             return typeof result.ticket === "string" ? result.ticket : void 0;
           } : void 0,
           endEdit: runId ? async (ticket) => {
-            await requestPeer("ide/edit/end", { runId, ticket }, 15e3, abortController.signal);
+            await raceSuspend(
+              requestPeer("ide/edit/end", { runId, ticket }, 15e3, abortController.signal),
+              () => ({}),
+              400
+            );
           } : void 0,
           // edit-diag-20261210: 写文件后向扩展要被改文件的 LSP 诊断。扩展自己按（可覆盖的）等待时长收集后一定会回话，
           // 这里不另设截止时间（0 = 一直等扩展回话，取消仍生效）；options.timeoutMs 可按次覆盖。
           afterEditDiagnostics: runId ? async (paths, options = {}) => {
             if (!Array.isArray(paths) || paths.length === 0) return void 0;
             const timeoutMs = Number.isFinite(Number(options.timeoutMs)) && Number(options.timeoutMs) >= 0 ? Number(options.timeoutMs) : 0;
-            return asRecord(await requestPeer("ide/edit/diagnostics", { runId, paths, ...Number.isFinite(Number(options.since)) ? { since: Number(options.since) } : {}, ...typeof options.root === "string" ? { root: options.root } : {}, ...Number.isFinite(Number(options.waitMs)) ? { waitMs: Number(options.waitMs) } : {}, ...Number.isFinite(Number(options.settleMs)) ? { settleMs: Number(options.settleMs) } : {} }, timeoutMs, abortController.signal));
+            return asRecord(await raceSuspend(
+              requestPeer("ide/edit/diagnostics", { runId, paths, ...Number.isFinite(Number(options.since)) ? { since: Number(options.since) } : {}, ...typeof options.root === "string" ? { root: options.root } : {}, ...Number.isFinite(Number(options.waitMs)) ? { waitMs: Number(options.waitMs) } : {}, ...Number.isFinite(Number(options.settleMs)) ? { settleMs: Number(options.settleMs) } : {} }, timeoutMs, abortController.signal),
+              () => ({ disabled: true }),
+              200
+            ));
           } : void 0,
           executeExternalTool: async (name, args, meta) => {
             if (!runId) throw new Error(`IDE-native tool ${name} requires an agent runId.`);

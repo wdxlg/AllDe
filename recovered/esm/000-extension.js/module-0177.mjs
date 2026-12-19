@@ -3600,9 +3600,10 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     })
   );
   globalThis.__ocChatUpdateBridge = {
-    beginDrain() { updateStops.clear(); dutyUpdateMap.clear(); draining = true; },
+    beginDrain() { updateStops.clear(); dutyUpdateMap.clear(); draining = true; globalThis.__ocSourceUpdateDraining = true; },
     async suspendForUpdate(preservedDuty = []) {
       draining = true;
+      globalThis.__ocSourceUpdateDraining = true;
       for (const item of Array.isArray(preservedDuty) ? preservedDuty : []) {
         const sr = typeof item?.sessionResource === 'string' ? item.sessionResource.trim() : '';
         if (sr && item.taskId) dutyUpdateMap.set(sr, { taskId: String(item.taskId), dutyName: String(item.dutyName || '') });
@@ -3611,6 +3612,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     },
     cancelDrain() {
       draining = false;
+      globalThis.__ocSourceUpdateDraining = false;
       dutyUpdateMap.clear();
       if (updateStops.size) void vscode19.window.showWarningMessage('更新已推迟。已保存检查点的对话可在原会话发送“继续”。');
       updateStops.clear();
@@ -4814,7 +4816,10 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
           }
           return;
         }
-        if (updateYield && item.type === 'yield' && item.data?.checkpointBoundary && !item.data?.subagent) boundaryStep = item.step;
+        if ((updateYield || draining || item.data?.reason === 'update_suspend') && item.type === 'yield' && item.data?.checkpointBoundary && !item.data?.subagent) {
+          updateYield = true;
+          boundaryStep = item.step;
+        }
         ocLiveTurnTrack(ocLive, item);
         if (item.type === "model_delta" || item.type === "tool_call_delta" || item.type === "tool_call" || item.type === "model_thinking_delta") ocGroupOutputStarted = true;
         if (item.type === "model_delta") {
@@ -4994,7 +4999,7 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
       for (const ocTried = /* @__PURE__ */ new Set(); ; ) {
         try {
           result = await ocRunAgentOnce();
-          if (updateYield && ocDutyTurn && ocThisSessionRes && request?.id && !token.isCancellationRequested) {
+          if ((updateYield || draining || globalThis.__ocUpdatingShutdown) && ocDutyTurn && ocThisSessionRes && request?.id && (!token.isCancellationRequested || draining || globalThis.__ocUpdatingShutdown)) {
             const dStop = dutyUpdateMap.get(ocThisSessionRes);
             if (dStop?.taskId) {
               const stop = { requestId: request.id, sessionResource: ocThisSessionRes, dutyTaskId: dStop.taskId, dutyName: dStop.dutyName || '',
@@ -5007,14 +5012,16 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
                 alldeUpdateDutyTask: dStop.taskId, [ALLDE_CHECKPOINT_REASON_METADATA_KEY]: 'update_restart' } };
             }
           }
-          if (updateYield && boundaryStep && !token.isCancellationRequested) {
-            if (result?.checkpoint && typeof result.checkpoint === "object") persistCheckpoint(result.checkpoint);
+          if ((updateYield || ((draining || globalThis.__ocUpdatingShutdown) && result?.yielded)) && boundaryStep && (!token.isCancellationRequested || draining || globalThis.__ocUpdatingShutdown)) {
+            if (result?.checkpoint && typeof result.checkpoint === "object" && (!checkpointPersisted || lastSaved?.createdAt !== result.checkpoint.createdAt || lastSaved?.nextStep !== result.checkpoint.nextStep)) {
+              persistCheckpoint(result.checkpoint);
+            }
             await checkpointWrite;
             const stop = { requestId: request.id, sessionResource: ocThisSessionRes, checkpointId,
               vendor: selectedVendor || '', modelId: effectiveModel, providerModelId: selectedProviderModelId || '',
               workspaceRoot: workspaceRoot3, ...lastSaved, savedAt: Date.now() };
             const safe = checkpointPersisted && stop.nextStep === boundaryStep && await globalThis.__ocChatUpdateBridge.verify(stop);
-            if (draining && !token.isCancellationRequested) updateStops.set(ocThisSessionRes, safe ? stop : {});
+            if (draining || globalThis.__ocUpdatingShutdown) updateStops.set(ocThisSessionRes, safe ? stop : {});
             finishChatPlaceholder(false);
             if (safe) stream.progress(stop.pendingQuestionCount ? '已保存待答问题，更新后在本对话继续提问。若更新取消，请发送“继续”。' : '已保存执行进度，正在切换新版并自动续接。');
             return { ...(!safe ? { errorDetails: { message: '无法验证最新检查点。已暂停，请先核对最后一次操作。' } } : {}),
@@ -5270,8 +5277,9 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
       await checkpointWrite;
       finishChatPlaceholder(false);
       if (codeWorktree) void removeBranchWorktree(codeWorktree);
-      if (token.isCancellationRequested || globalThis.__ocUpdatingShutdown === true || (draining && ocDutyTurn && dutyUpdateMap.has(ocThisSessionRes))) {
-        if (globalThis.__ocUpdatingShutdown === true || (draining && ocDutyTurn && dutyUpdateMap.has(ocThisSessionRes))) {
+      const isUpdateSuspendErr = /UPDATE_SUSPEND/.test(String(error2?.message || error2));
+      if (token.isCancellationRequested || globalThis.__ocUpdatingShutdown === true || isUpdateSuspendErr || (draining && ocDutyTurn && dutyUpdateMap.has(ocThisSessionRes))) {
+        if (globalThis.__ocUpdatingShutdown === true || draining || isUpdateSuspendErr) {
           const dStop = ocDutyTurn ? dutyUpdateMap.get(ocThisSessionRes) : null;
           if (dStop?.taskId && ocThisSessionRes && request?.id) {
             updateStops.set(ocThisSessionRes, {

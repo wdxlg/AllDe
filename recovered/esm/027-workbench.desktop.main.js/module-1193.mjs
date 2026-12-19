@@ -1309,6 +1309,28 @@ var ChatResponseModel = class extends Disposable {
     }
     if (!preserveContent) {
       this._response.clear();
+    } else {
+      this._response.finalizeReasoningDuration();
+      for (const part of this._response.value) {
+        if (!part || typeof part !== "object") continue;
+        if (part.kind === "thinking") {
+          if (!Number.isFinite(part.reasoningDurationMs)) {
+            const at = Number(part.metadata?.ocStartedAt);
+            const start = at > 0 && at <= part.ocAppearedAt ? at : (part.ocAppearedAt ?? this._timestamp);
+            const endRef = this.completedAt ?? Date.now();
+            part.reasoningDurationMs = Math.max(0, endRef - start);
+          }
+          part.metadata = { ...part.metadata, vscodeReasoningDone: true };
+        } else if (part.kind === "toolInvocation" && part instanceof ChatToolInvocation) {
+          if (!IChatToolInvocation.isComplete(part)) {
+            part.cancelFromStreaming(5 /* Skipped */);
+          }
+        } else if (part.kind === "toolInvocationSerialized") {
+          if (!part.isComplete) part.isComplete = true;
+        } else if (part.kind === "textEditGroup" || part.kind === "notebookEditGroup") {
+          if (!part.done) part.done = true;
+        }
+      }
     }
     this._finalizedResponse = void 0;
     this._responseView = void 0;
@@ -1324,6 +1346,9 @@ var ChatResponseModel = class extends Disposable {
     }
     if (this.completedAt !== void 0) {
       this._timeSpentWaitingAccumulator += Math.max(0, Date.now() - this.completedAt);
+      this._timingChanged.trigger(void 0);
+    } else if (typeof this._elapsedMs === "number" && Number.isFinite(this._elapsedMs) && this._elapsedMs >= 0) {
+      this._timeSpentWaitingAccumulator = Math.max(this._timeSpentWaitingAccumulator, Math.max(0, Date.now() - this._timestamp - this._elapsedMs));
       this._timingChanged.trigger(void 0);
     }
     this._completionTimestamp = void 0;

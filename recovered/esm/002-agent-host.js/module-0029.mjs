@@ -2246,7 +2246,10 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       }
     }
     let ocLoadedInstructions;
+    let currentStep = firstStep;
+    try {
     for (let step = firstStep; ; step += 1) {
+      currentStep = step;
       input2.signal?.throwIfAborted();
       try {
         if (!isDutyModel) offloadOldContextImages(messages, contextMaxImages(input2));
@@ -2667,7 +2670,10 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           // Dependency outages suspend the step without consuming a retry.
           const stopWaiting = () => ocCardStopped() || !!sessionGoal?.terminal || Boolean(input2.updateSuspendSignal?.aborted);
           const recoveredDependency = !isDutyModel && !stopWaiting() && ocAutoRetryable(error2) && await waitForModelDependency(stepInput, error2,
-            (reason, elapsedMs) => emitTrace({ type: "dependency_wait", step, data: { reason, elapsedMs } }), stopWaiting);
+            (reason, elapsedMs) => emitTrace({ type: "dependency_wait", step, data: { reason, elapsedMs } }), stopWaiting).catch((waitErr) => {
+              if (input2.updateSuspendSignal?.aborted && !input2.signal?.aborted) return false;
+              throw waitErr;
+            });
           input2.signal?.throwIfAborted();
           if (input2.updateSuspendSignal?.aborted) {
             ocCarryAttempt(ocShownThisAttempt, ocThinkThisAttempt, ocToolArgsThisAttempt);
@@ -2696,7 +2702,10 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
             const ocRetryReason = ocAutoRetryReason(error2);
             console.error(`[agent-host] model step ${step} failed (${ocRetryReason}); auto retry ${ocAutoRetryUsed}/${ocAutoRetryMax} in ${ocRetryDelay} ms`);
             if (!ocTakeRetry(step, { kind: "network", attempt: ocAutoRetryUsed, max: ocAutoRetryMax, delayMs: ocRetryDelay, reason: ocRetryReason, partial: streamedOutput, continued: ocRetryCarry.length, ...error2 instanceof ModelStreamTimeoutError ? { timeoutKind: error2.timeoutKind } : {} })) throw error2;
-            await retryDelay(ocAutoRetryUsed, stepSignal, ocRetryDelay);
+            await retryDelay(ocAutoRetryUsed, stepSignal, ocRetryDelay).catch((delayErr) => {
+              if (input2.updateSuspendSignal?.aborted && !input2.signal?.aborted) return;
+              throw delayErr;
+            });
             input2.signal?.throwIfAborted();
             if (input2.updateSuspendSignal?.aborted) {
               const suspendCp = ocCheckpoint(step);
@@ -3440,6 +3449,18 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         if (!isDutyModel) emitTrace({ type: "context_live", step, data: { promptTokens: currentContextTokens(), contextBreakdown: contextBreakdownOf(messages.map(toolPrompt.project), advertisedTools), anchored: Boolean(cs.measuredContext) } });
       } catch {
       }
+    }
+    } catch (loopErr) {
+      input2.signal?.throwIfAborted();
+      if (input2.updateSuspendSignal?.aborted) {
+        ocSetRetryNote();
+        const suspendCp = ocCheckpoint(currentStep);
+        if (parked?.size) suspendCp.pendingQuestions = Array.from(parked, ([callId, args]) => ({ callId, args }));
+        input2.onCheckpoint?.(suspendCp);
+        emitTrace({ type: "yield", step: currentStep, data: { reason: "update_suspend", checkpointBoundary: true } });
+        return { ...steeringYieldResult({ trace, toolNames, contextCheckpointResult }), checkpoint: suspendCp, ...ocTurnReplayResult(input2, messages, cs) };
+      }
+      throw loopErr;
     }
   } finally {
     ocSubagentDetachRoot(input2.__ocSubagentNode);
