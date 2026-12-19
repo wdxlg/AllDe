@@ -13,18 +13,18 @@
   --wk-gap-4: 16px;
   --wk-gap-5: 20px;
   --wk-gap-6: 24px;
-  --wk-radius: 2px;
-  --wk-radius-md: 3px;
-  --wk-border: var(--vscode-panel-border, var(--vscode-widget-border, color-mix(in srgb, var(--vscode-foreground) 12%, transparent)));
-  --wk-border-subtle: color-mix(in srgb, var(--vscode-foreground) 7%, transparent);
-  --wk-border-strong: color-mix(in srgb, var(--vscode-foreground) 18%, transparent);
-  --wk-bg: var(--vscode-editor-background);
-  --wk-surface: var(--vscode-sideBar-background, color-mix(in srgb, var(--vscode-foreground) 2.2%, var(--vscode-editor-background)));
-  --wk-surface-subtle: color-mix(in srgb, var(--vscode-foreground) 2.8%, transparent);
-  --wk-raised: var(--vscode-editorWidget-background, var(--vscode-editor-background));
-  --wk-hover: var(--vscode-list-hoverBackground, color-mix(in srgb, var(--vscode-foreground) 5%, transparent));
-  --wk-selected: var(--vscode-list-inactiveSelectionBackground, color-mix(in srgb, var(--vscode-focusBorder) 13%, transparent));
-  --wk-focus: var(--vscode-focusBorder, #007fd4);
+  --wk-radius: var(--ad-radius-s, 6px);
+  --wk-radius-md: var(--ad-radius-m, 8px);
+  --wk-border: var(--ad-line-rest, transparent);
+  --wk-border-subtle: var(--ad-line-subtle, color-mix(in srgb, var(--vscode-foreground) 7%, transparent));
+  --wk-border-strong: var(--ad-line-hover, rgba(255, 255, 255, 0.18));
+  --wk-bg: var(--ad-bg-canvas, var(--vscode-editor-background));
+  --wk-surface: var(--ad-bg-1, color-mix(in srgb, var(--vscode-foreground) 3.8%, var(--vscode-editor-background)));
+  --wk-surface-subtle: var(--ad-bg-input, color-mix(in srgb, var(--vscode-foreground) 4.5%, var(--vscode-editor-background)));
+  --wk-raised: var(--ad-bg-2, color-mix(in srgb, var(--vscode-foreground) 7.5%, var(--vscode-editor-background)));
+  --wk-hover: var(--ad-bg-hover, color-mix(in srgb, var(--vscode-foreground) 6.5%, transparent));
+  --wk-selected: var(--ad-bg-selected, color-mix(in srgb, var(--vscode-foreground) 7.5%, var(--vscode-editor-background)));
+  --wk-focus: var(--ad-accent, var(--vscode-textLink-foreground, var(--vscode-focusBorder, #48a0c7)));
   --wk-fg: var(--vscode-foreground);
   --wk-fg-header: var(--vscode-settings-headerForeground, var(--vscode-foreground));
   --wk-muted: var(--vscode-descriptionForeground, color-mix(in srgb, var(--vscode-foreground) 62%, transparent));
@@ -133,63 +133,64 @@ code {
 /* ---- VS Code 2px 锐利表单与按钮控件 ---- */
 button, input, select, textarea { font-family: inherit; font-size: var(--wk-fs-sm); color: inherit; }
 :focus { outline: none; }
-:focus-visible { outline: 1px solid var(--wk-focus); outline-offset: -1px; }
+:focus-visible { outline: 1px solid var(--wk-border-strong); outline-offset: -1px; }
 
 .wk-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  height: 24px;
-  padding: 0 9px;
+  height: 28px;
+  padding: 0 11px;
   border-radius: var(--wk-radius);
-  border: 1px solid var(--vscode-button-border, var(--wk-border));
-  background: var(--vscode-button-secondaryBackground, transparent);
-  color: var(--vscode-button-secondaryForeground, var(--wk-fg));
+  border: 1px solid transparent;
+  background: var(--wk-raised);
+  color: var(--wk-fg);
   cursor: pointer;
   white-space: nowrap;
   line-height: 1;
-  transition: background-color var(--wk-fast) var(--wk-ease), border-color var(--wk-fast) var(--wk-ease), color var(--wk-fast) var(--wk-ease);
+  transition: background-color 80ms ease-out, border-color 80ms ease-out, color 80ms ease-out;
 }
 .wk-btn:hover:not(:disabled) {
-  background: var(--vscode-button-secondaryHoverBackground, var(--wk-hover));
+  background: color-mix(in srgb, var(--vscode-foreground) 11%, var(--wk-bg));
   border-color: var(--wk-border-strong);
 }
 .wk-btn.primary {
   background: var(--vscode-button-background);
   color: var(--vscode-button-foreground);
-  border-color: var(--vscode-button-border, transparent);
+  border-color: transparent;
 }
-.wk-btn.primary:hover:not(:disabled) { background: var(--vscode-button-hoverBackground); }
+.wk-btn.primary:hover:not(:disabled) { background: var(--vscode-button-hoverBackground); border-color: transparent; }
 .wk-btn.ghost {
   background: transparent;
   border-color: transparent;
   color: var(--wk-muted);
-  padding: 0 7px;
+  padding: 0 8px;
 }
 .wk-btn.ghost:hover:not(:disabled) {
   color: var(--wk-fg);
-  background: var(--vscode-toolbar-hoverBackground, var(--wk-hover));
+  background: var(--wk-hover);
+  border-color: var(--wk-border-strong);
 }
-.wk-btn.danger { color: var(--wk-err); border-color: color-mix(in srgb, var(--wk-err) 30%, transparent); background: transparent; }
+.wk-btn.danger { color: var(--wk-err); border-color: transparent; background: color-mix(in srgb, var(--wk-err) 10%, transparent); }
 .wk-btn.danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--wk-err) 10%, transparent);
-  border-color: color-mix(in srgb, var(--wk-err) 45%, transparent);
+  background: color-mix(in srgb, var(--wk-err) 16%, transparent);
+  border-color: color-mix(in srgb, var(--wk-err) 40%, transparent);
 }
 .wk-btn[aria-pressed="true"] {
-  background: var(--vscode-inputOption-activeBackground, color-mix(in srgb, var(--wk-focus) 14%, transparent));
-  border-color: var(--vscode-inputOption-activeBorder, var(--wk-focus));
-  color: var(--vscode-inputOption-activeForeground, var(--wk-fg));
+  background: var(--wk-selected);
+  border-color: var(--wk-border-strong);
+  color: var(--wk-fg);
 }
-.wk-btn.sm { height: 22px; padding: 0 7px; font-size: var(--wk-fs-xs); }
+.wk-btn.sm { height: 25px; padding: 0 9px; font-size: var(--wk-fs-xs); }
 .wk-btn:disabled, .wk-icon-btn:disabled { opacity: .42; cursor: default; }
 
 .wk-icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: var(--wk-radius);
@@ -197,38 +198,42 @@ button, input, select, textarea { font-family: inherit; font-size: var(--wk-fs-s
   color: var(--vscode-icon-foreground, var(--wk-muted));
   cursor: pointer;
   flex: none;
-  transition: background-color var(--wk-fast) var(--wk-ease), color var(--wk-fast) var(--wk-ease);
+  transition: background-color 80ms ease-out, border-color 80ms ease-out, color 80ms ease-out;
 }
 .wk-icon-btn:hover:not(:disabled) {
   color: var(--wk-fg);
-  background: var(--vscode-toolbar-hoverBackground, var(--wk-hover));
+  background: var(--wk-hover);
+  border-color: var(--wk-border-strong);
 }
 .wk-icon-btn.danger:hover:not(:disabled) {
   color: var(--wk-err);
   background: color-mix(in srgb, var(--wk-err) 10%, transparent);
+  border-color: color-mix(in srgb, var(--wk-err) 35%, transparent);
 }
-.wk-icon-btn.sm { width: 20px; height: 20px; }
+.wk-icon-btn.sm { width: 22px; height: 22px; }
 .wk-icon-btn[aria-pressed="true"], .wk-icon-btn[aria-expanded="true"] {
   color: var(--wk-fg);
-  background: var(--vscode-inputOption-activeBackground, var(--wk-hover));
-  border-color: var(--vscode-inputOption-activeBorder, var(--wk-focus));
+  background: var(--wk-selected);
+  border-color: var(--wk-border-strong);
 }
 
 .wk-seg {
   display: inline-flex;
   align-items: center;
-  height: 24px;
-  padding: 1px;
-  border: 1px solid var(--wk-border);
-  border-radius: var(--wk-radius);
-  background: transparent;
+  height: 28px;
+  padding: 2px;
+  border: 1px solid transparent;
+  border-radius: var(--wk-radius-md);
+  background: var(--wk-surface);
   flex: none;
+  transition: border-color 80ms ease-out;
 }
+.wk-seg:hover { border-color: var(--wk-border-strong); }
 .wk-seg button {
-  height: 20px;
-  padding: 0 8px;
+  height: 22px;
+  padding: 0 9px;
   border: 0;
-  border-radius: 1px;
+  border-radius: var(--wk-radius);
   background: transparent;
   color: var(--wk-muted);
   font-size: var(--wk-fs-xs);
@@ -240,31 +245,33 @@ button, input, select, textarea { font-family: inherit; font-size: var(--wk-fs-s
 }
 .wk-seg button:hover { color: var(--wk-fg); }
 .wk-seg button.on, .wk-seg button[aria-pressed="true"] {
-  background: var(--vscode-inputOption-activeBackground, color-mix(in srgb, var(--wk-focus) 15%, transparent));
-  color: var(--vscode-inputOption-activeForeground, var(--wk-fg));
+  background: var(--wk-raised);
+  color: var(--wk-fg);
   font-weight: 600;
 }
 
 .wk-input, .wk-select, .wk-textarea {
-  height: 25px;
-  padding: 0 8px;
+  height: 30px;
+  padding: 0 10px;
   border-radius: var(--wk-radius);
-  border: 1px solid var(--vscode-input-border, var(--wk-border));
-  background: var(--vscode-input-background);
-  color: var(--vscode-input-foreground);
+  border: 1px solid var(--wk-border);
+  background: var(--wk-surface-subtle);
+  color: var(--vscode-input-foreground, var(--wk-fg));
   min-width: 0;
+  transition: border-color 80ms ease-out, background-color 80ms ease-out;
 }
 .wk-select {
-  background: var(--vscode-dropdown-background, var(--vscode-input-background));
-  color: var(--vscode-dropdown-foreground, var(--vscode-input-foreground));
-  border-color: var(--vscode-dropdown-border, var(--vscode-input-border, var(--wk-border)));
-  padding-right: 6px;
+  background: var(--wk-surface-subtle);
+  color: var(--vscode-dropdown-foreground, var(--wk-fg));
+  border-color: var(--wk-border);
+  padding-right: 8px;
   cursor: pointer;
 }
+.wk-input:hover, .wk-select:hover, .wk-textarea:hover { border-color: var(--wk-border-strong); }
 .wk-textarea {
   height: auto;
   min-height: 82px;
-  padding: 6px 8px;
+  padding: 7px 10px;
   field-sizing: content;
   max-height: max(120px, 45vh);
   line-height: 1.5;
@@ -272,12 +279,12 @@ button, input, select, textarea { font-family: inherit; font-size: var(--wk-fs-s
   display: block;
 }
 .wk-input::placeholder, .wk-textarea::placeholder { color: var(--vscode-input-placeholderForeground, var(--wk-faint)); }
-.wk-input:focus, .wk-select:focus, .wk-textarea:focus { outline: none; border-color: var(--wk-focus); }
+.wk-input:focus, .wk-select:focus, .wk-textarea:focus { outline: none; border-color: var(--wk-border-strong); background: var(--ad-bg-input-focus, var(--wk-raised)); }
 body.vscode-dark .wk-input, body.vscode-high-contrast:not(.vscode-high-contrast-light) .wk-input { color-scheme: dark; }
 
-.wk-search { position: relative; display: inline-flex; align-items: center; min-width: 136px; }
-.wk-search > :is(.wk-vi, .codicon) { position: absolute; left: 7px; width: 12.5px; height: 12.5px; color: var(--wk-muted); pointer-events: none; }
-.wk-search .wk-input { height: 24px; padding-left: 24px; width: 100%; }
+.wk-search { position: relative; display: inline-flex; align-items: center; min-width: 144px; }
+.wk-search > :is(.wk-vi, .codicon) { position: absolute; left: 9px; width: 12.5px; height: 12.5px; color: var(--wk-muted); pointer-events: none; }
+.wk-search .wk-input { height: 28px; padding-left: 26px; width: 100%; }
 
 /* ---- 纯矢量状态与无框元数据标记 ---- */
 .wk-badge, .wk-status-chip {
@@ -1023,4 +1030,20 @@ body.vscode-reduce-motion *, body.vscode-reduce-motion *::before, body.vscode-re
   animation: none !important;
   transition: none !important;
 }
+
+/* allde-ui-unify-20261220: 工作 / 自动化 / 蓝图页面统一圆角、静止无边框分层与 80ms 淡白悬停描边 */
+.wk-toolbar { border-bottom-color: var(--wk-border-subtle); min-height: 44px; height: auto; padding-block: 6px; }
+.wk-detail-pane { border-left: 1px solid var(--wk-border-subtle); }
+.wk-pane-head { border-bottom-color: var(--wk-border-subtle); }
+.wk-card { border-radius: var(--ad-radius-m, 8px); background: var(--wk-surface); border-color: transparent; }
+.wk-card:hover { border-color: var(--wk-border-strong); }
+.wk-card[aria-current="true"] { border-color: transparent; background: var(--wk-selected); box-shadow: inset 2.5px 0 0 var(--wk-focus); }
+.ap-seg { padding: 3px; border-radius: var(--wk-radius-md); background: var(--wk-surface); border: 1px solid transparent; transition: border-color 80ms ease-out; }
+.ap-seg:hover { border-color: var(--wk-border-strong); }
+.ap-seg button { border-radius: var(--wk-radius); border-color: transparent; }
+.ap-seg button[aria-checked="true"] { background: var(--wk-raised); color: var(--wk-fg); border-color: transparent; }
+.ap-item { border-radius: var(--wk-radius-md); margin: 2px 8px; border: 1px solid transparent; }
+.ap-item:hover { border-color: var(--wk-border-strong); background: var(--wk-hover); }
+.ap-item.selected, .ap-item[aria-current="true"] { background: var(--wk-selected); box-shadow: inset 2.5px 0 0 var(--wk-focus); }
+.wk-pill { border-radius: var(--wk-radius); padding: 1px 7px; font-size: 11px; background: color-mix(in srgb, var(--vscode-foreground) 7%, transparent); color: var(--wk-muted); }
 

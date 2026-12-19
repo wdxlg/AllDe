@@ -1,13 +1,17 @@
 /* Shared by both workbench entry sheets. Keep real inputs: labels, keyboard,
    indeterminate state and the host's change/rollback handlers all stay intact. */
 body {
-  --control-focus: var(--vscode-focusBorder, var(--vscode-textLink-foreground));
-  --control-muted: var(--vscode-descriptionForeground, var(--vscode-foreground));
-  --control-line: var(--vscode-contrastBorder, var(--vscode-checkbox-border, color-mix(in srgb, var(--vscode-foreground) 32%, transparent)));
-  --control-hover: var(--vscode-list-hoverBackground, color-mix(in srgb, var(--vscode-foreground) 8%, transparent));
+  --control-focus: var(--ad-accent, var(--vscode-textLink-foreground, var(--vscode-focusBorder)));
+  --control-muted: var(--ad-fg-2, var(--vscode-descriptionForeground, var(--vscode-foreground)));
+  --control-line: var(--vscode-contrastBorder, color-mix(in srgb, var(--vscode-foreground) 24%, transparent));
+  --control-hover: var(--ad-bg-hover, var(--vscode-list-hoverBackground, color-mix(in srgb, var(--vscode-foreground) 6.5%, transparent)));
+  --control-line-hover: var(--ad-line-hover, rgba(255, 255, 255, 0.18));
 }
 body:is(.vscode-dark, .vscode-high-contrast) { color-scheme: dark; }
-body:is(.vscode-light, .vscode-high-contrast-light) { color-scheme: light; }
+body:is(.vscode-light, .vscode-high-contrast-light) {
+  color-scheme: light;
+  --control-line-hover: var(--ad-line-hover, rgba(0, 0, 0, 0.18));
+}
 
 /* The same switch can be a toolbar button or a form field. */
 body :is(button.wk-switch, input.wk-switch, input.tc-switch) {
@@ -71,11 +75,12 @@ body input[type=checkbox]:not(.wk-switch, .tc-switch) {
   min-height: 0;
   margin: 0;
   padding: 0;
-  border-radius: 3px;
+  border-radius: 4px;
   border: 1px solid var(--control-line);
-  background: var(--vscode-checkbox-background, var(--vscode-input-background));
+  background: var(--ad-bg-input, var(--vscode-checkbox-background, var(--vscode-input-background)));
   color: var(--vscode-checkbox-foreground, var(--vscode-foreground));
   cursor: pointer;
+  transition: background-color 80ms ease-out, border-color 80ms ease-out;
 }
 body input[type=checkbox]:not(.wk-switch, .tc-switch):checked::before {
   content: '';
@@ -93,10 +98,10 @@ body input[type=checkbox]:not(.wk-switch, .tc-switch):indeterminate::before {
   border: 0;
   transform: none;
 }
-body :is(button.wk-switch, input[type=checkbox]):enabled:hover { border-color: var(--vscode-foreground); }
+body :is(button.wk-switch, input[type=checkbox]):enabled:hover { border-color: var(--control-line-hover); }
 body :is(button.wk-switch, input[type=checkbox]):disabled { cursor: default; opacity: .55; }
 body :is(button.wk-switch, input[type=checkbox]):focus-visible {
-  outline: 1px solid var(--control-focus);
+  outline: 1px solid var(--control-line-hover);
   outline-offset: 2px;
 }
 
@@ -126,33 +131,33 @@ body select option { color: var(--vscode-dropdown-foreground); background: var(-
     border-width: 0 1px 1px 0;
     transform: rotate(45deg);
   }
-  body select:open { border-color: var(--control-focus); }
+  body select:open { border-color: var(--control-line-hover); }
   body select:open::picker-icon { transform: translateY(3px) rotate(225deg); }
   body select::picker(select) {
     padding: 4px;
     max-height: min(320px, 65vh);
     max-width: 94vw;
     overflow: auto;
-    background: var(--vscode-dropdown-listBackground, var(--vscode-dropdown-background, var(--vscode-editor-background)));
-    border: 1px solid var(--vscode-contrastBorder, var(--vscode-dropdown-border, var(--control-line)));
-    border-radius: 4px;
-    box-shadow: 0 2px 8px var(--vscode-widget-shadow);
+    background: var(--ad-bg-menu, var(--vscode-dropdown-listBackground, var(--vscode-dropdown-background, var(--vscode-editor-background))));
+    border: 1px solid var(--vscode-contrastBorder, var(--control-line-hover));
+    border-radius: var(--ad-radius-m, 8px);
+    box-shadow: var(--ad-shadow-menu, 0 10px 28px rgba(0, 0, 0, 0.4));
   }
   body select:where(:not([multiple], [size])) option {
-    padding: 5px 8px;
+    padding: 6px 9px;
     gap: 8px;
-    border-radius: 2px;
-    font: 12px/1.4 var(--vscode-font-family);
+    border-radius: var(--ad-radius-s, 6px);
+    font: 12.5px/1.4 var(--vscode-font-family);
     white-space: normal;
     overflow-wrap: anywhere;
     background: transparent;
   }
   body select option:enabled:not(:checked):hover { background: var(--control-hover); }
   body select option:checked {
-    color: var(--vscode-list-activeSelectionForeground, var(--vscode-foreground));
-    background: var(--vscode-list-activeSelectionBackground, var(--control-hover));
+    color: var(--vscode-foreground);
+    background: color-mix(in srgb, var(--control-focus) 14%, transparent);
   }
-  body select option:focus-visible { outline: 1px solid var(--control-focus); outline-offset: -1px; }
+  body select option:focus-visible { outline: 1px solid var(--control-line-hover); outline-offset: -1px; }
   body select option:disabled { color: var(--vscode-disabledForeground, var(--control-muted)); }
 }
 

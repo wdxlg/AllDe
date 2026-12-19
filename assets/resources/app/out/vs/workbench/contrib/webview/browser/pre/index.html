@@ -184,6 +184,231 @@
 			}
 		}`;
 
+		// AllDe allde-webview-ui-20261220: 与主工作台 workbench.desktop.main.css (allde-ui-unify / borders / lines / hover)
+		// 同源的 Webview 视觉基座，仅对 AllDe 自家 UI Webview (data-allde-ui="1") 激活，不影响第三方扩展与任意网页预览。
+		const alldeUiStyles = document.createElement('style');
+		alldeUiStyles.id = '_alldeUiStyles';
+		alldeUiStyles.textContent = `
+		:root[data-allde-ui="1"] {
+			--ad-bg-canvas: var(--vscode-editor-background);
+			--ad-bg-0: var(--vscode-sideBar-background, var(--vscode-editor-background));
+			--ad-bg-1: color-mix(in srgb, var(--vscode-foreground) 3.8%, var(--ad-bg-canvas));
+			--ad-bg-2: color-mix(in srgb, var(--vscode-foreground) 7.5%, var(--ad-bg-canvas));
+			--ad-bg-input: color-mix(in srgb, var(--vscode-foreground) 4.5%, var(--ad-bg-canvas));
+			--ad-bg-input-focus: color-mix(in srgb, var(--vscode-foreground) 6.5%, var(--ad-bg-canvas));
+			--ad-bg-hover: color-mix(in srgb, var(--vscode-foreground) 6.5%, transparent);
+			--ad-bg-selected: color-mix(in srgb, var(--vscode-foreground) 7.5%, var(--ad-bg-canvas));
+			--ad-bg-menu: var(--vscode-dropdown-listBackground, var(--vscode-editorWidget-background, var(--ad-bg-1)));
+			--ad-fg-1: var(--vscode-foreground);
+			--ad-fg-2: var(--vscode-descriptionForeground);
+			--ad-fg-3: color-mix(in srgb, var(--vscode-descriptionForeground) 72%, transparent);
+			--ad-line-rest: transparent;
+			--ad-line-subtle: color-mix(in srgb, var(--vscode-foreground) 7%, transparent);
+			--ad-line-hover: rgba(255, 255, 255, 0.18);
+			--ad-line-focus: var(--ad-line-hover);
+			--ad-accent: var(--vscode-textLink-foreground, var(--vscode-focusBorder));
+			--ad-accent-bg: var(--vscode-button-background);
+			--ad-accent-fg: var(--vscode-button-foreground);
+			--ad-accent-hover: var(--vscode-button-hoverBackground);
+			--ad-ok: var(--vscode-testing-iconPassed, #73c991);
+			--ad-warn: var(--vscode-editorWarning-foreground, #cca700);
+			--ad-danger: var(--vscode-errorForeground, #f14c4c);
+			--ad-radius-s: 6px;
+			--ad-radius-m: 8px;
+			--ad-radius-l: 12px;
+			--ad-radius-xl: 16px;
+			--ad-ease: 80ms ease-out;
+			--ad-shadow-menu: 0 10px 28px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.24);
+		}
+		:root[data-allde-ui="1"]:has(> body.vscode-dark),
+		:root[data-allde-ui="1"]:has(> body.vscode-high-contrast) { color-scheme: dark; }
+		:root[data-allde-ui="1"]:has(> body.vscode-light),
+		:root[data-allde-ui="1"]:has(> body.vscode-high-contrast-light) {
+			color-scheme: light;
+			--ad-line-hover: rgba(0, 0, 0, 0.18);
+			--ad-shadow-menu: 0 10px 28px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.08);
+		}
+		:root[data-allde-ui="1"]:has(> body.vscode-high-contrast),
+		:root[data-allde-ui="1"]:has(> body.vscode-high-contrast-light) {
+			--ad-line-rest: var(--vscode-contrastBorder, currentColor);
+			--ad-line-hover: var(--vscode-contrastActiveBorder, currentColor);
+		}
+
+		/* 统一消除点击/聚焦的原生蓝色外框残留；键盘 :focus-visible 改为中性淡白线 */
+		:root[data-allde-ui="1"] :is(a, button, summary, input, select, textarea, [tabindex]):focus:not(:focus-visible):not(#allde-ui-wv) {
+			outline: none !important;
+		}
+		:root[data-allde-ui="1"] :is(a, button, summary, [tabindex]):focus-visible:not(#allde-ui-wv) {
+			outline: 1px solid var(--ad-line-hover) !important;
+			outline-offset: 1px !important;
+		}
+		:root[data-allde-ui="1"] :is(input:not([type=checkbox], [type=radio], [type=range]), select, textarea):is(:focus, :focus-visible):not(#allde-ui-wv) {
+			outline: none !important;
+			border-color: var(--ad-line-hover) !important;
+		}
+
+		/* 数字输入框：强制继承深浅主题色，彻底隐藏浏览器原生白色上下微调箭头 */
+		:root[data-allde-ui="1"] input[type="number"]:not(#allde-ui-wv) {
+			appearance: textfield;
+			-moz-appearance: textfield;
+			font-variant-numeric: tabular-nums;
+			color: var(--ad-fg-1);
+			background: var(--ad-bg-input);
+			border: 1px solid var(--ad-line-rest);
+			border-radius: var(--ad-radius-s);
+			padding: 5px 10px;
+			min-height: 30px;
+			font: inherit;
+		}
+		:root[data-allde-ui="1"] input[type="number"]::-webkit-inner-spin-button,
+		:root[data-allde-ui="1"] input[type="number"]::-webkit-outer-spin-button {
+			-webkit-appearance: none !important;
+			appearance: none !important;
+			margin: 0 !important;
+		}
+
+		/* 全部单选 <select>：统一为 Antigravity / AllDe 风格圆角主题下拉弹层，彻底告别系统亮蓝直角下拉框 */
+		:root[data-allde-ui="1"] select:not([multiple], [size]):not(#allde-ui-wv) {
+			cursor: pointer;
+			transition: border-color var(--ad-ease), background-color var(--ad-ease), color var(--ad-ease);
+		}
+		:root[data-allde-ui="1"] select option {
+			color: var(--ad-fg-1);
+			background: var(--ad-bg-menu);
+		}
+		@supports (appearance: base-select) {
+			:root[data-allde-ui="1"] select:not([multiple], [size]):not(#allde-ui-wv),
+			:root[data-allde-ui="1"] select:not([multiple], [size]):not(#allde-ui-wv)::picker(select) {
+				appearance: base-select !important;
+			}
+			:root[data-allde-ui="1"] select:not([multiple], [size]):not(#allde-ui-wv) {
+				display: inline-flex;
+				align-items: center;
+				justify-content: space-between;
+				gap: 8px;
+				white-space: nowrap;
+				overflow: hidden;
+				text-overflow: ellipsis;
+				text-align: left;
+				padding-inline: 10px;
+			}
+			:root[data-allde-ui="1"] select:not([multiple], [size]):not(#allde-ui-wv)::picker-icon {
+				content: "" !important;
+				flex: none;
+				width: 6px;
+				height: 6px;
+				margin: -3px 2px 0 auto;
+				border: solid var(--ad-fg-2);
+				border-width: 0 1.4px 1.4px 0;
+				transform: rotate(45deg);
+				transition: transform 140ms ease, border-color var(--ad-ease);
+			}
+			:root[data-allde-ui="1"] select:not([multiple], [size]):not(#allde-ui-wv):hover::picker-icon {
+				border-color: var(--ad-fg-1);
+			}
+			:root[data-allde-ui="1"] select:not([multiple], [size]):not(#allde-ui-wv):open {
+				border-color: var(--ad-line-hover) !important;
+				background: var(--ad-bg-input-focus) !important;
+			}
+			:root[data-allde-ui="1"] select:not([multiple], [size]):not(#allde-ui-wv):open::picker-icon {
+				transform: translateY(3px) rotate(225deg);
+				border-color: var(--ad-fg-1);
+			}
+			:root[data-allde-ui="1"] select:not([multiple], [size]):not(#allde-ui-wv)::picker(select) {
+				box-sizing: border-box;
+				min-width: anchor-size(width);
+				max-height: min(320px, 52vh);
+				max-width: calc(100vw - 24px);
+				margin-block: 4px;
+				padding: 4px !important;
+				overflow-y: auto;
+				overscroll-behavior: contain;
+				background: var(--ad-bg-menu) !important;
+				color: var(--ad-fg-1) !important;
+				border: 1px solid var(--ad-line-hover) !important;
+				border-radius: var(--ad-radius-m) !important;
+				box-shadow: var(--ad-shadow-menu) !important;
+				font: 12.5px/1.45 var(--vscode-font-family) !important;
+			}
+			:root[data-allde-ui="1"] select:not([multiple], [size]):not(#allde-ui-wv) optgroup {
+				padding: 4px 6px 2px;
+				color: var(--ad-fg-3);
+				font-size: 11px;
+				font-weight: 600;
+			}
+			:root[data-allde-ui="1"] select:not([multiple], [size]):not(#allde-ui-wv) option {
+				display: flex;
+				align-items: center;
+				gap: 8px;
+				padding: 6px 9px !important;
+				border-radius: var(--ad-radius-s) !important;
+				background: transparent !important;
+				color: var(--ad-fg-1) !important;
+				font: 12.5px/1.4 var(--vscode-font-family) !important;
+				white-space: normal;
+				overflow-wrap: anywhere;
+				transition: background-color var(--ad-ease), color var(--ad-ease);
+			}
+			:root[data-allde-ui="1"] select:not([multiple], [size]):not(#allde-ui-wv) option::checkmark {
+				order: 1;
+				margin-left: auto;
+				color: var(--ad-accent);
+				font-size: 11px;
+			}
+			:root[data-allde-ui="1"] select:not([multiple], [size]):not(#allde-ui-wv) option:checked {
+				background: color-mix(in srgb, var(--ad-accent) 14%, transparent) !important;
+				color: var(--ad-fg-1) !important;
+				font-weight: 500;
+			}
+			:root[data-allde-ui="1"] select:not([multiple], [size]):not(#allde-ui-wv) option:hover:not(:disabled) {
+				background: var(--ad-bg-hover) !important;
+				color: var(--ad-fg-1) !important;
+			}
+			:root[data-allde-ui="1"] select:not([multiple], [size]):not(#allde-ui-wv) option:focus-visible {
+				outline: 1px solid var(--ad-line-hover) !important;
+				outline-offset: -1px !important;
+			}
+			:root[data-allde-ui="1"] select:not([multiple], [size]):not(#allde-ui-wv) option:disabled {
+				color: var(--ad-fg-3) !important;
+			}
+		}
+
+		/* 普通复选框统一主题圆角样式（不干扰开关组件 .sw / .wk-switch / .tc-switch） */
+		:root[data-allde-ui="1"] input[type="checkbox"]:not(.wk-switch):not(.tc-switch):not(.sw input):not(#allde-ui-wv) {
+			appearance: none;
+			display: inline-grid;
+			place-content: center;
+			vertical-align: middle;
+			flex: none;
+			width: 15px;
+			height: 15px;
+			min-height: 0;
+			margin: 0;
+			padding: 0;
+			border-radius: 4px;
+			border: 1px solid color-mix(in srgb, var(--ad-fg-1) 24%, transparent);
+			background: var(--ad-bg-input);
+			color: var(--ad-accent-fg);
+			cursor: pointer;
+			transition: background-color var(--ad-ease), border-color var(--ad-ease);
+		}
+		:root[data-allde-ui="1"] input[type="checkbox"]:not(.wk-switch):not(.tc-switch):not(.sw input):not(#allde-ui-wv):hover:not(:disabled) {
+			border-color: color-mix(in srgb, var(--ad-fg-1) 42%, transparent);
+		}
+		:root[data-allde-ui="1"] input[type="checkbox"]:not(.wk-switch):not(.tc-switch):not(.sw input):not(#allde-ui-wv):checked {
+			background: var(--ad-accent-bg);
+			border-color: transparent;
+		}
+		:root[data-allde-ui="1"] input[type="checkbox"]:not(.wk-switch):not(.tc-switch):not(.sw input):not(#allde-ui-wv):checked::before {
+			content: "";
+			width: 8px;
+			height: 4.5px;
+			border: solid currentColor;
+			border-width: 0 0 1.6px 1.6px;
+			transform: translateY(-1px) rotate(-45deg);
+		}
+		`;
+
 		/**
 		 * @param {boolean} allowMultipleAPIAcquire
 		 * @param {*} [state]
@@ -859,6 +1084,18 @@
 
 			// Inject default styles
 			newDocument.head.prepend(defaultStyles.cloneNode(true));
+			if (data.alldeUi) {
+				newDocument.documentElement.setAttribute('data-allde-ui', '1');
+				if (data.alldeViewType) {
+					newDocument.documentElement.setAttribute('data-allde-view', String(data.alldeViewType));
+				}
+				const defaultEl = newDocument.head.querySelector('#_defaultStyles');
+				if (defaultEl) {
+					defaultEl.insertAdjacentElement('afterend', alldeUiStyles.cloneNode(true));
+				} else {
+					newDocument.head.prepend(alldeUiStyles.cloneNode(true));
+				}
+			}
 
 			applyStyles(newDocument, newDocument.body);
 

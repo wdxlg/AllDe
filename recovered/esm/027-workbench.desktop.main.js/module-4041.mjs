@@ -513,6 +513,8 @@ var WebviewElement = class extends Disposable {
     this._logService.debug(`Webview(${this.id}): will update content`);
     this._content = newContent;
     const allowScripts = !!this._content.options.allowScripts;
+    const alldeViewType = typeof this.providedViewType === "string" ? this.providedViewType : "";
+    const alldeUi = /^(?:alldeCloudPanel|allde\.(?:providers|tools|commands|attachContext|skills|plugins|market|memory|themes|subagents|work|automations|workflows|rules|collaboration|personas|usage))$/.test(alldeViewType);
     this.perfMark("set-content");
     this._send("content", {
       contents: this._content.html,
@@ -525,7 +527,9 @@ var WebviewElement = class extends Disposable {
       },
       state: this._content.state,
       cspSource: webviewGenericCspSource,
-      confirmBeforeClose: this._confirmBeforeClose
+      confirmBeforeClose: this._confirmBeforeClose,
+      alldeUi,
+      alldeViewType
     });
   }
   style() {

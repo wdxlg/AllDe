@@ -2,74 +2,76 @@
 @font-face { font-family: "codicon"; src: url("codicon.ttf") format("truetype"); font-display: block; }
 
 body.dark {
-  --bg: #1e1e1e;
-  --surface: #252526;
-  --surface-subtle: rgba(255,255,255,.025);
+  --bg: #1f1f1f;
+  --surface: #181818;
+  --surface-subtle: rgba(255,255,255,.038);
   --fg: #cccccc;
-  --fg-strong: #e6e6e6;
-  --muted: #8e8e8e;
-  --border: #333333;
-  --border-subtle: rgba(255,255,255,.07);
-  --input-bg: #252526;
-  --input-border: #3c3c3c;
-  --focus: #0078d4;
-  --btn: #0078d4;
-  --btn-hover: #1283da;
+  --fg-strong: #e8e8e8;
+  --muted: #8c8c8c;
+  --border: rgba(255,255,255,.07);
+  --border-subtle: rgba(255,255,255,.06);
+  --border-hover: rgba(255,255,255,.18);
+  --input-bg: #262627;
+  --input-border: transparent;
+  --focus: #48a0c7;
+  --btn: #297aa0;
+  --btn-hover: #2f87b0;
   --btn-fg: #ffffff;
   --hover: rgba(255,255,255,.065);
-  --req-bg: #252526;
+  --req-bg: rgba(255,255,255,.055);
   --code-bg: #181818;
-  --code-border: #2d2d2d;
-  --link: #3794ff;
+  --code-border: rgba(255,255,255,.06);
+  --link: #48a0c7;
   --err: #f14c4c;
   --err-bg: rgba(241,76,76,.08);
   --warn: #cca700;
   --warn-bg: rgba(204,167,0,.08);
-  --chip: #252526;
-  --menu: #252526;
-  --shadow: rgba(0,0,0,.44);
-  --ok: #3fb950;
-  --cx-sel: #04395e;
+  --chip: rgba(255,255,255,.06);
+  --menu: #222325;
+  --shadow: rgba(0,0,0,.46);
+  --ok: #73c991;
+  --cx-sel: rgba(72,160,199,.18);
   --cx-sel-fg: #ffffff;
-  --cx-cb: rgba(140,140,140,.6);
-  --sw-bg: #313131;
-  --sw-border: #3c3c3c;
+  --cx-cb: rgba(140,140,140,.55);
+  --sw-bg: #2b2b2d;
+  --sw-border: transparent;
   --sw-knob: #cccccc;
 }
 
 body.light {
   --bg: #ffffff;
-  --surface: #f8f8f8;
-  --surface-subtle: rgba(0,0,0,.022);
-  --fg: #333333;
-  --fg-strong: #1a1a1a;
-  --muted: #616161;
-  --border: #e5e5e5;
-  --border-subtle: rgba(0,0,0,.06);
-  --input-bg: #ffffff;
-  --input-border: #cecece;
-  --focus: #005fb8;
-  --btn: #005fb8;
-  --btn-hover: #0254a3;
+  --surface: #f5f6f8;
+  --surface-subtle: rgba(0,0,0,.032);
+  --fg: #2c2c2c;
+  --fg-strong: #141414;
+  --muted: #666666;
+  --border: rgba(0,0,0,.07);
+  --border-subtle: rgba(0,0,0,.05);
+  --border-hover: rgba(0,0,0,.18);
+  --input-bg: #f3f4f6;
+  --input-border: transparent;
+  --focus: #297aa0;
+  --btn: #297aa0;
+  --btn-hover: #226a8b;
   --btn-fg: #ffffff;
   --hover: rgba(0,0,0,.055);
-  --req-bg: #f4f5f7;
-  --code-bg: #f8f8f8;
-  --code-border: #e5e5e5;
-  --link: #005fb8;
+  --req-bg: rgba(0,0,0,.045);
+  --code-bg: #f5f6f8;
+  --code-border: rgba(0,0,0,.06);
+  --link: #297aa0;
   --err: #d1242f;
   --err-bg: rgba(209,36,47,.06);
   --warn: #9a6700;
   --warn-bg: rgba(154,103,0,.07);
-  --chip: #f5f5f5;
-  --menu: #f8f8f8;
+  --chip: rgba(0,0,0,.05);
+  --menu: #ffffff;
   --shadow: rgba(0,0,0,.16);
   --ok: #1a7f37;
-  --cx-sel: #0060c0;
-  --cx-sel-fg: #ffffff;
-  --cx-cb: rgba(120,120,120,.65);
-  --sw-bg: #f8f8f8;
-  --sw-border: #cecece;
+  --cx-sel: rgba(41,122,160,.14);
+  --cx-sel-fg: #141414;
+  --cx-cb: rgba(120,120,120,.6);
+  --sw-bg: #e5e7eb;
+  --sw-border: transparent;
   --sw-knob: #3b3b3b;
 }
 
@@ -131,8 +133,8 @@ svg {
   flex-direction: column;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: 0 8px 24px var(--shadow);
+  border-radius: 12px;
+  box-shadow: 0 10px 30px var(--shadow);
   overflow: hidden;
   --r: 20px;
   --cx: clamp(var(--r), var(--ox, 50%), calc(100% - var(--r)));
@@ -141,9 +143,10 @@ svg {
   transform: none;
   opacity: 1;
   /* Negative inset retains the native-window shadow in the fully open state. */
-  clip-path: inset(-14px round 8px);
-  transition: clip-path 240ms cubic-bezier(.2,.82,.22,1), opacity 160ms ease-out, transform 240ms cubic-bezier(.2,.82,.22,1);
+  clip-path: inset(-14px round 12px);
+  transition: clip-path 240ms cubic-bezier(.2,.82,.22,1), opacity 160ms ease-out, transform 240ms cubic-bezier(.2,.82,.22,1), border-color 80ms ease-out;
 }
+#app:hover { border-color: var(--border-hover); }
 #app.closed {
   clip-path: inset(calc(var(--cy) - var(--r)) calc(100% - var(--cx) - var(--r)) calc(100% - var(--cy) - var(--r)) calc(var(--cx) - var(--r)) round var(--r));
   transform: scale(.985);
@@ -154,17 +157,19 @@ svg {
 
 /* ---- 顶栏（VS Code 紧凑工具栏） ---- */
 #title {
-  height: 36px;
+  height: 38px;
   flex: none;
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 0 6px 0 11px;
+  padding: 0 8px 0 13px;
   background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid transparent;
   cursor: grab;
   user-select: none;
+  transition: border-color 80ms ease-out;
 }
+#title:hover { border-bottom-color: var(--border-hover); }
 #title.dragging, #title.dragging * { cursor: grabbing !important; }
 #title button { cursor: pointer; }
 #title .brand {
@@ -213,21 +218,21 @@ svg {
   width: 26px;
   height: 26px;
   padding: 0;
-  border: 0;
-  border-radius: 4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
   background: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   color: var(--muted);
-  transition: background-color .1s ease, color .1s ease, transform .08s ease;
+  transition: background-color 80ms ease-out, border-color 80ms ease-out, color 80ms ease-out;
 }
 .ic svg { width: 15px; height: 15px; }
-.ic:hover, .ic.on { background: var(--hover); color: var(--fg); }
-.ic:active { transform: scale(.93); }
+.ic:hover, .ic.on { background: var(--hover); border-color: var(--border-hover); color: var(--fg); }
+.ic:active { transform: none; }
 .ic:focus-visible, .tb:focus-visible, .send:focus-visible, #bModel:focus-visible, #bCfg:focus-visible, .e-act:focus-visible {
-  outline: 1px solid var(--focus);
+  outline: 1px solid var(--border-hover);
   outline-offset: -1px;
 }
 
@@ -366,17 +371,19 @@ svg {
 }
 @keyframes turn-rise { from { opacity: 0; transform: translate3d(0, 6px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
 .req { display: flex; justify-content: flex-end; margin: 2px 0 10px; }
-.req .b {
+.req .b, .req .req-b {
   max-width: 90%;
   background: var(--req-bg);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 7px 11px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 8px 12px;
   white-space: pre-wrap;
   word-break: break-word;
   font-size: 13px;
-  line-height: 1.5;
+  line-height: 1.55;
+  transition: border-color 80ms ease-out;
 }
+.req .b:hover, .req .req-b:hover { border-color: var(--border-hover); }
 .req .more { color: var(--link); cursor: pointer; font-size: 12px; margin-top: 3px; }
 .res { word-break: break-word; }
 .res .who {
@@ -582,22 +589,22 @@ svg {
 .btn.sec { background: transparent; color: var(--fg); border-color: var(--input-border); }
 .btn.sec:hover { background: var(--hover); }
 
-/* ---- 底部输入区（VS Code Chat Input 风格） ---- */
+/* ---- 底部输入区（AllDe 去线化圆角输入卡） ---- */
 #composer {
   flex: none;
-  padding: 6px 10px 10px;
+  padding: 6px 12px 12px;
   background: var(--bg);
 }
 .box {
   background: var(--input-bg);
   border: 1px solid var(--input-border);
-  border-radius: 6px;
-  padding: 7px 7px 5px 10px;
-  transition: border-color .12s ease, box-shadow .12s ease;
+  border-radius: 10px;
+  padding: 9px 9px 7px 12px;
+  transition: border-color 80ms ease-out, background-color 80ms ease-out;
 }
-.box:focus-within {
-  border-color: var(--focus);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--focus) 24%, transparent);
+.box:hover, .box:focus-within {
+  border-color: var(--border-hover);
+  box-shadow: none;
 }
 #atts { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
 #atts:empty { display: none; }

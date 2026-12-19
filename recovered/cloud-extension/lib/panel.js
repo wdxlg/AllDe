@@ -262,20 +262,20 @@ function buildPanelHtml(nonce) {
   <div id="pane-continuity" class="pane">
     <div class="section">
       <div class="section-head"><span class="section-title">${ICONS.server}常驻工作台</span><button class="ghost" data-cloud-action="residentHelp">部署说明</button></div>
-      <div class="setting-line"><div><strong>安装与更新</strong><p>使用已保存的 Linux SSH 节点。首次部署后在服务器确认项目信任和模型，再启用常驻。更新不会停止工作中的实例。</p></div><div style="display:flex;flex-wrap:wrap;gap:6px"><button data-cloud-action="residentDeploy">SSH 部署 / 更新</button><button class="ghost" data-cloud-action="residentEnable">启用常驻</button><button class="ghost" data-cloud-action="residentStatus">检查状态</button></div></div>
-      <div class="setting-line"><div><strong>离线部署包</strong><p>可导出 Windows 完整桌面或 Linux 组装包。不包含本机账号、项目和聊天记录。</p></div><button class="ghost" data-cloud-action="residentKit">导出部署包</button></div>
-      <div class="setting-line"><div><strong>连接服务器上的 AllDe</strong><p>电脑和手机打开同一个项目，使用服务器的原生对话、工具和子智能体。关闭浏览器不退出服务器工作台。</p></div><button data-cloud-action="residentOpen">打开工作台</button></div>
+      <div class="setting-line"><div><strong>安装与更新</strong><p>使用已保存的 Linux SSH 节点。首次部署后在服务器确认项目信任和模型，再启用常驻。更新不会停止工作中的实例。</p></div><div class="row"><button data-cloud-action="residentDeploy">SSH 部署 / 更新</button><button class="outline" data-cloud-action="residentEnable">启用常驻</button><button class="outline" data-cloud-action="residentStatus">检查状态</button></div></div>
+      <div class="setting-line"><div><strong>离线部署包</strong><p>可导出 Windows 完整桌面或 Linux 组装包。不包含本机账号、项目和聊天记录。</p></div><button class="outline" data-cloud-action="residentKit">导出部署包</button></div>
+      <div class="setting-line"><div><strong>连接服务器上的 AllDe</strong><p>电脑和手机打开同一个项目，使用服务器的原生对话、工具和子智能体。关闭浏览器不退出服务器工作台。</p></div><button class="secondary" data-cloud-action="residentOpen">打开工作台</button></div>
       <p class="continuity-hint">请从这个入口发起任务。不会接续本机进行中的回合，也不会把 SSH 文件服务当成完整工作台。</p>
     </div>
     <div class="section">
       <div class="section-head"><span class="section-title">${ICONS.cloud}仅文字托管</span><button class="ghost" data-cloud-action="jobs">${ICONS.log}记录与停止</button></div>
-      <div class="setting-line"><div><strong>离线托管</strong><p>在云端工作区启用。指定模型接收纯文字对话后可关闭电脑。工具与附件仍需在线。</p></div><button data-cloud-action="chat">管理托管</button></div>
+      <div class="setting-line"><div><strong>离线托管</strong><p>在云端工作区启用。指定模型接收纯文字对话后可关闭电脑。工具与附件仍需在线。</p></div><button class="secondary" data-cloud-action="chat">管理托管</button></div>
       <p class="continuity-hint">重连后，在原对话发送「取回云端答复」即可查看最近一次结果，不重复调用模型。要终止生成，请使用「记录与停止」。</p>
     </div>
     <div class="section">
       <div class="section-head"><span class="section-title">${ICONS.sync}迁移与恢复</span></div>
       <div class="setting-line"><div><strong>聊天库与偏好设置</strong><p>在本地窗口加密备份聊天、设置和快捷键。可选模型、MCP 和任务配置。换机后用同一口令恢复。</p></div>
-      <div class="row"><button data-cloud-action="backup">加密备份</button><button class="outline" data-cloud-action="restore">恢复</button></div></div>
+      <div class="row"><button class="secondary" data-cloud-action="backup">加密备份</button><button class="outline" data-cloud-action="restore">恢复</button></div></div>
     </div>
     <div class="section">
       <div class="section-head"><span class="section-title">${ICONS.server}服务版本</span></div>
@@ -381,7 +381,7 @@ function buildPanelHtml(nonce) {
           </div>
         </details>
 
-        <div class="row" style="margin-top:10px;">
+        <div class="row form-actions">
           <button id="btnDeploy">${ICONS.bolt}<span>一键部署并连接</span></button>
           <button id="btnSaveSsh" class="secondary">保存</button>
           <button id="btnTestSsh" class="outline">测试连接</button>
@@ -427,8 +427,8 @@ function buildPanelHtml(nonce) {
     <div class="section">
       <div class="section-head">
         <span class="section-title"><span>运行状态</span></span>
-        <span id="healthMeta" class="muted" style="font-size:11px;">未连接</span>
       </div>
+      <div id="healthMeta" class="status-banner">未连接</div>
       <div class="telemetry">
         <div class="tel-cell"><div class="tel-k">平台 / 通道</div><div class="tel-v" id="mPlatform">-</div></div>
         <div class="tel-cell"><div class="tel-k">内存占用</div><div class="tel-v" id="mMem">-</div></div>
@@ -903,12 +903,14 @@ function buildPanelHtml(nonce) {
     if (h && h.ok) {
       const via = state.sshTunnelActive ? 'SSH 隧道' : '直连';
       $('healthMeta').textContent = '在线 · ' + via + ' · 运行 ' + (h.uptimeSec || 0) + 's';
+      $('healthMeta').className = 'status-banner is-ok';
       $('mPlatform').textContent = (h.platform || '?') + '/' + (h.arch || '?') + ' (' + via + ')';
       $('mMem').textContent = h.memory ? (h.memory.usedPercent + '% · ' + (h.memory.usedBytes / 1073741824).toFixed(1) + '/' + (h.memory.totalBytes / 1073741824).toFixed(1) + 'G') : '-';
       $('mVscode').textContent = h.vscodeServer && h.vscodeServer.ready ? ('就绪 v' + (h.vscodeServer.version || '')) : (h.vscodeServer && h.vscodeServer.running ? '准备中' : '未启用');
       $('mTunnels').textContent = String(h.activeTunnels ?? 0);
     } else {
       $('healthMeta').textContent = state.healthError ? ('未连接：' + state.healthError) : '未连接';
+      $('healthMeta').className = 'status-banner' + (state.healthError ? ' is-err' : '');
       $('mPlatform').textContent = '-';
       $('mMem').textContent = '-';
       $('mVscode').textContent = '-';
