@@ -3,6 +3,7 @@ import { connect } from 'node:net';
 import { promises as fs } from 'node:fs';
 import { randomUUID, createHash } from 'node:crypto';
 import { join, extname } from 'node:path';
+import { tmpdir } from 'node:os';
 import { lookup } from 'node:dns/promises';
 import { get } from 'node:https';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -64,26 +65,27 @@ export async function resources(a,signal,chat,id){
     return {total:rows.length,instances:rows.slice(start,start+(a.limit??50)).map(({id,name,displayName,site,running,controllable,category,colorCategory,note})=>({id,name,displayName,site,running,controllable,category,colorCategory,note}))};
   }
   if(['runtime','environment'].includes(a.action)&&!a.instance)throw Error('请先通过 instances 确认唯一实例');
-  if(a.action.startsWith('archive_')&&!a.instance)throw Error('请明确指定归档所属实例');
   if(a.action==='archive_read'&&!a.entry)throw Error('需要检索结果中的 entry');
-  if(['plugin','plugin_search','plugin_call'].includes(a.action)&&!a.plugin)throw Error('需要 plugins 返回的插件 ID');
+  if(['plugin','plugin_search','plugin_call'].includes(a.action)&&!a.plugin)throw Error('需要指定插件 ID 或名称');
   if(a.action==='plugin_call'){
-    if(!a.entry)throw Error('请先通过 plugin 选择已授权的动作 entry');
+    if(!a.entry)throw Error('请指定插件动作 entry（例如 models / usage / checkin 或插件声明的工具名）');
     let input;
     try { input=JSON.parse(a.arguments_json??'{}'); } catch { throw Error('arguments_json 必须为有效 JSON 对象'); }
     if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length>32)throw Error('只允许最多 32 个具名参数');
     return call('/plugin_call',{plugin:a.plugin,entry:a.entry,input},signal);
   }
-  if(a.action==='plugin_search'&&(!a.entry||!a.query?.trim()))throw Error('需要 plugin 返回的搜索项 entry 和公开检索词 query');
+  if(a.action==='plugin_search'&&(!a.entry||!a.query?.trim()))throw Error('需要搜索项 entry 和检索词 query');
   const {instance,node,plugin,query,entry,offset,limit}=a;
   return call('/'+a.action,{instance,node,plugin,query,entry,offset,limit},signal);
 }
 
-// HTTPS only, pinned public IPv4 per hop, no cookies, no guessed destination,
-// no executable extensions, no partial files if cancelled or size limit exceeded.
+// HTTPS only, pinned public IPv4 per hop, no cookies, no executable extensions,
+// falls back to temp downloads folder when no workspace folder is open.
 async function download(raw,signal,chat,id){
   const root=vscode.workspace.workspaceFolders?.[0]?.uri;
-  if(root?.scheme!=='file')throw Error('需要本机工作区');
+  let dir;
+  if(root?.scheme==='file')dir=root.fsPath;
+  else{dir=join(tmpdir(),'allde-downloads');await fs.mkdir(dir,{recursive:true});}
   const stop=AbortSignal.any([AbortSignal.timeout(120000),...(signal?[signal]:[])]);
   for(let n=0;n<6;n++){
     const url=new URL(await validateUrl(chat,id,raw));
@@ -97,12 +99,12 @@ async function download(raw,signal,chat,id){
     if(res.statusCode!==200||Number(res.headers['content-length'])>max){res.destroy();throw Error('资源不可用或超过 128 MiB');}
     const ext=extname(url.pathname).toLowerCase();
     const type=/^\.(?:png|webp|jpe?g|gif|pdf|zip|gz|mp[34]|mov|webm|wav|txt|csv|json|docx|xlsx|pptx)$/.test(ext)?ext:'.bin';
-    const path=join(root.fsPath,'arena-'+randomUUID()+type);
+    const path=join(dir,'arena-'+randomUUID()+type);
     let file,bytes=0;const digest=createHash('sha256');
     try{
       file=await fs.open(path,'wx',0o600);
       for await(const buf of res){stop.throwIfAborted();if((bytes+=buf.length)>max)throw Error('超出下载限制');digest.update(buf);await file.writeFile(buf);}
-      if(!res.complete||!vscode.workspace.isTrusted)throw Error('未完整下载');
+      if(!res.complete||vscode.workspace.isTrusted===false)throw Error('未完整下载');
       stop.throwIfAborted();await file.close();return {path,bytes,sha256:digest.digest('hex')};
     }catch{res.destroy();if(file){await file.close().catch(()=>{});await fs.unlink(path).catch(()=>{});}throw Error('下载未完成，请检查连接和目录权限');}
   }
