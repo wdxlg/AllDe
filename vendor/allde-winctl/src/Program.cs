@@ -84,7 +84,7 @@ namespace AllDe.WinCtl
 
     internal static class Program
     {
-        public const string Version = "1.0.0";
+        public const string Version = "2.0.0";
         static readonly object OutLock = new object();
         static TextWriter Out;
         static int inflight;

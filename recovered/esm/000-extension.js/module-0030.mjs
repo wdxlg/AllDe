@@ -511,7 +511,7 @@ var SEE_NOW_TOOL = {
     "Look at the live screen, take a screenshot, or watch a video file on this AllDe host. Use this tool for every request to view the screen, capture a screenshot, or watch/skim a video; for one screenshot use action \"peek\".",
     "Based on dsh-see-now: frames are scored by how much the picture changed and only changed frames are packed into one numbered sheet, so a static screen costs almost no tokens.",
     "Actions: peek (one frame now), watch (capture `seconds` of screen, or scan a video `path` from `seek`; returns packed sheets; listen:true also transcribes that video segment's audio via the configured ASR service), start/stop (background capture; watch/peek then read from it), status (dependency check: ffmpeg, Python, ASR), region (\"x,y,w,h\" in physical screen pixels or \"off\"), help.",
-    "Desktop input (windows, clicking, typing) uses the native desktop_* tools (desktop_windows, desktop_inspect, desktop_uia, desktop_click ...); to look at the screen use see_now, not them. To read an existing image file use read_image.", // hark-winctl
+    "For single Windows screenshots or Set-of-Mark UIA/OCR grounding without ffmpeg, prefer desktop_see; for desktop actions use desktop_act / desktop_uia / desktop_send_text / desktop_app; for live screen guidance overlays use desktop_guide. Use see_now for continuous multi-frame screen watching, camera, or video files. To read an existing image file use read_image.", // hark-winctl v2
     "Needs ffmpeg.exe on PATH or ALLDE_SEE_NOW_FFMPEG; when missing, status/help explain the setup and capture actions return FFMPEG_MISSING. Video paths must be inside the allowed roots."
   ].join(" "),
   inputSchema: {

@@ -1,18 +1,19 @@
-// hark-winctl: AllDe 原生桌面控制工具（取代外部 MCP「Windows-MCP」）。
+// hark-winctl v2 (Skydive Engine): AllDe 新一代原生 Windows 桌面感知、引导与低延迟操控工具集。
 // 底层是随扩展发布的 runtime/winctl/allde-winctl.exe（源码 vendor/allde-winctl，C#/.NET Framework 4.x，JSON 行协议走 stdin/stdout）。
-// 工具与 see_now 一样登记在文件工具表（module-0030）里，因此编辑器原生对话与 Bridge 共用同一套定义、门禁与权限类别。
-// 不再提供的旧工具：PowerShell/FileSystem/Process/Registry/Scrape/Screenshot/Snapshot
-// （分别用 run_command、read_files/apply_patch、browser_open、see_now 代替；Notification 改为内置 send_notification）；ControlStatus 与 DisplayInventory 合并为 desktop_status。
+// 与 see_now 一样登记在文件工具表（module-0030）里，编辑器原生对话与 Bridge 共用同一套定义、门禁与权限类别。
+// v2 精简为 8 个高能力工具（由旧 14 个碎片工具升级合并而来）：
+//   查看/引导（screen 权限，只读不抢鼠标）：desktop_see / desktop_inspect / desktop_guide / desktop_wait
+//   操控（desktop 权限）：desktop_act / desktop_uia / desktop_send_text / desktop_app
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const WINDOW_PARAM = { type: 'string', description: '目标窗口："hwnd:<id>"（来自 desktop_windows）、标题或进程名的一部分；不填 = 当前前台窗口。' };
-const TARGET_PARAM = { type: 'string', description: '控件：上一次 desktop_inspect 的标签（如 12 或 "#12"），或控件名字。' };
+const WINDOW_PARAM = { type: 'string', description: '目标窗口："hwnd:<id>"（来自 desktop_inspect view="windows" 或 desktop_see）、标题或进程名的一部分；不填 = 当前前台窗口。' };
+const TARGET_PARAM = { type: 'string', description: '控件：上一次 desktop_see / desktop_inspect 的标签（如 12 或 "#12"），或控件名字。' };
 const ALLOW_SELF_PARAM = { type: 'boolean', description: '允许操作 AllDe 自己的窗口（默认拒绝；仅在用户明确要求时设为 true）。' };
 const POINT_X = { type: 'integer', description: '屏幕 X（物理像素）。' };
 const POINT_Y = { type: 'integer', description: '屏幕 Y（物理像素）。' };
-const GATE_NOTE = '用户正在用键鼠时，每一步先等用户静止 3 秒（60 秒仍未静止返回 USER_ACTIVE）；用户按 Ctrl+Shift+Alt+Backspace 关闭 AI 桌面控制时返回 CONTROL_OFF，不要重试。';
+const GATE_NOTE = '用户正在用键鼠时先等用户静止 1.5 秒（60 秒仍未静止返回 USER_ACTIVE）；操作中用户连按两次 Esc、按 Ctrl+Shift+Alt+Backspace 或物理键鼠抢占将立即中断并返回 USER_INTERRUPTED / CONTROL_OFF，不要自动重试。';
 
 function tool(name, title, description, properties, required, annotations) {
   return {
@@ -24,19 +25,119 @@ function tool(name, title, description, properties, required, annotations) {
   };
 }
 
+const ACT_STEP_SCHEMA = {
+  type: 'object',
+  description: '单个动作步骤，按 op 决定所需字段。',
+  properties: {
+    op: {
+      type: 'string',
+      enum: ['click', 'click_text', 'double_click', 'right_click', 'move', 'drag', 'scroll', 'type', 'send_text', 'shortcut', 'uia', 'app', 'wait', 'sleep', 'guide'],
+      description: '动作类型：click（坐标/控件#n/OCR文字）/ double_click / right_click / click_text（按OCR文字点击）/ move / drag / scroll / type / send_text（私有剪贴板安全发送）/ shortcut / uia（后台控件操作）/ app / wait / sleep / guide。'
+    },
+    window: WINDOW_PARAM,
+    target: TARGET_PARAM,
+    automation_id: { type: 'string', description: 'UIA 控件的 AutomationId。' },
+    x: POINT_X,
+    y: POINT_Y,
+    from: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'integer' }, description: 'drag 起点 [x, y]；省略则从当前光标位置开始。' },
+    points: { type: 'array', minItems: 1, maxItems: 50, items: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'integer' } }, description: 'click 依次点多个 [x, y]（可配合 modifiers=["ctrl"] 多选）。' },
+    button: { type: 'string', enum: ['left', 'right', 'middle'] },
+    clicks: { type: 'integer', minimum: 1, maximum: 3 },
+    modifiers: { type: 'array', items: { type: 'string', enum: ['ctrl', 'shift', 'alt', 'win'] } },
+    text: { type: 'string', description: 'click/click_text 要点的文字；type/send_text 要输入的文字；wait text_exists 要等的文字。' },
+    occurrence: { type: 'integer', minimum: 1, description: 'click_text 多处匹配时指定第几处（从上到下 1 开始）。' },
+    lang: { type: 'string', description: 'OCR 语言，默认 zh-Hans-CN。' },
+    clear: { type: 'boolean', description: 'type / send_text 前先全选清空。' },
+    press_enter: { type: 'boolean', description: 'type 完成后按回车。' },
+    caret_position: { type: 'string', enum: ['start', 'idle', 'end'] },
+    edits: { type: 'array', minItems: 1, maxItems: 50, items: { type: 'array', minItems: 3, maxItems: 3 }, description: 'type 批量改多处：[[x, y, text], …]。' },
+    submit: { type: 'boolean', description: 'send_text 回读核对一致后是否提交。' },
+    submit_key: { type: 'string', enum: ['enter', 'ctrl+enter', 'shift+enter', 'alt+s'] },
+    submit_unverified: { type: 'boolean' },
+    restore_focus: { type: 'boolean' },
+    keys: { type: 'string', description: 'shortcut 按键组合，如 "ctrl+l"、"alt+tab"、"enter"、"f5"。' },
+    repeat: { type: 'integer', minimum: 1, maximum: 50 },
+    direction: { type: 'string', enum: ['up', 'down', 'left', 'right'] },
+    amount: { type: 'integer', minimum: 1, maximum: 30 },
+    duration_ms: { type: 'integer', minimum: 50, maximum: 15000 },
+    action: { type: 'string', description: 'uia 动作（invoke/set_value/toggle/select/expand/collapse/scroll/scroll_into_view/focus）或 guide 动作（show/clear）。' },
+    value: { type: 'string', description: 'uia set_value 的值。' },
+    mode: { type: 'string', description: 'app 模式（launch/launch_executable/switch/resize/minimize/maximize/restore/close/clipboard_get/clipboard_set）。' },
+    name: { type: 'string' },
+    executable: { type: 'string' },
+    args: { type: 'array', items: { type: 'string' } },
+    cwd: { type: 'string' },
+    width: { type: 'integer', minimum: 10 },
+    height: { type: 'integer', minimum: 10 },
+    condition: { type: 'string', enum: ['window_exists', 'window_gone', 'foreground', 'text_exists', 'element_exists', 'element_enabled', 'focused', 'user_idle', 'screen_change', 'screen_stable'] },
+    ocr: { type: 'boolean' },
+    seconds: { type: 'number', minimum: 0, maximum: 60 },
+    ms: { type: 'integer', minimum: 0, maximum: 30000 },
+    timeout: { type: 'number', minimum: 0.1, maximum: 120 },
+    threshold: { type: 'number', minimum: 0.2, maximum: 100 },
+    stable_ms: { type: 'integer', minimum: 150, maximum: 15000 },
+    type: { type: 'string', enum: ['box', 'arrow', 'spotlight', 'banner'] },
+    label: { type: 'string' },
+    title: { type: 'string' },
+    step: { type: 'integer', minimum: 0, maximum: 99 },
+    color: { type: 'string', enum: ['blue', 'green', 'amber', 'red'] },
+    allow_self: ALLOW_SELF_PARAM
+  },
+  required: ['op'],
+  additionalProperties: false
+};
+
+const GUIDE_ITEM_SCHEMA = {
+  type: 'object',
+  properties: {
+    type: { type: 'string', enum: ['box', 'arrow', 'spotlight', 'banner'], description: '标注类型：box（高亮框）、arrow（指向箭头）、spotlight（聚光圆环）、banner（顶部/底部步骤提示卡）。默认 box。' },
+    window: WINDOW_PARAM,
+    target: TARGET_PARAM,
+    automation_id: { type: 'string' },
+    x: POINT_X,
+    y: POINT_Y,
+    width: { type: 'integer', minimum: 10, maximum: 10000 },
+    height: { type: 'integer', minimum: 10, maximum: 10000 },
+    from: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'integer' }, description: 'arrow 起点 [x, y]。' },
+    to: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'integer' }, description: 'arrow 终点 [x, y]（给 target 时自动指向控件中心）。' },
+    radius: { type: 'integer', minimum: 10, maximum: 200, description: 'spotlight 半径，默认 28。' },
+    title: { type: 'string', description: 'banner 标题，如 "第 1 步"。' },
+    label: { type: 'string', description: '气泡或卡片提示文字，如 "点击这里导出"。' },
+    step: { type: 'integer', minimum: 0, maximum: 99, description: '步骤序号圆标（1, 2, 3…）。' },
+    color: { type: 'string', enum: ['blue', 'green', 'amber', 'red'], description: '强调色，默认 blue。' },
+    position: { type: 'string', enum: ['top', 'bottom'], description: 'banner 位置，默认 top。' }
+  },
+  additionalProperties: false
+};
+
 export const DESKTOP_TOOL_DEFINITIONS = Object.freeze([
-  tool('desktop_status', '桌面状态',
-    'Windows 桌面控制状态：AI 桌面控制是否开启、用户是否正在操作键鼠、前台窗口、光标位置、各显示器范围与缩放（物理像素坐标）、可用 OCR 语言。看屏幕内容请用 see_now。',
-    {}, [], { readOnlyHint: true, idempotentHint: true }),
-  tool('desktop_windows', '列出窗口',
-    '列出顶层窗口（前面的在上层），只读 Win32，毫秒级：hwnd、进程、标题、位置、状态，以及是否前台、无响应、被模态框挡住、管理员窗口（UIPI_BLOCKED，无法操作）、是否 AllDe 自身。hwnd 用作其他桌面工具的 window="hwnd:<id>"。',
-    { query: { type: 'string', description: '按标题或进程名过滤（子串）。' }, include_minimized: { type: 'boolean', description: '包含最小化窗口，默认 true。' } },
-    [], { readOnlyHint: true, idempotentHint: true }),
-  tool('desktop_inspect', '读取窗口',
-    '不截图读取一个窗口（省图像 token）。view="controls"（默认）列出可操作控件及标签 #n、类型、名字、automation id、中心坐标和支持的操作，标签供 desktop_uia / desktop_click / desktop_type 的 target 使用；"text" 返回窗口可读文字（聊天/日志窗口最新内容在末尾）；"tree" 返回缩进的控件树；"ocr" 用 Windows 自带离线 OCR 读自绘界面（微信、启动器、游戏），即使被遮挡也读窗口自身像素，给出屏幕坐标供 desktop_click_text 使用。',
+  // ---------------- 查看与引导（screen 权限，只读不抢鼠标） ----------------
+  tool('desktop_see', '实时看屏与控件标注',
+    '零依赖毫秒级截取屏幕、区域或单个窗口（支持 PrintWindow 穿透遮挡），直接返回画面给多模态视觉分析，并可叠加 Set-of-Mark 视觉编号：annotate="controls" 自动把 UIA 控件画框标 #1/#2… 并缓存快照（下一步 desktop_act / desktop_uia 直接用 target="#n" 点击）；"ocr" 标出离线 OCR 文字 O1/O2…（适合微信/游戏/自绘软件）；"grid" 叠加物理像素坐标网格；"none" 干净原图。自动计算较上次的画面变化率（diff_from_last）。看连续动态视频/录屏请用 see_now。',
     {
       window: WINDOW_PARAM,
-      view: { type: 'string', enum: ['controls', 'text', 'tree', 'ocr'], description: '默认 controls。' },
+      monitor: { type: 'string', description: '显示器："primary"（默认）、"all" 或索引 "0"/"1"。指定 window 或 region 时忽略。' },
+      region: { type: 'array', minItems: 4, maxItems: 4, items: { type: 'integer' }, description: '物理像素区域 [x, y, width, height]。' },
+      annotate: { type: 'string', enum: ['none', 'controls', 'ocr', 'grid'], description: 'Set-of-Mark 标注模式；传了 window 时默认 controls，否则默认 none。' },
+      query: { type: 'string', description: 'annotate="controls"/"ocr" 时按关键词过滤只标注匹配项，大幅减少遮挡。' },
+      max_labels: { type: 'integer', minimum: 1, maximum: 300, description: '最多标注多少个标签，默认 80。' },
+      max_width: { type: 'integer', minimum: 320, maximum: 2560, description: '输出图像最大宽度，默认 1280。' },
+      quality: { type: 'integer', minimum: 30, maximum: 95, description: 'JPEG 质量，默认 76。' },
+      cursor: { type: 'boolean', description: '是否绘制当前鼠标光标，默认 true。' },
+      diff_from_last: { type: 'boolean', description: '是否计算与上次同区域截图的变化百分比，默认 true。' },
+      include_windows: { type: 'boolean', description: '文字结果中顺带列出前 10 个可见顶层窗口。' },
+      include_status: { type: 'boolean', description: '文字结果中顺带附带 AI 控制开关、光标与用户静止状态。' },
+      lang: { type: 'string', description: 'OCR 语言，默认 zh-Hans-CN。' },
+      timeout: { type: 'integer', minimum: 2, maximum: 30, description: 'UIA 遍历超时秒数，默认 10。' }
+    }, [], { readOnlyHint: true, idempotentHint: true }),
+
+  tool('desktop_inspect', '读取窗口与状态',
+    '不耗图像 token 快速读取桌面结构信息。view="windows" 列出顶层窗口（hwnd/进程/标题/位置/前台/UIPI）；"status" 查 AI 控制开关、显示器 DPI、光标与可用 OCR 语言；"controls"（默认）列出窗口可操作 UIA 控件及 #n 标签（支持 query 过滤）；"text" 读可读文字；"tree" 读控件树；"ocr" 离线 OCR 读自绘界面文字与屏幕坐标。需要直接看画面或视觉定位时用 desktop_see。',
+    {
+      view: { type: 'string', enum: ['controls', 'text', 'tree', 'ocr', 'windows', 'status'], description: '默认 controls。' },
+      window: WINDOW_PARAM,
+      query: { type: 'string', description: '过滤关键词：windows 按标题/进程名过滤；controls/ocr 只返回匹配项。' },
+      include_minimized: { type: 'boolean', description: 'view="windows" 是否包含最小化窗口，默认 true。' },
       max_controls: { type: 'integer', minimum: 1, maximum: 1000, description: 'controls 最多列出几个，默认 150。' },
       include_disabled: { type: 'boolean', description: 'controls 是否包含禁用控件，默认 true。' },
       max_chars: { type: 'integer', minimum: 200, maximum: 20000, description: 'text / ocr 最多返回字数，默认 3500。' },
@@ -45,8 +146,62 @@ export const DESKTOP_TOOL_DEFINITIONS = Object.freeze([
       lang: { type: 'string', description: 'ocr 语言，默认 zh-Hans-CN。' },
       timeout: { type: 'number', minimum: 1, maximum: 60, description: '秒，默认 15。' }
     }, [], { readOnlyHint: true, idempotentHint: true }),
-  tool('desktop_uia', '控件操作',
-    '通过 UI Automation 在后台操作控件，不动鼠标、不按键：invoke（按按钮/菜单/链接）、set_value（需要 value）、toggle、select、expand、collapse、scroll（direction，可选 amount="page"）、scroll_into_view、focus。target 用 desktop_inspect 的标签或控件名，automation_id 可进一步限定。宁可拒绝也不猜：AMBIGUOUS_TARGET、STALE_SNAPSHOT、CONTROL_DISABLED、MODAL_BLOCKED、UIPI_BLOCKED、SELF_TARGET_BLOCKED。invoke 返回 ACTION_TIMEOUT 多半是弹出了模态框：先 desktop_windows，不要重复操作。AI 桌面控制关闭时返回 CONTROL_OFF。',
+
+  tool('desktop_guide', '屏幕视觉引导标注',
+    'Skydive 风格桌面透明覆盖层标注（只教不点 / Dry-run 引导）：直接在用户屏幕上绘制鼠标穿透、不抢焦点、不进截图的亮色高亮框（box）、箭头（arrow）、聚光圆环（spotlight）和步骤提示横幅（banner）。支持直接传 window + target（UIA #n 或控件名）自动贴合控件位置。用户连按两次 Esc 可随时关闭，或到期自动淡出。',
+    {
+      action: { type: 'string', enum: ['show', 'clear'], description: 'show 显示标注（会替换旧标注），clear 立即清除。默认 show。' },
+      window: WINDOW_PARAM,
+      duration_ms: { type: 'integer', minimum: 0, maximum: 60000, description: '自动消失毫秒数，默认 10000；0 表示持续显示直到 clear 或用户连按 Esc。' },
+      items: { type: 'array', minItems: 1, maxItems: 20, items: GUIDE_ITEM_SCHEMA, description: '要同时显示的标注列表。' },
+      type: { type: 'string', enum: ['box', 'arrow', 'spotlight', 'banner'], description: '单条快捷模式：不传 items 时直接描述一个标注。' },
+      target: TARGET_PARAM,
+      automation_id: { type: 'string' },
+      x: POINT_X, y: POINT_Y,
+      width: { type: 'integer', minimum: 10, maximum: 10000 },
+      height: { type: 'integer', minimum: 10, maximum: 10000 },
+      from: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'integer' } },
+      to: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'integer' } },
+      radius: { type: 'integer', minimum: 10, maximum: 200 },
+      title: { type: 'string' },
+      label: { type: 'string' },
+      step: { type: 'integer', minimum: 0, maximum: 99 },
+      color: { type: 'string', enum: ['blue', 'green', 'amber', 'red'] },
+      position: { type: 'string', enum: ['top', 'bottom'] }
+    }, [], { readOnlyHint: true }),
+
+  tool('desktop_wait', '智能等待界面与画面变化',
+    '在工具内毫秒级轮询等待，避免反复调用：只给 seconds 直接等待；给 condition 时等满足或超时。支持界面状态（window_exists / window_gone / foreground / text_exists / element_exists / element_enabled / focused / user_idle）以及 Skydive 视觉变化检测（screen_change 画面变化即刻返回；screen_stable 画面停止加载稳定后返回）。',
+    {
+      seconds: { type: 'number', minimum: 0, maximum: 60 },
+      condition: { type: 'string', enum: ['window_exists', 'window_gone', 'foreground', 'text_exists', 'element_exists', 'element_enabled', 'focused', 'user_idle', 'screen_change', 'screen_stable'] },
+      window: WINDOW_PARAM, text: { type: 'string' }, target: TARGET_PARAM, automation_id: { type: 'string' },
+      monitor: { type: 'string', description: 'screen_change / screen_stable 监控显示器。' },
+      region: { type: 'array', minItems: 4, maxItems: 4, items: { type: 'integer' }, description: 'screen_change / screen_stable 监控物理像素区域 [x, y, w, h]。' },
+      threshold: { type: 'number', minimum: 0.2, maximum: 100, description: '画面变化阈值百分比，默认 1.5。' },
+      stable_ms: { type: 'integer', minimum: 150, maximum: 15000, description: 'screen_stable 持续静止毫秒数，默认 600。' },
+      ocr: { type: 'boolean' }, lang: { type: 'string' },
+      timeout: { type: 'number', minimum: 0.1, maximum: 120 }, interval: { type: 'number', minimum: 0.1, maximum: 5 }
+    }, [], { readOnlyHint: true, idempotentHint: true }),
+
+  // ---------------- 桌面操控（desktop 权限） ----------------
+  tool('desktop_act', '低延迟复合桌面操作',
+    'Skydive 核心操控引擎：一次工具调用按顺序高速执行 1～30 个桌面动作（click / double_click / right_click / click_text / move / drag / scroll / type / send_text / shortcut / uia / app / wait / sleep / guide），中间无需多次大模型往返；底部状态条实时播报当前步骤。强烈推荐把连续动作合并进 steps，并设 after_see="controls"|"ocr"|"clean" 在完成后自动附带最新截图反馈，一轮闭环！' + GATE_NOTE,
+    {
+      steps: { type: 'array', minItems: 1, maxItems: 30, items: ACT_STEP_SCHEMA, description: '按顺序执行的动作列表。例：[{op:"app",mode:"switch"},{op:"shortcut",keys:"ctrl+l"},{op:"type",text:"https://...",press_enter:true},{op:"wait",condition:"screen_change"}]。' },
+      window: WINDOW_PARAM,
+      after_see: { type: 'string', enum: ['none', 'controls', 'ocr', 'grid', 'clean'], description: '执行完毕并稳定后是否自动附带一张截图反馈（controls/ocr 会同步叠加 Set-of-Mark 编号），默认 none。' },
+      settle_ms: { type: 'integer', minimum: 0, maximum: 5000, description: 'after_see 截图前等待界面稳定的毫秒数，默认 250。' },
+      step_delay_ms: { type: 'integer', minimum: 0, maximum: 5000, description: '相邻步骤间默认间隔毫秒数，默认 40。' },
+      interrupt_on_user: { type: 'boolean', description: '步骤间检测到用户物理键鼠操作或大幅移鼠（>28px）时立刻中断并交还控制权，默认 true。' },
+      max_width: { type: 'integer', minimum: 320, maximum: 2560, description: 'after_see 图像最大宽度，默认 1280。' },
+      quality: { type: 'integer', minimum: 30, maximum: 95, description: 'after_see JPEG 质量，默认 76。' },
+      lang: { type: 'string', description: 'OCR 语言，默认 zh-Hans-CN。' },
+      allow_self: ALLOW_SELF_PARAM
+    }, ['steps'], { destructiveHint: true }),
+
+  tool('desktop_uia', '后台控件操作（不动鼠标）',
+    '通过 Windows UI Automation 在后台直接操作控件，不动用户鼠标、不抢焦点：invoke（点击按钮/菜单/链接）、set_value（需要 value）、toggle、select、expand、collapse、scroll（direction，可选 amount="page"）、scroll_into_view、focus。target 用 desktop_see / desktop_inspect 的 #n 标签或控件名。宁可拒绝也不猜（AMBIGUOUS_TARGET / STALE_SNAPSHOT / CONTROL_DISABLED / MODAL_BLOCKED / UIPI_BLOCKED）。',
     {
       action: { type: 'string', enum: ['invoke', 'set_value', 'toggle', 'select', 'expand', 'collapse', 'scroll', 'scroll_into_view', 'focus'] },
       window: WINDOW_PARAM, target: TARGET_PARAM,
@@ -57,16 +212,9 @@ export const DESKTOP_TOOL_DEFINITIONS = Object.freeze([
       timeout: { type: 'number', minimum: 1, maximum: 30, description: '秒，默认 6。' },
       allow_self: ALLOW_SELF_PARAM
     }, ['action'], { destructiveHint: true }),
-  tool('desktop_click_text', '按文字点击',
-    '用离线 OCR 在窗口里找到文字并点击：用于没有 UIA 控件的自绘应用（微信、QQ、启动器）。会把窗口切到前台，并确认该点没有被其他窗口挡住（OCR_OCCLUDED）。多处匹配返回 AMBIGUOUS_TARGET 并列出，用 occurrence（从上到下 1 开始）选一个。desktop_inspect 能看到控件时优先用 desktop_uia。' + GATE_NOTE,
-    {
-      text: { type: 'string', minLength: 1, description: '要点击的文字。' }, window: WINDOW_PARAM,
-      occurrence: { type: 'integer', minimum: 1, description: '第几处匹配（从上到下）。' },
-      button: { type: 'string', enum: ['left', 'right'] }, clicks: { type: 'integer', minimum: 1, maximum: 3 },
-      lang: { type: 'string', description: 'OCR 语言，默认 zh-Hans-CN。' }, allow_self: ALLOW_SELF_PARAM
-    }, ['text'], { destructiveHint: true }),
-  tool('desktop_send_text', '发文字到窗口',
-    '一次调用把文字安全地输入窗口的输入框（中文、emoji、代码都可以）：切到前台，聚焦输入框（target 指定，否则用当前焦点或最下面的输入框），经私有剪贴板粘贴（不进 Win+V 历史和云剪贴板，之后恢复用户剪贴板），回读核对，确认一致后才按 submit_key 提交（submit=true）。PASTE_UNVERIFIED 表示无法回读确认，未提交，请用 see_now 检查。clear=true 先清空原有内容。返回 SUBMITTED 后不要重复发送。' + GATE_NOTE,
+
+  tool('desktop_send_text', '安全发送文字到窗口',
+    '把整段文字（中文、emoji、代码）安全可靠地输入目标窗口输入框：切到前台 → 聚焦输入框 → 经私有剪贴板粘贴（不污染 Win+V 历史与云剪贴板，事后恢复用户剪贴板）→ UIA 回读核对一致后才按 submit_key 提交（submit=true）。返回 PASTE_UNVERIFIED 时未提交，请用 desktop_see 核对；返回 SUBMITTED 后不要重复发送。' + GATE_NOTE,
     {
       text: { type: 'string', minLength: 1 }, window: WINDOW_PARAM, target: TARGET_PARAM,
       clear: { type: 'boolean' }, submit: { type: 'boolean' },
@@ -75,81 +223,41 @@ export const DESKTOP_TOOL_DEFINITIONS = Object.freeze([
       restore_focus: { type: 'boolean', description: '完成后把焦点还给原来的前台窗口。' },
       allow_self: ALLOW_SELF_PARAM
     }, ['text'], { destructiveHint: true, openWorldHint: true }),
-  tool('desktop_click', '点击',
-    '用鼠标点击：x、y 屏幕坐标；或 window + target（desktop_inspect 的标签/名字，会先切到前台并确认没被遮挡）；或 points=[[x,y],…] 依次点多处（配合 modifiers=["ctrl"] 多选）。点击处会短暂显示一个小圆点。' + GATE_NOTE,
+
+  tool('desktop_app', '应用、窗口与剪贴板',
+    '启动应用、管理窗口或读写剪贴板：mode="launch" 按开始菜单应用名启动（name）；"launch_executable" 按路径启动（executable、args、cwd）；"switch" 切到前台；"resize" 移动/调大小（x、y、width、height）；"minimize"/"maximize"/"restore"/"close"（发 WM_CLOSE 安全关闭窗口）；"clipboard_get"/"clipboard_set" 读写系统剪贴板文字。' + GATE_NOTE,
     {
-      x: POINT_X, y: POINT_Y, window: WINDOW_PARAM, target: TARGET_PARAM,
-      automation_id: { type: 'string' },
-      points: { type: 'array', minItems: 1, maxItems: 50, items: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'integer' } }, description: '多个 [x, y]。' },
-      button: { type: 'string', enum: ['left', 'right', 'middle'] }, clicks: { type: 'integer', minimum: 1, maximum: 3, description: '2 = 双击。' },
-      modifiers: { type: 'array', items: { type: 'string', enum: ['ctrl', 'shift', 'alt', 'win'] }, description: '点击时按住的修饰键。' },
-      allow_self: ALLOW_SELF_PARAM
-    }, [], { destructiveHint: true }),
-  tool('desktop_type', '键入文字',
-    '逐字键入文字到当前焦点（支持中文、emoji；\\n 为回车、\\t 为 Tab）。可先点击 x、y 或 window + target 处再输入；clear=true 先全选删除；press_enter=true 最后按回车。往聊天/表单发送整段文字并需要核对时用 desktop_send_text。' + GATE_NOTE,
-    {
-      text: { type: 'string' }, x: POINT_X, y: POINT_Y, window: WINDOW_PARAM, target: TARGET_PARAM,
-      automation_id: { type: 'string' }, clear: { type: 'boolean' }, press_enter: { type: 'boolean' }, allow_self: ALLOW_SELF_PARAM,
-      caret_position: { type: 'string', enum: ['start', 'idle', 'end'], description: '输入前把光标移到行首/行尾（Home/End），默认 idle 不动。' },
-      edits: { type: 'array', minItems: 1, maxItems: 50, items: { type: 'array', minItems: 3, maxItems: 3 }, description: '一次改多处：[[x, y, text], …]，依次点击、清空并输入（给了 edits 就不需要 text；建议同时给 window，先切到该窗口，避免点到盖在上面的别的窗口）。' } /* hark-winctl-fix5 */ /* hark-winctl-typeparity */
-    }, [], { destructiveHint: true }),
-  tool('desktop_scroll', '滚动',
-    '鼠标滚轮滚动：在 x、y（或 window + target 的控件处，或当前光标处）向 up/down/left/right 滚 amount 格（默认 3）。控件支持时也可用 desktop_uia action="scroll" 在后台滚动。' + GATE_NOTE,
-    {
-      x: POINT_X, y: POINT_Y, window: WINDOW_PARAM, target: TARGET_PARAM,
-      direction: { type: 'string', enum: ['up', 'down', 'left', 'right'] }, amount: { type: 'integer', minimum: 1, maximum: 30 },
-      allow_self: ALLOW_SELF_PARAM
-    }, [], { destructiveHint: true }),
-  tool('desktop_move', '移动/拖动',
-    '移动鼠标到 x、y（或 window + target）；drag=true 时从 from（默认当前光标位置）按住 button 拖到目标。' + GATE_NOTE,
-    {
-      x: POINT_X, y: POINT_Y, window: WINDOW_PARAM, target: TARGET_PARAM,
-      drag: { type: 'boolean' }, from: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'integer' }, description: '[x, y]。' },
-      button: { type: 'string', enum: ['left', 'right', 'middle'] }, duration_ms: { type: 'integer', minimum: 50, maximum: 5000 },
-      allow_self: ALLOW_SELF_PARAM
-    }, [], { destructiveHint: true }),
-  tool('desktop_shortcut', '快捷键',
-    '按快捷键或单个键，用 + 连接：如 "ctrl+s"、"alt+tab"、"win+r"、"ctrl+shift+esc"、"enter"、"f5"。repeat 重复次数。给 window 时先切到该窗口再按（找不到窗口就报错，不会按到别的窗口）。' + GATE_NOTE /* hark-winctl-shortcutwin */,
-    { keys: { type: 'string', minLength: 1 }, window: WINDOW_PARAM, repeat: { type: 'integer', minimum: 1, maximum: 50 } },
-    ['keys'], { destructiveHint: true }),
-  tool('desktop_app', '应用与窗口',
-    '启动应用或管理窗口：mode="launch" 按开始菜单里的应用名启动（name）；"launch_executable" 严格启动一个程序路径（executable、args 数组、cwd）；"switch" 把窗口切到前台；"resize" 移动/调整大小（x、y、width、height）；"minimize"/"maximize"/"restore"。' + GATE_NOTE,
-    {
-      mode: { type: 'string', enum: ['launch', 'launch_executable', 'switch', 'resize', 'minimize', 'maximize', 'restore'] },
-      name: { type: 'string', description: 'launch：应用名；其他模式可代替 window。' }, window: WINDOW_PARAM,
+      mode: { type: 'string', enum: ['launch', 'launch_executable', 'switch', 'resize', 'minimize', 'maximize', 'restore', 'close', 'clipboard_get', 'clipboard_set'] },
+      name: { type: 'string', description: 'launch：应用名；窗口模式可代替 window。' }, window: WINDOW_PARAM,
       executable: { type: 'string' }, args: { type: 'array', items: { type: 'string' } }, cwd: { type: 'string' },
       x: { type: 'integer' }, y: { type: 'integer' }, width: { type: 'integer', minimum: 50 }, height: { type: 'integer', minimum: 50 },
+      text: { type: 'string', description: 'clipboard_set 写入的文字。' },
+      max_chars: { type: 'integer', minimum: 100, maximum: 200000, description: 'clipboard_get 最多返回字数。' },
       allow_self: ALLOW_SELF_PARAM
-    }, ['mode'], { destructiveHint: true }),
-  tool('desktop_clipboard', '剪贴板',
-    '读写系统剪贴板文字：mode="get" 读取，"set" 写入 text。',
-    { mode: { type: 'string', enum: ['get', 'set'] }, text: { type: 'string' }, max_chars: { type: 'integer', minimum: 100, maximum: 200000 } },
-    ['mode']),
-  tool('desktop_wait', '等待',
-    '等待：只给 seconds 时直接等（最多 60 秒）；给 condition 时在工具内轮询直到满足或超时（timeout 默认 10 秒，最多 120），避免反复读取界面。condition：window_exists / window_gone / foreground（需 window）、text_exists（window 里的 UIA 文字含 text；ocr=true 改用 OCR）、element_exists / element_enabled（window + target 或 automation_id）、focused（焦点控件名含 text）、user_idle（用户已静止 3 秒）。',
-    {
-      seconds: { type: 'number', minimum: 0, maximum: 60 },
-      condition: { type: 'string', enum: ['window_exists', 'window_gone', 'foreground', 'text_exists', 'element_exists', 'element_enabled', 'focused', 'user_idle'] },
-      window: WINDOW_PARAM, text: { type: 'string' }, target: TARGET_PARAM, automation_id: { type: 'string' },
-      ocr: { type: 'boolean' }, lang: { type: 'string' },
-      timeout: { type: 'number', minimum: 0.1, maximum: 120 }, interval: { type: 'number', minimum: 0.1, maximum: 5 }
-    }, [], { readOnlyHint: true, idempotentHint: true })
+    }, ['mode'], { destructiveHint: true })
 ]);
 
 export const DESKTOP_TOOL_NAMES = Object.freeze(DESKTOP_TOOL_DEFINITIONS.map(item => item.name));
-// 只读工具（不改变桌面）：权限归入「屏幕查看」；其余归入「桌面控制」
-export const DESKTOP_READ_TOOL_NAMES = Object.freeze(['desktop_status', 'desktop_windows', 'desktop_inspect', 'desktop_wait']);
+// 只读/视觉引导工具（不改变桌面、不抢鼠标）：权限归入「屏幕查看」；其余归入「桌面控制」
+export const DESKTOP_READ_TOOL_NAMES = Object.freeze(['desktop_see', 'desktop_inspect', 'desktop_guide', 'desktop_wait']);
 export const DESKTOP_ACT_TOOL_NAMES = Object.freeze(DESKTOP_TOOL_NAMES.filter(name => !DESKTOP_READ_TOOL_NAMES.includes(name)));
-// 旧 Windows-MCP 工具 → 新工具（用于说明与迁移提示）
+// 旧工具名 → v2 新工具名（用于迁移与说明）
 export const DESKTOP_LEGACY_TOOL_MAP = Object.freeze({
-  ControlStatus: 'desktop_status', DisplayInventory: 'desktop_status', ListWindows: 'desktop_windows', InspectWindow: 'desktop_inspect',
-  UiaAction: 'desktop_uia', ClickText: 'desktop_click_text', SendToWindow: 'desktop_send_text', Click: 'desktop_click', MultiSelect: 'desktop_click',
-  Type: 'desktop_type', MultiEdit: 'desktop_type', Scroll: 'desktop_scroll', Move: 'desktop_move', Shortcut: 'desktop_shortcut', App: 'desktop_app',
-  Clipboard: 'desktop_clipboard', Wait: 'desktop_wait', WaitFor: 'desktop_wait',
+  ControlStatus: 'desktop_inspect(view="status")', DisplayInventory: 'desktop_inspect(view="status")',
+  ListWindows: 'desktop_inspect(view="windows")', InspectWindow: 'desktop_inspect',
+  desktop_status: 'desktop_inspect(view="status")', desktop_windows: 'desktop_inspect(view="windows")',
+  desktop_click: 'desktop_act(op="click")', desktop_click_text: 'desktop_act(op="click_text")',
+  desktop_type: 'desktop_act(op="type")', desktop_scroll: 'desktop_act(op="scroll")',
+  desktop_move: 'desktop_act(op="move"|"drag")', desktop_shortcut: 'desktop_act(op="shortcut")',
+  desktop_clipboard: 'desktop_app(mode="clipboard_get"|"clipboard_set")',
+  UiaAction: 'desktop_uia', ClickText: 'desktop_act(op="click_text")', SendToWindow: 'desktop_send_text',
+  Click: 'desktop_act(op="click")', MultiSelect: 'desktop_act(op="click")', Type: 'desktop_act(op="type")',
+  MultiEdit: 'desktop_act(op="type")', Scroll: 'desktop_act(op="scroll")', Move: 'desktop_act(op="move")',
+  Shortcut: 'desktop_act(op="shortcut")', App: 'desktop_app', Clipboard: 'desktop_app', Wait: 'desktop_wait', WaitFor: 'desktop_wait',
   PowerShell: 'run_command', FileSystem: 'read_files / apply_patch', Process: 'run_command', Registry: 'run_command',
-  Scrape: 'browser_open', Screenshot: 'see_now', Snapshot: 'desktop_inspect + see_now', Notification: 'send_notification'
+  Scrape: 'browser_open', Screenshot: 'desktop_see', Snapshot: 'desktop_see(annotate="controls")', Notification: 'send_notification'
 });
-export const DESKTOP_ROUTING_NOTE = '看屏幕、截图、看视频用 see_now（单张截图 action:"peek"）；操作 Windows 窗口优先 desktop_windows → desktop_inspect → desktop_uia（后台不动鼠标），发文字用 desktop_send_text（回读核对后才提交）；微信等自绘界面用 desktop_inspect view:"ocr" 读字、desktop_click_text 按文字点击；必要时才用 desktop_click / desktop_type / desktop_shortcut 等键鼠工具。';
+export const DESKTOP_ROUTING_NOTE = '【Skydive 桌面操控工作流】看屏/视觉定位优先用零依赖 desktop_see（传 window 时默认 Set-of-Mark annotate="controls" 直接给控件画 #n 框并缓存快照；微信/游戏等自绘软件用 annotate="ocr" 或 "grid"）；连续动态录屏/看视频才用 see_now。纯查窗口列表/文字用 desktop_inspect（省图像 token）。操作电脑优先把连续步骤合并进单次 desktop_act（steps + after_see 自动回传操作后截图，一轮闭环）；只需点标准控件时可用 desktop_uia 后台操作不动鼠标；往聊天/表单发整段中文或代码用 desktop_send_text（回读核对后再提交）；只需教用户点哪里、不接管鼠标时用 desktop_guide 在屏幕上画高亮框/箭头/步骤卡片。';
 
 export function isDesktopToolName(name) {
   return DESKTOP_TOOL_NAMES.includes(name);
@@ -281,8 +389,10 @@ export function shutdownDesktopControl() {
 
 function timeoutFor(name, args) {
   if (name === 'desktop_wait') return (Math.max(Number(args.timeout) || 10, Number(args.seconds) || 0) + 15) * 1000;
-  if (name === 'desktop_status' || name === 'desktop_windows') return 20000;
+  if (name === 'desktop_guide') return 20000;
+  if (name === 'desktop_see') return ((Number(args.timeout) || 10) + 30) * 1000;
   if (name === 'desktop_inspect') return ((Number(args.timeout) || 15) + 20) * 1000;
+  if (name === 'desktop_act') return 180000;
   // 输入类工具可能要等用户静止（最多 60 秒）
   return 150000;
 }
@@ -292,7 +402,7 @@ function errorResult(code, message) {
   return { text, structuredContent: { status: 'error', error_code: code, message: String(message) }, isError: true };
 }
 
-/** 执行一个桌面工具；返回 { text, structuredContent, isError }（与文件工具相同的结果形状）。 */
+/** 执行一个桌面工具；返回 { text, structuredContent, content?, isError }（支持多模态图像返回）。 */
 export async function invokeDesktopTool(name, args = {}, context = {}) {
   if (!isDesktopToolName(name)) return errorResult('UNKNOWN_TOOL', '未知桌面工具：' + name);
   if (process.platform !== 'win32') return errorResult('UNSUPPORTED_PLATFORM', '桌面控制工具只支持 Windows 10/11。');
@@ -304,13 +414,23 @@ export async function invokeDesktopTool(name, args = {}, context = {}) {
     return errorResult(error?.code || 'WINCTL_FAILED', error?.message || String(error));
   }
   if (reply.ok) {
-    return { text: String(reply.text ?? ''), structuredContent: { status: 'ok', ...(reply.data ? { data: reply.data } : {}) } };
+    const text = String(reply.text ?? '');
+    const rawData = reply.data && typeof reply.data === 'object' ? reply.data : undefined;
+    if (rawData && typeof rawData.image_base64 === 'string' && rawData.image_base64.length > 0) {
+      const { image_base64: imageBase64, mime_type: mimeType, ...metadata } = rawData;
+      const content = [
+        { type: 'text', text },
+        { type: 'image', data: imageBase64, mimeType: mimeType || 'image/jpeg' }
+      ];
+      return { text, structuredContent: { status: 'ok', data: metadata }, content };
+    }
+    return { text, structuredContent: { status: 'ok', ...(rawData ? { data: rawData } : {}) } };
   }
   const code = reply.code || 'FAILED';
   return { text: String(reply.text || code), structuredContent: { status: 'error', error_code: code, message: String(reply.text || '') }, isError: true };
 }
 
-/** 扩展侧切换 AI 桌面控制开关（与 Ctrl+Shift+Alt+Backspace 相同）。 */
+/** 扩展侧切换 AI 桌面控制开关（与 Ctrl+Shift+Alt+Backspace / 连按 Esc 相同）。 */
 export async function setDesktopControlEnabled(enabled) {
   controlEnabled = Boolean(enabled);
   if (!client) return controlEnabled;
@@ -322,7 +442,7 @@ export function desktopControlEnabled() {
   return controlEnabled;
 }
 
-/** 网页端内部远程查看/操控接口（desktop_capture / remote_input / desktop_status / desktop_windows），不暴露给 AI 工具表。 */
+/** 网页端内部远程查看/操控接口（desktop_capture / remote_input / desktop_status / desktop_windows / desktop_app），不暴露给 AI 工具表。 */
 export async function invokeDesktopRemote(cmd, args = {}, context = {}) {
   if (process.platform !== 'win32') return errorResult('UNSUPPORTED_PLATFORM', '远程电脑画面仅支持 Windows 10/11。');
   const allowed = new Set(['desktop_capture', 'remote_input', 'desktop_status', 'desktop_windows', 'desktop_app']);

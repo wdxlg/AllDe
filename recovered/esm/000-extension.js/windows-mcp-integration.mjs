@@ -69,7 +69,7 @@ export async function migrateBundledWindowsMcp() {}
 export function registerWindowsMcpIntegration({ vscode, extensionPath }) {
   configureDesktopControl({ extensionPath });
   return vscode.commands.registerCommand(WINDOWS_MCP_SETUP_COMMAND, async () => {
-    await vscode.window.showInformationMessage('Windows-MCP 已退役：桌面控制现在由 AllDe 自带的 desktop_* 工具提供（desktop_windows、desktop_inspect、desktop_uia、desktop_click 等），无需安装 Python 或配置 MCP。按 Ctrl+Shift+Alt+Backspace 可随时关闭/恢复 AI 桌面控制。');
+    await vscode.window.showInformationMessage('Windows-MCP 已退役：桌面控制现由 AllDe 内置的 Skydive 引擎（desktop_see、desktop_act、desktop_guide、desktop_uia、desktop_send_text、desktop_app 等）原生提供，零外部依赖。操作中连按两次 Esc 或按 Ctrl+Shift+Alt+Backspace 可随时暂停/恢复。');
     return { configured: false, retired: true, changed: false };
   });
 }

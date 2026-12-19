@@ -63,6 +63,7 @@ namespace AllDe.WinCtl
 
         public static void MoveTo(int x, int y)
         {
+            Guard.UpdateBatchCursor(x, y);
             int vx = GetSystemMetrics(76), vy = GetSystemMetrics(77), vw = GetSystemMetrics(78), vh = GetSystemMetrics(79);
             if (vw <= 1 || vh <= 1) { Guard.ExpectSelfMove(x, y); N.SetCursorPos(x, y); return; }
             int nx = (int)Math.Round((x - vx) * 65535.0 / (vw - 1));
@@ -70,6 +71,7 @@ namespace AllDe.WinCtl
             Send(Mouse(N.MOUSEEVENTF_MOVE | 0x8000 | 0x4000, nx, ny, 0)); // ABSOLUTE | VIRTUALDESK
             N.POINT p;
             if (N.GetCursorPos(out p) && (p.X != x || p.Y != y)) { Guard.ExpectSelfMove(x, y); N.SetCursorPos(x, y); }
+            Guard.UpdateBatchCursor(x, y);
         }
 
         internal static uint[] ButtonFlags(string button)

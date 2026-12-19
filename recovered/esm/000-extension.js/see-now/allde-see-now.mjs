@@ -89,7 +89,7 @@ const HELP_TEXT = [
   '  region 设置只看屏幕一块："x,y,w,h"（屏幕物理像素）；"off" 取消；不传则查看当前值。对下一次采集生效。',
   '  help   本说明。',
   '参数：source screen|file|camera，path（视频文件，限工作区等允许的根目录），seek（秒），seconds，quality low|standard|high，device（camera 设备名），max_sheets（1-4）。',
-  '点击、键入、窗口操作用原生 desktop_* 工具（desktop_windows / desktop_inspect / desktop_uia / desktop_click 等）；读取已有图片文件用 read_image。', // hark-winctl
+  '单张截图、窗口视觉定位与 Set-of-Mark 控件/OCR 标注用零依赖 desktop_see；点击、输入、快捷键与复合操作用 desktop_act / desktop_uia / desktop_send_text / desktop_app；屏幕高亮引导用 desktop_guide；读取已有图片文件用 read_image。', // hark-winctl v2
   CONFIG_HELP,
 ].join('\n');
 

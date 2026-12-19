@@ -112,10 +112,10 @@ function ocScopeHint(text) {
 // tool-awareness-20261206: run_command 用脚本做了已有专用工具能做的事（截屏、模拟键鼠、读窗口、剪贴板、shell 改文件、抓网页）时，
 // 在结果后提示一次改用哪个工具（每类每轮一次，只提示、不拦截；只提本轮确实可用的工具）。
 var OC_TOOL_SUGGESTIONS = [
-  { id: "screen", what: "captures or reads the screen with a script", tools: ["see_now", "desktop_inspect", "desktop_windows"], test: (c) => /CopyFromScreen|System\.Drawing\.Bitmap|ImageGrab|pyautogui\.screenshot|\bmss\(|\bscreencapture\b|savescreenshot|gdigrab|PrintWindow/i.test(c) },
-  { id: "input", what: "simulates mouse or keyboard input with a script", tools: ["desktop_click", "desktop_click_text", "desktop_type", "desktop_send_text", "desktop_shortcut", "desktop_scroll", "desktop_move"], test: (c) => /SendKeys|SendInput|keybd_event|mouse_event|SetCursorPos|\bpyautogui\b|\bpynput\b|AutoHotkey|\bxdotool\b/i.test(c) },
-  { id: "windows", what: "lists or inspects windows / UI controls with a script", tools: ["desktop_windows", "desktop_inspect", "desktop_uia", "desktop_app"], test: (c) => /MainWindowTitle|MainWindowHandle|EnumWindows|FindWindow|GetWindowText|System\.Windows\.Automation|UIAutomationClient/i.test(c) },
-  { id: "clipboard", what: "reads or writes the clipboard with a script", tools: ["desktop_clipboard"], test: (c) => /Get-Clipboard|Set-Clipboard|\|\s*clip(?:\.exe)?\b|\bpbcopy\b|\bpbpaste\b|\bxclip\b|\bpyperclip\b/i.test(c) },
+  { id: "screen", what: "captures or reads the screen with a script", tools: ["desktop_see", "see_now", "desktop_inspect"], test: (c) => /CopyFromScreen|System\.Drawing\.Bitmap|ImageGrab|pyautogui\.screenshot|\bmss\(|\bscreencapture\b|savescreenshot|gdigrab|PrintWindow/i.test(c) },
+  { id: "input", what: "simulates mouse or keyboard input with a script", tools: ["desktop_act", "desktop_send_text", "desktop_uia"], test: (c) => /SendKeys|SendInput|keybd_event|mouse_event|SetCursorPos|\bpyautogui\b|\bpynput\b|AutoHotkey|\bxdotool\b/i.test(c) },
+  { id: "windows", what: "lists or inspects windows / UI controls with a script", tools: ["desktop_see", "desktop_inspect", "desktop_uia", "desktop_app"], test: (c) => /MainWindowTitle|MainWindowHandle|EnumWindows|FindWindow|GetWindowText|System\.Windows\.Automation|UIAutomationClient/i.test(c) },
+  { id: "clipboard", what: "reads or writes the clipboard with a script", tools: ["desktop_app"], test: (c) => /Get-Clipboard|Set-Clipboard|\|\s*clip(?:\.exe)?\b|\bpbcopy\b|\bpbpaste\b|\bxclip\b|\bpyperclip\b/i.test(c) },
   { id: "edit", what: "edits files with a shell command", tools: ["apply_patch"], test: (c) => /\bsed\s+(?:-[a-zA-Z]+\s+)*-i\b|\bperl\s+-p?i\b|\bSet-Content\b|\bAdd-Content\b/.test(c) },
   { id: "web", what: "fetches a web page with curl / wget", tools: ["web_fetch", "web_search"], test: (c) => /\b(?:curl|wget|Invoke-WebRequest|iwr|Invoke-RestMethod|irm)\b[^\n]*https?:\/\//i.test(c) && !/(?:\s-o\s|\s-O\b|--output\b|--remote-name|-OutFile\b|>\s*\S|--limit-rate|-X\s*(?:POST|PUT|DELETE|PATCH)|--data\b|\s-d\s)/i.test(c) }
 ];

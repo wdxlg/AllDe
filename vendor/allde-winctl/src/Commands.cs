@@ -38,6 +38,9 @@ namespace AllDe.WinCtl
                         finally { Overlay.TestRemainMs = -1; Overlay.End(); }
                         return new Result("OK: 界面自检 " + ms + " ms");
                     }
+                case "desktop_see": return Vision.See(a);
+                case "desktop_guide": return Guide(a);
+                case "desktop_act": return Acting(delegate { return Act(a); });
                 case "desktop_status": return Status();
                 case "desktop_windows": return Windows(a);
                 case "desktop_inspect": return Inspect(a);
@@ -142,11 +145,14 @@ namespace AllDe.WinCtl
 
         static Result Inspect(A a)
         {
+            string view = (Str(a, "view") ?? "controls").ToLowerInvariant();
+            if (view == "windows") return Windows(a);
+            if (view == "status") return Status();
             var w = Win.Resolve(Str(a, "window"));
             Win.Check(w, false, true);
-            string view = (Str(a, "view") ?? "controls").ToLowerInvariant();
             string note = w.State == "minimized" ? "（窗口已最小化，还原前 UIA 能读到的内容可能很少）" : "";
             int maxChars = Json.Int(a, "max_chars", 3500, 200, 20000);
+            string query = (Str(a, "query") ?? "").Trim().ToLowerInvariant();
             if (view == "ocr")
             {
                 if (w.State == "minimized") throw new ToolError("NOT_VISIBLE", w.Short + " 已最小化，先 desktop_app mode=switch 还原再 OCR。");
@@ -155,15 +161,18 @@ namespace AllDe.WinCtl
                 var lines = Ocr.Recognize(w, Str(a, "lang") ?? "zh-Hans-CN", out lang, out src);
                 var sb = new StringBuilder();
                 var data = new List<object>();
+                int matched = 0;
                 for (int i = 0; i < lines.Count; i++)
                 {
+                    if (query.Length > 0 && lines[i].Text.ToLowerInvariant().IndexOf(query) < 0) continue;
+                    matched++;
                     sb.Append("O" + (i + 1) + " " + WinInfo.Quote(lines[i].Text) + " @" + lines[i].Cx + "," + lines[i].Cy + "\n");
                     var ld = new A(); ld["text"] = lines[i].Text; ld["box"] = new[] { lines[i].L, lines[i].T, lines[i].R, lines[i].B }; data.Add(ld);
                 }
                 string body = sb.ToString().TrimEnd('\n');
                 if (body.Length > maxChars) body = "…（前面的行已截掉）\n" + body.Substring(body.Length - maxChars);
                 var d = new A(); d["window"] = w.ToData(); d["lang"] = lang; d["source"] = src; d["lines"] = data;
-                return new Result(w.Short + " OCR " + lang + "，来源：" + (src == "printwindow" ? "窗口自身像素" : "屏幕像素（被遮挡部分可能是别的窗口）") + "，" + lines.Count + " 行（" + sw.ElapsedMilliseconds + " ms）。屏幕坐标；按文字点击用 desktop_click_text。\n" + (body.Length > 0 ? body : "（没有识别到文字）"), d);
+                return new Result(w.Short + " OCR " + lang + "，来源：" + (src == "printwindow" ? "窗口自身像素" : "屏幕像素（被遮挡部分可能是别的窗口）") + "，" + matched + "/" + lines.Count + " 行（" + sw.ElapsedMilliseconds + " ms）。屏幕坐标；按文字点击用 desktop_act click text=\"...\"。\n" + (body.Length > 0 ? body : "（没有识别到文字）"), d);
             }
             int timeout = (int)(Math.Max(1, Math.Min(60, Json.Num(a, "timeout", 15))) * 1000);
             if (view == "text")
@@ -171,7 +180,7 @@ namespace AllDe.WinCtl
                 string text;
                 if (!Uia.Run(delegate { return Uia.Text(w, maxChars); }, timeout, out text))
                     throw new ToolError("ACTION_TIMEOUT", "读取 hwnd:" + w.Id + " 的文字超过 " + timeout / 1000 + " 秒。");
-                return new Result(w.Short + note + "\n" + (text.Length > 0 ? text : "（没有可读的 UIA 文字；自绘界面请用 view=\"ocr\"，或用 see_now 看屏幕）"));
+                return new Result(w.Short + note + "\n" + (text.Length > 0 ? text : "（没有可读的 UIA 文字；自绘界面请用 view=\"ocr\"，或用 desktop_see 看屏幕）"));
             }
             if (view == "tree")
             {
@@ -182,7 +191,7 @@ namespace AllDe.WinCtl
                     throw new ToolError("ACTION_TIMEOUT", "读取 hwnd:" + w.Id + " 的控件树超过 " + timeout / 1000 + " 秒。");
                 return new Result(w.Short + " rect=" + w.RectText + note + "\n" + tree.TrimEnd('\n'));
             }
-            if (view != "controls") throw new ToolError("INVALID_ARGUMENT", "view 只能是 controls / text / tree / ocr。");
+            if (view != "controls") throw new ToolError("INVALID_ARGUMENT", "view 只能是 controls / text / tree / ocr / windows / status。");
             bool includeDisabled = Json.Bool(a, "include_disabled", true);
             int limit = Json.Int(a, "max_controls", 150, 1, 1000);
             object[] res;
@@ -193,12 +202,15 @@ namespace AllDe.WinCtl
             var head = new StringBuilder();
             head.Append(w.Short + " rect=" + w.RectText + " state=" + w.State + " uipi=" + w.Uipi + note);
             if (controls.Count == 0)
-                return new Result(head + "\n0 个可操作控件（自绘界面）。请用 view=\"ocr\" 读字、desktop_click_text 点击。");
-            head.Append("\n从 " + walkedN + " 个 UIA 节点中找到 " + controls.Count + " 个可操作控件（标签 #n 在界面变化前可用于 desktop_uia / desktop_click / desktop_type 的 target）");
+                return new Result(head + "\n0 个可操作控件（自绘界面）。请用 desktop_see annotate=\"ocr\" 或 view=\"ocr\"。");
+            var filtered = query.Length > 0
+                ? controls.FindAll(c => c.Name.ToLowerInvariant().IndexOf(query) >= 0 || c.Type.ToLowerInvariant().IndexOf(query) >= 0 || c.AutomationId.ToLowerInvariant().IndexOf(query) >= 0)
+                : controls;
+            head.Append("\n从 " + walkedN + " 个 UIA 节点中找到 " + controls.Count + " 个可操作控件" + (query.Length > 0 ? "（匹配 " + WinInfo.Quote(query) + "：" + filtered.Count + " 个）" : "") + "（标签 #n 可直接用于 desktop_uia / desktop_act 的 target）");
             var rows = new List<object>();
-            for (int i = 0; i < controls.Count && i < limit; i++)
+            for (int i = 0; i < filtered.Count && i < limit; i++)
             {
-                var c = controls[i];
+                var c = filtered[i];
                 string name = c.Name.Replace("\n", " ");
                 if (name.Length > 60) name = name.Substring(0, 57) + "...";
                 var flags = new List<string>();
@@ -209,7 +221,7 @@ namespace AllDe.WinCtl
                 var r = new A(); r["label"] = c.Label; r["type"] = c.Type; r["name"] = c.Name; r["automation_id"] = c.AutomationId;
                 r["center"] = new[] { c.Cx, c.Cy }; r["enabled"] = c.Enabled; r["patterns"] = c.Patterns; rows.Add(r);
             }
-            if (controls.Count > limit) head.Append("\n… 还有 " + (controls.Count - limit) + " 个（调大 max_controls）");
+            if (filtered.Count > limit) head.Append("\n… 还有 " + (filtered.Count - limit) + " 个（调大 max_controls 或加 query 过滤）");
             var dd = new A(); dd["window"] = w.ToData(); dd["controls"] = rows;
             return new Result(head.ToString(), dd);
         }
@@ -429,6 +441,8 @@ namespace AllDe.WinCtl
         static Result App(A a)
         {
             string mode = (Str(a, "mode") ?? "launch").ToLowerInvariant();
+            if (mode == "clipboard_get") { var ca = new A(a); ca["mode"] = "get"; return Clipboard(ca); }
+            if (mode == "clipboard_set") { var ca = new A(a); ca["mode"] = "set"; return Clipboard(ca); }
             if (mode == "launch")
             {
                 string name = Str(a, "name");
@@ -479,6 +493,7 @@ namespace AllDe.WinCtl
                 case "minimize": N.ShowWindow(w.Hwnd, N.SW_MINIMIZE); return new Result("OK: 已最小化 " + w.Short);
                 case "maximize": N.ShowWindow(w.Hwnd, N.SW_MAXIMIZE); return new Result("OK: 已最大化 " + w.Short);
                 case "restore": N.ShowWindow(w.Hwnd, N.SW_RESTORE); return new Result("OK: 已还原 " + w.Short);
+                case "close": N.PostMessage(w.Hwnd, 0x0010, IntPtr.Zero, IntPtr.Zero); return new Result("OK: 已向 " + w.Short + " 发送关闭请求（WM_CLOSE）");
                 case "resize":
                     {
                         if (N.IsZoomed(w.Hwnd) || N.IsIconic(w.Hwnd)) { N.ShowWindow(w.Hwnd, N.SW_RESTORE); Thread.Sleep(150); }
@@ -490,7 +505,7 @@ namespace AllDe.WinCtl
                         return new Result("OK: " + w.Short + " 现在 rect=" + (nw != null ? nw.RectText : "?"));
                     }
             }
-            throw new ToolError("INVALID_ARGUMENT", "mode 只能是 launch / launch_executable / switch / resize / minimize / maximize / restore。");
+            throw new ToolError("INVALID_ARGUMENT", "mode 只能是 launch / launch_executable / switch / resize / minimize / maximize / restore / close / clipboard_get / clipboard_set。");
         }
 
         static string QuoteArg(string s)
@@ -563,6 +578,8 @@ namespace AllDe.WinCtl
             }
             double timeout = Math.Max(0.1, Math.Min(120, Json.Num(a, "timeout", 10)));
             int interval = (int)(Math.Max(0.1, Math.Min(5, Json.Num(a, "interval", 0.3))) * 1000);
+            if (cond == "screen_change" || cond == "screen_stable")
+                return WaitScreen(cond, a, timeout, interval);
             var sw = Stopwatch.StartNew();
             int attempts = 0;
             string detail = "条件还没检查";
@@ -666,7 +683,321 @@ namespace AllDe.WinCtl
                     detail = Guard.HooksInstalled ? "用户已静止 " + (Guard.IdleFor / 1000.0).ToString("0.0") + " 秒" : "未能监听键鼠";
                     return !Guard.HooksInstalled || Guard.IdleFor >= Guard.IdleMs;
             }
-            throw new ToolError("INVALID_ARGUMENT", "condition 只能是 window_exists / window_gone / foreground / text_exists / element_exists / element_enabled / focused / user_idle。");
+            throw new ToolError("INVALID_ARGUMENT", "condition 只能是 window_exists / window_gone / foreground / text_exists / element_exists / element_enabled / focused / user_idle / screen_change / screen_stable。");
+        }
+
+        static int[] ParseOptionalRegion(A a)
+        {
+            object v;
+            if (!a.TryGetValue("region", out v) || v == null) return null;
+            var arr = v as IList;
+            if (arr != null && arr.Count >= 4)
+                return new[] { (int)Math.Round(Convert.ToDouble(arr[0])), (int)Math.Round(Convert.ToDouble(arr[1])), (int)Math.Round(Convert.ToDouble(arr[2])), (int)Math.Round(Convert.ToDouble(arr[3])) };
+            return null;
+        }
+
+        static Result WaitScreen(string cond, A a, double timeout, int interval)
+        {
+            string window = Str(a, "window"), monitor = Str(a, "monitor");
+            int[] region = ParseOptionalRegion(a);
+            double threshold = Math.Max(0.2, Math.Min(100, Json.Num(a, "threshold", 1.5)));
+            int stableMs = Json.Int(a, "stable_ms", 600, 150, 15000);
+            int poll = Math.Max(80, Math.Min(1000, interval));
+            var sw = Stopwatch.StartNew();
+            byte[] baseline = Vision.CaptureScopeHash(window, region, monitor);
+            byte[] prev = baseline;
+            long stableSince = Guard.Now;
+            int attempts = 0;
+            double lastDiff = 0;
+            while (true)
+            {
+                Thread.Sleep(poll);
+                attempts++;
+                byte[] cur = Vision.CaptureScopeHash(window, region, monitor);
+                if (cond == "screen_change")
+                {
+                    lastDiff = Vision.DiffPercent(baseline, cur);
+                    if (lastDiff >= threshold)
+                        return new Result("OK: 画面在 " + sw.Elapsed.TotalSeconds.ToString("0.00") + " 秒（" + attempts + " 帧）后发生变化（变化率 " + lastDiff.ToString("0.0") + "% >= " + threshold.ToString("0.0") + "%）");
+                }
+                else
+                {
+                    lastDiff = Vision.DiffPercent(prev, cur);
+                    prev = cur;
+                    if (lastDiff >= threshold) stableSince = Guard.Now;
+                    else if (Guard.Now - stableSince >= stableMs)
+                        return new Result("OK: 画面已在 " + sw.Elapsed.TotalSeconds.ToString("0.00") + " 秒后趋于稳定（连续 " + stableMs + "ms 变化 < " + threshold.ToString("0.0") + "%）");
+                }
+                if (sw.Elapsed.TotalSeconds >= timeout)
+                    throw new ToolError("WAIT_TIMEOUT", "等了 " + timeout + " 秒，条件 " + cond + " 仍未满足（最近变化率 " + lastDiff.ToString("0.0") + "%）。");
+            }
+        }
+
+        // ------------------------------------------------------------ Skydive 屏幕视觉引导标注（desktop_guide）
+        static Result Guide(A a)
+        {
+            string action = (Str(a, "action") ?? "show").ToLowerInvariant();
+            if (action == "clear")
+            {
+                Overlay.ClearGuide();
+                return new Result("OK: 已清除屏幕引导标注。");
+            }
+            if (action != "show") throw new ToolError("INVALID_ARGUMENT", "action 只能是 show / clear。");
+            int durationMs = Json.Int(a, "duration_ms", 10000, 0, 60000);
+            string sharedWin = Str(a, "window");
+            var items = new List<GuideItem>();
+            object rawItems;
+            if (a.TryGetValue("items", out rawItems) && rawItems is IList)
+            {
+                foreach (var obj in (IList)rawItems)
+                {
+                    var d = obj as A;
+                    if (d == null) continue;
+                    items.Add(ParseGuideItem(d, sharedWin));
+                }
+            }
+            else if (Json.Has(a, "type") || Json.Has(a, "label") || Json.Has(a, "target") || Json.Has(a, "x"))
+            {
+                items.Add(ParseGuideItem(a, sharedWin));
+            }
+            if (items.Count == 0) throw new ToolError("INVALID_ARGUMENT", "show 需要 items 数组（或直接提供 type / x / target / label）。");
+            Overlay.ShowGuide(items, durationMs);
+            return new Result("OK: 已在屏幕上显示 " + items.Count + " 个引导标注（" + (durationMs > 0 ? (durationMs / 1000.0).ToString("0.0") + " 秒后自动消失，" : "持续显示直到 clear 或") + "用户连按两次 Esc 可随时关闭；不劫持鼠标、不进入截图）。");
+        }
+
+        static GuideItem ParseGuideItem(A d, string sharedWin)
+        {
+            var it = new GuideItem();
+            it.Type = (Str(d, "type") ?? "box").ToLowerInvariant();
+            it.Title = Str(d, "title") ?? "";
+            it.Label = Str(d, "label") ?? "";
+            it.Step = Json.Int(d, "step", 0, 0, 99);
+            it.ColorName = Str(d, "color") ?? "blue";
+            it.Position = Str(d, "position") ?? "top";
+            it.Radius = Json.Int(d, "radius", 28, 10, 200);
+
+            string target = Str(d, "target"), aid = Str(d, "automation_id");
+            string win = Str(d, "window") ?? sharedWin;
+            if ((!string.IsNullOrEmpty(target) || !string.IsNullOrEmpty(aid)) && it.Type != "banner")
+            {
+                var w = Win.Resolve(win);
+                UiaNode n;
+                if (!Uia.Run(delegate { return Uia.Find(w, target, aid); }, 8000, out n) || n == null || !n.HasRect)
+                    throw new ToolError("NOT_FOUND", "引导标注找不到目标控件 " + WinInfo.Quote(target ?? aid) + "。");
+                if (it.Type == "box")
+                {
+                    it.X = (int)Math.Round(n.Rect.X); it.Y = (int)Math.Round(n.Rect.Y);
+                    it.W = Math.Max(16, (int)Math.Round(n.Rect.Width)); it.H = Math.Max(16, (int)Math.Round(n.Rect.Height));
+                }
+                else if (it.Type == "spotlight")
+                {
+                    it.X = n.Cx; it.Y = n.Cy;
+                }
+                else if (it.Type == "arrow")
+                {
+                    it.X2 = n.Cx; it.Y2 = n.Cy;
+                    object fv; int[] from = d.TryGetValue("from", out fv) ? Json.Point(fv) : null;
+                    it.X = from != null ? from[0] : (Json.Has(d, "x") ? Json.Int(d, "x", n.Cx - 90, -100000, 100000) : n.Cx - 90);
+                    it.Y = from != null ? from[1] : (Json.Has(d, "y") ? Json.Int(d, "y", n.Cy - 70, -100000, 100000) : n.Cy - 70);
+                }
+                if (string.IsNullOrEmpty(it.Label) && !string.IsNullOrEmpty(n.Name)) it.Label = WinInfo.Clip(n.Name, 32);
+                return it;
+            }
+
+            if (it.Type == "box")
+            {
+                it.X = Json.Int(d, "x", 0, -100000, 100000);
+                it.Y = Json.Int(d, "y", 0, -100000, 100000);
+                it.W = Json.Int(d, "width", Json.Int(d, "w", 120, 10, 10000), 10, 10000);
+                it.H = Json.Int(d, "height", Json.Int(d, "h", 48, 10, 10000), 10, 10000);
+            }
+            else if (it.Type == "spotlight")
+            {
+                it.X = Json.Int(d, "x", 0, -100000, 100000);
+                it.Y = Json.Int(d, "y", 0, -100000, 100000);
+            }
+            else if (it.Type == "arrow")
+            {
+                object fv, tv;
+                int[] from = d.TryGetValue("from", out fv) ? Json.Point(fv) : null;
+                int[] to = d.TryGetValue("to", out tv) ? Json.Point(tv) : null;
+                it.X = from != null ? from[0] : Json.Int(d, "x", 0, -100000, 100000);
+                it.Y = from != null ? from[1] : Json.Int(d, "y", 0, -100000, 100000);
+                it.X2 = to != null ? to[0] : Json.Int(d, "x2", it.X + 80, -100000, 100000);
+                it.Y2 = to != null ? to[1] : Json.Int(d, "y2", it.Y + 60, -100000, 100000);
+            }
+            return it;
+        }
+
+        // ------------------------------------------------------------ Skydive 低延迟复合动作流水线（desktop_act）
+        static string StepSummary(string op, A step)
+        {
+            string t = Str(step, "target") ?? Str(step, "text") ?? Str(step, "keys") ?? Str(step, "name") ?? Str(step, "mode") ?? "";
+            if (t.Length > 18) t = t.Substring(0, 17) + "…";
+            switch (op)
+            {
+                case "click": case "click_text": return "点击 " + t;
+                case "double_click": return "双击 " + t;
+                case "right_click": return "右键 " + t;
+                case "type": return "输入文字";
+                case "send_text": return "发送文字";
+                case "shortcut": return "快捷键 " + t;
+                case "scroll": return "滚动 " + (Str(step, "direction") ?? "down");
+                case "drag": return "拖动";
+                case "move": return "移动光标";
+                case "uia": return "控件 " + (Str(step, "action") ?? "") + " " + t;
+                case "app": return "窗口 " + (Str(step, "mode") ?? "");
+                case "wait": case "sleep": return "等待 " + (Str(step, "condition") ?? "");
+                case "guide": return "屏幕引导";
+                default: return op;
+            }
+        }
+
+        static Result Act(A a)
+        {
+            var sw = Stopwatch.StartNew();
+            object rawSteps;
+            var stepList = new List<A>();
+            if (a.TryGetValue("steps", out rawSteps) && rawSteps is IList)
+            {
+                foreach (var obj in (IList)rawSteps) { var d = obj as A; if (d != null) stepList.Add(d); }
+            }
+            else if (Json.Has(a, "op"))
+            {
+                stepList.Add(new A(a));
+            }
+            if (stepList.Count == 0) throw new ToolError("INVALID_ARGUMENT", "steps 不能为空（需 1..30 个动作对象，每个含 op）。");
+            if (stepList.Count > 30) throw new ToolError("INVALID_ARGUMENT", "单次 desktop_act 最多执行 30 步。");
+
+            string sharedWin = Str(a, "window");
+            bool sharedAllowSelf = Json.Bool(a, "allow_self", false);
+            bool interruptOnUser = Json.Bool(a, "interrupt_on_user", true);
+            int stepDelayMs = Json.Int(a, "step_delay_ms", 40, 0, 5000);
+            string afterSee = (Str(a, "after_see") ?? "none").Trim().ToLowerInvariant();
+            if (afterSee != "none" && afterSee != "controls" && afterSee != "ocr" && afterSee != "grid" && afterSee != "clean")
+                throw new ToolError("INVALID_ARGUMENT", "after_see 只能是 none / controls / ocr / grid / clean。");
+            int settleMs = Json.Int(a, "settle_ms", 250, 0, 5000);
+
+            Guard.WaitForUser();
+            Guard.BeginBatch();
+
+            var logs = new List<string>();
+            var stepData = new List<object>();
+            int completed = 0;
+
+            for (int i = 0; i < stepList.Count; i++)
+            {
+                if (interruptOnUser) Guard.CheckBatchInterrupt(completed, stepList.Count);
+                else Guard.RequireEnabled();
+
+                var st = new A(stepList[i]);
+                if (!Json.Has(st, "window") && !string.IsNullOrEmpty(sharedWin)) st["window"] = sharedWin;
+                if (!Json.Has(st, "allow_self") && sharedAllowSelf) st["allow_self"] = true;
+
+                string op = (Str(st, "op") ?? "").Trim().ToLowerInvariant();
+                if (op.Length == 0) throw new ToolError("INVALID_ARGUMENT", "第 " + (i + 1) + " 步缺少 op。");
+                Overlay.SetStepLabel((i + 1) + "/" + stepList.Count + " " + StepSummary(op, st));
+
+                Result r;
+                try
+                {
+                    switch (op)
+                    {
+                        case "click":
+                            if (!string.IsNullOrEmpty(Str(st, "text")) && !Json.Has(st, "x") && !Json.Has(st, "target") && !Json.Has(st, "points"))
+                                r = ClickText(st);
+                            else
+                                r = Click(st);
+                            break;
+                        case "click_text": r = ClickText(st); break;
+                        case "double_click": st["clicks"] = 2; r = Click(st); break;
+                        case "right_click": st["button"] = "right"; r = Click(st); break;
+                        case "move": st["drag"] = false; r = Move(st); break;
+                        case "drag": st["drag"] = true; r = Move(st); break;
+                        case "scroll": r = Scroll(st); break;
+                        case "type": r = TypeText(st); break;
+                        case "send_text": r = SendText(st); break;
+                        case "shortcut": r = Shortcut(st); break;
+                        case "uia": r = UiaAction(st); break;
+                        case "app": r = App(st); break;
+                        case "wait": r = Wait(st); break;
+                        case "sleep":
+                            {
+                                int ms = Json.Has(st, "ms") ? Json.Int(st, "ms", 200, 0, 30000) : (int)Math.Round(Math.Max(0, Math.Min(30, Json.Num(st, "seconds", 0.2))) * 1000);
+                                int left = ms;
+                                while (left > 0)
+                                {
+                                    int slice = Math.Min(50, left);
+                                    Thread.Sleep(slice);
+                                    left -= slice;
+                                    if (interruptOnUser) Guard.CheckBatchInterrupt(completed, stepList.Count);
+                                }
+                                r = new Result("OK: 等待 " + ms + "ms");
+                                break;
+                            }
+                        case "guide": r = Guide(st); break;
+                        default:
+                            throw new ToolError("INVALID_ARGUMENT", "第 " + (i + 1) + " 步不支持的 op：" + op);
+                    }
+                }
+                catch (ToolError te)
+                {
+                    if (te.Code == "USER_INTERRUPTED" || te.Code == "CONTROL_OFF") throw;
+                    throw new ToolError(te.Code, "第 " + (i + 1) + "/" + stepList.Count + " 步（" + op + "）失败：" + te.Message + (logs.Count > 0 ? " | 已完成：" + string.Join("；", logs.ToArray()) : ""));
+                }
+
+                completed++;
+                logs.Add((i + 1) + ". " + op + " → " + r.Text);
+                var sd = new A(); sd["step"] = i + 1; sd["op"] = op; sd["text"] = r.Text; stepData.Add(sd);
+
+                if (i + 1 < stepList.Count && stepDelayMs > 0)
+                {
+                    int left = stepDelayMs;
+                    while (left > 0)
+                    {
+                        int slice = Math.Min(50, left);
+                        Thread.Sleep(slice);
+                        left -= slice;
+                        if (interruptOnUser) Guard.CheckBatchInterrupt(completed, stepList.Count);
+                    }
+                }
+            }
+
+            var sb = new StringBuilder();
+            sb.Append("OK: 完成 " + completed + "/" + stepList.Count + " 步（" + sw.ElapsedMilliseconds + " ms）：\n");
+            sb.Append(string.Join("\n", logs.ToArray()));
+
+            var outData = new A();
+            outData["completed"] = completed;
+            outData["total"] = stepList.Count;
+            outData["elapsed_ms"] = sw.ElapsedMilliseconds;
+            outData["steps"] = stepData;
+
+            if (afterSee != "none")
+            {
+                if (settleMs > 0) Thread.Sleep(settleMs);
+                var seeArgs = new A();
+                if (!string.IsNullOrEmpty(sharedWin)) seeArgs["window"] = sharedWin;
+                seeArgs["annotate"] = afterSee == "clean" ? "none" : afterSee;
+                if (Json.Has(a, "max_width")) seeArgs["max_width"] = a["max_width"];
+                if (Json.Has(a, "quality")) seeArgs["quality"] = a["quality"];
+                if (Json.Has(a, "lang")) seeArgs["lang"] = a["lang"];
+                try
+                {
+                    var seeRes = Vision.See(seeArgs);
+                    sb.Append("\n\n--- 操作后画面 ---\n").Append(seeRes.Text);
+                    if (seeRes.Data != null)
+                    {
+                        foreach (var kv in seeRes.Data) outData[kv.Key] = kv.Value;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    sb.Append("\n\n--- 操作后画面获取失败：").Append(ex.Message).Append(" ---");
+                }
+            }
+
+            return new Result(sb.ToString(), outData);
         }
 
         // ------------------------------------------------------------ 按文字点击（OCR）
