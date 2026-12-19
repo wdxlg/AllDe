@@ -9230,6 +9230,10 @@
     {
       "file": "file-claims.mjs",
       "modulePath": "maintained/shared/file-claims.mjs"
+    },
+    {
+      "file": "windows-notify.mjs",
+      "modulePath": "maintained/shared/windows-notify.mjs"
     }
   ],
   "publicExports": [],

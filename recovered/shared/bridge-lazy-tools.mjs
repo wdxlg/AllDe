@@ -9,6 +9,7 @@ export const LAZY_BRIDGE_CORE_TOOLS = new Set([
   "set_todos",
   "update_plan",
   "report_progress",
+  "send_notification",
   "bridge_ask_user",
   "bridge_batch",
   "read_files",
@@ -37,7 +38,13 @@ const COMMON_ALIASES = new Map([
   ["checkpoint_rollback", "bridge_checkpoints"],
   ["checkpoint_list", "bridge_checkpoints"],
   ["trash_list", "bridge_checkpoints"],
-  ["trash_restore", "bridge_checkpoints"]
+  ["trash_restore", "bridge_checkpoints"],
+  ["notify", "send_notification"],
+  ["notify_user", "send_notification"],
+  ["windows_notify", "send_notification"],
+  ["desktop_notify", "send_notification"],
+  ["toast", "send_notification"],
+  ["notification", "send_notification"]
 ]);
 
 export const LAZY_BRIDGE_META_DEFINITIONS = [

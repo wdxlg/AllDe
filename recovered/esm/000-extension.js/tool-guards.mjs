@@ -12,7 +12,7 @@ import crypto from 'node:crypto';
 // Tools that wait on purpose, own their own deadline, or fan out to sub-calls that are guarded separately.
 const TIMEOUT_EXEMPT = new Set([
   'bridge_batch', 'run_command', 'get_command_output', 'cancel_command', 'send_command_input', 'wait',
-  'bridge_ask_user', 'bridge_wait_messages', 'bridge_wait_team', 'chat_wait', 'duty', 'duty_wait', 'duty_report', 'duty_leave', 'duty_takeover', 'duty_script', 'see_now',
+  'bridge_ask_user', 'send_notification', 'bridge_wait_messages', 'bridge_wait_team', 'chat_wait', 'duty', 'duty_wait', 'duty_report', 'duty_leave', 'duty_takeover', 'duty_script', 'see_now',
   // hark-winctl: 桌面工具自带超时（输入类最多等用户 60 秒，desktop_wait 最多 120 秒）
   'desktop_status', 'desktop_windows', 'desktop_inspect', 'desktop_wait', 'desktop_uia', 'desktop_click_text', 'desktop_send_text', 'desktop_click', 'desktop_type', 'desktop_scroll', 'desktop_move', 'desktop_shortcut', 'desktop_app', 'desktop_clipboard'
 ]);
@@ -77,7 +77,7 @@ export async function runWithToolTimeout(toolName, ms, callerSignal, fn) {
 // Never spill results the model must read whole, that page themselves, or that are already images.
 const SPILL_EXEMPT = new Set([
   'bridge_batch', 'read_files', 'read_file', 'read_image', 'see_now', 'get_command_output',
-  'start', 'bridge_get_effective_rules', 'bridge_acknowledge_rules', 'set_todos', 'update_plan', 'report_progress',
+  'start', 'bridge_get_effective_rules', 'bridge_acknowledge_rules', 'set_todos', 'update_plan', 'report_progress', 'send_notification',
   'bridge_ask_user', 'list_skills', 'bridge_memory_brief', 'bridge_memory_recall'
 ]);
 const SPILL_RETENTION_MS = 3 * 24 * 3600 * 1000;

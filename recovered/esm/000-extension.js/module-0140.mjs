@@ -9,6 +9,7 @@ import { BRIDGE_EXCLUDED_TOOL_NAMES, IDE_TOOL_DEFINITIONS } from "./module-0042.
 import { LIST_SKILLS_TOOL } from "./module-0142.mjs";
 import { AUTOMATION_TOOL_DEFINITIONS } from './automation-store.mjs';
 import { SESSION_SEARCH_TOOL } from './tool-guards.mjs';
+import { SEND_NOTIFICATION_TOOL, SEND_NOTIFICATION_TOOL_NAME } from './windows-notify.mjs';
 
 
 // extensions/allde/src/bridge-constants.ts
@@ -79,7 +80,7 @@ var BRIDGE_SERVER_INSTRUCTIONS_COMPACT = `You are connected to AllDe. Tool activ
 
 Handshake: call start once at conversation start (reads & acknowledges global + target-workspace rules and memory brief). Do NOT create a task card for greetings, casual chat, readiness checks, pure Q&A, or 1-2 quick read-only lookups. Only when actually performing a task (file edits, commands, desktop actions, or 3+ step investigation/development), generate one UUID v4 as overview_session_id and call set_todos(new_task=true) before or alongside your first work tool; for handoff(action="takeover"), duty, or duty_takeover requests, invoke that tool directly without creating a new card. Re-call start after workspace switch or RULES_ACK_REQUIRED / RULES_STALE.
 Task card: create on demand for real tasks only, then maintain and close your own card with the same overview_session_id (max one in_progress; completed only when verified, else blocked/cancelled; Simplified Chinese titles/steps; on set_todos failure try update_plan once then continue and note sync failure). Finished cards stay sealed unless explicitly taken over via handoff(action="takeover") or set_todos(handoff=true).
-Tools: batch independent calls (bridge_batch up to 20); edit via apply_patch with expected_versions; run_command runs bundled PortableGit Bash with explicit cwd (background=true for servers/long jobs; never blindly rerun COMMAND_NOT_ACCESSIBLE); read skillFile from list_skills before applying a skill; present_files once at end for final deliverables only.
+Tools: batch independent calls (bridge_batch up to 20); edit via apply_patch with expected_versions; run_command runs bundled PortableGit Bash with explicit cwd (background=true for servers/long jobs; never blindly rerun COMMAND_NOT_ACCESSIBLE); read skillFile from list_skills before applying a skill; present_files once at end for final deliverables only; use send_notification to send a native Windows desktop notification when long work finishes, errors need attention, or the user asks to be notified.
 Shared workspace: never stash/checkout/reset/clean or revert other dialogues' edits; build from disk (poll build lock every 30 s up to 10 min); keep existing version unless specified; stage/commit only paths this dialogue changed; on STALE_BY_OTHER_DIALOGUE re-read, preserve peer changes and retry.`;
 var DEFAULT_BRIDGE_TOOL_CONCURRENCY = 16;
 var MAX_BRIDGE_TOOL_CONCURRENCY = 64;
@@ -367,6 +368,7 @@ var BRIDGE_TOOL_DEFINITIONS = [
   BRIDGE_ASK_USER_TOOL,
   UPDATE_PLAN_TOOL,
   REPORT_PROGRESS_TOOL,
+  SEND_NOTIFICATION_TOOL,
   LIST_SKILLS_TOOL,
   CONFIGURE_MCP_TOOL,
   SESSION_SEARCH_TOOL,
@@ -380,6 +382,7 @@ var CHAT_BRIDGE_CONTROL_TOOL_NAMES = /* @__PURE__ */ new Set([
   "bridge_ask_user",
   "update_plan",
   "report_progress",
+  SEND_NOTIFICATION_TOOL_NAME,
   "list_skills",
   "configure_mcp",
   "bridge_search_sessions",
@@ -406,7 +409,7 @@ var OC_PERMISSION_CATEGORY_TOOL_NAMES = {
 // 不设权限的辅助工具：读取已运行命令的输出、等待、向用户提问；
 // 以及三种模式下本来就都是允许、无副作用的内部工具（读取文件、搜索与列目录、诊断与 LSP、读取记忆与技能、任务卡与计划）——
 // 这些类别已从「权限」›「更多」移除，始终允许，已保存的旧类别 / 单工具设置被忽略。
-var OC_PERMISSION_FREE_TOOL_NAMES = ["read_files", "read_image", "present_files", "find_files", "search_files", "list_directory", "get_diagnostics", "lsp", "bridge_memory_brief", "bridge_memory_recall", "bridge_memory_search", "bridge_memory_status", "bridge_memory_digest", "bridge_memory_selftest", "list_skills", "bridge_search_sessions", "set_todos", "update_plan", "report_progress"];
+var OC_PERMISSION_FREE_TOOL_NAMES = ["read_files", "read_image", "present_files", "find_files", "search_files", "list_directory", "get_diagnostics", "lsp", "bridge_memory_brief", "bridge_memory_recall", "bridge_memory_search", "bridge_memory_status", "bridge_memory_digest", "bridge_memory_selftest", "list_skills", "bridge_search_sessions", "set_todos", "update_plan", "report_progress", SEND_NOTIFICATION_TOOL_NAME];
 var OC_PERMISSION_ALWAYS_ALLOWED = /* @__PURE__ */ new Set(["get_command_output", "wait", "bridge_ask_user", ...OC_PERMISSION_FREE_TOOL_NAMES]);
 // 各模式下「跟随模式」的默认决策；"own" = 按自定义工具定义文件自己的 confirm 设置
 var OC_PERMISSION_MODE_DEFAULTS = {
@@ -835,4 +838,4 @@ function ocDangerousCustomToolReason(tool, args, roots) {
     return "\u65e0\u6cd5\u5224\u65ad\u98ce\u9669";
   }
 }
-export { BRIDGE_SERVER_INSTRUCTIONS_COMPACT, ocDangerousToolCall, ocDangerDecision, ocDangerExplicit, ocDangerousCustomToolReason, readOcChatPermissionSettings, ocOwnerSessionPermission, resolveOcChatToolPermission, pickOcRecommendedAnswer, OC_FULL_AUTO_FREE_TEXT, ocChatToolCategory, strictestOcPermission, OC_PERMISSION_CATEGORY_TOOL_NAMES, OC_PERMISSION_CATEGORY_LABELS, OC_PERMISSION_ALWAYS_ALLOWED, bridgeHostInstructions, resolveBridgeToolConcurrency, MAX_REQUEST_BYTES, MAX_ACTIVITY, MAX_TODOS, SESSION_IDLE_TIMEOUT_MS, SESSION_PRUNE_INTERVAL_MS, MAX_SESSIONS, SESSION_KEEPALIVE_INTERVAL_MS, SESSION_RETRY_INTERVAL_MS, SESSION_EVENT_STORE_LIMIT, BRIDGE_HOST_PLATFORM_RULES, BRIDGE_HOST_QUOTING_RULES, BRIDGE_HOST_SCRIPTING_RULES, BRIDGE_HOST_TERMINAL_RULES, BRIDGE_HOST_INSTRUCTIONS, BRIDGE_MCP_TOOL_INSTRUCTIONS, BRIDGE_LOCAL_ONLY_NOTE, BRIDGE_SERVER_INSTRUCTIONS, DEFAULT_BRIDGE_TOOL_CONCURRENCY, MAX_BRIDGE_TOOL_CONCURRENCY, BRIDGE_TOOL_CONCURRENCY_SETTING, SET_TODOS_TOOL, UPDATE_PLAN_TOOL, REPORT_PROGRESS_TOOL, CONFIGURE_MCP_TOOL, BRIDGE_BATCH_TOOL, BRIDGE_TOOL_DEFINITIONS, CHAT_BRIDGE_CONTROL_TOOL_NAMES };
+export { BRIDGE_SERVER_INSTRUCTIONS_COMPACT, ocDangerousToolCall, ocDangerDecision, ocDangerExplicit, ocDangerousCustomToolReason, readOcChatPermissionSettings, ocOwnerSessionPermission, resolveOcChatToolPermission, pickOcRecommendedAnswer, OC_FULL_AUTO_FREE_TEXT, ocChatToolCategory, strictestOcPermission, OC_PERMISSION_CATEGORY_TOOL_NAMES, OC_PERMISSION_CATEGORY_LABELS, OC_PERMISSION_ALWAYS_ALLOWED, bridgeHostInstructions, resolveBridgeToolConcurrency, MAX_REQUEST_BYTES, MAX_ACTIVITY, MAX_TODOS, SESSION_IDLE_TIMEOUT_MS, SESSION_PRUNE_INTERVAL_MS, MAX_SESSIONS, SESSION_KEEPALIVE_INTERVAL_MS, SESSION_RETRY_INTERVAL_MS, SESSION_EVENT_STORE_LIMIT, BRIDGE_HOST_PLATFORM_RULES, BRIDGE_HOST_QUOTING_RULES, BRIDGE_HOST_SCRIPTING_RULES, BRIDGE_HOST_TERMINAL_RULES, BRIDGE_HOST_INSTRUCTIONS, BRIDGE_MCP_TOOL_INSTRUCTIONS, BRIDGE_LOCAL_ONLY_NOTE, BRIDGE_SERVER_INSTRUCTIONS, DEFAULT_BRIDGE_TOOL_CONCURRENCY, MAX_BRIDGE_TOOL_CONCURRENCY, BRIDGE_TOOL_CONCURRENCY_SETTING, SET_TODOS_TOOL, UPDATE_PLAN_TOOL, REPORT_PROGRESS_TOOL, SEND_NOTIFICATION_TOOL, SEND_NOTIFICATION_TOOL_NAME, CONFIGURE_MCP_TOOL, BRIDGE_BATCH_TOOL, BRIDGE_TOOL_DEFINITIONS, CHAT_BRIDGE_CONTROL_TOOL_NAMES };

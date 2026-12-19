@@ -196,6 +196,7 @@ var init_nativeHostMainService = __esm({
         this.activeToastDedupeKeys = /* @__PURE__ */ new Map();
         this.visibleChatSessions = new WeakMap();
         this.chatReplyToastIds = new Set();
+        this.keepOnFocusToastIds = new Set();
         {
           this.onDidOpenMainWindow = Event.map(this.windowsMainService.onDidOpenWindow, (window2) => window2.id);
           this.onDidTriggerWindowSystemContextMenu = Event.any(
@@ -1295,12 +1296,14 @@ Content-Type: ${contentType}\r
         const disposables = new DisposableStore();
         this.activeToasts.set(options.id, disposables);
         if (isChatReply) { this.chatReplyToastIds.add(options.id); }
+        if (options.keepOnFocus === true) { this.keepOnFocusToastIds.add(options.id); }
         if (options.dedupeKey) {
           this.activeToastDedupeKeys.set(options.dedupeKey, options.id);
         }
         const cts = new CancellationTokenSource();
         disposables.add(toDisposable(() => {
           this.chatReplyToastIds.delete(options.id);
+          this.keepOnFocusToastIds.delete(options.id);
           this.activeToasts.deleteAndDispose(options.id);
           if (options.dedupeKey && this.activeToastDedupeKeys.get(options.dedupeKey) === options.id) {
             this.activeToastDedupeKeys.delete(options.dedupeKey);
@@ -1347,12 +1350,13 @@ Content-Type: ${contentType}\r
       }
       async clearToasts(windowId, onWindowFocus = false) {
         if (onWindowFocus) {
-          // Returning to an unrelated tab/window must not dismiss an unread reply toast.
+          // Returning to an unrelated tab/window must not dismiss an unread reply toast or explicit AI notification.
           for (const id of [...this.activeToasts.keys()]) {
-            if (!this.chatReplyToastIds.has(id)) { this.activeToasts.deleteAndDispose(id); }
+            if (!this.chatReplyToastIds.has(id) && !this.keepOnFocusToastIds.has(id)) { this.activeToasts.deleteAndDispose(id); }
           }
           return;
         }
+        this.keepOnFocusToastIds.clear();
         this.activeToasts.clearAndDisposeAll();
       }
       //#endregion

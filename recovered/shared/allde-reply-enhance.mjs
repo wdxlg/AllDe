@@ -115,7 +115,7 @@ const OC_TOOL_ICONS = new Map([
   ['lsp', 'symbolMethod'], ['run_command', 'terminal'], ['send_command_input', 'terminal'],
   ['get_command_output', 'output'], ['cancel_command', 'stop'], ['wait', 'clock'],
   ['set_todos', 'tasklist'], ['update_plan', 'tasklist'], ['handoff', 'briefcase'],
-  ['bridge_ask_user', 'question'], ['ask_user', 'question'], ['present_files', 'archive'],
+  ['bridge_ask_user', 'question'], ['ask_user', 'question'], ['present_files', 'archive'], ['send_notification', 'bell'],
   ['skill', 'extensions'], ['list_skills', 'extensions'], ['tool_search', 'search'],
   ['subagent', 'organization'], ['subagent_fork', 'gitBranch'], ['list_agents', 'organization'],
   ['send_message', 'comment'], ['wait_agent', 'clock'], ['interrupt_agent', 'stop']

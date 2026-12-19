@@ -58,6 +58,7 @@ function presentationKind(toolName) {
       return "artifacts";
     case "report_progress":
     case "progress_widget":
+    case "send_notification":
       return "progress";
     default:
       return "generic";
@@ -772,6 +773,7 @@ var OC_BRIDGE_COORD_TITLES = {
   update_plan: "任务计划",
   handoff: "阶段交接",
   bridge_ask_user: "向用户确认",
+  send_notification: "发送 Windows 提示",
   list_skills: "查看可用技能",
   cancel_command: "停止终端命令"
 };
@@ -822,6 +824,18 @@ function ocBridgeCoordPresentation(toolName, args, output2, durationMs, isComple
     return {
       title: (isComplete ? "已收到用户确认" : "等待用户确认") + (q0 ? ` · ${q0}` : ""),
       summary: q0 || void 0,
+      output: isComplete ? output2 : "",
+      items: [],
+      metrics: durationMetric(durationMs)
+    };
+  }
+  if (toolName === "send_notification") {
+    const titleText = clean1(a.title, 32);
+    const msgText = clean1(a.message || a.body, 56);
+    const head = (isComplete ? "已发送 Windows 提示" : "发送 Windows 提示") + (titleText ? ` · ${titleText}` : "");
+    return {
+      title: head,
+      summary: msgText || void 0,
       output: isComplete ? output2 : "",
       items: [],
       metrics: durationMetric(durationMs)

@@ -3203,7 +3203,7 @@ function ocDutyParamSummary(schema) {
   };
   return keys.map((k) => fmtProp(k, props[k] || {}, req.has(k), 0)).join(", ").slice(0, 500);
 }
-const OC_DUTY_MCP_OVERLAP_RE = /^(?:list_directory|find_files|search_files|read_files|read_image|apply_patch|write_files?|present_files|run_command|get_command_output|send_command_input|cancel_command|list_commands|wait|get_diagnostics|lsp|set_todos|update_plan|report_progress|list_skills|configure_mcp|see_now|desktop_\w+|handoff|start|bridge_\w+|work_\w+|workflow_\w+|automation_\w+)$/;
+const OC_DUTY_MCP_OVERLAP_RE = /^(?:list_directory|find_files|search_files|read_files|read_image|apply_patch|write_files?|present_files|run_command|get_command_output|send_command_input|cancel_command|list_commands|wait|get_diagnostics|lsp|set_todos|update_plan|report_progress|send_notification|list_skills|configure_mcp|see_now|desktop_\w+|handoff|start|bridge_\w+|work_\w+|workflow_\w+|automation_\w+)$/;
 function ocDutyToolsText(tools) { // hark-duty-tools-20261127 + duty-slim-20261129 + cache-all-20261214: 避免把 MCP tools/list 已有的 60+ 工具完整重复塞进值守任务文本
   const list = (Array.isArray(tools) ? tools : []).map((t) => t?.function || t).filter((f) => f && typeof f.name === "string");
   if (!list.length) return "";

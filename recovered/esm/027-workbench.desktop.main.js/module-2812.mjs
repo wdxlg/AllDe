@@ -85,7 +85,7 @@ var OC_PERMISSION_CATEGORY_OF = /* @__PURE__ */ new Map([
   ["configure_mcp", "mcpConfig"]
 ]);
 // 无需权限的工具（与扩展 module-0140 的 OC_PERMISSION_ALWAYS_ALLOWED 一致）：读取文件、搜索与列目录、诊断与 LSP、读取记忆与技能、任务卡与计划，三种模式都允许；旧的类别 / 单工具设置忽略
-var OC_PERMISSION_ALWAYS_NAMES = /* @__PURE__ */ new Set(["get_command_output", "wait", ...["read_files", "read_image", "present_files", "find_files", "search_files", "list_directory", "get_diagnostics", "lsp", "bridge_memory_brief", "bridge_memory_recall", "bridge_memory_search", "bridge_memory_status", "bridge_memory_digest", "bridge_memory_selftest", "list_skills", "bridge_search_sessions", "set_todos", "update_plan", "report_progress"]]);
+var OC_PERMISSION_ALWAYS_NAMES = /* @__PURE__ */ new Set(["get_command_output", "wait", ...["read_files", "read_image", "present_files", "find_files", "search_files", "list_directory", "get_diagnostics", "lsp", "bridge_memory_brief", "bridge_memory_recall", "bridge_memory_search", "bridge_memory_status", "bridge_memory_digest", "bridge_memory_selftest", "list_skills", "bridge_search_sessions", "set_todos", "update_plan", "report_progress", "send_notification"]]);
 var OC_PERMISSION_MODE_DEFAULTS = {
   ask: { danger: "ask", terminal: "ask", edit: "ask", screen: "allow", desktop: "ask", mcpConfig: "ask", mcp: "ask", other: "ask" },
   // allde-highrisk-autoallow-20261215: 自动允许下危险操作默认放行（与扩展 module-0140 一致）

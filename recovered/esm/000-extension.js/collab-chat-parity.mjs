@@ -1355,7 +1355,7 @@ export function classifyCollabToolCategory(name) {
   if (['run_command', 'send_command_input', 'cancel_command'].includes(bare)) return 'command';
   if (['apply_patch', 'write_file', 'edit_file', 'create_file'].includes(bare)) return 'edit';
   if (['team_inspect', 'read_files', 'read_image', 'find_files', 'search_files', 'codebase_search', 'list_directory', 'get_diagnostics', 'lsp', 'get_command_output', 'present_files', 'list_skills', 'skill', 'bridge_memory_brief', 'bridge_memory_recall', 'bridge_search_sessions'].includes(bare)) return 'read';
-  if (['set_todos', 'update_plan', 'report_progress', 'bridge_ask_user', 'wait', 'wait_for_event', 'subagent', 'subagent_fork', 'send_message', 'list_agents', 'wait_agent', 'interrupt_agent', 'list_subagent_models'].includes(bare)) return 'control';
+  if (['set_todos', 'update_plan', 'report_progress', 'send_notification', 'bridge_ask_user', 'wait', 'wait_for_event', 'subagent', 'subagent_fork', 'send_message', 'list_agents', 'wait_agent', 'interrupt_agent', 'list_subagent_models'].includes(bare)) return 'control';
   return toolCategory(n) || 'other';
 }
 

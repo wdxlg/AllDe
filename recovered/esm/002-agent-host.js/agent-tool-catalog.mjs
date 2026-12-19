@@ -19,7 +19,7 @@ var CORE_TOOL_NAMES = /* @__PURE__ */ new Set([
   // present-files: 交付产物的工具必须带完整定义发给模型，否则模型只看到 tool_search 里的名字，几乎不会用
   "present_files",
   // cache-all-20261218: 将高频批处理/提问/技能/看图/交接工具纳入固定核心集，避免对话中途调 tool_search 改动 tools 前缀击穿上游 KV 缓存
-  "bridge_batch", "ask_user", "bridge_ask_user", "list_skills", "skill", "see_now", "handoff"
+  "bridge_batch", "ask_user", "bridge_ask_user", "list_skills", "skill", "see_now", "handoff", "send_notification"
 ]);
 // tool-awareness-20261206: 工具按能力分组。模型不再只看到一长串工具名：系统提示里有按能力分组的工具地图（延迟加载的工具附一句用途），
 // tool_search 支持中英文能力关键词和 desktop_* 前缀，用户消息明显要用某类能力（看屏幕、操作桌面、记忆、协作、工作流…）时本轮直接加载并提示一句。
@@ -35,6 +35,7 @@ var OC_TOOL_GROUPS = [
   { id: "tasks", label: "Task card & progress 任务卡/进度", test: /^(?:set_todos|update_plan|report_progress|progress_widget|bridge_(?:create|update|claim|checkpoint|resume|review|integrate)_task|bridge_read_task_result|bridge_get_execution)$/, keywords: ["task", "todo", "plan", "progress", "任务", "任务卡", "进度", "计划", "待办"] },
   { id: "memory", label: "Memory & handoff 记忆/交接", test: /^(?:handoff|bridge_memory_\w+|bridge_search_sessions)$/, keywords: ["memory", "remember", "recall", "handoff", "note", "history", "session", "记忆", "记住", "回忆", "交接", "笔记", "历史"], intent: /记住|记下来|记忆|回忆|上次(?:说|做|聊)|之前(?:说|做|聊)过|交接|remember (?:this|that)|\brecall\b/i },
   { id: "ask", label: "Ask the user 向用户提问", test: /^(?:ask_user|bridge_ask_user|vscode_askQuestions)$/, keywords: ["ask", "question", "confirm", "choice", "提问", "询问", "确认", "选项"] },
+  { id: "notify", label: "Windows notifications 发送 Windows 系统提示", test: /^send_notification$/, keywords: ["notify", "notification", "toast", "alert", "remind", "windows", "提示", "通知", "提醒", "弹窗", "桌面通知", "系统提示"], intent: /通知我|提醒我|提示我|发(?:个|一条)?(?:系统|桌面|windows)?(?:通知|提示|提醒)|windows\s*(?:toast|notification|提示|通知)/i },
   { id: "subagents", label: "Subagents 子代理", test: /^(?:subagent|subagent_fork|send_message|list_agents|wait_agent|interrupt_agent|list_subagent_models)$/, keywords: ["subagent", "agent", "parallel", "fork", "子代理", "子代理", "并行"], intent: /子代理|子代理|\bsubagents?\b/i },
   { id: "collab", label: "Collaboration, team & messages 协作/团队/消息", test: /^bridge_(?:\w*collaboration|\w*team|\w*employees?|send_message|list_messages|wait_messages|ack_message|delegate_task|read_artifact)$/, keywords: ["collaboration", "team", "employee", "member", "message", "delegate", "协作", "团队", "员工", "成员", "消息", "委派"], intent: /协作|团队|员工|委派|分派给|collaborat/i },
   { id: "rules", label: "Rules & tool gates 规则/权限", test: /^bridge_(?:get_effective_rules|acknowledge_rules|get_tool_gates)$/, keywords: ["rule", "rules", "gate", "permission", "规则", "权限"] },
@@ -450,6 +451,7 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
     "Use list_directory (shallow), find_files (paths/globs), search_files (literal text by default; is_regex=true for regex), lsp (symbols/refs/hover; empty may be inconclusive—fall back to search_files), read_files (batch independent files, use line ranges for large files), and get_diagnostics (post-edit checks)."
   ] : []).filter((line) => describedToolNames.every((name) => availableToolNames.has(name) || !new RegExp(`\\b${name}\\b`).test(line)));
   if (availableToolNames.has(CONTEXT_EDIT_TOOL_NAME)) toolInstructions.push(contextEditInstructions()); // ctxedit-20261210:instr
+  if (availableToolNames.has("send_notification")) toolInstructions.push("Use send_notification to send a native Windows desktop toast notification when a long task/build/package finishes, an important error/blocker needs user attention, or the user explicitly asks to be notified; do not spam routine steps.");
   // 工具 schema 被压缩后仍须保留用户指定的行为及自定义工具的匹配依据。
   const routed = availableTools.filter(t => t.ocProfileTool && enabled(t.name));
   if (routed.length) {

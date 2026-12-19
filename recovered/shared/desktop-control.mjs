@@ -1,8 +1,8 @@
 // hark-winctl: AllDe 原生桌面控制工具（取代外部 MCP「Windows-MCP」）。
 // 底层是随扩展发布的 runtime/winctl/allde-winctl.exe（源码 vendor/allde-winctl，C#/.NET Framework 4.x，JSON 行协议走 stdin/stdout）。
 // 工具与 see_now 一样登记在文件工具表（module-0030）里，因此编辑器原生对话与 Bridge 共用同一套定义、门禁与权限类别。
-// 不再提供的旧工具：PowerShell/FileSystem/Process/Registry/Scrape/Screenshot/Snapshot/Notification
-// （分别用 run_command、read_files/apply_patch、browser_open、see_now 代替）；ControlStatus 与 DisplayInventory 合并为 desktop_status。
+// 不再提供的旧工具：PowerShell/FileSystem/Process/Registry/Scrape/Screenshot/Snapshot
+// （分别用 run_command、read_files/apply_patch、browser_open、see_now 代替；Notification 改为内置 send_notification）；ControlStatus 与 DisplayInventory 合并为 desktop_status。
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -147,7 +147,7 @@ export const DESKTOP_LEGACY_TOOL_MAP = Object.freeze({
   Type: 'desktop_type', MultiEdit: 'desktop_type', Scroll: 'desktop_scroll', Move: 'desktop_move', Shortcut: 'desktop_shortcut', App: 'desktop_app',
   Clipboard: 'desktop_clipboard', Wait: 'desktop_wait', WaitFor: 'desktop_wait',
   PowerShell: 'run_command', FileSystem: 'read_files / apply_patch', Process: 'run_command', Registry: 'run_command',
-  Scrape: 'browser_open', Screenshot: 'see_now', Snapshot: 'desktop_inspect + see_now', Notification: null
+  Scrape: 'browser_open', Screenshot: 'see_now', Snapshot: 'desktop_inspect + see_now', Notification: 'send_notification'
 });
 export const DESKTOP_ROUTING_NOTE = '看屏幕、截图、看视频用 see_now（单张截图 action:"peek"）；操作 Windows 窗口优先 desktop_windows → desktop_inspect → desktop_uia（后台不动鼠标），发文字用 desktop_send_text（回读核对后才提交）；微信等自绘界面用 desktop_inspect view:"ocr" 读字、desktop_click_text 按文字点击；必要时才用 desktop_click / desktop_type / desktop_shortcut 等键鼠工具。';
 

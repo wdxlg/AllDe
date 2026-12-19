@@ -339,6 +339,17 @@ function bridgePresentation(toolName, args, resultText2, structuredContent, isEr
     const hoverOutput = operationId === "hover" ? blockBetween(resultText2, "--- CONTENT BEGIN ---", "--- CONTENT END ---") : void 0;
     return { kind: "lsp", title: `LSP \xB7 ${operation}`, subtitle: resultSummary, items, input: void 0, output: isError ? output2 : hoverOutput };
   }
+  if (toolName === "send_notification") {
+    const titleText = typeof args.title === "string" && args.title.trim() ? args.title.trim() : "AllDe";
+    const bodyText = typeof args.message === "string" && args.message.trim() ? args.message.trim() : void 0;
+    return {
+      kind: "progress",
+      title: `发送 Windows 提示 · ${titleText}`,
+      subtitle: bodyText ? (bodyText.length > 80 ? `${bodyText.slice(0, 79)}…` : bodyText) : void 0,
+      input: void 0,
+      output: output2
+    };
+  }
   return { kind: "generic", title: toolName, input, output: output2 };
 }
 export { asRecord3, boundedText, recordArray, uniqueStrings, stringField, numberField, blockBetween, parseListDirectoryItems, parseDiagnosticsItems, parseLspItems, diffPath, parseUnifiedDiffPreview, bridgePresentation, MAX_DIFF_PREVIEW_FILES, MAX_DIFF_PREVIEW_HUNKS_PER_FILE, MAX_DIFF_PREVIEW_LINES_PER_HUNK };

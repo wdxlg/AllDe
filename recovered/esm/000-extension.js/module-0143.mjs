@@ -22,6 +22,7 @@ import pathAiReview from 'node:path';
 import fsTakeover from 'node:fs';
 import { SPEC_MODE_TOOL, SPEC_STAGES, SPEC_STAGE_LABELS, SpecModeStore, isSpecGatedTool } from './spec-mode.mjs';
 import { toolTimeoutMs, runWithToolTimeout, spillLargeResult, RepeatCallGuard, SESSION_SEARCH_TOOL, searchSessions } from './tool-guards.mjs';
+import { SEND_NOTIFICATION_TOOL, SEND_NOTIFICATION_TOOL_NAME, normalizeSendNotificationInput, sendWindowsNotification, formatSendNotificationForModel } from './windows-notify.mjs';
 import { isWaitLikeTool, isUpdateNonBlockingTool } from './bridge-long-call.mjs';
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/extensions/allde/dist/extension.js
@@ -655,7 +656,7 @@ var BridgeToolDispatcher = class {
     try {
       const raw = String(rawToolName || "");
       if (raw.startsWith("ext__") && !this.findCustomToolSafe(raw)) return false;
-      const own = [SET_TODOS_TOOL, UPDATE_PLAN_TOOL, REPORT_PROGRESS_TOOL, BRIDGE_BATCH_TOOL, CONFIGURE_MCP_TOOL, SHADOW_CHECKPOINT_TOOL, SPEC_MODE_TOOL, CLAIM_FILES_TOOL];
+      const own = [SET_TODOS_TOOL, UPDATE_PLAN_TOOL, REPORT_PROGRESS_TOOL, SEND_NOTIFICATION_TOOL, BRIDGE_BATCH_TOOL, CONFIGURE_MCP_TOOL, SHADOW_CHECKPOINT_TOOL, SPEC_MODE_TOOL, CLAIM_FILES_TOOL];
       let found = false;
       for (const name of new Set([raw, this.guardToolName(raw)])) {
         const def = own.find((tool) => tool?.name === name) ?? BRIDGE_TOOL_DEFINITIONS.find((tool) => tool.name === name) ?? getIdeToolDefinition(name) ?? this.findCustomToolSafe(name) ?? this.deps.nativeRea?.definition?.(name);
@@ -1580,7 +1581,7 @@ var BridgeToolDispatcher = class {
     const waiting = this.taskStore.outstandingForOwner(taskOwnerId);
     // Owner-scoped, server-side fail-closed gate. Only checking user answers,
     // communicating wait status, reading rules and cancelling unsafe commands remain available.
-    const waitingExceptions = new Set(["bridge_ask_user", "report_progress",
+    const waitingExceptions = new Set(["bridge_ask_user", "report_progress", SEND_NOTIFICATION_TOOL_NAME,
       "start", "bridge_get_effective_rules", "bridge_acknowledge_rules", "cancel_command"]);
     // A pending task-board question must not lock out its owner's duty reconnect/check/leave.
     const dutyControl = toolName === "duty" ? (args?.action || args?.status || (args?.task_id ? "check" : "wait"))
@@ -1829,6 +1830,10 @@ var BridgeToolDispatcher = class {
         } catch {
           presentationArgs = args;
         }
+      } else if (toolName === SEND_NOTIFICATION_TOOL_NAME) {
+        args = normalizeSendNotificationInput(args);
+        presentationArgs = args;
+        if (publicDefinition) validateToolInput(publicDefinition.name, publicDefinition.inputSchema, args);
       } else if (publicDefinition) {
         validateToolInput(publicDefinition.name, publicDefinition.inputSchema, args);
       }
@@ -1935,6 +1940,22 @@ var BridgeToolDispatcher = class {
       if (toolName === SESSION_SEARCH_TOOL.name) {
         const result = searchSessions(this.taskStore, args);
         this.finishActivity(activityId, "completed", Date.now() - startedAt, void 0, bridgePresentation(toolName, args, result.content[0].text, result.structuredContent, false));
+        return result;
+      }
+      if (toolName === SEND_NOTIFICATION_TOOL_NAME) {
+        const out = await sendWindowsNotification(args, {
+          owner: taskOwnerId,
+          signal: extra.signal,
+          log: (message2) => this.deps.log(message2)
+        });
+        const text2 = formatSendNotificationForModel(out);
+        const isErr = out.status === "error";
+        const result = {
+          isError: isErr || void 0,
+          content: [{ type: "text", text: text2 }],
+          structuredContent: out
+        };
+        this.finishActivity(activityId, isErr ? "error" : "completed", Date.now() - startedAt, isErr ? text2 : void 0, bridgePresentation(toolName, presentationArgs, text2, out, isErr));
         return result;
       }
       if (toolName === LIST_SKILLS_TOOL.name) {

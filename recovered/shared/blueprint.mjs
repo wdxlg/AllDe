@@ -13,7 +13,7 @@ const LIMIT = 8;
 const text = (s, max = 4000) => typeof s === 'string' ? s.trim().slice(0, max) : '';
 const must = (condition, reason) => { if (!condition) throw new Error(reason); };
 const READ = new Set(['read_files', 'read_image', 'list_directory', 'find_files', 'search_files', 'codebase_search',
-  'get_diagnostics', 'lsp', 'set_todos', 'update_plan', 'bridge_ask_user', 'present_files', 'report_progress']);
+  'get_diagnostics', 'lsp', 'set_todos', 'update_plan', 'bridge_ask_user', 'present_files', 'report_progress', 'send_notification']);
 const BUILD = new Set([...READ, 'apply_patch', 'run_command', 'get_command_output', 'cancel_command', 'send_command_input']);
 const ROLES = {
   think: ['需求设计', '通过提问厘清目标、限制和验收条件，最终输出可交接的设计文档。只读，不实施。'],

@@ -524,33 +524,65 @@ reg("allde.notify.os", (accessor, args) => {
   const host = accessor.get(IHostService);
   const commands = accessor.get(ICommandService);
   const title = String(args.title || "AllDe").replace(/`/g, "'").slice(0, 120);
-  const body = String(args.body || "").replace(/`/g, "'").slice(0, 400);
+  const body = String(args.body || "").replace(/`/g, "'").slice(0, 500);
   const open = typeof args.open === "string" && args.open ? args.open : "";
   const openArgs = Array.isArray(args.args) ? args.args : [];
   // hark-toast-buttons-20261129: 新增参数 actions?: string[]（通知上的按钮，最多 5 个，按下哪个由调用方处理）、keepAliveMs?（Windows 横幅超时进入通知中心后按钮仍可用的时长）、
   // cancelKey?（之后用 allde.notify.os.clear { cancelKey } 撤下这条通知）。返回 { supported, clicked, actionIndex }。
   // 没给 actions 时保持原样：有 open 就带「打开」按钮；点通知正文或「打开」= 把窗口拉到前台并执行 open。给了 actions 时，只有点正文（没按按钮）才拉前台 + 执行 open。
+  // windows-notify: 新增 silent?、keepOnFocus?、wait?（默认 true；false 时立即返回并在后台保留点击唤起监听）、timeoutMs?（等待点击超时，不清除通知中心里的通知）。
   const custom = Array.isArray(args.actions) ? args.actions.filter((a) => typeof a === "string" && a.trim()).map((a) => a.replace(/`/g, "'").slice(0, 40)).slice(0, 5) : [];
   const actions = custom.length ? custom : open ? ["\u6253\u5f00"] : void 0;
   const keepAliveMs = Number(args.keepAliveMs) > 0 ? Math.min(Number(args.keepAliveMs), 4 * 60 * 60 * 1e3) : void 0;
   const cancelKey = typeof args.cancelKey === "string" && args.cancelKey ? args.cancelKey : "";
+  const silent = args.silent === true;
+  const keepOnFocus = args.keepOnFocus === true;
+  const wait = args.wait !== false;
+  const timeoutMs = Number(args.timeoutMs) > 0 ? Math.min(Number(args.timeoutMs), 4 * 60 * 60 * 1e3) : 0;
   let source;
   if (cancelKey) {
     OC_TOAST_CANCELS.get(cancelKey)?.cancel();
     source = ocToastCancelSource();
     OC_TOAST_CANCELS.set(cancelKey, source);
   }
-  return Promise.resolve(host.showToast({ title, body, actions, keepAliveMs, dedupeKey: typeof args.dedupeKey === "string" && args.dedupeKey ? args.dedupeKey : void 0 }, source ? source.token : OC_TOAST_NO_CANCEL)).then(async (result) => {
+  const toastPromise = Promise.resolve(host.showToast({
+    title,
+    body,
+    silent,
+    keepOnFocus,
+    actions,
+    keepAliveMs,
+    dedupeKey: typeof args.dedupeKey === "string" && args.dedupeKey ? args.dedupeKey : void 0
+  }, source ? source.token : OC_TOAST_NO_CANCEL)).then(async (result) => {
     const actionIndex = result && typeof result.actionIndex === "number" ? result.actionIndex : void 0;
     const clicked = !!(result && (result.clicked || actionIndex !== void 0));
     if (clicked && (!custom.length || actionIndex === void 0)) {
       try { await host.focus(mainWindow, { mode: 2 }); } catch {}
       if (open) { try { await commands.executeCommand(open, ...openArgs); } catch {} }
     }
-    return { supported: result?.supported !== false, clicked, actionIndex };
+    return { supported: result?.supported !== false, suppressed: Boolean(result?.suppressed), clicked, actionIndex };
   }).finally(() => {
     if (cancelKey && OC_TOAST_CANCELS.get(cancelKey) === source) OC_TOAST_CANCELS.delete(cancelKey);
   });
+  if (!wait) {
+    toastPromise.catch(() => {});
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (val) => { if (!settled) { settled = true; clearTimeout(timer); resolve(val); } };
+      const timer = setTimeout(() => done({ supported: true, delivered: true, clicked: false }), 250);
+      toastPromise.then((res) => done(res), () => done({ supported: false, clicked: false }));
+    });
+  }
+  if (timeoutMs > 0) {
+    toastPromise.catch(() => {});
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (val) => { if (!settled) { settled = true; clearTimeout(timer); resolve(val); } };
+      const timer = setTimeout(() => done({ supported: true, delivered: true, clicked: false, timedOut: true }), timeoutMs);
+      toastPromise.then((res) => done(res), () => done({ supported: false, clicked: false }));
+    });
+  }
+  return toastPromise;
 });
 // hark-toast-buttons-20261129: 撤下一条带 cancelKey 的系统通知（例如窗口内已经回答了同一个确认）。返回是否找到。
 reg("allde.notify.os.clear", (accessor, args) => {

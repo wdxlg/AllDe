@@ -758,7 +758,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
     
     try{for(const r of (globalThis.__tcRecentRoots||[]))add(r);}catch{}
     return out.filter(x=>{try{return fs.existsSync(x.path);}catch{return false;}}).slice(0,12);}
-  const PERM_READ=/^(read_files|read_image|find_files|search_files|list_directory|get_diagnostics|lsp|codebase_search|bridge_search_sessions|search_sessions|get_command_output|list_agents|see_now|desktop_status|desktop_windows|desktop_inspect|desktop_wait)$|^(read|list|get|find|search|grep|glob|view|show|query|describe|lookup|fetch)[_-]|[_-](read|list|get|search|status|info)$/i;
+  const PERM_READ=/^(read_files|read_image|find_files|search_files|list_directory|get_diagnostics|lsp|codebase_search|bridge_search_sessions|search_sessions|get_command_output|list_agents|see_now|send_notification|desktop_status|desktop_windows|desktop_inspect|desktop_wait)$|^(read|list|get|find|search|grep|glob|view|show|query|describe|lookup|fetch)[_-]|[_-](read|list|get|search|status|info)$/i;
   function permKind(name){const bare=String(name||'').split('__').pop().replace(/^mcp_[^_]+_/,'');if(PERM_READ.test(name)||PERM_READ.test(bare))return 'read';if(/^desktop_/.test(bare))return 'desktop';/* hark-winctl */if(/^(run_command|send_command_input|cancel_command)$/.test(bare)||/(^|_)(run|exec|execute|shell|terminal|command)(_|$)/i.test(bare))return 'command';if(bare==='apply_patch'||/(^|_)(write|edit|patch|create|delete|remove|move|rename|update|insert|replace)(_|$)/i.test(bare))return 'write';return 'other';}
   const permPending=new Map();
   async function permGate(member,def,name,input,cts){const mode=member?.__perm;if(!mode||def?.via==='local')return;const kind=permKind(name);if(kind==='read')return;

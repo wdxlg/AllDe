@@ -1252,7 +1252,7 @@ var BridgeTaskStore = class {
       }
       return { actions, reads };
     }
-    if (/^(?:set_todos|update_plan|report_progress|progress_widget|start|handoff|wait|wait_for_event|tool_search|list_skills|skill|present_files|get_command_output|cancel_command|send_command_input|duty(?:_[a-z0-9_]+)?|chat_(?:join|send|read|wait)|bridge_(?:get_effective_rules|acknowledge_rules|ask_user|memory_[a-z0-9_]+|get_tool_gates|join_collaboration|leave_collaboration|get_collaboration|get_execution|list_messages|wait_messages|ack_message|send_message|wait_team|get_team|list_employees|search_history)|work_list|work_get|automation_list|workflow_list|workflow_get|workflow_status)$/.test(t)) {
+    if (/^(?:set_todos|update_plan|report_progress|progress_widget|send_notification|start|handoff|wait|wait_for_event|tool_search|list_skills|skill|present_files|get_command_output|cancel_command|send_command_input|duty(?:_[a-z0-9_]+)?|chat_(?:join|send|read|wait)|bridge_(?:get_effective_rules|acknowledge_rules|ask_user|memory_[a-z0-9_]+|get_tool_gates|join_collaboration|leave_collaboration|get_collaboration|get_execution|list_messages|wait_messages|ack_message|send_message|wait_team|get_team|list_employees|search_history)|work_list|work_get|automation_list|workflow_list|workflow_get|workflow_status)$/.test(t)) {
       return { actions: 0, reads: 0 };
     }
     if (/^(?:apply_patch|write_file|edit_file|create_file|delete_file|run_command|configure_mcp|subagent|subagent_fork|bridge_delegate_task|bridge_create_task|bridge_claim_task|bridge_update_task|bridge_spec|bridge_checkpoints|work_claim|work_create|work_update|workflow_run|automation_run_now)$/.test(t) || /^desktop_/.test(t)) {
