@@ -552,6 +552,7 @@ function createChatEventStreamProcessor(timers, onContentDelta, onReasoningDelta
           ...completedToolCalls.length ? { tool_calls: completedToolCalls } : {}
         },
         finishReason,
+        ...!done && !finishReason ? { streamUnfinished: true } : {},
         emittedContent,
         ...usage ? { usage } : {}
       };
@@ -677,6 +678,7 @@ function codexOutputSnapshot(payload, collectMedia = ocResponseMedia) {
   return { content: content.join(""), reasoning: reasoning.join(""), toolCalls };
 }
 function createCodexEventStreamProcessor(timers, onContentDelta, onReasoningDelta, requireCompletedEvent) {
+  let receivedDone = false;
   const toolCalls = /* @__PURE__ */ new Map();
   // output_item.done 与 response.completed 经常包含相同的文件；只写入一次。
   const mediaItems = new Set();
@@ -788,11 +790,12 @@ function createCodexEventStreamProcessor(timers, onContentDelta, onReasoningDelt
   };
   const processEvent = (event) => {
     const data = event.split(/\r?\n/).filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n").trim();
-    if (!data || data === "[DONE]") return;
+    if (!data) return;
+    if (data === "[DONE]") { receivedDone = true; return; }
     timers.markFirstToken();
     const payloads = ocParseSseJsonPayloads(data, "Codex Responses stream returned invalid JSON");
     for (const item of payloads) {
-      if (item === "[DONE]") return;
+      if (item === "[DONE]") { receivedDone = true; return; }
       processPayload(item);
     }
   };
@@ -815,7 +818,7 @@ function createCodexEventStreamProcessor(timers, onContentDelta, onReasoningDelt
     },
     result() {
       if (requireCompletedEvent && finishReason !== "completed") {
-        throw new Error("Codex Responses stream closed before response.completed.");
+        throw Object.assign(new Error("Codex Responses stream closed before response.completed."), { code: 'OC_UNFINISHED_STREAM' });
       }
       const completedToolCalls = [...toolCalls.entries()].filter(([, call]) => call.name).map(([key, call]) => ({
         id: call.id ?? key,
@@ -829,6 +832,7 @@ function createCodexEventStreamProcessor(timers, onContentDelta, onReasoningDelt
           ...completedToolCalls.length ? { tool_calls: completedToolCalls } : {}
         },
         finishReason,
+        ...!receivedDone && !finishReason ? { streamUnfinished: true } : {},
         emittedContent,
         ...usage ? { usage } : {}
       };
@@ -946,6 +950,7 @@ function createAnthropicEventStreamProcessor(timers, onContentDelta, onReasoning
   let finishReason;
   let usageRecord;
   let messageStopped = false;
+  let receivedDone = false;
   let dataEvents = 0;
   const processPayload = (payload) => {
     if (payload?.type === "error" || payload?.error) {
@@ -1027,12 +1032,13 @@ function createAnthropicEventStreamProcessor(timers, onContentDelta, onReasoning
   };
   const processEvent = (event) => {
     const data = event.split(/\r?\n/).filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n").trim();
-    if (!data || data === "[DONE]") return;
+    if (!data) return;
+    if (data === "[DONE]") { receivedDone = true; return; }
     dataEvents += 1;
     timers.markFirstToken();
     const payloads = ocParseSseJsonPayloads(data, "Anthropic Messages stream returned invalid JSON");
     for (const item of payloads) {
-      if (item === "[DONE]") return;
+      if (item === "[DONE]") { receivedDone = true; return; }
       processPayload(item);
     }
   };
@@ -1074,6 +1080,7 @@ function createAnthropicEventStreamProcessor(timers, onContentDelta, onReasoning
           ...completedToolCalls.length ? { tool_calls: completedToolCalls } : {},
           ...retainedThinking.length ? { anthropic_thinking: retainedThinking } : {}
         },
+        ...!messageStopped && !receivedDone && !finishReason ? { streamUnfinished: true } : {},
         finishReason: finishReason ?? (completedToolCalls.length ? "tool_calls" : "stop"),
         emittedContent,
         ...usage ? { usage } : {}

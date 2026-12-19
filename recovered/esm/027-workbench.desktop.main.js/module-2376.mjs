@@ -14,6 +14,7 @@ import { WorkbenchObjectTree } from "./module-0636.mjs";
 import { ChatAccessibilityProvider } from "./module-2209.mjs";
 import { isRequestVM, isResponseVM } from "./module-0978.mjs";
 import { quoteActions } from './chat-message-quotes.mjs';
+import { watchQuoteSelection } from './chat-quote-range.mjs';
 import { ocCompactChatRows, ocEnsureReplyEnhanceStyles } from "./allde-reply-enhance.mjs";
 import { localize } from "./module-0001.mjs";
 import { asCssVariable, asCssVariableWithDefault } from "./module-0226.mjs";
@@ -194,6 +195,7 @@ var ChatListWidget = class extends Disposable {
     this._paddingBottom = options3.paddingBottom ?? 0;
     this._lastItemIdContextKey = ChatContextKeys.lastItemId.bindTo(this.contextKeyService);
     this._container = container3;
+    this._register(watchQuoteSelection(container3, this._getQuoteWidget));
     const updateInlineReferencesStyle = () => {
       const style = this.configurationService.getValue("chat.inlineReferences.style" /* InlineReferencesStyle */);
       this._container.classList.toggle("chat-inline-references-link-style", style === "link");
@@ -559,7 +561,7 @@ var ChatListWidget = class extends Disposable {
       [ChatContextKeys.responseIsFiltered.key, isResponseVM(selected) && !!selected.errorDetails?.responseIsFiltered],
       [ChatContextKeys.isKatexMathElement.key, isKatexElement]
     ]);
-    const quotes = quoteActions(this._getQuoteWidget?.(), selected, target);
+    const quotes = quoteActions(this._getQuoteWidget?.(), selected, target, this._container);
     this.contextMenuService.showContextMenu({
       menuId: MenuId.ChatContext,
       getActions: () => quotes,

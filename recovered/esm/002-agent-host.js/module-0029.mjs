@@ -12,7 +12,7 @@ import { agentToolResultContent } from "./module-0065.mjs";
 import { buildFreshTurnMessages, steeringYieldResult } from "./agent-turn.mjs";
 import { CONTEXT_EDIT_TOOL_NAME, createContextEditor } from "./agent-context-edit.mjs"; // ctxedit-20261210:import
 import { OC_TEXT_TOOL_PLACEHOLDER, ocTextToolCallResidue, ocStripTextToolCalls, ocRepeatLoopDetected } from "./agent-context.mjs";
-import { waitForModelDependency } from "./model-dependency-wait.mjs";
+import { requireAssistantStreamEnd, waitForModelDependency } from "./model-dependency-wait.mjs";
 import { createContextCompactor } from "./agent-compaction.mjs";
 import { promptToolsInstruction, toPromptToolMessages, buildAgentRequestHeaders, buildChatRequestBody, buildAnthropicRequestBody, buildResponsesRequestBody } from "./agent-request.mjs";
 import { MAX_UNAVAILABLE_TOOL_ATTEMPTS, patchTargetPaths, toolFailureText, createToolCallExecutor } from "./agent-tool-exec.mjs";
@@ -2559,6 +2559,11 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         } else {
           completion = await requestChatOrPrompt(endpoint);
         }
+        // A clean socket EOF is not a protocol finish. Check before flushing
+        // pending tool deltas, resetting counters or dispatching any tool.
+        if (!isDutyModel && !sessionGoal?.terminal && !ocCardStopped()) {
+          requireAssistantStreamEnd(input2, completion);
+        }
         clearToolDeltaTimers(true);
       } catch (error2) {
         clearToolDeltaTimers(false);
@@ -2578,12 +2583,14 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           endpoint = ocExtraQueryUrl(normalizeChatCompletionsUrl(deepSeekBaseUrl), input2.extraQuery);
           openaiResponses = false;
           responses = false;
-          completion = await requestChatOrPrompt(endpoint);
-          clearToolDeltaTimers(true);
           if (autoRouteKey) {
             if (unsupportedResponsesRoutes.size >= 64) unsupportedResponsesRoutes.delete(unsupportedResponsesRoutes.keys().next().value);
             unsupportedResponsesRoutes.set(autoRouteKey, Date.now() + 5 * 6e4);
           }
+          // Run the compatibility request inside the same protected request
+          // path. A second disconnect inside this catch used to escape it.
+          step -= 1;
+          continue;
         } else if (!isDutyModel && contextSettings.auto && cs.baseSystemContent !== void 0 && !streamedOutput && !input2.signal?.aborted && isContextOverflowError(error2)) {
           // AllDe context-fixes step01: 先从报错里学习真实窗口（立即用于本次重试，并通知扩展持久化），最多重试 2 次、逐次加强压缩。
           const reportedLimit = parseContextLimitFromError(error2);
@@ -2634,10 +2641,11 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           }
           // hark-auto-retry-20261206: 可恢复的错误（回复中途断开、网络错误、5xx/限流、等待超时）：消息历史不变，整步重新请求
           // Dependency outages suspend the step without consuming a retry.
-          const recoveredDependency = !isDutyModel && ocAutoRetryable(error2) && await waitForModelDependency(input2, error2,
-            (reason, elapsedMs) => emitTrace({ type: "dependency_wait", step, data: { reason, elapsedMs } }), ocCardStopped);
+          const stopWaiting = () => ocCardStopped() || !!sessionGoal?.terminal;
+          const recoveredDependency = !isDutyModel && !stopWaiting() && ocAutoRetryable(error2) && await waitForModelDependency(input2, error2,
+            (reason, elapsedMs) => emitTrace({ type: "dependency_wait", step, data: { reason, elapsedMs } }), stopWaiting);
           input2.signal?.throwIfAborted();
-          if (!ocCardStopped() && (recoveredDependency || (ocAutoRetryUsed < ocAutoRetryMax && ocAutoRetryable(error2)))) {
+          if (!stopWaiting() && (recoveredDependency || (ocAutoRetryUsed < ocAutoRetryMax && ocAutoRetryable(error2)))) {
             // hark-retry-dedup-20261206: 断开前已经显示的文本留着；下次请求带上它，要求模型从断开处接着写
             ocCarryAttempt(ocShownThisAttempt, ocThinkThisAttempt, ocToolArgsThisAttempt); // retry-resume-20261208:carry
             ocSetRetryNote();
@@ -2875,7 +2883,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         sessionGoal?.acceptFinal(step);
         return {
           status: "completed",
-          answer: typeof message.content === "string" ? message.content : JSON.stringify(message.content ?? ""),
+          answer: message.content == null ? "" : typeof message.content === "string" ? message.content : JSON.stringify(message.content),
           trace,
           toolNames,
           answerStreamed: Boolean(completion.emittedContent && input2.onTrace),

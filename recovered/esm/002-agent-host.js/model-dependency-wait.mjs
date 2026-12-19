@@ -133,6 +133,27 @@ async function assistantState(url, input) {
   return model.arena_ready === false ? '模型助手已响应，原模型尚未就绪' : '';
 }
 
+function isLocalAssistant(input, url) {
+  return local(url.hostname) && url.protocol === 'http:' && recognizeProvider({
+    id: String(input.providerKey || '').replace(/^managed-/, ''), name: input.providerName,
+    apiKey: input.apiKey, baseUrl: input.baseUrl, models: [input.model]
+  }).isArena;
+}
+
+// Some gateways end ordinary streams at EOF. Only enforce explicit stream
+// termination for the local assistant; never reissue a completed JSON reply.
+export function requireAssistantStreamEnd(input, completion) {
+  if (!completion?.streamUnfinished || input.dutyModel === true) return;
+  input.signal?.throwIfAborted();
+  let url;
+  try { url = new URL(input.baseUrl); } catch { return; }
+  if (!isLocalAssistant(input, url)) return;
+  const error = new Error('模型助手的响应流在结束标记前断开');
+  error.code = 'OC_UNFINISHED_STREAM';
+  if (typeof completion.message?.content === 'string') error.partialAnswer = completion.message.content;
+  throw error;
+}
+
 export async function waitForModelDependency(input, error, notify, stopped) {
   const signal = input.signal;
   const status = Number(error?.status || 0);
@@ -142,14 +163,12 @@ export async function waitForModelDependency(input, error, notify, stopped) {
   try { url = new URL(input.baseUrl); } catch { return false; }
   // Match the same local provider identity as the AllDe model catalog. Do not
   // infer a helper outage from a generic fetch failure or a random local URL.
-  const assistant = local(url.hostname) && url.protocol === 'http:' && recognizeProvider({
-    id: String(input.providerKey || '').replace(/^managed-/, ''), name: input.providerName,
-    apiKey: input.apiKey, baseUrl: input.baseUrl, models: [input.model]
-  }).isArena;
+  const assistant = isLocalAssistant(input, url);
+  const premature = error?.code === 'OC_UNFINISHED_STREAM';
   const proxy = failedProxy(url, error);
   const transport = /fetch failed|network|socket|connect|terminated|timeout|timed out|ECONN|ENET|EHOST|EAI_AGAIN|ENOTFOUND|UND_ERR|断流|断开|超时|网络/i.test(
     [error?.name, error?.code, error?.cause?.code, error?.message].join(' '));
-  if (!transport && !proxy && !(assistant && (status || /启动|重启|starting|initializing/i.test(error?.message)))) return false;
+  if (!transport && !proxy && !(assistant && (premature || status || /启动|重启|starting|initializing/i.test(error?.message)))) return false;
   if (!assistant && local(url.hostname)) return false;
   const started = Date.now();
   let reason = '', delay = 1500, uncertainSince;
@@ -161,6 +180,9 @@ export async function waitForModelDependency(input, error, notify, stopped) {
     if (!status && offline()) next = '电脑网络已断开';
     if (!next && assistant) {
       next = await assistantState(url, input);
+      // An incomplete frame alone is not proof the service is down. A healthy
+      // service or an ambiguous first probe uses the normal bounded retry path.
+      if (premature && !reason && next !== helperDown && next !== helperStarting) return false;
       if (next === null) return false;
       // A missing catalog, a slow health endpoint or an unready account is
       // not proof of shutdown. Let normal bounded error handling take over.

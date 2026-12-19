@@ -46,8 +46,9 @@ export function withReplySources(result, request, history) {
     if (part.kind !== 'markdownContent' && part.kind !== 'markdownVuln') continue;
     const md = part.content?.value;
     if (typeof md !== 'string' || !md.includes('>')) continue;
-    for (const match of md.matchAll(/^ {0,3}>[ \t]+([^\r\n]+)/gm)) {
-      const text = compact(match[1]);
+    // A single blockquote may have several source lines or paragraphs.
+    for (const match of md.matchAll(/^ {0,3}>[^\r\n]*(?:\r?\n {0,3}>[^\r\n]*)*/gm)) {
+      const text = compact(match[0].replace(/^ {0,3}>[ \t]?/gm, ''));
       if (!text || text.length > 4000 || refs.some(r => r.text === text)) continue;
       users ??= [...history.filter(u => u.id !== request.id), request].filter(u => u.session?.sessionResource?.toString() === session);
       const source = uniqueQuoteSource(users, text, request.attachedContext, session);
