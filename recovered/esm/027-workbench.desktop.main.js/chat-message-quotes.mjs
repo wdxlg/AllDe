@@ -64,31 +64,56 @@ export function quoteActions(widget, item, target, container) {
 const styles = `
 ::highlight(allde-quoted-text) { background-color:color-mix(in srgb,var(--vscode-focusBorder,#e2b542) 46%,transparent); color:inherit }
 .interactive-item-container .value :is(.rendered-markdown,.chat-request-bubble,.chat-request-text), .interactive-item-container .allde-quote-card span { user-select:text; -webkit-user-select:text }
-.monaco-workbench :is(div.allde-quote-card,blockquote.allde-reply-quote) {
-  --quote-base:var(--vscode-editor-background, #202124); --quote-ink:var(--vscode-foreground);
-  --quote-fill:color-mix(in srgb,var(--quote-ink) 7%,var(--quote-base));
-  --quote-edge:var(--vscode-contrastBorder,color-mix(in srgb,var(--quote-ink) 15%,var(--quote-base)));
-  position:relative; box-sizing:border-box; width:fit-content; min-width:0; max-width:min(calc(100% - 14px),56ch);
-  margin:7px 9px 9px 1px; padding:9px 13px 10px; border:1px solid var(--quote-edge); border-radius:13px;
-  background:var(--quote-fill); color:var(--quote-ink); line-height:1.55; font-size:.97em; cursor:pointer;
-  white-space:pre-wrap; overflow:visible; overflow-wrap:anywhere; text-align:start; user-select:text }
-.monaco-workbench :is(div.allde-quote-card,blockquote.allde-reply-quote)::after {
-  content:''; position:absolute; right:-5px; top:15px; width:8px; height:8px; pointer-events:none;
-  transform:rotate(45deg); background:var(--quote-fill); border-top:1px solid var(--quote-edge); border-right:1px solid var(--quote-edge) }
-.monaco-workbench :is(div.allde-quote-card,blockquote.allde-reply-quote):hover {
-  --quote-fill:color-mix(in srgb,var(--quote-ink) 11%,var(--quote-base)); --quote-edge:var(--vscode-focusBorder) }
-.monaco-workbench div.allde-quote-card { display:flex; align-items:flex-start; gap:6px; margin-inline-start:auto }
-.allde-quote-card button { background:none; color:inherit; border:0; padding:0; display:flex; flex-direction:column; text-align:start; font:inherit; min-width:0; gap:2px; cursor:pointer; user-select:text }
+/* Match Chat's own request bubble. The elbow occupies the gutter, not the text. */
+.monaco-workbench div.allde-quote-card,
+.monaco-workbench .interactive-item-container .value blockquote.allde-reply-quote,
+.monaco-workbench .interactive-item-container .value blockquote.allde-reply-quote + p {
+  box-sizing:border-box; width:fit-content; min-width:0; max-width:min(90%,72ch);
+  padding:8px 12px; border:0; border-radius:var(--vscode-cornerRadius-medium,8px);
+  background:var(--vscode-chat-requestBubbleBackground); color:inherit;
+  font:inherit; text-align:start; overflow-wrap:anywhere; user-select:text }
+.monaco-workbench div.allde-quote-card,
+.monaco-workbench .interactive-item-container .value blockquote.allde-reply-quote {
+  --quote-inset:min(10%,3.5em);
+  position:relative; overflow:visible; cursor:pointer;
+  color:color-mix(in srgb,var(--vscode-foreground) 84%,transparent) }
+.monaco-workbench div.allde-quote-card:hover,
+.monaco-workbench .interactive-item-container .value blockquote.allde-reply-quote:hover {
+  background:var(--vscode-chat-requestBubbleHoverBackground,var(--vscode-chat-requestBubbleBackground)); color:var(--vscode-foreground) }
+.monaco-workbench .interactive-item-container .value blockquote.allde-reply-quote {
+  display:block; margin:12px 0 8px; margin-inline-start:var(--quote-inset); white-space:normal }
+.monaco-workbench .interactive-item-container .value blockquote.allde-reply-quote > p {
+  margin:0; white-space:pre-wrap; color:inherit }
+.monaco-workbench .interactive-item-container .value blockquote.allde-reply-quote > p + p { margin-top:.5em }
+/* Only the paragraph answering a verified citation gets the lower bubble. */
+.monaco-workbench .interactive-item-container .value blockquote.allde-reply-quote + p {
+  margin:0 0 12px; background:color-mix(in srgb,var(--vscode-chat-requestBubbleBackground) 92%,var(--vscode-foreground) 8%) }
+.monaco-workbench div.allde-quote-card:not([data-draft])::before,
+.monaco-workbench .interactive-item-container .value blockquote.allde-reply-quote::before {
+  content:''; position:absolute; bottom:2px; width:.72em; height:.72em; box-sizing:border-box;
+  border-top:2px solid currentColor; opacity:.75; pointer-events:none; user-select:none }
+.monaco-workbench .interactive-item-container .value blockquote.allde-reply-quote::before {
+  inset-inline-start:-1.32em; border-inline-start:2px solid currentColor; border-start-start-radius:.45em }
+.monaco-workbench div.allde-quote-card:not([data-draft])::before {
+  inset-inline-end:-1.32em; border-inline-end:2px solid currentColor; border-start-end-radius:.45em }
+.monaco-workbench .interactive-item-container .value blockquote.allde-reply-quote[data-quote-missing]::after {
+  content:'原消息不可用'; display:block; color:var(--vscode-descriptionForeground); font-size:.9em }
+.monaco-workbench div.allde-quote-card {
+  display:flex; align-items:flex-start; padding:0; margin-block:0 8px; margin-inline:auto var(--quote-inset) }
+.monaco-workbench div.allde-quote-card[data-draft] { margin:2px 4px 4px 0; max-width:100% }
+.allde-quote-card > button {
+  appearance:none; border:0; background:none; color:inherit; text-align:start; cursor:pointer }
+.allde-quote-card > button:first-child {
+  min-width:0; padding:8px 12px; border-radius:inherit; font:inherit; user-select:text }
+.allde-quote-card > button > span {
+  display:block; white-space:pre-wrap; overflow-wrap:anywhere; max-width:100%; max-height:16em; overflow:auto }
+.allde-quote-card[data-draft] > button:first-child { padding-inline-end:6px }
+.allde-quote-card[data-draft] > button > span { max-height:7.75em }
+.allde-quote-card > button.codicon-close { flex:none; padding:3px; margin:6px 6px 0 0; border-radius:4px; font-size:14px; color:var(--vscode-descriptionForeground) }
+.allde-quote-card > button.codicon-close:hover { background:var(--vscode-toolbar-hoverBackground); color:var(--vscode-foreground) }
 .allde-quote-card button:focus-visible, blockquote.allde-reply-quote:focus-visible { outline:1px solid var(--vscode-focusBorder); outline-offset:2px }
-.allde-quote-card button > span { display:block; white-space:pre-wrap; overflow-wrap:anywhere; max-width:100%; max-height:16em; overflow:auto }
-.allde-quote-card button > b, blockquote.allde-reply-quote::before { font-size:.87em; font-weight:500; color:var(--vscode-descriptionForeground); user-select:none }
-.allde-quote-card button.codicon-close { border-radius:4px; flex:none; font-size:14px; padding:3px; color:var(--vscode-descriptionForeground) }
-.allde-quote-card button.codicon-close:hover { background:var(--vscode-toolbar-hoverBackground); color:var(--vscode-foreground) }
-.monaco-workbench div.allde-quote-card[data-draft] { margin:3px 9px 4px 1px; padding:6px 10px; max-width:min(calc(100% - 14px),48ch) }
-.allde-quote-card[data-draft] button > span { max-height:7.75em }
-.monaco-workbench blockquote.allde-reply-quote { white-space:normal }
-.monaco-workbench blockquote.allde-reply-quote > p { margin:0; white-space:pre-wrap; color:inherit }
-blockquote.allde-reply-quote::before { content:attr(data-quote-author); display:block; margin-bottom:2px }
+.monaco-workbench:is(.hc-black,.hc-light) :is(div.allde-quote-card,blockquote.allde-reply-quote,blockquote.allde-reply-quote + p) {
+  color:var(--vscode-foreground); outline:var(--vscode-strokeThickness,1px) dotted var(--vscode-focusBorder) }
 `;
 
 function ensureStyle(doc) {
@@ -105,14 +130,12 @@ function quoteCard(doc, widget, ref, remove) {
   card.className = 'allde-quote-card';
   const jump = doc.createElement('button');
   jump.type = 'button';
-  const who = doc.createElement('b');
-  who.textContent = `↩ ${author(ref.role)}`;
   const text = doc.createElement('span');
   const preview = ref.text;
   text.textContent = preview;
-  jump.title = ref.turn ? `第 ${ref.turn} 轮 · ${author(ref.role)}\n${ref.text}` : ref.text;
+  jump.title = `${author(ref.role)}${ref.turn ? ` · 第 ${ref.turn} 轮` : ''} · 跳转到原消息`;
   jump.setAttribute('aria-label', `跳转到${author(ref.role)}的原消息：${preview.slice(0, 140)}`);
-  jump.append(who, text);
+  jump.append(text);
   const missing = () => {
     text.textContent = '找不到原消息';
     doc.defaultView.setTimeout(() => { text.textContent = preview; }, 1800);
@@ -205,7 +228,7 @@ export function bindReplyQuotes(root, widget, item, changed) {
       if (!source || block.closest('pre, code') || block.querySelector('blockquote, a, button, pre, img, input')) {
         if (targets.delete(block)) {
           block.classList.remove('allde-reply-quote');
-          for (const attr of ['data-quote-author','title','role','tabindex','aria-label']) block.removeAttribute(attr);
+          for (const attr of ['data-quote-missing','title','role','tabindex','aria-label']) block.removeAttribute(attr);
           resized = true;
         }
         continue;
@@ -214,10 +237,9 @@ export function bindReplyQuotes(root, widget, item, changed) {
       if (!targets.has(block)) resized = true;
       targets.set(block, { ...sourceOf(source, compact(source.messageText) !== text), session, text });
       block.classList.add('allde-reply-quote');
-      block.dataset.quoteAuthor = '↩ 你';
       block.tabIndex = 0;
       block.setAttribute('role', 'link');
-      block.title = '跳转到原消息';
+      block.title = `你 · 第 ${users.indexOf(source) + 1} 轮 · 跳转到原消息`;
       block.setAttribute('aria-label', `跳转到你的原消息：${text}`);
     }
     if (resized && root.isConnected) changed();
@@ -229,7 +251,11 @@ export function bindReplyQuotes(root, widget, item, changed) {
         (e.type === 'keydown' ? e.key !== 'Enter' && e.key !== ' ' : win.getSelection()?.isCollapsed === false)) return;
     e.preventDefault();
     e.stopPropagation();
-    revealQuote(widget, ref, () => { block.dataset.quoteAuthor = '原消息不可用'; });
+    revealQuote(widget, ref, () => {
+      if (vm !== widget.viewModel || !targets.has(block)) return;
+      block.setAttribute('data-quote-missing', '');
+      changed();
+    });
   }
   const refresh = () => { frame ??= win.requestAnimationFrame(decorate); };
   const observer = new win.MutationObserver(refresh);
