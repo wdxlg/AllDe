@@ -62,7 +62,14 @@ export async function resources(a,signal,chat,id){
   }
   if(a.action.startsWith('archive_')&&!a.instance)throw Error('请明确指定归档所属实例');
   if(a.action==='archive_read'&&!a.entry)throw Error('需要检索结果中的 entry');
-  if(['plugin','plugin_search'].includes(a.action)&&!a.plugin)throw Error('需要 plugins 返回的插件 ID');
+  if(['plugin','plugin_search','plugin_call'].includes(a.action)&&!a.plugin)throw Error('需要 plugins 返回的插件 ID');
+  if(a.action==='plugin_call'){
+    if(!a.entry)throw Error('请先通过 plugin 选择已授权的动作 entry');
+    let input;
+    try { input=JSON.parse(a.arguments_json??'{}'); } catch { throw Error('arguments_json 必须为有效 JSON 对象'); }
+    if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length>32)throw Error('只允许最多 32 个具名参数');
+    return call('/plugin_call',{plugin:a.plugin,entry:a.entry,input},signal);
+  }
   if(a.action==='plugin_search'&&(!a.entry||!a.query?.trim()))throw Error('需要 plugin 返回的搜索项 entry 和公开检索词 query');
   const {instance,node,plugin,query,entry,offset,limit}=a;
   return call('/'+a.action,{instance,node,plugin,query,entry,offset,limit},signal);
