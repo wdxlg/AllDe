@@ -28,6 +28,7 @@ var peerFetchStreams = /* @__PURE__ */ new Map();
 
 var activeRuns = /* @__PURE__ */ new Map();
 var yieldRuns = /* @__PURE__ */ new Set(); // steer-step01
+var suspendControllers = /* @__PURE__ */ new Map();
 
 var nextPeerRequestId = 1;
 
@@ -622,7 +623,35 @@ async function dispatch(method, params) {
       const { runId, ...input2 } = parsed;
       const residentGate = runId ? openResidentGate(asRecord(params).residentEpoch) : undefined;
       const abortController = new AbortController();
-      if (runId) activeRuns.set(runId, abortController);
+      const suspendController = new AbortController();
+      if (runId) {
+        activeRuns.set(runId, abortController);
+        suspendControllers.set(runId, suspendController);
+      }
+      const raceSuspend = (promise, fallbackFactory, graceMs = 0) => {
+        if (suspendController.signal.aborted && graceMs <= 0) return Promise.resolve(fallbackFactory());
+        return new Promise((resolve, reject) => {
+          let settled = false, timer;
+          const done = (fn, val) => {
+            if (settled) return;
+            settled = true;
+            if (timer) clearTimeout(timer);
+            suspendController.signal.removeEventListener("abort", onSuspend);
+            fn(val);
+          };
+          const onSuspend = () => {
+            if (graceMs > 0) {
+              timer = setTimeout(() => done(resolve, fallbackFactory()), graceMs);
+              timer.unref?.();
+            } else {
+              done(resolve, fallbackFactory());
+            }
+          };
+          if (suspendController.signal.aborted) onSuspend();
+          else suspendController.signal.addEventListener("abort", onSuspend, { once: true });
+          promise.then(val => done(resolve, val), err => done(reject, err));
+        });
+      };
       try {
         const dynamicExternalTools = input2.externalTools ?? [];
         // Populated only by the IDE response for this run, never by model output.
@@ -633,6 +662,7 @@ async function dispatch(method, params) {
           residentGate,
           parkedQuestions,
           signal: abortController.signal,
+          updateSuspendSignal: suspendController.signal,
           bindSubagentInbox: deliver => { abortController.deliver = deliver; },
           shouldYield: runId ? () => yieldRuns.has(runId) : void 0,
           externalTools: [
@@ -647,11 +677,19 @@ async function dispatch(method, params) {
           // loop-guard-20261206:ask 重复调用保护到线时在对话里问用户「继续 / 停止」；后台运行由扩展直接回「停止」
           askLoopGuard: runId ? async (title, detail) => {
             abortController.signal.throwIfAborted();
-            return asRecord(await requestPeer("ide/tool/approve", { runId, name: "__loop_guard__", arguments: { title, detail } }, 0, abortController.signal));
+            return asRecord(await raceSuspend(
+              requestPeer("ide/tool/approve", { runId, name: "__loop_guard__", arguments: { title, detail } }, 0, abortController.signal),
+              () => ({ allowed: false, reason: "UPDATE_SUSPEND: 应用正在切换源码新版，本次等待已暂停；重启自动续接后继续。" }),
+              0
+            ));
           } : void 0,
           approveTool: runId && input2.approveTools?.length ? async (name, args) => {
             abortController.signal.throwIfAborted();
-            return asRecord(await requestPeer("ide/tool/approve", { runId, name, arguments: args }, 0, abortController.signal));
+            return asRecord(await raceSuspend(
+              requestPeer("ide/tool/approve", { runId, name, arguments: args }, 0, abortController.signal),
+              () => ({ allowed: false, reason: "UPDATE_SUSPEND: 应用正在切换源码新版，本次工具确认未执行；重启自动续接后请重新发起该调用。" }),
+              0
+            ));
           } : void 0,
           // hooks-step01: 项目 hooks（beforeToolUse / afterToolUse）在扩展进程里运行
           runHook: runId && input2.hookEvents?.length ? async (event, payload) => asRecord(await requestPeer("ide/hook", { runId, event, payload }, 66e4, abortController.signal)) : void 0,
@@ -678,7 +716,12 @@ async function dispatch(method, params) {
             // bridge_ask_user waits for the user's answer with no upper bound; a 180 s broker deadline
             // made the model see a timeout while the question stayed pending ("unexpected peer response").
             const brokerTimeoutMs = PEER_UNBOUNDED_WAIT_TOOLS.has(name) ? 0 : 18e4;
-            const result = asRecord(await requestPeer("ide/tool/invoke", { runId, name, arguments: args, ...(typeof meta?.callId === "string" && meta.callId ? { callId: meta.callId } : {}), ...(meta?.session && typeof meta.session.id === "string" && meta.session.id ? { session: { id: meta.session.id, parentID: typeof meta.session.parentID === "string" && meta.session.parentID ? meta.session.parentID : null, depth: Number(meta.session.depth) || 1 } } : {}) }, brokerTimeoutMs, abortController.signal));
+            const peerCall = requestPeer("ide/tool/invoke", { runId, name, arguments: args, ...(typeof meta?.callId === "string" && meta.callId ? { callId: meta.callId } : {}), ...(meta?.session && typeof meta.session.id === "string" && meta.session.id ? { session: { id: meta.session.id, parentID: typeof meta.session.parentID === "string" && meta.session.parentID ? meta.session.parentID : null, depth: Number(meta.session.depth) || 1 } } : {}) }, brokerTimeoutMs, abortController.signal);
+            const result = asRecord(name === 'bridge_ask_user' ? await peerCall : await raceSuspend(
+              peerCall,
+              () => ({ text: `UPDATE_SUSPEND: 应用正在切换源码新版并重启，工具 ${name} 的等待已中断；重启自动续接后请检查状态并继续。`, isError: true }),
+              500
+            ));
             if (name === 'bridge_ask_user' && !meta?.session && meta?.callId && result.parkedForUpdate === true && yieldRuns.has(runId)) {
               parkedQuestions.set(meta.callId, result.resumeCheck ?? args);
             }
@@ -701,6 +744,7 @@ async function dispatch(method, params) {
         if (runId) {
           activeRuns.delete(runId);
           yieldRuns.delete(runId);
+          suspendControllers.delete(runId);
           residentGate?.finish();
         }
       }
@@ -725,6 +769,19 @@ async function dispatch(method, params) {
       if (!runId || !activeRuns.has(runId)) return { yielded: false, reason: "not_running" };
       yieldRuns.add(runId);
       return { yielded: true };
+    }
+    case "agent/suspendForUpdate": {
+      const row = params && typeof params === "object" && !Array.isArray(params) ? params : {};
+      const runId = typeof row.runId === "string" ? row.runId : "";
+      const ids = runId ? [runId] : [...activeRuns.keys()];
+      let count = 0;
+      for (const id of ids) {
+        if (!activeRuns.has(id)) continue;
+        yieldRuns.add(id);
+        suspendControllers.get(id)?.abort(new Error("UPDATE_SUSPEND"));
+        count += 1;
+      }
+      return { suspended: count > 0, count };
     }
     case "agent/cancel": {
       const row = asRecord(params);

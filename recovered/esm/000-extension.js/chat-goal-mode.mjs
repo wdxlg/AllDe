@@ -102,7 +102,7 @@ export function installChatGoals(context, api) {
         listener.dispose();
         if (running.get(id) === run) {
           running.delete(id);
-          if (token.isCancellationRequested && read(id)?.status === 'active') {
+          if (token.isCancellationRequested && !globalThis.__ocUpdatingShutdown && read(id)?.status === 'active') {
             void save(id, { ...read(id), status: 'paused', reason: '用户已停止执行。' });
           } else if (!read(id)?.objective) notify(id);
         }

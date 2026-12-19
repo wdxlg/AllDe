@@ -92,6 +92,9 @@ var ChatWindowNotifier = class extends Disposable {
   // AllDe os-toast-20261129: AI 对话的「等待确认」「已完成/失败/已停止」用 Windows 系统通知（替代 notify-center-step01 的窗口内通知中心）。
   // Confirmation honors its setting. On Windows, completed replies use foreground-session visibility instead.
   async _notifyIfNeeded(sessionResource, info) {
+    if (globalThis.__ocSourceUpdateActive) {
+      return;
+    }
     const mode = this._configurationService.getValue("chat.notifyWindowOnConfirmation" /* NotifyWindowOnConfirmation */);
     if (mode === "off" /* Off */) {
       return;
@@ -135,7 +138,11 @@ var ChatWindowNotifier = class extends Disposable {
     }
   }
   async _notifyIdleIfNeeded(model, isIdle) {
-    if (!model.lastRequest || !isIdle.get() || model.requestNeedsInput.get()) {
+    if (globalThis.__ocSourceUpdateActive || !model.lastRequest || !isIdle.get() || model.requestNeedsInput.get()) {
+      return;
+    }
+    const resMeta = model.lastRequest?.response?.result?.metadata;
+    if (resMeta?.alldeUpdateCheckpoint || resMeta?.alldeUpdateDutyTask || resMeta?.agentCheckpointReason === "update_restart") {
       return;
     }
     const mode = this._configurationService.getValue("chat.notifyWindowOnResponseReceived" /* NotifyWindowOnResponseReceived */);

@@ -84,7 +84,7 @@ var SessionsWindowNotifier = class extends Disposable {
     this._statusListeners.set(session.sessionId, store);
   }
   async _notify(session, status2) {
-    if (session.status.get() !== status2) {
+    if (globalThis.__ocSourceUpdateActive || session.status.get() !== status2) {
       return;
     }
     const windowsReply = usesWindowsChatReplyToasts && status2 !== 2 /* NeedsInput */;

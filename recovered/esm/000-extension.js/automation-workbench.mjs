@@ -1001,7 +1001,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
       if(queue.length)continue;if(!rt.pending.size)break;
       const n=rt.pending.size;teamBusy.set(id,{memberId:null,name:'子代理工作中（'+n+' 个）',channel});postAll();
       await new Promise(res=>{rt.tick=res;const d=cts.token.onCancellationRequested(()=>{d.dispose();res();});});rt.tick=null;
-    }}finally{rt.wake=[];rt.tick=null;/* hark-r4-20261129: 收尾保存失败（文件被占用等）也必须解除忙碌、释放租约，否则团队一直卡在「回复中」 */try{const v=teamLoad(id);let fix=false;for(const s of v.subagents)if(s.status==='running'||s.status==='queued'){s.status='idle';fix=true;}if(fix)teamSave(id,v);}catch(error){try{output.appendLine('[team] 结束时保存失败：'+error.message);}catch{}}finally{let ocStopped=true;try{ocStopped=cts.token.isCancellationRequested;}catch{}teamBusy.delete(id);teamCancel.delete(id);teamLeaseDrop(id);try{cts.dispose();}catch{}try{postAll();}catch{}if(!ocStopped)void ocOsNotify('团队协作回复已完成','「'+ocTeamName(id)+'」这一轮回复已结束。','info');}}
+    }}finally{rt.wake=[];rt.tick=null;/* hark-r4-20261129: 收尾保存失败（文件被占用等）也必须解除忙碌、释放租约，否则团队一直卡在「回复中」 */try{const v=teamLoad(id);let fix=false;for(const s of v.subagents)if(s.status==='running'||s.status==='queued'){s.status='idle';fix=true;}if(fix)teamSave(id,v);}catch(error){try{output.appendLine('[team] 结束时保存失败：'+error.message);}catch{}}finally{let ocStopped=true;try{ocStopped=cts.token.isCancellationRequested;}catch{}teamBusy.delete(id);teamCancel.delete(id);teamLeaseDrop(id);try{cts.dispose();}catch{}try{postAll();}catch{}if(!ocStopped&&!globalThis.__ocUpdatingShutdown)void ocOsNotify('团队协作回复已完成','「'+ocTeamName(id)+'」这一轮回复已结束。','info');}}
   }
 
   // ===== 全员 / 合议模式（群聊里不 @ 人时） =====

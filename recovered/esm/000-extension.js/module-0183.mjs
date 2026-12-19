@@ -114,6 +114,7 @@ var RuntimeClient = class {
     if (invocationContext) {
       this.runContexts.set(runId, {
         ...invocationContext,
+        parkQuestionsCtrl: parkQuestions,
         questionPause: parkQuestions?.signal,
         defaultWorkspaceRoot: params.workspaceRoot,
         defaultWorkspaceRoots: params.workspaceRoots,
@@ -152,6 +153,15 @@ var RuntimeClient = class {
       this.checkpointListeners.delete(runId);
       this.runContexts.delete(runId);
     }
+  }
+  async suspendForUpdate() {
+    for (const ctx of this.runContexts.values()) {
+      try {
+        if (ctx?.parkQuestionsCtrl && !ctx.parkQuestionsCtrl.signal.aborted) ctx.parkQuestionsCtrl.abort();
+      } catch {}
+    }
+    if (!this.process || this.process.killed) return { suspended: false, count: 0 };
+    return this.request("agent/suspendForUpdate", {}, 3e3).catch(() => ({ suspended: false, count: 0 }));
   }
   async hello() {
     await this.start();

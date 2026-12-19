@@ -86,6 +86,9 @@ var ChatWindowNotifier = class extends Disposable {
     return store;
   }
   async _notifyIfNeeded(sessionResource, info) {
+    if (globalThis.__ocSourceUpdateActive) {
+      return;
+    }
     const mode = this._configurationService.getValue("chat.notifyWindowOnConfirmation" /* NotifyWindowOnConfirmation */);
     if (mode === "off" /* Off */) {
       return;
@@ -129,7 +132,11 @@ var ChatWindowNotifier = class extends Disposable {
     }
   }
   async _notifyIdleIfNeeded(model, isIdle) {
-    if (!model.lastRequest || !isIdle.get() || model.requestNeedsInput.get()) {
+    if (globalThis.__ocSourceUpdateActive || !model.lastRequest || !isIdle.get() || model.requestNeedsInput.get()) {
+      return;
+    }
+    const resMeta = model.lastRequest?.response?.result?.metadata;
+    if (resMeta?.alldeUpdateCheckpoint || resMeta?.alldeUpdateDutyTask || resMeta?.agentCheckpointReason === "update_restart") {
       return;
     }
     const mode = this._configurationService.getValue("chat.notifyWindowOnResponseReceived" /* NotifyWindowOnResponseReceived */);

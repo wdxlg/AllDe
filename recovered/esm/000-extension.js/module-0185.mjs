@@ -280,7 +280,8 @@ var WorkspaceHubStore = class {
           const liveOwner = (await this.listWindows()).find((w) => w.windowId === previous.ownerWindowId);
           if (liveOwner?.activeChats?.includes(key)) throw new Error("这个聊天正在另一个窗口中生成回复，请等待完成后再继续。");
           const sr = String(frame2.sessionResource || "");
-          const isUpdateSeamlessResume = !liveOwner && Boolean(sr && (globalThis.__ocPendingUpdateDutyTasks?.has(sr) || globalThis.__ocPendingUpdateCheckpoints?.has(sr)));
+          const hasPendingCheckpoint = Boolean(sr && globalThis.__ocPendingUpdateCheckpoints instanceof Map && (globalThis.__ocPendingUpdateCheckpoints.has(sr) || [...globalThis.__ocPendingUpdateCheckpoints.values()].some((t) => t?.sessionResource === sr)));
+          const isUpdateSeamlessResume = !liveOwner && Boolean(sr && (globalThis.__ocPendingUpdateDutyTasks?.has(sr) || hasPendingCheckpoint));
           if (liveOwner && !isUpdateSeamlessResume && chatHistoryAhead(previous.data, data)) throw new Error("当前窗口的记录正在同步最新内容，请稍后重试。");
         }
         const id = (0, import_node_crypto26.randomUUID)();

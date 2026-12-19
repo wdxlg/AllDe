@@ -23,6 +23,7 @@ export const NATIVE_HELPER_SOURCE = String.raw`// AllDe native helper: does the 
 //   procinfo <pid>          {"CommandLine":...,"CreationDate":"/Date(ms)/"}
 //   hotkey <mods> <vk>      RegisterHotKey; prints READY or FAIL, then HOTKEY per press
 //   spawn-clean <cwd> <exe> [args..]  start a detached process that inherits none of our handles; prints its pid
+//   count-under <root> [ignorePid]    fast Win32 process count whose image path starts with <root>
 //   tunnel-guard <hostPid>  when <hostPid> exits (incl. a crash) or our stdin closes, end the registered tunnel
 //                           processes (stdin lines "+<pid>" watch, "-<pid>" forget, "q" quit without killing)
 using System;
@@ -58,6 +59,7 @@ static class OcNativeHelper
                 case "dpapi-unprotect": return DpapiUnprotect();
                 case "procinfo": return ProcInfo(int.Parse(args[1]));
                 case "spawn-clean": return SpawnClean(args); // hark-exit-cleanup2-20261129
+                case "count-under": return CountUnder(args[1], args.Length > 2 ? int.Parse(args[2]) : 0);
                 case "hotkey": return Hotkey(uint.Parse(args[1]), uint.Parse(args[2]));
                 case "tunnel-guard": return TunnelGuard(int.Parse(args[1])); // impl-remote-20261210
             }
@@ -411,7 +413,38 @@ static class OcNativeHelper
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
     [DllImport("kernel32.dll")] static extern bool ReadProcessMemory(IntPtr h, IntPtr a, byte[] b, int n, out IntPtr r);
     [DllImport("kernel32.dll")] static extern bool IsWow64Process(IntPtr h, out bool w);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool QueryFullProcessImageName(IntPtr h, int flags, StringBuilder exe, ref int size);
     [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(IntPtr h, int c, byte[] b, int n, out int r);
+
+    static string FastExePath(int pid)
+    {
+        IntPtr h = OpenProcess(0x1000, false, pid);
+        if (h == IntPtr.Zero) return null;
+        try
+        {
+            var sb = new StringBuilder(1024);
+            int cap = sb.Capacity;
+            return QueryFullProcessImageName(h, 0, sb, ref cap) && cap > 0 ? sb.ToString(0, cap) : null;
+        }
+        catch { return null; }
+        finally { CloseHandle(h); }
+    }
+
+    static int CountUnder(string rootArg, int ignorePid)
+    {
+        string prefix = Path.GetFullPath(rootArg).TrimEnd('\\', '/') + "\\";
+        int self = SelfId(), count = 0;
+        foreach (var p in Process.GetProcesses())
+        {
+            int id = 0;
+            try { id = p.Id; } catch { }
+            finally { try { p.Dispose(); } catch { } }
+            if (id <= 0 || id == self || id == ignorePid) continue;
+            if (StartsWithI(FastExePath(id), prefix)) count++;
+        }
+        Out.WriteLine(count);
+        return 0;
+    }
 
     static string Cwd(int pid)
     {

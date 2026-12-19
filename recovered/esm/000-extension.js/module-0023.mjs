@@ -25,7 +25,7 @@ import { registerAllDeNativeChat, applyBranchWorktreeCommand, discardBranchWorkt
 import { configureAllDeModel, setAllDeApiKey, manageAllDeProviders, getAllDeProvidersInsightsSummary, getAllDeModelQuotaChip, getAllDeModelCostProbe, manageAllDeTools, manageAllDeCommands, manageAllDeSkills, manageAllDePlugins, manageAllDeThemes, manageAllDeMarket, manageAllDeMemory, manageAllDeSubagents, ocListSubagentProfiles, ocSetSubagentProfileEnabled, ocPickModelViaShared, allDeAttachContext, initAllDeToolFilter } from "./module-0161.mjs";
 import { testOpenAIModelsEndpoint } from "./module-0172.mjs";
 import { bridgeNoticeText } from "./module-0113.mjs";
-import { nativeHelperIfReady, ensureNativeHelper } from "./native-helper.mjs";
+import { nativeHelperIfReady, ensureNativeHelper, spawnDetachedClean } from "./native-helper.mjs";
 
 
 // extensions/allde/src/extension.ts
@@ -806,10 +806,10 @@ async function activate(context) {
           `当前路径：${targetDir}${curCommit ? ` (${curCommit})` : ""}`,
           `目标路径：${sourceDir}${srcCommit ? ` (${srcCommit})` : ""}`,
           `差异：${diffText}`,
-          '后台校验新版，原服务继续工作。对话到达安全断点、MCP 和命令空闲后再重启。重启时连接会短暂断开。'
+          '自动保存当前对话与值守断点及 MCP 状态，极速替换变更文件并在重启后无缝续接。'
         ].join("\n");
 
-        const btnUpdate = "安全更新";
+        const btnUpdate = "立即更新";
         const pick = (opts && opts.skipConfirm === true)
           ? btnUpdate
           : await vscode22.window.showInformationMessage("更新到源码新版", { modal: true, detail }, btnUpdate, "更改源码路径…");
@@ -839,6 +839,7 @@ async function activate(context) {
         const tmpWorker = pathSync.join(workDir, 'update.cjs');
         const marker = name => pathSync.join(workDir, name);
         let wroteResume = false, cancelled = false, watchdog;
+        let restoreConfirmB64 = "", userSettingsPath = "";
         updateInFlight = true;
         abortUpdate = () => {
           if (cancelled) return;
@@ -849,110 +850,117 @@ async function activate(context) {
           globalThis.__ocUpdatingShutdown = false;
           updateInFlight = false;
           chat.cancelDrain();
+          void Promise.resolve(vscode22.commands.executeCommand('allde.chat.setSourceUpdateActive', false)).catch(() => {});
         };
+        await Promise.resolve(vscode22.commands.executeCommand('allde.chat.setSourceUpdateActive', true)).catch(() => {});
+        chat.beginDrain();
         await fsp.writeFile(tmpWorker, updater, { flag: 'wx' });
+
+        try {
+          if (context?.globalStorageUri?.fsPath) {
+            userSettingsPath = pathSync.resolve(context.globalStorageUri.fsPath, "..", "..", "settings.json");
+          }
+          const winCfg = vscode22.workspace.getConfiguration("window");
+          const inspected = winCfg.inspect("confirmBeforeClose");
+          const effectiveConfirm = winCfg.get("confirmBeforeClose");
+          if (effectiveConfirm && effectiveConfirm !== "never") {
+            const prevSpec = { hadValue: inspected?.globalValue !== void 0, value: inspected?.globalValue };
+            restoreConfirmB64 = Buffer.from(JSON.stringify(prevSpec), "utf8").toString("base64");
+            await Promise.race([
+              winCfg.update("confirmBeforeClose", "never", vscode22.ConfigurationTarget.Global),
+              updateDelay(300)
+            ]);
+          }
+        } catch {}
 
         const targetNorm = norm(targetDir);
         const findRunner = () => {
-          const cands = [
+          const stdCands = [
             "C:\\Program Files\\nodejs\\node.exe",
             "C:\\Program Files (x86)\\nodejs\\node.exe"
           ];
-          try {
-            const w = cpSync.execFileSync("where.exe", ["node.exe"], { encoding: "utf8", windowsHide: true, timeout: 4000 });
-            for (const line of String(w || "").split(/\r?\n/)) if (line.trim()) cands.unshift(line.trim());
-          } catch {}
-          for (const c of cands) {
+          for (const c of stdCands) {
             try {
               const r = pathSync.resolve(c);
               if (fsSync.existsSync(r) && !norm(r).startsWith(targetNorm + pathSync.sep)) return { exe: r, isElectron: false };
             } catch {}
           }
+          try {
+            const w = cpSync.execFileSync("where.exe", ["node.exe"], { encoding: "utf8", windowsHide: true, timeout: 2000 });
+            for (const line of String(w || "").split(/\r?\n/)) {
+              if (!line.trim()) continue;
+              const r = pathSync.resolve(line.trim());
+              if (fsSync.existsSync(r) && !norm(r).startsWith(targetNorm + pathSync.sep)) return { exe: r, isElectron: false };
+            }
+          } catch {}
           const relExe = pathSync.join(sourceDir, "AllDe.exe");
           if (fsSync.existsSync(relExe)) return { exe: relExe, isElectron: true };
           return { exe: process.execPath, isElectron: /AllDe\.exe$/i.test(process.execPath) };
         };
         const runner = findRunner();
         const digest = cryptoSync.createHash('sha256').update(JSON.stringify(release)).digest('hex');
+        const mainPid = Number(await Promise.resolve(vscode22.commands.executeCommand('allde.chat.mainProcessId')).catch(() => 0)) || 0;
+        const waitPids = [...new Set([mainPid, process.ppid || 0, process.pid].filter(n => Number.isSafeInteger(n) && n > 0))];
+        const helperExe = nativeHelperIfReady() || await Promise.race([ensureNativeHelper().catch(() => null), updateDelay(800).then(() => null)]);
         const workerArgs = [tmpWorker, '--source', sourceDir, '--target', targetDir, '--coordinated-update-v2', digest];
+        if (waitPids.length) workerArgs.push('--wait-pids', waitPids.join(','));
+        if (helperExe) workerArgs.push('--helper', helperExe);
+        if (restoreConfirmB64) workerArgs.push('--restore-confirm-close', restoreConfirmB64);
+        if (userSettingsPath) workerArgs.push('--settings-path', userSettingsPath);
 
-        let spawned = false;
-        if (process.platform === "win32") {
-          try {
-            const q = (s) => `"${String(s).replace(/"/g, '\\"')}"`;
-            const cmdLine = runner.isElectron
-              ? `cmd.exe /d /s /c "set ELECTRON_RUN_AS_NODE=1&& ${[q(runner.exe), ...workerArgs.map(q)].join(" ")}"`
-              : [q(runner.exe), ...workerArgs.map(q)].join(" ");
-            const ps = [
-              "$si = New-CimInstance -ClientOnly -ClassName Win32_ProcessStartup -Property @{ ShowWindow = [uint16]0 }",
-              `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${cmdLine.replace(/'/g, "''")}'; CurrentDirectory = '${osSync.tmpdir().replace(/'/g, "''")}'; ProcessStartupInformation = $si }`,
-              'Write-Output "$($r.ReturnValue):$($r.ProcessId)"'
-            ].join("; ");
-            await new Promise((resolve) => {
-              cpSync.execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], { windowsHide: true, timeout: 10000 }, (err, stdout) => {
-                const m = String(stdout || "").trim().match(/(\d+):(\d+)/);
-                if (!err && m && Number(m[1]) === 0 && Number(m[2]) > 0) spawned = true;
-                resolve();
-              });
-            });
-          } catch {}
-        }
-        if (!spawned) {
-          const cleanEnv = { ...process.env };
-          for (const k of Object.keys(cleanEnv)) if (/^(VSCODE_|ELECTRON_)/i.test(k)) delete cleanEnv[k];
-          if (runner.isElectron) cleanEnv.ELECTRON_RUN_AS_NODE = "1";
+        const cleanEnv = { ...process.env };
+        for (const k of Object.keys(cleanEnv)) if (/^(VSCODE_|ELECTRON_)/i.test(k)) delete cleanEnv[k];
+        if (runner.isElectron) cleanEnv.ELECTRON_RUN_AS_NODE = "1";
+        let spawnedPid = await spawnDetachedClean(runner.exe, workerArgs, { cwd: osSync.tmpdir(), env: cleanEnv });
+        if (!spawnedPid) {
           const child = cpSync.spawn(runner.exe, workerArgs, { cwd: osSync.tmpdir(), env: cleanEnv, detached: true, stdio: "ignore", windowsHide: true });
           await new Promise((resolve, reject) => { child.once('error', reject); child.once('spawn', resolve); });
           child.unref();
         }
-        const waitReason = async () => {
-          const sessions = await vscode22.commands.executeCommand('allde.chat.activeSessions', { includeQueued: true });
-          if (!Array.isArray(sessions)) throw Error('无法确认对话状态，未退出。');
-          return bridgeWaitReason() || (sessions.length ? `${sessions.length} 个对话仍在执行或排队` : chat.activeCount() ? '对话正在保存进度或等待子任务结束' : '');
-        };
-        const go = await vscode22.window.withProgress({ location: vscode22.ProgressLocation.Notification, title: 'AllDe 安全更新', cancellable: true }, async (progress, token) => {
-          const deadline = Date.now() + 10 * 60e3;
+        const go = await vscode22.window.withProgress({ location: vscode22.ProgressLocation.Notification, title: 'AllDe 更新到源码新版', cancellable: true }, async (progress, token) => {
+          const deadline = Date.now() + 2 * 60e3;
           let lastMessage = '';
           const report = message => {
             if (lastMessage === message) return;
             lastMessage = message;
-            output2.appendLine(`[update-safe] ${message}`);
+            output2.appendLine(`[update-fast] ${message}`);
             progress.report({ message });
           };
           const check = () => {
-            if (Date.now() > deadline) throw Error(`安全等待超时，保留原版本。最后状态：${lastMessage}`);
+            if (Date.now() > deadline) throw Error(`更新准备超时，保留原版本。最后状态：${lastMessage}`);
             if (fsSync.existsSync(marker('failed'))) throw Error('更新器准备失败，请查看 allde-live-update.log。');
             if (!vscode22.workspace.isTrusted || updateScope() !== scope) throw Error('工作区已变化，请重新更新。');
           };
-          report('1/3 · 正在后台校验并暂存文件，Chat 和 MCP 继续运行…');
+          report('1/2 · 正在校验并暂存变更文件…');
           while (!fsSync.existsSync(marker('ready'))) {
             if (token.isCancellationRequested) return false;
-            check(); await updateDelay(400);
+            check(); await updateDelay(80);
           }
           if (token.isCancellationRequested) return false;
           check();
           if (fsSync.readFileSync(marker('ready'), 'utf8') !== digest) throw Error('待切换的版本与确认的版本不一致。');
-          // Signal active Chat turns to yield at their next verified step boundary immediately,
-          // before waiting on tools/commands, so running chats do not deadlock bridgeWaitReason().
-          chat.beginDrain();
-          let quietSince = 0;
-          while (!quietSince || Date.now() - quietSince < 1200) {
+
+          report('2/2 · 正在保存对话断点并立即切换新版…');
+          const preservedDuty = globalThis.__ocDuty?.prepareForUpdate?.({ detach: true }) || [];
+          await chat.suspendForUpdate?.(preservedDuty);
+          const settleUntil = Date.now() + 1500;
+          while (Date.now() < settleUntil && (chat.activeCount() > 0 || bridge.dispatcher.executingForUpdate > 0)) {
             if (token.isCancellationRequested) return false;
-            check();
-            const reason = await waitReason();
-            report(`2/3 · ${reason ? `${reason}（可取消更新）` : '正在确认对话和工具均已安全暂停'}`);
-            quietSince = reason ? 0 : quietSince || Date.now();
-            await updateDelay(450);
+            check(); await updateDelay(80);
           }
           await checkWindow(); check();
           if (token.isCancellationRequested) return false;
-          // Freeze admission only for the final handoff, never while preparing files.
           globalThis.__ocUpdatingShutdown = true;
-          report('3/3 · 正在读回检查点，核对后重启');
-          const turns = await chat.prepareForUpdate();
+          const remainingSessions = await Promise.resolve(vscode22.commands.executeCommand('allde.chat.activeSessions', { includeQueued: true })).catch(() => []);
+          if (Array.isArray(remainingSessions) && remainingSessions.length > 0) {
+            await Promise.resolve(vscode22.commands.executeCommand('allde.chat.cancelRemainingForUpdate')).catch(() => {});
+            const cancelWaitUntil = Date.now() + 400;
+            while (Date.now() < cancelWaitUntil && chat.activeCount() > 0) {
+              await updateDelay(50);
+            }
+          }
+          const turns = await chat.prepareForUpdate({ allowFallback: true });
           if (token.isCancellationRequested) return false;
-          const reason = await waitReason();
-          if (reason) throw Error(`${reason}，未切换版本。`);
           check();
           const savedAt = Date.now();
           const id = cryptoSync.randomUUID();
@@ -1512,12 +1520,14 @@ async function activate(context) {
     if (Date.now() - Number(resumeChat.savedAt || 0) < 10 * 60 * 1e3) {
       output2.appendLine(`[extension] auto-resuming ${resumeChat.turns.length} active chat turn(s) after source update`);
       void (async () => {
-        // 等待语言模型提供方注册完成（最多 15 秒），并给 Bridge 最多 4 秒先恢复
-        await Promise.race([resumeBridgePromise, new Promise((r) => setTimeout(r, 4000))]);
+        const hasDutyTurn = resumeChat.turns.some((t) => Boolean(t?.dutyTaskId));
+        if (hasDutyTurn) {
+          await Promise.race([bridgeReady, updateDelay(1200)]);
+        }
         const wantedModels = resumeChat.turns
           .map((t) => String(t?.providerModelId || t?.modelId || (t?.dutyName ? `oc-duty:${t.dutyName}` : "") || "").trim())
           .filter(Boolean);
-        for (let i = 0; i < 35; i++) {
+        for (let i = 0; i < 60; i++) {
           try {
             const ms = await vscode22.lm.selectChatModels({});
             if (Array.isArray(ms) && ms.length > 0) {
@@ -1527,13 +1537,13 @@ async function activate(context) {
                 const full = m?.vendor ? `${m.vendor}/${id}` : id;
                 return id === w || full === w || w.endsWith(`/${id}`);
               }));
-              if (matched || i >= 20) break;
+              if (matched || i >= 25) break;
             }
           } catch {}
-          await new Promise((r) => setTimeout(r, 400));
+          await updateDelay(100);
         }
-        await new Promise((r) => setTimeout(r, 600));
         const pending = globalThis.__ocPendingUpdateCheckpoints;
+        if (!(globalThis.__ocPendingUpdateDutyTasks instanceof Map)) globalThis.__ocPendingUpdateDutyTasks = /* @__PURE__ */ new Map();
         const seen = new Set();
         for (const turn of resumeChat.turns) {
           const sr = typeof turn?.sessionResource === "string" ? turn.sessionResource.trim() : "";
@@ -1543,15 +1553,25 @@ async function activate(context) {
             void vscode22.window.showWarningMessage('检查点未通过读回校验，未重新执行原请求。');
             continue;
           }
+          if (turn.dutyTaskId) {
+            const dutyEntry = { taskId: String(turn.dutyTaskId), dutyName: String(turn.dutyName || ""), createdAt: Date.now() };
+            globalThis.__ocPendingUpdateDutyTasks.set(sr, dutyEntry);
+            setTimeout(() => {
+              try {
+                if (globalThis.__ocPendingUpdateDutyTasks?.get(sr) === dutyEntry) globalThis.__ocPendingUpdateDutyTasks.delete(sr);
+              } catch {}
+            }, 60000).unref?.();
+          }
           const key = JSON.stringify([sr, turn.requestId]);
           const ticket = { ...turn, expires: Date.now() + 60000 };
           pending.set(key, ticket);
           let dispatched = false;
           try {
-            for (let attempt = 0; attempt < 6 && !ticket.claimed; attempt++) {
+            for (let attempt = 0; attempt < 12 && !ticket.claimed; attempt++) {
               if (!vscode22.workspace.isTrusted || diskResume.scope !== updateScope() || globalThis.__ocUpdatingShutdown) break;
               const res = await vscode22.commands.executeCommand('allde.chat.resumeAfterUpdate', {
-                sessionResource: sr, requestId: turn.requestId, checkpointId: turn.checkpointId, seamless: true,
+                sessionResource: sr, requestId: turn.requestId, checkpointId: turn.checkpointId,
+                ...(turn.dutyTaskId ? { dutyTaskId: turn.dutyTaskId } : {}), seamless: true,
                 model: { vendor: turn.vendor, id: turn.providerModelId || turn.modelId }
               });
               if (res?.dispatched || ticket.claimed) {
@@ -1560,7 +1580,7 @@ async function activate(context) {
                 break;
               }
               if (!['session_not_found', 'original_model_not_ready'].includes(res?.reason)) break;
-              await updateDelay(1500);
+              await updateDelay(300);
             }
           } catch (err) {
             // An RPC error after dispatch is ambiguous. No second send.
@@ -1568,6 +1588,7 @@ async function activate(context) {
           }
           if (!dispatched && !ticket.claimed) {
             ticket.expires = 0;
+            if (turn.dutyTaskId) globalThis.__ocPendingUpdateDutyTasks?.delete?.(sr);
             void vscode22.window.showWarningMessage('更新后未能确认原会话或模型，未重复发送。请在原会话核对进度。');
           } else {
             setTimeout(() => {

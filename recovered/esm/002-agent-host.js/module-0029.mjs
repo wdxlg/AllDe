@@ -1336,8 +1336,10 @@ async function ocSubagentToolCall(input2, dependencies, node, call, toolName, ar
       const timeoutMs = Number.isFinite(raw) ? Math.min(36e5, Math.max(1e4, Math.round(raw))) : 3e4;
       if (node.inbox.length) return reply(JSON.stringify({ timedOut: false }));
       if (!node.parent && !ocSubagentRunningDescendants(node)) return reply(JSON.stringify({ timedOut: true, note: "No active subagents" }));
-      const got = await ocSubagentWaitInbox(node, timeoutMs, input2.signal);
+      const waitSig = input2.updateSuspendSignal ? AbortSignal.any([input2.signal, input2.updateSuspendSignal].filter(Boolean)) : input2.signal;
+      const got = await ocSubagentWaitInbox(node, timeoutMs, waitSig);
       input2.signal?.throwIfAborted();
+      if (input2.updateSuspendSignal?.aborted) return reply(JSON.stringify({ timedOut: true, pausedForUpdate: true }));
       return reply(JSON.stringify({ timedOut: !got }));
     }
     if (toolName === INTERRUPT_AGENT_TOOL_NAME) {
@@ -1446,9 +1448,12 @@ async function ocProfileToolCall(input2, dependencies, profile, call, toolName, 
   if (!counts) ocProfileToolCounts.set(input2, counts = /* @__PURE__ */ new Map());
   if (profile.maxActive && (counts.get(profile.name) ?? 0) >= profile.maxActive) return reply(`${toolName} already has ${profile.maxActive} call(s) running, its limit; wait for them to finish.`, true);
   const controller = new AbortController();
-  const onAbort = () => controller.abort(input2.signal?.reason);
-  if (input2.signal?.aborted) controller.abort(input2.signal.reason);
-  else input2.signal?.addEventListener("abort", onAbort, { once: true });
+  const onAbort = () => controller.abort(input2.signal?.reason ?? input2.updateSuspendSignal?.reason);
+  if (input2.signal?.aborted || input2.updateSuspendSignal?.aborted) controller.abort(input2.signal?.reason ?? input2.updateSuspendSignal?.reason);
+  else {
+    input2.signal?.addEventListener("abort", onAbort, { once: true });
+    input2.updateSuspendSignal?.addEventListener("abort", onAbort, { once: true });
+  }
   const timer = setTimeout(() => controller.abort(new Error(`${toolName} timed out after ${profile.timeoutSec}s`)), (profile.timeoutSec || 300) * 1e3);
   counts.set(profile.name, (counts.get(profile.name) ?? 0) + 1);
   try {
@@ -1491,6 +1496,7 @@ async function ocProfileToolCall(input2, dependencies, profile, call, toolName, 
   } finally {
     clearTimeout(timer);
     input2.signal?.removeEventListener("abort", onAbort);
+    input2.updateSuspendSignal?.removeEventListener("abort", onAbort);
     counts.set(profile.name, Math.max(0, (counts.get(profile.name) ?? 1) - 1));
   }
 }
@@ -2251,18 +2257,25 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       // dsh-subagents: 还有子代理在运行时不交还（交还会结束本次运行、丢下它们），插话在本次回复结束后处理
       // A question can be parked again while restoring. Never send its placeholder
       // to the model, and never detach a running descendant to make an update pass.
-      while (parked?.size && ocSubNode && ocSubagentRunningDescendants(ocSubNode)) {
+      while (parked?.size && ocSubNode && ocSubagentRunningDescendants(ocSubNode) && !input2.updateSuspendSignal?.aborted) {
         input2.signal?.throwIfAborted();
         await new Promise(resolve => setTimeout(resolve, 250));
       }
-      if (parked?.size || (step > firstStep && input2.shouldYield?.() && !(ocSubNode && ocSubagentRunningDescendants(ocSubNode)))) {
+      if (input2.updateSuspendSignal?.aborted && ocSubNode) {
+        for (const item of ocSubNode.tree?.nodes?.values?.() ?? []) {
+          if (item !== ocSubNode && item.status === "running") {
+            try { item.controller?.abort(new Error("UPDATE_SUSPEND")); } catch {}
+          }
+        }
+      }
+      if (parked?.size || input2.updateSuspendSignal?.aborted || (step > firstStep && input2.shouldYield?.() && !(ocSubNode && ocSubagentRunningDescendants(ocSubNode)))) {
         // The last pre-request snapshot predates the completed batch. Hand off
         // its results and the NEXT step before reporting a safe boundary.
         const checkpoint = ocCheckpoint(step);
         if (parked?.size) checkpoint.pendingQuestions = Array.from(parked, ([callId, args]) => ({ callId, args }));
         input2.onCheckpoint?.(checkpoint);
-        emitTrace({ type: "yield", step, data: { reason: "steering", checkpointBoundary: true } });
-        return { ...steeringYieldResult({ trace, toolNames, contextCheckpointResult }), ...ocTurnReplayResult(input2, messages, cs) };
+        emitTrace({ type: "yield", step, data: { reason: input2.updateSuspendSignal?.aborted ? "update_suspend" : "steering", checkpointBoundary: true } });
+        return { ...steeringYieldResult({ trace, toolNames, contextCheckpointResult }), checkpoint, ...ocTurnReplayResult(input2, messages, cs) };
       }
       // dsh-subagents: 上一步之后收到的 agent 消息与子代理完成通知，在这一步的模型请求前送达
       if (!ocCardStopped() && ocSubNode && step > firstStep && ocSubNode.inbox.length) {
@@ -2464,26 +2477,28 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           }, Math.max(16, TOOL_CALL_DELTA_INTERVAL_MS - elapsed));
         }
       };
+      const stepSignal = input2.updateSuspendSignal ? AbortSignal.any([input2.signal, input2.updateSuspendSignal].filter(Boolean)) : input2.signal;
+      const stepInput = stepSignal === input2.signal ? input2 : { ...input2, signal: stepSignal };
       const requestChat = async (chatEndpoint) => {
         const usageRouteKey = `${chatEndpoint}\n${input2.model}`;
         // prompt-cache-step03: 带 prompt_cache_key（同端点+模型+工作区稳定），供应商拒收时去掉重试并按路由记住。
         const send = async (includeUsage) => {
           const withKey = Boolean(promptCacheKey) && !promptCacheKeyUnsupportedRoutes.has(usageRouteKey);
           try {
-            return await requestChatCompletion(chatEndpoint, headers, JSON.stringify(chatBody(includeUsage, withKey)), input2, ocStepFetch, onContentDelta, onReasoningDelta);
+            return await requestChatCompletion(chatEndpoint, headers, JSON.stringify(chatBody(includeUsage, withKey)), stepInput, ocStepFetch, onContentDelta, onReasoningDelta);
           } catch (error2) {
-            if (!withKey || streamedOutput || input2.signal?.aborted || error2 instanceof ModelStreamTimeoutError || !isPromptCacheKeyRejected(error2)) throw error2;
+            if (!withKey || streamedOutput || stepSignal?.aborted || error2 instanceof ModelStreamTimeoutError || !isPromptCacheKeyRejected(error2)) throw error2;
             if (promptCacheKeyUnsupportedRoutes.size >= 64) promptCacheKeyUnsupportedRoutes.delete(promptCacheKeyUnsupportedRoutes.values().next().value);
             promptCacheKeyUnsupportedRoutes.add(usageRouteKey);
             console.error(`[prompt-cache] ${input2.model} rejected prompt_cache_key; retrying without it and remembering this route`);
-            return await requestChatCompletion(chatEndpoint, headers, JSON.stringify(chatBody(includeUsage, false)), input2, ocStepFetch, onContentDelta, onReasoningDelta);
+            return await requestChatCompletion(chatEndpoint, headers, JSON.stringify(chatBody(includeUsage, false)), stepInput, ocStepFetch, onContentDelta, onReasoningDelta);
           }
         };
         if (!streamUsageUnsupportedRoutes.has(usageRouteKey)) {
           try {
             return await send(true);
           } catch (error2) {
-            if (streamedOutput || input2.signal?.aborted || error2 instanceof ModelStreamTimeoutError || !isStreamUsageOptionRejected(error2)) throw error2;
+            if (streamedOutput || stepSignal?.aborted || error2 instanceof ModelStreamTimeoutError || !isStreamUsageOptionRejected(error2)) throw error2;
             if (streamUsageUnsupportedRoutes.size >= 64) streamUsageUnsupportedRoutes.delete(streamUsageUnsupportedRoutes.values().next().value);
             streamUsageUnsupportedRoutes.add(usageRouteKey);
           }
@@ -2523,7 +2538,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
             endpoint,
             headers,
             JSON.stringify(requestBody),
-            input2,
+            stepInput,
             ocStepFetch,
             (response, timers) => parseAnthropicResponse(response, timers, onContentDelta, onReasoningDelta),
             "Anthropic Messages"
@@ -2536,13 +2551,13 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
               endpoint,
               headers,
               JSON.stringify(responsesBody(withRespKey)),
-              input2,
+              stepInput,
               ocStepFetch,
               (response, timers) => parseCodexResponse(response, timers, onContentDelta, onReasoningDelta, codex),
               "OpenAI Responses"
             );
           } catch (respErr) {
-            if (!withRespKey || streamedOutput || input2.signal?.aborted || respErr instanceof ModelStreamTimeoutError || !isPromptCacheKeyRejected(respErr)) throw respErr;
+            if (!withRespKey || streamedOutput || stepSignal?.aborted || respErr instanceof ModelStreamTimeoutError || !isPromptCacheKeyRejected(respErr)) throw respErr;
             if (promptCacheKeyUnsupportedRoutes.size >= 64) promptCacheKeyUnsupportedRoutes.delete(promptCacheKeyUnsupportedRoutes.values().next().value);
             promptCacheKeyUnsupportedRoutes.add(respRouteKey);
             console.error(`[prompt-cache] ${input2.model} (responses) rejected prompt_cache_key; retrying without it and remembering this route`);
@@ -2550,7 +2565,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
               endpoint,
               headers,
               JSON.stringify(responsesBody(false)),
-              input2,
+              stepInput,
               ocStepFetch,
               (response, timers) => parseCodexResponse(response, timers, onContentDelta, onReasoningDelta, codex),
               "OpenAI Responses"
@@ -2568,6 +2583,15 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       } catch (error2) {
         clearToolDeltaTimers(false);
         input2.signal?.throwIfAborted();
+        if (input2.updateSuspendSignal?.aborted) {
+          ocCarryAttempt(ocShownThisAttempt, ocThinkThisAttempt, ocToolArgsThisAttempt);
+          ocShownThisAttempt = "";
+          ocSetRetryNote();
+          const suspendCp = ocCheckpoint(step);
+          input2.onCheckpoint?.(suspendCp);
+          emitTrace({ type: "yield", step, data: { reason: "update_suspend", checkpointBoundary: true } });
+          return { ...steeringYieldResult({ trace, toolNames, contextCheckpointResult }), checkpoint: suspendCp, ...ocTurnReplayResult(input2, messages, cs) };
+        }
         if (ocCardStopped()) {
           return { status: "completed", answer: "任务卡已停止，未完成的步骤已保留。生成收尾说明失败，未继续重试。", trace, toolNames, ...contextCheckpointResult() };
         }
@@ -2641,10 +2665,19 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           }
           // hark-auto-retry-20261206: 可恢复的错误（回复中途断开、网络错误、5xx/限流、等待超时）：消息历史不变，整步重新请求
           // Dependency outages suspend the step without consuming a retry.
-          const stopWaiting = () => ocCardStopped() || !!sessionGoal?.terminal;
-          const recoveredDependency = !isDutyModel && !stopWaiting() && ocAutoRetryable(error2) && await waitForModelDependency(input2, error2,
+          const stopWaiting = () => ocCardStopped() || !!sessionGoal?.terminal || Boolean(input2.updateSuspendSignal?.aborted);
+          const recoveredDependency = !isDutyModel && !stopWaiting() && ocAutoRetryable(error2) && await waitForModelDependency(stepInput, error2,
             (reason, elapsedMs) => emitTrace({ type: "dependency_wait", step, data: { reason, elapsedMs } }), stopWaiting);
           input2.signal?.throwIfAborted();
+          if (input2.updateSuspendSignal?.aborted) {
+            ocCarryAttempt(ocShownThisAttempt, ocThinkThisAttempt, ocToolArgsThisAttempt);
+            ocShownThisAttempt = "";
+            ocSetRetryNote();
+            const suspendCp = ocCheckpoint(step);
+            input2.onCheckpoint?.(suspendCp);
+            emitTrace({ type: "yield", step, data: { reason: "update_suspend", checkpointBoundary: true } });
+            return { ...steeringYieldResult({ trace, toolNames, contextCheckpointResult }), checkpoint: suspendCp, ...ocTurnReplayResult(input2, messages, cs) };
+          }
           if (!stopWaiting() && (recoveredDependency || (ocAutoRetryUsed < ocAutoRetryMax && ocAutoRetryable(error2)))) {
             // hark-retry-dedup-20261206: 断开前已经显示的文本留着；下次请求带上它，要求模型从断开处接着写
             ocCarryAttempt(ocShownThisAttempt, ocThinkThisAttempt, ocToolArgsThisAttempt); // retry-resume-20261208:carry
@@ -2663,7 +2696,14 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
             const ocRetryReason = ocAutoRetryReason(error2);
             console.error(`[agent-host] model step ${step} failed (${ocRetryReason}); auto retry ${ocAutoRetryUsed}/${ocAutoRetryMax} in ${ocRetryDelay} ms`);
             if (!ocTakeRetry(step, { kind: "network", attempt: ocAutoRetryUsed, max: ocAutoRetryMax, delayMs: ocRetryDelay, reason: ocRetryReason, partial: streamedOutput, continued: ocRetryCarry.length, ...error2 instanceof ModelStreamTimeoutError ? { timeoutKind: error2.timeoutKind } : {} })) throw error2;
-            await retryDelay(ocAutoRetryUsed, input2.signal, ocRetryDelay);
+            await retryDelay(ocAutoRetryUsed, stepSignal, ocRetryDelay);
+            input2.signal?.throwIfAborted();
+            if (input2.updateSuspendSignal?.aborted) {
+              const suspendCp = ocCheckpoint(step);
+              input2.onCheckpoint?.(suspendCp);
+              emitTrace({ type: "yield", step, data: { reason: "update_suspend", checkpointBoundary: true } });
+              return { ...steeringYieldResult({ trace, toolNames, contextCheckpointResult }), checkpoint: suspendCp, ...ocTurnReplayResult(input2, messages, cs) };
+            }
             step -= 1;
             continue;
           }
@@ -2801,10 +2841,11 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           return { status: "completed", answer: text && !completion.emittedContent ? `${text}\n\n${notice}` : notice, trace, toolNames, ...contextCheckpointResult() };
         }
         // dsh-subagents: dsh 里子代理结束会再唤醒父 agent；这里父 agent 留在线上等到完成通知（或其他 agent 的消息）后继续
-        if (!ocCardStopped() && ocSubNode && (ocSubNode.inbox.length || ocSubagentRunningDescendants(ocSubNode))) {
+        if (!ocCardStopped() && ocSubNode && !input2.updateSuspendSignal?.aborted && (ocSubNode.inbox.length || ocSubagentRunningDescendants(ocSubNode))) {
           if (!ocSubNode.inbox.length) emitTrace({ type: "subagent_wait", step, data: { name: ocSubNode.name, running: ocSubagentRunningDescendants(ocSubNode) } });
-          while (!ocSubNode.inbox.length && ocSubagentRunningDescendants(ocSubNode)) {
-            await ocSubagentWaitInbox(ocSubNode, 1e3, input2.signal);
+          const subWaitSig = input2.updateSuspendSignal ? AbortSignal.any([input2.signal, input2.updateSuspendSignal].filter(Boolean)) : input2.signal;
+          while (!ocSubNode.inbox.length && ocSubagentRunningDescendants(ocSubNode) && !input2.updateSuspendSignal?.aborted) {
+            await ocSubagentWaitInbox(ocSubNode, 1e3, subWaitSig);
             input2.signal?.throwIfAborted();
           }
           if (ocSubNode.inbox.length) {

@@ -50,6 +50,10 @@ var ChatAccessibilityService = class extends Disposable {
   acceptResponse(response, requestId, isVoiceInput) {
     this._pendingSignalMap.deleteAndDispose(requestId);
     const isPanelChat = typeof response !== "string";
+    const resMeta = isPanelChat ? response?.result?.metadata : void 0;
+    if (globalThis.__ocSourceUpdateActive || resMeta?.alldeUpdateCheckpoint || resMeta?.alldeUpdateDutyTask || resMeta?.agentCheckpointReason === "update_restart") {
+      return;
+    }
     const responseContent = typeof response === "string" ? response : response?.response.toString();
     this._accessibilitySignalService.playSignal(AccessibilitySignal.chatResponseReceived, { allowManyInParallel: true });
     if (!response || !responseContent) {

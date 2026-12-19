@@ -706,7 +706,7 @@ export class CanvasConsole {
         onChange: (fn) => this.dutyOnChange(fn),
         activeChatFor: (owner, actor, args, ref) => this.findActiveDutyChat(owner, actor, args, ref),
         requestFor: (owner, actor) => this.findActiveDutyDirect(owner, actor),
-        prepareForUpdate: () => this.dutyPrepareForUpdate(),
+        prepareForUpdate: (opts) => this.dutyPrepareForUpdate(opts),
         activeTaskForSession: (sessionResource) => this.dutyActiveTaskForSession(sessionResource)
       };
       this.dutyModelTimer = setInterval(() => this.dutyModelsCheck(), 10e3); this.dutyModelTimer.unref?.();
@@ -732,7 +732,7 @@ export class CanvasConsole {
         const nowLoad = Date.now();
         for (const c of Array.isArray(v.dutyClaims) ? v.dutyClaims : []) {
           if (!c?.id || this.dutyClaims.has(c.id)) continue;
-          if (c.model && c.status === "claimed" && c.preservedForUpdate && nowLoad - Number(c.preservedAt || c.at || 0) < 10 * 60e3) {
+          if (c.model && (c.status === "claimed" || (c.status === "done" && c.bufferedEnd)) && c.preservedForUpdate && nowLoad - Number(c.preservedAt || c.at || 0) < 10 * 60e3) {
             // Seamless source-update restart: keep in-flight duty claim alive and re-attachable
             const kept = { ...c, preservedForUpdate: true, preservedAt: Number(c.preservedAt || nowLoad) };
             this.dutyClaims.set(c.id, kept);
@@ -744,10 +744,10 @@ export class CanvasConsole {
                 name: c.name,
                 text: c.text || "",
                 at: c.at || nowLoad,
-                status: "claimed",
+                status: c.bufferedEnd ? c.bufferedEnd.status : "claimed",
                 detachedForUpdate: true,
-                bufferedProgress: [],
-                bufferedEnd: null,
+                bufferedProgress: Array.isArray(c.bufferedProgress) ? [...c.bufferedProgress] : [],
+                bufferedEnd: c.bufferedEnd || null,
                 resolve: null,
                 reject: null,
                 onProgress: null,
@@ -2446,17 +2446,31 @@ export class CanvasConsole {
     const d = this.dutyDirect.find((x) => x && (x.status === "claimed" || x.status === "queued") && String(x.liveChat?.sessionResource || "").trim() === sr);
     return d ? { taskId: d.id, dutyName: d.name, status: d.status } : null;
   }
-  dutyPrepareForUpdate() {
+  dutyPrepareForUpdate(opts = {}) {
+    const detach = opts?.detach === true;
     const now = this.now();
     const preserved = [];
     for (const d of this.dutyDirect) {
-      if (!d || d.status !== "claimed") continue;
+      if (!d || (d.status !== "claimed" && !(d.detachedForUpdate && d.bufferedEnd))) continue;
       const c = this.dutyClaims.get(d.id);
-      if (!c || c.status !== "claimed") continue;
+      if (!c || (c.status !== "claimed" && !d.bufferedEnd)) continue;
       c.preservedForUpdate = true;
       c.preservedAt = now;
-      c.preservedSessionResource = String(d.liveChat?.sessionResource || "").trim();
-      preserved.push({ taskId: d.id, dutyName: d.name, sessionResource: c.preservedSessionResource });
+      if (d.liveChat?.sessionResource) c.preservedSessionResource = String(d.liveChat.sessionResource).trim();
+      preserved.push({ taskId: d.id, dutyName: d.name, sessionResource: String(c.preservedSessionResource || "") });
+      if (detach && !d.detachedForUpdate) {
+        try { d.httpCancel?.dispose?.(); } catch {}
+        try { d.chatCancel?.dispose?.(); } catch {}
+        d.httpCancel = null;
+        d.chatCancel = null;
+        const prevReject = d.reject;
+        d.detachedForUpdate = true;
+        d.liveChat = null;
+        d.onProgress = null;
+        d.resolve = null;
+        d.reject = null;
+        try { prevReject?.(Object.assign(new Error("DUTY_DETACHED_FOR_UPDATE"), { code: "DUTY_DETACHED_FOR_UPDATE", taskId: d.id, dutyName: d.name })); } catch {}
+      }
     }
     if (preserved.length) this.persistSync();
     return preserved;
@@ -2468,6 +2482,8 @@ export class CanvasConsole {
     if (d.detachedForUpdate) {
       (d.bufferedProgress ||= []).push(p);
       if (d.bufferedProgress.length > 64) d.bufferedProgress.shift();
+      const cBuf = this.dutyClaims.get(id);
+      if (cBuf?.preservedForUpdate) cBuf.bufferedProgress = d.bufferedProgress;
       return;
     }
     const live = d.liveChat || null;
@@ -2503,6 +2519,7 @@ export class CanvasConsole {
       if (cDet && cDet.status === "claimed") {
         cDet.status = d.status;
         cDet.doneAt = this.now();
+        if (cDet.preservedForUpdate) cDet.bufferedEnd = d.bufferedEnd;
         const ownerIdn = this.ids.get(cDet.by);
         if (ownerIdn?.duty?.activeTaskId === id) ownerIdn.duty.activeTaskId = null;
       }

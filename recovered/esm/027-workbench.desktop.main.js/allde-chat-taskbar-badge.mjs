@@ -172,6 +172,10 @@ function resolveEffectiveSessionStatus(session, chatModel) {
   if (!Array.isArray(reqs) || reqs.length === 0) return rawStatus;
   const last = reqs[reqs.length - 1];
   const resp = last?.response;
+  const resMeta = resp?.result?.metadata;
+  if (globalThis.__ocSourceUpdateActive || resMeta?.alldeUpdateCheckpoint || resMeta?.alldeUpdateDutyTask || resMeta?.agentCheckpointReason === "update_restart") {
+    return void 0;
+  }
   const modelInProg = Boolean(safeCall(() => chatModel.requestInProgress?.get?.(), false)) || Boolean(last && (!resp || !resp.isComplete));
   if (modelInProg) {
     if (rawStatus === STATUS_NEEDS_INPUT || Boolean(safeCall(() => chatModel.requestNeedsInput?.get?.(), false))) {

@@ -29,6 +29,8 @@ const relaunch = !hasFlag('--no-relaunch');
 const skipProcessWait = hasFlag('--skip-process-wait');
 const restoreConfirmB64 = getArg('--restore-confirm-close', '');
 const settingsPathArg = getArg('--settings-path', '');
+const helperExeArg = getArg('--helper', '');
+const waitPids = getArg('--wait-pids', '').split(',').map(s => Number(s.trim())).filter(n => Number.isSafeInteger(n) && n > 0 && n !== process.pid);
 const coordinated = hasFlag('--coordinated-update-v2');
 const expectedDigest = getArg('--coordinated-update-v2');
 const marker = name => path.join(__dirname, name);
@@ -63,19 +65,36 @@ function log(msg) {
   try { fs.appendFileSync(LOG_PATH, line, 'utf8'); } catch {}
 }
 
-function sha256File(filePath) {
+function stageAndVerifyFile(srcPath, stagedPath, expectedBytes, expectedSha, rel) {
   const h = crypto.createHash('sha256');
-  const fd = fs.openSync(filePath, 'r');
+  const rfd = fs.openSync(srcPath, 'r');
+  let wfd = -1;
+  let total = 0;
   try {
+    wfd = fs.openSync(stagedPath, 'wx');
     const buf = Buffer.allocUnsafe(1024 * 1024);
     let n = 0;
-    while ((n = fs.readSync(fd, buf, 0, buf.length, null)) > 0) {
-      h.update(n === buf.length ? buf : buf.subarray(0, n));
+    while ((n = fs.readSync(rfd, buf, 0, buf.length, null)) > 0) {
+      total += n;
+      const chunk = n === buf.length ? buf : buf.subarray(0, n);
+      h.update(chunk);
+      let off = 0;
+      while (off < chunk.length) {
+        off += fs.writeSync(wfd, chunk, off, chunk.length - off);
+      }
     }
   } finally {
-    fs.closeSync(fd);
+    try { fs.closeSync(rfd); } catch {}
+    if (wfd >= 0) try { fs.closeSync(wfd); } catch {}
   }
-  return h.digest('hex');
+  if (typeof expectedBytes === 'number' && total !== expectedBytes) {
+    throw new Error('源码目录文件大小校验失败：' + rel);
+  }
+  const actualSha = h.digest('hex');
+  if (expectedSha && actualSha !== expectedSha) {
+    throw new Error('源码目录文件校验失败：' + rel);
+  }
+  return { sha256: actualSha, bytes: total };
 }
 
 function normPath(p) {
@@ -99,11 +118,16 @@ function checkRel(rel) {
   return rel;
 }
 
+const checkedNoLinkDirs = new Set();
 function noLinks(p) {
+  const key = normPath(p);
+  if (checkedNoLinkDirs.has(key)) return;
   const parent = path.dirname(p);
   if (parent !== p) noLinks(parent);
   try {
-    if (fs.lstatSync(p).isSymbolicLink()) throw new Error('更新路径不能是符号链接：' + p);
+    const st = fs.lstatSync(p);
+    if (st.isSymbolicLink()) throw new Error('更新路径不能是符号链接：' + p);
+    if (st.isDirectory()) checkedNoLinkDirs.add(key);
   } catch (e) {
     if (e.code !== 'ENOENT') throw e;
   }
@@ -169,8 +193,29 @@ function restoreConfirmBeforeClose() {
   }
 }
 
+function isPidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return Boolean(e && e.code === 'EPERM');
+  }
+}
+
 function queryTargetProcesses() {
-  if (process.platform !== 'win32') return [];
+  if (process.platform !== 'win32') return 0;
+  if (helperExeArg && fs.existsSync(helperExeArg)) {
+    try {
+      const raw = cp.execFileSync(helperExeArg, ['count-under', targetDir, String(process.pid)], {
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: 6000
+      }).trim();
+      if (/^\d+$/.test(raw)) return Number(raw);
+    } catch (e) {
+      log('helper count-under fallback to powershell: ' + (e.message || e));
+    }
+  }
   const prefix = path.resolve(targetDir).replace(/[\\/]+$/, '') + '\\';
   const ps = [
     "$ErrorActionPreference='Stop'",
@@ -199,6 +244,10 @@ function waitForTargetOffline() {
     return;
   }
   const until = Date.now() + 60_000;
+  while (waitPids.some(isPidAlive) && Date.now() < until) {
+    checkCancelled();
+    sleepSync(60);
+  }
   while (Date.now() < until) {
     checkCancelled();
     if (queryTargetProcesses() === 0) {
@@ -206,7 +255,7 @@ function waitForTargetOffline() {
       offline = true;
       return;
     }
-    sleepSync(650);
+    sleepSync(120);
   }
   throw new Error('原程序仍在运行，取消切换，不强制关闭任何进程');
 }
@@ -287,41 +336,52 @@ function main() {
     checkCancelled();
     const rel = checkRel(String(entry.path || entry.rel || '').replaceAll('\\', '/'));
     srcNames.add(rel);
+    const expectedSha = String(entry.sha256 || '');
+    const prev = priorMap.get(rel);
+    if (prev && expectedSha && prev.sha256 === expectedSha && prev.bytes === entry.bytes) {
+      if (coordinated) {
+        nextFiles.push({
+          path: rel,
+          rel,
+          bytes: entry.bytes,
+          sha256: expectedSha,
+          sourceMtimeMs: entry.sourceMtimeMs ?? prev.sourceMtimeMs,
+          targetMtimeMs: prev.targetMtimeMs
+        });
+        continue;
+      }
+      const dstAbsFast = path.join(targetDir, ...rel.split('/'));
+      if (fs.existsSync(dstAbsFast)) {
+        const dstStatFast = fs.statSync(dstAbsFast);
+        if (dstStatFast.isFile() && dstStatFast.size === entry.bytes) {
+          nextFiles.push({
+            path: rel,
+            rel,
+            bytes: entry.bytes,
+            sha256: expectedSha,
+            sourceMtimeMs: entry.sourceMtimeMs ?? prev.sourceMtimeMs,
+            targetMtimeMs: dstStatFast.mtimeMs
+          });
+          continue;
+        }
+      }
+    }
     const srcAbs = path.join(sourceDir, ...rel.split('/'));
     noLinks(srcAbs);
     const srcStat = fs.statSync(srcAbs);
-    const expectedSha = String(entry.sha256 || '');
     if (srcStat.size !== entry.bytes) {
       throw new Error('源码目录文件大小校验失败：' + rel);
     }
     const dstAbs = path.join(targetDir, ...rel.split('/'));
     noLinks(dstAbs);
-    const prev = priorMap.get(rel);
-    const srcMtimeMatch = (entry.targetMtimeMs != null && Math.abs(entry.targetMtimeMs - srcStat.mtimeMs) < 2500) ||
-      (entry.sourceMtimeMs != null && Math.abs(entry.sourceMtimeMs - srcStat.mtimeMs) < 2500);
     if (fs.existsSync(dstAbs)) {
-      const dstStat = fs.statSync(dstAbs);
+      const dstStat = fs.lstatSync(dstAbs);
+      if (dstStat.isSymbolicLink()) throw new Error('更新路径不能是符号链接：' + dstAbs);
       if (dstStat.isDirectory()) throw new Error('目标路径存在同名目录冲突：' + rel);
-      const fastMatch = expectedSha && srcMtimeMatch && prev && prev.sha256 === expectedSha && dstStat.size === entry.bytes &&
-        (prev.targetMtimeMs == null || Math.abs(prev.targetMtimeMs - dstStat.mtimeMs) < 2500);
-      if (fastMatch) {
-        nextFiles.push({ path: rel, rel, bytes: entry.bytes, sha256: expectedSha, sourceMtimeMs: srcStat.mtimeMs, targetMtimeMs: dstStat.mtimeMs });
-        continue;
-      }
-      const sha = expectedSha ? (srcMtimeMatch ? expectedSha : sha256File(srcAbs)) : sha256File(srcAbs);
-      if (expectedSha && sha !== expectedSha) throw new Error('源码目录文件校验失败：' + rel);
-      if (dstStat.size === entry.bytes && sha256File(dstAbs) === sha) {
-        nextFiles.push({ path: rel, rel, bytes: entry.bytes, sha256: sha, sourceMtimeMs: srcStat.mtimeMs, targetMtimeMs: dstStat.mtimeMs });
-      } else {
-        // 真正要写入更新的文件，强制对源文件做一次完整 SHA-256 校验
-        if (expectedSha && sha256File(srcAbs) !== expectedSha) throw new Error('源码目录文件校验失败：' + rel);
-        updated.push({ rel, srcAbs, dstAbs, bytes: entry.bytes, sha256: sha, mtimeMs: srcStat.mtimeMs });
-      }
-      continue;
+      updated.push({ rel, srcAbs, dstAbs, bytes: entry.bytes, sha256: expectedSha, mtimeMs: srcStat.mtimeMs });
+    } else {
+      added.push({ rel, srcAbs, dstAbs, bytes: entry.bytes, sha256: expectedSha, mtimeMs: srcStat.mtimeMs });
     }
-    const sha = sha256File(srcAbs);
-    if (expectedSha && sha !== expectedSha) throw new Error('源码目录文件校验失败：' + rel);
-    added.push({ rel, srcAbs, dstAbs, bytes: entry.bytes, sha256: sha, mtimeMs: srcStat.mtimeMs });
   }
 
   const removed = [];
@@ -353,8 +413,8 @@ function main() {
       checkCancelled();
       const stagedPath = path.join(stageDir, ...item.rel.split('/'));
       fs.mkdirSync(path.dirname(stagedPath), { recursive: true });
-      fs.copyFileSync(item.srcAbs, stagedPath);
-      if (sha256File(stagedPath) !== item.sha256) throw new Error('暂存文件校验不一致：' + item.rel);
+      const verified = stageAndVerifyFile(item.srcAbs, stagedPath, item.bytes, item.sha256, item.rel);
+      item.sha256 = verified.sha256;
       item.stagedPath = stagedPath;
     }
 
@@ -373,7 +433,7 @@ function main() {
       if (digestOf(JSON.parse(fs.readFileSync(dstReceiptPath, 'utf8'))) !== digestOf(dstReceipt)) throw new Error('运行目录已被另一更新更改');
       for (const item of allWrite) {
         noLinks(item.stagedPath);
-        if (sha256File(item.stagedPath) !== item.sha256) throw new Error('切换前校验失败：' + item.rel);
+        if (!fs.existsSync(item.stagedPath) || fs.statSync(item.stagedPath).size !== item.bytes) throw new Error('切换前校验失败：' + item.rel);
       }
     }
     checkCancelled();

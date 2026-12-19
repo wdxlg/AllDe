@@ -67,6 +67,9 @@ class WindowsChatReplyNotifier extends Disposable {
     });
   }
   async notify(model, request) {
+    if (globalThis.__ocSourceUpdateActive) { return; }
+    const resMeta = request?.response?.result?.metadata;
+    if (resMeta?.alldeUpdateCheckpoint || resMeta?.alldeUpdateDutyTask || resMeta?.agentCheckpointReason === "update_restart") { return; }
     const mode = this.config?.getValue("chat.notifyWindowOnResponseReceived") ?? "windowNotFocused";
     if (mode === "off") { return; }
     const resource = model.sessionResource;

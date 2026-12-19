@@ -87,13 +87,9 @@ var BridgeMcpTransport = class {
   executingForUpdate = 0;
   hasUpdateWork() {
     if (this.executingForUpdate) return true;
-    const now = this.now();
-    // Wait for genuinely running non-wait calls, and give recently finished detached results
-    // a brief 15s pickup window—never block live updates for the full 30-minute GC retention.
     for (const rec of this.longCalls.calls.values()) {
       if (rec.waitLike || rec.updateNonBlocking) continue;
       if (!rec.done) return true;
-      if (rec.doneAt && now - rec.doneAt < 15000) return true;
     }
     return false;
   }

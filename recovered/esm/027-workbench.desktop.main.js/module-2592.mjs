@@ -1022,6 +1022,26 @@ CommandsRegistry.registerCommand("allde.chat.floatBall", async (accessor, args) 
 // A process-wide quit would also close other windows whose extension hosts we
 // cannot drain. Do not infer their state from this window's chat models.
 CommandsRegistry.registerCommand("allde.chat.updateWindowCount", accessor => accessor.get(INativeHostService).getWindowCount());
+CommandsRegistry.registerCommand("allde.chat.mainProcessId", accessor => accessor.get(INativeHostService).getProcessId());
+CommandsRegistry.registerCommand("allde.chat.setSourceUpdateActive", (_accessor, active) => {
+  globalThis.__ocSourceUpdateActive = active === true;
+  return globalThis.__ocSourceUpdateActive;
+});
+CommandsRegistry.registerCommand("allde.chat.cancelRemainingForUpdate", async accessor => {
+  globalThis.__ocSourceUpdateActive = true;
+  const chatService = accessor.get(IChatService);
+  let cancelled = 0;
+  for (const model of chatService.chatModels?.get?.() ?? []) {
+    if (!model?.sessionResource) continue;
+    const busy = model.requestInProgress?.get?.() || model.hasActiveRequest?.get?.() || model.getPendingRequests?.()?.length;
+    if (!busy) continue;
+    try {
+      await chatService.cancelCurrentRequestForSession(model.sessionResource, "sourceUpdate");
+      cancelled += 1;
+    } catch {}
+  }
+  return cancelled;
+});
 CommandsRegistry.registerCommand("allde.chat.activeSessions", (accessor, options) => {
   const chatService = accessor.get(IChatService);
   const out = [];
@@ -1137,7 +1157,11 @@ CommandsRegistry.registerCommand("allde.chat.resumeAfterUpdate", async (accessor
   if (seamless && busy()) return { ok: false, reason: 'session_busy', terminal: true };
   const target = ocRemoteChatTarget(chatService, widgetService, lms, existing.sessionResource);
   const lastReq = existing.getRequests?.()?.at?.(-1);
-  if (seamless && (!a.requestId || !a.checkpointId || lastReq?.id !== a.requestId || (!a.residentProof && lastReq?.response?.result?.metadata?.alldeUpdateCheckpoint !== a.checkpointId))) {
+  const lastMeta = lastReq?.response?.result?.metadata;
+  const handoffMatched = a.dutyTaskId
+    ? lastMeta?.alldeUpdateDutyTask === a.dutyTaskId
+    : (Boolean(a.checkpointId) && (Boolean(a.residentProof) || lastMeta?.alldeUpdateCheckpoint === a.checkpointId));
+  if (seamless && (!a.requestId || lastReq?.id !== a.requestId || !handoffMatched)) {
     return { ok: false, reason: 'request_or_checkpoint_changed', terminal: true };
   }
   const opts = {};
