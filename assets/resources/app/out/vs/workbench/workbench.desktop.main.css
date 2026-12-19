@@ -58377,3 +58377,19 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 @media (prefers-reduced-motion: reduce) {
   .monaco-workbench .part.editor .tabs-and-actions-container > .monaco-scrollable-element > .scrollbar.horizontal > .slider { transition: none; }
 }
+
+/* AllDe: unobtrusive feedback on existing workbench surfaces, never move virtual rows. */
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .monaco-workbench:not(.monaco-reduce-motion) .agent-session-item::before {
+    transition: background-color 150ms ease-out;
+  }
+  .monaco-workbench:not(.monaco-reduce-motion) :is(.agent-session-item .agent-session-icon, .part.editor .tab > .tab-fill) {
+    transition: color 130ms ease-out, background-color 130ms ease-out, border-color 130ms ease-out;
+  }
+  .monaco-workbench:not(.monaco-reduce-motion) :is(.interactive-input-part, .interactive-session, .allde-bridge-task-shelf, .allde-bridge, .part.activitybar) .monaco-action-bar .action-label {
+    transition: color 100ms ease-out, background-color 110ms ease-out;
+  }
+  .monaco-workbench:not(.monaco-reduce-motion) :is(.interactive-input-part, .allde-bridge-task-shelf, .allde-bridge) .monaco-button {
+    transition: background-color 110ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out;
+  }
+}

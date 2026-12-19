@@ -5,7 +5,15 @@ window.mountBlueprint = function (api) {
   const { $, el, svg, icon, call, toast, openFile, copy, dur, showCanvas, selectTab, zoomControls, taskProgress, markdown, pickHistory } = api;
   const ui = id => $('bp-' + id);
   const canvas = ui('canvas'), scene = ui('scene'), cards = ui('cards'), links = ui('links');
-  const status = { ready: '待执行', running: '执行中', stopping: '暂停中', done: '已完成', paused: '已暂停', error: '失败', wait: '等待依赖', ask: '待处理', skipped: '已跳过' };
+  const status = {
+    ready: '待执行', running: '进行中', stopping: '暂停中', done: '已完成', paused: '已暂停', error: '失败',
+    wait: '等待依赖', ask: '待回答', confirm: '待审批', review: '待确认分工', skipped: '已跳过',
+    storage: '存储异常', unavailable: '目录不可用'
+  };
+  const tabTint = { running: 'yellow', stopping: 'yellow', done: 'green', error: 'red', unavailable: 'red', storage: 'red', ask: 'amber', confirm: 'amber', review: 'amber' };
+  const summaryState = el('span', 'bp-run-state'), summaryInfo = el('span');
+  summaryState.setAttribute('role', 'status');
+  ui('info').replaceChildren(summaryState, summaryInfo);
   let state, project, selected, mode = 'plan', tab = 'chat', creating = false, sending = false;
   let graphKey, fitFrame, drag, modalAction, lastRequest, lastLog, picking = false;
   const layout = new Map();
@@ -27,7 +35,31 @@ window.mountBlueprint = function (api) {
   const ready = n => n.deps.every(id => find(id)?.skipped ? ready(find(id)) : find(id)?.state === 'done');
   const readOnly = n => state.permission === 'readonly' || project.readOnly || n.readOnly || n.permission === 'readonly';
   const permissionLabel = n => readOnly(n) ? '只读' : ({ auto: '自动允许', fullAuto: '全自动', ask: '每次询问' })[n.permission || state.permission];
-  const visual = n => n.skipped ? 'skipped' : pending(n) ? 'ask' : n.state === 'ready' && !ready(n) ? 'wait' : n.state;
+  function visual(n) {
+    if (n.skipped) return 'skipped';
+    const request = pending(n);
+    if (request) return request.kind === 'confirm' ? 'confirm' : 'ask';
+    if (project.review && n.kind === 'plan' && n.state === 'done') return 'review';
+    return n.state === 'ready' && !ready(n) ? 'wait' : n.state;
+  }
+  // Pending questions coexist with a running job. Dependency waits need no user action.
+  function projectState() {
+    if (state.pending.length) return state.pending.some(q => q.kind === 'question') ? 'ask' : 'confirm';
+    if (state.storageError) return 'storage';
+    if (!state.rootAvailable) return 'unavailable';
+    const phases = new Set(nodes().map(visual));
+    for (const phase of ['error', 'review', 'running', 'stopping', 'paused', 'ready', 'wait', 'done']) {
+      if (phases.has(phase)) return phase;
+    }
+    return 'skipped';
+  }
+  function updateTab(phase) {
+    const button = ui('tab');
+    if (button.dataset.state === phase) return;
+    button.dataset.state = phase;
+    button.title = phase ? `画布 · ${status[phase]}` : '画布';
+    api.reportTint?.(tabTint[phase] || '');
+  }
   const button = (label, fn, cls = 'wk-btn') => { const b = el('button', cls, label); b.type = 'button'; b.onclick = fn; return b; };
   const set = (id, value) => { if (ui(id).textContent !== value) ui(id).textContent = value; };
   const pressed = (b, yes) => b.setAttribute('aria-pressed', String(yes));
@@ -219,7 +251,11 @@ window.mountBlueprint = function (api) {
   function paintCards() {
     for (const n of nodes()) {
       const p = layout.get(n.id), s = visual(n), model = modelOf(n);
-      p.card.dataset.state = s; p.card.classList.toggle('folded', collapsed.has(n.id));
+      if (p.card.dataset.state !== s) {
+        if (p.card.dataset.state) api.enterMotion?.(p.tag, 0, 1);
+        p.card.dataset.state = s;
+      }
+      p.card.classList.toggle('folded', collapsed.has(n.id));
       p.card.classList.toggle('chosen', selection.has(n.id));
       p.card.setAttribute('aria-label', `${n.name}，${status[s]}，${n.task}`);
       p.card.title = `${n.name} · ${status[s]}\n${n.task}\n双击编辑 · 右键更多操作`;
@@ -277,19 +313,28 @@ window.mountBlueprint = function (api) {
       for (const id of ids) { Object.assign(layout.get(id), { x: col * (W + 120), y }); y += height(id) + 36; }
     });
   }
-  function arrange(switched) {
+  function arrange(switched, animateNew) {
     const saved = switched ? api.canvasViews[project.id] : snapshot();
     const keep = saved && Object.keys(saved.pos).length > 1;
     // Reordering dependencies does not invalidate positions or wire history.
     if (switched || layout.size !== nodes().length || nodes().some(n => !layout.has(n.id))) undo.length = redo.length = 0;
     groups = (saved?.groups || []).map(ids => ids.filter(id => find(id))).filter(ids => ids.length > 1);
     collapsed.clear(); selection.clear(); edge = null; lastClick = null;
-    cancelAnimationFrame(fitFrame); popup.hidePopover(); layout.clear(); cards.replaceChildren(); links.replaceChildren();
+    cancelAnimationFrame(fitFrame); popup.hidePopover();
+    // Keep live cards mounted: adding a branch must not restart its siblings' animations.
+    const previous = new Map(layout); layout.clear();
+    if (switched) { previous.clear(); cards.replaceChildren(); links.replaceChildren(); wireGroups.clear(); }
+    let arrival = 0;
     for (const n of nodes()) {
       if (saved?.folded.includes(n.id)) collapsed.add(n.id);
       const depth = Math.max(0, ...n.deps.map(id => (layout.get(id)?.depth || 0) + 1));
-      layout.set(n.id, { depth, ...makeCard(n.id) });
+      const old = previous.get(n.id);
+      const item = old || makeCard(n.id);
+      item.depth = depth; layout.set(n.id, item);
+      if (!old && animateNew) api.enterMotion?.(item.card, arrival++);
+      previous.delete(n.id);
     }
+    for (const item of previous.values()) item.card.remove();
     autoLayout();
     if (keep || (switched && saved && nodes().length === 1)) {
       Object.assign(camera, saved.camera);
@@ -327,9 +372,11 @@ window.mountBlueprint = function (api) {
       Object.assign(box.style, { left: x + 'px', top: y + 'px', width: right - x + 'px', height: bottom - y + 'px' });
     });
   }
-  function drawLinks() {
+  const wireGroups = new Map();
+  function drawLinks(animateNew = false) {
     drawGroups();
-    const tree = document.createDocumentFragment();
+    const stale = new Set(wireGroups.keys());
+    for (const preview of links.querySelectorAll('.bp-wire')) preview.remove();
     for (const n of nodes()) {
       const b = layout.get(n.id); if (!b) continue;
       b.card.style.transform = `translate(${b.x}px, ${b.y}px)`;
@@ -338,20 +385,35 @@ window.mountBlueprint = function (api) {
         if (drag?.moved && drag.lift === dep && drag.id === n.id) continue;
         const x = a.x + W, y = socketY(dep), end = socketY(n.id);
         const active = edge?.from === dep && edge.to === n.id;
-        const cls = active ? 'chosen' : busy(n) ? 'live' : selection.has(n.id) || selection.has(dep) ? 'focus' : find(dep)?.state === 'done' ? 'passed' : '';
-        const group = svg('g', { class: cls, 'data-from': dep, 'data-to': n.id });
+        const s = visual(n), key = JSON.stringify([dep, n.id]);
+        const cls = active ? 'chosen' : s === 'running' ? 'live' : selection.has(n.id) || selection.has(dep) ? 'focus' : find(dep)?.state === 'done' ? 'passed' : '';
+        stale.delete(key);
+        let group = wireGroups.get(key);
+        if (!group) {
+          group = svg('g', { 'data-from': dep, 'data-to': n.id });
+          const hit = svg('path', { class: 'bp-hit' }); hit.append(svg('title'));
+          group.append(svg('path'), hit, svg('path')); links.append(group); wireGroups.set(key, group);
+          if (animateNew) api.enterMotion?.(group, 0, 0);
+        }
+        if (group.getAttribute('class') !== cls) group.setAttribute('class', cls);
+        if (group.dataset.state !== s) group.dataset.state = s;
         let d = curve(x, y, b.x, end);
         if (b.depth > a.depth + 1 || b.x <= x) {
           const lane = Math.max(...[...layout.values()].map(p => p.y)) + H + 18 + a.depth * 7;
           d = `M${x} ${y} Q${x + 30} ${y} ${x + 30} ${y + 28} V${lane - 18} Q${x + 30} ${lane} ${x + 48} ${lane} H${b.x - 46} Q${b.x - 28} ${lane} ${b.x - 28} ${lane - 18} V${end + 28} Q${b.x - 28} ${end} ${b.x} ${end}`;
         }
-        const hit = svg('path', { d, class: 'bp-hit' });
-        const title = svg('title'); title.textContent = `${find(dep).name} → ${n.name}`; hit.append(title);
-        group.append(svg('path', { d }), hit, svg('path', { d: `M${b.x - 13} ${end - 4}l6 4-6 4` })); tree.append(group);
+        const [line, hit, arrow] = group.children;
+        if (line.getAttribute('d') !== d) {
+          line.setAttribute('d', d); hit.setAttribute('d', d);
+          arrow.setAttribute('d', `M${b.x - 13} ${end - 4}l6 4-6 4`);
+        }
+        const label = `${find(dep).name} → ${n.name}`;
+        if (hit.firstElementChild.textContent !== label) hit.firstElementChild.textContent = label;
       }
     }
-    for (const d of drag?.paths || []) tree.append(svg('path', { d, class: 'bp-wire' }));
-    links.replaceChildren(tree); drawMini();
+    for (const key of stale) { wireGroups.get(key).remove(); wireGroups.delete(key); }
+    for (const d of drag?.paths || []) links.append(svg('path', { d, class: 'bp-wire' }));
+    drawMini();
   }
   function transform() {
     const { x, y, z } = camera;
@@ -386,7 +448,8 @@ window.mountBlueprint = function (api) {
     const tree = document.createDocumentFragment();
     for (const [id, p] of layout) {
       const r = svg('rect', { x: x + p.x * k, y: y + p.y * k, width: W * k, height: height(id) * k, rx: 2, class: 'n' });
-      r.style.fill = selection.has(id) ? 'var(--wk-focus)' : 'var(--wk-muted)'; tree.append(r);
+      r.dataset.state = p.card.dataset.state || 'ready';
+      r.classList.toggle('sel', selection.has(id)); tree.append(r);
     }
     tree.append(svg('rect', { x: x - camera.x / camera.z * k, y: y - camera.y / camera.z * k, width: canvas.clientWidth / camera.z * k, height: canvas.clientHeight / camera.z * k, class: 'vw' }));
     mini.firstElementChild.replaceChildren(tree);
@@ -803,6 +866,7 @@ window.mountBlueprint = function (api) {
     syncInput();
     const n = find(selected); ui('detail').hidden = !n;
     if (!n) return;
+    ui('name').dataset.state = visual(n);
     set('name', `${n.name} · ${status[visual(n)]}`);
     ui('watch-node').onclick = () => api.showReplay(project.id, n.id);
     const activeTab = ui(tab + '-tab'); selectTab(activeTab);
@@ -814,7 +878,10 @@ window.mountBlueprint = function (api) {
     if (tab === 'chat') {
       const signature = JSON.stringify([n.name, n.task, n.deps.map(id => find(id)?.name), n.messages]);
       if (key !== lastLog || signature !== historyKey) {
-        log.replaceChildren(chatHistory(n)); historyKey = signature;
+        const before = key === lastLog ? log.querySelectorAll('.bp-history-log > .bp-message').length : n.messages.length;
+        const history = chatHistory(n);
+        log.replaceChildren(history); historyKey = signature;
+        if (follow && n.messages.length > before) api.enterMotion?.(history.lastElementChild, 0, 3);
       }
       if (n.stream && n.kind !== 'plan') content.append(el('p', 'bp-text bp-stream', n.stream));
       else if (busy(n) && !pending(n)) content.append(el('p', 'bp-stream wk-muted', n.tools.at(-1)?.name || (n.kind === 'plan' ? '正在规划…' : '等待回复…')));
@@ -947,6 +1014,7 @@ window.mountBlueprint = function (api) {
 
   function show() {
     const home = !project || creating;
+    if (state) updateTab(home ? '' : projectState());
     ui('home').hidden = !home; ui('project').hidden = home; ui('new').hidden = home; ui('back').hidden = !project;
     const label = home ? '最近的蓝图' : fmt(project.goal);
     set('recent-label', label); ui('recent').title = label;
@@ -966,12 +1034,17 @@ window.mountBlueprint = function (api) {
     if (graphKey !== key) {
       clearGesture(); const input = renameInput; renameInput = null; input?.remove();
     }
-    state = data;
-    const switched = project?.id !== data.current?.id; project = data.current;
+    const switched = project?.id !== data.current?.id;
+    // A freshly submitted first node is new too; never animate restored projects.
+    const firstRun = switched && !initial && data.current?.nodes.some(busy) && !state.recent.some(r => r.id === data.current.id);
+    state = data; project = data.current;
     api.onProjectChange();
     if (switched) { ui('dialog').close(); creating = false; selected = null; tab = 'chat'; lastLog = null; }
     ui('recent').hidden = !project; ui('recent').disabled = ui('new').disabled = running();
-    ui('alert').hidden = !data.pending.length; set('alert', `待处理 ${data.pending.length}`);
+    const phase = project ? projectState() : '';
+    updateTab(creating ? '' : phase);
+    ui('alert').hidden = !data.pending.length;
+    if (data.pending.length) set('alert', `${data.pending.every(q => q.kind === 'confirm') ? '待审批' : data.pending.every(q => q.kind === 'question') ? '待回答' : '待处理'} ${data.pending.length}`);
     syncReadOnly();
     updateCreate();
     if (switched || !project) show();
@@ -979,8 +1052,9 @@ window.mountBlueprint = function (api) {
       if (initial) syncInput(true);
       return;
     }
+    const expandedGraph = (firstRun || (!switched && key !== graphKey)) && !creating && !ui('app').hidden;
     if (switched || key !== graphKey) {
-      graphKey = key; arrange(switched);
+      graphKey = key; arrange(switched, expandedGraph);
       if (!find(selected)) { selected = null; tab = 'chat'; }
     }
     if (data.pending.length && !selected && !creating && data.pending[0].id !== lastRequest) {
@@ -988,7 +1062,11 @@ window.mountBlueprint = function (api) {
     }
     const done = nodes().filter(n => n.state === 'done').length, skipped = nodes().filter(n => n.skipped).length;
     set('title', fmt(project.goal)); ui('title').title = project.goal;
-    set('info', `${done}/${nodes().length - skipped} 完成${skipped ? ` · 跳过 ${skipped}` : ''} · ${project.model.name || project.model.id} · ${project.root}`);
+    if (summaryState.dataset.state !== phase) {
+      summaryState.dataset.state = phase; summaryState.textContent = status[phase];
+    }
+    const info = ` · ${done}/${nodes().length - skipped} 完成${skipped ? ` · 跳过 ${skipped}` : ''} · ${project.model.name || project.model.id} · ${project.root}`;
+    if (summaryInfo.textContent !== info) summaryInfo.textContent = info;
     ui('info').title = [project.root, project.personaName, ...(project.attachments || []).map(a => a.name)].filter(Boolean).join('\n');
     const blocked = nodes().find(n => n.state === 'error');
     const hint = data.storageError || (!data.rootAvailable ? '请切回原目录后继续。' : project.review ? '请核对任务和读写权限。' : blocked ? `${blocked.name} 失败，请打开节点重试。` : nodes().some(n => n.state === 'paused') ? '已暂停。继续会重新请求模型，保留已有改动。' : '');
@@ -998,7 +1076,7 @@ window.mountBlueprint = function (api) {
     ui('run').disabled = !running() && (complete || !!blocked || !data.rootAvailable);
     ui('run').hidden = complete;
     set('run', running() ? '暂停全部' : project.review ? '确认分工并执行' : '继续执行');
-    paintCards(); drawLinks(); detail();
+    paintCards(); drawLinks(expandedGraph); detail();
     // An existing graph has no home editor to wait for.
     ui('app').removeAttribute('aria-busy');
   }

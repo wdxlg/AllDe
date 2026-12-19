@@ -909,6 +909,7 @@ function nodeEl(n) {
     n.w = compact ? NW : n.detailWidth;
   }
   const d = el('div', 'rg-node' + (n.kind !== 'step' ? ' term' : '') + (n.status === 'error' ? ' error' : n.status === 'running' ? ' running' : n.status === 'waiting' ? ' waiting' : '') + (n.id === selId ? ' sel' : ''));
+  d.classList.toggle('rg-complete', n.kind === 'end' && n.status === 'ok');
   d.style.setProperty('--tone', T.c); d.style.width = n.w + 'px'; n.el = d;
   const head = el('div', 'hd');
   const ic = el('span', 'ic'); ic.append(icon(n.kind === 'end' ? (n.status === 'error' ? 'error' : n.status === 'running' ? 'play' : n.status === 'cancelled' ? 'circle-slash' : 'pass-filled') : n.kind === 'user' ? 'comment' : T.icon));
@@ -1189,7 +1190,18 @@ function restoreAnchor(anchor) {
   view.x += (anchor.x - n.x) * view.z;
   view.y += (anchor.y - n.y) * view.z;
 }
+// Individual translate leaves the canvas positioning transform and hit geometry intact at rest.
+const motionAllowed = matchMedia('(prefers-reduced-motion: no-preference) and (forced-colors: none)');
+function enterMotion(element, index = 0, rise = 5) {
+  if (!motionAllowed.matches || document.hidden || document.body.classList.contains('vscode-reduce-motion') || !element?.animate) return;
+  element.animate([{ opacity: .18, translate: `0 ${rise}px` }, {}], {
+    duration: rise > 1 ? 180 : 130, delay: Math.min(index, 5) * 22,
+    easing: 'cubic-bezier(.2,0,0,1)', fill: 'backwards'
+  });
+}
 function render(error) {
+  // A repaint also runs for search, resizing and streaming text; only new IDs enter.
+  const previousIds = L && vp.hidden === reading && !$('rg-replay').hidden ? new Set(L.nodes.map(n => String(n.id))) : null;
   const anchor = viewAnchor();
   for (const n of [...world.children]) if (n !== edgeSvg) n.remove();
   edgeSvg.replaceChildren(); L = null;
@@ -1210,12 +1222,25 @@ function render(error) {
   if (!(graph.turns || []).length) return show('暂无记录');
   hint.hidden = true; vp.hidden = reading; reader.hidden = !reading; mini.hidden = reading; $('zoom').hidden = reading;
   L = plan();
-  if (reading) { renderTop(); showTimeline(); return; }
+  if (reading) {
+    renderTop(); showTimeline();
+    if (previousIds) {
+      let index = 0;
+      for (const row of timeline.querySelectorAll('.rg-line[data-item]')) {
+        if (!previousIds.has(row.dataset.item) && index < 12) enterMotion(row, index++, 3);
+      }
+    }
+    return;
+  }
   timeline.replaceChildren();
   for (const n of L.nodes) { const e = nodeEl(n); e.style.left = '0px'; e.style.top = '0px'; world.append(e); }
   for (const n of L.nodes) n.h = Math.max(NH, Math.ceil(n.el.offsetHeight));
   place(); paint();
   dimNodes(); renderTop();
+  if (previousIds) {
+    let index = 0;
+    for (const n of L.nodes) if (!previousIds.has(String(n.id)) && index < 12) enterMotion(n.el, index++);
+  }
   if (selId && !L.nodes.some((n) => n.id === selId)) selId = null;
   if (!view) { view = { x: 0, y: 0, z: 1 }; requestAnimationFrame(() => {
     if (reading || !L || !view || !vp.clientWidth || userMoved) return;
@@ -1434,14 +1459,16 @@ function pickSource(next, nodeId) {
 function projectTurn(n, snapshot) {
   const steps = [], model = n.model || snapshot.current.model || {};
   const step = (id, type, label, output, extra) => steps.push({ id: `${n.id}:${id}`, board: true, type, label, output, status: 'ok', ...extra });
-  const waiting = snapshot.pending.some(p => p.channel === n.id);
-  const state = n.skipped ? 'skipped' : waiting ? 'waiting' : ({ done: 'ok', stopping: 'running' }[n.state] || n.state);
+  const waiting = snapshot.pending.find(p => p.channel === n.id);
+  const review = snapshot.current.review && n.kind === 'plan' && n.state === 'done';
+  const state = n.skipped ? 'skipped' : waiting || review ? 'waiting' : ({ done: 'ok', stopping: 'running' }[n.state] || n.state);
   if (n.card?.todos?.length) step('plan', 'plan', '任务进度', n.card.title, { todos: n.card.todos });
-  (n.tools || []).forEach((t, i) => step(`tool${i}`, 'tool', TOOL_META[toolKey({ tool: t.name })]?.[0] || '工具', t.name, { tool: t.name, status: t.error ? 'error' : t.running ? 'running' : 'ok', durationMs: t.ms }));
+  const liveStatus = waiting ? 'waiting' : 'running';
+  (n.tools || []).forEach((t, i) => step(`tool${i}`, 'tool', TOOL_META[toolKey({ tool: t.name })]?.[0] || '工具', t.name, { tool: t.name, status: t.error ? 'error' : t.running ? liveStatus : 'ok', durationMs: t.ms }));
   if (n.files?.length) step('files', 'edit', '相关文件', n.files.map(f => f.relPath || f.path).join('、'), { files: n.files, paths: n.files.map(f => f.path) });
   (n.messages || []).forEach((m, i) => step(`msg${i}`, m.role === 'user' ? 'talk' : 'reply', m.role === 'user' ? '补充要求' : m.role === 'partial' ? '中断前' : '节点回复', m.content, { formatted: m.role === 'assistant' }));
-  if (n.stream && n.kind !== 'plan') step('stream', 'reply', '正在回复', n.stream, { status: 'running' });
-  if (waiting) step('ask', 'approval', '等待确认', '返回画布处理此节点的请求', { status: 'waiting' });
+  if (n.stream && n.kind !== 'plan') step('stream', 'reply', waiting ? '当前回复' : '正在回复', n.stream, { status: liveStatus });
+  if (waiting) step('ask', 'approval', waiting.kind === 'confirm' ? '待审批' : '待回答', '返回画布处理此节点的请求', { status: 'waiting' });
   if (n.error) step('error', 'warn', state === 'paused' ? '执行中断' : '执行失败', n.error, { status: state === 'paused' ? 'paused' : 'error' });
   return { id: n.id, title: n.name, user: n.task, time: n.started, durationMs: state === 'running' ? null : n.elapsed, state, steps, model: model.name || model.id };
 }
@@ -1568,7 +1595,8 @@ $('bp-replay').onclick = () => {
   const key = board?.activeProject(); switchPage(true, key ? { kind: 'blueprint', key } : null);
 };
 const board = window.mountBlueprint?.({
-  openBlueprint,
+  openBlueprint, enterMotion,
+  reportTint: tint => vscode.postMessage({ type: 'allde.blueprintStatus', tint }),
   $, el, svg, icon, call, toast, openFile, copy, dur, selectTab, zoomControls, taskProgress, pickHistory, canvasViews, persist,
   // Reading a reply must not fetch model-supplied image URLs or local files.
   markdown: text => RX?.markdown(text, { host: rxHost, inlineImages: false }) || el('p', 'bp-text', text),

@@ -1003,6 +1003,24 @@ body.vscode-dark .wk-input, body.vscode-high-contrast:not(.vscode-high-contrast-
 .wk-list-item[aria-current="true"] { background: var(--wk-selected); box-shadow: inset 2px 0 0 var(--wk-focus); }
 .wk-list-item .wk-grow { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 
+/* Keep the hit area and list geometry fixed when actions and selection change. */
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .wk-list-item, .wk-seg button, .wk-tab, .wk-group > summary, .ap-item, .ap-run-item, .wk-trow, .rg-line, .rg-turn-title {
+    transition: color 100ms var(--wk-ease), background-color 110ms var(--wk-ease), border-color 120ms var(--wk-ease), box-shadow 130ms var(--wk-ease);
+  }
+  :is(.wk-icon-btn,.wk-btn,.wk-seg button) > :is(.codicon,svg) { transition: scale 110ms var(--wk-ease); }
+  :is(.wk-icon-btn,.wk-btn,.wk-seg button):enabled:active > :is(.codicon,svg) { scale: .94; }
+}
 body.vscode-high-contrast :is(.wk-card, .wk-col, .ap-item, .ap-run-item, .wk-trow) { border-color: var(--vscode-contrastBorder); }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important;
+  }
+}
+body.vscode-reduce-motion *, body.vscode-reduce-motion *::before, body.vscode-reduce-motion *::after {
+  animation: none !important;
+  transition: none !important;
+}
 

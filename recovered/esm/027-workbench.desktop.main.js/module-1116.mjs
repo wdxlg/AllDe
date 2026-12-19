@@ -23,9 +23,25 @@ var WebviewInput = class extends EditorInput {
     this._webviewTitle = init.name;
     this._iconPath = init.iconPath;
     this._webview = webview;
+    if (this.viewType === "mainThreadWebview-allde.workflows") this.bindBlueprintStatus();
     this._register(_themeService.onDidColorThemeChange(() => {
       this._onDidChangeLabel.fire();
     }));
+  }
+  // Reuse Chat's label decoration without changing editor identity, title or icon.
+  bindBlueprintStatus() {
+    this._blueprintListener?.dispose();
+    this._blueprintListener = this._register(this._webview.onMessage(({ message }) => {
+      if (message?.type !== "allde.blueprintStatus") return;
+      const tint = ["yellow", "green", "red", "amber"].includes(message.tint) ? message.tint : undefined;
+      if (tint === this._blueprintTint) return;
+      this._blueprintTint = tint;
+      this._onDidChangeLabel.fire();
+    }));
+  }
+  getLabelExtraClasses() {
+    const classes = super.getLabelExtraClasses?.() ?? [];
+    return this._blueprintTint ? [...classes, `oc-session-state-${this._blueprintTint}`] : classes;
   }
   static {
     this.typeId = "workbench.editors.webviewInput";
@@ -107,6 +123,12 @@ var WebviewInput = class extends EditorInput {
     }
     this._hasTransfered = true;
     other._webview = this._webview;
+    if (this._blueprintListener && other.viewType === this.viewType) {
+      this._blueprintListener.dispose();
+      other._blueprintTint = this._blueprintTint;
+      other.bindBlueprintStatus();
+      other._onDidChangeLabel.fire();
+    }
     return other;
   }
   claim(claimant, targetWindow, scopedContextKeyService) {
