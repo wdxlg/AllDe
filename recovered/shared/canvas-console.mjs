@@ -16,6 +16,17 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import os from "node:os";
+import {
+  CHAT_RECEIPT_MAX_CHARS,
+  GroupChatSidecar,
+  buildGroupChatRunnerScript,
+  extractMentions,
+  fitWaitSeconds,
+  isGarbledQuestionMarks,
+  normalizeChannelId,
+  normalizePeerKey,
+  readerCursorKey
+} from "./group-chat-enhance.mjs";
 
 // duty-grace-20261128: 值守 AI 断线后保留值守的时间（默认 60 分钟，MCP 页高级设置可改）：期间留在模型列表、请求排队、手上的单保留
 // oc-duty-grace-20261128: 唯一的保留时间来源。设置 allde.bridge.dutyGraceMinutes（package.json 默认值、MCP 页的输入框、
@@ -42,7 +53,19 @@ export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinut
   return [
     "#!/usr/bin/env python3",
     "# AllDe 标准值守脚本 mcp_duty.py v2.3（零依赖：座位请求头精确路由、静默保活不刷思考块、多步思考/进度上报、HTTP Keep-Alive 复用、>15KB 无损落盘）",
-    "import http.client, json, os, random, ssl, sys, threading, time, urllib.error, urllib.parse",
+    "import http.client, json, os, random, re, ssl, sys, threading, time, urllib.error, urllib.parse",
+    "_GATEWAY_HTTP = (502, 503, 504, 520, 521, 522, 523, 524)",
+    "def _decode_bytes(b):",
+    "    if b[:2] in (b'\\xff\\xfe', b'\\xfe\\xff'): return b.decode('utf-16')",
+    "    return b.decode('utf-8-sig')",
+    "def _read_text_file(p):",
+    "    return _decode_bytes(open(p, 'rb').read())",
+    "def _is_garbled_qmarks(s):",
+    "    c = re.sub(r'\\s+', '', s or '')",
+    "    return len(c) >= 8 and ('???' in c) and (c.count('?') * 2 > len(c))",
+    "def _fit_seconds(v):",
+    "    s = float(v); r = min(60.0, max(2.0, round(s * 0.2)))",
+    "    return max(2.0, min(1500.0, float(int(s - r))))",
     "_DEF_DIR = '/home/user' if os.path.isdir('/home/user') else '.'",
     "STATE_FILE = os.environ.get('ALLDE_DUTY_STATE', os.path.join(_DEF_DIR, '.allde_duty_state.json'))",
     "PID_FILE = os.environ.get('ALLDE_DUTY_PID', os.path.join(_DEF_DIR, '.allde_duty.pid'))",
@@ -200,10 +223,14 @@ export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinut
     "                res, sid = post_json(url, {'jsonrpc':'2.0','id':next_rpc_id(st),'method':'tools/call','params':{'name':tool_name,'arguments':call_args}}, st.get('session_id'), 8.0, read_to, seat_tok=st.get('seat_token',''), duty_name=st.get('name',''), duty_task=st.get('active_task_id',''))",
     "            except urllib.error.HTTPError as he:",
     "                if attempt == 0 and he.code in (400, 404, 409) and ('session' in str(he.reason).lower()) and ('missing' in str(he.reason).lower() or 'invalid' in str(he.reason).lower() or 'not found' in str(he.reason).lower()): st['session_id'] = None; save_st(st); continue",
+    "                if he.code in _GATEWAY_HTTP: st.setdefault('disconnect_since', time.time()); save_st(st)",
     "                raise",
     "            if attempt == 0 and isinstance(res, dict) and res.get('error') and any(x in str(res['error']).lower() for x in ('missing mcp session', 'invalid session id', 'session not found')):",
     "                st['session_id'] = None; save_st(st); continue",
+    "            disc_since = st.pop('disconnect_since', None)",
     "            st['session_id'] = sid; st['last_ok'] = time.time(); save_st(st)",
+    "            if disc_since and time.time() >= float(disc_since):",
+    "                st['last_recovered_sec'] = max(1, int(time.time() - float(disc_since))); save_st(st)",
     "            txt = chr(10).join(c.get('text','') for c in ((res.get('result') or {}).get('content') or []) if isinstance(c, dict))",
     "            if attempt == 0 and (res.get('result') or {}).get('isError') and (txt.startswith('RULES_ACK_REQUIRED') or txt.startswith('RULES_STALE')):",
     "                try: post_json(url, {'jsonrpc':'2.0','id':next_rpc_id(st),'method':'tools/call','params':{'name':'start','arguments':{}}}, sid, 8.0, 15.0, seat_tok=st.get('seat_token',''), duty_name=st.get('name',''))",
@@ -260,11 +287,20 @@ export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinut
     "    raw_argv = sys.argv[1:]",
     "    reset_turn = '--reset-turn' in raw_argv",
     "    force_new_seat = '--new-seat' in raw_argv",
-    "    explicit_step = None",
+    "    allow_qmarks = '--allow-question-marks' in raw_argv",
+    "    explicit_step = None; fit_val = None",
     "    argv = []; i = 0",
     "    while i < len(raw_argv):",
     "        a = raw_argv[i]",
-    "        if a in ('--reset-turn', '--new-seat'): i += 1; continue",
+    "        if a in ('--reset-turn', '--new-seat', '--allow-question-marks'): i += 1; continue",
+    "        if a == '--fit' and i + 1 < len(raw_argv):",
+    "            try: fit_val = float(raw_argv[i + 1])",
+    "            except Exception: pass",
+    "            i += 2; continue",
+    "        if a.startswith('--fit='):",
+    "            try: fit_val = float(a.split('=', 1)[1])",
+    "            except Exception: pass",
+    "            i += 1; continue",
     "        if a == '--host-step' and i + 1 < len(raw_argv):",
     "            try: explicit_step = max(1, int(raw_argv[i + 1]))",
     "            except Exception: pass",
@@ -276,12 +312,12 @@ export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinut
     "        argv.append(a); i += 1",
     "    st = load_st()",
     "    now_ts = time.time(); cur_ppid = os.getppid()",
-    "    op_peek = argv[0] if argv and argv[0] in ('poll', 'report', 'call', 'note', 'leave', 'status') else 'poll'",
+    "    op_peek = argv[0] if argv and argv[0] in ('poll', 'report', 'call', 'note', 'leave', 'status', 'doctor') else 'poll'",
     "    if reset_turn or (st.get('handoff_pending') and op_peek == 'poll' and cur_ppid != st.get('handoff_ppid')):",
     "        st['turn_calls'] = 0; st['handoff_pending'] = False; st['pending_server_step_reset'] = True; st['last_ppid'] = None",
     "    if explicit_step is not None:",
     "        st['turn_calls'] = explicit_step; st['last_ppid'] = cur_ppid; st['last_step_ts'] = now_ts",
-    "    elif op_peek != 'status':",
+    "    elif op_peek not in ('status', 'doctor'):",
     "        if st.get('last_ppid') != cur_ppid or now_ts - float(st.get('last_step_ts') or 0) > 120.0:",
     "            st['turn_calls'] = int(st.get('turn_calls') or 0) + 1",
     "            st['last_ppid'] = cur_ppid; st['last_step_ts'] = now_ts",
@@ -301,11 +337,22 @@ export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinut
     "    st['mcp_url'] = url; st.setdefault('last_ok', time.time()); save_st(st)",
     "    def _read_arg_json(raw_v):",
     "        if not raw_v: return None",
-    "        s_v = open(raw_v[1:], 'r', encoding='utf-8').read() if raw_v.startswith('@') and os.path.exists(raw_v[1:]) else raw_v",
+    "        s_v = _read_text_file(raw_v[1:]) if raw_v.startswith('@') and os.path.exists(raw_v[1:]) else raw_v",
     "        return json.loads(s_v)",
+    "    if op == 'doctor':",
+    "        a_doc = {'action': 'check', 'task_id': st.get('active_task_id') or 'doctor_probe'}",
+    "        if st.get('name'): a_doc['name'] = st['name']",
+    "        if st.get('seat_token'): a_doc['seat_token'] = st['seat_token']",
+    "        try:",
+    "            ensure_session(url, st)",
+    "            emit_json({'status': 'healthy', 'name': st.get('name',''), 'has_seat_token': bool(st.get('seat_token')), 'active_task_id': st.get('active_task_id')})",
+    "        except Exception as de:",
+    "            emit_json({'status': 'unreachable', 'error': repr(de)}); sys.exit(4)",
+    "        return",
     "    if op == 'note':",
     "        note_txt = rest[0] if rest else ''",
-    "        if note_txt.startswith('@') and os.path.exists(note_txt[1:]): note_txt = open(note_txt[1:], 'r', encoding='utf-8').read()",
+    "        if note_txt.startswith('@') and os.path.exists(note_txt[1:]): note_txt = _read_text_file(note_txt[1:])",
+    "        if not allow_qmarks and _is_garbled_qmarks(note_txt): sys.exit('ENCODING_GARBLED: 交班记录含大量连续问号，疑似终端编码损坏中文；请写入 UTF-8 文件后用 @文件路径 传入。')",
     "        a = {'action': 'wait', 'handoff_note': note_txt, 'timeout_ms': 1000}",
     "        if st.get('name'): a['name'] = st['name']",
     "        if st.get('seat_token'): a['seat_token'] = st['seat_token']",
@@ -324,8 +371,11 @@ export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinut
     "            pos_args.append(rv); ri += 1",
     "        status_v, tid = pos_args[0], pos_args[1]",
     "        body = pos_args[2] if len(pos_args) > 2 else ''",
-    "        if body.startswith('@') and os.path.exists(body[1:]): body = open(body[1:], 'r', encoding='utf-8').read()",
+    "        if body.startswith('@') and os.path.exists(body[1:]): body = _read_text_file(body[1:])",
     "        thk = pos_args[3] if len(pos_args) > 3 else ''",
+    "        if thk.startswith('@') and os.path.exists(thk[1:]): thk = _read_text_file(thk[1:])",
+    "        if not allow_qmarks and (_is_garbled_qmarks(body) or _is_garbled_qmarks(thk)):",
+    "            sys.exit('ENCODING_GARBLED: 回复或思考含大量连续问号，疑似终端编码损坏中文；请写入 UTF-8 文件后用 @文件路径 传入（确需发送问号加 --allow-question-marks）。')",
     "        a = {'action': status_v, 'task_id': tid, 'wait_next': False}",
     "        if st.get('name'): a['name'] = st['name']",
     "        if st.get('seat_token'): a['seat_token'] = st['seat_token']",
@@ -361,7 +411,7 @@ export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinut
     "            st['active_task_id'] = None; st['active_card_id'] = None; st['active_overview_session_id'] = None; save_st(st)",
     "        emit_json({'status': 'ok', **step_meta(st), 'response': res}); return",
     "    nums = [x for x in rest if x != url_arg]",
-    "    max_sec = min(1500.0, float(nums[0])) if nums else 1480.0",
+    "    max_sec = _fit_seconds(fit_val) if fit_val is not None else (min(1500.0, float(nums[0])) if nums else 1480.0)",
     "    claim_single_poller()",
     "    t0 = time.time(); err_streak = 0",
     "    try:",
@@ -467,23 +517,82 @@ export const SUBAGENT_MARK_PROPS = {
 export const CANVAS_CHAT_TOOL_DEFINITIONS = [
   {
     name: "chat_join",
-    description: "加入某个项目的 AI 群聊并在 AllDe「团队协作 · 画布」上登记你的身份（名字 + 项目）。同一个对话之后都用同一个名字；建议所有工具调用都带 task_id，画布才能把你的工具调用记到你名下。返回群里的成员、最新消息游标和用法。",
-    inputSchema: { type: "object", additionalProperties: false, required: ["name"], properties: { name: nameProp, project: projectProp, ...SUBAGENT_MARK_PROPS } }
+    description: "加入某个项目的 AI 群聊并在 AllDe「团队协作 · 画布」上登记你的身份（名字 + 项目）。支持 group 主群或 task:<任务ID> 任务讨论线；设 include_script=true 可获取网页/沙箱 AI 专用的零依赖群聊脚本 mcp_chat.py。",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["name"],
+      properties: {
+        name: nameProp,
+        project: projectProp,
+        channel: { type: "string", maxLength: 96, description: "频道：默认 group（项目主群），或填 task:<任务ID> 进入指定任务讨论线。" },
+        include_script: { type: "boolean", description: "true 时在 structuredContent.runner_script_python 返回零依赖群聊脚本 mcp_chat.py。" },
+        ...SUBAGENT_MARK_PROPS
+      }
+    }
   },
   {
     name: "chat_send",
-    description: "以你的名字往项目群聊发一条消息（用户和其他 AI 都能看到）。需要用户回答或拍板时设 need_user=true（或在正文里写 @用户），消息会进入用户的「等你」队列。发送不代表对方已处理。",
-    inputSchema: { type: "object", additionalProperties: false, required: ["name", "text"], properties: { name: nameProp, project: projectProp, text: { type: "string", minLength: 1, maxLength: 20000 }, need_user: { type: "boolean", description: "这条消息需要用户处理（提问、受阻、需要拍板）。" } } }
+    description: "以你的名字往项目群聊或任务线发消息。支持 @名字 点名唤醒、to 私聊、reply_to 引用（消息 ID 或 #序号）、receipt=true 轻量回执（只通知目标，不唤醒其他等待中的 AI）、client_msg_id 幂等防重；检测到终端编码损坏的连续问号会自动拒发。",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["name", "text"],
+      properties: {
+        name: nameProp,
+        project: projectProp,
+        channel: { type: "string", maxLength: 96, description: "频道：默认 group，或 task:<任务ID>。" },
+        text: { type: "string", minLength: 1, maxLength: 20000 },
+        to: { type: "string", maxLength: 60, description: "可选私聊对象（其他 AI 名字，或 user / 用户）。私聊仅收发双方与用户可见。" },
+        reply_to: { type: ["string", "integer"], description: "可选引用的消息 ID 或频道内 #seq 序号。" },
+        receipt: { type: "boolean", description: "true 表示轻量『收到』回执（≤200 字，需带 reply_to、to 或 @成员），不会唤醒无关的 chat_wait。" },
+        client_msg_id: { type: "string", maxLength: 128, description: "可选幂等键；断网重发相同内容自动去重不新增。" },
+        allow_question_marks: { type: "boolean", description: "确需发送大量连续问号时设为 true 放行编码保护。" },
+        need_user: { type: "boolean", description: "这条消息需要用户处理（提问、受阻、需要拍板）。" }
+      }
+    }
   },
   {
     name: "chat_read",
-    description: "读取项目群聊里 after 游标之后的消息（不阻塞）。省略 after 时从你上次读到的位置继续；第一次读返回最近 limit 条。",
-    inputSchema: { type: "object", additionalProperties: false, required: ["name"], properties: { name: nameProp, project: projectProp, after: { type: "string", maxLength: 200, description: "上次返回的 cursor。" }, limit: { type: "integer", minimum: 1, maximum: 100 } } }
+    description: "读取项目群聊或任务线消息。常规调用按游标读取未读并推进游标；context=true 只读获取『阶段摘要 + 近期消息』（带历史防注入隔离，不推进未读游标）；compact=true 生成/更新阶段摘要；before_seq 按序号只读翻阅冷归档历史。",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["name"],
+      properties: {
+        name: nameProp,
+        project: projectProp,
+        channel: { type: "string", maxLength: 96, description: "频道：默认 group，或 task:<任务ID>。" },
+        after: { type: "string", maxLength: 200, description: "上次返回的 cursor。" },
+        limit: { type: "integer", minimum: 1, maximum: 100 },
+        context: { type: "boolean", description: "true 时只读返回阶段摘要与锚点后的近期消息，不修改未读游标。" },
+        compact: { type: "boolean", description: "true 时将较早公开消息压缩合并进阶段摘要（保留最近 keep_recent 条原文）。" },
+        keep_recent: { type: "integer", minimum: 0, maximum: 100, description: "compact=true 时保留的近期消息条数（默认 20）。" },
+        before_seq: { type: "integer", minimum: 1, description: "只读往前翻查早于该 #seq 序号的历史/冷归档消息，不推进未读游标。" },
+        max_message_chars: { type: "integer", minimum: 50, maximum: 20000, description: "context=true 时单条消息最大展示字数。" },
+        reader: { type: "string", maxLength: 24, description: "可选副连接读者标识（如脚本名），与主连接分开记已读游标。" }
+      }
+    }
   },
   {
     name: "chat_wait",
-    description: "长轮询：最多阻塞 timeout_ms（默认 25000，可传更长，不封顶；经隧道时超过约 85 秒会先返回 call_id，用 wait_result 接着等）直到项目群聊出现别人发的新消息。没有新消息时返回空列表，可以再次调用；画布会把连续的等待合并成一行显示。",
-    inputSchema: { type: "object", additionalProperties: false, required: ["name"], properties: { name: nameProp, project: projectProp, after: { type: "string", maxLength: 200 }, timeout_ms: { type: "integer", minimum: 1000 } } }
+    description: "长轮询等待项目群聊或任务线新消息。支持 mentions_only=true 只等 @你 或私聊给你的消息，以及 fit_seconds 按沙箱单条命令超时自动预留约 20% 余量；轻量 receipt 回执不会误唤醒无关成员。",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["name"],
+      properties: {
+        name: nameProp,
+        project: projectProp,
+        channel: { type: "string", maxLength: 96, description: "频道：默认 group，或 task:<任务ID>。" },
+        after: { type: "string", maxLength: 200 },
+        timeout_ms: { type: "integer", minimum: 1000 },
+        fit_seconds: { type: "number", minimum: 3, maximum: 2400, description: "宿主单条命令超时秒数，自动预留约 20% 余量（2–60 秒）计算等待时长。" },
+        mentions_only: { type: "boolean", description: "true 时仅在有人 @你、@所有人 或私聊你时提前唤醒返回。" },
+        relevant_only: { type: "boolean", description: "mentions_only 的同义开关。" },
+        reader: { type: "string", maxLength: 24, description: "可选副连接读者标识。" }
+      }
+    }
   }
   ,{
     name: "duty",
@@ -687,15 +796,18 @@ export class CanvasConsole {
     this.dutyListeners = new Set();
     this.dutyCheckSoonTimer = null;
     this.backend = null;
+    this.storeDir = null;
     this.storeFile = null;
     this.saveTimer = null;
     this.revision = 0;
     this.dutyClaims = new Map(); // hark-duty-20261127: user chat message id -> claim
     this.dutyEpoch = 0;
+    this.chatSidecar = new GroupChatSidecar({ storeDirReader: () => this.storeDir, now: () => this.now() });
   }
 
   // ---------- persistence ----------
   configure({ storeDir, backend } = {}) {
+    if (storeDir) this.storeDir = storeDir;
     if (backend) this.backend = backend;
     if (backend && !this.dutyModelTimer) { // hark-duty-model-20261127
       globalThis.__ocDuty = {
@@ -1523,7 +1635,8 @@ export class CanvasConsole {
   oldestReaderCursorTime(projectId) {
     let min = null;
     for (const [key, cursor] of this.cursors) {
-      if (!String(key).endsWith("\0" + projectId)) continue;
+      const k = String(key);
+      if (!k.endsWith("\0" + projectId) && !k.includes("\0" + projectId + "\0")) continue;
       const t = cursor ? Date.parse(String(cursor).split("|")[0]) : 0;
       const v = Number.isFinite(t) ? t : 0;
       if (min === null || v < min) min = v;
@@ -1531,6 +1644,39 @@ export class CanvasConsole {
     return min;
   }
   notifyChat(projectId) { for (const w of [...this.waiters]) if (!projectId || w.project === projectId) { try { w.wake("message"); } catch {} } }
+  /** Automatically post a task status trail into both task:<id> discussion thread and main group chat. */
+  recordTaskThreadEvent({ project, taskId, number, title, action, actorName, note } = {}) {
+    try {
+      if (!this.backend || !taskId) return;
+      const proj = (project ? this.resolveProject(project) : null) || this.projects().find((p) => p.id === this.backend.currentProjectId?.()) || this.projects()[0];
+      if (!proj) return;
+      const ref = number ? `#${number}` : String(taskId).slice(0, 12);
+      const who = String(actorName || "AI").slice(0, 40);
+      const summaryLine = `[任务记录 ${ref}] ${who} ${action}${title ? `「${oneLine(title, 60)}」` : ""}${note ? `：${oneLine(note, 240)}` : ""}`;
+      const nowIso = new Date(this.now()).toISOString();
+      const threadChannel = normalizeChannelId(`task:${taskId}`);
+      const threadMsgId = crypto.randomUUID();
+      this.chatSidecar.registerOutgoing(proj.id, threadChannel, threadMsgId, {
+        time: nowIso,
+        from: "system",
+        fromName: who,
+        text: summaryLine,
+        eventKind: "task_event"
+      });
+      this.backend.post(proj.id, { id: threadMsgId, time: nowIso, channel: threadChannel, from: "system", kind: "event", aiName: who, text: summaryLine, eventKind: "task_event" });
+      if (action === "交付待审" || action === "受阻" || action === "已完成") {
+        const grpId = crypto.randomUUID();
+        this.chatSidecar.registerOutgoing(proj.id, "group", grpId, {
+          time: nowIso,
+          from: "system",
+          fromName: who,
+          text: summaryLine,
+          eventKind: "task_event"
+        });
+        this.backend.post(proj.id, { id: grpId, time: nowIso, channel: "group", from: "system", kind: "event", aiName: who, text: summaryLine, eventKind: "task_event" });
+      }
+    } catch {}
+  }
 
   findDutyIdentityByToken(rawToken) {
     const tok = typeof rawToken === "string" ? rawToken.trim() : "";
@@ -1607,29 +1753,179 @@ export class CanvasConsole {
     this.touch();
     const curKey = key + "\0" + project.id;
     if (isDutyFamily) return this.handleDutyTool(tool, a, ctx, fail, { name, key, idn, project, autoRenamedFrom }); // hark-duty-20261127
-    const fmt = (m) => ({ cursor: m.cursor, time: m.time, from: m.fromName, text: m.text });
+    let channel = "group";
+    try { channel = normalizeChannelId(a.channel); } catch (err) { return fail(err.message); }
+    const readerCurKey = readerCursorKey(key, project.id, channel, a.reader);
+    const baseCurKey = channel === "group" && !a.reader ? curKey : readerCurKey;
+    const rawList = () => this.backend.read(project.id, channel) || [];
+    const fmt = (m) => ({
+      seq: m.seq,
+      id: m.id,
+      cursor: m.cursor,
+      time: m.time,
+      from: m.fromName,
+      text: m.text,
+      ...(m.privateTo ? { private_to: m.privateTo } : {}),
+      ...(m.replyToSeq ? { reply_to_seq: m.replyToSeq } : {}),
+      ...(m.receipt ? { receipt: true } : {}),
+      ...(m.eventKind ? { kind: "event" } : {})
+    });
     if (tool === "chat_join") {
-      const msgs = this.backend.read(project.id) || [];
-      const last = msgs.at(-1)?.cursor || "";
-      if (!this.cursors.has(curKey)) this.cursors.set(curKey, last);
+      const visible = this.chatSidecar.visibleHistory(project.id, rawList(), key, channel);
+      const last = visible.at(-1)?.cursor || "";
+      if (!this.cursors.has(baseCurKey)) this.cursors.set(baseCurKey, last);
       const peers = [...this.ids.values()].filter((i) => i.explicit && i.project === project.id && i.key !== key).map((i) => i.name);
-      const text = `已加入「${project.name}」群聊，名字：${name}。群里其他 AI：${peers.join("、") || "暂无"}。` +
-        `用 chat_send 发言（需要用户处理时 need_user=true），chat_read 读消息，chat_wait 等新消息（可反复调用）。` +
-        `其他工具调用请带 task_id，画布才能把它们记到你名下。当前消息游标：${last || "（空）"}。`;
-      return { content: [{ type: "text", text }], structuredContent: { project: { id: project.id, name: project.name, root: project.root || null }, name, peers, cursor: last } };
+      const scriptFields = a.include_script === true ? { runner_script_python: buildGroupChatRunnerScript(name) } : {};
+      const text = `已加入「${project.name}」${channel === "group" ? "群聊" : `频道 ${channel}`}，名字：${name}。群里其他 AI：${peers.join("、") || "暂无"}。` +
+        `用 chat_send 发言（支持 @成员、to 私聊、receipt=true 静默回执、client_msg_id 防重；需要用户处理设 need_user=true），` +
+        `新对话可用 chat_read(context=true) 只读查看阶段摘要与近况，chat_wait 等新消息（短超时沙箱传 fit_seconds）。当前消息游标：${last || "（空）"}。`;
+      return {
+        content: [{ type: "text", text }],
+        structuredContent: { project: { id: project.id, name: project.name, root: project.root || null }, channel, name, peers, cursor: last, ...scriptFields }
+      };
     }
     if (tool === "chat_send") {
       const text = String(a.text || "").trim();
       if (!text) return fail("TEXT_REQUIRED");
-      const needUser = a.need_user === true || /@(用户|我|user)(?![\p{L}\p{N}])/iu.test(text);
-      const msg = this.backend.post(project.id, { from: "ai:" + name, kind: "ai", text, aiName: name, needUser });
-      if (needUser) this.addNeed({ id: "chat:" + (msg?.id || crypto.randomUUID()), ai: key, project: project.id, text: oneLine(text, 300), source: "chat" });
-      if (msg?.cursor) this.cursors.set(curKey, msg.cursor);
-      return { content: [{ type: "text", text: `已发到「${project.name}」群聊${needUser ? "，并放进用户的「等你」队列" : ""}。发送不代表对方已处理。` }], structuredContent: { project: project.id, cursor: msg?.cursor || null, need_user: needUser } };
+      if (a.allow_question_marks !== true && isGarbledQuestionMarks(text)) {
+        return fail("CHAT_ENCODING_GARBLED: 检测到大量连续问号（???），疑似 Windows/PowerShell 编码转换损坏了中文内容，已拒绝发送以免刷出乱码。请通过 UTF-8 文件或标准输入传参（若确需发送问号，传 allow_question_marks=true）。");
+      }
+      const receipt = a.receipt === true;
+      if (receipt && text.length > CHAT_RECEIPT_MAX_CHARS) {
+        return fail(`CHAT_RECEIPT_TOO_LONG: receipt=true 回执最多 ${CHAT_RECEIPT_MAX_CHARS} 字（当前 ${text.length} 字）；长回复请去掉 receipt。`);
+      }
+      let privateTo = normalizePeerKey(a.to);
+      let replyTarget = null;
+      if (a.reply_to !== undefined && a.reply_to !== null && String(a.reply_to).trim() !== "") {
+        replyTarget = this.chatSidecar.findMessage(project.id, rawList(), a.reply_to, channel);
+        if (!replyTarget) {
+          return fail(`CHAT_REPLY_NOT_FOUND: 在频道 ${channel} 中找不到被引用消息 ${a.reply_to}（跨频道引用请同时指定对应 channel）。`);
+        }
+        if (replyTarget.privateTo) {
+          const allowedPeers = new Set([String(replyTarget.from || "").toLowerCase(), String(replyTarget.privateTo || "").toLowerCase()]);
+          if (!allowedPeers.has(key.toLowerCase())) {
+            return fail("CHAT_REPLY_NOT_FOUND: 无权引用他人的私聊消息。");
+          }
+          const peerBack = String(replyTarget.from || "").toLowerCase() === key.toLowerCase() ? replyTarget.privateTo : replyTarget.from;
+          if (!privateTo) {
+            privateTo = peerBack;
+          } else if (privateTo.toLowerCase() !== String(peerBack).toLowerCase()) {
+            return fail("CHAT_PRIVACY_VIOLATION: 被回复的消息是私聊，不能公开回复或转发给第三方。");
+          }
+        }
+      }
+      const mentions = extractMentions(text);
+      if (receipt && !privateTo && !replyTarget && !mentions.targets.length) {
+        return fail("CHAT_RECEIPT_TARGET_REQUIRED: receipt=true 回执必须指定接收方（带 reply_to、to 私聊，或在正文中 @具体成员）。");
+      }
+      let idem = null;
+      try {
+        idem = this.chatSidecar.checkIdempotentSend(key, project.id, channel, a.client_msg_id, [text, privateTo || "", replyTarget?.id || "", receipt]);
+      } catch (err) {
+        return fail(err.message);
+      }
+      if (idem?.hit) {
+        return idem.hit;
+      }
+      try {
+        this.chatSidecar.checkRateLimit(key);
+      } catch (err) {
+        return fail(err.message);
+      }
+      const needUser = !receipt && (a.need_user === true || privateTo === "user" || mentions.targets.includes("user"));
+      const msgId = crypto.randomUUID();
+      const nowIso = new Date(this.now()).toISOString();
+      const metaRec = this.chatSidecar.registerOutgoing(project.id, channel, msgId, {
+        time: nowIso,
+        from: "ai:" + name,
+        fromName: name,
+        text,
+        privateTo: privateTo || null,
+        replyTo: replyTarget?.id || null,
+        replyToSeq: replyTarget?.seq || null,
+        replyToAuthor: replyTarget?.from || null,
+        receipt
+      });
+      const msg = this.backend.post(project.id, {
+        id: msgId,
+        time: nowIso,
+        channel,
+        from: "ai:" + name,
+        kind: receipt ? "receipt" : "ai",
+        text,
+        aiName: name,
+        needUser,
+        privateTo: privateTo || null,
+        replyTo: replyTarget?.id || null,
+        receipt
+      });
+      if (needUser) this.addNeed({ id: "chat:" + (msg?.id || msgId), ai: key, project: project.id, text: oneLine(text, 300), source: "chat" });
+      if (msg?.cursor && !a.reader) this.cursors.set(baseCurKey, msg.cursor);
+      const resp = {
+        content: [{
+          type: "text",
+          text: `已发到「${project.name}」${privateTo ? `（私聊 -> ${privateTo === "user" ? "用户" : privateTo.slice(3)}）` : channel === "group" ? "群聊" : channel}${receipt ? " [静默回执]" : ""}${needUser ? "，并放进用户的「等你」队列" : ""}（#${metaRec.seq}）。`
+        }],
+        structuredContent: { project: project.id, channel, seq: metaRec.seq, id: msgId, cursor: msg?.cursor || null, need_user: needUser, receipt }
+      };
+      if (idem) this.chatSidecar.recordIdempotentSend(idem.key, idem.hash, resp);
+      return resp;
     }
     const limit = Math.max(1, Math.min(100, Number(a.limit) || 50));
-    const after = typeof a.after === "string" && a.after ? a.after : this.cursors.get(curKey);
-    const since = (list) => {
+    if (tool === "chat_read") {
+      if (a.compact === true) {
+        const summary = this.chatSidecar.compactSummary(project.id, rawList(), channel, { keepRecent: a.keep_recent ?? 20 });
+        if (!summary) {
+          return { content: [{ type: "text", text: "当前公开消息较少，暂无需生成阶段摘要。" }], structuredContent: { project: project.id, channel, compacted: false, summary: null } };
+        }
+        return {
+          content: [{ type: "text", text: `已生成阶段摘要第 ${summary.rev} 版（覆盖 #${summary.fromSeq}–#${summary.throughSeq}）：\n\n${summary.text}` }],
+          structuredContent: { project: project.id, channel, compacted: true, summary }
+        };
+      }
+      if (a.context === true) {
+        const ctxSnap = this.chatSidecar.readContext(project.id, rawList(), key, channel, {
+          limit: a.limit ?? 15,
+          maxMessageChars: a.max_message_chars ?? 600
+        });
+        return { content: [{ type: "text", text: ctxSnap.text }], structuredContent: { project: project.id, ...ctxSnap } };
+      }
+      const visible = this.chatSidecar.visibleHistory(project.id, rawList(), key, channel);
+      if (Number.isInteger(a.before_seq) && a.before_seq > 0) {
+        const earlier = visible.filter((m) => m.seq < a.before_seq).slice(-limit);
+        const txt = earlier.length
+          ? earlier.map((m) => `#${m.seq} [${m.time}] ${m.fromName}：${m.text}`).join("\n")
+          : `（#${a.before_seq} 之前没有更多可见消息）`;
+        return { content: [{ type: "text", text: txt }], structuredContent: { project: project.id, channel, mode: "archive", messages: earlier.map(fmt) } };
+      }
+      const after = typeof a.after === "string" && a.after ? a.after : (this.cursors.get(baseCurKey) ?? (channel === "group" ? this.cursors.get(key + "\0" + project.id) : undefined));
+      const sinceVisible = (list) => {
+        if (after === undefined || after === null) return list.slice(-limit);
+        if (after === "") return list.slice(0, limit);
+        const i = list.findIndex((m) => m.cursor === after);
+        if (i >= 0) return list.slice(i + 1, i + 1 + limit);
+        const t = Date.parse(String(after).split("|")[0]);
+        return Number.isFinite(t) ? list.filter((m) => Date.parse(m.time) > t).slice(0, limit) : list.slice(-limit);
+      };
+      const list = sinceVisible(visible);
+      const cursor = list.at(-1)?.cursor || after || "";
+      if (cursor) this.cursors.set(baseCurKey, cursor);
+      const renderLine = (m) => {
+        const prefix = m.privateTo ? "[私聊] " : m.receipt ? "[回执] " : m.eventKind ? "[任务记录] " : "";
+        return `#${m.seq} [${m.time}] ${m.fromName}：${prefix}${m.text}`;
+      };
+      return {
+        content: [{ type: "text", text: (list.length ? list.map(renderLine).join("\n") : "（没有新消息）") + `\ncursor=${cursor}` }],
+        structuredContent: { project: project.id, channel, messages: list.map(fmt), cursor }
+      };
+    }
+    // chat_wait
+    const timeout = Number.isFinite(Number(a.fit_seconds)) && Number(a.fit_seconds) > 0
+      ? fitWaitSeconds(a.fit_seconds) * 1000
+      : Math.max(1000, Number(a.timeout_ms) || WAIT_DEFAULT_MS);
+    const mentionsOnly = a.mentions_only === true || a.relevant_only === true;
+    const after = typeof a.after === "string" && a.after ? a.after : (this.cursors.get(baseCurKey) ?? (channel === "group" ? this.cursors.get(key + "\0" + project.id) : undefined));
+    const sinceVisible = (list) => {
       if (after === undefined || after === null) return list.slice(-limit);
       if (after === "") return list.slice(0, limit);
       const i = list.findIndex((m) => m.cursor === after);
@@ -1637,20 +1933,23 @@ export class CanvasConsole {
       const t = Date.parse(String(after).split("|")[0]);
       return Number.isFinite(t) ? list.filter((m) => Date.parse(m.time) > t).slice(0, limit) : list.slice(-limit);
     };
-    if (tool === "chat_read") {
-      const list = since(this.backend.read(project.id) || []);
-      const cursor = list.at(-1)?.cursor || after || "";
-      if (cursor) this.cursors.set(curKey, cursor);
-      return { content: [{ type: "text", text: (list.length ? list.map((m) => `[${m.time}] ${m.fromName}：${m.text}`).join("\n") : "（没有新消息）") + `\ncursor=${cursor}` }], structuredContent: { project: project.id, messages: list.map(fmt), cursor } };
-    }
-    // chat_wait
-    const timeout = Math.max(1000, Number(a.timeout_ms) || WAIT_DEFAULT_MS);
-    const others = () => since(this.backend.read(project.id) || []).filter((m) => m.from !== "ai:" + name);
+    const isWakeableForMe = (m) => {
+      if (String(m.from || "").toLowerCase() === key.toLowerCase()) return false;
+      if (m.eventKind === "task_event" && !mentionsOnly) return true;
+      if (m.eventKind === "task_event" && mentionsOnly) return false;
+      if (mentionsOnly) {
+        if (m.privateTo && String(m.privateTo).toLowerCase() === key.toLowerCase()) return true;
+        if (m.everyone) return true;
+        if (Array.isArray(m.mentions) && m.mentions.some((t) => t.toLowerCase() === key.toLowerCase())) return true;
+        return false;
+      }
+      return true;
+    };
+    const others = () => sinceVisible(this.chatSidecar.visibleHistory(project.id, rawList(), key, channel)).filter(isWakeableForMe);
     let found = others();
-    let reason = found.length ? "message" : "";
     if (!found.length) {
-      reason = await new Promise((resolve) => {
-        const w = { project: project.id, wake: (why) => { if (others().length) done(why); } };
+      await new Promise((resolve) => {
+        const w = { project: project.id, channel, wake: (why) => { if (others().length) done(why); } };
         const timer = setLongTimeout(() => done("timeout"), timeout);
         const onAbort = () => done("aborted");
         const done = (why) => { clearLongTimeout(timer); this.waiters.delete(w); try { ctx.signal?.removeEventListener?.("abort", onAbort); } catch {} resolve(why); };
@@ -1659,11 +1958,18 @@ export class CanvasConsole {
       });
       found = others();
     }
-    const all = since(this.backend.read(project.id) || []);
-    const cursor = (found.length ? all.at(-1)?.cursor : null) || after || this.backend.read(project.id)?.at(-1)?.cursor || "";
-    if (found.length && cursor) this.cursors.set(curKey, cursor);
-    const text = found.length ? found.map((m) => `[${m.time}] ${m.fromName}：${m.text}`).join("\n") + `\ncursor=${cursor}` : `（${Math.round(timeout / 1000)} 秒内没有新消息，可以再次 chat_wait）cursor=${cursor}`;
-    return { content: [{ type: "text", text }], structuredContent: { project: project.id, messages: found.map(fmt), cursor, count: found.length } };
+    const allVis = sinceVisible(this.chatSidecar.visibleHistory(project.id, rawList(), key, channel));
+    const cursor = (found.length ? allVis.at(-1)?.cursor : null) || after || this.chatSidecar.visibleHistory(project.id, rawList(), key, channel).at(-1)?.cursor || "";
+    if (found.length && cursor) this.cursors.set(baseCurKey, cursor);
+    const renderLine = (m) => {
+      const prefix = m.privateTo ? "[私聊] " : m.receipt ? "[回执] " : m.eventKind ? "[任务记录] " : "";
+      const replyHint = !m.receipt && !m.eventKind ? `\n  [回复提示] chat_send(name="${name}", channel="${channel}", reply_to="#${m.seq}"${m.privateTo ? `, to="${m.fromName}"` : ""}, text=...)` : "";
+      return `#${m.seq} [${m.time}] ${m.fromName}：${prefix}${m.text}${replyHint}`;
+    };
+    const text = found.length
+      ? found.map(renderLine).join("\n") + `\ncursor=${cursor}`
+      : `（${Math.round(timeout / 1000)} 秒内没有新消息，可以再次 chat_wait）cursor=${cursor}`;
+    return { content: [{ type: "text", text }], structuredContent: { project: project.id, channel, messages: found.map(fmt), cursor, count: found.length } };
   }
 
   // ---------- 值守 (hark-duty-20261127) ----------

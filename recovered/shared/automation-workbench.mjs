@@ -378,9 +378,9 @@ export function registerAutomationWorkbench(context,bridge,output){
   canvasConsole.configure({storeDir:teamDir,backend:{
     projects:canvasProjects,
     currentProjectId:()=>selected.collaboration&&selected.collaboration!=='global'?selected.collaboration:service.currentWorkspaceId(),
-    // 外部 AI 只看群里的公开消息（不带 @ 私密对象），过程折叠行不算消息
-    read:id=>teamLoad(id).chat.filter(m=>(m.channel||'group')==='group'&&!(m.to||[]).length&&!m.fold&&m.kind!=='stream').map(m=>({id:m.id,time:m.time,cursor:m.time+'|'+m.id,from:m.from,fromName:canvasFromName(id,m),text:String(m.text||'')})),
-    post:(id,message)=>{const msg={id:crypto.randomUUID(),time:new Date().toISOString(),channel:'group',to:[],...message};teamPush(id,msg);if(msg.kind==='ai'&&(msg.channel||'group')==='group'&&!/^接单：/.test(String(msg.text||'')))setTimeout(()=>teamWakeFromAi(id,msg.text),0);/* team-tools-20261210 */return {...msg,cursor:msg.time+'|'+msg.id,fromName:canvasFromName(id,msg)};},
+    // 外部 AI 群聊与任务线：按 channel 过滤（默认 group），保留私聊/回执/引用元数据交由 GroupChatSidecar 做按身份可见性隔离
+    read:(id,channel='group')=>teamLoad(id).chat.filter(m=>(m.channel||'group')===(channel||'group')&&(!m.to||!m.to.length||m.privateTo)&&!m.fold&&m.kind!=='stream').map(m=>({id:m.id,time:m.time,cursor:m.time+'|'+m.id,from:m.from,fromName:canvasFromName(id,m),text:String(m.text||''),privateTo:m.privateTo||null,replyTo:m.replyTo||null,receipt:m.receipt===true,eventKind:m.eventKind||null})),
+    post:(id,message)=>{const msg={id:message?.id||crypto.randomUUID(),time:message?.time||new Date().toISOString(),channel:message?.channel||'group',to:message?.privateTo?[message.privateTo]:[],...message};teamPush(id,msg);if(msg.kind==='ai'&&(msg.channel||'group')==='group'&&!msg.privateTo&&!msg.receipt&&!/^接单：/.test(String(msg.text||'')))setTimeout(()=>teamWakeFromAi(id,msg.text),0);/* team-tools-20261210 */return {...msg,cursor:msg.time+'|'+msg.id,fromName:canvasFromName(id,msg)};},
     browser:canvasBrowser(),
     // duty-takeover-20261128: 值守接班和任务卡接班一致——切工作区、确认规则、列出上一位没完成的任务卡
     tasks:()=>{try{return bridge.dispatcher?.taskStore?.snapshot?.().tasks||[];}catch{return [];}},

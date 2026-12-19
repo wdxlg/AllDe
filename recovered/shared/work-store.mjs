@@ -406,7 +406,9 @@ export function handleWorkTool(store, name, args = {}, ctx = {}) {
   if (name === 'work_create') {
     const project = args.project ? store.findProject(state, args.project) : null;
     const item = store.create({ title: args.title, description: args.description, projectId: project?.id, projectName: project ? undefined : args.project, status: args.status || 'todo', priority: args.priority, assignee: args.assign_to_me || args.status === 'in_progress' ? actor : null, taskId: args.status === 'in_progress' ? ctx.taskIdFor?.() : undefined }, actor);
-    return { created: true, item: compactItem(item, store.read().projects) };
+    const out = compactItem(item, store.read().projects);
+    try { globalThis.__ocCanvasConsole?.recordTaskThreadEvent?.({ project: out.project, taskId: item.id, number: item.number, title: item.title, action: '创建了任务', actorName: actor.name, note: args.description }); } catch {}
+    return { created: true, item: out };
   }
   if (name === 'work_update') {
     const input = { expected_revision: args.expected_revision };
@@ -415,11 +417,19 @@ export function handleWorkTool(store, name, args = {}, ctx = {}) {
     if (args.assignee !== undefined) input.assignee = args.assignee === 'me' ? actor : args.assignee === 'user' ? { kind: 'user', id: 'user', name: '我' } : null;
     if (args.status === 'in_progress') { const t = ctx.taskIdFor?.(); const cur = store.get(args.id); if (t && !cur.taskId) input.taskId = t; }
     const item = store.update(args.id, input, actor, { baselineFor: ctx.baselineFor });
-    return { updated: !item.unchanged, item: compactItem(item, store.read().projects), ...(item.delivery && args.status === 'in_review' ? { delivery: item.delivery } : {}) };
+    const out = compactItem(item, store.read().projects);
+    if (!item.unchanged && (args.status || args.comment || args.summary || args.blocked_reason)) {
+      const actLabel = args.status === 'in_review' ? '交付待审' : args.status === 'blocked' ? '受阻' : args.status === 'done' ? '已完成' : args.status === 'in_progress' ? '开始执行' : '更新评论';
+      const detail = args.summary || args.blocked_reason || args.comment || '';
+      try { globalThis.__ocCanvasConsole?.recordTaskThreadEvent?.({ project: out.project, taskId: item.id, number: item.number, title: item.title, action: actLabel, actorName: actor.name, note: detail }); } catch {}
+    }
+    return { updated: !item.unchanged, item: out, ...(item.delivery && args.status === 'in_review' ? { delivery: item.delivery } : {}) };
   }
   if (name === 'work_claim') {
     const item = store.claim(args.id, actor, { expectedRevision: args.expected_revision, taskId: ctx.taskIdFor?.(), baselineFor: ctx.baselineFor });
-    return { claimed: true, item: compactItem(item, store.read().projects), git_baseline: item.git?.baseline || null, next: '完成后 work_update(status="in_review", summary=...)；受阻 status="blocked" + blocked_reason。' };
+    const out = compactItem(item, store.read().projects);
+    try { globalThis.__ocCanvasConsole?.recordTaskThreadEvent?.({ project: out.project, taskId: item.id, number: item.number, title: item.title, action: '认领了任务', actorName: actor.name }); } catch {}
+    return { claimed: true, item: out, git_baseline: item.git?.baseline || null, next: '完成后 work_update(status="in_review", summary=...)；受阻 status="blocked" + blocked_reason。' };
   }
   fail('TOOL_UNKNOWN', `未知工作工具：${name}`);
 }

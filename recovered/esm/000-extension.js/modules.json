@@ -9218,6 +9218,10 @@
     {
       "file": "step-checkpoints.mjs",
       "modulePath": "maintained/shared/step-checkpoints.mjs"
+    },
+    {
+      "file": "group-chat-enhance.mjs",
+      "modulePath": "maintained/shared/group-chat-enhance.mjs"
     }
   ],
   "publicExports": [],
