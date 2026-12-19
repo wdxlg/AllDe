@@ -58,8 +58,12 @@ export async function resources(a,signal,chat,id){
   }
   if(a.action==='instances'){
     const r=await call('/instances',undefined,signal);
-    return {instances:r.map(({id,name,displayName,site,running,controllable,category})=>({id,name,displayName,site,running,controllable,category}))};
+    const filter=a.query?.trim().toLowerCase();
+    const rows=r.filter(i=>!filter||[i.id,i.name,i.displayName,i.category,i.colorCategory,i.note,i.site].some(v=>String(v??'').toLowerCase().includes(filter)));
+    const start=a.offset??0;
+    return {total:rows.length,instances:rows.slice(start,start+(a.limit??50)).map(({id,name,displayName,site,running,controllable,category,colorCategory,note})=>({id,name,displayName,site,running,controllable,category,colorCategory,note}))};
   }
+  if(['runtime','environment'].includes(a.action)&&!a.instance)throw Error('请先通过 instances 确认唯一实例');
   if(a.action.startsWith('archive_')&&!a.instance)throw Error('请明确指定归档所属实例');
   if(a.action==='archive_read'&&!a.entry)throw Error('需要检索结果中的 entry');
   if(['plugin','plugin_search','plugin_call'].includes(a.action)&&!a.plugin)throw Error('需要 plugins 返回的插件 ID');
@@ -162,9 +166,18 @@ function elements(action,origin,ref,value,serial){
   return true;
 }
 export async function pageDriver(p,a,signal){
-  const node=a.mode==='node';
-  if(node?!!a.node===!!a.instance:!a.instance||a.node)throw Error('实例模式需要 instance；仅节点模式请从 node、instance 中指定一项');
-  const target=await p.call('/open',{instance:a.instance,node:a.node,isolated:node,lease:p.id},signal);
+  const fresh=a.mode==='isolated', isolated=a.mode==='node'||fresh;
+  if((a.node&&a.instance)||(!isolated&&(!a.instance||a.node))||(!fresh&&isolated&&!a.node&&!a.instance))throw Error('指定唯一实例或节点，不能混用环境');
+  const direct=fresh&&!a.node&&!a.instance;
+  let instance=a.instance;
+  if(instance){
+    const list=await p.call('/instances',undefined,signal);
+    const exact=list.filter(i=>i.id===instance);
+    const matches=exact.length?exact:list.filter(i=>i.name===instance||i.displayName===instance);
+    if(matches.length!==1||!matches[0].id)throw Error('实例名称不存在或不唯一，请用 instances 查询后指定 ID');
+    instance=matches[0].id;
+  }
+  const target=await p.call('/open',{instance,node:a.node,isolated,temporary:direct,lease:p.id},signal);
   let conn,ctx,sid,world,serial=0;
   const send=(method,params,s)=>conn.send(method,params,s,sid);
   const dispose=async()=>{
@@ -187,9 +200,10 @@ export async function pageDriver(p,a,signal){
   }
   try{
     conn=await cdp(target.socket,signal);
-    if(node){
-      if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(target.proxy))throw Error('未获得专属节点');
-      ctx=(await conn.send('Target.createBrowserContext',{disposeOnDetach:true,proxyServer:target.proxy,proxyBypassList:'<-loopback>'},signal)).browserContextId;
+    if(isolated){
+      if(direct?target.temporary!==true:!/^http:\/\/127\.0\.0\.1:\d+$/.test(target.proxy))throw Error('未获得指定的隔离环境');
+      const options=direct?{disposeOnDetach:true}:{disposeOnDetach:true,proxyServer:target.proxy,proxyBypassList:'<-loopback>'};
+      ctx=(await conn.send('Target.createBrowserContext',options,signal)).browserContextId;
       if(!ctx)throw Error('浏览器无法隔离节点，不会改用默认环境');
       const {targetId}=await conn.send('Target.createTarget',{url:'about:blank',browserContextId:ctx,background:true},signal);
       sid=(await conn.send('Target.attachToTarget',{targetId,flatten:true},signal)).sessionId;

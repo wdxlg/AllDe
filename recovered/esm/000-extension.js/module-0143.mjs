@@ -1579,6 +1579,11 @@ var BridgeToolDispatcher = class {
       }
       try {
         await this.guardWithPolicyAsk(automation, toolName, args, extra, taskOwnerId);
+        // A shared browser tool name must not bypass a rule on the Arena backend.
+        if (toolName === 'visible_browser' && (args?.instance != null || args?.node != null ||
+            (args?.mode != null && args.mode !== 'default') || String(args?.page_id ?? '').startsWith('arena-'))) {
+          await this.guardWithPolicyAsk(automation, 'arena_browser', args, extra, taskOwnerId);
+        }
       } catch (error) {
         localRulesGuardError = error ?? null;
         this.notePolicyDenied(error, toolName, taskOwnerId);

@@ -370,7 +370,7 @@ var RuntimeClient = class {
     try {
       const config = vscode20.workspace.getConfiguration("allde");
       const settings = readOcChatPermissionSettings((key, fallback) => config.get(key, fallback), context.chatTaskOwnerId); // session-cfg-20261127
-      const options = { background: Boolean(context.background), isolated: Boolean(context.isolatedRoot) };
+      const options = { background: Boolean(context.background), isolated: Boolean(context.isolatedRoot), browserArgs: args };
       const verdict = resolveOcChatToolPermission(settings, name, options);
       const decision = verdict.decision === "own" ? "allow" : verdict.decision;
       if (decision === "deny") return { result: { allowed: false, reason: "denied by chat permission settings" } };
@@ -449,7 +449,7 @@ var RuntimeClient = class {
     if (name.startsWith("mcp_")) return;
     const config = vscode20.workspace.getConfiguration("allde");
     const settings = readOcChatPermissionSettings((key, fallback) => config.get(key, fallback), context?.chatTaskOwnerId); // session-cfg-20261127
-    const options = { background: Boolean(context.background), isolated: Boolean(context.isolatedRoot) };
+    const options = { background: Boolean(context.background), isolated: Boolean(context.isolatedRoot), browserArgs: args };
     let decision;
     let message2;
     let detail;
@@ -458,7 +458,7 @@ var RuntimeClient = class {
       const calls = Array.isArray(args?.calls) ? args.calls : [];
       const rows = calls.map((call) => {
         const tool = typeof call?.tool === "string" ? call.tool : "";
-        const verdict = resolveOcChatToolPermission(settings, tool, options);
+        const verdict = resolveOcChatToolPermission(settings, tool, { ...options, browserArgs: call.arguments });
         return { tool, decision: verdict.decision === "own" ? "allow" : verdict.decision, category: verdict.category };
       });
       decision = strictestOcPermission(rows.map((row) => row.decision));

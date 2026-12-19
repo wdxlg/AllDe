@@ -480,6 +480,15 @@ function ocChatToolCategory(name, options = {}) {
  */
 function resolveOcChatToolPermission(settings, name, options = {}) {
   const s = settings ?? readOcChatPermissionSettings(() => void 0);
+  const a = options.browserArgs;
+  if (name === 'visible_browser' && a && !options.mcp && !options.custom &&
+      (a.instance != null || a.node != null || (a.mode != null && a.mode !== 'default') || String(a.page_id ?? '').startsWith('arena-'))) {
+    // Only the original temporary browser is eligible for the implicit allow below.
+    const plain = { ...options, browserArgs: undefined };
+    const local = resolveOcChatToolPermission(s, name, plain);
+    const arena = resolveOcChatToolPermission(s, 'arena_browser', plain);
+    return [local, arena].find(v => v.decision === 'deny') ?? [local, arena].find(v => v.decision === 'ask') ?? arena;
+  }
   const defaults = OC_PERMISSION_MODE_DEFAULTS[s.mode] ?? OC_PERMISSION_MODE_DEFAULTS.ask;
   if (OC_PERMISSION_ALWAYS_ALLOWED.has(name)) return { decision: "allow", source: "always", category: "always" };
   if (options.isolated && name === "apply_patch") {
