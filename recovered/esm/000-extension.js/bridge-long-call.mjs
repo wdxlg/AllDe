@@ -228,20 +228,23 @@ export class BridgeLongCallRegistry {
     t.okMs = Math.max(t.okMs || 0, elapsedMs);
     if (t.failMs && elapsedMs >= t.failMs) { t.failMs = 0; this.log(`[bridge-long-call] client held a ${fmtSec(elapsedMs)}s watch response; degrade cleared (client=${clientKey.slice(0, 80)})`); }
   }
-  thresholdFor({ watch, clientKey }) {
+  thresholdFor({ watch, clientKey, maxHoldMs }) {
     const c = this.cfg();
+    const cap = Number.isFinite(maxHoldMs) && maxHoldMs > 0 ? maxHoldMs : Infinity;
     if (watch) {
       const fail = this.clientLimitMs(clientKey);
-      return fail ? this.degradedLimitMs(fail) : Infinity;
+      const base = fail ? this.degradedLimitMs(fail) : Infinity;
+      return Math.min(base, cap);
     }
-    return c.returnAfterMs > 0 ? c.returnAfterMs : Infinity;
+    const base = c.returnAfterMs > 0 ? c.returnAfterMs : Infinity;
+    return Math.min(base, cap);
   }
   newId() { return "call_" + crypto.randomBytes(16).toString("hex"); }
 
   /** Run one tools/call. start(signal) performs the real call; returns its result or a still-running stub. */
-  async run({ tool, args, signal, watch = null, clientKey = "", notice = null }, start) {
+  async run({ tool, args, signal, watch = null, clientKey = "", notice = null, maxHoldMs }, start) {
     const rec = this.makeRecord(tool, args, signal, start);
-    const threshold = this.thresholdFor({ watch, clientKey });
+    const threshold = this.thresholdFor({ watch, clientKey, maxHoldMs });
     if (watch) watch.onDisconnect.push((st) => { this.noteDisconnect(clientKey, st.closedAt - st.startedAt); this.detach(rec, "disconnect"); });
     const outcome = await this.raceRecord(rec, threshold, null, watch);
     if (outcome === "done") {
@@ -253,7 +256,7 @@ export class BridgeLongCallRegistry {
     return this.stub(rec, notice);
   }
 
-  async waitResult(args, { signal, watch = null, clientKey = "", notice = null } = {}) {
+  async waitResult(args, { signal, watch = null, clientKey = "", notice = null, maxHoldMs } = {}) {
     const id = String(args?.call_id || "").trim();
     const rec = id ? this.calls.get(id) : null;
     if (!rec) {
@@ -262,7 +265,8 @@ export class BridgeLongCallRegistry {
     rec.attached = true;
     this.clearOrphan(rec);
     const explicit = args?.wait_ms !== undefined && args?.wait_ms !== null && Number.isFinite(Number(args.wait_ms)) && Number(args.wait_ms) >= 0;
-    let limit = explicit ? Number(args.wait_ms) : this.thresholdFor({ watch, clientKey });
+    let limit = explicit ? Number(args.wait_ms) : this.thresholdFor({ watch, clientKey, maxHoldMs });
+    if (Number.isFinite(maxHoldMs) && maxHoldMs > 0) limit = Math.min(limit, maxHoldMs);
     if (watch && this.clientLimitMs(clientKey)) limit = Math.min(limit, this.degradedLimitMs(this.clientLimitMs(clientKey)));
     if (watch) watch.onDisconnect.push((st) => { this.noteDisconnect(clientKey, st.closedAt - st.startedAt); this.detach(rec, "disconnect"); });
     const outcome = rec.done ? "done" : await this.raceRecord(rec, limit, signal, watch);

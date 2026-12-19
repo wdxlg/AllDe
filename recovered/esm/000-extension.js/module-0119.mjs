@@ -24,6 +24,14 @@ import { multicaRuntime } from "./multica/hooks.mjs";
 import { BridgeLongCallRegistry, LONG_CALL_TOOL_NAME, isWaitLikeTool, isUpdateNonBlockingTool, longCallToolDefinition, startWatchResponse, watchRequestOf } from "./bridge-long-call.mjs";
 // workbench-control: 让外部 AI 通过 MCP 直接操控工作台（命令/布局/标签/设置/终端），不必屏幕控制。
 import { WORKBENCH_CONTROL_TOOL_NAME, workbenchControlToolDefinition, workbenchControlEnabled, callWorkbenchControl } from "./workbench-control.mjs";
+import {
+  GEMINI_GATEWAY_CAP_MS,
+  clampBridgeWaitArgs,
+  describeLazyBridgeTools,
+  filterLazyBridgeTools,
+  isShortDeadlineClient,
+  searchLazyBridgeTools
+} from "./bridge-lazy-tools.mjs";
 
 
 // extensions/allde/src/bridge-mcp-transport.ts
@@ -724,14 +732,10 @@ var BridgeMcpTransport = class {
       try { return await action(commandOwnerId,resolvedTaskOwner); }
       finally { if (modern) this.noteModern(commandOwnerId,sourceBinding,-1); }
     };
-    server.setRequestHandler("tools/list", async () => observe(async () => {
+    const collectAllTools = async () => {
       const builtin = (this.deps.listBuiltinTools?.() ?? BRIDGE_TOOL_DEFINITIONS).filter((tool) => !EXTERNAL_HIDDEN_TOOLS.has(tool.name)); // hark-trim
-      // perf-unify T2: no outputSchema on tools/list (about 170 KB before); descriptions are always sent in full. allde.bridge.compactToolList=false restores outputSchema.
       const compactList = this.compactToolListMode();
-      const shortDescription = (text) => {
-        const value = String(text ?? "");
-        return value; // full text, never truncated
-      };
+      const shortDescription = (text) => String(text ?? "");
       const custom = this.deps.listCustomTools?.() ?? [];
       const reserved = /* @__PURE__ */ new Set([...BRIDGE_TOOL_DEFINITIONS.map((tool) => tool.name), ...custom.map((tool) => tool.name)]);
       let external = [];
@@ -739,7 +743,7 @@ var BridgeMcpTransport = class {
         external = await this.externalToolsFast(reserved);
       } catch {
       }
-      const ocAllTools = [ /*meow:slimret*/
+      return [
         ...builtin.map((tool) => ({
           name: tool.name,
           title: tool.title ?? tool.name,
@@ -754,9 +758,6 @@ var BridgeMcpTransport = class {
           description: shortDescription(tool.description),
           inputSchema: tool.inputSchema,
           ...(compactList ? {} : { outputSchema: CUSTOM_TOOL_OUTPUT_SCHEMA }),
-          // User-added tools run an arbitrary local command, so they are declared
-          // destructive: clients must not auto-approve them the way they may for
-          // the read-only built-ins.
           annotations: {
             title: tool.title,
             readOnlyHint: false,
@@ -770,7 +771,11 @@ var BridgeMcpTransport = class {
         ...(multicaRuntime().opsToolVisible() && !reserved.has("allde_ops") ? [multicaRuntime().opsTool()] : []),
         ...(!reserved.has(LONG_CALL_TOOL_NAME) && !builtin.some((tool) => tool.name === LONG_CALL_TOOL_NAME) ? [longCallToolDefinition()] : [])
       ];
-      return { tools: this.ocSlimTools(ocAllTools) }; /*meow:slimend*/
+    };
+    server.setRequestHandler("tools/list", async () => observe(async () => {
+      const ocAllTools = await collectAllTools(); /*meow:slimret*/
+      const advertised = this.lazyToolMode() ? filterLazyBridgeTools(ocAllTools) : ocAllTools;
+      return { tools: this.ocSlimTools(advertised) }; /*meow:slimend*/
     }));
     // Clients that ignore initialize instructions can still discover onboarding through prompts/resources.
     server.setRequestHandler("prompts/list", async () => ({ prompts: [{ name: "allde-start", title: "开始使用 AllDe", description: "接入说明：先调用 start；实际执行任务时再建立任务卡并按需读取 Skills。" }] }));
@@ -788,11 +793,40 @@ var BridgeMcpTransport = class {
       return { contents: [{ uri, mimeType: "application/json", text }] };
     }));
     server.setRequestHandler("tools/call", async (request, extra) => observe(async (commandOwnerId,resolvedTaskOwner) => {
-      const toolName = request.params.name;
-      const args = request.params.arguments ?? {};
+      let toolName = request.params.name;
+      let args = request.params.arguments ?? {};
       if (globalThis.__ocUpdatingShutdown) return { isError: true, content: [{ type: 'text', text: 'UPDATE_IN_PROGRESS: 正在切换版本，本次调用未执行。请等待重新连接。' }] };
+      if (toolName === "tool_search") {
+        const all = await collectAllTools();
+        const hits = searchLazyBridgeTools(all, args?.query, args?.limit);
+        const text = hits.length
+          ? hits.map((h) => `- ${h.name}${h.listed ? " [已直列]" : " [按需]"}：${h.summary}`).join("\n")
+          : "未找到匹配的工具；可省略 query 列出全部工具。";
+        return { content: [{ type: "text", text }], structuredContent: { count: hits.length, tools: hits } };
+      }
+      if (toolName === "tool_describe") {
+        const names = Array.isArray(args?.names) ? args.names : typeof args?.name === "string" ? [args.name] : [];
+        if (!names.length) return { isError: true, content: [{ type: "text", text: "INVALID_ARGUMENTS: tool_describe 需要 names 数组。" }] };
+        const all = await collectAllTools();
+        const desc = describeLazyBridgeTools(all, names);
+        const lines = desc.tools.map((t) => `### ${t.name}\n${t.description}\n参数 Schema：\n${JSON.stringify(t.inputSchema, null, 2)}`);
+        if (desc.missing.length) lines.push(`未找到的工具：${desc.missing.join(", ")}`);
+        return { content: [{ type: "text", text: lines.join("\n\n") || "未找到对应工具。" }], structuredContent: desc };
+      }
+      if (toolName === "tool_call") {
+        const target = typeof args?.name === "string" ? args.name.trim() : "";
+        if (!target || target === "tool_call") return { isError: true, content: [{ type: "text", text: "INVALID_ARGUMENTS: tool_call 需要有效的目标工具名 name。" }] };
+        toolName = target;
+        args = args?.arguments && typeof args.arguments === "object" && !Array.isArray(args.arguments) ? args.arguments : {};
+      }
       if (EXTERNAL_HIDDEN_TOOLS.has(toolName)) return { isError: true, content: [{ type: "text", text: `${toolName} 已删除。` }] }; // hark-trim
       const reqCtx = bridgeRequestContext.getStore();
+      const clientName = (() => { try { return (server.getClientVersion?.() ?? server.server?.getClientVersion?.())?.name || ""; } catch { return ""; } })();
+      const shortDeadline = this.autoClampWebWaitMode() && isShortDeadlineClient({ clientName, userAgent: reqCtx?.clientUa || "" });
+      const maxHoldMs = shortDeadline ? GEMINI_GATEWAY_CAP_MS : void 0;
+      if (shortDeadline) {
+        args = clampBridgeWaitArgs(toolName, args, GEMINI_GATEWAY_CAP_MS);
+      }
       const effectiveSessionId = !modern && typeof resolveSessionId === "function" ? resolveSessionId() : void 0;
       const dispatch = (callSignal = extra.signal) => toolName === WORKBENCH_CONTROL_TOOL_NAME && workbenchControlEnabled() ? callWorkbenchControl(args) : this.deps.dispatchToolCall(toolName, args, {
         signal: callSignal,
@@ -802,24 +836,23 @@ var BridgeMcpTransport = class {
         dutyTaskId: reqCtx?.dutyTaskId,
         dutySeatToken: reqCtx?.dutySeatToken,
         dutyName: reqCtx?.dutyName,
-        clientName: (() => { try { return (server.getClientVersion?.() ?? server.server?.getClientVersion?.())?.name; } catch { return void 0; } })(),
+        clientName: clientName || void 0,
         // 建议11：只有 legacy 有状态会话能把 elicitation/create 推给客户端；modern 路径与未开启时为 undefined。
         elicit: modern ? void 0 : this.elicitorFor(server, extra)
       });
       // duty-watch-20261210: calls still running after allde.bridge.longCallReturnSeconds answer with a call_id
       // (wait_result continues them); watch requests keep one response open with whitespace keep-alives.
       const watch = reqCtx?.watch || null;
-      const clientName = (() => { try { return (server.getClientVersion?.() ?? server.server?.getClientVersion?.())?.name || ""; } catch { return ""; } })();
       const clientKey = [reqCtx?.clientTunnel || "local", reqCtx?.clientBinding || "", clientName, reqCtx?.clientUa || ""].join("|");
       if (watch) watch.clientKey = clientKey;
       const notice = () => {
         const cc = globalThis.__ocCanvasConsole;
         return cc?.dutyPostCallNotice?.(commandOwnerId, { kind: "remote", client: clientName || void 0, sessionId: effectiveSessionId, mcpSession: effectiveSessionId, ...(reqCtx?.dutySeatToken ? { dutySeatToken: reqCtx.dutySeatToken } : {}), ...(reqCtx?.dutyName ? { dutyName: reqCtx.dutyName } : {}) }, LONG_CALL_TOOL_NAME) || null;
       };
-      if (toolName === LONG_CALL_TOOL_NAME) return await this.longCalls.waitResult(args, { signal: extra.signal, watch, clientKey, notice });
+      if (toolName === LONG_CALL_TOOL_NAME) return await this.longCalls.waitResult(args, { signal: extra.signal, watch, clientKey, notice, maxHoldMs });
       // The ops layer never blocks or alters the call unless a feature that defaults to off is enabled.
       const tracked = !isUpdateNonBlockingTool(toolName, args);
-      const result = await this.longCalls.run({ tool: toolName, args, signal: extra.signal, watch, clientKey, notice }, async callSignal => {
+      const result = await this.longCalls.run({ tool: toolName, args, signal: extra.signal, watch, clientKey, notice, maxHoldMs }, async callSignal => {
         if (tracked) this.executingForUpdate++;
         try {
           return await multicaRuntime().runToolCall({ toolName, args, ownerId: commandOwnerId, taskOwnerId: resolvedTaskOwner, signal: callSignal }, () => dispatch(callSignal));
@@ -869,6 +902,13 @@ var BridgeMcpTransport = class {
   }
   compactToolListMode() {
     try { const value = this.deps.compactToolList?.(); if (typeof value === "boolean") return value; } catch {}
+    return true;
+  }
+  lazyToolMode() {
+    try { return this.deps.lazyToolMode?.() === true; } catch { return false; }
+  }
+  autoClampWebWaitMode() {
+    try { const value = this.deps.autoClampWebWait?.(); if (typeof value === "boolean") return value; } catch {}
     return true;
   }
   /** perf-unify T3: answer tools/list from the last external-tool snapshot when upstream discovery takes longer than 300 ms; the refresh keeps running and replaces the snapshot. */

@@ -113,7 +113,8 @@ var READ_FILES_TOOL = {
     "A satisfied explicit range can still report has_more=true when the file continues afterward.",
     "Use 1-based inclusive start_line/end_line for targeted reads.",
     "Successful result paths are normalized to workspace-relative paths even when the request used an absolute in-workspace path.",
-    "Files at or above the very-large-file threshold require an explicit range. Smaller files may still be automatically truncated by per-file line/byte/token budgets; prefer search_files before targeted reads when location is unknown."
+    "Files at or above the very-large-file threshold require an explicit range. Smaller files may still be automatically truncated by per-file line/byte/token budgets; prefer search_files before targeted reads when location is unknown.",
+    "Pass known_version (per file) or known_versions (path -> sha256:... map) to skip returning unchanged file contents and save context tokens."
   ].join(" "),
   inputSchema: {
     type: "object",
@@ -139,11 +140,20 @@ var READ_FILES_TOOL = {
               type: "integer",
               minimum: 1,
               description: "Optional 1-based inclusive last line."
+            },
+            known_version: {
+              type: "string",
+              description: "Optional sha256:... version from an earlier read. When the file on disk matches, status='unchanged' is returned without repeating the file text."
             }
           },
           required: ["path"],
           additionalProperties: false
         }
+      },
+      known_versions: {
+        type: "object",
+        description: "Optional map from file paths to sha256:... versions; matching files return status='unchanged' without file text.",
+        additionalProperties: { type: "string" }
       }
     },
     required: ["files"],
@@ -158,7 +168,7 @@ var READ_FILES_TOOL = {
           type: "object",
           properties: {
             path: { type: "string" },
-            status: { type: "string", enum: ["success", "error", "skipped"] },
+            status: { type: "string", enum: ["success", "unchanged", "error", "skipped"] },
             content: { type: "string" },
             start_line: { type: "integer" },
             end_line: { type: ["integer", "null"] },

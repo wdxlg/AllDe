@@ -10,7 +10,7 @@ shared.push('ink-editor.mjs');
   const dst = root + '/recovered/standalone/resources/app/extensions/allde/media/floatball/ink-editor.js';
   if (!fs.existsSync(dst) || !fs.readFileSync(dst).equals(ink)) fs.writeFileSync(dst, ink);
 }
-shared.push('rich-media.mjs', 'blueprint.mjs', 'step-checkpoints.mjs', 'group-chat-enhance.mjs');
+shared.push('rich-media.mjs', 'blueprint.mjs', 'step-checkpoints.mjs', 'group-chat-enhance.mjs', 'bridge-lazy-tools.mjs');
 shared.push('allde-quota-chip.mjs'); // hark-quota-chip-20261214：对话输入框右下角额度指示（027 工作台 chatInputPart 引用）
 // see-now (vendored dsh-see-now core + AllDe glue): mirror recovered/shared/see-now/*.js|*.mjs into the extension bundle.
 {const src=root+'/recovered/shared/see-now';if(fs.existsSync(src)){const files=fs.readdirSync(src).filter(f=>/\.(?:mjs|js)$/.test(f)).sort();for(const name of ['000-extension.js']){const base=root+'/recovered/esm/'+name,mp=base+'/modules.json';if(!fs.existsSync(mp))continue;const meta=JSON.parse(fs.readFileSync(mp));fs.mkdirSync(base+'/see-now',{recursive:true});let changed=false;for(const f of files){const data=fs.readFileSync(src+'/'+f),dst=base+'/see-now/'+f;if(!fs.existsSync(dst)||!fs.readFileSync(dst).equals(data))fs.writeFileSync(dst,data);const file='see-now/'+f;if(!meta.modules.some(x=>x.file===file)){meta.modules.push({file,modulePath:'maintained/shared/see-now/'+f});changed=true;}}if(changed)fs.writeFileSync(mp,JSON.stringify(meta,null,2));}console.log('see-now sources synchronized');}}

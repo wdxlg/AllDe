@@ -3,6 +3,7 @@
 // Original module marker: src/read-files.ts
 import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { canonicalizeWorkspaceRoots, literalFirstPathSpellings } from "./module-0034.mjs";
+import { knownVersionMatches } from "./bridge-lazy-tools.mjs";
 
 
 // src/read-files.ts
@@ -236,6 +237,31 @@ async function readSingleFile(request, roots2, config2, signal, checkPermission)
     if (!fileStat.isFile()) {
       throw new ReadToolError("NOT_A_FILE", "Requested path is not a regular file.");
     }
+    if (typeof request.known_version === "string" && request.known_version.trim()) {
+      const h = (0, import_node_crypto3.createHash)("sha256");
+      const probeStream = (0, import_node_fs3.createReadStream)(safePath, { signal });
+      for await (const chunk of probeStream) {
+        h.update(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      }
+      const diskVersion = `sha256:${h.digest("hex")}`;
+      if (knownVersionMatches(request.known_version, diskVersion)) {
+        return {
+          path: displayPath3,
+          status: "unchanged",
+          start_line: request.start_line ?? 1,
+          end_line: null,
+          truncated: false,
+          has_more: false,
+          next_start_line: null,
+          size_bytes: fileStat.size,
+          returned_bytes: 0,
+          estimated_tokens: 4,
+          version: diskVersion,
+          truncated_line_numbers: [],
+          very_large_file: fileStat.size >= config2.veryLargeFileBytes
+        };
+      }
+    }
     const hasExplicitRange = request.start_line !== void 0 || request.end_line !== void 0;
     if (fileStat.size >= config2.veryLargeFileBytes && !hasExplicitRange) {
       throw new ReadToolError(
@@ -316,7 +342,7 @@ async function readFiles(input, context) {
   }
   const dedup = /* @__PURE__ */ new Map();
   const rawResults = await mapWithConcurrency2(input.files, config2.concurrency, async (request) => {
-    const key = JSON.stringify([request.path, request.start_line ?? null, request.end_line ?? null]);
+    const key = JSON.stringify([request.path, request.start_line ?? null, request.end_line ?? null, request.known_version ?? null]);
     let pending = dedup.get(key);
     if (!pending) {
       pending = readSingleFile(
@@ -335,7 +361,8 @@ async function readFiles(input, context) {
     files,
     summary: {
       requested: files.length,
-      succeeded: files.filter((item) => item.status === "success").length,
+      succeeded: files.filter((item) => item.status === "success" || item.status === "unchanged").length,
+      unchanged: files.filter((item) => item.status === "unchanged").length,
       failed: files.filter((item) => item.status === "error").length,
       skipped: files.filter((item) => item.status === "skipped").length,
       truncated: files.filter((item) => item.status === "success" && item.truncated).length
@@ -351,6 +378,15 @@ function formatReadFilesForModel(result) {
       parts.push(
         `error_code: ${file.error.code}`,
         `message: ${file.error.message}`,
+        "=== FILE END ==="
+      );
+      continue;
+    }
+    if (file.status === "unchanged") {
+      parts.push(
+        `version: ${file.version}`,
+        `size_bytes: ${file.size_bytes}`,
+        "message: File matches known_version; content omitted to save context tokens.",
         "=== FILE END ==="
       );
       continue;

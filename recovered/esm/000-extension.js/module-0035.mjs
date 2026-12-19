@@ -116,6 +116,8 @@ function normalizeReadCollection(value) {
 
 function normalizeReadInput(input) {
   const output2 = { ...input };
+  const topKnownSingle = typeof output2.known_version === "string" ? output2.known_version : undefined;
+  const topKnownMap = isObject(output2.known_versions) ? output2.known_versions : null;
   const selectorKeys = ["files", "paths", "path", "file"].filter((key) => hasOwn(output2, key));
   if (selectorKeys.length === 0) return output2;
   const candidates = selectorKeys.map((key) => {
@@ -124,6 +126,7 @@ function normalizeReadInput(input) {
     for (const rangeKey of [...READ_START_KEYS, ...READ_END_KEYS]) {
       if (hasOwn(output2, rangeKey)) request[rangeKey] = output2[rangeKey];
     }
+    if (topKnownSingle !== undefined) request.known_version = topKnownSingle;
     return [normalizeReadRequest(request)];
   });
   const files = candidates[0];
@@ -138,10 +141,27 @@ function normalizeReadInput(input) {
       invalid("read_files top-level line ranges require a single path.");
     }
   }
+  if (topKnownMap && Array.isArray(files)) {
+    for (const item of files) {
+      if (!isObject(item) || typeof item.path !== "string" || typeof item.known_version === "string") continue;
+      const normReq = item.path.replace(/\\/g, "/").replace(/^\.\//, "");
+      const direct = topKnownMap[item.path] ?? topKnownMap[normReq];
+      if (typeof direct === "string" && direct.trim()) {
+        item.known_version = direct.trim();
+        continue;
+      }
+      if (process.platform === "win32") {
+        const hit = Object.entries(topKnownMap).find(([k, v]) => typeof v === "string" && k.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase() === normReq.toLowerCase());
+        if (hit && hit[1].trim()) item.known_version = hit[1].trim();
+      }
+    }
+  }
   output2.files = files;
   delete output2.paths;
   delete output2.path;
   delete output2.file;
+  delete output2.known_version;
+  delete output2.known_versions;
   for (const key of [...READ_START_KEYS, ...READ_END_KEYS]) delete output2[key];
   return output2;
 }

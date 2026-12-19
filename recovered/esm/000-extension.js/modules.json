@@ -9222,6 +9222,10 @@
     {
       "file": "group-chat-enhance.mjs",
       "modulePath": "maintained/shared/group-chat-enhance.mjs"
+    },
+    {
+      "file": "bridge-lazy-tools.mjs",
+      "modulePath": "maintained/shared/bridge-lazy-tools.mjs"
     }
   ],
   "publicExports": [],

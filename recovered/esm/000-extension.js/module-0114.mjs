@@ -1,5 +1,6 @@
 import { createAssistantSourceRegistry } from "./assistant-source-registry.mjs";
 import { SHADOW_CHECKPOINT_TOOL } from "./shadow-checkpoints.mjs";
+import { buildLazyBridgeInstructions } from "./bridge-lazy-tools.mjs";
 import { SPEC_MODE_TOOL } from "./spec-mode.mjs";
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/extensions/allde/dist/extension.js
@@ -616,6 +617,8 @@ var BridgeManager = class {
       // duty-watch-20261210: early return (call_id + wait_result) and watch keep-alive; 0 turns early return off, no maximum.
       longCall: () => { const c = vscode9.workspace.getConfiguration("allde"); return { returnAfterMs: Number(c.get("bridge.longCallReturnSeconds", 85)) * 1e3, orphanMs: Number(c.get("bridge.longCallOrphanSeconds", 30)) * 1e3, keepAliveMs: Number(c.get("bridge.watchKeepAliveSeconds", 15)) * 1e3, watch: c.get("bridge.dutyWatch", true) !== false }; },
       compactToolList: () => vscode9.workspace.getConfiguration("allde").get("bridge.compactToolList", true) !== false,
+      lazyToolMode: () => vscode9.workspace.getConfiguration("allde").get("bridge.lazyToolMode", false) === true,
+      autoClampWebWait: () => vscode9.workspace.getConfiguration("allde").get("bridge.autoClampWebWait", true) !== false,
       slimToolSchemas: () => { /*meow:slimdep*/ const c = vscode9.workspace.getConfiguration("allde"); const budget = Number(c.get("bridge.slimToolSchemasBudget", 6e3)); return { enabled: c.get("bridge.slimToolSchemas", true) !== false, budgetTokens: Number.isFinite(budget) && budget >= 1e3 ? budget : 6e3 }; },
       log: (message2) => this.output.appendLine(message2),
       diag: (message2) => this.output.appendLine("[bridge-mcp] " + message2),
@@ -1527,9 +1530,11 @@ var BridgeManager = class {
    */
   composeServerInstructions(ownerId, opts) {
     // perf-unify T2: the MCP initialize handshake carries the short form (about 28K chars before); prompts/get keeps the full text.
-    const compact = Boolean(opts?.compact) && vscode9.workspace.getConfiguration("allde").get("bridge.compactHandshake", true) !== false;
+    const cfg = vscode9.workspace.getConfiguration("allde");
+    const compact = Boolean(opts?.compact) && cfg.get("bridge.compactHandshake", true) !== false;
     const custom = this.automation ? this.automation.describe(ownerId, { compact }) : this.readCustomInstructions();
-    const builtIn = `${compact ? BRIDGE_SERVER_INSTRUCTIONS_COMPACT : BRIDGE_SERVER_INSTRUCTIONS}
+    const lazyNote = cfg.get("bridge.lazyToolMode", false) === true ? `\n\n${buildLazyBridgeInstructions(this.availableBuiltinToolDefinitions())}` : "";
+    const builtIn = `${compact ? BRIDGE_SERVER_INSTRUCTIONS_COMPACT : BRIDGE_SERVER_INSTRUCTIONS}${lazyNote}
 
 ${bridgeWorkspaceScopeInstructions(this.readWorkspaceScope())}`;
     return custom ? `${builtIn}

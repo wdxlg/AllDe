@@ -2092,6 +2092,16 @@
           "minimum": 1000,
           "description": "工具列表的目标大小（约 token）。"
         },
+        "allde.bridge.lazyToolMode": {
+          "type": "boolean",
+          "default": false,
+          "description": "Bridge MCP 按需加载工具模式（Lazy）：开启后 tools/list 只下发高频核心工具与 tool_search / tool_describe / tool_call 三个元工具，其余工具在握手说明列一句话目录并按需查询调用，大幅减小每次连接的上下文开销。"
+        },
+        "allde.bridge.autoClampWebWait": {
+          "type": "boolean",
+          "default": true,
+          "description": "自动为 Gemini 网页版等存在约 60 秒网关硬超时的外部客户端将单次阻塞等待与长调用提前返回阈值压到 45 秒以内，避免 DEADLINE_EXCEEDED 断流。"
+        },
         "allde.approvals.learn": {
           "type": "boolean",
           "default": true,
