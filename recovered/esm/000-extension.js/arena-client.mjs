@@ -55,7 +55,7 @@ export async function resources(a,signal,chat,id){
   if(a.action==='status')return call('/status',undefined,signal);
   if(a.action==='devices'){
     const r=await call('/emulators',undefined,signal);
-    return r.emulators.map(d=>({name:(d.platform==='ios'?'ios:':'')+text(d.name),status:text(d.status),running:!!d.running,booted:d.booted!==undefined?!!d.booted:!!d.running,platform:d.platform||'android',screen:text(d.screen)}));
+    return r.emulators.map(d=>({name:(d.platform==='ios'?'ios:':'')+text(d.name),status:text(d.status),running:!!d.running,booted:d.booted!==undefined?!!d.booted:!!d.running,platform:d.platform||'android',screen:text(d.screen),grpcPort:Number(d.grpcPort||0)}));
   }
   if(a.action==='instances'){
     const r=await call('/instances',undefined,signal);
@@ -117,12 +117,18 @@ function cdp(address,signal){
   const url=new URL(address);
   if(url.protocol!=='ws:'||url.hostname!=='127.0.0.1'||!url.port||!/^\/devtools\/(page|browser)\/[\w-]+$/.test(url.pathname))throw Error('实例未返回可用的本地页面');
   return new Promise((resolve,reject)=>{
-    const socket=new WebSocket(url);let serial=0;const waiting=new Map();
+    const socket=new WebSocket(url);let serial=0;const waiting=new Map(),listeners=new Set();
     const close=()=>{try{socket.close();}catch{};};
-    const fail=()=>{for(const f of waiting.values())f(null);waiting.clear();reject(Error('页面连接已断开'));};
+    const fail=()=>{for(const f of waiting.values())f(null);waiting.clear();listeners.clear();reject(Error('页面连接已断开'));};
     socket.addEventListener('close',fail);socket.addEventListener('error',fail);
     const timed=setTimeout(close,12000);signal?.addEventListener('abort',close,{once:true});
-    socket.onmessage=event=>{try{const m=JSON.parse(event.data);waiting.get(m.id)?.(m);}catch{close();}};
+    socket.onmessage=event=>{
+      try{
+        const m=JSON.parse(event.data);
+        if(m.id!==undefined)waiting.get(m.id)?.(m);
+        else if(m.method){for(const fn of [...listeners]){try{fn(m.method,m.params);}catch{}}}
+      }catch{close();}
+    };
     socket.onopen=()=>{
       clearTimeout(timed);signal?.removeEventListener('abort',close);
       function send(method,params={},s,sessionId){
@@ -135,7 +141,8 @@ function cdp(address,signal){
           try{socket.send(JSON.stringify({id,method,params,sessionId}));}catch{abort();}
         });
       }
-      resolve({send,close});
+      const onEvent=fn=>{listeners.add(fn);return ()=>listeners.delete(fn);};
+      resolve({send,close,onEvent});
     };
   });
 }
@@ -271,7 +278,7 @@ export async function pageDriver(p,a,signal){
       await pause(250,undefined,{signal});
     }
     try{await check(signal);}catch(ce){throw lastCheckErr||ce;}
-    return {dispose,async operate(b,s){
+    return {dispose,send,onEvent:fn=>conn.onEvent(fn),async operate(b,s){
       await check(s);
       let actionFacts;
       if(['back','forward'].includes(b.action)){

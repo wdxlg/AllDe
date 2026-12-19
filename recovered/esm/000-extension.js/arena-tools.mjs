@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as pause } from 'node:timers/promises';
 import { backend, resources, validateUrl, pageDriver } from './arena-client.mjs';
 import { inboxAction, isInboxAction } from './arena-mail.mjs';
+import { createBrowserStream, createEmulatorStream } from './arena-stream.mjs';
 
 const str = (maxLength=160) => ({type:'string',minLength:1,maxLength});
 const number = (maximum=16384) => ({type:'integer',minimum:0,maximum});
@@ -49,6 +50,7 @@ async function release(p){
   if(p.closed)return;
   p.closed=true; clearTimeout(p.timer); clearTimeout(p.poll); clearInterval(p.heartbeat); pages.delete(p.id);
   p.kill.abort();
+  try { p.stream?.session?.dispose?.(); } catch {}
   try { await p.driver?.dispose?.(); } catch { /* Never close other tabs or stop the device. */ }
   if(p.device){
     if(deviceLocks.get(p.device)===p)deviceLocks.delete(p.device);
@@ -109,8 +111,10 @@ function monitor(p){
         const seq=p.seq;
         if(!p.device&&Date.now()-p.renewed>120000)await renewBrowser(p,p.kill.signal);
         if(p.closed||p.busy||seq!==p.seq)return;
-        const f=decodeFrame(await p.driver.frame(p.kill.signal));
-        if(!p.closed&&!p.busy&&seq===p.seq)await display(p,{jpeg:f.data,passive:true});
+        if(!p.stream?.session?.clients?.size){
+          const f=decodeFrame(await p.driver.frame(p.kill.signal));
+          if(!p.closed&&!p.busy&&seq===p.seq)await display(p,{jpeg:f.data,passive:true});
+        }
       }
       p.missed=0;
     }catch{if(++p.missed>=3)return void release(p);}
@@ -301,7 +305,7 @@ export async function runArena(name,a,actor,resource,turn,signal){
       }
     }
     const idleMinutes=a.idle_minutes??10;
-    p={id:pageId,chat,scope,name,kill:new AbortController(),seq:0,missed:0,device:target?.name,platform:target?.platform,startedInBackground:wasOffline,idleMinutes,renewed:Date.now()};
+    p={id:pageId,chat,scope,name,kill:new AbortController(),seq:0,missed:0,device:target?.name,deviceMeta:target,platform:target?.platform,startedInBackground:wasOffline,idleMinutes,renewed:Date.now()};
     pages.set(p.id,p); if(device)deviceLocks.set(p.device,p);
     p.call=call;
     p.heartbeat=setInterval(()=>{if(!p.closed)void renewBrowser(p,AbortSignal.timeout(8000)).catch(()=>release(p));},120000);
@@ -343,15 +347,19 @@ export async function runArena(name,a,actor,resource,turn,signal){
     if(open){
       p.url=a.url;
       p.driver=device?emulator(p,p.call):await pageDriver(p,a,bound);
+      p.stream=device
+        ? await createEmulatorStream(p,p.deviceMeta,p.call,()=>resetPageIdle(p))
+        : await createBrowserStream(p,p.driver,()=>resetPageIdle(p));
     }
     check(p,bound);
     const data=await p.driver.operate(a,bound);
     if(!device&&data?.url)p.url=data.url;
     check(p,bound);
-    const image=decodeFrame(await p.driver.frame(bound));
+    const cachedJpeg=!device&&p.stream?.session?.latestJpegBase64;
+    const image=decodeFrame(cachedJpeg||await p.driver.frame(bound));
     p.width=image.width??data.width;p.height=image.height??data.height;
     check(p,bound);
-    if(!await display(p,{jpeg:image.data,pageUrl:data?.url,title:device?undefined:data?.title,canGoBack:data?.canGoBack,canGoForward:data?.canGoForward,
+    if(!await display(p,{jpeg:image.data,streamUrl:p.stream?.streamUrl,pageUrl:data?.url,title:device?undefined:data?.title,canGoBack:data?.canGoBack,canGoForward:data?.canGoForward,
       facts:data?.facts,indicateCaption:caption,action:device?undefined:a.action,operator:device?undefined:actor.browserOperator}))throw Error('已停止共享');
     p.uncertain=false;
     if(name==='arena_browser'){

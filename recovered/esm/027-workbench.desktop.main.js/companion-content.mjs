@@ -199,7 +199,8 @@ export function browserGroup(head,list,limit,pick) {
   return {
     update(tabs,expanded,active,turn) {
       arrow.style.transform = expanded ? 'rotate(45deg)' : 'rotate(-45deg)';
-      text.textContent = active ? '正在使用浏览器' : '使用了浏览器';
+      const onlyDevices = tabs.length > 0 && tabs.every(t => t.input?.arenaDevice);
+      text.textContent = active ? (onlyDevices ? '正在使用模拟器' : '正在使用浏览器') : (onlyDevices ? '使用了模拟器' : '使用了浏览器');
       text.style.color = active ? 'var(--vscode-foreground)' : '';
       const count = Math.min(tabs.length,limit);
       while (icons.childElementCount > count) icons.lastElementChild.remove();

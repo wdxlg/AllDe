@@ -2,6 +2,7 @@ import { getZoomFactor, onDidChangeZoomLevel } from './module-0018.mjs';
 import { registerExternalFocusChecker } from './module-0075.mjs';
 import { browserZoomFactors } from './module-1237.mjs';
 import { BrowserOverlayManager } from './module-4054.mjs';
+import { mountArenaSurface } from './arena-live-view.mjs';
 
 // Use vector paths rather than font glyphs: workbench button styles can
 // override the codicon font, leaving only a square in place of the icon.
@@ -72,7 +73,7 @@ export function createCompanionBar(root) {
   const smaller = button('smaller','缩小',tab => tab.live?.zoom(-1),'oc-zoom');
   const fit = button('fit','适应侧栏宽度',tab => tab.live?.zoom(0),'oc-optional');
   const larger = button('larger','放大',tab => tab.live?.zoom(1),'oc-zoom');
-  button('open','在编辑器中打开此网页',tab => tab.reveal());
+  const openInEditor = button('open','在编辑器中打开此网页',tab => tab.reveal());
   const close = button('close','关闭此网页',tab => tab.close());
   const track = doc.createElement('span'); track.className = 'oc-live-track'; bar.append(track);
   return {update(next) {
@@ -84,15 +85,10 @@ export function createCompanionBar(root) {
     const model = item?.kind === 'page' && item.input?.model;
     bar.hidden = !item; bar.classList.toggle('web',!!model);
     const native = typeof model?.layout === 'function';
-    const remote = !native && !!model?.interactive;
-    const device = !!item?.input?.arenaDevice;
+    const device = !!model?.isArenaDevice || !!item?.input?.arenaDevice;
     controls.forEach(b => {
       if (!model) { b.hidden = true; return; }
-      if (native) { b.hidden = false; return; }
-      if (remote) {
-        b.hidden = device ? (b !== back && b !== refresh && b !== close) : (b !== back && b !== forward && b !== refresh && b !== close);
-        return;
-      }
+      if (native) { b.hidden = device && b === forward; return; }
       b.hidden = b !== close;
     });
     const label = item?.title || '';
@@ -107,13 +103,11 @@ export function createCompanionBar(root) {
     if (!model) return;
     if (native) {
       back.disabled = !model.canGoBack; forward.disabled = !model.canGoForward;
-      refresh.describe(model.loading ? 'stop':'reload',model.loading ? '停止加载':'刷新');
+      refresh.describe(model.loading ? 'stop':'reload',model.loading ? '停止加载':(device ? '刷新画面' : '刷新'));
       smaller.disabled = !model.canZoomOut; larger.disabled = !model.canZoomIn;
-      fit.describe('fit',`适应侧栏宽度 · ${Math.round(100*model.zoomFactor)}%`);
-    } else if (remote) {
-      back.disabled = device ? false : !model.canGoBack;
-      forward.disabled = !model.canGoForward;
-      refresh.describe('reload', device ? '刷新画面' : '刷新');
+      fit.describe('fit',`${device ? '适应侧栏' : '适应侧栏宽度'} · ${Math.round(100*model.zoomFactor)}%`);
+      openInEditor.describe('open', device ? '在编辑器中打开此模拟器' : '在编辑器中打开此网页');
+      close.describe('close', device ? '关闭此模拟器' : '关闭此网页');
     }
     if (item.caption && item.order !== lastOrder) {
       clearTimeout(clearStatus); clearStatus = undefined;
@@ -135,6 +129,58 @@ export function createCompanionBar(root) {
 export function mountLivePage(parent,tab) {
   const doc = parent.ownerDocument, win = doc.defaultView;
   const model = tab.input.model, editors = tab.editors;
+  if (model?.isArenaRemote) {
+    const host = doc.createElement('div');
+    host.className = 'oc-live-viewport'; host.tabIndex = 0;
+    host.style.cssText = 'position:absolute;inset:0;overflow:hidden;display:grid;place-items:center;outline:none;color:var(--vscode-descriptionForeground);font-size:12px;';
+    parent.append(host);
+    let active = false, disposed = false, mounted = null;
+    const editing = () => editors?.visibleEditors?.includes(tab.input);
+    const reconcile = () => {
+      if (disposed || !active || tab.closed || !host.isConnected || doc.hidden || editing()) {
+        if (mounted) { mounted.dispose(); mounted = null; }
+        if (!editing()) void model.setVisible(false).catch(() => {});
+        host.textContent = editing() ? (model.isArenaDevice ? '此模拟器已在编辑器中打开' : '此网页已在编辑器中打开') : '';
+        return;
+      }
+      host.textContent = '';
+      if (!mounted) mounted = mountArenaSurface(host, model);
+      void model.setVisible(true).catch(() => {});
+    };
+    const edSub = editors?.onDidVisibleEditorsChange?.(reconcile);
+    const focusSub = registerExternalFocusChecker(() => ({ hasFocus: !!mounted && model.focused, window: mounted && model.focused ? win : undefined }));
+    const handle = {
+      resume() {
+        if (active || disposed || tab.closed) return;
+        tab.live?.suspend(); tab.live = handle; active = true;
+        doc.addEventListener('visibilitychange', reconcile);
+        reconcile();
+      },
+      zoom(step) {
+        if (!mounted) return;
+        if (step > 0) void model.zoomIn();
+        else if (step < 0) void model.zoomOut();
+        else void model.resetZoom();
+      },
+      suspend() {
+        if (!active) return;
+        active = false;
+        if (tab.live === handle) tab.live = undefined;
+        doc.removeEventListener('visibilitychange', reconcile);
+        if (mounted) { mounted.dispose(); mounted = null; }
+        if (!editing()) void model.setVisible(false).catch(() => {});
+      },
+      dispose() {
+        if (disposed) return;
+        handle.suspend();
+        disposed = true;
+        edSub?.dispose();
+        focusSub.dispose();
+        host.remove();
+      }
+    };
+    return handle;
+  }
   const host = doc.createElement('div');
   host.className = 'oc-live-viewport'; host.tabIndex = 0;
   host.style.cssText = 'position:absolute;inset:0;overflow:hidden;display:grid;place-items:center;outline:none;color:var(--vscode-descriptionForeground);font-size:12px;';

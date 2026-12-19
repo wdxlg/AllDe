@@ -12,6 +12,7 @@ import { StandardKeyboardEvent } from "./module-0022.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { ILogService } from "./module-0095.mjs";
 import { IKeybindingService } from "./module-0352.mjs";
+import { mountArenaSurface } from "./arena-live-view.mjs";
 
 
 // src/vs/workbench/contrib/browserView/electron-browser/features/webContentsViewRendererFeature.ts
@@ -95,6 +96,10 @@ var WebContentsViewRendererFeature = class extends BrowserEditorContribution {
     if (!this.editor.input?.url) {
       return false;
     }
+    if (this._arenaSurface) {
+      this._arenaSurface.focus();
+      return true;
+    }
     this._container?.focus();
     if (this._focusTimeout || !this._model) {
       return true;
@@ -125,6 +130,10 @@ var WebContentsViewRendererFeature = class extends BrowserEditorContribution {
     void this._doScreenshot();
   }
   onModelDetached() {
+    if (this._arenaSurface) {
+      this._arenaSurface.dispose();
+      this._arenaSurface = void 0;
+    }
     if (this._model) {
       void this._model.setVisible(false);
     }
@@ -135,11 +144,18 @@ var WebContentsViewRendererFeature = class extends BrowserEditorContribution {
     this._refresh();
   }
   dispose() {
+    if (this._arenaSurface) {
+      this._arenaSurface.dispose();
+      this._arenaSurface = void 0;
+    }
     this._cancelFocusTimeout();
     super.dispose();
   }
   // -- Internals ----------------------------------------------------------
   _shouldShowPage() {
+    if (this._model?.isArenaRemote) {
+      return this._editorVisible && !!this._model?.url && !this._model?.error;
+    }
     return this._editorVisible && !this._overlayObscured && !!this._model?.url && !this._model?.error;
   }
   /**
@@ -147,6 +163,32 @@ var WebContentsViewRendererFeature = class extends BrowserEditorContribution {
    * on the latest editor/overlay/model state.
    */
   _refresh() {
+    if (this._model?.isArenaRemote) {
+      this._placeholderScreenshot.style.display = "none";
+      this._overlayPauseEl.classList.remove("visible");
+      const showArena = this._shouldShowPage() && !!this._container;
+      if (showArena) {
+        if (!this._arenaSurface) {
+          this._arenaSurface = mountArenaSurface(this._container, this._model);
+        }
+        if (!this._model.visible) {
+          void this._model.setVisible(true);
+        }
+      } else {
+        if (this._arenaSurface) {
+          this._arenaSurface.dispose();
+          this._arenaSurface = void 0;
+        }
+        if (this._model.visible) {
+          void this._model.setVisible(false);
+        }
+      }
+      return;
+    }
+    if (this._arenaSurface) {
+      this._arenaSurface.dispose();
+      this._arenaSurface = void 0;
+    }
     const placeholderActive = !!this._model?.url && !this._model?.error;
     this._placeholderScreenshot.style.display = placeholderActive ? "" : "none";
     const pauseActive = !!this._model?.url && this._editorVisible && this._overlayObscured;
