@@ -3,9 +3,12 @@
 // 当无界面或命令不可用时，在 Windows 上自动退回 PowerShell WinRT Toast / 托盘气泡提示，最后退回窗口内提示。
 import { spawn } from "node:child_process";
 import crypto from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 
 export const SEND_NOTIFICATION_TOOL_NAME = "send_notification";
+export const ALLDE_WINDOWS_APP_ID = "AllDe.AllDe";
+export const ALLDE_WINDOWS_DISPLAY_NAME = "AllDe";
 
 const MAX_TITLE_CHARS = 120;
 const MAX_MESSAGE_CHARS = 500;
@@ -35,7 +38,8 @@ const KIND_ALIASES = new Map([
   ["critical", "error"]
 ]);
 
-// PowerShell WinRT Toast + NotifyIcon fallback. User text travels strictly over UTF-8 stdin JSON, never interpolated.
+// PowerShell WinRT Toast + NotifyIcon fallback, strictly branded as AllDe (AUMID AllDe.AllDe + AllDe icons).
+// User text travels strictly over UTF-8 stdin JSON, never interpolated into PowerShell source.
 const WINDOWS_TOAST_PS_SCRIPT = [
   "$ErrorActionPreference = 'Stop'",
   "[Console]::InputEncoding = [System.Text.Encoding]::UTF8",
@@ -47,13 +51,39 @@ const WINDOWS_TOAST_PS_SCRIPT = [
   "$msg = [string]$payload.message",
   "$kind = [string]$payload.kind",
   "$silent = [bool]$payload.silent",
-  "$appId = if ($payload.appId) { [string]$payload.appId } else { '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe' }",
+  "$appId = if ($payload.appId) { [string]$payload.appId } else { 'AllDe.AllDe' }",
+  "$displayName = if ($payload.displayName) { [string]$payload.displayName } else { 'AllDe' }",
+  "$iconPath = if ($payload.iconPath) { [string]$payload.iconPath } else { '' }",
+  "$icoPath = if ($payload.icoPath) { [string]$payload.icoPath } else { '' }",
+  "$regPath = 'HKCU:\\Software\\Classes\\AppUserModelId\\' + $appId",
+  "try {",
+  "  if (-not (Test-Path -LiteralPath $regPath)) { New-Item -Path $regPath -Force | Out-Null }",
+  "  $props = Get-ItemProperty -LiteralPath $regPath -ErrorAction SilentlyContinue",
+  "  if (-not $props -or [string]$props.DisplayName -ne $displayName) {",
+  "    New-ItemProperty -LiteralPath $regPath -Name 'DisplayName' -Value $displayName -PropertyType String -Force | Out-Null",
+  "  }",
+  "  if (-not $props -or $props.ShowInSettings -ne 1) {",
+  "    New-ItemProperty -LiteralPath $regPath -Name 'ShowInSettings' -Value 1 -PropertyType DWord -Force | Out-Null",
+  "  }",
+  "  $existingUri = if ($props -and $props.IconUri) { [string]$props.IconUri } else { '' }",
+  "  if ((-not $iconPath -or -not (Test-Path -LiteralPath $iconPath)) -and $existingUri -and (Test-Path -LiteralPath $existingUri)) {",
+  "    $iconPath = $existingUri",
+  "  }",
+  "  if ($iconPath -and (Test-Path -LiteralPath $iconPath) -and (-not $existingUri -or -not (Test-Path -LiteralPath $existingUri))) {",
+  "    New-ItemProperty -LiteralPath $regPath -Name 'IconUri' -Value $iconPath -PropertyType String -Force | Out-Null",
+  "  }",
+  "} catch {}",
   "$esc = { param([string]$s) [System.Security.SecurityElement]::Escape($s) }",
   "try {",
   "  [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]",
   "  [void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]",
+  "  $logoXml = ''",
+  "  if ($iconPath -and (Test-Path -LiteralPath $iconPath)) {",
+  "    $iconUri = ([System.Uri]::new((Resolve-Path -LiteralPath $iconPath).Path)).AbsoluteUri",
+  "    $logoXml = \"<image placement='appLogoOverride' src='$(& $esc $iconUri)'/>\"",
+  "  }",
   "  $audio = if ($silent) { '<audio silent=\"true\"/>' } else { '' }",
-  "  $xmlStr = \"<toast><visual><binding template='ToastText02'><text id='1'>$(& $esc $title)</text><text id='2'>$(& $esc $msg)</text></binding></visual>$audio</toast>\"",
+  "  $xmlStr = \"<toast><visual><binding template='ToastGeneric'>$logoXml<text>$(& $esc $title)</text><text>$(& $esc $msg)</text></binding></visual>$audio</toast>\"",
   "  $xml = New-Object Windows.Data.Xml.Dom.XmlDocument",
   "  $xml.LoadXml($xmlStr)",
   "  $toast = [Windows.UI.Notifications.ToastNotification]::new($xml)",
@@ -66,9 +96,22 @@ const WINDOWS_TOAST_PS_SCRIPT = [
   "    Add-Type -AssemblyName System.Windows.Forms",
   "    Add-Type -AssemblyName System.Drawing",
   "    $ni = New-Object System.Windows.Forms.NotifyIcon",
-  "    $ni.Icon = [System.Drawing.SystemIcons]::Information",
-  "    if ($kind -eq 'warning') { $ni.Icon = [System.Drawing.SystemIcons]::Warning }",
+  "    $ni.Text = $displayName",
+  "    $customIcon = $null",
+  "    if ($icoPath -and (Test-Path -LiteralPath $icoPath)) {",
+  "      try { $customIcon = New-Object System.Drawing.Icon($icoPath) } catch {}",
+  "    }",
+  "    if (-not $customIcon -and $iconPath -and (Test-Path -LiteralPath $iconPath)) {",
+  "      try {",
+  "        $bmp = New-Object System.Drawing.Bitmap($iconPath)",
+  "        $customIcon = [System.Drawing.Icon]::FromHandle($bmp.GetHicon())",
+  "        $bmp.Dispose()",
+  "      } catch {}",
+  "    }",
+  "    if ($customIcon) { $ni.Icon = $customIcon }",
+  "    elseif ($kind -eq 'warning') { $ni.Icon = [System.Drawing.SystemIcons]::Warning }",
   "    elseif ($kind -eq 'error') { $ni.Icon = [System.Drawing.SystemIcons]::Error }",
+  "    else { $ni.Icon = [System.Drawing.SystemIcons]::Information }",
   "    $ni.BalloonTipIcon = if ($kind -eq 'error') { [System.Windows.Forms.ToolTipIcon]::Error } elseif ($kind -eq 'warning') { [System.Windows.Forms.ToolTipIcon]::Warning } else { [System.Windows.Forms.ToolTipIcon]::Info }",
   "    $ni.BalloonTipTitle = $title",
   "    $ni.BalloonTipText = $msg",
@@ -76,6 +119,7 @@ const WINDOWS_TOAST_PS_SCRIPT = [
   "    $ni.ShowBalloonTip(5000)",
   "    Start-Sleep -Milliseconds 300",
   "    $ni.Dispose()",
+  "    if ($customIcon) { try { $customIcon.Dispose() } catch {} }",
   "    Write-Output 'CHANNEL:windows_balloon'",
   "    exit 0",
   "  } catch {",
@@ -275,11 +319,79 @@ function resolveVscode(injected) {
   }
 }
 
+function existingFile(candidate) {
+  if (typeof candidate !== "string" || !candidate.trim()) return "";
+  try {
+    return fs.existsSync(candidate) && fs.statSync(candidate).isFile() ? path.resolve(candidate) : "";
+  } catch {
+    return "";
+  }
+}
+
 /**
- * Tier-2 Windows native fallback via powershell.exe (WinRT ToastNotification -> WinForms NotifyIcon balloon).
+ * Resolves AllDe's Windows brand icon paths (PNG for Toast appLogoOverride/IconUri, ICO for tray balloon).
+ */
+export function resolveAllDeIconPaths({ vscodeApi, appRoot, iconPath, icoPath } = {}) {
+  const roots = [];
+  const pushRoot = (dir) => {
+    if (typeof dir === "string" && dir.trim()) roots.push(path.resolve(dir));
+  };
+  pushRoot(appRoot);
+  pushRoot(vscodeApi?.env?.appRoot);
+  try {
+    const baseDir = typeof __dirname === "string" && __dirname
+      ? __dirname
+      : path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
+    // Packaged extension (resources/app/extensions/allde/dist) -> resources/app
+    pushRoot(path.resolve(baseDir, "..", "..", ".."));
+    // Source repo (recovered/shared or recovered/esm/000-extension.js) -> allde/resources/app & assets/resources/app
+    for (const up of [".", "..", "../..", "../../.."]) {
+      const top = path.resolve(baseDir, up);
+      pushRoot(path.join(top, "allde", "resources", "app"));
+      pushRoot(path.join(top, "assets", "resources", "app"));
+    }
+  } catch {}
+  try {
+    pushRoot(path.join(path.dirname(process.execPath), "resources", "app"));
+  } catch {}
+
+  const pngCandidates = [
+    iconPath,
+    ...roots.flatMap((r) => [
+      path.join(r, "resources", "win32", "code_150x150.png"),
+      path.join(r, "resources", "win32", "code_70x70.png")
+    ])
+  ];
+  const icoCandidates = [
+    icoPath,
+    ...roots.map((r) => path.join(r, "resources", "win32", "code.ico"))
+  ];
+  return {
+    iconPath: pngCandidates.map(existingFile).find(Boolean) || "",
+    icoPath: icoCandidates.map(existingFile).find(Boolean) || ""
+  };
+}
+
+/**
+ * Tier-2 Windows native fallback via powershell.exe (WinRT ToastNotification -> WinForms NotifyIcon balloon),
+ * always branded with AllDe's AUMID (AllDe.AllDe), display name ("AllDe"), and AllDe's brand icons.
  * Payload is transmitted exclusively on UTF-8 stdin to avoid shell quoting/injection hazards.
  */
-export function sendWindowsPowerShellToast({ title, message, kind = "info", silent = false, appId = "", timeoutMs = FALLBACK_TIMEOUT_MS, signal } = {}) {
+export function sendWindowsPowerShellToast({
+  title,
+  message,
+  kind = "info",
+  silent = false,
+  appId = ALLDE_WINDOWS_APP_ID,
+  displayName = ALLDE_WINDOWS_DISPLAY_NAME,
+  iconPath,
+  icoPath,
+  appRoot,
+  vscodeApi,
+  timeoutMs = FALLBACK_TIMEOUT_MS,
+  signal
+} = {}) {
+  const icons = resolveAllDeIconPaths({ vscodeApi, appRoot, iconPath, icoPath });
   return new Promise((resolve) => {
     if (signal?.aborted) {
       resolve({ ok: false, error: "ABORTED" });
@@ -352,7 +464,16 @@ export function sendWindowsPowerShellToast({ title, message, kind = "info", sile
       }
     });
 
-    const payload = JSON.stringify({ title, message, kind, silent: Boolean(silent), appId: appId || "" });
+    const payload = JSON.stringify({
+      title,
+      message,
+      kind,
+      silent: Boolean(silent),
+      appId: appId || ALLDE_WINDOWS_APP_ID,
+      displayName: displayName || ALLDE_WINDOWS_DISPLAY_NAME,
+      iconPath: icons.iconPath,
+      icoPath: icons.icoPath
+    });
     try {
       child.stdin.end(payload, "utf8");
     } catch (error) {
@@ -474,10 +595,22 @@ export async function sendWindowsNotification(rawArgs, deps = {}) {
     }
   }
 
-  // Tier 2: Windows native PowerShell WinRT Toast / NotifyIcon fallback
+  // Tier 2: Windows native PowerShell WinRT Toast / NotifyIcon fallback (always branded as AllDe)
   if (platform === "win32") {
     const fallbackRunner = typeof deps.windowsFallback === "function" ? deps.windowsFallback : sendWindowsPowerShellToast;
-    const fallbackRes = await fallbackRunner({ title, message, kind, silent, signal: deps.signal });
+    const icons = resolveAllDeIconPaths({ vscodeApi, appRoot: deps.appRoot });
+    const fallbackRes = await fallbackRunner({
+      title,
+      message,
+      kind,
+      silent,
+      appId: ALLDE_WINDOWS_APP_ID,
+      displayName: ALLDE_WINDOWS_DISPLAY_NAME,
+      iconPath: icons.iconPath,
+      icoPath: icons.icoPath,
+      vscodeApi,
+      signal: deps.signal
+    });
     if (fallbackRes?.ok) {
       return {
         status: "sent",

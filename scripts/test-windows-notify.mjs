@@ -9,10 +9,13 @@ const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace
 globalThis.__dirname ??= path.join(root, "recovered", "esm", "000-extension.js");
 
 const {
+  ALLDE_WINDOWS_APP_ID,
+  ALLDE_WINDOWS_DISPLAY_NAME,
   SEND_NOTIFICATION_TOOL,
   SEND_NOTIFICATION_TOOL_NAME,
   NotificationRateLimiter,
   normalizeSendNotificationInput,
+  resolveAllDeIconPaths,
   sendWindowsNotification,
   formatSendNotificationForModel
 } = await import("../recovered/shared/windows-notify.mjs");
@@ -132,6 +135,18 @@ test("sendWindowsNotification falls back to Windows PowerShell toast and then VS
   assert.equal(fallbackRes.channel, "windows_toast");
   assert.equal(psPayload.title, "离线任务完成");
   assert.equal(psPayload.kind, "warning");
+  assert.equal(psPayload.appId, "AllDe.AllDe");
+  assert.equal(psPayload.displayName, "AllDe");
+  assert.ok(psPayload.iconPath && psPayload.iconPath.endsWith("code_150x150.png"));
+  assert.ok(psPayload.icoPath && psPayload.icoPath.endsWith("code.ico"));
+
+  const icons = resolveAllDeIconPaths();
+  assert.equal(ALLDE_WINDOWS_APP_ID, "AllDe.AllDe");
+  assert.equal(ALLDE_WINDOWS_DISPLAY_NAME, "AllDe");
+  assert.equal(fs.existsSync(icons.iconPath), true);
+  assert.equal(fs.existsSync(icons.icoPath), true);
+  const notifySrc = fs.readFileSync(path.join(root, "recovered/shared/windows-notify.mjs"), "utf8");
+  assert.doesNotMatch(notifySrc, /1AC14E77-02E7-4E5D-B744-2EB1AE5198B7/i);
 
   let shown = null;
   const windowRes = await sendWindowsNotification(
