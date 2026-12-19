@@ -1,6 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/input/chatInputPart.ts
+import { createGoalChip } from './chat-goal-chip.mjs';
 import { $, AnimationFrameScheduler, DisposableResizeObserver, EventType, addDisposableListener, addStandardDisposableListener, append, clearNode, getTotalWidth, getWindow, h, hide, isHTMLElement, isKeyboardEvent, scheduleAtNextAnimationFrame, setVisibility, show } from "./module-0075.mjs";
 import { ChatInputPickerResponsiveLayout, isChatInputPickerResponsiveState } from "./module-2177.mjs";
 import { ocInkDraft } from "./allde-file-preview.mjs";
@@ -2494,11 +2495,14 @@ var ChatInputPart = class extends Disposable {
       this.alldeQuotaChip = this._register(new AllDeQuotaChip(ocQuotaServices));
       // hark-quota-ui-20261214: 额度在左、上下文在右
       this.contextUsageWidgetContainer.insertBefore(this.alldeQuotaChip.domNode, this.contextUsageWidget.domNode);
+      const goalChip = createGoalChip(this.contextUsageWidgetContainer, ocQuotaServices.commandService, OcQuotaCommandsRegistry);
+      this._register(goalChip);
       // 跟随输入框会话；新建、切换历史、删除最后一轮均会重新计算。
       this._register(autorun((reader) => {
         const model = this._currentSessionModelObservable.read(reader);
         const request = model?.lastRequestObs.read(reader);
         const resource = model?.sessionResource || this._currentSessionResourceObservable.read(reader);
+        goalChip.bind(resource?.toString());
         this.alldeQuotaChip.setModel(this._currentLanguageModel.read(reader), request?.id || "", request ? resource?.toString() || "" : "");
       }));
     } catch (error) {

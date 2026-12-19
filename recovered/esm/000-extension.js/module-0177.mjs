@@ -23,6 +23,7 @@ import { enabledAiPluginDirs, prepareSkillTool } from "./ai-plugins.mjs";
 import { createCollabAgentEngine } from "./collab-agent-engine.mjs";
 import { expandChatMentions } from "./chat-mentions.mjs";
 import { GOAL_USAGE, goalMaxRounds, goalRoundPrompt, goalSelfVerdict, parseGoalRequest, runGoalCheck } from "./goal-loop.mjs";
+import { installChatGoals } from './chat-goal-mode.mjs';
 import { recordUsage } from "./usage-ledger.mjs";
 import { diffCostMetrics, reportedCostView, costAwaitsQuotaRefresh, quotaTurnKey, arenaSessionRoute } from "./provider-insights.mjs";
 var ocAgentsView;
@@ -3557,6 +3558,7 @@ function usageProviderLabel(runtimeModel, vendor) {
 }
 
 function registerAllDeNativeChat(context, runtime, output2, modelProviders, branchStore, chatTaskBridge) {
+  const chatGoals = installChatGoals(context, vscode19);
   ocCostEnsureCommand(context); // 恢复历史对话时无需先发出新请求才能读取已保存的单轮消耗
   const checkpointStore = new AgentCheckpointStore(context, output2);
   const ocActiveTurns = /* @__PURE__ */ new Map();
@@ -3666,7 +3668,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     if (!parallelJob && branchPlan?.kind === "branch" && branchIntent?.parallel && branchIntent.parallel.models[0]?.identifier === branchIntent.parallel.modelIdentifier && parallelBranchLimit() >= 2 && branchPlan.base && !token.isCancellationRequested) {
       parallelScope.release = startParallelBranchJobs({ runRequest, request, chatContext, branchPlan, parallel: branchIntent.parallel, ownerId: chatTaskOwnerId, output2 });
     }
-    let autoBranchGroupId = !parallelScope?.updateTicket && !branchIntent && codeBranchesEnabled() && Boolean(folder) && multiModelEnabled() && !isCheckpointResumePrompt(prompt) && prompt.trim().length > 0 ? (0, import_node_crypto25.randomUUID)() : void 0;
+    let autoBranchGroupId = !parallelScope?.updateTicket && !branchIntent && !chatGoals.enabled(ocSessionResourceString(request?.sessionResource)) && codeBranchesEnabled() && Boolean(folder) && multiModelEnabled() && !isCheckpointResumePrompt(prompt) && prompt.trim().length > 0 ? (0, import_node_crypto25.randomUUID)() : void 0;
     if (branchPlan) {
       output2.appendLine(`[native-chat] ${branchPlan.kind} round group=${branchPlan.groupId}`);
     } else if (branchIntent) {
@@ -4077,6 +4079,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       });
     };
     const ocActiveTurnKey = !backgroundRun && !branchPlan && ocThisSessionRes ? `${ocThisSessionRes}::${checkpointId}` : "";
+    let goalRun;
     let manualEligible = false;
     const bindInterruption = async () => {
       if (!manualEligible || !ocActiveTurnKey || !request.id || request.command || /^\s*\//.test(prompt) ||
@@ -4656,7 +4659,11 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       if (ocDutyLiveEntry && chatTask?.id) {
         try { chatTaskBridge.dispatcher?.taskStore?.bindDutyChat?.(chatTask.id, ocDutyLiveEntry); } catch {}
       }
+      if (!ocGoal && !textMerge && !ocCompactOnly && !codeWorktree && !branchPlan && !backgroundRun && !ocDutyModelTurn && !request.command && !/^\s*\//.test(prompt)) {
+        goalRun = chatGoals.begin(ocThisSessionRes, request.prompt ?? prompt, token, stream);
+      }
       const ocRunAgentOnce = () => runtime.runAgent({
+        ...goalRun ? { chatGoal: goalRun.input } : {},
         protocol: effectiveRuntimeModel.codex ? "codex-responses" : effectiveRuntimeModel.protocol === "anthropic-messages" ? "anthropic-messages" : effectiveRuntimeModel.protocol === "openai-responses" ? "openai-responses" : effectiveRuntimeModel.protocol === "auto" ? "auto" : "chat-completions",
         baseUrl: effectiveRuntimeModel.baseUrl,
         apiKey: effectiveRuntimeModel.apiKey,
@@ -4825,6 +4832,13 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
           return;
         }
         // hark-auto-retry-20261206: 对话出错后自动重试，和其它步骤一样显示一行进度「自动重试 x/n：原因」
+        if (item.type === 'chat_goal') {
+          if (goalRun && !token.isCancellationRequested) {
+            closeOpenThinking();
+            goalRun.trace(item.data);
+          }
+          return;
+        }
         if (item.type === 'dependency_wait') {
           if (token.isCancellationRequested) return;
           closeOpenThinking();
@@ -4900,7 +4914,7 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
           fixed:ocSubagentModel ? ocSubagentOpts.model : void 0
         },
         toolInvocationToken: request.toolInvocationToken,
-        cancellationToken: token,
+        cancellationToken: goalRun?.token ?? token,
         // steer-step01: 运行中收到「插话」时，工作台把 yieldRequested 置为 true
         restoringQuestions: new Set(resumedCheckpoint?.checkpoint.pendingQuestions?.map(q => q.callId)),
         shouldParkUpdateQuestions: () => draining && updateYield && !token.isCancellationRequested,
@@ -4945,7 +4959,7 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
           break;
         } catch (error2) {
           const ocKey = effectiveRuntimeModel.groupMemberKey;
-          if (!ocKey || token.isCancellationRequested || resumedCheckpoint) throw error2;
+          if (!ocKey || token.isCancellationRequested || goalRun?.token.isCancellationRequested || resumedCheckpoint) throw error2;
           const ocReason = error2 instanceof Error ? error2.message : String(error2);
           // 只有额度 / 限流 / 余额 / 鉴权额度类错误才冷却并换下一个候选；普通请求错误直接报出
           const ocMarked = globalThis.__alldeModelGroupMark?.failed(ocKey, ocReason, error2);
@@ -5246,6 +5260,7 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
       };
     } finally {
       if (recovery) recovery.close();
+      await goalRun?.release();
       if (ocActiveTurnKey) ocActiveTurns.delete(ocActiveTurnKey);
       try { ocCostFinish(ocLive.key); } catch {} // hark-turn-cost-20261214
       try { ocDutyCancelSub?.dispose?.(); } catch {}

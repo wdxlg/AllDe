@@ -703,6 +703,14 @@ function ocCtxBuildDropdown(svc, widget, anchor) {
     list.textContent = "";
     rows = [];
     // 文件
+    if (match(q, '目标模式', 'goal')) {
+      addRow({ key: 'act:goal', iconEl: icon('target', 'edit'), name: '目标模式', path: '本对话 · 设置和管理', action: () => {
+        const sessionResource = widget.viewModel?.sessionResource?.toString();
+        close();
+        void svc.instaService.invokeFunction(a => a.get(ICommandService).executeCommand('allde.chat.manageGoal', { sessionResource }))
+          .then(() => { if (widget.viewModel?.sessionResource?.toString() === sessionResource) widget.focusInput?.(); }, e => svc.logService.error(e));
+      } });
+    }
     const fileRows = [];
     const shown = /* @__PURE__ */ new Set();
     if (current && match(q, base(current), rel(current), "\u5F53\u524D\u6587\u4EF6")) { fileRows.push(fileItem(current, "\u5F53\u524D\u6587\u4EF6")); shown.add(current.toString()); }

@@ -361,6 +361,7 @@ function modelRetryDelayMs(attempt, error2) {
 // 现有的请求重试（input2.retries）只覆盖收到第一个片段之前；回复已经开始输出后连接断开（例如代理报「流式传输完成前被中断」）、
 // 等待超时、5xx/限流在请求重试用完后都会直接结束整轮。这里在 agent 循环里重新请求同一步：消息历史不变，已执行的工具不会重复执行。
 // 鉴权、额度用完、请求格式/地址配置错误等重试也不会成功的错误不重试。
+import { createChatGoal, GOAL_TOOL } from './agent-chat-goal.mjs';
 var OC_AUTO_RETRY_LIMIT = 10;
 // 兼容层一次调用内的补发保护，不占用整步网络重试或工具纠错次数。
 var OC_TRANSPORT_RESEND_MAX = 10;
@@ -1961,6 +1962,9 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     }) : void 0;
     const ocTokenSettings = ocTokenOptSettings(input2); /*meow:toksettings*/
     const toolNames = availableTools.map((tool) => tool.name);
+    const sessionGoal = createChatGoal(input2, emitTrace);
+    // The optional control is not a workspace tool required to replay an earlier checkpoint.
+    const checkpointTools = sessionGoal ? toolNames.filter(name => name !== GOAL_TOOL) : toolNames;
     // dsh-subagents: 有子代理工具时挂上子代理树（顶层 = lead；子运行 = 它自己的节点）
     const ocSubNode = [...SUBAGENT_TOOL_NAMES].some((name) => availableToolNames.has(name)) || input2.subagentNode ? ocSubagentAttach(input2, emitTrace) : void 0;
     if (ocSubNode) Object.defineProperty(input2, "__ocSubagentNode", { value: ocSubNode, configurable: true, enumerable: false, writable: true });
@@ -2146,7 +2150,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       return true;
     };
     // Keep the exported checkpoint builder independent of this run's counters.
-    const ocCheckpoint = (step) => createAgentCheckpoint(input2, messages, step, toolNames, {
+    const ocCheckpoint = (step) => createAgentCheckpoint(input2, messages, step, checkpointTools, {
       retryTotal: ocRetryStats.total, cardNudges: ocProgressNudges, lastPromptCompleted: ocLastPromptCompleted,
       ...ocCardStopped() ? { cardStop: ocTurnCard.lifecycle } : {}
     });
@@ -2324,6 +2328,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       };
       const headers = buildAgentRequestHeaders({ input2, codex, anthropic, promptCacheKey });
       const promptMessages = messages.map(toolPrompt.project);
+      sessionGoal?.project(promptMessages);
       const availableOutputTokens = deepSeek ? contextWindow - estimatedTokens({ messages: promptMessages, tools }) - 1024 : 0;
       if (deepSeek && availableOutputTokens < 1) {
         throw new Error("The DeepSeek request exceeds the configured context window after reserving response space.");
@@ -2331,9 +2336,9 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       // After an explicit stop, allow a final explanation but no more tool work.
       const requestParams = () => ({ input2, messages: promptMessages, promptToolMode, availableTools: advertisedTools, deepSeek, thinking, maxOutputTokens, availableOutputTokens, deepSeekReasoningEffort, genericReasoningEffort, tools, deepSeekThinking, anthropicMaxOutputTokens, anthropicThinkingEnabled, anthropicThinkingBudget, anthropicTools, responsesReasoningEffort, codexServiceTier, codexTools, codex, promptCacheKey,
         firstRequest: step === 1 && !restoredCheckpoint,
-        toolsStopped: ocCardStopped(),
-        routeTool: step === 1 && !promptToolMode && !ocCardStopped() ? routeTool : void 0,
-        ...ocCardStopped() ? { tools: [], anthropicTools: [], codexTools: [], availableTools: [], promptToolMode: false } : {} });
+        toolsStopped: ocCardStopped() || !!sessionGoal?.terminal,
+        routeTool: step === 1 && !promptToolMode && !ocCardStopped() && !sessionGoal?.terminal ? routeTool : void 0,
+        ...ocCardStopped() || sessionGoal?.terminal ? { tools: [], anthropicTools: [], codexTools: [], availableTools: [], promptToolMode: false } : {} });
       const chatBody = (includeUsage = false, includeCacheKey = false) => ocWithModelExtras(input2, codex, buildChatRequestBody(requestParams(), includeUsage, includeCacheKey));
       const responsesBody = (includeCacheKey = true) => ocWithModelExtras(input2, codex, buildResponsesRequestBody(requestParams(), includeCacheKey));
       const requestBody = anthropic ? ocWithModelExtras(input2, codex, buildAnthropicRequestBody(requestParams())) : responses ? responsesBody(true) : chatBody();
@@ -2733,6 +2738,10 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           message.content = parsed.text;
         }
       }
+      if (sessionGoal?.terminal) {
+        delete message.tool_calls;
+        if (!String(message.content ?? '').trim()) message.content = sessionGoal.summary;
+      }
       if (ocCardStopped()) {
         delete message.tool_calls;
         if (!String(message.content ?? "").trim()) message.content = "已按任务卡状态停止执行，未完成的步骤没有标为完成。";
@@ -2750,7 +2759,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       if (toolCalls.length === 0) {
         // text-toolcall-guard + hark-texttool-retry-20261206: 本轮没有真正的工具调用，但正文里写了文本形式的工具调用或伪造结果（都没有执行）。
         // 工具格式独立纠错；只有真正的工具调用才清除连续格式错误。
-        if (!ocCardStopped() && ocTextToolCallResidue(message.content)) {
+        if (!ocCardStopped() && !sessionGoal?.terminal && ocTextToolCallResidue(message.content)) {
           const ocStripped = ocStripTextToolCalls(String(message.content ?? ""));
           if (ocTextToolRetryUsed < ocTextToolRetryMax && ocTakeRetry(step, { attempt: ocTextToolRetryUsed + 1, max: ocTextToolRetryMax, kind: "text_tool", reason: "工具调用写成了普通文本，已要求改用正确格式" })) {
             ocTextToolRetryUsed += 1;
@@ -2784,8 +2793,16 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
             continue;
           }
         }
+        // Stay in this run: keep the original request, live tools, permissions and checkpoint chain.
+        if (!ocCardStopped() && sessionGoal?.continueAfterText(step)) {
+          messages.push({ role: 'assistant', content: message.content ?? '',
+            ...deepSeekThinking ? { reasoning_content: message.reasoning_content ?? '' } : {},
+            ...Array.isArray(message.anthropic_thinking) ? { anthropic_thinking: message.anthropic_thinking } : {} });
+          messages.push({ role: 'user', content: '<system-reminder>Goal mode: an interim answer did not end the task. Proceed with the next authorized action now, or use allde_update_goal with acceptance evidence or a concrete blocker. Do not merely restate progress.</system-reminder>' });
+          continue;
+        }
         // A second nudge needs actual progress, not another promise or a new card revision.
-        if (!isDutyModel && !input2.subagentNode && !input2.subagentToolPolicy && !input2.subagentProfileToolRun &&
+        if (!sessionGoal && !isDutyModel && !input2.subagentNode && !input2.subagentToolPolicy && !input2.subagentProfileToolRun &&
             ocTurnCard?.lifecycle === "running" && ocTurnCard.total > ocTurnCard.completed && ocProgressOnlyReply(message.content)) {
           if (ocTurnCard.completed > ocLastPromptCompleted &&
               ocTakeRetry(step, { kind: "incomplete_turn", completed: ocTurnCard.completed, steps: ocTurnCard.total, reason: "回复停在进度说明，请 AI 判断是否继续或结束" })) {
@@ -2812,6 +2829,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           } catch {
           }
           ocStopRan = true;
+          if (ocStopVerdict?.decision === 'deny') sessionGoal?.reviewDenied();
           if (ocStopVerdict?.decision === "deny" && ocTakeRetry(step, { attempt: ocStopHookBlocks + 1, max: 3, kind: "stop_hook", reason: "项目收尾检查要求补充处理" })) {
             ocStopHookBlocks += 1;
             messages.push({
@@ -2838,6 +2856,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           messages.push({ role: "user", content: `<system-reminder>\nThis turn created files that look like deliverables but present_files was not called:\n${ocList}\nIf any of them are results the user will open, call present_files now with only those final files; they appear as artifact cards under your reply. Then end with at most one short sentence and do not repeat your previous answer or the paths. If none are deliverables, reply with nothing more.\n</system-reminder>` });
           continue;
         }
+        sessionGoal?.acceptFinal(step);
         return {
           status: "completed",
           answer: typeof message.content === "string" ? message.content : JSON.stringify(message.content ?? ""),
@@ -2943,6 +2962,10 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         const { call, toolName, args, unavailableReason, ocShortCircuit } = prepared;
         const immediate = (toolText, isError = false) => ({ call, toolName, toolResult: { isError }, toolText, toolImages: [], durationMs: 0 });
         if (ocShortCircuit !== void 0) return immediate(ocShortCircuit, prepared.ocShortCircuitIsError === true);
+        if (!unavailableReason && sessionGoal && toolName === GOAL_TOOL) {
+          const reply = sessionGoal.update(args, step, ocTurnCard, toolCalls.length === 1, ocSubNode && ocSubagentRunningDescendants(ocSubNode));
+          return immediate(JSON.stringify(reply), !!reply.error);
+        }
         if (!unavailableReason && toolName === CONTEXT_EDIT_TOOL_NAME && ocContextEditor) {
           const edit = ocContextEditor.run(args);
           return immediate(edit.text, edit.isError);
@@ -3150,7 +3173,10 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       }
       // Stop receipts are authoritative even with pending steps. If there is no text yet,
       // request just one final explanation, never another round of work.
-      if (ocCardStopped()) ocSubagentDetachRoot(ocSubNode);
+      if (ocCardStopped()) {
+        sessionGoal?.halt(step, ocTurnCard.lifecycle === 'blocked' ? 'blocked' : 'paused', '任务卡已停止，已保留未完成的目标。');
+        ocSubagentDetachRoot(ocSubNode);
+      }
       if (ocCardStopped() && !String(message.content ?? "").trim()) {
         messages.push({ role: "user", content: `<system-reminder>Task card: ${ocTurnCard.lifecycle}. Execution stopped. Give a final, honest summary of what was done, what remains and why you stopped. No more tools or retries.</system-reminder>` });
         continue;
@@ -3223,6 +3249,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
             ocSig += "\u0000" + ocNormalizeRepeatArgs(ocName, ocDone.call?.function?.arguments);
           } catch {
           }
+          sessionGoal?.observe(ocDone, ocTurnCard, ocRepeatHash);
           const rec = ocRepeatFail.get(ocSig) ?? { fail: 0, same: 0, last: "" };
           const ocKey = (ocFailed ? "E" : "O") + ocRepeatHash(ocDone.toolText);
           // Only a successful, changed result re-arms this tool's full-auto redirects.
@@ -3298,6 +3325,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           }
         }
         if (ocStopText) {
+          sessionGoal?.halt(step, 'paused', '工具反复失败或返回相同结果，已暂停并保留目标。');
           emitTrace({ type: "model", step, data: { content: ocStopText, tool_calls: [], finish_reason: "repeat_failure_guard" } });
           return { status: "completed", answer: ocStopText, trace, toolNames, ...contextCheckpointResult() };
         }

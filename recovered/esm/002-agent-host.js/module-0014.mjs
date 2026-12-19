@@ -357,6 +357,11 @@ function parseAgentRunInput(params) {
     retries: Number.isInteger(row.retries) ? Number(row.retries) : void 0,
     // hark-auto-retry-20261206: 对话出错时整步自动重试的最多次数（0 关闭）
     autoRetry: Number.isInteger(row.autoRetry) ? Math.max(0, Math.min(10, Number(row.autoRetry))) : void 0,
+    ...row.chatGoal?.enabled === true ? { chatGoal: {
+      origin: typeof row.chatGoal.origin === 'string' ? row.chatGoal.origin.slice(0, 8000) : '',
+      objective: typeof row.chatGoal.objective === 'string' ? row.chatGoal.objective.slice(0, 4000) : '',
+      reason: typeof row.chatGoal.reason === 'string' ? row.chatGoal.reason.slice(0, 1500) : ''
+    } } : {},
     // aws-allde-retry-fix-20261212: 断开重试时交还的推理上限（字，0 = 不带）
     retryReasoningChars: Number.isInteger(row.retryReasoningChars) ? Math.max(0, Math.min(2e4, Number(row.retryReasoningChars))) : void 0,
     fullAuto: row.fullAuto === true ? true : void 0, // fullauto-nonstop-20261208
