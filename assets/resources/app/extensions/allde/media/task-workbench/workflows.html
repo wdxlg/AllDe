@@ -307,24 +307,20 @@ mark{background:color-mix(in srgb,#f5c518 40%,transparent);color:inherit;border-
     <button class="wk-icon-btn" id="bp-refresh" title="刷新记录和执行过程" aria-label="刷新记录和执行过程"><span class="codicon codicon-refresh" aria-hidden="true"></span></button>
   </div>
 </header>
-<main class="wk-content" id="bp-app" role="tabpanel" aria-labelledby="bp-tab">
+<main class="wk-content" id="bp-app" role="tabpanel" aria-labelledby="bp-tab" aria-busy="true">
   <section id="bp-home" class="wk-scroll">
-    <svg class="bp-flow bp-flow-start" viewBox="0 0 400 104" aria-hidden="true" focusable="false">
-      <path d="M96 72H264"/>
-      <path id="bp-flow-branch" pathLength="100" d="M12 72H96C130 72 110 32 144 32H216C250 32 230 72 264 72H388"/>
-      <use href="#bp-flow-branch" class="bp-flow-signals"/>
-      <circle cx="12" cy="72" r="3"/><circle cx="96" cy="72" r="4"/>
-      <circle cx="180" cy="32" r="4" class="bp-flow-junction"/>
-      <circle cx="264" cy="72" r="4"/><circle cx="388" cy="72" r="3"/>
-    </svg>
-    <svg class="bp-flow bp-flow-end" viewBox="0 0 400 104" aria-hidden="true" focusable="false">
-      <path d="M116 32H236"/>
-      <path id="bp-flow-merge" pathLength="100" d="M12 72H188C222 72 202 32 236 32H388"/>
-      <use href="#bp-flow-merge" class="bp-flow-signals"/>
-      <circle cx="12" cy="72" r="3"/><circle cx="116" cy="32" r="3"/>
-      <circle cx="148" cy="72" r="4"/><circle cx="236" cy="32" r="4" class="bp-flow-junction"/>
-      <circle cx="388" cy="32" r="3"/>
-    </svg>
+    <div class="bp-backdrop" aria-hidden="true">
+      <svg class="bp-trace" width="154" height="66" viewBox="0 0 154 66" focusable="false">
+        <path d="M11 55H45Q55 55 55 45V21Q55 11 65 11H143"/>
+        <circle cx="11" cy="55" r="3"/><circle cx="143" cy="11" r="3"/>
+        <path class="bp-pulse" d="M11 55H45Q55 55 55 45V21Q55 11 65 11H143"/>
+      </svg>
+      <svg class="bp-trace" width="110" height="44" viewBox="0 0 110 44" focusable="false">
+        <path d="M11 11H47Q55 11 55 19V25Q55 33 63 33H99"/>
+        <circle cx="11" cy="11" r="3"/><circle cx="99" cy="33" r="3"/>
+        <path class="bp-pulse" d="M11 11H47Q55 11 55 19V25Q55 33 63 33H99"/>
+      </svg>
+    </div>
     <form id="bp-create" class="wk-section" aria-labelledby="bp-heading-new" novalidate>
       <div class="wk-row">
         <button type="button" class="wk-icon-btn" id="bp-back" title="返回当前蓝图" aria-label="返回当前蓝图" hidden><span class="codicon codicon-arrow-left" aria-hidden="true"></span></button>
@@ -337,7 +333,7 @@ mark{background:color-mix(in srgb,#f5c518 40%,transparent);color:inherit;border-
           <button type="button" data-mode="direct" aria-pressed="false" title="单节点立即执行"><span class="codicon codicon-play" aria-hidden="true"></span>直接执行</button>
         </div>
       </div>
-      <div id="bp-goal-slot" class="bp-chat-slot" role="status" aria-label="蓝图目标"></div>
+      <div id="bp-goal-slot" class="bp-chat-slot" role="status" aria-label="蓝图目标" aria-busy="true"></div>
     </form>
   </section>
   <section id="bp-project" class="wk-content" hidden>

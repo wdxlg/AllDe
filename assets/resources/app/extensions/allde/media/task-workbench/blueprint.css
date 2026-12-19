@@ -27,31 +27,56 @@
 #bp-note-slot { height:clamp(176px,27vh,254px); }
 .wk-switch-label .codicon-lock { color:var(--wk-muted); }
 
-/* Keep the branch diagrams in the free space above and below the editor. */
-.bp-flow {
-  position:absolute; z-index:-1; width:min(46%,400px); height:clamp(0px,50% - 188px,168px);
-  pointer-events:none; user-select:none; color:var(--wk-muted);
-  fill:var(--wk-bg); stroke:currentColor; stroke-opacity:.28; stroke-width:1.25; stroke-linecap:round;
+/* Lay out the editor immediately, but never flash it over a restored graph. */
+#bp-app[aria-busy=true] :is(#bp-create,.bp-trace) { visibility:hidden; }
+/* Only slow opens need a progress cue. It never delays the real content. */
+#bp-app[aria-busy=true] .bp-backdrop::after {
+  content:''; position:absolute; inset:0 0 auto; height:2px;
+  background:var(--vscode-progressBar-background,var(--wk-info)); opacity:.65;
 }
-.bp-flow-start { left:4%; top:4%; }
-.bp-flow-end { right:4%; bottom:4%; }
-.bp-flow path, .bp-flow use { fill:none; }
-.bp-flow circle { stroke-opacity:.55; }
-.bp-flow .bp-flow-junction { stroke:var(--wk-info); stroke-opacity:.8; }
-.bp-flow-signals {
-  stroke:var(--wk-info); stroke-opacity:.7; stroke-dasharray:3 107;
-  animation:bp-transmit 8s linear infinite;
+@media (prefers-reduced-motion:no-preference) {
+  #bp-app[aria-busy=true] .bp-backdrop::after {
+    width:25%; transform:translateX(-100%); animation:bp-open 1.6s ease-in-out .35s infinite;
+  }
+  @keyframes bp-open { to { transform:translateX(400%); } }
 }
-.bp-flow-end .bp-flow-signals { animation-delay:-4s; }
-@keyframes bp-transmit { to { stroke-dashoffset:-110; } }
-@media (prefers-reduced-motion:reduce) { .bp-flow-signals { display:none; } }
-@media (max-width:500px), (max-height:500px), (forced-colors:active) { .bp-flow { display:none; } }
+#bp-goal-slot[aria-busy=true]:empty {
+  background:var(--wk-bg); border-radius:6px; box-shadow:inset 0 0 0 1px var(--wk-border);
+}
+/* One theme-aware tile, also used by the camera at 100%. Clip the moving
+   layer, not the scrollable form. Only the landing page moves. */
+#bp-canvas, .bp-backdrop::before {
+  background-color:var(--wk-bg);
+  background-image:radial-gradient(color-mix(in srgb,var(--wk-fg) 11%,transparent) 1px,transparent 1px);
+  background-size:22px 22px;
+}
+.bp-backdrop {
+  position:absolute; inset:0; z-index:-1; overflow:clip; pointer-events:none; user-select:none;
+  container-type:size;
+}
+.bp-backdrop::before { content:''; position:absolute; inset:-22px; }
+.bp-trace {
+  position:absolute; left:66px; top:66px; fill:none; stroke:var(--wk-muted);
+  stroke-width:1; stroke-linecap:round; opacity:.42;
+}
+.bp-trace:last-child { left:auto; top:auto; right:66px; bottom:66px; transform:rotate(180deg); }
+.bp-trace circle { fill:var(--wk-bg); stroke:var(--wk-info); }
+.bp-pulse { stroke:var(--wk-info); stroke-width:2; stroke-dasharray:7 213; stroke-dashoffset:7; }
+@keyframes bp-drift { to { transform:translate(22px,-22px); } }
+@keyframes bp-transmit { to { stroke-dashoffset:-213; } }
+@container (max-width:520px) or (max-height:660px) { .bp-trace { display:none; } }
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  .bp-backdrop::before { animation:bp-drift 12s linear infinite; }
+  .bp-pulse { animation:bp-transmit 6s linear infinite; }
+  .bp-trace:last-child .bp-pulse { animation-delay:-3s; }
+}
+@media (forced-colors:active) { .bp-backdrop { display:none; } }
 
 /* Graph and selection */
 .bp-strip { padding:6px 14px; }
 .bp-summary { min-width:0; }
 #bp-hint { padding:5px 14px; background:var(--wk-surface); border-bottom:1px solid var(--wk-border); font-size:var(--wk-fs-sm); overflow-wrap:anywhere; }
-#bp-canvas { flex:1; min-width:0; position:relative; overflow:clip; cursor:grab; touch-action:none; user-select:none; background-color:var(--wk-bg); background-image:radial-gradient(color-mix(in srgb,var(--wk-fg) 11%,transparent) 1px,transparent 1px); }
+#bp-canvas { flex:1; min-width:0; position:relative; overflow:clip; cursor:grab; touch-action:none; user-select:none; }
 #bp-canvas:active { cursor:grabbing; }
 #bp-scene { position:absolute; inset:0; transform-origin:0 0; pointer-events:none; }
 #bp-links { position:absolute; inset:0; width:1px; height:1px; overflow:visible; fill:none; stroke-width:1.5; stroke:var(--wk-faint); }
@@ -61,6 +86,11 @@
 #bp-links .chosen, #bp-links g:hover, #bp-links .bp-wire { stroke:var(--wk-focus); stroke-width:2.5; }
 #bp-links .bp-wire { stroke-dasharray:5 4; pointer-events:none; }
 #bp-links .passed { stroke:color-mix(in srgb,var(--wk-ok) 62%,var(--wk-border)); }
+/* Keep the graph still. Only the focused dependency gets a passing signal. */
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  #bp-links .focus:not(.live) path:first-child { stroke-dasharray:10 4; animation:bp-follow 2s linear infinite; }
+  @keyframes bp-follow { to { stroke-dashoffset:-14; } }
+}
 .bp-group { position:absolute; border:1px dashed color-mix(in srgb,var(--wk-focus) 56%,transparent); border-radius:8px; background:color-mix(in srgb,var(--wk-focus) 5%,transparent); }
 .bp-group > span { display:block; padding:5px 12px; font-size:12px; color:var(--wk-muted); cursor:grab; pointer-events:auto; }
 #bp-marquee { position:absolute; pointer-events:none; border:1px solid var(--wk-focus); background:color-mix(in srgb,var(--wk-focus) 12%,transparent); }

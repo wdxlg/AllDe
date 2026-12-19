@@ -36,9 +36,13 @@ window.mountBlueprint = function (api) {
   // clipboard data and drag/drop, stays in the workbench ChatWidget.
   let inputFrame, lastInput, focusInput = false;
   let retryTimer, retryKey, retries = 0;
-  function syncInput() {
+  // Overlap the first state round trip with the rest of the board setup.
+  void refresh();
+  function syncInput(immediate) {
+    if (!state || (immediate !== true && inputFrame != null)) return;
     cancelAnimationFrame(inputFrame);
-    inputFrame = requestAnimationFrame(() => {
+    const measure = () => {
+      inputFrame = undefined;
       const home = !project || creating;
       const slot = ui(home ? 'goal-slot' : 'note-slot');
       const n = home ? null : find(selected);
@@ -69,17 +73,31 @@ window.mountBlueprint = function (api) {
           }, 100 * 2 ** retries++);
           return;
         }
+        slot.removeAttribute('aria-busy');
         slot.textContent = ok ? '' : 'Chat 未就绪，点击重试';
-      }).catch(err => { if (lastInput === key && visible) slot.textContent = `${err.message} · 点击重试`; });
+      }).catch(err => {
+        if (lastInput !== key || !visible) return;
+        slot.removeAttribute('aria-busy');
+        slot.textContent = `${err.message} · 点击重试`;
+      });
       focusInput = false;
-    });
+    };
+    if (immediate === true) measure();
+    else inputFrame = requestAnimationFrame(measure);
   }
   const slots = new ResizeObserver(syncInput);
   // A wrapped mode row or a late font can move the slot without resizing it.
   for (const id of ['goal-slot', 'note-slot', 'app', 'detail', 'home', 'create', 'modes']) slots.observe(ui(id));
   document.fonts.ready.then(() => syncInput());
   document.fonts.addEventListener('loadingdone', () => syncInput());
-  for (const id of ['goal-slot', 'note-slot']) ui(id).onclick = () => { focusInput = true; syncInput(); };
+  for (const id of ['goal-slot', 'note-slot']) ui(id).onclick = () => {
+    if (!state) {
+      const retry = ui('goal-slot').querySelector('button');
+      if (retry) { retry.disabled = true; retry.textContent = '正在重试…'; }
+      void refresh(); return;
+    }
+    focusInput = true; syncInput();
+  };
   for (const id of ['home', 'detail']) ui(id).addEventListener('scroll', syncInput, { passive: true });
   document.addEventListener('toggle', syncInput, true);
   new MutationObserver(syncInput).observe(ui('dialog'), { attributes: true, attributeFilter: ['open'] });
@@ -275,7 +293,8 @@ window.mountBlueprint = function (api) {
         placed.push(p);
       }
     } else camera.manual = false;
-    transform(); if (!camera.manual) fitSoon();
+    // Do not paint the origin (or the previous project's transform) first.
+    if (camera.manual) transform(); else fit();
   }
   function curve(x, y, endX, endY) {
     const bend = Math.max(36, Math.min(220, Math.hypot(endX - x, endY - y) * .5));
@@ -741,7 +760,11 @@ window.mountBlueprint = function (api) {
   canvas.onlostpointercapture = e => { if (drag?.pointer === e.pointerId) endDrag(true); };
   canvas.onpointercancel = canvas.onlostpointercapture;
   canvas.onmousedown = e => { if (e.button === 1) e.preventDefault(); };
-  new ResizeObserver(() => { if (!camera.manual) fitSoon(); else drawMini(); }).observe(canvas);
+  new ResizeObserver(() => {
+    if (camera.manual) { drawMini(); return; }
+    cancelAnimationFrame(fitFrame);
+    fit();
+  }).observe(canvas);
 
   function inspect(id, page = 'chat') {
     if (selected !== id) { selected = id; tab = 'chat'; lastLog = null; }
@@ -926,6 +949,12 @@ window.mountBlueprint = function (api) {
   }
   function receive(data) {
     if (!data || (state && data.revision < state.revision)) return;
+    const initial = !state;
+    if (initial) {
+      ui('app').removeAttribute('aria-busy');
+      ui('goal-slot').replaceChildren();
+      ui('goal-slot').setAttribute('aria-busy', 'true');
+    }
     const key = JSON.stringify(data.current?.nodes.map(n => [n.id, n.deps]));
     if (project?.id !== data.current?.id || clip?.some(id => !data.current?.nodes.some(n => n.id === id))) clip = cursor = null;
     if (graphKey !== key) {
@@ -940,8 +969,11 @@ window.mountBlueprint = function (api) {
     syncReadOnly();
     updateCreate();
     if (switched || !project) show();
-    if (!project) return;
-    if (key !== graphKey) {
+    if (!project) {
+      if (initial) syncInput(true);
+      return;
+    }
+    if (switched || key !== graphKey) {
       graphKey = key; arrange(switched);
       if (!find(selected)) { selected = null; tab = 'chat'; }
     }
@@ -963,21 +995,31 @@ window.mountBlueprint = function (api) {
     paintCards(); drawLinks(); detail();
   }
   async function refresh() {
-    lastInput = undefined;
-    try { receive(await call('blueprint', { op: 'state' })); }
-    catch (err) { toast(err.message, true); }
+    try {
+      const data = await call('blueprint', { op: 'state' });
+      if (!data) throw new Error('未能读取蓝图');
+      receive(data);
+    } catch (err) {
+      if (!state) {
+        ui('app').removeAttribute('aria-busy');
+        ui('goal-slot').removeAttribute('aria-busy');
+        const retry = el('button', 'wk-btn ghost', '未能加载蓝图，点击重试');
+        retry.type = 'button';
+        ui('goal-slot').replaceChildren(retry);
+      }
+      toast(err.message, true);
+    }
   }
   function hide() {
     clearGesture();
     popup.hidePopover();
     clearTimeout(retryTimer);
     retryKey = undefined;
-    cancelAnimationFrame(inputFrame); lastInput = undefined;
+    cancelAnimationFrame(inputFrame); inputFrame = lastInput = undefined;
     void call('blueprint', { op: 'input' }).catch(() => {});
   }
   document.addEventListener('visibilitychange', () => { if (document.hidden) hide(); else void refresh(); });
   updateCreate();
-  void refresh();
   ui('watch').onclick = () => api.showReplay(project.id);
   function returnToNode(projectId, id) {
     if (project?.id !== projectId || !find(id)) return;
