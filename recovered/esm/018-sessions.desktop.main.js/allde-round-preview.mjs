@@ -60,6 +60,169 @@ export function hoverTaskKey(tasks) {
   return JSON.stringify(tasks.map(t => [t.id, t.revision, t.updatedAt, t.hoverLabel, t.hoverTone, t.hoverStopped, t.todos.map(step => step?.status)]));
 }
 
+// Only idle widgets live here. Keep native models and in-flight reads local to
+// their window; never serialize a transcript or lend one DOM tree to two hovers.
+const idleByWindow = new WeakMap();
+const idleLimit = 3, idleLifetime = 20000;
+function takePreview(anchor, inst, session) {
+  const doc = anchor.ownerDocument ?? inst;
+  let idle = idleByWindow.get(doc);
+  if (!idle) idleByWindow.set(doc, idle = new Map());
+  const key = String(session.resource);
+  const t = session.timing ?? {};
+  const stamp = JSON.stringify([session.label, session.providerType, session.status, typeof session.isArchived === 'function' && session.isArchived(),
+    t.created, t.lastRequestStarted, t.lastRequestEnded, t.updated]);
+  const old = idle.get(key);
+  let widget;
+  if (old) {
+    clearTimeout(old.timer);
+    idle.delete(key);
+    if (old.stamp === stamp && old.widget.body.reusable) widget = old.widget;
+    else old.widget.dispose();
+  }
+  widget ??= inst.createInstance(services.Widget, session);
+  function release() {
+    if (!widget.body.reusable || idle.has(key)) return widget.dispose();
+    if (idle.size >= idleLimit) idle.values().next().value.evict();
+    const entry = { widget, stamp, evict() {
+      if (idle.get(key) !== entry) return;
+      idle.delete(key);
+      clearTimeout(entry.timer);
+      widget.dispose();
+    } };
+    entry.timer = setTimeout(entry.evict, idleLifetime);
+    idle.set(key, entry);
+  }
+  return { widget, release };
+}
+
+// The preview has its own lifetime: hiding stops UI work but a short return
+// can join the same read. A status stays in place until the native tree paints.
+export class RoundPreviewBody {
+  constructor(root, session, load, createList) {
+    this.root = root;
+    this.load = load;
+    this.createList = createList;
+    // The theme starts this element at opacity:0. A detached/reused hover or
+    // reduced motion must never depend on the fade animation completing.
+    root.style.cssText = 'position:relative;flex:1 1 auto;min-height:0;overflow:hidden;opacity:1;animation:none';
+    this.notice = root.appendChild(root.ownerDocument.createElement('div'));
+    this.notice.className = 'agent-session-preview-status';
+    this.notice.setAttribute('role', 'status');
+    this.notice.style.cssText = 'position:absolute;inset:0;z-index:1;overflow:auto;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--vscode-descriptionForeground);background:var(--vscode-editorHoverWidget-background,var(--vscode-editor-background))';
+    const text = v => typeof v === 'string' ? v : v?.value;
+    this.summary = [text(session.description), text(session.tooltip)].find(v => typeof v === 'string' && v.trim())?.trim().slice(0, 600);
+    this.status('正在读取对话…');
+    this.resize = new ResizeObserver(() => this.layout());
+    this.rows = new MutationObserver(() => this.checkRows());
+  }
+  get reusable() {
+    return this.started && !this.disposed && !this.failed && !this.slow && !this.empty;
+  }
+  status(message) {
+    const text = this.summary ? `${this.summary}\n\n${message}` : message;
+    if (this.notice.textContent !== text) this.notice.textContent = text;
+    this.notice.hidden = false;
+  }
+  show() {
+    this.visible = true;
+    this.resize.observe(this.root);
+    if (this.list) {
+      this.observeRows();
+      this.layout();
+      if (this.dirty) this.refresh();
+    } else if (!this.started) {
+      this.started = true;
+      this.deadline = setTimeout(() => {
+        this.slow = true;
+        this.status('读取时间较长，可打开对话查看。');
+      }, 5000);
+      this.start();
+    } else this.layout();
+  }
+  async start() {
+    try {
+      this.model = await this.load();
+      if (this.disposed) return;
+      this.slow = false;
+      if (this.model) this.layout();
+      else this.fail();
+    } catch { this.fail(); }
+    finally { clearTimeout(this.deadline); }
+  }
+  layout() {
+    if (!this.visible || !this.model || !this.root.isConnected || this.failed) return;
+    const { clientWidth: width, clientHeight: height } = this.root;
+    if (!width || !height) return; // ResizeObserver retries after mount.
+    try {
+      if (this.list) {
+        this.list.layout(height, width);
+        this.checkRows();
+        return;
+      }
+      const { listWidget, viewModel, container } = this.createList(this.model);
+      this.list = listWidget;
+      this.container = container;
+      this.observeRows();
+      listWidget.layout(height, width);
+      listWidget.setScrollLock(true);
+      listWidget.setViewModel(viewModel);
+      this.changes = viewModel.onDidChange(() => {
+        this.dirty = true;
+        if (this.visible && !this.update) this.update = setTimeout(() => this.refresh(), 160);
+      });
+      this.refresh();
+    } catch { this.fail(); }
+  }
+  observeRows() {
+    this.rows.observe(this.container, { childList: true, subtree: true, characterData: true });
+  }
+  checkRows() {
+    if (!this.visible || this.failed || this.frame) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = undefined;
+      if (!this.visible || this.failed || !this.root.isConnected) return;
+      const bounds = this.root.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return;
+      const painted = Array.from(this.container.querySelectorAll('.monaco-list-row')).some(row => {
+        const box = row.getBoundingClientRect();
+        return box.height && box.bottom > bounds.top && box.top < bounds.bottom &&
+          (row.innerText?.trim() || row.querySelector('img,video,canvas,.monaco-editor'));
+      });
+      this.empty = !painted;
+      if (painted) this.notice.hidden = true;
+      else this.status('暂无可预览的消息，可打开对话查看。');
+    });
+  }
+  refresh() {
+    this.update = undefined;
+    if (!this.visible || this.failed || !this.list) return;
+    this.dirty = false;
+    try { this.list.refresh(); this.checkRows(); }
+    catch { this.fail(); }
+  }
+  fail() {
+    if (this.disposed) return;
+    this.failed = true;
+    if (this.container) this.container.style.visibility = 'hidden';
+    this.status('暂时无法预览，可打开对话查看。');
+  }
+  hide() {
+    this.visible = false;
+    this.rows.disconnect();
+    this.resize.disconnect();
+    clearTimeout(this.update);
+    cancelAnimationFrame(this.frame);
+    this.update = this.frame = undefined;
+  }
+  dispose() {
+    this.disposed = true;
+    this.hide();
+    clearTimeout(this.deadline);
+    this.changes?.dispose();
+  }
+}
+
 // The list, title and Chat tabs share the native widget and its cold-session loader.
 export function bindRound(anchor, inst, resource, options = {}) {
   if (!services) return;
@@ -67,16 +230,16 @@ export function bindRound(anchor, inst, resource, options = {}) {
   let close;
   const binding = hover.setupDelayedHover(anchor, () => {
     close?.();
-    const session = options.session ?? inst.invokeFunction(a => a.get(services.sessions).model.getSession(resource))
-      ?? { resource, label: options.label ?? '', timing: {}, status: 1 };
-    const widget = inst.createInstance(services.Widget, session);
+    const session = inst.invokeFunction(a => a.get(services.sessions).model.getSession(resource)) ?? options.session
+      ?? { resource, label: options.label ?? '', timing: {}, status: 1, isArchived: () => false };
+    const { widget, release } = takePreview(anchor, inst, session);
     let pause, visible = false, disposed = false;
     const hide = () => {
       if (disposed) return;
       disposed = true;
       if (close === hide) close = undefined;
       try { if (visible) widget.onHidden(); }
-      finally { pause?.dispose(); widget.dispose(); }
+      finally { try { pause?.dispose(); } finally { release(); } }
     };
     close = hide;
     return {

@@ -2,12 +2,10 @@
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/agentSessions/agentSessionHoverWidget.ts
 import { Disposable, toDisposable } from "./module-0012.mjs";
-import { $, DisposableResizeObserver, append, clearNode, getWindow } from "./module-0075.mjs";
+import { $, append, clearNode } from "./module-0075.mjs";
 import { CancellationTokenSource } from "./module-0025.mjs";
 import { renderIcon } from "./module-0467.mjs";
-import { ThemeIcon } from "./module-0086.mjs";
 import { Codicon } from "./module-0085.mjs";
-import { RunOnceScheduler } from "./module-0036.mjs";
 import { SESSION_META_EHCLI_ADOPTABLE_KEY } from "./module-1007.mjs";
 import { ChatViewModel } from "./module-0978.mjs";
 import { renderSessionHoverTasks } from "./module-2372.mjs";
@@ -25,7 +23,7 @@ import { IInstantiationService } from "./module-0077.mjs";
 import { IChatWidgetService } from "./module-0981.mjs";
 import { IAgentSessionsService } from "./module-1464.mjs";
 import { IHoverService } from "./module-0520.mjs";
-import { registerRoundPreview, selectHoverTasks, hoverTaskKey } from "./allde-round-preview.mjs";
+import { registerRoundPreview, selectHoverTasks, hoverTaskKey, RoundPreviewBody } from "./allde-round-preview.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/agentSessions/agentSessionHoverWidget.ts
@@ -64,8 +62,7 @@ var AgentSessionHoverWidget = class extends Disposable {
     this._register(toDisposable(() => this.cts.cancel()));
     this.buildHeader();
     this.contentElement = append(this.preview, $(".agent-session-hover-content"));
-    this.loadingElement = append(this.contentElement, $(".agent-session-hover-loading"));
-    append(this.loadingElement, renderIcon(ThemeIcon.modify(Codicon.loading, "spin")));
+    this.body = this._register(new RoundPreviewBody(this.contentElement, session, () => this.loadModel(), model => this.createList(model)));
     this.taskArea = append(this.domNode, $(".agent-session-hover-tasks", { role: "region", "aria-label": "当前对话任务", tabindex: "0" }));
     this.taskArea.hidden = true;
     this.taskListeners = globalThis.__ocBridgeTasksListeners ??= new Set();
@@ -78,68 +75,35 @@ var AgentSessionHoverWidget = class extends Disposable {
       renderSessionHoverTasks(this.taskArea, tasks);
     };
     this._register(toDisposable(() => this.taskListeners.delete(this.refreshTasks)));
-    this.renderScheduler = this._register(new RunOnceScheduler(() => this.render(), 200));
-  }
-  layoutList() {
-    if (this.domNode.isConnected && this.listWidget) {
-      this.listWidget.layout(this.contentElement.clientHeight || CHAT_LIST_HEIGHT, this.contentElement.clientWidth || CHAT_HOVER_WIDTH);
-    }
   }
   onRendered() {
+    this.body.show();
     this.taskListeners.add(this.refreshTasks);
     this.refreshTasks();
     // 先显示已有快照，再按任务栏的节流策略刷新；快速划过多行不会逐行强制请求。
     globalThis.__ocRefreshBridgeTasksNow?.(false);
-    this.modelRef ??= this.loadModel();
-    if (this.listWidget) {
-      this.layoutList();
-      this.listWidget.refresh();
-      return;
-    }
-    this.renderScheduler.schedule();
   }
   onHidden() {
-    this.renderScheduler.cancel();
+    this.body.hide();
     this.taskListeners.delete(this.refreshTasks);
     this.taskKey = void 0;
     this.taskArea.hidden = true;
     clearNode(this.taskArea);
   }
   async loadModel() {
-    if (this.session.metadata?.[SESSION_META_EHCLI_ADOPTABLE_KEY] === true) {
-      this.loadingElement.remove();
-      const tooltip = this.buildFallbackTooltip(this.session);
-      this.preview.textContent = typeof tooltip === "string" ? tooltip : tooltip.value;
-      return;
-    }
-    let modelRef; try { modelRef = await this.chatService.acquireOrLoadSession(this.session.resource, "panel" /* Chat */, this.cts.token, "AgentSessionHoverWidget#loadModel"); } catch { modelRef = void 0; } /* hark-listfix-20261206: 加载失败时显示简要信息，不再一直转圈/空白 */
+    if (this.session.metadata?.[SESSION_META_EHCLI_ADOPTABLE_KEY] === true) return;
+    const modelRef = await this.chatService.acquireOrLoadSession(this.session.resource, "panel", this.cts.token, "AgentSessionHoverWidget#loadModel");
     if (this._store.isDisposed) {
       modelRef?.dispose();
       return;
     }
-    if (!modelRef) {
-      this.loadingElement.remove();
-      const tooltip = this.buildFallbackTooltip(this.session);
-      this.preview.textContent = typeof tooltip === "string" ? tooltip : tooltip.value;
-      return;
-    }
+    if (!modelRef) return;
     this._register(modelRef);
     this.model = modelRef.object;
     this.refreshTasks();
     return modelRef.object;
   }
-  async render() {
-    this.modelRef ??= this.loadModel();
-    const model = await this.modelRef;
-    if (!model || this._store.isDisposed || !this.domNode.isConnected) {
-      return;
-    }
-    if (this.listWidget) {
-      this.layoutList();
-      this.listWidget.refresh();
-      return;
-    }
-    this.loadingElement.remove();
+  createList(model) {
     const viewModel = this._register(this.instantiationService.createInstance(
       ChatViewModel,
       model,
@@ -159,29 +123,13 @@ var AgentSessionHoverWidget = class extends Disposable {
         currentChatMode: () => "ask" /* Ask */
       }
     ));
-    this.listWidget = listWidget;
-    this.layoutList();
-    const resize = this._register(new DisposableResizeObserver("AgentSessionHoverWidget.preview", () => this.layoutList(), getWindow(this.domNode)));
-    this._register(resize.observe(this.contentElement));
-    listWidget.setScrollLock(true);
-    listWidget.setViewModel(viewModel);
-    listWidget.refresh();
-    const viewModelScheduler = this._register(new RunOnceScheduler(() => {
-      if (this.domNode.isConnected) {
-        listWidget.refresh();
-      }
-    }, 500));
-    this._register(viewModel.onDidChange(() => {
-      if (this.domNode.isConnected && !viewModelScheduler.isScheduled()) {
-        viewModelScheduler.schedule();
-      }
-    }));
     this._register(listWidget.onDidClickFollowup(async (followup) => {
       const widget = await this.chatWidgetService.openSession(model.sessionResource);
       if (widget) {
         widget.acceptInput(followup.message);
       }
     }));
+    return { listWidget, viewModel, container: container3 };
   }
   buildHeader() {
     const session = this.session;
@@ -234,7 +182,7 @@ var AgentSessionHoverWidget = class extends Disposable {
       append(detailsRow, $("span.separator", void 0, "\u2022"));
       append(detailsRow, $("span", void 0, this.toStatusLabel(session.status)));
     }
-    if (session.isArchived()) {
+    if (typeof session.isArchived === "function" && session.isArchived()) {
       append(detailsRow, $("span.separator", void 0, "\u2022"));
       append(detailsRow, renderIcon(Codicon.archive));
       append(detailsRow, $("span", void 0, localize(9064, null)));

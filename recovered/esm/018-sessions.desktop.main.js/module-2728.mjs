@@ -5,9 +5,7 @@ import { Disposable, toDisposable } from "./module-0012.mjs";
 import { $, append, clearNode } from "./module-0075.mjs";
 import { CancellationTokenSource } from "./module-0025.mjs";
 import { renderIcon } from "./module-0467.mjs";
-import { ThemeIcon } from "./module-0086.mjs";
 import { Codicon } from "./module-0085.mjs";
-import { RunOnceScheduler } from "./module-0036.mjs";
 import { SESSION_META_EHCLI_ADOPTABLE_KEY } from "./module-1008.mjs";
 import { ChatViewModel } from "./module-0979.mjs";
 import { ChatListWidget } from "./module-2351.mjs";
@@ -25,7 +23,7 @@ import { IAgentSessionsService } from "./module-1463.mjs";
 import { IHoverService } from "./module-0520.mjs";
 import { ICommandService } from "./module-0087.mjs";
 import { partitionBridgeTaskDisplay } from "./module-2738.mjs";
-import { registerRoundPreview, selectHoverTasks, hoverTaskKey, styleHoverTask, taskColors } from "./allde-round-preview.mjs";
+import { registerRoundPreview, selectHoverTasks, hoverTaskKey, styleHoverTask, taskColors, RoundPreviewBody } from "./allde-round-preview.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/agentSessions/agentSessionHoverWidget.ts
@@ -104,13 +102,11 @@ var AgentSessionHoverWidget = class extends Disposable {
     this._register(toDisposable(() => this.cts.cancel()));
     this.buildHeader();
     this.contentElement = append(this.preview, $(".agent-session-hover-content"));
-    this.loadingElement = append(this.contentElement, $(".agent-session-hover-loading"));
-    append(this.loadingElement, renderIcon(ThemeIcon.modify(Codicon.loading, "spin")));
+    this.body = this._register(new RoundPreviewBody(this.contentElement, session, () => this.loadModel(), model => this.createList(model)));
     this.taskArea = append(this.domNode, $(".agent-session-hover-tasks", { role: "region", "aria-label": "当前对话任务", tabindex: "0" }));
     this.taskArea.style.cssText = "position:relative;flex:none;max-height:min(230px,35vh);overflow-y:auto;overscroll-behavior:contain;padding:0 10px 6px;border-top:1px solid var(--vscode-widget-border);font-size:12px";
     this.taskArea.hidden = true;
     this._register(toDisposable(() => clearInterval(this.taskTimer)));
-    this.renderScheduler = this._register(new RunOnceScheduler(() => this.render(), 200));
   }
   refreshTasks() {
     if (!this.domNode.isConnected || this._store.isDisposed || !this.showing) return;
@@ -122,59 +118,35 @@ var AgentSessionHoverWidget = class extends Disposable {
   }
   onRendered() {
     this.showing = true;
+    this.body.show();
     this.refreshTasks();
     const refresh = () => loadHoverTasks(this.instantiationService).then(() => this.refreshTasks());
     refresh();
     clearInterval(this.taskTimer);
     this.taskTimer = setInterval(refresh, 3000);
-    this.modelRef ??= this.loadModel();
-    if (this.listWidget) {
-      this.listWidget.layout(CHAT_LIST_HEIGHT, this.contentElement.clientWidth || CHAT_HOVER_WIDTH);
-      this.listWidget.refresh();
-      return;
-    }
-    this.renderScheduler.schedule();
   }
   onHidden() {
     this.showing = false;
     clearInterval(this.taskTimer);
-    this.renderScheduler.cancel();
+    this.body.hide();
+    this.taskKey = undefined;
+    this.taskArea.hidden = true;
+    clearNode(this.taskArea);
   }
   async loadModel() {
-    if (this.session.metadata?.[SESSION_META_EHCLI_ADOPTABLE_KEY] === true) {
-      this.loadingElement.remove();
-      const tooltip = this.buildFallbackTooltip(this.session);
-      this.preview.textContent = typeof tooltip === "string" ? tooltip : tooltip.value;
-      return;
-    }
-    const modelRef = await this.chatService.acquireOrLoadSession(this.session.resource, "panel" /* Chat */, this.cts.token, "AgentSessionHoverWidget#loadModel").catch(() => undefined);
+    if (this.session.metadata?.[SESSION_META_EHCLI_ADOPTABLE_KEY] === true) return;
+    const modelRef = await this.chatService.acquireOrLoadSession(this.session.resource, "panel", this.cts.token, "AgentSessionHoverWidget#loadModel");
     if (this._store.isDisposed) {
       modelRef?.dispose();
       return;
     }
-    if (!modelRef) {
-      this.loadingElement.remove();
-      const tooltip = this.buildFallbackTooltip(this.session);
-      this.preview.textContent = typeof tooltip === "string" ? tooltip : tooltip.value;
-      return;
-    }
+    if (!modelRef) return;
     this._register(modelRef);
     this.model = modelRef.object;
     this.refreshTasks();
     return modelRef.object;
   }
-  async render() {
-    this.modelRef ??= this.loadModel();
-    const model = await this.modelRef;
-    if (!model || this._store.isDisposed || !this.domNode.isConnected) {
-      return;
-    }
-    if (this.listWidget) {
-      this.listWidget.layout(CHAT_LIST_HEIGHT, this.contentElement.clientWidth || CHAT_HOVER_WIDTH);
-      this.listWidget.refresh();
-      return;
-    }
-    this.loadingElement.remove();
+  createList(model) {
     const viewModel = this._register(this.instantiationService.createInstance(
       ChatViewModel,
       model,
@@ -193,27 +165,13 @@ var AgentSessionHoverWidget = class extends Disposable {
         currentChatMode: () => "ask" /* Ask */
       }
     ));
-    this.listWidget = listWidget;
-    listWidget.layout(CHAT_LIST_HEIGHT, this.contentElement.clientWidth || CHAT_HOVER_WIDTH);
-    listWidget.setScrollLock(true);
-    listWidget.setViewModel(viewModel);
-    listWidget.refresh();
-    const viewModelScheduler = this._register(new RunOnceScheduler(() => {
-      if (this.domNode.isConnected) {
-        listWidget.refresh();
-      }
-    }, 500));
-    this._register(viewModel.onDidChange(() => {
-      if (this.domNode.isConnected && !viewModelScheduler.isScheduled()) {
-        viewModelScheduler.schedule();
-      }
-    }));
     this._register(listWidget.onDidClickFollowup(async (followup) => {
       const widget = await this.chatWidgetService.openSession(model.sessionResource);
       if (widget) {
         widget.acceptInput(followup.message);
       }
     }));
+    return { listWidget, viewModel, container: container2 };
   }
   buildHeader() {
     const session = this.session;
