@@ -7099,7 +7099,7 @@ function ocAe10Rec(id, vds) {
 }
 function ocAe10Borrowed(id, vds) {
   const r = ocAe10Rec(id, vds);
-  return !!r && !r.cell?.snapHidden;
+  return !!r && !r.cell?.snapHidden && (!r.host || r.host.active === r);
 }
 // 搬进外沿格子期间，「打开/取当前视图」都指向格子里那一份，不让原区域把它重新打开（终端获得焦点时会调 openView）
 function ocAe10PatchViews(guide) {
@@ -7135,6 +7135,12 @@ function ocAe10PatchViews(guide) {
       } catch {
       }
     }
+    if (r.host && r.host.active !== r) {
+      try {
+        ocDockHostActivate(guide, r.host, r);
+      } catch {
+      }
+    }
     const v = viewOf(r, id);
     if (focus) {
       try {
@@ -7150,6 +7156,12 @@ function ocAe10PatchViews(guide) {
     if (r.cell?.snapHidden) {
       try {
         guide.layoutService.workbenchGrid?.setViewVisible?.(r.cell.view, true);
+      } catch {
+      }
+    }
+    if (r.host && r.host.active !== r) {
+      try {
+        ocDockHostActivate(guide, r.host, r);
       } catch {
       }
     }

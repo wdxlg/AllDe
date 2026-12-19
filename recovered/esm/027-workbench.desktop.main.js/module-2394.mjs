@@ -1,7 +1,6 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 import { watchRoundWidget } from "./allde-round-preview.mjs";
 import { bindCompanionChat } from './allde-companion.mjs';
-import { IViewsService as CompanionViewsService } from './module-1246.mjs';
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/chatWidget.ts
 import { $, Dimension, EventType, addDisposableListener, addStandardDisposableListener, append, clearNode, findParentWithClass, getTopLeftOffset, getWindow, isAncestor, scheduleAtNextAnimationFrame, setVisibility } from "./module-0075.mjs";
@@ -695,11 +694,7 @@ var ChatWidget = class extends Disposable {
     const renderStyle = this.viewOptions.renderStyle;
     const renderInputToolbarBelowInput = this.viewOptions.renderInputToolbarBelowInput ?? false;
     this.container = append(parent, $58(".interactive-session"));
-    this._ocCompanion = this._register(bindCompanionChat(this.container, () => this.viewModel, () => this._visible,
-      id => this.instantiationService.invokeFunction(accessor => {
-        const views = accessor.get(CompanionViewsService);
-        return views.isViewVisible(id) || views.openView(id, false);
-      })));
+    this._ocCompanion = this._register(bindCompanionChat(this.container, () => this.viewModel, () => this._visible));
     if (this.viewOptions.persistentContentHeight) {
       this.container.classList.add(chatFloatingPersistentContentClass);
       this.container.style.setProperty(chatPersistentContentHeightVariable, `${this.viewOptions.persistentContentHeight}px`);
