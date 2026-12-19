@@ -98,6 +98,18 @@ var PromptTimelineWidgetContrib = class extends Disposable {
     this._enablement.add(toDisposable(() => rail.domNode.remove()));
     rail.setFilesProvider((tick) => model.getRequestFiles(tick));
     this._enablement.add(rail.onDidSelect((requestId) => model.reveal(requestId)));
+    if (rail.onDidExpand) {
+      this._enablement.add(rail.onDidExpand(({ requestIds, targetRequestId }) => {
+        model.expandGroup(requestIds);
+        model.reveal(targetRequestId);
+      }));
+    }
+    if (rail.onDidCollapse) {
+      this._enablement.add(rail.onDidCollapse(() => model.collapseExpandedGroup()));
+    }
+    if (rail.onDidChangeRailHeight) {
+      this._enablement.add(rail.onDidChangeRailHeight((h) => model.setRailHeight(h)));
+    }
     this._enablement.add(rail.onDidReview((tick) => {
       void model.reviewChanges(tick);
     }));
@@ -109,14 +121,20 @@ var PromptTimelineWidgetContrib = class extends Disposable {
     }
     const inputPart = this.widget.inputPart;
     this._enablement.add(autorun((reader) => {
-      rail.domNode.style.setProperty("--prompt-timeline-bottom", `${inputPart.height.read(reader)}px`);
+      const inputHeight = inputPart.height.read(reader);
+      rail.domNode.style.setProperty("--prompt-timeline-bottom", `${inputHeight}px`);
+      const measured = rail.domNode.clientHeight || Math.max(0, host.clientHeight - inputHeight);
+      if (measured > 0) {
+        model.setRailHeight(measured);
+      }
     }));
-    // allde chat-timeline-rail: 刻度条也逐条列出每一次提问（不再按时间分桶合并），当前位置跟随正在看的那一条。
-    const ticksObs = model.promptTicks;
-    const activeObs = railStyle === "gutter" ? model.activePromptId : { read: (reader) => model.activePromptId.read(reader) ?? model.activeRequestId.read(reader) };
+    // allde chat-timeline-rail: 横条刻度在对话过多时按时间压缩为粗横条，点击压缩条跳到最上方对话并展开内部横条。
+    const ticksObs = railStyle === "gutter" ? model.promptTicks : model.ticks;
+    const activeObs = { read: (reader) => model.activePromptId.read(reader) ?? model.activeRequestId.read(reader) };
     this._enablement.add(autorun((reader) => {
       const ticks = ticksObs.read(reader);
-      rail.domNode.classList.toggle("hidden", ticks.length < MIN_RAIL_PROMPTS && !ticks.some((t) => !!t.ocMath || t.ocPelican));
+      const promptCount = ticks.reduce((sum, t) => sum + (t.count || 1), 0);
+      rail.domNode.classList.toggle("hidden", promptCount < MIN_RAIL_PROMPTS && !ticks.some((t) => !!t.ocMath || t.ocPelican));
       rail.setTicks(ticks);
     }));
     this._enablement.add(autorun((reader) => {

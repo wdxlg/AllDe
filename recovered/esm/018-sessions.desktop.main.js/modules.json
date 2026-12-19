@@ -354392,6 +354392,10 @@
     {
       "file": "allde-round-preview.mjs",
       "modulePath": "maintained/shared/allde-round-preview.mjs"
+    },
+    {
+      "file": "allde-timeline-compress.mjs",
+      "modulePath": "maintained/shared/allde-timeline-compress.mjs"
     }
   ],
   "publicExports": [

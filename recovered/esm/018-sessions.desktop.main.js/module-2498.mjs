@@ -2,6 +2,7 @@
 // Artifact: resources/app/out/vs/sessions/sessions.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/promptTimeline/promptTimelineModel.ts
 import { OC_PELICAN_PROMPT } from "./oc-builtin-pelican.mjs";
+import { compressPromptTimeline } from "./allde-timeline-compress.mjs";
 import { ocChoosePelicanUri, ocReadPelicanDrawing } from "./oc-pelican-preview.mjs";
 import { ocCollectTurnArtifacts } from "./module-2234.mjs";
 import { recordedTurnStats } from "./module-1188.mjs";
@@ -191,6 +192,8 @@ var PromptTimelineModel = class extends Disposable {
     this.fileService = fileService;
     /** All user prompts in the chat, updated as the transcript changes. */
     this._prompts = observableValue(this, []);
+    this._railHeight = observableValue(this, 0);
+    this._expandedRequestIds = observableValue(this, []);
     /** The chat editing session for this chat, if one exists (local or agent-host). */
     this._editingSession = derived(this, (reader) => {
       const resource = this._sessionResource.read(reader);
@@ -200,16 +203,35 @@ var PromptTimelineModel = class extends Disposable {
       this.chatEditingService.editingSessionsObs.read(reader);
       return this.chatEditingService.getEditingSession(resource);
     });
-    /** Recency-bucketed ticks, capped to a fixed maximum so each keeps a >=24px slot. */
+    /** Time-compressed ticks for the ruler rail, unfolding any user-expanded compressed group in place. */
     this._baseTicks = derived(this, (reader) => {
       const prompts = this._prompts.read(reader);
-      return budgetBucketPrompts(prompts, Date.now(), MAX_TICKS).map((bucket) => ({
+      const railHeight = this._railHeight.read(reader);
+      const expandedRequestIds = this._expandedRequestIds.read(reader);
+      return compressPromptTimeline(prompts, {
+        now: Date.now(),
+        railHeight,
+        expandedRequestIds
+      }).map((bucket) => ({
         requestId: bucket.prompt.requestId,
         allRequestIds: bucket.prompts.map((p) => p.requestId),
+        prompts: bucket.prompts,
         text: bucket.prompt.text,
         timestamp: bucket.prompt.timestamp,
+        startTime: bucket.startTime,
+        endTime: bucket.endTime,
+        multiDay: bucket.multiDay,
+        timeRangeLabel: bucket.timeRangeLabel,
+        barHeightPx: bucket.barHeightPx,
+        compressed: bucket.compressed,
+        expandedMember: bucket.expandedMember,
+        expandedPos: bucket.expandedPos,
         count: bucket.count,
-        ariaLabel: bucket.prompt.ocMath ? (bucket.prompt.ocMathReply || bucket.prompt.text) : bucket.count === 1 ? localize(11588, null, bucket.prompt.text) : localize(11589, null, bucket.count, bucket.prompt.text),
+        ariaLabel: bucket.prompt.ocMath
+          ? (bucket.prompt.ocMathReply || bucket.prompt.text)
+          : bucket.count === 1
+            ? localize(11588, null, bucket.prompt.text)
+            : `${bucket.timeRangeLabel || ""} (${bucket.count} 轮对话) ${bucket.prompt.text}`.trim(),
         ...this._pelicanTick(bucket.prompt),
         ...(bucket.prompt.ocMath ? { ocMath: bucket.prompt.ocMath, ocMathReply: bucket.prompt.ocMathReply ?? "" } : {})
       }));
@@ -418,8 +440,30 @@ var PromptTimelineModel = class extends Disposable {
     this._turnResults = new Map();
     this._signalCache.clear();
     this._previewCache.clear();
+    if (this._expandedRequestIds.get().length > 0) {
+      this._expandedRequestIds.set([], void 0);
+    }
     this._viewModelListener.value = this.widget.viewModel?.onDidChange(() => this._recompute());
     this._recompute();
+  }
+  setRailHeight(height) {
+    const rounded = Number.isFinite(height) && height > 0 ? Math.round(height / 8) * 8 : 0;
+    if (rounded !== this._railHeight.get()) {
+      this._railHeight.set(rounded, void 0);
+    }
+  }
+  expandGroup(requestIds) {
+    const next = Array.isArray(requestIds) ? requestIds.filter(Boolean) : [];
+    const prev = this._expandedRequestIds.get();
+    if (next.length === prev.length && next.every((id, idx) => id === prev[idx])) {
+      return;
+    }
+    this._expandedRequestIds.set(next, void 0);
+  }
+  collapseExpandedGroup() {
+    if (this._expandedRequestIds.get().length > 0) {
+      this._expandedRequestIds.set([], void 0);
+    }
   }
   _pelicanTick(prompt) {
     if (!prompt.ocPelican) return {};
@@ -592,7 +636,10 @@ var PromptTimelineModel = class extends Disposable {
       this.widget.reveal(items[index2], 0);
     }
     const owningTick = this._baseTicks.get().find((t2) => t2.allRequestIds.includes(requestId));
-    this._activeRequestId.set(owningTick?.requestId ?? requestId, void 0);
+    transaction((tx) => {
+      this._activePromptId.set(requestId, tx);
+      this._activeRequestId.set(owningTick?.requestId ?? requestId, tx);
+    });
   }
   /**
    * Reveals the prompt the sticky header currently names (the prompt scrolled to the top). Used when the

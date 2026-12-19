@@ -89,6 +89,12 @@ var PromptTimelineRulerRail = class extends Disposable {
     this._focused = false;
     this._onDidSelect = this._register(new Emitter());
     this.onDidSelect = this._onDidSelect.event;
+    this._onDidExpand = this._register(new Emitter());
+    this.onDidExpand = this._onDidExpand.event;
+    this._onDidCollapse = this._register(new Emitter());
+    this.onDidCollapse = this._onDidCollapse.event;
+    this._onDidChangeRailHeight = this._register(new Emitter());
+    this.onDidChangeRailHeight = this._onDidChangeRailHeight.event;
     this._onDidReview = this._register(new Emitter());
     this.onDidReview = this._onDidReview.event;
     this._onDidReviewFile = this._register(new Emitter());
@@ -101,6 +107,11 @@ var PromptTimelineRulerRail = class extends Disposable {
     this._card = this._register(new PromptTimelineCard(this._domNode));
     this._register(this._card.onDidReview((tick) => this._onDidReview.fire(tick)));
     this._register(this._card.onDidReviewFile((e4) => this._onDidReviewFile.fire(e4)));
+    this._register(this._card.onDidSelectTurn(({ tick, requestId }) => {
+      this._pendingFocusRequestId = requestId;
+      this._onDidExpand.fire({ requestIds: tick.allRequestIds, targetRequestId: requestId });
+    }));
+    this._register(this._card.onDidCollapseGroup(() => this._onDidCollapse.fire()));
     this._register(addDisposableListener(this._marksContainer, EventType.KEY_DOWN, (e4) => this._onMarksKeyDown(e4)));
     this._register(addDisposableListener(this._marksContainer, EventType.MOUSE_ENTER, (e4) => {
       this._laneTop = this._laneTopNow();
@@ -143,8 +154,13 @@ var PromptTimelineRulerRail = class extends Disposable {
     this._card.setFilesProvider(provider);
   }
   setTicks(ticks) {
-    ensureOcPromptTimelineMathStyles(getWindow(this._domNode).document);
-    const sameStructure = ticks.length === this._marks.length && ticks.every((t2, i2) => this._marks[i2]?.tick.requestId === t2.requestId);
+    const win = getWindow(this._domNode);
+    const doc = win.document;
+    ensureOcPromptTimelineMathStyles(doc);
+    const sameStructure = ticks.length === this._marks.length && ticks.every((t2, i2) => {
+      const prev = this._marks[i2]?.tick;
+      return prev?.requestId === t2.requestId && prev?.count === t2.count && prev?.expandedMember === t2.expandedMember && prev?.expandedPos === t2.expandedPos;
+    });
     if (sameStructure) {
       for (let i2 = 0; i2 < ticks.length; i2++) {
         this._renderMark(this._marks[i2], ticks[i2]);
@@ -153,8 +169,19 @@ var PromptTimelineRulerRail = class extends Disposable {
       this._relayout();
       return;
     }
-    const previousIds = new Set(this._marks.map((m) => m.tick.requestId));
-    const animateNew = previousIds.size > 0 && !this._reducedMotion;
+    const wasFocusedInMarks = this._marksContainer.contains(doc.activeElement);
+    const prevAllIds = new Set();
+    const prevTopById = new Map();
+    for (const m of this._marks) {
+      for (const id of m.tick.allRequestIds) {
+        prevAllIds.add(id);
+        if (m.lastTop !== void 0) {
+          prevTopById.set(id, m.lastTop);
+        }
+      }
+    }
+    const sameSession = prevAllIds.size > 0 && ticks.some((t) => t.allRequestIds.some((id) => prevAllIds.has(id)));
+    const animateNew = sameSession && !this._reducedMotion;
     this._markDisposables.clear();
     this._marks.length = 0;
     clearNode(this._marksContainer);
@@ -166,13 +193,20 @@ var PromptTimelineRulerRail = class extends Disposable {
       button.tabIndex = -1;
       const bar = append(button, $("span.prompt-timeline-ruler-bar"));
       const entry = { tick, button, bar };
-      if (animateNew && !previousIds.has(tick.requestId)) {
+      if (animateNew && !tick.allRequestIds.some((id) => prevAllIds.has(id))) {
         button.classList.add(ENTER_ANIMATION_CLASS);
         this._markDisposables.add(addDisposableListener(button, "animationend", () => button.classList.remove(ENTER_ANIMATION_CLASS)));
       }
       this._renderMark(entry, tick);
-      const requestId = tick.requestId;
-      this._markDisposables.add(addDisposableListener(button, EventType.CLICK, () => this._onDidSelect.fire(requestId)));
+      this._markDisposables.add(addDisposableListener(button, EventType.CLICK, () => {
+        const cur = entry.tick;
+        if (cur.count > 1 && cur.allRequestIds.length > 1) {
+          this._pendingFocusRequestId = cur.requestId;
+          this._onDidExpand.fire({ requestIds: cur.allRequestIds, targetRequestId: cur.requestId });
+        } else {
+          this._onDidSelect.fire(cur.requestId);
+        }
+      }));
       this._markDisposables.add(addDisposableListener(button, EventType.MOUSE_ENTER, () => this._showCard(entry)));
       this._markDisposables.add(addDisposableListener(button, EventType.FOCUS, () => {
         this._showCard(entry);
@@ -182,11 +216,50 @@ var PromptTimelineRulerRail = class extends Disposable {
       this._marks.push(entry);
     }
     this._ensureResizeObserver();
-    const activeIndex = this._marks.findIndex((m) => m.tick.requestId === this._activeRequestId);
+    const focusTargetId = this._pendingFocusRequestId ?? this._activeRequestId;
+    this._pendingFocusRequestId = void 0;
+    const activeIndex = this._marks.findIndex((m) => m.tick.requestId === focusTargetId || m.tick.allRequestIds.includes(focusTargetId));
     this._updateTabStops(activeIndex >= 0 ? activeIndex : 0);
     this._updateActiveClasses();
     this._relayout();
-    this._glideEnabler.value = scheduleAtNextAnimationFrame(getWindow(this._domNode), () => this._marksContainer.classList.add("glide"));
+    if (sameSession && !this._reducedMotion && prevTopById.size > 0) {
+      let hasMotion = false;
+      for (const entry of this._marks) {
+        if (entry.lastTop === void 0) continue;
+        let sum = 0;
+        let hits = 0;
+        for (const id of entry.tick.allRequestIds) {
+          const prevY = prevTopById.get(id);
+          if (prevY !== void 0) {
+            sum += prevY;
+            hits++;
+          }
+        }
+        if (hits > 0) {
+          const originY = sum / hits;
+          if (Math.abs(originY - entry.lastTop) >= RELAYOUT_MIN_DELTA) {
+            entry.button.style.top = `${originY}px`;
+            hasMotion = true;
+          }
+        }
+      }
+      if (hasMotion) {
+        void this._marksContainer.offsetHeight;
+        this._marksContainer.classList.add("glide");
+        for (const entry of this._marks) {
+          if (entry.lastTop !== void 0) {
+            entry.button.style.top = `${entry.lastTop}px`;
+          }
+        }
+      } else {
+        this._glideEnabler.value = scheduleAtNextAnimationFrame(win, () => this._marksContainer.classList.add("glide"));
+      }
+    } else {
+      this._glideEnabler.value = scheduleAtNextAnimationFrame(win, () => this._marksContainer.classList.add("glide"));
+    }
+    if (wasFocusedInMarks && activeIndex >= 0) {
+      this._marks[activeIndex]?.button.focus();
+    }
   }
   /** Roving tabindex: exactly one mark is tabbable so the toolbar is a single Tab stop. */
   _updateTabStops(focusIndex) {
@@ -226,6 +299,19 @@ var PromptTimelineRulerRail = class extends Disposable {
     const previous = entry.tick;
     entry.tick = tick;
     entry.button.setAttribute("aria-label", tick.ariaLabel);
+    const compressed = tick.count > 1;
+    entry.button.classList.toggle("oc-compressed", compressed);
+    entry.button.classList.toggle("oc-expanded-member", !!tick.expandedMember);
+    if (tick.expandedPos) {
+      entry.button.dataset.expandedPos = tick.expandedPos;
+    } else {
+      delete entry.button.dataset.expandedPos;
+    }
+    if (compressed) {
+      entry.bar.style.setProperty("--oc-cluster-h", `${tick.barHeightPx || 6}px`);
+    } else {
+      entry.bar.style.removeProperty("--oc-cluster-h");
+    }
     clearNode(entry.bar);
     const ocMath = tick.ocMath;
     if (tick.ocPelican) ocPelicanStyle(entry.bar.ownerDocument);
@@ -239,7 +325,7 @@ var PromptTimelineRulerRail = class extends Disposable {
       return;
     }
     const stat = tick.stat;
-    if (previous.text !== tick.text || previous.stat?.signature !== stat?.signature || previous.editStatus !== tick.editStatus) {
+    if (previous.text !== tick.text || previous.count !== tick.count || previous.timeRangeLabel !== tick.timeRangeLabel || previous.expandedMember !== tick.expandedMember || previous.stat?.signature !== stat?.signature || previous.editStatus !== tick.editStatus) {
       this._card.refreshIfShowing(tick);
     }
     const edited = !!stat && stat.added + stat.removed > 0;
@@ -263,7 +349,7 @@ var PromptTimelineRulerRail = class extends Disposable {
   }
   /** Lane-local Y of the active mark (the prompt currently scrolled to), or the nearest visible one. */
   _activeCenter() {
-    const active = this._marks.find((m) => m.tick.requestId === this._activeRequestId && m.baseCenter !== void 0);
+    const active = this._marks.find((m) => (m.tick.requestId === this._activeRequestId || m.tick.allRequestIds.includes(this._activeRequestId)) && m.baseCenter !== void 0);
     if (active?.baseCenter !== void 0) {
       return active.baseCenter;
     }
@@ -316,6 +402,7 @@ var PromptTimelineRulerRail = class extends Disposable {
   }
   setActive(requestId) {
     this._activeRequestId = requestId;
+    this._card.setActivePrompt?.(requestId);
     this._updateActiveClasses();
   }
   focusTick(requestId) {
@@ -382,7 +469,13 @@ var PromptTimelineRulerRail = class extends Disposable {
     const topById = new Map(layout2.marks.map((m) => [m.requestId, m.top]));
     const visible = [];
     for (const entry of this._marks) {
-      const top2 = topById.get(entry.tick.requestId);
+      let top2 = topById.get(entry.tick.requestId);
+      if (top2 === void 0) {
+        for (const id of entry.tick.allRequestIds) {
+          top2 = topById.get(id);
+          if (top2 !== void 0) break;
+        }
+      }
       if (top2 === void 0) {
         entry.button.classList.add("hidden");
         entry.lastTop = void 0;
@@ -427,18 +520,34 @@ var PromptTimelineRulerRail = class extends Disposable {
     if (n2 === 0) {
       return;
     }
-    const groupHeight = n2 * EVEN_PILL_SPACING;
-    let start;
-    let step;
-    if (groupHeight <= height) {
-      step = EVEN_PILL_SPACING;
-      start = (height - groupHeight) / 2 + step / 2;
-    } else {
-      step = (height - EVEN_PILL_SPACING) / (n2 - 1);
-      start = EVEN_PILL_SPACING / 2;
+    if (n2 === 1) {
+      visible[0].center = height / 2;
+      return;
     }
-    for (let i2 = 0; i2 < n2; i2++) {
-      visible[i2].center = start + i2 * step;
+    const gaps = [];
+    let totalSpan = 0;
+    for (let i2 = 0; i2 < n2 - 1; i2++) {
+      const cur = visible[i2].entry.tick;
+      const nxt = visible[i2 + 1].entry.tick;
+      let g = EVEN_PILL_SPACING;
+      if (cur.count > 1 || nxt.count > 1) {
+        g = 14.5;
+      }
+      if (cur.expandedMember !== nxt.expandedMember) {
+        g += 3;
+      }
+      gaps.push(g);
+      totalSpan += g;
+    }
+    const edgePad = 8;
+    const usable = Math.max(0, height - edgePad * 2);
+    const scale = totalSpan > usable && totalSpan > 0 ? usable / totalSpan : 1;
+    const actualSpan = totalSpan * scale;
+    let cursor = (height - actualSpan) / 2;
+    visible[0].center = cursor;
+    for (let i2 = 0; i2 < gaps.length; i2++) {
+      cursor += gaps[i2] * scale;
+      visible[i2 + 1].center = cursor;
     }
   }
   /**
@@ -514,7 +623,7 @@ var PromptTimelineRulerRail = class extends Disposable {
   }
   _updateActiveClasses() {
     for (const entry of this._marks) {
-      const isActive2 = entry.tick.requestId === this._activeRequestId;
+      const isActive2 = this._activeRequestId !== void 0 && (entry.tick.requestId === this._activeRequestId || entry.tick.allRequestIds.includes(this._activeRequestId));
       entry.button.classList.toggle("active", isActive2);
       if (isActive2) {
         entry.button.setAttribute("aria-current", "location");
@@ -546,9 +655,16 @@ var PromptTimelineRulerRail = class extends Disposable {
     const observer = new ResizeObserverCtor(() => {
       this._railHeight = this._domNode.clientHeight;
       this._domTop = this._domNode.getBoundingClientRect().top;
+      if (this._railHeight > 0) {
+        this._onDidChangeRailHeight.fire(this._railHeight);
+      }
       this._relayout();
     });
     observer.observe(this._domNode);
+    if (this._domNode.clientHeight > 0) {
+      this._railHeight = this._domNode.clientHeight;
+      this._onDidChangeRailHeight.fire(this._railHeight);
+    }
     this._register(toDisposable(() => observer.disconnect()));
   }
 };

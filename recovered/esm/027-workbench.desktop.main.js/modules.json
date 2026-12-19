@@ -345407,6 +345407,10 @@
     {
       "file": "ink-editor.mjs",
       "modulePath": "maintained/shared/ink-editor.mjs"
+    },
+    {
+      "file": "allde-timeline-compress.mjs",
+      "modulePath": "maintained/shared/allde-timeline-compress.mjs"
     }
   ],
   "publicExports": [
