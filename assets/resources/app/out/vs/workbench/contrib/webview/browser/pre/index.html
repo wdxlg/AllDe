@@ -5,7 +5,7 @@
 	<meta charset="UTF-8">
 
 	<meta http-equiv="Content-Security-Policy"
-		content="default-src 'none'; script-src 'sha256-yv1xOPN32tIxL3dr4/Fv+cVOSqNnms7YEpEXb60JcKg=' 'self'; frame-src 'self'; style-src 'unsafe-inline';">
+		content="default-src 'none'; script-src 'sha256-nyLSzzGzSboxpVrfWNc+IwxUlifNC9hkZecRyQdRXus=' 'self'; frame-src 'self'; style-src 'unsafe-inline';">
 
 	<!-- Disable pinch zooming -->
 	<meta name="viewport"
@@ -231,7 +231,11 @@
 		:root[data-allde-ui="1"]:has(> body.vscode-high-contrast),
 		:root[data-allde-ui="1"]:has(> body.vscode-high-contrast-light) {
 			--ad-line-rest: var(--vscode-contrastBorder, currentColor);
+			--ad-line-subtle: var(--vscode-contrastBorder, currentColor);
 			--ad-line-hover: var(--vscode-contrastActiveBorder, currentColor);
+		}
+		:root[data-allde-ui="1"] [hidden] {
+			display: none !important;
 		}
 
 		/* 统一消除点击/聚焦的原生蓝色外框残留；键盘 :focus-visible 改为中性淡白线 */
@@ -247,11 +251,8 @@
 			border-color: var(--ad-line-hover) !important;
 		}
 
-		/* 数字输入框：强制继承深浅主题色，彻底隐藏浏览器原生白色上下微调箭头 */
-		:root[data-allde-ui="1"] input[type="number"]:not(#allde-ui-wv) {
-			appearance: textfield;
-			-moz-appearance: textfield;
-			font-variant-numeric: tabular-nums;
+		/* 数字输入框：外观默认用 :where() 降权以兼容紧凑表单与画布微件，始终隐藏原生上下微调箭头 */
+		:where(:root[data-allde-ui="1"] input[type="number"]) {
 			color: var(--ad-fg-1);
 			background: var(--ad-bg-input);
 			border: 1px solid var(--ad-line-rest);
@@ -259,6 +260,11 @@
 			padding: 5px 10px;
 			min-height: 30px;
 			font: inherit;
+		}
+		:root[data-allde-ui="1"] input[type="number"] {
+			appearance: textfield;
+			-moz-appearance: textfield;
+			font-variant-numeric: tabular-nums;
 		}
 		:root[data-allde-ui="1"] input[type="number"]::-webkit-inner-spin-button,
 		:root[data-allde-ui="1"] input[type="number"]::-webkit-outer-spin-button {
@@ -281,7 +287,7 @@
 			:root[data-allde-ui="1"] select:not([multiple], [size]):not(#allde-ui-wv)::picker(select) {
 				appearance: base-select !important;
 			}
-			:root[data-allde-ui="1"] select:not([multiple], [size]):not(#allde-ui-wv) {
+			:where(:root[data-allde-ui="1"] select:not([multiple], [size], [hidden])) {
 				display: inline-flex;
 				align-items: center;
 				justify-content: space-between;
@@ -373,8 +379,8 @@
 			}
 		}
 
-		/* 普通复选框统一主题圆角样式（不干扰开关组件 .sw / .wk-switch / .tc-switch） */
-		:root[data-allde-ui="1"] input[type="checkbox"]:not(.wk-switch):not(.tc-switch):not(.sw input):not(#allde-ui-wv) {
+		/* 普通复选框统一主题圆角样式（不干扰开关组件 .sw / .wk-switch / .tc-switch / [role="switch"]，也不压过 ID 级显隐规则） */
+		:root[data-allde-ui="1"] input[type="checkbox"]:not(.wk-switch, .tc-switch, [role="switch"], [hidden], .sw input) {
 			appearance: none;
 			display: inline-grid;
 			place-content: center;
@@ -388,24 +394,34 @@
 			border-radius: 4px;
 			border: 1px solid color-mix(in srgb, var(--ad-fg-1) 24%, transparent);
 			background: var(--ad-bg-input);
-			color: var(--ad-accent-fg);
+			color: var(--ad-fg-1);
 			cursor: pointer;
 			transition: background-color var(--ad-ease), border-color var(--ad-ease);
 		}
-		:root[data-allde-ui="1"] input[type="checkbox"]:not(.wk-switch):not(.tc-switch):not(.sw input):not(#allde-ui-wv):hover:not(:disabled) {
+		:root[data-allde-ui="1"] input[type="checkbox"]:not(.wk-switch, .tc-switch, [role="switch"], [hidden], .sw input):hover:not(:disabled) {
 			border-color: color-mix(in srgb, var(--ad-fg-1) 42%, transparent);
 		}
-		:root[data-allde-ui="1"] input[type="checkbox"]:not(.wk-switch):not(.tc-switch):not(.sw input):not(#allde-ui-wv):checked {
+		:root[data-allde-ui="1"] input[type="checkbox"]:not(.wk-switch, .tc-switch, [role="switch"], [hidden], .sw input):is(:checked, :indeterminate) {
 			background: var(--ad-accent-bg);
 			border-color: transparent;
+			color: var(--ad-accent-fg);
 		}
-		:root[data-allde-ui="1"] input[type="checkbox"]:not(.wk-switch):not(.tc-switch):not(.sw input):not(#allde-ui-wv):checked::before {
+		:root[data-allde-ui="1"] input[type="checkbox"]:not(.wk-switch, .tc-switch, [role="switch"], [hidden], .sw input):checked::before {
 			content: "";
 			width: 8px;
 			height: 4.5px;
 			border: solid currentColor;
 			border-width: 0 0 1.6px 1.6px;
 			transform: translateY(-1px) rotate(-45deg);
+		}
+		:root[data-allde-ui="1"] input[type="checkbox"]:not(.wk-switch, .tc-switch, [role="switch"], [hidden], .sw input):indeterminate::before {
+			content: "";
+			width: 8px;
+			height: 1.8px;
+			border: 0;
+			border-radius: 1px;
+			background: currentColor;
+			transform: none;
 		}
 		`;
 

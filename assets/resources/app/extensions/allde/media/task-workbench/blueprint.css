@@ -273,7 +273,7 @@ body:is(.vscode-light,.vscode-high-contrast-light) :is(.bp-state,.bp-run-state,#
 #bp-fields [aria-invalid=true] { border-color:var(--wk-err); }
 #bp-desc:empty { display:none; }
 .wf-approvals { flex:none; max-height:32vh; overflow:auto; }
-.wf-approval { padding:8px 14px; border-bottom:1px solid var(--wk-border); border-left:2px solid var(--wk-warn); background:var(--wk-surface); }
+.wf-approval { padding:8px 14px; border-bottom:1px solid var(--wk-border-subtle); border-left:2px solid var(--wk-warn); background:var(--wk-surface); }
 .wf-approval > .wk-grow { flex-basis:280px; }
 .wf-approval .bp-text { user-select:text; }
 @media (max-width:500px) {

@@ -20,6 +20,10 @@ test("host webview pre/index.html injects single canonical _alldeUiStyles after 
   assert.match(html, /:root\[data-allde-ui="1"\]/, "_alldeUiStyles must be scoped to data-allde-ui=1");
   assert.match(html, /@supports\s*\(\s*appearance:\s*base-select\s*\)/, "host _alldeUiStyles must own base-select picker styling");
   assert.match(html, /::-webkit-inner-spin-button/, "host _alldeUiStyles must own number spin-button suppression");
+  assert.match(html, /:root\[data-allde-ui="1"\]\s*\[hidden\]\s*\{\s*display:\s*none\s*!important;/, "host _alldeUiStyles must preserve [hidden] display:none over inline-flex/inline-grid rules");
+  assert.match(html, /:indeterminate::before/, "host _alldeUiStyles must style indeterminate checkboxes cleanly in both themes");
+  assert.doesNotMatch(html, /input\[type="number"\]:not\(#allde-ui-wv\)/, "number input base styles must not use ID specificity that crushes compact inputs and canvas widgets");
+  assert.doesNotMatch(html, /input\[type="checkbox"\][^\n{]*:not\(#allde-ui-wv\)/, "checkbox base styles must not use ID specificity that overrides page-level #id visibility rules (e.g. Memory panel .mem-sel)");
 });
 
 test("both workbench and sessions webview hosts whitelist AllDe UI viewTypes", () => {
@@ -55,6 +59,8 @@ test("settings modals and shared provider insights have no legacy override layer
   assert.doesNotMatch(mod161, /::-webkit-inner-spin-button/, "module-0161 must not duplicate number spin-button CSS");
   assert.doesNotMatch(mod161, /::-webkit-scrollbar/, "module-0161 must not define legacy scrollbar hacks");
   assert.doesNotMatch(mod161, /--vscode-button-border/, "module-0161 must not use --vscode-button-border");
+  assert.doesNotMatch(mod161, /\.sw span:before\{/, "OC_PROV_CSS must not define a competing .sw span:before knob alongside OC_UI_CSS .sw span:after");
+  assert.match(mod161, /#left:not\(\.picking\) \.mem-row:not\(\.pk\):hover \.mem-sel\{display:inline-grid\}/, "Memory panel hover checkbox must use inline-grid to align with _alldeUiStyles");
 
   const insights = read("recovered/shared/provider-insights-ui.mjs");
   assert.doesNotMatch(insights, /appearance:\s*base-select/, "provider-insights-ui must not duplicate base-select CSS");
@@ -83,6 +89,11 @@ test("task workbench, collaboration, floatball, and web-remote-ui have no legacy
 
   const workCss = read("assets/resources/app/extensions/allde/media/task-workbench/work.css");
   assert.doesNotMatch(workCss, /2px 锐利几何/, "work.css must not carry stale 2px design comments");
+  assert.match(workCss, /\.wk-divider\s*\{[^}]*background:\s*var\(--wk-border-subtle\)/, "work.css .wk-divider must use visible --wk-border-subtle (not transparent --wk-border)");
+  assert.match(workCss, /\.work-page\s+\.wk-detail-pane\s*\{[^}]*border-left:\s*1px solid var\(--wk-border-subtle\)/, "work.css .work-page .wk-detail-pane must use visible --wk-border-subtle");
+
+  const autoCss = read("assets/resources/app/extensions/allde/media/task-workbench/automation.css");
+  assert.match(autoCss, /body\.tc-body\s*\{[^}]*--tc-line:\s*var\(--oc-border-subtle\)/, "automation.css --tc-line must reference visible --oc-border-subtle (not transparent --oc-border)");
 
   const collabCss = read("assets/resources/app/extensions/allde/media/task-workbench/collaboration-native.css");
   assert.doesNotMatch(collabCss, /border-radius:\s*2px/, "collaboration-native.css must not use legacy 2px control radii");

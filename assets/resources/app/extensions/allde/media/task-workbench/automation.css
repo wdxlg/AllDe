@@ -4,7 +4,7 @@
 body { --oc-border: var(--ad-line-rest, transparent); --oc-border-subtle: var(--ad-line-subtle, color-mix(in srgb, var(--vscode-foreground) 7%, transparent)); --oc-border-hover: var(--ad-line-hover, rgba(255, 255, 255, 0.18)); --oc-card: var(--ad-bg-1, color-mix(in srgb, var(--vscode-foreground) 3.8%, var(--vscode-editor-background))); --oc-inset: var(--ad-bg-canvas, var(--vscode-editor-background)); --oc-shadow: none; --oc-muted: var(--vscode-descriptionForeground); --oc-radius: var(--ad-radius-l, 12px); --oc-radius-sm: var(--ad-radius-s, 6px); --oc-pill: 999px; }
 body.vscode-light,body.vscode-high-contrast-light { color-scheme: light; --oc-border-hover: var(--ad-line-hover, rgba(0, 0, 0, 0.18)); }
 body.vscode-dark,body.vscode-high-contrast { color-scheme: dark; }
-body.vscode-high-contrast,body.vscode-high-contrast-light { --oc-shadow: none; --oc-card: var(--vscode-editor-background); --oc-border: var(--vscode-contrastBorder,var(--vscode-widget-border)); }
+body.vscode-high-contrast,body.vscode-high-contrast-light { --oc-shadow: none; --oc-card: var(--vscode-editor-background); --oc-border: var(--vscode-contrastBorder,var(--vscode-widget-border)); --oc-border-subtle: var(--vscode-contrastBorder,var(--vscode-widget-border)); }
 * { box-sizing: border-box; }
 body { margin: 0; padding: 16px 20px 28px; color: var(--vscode-foreground); background: var(--vscode-editor-background); font: var(--vscode-font-size,13px)/1.5 var(--vscode-font-family); -webkit-font-smoothing: antialiased; }
 button,input,select,textarea { font: inherit; }
@@ -45,7 +45,7 @@ p { margin: 7px 0; }
 .toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 11px 15px; margin-bottom: 10px; }
 .toolbar p { margin: 0; flex: 1; min-width: 220px; }
 button[role=switch] { display: inline-flex; align-items: center; gap: 9px; padding: 4px 10px 4px 6px; }
-button[role=switch]::before { content: ""; flex: 0 0 auto; width: 30px; height: 16px; border-radius:6px; box-sizing: border-box; border: 1px solid var(--oc-border); background: radial-gradient(circle at 7px 50%,var(--oc-muted) 0 5px,transparent 5.5px) var(--vscode-input-background); }
+button[role=switch]::before { content: ""; flex: 0 0 auto; width: 30px; height: 16px; border-radius:6px; box-sizing: border-box; border: 1px solid var(--control-line, var(--oc-border-hover)); background: radial-gradient(circle at 7px 50%,var(--oc-muted) 0 5px,transparent 5.5px) var(--vscode-input-background); }
 button[role=switch][aria-checked=true]::before { border-color: transparent; background: radial-gradient(circle at 21px 50%,var(--vscode-button-foreground) 0 5px,transparent 5.5px) var(--vscode-button-background); }
 
 .feedback { margin: 0 2px 8px; min-height: 0; padding: 0; color: var(--oc-muted); overflow-wrap: anywhere; }
@@ -53,7 +53,7 @@ button[role=switch][aria-checked=true]::before { border-color: transparent; back
 .feedback.error:not(:empty) { color: var(--vscode-errorForeground); border-color: var(--vscode-inputValidation-errorBorder,var(--vscode-errorForeground)); background: var(--vscode-inputValidation-errorBackground,var(--oc-card)); }
 
 /* 页签 */
-.tabs { display: flex; flex-wrap: wrap; gap: 2px; margin: 0 0 12px; padding: 0; border-bottom: 1px solid var(--oc-border); background: transparent; }
+.tabs { display: flex; flex-wrap: wrap; gap: 2px; margin: 0 0 12px; padding: 0; border-bottom: 1px solid var(--oc-border-subtle); background: transparent; }
 .tabs button { min-height: 0; padding: 8px 12px 7px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--vscode-tab-inactiveForeground,var(--oc-muted)); background: transparent; }
 .tabs button:hover { background: transparent; color: var(--vscode-foreground); }
 .tabs button[aria-selected=true] { color: var(--vscode-tab-activeForeground,var(--vscode-foreground)); border-bottom-color: var(--vscode-focusBorder); }
@@ -89,7 +89,7 @@ summary::marker { color: var(--oc-muted); }
 .table-wrap { overflow: auto; }
 table { width: 100%; border-collapse: collapse; text-align: left; }
 th { color: var(--vscode-descriptionForeground); font-size: 12px; font-weight: 500; }
-th,td { padding: 7px 8px; border-bottom: 1px solid var(--oc-border); vertical-align: middle; }
+th,td { padding: 7px 8px; border-bottom: 1px solid var(--oc-border-subtle); vertical-align: middle; }
 td select { max-width: 190px; }
 .agent-id { display: block; color: var(--vscode-descriptionForeground); font-size: 11px; }
 .task-create { display: grid; grid-template-columns: 140px minmax(250px,1fr); gap: 8px 12px; padding: 13px 15px; margin-bottom: 10px; }
@@ -116,7 +116,7 @@ td select { max-width: 190px; }
 .rule-entry-header input:not([type=checkbox]) { flex: 1; min-width: 120px; margin: 0; }
 .rule-entry-header label { margin: 0; }
 .rule-entry textarea { margin: 0; }
-.effective-rule { border-bottom: 1px solid var(--oc-border); padding: 10px 0; }
+.effective-rule { border-bottom: 1px solid var(--oc-border-subtle); padding: 10px 0; }
 .effective-rule h3 { margin: 0 0 5px; font-size: 12px; font-weight: 600; }
 .effective-rule pre { margin: 0; max-height: 220px; }
 
@@ -130,7 +130,7 @@ td select { max-width: 190px; }
 .rule-entry.drop-after { box-shadow: 0 2px 0 var(--vscode-focusBorder); }
 .rule-name-picker { position: relative; flex: 1; min-width: 140px; }
 .rule-entry-header .rule-name-picker input { width: 100%; margin: 0; }
-.rule-name-options { position: absolute; top: calc(100% + 2px); left: 0; right: 0; z-index: 40; max-height: 240px; overflow-y: auto; padding: 3px; color: var(--vscode-quickInput-foreground,var(--vscode-foreground)); background: var(--vscode-quickInput-background,var(--vscode-editorWidget-background)); border: 1px solid var(--oc-border); border-radius: var(--oc-radius); box-shadow: 0 3px 12px var(--vscode-widget-shadow); }
+.rule-name-options { position: absolute; top: calc(100% + 2px); left: 0; right: 0; z-index: 40; max-height: 240px; overflow-y: auto; padding: 3px; color: var(--vscode-quickInput-foreground,var(--vscode-foreground)); background: var(--vscode-quickInput-background,var(--vscode-editorWidget-background)); border: 1px solid var(--oc-border-hover); border-radius: var(--oc-radius); box-shadow: 0 3px 12px var(--vscode-widget-shadow); }
 .rule-name-option,.rule-name-empty { padding: 5px 8px; border-radius: var(--oc-radius-sm); overflow-wrap: anywhere; }
 .rule-name-option { cursor: pointer; }
 .rule-name-option:hover,.rule-name-option.selected { color: var(--vscode-list-focusForeground,var(--vscode-foreground)); background: var(--vscode-list-focusBackground,var(--vscode-list-hoverBackground)); }
@@ -143,8 +143,8 @@ td select { max-width: 190px; }
 .task-create select[multiple],.editor select { width: 100%; }
 .editor select { margin-bottom: 12px; }
 .task-routing,.path-text { overflow-wrap: anywhere; }
-.attempt-history { margin-top: 12px; border-top: 1px solid var(--oc-border); padding-top: 10px; }
-.attempt-card { padding: 12px 0; border-bottom: 1px solid var(--oc-border); }
+.attempt-history { margin-top: 12px; border-top: 1px solid var(--oc-border-subtle); padding-top: 10px; }
+.attempt-card { padding: 12px 0; border-bottom: 1px solid var(--oc-border-subtle); }
 .attempt-card h3,.message-card h3 { margin: 0 0 7px; font-size: 13px; font-weight: 600; }
 .receipt-list { max-height: 420px; overflow: auto; padding-left: 24px; }
 .receipt-list li { margin: 9px 0; }
@@ -162,11 +162,11 @@ td select { max-width: 190px; }
 .team-editor .task-create { margin: 12px 0 0; padding: 0; border: 0; background: none; box-shadow: none; }
 .team-list { display: grid; gap: 10px; }
 .team-run { min-width: 0; }
-.team-jobs { margin-top: 14px; border-top: 1px solid var(--oc-border); padding-top: 12px; }
+.team-jobs { margin-top: 14px; border-top: 1px solid var(--oc-border-subtle); padding-top: 12px; }
 .staff-job { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--oc-border); border-left: 3px solid var(--vscode-focusBorder); border-radius: var(--oc-radius-sm); background: var(--oc-inset); }
 .staff-job h4 { margin: 0 0 6px; font-size: 13px; }
 .staff-job pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-#employee-mcp-fields { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--oc-border); }
+#employee-mcp-fields { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--oc-border-subtle); }
 #employee-api-fields .actions { margin: 0 0 10px; }
 @media (max-width:650px) { .staff-job { padding: 10px; } .team-editor { padding: 10px; } }
 
@@ -174,7 +174,7 @@ td select { max-width: 190px; }
 .board-heading { display:flex; align-items:baseline; justify-content:space-between; gap:12px; padding:15px 0 5px; }
 .board-heading h2 { margin-bottom:2px; }
 .board-columns { display:grid; grid-template-columns:repeat(5,minmax(185px,1fr)); gap:10px; overflow-x:auto; padding:2px 0 12px; }
-.board-column { min-width:185px; padding:10px; border-top:3px solid var(--oc-border); }
+.board-column { min-width:185px; padding:10px; border-top:3px solid var(--oc-border-subtle); }
 .board-column.review { border-top-color:var(--vscode-focusBorder); }
 .board-column.blocked { border-top-color:var(--vscode-errorForeground); }
 .board-column h3 { display:flex; justify-content:space-between; margin:0 0 10px; font-size:12px; }
@@ -186,8 +186,8 @@ td select { max-width: 190px; }
 .review-panel,.handoff-panel,.merge-panel { padding:13px 15px; margin:0 0 10px; }
 .review-panel h3,.handoff-panel h3 { font-size:12px; margin:10px 0 6px; }
 .review-layout { display:grid; grid-template-columns:minmax(300px,1.7fr) minmax(240px,1fr); gap:16px; }
-.review-diff { border:1px solid var(--oc-border); border-radius:var(--oc-radius-sm); max-height:580px; overflow:auto; background:var(--vscode-textCodeBlock-background); }
-.diff-row { display:grid; grid-template-columns:42px 42px minmax(0,1fr) auto; align-items:start; border-bottom:1px solid var(--oc-border); }
+.review-diff { border:1px solid var(--oc-border-subtle); border-radius:var(--oc-radius-sm); max-height:580px; overflow:auto; background:var(--vscode-textCodeBlock-background); }
+.diff-row { display:grid; grid-template-columns:42px 42px minmax(0,1fr) auto; align-items:start; border-bottom:1px solid var(--oc-border-subtle); }
 .diff-row code { white-space:pre-wrap; overflow-wrap:anywhere; padding:3px 5px; }
 .diff-number { color:var(--vscode-descriptionForeground); padding:3px; text-align:right; font:11px/1.7 var(--vscode-editor-font-family,var(--vscode-font-family)); }
 .diff-row.added { background:var(--vscode-diffEditor-insertedLineBackground,transparent); }
@@ -199,12 +199,12 @@ td select { max-width: 190px; }
 .review-thread select { width:100%; margin:4px 0; }
 .review-thread textarea { margin:5px 0; }
 .handoff-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
-.handoff-grid section+section { border-left:1px solid var(--oc-border); padding-left:16px; }
+.handoff-grid section+section { border-left:1px solid var(--oc-border-subtle); padding-left:16px; }
 .handoff-grid pre { max-height:300px; }
 .merge-controls { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:10px 0; }
 .merge-controls label { margin:0; }.merge-controls select { min-width:180px; flex:1; }
 .merge-preview ol { max-height:220px; overflow:auto; overflow-wrap:anywhere; }
-@media(max-width:800px) { .review-layout,.handoff-grid { grid-template-columns:1fr; } .handoff-grid section+section { border-left:0; border-top:1px solid var(--oc-border); padding:10px 0 0; } }
+@media(max-width:800px) { .review-layout,.handoff-grid { grid-template-columns:1fr; } .handoff-grid section+section { border-left:0; border-top:1px solid var(--oc-border-subtle); padding:10px 0 0; } }
 
 /* 规则中心：单列分区卡片，与“自定义”编辑器的 Bridge / 多模型协作页面同构。 */
 .rules-page main { display: flex; flex-direction: column; gap: 10px; }
@@ -216,8 +216,8 @@ td select { max-width: 190px; }
 .oc-field label { font-size: 12px; }
 .oc-card .scope-settings,.oc-card .editor-layout > *,.oc-card .storage,.oc-card .preview { border: 0; border-radius: 0; background: none; box-shadow: none; padding: 0; margin: 0; }
 .oc-card .scope-settings { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,320px),1fr)); gap: 12px 22px; }
-.rules-editor-layout { grid-template-columns: 200px minmax(0,1fr); gap: 0; margin: 0; padding-top: 10px; border-top: 1px solid var(--oc-border); }
-.oc-card .rules-editor-layout > aside { padding-right: 12px; border-right: 1px solid var(--oc-border); }
+.rules-editor-layout { grid-template-columns: 200px minmax(0,1fr); gap: 0; margin: 0; padding-top: 10px; border-top: 1px solid var(--oc-border-subtle); }
+.oc-card .rules-editor-layout > aside { padding-right: 12px; border-right: 1px solid var(--oc-border-subtle); }
 .oc-card .rules-editor-layout > .editor { padding-left: 16px; }
 .oc-collapsible { padding: 0; }
 .oc-collapsible > summary { display: flex; align-items: center; gap: 8px; padding: 11px 14px; cursor: pointer; list-style: none; color: var(--vscode-foreground); }
@@ -226,13 +226,13 @@ td select { max-width: 190px; }
 .oc-collapsible[open] > summary::before { transform: rotate(45deg); margin-top: -3px; }
 .oc-collapsible > summary:hover { background: var(--vscode-list-hoverBackground); border-radius: var(--oc-radius); }
 .oc-collapsible[open] > summary:hover { border-radius: var(--oc-radius) var(--oc-radius) 0 0; }
-.oc-card .oc-collapsible-body { padding: 12px 14px 14px; border-top: 1px solid var(--oc-border); }
+.oc-card .oc-collapsible-body { padding: 12px 14px 14px; border-top: 1px solid var(--oc-border-subtle); }
 .oc-collapsible-body > .hint:first-child:empty { display: none; }
 .rules-page .effective-rule:last-of-type { border-bottom: 0; }
-@media(max-width:720px) { .rules-editor-layout { grid-template-columns: 1fr; } .oc-card .rules-editor-layout > aside { padding: 0 0 10px; border-right: 0; border-bottom: 1px solid var(--oc-border); } .oc-card .rules-editor-layout > .editor { padding: 10px 0 0; } .oc-card-header-row { flex-direction: column; } }
+@media(max-width:720px) { .rules-editor-layout { grid-template-columns: 1fr; } .oc-card .rules-editor-layout > aside { padding: 0 0 10px; border-right: 0; border-bottom: 1px solid var(--oc-border-subtle); } .oc-card .rules-editor-layout > .editor { padding: 10px 0 0; } .oc-card-header-row { flex-direction: column; } }
 
 /* AllDe: 叠加规则 */
-.layer-block { padding: 12px 0 2px; border-top: 1px solid var(--oc-border); }
+.layer-block { padding: 12px 0 2px; border-top: 1px solid var(--oc-border-subtle); }
 .layer-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 8px; }
 .layer-head h4 { margin: 0 0 2px; font-size: 13px; }
 .layer-head button { flex: none; }
@@ -254,7 +254,7 @@ td select { max-width: 190px; }
 }
 
 /* 团队协作：画布 + 群聊 */
-body.tc-body { padding: 0; overflow: hidden; --tc-line: var(--oc-border); --tc-soft: color-mix(in srgb, var(--vscode-foreground) 6%, transparent); --tc-softer: color-mix(in srgb, var(--vscode-foreground) 3.5%, transparent); --tc-accent: var(--vscode-focusBorder); }
+body.tc-body { padding: 0; overflow: hidden; --tc-line: var(--oc-border-subtle); --tc-soft: color-mix(in srgb, var(--vscode-foreground) 6%, transparent); --tc-softer: color-mix(in srgb, var(--vscode-foreground) 3.5%, transparent); --tc-accent: var(--vscode-focusBorder); }
 .tc-body button { min-height: 0; }
 .tc-app { display: flex; flex-direction: column; height: 100vh; }
 .tc-grow { flex: 1; }
@@ -903,7 +903,7 @@ details[open]>:not(summary),.oc-collapsible[open]>.oc-collapsible-body{animation
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}}
 /* ==== oc-unified-ui-v1 END ==== */
 /* oc-unified-ui-v1 页面：规则中心 / 团队协作 */
-.rules-page .topbar{border:0!important;border-bottom:1px solid var(--oc-border,var(--vscode-widget-border))!important;border-radius:0!important;background:transparent!important;padding:4px 0 12px!important;margin-bottom:12px}
+.rules-page .topbar{border:0!important;border-bottom:1px solid var(--oc-border-subtle,var(--vscode-widget-border))!important;border-radius:0!important;background:transparent!important;padding:4px 0 12px!important;margin-bottom:12px}
 .rules-page .topbar h1{font-size:16px;font-weight:600}
 .rules-page .topbar-title p{font-size:12px;margin-top:2px}
 .rules-page .oc-card{border-radius:6px}
