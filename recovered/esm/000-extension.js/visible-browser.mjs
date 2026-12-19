@@ -36,10 +36,10 @@ export async function runVisibleBrowser(args, actor, owner, signal, resource, tu
     if(instance!=null&&node!=null)throw Error('请只选择实例或节点之一');
     if(selected==='default'&&(instance!=null||node!=null))throw Error('默认环境不接受实例或节点');
     if(selected!=='default'){
-      if(args.idle_minutes!==undefined)throw Error('Arena 页面使用独立租期，不能设置默认临时页的超时');
       if((selected==='instance'||selected==='instance_node')&&!instance)throw Error('需要指定实例');
       if(selected==='node'&&!node&&!instance)throw Error('需要指定节点或提供节点的实例');
-      return runArena('arena_browser',{...requestArgs,instance,node,mode:selected==='instance_node'?'node':selected},actor,resource,turnId,signal);
+      const {idle_minutes:_ignoredIdle,...arenaOpenArgs}=requestArgs;
+      return runArena('arena_browser',{...arenaOpenArgs,instance,node,mode:selected==='instance_node'?'node':selected},actor,resource,turnId,signal);
     }
   }else{
     if(mode!=null||instance!=null||node!=null)throw Error('页面环境已绑定，继续操作只需原 page_id');

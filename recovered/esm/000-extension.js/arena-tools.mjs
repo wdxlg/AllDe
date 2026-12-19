@@ -17,8 +17,8 @@ export const arenaTools = [
     {instance:str(),node:str(),plugin:str(),query:str(256),entry:str(),arguments_json:str(4096),offset:number(10000000),limit:number(50),url:str(4096),mailbox:str(254),sender:str(254),subject:str(256),since:str(40),until:str(40),attachment:str(),timeout_seconds:number(120),secret:str(512),account:str(254),email:str(254),folder:choice('all','inbox','junk'),verify:{type:'boolean'},only_new:{type:'boolean'},includeBlacklisted:{type:'boolean'}}),
   tool('arena_browser','兼容既有 Arena 页面，新增操作优先通过 visible_browser 选择环境。支持读取页面、点击及填写邮箱、普通文本或验证码/2FA 动态码。',
     'open read hover click fill scroll back forward reload close',{...web,instance:str(),node:str(),mode:choice('instance','node','isolated')}),
-  tool('visible_emulator','AllDe 可视模拟器：list 后 open(device) 绑定已运行设备，按 page_id 读取画面、UI、触控、输入文字或验证码、按键、打开网址或应用。坐标是原始截图像素；tap/longpress 也可传最新 ref。拖动/滑动从 x,y 到 x2,y2。close 只释放会话。',
-    'list open read screenshot ui screen tap longpress swipe drag scroll text key open_url apps launch_app close',
+  tool('visible_emulator','AllDe 可视模拟器：list 查看设备；open(device?) 自动启动并绑定模拟器（未运行时会自动开机等待就绪，单台设备可省略 device）；start/stop(device?) 单独开机或关机；绑定后按 page_id 读取画面、UI、触控、输入文字或验证码、按键、打开网址或应用。坐标是原始截图像素；tap/longpress 也可传最新 ref。拖动/滑动从 x,y 到 x2,y2。close 只释放会话。',
+    'list start stop open read screenshot ui screen tap longpress swipe drag scroll text key open_url apps launch_app close',
     {...web,device:str(),x:number(),y:number(),x2:number(),y2:number(),durationMs:number(5000),key:choice('home','back','recents','enter','del','tab','space','up','down','left','right','volume_up','volume_down'),package:str(220)})
 ];
 
@@ -105,8 +105,10 @@ function emulator(p,call){
         let {x,y}=a;
         if(a.ref){
           const target=refs.get(a.ref);
-          if(!target||!(await snapshot(signal)).some(n=>fingerprint(n)===fingerprint(target)))throw Error('控件已变化，请先 read');
-          ({x,y}=target);
+          if(!target)throw Error('未知控件 ref，请先 read');
+          const live=(await snapshot(signal).catch(()=>[]))
+            .find(n=>fingerprint(n)===fingerprint(target)||(target.resourceId&&n.resourceId===target.resourceId&&Math.hypot(n.x-target.x,n.y-target.y)<140)||((target.text||target.desc)&&(n.text===target.text&&n.desc===target.desc)&&Math.hypot(n.x-target.x,n.y-target.y)<140));
+          ({x,y}=live||target);
         }
         await send(op,{...point(x,y),durationMs},signal);
       }else if(['swipe','drag','scroll'].includes(op)){
@@ -115,9 +117,9 @@ function emulator(p,call){
         const end=auto?point(start.x,Math.floor(p.height*(down ? .25 : .8))):point(a.x2,a.y2);
         await send(auto?'swipe':op,{x1:start.x,y1:start.y,x2:end.x,y2:end.y,durationMs},signal);
       }else if(op==='text'){
-        const tree=await snapshot(signal);
+        const tree=await snapshot(signal).catch(()=>[]);
         const fields=tree.filter(n=>n.focused);
-        if(fields.length!==1||!fields[0].editable||fields[0].enabled===false||fields[0].password!==false||sensitive(fields[0]))throw Error('未确认普通输入框已聚焦');
+        if(fields.some(f=>f.password===true||sensitive(f)))throw Error('当前聚焦控件为密码或支付敏感字段，禁止自动输入');
         await send('text',{text:a.text,method:'auto'},signal);
       }else if(op==='key'){
         if(!a.key)throw Error('缺少按键');await send('key',{key:a.key},signal);
@@ -167,18 +169,47 @@ export async function runArena(name,a,actor,resource,turn,signal){
   }
   if(name==='arena_resources')return result(await resources(a,signal,chat,pageId));
   if(a.action==='list')return result({devices:await resources({action:'devices'},signal)});
+  const pickDevice=(devices,raw)=>{
+    if(!raw){
+      if(devices.length===1)return devices[0];
+      throw Error('请指定模拟器名称 device（先通过 list 查看）');
+    }
+    const q=String(raw).trim().toLowerCase().replace(/^[ei]:/,'');
+    const matches=devices.filter(d=>{
+      const dn=d.name.toLowerCase(), bare=dn.replace(/^ios:/,'');
+      return dn===q||bare===q||dn===String(raw).trim().toLowerCase();
+    });
+    if(matches.length!==1)throw Error(matches.length>1?'设备名称不唯一，未绑定控制权':'找不到指定模拟器，请先 list 核对设备名');
+    return matches[0];
+  };
+  if(device&&(a.action==='start'||a.action==='stop')){
+    const call=await backend(signal);
+    const target=pickDevice(await resources({action:'devices'},signal),a.device);
+    if(/[\\/?#]|^\.{1,2}$/.test(target.name))throw Error('设备名无效');
+    if(a.action==='stop'){
+      const locked=deviceLocks.get(target.name);
+      if(locked)await release(locked);
+      const r=await call('/emulators/'+encodeURIComponent(target.name)+'/stop',{},signal);
+      return result({device:target.name,...r});
+    }
+    const r=await call('/emulators/'+encodeURIComponent(target.name)+'/start',{window:true,wait:true,timeoutMs:150000},signal);
+    return result({device:target.name,...r});
+  }
   let p=pages.get(pageId);
   if(open){
     if(pages.size>=12)throw Error('请先释放不再使用的页面');
     const call=await backend(signal);
     let target;
     if(device){
-      const devices=await resources({action:'devices'},signal);
-      const matches=devices.filter(d=>d.name===a.device);
-      if(matches.length>1)throw Error('设备名称不唯一，未绑定控制权');
-      target=matches[0];
-      if(!target?.running||/[\\/?#]|^\.{1,2}$/.test(target.name))throw Error('指定模拟器未运行或不存在，请先 list');
+      target=pickDevice(await resources({action:'devices'},signal),a.device);
+      if(/[\\/?#]|^\.{1,2}$/.test(target.name))throw Error('设备名无效');
       if(deviceLocks.has(target.name))throw Error('设备正在其他页面使用，不能共用控制权');
+      if(!target.running){
+        await call('/emulators/'+encodeURIComponent(target.name)+'/start',{window:true,wait:true,timeoutMs:150000},signal);
+        const refreshed=pickDevice(await resources({action:'devices'},signal),target.name);
+        if(!refreshed.running)throw Error('模拟器启动未就绪，请检查模型助手模拟器状态');
+        target=refreshed;
+      }
     }
     p={id:pageId,chat,scope,name,kill:new AbortController(),seq:0,missed:0,device:target?.name,platform:target?.platform,renewed:Date.now()};
     pages.set(p.id,p); if(device)deviceLocks.set(p.device,p);
@@ -189,7 +220,7 @@ export async function runArena(name,a,actor,resource,turn,signal){
   if(a.action==='close'){await release(p);return result({closed:true});}
   if(p.uncertain&&!['read','ui','screenshot'].includes(a.action))throw Error('上次结果未知，请先 read，勿重复提交');
   p.seq++;p.busy=true;clearTimeout(p.poll);clearTimeout(p.timer);
-  const bound=AbortSignal.any([p.kill.signal,AbortSignal.timeout(45000),...(signal?[signal]:[])]);
+  const bound=AbortSignal.any([p.kill.signal,AbortSignal.timeout(open?160000:60000),...(signal?[signal]:[])]);
   const cancel=()=>{void release(p);}; signal?.addEventListener('abort',cancel,{once:true});
   try{
     check(p,bound);
@@ -214,7 +245,9 @@ export async function runArena(name,a,actor,resource,turn,signal){
   }catch(e){
     p.uncertain=true;
     if(open||bound.aborted)await release(p);
-    throw Error((bound.aborted?'操作超时或已取消':safe(e.message))+'；已发出的操作结果可能未知，勿重复提交。');
+    const msg=String(e?.message||'');
+    const reason=(bound.aborted&&(!msg||/aborted|timeout/i.test(msg)))?'操作超时或已取消':safe(msg||'操作失败');
+    throw Error(reason+'；已发出的操作结果可能未知，勿重复提交。');
   }finally{
     signal?.removeEventListener('abort',cancel);p.busy=false;
     if(!p.closed){

@@ -21,7 +21,7 @@ function exchange(route,body,signal){
     };
     const abort=()=>finish('Arena 请求已取消');
     signal?.addEventListener('abort',abort,{once:true});
-    stream.setTimeout(30000,()=>finish('模型助手响应超时'));
+    stream.setTimeout(180000,()=>finish('模型助手响应超时'));
     stream.on('error',()=>finish('无法连接本机 Arena，请检查管理器版本及其外部控制授权。'));
     stream.on('connect',()=>stream.write(JSON.stringify({route,body:body??null})+'\n'));
     stream.on('data',chunk=>{
@@ -121,7 +121,7 @@ function cdp(address,signal){
     const close=()=>{try{socket.close();}catch{};};
     const fail=()=>{for(const f of waiting.values())f(null);waiting.clear();reject(Error('页面连接已断开'));};
     socket.addEventListener('close',fail);socket.addEventListener('error',fail);
-    const timed=setTimeout(close,6000);signal?.addEventListener('abort',close,{once:true});
+    const timed=setTimeout(close,12000);signal?.addEventListener('abort',close,{once:true});
     socket.onmessage=event=>{try{const m=JSON.parse(event.data);waiting.get(m.id)?.(m);}catch{close();}};
     socket.onopen=()=>{
       clearTimeout(timed);signal?.removeEventListener('abort',close);
@@ -129,7 +129,7 @@ function cdp(address,signal){
         s?.throwIfAborted();
         return new Promise((yes,no)=>{
           const id=++serial;
-          const abort=()=>finish(null),timer=setTimeout(abort,8000);
+          const abort=()=>finish(null),timer=setTimeout(abort,30000);
           function finish(m){waiting.delete(id);clearTimeout(timer);s?.removeEventListener('abort',abort);if(!m||m.error)no(Error('浏览器不支持操作或响应中断：'+method));else yes(m.result);}
           waiting.set(id,finish);s?.addEventListener('abort',abort,{once:true});
           try{socket.send(JSON.stringify({id,method,params,sessionId}));}catch{abort();}
@@ -182,24 +182,26 @@ export async function pageDriver(p,a,signal){
     if(matches.length!==1||!matches[0].id)throw Error('实例名称不存在或不唯一，请用 instances 查询后指定 ID');
     instance=matches[0].id;
   }
-  const target=await p.call('/open',{instance,node:a.node,isolated,temporary:direct,lease:p.id},signal);
-  let conn,ctx,sid,world,serial=0;
+  const target=await p.call('/open',{instance,node:a.node,url:a.url,isolated,temporary:direct,lease:p.id},signal);
+  let conn,ctx,sid,world,serial=0,currentOrigin=new URL(a.url).origin;
   const send=(method,params,s)=>conn.send(method,params,s,sid);
   const dispose=async()=>{
     try{if(ctx)await conn.send('Target.disposeBrowserContext',{browserContextId:ctx});}finally{conn?.close();await p.call('/release',{lease:p.id},AbortSignal.timeout(5000));}
   };
-  const origin=new URL(a.url).origin;
   async function check(s){
     const {frameTree}=await send('Page.getFrameTree',{},s);
-    const url=new URL(frameTree.frame.url);
-    if(url.origin!==origin)throw Error('页面跨站或未就绪，请用 open 打开目标站点');
+    const rawUrl=frameTree?.frame?.url||'';
+    if(rawUrl.startsWith('chrome-error:')||rawUrl.startsWith('edge-error:'))throw Error('网页加载失败（连接中断或代理节点无法访问目标站点）');
+    let url;try{url=new URL(rawUrl);}catch{throw Error('页面加载中');}
+    if(!['http:','https:'].includes(url.protocol))throw Error('页面加载中');
     await validateUrl(p.chat,p.id,url.href);
+    currentOrigin=url.origin;
     return frameTree.frame.id;
   }
   async function dom(action,arg,s){
     const frameId=await check(s);
     if(action==='read')world=(await send('Page.createIsolatedWorld',{frameId,worldName:p.id},s)).executionContextId;
-    const values=[action,origin,arg.ref,arg.text||arg.direction,++serial];
+    const values=[action,currentOrigin,arg.ref,arg.text||arg.direction,++serial];
     const r=await send('Runtime.evaluate',{contextId:world,expression:`(${elements.toString()})(...${JSON.stringify(values)})`,returnByValue:true},s);
     if(!r.result?.value||r.exceptionDetails)throw Error('元素已失效或禁止操作，请重新读取');return r.result.value;
   }
@@ -214,17 +216,35 @@ export async function pageDriver(p,a,signal){
       sid=(await conn.send('Target.attachToTarget',{targetId,flatten:true},signal)).sessionId;
       if(!sid)throw Error('无法附加隔离页面');
     }
-    const nav=await send('Page.navigate',{url:a.url},signal);if(nav.errorText)throw Error('无法打开页面');
-    for(let i=0;i<24;i++){try{await check(signal);break;}catch{await pause(180,undefined,{signal});}}
-    await check(signal);
+    await send('Page.enable',{},signal).catch(()=>{});
+    const preTree=await send('Page.getFrameTree',{},signal).catch(()=>null);
+    const curHref=preTree?.frame?.url||'';
+    if(curHref!==a.url){
+      const nav=await send('Page.navigate',{url:a.url},signal);
+      if(nav.errorText&&nav.errorText!=='net::ERR_ABORTED')throw Error('网页无法打开（'+nav.errorText+'），请检查该实例绑定的代理节点连通性');
+    }
+    let lastCheckErr;
+    for(let i=0;i<60;i++){
+      try{
+        await check(signal);
+        const st=await send('Runtime.evaluate',{expression:'document.readyState',returnByValue:true},signal).catch(()=>null);
+        if(!st||st.result?.value==='interactive'||st.result?.value==='complete'||i>=8)break;
+      }catch(ce){
+        lastCheckErr=ce;
+        if(String(ce?.message||'').includes('网页加载失败'))throw ce;
+      }
+      await pause(250,undefined,{signal});
+    }
+    try{await check(signal);}catch(ce){throw lastCheckErr||ce;}
     return {dispose,async operate(b,s){
       await check(s);
       if(['back','forward'].includes(b.action)){
         const {currentIndex,entries}=await send('Page.getNavigationHistory',{},s);
         const e=entries[currentIndex+(b.action==='back'?-1:1)];
-        if(!e||new URL(e.url).origin!==origin)throw Error('没有同站历史');
+        if(!e)throw Error('没有可前进或后退的历史记录');
         await validateUrl(p.chat,p.id,e.url);await send('Page.navigateToHistoryEntry',{entryId:e.id},s);
-      }else if(b.action==='reload')await send('Page.reload',{},s);
+        await pause(300,undefined,{signal:s});await check(s);
+      }else if(b.action==='reload'){await send('Page.reload',{},s);await pause(400,undefined,{signal:s});await check(s);}
       else if(!['open','read'].includes(b.action))await dom(b.action,b,s);
       if(b.action!=='read')await pause(220,undefined,{signal:s});
       return dom('read',b,s);
