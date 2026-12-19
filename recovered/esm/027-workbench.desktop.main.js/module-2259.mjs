@@ -586,7 +586,7 @@ function ocMergeRequestEdits(base, diffs) {
   return [...byPath.values()].filter(edit => !edit.snapshotOnly);
 }
 /** 本轮 present_files（AI 主动交付，工具卡 presentationKind = artifacts）交付了哪些文件。产物只认它。 */
-import { publishCompanionFiles } from './allde-companion.mjs';
+import { publishCompanionFiles, markPreviewResource } from './allde-companion.mjs';
 function ocCollectTurnArtifacts(element) {
   let parts = [];
   try {
@@ -832,7 +832,8 @@ function ocHideInlineDupMedia(part) {
   const apply = () => {
     let changed = false;
     for (const el of root.querySelectorAll("img, video, audio, a")) {
-      if (el.closest(".oc-turn-files, .oc-chat-artifacts")) continue;
+      // Preserve direct preview targets. The footer can compact an exact duplicate.
+      if (el.closest(".oc-turn-files, .oc-chat-artifacts, .oc-reply-browser-slot") || el.tagName !== 'A' || el.querySelector('img,video,audio')) continue;
       let src = "";
       if (el.tagName === "A") src = el.dataset?.href || el.getAttribute("href") || "";
       else src = el.getAttribute("src") || el.querySelector?.("source")?.getAttribute("src") || "";
@@ -871,7 +872,13 @@ function installOcRichArtifactStyle(doc) {
   const st = doc.createElement("style");
   st.id = "oc-rich-artifacts-v6-vscode-vector";
   st.textContent = [
-    ".oc-turn-files { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }",
+    ".oc-turn-files { display:flex; flex-direction:column; gap:10px; margin-top:12px; flex:0 0 auto; min-width:0; height:auto; }",
+    ".oc-turn-files > .oc-chat-artifacts,.oc-turn-files .oc-chat-artifacts-list { flex-shrink:0!important; height:auto!important; max-height:none!important; min-height:min-content; }",
+    ".oc-turn-files .oc-art-frameless-media { flex:0 0 auto!important; min-height:min-content!important; height:auto!important; max-height:none!important; }",
+    ".oc-turn-files .oc-art-frameless-media > :is(img,video) { flex-shrink:0!important; }",
+    ".oc-turn-files .oc-art-frameless-media.oc-linked-preview img.oc-art-pure-img { display:none!important; }",
+    ".oc-turn-files .oc-art-frameless-media.oc-linked-preview { width:min(100%,340px)!important; box-shadow:none!important; cursor:pointer!important; }",
+    ".oc-turn-files .oc-linked-preview .oc-media-hover-top { position:static!important; opacity:1!important; visibility:visible!important; display:flex!important; pointer-events:auto!important; background:var(--vscode-list-hoverBackground)!important; color:var(--vscode-foreground)!important; transform:none!important; min-height:36px; box-sizing:border-box; }",
     ".oc-turn-files:empty { display: none; }",
     ".oc-chat-changes { border: 1px solid var(--vscode-chat-requestBorder, var(--vscode-widget-border, rgba(128,128,128,0.26))); border-radius: 8px; padding: 3px 6px; background: color-mix(in srgb, var(--vscode-foreground) 2%, transparent); }",
     ".oc-chat-changes.is-expanded { padding-bottom: 6px; }",
@@ -1044,7 +1051,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     this._activeAudios = [];
     this.domNode = $(".oc-turn-files");
     // allde-chat-footer-cache-20261217: 缓存失效（内容变了）时先按上次高度占位，算完再放开，避免虚拟列表高度估算来回抖。
-    if (!ocCached && ocUi?.height > 0) this.domNode.style.minHeight = `${ocUi.height}px`;
+    if (ocUi?.height > 0) this.domNode.style.minHeight = `${ocUi.height}px`;
     installOcRichArtifactStyle(this.domNode.ownerDocument);
     this._webSourcesNode = this.domNode.appendChild($(".oc-chat-web-sources"));
     this._artifactsNode = this.domNode.appendChild($(".oc-chat-artifacts"));
@@ -1097,6 +1104,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     this._heightRaf = mainWindow.requestAnimationFrame(() => {
       this._heightRaf = 0;
       if (this._store.isDisposed) return;
+      if (!this.domNode.isConnected) return;
       const h = this.domNode.offsetHeight;
       if (h !== this._lastReportedHeight) {
         this._lastReportedHeight = h;
@@ -1319,7 +1327,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
       res.related.map((x) => [ocUriKey(x.uri), x.parentDir])
     ]);
     ocFooterLru(OC_FOOTER_CACHE, this._ocCacheKey, { artifacts: res.artifacts, related: res.related, sig, checkedAt: Date.now() }, OC_FOOTER_CACHE_MAX);
-    this.domNode.style.minHeight = "";
+    if (!this._ocPendingMedia) this.domNode.style.minHeight = "";
     if (sig === this._ocRenderedSig) return; // 文件状态没变：不动 DOM，高度不跳
     this._ocRenderedSig = sig;
     if (res.artifacts !== this._artifacts) {
@@ -1340,6 +1348,8 @@ var ChatOcArtifactsContentPart = class extends Disposable {
   }
   onDidRemount() {
     this._htmlPreviewRemounts.forEach((remount) => remount());
+    this._lastReportedHeight = -1;
+    this._notifyHeightChanged();
   }
   _renderArtifacts() {
     const files = this.fileService;
@@ -1354,11 +1364,18 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     installOcRichArtifactStyle(this.domNode.ownerDocument);
     const items = this._artifacts;
     node.style.display = items.length ? "" : "none";
-    if (!items.length) { this._notifyHeightChanged(); return; }
+    this._ocPendingMedia = 0;
+    if (!items.length) { this.domNode.style.minHeight = ''; this._notifyHeightChanged(); return; }
     const list2 = node.appendChild($(".oc-chat-artifacts-list"));
     list2.classList.toggle("is-single", items.length === 1);
     const shown = this._artifactsExpanded ? items : items.slice(0, OC_ARTIFACT_COLLAPSED);
-    shown.forEach((item, index2) => this._renderArtifactCard(list2, item, index2));
+    shown.forEach((item, index2) => {
+      const previous = list2.lastElementChild;
+      this._renderArtifactCard(list2, item, index2);
+      const card = list2.lastElementChild;
+      if (card && card !== previous && !item.unavailable) markPreviewResource(card, item.uri, false);
+    });
+    if (!this._ocPendingMedia) this.domNode.style.minHeight = '';
     ocHideInlineDupMedia(this);
     this._notifyHeightChanged();
     if (items.length > OC_ARTIFACT_COLLAPSED) {
@@ -1527,6 +1544,17 @@ var ChatOcArtifactsContentPart = class extends Disposable {
       this._register(this.hoverService.setupDelayedHover(wrap, () => ({ content: fullTip() })));
 
       if (isImage) {
+        // A send can recycle the entire previous reply, including its blob URLs.
+        // Keep the last measured height until all the new image nodes settle.
+        this._ocPendingMedia++;
+        let settled = false;
+        const settledImage = () => {
+          if (settled || this._store.isDisposed || generation !== this._mediaGeneration) return;
+          settled = true;
+          if (--this._ocPendingMedia === 0) this.domNode.style.minHeight = '';
+          this._lastReportedHeight = -1;
+          this._notifyHeightChanged();
+        };
         ocFooterReadFile(this.fileService,item,{limits:{size:30*1024*1024}}).then((data) => {
           if (this._store.isDisposed || this._mediaGeneration!==generation) return;
           const mime = ext === "svg" ? "image/svg+xml" : ext === "jpg" ? "image/jpeg" : ext === "ico" ? "image/x-icon" : `image/${ext}`;
@@ -1535,8 +1563,9 @@ var ChatOcArtifactsContentPart = class extends Disposable {
           const img = doc.createElement("img");
           img.className = ext === "svg" ? "oc-art-pure-img is-svg" : "oc-art-pure-img";
           img.alt = item.name;
-          img.onerror = () => mediaFallback("图片无法预览");
+          img.onerror = () => { settledImage(); mediaFallback("图片无法预览"); };
           img.onload = () => {
+            settledImage();
             this._notifyHeightChanged();
             if (img.naturalWidth && img.naturalHeight) {
               const ramBytes = img.naturalWidth * img.naturalHeight * 4;
@@ -1549,7 +1578,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
           };
           img.src = url;
           wrap.insertBefore(img, hoverTop);
-        }, () => mediaFallback("图片暂时无法读取"));
+        }).catch(() => { settledImage(); mediaFallback("图片暂时无法读取"); });
       } else {
         const vid = doc.createElement("video");
         vid.className = "oc-art-pure-video";

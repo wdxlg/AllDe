@@ -14,7 +14,7 @@ import { IInstantiationService } from "./module-0077.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/widget/chatContentParts/toolInvocationParts/chatGeneratedImageResultSubPart.ts
-import { publishCompanionImages } from './allde-companion.mjs';
+import { publishCompanionImages, markPreviewResource } from './allde-companion.mjs';
 import { IFileService as CompanionImageFiles } from './module-0269.mjs';
 function getGeneratedImageResultParts(details, sessionResource, toolCallId) {
   if (!details) {
@@ -86,6 +86,7 @@ var ChatGeneratedImageResultSubPart = class extends BaseChatToolInvocationSubPar
     const resourceGroup = this._register(instantiationService.createInstance(ChatResourceGroupWidget, parts, { showImageInHover: false }));
     this._register(resourceGroup.onDidChangeHeight(() => this._onDidChangeHeight.fire()));
     this.domNode = $(".chat-generated-image-result", void 0, resourceGroup.domNode);
+    markPreviewResource(this.domNode, parts.map(part => part.uri), true);
     const hasMultipleGeneratedImages = getGeneratedImageResultCount(context2.content) > 1;
     this.domNode.classList.toggle("multiple", hasMultipleGeneratedImages);
   }

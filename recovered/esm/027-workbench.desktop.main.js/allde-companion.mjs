@@ -1,9 +1,9 @@
 // One store per workbench window. Only chat widgets can change the selected
 // conversation. In particular, an async file read or background tool cannot.
-import { getZoomFactor } from './module-0018.mjs';
-import { BrowserOverlayManager } from './module-4054.mjs';
-import { ocCreateInlineHtmlPreview, ocInjectHtmlBase } from './allde-file-preview.mjs';
-import { asWebviewUri } from './module-1911.mjs';
+import { makeSurface } from './companion-surface.mjs';
+import { createStage } from './companion-previews.mjs';
+import { bindOutputs, browserGroup, mediaKey, selectPreview } from './companion-content.mjs';
+export { markPreviewResource } from './companion-content.mjs';
 
 export const companionViewId = 'allde.companion.view';
 const chats = new Map();
@@ -102,7 +102,10 @@ function pageInfo(tab) {
   const model = tab.input.model;
   let host = '';
   try { host = new URL(model?.url || tab.input.url).host; } catch {}
-  return {title:String(model?.title || host || '网页').slice(0,180),host,icon:model?.favicon ?? tab.input.favicon};
+  const icon = String(model?.favicon || tab.input.favicon || '');
+  const fresh = /^data:image\//i.test(icon) && icon.length < 524288;
+  return {title:String(model?.title || host || '网页').slice(0,180),host,
+    icon:fresh ? icon : host === tab.host ? tab.icon : undefined};
 }
 function refreshBusy(s) {
   // Concurrent subagents can have separate drivers in one conversation.
@@ -111,9 +114,10 @@ function refreshBusy(s) {
     if (tab.caption && (!s.busy || tab.order > s.busy.order)) s.busy = tab;
   }
 }
-export function registerCompanionPage(key, input, close) {
+export function registerCompanionPage(key, input, close, io) {
   const s = state(key);
-  const tab = {input,close,id:input.id,turns:new Set(),kind:'page',order:++sequence};
+  const surface = makeSurface(io,input.model);
+  const tab = {input,close,surface,reveal:io.reveal,id:input.id,turns:new Set(),kind:'page',order:++sequence};
   s.tabs.set(tab.id,tab);
   s.history.set(tab.id,tab);
   const update = () => {
@@ -121,9 +125,11 @@ export function registerCompanionPage(key, input, close) {
     Object.assign(tab,pageInfo(tab));
     notify(key);
   };
-  const listeners = [input.model.onDidChangeTitle(update), input.model.onDidChangeFavicon(update), input.model.onDidNavigate(update)];
+  const listeners = [input.model.onDidChangeTitle(update), input.model.onDidChangeFavicon(update),
+    input.model.onDidNavigate(() => { surface.refresh(true); update(); })];
   update();
   return {
+    indicate(caption,facts) { surface.indicate(caption,facts); },
     start(caption, requestId) {
       const turn = requestId || currentTurn(key);
       if (turn) { tab.turns.add(String(turn)); tab.rank = rememberTurn(s,String(turn)); }
@@ -133,15 +139,19 @@ export function registerCompanionPage(key, input, close) {
       tab.caption = caption;
       s.busy = tab;
       s.choice = tab;
+      surface.indicate(caption);
       notify(key);
       return () => {
         if (tab.order !== token) return;
         tab.caption = '';
+        surface.refresh();
         if (s.busy === tab) refreshBusy(s);
         update();
       };
     },
     dispose() {
+      surface.dispose();
+      if (s.manual === tab) s.manual = undefined;
       for (const listener of listeners) listener.dispose();
       s.tabs.delete(tab.id);
       s.history.set(tab.id,{id:tab.id,title:tab.title,host:tab.host,icon:tab.icon,turns:tab.turns,closed:true});
@@ -158,14 +168,20 @@ function publish(key, requestId, id, item) {
   const s = state(key);
   const turn = String(requestId);
   const rank = rememberTurn(s,turn);
-  const uid = `${turn}:${id}`;
+  const uid = `${turn}:${mediaKey(id)}`;
   const previous = s.media.get(uid);
-  if (previous && previous.stamp === item.stamp) return;
+  if (previous && (previous.stamp === item.stamp || (previous.load && item.src))) return previous;
   const medium = {...item,id:uid,order:++sequence,rank,turn};
+  if (previous && s.manual === previous) s.manual = medium;
   s.media.set(uid,medium);
   if (!s.choice || previous === s.choice || s.latest === turn || (!s.latest && rank >= (s.choice.rank ?? 0))) s.choice = medium;
-  while (s.media.size > 48) s.media.delete(s.media.keys().next().value);
+  while (s.media.size > 48) {
+    const victim = [...s.media.values()].find(x => x !== s.manual && x !== s.choice);
+    if (!victim) break;
+    s.media.delete(victim.id);
+  }
   notify(key);
+  return medium;
 }
 // Streaming tool cards are built before they have a DOM parent. Bind their
 // structured resources only when the matching response row receives them.
@@ -182,10 +198,13 @@ export function publishCompanionFiles(content, artifacts, read, webviews) {
     if (!file?.uri || file.unavailable) continue;
     const title = String(file.name || file.uri.path?.split('/').pop() || '');
     const ext = String(file.uri.path ?? title).split('.').pop().toLowerCase();
-    const kind = /^(html|htm|xhtml)$/.test(ext) ? 'html' : Object.hasOwn(imageTypes,ext) ? 'image' : '';
+    const kind = /^(html|htm|xhtml)$/.test(ext) ? 'html' : Object.hasOwn(imageTypes,ext) ? 'image' :
+      /^(mp4|webm|mov|m4v)$/.test(ext) ? 'video' : /^(mp3|wav|ogg|m4a|flac)$/.test(ext) ? 'audio' :
+      /^(md|txt|css|json|js|ts|yaml|yml|csv|xml|py|log)$/.test(ext) ? 'text' : '';
     if (!kind) continue;
+    const subtype = ({mp3:'mpeg',m4a:'mp4',m4v:'mp4',mov:'quicktime'})[ext] || ext;
     publish(key,content.requestId,String(file.uri),{
-      kind,title,stamp:`${file.mtime}:${file.size}`,mime:'image/'+imageTypes[ext],
+      kind,title,stamp:`${file.mtime}:${file.size}`,mime:kind === 'image' ? 'image/'+imageTypes[ext] : kind+'/'+subtype,
       webviews:kind === 'html' && file.uri.scheme === 'file' ? webviews : undefined, uri:file.uri,
       load:async () => (await read(file)).value.buffer
     });
@@ -213,19 +232,6 @@ function el(doc, tag, css, text) {
 const line = 'display:flex;align-items:center;gap:7px;min-width:0;';
 const truncate = 'min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
 const control = 'color:inherit;background:transparent;border:0;cursor:pointer;font:inherit;text-align:left;border-radius:5px;padding:4px;';
-function favicon(doc, tab) {
-  const wrap = el(doc,'span','display:grid;place-items:center;flex:none;width:16px;height:16px;border-radius:4px;overflow:hidden;background:var(--vscode-badge-background);color:var(--vscode-badge-foreground);font:600 11px system-ui;',tab.host?.replace(/^www\./,'').charAt(0).toUpperCase() || '↗');
-  const src = String(tab.icon ?? '');
-  // Use the favicon already fetched by the browser model, not a third-party site.
-  if (/^data:image\//i.test(src) && src.length < 262144) {
-    const img = el(doc,'img','width:16px;height:16px;object-fit:contain;');
-    img.alt = '';
-    img.onload = () => wrap.replaceChildren(img);
-    img.src = src;
-  }
-  wrap.title = tab.title;
-  return wrap;
-}
 export function syncBrowserDisclosure(tpl, element, key, current, height, open) {
   const slot = tpl.allDeReplyTaskSlot;
   const turn = String(element.requestId ?? '');
@@ -250,6 +256,8 @@ export function syncBrowserDisclosure(tpl, element, key, current, height, open) 
   row.append(head,list);
   slot.after(row);
   let last = '', frame = 0;
+  const pick = (item,node) => selectPreview(s,item,node,open,select,notify,companionViewId);
+  const group = browserGroup(head,list,iconLimit,pick);
   const render = changed => {
     if (changed && key !== changed) return;
     const tabs = [...s.history.values()].filter(t => t.turns.has(turn));
@@ -260,31 +268,8 @@ export function syncBrowserDisclosure(tpl, element, key, current, height, open) 
     const was = !row.hidden;
     row.hidden = !tabs.length;
     head.setAttribute('aria-expanded',String(expanded));
-    const arrow = el(doc,'span','font-size:12px;');
-    arrow.className = 'codicon codicon-chevron-'+(expanded?'down':'right');
-    const icons = el(doc,'span',line+'gap:3px;');
-    for (const tab of tabs.slice(0,iconLimit)) icons.append(favicon(doc,tab));
-    if (tabs.length > iconLimit) icons.append(el(doc,'span','font-size:11px;','+'+(tabs.length-iconLimit)));
     const active = tabs.some(t => !t.closed && t.activeTurn === turn && (t.caption || !element.isComplete));
-    head.replaceChildren(icons,el(doc,'span',truncate+(active?'color:var(--vscode-foreground);':''),active?'AI 正在使用浏览器':'AI 使用了浏览器'),arrow);
-    list.hidden = !expanded;
-    list.replaceChildren();
-    if (expanded) for (const tab of tabs) {
-      const button = el(doc,'button',control+line+'width:100%;');
-      button.type = 'button';
-      button.title = tab.title+' · '+tab.host;
-      button.disabled = !!tab.closed;
-      const detail = tab.closed ? '已关闭' : (tab.activeTurn === turn && tab.caption) || tab.host;
-      button.append(favicon(doc,tab),el(doc,'span',truncate+'flex:1;',tab.title),el(doc,'span',truncate+'max-width:38%;font-size:11px;',detail));
-      button.onclick = e => {
-        e.stopPropagation();
-        select(key);
-        s.choice = tab;
-        notify(key);
-        void open(companionViewId);
-      };
-      list.append(button);
-    }
+    group.update(tabs,expanded,active,turn);
     if ((was || tabs.length) && !frame) frame = doc.defaultView.requestAnimationFrame(() => { frame=0; if(row.isConnected) height(); });
   };
   head.onclick = e => {
@@ -293,47 +278,14 @@ export function syncBrowserDisclosure(tpl, element, key, current, height, open) 
     last = '';
     render(key);
   };
-  // Image generators also return Markdown. Only use images already rendered
-  // within this assistant message, never an upload or a guessed path.
-  const parent = slot.parentElement;
-  const onImage = event => {
-    const image = event.target;
-    if (tpl.currentElement !== element || image?.tagName !== 'IMG' || image.naturalWidth < 40 || image.naturalHeight < 40 || !image.closest('.rendered-markdown')) return;
-    if (image.closest('.oc-turn-files,.oc-chat-artifacts,.chat-request-bubble,.oc-reply-browser-slot,.interactive-request')) return;
-    const url = image.currentSrc || image.src;
-    if (!/^(?:data:image\/|blob:|vscode-file:|vscode-remote-resource:|https?:)/i.test(url)) return;
-    const id = image.getAttribute('data-href') || image.getAttribute('data-src') || url;
-    publish(key,turn,id,{title:image.alt || '回复图片',kind:'image',stamp:url,src:url});
-  };
-  parent.addEventListener('load',onImage,true);
-  const accept = node => {
-    if (node.nodeType !== 1 || tpl.currentElement !== element || !parent.contains(node)) return;
-    const receive = box => {
-      const deliver = inlineOutputs.get(box);
-      if (!deliver) return;
-      inlineOutputs.delete(box);
-      deliver({sessionResource:key, requestId:turn});
-    };
-    receive(node);
-    node.querySelectorAll('.oc-activity-inline-visual').forEach(receive);
-  };
-  const additions = new MutationObserver(records => {
-    if (rows.get(tpl) !== binding) return;
-    for (const record of records) for (const node of record.addedNodes) {
-      if (!row.contains(node)) accept(node);
-    }
-  });
-  additions.observe(parent,{childList:true,subtree:true});
-  queueMicrotask(() => {
-    if (rows.get(tpl) !== binding) return;
-    accept(parent);
-    for (const image of parent.querySelectorAll('.rendered-markdown img')) if (image.complete) onImage({target:image});
-  });
+  const parent = slot.closest('.interactive-item-container') || slot.parentElement;
+  const unbind = bindOutputs(parent,s,turn,{pick,height,publish,inlineOutputs,
+    alive:() => rows.get(tpl) === binding && tpl.currentElement === element});
   const binding = {key,element,render,dispose() {
     if (rows.get(tpl) !== binding) return;
-    additions.disconnect();
+    unbind();
+    group.dispose();
     observers.delete(render);
-    parent.removeEventListener('load',onImage,true);
     doc.defaultView.cancelAnimationFrame(frame);
     rows.delete(tpl);
     row.remove();
@@ -344,137 +296,51 @@ export function syncBrowserDisclosure(tpl, element, key, current, height, open) 
   render(key);
 }
 
-// A real BrowserView has one native surface. Do not move it into an editor
-// or create a second, unrelated navigation when the user changes tabs.
+// A manual selection belongs to its conversation, not to the pane, and
+// stays selected even as new tool results and page activity arrive.
 export function mountCompanionPane(container) {
-  const doc = container.ownerDocument, win = doc.defaultView;
-  const root = el(doc,'div','display:flex;flex-direction:column;width:100%;height:100%;overflow:hidden;');
-  const bar = el(doc,'div',line+'padding:5px 8px;border-bottom:1px solid var(--vscode-panel-border);');
-  const picker = el(doc,'select',truncate+'flex:1;padding:4px;background:var(--vscode-dropdown-background);color:var(--vscode-dropdown-foreground);border:1px solid var(--vscode-dropdown-border,transparent);');
-  picker.setAttribute('aria-label','当前对话的网页与产物');
-  const status = el(doc,'span',truncate+'font-size:11px;color:var(--vscode-descriptionForeground);');
-  const close = el(doc,'button',control+'font-size:16px;','×');
-  close.title = '关闭此网页';
-  close.setAttribute('aria-label',close.title);
-  const body = el(doc,'div','position:relative;flex:1;min-height:0;overflow:hidden;display:grid;place-items:center;grid-template:100% / 100%;');
-  bar.append(picker,status,close);
+  const doc = container.ownerDocument;
+  const root = el(doc,'div','display:flex;flex-direction:column;width:100%;height:100%;overflow:hidden;isolation:isolate;');
+  const bar = el(doc,'div',line+'padding:3px 7px;flex:none;color:var(--vscode-descriptionForeground);');
+  const title = el(doc,'span',truncate+'font-size:12px;flex:1;');
+  const body = el(doc,'div','position:relative;flex:1;min-height:0;overflow:hidden;');
+  const stage = createStage(body);
+  function action(name,icon,fn) {
+    const b = el(doc,'button',control);
+    b.type = 'button'; b.title = name;
+    b.className = 'codicon codicon-'+icon;
+    b.setAttribute('aria-label',name); b.onclick = fn;
+    return b;
+  }
+  let visible = false, item;
+  const follow = action('恢复自动跟随','pin',() => {
+    const s = chats.get(selected);
+    if (s) { s.manual = undefined; notify(s.key); }
+  });
+  const reveal = action('打开原网页并交互','open-preview',() => item?.reveal?.());
+  const close = action('关闭此网页','close',() => item?.close?.());
+  bar.append(title,follow,reveal,close);
   root.append(bar,body);
   container.append(root);
-  let visible = false, item, generation = 0, blob, currentKey, frame, bounds, htmlPreview;
-  let overlays;
-  const hide = page => {
-    const model = page?.input?.model;
-    if (model) void model.setVisible(false).catch(() => {});
-  };
-  const clear = () => {
-    generation++;
-    win.cancelAnimationFrame(frame);
-    if (item?.kind === 'page') hide(item);
-    htmlPreview?.dispose();
-    htmlPreview = undefined;
-    if (blob) URL.revokeObjectURL(blob);
-    blob = bounds = item = undefined;
-    body.replaceChildren();
-  };
-  const place = () => {
-    if (!visible || item?.kind !== 'page') return;
-    const model = item.input.model;
-    if (!model) return;
-    const rect = body.getBoundingClientRect();
-    overlays ??= new BrowserOverlayManager(win);
-    const cover = overlays.getOverlappingOverlays(body);
-    const show = rect.width > 0 && rect.height > 0 && root.isConnected && !doc.hidden && !(cover?.length || cover?.size);
-    const scale = getZoomFactor(win);
-    const next = show ? [rect.x,rect.y,rect.width,rect.height,scale].join(':') : 'off';
-    if (bounds !== next) {
-      bounds = next;
-      if (!show) hide(item);
-      else {
-        const token = generation;
-        void model.layout({windowId:win.vscodeWindowId,x:rect.x,y:rect.y,width:rect.width,height:rect.height,zoomFactor:scale,cornerRadius:0}).then(() => {
-          if (token === generation && bounds === next && !model.visible) return model.setVisible(true);
-        }).catch(() => { if (token === generation) status.textContent = '页面不可用'; });
-      }
-    }
-    frame = win.requestAnimationFrame(place);
-  };
-  const preview = async (medium,token) => {
-    try {
-      // Reuse the chat's isolated HTML renderer so relative assets and layout
-      // work without injecting generated markup into the workbench document.
-      if (medium.webviews) {
-        const dir = medium.uri.with({path:medium.uri.path.slice(0,medium.uri.path.lastIndexOf('/')+1) || '/',query:'',fragment:''});
-        const stage = el(doc,'div','position:relative;width:100%;height:100%;overflow:hidden;');
-        const placeholder = el(doc,'div','position:absolute;inset:0;align-items:center;justify-content:center;');
-        stage.append(placeholder);
-        body.replaceChildren(stage);
-        htmlPreview = ocCreateInlineHtmlPreview({
-          stage,placeholder,
-          read:async () => ({html:ocInjectHtmlBase(new TextDecoder().decode(await medium.load()),asWebviewUri(dir).toString(true))}),
-          create:() => medium.webviews.createWebviewElement({
-            title:medium.title,providedViewType:'allde.companion.html',
-            options:{purpose:'chatOutputItem',enableFindWidget:false,tryRestoreScrollPosition:false},
-            contentOptions:{allowScripts:true,allowForms:false,localResourceRoots:[dir]},extension:undefined
-          })
-        });
-        await htmlPreview.reload();
-        return;
-      }
-      const data = medium.src ? undefined : await medium.load();
-      if (generation !== token) return;
-      const html = medium.kind === 'html';
-      const view = el(doc,html?'iframe':'img','border:none;width:100%;height:100%;object-fit:contain;');
-      if (html) {
-        view.title = medium.title;
-        view.setAttribute('sandbox','');
-        view.referrerPolicy = 'no-referrer';
-        view.style.backgroundColor = 'white';
-      } else view.alt = medium.title;
-      const policy = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">`;
-      view.referrerPolicy = 'no-referrer';
-      if (!medium.src) blob = URL.createObjectURL(new Blob(html ? [policy,data] : [data], {type:html?'text/html':medium.mime}));
-      view.src = medium.src || blob;
-      view.onerror = () => { if (generation === token) body.textContent = '无法预览此内容'; };
-      body.replaceChildren(view);
-    } catch { if (generation === token) body.textContent = '无法读取该产物'; }
-  };
   const render = changed => {
     if (!visible || (changed && changed !== selected)) return;
     const s = chats.get(selected);
     const all = s ? [...s.tabs.values(), ...s.media.values()] : [];
-    const next = s?.busy || (all.includes(s?.choice) ? s.choice : all.sort((a,b) => b.order-a.order)[0]);
-    bar.style.display = next ? 'flex' : 'none';
-    picker.replaceChildren(...all.map(entry => {
-      const option = el(doc,'option','',entry.title);
-      option.value = String(entry.order);
-      option.selected = entry === next;
-      return option;
-    }));
-    picker.disabled = !!s?.busy;
-    status.textContent = next?.caption || (next?.kind === 'page' ? next.host : next?.kind === 'html' ? 'HTML' : '图片');
-    close.hidden = next?.kind !== 'page';
-    if (item === next && currentKey === selected) return;
-    clear();
-    currentKey = selected;
-    item = next;
-    if (item?.kind === 'page') place();
-    else if (item) void preview(item,generation);
+    item = s?.manual || s?.busy || (all.includes(s?.choice) ? s.choice : all.sort((a,b) => b.order-a.order)[0]);
+    const page = item?.kind === 'page';
+    bar.style.display = page || s?.manual ? 'flex' : 'none';
+    follow.style.display = s?.manual ? '' : 'none';
+    reveal.style.display = close.style.display = page ? '' : 'none';
+    title.textContent = item?.title || '';
+    stage.show(selected,item);
   };
-  picker.onchange = () => {
-    const s = chats.get(selected);
-    if (!s || s.busy) return;
-    s.choice = [...s.tabs.values(), ...s.media.values()].find(x => String(x.order) === picker.value);
-    render();
-  };
-  close.onclick = () => item?.close?.();
   observers.add(render);
   return {setVisible(value) {
     visible = value;
-    if (value) render(); else { clear(); picker.replaceChildren(); }
+    if (value) render(); else { stage.clear(); item = undefined; title.textContent = ''; }
   },dispose() {
     observers.delete(render);
-    clear();
-    overlays?.dispose();
+    stage.clear();
     root.remove();
   }};
 }

@@ -1,0 +1,244 @@
+import { attachSurface } from './companion-surface.mjs';
+
+// Private DOM metadata. Reply text must never be able to request an arbitrary
+// local file. An element can only select a previously delivered resource or a
+// media URL that has actually rendered in this reply.
+const targets = new WeakMap();
+const matches = '.oc-preview-target,.rendered-markdown img,.rendered-markdown video,.rendered-markdown audio';
+const excluded = '.interactive-request,.chat-request-bubble,.oc-reply-browser-slot,.oc-inline-domain-chip';
+export function mediaKey(uri) {
+  const raw = String(uri ?? '');
+  try {
+    const u = new URL(raw);
+    if (u.protocol === 'file:' || u.protocol === 'vscode-file:') {
+      const host = u.hostname === 'vscode-app' ? '' : u.hostname;
+      return 'file://'+host+decodeURIComponent(u.pathname).replaceAll('\\','/').toLowerCase();
+    }
+  } catch {}
+  return raw;
+}
+
+export function markPreviewResource(node, uri, direct) {
+  targets.set(node,{ids:(Array.isArray(uri) ? uri : [uri]).map(mediaKey),direct});
+  node.classList.add('oc-preview-target');
+  if (direct) node.classList.add('oc-direct-preview');
+}
+
+export function selectPreview(s, item, node, open, select, notify, viewId) {
+  if (!item || item.closed) return;
+  s.manual = item;
+  select(s.key);
+  notify(s.key);
+  if (!node.ownerDocument.defaultView.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    node.animate?.([{opacity:.76,transform:'scale(.986)'},{opacity:1,transform:'scale(1)'}],{duration:145,easing:'ease-out'});
+  }
+  void open(viewId);
+}
+
+export function bindOutputs(parent, s, turn, {pick, height, alive, publish, inlineOutputs}) {
+  const doc = parent.ownerDocument, win = doc.defaultView;
+  const cache = new WeakMap();
+  let frame = 0, dirty = false;
+  const resize = new win.ResizeObserver(() => schedule(true));
+  function resolve(target, register) {
+    const hit = target.closest?.(matches);
+    if (!hit || !parent.contains(hit) || hit.closest(excluded)) return;
+    const owner = hit.closest('.oc-preview-target') || hit;
+    const meta = targets.get(owner);
+    const media = target.closest('img,video,audio') || hit.querySelector('img,video,audio');
+    const index = meta?.ids.length > 1 ? [...owner.querySelectorAll('img,video,audio')].indexOf(media) : 0;
+    const direct = meta?.direct ?? !owner.closest('.oc-turn-files,.oc-chat-artifacts');
+    const src = media?.currentSrc || media?.src;
+    const key = meta?.ids[index] || mediaKey(media?.dataset.href || media?.dataset.src || src);
+    if (!key) return;
+    let item = s.media.get(`${turn}:${key}`);
+    if (direct && media && !item && /^(?:data:image\/|blob:|vscode-file:|vscode-remote-resource:|https?:)/i.test(src)) {
+      if (media.tagName === 'IMG' && (!media.complete || Math.min(media.naturalWidth,media.naturalHeight) < 32)) return;
+      const kind = media.tagName === 'IMG' ? 'image' : media.tagName.toLowerCase();
+      const payload = {kind,src,stamp:src,title:media.alt || media.title || '回复预览'};
+      if (register) item = publish(s.key,turn,key,payload);
+      else item = {...payload,turn,id:`${turn}:${key}`};
+    }
+    if (item) return {owner,item,direct,key};
+  }
+
+  // A Markdown image can be localized into a blob on the footer path. Compare
+  // same-size local decoded content, never fetch an image to compare it.
+  function sample(img) {
+    if (!img?.naturalWidth || !img.naturalHeight) return;
+    const src = img.currentSrc || img.src;
+    const old = cache.get(img);
+    if (old && old.src === src) return old.result;
+    let result;
+    try {
+      const canvas = doc.createElement('canvas');
+      canvas.width = canvas.height = 24;
+      canvas.getContext('2d').drawImage(img,0,0,24,24);
+      result = `${img.naturalWidth}x${img.naturalHeight}:`+canvas.toDataURL();
+    } catch { /* Foreign-origin images must match by URI. */ }
+    cache.set(img,{src,result});
+    return result;
+  }
+  function reconcile() {
+    const paths = new Set(), images = new Set();
+    const cards = parent.querySelectorAll('.oc-art-frameless-media.oc-preview-target');
+    for (const media of parent.querySelectorAll('.rendered-markdown :is(img,video,audio),.chat-generated-image-result img,.oc-inline-img-thumb img')) {
+      if (media.closest('.oc-turn-files,.oc-chat-artifacts') || !media.getClientRects().length) continue;
+      const found = resolve(media,true);
+      if (!found?.direct) continue;
+      media.style.cursor = 'pointer';
+      paths.add(found.key);
+      if (cards.length) {
+        const tag = sample(media);
+        if (tag) images.add(tag);
+      }
+    }
+    for (const card of cards) {
+      const img = card.querySelector('img.oc-art-pure-img');
+      const duplicate = !!img && (paths.has(targets.get(card)?.ids[0]) || (images.size > 0 && images.has(sample(img))));
+      if (card.classList.contains('oc-linked-preview') !== duplicate) {
+        card.classList.toggle('oc-linked-preview',duplicate);
+        dirty = true;
+      }
+    }
+  }
+  function schedule(measure) {
+    if (!alive()) return;
+    dirty ||= measure;
+    if (!frame) frame = win.requestAnimationFrame(() => {
+      frame = 0;
+      if (!alive() || !parent.isConnected) return;
+      reconcile();
+      if (dirty && parent.getClientRects().length) { dirty = false; height(); }
+    });
+  }
+  function choose(event) {
+    if (!alive() || event.button > 1 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    const target = event.target;
+    if (target.closest?.('.oc-media-hover-actions,.oc-art-html-actions,.oc-inline-live-actions,input,select,textarea')) return;
+    const result = resolve(target,false);
+    if (!result || (!result.direct && event.button === 0)) return;
+    const button = target.closest('button');
+    if (button && button !== result.owner && !button.matches('.oc-preview-cover') && !button.closest('.chat-generated-image-result')) return;
+    if (event.type === 'mousedown' && event.button !== 1) return;
+    event.preventDefault(); event.stopImmediatePropagation();
+    if (event.type !== 'mousedown') pick(result.item,result.owner);
+  }
+  const receive = box => inlineOutputs.get(box)?.({sessionResource:s.key,requestId:turn});
+  const tracked = '.oc-turn-files,.oc-chat-artifacts-list,.oc-reply-browser-slot,.oc-activity-inline-visual,.chat-generated-image-result';
+  function accept(node) {
+    if (node.nodeType !== 1 || !parent.contains(node)) return;
+    if (node.matches(tracked)) resize.observe(node);
+    node.querySelectorAll(tracked).forEach(n => resize.observe(n));
+    receive(node);
+    node.querySelectorAll('.oc-activity-inline-visual').forEach(receive);
+    // Iframe click events do not bubble into a chat row. Select on the direct
+    // card and leave the full-size isolated HTML in the pane interactive.
+    for (const stage of node.querySelectorAll('.oc-inline-live-html.oc-direct-preview .oc-inline-live-stage')) {
+      if (stage.querySelector('.oc-preview-cover')) continue;
+      const cover = doc.createElement('button');
+      cover.type = 'button'; cover.className = 'oc-preview-cover'; cover.title = '在辅助侧栏中交互';
+      cover.style.cssText = 'position:absolute;inset:0;z-index:2;border:0;background:transparent;cursor:pointer;';
+      stage.append(cover);
+    }
+  }
+  const observer = new win.MutationObserver(records => {
+    if (!alive()) return;
+    for (const change of records) {
+      if (change.target.closest?.('.oc-reply-browser-slot')) continue;
+      for (const n of change.addedNodes) accept(n);
+      for (const n of change.removedNodes) if (n.nodeType === 1) {
+        resize.unobserve(n); n.querySelectorAll(tracked).forEach(el => resize.unobserve(el));
+      }
+      if ([...change.addedNodes,...change.removedNodes].some(n => n.nodeType === 1)) schedule(false);
+    }
+  });
+  const loaded = e => { if (e.target?.matches?.('img,video,audio') && !e.target.closest(excluded)) schedule(true); };
+  const mediaEvents = ['load','loadedmetadata','error'], clicks = ['mousedown','auxclick','click'];
+  observer.observe(parent,{subtree:true,childList:true});
+  for (const type of mediaEvents) parent.addEventListener(type,loaded,true);
+  for (const type of clicks) parent.addEventListener(type,choose,true);
+  queueMicrotask(() => { if (alive()) { accept(parent); schedule(true); } });
+  return () => {
+    resize.disconnect(); observer.disconnect(); win.cancelAnimationFrame(frame);
+    for (const type of mediaEvents) parent.removeEventListener(type,loaded,true);
+    for (const type of clicks) parent.removeEventListener(type,choose,true);
+  };
+}
+
+// Keep the decoded favicon in its own slot. Changing state/expansion does not
+// replace the header, and a missing icon never becomes a letter or a globe.
+function icon(slot,tab) {
+  slot.title = tab.title;
+  if (slot.site !== tab.host) { slot.replaceChildren(); slot.srcKey = undefined; }
+  slot.site = tab.host;
+  if (!tab.icon || slot.srcKey === tab.icon) return;
+  const src = slot.srcKey = tab.icon;
+  const img = slot.ownerDocument.createElement('img');
+  img.width = img.height = 16; img.alt = ''; img.style.objectFit = 'contain';
+  img.onload = () => { if (slot.srcKey === src) slot.replaceChildren(img); };
+  img.onerror = () => { if (slot.srcKey === src) slot.srcKey = undefined; };
+  img.src = src;
+}
+
+export function browserGroup(head,list,limit,pick) {
+  const doc = head.ownerDocument;
+  function make(tag,css) { const n = doc.createElement(tag); n.style.cssText = css; return n; }
+  const row = 'display:flex;align-items:center;gap:6px;min-width:0;';
+  const trim = 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;';
+  const slot = () => make('span','display:inline-flex;flex:none;align-items:center;');
+  const icons = make('span',row+'gap:3px;'), more = make('span','font-size:11px;');
+  const text = make('span',trim), arrow = make('span','font-size:12px;');
+  head.append(icons,more,text,arrow);
+  const entries = new Map();
+  function makeEntry(tab) {
+    const button = make('button','font:inherit;color:inherit;display:block;padding:0;border:0;background:transparent;width:100%;max-width:760px;min-width:0;margin:2px 0 8px;text-align:left;cursor:pointer;');
+    const meta = make('span',row+'height:24px;');
+    const logo = slot(), title = make('span',trim+'flex:1;'), detail = make('span',trim+'max-width:38%;font-size:11px;');
+    button.type = 'button';
+    meta.append(logo,title,detail); button.append(meta);
+    let stop;
+    if (tab.closed) button.disabled = true;
+    else {
+      const scene = make('span','display:block;position:relative;width:100%;aspect-ratio:8/5;overflow:hidden;border:1px solid var(--vscode-panel-border);box-sizing:border-box;');
+      button.append(scene);
+      stop = attachSurface(scene,tab,false);
+      button.onmousedown = e => { if (e.button === 1) e.preventDefault(); };
+      button.onauxclick = button.onclick = e => {
+        if (e.button > 1) return;
+        e.preventDefault(); e.stopPropagation(); pick(tab,button);
+      };
+    }
+    list.append(button);
+    return {tab,button,logo,title,detail,closed:!!tab.closed,dispose(){ stop?.(); button.remove(); }};
+  }
+  return {
+    update(tabs,expanded,active,turn) {
+      arrow.className = 'codicon codicon-chevron-'+(expanded?'down':'right');
+      text.textContent = active ? 'AI 正在使用浏览器' : 'AI 使用了浏览器';
+      text.style.color = active ? 'var(--vscode-foreground)' : '';
+      const count = Math.min(tabs.length,limit);
+      while (icons.childElementCount > count) icons.lastElementChild.remove();
+      for (let i=0;i<count;i++) {
+        if (!icons.children[i]) icons.append(slot());
+        icon(icons.children[i],tabs[i]);
+      }
+      more.textContent = tabs.length > limit ? '+'+(tabs.length-limit) : '';
+      more.hidden = !more.textContent;
+      list.hidden = !expanded;
+      for (const [id,entry] of entries) if (!expanded || !tabs.includes(entry.tab) || entry.closed !== !!entry.tab.closed) {
+        entry.dispose(); entries.delete(id);
+      }
+      if (expanded) tabs.forEach((tab,index) => {
+        if (!entries.has(tab.id)) entries.set(tab.id,makeEntry(tab));
+        const e = entries.get(tab.id);
+        if (list.children[index] !== e.button) list.insertBefore(e.button,list.children[index] || null);
+        icon(e.logo,tab);
+        e.button.title = tab.title+' · '+tab.host;
+        e.title.textContent = tab.title;
+        e.detail.textContent = tab.closed ? '已关闭' : (tab.activeTurn === turn && tab.caption) || tab.host;
+      });
+    },
+    dispose() { for (const entry of entries.values()) entry.dispose(); entries.clear(); }
+  };
+}

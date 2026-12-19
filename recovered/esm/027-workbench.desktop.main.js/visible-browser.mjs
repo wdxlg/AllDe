@@ -33,11 +33,10 @@ async function perform(page, ref, action, value, origin, caption, docked) {
       root.append(node);
       return node;
     };
-    const box = add('border:2px solid #16c8b2;border-radius:8px;box-shadow:0 0 0 1px #07384e99,0 0 0 5px #2adbc426,inset 0 0 0 1px #ffffffb0');
-    const ring = add('width:22px;height:22px;border:2px solid #16c8b25c;border-top-color:#14e8cc;border-radius:50%;box-shadow:0 0 0 1px #05394166;z-index:1');
-    const cursor = add('width:15px;height:19px;background:#00c7ae;clip-path:polygon(0 0,100% 60%,61% 64%,79% 94%,58% 100%,39% 70%,8% 94%)');
+    const box = add('border:1px solid #007acc;border-radius:2px');
+    const cursor = add('width:13px;height:17px;background:#007acc;clip-path:polygon(0 0,100% 60%,61% 64%,79% 94%,58% 100%,39% 70%,8% 94%)');
     const role = el.matches('button,[role=button]') ? '按钮' : el.matches('a,[role=link]') ? '链接' : el.matches('input,textarea,[contenteditable=true]') ? '输入框' : '元素';
-    const pill = add('width:max-content;max-width:calc(100vw - 12px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:white;background:#073941;border:1px solid #43e8cf;border-radius:16px;padding:5px 12px;box-shadow:0 3px 12px #06233950;font:600 12px/18px system-ui,"Microsoft YaHei",sans-serif', 'AI  ·  ' + data.caption + (data.target ? role : ''));
+    const pill = add('width:max-content;max-width:calc(100vw - 12px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#eee;background:#252526;border:1px solid #555;border-radius:2px;padding:2px 6px;font:12px/18px system-ui,sans-serif', 'AI ' + data.caption + (data.target ? role : ''));
     let frame;
     const clear = () => {
       cancelAnimationFrame(frame);
@@ -66,12 +65,11 @@ async function perform(page, ref, action, value, origin, caption, docked) {
       const visible = r.width && r.height && right > left && bottom > top;
       host.style.setProperty('visibility',visible ? 'visible' : 'hidden','important');
       if (!visible) return;
-      const x = (left+right)/2, y = (top+bottom)/2;
+      const x = Math.min(innerWidth-15,right+1), y = Math.min(innerHeight-18,bottom-3);
       move(box,left,top);
       box.style.width = `${right-left}px`;
       box.style.height = `${bottom-top}px`;
       move(cursor,x,y);
-      move(ring,x-11,y-11);
       const py = top > 43 ? top-39 : bottom+9;
       move(pill,Math.max(6,Math.min(innerWidth-pill.offsetWidth-6,x-pill.offsetWidth/2)),Math.max(5,Math.min(innerHeight-36,py)));
     };
@@ -80,12 +78,9 @@ async function perform(page, ref, action, value, origin, caption, docked) {
     } else {
       // Page-level activity has no specific element to point at.
       box.hidden = cursor.hidden = true;
-      pill.style.paddingLeft = '38px';
       move(pill,12,12);
-      move(ring,19,16);
     }
-    if (ring.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      ring.animate([{transform:'rotate(0deg)'},{transform:'rotate(360deg)'}],{duration:800,iterations:Infinity});
+    if (host.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       host.animate([{opacity:1,offset:.78},{opacity:0}],{duration:1800,fill:'forwards'});
     }
   }
@@ -99,7 +94,7 @@ async function perform(page, ref, action, value, origin, caption, docked) {
 
   const hint = {origin,caption,target:!!ref};
   const loc = page.locator(ref ? `aria-ref=${ref}` : 'html');
-  if (action === 'open' || action === 'read') {
+  if (action === 'open' || (action === 'read' && !ref)) {
     return loc.evaluate(paint,hint,{timeout:500});
   }
   // Pin the checked node independently of the overlay. Do not re-resolve a
@@ -109,7 +104,21 @@ async function perform(page, ref, action, value, origin, caption, docked) {
   let drawing;
   try {
     if (!await node.evaluate(allowed,{origin,action,docked})) return false;
-    drawing = node.evaluate(paint,hint).catch(() => {});
+    const inspect = (el,site) => {
+      if (!el.isConnected || location.origin !== site) return null;
+      const r = el.getBoundingClientRect(), style = getComputedStyle(el);
+      const x = Math.max(0,r.left), y = Math.max(0,r.top);
+      const w = Math.min(innerWidth,r.right)-x, h = Math.min(innerHeight,r.bottom)-y;
+      const visible = w > 0 && h > 0 && style.visibility === 'visible' && style.opacity !== '0';
+      const hit = visible && document.elementFromPoint(x+w/2,y+h/2);
+      const role = el.matches('button,[role=button]') ? '按钮' : el.matches('a,[role=link]') ? '链接' : el.matches('input,textarea,[contenteditable=true]') ? '输入框' : '元素';
+      return {role,visible,disabled:!!el.closest(':disabled,[aria-disabled=true],[inert]'),
+        covered:visible && (!hit || !el.contains(hit)),rect:visible && window.top === window ? [x/innerWidth,y/innerHeight,w/innerWidth,h/innerHeight] : null};
+    };
+    const facts = ref ? await node.evaluate(inspect,origin) : null;
+    if (ref && !facts) return false;
+    if (!docked) drawing = node.evaluate(paint,hint).catch(() => {});
+    if (action === 'read') return facts;
     const options = {timeout:3000};
     if (action === 'click') await node.click(options);
     if (action === 'hover') await node.hover(options);
@@ -119,7 +128,8 @@ async function perform(page, ref, action, value, origin, caption, docked) {
       window.scrollBy({top:data.sign * innerHeight * .75,behavior:'instant'});
       return true;
     },{origin,sign:value,docked});
-    return true;
+    if (facts && !facts.visible) return (await node.evaluate(inspect,origin).catch(() => null)) || true;
+    return facts || true;
   } finally {
     void Promise.resolve(drawing).then(() => node.dispose()).catch(() => {});
   }
@@ -143,8 +153,9 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
   if (pending) throw new Error('请等待当前可视浏览器操作完成。');
   const action = args?.action;
   if (typeof session !== 'string' || !/^[a-f0-9]{64}$/.test(session) || !labels.has(action)) throw new Error('无效的浏览器请求。');
-  const ref = targeted.has(action) ? args.ref : '';
-  if (targeted.has(action) && (typeof ref !== 'string' || !/^[a-zA-Z0-9_-]{1,48}$/.test(ref))) throw new Error('需要最新快照中的元素 ref。');
+  const inspect = action === 'read' && args.ref != null;
+  const ref = targeted.has(action) || inspect ? args.ref : '';
+  if ((targeted.has(action) || inspect) && (typeof ref !== 'string' || !/^[a-zA-Z0-9_-]{1,48}$/.test(ref))) throw new Error('需要最新快照中的元素 ref。');
   if (action === 'fill' && (typeof args.text !== 'string' || args.text.length > 2000)) throw new Error('请提供不超过 2000 字符的普通文本。');
   const views = accessor.get(IBrowserViewWorkbenchService);
   const editors = accessor.get(IEditorService);
@@ -176,8 +187,22 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
         check();
         if (chat) {
           await input.model.setVisible(false);
-          await input.model.layout({windowId:window.vscodeWindowId,x:0,y:0,width:1100,height:760,zoomFactor:1,cornerRadius:0});
-          record.companion = registerCompanionPage(chat,input,() => input.dispose());
+          // Keep desktop layout independent of the width of either preview host.
+          const layout = width => input.model.layout({windowId:window.vscodeWindowId,x:0,y:0,width,height:Math.round(width*0.625),zoomFactor:1,cornerRadius:0});
+          let width = 1440;
+          await layout(width);
+          record.companion = registerCompanionPage(chat,input,() => input.dispose(),{
+            valid:() => views.isSharingAvailable && pages.get(input.id) === record && input.model?.sharingState === 'shared' && checkedUrl(input.url,filter).origin === record.origin,
+            reveal:() => editors.openEditor(input,{pinned:true,revealIfOpened:true}),
+            frame:async () => {
+              const shot = await driver.invokeFunctionRaw(sid,input.id,previewFrame.toString(),record.origin);
+              if (shot && !input.model?.visible && !editors.visibleEditors.includes(input) && width < 1920 && shot.width > width+4 && !jobs.has(session)) {
+                width = Math.min(1920,Math.ceil(shot.width));
+                await layout(width);
+              }
+              return shot?.jpeg;
+            }
+          });
           finish = record.companion.start(labels.get(action),turnId);
         }
         check();
@@ -200,22 +225,39 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
       if (!record.companion && !editors.visibleEditors.includes(input)) throw new Error('标签不可见，已停止操作。');
     };
     ensureVisible();
-    const caption = action === 'scroll' ? (args.direction === 'up' ? '正在向上滚动' : '正在向下滚动') : labels.get(action);
+    const caption = inspect ? '正在检查' : action === 'scroll' ? (args.direction === 'up' ? '正在向上滚动' : '正在向下滚动') : labels.get(action);
     const value = action === 'fill' ? args.text : args.direction === 'up' ? -1 : 1;
     finish ??= record.companion?.start(caption,turnId);
     const run = async () => driver.invokeFunctionRaw(sid,input.id,perform.toString(),ref,action,value,origin,caption,!!record.companion);
-    if (action === 'open' || action === 'read') {
+    let detail = '';
+    if (action === 'open' || (action === 'read' && !inspect)) {
       // The summary below is the read. Its result never depends on painting.
-      void run().catch(() => {});
+      if (!record.companion) void run().catch(() => {});
     } else {
       let done;
       try { done = await run(); }
-      catch { throw new Error('操作结果不确定，请先 read 核对，勿重复提交。'); }
+      catch { throw new Error(inspect ? '元素已变化，请重新读取页面。' : '操作结果不确定，请先 read 核对，勿重复提交。'); }
       if (!done) throw new Error('页面或目标不可用，或该字段不允许填写。');
+      if (ref && typeof done === 'object') {
+        ensureVisible();
+        record.companion?.indicate(caption,done);
+        if (inspect) detail = ` · ${done.role}：${done.visible ? (done.covered ? '中心被遮挡' : '视口内可见') : '当前视口不可见'}，${done.disabled ? '已禁用' : '未标记禁用'}`;
+      }
     }
     ensureVisible();
     const snapshot = await driver.getSummary(sid,input.id);
     ensureVisible();
-    return {page_id:input.id,status:`已执行 ${action}${ref ? ' · '+ref : ''}`,snapshot:String(snapshot).slice(0,16000)};
+    return {page_id:input.id,status:`已执行 ${action}${ref ? ' · '+ref : ''}${detail}`,snapshot:String(snapshot).slice(0,16000)};
   } finally { jobs.delete(session); finish?.(); }
 });
+
+// Serialized by the browser driver. Never navigate or activate the native
+// top layer to capture a frame; drop captures that straddle navigation.
+async function previewFrame(page, site) {
+  const before = page.url();
+  const width = await page.evaluate(origin => location.origin === origin && document.body ? document.documentElement.scrollWidth : 0,site);
+  if (!width) return;
+  const bytes = await page.screenshot({type:'jpeg',quality:76,timeout:2200,
+    style:':root { scrollbar-width:thin!important; scrollbar-color:rgba(128,128,128,.45) transparent!important; }'});
+  if (page.url() === before) return {width,jpeg:bytes.toString('base64')};
+}

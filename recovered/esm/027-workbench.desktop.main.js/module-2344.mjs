@@ -15,7 +15,7 @@ import { ICommandService } from "./module-0087.mjs";
 import { IFileService } from "./module-0269.mjs";
 import { IWebviewService } from "./module-1042.mjs";
 import { asWebviewUri } from "./module-1911.mjs";
-import { markCompanionOutput } from './allde-companion.mjs';
+import { markCompanionOutput, markPreviewResource } from './allde-companion.mjs';
 import { FileAccess } from "./module-0033.mjs";
 import { getActiveWindow, getWindow } from "./module-0075.mjs";
 import { mainWindow } from "./module-0002.mjs";
@@ -363,7 +363,7 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       ".oc-inline-img-strip { display: flex; flex-wrap: nowrap; gap: 6px; overflow-x: auto; padding: 2px 0; }",
       ".oc-inline-img-thumb { flex: none; width: 84px; height: 58px; border-radius: 5px; overflow: hidden; border: 1px solid var(--vscode-chat-requestBorder, rgba(128,128,128,0.25)); background: var(--vscode-editor-background, #18181b); cursor: zoom-in; padding: 0; transition: border-color 110ms ease, transform 100ms ease; }",
       ".oc-inline-img-thumb:hover { border-color: var(--vscode-focusBorder, #0078d4); }",
-      ".oc-inline-img-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }",
+      ".oc-inline-img-thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }",
       ".oc-inline-domain-strip { display: flex; flex-wrap: wrap; gap: 5px; }",
       ".oc-inline-domain-chip { display: inline-flex; align-items: center; gap: 5px; height: 21px; padding: 0 7px; border-radius: 4px; border: 1px solid var(--vscode-chat-requestBorder, rgba(128,128,128,0.22)); background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 82%, transparent); color: var(--vscode-descriptionForeground) !important; text-decoration: none !important; font-size: 11px; transition: border-color 100ms ease, color 100ms ease; }",
       ".oc-inline-domain-chip:hover { border-color: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 55%, transparent); color: var(--vscode-foreground) !important; }",
@@ -501,6 +501,7 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       const localUris = imgItems.filter((x) => x.isLocal).map((x) => x.uri);
       for (const entry of imgItems.slice(0, 6)) {
         const btn = append(strip, $("button.oc-inline-img-thumb"));
+        markPreviewResource(btn, entry.uri, true);
         btn.type = "button";
         btn.title = entry.item.label || entry.uri.toString();
         const img = doc.createElement("img");
@@ -552,6 +553,7 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       const baseName = decodeURIComponent(uri.path.slice(uri.path.lastIndexOf("/") + 1)) || uri.path;
       const dirUri = uri.with({ path: uri.path.slice(0, uri.path.lastIndexOf("/") + 1) || "/", query: "", fragment: "" });
       const liveCard = append(box, $(".oc-inline-live-html"));
+      markPreviewResource(liveCard, uri, true);
       const head = append(liveCard, $(".oc-inline-live-head"));
       const titleWrap = append(head, $(".oc-inline-live-title"));
       append(titleWrap, $("span.oc-inline-live-dot"));
