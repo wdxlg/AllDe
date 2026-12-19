@@ -208,6 +208,51 @@ function checkedUrl(text, filter) {
 
 const pages = new Map();
 const jobs = new Map();
+const defaultIdleMinutes = 10;
+
+// One deadline per tool-created page. User input only moves the deadline;
+// wheel bursts need not cancel and allocate a timer for every event. AI work
+// suspends expiry until its finally block, including open and failed actions.
+function watchPageIdle(record, minutes) {
+  const { input } = record;
+  let timer, deadline, stopped = false, working = true;
+  const touch = () => {
+    if (stopped || working) return;
+    const delay = minutes * 60000;
+    deadline = Date.now() + delay;
+    timer ??= setTimeout(expire, delay);
+  };
+  function expire() {
+    timer = undefined;
+    if (stopped || working || pages.get(input.id) !== record) return;
+    const remaining = deadline - Date.now();
+    if (remaining > 0) {
+      timer = setTimeout(expire, remaining);
+      return;
+    }
+    // Use the normal close path, including an editor's possible veto. The
+    // onWillDispose handler releases the companion, subscriptions and driver.
+    try { input.dispose(); } finally { if (!stopped) touch(); }
+  }
+  const activity = input.model.onDidUserActivity(touch);
+  return {
+    touch,
+    get minutes() { return minutes; },
+    begin(next) {
+      working = true;
+      clearTimeout(timer);
+      timer = undefined;
+      if (next !== undefined) minutes = next;
+    },
+    end() { working = false; touch(); },
+    dispose() {
+      stopped = true;
+      clearTimeout(timer);
+      activity.dispose();
+    }
+  };
+}
+
 CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, session, request, args, chat = '', turnId = '', operator) => {
   const pending = jobs.get(session);
   if (args === null) {
@@ -216,7 +261,12 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
   }
   if (pending) throw new Error('请等待当前可视浏览器操作完成。');
   const action = args?.action;
-  if (typeof session !== 'string' || !/^[a-f0-9]{64}$/.test(session) || !labels.has(action)) throw new Error('无效的浏览器请求。');
+  const configure = action === 'set_idle_timeout';
+  if (typeof session !== 'string' || !/^[a-f0-9]{64}$/.test(session) || (!configure && !labels.has(action))) throw new Error('无效的浏览器请求。');
+  const minutes = args.idle_minutes;
+  if ((configure || minutes !== undefined) && ((!configure && action !== 'open') || !Number.isInteger(minutes) || minutes < 1 || minutes > 1440)) {
+    throw new Error('仅 open 或 set_idle_timeout 可设置 idle_minutes，请填写 1 到 1440 的整数。');
+  }
   const inspect = action === 'read' && args.ref != null;
   const ref = targeted.has(action) || inspect ? args.ref : '';
   if ((targeted.has(action) || inspect) && (typeof ref !== 'string' || !/^[a-zA-Z0-9_-]{1,48}$/.test(ref))) throw new Error('需要最新快照中的元素 ref。');
@@ -227,7 +277,7 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
   const filter = accessor.get(IAgentNetworkFilterService);
   const job = {session,request,pageId:args.page_id,cancelled:false};
   jobs.set(session,job);
-  let finish;
+  let finish, clock;
   const check = () => {
     if (job.cancelled || !views.isSharingAvailable) throw new Error('已取消或共享不可用，请检查聊天代理及 workbench.browser.enableChatTools。');
   };
@@ -242,13 +292,19 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
       record = {session,sid,input,chat,origin:url.origin};
       job.pageId = input.id;
       pages.set(input.id,record);
+      let sharing;
       const forget = () => {
-        if (!pages.delete(input.id)) return;
+        if (pages.get(input.id) !== record) return;
+        pages.delete(input.id);
+        sharing?.dispose();
+        record.idle?.dispose();
+        void driver.disposeSession(sid).catch(() => {});
         record.companion?.dispose();
       };
       input.onWillDispose(forget);
-      input.model.onDidChangeSharingState(() => { if (input.model?.sharingState !== 'shared') forget(); });
       try {
+        sharing = input.model.onDidChangeSharingState(() => { if (input.model?.sharingState !== 'shared') forget(); });
+        clock = record.idle = watchPageIdle(record, minutes ?? defaultIdleMinutes);
         check();
         if (chat) {
           await input.model.setVisible(false);
@@ -264,6 +320,8 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
             !editors.visibleEditors.includes(input) && jobs.get(session)?.pageId !== input.id;
           record.companion = registerCompanionPage(chat,input,() => input.dispose(),{
             editors,
+            touch:record.idle.touch,
+            idleMinutes:() => record.idle.minutes,
             viewportChanged:() => { desktopReady = false; viewportRevision++; },
             valid:() => views.isSharingAvailable && pages.get(input.id) === record && input.model?.sharingState === 'shared' && checkedUrl(input.url,filter).origin === record.origin,
             reveal:() => editors.openEditor(input,{pinned:true,revealIfOpened:true}),
@@ -295,6 +353,8 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
         }
         check();
         await input.model.loadURL(url.href);
+        check();
+        if (pages.get(input.id) !== record) throw new Error('网页已关闭或停止共享。');
         await driver.waitForPageAndGetSummary(sid,input.id,url.href,8000);
       } catch (error) {
         if (chat && pages.has(input.id)) input.dispose();
@@ -312,7 +372,19 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
       ensureShared();
       if (!record.companion && !editors.visibleEditors.includes(input)) throw new Error('标签不可见，已停止操作。');
     };
+    if (configure) {
+      // Metadata only. Never activate a background tab or return a page snapshot.
+      ensureShared();
+      clock = record.idle;
+      clock.begin(minutes);
+      record.companion?.updateIdleHint();
+      return {page_id:input.id,idle_minutes:clock.minutes,status:`此页闲置 ${clock.minutes} 分钟后自动关闭，已重新计时。`};
+    }
     ensureVisible();
+    if (action !== 'open') {
+      clock = record.idle;
+      clock.begin();
+    }
     const label = inspect ? '正在检查' : action === 'scroll' ? (args.direction === 'up' ? '正在向上滚动' : '正在向下滚动') : labels.get(action);
     const caption = label && record.companion ? record.companion.describe(label,operator) : label;
     const value = action === 'fill' ? args.text : args.direction === 'up' ? -1 : 1;
@@ -336,8 +408,13 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
     ensureVisible();
     const snapshot = await driver.getSummary(sid,input.id);
     ensureVisible();
-    return {page_id:input.id,status:`已执行 ${action}${ref ? ' · '+ref : ''}${detail}`,snapshot:String(snapshot).slice(0,16000)};
-  } finally { jobs.delete(session); finish?.(); }
+    const hint = action === 'open' ? ` · 闲置 ${clock.minutes} 分钟后自动关闭` : '';
+    return {page_id:input.id,idle_minutes:clock.minutes,status:`已执行 ${action}${ref ? ' · '+ref : ''}${detail}${hint}`,snapshot:String(snapshot).slice(0,16000)};
+  } finally {
+    jobs.delete(session);
+    clock?.end();
+    finish?.();
+  }
 });
 
 // Serialized by the browser driver. Never navigate or activate the native

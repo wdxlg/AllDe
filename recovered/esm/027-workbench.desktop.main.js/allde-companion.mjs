@@ -143,7 +143,7 @@ export function registerCompanionPage(key, input, close, io) {
   // Only actors actually dispatched to this exact page count. Other tabs,
   // chats and members merely present on the team must not affect this label.
   const operators = new Map();
-  const tab = {input,close,surface,editors:io.editors,reveal:io.reveal,id:input.id,turns:new Set(),kind:'page',order:++sequence};
+  const tab = {input,close,surface,editors:io.editors,reveal:io.reveal,touch:io.touch,idleMinutes:io.idleMinutes,id:input.id,turns:new Set(),kind:'page',order:++sequence};
   s.tabs.set(tab.id,tab);
   s.history.set(tab.id,tab);
   const update = () => {
@@ -158,6 +158,7 @@ export function registerCompanionPage(key, input, close, io) {
   update();
   return {
     refresh() { if (s.tabs.get(tab.id) === tab) surface.refresh(); },
+    updateIdleHint() { if (s.tabs.get(tab.id) === tab) notify(key); },
     get mounted() { return !!tab.live; },
     describe(text,operator) {
       if (!operator?.team || !operator.id || typeof operator.name !== 'string') return text;
@@ -310,7 +311,10 @@ export function syncBrowserDisclosure(tpl, element, key, current, height, open) 
   row.append(head,list);
   slot.after(row);
   let last = '', frame = 0;
-  const pick = (item,node) => selectPreview(s,item,node,open,select,notify,companionViewId);
+  const pick = (item,node) => {
+    if (item?.kind === 'page') item.touch?.();
+    return selectPreview(s,item,node,open,select,notify,companionViewId);
+  };
   const group = browserGroup(head,list,iconLimit,pick);
   // Column count can change without another chat event. Remeasure the virtual row.
   let measured = -1;

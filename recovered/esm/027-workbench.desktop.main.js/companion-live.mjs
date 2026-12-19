@@ -57,6 +57,7 @@ export function createCompanionBar(root) {
     b.onclick = async () => {
       const tab = item;
       if (tab?.kind !== 'page' || tab.closed || !tab.input.model) return;
+      tab.touch?.();
       try { await handler(tab,tab.input.model); } catch { if (item === tab) b.title = '操作失败，请重试'; }
     };
     return b;
@@ -86,7 +87,9 @@ export function createCompanionBar(root) {
     controls.forEach(b => { b.hidden = !model || (!native && b !== close); });
     const label = item?.title || '';
     if (name.textContent !== label) name.textContent = label;
-    title.title = model ? [item.host,item.title].filter(Boolean).join(' · ') : name.textContent;
+    const minutes = model && item.idleMinutes?.();
+    const idleHint = minutes ? `闲置 ${minutes} 分钟后自动关闭` : '';
+    title.title = model ? [item.host,item.title,idleHint].filter(Boolean).join(' · ') : name.textContent;
     if (item?.icon && model) {
       if (icon.getAttribute('src') !== item.icon) { icon.hidden = true; icon.onload = () => { icon.hidden = false; }; icon.src = item.icon; }
     } else { icon.onload = null; icon.hidden = true; icon.removeAttribute('src'); }

@@ -321,6 +321,9 @@ var BrowserViewModel = class extends Disposable {
   get onDidKeyCommand() {
     return this.browserViewService.onDynamicDidKeyCommand(this.id);
   }
+  get onDidUserActivity() {
+    return this.browserViewService.onDynamicDidUserActivity(this.id);
+  }
   get onDidChangeTitle() {
     return this.browserViewService.onDynamicDidChangeTitle(this.id);
   }

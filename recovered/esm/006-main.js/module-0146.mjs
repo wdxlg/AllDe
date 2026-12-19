@@ -116,6 +116,8 @@ var init_browserView2 = __esm({
         this.onDidChangeDevToolsState = this._onDidChangeDevToolsState.event;
         this._onDidKeyCommand = this._register(new Emitter());
         this.onDidKeyCommand = this._onDidKeyCommand.event;
+        this._onDidUserActivity = this._register(new Emitter());
+        this.onDidUserActivity = this._onDidUserActivity.event;
         this._onDidChangeTitle = this._register(new Emitter());
         this.onDidChangeTitle = this._onDidChangeTitle.event;
         this._onDidChangeFavicon = this._register(new Emitter());
@@ -478,6 +480,17 @@ var init_browserView2 = __esm({
           });
         });
         webContents4.on("input-event", (_event, input) => {
+          // A native child view receives its own input, outside the workbench DOM.
+          // Never forward keys, text, coordinates or grant popup rights for scrolling.
+          if (this._onDidUserActivity.hasListeners() && this._view.getVisible()) {
+            switch (input.type) {
+              case "rawKeyDown": case "keyDown": case "char":
+              case "mouseDown": case "mouseUp": case "mouseWheel":
+              case "pointerDown": case "pointerUp": case "touchStart": case "touchEnd":
+              case "gestureScrollBegin": case "gestureScrollUpdate": case "gestureTap":
+                this._onDidUserActivity.fire();
+            }
+          }
           switch (input.type) {
             case "rawKeyDown":
             case "keyDown":

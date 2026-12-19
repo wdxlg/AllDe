@@ -161,6 +161,9 @@ var init_browserViewMainService = __esm({
       onDynamicDidKeyCommand(id2) {
         return this._getBrowserView(id2).onDidKeyCommand;
       }
+      onDynamicDidUserActivity(id2) {
+        return this._getBrowserView(id2).onDidUserActivity;
+      }
       onDynamicDidChangeTitle(id2) {
         return this._getBrowserView(id2).onDidChangeTitle;
       }
