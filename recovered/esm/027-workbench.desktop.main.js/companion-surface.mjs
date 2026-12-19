@@ -100,10 +100,13 @@ function part(parent, tag, css, text) {
 
 // The canvas and the marker use the same aspect-ratio box. Object-fit alone
 // would map target positions onto the surrounding letterbox as well.
-export function attachSurface(parent, tab) {
+export function attachSurface(parent, tab, onFrameSize) {
   const doc = parent.ownerDocument, win = doc.defaultView;
   const area = part(parent,'span','display:grid;position:relative;place-items:center;width:100%;height:100%;overflow:hidden;isolation:isolate;');
   area.className = 'oc-browser-viewport';
+  // In chat only, let the outer aspect-ratio box determine layout, never
+  // the canvas dimensions left over from the previous capture.
+  if (onFrameSize) Object.assign(area.style,{position:'absolute',inset:'0'});
   const scene = part(area,'span','display:block;position:relative;overflow:hidden;min-width:0;min-height:0;');
   const canvas = part(scene,'canvas',fit);
   canvas.setAttribute('aria-hidden','true');
@@ -152,7 +155,9 @@ export function attachSurface(parent, tab) {
       if (!mark) return;
     }
     if (photo && shown !== photo) {
+      const changedSize = shown?.naturalWidth !== photo.naturalWidth || shown?.naturalHeight !== photo.naturalHeight;
       shown = photo;
+      if (changedSize && photo.naturalWidth && photo.naturalHeight) onFrameSize?.(photo.naturalWidth,photo.naturalHeight);
       if (canvas.width !== photo.naturalWidth) canvas.width = photo.naturalWidth;
       if (canvas.height !== photo.naturalHeight) canvas.height = photo.naturalHeight;
       context.drawImage(photo,0,0);

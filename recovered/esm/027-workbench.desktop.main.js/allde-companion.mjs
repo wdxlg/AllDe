@@ -28,16 +28,38 @@ function select(key) {
   selected = key;
   notify();
 }
-function pickChat() {
+function foregroundChat() {
   const visible = [...widgets].filter(w => w.visible && w.root.isConnected && w.root.getClientRects().length);
+  return visible.sort((a,b) => b.clicked-a.clicked || b.opened-a.opened)[0];
+}
+// The pane may not be mounted yet. Open it from the owning chat, independently
+// of disclosure expansion, caption text and the virtualized response row.
+function revealActiveBrowser(widget, s) {
+  const tab = s?.busy;
+  if (!widget?.reveal || !tab?.working || tab.closed || s.manual || tab.input.arenaDevice) return;
+  if (widget.key !== s.key || selected !== s.key || tab.revealedTurn === tab.activeTurn) return;
+  // Once per page and turn: repainting or continuing an operation must not
+  // fight a user who has switched away or closed the companion.
+  const turn = tab.activeTurn;
+  tab.revealedTurn = turn;
+  const release = () => { if (tab.revealedTurn === turn) tab.revealedTurn = undefined; };
+  try {
+    Promise.resolve(widget.reveal(companionViewId)).then(view => {
+      if (!view) release();
+    }, release);
+  } catch { release(); }
+}
+function pickChat() {
   // The companion can be a sibling tab of Chat. Hiding Chat to look at
   // the companion should not lose the conversation just selected.
-  if (!visible.length) return;
-  const winner = visible.sort((a,b) => b.clicked-a.clicked || b.opened-a.opened)[0];
+  const winner = foregroundChat();
+  if (!winner) return;
   select(winner.key);
+  // The first action can arrive before this widget has a measurable rectangle.
+  revealActiveBrowser(winner,chats.get(winner.key));
 }
-export function bindCompanionChat(root, model, shown) {
-  const slot = {root,model,visible:false,key:'',opened:0,clicked:0};
+export function bindCompanionChat(root, model, shown, reveal) {
+  const slot = {root,model,reveal,visible:false,key:'',opened:0,clicked:0};
   widgets.add(slot);
   const change = () => {
     const key = String(model()?.sessionResource ?? '');
@@ -164,6 +186,7 @@ export function registerCompanionPage(key, input, close, io) {
       s.manual = undefined;
       surface.indicate(tab.caption,null,action);
       notify(key);
+      revealActiveBrowser(foregroundChat(),s);
       return () => {
         if (tab.order !== token) return;
         tab.working = false;

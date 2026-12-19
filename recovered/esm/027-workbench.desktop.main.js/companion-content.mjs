@@ -151,9 +151,10 @@ function icon(slot,tab) {
 export function browserGroup(head,list,limit,pick) {
   const doc = head.ownerDocument;
   list.className = 'oc-browser-grid';
-  // Use the available reply width, not the width of the workbench window.
-  list.style.gridTemplateColumns = 'repeat(auto-fit,minmax(min(100%,296px),1fr))';
-  list.style.gap = '12px';
+  // Wrap cards at their actual frame widths. A narrow sidebar capture should
+  // not reserve a desktop-sized grid cell or stretch to fill a row by itself.
+  list.style.flexWrap = 'wrap';
+  list.style.gap = '10px';
   list.style.alignItems = 'start';
   function make(tag,css) { const n = doc.createElement(tag); n.style.cssText = css; return n; }
   const row = 'display:flex;align-items:center;gap:6px;min-width:0;';
@@ -166,17 +167,26 @@ export function browserGroup(head,list,limit,pick) {
   head.append(icons,more,text,arrow);
   const entries = new Map();
   function makeEntry(tab) {
-    const button = make('button','font:inherit;color:inherit;display:block;height:auto;box-sizing:border-box;padding:0;overflow:hidden;border:1px solid var(--vscode-widget-border,var(--vscode-panel-border));border-radius:9px;background:var(--vscode-editor-background);width:100%;min-width:0;margin:0;text-align:left;cursor:pointer;');
+    const button = make('button','font:inherit;color:inherit;display:block;height:auto;box-sizing:border-box;padding:0;overflow:hidden;border:1px solid var(--vscode-widget-border,var(--vscode-panel-border));border-radius:9px;background:var(--vscode-editor-background);flex:0 0 auto;width:320px;max-width:100%;min-width:0;margin:0;text-align:left;cursor:pointer;');
     const meta = make('span',row+'height:30px;padding:0 9px;background:color-mix(in srgb,var(--vscode-foreground) 4%,transparent);');
     const logo = slot(), title = make('span',trim+'flex:1;'), detail = make('span',trim+'max-width:38%;font-size:11px;');
     button.type = 'button';
     meta.append(logo,title,detail); button.append(meta);
-    let stop;
+    let stop, portrait = false;
+    const fitDetail = () => { detail.hidden = portrait && !detail.dataset.active; };
     if (tab.closed) { button.disabled = true; button.style.cursor = 'default'; }
     else {
       const scene = make('span','display:block;position:relative;width:100%;aspect-ratio:8/5;overflow:hidden;box-sizing:border-box;');
       button.append(scene);
-      stop = attachSurface(scene,tab);
+      // Size the card and its header to the same uncropped viewport. The
+      // smaller of 224 CSS px and 28vh bounds the height even in tall panes.
+      stop = attachSurface(scene,tab,(width,height) => {
+        const ratio = width / height;
+        button.style.width = `min(320px,calc(${224*ratio}px + 2px),calc(${28*ratio}vh + 2px))`;
+        scene.style.aspectRatio = `${width} / ${height}`;
+        portrait = ratio < 1;
+        fitDetail();
+      });
       button.onmousedown = e => { if (e.button === 1) e.preventDefault(); };
       button.onauxclick = button.onclick = e => {
         if (e.button > 1) return;
@@ -184,7 +194,7 @@ export function browserGroup(head,list,limit,pick) {
       };
     }
     list.append(button);
-    return {tab,button,logo,title,detail,closed:!!tab.closed,dispose(){ stop?.(); button.remove(); }};
+    return {tab,button,logo,title,detail,fitDetail,closed:!!tab.closed,dispose(){ stop?.(); button.remove(); }};
   }
   return {
     update(tabs,expanded,active,turn) {
@@ -200,8 +210,7 @@ export function browserGroup(head,list,limit,pick) {
       more.textContent = tabs.length > limit ? '+'+(tabs.length-limit) : '';
       more.hidden = !more.textContent;
       list.hidden = !expanded;
-      list.style.display = expanded ? 'grid' : 'none';
-      list.style.maxWidth = tabs.length === 1 ? '560px' : '100%';
+      list.style.display = expanded ? 'flex' : 'none';
       for (const [id,entry] of entries) if (!expanded || !tabs.includes(entry.tab) || entry.closed !== !!entry.tab.closed) {
         entry.dispose(); entries.delete(id);
       }
@@ -213,6 +222,8 @@ export function browserGroup(head,list,limit,pick) {
         e.button.title = tab.title+' · '+tab.host;
         e.title.textContent = tab.title;
         const caption = !tab.closed && tab.activeTurn === turn && tab.caption;
+        e.detail.dataset.active = caption ? '1' : '';
+        e.fitDetail();
         e.detail.textContent = tab.closed ? '已关闭' : caption || tab.host;
         e.detail.style.borderRadius = '999px';
         e.detail.style.padding = caption ? '2px 8px' : '0';
