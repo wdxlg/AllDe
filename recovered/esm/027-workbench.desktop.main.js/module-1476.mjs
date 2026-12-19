@@ -5454,6 +5454,11 @@ function ocPageEditorKey(editor) {
 function ocPageOpenContextKey(name) {
   return `alldePageOpen.${name}`;
 }
+// Blueprints have a stable view type. An unrelated editor (for example a
+// terminal activated while the extension starts) must never become their key.
+function isBlueprintPageInput(input) {
+  return input?.viewType === "mainThreadWebview-allde.workflows";
+}
 var AllDePageToggleController = class extends Disposable {
   constructor(editorService, storageService, contextKeyService) {
     super();
@@ -5480,6 +5485,7 @@ var AllDePageToggleController = class extends Disposable {
   matching(name) {
     const key = this.keys[name];
     const all = this.editorService.getEditors(0 /* MOST_RECENTLY_ACTIVE */);
+    if (name === "workflows") return all.filter(id => isBlueprintPageInput(id.editor));
     if (key) return all.filter((id2) => ocPageEditorKey(id2.editor) === key);
     // 还没记住是哪个编辑器（从别处打开的）：按页面名字认
     const t = OC_PAGE_TOGGLES.find((p) => p.name === name);
@@ -5491,6 +5497,10 @@ var AllDePageToggleController = class extends Disposable {
     const key = this.keys[name];
     const out = [];
     for (const [viewId, e] of OC_PAGE_DOCK) {
+      if (name === "workflows") {
+        if (isBlueprintPageInput(e.input)) out.push(viewId);
+        continue;
+      }
       const t = OC_PAGE_TOGGLES.find((p) => p.name === name);
       if ((key && ocPageEditorKey(e.input) === key) || (!key && t && (e.name ?? e.input?.getName?.()) === t.title)) out.push(viewId);
     }
@@ -5571,6 +5581,11 @@ var AllDePageToggleController = class extends Disposable {
       for (const v of docked) ocPageDockClose(v);
     }
     this.contextKeys.get(page.name)?.set(true);
+    if (page.name === "workflows") {
+      try { await commandService.executeCommand(page.command); }
+      finally { this.update(); }
+      return;
+    }
     const before = this.editorService.activeEditor;
     const learned = new Promise((resolve) => {
       let done = false;

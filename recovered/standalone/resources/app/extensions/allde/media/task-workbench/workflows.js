@@ -11,6 +11,7 @@
 // 画布操作和原来一样：滚轮缩放（以光标为中心）、Shift+滚轮横移、拖空白处平移（中键 / 空格+拖也行）、拖节点挪位置、「.」适应画布、右下角缩放条和小地图、Esc 关详情。
 const vscode = acquireVsCodeApi(), $ = (id) => document.getElementById(id), pending = new Map();
 const saved = vscode.getState() || {};
+let opening = true, queuedPage, queuedBoard;
 let seq = 0, src = saved.src && saved.src.key ? saved.src : null, lastFocusAt = saved.lastFocusAt || 0;
 let graph = null, graphSig = '', L = null, view = null, userMoved = false, spaceDown = false, gTimer = 0, busy = false;
 let moved = {}; // 节点手动挪过的位置（本次打开有效）
@@ -64,15 +65,40 @@ function call(action, input = {}) {
 window.addEventListener('message', (ev) => {
   const m = ev.data; if (!m || typeof m !== 'object') return;
   if (m.type === 'result') { const p = pending.get(m.id); if (!p) return; pending.delete(m.id); clearTimeout(p.timer); if (m.error) p.reject(new Error(m.error)); else p.resolve(m.value); return; }
-  if (m.type === 'state') renderApprovals(m.value && m.value.approvals);
-  if (m.type === 'blueprint') board?.receive(m.value);
-  const f = m.type === 'state' && m.value?.focus;
-  if (f && f.at > lastFocusAt) {
-    lastFocusAt = f.at; persist();
-    if (f.kind === 'blueprint') switchPage(false);
-    else switchPage(true, f.key ? f : null);
+  if (m.type === 'state') {
+    if (opening) queuedPage = m.value;
+    else applyPage(m.value);
+  }
+  if (m.type === 'blueprint') {
+    if (opening) queuedBoard = m.value;
+    else board?.receive(m.value);
   }
 });
+
+function applyPage(page, initial = false) {
+  renderApprovals(page?.approvals);
+  const f = page?.focus, fresh = f && f.at > lastFocusAt;
+  if (!initial && !fresh) return;
+  if (fresh) lastFocusAt = f.at;
+  // Never load a saved conversation (including its terminal cards) only to
+  // discard it on receipt of a newer, explicit canvas command.
+  if (fresh ? f.kind !== 'blueprint' : saved.replay) switchPage(true, fresh && f.key ? f : null);
+  else if ($('bp-app').hidden) switchPage(false);
+  else persist();
+}
+
+async function openBlueprint() {
+  opening = true;
+  try {
+    const { board: initial, page } = await call('blueprintOpen');
+    applyPage(queuedPage?.focus?.at > page?.focus?.at ? queuedPage : page, true);
+    return queuedBoard && queuedBoard.revision >= initial.revision ? queuedBoard : initial;
+  } finally {
+    opening = false;
+    queuedBoard = queuedPage = undefined;
+    document.body.removeAttribute('data-bp-opening');
+  }
+}
 
 // hark-approval-r3-20261129: 等待人工确认的工作流——页面顶部的审批条（批准 / 拒绝 / 取消运行），通知关掉后也能在这里处理。
 function renderApprovals(list) {
@@ -1542,6 +1568,7 @@ $('bp-replay').onclick = () => {
   const key = board?.activeProject(); switchPage(true, key ? { kind: 'blueprint', key } : null);
 };
 const board = window.mountBlueprint?.({
+  openBlueprint,
   $, el, svg, icon, call, toast, openFile, copy, dur, selectTab, zoomControls, taskProgress, pickHistory, canvasViews, persist,
   // Reading a reply must not fetch model-supplied image URLs or local files.
   markdown: text => RX?.markdown(text, { host: rxHost, inlineImages: false }) || el('p', 'bp-text', text),
@@ -1552,6 +1579,12 @@ const board = window.mountBlueprint?.({
     switchPage(true, { kind: 'blueprint', key, nodeId });
   }
 });
-vscode.postMessage({ type: 'ready' });
-if (!board || saved.replay) switchPage(true);
+if (!board) {
+  // A missing script isn't a request to replay the last conversation.
+  document.body.removeAttribute('data-bp-opening');
+  $('bp-app').removeAttribute('aria-busy');
+  const retry = el('button', 'wk-btn ghost', '蓝图未能初始化，重新加载');
+  retry.type = 'button'; retry.onclick = () => location.reload();
+  $('bp-create').replaceChildren(retry);
+}
 })();

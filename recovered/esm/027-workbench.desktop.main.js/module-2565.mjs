@@ -75,7 +75,7 @@ function mountBlueprintEditor(accessor, webview) {
   store.add(toDisposable(() => { host.remove(); blueprintEditors.delete(webview); }));
   store.add(webview.onDidDispose(() => store.dispose()));
   const drafts = new Map();
-  let active, visible = false;
+  let active, visible = false, focusAfterBind = false;
   try {
     const { widget } = createEditorChat(owner, host, {
       renderInputOnTop: true, isolateDraft: true,
@@ -111,6 +111,14 @@ function mountBlueprintEditor(accessor, webview) {
       if (!height || !width) return;
       widget.setInputPartMaxHeightOverride(height + MIN_LIST_HEIGHT);
       widget.layout(height, width);
+      // The widget lives outside the webview. A measurable box alone does
+      // not mean the correct draft has been bound by the extension yet.
+      if (!active?.bound) return;
+      host.style.removeProperty("visibility");
+      if (focusAfterBind) {
+        focusAfterBind = false;
+        widget.focusInput();
+      }
     };
     const win = host.ownerDocument.defaultView;
     let fitFrame;
@@ -129,6 +137,8 @@ function mountBlueprintEditor(accessor, webview) {
     }));
     const hide = () => {
       visible = false;
+      focusAfterBind = false;
+      host.style.visibility = "hidden";
       if (active) active.bound = false;
       widget.setVisible(false);
       host.style.display = "none";
@@ -175,10 +185,10 @@ function mountBlueprintEditor(accessor, webview) {
         }
       }
       visible = true;
+      focusAfterBind ||= !!spec.focus;
       widget.setVisible(true);
       fitInput();
       scheduleFit();
-      if (spec.focus) widget.focusInput();
       return draft.resource;
     };
     const entry = {
@@ -195,6 +205,7 @@ function mountBlueprintEditor(accessor, webview) {
       bind(resource) {
         if (!visible || active?.resource !== resource) return false;
         active.bound = true;
+        if (host.style.visibility === "hidden" || focusAfterBind) fitInput();
         return true;
       },
       async submit(resource) {

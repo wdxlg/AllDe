@@ -34,12 +34,20 @@ window.mountBlueprint = function (api) {
   const fmt = s => String(s || '').replace(/\s+/g, ' ').trim();
   // The iframe only owns layout and the graph target. All input, including
   // clipboard data and drag/drop, stays in the workbench ChatWidget.
-  let inputFrame, lastInput, focusInput = false;
+  let inputFrame, lastInput, focusInput = false, refreshing = false;
   let retryTimer, retryKey, retries = 0;
-  // Overlap the first state round trip with the rest of the board setup.
-  void refresh();
+  function finishInput(slot, ok, reason) {
+    slot.removeAttribute('aria-busy');
+    slot.replaceChildren();
+    if (!ok) {
+      const retry = el('button', 'wk-btn ghost', '输入框未就绪，点击重试');
+      retry.type = 'button'; retry.title = reason || '';
+      slot.append(retry);
+    }
+    if (slot === ui('goal-slot')) ui('app').removeAttribute('aria-busy');
+  }
   function syncInput(immediate) {
-    if (!state || (immediate !== true && inputFrame != null)) return;
+    if (!state || document.hidden || ui('app').hidden || (immediate !== true && inputFrame != null)) return;
     cancelAnimationFrame(inputFrame);
     const measure = () => {
       inputFrame = undefined;
@@ -56,6 +64,7 @@ window.mountBlueprint = function (api) {
         box: { left: r.left / innerWidth, top: r.top / innerHeight, width: r.width / innerWidth, height: r.height / innerHeight,
           clipTop: Math.max(0, pane.top - r.top) / r.height, clipBottom: Math.max(0, r.bottom - pane.bottom) / r.height } } : {};
       const key = JSON.stringify([data, n && visible ? state.revision : null]);
+      if (!visible && lastInput === undefined) return;
       if (lastInput === key && !focusInput && retryKey !== key) return;
       clearTimeout(retryTimer);
       retryKey = undefined;
@@ -73,12 +82,10 @@ window.mountBlueprint = function (api) {
           }, 100 * 2 ** retries++);
           return;
         }
-        slot.removeAttribute('aria-busy');
-        slot.textContent = ok ? '' : 'Chat 未就绪，点击重试';
+        finishInput(slot, ok);
       }).catch(err => {
         if (lastInput !== key || !visible) return;
-        slot.removeAttribute('aria-busy');
-        slot.textContent = `${err.message} · 点击重试`;
+        finishInput(slot, false, err.message);
       });
       focusInput = false;
     };
@@ -939,19 +946,18 @@ window.mountBlueprint = function (api) {
   };
 
   function show() {
-    syncInput();
     const home = !project || creating;
     ui('home').hidden = !home; ui('project').hidden = home; ui('new').hidden = home; ui('back').hidden = !project;
     const label = home ? '最近的蓝图' : fmt(project.goal);
     set('recent-label', label); ui('recent').title = label;
     ui('recent').setAttribute('aria-label', home ? label : `切换蓝图：${label}`);
+    syncInput();
     if (!home && !camera.manual) fitSoon();
   }
   function receive(data) {
     if (!data || (state && data.revision < state.revision)) return;
     const initial = !state;
     if (initial) {
-      ui('app').removeAttribute('aria-busy');
       ui('goal-slot').replaceChildren();
       ui('goal-slot').setAttribute('aria-busy', 'true');
     }
@@ -993,10 +999,14 @@ window.mountBlueprint = function (api) {
     ui('run').hidden = complete;
     set('run', running() ? '暂停全部' : project.review ? '确认分工并执行' : '继续执行');
     paintCards(); drawLinks(); detail();
+    // An existing graph has no home editor to wait for.
+    ui('app').removeAttribute('aria-busy');
   }
   async function refresh() {
+    if (refreshing) return;
+    refreshing = true;
     try {
-      const data = await call('blueprint', { op: 'state' });
+      const data = state ? await call('blueprint', { op: 'state' }) : await api.openBlueprint();
       if (!data) throw new Error('未能读取蓝图');
       receive(data);
     } catch (err) {
@@ -1008,17 +1018,24 @@ window.mountBlueprint = function (api) {
         ui('goal-slot').replaceChildren(retry);
       }
       toast(err.message, true);
-    }
+    } finally { refreshing = false; }
   }
   function hide() {
     clearGesture();
     popup.hidePopover();
     clearTimeout(retryTimer);
     retryKey = undefined;
-    cancelAnimationFrame(inputFrame); inputFrame = lastInput = undefined;
-    void call('blueprint', { op: 'input' }).catch(() => {});
+    cancelAnimationFrame(inputFrame); inputFrame = undefined;
+    if (lastInput !== undefined) {
+      lastInput = undefined;
+      void call('blueprint', { op: 'input' }).catch(() => {});
+    }
   }
-  document.addEventListener('visibilitychange', () => { if (document.hidden) hide(); else void refresh(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) hide();
+    else { syncInput(true); void refresh(); }
+  });
+  void refresh();
   updateCreate();
   ui('watch').onclick = () => api.showReplay(project.id);
   function returnToNode(projectId, id) {
