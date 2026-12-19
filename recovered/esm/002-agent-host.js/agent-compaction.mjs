@@ -67,7 +67,7 @@ function createContextCompactor(env, deps) {
     if (cs.handoffInjection === void 0) {
       try {
         // 注意：__ocSubagentNode 在主 agent 只要开着子代理工具也会设置；真正的子 agent 才带 input2.subagentNode
-        cs.handoffInjection = input2.subagentNode || input2.compactOnly ? "" : renderHandoffInjection(input2.workspaceRoot);
+        cs.handoffInjection = input2.subagentNode || input2.compactOnly || input2.skipProjectHandoff ? "" : renderHandoffInjection(input2.workspaceRoot);
       } catch {
         cs.handoffInjection = "";
       }
@@ -289,7 +289,8 @@ function createContextCompactor(env, deps) {
     if (cs.fullHistoryForContext && (head.includes(cs.turnUserMessage) || turnIndex >= prefixEnd && turnIndex < regionEnd)) cs.coveredHistory = cs.fullHistoryForContext.length;
     else if (maxHistoryIndex >= 0) cs.coveredHistory = Math.max(cs.coveredHistory, maxHistoryIndex + 1);
     for (const message of region) if (!isCheckpointSummaryMessage(message) && !cs.contextHistoryIndex.has(message)) cs.compactedTurnMessages.push(message);
-    if (typeof deps.writeHistoryTranscript === "function") {
+    // A runtime-only directory is not a destination for conversation history.
+    if (!input2.skipProjectHandoff && typeof deps.writeHistoryTranscript === "function") {
       try {
         const written = deps.writeHistoryTranscript(renderHistoryTranscript(cs.fullHistoryForContext, cs.compactedTurnMessages, cs.compactionCount + 1), input2.workspaceRoot);
         if (written?.path) cs.transcript = written;
@@ -306,7 +307,7 @@ function createContextCompactor(env, deps) {
     cs.measuredContext = void 0;
     // handoff-compaction stage2: 压缩摘要自动存为 HANDOFF.auto.json（不碰 AI 写的 HANDOFF.json；子 agent 不写），并刷新注入的交接卡
     let handoffAuto;
-    if (!input2.subagentNode) {
+    if (!input2.subagentNode && !input2.skipProjectHandoff) {
       try {
         handoffAuto = saveCompactionHandoff(input2.workspaceRoot, { summary, count: cs.compactionCount, reason, mode, failed, model: input2.model, transcript: cs.transcript?.path });
       } catch {

@@ -113,8 +113,11 @@ export function createCollabAgentEngine(deps) {
       const configuration = options.requestConfiguration || {};
       if (configuration.reasoningEffort) runtimeModel.reasoningEffort = configuration.reasoningEffort;
       if (Number.isInteger(configuration.maxOutputTokens) && configuration.maxOutputTokens > 0) runtimeModel.maxOutputTokens = configuration.maxOutputTokens;
+      // Only the project root may supply local skills, AGENTS.md or hooks.
+      // A runtime-only target satisfies runAgent's directory contract, not trust.
       const root = options.workspaceRoot;
-      const roots = Array.isArray(options.workspaceRoots) && options.workspaceRoots.length ? options.workspaceRoots : (root ? [root] : []);
+      const runtimeRoot = root ?? options.runtimeRoot;
+      const roots = Array.isArray(options.workspaceRoots) && options.workspaceRoots.length ? options.workspaceRoots : (runtimeRoot ? [runtimeRoot] : []);
       const forwardImages = options.forwardImages === true;
       const definitions = [];
       const executors = new Map();
@@ -201,8 +204,9 @@ export function createCollabAgentEngine(deps) {
         prompt: options.prompt,
         ...(Array.isArray(options.images) && options.images.length ? { images: options.images } : {}),
         history: Array.isArray(options.history) ? options.history : [],
-        workspaceRoot: root,
+        workspaceRoot: runtimeRoot,
         workspaceRoots: roots,
+        ...(!root && runtimeRoot ? { writeRoots: [], skipProjectHandoff: true } : {}),
         allowedTools, approveTools,
         externalTools: definitions,
         // 所有工具都走协作执行器，agent-host 不再用自己的工作区工具绕过租约、写入范围和对话权限。

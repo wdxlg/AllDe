@@ -285,9 +285,11 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
         modelRef: n.model || p.model, userPrompt: prompt, personaText: persona?.text || '',
         nativeModeInstructions: chat?.modeInstructions, requestConfiguration: chat?.modelConfig,
         ...turnContext(attachmentStore, p, n),
-        // A selected external target is not a trusted workspace: don't load
-        // its hooks or project instructions. Tool paths still bind to p.root.
-        workspaceRoot: policy.workspace ? p.root : undefined, workspaceScope: readOnly ? 'readonly' : policy.scope,
+        // start() validates the bound directory on every attempt. The runtime
+        // needs it even for read-only targets outside the opened workspace.
+        runtimeRoot: p.root,
+        workspaceRoot: policy.workspace ? p.root : undefined,
+        workspaceScope: readOnly ? 'readonly' : policy.scope,
         permMode: readOnly ? 'readonly' : chat?.permissions.mode || 'ask',
         permRules,
         sandboxEnabled: chat?.config.perm.sandbox ?? (sandbox === true || sandbox === 'on'),
