@@ -10,7 +10,6 @@ window.mountBlueprint = function (api) {
     wait: '等待依赖', ask: '待回答', confirm: '待审批', review: '待确认分工', skipped: '已跳过',
     storage: '存储异常', unavailable: '目录不可用'
   };
-  const tabTint = { running: 'yellow', stopping: 'yellow', done: 'green', error: 'red', unavailable: 'red', storage: 'red', ask: 'amber', confirm: 'amber', review: 'amber' };
   const summaryState = el('span', 'bp-run-state'), summaryInfo = el('span');
   summaryState.setAttribute('role', 'status');
   ui('info').replaceChildren(summaryState, summaryInfo);
@@ -47,13 +46,16 @@ window.mountBlueprint = function (api) {
     if (project.review && n.kind === 'plan' && n.state === 'done') return 'review';
     return n.state === 'ready' && !ready(n) ? 'wait' : n.state;
   }
-  // Pending questions coexist with a running job. Dependency waits need no user action.
+  // Match computeBlueprintSessionState in blueprint.mjs: waiting input > active run > error > idle > done.
   function projectState() {
     if (state.pending.length) return state.pending.some(q => q.kind === 'question') ? 'ask' : 'confirm';
+    const phases = new Set(nodes().map(visual));
+    if (phases.has('review')) return 'review';
+    if (phases.has('running')) return 'running';
+    if (phases.has('stopping')) return 'stopping';
     if (state.storageError) return 'storage';
     if (!state.rootAvailable) return 'unavailable';
-    const phases = new Set(nodes().map(visual));
-    for (const phase of ['error', 'review', 'running', 'stopping', 'paused', 'ready', 'wait', 'done']) {
+    for (const phase of ['error', 'paused', 'ready', 'wait', 'done']) {
       if (phases.has(phase)) return phase;
     }
     return 'skipped';
@@ -63,7 +65,6 @@ window.mountBlueprint = function (api) {
     if (button.dataset.state === phase) return;
     button.dataset.state = phase;
     button.title = phase ? `画布 · ${status[phase]}` : '画布';
-    api.reportTint?.(tabTint[phase] || '');
   }
   const button = (label, fn, cls = 'wk-btn') => { const b = el('button', cls, label); b.type = 'button'; b.onclick = fn; return b; };
   const set = (id, value) => { if (ui(id).textContent !== value) ui(id).textContent = value; };

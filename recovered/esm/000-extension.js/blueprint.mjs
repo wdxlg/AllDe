@@ -10,6 +10,11 @@ import { createCollabAttachmentStore, createCollabInteractionBroker, ocResolveFo
 
 const STORE = 'allde.blueprint.projects.v1';
 const LIMIT = 8;
+// Match ChatSessionStatus in allde-chat-taskbar-badge.mjs (0 Failed, 1 Completed, 2 InProgress, 3 NeedsInput).
+export const BLUEPRINT_STATUS_FAILED = 0;
+export const BLUEPRINT_STATUS_COMPLETED = 1;
+export const BLUEPRINT_STATUS_IN_PROGRESS = 2;
+export const BLUEPRINT_STATUS_NEEDS_INPUT = 3;
 const text = (s, max = 4000) => typeof s === 'string' ? s.trim().slice(0, max) : '';
 const must = (condition, reason) => { if (!condition) throw new Error(reason); };
 const READ = new Set(['read_files', 'read_image', 'list_directory', 'find_files', 'search_files', 'codebase_search',
@@ -146,12 +151,68 @@ function nodePrompt(p, n, note) {
     note && `用户补充：${note}`, n.kind === 'plan' && PLAN_FORMAT].filter(Boolean).join('\n\n');
 }
 
-export function createBlueprint({ context, bridge, service, output, workspaceRootPath, modelOptions, notify }) {
+export function computeBlueprintSessionState({ current, pending = [], storageError = '', rootAvailable = true, liveReviewIds = null } = {}) {
+  if (!current?.id || !Array.isArray(current.nodes)) return null;
+  const activeNodes = current.nodes.filter(n => !n.skipped);
+  const planReview = Boolean(current.review && current.nodes.some(n => !n.skipped && n.kind === 'plan' && n.state === 'done'));
+  let phase;
+  let status;
+  if (pending.length) {
+    phase = pending.some(q => q?.kind === 'question') ? 'ask' : 'confirm';
+    status = BLUEPRINT_STATUS_NEEDS_INPUT;
+  } else if (planReview) {
+    phase = 'review';
+    status = liveReviewIds?.has?.(current.id) ? BLUEPRINT_STATUS_NEEDS_INPUT : undefined;
+  } else if (activeNodes.some(n => n.state === 'running')) {
+    phase = 'running';
+    status = BLUEPRINT_STATUS_IN_PROGRESS;
+  } else if (activeNodes.some(n => n.state === 'stopping')) {
+    phase = 'stopping';
+    status = BLUEPRINT_STATUS_IN_PROGRESS;
+  } else if (storageError) {
+    phase = 'storage';
+    status = BLUEPRINT_STATUS_FAILED;
+  } else if (!rootAvailable) {
+    phase = 'unavailable';
+    status = BLUEPRINT_STATUS_FAILED;
+  } else if (activeNodes.some(n => n.state === 'error')) {
+    phase = 'error';
+    status = BLUEPRINT_STATUS_FAILED;
+  } else if (activeNodes.length && activeNodes.every(n => n.state === 'done')) {
+    phase = 'done';
+    status = BLUEPRINT_STATUS_COMPLETED;
+  } else {
+    if (activeNodes.some(n => n.state === 'paused')) phase = 'paused';
+    else if (activeNodes.some(n => n.state === 'ready')) phase = 'ready';
+    else phase = 'skipped';
+    if (phase === 'ready' && current.lastOutcome === 'done' && Number(current.lastRequestEnded) > 0) {
+      status = BLUEPRINT_STATUS_COMPLETED;
+    }
+  }
+  const runSeq = Number(current.runSeq) || 0;
+  return {
+    resource: `allde-blueprint://project/${current.id}`,
+    id: current.id,
+    label: text(current.goal, 80) || '蓝图',
+    phase,
+    status,
+    timing: {
+      created: Number(current.created) || 0,
+      lastRequestStarted: Number(current.lastRequestStarted) || 0,
+      lastRequestEnded: Number(current.lastRequestEnded) || 0
+    },
+    lastRequestId: `${current.id}:${runSeq}:${phase}:${status ?? ''}`
+  };
+}
+
+export function createBlueprint({ context, bridge, service, output, workspaceRootPath, modelOptions, notify, onStatusChange, panelOpen: initialPanelOpen = true }) {
   const projects = context.workspaceState.get(STORE, []).filter(p => p?.id && Array.isArray(p.nodes));
   const active = new Map();
+  const liveReviewIds = new Set();
   const attachmentStore = createCollabAttachmentStore(path.join((context.storageUri || context.globalStorageUri).fsPath, 'blueprint'));
   const picked = new Set(projects.filter(p => p.pickedRoot).map(p => p.root));
   let current = projects[0] || null, auto = false, revision = 0, timer, disposed = false, storageError = '';
+  let panelOpen = initialPanelOpen !== false, lastStatusSig = '';
   // Restoring a window is never consent to repeat a turn, particularly a write.
   for (const p of projects) for (const n of p.nodes) {
     if (['running', 'stopping'].includes(n.state)) { n.state = 'paused'; n.error = '上一次执行中断，请先检查已产生的改动。'; }
@@ -163,6 +224,34 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
   function hasRoot(root) {
     try { return roots().has(root) && path.isAbsolute(root) && fs.statSync(root).isDirectory(); }
     catch { return false; }
+  }
+  function getStatusSnapshot() {
+    if (disposed) return { panelOpen: false, session: null };
+    if (!panelOpen && !active.size) return { panelOpen: false, session: null };
+    return {
+      panelOpen,
+      session: computeBlueprintSessionState({
+        current,
+        pending: pending(),
+        storageError,
+        rootAvailable: !current || !!hasRoot(current.root),
+        liveReviewIds
+      })
+    };
+  }
+  function syncStatus(force = false) {
+    if (typeof onStatusChange !== 'function') return;
+    const payload = getStatusSnapshot();
+    const sig = JSON.stringify(payload);
+    if (!force && sig === lastStatusSig) return;
+    lastStatusSig = sig;
+    Promise.resolve(onStatusChange(payload)).catch(() => {});
+  }
+  function setPanelOpen(open) {
+    const next = open === true;
+    if (panelOpen === next) { syncStatus(); return; }
+    panelOpen = next;
+    syncStatus(true);
   }
   const display = ({ chat, ...item }) => ({ ...item, permission: chat?.permissions.mode });
   const snapshot = () => ({ revision, current: current && { ...display(current), nodes: current.nodes.map(display),
@@ -215,10 +304,18 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
       current.updated = Date.now();
       // Never persist prompt expansions, raw tool arguments, approval payloads or partial streams.
       const data = projects.map(p => ({ ...p, nodes: p.nodes.map(({ stream, ...n }) => n) }));
-      Promise.resolve(context.workspaceState.update(STORE, data)).catch(err => {
-        storageError = '未能保存蓝图：' + String(err?.message || err); publish();
+      Promise.resolve(context.workspaceState.update(STORE, data)).then(() => {
+        if (storageError) { storageError = ''; publish(); }
+      }, err => {
+        storageError = '未能保存蓝图：' + String(err?.message || err);
+        if (current) {
+          current.runSeq = (Number(current.runSeq) || 0) + 1;
+          current.lastRequestEnded = Date.now();
+        }
+        publish();
       });
     }
+    syncStatus();
     if (!timer) timer = setTimeout(() => {
       timer = undefined;
       if (!disposed) Promise.resolve(notify(snapshot())).catch(() => {});
@@ -258,7 +355,12 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
     must(!active.has(n.id) && ready(n) && available(n), '请先完成前置节点，或等待当前操作结束。');
     const job = { cts: new vscode.CancellationTokenSource(), readOnly: reads(n) };
     active.set(n.id, job);
-    n.state = 'running'; n.started = Date.now(); n.error = ''; n.stream = ''; n.tools = []; n.usage = null; n.card = null;
+    const now = Date.now();
+    current.runSeq = (Number(current.runSeq) || 0) + 1;
+    current.lastRequestStarted = now;
+    current.lastOutcome = 'running';
+    liveReviewIds.delete(current.id);
+    n.state = 'running'; n.started = now; n.error = ''; n.stream = ''; n.tools = []; n.usage = null; n.card = null;
     const prompt = nodePrompt(current, n, note);
     if (note) n.messages.push({ role: 'user', content: note });
     publish(true);
@@ -326,7 +428,7 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
         const { summary, work } = planFrom(answer);
         for (const part of work) if (!part.deps.length) part.deps.push(n.id);
         const merge = node('integrate', ...ROLES.integrate, work.map(w => w.id));
-        p.nodes = [n, ...work, merge]; p.review = true; auto = false;
+        p.nodes = [n, ...work, merge]; p.review = true; liveReviewIds.add(p.id); auto = false;
         n.messages.at(-1).content = summary || '已拟定分工，请检查下游任务和依赖。';
       }
       n.state = 'done';
@@ -337,8 +439,16 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
       if (cts.token.isCancellationRequested) { n.state = 'paused'; n.error = '已中断本轮。继续会重新请求模型，不会撤销已有文件或终止独立命令。'; }
       if (n.state !== 'done' && n.stream && n.messages.at(-1)?.content !== n.stream) n.messages.push({ role: 'partial', content: n.stream });
       n.messages = n.messages.slice(-10); delete n.stream; n.elapsed = Date.now() - n.started;
+      const turnState = n.state;
       active.delete(n.id); broker.cancelChannel(p.id, n.id); cts.dispose();
       try { schedule(); } catch (err) { auto = false; n.error = String(err.message || err); }
+      if (!active.size) {
+        p.lastRequestEnded = Date.now();
+        if (p.review && p.nodes.some(x => !x.skipped && x.kind === 'plan' && x.state === 'done')) p.lastOutcome = 'review';
+        else if (turnState === 'error' || p.nodes.some(x => !x.skipped && x.state === 'error')) p.lastOutcome = 'error';
+        else if (turnState === 'paused') p.lastOutcome = 'paused';
+        else if (turnState === 'done') p.lastOutcome = 'done';
+      }
       publish(true);
     }
   }
@@ -474,9 +584,11 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
       const projectId = 'bp_' + randomUUID();
       const attachments = saveChatContext(attachmentStore, projectId, native.payload);
       const first = node(kind, ...ROLES[kind], [], kind !== 'direct');
+      const now = Date.now();
       current = { id: projectId, root: input.root, pickedRoot: picked.has(input.root), goal, model, nodes: [first], mode: kind,
         personaId, personaName: personaOptions(service).library.find(p => p.id === personaId)?.name,
-        chat: native.chat, attachments, readOnly: native.chat.permissions.mode === 'readonly' || directoryPolicy(input.root).readOnly, review: false };
+        chat: native.chat, attachments, readOnly: native.chat.permissions.mode === 'readonly' || directoryPolicy(input.root).readOnly, review: false,
+        created: now, lastRequestStarted: 0, lastRequestEnded: 0, runSeq: 0, lastOutcome: 'idle' };
       projects.unshift(current);
       const expired = projects.splice(8);
       start(first);
@@ -495,12 +607,12 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
     else if (op === 'respond') respond(input);
     else if (op === 'pause') pause(nodeId);
     else if (['dependencies', 'remove', 'duplicate', 'skip'].includes(op)) {
-      idle(); changeGraph(op, input); publish(true);
+      idle(); changeGraph(op, input); if (current.lastOutcome === 'done') current.lastOutcome = 'idle'; publish(true);
     }
     else if (op === 'run') {
       idle(); checkRoot(current.root);
       must(!current.review || input.confirm === true, '请先确认分工。');
-      current.review = false;
+      current.review = false; liveReviewIds.delete(current.id);
       for (const n of current.nodes) if (n.state === 'paused') n.state = 'ready';
       auto = true; schedule(); publish(true);
     } else {
@@ -525,6 +637,7 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
         const merge = current.nodes.find(x => x.kind === 'integrate');
         if (merge) { merge.deps.push(extra.id); merge.state = 'ready'; current.nodes.splice(current.nodes.indexOf(merge), 0, extra); }
         else current.nodes.push(extra);
+        if (current.lastOutcome === 'done') current.lastOutcome = 'idle';
         publish(true);
       } else if (op === 'edit') {
         idle(); must(n.kind === 'expert' && n.state !== 'done', '只能编辑尚未完成的专家节点。');
@@ -543,18 +656,33 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
           if (native.model.id !== current.model.id || native.model.vendor !== current.model.vendor) n.model = native.model;
           else delete n.model;
         }
-        if (n.kind === 'plan') { current.nodes = [n]; current.review = false; }
+        if (n.kind === 'plan') { current.nodes = [n]; current.review = false; liveReviewIds.delete(current.id); }
         // Nodes are kept in topological order. A changed input invalidates every downstream result.
         const dirty = new Set([n.id]);
         for (const x of current.nodes) if (x.deps.some(d => dirty.has(d))) { dirty.add(x.id); x.state = 'ready'; x.error = ''; }
         if (op === 'reset') {
           for (const a of current.attachments || []) if (a.nodeId === n.id && a.kind === 'chat') a.nodeId = 'retired';
           delete n.chat; n.inputRevision = (n.inputRevision || 0) + 1;
-          Object.assign(n, { state: 'ready', tools: [], messages: [], files: [], usage: null, card: null, error: '', elapsed: 0 }); publish(true);
+          Object.assign(n, { state: 'ready', tools: [], messages: [], files: [], usage: null, card: null, error: '', elapsed: 0 });
+          if (current.lastOutcome === 'done') current.lastOutcome = 'idle';
+          publish(true);
         } else start(n, note);
       } else throw new Error('不支持的蓝图操作。');
     }
     return snapshot();
   }
-  return { handle: input => handle(input), pause, dispose() { pause(); disposed = true; clearTimeout(timer); } };
+  syncStatus(true);
+  return {
+    handle: input => handle(input),
+    pause,
+    setPanelOpen,
+    getStatusSnapshot,
+    dispose() {
+      panelOpen = false;
+      pause();
+      disposed = true;
+      clearTimeout(timer);
+      syncStatus(true);
+    }
+  };
 }

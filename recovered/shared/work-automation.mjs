@@ -971,10 +971,17 @@ export function registerWorkAndAutomations(context, bridge, output) {
   };
   // Opening the canvas is passive. Only explicit actions can start a turn.
   let blueprint;
+  function pushBlueprintStatus(payload) {
+    Promise.resolve(vscode.commands.executeCommand('allde.blueprint.syncStatus', payload)).catch(() => {});
+  }
   function blueprintHost() {
     if (!blueprint) {
-      blueprint = createBlueprint({ context, bridge, service, output, workspaceRootPath, modelOptions,
-        notify: value => panels.get('workflows')?.webview.postMessage({ type: 'blueprint', value }) });
+      blueprint = createBlueprint({
+        context, bridge, service, output, workspaceRootPath, modelOptions,
+        panelOpen: panels.has('workflows'),
+        notify: value => panels.get('workflows')?.webview.postMessage({ type: 'blueprint', value }),
+        onStatusChange: pushBlueprintStatus
+      });
       context.subscriptions.push(blueprint);
     }
     return blueprint;
@@ -1078,7 +1085,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
   }
   async function open(page, opts = {}) {
     const screen = screens[page]; if (!screen) return;
-    const existing = panels.get(page); if (existing) { if (opts.beside) existing.reveal(undefined, true); else existing.reveal(); post(page); return; }
+    const existing = panels.get(page); if (existing) { if (opts.beside) existing.reveal(undefined, true); else existing.reveal(); if (page === 'workflows') blueprint?.setPanelOpen(true); post(page); return; }
     const directory = vscode.Uri.joinPath(context.extensionUri, 'media', 'task-workbench');
     const readAsset = name => fs.readFileSync(path.join(directory.fsPath, name), 'utf8');
     let html = readAsset(screen.html);
@@ -1094,6 +1101,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
     const panel = vscode.window.createWebviewPanel(screen.viewType, screen.title, opts.beside ? { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true } : vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [directory, ...(codicons ? [codicons] : []), ...(page === 'workflows' ? [pdfjsDir(context), ...richLocalRoots(context)] : [])] });
     panel.iconPath = { light: vscode.Uri.joinPath(directory, 'icons', page + '-light.svg'), dark: vscode.Uri.joinPath(directory, 'icons', page + '-dark.svg') };
     panels.set(page, panel);
+    if (page === 'workflows') blueprint?.setPanelOpen(true);
     const nonce = crypto.randomBytes(18).toString('base64');
     const style = panel.webview.asWebviewUri(vscode.Uri.joinPath(directory, 'automation.css')), own = panel.webview.asWebviewUri(vscode.Uri.joinPath(directory, 'work.css')), script = panel.webview.asWebviewUri(vscode.Uri.joinPath(directory, screen.script));
     const font = codicons ? panel.webview.asWebviewUri(vscode.Uri.joinPath(codicons, 'codicon.ttf')) : null;
@@ -1111,7 +1119,10 @@ export function registerWorkAndAutomations(context, bridge, output) {
     panel.onDidDispose(() => {
       if (panels.get(page) !== panel) return;
       panels.delete(page);
-      if (page === 'workflows') blueprint?.pause();
+      if (page === 'workflows') {
+        blueprint?.setPanelOpen(false);
+        blueprint?.pause();
+      }
     });
     panel.webview.onDidReceiveMessage(async message => {
       if (!message || typeof message !== 'object') return;
@@ -1171,6 +1182,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
     vscode.commands.registerCommand('allde.runGraph.open', (arg) => rgOpen(arg, true)),
     vscode.commands.registerCommand('allde.workflows.approvals', () => pickApproval()),
     vscode.commands.registerCommand('allde.workflows.resume', () => pickResume(false)),
+    vscode.commands.registerCommand('allde.blueprint.getStatus', () => blueprint ? blueprint.getStatusSnapshot() : { panelOpen: false, session: null }),
     statusWork, statusAuto,
     { dispose() { disposed = true; clearInterval(timer); clearInterval(uiTimer); clearInterval(statusTimer); for (const u of unsubscribe) u(); for (const r of activeRuns.values()) { r.controller.abort(); r.cts.cancel(); } for (const r of activeFlows.values()) r.controller.abort(); if (pendingScheduled.size) log(`窗口关闭：${pendingScheduled.size} 个排队中的定时运行未开始，已保留在排队记录里，下次启动（或其他窗口接手调度时）继续执行。`); pendingScheduled.clear(); store.releaseLock(instanceId); try { fs.rmSync(path.join(instancesDir, instanceId + '.json'), { force: true }); } catch {} for (const p of panels.values()) p.dispose(); panels.clear(); if (service.workBoard) service.workBoard = null; } }
   );

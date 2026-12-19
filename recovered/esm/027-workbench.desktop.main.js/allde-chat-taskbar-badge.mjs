@@ -20,7 +20,7 @@ import { IAgentSessionsService } from "./module-1464.mjs";
 import { INativeHostService } from "./module-2591.mjs";
 import { IChatWidgetService } from "./module-0981.mjs";
 import { IChatService } from "./module-0972.mjs";
-import { ICommandService } from "./module-0087.mjs";
+import { CommandsRegistry, ICommandService } from "./module-0087.mjs";
 import { IHostService } from "./module-1117.mjs";
 import { IEditorService } from "./module-0934.mjs";
 
@@ -68,6 +68,61 @@ var RESOLVE_CHAT_MODEL = void 0;
 var FOREGROUND_CHECKER = void 0;
 var BRIDGE_AWAITING_FOR_SESSION = void 0;
 var WIDGET_AWAITING_FOR_SESSION = void 0;
+var BLUEPRINT_VIEW_TYPE = "mainThreadWebview-allde.workflows";
+var BLUEPRINT_SESSION = void 0;
+var BLUEPRINT_SYNC_HOOKS = new Set();
+
+function isBlueprintSessionKey(key) {
+  return typeof key === "string" && key.startsWith("allde-blueprint://");
+}
+
+function canMarkSessionSeen(key) {
+  return isBlueprintSessionKey(key) || roundVisible(key);
+}
+
+function normalizeBlueprintSession(payload) {
+  if (!payload || typeof payload !== "object") return void 0;
+  const raw = payload.session;
+  if (!raw || typeof raw !== "object" || typeof raw.resource !== "string" || !raw.resource.startsWith("allde-blueprint://")) {
+    return void 0;
+  }
+  if (payload.panelOpen === false && raw.status !== STATUS_IN_PROGRESS && raw.status !== STATUS_NEEDS_INPUT) {
+    return void 0;
+  }
+  const t = raw.timing && typeof raw.timing === "object" ? raw.timing : {};
+  return {
+    resource: raw.resource,
+    id: String(raw.id ?? raw.resource),
+    label: typeof raw.label === "string" ? raw.label : "蓝图",
+    phase: typeof raw.phase === "string" ? raw.phase : "",
+    status: typeof raw.status === "number" ? raw.status : void 0,
+    timing: {
+      created: Number(t.created) || 0,
+      lastRequestStarted: Number(t.lastRequestStarted) || 0,
+      lastRequestEnded: Number(t.lastRequestEnded) || 0
+    },
+    lastRequestId: typeof raw.lastRequestId === "string" ? raw.lastRequestId : "",
+    isBlueprint: true,
+    isArchived: () => false,
+    isRead: () => false,
+    setRead: () => {}
+  };
+}
+
+function setBlueprintStatus(payload) {
+  BLUEPRINT_SESSION = normalizeBlueprintSession(payload);
+  if (BLUEPRINT_SESSION) {
+    const k = sessionKey(BLUEPRINT_SESSION);
+    if (k) SESSIONS_BY_KEY.set(k, BLUEPRINT_SESSION);
+  }
+  if (BLUEPRINT_SYNC_HOOKS.size === 0) notifyStateListeners();
+  for (const fn of [...BLUEPRINT_SYNC_HOOKS]) safeCall(() => fn(), void 0);
+  return BLUEPRINT_SESSION;
+}
+
+safeCall(() => CommandsRegistry.registerCommand("allde.blueprint.syncStatus", (_accessor, payload) => {
+  setBlueprintStatus(payload);
+}), void 0);
 
 function sessionActivityStamp(session, chatModel) {
   const modelTiming = safeCall(() => chatModel?.timing, void 0);
@@ -77,13 +132,15 @@ function sessionActivityStamp(session, chatModel) {
   const createdAt = Number(modelTiming?.created ?? sessTiming?.created ?? 0) || 0;
   const reqs = safeCall(() => chatModel?.getRequests?.(), void 0);
   const liveReqCount = Array.isArray(reqs) ? reqs.length : void 0;
-  const lastReqId = Array.isArray(reqs) && reqs.length ? String(reqs[reqs.length - 1]?.id ?? "") : "";
+  const lastReqId = Array.isArray(reqs) && reqs.length
+    ? String(reqs[reqs.length - 1]?.id ?? "")
+    : String(session?.lastRequestId ?? "");
   // Use the same message-only timestamps as the index, even during restoration.
   return { startedAt, endedAt, createdAt, liveReqCount, lastReqId };
 }
 
 function recordSessionSeen(key, session, chatModel) {
-  if (!roundVisible(key)) return false;
+  if (!canMarkSessionSeen(key)) return false;
   if (!key || !session) return false;
   const stamp = sessionActivityStamp(session, chatModel);
   const prev = SEEN.get(key);
@@ -111,6 +168,9 @@ function isSessionSeen(key, session, chatModel) {
   const seen = SEEN.get(key);
   if (!seen) return false;
   const stamp = sessionActivityStamp(session, chatModel);
+  if (stamp.lastReqId && seen.lastReqId && stamp.lastReqId !== seen.lastReqId) {
+    return false;
+  }
   if (stamp.liveReqCount === void 0) {
     // hark-seenfix-20261214: 对话关闭后 ChatModel 已释放，时间改由会话列表索引提供（最后消息时间，通常比
     // 请求开始时间晚），与打开时记下的模型时间不是同一口径。逐项比较会把刚看过的对话又判成未看（关闭后
@@ -118,9 +178,6 @@ function isSessionSeen(key, session, chatModel) {
     const act = Math.max(stamp.startedAt, stamp.endedAt);
     const base = Math.max(seen.startedAt, seen.endedAt, seen.seenAt);
     return !(act > base + 2e3);
-  }
-  if (stamp.lastReqId && seen.lastReqId && stamp.lastReqId !== seen.lastReqId) {
-    return false;
   }
   if (stamp.liveReqCount !== void 0 && seen.reqCount > 0 && stamp.liveReqCount > seen.reqCount) {
     return false;
@@ -147,7 +204,7 @@ function isSessionSeen(key, session, chatModel) {
 }
 
 function persistSessionReadOnce(key, session, chatModel) {
-  if (!roundVisible(key)) return false;
+  if (!canMarkSessionSeen(key)) return false;
   if (!key || !session) return false;
   const stamp = sessionActivityStamp(session, chatModel);
   const token = `${stamp.startedAt}|${stamp.endedAt}|${stamp.lastReqId}`;
@@ -263,7 +320,7 @@ function sessionStateColor(session, tracker = SHARED_TRACKER) {
     return "yellow";
   }
   if (syncedRoundRead(session) === true) return void 0;
-  const visibleInForeground = roundVisible(key) && safeCall(() => FOREGROUND_CHECKER?.(key) === true, false);
+  const visibleInForeground = canMarkSessionSeen(key) && safeCall(() => FOREGROUND_CHECKER?.(key) === true, false);
   if (status === STATUS_FAILED || status === STATUS_COMPLETED) {
     if (visibleInForeground) {
       recordSessionSeen(key, session, chatModel);
@@ -327,6 +384,8 @@ globalThis.__ocSessionStateColor = (session, element) => safeCall(() => {
 var resolveSessionByResource = void 0;
 function sessionOrLiveFallback(resource) {
   if (!resource) return void 0;
+  const resKey = safeCall(() => String(resource?.toString?.() ?? resource), "");
+  if (BLUEPRINT_SESSION && resKey && sessionKey(BLUEPRINT_SESSION) === resKey) return BLUEPRINT_SESSION;
   const existing = resolveSessionByResource?.(resource);
   if (existing) return existing;
   const chatModel = safeCall(() => RESOLVE_CHAT_MODEL?.(resource), void 0);
@@ -348,6 +407,14 @@ globalThis.__ocSessionIsRunningForResource = (resource) => safeCall(() => {
   if (!session || safeCall(() => session.isArchived(), false)) return false;
   const chatModel = safeCall(() => RESOLVE_CHAT_MODEL?.(resource), void 0);
   return resolveEffectiveSessionStatus(session, chatModel) === STATUS_IN_PROGRESS;
+}, false);
+globalThis.__ocBlueprintStateColor = () => safeCall(() => {
+  return BLUEPRINT_SESSION ? sessionStateColor(BLUEPRINT_SESSION) : void 0;
+}, void 0);
+globalThis.__ocBlueprintIsRunning = () => safeCall(() => {
+  if (!BLUEPRINT_SESSION || safeCall(() => BLUEPRINT_SESSION.isArchived(), false)) return false;
+  if (sessionStateColor(BLUEPRINT_SESSION) === "amber") return false;
+  return resolveEffectiveSessionStatus(BLUEPRINT_SESSION, void 0) === STATUS_IN_PROGRESS;
 }, false);
 function forEachDocument(fn) {
   safeCall(() => {
@@ -683,8 +750,16 @@ var AllDeChatTaskbarBadge = class extends Disposable {
     this._lastBridgeDigest = "";
     const model = safeCall(() => agentSessionsService.model, void 0);
     if (!model) return;
-    resolveSessionByResource = (resource) => agentSessionsService.getSession(resource);
-    RESOLVE_CHAT_MODEL = (resource) => resource ? safeCall(() => this._chatService?.getSession(resource), void 0) : void 0;
+    resolveSessionByResource = (resource) => {
+      const k = resource ? sessionKey({ resource }) : void 0;
+      if (k && BLUEPRINT_SESSION && sessionKey(BLUEPRINT_SESSION) === k) return BLUEPRINT_SESSION;
+      return agentSessionsService.getSession(resource);
+    };
+    RESOLVE_CHAT_MODEL = (resource) => {
+      if (!resource) return void 0;
+      if (typeof resource === "string" && resource.startsWith("allde-blueprint://")) return void 0;
+      return safeCall(() => this._chatService?.getSession(resource), void 0);
+    };
     FOREGROUND_CHECKER = (key) => this._isConversationVisibleInForeground(key);
     BRIDGE_AWAITING_FOR_SESSION = (key, chatModel) => this._isBridgeAwaitingForSession(key, chatModel);
     WIDGET_AWAITING_FOR_SESSION = (key) => this._isWidgetCarouselWaiting(key);
@@ -755,6 +830,16 @@ var AllDeChatTaskbarBadge = class extends Disposable {
       this._markSeen();
       this._schedule(true);
     })), void 0);
+    safeCall(() => this._register(editorService?.onDidVisibleEditorsChange?.(() => {
+      this._markSeen();
+      this._schedule(true);
+    })), void 0);
+    const onBlueprintSync = () => {
+      this._markSeen();
+      this._schedule(true);
+    };
+    BLUEPRINT_SYNC_HOOKS.add(onBlueprintSync);
+    this._register(toDisposable(() => BLUEPRINT_SYNC_HOOKS.delete(onBlueprintSync)));
     safeCall(() => this._register(chatService?.onDidSubmitRequest?.((e) => {
       const res = e?.chatSessionResource ?? e?.sessionResource ?? e;
       clearSessionSeenByResource(res);
@@ -786,6 +871,9 @@ var AllDeChatTaskbarBadge = class extends Disposable {
       if (this._lastKey !== "none") this._apply(void 0);
     }));
     void this._refreshBridgeTasks(true);
+    void Promise.resolve(this._commandService?.executeCommand?.("allde.blueprint.getStatus"))
+      .then((snap) => { if (snap && typeof snap === "object") setBlueprintStatus(snap); })
+      .catch(() => {});
     this._schedule(true);
   }
   static {
@@ -886,8 +974,20 @@ var AllDeChatTaskbarBadge = class extends Disposable {
     }
     return false;
   }
+  _isBlueprintPaneVisibleInForeground() {
+    for (const pane of safeCall(() => this._editorService?.visibleEditorPanes, []) ?? []) {
+      if (safeCall(() => pane?.input?.viewType, void 0) !== BLUEPRINT_VIEW_TYPE) continue;
+      const container = safeCall(() => pane?.getContainer?.(), void 0);
+      if (!this._isElementActuallyVisible(container)) continue;
+      if (this._isWindowInForeground(container?.ownerDocument)) return true;
+    }
+    return false;
+  }
   _isConversationVisibleInForeground(key) {
     if (!key) return false;
+    if (isBlueprintSessionKey(key)) {
+      return Boolean(BLUEPRINT_SESSION && sessionKey(BLUEPRINT_SESSION) === key && this._isBlueprintPaneVisibleInForeground());
+    }
     for (const widget of safeCall(() => this._chatWidgetService.getAllWidgets(), []) ?? []) {
       if (!this._isWidgetActuallyVisible(widget)) continue;
       const doc = safeCall(() => widget.domNode?.ownerDocument, void 0);
@@ -1103,6 +1203,18 @@ var AllDeChatTaskbarBadge = class extends Disposable {
         }
       }
     }
+    if (BLUEPRINT_SESSION && this._isBlueprintPaneVisibleInForeground()) {
+      const bpKey = sessionKey(BLUEPRINT_SESSION);
+      if (bpKey) {
+        const effectiveStatus = resolveEffectiveSessionStatus(BLUEPRINT_SESSION, void 0);
+        const color = sessionStateColor(BLUEPRINT_SESSION, this._tracker);
+        if (color === "red" || color === "green" || effectiveStatus === STATUS_FAILED || effectiveStatus === STATUS_COMPLETED) {
+          if (recordSessionSeen(bpKey, BLUEPRINT_SESSION, void 0)) {
+            changed = true;
+          }
+        }
+      }
+    }
     return changed;
   }
   _update() {
@@ -1120,13 +1232,21 @@ var AllDeChatTaskbarBadge = class extends Disposable {
       }
       for (const cm of this._chatService?.chatModels?.get?.() ?? []) {
         const res = cm?.sessionResource;
-        if (!res) continue;
+        if (!res || cm?._ocTemporaryState) continue;
         this._bindChatModel(res);
         const k = sessionKey({ resource: res });
         if (k && !seenKeys.has(k)) {
           seenKeys.add(k);
           const fallback = sessionOrLiveFallback(res);
           if (fallback) mergedSessions.push(fallback);
+        }
+      }
+      if (BLUEPRINT_SESSION) {
+        const bk = sessionKey(BLUEPRINT_SESSION);
+        if (bk && !seenKeys.has(bk)) {
+          seenKeys.add(bk);
+          SESSIONS_BY_KEY.set(bk, BLUEPRINT_SESSION);
+          mergedSessions.push(BLUEPRINT_SESSION);
         }
       }
     }, void 0);
@@ -1180,4 +1300,4 @@ AllDeChatTaskbarBadge = __decorateClass([
 
 registerWorkbenchContribution2(AllDeChatTaskbarBadge.ID, AllDeChatTaskbarBadge, WorkbenchPhase.Eventually);
 
-export { AllDeChatTaskbarBadge, countChatSessionStates, sessionStateColor, selectBadge, renderOverlayPixels };
+export { AllDeChatTaskbarBadge, countChatSessionStates, sessionStateColor, selectBadge, describeBadge, renderOverlayPixels, setBlueprintStatus };

@@ -5,6 +5,7 @@ import { EditorInput } from "./module-0928.mjs";
 import { generateUuid } from "./module-0190.mjs";
 import { URI } from "./module-0032.mjs";
 import { Schemas } from "./module-0033.mjs";
+import { Codicon } from "./module-0085.mjs";
 import { ThemeIcon } from "./module-0086.mjs";
 import { isDark } from "./module-0247.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
@@ -23,25 +24,60 @@ var WebviewInput = class extends EditorInput {
     this._webviewTitle = init.name;
     this._iconPath = init.iconPath;
     this._webview = webview;
+    this._ocStateColor = void 0;
+    this._ocIsRunning = false;
     if (this.viewType === "mainThreadWebview-allde.workflows") this.bindBlueprintStatus();
     this._register(_themeService.onDidColorThemeChange(() => {
       this._onDidChangeLabel.fire();
     }));
   }
-  // Reuse Chat's label decoration without changing editor identity, title or icon.
+  // Share Chat's exact session state engine (allde-chat-taskbar-badge.mjs) so Blueprint
+  // tabs have identical 4-color tints, running spinner, launch filtering and seen-clearing.
   bindBlueprintStatus() {
     this._blueprintListener?.dispose();
-    this._blueprintListener = this._register(this._webview.onMessage(({ message }) => {
-      if (message?.type !== "allde.blueprintStatus") return;
-      const tint = ["yellow", "green", "red", "amber"].includes(message.tint) ? message.tint : undefined;
-      if (tint === this._blueprintTint) return;
-      this._blueprintTint = tint;
-      this._onDidChangeLabel.fire();
-    }));
+    const ocStateListeners = globalThis.__ocSessionStateListeners ??= new Set();
+    const ocOnState = () => {
+      const color = this.ocBlueprintStateColor();
+      const running = this.ocBlueprintIsRunning();
+      if (color !== this._ocStateColor || running !== this._ocIsRunning) {
+        this._ocStateColor = color;
+        this._ocIsRunning = running;
+        this._onDidChangeLabel.fire();
+      }
+    };
+    ocStateListeners.add(ocOnState);
+    this._blueprintListener = this._register({ dispose: () => ocStateListeners.delete(ocOnState) });
+    this._ocStateColor = this.ocBlueprintStateColor();
+    this._ocIsRunning = this.ocBlueprintIsRunning();
+  }
+  ocBlueprintStateColor() {
+    if (this.viewType !== "mainThreadWebview-allde.workflows") return void 0;
+    try {
+      return globalThis.__ocBlueprintStateColor?.();
+    } catch {
+      return void 0;
+    }
+  }
+  ocBlueprintIsRunning() {
+    if (this.viewType !== "mainThreadWebview-allde.workflows") return false;
+    try {
+      if (this.ocBlueprintStateColor() === "amber") return false;
+      return Boolean(globalThis.__ocBlueprintIsRunning?.());
+    } catch {
+      return false;
+    }
   }
   getLabelExtraClasses() {
     const classes = super.getLabelExtraClasses?.() ?? [];
-    return this._blueprintTint ? [...classes, `oc-session-state-${this._blueprintTint}`] : classes;
+    if (this.viewType !== "mainThreadWebview-allde.workflows") return classes;
+    const color = this.ocBlueprintStateColor();
+    const running = this.ocBlueprintIsRunning();
+    this._ocStateColor = color;
+    this._ocIsRunning = running;
+    const extra = [...classes];
+    if (color) extra.push(`oc-session-state-${color}`);
+    if (running) extra.push("oc-session-running");
+    return extra;
   }
   static {
     this.typeId = "workbench.editors.webviewInput";
@@ -93,6 +129,9 @@ var WebviewInput = class extends EditorInput {
     return this.webview.extension;
   }
   getIcon() {
+    if (this.ocBlueprintIsRunning()) {
+      return Codicon.loading;
+    }
     if (!this._iconPath) {
       return;
     }
@@ -125,7 +164,7 @@ var WebviewInput = class extends EditorInput {
     other._webview = this._webview;
     if (this._blueprintListener && other.viewType === this.viewType) {
       this._blueprintListener.dispose();
-      other._blueprintTint = this._blueprintTint;
+      this._blueprintListener = void 0;
       other.bindBlueprintStatus();
       other._onDidChangeLabel.fire();
     }
