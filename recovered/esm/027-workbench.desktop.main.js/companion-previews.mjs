@@ -1,6 +1,6 @@
 import { ocCreateInlineHtmlPreview, ocInjectHtmlBase } from './allde-file-preview.mjs';
 import { asWebviewUri } from './module-1911.mjs';
-import { attachSurface } from './companion-surface.mjs';
+import { mountLivePage } from './companion-live.mjs';
 
 // Only swap siblings within one conversation. A stale decode/read must not
 // resurrect a previous session, even if both sessions have the same file name.
@@ -17,7 +17,7 @@ export function createStage(body) {
     if (session !== key || !item) { clear(); session = key; }
     if (!item || pending?.item === item) return;
     pending?.dispose(); pending = undefined;
-    if (active?.item === item) return;
+    if (active?.item === item) { active.resume?.(); return; }
     const node = doc.createElement('div');
     node.className = 'oc-companion-layer';
     node.style.cssText = 'position:absolute;inset:0;overflow:hidden;display:grid;grid-template:100% / 100%;place-items:center;opacity:0;pointer-events:none;background:var(--vscode-sideBar-background,var(--vscode-editor-background));';
@@ -35,13 +35,18 @@ export function createStage(body) {
       if (dead || pending !== layer) return;
       clearTimeout(timer); watch?.disconnect();
       const old = active;
+      // A native child view is above the DOM. Release it synchronously at
+      // handoff, not after the outgoing layer's CSS animation finishes.
+      old?.suspend?.();
       active = layer; pending = undefined;
       node.style.opacity = '1'; node.style.pointerEvents = 'auto'; node.inert = false;
+      layer.resume?.();
       if (!old) return;
       old.node.inert = true;
       fading.add(old);
       const cleanup = () => { fading.delete(old); old.dispose(); };
-      if (reduce.matches || !node.animate) { cleanup(); return; }
+      // Native contents aren't a CSS layer. Don't fade through an empty host.
+      if (old.suspend || layer.suspend || reduce.matches || !node.animate) { cleanup(); return; }
       const animation = node.animate([{opacity:0},{opacity:1}],{duration:155,easing:'ease-out'});
       animation.finished.then(cleanup,cleanup);
     };
@@ -54,7 +59,11 @@ export function createStage(body) {
     };
     async function prepare() {
       if (item.kind === 'page') {
-        stop = attachSurface(node,item,true,ready);
+        const live = mountLivePage(node,item);
+        stop = live.dispose;
+        layer.suspend = live.suspend;
+        layer.resume = live.resume;
+        ready();
         return;
       }
       if (item.webviews) {

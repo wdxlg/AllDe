@@ -37,10 +37,9 @@ export function selectPreview(s, item, node, open, select, notify, viewId) {
 
 export function bindOutputs(parent, s, turn, {pick, height, alive, publish, inlineOutputs}) {
   const doc = parent.ownerDocument, win = doc.defaultView;
-  const cache = new WeakMap();
   let frame = 0, dirty = false;
   const resize = new win.ResizeObserver(() => schedule(true));
-  function resolve(target, register) {
+  function resolve(target) {
     const hit = target.closest?.(matches);
     if (!hit || !parent.contains(hit) || hit.closest(excluded)) return;
     const owner = hit.closest('.oc-preview-target') || hit;
@@ -56,50 +55,18 @@ export function bindOutputs(parent, s, turn, {pick, height, alive, publish, inli
       if (media.tagName === 'IMG' && (!media.complete || Math.min(media.naturalWidth,media.naturalHeight) < 32)) return;
       const kind = media.tagName === 'IMG' ? 'image' : media.tagName.toLowerCase();
       const payload = {kind,src,stamp:src,title:media.alt || media.title || '回复预览'};
-      if (register) item = publish(s.key,turn,key,payload);
-      else item = {...payload,turn,id:`${turn}:${key}`};
+      item = publish(s.key,turn,key,payload);
     }
     if (item) return {owner,item,direct,key};
   }
 
-  // A Markdown image can be localized into a blob on the footer path. Compare
-  // same-size local decoded content, never fetch an image to compare it.
-  function sample(img) {
-    if (!img?.naturalWidth || !img.naturalHeight) return;
-    const src = img.currentSrc || img.src;
-    const old = cache.get(img);
-    if (old && old.src === src) return old.result;
-    let result;
-    try {
-      const canvas = doc.createElement('canvas');
-      canvas.width = canvas.height = 24;
-      canvas.getContext('2d').drawImage(img,0,0,24,24);
-      result = `${img.naturalWidth}x${img.naturalHeight}:`+canvas.toDataURL();
-    } catch { /* Foreign-origin images must match by URI. */ }
-    cache.set(img,{src,result});
-    return result;
-  }
-  function reconcile() {
-    const paths = new Set(), images = new Set();
-    const cards = parent.querySelectorAll('.oc-art-frameless-media.oc-preview-target');
+  // Inline results and footer cards are separate click targets, even for the same file.
+  function registerMedia() {
     for (const media of parent.querySelectorAll('.rendered-markdown :is(img,video,audio),.chat-generated-image-result img,.oc-inline-img-thumb img')) {
       if (media.closest('.oc-turn-files,.oc-chat-artifacts') || !media.getClientRects().length) continue;
-      const found = resolve(media,true);
+      const found = resolve(media);
       if (!found?.direct) continue;
       media.style.cursor = 'pointer';
-      paths.add(found.key);
-      if (cards.length) {
-        const tag = sample(media);
-        if (tag) images.add(tag);
-      }
-    }
-    for (const card of cards) {
-      const img = card.querySelector('img.oc-art-pure-img');
-      const duplicate = !!img && (paths.has(targets.get(card)?.ids[0]) || (images.size > 0 && images.has(sample(img))));
-      if (card.classList.contains('oc-linked-preview') !== duplicate) {
-        card.classList.toggle('oc-linked-preview',duplicate);
-        dirty = true;
-      }
     }
   }
   function schedule(measure) {
@@ -108,7 +75,7 @@ export function bindOutputs(parent, s, turn, {pick, height, alive, publish, inli
     if (!frame) frame = win.requestAnimationFrame(() => {
       frame = 0;
       if (!alive() || !parent.isConnected) return;
-      reconcile();
+      registerMedia();
       if (dirty && parent.getClientRects().length) { dirty = false; height(); }
     });
   }
@@ -116,7 +83,7 @@ export function bindOutputs(parent, s, turn, {pick, height, alive, publish, inli
     if (!alive() || event.button > 1 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
     const target = event.target;
     if (target.closest?.('.oc-media-hover-actions,.oc-art-html-actions,.oc-inline-live-actions,input,select,textarea')) return;
-    const result = resolve(target,false);
+    const result = resolve(target);
     if (!result || (!result.direct && event.button === 0)) return;
     const button = target.closest('button');
     if (button && button !== result.owner && !button.matches('.oc-preview-cover') && !button.closest('.chat-generated-image-result')) return;
@@ -189,6 +156,8 @@ export function browserGroup(head,list,limit,pick) {
   const slot = () => make('span','display:inline-flex;flex:none;align-items:center;');
   const icons = make('span',row+'gap:3px;'), more = make('span','font-size:11px;');
   const text = make('span',trim), arrow = make('span','font-size:12px;');
+  arrow.style.cssText = 'display:inline-block;width:5px;height:5px;border-right:1.4px solid currentColor;border-bottom:1.4px solid currentColor;margin:0 4px;flex:none;';
+  if (!doc.defaultView.matchMedia('(prefers-reduced-motion: reduce)').matches) arrow.style.transition = 'transform 145ms ease-out';
   head.append(icons,more,text,arrow);
   const entries = new Map();
   function makeEntry(tab) {
@@ -202,7 +171,7 @@ export function browserGroup(head,list,limit,pick) {
     else {
       const scene = make('span','display:block;position:relative;width:100%;aspect-ratio:8/5;overflow:hidden;border:1px solid var(--vscode-panel-border);box-sizing:border-box;');
       button.append(scene);
-      stop = attachSurface(scene,tab,false);
+      stop = attachSurface(scene,tab);
       button.onmousedown = e => { if (e.button === 1) e.preventDefault(); };
       button.onauxclick = button.onclick = e => {
         if (e.button > 1) return;
@@ -214,7 +183,7 @@ export function browserGroup(head,list,limit,pick) {
   }
   return {
     update(tabs,expanded,active,turn) {
-      arrow.className = 'codicon codicon-chevron-'+(expanded?'down':'right');
+      arrow.style.transform = expanded ? 'rotate(45deg)' : 'rotate(-45deg)';
       text.textContent = active ? 'AI 正在使用浏览器' : 'AI 使用了浏览器';
       text.style.color = active ? 'var(--vscode-foreground)' : '';
       const count = Math.min(tabs.length,limit);

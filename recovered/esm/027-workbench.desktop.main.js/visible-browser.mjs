@@ -19,13 +19,22 @@ async function perform(page, ref, action, value, origin, caption, docked) {
     if (!el.isConnected || document.hidden || location.origin !== data.origin) return;
     const key = Symbol.for('allde.visibleBrowser.marker.passive');
     const old = window[key];
-    if (old?.parentNode === document.documentElement && old.hasAttribute('data-allde-pointer')) old.remove();
+    const previous = old?.parentNode === document.documentElement && old.hasAttribute('data-allde-pointer') ? old : null;
+    const fromX = Number(previous?.dataset.x), fromY = Number(previous?.dataset.y);
+    previous?.remove();
     const host = document.createElement('div');
     host.setAttribute('aria-hidden','true');
     host.setAttribute('data-allde-pointer','');
     host.inert = true;
     host.style.cssText = 'all:initial!important;display:block!important;position:fixed!important;inset:0!important;z-index:2147483647!important;pointer-events:none!important;overflow:hidden!important';
-    const root = host.attachShadow({mode:'closed'});
+    const shadow = host.attachShadow({mode:'closed'});
+    const root = document.createElement('div');
+    root.style.cssText = 'position:absolute;inset:0;pointer-events:none;user-select:none;';
+    shadow.append(root);
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const motion = (node, frames, duration, extra = {}) => {
+      if (!reduce) node.animate?.(frames,{duration,easing:'cubic-bezier(.2,.75,.25,1)',...extra});
+    };
     const add = (style, text = '') => {
       const node = document.createElement('div');
       node.style.cssText = 'position:absolute;box-sizing:border-box;pointer-events:none;' + style;
@@ -33,10 +42,50 @@ async function perform(page, ref, action, value, origin, caption, docked) {
       root.append(node);
       return node;
     };
-    const box = add('border:1px solid #007acc;border-radius:2px');
-    const cursor = add('width:13px;height:17px;background:#007acc;clip-path:polygon(0 0,100% 60%,61% 64%,79% 94%,58% 100%,39% 70%,8% 94%)');
+    const accent = '#328bf2';
+    const box = add('border:2px solid '+accent+';border-radius:5px;background:rgba(50,139,242,.07);box-shadow:0 0 0 1px #fff8;overflow:hidden;');
+    const cursor = add('width:17px;height:21px;filter:drop-shadow(0 1px 2px #12243d55);transform-origin:0 0;');
+    const arrow = document.createElementNS('http://www.w3.org/2000/svg','svg');
+    arrow.setAttribute('viewBox','0 0 18 22');
+    arrow.setAttribute('width','17'); arrow.setAttribute('height','21');
+    const path = document.createElementNS(arrow.namespaceURI,'path');
+    path.setAttribute('d','M1 1L16 12L9.7 13L13 19L9.6 21L6.2 14.8L1.6 19Z');
+    path.setAttribute('fill',accent); path.setAttribute('stroke','white'); path.setAttribute('stroke-width','1.4');
+    path.setAttribute('stroke-linejoin','round'); arrow.append(path); cursor.append(arrow);
     const role = el.matches('button,[role=button]') ? '按钮' : el.matches('a,[role=link]') ? '链接' : el.matches('input,textarea,[contenteditable=true]') ? '输入框' : '元素';
-    const pill = add('width:max-content;max-width:calc(100vw - 12px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#eee;background:#252526;border:1px solid #555;border-radius:2px;padding:2px 6px;font:12px/18px system-ui,sans-serif', 'AI ' + data.caption + (data.target ? role : ''));
+    const pill = add('display:flex;align-items:center;gap:6px;width:max-content;max-width:calc(100vw - 12px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#f4f7fb;background:#20252df5;border:1px solid #ffffff30;border-radius:6px;box-shadow:0 2px 8px #0002;padding:4px 8px;font:500 13px/18px system-ui,sans-serif', data.caption + (data.target ? role : ''));
+    const badge = document.createElement('span');
+    // Keep the feedback legible at the smaller zoom of the docked viewport.
+    const uiScale = Math.min(2.5,Math.max(1,1/(window.devicePixelRatio || 1)));
+    pill.style.fontSize = `${Math.round(13*uiScale)}px`;
+    pill.style.lineHeight = `${Math.round(18*uiScale)}px`;
+    pill.style.gap = `${Math.round(6*uiScale)}px`;
+    arrow.style.width = `${17*uiScale}px`;
+    arrow.style.height = `${21*uiScale}px`;
+    badge.style.cssText = 'font:600 11px/16px system-ui;color:#9ed2ff;letter-spacing:.4px';
+    badge.style.fontSize = '.85em';
+    badge.textContent = 'AI'; pill.prepend(badge);
+    const ripple = data.action === 'click' && add('width:30px;height:30px;border:2px solid '+accent+';border-radius:50%;background:#328bf226;opacity:0;');
+    let entered = false;
+    function enter(x,y) {
+      if (entered) return;
+      entered = true;
+      const dx = Number.isFinite(fromX) ? fromX-x : 10;
+      const dy = Number.isFinite(fromY) ? fromY-y : 13;
+      motion(cursor,[{transform:`translate(${dx}px,${dy}px)`},{transform:'translate(0,0)'}],230);
+      motion(box,[{opacity:0,transform:'scale(.96)'},{opacity:1,transform:'scale(1)'}],210);
+      if (ripple) {
+        motion(cursor,[{scale:'1'},{scale:'.72'},{scale:'1'}],220,{delay:175});
+        motion(ripple,[{transform:'scale(.2)',opacity:1},{transform:'scale(1.6)',opacity:0}],480,{delay:180});
+      } else if (data.action === 'fill' || data.action === 'read') {
+        const scan = document.createElement('span');
+        scan.style.cssText = 'position:absolute;bottom:0;left:0;height:2px;width:42%;background:'+accent;
+        box.append(scan);
+        motion(scan,[{transform:'translateX(-100%)'},{transform:'translateX(250%)'}],630,{iterations:2});
+      } else if (data.action === 'hover') {
+        motion(box,[{background:'#328bf210'},{background:'#328bf233'},{background:'#328bf210'}],640,{iterations:2});
+      }
+    }
     let frame;
     const clear = () => {
       cancelAnimationFrame(frame);
@@ -46,7 +95,7 @@ async function perform(page, ref, action, value, origin, caption, docked) {
       host.remove();
       if (window[key] === host) delete window[key];
     };
-    const timer = setTimeout(clear,1800);
+    const timer = setTimeout(clear,1900);
     document.addEventListener('visibilitychange',clear,{once:true});
     window.addEventListener('pagehide',clear,{once:true});
     window[key] = host;
@@ -70,19 +119,32 @@ async function perform(page, ref, action, value, origin, caption, docked) {
       box.style.width = `${right-left}px`;
       box.style.height = `${bottom-top}px`;
       move(cursor,x,y);
-      const py = top > 43 ? top-39 : bottom+9;
-      move(pill,Math.max(6,Math.min(innerWidth-pill.offsetWidth-6,x-pill.offsetWidth/2)),Math.max(5,Math.min(innerHeight-36,py)));
+      if (host.dataset.x !== String(x)) host.dataset.x = String(x);
+      if (host.dataset.y !== String(y)) host.dataset.y = String(y);
+      if (ripple) move(ripple,(left+right)/2-15,(top+bottom)/2-15);
+      enter(x,y);
+      const py = top > pill.offsetHeight+13 ? top-pill.offsetHeight-8 : bottom+9;
+      move(pill,Math.max(6,Math.min(innerWidth-pill.offsetWidth-6,x-pill.offsetWidth/2)),Math.max(5,Math.min(innerHeight-pill.offsetHeight-6,py)));
     };
     if (data.target) {
       track();
     } else {
       // Page-level activity has no specific element to point at.
-      box.hidden = cursor.hidden = true;
+      box.style.display = cursor.style.display = 'none';
       move(pill,12,12);
+      if (data.action === 'scroll') {
+        const indicator = document.createElement('span');
+        indicator.textContent = data.up ? '↑' : '↓';
+        indicator.style.cssText = 'font:600 16px/18px system-ui;color:#9ed2ff;';
+        pill.append(indicator);
+        motion(indicator,[{transform:'translateY(0)'},{transform:`translateY(${data.up?-4:4}px)`},{transform:'translateY(0)'}],430,{iterations:3});
+      } else {
+        const line = add('position:absolute;top:0;left:0;height:2px;width:40%;background:'+accent);
+        motion(line,[{transform:'translateX(-100%)'},{transform:'translateX(250%)'}],810,{iterations:2});
+      }
     }
-    if (host.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      host.animate([{opacity:1,offset:.78},{opacity:0}],{duration:1800,fill:'forwards'});
-    }
+    motion(pill,[{opacity:0,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],175);
+    motion(root,[{opacity:1,offset:.81},{opacity:0}],1900,{fill:'forwards',easing:'linear'});
   }
 
   function allowed(el, data) {
@@ -92,7 +154,7 @@ async function perform(page, ref, action, value, origin, caption, docked) {
       !/password|passcode|one-time-code|cc-|otp|密码|验证码|银行卡/i.test([el.name,el.autocomplete,el.id,el.placeholder,el.getAttribute('aria-label')].join(' '));
   }
 
-  const hint = {origin,caption,target:!!ref};
+  const hint = {origin,caption,action,target:!!ref,up:action === 'scroll' && value < 0};
   const loc = page.locator(ref ? `aria-ref=${ref}` : 'html');
   if (action === 'open' || (action === 'read' && !ref)) {
     return loc.evaluate(paint,hint,{timeout:500});
@@ -117,7 +179,9 @@ async function perform(page, ref, action, value, origin, caption, docked) {
     };
     const facts = ref ? await node.evaluate(inspect,origin) : null;
     if (ref && !facts) return false;
-    if (!docked) drawing = node.evaluate(paint,hint).catch(() => {});
+    // Paint inside the live web contents; a DOM overlay in the workbench
+    // cannot cover it. This must never gate or delay the requested action.
+    drawing = node.evaluate(paint,hint).catch(() => {});
     if (action === 'read') return facts;
     const options = {timeout:3000};
     if (action === 'click') await node.click(options);
@@ -192,18 +256,19 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
           let width = 1440;
           await layout(width);
           record.companion = registerCompanionPage(chat,input,() => input.dispose(),{
+            editors,
             valid:() => views.isSharingAvailable && pages.get(input.id) === record && input.model?.sharingState === 'shared' && checkedUrl(input.url,filter).origin === record.origin,
             reveal:() => editors.openEditor(input,{pinned:true,revealIfOpened:true}),
             frame:async () => {
               const shot = await driver.invokeFunctionRaw(sid,input.id,previewFrame.toString(),record.origin);
-              if (shot && !input.model?.visible && !editors.visibleEditors.includes(input) && width < 1920 && shot.width > width+4 && !jobs.has(session)) {
+              if (shot && !record.companion?.mounted && !input.model?.visible && !editors.visibleEditors.includes(input) && width < 1920 && shot.width > width+4 && !jobs.has(session)) {
                 width = Math.min(1920,Math.ceil(shot.width));
                 await layout(width);
               }
               return shot?.jpeg;
             }
           });
-          finish = record.companion.start(labels.get(action),turnId);
+          finish = record.companion.start(labels.get(action),turnId,action);
         }
         check();
         await input.model.loadURL(url.href);
@@ -227,12 +292,12 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
     ensureVisible();
     const caption = inspect ? '正在检查' : action === 'scroll' ? (args.direction === 'up' ? '正在向上滚动' : '正在向下滚动') : labels.get(action);
     const value = action === 'fill' ? args.text : args.direction === 'up' ? -1 : 1;
-    finish ??= record.companion?.start(caption,turnId);
+    finish ??= record.companion?.start(caption,turnId,action);
     const run = async () => driver.invokeFunctionRaw(sid,input.id,perform.toString(),ref,action,value,origin,caption,!!record.companion);
     let detail = '';
     if (action === 'open' || (action === 'read' && !inspect)) {
       // The summary below is the read. Its result never depends on painting.
-      if (!record.companion) void run().catch(() => {});
+      if (!record.companion || record.companion.mounted || input.model?.visible) void run().catch(() => {});
     } else {
       let done;
       try { done = await run(); }
@@ -240,7 +305,7 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
       if (!done) throw new Error('页面或目标不可用，或该字段不允许填写。');
       if (ref && typeof done === 'object') {
         ensureVisible();
-        record.companion?.indicate(caption,done);
+        record.companion?.indicate(caption,done,action);
         if (inspect) detail = ` · ${done.role}：${done.visible ? (done.covered ? '中心被遮挡' : '视口内可见') : '当前视口不可见'}，${done.disabled ? '已禁用' : '未标记禁用'}`;
       }
     }

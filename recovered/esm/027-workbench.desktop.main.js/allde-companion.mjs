@@ -2,6 +2,7 @@
 // conversation. In particular, an async file read or background tool cannot.
 import { makeSurface } from './companion-surface.mjs';
 import { createStage } from './companion-previews.mjs';
+import { createCompanionBar } from './companion-live.mjs';
 import { bindOutputs, browserGroup, mediaKey, selectPreview } from './companion-content.mjs';
 export { markPreviewResource } from './companion-content.mjs';
 
@@ -117,7 +118,7 @@ function refreshBusy(s) {
 export function registerCompanionPage(key, input, close, io) {
   const s = state(key);
   const surface = makeSurface(io,input.model);
-  const tab = {input,close,surface,reveal:io.reveal,id:input.id,turns:new Set(),kind:'page',order:++sequence};
+  const tab = {input,close,surface,editors:io.editors,reveal:io.reveal,id:input.id,turns:new Set(),kind:'page',order:++sequence};
   s.tabs.set(tab.id,tab);
   s.history.set(tab.id,tab);
   const update = () => {
@@ -126,12 +127,14 @@ export function registerCompanionPage(key, input, close, io) {
     notify(key);
   };
   const listeners = [input.model.onDidChangeTitle(update), input.model.onDidChangeFavicon(update),
+    input.model.onDidChangeLoadingState(update), input.model.onDidChangeZoom(update),
     input.model.onDidNavigate(() => { surface.refresh(true); update(); })];
   update();
   return {
     refresh() { if (s.tabs.get(tab.id) === tab) surface.refresh(); },
-    indicate(caption,facts) { surface.indicate(caption,facts); },
-    start(caption, requestId) {
+    get mounted() { return !!tab.live; },
+    indicate(caption,facts,action) { surface.indicate(caption,facts,action); },
+    start(caption, requestId, action) {
       const turn = requestId || currentTurn(key);
       if (turn) { tab.turns.add(String(turn)); tab.rank = rememberTurn(s,String(turn)); }
       tab.activeTurn = String(turn ?? '');
@@ -140,7 +143,10 @@ export function registerCompanionPage(key, input, close, io) {
       tab.caption = caption;
       s.busy = tab;
       s.choice = tab;
-      surface.indicate(caption);
+      // Only a new operation takes over. Metadata, animation frames and the
+      // completion of an operation already in flight never undo a user click.
+      s.manual = undefined;
+      surface.indicate(caption,null,action);
       notify(key);
       return () => {
         if (tab.order !== token) return;
@@ -151,6 +157,8 @@ export function registerCompanionPage(key, input, close, io) {
       };
     },
     dispose() {
+      tab.closed = true;
+      tab.live?.dispose();
       surface.dispose();
       if (s.manual === tab) s.manual = undefined;
       for (const listener of listeners) listener.dispose();
@@ -175,7 +183,12 @@ function publish(key, requestId, id, item) {
   const medium = {...item,id:uid,order:++sequence,rank,turn};
   if (previous && s.manual === previous) s.manual = medium;
   s.media.set(uid,medium);
-  if (!s.choice || previous === s.choice || s.latest === turn || (!s.latest && rank >= (s.choice.rank ?? 0))) s.choice = medium;
+  const newest = currentTurn(key) || s.latest;
+  const current = newest ? String(newest) === turn : rank >= (s.choice?.rank ?? 0);
+  if (!s.choice || previous === s.choice || current) s.choice = medium;
+  // A remounted history row or a richer representation of the same output
+  // isn't a new delivery. A new file revision in the current turn is.
+  if (current && (!previous || (previous.uri && medium.uri && previous.stamp !== medium.stamp))) s.manual = undefined;
   while (s.media.size > 48) {
     const victim = [...s.media.values()].find(x => x !== s.manual && x !== s.choice);
     if (!victim) break;
@@ -231,7 +244,6 @@ function el(doc, tag, css, text) {
   return node;
 }
 const line = 'display:flex;align-items:center;gap:7px;min-width:0;';
-const truncate = 'min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
 const control = 'color:inherit;background:transparent;border:0;cursor:pointer;font:inherit;text-align:left;border-radius:5px;padding:4px;';
 export function syncBrowserDisclosure(tpl, element, key, current, height, open) {
   const slot = tpl.allDeReplyTaskSlot;
@@ -297,51 +309,32 @@ export function syncBrowserDisclosure(tpl, element, key, current, height, open) 
   render(key);
 }
 
-// A manual selection belongs to its conversation, not to the pane, and
-// stays selected even as new tool results and page activity arrive.
+// Manual selection is immediate and scoped to this chat, never a persistent pin.
 export function mountCompanionPane(container) {
   const doc = container.ownerDocument;
   const root = el(doc,'div','display:flex;flex-direction:column;width:100%;height:100%;overflow:hidden;isolation:isolate;');
-  const bar = el(doc,'div',line+'padding:3px 7px;flex:none;color:var(--vscode-descriptionForeground);');
-  const title = el(doc,'span',truncate+'font-size:12px;flex:1;');
-  const body = el(doc,'div','position:relative;flex:1;min-height:0;overflow:hidden;');
+  const bar = createCompanionBar(root);
+  const body = el(doc,'div','position:relative;flex:1;min-height:0;min-width:0;overflow:hidden;');
   const stage = createStage(body);
-  function action(name,icon,fn) {
-    const b = el(doc,'button',control);
-    b.type = 'button'; b.title = name;
-    b.className = 'codicon codicon-'+icon;
-    b.setAttribute('aria-label',name); b.onclick = fn;
-    return b;
-  }
-  let visible = false, item;
-  const follow = action('恢复自动跟随','pin',() => {
-    const s = chats.get(selected);
-    if (s) { s.manual = undefined; notify(s.key); }
-  });
-  const reveal = action('打开原网页并交互','open-preview',() => item?.reveal?.());
-  const close = action('关闭此网页','close',() => item?.close?.());
-  bar.append(title,follow,reveal,close);
-  root.append(bar,body);
+  let visible = false;
+  root.append(body);
   container.append(root);
   const render = changed => {
     if (!visible || (changed && changed !== selected)) return;
     const s = chats.get(selected);
     const all = s ? [...s.tabs.values(), ...s.media.values()] : [];
-    item = s?.manual || s?.busy || (all.includes(s?.choice) ? s.choice : all.sort((a,b) => b.order-a.order)[0]);
-    const page = item?.kind === 'page';
-    bar.style.display = page || s?.manual ? 'flex' : 'none';
-    follow.style.display = s?.manual ? '' : 'none';
-    reveal.style.display = close.style.display = page ? '' : 'none';
-    title.textContent = item?.title || '';
+    const item = s?.manual || s?.busy || (all.includes(s?.choice) ? s.choice : all.sort((a,b) => b.order-a.order)[0]);
+    bar.update(item);
     stage.show(selected,item);
   };
   observers.add(render);
   return {setVisible(value) {
     visible = value;
-    if (value) render(); else { stage.clear(); item = undefined; title.textContent = ''; }
+    if (value) render(); else { stage.clear(); bar.update(undefined); }
   },dispose() {
     observers.delete(render);
     stage.clear();
+    bar.update(undefined);
     root.remove();
   }};
 }

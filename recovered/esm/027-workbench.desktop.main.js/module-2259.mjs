@@ -816,7 +816,7 @@ function ocArtBadgeKind(ext) {
   return Object.hasOwn(OC_ART_LANG_NAMES,ext) ? "code" : "file";
 }
 
-// dup-media-20261213: 同一个文件已经有产物卡（图片/音视频/文件展示）时，隐藏回复正文里重复的内嵌图片、音视频和指向它的链接，只保留展示卡。
+// Only repeated plain file links can be suppressed. Never suppress media or their cards.
 function ocMediaPathKey(raw) {
   let s = String(raw || "").trim();
   if (!s || /^(?:data|blob):/i.test(s)) return "";
@@ -831,12 +831,9 @@ function ocHideInlineDupMedia(part) {
   const keys = new Set((part._artifacts || []).filter((a) => a?.uri && !a.unavailable).map((a) => ocMediaPathKey(a.uri.fsPath || a.uri.path)).filter((k) => k.length > 3));
   const apply = () => {
     let changed = false;
-    for (const el of root.querySelectorAll("img, video, audio, a")) {
-      // Preserve direct preview targets. The footer can compact an exact duplicate.
-      if (el.closest(".oc-turn-files, .oc-chat-artifacts, .oc-reply-browser-slot") || el.tagName !== 'A' || el.querySelector('img,video,audio')) continue;
-      let src = "";
-      if (el.tagName === "A") src = el.dataset?.href || el.getAttribute("href") || "";
-      else src = el.getAttribute("src") || el.querySelector?.("source")?.getAttribute("src") || "";
+    for (const el of root.querySelectorAll("a")) {
+      if (el.closest(".oc-turn-files, .oc-chat-artifacts, .oc-reply-browser-slot")) continue;
+      const src = el.querySelector('img,video,audio,picture') ? '' : el.dataset?.href || el.getAttribute('href') || '';
       const k = ocMediaPathKey(src);
       const dup = !!k && keys.has(k);
       const was = el.dataset.ocDupMedia === "1";
@@ -876,9 +873,6 @@ function installOcRichArtifactStyle(doc) {
     ".oc-turn-files > .oc-chat-artifacts,.oc-turn-files .oc-chat-artifacts-list { flex-shrink:0!important; height:auto!important; max-height:none!important; min-height:min-content; }",
     ".oc-turn-files .oc-art-frameless-media { flex:0 0 auto!important; min-height:min-content!important; height:auto!important; max-height:none!important; }",
     ".oc-turn-files .oc-art-frameless-media > :is(img,video) { flex-shrink:0!important; }",
-    ".oc-turn-files .oc-art-frameless-media.oc-linked-preview img.oc-art-pure-img { display:none!important; }",
-    ".oc-turn-files .oc-art-frameless-media.oc-linked-preview { width:min(100%,340px)!important; box-shadow:none!important; cursor:pointer!important; }",
-    ".oc-turn-files .oc-linked-preview .oc-media-hover-top { position:static!important; opacity:1!important; visibility:visible!important; display:flex!important; pointer-events:auto!important; background:var(--vscode-list-hoverBackground)!important; color:var(--vscode-foreground)!important; transform:none!important; min-height:36px; box-sizing:border-box; }",
     ".oc-turn-files:empty { display: none; }",
     ".oc-chat-changes { border: 1px solid var(--vscode-chat-requestBorder, var(--vscode-widget-border, rgba(128,128,128,0.26))); border-radius: 8px; padding: 3px 6px; background: color-mix(in srgb, var(--vscode-foreground) 2%, transparent); }",
     ".oc-chat-changes.is-expanded { padding-bottom: 6px; }",

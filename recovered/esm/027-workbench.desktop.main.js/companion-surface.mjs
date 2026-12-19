@@ -1,5 +1,5 @@
-// A native BrowserView paints above workbench popups and cannot be parented to
-// two different DOM nodes. Share one live viewport in ordinary workbench layers.
+// Thumbnails alone share a sampled viewport. The sidebar owns the real page;
+// a collapsed or offscreen disclosure must not spend any time capturing it.
 // No tool invocation, navigation, or permission is created by opening a preview.
 const fit = 'display:block;width:100%;height:100%;min-width:0;min-height:0;object-fit:contain;';
 export function makeSurface(io, model) {
@@ -22,11 +22,12 @@ export function makeSurface(io, model) {
     try {
       if (!valid()) throw Error('inactive');
       let source;
-      try { source = await io.frame(); } catch { /* Older drivers can still use the view cache. */ }
-      if (!source && version === epoch && valid() && model.visible) {
-        const buffer = await model.captureScreenshot({quality:76});
+      if (model.visible) {
+        // Use the compositor instead of asking Playwright to rasterize and
+        // base64-encode a second copy while the user is interacting.
+        const buffer = await model.captureScreenshot({quality:62});
         source = new Blob([buffer.buffer],{type:'image/jpeg'});
-      }
+      } else source = await io.frame();
       if (!source) throw Error('no frame');
       if (version !== epoch || !valid() || !sinks.size) return;
       const uri = typeof source === 'string' ? 'data:image/jpeg;base64,'+source : URL.createObjectURL(source);
@@ -47,7 +48,7 @@ export function makeSurface(io, model) {
       }
     } finally {
       pending = false;
-      schedule(failures ? Math.min(4000,failures*750) : Date.now() < until ? 155 : [...sinks].some(f => f.large) ? 460 : 1200);
+      schedule(failures ? Math.min(4000,failures*750) : Date.now() < until ? (model.visible ? 125 : 190) : 1250);
     }
   }
   return {
@@ -67,10 +68,10 @@ export function makeSurface(io, model) {
       until = Date.now()+1700;
       schedule(0);
     },
-    indicate(caption, facts) {
+    indicate(caption, facts, action) {
       if (!valid()) return;
       const rect = facts?.rect;
-      mark = {caption:caption + (facts?.role || ''), rect, time:Date.now()};
+      mark = {caption:caption + (facts?.role || ''), rect, action, time:Date.now()};
       emit();
       this.refresh();
     },
@@ -88,7 +89,7 @@ function part(parent, tag, css, text) {
 
 // The canvas and the marker use the same aspect-ratio box. Object-fit alone
 // would map target positions onto the surrounding letterbox as well.
-export function attachSurface(parent, tab, large, ready) {
+export function attachSurface(parent, tab) {
   const doc = parent.ownerDocument, win = doc.defaultView;
   const area = part(parent,'span','display:grid;position:relative;place-items:center;width:100%;height:100%;overflow:hidden;isolation:isolate;');
   area.className = 'oc-browser-viewport';
@@ -98,10 +99,13 @@ export function attachSurface(parent, tab, large, ready) {
   const context = canvas.getContext('2d');
   const note = part(area,'span','position:absolute;font:12px var(--vscode-font-family);color:var(--vscode-descriptionForeground);','正在连接网页…');
   const accent = 'var(--vscode-focusBorder,#007acc)';
-  const box = part(scene,'span','position:absolute;pointer-events:none;border:1px solid '+accent+';border-radius:2px;box-sizing:border-box;');
+  const box = part(scene,'span','position:absolute;pointer-events:none;border:1.5px solid '+accent+';border-radius:4px;background:color-mix(in srgb,'+accent+' 8%,transparent);box-sizing:border-box;');
   const pointer = part(scene,'span','position:absolute;pointer-events:none;width:12px;height:16px;background:'+accent+';clip-path:polygon(0 0,100% 58%,55% 61%,80% 93%,58% 100%,34% 68%,0 96%);');
   const text = part(scene,'span','position:absolute;pointer-events:none;white-space:nowrap;max-width:calc(100% - 8px);text-overflow:ellipsis;overflow:hidden;padding:2px 5px;font:11px/16px var(--vscode-font-family);color:var(--vscode-editorWidget-foreground,var(--vscode-foreground));background:var(--vscode-editorWidget-background,var(--vscode-editor-background));border:1px solid var(--vscode-widget-border,var(--vscode-panel-border));border-radius:2px;');
-  let shown, hint, timer, stop, disposed = false;
+  const reduced = win.matchMedia('(prefers-reduced-motion: reduce)');
+  const wave = part(scene,'span','position:absolute;pointer-events:none;border:2px solid '+accent+';width:20px;height:20px;border-radius:50%;opacity:0;');
+  text.style.borderRadius = '5px'; text.style.padding = '3px 7px';
+  let shown, hint, lastMark, timer, stop, disposed = false;
   function position() {
     const width = area.clientWidth, height = area.clientHeight;
     const ratio = canvas.width / canvas.height;
@@ -120,6 +124,7 @@ export function attachSurface(parent, tab, large, ready) {
       x = Math.min(w-14,(left+rw)*w);
       y = Math.min(h-17,(top+rh)*h-2);
       pointer.style.left = x+'px'; pointer.style.top = y+'px';
+      wave.style.left = (left+rw/2)*w-12+'px'; wave.style.top = (top+rh/2)*h-12+'px';
       x = x+16+text.offsetWidth < w ? x+16 : x-text.offsetWidth-6;
       y = y+27 < h ? y+5 : top*h-25;
     }
@@ -133,27 +138,38 @@ export function attachSurface(parent, tab, large, ready) {
         shown = hint = undefined; position();
         context.clearRect(0,0,canvas.width,canvas.height);
         note.textContent = '网页暂不可预览'; note.hidden = false;
-        ready?.();
       }
-      return;
+      if (!mark) return;
     }
-    if (shown !== photo) {
+    if (photo && shown !== photo) {
       shown = photo;
       if (canvas.width !== photo.naturalWidth) canvas.width = photo.naturalWidth;
       if (canvas.height !== photo.naturalHeight) canvas.height = photo.naturalHeight;
       context.drawImage(photo,0,0);
       note.hidden = true;
-      ready?.();
     }
-    if (hint !== mark) {
+    // A visible native view paints its own marker, already in the captured frame.
+    if (tab.input.model?.visible) mark = undefined;
+    const changed = lastMark !== mark;
+    if (changed) {
+      lastMark = mark;
       clearTimeout(timer);
       const remaining = (mark?.time || 0)+1800-Date.now();
       hint = remaining > 0 ? mark : undefined;
       if (hint) timer = setTimeout(() => { hint = undefined; position(); },remaining);
     }
     position();
+    if (changed && hint && !reduced.matches) {
+      const dy = mark.action === 'scroll' ? (mark.caption.includes('向上') ? 10 : -10) : 4;
+      text.animate?.([{opacity:0,transform:`translateY(${dy}px)`},{opacity:1,transform:'none'}],{duration:210,easing:'ease-out'});
+      if (hint.rect) {
+        pointer.animate?.([{transform:'translate(12px,9px)'},{transform:'translate(0,0)'}],{duration:230,easing:'ease-out'});
+        box.animate?.([{opacity:0,transform:'scale(.94)'},{opacity:1,transform:'none'}],{duration:210,easing:'ease-out'});
+        if (mark.action === 'click') wave.animate?.([{transform:'scale(.25)',opacity:1},{transform:'scale(1.55)',opacity:0}],{duration:460,delay:140,easing:'ease-out'});
+        if (mark.action === 'fill') box.animate?.([{clipPath:'inset(0 100% 0 0)'},{clipPath:'inset(0)'}],{duration:450});
+      }
+    }
   }
-  render.large = large;
   position();
   const size = new win.ResizeObserver(position);
   size.observe(area);
