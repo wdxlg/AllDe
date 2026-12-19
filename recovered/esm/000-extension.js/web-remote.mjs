@@ -1607,7 +1607,7 @@ function ocCreateWebRemoteCore(deps) {
   }
   function checkProviderCommand(session, id) {
     if (id === "allde.manageProviders" && !canManageProviders(session)) throw new OcWrHttpError(403, "没有模型提供商管理权限。");
-    if (id === "allde.chat.pickModel" || id === "allde.chat.listModels") requireModelSelection(session);
+    if (id === "allde.chat.pickModel" || id === "allde.chat.modelConfig" || id === "allde.chat.listModels") requireModelSelection(session);
   }
   function visibleWebview(session, entry) {
     return !["allde.providers", "mainThreadWebview-allde.providers"].includes(entry.viewType) || canManageProviders(session);

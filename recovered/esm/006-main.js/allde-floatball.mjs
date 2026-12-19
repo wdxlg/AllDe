@@ -110,11 +110,13 @@ function ocfbInstallPerimeterViz(targetEl, opts) {
   const cvs = document.createElement("canvas");
   cvs.className = "ocfb-viz";
   cvs.setAttribute("aria-hidden", "true");
-  cvs.style.cssText = "position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:45;opacity:0;transition:opacity .16s ease";
+  cvs.style.cssText = "position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:45;opacity:0;transition:opacity .2s ease";
   document.body.appendChild(cvs);
   const ctx = cvs.getContext("2d");
-  let active = false, mode = "user", curLv = 0, tgtLv = 0, raf = 0, phase = 0, lastAt = 0;
-  const curB = new Float32Array(16), tgtB = new Float32Array(16);
+  let active = false, mode = "user", curLv = 0, tgtLv = 0, prevInLv = 0, raf = 0, phase = 0, lastAt = 0, lastSpawnAt = 0;
+  let bLow = 0, bMid = 0, bHigh = 0, tLow = 0, tMid = 0, tHigh = 0;
+  const ripples = [];
+
   function rrPath(g, x, y, w, h, rad) {
     const r = Math.max(0, Math.min(rad, w / 2, h / 2));
     g.beginPath();
@@ -125,50 +127,119 @@ function ocfbInstallPerimeterViz(targetEl, opts) {
     g.arcTo(x, y, x + w, y, r);
     g.closePath();
   }
-  function perimPoint(x, y, w, h, t) {
-    const perim = 2 * (w + h);
-    let d = ((t % 1) + 1) % 1 * perim;
-    if (d < w) return [x + d, y, 0, -1];
-    d -= w;
-    if (d < h) return [x + w, y + d, 1, 0];
-    d -= h;
-    if (d < w) return [x + w - d, y + h, 0, 1];
-    d -= w;
-    return [x, y + h - d, -1, 0];
+
+  // 沿圆角矩形真实弧长采样点与平滑连续外法线（圆角处法线平滑旋转，绝无折角跳变）
+  function sampleRoundedPerim(x, y, w, h, rad, u) {
+    const r = Math.max(0, Math.min(rad, w / 2, h / 2));
+    const sw = Math.max(0, w - 2 * r), sh = Math.max(0, h - 2 * r);
+    const arc = 0.5 * Math.PI * r;
+    const total = 2 * (sw + sh) + 4 * arc;
+    if (total <= 0.001) return [x + w / 2, y, 0, -1];
+    let d = (((u % 1) + 1) % 1) * total;
+    if (d < sw) return [x + r + d, y, 0, -1];
+    d -= sw;
+    if (d < arc) { const a = -Math.PI / 2 + (d / arc) * (Math.PI / 2); return [x + w - r + Math.cos(a) * r, y + r + Math.sin(a) * r, Math.cos(a), Math.sin(a)]; }
+    d -= arc;
+    if (d < sh) return [x + w, y + r + d, 1, 0];
+    d -= sh;
+    if (d < arc) { const a = (d / arc) * (Math.PI / 2); return [x + w - r + Math.cos(a) * r, y + h - r + Math.sin(a) * r, Math.cos(a), Math.sin(a)]; }
+    d -= arc;
+    if (d < sw) return [x + w - r - d, y + h, 0, 1];
+    d -= sw;
+    if (d < arc) { const a = Math.PI / 2 + (d / arc) * (Math.PI / 2); return [x + r + Math.cos(a) * r, y + h - r + Math.sin(a) * r, Math.cos(a), Math.sin(a)]; }
+    d -= arc;
+    if (d < sh) return [x, y + h - r - d, -1, 0];
+    d -= sh;
+    const a = Math.PI + (arc > 0 ? (d / arc) * (Math.PI / 2) : 0);
+    return [x + r + Math.cos(a) * r, y + r + Math.sin(a) * r, Math.cos(a), Math.sin(a)];
   }
+
+  function traceWaveRing(g, rect, rad, baseDist, waveAmp, k1, k2, ph, seed) {
+    const N = circle ? 96 : 168;
+    g.beginPath();
+    for (let i = 0; i <= N; i++) {
+      const u = i / N;
+      const w1 = Math.sin(u * Math.PI * 2 * k1 + ph + seed);
+      const w2 = Math.sin(u * Math.PI * 2 * k2 - ph * 1.35 + seed * 1.7);
+      const disp = baseDist + waveAmp * (w1 * 0.62 + w2 * 0.38);
+      if (circle) {
+        const ang = u * Math.PI * 2 - Math.PI / 2;
+        const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
+        const r0 = Math.min(rect.width, rect.height) / 2 + disp;
+        const px = cx + Math.cos(ang) * r0, py = cy + Math.sin(ang) * r0;
+        if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
+      } else {
+        const [bx, by, nx, ny] = sampleRoundedPerim(rect.left, rect.top, rect.width, rect.height, rad, u);
+        const px = bx + nx * disp, py = by + ny * disp;
+        if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
+      }
+    }
+    g.closePath();
+  }
+
+  function spawnRipple(now, strength) {
+    if (ripples.length >= 5) ripples.shift();
+    ripples.push({
+      born: now,
+      life: circle ? 820 : 880,
+      strength: Math.min(1, Math.max(0.22, strength)),
+      seed: Math.random() * Math.PI * 2
+    });
+    lastSpawnAt = now;
+  }
+
   function tick() {
     raf = 0;
-    if (Date.now() - lastAt > 650) { active = false; tgtLv = 0; tgtB.fill(0); }
-    curLv += (tgtLv - curLv) * 0.34;
-    for (let i = 0; i < 16; i++) curB[i] += (tgtB[i] - curB[i]) * 0.36;
-    phase += 0.06 + curLv * 0.1;
+    const now = performance.now();
+    if (Date.now() - lastAt > 620) { active = false; tgtLv = 0; tLow = tMid = tHigh = 0; }
+    curLv += (tgtLv - curLv) * 0.26;
+    bLow += (tLow - bLow) * 0.28;
+    bMid += (tMid - bMid) * 0.28;
+    bHigh += (tHigh - bHigh) * 0.28;
+    phase += 0.045 + curLv * 0.075;
+
+    for (let i = ripples.length - 1; i >= 0; i--) {
+      if (now - ripples[i].born >= ripples[i].life) ripples.splice(i, 1);
+    }
+    if (active && curLv > 0.035) {
+      const interval = Math.max(150, 310 - curLv * 145);
+      if (now - lastSpawnAt >= interval) spawnRipple(now, curLv);
+    }
+
     const hidden = !targetEl || targetEl.classList.contains("closed") || targetEl.classList.contains("out") || targetEl.classList.contains("closing") || targetEl.classList.contains("stage");
-    if ((!active && curLv < 0.012) || hidden) {
+    if ((!active && curLv < 0.01 && ripples.length === 0) || hidden) {
       curLv = 0;
+      ripples.length = 0;
       cvs.style.opacity = "0";
       ctx.clearRect(0, 0, cvs.width, cvs.height);
       if (active && !hidden) raf = requestAnimationFrame(tick);
       return;
     }
+
     cvs.style.opacity = "1";
     const dpr = window.devicePixelRatio || 1;
     const W = Math.max(1, Math.round(window.innerWidth * dpr)), H = Math.max(1, Math.round(window.innerHeight * dpr));
     if (cvs.width !== W || cvs.height !== H) { cvs.width = W; cvs.height = H; }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+
     const rect = targetEl.getBoundingClientRect();
     if (rect.width < 8 || rect.height < 8) { raf = requestAnimationFrame(tick); return; }
     const rad = circle ? Math.min(rect.width, rect.height) / 2 : (targetEl.classList.contains("save-mode") ? 7 : baseRad);
-    const c1 = mode === "ai" ? [56, 189, 248] : [50, 139, 242];
-    const c2 = mode === "ai" ? [168, 85, 247] : [45, 212, 191];
+
+    // 柔和克制的水波配色：收音为清透天际蓝，AI 播报为柔和冰川紫蓝
+    const cMain = mode === "ai" ? [116, 158, 255] : [58, 152, 250];
+    const cSoft = mode === "ai" ? [178, 198, 255] : [132, 206, 255];
+
     ctx.save();
+    // 裁剪掉容器内部，波纹只在边框线与外围 14px 透明区自然荡开
     ctx.beginPath();
     ctx.rect(0, 0, window.innerWidth, window.innerHeight);
     if (circle) {
-      ctx.moveTo(rect.left + rect.width - 1.4, rect.top + rect.height / 2);
-      ctx.arc(rect.left + rect.width / 2, rect.top + rect.height / 2, Math.max(1, Math.min(rect.width, rect.height) / 2 - 1.4), 0, Math.PI * 2, true);
+      ctx.moveTo(rect.left + rect.width - 1, rect.top + rect.height / 2);
+      ctx.arc(rect.left + rect.width / 2, rect.top + rect.height / 2, Math.max(1, Math.min(rect.width, rect.height) / 2 - 1), 0, Math.PI * 2, true);
     } else {
-      const ix = rect.left + 1.4, iy = rect.top + 1.4, iw = Math.max(2, rect.width - 2.8), ih = Math.max(2, rect.height - 2.8), ir = Math.max(0, rad - 1.2);
+      const ix = rect.left + 1, iy = rect.top + 1, iw = Math.max(2, rect.width - 2), ih = Math.max(2, rect.height - 2), ir = Math.max(0, rad - 1);
       ctx.moveTo(ix + ir, iy);
       ctx.arcTo(ix, iy, ix, iy + ih, ir);
       ctx.arcTo(ix, iy + ih, ix + iw, iy + ih, ir);
@@ -177,78 +248,81 @@ function ocfbInstallPerimeterViz(targetEl, opts) {
       ctx.closePath();
     }
     ctx.clip("evenodd");
-    const glowAlpha = Math.min(0.62, 0.14 + curLv * 0.52);
-    ctx.strokeStyle = "rgba(" + c1[0] + "," + c1[1] + "," + c1[2] + "," + glowAlpha.toFixed(3) + ")";
-    ctx.lineWidth = 2.2 + curLv * 7.5;
-    ctx.shadowColor = "rgba(" + c2[0] + "," + c2[1] + "," + c2[2] + "," + Math.min(0.85, 0.28 + curLv * 0.6).toFixed(3) + ")";
-    ctx.shadowBlur = 5 + curLv * 9;
-    if (circle) {
-      ctx.beginPath();
-      ctx.arc(rect.left + rect.width / 2, rect.top + rect.height / 2, Math.min(rect.width, rect.height) / 2, 0, Math.PI * 2);
-      ctx.stroke();
-    } else {
-      rrPath(ctx, rect.left, rect.top, rect.width, rect.height, rad);
+
+    const k1 = circle ? 3 : 6, k2 = circle ? 5 : 10;
+    const maxSpread = circle ? 12.2 : 11.8;
+
+    // 1. 向外层层扩散消散的声波水波纹环（核心视觉）
+    for (let i = 0; i < ripples.length; i++) {
+      const rp = ripples[i];
+      const p = Math.min(1, Math.max(0, (now - rp.born) / rp.life));
+      const easeOut = 1 - Math.pow(1 - p, 2.35);
+      const dist = 0.6 + easeOut * maxSpread * (0.65 + 0.35 * rp.strength);
+      const fadeIn = Math.min(1, p * 5.5);
+      const fadeOut = Math.pow(1 - p, 1.65);
+      const alpha = fadeIn * fadeOut * (0.26 + rp.strength * 0.56);
+      if (alpha < 0.012) continue;
+      const wobble = (1 - p) * rp.strength * (circle ? 1.55 : 1.35);
+      traceWaveRing(ctx, rect, rad, dist, wobble, k1, k2, phase * 0.9, rp.seed);
+      ctx.strokeStyle = "rgba(" + cMain[0] + "," + cMain[1] + "," + cMain[2] + "," + alpha.toFixed(3) + ")";
+      ctx.lineWidth = Math.max(0.9, (1.85 - p * 0.95) * (0.85 + rp.strength * 0.3));
       ctx.stroke();
     }
-    ctx.shadowBlur = 0;
-    const bars = circle ? 28 : 48;
-    ctx.lineCap = "round";
-    for (let i = 0; i < bars; i++) {
-      const u = i / bars;
-      const bVal = curB[i % 16];
-      const wave = 0.55 + 0.45 * Math.sin(phase * 2.4 + i * 0.62);
-      const amp = Math.min(1, curLv * 0.45 + bVal * 0.85 * wave);
-      if (amp < 0.04) continue;
-      const mix = 0.5 + 0.5 * Math.sin(phase + u * Math.PI * 2);
-      const cr = Math.round(c1[0] + (c2[0] - c1[0]) * mix);
-      const cg = Math.round(c1[1] + (c2[1] - c1[1]) * mix);
-      const cb = Math.round(c1[2] + (c2[2] - c1[2]) * mix);
-      const len = 1.4 + amp * (circle ? 7.2 : 6.8);
-      ctx.strokeStyle = "rgba(" + cr + "," + cg + "," + cb + "," + Math.min(0.96, 0.35 + amp * 0.65).toFixed(3) + ")";
-      ctx.lineWidth = circle ? 2.2 : 2.5;
+
+    // 2. 贴合边缘的丝滑双层流体声波线（随实时低中高频柔顺起伏，无任何锯齿竖条）
+    if (curLv > 0.012) {
+      const glowA = Math.min(0.36, 0.06 + curLv * 0.3);
+      ctx.strokeStyle = "rgba(" + cMain[0] + "," + cMain[1] + "," + cMain[2] + "," + glowA.toFixed(3) + ")";
+      ctx.lineWidth = 1.8 + curLv * 4.2;
       if (circle) {
-        const ang = u * Math.PI * 2 - Math.PI / 2;
-        const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2, r0 = Math.min(rect.width, rect.height) / 2 - 0.5;
         ctx.beginPath();
-        ctx.moveTo(cx + Math.cos(ang) * r0, cy + Math.sin(ang) * r0);
-        ctx.lineTo(cx + Math.cos(ang) * (r0 + len), cy + Math.sin(ang) * (r0 + len));
+        ctx.arc(rect.left + rect.width / 2, rect.top + rect.height / 2, Math.min(rect.width, rect.height) / 2, 0, Math.PI * 2);
         ctx.stroke();
       } else {
-        const [px, py, nx, ny] = perimPoint(rect.left, rect.top, rect.width, rect.height, u);
-        ctx.beginPath();
-        ctx.moveTo(px, py);
-        ctx.lineTo(px + nx * len, py + ny * len);
+        rrPath(ctx, rect.left, rect.top, rect.width, rect.height, rad);
         ctx.stroke();
       }
-    }
-    const rimGrad = ctx.createLinearGradient(rect.left, rect.top, rect.right, rect.bottom);
-    rimGrad.addColorStop(0, "rgba(" + c1[0] + "," + c1[1] + "," + c1[2] + "," + Math.min(0.95, 0.45 + curLv * 0.5).toFixed(3) + ")");
-    rimGrad.addColorStop(1, "rgba(" + c2[0] + "," + c2[1] + "," + c2[2] + "," + Math.min(0.95, 0.45 + curLv * 0.5).toFixed(3) + ")");
-    ctx.strokeStyle = rimGrad;
-    ctx.lineWidth = 1.9;
-    if (circle) {
-      ctx.beginPath();
-      ctx.arc(rect.left + rect.width / 2, rect.top + rect.height / 2, Math.min(rect.width, rect.height) / 2 - 0.5, 0, Math.PI * 2);
+
+      const waveAmp1 = (0.35 + bLow * 1.45 + bMid * 0.9) * Math.min(1, curLv * 1.35);
+      const waveAmp2 = (0.25 + bMid * 1.1 + bHigh * 1.15) * Math.min(1, curLv * 1.25);
+
+      traceWaveRing(ctx, rect, rad, 1.1 + curLv * 1.6, waveAmp2, k1 + 1, k2 + 2, -phase * 1.25, 1.9);
+      ctx.strokeStyle = "rgba(" + cSoft[0] + "," + cSoft[1] + "," + cSoft[2] + "," + Math.min(0.62, 0.16 + curLv * 0.48).toFixed(3) + ")";
+      ctx.lineWidth = 1.15;
       ctx.stroke();
-    } else {
-      rrPath(ctx, rect.left + 0.5, rect.top + 0.5, rect.width - 1, rect.height - 1, Math.max(0, rad - 0.5));
+
+      traceWaveRing(ctx, rect, rad, 0.5 + curLv * 0.9, waveAmp1, k1, k2, phase, 0);
+      ctx.strokeStyle = "rgba(" + cSoft[0] + "," + cSoft[1] + "," + cSoft[2] + "," + Math.min(0.92, 0.35 + curLv * 0.58).toFixed(3) + ")";
+      ctx.lineWidth = 1.55;
       ctx.stroke();
     }
+
     ctx.restore();
     raf = requestAnimationFrame(tick);
   }
+
   function push(v) {
+    const now = performance.now();
     lastAt = Date.now();
     active = !!(v && v.active && Number(v.level) > 0.01);
     if (v && v.mode) mode = v.mode === "ai" ? "ai" : "user";
-    tgtLv = active ? Math.min(1, Math.max(0, Number(v.level) || 0)) : 0;
+    const lv = active ? Math.min(1, Math.max(0, Number(v.level) || 0)) : 0;
+    if (active && ((lv - prevInLv > 0.075 && now - lastSpawnAt > 95) || (ripples.length === 0 && lv > 0.04))) {
+      spawnRipple(now, lv);
+    }
+    prevInLv = lv;
+    tgtLv = lv;
     const arr = v && Array.isArray(v.bands) ? v.bands : null;
-    for (let i = 0; i < 16; i++) {
-      const idx = arr && arr.length ? (i < 8 ? i : 15 - i) % arr.length : 0;
-      tgtB[i] = active && arr && arr.length ? Math.min(1, Math.max(0, Number(arr[idx]) || 0)) : (active ? tgtLv * 0.7 : 0);
+    if (active && arr && arr.length >= 4) {
+      tLow = Math.min(1, ((Number(arr[0]) || 0) + (Number(arr[1]) || 0)) / 2);
+      tMid = Math.min(1, ((Number(arr[2]) || 0) + (Number(arr[3]) || 0) + (Number(arr[4]) || 0)) / 3);
+      tHigh = Math.min(1, ((Number(arr[5]) || 0) + (Number(arr[6]) || 0) + (Number(arr[7]) || 0)) / 3);
+    } else {
+      tLow = tMid = tHigh = active ? lv * 0.65 : 0;
     }
     if (!raf) raf = requestAnimationFrame(tick);
   }
+
   if (opts && opts.ocfb && typeof opts.ocfb.on === "function") {
     opts.ocfb.on("ocfb:audio-viz", push);
   }

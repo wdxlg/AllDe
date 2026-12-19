@@ -3229,8 +3229,11 @@ async function ocBuildSubagentProfiles(modelProviders, context, output2, options
     if (p.kind === "tool" && !allowTool(p.name)) continue;
     let runtime;
     if (p.model && typeof p.model === "object" && (p.kind === "tool" || useCustomProfileModels)) {
+      const cfg = p.modelConfig && typeof p.modelConfig === "object" && Object.keys(p.modelConfig).length
+        ? p.modelConfig
+        : p.reasoningEffort ? { reasoningEffort: p.reasoningEffort } : void 0;
       try {
-        runtime = await ocResolveSubagentRuntime(p.model, modelProviders, context);
+        runtime = await ocResolveSubagentRuntime(p.model, modelProviders, context, cfg);
       } catch (error2) {
         output2.appendLine(`[native-chat] profile ${p.name}: model ${p.model.vendor}/${p.model.id} unavailable; ${p.kind === "tool" ? "tool blocked" : "using default subagent route"}`);
       }
@@ -3345,9 +3348,10 @@ function ocSubagentTrace(runs, stream, item, useAllDeStyle, cancelled) {
     flush(run);
   }
 }
-async function ocResolveSubagentRuntime(ref, modelProviders, context) {
+async function ocResolveSubagentRuntime(ref, modelProviders, context, modelConfig) {
   const provider = modelProviders[ref.vendor];
-  const runtime = provider ? await provider.resolveRuntimeModel(ref.id) : void 0;
+  const cfg = modelConfig && typeof modelConfig === "object" && Object.keys(modelConfig).length ? modelConfig : void 0;
+  const runtime = provider ? await provider.resolveRuntimeModel(ref.id, cfg) : void 0;
   if (!runtime) throw new Error("\u6a21\u578b\u63d0\u4f9b\u65b9\u4e0d\u53ef\u7528");
   if (runtime.legacy && !runtime.apiKey?.trim()) throw new Error("\u672a\u914d\u7f6e API Key");
   const isDutyRuntime = runtime.providerKey === "oc-duty" || ref?.vendor === "oc-duty" || String(runtime.id || ref?.id || "").includes("oc-duty:");
@@ -3676,7 +3680,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     if (chatTaskBridge) chatTaskBridge.collabAgentEngine = createCollabAgentEngine({
       runtime,
       output: output2,
-      resolveModel: (ref) => ocResolveSubagentRuntime(ref, modelProviders, context),
+      resolveModel: (ref, modelConfig) => ocResolveSubagentRuntime(ref, modelProviders, context, modelConfig),
       modelToolPermission: (name, owner) => allDePickerDisabled(name) ? "deny" : resolveOcChatToolPermission(ocChatPermissionSettings(owner), name, { custom: true, background: true }).decision,
       prepareSkillTool,
       buildAgentsInstructions: (root, dedupeAgainst) => root && vscode19.workspace.isTrusted !== false && vscode19.workspace.getConfiguration("allde.context").get("readAgentsMd", true) !== false ? buildDshAgentsInstructions(root, { budgetBytes: 65536, dedupeAgainst }) : void 0,
@@ -5433,6 +5437,7 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
   // Workflow slots are real local Chat sessions. Only resources returned by
   // the workbench can be bound; never infer routing from focus or prompt text.
   const blueprintInputs = new Map();
+  const blueprintCancels = new Map();
   const nativeTools = new Set(BRIDGE_TOOL_DEFINITIONS.map(tool => tool.name));
   nativeTools.add('wait');
   const inputCommand = spec => vscode19.commands.executeCommand('allde.chat.blueprintInput', spec);
@@ -5440,28 +5445,49 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
   // Keep stale resources routed here (with no submit callback) until disposal:
   // an in-flight send from a closed pane must never start an ordinary Chat turn.
   if (chatTaskBridge) chatTaskBridge.blueprintChat = {
-    layout(spec, submit) {
+    layout(spec, submit, cancel) {
       const generation = ++inputGeneration;
-      if (activeInput) blueprintInputs.set(activeInput.resource, null);
-      activeInput = undefined;
+      const sameKey = !!(spec?.box && activeInput && activeInput.key === spec.key);
+      if (activeInput && !sameKey) {
+        blueprintInputs.set(activeInput.resource, null);
+        blueprintCancels.delete(activeInput.resource);
+        activeInput = undefined;
+      }
       const apply = async () => {
         if (generation !== inputGeneration) return false;
         const resource = await inputCommand(spec);
-        if (!resource || !spec.box) return false;
-        blueprintInputs.set(resource, null);
+        if (!resource || !spec.box) {
+          if (activeInput) {
+            blueprintInputs.set(activeInput.resource, null);
+            blueprintCancels.delete(activeInput.resource);
+            activeInput = undefined;
+          }
+          return false;
+        }
         if (generation !== inputGeneration) return false;
         const binding = { key: spec.key, resource, action: spec.action };
         activeInput = binding;
         blueprintInputs.set(resource, data => submit(data, () => activeInput?.resource === resource && activeInput.action === binding.action && !data.token.isCancellationRequested));
+        if (typeof cancel === 'function') {
+          blueprintCancels.set(resource, source => cancel(source, () => activeInput?.resource === resource && activeInput.action === binding.action));
+        } else {
+          blueprintCancels.delete(resource);
+        }
         const bound = await inputCommand({ bind: resource });
         if (!bound && activeInput === binding) {
           activeInput = undefined;
           blueprintInputs.set(resource, null);
+          blueprintCancels.delete(resource);
         }
         return !!bound;
       };
       inputQueue = inputQueue.then(apply, apply);
       return inputQueue;
+    },
+    async snapshot(key) {
+      await inputQueue;
+      if (!activeInput || activeInput.key !== key) return null;
+      return await inputCommand({ snapshot: activeInput.resource });
     },
     async submitNode(key) {
       await inputQueue;
@@ -5503,11 +5529,19 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
       };
     }
   };
-  context.subscriptions.push({ dispose() { inputGeneration++; activeInput = undefined; blueprintInputs.clear(); } });
+  context.subscriptions.push(
+    vscode19.commands.registerCommand('allde.blueprint.composerCancel', async info => {
+      const fn = info?.resource && blueprintCancels.get(String(info.resource));
+      if (typeof fn === 'function') await fn(info.source);
+    }),
+    { dispose() { inputGeneration++; activeInput = undefined; blueprintInputs.clear(); blueprintCancels.clear(); } }
+  );
   async function submitBlueprint(request, stream, token, submit) {
     try {
       if (!submit) throw new Error('蓝图输入已切换，请回到对应节点。');
-      const owner = 'blueprint:' + ocSessionResourceString(request.sessionResource);
+      const srStr = ocSessionResourceString(request.sessionResource);
+      const submitMeta = await Promise.resolve(inputCommand({ takeSubmitMeta: srStr })).catch(() => null);
+      const owner = 'blueprint:' + srStr;
       // Fail closed if this particular draft can no longer supply a snapshot.
       ocOwnerSessionCfg.delete(owner);
       const cfg = await ocResolveSessionConfig(request.sessionResource, owner, runtime.automation?.personaFor?.('chat')?.id ?? '', output2);
@@ -5522,13 +5556,16 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
       const names = (request.references || []).filter(Boolean).map(referenceLabel);
       const subagents = await ocReadSubagentOptions(request.sessionResource);
       if (token.isCancellationRequested) return {};
+      const rawPrompt = String(request.prompt ?? '').trim();
+      const emptyRun = rawPrompt === '<<blueprint:empty-run>>' || !!submitMeta?.emptyRun;
       const result = await submit({
-        root, prompt: String(request.prompt ?? '').trim(), model: { vendor: model.vendor, id: model.id, name: model.name || model.id },
+        root, prompt: emptyRun ? '' : rawPrompt, emptyRun, submitMode: submitMeta?.mode || 'send',
+        model: { vendor: model.vendor, id: model.id, name: model.name || model.id },
         config: { perm: cfg.perm, persona: cfg.persona ?? '' }, permissions, subagents,
         mcp: [...collectEnabledMcpTools(request.tools).servers], modeInstructions: selectedModeInstructions(request.modeInstructions2?.content),
         modelConfig: request.modelConfiguration, payload: { images, promptBlock, names }, token
       });
-      if (!result) await inputCommand({ restore: ocSessionResourceString(request.sessionResource) });
+      if (!result) await inputCommand({ restore: srStr });
       if (result) stream.markdown('已提交至蓝图画布。');
       return { metadata: { allde: true, blueprint: true } };
     } catch (error) {

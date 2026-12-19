@@ -30,6 +30,7 @@ namespace AllDe.WinCtl
         static int moveDurMs = 190;
 
         static bool hasBox;
+        static bool drawBoxOutline;
         static Rectangle boxRect;
         static string boxMode = ""; // click | type | scroll | uia | move
         static string scrollDir = "";
@@ -105,22 +106,27 @@ namespace AllDe.WinCtl
                     if (targetBounds.HasValue && targetBounds.Value.Width >= 6 && targetBounds.Value.Height >= 6)
                     {
                         hasBox = true;
+                        drawBoxOutline = true;
                         boxRect = targetBounds.Value;
                     }
                     else if (mode == "type" || mode == "uia")
                     {
                         hasBox = true;
+                        drawBoxOutline = true;
                         boxRect = new Rectangle(tx - 64, ty - 18, 128, 36);
                     }
                     else if (mode == "scroll")
                     {
                         hasBox = true;
-                        boxRect = new Rectangle(tx - 44, ty - 44, 88, 88);
+                        drawBoxOutline = false;
+                        boxRect = new Rectangle(tx - 48, ty - 48, 96, 96);
                     }
                     else
                     {
+                        // 纯坐标点击：只显示多层扩散水波纹，不画生硬方框
                         hasBox = true;
-                        boxRect = new Rectangle(tx - 24, ty - 16, 48, 32);
+                        drawBoxOutline = false;
+                        boxRect = new Rectangle(tx - 56, ty - 56, 112, 112);
                     }
 
                     if (mode == "click" || mode == "double_click" || mode == "right_click")
@@ -188,22 +194,24 @@ namespace AllDe.WinCtl
                 var r = new RectangleF(pad, pad, bw, bh);
                 float rad = Math.Min(7 * s, Math.Min(bw, bh) * 0.3f);
 
-                // 外圈呼吸光晕
-                int pulseA = (int)(36 + 22 * Math.Sin(frameTick * 0.32));
-                using (var gp = Draw.Round(new RectangleF(r.X - 2.5f * s, r.Y - 2.5f * s, r.Width + 5 * s, r.Height + 5 * s), rad + 2 * s))
-                using (var glowPen = new Pen(Color.FromArgb(pulseA, StageBlueGlow), 4 * s))
-                    g.DrawPath(glowPen, gp);
-
-                using (var bp = Draw.Round(r, rad))
+                if (drawBoxOutline)
                 {
-                    using (var fill = new SolidBrush(Color.FromArgb(24, StageBlue)))
-                        g.FillPath(fill, bp);
-                    using (var border = new Pen(Color.FromArgb(235, StageBlue), Math.Max(1.8f, 2f * s)))
-                        g.DrawPath(border, bp);
+                    int pulseA = (int)(36 + 22 * Math.Sin(frameTick * 0.32));
+                    using (var gp = Draw.Round(new RectangleF(r.X - 2.5f * s, r.Y - 2.5f * s, r.Width + 5 * s, r.Height + 5 * s), rad + 2 * s))
+                    using (var glowPen = new Pen(Color.FromArgb(pulseA, StageBlueGlow), 4 * s))
+                        g.DrawPath(glowPen, gp);
+
+                    using (var bp = Draw.Round(r, rad))
+                    {
+                        using (var fill = new SolidBrush(Color.FromArgb(22, StageBlue)))
+                            g.FillPath(fill, bp);
+                        using (var border = new Pen(Color.FromArgb(230, StageBlue), Math.Max(1.6f, 1.9f * s)))
+                            g.DrawPath(border, bp);
+                    }
                 }
 
                 // 输入/扫描态：底部往返流动扫描光条（与 visible_browser 一致）
-                if (boxMode == "type" || boxMode == "uia")
+                if (drawBoxOutline && (boxMode == "type" || boxMode == "uia"))
                 {
                     float barW = Math.Max(18 * s, r.Width * 0.38f);
                     double phase = ((now % 900) / 900.0);
@@ -223,21 +231,29 @@ namespace AllDe.WinCtl
                     }
                 }
 
-                // 点击扩散水波纹（420ms）
+                // 点击三层同心扩散水波纹（680ms 丝滑消散）
                 long sinceClick = now - clickAt;
-                if (sinceClick >= 0 && sinceClick <= 440)
+                if (sinceClick >= 0 && sinceClick <= 680)
                 {
-                    double ct = sinceClick / 440.0;
-                    float ripR = (float)((8 + 28 * ct) * s);
-                    int ripA = (int)Math.Max(0, Math.Min(230, Math.Round(230 * (1.0 - ct))));
-                    float rx = (clickX - winX) - ripR;
-                    float ry = (clickY - winY) - ripR;
-                    using (var rpen = new Pen(Color.FromArgb(ripA, StageBlue), Math.Max(1.6f, (float)((2.6 - 1.4 * ct) * s))))
-                        g.DrawEllipse(rpen, rx, ry, ripR * 2, ripR * 2);
-                    if (ct < 0.45)
+                    for (int ring = 0; ring < 3; ring++)
                     {
-                        float dotR = 4.5f * s;
-                        using (var db = new SolidBrush(Color.FromArgb((int)(220 * (1 - ct * 2)), Color.White)))
+                        long ringAge = sinceClick - ring * 110;
+                        if (ringAge < 0 || ringAge > 520) continue;
+                        double ct = ringAge / 520.0;
+                        double ease = 1.0 - Math.Pow(1.0 - ct, 2.3);
+                        float ripR = (float)((5.0 + 36.0 * ease) * s);
+                        int ripA = (int)Math.Max(0, Math.Min(220, Math.Round(220 * Math.Pow(1.0 - ct, 1.55) * (ring == 0 ? 1.0 : ring == 1 ? 0.78 : 0.55))));
+                        if (ripA <= 4) continue;
+                        float rx = (clickX - winX) - ripR;
+                        float ry = (clickY - winY) - ripR;
+                        using (var rpen = new Pen(Color.FromArgb(ripA, ring == 0 ? StageBlue : StageBlueGlow), Math.Max(1.0f, (float)((2.2 - 1.2 * ct) * s))))
+                            g.DrawEllipse(rpen, rx, ry, ripR * 2, ripR * 2);
+                    }
+                    if (sinceClick < 220)
+                    {
+                        double kt = sinceClick / 220.0;
+                        float dotR = (float)((4.2 - 2.0 * kt) * s);
+                        using (var db = new SolidBrush(Color.FromArgb((int)(210 * (1.0 - kt)), Color.White)))
                             g.FillEllipse(db, (clickX - winX) - dotR, (clickY - winY) - dotR, dotR * 2, dotR * 2);
                     }
                 }

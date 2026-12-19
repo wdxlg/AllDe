@@ -1141,6 +1141,7 @@ function ocSubagentModelOverride(input2, m) {
     reasoningEffort: m.reasoningEffort,
     serviceTier: m.serviceTier,
     contextWindow: m.contextWindow,
+    ...(Number(m.maxContextWindow) >= 1024 ? { maxContextWindow: Math.floor(Number(m.maxContextWindow)) } : {}),
     maxOutputTokens: m.maxOutputTokens,
     contextCompaction: childIsDuty ? { auto: false } : {
       ...input2.contextCompaction ?? {},

@@ -1559,7 +1559,12 @@ async function buildEngineSubagentProfiles(engine, opts) {
   for (const p of list.slice(0, 64)) {
     if (!p || typeof p.name !== 'string' || !p.name) continue;
     let runtime;
-    if (p.model && (p.kind === 'tool' || useCustomProfileModels)) { try { runtime = await engine.resolveModel(p.model); } catch {} }
+    if (p.model && (p.kind === 'tool' || useCustomProfileModels)) {
+      const cfg = p.modelConfig && typeof p.modelConfig === 'object' && Object.keys(p.modelConfig).length
+        ? p.modelConfig
+        : p.reasoningEffort ? { reasoningEffort: p.reasoningEffort } : void 0;
+      try { runtime = await engine.resolveModel(p.model, cfg); } catch {}
+    }
     out.push({ name: p.name, displayName: p.displayName, description: String(p.description || ''), kind: p.kind === 'tool' ? 'tool' : 'agent',
       toolKind: p.toolKind, toolLabel: p.toolLabel, systemPrompt: p.systemPrompt, toolsMode: p.toolsMode, tools: p.tools, canCall: p.canCall,
       maxActive: p.maxActive, timeoutSec: p.timeoutSec, reasoningEffort: p.reasoningEffort,

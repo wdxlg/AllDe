@@ -4266,11 +4266,33 @@ function ocSubagentProfilesFile() {
 function ocSubagentModelRefClean(m) {
   return m && typeof m === "object" && typeof m.vendor === "string" && m.vendor && typeof m.id === "string" && m.id ? { vendor: m.vendor, id: m.id, name: typeof m.name === "string" ? m.name.slice(0, 200) : "" } : null;
 }
+function ocSubagentModelConfigClean(raw, hasModel, legacyEffort) {
+  if (!hasModel) return {};
+  const out = {};
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    for (const [k, v] of Object.entries(raw)) {
+      const key = String(k || "").trim().slice(0, 96);
+      if (!key) continue;
+      if (typeof v === "string") out[key] = v.slice(0, 4000);
+      else if (typeof v === "number" && Number.isFinite(v)) out[key] = v;
+      else if (typeof v === "boolean") out[key] = v;
+      if (Object.keys(out).length >= 48) break;
+    }
+  }
+  if (legacyEffort && OC_SUBAGENT_EFFORT_CHOICES.includes(legacyEffort) && out.reasoningEffort === void 0) {
+    out.reasoningEffort = legacyEffort;
+  }
+  return out;
+}
 function ocNormalizeSubagentProfile(raw) {
   const r = raw && typeof raw === "object" ? raw : {};
   const kind = r.kind === "tool" ? "tool" : "agent";
   const strList = (v, max) => Array.isArray(v) ? [...new Set(v.filter((x) => typeof x === "string" && x.trim()).map((x) => x.trim()))].slice(0, max) : [];
   const toolsMode = ["inherit", "custom", "none"].includes(r.toolsMode) ? r.toolsMode : kind === "tool" ? "none" : "inherit";
+  const model = ocSubagentModelRefClean(r.model);
+  const legacyEffort = typeof r.reasoningEffort === "string" && OC_SUBAGENT_EFFORT_CHOICES.includes(r.reasoningEffort) ? r.reasoningEffort : "";
+  const modelConfig = ocSubagentModelConfigClean(r.modelConfig, !!model, legacyEffort);
+  const modelConfigSummary = model && typeof r.modelConfigSummary === "string" ? r.modelConfigSummary.trim().slice(0, 120) : "";
   return {
     id: typeof r.id === "string" && /^[A-Za-z0-9_-]{4,64}$/.test(r.id) ? r.id : "sa_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
     name: typeof r.name === "string" ? r.name.trim().slice(0, 48) : "",
@@ -4280,8 +4302,10 @@ function ocNormalizeSubagentProfile(raw) {
     // 旧版 general 由名称和描述判断，与自定义一致。
     toolKind: kind === "tool" ? ocToolTypes.has(r.toolKind) ? r.toolKind : "custom" : "general",
     enabled: r.enabled !== false,
-    model: ocSubagentModelRefClean(r.model),
-    reasoningEffort: OC_SUBAGENT_EFFORT_CHOICES.includes(r.reasoningEffort) ? r.reasoningEffort : "",
+    model,
+    modelConfig,
+    modelConfigSummary,
+    reasoningEffort: "",
     systemPrompt: typeof r.systemPrompt === "string" ? r.systemPrompt.slice(0, 32e3) : "",
     toolsMode,
     tools: strList(r.tools, 400),
@@ -4401,6 +4425,26 @@ async function ocPickModelViaShared(current, title, webviewAnchor) {
     return null;
   }
 }
+async function ocSubagentModelConfigViaShared(action, model, config, webviewAnchor) {
+  if (!model || typeof model.vendor !== "string" || typeof model.id !== "string") {
+    return { visible: false, label: "", summary: "", ariaLabel: "", config: {} };
+  }
+  try {
+    if (!globalThis.__ocModelSchemas?.has(model.id)) {
+      await vscode10.lm.selectChatModels({ vendor: model.vendor }).catch(() => []);
+    }
+    const res = await vscode10.commands.executeCommand("allde.chat.modelConfig", {
+      action,
+      model,
+      config: config && typeof config === "object" ? config : {},
+      webviewAnchor
+    });
+    return res && typeof res === "object" ? res : { visible: false, label: "", summary: "", ariaLabel: "", config: {} };
+  } catch (err) {
+    if (action === "pick") void vscode10.window.showErrorMessage("打不开模型额外配置：" + (err?.message || err));
+    return { visible: false, label: "", summary: "", ariaLabel: "", config: config && typeof config === "object" ? config : {} };
+  }
+}
 OC_ICONS.subagent = '<svg viewBox="0 0 16 16"><rect x="5.5" y="1.5" width="5" height="3.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.1"/><rect x="1.5" y="11" width="5" height="3.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.1"/><rect x="9.5" y="11" width="5" height="3.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="M8 5v3M4 11V8h8v3" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>';
 // AllDe subagent-window-v2-20261218: 子代理窗口与「工具」「指令」「Skill」「插件」「模型提供商」完全同一套实现——
 // createWebviewPanel（viewType allde.subagents，工作台 module-1306 / 会话窗口 module-1305 把它和其他 allde.* 设置窗口一起放进 MODAL_GROUP 模态窗口），
@@ -4494,8 +4538,12 @@ function manageAllDeSubagents(context) {
         return;
       }
       if (msg.type === "pickModel") {
-        const model = await ocPickModelViaShared(msg.current, msg.title, msg.webviewAnchor);
+        const model = await ocPickModelViaShared(msg.current, msg.targetTitle || msg.title, msg.webviewAnchor);
         return panel.webview.postMessage({ type: "picked", target: msg.target, model });
+      }
+      if (msg.type === "inspectModelConfig" || msg.type === "pickModelConfig") {
+        const info = await ocSubagentModelConfigViaShared(msg.type === "pickModelConfig" ? "pick" : "inspect", msg.model, msg.config, msg.webviewAnchor);
+        return panel.webview.postMessage({ type: "modelConfig", target: msg.target, info });
       }
       if (msg.type === "openFile") {
         const file = ocSubagentProfilesFile();
@@ -4507,7 +4555,6 @@ function manageAllDeSubagents(context) {
   const ocSubagentStarters = [
     ["桌面操控（Skydive）", "自主执行多步 Windows 电脑看屏定位、复合点击输入与屏幕透明标注引导，独立闭环完成后汇报结果。", {
       name: "desktop-dive",
-      reasoningEffort: "low",
       toolsMode: "custom",
       tools: ["desktop_see", "desktop_inspect", "desktop_guide", "desktop_prompt", "desktop_wait", "desktop_act", "desktop_uia", "desktop_send_text", "desktop_app"],
       maxActive: 1,
@@ -4527,33 +4574,46 @@ function manageAllDeSubagents(context) {
   ];
   panel.webview.html = ocWinHtml("子代理", `
 <main id="library">
-  <div class="sa-line"><h1>子代理</h1><span class="muted grow" id="cnt"></span><button id="newAgent" class="primary">新建子代理</button><button id="newTool">新建模型工具</button></div>
-  <p class="muted">在对话的「子代理」菜单选「自定义和跟随 / 仅自定义 / 自选」即可启用自定义子代理。模型工具按行为单独生效，选「无」即可改用模型自身能力。</p>
-  <div class="sa-line" id="searchBar"><label class="search grow">${OC_ICONS.search}<input id="q" type="text" placeholder="搜索名称、职责或模型" aria-label="搜索名称、职责或模型"></label><button id="rf" class="ghost">${OC_ICONS.refresh}刷新</button></div>
+  <div class="sa-line sa-lib-hd"><h1>子代理</h1><span class="muted grow" id="cnt"></span><button type="button" id="newAgent" class="primary">新建子代理</button><button type="button" id="newTool">新建模型工具</button></div>
+  <p class="muted sa-lead">在对话的「子代理」菜单选「自定义和跟随 / 仅自定义 / 自选」即可启用自定义子代理。模型工具按行为单独生效，选「无」即可改用模型自身能力。</p>
+  <div class="sa-line" id="searchBar"><label class="search grow">${OC_ICONS.search}<input id="q" type="text" placeholder="搜索名称、职责或模型" aria-label="搜索名称、职责或模型"></label><button type="button" id="rf" class="ghost">${OC_ICONS.refresh}刷新</button></div>
   <section id="starter" hidden><h2>从常用职责开始</h2><div class="sa-templates"></div></section>
-  <div id="list"></div>
-  <div class="sa-line sa-file"><button id="raw" class="ghost">${OC_ICONS.file}配置文件</button><span id="file" class="muted"></span></div>
+  <div id="list" class="sa-list"></div>
+  <div class="sa-line sa-file"><button type="button" id="raw" class="ghost">${OC_ICONS.file}配置文件</button><span id="file" class="muted"></span></div>
 </main>
 <section id="form" class="form hidden" aria-labelledby="fTitle">
-<h1 id="fTitle">新建子代理</h1><p class="muted" id="fHint"></p>
-<div class="sa-fields">
+<div class="sa-form-hd"><h1 id="fTitle">新建子代理</h1><p class="muted" id="fHint"></p></div>
+<div class="sa-fields sa-top-fields">
   <div id="kindBox"><label for="fToolKind">工具类型</label><select id="fToolKind"></select></div>
-  <div><label for="fModel">模型</label><button id="fModel" aria-haspopup="dialog" aria-expanded="false"><span></span></button></div>
+  <div class="sa-model-col">
+    <label for="fModel">模型</label>
+    <div class="sa-model-row">
+      <button type="button" id="fModel" aria-haspopup="dialog" aria-expanded="false"><span></span></button>
+      <button type="button" id="fModelCfg" class="hidden" aria-haspopup="menu" aria-expanded="false"><span></span></button>
+    </div>
+  </div>
 </div>
-<label for="fName">名称</label><input id="fName" type="text" maxlength="80" placeholder="例如：代码审查员">
-<label for="fDesc"><span id="descTitle">职责</span> <span class="muted">· 选填，可修改</span></label><textarea id="fDesc" maxlength="4000" rows="2"></textarea>
-<p id="policy" class="muted">此处的模型在「仅自定义」「自定义和跟随」「自选」模式下生效；对话选「跟随」或指定具体模型时以对话设置为准。</p>
+<p id="policy" class="muted sa-policy">此处的模型与额外配置在「仅自定义」「自定义和跟随」「自选」模式下生效；对话选「跟随」或指定具体模型时以对话设置为准。</p>
+<div class="sa-field"><label for="fName">名称</label><input id="fName" type="text" maxlength="80" placeholder="例如：代码审查员"></div>
+<div class="sa-field"><label for="fDesc"><span id="descTitle">职责</span> <span class="muted">· 选填，可修改</span></label><textarea id="fDesc" maxlength="4000" rows="2"></textarea></div>
 <details id="advanced"><summary>高级设置 <span class="muted">· 提示词、工具权限与运行限制</span></summary>
-<div class="sa-fields"><div><label for="fKey">调用标识</label><input id="fKey" type="text" placeholder="留空自动生成" spellcheck="false"></div>
-<div><label for="fEffort">推理强度</label><select id="fEffort"><option value="">跟随模型设置</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option><option value="xhigh">极高</option></select></div></div>
-<label for="fPrompt">系统提示词</label><textarea id="fPrompt" maxlength="32000" rows="4" placeholder="补充角色、工作方式或输出格式"></textarea>
-<div class="sa-fields"><div><label for="fToolsMode">允许使用的工具</label><select id="fToolsMode"><option value="inherit">继承主代理工具</option><option value="custom">仅允许勾选的工具</option><option value="none">不使用工具</option></select></div><div><label for="fMax">并行上限（0 = 不限）</label><input id="fMax" type="number" min="0" max="64" step="1"></div></div>
-<div id="toolsBox" class="hidden"><div class="toolbar"><label class="search">${OC_ICONS.search}<input id="tq" type="text" placeholder="筛选工具"></label><span id="tcnt" class="pill"></span></div><div id="fTools"></div></div>
-<div id="callsBox"><h2>可调用的子代理</h2><p class="muted">仍受对话的嵌套深度和并行上限限制。</p><div id="fCalls"></div></div>
+<div class="sa-adv-body">
+  <div class="sa-fields">
+    <div><label for="fKey">调用标识</label><input id="fKey" type="text" placeholder="留空自动生成" spellcheck="false"></div>
+    <div><label for="fMax">并行上限（0 = 不限）</label><input id="fMax" type="number" min="0" max="64" step="1"></div>
+  </div>
+  <div class="sa-field"><label for="fPrompt">系统提示词</label><textarea id="fPrompt" maxlength="32000" rows="6" placeholder="补充角色、工作方式或输出格式"></textarea></div>
+  <div class="sa-field"><label for="fToolsMode">允许使用的工具</label><select id="fToolsMode"><option value="inherit">继承主代理工具</option><option value="custom">仅允许勾选的工具</option><option value="none">不使用工具</option></select></div>
+  <div id="toolsBox" class="sa-tools-box hidden">
+    <div class="sa-tools-bar"><label class="search">${OC_ICONS.search}<input id="tq" type="text" placeholder="筛选工具名称或说明"></label><span id="tcnt" class="pill"></span></div>
+    <div id="fTools"></div>
+  </div>
+  <div id="callsBox" class="sa-calls-box"><h2>可调用的子代理</h2><p class="muted">仍受对话的嵌套深度和并行上限限制。</p><div id="fCalls" class="sa-calls-list"></div></div>
+</div>
 </details>
-<div class="sa-line sa-actions"><span class="grow" id="ferr" role="alert"></span><button id="fCancel">取消</button><button id="fSave" class="primary" title="Ctrl / ⌘ + Enter">保存</button></div>
+<div class="sa-line sa-actions"><span class="grow" id="ferr" role="alert"></span><button type="button" id="fCancel">取消</button><button type="button" id="fSave" class="primary" title="Ctrl / ⌘ + Enter">保存</button></div>
 </section>`,
-`let S={profiles:[],tools:[]},E=null,FM=null,TS=new Set(),closed=new Set(),tclosed=null,pickId=0,opener;
+`let S={profiles:[],tools:[]},E=null,FM=null,FC={},FCS="",TS=new Set(),closed=new Set(),tclosed=null,pickId=0,cfgId=0,opener;
 const types=${JSON.stringify(Object.fromEntries(ocToolTypes))};
 const typeGroups=new Map();
 for(const [key,type] of Object.entries(types)){
@@ -4581,24 +4641,32 @@ $("#fToolKind").onchange=syncType;
 function mname(m){return m?(m.name||m.id):"";}
 function kindLabel(p){return p.kind==="tool"?(types[p.toolKind]||types.custom).label:"子代理";}
 function num(v,d){const n=Math.round(Number(String(v||"").trim()));return Number.isFinite(n)&&n>=0?n:d;}
+function cfgTagOf(p){
+  if(!p.model)return "";
+  if(p.modelConfigSummary)return p.modelConfigSummary;
+  const eff=p.modelConfig&&typeof p.modelConfig.reasoningEffort==="string"?p.modelConfig.reasoningEffort:"";
+  const map={low:"低",medium:"中",high:"高",xhigh:"极高"};
+  return map[eff]||eff||"";
+}
 function groupHtml(key,title,items,q){const on=items.filter(p=>p.enabled).length,all=items.length&&on===items.length;
 if(!items.length)return "";
 const body=items.map(p=>{
-  const id=esc(p.id),name=esc(p.displayName||p.name);
-  const desc=p.description&&p.description!==(p.displayName||p.name)?'<div class="muted clamp">'+esc(p.description)+'</div>':'';
-  return '<div class="item'+(p.enabled?'':' off')+'" data-ed="'+id+'"><div class="grow"><div class="name">'+name+(p.kind==='tool'?'<span class="tag">'+esc(kindLabel(p))+'</span>':'')+'<span class="tag">'+esc(mname(p.model)||'跟随')+'</span>'+(p.reasoningEffort?'<span class="tag">'+esc(p.reasoningEffort)+'</span>':'')+'</div>'+desc+'</div><div class="acts"><button class="ghost sm" data-edit="'+id+'">编辑</button><button class="ghost sm" data-dup="'+id+'">复制</button><button class="ghost sm danger" data-del="'+id+'">删除</button><label class="sw" title="启用 / 停用"><input type="checkbox" aria-label="启用 '+name+'" data-tgl="'+id+'"'+(p.enabled?' checked':'')+'><i></i></label></div></div>';
+  const id=esc(p.id),name=esc(p.displayName||p.name),ctag=cfgTagOf(p);
+  const desc=p.description&&p.description!==(p.displayName||p.name)?'<div class="muted clamp sa-item-desc">'+esc(p.description)+'</div>':'';
+  return '<div class="item'+(p.enabled?'':' off')+'" data-ed="'+id+'"><div class="grow"><div class="name">'+name+(p.kind==='tool'?'<span class="tag">'+esc(kindLabel(p))+'</span>':'')+'<span class="tag">'+esc(mname(p.model)||'跟随')+'</span>'+(ctag?'<span class="tag">'+esc(ctag)+'</span>':'')+'</div>'+desc+'</div><div class="acts"><button type="button" class="ghost sm" data-edit="'+id+'">编辑</button><button type="button" class="ghost sm" data-dup="'+id+'">复制</button><button type="button" class="ghost sm danger" data-del="'+id+'">删除</button><label class="sw" title="启用 / 停用"><input type="checkbox" aria-label="启用 '+name+'" data-tgl="'+id+'"'+(p.enabled?' checked':'')+'><i></i></label></div></div>';
 }).join("");
 return '<section class="grp'+(closed.has(key)&&!q?' closed':'')+'"><div class="grp-hd" data-tg="'+key+'"><span class="chev"></span><span class="grp-t">'+title+'</span><span class="pill">'+on+' / '+items.length+'</span><span class="grow"></span>'+(items.length?'<label class="sw" title="整组启用 / 停用"><input type="checkbox" data-g="'+key+'"'+(all?' checked':'')+'><i></i></label>':'')+'</div><div class="grp-bd">'+body+'</div></section>';}
 const starters=${JSON.stringify(ocSubagentStarters)};
 for(const [name,description,extra] of starters){
   const b=document.createElement("button");
+  b.type="button";
   b.innerHTML='<strong>'+name+'</strong><span class="muted">'+description+'</span>';
   b.onclick=()=>show(null,"agent",{displayName:name,description,...(extra||{})});
   $(".sa-templates").append(b);
 }
 function r(){
   const q=$("#q").value.trim().toLowerCase();
-  const v=S.profiles.filter(p=>[kindLabel(p),p.displayName,p.name,p.description,mname(p.model)].join(" ").toLowerCase().includes(q));
+  const v=S.profiles.filter(p=>[kindLabel(p),p.displayName,p.name,p.description,mname(p.model),cfgTagOf(p)].join(" ").toLowerCase().includes(q));
   $("#cnt").textContent=S.profiles.length?S.profiles.filter(p=>p.enabled).length+" / "+S.profiles.length+" 已启用":"";
   $("#searchBar").hidden=!S.profiles.length&&!q;
   $("#starter").hidden=!!q||S.profiles.some(p=>p.kind==="agent");
@@ -4609,11 +4677,37 @@ function r(){
 function toolsUi(){$("#toolsBox").classList.toggle("hidden",$("#fToolsMode").value!=="custom");if($("#fToolsMode").value==="custom")drawTools();}
 function drawTools(){const q=($("#tq").value||"").trim().toLowerCase();const g={};for(const t of S.tools){if(q&&!t.name.toLowerCase().includes(q)&&!t.desc.toLowerCase().includes(q))continue;(g[t.group]=g[t.group]||[]).push(t);}const keys=Object.keys(g);if(!tclosed)tclosed=new Set(keys);
 $("#tcnt").textContent=TS.size+" 个已允许";
-$("#fTools").innerHTML=keys.length?keys.map(k=>{const on=g[k].filter(t=>TS.has(t.name)).length,all=on===g[k].length;return '<section class="grp'+(tclosed.has(k)&&!q?' closed':'')+'"><div class="grp-hd" data-ttg="'+esc(k)+'"><span class="chev"></span><span class="grp-t">'+esc(k)+'</span><span class="pill">'+on+' / '+g[k].length+'</span><span class="grow"></span><label class="sw" title="整组允许"><input type="checkbox" data-tg2="'+esc(k)+'"'+(all?' checked':'')+'><i></i></label></div><div class="grp-bd">'+g[k].map(t=>'<label class="item'+(TS.has(t.name)?'':' off')+'"><div class="grow"><div class="name">'+esc(t.name)+'</div>'+(t.desc?'<div class="muted clamp">'+esc(t.desc)+'</div>':'')+'</div><span class="sw"><input type="checkbox" data-tool="'+esc(t.name)+'"'+(TS.has(t.name)?' checked':'')+'><i></i></span></label>').join("")+'</div></section>';}).join(""):'<div class="empty">没有匹配的工具</div>';}
+$("#fTools").innerHTML=keys.length?keys.map(k=>{const on=g[k].filter(t=>TS.has(t.name)).length,all=on===g[k].length;return '<section class="grp'+(tclosed.has(k)&&!q?' closed':'')+'"><div class="grp-hd" data-ttg="'+esc(k)+'"><span class="chev"></span><span class="grp-t">'+esc(k)+'</span><span class="pill">'+on+' / '+g[k].length+'</span><span class="grow"></span><label class="sw" title="整组允许"><input type="checkbox" data-tg2="'+esc(k)+'"'+(all?' checked':'')+'><i></i></label></div><div class="grp-bd">'+g[k].map(t=>'<label class="item'+(TS.has(t.name)?'':' off')+'"><div class="grow"><div class="name">'+esc(t.name)+'</div>'+(t.desc?'<div class="muted clamp sa-item-desc">'+esc(t.desc)+'</div>':'')+'</div><span class="sw"><input type="checkbox" data-tool="'+esc(t.name)+'"'+(TS.has(t.name)?' checked':'')+'><i></i></span></label>').join("")+'</div></section>';}).join(""):'<div class="empty">没有匹配的工具</div>';}
 function drawCalls(){const others=S.profiles.filter(p=>p.kind!=="tool"&&(!E||p.id!==E.id));const cc=new Set((E&&E.canCall)||[]);
 $("#callsBox").hidden=E.kind==="tool"||!others.length;
 $("#fCalls").innerHTML=others.map(p=>'<label class="item"><div class="grow"><div class="name">'+esc(p.displayName||p.name)+'</div></div><span class="sw"><input type="checkbox" data-call="'+esc(p.name)+'"'+(cc.has(p.name)?' checked':'')+'><i></i></span></label>').join("");}
 function calls(){return [...document.querySelectorAll("#fCalls [data-call]:checked")].map(i=>i.dataset.call);}
+function applyModelCfgInfo(info){
+  const btn=$("#fModelCfg");
+  btn.setAttribute("aria-expanded","false");
+  if(!FM||!info||!info.visible){
+    btn.classList.add("hidden");
+    FCS="";
+    if(!FM)FC={};
+    return;
+  }
+  FC=info.config&&typeof info.config==="object"?{...info.config}:{};
+  FCS=String(info.summary||info.label||"额外配置");
+  btn.querySelector("span").textContent=FCS;
+  btn.title=info.ariaLabel?"模型配置："+info.ariaLabel:"设置思考强度与额外配置";
+  btn.classList.remove("hidden");
+}
+function syncModelCfg(){
+  const btn=$("#fModelCfg");
+  btn.setAttribute("aria-expanded","false");
+  if(!FM){
+    FC={};FCS="";btn.classList.add("hidden");
+    return;
+  }
+  if(FCS){btn.querySelector("span").textContent=FCS;btn.classList.remove("hidden");}
+  else btn.classList.add("hidden");
+  vs.postMessage({type:"inspectModelConfig",target:++cfgId,model:FM,config:FC});
+}
 function modelLabel(){
   $("#fModel span").textContent=mname(FM)||"跟随";
   $("#fModel").title=FM?FM.vendor+" / "+FM.id:"使用调用方的模型";
@@ -4622,7 +4716,10 @@ function modelLabel(){
 function show(p,kind,defaults={}){
   opener=document.activeElement;
   E=p?{...p}:{kind,toolsMode:kind==="tool"?"none":"inherit",enabled:true,...defaults};
-  FM=E.model||null;TS=new Set(E.tools||[]);tclosed=null;
+  FM=E.model||null;
+  FC=FM&&E.modelConfig&&typeof E.modelConfig==="object"?{...E.modelConfig}:{};
+  FCS=FM?String(E.modelConfigSummary||""):"";
+  TS=new Set(E.tools||[]);tclosed=null;
   const tool=E.kind==="tool";
   $("#library").hidden=true;$("#form").classList.remove("hidden");$("#advanced").open=Boolean(!tool&&(defaults.toolsMode==="custom"||defaults.systemPrompt));
   $("#fTitle").textContent=(p?"编辑":"新建")+(tool?"模型工具":"子代理");
@@ -4640,12 +4737,12 @@ function show(p,kind,defaults={}){
     if(p&&p.description===t.description)autoDesc=t.description;
     syncType();
   }
-  $("#fEffort").value=E.reasoningEffort||"";$("#fPrompt").value=E.systemPrompt||"";
+  $("#fPrompt").value=E.systemPrompt||"";
   $("#fToolsMode").value=E.toolsMode;$("#fMax").value=E.maxActive||0;
   $("#tq").value="";$("#ferr").textContent="";$("#fSave").textContent=p?"保存":"创建";
-  modelLabel();if(!tool){toolsUi();drawCalls();}window.scrollTo(0,0);$(tool?"#fToolKind":"#fName").focus({preventScroll:true});
+  modelLabel();syncModelCfg();if(!tool){toolsUi();drawCalls();}window.scrollTo(0,0);$(tool?"#fToolKind":"#fName").focus({preventScroll:true});
 }
-function hide(){E=null;pickId++;$("#form").classList.add("hidden");$("#library").hidden=false;r();(opener?.isConnected?opener:$("#newAgent")).focus();}
+function hide(){E=null;pickId++;cfgId++;$("#form").classList.add("hidden");$("#library").hidden=false;r();(opener?.isConnected?opener:$("#newAgent")).focus();}
 $("#newAgent").onclick=()=>show(null,"agent");$("#newTool").onclick=()=>show(null,"tool");$("#fCancel").onclick=hide;
 $("#fToolsMode").onchange=toolsUi;$("#tq").addEventListener("input",drawTools);
 $("#fTools").addEventListener("change",e=>{const d=e.target.dataset;if(d.tool){if(e.target.checked)TS.add(d.tool);else TS.delete(d.tool);drawTools();}else if(d.tg2!==undefined){for(const t of S.tools)if(t.group===d.tg2){if(e.target.checked)TS.add(t.name);else TS.delete(t.name);}drawTools();}});
@@ -4656,20 +4753,28 @@ $("#fModel").onclick=()=>{
   btn.setAttribute("aria-expanded","true");
   vs.postMessage({type:"pickModel",target:++pickId,current:FM,title:"选择模型",webviewAnchor});
 };
+$("#fModelCfg").onclick=()=>{
+  if(!FM)return;
+  const btn=$("#fModelCfg"),b=btn.getBoundingClientRect();
+  const webviewAnchor={left:b.left/innerWidth,right:b.right/innerWidth,top:b.top/innerHeight,bottom:b.bottom/innerHeight};
+  btn.setAttribute("aria-expanded","true");
+  vs.postMessage({type:"pickModelConfig",target:++cfgId,model:FM,config:FC,webviewAnchor});
+};
 $("#fSave").onclick=()=>{
   if(!E||$("#fSave").disabled)return;
   const displayName=$("#fName").value.trim(),description=$("#fDesc").value.trim();
+  const modelConfig=FM?FC:{},modelConfigSummary=FM?FCS:"";
   if(E.kind==="tool"){
     if(!displayName&&$("#fToolKind").value==="custom"){$("#ferr").textContent="请给自定义工具起一个名称";$("#fName").focus();return;}
     $("#fSave").disabled=$("#fCancel").disabled=true;
-    vs.postMessage({type:"save",profile:{...E,toolKind:$("#fToolKind").value,displayName,description,model:FM}});
+    vs.postMessage({type:"save",profile:{...E,toolKind:$("#fToolKind").value,displayName,description,model:FM,modelConfig,modelConfigSummary}});
     return;
   }
   if(!displayName&&!description){$("#ferr").textContent="请填写名称或职责";$("#fName").focus();return;}
   if(!$("#fMax").checkValidity()){$("#advanced").open=true;$("#fMax").focus();$("#ferr").textContent="并行上限应为 0 到 64 的整数";return;}
   $("#fSave").disabled=$("#fCancel").disabled=true;
   vs.postMessage({type:"save",profile:{...E,displayName,description,name:$("#fKey").value.trim(),toolKind:$("#fToolKind").value,
-    model:FM,reasoningEffort:$("#fEffort").value,systemPrompt:$("#fPrompt").value,toolsMode:$("#fToolsMode").value,tools:[...TS],
+    model:FM,modelConfig,modelConfigSummary,systemPrompt:$("#fPrompt").value,toolsMode:$("#fToolsMode").value,tools:[...TS],
     canCall:calls(),maxActive:Math.min(64,num($("#fMax").value,0))}});
 };
 $("#form").onkeydown=e=>{
@@ -4696,52 +4801,95 @@ window.addEventListener("message",e=>{
   }
   if(d.type==="deleted"&&E?.id===d.id)hide();
   if(d.type==="picked"&&E&&d.target===pickId){
-    if(d.model)FM=d.model.extra==="follow"?null:d.model;
-    modelLabel();
+    $("#fModel").setAttribute("aria-expanded","false");
+    if(d.model){
+      const prev=FM?FM.vendor+"/"+FM.id:"";
+      FM=d.model.extra==="follow"?null:d.model;
+      const next=FM?FM.vendor+"/"+FM.id:"";
+      if(prev!==next)FCS="";
+      modelLabel();
+      syncModelCfg();
+    }
+  }
+  if(d.type==="modelConfig"&&E&&d.target===cfgId){
+    applyModelCfgInfo(d.info);
   }
 });
 vs.postMessage({type:"ready"});`, `
-body{max-width:960px;margin-inline:auto;padding:clamp(14px,3vw,32px)}
+body{max-width:960px;margin-inline:auto;padding:clamp(16px,3vw,32px) clamp(16px,3vw,32px) 40px}
 [hidden],.hidden{display:none!important}
-h1{font-size:20px}h2{font-size:14px;margin:20px 0 10px}p.muted{margin:6px 0 16px;line-height:1.6}
-.sa-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.sa-line .grow{flex:1;min-width:0}
-#searchBar{margin-block:18px 10px}.sa-file{margin-top:18px;border-top:1px solid var(--bd);padding-top:10px;overflow-wrap:anywhere}
-.sa-templates{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr));gap:10px}
+h1{font-size:20px;line-height:1.3}h2{font-size:13.5px;font-weight:600;margin:18px 0 8px}p.muted{margin:6px 0 14px;line-height:1.6}
+.sa-line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.sa-line .grow{flex:1;min-width:0}
+.sa-lib-hd{margin-bottom:4px}.sa-lead{margin:4px 0 16px}
+#searchBar{margin-block:14px 14px}
+.sa-list{display:flex;flex-direction:column;gap:12px}.sa-list>.grp{margin:0}
+.sa-file{margin-top:20px;border-top:1px solid var(--bd);padding-top:12px;overflow-wrap:anywhere}
+.sa-templates{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px;margin-bottom:14px}
 .sa-templates button{background:var(--bg2);border:1px solid var(--ad-line-rest,transparent);border-radius:var(--ad-radius-l,12px);padding:16px;display:grid;gap:6px;text-align:left;white-space:normal;line-height:1.55;justify-content:start;align-content:start}
 .sa-templates button:hover{background:var(--hv);border-color:var(--ad-line-hover,rgba(255,255,255,.18))}
+#list .item{padding:12px 14px;gap:14px}
 #list .name{display:flex;align-items:center;gap:6px;flex-wrap:wrap;overflow-wrap:anywhere}#list .tag{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#list .acts{display:flex;align-items:center;flex-wrap:wrap;gap:4px}#list .acts .sw{margin-inline-start:6px}
+.sa-item-desc{margin-top:4px;line-height:1.45}
+#list .acts{display:flex;align-items:center;flex-wrap:wrap;gap:6px}#list .acts .sw{margin-inline-start:6px}
 #form{
-  --sa-line:var(--ad-line-rest,transparent);
-  --sa-hover:var(--ad-line-hover,rgba(255,255,255,.18));
+  --sa-line:var(--ad-line-rest,color-mix(in srgb,var(--vscode-foreground) 9%,transparent));
+  --sa-hover:var(--ad-line-hover,rgba(255,255,255,.2));
   --sa-muted:var(--vscode-descriptionForeground,var(--vscode-foreground));
-  --sa-control:var(--ad-bg-input,color-mix(in srgb,var(--vscode-foreground) 4.5%,var(--vscode-editor-background)));
+  --sa-control:var(--ad-bg-input,color-mix(in srgb,var(--vscode-foreground) 4.8%,var(--vscode-editor-background)));
   --sa-text:var(--vscode-foreground);
-  max-width:640px;margin:auto;display:block
+  max-width:660px;margin:auto;display:flex;flex-direction:column;gap:14px
 }
-#form>label,#advanced>label,.sa-fields label{display:block;margin:14px 0 6px;color:var(--vscode-descriptionForeground);font-size:12px;font-weight:500}
+.sa-form-hd h1{margin:0}.sa-form-hd #fHint{margin:6px 0 2px}
+.sa-field,.sa-fields>div{display:flex;flex-direction:column;gap:6px;min-width:0}
+#form label{margin:0;color:var(--vscode-descriptionForeground);font-size:12px;font-weight:500;line-height:1.4}
 #form label .muted{font-weight:400}
-#form input:not([type=checkbox]),#form textarea,#form select,#fModel{box-sizing:border-box;width:100%;min-width:0;max-width:100%;font:inherit;vertical-align:middle;border-radius:var(--ad-radius-s,6px);transition:border-color 80ms ease-out,background-color 80ms ease-out}
-#form>input,#form .sa-fields input,#form textarea{padding:6px 11px;color:var(--sa-text);background:var(--sa-control);border:1px solid var(--sa-line)}
-#form :is(input,select,textarea,button){scroll-margin-block:16px 68px}
-#form input:not([type=checkbox]),#form select,#fModel{height:34px}#form textarea{min-height:76px;line-height:1.55;padding:8px 11px}
-#form #fHint{margin-bottom:6px}#form #policy{margin-bottom:8px}#form .search{min-width:0;flex:1}
-.sa-fields{display:flex;gap:14px;flex-wrap:wrap}.sa-fields>div{flex:1 1 145px;min-width:0}.sa-fields>div:first-child{flex-grow:2}.sa-fields>#kindBox{flex:0 1 34%}
-#form select,#fModel{
-  padding:0 11px;cursor:pointer;white-space:nowrap;text-align:left;
+#form input:not([type=checkbox]),#form textarea,#form select,#fModel,#fModelCfg{box-sizing:border-box;min-width:0;font:inherit;vertical-align:middle;border-radius:var(--ad-radius-s,6px);transition:border-color 80ms ease-out,background-color 80ms ease-out}
+#form input:not([type=checkbox]),#form textarea,#form select{width:100%;max-width:100%;padding:6px 12px;color:var(--sa-text);background:var(--sa-control);border:1px solid var(--sa-line)}
+#form :is(input,select,textarea,button){scroll-margin-block:16px 76px}
+#form input:not([type=checkbox]),#form select,#fModel,#fModelCfg{height:36px}
+#form textarea{min-height:76px;line-height:1.6;padding:10px 12px;resize:vertical}
+#fPrompt{min-height:132px}
+.sa-policy{margin:-4px 0 2px;font-size:11.5px;line-height:1.5}
+.sa-fields{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start}
+.sa-fields>div{flex:1 1 180px}
+.sa-top-fields>.sa-model-col{flex:2 1 260px}
+.sa-top-fields>#kindBox{flex:1 1 170px}
+.sa-model-row{display:flex;align-items:center;gap:8px;width:100%;min-width:0}
+#form select,#fModel,#fModelCfg{
+  padding:0 12px;cursor:pointer;white-space:nowrap;text-align:left;
   background:var(--sa-control);color:var(--sa-text);border:1px solid var(--sa-line)
 }
-#form>input:hover,#form .sa-fields input:hover,#form textarea:hover,#form select:hover,#fModel:hover{border-color:var(--sa-hover)}
-#form input:not([type=checkbox]):focus,#form textarea:focus,#form select:focus,#fModel:focus-visible,#fModel[aria-expanded=true]{outline:none;border-color:var(--sa-hover);background:var(--ad-bg-input-focus,var(--sa-control))}
-#fModel{display:flex;align-items:center;justify-content:space-between;gap:10px}
-#fModel:active{transform:none}#fModel span{min-width:0;overflow:hidden;text-overflow:ellipsis}
-#fModel::after{content:"";flex:none;width:6px;height:6px;margin:-3px 3px 0 auto;border:solid var(--sa-muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
-#fModel[aria-expanded=true]::after{transform:translateY(3px) rotate(225deg)}
-#advanced{border-top:1px solid var(--bd);margin-top:18px}#advanced summary{cursor:pointer;padding:12px 0;font-weight:600}#advanced[open]{padding-bottom:18px}
-#advanced summary span{font-weight:400}#fTools{max-height:36vh;overflow:auto}#ferr{color:var(--vscode-errorForeground);overflow-wrap:anywhere}
-.sa-actions{position:sticky;bottom:0;z-index:3;background:var(--vscode-editor-background);border-top:1px solid var(--bd);margin-top:16px;padding:12px 0}.sa-actions button{min-width:74px;height:30px;border-radius:var(--ad-radius-s,6px);justify-content:center}
+#form input:not([type=checkbox]):hover,#form textarea:hover,#form select:hover,#fModel:hover,#fModelCfg:hover{border-color:var(--sa-hover)}
+#form input:not([type=checkbox]):focus,#form textarea:focus,#form select:focus,#fModel:focus-visible,#fModel[aria-expanded=true],#fModelCfg:focus-visible,#fModelCfg[aria-expanded=true]{outline:none;border-color:var(--sa-hover);background:var(--ad-bg-input-focus,var(--sa-control))}
+#fModel{flex:1 1 auto;width:auto;display:flex;align-items:center;justify-content:space-between;gap:10px}
+#fModelCfg{flex:0 0 auto;width:auto;max-width:46%;display:inline-flex;align-items:center;justify-content:space-between;gap:8px;color:var(--vscode-foreground);font-size:12.5px;background:color-mix(in srgb,var(--vscode-foreground) 6.5%,var(--vscode-editor-background))}
+#fModel:active,#fModelCfg:active{transform:none}
+#fModel span,#fModelCfg span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+#fModel::after,#fModelCfg::after{content:"";flex:none;width:6px;height:6px;margin:-3px 2px 0 auto;border:solid var(--sa-muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);transition:transform 120ms ease}
+#fModel[aria-expanded=true]::after,#fModelCfg[aria-expanded=true]::after{transform:translateY(3px) rotate(225deg)}
+#advanced{border-top:1px solid var(--bd);margin-top:4px;padding-top:4px}
+#advanced summary{cursor:pointer;padding:12px 0;font-weight:600;user-select:none}
+#advanced summary span{font-weight:400}
+.sa-adv-body{display:flex;flex-direction:column;gap:16px;padding:6px 0 8px}
+.sa-tools-box{display:flex;flex-direction:column;gap:10px;padding:12px;border:1px solid var(--bd);border-radius:var(--r);background:color-mix(in srgb,var(--vscode-foreground) 2.2%,var(--vscode-editor-background))}
+.sa-tools-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.sa-tools-bar .search{flex:1 1 200px;min-width:0;margin:0}
+.sa-tools-bar .search input{height:34px;padding-left:30px}
+.sa-tools-bar .pill{height:26px;display:inline-flex;align-items:center;padding:0 10px;font-weight:500}
+#fTools{display:flex;flex-direction:column;gap:8px;max-height:36vh;overflow-y:auto;padding-right:2px}
+#fTools>.grp{flex:none;margin:0}
+#fTools .grp-hd{padding:9px 12px}
+#fTools .item{padding:9px 12px;gap:12px}
+.sa-calls-box{border-top:1px solid var(--bd);padding-top:16px;margin-top:2px}
+.sa-calls-box h2{margin:0 0 4px}
+.sa-calls-box p.muted{margin:0 0 10px}
+.sa-calls-list{border:1px solid var(--sa-line);border-radius:var(--r);background:var(--bg2);overflow:hidden}
+.sa-calls-list .item{border-radius:0;padding:10px 14px}
+#ferr{color:var(--vscode-errorForeground);overflow-wrap:anywhere;font-size:12.5px}
+.sa-actions{position:sticky;bottom:0;z-index:3;background:color-mix(in srgb,var(--vscode-editor-background) 94%,transparent);backdrop-filter:blur(8px);border-top:1px solid var(--bd);margin-top:8px;padding:14px 0 4px}
+.sa-actions button{min-width:78px;height:32px;border-radius:var(--ad-radius-s,6px);justify-content:center}
 #fCancel{background:var(--ad-bg-2,transparent);color:var(--vscode-foreground);border-color:transparent}#fCancel:hover{background:var(--hv);border-color:var(--ad-line-hover,rgba(255,255,255,.18))}
-@media(max-width:530px){#list .item{flex-wrap:wrap}#list .item>.grow{flex:1 1 100%}#list .acts{margin-left:auto}#cnt{flex-basis:50%}.sa-fields{gap:0}.sa-fields>div,.sa-fields>#kindBox{flex-basis:100%}}
+@media(max-width:560px){#list .item{flex-wrap:wrap}#list .item>.grow{flex:1 1 100%}#list .acts{margin-left:auto}#cnt{flex-basis:50%}.sa-fields{gap:12px}.sa-fields>div,.sa-top-fields>#kindBox,.sa-top-fields>.sa-model-col{flex-basis:100%}.sa-model-row{flex-wrap:wrap}#fModelCfg{max-width:100%}}
 `);
 }
 

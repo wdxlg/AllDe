@@ -29,7 +29,9 @@ import { Separator, SubmenuAction, toAction } from "./module-0082.mjs";
 import { IActionWidgetService } from "./module-0553.mjs"; // AllDe subagent-split-20261218: 子代理下拉与「权限」「人设」同一套选完不关的下拉
 import { showKeepOpenActionMenu } from "./module-2058.mjs";
 import { $, EventHelper, EventType, addDisposableListener, append, getActiveWindow as ocGetActiveWindow } from "./module-0075.mjs";
+import { ModelPickerConfiguration as OcModelPickerConfiguration } from "./module-2191.mjs";
 import { ModelPickerWidget as OcModelPickerWidget, ocPickerModelEntries } from "./module-2192.mjs"; // AllDe model-picker-unify-20261218
+import { IFileDialogService as OcFileDialogService } from "./module-0267.mjs";
 import { ILanguageModelsService as OcLanguageModelsService } from "./module-0967.mjs";
 import { observableValue as ocObservableValue } from "./module-0048.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
@@ -721,6 +723,158 @@ function ocPickModelShared(instantiationService, languageModelsService, opts = {
 OcCommandsRegistry.registerCommand("allde.chat.pickModel", (accessor, opts) => {
   const o = opts && typeof opts === "object" ? opts : {};
   return ocPickModelShared(accessor.get(IInstantiationService), accessor.get(OcLanguageModelsService), { current: o.current, title: typeof o.title === "string" ? o.title : "", webviewAnchor: o.webviewAnchor, multi: o.multi === true, extras: o.extras, extraSelected: o.extraSelected });
+});
+function ocCleanSharedModelConfig(metadata, raw) {
+  const props = metadata?.configurationSchema?.properties;
+  if (!props || typeof props !== "object") return {};
+  const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const out = {};
+  for (const [k, v] of Object.entries(src)) {
+    const ps = props[k];
+    if (!ps || (typeof v !== "string" && typeof v !== "number" && typeof v !== "boolean")) continue;
+    if (ps.group === "ocToggle") {
+      if (v === "on" || v === "off") out[k] = v;
+      else if (typeof v === "boolean") out[k] = v ? "on" : "off";
+      continue;
+    }
+    if (ps.group !== "ocParam" && Array.isArray(ps.enum) && ps.enum.length) {
+      if (ps.enum.includes(v)) out[k] = v;
+      else if (typeof v === "string" && ps.enum.some((e) => String(e) === v)) out[k] = ps.enum.find((e) => String(e) === v);
+      continue;
+    }
+    if (ps.group === "ocParam" && ps.ocControl === "single" && Array.isArray(ps.enum) && ps.enum.length) {
+      if (ps.enum.some((e) => String(e) === String(v))) out[k] = String(v);
+      continue;
+    }
+    out[k] = v;
+  }
+  return out;
+}
+function ocSummarizeSharedModelConfig(picker, btn, metadata, cfg) {
+  picker.renderButton(btn, false, false);
+  if (btn.style.display === "none") return { visible: false, label: "", summary: "", ariaLabel: "", config: { ...cfg } };
+  const props = metadata?.configurationSchema?.properties || {};
+  const parts = [];
+  for (const [group, onlyChanged] of [["navigation", false], ["speed", true], ["tokens", true]]) {
+    for (const [k, ps] of Object.entries(props)) {
+      if (ps?.group !== group || !Array.isArray(ps.enum) || !ps.enum.length) continue;
+      const val = cfg[k] ?? ps.default;
+      if (val === void 0 || (onlyChanged && val === ps.default && parts.length)) break;
+      const ix = ps.enum.indexOf(val);
+      parts.push(ix >= 0 && ps.enumItemLabels?.[ix] ? String(ps.enumItemLabels[ix]) : String(val));
+      break;
+    }
+  }
+  for (const [k, ps] of Object.entries(props)) {
+    if (ps?.group === "ocToggle" && (cfg[k] ?? ps.default) === "on") parts.push(String(ps.title || k));
+  }
+  try {
+    for (const p of picker._ocParamProperties?.() ?? []) {
+      const shown = picker._ocParamShown?.(p);
+      if (shown && (String(p.value ?? "") !== String(p.schema?.default ?? "") || !parts.length)) parts.push(String(shown));
+    }
+  } catch {}
+  const label = String(btn.textContent || "").trim() || parts[0] || "额外配置";
+  const summary = parts.length ? parts.slice(0, 4).join(" · ") : label;
+  return { visible: true, label, summary, ariaLabel: String(btn.ariaLabel || summary), config: { ...cfg } };
+}
+function ocModelConfigShared(accessor, opts = {}) {
+  const lm = accessor.get(OcLanguageModelsService);
+  const actionWidgetService = accessor.get(IActionWidgetService);
+  const telemetryService = accessor.get(ITelemetryService);
+  const quickInputService = accessor.get(IQuickInputService);
+  let fileDialogService;
+  try { fileDialogService = accessor.get(OcFileDialogService); } catch {}
+  const selected = ocSharedFindModel(ocSharedPickerModels(lm), opts.model);
+  if (!selected) return Promise.resolve({ visible: false, label: "", summary: "", ariaLabel: "", config: {} });
+  const localConfig = ocCleanSharedModelConfig(selected.metadata, opts.config);
+  const win = ocGetActiveWindow();
+  const doc = win.document;
+  let pendingDialog = Promise.resolve();
+  const trackDialog = (p) => {
+    const next = Promise.resolve(p).catch(() => void 0);
+    pendingDialog = pendingDialog.then(() => next, () => next);
+    return p;
+  };
+  const wrapService = (svc, method, intercept) => svc ? new Proxy(svc, {
+    get(target, prop) {
+      if (prop === method) return (...args) => intercept(target, ...args);
+      const v = target[prop];
+      return typeof v === "function" ? v.bind(target) : v;
+    }
+  }) : void 0;
+  const pickerHost = {
+    getSelectedModel: () => selected,
+    getConfigurationAccess: () => ({
+      getModelConfiguration: () => ({ ...localConfig }),
+      setModelConfiguration: async (_id, patch) => {
+        if (patch && typeof patch === "object") {
+          for (const [k, v] of Object.entries(patch)) {
+            if (v === void 0) delete localConfig[k];
+            else localConfig[k] = v;
+          }
+        }
+      }
+    }),
+    isDisabled: () => false,
+    shouldShowCacheBreakHint: () => false,
+    getCacheBreakLearnMoreLink: () => void 0,
+    dismissCacheBreakHint: () => {}
+  };
+  const btn = doc.createElement("button");
+  if (opts.action !== "pick") {
+    const picker = new OcModelPickerConfiguration(pickerHost, actionWidgetService, telemetryService, quickInputService, fileDialogService);
+    return Promise.resolve(ocSummarizeSharedModelConfig(picker, btn, selected.metadata, localConfig));
+  }
+  ocSharedPickerOpen?.(null);
+  const host = doc.querySelector(".monaco-workbench") ?? doc.body;
+  const rect = ocSharedPickerAnchor(doc, opts.webviewAnchor);
+  const anchor = doc.createElement("div");
+  anchor.setAttribute("aria-hidden", "true");
+  anchor.style.cssText = `position:fixed;opacity:0;pointer-events:none;left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px`;
+  host.appendChild(anchor);
+  return new Promise((resolve) => {
+    let done = false, opened = false, picker;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      if (ocSharedPickerOpen === finish) ocSharedPickerOpen = void 0;
+      anchor.remove();
+      try {
+        resolve(picker ? ocSummarizeSharedModelConfig(picker, btn, selected.metadata, localConfig) : { visible: false, label: "", summary: "", ariaLabel: "", config: { ...localConfig } });
+      } catch {
+        resolve({ visible: false, label: "", summary: "", ariaLabel: "", config: { ...localConfig } });
+      }
+    };
+    ocSharedPickerOpen = () => { try { actionWidgetService.hide?.(); } catch {} finish(); };
+    const actionWidgetProxy = wrapService(actionWidgetService, "show", (target, ...args) => {
+      opened = true;
+      const del = args[3];
+      args[3] = {
+        ...del,
+        onHide: (didCancel) => {
+          try { del?.onHide?.(didCancel); } finally {
+            queueMicrotask(async () => { try { await pendingDialog; } catch {} finish(); });
+          }
+        }
+      };
+      return target.show(...args);
+    });
+    const quickInputProxy = wrapService(quickInputService, "input", (target, ...args) => trackDialog(target.input(...args)));
+    const fileDialogProxy = wrapService(fileDialogService, "showOpenDialog", (target, ...args) => trackDialog(target.showOpenDialog(...args)));
+    try {
+      picker = new OcModelPickerConfiguration(pickerHost, actionWidgetProxy, telemetryService, quickInputProxy, fileDialogProxy);
+      picker.show(anchor);
+      if (!opened) finish();
+    } catch (err) {
+      console.error("[AllDe] allde.chat.modelConfig", err);
+      finish();
+    }
+  });
+}
+OcCommandsRegistry.registerCommand("allde.chat.modelConfig", (accessor, opts) => {
+  const o = opts && typeof opts === "object" ? opts : {};
+  return ocModelConfigShared(accessor, o);
 });
 // 当前可选的模型：与 Chat 模型列表同一数据源、同一分组规则（ocPickerModelEntries）。子代理窗口显示模型名用；
 // 浏览器里的远程网页拿它渲染同一份模型列表实现（oc-model-picker.js）。有 AllDe 提供商时只列 AllDe 的模型（与 Chat 选择器一致）。

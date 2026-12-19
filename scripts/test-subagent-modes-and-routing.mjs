@@ -149,6 +149,51 @@ test('Layer 3 & UI starter template presence across source files', () => {
   assert.match(m0161, /桌面操控（Skydive）/);
   assert.match(m0161, /name:\s*"desktop-dive"/);
 
+  // Verify #fEffort (hardcoded 推理强度) is completely removed and replaced by Chat-style #fModelCfg dropdown
+  const saBlockStart = m0161.indexOf('function manageAllDeSubagents(');
+  const saBlock = m0161.slice(saBlockStart);
+  assert.ok(!saBlock.includes('fEffort'), '#fEffort must be completely removed from manageAllDeSubagents');
+  assert.ok(!saBlock.includes('推理强度'), 'hardcoded 推理强度 label must be removed from manageAllDeSubagents');
+  assert.ok(saBlock.includes('id="fModelCfg"'), '#fModelCfg Chat-style model config dropdown button must exist');
+  assert.ok(saBlock.includes('pickModelConfig') && saBlock.includes('inspectModelConfig'), 'subagents form must wire inspectModelConfig and pickModelConfig');
+  assert.ok(m0161.includes('allde.chat.modelConfig'), 'extension must invoke shared allde.chat.modelConfig command');
+
+  // Extract ocNormalizeSubagentProfile and verify modelConfig persistence & legacy reasoningEffort migration
+  const normStart = m0161.indexOf('var OC_SUBAGENT_EFFORT_CHOICES =');
+  const normEnd = m0161.indexOf('function ocLoadSubagentProfiles()');
+  assert.ok(normStart > 0 && normEnd > normStart);
+  const normSandbox = {};
+  vm.runInNewContext(m0161.slice(normStart, normEnd) + '\nthis.normalize = ocNormalizeSubagentProfile;', normSandbox);
+  const pWithCfg = normSandbox.normalize({
+    name: 'desktop-dive',
+    description: 'desc',
+    model: { vendor: 'allde', id: 'gpt-5.4', name: 'GPT-5.4' },
+    modelConfig: { reasoningEffort: 'low', 'extra:fast': 'on', 'param:temp': 0.2 },
+    modelConfigSummary: '低 · Fast'
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(pWithCfg.modelConfig)), { reasoningEffort: 'low', 'extra:fast': 'on', 'param:temp': 0.2 });
+  assert.equal(pWithCfg.modelConfigSummary, '低 · Fast');
+  assert.equal(pWithCfg.reasoningEffort, '');
+
+  const pLegacy = normSandbox.normalize({
+    name: 'legacy-agent',
+    description: 'desc',
+    model: { vendor: 'allde', id: 'gpt-5.4', name: 'GPT-5.4' },
+    reasoningEffort: 'high'
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(pLegacy.modelConfig)), { reasoningEffort: 'high' });
+  assert.equal(pLegacy.reasoningEffort, '');
+
+  const pFollow = normSandbox.normalize({
+    name: 'follow-agent',
+    description: 'desc',
+    model: null,
+    modelConfig: { reasoningEffort: 'low', 'extra:fast': 'on' },
+    modelConfigSummary: '低 · Fast'
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(pFollow.modelConfig)), {});
+  assert.equal(pFollow.modelConfigSummary, '');
+
   // Extract manageAllDeSubagents inline webview script template and compile it with vm.Script to catch any template-literal quote/newline bugs
   const startIdx = m0161.indexOf('const ocSubagentStarters = [');
   const endIdx = m0161.indexOf('body{max-width:960px', startIdx);
@@ -166,4 +211,15 @@ test('Layer 3 & UI starter template presence across source files', () => {
   const m2203 = fs.readFileSync(path.join(root, 'recovered/esm/027-workbench.desktop.main.js/module-2203.mjs'), 'utf8');
   assert.match(m2203, /key:\s*"custom_only",\s*label:\s*"仅自定义"/);
   assert.match(m2203, /key:\s*"custom_and_follow",\s*label:\s*"自定义和跟随"/);
+  assert.match(m2203, /registerCommand\("allde\.chat\.modelConfig"/);
+
+  const m2178 = fs.readFileSync(path.join(root, 'recovered/esm/018-sessions.desktop.main.js/module-2178.mjs'), 'utf8');
+  assert.match(m2178, /registerCommand\("allde\.chat\.modelConfig"/);
+
+  const m0177 = fs.readFileSync(path.join(root, 'recovered/esm/000-extension.js/module-0177.mjs'), 'utf8');
+  assert.match(m0177, /ocResolveSubagentRuntime\(p\.model,\s*modelProviders,\s*context,\s*cfg\)/);
+  assert.match(m0177, /provider\.resolveRuntimeModel\(ref\.id,\s*cfg\)/);
+
+  const collabParity = fs.readFileSync(path.join(root, 'recovered/shared/collab-chat-parity.mjs'), 'utf8');
+  assert.match(collabParity, /engine\.resolveModel\(p\.model,\s*cfg\)/);
 });

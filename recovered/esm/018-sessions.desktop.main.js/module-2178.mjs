@@ -20,6 +20,8 @@ import { Iterable } from "./module-0011.mjs";
 import { DisposableStore } from "./module-0012.mjs";
 import { CommandsRegistry as OcCommandsRegistry } from "./module-0087.mjs";
 import { getActiveWindow as ocGetActiveWindow } from "./module-0075.mjs";
+import { IActionWidgetService as OcActionWidgetService } from "./module-0553.mjs";
+import { ModelPickerConfiguration as OcModelPickerConfiguration } from "./module-2166.mjs";
 import { ModelPickerWidget as OcModelPickerWidget, ocPickerModelEntries } from "./module-2167.mjs"; // AllDe model-picker-unify-20261218
 import { ILanguageModelsService as OcLanguageModelsService } from "./module-0968.mjs";
 import { observableValue as ocObservableValue } from "./module-0048.mjs";
@@ -417,6 +419,102 @@ function ocPickModelShared(instantiationService, languageModelsService, opts = {
 OcCommandsRegistry.registerCommand("allde.chat.pickModel", (accessor, opts) => {
   const o = opts && typeof opts === "object" ? opts : {};
   return ocPickModelShared(accessor.get(IInstantiationService), accessor.get(OcLanguageModelsService), { current: o.current, title: typeof o.title === "string" ? o.title : "", webviewAnchor: o.webviewAnchor, multi: o.multi === true, extras: o.extras, extraSelected: o.extraSelected });
+});
+OcCommandsRegistry.registerCommand("allde.chat.modelConfig", (accessor, opts) => {
+  const o = opts && typeof opts === "object" ? opts : {};
+  const lm = accessor.get(OcLanguageModelsService);
+  const actionWidgetService = accessor.get(OcActionWidgetService);
+  const telemetryService = accessor.get(ITelemetryService);
+  const selected = ocSharedFindModel(ocSharedPickerModels(lm), o.model);
+  if (!selected) return Promise.resolve({ visible: false, label: "", summary: "", ariaLabel: "", config: {} });
+  const props = selected.metadata?.configurationSchema?.properties || {};
+  const src = o.config && typeof o.config === "object" && !Array.isArray(o.config) ? o.config : {};
+  const localConfig = {};
+  for (const [k, v] of Object.entries(src)) {
+    const ps = props[k];
+    if (!ps || (typeof v !== "string" && typeof v !== "number" && typeof v !== "boolean")) continue;
+    if (ps.group === "ocToggle") { localConfig[k] = v === "on" || v === true ? "on" : "off"; continue; }
+    if (Array.isArray(ps.enum) && ps.enum.length && !ps.enum.includes(v)) continue;
+    localConfig[k] = v;
+  }
+  const win = ocGetActiveWindow();
+  const doc = win.document;
+  const pickerHost = {
+    getSelectedModel: () => selected,
+    getConfigurationAccess: () => ({
+      getModelConfiguration: () => ({ ...localConfig }),
+      setModelConfiguration: async (_id, patch) => {
+        if (patch && typeof patch === "object") Object.assign(localConfig, patch);
+      }
+    }),
+    isDisabled: () => false,
+    shouldShowCacheBreakHint: () => false,
+    getCacheBreakLearnMoreLink: () => void 0,
+    dismissCacheBreakHint: () => {}
+  };
+  const summarize = (picker) => {
+    const btn = doc.createElement("button");
+    picker.renderButton(btn, false, false);
+    if (btn.style.display === "none") return { visible: false, label: "", summary: "", ariaLabel: "", config: { ...localConfig } };
+    const parts = [];
+    for (const [group, onlyChanged] of [["navigation", false], ["speed", true], ["tokens", true]]) {
+      for (const [k, ps] of Object.entries(props)) {
+        if (ps?.group !== group || !Array.isArray(ps.enum) || !ps.enum.length) continue;
+        const val = localConfig[k] ?? ps.default;
+        if (val === void 0 || (onlyChanged && val === ps.default && parts.length)) break;
+        const ix = ps.enum.indexOf(val);
+        parts.push(ix >= 0 && ps.enumItemLabels?.[ix] ? String(ps.enumItemLabels[ix]) : String(val));
+        break;
+      }
+    }
+    for (const [k, ps] of Object.entries(props)) {
+      if (ps?.group === "ocToggle" && (localConfig[k] ?? ps.default) === "on") parts.push(String(ps.title || k));
+    }
+    const label = String(btn.textContent || "").trim() || parts[0] || "额外配置";
+    const summary = parts.length ? parts.slice(0, 4).join(" · ") : label;
+    return { visible: true, label, summary, ariaLabel: String(btn.ariaLabel || summary), config: { ...localConfig } };
+  };
+  if (o.action !== "pick") {
+    return Promise.resolve(summarize(new OcModelPickerConfiguration(pickerHost, actionWidgetService, telemetryService)));
+  }
+  ocSharedPickerOpen?.(null);
+  const host = doc.querySelector(".monaco-workbench") ?? doc.body;
+  const rect = ocSharedPickerAnchor(doc, o.webviewAnchor);
+  const anchor = doc.createElement("div");
+  anchor.setAttribute("aria-hidden", "true");
+  anchor.style.cssText = `position:fixed;opacity:0;pointer-events:none;left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px`;
+  host.appendChild(anchor);
+  return new Promise((resolve) => {
+    let done = false, opened = false, picker;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      if (ocSharedPickerOpen === finish) ocSharedPickerOpen = void 0;
+      anchor.remove();
+      resolve(picker ? summarize(picker) : { visible: false, label: "", summary: "", ariaLabel: "", config: { ...localConfig } });
+    };
+    ocSharedPickerOpen = () => { try { actionWidgetService.hide?.(); } catch {} finish(); };
+    const actionWidgetProxy = new Proxy(actionWidgetService, {
+      get(target, prop) {
+        if (prop === "show") return (...args) => {
+          opened = true;
+          const del = args[3];
+          args[3] = { ...del, onHide: (didCancel) => { try { del?.onHide?.(didCancel); } finally { queueMicrotask(finish); } } };
+          return target.show(...args);
+        };
+        const v = target[prop];
+        return typeof v === "function" ? v.bind(target) : v;
+      }
+    });
+    try {
+      picker = new OcModelPickerConfiguration(pickerHost, actionWidgetProxy, telemetryService);
+      picker.show(anchor);
+      if (!opened) finish();
+    } catch (err) {
+      console.error("[AllDe] allde.chat.modelConfig", err);
+      finish();
+    }
+  });
 });
 // 当前可选的模型：与 Chat 模型列表同一数据源、同一分组规则（ocPickerModelEntries）。子代理窗口显示模型名用；
 // 浏览器里的远程网页拿它渲染同一份模型列表实现（oc-model-picker.js）。有 AllDe 提供商时只列 AllDe 的模型（与 Chat 选择器一致）。
