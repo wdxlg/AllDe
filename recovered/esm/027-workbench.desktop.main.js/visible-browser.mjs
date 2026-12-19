@@ -8,20 +8,17 @@ import { IPlaywrightService } from './module-3939.mjs';
 import { getAgentBrowserViewCreationDefaults } from './module-1237.mjs';
 
 const labels = new Map([
-  ['open', '正在查看新页面'], ['read', '正在阅读页面'], ['focus', '正在查看'],
+  ['open', '正在查看新页面'], ['read', '正在阅读页面'],
   ['hover', '正在悬停'], ['click', '正在点击'], ['fill', '正在填写'], ['scroll', '正在滚动']
 ]);
-const targeted = new Set(['focus', 'hover', 'click', 'fill']);
+const targeted = new Set(['hover', 'click', 'fill']);
 
-// The driver serializes this function. Only static code and a validated aria-ref
-// go to Playwright. No input values, model prose or site content in the marker.
-async function point(page, ref, caption, origin) {
-  const loc = page.locator(ref ? `aria-ref=${ref}` : 'html');
-  if (ref) await loc.scrollIntoViewIfNeeded({timeout: 3000});
-  return loc.evaluate((el, data) => {
-    if (document.hidden || location.origin !== data.origin) return false;
-    const key = Symbol.for('allde.visibleBrowser.marker');
-    const old = window[key]?.host;
+// Serialized as a single driver operation. UI observes the action, not vice versa.
+async function perform(page, ref, action, value, origin, caption) {
+  function paint(el, data) {
+    if (!el.isConnected || document.hidden || location.origin !== data.origin) return;
+    const key = Symbol.for('allde.visibleBrowser.marker.passive');
+    const old = window[key];
     if (old?.parentNode === document.documentElement && old.hasAttribute('data-allde-pointer')) old.remove();
     const host = document.createElement('div');
     host.setAttribute('aria-hidden','true');
@@ -37,61 +34,95 @@ async function point(page, ref, caption, origin) {
       return node;
     };
     const box = add('border:2px solid #16c8b2;border-radius:8px;box-shadow:0 0 0 1px #07384e99,0 0 0 5px #2adbc426,inset 0 0 0 1px #ffffffb0');
-    const pulse = add('width:24px;height:24px;border-radius:50%;background:#2ceec886');
-    const dot = add('width:12px;height:12px;border:2px solid white;border-radius:50%;background:#00b99d;box-shadow:0 1px 5px #05283e88');
+    const ring = add('width:22px;height:22px;border:2px solid #16c8b25c;border-top-color:#14e8cc;border-radius:50%;box-shadow:0 0 0 1px #05394166;z-index:1');
+    const cursor = add('width:15px;height:19px;background:#00c7ae;clip-path:polygon(0 0,100% 60%,61% 64%,79% 94%,58% 100%,39% 70%,8% 94%)');
     const role = el.matches('button,[role=button]') ? '按钮' : el.matches('a,[role=link]') ? '链接' : el.matches('input,textarea,[contenteditable=true]') ? '输入框' : '元素';
     const pill = add('width:max-content;max-width:calc(100vw - 12px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:white;background:#073941;border:1px solid #43e8cf;border-radius:16px;padding:5px 12px;box-shadow:0 3px 12px #06233950;font:600 12px/18px system-ui,"Microsoft YaHei",sans-serif', 'AI  ·  ' + data.caption + (data.target ? role : ''));
-    document.documentElement.append(host);
-    window[key] = {host, el};
+    let frame;
     const clear = () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange',clear);
+      window.removeEventListener('pagehide',clear);
       host.remove();
-      if (window[key]?.host === host) delete window[key];
+      if (window[key] === host) delete window[key];
     };
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      pulse.animate([{transform:'scale(.5)',opacity:1},{transform:'scale(1.6)',opacity:0}], {duration:850,iterations:3});
-    }
-    const move = (node, x, y) => { node.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px)`; };
+    const timer = setTimeout(clear,1800);
+    document.addEventListener('visibilitychange',clear,{once:true});
+    window.addEventListener('pagehide',clear,{once:true});
+    window[key] = host;
+    document.documentElement.append(host);
+    const move = (node,x,y) => {
+      node.style.left = `${Math.round(x)}px`;
+      node.style.top = `${Math.round(y)}px`;
+    };
     const track = () => {
-      if (!el.isConnected || !host.isConnected || document.hidden) { clear(); return false; }
+      if (!el.isConnected || !host.isConnected || document.hidden) return clear();
+      frame = requestAnimationFrame(track);
       const r = el.getBoundingClientRect();
-      const left = data.target ? Math.max(4, r.left-4) : 5;
-      const top = data.target ? Math.max(4, r.top-4) : 5;
-      const bottom = data.target ? Math.min(innerHeight-4, r.bottom+4) : innerHeight-5;
-      const right = data.target ? Math.min(innerWidth-4, r.right+4) : innerWidth-5;
-      if (right <= left || bottom <= top || (data.target && (!r.width || !r.height))) { clear(); return false; }
-      const x = data.target ? (left+right)/2 : 22;
-      const y = data.target ? (top+bottom)/2 : 27;
+      const left = Math.max(4,r.left-4), top = Math.max(4,r.top-4);
+      const right = Math.min(innerWidth-4,r.right+4), bottom = Math.min(innerHeight-4,r.bottom+4);
+      // Wait visually for Playwright's own scrolling. Never move the viewport here.
+      const visible = r.width && r.height && right > left && bottom > top;
+      host.style.setProperty('visibility',visible ? 'visible' : 'hidden','important');
+      if (!visible) return;
+      const x = (left+right)/2, y = (top+bottom)/2;
       move(box,left,top);
       box.style.width = `${right-left}px`;
       box.style.height = `${bottom-top}px`;
-      move(dot,x-6,y-6);
-      move(pulse,x-12,y-12);
-      const py = !data.target ? 12 : top > 43 ? top-39 : bottom+9;
-      move(pill,Math.max(6,Math.min(innerWidth-pill.offsetWidth-6,data.target ? x-pill.offsetWidth/2 : 38)),Math.max(5,Math.min(innerHeight-36,py)));
-      requestAnimationFrame(track);
-      return true;
+      move(cursor,x,y);
+      move(ring,x-11,y-11);
+      const py = top > 43 ? top-39 : bottom+9;
+      move(pill,Math.max(6,Math.min(innerWidth-pill.offsetWidth-6,x-pill.offsetWidth/2)),Math.max(5,Math.min(innerHeight-36,py)));
     };
-    setTimeout(clear,2600);
-    return track();
-  }, {caption,origin,target:!!ref}, {timeout:3000});
-}
+    if (data.target) {
+      track();
+    } else {
+      // Page-level activity has no specific element to point at.
+      box.hidden = cursor.hidden = true;
+      pill.style.paddingLeft = '38px';
+      move(pill,12,12);
+      move(ring,19,16);
+    }
+    if (ring.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      ring.animate([{transform:'rotate(0deg)'},{transform:'rotate(360deg)'}],{duration:800,iterations:Infinity});
+      host.animate([{opacity:1,offset:.78},{opacity:0}],{duration:1800,fill:'forwards'});
+    }
+  }
 
-async function perform(page, ref, action, value, origin) {
-  const loc = page.locator(ref ? `aria-ref=${ref}` : 'html');
-  const valid = await loc.evaluate((el, data) => {
-    const marker = window[Symbol.for('allde.visibleBrowser.marker')];
-    if (location.origin !== data.origin || document.hidden || !marker?.host?.isConnected || marker.el !== el) return false;
+  function allowed(el, data) {
+    if (!el.isConnected || location.origin !== data.origin || document.hidden) return false;
     if (data.action !== 'fill') return true;
     return el.matches('textarea,input:not([type]),input[type=text],input[type=search],input[type=email],[contenteditable=true]') &&
       !/password|passcode|one-time-code|cc-|otp|密码|验证码|银行卡/i.test([el.name,el.autocomplete,el.id,el.placeholder,el.getAttribute('aria-label')].join(' '));
-  }, {origin,action}, {timeout:1500});
-  if (!valid) return false;
-  const options = {timeout:3000};
-  if (action === 'click') await loc.click(options);
-  if (action === 'hover') await loc.hover(options);
-  if (action === 'fill') await loc.fill(value,options);
-  if (action === 'scroll') await page.evaluate(sign => window.scrollBy({top:sign * innerHeight * .75,behavior:'instant'}),value);
-  return true;
+  }
+
+  const hint = {origin,caption,target:!!ref};
+  const loc = page.locator(ref ? `aria-ref=${ref}` : 'html');
+  if (action === 'open' || action === 'read') {
+    return loc.evaluate(paint,hint,{timeout:500});
+  }
+  // Pin the checked node independently of the overlay. Do not re-resolve a
+  // replacement input after checking its type. No form values go to paint.
+  const node = await loc.elementHandle({timeout:1500});
+  if (!node) return false;
+  let drawing;
+  try {
+    if (!await node.evaluate(allowed,{origin,action})) return false;
+    drawing = node.evaluate(paint,hint).catch(() => {});
+    const options = {timeout:3000};
+    if (action === 'click') await node.click(options);
+    if (action === 'hover') await node.hover(options);
+    if (action === 'fill') await node.fill(value,options);
+    if (action === 'scroll') return await node.evaluate((el,data) => {
+      if (!el.isConnected || document.hidden || location.origin !== data.origin) return false;
+      window.scrollBy({top:data.sign * innerHeight * .75,behavior:'instant'});
+      return true;
+    },{origin,sign:value});
+    return true;
+  } finally {
+    void Promise.resolve(drawing).then(() => node.dispose()).catch(() => {});
+  }
 }
 
 function checkedUrl(text, filter) {
@@ -148,25 +179,22 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
       if (pages.get(input.id) !== record || input.model?.sharingState !== 'shared') throw new Error('页面已关闭或不再共享。');
       if (checkedUrl(input.url,filter).origin !== origin) throw new Error('页面已跨站，请单独打开并授权新站点。');
     };
-    ensureShared();
-    if (!editors.visibleEditors.includes(input)) await editors.openEditor(input,{pinned:true,preserveFocus:true,revealIfOpened:true});
     const ensureVisible = () => {
       ensureShared();
       if (!editors.visibleEditors.includes(input)) throw new Error('标签不可见，已停止操作。');
     };
     ensureVisible();
     const caption = action === 'scroll' ? (args.direction === 'up' ? '正在向上滚动' : '正在向下滚动') : labels.get(action);
-    const marked = await driver.invokeFunctionRaw(sid,input.id,point.toString(),ref,caption,origin);
-    if (!marked) throw new Error('无法显示目标焦点，请重新查看页面。');
-    // Show the target before a navigation can replace the document.
-    await new Promise(resolve => setTimeout(resolve,670));
-    ensureVisible();
-    if (['click','fill','hover','scroll'].includes(action)) {
-      const value = action === 'fill' ? args.text : args.direction === 'up' ? -1 : 1;
+    const value = action === 'fill' ? args.text : args.direction === 'up' ? -1 : 1;
+    const run = async () => driver.invokeFunctionRaw(sid,input.id,perform.toString(),ref,action,value,origin,caption);
+    if (action === 'open' || action === 'read') {
+      // The summary below is the read. Its result never depends on painting.
+      void run().catch(() => {});
+    } else {
       let done;
-      try { done = await driver.invokeFunctionRaw(sid,input.id,perform.toString(),ref,action,value,origin); }
+      try { done = await run(); }
       catch { throw new Error('操作结果不确定，请先 read 核对，勿重复提交。'); }
-      if (!done) throw new Error('焦点已失效或不允许填写该字段，已停止。');
+      if (!done) throw new Error('页面或目标不可用，或该字段不允许填写。');
     }
     ensureVisible();
     const snapshot = await driver.getSummary(sid,input.id);
