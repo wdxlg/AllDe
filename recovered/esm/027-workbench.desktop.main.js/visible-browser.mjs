@@ -150,8 +150,8 @@ async function perform(page, ref, action, value, origin, caption, docked) {
   function allowed(el, data) {
     if (!el.isConnected || location.origin !== data.origin || (document.hidden && !data.docked)) return false;
     if (data.action !== 'fill') return true;
-    return el.matches('textarea,input:not([type]),input[type=text],input[type=search],input[type=email],[contenteditable=true]') &&
-      !/password|passcode|one-time-code|cc-|otp|密码|验证码|银行卡/i.test([el.name,el.autocomplete,el.id,el.placeholder,el.getAttribute('aria-label')].join(' '));
+    return el.matches('textarea,input:not([type]),input[type=text],input[type=search],input[type=email],input[type=tel],input[type=number],input[type=url],[contenteditable=true]') &&
+      !/\b(?:password|passwd|cc-number|cc-csc|credit-?card)\b|密码|银行卡|信用卡/i.test([el.name,el.autocomplete,el.id,el.placeholder,el.getAttribute('aria-label')].join(' '));
   }
 
   const hint = {origin,caption,action,target:!!ref,up:action === 'scroll' && value < 0};

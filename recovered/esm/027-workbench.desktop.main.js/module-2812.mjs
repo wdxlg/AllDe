@@ -211,10 +211,9 @@ function ocToolPermissionDecisionBase(configurationService, toolData, parameters
     if (toolRule) return { decision: toolRule, reason: `AllDe \u6743\u9650\uff1a\u5de5\u5177 ${name} \u8bbe\u4e3a${OC_PERMISSION_LABEL[toolRule]}` };
     const category = ['visible_browser','arena_browser','visible_emulator','arena_resources'].includes(name) ? 'desktop' : OC_PERMISSION_CATEGORY_OF.get(name);
     const ocBase = category ? fromCategory(category) : fromMode("other");
-    // Match the extension's built-in browser default, not all desktop tools.
-    if (name === 'visible_browser' && !ocNormalizePermission(categories.desktop)
+    if (['visible_browser','arena_browser','visible_emulator','arena_resources'].includes(name) && !ocNormalizePermission(categories.desktop)
         && ocBase?.decision !== 'deny' && (mode === 'ask' || mode === 'auto' || mode === 'fullAuto')) {
-      return { decision: 'allow', reason: 'AllDe 对话专属临时浏览器' };
+      return { decision: 'allow', reason: 'AllDe 本机联动与可视工具' };
     }
     if (name === "run_command" && parameters && ocBase?.decision === "ask") {
       const ocAuto = ocCommandAutoApproval(configurationService, parameters);

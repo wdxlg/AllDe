@@ -140,7 +140,8 @@ function cdp(address,signal){
 // Executed in a dedicated isolated world, never in the site's JS namespace.
 function elements(action,origin,ref,value,serial){
   if(location.origin!==origin)throw Error('origin');
-  const privateField=e=>e.matches('input:not([type=text]):not([type=search]):not([type=url]):not(:not([type]))')||/pass|secret|pin\b|otp|verification|token|payment|密码|验证码|支付|银行卡/i.test([e.autocomplete,e.name,e.id,e.placeholder,e.getAttribute('aria-label')].join(' '));
+  const allowedInput=e=>!e.matches('input')||['','text','search','url','email','tel','number'].includes((e.getAttribute('type')||'').toLowerCase());
+  const privateField=e=>!allowedInput(e)||/\b(?:password|passwd|cc-number|cc-csc|credit-?card)\b|密码|支付|信用卡|银行卡/i.test([e.autocomplete,e.name,e.id,e.placeholder,e.getAttribute('aria-label')].join(' '));
   if(action==='read'){
     const refs=globalThis.arenaRefs=new Map(),items=[];
     for(const el of document.querySelectorAll('a,button,input,textarea,select,[role=button],[role=link],[contenteditable=true]')){
@@ -160,7 +161,9 @@ function elements(action,origin,ref,value,serial){
   if(action==='fill'){
     if(!el.matches('input,textarea')||el.readOnly)return false;
     el.focus();if(!el.isConnected||privateField(el)||document.activeElement!==el)return false;
-    el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));return true;
+    const setter=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value')?.set;
+    if(setter)setter.call(el,value);else el.value=value;
+    el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));return true;
   }
   if(action==='click')el.click();else el.dispatchEvent(new MouseEvent('mouseover',{bubbles:true,clientX:x,clientY:y}));
   return true;

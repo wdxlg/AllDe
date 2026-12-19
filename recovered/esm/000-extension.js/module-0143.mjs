@@ -1660,7 +1660,8 @@ var BridgeToolDispatcher = class {
           }
           const turn = localBrowser ? this.taskStore.activeChatTurns?.get(taskOwnerId) : undefined;
           const resource = localBrowser ? turn?.sessionKey || this.taskStore.ownerChatSessions?.get(taskOwnerId)
-            || globalThis.__ocOwnerSessionCfg?.get(taskOwnerId)?.sessionResource : undefined;
+            || globalThis.__ocOwnerSessionCfg?.get(taskOwnerId)?.sessionResource
+            || (toolName === 'arena_resources' ? String(taskOwnerId || extra?.commandOwnerId || 'local') : undefined) : undefined;
           result = arenaTool ? await runArena(toolName, args ?? {}, actor, resource, turn?.requestId, extra.signal)
             : toolName === visibleBrowserTool.name
             ? await runVisibleBrowser(args ?? {}, actor, taskOwnerId, extra.signal, resource, turn?.requestId)

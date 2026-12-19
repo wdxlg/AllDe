@@ -481,9 +481,8 @@ function ocChatToolCategory(name, options = {}) {
 function resolveOcChatToolPermission(settings, name, options = {}) {
   const s = settings ?? readOcChatPermissionSettings(() => void 0);
   const a = options.browserArgs;
-  if (name === 'visible_browser' && a && !options.mcp && !options.custom &&
+  if (name === 'visible_browser' && a && !options.mcp && !options.custom && s.tools?.arena_browser &&
       (a.instance != null || a.node != null || (a.mode != null && a.mode !== 'default') || String(a.page_id ?? '').startsWith('arena-'))) {
-    // Only the original temporary browser is eligible for the implicit allow below.
     const plain = { ...options, browserArgs: undefined };
     const local = resolveOcChatToolPermission(s, name, plain);
     const arena = resolveOcChatToolPermission(s, 'arena_browser', plain);
@@ -503,14 +502,8 @@ function resolveOcChatToolPermission(settings, name, options = {}) {
     if (s.mcpTools[name]) return { decision: s.mcpTools[name], source: "tool", category };
     if (options.mcpServer && s.mcpServers[options.mcpServer]) return { decision: s.mcpServers[options.mcpServer], source: "server", category };
   } else if (s.tools[name]) return { decision: s.tools[name], source: "tool", category };
-  if (!options.mcp && !options.custom && ['arena_browser','visible_emulator','arena_resources'].includes(name)) {
-    const rule = s.categories.desktop;
-    return {decision:rule || defaults.desktop || 'ask',source:rule?'category':'mode',category:'desktop'};
-  }
   if (category !== "other" && s.categories[category]) return { decision: s.categories[category], source: "category", category };
-  // The built-in agent has a fresh, chat-owned browsing context. Do not ask
-  // for every action. Explicit rules, read-only policy and external tools win.
-  if (name === 'visible_browser' && !options.mcp && !options.custom && category === 'desktop'
+  if (['visible_browser','arena_browser','visible_emulator','arena_resources'].includes(name) && !options.mcp && !options.custom && category === 'desktop'
       && defaults[category] === 'ask') return { decision: 'allow', source: 'mode', category };
   return { decision: defaults[category] ?? defaults.other, source: "mode", category };
 }
