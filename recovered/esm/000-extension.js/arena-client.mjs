@@ -55,7 +55,7 @@ export async function resources(a,signal,chat,id){
   if(a.action==='status')return call('/status',undefined,signal);
   if(a.action==='devices'){
     const r=await call('/emulators',undefined,signal);
-    return r.emulators.map(d=>({name:(d.platform==='ios'?'ios:':'')+text(d.name),status:text(d.status),running:!!d.running,platform:d.platform||'android',screen:text(d.screen)}));
+    return r.emulators.map(d=>({name:(d.platform==='ios'?'ios:':'')+text(d.name),status:text(d.status),running:!!d.running,booted:d.booted!==undefined?!!d.booted:!!d.running,platform:d.platform||'android',screen:text(d.screen)}));
   }
   if(a.action==='instances'){
     const r=await call('/instances',undefined,signal);

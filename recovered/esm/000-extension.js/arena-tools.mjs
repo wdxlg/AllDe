@@ -80,7 +80,17 @@ async function renewBrowser(p,signal){
 }
 function emulator(p,call){
   const route='/emulators/'+encodeURIComponent(p.device)+'/';
-  const send=(op,body,signal)=>call(route+op,body,signal);
+  const send=async(op,body,signal)=>{
+    for(let attempt=0;attempt<10;attempt++){
+      try{return await call(route+op,body,signal);}
+      catch(err){
+        if(attempt<9&&/还在开机|device offline|not found/i.test(String(err?.message||''))){
+          await pause(1500,undefined,{signal});continue;
+        }
+        throw err;
+      }
+    }
+  };
   let refs=new Map(), latest=[], serial=0;
   async function snapshot(signal){
     const raw=await send('ui?xml=0',undefined,signal);
@@ -204,10 +214,14 @@ export async function runArena(name,a,actor,resource,turn,signal){
       target=pickDevice(await resources({action:'devices'},signal),a.device);
       if(/[\\/?#]|^\.{1,2}$/.test(target.name))throw Error('设备名无效');
       if(deviceLocks.has(target.name))throw Error('设备正在其他页面使用，不能共用控制权');
-      if(!target.running){
-        await call('/emulators/'+encodeURIComponent(target.name)+'/start',{window:true,wait:true,timeoutMs:150000},signal);
-        const refreshed=pickDevice(await resources({action:'devices'},signal),target.name);
-        if(!refreshed.running)throw Error('模拟器启动未就绪，请检查模型助手模拟器状态');
+      if(!target.running||!target.booted){
+        const bootRes=await call('/emulators/'+encodeURIComponent(target.name)+'/start',{window:true,wait:true,timeoutMs:180000},signal);
+        let refreshed=pickDevice(await resources({action:'devices'},signal),target.name);
+        for(let w=0;w<20&&(!refreshed.running||!refreshed.booted);w++){
+          await pause(2000,undefined,{signal});
+          refreshed=pickDevice(await resources({action:'devices'},signal),target.name);
+        }
+        if(!refreshed.running&&!bootRes?.booted)throw Error('模拟器启动未就绪，请检查模型助手模拟器状态');
         target=refreshed;
       }
     }
