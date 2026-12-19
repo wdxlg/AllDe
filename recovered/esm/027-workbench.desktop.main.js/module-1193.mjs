@@ -1313,8 +1313,13 @@ var ChatResponseModel = class extends Disposable {
     this._finalizedResponse = void 0;
     this._responseView = void 0;
     this._isStale = false;
-    if (this._result?.errorDetails) {
+    if (this._result) {
       const { errorDetails: _errorDetails, ...result } = this._result;
+      if (result.metadata && (result.metadata.alldeUpdateCheckpoint || result.metadata.alldeUpdateDutyTask || result.metadata.agentCheckpointReason === "update_restart")) {
+        const { alldeUpdateCheckpoint: _cp, alldeUpdateDutyTask: _dt, ...restMeta } = result.metadata;
+        if (restMeta.agentCheckpointReason === "update_restart") delete restMeta.agentCheckpointReason;
+        result.metadata = restMeta;
+      }
       this._result = result;
     }
     if (this.completedAt !== void 0) {

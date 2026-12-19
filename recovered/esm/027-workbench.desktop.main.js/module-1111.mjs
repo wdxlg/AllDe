@@ -5,7 +5,8 @@ import { registerIcon } from "./module-0479.mjs";
 import { Codicon } from "./module-0085.mjs";
 import { localize } from "./module-0001.mjs";
 import { EditorInput } from "./module-0928.mjs";
-import { Disposable, MutableDisposable } from "./module-0012.mjs";
+import { Disposable, DisposableStore, MutableDisposable } from "./module-0012.mjs";
+import { autorun } from "./module-0052.mjs";
 import { Schemas } from "./module-0033.mjs";
 import { LocalChatSessionUri, getChatSessionType, getNewChatSessionResource, isUntitledChatSession } from "./module-0961.mjs";
 import { IChatSessionsService, isAgentHostTarget, localChatSessionType } from "./module-0960.mjs";
@@ -357,10 +358,22 @@ var ChatEditorInput = class extends EditorInput {
     if (!this.model) {
       return;
     }
-    this._modelChangeListener.value = this.model.onDidChange(() => {
+    const store = new DisposableStore();
+    store.add(this.model.onDidChange(() => {
       this.cachedIcon = void 0;
       this._onDidChangeLabel.fire();
-    });
+    }));
+    store.add(autorun((reader) => {
+      this.model.requestInProgress?.read?.(reader);
+      this.model.hasActiveRequest?.read?.(reader);
+      this.model.requestNeedsInput?.read?.(reader);
+      const lastReq = this.model.lastRequestObs?.read?.(reader);
+      lastReq?.response?.isComplete?.read?.(reader);
+      lastReq?.response?.isInProgress?.read?.(reader);
+      this.cachedIcon = void 0;
+      this._onDidChangeLabel.fire();
+    }));
+    this._modelChangeListener.value = store;
   }
   iconsEqual(a, b) {
     if (ThemeIcon.isThemeIcon(a) && ThemeIcon.isThemeIcon(b)) {

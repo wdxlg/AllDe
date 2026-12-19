@@ -11,6 +11,7 @@
 // The same colour is drawn on the conversation list in every window and on chat editor tabs (the
 // page a middle click opens).
 import { Disposable, toDisposable } from "./module-0012.mjs";
+import { autorun } from "./module-0052.mjs";
 import { mainWindow } from "./module-0002.mjs";
 import { getWindows, onDidRegisterWindow } from "./module-0075.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
@@ -166,22 +167,23 @@ function clearSessionSeenByResource(resource) {
 }
 
 function resolveEffectiveSessionStatus(session, chatModel) {
+  if (globalThis.__ocSourceUpdateActive) return void 0;
   const rawStatus = session?.status;
   if (!chatModel) return rawStatus;
   const reqs = safeCall(() => chatModel.getRequests?.(), void 0);
   if (!Array.isArray(reqs) || reqs.length === 0) return rawStatus;
   const last = reqs[reqs.length - 1];
   const resp = last?.response;
-  const resMeta = resp?.result?.metadata;
-  if (globalThis.__ocSourceUpdateActive || resMeta?.alldeUpdateCheckpoint || resMeta?.alldeUpdateDutyTask || resMeta?.agentCheckpointReason === "update_restart") {
-    return void 0;
-  }
   const modelInProg = Boolean(safeCall(() => chatModel.requestInProgress?.get?.(), false)) || Boolean(last && (!resp || !resp.isComplete));
   if (modelInProg) {
     if (rawStatus === STATUS_NEEDS_INPUT || Boolean(safeCall(() => chatModel.requestNeedsInput?.get?.(), false))) {
       return STATUS_NEEDS_INPUT;
     }
     return STATUS_IN_PROGRESS;
+  }
+  const resMeta = resp?.result?.metadata;
+  if (resMeta?.alldeUpdateCheckpoint || resMeta?.alldeUpdateDutyTask || resMeta?.agentCheckpointReason === "update_restart") {
+    return void 0;
   }
   if (rawStatus === STATUS_FAILED || rawStatus === STATUS_COMPLETED) {
     return rawStatus;
@@ -289,8 +291,10 @@ function sessionStateColor(session, tracker = SHARED_TRACKER) {
 function countChatSessionStates(sessions, tracker = SHARED_TRACKER, colorKeys) {
   let red = 0, amber = 0, yellow = 0, green = 0;
   for (const session of sessions ?? []) {
+    const chatModel = safeCall(() => RESOLVE_CHAT_MODEL?.(session.resource), void 0);
+    const effStatus = resolveEffectiveSessionStatus(session, chatModel);
     const color = sessionStateColor(session, tracker);
-    colorKeys?.push(`${sessionKey(session)}=${color ?? ""}:${session.status ?? ""}`);
+    colorKeys?.push(`${sessionKey(session)}=${color ?? ""}:${effStatus ?? session.status ?? ""}`);
     if (color === "red") red++;
     else if (color === "amber") amber++;
     else if (color === "yellow") yellow++;
@@ -321,14 +325,29 @@ globalThis.__ocSessionStateColor = (session, element) => safeCall(() => {
 }, void 0);
 // Chat editor tab (the page a middle click opens): colour for a session resource.
 var resolveSessionByResource = void 0;
+function sessionOrLiveFallback(resource) {
+  if (!resource) return void 0;
+  const existing = resolveSessionByResource?.(resource);
+  if (existing) return existing;
+  const chatModel = safeCall(() => RESOLVE_CHAT_MODEL?.(resource), void 0);
+  if (!chatModel) return void 0;
+  return {
+    resource,
+    status: resolveEffectiveSessionStatus(void 0, chatModel),
+    timing: chatModel.timing,
+    isArchived: () => false,
+    isRead: () => false
+  };
+}
 globalThis.__ocSessionStateColorForResource = (resource) => safeCall(() => {
-  if (!resource || !resolveSessionByResource) return void 0;
-  return sessionStateColor(resolveSessionByResource(resource));
+  const session = sessionOrLiveFallback(resource);
+  return session ? sessionStateColor(session) : void 0;
 }, void 0);
 globalThis.__ocSessionIsRunningForResource = (resource) => safeCall(() => {
-  if (!resource || !resolveSessionByResource) return false;
-  const session = resolveSessionByResource(resource);
-  return !!session && !safeCall(() => session.isArchived(), false) && session.status === STATUS_IN_PROGRESS;
+  const session = sessionOrLiveFallback(resource);
+  if (!session || safeCall(() => session.isArchived(), false)) return false;
+  const chatModel = safeCall(() => RESOLVE_CHAT_MODEL?.(resource), void 0);
+  return resolveEffectiveSessionStatus(session, chatModel) === STATUS_IN_PROGRESS;
 }, false);
 function forEachDocument(fn) {
   safeCall(() => {
@@ -798,6 +817,16 @@ var AllDeChatTaskbarBadge = class extends Disposable {
           this._schedule(true);
         }));
       }
+      this._register(autorun((reader) => {
+        m.requestInProgress?.read?.(reader);
+        m.hasActiveRequest?.read?.(reader);
+        m.requestNeedsInput?.read?.(reader);
+        const lastReq = m.lastRequestObs?.read?.(reader);
+        lastReq?.response?.isComplete?.read?.(reader);
+        lastReq?.response?.isInProgress?.read?.(reader);
+        this._captureForegroundSeenForResource(resource, m);
+        this._schedule(true);
+      }));
     }, void 0);
   }
   _captureForegroundSeenForResource(resource, chatModel) {
@@ -1077,16 +1106,33 @@ var AllDeChatTaskbarBadge = class extends Disposable {
     return changed;
   }
   _update() {
+    const mergedSessions = [];
+    const seenKeys = new Set();
     safeCall(() => {
       for (const s of this._agentSessionsService.model.sessions) {
         const k = sessionKey(s);
-        if (k) SESSIONS_BY_KEY.set(k, s);
+        if (k) {
+          seenKeys.add(k);
+          SESSIONS_BY_KEY.set(k, s);
+        }
         this._bindChatModel(s.resource);
+        mergedSessions.push(s);
+      }
+      for (const cm of this._chatService?.chatModels?.get?.() ?? []) {
+        const res = cm?.sessionResource;
+        if (!res) continue;
+        this._bindChatModel(res);
+        const k = sessionKey({ resource: res });
+        if (k && !seenKeys.has(k)) {
+          seenKeys.add(k);
+          const fallback = sessionOrLiveFallback(res);
+          if (fallback) mergedSessions.push(fallback);
+        }
       }
     }, void 0);
     this._markSeen();
     const colorKeys = [];
-    const counts = safeCall(() => countChatSessionStates(this._agentSessionsService.model.sessions, this._tracker, colorKeys), void 0);
+    const counts = safeCall(() => countChatSessionStates(mergedSessions, this._tracker, colorKeys), void 0);
     if (!counts) return;
     const colorsKey = colorKeys.join(";");
     if (colorsKey !== lastColorsKey) {

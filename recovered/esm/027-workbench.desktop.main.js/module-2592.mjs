@@ -1111,6 +1111,7 @@ CommandsRegistry.registerCommand('allde.chat.resumeInterruptedInPlace', async (a
       preserveResponseContent: true }, true);
     // Refresh the reopened reply now, not only after the entire turn finishes.
     try { widget.onDidChangeItems?.(); } catch { /* the view may have closed */ }
+    try { globalThis.__ocRefreshSessionStateColors?.(); } catch {}
     await completion;
   } catch {
     await commands.executeCommand('allde.chat.interruptedResumeUnavailable').catch(() => {
@@ -1208,6 +1209,7 @@ CommandsRegistry.registerCommand("allde.chat.resumeAfterUpdate", async (accessor
     try {
       const activeWidget = widgetService.getWidgetBySessionResource?.(existing.sessionResource);
       activeWidget?.onDidChangeItems?.();
+      globalThis.__ocRefreshSessionStateColors?.();
     } catch {}
     return { ok: true, dispatched: true, sessionResource: existing.sessionResource.toString() };
   }
