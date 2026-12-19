@@ -1,5 +1,6 @@
 import { createAssistantSourceRegistry } from "./assistant-source-registry.mjs";
 import { SHADOW_CHECKPOINT_TOOL } from "./shadow-checkpoints.mjs";
+import { CLAIM_FILES_TOOL } from "./file-claims.mjs";
 import { buildLazyBridgeInstructions } from "./bridge-lazy-tools.mjs";
 import { SPEC_MODE_TOOL } from "./spec-mode.mjs";
 // Recovered JavaScript implementation; original TS types are not recovered.
@@ -541,6 +542,8 @@ var BridgeManager = class {
       // 建议7：影子 git 检查点（默认关闭）+ 改前单文件留底与回收站（默认开启）。
       checkpointsEnabled: () => this.checkpointsEnabled(),
       stepCheckpointsEnabled: () => this.stepCheckpointsEnabled(),
+      fileClaimsMode: () => this.fileClaimsMode(),
+      autoVerifyEnabled: () => this.autoVerifyEnabled(),
       // 建议12：Spec 模式（默认关闭）。
       specModeEnabled: () => this.specModeEnabled(),
       invokeIdeTool: async (name, args, signal, ownerId, fileScope) => {
@@ -1219,6 +1222,15 @@ var BridgeManager = class {
   stepCheckpointsEnabled() {
     try { return vscode9.workspace.getConfiguration("allde").get("bridge.stepCheckpoints", true) !== false; } catch { return true; }
   }
+  fileClaimsMode() {
+    try {
+      const m = String(vscode9.workspace.getConfiguration("allde").get("bridge.fileClaimsMode", "warn") || "warn").toLowerCase();
+      return m === "block" || m === "off" ? m : "warn";
+    } catch { return "warn"; }
+  }
+  autoVerifyEnabled() {
+    try { return vscode9.workspace.getConfiguration("allde").get("bridge.autoVerify", true) !== false; } catch { return true; }
+  }
   async manageStepCheckpoints() {
     const store = this.dispatcher?.stepCheckpoints;
     if (!store) return;
@@ -1297,8 +1309,8 @@ var BridgeManager = class {
     try { return vscode9.workspace.getConfiguration("allde").get("bridge.specMode", false) === true; } catch { return false; }
   }
   availableBuiltinToolDefinitions() {
-    // 建议7 + 改前单文件留底：任一检查点开关启用（stepCheckpoints 默认开启）时提供 bridge_checkpoints。
-    const tools = [...BRIDGE_TOOL_DEFINITIONS, ...(this.stepCheckpointsEnabled() || this.checkpointsEnabled()) ? [SHADOW_CHECKPOINT_TOOL] : [], ...this.specModeEnabled() ? [SPEC_MODE_TOOL] : [], ...this.nativeRea.definitionsForHost()];
+    // 建议7 + 改前单文件留底 + 文件预占：任一检查点开关启用时提供 bridge_checkpoints；文件占用未关闭时提供 claim_files。
+    const tools = [...BRIDGE_TOOL_DEFINITIONS, ...(this.stepCheckpointsEnabled() || this.checkpointsEnabled()) ? [SHADOW_CHECKPOINT_TOOL] : [], ...(this.fileClaimsMode() !== "off" ? [CLAIM_FILES_TOOL] : []), ...this.specModeEnabled() ? [SPEC_MODE_TOOL] : [], ...this.nativeRea.definitionsForHost()];
     try { return this.automation ? this.automation.filterAvailableTools(tools) : tools; }
     catch { return tools.filter(tool => !this.automation?.hasTool(tool.name) || ['start','bridge_get_effective_rules','bridge_acknowledge_rules'].includes(tool.name)); }
   }

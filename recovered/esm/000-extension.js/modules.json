@@ -9226,6 +9226,10 @@
     {
       "file": "bridge-lazy-tools.mjs",
       "modulePath": "maintained/shared/bridge-lazy-tools.mjs"
+    },
+    {
+      "file": "file-claims.mjs",
+      "modulePath": "maintained/shared/file-claims.mjs"
     }
   ],
   "publicExports": [],

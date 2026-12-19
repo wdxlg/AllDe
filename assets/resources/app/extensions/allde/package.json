@@ -2102,6 +2102,17 @@
           "default": true,
           "description": "自动为 Gemini 网页版等存在约 60 秒网关硬超时的外部客户端将单次阻塞等待与长调用提前返回阈值压到 45 秒以内，避免 DEADLINE_EXCEEDED 断流。"
         },
+        "allde.bridge.fileClaimsMode": {
+          "type": "string",
+          "enum": ["warn", "block", "off"],
+          "default": "warn",
+          "description": "多 AI 文件占用协调模式：warn（默认，支持 claim_files 预占与写文件自动登记，重叠修改时向双方发出提醒但不阻断）；block（拦截对他人显式预占路径的直接写入）；off（关闭）。"
+        },
+        "allde.bridge.autoVerify": {
+          "type": "boolean",
+          "default": true,
+          "description": "零配置写后自动核验：当工作区没有手写 .allde/verify.json 时，自动按锁文件探测轻量检查（typecheck / lint / cargo check / go vet / pytest），并提取前 6 条关键编译/测试报错文件与行号返回给 AI。"
+        },
         "allde.approvals.learn": {
           "type": "boolean",
           "default": true,

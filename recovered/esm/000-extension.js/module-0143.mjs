@@ -6,6 +6,7 @@ import { OC_EDIT_DIAG_MARK, OC_EDIT_DIAG_TOOLS, ocCollectEditDiagnostics } from 
 import { ocApprovalKeys, ocApprovalMatch, ocApprovalLearn, ocApprovalRefreshOwn, ocApprovalEnabled } from './oc-approval-rules.mjs';
 import { bundledGitBashExecutable } from './module-0165.mjs';
 import { SHADOW_CHECKPOINT_TOOL, ShadowCheckpointStore, StepCheckpointStore, isCheckpointedTool, isStepCheckpointedTool, extractStepTargetPaths } from './shadow-checkpoints.mjs';
+import { CLAIM_FILES_TOOL, FileClaimStore } from './file-claims.mjs';
 import { AiEditReview, isReviewedWriteTool, reviewTargetPaths } from './ai-review.mjs';
 import { CODEBASE_SEARCH_TOOL, CodebaseIndex, formatCodebaseSearch } from './codebase-index.mjs';
 import { activateInlineAi } from './inline-ai.mjs';
@@ -241,6 +242,7 @@ var BridgeToolDispatcher = class {
   specMode = new SpecModeStore({ enabled: () => this.deps?.specModeEnabled?.() === true, log: (message) => this.deps?.log?.(message) });
   shadowCheckpoints = new ShadowCheckpointStore({ enabled: () => this.deps?.checkpointsEnabled?.() === true, log: (message) => this.deps?.log?.(message) });
   stepCheckpoints = new StepCheckpointStore({ enabled: () => this.deps?.stepCheckpointsEnabled?.() !== false, log: (message) => this.deps?.log?.(message) });
+  fileClaims = new FileClaimStore({ mode: () => this.deps?.fileClaimsMode?.() || "warn" });
   /** task owner -> command owner seen with it, so a vanished MCP session can still interrupt its job. */
   taskCommandOwners = /* @__PURE__ */ new Map();
   stepBudgetByOwner = /* @__PURE__ */ new Map();
@@ -443,6 +445,7 @@ var BridgeToolDispatcher = class {
   }
   endRemoteConversation(commandOwnerId) {
     this.stepBudgetByOwner.delete(commandOwnerId);
+    try { this.fileClaims.releaseBySession(this.shadowCheckpointRoot(), commandOwnerId); } catch {}
     this.deps.automation?.disconnect(commandOwnerId);
     let changed = this.taskStore.disconnect(commandOwnerId);
     for (const [taskOwnerId, seenCommandOwnerId] of this.taskCommandOwners) {
@@ -652,7 +655,7 @@ var BridgeToolDispatcher = class {
     try {
       const raw = String(rawToolName || "");
       if (raw.startsWith("ext__") && !this.findCustomToolSafe(raw)) return false;
-      const own = [SET_TODOS_TOOL, UPDATE_PLAN_TOOL, REPORT_PROGRESS_TOOL, BRIDGE_BATCH_TOOL, CONFIGURE_MCP_TOOL, SHADOW_CHECKPOINT_TOOL, SPEC_MODE_TOOL];
+      const own = [SET_TODOS_TOOL, UPDATE_PLAN_TOOL, REPORT_PROGRESS_TOOL, BRIDGE_BATCH_TOOL, CONFIGURE_MCP_TOOL, SHADOW_CHECKPOINT_TOOL, SPEC_MODE_TOOL, CLAIM_FILES_TOOL];
       let found = false;
       for (const name of new Set([raw, this.guardToolName(raw)])) {
         const def = own.find((tool) => tool?.name === name) ?? BRIDGE_TOOL_DEFINITIONS.find((tool) => tool.name === name) ?? getIdeToolDefinition(name) ?? this.findCustomToolSafe(name) ?? this.deps.nativeRea?.definition?.(name);
@@ -858,12 +861,29 @@ var BridgeToolDispatcher = class {
         extra = { ...extra, signal: mergedAc.signal };
       }
       const ocDiagSince = Date.now(); // edit-diag-20261210: 只认这次调用开始之后语言服务发布的诊断
+      const claimGate = this.checkFileClaimsBeforeWrite(rawToolName, args, activeOwnerId, extra, canvasActor);
+      if (claimGate?.blocked) {
+        const msg = `FILE_CLAIMED: ${claimGate.text}`;
+        const blockedRes = { isError: true, content: [{ type: "text", text: msg }], structuredContent: { error: { code: "FILE_CLAIMED", message: msg }, claims: claimGate.hits } };
+        canvasResult = blockedRes;
+        return blockedRes;
+      }
+      const finishClaimWrite = this.beginFileClaimsWrite(rawToolName, args, activeOwnerId, extra, canvasActor);
       const pendingStepCp = await this.beginStepCheckpoint(rawToolName, args, activeOwnerId, extra, canvasActor);
-      const result = await this.handleToolCallTracked(rawToolName, args, extra);
+      let result;
+      let concurrentClaimWarn = null;
+      try {
+        result = await this.handleToolCallTracked(rawToolName, args, extra);
+        concurrentClaimWarn = finishClaimWrite ? finishClaimWrite(!result?.isError, editedPathsFromResult(args, result)) : null;
+      } catch (callErr) {
+        try { finishClaimWrite?.(false); } catch {}
+        throw callErr;
+      }
       canvasResult = result;
       const stepRecorded = await this.commitStepCheckpoint(pendingStepCp, args, result);
       const checkpointed = await this.recordShadowCheckpoint(rawToolName, args, stepRecorded, activeOwnerId, extra);
       let annotated = await this.annotateWorkspaceActivity(rawToolName, args, checkpointed, activeOwnerId, extra);
+      annotated = this.appendFileClaimNotices(annotated, activeOwnerId, extra, args, [claimGate?.text, concurrentClaimWarn]);
       annotated = await this.ocVerifyAfterWrite(rawToolName, args, annotated, activeOwnerId, extra); /*meow:verifycall*/
       annotated = await this.ocDiagnosticsAfterWrite(rawToolName, args, annotated, extra, ocDiagSince); // edit-diag-20261210
       try {
@@ -1108,7 +1128,11 @@ var BridgeToolDispatcher = class {
       const root = this.shadowCheckpointRoot();
       if (!root) return result;
       try { ocApprovalRefreshOwn(root); } catch {}
-      this.ocVerifyRunner ??= createOcVerifyRunner({ bashPath: () => { try { return bundledGitBashExecutable(); } catch { return void 0; } }, log: (message) => this.deps?.log?.(message) });
+      this.ocVerifyRunner ??= createOcVerifyRunner({
+        bashPath: () => { try { return bundledGitBashExecutable(); } catch { return void 0; } },
+        autoDetect: () => this.deps?.autoVerifyEnabled?.() === true,
+        log: (message) => this.deps?.log?.(message)
+      });
       if (!this.ocVerifyRunner.hasConfig(root)) return result;
       const verdict = await this.ocVerifyRunner.schedule(root, editedPathsFromResult(args, result));
       if (!verdict?.text) return result;
@@ -1453,6 +1477,93 @@ var BridgeToolDispatcher = class {
       return fail(error?.code || "CHECKPOINT_FAILED", error?.message || String(error));
     }
   }
+  checkFileClaimsBeforeWrite(rawToolName, args, owner, extra, actorHint) {
+    try {
+      const name = this.workspaceToolName(rawToolName);
+      if (!isStepCheckpointedTool(name) || this.isIsolatedFileCall(name, extra)) return null;
+      const paths = extractStepTargetPaths(name, args);
+      if (!paths.length) return null;
+      const actor = actorHint || ocActorFromExtra(extra);
+      const dKeys = this.workspaceDialogueKeys(owner, extra, args);
+      return this.fileClaims.checkBeforeWrite(this.shadowCheckpointRoot(), owner, dKeys, paths, actor?.label || owner || "AI");
+    } catch {
+      return null;
+    }
+  }
+  beginFileClaimsWrite(rawToolName, args, owner, extra, actorHint) {
+    try {
+      const name = this.workspaceToolName(rawToolName);
+      if (!isStepCheckpointedTool(name) || this.isIsolatedFileCall(name, extra)) return null;
+      const paths = extractStepTargetPaths(name, args);
+      if (!paths.length) return null;
+      const actor = actorHint || ocActorFromExtra(extra);
+      const dKeys = this.workspaceDialogueKeys(owner, extra, args);
+      const taskId = this.taskStore.currentByOwner?.get(owner) ?? null;
+      return this.fileClaims.beginWrite(this.shadowCheckpointRoot(), {
+        owner,
+        dialogueKeys: dKeys,
+        agentName: actor?.label || owner || "AI",
+        paths,
+        taskId
+      });
+    } catch {
+      return null;
+    }
+  }
+  appendFileClaimNotices(result, owner, extra, args, extraWarnings = []) {
+    try {
+      if (!result || !Array.isArray(result.content)) return result;
+      const dKeys = this.workspaceDialogueKeys(owner, extra, args);
+      const queued = this.fileClaims.drainNoticesFor(owner, dKeys);
+      const all = [...extraWarnings.filter(Boolean), ...queued];
+      if (!all.length) return result;
+      const block = all.join("\n");
+      const content = result.content;
+      if (content[0]?.type === "text") {
+        return { ...result, content: [{ ...content[0], text: `${content[0].text}\n\n${block}` }, ...content.slice(1)] };
+      }
+      return { ...result, content: [...content, { type: "text", text: block }] };
+    } catch {
+      return result;
+    }
+  }
+  handleClaimFilesTool(args, extra) {
+    const fail = (code, message) => ({ isError: true, content: [{ type: "text", text: message }], structuredContent: { error: { code, message } } });
+    const ok = (data, text) => ({ content: [{ type: "text", text }], structuredContent: data });
+    try { validateToolInput(CLAIM_FILES_TOOL.name, CLAIM_FILES_TOOL.inputSchema, args ?? {}); }
+    catch (error) { return fail("INVALID_ARGUMENTS", error instanceof Error ? error.message : String(error)); }
+    const root = this.shadowCheckpointRoot();
+    const owner = extra.taskOwnerId ?? extra.commandOwnerId;
+    const actor = ocActorFromExtra(extra);
+    const dKeys = this.workspaceDialogueKeys(owner, extra, args);
+    const taskId = args?.task_id || this.taskStore.currentByOwner?.get(owner) || null;
+    if (args?.release === true) {
+      const res = this.fileClaims.release(root, { owner, dialogueKeys: dKeys, paths: args.paths, ids: args.ids });
+      return ok(res, `已释放 ${res.released} 条本对话占用记录（当前工作区剩余 ${res.summary.claims.length} 条占用）。`);
+    }
+    if (args?.list === true || !Array.isArray(args?.paths) || !args.paths.length) {
+      const sum = this.fileClaims.summary(root);
+      const lines = sum.claims.length
+        ? sum.claims.map((c) => `- [${c.kind === "implicit" ? "自动" : "预占"}] ${c.agent}：${c.paths.join(", ")}${c.note ? `（${c.note}）` : ""}`)
+        : ["当前工作区没有任何活动的文件占用登记。"];
+      return ok(sum, lines.join("\n"));
+    }
+    const res = this.fileClaims.claim(root, {
+      owner,
+      dialogueKeys: dKeys,
+      agentName: actor?.label || owner || "AI",
+      session: extra.sessionId || extra.commandOwnerId || null,
+      paths: args.paths,
+      ttlMinutes: args.ttl_minutes,
+      taskId,
+      note: args.note,
+      kind: "explicit"
+    });
+    const conflictNote = res.conflicts?.length
+      ? `\n注意：其中 ${res.conflicts.map((h) => `${h.path}（已被「${h.agentName}」占用）`).join("、")}，修改前请先协调。`
+      : "";
+    return ok(res, `已登记文件占用（ID: ${res.claim.id}）：${res.claim.paths.join(", ")}${conflictNote}`);
+  }
   describeTaskOwner(owner) {
     const task = this.taskStore.tasks?.get(this.taskStore.currentByOwner?.get(owner) ?? "");
     if (!task) return null;
@@ -1460,7 +1571,7 @@ var BridgeToolDispatcher = class {
     return { title: pub.title, state: pub.state };
   }
   async handleToolCallTracked(rawToolName, args, extra) {
-    const resolvedToolName = resolveBridgeToolName(rawToolName, (name) => BRIDGE_TOOL_DEFINITIONS.some(tool => tool.name === name) || name === SET_TODOS_TOOL.name || name === UPDATE_PLAN_TOOL.name || name === REPORT_PROGRESS_TOOL.name || isFileToolName(name) || isFileToolCompatibilityAlias(name) || !BRIDGE_EXCLUDED_TOOL_NAMES.has(name) && getIdeToolDefinition(name) !== void 0 || name === CONFIGURE_MCP_TOOL.name || name === SHADOW_CHECKPOINT_TOOL.name || name === SPEC_MODE_TOOL.name || this.findCustomToolSafe(name) !== void 0 || this.deps.externalMcp?.hasBinding(name) === true || this.deps.nativeRea?.hasBinding(name) === true);
+    const resolvedToolName = resolveBridgeToolName(rawToolName, (name) => BRIDGE_TOOL_DEFINITIONS.some(tool => tool.name === name) || name === SET_TODOS_TOOL.name || name === UPDATE_PLAN_TOOL.name || name === REPORT_PROGRESS_TOOL.name || isFileToolName(name) || isFileToolCompatibilityAlias(name) || !BRIDGE_EXCLUDED_TOOL_NAMES.has(name) && getIdeToolDefinition(name) !== void 0 || name === CONFIGURE_MCP_TOOL.name || name === SHADOW_CHECKPOINT_TOOL.name || name === SPEC_MODE_TOOL.name || name === CLAIM_FILES_TOOL.name || this.findCustomToolSafe(name) !== void 0 || this.deps.externalMcp?.hasBinding(name) === true || this.deps.nativeRea?.hasBinding(name) === true);
     const toolName = rawToolName.startsWith("ext__") && !this.findCustomToolSafe(rawToolName) && !this.deps.externalMcp?.hasBinding(rawToolName) ? rawToolName : normalizeFileToolName(resolvedToolName);
     const taskOwnerId = extra.taskOwnerId ?? extra.commandOwnerId;
     if (this.taskStore.isOwnerHandedOff?.(taskOwnerId) && !new Set([SET_TODOS_TOOL.name, UPDATE_PLAN_TOOL.name, REPORT_PROGRESS_TOOL.name, "start", "bridge_get_effective_rules", "bridge_acknowledge_rules", "cancel_command"]).has(toolName)) {
@@ -1489,6 +1600,9 @@ var BridgeToolDispatcher = class {
     }
     if (toolName === SPEC_MODE_TOOL.name) {
       return this.handleSpecModeTool(args, extra);
+    }
+    if (toolName === CLAIM_FILES_TOOL.name) {
+      return this.handleClaimFilesTool(args, extra);
     }
     {
       const specBlocked = await this.specModeGate(toolName, taskOwnerId);

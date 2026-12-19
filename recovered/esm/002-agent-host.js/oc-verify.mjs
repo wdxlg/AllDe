@@ -19,7 +19,142 @@ const OC_VERIFY_FILE = path.join(".allde", "verify.json");
 const OC_VERIFY_DEFAULT_TIMEOUT_MS = 12e4;
 const OC_VERIFY_MAX_TIMEOUT_MS = 6e5;
 const OC_VERIFY_MAX_CAPTURE = 1024 * 1024;
-const OC_VERIFY_WRITE_TOOLS = new Set(["apply_patch", "write_file", "edit_file", "create_file"]);
+const OC_VERIFY_WRITE_TOOLS = new Set(["apply_patch", "write_files", "write_file", "edit_file", "create_file"]);
+const HEAVY_SCRIPT_RE = /\b(?:electron-builder|electron-forge|tauri\s+build|pyinstaller|nuitka|goreleaser|update\.cjs|publish-runtime\.cjs|打包)\b/i;
+
+/** Detect package manager from packageManager field or lockfiles in root. */
+function detectNodePackageManager(root, manifest) {
+  const pm = typeof manifest?.packageManager === "string" ? /^(npm|pnpm|yarn|bun)(?:@|$)/.exec(manifest.packageManager.trim()) : null;
+  if (pm) return pm[1];
+  if (fs.existsSync(path.join(root, "pnpm-lock.yaml"))) return "pnpm";
+  if (fs.existsSync(path.join(root, "yarn.lock"))) return "yarn";
+  if (fs.existsSync(path.join(root, "bun.lock")) || fs.existsSync(path.join(root, "bun.lockb"))) return "bun";
+  return "npm";
+}
+
+/** Zero-config lightweight verification detector when .allde/verify.json is absent. */
+export function ocVerifyAutoDetectConfig(root) {
+  try {
+    if (!root || !fs.existsSync(root)) return null;
+    const commands = [];
+    let sourceTag = "auto";
+    let mtimeMs = 0;
+    const pkgPath = path.join(root, "package.json");
+    if (fs.existsSync(pkgPath)) {
+      const st = fs.statSync(pkgPath);
+      mtimeMs = Math.max(mtimeMs, st.mtimeMs);
+      if (st.size <= 256 * 1024) {
+        const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8").replace(/^\uFEFF/, ""));
+        const pm = detectNodePackageManager(root, pkg);
+        const scripts = pkg?.scripts && typeof pkg.scripts === "object" ? pkg.scripts : {};
+        for (const name of ["typecheck", "lint"]) {
+          const val = typeof scripts[name] === "string" ? scripts[name].trim() : "";
+          if (val && !HEAVY_SCRIPT_RE.test(val)) {
+            commands.push({ name, run: `${pm} run ${name}`, timeoutMs: 60_000, cwd: root });
+          }
+        }
+        if (!commands.length && fs.existsSync(path.join(root, "tsconfig.json")) && fs.existsSync(path.join(root, "node_modules", "typescript"))) {
+          commands.push({ name: "typecheck", run: "npx --no-install tsc --noEmit", timeoutMs: 60_000, cwd: root });
+        }
+        if (commands.length) sourceTag = `auto:${pm}`;
+      }
+    }
+    if (!commands.length && fs.existsSync(path.join(root, "Cargo.toml"))) {
+      mtimeMs = fs.statSync(path.join(root, "Cargo.toml")).mtimeMs;
+      commands.push({ name: "cargo-check", run: "cargo check --quiet", timeoutMs: 90_000, cwd: root });
+      sourceTag = "auto:cargo";
+    }
+    if (!commands.length && fs.existsSync(path.join(root, "go.mod"))) {
+      mtimeMs = fs.statSync(path.join(root, "go.mod")).mtimeMs;
+      commands.push({ name: "go-vet", run: "go vet ./...", timeoutMs: 60_000, cwd: root });
+      sourceTag = "auto:go";
+    }
+    if (!commands.length) {
+      const pyproj = path.join(root, "pyproject.toml");
+      const hasPytestIni = fs.existsSync(path.join(root, "pytest.ini"));
+      const pyText = fs.existsSync(pyproj) && fs.statSync(pyproj).size <= 256 * 1024 ? fs.readFileSync(pyproj, "utf8") : "";
+      if (hasPytestIni || /^\s*\[tool\.pytest(?:\.ini_options)?\]/m.test(pyText)) {
+        commands.push({ name: "pytest", run: "python -m pytest -q", timeoutMs: 60_000, cwd: root });
+        sourceTag = "auto:pytest";
+      }
+    }
+    if (!commands.length) return null;
+    return {
+      file: null,
+      sourceLabel: sourceTag,
+      mtimeMs,
+      commands: commands.slice(0, 4),
+      shell: "",
+      debounceMs: 500,
+      maxSummaryChars: 3000
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Extract up to 6 deduplicated structured { file, line, column, code, message } issues from build/test logs. */
+export function extractVerifyIssues(output) {
+  const issues = [];
+  let lintFile;
+  let pending;
+  let fallback;
+  const add = (issue) => {
+    if (issue.file && /(?:^|[/\\])node_modules[/\\]/.test(issue.file)) return;
+    const message = String(issue.message || "").replace(/\s+/g, " ").trim().slice(0, 160);
+    if (!message) return;
+    const file = issue.file ? String(issue.file).slice(-220) : undefined;
+    pending = undefined;
+    if (issues.some((i) => i.file === file && i.line === issue.line && i.column === issue.column && i.code === issue.code && i.message === message)) return;
+    issues.push({ ...issue, ...(file ? { file } : {}), message });
+  };
+  const clean = ocVerifyStripAnsi(String(output ?? "").slice(0, 128 * 1024));
+  for (const raw of clean.split(/\r\n?|\n/)) {
+    if (issues.length >= 6) break;
+    // Windows ConPTY sometimes glues npm's echoed `> node foo.js` to the first diagnostic line.
+    const text = raw.slice(0, 1024).trim().replace(/^>\s+node(?:\.exe)?\s+\S+?\.[cm]?js(?:\s+|(?=\S))/i, "");
+    if (!text) continue;
+    const ts = /^(.+?)\((\d{1,9}),(\d{1,9})\):\s*error (TS\d{1,8}):\s*(.*)$/i.exec(text);
+    if (ts) {
+      add({ file: ts[1], line: +ts[2], column: +ts[3], code: ts[4], message: ts[5] });
+      continue;
+    }
+    const lint = /^(\d{1,9}):(\d{1,9})\s+error\s+(.+?)(?:\s{2,}([@\w./-]+))?$/i.exec(text);
+    if (lint && lintFile) {
+      add({ file: lintFile, line: +lint[1], column: +lint[2], message: lint[3], ...(lint[4] ? { code: lint[4].slice(0, 64) } : {}) });
+      continue;
+    }
+    if (/^(?!FAIL\b|PASS\b|❯|at )(?:[a-z]:)?[^:\s]+\.(?:[cm]?[jt]sx?|vue|svelte)$/i.test(text)) {
+      lintFile = text;
+      continue;
+    }
+    const errHead = /^(?:E\s+)?(error(?:\[([A-Z]\d{1,8})\])?|[\w.]+Error|panic|fatal)(?::|\s+-)\s*(.+)$/i.exec(text);
+    if (errHead) {
+      pending = { message: errHead[2] ? errHead[3] : text, ...(errHead[2] ? { code: errHead[2] } : {}) };
+      fallback ??= pending;
+      continue;
+    }
+    const failed = /^(?:FAIL(?:ED)?|❯)\s+(.+?\.[\w]+)(?:::|\s+|$)(.*)$/.exec(text);
+    if (failed) {
+      pending = { file: failed[1], message: failed[2] || "FAIL" };
+      fallback ??= pending;
+      continue;
+    }
+    if (pending && /^(?:expect\(|● )/.test(text)) {
+      pending.message = text;
+      continue;
+    }
+    const src = text.replace(/^(?:-->\s*|❯\s*|file:\s*|at\s+(?:[^()]*\()?)/, "").replace(/\)$/, "");
+    const loc = /^(.+?\.\w+):(\d{1,9})(?::(\d{1,9}))?(?:\s*[:-]\s*|\s+|$)(.*)$/.exec(src);
+    if (!loc || /^(?:warning|note)\b/i.test(loc[4])) continue;
+    if (!pending && (!loc[4] || /^(?:at\s|❯\s|-->)/.test(text))) continue;
+    const message = loc[4] || pending?.message || "error";
+    const code = /^error (TS\d{1,8}):/i.exec(message)?.[1] ?? pending?.code;
+    add({ file: loc[1], line: +loc[2], ...(loc[3] ? { column: +loc[3] } : {}), ...(code ? { code } : {}), message });
+  }
+  if (!issues.length && fallback) add(fallback);
+  return issues;
+}
 
 function ocVerifyStripAnsi(text) {
   return String(text ?? "").replace(/[\u001B\u009B][[\]()#;?]*(?:(?:(?:[a-zA-Z\d]*(?:;[-a-zA-Z\d/#&.:=?%@~_]+)*)?\u0007)|(?:(?:\d{1,4}(?:[;:]\d{0,4})*)?[\dA-PR-TZcf-nq-uy=><~X]))/g, "");
@@ -166,13 +301,20 @@ function ocVerifyCompress(output, maxChars = 3e3) {
 }
 
 function ocVerifyFormat(results, config) {
+  const label = config?.sourceLabel || ".allde/verify.json";
   const parts = results.map((result) => `${result.name} ${result.ok ? "ok" : result.timedOut ? `timed out after ${Math.round((result.timeoutMs ?? result.ms) / 1e3)}s` : `FAILED (exit ${result.exitCode ?? "null"}${result.error ? `, ${result.error}` : ""})`}`);
   const failed = results.filter((result) => !result.ok);
   const seconds = (results.reduce((sum, result) => sum + result.ms, 0) / 1e3).toFixed(1);
-  if (!failed.length) return { ok: true, text: `[verify] ${parts.join(" · ")} (${seconds}s, .allde/verify.json)` };
+  if (!failed.length) return { ok: true, text: `[verify] ${parts.join(" · ")} (${seconds}s, ${label})` };
   const budget = Math.max(500, Math.floor((config?.maxSummaryChars ?? 3e3) / failed.length));
-  const details = failed.map((result) => `--- ${result.name}: ${result.run}\n${ocVerifyCompress(result.output, budget) || "(no output)"}`).join("\n");
-  return { ok: false, text: `[verify] ${parts.join(" · ")} (${seconds}s, .allde/verify.json)\n${details}\nFix the failures above before you finish; verification reruns after your next edit.` };
+  const details = failed.map((result) => {
+    const issues = extractVerifyIssues(result.output);
+    const issueHeader = issues.length
+      ? "定位到的关键错误：\n" + issues.map((i) => `  • ${i.file ? `${i.file}${i.line ? `:${i.line}${i.column ? `:${i.column}` : ""}` : ""} ` : ""}${i.code ? `[${i.code}] ` : ""}${i.message}`).join("\n") + "\n"
+      : "";
+    return `--- ${result.name}: ${result.run}\n${issueHeader}${ocVerifyCompress(result.output, budget) || "(no output)"}`;
+  }).join("\n");
+  return { ok: false, text: `[verify] ${parts.join(" · ")} (${seconds}s, ${label})\n${details}\nFix the failures above before you finish; verification reruns after your next edit.` };
 }
 
 /** Fingerprint of the files written in this batch (path + size + mtime) plus the config file, to skip identical reruns. */
@@ -200,8 +342,15 @@ function createOcVerifyRunner(options = {}) {
   const batches = new Map();
   const lastRun = new Map();
   const running = new Map();
+  const resolveConfig = (root) => {
+    const explicit = ocVerifyLoadConfig(root);
+    if (explicit) return explicit;
+    let autoOn = false;
+    try { autoOn = options.autoDetect?.() === true; } catch {}
+    return autoOn ? ocVerifyAutoDetectConfig(root) : null;
+  };
   const runBatch = async (root, batch) => {
-    const config = ocVerifyLoadConfig(root);
+    const config = resolveConfig(root);
     if (!config) return null;
     if (config.error) return { ok: false, text: `[verify] ${config.error}` };
     const signature = ocVerifySignature(root, [...batch.paths], config);
@@ -226,7 +375,13 @@ function createOcVerifyRunner(options = {}) {
   };
   return {
     hasConfig(root) {
-      try { return Boolean(root) && fs.existsSync(path.join(root, OC_VERIFY_FILE)); } catch { return false; }
+      try {
+        if (!root) return false;
+        if (fs.existsSync(path.join(root, OC_VERIFY_FILE))) return true;
+        return options.autoDetect?.() === true && Boolean(ocVerifyAutoDetectConfig(root));
+      } catch {
+        return false;
+      }
     },
     /** Run now for one batch of written paths (agent-host calls this once per tool batch). */
     async runNow(root, paths, signal) {
@@ -242,7 +397,7 @@ function createOcVerifyRunner(options = {}) {
         batches.set(root, batch);
       }
       for (const item of paths ?? []) batch.paths.add(String(item));
-      const config = ocVerifyLoadConfig(root);
+      const config = resolveConfig(root);
       const delay = config?.debounceMs ?? 400;
       return new Promise((resolve) => {
         batch.waiters.push(resolve);
