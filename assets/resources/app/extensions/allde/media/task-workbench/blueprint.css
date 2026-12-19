@@ -26,7 +26,7 @@
 #bp-modes { max-width:100%; height:auto; flex-wrap:wrap; justify-content:center; }
 .bp-chat-slot { width:100%; flex:none; color:var(--wk-muted); }
 #bp-goal-slot { height:clamp(144px,20vh,192px); }
-#bp-note-slot { height:clamp(176px,27vh,254px); }
+#bp-note-slot { height:clamp(120px,15vh,144px); }
 .wk-switch-label .codicon-lock { color:var(--wk-muted); }
 
 /* Keep final measurements while the host resolves canvas vs. replay. */
@@ -174,14 +174,19 @@ body:is(.vscode-light,.vscode-high-contrast-light) :is(.bp-state,.bp-run-state,#
 }
 #bp-detail { overflow:auto; }
 #bp-detail .wk-tabs-inline { flex:none; height:var(--wk-subbar-h); padding-left:6px; border-bottom:1px solid var(--wk-border); }
-#bp-log { flex:1; padding:12px 14px; min-height:84px; overflow-wrap:anywhere; user-select:text; }
+#bp-log { flex:1 1 0; padding:12px 14px; min-height:0; overflow-wrap:anywhere; user-select:text; }
+/* Extra space belongs above short conversations. An auto margin collapses
+   on overflow, so the first message remains reachable in a long thread. */
+#bp-log[aria-labelledby="bp-chat-tab"] { display:flex; flex-direction:column; padding-bottom:8px; }
+#bp-log[aria-labelledby="bp-chat-tab"] > * { flex:none; min-width:0; }
+#bp-log > .bp-history-log { margin-block-start:auto; }
 #bp-log > p, #bp-interact p { margin:4px 0 8px; }
 .bp-text, #bp-interact p { white-space:pre-wrap; line-height:1.55; }
 .bp-message, #bp-log > .bp-stream { border-top:1px solid var(--wk-border-subtle); padding-top:8px; margin-top:10px; }
 .bp-message > .wk-row { margin-bottom:4px; flex-wrap:nowrap; }
 .bp-parent { max-width:100%; overflow:hidden; }
 .bp-tool { font-family:var(--vscode-editor-font-family,monospace); font-size:var(--wk-fs-sm); }
-#bp-steer { flex-direction:column; align-items:stretch; padding:10px 12px; }
+#bp-steer { flex-direction:column; align-items:stretch; gap:6px; padding:8px 12px; }
 #bp-interact textarea { min-height:52px; max-height:180px; }
 #bp-interact { overflow:auto; max-height:48%; min-height:100px; flex:none; padding:12px; border-top:1px solid var(--wk-warn); background:var(--wk-surface); overflow-wrap:anywhere; }
 #bp-interact .wk-list { margin:6px 0; }

@@ -844,7 +844,19 @@ window.mountBlueprint = function (api) {
   for (const b of ui('detail').querySelectorAll('[data-tab]')) b.onclick = () => { tab = b.dataset.tab; detail(); };
   // Keep rendered history (including expanded code blocks) in place when a
   // stream or an unrelated node changes. Only the live tail needs replacing.
-  let historyKey;
+  const detailLog = ui('log');
+  let historyKey, followChat = true;
+  // Keep the user's scroll intent across viewport changes (input, questions)
+  // and late Markdown reflow. Never scroll the surrounding canvas or page.
+  detailLog.addEventListener('scroll', () => {
+    if (tab !== 'chat' || !detailLog.clientHeight) return;
+    followChat = detailLog.scrollHeight - detailLog.clientHeight - detailLog.scrollTop <= 8;
+  }, { passive: true });
+  function followLatest() {
+    if (tab === 'chat' && followChat && detailLog.clientHeight) detailLog.scrollTop = detailLog.scrollHeight;
+  }
+  const chatSize = new ResizeObserver(followLatest);
+  chatSize.observe(detailLog);
   function chatHistory(n) {
     const history = el('div', 'bp-history-log');
     history.append(el('p', 'bp-text', n.kind === 'expert' || n.kind === 'integrate' ? n.task : project.goal));
@@ -871,17 +883,20 @@ window.mountBlueprint = function (api) {
     ui('watch-node').onclick = () => api.showReplay(project.id, n.id);
     const activeTab = ui(tab + '-tab'); selectTab(activeTab);
     ui('file-count').hidden = !n.files.length; set('file-count', String(n.files.length));
-    const log = ui('log'), key = n.id + tab;
+    const log = detailLog, key = n.id + tab;
+    const scroll = key === lastLog ? log.scrollTop : 0;
+    if (key !== lastLog) followChat = true;
     log.setAttribute('aria-labelledby', activeTab.id);
-    const follow = key !== lastLog || log.scrollHeight - log.scrollTop - log.clientHeight < 30;
     const content = document.createDocumentFragment();
     if (tab === 'chat') {
       const signature = JSON.stringify([n.name, n.task, n.deps.map(id => find(id)?.name), n.messages]);
       if (key !== lastLog || signature !== historyKey) {
         const before = key === lastLog ? log.querySelectorAll('.bp-history-log > .bp-message').length : n.messages.length;
         const history = chatHistory(n);
+        if (log.firstElementChild) chatSize.unobserve(log.firstElementChild);
         log.replaceChildren(history); historyKey = signature;
-        if (follow && n.messages.length > before) api.enterMotion?.(history.lastElementChild, 0, 3);
+        chatSize.observe(history);
+        if (followChat && n.messages.length > before) api.enterMotion?.(history.lastElementChild, 0, 3);
       }
       if (n.stream && n.kind !== 'plan') content.append(el('p', 'bp-text bp-stream', n.stream));
       else if (busy(n) && !pending(n)) content.append(el('p', 'bp-stream wk-muted', n.tools.at(-1)?.name || (n.kind === 'plan' ? '正在规划…' : '等待回复…')));
@@ -902,12 +917,13 @@ window.mountBlueprint = function (api) {
       }
       if (!n.tools.length && !n.card) content.append(el('p', 'wk-muted', '暂无活动'));
     }
-    const scroll = log.scrollTop;
     if (tab === 'chat') {
       while (log.childElementCount > 1) log.lastElementChild.remove();
       log.append(content);
-    } else log.replaceChildren(content);
-    log.scrollTop = follow && tab === 'chat' ? log.scrollHeight : lastLog === key ? scroll : 0;
+    } else {
+      if (log.firstElementChild) chatSize.unobserve(log.firstElementChild);
+      log.replaceChildren(content);
+    }
     lastLog = key;
     renderRequest(pending(n));
     const reviewing = project.review && n.kind !== 'plan';
@@ -916,6 +932,9 @@ window.mountBlueprint = function (api) {
     ui('note-slot').hidden = tab !== 'chat' || busy(n) || ui('send').disabled;
     ui('send').hidden = n.state === 'done' && !ui('send').disabled;
     set('send', n.skipped ? '已跳过' : busy(n) ? '暂停节点' : reviewing ? '待确认分工' : !ready(n) ? '等待依赖' : n.state === 'error' ? '重试' : n.state === 'done' ? '发送' : '执行节点');
+    // Measure only after the composer and any pending request occupy their final space.
+    if (tab === 'chat' && followChat) followLatest();
+    else log.scrollTop = scroll;
   }
   // One optional choice plus free text, as expected by the blueprint broker.
   function questionField(item) {

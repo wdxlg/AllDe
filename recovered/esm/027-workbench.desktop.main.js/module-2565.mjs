@@ -96,8 +96,6 @@ function mountBlueprintEditor(accessor, webview) {
       panel.style.setProperty("position", "absolute", "important");
       panel.style.setProperty("visibility", "hidden", "important");
     }
-    widget.container.style.setProperty("justify-content", "flex-start", "important");
-    widget.inputPart.element.style.setProperty("margin-top", "0", "important");
     widget.input.options.suppressModelPersistence = true;
     const controls = installAllDeChatSessionControls(owner, widget, host);
     // Blueprint drafts are scoped from the start: using their menus must not
@@ -162,6 +160,11 @@ function mountBlueprintEditor(accessor, webview) {
       Object.assign(host.style, { display: "block", left: box.left * 100 + "%", top: box.top * 100 + "%", width: box.width * 100 + "%", height: box.height * 100 + "%" });
       host.style.background = root ? "var(--vscode-editor-background)" : "transparent";
       host.style.clipPath = `inset(${100 * box.clipTop}% 0 ${100 * box.clipBottom}% 0)`;
+      // The same ChatWidget serves the centered goal and the docked node composer.
+      // Use free space above the latter, not below its input and toolbar.
+      widget.container.style.setProperty("justify-content", "flex-start", "important");
+      widget.container.style.minHeight = root ? "100%" : "";
+      widget.inputPart.element.style.setProperty("margin-top", root ? "auto" : "0", "important");
       if (active !== draft) {
         if (active) {
           widget.inputPart.flushInputStateToModel();
