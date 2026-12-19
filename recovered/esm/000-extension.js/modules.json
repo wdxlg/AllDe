@@ -9214,6 +9214,10 @@
     {
       "file": "blueprint.mjs",
       "modulePath": "maintained/shared/blueprint.mjs"
+    },
+    {
+      "file": "step-checkpoints.mjs",
+      "modulePath": "maintained/shared/step-checkpoints.mjs"
     }
   ],
   "publicExports": [],

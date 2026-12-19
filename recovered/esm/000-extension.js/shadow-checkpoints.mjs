@@ -7,34 +7,76 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFile } from "node:child_process";
+export { StepCheckpointStore, isStepCheckpointedTool, extractStepTargetPaths, buildChangeTrail, formatTrailMarkdown } from "./step-checkpoints.mjs";
 
 export const SHADOW_GIT_DIR = ".allde/shadow-git";
 export const CHECKPOINT_FORK_DIR = ".allde/checkpoint-forks";
 const INDEX_FILE = "allde-checkpoints.jsonl";
 const GIT_TIMEOUT_MS = 60 * 1e3;
-const MUTATING = /^(?:apply_patch|write_file|edit_file|create_file|run_command)$/;
+const MUTATING = /^(?:apply_patch|write_files?|edit_file|create_file|run_command)$/;
 const EXCLUDES = ["/.allde/shadow-git/", "/.allde/checkpoint-forks/", "/.allde/worktrees/", "/.allde/multimodel-worktrees/"];
 
 export const SHADOW_CHECKPOINT_TOOL = {
   name: "bridge_checkpoints",
-  title: "工作区检查点（列出 / 回滚 / 分叉）",
-  description: "影子 git 检查点。每次成功的 apply_patch、写文件或 run_command 后自动保存一次工作区快照（不影响项目自己的 .git）。"
-    + "mode=list 列出检查点（可按 task_id 过滤）；mode=restore 把工作区回滚到某个检查点——会先在任务卡请用户确认，并在回滚前自动保存当前状态，因此可撤销；"
-    + "mode=fork 把某个检查点检出到 .allde/checkpoint-forks/<name> 独立目录供对比或另起分支，不改动工作区。"
-    + "只覆盖工作区根目录内未被 .gitignore 忽略的文件；命令对外部系统、数据库、进程的副作用无法回滚。",
+  title: "改动检查点、单步回滚、留痕与回收站",
+  description: "单文件改前快照检查点（默认开启）与可选影子 git 检查点。"
+    + "每次 apply_patch / write_files 修改或删除文件前自动保存受影响文件快照，删掉的文件自动进入回收站。"
+    + "mode=list 列出检查点（可传 task_id 或 mine=true 只看本对话）；"
+    + "mode=summary 查看净改动文件与 diff（可按 checkpoint / task_id / mine 过滤）；"
+    + "mode=trail 按任务卡汇总『谁改了哪些文件、改了几次、是否已撤销』；"
+    + "mode=rollback（或传 cp_ 编号的 restore）按单步（默认 only_step=true）、本对话（mine=true）或任务（task_id）安全回滚——若其他对话或用户后来改过同一文件则自动报冲突拒退，绝不误覆盖他人代码；"
+    + "mode=trash_list / trash_restore / trash_empty 查看、原位恢复或清空回收站中的已删文件；"
+    + "开启 allde.bridge.checkpoints 时还支持整仓 git 快照 restore 与 mode=fork 独立目录检出。",
   inputSchema: {
     type: "object",
     properties: {
-      mode: { type: "string", enum: ["list", "restore", "fork"] },
-      checkpoint: { type: "string", minLength: 4, maxLength: 64, description: "检查点提交号（list 返回的 checkpoint，可用前缀）。restore / fork 必填。" },
-      task_id: { type: "string", description: "list 时按任务卡过滤；省略则列出全部。" },
-      name: { type: "string", pattern: "^[A-Za-z0-9._-]{1,60}$", description: "fork 目录名；省略时用检查点前缀。" },
+      mode: {
+        type: "string",
+        enum: ["list", "summary", "trail", "rollback", "restore", "fork", "trash_list", "trash_restore", "trash_empty"]
+      },
+      checkpoint: {
+        type: "string",
+        minLength: 3,
+        maxLength: 64,
+        description: "检查点编号（单步快照如 cp_12_ab12cd，或影子 git 提交号前缀）。"
+      },
+      only_step: {
+        type: "boolean",
+        description: "rollback 指定 cp_ 检查点时：true（默认）仅撤销该单步；false 连带回滚本对话从该步起的后续步骤。"
+      },
+      mine: {
+        type: "boolean",
+        description: "list / summary / rollback 时设为 true 仅筛选当前对话自己的改动。"
+      },
+      task_id: {
+        type: "string",
+        description: "按任务卡 ID 过滤 list / summary / trail，或在 rollback 时回滚该任务的改动。"
+      },
+      trash_id: {
+        type: "string",
+        description: "trash_restore 必填（trash_list 返回的 trash_id）；trash_empty 可选指定单条删除。"
+      },
+      overwrite: {
+        type: "boolean",
+        description: "trash_restore 目标路径已存在文件时：默认 false 报冲突保护，设 true 先为现存文件留快照再覆盖恢复。"
+      },
+      days: {
+        type: "number",
+        minimum: 0.1,
+        maximum: 365,
+        description: "trail 可选只统计最近多少天内的记录。"
+      },
+      name: {
+        type: "string",
+        pattern: "^[A-Za-z0-9._-]{1,60}$",
+        description: "fork 目录名（需开启 allde.bridge.checkpoints）；省略时用检查点前缀。"
+      },
       limit: { type: "integer", minimum: 1, maximum: 200 }
     },
     required: ["mode"],
     additionalProperties: false
   },
-  annotations: { title: "工作区检查点", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }
+  annotations: { title: "改动检查点与回收站", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }
 };
 
 export function isCheckpointedTool(name) { return MUTATING.test(String(name || "")); }

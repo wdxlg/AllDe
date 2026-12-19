@@ -462,6 +462,11 @@
       {
         "command": "allde.commandJobs.show",
         "title": "AI 运行的命令（查看 / 停止）"
+      },
+      {
+        "command": "allde.checkpoints.manage",
+        "title": "AI 改动留痕、单步回滚与回收站",
+        "category": "AllDe"
       }
     ],
     "menus": {
@@ -1617,6 +1622,12 @@
           "default": false,
           "scope": "application",
           "description": "Bridge 用 bridge_ask_user 提问时，同时向支持 MCP elicitation 表单的客户端推送一份等价表单，哪边先回答就用哪边。默认关闭。"
+        },
+        "allde.bridge.stepCheckpoints": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "改前单文件留底与回收站（默认开启）：每次 apply_patch / write_files 修改或删除文件前自动保存受影响文件快照，删除文件自动进入回收站；支持按单步、按对话或按任务无冲突回滚（若其他对话或用户后来改过同一文件则自动拒退保护），并按任务卡生成改动留痕。"
         },
         "allde.bridge.checkpoints": {
           "type": "boolean",

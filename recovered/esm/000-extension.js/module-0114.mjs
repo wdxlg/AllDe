@@ -537,8 +537,9 @@ var BridgeManager = class {
     try { globalThis.__ocExternalMcp = { list: (reserved) => this.externalRegistry?.listTools(reserved || new Set()) ?? Promise.resolve([]), call: (name, args, signal) => this.externalRegistry?.call(name, args, signal), health: () => this.externalRegistry?.snapshot() ?? [] }; } catch {} // collab-chatui v3: 协作对话的 MCP 开关从这里拿 MCP 中心的工具
     this.dispatcher = new BridgeToolDispatcher({
       automation,
-      // 建议7：影子 git 检查点（默认关闭）。
+      // 建议7：影子 git 检查点（默认关闭）+ 改前单文件留底与回收站（默认开启）。
       checkpointsEnabled: () => this.checkpointsEnabled(),
+      stepCheckpointsEnabled: () => this.stepCheckpointsEnabled(),
       // 建议12：Spec 模式（默认关闭）。
       specModeEnabled: () => this.specModeEnabled(),
       invokeIdeTool: async (name, args, signal, ownerId, fileScope) => {
@@ -1212,12 +1213,89 @@ var BridgeManager = class {
   checkpointsEnabled() {
     try { return vscode9.workspace.getConfiguration("allde").get("bridge.checkpoints", false) === true; } catch { return false; }
   }
+  stepCheckpointsEnabled() {
+    try { return vscode9.workspace.getConfiguration("allde").get("bridge.stepCheckpoints", true) !== false; } catch { return true; }
+  }
+  async manageStepCheckpoints() {
+    const store = this.dispatcher?.stepCheckpoints;
+    if (!store) return;
+    const root = this.workspaceRoots()?.[0] || null;
+    const steps = await store.list(root, { limit: 40 });
+    const trash = await store.trashList(root, { limit: 40 });
+    const action = await vscode9.window.showQuickPick([
+      { id: "trail", label: "$(list-tree) 查看 AI 改动留痕（按任务卡汇总）", description: `当前共 ${steps.length} 条近期检查点` },
+      { id: "rollback", label: "$(discard) 单步安全回滚某次 AI 改动", description: "冲突检测保护：他人或你后来改过的文件绝不覆盖" },
+      { id: "trash", label: "$(trash) 回收站（恢复被 AI 删除的文件）", description: `回收站内共 ${trash.length} 个文件` }
+    ], { placeHolder: "AI 改动检查点、单步回滚与回收站" });
+    if (!action) return;
+    if (action.id === "trail") {
+      const tasksMeta = new Map();
+      if (this.dispatcher.taskStore?.tasks) {
+        for (const [id, t] of this.dispatcher.taskStore.tasks.entries()) {
+          const pub = this.dispatcher.taskStore.publicTask ? this.dispatcher.taskStore.publicTask(t) : t;
+          tasksMeta.set(id, { title: pub?.title || t?.title, state: pub?.state || t?.state });
+        }
+      }
+      const tr = await store.trail(root, { tasksMeta });
+      const doc = await vscode9.workspace.openTextDocument({ language: "markdown", content: tr.markdown });
+      await vscode9.window.showTextDocument(doc, { preview: true });
+      return;
+    }
+    if (action.id === "rollback") {
+      const editSteps = steps.filter((s) => s.kind === "edit" && s.files.some((f) => !f.rolled_back_by));
+      if (!editSteps.length) {
+        void vscode9.window.showInformationMessage("当前没有可回滚的 AI 改动步骤。");
+        return;
+      }
+      const picked = await vscode9.window.showQuickPick(editSteps.map((s) => ({
+        label: `${s.checkpoint} · ${s.agent}`,
+        description: `${s.files_changed} 个文件 · ${s.at.slice(0, 19).replace("T", " ")}`,
+        detail: s.label,
+        stepId: s.checkpoint
+      })), { placeHolder: "选择要单步回滚的步骤（仅撤销该步，若后续有冲突会自动拦停）" });
+      if (!picked) return;
+      const rb = await store.rollback(root, { checkpoint: picked.stepId, onlyStep: true }, { owner: "local-user", agentName: "用户" });
+      if (!rb.ok) {
+        void vscode9.window.showWarningMessage(`存在后续改动冲突，未回滚任何文件：${rb.conflicts.map((c) => `${c.path}（${c.detail}）`).join("；")}`);
+        return;
+      }
+      void vscode9.window.showInformationMessage(`已安全回滚 ${picked.stepId}（恢复 ${rb.files_restored} 个文件）。`);
+      return;
+    }
+    if (action.id === "trash") {
+      if (!trash.length) {
+        void vscode9.window.showInformationMessage("MCP 文件回收站为空。");
+        return;
+      }
+      const picked = await vscode9.window.showQuickPick(trash.map((t) => ({
+        label: t.path,
+        description: `${t.trash_id} · ${t.bytes} B · ${t.agent}`,
+        detail: `删除时间：${t.deleted_at.slice(0, 19).replace("T", " ")}`,
+        trashId: t.trash_id
+      })), { placeHolder: "选择要恢复回原位置的文件" });
+      if (!picked) return;
+      try {
+        const res = await store.trashRestore(root, picked.trashId, { overwrite: false, owner: "local-user", agentName: "用户" });
+        void vscode9.window.showInformationMessage(`已恢复文件：${res.path}`);
+      } catch (err) {
+        if (err?.code === "TRASH_RESTORE_CONFLICT") {
+          const confirm = await vscode9.window.showWarningMessage(err.message, { modal: true }, "先留快照并覆盖恢复");
+          if (confirm === "先留快照并覆盖恢复") {
+            const res = await store.trashRestore(root, picked.trashId, { overwrite: true, owner: "local-user", agentName: "用户" });
+            void vscode9.window.showInformationMessage(`已覆盖恢复文件：${res.path}（原文件已留快照 ${res.checkpoint}）`);
+          }
+        } else {
+          void vscode9.window.showErrorMessage(err?.message || String(err));
+        }
+      }
+    }
+  }
   specModeEnabled() {
     try { return vscode9.workspace.getConfiguration("allde").get("bridge.specMode", false) === true; } catch { return false; }
   }
   availableBuiltinToolDefinitions() {
-    // 建议7：检查点工具只在 allde.bridge.checkpoints 开启时出现。
-    const tools = [...BRIDGE_TOOL_DEFINITIONS, ...this.checkpointsEnabled() ? [SHADOW_CHECKPOINT_TOOL] : [], ...this.specModeEnabled() ? [SPEC_MODE_TOOL] : [], ...this.nativeRea.definitionsForHost()];
+    // 建议7 + 改前单文件留底：任一检查点开关启用（stepCheckpoints 默认开启）时提供 bridge_checkpoints。
+    const tools = [...BRIDGE_TOOL_DEFINITIONS, ...(this.stepCheckpointsEnabled() || this.checkpointsEnabled()) ? [SHADOW_CHECKPOINT_TOOL] : [], ...this.specModeEnabled() ? [SPEC_MODE_TOOL] : [], ...this.nativeRea.definitionsForHost()];
     try { return this.automation ? this.automation.filterAvailableTools(tools) : tools; }
     catch { return tools.filter(tool => !this.automation?.hasTool(tool.name) || ['start','bridge_get_effective_rules','bridge_acknowledge_rules'].includes(tool.name)); }
   }

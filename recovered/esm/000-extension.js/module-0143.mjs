@@ -5,7 +5,7 @@ import { OC_VERIFY_WRITE_TOOLS, createOcVerifyRunner, ocVerifyAppend } from './o
 import { OC_EDIT_DIAG_MARK, OC_EDIT_DIAG_TOOLS, ocCollectEditDiagnostics } from './oc-edit-diagnostics.mjs'; // edit-diag-20261210
 import { ocApprovalKeys, ocApprovalMatch, ocApprovalLearn, ocApprovalRefreshOwn, ocApprovalEnabled } from './oc-approval-rules.mjs';
 import { bundledGitBashExecutable } from './module-0165.mjs';
-import { SHADOW_CHECKPOINT_TOOL, ShadowCheckpointStore, isCheckpointedTool } from './shadow-checkpoints.mjs';
+import { SHADOW_CHECKPOINT_TOOL, ShadowCheckpointStore, StepCheckpointStore, isCheckpointedTool, isStepCheckpointedTool, extractStepTargetPaths } from './shadow-checkpoints.mjs';
 import { AiEditReview, isReviewedWriteTool, reviewTargetPaths } from './ai-review.mjs';
 import { CODEBASE_SEARCH_TOOL, CodebaseIndex, formatCodebaseSearch } from './codebase-index.mjs';
 import { activateInlineAi } from './inline-ai.mjs';
@@ -240,6 +240,7 @@ var BridgeToolDispatcher = class {
   // 建议12：Spec 模式（默认关闭，allde.bridge.specMode）。
   specMode = new SpecModeStore({ enabled: () => this.deps?.specModeEnabled?.() === true, log: (message) => this.deps?.log?.(message) });
   shadowCheckpoints = new ShadowCheckpointStore({ enabled: () => this.deps?.checkpointsEnabled?.() === true, log: (message) => this.deps?.log?.(message) });
+  stepCheckpoints = new StepCheckpointStore({ enabled: () => this.deps?.stepCheckpointsEnabled?.() !== false, log: (message) => this.deps?.log?.(message) });
   /** task owner -> command owner seen with it, so a vanished MCP session can still interrupt its job. */
   taskCommandOwners = /* @__PURE__ */ new Map();
   stepBudgetByOwner = /* @__PURE__ */ new Map();
@@ -857,9 +858,11 @@ var BridgeToolDispatcher = class {
         extra = { ...extra, signal: mergedAc.signal };
       }
       const ocDiagSince = Date.now(); // edit-diag-20261210: 只认这次调用开始之后语言服务发布的诊断
+      const pendingStepCp = await this.beginStepCheckpoint(rawToolName, args, activeOwnerId, extra, canvasActor);
       const result = await this.handleToolCallTracked(rawToolName, args, extra);
       canvasResult = result;
-      const checkpointed = await this.recordShadowCheckpoint(rawToolName, args, result, activeOwnerId, extra);
+      const stepRecorded = await this.commitStepCheckpoint(pendingStepCp, args, result);
+      const checkpointed = await this.recordShadowCheckpoint(rawToolName, args, stepRecorded, activeOwnerId, extra);
       let annotated = await this.annotateWorkspaceActivity(rawToolName, args, checkpointed, activeOwnerId, extra);
       annotated = await this.ocVerifyAfterWrite(rawToolName, args, annotated, activeOwnerId, extra); /*meow:verifycall*/
       annotated = await this.ocDiagnosticsAfterWrite(rawToolName, args, annotated, extra, ocDiagSince); // edit-diag-20261210
@@ -1142,6 +1145,69 @@ var BridgeToolDispatcher = class {
     const root = Array.isArray(roots) ? roots[0] : roots;
     return typeof root === "string" && root ? root : null;
   }
+  async beginStepCheckpoint(rawToolName, args, owner, extra, actorHint) {
+    try {
+      if (!this.stepCheckpoints.enabled()) return null;
+      const name = this.workspaceToolName(rawToolName);
+      if (!isStepCheckpointedTool(name) || this.isIsolatedFileCall(name, extra)) return null;
+      const paths = extractStepTargetPaths(name, args);
+      if (!paths.length) return null;
+      const root = this.shadowCheckpointRoot();
+      const taskId = this.taskStore.currentByOwner?.get(owner) ?? null;
+      const task = taskId ? this.taskStore.tasks?.get(taskId) : null;
+      const actor = actorHint || ocActorFromExtra(extra);
+      const dialogueKeys = this.workspaceDialogueKeys(owner, extra, args);
+      const detail = paths.slice(0, 4).join(", ") + (paths.length > 4 ? ` 等 ${paths.length} 个` : "");
+      return await this.stepCheckpoints.begin(root, paths, {
+        owner,
+        dialogueKeys,
+        agentName: actor?.label || owner || "AI",
+        taskId,
+        taskTitle: task?.title || null,
+        tool: name,
+        label: `${name}${detail ? ": " + detail : ""}`
+      });
+    } catch (error) {
+      this.deps?.log?.(`[step-checkpoint] 改前快照跳过：${error?.message ?? error}`);
+      return null;
+    }
+  }
+  async commitStepCheckpoint(pending, args, result) {
+    try {
+      if (!pending || !result || result.isError) return result;
+      const extraPaths = editedPathsFromResult(args, result);
+      const saved = await this.stepCheckpoints.commit(pending, extraPaths);
+      if (!saved?.changed || !saved.step) return result;
+      const taskId = saved.step.taskId;
+      const task = taskId ? this.taskStore.tasks?.get(taskId) : null;
+      if (task) {
+        task.lastStepCheckpoint = { checkpoint: saved.step.id, tool: saved.step.tool, files: saved.step.files.length, at: saved.step.ts };
+        this.taskStore.persist?.();
+        this.revision_ += 1;
+      }
+      const trashNote = saved.trashed?.length
+        ? `；已删除的 ${saved.trashed.length} 个文件已移入回收站（${saved.trashed.map((t) => t.id).slice(0, 3).join(", ")}）`
+        : "";
+      const note = `[改动留底 ${saved.step.id}] 已存 ${saved.step.files.length} 个文件快照${trashNote}；可用 bridge_checkpoints 按单步无冲突回滚。`;
+      const content = Array.isArray(result.content) ? result.content : [];
+      return {
+        ...result,
+        content: content[0]?.type === "text" ? [{ ...content[0], text: `${content[0].text}\n\n${note}` }, ...content.slice(1)] : [...content, { type: "text", text: note }],
+        ...(result.structuredContent && typeof result.structuredContent === "object" && !Array.isArray(result.structuredContent)
+          ? {
+              structuredContent: {
+                ...result.structuredContent,
+                step_checkpoint: saved.step.id,
+                ...(saved.trashed?.length ? { trashed_ids: saved.trashed.map((t) => t.id) } : {})
+              }
+            }
+          : {})
+      };
+    } catch (error) {
+      this.deps?.log?.(`[step-checkpoint] 改后记录失败（不影响工具结果）：${error?.message ?? error}`);
+      return result;
+    }
+  }
   /** 建议7：写类工具成功后保存一次工作区检查点。从不抛错、从不改变工具成败；失败只记日志。 */
   async recordShadowCheckpoint(rawToolName, args, result, owner, extra) {
     try {
@@ -1263,32 +1329,113 @@ var BridgeToolDispatcher = class {
     }
   }
 
-  /** 建议7：bridge_checkpoints 工具。restore 必须经本地任务卡（或已开启的 elicitation 表单）由用户确认。 */
+  /** 建议7 + 单步无冲突快照：bridge_checkpoints 工具（支持单步/按对话/按任务回滚、改动留痕、净 diff、回收站及可选影子 git 分叉）。 */
   async handleShadowCheckpointTool(args, extra) {
-    const fail = (code, message) => ({ isError: true, content: [{ type: "text", text: message }], structuredContent: { error: { code, message } } });
+    const fail = (code, message, more = {}) => ({ isError: true, content: [{ type: "text", text: message }], structuredContent: { error: { code, message }, ...more } });
     const ok = (data, text) => ({ content: [{ type: "text", text }], structuredContent: data });
-    if (!this.shadowCheckpoints.enabled()) return fail("CHECKPOINTS_DISABLED", "工作区检查点未开启，需本地用户在设置中开启 allde.bridge.checkpoints。");
+    const stepOn = this.stepCheckpoints.enabled();
+    const gitOn = this.shadowCheckpoints.enabled();
+    if (!stepOn && !gitOn) return fail("CHECKPOINTS_DISABLED", "检查点功能已关闭，请在设置中开启 allde.bridge.stepCheckpoints 或 allde.bridge.checkpoints。");
     try { validateToolInput(SHADOW_CHECKPOINT_TOOL.name, SHADOW_CHECKPOINT_TOOL.inputSchema, args ?? {}); }
     catch (error) { return fail("INVALID_ARGUMENTS", error instanceof Error ? error.message : String(error)); }
     const root = this.shadowCheckpointRoot();
-    if (!root) return fail("NO_WORKSPACE", "没有可用的工作区根目录。");
     const owner = extra.taskOwnerId ?? extra.commandOwnerId;
     const taskId = this.taskStore.currentByOwner?.get(owner) ?? null;
+    const actor = ocActorFromExtra(extra);
+    const dialogueKeys = this.workspaceDialogueKeys(owner, extra, args);
     try {
       if (args.mode === "list") {
-        const items = await this.shadowCheckpoints.list(root, { taskId: args.task_id, limit: args.limit ?? 50 });
-        return ok({ workspace: root, checkpoints: items }, items.length
-          ? items.map((e) => `${String(e.checkpoint).slice(0, 12)}  ${e.at}  ${e.task_id ? "task " + String(e.task_id).slice(0, 8) + "  " : ""}${e.label}`).join("\n")
-          : "还没有检查点。");
+        const steps = stepOn ? await this.stepCheckpoints.list(root, { taskId: args.task_id, mine: args.mine === true, owner, dialogueKeys, limit: args.limit ?? 50 }) : [];
+        const gitItems = gitOn && root && !args.mine ? await this.shadowCheckpoints.list(root, { taskId: args.task_id, limit: args.limit ?? 50 }) : [];
+        const lines = [];
+        for (const s of steps) {
+          lines.push(`${s.checkpoint}  ${s.at}  [${s.agent}]  ${s.files_changed} 文件  ${s.task_id ? "task " + String(s.task_id).slice(0, 8) + "  " : ""}${s.label}`);
+        }
+        for (const e of gitItems) {
+          lines.push(`[git] ${String(e.checkpoint).slice(0, 12)}  ${e.at}  ${e.task_id ? "task " + String(e.task_id).slice(0, 8) + "  " : ""}${e.label}`);
+        }
+        return ok({ workspace: root, checkpoints: steps, ...(gitItems.length ? { shadow_git_checkpoints: gitItems } : {}) }, lines.length ? lines.join("\n") : "还没有检查点。");
       }
-      if (!args.checkpoint) return fail("CHECKPOINT_REQUIRED", "restore / fork 需要 checkpoint。");
+      if (args.mode === "summary") {
+        if (!stepOn) return fail("STEP_CHECKPOINTS_DISABLED", "单步快照未开启（allde.bridge.stepCheckpoints）。");
+        const sum = await this.stepCheckpoints.summary(root, { checkpoint: args.checkpoint, onlyStep: args.only_step, taskId: args.task_id, mine: args.mine === true, owner, dialogueKeys });
+        const head = sum.files.length
+          ? `共 ${sum.steps_count} 步、净改动 ${sum.files_count} 个文件：\n` + sum.files.map((f) => `- [${f.status}] ${f.path} (+${f.added_lines}/-${f.removed_lines}，${f.by.join("、")})`).join("\n") + (sum.diff ? `\n\n${sum.diff}` : "")
+          : "所选范围内没有尚未回滚的净文件改动。";
+        return ok({ workspace: root, ...sum }, head);
+      }
+      if (args.mode === "trail") {
+        if (!stepOn) return fail("STEP_CHECKPOINTS_DISABLED", "单步快照未开启（allde.bridge.stepCheckpoints）。");
+        const tasksMeta = new Map();
+        if (this.taskStore.tasks) {
+          for (const [id, t] of this.taskStore.tasks.entries()) {
+            const pub = this.taskStore.publicTask ? this.taskStore.publicTask(t) : t;
+            tasksMeta.set(id, { title: pub?.title || t?.title, state: pub?.state || t?.state });
+          }
+        }
+        const tr = await this.stepCheckpoints.trail(root, { taskId: args.task_id, days: args.days, tasksMeta });
+        return ok({ workspace: root, entries: tr.entries, markdown: tr.markdown }, tr.markdown);
+      }
+      if (args.mode === "trash_list") {
+        if (!stepOn) return fail("STEP_CHECKPOINTS_DISABLED", "回收站随单步快照启用（allde.bridge.stepCheckpoints）。");
+        const items = await this.stepCheckpoints.trashList(root, { limit: args.limit ?? 50 });
+        const text = items.length
+          ? items.map((t) => `${t.trash_id}  ${t.deleted_at}  ${t.path} (${t.bytes} B，${t.agent})`).join("\n")
+          : "回收站为空。";
+        return ok({ workspace: root, items }, text);
+      }
+      if (args.mode === "trash_restore") {
+        if (!stepOn) return fail("STEP_CHECKPOINTS_DISABLED", "回收站随单步快照启用（allde.bridge.stepCheckpoints）。");
+        if (!args.trash_id) return fail("TRASH_ID_REQUIRED", "trash_restore 需要 trash_id。");
+        const restored = await this.stepCheckpoints.trashRestore(root, args.trash_id, {
+          overwrite: args.overwrite === true,
+          owner,
+          dialogueKeys,
+          agentName: actor?.label || owner || "AI",
+          taskId
+        });
+        this.revision_ += 1;
+        return ok(restored, `已从回收站恢复 ${restored.path}（${restored.bytes} 字节，新检查点 ${restored.checkpoint}）。`);
+      }
+      if (args.mode === "trash_empty") {
+        if (!stepOn) return fail("STEP_CHECKPOINTS_DISABLED", "回收站随单步快照启用（allde.bridge.stepCheckpoints）。");
+        const res = await this.stepCheckpoints.trashEmpty(root, { trashId: args.trash_id });
+        return ok(res, `已从回收站清除 ${res.removed} 项（剩余 ${res.remaining} 项）。`);
+      }
       if (args.mode === "fork") {
+        if (!gitOn) return fail("CHECKPOINTS_DISABLED", "fork 模式需要开启影子 git 检查点（allde.bridge.checkpoints=true）。");
+        if (!root) return fail("NO_WORKSPACE", "没有可用的工作区根目录。");
+        if (!args.checkpoint) return fail("CHECKPOINT_REQUIRED", "fork 需要影子 git 检查点编号 checkpoint。");
         const forked = await this.shadowCheckpoints.fork(root, args.checkpoint, args.name);
         return ok(forked, `已把检查点 ${forked.checkpoint.slice(0, 12)} 检出到 ${forked.path}（分支 ${forked.branch}），工作区未改动。`);
       }
+      // rollback or restore: route cp_ step / mine / task_id to conflict-checked StepCheckpointStore; route hex git commit to ShadowCheckpointStore.
+      const cpVal = typeof args.checkpoint === "string" ? args.checkpoint.trim() : "";
+      const isStepTarget = args.mode === "rollback" || cpVal.startsWith("cp_") || (!cpVal && (args.mine === true || Boolean(args.task_id)));
+      if (isStepTarget) {
+        if (!stepOn) return fail("STEP_CHECKPOINTS_DISABLED", "单步快照未开启（allde.bridge.stepCheckpoints）。");
+        if (!cpVal && args.mine !== true && !args.task_id) {
+          return fail("CHECKPOINT_REQUIRED", "rollback 请传 checkpoint（如 cp_...）、mine=true 或 task_id。");
+        }
+        const rb = await this.stepCheckpoints.rollback(
+          root,
+          { checkpoint: cpVal || undefined, onlyStep: args.only_step, taskId: args.task_id, mine: args.mine === true, owner, dialogueKeys },
+          { owner, dialogueKeys, agentName: actor?.label || owner || "AI", taskId }
+        );
+        if (!rb.ok) {
+          const detailLines = rb.conflicts.map((c) => `- ${c.path} [${c.reason}]：${c.detail}`).join("\n");
+          return fail("CHECKPOINT_ROLLBACK_CONFLICT", `检测到并发或后续修改冲突，为保护其他对话与用户改动，本次未回滚任何文件：\n${detailLines}`, { conflicts: rb.conflicts });
+        }
+        this.revision_ += 1;
+        return ok(rb, `已安全回滚 ${rb.rolled_back_steps.join(", ")}，恢复 ${rb.files_restored} 个文件（回滚记录 ${rb.rollback_checkpoint}，移除的新建文件已进回收站）。`);
+      }
+      // Legacy Shadow Git whole-workspace restore (requires user confirmation on task card).
+      if (!gitOn) return fail("CHECKPOINTS_DISABLED", "整仓 git 快照未开启；单步回滚请传 cp_ 开头的检查点编号或使用 mode=rollback。");
+      if (!root) return fail("NO_WORKSPACE", "没有可用的工作区根目录。");
+      if (!cpVal) return fail("CHECKPOINT_REQUIRED", "restore 需要 checkpoint。");
       let asked;
       try {
-        asked = this.taskStore.askQuestion(owner, { question: `[检查点回滚] 是否把工作区 ${root} 回滚到检查点 ${args.checkpoint}？回滚前会自动保存当前状态（可再回滚）；命令对工作区外造成的副作用不会恢复。`.slice(0, 1000),
+        asked = this.taskStore.askQuestion(owner, { question: `[检查点回滚] 是否把工作区 ${root} 回滚到检查点 ${cpVal}？回滚前会自动保存当前状态（可再回滚）；命令对工作区外造成的副作用不会恢复。`.slice(0, 1000),
           options: [{ id: "restore", label: "回滚" }, { id: "keep", label: "不回滚" }], recommended_option_id: "keep", allow_custom: false });
       } catch (error) { return fail("CHECKPOINT_APPROVAL_UNAVAILABLE", `无法在任务卡上请求确认（${error?.message ?? error}），未回滚。`); }
       this.revision_ += 1;
@@ -1299,7 +1446,7 @@ var BridgeToolDispatcher = class {
       if (answer.status !== "answered") return fail("CHECKPOINT_APPROVAL_PENDING", `用户尚未确认（question_id=${asked.question.id}），未回滚。用 bridge_ask_user(mode=check) 查询后再重试。`);
       this.taskStore.markAnswersDelivered(owner, asked.task.id, [asked.question.id]);
       if (answer.answer?.optionId !== "restore") return fail("CHECKPOINT_RESTORE_DECLINED", "用户选择不回滚。");
-      const restored = await this.shadowCheckpoints.restore(root, args.checkpoint, { taskId, owner });
+      const restored = await this.shadowCheckpoints.restore(root, cpVal, { taskId, owner });
       this.revision_ += 1;
       return ok(restored, `已回滚到 ${restored.restored_to.slice(0, 12)}，涉及 ${restored.files_changed} 个文件；回滚前状态已存为 ${String(restored.saved_before_restore).slice(0, 12)}。`);
     } catch (error) {

@@ -1425,6 +1425,10 @@ async function activate(context) {
       await bridgeReady;
       if (typeof name !== "string" || !name.trim()) throw new Error("Skill name must be a non-empty string.");
       return bridge.generateSkillRunner(name.trim());
+    }),
+    vscode22.commands.registerCommand("allde.checkpoints.manage", async () => {
+      await bridgeReady;
+      return bridge.manageStepCheckpoints?.();
     })
   );
   output2.appendLine("[extension] native Chat participant registered: allde.agent");
