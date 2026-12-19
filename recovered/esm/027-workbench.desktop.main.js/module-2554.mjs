@@ -704,10 +704,10 @@ function ocCtxBuildDropdown(svc, widget, anchor) {
     rows = [];
     // 文件
     if (match(q, '目标模式', 'goal')) {
-      addRow({ key: 'act:goal', iconEl: icon('target', 'edit'), name: '目标模式', path: '本对话 · 设置和管理', action: () => {
+      addRow({ key: 'act:goal', iconEl: icon('target', 'edit'), name: '目标模式', path: '', action: () => {
         const sessionResource = widget.viewModel?.sessionResource?.toString();
         close();
-        void svc.instaService.invokeFunction(a => a.get(ICommandService).executeCommand('allde.chat.manageGoal', { sessionResource }))
+        void svc.instaService.invokeFunction(a => a.get(ICommandService).executeCommand('allde.chat.enableGoal', { sessionResource }))
           .then(() => { if (widget.viewModel?.sessionResource?.toString() === sessionResource) widget.focusInput?.(); }, e => svc.logService.error(e));
       } });
     }

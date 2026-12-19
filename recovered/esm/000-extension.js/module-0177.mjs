@@ -4660,7 +4660,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         try { chatTaskBridge.dispatcher?.taskStore?.bindDutyChat?.(chatTask.id, ocDutyLiveEntry); } catch {}
       }
       if (!ocGoal && !textMerge && !ocCompactOnly && !codeWorktree && !branchPlan && !backgroundRun && !ocDutyModelTurn && !request.command && !/^\s*\//.test(prompt)) {
-        goalRun = chatGoals.begin(ocThisSessionRes, request.prompt ?? prompt, token, stream);
+        goalRun = chatGoals.begin(ocThisSessionRes, request.prompt ?? prompt, token);
       }
       const ocRunAgentOnce = () => runtime.runAgent({
         ...goalRun ? { chatGoal: goalRun.input } : {},

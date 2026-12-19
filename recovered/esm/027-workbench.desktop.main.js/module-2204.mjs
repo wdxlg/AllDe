@@ -2495,7 +2495,7 @@ var ChatInputPart = class extends Disposable {
       this.alldeQuotaChip = this._register(new AllDeQuotaChip(ocQuotaServices));
       // hark-quota-ui-20261214: 额度在左、上下文在右
       this.contextUsageWidgetContainer.insertBefore(this.alldeQuotaChip.domNode, this.contextUsageWidget.domNode);
-      const goalChip = createGoalChip(this.contextUsageWidgetContainer, ocQuotaServices.commandService, OcQuotaCommandsRegistry);
+      const goalChip = createGoalChip(this.contextUsageWidgetContainer, ocQuotaServices.commandService, OcQuotaCommandsRegistry, ocQuotaServices.hoverService);
       this._register(goalChip);
       // 跟随输入框会话；新建、切换历史、删除最后一轮均会重新计算。
       this._register(autorun((reader) => {
