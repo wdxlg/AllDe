@@ -1,4 +1,5 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
+import './arena-display.mjs';
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/tools/languageModelToolsService.ts
 import { Registry } from "./module-0090.mjs";
@@ -208,7 +209,7 @@ function ocToolPermissionDecisionBase(configurationService, toolData, parameters
     if (OC_PERMISSION_ALWAYS_NAMES.has(name)) return mode === "ask" ? void 0 : { decision: "allow", reason: modeReason };
     const toolRule = ocNormalizePermission(ocPermissionMap(configurationService.getValue("allde.chat.toolPermissions"))[name]);
     if (toolRule) return { decision: toolRule, reason: `AllDe \u6743\u9650\uff1a\u5de5\u5177 ${name} \u8bbe\u4e3a${OC_PERMISSION_LABEL[toolRule]}` };
-    const category = name === 'visible_browser' ? 'desktop' : OC_PERMISSION_CATEGORY_OF.get(name);
+    const category = ['visible_browser','arena_browser','visible_emulator','arena_resources'].includes(name) ? 'desktop' : OC_PERMISSION_CATEGORY_OF.get(name);
     const ocBase = category ? fromCategory(category) : fromMode("other");
     // Match the extension's built-in browser default, not all desktop tools.
     if (name === 'visible_browser' && !ocNormalizePermission(categories.desktop)

@@ -129,6 +129,7 @@ export function registerCompanionPage(key, input, close, io) {
     input.model.onDidNavigate(() => { surface.refresh(true); update(); })];
   update();
   return {
+    refresh() { if (s.tabs.get(tab.id) === tab) surface.refresh(); },
     indicate(caption,facts) { surface.indicate(caption,facts); },
     start(caption, requestId) {
       const turn = requestId || currentTurn(key);

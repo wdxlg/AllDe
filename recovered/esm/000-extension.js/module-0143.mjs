@@ -32,6 +32,8 @@ if (!BRIDGE_TOOL_DEFINITIONS.some((tool) => tool.name === CODEBASE_SEARCH_TOOL.n
 // canvas-console: 画布控制台的 AI 群聊工具（chat_join/chat_send/chat_read/chat_wait），运行时追加到 Bridge 工具表。
 import { canvasConsole, CANVAS_CHAT_TOOL_DEFINITIONS, CANVAS_CHAT_TOOL_NAMES } from './canvas-console.mjs';
 import { visibleBrowserTool, runVisibleBrowser } from './visible-browser.mjs';
+import { arenaTools, runArena } from './arena-tools.mjs';
+for (const tool of arenaTools) if (!BRIDGE_TOOL_DEFINITIONS.some(t => t.name === tool.name)) BRIDGE_TOOL_DEFINITIONS.push(tool);
 if (!BRIDGE_TOOL_DEFINITIONS.some(tool => tool.name === visibleBrowserTool.name)) BRIDGE_TOOL_DEFINITIONS.push(visibleBrowserTool);
 // task-calls: per-task call history (run records + the card's own tool events) for the 任务 detail view.
 import { loadRunRecords, taskCallHistory as buildTaskCallHistory } from './multica/task-calls.mjs';
@@ -1633,16 +1635,18 @@ var BridgeToolDispatcher = class {
         this.finishActivity(activityId, result.isError ? "error" : "completed", Date.now() - startedAt, result.isError ? result.content?.[0]?.text : void 0, bridgePresentation(toolName, args, result.content?.[0]?.text || "", result.structuredContent, !!result.isError));
         return result;
       }
-      if (toolName === visibleBrowserTool.name || CANVAS_CHAT_TOOL_NAMES.has(toolName)) {
+      const arenaTool = arenaTools.some(tool => tool.name === toolName);
+      if (arenaTool || toolName === visibleBrowserTool.name || CANVAS_CHAT_TOOL_NAMES.has(toolName)) {
         let result;
         try {
           const actor = ocActorFromExtra(extra);
           // Host-provided turn identity only: a tool cannot choose the chat that receives its UI.
-          const localBrowser = toolName === visibleBrowserTool.name && actor.kind === 'local';
+          const localBrowser = (arenaTool || toolName === visibleBrowserTool.name) && actor.kind === 'local';
           const turn = localBrowser ? this.taskStore.activeChatTurns?.get(taskOwnerId) : undefined;
           const resource = localBrowser ? turn?.sessionKey || this.taskStore.ownerChatSessions?.get(taskOwnerId)
             || globalThis.__ocOwnerSessionCfg?.get(taskOwnerId)?.sessionResource : undefined;
-          result = toolName === visibleBrowserTool.name
+          result = arenaTool ? await runArena(toolName, args ?? {}, actor, resource, turn?.requestId, extra.signal)
+            : toolName === visibleBrowserTool.name
             ? await runVisibleBrowser(args ?? {}, actor, taskOwnerId, extra.signal, resource, turn?.requestId)
             : await canvasConsole.handleChatTool(toolName, args ?? {}, { owner: taskOwnerId, actor, ref: extra?.cardRef, signal: extra.signal });
         }

@@ -1,0 +1,209 @@
+import * as vscode from 'vscode';
+import { connect } from 'node:net';
+import { promises as fs } from 'node:fs';
+import { randomUUID, createHash } from 'node:crypto';
+import { join, extname } from 'node:path';
+import { lookup } from 'node:dns/promises';
+import { get } from 'node:https';
+import { setTimeout as pause } from 'node:timers/promises';
+
+const pipe='\\\\.\\pipe\\AllDe.Arena.Desktop.v1';
+// Current-user pipe. The host never imports the manager's generic control token.
+function exchange(route,body,signal){
+  signal?.throwIfAborted();
+  return new Promise((resolve,reject)=>{
+    let done=false,size=0; const chunks=[];
+    const stream=connect(pipe);
+    const finish=(e,v)=>{
+      if(done)return; done=true;stream.destroy();signal?.removeEventListener('abort',abort);
+      e?reject(Error(e)):resolve(v);
+    };
+    const abort=()=>finish('Arena 请求已取消');
+    signal?.addEventListener('abort',abort,{once:true});
+    stream.setTimeout(30000,()=>finish('模型助手响应超时'));
+    stream.on('error',()=>finish('无法连接本机 Arena，请检查管理器版本及其外部控制授权。'));
+    stream.on('connect',()=>stream.write(JSON.stringify({route,body:body??null})+'\n'));
+    stream.on('data',chunk=>{
+      if((size+=chunk.length)>20000000)return finish('响应超限');
+      chunks.push(chunk);
+      if(chunk.includes(10)){
+        try{
+          const r=JSON.parse(Buffer.concat(chunks).toString());
+          if(r.ok!==true)return finish(r.reason||'Arena 拒绝操作');
+          finish(null,r.value);
+        }catch{finish('Arena 返回格式无效');}
+      }
+    });
+    stream.on('close',()=>finish('Arena 连接中断，请先确认操作结果'));
+  });
+}
+export async function backend(signal){
+  const info=await exchange('/status',undefined,signal);
+  if(info?.app!=='ArenaCompanion'||info.protocol!==1)throw Error('不兼容的本机控制协议');
+  return (route,body,s)=>exchange(route,body,s);
+}
+export async function validateUrl(chat,id,raw){
+  let url;try{url=new URL(raw);}catch{throw Error('需要完整网址');}
+  if(!['http:','https:'].includes(url.protocol)||url.username||url.password||!await vscode.commands.executeCommand('_allde.arenaDisplay',chat,id,{checkUrl:true,url:url.href}))throw Error('网址不允许');
+  return url.href;
+}
+const text=v=>String(v??'').slice(0,128);
+export async function resources(a,signal,chat,id){
+  if(a.action==='download')return download(a.url,signal,chat,id);
+  const call=await backend(signal);
+  if(a.action==='status')return call('/status',undefined,signal);
+  if(a.action==='devices'){
+    const r=await call('/emulators',undefined,signal);
+    return r.emulators.map(d=>({name:(d.platform==='ios'?'ios:':'')+text(d.name),status:text(d.status),running:!!d.running,platform:d.platform||'android',screen:text(d.screen)}));
+  }
+  if(a.action==='instances'){
+    const r=await call('/instances',undefined,signal);
+    return {instances:r.map(({id,name,displayName,site,running,controllable,category})=>({id,name,displayName,site,running,controllable,category}))};
+  }
+  if(a.action.startsWith('archive_')&&!a.instance)throw Error('请明确指定归档所属实例');
+  if(a.action==='archive_read'&&!a.entry)throw Error('需要检索结果中的 entry');
+  if(['plugin','plugin_search'].includes(a.action)&&!a.plugin)throw Error('需要 plugins 返回的插件 ID');
+  if(a.action==='plugin_search'&&(!a.entry||!a.query?.trim()))throw Error('需要 plugin 返回的搜索项 entry 和公开检索词 query');
+  const {instance,node,plugin,query,entry,offset,limit}=a;
+  return call('/'+a.action,{instance,node,plugin,query,entry,offset,limit},signal);
+}
+
+// HTTPS only, pinned public IPv4 per hop, no cookies, no guessed destination,
+// no executable extensions, no partial files if cancelled or size limit exceeded.
+async function download(raw,signal,chat,id){
+  const root=vscode.workspace.workspaceFolders?.[0]?.uri;
+  if(root?.scheme!=='file')throw Error('需要本机工作区');
+  const stop=AbortSignal.any([AbortSignal.timeout(120000),...(signal?[signal]:[])]);
+  for(let n=0;n<6;n++){
+    const url=new URL(await validateUrl(chat,id,raw));
+    if(url.protocol!=='https:'||url.port)throw Error('仅允许公开 HTTPS 文件');
+    const {address}=await lookup(url.hostname,{family:4});
+    const [a,b]=address.split('.').map(Number);
+    if(!a||[10,127].includes(a)||a>=224||a===169&&b===254||a===192&&[0,168].includes(b)||a===172&&b>=16&&b<=31||a===100&&b>=64&&b<=127||a===198&&[18,19].includes(b))throw Error('拒绝非公网下载');
+    const res=await new Promise((resolve,reject)=>get(url,{agent:false,family:4,signal:stop,lookup:(_,opts,cb)=>cb(null,address,4)},resolve).on('error',()=>reject(Error('下载中断'))));
+    if([301,302,303,307,308].includes(res.statusCode)&&res.headers.location){res.destroy();raw=new URL(res.headers.location,url).href;continue;}
+    const max=128*1024*1024;
+    if(res.statusCode!==200||Number(res.headers['content-length'])>max){res.destroy();throw Error('资源不可用或超过 128 MiB');}
+    const ext=extname(url.pathname).toLowerCase();
+    const type=/^\.(?:png|webp|jpe?g|gif|pdf|zip|gz|mp[34]|mov|webm|wav|txt|csv|json|docx|xlsx|pptx)$/.test(ext)?ext:'.bin';
+    const path=join(root.fsPath,'arena-'+randomUUID()+type);
+    let file,bytes=0;const digest=createHash('sha256');
+    try{
+      file=await fs.open(path,'wx',0o600);
+      for await(const buf of res){stop.throwIfAborted();if((bytes+=buf.length)>max)throw Error('超出下载限制');digest.update(buf);await file.writeFile(buf);}
+      if(!res.complete||!vscode.workspace.isTrusted)throw Error('未完整下载');
+      stop.throwIfAborted();await file.close();return {path,bytes,sha256:digest.digest('hex')};
+    }catch{res.destroy();if(file){await file.close().catch(()=>{});await fs.unlink(path).catch(()=>{});}throw Error('下载未完成，请检查连接和目录权限');}
+  }
+  throw Error('重定向过多');
+}
+
+// Only the target created for this conversation is controllable. No arbitrary
+// protocol methods or expressions cross the model-tool boundary.
+function cdp(address,signal){
+  const url=new URL(address);
+  if(url.protocol!=='ws:'||url.hostname!=='127.0.0.1'||!url.port||!/^\/devtools\/(page|browser)\/[\w-]+$/.test(url.pathname))throw Error('实例未返回可用的本地页面');
+  return new Promise((resolve,reject)=>{
+    const socket=new WebSocket(url);let serial=0;const waiting=new Map();
+    const close=()=>{try{socket.close();}catch{};};
+    const fail=()=>{for(const f of waiting.values())f(null);waiting.clear();reject(Error('页面连接已断开'));};
+    socket.addEventListener('close',fail);socket.addEventListener('error',fail);
+    const timed=setTimeout(close,6000);signal?.addEventListener('abort',close,{once:true});
+    socket.onmessage=event=>{try{const m=JSON.parse(event.data);waiting.get(m.id)?.(m);}catch{close();}};
+    socket.onopen=()=>{
+      clearTimeout(timed);signal?.removeEventListener('abort',close);
+      function send(method,params={},s,sessionId){
+        s?.throwIfAborted();
+        return new Promise((yes,no)=>{
+          const id=++serial;
+          const abort=()=>finish(null),timer=setTimeout(abort,8000);
+          function finish(m){waiting.delete(id);clearTimeout(timer);s?.removeEventListener('abort',abort);if(!m||m.error)no(Error('浏览器不支持操作或响应中断：'+method));else yes(m.result);}
+          waiting.set(id,finish);s?.addEventListener('abort',abort,{once:true});
+          try{socket.send(JSON.stringify({id,method,params,sessionId}));}catch{abort();}
+        });
+      }
+      resolve({send,close});
+    };
+  });
+}
+// Executed in a dedicated isolated world, never in the site's JS namespace.
+function elements(action,origin,ref,value,serial){
+  if(location.origin!==origin)throw Error('origin');
+  const privateField=e=>e.matches('input:not([type=text]):not([type=search]):not([type=url]):not(:not([type]))')||/pass|secret|pin\b|otp|verification|token|payment|密码|验证码|支付|银行卡/i.test([e.autocomplete,e.name,e.id,e.placeholder,e.getAttribute('aria-label')].join(' '));
+  if(action==='read'){
+    const refs=globalThis.arenaRefs=new Map(),items=[];
+    for(const el of document.querySelectorAll('a,button,input,textarea,select,[role=button],[role=link],[contenteditable=true]')){
+      const box=el.getBoundingClientRect();if(!box.width||!box.height||privateField(el))continue;
+      const key='e'+serial+'_'+refs.size;refs.set(key,el);
+      items.push({ref:key,type:el.tagName,label:(el.getAttribute('aria-label')||el.placeholder||el.innerText||el.title||'').slice(0,100)});
+      if(items.length>=120)break;
+    }
+    return {title:document.title.slice(0,128),text:(document.body?.innerText||'').slice(0,6000),items};
+  }
+  if(action==='scroll'){window.scrollBy(0,innerHeight*(value==='up'?-.75:.75));return true;}
+  const el=globalThis.arenaRefs?.get(ref);
+  if(!el?.isConnected||privateField(el)||el.disabled)return false;
+  el.scrollIntoView({block:'center',behavior:'instant'});
+  const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+  if(!el.contains(document.elementFromPoint(x,y)))return false;
+  if(action==='fill'){
+    if(!el.matches('input,textarea')||el.readOnly)return false;
+    el.focus();if(!el.isConnected||privateField(el)||document.activeElement!==el)return false;
+    el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));return true;
+  }
+  if(action==='click')el.click();else el.dispatchEvent(new MouseEvent('mouseover',{bubbles:true,clientX:x,clientY:y}));
+  return true;
+}
+export async function pageDriver(p,a,signal){
+  const node=a.mode==='node';
+  if(node?!!a.node===!!a.instance:!a.instance||a.node)throw Error('实例模式需要 instance；仅节点模式请从 node、instance 中指定一项');
+  const target=await p.call('/open',{instance:a.instance,node:a.node,isolated:node,lease:p.id},signal);
+  let conn,ctx,sid,world,serial=0;
+  const send=(method,params,s)=>conn.send(method,params,s,sid);
+  const dispose=async()=>{
+    try{if(ctx)await conn.send('Target.disposeBrowserContext',{browserContextId:ctx});}finally{conn?.close();await p.call('/release',{lease:p.id},AbortSignal.timeout(5000));}
+  };
+  const origin=new URL(a.url).origin;
+  async function check(s){
+    const {frameTree}=await send('Page.getFrameTree',{},s);
+    const url=new URL(frameTree.frame.url);
+    if(url.origin!==origin)throw Error('页面跨站或未就绪，请用 open 打开目标站点');
+    await validateUrl(p.chat,p.id,url.href);
+    return frameTree.frame.id;
+  }
+  async function dom(action,arg,s){
+    const frameId=await check(s);
+    if(action==='read')world=(await send('Page.createIsolatedWorld',{frameId,worldName:p.id},s)).executionContextId;
+    const values=[action,origin,arg.ref,arg.text||arg.direction,++serial];
+    const r=await send('Runtime.evaluate',{contextId:world,expression:`(${elements.toString()})(...${JSON.stringify(values)})`,returnByValue:true},s);
+    if(!r.result?.value||r.exceptionDetails)throw Error('元素已失效或禁止操作，请重新读取');return r.result.value;
+  }
+  try{
+    conn=await cdp(target.socket,signal);
+    if(node){
+      if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(target.proxy))throw Error('未获得专属节点');
+      ctx=(await conn.send('Target.createBrowserContext',{disposeOnDetach:true,proxyServer:target.proxy,proxyBypassList:'<-loopback>'},signal)).browserContextId;
+      if(!ctx)throw Error('浏览器无法隔离节点，不会改用默认环境');
+      const {targetId}=await conn.send('Target.createTarget',{url:'about:blank',browserContextId:ctx,background:true},signal);
+      sid=(await conn.send('Target.attachToTarget',{targetId,flatten:true},signal)).sessionId;
+      if(!sid)throw Error('无法附加隔离页面');
+    }
+    const nav=await send('Page.navigate',{url:a.url},signal);if(nav.errorText)throw Error('无法打开页面');
+    for(let i=0;i<24;i++){try{await check(signal);break;}catch{await pause(180,undefined,{signal});}}
+    await check(signal);
+    return {dispose,async operate(b,s){
+      await check(s);
+      if(['back','forward'].includes(b.action)){
+        const {currentIndex,entries}=await send('Page.getNavigationHistory',{},s);
+        const e=entries[currentIndex+(b.action==='back'?-1:1)];
+        if(!e||new URL(e.url).origin!==origin)throw Error('没有同站历史');
+        await validateUrl(p.chat,p.id,e.url);await send('Page.navigateToHistoryEntry',{entryId:e.id},s);
+      }else if(b.action==='reload')await send('Page.reload',{},s);
+      else if(!['open','read'].includes(b.action))await dom(b.action,b,s);
+      if(b.action!=='read')await pause(220,undefined,{signal:s});
+      return dom('read',b,s);
+    },async frame(s){
+      await check(s);const frame=await send('Page.captureScreenshot',{format:'jpeg',quality:76},s);await check(s);return frame.data;
+    }};
+  }catch(e){await dispose().catch(()=>{});throw e;}
+}

@@ -373,6 +373,7 @@ var BRIDGE_TOOL_DEFINITIONS = [
   ...AUTOMATION_TOOL_DEFINITIONS.filter((tool) => tool.name !== "start")
 ];
 var CHAT_BRIDGE_CONTROL_TOOL_NAMES = /* @__PURE__ */ new Set([
+  "arena_browser", "visible_emulator", "arena_resources",
   "visible_browser",
   "bridge_batch",
   "set_todos",
@@ -493,6 +494,10 @@ function resolveOcChatToolPermission(settings, name, options = {}) {
     if (s.mcpTools[name]) return { decision: s.mcpTools[name], source: "tool", category };
     if (options.mcpServer && s.mcpServers[options.mcpServer]) return { decision: s.mcpServers[options.mcpServer], source: "server", category };
   } else if (s.tools[name]) return { decision: s.tools[name], source: "tool", category };
+  if (!options.mcp && !options.custom && ['arena_browser','visible_emulator','arena_resources'].includes(name)) {
+    const rule = s.categories.desktop;
+    return {decision:rule || defaults.desktop || 'ask',source:rule?'category':'mode',category:'desktop'};
+  }
   if (category !== "other" && s.categories[category]) return { decision: s.categories[category], source: "category", category };
   // The built-in agent has a fresh, chat-owned browsing context. Do not ask
   // for every action. Explicit rules, read-only policy and external tools win.

@@ -2332,6 +2332,7 @@ var PARALLEL_JOB_TTL_MS = 30 * 60 * 1e3;
 
 var PARALLEL_BACKGROUND_EXCLUDED_TOOL_NAMES = /* @__PURE__ */ new Set(["set_todos", "update_plan", "report_progress", "bridge_ask_user",
   // hark-winctl-bg: 多模型后台分支不能同时操作键鼠/窗口
+  "arena_browser", "visible_emulator", "arena_resources",
   "visible_browser",
   "desktop_uia", "desktop_click_text", "desktop_send_text", "desktop_click", "desktop_type", "desktop_scroll", "desktop_move", "desktop_shortcut", "desktop_app", "desktop_clipboard"]);
 
