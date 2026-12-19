@@ -84,7 +84,7 @@ namespace AllDe.WinCtl
 
     internal static class Program
     {
-        public const string Version = "2.0.0";
+        public const string Version = "2.1.0";
         static readonly object OutLock = new object();
         static TextWriter Out;
         static int inflight;
@@ -155,6 +155,8 @@ namespace AllDe.WinCtl
             }
             // stdin 关闭：等正在执行的请求结束（最多 30 秒）再退出
             for (int i = 0; i < 300 && Interlocked.CompareExchange(ref inflight, 0, 0) > 0; i++) Thread.Sleep(100);
+            Vision.StopHotWatch();
+            PromptOverlay.CancelAll("shutdown");
             Guard.Stop();
             Overlay.Stop();
             return 0;

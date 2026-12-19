@@ -14,7 +14,7 @@ const TIMEOUT_EXEMPT = new Set([
   'bridge_batch', 'run_command', 'get_command_output', 'cancel_command', 'send_command_input', 'wait',
   'bridge_ask_user', 'send_notification', 'bridge_wait_messages', 'bridge_wait_team', 'chat_wait', 'duty', 'duty_wait', 'duty_report', 'duty_leave', 'duty_takeover', 'duty_script', 'see_now',
   // hark-winctl v2 (Skydive Engine): 桌面工具自带超时（输入类最多等用户 60 秒，desktop_act 最多 180 秒，desktop_wait 最多 120 秒）
-  'desktop_see', 'desktop_inspect', 'desktop_guide', 'desktop_wait', 'desktop_act', 'desktop_uia', 'desktop_send_text', 'desktop_app'
+  'desktop_see', 'desktop_inspect', 'desktop_guide', 'desktop_prompt', 'desktop_wait', 'desktop_act', 'desktop_uia', 'desktop_send_text', 'desktop_app'
 ]);
 const TIMEOUT_DEFAULTS = { read: 60000, search: 90000, write: 60000, rea: 600000, external: 0, other: 120000 };
 
@@ -383,7 +383,7 @@ const REPEAT_EXEMPT = new Set([
   // duty-nag-20261128: 值守本来就要反复 duty / duty_wait 等单
   'duty', 'duty_wait',
   // hark-winctl v2: 轮询画面与界面状态本来就会反复调用
-  'desktop_see', 'desktop_wait', 'desktop_inspect', 'desktop_guide'
+  'desktop_see', 'desktop_wait', 'desktop_inspect', 'desktop_guide', 'desktop_prompt'
 ]);
 const VOLATILE_ARG_KEYS = new Set(['reset_step_counter', 'host_step', 'execution_lease', 'expected_revision', 'expected_versions']);
 

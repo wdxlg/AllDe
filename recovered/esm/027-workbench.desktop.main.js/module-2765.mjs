@@ -685,7 +685,7 @@ var OC_TOOL_PERMISSIONS_SETTING = "allde.chat.toolPermissions";
 var OC_PERMISSION_CATEGORIES = [
   { id: "terminal", label: "\u7ec8\u7aef\u547d\u4ee4", tools: ["run_command", "send_command_input", "cancel_command"], defaults: { ask: "ask", auto: "allow", fullAuto: "allow", readonly: "deny" } },
   { id: "edit", label: "\u4fee\u6539\u6587\u4ef6", tools: ["apply_patch"], defaults: { ask: "ask", auto: "allow", fullAuto: "allow", readonly: "deny" } },
-  { id: "screen", label: "\u5c4f\u5e55/\u6444\u50cf\u5934\u67e5\u770b", tools: ["see_now", "desktop_see", "desktop_inspect", "desktop_guide", "desktop_wait"], defaults: { ask: "allow", auto: "allow", fullAuto: "allow", readonly: "deny" } },
+  { id: "screen", label: "\u5c4f\u5e55/\u6444\u50cf\u5934\u67e5\u770b", tools: ["see_now", "desktop_see", "desktop_inspect", "desktop_guide", "desktop_prompt", "desktop_wait"], defaults: { ask: "allow", auto: "allow", fullAuto: "allow", readonly: "deny" } },
   // hark-winctl v2: 原生桌面控制工具（Skydive 复合操控、UIA、安全发送、窗口）
   { id: "desktop", label: "\u684c\u9762\u63a7\u5236\uff08\u952e\u9f20/\u7a97\u53e3\uff09", tools: ["desktop_act", "desktop_uia", "desktop_send_text", "desktop_app"], defaults: { ask: "ask", auto: "allow", fullAuto: "allow", readonly: "deny" } },
   { id: "memoryWrite", label: "\u5199\u5165\u8bb0\u5fc6", tools: ["bridge_memory_append", "bridge_memory_forget", "bridge_memory_draft", "bridge_memory_handoff", "bridge_memory_archive", "bridge_memory_promote", "bridge_memory_scratch", "bridge_memory_consolidate", "bridge_memory_policy"], defaults: { ask: "allow", auto: "allow", fullAuto: "allow", readonly: "deny" } },

@@ -81,7 +81,7 @@ var OC_PERMISSION_CATEGORY_OF = /* @__PURE__ */ new Map([
   ["apply_patch", "edit"],
   ["see_now", "screen"],
   // hark-winctl v2: 原生桌面感知、引导与 Skydive 复合控制工具
-  ["desktop_see", "screen"], ["desktop_inspect", "screen"], ["desktop_guide", "screen"], ["desktop_wait", "screen"], ["desktop_act", "desktop"], ["desktop_uia", "desktop"], ["desktop_send_text", "desktop"], ["desktop_app", "desktop"],
+  ["desktop_see", "screen"], ["desktop_inspect", "screen"], ["desktop_guide", "screen"], ["desktop_prompt", "screen"], ["desktop_wait", "screen"], ["desktop_act", "desktop"], ["desktop_uia", "desktop"], ["desktop_send_text", "desktop"], ["desktop_app", "desktop"],
   ["configure_mcp", "mcpConfig"]
 ]);
 // 无需权限的工具（与扩展 module-0140 的 OC_PERMISSION_ALWAYS_ALLOWED 一致）：读取文件、搜索与列目录、诊断与 LSP、读取记忆与技能、任务卡与计划，三种模式都允许；旧的类别 / 单工具设置忽略

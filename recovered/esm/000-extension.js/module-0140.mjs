@@ -388,7 +388,7 @@ var CHAT_BRIDGE_CONTROL_TOOL_NAMES = /* @__PURE__ */ new Set([
   "bridge_search_sessions",
   ...AUTOMATION_TOOL_DEFINITIONS.map(tool => tool.name),
   // hark-winctl-chat v2: 桌面控制工具在编辑器原生对话里经扩展分发（agent-host 自身没有这些工具）
-  "desktop_see", "desktop_inspect", "desktop_guide", "desktop_wait", "desktop_act", "desktop_uia", "desktop_send_text", "desktop_app"
+  "desktop_see", "desktop_inspect", "desktop_guide", "desktop_prompt", "desktop_wait", "desktop_act", "desktop_uia", "desktop_send_text", "desktop_app"
 ]);
 // AllDe: 对话面板「权限」按钮——工具权限类别与决策（扩展 native-chat / runtime-client 共用）。
 // 类别表与工作台 module-2765（界面）/ module-2812（工作台工具审批）中的副本保持一致。
@@ -399,7 +399,7 @@ var OC_PERMISSION_RANK2 = { allow: 0, ask: 1, deny: 2 };
 var OC_PERMISSION_CATEGORY_TOOL_NAMES = {
   terminal: ["run_command", "send_command_input", "cancel_command"],
   edit: ["apply_patch"],
-  screen: ["see_now", "desktop_see", "desktop_inspect", "desktop_guide", "desktop_wait"],
+  screen: ["see_now", "desktop_see", "desktop_inspect", "desktop_guide", "desktop_prompt", "desktop_wait"],
   // hark-winctl v2: 原生桌面控制（Skydive 复合操控、UIA、安全发送、应用窗口）；查看与引导工具归入 screen
   desktop: ["visible_browser", "desktop_act", "desktop_uia", "desktop_send_text", "desktop_app"],
   memoryWrite: ["bridge_memory_append", "bridge_memory_forget", "bridge_memory_draft", "bridge_memory_handoff", "bridge_memory_archive", "bridge_memory_promote", "bridge_memory_scratch", "bridge_memory_consolidate", "bridge_memory_policy"],

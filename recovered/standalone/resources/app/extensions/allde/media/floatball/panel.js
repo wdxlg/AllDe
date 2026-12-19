@@ -62,7 +62,7 @@
   const IMG_EXT = /\.(png|jpe?g|gif|webp|bmp)$/i;
   const S = {
     key: "",
-    chat: null, running: false, sig: "", approvals: [], sessionResource: "",
+    chat: null, running: false, sig: "", approvals: [], desktopPrompts: [], sessionResource: "",
     atts: [], st: null,
     sending: false, connFails: 0, timer: 0, visible: true, scrolledUp: false
   };
@@ -296,6 +296,69 @@
     }
     return box;
   }
+  let dpSig = "";
+  async function resolveDp(promptId, optionId, customText, cancelled, source) {
+    try {
+      const r = await api("/fb/api/prompt-resolve", { promptId, optionId, customText, cancelled: !!cancelled, source: source || "panel" });
+      if (!r.ok) toast("该确认浮窗已处理完毕。");
+    } catch (e) { toast(e.message, true); }
+    S.desktopPrompts = S.desktopPrompts.filter((x) => x.id !== promptId);
+    renderDesktopPrompts();
+    if (S.key) poll(true);
+  }
+  function renderDesktopPrompts() {
+    const mount = $("dpMount");
+    if (!mount) return;
+    const list = Array.isArray(S.desktopPrompts) ? S.desktopPrompts : [];
+    const sig = JSON.stringify(list);
+    if (sig === dpSig) return;
+    dpSig = sig;
+    if (!list.length) {
+      mount.classList.add("hidden");
+      mount.replaceChildren();
+      return;
+    }
+    mount.classList.remove("hidden");
+    const frag = document.createDocumentFragment();
+    for (const p of list) {
+      const risk = p.risk === "high" || p.risk === "medium" ? p.risk : "low";
+      const card = el("div", "dp-card risk-" + risk);
+      const badge = risk === "high" ? "高风险确认" : (p.kind === "ask" ? "AI 询问" : "需要确认");
+      const hd = el("div", "dp-hd", `<span class="dp-dot"></span><span>${esc(badge + (p.target_label ? " · " + p.target_label : ""))}</span>`);
+      const closeBtn = el("button", "dp-x", VI.close);
+      closeBtn.type = "button";
+      closeBtn.title = "取消 / 关闭";
+      closeBtn.onclick = () => resolveDp(p.id, "", "", true, "panel");
+      hd.appendChild(closeBtn);
+      card.appendChild(hd);
+      card.appendChild(el("div", "dp-ttl", esc(p.title || "请选择")));
+      if (p.message) card.appendChild(el("div", "dp-msg", esc(p.message)));
+      const btns = el("div", "dp-btns");
+      for (const o of p.options || []) {
+        const cls = "btn" + (o.style === "danger" ? " danger" : o.style === "primary" ? "" : " sec");
+        const b = el("button", cls, esc(o.label));
+        b.type = "button";
+        b.onclick = () => resolveDp(p.id, o.id, "", false, "panel");
+        btns.appendChild(b);
+      }
+      card.appendChild(btns);
+      if (p.kind === "ask") {
+        const rp = el("div", "dp-reply");
+        const inp = el("input");
+        inp.type = "text";
+        inp.placeholder = "或输入你的其他说明，Enter 提交…";
+        const sub = el("button", "btn sec", "确定");
+        sub.type = "button";
+        const go = () => { const v = inp.value.trim(); if (v) resolveDp(p.id, "custom", v, false, "panel"); };
+        sub.onclick = go;
+        inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); go(); } });
+        rp.append(inp, sub);
+        card.appendChild(rp);
+      }
+      frag.appendChild(card);
+    }
+    mount.replaceChildren(frag);
+  }
   function renderChat(force) {
     const list = $("list"), turnsEl = $("turns");
     const turns = S.chat ? S.chat.turns || [] : [];
@@ -389,18 +452,20 @@
   async function poll(now) {
     const owner = panelOwner(), seq = ++pollSeq;
     clearTimeout(S.timer);
-    if (viewer && !viewer.visible()) { S.visible = false; return; }
+    if (typeof viewer !== "undefined" && viewer && !viewer.visible()) { S.visible = false; return; }
     if (S.key) {
       try {
         const j = await api("/fb/api/chat?key=" + S.key);
         if (seq !== pollSeq || !onPanel(owner)) return;
         if (j.chat?.key !== owner.key) throw new Error("会话标识暂未同步");
         S.chat = j.chat; S.approvals = j.approvals || []; S.sessionResource = j.sessionResource || "";
+        if (Array.isArray(j.desktopPrompts)) S.desktopPrompts = j.desktopPrompts;
         setRunning(j.chat.running);
         renderChat(false);
+        if (typeof onPollSynced === "function") onPollSynced(j);
       } catch (e) {
         if (seq !== pollSeq || !onPanel(owner)) return;
-        if (viewer) viewer.readError(e.message);
+        if (typeof viewer !== "undefined" && viewer) viewer.readError(e.message);
         if (e.status === 404 || e.status === 400) { toast(e.message, true); newChat(); return; }
       }
     } else setRunning(false);
@@ -437,6 +502,7 @@
       const st = await api("/fb/api/state" + (owner.key ? "?key=" + owner.key : ""));
       if (!onPanel(owner) || seq !== stateSeq) return;
       S.st = st;
+      if (Array.isArray(st.desktopPrompts)) { S.desktopPrompts = st.desktopPrompts; renderDesktopPrompts(); }
       renderModel();
       document.body.className = st.themeKind === 1 || st.themeKind === 4 ? "light" : "dark";
       const tc = st.themeColors;
@@ -778,6 +844,7 @@
     if (!s) return;
     if (V.active === s) V.active = null;
     s.ctrl.abort(); clearTimeout(s.limit); clearTimeout(s.stopTimer);
+    if (s.vizStop) { try { s.vizStop(); } catch {} s.vizStop = null; }
     if (s.rec) { s.rec.onstop = s.rec.ondataavailable = s.rec.onerror = null; try { if (s.rec.state !== "inactive") s.rec.stop(); } catch {} }
     stopTracks(s.stream); s.stream = null; s.chunks.length = 0;
     s.stopped?.(); s.stopped = null; discardLoop(s); micUi();
@@ -832,6 +899,7 @@
         if (!s.loop || result.error) throw Error(result.error || "无法打开系统声音。");
       }
       if (s.stream) {
+        s.vizStop = attachDictationViz(s.stream);
         const mime = ["audio/webm;codecs=opus","audio/webm","audio/ogg;codecs=opus"].find(t => MediaRecorder.isTypeSupported(t));
         const rec = s.rec = new MediaRecorder(s.stream, mime ? {mimeType:mime} : undefined);
         rec.ondataavailable = e => { if (s === V.active && e.data?.size) s.chunks.push(e.data); };
@@ -1095,6 +1163,10 @@
     const srcLabel = (MIC_SRC.find(([v]) => v === d.source) || MIC_SRC[0])[1];
     const langLabel = (MIC_LANG.find(([v]) => v === d.language) || MIC_LANG[0])[1];
     ctxmBuild([
+      ...(viewer ? [] : [
+        { label: "实时语音对话", desc: "开启后实时收音与 AI 全双工对话，支持边说边干与开口插话", checked: LV.enabled, toggle: async (next) => { await setLiveVoice(next, true); return LV.enabled; } },
+        "-"
+      ]),
       { label: "麦克风：" + (curLabel || "系统默认"), sub: micItems },
       { label: "识别声音：" + srcLabel, sub: srcItems },
       { label: "识别语言：" + langLabel, sub: langItems }
@@ -1219,8 +1291,621 @@
     collapse();
   });
 
+  // ---------- Skydive 按需音频边框可视化 + 准全双工实时语音对话（热帧池 + 流式 VAD 边说边干 + 开口插话改道） ----------
+  function installPanelPerimeterViz(targetEl) {
+    if (viewer || embedded || !targetEl) return { push() {} };
+    const cvs = document.createElement("canvas");
+    cvs.className = "ocfb-viz";
+    cvs.setAttribute("aria-hidden", "true");
+    cvs.style.cssText = "position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:45;opacity:0;transition:opacity .16s ease";
+    document.body.appendChild(cvs);
+    const ctx = cvs.getContext("2d");
+    let active = false, mode = "user", curLv = 0, tgtLv = 0, raf = 0, vPhase = 0, lastAt = 0;
+    const curB = new Float32Array(16), tgtB = new Float32Array(16);
+    const rrPath = (g, x, y, w, h, rad) => {
+      const r = Math.max(0, Math.min(rad, w / 2, h / 2));
+      g.beginPath();
+      g.moveTo(x + r, y);
+      g.arcTo(x + w, y, x + w, y + h, r);
+      g.arcTo(x + w, y + h, x, y + h, r);
+      g.arcTo(x, y + h, x, y, r);
+      g.arcTo(x, y, x + w, y, r);
+      g.closePath();
+    };
+    const perimPoint = (x, y, w, h, t) => {
+      const perim = 2 * (w + h);
+      let d = (((t % 1) + 1) % 1) * perim;
+      if (d < w) return [x + d, y, 0, -1];
+      d -= w;
+      if (d < h) return [x + w, y + d, 1, 0];
+      d -= h;
+      if (d < w) return [x + w - d, y + h, 0, 1];
+      d -= w;
+      return [x, y + h - d, -1, 0];
+    };
+    const tick = () => {
+      raf = 0;
+      if (Date.now() - lastAt > 650) { active = false; tgtLv = 0; tgtB.fill(0); }
+      curLv += (tgtLv - curLv) * 0.34;
+      for (let i = 0; i < 16; i++) curB[i] += (tgtB[i] - curB[i]) * 0.36;
+      vPhase += 0.06 + curLv * 0.1;
+      const hidden = !S.visible || targetEl.classList.contains("closed");
+      if ((!active && curLv < 0.012) || hidden) {
+        curLv = 0;
+        cvs.style.opacity = "0";
+        ctx.clearRect(0, 0, cvs.width, cvs.height);
+        if (active && !hidden) raf = requestAnimationFrame(tick);
+        return;
+      }
+      cvs.style.opacity = "1";
+      const dpr = window.devicePixelRatio || 1;
+      const W = Math.max(1, Math.round(window.innerWidth * dpr)), H = Math.max(1, Math.round(window.innerHeight * dpr));
+      if (cvs.width !== W || cvs.height !== H) { cvs.width = W; cvs.height = H; }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      const rect = targetEl.getBoundingClientRect();
+      if (rect.width < 20 || rect.height < 20) { raf = requestAnimationFrame(tick); return; }
+      const rad = 12;
+      const c1 = mode === "ai" ? [56, 189, 248] : [50, 139, 242];
+      const c2 = mode === "ai" ? [168, 85, 247] : [45, 212, 191];
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, window.innerWidth, window.innerHeight);
+      const ix = rect.left + 1.4, iy = rect.top + 1.4, iw = Math.max(2, rect.width - 2.8), ih = Math.max(2, rect.height - 2.8), ir = Math.max(0, rad - 1.2);
+      ctx.moveTo(ix + ir, iy);
+      ctx.arcTo(ix, iy, ix, iy + ih, ir);
+      ctx.arcTo(ix, iy + ih, ix + iw, iy + ih, ir);
+      ctx.arcTo(ix + iw, iy + ih, ix + iw, iy, ir);
+      ctx.arcTo(ix + iw, iy, ix, iy, ir);
+      ctx.closePath();
+      ctx.clip("evenodd");
+      const glowAlpha = Math.min(0.62, 0.14 + curLv * 0.52);
+      ctx.strokeStyle = `rgba(${c1[0]},${c1[1]},${c1[2]},${glowAlpha.toFixed(3)})`;
+      ctx.lineWidth = 2.4 + curLv * 8;
+      ctx.shadowColor = `rgba(${c2[0]},${c2[1]},${c2[2]},${Math.min(0.85, 0.28 + curLv * 0.6).toFixed(3)})`;
+      ctx.shadowBlur = 6 + curLv * 10;
+      rrPath(ctx, rect.left, rect.top, rect.width, rect.height, rad);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      const bars = 64;
+      ctx.lineCap = "round";
+      for (let i = 0; i < bars; i++) {
+        const u = i / bars;
+        const bVal = curB[i % 16];
+        const wave = 0.55 + 0.45 * Math.sin(vPhase * 2.4 + i * 0.55);
+        const amp = Math.min(1, curLv * 0.45 + bVal * 0.85 * wave);
+        if (amp < 0.04) continue;
+        const mix = 0.5 + 0.5 * Math.sin(vPhase + u * Math.PI * 2);
+        const cr = Math.round(c1[0] + (c2[0] - c1[0]) * mix);
+        const cg = Math.round(c1[1] + (c2[1] - c1[1]) * mix);
+        const cb = Math.round(c1[2] + (c2[2] - c1[2]) * mix);
+        const len = 1.6 + amp * 7.2;
+        const [px, py, nx, ny] = perimPoint(rect.left, rect.top, rect.width, rect.height, u);
+        ctx.strokeStyle = `rgba(${cr},${cg},${cb},${Math.min(0.96, 0.35 + amp * 0.65).toFixed(3)})`;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(px + nx * len, py + ny * len);
+        ctx.stroke();
+      }
+      const rimGrad = ctx.createLinearGradient(rect.left, rect.top, rect.right, rect.bottom);
+      rimGrad.addColorStop(0, `rgba(${c1[0]},${c1[1]},${c1[2]},${Math.min(0.95, 0.48 + curLv * 0.5).toFixed(3)})`);
+      rimGrad.addColorStop(1, `rgba(${c2[0]},${c2[1]},${c2[2]},${Math.min(0.95, 0.48 + curLv * 0.5).toFixed(3)})`);
+      ctx.strokeStyle = rimGrad;
+      ctx.lineWidth = 2;
+      rrPath(ctx, rect.left + 0.5, rect.top + 0.5, rect.width - 1, rect.height - 1, rad - 0.5);
+      ctx.stroke();
+      ctx.restore();
+      raf = requestAnimationFrame(tick);
+    };
+    return {
+      push(v) {
+        lastAt = Date.now();
+        active = !!(v && v.active && Number(v.level) > 0.01);
+        if (v && v.mode) mode = v.mode === "ai" ? "ai" : "user";
+        tgtLv = active ? Math.min(1, Math.max(0, Number(v.level) || 0)) : 0;
+        const arr = v && Array.isArray(v.bands) ? v.bands : null;
+        for (let i = 0; i < 16; i++) {
+          const idx = arr && arr.length ? (i < 8 ? i : 15 - i) % arr.length : 0;
+          tgtB[i] = active && arr && arr.length ? Math.min(1, Math.max(0, Number(arr[idx]) || 0)) : (active ? tgtLv * 0.7 : 0);
+        }
+        if (!raf) raf = requestAnimationFrame(tick);
+      }
+    };
+  }
+
+  let panelViz = { push() {} };
+  let lastVizPushAt = 0, lastVizActive = false;
+  function broadcastAudioViz(payload) {
+    if (viewer || embedded) return;
+    const now = Date.now();
+    const active = !!(payload && payload.active && payload.level > 0.012);
+    if (!active && !lastVizActive) return;
+    if (active && now - lastVizPushAt < 36) return;
+    lastVizPushAt = now;
+    lastVizActive = active;
+    const msg = active ? payload : { active: false, level: 0, bands: [], mode: "user" };
+    panelViz.push(msg);
+    fb?.pushAudioViz?.(msg);
+  }
+
+  function attachDictationViz(stream) {
+    if (viewer || embedded || !stream || !(window.AudioContext || window.webkitAudioContext)) return () => {};
+    let closed = false, timer = 0, ac = null;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      ac = new AC();
+      const src = ac.createMediaStreamSource(stream);
+      const an = ac.createAnalyser();
+      an.fftSize = 128;
+      an.smoothingTimeConstant = 0.72;
+      src.connect(an);
+      const td = new Uint8Array(an.fftSize);
+      const fd = new Uint8Array(an.frequencyBinCount);
+      timer = setInterval(() => {
+        if (closed) return;
+        an.getByteTimeDomainData(td);
+        an.getByteFrequencyData(fd);
+        let sum = 0;
+        for (let i = 0; i < td.length; i++) { const v = (td[i] - 128) / 128; sum += v * v; }
+        const rms = Math.sqrt(sum / td.length);
+        const lv = Math.min(1, Math.max(0, (rms - 0.012) * 5.2));
+        if (lv > 0.02) {
+          const bands = [];
+          for (let b = 0; b < 8; b++) bands.push(Math.min(1, fd[2 + b * 4] / 215));
+          broadcastAudioViz({ active: true, level: Math.max(0.12, lv), bands, mode: "user" });
+        } else {
+          broadcastAudioViz({ active: false, level: 0 });
+        }
+      }, 40);
+    } catch {}
+    return () => {
+      closed = true;
+      clearInterval(timer);
+      broadcastAudioViz({ active: false, level: 0 });
+      if (ac) { try { void ac.close(); } catch {} }
+    };
+  }
+
+  function encodeWav16k(samples) {
+    const n = samples.length;
+    const buf = new ArrayBuffer(44 + n * 2);
+    const dv = new DataView(buf);
+    const wr = (off, str) => { for (let i = 0; i < str.length; i++) dv.setUint8(off + i, str.charCodeAt(i)); };
+    wr(0, "RIFF");
+    dv.setUint32(4, 36 + n * 2, true);
+    wr(8, "WAVE");
+    wr(12, "fmt ");
+    dv.setUint32(16, 16, true);
+    dv.setUint16(20, 1, true);
+    dv.setUint16(22, 1, true);
+    dv.setUint32(24, 16000, true);
+    dv.setUint32(28, 32000, true);
+    dv.setUint16(32, 2, true);
+    dv.setUint16(34, 16, true);
+    wr(36, "data");
+    dv.setUint32(40, n * 2, true);
+    let p = 44;
+    for (let i = 0; i < n; i++, p += 2) {
+      const s = Math.max(-1, Math.min(1, samples[i]));
+      dv.setInt16(p, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+    }
+    return new Blob([buf], { type: "audio/wav" });
+  }
+
+  const LV = {
+    enabled: false,
+    starting: false,
+    hearing: false,
+    aiSpeaking: false,
+    holdActive: false,
+    sessionSeq: 0,
+    stream: null,
+    ac: null,
+    timer: 0,
+    ttsTimer: 0,
+    spokenTurnId: "",
+    spokenPromptIds: new Set()
+  };
+
+  function updateLiveVoiceBadge() {
+    const b = $("bLiveVoice"), tx = $("lvTx");
+    if (!b || !tx) return;
+    b.classList.toggle("hidden", !LV.enabled);
+    b.classList.toggle("hearing", LV.enabled && LV.hearing);
+    b.classList.toggle("speaking", LV.enabled && LV.aiSpeaking && !LV.hearing);
+    tx.textContent = LV.hearing ? "正在听…" : (LV.aiSpeaking ? "播报中…" : "语音中");
+  }
+
+  function stopTts() {
+    clearInterval(LV.ttsTimer);
+    LV.ttsTimer = 0;
+    if (LV.aiSpeaking) {
+      LV.aiSpeaking = false;
+      updateLiveVoiceBadge();
+      if (!LV.hearing) broadcastAudioViz({ active: false, level: 0 });
+    }
+    try { if (window.speechSynthesis?.speaking || window.speechSynthesis?.pending) window.speechSynthesis.cancel(); } catch {}
+  }
+
+  function speakConcise(raw) {
+    if (!LV.enabled || LV.hearing || viewer || embedded || !window.speechSynthesis) return;
+    let clean = String(raw || "")
+      .replace(/```[\s\S]*?```/g, "（见代码）")
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+      .replace(/https?:\/\/\S+/g, "")
+      .replace(/[*_`#>~|]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!clean) return;
+    if (clean.length > 170) clean = clean.slice(0, 168) + "。";
+    stopTts();
+    try {
+      const u = new SpeechSynthesisUtterance(clean);
+      u.lang = V.dict?.language === "en" ? "en-US" : (V.dict?.language === "ja" ? "ja-JP" : "zh-CN");
+      u.rate = 1.08;
+      let tick = 0;
+      u.onstart = () => {
+        if (!LV.enabled || LV.hearing) { stopTts(); return; }
+        LV.aiSpeaking = true;
+        updateLiveVoiceBadge();
+        clearInterval(LV.ttsTimer);
+        LV.ttsTimer = setInterval(() => {
+          if (!LV.enabled || LV.hearing || !window.speechSynthesis?.speaking) { stopTts(); return; }
+          tick++;
+          const lv = 0.22 + 0.24 * Math.abs(Math.sin(tick * 0.42)) + 0.12 * Math.abs(Math.cos(tick * 0.77));
+          const bands = [];
+          for (let i = 0; i < 8; i++) bands.push(Math.min(1, 0.2 + 0.65 * Math.abs(Math.sin(tick * 0.5 + i * 0.7))));
+          broadcastAudioViz({ active: true, level: lv, bands, mode: "ai" });
+        }, 45);
+      };
+      u.onend = () => stopTts();
+      u.onerror = () => stopTts();
+      window.speechSynthesis.speak(u);
+    } catch { stopTts(); }
+  }
+
+  function releaseVoiceHold() {
+    if (!LV.holdActive) return;
+    LV.holdActive = false;
+    void api("/fb/api/voice-hold", { hold: false }).catch(() => {});
+  }
+
+  function tryVoiceResolvePrompt(text) {
+    const norm = text.replace(/[。，！？、.!?,~\s]/g, "").toLowerCase();
+    if (!norm) return false;
+    const ordMap = [["第一", 0], ["第1", 0], ["选一", 0], ["第二", 1], ["第2", 1], ["选二", 1], ["第三", 2], ["第3", 2], ["第四", 3], ["第4", 3]];
+    const yesRe = /^(确认|确定|允许|同意|继续|执行|是的|好的|好|可以|没问题|ok|yes)$/i;
+    const noRe = /^(取消|拒绝|不要|算了|停|关闭|不|否|no|cancel)$/i;
+
+    if (S.desktopPrompts.length) {
+      const p = S.desktopPrompts[S.desktopPrompts.length - 1];
+      const opts = p.options || [];
+      if (noRe.test(norm)) { void resolveDp(p.id, "cancel", "", true, "voice"); return true; }
+      for (const [k, idx] of ordMap) {
+        if (norm.includes(k) && opts[idx]) { void resolveDp(p.id, opts[idx].id, "", false, "voice"); return true; }
+      }
+      for (const o of opts) {
+        const ol = String(o.label || "").replace(/[。，！？、.!?,~\s]/g, "").toLowerCase();
+        if (ol && (norm === ol || (ol.length >= 2 && norm.includes(ol)))) {
+          void resolveDp(p.id, o.id, "", false, "voice");
+          return true;
+        }
+      }
+      if (yesRe.test(norm) && opts[0]) { void resolveDp(p.id, opts[0].id, "", false, "voice"); return true; }
+      if (p.kind === "ask" && text.trim().length >= 2) {
+        void resolveDp(p.id, "custom", text.trim(), false, "voice");
+        return true;
+      }
+    }
+    if (S.approvals.length && S.key) {
+      const a = S.approvals[0];
+      if (yesRe.test(norm)) {
+        void api("/fb/api/approve", { key: S.key, sessionResource: a.sessionResource, id: a.id, allow: true }).then(() => poll(true)).catch(() => {});
+        return true;
+      }
+      if (noRe.test(norm)) {
+        void api("/fb/api/approve", { key: S.key, sessionResource: a.sessionResource, id: a.id, allow: false }).then(() => poll(true)).catch(() => {});
+        return true;
+      }
+    }
+    return false;
+  }
+
+  async function sendVoiceClause(text) {
+    const clean = String(text || "").trim();
+    if (!clean) return;
+    releaseVoiceHold();
+    if (tryVoiceResolvePrompt(clean)) return;
+    if (S.running && /^(停下|停止|暂停|别点了|别动了|停一下|取消操作)[。！!.,]?$/.test(clean)) {
+      await stop();
+      return;
+    }
+    const owner = panelOwner();
+    const mSel = curModel();
+    const isBargeCorrection = S.running && /(不对|不是|错了|算了|改成|换成|别点|不要|停|等一下|等下|重新)/.test(clean);
+    const body = {
+      key: owner.key,
+      ...(!owner.key ? { draftKey: draftKey || (draftKey = draftId()) } : {}),
+      text: clean,
+      voiceTurn: true,
+      hotFrame: true,
+      ...(isBargeCorrection ? { interrupt: true, steer: true } : (S.running ? { steer: true } : {})),
+      ...(!owner.key && mSel ? { draftConfig: draftOptions.get(mSel.identifier) } : {}),
+      ...(mSel ? { model: { vendor: mSel.vendor, id: mSel.id } } : {}),
+      attachments: [],
+      contexts: []
+    };
+    try {
+      const r = await api("/fb/api/send", body);
+      if (!r.key) return;
+      if (r.key !== S.key) { openChat(r.key); return; }
+      setRunning(true);
+      poll(true);
+    } catch (e) {
+      toast("语音发送：" + (e.message || e), true);
+    }
+  }
+
+  async function transcribeLiveChunk(samples, lang, mySeq) {
+    if (samples.length < 4200 || mySeq !== LV.sessionSeq || !LV.enabled) return;
+    const blob = encodeWav16k(samples);
+    try {
+      const r = await fetch("/fb/api/asr?lang=" + encodeURIComponent(lang || "zh"), {
+        method: "POST",
+        headers: { "x-ocfb-token": T, "content-type": "audio/wav" },
+        body: blob,
+        cache: "no-store"
+      });
+      const j = await r.json().catch(() => ({}));
+      if (mySeq !== LV.sessionSeq || !LV.enabled) return;
+      if (!r.ok) {
+        if (S.visible) toast(j.error || "实时语音识别不可用", true);
+        return;
+      }
+      const tx = String(j.text || "").trim();
+      if (!tx || tx.length < 2 && !/[好行是否对停]/.test(tx)) return;
+      if (/^(谢谢观看|感谢观看|字幕由|请不吝点赞|订阅|Thank you for watching|Subtitles by)/i.test(tx)) return;
+      await sendVoiceClause(tx);
+    } catch {}
+  }
+
+  function stopLiveVoiceLoop() {
+    LV.sessionSeq++;
+    LV.starting = false;
+    LV.hearing = false;
+    stopTts();
+    releaseVoiceHold();
+    clearInterval(LV.timer);
+    LV.timer = 0;
+    stopTracks(LV.stream);
+    LV.stream = null;
+    if (LV.ac) { try { void LV.ac.close(); } catch {} LV.ac = null; }
+    broadcastAudioViz({ active: false, level: 0 });
+    updateLiveVoiceBadge();
+  }
+
+  async function startLiveVoiceLoop() {
+    if (viewer || embedded || LV.starting || LV.stream) return;
+    const mySeq = ++LV.sessionSeq;
+    LV.starting = true;
+    try {
+      if (V.active) cancelVoice(V.active);
+      const d = await loadDict();
+      if (mySeq !== LV.sessionSeq || !LV.enabled) return;
+      const md = navigator.mediaDevices;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!md?.getUserMedia || !AC) throw new Error("当前环境不支持麦克风实时收音。");
+      const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+      if (d.micLabel) {
+        const found = (await listMics(false)).find((x) => x.label === d.micLabel);
+        if (found) audio.deviceId = { exact: found.deviceId };
+      }
+      const stream = await md.getUserMedia({ audio });
+      if (mySeq !== LV.sessionSeq || !LV.enabled) { stopTracks(stream); return; }
+      LV.stream = stream;
+      const ac = LV.ac = new AC();
+      const src = ac.createMediaStreamSource(stream);
+      const an = ac.createAnalyser();
+      an.fftSize = 128;
+      an.smoothingTimeConstant = 0.7;
+      const proc = ac.createScriptProcessor(2048, 1, 1);
+      const mute = ac.createGain();
+      mute.gain.value = 0;
+      src.connect(an);
+      src.connect(proc);
+      proc.connect(mute);
+      mute.connect(ac.destination);
+
+      const inRate = ac.sampleRate || 48000;
+      const PRE_MAX = 5600; // 350ms @ 16kHz 预录缓冲，不丢句首字音
+      const preRing = new Float32Array(PRE_MAX);
+      let prePos = 0, preFilled = 0;
+      let speechChunks = [];
+      let speechSamples = 0;
+      let noiseFloor = 0.014;
+      let hotFrames = 0;
+      let silenceMs = 0;
+      let speechMs = 0;
+
+      proc.onaudioprocess = (ev) => {
+        if (mySeq !== LV.sessionSeq || !LV.enabled) return;
+        const ch = ev.inputBuffer.getChannelData(0);
+        const step = inRate / 16000;
+        const outLen = Math.max(1, Math.floor(ch.length / step));
+        const down = new Float32Array(outLen);
+        for (let i = 0; i < outLen; i++) down[i] = ch[Math.min(ch.length - 1, Math.floor(i * step))];
+        if (LV.hearing) {
+          speechChunks.push(down);
+          speechSamples += down.length;
+        } else {
+          for (let i = 0; i < down.length; i++) {
+            preRing[prePos] = down[i];
+            prePos = (prePos + 1) % PRE_MAX;
+            if (preFilled < PRE_MAX) preFilled++;
+          }
+        }
+      };
+
+      const td = new Uint8Array(an.fftSize);
+      const fd = new Uint8Array(an.frequencyBinCount);
+      const flushClause = () => {
+        const chunks = speechChunks;
+        const total = speechSamples;
+        speechChunks = [];
+        speechSamples = 0;
+        LV.hearing = false;
+        hotFrames = 0;
+        silenceMs = 0;
+        speechMs = 0;
+        updateLiveVoiceBadge();
+        broadcastAudioViz({ active: false, level: 0 });
+        if (total < 4200) { releaseVoiceHold(); return; }
+        const merged = new Float32Array(total);
+        let off = 0;
+        for (const c of chunks) { merged.set(c, off); off += c.length; }
+        void transcribeLiveChunk(merged, V.dict?.language || "zh", mySeq);
+      };
+
+      LV.timer = setInterval(() => {
+        if (mySeq !== LV.sessionSeq || !LV.enabled) return;
+        an.getByteTimeDomainData(td);
+        an.getByteFrequencyData(fd);
+        let sum = 0;
+        for (let i = 0; i < td.length; i++) { const v = (td[i] - 128) / 128; sum += v * v; }
+        const rms = Math.sqrt(sum / td.length);
+        const thresh = Math.max(0.022, Math.min(0.065, noiseFloor * 2.4));
+
+        if (rms > thresh) {
+          hotFrames++;
+          silenceMs = 0;
+          speechMs += 40;
+          const lv = Math.min(1, Math.max(0.14, (rms - thresh * 0.6) * 5.8));
+          const bands = [];
+          for (let b = 0; b < 8; b++) bands.push(Math.min(1, fd[2 + b * 4] / 210));
+          broadcastAudioViz({ active: true, level: lv, bands, mode: "user" });
+
+          if (!LV.hearing && hotFrames >= 3) {
+            LV.hearing = true;
+            stopTts();
+            updateLiveVoiceBadge();
+            if (preFilled > 0) {
+              const pre = new Float32Array(preFilled);
+              if (preFilled < PRE_MAX) pre.set(preRing.subarray(0, preFilled));
+              else {
+                const tail = PRE_MAX - prePos;
+                pre.set(preRing.subarray(prePos), 0);
+                pre.set(preRing.subarray(0, prePos), tail);
+              }
+              speechChunks = [pre];
+              speechSamples = pre.length;
+              preFilled = 0;
+              prePos = 0;
+            }
+            if (S.running && !LV.holdActive) {
+              LV.holdActive = true;
+              void api("/fb/api/voice-hold", { hold: true, maxMs: 9000 }).catch(() => {});
+            }
+          }
+          if (LV.hearing && speechMs >= 14000) flushClause();
+        } else {
+          if (!LV.hearing) {
+            hotFrames = Math.max(0, hotFrames - 1);
+            noiseFloor = noiseFloor * 0.96 + rms * 0.04;
+            if (!LV.aiSpeaking) broadcastAudioViz({ active: false, level: 0 });
+          } else {
+            silenceMs += 40;
+            if (silenceMs < 260) {
+              broadcastAudioViz({ active: true, level: 0.1, bands: [0.12, 0.16, 0.14, 0.12, 0.1, 0.12, 0.1, 0.08], mode: "user" });
+            } else if (silenceMs >= 660) {
+              flushClause();
+            }
+          }
+        }
+      }, 40);
+
+      for (const trk of stream.getAudioTracks()) {
+        trk.addEventListener("ended", () => { if (mySeq === LV.sessionSeq && LV.enabled) void setLiveVoice(false, true); }, { once: true });
+      }
+      // 开启瞬间给予一次简短轻盈的边框唤醒脉冲确认
+      broadcastAudioViz({ active: true, level: 0.48, bands: [0.45, 0.65, 0.55, 0.75, 0.5, 0.65, 0.55, 0.4], mode: "user" });
+      setTimeout(() => { if (LV.enabled && !LV.hearing && !LV.aiSpeaking) broadcastAudioViz({ active: false, level: 0 }); }, 420);
+    } catch (e) {
+      toast("实时语音无法开启：" + (e.message || e), true);
+      LV.enabled = false;
+      fb?.setLiveVoice?.(false);
+      stopLiveVoiceLoop();
+    } finally {
+      LV.starting = false;
+      updateLiveVoiceBadge();
+    }
+  }
+
+  async function setLiveVoice(on, notifyMain) {
+    if (viewer || embedded) return;
+    const next = !!on;
+    if (LV.enabled === next && (next ? !!LV.stream || LV.starting : true)) {
+      updateLiveVoiceBadge();
+      return;
+    }
+    LV.enabled = next;
+    updateLiveVoiceBadge();
+    if (notifyMain) fb?.setLiveVoice?.(next);
+    void api("/fb/api/voice-mode", { enabled: next }).catch(() => {});
+    if (next) await startLiveVoiceLoop();
+    else stopLiveVoiceLoop();
+  }
+
+  function onPollSynced(j) {
+    renderDesktopPrompts();
+    if (!LV.enabled) return;
+    for (const p of S.desktopPrompts) {
+      if (!LV.spokenPromptIds.has(p.id)) {
+        LV.spokenPromptIds.add(p.id);
+        const opts = (p.options || []).map((o) => o.label).join("，或 ");
+        speakConcise((p.title || "需要你确认") + (opts ? "。可选：" + opts : ""));
+        return;
+      }
+    }
+    const turns = j?.chat?.turns || [];
+    const last = turns[turns.length - 1];
+    if (last && last.state === "complete" && last.id && last.id !== LV.spokenTurnId) {
+      LV.spokenTurnId = last.id;
+      const mdParts = (last.parts || []).filter((p) => p.type === "md" && p.text).map((p) => p.text).join(" ");
+      if (mdParts) speakConcise(mdParts);
+    }
+  }
+
+  // 主窗口或子代理触发 desktop_prompt 时（即使当前未创建临时对话），面板也实时同步显示选择浮窗
+  if (!viewer && !embedded) {
+    setInterval(async () => {
+      if ((!S.visible && !LV.enabled) || (S.key && S.running)) return;
+      try {
+        const r = await api("/fb/api/prompts");
+        if (Array.isArray(r.prompts)) {
+          S.desktopPrompts = r.prompts;
+          renderDesktopPrompts();
+          if (LV.enabled) {
+            for (const p of S.desktopPrompts) {
+              if (!LV.spokenPromptIds.has(p.id)) {
+                LV.spokenPromptIds.add(p.id);
+                const opts = (p.options || []).map((o) => o.label).join("，或 ");
+                speakConcise((p.title || "需要你确认") + (opts ? "。可选：" + opts : ""));
+                break;
+              }
+            }
+          }
+        }
+      } catch {}
+    }, 1200);
+  }
+  if ($("bLiveVoice")) {
+    $("bLiveVoice").onclick = (e) => { e.stopPropagation(); void setLiveVoice(false, true); };
+  }
+
   // ---------- 展开 / 收起动画（球 ⇄ 面板双向锚点形变，无闪烁预置帧） ----------
   const app = $("app");
+  panelViz = installPanelPerimeterViz(app);
   let phase = "closed", epoch = 0, closeFallback = 0;
   function resetClosed() {
     cancelVoice();
@@ -1272,10 +1957,15 @@
     fb.on("ocfb:shown", (o) => expand(o, false));
     fb.on("ocfb:reset-closed", () => resetClosed());
     fb.on("ocfb:collapse", () => collapse());
+    fb.on("ocfb:live-voice", (v) => { void setLiveVoice(!!(v && v.enabled), false); });
+    if (typeof fb.getLiveVoice === "function") {
+      fb.getLiveVoice().then((v) => { if (v && v.enabled) void setLiveVoice(true, false); }).catch(() => {});
+    }
   } else { phase = "open"; app.classList.remove("closed"); }
 
   document.addEventListener("visibilitychange", () => { S.visible = document.visibilityState === "visible"; if (S.visible) poll(true); else cancelVoice(); });
-  window.__ocfbPanel = { S, md, send, loadState, poll, openChat, newChat, addImage, addPath, addText, renderAtts, collapse, expand };
+  addEventListener("pagehide", () => { if (LV.enabled) stopLiveVoiceLoop(); });
+  window.__ocfbPanel = { S, LV, md, send, loadState, poll, openChat, newChat, addImage, addPath, addText, renderAtts, collapse, expand, setLiveVoice };
   if (viewer) {
     document.title = "对话";
     $("ttl").title = "对话";

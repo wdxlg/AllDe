@@ -8,6 +8,8 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
+using System.Windows.Automation;
 using A = System.Collections.Generic.Dictionary<string, object>;
 
 namespace AllDe.WinCtl
@@ -537,6 +539,268 @@ namespace AllDe.WinCtl
                 finally { canvas.Dispose(); }
             }
             finally { if (raw != null) raw.Dispose(); }
+        }
+
+        // ---- Skydive 准全双工热帧池（后台低开销采样，仅在 24x24 指纹变化 >= 1.2% 时重编码 JPEG） ----
+        class HotSnapshot
+        {
+            public string ImageBase64;
+            public string MimeType = "image/jpeg";
+            public int[] Origin;
+            public int[] RawSize;
+            public int[] ImageSize;
+            public int[] Cursor;
+            public A Foreground;
+            public string HoveredDesc;
+            public byte[] Hash;
+            public long CapturedAtMs;
+            public long UpdatedAtMs;
+            public int Seq;
+            public double LastDiffPct;
+        }
+
+        static readonly object HotLock = new object();
+        static System.Threading.Timer hotTimer;
+        static int hotBusy;
+        static bool hotEnabled;
+        static int hotIntervalMs = 450;
+        static int hotMaxWidth = 1120;
+        static int hotQuality = 72;
+        static HotSnapshot hotSnap;
+        static int lastHoverX = -99999, lastHoverY = -99999;
+        static string lastHoverCache = "";
+        static long lastHoverAt;
+
+        public static void StopHotWatch()
+        {
+            lock (HotLock)
+            {
+                hotEnabled = false;
+                if (hotTimer != null)
+                {
+                    try { hotTimer.Dispose(); } catch { }
+                    hotTimer = null;
+                }
+            }
+        }
+
+        public static Result SetHotWatch(A a)
+        {
+            bool on = Json.Bool(a, "enabled", true);
+            int interval = Json.Int(a, "interval_ms", 450, 180, 3000);
+            int maxW = Json.Int(a, "max_width", 1120, 480, 1920);
+            int qual = Json.Int(a, "quality", 72, 40, 90);
+            if (!on)
+            {
+                StopHotWatch();
+                var offData = new A();
+                offData["enabled"] = false;
+                return new Result("OK: 实时热帧采样已关闭。", offData);
+            }
+            lock (HotLock)
+            {
+                hotEnabled = true;
+                hotIntervalMs = interval;
+                hotMaxWidth = maxW;
+                hotQuality = qual;
+                if (hotTimer != null)
+                {
+                    try { hotTimer.Change(0, interval); } catch { }
+                }
+                else
+                {
+                    hotTimer = new System.Threading.Timer(delegate { SampleHotFrame(false); }, null, 0, interval);
+                }
+            }
+            var d = new A();
+            d["enabled"] = true;
+            d["interval_ms"] = interval;
+            d["max_width"] = maxW;
+            return new Result("OK: 实时热帧池已启动（采样间隔 " + interval + "ms，仅画面变化时重编码）。", d);
+        }
+
+        static string ProbeHoveredControl(int cx, int cy)
+        {
+            long now = Guard.Now;
+            int dx = cx - lastHoverX, dy = cy - lastHoverY;
+            if (dx * dx + dy * dy <= 144 && now - lastHoverAt < 2500)
+                return lastHoverCache;
+            lastHoverX = cx; lastHoverY = cy; lastHoverAt = now;
+            string found = "";
+            try
+            {
+                Uia.Run(delegate
+                {
+                    var el = AutomationElement.FromPoint(new System.Windows.Point(cx, cy));
+                    if (el == null) return "";
+                    string tp = "";
+                    try { tp = el.Current.ControlType.ProgrammaticName.Replace("ControlType.", ""); } catch { }
+                    string nm = "";
+                    try { nm = (el.Current.Name ?? "").Replace("\r", " ").Replace("\n", " ").Trim(); } catch { }
+                    if (nm.Length > 42) nm = nm.Substring(0, 40) + "…";
+                    return nm.Length > 0 ? (tp + "「" + nm + "」") : tp;
+                }, 110, out found);
+            }
+            catch { }
+            lastHoverCache = found ?? "";
+            return lastHoverCache;
+        }
+
+        static HotSnapshot SampleHotFrame(bool forceEncode)
+        {
+            if (!forceEncode && Interlocked.CompareExchange(ref hotBusy, 1, 0) != 0)
+            {
+                lock (HotLock) return hotSnap;
+            }
+            bool lockedBusy = !forceEncode;
+            try
+            {
+                int ox, oy, rw, rh; string sc;
+                ResolveMonitorBounds("primary", out ox, out oy, out rw, out rh, out sc);
+                int maxW, qual;
+                HotSnapshot prev;
+                lock (HotLock)
+                {
+                    maxW = hotMaxWidth;
+                    qual = hotQuality;
+                    prev = hotSnap;
+                }
+
+                N.POINT cur; N.GetCursorPos(out cur);
+                var fgh = N.GetForegroundWindow();
+                var fg = Win.Info(fgh, fgh);
+                string hov = ProbeHoveredControl(cur.X, cur.Y);
+                long nowEpoch = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+                using (var raw = GrabRect(ox, oy, rw, rh, true))
+                {
+                    byte[] hash = ComputeHash(raw);
+                    double diff = prev != null ? DiffPercent(prev.Hash, hash) : 100.0;
+                    if (!forceEncode && prev != null && diff < 1.2 && !string.IsNullOrEmpty(prev.ImageBase64))
+                    {
+                        lock (HotLock)
+                        {
+                            prev.Cursor = new[] { cur.X, cur.Y };
+                            prev.Foreground = fg != null ? fg.ToData() : null;
+                            prev.HoveredDesc = hov;
+                            prev.UpdatedAtMs = nowEpoch;
+                            prev.LastDiffPct = diff;
+                            return prev;
+                        }
+                    }
+
+                    int outW = rw, outH = rh;
+                    if (rw > maxW)
+                    {
+                        outW = maxW;
+                        outH = Math.Max(1, (int)Math.Round(rh * (double)maxW / rw));
+                    }
+                    byte[] jpegBytes;
+                    using (var canvas = new Bitmap(outW, outH, PixelFormat.Format24bppRgb))
+                    {
+                        using (var g = Graphics.FromImage(canvas))
+                        {
+                            g.InterpolationMode = InterpolationMode.Bilinear;
+                            g.DrawImage(raw, 0, 0, outW, outH);
+                        }
+                        using (var ms = new MemoryStream())
+                        {
+                            if (JpegCodec != null)
+                            {
+                                using (var ep = new EncoderParameters(1))
+                                {
+                                    ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, (long)qual);
+                                    canvas.Save(ms, JpegCodec, ep);
+                                }
+                            }
+                            else canvas.Save(ms, ImageFormat.Jpeg);
+                            jpegBytes = ms.ToArray();
+                        }
+                    }
+
+                    var next = new HotSnapshot();
+                    next.ImageBase64 = Convert.ToBase64String(jpegBytes);
+                    next.Origin = new[] { ox, oy };
+                    next.RawSize = new[] { rw, rh };
+                    next.ImageSize = new[] { outW, outH };
+                    next.Cursor = new[] { cur.X, cur.Y };
+                    next.Foreground = fg != null ? fg.ToData() : null;
+                    next.HoveredDesc = hov;
+                    next.Hash = hash;
+                    next.CapturedAtMs = nowEpoch;
+                    next.UpdatedAtMs = nowEpoch;
+                    next.Seq = prev != null ? prev.Seq + 1 : 1;
+                    next.LastDiffPct = diff;
+
+                    lock (HotLock)
+                    {
+                        hotSnap = next;
+                        return next;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                if (forceEncode) throw;
+                Program.Log("热帧采样异常：" + ex.Message);
+                lock (HotLock) return hotSnap;
+            }
+            finally
+            {
+                if (lockedBusy) Interlocked.Exchange(ref hotBusy, 0);
+            }
+        }
+
+        public static Result HotPeek(A a)
+        {
+            var sw = Stopwatch.StartNew();
+            int maxAgeMs = Json.Int(a, "max_age_ms", 4500, 100, 60000);
+            bool force = Json.Bool(a, "force", false);
+            long nowEpoch = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+            HotSnapshot snap;
+            lock (HotLock) snap = hotSnap;
+
+            bool fromCache = !force && snap != null && !string.IsNullOrEmpty(snap.ImageBase64) && (nowEpoch - snap.UpdatedAtMs <= maxAgeMs);
+            if (!fromCache)
+            {
+                snap = SampleHotFrame(true);
+            }
+            else
+            {
+                // 缓存命中时顺手刷新亚毫秒级光标位置
+                N.POINT cur;
+                if (N.GetCursorPos(out cur)) snap.Cursor = new[] { cur.X, cur.Y };
+            }
+
+            if (snap == null || string.IsNullOrEmpty(snap.ImageBase64))
+                throw new ToolError("DESKTOP_UNAVAILABLE", "无法获取实时桌面热帧。");
+
+            long ageMs = Math.Max(0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - snap.CapturedAtMs);
+            var d = new A();
+            d["mime_type"] = snap.MimeType;
+            d["image_base64"] = snap.ImageBase64;
+            d["origin"] = snap.Origin;
+            d["raw_size"] = snap.RawSize;
+            d["image_size"] = snap.ImageSize;
+            d["cursor"] = snap.Cursor;
+            d["foreground"] = snap.Foreground;
+            d["hovered"] = snap.HoveredDesc ?? "";
+            d["seq"] = snap.Seq;
+            d["age_ms"] = ageMs;
+            d["from_cache"] = fromCache;
+            d["hot_watch"] = hotEnabled;
+            d["changed_pct"] = snap.LastDiffPct;
+            d["elapsed_ms"] = sw.ElapsedMilliseconds;
+
+            string fgTitle = "";
+            if (snap.Foreground != null && snap.Foreground.ContainsKey("title"))
+                fgTitle = Convert.ToString(snap.Foreground["title"]) ?? "";
+            string summary = "实时热帧 #" + snap.Seq + "（" + (fromCache ? "内存直取 " : "即时采样 ") + sw.ElapsedMilliseconds + "ms，帧龄 " + ageMs + "ms）"
+                + " | 光标=(" + snap.Cursor[0] + "," + snap.Cursor[1] + ")"
+                + (!string.IsNullOrEmpty(snap.HoveredDesc) ? " 指向=" + snap.HoveredDesc : "")
+                + (!string.IsNullOrEmpty(fgTitle) ? " | 前台=" + WinInfo.Quote(WinInfo.Clip(fgTitle, 44)) : "");
+            return new Result(summary, d);
         }
     }
 }

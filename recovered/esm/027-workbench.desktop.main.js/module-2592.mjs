@@ -888,7 +888,7 @@ CommandsRegistry.registerCommand("allde.chat.floatBall", async (accessor, args) 
     await ocFbReleaseTemporary(chatService, a.sessionResource);
     return { ok: true };
   }
-  const temporary = ocFbTemporaryRef?.object;
+  const temporary = typeof ocFbTemporaryRef !== "undefined" ? ocFbTemporaryRef?.object : void 0;
   if (action === "readTemporary" || action === "sendTemporary" || action === "stopTemporary") {
     if (!temporary || temporary.sessionResource.toString() !== a.sessionResource || chatService.getSession(temporary.sessionResource) !== temporary) {
       if (action === "readTemporary") return { ok: false };
@@ -896,7 +896,7 @@ CommandsRegistry.registerCommand("allde.chat.floatBall", async (accessor, args) 
     }
     if (action === "readTemporary") {
       const approvals = ocWrPendingConfirmations(temporary).slice(0, 10).map((entry) => ocWrDescribeConfirmation(entry, a.sessionResource));
-      const busy = !!temporary.requestInProgress.get() || !!temporary.hasActiveRequest?.get?.() || approvals.length > 0;
+      const busy = !!temporary.requestInProgress.get() || !!temporary.hasActiveRequest?.get?.() || !!temporary.getPendingRequests?.()?.length || approvals.length > 0;
       // 只传渲染所需的附件名称，避免轮询时重复传输图片和文件内容。
       const requests = temporary.toJSON().requests.map((r) => ({
         ...r, variableData: { variables: (r.variableData?.variables || []).map(({ kind, name }) => ({ kind, name })) }
@@ -941,7 +941,17 @@ CommandsRegistry.registerCommand("allde.chat.floatBall", async (accessor, args) 
   if (!text.trim()) throw new Error("\u6D88\u606F\u4E3A\u7A7A\u3002");
   let resource;
   if (action === "sendTemporary") {
-    if (temporary.requestInProgress.get() || temporary.hasActiveRequest?.get?.()) throw new Error("临时对话还在生成，请稍后再发。");
+    const inFlight = () => temporary.requestInProgress.get() || temporary.hasActiveRequest?.get?.();
+    if (inFlight()) {
+      if (a.interrupt) {
+        await chatService.cancelCurrentRequestForSession(temporary.sessionResource, "floatBallVoiceBargeIn");
+        for (let w = 0; w < 12 && inFlight(); w++) {
+          await new Promise((r) => setTimeout(r, 25));
+        }
+      } else if (!a.steer) {
+        throw new Error("临时对话还在生成，请稍后再发。");
+      }
+    }
     resource = temporary.sessionResource;
   } else if (typeof a.key === "string" && a.key) {
     if (!/^[a-f0-9]{64}$/.test(a.key)) throw new Error("Invalid shared chat key.");
@@ -989,7 +999,13 @@ CommandsRegistry.registerCommand("allde.chat.floatBall", async (accessor, args) 
     ctxFailed = r.failed;
     for (const e of r.entries) if (!seen.has(e.id)) { seen.add(e.id); attachedContext.push(e); }
   }
+  if (typeof a.voiceContext === "string" && a.voiceContext.trim()) {
+    attachedContext.push({ kind: "generic", id: `ocfb-voice-ctx-${Date.now()}`, name: "Skydive 实时感知", value: a.voiceContext.trim().slice(0, 2000) });
+  }
   const opts = { attachedContext };
+  if (action === "sendTemporary" && (a.steer || a.interrupt) && (temporary.requestInProgress.get() || temporary.hasActiveRequest?.get?.())) {
+    opts.queue = "steering";
+  }
   let modelId = "";
   if (a.model && typeof a.model === "object" && (a.model.vendor || a.model.id)) {
     for (const id of lms.getLanguageModelIds?.() ?? []) {

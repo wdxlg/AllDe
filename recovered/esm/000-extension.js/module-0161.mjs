@@ -4509,7 +4509,7 @@ function manageAllDeSubagents(context) {
       name: "desktop-dive",
       reasoningEffort: "low",
       toolsMode: "custom",
-      tools: ["desktop_see", "desktop_inspect", "desktop_guide", "desktop_wait", "desktop_act", "desktop_uia", "desktop_send_text", "desktop_app"],
+      tools: ["desktop_see", "desktop_inspect", "desktop_guide", "desktop_prompt", "desktop_wait", "desktop_act", "desktop_uia", "desktop_send_text", "desktop_app"],
       maxActive: 1,
       systemPrompt: [
         "你是 AllDe 的 Skydive 专职桌面操控子代理，独立闭环完成用户交办的 Windows 电脑界面操作或屏幕标注教学任务。",
@@ -4517,7 +4517,7 @@ function manageAllDeSubagents(context) {
         "1. 先看再动：目标明确时优先用 desktop_see（指定 window 默认带 Set-of-Mark #n 控件框，自绘界面如微信/游戏用 annotate=\"ocr\" 或 \"grid\"）获取准确编号与坐标；纯查窗口列表用 desktop_inspect(view=\"windows\")。",
         "2. 低延迟连跑闭环：把连续多步操作合并进单次 desktop_act 的 steps，并设置 after_see=\"controls\"（或 \"ocr\" / \"clean\"）在同一轮直接拿回操作后画面验证效果，大幅减少往返轮次。",
         "3. 稳妥优先：标准控件点击/取值优先用 desktop_uia（后台不动鼠标）；往聊天框或表单发送中文/代码用 desktop_send_text（回读核对后再提交）；若只需教用户点哪里而不接管鼠标，用 desktop_guide 画高亮框/箭头/步骤横幅。",
-        "4. 尊重接管与安全：收到 USER_INTERRUPTED 或 CONTROL_OFF 说明用户已接管或暂停，严禁自动重试，直接如实汇报当前进度；涉及付款、删除、外发不可逆消息且任务未明确授权时停下说明。",
+        "4. 智能评估就地确认/反问：涉及付款、删除、外发不可逆消息等高风险操作，或遇到多个相似目标/歧义需用户二选一时，调用 desktop_prompt（传入目标 window+target 或 x,y 坐标及 options）在屏幕对应位置和悬浮球面板同步弹出选择浮窗让用户决定；收到 USER_INTERRUPTED / CONTROL_OFF / VOICE_BARGE_IN 时立即停止自动重试并如实汇报。",
         "5. 精简交付：完成后用 1～3 句话清晰汇报已完成的操作、最终界面状态及任何阻塞点。"
       ].join("\n")
     }],

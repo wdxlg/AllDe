@@ -1,8 +1,8 @@
 // hark-winctl v2 (Skydive Engine): AllDe 新一代原生 Windows 桌面感知、引导与低延迟操控工具集。
 // 底层是随扩展发布的 runtime/winctl/allde-winctl.exe（源码 vendor/allde-winctl，C#/.NET Framework 4.x，JSON 行协议走 stdin/stdout）。
 // 与 see_now 一样登记在文件工具表（module-0030）里，编辑器原生对话与 Bridge 共用同一套定义、门禁与权限类别。
-// v2 精简为 8 个高能力工具（由旧 14 个碎片工具升级合并而来）：
-//   查看/引导（screen 权限，只读不抢鼠标）：desktop_see / desktop_inspect / desktop_guide / desktop_wait
+// v2.1 精简为 9 个高能力工具（由旧 14 个碎片工具升级合并而来）：
+//   查看/引导/就地确认（screen 权限，只读不抢鼠标）：desktop_see / desktop_inspect / desktop_guide / desktop_prompt / desktop_wait
 //   操控（desktop 权限）：desktop_act / desktop_uia / desktop_send_text / desktop_app
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -170,6 +170,41 @@ export const DESKTOP_TOOL_DEFINITIONS = Object.freeze([
       position: { type: 'string', enum: ['top', 'bottom'] }
     }, [], { readOnlyHint: true }),
 
+  tool('desktop_prompt', '就地确认与反问浮窗',
+    'AI 智能风险评估与就地反问交互卡（双端同步）：当桌面操作存在中高风险（如付款、删除、外发不可逆消息、关闭未保存内容）或存在多目标歧义需用户选择（反问）时调用。会在目标控件/屏幕坐标旁弹出不抢焦点的暗色交互浮窗（带目标高亮框），同时实时同步显示在悬浮球左键对话面板中；用户在屏幕浮窗、对话面板或实时语音任一端回答后立即返回选择结果，另一端自动收起。',
+    {
+      kind: { type: 'string', enum: ['confirm', 'ask'], description: 'confirm = 风险操作确认；ask = 歧义反问/多选一。默认 confirm。' },
+      risk: { type: 'string', enum: ['low', 'medium', 'high'], description: '风险等级：high 显示醒目红色警示，medium 琥珀色，low 蓝色。' },
+      title: { type: 'string', description: '简明标题或问题（如 "确认永久删除这 3 个文件？" 或 "检测到两个同名窗口，操作哪一个？"）。' },
+      message: { type: 'string', description: '补充说明或评估依据（1～2 句简短说明）。' },
+      options: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 6,
+        items: {
+          type: 'object',
+          properties: {
+            id: { type: 'string', description: '选项标识，如 "confirm" / "cancel" / "opt_1"。' },
+            label: { type: 'string', description: '按钮显示文字，如 "确认删除" / "取消"。' },
+            style: { type: 'string', enum: ['primary', 'danger', 'secondary'], description: '按钮样式：primary 蓝色主操作，danger 红色高危操作，secondary 次要按钮。' }
+          },
+          required: ['label'],
+          additionalProperties: false
+        },
+        description: '供用户一键点击的选项列表；省略时 confirm 默认生成 [继续/确认执行, 取消]，ask 默认生成 [是, 否]。'
+      },
+      window: WINDOW_PARAM,
+      target: TARGET_PARAM,
+      automation_id: { type: 'string', description: '目标控件 AutomationId（用于把浮窗精准贴靠在对应按钮旁）。' },
+      target_label: { type: 'string', description: '目标简短名称（显示在浮窗徽标旁）。' },
+      x: POINT_X,
+      y: POINT_Y,
+      width: { type: 'integer', minimum: 8, maximum: 4000 },
+      height: { type: 'integer', minimum: 8, maximum: 4000 },
+      region: { type: 'array', minItems: 4, maxItems: 4, items: { type: 'integer' }, description: '目标区域 [x, y, width, height]。' },
+      timeout_sec: { type: 'integer', minimum: 3, maximum: 600, description: '等待用户选择超时秒数，默认 120。' }
+    }, ['title'], { readOnlyHint: true }),
+
   tool('desktop_wait', '智能等待界面与画面变化',
     '在工具内毫秒级轮询等待，避免反复调用：只给 seconds 直接等待；给 condition 时等满足或超时。支持界面状态（window_exists / window_gone / foreground / text_exists / element_exists / element_enabled / focused / user_idle）以及 Skydive 视觉变化检测（screen_change 画面变化即刻返回；screen_stable 画面停止加载稳定后返回）。',
     {
@@ -239,7 +274,7 @@ export const DESKTOP_TOOL_DEFINITIONS = Object.freeze([
 
 export const DESKTOP_TOOL_NAMES = Object.freeze(DESKTOP_TOOL_DEFINITIONS.map(item => item.name));
 // 只读/视觉引导工具（不改变桌面、不抢鼠标）：权限归入「屏幕查看」；其余归入「桌面控制」
-export const DESKTOP_READ_TOOL_NAMES = Object.freeze(['desktop_see', 'desktop_inspect', 'desktop_guide', 'desktop_wait']);
+export const DESKTOP_READ_TOOL_NAMES = Object.freeze(['desktop_see', 'desktop_inspect', 'desktop_guide', 'desktop_prompt', 'desktop_wait']);
 export const DESKTOP_ACT_TOOL_NAMES = Object.freeze(DESKTOP_TOOL_NAMES.filter(name => !DESKTOP_READ_TOOL_NAMES.includes(name)));
 // 旧工具名 → v2 新工具名（用于迁移与说明）
 export const DESKTOP_LEGACY_TOOL_MAP = Object.freeze({
@@ -257,7 +292,7 @@ export const DESKTOP_LEGACY_TOOL_MAP = Object.freeze({
   PowerShell: 'run_command', FileSystem: 'read_files / apply_patch', Process: 'run_command', Registry: 'run_command',
   Scrape: 'browser_open', Screenshot: 'desktop_see', Snapshot: 'desktop_see(annotate="controls")', Notification: 'send_notification'
 });
-export const DESKTOP_ROUTING_NOTE = '【Skydive 桌面操控工作流】看屏/视觉定位优先用零依赖 desktop_see（传 window 时默认 Set-of-Mark annotate="controls" 直接给控件画 #n 框并缓存快照；微信/游戏等自绘软件用 annotate="ocr" 或 "grid"）；连续动态录屏/看视频才用 see_now。纯查窗口列表/文字用 desktop_inspect（省图像 token）。操作电脑优先把连续步骤合并进单次 desktop_act（steps + after_see 自动回传操作后截图，一轮闭环）；只需点标准控件时可用 desktop_uia 后台操作不动鼠标；往聊天/表单发整段中文或代码用 desktop_send_text（回读核对后再提交）；只需教用户点哪里、不接管鼠标时用 desktop_guide 在屏幕上画高亮框/箭头/步骤卡片。';
+export const DESKTOP_ROUTING_NOTE = '【Skydive 桌面操控工作流】看屏/视觉定位优先用零依赖 desktop_see（传 window 时默认 Set-of-Mark annotate="controls" 直接给控件画 #n 框并缓存快照；微信/游戏等自绘软件用 annotate="ocr" 或 "grid"）；连续动态录屏/看视频才用 see_now。纯查窗口列表/文字用 desktop_inspect（省图像 token）。操作电脑优先把连续步骤合并进单次 desktop_act（steps + after_see 自动回传操作后截图，一轮闭环）；只需点标准控件时可用 desktop_uia 后台操作不动鼠标；往聊天/表单发整段中文或代码用 desktop_send_text（回读核对后再提交）；只需教用户点哪里、不接管鼠标时用 desktop_guide 画高亮框/箭头/步骤卡片；遇到付款/删除/外发等高风险操作或多目标歧义需反问用户时，调用 desktop_prompt 在目标位置和悬浮球对话面板同步弹出选择浮窗让用户拍板。';
 
 export function isDesktopToolName(name) {
   return DESKTOP_TOOL_NAMES.includes(name);
@@ -266,7 +301,17 @@ export function isDesktopToolName(name) {
 // ---------------------------------------------------------------- 助手进程
 let configuredExe;
 let controlEnabled = true;
+let hotWatchState = null;
 let client;
+const activePrompts = new Map();
+const promptListeners = new Set();
+
+function notifyPromptListeners() {
+  const snapshot = Array.from(activePrompts.values());
+  for (const fn of promptListeners) {
+    try { fn(snapshot); } catch {}
+  }
+}
 
 /** 扩展激活时告知扩展目录，用来定位 runtime/winctl/allde-winctl.exe。 */
 export function configureDesktopControl({ extensionPath } = {}) {
@@ -312,6 +357,16 @@ class WinctlClient {
       try { message = JSON.parse(line); } catch { continue; }
       if (message.event === 'ready') { clearTimeout(this.readyTimer); this.readyResolve(message); continue; }
       if (message.event === 'control') { controlEnabled = message.enabled !== false; continue; }
+      if (message.event === 'prompt_open' && message.prompt?.id) {
+        activePrompts.set(String(message.prompt.id), message.prompt);
+        notifyPromptListeners();
+        continue;
+      }
+      if (message.event === 'prompt_closed' && message.id) {
+        activePrompts.delete(String(message.id));
+        notifyPromptListeners();
+        continue;
+      }
       const entry = this.pending.get(message.id);
       if (!entry) continue;
       this.pending.delete(message.id);
@@ -323,6 +378,7 @@ class WinctlClient {
   fail(error) {
     clearTimeout(this.readyTimer);
     if (client === this) client = undefined;
+    if (activePrompts.size) { activePrompts.clear(); notifyPromptListeners(); }
     this.readyReject(error);
     for (const entry of this.pending.values()) { clearTimeout(entry.timer); entry.reject(error); }
     this.pending.clear();
@@ -356,10 +412,10 @@ class WinctlClient {
     });
   }
 
-  // 闲置 15 分钟后退出（下次调用自动重启，开关状态会带过去）
+  // 闲置 15 分钟后退出（下次调用自动重启，开关状态会带过去；实时热帧监控开启时不退出）
   armIdle() {
     clearTimeout(this.idleTimer);
-    if (this.pending.size) return;
+    if (this.pending.size || hotWatchState?.enabled) return;
     this.idleTimer = setTimeout(() => this.close(), 15 * 60 * 1000);
     this.idleTimer.unref?.();
   }
@@ -380,6 +436,9 @@ function getClient() {
     throw error;
   }
   client = new WinctlClient(exe);
+  if (hotWatchState?.enabled) {
+    void client.call('desktop_hot_watch', hotWatchState, 8000).catch(() => {});
+  }
   return client;
 }
 
@@ -389,6 +448,7 @@ export function shutdownDesktopControl() {
 
 function timeoutFor(name, args) {
   if (name === 'desktop_wait') return (Math.max(Number(args.timeout) || 10, Number(args.seconds) || 0) + 15) * 1000;
+  if (name === 'desktop_prompt') return ((Number(args.timeout_sec) || 120) + 15) * 1000;
   if (name === 'desktop_guide') return 20000;
   if (name === 'desktop_see') return ((Number(args.timeout) || 10) + 30) * 1000;
   if (name === 'desktop_inspect') return ((Number(args.timeout) || 15) + 20) * 1000;
@@ -440,6 +500,82 @@ export async function setDesktopControlEnabled(enabled) {
 
 export function desktopControlEnabled() {
   return controlEnabled;
+}
+
+/** 获取当前正在等待用户选择的双端同步桌面确认/反问浮窗列表。 */
+export function getActiveDesktopPrompts() {
+  return Array.from(activePrompts.values());
+}
+
+/** 订阅桌面确认/反问浮窗变化。 */
+export function onDesktopPromptsChanged(listener) {
+  if (typeof listener !== 'function') return { dispose() {} };
+  promptListeners.add(listener);
+  return { dispose() { promptListeners.delete(listener); } };
+}
+
+/** 从悬浮球对话面板或语音识别结果同步回答/关闭屏幕确认浮窗。 */
+export async function resolveDesktopPrompt({ promptId = '', optionId = '', customText = '', cancelled = false, source = 'panel' } = {}) {
+  if (process.platform !== 'win32' || !client) return { ok: false };
+  try {
+    const reply = await client.call('desktop_prompt_resolve', {
+      prompt_id: String(promptId || ''),
+      ...(optionId ? { option_id: String(optionId) } : {}),
+      ...(customText ? { custom_text: String(customText) } : {}),
+      cancelled: Boolean(cancelled),
+      source: String(source || 'panel')
+    }, 8000);
+    return { ok: Boolean(reply?.ok && reply?.data?.ok !== false), text: reply?.text || '' };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/** 开启/关闭准全双工语音对话的后台低开销桌面热帧池。 */
+export async function setDesktopHotWatch({ enabled = true, intervalMs = 450, maxWidth = 1120, quality = 72 } = {}) {
+  if (process.platform !== 'win32') return { ok: false };
+  if (!enabled) {
+    hotWatchState = null;
+    if (!client) return { ok: true, enabled: false };
+    try {
+      await client.call('desktop_hot_watch', { enabled: false }, 6000);
+      client.armIdle();
+    } catch {}
+    return { ok: true, enabled: false };
+  }
+  hotWatchState = { enabled: true, interval_ms: intervalMs, max_width: maxWidth, quality };
+  try {
+    const helper = getClient();
+    await helper.call('desktop_hot_watch', hotWatchState, 8000);
+    return { ok: true, enabled: true };
+  } catch (error) {
+    return { ok: false, error: error?.message || String(error) };
+  }
+}
+
+/** 亚毫秒级提取最近一帧桌面热帧截图及光标/前台窗口/悬停控件元数据。 */
+export async function peekDesktopHotFrame({ maxAgeMs = 4500, force = false } = {}) {
+  if (process.platform !== 'win32') return { ok: false };
+  try {
+    const helper = getClient();
+    const reply = await helper.call('desktop_hot_peek', { max_age_ms: maxAgeMs, force: Boolean(force) }, 8000);
+    if (!reply?.ok || !reply?.data) return { ok: false, error: reply?.text || '热帧不可用' };
+    return { ok: true, text: String(reply.text || ''), ...reply.data };
+  } catch (error) {
+    return { ok: false, error: error?.message || String(error) };
+  }
+}
+
+/** 用户开口说话（VAD Speech Onset）时立即软挂起正在执行的桌面动作，支持语音插话改道。 */
+export async function setDesktopVoiceHold(hold, maxMs = 8000) {
+  if (process.platform !== 'win32' || (!client && !hold)) return { ok: true, hold: false };
+  try {
+    const helper = getClient();
+    await helper.call('desktop_voice_hold', { hold: Boolean(hold), max_ms: maxMs }, 5000);
+    return { ok: true, hold: Boolean(hold) };
+  } catch {
+    return { ok: false, hold: false };
+  }
 }
 
 /** 网页端内部远程查看/操控接口（desktop_capture / remote_input / desktop_status / desktop_windows / desktop_app），不暴露给 AI 工具表。 */

@@ -163,7 +163,7 @@ namespace AllDe.WinCtl
     // 状态条：任务栏上方居中。
     internal static class Badge
     {
-        public enum Kind { Acting, Waiting, Paused, Resumed, Interrupted }
+        public enum Kind { Acting, Waiting, Paused, Resumed, Interrupted, Listening }
 
         public static Bitmap Render(Kind kind, string stepLabel, float s, int tick, double frac, out Size size)
         {
@@ -171,6 +171,7 @@ namespace AllDe.WinCtl
             switch (kind)
             {
                 case Kind.Waiting: label = "等你停手后继续"; dot = Overlay.Amber; break;
+                case Kind.Listening: label = "正在听你说话…"; dot = ActionStage.StageBlue; break;
                 case Kind.Paused: label = "AI 控制已暂停"; dot = Overlay.Paused; k = new[] { "Ctrl", "Shift", "Alt", "Backspace" }; keyTail = "恢复"; break;
                 case Kind.Resumed: label = "AI 控制已恢复"; dot = Overlay.AccentLight; k = new[] { "Esc", "Esc" }; keyTail = "急停"; break;
                 case Kind.Interrupted: label = "已交还控制权给用户"; dot = Overlay.Amber; break;
@@ -303,6 +304,7 @@ namespace AllDe.WinCtl
         static System.Windows.Forms.Timer linger;
         static int active;
         static bool waiting;
+        static bool voiceListening;
         static long noticeUntil;
         static long interruptedUntil;
         static long guideUntil; // 0 = 无自动过期（除非 HasGuideNow=false）
@@ -354,10 +356,13 @@ namespace AllDe.WinCtl
             ready.WaitOne(5000);
         }
 
+        public static bool IsStarted { get { return started; } }
+        public static void PostUi(MethodInvoker fn) { Post(fn); }
+
         public static void Stop()
         {
             if (!started) return;
-            Post(delegate { ClearGuidesUi(); Application.ExitThread(); });
+            Post(delegate { ActionStage.DisposeAll(); ClearGuidesUi(); Application.ExitThread(); });
         }
 
         static void Post(MethodInvoker fn)
@@ -383,13 +388,16 @@ namespace AllDe.WinCtl
         static long lastEnd;
         public static void SetStepLabel(string text) { stepLabel = text ?? ""; Post(Refresh); }
         public static void SetWaiting(bool on) { waiting = on; Post(Refresh); }
+        public static void SetVoiceListening(bool on) { voiceListening = on; Post(Refresh); }
         public static void ShowToggle(bool enabled)
         {
+            if (!enabled) ActionStage.Clear();
             noticeUntil = Guard.Now + (enabled ? 1500 : 3000);
             Post(Refresh);
         }
         public static void ShowInterrupted()
         {
+            ActionStage.Clear();
             interruptedUntil = Guard.Now + 2200;
             Post(Refresh);
         }
@@ -454,20 +462,21 @@ namespace AllDe.WinCtl
                 bool interrupted = now < interruptedUntil;
                 double fade = busy || notice || interrupted ? 1.0 : Math.Max(0, Math.Min(1.0, (LingerMs - sinceEnd) / (double)FadeMs));
 
-                bool showBadge = (acting && (on || notice)) || notice || interrupted;
-                bool showBorder = on && acting && !interrupted;
+                bool showBadge = (acting && (on || notice)) || notice || interrupted || (voiceListening && on);
+                bool showBorder = on && (acting || voiceListening) && !interrupted;
 
-                if (showBorder) ShowEdges((byte)(255 * fade), waiting ? Amber : AccentLight); else HideEdges();
+                if (showBorder) ShowEdges((byte)(255 * fade), voiceListening ? ActionStage.StageBlue : (waiting ? Amber : AccentLight)); else HideEdges();
                 if (showBadge)
                 {
                     Badge.Kind kind;
                     if (!on) kind = Badge.Kind.Paused;
+                    else if (voiceListening) kind = Badge.Kind.Listening;
                     else if (interrupted) kind = Badge.Kind.Interrupted;
                     else if (waiting) kind = Badge.Kind.Waiting;
                     else if (notice && !acting) kind = Badge.Kind.Resumed;
                     else kind = Badge.Kind.Acting;
                     string curStep = stepLabel ?? "";
-                    bool animate = kind == Badge.Kind.Waiting || kind == Badge.Kind.Acting;
+                    bool animate = kind == Badge.Kind.Waiting || kind == Badge.Kind.Acting || kind == Badge.Kind.Listening;
                     if (badgeKind != kind || lastRenderedStep != curStep || animate || !badge.IsShown)
                     {
                         Rectangle work = PrimaryWorkArea();

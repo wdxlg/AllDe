@@ -14,8 +14,37 @@ namespace AllDe.WinCtl
     {
         public static volatile bool Enabled = true;
         public static volatile bool HooksInstalled;
+        public static volatile bool VoiceHold;
+        static long voiceHoldUntil;
         public const int IdleMs = 1500;
         public const int MaxWaitMs = 60000;
+
+        public static void SetVoiceHold(bool hold, int maxMs)
+        {
+            VoiceHold = hold;
+            Interlocked.Exchange(ref voiceHoldUntil, hold ? Now + Math.Max(500, Math.Min(20000, maxMs)) : 0);
+            Overlay.SetVoiceListening(hold);
+            if (hold) ActionStage.Clear();
+            var ev = new System.Collections.Generic.Dictionary<string, object>();
+            ev["event"] = "voice_hold";
+            ev["hold"] = hold;
+            Program.Emit(ev);
+        }
+
+        public static bool IsVoiceHeld
+        {
+            get
+            {
+                if (!VoiceHold) return false;
+                if (Now >= Interlocked.Read(ref voiceHoldUntil))
+                {
+                    VoiceHold = false;
+                    Overlay.SetVoiceListening(false);
+                    return false;
+                }
+                return true;
+            }
+        }
 
         static readonly Stopwatch Clock = Stopwatch.StartNew();
         public static long Now { get { return Clock.ElapsedMilliseconds; } }
@@ -58,6 +87,11 @@ namespace AllDe.WinCtl
             {
                 Overlay.ShowToggle(false);
                 throw new ToolError("USER_INTERRUPTED", "用户已暂停 AI 桌面控制（已完成 " + completedSteps + "/" + totalSteps + " 步）。不要重试，请先询问用户。");
+            }
+            if (IsVoiceHeld)
+            {
+                ActionStage.Clear();
+                throw new ToolError("VOICE_BARGE_IN", "检测到用户开口说话插话（已完成 " + completedSteps + "/" + totalSteps + " 步），已暂停剩余动作并等待新语音指令。");
             }
             if (!HooksInstalled) return;
             long started = Interlocked.Read(ref batchStartAt);
@@ -158,6 +192,10 @@ namespace AllDe.WinCtl
                                                 Overlay.ClearGuide();
                                                 SetEnabled(false, "double_esc");
                                             });
+                                        }
+                                        else if (PromptOverlay.HasActive)
+                                        {
+                                            ThreadPool.QueueUserWorkItem(delegate { PromptOverlay.CancelAll("esc"); });
                                         }
                                         else if (Overlay.HasGuideNow)
                                         {
@@ -274,6 +312,12 @@ namespace AllDe.WinCtl
             while (true)
             {
                 RequireEnabled();
+                if (IsVoiceHeld)
+                {
+                    if (showed) Overlay.SetWaiting(false);
+                    ActionStage.Clear();
+                    throw new ToolError("VOICE_BARGE_IN", "用户正在语音说话插话，当前动作已暂停以听取新指令。");
+                }
                 if (IdleFor >= IdleMs && !PhysicalButtonHeld()) break;
                 if (Now - start >= MaxWaitMs)
                 {

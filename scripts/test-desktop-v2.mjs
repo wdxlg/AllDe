@@ -19,10 +19,10 @@ process.env.ALLDE_WINCTL_EXE = path.join(root, 'vendor', 'allde-winctl', 'bin', 
 
 test('desktop v2 tool catalog & permissions split', () => {
   assert.deepEqual(DESKTOP_TOOL_NAMES, [
-    'desktop_see', 'desktop_inspect', 'desktop_guide', 'desktop_wait',
+    'desktop_see', 'desktop_inspect', 'desktop_guide', 'desktop_prompt', 'desktop_wait',
     'desktop_act', 'desktop_uia', 'desktop_send_text', 'desktop_app'
   ]);
-  assert.deepEqual(DESKTOP_READ_TOOL_NAMES, ['desktop_see', 'desktop_inspect', 'desktop_guide', 'desktop_wait']);
+  assert.deepEqual(DESKTOP_READ_TOOL_NAMES, ['desktop_see', 'desktop_inspect', 'desktop_guide', 'desktop_prompt', 'desktop_wait']);
   assert.deepEqual(DESKTOP_ACT_TOOL_NAMES, ['desktop_act', 'desktop_uia', 'desktop_send_text', 'desktop_app']);
   for (const def of DESKTOP_TOOL_DEFINITIONS) {
     assert.ok(isDesktopToolName(def.name));
@@ -36,7 +36,7 @@ test('desktop v2 live winctl integration (see, inspect, guide, wait, act, remote
   try {
     const st = await invokeDesktopTool('desktop_inspect', { view: 'status' });
     assert.equal(st.isError, undefined, st.text);
-    assert.equal(st.structuredContent?.data?.version, '2.0.0');
+    assert.equal(st.structuredContent?.data?.version, '2.1.0');
 
     const wins = await invokeDesktopTool('desktop_inspect', { view: 'windows', include_minimized: false });
     assert.equal(wins.isError, undefined, wins.text);

@@ -109,7 +109,6 @@ namespace AllDe.WinCtl
                 if (modifiers != null) for (int i = modifiers.Count - 1; i >= 0; i--) up.Add(Key(modifiers[i], true));
                 if (up.Count > 0) Send(up.ToArray());
             }
-            Overlay.Flash(x, y);
         }
 
         public static void Scroll(int? x, int? y, string direction, int notches)
@@ -146,7 +145,6 @@ namespace AllDe.WinCtl
                 }
             }
             finally { Send(Mouse(f[1], 0, 0, 0)); }
-            Overlay.Flash(tx, ty);
         }
 
         // ---------- 键盘 ----------

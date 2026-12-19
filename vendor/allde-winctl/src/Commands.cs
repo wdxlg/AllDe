@@ -39,6 +39,31 @@ namespace AllDe.WinCtl
                         return new Result("OK: 界面自检 " + ms + " ms");
                     }
                 case "desktop_see": return Vision.See(a);
+                case "action_stage_test":
+                    {
+                        int x = Json.Int(a, "x", 420, 0, 10000), y = Json.Int(a, "y", 320, 0, 10000);
+                        var br = new System.Drawing.Rectangle(x - 50, y - 20, 100, 40);
+                        ActionStage.ShowAction("click", x, y, br, "自检：点击按钮", null);
+                        Thread.Sleep(90);
+                        ActionStage.ShowAction("type", x + 30, y + 10, br, "自检：输入文字", null);
+                        Thread.Sleep(90);
+                        ActionStage.ShowAction("scroll", x + 30, y + 10, br, "自检：向下滚动", "down");
+                        Thread.Sleep(90);
+                        ActionStage.Clear();
+                        return new Result("OK: ActionStage 可视化动效自检通过");
+                    }
+                case "desktop_hot_watch": return Vision.SetHotWatch(a);
+                case "desktop_hot_peek": return Vision.HotPeek(a);
+                case "desktop_voice_hold":
+                    {
+                        bool hold = Json.Bool(a, "hold", true);
+                        int maxMs = Json.Int(a, "max_ms", 8000, 500, 20000);
+                        Guard.SetVoiceHold(hold, maxMs);
+                        var vd = new A(); vd["hold"] = hold;
+                        return new Result(hold ? "OK: 已挂起当前桌面动作以接收语音插话" : "OK: 已解除语音挂起", vd);
+                    }
+                case "desktop_prompt": return PromptOverlay.RunPrompt(a);
+                case "desktop_prompt_resolve": return PromptOverlay.ResolveCommand(a);
                 case "desktop_guide": return Guide(a);
                 case "desktop_act": return Acting(delegate { return Act(a); });
                 case "desktop_status": return Status();
@@ -243,6 +268,11 @@ namespace AllDe.WinCtl
             {
                 var n = Uia.Find(w, target, aid);
                 desc = n.Desc;
+                if (n.HasRect)
+                {
+                    var br = new System.Drawing.Rectangle((int)Math.Round(n.Rect.X), (int)Math.Round(n.Rect.Y), Math.Max(16, (int)Math.Round(n.Rect.Width)), Math.Max(16, (int)Math.Round(n.Rect.Height)));
+                    ActionStage.ShowAction("uia", n.Cx, n.Cy, br, "正在操作控件 " + WinInfo.Clip(n.Desc, 22), null);
+                }
                 return Uia.Act(n, action, value, Str(a, "direction"), Str(a, "amount"), ref started);
             }, timeout, out res);
             if (!done)
@@ -266,7 +296,14 @@ namespace AllDe.WinCtl
 
         static int[] TargetPoint(A a, string verb, out string where)
         {
+            System.Drawing.Rectangle? unused;
+            return TargetPoint(a, verb, out where, out unused);
+        }
+
+        static int[] TargetPoint(A a, string verb, out string where, out System.Drawing.Rectangle? targetRect)
+        {
             where = null;
+            targetRect = null;
             string target = Str(a, "target"), aid = Str(a, "automation_id");
             if (!string.IsNullOrEmpty(target) || !string.IsNullOrEmpty(aid))
             {
@@ -282,6 +319,7 @@ namespace AllDe.WinCtl
                 if (Win.RootAt(n.Cx, n.Cy) != w.Hwnd)
                     throw new ToolError("OCCLUDED", n.Desc + " 所在位置 (" + n.Cx + "," + n.Cy + ") 被其他窗口挡住，什么都没" + verb + "。");
                 where = n.Desc;
+                targetRect = new System.Drawing.Rectangle((int)Math.Round(n.Rect.X), (int)Math.Round(n.Rect.Y), Math.Max(16, (int)Math.Round(n.Rect.Width)), Math.Max(16, (int)Math.Round(n.Rect.Height)));
                 return new[] { n.Cx, n.Cy };
             }
             // hark-winctl-winonly: 只给了 window（没有 target）时，先找到并切到该窗口；找不到就报错，绝不落到当前前台窗口。
@@ -335,6 +373,7 @@ namespace AllDe.WinCtl
                 {
                     var p = Json.Point(o);
                     if (p == null) throw new ToolError("INVALID_ARGUMENT", "points 每项是 [x, y]。");
+                    ActionStage.ShowAction("click", p[0], p[1], null, "正在点击 (" + p[0] + "," + p[1] + ")", null);
                     Input.Click(p[0], p[1], button, clicks, mods);
                     done.Add(p[0] + "," + p[1]);
                     Thread.Sleep(80);
@@ -342,8 +381,12 @@ namespace AllDe.WinCtl
                 return new Result("OK: 依次点击了 " + done.Count + " 个位置（" + string.Join("；", done) + "）" + (mods != null && mods.Count > 0 ? "，按住 " + ModText(a) : ""));
             }
             string where;
-            var pt = TargetPoint(a, "点", out where);
+            System.Drawing.Rectangle? tr;
+            var pt = TargetPoint(a, "点", out where, out tr);
             if (pt == null) throw new ToolError("INVALID_ARGUMENT", "需要 x、y，或 window + target（desktop_inspect 的标签/名字），或 points。");
+            string stageMode = clicks == 2 ? "double_click" : (button == "right" ? "right_click" : "click");
+            string verbLabel = clicks == 2 ? "双击" : (button == "right" ? "右键" : "点击");
+            ActionStage.ShowAction(stageMode, pt[0], pt[1], tr, "正在" + verbLabel + " " + (where != null ? WinInfo.Clip(where, 22) : "(" + pt[0] + "," + pt[1] + ")"), null);
             Input.Click(pt[0], pt[1], button, clicks, mods);
             string btn = button == "right" ? "右键" : button == "middle" ? "中键" : "左键";
             return new Result("OK: 在 (" + pt[0] + "," + pt[1] + ") " + btn + (clicks == 2 ? "双击" : clicks == 3 ? "三击" : "单击") + (where != null ? " " + where : "") + "；该处窗口：" + Under(pt[0], pt[1]));
@@ -376,7 +419,10 @@ namespace AllDe.WinCtl
             string text = Str(a, "text");
             if (text == null) throw new ToolError("INVALID_ARGUMENT", "需要 text。");
             string where;
-            var pt = TargetPoint(a, "输入", out where);
+            System.Drawing.Rectangle? tr;
+            var pt = TargetPoint(a, "输入", out where, out tr);
+            N.POINT curPt; N.GetCursorPos(out curPt);
+            ActionStage.ShowAction("type", pt != null ? pt[0] : curPt.X, pt != null ? pt[1] : curPt.Y, tr, "正在输入文字（" + text.Length + " 字）", null);
             if (pt != null) { Input.Click(pt[0], pt[1], "left", 1, null); Thread.Sleep(80); }
             string caret = (Str(a, "caret_position") ?? "idle").ToLowerInvariant(); // hark-winctl-typeparity
             if (caret == "start") { Input.Combo(Input.ParseCombo("home")); Thread.Sleep(30); }
@@ -397,9 +443,13 @@ namespace AllDe.WinCtl
         static Result Scroll(A a)
         {
             string where;
-            var pt = TargetPoint(a, "滚动", out where);
+            System.Drawing.Rectangle? tr;
+            var pt = TargetPoint(a, "滚动", out where, out tr);
             string dir = (Str(a, "direction") ?? "down").ToLowerInvariant();
             int amount = Json.Int(a, "amount", 3, 1, 30);
+            N.POINT c0; N.GetCursorPos(out c0);
+            int sx = pt != null ? pt[0] : c0.X, sy = pt != null ? pt[1] : c0.Y;
+            ActionStage.ShowAction("scroll", sx, sy, tr, "正在向" + (dir == "up" ? "上" : dir == "left" ? "左" : dir == "right" ? "右" : "下") + "滚动", dir);
             if (pt != null) Input.Scroll(pt[0], pt[1], dir, amount); else Input.Scroll(null, null, dir, amount);
             N.POINT cur; N.GetCursorPos(out cur);
             return new Result("OK: 在 (" + cur.X + "," + cur.Y + ") 向" + (dir == "up" ? "上" : dir == "left" ? "左" : dir == "right" ? "右" : "下") + "滚动 " + amount + " 格" + (where != null ? "（" + where + "）" : "") + "；该处窗口：" + Under(cur.X, cur.Y));
@@ -408,17 +458,20 @@ namespace AllDe.WinCtl
         static Result Move(A a)
         {
             string where;
-            var pt = TargetPoint(a, "移动", out where);
+            System.Drawing.Rectangle? tr;
+            var pt = TargetPoint(a, "移动", out where, out tr);
             if (pt == null) throw new ToolError("INVALID_ARGUMENT", "需要 x、y 或 window + target。");
             if (Json.Bool(a, "drag", false))
             {
                 object fv; int[] from = null;
                 if (a.TryGetValue("from", out fv)) from = Json.Point(fv);
                 if (from == null) { N.POINT c; N.GetCursorPos(out c); from = new[] { c.X, c.Y }; }
+                ActionStage.ShowAction("move", pt[0], pt[1], tr, "正在拖动到 (" + pt[0] + "," + pt[1] + ")", null);
                 Input.Drag(from[0], from[1], pt[0], pt[1], Str(a, "button") ?? "left", Json.Int(a, "duration_ms", 400, 50, 5000));
                 return new Result("OK: 从 (" + from[0] + "," + from[1] + ") 拖到 (" + pt[0] + "," + pt[1] + ")");
             }
             Guard.WaitForUser();
+            ActionStage.ShowAction("move", pt[0], pt[1], tr, "移至 " + (where != null ? WinInfo.Clip(where, 22) : "(" + pt[0] + "," + pt[1] + ")"), null);
             Input.MoveTo(pt[0], pt[1]);
             return new Result("OK: 鼠标移到 (" + pt[0] + "," + pt[1] + ")" + (where != null ? " " + where : "") + "；该处窗口：" + Under(pt[0], pt[1]));
         }
@@ -431,6 +484,8 @@ namespace AllDe.WinCtl
             var combo = Input.ParseCombo(keys);
             // hark-winctl-shortcutwin: 给了 window 时先切到该窗口（找不到就报错），按键不会落到别的窗口。
             if (!string.IsNullOrEmpty(Str(a, "window"))) { string wh; TargetPoint(a, "按键", out wh); }
+            N.POINT curKey; N.GetCursorPos(out curKey);
+            ActionStage.ShowAction("uia", curKey.X, curKey.Y, null, "快捷键 " + keys, null);
             for (int i = 0; i < repeat; i++) { Input.Combo(combo); if (i + 1 < repeat) Thread.Sleep(50); }
             var fgh = N.GetForegroundWindow();
             var fg = Win.Info(fgh, fgh);
@@ -942,7 +997,7 @@ namespace AllDe.WinCtl
                 }
                 catch (ToolError te)
                 {
-                    if (te.Code == "USER_INTERRUPTED" || te.Code == "CONTROL_OFF") throw;
+                    if (te.Code == "USER_INTERRUPTED" || te.Code == "CONTROL_OFF" || te.Code == "VOICE_BARGE_IN") throw;
                     throw new ToolError(te.Code, "第 " + (i + 1) + "/" + stepList.Count + " 步（" + op + "）失败：" + te.Message + (logs.Count > 0 ? " | 已完成：" + string.Join("；", logs.ToArray()) : ""));
                 }
 
@@ -1043,6 +1098,7 @@ namespace AllDe.WinCtl
             if (root != w.Hwnd)
                 throw new ToolError("OCR_OCCLUDED", "(" + hit.Cx + "," + hit.Cy + ") 被 " + WinInfo.Quote(root != IntPtr.Zero ? N.WindowText(root) : "无") + " 挡住，不是 hwnd:" + w.Id + "；什么都没点。");
             string button = (Str(a, "button") ?? "left").ToLowerInvariant();
+            ActionStage.ShowAction("click", hit.Cx, hit.Cy, new System.Drawing.Rectangle(hit.L, hit.T, Math.Max(16, hit.R - hit.L), Math.Max(16, hit.B - hit.T)), "正在点击「" + WinInfo.Clip(text, 20) + "」", null);
             Input.Click(hit.Cx, hit.Cy, button, Json.Int(a, "clicks", 1, 1, 3), null);
             return new Result("OK: 点击了 " + WinInfo.Quote(text) + " (" + hit.Cx + "," + hit.Cy + ")，hwnd:" + w.Id + "（所在行 " + WinInfo.Quote(WinInfo.Clip(hit.Text, 60)) + "，OCR " + lang + "）");
         }
@@ -1093,6 +1149,19 @@ namespace AllDe.WinCtl
             }, 8000, out found);
             if (!ok) throw new ToolError("ACTION_TIMEOUT", "在 hwnd:" + w.Id + " 里定位输入框太久，什么都没输入。");
             input = found[0] as AutomationElement; before = found[1] as string; desc = found[2] as string;
+            if (input != null)
+            {
+                try
+                {
+                    var ir = input.Current.BoundingRectangle;
+                    if (!ir.IsEmpty && ir.Width > 4 && ir.Height > 4)
+                    {
+                        var br = new System.Drawing.Rectangle((int)Math.Round(ir.X), (int)Math.Round(ir.Y), (int)Math.Round(ir.Width), (int)Math.Round(ir.Height));
+                        ActionStage.ShowAction("type", br.X + br.Width / 2, br.Y + br.Height / 2, br, "正在发送文字（" + text.Length + " 字）", null);
+                    }
+                }
+                catch { }
+            }
             if (input == null) desc = "当前焦点（没找到 UIA 输入框）";
             Thread.Sleep(40);
             if (N.GetForegroundWindow() != w.Hwnd) throw new ToolError("FOCUS_LOST", "hwnd:" + w.Id + " 在输入前失去了焦点，什么都没输入。");

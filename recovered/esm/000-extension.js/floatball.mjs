@@ -4,6 +4,7 @@
 // 请求、流式回复与审批来自工作台的同一个临时模型，不读写共享历史。
 // 与主进程只通过 <userData>/floatball/ 下的小文件交换（config.json / endpoint.json / command.json / status.json）。
 import { ocWrNormalizeChat } from "./web-remote.mjs";
+import { getActiveDesktopPrompts, resolveDesktopPrompt, setDesktopHotWatch, peekDesktopHotFrame, setDesktopVoiceHold } from "./desktop-control.mjs";
 
 var OC_FB_IMAGE_TYPES = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp" };
 var OC_FB_STATIC = { "panel.js": "text/javascript; charset=utf-8", "panel.css": "text/css; charset=utf-8", "oc-model-picker.js": "text/javascript; charset=utf-8" };
@@ -247,7 +248,7 @@ function ocRegisterFloatBall(context, output2) {
         settings: { show: s.show, quickPrompts: s.quickPrompts, defaultWorkspace: s.defaultWorkspace, hotkey: s.hotkey },
         themeKind: themeKind(), themeColors: activeThemeColors(),
         models, model: String(st?.model || ""), modes: Array.isArray(st?.modes) ? st.modes : [], mode: String(st?.mode || ""), effort: st?.effort || null,
-        permission, workspace, workbenchError: st?.error || ""
+        permission, workspace, desktopPrompts: getActiveDesktopPrompts(), workbenchError: st?.error || ""
       });
     }
     if (p === "/fb/api/chat" && method === "GET") {
@@ -263,10 +264,20 @@ function ocRegisterFloatBall(context, output2) {
         const attachments = attachmentsOf(byId.get(turn.id));
         if (attachments.length) turn.attachments = attachments;
       }
+      const desktopPrompts = getActiveDesktopPrompts();
       const last = view.turns.at(-1);
-      if (last && approvals.length) last.state = "input";
+      if (last && (approvals.length || desktopPrompts.length)) last.state = "input";
       else if (last && running && last.state === "complete") last.state = "pending";
-      return sendJson(res, 200, { chat: { ...view, running, own: true }, sessionResource: resource, approvals });
+      return sendJson(res, 200, { chat: { ...view, running, own: true }, sessionResource: resource, approvals, desktopPrompts });
+    }
+    if (p === "/fb/api/prompts" && method === "GET") {
+      return sendJson(res, 200, { prompts: getActiveDesktopPrompts() });
+    }
+    if (p === "/fb/api/hot-frame" && method === "GET") {
+      const hf = await peekDesktopHotFrame({ maxAgeMs: 5000 });
+      if (!hf?.ok) return sendJson(res, 200, { ok: false });
+      const { image_base64: _img, ...meta } = hf;
+      return sendJson(res, 200, meta);
     }
     // fb-ctx-20261126：「添加上下文」下拉的数据（与聊天输入栏 "+" 下拉同源：当前文件 / 选区 / 已打开 / 工作区文件夹 / 问题 / 终端；搜索时加文件、文件夹、符号）
     // model-picker-unify-20261218：悬浮球的模型列表与 Chat 同一份实现（oc-model-picker.js），「子代理」页签的数据与 Chat 列表同源（allde.subagents.list）
@@ -434,6 +445,25 @@ function ocRegisterFloatBall(context, output2) {
       }
       const model = body.model && typeof body.model === "object" ? { vendor: String(body.model.vendor || "").slice(0, 200), id: String(body.model.id || "").slice(0, 300) } : null;
       const draftConfig = !key && body.draftConfig && typeof body.draftConfig === "object" ? body.draftConfig : undefined;
+      const interrupt = body.interrupt === true;
+      const steer = body.steer === true;
+      const voiceTurn = body.voiceTurn === true;
+      const hotFrame = body.hotFrame === true;
+      let voiceContext = "";
+      if (hotFrame) {
+        const hf = await peekDesktopHotFrame({ maxAgeMs: 5000 }).catch(() => null);
+        if (hf?.ok && typeof hf.image_base64 === "string" && hf.image_base64) {
+          const cur = Array.isArray(hf.cursor) && hf.cursor.length >= 2 ? `${hf.cursor[0]},${hf.cursor[1]}` : "";
+          const hov = typeof hf.hovered === "string" && hf.hovered ? hf.hovered : "";
+          const fgTitle = hf.foreground && typeof hf.foreground.title === "string" ? hf.foreground.title : "";
+          if (images.length === 0) {
+            images.push({ name: `实时画面${cur ? ` (${cur})` : ""}.jpg`, mime: hf.mime_type || "image/jpeg", data: hf.image_base64 });
+          }
+          if (voiceTurn) {
+            voiceContext = `【Skydive 实时全双工语音对话】已附带用户开口瞬间的桌面热帧截图${cur ? `；当前鼠标物理坐标=(${cur})` : ""}${hov ? `，指向控件=${hov}` : ""}${fgTitle ? `，前台窗口="${fgTitle.slice(0, 80)}"` : ""}。请直接结合实时截图执行桌面操作或给出简明自然的口语化回复（适合语音朗读，避免不必要的大段标记）；若涉及付款/删除/外发等高风险操作或多目标歧义，调用 desktop_prompt 在目标位置和对话面板同步弹出选择浮窗。`;
+          }
+        }
+      }
       const actual = key || body.draftKey;
       const r = await serial(async () => {
         if (!key) {
@@ -443,13 +473,34 @@ function ocRegisterFloatBall(context, output2) {
           temporary = { key: actual, sessionResource: created.sessionResource };
         }
         try {
-          return await exec("allde.chat.floatBall", { action: "sendTemporary", key, sessionResource: fbResource(actual), text, model, draftConfig, images, files, contexts, workspace });
+          return await exec("allde.chat.floatBall", { action: "sendTemporary", key, sessionResource: fbResource(actual), text, model, draftConfig, images, files, contexts, workspace, interrupt, steer, voiceContext });
         } catch (error) {
           if (!key) await releaseTemporary().catch(() => {});
           throw error;
         }
       });
       return sendJson(res, 200, { ok: true, key: actual, images: r?.images ?? images.length, files: r?.files ?? files.length });
+    }
+    if (p === "/fb/api/voice-mode") {
+      const enabled = body.enabled === true;
+      const r = await setDesktopHotWatch({ enabled });
+      if (!enabled) await setDesktopVoiceHold(false).catch(() => {});
+      return sendJson(res, 200, { ok: r?.ok !== false, enabled });
+    }
+    if (p === "/fb/api/voice-hold") {
+      const hold = body.hold !== false;
+      await setDesktopVoiceHold(hold, Number(body.maxMs) || 8000);
+      return sendJson(res, 200, { ok: true, hold });
+    }
+    if (p === "/fb/api/prompt-resolve") {
+      const r = await resolveDesktopPrompt({
+        promptId: typeof body.promptId === "string" ? body.promptId : (typeof body.id === "string" ? body.id : ""),
+        optionId: typeof body.optionId === "string" ? body.optionId : (typeof body.option === "string" ? body.option : ""),
+        customText: typeof body.customText === "string" ? body.customText : (typeof body.text === "string" ? body.text : ""),
+        cancelled: body.cancelled === true,
+        source: typeof body.source === "string" ? body.source : "panel"
+      });
+      return sendJson(res, 200, { ok: r.ok === true, text: r.text || "" });
     }
     if (p === "/fb/api/stop") {
       await exec("allde.chat.floatBall", { action: "stopTemporary", sessionResource: fbResource(body.key) });
@@ -573,6 +624,8 @@ function ocRegisterFloatBall(context, output2) {
   );
   return {
     dispose() {
+      void setDesktopHotWatch({ enabled: false }).catch(() => {});
+      void setDesktopVoiceHold(false).catch(() => {});
       void serial(() => releaseTemporary()).catch(() => {});
       for (const d of disposables) { try { d.dispose(); } catch {} }
       for (const id of panelLoops.keys()) void releasePanelLoop(id).catch(() => {});

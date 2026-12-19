@@ -23,7 +23,7 @@ export const MEMBER_TOOL_CATEGORIES = [
   { id: 'command', label: '运行命令', hint: 'run_command、send_command_input 及其输出 / 取消' },
   { id: 'browser', label: '浏览器 / 屏幕查看', hint: 'see_now 和名字含 browser 的内置工具' },
   // hark-winctl
-  { id: 'desktop', label: '桌面控制（Skydive 操控 / 窗口）', hint: 'desktop_see、desktop_act、desktop_guide、desktop_uia 等 desktop_* 工具' }
+  { id: 'desktop', label: '桌面控制（Skydive 操控 / 窗口）', hint: 'desktop_see、desktop_act、desktop_guide、desktop_prompt、desktop_uia 等 desktop_* 工具' }
 ];
 export const MEMBER_CONFIRM_KINDS = [
   { id: 'command', label: '运行命令' },
