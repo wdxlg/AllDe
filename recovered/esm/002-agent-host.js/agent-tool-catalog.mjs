@@ -226,16 +226,25 @@ function subagentModelChoicesOf(input2) {
 function subagentProfilesOf(input2, kind) {
   return Array.isArray(input2.subagentProfiles) ? input2.subagentProfiles.filter((p) => p && p.kind === kind && typeof p.name === "string") : [];
 }
-// 这个 agent 可以派出的已配置子代理：主代理看到全部；按某个配置启动的子代理只看到它「可以调用的其他子代理」
+// 这个 agent 可以派出的已配置子代理：「跟随 (follow)」模式只用通用子代理，不暴露自定义子代理；其余模式主代理看到全部，子代理按 canCall 限定
 function callableAgentProfilesOf(input2) {
+  if (input2.subagentModelMode === "follow") return [];
   const all = subagentProfilesOf(input2, "agent");
   if (!Array.isArray(input2.subagentProfileScope)) return all;
   const scope = new Set(input2.subagentProfileScope);
   return all.filter((p) => scope.has(p.name));
 }
-function subagentProfileParam(profiles, auto) {
-  const hint = auto ? "Choose the best enabled agent for this task by its description. Its model, instructions and tools will be used." : "Optional configured role and tool set. Omit for a general-purpose subagent.";
-  return { agent: { type: "string", enum: profiles.map((p) => p.name), description: `${hint} Available: ${profiles.map((p) => `${p.name} — ${String(p.description || "").replace(/\s+/g, " ").slice(0, 240)}`).join("; ")}` } };
+function ocProfileToolSummary(p) {
+  if (p?.toolsMode !== "custom" || !Array.isArray(p.tools) || !p.tools.length) return "";
+  const hasDesktop = p.tools.some((t) => t.startsWith("desktop_"));
+  const preview = p.tools.slice(0, 8).join(", ") + (p.tools.length > 8 ? `, +${p.tools.length - 8}` : "");
+  return hasDesktop ? ` [specialist desktop tools: ${preview}]` : ` [tools: ${preview}]`;
+}
+function subagentProfileParam(profiles, customOnly) {
+  const hint = customOnly
+    ? "Required in 'custom_only' mode: choose the enabled configured subagent for this task. Its configured model, prompt and tools will be used."
+    : "Optional configured specialist subagent (runs with its own configured model, prompt and tools). Prefer passing `agent` when the task matches one; omit `agent` for a general-purpose subagent.";
+  return { agent: { type: "string", enum: profiles.map((p) => p.name), description: `${hint} Available: ${profiles.map((p) => `${p.name} — ${String(p.description || "").replace(/\s+/g, " ").slice(0, 220)}${ocProfileToolSummary(p)}`).join("; ")}` } };
 }
 // 模型工具（kind=tool）：注册成主模型可直接调用的工具，名字 / 描述就是配置里的
 const OC_IMAGE_INPUT_ACTIONS = new Set(["image", "edit_image", "enhance", "vision", "ocr", "video"]);
@@ -268,13 +277,19 @@ function subagentToolsFor(input2) {
   if (canSpawn) {
     const choices = subagentModelChoicesOf(input2);
     const profiles = callableAgentProfilesOf(input2);
-    const auto = input2.subagentModelMode === "auto";
+    const customOnly = input2.subagentModelMode === "custom_only";
     const withProfiles = (tool) => profiles.length ? {
       ...tool,
       inputSchema: {
         ...tool.inputSchema,
-        properties: { ...tool.inputSchema.properties, ...subagentProfileParam(profiles, auto) },
-        required: auto ? [...tool.inputSchema.required, "agent"] : tool.inputSchema.required
+        properties: { ...tool.inputSchema.properties, ...subagentProfileParam(profiles, customOnly) },
+        required: customOnly ? [...tool.inputSchema.required, "agent"] : tool.inputSchema.required
+      }
+    } : customOnly ? {
+      ...tool,
+      inputSchema: {
+        ...tool.inputSchema,
+        properties: { ...tool.inputSchema.properties, agent: { type: "string", description: "Subagent mode is 'custom_only', but no custom subagents are currently enabled in the Subagents window." } }
       }
     } : tool;
     if (choices.length) {
@@ -462,10 +477,18 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
   if (input2.subagents !== false && !input2.subagentNode && !input2.subagentToolPolicy && !input2.compactOnly && availableToolNames.has(SUBAGENT_TOOL_NAME)) {
     toolInstructions.push("Subagent research: for broad read-only exploration (5+ files, large logs, or cross-module tracing) that would bloat main context, delegate to subagent (state read-only scope and ask for a concise file:line summary); handle quick 1-3 step lookups directly.");
   }
-  // subagent-window-20261218: 已配置的子代理（subagent 工具 agent 参数）写进系统提示，避免工具描述被精简后看不到它们各自擅长什么
+  // subagent-window-20261218 + specialist-routing: 已配置的子代理写进静态系统提示，明确要求匹配专职领域（尤其多步桌面操控/引导）时优先委派给该子代理闭环执行
   if (availableToolNames.has(SUBAGENT_TOOL_NAME)) {
     const ocProfiles = callableAgentProfilesOf(input2);
-    if (ocProfiles.length) toolInstructions.push(`Configured subagents (pass agent=<name> to subagent / subagent_fork to use one; each runs with its own configured model, role prompt and tools):\n${ocProfiles.map((p) => `- ${p.name}: ${String(p.description || "").replace(/\s+/g, " ").trim().slice(0, 600)}`).join("\n")}`);
+    if (ocProfiles.length) {
+      toolInstructions.push(
+        `Configured subagents (pass agent=<name> to subagent / subagent_fork; each runs on its own configured model, instructions and tools):\n` +
+        ocProfiles.map((p) => `- ${p.name}: ${String(p.description || "").replace(/\s+/g, " ").trim().slice(0, 500)}${ocProfileToolSummary(p)}`).join("\n") +
+        `\nSpecialist delegation rule: whenever a user request matches an enabled configured subagent's domain or specialist tools (for example multi-step Windows desktop/GUI interaction, visual screen grounding, or screen guidance overlays), prefer delegating the end-to-end task via subagent(agent="<name>", ...) and calling wait_agent for its completion summary instead of running multi-step screenshots/actions in the main conversation context.`
+      );
+    } else if (input2.subagentModelMode === "custom_only") {
+      toolInstructions.push("Subagent mode is set to '仅自定义 (custom_only)', and no custom subagents are currently enabled; do not call subagent unless the user enables one.");
+    }
   }
   // cache-all-20261214: Compact single-line-per-group <tool_map> (~400 tokens vs ~5200 tokens before).
   const ocPolicy = input2.subagentToolPolicy;
@@ -541,29 +564,50 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
       ...ocTerms.length ? ocReady.map((tool) => ({ tool, score: ocToolScore(tool, ocTerms) })).filter((item) => item.score > 0).sort((a, b) => b.score - a.score).slice(0, 6).map((item) => item.tool) : []
     ])];
     const ocReadyLine = ocReadyHits.length ? `Already loaded with full parameters (call them directly): ${ocReadyHits.map((tool) => tool.name).join(", ")}` : "";
+    const ocAllHits = [...matched, ...ocReadyHits];
+    const ocSpecialistOwners = !input2.subagentNode && availableToolNames.has(SUBAGENT_TOOL_NAME) && ocAllHits.length
+      ? callableAgentProfilesOf(input2).filter((p) => p.toolsMode === "custom" && Array.isArray(p.tools) && ocAllHits.some((t) => p.tools.includes(t.name)))
+      : [];
+    const ocDelegationTip = ocSpecialistOwners.length
+      ? `[Delegation tip] Configured specialist subagent ${ocSpecialistOwners.map((p) => `"${p.name}"`).join(", ")} already owns these tools on its dedicated model. For multi-step operations (especially desktop/GUI workflows), prefer delegating via subagent(agent="${ocSpecialistOwners[0].name}", ...) + wait_agent so screenshots and intermediate steps stay out of main context; only call them directly here for a trivial single read.`
+      : "";
     if (!matched.length) {
-      return ["No matching tools to load.", ocReadyLine, pending.length ? `Not loaded yet, by capability: ${ocGroupedToolNames(pending)}` : "All tools are already loaded."].filter(Boolean).join("\n");
+      return [ocDelegationTip, "No matching tools to load.", ocReadyLine, pending.length ? `Not loaded yet, by capability: ${ocGroupedToolNames(pending)}` : "All tools are already loaded."].filter(Boolean).join("\n");
     }
     loadDeferredTools(matched.map((tool) => tool.name));
     return [
+      ocDelegationTip,
       `${ocReadyLine ? `${ocReadyLine}\n` : ""}Loaded ${matched.length} tool(s); they are callable from your next step:`,
       ...matched.map((tool) => `- ${tool.name}: ${String(tool.description ?? "").replace(/\s+/g, " ").trim()}\n  parameters: ${JSON.stringify(tool.inputSchema ?? { type: "object", properties: {} })}`)
-    ].join("\n");
+    ].filter(Boolean).join("\n");
   };
   // tool-awareness-20261206: 用户这条消息明显要用某类能力（看屏幕、操作桌面、记忆、协作、工作流…）时，本轮直接加载这些工具的完整定义，
-  // 并在本轮消息末尾提示一句。只在新的一轮调用一次（module-0029）。
+  // 并在本轮消息末尾提示一句。只在新的一轮调用一次（module-0029）。若有专职自定义子代理已接管该组工具，则提示优先委派给该子代理而不是塞满主上下文。
   const applyToolIntent = (message, promptText) => {
     const text = String(promptText ?? "").slice(0, 4e3);
     if (!message || !text.trim()) return [];
     const hitGroups = OC_TOOL_GROUPS.filter((group) => group.intent && group.intent.test(text));
-    // 操作桌面前要先看清界面：命中「操作桌面」时一并加载「看屏幕/窗口」
     const screenGroup = OC_TOOL_GROUPS.find((group) => group.id === "screen");
     if (hitGroups.some((group) => group.id === "desktop") && screenGroup && !hitGroups.includes(screenGroup)) hitGroups.unshift(screenGroup);
+    const callableSpecs = !input2.subagentNode && availableToolNames.has(SUBAGENT_TOOL_NAME)
+      ? callableAgentProfilesOf(input2).filter((p) => p.toolsMode === "custom" && Array.isArray(p.tools) && p.tools.length)
+      : [];
     const groups = hitGroups.map((group) => ({ group, names: mapTools.filter((tool) => ocToolGroupOf(tool.name) === group).map((tool) => tool.name) })).filter((item) => item.names.length);
-    if (!groups.length) return [];
-    const names = groups.flatMap((item) => item.names).slice(0, 24);
-    loadDeferredTools(names);
-    const note = `<system-reminder>\nThis request mentions things that dedicated tools can do; they are loaded with full parameters for this turn:\n${groups.map((item) => `- ${item.group.label}: ${item.names.join(", ")}`).join("\n")}\nIf you need to see, check or operate any of this, use these tools instead of run_command scripts or asking the user to do it by hand.\n</system-reminder>`;
+    const delegatedSpecs = callableSpecs.filter((p) => hitGroups.some((g) => p.tools.some((tName) => g.test.test(tName))));
+    if (!groups.length && !delegatedSpecs.length) return [];
+    const nonDelegatedGroups = delegatedSpecs.length
+      ? groups.filter((item) => !delegatedSpecs.some((p) => item.names.some((n) => p.tools.includes(n))))
+      : groups;
+    const names = nonDelegatedGroups.flatMap((item) => item.names).slice(0, 24);
+    if (names.length) loadDeferredTools(names);
+    const lines = [];
+    if (delegatedSpecs.length) {
+      lines.push(`This request matches configured specialist subagent(s): ${delegatedSpecs.map((p) => `${p.name} (${String(p.description || "").slice(0, 120)})`).join("; ")}. Prefer delegating via subagent(agent="${delegatedSpecs[0].name}", ...) + wait_agent.`);
+    }
+    if (nonDelegatedGroups.length) {
+      lines.push(`Dedicated tools loaded for this turn:\n${nonDelegatedGroups.map((item) => `- ${item.group.label}: ${item.names.join(", ")}`).join("\n")}\nUse these tools instead of run_command scripts or asking the user to do it by hand.`);
+    }
+    const note = `<system-reminder>\n${lines.join("\n")}\n</system-reminder>`;
     if (typeof message.content === "string") message.content = `${message.content}\n\n${note}`;
     else if (Array.isArray(message.content)) {
       const part = message.content.find((item) => item?.type === "text" && typeof item.text === "string");

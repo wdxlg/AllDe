@@ -502,10 +502,11 @@ function ocProfileOverrides(raw) {
 function ocProfileEnabled(p, overrides) {
   return Object.hasOwn(overrides, p.id) ? overrides[p.id] : p.enabled !== false;
 }
+const OC_SUBAGENT_MODEL_MODES = new Set(["follow", "custom_only", "custom_and_follow", "auto"]);
 function ocNormalizeSubagentOptions(value) {
   const v = value && typeof value === "object" ? value : {};
   const model = ocSubagentModelRef(v.model);
-  const auto = v.modelMode === "auto" || (!v.modelMode && !model && v.allowModelChoice === true);
+  const modeKey = OC_SUBAGENT_MODEL_MODES.has(v.modelMode) ? v.modelMode : !v.modelMode && !model && v.allowModelChoice === true ? "auto" : "";
   const allowed = [];
   for (const item of Array.isArray(v.allowedModels) ? v.allowedModels : []) {
     const ref = ocSubagentModelRef(item);
@@ -516,8 +517,8 @@ function ocNormalizeSubagentOptions(value) {
     maxDepth: Number.isSafeInteger(v.maxDepth) && v.maxDepth >= 1 ? v.maxDepth : 1,
     // 旧版（chat-subagent-opts）的 max 沿用为并行数量上限
     maxActive: Number.isSafeInteger(v.maxActive) && v.maxActive > 0 ? v.maxActive : Number.isSafeInteger(v.max) && v.max > 0 ? v.max : 0,
-    modelMode: auto ? "auto" : model && v.modelMode !== "follow" ? "fixed" : "follow",
-    model: auto || v.modelMode === "follow" ? null : model,
+    modelMode: modeKey || (model ? "fixed" : "follow"),
+    model: modeKey ? null : model,
     toolRoutes: ocToolRoutes(v.toolRoutes),
     profileEnabled: ocProfileOverrides(v.profileEnabled),
     allowModelChoice: false,
@@ -761,7 +762,11 @@ function ocSubagentModelName(m) {
   return m ? m.name || m.id : "";
 }
 function ocSubagentSelectionLabel(o) {
-  return o.model ? ocSubagentModelName(o.model) : o.modelMode === "auto" ? "自选" : "跟随";
+  if (o.model) return ocSubagentModelName(o.model);
+  if (o.modelMode === "custom_only") return "仅自定义";
+  if (o.modelMode === "custom_and_follow") return "自定义和跟随";
+  if (o.modelMode === "auto") return "自选";
+  return "跟随";
 }
 function ocEnsureSubagentStyle(doc) {
   if (!doc || doc.getElementById("oc-subagent-chip-style")) return;
@@ -892,13 +897,15 @@ var OcSubagentOptionsViewItem = class extends BaseActionViewItem {
       current: o.model ?? void 0,
       title: OC_SUBAGENT_TEXT.modelTitle,
       extras: [
-        { key: "follow", label: "跟随", badge: "当前模型", description: "使用发起任务的模型" },
-        { key: "auto", label: "自选", badge: hasAgents ? "按任务选择" : "暂无，跟随", description: "由模型按任务从已启用的子代理中选择；没有可用配置时跟随当前模型" }
+        { key: "follow", label: "跟随", badge: "当前模型", description: "仅使用通用子代理，模型跟随当前发起任务的模型" },
+        { key: "custom_only", label: "仅自定义", badge: hasAgents ? "仅限已配置" : "暂无配置", description: "仅允许调用「子代理」窗口中已启用的自定义子代理，按各自配置的模型运行" },
+        { key: "custom_and_follow", label: "自定义和跟随", badge: hasAgents ? "自定义 + 跟随" : "跟随当前", description: "既可调用自定义子代理（用其配置的模型），也可创建跟随当前模型的通用子代理" },
+        { key: "auto", label: "自选", badge: "全部模型可选", description: "包含自定义子代理与跟随子代理，并允许主模型从所有可用模型中自选子代理模型" }
       ],
       extraSelected: o.model ? void 0 : o.modelMode
     });
     if (!picked || signal.aborted) return;
-    if (picked.extra === "follow" || picked.extra === "auto") this.setOptions({ modelMode: picked.extra, model: null });
+    if (OC_SUBAGENT_MODEL_MODES.has(picked.extra)) this.setOptions({ modelMode: picked.extra, model: null });
     else if (picked.vendor && picked.id) this.setOptions({ modelMode: "fixed", model: ocSubagentModelRef(picked) });
     if (!signal.aborted) this.actionWidgetService.focusItemById("allde.subagents.model");
   }
@@ -975,7 +982,7 @@ var OcSubagentOptionsViewItem = class extends BaseActionViewItem {
     const missing = o.model && !this.availableModels().some((m) => same(m, o.model));
     const modelName = ocSubagentSelectionLabel(o) + (missing ? `（${OC_SUBAGENT_TEXT.unavailable}）` : "");
     const modelSelect = Object.assign(toAction({ id: "allde.subagents.model", label: OC_SUBAGENT_TEXT.modelTitle,
-      tooltip: `${modelName}\n跟随当前模型、按任务自选子代理，或指定一个模型`, run: () => void 0
+      tooltip: `${modelName}\n跟随 / 仅自定义 / 自定义和跟随 / 自选（含全部可用模型），或直接指定某一个模型`, run: () => void 0
     }), { ocValue: modelName, ocKeepOpen: true, ocSelect: (row) => this.pickDefaultModel(row, signal) });
     // 与递归深度、模型共用默认值和会话快照；不从快捷菜单写全局配置文件。
     const profiles = Array.isArray(this.ocProfiles) ? this.ocProfiles : [];

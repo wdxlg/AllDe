@@ -412,10 +412,11 @@ function parseAgentRunInput(params) {
     subagents: row.subagents === false ? false : void 0,
     subagentMaxDepth: Number.isSafeInteger(row.subagentMaxDepth) && Number(row.subagentMaxDepth) >= 0 ? Number(row.subagentMaxDepth) : void 0,
     subagentMaxActive: Number.isSafeInteger(row.subagentMaxActive) && Number(row.subagentMaxActive) >= 1 ? Number(row.subagentMaxActive) : void 0,
-    // 三态设置不附加可自由选择的模型路线；旧调用方仍按原来的白名单校验。
-    subagentModelMode: ["follow", "fixed", "auto"].includes(row.subagentModelMode) ? row.subagentModelMode : void 0,
-    subagentModel: ["auto", "follow"].includes(row.subagentModelMode) ? void 0 : parseSubagentModel(row.subagentModel),
-    subagentModelChoices: row.subagentModelMode ? void 0 : parseSubagentModelChoices(row.subagentModelChoices),
+    // 五态模型模式：follow（跟随）/ custom_only（仅自定义）/ custom_and_follow（自定义和跟随）/ auto（自选，含全部可选模型路线）/ fixed（指定模型）
+    subagentModelMode: ["follow", "custom_only", "custom_and_follow", "fixed", "auto"].includes(row.subagentModelMode) ? row.subagentModelMode : void 0,
+    subagentModel: ["follow", "custom_only", "custom_and_follow", "auto"].includes(row.subagentModelMode) ? void 0 : parseSubagentModel(row.subagentModel),
+    subagentModelChoices: !row.subagentModelMode || row.subagentModelMode === "auto" ? parseSubagentModelChoices(row.subagentModelChoices) : void 0,
+    subagentAllowedTools: Array.isArray(row.subagentAllowedTools) ? row.subagentAllowedTools.filter((name) => typeof name === "string" && name) : void 0,
     subagentParentRoute: row.subagentParentRoute && typeof row.subagentParentRoute === "object" && typeof row.subagentParentRoute.provider === "string" && typeof row.subagentParentRoute.model === "string" ? { provider: row.subagentParentRoute.provider, model: row.subagentParentRoute.model } : void 0,
     // subagent-window-20261218: 子代理窗口里配置的子代理 / 模型工具
     subagentProfiles: parseSubagentProfiles(row.subagentProfiles),

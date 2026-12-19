@@ -439,23 +439,27 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
       const cfg=team().settings?.[m?.id]?.subagentOptions||team().draft?.subagents||{};
       const depth=el('select');for(const n of [...new Set([1,2,3,...([4,5].includes(cfg.maxDepth)?[cfg.maxDepth]:[])])])depth.append(new Option(String(n),String(n)));
       depth.value=String(cfg.maxDepth||1);field(subHost,'最大嵌套深度',depth,'subDepth');
-      let subRef=cfg.model?.id&&cfg.modelMode!=='auto'&&cfg.modelMode!=='follow'?cfg.model:null;
-      let modelMode=subRef?'fixed':cfg.modelMode==='auto'||(!cfg.modelMode&&cfg.allowModelChoice===true)?'auto':'follow';
-      const model=el('button',null,'tc-mpick-btn');model.type='button';model.title='跟随当前成员模型、按任务自选子代理或指定模型';
+      const subModes=new Set(['follow','custom_only','custom_and_follow','auto']);
+      const modeNames={follow:'跟随',custom_only:'仅自定义',custom_and_follow:'自定义和跟随',auto:'自选'};
+      let subRef=cfg.model?.id&&!subModes.has(cfg.modelMode)?cfg.model:null;
+      let modelMode=subRef?'fixed':subModes.has(cfg.modelMode)?cfg.modelMode:(!cfg.modelMode&&cfg.allowModelChoice===true)?'auto':'follow';
+      const model=el('button',null,'tc-mpick-btn');model.type='button';model.title='跟随、仅自定义、自定义和跟随、自选（全部模型可选）或指定模型';
       const paintSub=()=>{
         const hit=subRef?findModel(subRef):null;
-        model.textContent=subRef?(hit?hit.name||hit.id:(subRef.name||subRef.id)+'（不可用）'):modelMode==='auto'?'自选':'跟随';
+        model.textContent=subRef?(hit?hit.name||hit.id:(subRef.name||subRef.id)+'（不可用）'):(modeNames[modelMode]||'跟随');
       };
       paintSub();field(subHost,'子代理模型',model,'subModel');
       model.addEventListener('click',async e=>{
         e.preventDefault();
         try{
           const r=await pickModelAt(model,{current:subRef||undefined,title:'子代理模型',extras:[
-            {key:'follow',label:'跟随',badge:'当前成员模型'},
-            {key:'auto',label:'自选',badge:'按任务选择',description:'从已启用的子代理中选择；没有可用配置时跟随当前模型'}
+            {key:'follow',label:'跟随',badge:'当前成员模型',description:'仅使用通用子代理，跟随当前成员模型'},
+            {key:'custom_only',label:'仅自定义',badge:'仅限已配置',description:'仅允许调用已启用的自定义子代理，使用各自配置的模型'},
+            {key:'custom_and_follow',label:'自定义和跟随',badge:'自定义 + 跟随',description:'可调用自定义子代理（用其模型），也可创建跟随当前成员模型的通用子代理'},
+            {key:'auto',label:'自选',badge:'全部模型可选',description:'包含自定义子代理与跟随子代理，并允许从全部可用模型中自选子代理模型'}
           ],extraSelected:subRef?undefined:modelMode});
           if(!r||!model.isConnected)return;
-          if(r.extra==='follow'||r.extra==='auto'){modelMode=r.extra;subRef=null;}
+          if(subModes.has(r.extra)){modelMode=r.extra;subRef=null;}
           else if(r.vendor&&r.id){modelMode='fixed';subRef={vendor:r.vendor,id:r.id,name:findModel(r)?.name||r.name||r.id};}
           else return;
           paintSub();model.dispatchEvent(new Event('change',{bubbles:true}));

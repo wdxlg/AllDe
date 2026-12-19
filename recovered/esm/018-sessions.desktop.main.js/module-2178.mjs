@@ -449,7 +449,8 @@ function ocSessNormalizeSubagentOptions(value) {
   // 独立窗口也读写同一份默认值；修改其他设置时不能丢失按配置 ID 保存的开关。
   const profileEnabled = v.profileEnabled && typeof v.profileEnabled === "object" && !Array.isArray(v.profileEnabled)
     ? Object.fromEntries(Object.entries(v.profileEnabled).filter(([id, on]) => /^[A-Za-z0-9_-]{4,64}$/.test(id) && typeof on === "boolean")) : {};
-  const auto = v.modelMode === "auto" || (!v.modelMode && !model && v.allowModelChoice === true);
+  const sessModes = new Set(["follow", "custom_only", "custom_and_follow", "auto"]);
+  const modeKey = sessModes.has(v.modelMode) ? v.modelMode : !v.modelMode && !model && v.allowModelChoice === true ? "auto" : "";
   const allowed = [];
   for (const item of Array.isArray(v.allowedModels) ? v.allowedModels : []) {
     const ref = ocSessSubagentModelRef(item);
@@ -459,8 +460,8 @@ function ocSessNormalizeSubagentOptions(value) {
     enabled: v.enabled !== false,
     maxDepth: Number.isSafeInteger(v.maxDepth) && v.maxDepth >= 1 ? v.maxDepth : 1,
     maxActive: Number.isSafeInteger(v.maxActive) && v.maxActive > 0 ? v.maxActive : Number.isSafeInteger(v.max) && v.max > 0 ? v.max : 0,
-    modelMode: auto ? "auto" : model && v.modelMode !== "follow" ? "fixed" : "follow",
-    model: auto || v.modelMode === "follow" ? null : model,
+    modelMode: modeKey || (model ? "fixed" : "follow"),
+    model: modeKey ? null : model,
     toolRoutes,
     profileEnabled,
     allowModelChoice: false,

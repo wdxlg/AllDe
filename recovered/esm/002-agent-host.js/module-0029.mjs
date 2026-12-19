@@ -982,6 +982,7 @@ function createAgentCheckpoint(input2, messages, nextStep, toolNames, retryState
     ...retryState ? { retryTotal: retryState.retryTotal, cardNudges: retryState.cardNudges } : {},
     ...retryState?.lastPromptCompleted >= 0 ? { lastPromptCompleted: retryState.lastPromptCompleted } : {},
     ...retryState?.cardStop ? { cardStop: retryState.cardStop } : {},
+    ...Number.isFinite(retryState?.elapsedMs) && retryState.elapsedMs > 0 ? { elapsedMs: Math.round(retryState.elapsedMs) } : {},
     createdAt: (/* @__PURE__ */ new Date()).toISOString()
   };
 }
@@ -1266,14 +1267,22 @@ async function ocSubagentToolCall(input2, dependencies, node, call, toolName, ar
       if (!description) return reply(`${toolName} needs a short (3-5 word) description of the delegated task.`, true);
       const maxDepth = subagentMaxDepthOf(input2);
       if (node.depth + 1 > maxDepth) return reply(`subagent depth ${node.depth + 1} exceeds maxDepth ${maxDepth}`, true);
-      // 自选只在当前调用者可见的启用配置中选择；没有候选时仍能派出跟随模型的普通子代理。
+      // 四档模型策略：follow（仅通用跟随）/ custom_only（仅自定义）/ custom_and_follow（自定义 + 跟随）/ auto（自定义 + 跟随 + 自由选模型）/ fixed（指定统一模型）
+      const mode = input2.subagentModelMode;
       const callable = callableAgentProfilesOf(input2);
-      const auto = input2.subagentModelMode === "auto" && callable.length > 0;
-      const profileName = text(args?.agent) || (auto && callable.length === 1 ? callable[0].name : "");
+      const customOnly = mode === "custom_only";
+      if (customOnly && !callable.length) {
+        return reply("当前子代理模型模式为「仅自定义」，但尚未启用任何自定义子代理。请在「子代理」窗口启用一个子代理，或将模式切换为「自定义和跟随 / 跟随 / 自选」。", true);
+      }
+      const rawAgent = text(args?.agent);
+      if (mode === "follow" && rawAgent) {
+        return reply("Subagent model mode is 'follow' (general-purpose follow mode). Omit `agent` to spawn a general-purpose subagent on the current model, or switch subagent mode to 'custom_and_follow' / 'custom_only' / 'auto'.", true);
+      }
+      const profileName = rawAgent || (customOnly && callable.length === 1 ? callable[0].name : "");
       const profile = callable.find((p) => p.name === profileName);
-      if (!profile && (profileName || auto)) {
+      if (!profile && (profileName || customOnly)) {
         const available = callable.map((p) => p.name).join(", ");
-        return reply(auto ? `Choose the configured agent best suited to this task. Set agent to one of: ${available}.` : `Unknown configured subagent "${profileName}". ${available ? `Available: ${available}. ` : ""}Omit agent for a general-purpose subagent.`, true);
+        return reply(customOnly ? `Subagent mode is 'custom_only': set \`agent\` to one of the enabled configured subagents: ${available}.` : `Unknown configured subagent "${profileName}". ${available ? `Available: ${available}. ` : ""}Omit \`agent\` for a general-purpose subagent.`, true);
       }
       let shortName = text(args?.name);
       if (!shortName && profileName && OC_SUBAGENT_NAME_RE.test(profileName) && profileName !== "lead") {
@@ -1298,8 +1307,8 @@ async function ocSubagentToolCall(input2, dependencies, node, call, toolName, ar
         if (profile.maxActive && [...tree.nodes.values()].filter((item) => item.parent && item.status === "running" && item.profileName === profile.name).length >= profile.maxActive) return reply(`configured subagent ${profile.name} already has ${profile.maxActive} running instance(s), its limit; wait for one to finish or use send_message to continue an existing one.`, true);
       }
       const explicitRoute = text(args?.provider) || text(args?.model) || text(args?.reasoning_effort);
-      if (input2.subagentModelMode && explicitRoute) return reply("The user controls the model for this subagent. Omit provider, model and reasoning_effort.", true);
-      const useProfileModel = auto || !input2.subagentModelMode;
+      if (mode && mode !== "auto" && explicitRoute) return reply("Explicit subagent model selection (`provider` / `model` / `reasoning_effort`) is only available when subagent model mode is '自选 (auto)'. Omit them.", true);
+      const useProfileModel = !mode || mode === "custom_only" || mode === "custom_and_follow" || mode === "auto";
       const route = useProfileModel && !explicitRoute && profile?.runtime
         ? { route: profile.modelRef || "profile", override: ocSubagentModelOverride(input2, profile.runtime), label: profile.runtime.label || profile.runtime.model || "" }
         : ocSubagentRoute(input2, args);
@@ -1316,7 +1325,10 @@ async function ocSubagentToolCall(input2, dependencies, node, call, toolName, ar
       if (profile) {
         child.profileName = profile.name;
         if (profile.toolsMode === "none") base.allowedTools = [];
-        else if (profile.toolsMode === "custom") base.allowedTools = Array.isArray(input2.allowedTools) ? profile.tools.filter((name) => input2.allowedTools.includes(name)) : [...profile.tools];
+        else if (profile.toolsMode === "custom") {
+          const subPool = Array.isArray(input2.subagentAllowedTools) ? input2.subagentAllowedTools : input2.allowedTools;
+          base.allowedTools = Array.isArray(subPool) ? profile.tools.filter((name) => subPool.includes(name)) : [...profile.tools];
+        }
         base.subagentProfileScope = [...profile.canCall];
         // canCall 只限定可见配置，不得绕过用户设置的最大深度。
       }
@@ -2185,8 +2197,11 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       return true;
     };
     // Keep the exported checkpoint builder independent of this run's counters.
+    const ocTurnStartedAt = Date.now();
+    const ocPriorElapsedMs = boundedInteger(restoredCheckpoint?.elapsedMs, 0, 0, Number.MAX_SAFE_INTEGER);
     const ocCheckpoint = (step) => createAgentCheckpoint(input2, messages, step, checkpointTools, {
       retryTotal: ocRetryStats.total, cardNudges: ocProgressNudges, lastPromptCompleted: ocLastPromptCompleted,
+      elapsedMs: ocPriorElapsedMs + Math.max(0, Date.now() - ocTurnStartedAt),
       ...ocCardStopped() ? { cardStop: ocTurnCard.lifecycle } : {}
     });
     // hark-retry-dedup-20261206: 回复中途断开后重试——断开前已经显示给用户的文本（重试成功后并入这一步的回复），

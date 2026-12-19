@@ -4521,7 +4521,7 @@ function manageAllDeSubagents(context) {
 </div>
 <label for="fName">名称</label><input id="fName" type="text" maxlength="80" placeholder="例如：代码审查员">
 <label for="fDesc"><span id="descTitle">职责</span> <span class="muted">· 选填，可修改</span></label><textarea id="fDesc" maxlength="4000" rows="2"></textarea>
-<p id="policy" class="muted">此处的模型用于「自选」。对话中选择「跟随」或指定模型时，以对话设置为准。</p>
+<p id="policy" class="muted">此处的模型在「仅自定义」「自定义和跟随」「自选」模式下生效；对话选「跟随」或指定具体模型时以对话设置为准。</p>
 <details id="advanced"><summary>高级设置 <span class="muted">· 提示词、工具权限与运行限制</span></summary>
 <div class="sa-fields"><div><label for="fKey">调用标识</label><input id="fKey" type="text" placeholder="留空自动生成" spellcheck="false"></div>
 <div><label for="fEffort">推理强度</label><select id="fEffort"><option value="">跟随模型设置</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option><option value="xhigh">极高</option></select></div></div>
@@ -4569,14 +4569,30 @@ const body=items.map(p=>{
 }).join("");
 return '<section class="grp'+(closed.has(key)&&!q?' closed':'')+'"><div class="grp-hd" data-tg="'+key+'"><span class="chev"></span><span class="grp-t">'+title+'</span><span class="pill">'+on+' / '+items.length+'</span><span class="grow"></span>'+(items.length?'<label class="sw" title="整组启用 / 停用"><input type="checkbox" data-g="'+key+'"'+(all?' checked':'')+'><i></i></label>':'')+'</div><div class="grp-bd">'+body+'</div></section>';}
 const starters=[
+  ["桌面操控（Skydive）","自主执行多步 Windows 电脑看屏定位、复合点击输入与屏幕透明标注引导，独立闭环完成后汇报结果。",{
+    name:"desktop-dive",
+    reasoningEffort:"low",
+    toolsMode:"custom",
+    tools:["desktop_see","desktop_inspect","desktop_guide","desktop_wait","desktop_act","desktop_uia","desktop_send_text","desktop_app"],
+    maxActive:1,
+    systemPrompt:[
+      "你是 AllDe 的 Skydive 专职桌面操控子代理，独立闭环完成用户交办的 Windows 电脑界面操作或屏幕标注教学任务。",
+      "工作准则：",
+      "1. 先看再动：目标明确时优先用 desktop_see（指定 window 默认带 Set-of-Mark #n 控件框，自绘界面如微信/游戏用 annotate=\"ocr\" 或 \"grid\"）获取准确编号与坐标；纯查窗口列表用 desktop_inspect(view=\"windows\")。",
+      "2. 低延迟连跑闭环：把连续多步操作合并进单次 desktop_act 的 steps，并设置 after_see=\"controls\"（或 \"ocr\" / \"clean\"）在同一轮直接拿回操作后画面验证效果，大幅减少往返轮次。",
+      "3. 稳妥优先：标准控件点击/取值优先用 desktop_uia（后台不动鼠标）；往聊天框或表单发送中文/代码用 desktop_send_text（回读核对后再提交）；若只需教用户点哪里而不接管鼠标，用 desktop_guide 画高亮框/箭头/步骤横幅。",
+      "4. 尊重接管与安全：收到 USER_INTERRUPTED 或 CONTROL_OFF 说明用户已接管或暂停，严禁自动重试，直接如实汇报当前进度；涉及付款、删除、外发不可逆消息且任务未明确授权时停下说明。",
+      "5. 精简交付：完成后用 1～3 句话清晰汇报已完成的操作、最终界面状态及任何阻塞点。"
+    ].join("\n")
+  }],
   ["代码审查","审查改动，按影响列出问题和具体修改建议。"],
   ["项目导航","查找相关文件，梳理实现入口和调用关系。"],
   ["文档整理","把需求和实现整理成简明的使用说明。"]
 ];
-for(const [name,description] of starters){
+for(const [name,description,extra] of starters){
   const b=document.createElement("button");
   b.innerHTML='<strong>'+name+'</strong><span class="muted">'+description+'</span>';
-  b.onclick=()=>show(null,"agent",{displayName:name,description});
+  b.onclick=()=>show(null,"agent",{displayName:name,description,...(extra||{})});
   $(".sa-templates").append(b);
 }
 function r(){
@@ -4607,7 +4623,7 @@ function show(p,kind,defaults={}){
   E=p?{...p}:{kind,toolsMode:kind==="tool"?"none":"inherit",enabled:true,...defaults};
   FM=E.model||null;TS=new Set(E.tools||[]);tclosed=null;
   const tool=E.kind==="tool";
-  $("#library").hidden=true;$("#form").classList.remove("hidden");$("#advanced").open=false;
+  $("#library").hidden=true;$("#form").classList.remove("hidden");$("#advanced").open=Boolean(!tool&&(defaults.toolsMode==="custom"||defaults.systemPrompt));
   $("#fTitle").textContent=(p?"编辑":"新建")+(tool?"模型工具":"子代理");
   $("#fHint").textContent=p?"修改将从下一轮对话生效。":"填一个名称或一句职责即可，调用标识会自动生成。";
   $("#fName").value=E.displayName||E.name||"";$("#fName").placeholder=tool?"例如：图片生成":"例如：代码审查员";
