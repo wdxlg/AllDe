@@ -1204,7 +1204,7 @@ function render(error) {
   const previousIds = L && vp.hidden === reading && !$('rg-replay').hidden ? new Set(L.nodes.map(n => String(n.id))) : null;
   const anchor = viewAnchor();
   for (const n of [...world.children]) if (n !== edgeSvg) n.remove();
-  edgeSvg.replaceChildren(); L = null;
+  edgeSvg.replaceChildren(); L = null; miniVw = null;
   const show = (t) => {
     reader.hidden = true; timeline.replaceChildren(); vp.hidden = false; hint.hidden = false; hint.textContent = t;
     mini.hidden = true; $('zoom').hidden = true; renderTop();
@@ -1268,6 +1268,7 @@ function paint() {
   }
   for (const n of L.nodes) { n.el.style.left = n.x + 'px'; n.el.style.top = n.y + 'px'; }
   drawEdges();
+  miniVw = null;
 }
 // 卡片展开 / 收起：只重画这张卡片，再按新高度重新排版
 function relayout(n) {
@@ -1318,18 +1319,29 @@ function select(n, center) {
 }
 
 // ---------- 视图：和原来的工作流画布一样 ----------
-function apply() { if (!view) return; world.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.z})`; replayScale(view.z); drawMini(); }
+let vpW = 0, vpH = 0, miniVw = null, vpMoveFrame = 0, vpMoveEv = null, vpWheelFrame = 0, vpWheelState = null, rgMiniFrame = 0, rgMiniEv = null;
+function syncVpSize() { vpW = vp.clientWidth; vpH = vp.clientHeight; return vpW > 0 && vpH > 0; }
+function updateMiniViewport() {
+  if (reading || !L || !view) return;
+  if (!miniVw || !mini.k) { drawMini(); return; }
+  if (!vpW && !syncVpSize()) return;
+  miniVw.setAttribute('x', mini.ox + (-view.x / view.z) * mini.k);
+  miniVw.setAttribute('y', mini.oy + (-view.y / view.z) * mini.k);
+  miniVw.setAttribute('width', vpW / view.z * mini.k);
+  miniVw.setAttribute('height', vpH / view.z * mini.k);
+}
+function apply() { if (!view) return; world.style.transform = `translate3d(${view.x}px,${view.y}px,0) scale(${view.z})`; replayScale(view.z); updateMiniViewport(); }
 function zoomAt(z, cx, cy) { if (!view) return; z = Math.max(0.1, Math.min(3, z)); view.x = cx - (cx - view.x) * (z / view.z); view.y = cy - (cy - view.y) * (z / view.z); view.z = z; userMoved = true; apply(); }
 // The toolbar occupies its own flex row; the viewport starts below it.
 const topH = () => 0;
-function fit(mark) { if (!L || !view) return; const b = bounds(), W = vp.clientWidth, th = topH(), H = vp.clientHeight - th; if (!W || !H) return; const z = Math.max(0.1, Math.min(1, (W - 80) / b.w, (H - 80) / b.h)); view.z = z; view.x = (W - b.w * z) / 2 - b.x * z; view.y = th + (H - b.h * z) / 2 - b.y * z; if (mark) userMoved = true; apply(); }
+function fit(mark) { if (!L || !view || !syncVpSize()) return; const b = bounds(), W = vpW, th = topH(), H = vpH - th; const z = Math.max(0.1, Math.min(1, (W - 80) / b.w, (H - 80) / b.h)); view.z = z; view.x = (W - b.w * z) / 2 - b.x * z; view.y = th + (H - b.h * z) / 2 - b.y * z; if (mark) userMoved = true; apply(); }
 function last() {
-  if (reading || !L || !view || !L.nodes.length) return;
+  if (reading || !L || !view || !L.nodes.length || !syncVpSize()) return;
   const n = L.nodes[L.nodes.length - 1];
   if (view.z < 0.4) view.z = 1;
-  const foot = Math.min(vp.clientHeight / 3, mini.offsetHeight + 65);
-  view.x = Math.min(0, vp.clientWidth - 40 - (n.x + n.w) * view.z);
-  view.y = Math.min(0, Math.max(16 - n.y * view.z, vp.clientHeight - foot - (n.y + Math.min(n.h || NH, 400)) * view.z));
+  const foot = Math.min(vpH / 3, mini.offsetHeight + 65);
+  view.x = Math.min(0, vpW - 40 - (n.x + n.w) * view.z);
+  view.y = Math.min(0, Math.max(16 - n.y * view.z, vpH - foot - (n.y + Math.min(n.h || NH, 400)) * view.z));
   apply();
 }
 const center = () => { const r = vp.getBoundingClientRect(); return [r.width / 2, r.height / 2]; };
@@ -1345,20 +1357,45 @@ vp.addEventListener('pointerdown', (ev) => {
   if (ev.button !== 0) return; vp.focus({ preventScroll: true });
   pan = { x: ev.clientX, y: ev.clientY, vx: view?.x || 0, vy: view?.y || 0, moved: false }; vp.setPointerCapture?.(ev.pointerId);
 });
-vp.addEventListener('pointermove', (ev) => {
+function flushVpMove() {
+  vpMoveFrame = 0;
+  const ev = vpMoveEv; vpMoveEv = null;
+  if (!ev) return;
   if (drag && view) { const dx = (ev.clientX - drag.x) / view.z, dy = (ev.clientY - drag.y) / view.z; if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 3) return; drag.moved = true; const n = drag.n; n.x = Math.round(drag.nx + dx); n.y = Math.round(drag.ny + dy); moved[n.id] = { x: n.x, y: n.y }; n.el.style.left = n.x + 'px'; n.el.style.top = n.y + 'px'; drawEdges(); drawMini(); return; }
   if (pan && view) { if (!pan.moved && Math.abs(ev.clientX - pan.x) + Math.abs(ev.clientY - pan.y) < 4) return; pan.moved = true; vp.classList.add('panning'); view.x = pan.vx + ev.clientX - pan.x; view.y = pan.vy + ev.clientY - pan.y; userMoved = true; apply(); }
+}
+vp.addEventListener('pointermove', (ev) => {
+  if (!drag && !pan) return;
+  vpMoveEv = { clientX: ev.clientX, clientY: ev.clientY };
+  if (!vpMoveFrame) vpMoveFrame = requestAnimationFrame(flushVpMove);
 });
-const up = () => { if (drag && !drag.moved) select(drag.n.id === selId ? null : drag.n); else if (pan && !pan.moved && selId) select(null); drag = null; pan = null; vp.classList.remove('panning'); };
-vp.addEventListener('pointerup', up); vp.addEventListener('pointercancel', () => { drag = null; pan = null; vp.classList.remove('panning'); });
+const up = () => {
+  if (vpMoveFrame) { cancelAnimationFrame(vpMoveFrame); vpMoveFrame = 0; flushVpMove(); }
+  if (drag && !drag.moved) select(drag.n.id === selId ? null : drag.n); else if (pan && !pan.moved && selId) select(null); drag = null; pan = null; vp.classList.remove('panning');
+};
+vp.addEventListener('pointerup', up); vp.addEventListener('pointercancel', () => { if (vpMoveFrame) { cancelAnimationFrame(vpMoveFrame); vpMoveFrame = 0; vpMoveEv = null; } drag = null; pan = null; vp.classList.remove('panning'); });
 vp.addEventListener('mousedown', (ev) => { if (ev.button === 1) ev.preventDefault(); });
 vp.addEventListener('wheel', (ev) => {
   if (ev.target.closest('.rg-mini') || !view) return;
   { const sc = !ev.ctrlKey && ev.target.closest && ev.target.closest('.rx-noz'); if (sc) { for (let e = ev.target; e && e !== vp; e = e.parentElement) { if (e.scrollHeight > e.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(e).overflowY) && (ev.deltaY < 0 ? e.scrollTop > 0 : e.scrollTop + e.clientHeight < e.scrollHeight - 1)) return; } } }
   ev.preventDefault();
   const dy = ev.deltaY * (ev.deltaMode === 1 ? 16 : 1);
-  if (ev.shiftKey && !ev.ctrlKey && !ev.metaKey) { view.x -= dy || ev.deltaX; userMoved = true; apply(); return; }
-  const r = vp.getBoundingClientRect(); zoomAt(view.z * Math.exp(-dy * (ev.ctrlKey && Math.abs(dy) < 40 ? 0.01 : 0.0015)), ev.clientX - r.left, ev.clientY - r.top);
+  const shiftPan = ev.shiftKey && !ev.ctrlKey && !ev.metaKey;
+  if (vpWheelState && vpWheelState.shiftPan === shiftPan) {
+    vpWheelState.dy += dy; vpWheelState.dx += ev.deltaX;
+    vpWheelState.clientX = ev.clientX; vpWheelState.clientY = ev.clientY;
+    vpWheelState.ctrl = vpWheelState.ctrl || ev.ctrlKey;
+  } else {
+    vpWheelState = { shiftPan, dy, dx: ev.deltaX, clientX: ev.clientX, clientY: ev.clientY, ctrl: ev.ctrlKey };
+  }
+  if (vpWheelFrame) return;
+  vpWheelFrame = requestAnimationFrame(() => {
+    vpWheelFrame = 0;
+    const w = vpWheelState; vpWheelState = null;
+    if (!w || !view) return;
+    if (w.shiftPan) { view.x -= w.dy || w.dx; userMoved = true; apply(); return; }
+    const r = vp.getBoundingClientRect(); zoomAt(view.z * Math.exp(-w.dy * (w.ctrl && Math.abs(w.dy) < 40 ? 0.01 : 0.0015)), w.clientX - r.left, w.clientY - r.top);
+  });
 }, { passive: false });
 // Live and replay views share controls, but keep independent cameras.
 function zoomControls(bar, scale, zoom, fitView) {
@@ -1395,22 +1432,30 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 // 小地图
 function drawMini() {
-  msv.replaceChildren(); if (reading || !L || !view) return;
+  msv.replaceChildren(); miniVw = null; if (reading || !L || !view) return;
+  if (!vpW && !syncVpSize()) return;
   const b0 = bounds(), b = { x: b0.x - 40, y: b0.y - 20, w: b0.w + 80, h: b0.h + 40 }, W = 168, H = 104, pad = 8;
   const k = Math.min((W - pad * 2) / Math.max(1, b.w), (H - pad * 2) / Math.max(1, b.h)), ox = pad + ((W - pad * 2) - b.w * k) / 2 - b.x * k, oy = pad + ((H - pad * 2) - b.h * k) / 2 - b.y * k;
   msv.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  for (const n of L.nodes) { const r = svg('rect', { x: ox + n.x * k, y: oy + n.y * k, width: Math.max(2, n.w * k), height: Math.max(2, (n.h || NH) * k), rx: 2, class: 'n' + (n.id === selId ? ' sel' : '') }); r.style.fill = n.status === 'error' ? 'var(--wk-err)' : n.id === selId || n.status === 'running' ? 'var(--wk-info)' : (TYPES[n.type] || TYPES.tool).c; msv.append(r); }
-  msv.append(svg('rect', { class: 'vw', x: ox + (-view.x / view.z) * k, y: oy + (-view.y / view.z) * k, width: vp.clientWidth / view.z * k, height: vp.clientHeight / view.z * k }));
+  const frag = document.createDocumentFragment();
+  for (const n of L.nodes) { const r = svg('rect', { x: ox + n.x * k, y: oy + n.y * k, width: Math.max(2, n.w * k), height: Math.max(2, (n.h || NH) * k), rx: 2, class: 'n' + (n.id === selId ? ' sel' : '') }); r.style.fill = n.status === 'error' ? 'var(--wk-err)' : n.id === selId || n.status === 'running' ? 'var(--wk-info)' : (TYPES[n.type] || TYPES.tool).c; frag.append(r); }
+  miniVw = svg('rect', { class: 'vw', x: ox + (-view.x / view.z) * k, y: oy + (-view.y / view.z) * k, width: vpW / view.z * k, height: vpH / view.z * k });
+  frag.append(miniVw);
+  msv.append(frag);
   mini.k = k; mini.ox = ox; mini.oy = oy;
 }
-const miniGo = (ev) => { if (!view || !mini.k) return; const r = msv.getBoundingClientRect(), sx = 168 / r.width, wx = ((ev.clientX - r.left) * sx - mini.ox) / mini.k, wy = ((ev.clientY - r.top) * sx - mini.oy) / mini.k; view.x = vp.clientWidth / 2 - wx * view.z; view.y = vp.clientHeight / 2 - wy * view.z; userMoved = true; apply(); };
+const miniGo = (ev) => { if (!view || !mini.k) return; const r = msv.getBoundingClientRect(), sx = 168 / r.width, wx = ((ev.clientX - r.left) * sx - mini.ox) / mini.k, wy = ((ev.clientY - r.top) * sx - mini.oy) / mini.k; view.x = (vpW || vp.clientWidth) / 2 - wx * view.z; view.y = (vpH || vp.clientHeight) / 2 - wy * view.z; userMoved = true; apply(); };
 let miniDrag = false;
 mini.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); miniDrag = true; mini.setPointerCapture?.(ev.pointerId); miniGo(ev); });
-mini.addEventListener('pointermove', (ev) => { if (miniDrag) miniGo(ev); });
-mini.addEventListener('pointerup', () => { miniDrag = false; });
+mini.addEventListener('pointermove', (ev) => {
+  if (!miniDrag) return;
+  rgMiniEv = { clientX: ev.clientX, clientY: ev.clientY };
+  if (!rgMiniFrame) rgMiniFrame = requestAnimationFrame(() => { rgMiniFrame = 0; if (rgMiniEv) { miniGo(rgMiniEv); rgMiniEv = null; } });
+});
+mini.addEventListener('pointerup', () => { if (rgMiniFrame) { cancelAnimationFrame(rgMiniFrame); rgMiniFrame = 0; if (rgMiniEv) { miniGo(rgMiniEv); rgMiniEv = null; } } miniDrag = false; });
 mini.addEventListener('wheel', (ev) => { ev.preventDefault(); ev.stopPropagation(); if (view) zoomAt(view.z * Math.exp(-ev.deltaY * 0.0015), ...center()); }, { passive: false });
 new ResizeObserver(() => {
-  if (reading || !L || !view || !vp.clientWidth || !vp.clientHeight) return;
+  if (reading || !L || !view || !syncVpSize()) return;
   if (L.columns !== replayColumns() && !drag) {
     const anchor = viewAnchor();
     place(); paint(); restoreAnchor(anchor);

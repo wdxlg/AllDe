@@ -5,8 +5,31 @@
 .bp-picker { min-width:0; max-width:min(360px,36vw); }
 .bp-picker[aria-expanded=true] { background:var(--wk-hover); color:var(--wk-fg); }
 .bp-picker[aria-expanded=true] .codicon-chevron-down { transform:rotate(180deg); }
-/* Match LIST_TINT_CSS in allde-chat-taskbar-badge. Keep semantic dots distinct from focus blue. */
-:root { --bp-run:#e2b93d; --bp-ok:#3fb950; --bp-fail:#f14c4c; --bp-ask:#e68214; }
+/* Match LIST_TINT_CSS in allde-chat-taskbar-badge. Keep semantic dots distinct from focus blue.
+   AllDe's default workbench.colorCustomizations sets panel.border to #00000000, so Blueprint
+   defines explicit contrast-safe dividers and elevated detail surfaces for dark and light themes. */
+:root {
+  --bp-run:#e2b93d; --bp-ok:#3fb950; --bp-fail:#f14c4c; --bp-ask:#e68214;
+  --bp-border:var(--vscode-contrastBorder,color-mix(in srgb,var(--wk-fg) 16%,transparent));
+  --bp-border-subtle:color-mix(in srgb,var(--wk-fg) 10%,transparent);
+  --bp-detail-bg:color-mix(in srgb,var(--wk-fg) 5.5%,var(--wk-bg));
+  --bp-detail-head:color-mix(in srgb,var(--wk-fg) 8%,var(--wk-bg));
+  --bp-detail-foot:color-mix(in srgb,var(--wk-fg) 4%,var(--wk-bg));
+  --bp-detail-card:color-mix(in srgb,var(--wk-fg) 3.5%,var(--bp-detail-bg));
+  --bp-detail-user:color-mix(in srgb,var(--wk-focus) 16%,var(--bp-detail-bg));
+  --bp-detail-user-border:color-mix(in srgb,var(--wk-focus) 34%,transparent);
+  --bp-detail-shadow:-10px 0 26px rgba(0,0,0,.32);
+}
+body:is(.vscode-light,.vscode-high-contrast-light) {
+  --bp-detail-bg:color-mix(in srgb,var(--wk-fg) 4%,var(--wk-bg));
+  --bp-detail-head:color-mix(in srgb,var(--wk-fg) 6.5%,var(--wk-bg));
+  --bp-detail-foot:color-mix(in srgb,var(--wk-fg) 3%,var(--wk-bg));
+  --bp-detail-card:var(--wk-bg);
+  --bp-detail-user:color-mix(in srgb,var(--wk-focus) 10%,var(--wk-bg));
+  --bp-detail-user-border:color-mix(in srgb,var(--wk-focus) 28%,transparent);
+  --bp-detail-shadow:-8px 0 20px rgba(0,0,0,.07);
+}
+.bp-bar { border-bottom-color:var(--bp-border); }
 #bp-alert { --status:var(--bp-ask); }
 #rg-body { display:flex; flex-direction:column; flex:1; min-height:0; position:relative; overflow:hidden; }
 #rg-body .rg-vp { position:relative; flex:1; min-height:0; width:100%; }
@@ -26,7 +49,7 @@
 #bp-modes { max-width:100%; height:auto; flex-wrap:wrap; justify-content:center; }
 .bp-chat-slot { width:100%; flex:none; color:var(--wk-muted); }
 #bp-goal-slot { height:clamp(144px,20vh,192px); }
-#bp-note-slot { height:clamp(120px,15vh,144px); }
+#bp-note-slot { height:clamp(108px,12.5vh,124px); }
 .wk-switch-label .codicon-lock { color:var(--wk-muted); }
 
 /* Keep final measurements while the host resolves canvas vs. replay. */
@@ -45,21 +68,25 @@ body[data-bp-opening] #rg-replay,
   @keyframes bp-open { to { transform:translateX(400%); } }
 }
 #bp-goal-slot:not(:empty) { display:grid; place-items:center; }
-/* One theme-aware tile, also used by the camera at 100%. Clip the moving
-   layer, not the scrollable form. Only the landing page moves. */
-#bp-canvas, .bp-backdrop::before {
-  background-color:var(--wk-bg);
+/* One theme-aware dot tile. The canvas owns a GPU-composited #bp-grid layer
+   shifted via translate3d during pan so the radial-gradient never repaints per frame. */
+#bp-canvas { background-color:var(--wk-bg); }
+#bp-grid, .bp-backdrop::before {
   background-image:radial-gradient(color-mix(in srgb,var(--wk-fg) 11%,transparent) 1px,transparent 1px);
   background-size:22px 22px;
+}
+#bp-grid {
+  position:absolute; inset:-48px; pointer-events:none; user-select:none;
+  will-change:transform; contain:strict;
 }
 .bp-backdrop {
   position:absolute; inset:0; z-index:-1; overflow:clip; pointer-events:none; user-select:none;
   container-type:size;
 }
-.bp-backdrop::before { content:''; position:absolute; inset:-22px; }
+.bp-backdrop::before { content:''; position:absolute; inset:-22px; background-color:var(--wk-bg); will-change:transform; }
 .bp-trace {
   position:absolute; left:66px; top:66px; fill:none; stroke:var(--wk-muted);
-  stroke-width:1; stroke-linecap:round; opacity:.42;
+  stroke-width:1; stroke-linecap:round; opacity:.42; contain:strict;
 }
 .bp-trace:last-child { left:auto; top:auto; right:66px; bottom:66px; transform:rotate(180deg); }
 .bp-trace circle { fill:var(--wk-bg); stroke:var(--wk-info); }
@@ -75,12 +102,12 @@ body[data-bp-opening] #rg-replay,
 @media (forced-colors:active) { .bp-backdrop { display:none; } }
 
 /* Graph and selection */
-.bp-strip { padding:6px 14px; }
+.bp-strip { padding:6px 14px; border-bottom-color:var(--bp-border); }
 .bp-summary { min-width:0; }
-#bp-hint { padding:5px 14px; background:var(--wk-surface); border-bottom:1px solid var(--wk-border); font-size:var(--wk-fs-sm); overflow-wrap:anywhere; }
+#bp-hint { padding:5px 14px; background:var(--wk-surface); border-bottom:1px solid var(--bp-border); font-size:var(--wk-fs-sm); overflow-wrap:anywhere; }
 #bp-canvas { flex:1; min-width:0; position:relative; overflow:clip; cursor:grab; touch-action:none; user-select:none; }
 #bp-canvas:active { cursor:grabbing; }
-#bp-scene { position:absolute; inset:0; transform-origin:0 0; pointer-events:none; }
+#bp-scene { position:absolute; inset:0; transform-origin:0 0; pointer-events:none; will-change:transform; }
 #bp-links { position:absolute; inset:0; width:1px; height:1px; overflow:visible; fill:none; stroke-width:1.5; stroke:var(--wk-faint); }
 #bp-links .focus { stroke:var(--wk-focus); stroke-width:2; }
 #bp-links .live { stroke:var(--bp-run); stroke-width:2; }
@@ -88,13 +115,8 @@ body[data-bp-opening] #rg-replay,
 #bp-links .bp-hit { stroke:transparent; stroke-width:14; pointer-events:stroke; cursor:pointer; vector-effect:non-scaling-stroke; }
 #bp-links .chosen, #bp-links g:hover, #bp-links .bp-wire { stroke:var(--wk-focus); stroke-width:2.5; }
 #bp-links .bp-wire { stroke-dasharray:5 4; pointer-events:none; }
-#bp-links .passed { stroke:color-mix(in srgb,var(--bp-ok) 62%,var(--wk-border)); }
+#bp-links .passed { stroke:color-mix(in srgb,var(--bp-ok) 62%,var(--bp-border)); }
 #bp-links g:is([data-state=ask],[data-state=confirm],[data-state=error]):not(.chosen,:hover) { stroke:var(--status); }
-/* Keep the graph still. Only the focused dependency gets a passing signal. */
-@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
-  #bp-links .focus:not(.live) path:first-child { stroke-dasharray:10 4; animation:bp-follow 2s linear infinite; }
-  @keyframes bp-follow { to { stroke-dashoffset:-14; } }
-}
 .bp-group { position:absolute; border:1px dashed color-mix(in srgb,var(--wk-focus) 56%,transparent); border-radius:8px; background:color-mix(in srgb,var(--wk-focus) 5%,transparent); }
 .bp-group > span { display:block; padding:5px 12px; font-size:12px; color:var(--wk-muted); cursor:grab; pointer-events:auto; }
 #bp-marquee { position:absolute; pointer-events:none; border:1px solid var(--wk-focus); background:color-mix(in srgb,var(--wk-focus) 12%,transparent); }
@@ -102,7 +124,7 @@ body[data-bp-opening] #rg-replay,
   --status:var(--wk-muted); position:absolute; left:0; top:0; width:var(--node-width); height:var(--node-height);
   color:var(--wk-fg); border-radius:4px; background:var(--vscode-editorWidget-background,var(--wk-raised));
   outline:1px solid var(--vscode-contrastBorder,var(--wk-border-strong)); font-size:12px; line-height:1.4;
-  pointer-events:auto; cursor:grab; touch-action:none;
+  pointer-events:auto; cursor:grab; touch-action:none; contain:layout style paint;
 }
 .bp-card:hover { outline-color:var(--wk-muted); }
 .bp-card:is(.chosen,.target,:focus-visible) { outline:2px solid var(--wk-focus); z-index:1; }
@@ -128,7 +150,7 @@ body[data-bp-opening] #rg-replay,
 .bp-card[data-state=skipped] { opacity:.58; }
 .bp-error { color:var(--wk-err); }
 .bp-head, .bp-foot, .bp-slots { display:flex; gap:6px; align-items:center; height:28px; padding:0 6px 0 10px; }
-.bp-head { border-bottom:1px solid var(--wk-border); border-radius:4px 4px 0 0; font-size:13px; background:var(--vscode-sideBarSectionHeader-background,color-mix(in srgb,var(--wk-fg) 5%,transparent)); }
+.bp-head { border-bottom:1px solid var(--bp-border-subtle); border-radius:4px 4px 0 0; font-size:13px; background:var(--vscode-sideBarSectionHeader-background,color-mix(in srgb,var(--wk-fg) 5%,transparent)); }
 .bp-head b { min-width:0; font-weight:600; }
 .bp-head input { position:absolute; left:23px; width:calc(100% - 30px); height:24px; z-index:2; }
 .bp-state { font-size:11px; white-space:nowrap; }
@@ -170,25 +192,71 @@ body:is(.vscode-light,.vscode-high-contrast-light) :is(.bp-state,.bp-run-state,#
 
 /* The same split pane becomes a full-width detail view at 780px. */
 @media (min-width:781px) {
-  #bp-detail { flex:0 0 clamp(308px,33%,480px); border-left:1px solid var(--wk-border); }
+  #bp-detail {
+    position:relative; z-index:3;
+    flex:0 0 clamp(320px,34%,480px);
+    border-left:1px solid var(--bp-border);
+    border-right:1px solid var(--bp-border-subtle);
+    box-shadow:var(--bp-detail-shadow);
+  }
 }
-#bp-detail { overflow:auto; }
-#bp-detail .wk-tabs-inline { flex:none; height:var(--wk-subbar-h); padding-left:6px; border-bottom:1px solid var(--wk-border); }
-#bp-log { flex:1 1 0; padding:12px 14px; min-height:0; overflow-wrap:anywhere; user-select:text; }
-/* Extra space belongs above short conversations. An auto margin collapses
-   on overflow, so the first message remains reachable in a long thread. */
-#bp-log[aria-labelledby="bp-chat-tab"] { display:flex; flex-direction:column; padding-bottom:8px; }
+#bp-detail { overflow:hidden; background:var(--bp-detail-bg); }
+#bp-detail .wk-pane-head {
+  background:var(--bp-detail-head); border-bottom:1px solid var(--bp-border-subtle);
+  padding:0 10px 0 14px; gap:4px;
+}
+#bp-detail .wk-tabs-inline {
+  flex:none; height:var(--wk-subbar-h); padding-left:8px;
+  background:var(--bp-detail-head); border-bottom:1px solid var(--bp-border);
+}
+#bp-log {
+  flex:1 1 0; min-height:0; overflow-y:auto; overflow-x:hidden;
+  padding:12px 14px 14px; overflow-wrap:anywhere; user-select:text;
+}
+#bp-log[aria-labelledby="bp-chat-tab"] { display:flex; flex-direction:column; justify-content:flex-start; gap:10px; }
 #bp-log[aria-labelledby="bp-chat-tab"] > * { flex:none; min-width:0; }
-#bp-log > .bp-history-log { margin-block-start:auto; }
+.bp-history-log { display:flex; flex-direction:column; gap:10px; min-width:0; }
+.bp-task-brief {
+  padding:9px 11px; border-radius:6px;
+  background:var(--bp-detail-card); border:1px solid var(--bp-border-subtle);
+  border-left:2px solid var(--wk-focus);
+  display:flex; flex-direction:column; gap:6px;
+}
+.bp-task-label { font-size:11px; font-weight:600; color:var(--wk-muted); letter-spacing:.02em; }
+.bp-deps { display:flex; flex-wrap:wrap; gap:4px; }
 #bp-log > p, #bp-interact p { margin:4px 0 8px; }
 .bp-text, #bp-interact p { white-space:pre-wrap; line-height:1.55; }
-.bp-message, #bp-log > .bp-stream { border-top:1px solid var(--wk-border-subtle); padding-top:8px; margin-top:10px; }
-.bp-message > .wk-row { margin-bottom:4px; flex-wrap:nowrap; }
-.bp-parent { max-width:100%; overflow:hidden; }
+.bp-message, #bp-log > .bp-stream {
+  padding:9px 11px; border-radius:8px; margin:0;
+  background:var(--bp-detail-card); border:1px solid var(--bp-border-subtle);
+}
+.bp-message.is-user {
+  background:var(--bp-detail-user); border-color:var(--bp-detail-user-border);
+}
+.bp-message.is-partial {
+  background:color-mix(in srgb,var(--bp-ask) 10%,var(--bp-detail-bg));
+  border-color:color-mix(in srgb,var(--bp-ask) 30%,transparent);
+}
+.bp-message > .wk-row { margin-bottom:5px; flex-wrap:nowrap; gap:6px; }
+#bp-log .rx-md { max-height:none; overflow:visible; }
+#bp-log .rx-md > :first-child { margin-top:0; }
+#bp-log .rx-md > :last-child { margin-bottom:0; }
+.bp-msg-role { font-weight:600; font-size:11.5px; color:var(--wk-fg-header); }
+.bp-message.is-user .bp-msg-role { color:var(--wk-info); }
+.bp-parent {
+  max-width:100%; overflow:hidden; height:21px; padding:0 7px; font-size:11px;
+  border:1px solid var(--bp-border-subtle); border-radius:4px;
+  background:color-mix(in srgb,var(--wk-fg) 4%,transparent);
+}
 .bp-tool { font-family:var(--vscode-editor-font-family,monospace); font-size:var(--wk-fs-sm); }
-#bp-steer { flex-direction:column; align-items:stretch; gap:6px; padding:8px 12px; }
+#bp-steer {
+  flex:none; flex-direction:column; align-items:stretch; gap:4px;
+  padding:4px 0 6px; border-top:1px solid var(--bp-border);
+  background:var(--bp-detail-foot);
+}
+#bp-steer-actions { padding:2px 10px 0; }
 #bp-interact textarea { min-height:52px; max-height:180px; }
-#bp-interact { overflow:auto; max-height:48%; min-height:100px; flex:none; padding:12px; border-top:1px solid var(--wk-warn); background:var(--wk-surface); overflow-wrap:anywhere; }
+#bp-interact { overflow:auto; max-height:48%; min-height:100px; flex:none; padding:12px; border-top:1px solid var(--wk-warn); background:var(--bp-detail-head); overflow-wrap:anywhere; }
 #bp-interact .wk-list { margin:6px 0; }
 #bp-interact .wk-list-item { padding:6px; align-items:flex-start; }
 #bp-interact .wk-list-item .codicon { margin-top:2px; color:var(--wk-focus); }
@@ -238,9 +306,9 @@ body.vscode-light #rg-replay :is(.rg-flag,.st):is(.ok,.error,.running,.waiting) 
   .bp-head, .bp-dot, .bp-state, .bp-run-state, #bp-tab::before, #bp-name::before, .bp-run-state::before,
   .bp-card button, #bp-context button { transition:color 130ms, background-color 150ms, box-shadow 150ms; }
   #bp-links g { transition:stroke 140ms; }
-  #bp-context, #bp-dialog, #bp-interact, #bp-detail, #bp-selection { transition:opacity 135ms var(--wk-ease); }
+  #bp-context, #bp-dialog, #bp-interact, #bp-selection { transition:opacity 135ms var(--wk-ease); }
   @starting-style {
-    #bp-context:popover-open, #bp-dialog[open], :is(#bp-interact,#bp-detail,#bp-selection):not([hidden]) { opacity:.25; }
+    #bp-context:popover-open, #bp-dialog[open], :is(#bp-interact,#bp-selection):not([hidden]) { opacity:.25; }
   }
 }
 @media (forced-colors:active) { .bp-dot, .bp-run-state::before, #bp-name::before { border:1px solid CanvasText; } }

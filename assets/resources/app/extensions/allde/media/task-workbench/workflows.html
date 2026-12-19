@@ -35,7 +35,7 @@
 
 .rg-vp{overflow:hidden;cursor:grab;touch-action:none;background-color:var(--rg-bg);background-image:radial-gradient(color-mix(in srgb,var(--rg-fg) 10%,transparent) 1px,transparent 1px);background-size:20px 20px}
 .rg-vp.panning,.rg-vp.panning .rg-node{cursor:grabbing}.rg-vp.pan-ready,.rg-vp.pan-ready .rg-node{cursor:grab}.rg-vp:focus{outline:none}
-.rg-world{position:absolute;left:0;top:0;transform-origin:0 0}
+.rg-world{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
 .rg-world > #edges{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
 .rg-edge{fill:none;stroke:color-mix(in srgb,var(--rg-fg) 28%,transparent);stroke-width:1.5}
 .rg-edge.fork{stroke-dasharray:4 3}
@@ -349,6 +349,7 @@ mark{background:color-mix(in srgb,#f5c518 40%,transparent);color:inherit;border-
     <div id="bp-hint" role="status" hidden></div>
     <div id="bp-pane" class="wk-split">
       <section id="bp-canvas" tabindex="0" aria-label="节点画布，双击编辑，右键更多操作，按住 Ctrl 框选，滚轮缩放，句点适应视图">
+        <div id="bp-grid" aria-hidden="true"></div>
         <div id="bp-scene"><svg id="bp-links" aria-hidden="true"></svg><div id="bp-cards"></div></div>
         <div id="bp-marquee" hidden></div>
         <div id="bp-context" popover="auto" role="group"></div>
@@ -359,7 +360,13 @@ mark{background:color-mix(in srgb,#f5c518 40%,transparent);color:inherit;border-
         </div>
       </section>
       <aside id="bp-detail" class="wk-detail-pane" data-mobile-open="true" aria-label="节点详情" hidden>
-        <div class="wk-pane-head"><h2 class="wk-ellipsis wk-flex1" id="bp-name"></h2><button class="wk-btn ghost sm" id="bp-watch-node" title="定位到这个节点的过程"><span class="codicon codicon-history" aria-hidden="true"></span>回放</button><button class="wk-icon-btn" id="bp-close" aria-label="关闭节点详情" title="关闭 (Esc)"><span class="codicon codicon-close" aria-hidden="true"></span></button></div>
+        <div class="wk-pane-head">
+          <h2 class="wk-ellipsis wk-flex1" id="bp-name"></h2>
+          <button type="button" class="wk-icon-btn" id="bp-edit" title="编辑分工" aria-label="编辑分工"><span class="codicon codicon-edit" aria-hidden="true"></span></button>
+          <button type="button" class="wk-icon-btn" id="bp-reset" title="重置节点" aria-label="重置节点"><span class="codicon codicon-debug-restart" aria-hidden="true"></span></button>
+          <button class="wk-btn ghost sm" id="bp-watch-node" title="定位到这个节点的过程"><span class="codicon codicon-history" aria-hidden="true"></span>回放</button>
+          <button class="wk-icon-btn" id="bp-close" aria-label="关闭节点详情" title="关闭 (Esc)"><span class="codicon codicon-close" aria-hidden="true"></span></button>
+        </div>
         <div class="wk-tabs-inline" role="tablist" aria-label="节点内容">
           <button class="wk-tab" id="bp-chat-tab" role="tab" aria-controls="bp-log" data-tab="chat" aria-selected="true">对话</button>
           <button class="wk-tab" id="bp-files-tab" role="tab" aria-controls="bp-log" data-tab="files" aria-selected="false" tabindex="-1">文件<span class="wk-count" id="bp-file-count" hidden></span></button>
@@ -367,12 +374,9 @@ mark{background:color-mix(in srgb,#f5c518 40%,transparent);color:inherit;border-
         </div>
         <div id="bp-log" class="wk-scroll" role="tabpanel" tabindex="0" aria-labelledby="bp-chat-tab"></div>
         <div id="bp-interact" hidden></div>
-        <form id="bp-steer" class="wk-pane-foot"><div id="bp-note-slot" class="bp-chat-slot" role="status" aria-label="给节点的补充指令"></div>
-          <div class="wk-row">
-            <button type="button" class="wk-icon-btn" id="bp-reset" title="重置节点" aria-label="重置节点"><span class="codicon codicon-debug-restart" aria-hidden="true"></span></button>
-            <button type="button" class="wk-btn ghost" id="bp-edit"><span class="codicon codicon-edit" aria-hidden="true"></span>编辑分工</button>
-            <span class="wk-spacer"></span><button class="wk-btn primary" id="bp-send"></button>
-          </div>
+        <form id="bp-steer" class="wk-pane-foot">
+          <div id="bp-steer-actions" class="wk-row"><span class="wk-spacer"></span><button class="wk-btn primary" id="bp-send"></button></div>
+          <div id="bp-note-slot" class="bp-chat-slot" role="status" aria-label="给节点的补充指令"></div>
         </form>
       </aside>
     </div>

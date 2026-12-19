@@ -4,7 +4,7 @@ window.mountBlueprint = function (api) {
   'use strict';
   const { $, el, svg, icon, call, toast, openFile, copy, dur, showCanvas, selectTab, zoomControls, taskProgress, markdown, pickHistory } = api;
   const ui = id => $('bp-' + id);
-  const canvas = ui('canvas'), scene = ui('scene'), cards = ui('cards'), links = ui('links');
+  const canvas = ui('canvas'), grid = ui('grid'), scene = ui('scene'), cards = ui('cards'), links = ui('links');
   const status = {
     ready: '待执行', running: '进行中', stopping: '暂停中', done: '已完成', paused: '已暂停', error: '失败',
     wait: '等待依赖', ask: '待回答', confirm: '待审批', review: '待确认分工', skipped: '已跳过',
@@ -25,10 +25,15 @@ window.mountBlueprint = function (api) {
   let groups = [], clip, cursor;
   const popup = ui('context'), marquee = ui('marquee'), mini = ui('mini');
   let edge, spaceDown = false, lastClick, miniView, renameInput;
+  let canvasW = 0, canvasH = 0, gridStep = 0;
+  let persistTimer, dragFrame, dragEvent, wheelFrame, wheelState, miniFrame, miniEvent;
+  const miniRects = new Map();
+  let miniViewport;
+  let nodeMap = new Map();
   scene.style.setProperty('--node-width', `${W}px`);
   scene.style.setProperty('--node-height', `${H}px`);
   const nodes = () => project?.nodes || [];
-  const find = id => nodes().find(n => n.id === id);
+  const find = id => nodeMap.get(id);
   const busy = n => ['running', 'stopping'].includes(n.state);
   const running = () => nodes().some(busy);
   const pending = n => state.pending.find(q => q.channel === n.id);
@@ -95,7 +100,7 @@ window.mountBlueprint = function (api) {
       const data = visible ? { id: project?.id || '', nodeId: n?.id, mode,
         box: { left: r.left / innerWidth, top: r.top / innerHeight, width: r.width / innerWidth, height: r.height / innerHeight,
           clipTop: Math.max(0, pane.top - r.top) / r.height, clipBottom: Math.max(0, r.bottom - pane.bottom) / r.height } } : {};
-      const key = JSON.stringify([data, n && visible ? state.revision : null]);
+      const key = JSON.stringify([data, n && visible ? [n.id, n.inputRevision || 0, n.model?.vendor || '', n.model?.id || '', n.permission || '', project?.model?.vendor || '', project?.model?.id || ''] : null]);
       if (!visible && lastInput === undefined) return;
       if (lastInput === key && !focusInput && retryKey !== key) return;
       clearTimeout(retryTimer);
@@ -126,7 +131,7 @@ window.mountBlueprint = function (api) {
   }
   const slots = new ResizeObserver(syncInput);
   // A wrapped mode row or a late font can move the slot without resizing it.
-  for (const id of ['goal-slot', 'note-slot', 'app', 'detail', 'home', 'create', 'modes']) slots.observe(ui(id));
+  for (const id of ['goal-slot', 'note-slot', 'steer', 'app', 'detail', 'home', 'create', 'modes']) slots.observe(ui(id));
   document.fonts.ready.then(() => syncInput());
   document.fonts.addEventListener('loadingdone', () => syncInput());
   for (const id of ['goal-slot', 'note-slot']) ui(id).onclick = () => {
@@ -249,7 +254,10 @@ window.mountBlueprint = function (api) {
     return { card, name, avatar, tag, desc, taskText, model, modelText, meta, input, output };
   }
   function paintCards() {
-    for (const n of nodes()) {
+    const all = nodes(), first = all[0], isRunning = running();
+    const outLinked = new Set();
+    for (const n of all) for (const dep of n.deps) outLinked.add(dep);
+    for (const n of all) {
       const p = layout.get(n.id), s = visual(n), model = modelOf(n);
       if (p.card.dataset.state !== s) {
         if (p.card.dataset.state) api.enterMotion?.(p.tag, 0, 1);
@@ -257,28 +265,51 @@ window.mountBlueprint = function (api) {
       }
       p.card.classList.toggle('folded', collapsed.has(n.id));
       p.card.classList.toggle('chosen', selection.has(n.id));
-      p.card.setAttribute('aria-label', `${n.name}，${status[s]}，${n.task}`);
-      p.card.title = `${n.name} · ${status[s]}\n${n.task}\n双击编辑 · 右键更多操作`;
-      p.name.textContent = n.name; p.avatar.textContent = [...n.name][0]; p.tag.textContent = status[s];
-      p.taskText.textContent = fmt(n.error || n.task); p.desc.title = n.error || n.task;
-      p.modelText.textContent = model.name || model.id; p.model.title = (n.model ? '节点模型：' : '跟随蓝图：') + p.modelText.textContent;
-      p.model.disabled = running() || n.state === 'done';
-      p.meta.textContent = [permissionLabel(n), n.files.length && `${n.files.length} 个文件`, busy(n) ? n.tools.at(-1)?.name : n.elapsed && dur(n.elapsed)].filter(Boolean).join(' · ');
-      p.input.hidden = n === nodes()[0]; p.output.hidden = n.kind === 'integrate';
-      p.input.disabled = !editable(n); p.output.disabled = running() || (n.kind === 'plan' && n.state !== 'done');
+      const ariaLabel = `${n.name}，${status[s]}，${n.task}`;
+      if (p.card.getAttribute('aria-label') !== ariaLabel) p.card.setAttribute('aria-label', ariaLabel);
+      const cardTitle = `${n.name} · ${status[s]}\n${n.task}\n双击编辑 · 右键更多操作`;
+      if (p.card.title !== cardTitle) p.card.title = cardTitle;
+      if (p.name.textContent !== n.name) p.name.textContent = n.name;
+      const initial = [...n.name][0] || '';
+      if (p.avatar.textContent !== initial) p.avatar.textContent = initial;
+      if (p.tag.textContent !== status[s]) p.tag.textContent = status[s];
+      const taskSummary = fmt(n.error || n.task);
+      if (p.taskText.textContent !== taskSummary) p.taskText.textContent = taskSummary;
+      const descTitle = n.error || n.task;
+      if (p.desc.title !== descTitle) p.desc.title = descTitle;
+      const modelName = model.name || model.id;
+      if (p.modelText.textContent !== modelName) p.modelText.textContent = modelName;
+      const modelTitle = (n.model ? '节点模型：' : '跟随蓝图：') + modelName;
+      if (p.model.title !== modelTitle) p.model.title = modelTitle;
+      const modelDisabled = isRunning || n.state === 'done';
+      if (p.model.disabled !== modelDisabled) p.model.disabled = modelDisabled;
+      const metaText = [permissionLabel(n), n.files.length && `${n.files.length} 个文件`, busy(n) ? n.tools.at(-1)?.name : n.elapsed && dur(n.elapsed)].filter(Boolean).join(' · ');
+      if (p.meta.textContent !== metaText) p.meta.textContent = metaText;
+      const inHidden = n === first, outHidden = n.kind === 'integrate';
+      if (p.input.hidden !== inHidden) p.input.hidden = inHidden;
+      if (p.output.hidden !== outHidden) p.output.hidden = outHidden;
+      const inDisabled = !editable(n), outDisabled = isRunning || (n.kind === 'plan' && n.state !== 'done');
+      if (p.input.disabled !== inDisabled) p.input.disabled = inDisabled;
+      if (p.output.disabled !== outDisabled) p.output.disabled = outDisabled;
       p.input.classList.toggle('linked', !!n.deps.length);
-      p.output.classList.toggle('linked', nodes().some(x => x.deps.includes(n.id)));
+      p.output.classList.toggle('linked', outLinked.has(n.id));
     }
     selectionBar();
   }
   function snapshot() {
     return { camera: { ...camera }, folded: [...collapsed], groups, pos: Object.fromEntries([...layout].map(([id, p]) => [id, { x: p.x, y: p.y }])) };
   }
-  function remember() {
+  function flushRemember() {
+    clearTimeout(persistTimer); persistTimer = undefined;
     if (!project || !layout.size) return;
     api.canvasViews[project.id] = snapshot();
     for (const id of Object.keys(api.canvasViews)) if (!state.recent.some(r => r.id === id)) delete api.canvasViews[id];
     api.persist();
+  }
+  function remember(immediate = true) {
+    if (!project || !layout.size) return;
+    if (immediate) { flushRemember(); return; }
+    if (!persistTimer) persistTimer = setTimeout(flushRemember, 250);
   }
   function record(before) {
     undo.push(before); if (undo.length > 40) undo.shift(); redo.length = 0; remember();
@@ -377,16 +408,21 @@ window.mountBlueprint = function (api) {
     drawGroups();
     const stale = new Set(wireGroups.keys());
     for (const preview of links.querySelectorAll('.bp-wire')) preview.remove();
+    let maxY = null;
     for (const n of nodes()) {
       const b = layout.get(n.id); if (!b) continue;
-      b.card.style.transform = `translate(${b.x}px, ${b.y}px)`;
+      if (b.tx !== b.x || b.ty !== b.y) {
+        b.tx = b.x; b.ty = b.y;
+        b.card.style.transform = `translate3d(${b.x}px,${b.y}px,0)`;
+      }
       for (const dep of n.deps) {
         const a = layout.get(dep); if (!a) continue;
         if (drag?.moved && drag.lift === dep && drag.id === n.id) continue;
         const x = a.x + W, y = socketY(dep), end = socketY(n.id);
         const active = edge?.from === dep && edge.to === n.id;
-        const s = visual(n), key = JSON.stringify([dep, n.id]);
-        const cls = active ? 'chosen' : s === 'running' ? 'live' : selection.has(n.id) || selection.has(dep) ? 'focus' : find(dep)?.state === 'done' ? 'passed' : '';
+        const s = visual(n), key = `${dep}\0${n.id}`;
+        const depNode = find(dep);
+        const cls = active ? 'chosen' : s === 'running' ? 'live' : selection.has(n.id) || selection.has(dep) ? 'focus' : depNode?.state === 'done' ? 'passed' : '';
         stale.delete(key);
         let group = wireGroups.get(key);
         if (!group) {
@@ -399,7 +435,11 @@ window.mountBlueprint = function (api) {
         if (group.dataset.state !== s) group.dataset.state = s;
         let d = curve(x, y, b.x, end);
         if (b.depth > a.depth + 1 || b.x <= x) {
-          const lane = Math.max(...[...layout.values()].map(p => p.y)) + H + 18 + a.depth * 7;
+          if (maxY === null) {
+            maxY = -Infinity;
+            for (const p of layout.values()) if (p.y > maxY) maxY = p.y;
+          }
+          const lane = maxY + H + 18 + a.depth * 7;
           d = `M${x} ${y} Q${x + 30} ${y} ${x + 30} ${y + 28} V${lane - 18} Q${x + 30} ${lane} ${x + 48} ${lane} H${b.x - 46} Q${b.x - 28} ${lane} ${b.x - 28} ${lane - 18} V${end + 28} Q${b.x - 28} ${end} ${b.x} ${end}`;
         }
         const [line, hit, arrow] = group.children;
@@ -407,7 +447,7 @@ window.mountBlueprint = function (api) {
           line.setAttribute('d', d); hit.setAttribute('d', d);
           arrow.setAttribute('d', `M${b.x - 13} ${end - 4}l6 4-6 4`);
         }
-        const label = `${find(dep).name} → ${n.name}`;
+        const label = `${depNode.name} → ${n.name}`;
         if (hit.firstElementChild.textContent !== label) hit.firstElementChild.textContent = label;
       }
     }
@@ -415,54 +455,106 @@ window.mountBlueprint = function (api) {
     for (const d of drag?.paths || []) links.append(svg('path', { d, class: 'bp-wire' }));
     drawMini();
   }
+  function syncCanvasSize() {
+    canvasW = canvas.clientWidth; canvasH = canvas.clientHeight;
+    return canvasW > 0 && canvasH > 0;
+  }
   function transform() {
     const { x, y, z } = camera;
-    scene.style.transform = `translate(${x}px,${y}px) scale(${z})`;
-    canvas.style.backgroundSize = `${GRID * z}px ${GRID * z}px`;
-    canvas.style.backgroundPosition = `${x - GRID * z / 2}px ${y - GRID * z / 2}px`;
-    updateScale(z); drawMini();
+    scene.style.transform = `translate3d(${x}px,${y}px,0) scale(${z})`;
+    if (grid) {
+      let step = GRID * z;
+      while (step < 14) step *= 2;
+      while (step > 44) step /= 2;
+      const rounded = Math.round(step * 4) / 4;
+      if (rounded !== gridStep) {
+        gridStep = rounded;
+        grid.style.backgroundSize = `${rounded}px ${rounded}px`;
+      }
+      const ox = ((x - rounded / 2) % rounded + rounded) % rounded;
+      const oy = ((y - rounded / 2) % rounded + rounded) % rounded;
+      grid.style.transform = `translate3d(${ox}px,${oy}px,0)`;
+    }
+    updateScale(z); updateMiniViewport();
   }
   function fit() {
-    const all = [...layout.values()]; if (!all.length || !canvas.clientWidth) return;
+    const all = [...layout.values()]; if (!all.length || !syncCanvasSize()) return;
     const left = Math.min(...all.map(p => p.x)), top = Math.min(...all.map(p => p.y)) - (groups.length ? 32 : 0);
     const w = Math.max(...all.map(p => p.x)) + W - left, h = Math.max(...[...layout].map(([id, p]) => p.y + height(id))) - top + 38;
-    const cw = canvas.clientWidth, ch = canvas.clientHeight - 48;
+    const cw = canvasW, ch = canvasH - 48;
     const z = Math.max(.1, Math.min(1, (cw - 64) / w, (ch - 32) / h));
-    Object.assign(camera, { z, x: (cw - w * z) / 2 - left * z, y: (ch - h * z) / 2 - top * z, manual: false }); transform(); remember();
+    Object.assign(camera, { z, x: (cw - w * z) / 2 - left * z, y: (ch - h * z) / 2 - top * z, manual: false }); transform(); drawMini(); remember(false);
   }
   function fitSoon() { cancelAnimationFrame(fitFrame); fitFrame = requestAnimationFrame(fit); }
-  function zoom(value, x = canvas.clientWidth / 2, y = canvas.clientHeight / 2) {
+  function zoom(value, x = (canvasW || canvas.clientWidth) / 2, y = (canvasH || canvas.clientHeight) / 2, immediate = false) {
     cancelAnimationFrame(fitFrame);
     const z = Math.min(3, Math.max(.1, value)), factor = z / camera.z;
-    camera.x = x - (x - camera.x) * factor; camera.y = y - (y - camera.y) * factor; camera.z = z; camera.manual = true; transform(); remember();
+    camera.x = x - (x - camera.x) * factor; camera.y = y - (y - camera.y) * factor; camera.z = z; camera.manual = true; transform(); remember(immediate);
   }
-  const updateScale = zoomControls(ui('zoom'), () => camera.z, zoom, fit);
+  const updateScale = zoomControls(ui('zoom'), () => camera.z, z => zoom(z, undefined, undefined, true), fit);
   ui('arrange').onclick = () => { const before = snapshot(); autoLayout(); drawLinks(); fit(); record(before); };
+  function updateMiniViewport() {
+    if (mini.hidden) return;
+    if (!miniView || !miniViewport) { drawMini(); return; }
+    if (!canvasW && !syncCanvasSize()) return;
+    const { k, x, y } = miniView;
+    miniViewport.setAttribute('x', x - camera.x / camera.z * k);
+    miniViewport.setAttribute('y', y - camera.y / camera.z * k);
+    miniViewport.setAttribute('width', canvasW / camera.z * k);
+    miniViewport.setAttribute('height', canvasH / camera.z * k);
+  }
   function drawMini() {
     const list = [...layout.values()]; mini.hidden = list.length < 2;
-    if (mini.hidden || !canvas.clientWidth) return;
+    if (mini.hidden || (!canvasW && !syncCanvasSize())) return;
+    const svgRoot = mini.firstElementChild;
     const x0 = Math.min(...list.map(p => p.x)), y0 = Math.min(...list.map(p => p.y));
     const w = Math.max(...list.map(p => p.x)) + W - x0, h = Math.max(...list.map(p => p.y)) + H - y0;
     const k = Math.min(152 / w, 88 / h), x = 84 - (x0 + w / 2) * k, y = 52 - (y0 + h / 2) * k;
     miniView = { k, x, y };
-    const tree = document.createDocumentFragment();
-    for (const [id, p] of layout) {
-      const r = svg('rect', { x: x + p.x * k, y: y + p.y * k, width: W * k, height: height(id) * k, rx: 2, class: 'n' });
-      r.dataset.state = p.card.dataset.state || 'ready';
-      r.classList.toggle('sel', selection.has(id)); tree.append(r);
+    if (!miniViewport) {
+      miniViewport = svg('rect', { class: 'vw' });
+      svgRoot.append(miniViewport);
     }
-    tree.append(svg('rect', { x: x - camera.x / camera.z * k, y: y - camera.y / camera.z * k, width: canvas.clientWidth / camera.z * k, height: canvas.clientHeight / camera.z * k, class: 'vw' }));
-    mini.firstElementChild.replaceChildren(tree);
+    const stale = new Set(miniRects.keys());
+    for (const [id, p] of layout) {
+      stale.delete(id);
+      let r = miniRects.get(id);
+      if (!r) {
+        r = svg('rect', { rx: 2, class: 'n' });
+        svgRoot.insertBefore(r, miniViewport);
+        miniRects.set(id, r);
+      }
+      r.setAttribute('x', x + p.x * k);
+      r.setAttribute('y', y + p.y * k);
+      r.setAttribute('width', W * k);
+      r.setAttribute('height', height(id) * k);
+      const st = p.card.dataset.state || 'ready';
+      if (r.dataset.state !== st) r.dataset.state = st;
+      r.classList.toggle('sel', selection.has(id));
+    }
+    for (const id of stale) { miniRects.get(id).remove(); miniRects.delete(id); }
+    updateMiniViewport();
   }
   function miniGo(e) {
     if (!miniView) return;
     const r = mini.firstElementChild.getBoundingClientRect(), { k, x, y } = miniView;
-    camera.x = canvas.clientWidth / 2 - ((e.clientX - r.left) * 168 / r.width - x) / k * camera.z;
-    camera.y = canvas.clientHeight / 2 - ((e.clientY - r.top) * 104 / r.height - y) / k * camera.z;
-    camera.manual = true; transform(); remember();
+    const cw = canvasW || canvas.clientWidth, ch = canvasH || canvas.clientHeight;
+    camera.x = cw / 2 - ((e.clientX - r.left) * 168 / r.width - x) / k * camera.z;
+    camera.y = ch / 2 - ((e.clientY - r.top) * 104 / r.height - y) / k * camera.z;
+    camera.manual = true; transform(); remember(false);
   }
   mini.onpointerdown = e => { if (!e.button) { mini.setPointerCapture(e.pointerId); miniGo(e); } };
-  mini.onpointermove = e => { if (mini.hasPointerCapture(e.pointerId)) miniGo(e); };
+  mini.onpointermove = e => {
+    if (!mini.hasPointerCapture(e.pointerId)) return;
+    miniEvent = { clientX: e.clientX, clientY: e.clientY };
+    if (miniFrame != null) return;
+    miniFrame = requestAnimationFrame(() => { miniFrame = undefined; if (miniEvent) { miniGo(miniEvent); miniEvent = null; } });
+  };
+  mini.onpointerup = mini.onlostpointercapture = () => {
+    if (miniFrame != null) { cancelAnimationFrame(miniFrame); miniFrame = undefined; }
+    if (miniEvent) { miniGo(miniEvent); miniEvent = null; }
+    flushRemember();
+  };
   const worldPoint = e => {
     const r = canvas.getBoundingClientRect();
     return { x: (e.clientX - r.left - camera.x) / camera.z, y: (e.clientY - r.top - camera.y) / camera.z };
@@ -702,7 +794,10 @@ window.mountBlueprint = function (api) {
     tool('close', '取消选择', () => select([]));
   }
   function clearGesture() {
-    spaceDown = false; lastClick = null; endDrag(true); popup.hidePopover();
+    spaceDown = false; lastClick = null;
+    if (wheelFrame != null) { cancelAnimationFrame(wheelFrame); wheelFrame = undefined; wheelState = null; }
+    if (miniFrame != null) { cancelAnimationFrame(miniFrame); miniFrame = undefined; miniEvent = null; }
+    endDrag(true); popup.hidePopover();
   }
   canvas.onkeydown = e => {
     if (e.isComposing || e.defaultPrevented || e.target.closest('input,textarea,[contenteditable=true]')) return;
@@ -737,9 +832,24 @@ window.mountBlueprint = function (api) {
   canvas.onwheel = e => {
     if (popup.contains(e.target)) return;
     e.preventDefault(); if (drag) return;
-    const rect = canvas.getBoundingClientRect(), dy = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
-    if (e.shiftKey && !e.ctrlKey && !e.metaKey) { camera.x -= dy || e.deltaX; camera.manual = true; transform(); remember(); return; }
-    zoom(camera.z * Math.exp(-dy * (e.ctrlKey && Math.abs(dy) < 40 ? .01 : .0015)), e.clientX - rect.left, e.clientY - rect.top);
+    const dy = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+    const pan = e.shiftKey && !e.ctrlKey && !e.metaKey;
+    if (wheelState && wheelState.pan === pan) {
+      wheelState.dy += dy; wheelState.dx += e.deltaX;
+      wheelState.clientX = e.clientX; wheelState.clientY = e.clientY;
+      wheelState.ctrl = wheelState.ctrl || e.ctrlKey;
+    } else {
+      wheelState = { pan, dy, dx: e.deltaX, clientX: e.clientX, clientY: e.clientY, ctrl: e.ctrlKey };
+    }
+    if (wheelFrame != null) return;
+    wheelFrame = requestAnimationFrame(() => {
+      wheelFrame = undefined;
+      const w = wheelState; wheelState = null;
+      if (!w || drag) return;
+      if (w.pan) { camera.x -= w.dy || w.dx; camera.manual = true; transform(); remember(false); return; }
+      const rect = canvas.getBoundingClientRect();
+      zoom(camera.z * Math.exp(-w.dy * (w.ctrl && Math.abs(w.dy) < 40 ? .01 : .0015)), w.clientX - rect.left, w.clientY - rect.top, false);
+    });
   };
   canvas.onpointerdown = e => {
     if (drag || e.button > 1 || e.target.closest('.rg-float,#bp-context,input')) return;
@@ -759,9 +869,8 @@ window.mountBlueprint = function (api) {
       title: !!e.target.closest('.bp-head'), ids: selection.has(id) ? [...selection] : [id], prior: e.shiftKey ? [...selection] : [] };
     canvas.setPointerCapture(e.pointerId);
   };
-  canvas.onpointermove = e => {
-    cursor = { clientX: e.clientX, clientY: e.clientY };
-    if (!drag || drag.pointer !== e.pointerId) return;
+  function applyDragMove(e) {
+    if (!drag) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (!drag.moved && Math.hypot(dx, dy) < 4) return;
     drag.moved = true; lastClick = null;
@@ -781,10 +890,13 @@ window.mountBlueprint = function (api) {
       const r = canvas.getBoundingClientRect(), x = Math.min(drag.x, e.clientX), y = Math.min(drag.y, e.clientY);
       const w = Math.abs(dx), h = Math.abs(dy); marquee.hidden = false;
       Object.assign(marquee.style, { left: x - r.left + 'px', top: y - r.top + 'px', width: w + 'px', height: h + 'px' });
-      const hits = [...layout].filter(([, p]) => {
-        const b = p.card.getBoundingClientRect(); return b.right >= x && b.bottom >= y && b.left <= x + w && b.top <= y + h;
-      });
-      select([...drag.prior, ...hits.map(([key]) => key)]); return;
+      const hits = new Set(drag.prior);
+      for (const [key, p] of layout) {
+        const b = p.card.getBoundingClientRect();
+        if (b.right >= x && b.bottom >= y && b.left <= x + w && b.top <= y + h) hits.add(key);
+      }
+      if (hits.size !== selection.size || [...hits].some(k => !selection.has(k))) select([...hits]);
+      return;
     }
     camera.manual = true; cancelAnimationFrame(fitFrame);
     if (!id) { camera.x = before.camera.x + dx; camera.y = before.camera.y + dy; transform(); return; }
@@ -794,15 +906,30 @@ window.mountBlueprint = function (api) {
       const p = layout.get(key), orig = before.pos[key]; p.x = snap(orig.x + dx / camera.z); p.y = snap(orig.y + dy / camera.z);
     }
     drawLinks();
+  }
+  canvas.onpointermove = e => {
+    cursor = { clientX: e.clientX, clientY: e.clientY };
+    if (!drag || drag.pointer !== e.pointerId) return;
+    dragEvent = { clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey };
+    if (dragFrame != null) return;
+    dragFrame = requestAnimationFrame(() => {
+      dragFrame = undefined;
+      const ev = dragEvent; dragEvent = null;
+      if (ev) applyDragMove(ev);
+    });
   };
   function endDrag(cancel) {
+    if (dragFrame != null) { cancelAnimationFrame(dragFrame); dragFrame = undefined; }
+    if (!cancel && dragEvent) { const ev = dragEvent; dragEvent = null; applyDragMove(ev); }
+    else dragEvent = null;
     const d = drag; if (!d) return; drag = null; marquee.hidden = true;
     if (canvas.hasPointerCapture(d.pointer)) canvas.releasePointerCapture(d.pointer);
     if (cancel && d.moved && !d.side && !d.box) {
       Object.assign(camera, d.before.camera); for (const [id, p] of layout) Object.assign(p, d.before.pos[id]); transform();
     }
     for (const p of layout.values()) p.card.classList.remove('target');
-    drawLinks(); return d;
+    if (d.moved && (d.id || d.side || cancel)) drawLinks();
+    return d;
   }
   canvas.onpointerup = e => {
     if (drag?.pointer !== e.pointerId) return;
@@ -831,7 +958,8 @@ window.mountBlueprint = function (api) {
   canvas.onpointercancel = canvas.onlostpointercapture;
   canvas.onmousedown = e => { if (e.button === 1) e.preventDefault(); };
   new ResizeObserver(() => {
-    if (camera.manual) { drawMini(); return; }
+    syncCanvasSize();
+    if (camera.manual) { updateMiniViewport(); return; }
     cancelAnimationFrame(fitFrame);
     fit();
   }).observe(canvas);
@@ -857,27 +985,40 @@ window.mountBlueprint = function (api) {
   }
   const chatSize = new ResizeObserver(followLatest);
   chatSize.observe(detailLog);
+  function historySignature(n) {
+    const deps = n.deps.map(id => find(id)?.name || '').join('\x1f');
+    const msgs = n.messages.map(m => `${m.role}:${m.content.length}:${m.content.slice(0, 24)}:${m.content.slice(-24)}`).join('\x1e');
+    return `${n.name}\x1d${n.task}\x1d${deps}\x1d${n.messages.length}\x1d${msgs}`;
+  }
   function chatHistory(n) {
     const history = el('div', 'bp-history-log');
-    history.append(el('p', 'bp-text', n.kind === 'expert' || n.kind === 'integrate' ? n.task : project.goal));
-    for (const id of n.deps) {
-      const parent = button(find(id).name, () => inspect(id), 'wk-btn ghost sm bp-parent');
-      parent.prepend(icon('arrow-left')); parent.title = '前置节点：' + find(id).name; history.append(parent);
+    const brief = el('div', 'bp-task-brief');
+    brief.append(el('span', 'bp-task-label', n.kind === 'expert' || n.kind === 'integrate' ? '节点任务' : '蓝图目标'));
+    brief.append(el('p', 'bp-text', n.kind === 'expert' || n.kind === 'integrate' ? n.task : project.goal));
+    if (n.deps.length) {
+      const deps = el('div', 'bp-deps');
+      for (const id of n.deps) {
+        const dep = find(id); if (!dep) continue;
+        const parent = button(dep.name, () => inspect(id), 'wk-btn ghost sm bp-parent');
+        parent.prepend(icon('arrow-left')); parent.title = '前置节点：' + dep.name; deps.append(parent);
+      }
+      if (deps.childElementCount) brief.append(deps);
     }
+    history.append(brief);
     for (const m of n.messages) {
-      const bubble = el('div', 'bp-message'), head = el('div', 'wk-row');
+      const roleClass = m.role === 'user' ? ' is-user' : m.role === 'partial' ? ' is-partial' : ' is-assistant';
+      const bubble = el('div', 'bp-message' + roleClass), head = el('div', 'wk-row');
       const copyButton = button('', () => copy(m.content), 'wk-icon-btn sm');
       copyButton.title = '复制'; copyButton.setAttribute('aria-label', '复制'); copyButton.append(icon('copy'));
-      head.append(el('span', 'wk-ellipsis wk-flex1 wk-muted wk-small', m.role === 'user' ? '你' : m.role === 'partial' ? '中断前' : n.name), copyButton);
+      head.append(el('span', 'bp-msg-role wk-ellipsis wk-flex1', m.role === 'user' ? '你' : m.role === 'partial' ? '中断前' : n.name), copyButton);
       bubble.append(head, m.role === 'assistant' ? markdown(m.content) : el('p', 'bp-text', m.content));
       history.append(bubble);
     }
     return history;
   }
   function detail() {
-    syncInput();
     const n = find(selected); ui('detail').hidden = !n;
-    if (!n) return;
+    if (!n) { syncInput(); return; }
     ui('name').dataset.state = visual(n);
     set('name', `${n.name} · ${status[visual(n)]}`);
     ui('watch-node').onclick = () => api.showReplay(project.id, n.id);
@@ -887,9 +1028,8 @@ window.mountBlueprint = function (api) {
     const scroll = key === lastLog ? log.scrollTop : 0;
     if (key !== lastLog) followChat = true;
     log.setAttribute('aria-labelledby', activeTab.id);
-    const content = document.createDocumentFragment();
     if (tab === 'chat') {
-      const signature = JSON.stringify([n.name, n.task, n.deps.map(id => find(id)?.name), n.messages]);
+      const signature = historySignature(n);
       if (key !== lastLog || signature !== historyKey) {
         const before = key === lastLog ? log.querySelectorAll('.bp-history-log > .bp-message').length : n.messages.length;
         const history = chatHistory(n);
@@ -898,29 +1038,40 @@ window.mountBlueprint = function (api) {
         chatSize.observe(history);
         if (followChat && n.messages.length > before) api.enterMotion?.(history.lastElementChild, 0, 3);
       }
-      if (n.stream && n.kind !== 'plan') content.append(el('p', 'bp-text bp-stream', n.stream));
-      else if (busy(n) && !pending(n)) content.append(el('p', 'bp-stream wk-muted', n.tools.at(-1)?.name || (n.kind === 'plan' ? '正在规划…' : '等待回复…')));
-      if (n.error) content.append(el('p', 'bp-text bp-error', n.error));
-    } else if (tab === 'files') {
-      for (const f of n.files) {
-        const file = button('', () => openFile(f.path), 'fr'); file.title = f.path;
-        file.append(icon('file'), el('span', 'wk-ellipsis wk-flex1', f.relPath), el('span', 'wk-muted wk-xs', f.action)); content.append(file);
-      }
-      if (!n.files.length) content.append(el('p', 'wk-muted', '暂无文件'));
+      // Update live stream / error tail in place without rebuilding the DOM on every chunk.
+      const streamText = n.stream && n.kind !== 'plan' ? n.stream : (busy(n) && !pending(n) ? (n.tools.at(-1)?.name || (n.kind === 'plan' ? '正在规划…' : '等待回复…')) : '');
+      const streamCls = n.stream && n.kind !== 'plan' ? 'bp-text bp-stream' : 'bp-stream wk-muted';
+      let errEl = log.querySelector(':scope > .bp-error');
+      let streamEl = log.querySelector(':scope > .bp-stream');
+      if (streamText) {
+        if (!streamEl) { streamEl = el('p', streamCls, streamText); if (errEl) errEl.before(streamEl); else log.append(streamEl); }
+        else {
+          if (streamEl.className !== streamCls) streamEl.className = streamCls;
+          if (streamEl.textContent !== streamText) streamEl.textContent = streamText;
+        }
+      } else if (streamEl) streamEl.remove();
+      if (n.error) {
+        if (!errEl) { errEl = el('p', 'bp-text bp-error', n.error); log.append(errEl); }
+        else if (errEl.textContent !== n.error) errEl.textContent = n.error;
+      } else if (errEl) errEl.remove();
     } else {
-      content.append(el('span', 'wk-muted wk-small', `${modelOf(n).name || modelOf(n).id} · ${permissionLabel(n)}`));
-      if (n.usage) content.append(el('p', '', `输入 ${n.usage.input ?? '—'} · 输出 ${n.usage.output ?? '—'} tokens`));
-      for (const t of n.tools) content.append(el('p', t.error ? 'bp-error' : 'bp-tool', `${t.error ? '异常' : t.running ? '执行中' : '已返回'} · ${t.name}  ${dur(t.ms)}`));
-      if (n.card) {
-        content.append(el('b', '', n.card.title || '任务进度'));
-        if (n.card.todos?.length) content.append(taskProgress(n.card.todos).box);
+      const content = document.createDocumentFragment();
+      if (tab === 'files') {
+        for (const f of n.files) {
+          const file = button('', () => openFile(f.path), 'fr'); file.title = f.path;
+          file.append(icon('file'), el('span', 'wk-ellipsis wk-flex1', f.relPath), el('span', 'wk-muted wk-xs', f.action)); content.append(file);
+        }
+        if (!n.files.length) content.append(el('p', 'wk-muted', '暂无文件'));
+      } else {
+        content.append(el('span', 'wk-muted wk-small', `${modelOf(n).name || modelOf(n).id} · ${permissionLabel(n)}`));
+        if (n.usage) content.append(el('p', '', `输入 ${n.usage.input ?? '—'} · 输出 ${n.usage.output ?? '—'} tokens`));
+        for (const t of n.tools) content.append(el('p', t.error ? 'bp-error' : 'bp-tool', `${t.error ? '异常' : t.running ? '执行中' : '已返回'} · ${t.name}  ${dur(t.ms)}`));
+        if (n.card) {
+          content.append(el('b', '', n.card.title || '任务进度'));
+          if (n.card.todos?.length) content.append(taskProgress(n.card.todos).box);
+        }
+        if (!n.tools.length && !n.card) content.append(el('p', 'wk-muted', '暂无活动'));
       }
-      if (!n.tools.length && !n.card) content.append(el('p', 'wk-muted', '暂无活动'));
-    }
-    if (tab === 'chat') {
-      while (log.childElementCount > 1) log.lastElementChild.remove();
-      log.append(content);
-    } else {
       if (log.firstElementChild) chatSize.unobserve(log.firstElementChild);
       log.replaceChildren(content);
     }
@@ -931,7 +1082,10 @@ window.mountBlueprint = function (api) {
     ui('send').disabled = !!n.skipped || n.state === 'stopping' || (!busy(n) && (running() || !ready(n) || reviewing || !state.rootAvailable));
     ui('note-slot').hidden = tab !== 'chat' || busy(n) || ui('send').disabled;
     ui('send').hidden = n.state === 'done' && !ui('send').disabled;
+    ui('steer-actions').hidden = ui('send').hidden;
+    ui('steer').hidden = ui('note-slot').hidden && ui('steer-actions').hidden;
     set('send', n.skipped ? '已跳过' : busy(n) ? '暂停节点' : reviewing ? '待确认分工' : !ready(n) ? '等待依赖' : n.state === 'error' ? '重试' : n.state === 'done' ? '发送' : '执行节点');
+    syncInput();
     // Measure only after the composer and any pending request occupy their final space.
     if (tab === 'chat' && followChat) followLatest();
     else log.scrollTop = scroll;
@@ -1057,6 +1211,7 @@ window.mountBlueprint = function (api) {
     // A freshly submitted first node is new too; never animate restored projects.
     const firstRun = switched && !initial && data.current?.nodes.some(busy) && !state.recent.some(r => r.id === data.current.id);
     state = data; project = data.current;
+    nodeMap = new Map((project?.nodes || []).map(n => [n.id, n]));
     api.onProjectChange();
     if (switched) { ui('dialog').close(); creating = false; selected = null; tab = 'chat'; lastLog = null; }
     ui('recent').hidden = !project; ui('recent').disabled = ui('new').disabled = running();
@@ -1118,6 +1273,7 @@ window.mountBlueprint = function (api) {
     } finally { refreshing = false; }
   }
   function hide() {
+    if (persistTimer) flushRemember();
     clearGesture();
     popup.hidePopover();
     clearTimeout(retryTimer);

@@ -58600,3 +58600,24 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   }
 }
 /* ===== /allde-timeline-compress-20261220 ===== */
+/* ===== allde-blueprint-ui-20261220 ===== */
+.monaco-workbench .allde-blueprint-input[data-slot="node"] .interactive-session .interactive-input-part {
+  margin: 0 10px;
+  padding: 2px 0 0;
+}
+.monaco-workbench .allde-blueprint-input[data-slot="node"] .interactive-session .chat-input-container:not(#allde-ui-lines):not(#allde-bp-ui) {
+  background-color: color-mix(in srgb, var(--vscode-foreground) 9%, var(--vscode-editor-background)) !important;
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 18%, transparent) !important;
+}
+.monaco-workbench .allde-blueprint-input[data-slot="goal"] .interactive-session .chat-input-container:not(#allde-ui-lines):not(#allde-bp-ui) {
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 16%, transparent) !important;
+}
+.monaco-workbench.vs .allde-blueprint-input[data-slot="node"] .interactive-session .chat-input-container:not(#allde-ui-lines):not(#allde-bp-ui),
+.monaco-workbench.hc-light .allde-blueprint-input[data-slot="node"] .interactive-session .chat-input-container:not(#allde-ui-lines):not(#allde-bp-ui) {
+  background-color: var(--vscode-editor-background) !important;
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 16%, transparent) !important;
+}
+.monaco-workbench .allde-blueprint-input .interactive-session .chat-input-container:is(:hover, :focus-within):not(#allde-ui-lines):not(#allde-bp-ui) {
+  border-color: color-mix(in srgb, var(--vscode-foreground) 32%, transparent) !important;
+}
+/* ===== /allde-blueprint-ui-20261220 ===== */

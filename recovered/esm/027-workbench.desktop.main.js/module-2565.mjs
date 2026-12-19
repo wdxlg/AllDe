@@ -71,11 +71,12 @@ function mountBlueprintEditor(accessor, webview) {
   };
   const chat = accessor.get(IChatService), commands = accessor.get(ICommandService);
   const host = append(webview.container, $(".allde-blueprint-input"));
-  host.style.cssText = "position:absolute;z-index:2;display:none;overflow:auto;pointer-events:auto;background:var(--vscode-editor-background)";
+  host.style.cssText = "position:absolute;z-index:2;display:none;overflow:auto;pointer-events:auto;background:transparent";
   store.add(toDisposable(() => { host.remove(); blueprintEditors.delete(webview); }));
   store.add(webview.onDidDispose(() => store.dispose()));
   const drafts = new Map();
   let active, visible = false, focusAfterBind = false;
+  let lastFitW = 0, lastFitH = 0, lastFitDraft = null, lastFitSlot = "";
   try {
     const { widget } = createEditorChat(owner, host, {
       renderInputOnTop: true, isolateDraft: true,
@@ -107,8 +108,12 @@ function mountBlueprintEditor(accessor, webview) {
       if (!visible || store.isDisposed) return;
       const { clientHeight: height, clientWidth: width } = host;
       if (!height || !width) return;
-      widget.setInputPartMaxHeightOverride(height + MIN_LIST_HEIGHT);
-      widget.layout(height, width);
+      const slot = host.dataset.slot || "";
+      if (width !== lastFitW || height !== lastFitH || active !== lastFitDraft || slot !== lastFitSlot) {
+        lastFitW = width; lastFitH = height; lastFitDraft = active; lastFitSlot = slot;
+        widget.setInputPartMaxHeightOverride(height + MIN_LIST_HEIGHT);
+        widget.layout(height, width);
+      }
       // The widget lives outside the webview. A measurable box alone does
       // not mean the correct draft has been bound by the extension yet.
       if (!active?.bound) return;
@@ -136,6 +141,9 @@ function mountBlueprintEditor(accessor, webview) {
     const hide = () => {
       visible = false;
       focusAfterBind = false;
+      lastFitW = lastFitH = 0;
+      lastFitDraft = null;
+      lastFitSlot = "";
       host.style.visibility = "hidden";
       if (active) active.bound = false;
       widget.setVisible(false);
@@ -146,7 +154,11 @@ function mountBlueprintEditor(accessor, webview) {
       const { key, box, root, model, config } = spec;
       if (![box.left, box.top, box.width, box.height, box.clipTop, box.clipBottom].every(Number.isFinite) || box.width <= 0 || box.height <= 0) { hide(); return; }
       let draft = drafts.get(key);
-      if (draft !== active || !draft) hide();
+      if (!draft) hide();
+      else if (draft !== active) {
+        if (active) active.bound = false;
+        host.style.visibility = "hidden";
+      }
       if (!draft) {
         const ref = store.add(chat.startNewLocalSession("panel", { canUseTools: true, temporary: true, debugOwner: "AllDe#blueprint" }));
         draft = { ref, resource: ref.object.sessionResource.toString(), bound: false };
@@ -158,13 +170,16 @@ function mountBlueprintEditor(accessor, webview) {
       }
       if (store.isDisposed) return;
       Object.assign(host.style, { display: "block", left: box.left * 100 + "%", top: box.top * 100 + "%", width: box.width * 100 + "%", height: box.height * 100 + "%" });
-      host.style.background = root ? "var(--vscode-editor-background)" : "transparent";
+      host.dataset.slot = root ? "node" : "goal";
+      host.style.background = "transparent";
       host.style.clipPath = `inset(${100 * box.clipTop}% 0 ${100 * box.clipBottom}% 0)`;
       // The same ChatWidget serves the centered goal and the docked node composer.
-      // Use free space above the latter, not below its input and toolbar.
+      // Dock the node composer to the bottom edge while keeping overflow scrollable.
       widget.container.style.setProperty("justify-content", "flex-start", "important");
+      widget.container.style.height = root ? "100%" : "";
       widget.container.style.minHeight = root ? "100%" : "";
       widget.inputPart.element.style.setProperty("margin-top", root ? "auto" : "0", "important");
+      widget.inputPart.element.style.setProperty("margin-bottom", "0", "important");
       if (active !== draft) {
         if (active) {
           widget.inputPart.flushInputStateToModel();
@@ -190,8 +205,8 @@ function mountBlueprintEditor(accessor, webview) {
       visible = true;
       focusAfterBind ||= !!spec.focus;
       widget.setVisible(true);
-      fitInput();
-      scheduleFit();
+      if (host.clientWidth && host.clientHeight) fitInput();
+      else scheduleFit();
       return draft.resource;
     };
     const entry = {
