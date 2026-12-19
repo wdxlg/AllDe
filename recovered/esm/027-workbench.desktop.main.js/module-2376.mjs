@@ -13,6 +13,7 @@ import { ChatPendingDragController } from "./module-2375.mjs";
 import { WorkbenchObjectTree } from "./module-0636.mjs";
 import { ChatAccessibilityProvider } from "./module-2209.mjs";
 import { isRequestVM, isResponseVM } from "./module-0978.mjs";
+import { quoteActions } from './chat-message-quotes.mjs';
 import { ocCompactChatRows, ocEnsureReplyEnhanceStyles } from "./allde-reply-enhance.mjs";
 import { localize } from "./module-0001.mjs";
 import { asCssVariable, asCssVariableWithDefault } from "./module-0226.mjs";
@@ -185,6 +186,7 @@ var ChatListWidget = class extends Disposable {
     this._visibleChangeCount = 0;
     this._userToggleResizeTrackers = this._register(new DisposableMap());
     this._viewModel = options3.viewModel;
+    this._getQuoteWidget = options3.getQuoteWidget;
     this._location = options3.location;
     this._getSelectedModelRequestOptions = options3.getSelectedModelRequestOptions;
     this._getCurrentModeInfo = options3.getCurrentModeInfo;
@@ -228,6 +230,7 @@ var ChatListWidget = class extends Disposable {
       options3.defaultElementHeight ?? 200
     );
     const rendererDelegate = {
+      getQuoteWidget: this._getQuoteWidget,
       getRequestGroup: id => this._requestGroups?.get(id),
       getListLength: () => this._tree.getListRenderCount(null),
       onDidScroll: this.onDidScroll,
@@ -556,8 +559,10 @@ var ChatListWidget = class extends Disposable {
       [ChatContextKeys.responseIsFiltered.key, isResponseVM(selected) && !!selected.errorDetails?.responseIsFiltered],
       [ChatContextKeys.isKatexMathElement.key, isKatexElement]
     ]);
+    const quotes = quoteActions(this._getQuoteWidget?.(), selected, target);
     this.contextMenuService.showContextMenu({
       menuId: MenuId.ChatContext,
+      getActions: () => quotes,
       menuActionOptions: { shouldForwardArgs: true },
       contextKeyService: scopedContextKeyService,
       getAnchor: () => e.anchor,

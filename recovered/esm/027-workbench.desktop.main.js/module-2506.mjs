@@ -2,6 +2,7 @@
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/common/chatService/chatServiceImpl.ts
 import { observableValue } from "./module-0048.mjs";
+import { quoteContextForSession, withReplySources } from './chat-quote-sources.mjs';
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { ILanguageModelToolsService, ToolAndToolSetEnablementMap } from "./module-0990.mjs";
 import { Disposable, DisposableResourceMap, DisposableStore, MutableDisposable, toDisposable } from "./module-0012.mjs";
@@ -1544,7 +1545,7 @@ var ChatService = class extends Disposable {
           ]);
           const collectedHooks = hooksResult.hooks;
           const hasDisabledClaudeHooks = hooksResult.hasDisabledClaudeHooks;
-          const allContext = this.prepareContext(request2.attachedContext);
+          const allContext = this.prepareContext(quoteContextForSession(request2.attachedContext, model.sessionResource));
           if (instructionEntries.length > 0) {
             allContext.push(...instructionEntries);
           }
@@ -1682,7 +1683,7 @@ var ChatService = class extends Disposable {
             }
           }
           const agentResult = await this.chatAgentService.invokeAgent(agent.id, requestProps, progressCallback, history, token);
-          rawResult = agentResult;
+          rawResult = agent.id === 'allde.agent' ? withReplySources(agentResult, request2, requests) : agentResult;
           agentOrCommandFollowups = this.chatAgentService.getFollowups(agent.id, requestProps, agentResult, history, followupsCancelToken);
         } else if (commandPart && this.chatSlashCommandService.hasCommand(commandPart.slashCommand.command, getChatSessionType(model.sessionResource))) {
           if (commandPart.slashCommand.silent !== true) {

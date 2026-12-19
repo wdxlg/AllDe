@@ -1505,6 +1505,7 @@ var ChatWidget = class extends Disposable {
       ChatListWidget,
       listContainer,
       {
+        getQuoteWidget: () => this,
         rendererOptions: options3,
         defaultElementHeight: this.viewOptions.defaultElementHeight ?? 200,
         overflowWidgetsDomNode: overflowWidgetsContainer,

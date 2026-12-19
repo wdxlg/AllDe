@@ -2,6 +2,7 @@
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/input/chatInputPart.ts
 import { createGoalChip } from './chat-goal-chip.mjs';
+import { renderQuoteDraft } from './chat-message-quotes.mjs';
 import { $, AnimationFrameScheduler, DisposableResizeObserver, EventType, addDisposableListener, addStandardDisposableListener, append, clearNode, getTotalWidth, getWindow, h, hide, isHTMLElement, isKeyboardEvent, scheduleAtNextAnimationFrame, setVisibility, show } from "./module-0075.mjs";
 import { ChatInputPickerResponsiveLayout, isChatInputPickerResponsiveState } from "./module-2177.mjs";
 import { ocInkDraft } from "./allde-file-preview.mjs";
@@ -3270,6 +3271,8 @@ var ChatInputPart = class extends Disposable {
       }
     }
     for (const [index2, attachment] of attachments) {
+      const quoteDraft = renderQuoteDraft(container3, this._widget, attachment, e => this.handleAttachmentDeletion(e, index2, attachment));
+      if (quoteDraft) { store.add(quoteDraft); continue; }
       const resource = URI.isUri(attachment.value) ? attachment.value : isLocation(attachment.value) ? attachment.value.uri : void 0;
       const range2 = isLocation(attachment.value) ? attachment.value.range : void 0;
       const shouldFocusClearButton = index2 === Math.min(this._indexOfLastAttachedContextDeletedWithKeyboard, attachments.length - 1) && this._indexOfLastAttachedContextDeletedWithKeyboard > -1;

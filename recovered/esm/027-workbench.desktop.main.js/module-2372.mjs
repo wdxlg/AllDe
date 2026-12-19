@@ -1,4 +1,5 @@
 import { recordedTurnStats } from "./module-1188.mjs";
+import { isMessageQuote, renderSentQuotes, bindReplyQuotes } from './chat-message-quotes.mjs';
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/chatListRenderer.ts
@@ -3079,6 +3080,7 @@ var ChatListItemRenderer = class extends Disposable {
       }
       this.clearRenderedParts(templateData);
     }
+    if (templateData.currentElement !== element) templateData.alldeQuoteFlash?.cancel();
     templateData.currentElement = element;
     const isStickyScrollRow = !!findParentWithClass(templateData.rowContainer, "monaco-tree-sticky-row");
     const group = !isStickyScrollRow && this.rendererOptions.renderStyle !== "minimal" && isRequestVM(element) && this.delegate.getRequestGroup?.(element.id);
@@ -3746,7 +3748,7 @@ var ChatListItemRenderer = class extends Disposable {
     let content2 = [];
     const explicitFileOrImageVariables = element.variables.filter(isExplicitFileOrImageVariableEntry);
     const explicitImageVariables = explicitFileOrImageVariables.filter((variable) => variable.kind === "image");
-    const explicitFileOrDirectoryVariables = element.variables.filter((variable) => variable.kind === "file" || variable.kind === "directory" || isPasteVariableEntry(variable));
+    const explicitFileOrDirectoryVariables = element.variables.filter((variable) => variable.kind === "file" || variable.kind === "directory" || (isPasteVariableEntry(variable) && !isMessageQuote(variable)));
     const otherVariables = element.variables.filter((variable) => !isExplicitFileOrImageVariableEntry(variable) && !isPasteVariableEntry(variable));
     const isStickyAndEditing = !element.confirmation && isStickyScrollRow && element.id === this.viewModel?.editing?.id;
     if (!element.confirmation && !isStickyAndEditing) {
@@ -3771,6 +3773,7 @@ var ChatListItemRenderer = class extends Disposable {
     }
     const parts = [];
     if (!isStickyScrollRow) {
+      renderSentQuotes(templateData.value, this.delegate.getQuoteWidget?.(), element);
       const explicitImageAttachmentsPart = explicitImageVariables.length ? this.renderAttachments(explicitImageVariables, element.contentReferences, element.modelId, templateData, element.resolvedModelId) : void 0;
       if (explicitImageAttachmentsPart?.domNode) {
         explicitImageAttachmentsPart.domNode.classList.add("chat-request-attachment-cards", "chat-request-image-attachments");
@@ -6267,6 +6270,9 @@ var ChatListItemRenderer = class extends Disposable {
     const codeBlockStartIndex = context2.codeBlockStartIndex;
     const markdownPart = templateData.instantiationService.createInstance(ChatMarkdownContentPart, markdown, context2, this._editorPool, fillInIncompleteTokens2, codeBlockStartIndex, this.chatContentMarkdownRenderer, void 0, this._currentLayoutWidth.get(), { codeBlockRenderOptions: this.rendererOptions.codeBlockRenderOptions });
     markdownPart.addDisposable(markdownPart.onDidChangeHeight(() => this.fireItemHeightChange(templateData)));
+    if (isResponseVM(element) && this.delegate.getQuoteWidget) {
+      markdownPart.addDisposable(bindReplyQuotes(markdownPart.domNode, this.delegate.getQuoteWidget(), element, () => this.fireItemHeightChange(templateData)));
+    }
     if (isRequestVM(element)) {
       markdownPart.domNode.tabIndex = 0;
       if (this.configService.getValue("chat.editRequests") === "inline" && this.rendererOptions.editable) {
@@ -6399,6 +6405,7 @@ var ChatListItemRenderer = class extends Disposable {
     }
   }
   disposeElement(node, index2, templateData, details) {
+    templateData.alldeQuoteFlash?.cancel();
     this.traceLayout("disposeElement", `Disposing element, index=${index2}`);
     this._ocActiveTaskTemplates.delete(templateData);
     this.hideAllDeReplyTaskBar(templateData, false);
