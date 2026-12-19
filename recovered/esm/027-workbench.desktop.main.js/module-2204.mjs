@@ -280,6 +280,8 @@ var ChatInputPart = class extends Disposable {
     this.inline = inline3;
     this.modelService = modelService;
     this.instantiationService = instantiationService;
+    // Both Enter and Send use this service, even when the quota toolbar is absent.
+    this.commandService = instantiationService.invokeFunction(accessor => accessor.get(OcQuotaCommandService));
     this.contextKeyService = contextKeyService;
     this.configurationService = configurationService;
     this.keybindingService = keybindingService;

@@ -1047,32 +1047,50 @@ CommandsRegistry.registerCommand('allde.chat.resumeInterruptedInPlace', async (a
   const chats = accessor.get(IChatService);
   const widgets = accessor.get(IChatWidgetService);
   const models = accessor.get(ILanguageModelsService);
+  const notifications = accessor.get(INotificationService);
   const uri = URI.parse(resource);
   const widget = widgets.getWidgetBySessionResource(uri);
   const session = chats.getSession(uri);
   const request = widget?.input?.getResumableRequest?.();
-  if (!request || !session || session.getRequests().at(-1) !== request) return;
+  if (!request || !session || session.getRequests().at(-1) !== request) {
+    notifications.warn('当前对话或最后一条请求已变化，请回到暂停的对话再继续。');
+    return;
+  }
   const checkpointId = request.response.result.metadata.agentCheckpointId;
   const modelId = request.modelId;
   const args = { sessionResource: resource, requestId: request.id, checkpointId };
   let lease;
   resumingInterruptions.add(resource);
   try {
-    if (!modelId || !models.lookupLanguageModel(modelId)) throw new Error('原模型暂不可用');
+    if (!modelId || !models.lookupLanguageModel(modelId)) {
+      notifications.warn('原模型暂不可用。请在模型恢复后再次按 Enter，未重新执行原请求。');
+      return;
+    }
     lease = await commands.executeCommand('allde.chat.prepareInterruptedResume', args);
-    if (!lease) throw new Error('原检查点失效或不可用');
+    if (!lease) {
+      notifications.warn('无法验证原检查点，请核对工作区和暂停的对话。未从头执行。');
+      return;
+    }
     if (chats.getSession(uri) !== session || widgets.getWidgetBySessionResource(uri) !== widget ||
         widget.input.getResumableRequest() !== request || session.getRequests().at(-1) !== request ||
-        request.response.result?.metadata?.agentCheckpointId !== checkpointId) return;
+        request.response.result?.metadata?.agentCheckpointId !== checkpointId) {
+      notifications.warn('校验期间对话、输入或检查点已变化，本次未继续。');
+      return;
+    }
     const target = ocRemoteChatTarget(chats, widgets, models, uri);
     // resendRequest waits for responseCompletePromise. Keep the guard across the
     // entire handoff and relinquish any unclaimed ticket even on early failure.
-    await chats.resendRequest(request, { ...widget.getModeRequestOptions?.(),
+    const completion = chats.resendRequest(request, { ...widget.getModeRequestOptions?.(),
+      noCommandDetection: true, agentId: 'allde.agent',
       userSelectedModelId: modelId, userSelectedModelConfiguration: target?.read(modelId),
       preserveResponseContent: true }, true);
-    widget.onDidChangeItems?.();
+    // Refresh the reopened reply now, not only after the entire turn finishes.
+    try { widget.onDidChangeItems?.(); } catch { /* the view may have closed */ }
+    await completion;
   } catch {
-    await commands.executeCommand('allde.chat.interruptedResumeUnavailable').catch(() => {});
+    await commands.executeCommand('allde.chat.interruptedResumeUnavailable').catch(() => {
+      notifications.warn('断点续接命令未能完成，请检查 AllDe 扩展是否可用。');
+    });
   } finally {
     if (lease) await commands.executeCommand('allde.chat.releaseInterruptedResume', args, lease).catch(() => {});
     resumingInterruptions.delete(resource);
