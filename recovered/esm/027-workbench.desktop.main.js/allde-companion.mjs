@@ -112,12 +112,15 @@ function refreshBusy(s) {
   // Concurrent subagents can have separate drivers in one conversation.
   s.busy = undefined;
   for (const tab of s.tabs.values()) {
-    if (tab.caption && (!s.busy || tab.order > s.busy.order)) s.busy = tab;
+    if (tab.working && (!s.busy || tab.order > s.busy.order)) s.busy = tab;
   }
 }
 export function registerCompanionPage(key, input, close, io) {
   const s = state(key);
   const surface = makeSurface(io,input.model);
+  // Only actors actually dispatched to this exact page count. Other tabs,
+  // chats and members merely present on the team must not affect this label.
+  const operators = new Map();
   const tab = {input,close,surface,editors:io.editors,reveal:io.reveal,id:input.id,turns:new Set(),kind:'page',order:++sequence};
   s.tabs.set(tab.id,tab);
   s.history.set(tab.id,tab);
@@ -127,12 +130,24 @@ export function registerCompanionPage(key, input, close, io) {
     notify(key);
   };
   const listeners = [input.model.onDidChangeTitle(update), input.model.onDidChangeFavicon(update),
-    input.model.onDidChangeLoadingState(update), input.model.onDidChangeZoom(update),
-    input.model.onDidNavigate(() => { surface.refresh(true); update(); })];
+    input.model.onDidChangeLoadingState?.(update), input.model.onDidChangeZoom?.(update),
+    input.model.onDidChangeVisibility?.(() => surface.viewportChanged()),
+    input.model.onDidNavigate(() => { surface.refresh(true); update(); })].filter(Boolean);
   update();
   return {
     refresh() { if (s.tabs.get(tab.id) === tab) surface.refresh(); },
     get mounted() { return !!tab.live; },
+    describe(text,operator) {
+      if (!operator?.team || !operator.id || typeof operator.name !== 'string') return text;
+      const name = operator.name.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,'').trim().slice(0,40);
+      if (!name) return text;
+      const now = Date.now();
+      for (const [id,participant] of operators) {
+        if (participant.team !== operator.team || now - participant.time > 120000) operators.delete(id);
+      }
+      operators.set(operator.id,{team:operator.team,time:now});
+      return text && operators.size > 1 ? `${name} · ${text}` : text;
+    },
     indicate(caption,facts,action) { surface.indicate(caption,facts,action); },
     start(caption, requestId, action) {
       const turn = requestId || currentTurn(key);
@@ -140,16 +155,18 @@ export function registerCompanionPage(key, input, close, io) {
       tab.activeTurn = String(turn ?? '');
       const token = ++sequence;
       tab.order = token;
-      tab.caption = caption;
+      tab.working = true;
+      tab.caption = action === 'open' ? '' : caption;
       s.busy = tab;
       s.choice = tab;
       // Only a new operation takes over. Metadata, animation frames and the
       // completion of an operation already in flight never undo a user click.
       s.manual = undefined;
-      surface.indicate(caption,null,action);
+      surface.indicate(tab.caption,null,action);
       notify(key);
       return () => {
         if (tab.order !== token) return;
+        tab.working = false;
         tab.caption = '';
         surface.refresh();
         if (s.busy === tab) refreshBusy(s);
@@ -158,6 +175,7 @@ export function registerCompanionPage(key, input, close, io) {
     },
     dispose() {
       tab.closed = true;
+      operators.clear();
       tab.live?.dispose();
       surface.dispose();
       if (s.manual === tab) s.manual = undefined;
@@ -260,30 +278,44 @@ export function syncBrowserDisclosure(tpl, element, key, current, height, open) 
   rememberTurn(s,turn);
   if (current) s.latest = turn;
   const doc = slot.ownerDocument;
-  const row = el(doc,'div','min-width:0;color:var(--vscode-descriptionForeground);font-size:12px;');
+  const row = el(doc,'div','width:100%;max-width:100%;min-width:0;box-sizing:border-box;color:var(--vscode-descriptionForeground);font-size:12px;');
   row.className = 'oc-reply-browser-slot';
   row.hidden = true;
   const head = el(doc,'button',line+control+'width:100%;min-height:26px;');
-  const list = el(doc,'div','padding:0 0 3px 11px;border-left:1px solid var(--vscode-widget-border,var(--vscode-panel-border));margin:2px 0 4px 10px;');
+  const list = el(doc,'div','min-width:0;box-sizing:border-box;margin:4px 0 8px;padding:0 4px;');
   head.type = 'button';
   row.append(head,list);
   slot.after(row);
   let last = '', frame = 0;
   const pick = (item,node) => selectPreview(s,item,node,open,select,notify,companionViewId);
   const group = browserGroup(head,list,iconLimit,pick);
+  // Column count can change without another chat event. Remeasure the virtual row.
+  let measured = -1;
+  const remeasure = () => {
+    if (frame) return;
+    frame = doc.defaultView.requestAnimationFrame(() => {
+      frame = 0;
+      if (row.isConnected && tpl.currentElement === element && measured !== row.offsetHeight) {
+        measured = row.offsetHeight;
+        height();
+      }
+    });
+  };
+  const resize = new doc.defaultView.ResizeObserver(remeasure);
+  resize.observe(row);
   const render = changed => {
     if (changed && key !== changed) return;
     const tabs = [...s.history.values()].filter(t => t.turns.has(turn));
     const expanded = s.expanded.has(turn);
-    const signature = JSON.stringify([expanded,element.isComplete,...tabs.map(t => [t.id,t.title,t.host,t.icon,t.caption,t.closed])]);
+    const signature = JSON.stringify([expanded,element.isComplete,...tabs.map(t => [t.id,t.title,t.host,t.icon,t.caption,t.closed,t.working,t.activeTurn])]);
     if (last === signature) return;
     last = signature;
     const was = !row.hidden;
     row.hidden = !tabs.length;
     head.setAttribute('aria-expanded',String(expanded));
-    const active = tabs.some(t => !t.closed && t.activeTurn === turn && (t.caption || !element.isComplete));
+    const active = tabs.some(t => !t.closed && t.activeTurn === turn && (t.working || !element.isComplete));
     group.update(tabs,expanded,active,turn);
-    if ((was || tabs.length) && !frame) frame = doc.defaultView.requestAnimationFrame(() => { frame=0; if(row.isConnected) height(); });
+    if (was || tabs.length) remeasure();
   };
   head.onclick = e => {
     e.stopPropagation();
@@ -297,6 +329,7 @@ export function syncBrowserDisclosure(tpl, element, key, current, height, open) 
   const binding = {key,element,render,dispose() {
     if (rows.get(tpl) !== binding) return;
     unbind();
+    resize.disconnect();
     group.dispose();
     observers.delete(render);
     doc.defaultView.cancelAnimationFrame(frame);

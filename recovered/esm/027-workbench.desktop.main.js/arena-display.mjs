@@ -33,7 +33,10 @@ function projection(chat,id,title) {
   return {chat,close,update(data){
     if(data.probe)return Date.now()-lastPull<4500?'active':'idle';
     if(!data.passive){clearTimeout(timeout); timeout=setTimeout(close, 300000);}
-    if(data.caption){finish?.();finish=view.start(data.caption,data.turn);}
+    if(data.create || data.caption){
+      finish?.();
+      finish=view.start(view.describe(data.caption || '',data.operator),data.turn,data.action);
+    }
     if(data.jpeg){
       if(typeof data.jpeg!=='string'||data.jpeg.length>16000000||! /^(?:\/9j\/|iVBORw0KGgo)/.test(data.jpeg))throw Error('画面格式不支持');
       source = data.jpeg.startsWith('/') ? data.jpeg : new Blob([Uint8Array.from(atob(data.jpeg), c => c.charCodeAt(0))], {type:'image/png'});

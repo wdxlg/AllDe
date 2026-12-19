@@ -5,10 +5,10 @@ import { IEditorService } from './module-0934.mjs';
 import { IBrowserViewWorkbenchService } from './module-1243.mjs';
 import { IAgentNetworkFilterService } from './module-1241.mjs';
 import { IPlaywrightService } from './module-3939.mjs';
-import { getAgentBrowserViewCreationDefaults } from './module-1237.mjs';
+import { browserZoomDefaultIndex, getAgentBrowserViewCreationDefaults } from './module-1237.mjs';
 
 const labels = new Map([
-  ['open', '正在查看新页面'], ['read', '正在阅读页面'],
+  ['open', ''], ['read', '正在阅读页面'],
   ['hover', '正在悬停'], ['click', '正在点击'], ['fill', '正在填写'], ['scroll', '正在滚动']
 ]);
 const targeted = new Set(['hover', 'click', 'fill']);
@@ -53,8 +53,11 @@ async function perform(page, ref, action, value, origin, caption, docked) {
     path.setAttribute('fill',accent); path.setAttribute('stroke','white'); path.setAttribute('stroke-width','1.4');
     path.setAttribute('stroke-linejoin','round'); arrow.append(path); cursor.append(arrow);
     const role = el.matches('button,[role=button]') ? '按钮' : el.matches('a,[role=link]') ? '链接' : el.matches('input,textarea,[contenteditable=true]') ? '输入框' : '元素';
-    const pill = add('display:flex;align-items:center;gap:6px;width:max-content;max-width:calc(100vw - 12px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#f4f7fb;background:#20252df5;border:1px solid #ffffff30;border-radius:6px;box-shadow:0 2px 8px #0002;padding:4px 8px;font:500 13px/18px system-ui,sans-serif', data.caption + (data.target ? role : ''));
-    const badge = document.createElement('span');
+    const pill = add('display:flex;align-items:center;gap:.45em;width:max-content;max-width:calc(100vw - 12px);white-space:nowrap;overflow:hidden;color:#f4f7fb;background:#20252df5;border:1px solid #ffffff30;border-radius:999px;box-shadow:0 2px 7px #0002;padding:.32em .85em;font:500 13px/1.4 system-ui,sans-serif');
+    const label = document.createElement('span');
+    label.style.cssText = 'min-width:0;overflow:hidden;text-overflow:ellipsis';
+    label.textContent = data.caption + (data.target ? role : '');
+    pill.append(label);
     // Keep the feedback legible at the smaller zoom of the docked viewport.
     const uiScale = Math.min(2.5,Math.max(1,1/(window.devicePixelRatio || 1)));
     pill.style.fontSize = `${Math.round(13*uiScale)}px`;
@@ -62,9 +65,6 @@ async function perform(page, ref, action, value, origin, caption, docked) {
     pill.style.gap = `${Math.round(6*uiScale)}px`;
     arrow.style.width = `${17*uiScale}px`;
     arrow.style.height = `${21*uiScale}px`;
-    badge.style.cssText = 'font:600 11px/16px system-ui;color:#9ed2ff;letter-spacing:.4px';
-    badge.style.fontSize = '.85em';
-    badge.textContent = 'AI'; pill.prepend(badge);
     const ripple = data.action === 'click' && add('width:30px;height:30px;border:2px solid '+accent+';border-radius:50%;background:#328bf226;opacity:0;');
     let entered = false;
     function enter(x,y) {
@@ -156,7 +156,7 @@ async function perform(page, ref, action, value, origin, caption, docked) {
 
   const hint = {origin,caption,action,target:!!ref,up:action === 'scroll' && value < 0};
   const loc = page.locator(ref ? `aria-ref=${ref}` : 'html');
-  if (action === 'open' || (action === 'read' && !ref)) {
+  if (action === 'read' && !ref) {
     return loc.evaluate(paint,hint,{timeout:500});
   }
   // Pin the checked node independently of the overlay. Do not re-resolve a
@@ -208,7 +208,7 @@ function checkedUrl(text, filter) {
 
 const pages = new Map();
 const jobs = new Map();
-CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, session, request, args, chat = '', turnId = '') => {
+CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, session, request, args, chat = '', turnId = '', operator) => {
   const pending = jobs.get(session);
   if (args === null) {
     if (pending && pending.session === session && pending.request === request) pending.cancelled = true;
@@ -225,7 +225,7 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
   const editors = accessor.get(IEditorService);
   const driver = accessor.get(IPlaywrightService);
   const filter = accessor.get(IAgentNetworkFilterService);
-  const job = {session,request,cancelled:false};
+  const job = {session,request,pageId:args.page_id,cancelled:false};
   jobs.set(session,job);
   let finish;
   const check = () => {
@@ -240,6 +240,7 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
       // An agent-only page belongs to the conversation, not an editor group.
       const input = await views.createBrowserView({...getAgentBrowserViewCreationDefaults(sid),openSource:'cdpCreated'}, chat ? undefined : {pinned:true,preserveFocus:true});
       record = {session,sid,input,chat,origin:url.origin};
+      job.pageId = input.id;
       pages.set(input.id,record);
       const forget = () => {
         if (!pages.delete(input.id)) return;
@@ -253,22 +254,44 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
           await input.model.setVisible(false);
           // Keep desktop layout independent of the width of either preview host.
           const layout = width => input.model.layout({windowId:window.vscodeWindowId,x:0,y:0,width,height:Math.round(width*0.625),zoomFactor:1,cornerRadius:0});
-          let width = 1440;
+          let width = 1440, desktopReady = true, viewportRevision = 0;
           await layout(width);
+          // When the sidebar hands the native page back, its small bounds and
+          // page zoom still apply. Restore both before sampling a hidden page.
+          // Never re-layout the editor, an in-progress action or a newly mounted pane.
+          const idle = () => pages.get(input.id) === record && !record.companion?.mounted &&
+            input.model && !input.model.visible && !input.model.device &&
+            !editors.visibleEditors.includes(input) && jobs.get(session)?.pageId !== input.id;
           record.companion = registerCompanionPage(chat,input,() => input.dispose(),{
             editors,
+            viewportChanged:() => { desktopReady = false; viewportRevision++; },
             valid:() => views.isSharingAvailable && pages.get(input.id) === record && input.model?.sharingState === 'shared' && checkedUrl(input.url,filter).origin === record.origin,
             reveal:() => editors.openEditor(input,{pinned:true,revealIfOpened:true}),
             frame:async () => {
-              const shot = await driver.invokeFunctionRaw(sid,input.id,previewFrame.toString(),record.origin);
-              if (shot && !record.companion?.mounted && !input.model?.visible && !editors.visibleEditors.includes(input) && width < 1920 && shot.width > width+4 && !jobs.has(session)) {
-                width = Math.min(1920,Math.ceil(shot.width));
+              const revision = viewportRevision;
+              const current = () => revision === viewportRevision && idle();
+              if (!current()) return null;
+              if (!desktopReady || input.model.zoomFactor !== 1) {
+                await input.model.setBrowserZoomIndex(browserZoomDefaultIndex,true);
+                if (!current()) return null;
                 await layout(width);
+                if (!current()) return null;
+                desktopReady = true;
               }
-              return shot?.jpeg;
+              const shot = await driver.invokeFunctionRaw(sid,input.id,previewFrame.toString(),record.origin);
+              if (!current()) return null;
+              if (shot && width < 1920 && shot.width > width+4) {
+                width = Math.min(1920,Math.ceil(shot.width));
+                desktopReady = false;
+                await layout(width);
+                if (!current()) return null;
+                desktopReady = true;
+              }
+              return current() ? shot?.jpeg : null;
             }
           });
-          finish = record.companion.start(labels.get(action),turnId,action);
+          // Track the opener for attribution, without a floating 'opening' message.
+          finish = record.companion.start(record.companion.describe('',operator),turnId,action);
         }
         check();
         await input.model.loadURL(url.href);
@@ -290,14 +313,15 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
       if (!record.companion && !editors.visibleEditors.includes(input)) throw new Error('标签不可见，已停止操作。');
     };
     ensureVisible();
-    const caption = inspect ? '正在检查' : action === 'scroll' ? (args.direction === 'up' ? '正在向上滚动' : '正在向下滚动') : labels.get(action);
+    const label = inspect ? '正在检查' : action === 'scroll' ? (args.direction === 'up' ? '正在向上滚动' : '正在向下滚动') : labels.get(action);
+    const caption = label && record.companion ? record.companion.describe(label,operator) : label;
     const value = action === 'fill' ? args.text : args.direction === 'up' ? -1 : 1;
     finish ??= record.companion?.start(caption,turnId,action);
     const run = async () => driver.invokeFunctionRaw(sid,input.id,perform.toString(),ref,action,value,origin,caption,!!record.companion);
     let detail = '';
     if (action === 'open' || (action === 'read' && !inspect)) {
-      // The summary below is the read. Its result never depends on painting.
-      if (!record.companion || record.companion.mounted || input.model?.visible) void run().catch(() => {});
+      // Opening a tab updates the title and progress line only.
+      if (action === 'read' && (!record.companion || record.companion.mounted || input.model?.visible)) void run().catch(() => {});
     } else {
       let done;
       try { done = await run(); }
@@ -322,7 +346,7 @@ async function previewFrame(page, site) {
   const before = page.url();
   const width = await page.evaluate(origin => location.origin === origin && document.body ? document.documentElement.scrollWidth : 0,site);
   if (!width) return;
-  const bytes = await page.screenshot({type:'jpeg',quality:76,timeout:2200,
+  const bytes = await page.screenshot({type:'jpeg',quality:76,scale:'css',timeout:2200,
     style:':root { scrollbar-width:thin!important; scrollbar-color:rgba(128,128,128,.45) transparent!important; }'});
   if (page.url() === before) return {width,jpeg:bytes.toString('base64')};
 }

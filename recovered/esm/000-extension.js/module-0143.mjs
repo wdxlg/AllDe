@@ -1647,6 +1647,17 @@ var BridgeToolDispatcher = class {
           const actor = ocActorFromExtra(extra);
           // Host-provided turn identity only: a tool cannot choose the chat that receives its UI.
           const localBrowser = (arenaTool || toolName === visibleBrowserTool.name) && actor.kind === 'local';
+          // Presentation only. Tool arguments cannot nominate an operator or
+          // change the owner/session used by either browser driver.
+          if (localBrowser && (toolName === visibleBrowserTool.name || toolName === 'arena_browser')) {
+            for (const owner of [extra?.commandOwnerId, taskOwnerId]) {
+              const member = owner && globalThis.__ocCollabOwnerMembers?.get(owner);
+              if (!member?.memberId || !member.teamId) continue;
+              const name = /^协作成员「(.+)」$/u.exec(globalThis.__ocCollabOwnerLabels?.get(owner) || '')?.[1];
+              if (name && name !== '成员') actor.browserOperator = {team:String(member.teamId),id:String(member.memberId),name};
+              break;
+            }
+          }
           const turn = localBrowser ? this.taskStore.activeChatTurns?.get(taskOwnerId) : undefined;
           const resource = localBrowser ? turn?.sessionKey || this.taskStore.ownerChatSessions?.get(taskOwnerId)
             || globalThis.__ocOwnerSessionCfg?.get(taskOwnerId)?.sessionResource : undefined;

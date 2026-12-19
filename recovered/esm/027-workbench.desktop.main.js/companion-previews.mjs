@@ -1,6 +1,7 @@
 import { ocCreateInlineHtmlPreview, ocInjectHtmlBase } from './allde-file-preview.mjs';
 import { asWebviewUri } from './module-1911.mjs';
 import { mountLivePage } from './companion-live.mjs';
+import { attachSurface } from './companion-surface.mjs';
 
 // Only swap siblings within one conversation. A stale decode/read must not
 // resurrect a previous session, even if both sessions have the same file name.
@@ -59,6 +60,12 @@ export function createStage(body) {
     };
     async function prepare() {
       if (item.kind === 'page') {
+        // Remote projections expose frames, not a native Electron view.
+        if (typeof item.input?.model?.layout !== 'function') {
+          stop = attachSurface(node,item);
+          ready();
+          return;
+        }
         const live = mountLivePage(node,item);
         stop = live.dispose;
         layer.suspend = live.suspend;

@@ -150,6 +150,11 @@ function icon(slot,tab) {
 
 export function browserGroup(head,list,limit,pick) {
   const doc = head.ownerDocument;
+  list.className = 'oc-browser-grid';
+  // Use the available reply width, not the width of the workbench window.
+  list.style.gridTemplateColumns = 'repeat(auto-fit,minmax(min(100%,296px),1fr))';
+  list.style.gap = '12px';
+  list.style.alignItems = 'start';
   function make(tag,css) { const n = doc.createElement(tag); n.style.cssText = css; return n; }
   const row = 'display:flex;align-items:center;gap:6px;min-width:0;';
   const trim = 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;';
@@ -161,15 +166,15 @@ export function browserGroup(head,list,limit,pick) {
   head.append(icons,more,text,arrow);
   const entries = new Map();
   function makeEntry(tab) {
-    const button = make('button','font:inherit;color:inherit;display:block;padding:0;border:0;background:transparent;width:100%;max-width:760px;min-width:0;margin:2px 0 8px;text-align:left;cursor:pointer;');
-    const meta = make('span',row+'height:24px;');
+    const button = make('button','font:inherit;color:inherit;display:block;height:auto;box-sizing:border-box;padding:0;overflow:hidden;border:1px solid var(--vscode-widget-border,var(--vscode-panel-border));border-radius:9px;background:var(--vscode-editor-background);width:100%;min-width:0;margin:0;text-align:left;cursor:pointer;');
+    const meta = make('span',row+'height:30px;padding:0 9px;background:color-mix(in srgb,var(--vscode-foreground) 4%,transparent);');
     const logo = slot(), title = make('span',trim+'flex:1;'), detail = make('span',trim+'max-width:38%;font-size:11px;');
     button.type = 'button';
     meta.append(logo,title,detail); button.append(meta);
     let stop;
-    if (tab.closed) button.disabled = true;
+    if (tab.closed) { button.disabled = true; button.style.cursor = 'default'; }
     else {
-      const scene = make('span','display:block;position:relative;width:100%;aspect-ratio:8/5;overflow:hidden;border:1px solid var(--vscode-panel-border);box-sizing:border-box;');
+      const scene = make('span','display:block;position:relative;width:100%;aspect-ratio:8/5;overflow:hidden;box-sizing:border-box;');
       button.append(scene);
       stop = attachSurface(scene,tab);
       button.onmousedown = e => { if (e.button === 1) e.preventDefault(); };
@@ -184,7 +189,7 @@ export function browserGroup(head,list,limit,pick) {
   return {
     update(tabs,expanded,active,turn) {
       arrow.style.transform = expanded ? 'rotate(45deg)' : 'rotate(-45deg)';
-      text.textContent = active ? 'AI 正在使用浏览器' : 'AI 使用了浏览器';
+      text.textContent = active ? '正在使用浏览器' : '使用了浏览器';
       text.style.color = active ? 'var(--vscode-foreground)' : '';
       const count = Math.min(tabs.length,limit);
       while (icons.childElementCount > count) icons.lastElementChild.remove();
@@ -195,6 +200,8 @@ export function browserGroup(head,list,limit,pick) {
       more.textContent = tabs.length > limit ? '+'+(tabs.length-limit) : '';
       more.hidden = !more.textContent;
       list.hidden = !expanded;
+      list.style.display = expanded ? 'grid' : 'none';
+      list.style.maxWidth = tabs.length === 1 ? '560px' : '100%';
       for (const [id,entry] of entries) if (!expanded || !tabs.includes(entry.tab) || entry.closed !== !!entry.tab.closed) {
         entry.dispose(); entries.delete(id);
       }
@@ -205,7 +212,12 @@ export function browserGroup(head,list,limit,pick) {
         icon(e.logo,tab);
         e.button.title = tab.title+' · '+tab.host;
         e.title.textContent = tab.title;
-        e.detail.textContent = tab.closed ? '已关闭' : (tab.activeTurn === turn && tab.caption) || tab.host;
+        const caption = !tab.closed && tab.activeTurn === turn && tab.caption;
+        e.detail.textContent = tab.closed ? '已关闭' : caption || tab.host;
+        e.detail.style.borderRadius = '999px';
+        e.detail.style.padding = caption ? '2px 8px' : '0';
+        e.detail.style.background = caption ? 'color-mix(in srgb,var(--vscode-focusBorder) 13%,transparent)' : '';
+        e.detail.style.color = caption ? 'var(--vscode-textLink-foreground)' : '';
       });
     },
     dispose() { for (const entry of entries.values()) entry.dispose(); entries.clear(); }

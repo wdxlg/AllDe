@@ -191,7 +191,10 @@ export async function runArena(name,a,actor,resource,turn,signal){
   try{
     check(p,bound);
     if(!open&&!device)await renewBrowser(p,bound);
-    if(!await display(p,{create:open,turn,caption:(device?'模拟器':'实例浏览器')+' · '+a.action,title:device?'模拟器 · '+p.device:'浏览器 · '+new URL(a.url||p.url).hostname}))throw Error('共享已关闭或预览不可用');
+    const caption = device ? '模拟器 · '+a.action : ({open:'',read:'正在阅读页面',hover:'正在悬停',click:'正在点击',fill:'正在填写',
+      scroll:a.direction==='up'?'正在向上滚动':'正在向下滚动',back:'正在后退',forward:'正在前进',reload:'正在刷新'})[a.action];
+    if(!await display(p,{create:open,turn,caption,action:device?undefined:a.action,operator:device?undefined:actor.browserOperator,
+      title:device?'模拟器 · '+p.device:'浏览器 · '+new URL(a.url||p.url).hostname}))throw Error('共享已关闭或预览不可用');
     if(open){
       p.url=a.url;
       p.driver=device?emulator(p,p.call):await pageDriver(p,a,bound);

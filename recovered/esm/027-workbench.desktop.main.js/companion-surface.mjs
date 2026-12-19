@@ -22,12 +22,16 @@ export function makeSurface(io, model) {
     try {
       if (!valid()) throw Error('inactive');
       let source;
-      if (model.visible) {
+      const foreground = model.visible;
+      if (foreground) {
         // Use the compositor instead of asking Playwright to rasterize and
         // base64-encode a second copy while the user is interacting.
         const buffer = await model.captureScreenshot({quality:62});
         source = new Blob([buffer.buffer],{type:'image/jpeg'});
       } else source = await io.frame();
+      // A host handoff or a busy driver can defer sampling; do not replace
+      // the previous decoded frame with an error or count a failed capture.
+      if (foreground !== model.visible || source === null) return;
       if (!source) throw Error('no frame');
       if (version !== epoch || !valid() || !sinks.size) return;
       const uri = typeof source === 'string' ? 'data:image/jpeg;base64,'+source : URL.createObjectURL(source);
@@ -35,7 +39,7 @@ export function makeSurface(io, model) {
       try {
         photo.src = uri;
         await photo.decode();
-        if (version !== epoch || !sinks.size || !valid()) return;
+        if (version !== epoch || foreground !== model.visible || !sinks.size || !valid()) return;
         last = photo;
         failures = 0;
         emit();
@@ -63,12 +67,19 @@ export function makeSurface(io, model) {
         if (!sinks.size) { epoch++; clearTimeout(timer); last = undefined; }
       };
     },
+    viewportChanged() {
+      // Ignore captures started on the other host, retaining its last decoded frame.
+      epoch++;
+      io.viewportChanged?.();
+      this.refresh();
+    },
     refresh(reset = false) {
       if (reset) { epoch++; mark = undefined; if (!valid()) { last = undefined; failures = 1; } emit(); }
       until = Date.now()+1700;
       schedule(0);
     },
     indicate(caption, facts, action) {
+      if (action === 'open' || !caption) { mark = undefined; return; }
       if (!valid()) return;
       const rect = facts?.rect;
       mark = {caption:caption + (facts?.role || ''), rect, action, time:Date.now()};
@@ -101,10 +112,9 @@ export function attachSurface(parent, tab) {
   const accent = 'var(--vscode-focusBorder,#007acc)';
   const box = part(scene,'span','position:absolute;pointer-events:none;border:1.5px solid '+accent+';border-radius:4px;background:color-mix(in srgb,'+accent+' 8%,transparent);box-sizing:border-box;');
   const pointer = part(scene,'span','position:absolute;pointer-events:none;width:12px;height:16px;background:'+accent+';clip-path:polygon(0 0,100% 58%,55% 61%,80% 93%,58% 100%,34% 68%,0 96%);');
-  const text = part(scene,'span','position:absolute;pointer-events:none;white-space:nowrap;max-width:calc(100% - 8px);text-overflow:ellipsis;overflow:hidden;padding:2px 5px;font:11px/16px var(--vscode-font-family);color:var(--vscode-editorWidget-foreground,var(--vscode-foreground));background:var(--vscode-editorWidget-background,var(--vscode-editor-background));border:1px solid var(--vscode-widget-border,var(--vscode-panel-border));border-radius:2px;');
+  const text = part(scene,'span','position:absolute;pointer-events:none;white-space:nowrap;box-sizing:border-box;max-width:calc(100% - 8px);text-overflow:ellipsis;overflow:hidden;padding:3px 10px;font:500 11px/16px var(--vscode-font-family);color:var(--vscode-editorWidget-foreground,var(--vscode-foreground));background:var(--vscode-editorWidget-background,var(--vscode-editor-background));border:1px solid var(--vscode-widget-border,var(--vscode-panel-border));box-shadow:0 2px 6px #0002;border-radius:999px;');
   const reduced = win.matchMedia('(prefers-reduced-motion: reduce)');
   const wave = part(scene,'span','position:absolute;pointer-events:none;border:2px solid '+accent+';width:20px;height:20px;border-radius:50%;opacity:0;');
-  text.style.borderRadius = '5px'; text.style.padding = '3px 7px';
   let shown, hint, lastMark, timer, stop, disposed = false;
   function position() {
     const width = area.clientWidth, height = area.clientHeight;
@@ -116,7 +126,7 @@ export function attachSurface(parent, tab) {
     pointer.hidden = box.hidden = !rect;
     text.hidden = !hint;
     if (!hint) return;
-    text.textContent = 'AI '+hint.caption;
+    text.textContent = hint.caption;
     let x = 6, y = 6;
     if (rect) {
       const [left,top,rw,rh] = rect;

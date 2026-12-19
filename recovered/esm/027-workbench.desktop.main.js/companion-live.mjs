@@ -29,7 +29,7 @@ export function createCompanionBar(root) {
     .oc-live-title span {text-overflow:ellipsis;overflow:hidden;white-space:nowrap;min-width:0}
     .oc-live-title img {width:15px;height:15px;flex:none;object-fit:contain}
     .oc-live-bar.web .oc-live-title {padding:0 7px;border-radius:6px;background:color-mix(in srgb,var(--vscode-foreground) 6%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--vscode-foreground) 9%,transparent)}
-    .oc-live-status {flex:none;max-width:36%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px;color:var(--vscode-textLink-foreground)}
+    .oc-live-status {flex:0 1 auto;min-width:0;max-width:42%;box-sizing:border-box;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:500 11px/18px var(--vscode-font-family);padding:1px 8px;border-radius:999px;color:var(--vscode-textLink-foreground);background:color-mix(in srgb,var(--vscode-focusBorder) 12%,transparent)}
     .oc-live-track {overflow:hidden;position:absolute;left:0;right:0;bottom:-1px;height:2px;pointer-events:none}
     .oc-live-track::before {display:block;content:'';height:100%;width:32%;background:var(--vscode-progressBar-background,#3794ff);animation:oc-companion-sweep 1.15s ease-in-out infinite}
     @keyframes oc-companion-sweep {from{transform:translateX(-100%)}to{transform:translateX(320%)}}
@@ -72,7 +72,7 @@ export function createCompanionBar(root) {
   const fit = button('fit','适应侧栏宽度',tab => tab.live?.zoom(0),'oc-optional');
   const larger = button('larger','放大',tab => tab.live?.zoom(1),'oc-zoom');
   button('open','在编辑器中打开此网页',tab => tab.reveal());
-  button('close','关闭此网页',tab => tab.close());
+  const close = button('close','关闭此网页',tab => tab.close());
   const track = doc.createElement('span'); track.className = 'oc-live-track'; bar.append(track);
   return {update(next) {
     if (item !== next) {
@@ -82,22 +82,25 @@ export function createCompanionBar(root) {
     item = next;
     const model = item?.kind === 'page' && item.input?.model;
     bar.hidden = !item; bar.classList.toggle('web',!!model);
-    controls.forEach(b => { b.hidden = !model; });
+    const native = typeof model?.layout === 'function';
+    controls.forEach(b => { b.hidden = !model || (!native && b !== close); });
     const label = item?.title || '';
     if (name.textContent !== label) name.textContent = label;
     title.title = model ? [item.host,item.title].filter(Boolean).join(' · ') : name.textContent;
     if (item?.icon && model) {
       if (icon.getAttribute('src') !== item.icon) { icon.hidden = true; icon.onload = () => { icon.hidden = false; }; icon.src = item.icon; }
     } else { icon.onload = null; icon.hidden = true; icon.removeAttribute('src'); }
-    track.hidden = !(model && (item.caption || model.loading));
+    track.hidden = !(model && (item.working || model.loading));
     if (!model) return;
-    back.disabled = !model.canGoBack; forward.disabled = !model.canGoForward;
-    refresh.describe(model.loading ? 'stop':'reload',model.loading ? '停止加载':'刷新');
-    smaller.disabled = !model.canZoomOut; larger.disabled = !model.canZoomIn;
-    fit.describe('fit',`适应侧栏宽度 · ${Math.round(100*model.zoomFactor)}%`);
+    if (native) {
+      back.disabled = !model.canGoBack; forward.disabled = !model.canGoForward;
+      refresh.describe(model.loading ? 'stop':'reload',model.loading ? '停止加载':'刷新');
+      smaller.disabled = !model.canZoomOut; larger.disabled = !model.canZoomIn;
+      fit.describe('fit',`适应侧栏宽度 · ${Math.round(100*model.zoomFactor)}%`);
+    }
     if (item.caption && item.order !== lastOrder) {
       clearTimeout(clearStatus); clearStatus = undefined;
-      status.textContent = 'AI · '+item.caption.replace(/^正在/,'');
+      status.textContent = item.caption;
       status.hidden = false;
       if (!doc.defaultView.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         status.animate?.([{opacity:0,transform:'translateY(3px)'},{opacity:1,transform:'none'}],{duration:175,easing:'ease-out'});
@@ -120,7 +123,7 @@ export function mountLivePage(parent,tab) {
   host.style.cssText = 'position:absolute;inset:0;overflow:hidden;display:grid;place-items:center;outline:none;color:var(--vscode-descriptionForeground);font-size:12px;';
   parent.append(host);
   const overlays = new BrowserOverlayManager(win);
-  let active = false, disposed = false, owns = false, last = '', raf = 0, revision = 0, zoomIndex;
+  let active = false, disposed = false, owns = false, last = '', raf = 0, revision = 0;
   const editing = () => editors.visibleEditors.includes(tab.input);
   const eligible = () => !disposed && active && tab.live === handle && !tab.closed && host.isConnected && !doc.hidden && !editing();
   const hide = () => {
@@ -153,7 +156,7 @@ export function mountLivePage(parent,tab) {
       host.textContent = editing() ? '此网页已在编辑器中打开' : model.error ? '网页加载失败，请刷新' : model.url ? '' : '正在连接网页…';
       return;
     }
-    const index = zoomIndex ?? (model.device ? undefined : indexFor(Math.min(1,rect.width * rect.zoomFactor / 1280)));
+    const index = tab.sidebarZoom ?? (model.device ? undefined : indexFor(Math.min(1,rect.width * rect.zoomFactor / 1280)));
     const key = JSON.stringify([rect,index]);
     if (key === last) return;
     const token = ++revision;
@@ -205,7 +208,7 @@ export function mountLivePage(parent,tab) {
     },
     zoom(step) {
       if (!eligible()) return;
-      zoomIndex = step ? Math.max(0,Math.min(browserZoomFactors.length-1,indexFor(model.zoomFactor)+step)) : undefined;
+      tab.sidebarZoom = step ? Math.max(0,Math.min(browserZoomFactors.length-1,indexFor(model.zoomFactor)+step)) : undefined;
       last = ''; schedule();
     },
     suspend() {
