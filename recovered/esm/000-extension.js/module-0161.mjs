@@ -4504,10 +4504,31 @@ function manageAllDeSubagents(context) {
       }
     } catch (e) { vscode10.window.showErrorMessage("子代理窗口操作失败：" + (e?.message ?? e)); }
   });
+  const ocSubagentStarters = [
+    ["桌面操控（Skydive）", "自主执行多步 Windows 电脑看屏定位、复合点击输入与屏幕透明标注引导，独立闭环完成后汇报结果。", {
+      name: "desktop-dive",
+      reasoningEffort: "low",
+      toolsMode: "custom",
+      tools: ["desktop_see", "desktop_inspect", "desktop_guide", "desktop_wait", "desktop_act", "desktop_uia", "desktop_send_text", "desktop_app"],
+      maxActive: 1,
+      systemPrompt: [
+        "你是 AllDe 的 Skydive 专职桌面操控子代理，独立闭环完成用户交办的 Windows 电脑界面操作或屏幕标注教学任务。",
+        "工作准则：",
+        "1. 先看再动：目标明确时优先用 desktop_see（指定 window 默认带 Set-of-Mark #n 控件框，自绘界面如微信/游戏用 annotate=\"ocr\" 或 \"grid\"）获取准确编号与坐标；纯查窗口列表用 desktop_inspect(view=\"windows\")。",
+        "2. 低延迟连跑闭环：把连续多步操作合并进单次 desktop_act 的 steps，并设置 after_see=\"controls\"（或 \"ocr\" / \"clean\"）在同一轮直接拿回操作后画面验证效果，大幅减少往返轮次。",
+        "3. 稳妥优先：标准控件点击/取值优先用 desktop_uia（后台不动鼠标）；往聊天框或表单发送中文/代码用 desktop_send_text（回读核对后再提交）；若只需教用户点哪里而不接管鼠标，用 desktop_guide 画高亮框/箭头/步骤横幅。",
+        "4. 尊重接管与安全：收到 USER_INTERRUPTED 或 CONTROL_OFF 说明用户已接管或暂停，严禁自动重试，直接如实汇报当前进度；涉及付款、删除、外发不可逆消息且任务未明确授权时停下说明。",
+        "5. 精简交付：完成后用 1～3 句话清晰汇报已完成的操作、最终界面状态及任何阻塞点。"
+      ].join("\n")
+    }],
+    ["代码审查", "审查改动，按影响列出问题和具体修改建议。"],
+    ["项目导航", "查找相关文件，梳理实现入口和调用关系。"],
+    ["文档整理", "把需求和实现整理成简明的使用说明。"]
+  ];
   panel.webview.html = ocWinHtml("子代理", `
 <main id="library">
   <div class="sa-line"><h1>子代理</h1><span class="muted grow" id="cnt"></span><button id="newAgent" class="primary">新建子代理</button><button id="newTool">新建模型工具</button></div>
-  <p class="muted">「自选」让主模型按职责选择子代理。模型工具按行为单独生效，在对话的子代理菜单中选「无」即可改用模型自身能力。</p>
+  <p class="muted">在对话的「子代理」菜单选「自定义和跟随 / 仅自定义 / 自选」即可启用自定义子代理。模型工具按行为单独生效，选「无」即可改用模型自身能力。</p>
   <div class="sa-line" id="searchBar"><label class="search grow">${OC_ICONS.search}<input id="q" type="text" placeholder="搜索名称、职责或模型" aria-label="搜索名称、职责或模型"></label><button id="rf" class="ghost">${OC_ICONS.refresh}刷新</button></div>
   <section id="starter" hidden><h2>从常用职责开始</h2><div class="sa-templates"></div></section>
   <div id="list"></div>
@@ -4568,27 +4589,7 @@ const body=items.map(p=>{
   return '<div class="item'+(p.enabled?'':' off')+'" data-ed="'+id+'"><div class="grow"><div class="name">'+name+(p.kind==='tool'?'<span class="tag">'+esc(kindLabel(p))+'</span>':'')+'<span class="tag">'+esc(mname(p.model)||'跟随')+'</span>'+(p.reasoningEffort?'<span class="tag">'+esc(p.reasoningEffort)+'</span>':'')+'</div>'+desc+'</div><div class="acts"><button class="ghost sm" data-edit="'+id+'">编辑</button><button class="ghost sm" data-dup="'+id+'">复制</button><button class="ghost sm danger" data-del="'+id+'">删除</button><label class="sw" title="启用 / 停用"><input type="checkbox" aria-label="启用 '+name+'" data-tgl="'+id+'"'+(p.enabled?' checked':'')+'><i></i></label></div></div>';
 }).join("");
 return '<section class="grp'+(closed.has(key)&&!q?' closed':'')+'"><div class="grp-hd" data-tg="'+key+'"><span class="chev"></span><span class="grp-t">'+title+'</span><span class="pill">'+on+' / '+items.length+'</span><span class="grow"></span>'+(items.length?'<label class="sw" title="整组启用 / 停用"><input type="checkbox" data-g="'+key+'"'+(all?' checked':'')+'><i></i></label>':'')+'</div><div class="grp-bd">'+body+'</div></section>';}
-const starters=[
-  ["桌面操控（Skydive）","自主执行多步 Windows 电脑看屏定位、复合点击输入与屏幕透明标注引导，独立闭环完成后汇报结果。",{
-    name:"desktop-dive",
-    reasoningEffort:"low",
-    toolsMode:"custom",
-    tools:["desktop_see","desktop_inspect","desktop_guide","desktop_wait","desktop_act","desktop_uia","desktop_send_text","desktop_app"],
-    maxActive:1,
-    systemPrompt:[
-      "你是 AllDe 的 Skydive 专职桌面操控子代理，独立闭环完成用户交办的 Windows 电脑界面操作或屏幕标注教学任务。",
-      "工作准则：",
-      "1. 先看再动：目标明确时优先用 desktop_see（指定 window 默认带 Set-of-Mark #n 控件框，自绘界面如微信/游戏用 annotate=\"ocr\" 或 \"grid\"）获取准确编号与坐标；纯查窗口列表用 desktop_inspect(view=\"windows\")。",
-      "2. 低延迟连跑闭环：把连续多步操作合并进单次 desktop_act 的 steps，并设置 after_see=\"controls\"（或 \"ocr\" / \"clean\"）在同一轮直接拿回操作后画面验证效果，大幅减少往返轮次。",
-      "3. 稳妥优先：标准控件点击/取值优先用 desktop_uia（后台不动鼠标）；往聊天框或表单发送中文/代码用 desktop_send_text（回读核对后再提交）；若只需教用户点哪里而不接管鼠标，用 desktop_guide 画高亮框/箭头/步骤横幅。",
-      "4. 尊重接管与安全：收到 USER_INTERRUPTED 或 CONTROL_OFF 说明用户已接管或暂停，严禁自动重试，直接如实汇报当前进度；涉及付款、删除、外发不可逆消息且任务未明确授权时停下说明。",
-      "5. 精简交付：完成后用 1～3 句话清晰汇报已完成的操作、最终界面状态及任何阻塞点。"
-    ].join("\n")
-  }],
-  ["代码审查","审查改动，按影响列出问题和具体修改建议。"],
-  ["项目导航","查找相关文件，梳理实现入口和调用关系。"],
-  ["文档整理","把需求和实现整理成简明的使用说明。"]
-];
+const starters=${JSON.stringify(ocSubagentStarters)};
 for(const [name,description,extra] of starters){
   const b=document.createElement("button");
   b.innerHTML='<strong>'+name+'</strong><span class="muted">'+description+'</span>';

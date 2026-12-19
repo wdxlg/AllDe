@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import vm from 'node:vm';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -146,7 +147,21 @@ test('Layer 3 & UI starter template presence across source files', () => {
 
   const m0161 = fs.readFileSync(path.join(root, 'recovered/esm/000-extension.js/module-0161.mjs'), 'utf8');
   assert.match(m0161, /桌面操控（Skydive）/);
-  assert.match(m0161, /name:"desktop-dive"/);
+  assert.match(m0161, /name:\s*"desktop-dive"/);
+
+  // Extract manageAllDeSubagents inline webview script template and compile it with vm.Script to catch any template-literal quote/newline bugs
+  const startIdx = m0161.indexOf('const ocSubagentStarters = [');
+  const endIdx = m0161.indexOf('body{max-width:960px', startIdx);
+  assert.ok(startIdx > 0 && endIdx > startIdx, 'manageAllDeSubagents block found');
+  const snippet = m0161.slice(startIdx, endIdx);
+  const scriptTplStart = snippet.indexOf('`let S={profiles:[]');
+  const scriptTplEnd = snippet.lastIndexOf('vs.postMessage({type:"ready"});`') + 'vs.postMessage({type:"ready"});`'.length;
+  assert.ok(scriptTplStart > 0 && scriptTplEnd > scriptTplStart);
+  const startersBlock = snippet.slice(0, snippet.indexOf('panel.webview.html ='));
+  const evalFn = new Function('ocToolTypes', `${startersBlock}\nreturn ${snippet.slice(scriptTplStart, scriptTplEnd)};`);
+  const renderedJs = evalFn(new Map([['custom', { label: '自定义', group: '其他', description: '' }]]));
+  assert.doesNotThrow(() => new vm.Script(renderedJs), 'Rendered subagent webview script must have zero syntax errors');
+  assert.match(renderedJs, /"desktop-dive"/);
 
   const m2203 = fs.readFileSync(path.join(root, 'recovered/esm/027-workbench.desktop.main.js/module-2203.mjs'), 'utf8');
   assert.match(m2203, /key:\s*"custom_only",\s*label:\s*"仅自定义"/);
