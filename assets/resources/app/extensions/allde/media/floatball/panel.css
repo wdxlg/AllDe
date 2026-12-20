@@ -2,73 +2,73 @@
 @font-face { font-family: "codicon"; src: url("codicon.ttf") format("truetype"); font-display: block; }
 
 body.dark {
-  --bg: #1f1f1f;
-  --surface: #181818;
-  --surface-subtle: rgba(255,255,255,.038);
-  --fg: #cccccc;
-  --fg-strong: #e8e8e8;
-  --muted: #8c8c8c;
-  --border: rgba(255,255,255,.07);
-  --border-subtle: rgba(255,255,255,.06);
-  --border-hover: rgba(255,255,255,.18);
-  --input-bg: #262627;
-  --input-border: transparent;
-  --focus: #48a0c7;
+  --bg: #16181C;
+  --surface: #121417;
+  --surface-subtle: rgba(255,255,255,.04);
+  --fg: #DFE2E7;
+  --fg-strong: #F0F2F5;
+  --muted: #9197A3;
+  --border: rgba(255,255,255,.075);
+  --border-subtle: rgba(255,255,255,.055);
+  --border-hover: rgba(255,255,255,.15);
+  --input-bg: #1D2026;
+  --input-border: rgba(255,255,255,.055);
+  --focus: #4BA6CF;
   --btn: #297aa0;
-  --btn-hover: #2f87b0;
+  --btn-hover: #2F86AF;
   --btn-fg: #ffffff;
   --hover: rgba(255,255,255,.065);
-  --req-bg: rgba(255,255,255,.055);
-  --code-bg: #181818;
+  --req-bg: rgba(255,255,255,.06);
+  --code-bg: #131519;
   --code-border: rgba(255,255,255,.06);
-  --link: #48a0c7;
-  --err: #f14c4c;
-  --err-bg: rgba(241,76,76,.08);
+  --link: #4BA6CF;
+  --err: #f48771;
+  --err-bg: rgba(244,135,113,.08);
   --warn: #cca700;
   --warn-bg: rgba(204,167,0,.08);
   --chip: rgba(255,255,255,.06);
-  --menu: #222325;
-  --shadow: rgba(0,0,0,.46);
+  --menu: #1F2228;
+  --shadow: rgba(0,0,0,.48);
   --ok: #73c991;
-  --cx-sel: rgba(72,160,199,.18);
+  --cx-sel: rgba(75,166,207,.18);
   --cx-sel-fg: #ffffff;
-  --cx-cb: rgba(140,140,140,.55);
-  --sw-bg: #2b2b2d;
+  --cx-cb: rgba(145,151,163,.55);
+  --sw-bg: #262930;
   --sw-border: transparent;
-  --sw-knob: #cccccc;
+  --sw-knob: #DFE2E7;
 }
 
 body.light {
   --bg: #ffffff;
-  --surface: #f5f6f8;
+  --surface: #F5F6F9;
   --surface-subtle: rgba(0,0,0,.032);
-  --fg: #2c2c2c;
-  --fg-strong: #141414;
-  --muted: #666666;
-  --border: rgba(0,0,0,.07);
-  --border-subtle: rgba(0,0,0,.05);
-  --border-hover: rgba(0,0,0,.18);
-  --input-bg: #f3f4f6;
-  --input-border: transparent;
-  --focus: #297aa0;
-  --btn: #297aa0;
-  --btn-hover: #226a8b;
+  --fg: #1D2025;
+  --fg-strong: #111317;
+  --muted: #636973;
+  --border: rgba(0,0,0,.08);
+  --border-subtle: rgba(0,0,0,.055);
+  --border-hover: rgba(0,0,0,.15);
+  --input-bg: #F5F6F9;
+  --input-border: rgba(0,0,0,.06);
+  --focus: #0067C0;
+  --btn: #0067C0;
+  --btn-hover: #005BA8;
   --btn-fg: #ffffff;
   --hover: rgba(0,0,0,.055);
   --req-bg: rgba(0,0,0,.045);
-  --code-bg: #f5f6f8;
+  --code-bg: #F2F4F7;
   --code-border: rgba(0,0,0,.06);
-  --link: #297aa0;
-  --err: #d1242f;
-  --err-bg: rgba(209,36,47,.06);
+  --link: #0067C0;
+  --err: #C42B1C;
+  --err-bg: rgba(196,43,28,.06);
   --warn: #9a6700;
   --warn-bg: rgba(154,103,0,.07);
   --chip: rgba(0,0,0,.05);
   --menu: #ffffff;
-  --shadow: rgba(0,0,0,.16);
-  --ok: #1a7f37;
-  --cx-sel: rgba(41,122,160,.14);
-  --cx-sel-fg: #141414;
+  --shadow: rgba(0,0,0,.15);
+  --ok: #2E8B57;
+  --cx-sel: rgba(0,103,192,.14);
+  --cx-sel-fg: #111317;
   --cx-cb: rgba(120,120,120,.6);
   --sw-bg: #e5e7eb;
   --sw-border: transparent;
@@ -87,7 +87,7 @@ body.light {
 html, body { margin: 0; height: 100%; background: transparent; }
 body {
   color: var(--fg);
-  font: 13px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  font: 13px/1.55 "Segoe UI Variable Text", "Segoe UI", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
 }
@@ -144,7 +144,7 @@ svg {
   opacity: 1;
   /* Negative inset retains the native-window shadow in the fully open state. */
   clip-path: inset(-14px round 12px);
-  transition: clip-path 240ms cubic-bezier(.2,.82,.22,1), opacity 160ms ease-out, transform 240ms cubic-bezier(.2,.82,.22,1), border-color 80ms ease-out;
+  transition: clip-path 240ms cubic-bezier(.16,1,.3,1), opacity 160ms cubic-bezier(.2,0,0,1), transform 240ms cubic-bezier(.16,1,.3,1), border-color 140ms cubic-bezier(.2,0,0,1);
 }
 #app:hover { border-color: var(--border-hover); }
 #app.closed {

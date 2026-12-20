@@ -28,7 +28,7 @@ import { ITelemetryService, init_telemetry } from "./module-0104.mjs";
 import { ThemeIcon, init_themables } from "./module-0241.mjs";
 import { IThemeMainService, init_themeMainService } from "./module-0100.mjs";
 import { DEFAULT_CUSTOM_TITLEBAR_HEIGHT, getMenuBarVisibility, hasNativeTitlebar, init_window, useNativeFullScreen, useWindowControlsOverlay } from "./module-0096.mjs";
-import { IWindowsMainService, WindowStateValidator, defaultBrowserWindowOptions, getAllWindowsExcludingOffscreen, init_windows } from "./module-0101.mjs";
+import { IWindowsMainService, WindowStateValidator, defaultBrowserWindowOptions, getAllWindowsExcludingOffscreen, init_windows, resolveAllDeWindowMaterial } from "./module-0101.mjs";
 import { init_workspace, isSingleFolderWorkspaceIdentifier, isWorkspaceIdentifier, toWorkspaceIdentifier } from "./module-0076.mjs";
 import { IWorkspacesManagementMainService, init_workspacesManagementMainService } from "./module-0129.mjs";
 import { defaultWindowState, init_window2 } from "./module-0097.mjs";
@@ -579,7 +579,7 @@ var init_windowImpl = __esm({
           if (options.backgroundColor !== void 0 || options.foregroundColor !== void 0) {
             this.lastWindowControlColors = { backgroundColor, foregroundColor };
           }
-          const effectiveBackgroundColor = this.windowControlsDimmed && backgroundColor ? this.dimColor(backgroundColor) : backgroundColor;
+          const effectiveBackgroundColor = win.__alldeMica ? "#00000000" : (this.windowControlsDimmed && backgroundColor ? this.dimColor(backgroundColor) : backgroundColor);
           const effectiveForegroundColor = this.windowControlsDimmed && foregroundColor ? this.dimColor(foregroundColor) : foregroundColor;
           win.setTitleBarOverlay({
             color: effectiveBackgroundColor?.trim() === "" ? void 0 : effectiveBackgroundColor,
@@ -719,6 +719,7 @@ var init_windowImpl = __esm({
           const options = instantiationService.invokeFunction(defaultBrowserWindowOptions, this.windowState, void 0, webPreferences);
           mark("code/willCreateCodeBrowserWindow");
           this._win = new electron8.BrowserWindow(options);
+          this._win.__alldeMica = Boolean(options.backgroundMaterial && options.backgroundMaterial !== "none");
           mark("code/didCreateCodeBrowserWindow");
           this._id = this._win.id;
           this.setWin(this._win, options);
@@ -995,6 +996,17 @@ var init_windowImpl = __esm({
             this.registerSwipeListener();
           } else {
             this.swipeListenerDisposable.clear();
+          }
+        }
+        if (isWindows2 && e && (e.affectsConfiguration("allde.window.material") || e.affectsConfiguration("window.backgroundMaterial")) && this._win && !this._win.isDestroyed()) {
+          const nextMat = resolveAllDeWindowMaterial(this.configurationService);
+          const enableMica = nextMat !== "none";
+          try {
+            this._win.setBackgroundMaterial?.(nextMat);
+            this._win.__alldeMica = enableMica;
+            this._win.setBackgroundColor(enableMica ? "#00000000" : this.themeMainService.getBackgroundColor());
+            this.updateWindowControls({});
+          } catch {
           }
         }
         if (!e || e.affectsConfiguration("window.menuBarVisibility" /* MenuBarVisibility */)) {

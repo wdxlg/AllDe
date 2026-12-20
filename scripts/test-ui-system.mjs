@@ -28,6 +28,45 @@ test("host webview pre/index.html injects single canonical _alldeUiStyles after 
   assert.match(html, /:indeterminate::before/, "host _alldeUiStyles must style indeterminate checkboxes cleanly in both themes");
   assert.doesNotMatch(html, /input\[type="number"\]:not\(#allde-ui-wv\)/, "number input base styles must not use ID specificity that crushes compact inputs and canvas widgets");
   assert.doesNotMatch(html, /input\[type="checkbox"\][^\n{]*:not\(#allde-ui-wv\)/, "checkbox base styles must not use ID specificity that overrides page-level #id visibility rules (e.g. Memory panel .mem-sel)");
+  assert.match(html, /--ad-surface-stroke:/, "host _alldeUiStyles must expose --ad-surface-stroke token");
+  assert.match(html, /--ad-ease:\s*140ms\s+cubic-bezier\(0\.2,\s*0,\s*0,\s*1\)/, "host _alldeUiStyles must use 140ms Fluent deceleration curve");
+  assert.match(html, /@starting-style/, "host _alldeUiStyles must animate base-select picker popover entrance");
+});
+
+test("Windows 11 Mica material, variable font stack, smooth scrolling, and calm workbench chrome are active", () => {
+  const winMod = read("recovered/esm/006-main.js/module-0101.mjs");
+  assert.match(winMod, /function resolveAllDeWindowMaterial\(/, "module-0101.mjs must define resolveAllDeWindowMaterial");
+  assert.match(winMod, /options\.backgroundMaterial\s*=\s*winMaterial/, "module-0101.mjs must enable native backgroundMaterial on Win11");
+
+  for (const rel of [
+    "recovered/esm/027-workbench.desktop.main.js/module-0312.mjs",
+    "recovered/esm/018-sessions.desktop.main.js/module-0312.mjs"
+  ]) {
+    assert.match(read(rel), /Segoe UI Variable Text/, `${rel} must prioritize Segoe UI Variable Text`);
+    assert.match(read(rel), /Microsoft YaHei UI/, `${rel} must include Microsoft YaHei UI for Chinese rendering`);
+  }
+
+  for (const rel of [
+    "recovered/esm/027-workbench.desktop.main.js/module-0636.mjs",
+    "recovered/esm/018-sessions.desktop.main.js/module-0636.mjs"
+  ]) {
+    assert.match(read(rel), /\[listSmoothScrolling\]:\s*\{\s*type:\s*"boolean",\s*default:\s*true/, `${rel} must default workbench.list.smoothScrolling to true`);
+  }
+
+  for (const rel of [
+    "assets/resources/app/out/vs/workbench/workbench.desktop.main.css",
+    "assets/resources/app/out/vs/sessions/sessions.desktop.main.css"
+  ]) {
+    const css = read(rel);
+    assert.match(css, /allde-fluent-polish-20261221/, `${rel} must include allde-fluent-polish-20261221`);
+    assert.doesNotMatch(css, /\.part\.titlebar:hover:not\(#allde-ui-hover2\)/, `${rel} must not flash bright hover borders on macro titlebar chrome`);
+    assert.doesNotMatch(css, /\.part\.statusbar:hover::after/, `${rel} must not flash bright hover borders on macro statusbar chrome`);
+  }
+
+  const darkTheme = JSON.parse(read("assets/resources/app/extensions/theme-defaults/themes/2026-dark.json"));
+  assert.equal(darkTheme.colors["menu.selectionBorder"], "#00000000", "2026-dark.json must not draw a solid cyan border box around hovered menu items");
+  const lightTheme = JSON.parse(read("assets/resources/app/extensions/theme-defaults/themes/2026-light.json"));
+  assert.equal(lightTheme.colors["menu.selectionBorder"], "#00000000", "2026-light.json must not draw a solid blue border box around hovered menu items");
 });
 
 test("both workbench and sessions webview hosts whitelist AllDe UI viewTypes", () => {

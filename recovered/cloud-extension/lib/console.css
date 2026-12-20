@@ -25,19 +25,21 @@
   --warn: var(--ad-warn, var(--vscode-editorWarning-foreground, #cca700));
   --err: var(--ad-danger, var(--vscode-errorForeground, #f14c4c));
   --line-rest: var(--ad-line-rest, transparent);
+  --surface-stroke: var(--ad-surface-stroke, rgba(255, 255, 255, 0.055));
   --line-subtle: var(--ad-line-subtle, color-mix(in srgb, var(--fg) 7%, transparent));
-  --line-hover: var(--ad-line-hover, rgba(255, 255, 255, 0.18));
+  --line-hover: var(--ad-line-hover, rgba(255, 255, 255, 0.15));
   --radius-s: var(--ad-radius-s, 6px);
   --radius-m: var(--ad-radius-m, 8px);
   --radius-l: var(--ad-radius-l, 12px);
-  --ease: var(--ad-ease, 80ms ease-out);
-  --font: var(--vscode-font-family, "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif);
-  --mono: var(--vscode-editor-font-family, Consolas, "Courier New", monospace);
+  --ease: var(--ad-ease, 140ms cubic-bezier(0.2, 0, 0, 1));
+  --font: var(--vscode-font-family, "Segoe UI Variable Text", "Segoe UI", "HarmonyOS Sans SC", "Microsoft YaHei UI", system-ui, sans-serif);
+  --mono: var(--vscode-editor-font-family, "Cascadia Code", "Cascadia Mono", Consolas, "Courier New", monospace);
   --toolbar-h: 38px;
   --subbar-h: 36px;
 }
 body.vscode-light, body.vscode-high-contrast-light {
-  --line-hover: var(--ad-line-hover, rgba(0, 0, 0, 0.18));
+  --surface-stroke: var(--ad-surface-stroke, rgba(0, 0, 0, 0.06));
+  --line-hover: var(--ad-line-hover, rgba(0, 0, 0, 0.15));
 }
 :root[data-allde-boot="1"] *,
 :root[data-allde-boot="1"] *::before,
@@ -1099,7 +1101,11 @@ details.cw-details > .cw-details-body { margin-top: 10px; }
   font-size: 12px;
   line-height: 1.45;
 }
-.notice.show { display: flex; }
+@keyframes cwNoticeIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+.notice.show { display: flex; animation: cwNoticeIn 160ms cubic-bezier(0.16, 1, 0.3, 1) both; }
 .notice.ok { border-left-color: var(--ok); }
 .notice.err { border-left-color: var(--err); color: var(--err); }
 

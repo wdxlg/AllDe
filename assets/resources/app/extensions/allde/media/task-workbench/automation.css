@@ -1,14 +1,14 @@
 @import url("./controls.css");
 /* AllDe 规则中心 / 多任务协作：与“自定义”编辑器（Bridge、多模型协作）同一套扁平卡片、按钮、胶囊与提示样式，全部取宿主主题令牌（含高对比度）。 */
 :root { color-scheme: light dark; }
-body { --oc-border: var(--ad-line-rest, transparent); --oc-border-subtle: var(--ad-line-subtle, color-mix(in srgb, var(--vscode-foreground) 7%, transparent)); --oc-border-hover: var(--ad-line-hover, rgba(255, 255, 255, 0.18)); --oc-card: var(--ad-bg-1, color-mix(in srgb, var(--vscode-foreground) 3.8%, var(--vscode-editor-background))); --oc-inset: var(--ad-bg-canvas, var(--vscode-editor-background)); --oc-shadow: none; --oc-muted: var(--vscode-descriptionForeground); --oc-radius: var(--ad-radius-l, 12px); --oc-radius-sm: var(--ad-radius-s, 6px); --oc-pill: 999px; }
-body.vscode-light,body.vscode-high-contrast-light { color-scheme: light; --oc-border-hover: var(--ad-line-hover, rgba(0, 0, 0, 0.18)); }
+body { --oc-border: var(--ad-surface-stroke, color-mix(in srgb, var(--vscode-foreground) 5.5%, transparent)); --oc-border-subtle: var(--ad-line-subtle, color-mix(in srgb, var(--vscode-foreground) 7%, transparent)); --oc-border-hover: var(--ad-line-hover, rgba(255, 255, 255, 0.15)); --oc-card: var(--ad-bg-1, color-mix(in srgb, var(--vscode-foreground) 3.8%, var(--vscode-editor-background))); --oc-inset: var(--ad-bg-canvas, var(--vscode-editor-background)); --oc-shadow: none; --oc-muted: var(--vscode-descriptionForeground); --oc-radius: var(--ad-radius-l, 12px); --oc-radius-sm: var(--ad-radius-s, 6px); --oc-pill: 999px; }
+body.vscode-light,body.vscode-high-contrast-light { color-scheme: light; --oc-border-hover: var(--ad-line-hover, rgba(0, 0, 0, 0.15)); }
 body.vscode-dark,body.vscode-high-contrast { color-scheme: dark; }
 body.vscode-high-contrast,body.vscode-high-contrast-light { --oc-shadow: none; --oc-card: var(--vscode-editor-background); --oc-border: var(--vscode-contrastBorder,var(--vscode-widget-border)); --oc-border-subtle: var(--vscode-contrastBorder,var(--vscode-widget-border)); }
 * { box-sizing: border-box; }
-body { margin: 0; padding: 16px 20px 28px; color: var(--vscode-foreground); background: var(--vscode-editor-background); font: var(--vscode-font-size,13px)/1.5 var(--vscode-font-family); -webkit-font-smoothing: antialiased; }
+body { margin: 0; padding: 16px 20px 28px; color: var(--vscode-foreground); background: var(--vscode-editor-background); font: var(--vscode-font-size,13px)/1.5 var(--vscode-font-family, "Segoe UI Variable Text", "Segoe UI", "HarmonyOS Sans SC", "Microsoft YaHei UI", system-ui, sans-serif); -webkit-font-smoothing: antialiased; }
 button,input,select,textarea { font: inherit; }
-button { min-height: 30px; color: var(--vscode-button-foreground); background: var(--vscode-button-background); border: 1px solid transparent; border-radius: var(--oc-radius-sm); padding: 0 12px; cursor: pointer; white-space: nowrap; transition: background-color 80ms ease-out, border-color 80ms ease-out, color 80ms ease-out; }
+button { min-height: 28px; color: var(--vscode-button-foreground); background: var(--vscode-button-background); border: 1px solid transparent; border-radius: var(--oc-radius-sm); padding: 0 12px; cursor: pointer; white-space: nowrap; transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1), border-color 140ms cubic-bezier(0.2, 0, 0, 1), color 140ms cubic-bezier(0.2, 0, 0, 1), transform 115ms cubic-bezier(0.2, 0, 0, 1); }
 button:hover { background: var(--vscode-button-hoverBackground); }
 button.secondary { color: var(--vscode-foreground); background: var(--ad-bg-2, color-mix(in srgb, var(--vscode-foreground) 7.5%, var(--vscode-editor-background))); border-color: transparent; }
 button.secondary:hover { background: color-mix(in srgb, var(--vscode-foreground) 11%, var(--vscode-editor-background)); border-color: var(--oc-border-hover); }
@@ -16,7 +16,7 @@ button.danger,button.danger:hover { color: var(--vscode-errorForeground); backgr
 button.danger:hover { border-color: color-mix(in srgb, var(--vscode-errorForeground) 38%, transparent); }
 button:disabled { cursor: default; opacity: .48; }
 :focus-visible { outline: 1px solid var(--oc-border-hover); outline-offset: 1px; }
-input,textarea,select { color: var(--vscode-input-foreground, var(--vscode-foreground)); background: var(--ad-bg-input, color-mix(in srgb, var(--vscode-foreground) 4.5%, var(--vscode-editor-background))); border: 1px solid var(--oc-border); border-radius: var(--oc-radius-sm); min-width: 0; min-height: 32px; padding: 5px 10px; transition: border-color 80ms ease-out, background-color 80ms ease-out; }
+input,textarea,select { color: var(--vscode-input-foreground, var(--vscode-foreground)); background: var(--ad-bg-input, color-mix(in srgb, var(--vscode-foreground) 4.5%, var(--vscode-editor-background))); border: 1px solid var(--oc-border); border-radius: var(--oc-radius-sm); min-width: 0; min-height: 30px; padding: 4px 10px; transition: border-color 140ms cubic-bezier(0.2, 0, 0, 1), background-color 140ms cubic-bezier(0.2, 0, 0, 1); }
 input:hover,textarea:hover,select:hover { border-color: var(--oc-border-hover); }
 input:focus,textarea:focus,select:focus { border-color: var(--oc-border-hover); background: var(--ad-bg-input-focus, color-mix(in srgb, var(--vscode-foreground) 6.5%, var(--vscode-editor-background))); outline: none; }
 select { color: var(--vscode-dropdown-foreground, var(--vscode-foreground)); background: var(--ad-bg-input, color-mix(in srgb, var(--vscode-foreground) 4.5%, var(--vscode-editor-background))); border-color: var(--oc-border); }

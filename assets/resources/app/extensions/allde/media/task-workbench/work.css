@@ -41,7 +41,7 @@
   --wk-toolbar-h: 38px;
   --wk-subbar-h: 36px;
   --wk-ease: cubic-bezier(.2, 0, 0, 1);
-  --wk-fast: .1s;
+  --wk-fast: .14s;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -50,7 +50,7 @@ html, body { height: 100%; }
 body.wk-app {
   margin: 0;
   padding: 0;
-  font-family: var(--vscode-font-family, "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif);
+  font-family: var(--vscode-font-family, "Segoe UI Variable Text", "Segoe UI", "HarmonyOS Sans SC", "Microsoft YaHei UI", system-ui, sans-serif);
   font-size: var(--wk-fs);
   font-weight: var(--vscode-font-weight, 400);
   color: var(--wk-fg);

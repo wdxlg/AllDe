@@ -103,6 +103,11 @@ var init_themeMainServiceImpl = __esm({
               electron10.nativeTheme.themeSource = "light";
               break;
             case "auto":
+            default:
+              if (Setting.SYSTEM_COLOR_THEME.getValue(this.configurationService) !== "auto" && !isWindows2) {
+                electron10.nativeTheme.themeSource = "system";
+                break;
+              }
               switch (this.getPreferredBaseTheme() ?? this.getStoredBaseTheme()) {
                 case "vs" /* VS */:
                   electron10.nativeTheme.themeSource = "light";
@@ -113,9 +118,6 @@ var init_themeMainServiceImpl = __esm({
                 default:
                   electron10.nativeTheme.themeSource = "system";
               }
-              break;
-            default:
-              electron10.nativeTheme.themeSource = "system";
               break;
           }
         }
@@ -271,9 +273,14 @@ var init_themeMainServiceImpl = __esm({
         return changed;
       }
       updateBackgroundColor(windowId, splash) {
+        const isHighContrast = splash?.baseTheme === "hc-black" || splash?.baseTheme === "hc-light";
         for (const window2 of getAllWindowsExcludingOffscreen()) {
           if (window2.id === windowId) {
-            window2.setBackgroundColor(splash.colorInfo.background);
+            if (isHighContrast && window2.__alldeMica) {
+              try { window2.setBackgroundMaterial?.("none"); } catch {}
+              window2.__alldeMica = false;
+            }
+            window2.setBackgroundColor(window2.__alldeMica ? "#00000000" : splash.colorInfo.background);
             break;
           }
         }

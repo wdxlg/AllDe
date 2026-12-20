@@ -50,26 +50,28 @@ html body.tc-body #page-chat .tc-sys::before {
    顶栏：标题 / 标签 / 项目下拉 / 在线状态 / 图标按钮 —— 同原生面板标题栏
    ===================================================================== */
 html body.tc-body .tc-head {
-  height: 35px; min-height: 35px; box-sizing: border-box; padding: 0 8px 0 12px; gap: 6px;
-  background: var(--vscode-editor-background); border-bottom: 1px solid var(--nc-pline); box-shadow: none;
+  height: 38px; min-height: 38px; box-sizing: border-box; padding: 0 12px 0 16px; gap: 8px;
+  background: var(--vscode-editor-background); border-bottom: 1px solid var(--ad-line-subtle, var(--nc-pline)); box-shadow: none;
 }
 html body.tc-body .tc-head h1 {
-  margin: 0 10px 0 0; font-size: 11px; font-weight: 700; letter-spacing: 0; text-transform: uppercase;
+  margin: 0 10px 0 0; font-size: 13px; font-weight: 600; letter-spacing: .01em; text-transform: none;
   color: var(--vscode-sideBarTitle-foreground, var(--nc-fg)); opacity: 1; white-space: nowrap;
 }
-html body.tc-body .tc-head .tc-tabs { align-self: stretch; height: 35px; gap: 0; margin: 0 6px 0 0; padding: 0; background: transparent; }
+html body.tc-body .tc-head .tc-tabs { align-self: stretch; height: 38px; gap: 2px; margin: 0 6px 0 0; padding: 0; background: transparent; }
 html body.tc-body .tc-head .tc-tabs button {
-  height: 35px; padding: 0 8px; margin: 0; border: 0; border-radius: 0; background: transparent !important; box-shadow: none !important;
-  font-size: 11px; font-weight: 400; letter-spacing: 0; text-transform: uppercase; line-height: 35px;
+  height: 38px; padding: 0 10px; margin: 0; border: 0; border-radius: 0; background: transparent !important; box-shadow: none !important;
+  font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; line-height: 38px;
   color: var(--vscode-panelTitle-inactiveForeground, var(--nc-dim));
+  transition: color 140ms cubic-bezier(0.2, 0, 0, 1);
 }
 html body.tc-body .tc-head .tc-tabs button:hover { color: var(--vscode-panelTitle-activeForeground, var(--nc-fg)); }
-html body.tc-body .tc-head .tc-tabs button[aria-selected=true] { color: var(--vscode-panelTitle-activeForeground, var(--nc-fg)); }
+html body.tc-body .tc-head .tc-tabs button[aria-selected=true] { color: var(--vscode-panelTitle-activeForeground, var(--nc-fg)); font-weight: 600; }
 html body.tc-body .tc-head .tc-tabs button::after {
-  display: block; content: ""; position: absolute; left: 8px; right: 8px; top: auto; bottom: 6px; height: 1px; opacity: 0; transform: none;
+  display: block; content: ""; position: absolute; left: 8px; right: 8px; top: auto; bottom: 0; height: 2px; border-radius: 999px; opacity: 0; transform: scaleX(0.75);
   background: var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder));
+  transition: opacity 140ms cubic-bezier(0.2, 0, 0, 1), transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
 }
-html body.tc-body .tc-head .tc-tabs button[aria-selected=true]::after { opacity: 1; }
+html body.tc-body .tc-head .tc-tabs button[aria-selected=true]::after { opacity: 1; transform: scaleX(1); }
 html body.tc-body .tc-head .tc-tabs button:focus-visible { outline: 1px solid var(--ad-line-hover, rgba(255, 255, 255, .18)); outline-offset: -1px; }
 html body.tc-body .tc-tab-dot { width: 6px; height: 6px; margin-left: 4px; vertical-align: 1px; border-radius: 50%; background: var(--vscode-activityBarBadge-background, var(--vscode-badge-background)); box-shadow: none; }
 html body.tc-body .tc-tab-badge:not([hidden]) {
@@ -99,17 +101,17 @@ html body.tc-body .tc-primary, html body.tc-body button#tc-save {
   display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 28px; min-height: 28px; box-sizing: border-box; padding: 0 11px;
   border: 1px solid transparent; border-radius: var(--nc-r-s); box-shadow: none;
   font: 12px/16px var(--vscode-font-family); font-weight: 500; background: var(--vscode-button-background); color: var(--vscode-button-foreground); cursor: pointer;
-  transition: background-color 80ms ease-out;
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1), transform 115ms cubic-bezier(0.2, 0, 0, 1);
 }
 html body.tc-body .tc-primary:hover, html body.tc-body button#tc-save:hover { background: var(--vscode-button-hoverBackground, var(--vscode-button-background)); }
 html body.tc-body .tc-primary.small { height: 25px; min-height: 25px; padding: 0 9px; }
 html body.tc-body .tc-primary .tc-ic, html body.tc-body .tc-ghost .tc-ic { width: 14px; height: 14px; }
 html body.tc-body .tc-ghost {
-  display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 26px; min-height: 26px; box-sizing: border-box; padding: 0 9px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 28px; min-height: 28px; box-sizing: border-box; padding: 0 10px;
   border: 1px solid transparent; border-radius: var(--nc-r-s); box-shadow: none;
   font: 12px/16px var(--vscode-font-family); font-weight: 400; cursor: pointer;
   background: var(--ad-bg-2, var(--vscode-button-secondaryBackground, transparent)); color: var(--vscode-foreground);
-  transition: background-color 80ms ease-out, border-color 80ms ease-out;
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1), border-color 140ms cubic-bezier(0.2, 0, 0, 1), transform 115ms cubic-bezier(0.2, 0, 0, 1);
 }
 html body.tc-body .tc-ghost:hover { background: var(--ad-bg-hover, var(--nc-tbhover)); border-color: var(--ad-line-hover, rgba(255, 255, 255, .18)); }
 html body.tc-body :is(.tc-primary, .tc-ghost, .tc-ibtn, .tc-icon-btn, .tc-sendbtn):focus-visible { outline: 1px solid var(--ad-line-hover, rgba(255, 255, 255, .18)); outline-offset: 1px; }

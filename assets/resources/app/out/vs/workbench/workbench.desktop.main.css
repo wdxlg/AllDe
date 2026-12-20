@@ -58268,55 +58268,23 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 
 /* ---- 6. 隐藏线悬停即显（allde-ui-hover2-20261217）：所有被设为透明的线，静止透明；鼠标移到线所在的元素/区域上立即显示白线（浅色主题为对应深色），
  *  移开立即消失（80ms，无延迟）；纯分隔线挂在相邻可悬停容器或分隔拖拽条上。蓝色只在按下拖动分隔条（.monaco-sash.active）时出现；拖放目标高亮不动。 */
-.monaco-workbench { --ad-sash-hover: rgba(255, 255, 255, 0.25); }
-.monaco-workbench.vs, .monaco-workbench.hc-light { --ad-sash-hover: rgba(0, 0, 0, 0.25); }
-
-/* 6a 分隔拖拽条：覆盖 VS Code 的 hoverDelay（.hover 类要等约 300ms），CSS :hover 立即显示 1px 白线；按下拖动显示原 sash.hoverBorder 蓝 */
-.monaco-sash::before { transition: background-color 80ms ease-out !important; transition-delay: 0s !important; }
-.monaco-sash:not(.disabled):not(.active):is(:hover, .hover)::before { background: var(--ad-sash-hover, rgba(128, 128, 128, 0.3)) !important; }
+/* 6a 分隔拖拽条：CSS :hover 平滑显示 1px 淡线；按下拖动显示原 sash.hoverBorder 强调色 */
+.monaco-workbench { --ad-sash-hover: rgba(255, 255, 255, 0.20); }
+.monaco-workbench.vs, .monaco-workbench.hc-light { --ad-sash-hover: rgba(0, 0, 0, 0.18); }
+.monaco-sash::before { transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1) !important; transition-delay: 0s !important; }
+.monaco-sash:not(.disabled):not(.active):is(:hover, .hover)::before { background: var(--ad-sash-hover, rgba(128, 128, 128, 0.24)) !important; }
 .monaco-sash.vertical:not(.active)::before { width: 1px !important; left: calc(50% - 0.5px) !important; }
 .monaco-sash.horizontal:not(.active)::before { height: 1px !important; top: calc(50% - 0.5px) !important; }
 .monaco-sash.active::before,
 .monaco-sash.active:hover::before { background: var(--vscode-sash-hoverBorder) !important; }
 
-/* 6b 工作台被隐藏的线（workbench.colorCustomizations 设透明 + 上面第 1 节 CSS 去掉的）：悬停所在区域即显 */
-.monaco-workbench :is(.part.titlebar, .part.activitybar, .composite.title, .pane-composite-part > .header, .pane-composite-part > .footer, .composite.header-or-footer, .pane > .pane-header,
-  .tabs-container > .tab, .monaco-editor .sticky-widget, .notifications-center .notification-list-item, .notification-toast, .hover-language-status, .modal-editor-sidebar, .part.statusbar) {
-  transition: border-color 80ms ease-out, box-shadow 80ms ease-out !important;
+/* 6b 仅保留可交互通知卡/浮层的柔和悬停描边；标题栏、状态栏、侧栏等宏观布局容器保持宁静不闪白线 */
+.monaco-workbench :is(.notifications-center .notification-list-item, .notification-toast, .hover-language-status) {
+  transition: border-color 140ms cubic-bezier(0.2, 0, 0, 1), box-shadow 140ms cubic-bezier(0.2, 0, 0, 1) !important;
 }
-.monaco-workbench :is(.part.statusbar, .tabs-and-actions-container, .editor-group-container > .title)::after { transition: background-color 80ms ease-out !important; }
-.monaco-workbench :is(.monaco-scrollable-element > .shadow, .monaco-tree-sticky-container, .monaco-editor .scroll-decoration, .monaco-editor .decorationsOverviewRuler, .monaco-diff-editor .editor) { transition: box-shadow 80ms ease-out !important; }
-.monaco-workbench .part.titlebar:hover:not(#allde-ui-hover2) { border-bottom-color: var(--ad-line-hover) !important; }
-.monaco-workbench .part.activitybar:hover:not(#allde-ui-hover2) { border-left-color: var(--ad-line-hover) !important; border-right-color: var(--ad-line-hover) !important; }
-.monaco-workbench .part.activitybar::before { transition: border-color 80ms ease-out !important; }
-.monaco-workbench .part.activitybar:hover::before { border-color: var(--ad-line-hover) !important; }
-.monaco-workbench .composite.title:hover:not(#allde-ui-hover2) { border-bottom-color: var(--ad-line-hover) !important; }
-.monaco-workbench :is(.pane-composite-part > .header, .composite.header-or-footer):hover:not(#allde-ui-lines):not(#allde-ui-hover2) { border-bottom-color: var(--ad-line-hover) !important; }
-.monaco-workbench .pane-composite-part > .footer:hover:not(#allde-ui-hover2) { border-top-color: var(--ad-line-hover) !important; }
-.monaco-workbench .pane > .pane-header:hover:not(#allde-ui-lines):not(#allde-ui-hover2) { border-top-color: var(--ad-line-hover) !important; }
-.monaco-workbench .part.statusbar:hover::after { background-color: var(--ad-line-hover) !important; }
-.monaco-workbench .part.statusbar:hover:not(.status-border-top) { box-shadow: inset 0 1px 0 var(--ad-line-hover) !important; }
-.monaco-workbench .tabs-container > .tab:hover:not(#allde-ui-hover2) { border-right-color: var(--ad-line-hover) !important; }
-.monaco-workbench .tabs-and-actions-container:hover::after,
-.monaco-workbench .editor-group-container > .title:hover::after { background-color: var(--ad-line-hover) !important; }
-.monaco-workbench .monaco-scrollable-element:hover > .shadow.top:not(.left) { box-shadow: inset 0 1px 0 var(--ad-line-hover) !important; }
-.monaco-workbench .monaco-scrollable-element:hover > .shadow.left:not(.top) { box-shadow: inset 1px 0 0 var(--ad-line-hover) !important; }
-.monaco-workbench .monaco-scrollable-element:hover > .shadow.top.left { box-shadow: inset 1px 0 0 var(--ad-line-hover), inset 0 1px 0 var(--ad-line-hover) !important; }
-.monaco-workbench .monaco-editor:hover .scroll-decoration { box-shadow: inset 0 1px 0 var(--ad-line-hover) !important; }
-.monaco-workbench .monaco-editor .sticky-widget:hover { border-bottom-color: var(--ad-line-hover) !important; box-shadow: none !important; }
-.monaco-workbench .monaco-scrollable-element:hover > .monaco-tree-sticky-container:not(.empty) { box-shadow: 0 1px 0 var(--ad-line-hover) !important; }
-.monaco-workbench .monaco-editor:hover .decorationsOverviewRuler { box-shadow: inset 1px 0 0 var(--ad-line-hover) !important; }
-.monaco-workbench .monaco-diff-editor.side-by-side .editor.original:hover { box-shadow: inset -1px 0 0 var(--ad-line-hover) !important; }
-.monaco-workbench .monaco-diff-editor.side-by-side .editor.modified:hover { box-shadow: inset 1px 0 0 var(--ad-line-hover) !important; }
 .monaco-workbench .notifications-center .notification-list-item:hover,
 .monaco-workbench .notification-toast:hover,
 .monaco-workbench .hover-language-status:hover { border-color: var(--ad-line-hover) !important; }
-.monaco-modal-editor-block .modal-editor-sidebar:hover { border-right-color: var(--ad-line-hover) !important; }
-.monaco-workbench.floating-panels .part:is(.sidebar, .auxiliarybar, .panel, .activitybar):hover {
-  --modern-ui-floating-card-edge-color: var(--ad-line-hover);
-  --modern-ui-floating-card-stroke-color: var(--ad-line-hover);
-  border-color: var(--ad-line-hover) !important;
-}
 
 /* 6c AllDe 组件：凡是被第 2 节设成透明的边，悬停该元素即显白线（兜底，保证没有遗漏）；容器悬停时连带显示其内部分隔线 */
 :is(.ai-customization-management-editor, .allde-bridge, .interactive-session, .interactive-input-part, .allde-bridge-task-shelf, .voice-agent-controls-wrapper)
@@ -58342,8 +58310,8 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 .monaco-workbench .interactive-session .interactive-item-container .header .avatar:hover { outline-color: var(--ad-line-hover) !important; }
 :is(.allde-bridge, .ai-customization-management-editor, .interactive-session, .allde-bridge-task-shelf) :is(.oc-p44-seg > button, .allde-bridge-provider-choice-stack, .allde-bridge-task-shelf-heading, .contributed-section-container, summary, .allde-bridge-connection-body, .oc-art-html-head, .oc-inline-live-head, .ocwr-body, .oc-tool-batch-items, .allde-chat-activity):not(#allde-ui-lines):not(#allde-ui-hover2) {
   transition-property: border-color, box-shadow, outline-color, background-color, color, opacity !important;
-  transition-duration: 80ms !important;
-  transition-timing-function: ease-out !important;
+  transition-duration: 140ms !important;
+  transition-timing-function: cubic-bezier(0.2, 0, 0, 1) !important;
   transition-delay: 0s !important;
 }
 /* ===== /allde-ui-lines-20261217 ===== */
@@ -58647,3 +58615,204 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   }
 }
 /* ===== /allde-modal-open-smooth-20261220 ===== */
+/* ===== allde-fluent-polish-20261221 =====
+ * Windows 11 Fluent 空间材质（Mica 外壳 + 实心高对比内容岛屿）、光学可变字体栈、
+ * 140ms 物理阻尼过渡、微按压触觉反馈、浮层入场动画与流式对话平滑优化。 */
+.monaco-workbench.windows {
+  font-family: "Segoe UI Variable Text", "Segoe WPC", "Segoe UI", sans-serif;
+  --monaco-monospace-font: "Cascadia Code", "Cascadia Mono", Consolas, "Microsoft YaHei UI", "Courier New", monospace;
+}
+.monaco-workbench.windows:lang(zh-Hans) {
+  font-family: "Segoe UI Variable Text", "Segoe WPC", "Segoe UI", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+}
+.monaco-workbench.windows:lang(zh-Hant) {
+  font-family: "Segoe UI Variable Text", "Segoe WPC", "Segoe UI", "Microsoft Jhenghei UI", "Microsoft Jhenghei", sans-serif;
+}
+
+.monaco-workbench {
+  --ad-ease: 140ms cubic-bezier(0.2, 0, 0, 1);
+  --ad-hover-ease: 140ms cubic-bezier(0.2, 0, 0, 1);
+  --ad-flyout-ease: 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  --ad-line-hover: rgba(255, 255, 255, 0.14);
+  --ad-line-focus: var(--ad-line-hover);
+  --ad-surface-stroke: rgba(255, 255, 255, 0.055);
+  --ad-zone-side-solid: color-mix(in srgb, var(--vscode-sideBar-background) 80%, #000);
+  --ad-shadow-flyout: 0 16px 42px rgba(0, 0, 0, 0.44), 0 4px 12px rgba(0, 0, 0, 0.22);
+}
+.monaco-workbench.vs,
+.monaco-workbench.hc-light {
+  --ad-line-hover: rgba(0, 0, 0, 0.14);
+  --ad-surface-stroke: rgba(0, 0, 0, 0.06);
+  --ad-zone-side-solid: color-mix(in srgb, var(--vscode-sideBar-background) 96%, #000);
+  --ad-shadow-flyout: 0 14px 36px rgba(0, 0, 0, 0.13), 0 3px 10px rgba(0, 0, 0, 0.06);
+}
+
+:is(.ai-customization-management-editor, .allde-bridge, .interactive-session, .interactive-input-part, .allde-bridge-task-shelf, .voice-agent-controls-wrapper)
+  :is(.monaco-button, button, .oc-tp-btn, .oc-tp-stat, .oc-tp-tag, .oc-tp-chip, .oc-tp-badge, .allde-bridge-card, .allde-bridge-provider-choices, .allde-bridge-provider-choice-stack,
+      .allde-bridge-provider-badge, .allde-bridge-tool, .allde-bridge-tunnel-proxy-table, .oc-tp-mode, .oc-tp-source, .oc-tp-select, .allde-bridge-input, .oc-related-pill, .chat-codeblock-pill-widget,
+      .oc-subagent-chip, .oc-session-workspace-chip, .oc-sessions-permission, .oc-chat-changes, .oc-chat-related, .oc-chat-artifact, .oc-inline-live-html, .interactive-result-code-block,
+      .oc-chat-changes-review, .chat-input-container, .oc-p44-seg, .chat-input-picker-item, .chat-input-picker-item .action-label, .rendered-markdown, .monaco-inputbox, select, textarea,
+      input:not([type="radio"]):not([type="checkbox"]), .allde-bridge-provider-choice-card,
+      .action-item > .action-label, .monaco-dropdown > .action-label, .monaco-button-dropdown > .monaco-button):not(.monaco-editor *):not(#allde-ui-lines):not(#allde-fluent) {
+  transition-property: border-color, box-shadow, outline-color, background-color, color, opacity, transform !important;
+  transition-duration: 140ms !important;
+  transition-timing-function: cubic-bezier(0.2, 0, 0, 1) !important;
+  transition-delay: 0s !important;
+}
+
+/* Windows 11 单层 Mica 外壳混色（避免多层半透明叠加变暗），主内容区保持 100% 实心高对比并带 1px 静态环境微高光 */
+.monaco-workbench.windows:not(.hc-black):not(.hc-light) {
+  background-color: color-mix(in srgb, var(--ad-zone-side-solid) 78%, transparent) !important;
+}
+.monaco-workbench.windows.vs:not(.hc-light) {
+  background-color: color-mix(in srgb, var(--ad-zone-side-solid) 76%, transparent) !important;
+}
+.monaco-workbench.windows:not(.hc-black):not(.hc-light) :is(
+  .part.titlebar,
+  .part.activitybar,
+  .part.sidebar,
+  .part.sidebar > .title,
+  .part.sidebar > .composite.title,
+  .part.sidebar .composite.header-or-footer,
+  .part.statusbar:not(.debugging):not(.status-border-top-remote)
+) {
+  --vscode-sideBar-background: transparent;
+  --vscode-sideBarStickyScroll-background: var(--ad-zone-side-solid);
+  --vscode-titleBar-activeBackground: transparent;
+  --vscode-titleBar-inactiveBackground: transparent;
+  --vscode-statusBar-background: transparent;
+  --vscode-statusBar-noFolderBackground: transparent;
+  --vscode-activityBar-background: transparent;
+  background-color: transparent !important;
+}
+.monaco-workbench:not(.hc-black):not(.hc-light) .part.auxiliarybar {
+  background-color: var(--vscode-sideBar-background) !important;
+}
+.monaco-workbench:not(.hc-black):not(.hc-light) .part.panel {
+  background-color: var(--vscode-panel-background, var(--vscode-sideBar-background)) !important;
+}
+.monaco-workbench:not(.hc-black):not(.hc-light) :is(.part.editor, .part.auxiliarybar, .part.panel) {
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--ad-surface-stroke);
+}
+
+/* 侧栏与命令面板列表行：6px 圆角悬浮胶囊感（不动虚拟列表行尺寸与 transform） */
+.monaco-workbench :is(.part.sidebar, .part.auxiliarybar) .monaco-list .monaco-list-row {
+  border-radius: 6px;
+  transition: background-color 110ms cubic-bezier(0.2, 0, 0, 1);
+}
+.monaco-workbench .part.editor .tabs-container > .tab {
+  transition: background-color 130ms cubic-bezier(0.2, 0, 0, 1), color 130ms cubic-bezier(0.2, 0, 0, 1) !important;
+}
+
+/* 对话主输入框：Win11 旗舰级悬浮质感，静止微内环 + 悬停/聚焦柔和抬升 */
+:is(.interactive-session, .interactive-input-part) .chat-input-container:not(#allde-ui-lines):not(#allde-fluent) {
+  border-radius: 12px !important;
+  border: 1px solid var(--ad-surface-stroke) !important;
+  box-shadow: 0 3px 14px rgba(0, 0, 0, 0.14) !important;
+  transition: border-color 150ms cubic-bezier(0.2, 0, 0, 1), box-shadow 150ms cubic-bezier(0.2, 0, 0, 1), background-color 150ms cubic-bezier(0.2, 0, 0, 1) !important;
+}
+.monaco-workbench.vs :is(.interactive-session, .interactive-input-part) .chat-input-container:not(#allde-ui-lines):not(#allde-fluent) {
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04) !important;
+}
+:is(.interactive-session, .interactive-input-part) .chat-input-container:is(:hover, .focused, :focus-within):not(#allde-ui-lines):not(#allde-fluent) {
+  border-color: var(--ad-line-hover) !important;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.20) !important;
+}
+.monaco-workbench.vs :is(.interactive-session, .interactive-input-part) .chat-input-container:is(:hover, .focused, :focus-within):not(#allde-ui-lines):not(#allde-fluent) {
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.07) !important;
+}
+
+/* 聊天与自定义卡片：静止极淡 1px 表面微描边，层次稳固不漂浮 */
+.monaco-workbench :is(.allde-bridge .allde-bridge-card, .oc-chat-changes, .oc-chat-related, .oc-chat-artifact, .oc-inline-live-html, .interactive-session .interactive-result-code-block):not(:hover):not(#allde-ui-lines):not(#allde-fluent) {
+  border-color: var(--ad-surface-stroke) !important;
+}
+
+/* 按钮触觉微按压回弹（仅合成层 scale，绝不触碰 .monaco-list-row） */
+@media (prefers-reduced-motion: no-preference) {
+  .monaco-workbench:not(.monaco-reduce-motion) :is(
+    .monaco-button:not(.disabled),
+    button.oc-tp-btn:not(:disabled),
+    .oc-chat-changes-review,
+    .interactive-input-part .chat-input-picker-item .action-label,
+    .oc-subagent-chip,
+    .oc-session-workspace-chip,
+    .oc-sessions-permission,
+    .part.titlebar .command-center-center
+  ):active {
+    transform: scale(0.982);
+  }
+}
+
+/* 浮层（Command Palette / Hover / Suggest / Toast / Menu）圆角、多层景深阴影与阻尼入场 */
+@keyframes alldeFlyoutFadeIn {
+  from { opacity: 0; transform: translateY(3px) scale(0.99); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes alldeToastSlideIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+.monaco-workbench .quick-input-widget:not(.quick-input-widget-overlay) {
+  border-radius: 12px !important;
+  overflow: hidden;
+  box-shadow: var(--ad-shadow-flyout) !important;
+}
+.monaco-workbench .quick-input-list .monaco-list-row {
+  border-radius: 6px;
+}
+.monaco-workbench .monaco-hover {
+  border-radius: 8px !important;
+  box-shadow: var(--ad-shadow-flyout) !important;
+}
+.monaco-workbench:not(.monaco-reduce-motion) .monaco-hover.fade-in {
+  animation: alldeFlyoutFadeIn 145ms var(--ad-flyout-ease) both;
+}
+.monaco-workbench .monaco-editor .suggest-widget {
+  border-radius: 8px !important;
+  overflow: hidden;
+  box-shadow: var(--ad-shadow-flyout) !important;
+}
+.monaco-workbench .monaco-editor .suggest-widget .monaco-list .monaco-list-row {
+  border-radius: 5px;
+}
+.monaco-workbench .context-view .monaco-menu-container > .monaco-scrollable-element,
+.monaco-workbench .action-widget {
+  border-radius: 8px !important;
+  box-shadow: var(--ad-shadow-flyout) !important;
+}
+.monaco-workbench .notifications-toasts .notification-toast {
+  border-radius: 10px !important;
+  overflow: hidden;
+  box-shadow: var(--ad-shadow-flyout) !important;
+}
+.monaco-workbench:not(.monaco-reduce-motion) .notifications-toasts .notification-toast-container {
+  animation: alldeToastSlideIn 165ms var(--ad-flyout-ease) both;
+}
+
+/* 流式对话正文排版与工具/思考折叠展开阻尼顺滑 */
+.monaco-workbench .interactive-session .interactive-item-container .value .rendered-markdown {
+  line-height: 1.6;
+}
+.monaco-workbench:not(.monaco-reduce-motion) :is(
+  .chat-used-context-label .codicon-chevron-right,
+  .chat-used-context-label .codicon-chevron-down,
+  .interactive-session details > summary .codicon
+) {
+  transition: transform 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+.monaco-workbench:not(.monaco-reduce-motion) :is(
+  .chat-terminal-output-container.expanded,
+  .interactive-session details[open] > :not(summary)
+) {
+  animation: alldeFlyoutFadeIn 145ms var(--ad-flyout-ease) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .monaco-workbench .monaco-hover.fade-in,
+  .monaco-workbench .notifications-toasts .notification-toast-container,
+  .monaco-workbench .chat-terminal-output-container.expanded,
+  .monaco-workbench .interactive-session details[open] > :not(summary) {
+    animation: none !important;
+  }
+}
+/* ===== /allde-fluent-polish-20261221 ===== */

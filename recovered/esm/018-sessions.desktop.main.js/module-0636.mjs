@@ -1130,7 +1130,7 @@ configurationRegistry3.registerConfiguration({
     },
     [listSmoothScrolling]: {
       type: "boolean",
-      default: false,
+      default: true,
       description: localize(3086, null)
     },
     [mouseWheelScrollSensitivityKey]: {

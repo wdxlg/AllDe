@@ -5,7 +5,7 @@
 	<meta charset="UTF-8">
 
 	<meta http-equiv="Content-Security-Policy"
-		content="default-src 'none'; script-src 'sha256-1kzxBq2RzwRx02rPOPIaVCwTe4Io0p6erai/4sOMn1k=' 'self'; frame-src 'self'; style-src 'unsafe-inline';">
+		content="default-src 'none'; script-src 'sha256-V9zoE1zZY8aQSfKAnsyFbVb/VGnbT3U+dd31hWgdPUk=' 'self'; frame-src 'self'; style-src 'unsafe-inline';">
 
 	<!-- Disable pinch zooming -->
 	<meta name="viewport"
@@ -201,10 +201,11 @@
 			--ad-bg-menu: var(--vscode-dropdown-listBackground, var(--vscode-editorWidget-background, var(--ad-bg-1)));
 			--ad-fg-1: var(--vscode-foreground);
 			--ad-fg-2: var(--vscode-descriptionForeground);
-			--ad-fg-3: color-mix(in srgb, var(--vscode-descriptionForeground) 72%, transparent);
+			--ad-fg-3: color-mix(in srgb, var(--vscode-descriptionForeground) 74%, transparent);
 			--ad-line-rest: transparent;
+			--ad-surface-stroke: rgba(255, 255, 255, 0.055);
 			--ad-line-subtle: color-mix(in srgb, var(--vscode-foreground) 7%, transparent);
-			--ad-line-hover: rgba(255, 255, 255, 0.18);
+			--ad-line-hover: rgba(255, 255, 255, 0.15);
 			--ad-line-focus: var(--ad-line-hover);
 			--ad-accent: var(--vscode-textLink-foreground, var(--vscode-focusBorder));
 			--ad-accent-bg: var(--vscode-button-background);
@@ -217,22 +218,37 @@
 			--ad-radius-m: 8px;
 			--ad-radius-l: 12px;
 			--ad-radius-xl: 16px;
-			--ad-ease: 80ms ease-out;
-			--ad-shadow-menu: 0 10px 28px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.24);
+			--ad-ease: 140ms cubic-bezier(0.2, 0, 0, 1);
+			--ad-ease-flyout: 160ms cubic-bezier(0.16, 1, 0.3, 1);
+			--ad-shadow-menu: 0 14px 36px rgba(0, 0, 0, 0.44), 0 3px 10px rgba(0, 0, 0, 0.22);
+			scroll-behavior: smooth;
 		}
 		:root[data-allde-ui="1"]:has(> body.vscode-dark),
 		:root[data-allde-ui="1"]:has(> body.vscode-high-contrast) { color-scheme: dark; }
 		:root[data-allde-ui="1"]:has(> body.vscode-light),
 		:root[data-allde-ui="1"]:has(> body.vscode-high-contrast-light) {
 			color-scheme: light;
-			--ad-line-hover: rgba(0, 0, 0, 0.18);
-			--ad-shadow-menu: 0 10px 28px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.08);
+			--ad-surface-stroke: rgba(0, 0, 0, 0.06);
+			--ad-line-hover: rgba(0, 0, 0, 0.15);
+			--ad-shadow-menu: 0 12px 32px rgba(0, 0, 0, 0.13), 0 3px 8px rgba(0, 0, 0, 0.06);
 		}
 		:root[data-allde-ui="1"]:has(> body.vscode-high-contrast),
 		:root[data-allde-ui="1"]:has(> body.vscode-high-contrast-light) {
 			--ad-line-rest: var(--vscode-contrastBorder, currentColor);
+			--ad-surface-stroke: var(--vscode-contrastBorder, currentColor);
 			--ad-line-subtle: var(--vscode-contrastBorder, currentColor);
 			--ad-line-hover: var(--vscode-contrastActiveBorder, currentColor);
+		}
+		@media (prefers-reduced-motion: reduce) {
+			:root[data-allde-ui="1"] { scroll-behavior: auto; }
+		}
+		@media (prefers-reduced-motion: no-preference) {
+			:where(:root[data-allde-ui="1"] button:not(:disabled, [role="tab"], [role="switch"], .tab, .wk-tab, .vs-tab, .tile)) {
+				transition: background-color var(--ad-ease), border-color var(--ad-ease), color var(--ad-ease), opacity var(--ad-ease), transform 120ms cubic-bezier(0.2, 0, 0, 1);
+			}
+			:where(:root[data-allde-ui="1"] button:not(:disabled, [role="tab"], [role="switch"], .tab, .wk-tab, .vs-tab, .tile)):active {
+				transform: scale(0.984);
+			}
 		}
 		:root[data-allde-ui="1"] [hidden] {
 			display: none !important;
@@ -340,6 +356,15 @@
 				border-radius: var(--ad-radius-m) !important;
 				box-shadow: var(--ad-shadow-menu) !important;
 				font: 12.5px/1.45 var(--vscode-font-family) !important;
+				opacity: 1;
+				transform: translateY(0) scale(1);
+				transition: opacity 145ms var(--ad-ease-flyout), transform 145ms var(--ad-ease-flyout), overlay 145ms allow-discrete, display 145ms allow-discrete;
+			}
+			@starting-style {
+				:root[data-allde-ui="1"] select:not([multiple], [size]):not(#allde-ui-wv):open::picker(select) {
+					opacity: 0;
+					transform: translateY(-4px) scale(0.985);
+				}
 			}
 			:root[data-allde-ui="1"] select:not([multiple], [size]):not(#allde-ui-wv) optgroup {
 				padding: 4px 6px 2px;

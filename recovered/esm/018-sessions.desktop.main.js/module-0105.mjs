@@ -3999,7 +3999,7 @@ var EditorOptions = {
   smoothScrolling: register2(new EditorBooleanOption(
     130 /* smoothScrolling */,
     "smoothScrolling",
-    false,
+    true,
     { description: localize(676, null) }
   )),
   stopRenderingLineAfter: register2(new EditorIntOption(

@@ -31,9 +31,9 @@ var CONTEXT_VIEW_MENU_MOTION_CLOSE_START_OPACITY_VARIABLE = "--vscode-context-vi
 
 var CONTEXT_VIEW_MENU_MOTION_CLOSE_START_TRANSFORM_VARIABLE = "--vscode-context-view-menu-motion-close-start-transform";
 
-var CONTEXT_VIEW_MENU_MOTION_OPEN_DURATION_MS = 160; // AllDe motion-20261217: 250 → 160，轻一点
+var CONTEXT_VIEW_MENU_MOTION_OPEN_DURATION_MS = 155; // AllDe fluent-motion-20261221: WinUI 3 Flyout 阻尼入场
 
-var CONTEXT_VIEW_MENU_MOTION_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
+var CONTEXT_VIEW_MENU_MOTION_EASING = "cubic-bezier(0.16, 1, 0.3, 1)";
 
 var contextViewMenuCloseAnimation = {
   className: CONTEXT_VIEW_MENU_MOTION_CLOSING_CLASS,
@@ -64,6 +64,7 @@ function getContextViewMenuMotionCss(enabledSelectorPrefix) {
 
 	${enabledSelectorPrefix} .context-view.${CONTEXT_VIEW_MENU_MOTION_CLASS}.top > .monaco-scrollable-element {
 		transform-origin: bottom left;
+		animation-name: context-view-menu-motion-open-up;
 	}
 
 	${enabledSelectorPrefix} .context-view.${CONTEXT_VIEW_MENU_MOTION_CLASS}.top.right > .monaco-scrollable-element {
@@ -71,19 +72,31 @@ function getContextViewMenuMotionCss(enabledSelectorPrefix) {
 	}
 
 	${enabledSelectorPrefix} .context-view.${CONTEXT_VIEW_MENU_MOTION_CLASS}.${CONTEXT_VIEW_MENU_MOTION_CLOSING_CLASS} > .monaco-scrollable-element {
-		animation: context-view-menu-motion-close var(${CONTEXT_VIEW_CLOSE_ANIMATION_DURATION_VARIABLE}) ${CONTEXT_VIEW_MENU_MOTION_EASING} both;
+		animation: context-view-menu-motion-close var(${CONTEXT_VIEW_CLOSE_ANIMATION_DURATION_VARIABLE}) cubic-bezier(0.4, 0, 1, 1) both;
 		pointer-events: none;
 	}
 
 	@keyframes context-view-menu-motion-open {
 		0% {
 			opacity: 0;
-			transform: scale(0.97);
+			transform: translateY(-4px) scale(0.985);
 		}
 
 		100% {
 			opacity: 1;
-			transform: scale(1);
+			transform: translateY(0) scale(1);
+		}
+	}
+
+	@keyframes context-view-menu-motion-open-up {
+		0% {
+			opacity: 0;
+			transform: translateY(4px) scale(0.985);
+		}
+
+		100% {
+			opacity: 1;
+			transform: translateY(0) scale(1);
 		}
 	}
 
@@ -228,24 +241,24 @@ var OC_SCROLLBAR_CSS = `
 }
 }
 `;
-var OC_MOTION_EASE = "cubic-bezier(0.2, 0.9, 0.3, 1)";
+var OC_MOTION_EASE = "cubic-bezier(0.16, 1, 0.3, 1)";
 var OC_MOTION_CSS = `
-.monaco-enable-motion .action-widget.action-widget-dropdown { animation: oc-pop-open 150ms ${OC_MOTION_EASE} both; transform-origin: bottom left; }
+.monaco-enable-motion .action-widget.action-widget-dropdown { animation: oc-pop-open 155ms ${OC_MOTION_EASE} both; transform-origin: bottom left; }
 .monaco-enable-motion .context-view.bottom .action-widget.action-widget-dropdown { transform-origin: top left; }
-.monaco-enable-motion .action-widget.action-widget-dropdown.action-widget-dropdown-closing { animation: oc-aw-close 110ms ease-in both; pointer-events: none; }
-.monaco-enable-motion .quick-input-widget:not(.quick-input-widget-overlay) { animation: oc-pop-open 160ms ${OC_MOTION_EASE} both; transform-origin: top center; }
-.monaco-enable-motion .quick-input-widget.quick-input-widget-closing:not(.quick-input-widget-overlay) { animation: oc-pop-close 110ms ease-in both; pointer-events: none; }
-.monaco-enable-motion .oc-mp, .monaco-enable-motion .oc-cx, .monaco-enable-motion .allde-task-context-menu { animation: oc-pop-open 150ms ${OC_MOTION_EASE} both; }
-.monaco-enable-motion .oc-pop-closing { animation: oc-pop-close 110ms ease-in both !important; pointer-events: none; }
+.monaco-enable-motion .action-widget.action-widget-dropdown.action-widget-dropdown-closing { animation: oc-aw-close 105ms cubic-bezier(0.4, 0, 1, 1) both; pointer-events: none; }
+.monaco-enable-motion .quick-input-widget:not(.quick-input-widget-overlay) { animation: oc-pop-open 165ms ${OC_MOTION_EASE} both; transform-origin: top center; }
+.monaco-enable-motion .quick-input-widget.quick-input-widget-closing:not(.quick-input-widget-overlay) { animation: oc-pop-close 105ms cubic-bezier(0.4, 0, 1, 1) both; pointer-events: none; }
+.monaco-enable-motion .oc-mp, .monaco-enable-motion .oc-cx, .monaco-enable-motion .allde-task-context-menu { animation: oc-pop-open 155ms ${OC_MOTION_EASE} both; }
+.monaco-enable-motion .oc-pop-closing { animation: oc-pop-close 105ms cubic-bezier(0.4, 0, 1, 1) both !important; pointer-events: none; }
 .monaco-enable-motion .action-widget .monaco-list-row,
 .monaco-enable-motion .oc-mp button, .monaco-enable-motion .oc-mp [role="option"],
 .monaco-enable-motion .oc-cx button, .monaco-enable-motion .oc-cx [role="option"],
 .monaco-enable-motion .interactive-input-part .monaco-action-bar .action-label,
 .monaco-enable-motion .interactive-input-part .monaco-action-bar .action-item > a,
-.monaco-enable-motion .chat-input-picker-item .action-label { transition: background-color 120ms ease, color 120ms ease, opacity 120ms ease, border-color 120ms ease; }
-.monaco-enable-motion .action-widget .monaco-custom-toggle, .monaco-enable-motion .action-widget .monaco-custom-toggle::before { transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ${OC_MOTION_EASE}; }
-@keyframes oc-pop-open { 0% { opacity: 0; transform: scale(0.98); } 100% { opacity: 1; transform: scale(1); } }
-@keyframes oc-pop-close { 0% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(0.99); } }
+.monaco-enable-motion .chat-input-picker-item .action-label { transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1), color 140ms cubic-bezier(0.2, 0, 0, 1), opacity 140ms cubic-bezier(0.2, 0, 0, 1), border-color 140ms cubic-bezier(0.2, 0, 0, 1); }
+.monaco-enable-motion .action-widget .monaco-custom-toggle, .monaco-enable-motion .action-widget .monaco-custom-toggle::before { transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1), border-color 140ms cubic-bezier(0.2, 0, 0, 1), transform 150ms ${OC_MOTION_EASE}; }
+@keyframes oc-pop-open { 0% { opacity: 0; transform: translateY(-4px) scale(0.985); } 100% { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes oc-pop-close { 0% { opacity: 1; transform: translateY(0) scale(1); } 100% { opacity: 0; transform: translateY(-2px) scale(0.99); } }
 @keyframes oc-aw-close { 0% { opacity: var(--action-widget-close-start-opacity, 1); transform: var(--action-widget-close-start-transform, scale(1)); } 100% { opacity: 0; transform: scale(0.99); } }
 `;
 
@@ -548,11 +561,16 @@ var SHADOW_ROOT_CSS = (
 	:host-context(.mac:lang(ja)) { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Kaku Gothic Pro", sans-serif; }
 	:host-context(.mac:lang(ko)) { font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Nanum Gothic", "AppleGothic", sans-serif; }
 
-	:host-context(.windows) { font-family: "Segoe WPC", "Segoe UI", sans-serif; }
-	:host-context(.windows:lang(zh-Hans)) { font-family: "Segoe WPC", "Segoe UI", "Microsoft YaHei", sans-serif; }
-	:host-context(.windows:lang(zh-Hant)) { font-family: "Segoe WPC", "Segoe UI", "Microsoft Jhenghei", sans-serif; }
-	:host-context(.windows:lang(ja)) { font-family: "Segoe WPC", "Segoe UI", "Yu Gothic UI", "Meiryo UI", sans-serif; }
-	:host-context(.windows:lang(ko)) { font-family: "Segoe WPC", "Segoe UI", "Malgun Gothic", "Dotom", sans-serif; }
+	:host-context(.windows) { font-family: "Segoe UI Variable Text", "Segoe WPC", "Segoe UI", sans-serif; }
+	:host-context(.windows:lang(zh-Hans)) { font-family: "Segoe UI Variable Text", "Segoe WPC", "Segoe UI", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; }
+	:host-context(.windows:lang(zh-Hant)) { font-family: "Segoe UI Variable Text", "Segoe WPC", "Segoe UI", "Microsoft Jhenghei UI", "Microsoft Jhenghei", sans-serif; }
+	:host-context(.windows:lang(ja)) { font-family: "Segoe UI Variable Text", "Segoe WPC", "Segoe UI", "Yu Gothic UI", "Meiryo UI", sans-serif; }
+	:host-context(.windows:lang(ko)) { font-family: "Segoe UI Variable Text", "Segoe WPC", "Segoe UI", "Malgun Gothic", "Dotom", sans-serif; }
+
+	.monaco-menu-container > .monaco-scrollable-element { border-radius: 8px !important; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36), 0 2px 8px rgba(0, 0, 0, 0.18) !important; }
+	:host-context(.vs) .monaco-menu-container > .monaco-scrollable-element { box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.06) !important; }
+	.monaco-menu .monaco-action-bar.vertical .action-item { border-radius: 6px; transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1); }
+	.monaco-menu .monaco-action-bar.vertical .action-label { border-radius: 6px; transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1), color 120ms cubic-bezier(0.2, 0, 0, 1); }
 
 	:host-context(.linux) { font-family: system-ui, "Ubuntu", "Droid Sans", sans-serif; }
 	:host-context(.linux:lang(zh-Hans)) { font-family: system-ui, "Ubuntu", "Droid Sans", "Source Han Sans SC", "Source Han Sans CN", "Source Han Sans", sans-serif; }

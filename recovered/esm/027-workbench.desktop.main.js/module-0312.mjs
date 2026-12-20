@@ -6,7 +6,7 @@ import { mainWindow } from "./module-0002.mjs";
 
 
 // src/vs/base/browser/fonts.ts
-var DEFAULT_FONT_FAMILY = isWindows ? '"Segoe WPC", "Segoe UI", sans-serif' : isMacintosh ? "-apple-system, BlinkMacSystemFont, sans-serif" : 'system-ui, "Ubuntu", "Droid Sans", sans-serif';
+var DEFAULT_FONT_FAMILY = isWindows ? '"Segoe UI Variable Text", "Segoe WPC", "Segoe UI", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif' : isMacintosh ? "-apple-system, BlinkMacSystemFont, sans-serif" : 'system-ui, "Ubuntu", "Droid Sans", sans-serif';
 
 var getFonts = async () => {
   try {

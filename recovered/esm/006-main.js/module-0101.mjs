@@ -16,6 +16,29 @@ import { defaultWindowState, init_window2 } from "./module-0097.mjs";
 
 // src/vs/platform/windows/electron-main/windows.ts
 import electron3 from "electron";
+import { release as ocWinRelease } from "os";
+
+function resolveAllDeWindowMaterial(configurationService, windowSettings) {
+  if (!isWindows2) {
+    return "none";
+  }
+  const winBuild = Number(String(ocWinRelease()).split(".")[2] || 0);
+  if (!(winBuild >= 22621)) {
+    return "none";
+  }
+  if (electron3.nativeTheme?.shouldUseHighContrastColors) {
+    return "none";
+  }
+  const ws = windowSettings ?? configurationService.getValue("window");
+  const raw = configurationService.getValue("allde.window.material") ?? ws?.backgroundMaterial;
+  if (raw === "none" || raw === "off" || raw === false) {
+    return "none";
+  }
+  if (raw === "tabbed") {
+    return "tabbed";
+  }
+  return "mica";
+}
 
 function defaultBrowserWindowOptions(accessor, windowState, overrides, webPreferences) {
   const themeMainService = accessor.get(IThemeMainService);
@@ -86,6 +109,11 @@ function defaultBrowserWindowOptions(accessor, windowState, overrides, webPrefer
     options.tabbingIdentifier = productService.nameShort;
   }
   const hideNativeTitleBar = !hasNativeTitlebar(configurationService, overrides?.forceNativeTitlebar ? "native" /* NATIVE */ : void 0);
+  const winMaterial = !overrides?.frameless && !overrides?.transparent ? resolveAllDeWindowMaterial(configurationService, windowSettings2) : "none";
+  if (winMaterial !== "none") {
+    options.backgroundMaterial = winMaterial;
+    options.backgroundColor = "#00000000";
+  }
   if (hideNativeTitleBar) {
     options.titleBarStyle = "hidden";
     if (!isMacintosh) {
@@ -100,7 +128,7 @@ function defaultBrowserWindowOptions(accessor, windowState, overrides, webPrefer
         options.titleBarOverlay = {
           height: 29,
           // the smallest size of the title bar on windows accounting for the border on windows 11
-          color: titleBarColor,
+          color: winMaterial !== "none" ? "#00000000" : titleBarColor,
           symbolColor
         };
       }
@@ -262,4 +290,4 @@ var init_windows = __esm({
     })(WindowStateValidator || (WindowStateValidator = {}));
   }
 });
-export { defaultBrowserWindowOptions, getLastFocused, getAllWindowsExcludingOffscreen, electron3, IWindowsMainService, WindowStateValidator, init_windows };
+export { defaultBrowserWindowOptions, resolveAllDeWindowMaterial, getLastFocused, getAllWindowsExcludingOffscreen, electron3, IWindowsMainService, WindowStateValidator, init_windows };
