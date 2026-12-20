@@ -1,0 +1,3725 @@
+(() => {
+  'use strict';
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const NODE_W = 224;
+  const NODE_H = 148;
+  const TITLE_H = 28;
+  const NODE_R = 6;
+  const SLOT1 = 43;
+  const SLOT2 = 65;
+  const WID1 = 80;
+  const WID2 = 102;
+  const MORE_Y = 127;
+  const PORT_R = 5;
+  const GRID = 22;
+  const COL_GAP = 120;
+  const ROW_GAP = 36;
+  const PAD_X = 40;
+  const PAD_Y = 84;
+  const PILL_H = 24;
+  const PILL_GAP = 6;
+  const PW = 224;
+  const PH = 58;
+  const PROW = 20;
+  const P_OUT_Y = 36;
+  const PW_ROW = 22;
+  const PW_TOP = 48;
+  const PW_GAP = 4;
+  const MINI_W = 180;
+  const MINI_H = 116;
+  const GROUP_HEAD = 30;
+  const GROUP_PAD = 24;
+
+  const PALETTE = ['#4f8cff', '#22b8a6', '#d9902a', '#e0607e', '#9b7bf2', '#4cbb5e', '#e07a3c', '#3fa7d6'];
+  const PORT_COLORS = {
+    persona: '#e0607e',
+    model: '#4f8cff',
+    perm: '#f0a030',
+    tools: '#9b7bf2',
+    workspace: '#22b8a6',
+    knowledge: '#4cbb5e',
+    rules: '#e07a3c',
+    board: '#3fa7d6'
+  };
+  const GROUP_COLORS = [
+    ['灰', '#8a8a8a'], ['红', '#c0504d'], ['橙', '#d08a35'], ['黄', '#c4ab35'],
+    ['绿', '#4e9a5b'], ['青', '#3a9a9a'], ['蓝', '#4a7fc4'], ['紫', '#8a62c0']
+  ];
+  const EFFORT_LABEL = {
+    minimal: '极低', low: '低', medium: '中', high: '高',
+    xhigh: '很高', max: '最高', disabled: '关闭思考'
+  };
+  const OUT_PORTS = [
+    { out: 'artifact', label: '产物', y: WID1 + 9 },
+    { out: 'conclusion', label: '结论', y: WID2 + 9 }
+  ];
+  const CUSTOM_KEYS = [
+    'personaId', 'goal', 'backstory', 'tools', 'writeScope', 'confirm',
+    'reasoningEffort', 'temperature', 'maxOutputTokens', 'fallbackModel',
+    'maxParallel', 'modelConfig', 'modelConfigSummary'
+  ];
+
+  function el(tag, text, className) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
+  }
+
+  function svg(tag, attrs = {}) {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v !== undefined && v !== null) node.setAttribute(k, String(v));
+    }
+    return node;
+  }
+
+  function colorOf(key) {
+    let h = 0;
+    for (const ch of String(key || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return PALETTE[h % PALETTE.length];
+  }
+
+  function initialOf(name) {
+    const clean = String(name || '?').trim();
+    return [...clean][0] || '?';
+  }
+
+  function fitText(text, px, font) {
+    const s = String(text || '');
+    let w = 0;
+    for (let i = 0; i < s.length; i++) {
+      w += (/[\u2e80-\uffff]/.test(s[i]) ? 1 : 0.58) * font;
+      if (w > px) return s.slice(0, Math.max(1, i - 1)) + '…';
+    }
+    return s;
+  }
+
+  function cutText(s, n) {
+    const str = String(s || '');
+    return str.length > n ? str.slice(0, n - 1) + '…' : str;
+  }
+
+  function nodeAllowedTools(node) {
+    if (!node) return null;
+    if ('allowedTools' in node) return Array.isArray(node.allowedTools) ? node.allowedTools : null;
+    return Array.isArray(node.tools) ? node.tools : null;
+  }
+
+  function isCustomized(node) {
+    if (nodeAllowedTools(node) != null) return true;
+    return CUSTOM_KEYS.some(k => k !== 'tools' && node?.[k] != null);
+  }
+
+  const SIDE_V = { out: [1, 0], in: [-1, 0], left: [-1, 0], right: [1, 0] };
+  const OPP_SIDE = { out: 'in', in: 'out', left: 'right', right: 'left' };
+
+  function spline(a, aSide, b, bSide) {
+    const va = SIDE_V[aSide] || [1, 0];
+    const vb = SIDE_V[bSide || OPP_SIDE[aSide]] || [-1, 0];
+    const d = Math.max(36, Math.min(220, Math.hypot(b.x - a.x, b.y - a.y) * 0.5));
+    return `M${a.x},${a.y} C${a.x + va[0] * d},${a.y + va[1] * d} ${b.x + vb[0] * d},${b.y + vb[1] * d} ${b.x},${b.y}`;
+  }
+
+  function viaPath(a, pts, b) {
+    const all = [a, ...(pts || []), b];
+    let d = '';
+    for (let i = 0; i < all.length - 1; i++) {
+      const seg = spline(all[i], 'right', all[i + 1], 'left');
+      d += i ? seg.replace(/^M[^C]+/, '') : seg;
+    }
+    return d;
+  }
+
+  function viaInsertIndex(a, pts, b, q) {
+    const all = [a, ...(pts || []), b];
+    let best = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < all.length - 1; i++) {
+      const p = all[i];
+      const r = all[i + 1];
+      const dx = r.x - p.x;
+      const dy = r.y - p.y;
+      const L = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((q.x - p.x) * dx + (q.y - p.y) * dy) / L));
+      const dist = Math.hypot(p.x + t * dx - q.x, p.y + t * dy - q.y);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  function portXY(pos, side) {
+    if (pos.c) {
+      return {
+        x: side === 'out' || side === 'right' ? pos.x + NODE_W : pos.x,
+        y: pos.y + (side === 'in' || side === 'out' ? 9 : 20)
+      };
+    }
+    if (side === 'out') return { x: pos.x + NODE_W, y: pos.y + SLOT1 };
+    if (side === 'in') return { x: pos.x, y: pos.y + SLOT1 };
+    if (side === 'left') return { x: pos.x, y: pos.y + SLOT2 };
+    return { x: pos.x + NODE_W, y: pos.y + SLOT2 };
+  }
+
+  function edgePath(a, b, type) {
+    if (type === 'manage') return spline(portXY(a, 'out'), 'out', portXY(b, 'in'), 'in');
+    const ltr = a.x <= b.x;
+    return ltr
+      ? spline(portXY(a, 'right'), 'right', portXY(b, 'left'), 'left')
+      : spline(portXY(a, 'left'), 'left', portXY(b, 'right'), 'right');
+  }
+
+  function placeMidDot(dot, pathEl) {
+    try {
+      const L = pathEl.getTotalLength();
+      const q = pathEl.getPointAtLength(L / 2);
+      dot.setAttribute('cx', q.x);
+      dot.setAttribute('cy', q.y);
+    } catch {}
+  }
+
+  /**
+   * 渲染统一的 SVG 节点卡片（团队协作与蓝图共用同一套几何、端口、开关、参数槽与底栏）。
+   */
+  function renderNode(spec) {
+    const {
+      id,
+      baseId = id,
+      name = '',
+      color = colorOf(baseId || id),
+      avatarUrl = '',
+      x = 0,
+      y = 0,
+      height = NODE_H,
+      collapsed = false,
+      selected = false,
+      linking = false,
+      pending = false,
+      disabled = false,
+      dimmed = false,
+      speaking = false,
+      working = false,
+      tone = 'idle',
+      statusText = '',
+      statusTip = '',
+      cardTip = '',
+      spaceDown = () => false,
+      enabled = true,
+      canToggleEnabled = true,
+      enabledTip = '',
+      onToggleEnabled = null,
+      allowSubagents = false,
+      showSubagentToggle = true,
+      canToggleSubagents = true,
+      subagentTip = '',
+      onToggleSubagents = null,
+      primaryWidget = null,
+      modelWidget = null,
+      metaText = '',
+      customized = false,
+      moreOpen = false,
+      showMore = true,
+      moreTip = '目标 / 背景、工具与权限、模型参数',
+      onOpenMore = null,
+      actions = [],
+      ports = null,
+      outPorts = null,
+      portRows = null,
+      subagents = [],
+      onToggleCollapse = null
+    } = spec;
+
+    const cls = [
+      'tc-node',
+      linking && 'linking',
+      selected && 'selected',
+      pending && 'pending',
+      disabled && 'disabled',
+      dimmed && 'uc-dimmed',
+      speaking && 'speaking',
+      working && 'working',
+      collapsed && 'collapsed'
+    ].filter(Boolean).join(' ');
+
+    const g = svg('g', {
+      class: cls,
+      transform: `translate(${x},${y})`,
+      tabindex: 0,
+      'data-id': id,
+      'data-member': baseId,
+      'data-tone': tone || 'idle'
+    });
+
+    g.append(svg('rect', { width: NODE_W, height, rx: NODE_R, class: 'tc-node-box' }));
+    const headD = `M0,${NODE_R} a${NODE_R},${NODE_R} 0 0 1 ${NODE_R},-${NODE_R} h${NODE_W - 2 * NODE_R} a${NODE_R},${NODE_R} 0 0 1 ${NODE_R},${NODE_R} v${TITLE_H - NODE_R} h-${NODE_W} z`;
+    const head = svg('path', { d: headD, class: 'tc-node-head' });
+    head.style.setProperty('--node-color', color);
+    g.append(head);
+    g.append(svg('line', { x1: 0, y1: TITLE_H, x2: NODE_W, y2: TITLE_H, class: 'tc-node-sep' }));
+
+    const dot = svg('circle', { cx: 14, cy: TITLE_H / 2, r: 4.2, class: 'tc-node-dot' });
+    if (statusTip) {
+      const tip = svg('title');
+      tip.textContent = statusTip;
+      dot.append(tip);
+    }
+    g.append(dot);
+
+    if (avatarUrl) {
+      const im = svg('image', {
+        x: 24,
+        y: (TITLE_H - 18) / 2,
+        width: 18,
+        height: 18,
+        class: 'tc-node-avatar',
+        preserveAspectRatio: 'xMidYMid slice'
+      });
+      im.setAttribute('href', avatarUrl);
+      g.append(svg('circle', { cx: 33, cy: TITLE_H / 2, r: 9.5, class: 'tc-node-avring' }), im);
+    } else {
+      const ic = svg('circle', { cx: 33, cy: TITLE_H / 2, r: 9, class: 'tc-node-initial' });
+      ic.style.fill = color;
+      const it = svg('text', { x: 33, y: TITLE_H / 2 + 3.8, 'text-anchor': 'middle', class: 'tc-node-initial-text' });
+      it.textContent = initialOf(name);
+      g.append(ic, it);
+    }
+
+    const foldReserve = onToggleCollapse ? 20 : 8;
+    const stateReserve = statusText ? Math.min(72, statusText.length * 11 + 8) : 0;
+    const nameX = 46;
+    const nameEl = svg('text', { x: nameX, y: TITLE_H / 2 + 4.5, class: 'tc-node-name' });
+    nameEl.textContent = fitText(name, Math.max(48, NODE_W - nameX - foldReserve - stateReserve - 4), 13);
+    if (cardTip) {
+      const full = svg('title');
+      full.textContent = cardTip;
+      g.append(full);
+    }
+    g.append(nameEl);
+
+    if (statusText) {
+      const st = svg('text', {
+        x: NODE_W - foldReserve - 4,
+        y: TITLE_H / 2 + 4,
+        class: 'tc-node-state',
+        'text-anchor': 'end'
+      });
+      st.textContent = statusText;
+      g.append(st);
+    }
+
+    const titleHit = svg('rect', {
+      x: 22,
+      y: 0,
+      width: NODE_W - 22 - foldReserve,
+      height: TITLE_H,
+      class: 'tc-node-titlehit'
+    });
+    const thTip = svg('title');
+    thTip.textContent = '双击改名 · 拖动移动';
+    titleHit.append(thTip);
+    g.append(titleHit);
+
+    if (onToggleCollapse) {
+      const fg = svg('g', { class: 'tc-node-fold', transform: `translate(${NODE_W - 20},4)` });
+      fg.append(
+        svg('rect', { width: 16, height: 20, rx: 4, class: 'tc-node-fold-hit' }),
+        svg('path', {
+          d: collapsed ? 'M6,6 L11,10 L6,14' : 'M4.5,8 L8,11.5 L11.5,8',
+          class: 'tc-node-fold-chev'
+        })
+      );
+      const ft = svg('title');
+      ft.textContent = collapsed ? '展开节点（Alt+C）' : '折叠节点（Alt+C）';
+      fg.append(ft);
+      fg.addEventListener('pointerdown', ev => ev.stopPropagation());
+      fg.addEventListener('click', ev => { ev.stopPropagation(); onToggleCollapse(); });
+      fg.addEventListener('dblclick', ev => ev.stopPropagation());
+      g.append(fg);
+    }
+
+    const addSlotLabel = (sx, sy, txt, anchor) => {
+      const s = svg('text', { x: sx, y: sy + 4, class: 'tc-slot-label', 'text-anchor': anchor });
+      s.textContent = txt;
+      g.append(s);
+    };
+    addSlotLabel(14, SLOT1, '上级', 'start');
+    addSlotLabel(NODE_W - 14, SLOT1, '下级', 'end');
+    addSlotLabel(14, SLOT2, '协作', 'start');
+    addSlotLabel(NODE_W - 14, SLOT2, '协作', 'end');
+
+    const addToggle = (ty, kind, label, on, canToggle, tipText, handler) => {
+      const tw = 64;
+      const tg = svg('g', {
+        class: 'tc-wtoggle' + (on ? ' on' : '') + (canToggle ? '' : ' disabled'),
+        transform: `translate(${(NODE_W - tw) / 2},${ty - 8})`,
+        'data-w': kind,
+        role: 'switch',
+        'aria-checked': String(!!on)
+      });
+      tg.append(
+        svg('rect', { width: tw, height: 16, rx: 8, class: 'tc-wtoggle-box' }),
+        svg('circle', { cx: on ? tw - 9 : 9, cy: 8, r: 4.5, class: 'tc-wtoggle-knob' })
+      );
+      const tx = svg('text', {
+        x: on ? tw / 2 - 4 : tw / 2 + 4,
+        y: 11.5,
+        'text-anchor': 'middle',
+        class: 'tc-wtoggle-text'
+      });
+      tx.textContent = label;
+      tg.append(tx);
+      if (tipText) {
+        const tt = svg('title');
+        tt.textContent = tipText;
+        tg.append(tt);
+      }
+      if (canToggle && handler) {
+        tg.addEventListener('pointerdown', ev => { if (ev.button === 0 && !spaceDown()) ev.stopPropagation(); });
+        tg.addEventListener('click', ev => { ev.stopPropagation(); handler(); });
+        tg.addEventListener('dblclick', ev => ev.stopPropagation());
+      }
+      g.append(tg);
+    };
+
+    if (onToggleEnabled !== false) {
+      addToggle(
+        SLOT1,
+        'enabled',
+        enabled ? '启用' : '停用',
+        enabled,
+        canToggleEnabled && typeof onToggleEnabled === 'function',
+        enabledTip || (enabled ? '已启用：点击停用/跳过' : '已停用：点击恢复启用'),
+        onToggleEnabled
+      );
+    }
+    if (showSubagentToggle) {
+      addToggle(
+        SLOT2,
+        'sub',
+        '子代理',
+        allowSubagents,
+        canToggleSubagents && typeof onToggleSubagents === 'function',
+        subagentTip || (allowSubagents ? '允许创建子代理：点击关闭' : '未开启子代理：点击允许'),
+        onToggleSubagents
+      );
+    }
+
+    const addWidget = (wy, wSpec, wKind) => {
+      if (!wSpec) return;
+      const editable = !!wSpec.editable && typeof wSpec.onClick === 'function';
+      const w = svg('g', {
+        class: 'tc-widget' + (editable ? ' editable' : ''),
+        transform: `translate(10,${wy})`,
+        'data-w': wKind
+      });
+      w.append(svg('rect', { width: NODE_W - 20, height: 18, rx: 5, class: 'tc-widget-box' }));
+      const l = svg('text', { x: 8, y: 12.5, class: 'tc-widget-label' });
+      l.textContent = wSpec.label || '';
+      const v = svg('text', {
+        x: NODE_W - (editable ? 40 : 28),
+        y: 12.5,
+        class: 'tc-widget-value',
+        'text-anchor': 'end'
+      });
+      v.textContent = fitText(wSpec.value || '', NODE_W - 20 - (editable ? 68 : 56), 11);
+      w.append(l, v);
+      if (editable) {
+        w.append(svg('path', {
+          d: `M${NODE_W - 35},7.5 l3.5,3.5 l3.5,-3.5`,
+          class: 'tc-widget-chev'
+        }));
+      }
+      if (wSpec.title) {
+        const t = svg('title');
+        t.textContent = wSpec.title;
+        w.append(t);
+      }
+      if (editable) {
+        w.addEventListener('pointerdown', ev => { if (ev.button === 0 && !spaceDown()) ev.stopPropagation(); });
+        w.addEventListener('click', ev => { ev.stopPropagation(); wSpec.onClick(w, ev); });
+        w.addEventListener('dblclick', ev => ev.stopPropagation());
+      }
+      g.append(w);
+    };
+
+    addWidget(WID1, primaryWidget, 'role');
+    addWidget(WID2, modelWidget, 'model');
+
+    if (metaText) {
+      const mt = svg('text', { x: 12, y: MORE_Y + 11.5, class: 'tc-node-meta' });
+      mt.textContent = fitText(metaText, 66, 10.5);
+      g.append(mt);
+    }
+
+    if (showMore && typeof onOpenMore === 'function') {
+      const mw = 64;
+      const mg = svg('g', {
+        class: 'tc-wmore' + (customized ? ' set' : '') + (moreOpen ? ' open' : ''),
+        transform: `translate(${(NODE_W - mw) / 2},${MORE_Y})`,
+        'data-w': 'more',
+        role: 'button',
+        'aria-label': '更多设置'
+      });
+      mg.append(svg('rect', { width: mw, height: 16, rx: 8, class: 'tc-wmore-box' }));
+      const mtx = svg('text', { x: mw / 2, y: 11.5, 'text-anchor': 'middle', class: 'tc-wmore-text' });
+      mtx.textContent = (customized ? '● ' : '') + '更多 ▾';
+      const mtt = svg('title');
+      mtt.textContent = moreTip;
+      mg.append(mtx, mtt);
+      mg.addEventListener('pointerdown', ev => { if (ev.button === 0 && !spaceDown()) ev.stopPropagation(); });
+      mg.addEventListener('click', ev => { ev.stopPropagation(); onOpenMore(mg, ev); });
+      mg.addEventListener('dblclick', ev => ev.stopPropagation());
+      g.append(mg);
+    }
+
+    if (Array.isArray(actions) && actions.length) {
+      actions.slice(0, 2).forEach((actSpec, idx, arr) => {
+        const ax = NODE_W - 10 - (arr.length - idx) * 20;
+        const ag = svg('g', {
+          class: 'tc-node-act',
+          transform: `translate(${ax},${MORE_Y - 1})`,
+          role: 'button',
+          'aria-label': actSpec.title || ''
+        });
+        ag.append(svg('rect', { width: 18, height: 18, rx: 5, class: 'tc-node-act-box' }));
+        const iconPath = actSpec.kind === 'files'
+          ? 'M5 3.5h4.5L13 7v7.5H5zM9.5 3.5V7H13'
+          : 'M3.5 4.5h9a1 1 0 0 1 1 1v5.5a1 1 0 0 1-1 1H7.5L4.8 14v-2H3.5a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1z';
+        ag.append(svg('path', { d: iconPath, transform: 'translate(1,0.5)' }));
+        if (actSpec.title) {
+          const at = svg('title');
+          at.textContent = actSpec.title;
+          ag.append(at);
+        }
+        ag.addEventListener('pointerdown', ev => { if (ev.button === 0 && !spaceDown()) ev.stopPropagation(); });
+        ag.addEventListener('click', ev => { ev.stopPropagation(); actSpec.onClick?.(ev); });
+        ag.addEventListener('dblclick', ev => ev.stopPropagation());
+        g.append(ag);
+      });
+    }
+
+    // 4 个主关系端口（上级 / 下级 / 左右协作）
+    if (ports) {
+      const tips = ports.tips || {
+        in: '上级：拖到上游节点建立依赖/管理连线；已有连线时拖起可改接或拖到空白断开',
+        out: '下级：拖到下游节点建立依赖/管理连线；拖到空白处可搜索或新建节点',
+        left: '协作：拖到另一节点建立双向协作连线',
+        right: '协作：拖到另一节点建立双向协作连线'
+      };
+      for (const side of ['in', 'out', 'left', 'right']) {
+        const at = portXY({ x: 0, y: 0, h: height, c: collapsed }, side);
+        const isDisabled = Boolean(ports[side + 'Disabled']);
+        const isLinked = Boolean(ports[side + 'Linked']);
+        const isActive = ports.activeSide === side;
+        const pg = svg('g', {
+          class: 'tc-port tc-port-' + side + (isActive ? ' active' : '') + (isLinked ? ' linked' : '') + (isDisabled ? ' disabled' : ''),
+          transform: `translate(${at.x},${at.y})`,
+          'data-side': side
+        });
+        pg.append(svg('circle', { r: 10, class: 'tc-port-hit' }), svg('circle', { r: PORT_R, class: 'tc-port-dot' }));
+        const t = svg('title');
+        t.textContent = tips[side] || '';
+        pg.append(t);
+        if (!isDisabled && typeof ports.onPortDown === 'function') {
+          pg.addEventListener('pointerdown', ev => {
+            if (ev.button !== 0 || spaceDown()) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            ports.onPortDown(side, ev);
+          });
+        } else {
+          pg.addEventListener('pointerdown', ev => ev.stopPropagation());
+        }
+        pg.addEventListener('click', ev => {
+          ev.stopPropagation();
+          if (!isDisabled && typeof ports.onPortClick === 'function') ports.onPortClick(side, pg, ev);
+        });
+        pg.addEventListener('dblclick', ev => ev.stopPropagation());
+        g.append(pg);
+      }
+    }
+
+    // 动态输入接口行（人设 / 模型 / 权限 / 工具 / 工作区 / 知识 / 规范 / 看板）
+    if (portRows && Array.isArray(portRows.rows) && portRows.rows.length) {
+      const catPorts = portRows.catalogPorts || {};
+      const mine = portRows.feeds || [];
+      g.append(svg('line', { x1: 8, y1: NODE_H - 2, x2: NODE_W - 8, y2: NODE_H - 2, class: 'tc-prow-sep' }));
+      portRows.rows.forEach((port, i) => {
+        const ry = NODE_H + 2 + i * PROW;
+        const fs = mine.filter(f => f.port === port);
+        const sel = fs.some(f => f.id === portRows.selectedFeedId);
+        const rg = svg('g', {
+          class: 'tc-prow' + (sel ? ' selected' : ''),
+          transform: `translate(0,${ry})`,
+          'data-port': port
+        });
+        rg.style.setProperty('--port-color', PORT_COLORS[port] || '#888');
+        rg.append(
+          svg('rect', { x: 6, y: 1, width: NODE_W - 12, height: PROW - 2, rx: 6, class: 'tc-prow-box' }),
+          svg('circle', { cx: 0, cy: PROW / 2, r: PORT_R, class: 'tc-prow-dot' })
+        );
+        const l = svg('text', { x: 14, y: PROW / 2 + 4, class: 'tc-prow-label' });
+        l.textContent = catPorts[port]?.label || port;
+        const isList = catPorts[port]?.kind === 'list';
+        const modeText = isList && fs.some(f => f.mode === 'override') ? '覆盖' : isList ? '合并' : '覆盖';
+        const labelFn = portRows.feedLabel || (f => f.from);
+        const v = svg('text', { x: NODE_W - 12, y: PROW / 2 + 4, class: 'tc-prow-value', 'text-anchor': 'end' });
+        v.textContent = fitText('← ' + fs.map(labelFn).join('、') + (fs.length ? ' · ' + modeText : ''), NODE_W - 70, 11);
+        const t = svg('title');
+        t.textContent = `${catPorts[port]?.label || port}：${catPorts[port]?.hint || ''}\n由 ${fs.map(labelFn).join('、')} 提供（${modeText}）\n点击选中连线，Delete 断开；右键可切换覆盖 / 合并`;
+        rg.append(l, v, t);
+        rg.addEventListener('pointerdown', ev => { if (ev.button === 0 && !spaceDown()) ev.stopPropagation(); });
+        rg.addEventListener('click', ev => { ev.stopPropagation(); portRows.onSelectFeed?.(fs[0]?.id); });
+        rg.addEventListener('contextmenu', ev => { ev.preventDefault(); ev.stopPropagation(); portRows.onContextFeed?.(fs[0], ev, fs); });
+        g.append(rg);
+      });
+    }
+
+    // 右侧两个绿色菱形输出口（产物 / 结论）
+    if (outPorts && outPorts.show !== false) {
+      for (const o of OUT_PORTS) {
+        const linked = o.out === 'artifact' ? !!outPorts.artifactLinked : !!outPorts.conclusionLinked;
+        const active = outPorts.activeOut === o.out;
+        const pg = svg('g', {
+          class: 'tc-port tc-oport' + (linked ? ' linked' : '') + (active ? ' active' : ''),
+          transform: `translate(${NODE_W},${o.y})`,
+          'data-out': o.out
+        });
+        pg.append(
+          svg('circle', { r: 9, class: 'tc-port-hit' }),
+          svg('rect', { x: -4, y: -4, width: 8, height: 8, transform: 'rotate(45)', class: 'tc-port-dot tc-oport-dot' })
+        );
+        const t = svg('title');
+        t.textContent = `${o.label}：拖到另一节点上，接进它的「知识」口（${o.out === 'artifact' ? '对方会自动获取本节点最新的交付产物与变更文件' : '对方会自动获取本节点最新的回复结论'}）`;
+        pg.append(t);
+        pg.addEventListener('pointerdown', ev => {
+          if (ev.button !== 0 || spaceDown()) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          outPorts.onOutPortDown?.(o, ev);
+        });
+        pg.addEventListener('click', ev => ev.stopPropagation());
+        pg.addEventListener('dblclick', ev => ev.stopPropagation());
+        g.append(pg);
+      }
+    }
+
+    // 子代理胶囊
+    if (Array.isArray(subagents) && subagents.length) {
+      const pRowsLen = portRows?.rows?.length || 0;
+      const pRowsH = pRowsLen ? pRowsLen * PROW + 6 : 0;
+      subagents.forEach((s, i) => {
+        const pw = (NODE_W - 24 - PILL_GAP) / 2;
+        const px = 12 + (i % 2) * (pw + PILL_GAP);
+        const py = NODE_H + 4 + pRowsH + Math.floor(i / 2) * (PILL_H + PILL_GAP);
+        const pg = svg('g', {
+          class: 'tc-pill-node s-' + (s.active ? 'running' : (s.status || 'idle')),
+          transform: `translate(${px},${py})`
+        });
+        pg.append(
+          svg('rect', { width: pw, height: PILL_H, rx: PILL_H / 2, class: 'tc-pill-box' }),
+          svg('circle', { cx: 12, cy: PILL_H / 2, r: 3.5, class: 'tc-pill-dot' })
+        );
+        const txt = svg('text', { x: 21, y: PILL_H / 2 + 4, class: 'tc-pill-text' });
+        txt.textContent = cutText(s.name || '子代理', 6);
+        pg.append(txt);
+        const tt = svg('title');
+        tt.textContent = `子代理「${s.name || ''}」\n任务：${cutText(s.task || '', 300)}`;
+        pg.append(tt);
+        if (s.onDelete) {
+          const x2 = svg('g', { class: 'tc-pill-del', transform: `translate(${pw - 18},${PILL_H / 2})` });
+          x2.append(svg('circle', { r: 8 }));
+          const xt = svg('text', { y: 3.5, 'text-anchor': 'middle' });
+          xt.textContent = '✕';
+          x2.append(xt);
+          x2.addEventListener('pointerdown', ev => ev.stopPropagation());
+          x2.addEventListener('click', ev => { ev.stopPropagation(); s.onDelete(s); });
+          pg.append(x2);
+        }
+        pg.addEventListener('pointerdown', ev => ev.stopPropagation());
+        pg.addEventListener('click', ev => { ev.stopPropagation(); s.onOpen?.(s); });
+        g.append(pg);
+      });
+    }
+
+    return g;
+  }
+
+  /**
+   * 渲染与团队协作完全一致的底部居中工具栏内部结构。
+   */
+  function buildToolbarDom(toolbarEl, { searchPlaceholder = '找节点或任务  /', searchTitle = '搜索节点或任务（快捷键 /）：不匹配的节点变淡，回车定位下一个，Esc 清空' } = {}) {
+    toolbarEl.classList.add('cv-zoombar');
+    toolbarEl.setAttribute('role', 'toolbar');
+    toolbarEl.replaceChildren();
+
+    const findWrap = el('div', null, 'cv-tgroup cv-findwrap');
+    findWrap.setAttribute('role', 'search');
+    const searchInput = el('input', null, 'cv-tsearch');
+    searchInput.type = 'search';
+    searchInput.placeholder = searchPlaceholder;
+    searchInput.title = searchTitle;
+    searchInput.setAttribute('aria-label', searchPlaceholder);
+    searchInput.autocomplete = 'off';
+    searchInput.spellcheck = false;
+    findWrap.append(searchInput);
+
+    const mkBtn = (title, svgPaths, labelText, cls) => {
+      const b = el('button', null, cls || '');
+      b.type = 'button';
+      b.title = title;
+      b.setAttribute('aria-label', labelText || title);
+      if (svgPaths) {
+        const ic = el('span', null, 'cv-ic');
+        ic.setAttribute('aria-hidden', 'true');
+        const s = svg('svg', {
+          viewBox: '0 0 16 16',
+          fill: 'none',
+          stroke: 'currentColor',
+          'stroke-width': '1.3',
+          'stroke-linecap': 'round',
+          'stroke-linejoin': 'round'
+        });
+        for (const pSpec of svgPaths) s.append(svg(pSpec.tag || 'path', pSpec.attrs));
+        ic.append(s);
+        b.append(ic);
+      }
+      if (labelText) b.append(el('span', labelText, 'cv-lbl'));
+      return b;
+    };
+
+    const zoomGroup = el('div', null, 'cv-tgroup');
+    zoomGroup.setAttribute('role', 'group');
+    zoomGroup.setAttribute('aria-label', '缩放');
+    const zoomOut = mkBtn('缩小（鼠标滚轮）', [{ attrs: { d: 'M3.5 8h9' } }]);
+    const zoomPct = el('button', '100%', 'cv-zoom-pct');
+    zoomPct.type = 'button';
+    zoomPct.title = '当前缩放比例，点击恢复 100%';
+    zoomPct.setAttribute('aria-label', '恢复 100%');
+    const zoomIn = mkBtn('放大（鼠标滚轮）', [{ attrs: { d: 'M3.5 8h9M8 3.5v9' } }]);
+    const fitBtn = mkBtn('适应窗口（快捷键 .）', [{ attrs: { d: 'M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10' } }], '适应');
+    zoomGroup.append(zoomOut, zoomPct, zoomIn, fitBtn);
+
+    const arrangeGroup = el('div', null, 'cv-tgroup');
+    arrangeGroup.setAttribute('role', 'group');
+    arrangeGroup.setAttribute('aria-label', '排布');
+    const autoBtn = mkBtn('自动排列：按上下级依赖自动排布', [
+      { tag: 'rect', attrs: { x: '2.5', y: '2.5', width: '4.5', height: '4.5', rx: '.8' } },
+      { tag: 'rect', attrs: { x: '9', y: '2.5', width: '4.5', height: '4.5', rx: '.8' } },
+      { tag: 'rect', attrs: { x: '2.5', y: '9', width: '4.5', height: '4.5', rx: '.8' } },
+      { tag: 'rect', attrs: { x: '9', y: '9', width: '4.5', height: '4.5', rx: '.8' } }
+    ], '自动排列');
+    const focusBtn = mkBtn('居中：将选中节点移到画布中央', [
+      { tag: 'circle', attrs: { cx: '8', cy: '8', r: '4.5' } },
+      { tag: 'circle', attrs: { cx: '8', cy: '8', r: '1.2', fill: 'currentColor' } },
+      { attrs: { d: 'M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2' } }
+    ], '居中');
+    arrangeGroup.append(autoBtn, focusBtn);
+
+    toolbarEl.append(findWrap, el('span', null, 'cv-sep'), zoomGroup, el('span', null, 'cv-sep'), arrangeGroup);
+    return { searchInput, zoomOut, zoomPct, zoomIn, fitBtn, autoBtn, focusBtn };
+  }
+
+  /**
+   * 渲染左上角状态筛选胶囊（.cv-chips）。
+   */
+  function renderStatusChips(chipsEl, items, activeKey, onSelect) {
+    if (!chipsEl) return;
+    const total = items.find(x => x.key === 'all')?.count || 0;
+    chipsEl.hidden = total === 0 && items.every(x => !x.count);
+    if (chipsEl.hidden) {
+      chipsEl.replaceChildren();
+      return;
+    }
+    chipsEl.replaceChildren();
+    for (const item of items) {
+      if (item.key !== 'all' && !item.count && activeKey !== item.key) continue;
+      const b = el('button', `${item.label} ${item.count}`, 'cv-chip' + (item.tone ? ' ' + item.tone : ''));
+      b.type = 'button';
+      if (item.title) b.title = item.title;
+      b.setAttribute('aria-pressed', String(activeKey === item.key));
+      b.onclick = () => onSelect(activeKey === item.key ? 'all' : item.key);
+      chipsEl.append(b);
+    }
+  }
+
+  /**
+   * 创建共享的「个人设定 + 工具与权限 + 模型参数」表单。
+   */
+  function createCustomEditor(node, {
+    catalog,
+    personaLibrary = [],
+    defaultPersonaLabel = '跟随默认人设',
+    effectiveModel = null,
+    showReadOnly = false,
+    readOnlyLockedReason = '',
+    showMaxParallel = false,
+    onPickModel = null,
+    onModelConfig = null,
+    onError = null
+  } = {}) {
+    const cat = catalog || {
+      tools: [
+        { id: 'read', label: '读取文件', hint: 'read_files、search_files、find_files、list_directory、lsp' },
+        { id: 'write', label: '写入文件', hint: 'apply_patch' },
+        { id: 'command', label: '运行命令', hint: 'run_command' },
+        { id: 'browser', label: '浏览器 / 屏幕查看', hint: 'see_now 与内置浏览器' },
+        { id: 'desktop', label: '桌面控制', hint: 'desktop_* 工具' }
+      ],
+      mcpServers: [],
+      confirm: [
+        { id: 'command', label: '运行命令' },
+        { id: 'delete', label: '删除文件' },
+        { id: 'write', label: '任何文件写入' },
+        { id: 'mcp', label: '调用 MCP 工具' }
+      ],
+      efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'disabled']
+    };
+
+    const root = el('div', null, 'tc-cust');
+    const sec = (title, key, openDefault) => {
+      const d = el('details', null, 'tc-more tc-cust-sec');
+      d.dataset.sec = key;
+      d.open = openDefault !== false;
+      d.append(el('summary', title));
+      root.append(d);
+      return d;
+    };
+    const field = (parent, label, input, key) => {
+      const l = el('label', null, 'tc-field');
+      l.append(el('span', label), input);
+      input.dataset.k = key;
+      parent.append(l);
+      return input;
+    };
+    const area = (ph, val, rows = 3) => {
+      const t = el('textarea');
+      t.rows = rows;
+      t.placeholder = ph;
+      t.value = val || '';
+      t.spellcheck = false;
+      return t;
+    };
+    const checks = (parent, title, key) => {
+      const box = el('div', null, 'tc-cust-checks');
+      box.dataset.k = key;
+      parent.append(el('div', title, 'tc-cust-h'), box);
+      return box;
+    };
+    const check = (parent, id, label, on, title) => {
+      const l = el('label', null, 'tc-check');
+      const c = el('input');
+      c.type = 'checkbox';
+      c.value = id;
+      c.checked = !!on;
+      l.append(c, el('span', label));
+      if (title) l.title = title;
+      parent.append(l);
+      return c;
+    };
+
+    const s1 = sec('个人设定', 'prompt', Boolean(node?.personaId || node?.goal || node?.backstory));
+    const pSel = el('select');
+    pSel.append(new Option(defaultPersonaLabel, ''), new Option('无（不加人设）', '__none__'));
+    for (const p of personaLibrary) pSel.append(new Option(p.name, p.id));
+    pSel.value = node?.personaId === '__none__'
+      ? '__none__'
+      : personaLibrary.some(p => p.id === node?.personaId) ? node.personaId : '';
+    field(s1, '人设', pSel, 'personaId');
+    const goal = field(s1, '目标', area('交付物与验收标准', node?.goal), 'goal');
+    const back = field(s1, '背景 / 专长', area('技术栈、风格、禁忌', node?.backstory), 'backstory');
+
+    const curAllowedTools = nodeAllowedTools(node);
+    const s2 = sec('工具与权限', 'tools', Boolean(showReadOnly || curAllowedTools || node?.writeScope || node?.confirm));
+    let roBox = null;
+    if (showReadOnly) {
+      roBox = check(s2, 'readonly', '只读节点（禁止修改文件或运行写操作命令）', Boolean(node?.readOnly || readOnlyLockedReason), readOnlyLockedReason || '仅允许读取分析与提问');
+      if (readOnlyLockedReason) roBox.disabled = true;
+    }
+    const restricted = Array.isArray(curAllowedTools);
+    const tl = checks(s2, '可用工具', 'tools');
+    const toolBoxes = [];
+    for (const t of cat.tools) {
+      const defaultOn = t.id !== 'desktop';
+      toolBoxes.push(check(tl, t.id, t.label, restricted ? curAllowedTools.includes(t.id) : defaultOn, t.hint));
+    }
+    const servers = [...(cat.mcpServers || []).map(x => x.id)];
+    if (restricted) {
+      for (const t of curAllowedTools) {
+        if (t.startsWith('mcp:') && !servers.includes(t.slice(4))) servers.push(t.slice(4));
+      }
+    }
+    for (const sid of servers) {
+      toolBoxes.push(check(tl, 'mcp:' + sid, 'MCP · ' + sid, restricted && curAllowedTools.includes('mcp:' + sid), '允许调用该 MCP 服务器工具'));
+    }
+    const scope = field(s2, '可写范围（每行一个相对路径，留空为整个项目）', area('例如：src/\ndocs/', (node?.writeScope || []).join('\n'), 2), 'writeScope');
+    const cl = checks(s2, '需要我确认', 'confirm');
+    const confBoxes = (cat.confirm || []).map(c => check(cl, c.id, c.label, (node?.confirm || []).includes(c.id)));
+
+    const s3 = sec('模型参数', 'model', true);
+    let mcfg = { ...(node?.modelConfig || (node?.reasoningEffort ? { reasoningEffort: node.reasoningEffort } : {})) };
+    let mcfgSummary = typeof node?.modelConfigSummary === 'string' ? node.modelConfigSummary : '';
+    let fallbackRef = node?.fallbackModel || null;
+    const curModelRef = effectiveModel || node?.model || null;
+
+    const cfgBtn = el('button', '默认', 'tc-mpick-btn');
+    cfgBtn.type = 'button';
+    const cfgRow = field(s3, '思考与额外配置', cfgBtn, 'modelConfig').closest('.tc-field');
+    const paintCfg = info => {
+      if (!info || info.visible === false) {
+        if (cfgRow) cfgRow.style.display = 'none';
+        return;
+      }
+      if (cfgRow) cfgRow.style.display = '';
+      cfgBtn.textContent = String(info.summary || info.label || '默认');
+    };
+    if (curModelRef?.vendor && curModelRef?.id && curModelRef.vendor !== 'allde-follow-chat' && !String(curModelRef.id).startsWith('oc-duty:') && typeof onModelConfig === 'function') {
+      cfgBtn.textContent = mcfgSummary || (mcfg.reasoningEffort ? (EFFORT_LABEL[mcfg.reasoningEffort] || mcfg.reasoningEffort) : '默认');
+      onModelConfig(null, curModelRef, mcfg, 'inspect').then(info => {
+        if (!cfgBtn.isConnected || !info) return;
+        if (info.config && typeof info.config === 'object') mcfg = { ...info.config };
+        if (Object.keys(mcfg).length && info.summary) mcfgSummary = String(info.summary);
+        paintCfg(info);
+      }).catch(() => {});
+      cfgBtn.onclick = async ev => {
+        ev.preventDefault();
+        try {
+          const info = await onModelConfig(cfgBtn, curModelRef, mcfg, 'pick');
+          if (!cfgBtn.isConnected || !info) return;
+          mcfg = info.config && typeof info.config === 'object' ? { ...info.config } : {};
+          mcfgSummary = Object.keys(mcfg).length ? String(info.summary || info.label || '') : '';
+          paintCfg(info);
+        } catch (err) {
+          onError?.(String(err?.message || err));
+        }
+      };
+    } else if (cfgRow) {
+      cfgRow.style.display = 'none';
+    }
+
+    const fbBtn = el('button', fallbackRef ? (fallbackRef.name || fallbackRef.id) : '无（不设后备模型）', 'tc-mpick-btn');
+    fbBtn.type = 'button';
+    const fbRow = field(s3, '后备模型', fbBtn, 'fallbackModel').closest('.tc-field');
+    if (typeof onPickModel === 'function') {
+      fbBtn.onclick = async ev => {
+        ev.preventDefault();
+        try {
+          const r = await onPickModel(fbBtn, {
+            current: fallbackRef || undefined,
+            title: '选择后备模型',
+            extras: [{ key: 'none', label: '无', description: '不设后备模型' }],
+            extraSelected: fallbackRef ? undefined : 'none'
+          });
+          if (!r || !fbBtn.isConnected) return;
+          if (r.extra === 'none') fallbackRef = null;
+          else if (r.vendor && r.id) fallbackRef = { vendor: r.vendor, id: r.id, name: r.name || r.id };
+          fbBtn.textContent = fallbackRef ? (fallbackRef.name || fallbackRef.id) : '无（不设后备模型）';
+        } catch (err) {
+          onError?.(String(err?.message || err));
+        }
+      };
+    } else if (fbRow) {
+      fbRow.style.display = 'none';
+    }
+
+    let parInput = null;
+    if (showMaxParallel) {
+      parInput = el('input');
+      parInput.type = 'number';
+      parInput.min = '1';
+      parInput.step = '1';
+      parInput.placeholder = '不限';
+      parInput.value = node?.maxParallel ?? '';
+      field(s3, '并行上限（节点数）', parInput, 'maxParallel');
+    }
+
+    return {
+      root,
+      read() {
+        let mp = null;
+        if (parInput) {
+          mp = parInput.value.trim() === '' ? null : Number(parInput.value);
+          if (mp !== null && !(Number.isSafeInteger(mp) && mp >= 1)) {
+            throw new Error('并行上限必须是 ≥1 的整数；留空表示不限。');
+          }
+        }
+        const checkedTools = toolBoxes.filter(b => b.checked).map(b => b.value);
+        const defaultToolIds = cat.tools.filter(x => x.id !== 'desktop').map(x => x.id);
+        const isDefaultTools = defaultToolIds.every(id => checkedTools.includes(id))
+          && !checkedTools.includes('desktop')
+          && !checkedTools.some(v => v.startsWith('mcp:'))
+          && checkedTools.length === defaultToolIds.length;
+        const tools = isDefaultTools ? null : checkedTools;
+        const ws = scope.value.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+        const conf = confBoxes.filter(b => b.checked).map(b => b.value);
+        const mc = mcfg && typeof mcfg === 'object'
+          ? Object.fromEntries(Object.entries(mcfg).filter(([k, v]) => k && v !== '' && v != null))
+          : {};
+        const out = {
+          personaId: pSel.value || null,
+          goal: goal.value.trim() || null,
+          backstory: back.value.trim() || null,
+          tools,
+          writeScope: ws.length ? ws : null,
+          confirm: conf.length ? conf : null,
+          reasoningEffort: null,
+          temperature: null,
+          maxOutputTokens: null,
+          fallbackModel: fallbackRef ? { vendor: fallbackRef.vendor, id: fallbackRef.id } : null,
+          modelConfig: Object.keys(mc).length ? mc : null,
+          modelConfigSummary: Object.keys(mc).length ? (mcfgSummary || null) : null
+        };
+        if (parInput) out.maxParallel = mp;
+        if (roBox) out.readOnly = roBox.checked;
+        return out;
+      }
+    };
+  }
+
+  /**
+   * 创建完整的交互式统一画布实例（包含 SVG 点阵、节点、接口节点、连线、中继点、分组、左上筛选、左下小地图、底部工具栏、右键菜单、双击搜索、更多设置弹窗）。
+   */
+  function createGraphStage(adapter) {
+    const stageEl = adapter.stageEl;
+    stageEl.replaceChildren();
+
+    const chipsEl = el('div', null, 'cv-chips');
+    chipsEl.hidden = true;
+
+    const svgEl = svg('svg', {
+      class: 'tc-canvas',
+      role: 'img',
+      'aria-label': adapter.ariaLabel || '节点画布'
+    });
+    const gridId = 'uc-grid-' + Math.random().toString(36).slice(2, 8);
+    const defs = svg('defs');
+    const pat = svg('pattern', { id: gridId, width: GRID, height: GRID, patternUnits: 'userSpaceOnUse' });
+    pat.append(svg('circle', { cx: 1, cy: 1, r: 1, class: 'tc-grid-dot' }));
+    defs.append(pat);
+    const bgRect = svg('rect', { width: '100%', height: '100%', fill: `url(#${gridId})` });
+    const worldG = svg('g', { class: 'tc-world' });
+    const groupsG = svg('g', { class: 'tc-groups' });
+    const edgesG = svg('g', { class: 'tc-edges' });
+    const flowsG = svg('g', { class: 'tc-flows', 'aria-hidden': 'true' });
+    const feedsG = svg('g', { class: 'tc-feeds' });
+    const nodesG = svg('g', { class: 'tc-nodes' });
+    const pnodesG = svg('g', { class: 'tc-pnodes' });
+    worldG.append(groupsG, edgesG, flowsG, feedsG, nodesG, pnodesG);
+    svgEl.append(defs, bgRect, worldG);
+
+    const wLayer = el('div', null, 'tc-wlayer');
+
+    const minimapEl = el('div', null, 'tc-minimap');
+    minimapEl.title = '小地图：点击或拖动快速定位';
+    minimapEl.setAttribute('aria-label', '小地图');
+    minimapEl.hidden = true;
+    const miniSvg = svg('svg', { width: MINI_W, height: MINI_H });
+    const miniNodesG = svg('g');
+    const miniViewRect = svg('rect', { class: 'tc-mini-view' });
+    miniSvg.append(miniNodesG, miniViewRect);
+    minimapEl.append(miniSvg);
+
+    const toolbarEl = el('div', null, 'cv-zoombar');
+    const tb = buildToolbarDom(toolbarEl, {
+      searchPlaceholder: adapter.searchPlaceholder || '找节点或任务  /'
+    });
+
+    stageEl.append(chipsEl, svgEl, wLayer, toolbarEl, minimapEl);
+
+    let view = { x: 0, y: 0, k: 1 };
+    let selection = new Set();
+    let selectedEdge = null;
+    let selectedFeed = null;
+    let gSel = null;
+    let gLocal = {};
+    let gDrag = null;
+    let gClip = null;
+    let localPos = {};
+    let viaLocal = {};
+    let viaDrag = null;
+    let drag = null;
+    let pDrag = null;
+    let pan = null;
+    let marquee = null;
+    let wire = null;
+    let fwire = null;
+    let spaceDown = false;
+    let statusFilter = 'all';
+    let searchQuery = '';
+    let searchHitIdx = -1;
+    let lastWorldPt = null;
+    let titleClick = { id: null, at: 0 };
+    let menuEl = null;
+    let searchEl = null;
+    let searchState = null;
+    let wPop = null;
+    let inlineEdit = null;
+    let morePanel = null;
+    let miniMap = null;
+    let miniFrozen = null;
+    let viewAnim = null;
+    let deferredDraw = false;
+    const hist = { undo: [], redo: [] };
+    let replaying = false;
+
+    const motionOK = () => !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+    function record(label, undoFn, redoFn) {
+      if (replaying) return;
+      hist.undo.push({ label, undo: undoFn, redo: redoFn });
+      if (hist.undo.length > 80) hist.undo.shift();
+      hist.redo.length = 0;
+    }
+
+    async function undoStep(back) {
+      const from = back ? hist.undo : hist.redo;
+      const op = from.pop();
+      if (!op) return;
+      replaying = true;
+      try {
+        await (back ? op.undo : op.redo)();
+        (back ? hist.redo : hist.undo).push(op);
+      } catch (err) {
+        adapter.toast?.(err.message || String(err), true);
+      } finally {
+        replaying = false;
+      }
+      draw();
+    }
+
+    const pstate = () => adapter.getPorts?.() || {
+      providers: {}, feeds: [], board: {}, events: [], ports: {},
+      catalog: { ports: {}, order: [], providers: {}, outputs: {} }
+    };
+    const pcat = () => pstate().catalog || { ports: {}, order: [], providers: {}, outputs: {} };
+    const providersOf = () => pstate().providers || {};
+    const feedsOf = () => pstate().feeds || [];
+    const groupsOf = () => (adapter.getGroups?.() || []).map(g => (gLocal[g.id] ? { ...g, ...gLocal[g.id] } : g));
+    const isCollapsed = id => (adapter.getCollapsed?.() || []).includes(id);
+    const isBypassed = id => Boolean(providersOf()[id]?.bypass);
+
+    function portRowsFor(id) {
+      const order = pcat().order || [];
+      const have = new Set(feedsOf().filter(f => f.to === id).map(f => f.port));
+      return order.filter(p => have.has(p));
+    }
+    const portRowsH = id => {
+      const n = portRowsFor(id).length;
+      return n ? n * PROW + 6 : 0;
+    };
+    function nodeHeight(id) {
+      if (isCollapsed(id)) return TITLE_H;
+      const subs = adapter.getNodeSubagents?.(id) || [];
+      return (subs.length ? NODE_H + 10 + Math.ceil(subs.length / 2) * (PILL_H + PILL_GAP) : NODE_H) + portRowsH(id);
+    }
+    const rowY = (id, port) => {
+      const i = portRowsFor(id).indexOf(port);
+      if (i < 0) return null;
+      return isCollapsed(id) ? TITLE_H / 2 : NODE_H + 2 + i * PROW + PROW / 2;
+    };
+
+    function pWidgets(id, p) {
+      const c = p.config || {};
+      const cat = adapter.getMemberCatalog?.() || { tools: [], mcpServers: [], confirm: [], efforts: [] };
+      const L = [];
+      switch (p.type) {
+        case 'model': {
+          const mName = c.model ? (c.model.name || c.model.id) : '';
+          L.push({ key: 'model', label: '模型', kind: 'combo', value: mName || '（选一个模型）', empty: !c.model });
+          if (c.model && c.model.vendor && c.model.vendor !== 'allde-follow-chat') {
+            const ms = c.modelConfigSummary || (c.reasoningEffort ? (EFFORT_LABEL[c.reasoningEffort] || c.reasoningEffort) : '');
+            L.push({ key: 'modelConfig', label: '思考与配置', kind: 'combo', value: ms || '默认', empty: !ms });
+          }
+          L.push({ key: 'fallbackModel', label: '备用模型', kind: 'combo', value: c.fallbackModel ? (c.fallbackModel.name || c.fallbackModel.id) : '无', empty: !c.fallbackModel });
+          break;
+        }
+        case 'persona':
+          L.push(
+            { key: 'goal', label: '目标', kind: 'area', rows: 3, value: c.goal || '', ph: '交付物与验收标准' },
+            { key: 'backstory', label: '背景 / 专长', kind: 'area', rows: 3, value: c.backstory || '', ph: '技术栈、风格、禁忌' }
+          );
+          break;
+        case 'perm':
+          L.push(
+            { key: 'writeScope', label: '可写范围', kind: 'area', rows: 2, list: true, value: (c.writeScope || []).join('\n'), ph: '整个项目（每行一个路径）' },
+            { key: 'confirm', label: '需要确认', kind: 'multi', value: c.confirm?.length ? c.confirm.map(x => cat.confirm?.find(o => o.id === x)?.label || x).join('、') : '不需要', empty: !c.confirm?.length }
+          );
+          break;
+        case 'tools': {
+          const on = c.tools || [];
+          L.push({
+            key: 'tools',
+            label: '工具',
+            kind: 'multi',
+            value: on.length ? on.map(t => (t.startsWith('mcp:') ? t.slice(4) : (cat.tools?.find(x => x.id === t)?.label || t))).join('、') : '还没选',
+            empty: !on.length
+          });
+          break;
+        }
+        case 'workspace':
+          L.push({ key: 'dir', label: '目录', kind: 'text', value: c.dir && c.dir !== '.' ? c.dir : '', ph: '项目根目录' });
+          break;
+        case 'doc':
+          L.push(
+            { key: 'text', label: '内容', kind: 'area', rows: 4, max: 8000, value: c.text || '', ph: '接口约定、需求说明、示例…' },
+            { key: 'paths', label: '文件', kind: 'area', rows: 2, list: true, value: (c.paths || []).join('\n'), ph: 'docs/api.md（每行一个）' }
+          );
+          break;
+        case 'rules':
+          L.push({ key: 'text', label: '规范', kind: 'area', rows: 4, value: c.text || '', ph: '代码风格、检查要求、交付格式…' });
+          break;
+        case 'board': {
+          const es = pstate().board?.[id] || [];
+          L.push(
+            { key: 'topic', label: '主题', kind: 'text', value: c.topic || '', ph: '这块看板记什么（可选）' },
+            { key: '_log', kind: 'log', rows: 3, entries: es.slice(-3).reverse(), total: es.length }
+          );
+          break;
+        }
+      }
+      for (const w of L) {
+        w.h = w.kind === 'area' ? 16 + w.rows * 14 + 6 : w.kind === 'log' ? 14 + Math.max(1, w.rows) * 15 : PW_ROW - 4;
+      }
+      return L;
+    }
+
+    function pHeight(id, p) {
+      if (isCollapsed(id)) return 24;
+      let y = PW_TOP;
+      for (const w of pWidgets(id, p)) y += w.h + PW_GAP;
+      return Math.max(PH, y + 4);
+    }
+
+    function computeAutoLayout(nodes, edges) {
+      const manageEdges = (edges || []).filter(e => e.type === 'manage');
+      const ids = nodes.map(n => n.id);
+      const idSet = new Set(ids);
+      const children = {};
+      const hasParent = new Set();
+      for (const e of manageEdges) {
+        if (idSet.has(e.from) && idSet.has(e.to) && e.from !== e.to) {
+          (children[e.from] ||= []).push(e.to);
+          hasParent.add(e.to);
+        }
+      }
+      const level = {};
+      const visit = (id, d, stack = new Set()) => {
+        if (stack.has(id)) return;
+        if (level[id] !== undefined && level[id] >= d) return;
+        level[id] = d;
+        stack.add(id);
+        for (const c of children[id] || []) visit(c, d + 1, stack);
+        stack.delete(id);
+      };
+      const roots = nodes.filter(n => !hasParent.has(n.id));
+      for (const r of (roots.length ? roots : nodes.slice(0, 1))) visit(r.id, 0);
+      let maxLv = Math.max(-1, ...Object.values(level));
+      for (const n of nodes) {
+        if (level[n.id] === undefined) level[n.id] = ++maxLv;
+      }
+      const rows = {};
+      for (const n of nodes) (rows[level[n.id]] ||= []).push(n.id);
+      const cols = Object.keys(rows).map(Number).sort((a, b) => a - b);
+      const colH = lv => rows[lv].reduce((s, id) => s + nodeHeight(id), 0) + Math.max(0, rows[lv].length - 1) * ROW_GAP;
+      const tallest = Math.max(0, ...cols.map(colH));
+      const pos = {};
+      cols.forEach((lv, ci) => {
+        let y = PAD_Y + (tallest - colH(lv)) / 2;
+        for (const id of rows[lv]) {
+          pos[id] = { x: Math.round(PAD_X + ci * (NODE_W + COL_GAP)), y: Math.round(y) };
+          y += nodeHeight(id) + ROW_GAP;
+        }
+      });
+      return pos;
+    }
+
+    function positionsOf() {
+      const nodes = adapter.getNodes() || [];
+      const saved = adapter.getPositions?.() || {};
+      const auto = computeAutoLayout(nodes, adapter.getEdges?.() || []);
+      const out = {};
+      const placed = [];
+      for (const n of nodes) {
+        const p = localPos[n.id] || saved[n.id];
+        if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) {
+          out[n.id] = { x: p.x, y: p.y, h: nodeHeight(n.id), c: isCollapsed(n.id) };
+          placed.push(out[n.id]);
+        }
+      }
+      for (const n of nodes) {
+        if (out[n.id]) continue;
+        const base = auto[n.id] || { x: PAD_X, y: PAD_Y };
+        let px = base.x;
+        let py = base.y;
+        const h = nodeHeight(n.id);
+        while (placed.some(q => Math.abs(q.x - px) < NODE_W + 12 && Math.abs(q.y - py) < h + 12)) {
+          py += h + ROW_GAP;
+        }
+        out[n.id] = { x: px, y: py, h, c: isCollapsed(n.id) };
+        placed.push(out[n.id]);
+      }
+      return out;
+    }
+
+    function providerPosOf() {
+      const out = {};
+      for (const [id, p] of Object.entries(providersOf())) {
+        const l = localPos[id];
+        out[id] = { x: l ? l.x : (p.x || 0), y: l ? l.y : (p.y || 0), h: pHeight(id, p) };
+      }
+      return out;
+    }
+
+    function allNodeRects() {
+      const out = {};
+      for (const [id, p] of Object.entries(positionsOf())) out[id] = { x: p.x, y: p.y, w: NODE_W, h: p.h };
+      for (const [id, p] of Object.entries(providerPosOf())) out[id] = { x: p.x, y: p.y, w: PW, h: p.h };
+      return out;
+    }
+
+    function applyView() {
+      worldG.setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`);
+      pat.setAttribute('patternTransform', `translate(${view.x},${view.y}) scale(${view.k})`);
+      wLayer.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
+      tb.zoomPct.textContent = Math.round(view.k * 100) + '%';
+      renderMinimap();
+      if (morePanel) placeMorePanel();
+    }
+
+    function toWorld(cx, cy) {
+      const r = svgEl.getBoundingClientRect();
+      return { x: (cx - r.left - view.x) / view.k, y: (cy - r.top - view.y) / view.k };
+    }
+
+    function animView(fn, ms = 90) {
+      if (viewAnim) viewAnim.finish();
+      const W = stageEl.clientWidth;
+      const H = stageEl.clientHeight;
+      const from = { ...view };
+      fn();
+      const to = { ...view };
+      if (!motionOK() || !W || !H || (Math.abs(from.k - to.k) < 1e-4 && Math.abs(from.x - to.x) < 0.5 && Math.abs(from.y - to.y) < 0.5)) return;
+      const c0 = { x: (W / 2 - from.x) / from.k, y: (H / 2 - from.y) / from.k };
+      const c1 = { x: (W / 2 - to.x) / to.k, y: (H / 2 - to.y) / to.k };
+      const t0 = performance.now();
+      let done = false;
+      let raf = 0;
+      const set = t => {
+        const e = 1 - Math.pow(1 - t, 3);
+        const k = from.k * Math.pow(to.k / from.k, e);
+        const cx = c0.x + (c1.x - c0.x) * e;
+        const cy = c0.y + (c1.y - c0.y) * e;
+        view = { x: W / 2 - cx * k, y: H / 2 - cy * k, k };
+        applyView();
+      };
+      const end = snap => {
+        if (done) return;
+        done = true;
+        cancelAnimationFrame(raf);
+        if (snap) { view = to; applyView(); }
+        if (viewAnim === ctrl) viewAnim = null;
+      };
+      const ctrl = { finish: () => end(true), stop: () => end(false) };
+      viewAnim = ctrl;
+      const step = () => {
+        if (done) return;
+        const t = (performance.now() - t0) / ms;
+        if (t >= 1) { end(true); return; }
+        set(t);
+        raf = requestAnimationFrame(step);
+      };
+      set(0);
+      raf = requestAnimationFrame(step);
+    }
+
+    function zoomAt(k, cx, cy) {
+      const clamped = Math.min(3, Math.max(0.1, k));
+      const r = svgEl.getBoundingClientRect();
+      const px = cx - r.left;
+      const py = cy - r.top;
+      view = {
+        x: px - (px - view.x) * clamped / view.k,
+        y: py - (py - view.y) * clamped / view.k,
+        k: clamped
+      };
+      applyView();
+      adapter.onViewChange?.({ ...view });
+    }
+
+    function fitView() {
+      const rects = Object.values(allNodeRects());
+      const w = stageEl.clientWidth || 800;
+      const h = stageEl.clientHeight || 500;
+      const topPad = chipsEl.hidden ? 36 : 56;
+      const bottomPad = 56;
+      if (!rects.length) {
+        view = { x: 0, y: 0, k: 1 };
+        applyView();
+        adapter.onViewChange?.({ ...view });
+        return;
+      }
+      const minX = Math.min(...rects.map(r => r.x));
+      const minY = Math.min(...rects.map(r => r.y)) - (groupsOf().length ? 32 : 0);
+      const maxX = Math.max(...rects.map(r => r.x + r.w));
+      const maxY = Math.max(...rects.map(r => r.y + r.h));
+      const bw = Math.max(1, maxX - minX);
+      const bh = Math.max(1, maxY - minY);
+      const k = Math.min(1, Math.max(0.2, Math.min((w - 80) / bw, (h - topPad - bottomPad) / bh)));
+      view = {
+        k,
+        x: (w - bw * k) / 2 - minX * k,
+        y: topPad + (h - topPad - bottomPad - bh * k) / 2 - minY * k
+      };
+      applyView();
+      adapter.onViewChange?.({ ...view });
+    }
+
+    function centerSelection() {
+      const rects = allNodeRects();
+      const selRects = [...selection].map(id => rects[id]).filter(Boolean);
+      const targets = selRects.length ? selRects : Object.values(rects);
+      if (!targets.length) return;
+      const cx = (Math.min(...targets.map(r => r.x)) + Math.max(...targets.map(r => r.x + r.w))) / 2;
+      const cy = (Math.min(...targets.map(r => r.y)) + Math.max(...targets.map(r => r.y + r.h))) / 2;
+      view = {
+        ...view,
+        x: (stageEl.clientWidth || 800) / 2 - cx * view.k,
+        y: (stageEl.clientHeight || 500) / 2 - cy * view.k
+      };
+      applyView();
+      adapter.onViewChange?.({ ...view });
+    }
+
+    function renderMinimap() {
+      const pos = positionsOf();
+      const ppos = providerPosOf();
+      const items = Object.entries(pos);
+      const provs = Object.entries(ppos);
+      minimapEl.hidden = !items.length && !provs.length;
+      if (minimapEl.hidden) return;
+      const r = svgEl.getBoundingClientRect();
+      const vw = {
+        x: -view.x / view.k,
+        y: -view.y / view.k,
+        w: (r.width || 800) / view.k,
+        h: (r.height || 500) / view.k
+      };
+      const all = [
+        ...items.map(([, p]) => ({ x: p.x, y: p.y, w: NODE_W, h: p.h })),
+        ...provs.map(([, p]) => ({ x: p.x, y: p.y, w: PW, h: p.h }))
+      ];
+      let x1 = Math.min(vw.x, ...all.map(p => p.x)) - 40;
+      let y1 = Math.min(vw.y, ...all.map(p => p.y)) - 40;
+      let x2 = Math.max(vw.x + vw.w, ...all.map(p => p.x + p.w)) + 40;
+      let y2 = Math.max(vw.y + vw.h, ...all.map(p => p.y + p.h)) + 40;
+      const k = Math.min(MINI_W / Math.max(1, x2 - x1), MINI_H / Math.max(1, y2 - y1));
+      const ox = (MINI_W - (x2 - x1) * k) / 2;
+      const oy = (MINI_H - (y2 - y1) * k) / 2;
+      miniMap = { x1, y1, k, ox, oy };
+      miniNodesG.replaceChildren();
+      const nodeById = new Map((adapter.getNodes() || []).map(n => [n.id, n]));
+      for (const [id, p] of items) {
+        const nd = nodeById.get(id);
+        const rect = svg('rect', {
+          x: ox + (p.x - x1) * k,
+          y: oy + (p.y - y1) * k,
+          width: Math.max(3, NODE_W * k),
+          height: Math.max(2, p.h * k),
+          rx: 1.5,
+          class: 'tc-mini-node' + (selection.has(id) ? ' selected' : '')
+        });
+        rect.style.fill = nd?.color || colorOf(nd?.baseId || id);
+        miniNodesG.append(rect);
+      }
+      for (const [id, p] of provs) {
+        const prov = providersOf()[id];
+        const port = pcat().providers?.[prov?.type]?.port;
+        const rect = svg('rect', {
+          x: ox + (p.x - x1) * k,
+          y: oy + (p.y - y1) * k,
+          width: Math.max(3, PW * k),
+          height: Math.max(2, p.h * k),
+          rx: 1.5,
+          class: 'tc-mini-node' + (selection.has(id) ? ' selected' : '')
+        });
+        rect.style.fill = PORT_COLORS[port] || '#888';
+        miniNodesG.append(rect);
+      }
+      miniViewRect.setAttribute('x', ox + (vw.x - x1) * k);
+      miniViewRect.setAttribute('y', oy + (vw.y - y1) * k);
+      miniViewRect.setAttribute('width', Math.max(4, vw.w * k));
+      miniViewRect.setAttribute('height', Math.max(4, vw.h * k));
+    }
+
+    function miniGo(ev) {
+      const M = miniFrozen || miniMap;
+      if (!M) return;
+      const b = miniSvg.getBoundingClientRect();
+      const wx = M.x1 + (ev.clientX - b.left - M.ox) / M.k;
+      const wy = M.y1 + (ev.clientY - b.top - M.oy) / M.k;
+      const r = svgEl.getBoundingClientRect();
+      view = { ...view, x: r.width / 2 - wx * view.k, y: r.height / 2 - wy * view.k };
+      applyView();
+      adapter.onViewChange?.({ ...view });
+    }
+
+    {
+      let miniDragging = false;
+      minimapEl.addEventListener('pointerdown', ev => {
+        if (ev.button !== 0) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        miniDragging = true;
+        minimapEl.setPointerCapture(ev.pointerId);
+        miniFrozen = miniMap;
+        miniGo(ev);
+      });
+      minimapEl.addEventListener('pointermove', ev => { if (miniDragging) miniGo(ev); });
+      const stopMini = () => { miniDragging = false; miniFrozen = null; renderMinimap(); };
+      minimapEl.addEventListener('pointerup', stopMini);
+      minimapEl.addEventListener('pointercancel', stopMini);
+      minimapEl.addEventListener('wheel', ev => { ev.preventDefault(); ev.stopPropagation(); }, { passive: false });
+    }
+
+    // ---------------- Menus, Popovers, Inline Edits & More Settings ----------------
+    function placePop(box, cx, cy) {
+      const w = box.offsetWidth;
+      const h = box.offsetHeight;
+      box.style.left = Math.max(6, Math.min(cx, innerWidth - w - 6)) + 'px';
+      box.style.top = Math.max(6, Math.min(cy, innerHeight - h - 6)) + 'px';
+    }
+
+    function closeInlineEdit(commit) {
+      const cur = inlineEdit;
+      if (!cur) return;
+      inlineEdit = null;
+      const val = cur.input.value;
+      cur.box.remove();
+      if (commit) cur.onDone?.(val);
+    }
+
+    function closeWidgetPop() {
+      if (wPop) {
+        wPop.box.remove();
+        wPop = null;
+      }
+    }
+
+    function closeMorePanel() {
+      if (!morePanel) return;
+      const id = morePanel.id;
+      morePanel.box.remove();
+      morePanel = null;
+      nodesG.querySelector(`[data-id="${CSS.escape(id)}"] .tc-wmore`)?.classList.remove('open');
+    }
+
+    function placeMorePanel() {
+      if (!morePanel) return;
+      const box = morePanel.box;
+      const nodeEl = nodesG.querySelector(`[data-id="${CSS.escape(morePanel.id)}"]`) || pnodesG.querySelector(`[data-pid="${CSS.escape(morePanel.id)}"]`);
+      const r = nodeEl ? nodeEl.getBoundingClientRect() : { left: 80, right: 300, top: 80 };
+      const w = box.offsetWidth || 356;
+      const h = Math.min(560, innerHeight - 16);
+      let left = r.right + 10;
+      if (left + w > innerWidth - 8) left = Math.max(8, r.left - w - 10);
+      box.style.left = Math.round(left) + 'px';
+      box.style.maxHeight = h + 'px';
+      box.style.top = Math.round(Math.max(8, Math.min(r.top, innerHeight - 8 - Math.min(h, box.offsetHeight || h)))) + 'px';
+    }
+
+    function closeMenus() {
+      let closed = false;
+      if (wPop) { closeWidgetPop(); closed = true; }
+      if (menuEl) { menuEl.remove(); menuEl = null; closed = true; }
+      if (searchEl) { searchEl.remove(); searchEl = null; searchState = null; closed = true; }
+      return closed;
+    }
+
+    function menuItem(it) {
+      const b = el('button', null, 'tc-cmenu-item' + (it.danger ? ' danger' : ''));
+      b.type = 'button';
+      b.setAttribute('role', 'menuitem');
+      b.disabled = !!it.disabled;
+      if (it.color) {
+        const d = el('span', null, 'tc-cmenu-dot');
+        d.style.background = it.color;
+        b.append(d);
+      }
+      b.append(el('span', it.label, 'tc-cmenu-label'));
+      if (it.key) b.append(el('span', it.key, 'tc-cmenu-key'));
+      b.addEventListener('pointerdown', ev => ev.stopPropagation());
+      if (it.run) {
+        b.onclick = ev => {
+          ev.stopPropagation();
+          closeMenus();
+          it.run();
+        };
+      }
+      return b;
+    }
+
+    function openSubMenu(box, anchor, items) {
+      if (box.querySelector('.tc-cmenu-sub')?.dataset.for === anchor.textContent) return;
+      box.querySelector('.tc-cmenu-sub')?.remove();
+      for (const x of box.querySelectorAll('.tc-cmenu-item.open')) x.classList.remove('open');
+      anchor.classList.add('open');
+      const sub = el('div', null, 'tc-cmenu tc-cmenu-sub');
+      sub.dataset.for = anchor.textContent;
+      sub.setAttribute('role', 'menu');
+      for (const it of items) {
+        if (it === '-') sub.append(el('div', null, 'tc-cmenu-sep'));
+        else sub.append(menuItem(it));
+      }
+      if (!items.length) sub.append(el('div', '（空）', 'tc-cmenu-head'));
+      box.append(sub);
+      const r = anchor.getBoundingClientRect();
+      const w = sub.offsetWidth;
+      const h = sub.offsetHeight;
+      let x = r.right + 2;
+      if (x + w > innerWidth - 4) x = Math.max(4, r.left - w - 2);
+      const y = Math.max(4, Math.min(r.top - 4, innerHeight - h - 4));
+      sub.style.left = x + 'px';
+      sub.style.top = y + 'px';
+    }
+
+    function showMenu(cx, cy, items) {
+      closeMenus();
+      const box = el('div', null, 'tc-cmenu');
+      box.setAttribute('role', 'menu');
+      for (const it of items) {
+        if (!it) continue;
+        if (it === '-') { box.append(el('div', null, 'tc-cmenu-sep')); continue; }
+        if (it.head) { box.append(el('div', it.head, 'tc-cmenu-head')); continue; }
+        const b = menuItem(it);
+        if (it.sub) {
+          b.classList.add('has-sub');
+          b.setAttribute('aria-haspopup', 'menu');
+          b.append(el('span', '▸', 'tc-cmenu-arrow'));
+          const open = () => openSubMenu(box, b, it.sub());
+          b.addEventListener('mouseenter', open);
+          b.onclick = ev => { ev.stopPropagation(); open(); };
+        } else {
+          b.addEventListener('mouseenter', () => box.querySelector('.tc-cmenu-sub')?.remove());
+        }
+        box.append(b);
+      }
+      box.addEventListener('pointerdown', ev => ev.stopPropagation());
+      box.addEventListener('contextmenu', ev => ev.preventDefault());
+      document.body.append(box);
+      menuEl = box;
+      placePop(box, cx, cy);
+      box.querySelector('.tc-cmenu-item:not(:disabled)')?.focus();
+    }
+
+    function openInlineWorldInput(x, y, w, h, value, { max = 40, cls = '', onDone }) {
+      closeInlineEdit(true);
+      closeWidgetPop();
+      closeMenus();
+      const box = el('div', null, ('tc-wedit tc-wedit-name ' + cls).trim());
+      const input = el('input');
+      input.type = 'text';
+      input.value = value ?? '';
+      input.maxLength = max;
+      input.spellcheck = false;
+      box.append(input);
+      box.style.left = x + 'px';
+      box.style.top = y + 'px';
+      box.style.width = w + 'px';
+      box.style.height = h + 'px';
+      for (const evt of ['pointerdown', 'mousedown', 'dblclick', 'click', 'contextmenu', 'wheel']) {
+        box.addEventListener(evt, ev => ev.stopPropagation());
+      }
+      input.addEventListener('keydown', ev => {
+        ev.stopPropagation();
+        if (ev.isComposing) return;
+        if (ev.key === 'Escape') { ev.preventDefault(); closeInlineEdit(false); }
+        else if (ev.key === 'Enter') { ev.preventDefault(); closeInlineEdit(true); }
+      });
+      input.addEventListener('keyup', ev => ev.stopPropagation());
+      input.addEventListener('blur', () => { if (inlineEdit?.input === input) closeInlineEdit(true); });
+      wLayer.append(box);
+      inlineEdit = { input, box, onDone };
+      input.focus();
+      input.select();
+    }
+
+    function startNodeRename(id) {
+      const node = (adapter.getNodes() || []).find(n => n.id === id);
+      const pos = positionsOf()[id];
+      if (!node || !pos || !adapter.canRenameNode?.(node)) return;
+      openInlineWorldInput(pos.x + 22, pos.y + 3, NODE_W - 32, TITLE_H - 6, node.name, {
+        max: 36,
+        onDone: val => {
+          const trimmed = val.trim();
+          if (trimmed && trimmed !== node.name) adapter.onRenameNode?.(id, trimmed);
+        }
+      });
+    }
+
+    function startProviderRename(pid) {
+      const prov = providersOf()[pid];
+      const pos = providerPosOf()[pid];
+      if (!prov || !pos) return;
+      openInlineWorldInput(pos.x + 8, pos.y + 3, PW - 16, 18, prov.name, {
+        max: 40,
+        cls: 'tc-pedit',
+        onDone: val => {
+          const trimmed = val.trim();
+          if (trimmed && trimmed !== prov.name) void saveProvider(pid, { name: trimmed }, '重命名接口节点');
+        }
+      });
+    }
+
+    function openNodeMorePanel(id) {
+      closeInlineEdit(true);
+      closeWidgetPop();
+      if (morePanel && morePanel.id === id) { closeMorePanel(); return; }
+      closeMorePanel();
+      closeMenus();
+      const node = (adapter.getNodes() || []).find(n => n.id === id);
+      if (!node || !adapter.onSaveNodeCustom) return;
+      const rawNode = node.raw || node;
+      const ed = createCustomEditor(rawNode, {
+        catalog: adapter.getMemberCatalog?.(),
+        personaLibrary: adapter.getPersonaLibrary?.() || [],
+        defaultPersonaLabel: adapter.defaultPersonaLabel || '跟随默认人设',
+        effectiveModel: node.effectiveModel || rawNode.model || null,
+        showReadOnly: Boolean(adapter.showReadOnlyInMore),
+        readOnlyLockedReason: adapter.getReadOnlyLockedReason?.(rawNode) || '',
+        showMaxParallel: false,
+        onPickModel: adapter.pickModelAt,
+        onModelConfig: adapter.modelConfigAt,
+        onError: msg => adapter.toast?.(msg, true)
+      });
+
+      const box = el('div', null, 'tc-morepanel tc-wedit');
+      box.dataset.id = id;
+      box.setAttribute('role', 'dialog');
+      box.setAttribute('aria-label', '更多设置');
+      const head = el('div', null, 'tc-morepanel-head');
+      const closeBtn = el('button', '✕', 'tc-icon-btn');
+      closeBtn.type = 'button';
+      closeBtn.title = '关闭';
+      closeBtn.onclick = closeMorePanel;
+      head.append(el('span', '更多设置 · ' + node.name, 'tc-morepanel-title'), closeBtn);
+      const body = el('div', null, 'tc-morepanel-body');
+      body.append(ed.root);
+      const foot = el('div', null, 'tc-morepanel-foot');
+      const errEl = el('span', '', 'tc-morepanel-err');
+      const cancelBtn = el('button', '取消', 'tc-ghost');
+      cancelBtn.type = 'button';
+      cancelBtn.onclick = closeMorePanel;
+      const saveBtn = el('button', '保存', 'tc-primary');
+      saveBtn.type = 'button';
+      saveBtn.onclick = async () => {
+        errEl.textContent = '';
+        let patch;
+        try { patch = ed.read(); } catch (err) { errEl.textContent = err.message; return; }
+        saveBtn.disabled = true;
+        try {
+          await adapter.onSaveNodeCustom(id, patch);
+          closeMorePanel();
+        } catch (err) {
+          errEl.textContent = err.message || String(err);
+        } finally {
+          saveBtn.disabled = false;
+        }
+      };
+      foot.append(errEl, el('span', null, 'tc-grow'), cancelBtn, saveBtn);
+      box.append(head, body, foot);
+      for (const evt of ['pointerdown', 'mousedown', 'click', 'dblclick', 'contextmenu', 'wheel']) {
+        box.addEventListener(evt, ev => ev.stopPropagation());
+      }
+      box.addEventListener('keydown', ev => {
+        ev.stopPropagation();
+        if (ev.isComposing) return;
+        if (ev.key === 'Escape') { ev.preventDefault(); closeMorePanel(); }
+        else if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); saveBtn.click(); }
+      });
+      document.body.append(box);
+      morePanel = { id, box };
+      placeMorePanel();
+      nodesG.querySelector(`[data-id="${CSS.escape(id)}"] .tc-wmore`)?.classList.add('open');
+      setTimeout(() => ed.root.querySelector('textarea,select')?.focus(), 0);
+    }
+
+    // ---------------- Provider Nodes & Feeds & Reroutes ----------------
+    async function saveProvider(pid, patch, label) {
+      const p = providersOf()[pid];
+      if (!p || !adapter.portAction) return;
+      const cfg = p.config || {};
+      const beforeCfg = {};
+      let name;
+      if ('name' in patch) {
+        name = String(patch.name || '').trim();
+        if (!name || name === p.name) return;
+      }
+      const configPatch = Object.fromEntries(Object.entries(patch).filter(([k]) => k !== 'name'));
+      for (const k of Object.keys(configPatch)) beforeCfg[k] = cfg[k] ?? null;
+      const redoPayload = { id: pid, ...(name != null ? { name } : {}), ...(Object.keys(configPatch).length ? { config: configPatch } : {}) };
+      const undoPayload = { id: pid, ...(name != null ? { name: p.name } : {}), ...(Object.keys(configPatch).length ? { config: beforeCfg } : {}) };
+      await adapter.portAction('portProvider', redoPayload);
+      record(label || '编辑接口节点', () => adapter.portAction('portProvider', undoPayload), () => adapter.portAction('portProvider', redoPayload));
+    }
+
+    async function addProvider(type, at) {
+      if (!adapter.portAction) return null;
+      const pos = at ? { x: Math.round(at.x), y: Math.round(at.y) } : { x: 120, y: 120 };
+      const res = await adapter.portAction('portProvider', { type, ...pos });
+      const pid = res?.id;
+      if (pid) {
+        localPos[pid] = pos;
+        selection = new Set([pid]);
+        record('添加接口节点', () => adapter.portAction('portProviderDelete', { id: pid }), () => adapter.portAction('portProvider', { type, ...pos }));
+        draw();
+      }
+      return pid;
+    }
+
+    async function deleteProvider(pid) {
+      const p = providersOf()[pid];
+      if (!p || !adapter.portAction) return;
+      const res = await adapter.portAction('portProviderDelete', { id: pid });
+      delete localPos[pid];
+      selection.delete(pid);
+      const oldFeeds = res?.removed?.feeds || [];
+      record('删除接口节点', async () => {
+        const created = await adapter.portAction('portProvider', { type: p.type, name: p.name, x: p.x, y: p.y, config: p.config });
+        if (created?.id) {
+          for (const f of oldFeeds) await adapter.portAction('portFeed', { from: created.id, to: f.to, port: f.port, mode: f.mode });
+        }
+      }, () => {});
+      draw();
+    }
+
+    function openPWidgetPop(pid, w) {
+      const p = providersOf()[pid];
+      if (!p) return;
+      const anchor = pnodesG.querySelector(`[data-pid="${CSS.escape(pid)}"] [data-pw="${w.key}"]`);
+      if (wPop && wPop.id === pid && wPop.kind === 'p:' + w.key) { closeWidgetPop(); return; }
+      closeInlineEdit(true);
+      closeWidgetPop();
+      closeMenus();
+      const c = p.config || {};
+      const cat = adapter.getMemberCatalog?.() || { tools: [], mcpServers: [], confirm: [] };
+      if (w.key === 'model' || w.key === 'fallbackModel') {
+        if (!adapter.pickModelAt) return;
+        const cur = c[w.key]?.id ? c[w.key] : null;
+        const extras = w.key === 'model'
+          ? [{ key: 'follow', label: '跟随默认模型', description: '使用当前画布/对话的默认模型' }]
+          : [{ key: 'none', label: '无', description: '不设后备模型' }];
+        adapter.pickModelAt(anchor, {
+          current: cur && cur.vendor !== 'allde-follow-chat' ? cur : undefined,
+          title: w.label,
+          extras,
+          extraSelected: cur?.vendor === 'allde-follow-chat' ? 'follow' : (!cur && w.key === 'fallbackModel' ? 'none' : undefined)
+        }).then(r => {
+          if (!r) return;
+          let val;
+          if (r.extra === 'follow') val = { vendor: 'allde-follow-chat', id: 'follow-chat', name: '跟随默认模型' };
+          else if (r.extra === 'none') val = null;
+          else if (r.vendor && r.id) val = { vendor: r.vendor, id: r.id, name: r.name || r.id };
+          else return;
+          const changed = w.key === 'model' && `${val?.vendor || ''}/${val?.id || ''}` !== `${cur?.vendor || ''}/${cur?.id || ''}`;
+          void saveProvider(pid, { [w.key]: val, ...(changed ? { modelConfig: null, modelConfigSummary: null } : {}) }, '修改' + w.label);
+        }).catch(err => adapter.toast?.(String(err?.message || err), true));
+        return;
+      }
+      if (w.key === 'modelConfig') {
+        if (!c.model?.vendor || c.model.vendor === 'allde-follow-chat' || !adapter.modelConfigAt) return;
+        adapter.modelConfigAt(anchor, c.model, c.modelConfig || {}, 'pick').then(info => {
+          if (!info) return;
+          const cfg = info.config && typeof info.config === 'object' ? info.config : {};
+          const hasCfg = Object.keys(cfg).length > 0;
+          void saveProvider(pid, {
+            modelConfig: hasCfg ? cfg : null,
+            modelConfigSummary: hasCfg ? (info.summary || info.label || '') : null
+          }, '修改思考与配置');
+        }).catch(err => adapter.toast?.(String(err?.message || err), true));
+        return;
+      }
+
+      const box = el('div', null, 'tc-wpop tc-wedit');
+      box.setAttribute('role', 'listbox');
+      box.setAttribute('aria-multiselectable', 'true');
+      box.tabIndex = -1;
+      for (const evt of ['pointerdown', 'mousedown', 'dblclick', 'click', 'contextmenu', 'wheel']) {
+        box.addEventListener(evt, ev => ev.stopPropagation());
+      }
+      const list = el('div', null, 'tc-wpop-list');
+      const picked = new Set(c[w.key] || []);
+      const opts = () => {
+        if (w.key === 'confirm') return (cat.confirm || []).map(o => ({ v: o.id, t: o.label }));
+        if (w.key === 'tools') {
+          const out = (cat.tools || []).map(t => ({ v: t.id, t: t.label, tip: t.hint }));
+          for (const s of cat.mcpServers || []) out.push({ v: 'mcp:' + s.id, t: 'MCP · ' + s.id });
+          return out;
+        }
+        return [];
+      };
+      const drawPop = () => {
+        list.replaceChildren();
+        const os = opts();
+        for (const o of os) {
+          const sel = picked.has(o.v);
+          const r = el('div', null, 'tc-wpop-row' + (sel ? ' selected' : ''));
+          r.append(el('span', sel ? '☑' : '☐', 'tc-wpop-check'), el('span', o.t, 'tc-wpop-name'));
+          if (o.tip) r.title = o.tip;
+          r.onclick = () => {
+            if (picked.has(o.v)) picked.delete(o.v);
+            else picked.add(o.v);
+            const arr = os.map(x => x.v).filter(x => picked.has(x));
+            void saveProvider(pid, { [w.key]: w.key === 'tools' ? arr : (arr.length ? arr : null) }, '修改' + w.label);
+            drawPop();
+          };
+          list.append(r);
+        }
+      };
+      box.append(el('div', w.label + ' · 可多选', 'tc-wpop-head'), list);
+      document.body.append(box);
+      wPop = { id: pid, kind: 'p:' + w.key, box };
+      drawPop();
+      const r = anchor ? anchor.getBoundingClientRect() : { left: 100, bottom: 100, top: 100, width: 200 };
+      box.style.minWidth = Math.max(200, r.width) + 'px';
+      placePop(box, r.left, r.bottom + 4);
+      box.focus();
+    }
+
+    function drawPWidgets(g, pid, p) {
+      let y = PW_TOP;
+      const W = PW - 20;
+      const nodeNameOf = id => (adapter.getNodes() || []).find(n => n.id === id)?.name || id;
+      for (const w of pWidgets(pid, p)) {
+        const wg = svg('g', {
+          class: 'tc-pw tc-pw-' + w.kind + (w.kind !== 'log' ? ' editable' : '') + (w.empty ? ' empty' : ''),
+          transform: `translate(10,${y})`,
+          'data-pw': w.key
+        });
+        const commitField = v => {
+          if (w.kind === 'text') {
+            void saveProvider(pid, { [w.key]: w.key === 'dir' ? (v.trim() || '.') : v.trim() }, '修改' + w.label);
+            return;
+          }
+          const val = w.list
+            ? (arr => (arr.length ? arr : null))(v.split(/\r?\n/).map(s => s.trim()).filter(Boolean))
+            : (w.key === 'text' ? v : (v.trim() || null));
+          void saveProvider(pid, { [w.key]: w.key === 'paths' ? (val || []) : val }, '修改' + w.label);
+        };
+        const mkFoInput = (fx, fy, fw, fh, multi, align) => {
+          const fo = svg('foreignObject', { x: fx, y: fy, width: fw, height: fh, class: 'tc-pw-fo' });
+          const f = document.createElement(multi ? 'textarea' : 'input');
+          if (!multi) f.type = 'text';
+          f.className = 'tc-pw-input' + (multi ? ' area' : '') + (align ? ' ' + align : '');
+          const shown = w.value || '';
+          f.value = shown;
+          f.placeholder = w.ph || '';
+          f.spellcheck = false;
+          f.maxLength = w.max || (multi ? 4000 : 400);
+          f.dataset.pw = w.key;
+          let orig = shown;
+          for (const evt of ['pointerdown', 'mousedown', 'click', 'dblclick', 'contextmenu']) {
+            f.addEventListener(evt, ev => ev.stopPropagation());
+          }
+          f.addEventListener('keydown', ev => {
+            ev.stopPropagation();
+            if (ev.isComposing) return;
+            if (ev.key === 'Escape') { ev.preventDefault(); f.value = orig; f.blur(); }
+            else if (ev.key === 'Enter' && (!multi || ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); f.blur(); }
+          });
+          f.addEventListener('blur', () => {
+            if (f.value === orig) return;
+            orig = f.value;
+            commitField(f.value);
+          });
+          fo.append(f);
+          wg.append(fo);
+        };
+
+        if (w.kind === 'combo' || w.kind === 'multi' || w.kind === 'text') {
+          wg.append(svg('rect', { width: W, height: w.h, rx: 5, class: 'tc-widget-box' }));
+          const l = svg('text', { x: 8, y: w.h / 2 + 4, class: 'tc-widget-label' });
+          l.textContent = w.label;
+          wg.append(l);
+          const lw = 8 + w.label.length * 11 + 8;
+          if (w.kind === 'text') {
+            mkFoInput(lw, 1, W - lw - 8, w.h - 2, false, 'right');
+          } else {
+            const v = svg('text', {
+              x: W - 22,
+              y: w.h / 2 + 4,
+              class: 'tc-widget-value' + (w.empty ? ' muted' : ''),
+              'text-anchor': 'end'
+            });
+            v.textContent = fitText(w.value || '', W - 22 - lw, 11);
+            wg.append(v, svg('path', { d: `M${W - 15},${w.h / 2 - 2} l3.5,3.5 l3.5,-3.5`, class: 'tc-widget-chev' }));
+            wg.addEventListener('pointerdown', ev => { if (ev.button === 0 && !spaceDown) ev.stopPropagation(); });
+            wg.addEventListener('click', ev => { ev.stopPropagation(); openPWidgetPop(pid, w); });
+            wg.addEventListener('dblclick', ev => ev.stopPropagation());
+          }
+        } else if (w.kind === 'area') {
+          const l = svg('text', { x: 2, y: 10, class: 'tc-widget-label' });
+          l.textContent = w.label;
+          wg.append(l);
+          mkFoInput(0, 14, W, w.h - 14, true, '');
+        } else if (w.kind === 'log') {
+          const l = svg('text', { x: 2, y: 10, class: 'tc-widget-label' });
+          l.textContent = `最新记录 · 共 ${w.total} 条`;
+          wg.append(l);
+          if (!w.entries.length) {
+            const t = svg('text', { x: 2, y: 26, class: 'tc-pw-line muted' });
+            t.textContent = '节点回复里写「#看板 …」会记到这里';
+            wg.append(t);
+          } else {
+            w.entries.forEach((e, idx) => {
+              const t = svg('text', { x: 2, y: 26 + idx * 15, class: 'tc-pw-line' });
+              t.textContent = fitText(nodeNameOf(e.by) + '：' + e.text, W - 4, 11);
+              wg.append(t);
+            });
+          }
+        }
+        g.append(wg);
+        y += w.h + PW_GAP;
+      }
+    }
+
+    function feedLabel(f) {
+      const prov = providersOf()[f.from];
+      if (prov) return prov.name;
+      const src = (adapter.getNodes() || []).find(n => n.id === f.from);
+      return (src?.name || '节点') + '的' + (f.out === 'conclusion' ? '结论' : '产物');
+    }
+
+    function feedEnds(f, pos, ppos) {
+      const to = pos[f.to];
+      if (!to) return null;
+      const ry = rowY(f.to, f.port);
+      if (ry == null) return null;
+      const b = { x: to.x, y: to.y + ry };
+      if (providersOf()[f.from]) {
+        const p = ppos[f.from];
+        if (!p) return null;
+        return { a: { x: p.x + PW, y: p.y + (isCollapsed(f.from) ? 12 : P_OUT_Y) }, b };
+      }
+      const src = pos[f.from];
+      if (!src) return null;
+      const op = OUT_PORTS.find(o => o.out === f.out) || OUT_PORTS[0];
+      return { a: { x: src.x + NODE_W, y: src.y + (src.c ? TITLE_H / 2 : op.y) }, b };
+    }
+
+    async function saveMixedLayout(nodesMap) {
+      const pv = providersOf();
+      const mem = {};
+      const pro = {};
+      for (const [id, p] of Object.entries(nodesMap)) {
+        (pv[id] ? pro : mem)[id] = p;
+      }
+      if (Object.keys(mem).length && adapter.onSavePositions) await adapter.onSavePositions(mem);
+      if (Object.keys(pro).length && adapter.portAction) await adapter.portAction('portProviderMove', { nodes: pro });
+    }
+
+    async function setCollapsedIds(ids, collapsed) {
+      const filtered = ids.filter(k => isCollapsed(k) !== collapsed);
+      if (!filtered.length || !adapter.onSetCollapsed) return;
+      await adapter.onSetCollapsed(filtered, collapsed);
+      record(collapsed ? '折叠节点' : '展开节点', () => adapter.onSetCollapsed(filtered, !collapsed), () => adapter.onSetCollapsed(filtered, collapsed));
+      draw();
+    }
+
+    function toggleCollapse(ids) {
+      const valid = ids.filter(k => providersOf()[k] || positionsOf()[k]);
+      if (!valid.length) return;
+      void setCollapsedIds(valid, !valid.every(isCollapsed));
+    }
+
+    async function toggleBypass(ids) {
+      const ps = ids.filter(k => providersOf()[k]);
+      const ms = ids.filter(k => !providersOf()[k] && positionsOf()[k]);
+      if (ps.length && adapter.portAction) {
+        const on = !ps.every(isBypassed);
+        await adapter.portAction('portProviderFlags', { ids: ps, bypass: on });
+        record(on ? '跳过接口节点' : '恢复接口节点', () => adapter.portAction('portProviderFlags', { ids: ps, bypass: !on }), () => adapter.portAction('portProviderFlags', { ids: ps, bypass: on }));
+      }
+      if (ms.length && adapter.onToggleNodesEnabled) {
+        await adapter.onToggleNodesEnabled(ms);
+      }
+      draw();
+    }
+
+    // ---------------- Groups ----------------
+    const rectInGroup = (r, g) => r.x >= g.x - 1 && r.y >= g.y - 1 && r.x + r.w <= g.x + g.w + 1 && r.y + r.h <= g.y + g.h + 1;
+    const nodesInGroup = g => Object.entries(allNodeRects()).filter(([, r]) => rectInGroup(r, g)).map(([id]) => id);
+    function boundsOfIds(ids) {
+      const rs = allNodeRects();
+      const list = ids.map(id => rs[id]).filter(Boolean);
+      if (!list.length) return null;
+      const x1 = Math.min(...list.map(r => r.x));
+      const y1 = Math.min(...list.map(r => r.y));
+      const x2 = Math.max(...list.map(r => r.x + r.w));
+      const y2 = Math.max(...list.map(r => r.y + r.h));
+      return {
+        x: Math.round(x1 - GROUP_PAD),
+        y: Math.round(y1 - GROUP_PAD - GROUP_HEAD),
+        w: Math.round(x2 - x1 + GROUP_PAD * 2),
+        h: Math.round(y2 - y1 + GROUP_PAD * 2 + GROUP_HEAD)
+      };
+    }
+
+    async function saveGroups(next, label) {
+      if (!adapter.onSaveGroups) return;
+      const before = JSON.parse(JSON.stringify(adapter.getGroups?.() || []));
+      await adapter.onSaveGroups(next);
+      record(label, () => adapter.onSaveGroups(before), () => adapter.onSaveGroups(next));
+      gLocal = {};
+      draw();
+    }
+
+    function createGroup(at) {
+      const ids = [...selection];
+      let b = ids.length ? boundsOfIds(ids) : null;
+      if (!b) {
+        const pt = at || lastWorldPt || toWorld(innerWidth / 2, innerHeight / 2);
+        b = { x: Math.round(pt.x - 200), y: Math.round(pt.y - 40), w: 400, h: 260 };
+      }
+      const id = 'g_' + Math.random().toString(36).slice(2, 12);
+      const next = [...(adapter.getGroups?.() || []), { id, title: '分组', color: GROUP_COLORS[6][1], ...b }];
+      gSel = id;
+      selection.clear();
+      void saveGroups(next, '新建分组').then(() => setTimeout(() => renameGroup(id), 50));
+    }
+
+    function renameGroup(gid) {
+      const g = groupsOf().find(x => x.id === gid);
+      if (!g) return;
+      openInlineWorldInput(g.x + 8, g.y + 4, Math.max(120, g.w - 16), GROUP_HEAD - 8, g.title, {
+        max: 60,
+        cls: 'tc-pedit tc-gedit',
+        onDone: val => {
+          const trimmed = val.trim();
+          if (trimmed && trimmed !== g.title) {
+            void saveGroups((adapter.getGroups?.() || []).map(x => (x.id === gid ? { ...x, title: trimmed } : x)), '分组改名');
+          }
+        }
+      });
+    }
+
+    function groupMenu(gid, ev) {
+      const g = groupsOf().find(x => x.id === gid);
+      if (!g) return;
+      gSel = gid;
+      selection.clear();
+      drawGroups();
+      const inner = nodesInGroup(g);
+      showMenu(ev.clientX, ev.clientY, [
+        { head: `分组「${g.title}」· ${inner.length} 个节点` },
+        { label: '重命名', key: 'F2', run: () => renameGroup(gid) },
+        { label: '颜色', sub: () => GROUP_COLORS.map(([nm, c]) => ({ label: nm + (c === g.color ? '  ✓' : ''), color: c, run: () => void saveGroups((adapter.getGroups?.() || []).map(x => (x.id === gid ? { ...x, color: c } : x)), '分组换色') })) },
+        { label: '适应内容', disabled: !inner.length, run: () => { const b = boundsOfIds(inner); if (b) void saveGroups((adapter.getGroups?.() || []).map(x => (x.id === gid ? { ...x, ...b } : x)), '分组适应内容'); } },
+        { label: '选中组内节点', disabled: !inner.length, run: () => { gSel = null; selection = new Set(inner); adapter.onSelectionChange?.([...selection]); draw(); } },
+        '-',
+        { label: '删除分组（保留节点）', key: 'Del', danger: true, run: () => { if (gSel === gid) gSel = null; void saveGroups((adapter.getGroups?.() || []).filter(x => x.id !== gid), '删除分组'); } }
+      ]);
+    }
+
+    function drawGroups() {
+      if (gDrag) return;
+      groupsG.replaceChildren();
+      for (const g of groupsOf()) {
+        const G = svg('g', {
+          class: 'tc-group' + (gSel === g.id ? ' selected' : ''),
+          transform: `translate(${g.x},${g.y})`,
+          'data-gid': g.id
+        });
+        G.style.setProperty('--group-color', g.color || GROUP_COLORS[6][1]);
+        G.append(svg('rect', { width: g.w, height: g.h, rx: 8, class: 'tc-group-box' }));
+        const head = svg('path', {
+          d: `M0,8 a8,8 0 0 1 8,-8 h${g.w - 16} a8,8 0 0 1 8,8 v${GROUP_HEAD - 8} h-${g.w} z`,
+          class: 'tc-group-head'
+        });
+        const t = svg('text', { x: 12, y: 20, class: 'tc-group-title' });
+        t.textContent = fitText(g.title, g.w - 24, 13);
+        const rz = svg('path', {
+          d: `M${g.w - 2},${g.h - 16} L${g.w - 2},${g.h - 2} L${g.w - 16},${g.h - 2} z`,
+          class: 'tc-group-resize'
+        });
+        G.append(head, t, rz);
+
+        head.addEventListener('pointerdown', ev => {
+          if (ev.button !== 0 || spaceDown) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          closeMenus();
+          const inner = nodesInGroup(g);
+          const rs = allNodeRects();
+          gDrag = {
+            id: g.id, mode: 'move', sx: ev.clientX, sy: ev.clientY,
+            orig: { x: g.x, y: g.y, w: g.w, h: g.h },
+            nodes: Object.fromEntries(inner.map(k => [k, { x: rs[k].x, y: rs[k].y }])),
+            moved: false
+          };
+          try { head.setPointerCapture(ev.pointerId); } catch {}
+        });
+        rz.addEventListener('pointerdown', ev => {
+          if (ev.button !== 0 || spaceDown) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          gDrag = { id: g.id, mode: 'size', sx: ev.clientX, sy: ev.clientY, orig: { x: g.x, y: g.y, w: g.w, h: g.h }, nodes: {}, moved: false };
+          try { rz.setPointerCapture(ev.pointerId); } catch {}
+        });
+        const onGMove = ev => {
+          if (!gDrag) return;
+          const dx = (ev.clientX - gDrag.sx) / view.k;
+          const dy = (ev.clientY - gDrag.sy) / view.k;
+          if (Math.abs(ev.clientX - gDrag.sx) + Math.abs(ev.clientY - gDrag.sy) > 3) gDrag.moved = true;
+          if (!gDrag.moved) return;
+          const snap = ev.shiftKey ? (v => Math.round(v / GRID) * GRID) : Math.round;
+          const o = gDrag.orig;
+          if (gDrag.mode === 'move') {
+            gLocal[gDrag.id] = { x: snap(o.x + dx), y: snap(o.y + dy) };
+            for (const [k, p] of Object.entries(gDrag.nodes)) {
+              localPos[k] = { x: snap(p.x + dx), y: snap(p.y + dy) };
+              const elNode = nodesG.querySelector(`[data-id="${CSS.escape(k)}"]`) || pnodesG.querySelector(`[data-pid="${CSS.escape(k)}"]`);
+              elNode?.setAttribute('transform', `translate(${localPos[k].x},${localPos[k].y})`);
+            }
+            redrawEdgesOnly();
+          } else {
+            gLocal[gDrag.id] = { w: Math.max(160, snap(o.w + dx)), h: Math.max(90, snap(o.h + dy)) };
+          }
+          const cur = groupsOf().find(x => x.id === gDrag.id);
+          if (cur) {
+            G.setAttribute('transform', `translate(${cur.x},${cur.y})`);
+            G.children[0].setAttribute('width', cur.w);
+            G.children[0].setAttribute('height', cur.h);
+            head.setAttribute('d', `M0,8 a8,8 0 0 1 8,-8 h${cur.w - 16} a8,8 0 0 1 8,8 v${GROUP_HEAD - 8} h-${cur.w} z`);
+            rz.setAttribute('d', `M${cur.w - 2},${cur.h - 16} L${cur.w - 2},${cur.h - 2} L${cur.w - 16},${cur.h - 2} z`);
+          }
+          renderMinimap();
+        };
+        const onGUp = () => {
+          if (!gDrag) return;
+          const d = gDrag;
+          gDrag = null;
+          if (!d.moved) {
+            gSel = d.id;
+            selection.clear();
+            selectedEdge = null;
+            selectedFeed = null;
+            draw();
+            return;
+          }
+          const cur = gLocal[d.id] || {};
+          const next = (adapter.getGroups?.() || []).map(x => (x.id === d.id ? { ...x, ...cur } : x));
+          const movedNodes = Object.fromEntries(Object.keys(d.nodes).map(k => [k, { ...localPos[k] }]));
+          (async () => {
+            try {
+              if (adapter.onSaveGroups) await adapter.onSaveGroups(next);
+              if (Object.keys(movedNodes).length) await saveMixedLayout(movedNodes);
+            } catch (err) {
+              adapter.toast?.(err.message || String(err), true);
+            } finally {
+              gLocal = {};
+              draw();
+            }
+          })();
+        };
+        for (const hEl of [head, rz]) {
+          hEl.addEventListener('pointermove', onGMove);
+          hEl.addEventListener('pointerup', onGUp);
+          hEl.addEventListener('click', ev => ev.stopPropagation());
+        }
+        head.addEventListener('dblclick', ev => {
+          ev.stopPropagation();
+          ev.preventDefault();
+          const inner = nodesInGroup(g);
+          gSel = inner.length ? null : g.id;
+          selection = new Set(inner);
+          adapter.onSelectionChange?.([...selection]);
+          draw();
+        });
+        head.addEventListener('contextmenu', ev => { ev.preventDefault(); ev.stopPropagation(); groupMenu(g.id, ev); });
+        groupsG.append(G);
+      }
+    }
+
+    // ---------------- Wiring (manage / peer / feed) ----------------
+    function drawGhostWires(wObj, paths) {
+      for (const p of wObj.ghosts || []) p.remove();
+      wObj.ghosts = (paths || []).map(d => {
+        const p = svg('path', { d, class: (wObj.path.getAttribute('class') || 'tc-wire') + ' tc-wire-ghost' });
+        worldG.append(p);
+        return p;
+      });
+    }
+
+    function wireHit(pt, skipId) {
+      for (const [id, p] of Object.entries(positionsOf())) {
+        if (id === skipId) continue;
+        if (pt.x >= p.x - 10 && pt.x <= p.x + NODE_W + 10 && pt.y >= p.y - 10 && pt.y <= p.y + p.h + 10) return id;
+      }
+      return null;
+    }
+
+    function multiTargets(hitId, skipList) {
+      const pos = positionsOf();
+      const ts = [...selection].filter(k => pos[k] && !skipList.includes(k));
+      return ts.length > 1 && ts.includes(hitId) ? ts : null;
+    }
+
+    function wireStart(id, side, ev) {
+      const pos = positionsOf()[id];
+      if (!pos) return;
+      let from = id;
+      let type = side === 'out' ? 'manage' : side === 'in' ? 'manage-up' : 'peer';
+      let lift = null;
+      if (side === 'in') {
+        const up = (adapter.getEdges?.() || []).filter(e => e.type === 'manage' && e.to === id);
+        if (up.length) {
+          const lastUp = up[up.length - 1];
+          lift = lastUp.from + '>' + lastUp.to;
+          from = lastUp.from;
+          type = 'manage';
+        }
+      }
+      wire = {
+        id, side, from, type, lift,
+        sx: ev.clientX, sy: ev.clientY,
+        anchorId: lift ? from : id,
+        anchorSide: lift ? 'out' : side,
+        target: null,
+        path: svg('path', { class: 'tc-wire' + (type === 'peer' ? ' tc-wire-peer' : '') })
+      };
+      worldG.append(wire.path);
+      stageEl.classList.add('tc-wiring');
+      try { svgEl.setPointerCapture(ev.pointerId); } catch {}
+      selectedEdge = null;
+      draw(true);
+      wireMove(ev);
+    }
+
+    function wireMove(ev) {
+      if (!wire) return;
+      const pos = positionsOf();
+      const a = pos[wire.anchorId];
+      if (!a) return;
+      const s = portXY(a, wire.anchorSide);
+      const pt = toWorld(ev.clientX, ev.clientY);
+      wire.cx = ev.clientX;
+      wire.cy = ev.clientY;
+      const t = wireHit(pt, wire.type === 'manage-up' ? wire.id : wire.from);
+      let end = pt;
+      let endSide = null;
+      if (t) {
+        const tp = pos[t];
+        endSide = wire.type === 'peer' ? (tp.x + NODE_W / 2 < s.x ? 'right' : 'left') : wire.type === 'manage-up' ? 'out' : 'in';
+        end = portXY(tp, endSide);
+      }
+      wire.path.setAttribute('d', spline(s, wire.anchorSide, end, endSide));
+      const multi = t && !wire.lift && selection.has(t) ? multiTargets(t, [wire.id, wire.from]) : null;
+      wire.target = t;
+      wire.targets = multi;
+      for (const g of nodesG.querySelectorAll('.tc-node.wire-target')) g.classList.remove('wire-target');
+      for (const k of (multi || (t ? [t] : []))) {
+        nodesG.querySelector(`[data-id="${CSS.escape(k)}"]`)?.classList.add('wire-target');
+      }
+      drawGhostWires(wire, multi && multi.filter(k => k !== t).map(k => {
+        const tp = pos[k];
+        const s2 = wire.type === 'peer' ? (tp.x + NODE_W / 2 < s.x ? 'right' : 'left') : wire.type === 'manage-up' ? 'out' : 'in';
+        return spline(s, wire.anchorSide, portXY(tp, s2), s2);
+      }));
+    }
+
+    function wireCancel() {
+      const w = wire;
+      wire = null;
+      if (!w) return null;
+      w.path.remove();
+      drawGhostWires(w, null);
+      stageEl.classList.remove('tc-wiring');
+      for (const g of nodesG.querySelectorAll('.tc-node.wire-target')) g.classList.remove('wire-target');
+      return w;
+    }
+
+    async function wireEnd() {
+      const w = wireCancel();
+      if (!w) return;
+      const t = w.target;
+      try {
+        if (w.lift) {
+          const [from, to] = w.lift.split('>');
+          if (t !== to) {
+            if (t && t !== from) await adapter.onReconnectManage?.(from, to, t);
+            else if (!t) await adapter.onDisconnectEdge?.({ from, to, type: 'manage' });
+          }
+        } else if (t) {
+          const tgts = w.targets?.length > 1 ? w.targets : [t];
+          if (w.type === 'peer') await adapter.onConnectPeers?.(w.id, tgts);
+          else if (w.type === 'manage-up') await adapter.onConnectManage?.(tgts, [w.id]);
+          else await adapter.onConnectManage?.([w.id], tgts);
+        } else if (w.cx !== undefined && Math.hypot(w.cx - w.sx, w.cy - w.sy) > 8) {
+          draw();
+          openAddPop(w.cx, w.cy, toWorld(w.cx, w.cy), w);
+          return;
+        }
+      } catch (err) {
+        adapter.toast?.(err.message || String(err), true);
+      }
+      draw();
+    }
+
+    function fwireStart(spec, ev) {
+      const pos = spec.provider ? providerPosOf()[spec.from] : positionsOf()[spec.from];
+      if (!pos) return;
+      fwire = {
+        ...spec,
+        ax: pos.x + spec.a.x,
+        ay: pos.y + spec.a.y,
+        target: null,
+        path: svg('path', { class: 'tc-wire tc-fwire' })
+      };
+      fwire.path.style.setProperty('--port-color', PORT_COLORS[spec.port] || '#888');
+      worldG.append(fwire.path);
+      stageEl.classList.add('tc-wiring');
+      try { svgEl.setPointerCapture(ev.pointerId); } catch {}
+      selectedFeed = null;
+      fwireMove(ev);
+    }
+
+    function fwireMove(ev) {
+      if (!fwire) return;
+      const pt = toWorld(ev.clientX, ev.clientY);
+      const pos = positionsOf();
+      let t = wireHit(pt, null);
+      if (t && fwire.owner && t === fwire.owner) t = null;
+      let end = pt;
+      if (t) {
+        const tp = pos[t];
+        const ry = rowY(t, fwire.port);
+        end = { x: tp.x, y: tp.y + (ry == null ? NODE_H + 2 + portRowsFor(t).length * PROW + PROW / 2 : ry) };
+      }
+      fwire.path.setAttribute('d', spline({ x: fwire.ax, y: fwire.ay }, 'right', end, 'left'));
+      fwire.target = t;
+      for (const g of nodesG.querySelectorAll('.tc-node.wire-target')) g.classList.remove('wire-target');
+      if (t) nodesG.querySelector(`[data-id="${CSS.escape(t)}"]`)?.classList.add('wire-target');
+    }
+
+    function fwireCancel() {
+      const w = fwire;
+      fwire = null;
+      if (!w) return null;
+      w.path.remove();
+      stageEl.classList.remove('tc-wiring');
+      for (const g of nodesG.querySelectorAll('.tc-node.wire-target')) g.classList.remove('wire-target');
+      return w;
+    }
+
+    async function fwireEnd() {
+      const w = fwireCancel();
+      if (!w || !w.target || !adapter.portAction) { draw(); return; }
+      const input = { from: w.from, to: w.target, port: w.port, ...(w.out ? { out: w.out } : {}) };
+      try {
+        const res = await adapter.portAction('portFeed', input);
+        const old = res?.replaced || [];
+        if (res?.feed?.id) {
+          record('连接接口', async () => {
+            await adapter.portAction('portUnfeed', { id: res.feed.id });
+            for (const f of old) await adapter.portAction('portFeed', { from: f.from, to: f.to, port: f.port, out: f.out, mode: f.mode });
+          }, () => adapter.portAction('portFeed', input));
+        }
+      } catch (err) {
+        adapter.toast?.(err.message || String(err), true);
+      }
+      draw();
+    }
+
+    // ---------------- Search / Add Node Dialog (.tc-nsearch) ----------------
+    function openAddPop(cx, cy, atWorld, pendingWire = null) {
+      closeMenus();
+      const at = atWorld || toWorld(cx, cy);
+      searchState = { at, wire: pendingWire, index: 0, rows: [], cat: 'all' };
+      const box = el('div', null, 'tc-search tc-nsearch');
+      box.setAttribute('role', 'dialog');
+      box.setAttribute('aria-label', '搜索或添加节点');
+      for (const evt of ['pointerdown', 'dblclick', 'contextmenu', 'wheel']) {
+        box.addEventListener(evt, ev => ev.stopPropagation());
+      }
+      const input = el('input');
+      input.type = 'search';
+      input.className = 'tc-search-input tc-nsearch-input';
+      input.placeholder = pendingWire ? '搜索目标节点或新建下游节点…' : '搜索画布节点或添加接口节点…';
+      const tabs = el('div', null, 'tc-nsearch-tabs');
+      tabs.setAttribute('role', 'tablist');
+      const primaryTabLabel = adapter.primaryCategoryLabel || '工作节点';
+      for (const [k, label] of [['all', '全部'], ['member', primaryTabLabel], ['node', '接口节点']]) {
+        const b = el('button', label, 'tc-nsearch-tab');
+        b.type = 'button';
+        b.dataset.cat = k;
+        b.setAttribute('role', 'tab');
+        b.addEventListener('mousedown', ev => ev.preventDefault());
+        b.onclick = () => { searchState.cat = k; searchState.index = 0; drawAddPop(); input.focus(); };
+        tabs.append(b);
+      }
+      const bodyEl = el('div', null, 'tc-nsearch-body');
+      const list = el('div', null, 'tc-search-list tc-nsearch-list');
+      list.setAttribute('role', 'listbox');
+      const prev = el('div', null, 'tc-nsearch-preview');
+      bodyEl.append(list, prev);
+      const foot = el('div', '↑↓ 选择　Enter 确认　Tab 切换分类　Esc 关闭', 'tc-nsearch-foot');
+      box.append(input, tabs, bodyEl, foot);
+
+      const markText = (txt, q) => {
+        const sp = el('span', null, 'tc-nsearch-name');
+        const s = String(txt || '');
+        const idx = q ? s.toLowerCase().indexOf(q) : -1;
+        if (idx < 0) { sp.textContent = s; return sp; }
+        sp.append(document.createTextNode(s.slice(0, idx)), el('mark', s.slice(idx, idx + q.length)), document.createTextNode(s.slice(idx + q.length)));
+        return sp;
+      };
+
+      const drawPreview = x => {
+        prev.replaceChildren();
+        if (!x) return;
+        const card = el('div', null, 'tc-nprev-card');
+        if (x.kind === 'member') {
+          const h = el('div', null, 'tc-nprev-head');
+          const av = el('span', initialOf(x.name), 'tc-nsearch-avatar');
+          av.style.background = x.color || colorOf(x.key);
+          h.append(av, el('span', x.name, 'tc-nprev-title'));
+          card.append(h);
+          const kv = (k, v) => { const r = el('div', null, 'tc-nprev-row'); r.append(el('span', k), el('b', v)); card.append(r); };
+          if (x.roleText) kv(adapter.primaryWidgetLabel || '职责', x.roleText);
+          if (x.modelText) kv('模型', x.modelText);
+          const pts = el('div', null, 'tc-nprev-ports');
+          pts.append(el('span', '● 上级　● 协作'), el('span', '下级 ●　协作 ●'));
+          card.append(pts);
+          prev.append(card, el('div', pendingWire ? '选中后立即与该节点建立连线。' : '回车定位并选中画布上的该节点。', 'tc-nprev-note'));
+        } else if (x.kind === 'node') {
+          const h = el('div', null, 'tc-nprev-head tc-nprev-nodehead');
+          h.style.setProperty('--tag', x.color);
+          h.append(el('span', x.name, 'tc-nprev-title'));
+          card.append(h);
+          const r = el('div', null, 'tc-nprev-row');
+          r.append(el('span', '接到'), el('b', '节点的「' + x.portLabel + '」接口'));
+          card.append(r);
+          if (x.hint) card.append(el('div', x.hint, 'tc-nprev-hint'));
+          const o = el('div', null, 'tc-nprev-ports');
+          o.append(el('span', ''), el('span', '输出 ●'));
+          card.append(o);
+          prev.append(card, el('div', '从右侧输出口拖到节点上，自动为该节点叠加或覆盖此项设置。', 'tc-nprev-note'));
+        } else {
+          prev.append(el('div', '在当前位置创建一个新的工作节点。', 'tc-nprev-note'));
+        }
+      };
+
+      function drawAddPop() {
+        if (!searchEl || !searchState) return;
+        const q = input.value.trim().toLowerCase();
+        for (const b of tabs.querySelectorAll('.tc-nsearch-tab')) {
+          b.setAttribute('aria-selected', String(b.dataset.cat === searchState.cat));
+        }
+        const entries = [];
+        for (const n of (adapter.getNodes() || [])) {
+          if (pendingWire && n.id === pendingWire.id) continue;
+          entries.push({
+            kind: 'member',
+            key: n.id,
+            name: n.name,
+            color: n.color,
+            roleText: n.primaryValue || '',
+            modelText: n.modelValue || '',
+            sub: [n.statusText, n.modelValue].filter(Boolean).join(' · '),
+            tag: primaryTabLabel,
+            run: () => {
+              const s = searchState;
+              closeMenus();
+              if (s?.wire) {
+                if (s.wire.type === 'peer') void adapter.onConnectPeers?.(s.wire.id, [n.id]);
+                else if (s.wire.type === 'manage-up') void adapter.onConnectManage?.([n.id], [s.wire.id]);
+                else void adapter.onConnectManage?.([s.wire.id], [n.id]);
+                return;
+              }
+              selection = new Set([n.id]);
+              adapter.onSelectionChange?.([n.id]);
+              animView(centerSelection);
+              draw();
+            }
+          });
+        }
+        if (!pendingWire) {
+          const ports = pcat().ports || {};
+          for (const [type, p] of Object.entries(pcat().providers || {})) {
+            const port = ports[p.port] || {};
+            entries.push({
+              kind: 'node',
+              key: type,
+              name: p.label,
+              sub: '接到节点的「' + (port.label || p.port) + '」接口',
+              hint: port.hint || '',
+              color: PORT_COLORS[p.port] || '#888',
+              portLabel: port.label || p.port,
+              tag: '接口',
+              run: () => {
+                const s = searchState;
+                closeMenus();
+                if (s) void addProvider(type, { x: Math.round(s.at.x - PW / 2), y: Math.round(s.at.y - PH / 2) });
+              }
+            });
+          }
+        }
+        const filtered = entries.filter(x => {
+          if (searchState.cat !== 'all' && x.kind !== searchState.cat) return false;
+          if (!q) return true;
+          return [x.name, x.sub, x.roleText, x.hint].some(s => String(s || '').toLowerCase().includes(q));
+        });
+        list.replaceChildren();
+        searchState.rows = [];
+        let lastKind = null;
+        for (const x of filtered) {
+          if (!q && searchState.cat === 'all' && x.kind !== lastKind) {
+            list.append(el('div', x.kind === 'member' ? primaryTabLabel : '接口节点', 'tc-nsearch-group'));
+            lastKind = x.kind;
+          }
+          const idx = searchState.rows.length;
+          const row = el('div', null, 'tc-search-item tc-nsearch-item');
+          row.dataset.kind = x.kind;
+          const ic = x.kind === 'member'
+            ? el('span', initialOf(x.name), 'tc-nsearch-avatar')
+            : el('span', null, 'tc-nsearch-dot');
+          ic.style.background = x.color || colorOf(x.key);
+          const tx = el('span', null, 'tc-nsearch-text');
+          tx.append(markText(x.name, q), el('span', x.sub, 'tc-nsearch-sub'));
+          const tag = el('span', x.kind === 'node' ? x.portLabel : x.tag, 'tc-nsearch-tag');
+          if (x.kind === 'node') tag.style.setProperty('--tag', x.color);
+          row.append(ic, tx, tag);
+          row.addEventListener('mousedown', ev => ev.preventDefault());
+          row.addEventListener('mouseenter', () => { searchState.index = idx; syncActive(); });
+          row.onclick = x.run;
+          list.append(row);
+          searchState.rows.push({ node: row, run: x.run, x });
+        }
+        if (!searchState.rows.length) {
+          list.append(el('div', q ? `没有匹配「${q}」的节点` : '暂无可匹配节点', 'tc-search-empty'));
+        }
+        if (searchState.cat !== 'node' && adapter.canAddNode?.() && adapter.onAddNode) {
+          const newRow = el('div', '＋ 新建工作节点…', 'tc-search-item tc-search-new tc-nsearch-item');
+          const idx = searchState.rows.length;
+          const run = () => {
+            const s = searchState;
+            closeMenus();
+            if (s) adapter.onAddNode(s.wire?.id || null, s.at);
+          };
+          newRow.addEventListener('mousedown', ev => ev.preventDefault());
+          newRow.addEventListener('mouseenter', () => { searchState.index = idx; syncActive(); });
+          newRow.onclick = run;
+          list.append(newRow);
+          searchState.rows.push({ node: newRow, run, x: { kind: 'new' } });
+        }
+        if (searchState.index >= searchState.rows.length) {
+          searchState.index = Math.max(0, searchState.rows.length - 1);
+        }
+        function syncActive() {
+          searchState.rows.forEach((r, k) => r.node.classList.toggle('active', k === searchState.index));
+          const cur = searchState.rows[searchState.index];
+          if (cur) { cur.node.scrollIntoView({ block: 'nearest' }); drawPreview(cur.x); }
+          else prev.replaceChildren();
+        }
+        syncActive();
+      }
+
+      input.addEventListener('input', () => { searchState.index = 0; drawAddPop(); });
+      input.addEventListener('keydown', ev => {
+        if (ev.isComposing) return;
+        const n = searchState.rows.length;
+        if (ev.key === 'ArrowDown') { ev.preventDefault(); searchState.index = n ? (searchState.index + 1) % n : 0; drawAddPop(); }
+        else if (ev.key === 'ArrowUp') { ev.preventDefault(); searchState.index = n ? (searchState.index - 1 + n) % n : 0; drawAddPop(); }
+        else if (ev.key === 'Enter') { ev.preventDefault(); searchState.rows[searchState.index]?.run(); }
+        else if (ev.key === 'Tab') {
+          ev.preventDefault();
+          const cats = ['all', 'member', 'node'];
+          searchState.cat = cats[(cats.indexOf(searchState.cat) + (ev.shiftKey ? 2 : 1)) % 3];
+          searchState.index = 0;
+          drawAddPop();
+        } else if (ev.key === 'Escape') {
+          ev.preventDefault();
+          ev.stopPropagation();
+          closeMenus();
+        }
+      });
+
+      document.body.append(box);
+      searchEl = box;
+      drawAddPop();
+      placePop(box, cx, cy);
+      setTimeout(() => input.focus(), 0);
+    }
+
+    // ---------------- Draw Canvas ----------------
+    function redrawEdgesOnly() {
+      drawFeeds();
+      const pos = positionsOf();
+      const edges = adapter.getEdges?.() || [];
+      const children = [...edgesG.children];
+      let i = 0;
+      for (const edge of edges) {
+        const a = pos[edge.from];
+        const b = pos[edge.to];
+        if (!a || !b) continue;
+        const d = edgePath(a, b, edge.type);
+        const p = children[i++];
+        p?.setAttribute('d', d);
+        children[i++]?.setAttribute('d', d);
+        const dot = children[i++];
+        if (p && dot) placeMidDot(dot, p);
+      }
+      for (const f of flowsG.querySelectorAll('.tc-flow')) {
+        const a = pos[f.dataset.from];
+        const b = pos[f.dataset.to];
+        if (a && b) f.setAttribute('d', edgePath(a, b, f.dataset.type));
+      }
+    }
+
+    function drawFeeds() {
+      feedsG.replaceChildren();
+      const pos = positionsOf();
+      const ppos = providerPosOf();
+      const vias = [];
+      const nodeNameOf = id => (adapter.getNodes() || []).find(n => n.id === id)?.name || id;
+      for (const f of feedsOf()) {
+        const ends = feedEnds(f, pos, ppos);
+        if (!ends) continue;
+        const vp = viaLocal[f.id] || f.via || [];
+        const d = vp.length ? viaPath(ends.a, vp, ends.b) : spline(ends.a, 'right', ends.b, 'left');
+        const sel = selectedFeed === f.id;
+        const color = PORT_COLORS[f.port] || '#888';
+        if (vp.length) vias.push([f, ends]);
+        const pathEl = svg('path', {
+          d,
+          'data-fid': f.id,
+          class: 'tc-feed' + (sel ? ' selected' : '') + (f.mode === 'override' ? ' override' : '') + (isBypassed(f.from) ? ' bypassed' : '')
+        });
+        pathEl.style.setProperty('--port-color', color);
+        const hit = svg('path', { d, 'data-fid': f.id, class: 'tc-edge-hit tc-feed-hit' });
+        const t = svg('title');
+        t.textContent = `${feedLabel(f)} → ${nodeNameOf(f.to)} 的「${pcat().ports?.[f.port]?.label || f.port}」口`;
+        hit.append(t);
+        hit.addEventListener('click', ev => {
+          ev.stopPropagation();
+          selectedFeed = sel ? null : f.id;
+          selectedEdge = null;
+          selection.clear();
+          draw();
+        });
+        hit.addEventListener('contextmenu', ev => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          feedContextMenu(f, ev, [f]);
+        });
+        hit.addEventListener('dblclick', ev => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (!adapter.portAction) return;
+          const q = toWorld(ev.clientX, ev.clientY);
+          const pts = [...(f.via || [])];
+          const idx = viaInsertIndex(ends.a, pts, ends.b, q);
+          pts.splice(idx, 0, { x: Math.round(q.x), y: Math.round(q.y) });
+          void adapter.portAction('portFeedVia', { id: f.id, via: pts });
+        });
+        feedsG.append(pathEl, hit);
+      }
+
+      for (const [f] of vias) {
+        const pts = viaLocal[f.id] || f.via || [];
+        const color = PORT_COLORS[f.port] || '#888';
+        pts.forEach((q, idx) => {
+          const c = svg('circle', { cx: q.x, cy: q.y, r: 6, class: 'tc-reroute', 'data-fid': f.id, 'data-i': idx });
+          c.style.setProperty('--port-color', color);
+          const tt = svg('title');
+          tt.textContent = '中继点：拖动移动 · 双击或右键删除';
+          c.append(tt);
+          c.addEventListener('pointerdown', ev => {
+            if (ev.button !== 0) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            viaDrag = { f, idx, sx: ev.clientX, sy: ev.clientY, orig: pts.map(p => ({ ...p })), moved: false };
+            try { c.setPointerCapture(ev.pointerId); } catch {}
+          });
+          c.addEventListener('pointermove', ev => {
+            if (!viaDrag || viaDrag.f.id !== f.id || viaDrag.idx !== idx) return;
+            const dx = (ev.clientX - viaDrag.sx) / view.k;
+            const dy = (ev.clientY - viaDrag.sy) / view.k;
+            if (Math.abs(dx) + Math.abs(dy) > 2) viaDrag.moved = true;
+            const next = viaDrag.orig.map(p => ({ ...p }));
+            next[idx] = { x: Math.round(viaDrag.orig[idx].x + dx), y: Math.round(viaDrag.orig[idx].y + dy) };
+            viaLocal[f.id] = next;
+            c.setAttribute('cx', next[idx].x);
+            c.setAttribute('cy', next[idx].y);
+            const ends2 = feedEnds(f, positionsOf(), providerPosOf());
+            if (ends2) {
+              const d = viaPath(ends2.a, next, ends2.b);
+              for (const elPath of feedsG.querySelectorAll(`[data-fid="${CSS.escape(f.id)}"]:not(circle)`)) {
+                elPath.setAttribute('d', d);
+              }
+            }
+          });
+          c.addEventListener('pointerup', () => {
+            if (!viaDrag || viaDrag.f.id !== f.id) return;
+            const d = viaDrag;
+            viaDrag = null;
+            if (d.moved && adapter.portAction) {
+              const next = viaLocal[f.id] || d.orig;
+              viaLocal = {};
+              void adapter.portAction('portFeedVia', { id: f.id, via: next });
+            } else {
+              viaLocal = {};
+            }
+          });
+          const delVia = ev => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            if (adapter.portAction) void adapter.portAction('portFeedVia', { id: f.id, via: pts.filter((_, j) => j !== idx) });
+          };
+          c.addEventListener('dblclick', delVia);
+          c.addEventListener('contextmenu', delVia);
+          c.addEventListener('click', ev => ev.stopPropagation());
+          feedsG.append(c);
+        });
+      }
+    }
+
+    function feedContextMenu(f, ev, all) {
+      if (!f || !adapter.portAction) return;
+      selectedFeed = f.id;
+      draw();
+      const isList = pcat().ports?.[f.port]?.kind === 'list';
+      const nodeNameOf = id => (adapter.getNodes() || []).find(n => n.id === id)?.name || id;
+      const items = [{ head: `${feedLabel(f)} → ${nodeNameOf(f.to)}（${pcat().ports?.[f.port]?.label || f.port}）` }];
+      if (isList) {
+        items.push({
+          label: f.mode === 'override' ? '改为「合并」：与节点自身设置合并' : '改为「覆盖」：只用接进来的设置',
+          run: () => void adapter.portAction('portFeedMode', { id: f.id, mode: f.mode === 'override' ? 'merge' : 'override' })
+        });
+      }
+      items.push('-', {
+        label: all && all.length > 1 ? `断开此接口的 ${all.length} 根线` : '断开连线',
+        key: 'Del',
+        danger: true,
+        run: () => {
+          const ids = (all && all.length > 1 ? all : [f]).map(x => x.id);
+          selectedFeed = null;
+          void adapter.portAction('portUnfeed', { id: ids });
+        }
+      });
+      showMenu(ev.clientX, ev.clientY, items);
+    }
+
+    function providerMenu(pid, ev) {
+      const p = providersOf()[pid];
+      if (!p) return;
+      selection = new Set([pid]);
+      selectedFeed = null;
+      selectedEdge = null;
+      draw();
+      const mine = feedsOf().filter(f => f.from === pid);
+      showMenu(ev.clientX, ev.clientY, [
+        { head: `${pcat().providers?.[p.type]?.label || p.type}「${p.name}」` },
+        { label: '重命名', key: 'F2', run: () => startProviderRename(pid) },
+        ...(p.type === 'board' ? [{
+          label: '清空看板',
+          disabled: !(pstate().board?.[pid] || []).length,
+          run: () => void adapter.portAction?.('portBoardClear', { id: pid })
+        }] : []),
+        { label: '断开所有接线', disabled: !mine.length, run: () => void adapter.portAction?.('portUnfeed', { id: mine.map(f => f.id) }) },
+        { label: isCollapsed(pid) ? '展开' : '折叠', key: 'Alt+C', run: () => toggleCollapse([pid]) },
+        { label: p.bypass ? '恢复（取消跳过）' : '跳过（Bypass）', key: 'Ctrl+B', run: () => void toggleBypass([pid]) },
+        '-',
+        { label: '删除接口节点', key: 'Del', danger: true, run: () => void deleteProvider(pid) }
+      ]);
+    }
+
+    function drawProviders() {
+      const ppos = providerPosOf();
+      const cat = pcat();
+      const ae = document.activeElement;
+      const keepEl = ae && ae.classList?.contains('tc-pw-input') ? ae.closest('.tc-pnode') : null;
+      const keepId = keepEl?.dataset.pid;
+      for (const c of [...pnodesG.children]) {
+        if (c !== keepEl) c.remove();
+      }
+      for (const [pid, p] of Object.entries(providersOf())) {
+        const at = ppos[pid];
+        const matchesQ = !searchQuery || [p.name, cat.providers?.[p.type]?.label].some(s => String(s || '').toLowerCase().includes(searchQuery.toLowerCase()));
+        if (pid === keepId) {
+          keepEl.setAttribute('transform', `translate(${at.x},${at.y})`);
+          keepEl.classList.toggle('selected', selection.has(pid));
+          keepEl.classList.toggle('uc-dimmed', !matchesQ);
+          continue;
+        }
+        const port = cat.providers?.[p.type]?.port;
+        const color = PORT_COLORS[port] || '#888';
+        const users = feedsOf().filter(f => f.from === pid).length;
+        const pc = isCollapsed(pid);
+        const g = svg('g', {
+          class: 'tc-pnode' + (selection.has(pid) ? ' selected' : '') + (pc ? ' collapsed' : '') + (p.bypass ? ' bypassed' : '') + (!matchesQ ? ' uc-dimmed' : ''),
+          transform: `translate(${at.x},${at.y})`,
+          'data-pid': pid,
+          tabindex: 0
+        });
+        g.style.setProperty('--port-color', color);
+        g.append(svg('rect', { width: PW, height: at.h, rx: NODE_R, class: 'tc-pnode-box' }));
+        const headD = `M0,${NODE_R} a${NODE_R},${NODE_R} 0 0 1 ${NODE_R},-${NODE_R} h${PW - 2 * NODE_R} a${NODE_R},${NODE_R} 0 0 1 ${NODE_R},${NODE_R} v${24 - NODE_R} h-${PW} z`;
+        g.append(svg('path', { d: headD, class: 'tc-pnode-head' }));
+        const kText = svg('text', { x: 22, y: 16, class: 'tc-pnode-kind' });
+        kText.textContent = cat.providers?.[p.type]?.label || p.type;
+        const nText = svg('text', { x: PW - 10, y: 16, class: 'tc-pnode-name', 'text-anchor': 'end' });
+        nText.textContent = p.bypass && pc ? '已跳过 · ' + fitText(p.name, PW - 140, 12) : fitText(p.name, PW - 90, 12);
+        const th = svg('rect', { x: 0, y: 0, width: PW, height: 24, class: 'tc-pnode-titlehit' });
+        g.append(kText, nText, th);
+
+        const tog = svg('g', { class: 'tc-collapse' });
+        tog.append(
+          svg('rect', { x: 0, y: 0, width: 22, height: 24, class: 'tc-collapse-hit' }),
+          svg('path', { d: pc ? 'M8,8 L14,12 L8,16 z' : 'M7,9 L15,9 L11,15 z', class: 'tc-collapse-arrow' })
+        );
+        tog.addEventListener('pointerdown', ev => ev.stopPropagation());
+        tog.addEventListener('click', ev => { ev.stopPropagation(); void setCollapsedIds([pid], !pc); });
+        g.append(tog);
+
+        if (!pc) {
+          const oText = svg('text', { x: PW - 16, y: P_OUT_Y + 4, class: 'tc-pnode-out', 'text-anchor': 'end' });
+          oText.textContent = '→ 节点的「' + (cat.ports?.[port]?.label || port) + '」' + (users ? ' · ' + users + ' 处' : '');
+          g.append(oText);
+          if (p.bypass) {
+            const bpTxt = svg('text', { x: PW - 10, y: P_OUT_Y + 20, class: 'tc-pnode-bypass', 'text-anchor': 'end' });
+            bpTxt.textContent = '已跳过';
+            g.append(bpTxt);
+          }
+          drawPWidgets(g, pid, p);
+        }
+
+        const oy = pc ? 12 : P_OUT_Y;
+        const pg = svg('g', { class: 'tc-port tc-pout' + (users ? ' linked' : ''), transform: `translate(${PW},${oy})` });
+        pg.append(svg('circle', { r: 10, class: 'tc-port-hit' }), svg('circle', { r: PORT_R, class: 'tc-port-dot' }));
+        pg.addEventListener('pointerdown', ev => {
+          if (ev.button !== 0 || spaceDown) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          fwireStart({ from: pid, port, a: { x: PW, y: oy }, provider: true }, ev);
+        });
+        pg.addEventListener('click', ev => ev.stopPropagation());
+        g.append(pg);
+
+        g.addEventListener('pointerdown', ev => {
+          if (ev.button !== 0 || spaceDown) return;
+          ev.stopPropagation();
+          const cur = { ...positionsOf(), ...providerPosOf() };
+          const grp = selection.has(pid) && selection.size > 1 ? [...selection] : [pid];
+          pDrag = {
+            id: pid, sx: ev.clientX, sy: ev.clientY,
+            orig: Object.fromEntries(grp.filter(k => cur[k]).map(k => [k, { x: cur[k].x, y: cur[k].y }])),
+            moved: false
+          };
+          try { g.setPointerCapture(ev.pointerId); } catch {}
+        });
+        g.addEventListener('pointermove', ev => {
+          if (!pDrag || pDrag.id !== pid) return;
+          const dx = (ev.clientX - pDrag.sx) / view.k;
+          const dy = (ev.clientY - pDrag.sy) / view.k;
+          if (Math.abs(ev.clientX - pDrag.sx) + Math.abs(ev.clientY - pDrag.sy) > 3) pDrag.moved = true;
+          if (!pDrag.moved) return;
+          const snap = ev.shiftKey ? (v => Math.round(v / GRID) * GRID) : Math.round;
+          for (const [k, o] of Object.entries(pDrag.orig)) {
+            localPos[k] = { x: snap(o.x + dx), y: snap(o.y + dy) };
+            const elNode = nodesG.querySelector(`[data-id="${CSS.escape(k)}"]`) || pnodesG.querySelector(`[data-pid="${CSS.escape(k)}"]`);
+            elNode?.setAttribute('transform', `translate(${localPos[k].x},${localPos[k].y})`);
+          }
+          redrawEdgesOnly();
+          renderMinimap();
+        });
+        g.addEventListener('pointerup', ev => {
+          if (!pDrag || pDrag.id !== pid) return;
+          const d = pDrag;
+          pDrag = null;
+          if (d.moved) {
+            const next = Object.fromEntries(Object.keys(d.orig).map(k => [k, { ...localPos[k] }]));
+            void saveMixedLayout(next).then(() => record('移动节点', () => saveMixedLayout(d.orig), () => saveMixedLayout(next)));
+            draw();
+          } else {
+            if (ev.shiftKey || ev.ctrlKey || ev.metaKey) {
+              if (selection.has(pid)) selection.delete(pid);
+              else selection.add(pid);
+            } else {
+              selection = new Set([pid]);
+            }
+            selectedEdge = null;
+            selectedFeed = null;
+            draw();
+          }
+        });
+        g.addEventListener('dblclick', ev => {
+          ev.stopPropagation();
+          if (ev.target.closest?.('.tc-pnode-titlehit')) startProviderRename(pid);
+        });
+        g.addEventListener('contextmenu', ev => { ev.preventDefault(); ev.stopPropagation(); providerMenu(pid, ev); });
+        pnodesG.append(g);
+      }
+      if (keepId && !providersOf()[keepId]) keepEl.remove();
+    }
+
+    function matchesNodeFilter(n) {
+      if (statusFilter !== 'all') {
+        if (statusFilter === 'running' && n.tone !== 'running') return false;
+        if (statusFilter === 'ask' && n.tone !== 'ask') return false;
+        if (statusFilter === 'done' && n.tone !== 'done') return false;
+        if (statusFilter === 'error' && n.tone !== 'error') return false;
+      }
+      if (searchQuery) {
+        const q = searchQuery.toLowerCase();
+        return [n.name, n.primaryValue, n.modelValue, n.statusText, n.metaText].some(x => String(x || '').toLowerCase().includes(q));
+      }
+      return true;
+    }
+
+    function renderChipsBar(nodes) {
+      const counts = {
+        all: nodes.length,
+        running: nodes.filter(n => n.tone === 'running').length,
+        ask: nodes.filter(n => n.tone === 'ask').length,
+        done: nodes.filter(n => n.tone === 'done').length,
+        error: nodes.filter(n => n.tone === 'error').length
+      };
+      renderStatusChips(chipsEl, [
+        { key: 'all', label: '全部', count: counts.all, title: '显示全部节点' },
+        { key: 'running', label: adapter.runningChipLabel || '工作中', count: counts.running, title: '只看正在运行的节点' },
+        { key: 'ask', label: '待处理', count: counts.ask, tone: counts.ask ? 'warn' : '', title: '只看待确认或待回答的节点' },
+        { key: 'done', label: '已完成', count: counts.done, title: '只看已完成的节点' },
+        { key: 'error', label: '失败', count: counts.error, tone: counts.error ? 'bad' : '', title: '只看异常或失败的节点' }
+      ], statusFilter, next => {
+        statusFilter = next;
+        draw();
+      });
+    }
+
+    function draw(force = false) {
+      if (!force && (drag || pDrag || gDrag || marquee)) {
+        deferredDraw = true;
+        return;
+      }
+      deferredDraw = false;
+      const nodes = adapter.getNodes() || [];
+      const edges = adapter.getEdges?.() || [];
+      const pos = positionsOf();
+      const nodeById = new Map(nodes.map(n => [n.id, n]));
+
+      renderChipsBar(nodes);
+      edgesG.replaceChildren();
+      flowsG.replaceChildren();
+      nodesG.replaceChildren();
+
+      for (const edge of edges) {
+        const a = pos[edge.from];
+        const b = pos[edge.to];
+        if (!a || !b) continue;
+        const key = `${edge.from}>${edge.to}:${edge.type}`;
+        const sel = selectedEdge === key;
+        const d = edgePath(a, b, edge.type);
+        const fromNode = nodeById.get(edge.from);
+        const toNode = nodeById.get(edge.to);
+        const passed = edge.type === 'manage' && fromNode?.tone === 'done';
+        const pathEl = svg('path', {
+          d,
+          class: 'tc-edge tc-edge-' + edge.type + (sel ? ' selected' : '') + (passed ? ' passed' : '') + (wire?.lift === `${edge.from}>${edge.to}` ? ' lifted' : '')
+        });
+        const onPickEdge = ev => {
+          ev.stopPropagation();
+          selectedEdge = sel ? null : key;
+          selectedFeed = null;
+          selection.clear();
+          adapter.onSelectionChange?.([]);
+          draw();
+        };
+        const hit = svg('path', { d, class: 'tc-edge-hit' });
+        hit.addEventListener('click', onPickEdge);
+        hit.addEventListener('contextmenu', ev => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          selectedEdge = key;
+          selection.clear();
+          draw();
+          adapter.onEdgeContextMenu?.(edge, ev, () => { selectedEdge = null; draw(); });
+        });
+        const mid = svg('circle', { r: 4.5, class: 'tc-edge-dot tc-edge-dot-' + edge.type + (sel ? ' selected' : '') });
+        mid.addEventListener('pointerdown', ev => ev.stopPropagation());
+        mid.addEventListener('click', onPickEdge);
+        mid.addEventListener('contextmenu', ev => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          selectedEdge = key;
+          selection.clear();
+          draw();
+          adapter.onEdgeContextMenu?.(edge, ev, () => { selectedEdge = null; draw(); });
+        });
+        const t = svg('title');
+        t.textContent = edge.type === 'manage'
+          ? `${fromNode?.name || edge.from} → ${toNode?.name || edge.to}`
+          : `${fromNode?.name || edge.from} ⇄ ${toNode?.name || edge.to}（协作）`;
+        hit.append(t);
+        edgesG.append(pathEl, hit, mid);
+        placeMidDot(mid, pathEl);
+        if (fromNode?.tone === 'running' || toNode?.tone === 'running') {
+          flowsG.append(svg('path', {
+            d,
+            class: 'tc-flow tc-flow-' + edge.type,
+            'data-from': edge.from,
+            'data-to': edge.to,
+            'data-type': edge.type
+          }));
+        }
+      }
+
+      for (const n of nodes) {
+        const p = pos[n.id];
+        const rows = portRowsFor(n.id);
+        const g = renderNode({
+          id: n.id,
+          baseId: n.baseId || n.id,
+          name: n.name,
+          color: n.color || colorOf(n.baseId || n.id),
+          avatarUrl: n.avatarUrl || '',
+          x: p.x,
+          y: p.y,
+          height: p.h,
+          collapsed: p.c,
+          selected: selection.has(n.id),
+          disabled: !n.enabled,
+          dimmed: !matchesNodeFilter(n),
+          tone: n.tone || 'idle',
+          statusText: n.statusText || '',
+          statusTip: n.statusTip || n.statusText || '',
+          cardTip: n.cardTip || `${n.name} · ${n.statusText || ''}\n${n.primaryValue || ''}`,
+          spaceDown: () => spaceDown,
+          enabled: n.enabled !== false,
+          canToggleEnabled: n.canToggleEnabled !== false,
+          enabledTip: n.enabledTip || '',
+          onToggleEnabled: n.onToggleEnabled,
+          allowSubagents: Boolean(n.allowSubagents),
+          showSubagentToggle: n.showSubagentToggle !== false,
+          canToggleSubagents: n.canToggleSubagents !== false,
+          subagentTip: n.subagentTip || '',
+          onToggleSubagents: n.onToggleSubagents,
+          primaryWidget: {
+            label: n.primaryLabel || adapter.primaryWidgetLabel || '任务',
+            value: n.primaryValue || '',
+            editable: n.primaryEditable !== false,
+            title: n.primaryTitle || n.primaryValue || '',
+            onClick: anchor => n.onPrimaryClick?.(anchor)
+          },
+          modelWidget: {
+            label: '模型',
+            value: n.modelValue || '',
+            editable: n.modelEditable !== false,
+            title: n.modelTitle || n.modelValue || '',
+            onClick: anchor => n.onModelClick?.(anchor)
+          },
+          metaText: n.metaText || '',
+          customized: isCustomized(n.raw || n),
+          moreOpen: morePanel?.id === n.id,
+          showMore: Boolean(adapter.onSaveNodeCustom),
+          onOpenMore: () => openNodeMorePanel(n.id),
+          actions: n.actions || [],
+          ports: {
+            inLinked: edges.some(e => e.type === 'manage' && e.to === n.id),
+            outLinked: edges.some(e => e.type === 'manage' && e.from === n.id),
+            leftLinked: edges.some(e => e.type === 'peer' && (e.from === n.id || e.to === n.id)),
+            rightLinked: edges.some(e => e.type === 'peer' && (e.from === n.id || e.to === n.id)),
+            activeSide: wire && wire.id === n.id ? wire.side : null,
+            inDisabled: Boolean(n.inDisabled),
+            outDisabled: Boolean(n.outDisabled),
+            leftDisabled: Boolean(n.peerDisabled),
+            rightDisabled: Boolean(n.peerDisabled),
+            onPortDown: (side, ev) => wireStart(n.id, side, ev),
+            onPortClick: (side, portEl, ev) => n.onPortClick?.(side, portEl, ev)
+          },
+          outPorts: {
+            show: true,
+            artifactLinked: feedsOf().some(f => f.from === n.id && f.out === 'artifact'),
+            conclusionLinked: feedsOf().some(f => f.from === n.id && f.out === 'conclusion'),
+            activeOut: fwire && fwire.from === n.id ? fwire.out : null,
+            onOutPortDown: (o, ev) => fwireStart({ from: n.id, out: o.out, port: 'knowledge', a: { x: NODE_W, y: o.y }, owner: n.id }, ev)
+          },
+          portRows: {
+            rows,
+            catalogPorts: pcat().ports || {},
+            feeds: feedsOf().filter(f => f.to === n.id),
+            selectedFeedId: selectedFeed,
+            feedLabel,
+            onSelectFeed: fid => { selectedFeed = selectedFeed === fid ? null : fid; selectedEdge = null; selection.clear(); draw(); },
+            onContextFeed: (f, ev, all) => feedContextMenu(f, ev, all)
+          },
+          subagents: adapter.getNodeSubagents?.(n.id) || [],
+          onToggleCollapse: () => toggleCollapse([n.id])
+        });
+
+        g.addEventListener('pointerdown', ev => {
+          if (ev.button !== 0 || spaceDown) return;
+          ev.stopPropagation();
+          closeMenus();
+          const cur = { ...providerPosOf(), ...positionsOf() };
+          const grp = selection.has(n.id) && selection.size > 1 ? [...selection] : [n.id];
+          drag = {
+            id: n.id,
+            onTitle: Boolean(ev.target.closest?.('.tc-node-titlehit,.tc-node-name')),
+            sx: ev.clientX,
+            sy: ev.clientY,
+            orig: Object.fromEntries(grp.filter(id => cur[id]).map(id => [id, { x: cur[id].x, y: cur[id].y }])),
+            moved: false
+          };
+          try { g.setPointerCapture(ev.pointerId); } catch {}
+        });
+        g.addEventListener('pointermove', ev => {
+          if (!drag || drag.id !== n.id) return;
+          const dx = (ev.clientX - drag.sx) / view.k;
+          const dy = (ev.clientY - drag.sy) / view.k;
+          if (Math.abs(ev.clientX - drag.sx) + Math.abs(ev.clientY - drag.sy) > 3) drag.moved = true;
+          if (!drag.moved) return;
+          const snap = ev.shiftKey ? (v => Math.round(v / GRID) * GRID) : Math.round;
+          for (const [id, o] of Object.entries(drag.orig)) {
+            localPos[id] = { x: snap(o.x + dx), y: snap(o.y + dy) };
+            const elNode = nodesG.querySelector(`[data-id="${CSS.escape(id)}"]`) || pnodesG.querySelector(`[data-pid="${CSS.escape(id)}"]`);
+            elNode?.setAttribute('transform', `translate(${localPos[id].x},${localPos[id].y})`);
+          }
+          redrawEdgesOnly();
+          renderMinimap();
+        });
+        g.addEventListener('pointerup', ev => {
+          if (!drag || drag.id !== n.id) return;
+          const d = drag;
+          drag = null;
+          if (d.moved) {
+            const next = Object.fromEntries(Object.keys(d.orig).map(id => [id, { ...localPos[id] }]));
+            void saveMixedLayout(next).then(() => record('移动节点', () => saveMixedLayout(d.orig), () => saveMixedLayout(next)));
+            draw();
+            return;
+          }
+          const now = Date.now();
+          if (d.onTitle && adapter.canRenameNode?.(n) && titleClick.id === n.id && now - titleClick.at < 450) {
+            titleClick = { id: null, at: 0 };
+            startNodeRename(n.id);
+            return;
+          }
+          titleClick = d.onTitle ? { id: n.id, at: now } : { id: null, at: 0 };
+          const multi = ev.ctrlKey || ev.metaKey;
+          if (multi) {
+            if (selection.has(n.id)) selection.delete(n.id);
+            else selection.add(n.id);
+          } else {
+            selection = selection.size === 1 && selection.has(n.id) ? new Set() : new Set([n.id]);
+          }
+          selectedEdge = null;
+          selectedFeed = null;
+          adapter.onNodeClick?.(n.id, [...selection], ev);
+          draw();
+        });
+        g.addEventListener('dblclick', ev => {
+          if (ev.target.closest?.('.tc-widget.editable,.tc-wtoggle,.tc-wmore,.tc-node-act,.tc-node-fold,.tc-node-titlehit,.tc-node-name,.tc-port,.tc-prow')) return;
+          if (inlineEdit) return;
+          adapter.onNodeDoubleClick?.(n.id, ev);
+        });
+        g.addEventListener('contextmenu', ev => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (!selection.has(n.id)) {
+            selection = new Set([n.id]);
+            adapter.onSelectionChange?.([n.id]);
+            draw();
+          }
+          adapter.onNodeContextMenu?.(n.id, [...selection], ev);
+        });
+
+        nodesG.append(g);
+      }
+
+      drawGroups();
+      drawProviders();
+      drawFeeds();
+      applyView();
+    }
+
+    // ---------------- Toolbar, Mouse, Wheel & Keyboard Events ----------------
+    const stageCenterClient = () => {
+      const r = svgEl.getBoundingClientRect();
+      return [r.left + r.width / 2, r.top + r.height / 2];
+    };
+    tb.zoomIn.onclick = () => animView(() => zoomAt(view.k * 1.2, ...stageCenterClient()));
+    tb.zoomOut.onclick = () => animView(() => zoomAt(view.k / 1.2, ...stageCenterClient()));
+    tb.zoomPct.onclick = () => animView(() => zoomAt(1, ...stageCenterClient()));
+    tb.fitBtn.onclick = () => animView(fitView);
+    tb.focusBtn.onclick = () => animView(centerSelection);
+    tb.autoBtn.onclick = async () => {
+      const nodes = adapter.getNodes() || [];
+      if (!nodes.length) return;
+      const before = Object.fromEntries(Object.entries(positionsOf()).map(([id, p]) => [id, { x: p.x, y: p.y }]));
+      const next = computeAutoLayout(nodes, adapter.getEdges?.() || []);
+      localPos = {};
+      if (adapter.onSavePositions) await adapter.onSavePositions(next);
+      record('自动排列', () => adapter.onSavePositions?.(before), () => adapter.onSavePositions?.(next));
+      draw();
+      animView(fitView);
+    };
+
+    tb.searchInput.oninput = ev => {
+      searchQuery = ev.target.value.trim();
+      searchHitIdx = -1;
+      draw();
+    };
+    tb.searchInput.onkeydown = ev => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        const hits = (adapter.getNodes() || []).filter(matchesNodeFilter);
+        if (!hits.length) return;
+        searchHitIdx = (searchHitIdx + (ev.shiftKey ? -1 : 1) + hits.length) % hits.length;
+        const target = hits[searchHitIdx];
+        selection = new Set([target.id]);
+        adapter.onSelectionChange?.([target.id]);
+        draw();
+        animView(centerSelection);
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        tb.searchInput.value = '';
+        searchQuery = '';
+        searchHitIdx = -1;
+        draw();
+        tb.searchInput.blur();
+      }
+    };
+
+    stageEl.addEventListener('wheel', ev => {
+      if (ev.target.closest?.('.tc-minimap,.cv-zoombar,.tc-wedit,.tc-morepanel,.tc-cmenu,.tc-nsearch')) return;
+      ev.preventDefault();
+      if (viewAnim) viewAnim.stop();
+      closeMenus();
+      const dy = ev.deltaY * (ev.deltaMode === 1 ? 16 : 1);
+      if (ev.shiftKey && !ev.ctrlKey && !ev.metaKey) {
+        view.x -= dy || ev.deltaX;
+        applyView();
+        adapter.onViewChange?.({ ...view });
+        return;
+      }
+      zoomAt(view.k * Math.exp(-dy * (ev.ctrlKey && Math.abs(dy) < 40 ? 0.01 : 0.0015)), ev.clientX, ev.clientY);
+    }, { passive: false });
+
+    svgEl.addEventListener('mousedown', ev => { if (ev.button === 1) ev.preventDefault(); });
+    svgEl.addEventListener('pointerdown', ev => {
+      if (ev.button === 1 || (ev.button === 0 && spaceDown)) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        pan = { sx: ev.clientX, sy: ev.clientY, ox: view.x, oy: view.y, moved: true };
+        try { svgEl.setPointerCapture(ev.pointerId); } catch {}
+        stageEl.classList.add('tc-panning');
+      }
+    }, true);
+
+    svgEl.addEventListener('pointerdown', ev => {
+      closeMenus();
+      if (ev.button !== 0 || pan || ev.target.closest?.('.tc-node,.tc-pnode,.tc-edge-hit,.tc-edge-dot,.tc-group-head,.tc-group-resize,.tc-reroute')) return;
+      if (gSel) { gSel = null; drawGroups(); }
+      if (!(ev.ctrlKey || ev.metaKey || ev.shiftKey)) {
+        pan = { sx: ev.clientX, sy: ev.clientY, ox: view.x, oy: view.y, click: true, moved: false };
+        try { svgEl.setPointerCapture(ev.pointerId); } catch {}
+        return;
+      }
+      const pt = toWorld(ev.clientX, ev.clientY);
+      marquee = { sx: ev.clientX, sy: ev.clientY, x0: pt.x, y0: pt.y, add: ev.shiftKey, moved: false, rect: null, box: null };
+      try { svgEl.setPointerCapture(ev.pointerId); } catch {}
+    });
+
+    svgEl.addEventListener('pointermove', ev => {
+      lastWorldPt = toWorld(ev.clientX, ev.clientY);
+      if (wire) { wireMove(ev); return; }
+      if (fwire) { fwireMove(ev); return; }
+      if (pan) {
+        if (!pan.moved && Math.abs(ev.clientX - pan.sx) + Math.abs(ev.clientY - pan.sy) < 4) return;
+        if (!pan.moved) { pan.moved = true; stageEl.classList.add('tc-panning'); }
+        view = { ...view, x: pan.ox + ev.clientX - pan.sx, y: pan.oy + ev.clientY - pan.sy };
+        applyView();
+        return;
+      }
+      if (!marquee) return;
+      if (!marquee.moved && Math.abs(ev.clientX - marquee.sx) + Math.abs(ev.clientY - marquee.sy) < 4) return;
+      marquee.moved = true;
+      const pt = toWorld(ev.clientX, ev.clientY);
+      const box = { x: Math.min(pt.x, marquee.x0), y: Math.min(pt.y, marquee.y0), w: Math.abs(pt.x - marquee.x0), h: Math.abs(pt.y - marquee.y0) };
+      marquee.box = box;
+      if (!marquee.rect) {
+        marquee.rect = svg('rect', { class: 'tc-marquee' });
+        worldG.append(marquee.rect);
+      }
+      marquee.rect.setAttribute('x', box.x);
+      marquee.rect.setAttribute('y', box.y);
+      marquee.rect.setAttribute('width', box.w);
+      marquee.rect.setAttribute('height', box.h);
+      const rects = allNodeRects();
+      const hits = new Set(Object.entries(rects).filter(([, r]) => r.x < box.x + box.w && r.x + r.w > box.x && r.y < box.y + box.h && r.y + r.h > box.y).map(([id]) => id));
+      for (const g of nodesG.querySelectorAll('.tc-node')) g.classList.toggle('marquee-hit', hits.has(g.dataset.id));
+      for (const g of pnodesG.querySelectorAll('.tc-pnode')) g.classList.toggle('marquee-hit', hits.has(g.dataset.pid));
+    });
+
+    const endStagePointer = () => {
+      if (wire) { void wireEnd(); return; }
+      if (fwire) { void fwireEnd(); return; }
+      if (pan) {
+        const pn = pan;
+        pan = null;
+        stageEl.classList.remove('tc-panning');
+        adapter.onViewChange?.({ ...view });
+        if (pn.click && !pn.moved && (selectedEdge || selectedFeed || selection.size)) {
+          selectedEdge = null;
+          selectedFeed = null;
+          selection.clear();
+          adapter.onSelectionChange?.([]);
+          draw();
+        }
+        return;
+      }
+      if (!marquee) return;
+      const m = marquee;
+      marquee = null;
+      m.rect?.remove();
+      if (!m.moved) return;
+      const rects = allNodeRects();
+      const hits = Object.entries(rects).filter(([, r]) => r.x < m.box.x + m.box.w && r.x + r.w > m.box.x && r.y < m.box.y + m.box.h && r.y + r.h > m.box.y).map(([id]) => id);
+      selection = m.add ? new Set([...selection, ...hits]) : new Set(hits);
+      selectedEdge = null;
+      selectedFeed = null;
+      adapter.onSelectionChange?.([...selection].filter(id => !providersOf()[id]));
+      draw();
+    };
+    svgEl.addEventListener('pointerup', endStagePointer);
+    svgEl.addEventListener('pointercancel', endStagePointer);
+
+    svgEl.addEventListener('dblclick', ev => {
+      if (ev.target.closest?.('.tc-node,.tc-pnode,.tc-edge-hit,.tc-edge-dot,.tc-reroute,.tc-wedit,.tc-group-head')) return;
+      ev.preventDefault();
+      openAddPop(ev.clientX, ev.clientY);
+    });
+
+    svgEl.addEventListener('contextmenu', ev => {
+      if (ev.target.closest?.('.tc-node,.tc-pnode,.tc-edge-hit,.tc-edge-dot,.tc-group-head,.tc-reroute')) return;
+      ev.preventDefault();
+      const at = toWorld(ev.clientX, ev.clientY);
+      const cx = ev.clientX;
+      const cy = ev.clientY;
+      const provItems = Object.entries(pcat().providers || {}).map(([type, p]) => ({
+        label: p.label,
+        key: (pcat().ports?.[p.port]?.label || p.port) + ' 接口',
+        color: PORT_COLORS[p.port],
+        run: () => void addProvider(type, { x: Math.round(at.x - PW / 2), y: Math.round(at.y - PH / 2) })
+      }));
+      showMenu(cx, cy, [
+        ...(adapter.onAddNode ? [{ label: '添加工作节点…', disabled: !adapter.canAddNode?.(), run: () => adapter.onAddNode(null, at) }] : []),
+        ...(provItems.length ? [{ label: '添加接口节点', sub: () => provItems }] : []),
+        { label: '搜索或添加节点…', key: '双击', run: () => openAddPop(cx, cy, at) },
+        { label: selection.size ? `为选中的 ${selection.size} 个节点建分组` : '新建分组', key: 'Ctrl+G', run: () => createGroup(at) },
+        ...(adapter.getExtraCanvasMenuItems ? adapter.getExtraCanvasMenuItems(at) : []),
+        '-',
+        { label: '自动排列', run: () => tb.autoBtn.click(), disabled: !(adapter.getNodes()?.length) },
+        { label: '适应画布', key: '.', run: () => animView(fitView) },
+        { label: '全选', key: 'Ctrl+A', run: () => { selection = new Set([...(adapter.getNodes() || []).map(n => n.id), ...Object.keys(providersOf())]); adapter.onSelectionChange?.([...selection].filter(id => !providersOf()[id])); draw(); } },
+        '-',
+        { label: '撤销' + (hist.undo.length ? '：' + hist.undo[hist.undo.length - 1].label : ''), key: 'Ctrl+Z', disabled: !hist.undo.length, run: () => void undoStep(true) },
+        { label: '重做' + (hist.redo.length ? '：' + hist.redo[hist.redo.length - 1].label : ''), key: 'Ctrl+Y', disabled: !hist.redo.length, run: () => void undoStep(false) }
+      ]);
+    });
+
+    const isTyping = target => Boolean(target?.closest?.('input,textarea,select,[contenteditable="true"]'));
+    const copyProviders = ids => {
+      const pIds = ids.filter(id => providersOf()[id]);
+      if (!pIds.length) return false;
+      const pp = providerPosOf();
+      const x0 = Math.min(...pIds.map(k => pp[k].x));
+      const y0 = Math.min(...pIds.map(k => pp[k].y));
+      gClip = {
+        items: pIds.map(k => ({
+          src: k,
+          type: providersOf()[k].type,
+          name: providersOf()[k].name,
+          config: JSON.parse(JSON.stringify(providersOf()[k].config || {})),
+          dx: pp[k].x - x0,
+          dy: pp[k].y - y0
+        })),
+        feeds: feedsOf().filter(f => pIds.includes(f.from)).map(f => ({ from: f.from, to: f.to, port: f.port, mode: f.mode }))
+      };
+      return true;
+    };
+    const pasteProviders = async (atPt, withLinks) => {
+      if (!gClip?.items?.length || !adapter.portAction) return false;
+      const at = atPt || lastWorldPt || toWorld(innerWidth / 2, innerHeight / 2);
+      const made = [];
+      const map = {};
+      for (const it of gClip.items) {
+        const pos = { x: Math.round(at.x + it.dx), y: Math.round(at.y + it.dy) };
+        const r = await adapter.portAction('portProvider', { type: it.type, ...pos });
+        if (r?.id) {
+          await adapter.portAction('portProvider', { id: r.id, name: it.name, config: it.config });
+          localPos[r.id] = pos;
+          made.push(r.id);
+          map[it.src] = r.id;
+        }
+      }
+      if (withLinks) {
+        for (const f of gClip.feeds || []) {
+          if (map[f.from]) {
+            await adapter.portAction('portFeed', { from: map[f.from], to: f.to, port: f.port, ...(f.mode ? { mode: f.mode } : {}) }).catch(() => {});
+          }
+        }
+      }
+      if (made.length) {
+        selection = new Set(made);
+        draw();
+      }
+      return made.length > 0;
+    };
+    const onKeyDown = ev => {
+      if (!stageEl.isConnected || stageEl.offsetParent === null || isTyping(ev.target)) return;
+      if (document.querySelector('dialog[open],:popover-open') || ev.target?.closest?.('#bp-detail')) return;
+      const mod = ev.ctrlKey || ev.metaKey;
+      const k = ev.key.toLowerCase();
+      if (ev.key === '/' && !mod && !ev.altKey) {
+        ev.preventDefault();
+        tb.searchInput.focus();
+        tb.searchInput.select();
+        return;
+      }
+      if (ev.key === 'Escape') {
+        if (wire) { ev.preventDefault(); wireCancel(); draw(); return; }
+        if (fwire) { ev.preventDefault(); fwireCancel(); draw(); return; }
+        if (closeMenus()) { ev.preventDefault(); return; }
+        if (morePanel) { ev.preventDefault(); closeMorePanel(); return; }
+        if (selection.size || selectedEdge || selectedFeed || gSel) {
+          ev.preventDefault();
+          selection.clear();
+          selectedEdge = null;
+          selectedFeed = null;
+          gSel = null;
+          adapter.onSelectionChange?.([]);
+          draw();
+          return;
+        }
+        adapter.onEscapeEmpty?.();
+        return;
+      }
+      if (ev.code === 'Space' && !mod && !ev.altKey) {
+        ev.preventDefault();
+        if (!spaceDown) { spaceDown = true; stageEl.classList.add('tc-pan-ready'); }
+        return;
+      }
+      if (ev.key === '.' && !mod && !ev.altKey) { ev.preventDefault(); animView(fitView); return; }
+      if (ev.altKey && !mod && (k === 'c' || ev.code === 'KeyC') && selection.size) {
+        ev.preventDefault();
+        toggleCollapse([...selection]);
+        return;
+      }
+      if (mod && !ev.altKey && k === 'b' && selection.size) {
+        ev.preventDefault();
+        void toggleBypass([...selection]);
+        return;
+      }
+      if (mod && !ev.altKey && k === 'g') {
+        ev.preventDefault();
+        createGroup();
+        return;
+      }
+      if (mod && !ev.altKey && k === 'f') {
+        ev.preventDefault();
+        const [cx, cy] = stageCenterClient();
+        openAddPop(cx, cy);
+        return;
+      }
+      if (mod && !ev.altKey && k === 'a') {
+        ev.preventDefault();
+        selection = new Set([...(adapter.getNodes() || []).map(n => n.id), ...Object.keys(providersOf())]);
+        adapter.onSelectionChange?.([...selection].filter(id => !providersOf()[id]));
+        draw();
+        return;
+      }
+      if (mod && !ev.altKey && k === 'z' && !ev.shiftKey) { ev.preventDefault(); void undoStep(true); return; }
+      if (mod && !ev.altKey && (k === 'y' || (k === 'z' && ev.shiftKey))) { ev.preventDefault(); void undoStep(false); return; }
+      if (mod && !ev.altKey && k === 'd' && selection.size) {
+        ev.preventDefault();
+        const nodeIds = [...selection].filter(id => !providersOf()[id]);
+        if (nodeIds.length) adapter.onDuplicateNodes?.(nodeIds);
+        return;
+      }
+      if (mod && !ev.altKey && k === 'c' && selection.size) {
+        const nodeIds = [...selection].filter(id => !providersOf()[id]);
+        const copiedProv = copyProviders([...selection]);
+        if (!copiedProv) gClip = null;
+        if (nodeIds.length && adapter.onCopyNodes) { ev.preventDefault(); adapter.onCopyNodes(nodeIds); }
+        else if (copiedProv) ev.preventDefault();
+        return;
+      }
+      if (mod && !ev.altKey && k === 'v') {
+        if (gClip?.items?.length) { ev.preventDefault(); void pasteProviders(lastWorldPt, ev.shiftKey); return; }
+        if (adapter.onPasteNodes) { ev.preventDefault(); adapter.onPasteNodes(lastWorldPt, ev.shiftKey); }
+        return;
+      }
+      if (ev.key === 'Enter' && !mod && !ev.altKey && selection.size === 1 && !ev.target?.closest?.('button')) {
+        const only = [...selection][0];
+        if (!providersOf()[only]) {
+          ev.preventDefault();
+          (adapter.onNodeEnter || adapter.onNodeDoubleClick)?.(only);
+          return;
+        }
+      }
+      if (ev.key === 'F2') {
+        if (gSel && !selection.size) { ev.preventDefault(); renameGroup(gSel); return; }
+        const only = selection.size === 1 ? [...selection][0] : null;
+        if (only && providersOf()[only]) { ev.preventDefault(); startProviderRename(only); return; }
+        if (only) { ev.preventDefault(); startNodeRename(only); return; }
+      }
+      if (ev.key === 'Delete' || ev.key === 'Backspace') {
+        if (selectedFeed && adapter.portAction) {
+          ev.preventDefault();
+          const fid = selectedFeed;
+          selectedFeed = null;
+          void adapter.portAction('portUnfeed', { id: [fid] });
+          return;
+        }
+        if (selectedEdge) {
+          ev.preventDefault();
+          const [pair, type] = selectedEdge.split(':');
+          const [from, to] = pair.split('>');
+          selectedEdge = null;
+          void adapter.onDisconnectEdge?.({ from, to, type });
+          return;
+        }
+        if (gSel && !selection.size) {
+          ev.preventDefault();
+          const gid = gSel;
+          gSel = null;
+          void saveGroups((adapter.getGroups?.() || []).filter(x => x.id !== gid), '删除分组');
+          return;
+        }
+        if (selection.size) {
+          ev.preventDefault();
+          const pIds = [...selection].filter(id => providersOf()[id]);
+          const nIds = [...selection].filter(id => !providersOf()[id]);
+          for (const pid of pIds) void deleteProvider(pid);
+          if (nIds.length) adapter.onDeleteNodes?.(nIds);
+        }
+      }
+    };
+
+    const onKeyUp = ev => {
+      if (ev.code === 'Space') {
+        spaceDown = false;
+        stageEl.classList.remove('tc-pan-ready');
+      }
+    };
+
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keyup', onKeyUp);
+    document.addEventListener('pointerdown', ev => {
+      if ((menuEl && !menuEl.contains(ev.target)) || (searchEl && !searchEl.contains(ev.target))) closeMenus();
+      if (wPop && !wPop.box.contains(ev.target)) closeWidgetPop();
+    }, true);
+    window.addEventListener('blur', () => {
+      spaceDown = false;
+      stageEl.classList.remove('tc-pan-ready');
+      closeMenus();
+    });
+
+    new ResizeObserver(() => {
+      renderMinimap();
+      if (morePanel) placeMorePanel();
+    }).observe(stageEl);
+
+    return {
+      draw,
+      fitView,
+      animView,
+      centerSelection,
+      getView: () => ({ ...view }),
+      setView(v) {
+        if (v && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.k)) {
+          view = { x: v.x, y: v.y, k: v.k };
+          applyView();
+        }
+      },
+      getSelection: () => [...selection],
+      setSelection(ids) {
+        selection = new Set(ids || []);
+        selectedEdge = null;
+        selectedFeed = null;
+        draw();
+      },
+      resetLocalPositions() {
+        localPos = {};
+      },
+      startNodeRename,
+      openNodeMorePanel,
+      openAddPop,
+      toggleCollapse,
+      toggleBypass,
+      createGroup,
+      showMenu,
+      closeOverlays() {
+        wireCancel();
+        fwireCancel();
+        if (pan) { pan = null; stageEl.classList.remove('tc-panning'); }
+        if (marquee) { marquee.rect?.remove(); marquee = null; }
+        drag = null;
+        pDrag = null;
+        gDrag = null;
+        spaceDown = false;
+        stageEl.classList.remove('tc-pan-ready');
+        closeInlineEdit(false);
+        closeWidgetPop();
+        closeMorePanel();
+        closeMenus();
+        if (deferredDraw) draw(true);
+      }
+    };
+  }
+
+  window.AllDeUnifiedCanvas = {
+    NODE_W,
+    NODE_H,
+    TITLE_H,
+    NODE_R,
+    SLOT1,
+    SLOT2,
+    WID1,
+    WID2,
+    MORE_Y,
+    PORT_R,
+    GRID,
+    PW,
+    PH,
+    PROW,
+    P_OUT_Y,
+    MINI_W,
+    MINI_H,
+    PALETTE,
+    PORT_COLORS,
+    GROUP_COLORS,
+    OUT_PORTS,
+    CUSTOM_KEYS,
+    colorOf,
+    initialOf,
+    fitText,
+    cutText,
+    isCustomized,
+    spline,
+    viaPath,
+    portXY,
+    edgePath,
+    renderNode,
+    buildToolbarDom,
+    renderStatusChips,
+    createCustomEditor,
+    createGraphStage
+  };
+})();

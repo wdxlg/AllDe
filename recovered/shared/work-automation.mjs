@@ -1117,6 +1117,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
     html = html.replace('<link rel="stylesheet" href="work.css">', () => `<style>${workCss}</style>`);
     if (page === 'workflows') {
       html = html
+        .replace('<link rel="stylesheet" href="unified-canvas.css">', () => `<style>${readAsset('unified-canvas.css')}</style>`)
         .replace('<link rel="stylesheet" href="blueprint.css">', () => `<style>${readAsset('blueprint.css')}</style>`)
         .replace('<link rel="stylesheet" href="rich-content.css">', () => `<style>${readAsset('rich-content.css')}</style>`);
     }
@@ -1141,6 +1142,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
     if (page === 'workflows') {
       const resource = name => panel.webview.asWebviewUri(vscode.Uri.joinPath(directory, name));
       html = richInjectAssets(html, panel.webview, directory, nonce)
+        .replace('src="unified-canvas.js"', `nonce="${nonce}" src="${resource('unified-canvas.js')}"`)
         .replace('src="blueprint.js"', `nonce="${nonce}" src="${resource('blueprint.js')}"`);
     }
     panel.onDidDispose(() => {

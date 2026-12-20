@@ -1,10 +1,12 @@
-// The host owns execution and approvals. Only completed replies use the
-// shared Markdown renderer; streams and tool output stay plain text.
+// Blueprint canvas & detail view — uses AllDeUnifiedCanvas (the exact same node & graph UI/ports/customizer as Team Collaboration)
+// while keeping native ChatWidget conversation sessions (#bp-goal-slot / #bp-chat-slot) and host-owned execution/approvals.
 window.mountBlueprint = function (api) {
   'use strict';
-  const { $, el, svg, icon, call, toast, openFile, copy, dur, showCanvas, selectTab, zoomControls, taskProgress, markdown, pickHistory } = api;
+  const { $, el, icon, call, toast, openFile, dur, showCanvas, selectTab, taskProgress, pickHistory } = api;
+  const UC = window.AllDeUnifiedCanvas;
   const ui = id => $('bp-' + id);
-  const canvas = ui('canvas'), grid = ui('grid'), scene = ui('scene'), cards = ui('cards'), links = ui('links');
+  const canvas = ui('canvas');
+  const MAX_NODES = 24;
   const status = {
     ready: '待执行', running: '进行中', stopping: '暂停中', done: '已完成', paused: '已暂停', error: '失败',
     wait: '等待依赖', ask: '待回答', confirm: '待审批', review: '待确认分工', skipped: '已跳过',
@@ -13,39 +15,39 @@ window.mountBlueprint = function (api) {
   const summaryState = el('span', 'bp-run-state'), summaryInfo = el('span');
   summaryState.setAttribute('role', 'status');
   ui('info').replaceChildren(summaryState, summaryInfo);
+
   let state, project, selected, mode = 'plan', tab = 'chat', creating = false, sending = false;
-  let graphKey, fitFrame, drag, modalAction, lastRequest, lastLog, picking = false;
-  const layout = new Map();
-  const camera = { x: 0, y: 0, z: 1, manual: false };
-  // Match the collaboration canvas: 28px title, 22px grid and first socket at 43px.
-  const W = 224, H = 146, GRID = 22, TITLE = 28;
-  const selection = new Set(), collapsed = new Set(), undo = [], redo = [];
-  const groupLayer = el('div', 'bp-groups'); scene.prepend(groupLayer);
-  let groups = [], clip, cursor;
-  const popup = ui('context'), marquee = ui('marquee'), mini = ui('mini');
-  let edge, spaceDown = false, lastClick, miniView, renameInput;
-  let canvasW = 0, canvasH = 0, gridStep = 0;
-  let persistTimer, dragFrame, dragEvent, wheelFrame, wheelState, miniFrame, miniEvent;
-  const miniRects = new Map();
-  let miniViewport;
+  let modalAction, lastRequest, lastLog, picking = false, clip = null;
+  let persistTimer, fitFrame;
   let nodeMap = new Map();
-  scene.style.setProperty('--node-width', `${W}px`);
-  scene.style.setProperty('--node-height', `${H}px`);
+
   const nodes = () => project?.nodes || [];
   const find = id => nodeMap.get(id);
-  const busy = n => ['running', 'stopping'].includes(n.state);
+  const busy = n => Boolean(n && ['running', 'stopping'].includes(n.state));
   const running = () => nodes().some(busy);
-  const pending = n => state.pending.find(q => q.channel === n.id);
+  const pending = n => state?.pending?.find(q => q.channel === n.id);
   const ready = n => n.deps.every(id => find(id)?.skipped ? ready(find(id)) : find(id)?.state === 'done');
-  const readOnly = n => state.permission === 'readonly' || project.readOnly || n.readOnly || n.permission === 'readonly';
-  const permissionLabel = n => readOnly(n) ? '只读' : ({ auto: '自动允许', fullAuto: '全自动', ask: '每次询问' })[n.permission || state.permission];
+  const readOnly = n => state?.permission === 'readonly' || project?.readOnly || n.readOnly || n.permission === 'readonly';
+  const permissionLabel = n => readOnly(n)
+    ? '只读'
+    : ({ auto: '自动允许', fullAuto: '全自动', ask: '每次询问' })[n.permission || state?.permission] || '';
+
   function visual(n) {
     if (n.skipped) return 'skipped';
     const request = pending(n);
     if (request) return request.kind === 'confirm' ? 'confirm' : 'ask';
-    if (project.review && n.kind === 'plan' && n.state === 'done') return 'review';
+    if (project?.review && n.kind === 'plan' && n.state === 'done') return 'review';
     return n.state === 'ready' && !ready(n) ? 'wait' : n.state;
   }
+
+  function toneOf(s) {
+    if (s === 'running' || s === 'stopping') return 'running';
+    if (s === 'ask' || s === 'confirm' || s === 'review') return 'ask';
+    if (s === 'done') return 'done';
+    if (s === 'error') return 'error';
+    return 'idle';
+  }
+
   // Match computeBlueprintSessionState in blueprint.mjs: waiting input > active run > error > idle > done.
   function projectState() {
     if (state.pending.length) return state.pending.some(q => q.kind === 'question') ? 'ask' : 'confirm';
@@ -60,30 +62,40 @@ window.mountBlueprint = function (api) {
     }
     return 'skipped';
   }
+
   function updateTab(phase) {
     const button = ui('tab');
     if (button.dataset.state === phase) return;
     button.dataset.state = phase;
     button.title = phase ? `画布 · ${status[phase]}` : '画布';
   }
-  const button = (label, fn, cls = 'wk-btn') => { const b = el('button', cls, label); b.type = 'button'; b.onclick = fn; return b; };
+
+  const button = (label, fn, cls = 'wk-btn') => {
+    const b = el('button', cls, label);
+    b.type = 'button';
+    b.onclick = fn;
+    return b;
+  };
   const set = (id, value) => { if (ui(id).textContent !== value) ui(id).textContent = value; };
   const pressed = (b, yes) => b.setAttribute('aria-pressed', String(yes));
   const fmt = s => String(s || '').replace(/\s+/g, ' ').trim();
-  // The iframe only owns layout and the graph target. All input, including
-  // clipboard data and drag/drop, stays in the workbench ChatWidget.
+
+  // ---------------- Native ChatWidget Slot Sync ----------------
   let inputFrame, lastInput, focusInput = false, refreshing = false;
   let retryTimer, retryKey, retries = 0;
+
   function finishInput(slot, ok, reason) {
     slot.removeAttribute('aria-busy');
     slot.replaceChildren();
     if (!ok) {
       const retry = el('button', 'wk-btn ghost', '输入框未就绪，点击重试');
-      retry.type = 'button'; retry.title = reason || '';
+      retry.type = 'button';
+      retry.title = reason || '';
       slot.append(retry);
     }
     if (slot === ui('goal-slot')) ui('app').removeAttribute('aria-busy');
   }
+
   function syncInput(immediate) {
     if (!state || document.hidden || ui('app').hidden || (immediate !== true && inputFrame != null)) return;
     cancelAnimationFrame(inputFrame);
@@ -94,14 +106,33 @@ window.mountBlueprint = function (api) {
       const n = home ? null : find(selected);
       const r = slot.getBoundingClientRect();
       const pane = ui(home ? 'home' : 'detail').getBoundingClientRect();
+      const hasOverlay = Boolean(document.querySelector(':popover-open,.tc-morepanel,.tc-nsearch,.tc-cmenu'));
       const visible = state && !document.hidden && !ui('app').hidden && !ui('dialog').open &&
-        !document.querySelector(':popover-open') && (!home || !running()) && innerWidth && innerHeight &&
+        !hasOverlay && (!home || !running()) && innerWidth && innerHeight &&
         pane.width && pane.height && r.width && r.height &&
         (home || (n && tab === 'chat'));
-      const data = visible ? { id: project?.id || '', nodeId: n?.id, mode,
-        box: { left: r.left / innerWidth, top: r.top / innerHeight, width: r.width / innerWidth, height: r.height / innerHeight,
-          clipTop: Math.max(0, pane.top - r.top) / r.height, clipBottom: Math.max(0, r.bottom - pane.bottom) / r.height } } : {};
-      const key = JSON.stringify([data, n && visible ? [n.id, busy(n), ready(n), n.state, n.requestCount || 0, !!n.skipped, !!project?.review, n.model?.vendor || '', n.model?.id || '', n.permission || '', project?.model?.vendor || '', project?.model?.id || ''] : null]);
+      const data = visible ? {
+        id: project?.id || '',
+        nodeId: n?.id,
+        mode,
+        box: {
+          left: r.left / innerWidth,
+          top: r.top / innerHeight,
+          width: r.width / innerWidth,
+          height: r.height / innerHeight,
+          clipTop: Math.max(0, pane.top - r.top) / r.height,
+          clipBottom: Math.max(0, r.bottom - pane.bottom) / r.height
+        }
+      } : {};
+      const effModel = n ? (n.effectiveModel || n.model || project?.model) : null;
+      const key = JSON.stringify([
+        data,
+        n && visible ? [
+          n.id, busy(n), ready(n), n.state, n.requestCount || 0, !!n.skipped,
+          !!project?.review, effModel?.vendor || '', effModel?.id || '',
+          n.permission || '', project?.model?.vendor || '', project?.model?.id || ''
+        ] : null
+      ]);
       if (!visible && lastInput === undefined) return;
       if (lastInput === key && !focusInput && retryKey !== key) return;
       clearTimeout(retryTimer);
@@ -110,8 +141,6 @@ window.mountBlueprint = function (api) {
       lastInput = key;
       call('blueprint', { op: 'input', ...data, focus: focusInput }).then(ok => {
         if (lastInput !== key || !visible) return;
-        // The first measurement may precede registration of the editor pane.
-        // Retry only that pending home layout, never submit or request focus.
         if (!ok && home && retries < 3) {
           retryTimer = setTimeout(() => {
             if (lastInput !== key || document.hidden || ui('app').hidden) return;
@@ -130,80 +159,521 @@ window.mountBlueprint = function (api) {
     if (immediate === true) measure();
     else inputFrame = requestAnimationFrame(measure);
   }
+
   const slots = new ResizeObserver(syncInput);
-  // A wrapped mode row or a late font can move the slot without resizing it.
-  for (const id of ['goal-slot', 'chat-slot', 'task-bar', 'app', 'detail', 'home', 'create', 'modes']) slots.observe(ui(id));
+  for (const id of ['goal-slot', 'chat-slot', 'task-bar', 'app', 'detail', 'home', 'create', 'modes']) {
+    slots.observe(ui(id));
+  }
   document.fonts.ready.then(() => syncInput());
   document.fonts.addEventListener('loadingdone', () => syncInput());
-  for (const id of ['goal-slot', 'chat-slot']) ui(id).onclick = () => {
-    if (!state) {
-      const retry = ui('goal-slot').querySelector('button');
-      if (retry) { retry.disabled = true; retry.textContent = '正在重试…'; }
-      void refresh(); return;
-    }
-    focusInput = true; syncInput();
-  };
+  for (const id of ['goal-slot', 'chat-slot']) {
+    ui(id).onclick = () => {
+      if (!state) {
+        const retry = ui('goal-slot').querySelector('button');
+        if (retry) { retry.disabled = true; retry.textContent = '正在重试…'; }
+        void refresh();
+        return;
+      }
+      focusInput = true;
+      syncInput();
+    };
+  }
   for (const id of ['home', 'detail']) ui(id).addEventListener('scroll', syncInput, { passive: true });
   document.addEventListener('toggle', syncInput, true);
   new MutationObserver(syncInput).observe(ui('dialog'), { attributes: true, attributeFilter: ['open'] });
+  new MutationObserver(() => syncInput()).observe(document.body, { childList: true });
   window.addEventListener('resize', syncInput);
+
   function updateCreate() {
     ui('back').disabled = sending;
     ui('recent').disabled = sending || running();
     syncInput();
   }
-  // Forced read-only is a floor, not a second source of user preferences.
-  function syncReadOnly() {
+
+  function readOnlyLockedReason(n) {
+    if (project?.readOnly) return '蓝图已设为只读';
+    if (state?.permission === 'readonly') return '当前目录只读';
+    if (n && (n.kind === 'think' || (n.kind === 'plan' && (project?.review || n.state !== 'done')))) {
+      return '梳理/规划阶段节点固定为只读';
+    }
+    return '';
+  }
+
+  function syncReadOnly(n) {
     const input = ui('ro');
-    const reason = project?.readOnly ? '蓝图已设为只读' : state.permission === 'readonly' ? '当前目录只读' : '';
+    const reason = readOnlyLockedReason(n);
     input.disabled = !!reason;
     if (reason) input.checked = true;
     input.parentElement.title = reason || '仅此节点只读';
     input.setAttribute('aria-description', input.parentElement.title);
   }
+
   async function send(op, data = {}) {
     if (sending) return false;
-    sending = true; updateCreate();
+    sending = true;
+    updateCreate();
     try {
       const value = await call('blueprint', { op, id: project?.id || '', ...data });
       receive(value);
       if (op === 'select') { creating = false; showCanvas(); }
-      return true;
-    } catch (err) { toast(err.message, true); return false; }
-    finally { sending = false; updateCreate(); }
+      return value;
+    } catch (err) {
+      toast(err.message, true);
+      return false;
+    } finally {
+      sending = false;
+      updateCreate();
+    }
   }
-  async function pickModel(anchor, current, title, fallback, apply) {
-    if (picking || sending) return;
-    picking = true; anchor.setAttribute('aria-expanded', 'true'); updateCreate();
-    try {
-      // The workbench maps these viewport fractions to the active webview.
-      const { left, right, top, bottom } = anchor.getBoundingClientRect();
-      const ref = await call('pickModel', {
-        webviewAnchor: { left: left / innerWidth, right: right / innerWidth, top: top / innerHeight, bottom: bottom / innerHeight },
-        current: current || undefined, title, extras: [fallback], extraSelected: current ? undefined : fallback.key
-      });
-      if (ref?.extra === fallback.key) await apply(null);
-      else if (ref?.vendor && ref.id) await apply(ref);
-    } catch (err) { toast(err.message, true); }
-    finally { picking = false; anchor.setAttribute('aria-expanded', 'false'); updateCreate(); }
+
+  // Quiet background mutations (positions, collapse, groups, provider drags, feeds) do not lock UI buttons
+  async function sendGraphOp(op, data = {}) {
+    const pid = project?.id || '';
+    const value = await call('blueprint', { op, id: pid, projectId: pid, ...data });
+    receive(value);
+    return value;
   }
-  function pickNodeModel(id, anchor) {
-    const owner = project.id, n = find(id);
-    if (!n || busy(n)) return;
-    const fallback = { key: 'blueprint', label: '跟随蓝图', description: project.model.name || project.model.id };
-    return pickModel(anchor, n.model, '节点模型', fallback, ref => {
-      if (owner !== project?.id || !find(id) || !anchor.isConnected || ui('app').hidden || creating) return;
-      return send('model', { nodeId: id, model: ref && { vendor: ref.vendor, id: ref.id } });
+
+  function webviewAnchorOf(anchor) {
+    const b = anchor?.getBoundingClientRect?.();
+    return b && innerWidth && innerHeight
+      ? { left: b.left / innerWidth, right: b.right / innerWidth, top: b.top / innerHeight, bottom: b.bottom / innerHeight }
+      : undefined;
+  }
+
+  function pickModelAt(anchor, options = {}) {
+    return call('pickModel', {
+      ...options,
+      webviewAnchor: webviewAnchorOf(anchor)
     });
   }
+
+  function modelConfigAt(anchor, model, config, cfgMode = 'inspect') {
+    return call('modelConfig', {
+      model,
+      config: config || {},
+      mode: cfgMode,
+      webviewAnchor: webviewAnchorOf(anchor)
+    });
+  }
+
+  async function pickNodeModel(id, anchor) {
+    const owner = project?.id, n = find(id);
+    if (!n || busy(n) || picking || sending) return;
+    picking = true;
+    anchor?.setAttribute?.('aria-expanded', 'true');
+    updateCreate();
+    try {
+      const fallback = { key: 'blueprint', label: '跟随蓝图', description: project.model.name || project.model.id };
+      const ref = await pickModelAt(anchor, {
+        current: n.model || undefined,
+        title: `节点模型 · ${n.name}`,
+        extras: [fallback],
+        extraSelected: n.model ? undefined : fallback.key
+      });
+      if (!ref || owner !== project?.id || !find(id) || ui('app').hidden || creating) return;
+      if (ref.extra === fallback.key) await send('model', { nodeId: id, model: null });
+      else if (ref.vendor && ref.id) await send('model', { nodeId: id, model: { vendor: ref.vendor, id: ref.id } });
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      picking = false;
+      anchor?.setAttribute?.('aria-expanded', 'false');
+      updateCreate();
+    }
+  }
+
+  // ---------------- Graph Editing Helpers ----------------
+  const editable = n => Boolean(n && n.kind === 'expert' && n.state !== 'done' && !running());
+  const canEditTask = n => Boolean(n && n.state !== 'done' && !busy(n) && !running());
+  const modelOf = n => n.effectiveModel || n.model || project.model;
+  const workOnly = ids => ids.length > 0 && ids.every(id => find(id)?.kind === 'expert');
+  const canCopy = ids => !running() && workOnly(ids) && nodes().length + ids.length <= MAX_NODES;
+  const canToggle = ids => !running() && ids.length > 0 && ids.every(id => editable(find(id)) && !find(id).started);
+  const canRemove = ids => canToggle(ids) && (!nodes().some(n => n.kind === 'integrate') || nodes().some(n => n.kind === 'expert' && !ids.includes(n.id)));
+  const depsOf = ids => Object.fromEntries(ids.map(id => [id, [...(find(id)?.deps || [])]]));
+
+  async function dependencies(deps) {
+    const ids = Object.keys(deps).filter(id => find(id) && JSON.stringify(deps[id]) !== JSON.stringify(find(id).deps));
+    if (!ids.length || sending) return false;
+    if (ids.some(id => !editable(find(id)))) {
+      toast('只能修改未完成的工作节点的前置依赖。', true);
+      return false;
+    }
+    return Boolean(await send('dependencies', { ids, deps }));
+  }
+
+  function disconnectManage({ from, to }) {
+    const target = find(to);
+    if (!target) return false;
+    return dependencies({ [to]: target.deps.filter(d => d !== from) });
+  }
+
+  function toggleSkip(ids) {
+    const valid = ids.filter(id => find(id));
+    if (!canToggle(valid)) return;
+    return send('skip', { ids: valid, skipped: !valid.every(id => find(id).skipped) });
+  }
+
+  function removeNodes(ids) {
+    const valid = ids.filter(id => find(id));
+    if (!canRemove(valid)) return;
+    dialog('移出画布？', `将删除 ${valid.length} 个未执行的工作节点及相关连线，不会删除文件。`, () => send('remove', { ids: valid }));
+  }
+
+  function copySelection(ids) {
+    const valid = ids.filter(id => find(id));
+    if (!workOnly(valid)) return toast('请选择工作节点进行复制。');
+    clip = [...valid];
+    toast(`已复制 ${valid.length} 个工作节点`);
+  }
+
+  async function duplicate(ids, at, detached = false) {
+    const valid = (ids || []).filter(id => find(id));
+    if (!canCopy(valid)) return;
+    const existing = new Set(nodes().map(n => n.id));
+    const curPos = project?.positions || {};
+    const origPts = valid.map(id => curPos[id]).filter(Boolean);
+    const dx = at && origPts.length ? at.x - Math.min(...origPts.map(p => p.x)) : 28;
+    const dy = at && origPts.length ? at.y - Math.min(...origPts.map(p => p.y)) : 28;
+    if (!await send('duplicate', { ids: valid, detached })) return;
+    const copies = nodes().filter(n => !existing.has(n.id));
+    if (!copies.length) return;
+    if (origPts.length === copies.length) {
+      const posPatch = {};
+      copies.forEach((n, idx) => {
+        posPatch[n.id] = { x: Math.round(origPts[idx].x + dx), y: Math.round(origPts[idx].y + dy) };
+      });
+      await sendGraphOp('layout', { nodes: posPatch }).catch(() => {});
+    }
+    stage.setSelection(copies.map(n => n.id));
+  }
+
+  function openParentsMenu(id, anchorOrEv) {
+    const n = find(id);
+    if (!editable(n)) return;
+    const r = anchorOrEv?.getBoundingClientRect?.();
+    const cx = r ? r.left : (anchorOrEv?.clientX ?? innerWidth / 2);
+    const cy = r ? r.bottom + 4 : (anchorOrEv?.clientY ?? innerHeight / 2);
+    const choices = nodes().filter(x => x.id !== id && x.kind !== 'integrate');
+    stage.showMenu(cx, cy, [
+      { head: `前置依赖 · ${n.name}` },
+      ...choices.map(x => {
+        const linked = n.deps.includes(x.id);
+        return {
+          label: `${linked ? '✓ ' : '　'}${x.name}`,
+          run: () => linked
+            ? void disconnectManage({ from: x.id, to: id })
+            : void dependencies({ [id]: [...new Set([...n.deps, x.id])] })
+        };
+      })
+    ]);
+  }
+
+  function confirmResetNode(nodeId) {
+    const n = find(nodeId);
+    if (!n) return;
+    dialog(
+      '重置节点？',
+      n.kind === 'plan' ? '将清除本次分工和后续节点记录，不撤销文件。' : '将清空当前节点记录，下游需要重新执行。已改动的文件不会被撤销。',
+      () => send('reset', { nodeId })
+    );
+  }
+
+  // ---------------- View Persistence per Blueprint ----------------
+  function rememberView(v) {
+    if (!project) return;
+    clearTimeout(persistTimer);
+    persistTimer = setTimeout(() => {
+      if (!project) return;
+      api.canvasViews[project.id] = { view: v || stage.getView() };
+      for (const id of Object.keys(api.canvasViews)) {
+        if (id !== project.id && !state?.recent?.some(r => r.id === id)) delete api.canvasViews[id];
+      }
+      api.persist();
+    }, 220);
+  }
+
+  function fitSoon() {
+    cancelAnimationFrame(fitFrame);
+    fitFrame = requestAnimationFrame(() => stage.fitView());
+  }
+
+  // ---------------- Mount Unified Graph Stage ----------------
+  const stage = UC.createGraphStage({
+    stageEl: canvas,
+    ariaLabel: '蓝图节点画布',
+    searchPlaceholder: '找节点或任务  /',
+    primaryCategoryLabel: '蓝图节点',
+    primaryWidgetLabel: '任务',
+    runningChipLabel: '进行中',
+    defaultPersonaLabel: '跟随蓝图默认人设',
+    showReadOnlyInMore: true,
+    getReadOnlyLockedReason: rawNode => readOnlyLockedReason(rawNode),
+    pickModelAt,
+    modelConfigAt,
+    toast: (msg, isErr) => toast(msg, isErr),
+
+    getNodes() {
+      const all = nodes();
+      const first = all[0];
+      const isRun = running();
+      return all.map(n => {
+        const s = visual(n);
+        const effModel = modelOf(n);
+        const modelLabel = (effModel?.name || effModel?.id || '') + (n.modelConfigSummary ? ' · ' + n.modelConfigSummary : '');
+        const canEditThis = canEditTask(n);
+        const canDeps = editable(n);
+        const canSkip = canDeps && !n.started;
+        return {
+          id: n.id,
+          baseId: n.id,
+          name: n.name,
+          avatarUrl: typeof n.avatar === 'string' && n.avatar.startsWith('data:image/') ? n.avatar : '',
+          enabled: !n.skipped,
+          canToggleEnabled: canSkip,
+          enabledTip: n.skipped
+            ? '已停用（跳过执行）：点一下恢复启用'
+            : canSkip ? '已启用：点一下跳过此节点' : '运行中、已启动或系统阶段节点不可停用',
+          onToggleEnabled: () => void toggleSkip([n.id]),
+          allowSubagents: Boolean(n.allowSubagents),
+          showSubagentToggle: true,
+          canToggleSubagents: !busy(n),
+          subagentTip: n.allowSubagents ? '允许创建子代理：点一下关闭' : '未开启子代理：点一下允许创建子代理',
+          onToggleSubagents: () => void sendGraphOp('nodeSubagents', { nodeId: n.id, allowSubagents: !n.allowSubagents }).catch(err => toast(err.message, true)),
+          primaryLabel: '任务',
+          primaryValue: fmt(n.error || n.task),
+          primaryEditable: canEditThis,
+          primaryTitle: [n.error, n.task, canEditThis ? '点击编辑任务分工' : ''].filter(Boolean).join('\n'),
+          onPrimaryClick: () => editNode(n.id),
+          modelValue: modelLabel,
+          modelEditable: !busy(n),
+          modelTitle: `${n.model ? '节点模型：' : '当前生效模型：'}${modelLabel}${busy(n) ? '' : '\n点击切换模型'}`,
+          onModelClick: anchor => void pickNodeModel(n.id, anchor),
+          metaText: [
+            permissionLabel(n),
+            n.files.length ? `${n.files.length}文件` : '',
+            busy(n) ? n.tools.at(-1)?.name : (n.elapsed ? dur(n.elapsed) : '')
+          ].filter(Boolean).join(' · '),
+          tone: toneOf(s),
+          statusText: status[s] || '',
+          statusTip: [
+            `${n.name} · ${status[s] || ''}`,
+            n.effectiveRoot && n.effectiveRoot !== project.root ? `工作目录：${n.effectiveRoot}` : ''
+          ].filter(Boolean).join('\n'),
+          cardTip: `${n.name} · ${status[s] || ''}\n${n.task || ''}\n双击编辑分工或打开对话 · 右键更多操作`,
+          inDisabled: n === first || !canDeps,
+          outDisabled: isRun || n.kind === 'integrate' || (n.kind === 'plan' && n.state !== 'done'),
+          peerDisabled: isRun,
+          onPortClick: (side, portEl) => {
+            if (side === 'out') addNode(n.id);
+            else if (side === 'in') openParentsMenu(n.id, portEl);
+          },
+          actions: [
+            { kind: 'files', title: `查看文件${n.files.length ? ` (${n.files.length})` : ''}`, onClick: () => inspect(n.id, 'files') },
+            { kind: 'chat', title: '节点对话', onClick: () => inspect(n.id, 'chat') }
+          ],
+          raw: n,
+          effectiveModel: effModel
+        };
+      });
+    },
+
+    getEdges() {
+      const out = [];
+      for (const n of nodes()) {
+        for (const dep of n.deps || []) out.push({ from: dep, to: n.id, type: 'manage' });
+      }
+      for (const p of project?.peers || []) {
+        out.push({ from: p.from, to: p.to, type: 'peer' });
+      }
+      return out;
+    },
+
+    getPorts: () => project?.ports || null,
+    getGroups: () => project?.groups || [],
+    getCollapsed: () => project?.collapsed || [],
+    getPositions: () => project?.positions || {},
+    getMemberCatalog: () => state?.memberCatalog || null,
+    getPersonaLibrary: () => state?.personaLibrary || [],
+
+    portAction: async (op, payload) => {
+      const value = await sendGraphOp(op, payload);
+      return value?.portResult || value;
+    },
+    onSavePositions: nodesMap => sendGraphOp('layout', { nodes: nodesMap }),
+    onSaveGroups: nextGroups => sendGraphOp('groups', { groups: nextGroups }),
+    onSetCollapsed: (ids, isCol) => sendGraphOp('collapse', { ids, collapsed: isCol }),
+    onToggleNodesEnabled: ids => toggleSkip(ids),
+    onSaveNodeCustom: (nodeId, patch) => sendGraphOp('nodeCustom', { nodeId, patch }),
+
+    canRenameNode: n => !running() && !sending && !busy(n.raw || n),
+    onRenameNode: (nodeId, name) => void send('rename', { nodeId, name }),
+    canAddNode: () => Boolean(project && !ui('add').disabled && !sending),
+    onAddNode: (parentId, at) => addNode(parentId, at),
+
+    async onConnectManage(fromIds, toIds) {
+      const deps = depsOf(toIds);
+      for (const toId of toIds) {
+        if (!deps[toId]) continue;
+        for (const fromId of fromIds) {
+          if (fromId !== toId && !deps[toId].includes(fromId)) deps[toId].push(fromId);
+        }
+      }
+      await dependencies(deps);
+    },
+
+    async onReconnectManage(from, oldTo, newTo) {
+      const oldNode = find(oldTo);
+      const newNode = find(newTo);
+      if (!oldNode || !newNode) return;
+      await dependencies({
+        [oldTo]: oldNode.deps.filter(x => x !== from),
+        [newTo]: [...new Set([...newNode.deps, from])]
+      });
+    },
+
+    async onConnectPeers(fromId, toIds) {
+      await sendGraphOp('peerEdges', { from: fromId, to: toIds });
+    },
+
+    async onDisconnectEdge(edge) {
+      if (edge.type === 'peer') {
+        await sendGraphOp('peerEdge', { from: edge.from, to: edge.to, connected: false });
+      } else {
+        await disconnectManage(edge);
+      }
+    },
+
+    onNodeClick(nodeId, selIds) {
+      if (selected && selected !== nodeId && selIds.length === 1) {
+        inspect(nodeId, tab);
+      }
+    },
+
+    onNodeDoubleClick(nodeId) {
+      editNode(nodeId);
+    },
+
+    onNodeEnter(nodeId) {
+      editNode(nodeId);
+    },
+
+    onNodeContextMenu(nodeId, selIds, ev) {
+      const n = find(nodeId);
+      if (!n) return;
+      const collapsedSet = new Set(project?.collapsed || []);
+      const items = [];
+      if (selIds.length === 1) {
+        items.push(
+          { head: n.name },
+          { label: '节点对话', run: () => inspect(nodeId, 'chat') },
+          { label: '查看文件', key: n.files.length ? String(n.files.length) : '', run: () => inspect(nodeId, 'files') },
+          { label: '查看活动', run: () => inspect(nodeId, 'tools') },
+          { label: '回放此节点', run: () => api.showReplay(project.id, nodeId) },
+          '-',
+          { label: '重命名', key: 'F2', disabled: running(), run: () => stage.startNodeRename(nodeId) },
+          { label: '编辑分工…', key: '双击', disabled: !canEditTask(n), run: () => editNode(nodeId) },
+          { label: '更多设置（人设 / 权限 / 参数）…', run: () => stage.openNodeMorePanel(nodeId) },
+          { label: '选择模型…', disabled: busy(n), run: () => void pickNodeModel(nodeId, canvas) },
+          { label: '添加下游节点…', disabled: ui('add').disabled || n.kind === 'integrate', run: () => addNode(nodeId) },
+          { label: '管理前置依赖…', disabled: !editable(n), run: () => openParentsMenu(nodeId, ev) },
+          { label: '重置节点…', disabled: (project.review && n.kind !== 'plan') || busy(n), run: () => confirmResetNode(nodeId) }
+        );
+      } else {
+        const internalManage = selIds.filter(k => editable(find(k)) && find(k).deps.some(dep => selIds.includes(dep)));
+        const internalPeers = (project?.peers || []).filter(p => selIds.includes(p.from) && selIds.includes(p.to));
+        items.push(
+          { head: `已选 ${selIds.length} 个节点` },
+          {
+            label: '断开所选节点之间的连线',
+            disabled: !internalManage.length && !internalPeers.length,
+            run: async () => {
+              for (const p of internalPeers) await sendGraphOp('peerEdge', { from: p.from, to: p.to, connected: false });
+              if (internalManage.length) {
+                await dependencies(Object.fromEntries(internalManage.map(k => [k, find(k).deps.filter(dep => !selIds.includes(dep))])));
+              }
+            }
+          },
+          { label: '为所选节点建分组', key: 'Ctrl+G', run: () => stage.createGroup() }
+        );
+      }
+      items.push(
+        '-',
+        { label: selIds.every(k => collapsedSet.has(k)) ? '展开' : '折叠', key: 'Alt+C', run: () => stage.toggleCollapse(selIds) },
+        { label: selIds.every(k => find(k)?.skipped) ? '恢复启用' : '跳过（停用）', key: 'Ctrl+B', disabled: !canToggle(selIds), run: () => void toggleSkip(selIds) },
+        { label: '复制', key: 'Ctrl+C', disabled: !workOnly(selIds), run: () => copySelection(selIds) },
+        { label: '创建副本', key: 'Ctrl+D', disabled: !canCopy(selIds), run: () => void duplicate(selIds) },
+        { label: '移出画布…', key: 'Del', danger: true, disabled: !canRemove(selIds), run: () => removeNodes(selIds) }
+      );
+      stage.showMenu(ev.clientX, ev.clientY, items);
+    },
+
+    onEdgeContextMenu(edge, ev, clearSel) {
+      const a = find(edge.from), b = find(edge.to);
+      if (!a || !b) return;
+      const items = [
+        { head: edge.type === 'manage' ? `${a.name} → ${b.name}（上下级依赖）` : `${a.name} ⇄ ${b.name}（协作）` },
+        { label: '查看上游节点', run: () => inspect(edge.from, 'chat') },
+        { label: '查看下游节点', run: () => inspect(edge.to, 'chat') }
+      ];
+      if (edge.type === 'manage') {
+        items.push({
+          label: '反转上下级依赖',
+          disabled: !editable(a) || !editable(b),
+          run: () => void dependencies({ [edge.from]: [...a.deps, edge.to], [edge.to]: b.deps.filter(d => d !== edge.from) })
+        });
+      }
+      items.push(
+        '-',
+        {
+          label: '断开连线',
+          key: 'Del',
+          danger: true,
+          disabled: edge.type === 'manage' ? !editable(b) : running(),
+          run: () => {
+            clearSel?.();
+            if (edge.type === 'peer') void sendGraphOp('peerEdge', { from: edge.from, to: edge.to, connected: false });
+            else void disconnectManage(edge);
+          }
+        }
+      );
+      stage.showMenu(ev.clientX, ev.clientY, items);
+    },
+
+    getExtraCanvasMenuItems(at) {
+      if (!clip?.length) return [];
+      return [
+        { label: `粘贴 ${clip.length} 个工作节点`, key: 'Ctrl+V', disabled: !canCopy(clip), run: () => void duplicate(clip, at, true) },
+        { label: '粘贴（含连线）', key: 'Ctrl+Shift+V', disabled: !canCopy(clip), run: () => void duplicate(clip, at, false) }
+      ];
+    },
+
+    onCopyNodes: ids => copySelection(ids),
+    onPasteNodes: (at, withLinks) => { if (clip?.length) void duplicate(clip, at, !withLinks); },
+    onDuplicateNodes: ids => void duplicate(ids),
+    onDeleteNodes: ids => removeNodes(ids),
+    onEscapeEmpty: () => inspect(null),
+    onViewChange: v => rememberView(v)
+  });
+
+  // ---------------- Header & Toolbar Bindings ----------------
   const modes = ui('modes').querySelectorAll('button');
-  for (const b of modes) b.onclick = () => {
-    mode = b.dataset.mode;
-    for (const item of modes) pressed(item, item === b);
-    syncInput();
-  };
+  for (const b of modes) {
+    b.onclick = () => {
+      mode = b.dataset.mode;
+      for (const item of modes) pressed(item, item === b);
+      syncInput();
+    };
+  }
   ui('create').onsubmit = e => e.preventDefault();
-  ui('new').onclick = () => { clearGesture(); creating = true; focusInput = true; showCanvas(); void refresh(); };
+  ui('new').onclick = () => {
+    stage.closeOverlays();
+    creating = true;
+    focusInput = true;
+    showCanvas();
+    void refresh();
+  };
   ui('back').onclick = () => { creating = false; show(); };
   ui('recent').onclick = async () => {
     if (running() || sending || !project) return;
@@ -221,8 +691,8 @@ window.mountBlueprint = function (api) {
   };
   ui('run').onclick = () => running() ? send('pause') : send('run', { confirm: project.review });
   ui('close').onclick = () => {
-    const card = layout.get(selected)?.card;
-    inspect(null); (card || canvas).focus({ preventScroll: true });
+    inspect(null);
+    canvas.focus({ preventScroll: true });
   };
   ui('detail').onkeydown = e => {
     if (e.key === 'Escape' && !e.isComposing && !e.defaultPrevented) {
@@ -230,776 +700,45 @@ window.mountBlueprint = function (api) {
     }
   };
 
-  // The drawer and canvas selection are independent. Selecting or moving a
-  // node should not resize the viewport or discard an unfinished answer.
-  const editable = n => n?.kind === 'expert' && n.state !== 'done' && !running();
-  const modelOf = n => n.model || project.model;
-  const height = id => collapsed.has(id) ? TITLE : H;
-  const socketY = id => layout.get(id).y + (collapsed.has(id) ? TITLE / 2 : 43);
-  const palette = ['#4f8cff','#22b8a6','#d9902a','#e0607e','#9b7bf2','#4cbb5e','#e07a3c','#3fa7d6'];
-  function action(name, label, run, cls = 'bp-action') {
-    const b = button('', run, cls); b.title = label; b.setAttribute('aria-label', label);
-    b.append(icon(name)); return b;
-  }
-  function makeCard(id) {
-    const card = el('div', 'bp-card'); card.tabIndex = 0; card.dataset.id = id;
-    card.setAttribute('role', 'group');
-    const head = el('div', 'bp-head'), avatar = el('span', 'bp-avatar'), name = el('b', 'wk-ellipsis wk-flex1'), tag = el('span', 'bp-state');
-    let hash = 0; for (const c of id) hash = (hash * 31 + c.charCodeAt(0)) >>> 0;
-    avatar.style.backgroundColor = palette[hash % palette.length];
-    const more = action('chevron-down', '节点操作', e => nodeMenu(id, e.currentTarget));
-    head.append(el('i', 'bp-dot'), avatar, name, tag, more);
-    const slots = el('div', 'bp-slots');
-    const input = button('前置', e => parents(id, e.currentTarget), 'bp-port in'); input.dataset.side = 'in';
-    const output = button('后续', () => addNode(id), 'bp-port out'); output.dataset.side = 'out';
-    input.title = '单击管理前置依赖；拖动已有连线改接，拖到空白断开'; output.title = '拖到工作节点建立依赖，支持多选；单击添加下游';
-    slots.append(input, output);
-    const desc = button('', () => editNode(id), 'bp-field'), model = button('', e => pickNodeModel(id, e.currentTarget), 'bp-field');
-    const taskText = el('span', 'wk-ellipsis'), modelText = el('span', 'wk-ellipsis');
-    desc.append(el('span', '', '任务'), taskText, icon('edit'));
-    model.append(el('span', '', '模型'), modelText, icon('chevron-down'));
-    const foot = el('div', 'bp-foot'), meta = el('span', 'wk-ellipsis wk-flex1');
-    foot.append(meta, action('go-to-file', '查看文件', () => inspect(id, 'files')), action('comment', '节点对话', () => inspect(id)));
-    card.append(head, slots, desc, model, foot); cards.append(card);
-    return { card, name, avatar, tag, desc, taskText, model, modelText, meta, input, output };
-  }
-  function paintCards() {
-    const all = nodes(), first = all[0], isRunning = running();
-    const outLinked = new Set();
-    for (const n of all) for (const dep of n.deps) outLinked.add(dep);
-    for (const n of all) {
-      const p = layout.get(n.id), s = visual(n), model = modelOf(n);
-      if (p.card.dataset.state !== s) {
-        if (p.card.dataset.state) api.enterMotion?.(p.tag, 0, 1);
-        p.card.dataset.state = s;
-      }
-      p.card.classList.toggle('folded', collapsed.has(n.id));
-      p.card.classList.toggle('chosen', selection.has(n.id));
-      const ariaLabel = `${n.name}，${status[s]}，${n.task}`;
-      if (p.card.getAttribute('aria-label') !== ariaLabel) p.card.setAttribute('aria-label', ariaLabel);
-      const cardTitle = `${n.name} · ${status[s]}\n${n.task}\n双击编辑 · 右键更多操作`;
-      if (p.card.title !== cardTitle) p.card.title = cardTitle;
-      if (p.name.textContent !== n.name) p.name.textContent = n.name;
-      const initial = [...n.name][0] || '';
-      if (p.avatar.textContent !== initial) p.avatar.textContent = initial;
-      if (p.tag.textContent !== status[s]) p.tag.textContent = status[s];
-      const taskSummary = fmt(n.error || n.task);
-      if (p.taskText.textContent !== taskSummary) p.taskText.textContent = taskSummary;
-      const descTitle = n.error || n.task;
-      if (p.desc.title !== descTitle) p.desc.title = descTitle;
-      const modelName = model.name || model.id;
-      if (p.modelText.textContent !== modelName) p.modelText.textContent = modelName;
-      const modelTitle = (n.model ? '节点模型：' : '跟随蓝图：') + modelName;
-      if (p.model.title !== modelTitle) p.model.title = modelTitle;
-      const modelDisabled = busy(n);
-      if (p.model.disabled !== modelDisabled) p.model.disabled = modelDisabled;
-      const metaText = [permissionLabel(n), n.files.length && `${n.files.length} 个文件`, busy(n) ? n.tools.at(-1)?.name : n.elapsed && dur(n.elapsed)].filter(Boolean).join(' · ');
-      if (p.meta.textContent !== metaText) p.meta.textContent = metaText;
-      const inHidden = n === first, outHidden = n.kind === 'integrate';
-      if (p.input.hidden !== inHidden) p.input.hidden = inHidden;
-      if (p.output.hidden !== outHidden) p.output.hidden = outHidden;
-      const inDisabled = !editable(n), outDisabled = isRunning || (n.kind === 'plan' && n.state !== 'done');
-      if (p.input.disabled !== inDisabled) p.input.disabled = inDisabled;
-      if (p.output.disabled !== outDisabled) p.output.disabled = outDisabled;
-      p.input.classList.toggle('linked', !!n.deps.length);
-      p.output.classList.toggle('linked', outLinked.has(n.id));
-    }
-    selectionBar();
-  }
-  function snapshot() {
-    return { camera: { ...camera }, folded: [...collapsed], groups, pos: Object.fromEntries([...layout].map(([id, p]) => [id, { x: p.x, y: p.y }])) };
-  }
-  function flushRemember() {
-    clearTimeout(persistTimer); persistTimer = undefined;
-    if (!project || !layout.size) return;
-    api.canvasViews[project.id] = snapshot();
-    for (const id of Object.keys(api.canvasViews)) if (!state.recent.some(r => r.id === id)) delete api.canvasViews[id];
-    api.persist();
-  }
-  function remember(immediate = true) {
-    if (!project || !layout.size) return;
-    if (immediate) { flushRemember(); return; }
-    if (!persistTimer) persistTimer = setTimeout(flushRemember, 250);
-  }
-  function record(before) {
-    undo.push(before); if (undo.length > 40) undo.shift(); redo.length = 0; remember();
-  }
-  async function restore(from, to) {
-    if (!from.length || sending || drag) return;
-    const view = from.at(-1), inverse = snapshot();
-    if (view.deps) {
-      const ids = Object.keys(view.deps);
-      inverse.deps = depsOf(ids);
-      if (!await send('dependencies', { ids, deps: view.deps }) || from.at(-1) !== view) return;
-    }
-    to.push(inverse); from.pop(); cancelAnimationFrame(fitFrame);
-    groups = view.groups;
-    collapsed.clear(); view.folded.forEach(id => collapsed.add(id)); Object.assign(camera, view.camera);
-    for (const [id, p] of layout) Object.assign(p, view.pos[id]);
-    paintCards(); drawLinks(); transform(); remember();
-  }
-  function fold(ids) {
-    const before = snapshot(), open = ids.every(id => collapsed.has(id));
-    for (const id of ids) open ? collapsed.delete(id) : collapsed.add(id);
-    paintCards(); drawLinks(); record(before);
-  }
-  function autoLayout() {
-    const columns = [];
-    for (const n of nodes()) {
-      const p = layout.get(n.id); (columns[p.depth] ||= []).push(n.id);
-    }
-    const sizes = columns.map(ids => ids.reduce((sum, id) => sum + height(id) + 36, -36));
-    columns.forEach((ids, col) => {
-      let y = (Math.max(...sizes) - sizes[col]) / 2;
-      for (const id of ids) { Object.assign(layout.get(id), { x: col * (W + 120), y }); y += height(id) + 36; }
-    });
-  }
-  function arrange(switched, animateNew) {
-    const saved = switched ? api.canvasViews[project.id] : snapshot();
-    const keep = saved && Object.keys(saved.pos).length > 1;
-    // Reordering dependencies does not invalidate positions or wire history.
-    if (switched || layout.size !== nodes().length || nodes().some(n => !layout.has(n.id))) undo.length = redo.length = 0;
-    groups = (saved?.groups || []).map(ids => ids.filter(id => find(id))).filter(ids => ids.length > 1);
-    collapsed.clear(); selection.clear(); edge = null; lastClick = null;
-    cancelAnimationFrame(fitFrame); popup.hidePopover();
-    // Keep live cards mounted: adding a branch must not restart its siblings' animations.
-    const previous = new Map(layout); layout.clear();
-    if (switched) { previous.clear(); cards.replaceChildren(); links.replaceChildren(); wireGroups.clear(); }
-    let arrival = 0;
-    for (const n of nodes()) {
-      if (saved?.folded.includes(n.id)) collapsed.add(n.id);
-      const depth = Math.max(0, ...n.deps.map(id => (layout.get(id)?.depth || 0) + 1));
-      const old = previous.get(n.id);
-      const item = old || makeCard(n.id);
-      item.depth = depth; layout.set(n.id, item);
-      if (!old && animateNew) api.enterMotion?.(item.card, arrival++);
-      previous.delete(n.id);
-    }
-    for (const item of previous.values()) item.card.remove();
-    autoLayout();
-    if (keep || (switched && saved && nodes().length === 1)) {
-      Object.assign(camera, saved.camera);
-      const placed = [];
-      for (const [id, p] of layout) if (saved.pos[id]) { Object.assign(p, saved.pos[id]); placed.push(p); }
-      for (const [id, p] of layout) if (!saved.pos[id]) {
-        while (placed.some(q => Math.abs(q.x - p.x) < W + 12 && Math.abs(q.y - p.y) < H + 12)) p.y += H + 36;
-        placed.push(p);
-      }
-    } else camera.manual = false;
-    // Do not paint the origin (or the previous project's transform) first.
-    if (camera.manual) transform(); else fit();
-  }
-  function curve(x, y, endX, endY) {
-    const bend = Math.max(36, Math.min(220, Math.hypot(endX - x, endY - y) * .5));
-    return `M${x} ${y}C${x + bend} ${y} ${endX - bend} ${endY} ${endX} ${endY}`;
-  }
-  function groupSelection(ids) {
-    if (ids.length < 2) return;
-    const before = snapshot();
-    groups = groups.map(g => g.filter(id => !ids.includes(id))).filter(g => g.length > 1);
-    groups.push(ids); drawGroups(); record(before);
-  }
-  function drawGroups() {
-    while (groupLayer.childElementCount > groups.length) groupLayer.lastElementChild.remove();
-    groups.forEach((ids, i) => {
-      let box = groupLayer.children[i];
-      if (!box) {
-        box = el('div', 'bp-group'); box.dataset.group = String(i);
-        box.append(el('span', '', `分组 ${i + 1}`)); groupLayer.append(box);
-      }
-      const x = Math.min(...ids.map(id => layout.get(id).x)) - 16, y = Math.min(...ids.map(id => layout.get(id).y)) - 32;
-      const right = Math.max(...ids.map(id => layout.get(id).x + W)) + 16;
-      const bottom = Math.max(...ids.map(id => layout.get(id).y + height(id))) + 12;
-      Object.assign(box.style, { left: x + 'px', top: y + 'px', width: right - x + 'px', height: bottom - y + 'px' });
-    });
-  }
-  const wireGroups = new Map();
-  function drawLinks(animateNew = false) {
-    drawGroups();
-    const stale = new Set(wireGroups.keys());
-    for (const preview of links.querySelectorAll('.bp-wire')) preview.remove();
-    let maxY = null;
-    for (const n of nodes()) {
-      const b = layout.get(n.id); if (!b) continue;
-      if (b.tx !== b.x || b.ty !== b.y) {
-        b.tx = b.x; b.ty = b.y;
-        b.card.style.transform = `translate3d(${b.x}px,${b.y}px,0)`;
-      }
-      for (const dep of n.deps) {
-        const a = layout.get(dep); if (!a) continue;
-        if (drag?.moved && drag.lift === dep && drag.id === n.id) continue;
-        const x = a.x + W, y = socketY(dep), end = socketY(n.id);
-        const active = edge?.from === dep && edge.to === n.id;
-        const s = visual(n), key = `${dep}\0${n.id}`;
-        const depNode = find(dep);
-        const cls = active ? 'chosen' : s === 'running' ? 'live' : selection.has(n.id) || selection.has(dep) ? 'focus' : depNode?.state === 'done' ? 'passed' : '';
-        stale.delete(key);
-        let group = wireGroups.get(key);
-        if (!group) {
-          group = svg('g', { 'data-from': dep, 'data-to': n.id });
-          const hit = svg('path', { class: 'bp-hit' }); hit.append(svg('title'));
-          group.append(svg('path'), hit, svg('path')); links.append(group); wireGroups.set(key, group);
-          if (animateNew) api.enterMotion?.(group, 0, 0);
-        }
-        if (group.getAttribute('class') !== cls) group.setAttribute('class', cls);
-        if (group.dataset.state !== s) group.dataset.state = s;
-        let d = curve(x, y, b.x, end);
-        if (b.depth > a.depth + 1 || b.x <= x) {
-          if (maxY === null) {
-            maxY = -Infinity;
-            for (const p of layout.values()) if (p.y > maxY) maxY = p.y;
-          }
-          const lane = maxY + H + 18 + a.depth * 7;
-          d = `M${x} ${y} Q${x + 30} ${y} ${x + 30} ${y + 28} V${lane - 18} Q${x + 30} ${lane} ${x + 48} ${lane} H${b.x - 46} Q${b.x - 28} ${lane} ${b.x - 28} ${lane - 18} V${end + 28} Q${b.x - 28} ${end} ${b.x} ${end}`;
-        }
-        const [line, hit, arrow] = group.children;
-        if (line.getAttribute('d') !== d) {
-          line.setAttribute('d', d); hit.setAttribute('d', d);
-          arrow.setAttribute('d', `M${b.x - 13} ${end - 4}l6 4-6 4`);
-        }
-        const label = `${depNode.name} → ${n.name}`;
-        if (hit.firstElementChild.textContent !== label) hit.firstElementChild.textContent = label;
-      }
-    }
-    for (const key of stale) { wireGroups.get(key).remove(); wireGroups.delete(key); }
-    for (const d of drag?.paths || []) links.append(svg('path', { d, class: 'bp-wire' }));
-    drawMini();
-  }
-  function syncCanvasSize() {
-    canvasW = canvas.clientWidth; canvasH = canvas.clientHeight;
-    return canvasW > 0 && canvasH > 0;
-  }
-  function transform() {
-    const { x, y, z } = camera;
-    scene.style.transform = `translate3d(${x}px,${y}px,0) scale(${z})`;
-    if (grid) {
-      let step = GRID * z;
-      while (step < 14) step *= 2;
-      while (step > 44) step /= 2;
-      const rounded = Math.round(step * 4) / 4;
-      if (rounded !== gridStep) {
-        gridStep = rounded;
-        grid.style.backgroundSize = `${rounded}px ${rounded}px`;
-      }
-      const ox = ((x - rounded / 2) % rounded + rounded) % rounded;
-      const oy = ((y - rounded / 2) % rounded + rounded) % rounded;
-      grid.style.transform = `translate3d(${ox}px,${oy}px,0)`;
-    }
-    updateScale(z); updateMiniViewport();
-  }
-  function fit() {
-    const all = [...layout.values()]; if (!all.length || !syncCanvasSize()) return;
-    const left = Math.min(...all.map(p => p.x)), top = Math.min(...all.map(p => p.y)) - (groups.length ? 32 : 0);
-    const w = Math.max(...all.map(p => p.x)) + W - left, h = Math.max(...[...layout].map(([id, p]) => p.y + height(id))) - top + 38;
-    const cw = canvasW, ch = canvasH - 48;
-    const z = Math.max(.1, Math.min(1, (cw - 64) / w, (ch - 32) / h));
-    Object.assign(camera, { z, x: (cw - w * z) / 2 - left * z, y: (ch - h * z) / 2 - top * z, manual: false }); transform(); drawMini(); remember(false);
-  }
-  function fitSoon() { cancelAnimationFrame(fitFrame); fitFrame = requestAnimationFrame(fit); }
-  function zoom(value, x = (canvasW || canvas.clientWidth) / 2, y = (canvasH || canvas.clientHeight) / 2, immediate = false) {
-    cancelAnimationFrame(fitFrame);
-    const z = Math.min(3, Math.max(.1, value)), factor = z / camera.z;
-    camera.x = x - (x - camera.x) * factor; camera.y = y - (y - camera.y) * factor; camera.z = z; camera.manual = true; transform(); remember(immediate);
-  }
-  const updateScale = zoomControls(ui('zoom'), () => camera.z, z => zoom(z, undefined, undefined, true), fit);
-  ui('arrange').onclick = () => { const before = snapshot(); autoLayout(); drawLinks(); fit(); record(before); };
-  function updateMiniViewport() {
-    if (mini.hidden) return;
-    if (!miniView || !miniViewport) { drawMini(); return; }
-    if (!canvasW && !syncCanvasSize()) return;
-    const { k, x, y } = miniView;
-    miniViewport.setAttribute('x', x - camera.x / camera.z * k);
-    miniViewport.setAttribute('y', y - camera.y / camera.z * k);
-    miniViewport.setAttribute('width', canvasW / camera.z * k);
-    miniViewport.setAttribute('height', canvasH / camera.z * k);
-  }
-  function drawMini() {
-    const list = [...layout.values()]; mini.hidden = list.length < 2;
-    if (mini.hidden || (!canvasW && !syncCanvasSize())) return;
-    const svgRoot = mini.firstElementChild;
-    const x0 = Math.min(...list.map(p => p.x)), y0 = Math.min(...list.map(p => p.y));
-    const w = Math.max(...list.map(p => p.x)) + W - x0, h = Math.max(...list.map(p => p.y)) + H - y0;
-    const k = Math.min(152 / w, 88 / h), x = 84 - (x0 + w / 2) * k, y = 52 - (y0 + h / 2) * k;
-    miniView = { k, x, y };
-    if (!miniViewport) {
-      miniViewport = svg('rect', { class: 'vw' });
-      svgRoot.append(miniViewport);
-    }
-    const stale = new Set(miniRects.keys());
-    for (const [id, p] of layout) {
-      stale.delete(id);
-      let r = miniRects.get(id);
-      if (!r) {
-        r = svg('rect', { rx: 2, class: 'n' });
-        svgRoot.insertBefore(r, miniViewport);
-        miniRects.set(id, r);
-      }
-      r.setAttribute('x', x + p.x * k);
-      r.setAttribute('y', y + p.y * k);
-      r.setAttribute('width', W * k);
-      r.setAttribute('height', height(id) * k);
-      const st = p.card.dataset.state || 'ready';
-      if (r.dataset.state !== st) r.dataset.state = st;
-      r.classList.toggle('sel', selection.has(id));
-    }
-    for (const id of stale) { miniRects.get(id).remove(); miniRects.delete(id); }
-    updateMiniViewport();
-  }
-  function miniGo(e) {
-    if (!miniView) return;
-    const r = mini.firstElementChild.getBoundingClientRect(), { k, x, y } = miniView;
-    const cw = canvasW || canvas.clientWidth, ch = canvasH || canvas.clientHeight;
-    camera.x = cw / 2 - ((e.clientX - r.left) * 168 / r.width - x) / k * camera.z;
-    camera.y = ch / 2 - ((e.clientY - r.top) * 104 / r.height - y) / k * camera.z;
-    camera.manual = true; transform(); remember(false);
-  }
-  mini.onpointerdown = e => { if (!e.button) { mini.setPointerCapture(e.pointerId); miniGo(e); } };
-  mini.onpointermove = e => {
-    if (!mini.hasPointerCapture(e.pointerId)) return;
-    miniEvent = { clientX: e.clientX, clientY: e.clientY };
-    if (miniFrame != null) return;
-    miniFrame = requestAnimationFrame(() => { miniFrame = undefined; if (miniEvent) { miniGo(miniEvent); miniEvent = null; } });
-  };
-  mini.onpointerup = mini.onlostpointercapture = () => {
-    if (miniFrame != null) { cancelAnimationFrame(miniFrame); miniFrame = undefined; }
-    if (miniEvent) { miniGo(miniEvent); miniEvent = null; }
-    flushRemember();
-  };
-  const worldPoint = e => {
-    const r = canvas.getBoundingClientRect();
-    return { x: (e.clientX - r.left - camera.x) / camera.z, y: (e.clientY - r.top - camera.y) / camera.z };
-  };
-  function select(ids, wire = null) {
-    selection.clear(); for (const id of ids) if (find(id)) selection.add(id);
-    edge = wire; paintCards(); drawLinks();
-  }
-  function rename(id) {
-    const n = find(id); if (!n || running() || sending) return;
-    const input = el('input', 'wk-input'); input.value = n.name; input.maxLength = 36;
-    input.setAttribute('aria-label', '节点名称'); renameInput = input;
-    const finish = save => {
-      if (renameInput !== input) return;
-      renameInput = null; input.remove(); const name = input.value.trim();
-      if (save && name && name !== n.name) void send('rename', { nodeId: id, name });
-    };
-    input.onblur = () => finish(true);
-    input.onkeydown = e => {
-      e.stopPropagation(); if (e.isComposing || !['Escape', 'Enter'].includes(e.key)) return;
-      e.preventDefault(); finish(e.key === 'Enter'); canvas.focus({ preventScroll: true });
-    };
-    layout.get(id).name.parentElement.append(input); input.focus({ preventScroll: true }); input.select();
-  }
-  function contextMenu(anchor, title, items, searchable = false) {
-    const rect = anchor.getBoundingClientRect?.(), x = rect?.left ?? anchor.clientX, y = rect?.bottom ?? anchor.clientY;
-    popup.hidePopover(); popup.replaceChildren(el('div', 'bp-caption wk-ellipsis', title));
-    popup.setAttribute('aria-label', title);
-    for (const [glyph, label, run, key, disabled] of items) {
-      const item = action(glyph, label, () => {
-        popup.hidePopover(); canvas.focus({ preventScroll: true }); run();
-      }, 'wk-btn ghost');
-      item.disabled = !!disabled; item.append(el('span', 'wk-ellipsis', label));
-      if (key) item.append(el('kbd', '', key));
-      popup.append(item);
-    }
-    if (searchable) {
-      const input = el('input', 'wk-input'); input.type = 'search'; input.placeholder = '搜索名称、任务或模型…';
-      input.setAttribute('aria-label', input.placeholder); popup.firstElementChild.after(input);
-      const rows = [...popup.querySelectorAll('button')];
-      const empty = el('div', 'bp-caption', '没有匹配的节点'); empty.hidden = true; popup.append(empty);
-      input.oninput = () => {
-        const q = input.value.trim().toLowerCase();
-        for (const b of rows) b.hidden = !b.textContent.toLowerCase().includes(q) && !b.title.toLowerCase().includes(q);
-        empty.hidden = rows.some(b => !b.hidden);
-      };
-    }
-    popup.showPopover();
-    popup.style.left = Math.max(8, Math.min(x, innerWidth - popup.offsetWidth - 8)) + 'px';
-    popup.style.top = Math.max(8, Math.min(y + 3, innerHeight - popup.offsetHeight - 8)) + 'px';
-    popup.querySelector('input,button:enabled')?.focus({ preventScroll: true });
-  }
-  popup.onkeydown = e => {
-    e.stopPropagation();
-    if (e.isComposing) return;
-    if (e.key === 'Escape') { popup.hidePopover(); canvas.focus({ preventScroll: true }); return; }
-    const list = [...popup.querySelectorAll('button:enabled:not([hidden])')];
-    if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); list[0]?.click(); return; }
-    if (!['ArrowUp', 'ArrowDown'].includes(e.key)) return;
-    e.preventDefault(); if (!list.length) return;
-    if (e.target.matches('input')) return (e.key === 'ArrowUp' ? list.at(-1) : list[0]).focus();
-    list[(list.indexOf(e.target) + (e.key === 'ArrowUp' ? -1 : 1) + list.length) % list.length]?.focus();
-  };
-  window.addEventListener('resize', () => popup.hidePopover());
-
-  // Only editable dependencies go into the undo stack. Execution results,
-  // permissions and approvals always stay with the host.
-  const depsOf = ids => Object.fromEntries(ids.map(id => [id, [...find(id).deps]]));
-  async function dependencies(deps) {
-    const ids = Object.keys(deps).filter(id => JSON.stringify(deps[id]) !== JSON.stringify(find(id)?.deps));
-    if (!ids.length || sending) return;
-    if (ids.some(id => !editable(find(id)))) return toast('只能修改未完成的工作节点的前置依赖。', true);
-    const before = snapshot(); before.deps = depsOf(ids);
-    if (await send('dependencies', { ids, deps })) record(before);
-  }
-  function connect(from, to) {
-    return dependencies({ [to]: [...new Set([...find(to).deps, from])] });
-  }
-  function wireTargets(d, target) {
-    if (!target || target === d.id || target === d.lift) return [];
-    if (d.lift || !selection.has(target)) return [target];
-    return [...selection].filter(id => id !== d.id);
-  }
-  function dropWire(d, target, e) {
-    const { id, side, lift } = d, targets = wireTargets(d, target);
-    if (target && !targets.length) return;
-    if (lift) {
-      const deps = { [id]: find(id).deps.filter(x => x !== lift) };
-      if (target) deps[target] = [...new Set([...find(target).deps, lift])];
-      return dependencies(deps);
-    }
-    if (!target) return nodePicker(e, d);
-    if (side === 'in') return dependencies({ [id]: targets });
-    const deps = depsOf(targets);
-    for (const list of Object.values(deps)) if (!list.includes(id)) list.push(id);
-    return dependencies(deps);
-  }
-  function disconnect({ from, to }) { return dependencies({ [to]: find(to).deps.filter(d => d !== from) }); }
-  function nodePicker(anchor, wire) {
-    const at = worldPoint(anchor);
-    const choices = nodes().filter(n => !wire || (n.id !== wire.id && (wire.side === 'in' ? n.kind !== 'integrate' : editable(n))));
-    const items = choices.map(n => ['type-hierarchy', n.name, () => {
-      if (wire) return dropWire(wire, n.id, anchor);
-      const p = layout.get(n.id); if (!p) return;
-      cancelAnimationFrame(fitFrame); camera.manual = true;
-      camera.x = canvas.clientWidth / 2 - (p.x + W / 2) * camera.z;
-      camera.y = canvas.clientHeight / 2 - (p.y + height(n.id) / 2) * camera.z;
-      select([n.id]); transform(); remember();
-    }, status[visual(n)]]);
-    if (wire?.side !== 'in') items.push(['add', wire ? '新建下游节点' : '添加工作节点', () => addNode(wire?.id, at), '', ui('add').disabled]);
-    contextMenu(anchor, wire ? '选择连接目标' : '定位或添加节点', items, true);
-    const rows = popup.querySelectorAll('button');
-    choices.forEach((n, i) => { rows[i].title = `${n.name} · ${modelOf(n).name || modelOf(n).id}\n${n.task}`; });
-  }
-  function searchCanvas() {
-    const r = canvas.getBoundingClientRect();
-    nodePicker({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 });
-  }
-  ui('arrange').before(action('search', '搜索节点 (Ctrl+F)', searchCanvas, 'wk-icon-btn'));
-  function parents(id, anchor) {
-    const n = find(id); if (!editable(n)) return;
-    contextMenu(anchor, '前置节点 · 点击切换', nodes().filter(x => x.id !== id && x.kind !== 'integrate').map(x => {
-      const linked = n.deps.includes(x.id);
-      return [linked ? 'check' : 'add', x.name, () => linked ? disconnect({ from: x.id, to: id }) : connect(x.id, id)];
-    }));
-  }
-  function edgeMenu(wire, anchor) {
-    const { from, to } = wire, a = find(from), b = find(to); select([], wire);
-    contextMenu(anchor, `${a.name} → ${b.name}`, [
-      ['comment', '查看上游', () => inspect(from)], ['comment', '查看下游', () => inspect(to)],
-      ['refresh', '反转依赖', () => dependencies({ [from]: [...a.deps, to], [to]: b.deps.filter(d => d !== from) }), '', !editable(a) || !editable(b)],
-      ['remove', '断开连线', () => disconnect(wire), 'Del', !editable(b)]
-    ]);
-  }
-  const workOnly = ids => ids.length > 0 && ids.every(id => find(id)?.kind === 'expert');
-  const canCopy = ids => !running() && workOnly(ids) && nodes().length + ids.length <= 8;
-  const canToggle = ids => !running() && ids.length > 0 && ids.every(id => editable(find(id)) && !find(id).started);
-  const canRemove = ids => canToggle(ids) && (!nodes().some(n => n.kind === 'integrate') || nodes().some(n => n.kind === 'expert' && !ids.includes(n.id)));
-  function removeNodes(ids) {
-    if (!canRemove(ids)) return;
-    dialog('移出画布？', `将删除 ${ids.length} 个未执行的工作节点及相关连线，不会删除文件。`, () => send('remove', { ids }));
-  }
-  // Keep the clipboard local to this blueprint. Only the host can clone the
-  // definition, never the execution result, conversation or pending approvals.
-  function copySelection(ids) {
-    if (!workOnly(ids)) return toast('请选择工作节点进行复制。');
-    clip = [...ids]; toast(`已复制 ${ids.length} 个工作节点`);
-  }
-  async function duplicate(ids, at, detached = false) {
-    if (!canCopy(ids)) return;
-    const existing = new Set(layout.keys()), originals = nodes().filter(n => ids.includes(n.id)).map(n => layout.get(n.id));
-    const dx = at ? at.x - Math.min(...originals.map(p => p.x)) : 24;
-    const dy = at ? at.y - Math.min(...originals.map(p => p.y)) : 24;
-    if (!await send('duplicate', { ids, detached })) return;
-    const copies = nodes().filter(n => !existing.has(n.id));
-    if (copies.length !== originals.length) return;
-    cancelAnimationFrame(fitFrame); camera.manual = true;
-    copies.forEach((n, i) => {
-      const p = layout.get(n.id); p.x = Math.round(originals[i].x + dx); p.y = Math.round(originals[i].y + dy);
-    });
-    select(copies.map(n => n.id)); remember();
-  }
-  function toggleSkip(ids) {
-    if (canToggle(ids)) return send('skip', { ids, skipped: !ids.every(id => find(id).skipped) });
-  }
-  function nodeMenu(id, anchor) {
-    if (!selection.has(id)) select([id]);
-    const ids = [...selection], n = find(id), items = [];
-    if (ids.length === 1) {
-      items.push(['comment', '节点对话', () => inspect(id)], ['go-to-file', '查看文件', () => inspect(id, 'files')],
-        ['history', '回放此节点', () => api.showReplay(project.id, id)],
-        ['tools', '查看活动', () => inspect(id, 'tools')], ['edit', '重命名', () => rename(id), 'F2', running()],
-        ['list-tree', '编辑分工', () => editNode(id), '双击', !editable(n)],
-        ['sparkle', '选择模型', () => pickNodeModel(id, layout.get(id).card), '', busy(n)],
-        ['add', '添加下游节点', () => addNode(id), '', ui('add').disabled || n.kind === 'integrate'],
-        ['type-hierarchy', '管理前置依赖', () => parents(id, layout.get(id).card), '', !editable(n)]);
-    }
-    if (ids.length > 1) {
-      const internal = ids.filter(key => editable(find(key)) && find(key).deps.some(dep => selection.has(dep)));
-      items.push(['remove', '断开所选节点之间的连线', () => dependencies(Object.fromEntries(internal.map(key => [key, find(key).deps.filter(dep => !ids.includes(dep))]))), '', !internal.length],
-        ['organization', '为所选节点建分组', () => groupSelection(ids), 'Ctrl+G']);
-    }
-    items.push(['list-tree', ids.every(key => collapsed.has(key)) ? '展开' : '折叠', () => fold(ids), 'Alt+C'],
-      ['circle-slash', ids.every(key => find(key).skipped) ? '恢复执行' : '跳过', () => toggleSkip(ids), 'Ctrl+B', !canToggle(ids)],
-      ['copy', '复制', () => copySelection(ids), 'Ctrl+C', !workOnly(ids)],
-      ['copy', '创建副本', () => duplicate(ids), 'Ctrl+D', !canCopy(ids)],
-      ['remove', '移出画布', () => removeNodes(ids), 'Del', !canRemove(ids)]);
-    contextMenu(anchor, ids.length === 1 ? n.name : `已选 ${ids.length} 个节点`, items);
-  }
-  function canvasMenu(e) {
-    const at = worldPoint(e);
-    contextMenu(e, '画布', [
-      ['add', '添加节点', () => addNode(null, at), '', ui('add').disabled],
-      ['search', '搜索或添加节点', () => nodePicker(e), '双击'],
-      ...(clip ? [
-        ['copy', '粘贴节点', () => duplicate(clip, at, true), 'Ctrl+V', !canCopy(clip)],
-        ['copy', '粘贴（含连线）', () => duplicate(clip, at), 'Ctrl+Shift+V', !canCopy(clip)]
-      ] : []),
-      ['list-tree', '自动排列', () => ui('arrange').click()], ['screen-full', '适应画布', fit, '.'],
-      ['check', '全选', () => select(layout.keys()), 'Ctrl+A'],
-      ['arrow-left', '撤销画布操作', () => restore(undo, redo), 'Ctrl+Z', !undo.length],
-      ['arrow-right', '重做画布操作', () => restore(redo, undo), 'Ctrl+Y', !redo.length]
-    ]);
-  }
-  canvas.oncontextmenu = e => {
-    if (e.target.closest('input,.rg-float,#bp-context')) return;
-    e.preventDefault(); e.stopPropagation(); if (drag) return;
-    const group = e.target.closest('.bp-group');
-    if (group) {
-      const ids = groups[Number(group.dataset.group)]; select(ids);
-      return contextMenu(e, '分组', [
-        ['list-tree', '折叠 / 展开分组节点', () => fold(ids), 'Alt+C'],
-        ['remove', '解散分组，保留节点', () => { const before = snapshot(); groups = groups.filter(g => g !== ids); drawGroups(); record(before); }]
-      ]);
-    }
-    const id = e.target.closest('.bp-card')?.dataset.id, wire = edgeOf(e.target);
-    if (id) nodeMenu(id, e); else if (wire) edgeMenu(wire, e); else canvasMenu(e);
-  };
-  function selectionBar() {
-    const bar = ui('selection'), ids = [...selection], id = ids[0];
-    bar.hidden = !edge && !id; if (bar.hidden) { bar.dataset.key = ''; return; }
-    const key = JSON.stringify([ids, edge, running(), find(id)?.name, find(id)?.state, collapsed.has(id)]);
-    if (bar.dataset.key === key) return;
-    bar.dataset.key = key; bar.replaceChildren();
-    const tool = (glyph, label, run) => bar.append(action(glyph, label, run, 'wk-icon-btn sm'));
-    if (edge) {
-      bar.append(el('span', 'wk-ellipsis', `${find(edge.from).name} → ${find(edge.to).name}`));
-      if (editable(find(edge.to))) tool('remove', '断开连线', () => disconnect(edge));
-    } else {
-      bar.append(el('span', 'wk-ellipsis', ids.length === 1 ? find(id).name : `已选 ${ids.length} 个节点`));
-      if (ids.length === 1) {
-        tool('comment', '节点对话', () => inspect(id));
-        if (editable(find(id))) tool('edit', '编辑分工', () => editNode(id));
-      }
-      tool('chevron-down', '节点操作', e => nodeMenu(id, e.currentTarget));
-    }
-    tool('close', '取消选择', () => select([]));
-  }
-  function clearGesture() {
-    spaceDown = false; lastClick = null;
-    if (wheelFrame != null) { cancelAnimationFrame(wheelFrame); wheelFrame = undefined; wheelState = null; }
-    if (miniFrame != null) { cancelAnimationFrame(miniFrame); miniFrame = undefined; miniEvent = null; }
-    endDrag(true); popup.hidePopover();
-  }
-  canvas.onkeydown = e => {
-    if (e.isComposing || e.defaultPrevented || e.target.closest('input,textarea,[contenteditable=true]')) return;
-    const ctrl = e.ctrlKey || e.metaKey, key = e.key.toLowerCase(), ids = [...selection];
-    const id = e.target.closest('.bp-card')?.dataset.id || (ids.length === 1 && ids[0]);
-    if (key === 'escape') { if (drag) endDrag(true); else if (ids.length || edge) select([]); else inspect(null); }
-    else if (drag) return;
-    else if (e.code === 'Space' && !e.target.closest('button')) spaceDown = true;
-    else if (key === '.' && !ctrl) fit();
-    else if (ctrl && key === 'a') select(layout.keys());
-    else if (ctrl && key === 'f') searchCanvas();
-    else if (ctrl && key === 'c' && ids.length) copySelection(ids);
-    else if (ctrl && key === 'v' && clip) { if (!e.repeat) void duplicate(clip, cursor && worldPoint(cursor), !e.shiftKey); }
-    else if (ctrl && key === 'g' && ids.length > 1) { if (!e.repeat) groupSelection(ids); }
-    else if (ctrl && key === 'z' && !e.shiftKey) restore(undo, redo);
-    else if (ctrl && (key === 'y' || (key === 'z' && e.shiftKey))) restore(redo, undo);
-    else if (ctrl && key === 'd' && ids.length) { if (!e.repeat) void duplicate(ids); }
-    else if (ctrl && key === 'b' && ids.length) { if (!e.repeat) void toggleSkip(ids); }
-    else if (e.altKey && key === 'c' && ids.length) { if (!e.repeat) fold(ids); }
-    else if (key === 'f2' && id) rename(id);
-    else if (key === 'enter' && id && !e.target.closest('button')) editNode(id);
-    else if (key === 'delete' || key === 'backspace') {
-      if (!e.repeat) { if (edge && editable(find(edge.to))) void disconnect(edge); else if (!edge) removeNodes(ids); }
-    } else return;
-    e.preventDefault(); e.stopPropagation();
-  };
-  window.addEventListener('keyup', e => { if (e.code === 'Space') spaceDown = false; });
-  window.addEventListener('blur', clearGesture);
-  const edgeOf = target => {
-    const g = target.closest('g[data-from]'); return g && { from: g.dataset.from, to: g.dataset.to };
-  };
-  canvas.onwheel = e => {
-    if (popup.contains(e.target)) return;
-    e.preventDefault(); if (drag) return;
-    const dy = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
-    const pan = e.shiftKey && !e.ctrlKey && !e.metaKey;
-    if (wheelState && wheelState.pan === pan) {
-      wheelState.dy += dy; wheelState.dx += e.deltaX;
-      wheelState.clientX = e.clientX; wheelState.clientY = e.clientY;
-      wheelState.ctrl = wheelState.ctrl || e.ctrlKey;
-    } else {
-      wheelState = { pan, dy, dx: e.deltaX, clientX: e.clientX, clientY: e.clientY, ctrl: e.ctrlKey };
-    }
-    if (wheelFrame != null) return;
-    wheelFrame = requestAnimationFrame(() => {
-      wheelFrame = undefined;
-      const w = wheelState; wheelState = null;
-      if (!w || drag) return;
-      if (w.pan) { camera.x -= w.dy || w.dx; camera.manual = true; transform(); remember(false); return; }
-      const rect = canvas.getBoundingClientRect();
-      zoom(camera.z * Math.exp(-w.dy * (w.ctrl && Math.abs(w.dy) < 40 ? .01 : .0015)), w.clientX - rect.left, w.clientY - rect.top, false);
-    });
-  };
-  canvas.onpointerdown = e => {
-    if (drag || e.button > 1 || e.target.closest('.rg-float,#bp-context,input')) return;
-    const pan = spaceDown || e.button === 1, card = e.target.closest('.bp-card');
-    const side = !pan && e.target.closest('.bp-port')?.dataset.side;
-    if (!pan && !side && e.target.closest('button')) return;
-    if (side && (running() || e.target.closest('button').disabled)) return;
-    e.preventDefault(); canvas.focus({ preventScroll: true });
-    const group = !pan && e.target.closest('.bp-group');
-    const members = group && groups[Number(group.dataset.group)];
-    if (members) select(members);
-    const id = !pan && (members?.[0] || card?.dataset.id), line = !pan && edgeOf(e.target);
-    if (line) { select([], line); return; }
-    const multi = e.ctrlKey || e.metaKey, box = !pan && !id && (multi || e.shiftKey);
-    const lift = side === 'in' && (edge?.to === id ? edge.from : find(id).deps.at(-1));
-    drag = { id, pointer: e.pointerId, x: e.clientX, y: e.clientY, before: snapshot(), side, box, multi, pan, lift, group,
-      title: !!e.target.closest('.bp-head'), ids: selection.has(id) ? [...selection] : [id], prior: e.shiftKey ? [...selection] : [] };
-    canvas.setPointerCapture(e.pointerId);
-  };
-  function applyDragMove(e) {
-    if (!drag) return;
-    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-    if (!drag.moved && Math.hypot(dx, dy) < 4) return;
-    drag.moved = true; lastClick = null;
-    const { id, side, before } = drag;
-    if (side) {
-      const p = worldPoint(e), anchor = drag.lift || id, a = layout.get(anchor), y = socketY(anchor);
-      const target = document.elementFromPoint(e.clientX, e.clientY)?.closest('.bp-card')?.dataset.id;
-      const targets = wireTargets(drag, target);
-      drag.paths = (targets.length ? targets : [null]).map(key => {
-        const b = layout.get(key), end = b ? socketY(key) : p.y;
-        return side === 'out' || drag.lift ? curve(a.x + W, y, b ? b.x : p.x, end) : curve(b ? b.x + W : p.x, end, a.x, y);
-      });
-      for (const [key, item] of layout) item.card.classList.toggle('target', targets.includes(key));
-      drawLinks(); return;
-    }
-    if (drag.box) {
-      const r = canvas.getBoundingClientRect(), x = Math.min(drag.x, e.clientX), y = Math.min(drag.y, e.clientY);
-      const w = Math.abs(dx), h = Math.abs(dy); marquee.hidden = false;
-      Object.assign(marquee.style, { left: x - r.left + 'px', top: y - r.top + 'px', width: w + 'px', height: h + 'px' });
-      const hits = new Set(drag.prior);
-      for (const [key, p] of layout) {
-        const b = p.card.getBoundingClientRect();
-        if (b.right >= x && b.bottom >= y && b.left <= x + w && b.top <= y + h) hits.add(key);
-      }
-      if (hits.size !== selection.size || [...hits].some(k => !selection.has(k))) select([...hits]);
-      return;
-    }
-    camera.manual = true; cancelAnimationFrame(fitFrame);
-    if (!id) { camera.x = before.camera.x + dx; camera.y = before.camera.y + dy; transform(); return; }
-    if (!selection.has(id)) select([id]);
-    const snap = e.shiftKey ? v => Math.round(v / GRID) * GRID : Math.round;
-    for (const key of drag.ids) {
-      const p = layout.get(key), orig = before.pos[key]; p.x = snap(orig.x + dx / camera.z); p.y = snap(orig.y + dy / camera.z);
-    }
-    drawLinks();
-  }
-  canvas.onpointermove = e => {
-    cursor = { clientX: e.clientX, clientY: e.clientY };
-    if (!drag || drag.pointer !== e.pointerId) return;
-    dragEvent = { clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey };
-    if (dragFrame != null) return;
-    dragFrame = requestAnimationFrame(() => {
-      dragFrame = undefined;
-      const ev = dragEvent; dragEvent = null;
-      if (ev) applyDragMove(ev);
-    });
-  };
-  function endDrag(cancel) {
-    if (dragFrame != null) { cancelAnimationFrame(dragFrame); dragFrame = undefined; }
-    if (!cancel && dragEvent) { const ev = dragEvent; dragEvent = null; applyDragMove(ev); }
-    else dragEvent = null;
-    const d = drag; if (!d) return; drag = null; marquee.hidden = true;
-    if (canvas.hasPointerCapture(d.pointer)) canvas.releasePointerCapture(d.pointer);
-    if (cancel && d.moved && !d.side && !d.box) {
-      Object.assign(camera, d.before.camera); for (const [id, p] of layout) Object.assign(p, d.before.pos[id]); transform();
-    }
-    for (const p of layout.values()) p.card.classList.remove('target');
-    if (d.moved && (d.id || d.side || cancel)) drawLinks();
-    return d;
-  }
-  canvas.onpointerup = e => {
-    if (drag?.pointer !== e.pointerId) return;
-    const d = endDrag(false), { id, side } = d;
-    if (side) {
-      const p = layout.get(id);
-      if (!d.moved) return side === 'out' ? addNode(id) : parents(id, p.input);
-      const target = document.elementFromPoint(e.clientX, e.clientY);
-      if (!canvas.contains(target) || target.closest('.rg-float')) return;
-      const other = target.closest('.bp-card')?.dataset.id;
-      void dropWire(d, other, e);
-      return;
-    }
-    if (d.moved) { if (id) record(d.before); else if (!d.box) remember(); return; }
-    if (d.pan || d.group) return;
-    const now = performance.now();
-    if (!d.multi && lastClick && lastClick.id === id && lastClick.title === d.title && now - lastClick.at < 450 && Math.hypot(e.clientX - lastClick.x, e.clientY - lastClick.y) < 7) {
-      lastClick = null; if (!id) nodePicker(e); else if (d.title) rename(id); else editNode(id); return;
-    }
-    lastClick = { id, title: d.title, at: now, x: e.clientX, y: e.clientY };
-    if (!id) { select([]); return; }
-    if (d.multi) select(selection.has(id) ? [...selection].filter(k => k !== id) : [...selection, id]);
-    else if (selected && selected !== id) inspect(id, tab);
-    else select(selection.has(id) && selection.size === 1 ? [] : [id]);
-  };
-  canvas.onlostpointercapture = e => { if (drag?.pointer === e.pointerId) endDrag(true); };
-  canvas.onpointercancel = canvas.onlostpointercapture;
-  canvas.onmousedown = e => { if (e.button === 1) e.preventDefault(); };
-  new ResizeObserver(() => {
-    syncCanvasSize();
-    if (camera.manual) { updateMiniViewport(); return; }
-    cancelAnimationFrame(fitFrame);
-    fit();
-  }).observe(canvas);
-
+  // ---------------- Detail Drawer & Dialog ----------------
   function syncRunButtonVisibility() {
     if (!project) return;
-    const done = nodes().filter(n => n.state === 'done').length, skipped = nodes().filter(n => n.skipped).length;
+    const done = nodes().filter(n => n.state === 'done').length;
+    const skipped = nodes().filter(n => n.skipped).length;
     const complete = done + skipped === nodes().length;
     const singleChatOpen = nodes().length === 1 && !project.review && selected === nodes()[0]?.id;
     ui('run').hidden = complete || singleChatOpen;
   }
+
   function inspect(id, page = 'chat') {
     if (selected !== id) { selected = id; tab = 'chat'; lastLog = null; }
-    tab = page; syncRunButtonVisibility(); select(id ? [id] : []); detail();
+    tab = page;
+    syncRunButtonVisibility();
+    stage.setSelection(id ? [id] : []);
+    detail();
     if (id && matchMedia('(max-width: 780px)').matches) ui('close').focus({ preventScroll: true });
   }
-  for (const b of ui('detail').querySelectorAll('[data-tab]')) b.onclick = () => { tab = b.dataset.tab; detail(); };
+
+  for (const b of ui('detail').querySelectorAll('[data-tab]')) {
+    b.onclick = () => { tab = b.dataset.tab; detail(); };
+  }
+
   const detailLog = ui('log');
   const taskBar = ui('task-bar');
   const chatSlot = ui('chat-slot');
   let lastTaskSig = '';
+
   function detail() {
-    const n = find(selected); ui('detail').hidden = !n;
+    const n = find(selected);
+    ui('detail').hidden = !n;
     if (!n) { lastTaskSig = ''; syncInput(); return; }
     ui('name').dataset.state = visual(n);
     set('name', `${n.name} · ${status[visual(n)]}`);
     ui('watch-node').onclick = () => api.showReplay(project.id, n.id);
-    const activeTab = ui(tab + '-tab'); selectTab(activeTab);
-    ui('file-count').hidden = !n.files.length; set('file-count', String(n.files.length));
+    const activeTab = ui(tab + '-tab');
+    selectTab(activeTab);
+    ui('file-count').hidden = !n.files.length;
+    set('file-count', String(n.files.length));
 
     const isChatTab = tab === 'chat';
     chatSlot.hidden = !isChatTab;
@@ -1025,14 +764,18 @@ window.mountBlueprint = function (api) {
       const content = document.createDocumentFragment();
       if (tab === 'files') {
         for (const f of n.files) {
-          const file = button('', () => openFile(f.path), 'fr'); file.title = f.path;
-          file.append(icon('file'), el('span', 'wk-ellipsis wk-flex1', f.relPath), el('span', 'wk-muted wk-xs', f.action)); content.append(file);
+          const file = button('', () => openFile(f.path), 'fr');
+          file.title = f.path;
+          file.append(icon('file'), el('span', 'wk-ellipsis wk-flex1', f.relPath), el('span', 'wk-muted wk-xs', f.action));
+          content.append(file);
         }
         if (!n.files.length) content.append(el('p', 'wk-muted', '暂无文件'));
       } else {
         content.append(el('span', 'wk-muted wk-small', `${modelOf(n).name || modelOf(n).id} · ${permissionLabel(n)}`));
         if (n.usage) content.append(el('p', '', `输入 ${n.usage.input ?? '—'} · 输出 ${n.usage.output ?? '—'} tokens`));
-        for (const t of n.tools) content.append(el('p', t.error ? 'bp-error' : 'bp-tool', `${t.error ? '异常' : t.running ? '执行中' : '已返回'} · ${t.name}  ${dur(t.ms)}`));
+        for (const t of n.tools) {
+          content.append(el('p', t.error ? 'bp-error' : 'bp-tool', `${t.error ? '异常' : t.running ? '执行中' : '已返回'} · ${t.name}  ${dur(t.ms)}`));
+        }
         if (n.card) {
           content.append(el('b', '', n.card.title || '任务进度'));
           if (n.card.todos?.length) content.append(taskProgress(n.card.todos).box);
@@ -1046,64 +789,95 @@ window.mountBlueprint = function (api) {
 
     const reviewing = project.review && n.kind !== 'plan';
     ui('reset').disabled = reviewing;
-    ui('edit').hidden = n.kind !== 'expert' || n.state === 'done';
+    ui('edit').hidden = !canEditTask(n);
     ui('edit').disabled = busy(n);
     syncInput();
   }
+
   function dialog(title, description, action, edit) {
-    set('heading', title); set('desc', description); modalAction = action;
-    ui('fields').hidden = !edit; ui('role').value = edit?.name || ''; ui('task').value = edit?.task || '';
-    ui('ro').checked = edit?.readOnly !== false; syncReadOnly();
+    set('heading', title);
+    set('desc', description);
+    modalAction = action;
+    ui('fields').hidden = !edit;
+    ui('role').value = edit?.name || '';
+    ui('task').value = edit?.task || '';
+    ui('ro').checked = edit ? Boolean(edit.readOnly) : false;
+    syncReadOnly(edit);
     for (const id of ['role', 'task']) ui(id).removeAttribute('aria-invalid');
     ui('desc').classList.remove('bp-error');
     ui('dialog').showModal();
     ui(edit ? 'role' : 'dismiss').focus();
   }
+
   ui('form').onsubmit = async e => {
     e.preventDefault();
     if (!ui('fields').hidden) {
       const missing = ['role', 'task'].map(ui).filter(input => !input.value.trim());
       if (missing.length) {
         for (const input of missing) input.setAttribute('aria-invalid', 'true');
-        set('desc', '请填写岗位名称和任务。'); ui('desc').classList.add('bp-error'); missing[0].focus(); return;
+        set('desc', '请填写岗位名称和任务。');
+        ui('desc').classList.add('bp-error');
+        missing[0].focus();
+        return;
       }
     }
-    ui('dialog').close(); await modalAction({ name: ui('role').value, task: ui('task').value, readOnly: ui('ro').checked });
+    ui('dialog').close();
+    await modalAction({ name: ui('role').value, task: ui('task').value, readOnly: ui('ro').checked });
   };
   ui('fields').oninput = e => e.target.removeAttribute('aria-invalid');
   ui('dialog-close').onclick = ui('dismiss').onclick = () => ui('dialog').close();
+
   function addNode(parent, at) {
-    if (ui('add').disabled || sending) return;
-    const n = find(parent) || nodes()[0], existing = new Set(layout.keys());
+    if (ui('add').disabled || sending || !project) return;
+    const n = find(parent) || nodes()[0];
+    const existing = new Set(nodes().map(x => x.id));
     dialog('添加节点', n.kind === 'integrate' ? '作为独立分支加入集成。' : `在「${n.name}」完成后执行。`, async fields => {
       if (!await send('add', { ...fields, nodeId: n.id })) return;
-      const added = nodes().find(x => !existing.has(x.id)); if (!added) return;
-      const p = layout.get(added.id);
+      const added = nodes().find(x => !existing.has(x.id));
+      if (!added) return;
       if (at) {
-        cancelAnimationFrame(fitFrame); camera.manual = true;
-        p.x = Math.round(at.x - W / 2); p.y = Math.round(at.y - TITLE / 2);
+        await sendGraphOp('layout', {
+          nodes: { [added.id]: { x: Math.round(at.x - UC.NODE_W / 2), y: Math.round(at.y - UC.TITLE_H / 2) } }
+        }).catch(() => {});
       }
-      select([added.id]); remember();
-    }, {});
+      stage.setSelection([added.id]);
+    }, { readOnly: false });
   }
-  ui('add').onclick = () => addNode(selection.size === 1 ? [...selection][0] : null);
+
+  ui('add').onclick = () => {
+    const sel = stage.getSelection();
+    addNode(sel.length === 1 ? sel[0] : null);
+  };
+
   function editNode(id) {
-    const n = find(id); if (!editable(n)) return inspect(id);
+    const n = find(id);
+    if (!canEditTask(n)) return inspect(id);
     dialog('编辑分工', '', fields => send('edit', { ...fields, nodeId: id }), n);
   }
   ui('edit').onclick = () => editNode(selected);
-  ui('reset').onclick = () => dialog('重置节点？', find(selected).kind === 'plan' ? '将清除本次分工和后续节点记录，不撤销文件。' : '将清空当前节点记录，下游需要重新执行。已改动的文件不会被撤销。', () => send('reset', { nodeId: selected }));
+  ui('reset').onclick = () => confirmResetNode(selected);
 
+  // ---------------- Show / Receive / Hide ----------------
   function show() {
     const home = !project || creating;
     if (state) updateTab(home ? '' : projectState());
-    ui('home').hidden = !home; ui('project').hidden = home; ui('new').hidden = home; ui('back').hidden = !project;
+    ui('home').hidden = !home;
+    ui('project').hidden = home;
+    ui('new').hidden = home;
+    ui('back').hidden = !project;
     const label = home ? '最近的蓝图' : fmt(project.goal);
-    set('recent-label', label); ui('recent').title = label;
+    set('recent-label', label);
+    ui('recent').title = label;
     ui('recent').setAttribute('aria-label', home ? label : `切换蓝图：${label}`);
     syncInput();
-    if (!home && !camera.manual) fitSoon();
+    if (!home) {
+      stage.draw();
+      if (!api.canvasViews[project.id]?.view) fitSoon();
+    }
   }
+
+  let prevGraphShape = '';
+
   function receive(data) {
     if (!data || (state && data.revision < state.revision)) return;
     const initial = !state;
@@ -1111,66 +885,113 @@ window.mountBlueprint = function (api) {
       ui('goal-slot').replaceChildren();
       ui('goal-slot').setAttribute('aria-busy', 'true');
     }
-    const key = JSON.stringify(data.current?.nodes.map(n => [n.id, n.deps]));
-    if (project?.id !== data.current?.id || clip?.some(id => !data.current?.nodes.some(n => n.id === id))) clip = cursor = null;
-    if (graphKey !== key) {
-      clearGesture(); const input = renameInput; renameInput = null; input?.remove();
-    }
     const switched = project?.id !== data.current?.id;
-    // A freshly submitted first node is new too; never animate restored projects.
     const firstRun = switched && !initial && data.current?.nodes.some(busy) && !state.recent.some(r => r.id === data.current.id);
-    state = data; project = data.current;
+    if (switched || clip?.some(id => !data.current?.nodes.some(n => n.id === id))) clip = null;
+
+    state = data;
+    project = data.current;
     nodeMap = new Map((project?.nodes || []).map(n => [n.id, n]));
     api.onProjectChange();
-    if (switched) { ui('dialog').close(); creating = false; selected = null; tab = 'chat'; lastLog = null; }
-    ui('recent').hidden = !project; ui('recent').disabled = ui('new').disabled = running();
+
+    if (switched) {
+      ui('dialog').close();
+      stage.closeOverlays();
+      stage.resetLocalPositions();
+      creating = false;
+      selected = null;
+      tab = 'chat';
+      lastLog = null;
+      prevGraphShape = '';
+    }
+
+    ui('recent').hidden = !project;
+    ui('recent').disabled = ui('new').disabled = running();
     const phase = project ? projectState() : '';
     updateTab(creating ? '' : phase);
+
     const alertTotal = data.pending.length;
     ui('alert').hidden = !alertTotal;
     if (alertTotal) set('alert', `${data.pending.every(q => q.kind === 'confirm') ? '待审批' : '待回答'} ${alertTotal}`);
-    syncReadOnly();
+    syncReadOnly(find(selected));
     updateCreate();
+
     if (switched || !project) show();
     if (!project) {
       if (initial) syncInput(true);
       return;
     }
-    const expandedGraph = (firstRun || (!switched && key !== graphKey)) && !creating && !ui('app').hidden;
-    if (switched || key !== graphKey) {
-      graphKey = key; arrange(switched, expandedGraph);
-      if (!find(selected)) { selected = null; tab = 'chat'; }
+
+    // Legacy view migration & initial camera restoration on project switch
+    const shapeKey = JSON.stringify(nodes().map(n => n.id));
+    const shapeExpanded = !switched && prevGraphShape && prevGraphShape !== shapeKey && Object.keys(project.positions || {}).length === 0;
+    prevGraphShape = shapeKey;
+
+    if (switched) {
+      const savedView = api.canvasViews[project.id];
+      if (savedView?.pos && !Object.keys(project.positions || {}).length) {
+        void sendGraphOp('layout', { nodes: savedView.pos }).catch(() => {});
+      }
+      if (savedView?.view) {
+        stage.draw();
+        stage.setView(savedView.view);
+      } else if (savedView?.camera) {
+        stage.draw();
+        stage.setView({ x: savedView.camera.x, y: savedView.camera.y, k: savedView.camera.z || 1 });
+      } else {
+        stage.draw();
+        fitSoon();
+      }
+    } else {
+      stage.draw();
+      if (shapeExpanded) fitSoon();
     }
+
+    if (!find(selected)) { selected = null; tab = 'chat'; }
     if (firstRun && !selected && !creating && nodes().length === 1) {
-      selected = nodes()[0].id; tab = 'chat';
+      selected = nodes()[0].id;
+      tab = 'chat';
     }
     if (data.pending.length && !selected && !creating && data.pending[0].id !== lastRequest) {
       lastRequest = data.pending[0].id;
-      selected = data.pending[0].channel; tab = 'chat';
+      selected = data.pending[0].channel;
+      tab = 'chat';
     } else if (!data.pending.length) {
       lastRequest = '';
     }
-    const done = nodes().filter(n => n.state === 'done').length, skipped = nodes().filter(n => n.skipped).length;
-    set('title', fmt(project.goal)); ui('title').title = project.goal;
+
+    const done = nodes().filter(n => n.state === 'done').length;
+    const skipped = nodes().filter(n => n.skipped).length;
+    set('title', fmt(project.goal));
+    ui('title').title = project.goal;
     if (summaryState.dataset.state !== phase) {
-      summaryState.dataset.state = phase; summaryState.textContent = status[phase];
+      summaryState.dataset.state = phase;
+      summaryState.textContent = status[phase];
     }
     const info = ` · ${done}/${nodes().length - skipped} 完成${skipped ? ` · 跳过 ${skipped}` : ''} · ${project.model.name || project.model.id} · ${project.root}`;
     if (summaryInfo.textContent !== info) summaryInfo.textContent = info;
     ui('info').title = [project.root, project.personaName, ...(project.attachments || []).map(a => a.name)].filter(Boolean).join('\n');
+
     const blocked = nodes().find(n => n.state === 'error');
-    const hint = data.storageError || (!data.rootAvailable ? '请切回原目录后继续。' : project.review ? '请核对任务和读写权限，点击右上角「确认分工并执行」。' : blocked ? `${blocked.name} 失败，可在节点对话中重试或修改消息重发。` : '');
-    set('hint', hint); ui('hint').hidden = !hint;
-    ui('add').disabled = running() || nodes().length >= 8 || (nodes()[0].kind === 'plan' && nodes()[0].state !== 'done');
+    const hint = data.storageError || (!data.rootAvailable
+      ? '请切回原目录后继续。'
+      : project.review
+        ? '请核对节点任务、连线、接口与读写权限，点击右上角「确认分工并执行」。'
+        : blocked ? `${blocked.name} 失败，可在节点对话中重试或修改消息重发。` : '');
+    set('hint', hint);
+    ui('hint').hidden = !hint;
+
+    ui('add').disabled = running() || nodes().length >= MAX_NODES || (nodes()[0]?.kind === 'plan' && nodes()[0]?.state !== 'done');
     const complete = done + skipped === nodes().length;
     const singleChatOpen = nodes().length === 1 && !project.review && selected === nodes()[0]?.id;
     ui('run').disabled = !running() && (complete || !!blocked || !data.rootAvailable);
     ui('run').hidden = complete || singleChatOpen;
     set('run', running() ? '暂停全部' : project.review ? '确认分工并执行' : '继续执行');
-    paintCards(); drawLinks(expandedGraph); detail();
-    // An existing graph has no home editor to wait for.
+
+    detail();
     ui('app').removeAttribute('aria-busy');
   }
+
   async function refresh() {
     if (refreshing) return;
     refreshing = true;
@@ -1187,30 +1008,53 @@ window.mountBlueprint = function (api) {
         ui('goal-slot').replaceChildren(retry);
       }
       toast(err.message, true);
-    } finally { refreshing = false; }
+    } finally {
+      refreshing = false;
+    }
   }
+
   function hide() {
-    if (persistTimer) flushRemember();
-    clearGesture();
-    popup.hidePopover();
+    if (persistTimer) {
+      clearTimeout(persistTimer);
+      persistTimer = undefined;
+      if (project) {
+        api.canvasViews[project.id] = { view: stage.getView() };
+        api.persist();
+      }
+    }
+    stage.closeOverlays();
     clearTimeout(retryTimer);
     retryKey = undefined;
-    cancelAnimationFrame(inputFrame); inputFrame = undefined;
+    cancelAnimationFrame(inputFrame);
+    inputFrame = undefined;
     if (lastInput !== undefined) {
       lastInput = undefined;
       void call('blueprint', { op: 'input' }).catch(() => {});
     }
   }
+
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) hide();
     else { syncInput(true); void refresh(); }
   });
+
   void refresh();
   updateCreate();
   ui('watch').onclick = () => api.showReplay(project.id);
+
   function returnToNode(projectId, id) {
     if (project?.id !== projectId || !find(id)) return;
-    creating = false; showCanvas(); inspect(id);
+    creating = false;
+    showCanvas();
+    inspect(id);
   }
-  return { show, hide, receive, returnToNode, replayState: () => state, activeProject: () => !creating && project?.id };
+
+  return {
+    show,
+    hide,
+    receive,
+    returnToNode,
+    replayState: () => state,
+    activeProject: () => !creating && project?.id
+  };
 };

@@ -9246,6 +9246,10 @@
     {
       "file": "software-manager.mjs",
       "modulePath": "maintained/shared/software-manager.mjs"
+    },
+    {
+      "file": "node-graph-core.mjs",
+      "modulePath": "maintained/shared/node-graph-core.mjs"
     }
   ],
   "publicExports": [],

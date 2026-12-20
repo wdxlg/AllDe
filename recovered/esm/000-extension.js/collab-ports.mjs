@@ -145,8 +145,19 @@ export function effectiveMember(member, state, ctx = {}) {
   for (const f of byPort('knowledge')) {
     if (isProviderId(f.from)) { const c = cfg(f), name = state.providers[f.from]?.name || '文档'; if (c.text) know.push(`【${name}】\n${c.text}`); if (c.paths?.length) know.push(`【${name}】需要时先读这些文件：${c.paths.join('、')}`); continue; }
     const src = members.find(m => m.id === baseId(f.from)); if (!src) continue;
-    if (f.out === 'conclusion') { const last = [...(ctx.chat || [])].reverse().find(m => m.from === src.id && m.kind === 'chat' && !m.fold && m.text); know.push(`【${src.name}的最新结论】\n${last ? text(last.text, Infinity) : '（还没有）'}`); }
-    else { const done = (ctx.tasks || []).filter(t => t.assigneeMemberId === src.id && ['completed', 'review'].includes(t.status) && t.output).sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))[0]; know.push(`【${src.name}的最新产物】\n${done ? `任务「${done.title}」：${text(done.output, Infinity)}` : '（还没有交付过）'}`); }
+    if (f.out === 'conclusion') {
+      const custom = typeof ctx.resolveConclusion === 'function' ? ctx.resolveConclusion(src) : undefined;
+      const lastText = custom !== undefined ? custom : [...(ctx.chat || [])].reverse().find(m => m.from === src.id && m.kind === 'chat' && !m.fold && m.text)?.text;
+      know.push(`【${src.name}的最新结论】\n${lastText ? text(lastText, Infinity) : '（还没有）'}`);
+    } else {
+      const custom = typeof ctx.resolveArtifact === 'function' ? ctx.resolveArtifact(src) : undefined;
+      if (custom !== undefined) {
+        know.push(`【${src.name}的最新产物】\n${custom ? text(custom, Infinity) : '（还没有交付过）'}`);
+      } else {
+        const done = (ctx.tasks || []).filter(t => t.assigneeMemberId === src.id && ['completed', 'review'].includes(t.status) && t.output).sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))[0];
+        know.push(`【${src.name}的最新产物】\n${done ? `任务「${done.title}」：${text(done.output, Infinity)}` : '（还没有交付过）'}`);
+      }
+    }
   }
   if (know.length) { if (feeds.some(f => f.port === 'knowledge' && f.mode === 'override')) out.knowledgeOnly = true; layer.push('参考资料（画布上接给你的）：\n' + know.join('\n\n')); }
   const board = byPort('board')[0]; if (board && state.providers[board.from]) {
@@ -203,8 +214,8 @@ export function reviewVerdicts(reply) {
   return out;
 }
 /** 画布快照里给前端的形状。 */
-export function portsSnapshot(state, members, chat, tasks) {
+export function portsSnapshot(state, members, chat, tasks, extraCtx = {}) {
   const view = {};
-  for (const m of members) { const e = effectiveMember(m, state, { members, chat, tasks }); if (e !== m) view[m.id] = e.ports; }
+  for (const m of members) { const e = effectiveMember(m, state, { members, chat, tasks, ...extraCtx }); if (e !== m) view[m.id] = e.ports; }
   return { providers: state.providers, feeds: state.feeds, board: state.board, events: state.events.slice(-200), ports: view, catalog: { ports: PORTS, order: PORT_ORDER, providers: PROVIDER_TYPES, outputs: MEMBER_OUTPUTS } };
 }

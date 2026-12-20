@@ -1,0 +1,1551 @@
+/* unified-canvas.css — 团队协作（#page-canvas）与蓝图（#bp-canvas）共用的唯一节点与画布样式源。
+   严格遵循 docs/ui-design-system.md：
+   - 仅使用 VS Code 主题变量与 --ad-* 令牌，深色/浅色/高对比主题自动适配
+   - 严禁使用 --vscode-button-border、2px 控件圆角、重复的 base-select 或 ::-webkit-scrollbar */
+
+:root {
+  --uc-bg: var(--vscode-editor-background);
+  --uc-card: var(--vscode-editorWidget-background, var(--vscode-sideBar-background, #252526));
+  --uc-fg: var(--vscode-foreground);
+  --uc-muted: var(--vscode-descriptionForeground, #9d9d9d);
+  --uc-line: var(--vscode-contrastBorder, color-mix(in srgb, var(--vscode-foreground) 15%, transparent));
+  --uc-line-subtle: color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
+  --uc-accent: var(--vscode-focusBorder, #3794ff);
+  --uc-hover: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground, rgba(128, 128, 128, .14)));
+  --uc-input-bg: var(--ad-bg-input, var(--vscode-input-background, rgba(0, 0, 0, .22)));
+  --uc-input-border: var(--vscode-input-border, color-mix(in srgb, var(--vscode-foreground) 13%, transparent));
+  --uc-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, .32));
+  --uc-pop-shadow: 0 6px 20px var(--vscode-widget-shadow, rgba(0, 0, 0, .4));
+  /* 与 Chat / 蓝图状态栏同源的四色语义状态 */
+  --uc-run: #e2b93d;
+  --uc-ok: #3fb950;
+  --uc-fail: #f14c4c;
+  --uc-ask: #e68214;
+}
+
+body:is(.vscode-light, .vscode-high-contrast-light) {
+  --uc-run: #9a6700;
+  --uc-ok: #1a7f37;
+  --uc-fail: #cf222e;
+  --uc-ask: #bc4c00;
+}
+
+/* =====================================================================
+   1. 画布舞台与点阵背景
+   ===================================================================== */
+:is(html body.tc-body #page-canvas .tc-scroll, #bp-canvas) {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--uc-bg);
+  user-select: none;
+  touch-action: none;
+  container-type: inline-size;
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  outline: none;
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas):is(.tc-panning, :active) .tc-canvas,
+:is(html body.tc-body #page-canvas, #bp-canvas).tc-panning .tc-node {
+  cursor: grabbing;
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas).tc-pan-ready .tc-canvas,
+:is(html body.tc-body #page-canvas, #bp-canvas).tc-pan-ready .tc-node {
+  cursor: grab;
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas).tc-wiring,
+:is(html body.tc-body #page-canvas, #bp-canvas).tc-wiring .tc-canvas,
+:is(html body.tc-body #page-canvas, #bp-canvas).tc-wiring .tc-node {
+  cursor: crosshair;
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-grid-dot {
+  fill: var(--vscode-editorWhitespace-foreground, var(--uc-muted));
+  opacity: .24;
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wlayer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  z-index: 3;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-marquee {
+  fill: color-mix(in srgb, var(--uc-accent) 10%, transparent);
+  stroke: var(--uc-accent);
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+/* =====================================================================
+   2. 统一 SVG 节点卡片（.tc-node）—— 协作成员与蓝图节点完全一致
+   ===================================================================== */
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node {
+  --status-tone: var(--uc-muted);
+  cursor: grab;
+  outline: none;
+  transition: opacity 140ms ease-out;
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node:active {
+  cursor: grabbing;
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node.disabled {
+  opacity: .52;
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node.uc-dimmed,
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode.uc-dimmed {
+  opacity: .2;
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node:is([data-tone="running"], .speaking, .working) {
+  --status-tone: var(--uc-run);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node[data-tone="ask"] {
+  --status-tone: var(--uc-ask);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node[data-tone="done"] {
+  --status-tone: var(--uc-ok);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node[data-tone="error"] {
+  --status-tone: var(--uc-fail);
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node .tc-node-box {
+  fill: var(--uc-card);
+  stroke: var(--uc-line);
+  stroke-width: 1;
+  filter: drop-shadow(0 1px 3px var(--vscode-widget-shadow, rgba(0, 0, 0, .24))) !important;
+  transition: stroke 100ms ease-out, stroke-width 100ms ease-out;
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node:hover .tc-node-box {
+  stroke: color-mix(in srgb, var(--uc-fg) 36%, var(--uc-line));
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node:is([data-tone="running"], [data-tone="ask"], [data-tone="error"]):not(.selected) .tc-node-box {
+  stroke: color-mix(in srgb, var(--status-tone) 68%, var(--uc-line));
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node:is(.selected, .linking, .marquee-hit, .wire-target, :focus-visible) .tc-node-box {
+  stroke: var(--uc-accent);
+  stroke-width: 1.6;
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-head {
+  fill: color-mix(in srgb, var(--vscode-foreground) 4.5%, var(--uc-card));
+  stroke: none;
+  pointer-events: none;
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node:is([data-tone="running"], [data-tone="ask"], [data-tone="done"], [data-tone="error"]) .tc-node-head {
+  fill: color-mix(in srgb, var(--status-tone) 9%, var(--uc-card));
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-sep {
+  stroke: var(--uc-line-subtle);
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-dot {
+  fill: var(--status-tone);
+  stroke: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(html body.tc-body #page-canvas, #bp-canvas) .tc-node:is([data-tone="running"], .speaking, .working) .tc-node-dot {
+    animation: uc-breathe 1.6s ease-in-out infinite;
+  }
+}
+
+@keyframes uc-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .38; }
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-avring {
+  fill: none;
+  stroke: var(--uc-line);
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-avatar {
+  clip-path: circle(50%);
+  pointer-events: none;
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-initial {
+  stroke: none;
+  pointer-events: none;
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-initial-text {
+  fill: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-name {
+  fill: var(--uc-fg);
+  font: 600 13px var(--vscode-font-family);
+  pointer-events: none;
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-state {
+  fill: color-mix(in srgb, var(--status-tone) 82%, var(--uc-fg));
+  font-size: 11px;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node[data-tone="idle"] .tc-node-state {
+  fill: var(--uc-muted);
+  font-weight: 400;
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-titlehit {
+  fill: transparent;
+  cursor: grab;
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-fold {
+  cursor: pointer;
+  opacity: .55;
+  transition: opacity 100ms ease-out;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node:hover .tc-node-fold,
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node.collapsed .tc-node-fold {
+  opacity: .95;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-fold-hit {
+  fill: transparent;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-fold-chev {
+  fill: none;
+  stroke: var(--uc-muted);
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+/* 槽位文字、中间胶囊开关、两行参数槽、底栏 */
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-slot-label {
+  fill: var(--uc-muted);
+  font-size: 11px;
+  pointer-events: none;
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wtoggle {
+  cursor: pointer;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wtoggle.disabled {
+  cursor: default;
+  opacity: .5;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wtoggle-box {
+  fill: color-mix(in srgb, var(--uc-fg) 7%, transparent);
+  stroke: var(--uc-line);
+  stroke-width: 1;
+  transition: fill 100ms ease-out, stroke 100ms ease-out;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wtoggle-knob {
+  fill: var(--uc-muted);
+  transition: cx 100ms ease-out, fill 100ms ease-out;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wtoggle-text {
+  font-size: 10px;
+  fill: var(--uc-muted);
+  pointer-events: none;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wtoggle.on .tc-wtoggle-box {
+  fill: color-mix(in srgb, var(--uc-accent) 22%, transparent);
+  stroke: color-mix(in srgb, var(--uc-accent) 62%, transparent);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wtoggle.on .tc-wtoggle-knob {
+  fill: var(--uc-accent);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wtoggle.on .tc-wtoggle-text {
+  fill: var(--uc-fg);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wtoggle:not(.disabled):hover .tc-wtoggle-box {
+  stroke: var(--uc-accent);
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-widget {
+  pointer-events: none;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-widget.editable {
+  cursor: pointer;
+  pointer-events: auto;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-widget-box {
+  fill: var(--uc-input-bg);
+  stroke: var(--uc-input-border);
+  stroke-width: 1;
+  rx: 5px;
+  transition: stroke 100ms ease-out;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-widget.editable:hover .tc-widget-box {
+  stroke: var(--uc-accent);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-widget-label {
+  fill: var(--uc-muted);
+  font-size: 11px;
+  pointer-events: none;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-widget-value {
+  fill: var(--vscode-input-foreground, var(--uc-fg));
+  font-size: 11px;
+  pointer-events: none;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-widget-chev {
+  fill: none;
+  stroke: var(--uc-muted);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+/* 节点底栏：左侧简短元信息 + 中间「更多 ▾」 + 右侧「文件 / 对话」快捷按钮 */
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-meta {
+  fill: var(--uc-muted);
+  font-size: 10.5px;
+  pointer-events: none;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wmore {
+  cursor: pointer;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wmore-box {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: 1;
+  transition: fill 100ms ease-out, stroke 100ms ease-out;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wmore-text {
+  font-size: 10.5px;
+  fill: var(--uc-muted);
+  pointer-events: none;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wmore:is(:hover, .open) .tc-wmore-box {
+  fill: color-mix(in srgb, var(--uc-fg) 8%, transparent);
+  stroke: var(--uc-accent);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wmore:is(.set, :hover, .open) .tc-wmore-text {
+  fill: var(--uc-fg);
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-act {
+  cursor: pointer;
+  color: var(--uc-muted);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-act-box {
+  fill: transparent;
+  transition: fill 100ms ease-out;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-act:hover {
+  color: var(--uc-fg);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-act:hover .tc-node-act-box {
+  fill: var(--uc-hover);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-act path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+/* 折叠态 */
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node.collapsed > :not(.tc-node-box):not(.tc-node-head):not(.tc-node-dot):not(.tc-node-name):not(.tc-node-titlehit):not(.tc-node-fold):not(.tc-port):not(title):not(.tc-node-avatar):not(.tc-node-avring):not(.tc-node-initial):not(.tc-node-initial-text):not(.tc-node-state):not(defs):not(clipPath) {
+  display: none;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node.collapsed :is(.tc-node-avatar, .tc-node-avring, .tc-node-initial, .tc-node-initial-text) {
+  transform: scale(.78);
+  transform-origin: 33px 14px;
+}
+
+/* =====================================================================
+   3. 端口（上下级 / 协作 / 产物结论菱形 / 动态输入行）与连线、接口节点、分组
+   ===================================================================== */
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-port {
+  cursor: crosshair;
+  opacity: 1;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-port.disabled {
+  cursor: default;
+  opacity: .35;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-port-hit {
+  fill: transparent;
+  stroke: none;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-port-dot {
+  fill: var(--uc-card);
+  stroke-width: 1.8;
+  vector-effect: non-scaling-stroke;
+  transition: r 100ms ease-out, fill 100ms ease-out;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) :is(.tc-port-in, .tc-port-out) .tc-port-dot {
+  stroke: var(--uc-accent);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) :is(.tc-port-left, .tc-port-right) .tc-port-dot {
+  stroke: var(--vscode-terminal-ansiCyan, #22b8a6);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) :is(.tc-port-in, .tc-port-out).linked .tc-port-dot,
+:is(html body.tc-body #page-canvas, #bp-canvas) :is(.tc-port-in, .tc-port-out):not(.disabled):hover .tc-port-dot,
+:is(html body.tc-body #page-canvas, #bp-canvas) :is(.tc-port-in, .tc-port-out).active .tc-port-dot {
+  fill: var(--uc-accent);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) :is(.tc-port-left, .tc-port-right).linked .tc-port-dot,
+:is(html body.tc-body #page-canvas, #bp-canvas) :is(.tc-port-left, .tc-port-right):not(.disabled):hover .tc-port-dot,
+:is(html body.tc-body #page-canvas, #bp-canvas) :is(.tc-port-left, .tc-port-right).active .tc-port-dot {
+  fill: var(--vscode-terminal-ansiCyan, #22b8a6);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-port:not(.disabled):hover .tc-port-dot,
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-port.active .tc-port-dot {
+  r: 6.2;
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-oport-dot {
+  fill: var(--uc-card);
+  stroke: var(--uc-ok);
+  stroke-width: 1.6;
+  vector-effect: non-scaling-stroke;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-oport:is(.linked, :hover, .active) .tc-oport-dot {
+  fill: var(--uc-ok);
+}
+
+/* 动态输入接口行 */
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-prow-sep {
+  stroke: var(--uc-line-subtle);
+  stroke-width: 1;
+  pointer-events: none;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-prow {
+  cursor: pointer;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-prow-box {
+  fill: color-mix(in srgb, var(--port-color) 12%, transparent);
+  stroke: transparent;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-prow:is(:hover, .selected) .tc-prow-box {
+  stroke: var(--port-color);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-prow-dot {
+  fill: var(--port-color);
+  stroke: var(--uc-card);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-prow-label {
+  fill: var(--uc-fg);
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: none;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-prow-value {
+  fill: var(--uc-muted);
+  font-size: 11px;
+  pointer-events: none;
+}
+
+/* 子代理胶囊 */
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pill-node {
+  cursor: pointer;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pill-box {
+  fill: color-mix(in srgb, var(--uc-fg) 6%, var(--uc-card));
+  stroke: var(--uc-line);
+  stroke-width: 1;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pill-node:hover .tc-pill-box {
+  stroke: var(--uc-accent);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pill-dot {
+  fill: var(--uc-muted);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pill-node.s-running .tc-pill-dot {
+  fill: var(--uc-run);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pill-text {
+  fill: var(--uc-fg);
+  font-size: 11px;
+  pointer-events: none;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pill-del circle {
+  fill: transparent;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pill-del:hover circle {
+  fill: var(--uc-hover);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pill-del text {
+  fill: var(--uc-muted);
+  font-size: 10px;
+}
+
+/* 连线（manage / peer / feed / wire） */
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-edge {
+  fill: none;
+  stroke: color-mix(in srgb, var(--uc-fg) 42%, transparent);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-edge-peer {
+  stroke: color-mix(in srgb, var(--vscode-terminal-ansiCyan, #22b8a6) 68%, var(--uc-fg));
+  stroke-dasharray: 5 4;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-edge.passed {
+  stroke: color-mix(in srgb, var(--uc-ok) 65%, var(--uc-line));
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-edge.selected {
+  stroke: var(--uc-accent);
+  stroke-width: 2.2;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-edge.lifted {
+  opacity: .22;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-edge-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+  pointer-events: stroke;
+  cursor: pointer;
+  vector-effect: non-scaling-stroke;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-edge-dot {
+  fill: var(--uc-card);
+  stroke-width: 1.8;
+  cursor: pointer;
+  transition: r 100ms ease-out, fill 100ms ease-out;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-edge-dot-manage {
+  stroke: var(--uc-accent);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-edge-dot-peer {
+  stroke: var(--vscode-terminal-ansiCyan, #22b8a6);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-edge-dot-manage:is(:hover, .selected) {
+  r: 6;
+  fill: var(--uc-accent);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-edge-dot-peer:is(:hover, .selected) {
+  r: 6;
+  fill: var(--vscode-terminal-ansiCyan, #22b8a6);
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-flow {
+  fill: none;
+  stroke: var(--uc-run);
+  stroke-width: 1.6;
+  stroke-dasharray: 5 8;
+  opacity: .75;
+  pointer-events: none;
+  animation: uc-flow 1.2s linear infinite;
+}
+@keyframes uc-flow {
+  to { stroke-dashoffset: -13; }
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wire {
+  fill: none;
+  stroke: var(--uc-accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wire-peer {
+  stroke: var(--vscode-terminal-ansiCyan, #22b8a6);
+  stroke-dasharray: 5 4;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wire-ghost {
+  opacity: .72;
+  stroke-dasharray: 6 4;
+  pointer-events: none;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-fwire {
+  stroke: var(--port-color, var(--uc-accent));
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-feed {
+  fill: none;
+  stroke: var(--port-color, #888);
+  stroke-width: 1.8;
+  opacity: .84;
+  pointer-events: none;
+  vector-effect: non-scaling-stroke;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-feed.override {
+  stroke-width: 2.4;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-feed.selected {
+  stroke-width: 3;
+  opacity: 1;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-feed.bypassed {
+  stroke-dasharray: 4 5;
+  opacity: .45;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-reroute {
+  fill: var(--port-color, #888);
+  stroke: var(--uc-bg);
+  stroke-width: 2;
+  cursor: move;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-reroute:hover {
+  r: 7.5;
+}
+
+/* 接口提供节点（.tc-pnode） */
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode {
+  cursor: grab;
+  outline: none;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode-box {
+  fill: var(--uc-card);
+  stroke: color-mix(in srgb, var(--port-color) 55%, var(--uc-line));
+  stroke-width: 1;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode:is(:hover, .selected) .tc-pnode-box {
+  stroke: var(--port-color);
+  stroke-width: 1.6;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode.marquee-hit .tc-pnode-box {
+  stroke: var(--uc-accent);
+  stroke-width: 1.6;
+  stroke-dasharray: 6 4;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode-head {
+  fill: color-mix(in srgb, var(--port-color) 28%, var(--uc-card));
+  pointer-events: none;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode-kind {
+  fill: var(--uc-fg);
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: none;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode-name {
+  fill: var(--uc-fg);
+  font-size: 12px;
+  opacity: .88;
+  pointer-events: none;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode-titlehit {
+  fill: transparent;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode-out {
+  fill: var(--uc-muted);
+  font-size: 10.5px;
+  pointer-events: auto;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pout .tc-port-dot {
+  stroke: var(--port-color);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pout:is(.linked, :hover) .tc-port-dot {
+  fill: var(--port-color);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode .tc-collapse-hit {
+  fill: transparent;
+  cursor: pointer;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode .tc-collapse-arrow {
+  fill: var(--uc-fg);
+  opacity: .7;
+  pointer-events: none;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode .tc-collapse:hover .tc-collapse-arrow {
+  opacity: 1;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode.bypassed .tc-pnode-box {
+  fill: color-mix(in srgb, #9b59d0 20%, var(--uc-card));
+  stroke: #9b59d0;
+  stroke-dasharray: 5 3;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode.bypassed .tc-pnode-head {
+  fill: color-mix(in srgb, #9b59d0 42%, transparent);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode-bypass {
+  fill: #c39ae8;
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: none;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pw {
+  pointer-events: none;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pw.editable {
+  cursor: pointer;
+  pointer-events: auto;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pw.editable :is(text, path) {
+  pointer-events: none;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pw.editable:hover > .tc-widget-box {
+  stroke: var(--uc-accent);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) :is(.tc-pw .tc-widget-value.muted, .tc-pw-line.muted) {
+  fill: var(--uc-muted);
+  font-style: italic;
+  opacity: .82;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pw-line {
+  fill: var(--uc-fg);
+  font-size: 11px;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pw-fo {
+  overflow: visible;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode .tc-pw-input {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-height: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0 4px;
+  font: 11px/16px var(--vscode-font-family, system-ui, sans-serif);
+  color: var(--vscode-input-foreground, var(--uc-fg));
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  box-shadow: none;
+  outline: none;
+  cursor: text;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode .tc-pw-input.right {
+  text-align: right;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode .tc-pw-input:not(.area):focus {
+  background: color-mix(in srgb, var(--uc-accent) 14%, transparent);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode .tc-pw-input.area {
+  padding: 4px 8px;
+  line-height: 14px;
+  resize: none;
+  overflow-y: auto;
+  background: var(--uc-input-bg);
+  border: 1px solid var(--uc-input-border);
+  border-radius: 6px;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode .tc-pw-input.area:focus {
+  border-color: var(--uc-accent);
+}
+
+/* ComfyUI 分组（.tc-group） */
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-group-box {
+  fill: color-mix(in srgb, var(--group-color) 11%, transparent);
+  stroke: color-mix(in srgb, var(--group-color) 52%, transparent);
+  stroke-width: 1.2;
+  pointer-events: none;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-group.selected .tc-group-box {
+  stroke: var(--group-color);
+  stroke-width: 2;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-group-head {
+  fill: color-mix(in srgb, var(--group-color) 32%, transparent);
+  cursor: grab;
+  pointer-events: auto;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-group-head:active {
+  cursor: grabbing;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-group-title {
+  fill: var(--uc-fg);
+  font-size: 13px;
+  font-weight: 600;
+  pointer-events: none;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-group-resize {
+  fill: color-mix(in srgb, var(--group-color) 70%, transparent);
+  cursor: nwse-resize;
+  pointer-events: auto;
+  opacity: .55;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-group:is(:hover, .selected) .tc-group-resize {
+  opacity: 1;
+}
+
+/* 原位重命名输入框 */
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wedit-name {
+  position: absolute;
+  pointer-events: auto;
+  box-sizing: border-box;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wedit-name input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0 6px;
+  font: 600 13px/1 var(--vscode-font-family);
+  color: var(--vscode-input-foreground, var(--uc-fg));
+  background: var(--vscode-input-background);
+  border: 1px solid var(--uc-accent);
+  border-radius: var(--ad-radius-s, 6px);
+  outline: none;
+}
+
+/* =====================================================================
+   4. 统一画布外围部件：左上筛选胶囊 + 左下小地图 + 底部居中浮动工具栏
+   ===================================================================== */
+:is(html body.tc-body #page-canvas, #bp-canvas) .cv-chips {
+  position: absolute;
+  top: 12px;
+  left: 16px;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  pointer-events: auto;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .cv-chips[hidden] {
+  display: none !important;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .cv-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 10px;
+  border-radius: 11px;
+  font: 11.5px/22px var(--vscode-font-family);
+  border: 1px solid var(--uc-line);
+  background: var(--uc-card);
+  color: var(--uc-fg);
+  cursor: pointer;
+  box-shadow: none;
+  transition: background-color 90ms ease-out, border-color 90ms ease-out;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .cv-chip:hover {
+  background: var(--uc-hover);
+  border-color: color-mix(in srgb, var(--uc-fg) 28%, var(--uc-line));
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .cv-chip[aria-pressed="true"] {
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+  border-color: transparent;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .cv-chip.warn:not([aria-pressed="true"]) {
+  color: var(--uc-ask);
+  border-color: color-mix(in srgb, var(--uc-ask) 45%, var(--uc-line));
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .cv-chip.bad:not([aria-pressed="true"]) {
+  color: var(--uc-fail);
+  border-color: color-mix(in srgb, var(--uc-fail) 45%, var(--uc-line));
+}
+
+/* 左下角小地图（180×116，只要画布上有 ≥1 个节点即常驻显示） */
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-minimap {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  z-index: 6;
+  width: 180px;
+  height: 116px;
+  border: 1px solid var(--uc-line);
+  border-radius: 8px;
+  background: var(--uc-card);
+  box-shadow: var(--uc-shadow);
+  overflow: hidden;
+  cursor: pointer;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-minimap[hidden] {
+  display: none !important;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-minimap svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-mini-node {
+  opacity: .72;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-mini-node.selected {
+  opacity: 1;
+  stroke: var(--uc-accent);
+  stroke-width: 1.5;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-mini-view {
+  fill: color-mix(in srgb, var(--uc-accent) 12%, transparent);
+  stroke: var(--uc-accent);
+  stroke-width: 1;
+}
+
+/* 底部居中浮动工具栏 */
+:is(html body.tc-body #page-canvas #cv-toolbar, #bp-canvas .cv-zoombar) {
+  position: absolute;
+  left: 50%;
+  right: auto;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 2px;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  height: 32px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border: 1px solid var(--uc-line);
+  border-radius: 8px;
+  background: var(--uc-card);
+  box-shadow: var(--uc-shadow);
+}
+:is(html body.tc-body #page-canvas #cv-toolbar, #bp-canvas .cv-zoombar) .cv-tgroup {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+:is(html body.tc-body #page-canvas #cv-toolbar, #bp-canvas .cv-zoombar) .cv-findwrap {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+:is(html body.tc-body #page-canvas #cv-toolbar, #bp-canvas .cv-zoombar) .cv-tsearch {
+  width: 150px;
+  min-width: 64px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border-radius: var(--ad-radius-s, 6px);
+  font: 12px var(--vscode-font-family);
+  color: var(--vscode-input-foreground, var(--uc-fg));
+  background: var(--uc-input-bg);
+  border: 1px solid var(--uc-input-border);
+  outline: none;
+}
+:is(html body.tc-body #page-canvas #cv-toolbar, #bp-canvas .cv-zoombar) .cv-tsearch:focus {
+  border-color: var(--uc-accent);
+}
+:is(html body.tc-body #page-canvas #cv-toolbar, #bp-canvas .cv-zoombar) .cv-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--uc-line);
+  flex: none;
+}
+:is(html body.tc-body #page-canvas #cv-toolbar, #bp-canvas .cv-zoombar) button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 24px;
+  min-width: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--ad-radius-s, 6px);
+  background: transparent;
+  color: var(--uc-fg);
+  font: 12px var(--vscode-font-family);
+  cursor: pointer;
+  white-space: nowrap;
+}
+:is(html body.tc-body #page-canvas #cv-toolbar, #bp-canvas .cv-zoombar) button:hover:not(:disabled) {
+  background: var(--uc-hover);
+}
+:is(html body.tc-body #page-canvas #cv-toolbar, #bp-canvas .cv-zoombar) .cv-zoom-pct {
+  min-width: 44px;
+  font-variant-numeric: tabular-nums;
+  color: var(--uc-muted);
+}
+:is(html body.tc-body #page-canvas #cv-toolbar, #bp-canvas .cv-zoombar) .cv-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  color: var(--vscode-icon-foreground, var(--uc-muted));
+  flex: none;
+}
+#bp-canvas .cv-zoombar .cv-ic svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+}
+
+@container (max-width: 900px) {
+  :is(html body.tc-body #page-canvas #cv-toolbar, #bp-canvas .cv-zoombar) {
+    left: auto;
+    right: 16px;
+    transform: none;
+    max-width: calc(100% - 228px);
+  }
+  :is(html body.tc-body #page-canvas #cv-toolbar, #bp-canvas .cv-zoombar) .cv-lbl {
+    display: none;
+  }
+}
+@container (max-width: 480px) {
+  :is(html body.tc-body #page-canvas, #bp-canvas) .tc-minimap {
+    display: none;
+  }
+  :is(html body.tc-body #page-canvas #cv-toolbar, #bp-canvas .cv-zoombar) {
+    max-width: calc(100% - 32px);
+  }
+}
+
+/* =====================================================================
+   5. 共享浮动弹层：右键菜单（.tc-cmenu）、节点搜索（.tc-nsearch）、下拉（.tc-wpop）、更多设置（.tc-morepanel）
+   ===================================================================== */
+:is(.tc-cmenu, .tc-search, .tc-wpop, .tc-morepanel) {
+  position: fixed;
+  z-index: 80;
+  box-sizing: border-box;
+  border-radius: var(--ad-radius-m, 8px);
+  background: var(--vscode-menu-background, var(--uc-card));
+  color: var(--vscode-menu-foreground, var(--uc-fg));
+  border: 1px solid var(--vscode-menu-border, var(--uc-line));
+  box-shadow: var(--uc-pop-shadow);
+  font: 12.5px var(--vscode-font-family);
+}
+.tc-cmenu {
+  min-width: 186px;
+  padding: 4px;
+}
+.tc-cmenu-head {
+  padding: 4px 10px 2px;
+  font-size: 11px;
+  color: var(--uc-muted);
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tc-cmenu-sep {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--vscode-menu-separatorBackground, var(--uc-line));
+}
+.tc-cmenu-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 25px;
+  padding: 3px 10px;
+  border: 0;
+  border-radius: var(--ad-radius-s, 6px);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: 12.5px var(--vscode-font-family);
+  cursor: pointer;
+}
+.tc-cmenu-item:is(:hover:not(:disabled), :focus-visible, .open) {
+  background: var(--vscode-menu-selectionBackground, var(--uc-hover));
+  color: var(--vscode-menu-selectionForeground, inherit);
+  outline: none;
+}
+.tc-cmenu-item:disabled {
+  opacity: .45;
+  cursor: default;
+}
+.tc-cmenu-item.danger .tc-cmenu-label {
+  color: var(--vscode-errorForeground, var(--uc-fail));
+}
+.tc-cmenu-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tc-cmenu-key {
+  color: var(--uc-muted);
+  font-size: 11px;
+  flex: none;
+}
+.tc-cmenu-arrow {
+  margin-left: auto;
+  color: var(--uc-muted);
+  font-size: 10px;
+}
+.tc-cmenu-item.has-sub .tc-cmenu-key {
+  display: none;
+}
+.tc-cmenu-sub {
+  max-height: min(420px, calc(100vh - 16px));
+  overflow-y: auto;
+}
+.tc-cmenu-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-right: -4px;
+  transform: rotate(45deg);
+  border-radius: 1px;
+}
+
+/* 双击空白处搜索弹窗（.tc-nsearch） */
+.tc-nsearch {
+  width: 560px;
+  max-width: calc(100vw - 16px);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tc-search-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 10px;
+  border-radius: var(--ad-radius-s, 6px);
+  border: 1px solid var(--uc-input-border);
+  background: var(--uc-input-bg);
+  color: var(--vscode-input-foreground, var(--uc-fg));
+  font: 13px var(--vscode-font-family);
+  outline: none;
+}
+.tc-search-input:focus {
+  border-color: var(--uc-accent);
+}
+.tc-nsearch-tabs {
+  display: flex;
+  gap: 4px;
+}
+.tc-nsearch-tab {
+  padding: 2px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--uc-muted);
+  font: 12px var(--vscode-font-family);
+  cursor: pointer;
+}
+.tc-nsearch-tab:hover {
+  color: var(--uc-fg);
+}
+.tc-nsearch-tab[aria-selected="true"] {
+  color: var(--uc-fg);
+  border-color: var(--uc-accent);
+  background: var(--vscode-list-inactiveSelectionBackground, transparent);
+}
+.tc-nsearch-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 200px;
+  gap: 8px;
+  min-height: 0;
+}
+.tc-nsearch-list {
+  max-height: 300px;
+  overflow-y: auto;
+}
+.tc-nsearch-group {
+  padding: 6px 8px 2px;
+  font-size: 11px;
+  color: var(--uc-muted);
+}
+.tc-search-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--ad-radius-s, 6px);
+  cursor: pointer;
+}
+.tc-search-item.active {
+  background: var(--vscode-list-activeSelectionBackground, var(--uc-hover));
+  color: var(--vscode-list-activeSelectionForeground, inherit);
+}
+.tc-nsearch-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin: 0 5px;
+  transform: rotate(45deg);
+  border-radius: 1px;
+}
+.tc-nsearch-avatar {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+}
+.tc-nsearch-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.tc-nsearch-name {
+  flex: none;
+}
+.tc-nsearch-name mark {
+  background: none;
+  color: var(--vscode-textLink-foreground, #4daafc);
+  font-weight: 600;
+}
+.tc-nsearch-sub {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  color: var(--uc-muted);
+}
+.tc-search-item.active .tc-nsearch-sub {
+  color: inherit;
+  opacity: .78;
+}
+.tc-nsearch-tag {
+  flex: none;
+  padding: 0 7px;
+  border-radius: 8px;
+  font-size: 11px;
+  line-height: 17px;
+  color: var(--uc-muted);
+  border: 1px solid var(--uc-line);
+}
+.tc-nsearch-item[data-kind="node"] .tc-nsearch-tag {
+  color: var(--tag);
+  border-color: color-mix(in srgb, var(--tag) 55%, transparent);
+}
+.tc-search-new {
+  color: var(--vscode-textLink-foreground, #4f8cff);
+  border-top: 1px solid var(--uc-line-subtle);
+  margin-top: 2px;
+}
+.tc-search-empty {
+  padding: 8px;
+  font-size: 12px;
+  color: var(--uc-muted);
+}
+.tc-nsearch-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0 0 8px;
+  border-left: 1px solid var(--uc-line-subtle);
+}
+.tc-nprev-card {
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--uc-bg);
+  border: 1px solid var(--uc-line);
+  font-size: 11px;
+}
+.tc-nprev-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  background: color-mix(in srgb, var(--uc-fg) 6%, var(--uc-bg));
+  font-weight: 600;
+  font-size: 12px;
+}
+.tc-nprev-nodehead {
+  background: color-mix(in srgb, var(--tag) 30%, var(--uc-bg));
+}
+.tc-nprev-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 8px 0;
+  color: var(--uc-muted);
+}
+.tc-nprev-row b {
+  font-weight: 500;
+  color: var(--uc-fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tc-nprev-hint {
+  padding: 4px 8px 0;
+  line-height: 1.45;
+  color: var(--uc-muted);
+}
+.tc-nprev-ports {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 8px;
+  color: var(--uc-muted);
+}
+.tc-nprev-note {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--uc-muted);
+}
+.tc-nsearch-foot {
+  padding: 2px 4px 0;
+  font-size: 11px;
+  color: var(--uc-muted);
+}
+
+/* 节点内下拉多选弹层（.tc-wpop） */
+.tc-wpop {
+  max-width: 320px;
+  max-height: 300px;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  outline: none;
+}
+.tc-wpop-head {
+  padding: 3px 8px 4px;
+  font-size: 11px;
+  color: var(--uc-muted);
+}
+.tc-wpop-list {
+  overflow-y: auto;
+  min-height: 0;
+}
+.tc-wpop-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 25px;
+  padding: 0 8px;
+  border-radius: var(--ad-radius-s, 6px);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tc-wpop-row.focused,
+.tc-wpop-row:hover {
+  background: var(--uc-hover);
+}
+.tc-wpop-check {
+  width: 14px;
+  flex: none;
+  color: var(--uc-accent);
+}
+.tc-wpop-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 节点「更多设置」共享浮动面板（.tc-morepanel） */
+.tc-morepanel {
+  width: 356px;
+  max-width: calc(100vw - 16px);
+  display: flex;
+  flex-direction: column;
+  background: var(--uc-card);
+  overflow: hidden;
+}
+.tc-morepanel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px 7px 12px;
+  border-bottom: 1px solid var(--uc-line-subtle);
+}
+.tc-morepanel-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.tc-morepanel-head .tc-icon-btn {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: var(--ad-radius-s, 6px);
+  background: transparent;
+  color: var(--uc-muted);
+  cursor: pointer;
+}
+.tc-morepanel-head .tc-icon-btn:hover {
+  background: var(--uc-hover);
+  color: var(--uc-fg);
+}
+.tc-morepanel-body {
+  overflow-y: auto;
+  min-height: 0;
+  padding: 6px 12px 12px;
+}
+.tc-morepanel .tc-cust {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tc-morepanel .tc-cust-sec {
+  border-top: 1px solid var(--uc-line-subtle);
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.tc-morepanel .tc-cust-sec:first-child {
+  border-top: 0;
+  padding-top: 2px;
+}
+.tc-morepanel .tc-cust-sec > summary {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--uc-fg);
+  cursor: pointer;
+}
+.tc-morepanel .tc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+.tc-morepanel .tc-field > span:first-child {
+  color: var(--uc-muted);
+}
+.tc-morepanel :is(input:not([type=checkbox]), textarea, select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: var(--ad-radius-s, 6px);
+  border: 1px solid var(--uc-input-border);
+  background: var(--uc-input-bg);
+  color: var(--vscode-input-foreground, var(--uc-fg));
+  font: 12px var(--vscode-font-family);
+  outline: none;
+}
+.tc-morepanel textarea {
+  min-height: 52px;
+  resize: vertical;
+}
+.tc-morepanel :is(input:not([type=checkbox]), textarea, select):focus {
+  border-color: var(--uc-accent);
+}
+.tc-morepanel .tc-mpick-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: var(--ad-radius-s, 6px);
+  border: 1px solid var(--uc-input-border);
+  background: var(--uc-input-bg);
+  color: var(--uc-fg);
+  font: 12px var(--vscode-font-family);
+  cursor: pointer;
+  text-align: left;
+}
+.tc-morepanel .tc-mpick-btn:hover {
+  border-color: var(--uc-accent);
+}
+.tc-morepanel .tc-cust-h {
+  font-size: 11.5px;
+  color: var(--uc-muted);
+  margin-top: 2px;
+}
+.tc-morepanel .tc-cust-checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 4px 10px;
+}
+.tc-morepanel .tc-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--uc-fg);
+  cursor: pointer;
+}
+.tc-morepanel-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--uc-line-subtle);
+}
+.tc-morepanel-foot .tc-grow {
+  flex: 1;
+}
+.tc-morepanel-err {
+  color: var(--vscode-errorForeground, var(--uc-fail));
+  font-size: 11px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tc-morepanel-foot .tc-ghost {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--ad-radius-s, 6px);
+  border: 1px solid transparent;
+  background: var(--ad-bg-2, var(--vscode-button-secondaryBackground, transparent));
+  color: var(--uc-fg);
+  font: 12px var(--vscode-font-family);
+  cursor: pointer;
+}
+.tc-morepanel-foot .tc-ghost:hover {
+  background: var(--uc-hover);
+}
+.tc-morepanel-foot .tc-primary {
+  height: 26px;
+  padding: 0 12px;
+  border-radius: var(--ad-radius-s, 6px);
+  border: 1px solid transparent;
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+  font: 500 12px var(--vscode-font-family);
+  cursor: pointer;
+}
+.tc-morepanel-foot .tc-primary:hover:not(:disabled) {
+  background: var(--vscode-button-hoverBackground, var(--vscode-button-background));
+}
+.tc-provpanel-hint {
+  color: var(--uc-muted);
+  font-size: 11.5px;
+  margin: 6px 0 2px;
+  line-height: 1.5;
+}
+.tc-board-list {
+  max-height: 200px;
+  overflow-y: auto;
+  border: 1px solid var(--uc-line);
+  border-radius: var(--ad-radius-s, 6px);
+}
+.tc-board-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 8px;
+  padding: 4px 8px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--uc-line-subtle);
+}
+.tc-board-by {
+  font-weight: 600;
+}
+.tc-board-at {
+  color: var(--uc-muted);
+}

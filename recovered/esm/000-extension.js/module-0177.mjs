@@ -3913,13 +3913,14 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     let ocRootIsFallbackHome = Boolean(!folder && !ocSessionWorkspace && !retainedFolder && !namedFolders.length);
     let folderInstructions = externalFolder ? `The active user-selected target is ${JSON.stringify(externalFolder)}, outside the opened workspace folders. File tools may access only this turn's allowed roots: ${JSON.stringify(workspaceRoots)}. Use absolute file paths for external targets and an explicit absolute run_command.cwd. Relative paths and the default terminal directory still belong to the opened workspace. If a file tool denies a path, do not bypass its scope; ask the user to name that target or add it to the workspace.` : "";
     if (bpTurn?.root) {
-      workspaceRoot3 = bpTurn.root;
-      activeFolderRoot = bpTurn.root;
+      const bpEffectiveRoot = bpTurn.effectiveRoot || bpTurn.root;
+      workspaceRoot3 = bpEffectiveRoot;
+      activeFolderRoot = bpEffectiveRoot;
       externalFolder = void 0;
       ocRootIsFallbackHome = false;
       const driveRoots = workspaceRoots.filter((r) => /^[a-zA-Z]:\\$|^\/$/.test(String(r)));
-      workspaceRoots = [bpTurn.root, ...driveRoots.filter((r) => String(r).toLowerCase() !== String(bpTurn.root).toLowerCase())];
-      ocChatWriteRoots = bpTurn.readOnly ? [] : [bpTurn.root];
+      workspaceRoots = [bpTurn.root, ...(bpEffectiveRoot !== bpTurn.root ? [bpEffectiveRoot] : []), ...driveRoots.filter((r) => String(r).toLowerCase() !== String(bpTurn.root).toLowerCase())];
+      ocChatWriteRoots = bpTurn.readOnly ? [] : [bpEffectiveRoot];
       folderInstructions = "";
     }
     let codeBranchBase;
@@ -4041,13 +4042,18 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       const ocAgentHostTools = /* @__PURE__ */ new Set(["apply_patch", "read_files", "read_image", "find_files", "search_files", "see_now", "present_files"]);
       for (let index = allowedTools.length - 1; index >= 0; index -= 1) {
         const name = allowedTools[index];
+        if (bpTurn?.allowTool && !bpTurn.allowTool(name)) {
+          allowedTools.splice(index, 1);
+          ocDeniedTools.push(name);
+          continue;
+        }
         // bridge_batch 本身不单独设权限：调用时按其中每一项的权限取最严格者（runtime-client）；只读模式下不下发
         const verdict = name === "bridge_batch" ? { decision: ocPermission.mode === "readonly" ? "deny" : "allow" } : resolveOcChatToolPermission(ocPermission, name, { mcp: ocMcpNames.has(name), mcpServer: requestTools.servers?.get(name), custom: ocCustomNames.has(name), background: backgroundRun, isolated: Boolean(codeWorktree) });
         if (verdict.decision === "deny") {
           allowedTools.splice(index, 1);
           ocDeniedTools.push(name);
         // AllDe p28: apply_patch 只要不是单独设为允许，就交给 runtime-client 逐次判断（无风险直接放行，删除 / 写到工作区外才确认）
-        } else if (ocAgentHostTools.has(name) && (verdict.decision === "ask" || name === "apply_patch" && verdict.source !== "tool")) ocApproveTools.push(name);
+        } else if (ocAgentHostTools.has(name) && (verdict.decision === "ask" || name === "apply_patch" && verdict.source !== "tool" || Boolean(bpTurn?.confirmKind?.(name, {})))) ocApproveTools.push(name);
       }
     }
     // ai-plugins-step01: skill 工具——列出已启用的 Skill，模型按名字加载 SKILL.md（只读，不走权限审批）
@@ -4408,7 +4414,8 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         await runtime.automation?.archiveEvictedChatHistory?.(chatTaskOwnerId, activeMemoryRoot, history.slice(0, history.length - 40));
       }
       // 指定模型只解析一次；自选仅解析用户已启用的配置。
-      const ocSubagentOpts = await ocReadSubagentOptions(request?.sessionResource);
+      const rawSubagentOpts = await ocReadSubagentOptions(request?.sessionResource);
+      const ocSubagentOpts = bpTurn?.subagentOpts ? { ...rawSubagentOpts, ...bpTurn.subagentOpts } : rawSubagentOpts;
       let ocSubagentModel;
       if (ocSubagentModelNeedsOverride(ocSubagentOpts, selectedVendor, selectedProviderModelId)) {
         const ocSubName = ocSubagentOpts.model.name || ocSubagentOpts.model.id;
@@ -4989,7 +4996,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         deepSeek: effectiveRuntimeModel.deepSeek,
         imageInput: effectiveRuntimeModel.imageInput,
         thinking: effectiveRuntimeModel.thinking,
-        reasoningEffort: effectiveRuntimeModel.reasoningEffort,
+        reasoningEffort: bpTurn?.modelConfig?.reasoningEffort || effectiveRuntimeModel.reasoningEffort,
         serviceTier: effectiveRuntimeModel.codex ? effectiveRuntimeModel.serviceTier : effectiveRuntimeModel.ocExtraServiceTier,
         ...ocParamRunFields(effectiveRuntimeModel), // model-param-config-20261208
         ...(ocDutyLiveEntry && effectiveRuntimeModel.providerKey === "oc-duty" && /^http:\/\/127\.0\.0\.1:\d+\/v1\/?$/.test(effectiveRuntimeModel.baseUrl) ? {
@@ -5062,8 +5069,8 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         })() + (!ocIsFloatBallTemp && nativeAutomationContext?.instructions ? "\n\n" + (!textMerge && typeof nativeAutomationContext.text === "string" && nativeAutomationContext.text.trim() ? nativeAutomationContext.instructions.replace(nativeAutomationContext.text, "\uFF08\u89C4\u5219\u6B63\u6587\u5728\u7CFB\u7EDF\u63D0\u793A\u8BCD\u7684 <rules> \u6BB5\uFF09") : nativeAutomationContext.instructions) : ""),
         ...(recovery && !ocRoundHistory ? {residentEpoch:recovery.epoch} : {}),
         checkpoint: ocRoundHistory ? void 0 : resumedCheckpoint?.checkpoint,
-        // persona-step01: 规则中心生效的人设放进系统提示词（合并模式不带）
-        persona: !textMerge && typeof nativeAutomationContext?.persona === "string" ? nativeAutomationContext.persona : "",
+        // persona-step01: 规则中心生效的人设放进系统提示词（合并模式不带；蓝图节点支持单节点人设覆盖）
+        persona: !textMerge ? (typeof bpTurn?.personaOverride === "string" ? bpTurn.personaOverride : (typeof nativeAutomationContext?.persona === "string" ? nativeAutomationContext.persona : "")) : "",
         // rules-sys-step01: 规则正文只在编辑后才变，放进系统提示词（比放在 <runtime_context> 用户消息里更被遵守，前缀缓存也稳定）
         systemRules: !textMerge && typeof nativeAutomationContext?.text === "string" ? nativeAutomationContext.text : ""
       }, (item) => {
@@ -5952,7 +5959,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     try {
       // AllDe: 自定义指令 /名字 参数、/run、/commands、/tools
       try {
-        const ocRoot = bpTurn?.root ?? await resolveConversationWorkspace(request?.sessionResource) ?? (globalThis.__ocActiveFolder?.() ?? vscode19.workspace.workspaceFolders?.[0])?.uri.fsPath;
+        const ocRoot = bpTurn?.effectiveRoot ?? bpTurn?.root ?? await resolveConversationWorkspace(request?.sessionResource) ?? (globalThis.__ocActiveFolder?.() ?? vscode19.workspace.workspaceFolders?.[0])?.uri.fsPath;
         const applied = ticket ? { request } : await applyOcCustomCommand(request, stream, ocRoot);
         if (applied.done) { bpFinalResult = applied.done; return applied.done; }
         request = applied.request;
@@ -5965,7 +5972,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       if (request?.model) ocLastChatModel = request.model;
       // antigravity-acp-20261213: 选了反重力模型时，整轮交给官方 agy（它自己调用工具），不进 AllDe 的智能体循环
       if (request?.model?.vendor === ANTIGRAVITY_VENDOR) {
-        const agyCwd = bpTurn?.root ?? await resolveConversationWorkspace(request?.sessionResource) ?? (globalThis.__ocActiveFolder?.() ?? vscode19.workspace.workspaceFolders?.[0])?.uri.fsPath ?? require("node:os").homedir();
+        const agyCwd = bpTurn?.effectiveRoot ?? bpTurn?.root ?? await resolveConversationWorkspace(request?.sessionResource) ?? (globalThis.__ocActiveFolder?.() ?? vscode19.workspace.workspaceFolders?.[0])?.uri.fsPath ?? require("node:os").homedir();
         let agyPersona = "";
         try {
           const agyOwner = chatTaskOwnerFromHistory(chatContext);

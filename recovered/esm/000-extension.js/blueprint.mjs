@@ -7,9 +7,34 @@ import { homedir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { patchTargets } from './member-custom.mjs';
 import { createCollabAttachmentStore, ocResolveFollowChatModel } from './collab-chat-parity.mjs';
+import {
+  MEMBER_CUSTOM_KEYS,
+  loadPortsState,
+  portsSnapshot,
+  cleanGraphGroups,
+  cleanCollapsedIds,
+  cleanNodePositions,
+  cleanPeerEdges,
+  canReachManageTarget,
+  buildMemberCatalog,
+  mutateGraphPorts,
+  extractNodeConclusion,
+  extractNodeArtifact,
+  resolveEffectiveGraphNode,
+  applyReplyBoardAndEvents,
+  claimFiles,
+  releaseFiles,
+  pushEvent,
+  memberCustomInput,
+  publicMemberCustom,
+  memberAllowsTool,
+  memberConfirmKind,
+  memberWriteViolation,
+  memberRequestOptions
+} from './node-graph-core.mjs';
 
 const STORE = 'allde.blueprint.projects.v1';
-const LIMIT = 8;
+const LIMIT = 24;
 const MAX_NODE_MESSAGES = 60;
 // Match ChatSessionStatus in allde-chat-taskbar-badge.mjs (0 Failed, 1 Completed, 2 InProgress, 3 NeedsInput).
 export const BLUEPRINT_STATUS_FAILED = 0;
@@ -47,6 +72,7 @@ function normalizeMessage(m) {
 }
 
 function node(kind, name, task, deps = [], readOnly = false) {
+  const { tools: _unusedCustomTools, ...emptyCustom } = publicMemberCustom({});
   return {
     id: randomUUID(),
     kind,
@@ -54,11 +80,17 @@ function node(kind, name, task, deps = [], readOnly = false) {
     task,
     deps,
     readOnly,
+    enabled: true,
+    skipped: false,
+    allowSubagents: false,
+    maxSubagents: 3,
     state: 'ready',
     requestCount: 0,
     messages: [],
     files: [],
-    tools: []
+    tools: [],
+    allowedTools: null,
+    ...emptyCustom
   };
 }
 
@@ -134,7 +166,7 @@ function prerequisites(p, n) {
   return p.nodes.filter(x => !x.skipped && ids.has(x.id));
 }
 
-function buildNodeInstructions(p, n, { readOnly, expectPlanJson }) {
+function buildNodeInstructions(p, n, { readOnly, expectPlanJson, promptLayer = '', effectiveRoot = '' }) {
   const upstream = prerequisites(p, n).map(x => ({
     role: x.name,
     status: x.state,
@@ -143,19 +175,23 @@ function buildNodeInstructions(p, n, { readOnly, expectPlanJson }) {
   }));
   const safeTask = String(n.task || '').replaceAll('@', '＠');
   const safeGoal = String(p.goal || '').replaceAll('@', '＠');
+  const rootDir = effectiveRoot || p.root;
   const lines = [
     '<blueprint_node_context>',
     '你正在 AllDe「蓝图」的节点对话中直接与用户协作。界面使用无过程干扰的纯净对话视图（工具调用与步骤不会刷屏显示，请确保最终回复清晰完整地交代结论、产物或后续建议）。',
     `- 蓝图总目标：${safeGoal}`,
     `- 当前节点岗位：${n.name}`,
     `- 当前节点职责：${safeTask}`,
-    `- 绑定项目目录：${p.root}（所有文件读写与终端命令均以此目录为根，不要修改目录外的无关文件）`
+    `- 绑定项目目录：${rootDir}（所有文件读写与终端命令均以此目录为根，不要修改目录外的无关文件）`
   ];
   if (readOnly) {
     lines.push('- 权限边界：当前节点为只读节点，只允许读取分析、提问确认或输出方案文档，禁止修改文件或运行写操作命令。');
   }
   if (upstream.length) {
     lines.push(`- 上游前置节点交付参考：\n${JSON.stringify(upstream).replaceAll('@', '＠')}`);
+  }
+  if (promptLayer && promptLayer.trim()) {
+    lines.push(String(promptLayer).trim().replaceAll('@', '＠'));
   }
   if (expectPlanJson) {
     lines.push(`<blueprint_plan_protocol>\n${PLAN_PROTOCOL}\n</blueprint_plan_protocol>`);
@@ -229,16 +265,35 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
   let panelOpen = initialPanelOpen !== false, lastStatusSig = '';
 
   // Restoring a window is never consent to repeat a turn, particularly a write.
-  for (const p of projects) for (const n of p.nodes) {
-    n.messages = Array.isArray(n.messages) ? n.messages.map(normalizeMessage).filter(Boolean) : [];
-    n.files = Array.isArray(n.files) ? n.files : [];
-    n.tools = Array.isArray(n.tools) ? n.tools.map(t => ({ ...t, running: false })) : [];
-    n.requestCount = Number(n.requestCount) || n.messages.filter(m => m.role === 'user').length || ((n.messages.length || n.lastAnswer) ? 1 : 0);
-    delete n.needsInput;
-    delete n.pendingKind;
-    delete n.parkedQuestion;
-    delete n.queued;
-    if (['running', 'stopping'].includes(n.state)) { n.state = 'paused'; n.error = ''; }
+  for (const p of projects) {
+    const validIds = new Set((p.nodes || []).map(x => x.id));
+    p.ports = loadPortsState(p.ports || {});
+    p.peers = cleanPeerEdges(p.peers || [], validIds);
+    p.positions = cleanNodePositions(p.positions || {}, validIds);
+    p.groups = cleanGraphGroups(p.groups || [], p.positions);
+    p.collapsed = cleanCollapsedIds(p.collapsed || []);
+    for (const n of p.nodes) {
+      n.messages = Array.isArray(n.messages) ? n.messages.map(normalizeMessage).filter(Boolean) : [];
+      n.files = Array.isArray(n.files) ? n.files : [];
+      if (Array.isArray(n.tools) && n.tools.length && n.tools.every(t => typeof t === 'string')) {
+        n.allowedTools = n.tools;
+        n.tools = [];
+      } else {
+        n.tools = Array.isArray(n.tools) ? n.tools.filter(t => t && typeof t === 'object').map(t => ({ ...t, running: false })) : [];
+        n.allowedTools = Array.isArray(n.allowedTools) ? n.allowedTools : null;
+      }
+      n.requestCount = Number(n.requestCount) || n.messages.filter(m => m.role === 'user').length || ((n.messages.length || n.lastAnswer) ? 1 : 0);
+      n.skipped = n.skipped === true || n.enabled === false;
+      n.enabled = !n.skipped;
+      n.allowSubagents = n.allowSubagents === true;
+      n.maxSubagents = Number.isInteger(n.maxSubagents) ? Math.max(1, Math.min(16, n.maxSubagents)) : 3;
+      for (const k of MEMBER_CUSTOM_KEYS) if (k !== 'tools' && n[k] === undefined) n[k] = null;
+      delete n.needsInput;
+      delete n.pendingKind;
+      delete n.parkedQuestion;
+      delete n.queued;
+      if (['running', 'stopping'].includes(n.state)) { n.state = 'paused'; n.error = ''; }
+    }
   }
 
   const nodeKey = (p, n) => `${p.id}:${n.id}`;
@@ -421,21 +476,40 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
 
   const findIn = (p, id) => p?.nodes.find(n => n.id === id);
   const find = id => findIn(current, id);
-  const readyIn = (p, n) => !n.skipped && n.deps.every(id => findIn(p, id)) && prerequisites(p, n).every(x => x.state === 'done');
+  const readyIn = (p, n) => !n.skipped && n.enabled !== false && n.deps.every(id => findIn(p, id)) && prerequisites(p, n).every(x => x.state === 'done');
   const ready = n => readyIn(current, n);
-  const readsIn = (p, n) => n.readOnly || p.readOnly || (n.chat || p.chat)?.permissions?.mode === 'readonly' || directoryPolicy(p.root).readOnly;
+  const effectiveIn = (p, n) => resolveEffectiveGraphNode(n, p?.ports, { members: p?.nodes || [], peers: p?.peers || [], root: p?.root || '' });
+  const readsIn = (p, n) => {
+    const eff = effectiveIn(p, n).node || n;
+    const toolsReadOnly = Array.isArray(eff.tools) && !eff.tools.includes('write') && !eff.tools.includes('command');
+    return Boolean(n.readOnly || p.readOnly || toolsReadOnly || (n.chat || p.chat)?.permissions?.mode === 'readonly' || directoryPolicy(p.root).readOnly);
+  };
   const reads = n => readsIn(current, n);
   const availableIn = (p, n) => !active.size || (readsIn(p, n) && active.size < 2 && [...active.values()].every(v => v.readOnly));
 
+  function mcpServersForCatalog() {
+    try {
+      return (bridge.externalMcpHealth?.() || [])
+        .map(h => ({ id: String(h.id), state: h.state || '' }))
+        .filter(h => /^[a-z0-9_-]{1,64}$/i.test(h.id));
+    } catch {
+      return [];
+    }
+  }
+
   function nodeSessionConfig(p, n) {
     const ro = readsIn(p, n);
+    const eff = effectiveIn(p, n).node || n;
     const baseCfg = (n.chat || p.chat)?.config;
+    const persona = eff.personaId === '__none__'
+      ? ''
+      : (eff.personaId || baseCfg?.persona || p.personaId || '');
     return {
       perm: {
         mode: ro ? 'readonly' : (baseCfg?.perm?.mode || 'ask'),
         sandbox: baseCfg?.perm?.sandbox
       },
-      persona: baseCfg?.persona ?? p.personaId ?? ''
+      persona
     };
   }
 
@@ -496,16 +570,36 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
     syncStatus(true);
   }
 
-  const displayNode = ({ chat, lastAnswer, pendingKind, ...item }) => ({
+  const displayNodeFor = p => ({ chat, lastAnswer, pendingKind, ...item }) => {
+    const resolved = effectiveIn(p, item);
+    return {
+      ...item,
+      enabled: !item.skipped && item.enabled !== false,
+      permission: chat?.permissions?.mode,
+      effectiveModel: resolved.node?.model || item.model || p.model,
+      effectiveRoot: resolved.effectiveRoot || p.root
+    };
+  };
+  const displayProject = ({ chat, ports, ...item }) => ({
     ...item,
-    permission: chat?.permissions?.mode
+    permission: chat?.permissions?.mode,
+    ports: portsSnapshot(
+      ports || loadPortsState({}),
+      item.nodes || [],
+      null,
+      null,
+      { resolveConclusion: extractNodeConclusion, resolveArtifact: extractNodeArtifact }
+    ),
+    peers: item.peers || [],
+    groups: item.groups || [],
+    collapsed: item.collapsed || [],
+    positions: item.positions || {}
   });
-  const displayProject = ({ chat, ...item }) => ({ ...item, permission: chat?.permissions?.mode });
   const snapshot = () => ({
     revision,
     current: current && {
       ...displayProject(current),
-      nodes: current.nodes.map(displayNode),
+      nodes: current.nodes.map(displayNodeFor(current)),
       attachments: (current.attachments || []).filter(a => !a.nodeId).map(({ name }) => ({ name }))
     },
     auto,
@@ -514,6 +608,8 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
     root: rootNow(),
     storageError,
     rootAvailable: !current || !!hasRoot(current.root),
+    memberCatalog: buildMemberCatalog(mcpServersForCatalog()),
+    personaLibrary: (() => { try { return personaOptions(service).library; } catch { return []; } })(),
     recent: projects.map(({ id, goal, root, updated }) => ({ id, goal: goal.slice(0, 60), root, updated }))
   });
 
@@ -581,7 +677,9 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
     const sendPrompt = text(prompt || emptyPromptForNode(p, n), 16000);
     must(sendPrompt, '节点任务内容为空。');
     const serializedData = readNodeSessionData(p, n);
-    const sameAsProject = !n.model || (n.model.vendor === p.model?.vendor && n.model.id === p.model?.id);
+    const eff = effectiveIn(p, n).node || n;
+    const targetModel = eff.model || n.model || p.model;
+    const sameAsProject = !targetModel || (targetModel.vendor === p.model?.vendor && targetModel.id === p.model?.id);
     const k = nodeKey(p, n);
     if (peerMeta && typeof peerMeta === 'object') {
       pendingPeerByNodeKey.set(k, peerMeta);
@@ -591,8 +689,8 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
       key: k,
       root: p.root,
       config: nodeSessionConfig(p, n),
-      model: n.model || p.model,
-      modelConfig: modelConfig || n.modelConfig || n.chat?.modelConfig || (sameAsProject ? p.chat?.modelConfig : undefined),
+      model: targetModel,
+      modelConfig: modelConfig || eff.modelConfig || n.modelConfig || n.chat?.modelConfig || (sameAsProject ? p.chat?.modelConfig : undefined),
       prompt: sendPrompt,
       fromGoalResource,
       serializedData,
@@ -626,7 +724,7 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
     must(found, '未找到对应的蓝图节点。');
     const { p, n } = found;
     checkRoot(p.root);
-    if (n.skipped) n.skipped = false;
+    if (n.skipped) { n.skipped = false; n.enabled = true; }
     if (p.review && n.kind !== 'plan') {
       p.review = false;
       liveReviewIds.delete(p.id);
@@ -643,6 +741,8 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
     }
     invalidateDownstreamFor(p, n);
 
+    const { node: effNode, promptLayer, effectiveRoot } = effectiveIn(p, n);
+    const safeEffRoot = effectiveRoot && inside(p.root, effectiveRoot) ? effectiveRoot : p.root;
     const readOnly = readsIn(p, n);
     const now = Date.now();
     active.set(n.id, { projectId: p.id, readOnly, started: now });
@@ -687,14 +787,31 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
       roundFiles.set(abs, { path: abs, relPath: rel.replace(/\\/g, '/'), action, added, removed });
     };
 
+    const resolvedPersonaId = effNode?.personaId === '__none__' ? '' : (effNode?.personaId || p.personaId || '');
+    const personaOverride = effNode?.personaId === '__none__'
+      ? ''
+      : (effNode?.personaId ? (personaOptions(service).library.find(item => item.id === effNode.personaId)?.prompt || '') : undefined);
+    const resolvedModelConfig = effNode?.modelConfig || memberRequestOptions(effNode) || undefined;
+
     return {
       nodeKey: key,
       projectId: p.id,
       nodeId: n.id,
       root: p.root,
+      effectiveRoot: safeEffRoot,
       readOnly,
       expectPlanJson,
-      instructions: buildNodeInstructions(p, n, { readOnly, expectPlanJson }),
+      personaId: resolvedPersonaId,
+      personaOverride,
+      effectiveModel: effNode?.model || n.model || p.model,
+      modelConfig: resolvedModelConfig,
+      subagentOpts: !readOnly && effNode?.allowSubagents === true
+        ? { enabled: true, maxActive: Number(effNode.maxSubagents) || 3 }
+        : (effNode?.allowSubagents === false ? { enabled: false } : undefined),
+      allowTool: Array.isArray(effNode?.tools) ? (name => memberAllowsTool(effNode, name)) : null,
+      confirmKind: Array.isArray(effNode?.confirm) && effNode.confirm.length ? ((name, args) => memberConfirmKind(effNode, name, args)) : null,
+      checkWritePatch: effNode?.writeScope?.length ? ((name, args, rootDir) => memberWriteViolation(effNode, name, args, rootDir || safeEffRoot)) : null,
+      instructions: buildNodeInstructions(p, n, { readOnly, expectPlanJson, promptLayer, effectiveRoot: safeEffRoot }),
       onStreamText(accum) {
         if (!expectPlanJson) {
           n.stream = text(accum, 12000);
@@ -717,6 +834,17 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
           }
           const args = d.arguments && typeof d.arguments === 'object' ? d.arguments : d.raw_input && typeof d.raw_input === 'object' ? d.raw_input : {};
           if (name === 'apply_patch' && typeof args.patch === 'string') {
+            try {
+              const conflicts = claimFiles(effNode, args, safeEffRoot);
+              if (conflicts?.length && p.ports) {
+                pushEvent(p.ports, {
+                  kind: 'conflict',
+                  from: n.id,
+                  to: conflicts[0].memberId || null,
+                  text: conflicts.map(c => c.path).join('、')
+                });
+              }
+            } catch {}
             for (const target of patchTargets(args.patch)) recordFile(target.path, target.action || '修改');
           } else if (name === 'present_files' && Array.isArray(args.files)) {
             for (const f of args.files) recordFile(typeof f === 'string' ? f : f?.path, '交付');
@@ -799,6 +927,11 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
             ...(n.messages || []),
             { id: newMsgId(), role: canceled ? 'partial' : 'assistant', content: cleanAnswer, at: Date.now() }
           ].slice(-MAX_NODE_MESSAGES);
+        }
+        try { releaseFiles(n.id); } catch {}
+        if (!canceled && !error && cleanAnswer && p.ports) {
+          const downstreamIds = p.nodes.filter(x => x.deps.includes(n.id)).map(x => x.id);
+          applyReplyBoardAndEvents(p.ports, effNode, cleanAnswer, { fromId: n.id, deliverToIds: downstreamIds });
         }
 
         delete n.stream;
@@ -964,13 +1097,18 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
     let next = work.slice();
     if (op === 'skip') {
       must(typeof input.skipped === 'boolean' && ids.every(id => !find(id).started && find(id).state === 'ready'), '只能跳过或恢复未执行的节点。');
-      next = work.map(n => changed.has(n.id) ? { ...n, skipped: input.skipped } : n);
+      next = work.map(n => changed.has(n.id) ? { ...n, skipped: input.skipped, enabled: !input.skipped } : n);
     } else if (op === 'duplicate') {
-      must(current.nodes.length + ids.length <= LIMIT, '每张蓝图最多 8 个节点。');
+      must(current.nodes.length + ids.length <= LIMIT, `每张蓝图最多 ${LIMIT} 个节点。`);
       const copies = new Map();
       for (const n of work) if (changed.has(n.id)) {
         const deps = input.detached === true ? [] : n.deps.map(d => copies.get(d) || d);
         const copy = node('expert', text(n.name, 32) + ' 副本', n.task, deps, n.readOnly);
+        for (const k of MEMBER_CUSTOM_KEYS) if (k !== 'tools' && n[k] != null) copy[k] = JSON.parse(JSON.stringify(n[k]));
+        if (Array.isArray(n.allowedTools)) copy.allowedTools = [...n.allowedTools];
+        copy.allowSubagents = n.allowSubagents === true;
+        copy.maxSubagents = n.maxSubagents || 3;
+        if (n.avatar) copy.avatar = n.avatar;
         if (n.model) copy.model = n.model;
         copies.set(n.id, copy.id); next.push(copy);
       }
@@ -979,6 +1117,15 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
       for (const remId of ids) void removeNodeSessionData(current.id, remId);
       next = work.filter(n => !changed.has(n.id));
       must(!merge || next.length, '规划蓝图至少保留一个工作节点。');
+      if (current.ports?.feeds) {
+        current.ports.feeds = current.ports.feeds.filter(f => !changed.has(f.from) && !changed.has(f.to));
+      }
+      if (current.peers) {
+        current.peers = current.peers.filter(e => !changed.has(e.from) && !changed.has(e.to));
+      }
+      if (current.positions) {
+        for (const remId of ids) delete current.positions[remId];
+      }
       next = next.map(n => {
         if (!n.deps.some(id => changed.has(id))) return n;
         must(n.state !== 'done', '已完成的节点仍依赖它。');
@@ -1023,7 +1170,8 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
       return { revision, current: { id: p.id, goal: p.goal, model: p.model, nodes }, pending: pendingForProject(p) };
     }
     if (op === 'input') return layoutInput(input);
-    const checkCurrent = () => must(!disposed && (current?.id || '') === id, '蓝图已切换，请刷新后再操作。');
+    const reqProjectId = typeof input.projectId === 'string' && input.projectId ? input.projectId : id;
+    const checkCurrent = () => must(!disposed && (current?.id || '') === reqProjectId, '蓝图已切换，请刷新后再操作。');
     checkCurrent();
     const idle = () => must(!active.size, '先暂停当前蓝图，等待节点结束。');
     if (op === 'submitNode') {
@@ -1049,6 +1197,11 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
         goal,
         model,
         nodes: [first],
+        ports: loadPortsState({}),
+        peers: [],
+        groups: [],
+        collapsed: [],
+        positions: {},
         mode: kind,
         personaId,
         personaName: personaOptions(service).library.find(p => p.id === personaId)?.name,
@@ -1094,7 +1247,74 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
       must(i >= 0, '蓝图不存在。'); current = projects.splice(i, 1)[0]; projects.unshift(current); publish(true);
     } else if (!current) throw new Error('请先创建蓝图。');
     else if (op === 'pause') pause(nodeId);
-    else if (['dependencies', 'remove', 'duplicate', 'skip'].includes(op)) {
+    else if (['portProvider', 'portProviderMove', 'portProviderDelete', 'portProviderFlags', 'portFeed', 'portUnfeed', 'portFeedMode', 'portFeedVia', 'portBoardClear'].includes(op)) {
+      current.ports ||= loadPortsState({});
+      const validIds = new Set(current.nodes.map(x => x.id));
+      const portInput = typeof input.id === 'string' && input.id.startsWith('bp_')
+        ? { ...input, id: input.targetId ?? undefined }
+        : input;
+      const res = mutateGraphPorts(current.ports, { validMemberIds: validIds, nodeExists: k => validIds.has(k) }, op, portInput);
+      publish(true);
+      return { ...snapshot(), portResult: res };
+    } else if (op === 'layout') {
+      current.positions ||= {};
+      if (input.nodes && typeof input.nodes === 'object') {
+        const validIds = new Set(current.nodes.map(x => x.id));
+        for (const [k, v] of Object.entries(input.nodes)) {
+          if (!validIds.has(k)) continue;
+          if (v && Number.isFinite(Number(v.x)) && Number.isFinite(Number(v.y))) {
+            current.positions[k] = { x: Math.round(Number(v.x)), y: Math.round(Number(v.y)) };
+          }
+        }
+      }
+      publish(true);
+    } else if (op === 'groups') {
+      current.groups = cleanGraphGroups(input.groups, current.positions);
+      publish(true);
+    } else if (op === 'collapse') {
+      const ids = [].concat(input.ids || []).map(String).filter(Boolean);
+      const set = new Set(current.collapsed || []);
+      for (const k of ids) input.collapsed ? set.add(k) : set.delete(k);
+      current.collapsed = [...set].slice(0, 500);
+      publish(true);
+    } else if (op === 'peerEdge' || op === 'peerEdges') {
+      const validIds = new Set(current.nodes.map(x => x.id));
+      current.peers = cleanPeerEdges(current.peers || [], validIds);
+      const from = String(input.from || '');
+      if (op === 'peerEdge' && (input.type === 'none' || input.connected === false)) {
+        const to = String(input.to || '');
+        current.peers = current.peers.filter(e => !((e.from === from && e.to === to) || (e.from === to && e.to === from)));
+      } else {
+        const targets = op === 'peerEdges' ? (Array.isArray(input.to) ? input.to : []) : [input.to];
+        for (const rawTo of targets) {
+          const to = String(rawTo || '');
+          if (!validIds.has(from) || !validIds.has(to) || from === to) continue;
+          if (!current.peers.some(e => (e.from === from && e.to === to) || (e.from === to && e.to === from))) {
+            current.peers.push({ from, to, type: 'peer' });
+          }
+        }
+      }
+      publish(true);
+    } else if (op === 'nodeEnabled') {
+      const targetIds = Array.isArray(input.ids) ? input.ids.map(String) : (nodeId ? [String(nodeId)] : []);
+      const targets = targetIds.map(find).filter(Boolean);
+      must(targets.length > 0, '请先选择节点。');
+      must(targets.every(t => !active.has(t.id)), '节点正在执行，请先暂停。');
+      must(targets.every(t => t.state !== 'done'), '已完成的节点无需停用；如需重跑请先重置节点。');
+      const enabled = input.enabled === true;
+      const merge = current.nodes.find(x => x.kind === 'integrate');
+      if (!enabled && merge && targets.some(t => t.kind === 'expert')) {
+        const disablingIds = new Set(targets.map(t => t.id));
+        const restEnabled = current.nodes.some(x => x.kind === 'expert' && !disablingIds.has(x.id) && !x.skipped);
+        must(restEnabled, '规划蓝图请至少保留一个启用的工作节点。');
+      }
+      for (const t of targets) {
+        t.enabled = enabled;
+        t.skipped = !enabled;
+      }
+      if (current.lastOutcome === 'done') current.lastOutcome = 'idle';
+      publish(true);
+    } else if (['dependencies', 'remove', 'duplicate', 'skip'].includes(op)) {
       idle(); changeGraph(op, input); if (current.lastOutcome === 'done') current.lastOutcome = 'idle'; publish(true);
     } else if (op === 'run') {
       idle(); checkRoot(current.root);
@@ -1138,22 +1358,27 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
         });
         publish(true);
       } else if (op === 'add') {
-        idle(); must(current.nodes.length < LIMIT, '每张蓝图最多 8 个节点。');
+        idle(); must(current.nodes.length < LIMIT, `每张蓝图最多 ${LIMIT} 个节点。`);
         must(current.nodes[0].kind !== 'plan' || current.nodes[0].state === 'done', '请先完成规划。');
         const name = text(input.name, 36), task = text(input.task, 2000);
         must(name && task, '请填写岗位和任务。');
-        const parent = n.kind === 'integrate' ? [] : [n.id];
+        const parent = n.kind === 'integrate' ? [] : (input.noParent === true ? [current.nodes[0].id] : [n.id]);
         const extra = node('expert', name, task, parent, input.readOnly === true);
+        if (input.x != null && input.y != null && Number.isFinite(Number(input.x)) && Number.isFinite(Number(input.y))) {
+          current.positions ||= {};
+          current.positions[extra.id] = { x: Math.round(Number(input.x)), y: Math.round(Number(input.y)) };
+        }
         const merge = current.nodes.find(x => x.kind === 'integrate');
         if (merge) { merge.deps.push(extra.id); merge.state = 'ready'; current.nodes.splice(current.nodes.indexOf(merge), 0, extra); }
         else current.nodes.push(extra);
         if (current.lastOutcome === 'done') current.lastOutcome = 'idle';
         publish(true);
       } else if (op === 'edit') {
-        must(!active.has(n.id) && n.kind === 'expert' && n.state !== 'done', '只能编辑尚未完成的专家节点。');
+        must(!active.has(n.id) && n.state !== 'done', '只能编辑尚未完成的节点。');
         const name = text(input.name, 36), task = text(input.task, 2000);
         must(name && task, '岗位和任务不能为空。');
-        Object.assign(n, { name, task, readOnly: input.readOnly === true });
+        const forceRo = n.kind === 'think' || (n.kind === 'plan' && (current.nodes.length === 1 || current.review));
+        Object.assign(n, { name, task, readOnly: forceRo ? true : (input.readOnly === true) });
         void bridge.blueprintChat?.nodeSession?.({
           op: 'ensure',
           key: nodeKey(current, n),
@@ -1162,6 +1387,39 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
           model: n.model || current.model,
           serializedData: readNodeSessionData(current, n)
         });
+        publish(true);
+      } else if (op === 'nodeSubagents') {
+        n.allowSubagents = input.allowSubagents === true;
+        if (Number.isInteger(Number(input.maxSubagents))) {
+          n.maxSubagents = Math.max(1, Math.min(16, Number(input.maxSubagents)));
+        }
+        publish(true);
+      } else if (op === 'nodeCustom') {
+        must(!active.has(n.id), '节点正在执行，请先停止后再修改设置。');
+        const rawPatch = input.patch && typeof input.patch === 'object' ? input.patch : input;
+        const { tools: nextAllowedTools, ...customPatch } = memberCustomInput(rawPatch);
+        Object.assign(n, customPatch);
+        n.allowedTools = nextAllowedTools;
+        if ('readOnly' in rawPatch) {
+          const forceRo = n.kind === 'think' || (n.kind === 'plan' && (current.nodes.length === 1 || current.review));
+          n.readOnly = forceRo ? true : Boolean(rawPatch.readOnly);
+        }
+        if ('allowSubagents' in rawPatch) n.allowSubagents = Boolean(rawPatch.allowSubagents);
+        if (Number.isInteger(Number(rawPatch.maxSubagents))) n.maxSubagents = Math.max(1, Math.min(16, Number(rawPatch.maxSubagents)));
+        void bridge.blueprintChat?.nodeSession?.({
+          op: 'ensure',
+          key: nodeKey(current, n),
+          root: current.root,
+          config: nodeSessionConfig(current, n),
+          model: (effectiveIn(current, n).node || n).model || n.model || current.model,
+          serializedData: readNodeSessionData(current, n)
+        });
+        publish(true);
+      } else if (op === 'nodeAvatar') {
+        const url = input.avatar == null || input.avatar === '' ? null : String(input.avatar);
+        must(url === null || (/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(url) && url.length <= 200000), '头像必须是 200KB 以内的 PNG/JPEG/WebP 图片。');
+        if (url) n.avatar = url;
+        else delete n.avatar;
         publish(true);
       } else if (op === 'reset') {
         auto = false;
@@ -1292,6 +1550,11 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
         goal: text(goal || 'AI 协同蓝图', 4000) || 'AI 协同蓝图',
         model: chosenModel,
         nodes: [first],
+        ports: loadPortsState({}),
+        peers: [],
+        groups: [],
+        collapsed: [],
+        positions: {},
         mode: kind,
         personaId,
         personaName: personaOptions(service).library.find(p => p.id === personaId)?.name,

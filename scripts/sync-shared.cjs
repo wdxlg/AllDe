@@ -10,7 +10,7 @@ shared.push('ink-editor.mjs');
   const dst = root + '/recovered/standalone/resources/app/extensions/allde/media/floatball/ink-editor.js';
   if (!fs.existsSync(dst) || !fs.readFileSync(dst).equals(ink)) fs.writeFileSync(dst, ink);
 }
-shared.push('rich-media.mjs', 'blueprint.mjs', 'step-checkpoints.mjs', 'group-chat-enhance.mjs', 'bridge-lazy-tools.mjs', 'file-claims.mjs');
+shared.push('rich-media.mjs', 'node-graph-core.mjs', 'blueprint.mjs', 'step-checkpoints.mjs', 'group-chat-enhance.mjs', 'bridge-lazy-tools.mjs', 'file-claims.mjs');
 shared.push('windows-notify.mjs');
 shared.push('allde-quota-chip.mjs'); // hark-quota-chip-20261214：对话输入框右下角额度指示（027 工作台 chatInputPart 引用）
 shared.push('allde-self-control.mjs', 'allde-ai-bus.mjs', 'allde-workbench-bridge.mjs', 'software-manager.mjs');

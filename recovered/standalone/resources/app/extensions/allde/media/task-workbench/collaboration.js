@@ -11,9 +11,9 @@
     const box=RX.previews(String(text||''),rxHost,{items,skip,max:6,webMax:3,compact:true,width:520,webHeight:360});if(box)box.classList.add('tc-rich');return box;}
   /* collab-restyle-20261125: 原生 Chat / 侧栏风格样式表（与 automation.css 同目录），追加在 automation.css 之后；加载完成前先不显示，避免旧样式闪一下 */
   (()=>{try{if(document.getElementById('oc-native-css')){document.body.classList.add('oc-rd');return;}const base=document.querySelector('link[rel="stylesheet"][href*="automation.css"]');if(!base)return;const l=document.createElement('link');l.id='oc-native-css';l.rel='stylesheet';l.href=base.href.replace(/automation\.css(?=$|[?#])/,'collaboration-native.css');const n=document.querySelector('script[nonce]')?.nonce;if(n)l.nonce=n;const de=document.documentElement;/* collab-redesign-20261125: 新版布局（标题栏分段标签、居中对话列、任务卡等）只在样式表加载后生效 */document.body.classList.add('oc-rd');de.style.visibility='hidden';const show=()=>{de.style.visibility='';};l.onload=show;l.onerror=show;setTimeout(show,1000);document.head.append(l);}catch{}})();
-  const NODE_W=224,NODE_H=146,GAP_X=44,GAP_Y=90,PAD=40,TOP=84,PILL_H=24,PILL_GAP=6,TITLE_H=28,SLOT1=43,SLOT2=65,WID1=80,WID2=102,COL_GAP=120,ROW_GAP=36;
+  const NODE_W=224,NODE_H=148,GAP_X=44,GAP_Y=90,PAD=40,TOP=84,PILL_H=24,PILL_GAP=6,TITLE_H=28,SLOT1=43,SLOT2=65,WID1=80,WID2=102,COL_GAP=120,ROW_GAP=36;
   // member-custom：成员的个人设定 / 工具与权限 / 模型参数（都可选，空 = 原来的行为）
-  const CUSTOM_KEYS=['personaId','goal','backstory','tools','writeScope','confirm','reasoningEffort','temperature','maxOutputTokens','fallbackModel','maxParallel','modelConfig','modelConfigSummary'],MORE_Y=126;
+  const CUSTOM_KEYS=['personaId','goal','backstory','tools','writeScope','confirm','reasoningEffort','temperature','maxOutputTokens','fallbackModel','maxParallel','modelConfig','modelConfigSummary'],MORE_Y=127;
   const customOf=m=>Object.fromEntries(CUSTOM_KEYS.map(k=>[k,m?.[k]??null])),customized=m=>CUSTOM_KEYS.some(k=>m?.[k]!=null);
   const stateLabels={queued:'待开始',running:'进行中',blocked:'受阻',review:'待验收',completed:'已完成',cancelled:'已取消'};
   const subLabels={queued:'排队',running:'工作中',idle:'空闲',error:'出错'};
@@ -142,8 +142,14 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
 
   // ---------- 画布 ----------
   // collab-refresh: 状态每 3 秒推送一次（会话/子代理一变也会推），画布只在自己的数据变了才重建，元素、选择、平移缩放都不动
-  let lastCanvasSig='';
-  function canvasSig(){const list=canvasNodes(),busy=data.team?.busy;return JSON.stringify([list.map(m=>[m.id,avatarUrl(m.id).length,avatarUrl(m.id).slice(-32),m.name,m.enabled,m.kind,m.temporary,m.roleId,m.model,m.model?modelName(m.model):'',customized(m)]),members().length?1:0,team().nodes,team().copies||null,localPos,team().edges,team().settings,subs().map(s=>[s.id,s.parentId,s.name,s.status,s.task]),busy?[busy.memberId,busy.subId]:null,(data.tasks||[]).filter(t=>t.status==='running').map(t=>[t.id,chatTaskOwner(t.id)]),(data.roles||[]).map(r=>[r.id,r.name]),linkFrom,selectedEdge,[...selection],[...pendingLinks],wire?[wire.id,wire.side,wire.lift]:null,portsSig()]);}
+  let lastCanvasSig='',cvNodeQuery='',cvNodeFilter='all';
+  function memberMatchesCanvasFilter(m,isRunning){
+    if(cvNodeFilter==='working'&&!isRunning)return false;
+    if(cvNodeFilter==='offline'&&m.enabled!==false)return false;
+    if(cvNodeQuery){const q=cvNodeQuery.toLowerCase();return [m.name,roleName(m.roleId),shortModel(m),m.goal].some(s=>String(s||'').toLowerCase().includes(q));}
+    return true;
+  }
+  function canvasSig(){const list=canvasNodes(),busy=data.team?.busy;return JSON.stringify([list.map(m=>[m.id,avatarUrl(m.id).length,avatarUrl(m.id).slice(-32),m.name,m.enabled,m.kind,m.temporary,m.roleId,m.model,m.model?modelName(m.model):'',customized(m)]),members().length?1:0,team().nodes,team().copies||null,localPos,team().edges,team().settings,subs().map(s=>[s.id,s.parentId,s.name,s.status,s.task]),busy?[busy.memberId,busy.subId]:null,(data.tasks||[]).filter(t=>t.status==='running').map(t=>[t.id,chatTaskOwner(t.id)]),(data.roles||[]).map(r=>[r.id,r.name]),linkFrom,selectedEdge,[...selection],[...pendingLinks],wire?[wire.id,wire.side,wire.lift]:null,portsSig(),cvNodeQuery,cvNodeFilter]);}
   // collab-style: 画布动效——新节点缩放淡入、删除的节点淡出（只在同一项目内），连线流动层在节点下面
   const NODE_R=4,enterNodes=makeEnter();let fxWs=null,fxEdges=null;
   function fxLayer(id){let g=$(id);if(!g){g=svg('g',{id,class:id,'aria-hidden':'true'});$('tc-world').insertBefore(g,$('tc-nodes'));}return g;}
@@ -168,55 +174,108 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       {const ek=key+':'+edge.type;fxNext.add(ek);if(edgeAnim&&!fxEdges.has(ek)){path.style.animation='cs-edge-in .15s ease-out both';setTimeout(()=>{path.style.animation='';},200);}
         if(activeIds.has(edge.from)||activeIds.has(edge.to))flows.append(svg('path',{d,class:'tc-flow tc-flow-'+edge.type,'data-from':edge.from,'data-to':edge.to,'data-type':edge.type}));}}
     fxEdges=fxNext;
-    const busy=data.team?.busy;
-    for(const m of list){const p=pos[m.id],speaking=busyIs(busy,m),working=(data.tasks||[]).some(t=>t.status==='running'&&taskOwnedBy(t.id,m)),color=colorOf(m.id),allow=team().settings?.[m.memberId]?.allowSubagents===true,av=avatarUrl(m.memberId),nameX=46;
-      const g=svg('g',{class:'tc-node'+(linkFrom===m.id?' linking':'')+(selection.has(m.id)?' selected':'')+(pendingLinks.has(m.id)?' pending':'')+(m.enabled?'':' disabled')+(speaking?' speaking':'')+(working?' working':'')+(p.c?' collapsed':''),transform:`translate(${p.x},${p.y})`,tabindex:0,'data-id':m.id,'data-member':m.memberId});
-      // ComfyUI 式节点：标题栏（状态点+名字）、左侧输入槽（上级/协作）、右侧输出槽（下级/协作）、岗位与模型两行参数
-      g.append(svg('rect',{width:NODE_W,height:p.h,rx:NODE_R,class:'tc-node-box'}));
-      const headD=`M0,${NODE_R} a${NODE_R},${NODE_R} 0 0 1 ${NODE_R},-${NODE_R} h${NODE_W-2*NODE_R} a${NODE_R},${NODE_R} 0 0 1 ${NODE_R},${NODE_R} v${TITLE_H-NODE_R} h-${NODE_W} z`,head=svg('path',{d:headD,class:'tc-node-head'});head.style.setProperty('--node-color',color);g.append(head);
-      g.append(svg('line',{x1:0,y1:TITLE_H,x2:NODE_W,y2:TITLE_H,class:'tc-node-sep'}));
-      const dot=svg('circle',{cx:14,cy:TITLE_H/2,r:4.5,class:'tc-node-dot'});const tip=svg('title');tip.textContent=speaking?'正在发言':working?'正在执行任务':m.enabled?'空闲':'已停用';dot.append(tip);g.append(dot);
-      const stTxt=m.enabled&&(speaking||working)?(speaking?'发言中':'执行任务'):'';if(stTxt){const st=svg('text',{x:NODE_W-(allow?30:12),y:TITLE_H/2+4,class:'tc-node-state','text-anchor':'end'});st.textContent=stTxt;g.append(st);}
-      if(av){/* collab-employee: 头像（成员页 / 右键「更换头像」上传并裁剪） */const im=svg('image',{x:24,y:(TITLE_H-18)/2,width:18,height:18,class:'tc-node-avatar',preserveAspectRatio:'xMidYMid slice'});im.setAttribute('href',av);g.append(svg('circle',{cx:33,cy:TITLE_H/2,r:10,class:'tc-node-avring'}),im);}
-      else{/* collab-style: 没上传头像时用名字首字的圆形头像 */const ic=svg('circle',{cx:33,cy:TITLE_H/2,r:9,class:'tc-node-initial'});ic.style.fill=color;const it=svg('text',{x:33,y:TITLE_H/2+3.8,'text-anchor':'middle',class:'tc-node-initial-text'});it.textContent=initial(m.name);g.append(ic,it);}
-      const name=svg('text',{x:nameX,y:TITLE_H/2+4.5,class:'tc-node-name'});name.textContent=fit(m.name,NODE_W-nameX-(allow?30:12)-(stTxt?52:0),13);
-      const modelText=m.kind==='chat'?'AllDe Chat（跟随 Chat 的模型和记忆）':m.kind==='mcp'?(m.temporary?'临时 · 外部 MCP':'外部 MCP'):m.model?modelName(m.model):'未选模型';
-      const nInst=nodeKeysOf(m.memberId).length,full=svg('title');full.textContent=`${m.name}\n${roleName(m.roleId)} · ${modelText}`+(nInst>1?`\n画布上有 ${nInst} 个「${m.name}」节点：各自独立连线；改名字/岗位/模型/启用会同步到每一个，删除只删这一个`:'');g.append(full);
-      g.append(name);
-      const slotLabel=(x,y,t,anchor)=>{const s=svg('text',{x,y:y+4,class:'tc-slot-label','text-anchor':anchor});s.textContent=t;g.append(s);};
-      slotLabel(14,SLOT1,'上级','start');slotLabel(NODE_W-14,SLOT1,'下级','end');slotLabel(14,SLOT2,'协作','start');slotLabel(NODE_W-14,SLOT2,'协作','end');
+    const busy=data.team?.busy,UC=window.AllDeUnifiedCanvas;
+    for(const m of list){const p=pos[m.id],speaking=busyIs(busy,m),working=(data.tasks||[]).some(t=>t.status==='running'&&taskOwnedBy(t.id,m)),color=colorOf(m.id),allow=team().settings?.[m.memberId]?.allowSubagents===true,av=avatarUrl(m.memberId);
       const editable=!m.temporary;
-      // canvas-toolbar-edit: ComfyUI 式节点内控件——岗位/模型点开下拉直接改，启用/子代理点一下切换，双击标题改名（和成员页走同一个 saveEmployee / teamMemberSettings）
-      const widget=(y,label,value,kind)=>{const on=editable&&!!kind,w=svg('g',{class:'tc-widget'+(on?' editable':''),transform:`translate(10,${y})`,'data-w':kind||''});w.append(svg('rect',{width:NODE_W-20,height:18,rx:9,class:'tc-widget-box'}));const l=svg('text',{x:10,y:12.5,class:'tc-widget-label'});l.textContent=label;const v=svg('text',{x:NODE_W-(on?42:30),y:12.5,class:'tc-widget-value','text-anchor':'end'});v.textContent=fit(value,NODE_W-20-(on?70:58),11);w.append(l,v);
-        if(on){const c=svg('path',{d:`M${NODE_W-36},7.5 l3.5,3.5 l3.5,-3.5`,class:'tc-widget-chev'});w.append(c);const t=svg('title');t.textContent=kind==='role'?'点一下换岗位':'点一下换模型';w.append(t);w.addEventListener('pointerdown',event=>{if(event.button!==0||spaceDown)return;event.stopPropagation();});w.addEventListener('click',event=>{event.stopPropagation();openWidgetPop(m.id,kind,w);});w.addEventListener('dblclick',event=>event.stopPropagation());}
-        g.append(w);};
-      widget(WID1,'岗位',roleName(m.roleId),'role');widget(WID2,'模型',modelText,m.kind==='api'?'model':null);
-      if(editable){const toggle=(y,kind,label,on,tipText)=>{const w=64,tg=svg('g',{class:'tc-wtoggle'+(on?' on':''),transform:`translate(${(NODE_W-w)/2},${y-8})`,'data-w':kind,role:'switch','aria-checked':String(on)});tg.append(svg('rect',{width:w,height:16,rx:8,class:'tc-wtoggle-box'}),svg('circle',{cx:on?w-9:9,cy:8,r:4.5,class:'tc-wtoggle-knob'}));const tx=svg('text',{x:on?w/2-4:w/2+4,y:11.5,'text-anchor':'middle',class:'tc-wtoggle-text'});tx.textContent=label;const tt=svg('title');tt.textContent=tipText;tg.append(tx,tt);
-          tg.addEventListener('pointerdown',event=>{if(event.button!==0||spaceDown)return;event.stopPropagation();});tg.addEventListener('click',event=>{event.stopPropagation();if(kind==='enabled')saveMemberRec(m.id,{enabled:!on},on?'停用成员':'启用成员');else saveSubRec(m.id,!on);});tg.addEventListener('dblclick',event=>event.stopPropagation());g.append(tg);};
-        toggle(SLOT1,'enabled',m.enabled?'启用':'停用',!!m.enabled,m.enabled?'已启用：点一下停用（停用后不接群聊、不派工）':'已停用：点一下启用');
-        if(m.kind==='api')toggle(SLOT2,'sub','子代理',allow,allow?'可以创建子代理：点一下关闭':'不能创建子代理：点一下允许');
-        // member-custom: 节点底部的小「更多」，点开浮动面板（在 SVG 外的 body 层，推送重画节点不会动它）
-        {const w=64,on=customized(m),mg=svg('g',{class:'tc-wmore'+(on?' set':'')+(morePanel?.id===m.id?' open':''),transform:`translate(${(NODE_W-w)/2},${MORE_Y})`,'data-w':'more',role:'button','aria-label':'更多设置'});mg.append(svg('rect',{width:w,height:16,rx:8,class:'tc-wmore-box'}));const mt=svg('text',{x:w/2,y:11.5,'text-anchor':'middle',class:'tc-wmore-text'});mt.textContent=(on?'● ':'')+'更多 ▾';const mtt=svg('title');mtt.textContent='目标 / 背景、工具与权限、模型参数';mg.append(mt,mtt);
-          mg.addEventListener('pointerdown',event=>{if(event.button!==0||spaceDown)return;event.stopPropagation();});mg.addEventListener('click',event=>{event.stopPropagation();openMorePanel(m.id);});mg.addEventListener('dblclick',event=>event.stopPropagation());g.append(mg);}
-        const th=svg('rect',{x:22,y:0,width:NODE_W-22-(allow?30:12),height:TITLE_H,class:'tc-node-titlehit'});const tht=svg('title');tht.textContent='双击改名 · 拖动移动';th.append(tht);g.append(th);}
-      if(allow){const badge=svg('text',{x:NODE_W-12,y:TITLE_H/2+4.5,class:'tc-node-badge','text-anchor':'end'});badge.textContent='⑂';const bt=svg('title');bt.textContent='可创建子代理';badge.append(bt);g.append(badge);}
-      // 子代理：节点下半部分的小胶囊，✕ 删除
-      subsOf(m.id).forEach((s,i)=>{const w=(NODE_W-24-PILL_GAP)/2,x=12+(i%2)*(w+PILL_GAP),y=NODE_H+4+portRowsH(m.id)+Math.floor(i/2)*(PILL_H+PILL_GAP),active=busy?.subId===s.id;
-        const pg=svg('g',{class:'tc-pill-node s-'+(active?'running':s.status),transform:`translate(${x},${y})`});
-        pg.append(svg('rect',{width:w,height:PILL_H,rx:PILL_H/2,class:'tc-pill-box'}));
-        pg.append(svg('circle',{cx:12,cy:PILL_H/2,r:3.5,class:'tc-pill-dot'}));
-        const t=svg('text',{x:21,y:PILL_H/2+4,class:'tc-pill-text'});t.textContent=cut(s.name,6);pg.append(t);
-        const tt=svg('title');tt.textContent=`子代理「${s.name}」· ${subLabels[active?'running':s.status]||s.status}\n任务：${cut(s.task,300)}`;pg.append(tt);
-        const x2=svg('g',{class:'tc-pill-del',transform:`translate(${w-18},${PILL_H/2})`});x2.append(svg('circle',{r:8}));const xt=svg('text',{y:3.5,'text-anchor':'middle'});xt.textContent='✕';x2.append(xt);
-        x2.addEventListener('pointerdown',event=>event.stopPropagation());
-        x2.addEventListener('click',event=>{event.stopPropagation();act('teamDeleteSubagent',{subId:s.id}).then(()=>notice(`已删除子代理「${s.name}」`)).catch(()=>{});});
-        pg.append(x2);pg.addEventListener('pointerdown',event=>event.stopPropagation());pg.addEventListener('click',event=>{event.stopPropagation();openSub(s.id);});tt.textContent+='\n点击查看它的对话';g.append(pg);});
+      const modelText=m.kind==='chat'?'AllDe Chat（跟随 Chat 的模型和记忆）':m.kind==='mcp'?(m.temporary?'临时 · 外部 MCP':'外部 MCP'):m.model?(modelName(m.model)+(m.modelConfigSummary?' · '+m.modelConfigSummary:'')):'未选模型';
+      const nInst=nodeKeysOf(m.memberId).length;
+      const cardTip=`${m.name}\n${roleName(m.roleId)} · ${modelText}`+(nInst>1?`\n画布上有 ${nInst} 个「${m.name}」节点：各自独立连线；改名字/岗位/模型/启用会同步到每一个，删除只删这一个`:'');
+      const stTxt=m.enabled&&(speaking||working)?(speaking?'发言中':'执行中'):(!m.enabled?'已停用':'');
+      const tone=!m.enabled?'idle':(speaking||working)?'running':'idle';
+      const metaParts=[m.kind==='mcp'?'MCP':m.kind==='chat'?'Chat':'',m.allowShell?'可跑命令':''].filter(Boolean);
+      const rows=portRows(m.id);
+      const g=UC.renderNode({
+        id:m.id,
+        baseId:m.memberId,
+        name:m.name,
+        color,
+        avatarUrl:av,
+        x:p.x,
+        y:p.y,
+        height:p.h,
+        collapsed:p.c,
+        selected:selection.has(m.id),
+        linking:linkFrom===m.id,
+        pending:pendingLinks.has(m.id),
+        disabled:!m.enabled,
+        dimmed:!memberMatchesCanvasFilter(m,speaking||working),
+        speaking,
+        working,
+        tone,
+        statusText:stTxt,
+        statusTip:speaking?'正在发言':working?'正在执行任务':m.enabled?'空闲':'已停用',
+        cardTip,
+        spaceDown:()=>spaceDown,
+        enabled:!!m.enabled,
+        canToggleEnabled:editable,
+        enabledTip:m.enabled?'已启用：点一下停用（停用后不接群聊、不派工）':'已停用：点一下启用',
+        onToggleEnabled:editable?()=>saveMemberRec(m.id,{enabled:!m.enabled},m.enabled?'停用成员':'启用成员'):false,
+        allowSubagents:allow,
+        showSubagentToggle:editable&&m.kind==='api',
+        canToggleSubagents:editable&&m.kind==='api',
+        subagentTip:allow?'可以创建子代理：点一下关闭':'不能创建子代理：点一下允许',
+        onToggleSubagents:()=>saveSubRec(m.id,!allow),
+        primaryWidget:{
+          label:'岗位',
+          value:roleName(m.roleId),
+          editable,
+          title:editable?'点一下换岗位':roleName(m.roleId),
+          onClick:w=>openWidgetPop(m.id,'role',w)
+        },
+        modelWidget:{
+          label:'模型',
+          value:modelText,
+          editable:editable&&m.kind==='api',
+          title:editable&&m.kind==='api'?'点一下换模型':modelText,
+          onClick:w=>openWidgetPop(m.id,'model',w)
+        },
+        metaText:metaParts.join(' · '),
+        customized:customized(m),
+        moreOpen:morePanel?.id===m.id,
+        showMore:editable,
+        onOpenMore:()=>openMorePanel(m.id),
+        actions:(m.kind==='api'||m.kind==='chat')?[{kind:'chat',title:'私聊该成员',onClick:()=>openChat('dm:'+m.id)}]:[],
+        ports:{
+          tips:PORT_TIPS,
+          inLinked:portLinked(m.id,'in'),
+          outLinked:portLinked(m.id,'out'),
+          leftLinked:portLinked(m.id,'left'),
+          rightLinked:portLinked(m.id,'right'),
+          activeSide:wire&&wire.id===m.id?wire.side:null,
+          onPortDown:(side,ev)=>wireStart(m.id,side,ev)
+        },
+        outPorts:{
+          show:!m.temporary,
+          artifactLinked:feedsOf().some(f=>baseOf(f.from)===m.memberId&&f.out==='artifact'),
+          conclusionLinked:feedsOf().some(f=>baseOf(f.from)===m.memberId&&f.out==='conclusion'),
+          activeOut:fwire&&fwire.from===m.id?fwire.out:null,
+          onOutPortDown:(o,ev)=>fwireStart({from:m.id,out:o.out,port:'knowledge',a:{x:NODE_W,y:o.y},owner:m.id},ev)
+        },
+        portRows:{
+          rows,
+          catalogPorts:pcat().ports||{},
+          feeds:feedsOf().filter(f=>baseOf(f.to)===m.memberId),
+          selectedFeedId:selectedFeed,
+          feedLabel,
+          onSelectFeed:fid=>selectFeed(selectedFeed===fid?null:fid),
+          onContextFeed:(f,ev,fs)=>feedMenu(f,ev,fs)
+        },
+        subagents:subsOf(m.id).map(s=>({
+          id:s.id,
+          name:s.name,
+          status:s.status,
+          task:s.task,
+          active:busy?.subId===s.id,
+          onOpen:()=>openSub(s.id),
+          onDelete:()=>act('teamDeleteSubagent',{subId:s.id}).then(()=>notice(`已删除子代理「${s.name}」`)).catch(()=>{})
+        })),
+        onToggleCollapse:()=>toggleCollapse([m.id])
+      });
       g.addEventListener('pointerdown',event=>{if(event.button!==0||spaceDown)return;event.stopPropagation();const cur={...providerPos(),...positions(canvasNodes())},group=selection.has(m.id)&&selection.size>1&&!linkMode?[...selection]:[m.id];drag={id:m.id,onTitle:!!(event.target.closest&&event.target.closest('.tc-node-titlehit,.tc-node-name')),sx:event.clientX,sy:event.clientY,orig:Object.fromEntries(group.filter(id=>cur[id]).map(id=>[id,{x:cur[id].x,y:cur[id].y}])),moved:false};g.setPointerCapture(event.pointerId);});
       g.addEventListener('pointermove',event=>{if(!drag||drag.id!==m.id)return;const dx=(event.clientX-drag.sx)/view.k,dy=(event.clientY-drag.sy)/view.k;if(Math.abs(event.clientX-drag.sx)+Math.abs(event.clientY-drag.sy)>3)drag.moved=true;if(!drag.moved)return;stageEl.classList.add('tc-node-dragging');const snap=event.shiftKey?(v=>Math.round(v/GRID)*GRID):Math.round;for(const [id,o] of Object.entries(drag.orig)){localPos[id]={x:snap(o.x+dx),y:snap(o.y+dy)};anyNodeEl(id)?.setAttribute('transform',`translate(${localPos[id].x},${localPos[id].y})`);}redrawEdgesOnly();renderMini();});
       g.addEventListener('pointerup',event=>{if(!drag||drag.id!==m.id)return;const moved=drag.moved,ids=Object.keys(drag.orig),orig=drag.orig,ot=drag.onTitle;drag=null;stageEl.classList.remove('tc-node-dragging');if(moved){const next=Object.fromEntries(ids.map(id=>[id,{...localPos[id]}]));saveLayoutMixed(next).then(()=>record('移动',()=>setLayout(orig),()=>setLayout(next))).catch(error=>notice(error.message,true));drawCanvas();}else{const onTitle=editable&&ot,now=Date.now();if(onTitle&&titleClick.id===m.id&&now-titleClick.at<450){titleClick={id:null,at:0};startRename(m.id);return;}titleClick=onTitle?{id:m.id,at:now}:{id:null,at:0};nodeClick(m,event);}});
-      g.addEventListener('dblclick',event=>{if(event.target.closest&&event.target.closest('.tc-widget.editable,.tc-wtoggle,.tc-wmore,.tc-node-titlehit,.tc-node-name,.tc-port,.tc-prow'))return;if(wEdit)return;editMember(m);});g.addEventListener('keydown',event=>{if(event.target!==g)return;if(event.key==='Enter')editMember(m);else if(event.key==='F2'&&editable){event.preventDefault();startRename(m.id);}});
+      g.addEventListener('dblclick',event=>{if(event.target.closest&&event.target.closest('.tc-widget.editable,.tc-wtoggle,.tc-wmore,.tc-node-act,.tc-node-fold,.tc-node-titlehit,.tc-node-name,.tc-port,.tc-prow'))return;if(wEdit)return;editMember(m);});g.addEventListener('keydown',event=>{if(event.target!==g)return;if(event.key==='Enter')editMember(m);else if(event.key==='F2'&&editable){event.preventDefault();startRename(m.id);}});
       g.addEventListener('contextmenu',event=>{event.preventDefault();event.stopPropagation();nodeMenu(m,event);});
-      drawPorts(g,m,p);drawPortRows(g,m);drawOutPorts(g,m);
       nodes.append(g);drawnG.push([m.id,g]);}
     drawPortsLayer();
     nodeFx(list,oldNodes,wsNow,drawnG);
@@ -385,7 +444,11 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     focusMember(){const id=[...selection].find(onCanvas);const b=id&&window.__ocCanvas.memberBox(id);if(!b)return false;window.__ocCanvas.centerOn(b.x+b.w/2,b.y+b.h/2);return true;},
     closeMenus:()=>closeMenus(),
     animView:(fn)=>animView(fn),
-    makeEnter:(cls)=>makeEnter(cls)
+    makeEnter:(cls)=>makeEnter(cls),
+    setNodeFilter(q,flt){const nq=String(q||''),nf=String(flt||'all');if(nq===cvNodeQuery&&nf===cvNodeFilter)return;cvNodeQuery=nq;cvNodeFilter=nf;drawCanvas();},
+    memberIdsMatching(q){const ql=String(q||'').toLowerCase();return canvasNodes().filter(m=>!ql||[m.name,roleName(m.roleId),shortModel(m),m.goal].some(s=>String(s||'').toLowerCase().includes(ql))).map(m=>m.id);},
+    nodeCount:()=>canvasNodes().length,
+    nodeStats(){const list=canvasNodes(),b=data?.team?.busy;return {all:list.length,working:list.filter(m=>m.enabled&&(busyIs(b,m)||(data?.tasks||[]).some(t=>t.status==='running'&&taskOwnedBy(t.id,m)))).length,offline:list.filter(m=>m.enabled===false).length};}
   };
 
   // ---------- canvas-toolbar-edit：节点内编辑（改名 / 岗位 / 模型 / 启用 / 子代理）----------
@@ -2536,11 +2599,15 @@ details.tc-att-body>summary::before{content:'▸ ';}details.tc-att-body[open]>su
   const tipOf = (a) => [a.name, `${a.kind === 'api' ? 'API 模型 ' + (a.client || '') : a.kind === 'local' ? '本机 AllDe 智能体' : '外部 AI · ' + (a.client || 'MCP')}`, `状态：${statusOf(a).text}${a.stuck ? '（' + a.stuckReason + '）' : ''}`, a.card ? `任务卡：${a.card.title}（${a.card.done}/${a.card.total}）` : '', a.lastAt ? `最后活动：${ago(a.lastAt)}${a.lastTool ? ' · ' + a.lastTool : ''}` : '', a.project ? `项目：${projName(a.project)}${a.projectSource === 'inferred' ? '（从文件路径推断）' : ''}` : ''].filter(Boolean).join('\n');
   // collab-layout: 左侧栏已删除；「找 AI」移到画布工具栏——不匹配的卡片变淡，回车依次定位匹配的 AI，Esc 清空；/ 聚焦（活动页里聚焦活动搜索）
   let findAt = -1;
-  const findHits = () => ais().filter((a) => matchSearch(a) && matchFilter(a));
-  $('cv-search').oninput = (e) => { search = e.target.value.trim(); findAt = -1; renderCanvas(); };
+  const findHits = () => {
+    const aiHits = ais().filter((a) => matchSearch(a) && matchFilter(a)).map(a => ({ kind: 'ai', key: a.key }));
+    const mHits = (CV.memberIdsMatching?.(search) || []).map(id => ({ kind: 'member', key: id }));
+    return [...mHits, ...aiHits];
+  };
+  $('cv-search').oninput = (e) => { search = e.target.value.trim(); findAt = -1; CV.setNodeFilter?.(search, filter); renderCanvas(); };
   $('cv-search').onkeydown = (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); const hits = search ? findHits() : []; if (!hits.length) return; findAt = (findAt + (e.shiftKey ? -1 : 1) + hits.length) % hits.length; CV.animView(() => select(hits[findAt].key, true)); }
-    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); e.target.value = ''; search = ''; findAt = -1; renderCanvas(); e.target.blur(); }
+    if (e.key === 'Enter') { e.preventDefault(); const hits = search ? findHits() : []; if (!hits.length) return; findAt = (findAt + (e.shiftKey ? -1 : 1) + hits.length) % hits.length; const h = hits[findAt]; CV.animView(() => h.kind === 'member' ? CV.selectMember(h.key) : select(h.key, true)); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); e.target.value = ''; search = ''; findAt = -1; CV.setNodeFilter?.('', filter); renderCanvas(); e.target.blur(); }
   };
   document.addEventListener('keydown', (e) => { if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) { if (!$('page-canvas').hidden) { e.preventDefault(); $('cv-search').focus(); $('cv-search').select(); } else if (!$('page-activity').hidden) { const s = $('cv-asearch'); if (s) { e.preventDefault(); s.focus(); s.select(); } } } if (e.key === 'Escape' && needOpen) { needOpen = false; renderNeeds(); } });
 
@@ -2549,11 +2616,15 @@ details.tc-att-body>summary::before{content:'▸ ';}details.tc-att-body[open]>su
   function renderChips() {
     const all = ais(), box = $('cv-chips');
     const n = { all: all.length, working: all.filter((a) => a.status === 'working').length, needs: (snap?.needs || []).length, stuck: all.filter((a) => a.stuck).length, offline: all.filter((a) => a.status === 'offline').length };
+    if (!n.all && CV.nodeStats) {
+      const ms = CV.nodeStats();
+      if (ms.all) { n.all = ms.all; n.working = ms.working; n.offline = ms.offline; }
+    }
     const sig = JSON.stringify([n, filter]); if (sig === chipSig) return; chipSig = sig;
     box.replaceChildren(); box.hidden = !n.all && !n.needs;
     if (box.hidden) return;
     // collab-refresh: 计数为 0 的筛选不显示（正在用的筛选除外）；每个都有说明
-    const chip = (key, text, count, title, cls) => { if (key !== 'all' && !count && filter !== key) return; const b = el('button', 'cv-chip' + (cls ? ' ' + cls : ''), text); b.type = 'button'; b.title = title; b.setAttribute('aria-pressed', String(filter === key)); b.onclick = () => { filter = filter === key ? 'all' : key; if (key === 'needs') needOpen = filter === 'needs'; else needOpen = false; renderAll(); }; box.append(b); };
+    const chip = (key, text, count, title, cls) => { if (key !== 'all' && !count && filter !== key) return; const b = el('button', 'cv-chip' + (cls ? ' ' + cls : ''), text); b.type = 'button'; b.title = title; b.setAttribute('aria-pressed', String(filter === key)); b.onclick = () => { filter = filter === key ? 'all' : key; if (key === 'needs') needOpen = filter === 'needs'; else needOpen = false; CV.setNodeFilter?.(search, filter); renderAll(); }; box.append(b); };
     chip('all', `全部 ${n.all}`, n.all, '显示全部 AI');
     chip('working', `工作中 ${n.working}`, n.working, '只看正在工作的 AI');
     chip('needs', `等你 ${n.needs}`, n.needs, '只看等你处理的 AI，并打开待处理列表', n.needs ? 'warn' : '');
