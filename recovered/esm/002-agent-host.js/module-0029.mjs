@@ -1124,6 +1124,7 @@ function ocSubagentModelOverride(input2, m) {
     baseUrl: m.baseUrl,
     model: m.model,
     providerKey: m.providerKey,
+    providerName: m.providerName,
     dutyModel: childIsDuty,
     extraBody: m.extraBody,
     extraHeaders: m.extraHeaders,
@@ -1878,8 +1879,16 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
   const anthropic = input2.protocol === "anthropic-messages";
   let responses = codex || openaiResponses;
   const deepSeek = (!responses || autoProtocol) && !anthropic && !codex && (input2.deepSeek === true || isOfficialDeepSeekApiBaseUrl(input2.baseUrl));
-  const deepSeekBaseUrl = deepSeek ? normalizeOfficialDeepSeekApiBaseUrl(input2.baseUrl) : input2.baseUrl;
+  let deepSeekBaseUrl = deepSeek ? normalizeOfficialDeepSeekApiBaseUrl(input2.baseUrl) : input2.baseUrl;
   let endpoint = ocExtraQueryUrl(anthropic ? normalizeAnthropicMessagesUrl(input2.baseUrl) : responses ? normalizeResponsesUrl(input2.baseUrl) : normalizeChatCompletionsUrl(deepSeekBaseUrl), input2.extraQuery);
+  const ocUpdateBaseUrl = (nextBaseUrl) => {
+    if (typeof nextBaseUrl !== "string" || !nextBaseUrl || nextBaseUrl === input2.baseUrl) return;
+    const prevBaseUrl = input2.baseUrl;
+    input2.baseUrl = nextBaseUrl;
+    deepSeekBaseUrl = deepSeek ? normalizeOfficialDeepSeekApiBaseUrl(nextBaseUrl) : nextBaseUrl;
+    endpoint = ocExtraQueryUrl(anthropic ? normalizeAnthropicMessagesUrl(nextBaseUrl) : responses ? normalizeResponsesUrl(nextBaseUrl) : normalizeChatCompletionsUrl(deepSeekBaseUrl), input2.extraQuery);
+    console.error(`[agent-host] local assistant relocated: ${prevBaseUrl} -> ${nextBaseUrl} (${input2.model ?? "model"})`);
+  };
   const thinking = deepSeek ? input2.thinking ?? "enabled" : void 0;
   const deepSeekThinking = deepSeek && thinking === "enabled";
   const deepSeekReasoningEffort = deepSeekThinking ? input2.reasoningEffort ?? DEEPSEEK_DEFAULT_REASONING_EFFORT : void 0;
@@ -2721,7 +2730,8 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           // Dependency outages suspend the step without consuming a retry.
           const stopWaiting = () => ocCardStopped() || !!sessionGoal?.terminal || Boolean(input2.updateSuspendSignal?.aborted);
           const recoveredDependency = !isDutyModel && !stopWaiting() && ocAutoRetryable(error2) && await waitForModelDependency(stepInput, error2,
-            (reason, elapsedMs) => emitTrace({ type: "dependency_wait", step, data: { reason, elapsedMs } }), stopWaiting).catch((waitErr) => {
+            (reason, elapsedMs) => emitTrace({ type: "dependency_wait", step, data: { reason, elapsedMs } }), stopWaiting,
+            { ...(dependencies.dependencyWaitOptions ?? {}), onRelocate: ocUpdateBaseUrl }).catch((waitErr) => {
               if (input2.updateSuspendSignal?.aborted && !input2.signal?.aborted) return false;
               throw waitErr;
             });

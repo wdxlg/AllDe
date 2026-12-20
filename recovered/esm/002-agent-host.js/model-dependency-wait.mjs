@@ -1,10 +1,12 @@
 // A dependency probe must never be a completion, follow a redirect or leave a
 // timer alive for the lifetime of a cancelled conversation.
-import { networkInterfaces } from 'node:os';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join, resolve as resolvePath } from 'node:path';
+import { homedir, networkInterfaces } from 'node:os';
 import { createConnection } from 'node:net';
 import { request as localRequest } from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { recognizeProvider } from './provider-catalog.mjs';
+import { detectArenaKeyKind, recognizeProvider } from './provider-catalog.mjs';
 
 const probes = new Map();
 function shared(key, check) {
@@ -110,33 +112,154 @@ function readLocal(url, path, key) {
 
 const helperDown = '模型助手已关闭或正在重启';
 const helperStarting = '模型助手正在启动';
-async function assistantState(url, input) {
-  const health = await observeProbe(shared('health:' + url.origin, () => readLocal(url, '/health')), input.signal);
-  if (health?.refused) return helperDown;
-  if (!health) return '模型助手健康检查暂未响应';
-  const info = health.json;
-  if ([502, 503, 504].includes(health.status) && !/-global-api$/i.test(String(info?.service || ''))) return '模型助手健康检查暂不可用';
-  if (!/-global-api$/i.test(String(info?.service || ''))) return null;
-  if (info.ready === false || info.initializing === true || /^(?:starting|restarting|initializing|loading)$/i.test(info.status)) return helperStarting;
-  if (health.status !== 200) return null;
-  input.signal?.throwIfAborted();
-  const base = url.pathname.replace(/\/+$/, '').replace(/\/(?:chat\/completions|responses|messages)$/i, '');
-  const path = (base || '/v1') + '/models';
-  const models = await observeProbe(shared(['models', url.origin, path, input.apiKey].join('\n'), () => readLocal(url, path, input.apiKey)), input.signal);
-  if (models?.refused) return helperDown;
-  if (!models || [502, 503, 504].includes(models.status)) return '模型助手已响应，模型目录暂不可用';
-  if (models.status !== 200 || !Array.isArray(models.json?.data)) return null;
-  if (!models.json.data.length) return '模型助手正在加载模型';
-  const model = models.json.data.find(m => (m?.id ?? m) === input.model);
-  if (!model) return null;
-  // Older helpers do not send arena_ready. Only an explicit false means cold.
-  return model.arena_ready === false ? '模型助手已响应，原模型尚未就绪' : '';
+
+function brandKey(name) {
+  return String(name || '').replace(/\s+/g, '').toLowerCase();
 }
 
-function isLocalAssistant(input, url) {
+function readJsonFile(file) {
+  try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; }
+}
+
+export function discoverAssistantConfigs() {
+  const la = process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local');
+  let dirs = [];
+  try {
+    dirs = readdirSync(la, { withFileTypes: true })
+      .filter(d => d.isDirectory() && /-配置$/.test(d.name))
+      .map(d => d.name);
+  } catch { return []; }
+  dirs.sort((x, y) => x === 'Arena模型助手-配置' ? -1 : y === 'Arena模型助手-配置' ? 1 : x.localeCompare(y));
+  const out = [], seen = new Set();
+  for (const dir of dirs) {
+    let root = '';
+    try { root = readFileSync(join(la, dir, 'data-root.txt'), 'utf8').replace(/^\uFEFF/, '').trim(); } catch {}
+    if (!root) continue;
+    const key = resolvePath(root).toLowerCase();
+    if (seen.has(key)) continue;
+    let g = null;
+    for (const file of [join(root, '数据', '第三方', 'global-api.json'), join(root, '第三方', 'global-api.json')]) {
+      if (existsSync(file) && (g = readJsonFile(file))) break;
+    }
+    if (!g) continue;
+    seen.add(key);
+    const raw = dir.replace(/-配置$/, '');
+    const ports = [];
+    for (const p of [g.port, g.webLanPort, raw === 'Arena模型助手' ? 18426 : 0]) {
+      const n = Number(p);
+      if (Number.isInteger(n) && n > 0 && n < 65536 && !ports.includes(n)) ports.push(n);
+    }
+    if (ports.length) out.push({ raw, brandKey: brandKey(raw), ports });
+  }
+  return out;
+}
+
+function assistantModelsPath(url) {
+  const base = url.pathname.replace(/\/+$/, '').replace(/\/(?:chat\/completions|responses|messages)$/i, '');
+  return (base || '/v1') + '/models';
+}
+
+function buildRelocatedUrl(url, port) {
+  const next = new URL(url.href);
+  next.hostname = '127.0.0.1';
+  next.port = String(port);
+  return next;
+}
+
+function isAssistantStarting(info) {
+  return info?.ready === false || info?.initializing === true ||
+    /^(?:starting|restarting|initializing|loading)$/i.test(String(info?.status || ''));
+}
+
+async function assistantState(url, input) {
+  const health = await observeProbe(shared('health:' + url.origin, () => readLocal(url, '/health')), input.signal);
+  if (health?.refused) return { state: helperDown, shouldRelocate: true };
+  if (!health) return { state: '模型助手健康检查暂未响应', shouldRelocate: true };
+  const info = health.json;
+  if ([502, 503, 504].includes(health.status) && !/-global-api$/i.test(String(info?.service || ''))) {
+    return { state: '模型助手健康检查暂不可用', shouldRelocate: true };
+  }
+  if (!/-global-api$/i.test(String(info?.service || ''))) return { state: null, shouldRelocate: true };
+  if (isAssistantStarting(info)) return { state: helperStarting, shouldRelocate: false };
+  if (health.status !== 200) return { state: null, shouldRelocate: true };
+  input.signal?.throwIfAborted();
+  const path = assistantModelsPath(url);
+  const models = await observeProbe(shared(['models', url.origin, path, input.apiKey].join('\n'), () => readLocal(url, path, input.apiKey)), input.signal);
+  if (models?.refused) return { state: helperDown, shouldRelocate: true };
+  if (!models || [502, 503, 504].includes(models.status)) return { state: '模型助手已响应，模型目录暂不可用', shouldRelocate: false };
+  if ([401, 403, 404].includes(models.status)) return { state: null, shouldRelocate: true };
+  if (models.status !== 200 || !Array.isArray(models.json?.data)) return { state: null, shouldRelocate: false };
+  if (!models.json.data.length) return { state: '模型助手正在加载模型', shouldRelocate: false };
+  const model = models.json.data.find(m => (m?.id ?? m) === input.model);
+  if (!model) return { state: null, shouldRelocate: false };
+  // Older helpers do not send arena_ready. Only an explicit false means cold.
+  return { state: model.arena_ready === false ? '模型助手已响应，原模型尚未就绪' : '', shouldRelocate: false };
+}
+
+// A local assistant can restart on a new loopback port (updated in global-api.json)
+// while an existing conversation still holds the old baseUrl in memory. Only send
+// credentials to a candidate loopback port after /health identifies it as *-global-api.
+async function findRelocatedAssistant(currentUrl, input, discover) {
+  let configs;
+  try { configs = discover(); } catch { configs = []; }
+  if (!Array.isArray(configs) || !configs.length) return null;
+  const providerHead = brandKey(String(input.providerName || '').split(/[·|]/)[0]);
+  const brandMatched = providerHead ? configs.filter(c => c && c.brandKey === providerHead) : [];
+  const expectedBrand = brandMatched.length ? providerHead : '';
+  const targetConfigs = brandMatched.length ? brandMatched : configs;
+  const seenPorts = new Set();
+  const candidates = [];
+  for (const cfg of targetConfigs) {
+    for (const rawPort of Array.isArray(cfg?.ports) ? cfg.ports : []) {
+      const port = Number(rawPort);
+      if (!Number.isInteger(port) || port <= 0 || port >= 65536 || seenPorts.has(port)) continue;
+      seenPorts.add(port);
+      const candUrl = buildRelocatedUrl(currentUrl, port);
+      if (candUrl.origin === currentUrl.origin) continue;
+      candidates.push({ url: candUrl, brandKey: String(cfg?.brandKey || '') });
+    }
+  }
+  if (!candidates.length) return null;
+  let startingCandidate = null, loadingCandidate = null, authCandidate = null;
+  for (const cand of candidates) {
+    input.signal?.throwIfAborted();
+    const health = await observeProbe(shared('health:' + cand.url.origin, () => readLocal(cand.url, '/health')), input.signal);
+    if (!health || health.refused) continue;
+    const info = health.json;
+    if (!/-global-api$/i.test(String(info?.service || ''))) continue;
+    const reportedBrand = info?.name ? brandKey(info.name) : '';
+    if (expectedBrand && reportedBrand && reportedBrand !== expectedBrand) continue;
+    if (isAssistantStarting(info)) {
+      if (expectedBrand || cand.brandKey === 'arena模型助手') startingCandidate ??= cand.url;
+      continue;
+    }
+    if (health.status !== 200) continue;
+    input.signal?.throwIfAborted();
+    const path = assistantModelsPath(cand.url);
+    const models = await observeProbe(shared(['models', cand.url.origin, path, input.apiKey].join('\n'), () => readLocal(cand.url, path, input.apiKey)), input.signal);
+    if (!models || models.refused || models.status !== 200 || !Array.isArray(models.json?.data)) continue;
+    if (!models.json.data.length) {
+      if (expectedBrand || detectArenaKeyKind(input.apiKey)) loadingCandidate ??= cand.url;
+      continue;
+    }
+    const model = models.json.data.find(m => (m?.id ?? m) === input.model);
+    if (model) {
+      return { url: cand.url, state: model.arena_ready === false ? '模型助手已响应，原模型尚未就绪' : '' };
+    }
+    if (detectArenaKeyKind(input.apiKey)) {
+      authCandidate ??= { url: cand.url, state: '' };
+    }
+  }
+  if (authCandidate) return authCandidate;
+  if (loadingCandidate) return { url: null, state: '模型助手正在加载模型' };
+  if (startingCandidate) return { url: null, state: helperStarting };
+  return null;
+}
+
+function isLocalAssistant(input, url, arenaPorts) {
   return local(url.hostname) && url.protocol === 'http:' && recognizeProvider({
     id: String(input.providerKey || '').replace(/^managed-/, ''), name: input.providerName,
-    apiKey: input.apiKey, baseUrl: input.baseUrl, models: [input.model]
+    apiKey: input.apiKey, baseUrl: input.baseUrl, models: [input.model], arenaPorts
   }).isArena;
 }
 
@@ -154,16 +277,23 @@ export function requireAssistantStreamEnd(input, completion) {
   throw error;
 }
 
-export async function waitForModelDependency(input, error, notify, stopped) {
+export async function waitForModelDependency(input, error, notify, stopped, options = {}) {
   const signal = input.signal;
   const status = Number(error?.status || 0);
   if (signal?.aborted || stopped() || error?.name === 'AbortError' || error?.quotaExhausted ||
       (status && ![502, 503, 504].includes(status))) return false;
   let url;
   try { url = new URL(input.baseUrl); } catch { return false; }
+  const discover = typeof options?.discoverAssistants === 'function' ? options.discoverAssistants : discoverAssistantConfigs;
+  const onRelocate = typeof options?.onRelocate === 'function' ? options.onRelocate : undefined;
   // Match the same local provider identity as the AllDe model catalog. Do not
   // infer a helper outage from a generic fetch failure or a random local URL.
-  const assistant = isLocalAssistant(input, url);
+  let assistant = isLocalAssistant(input, url);
+  if (!assistant && local(url.hostname) && url.protocol === 'http:') {
+    let discoveredPorts = [];
+    try { discoveredPorts = discover().flatMap(c => Array.isArray(c?.ports) ? c.ports : []); } catch {}
+    if (discoveredPorts.length) assistant = isLocalAssistant(input, url, discoveredPorts);
+  }
   const premature = error?.code === 'OC_UNFINISHED_STREAM';
   const proxy = failedProxy(url, error);
   const transport = /fetch failed|network|socket|connect|terminated|timeout|timed out|ECONN|ENET|EHOST|EAI_AGAIN|ENOTFOUND|UND_ERR|断流|断开|超时|网络/i.test(
@@ -171,7 +301,8 @@ export async function waitForModelDependency(input, error, notify, stopped) {
   if (!transport && !proxy && !(assistant && (premature || status || /启动|重启|starting|initializing/i.test(error?.message)))) return false;
   if (!assistant && local(url.hostname)) return false;
   const started = Date.now();
-  let reason = '', delay = 1500, uncertainSince;
+  let reason = '', delay = Math.max(10, Number(options?.initialDelayMs) || 1500), uncertainSince;
+  let activeUrl = url, relocated = false;
   while (!stopped()) {
     signal?.throwIfAborted();
     let next = '';
@@ -179,10 +310,22 @@ export async function waitForModelDependency(input, error, notify, stopped) {
     // A reachable loopback endpoint by itself says nothing about the network.
     if (!status && offline()) next = '电脑网络已断开';
     if (!next && assistant) {
-      next = await assistantState(url, input);
+      const probe = await assistantState(activeUrl, input);
+      next = probe.state;
+      if (probe.shouldRelocate && onRelocate) {
+        const moved = await findRelocatedAssistant(activeUrl, input, discover);
+        if (moved) {
+          if (moved.url && moved.url.href !== activeUrl.href) {
+            activeUrl = moved.url;
+            relocated = true;
+            onRelocate(activeUrl.href);
+          }
+          next = moved.state;
+        }
+      }
       // An incomplete frame alone is not proof the service is down. A healthy
       // service or an ambiguous first probe uses the normal bounded retry path.
-      if (premature && !reason && next !== helperDown && next !== helperStarting) return false;
+      if (premature && !reason && !relocated && next !== helperDown && next !== helperStarting) return false;
       if (next === null) return false;
       // A missing catalog, a slow health endpoint or an unready account is
       // not proof of shutdown. Let normal bounded error handling take over.
@@ -203,7 +346,7 @@ export async function waitForModelDependency(input, error, notify, stopped) {
     if (stopped()) return false;
     if (!next) {
       if (reason) notify('', Date.now() - started);
-      return Boolean(reason);
+      return Boolean(reason || relocated);
     }
     if (reason !== next) notify(next, Date.now() - started);
     reason = next;
