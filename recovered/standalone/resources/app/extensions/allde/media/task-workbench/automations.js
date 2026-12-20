@@ -736,9 +736,17 @@ document.addEventListener('keydown', e => {
   }
   if (e.key === 's' && (e.ctrlKey || e.metaKey) && tab === 'list' && editing) { e.preventDefault(); $('save').click(); }
 });
+let lastStateSig = '';
+function applyState(next) {
+  const sig = JSON.stringify(next);
+  if (sig === lastStateSig) return;
+  lastStateSig = sig;
+  data = next;
+  render();
+}
 window.addEventListener('message', event => {
   const m = event.data; if (!m || typeof m !== 'object') return;
-  if (m.type === 'state') { data = m.value; render(); }
+  if (m.type === 'state') applyState(m.value);
   else if (m.type === 'error') notice(m.message, true);
   else if (m.type === 'result') {
     const r = pending.get(m.id); if (!r) return; pending.delete(m.id);
@@ -746,5 +754,6 @@ window.addEventListener('message', event => {
   }
 });
 setTab(tab);
+if (window.__ALLDE_BOOT__) { try { applyState(window.__ALLDE_BOOT__); } catch {} }
 vscode.postMessage({ type: 'ready' });
 })();

@@ -338,6 +338,7 @@ function readPageSize() {
 }
 
 var AllDeTunnelProxySection = class extends Disposable {
+  static _cachedState = void 0;
   constructor(parent, commandService) {
     super();
     this.commandService = commandService;
@@ -576,6 +577,7 @@ var AllDeTunnelProxySection = class extends Disposable {
     this.error = append(field, $(".oc-tp-error"));
     const details = parent.closest?.("details");
     if (details) this._register(addDisposableListener(details, "toggle", () => { if (details.open) void this.refresh(); }));
+    if (AllDeTunnelProxySection._cachedState) this.render(AllDeTunnelProxySection._cachedState);
     void this.refresh();
   }
 
@@ -853,6 +855,7 @@ var AllDeTunnelProxySection = class extends Disposable {
   }
 
   render(state) {
+    if (state && typeof state === "object") AllDeTunnelProxySection._cachedState = state;
     this.state = state;
     const current = state.mode === "node" ? `节点「${state.node}」` : state.mode === "direct" ? "直连" : `系统代理（${state.systemProxy || "未检测到，等同直连"}）`;
     const nodeRows = state.rows.filter((r) => r.kind === "node");

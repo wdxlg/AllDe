@@ -144,6 +144,52 @@ function activate(context) {
 			: 'AllDe 与项目正在云端运行\n点击打开云服务器控制台';
 	}
 
+	const secretFlags = new Map();
+	let cachedSshKeys = null;
+	function getCachedSshKeys() {
+		if (!cachedSshKeys) cachedSshKeys = findLocalSshKeys();
+		return cachedSshKeys;
+	}
+
+	function buildSyncUiState() {
+		const info = currentRemoteInfo();
+		const pid = activeProfileId();
+		const profile = store.getProfile(pid) || {};
+		const cfg = getConfig();
+		const flags = secretFlags.get(pid) || { hasToken: false, hasSshPassword: false };
+		const mapping = resolveActiveMapping();
+		return {
+			isCloudMode: info.isCloud,
+			profileId: pid,
+			profileName: profile.name || '默认云服务器',
+			localBuild: releases.build.slice(0, 10),
+			followBuild: releases.enabled(profile),
+			profiles: store.listProfiles(),
+			transport: profile.transport || 'ssh-tunnel',
+			serverUrl: profile.serverUrl || cfg.serverUrl || '',
+			hasToken: flags.hasToken,
+			allowInsecureTls: profile.allowInsecureTls !== undefined ? !!profile.allowInsecureTls : cfg.allowInsecureTls,
+			sshHost: profile.sshHost || '',
+			sshPort: profile.sshPort || 22,
+			sshUser: profile.sshUser || 'root',
+			sshAuthType: profile.sshAuthType || 'password',
+			sshKeyPath: profile.sshKeyPath || '',
+			hasSshPassword: flags.hasSshPassword,
+			remoteDir: profile.remoteDir || '/opt/allde-cloud',
+			remotePort: profile.remotePort || 8760,
+			detectedSshKeys: getCachedSshKeys(),
+			sshTunnelActive: sshTunnel.getStatus().active,
+			localTest: localTest.getStatus(),
+			syncMode: cfg.syncMode,
+			currentWorkspace: info.isCloud ? info.remotePath : info.localPath,
+			mapping,
+			health: lastHealth,
+			healthError: lastHealthError,
+			sync: activeSync ? activeSync.getStatus() : null,
+			github: lastGithub
+		};
+	}
+
 	async function buildUiState() {
 		const info = currentRemoteInfo();
 		const pid = activeProfileId();
@@ -151,6 +197,8 @@ function activate(context) {
 		const cfg = getConfig();
 		const token = await store.getToken(pid);
 		const sshPass = await store.getSshPassword(pid);
+		secretFlags.set(pid, { hasToken: !!token, hasSshPassword: !!sshPass });
+		cachedSshKeys = findLocalSshKeys();
 		const mapping = resolveActiveMapping();
 		return {
 			isCloudMode: info.isCloud,
@@ -482,6 +530,7 @@ function activate(context) {
 
 	// ---- 3. All-in-One Control Panel ----
 	const panel = createPanelController(vscode, {
+		getInitialState: () => buildSyncUiState(),
 		continuity: async ({ action, profileId }) => {
 			if (['residentDeploy', 'residentEnable', 'residentStatus', 'residentKit'].includes(action)) {
 				const id = activeProfileId();
@@ -826,6 +875,7 @@ function activate(context) {
 
 	// ---- 5. Auto-start local sync daemon when running in Cloud Mode ----
 	renderStatusBar();
+	void buildUiState().catch(() => {});
 	const initInfo = currentRemoteInfo();
 	if (initInfo.isCloud) {
 		const mapping = store.findMappingByRemote(initInfo.profileId, initInfo.remotePath);

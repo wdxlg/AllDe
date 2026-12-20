@@ -31,6 +31,12 @@
 body.vscode-light, body.vscode-high-contrast-light {
   --line-hover: var(--ad-line-hover, rgba(0, 0, 0, 0.18));
 }
+:root[data-allde-boot="1"] *,
+:root[data-allde-boot="1"] *::before,
+:root[data-allde-boot="1"] *::after {
+  transition: none !important;
+  animation: none !important;
+}
 
 * { box-sizing: border-box; }
 html, body {

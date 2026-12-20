@@ -30,7 +30,11 @@ const ICONS = {
 	bolt: '<svg class="ico" viewBox="0 0 16 16"><polygon points="9,1.5 3.5,9 7.8,9 7,14.5 12.5,7 8.2,7" fill="currentColor" stroke="none"/></svg>'
 };
 
-function buildPanelHtml(nonce) {
+function safeBootJson(v) {
+	return JSON.stringify(v).replace(/[<>&\u2028\u2029]/g, (ch) => ({ '<': '\\u003c', '>': '\\u003e', '&': '\\u0026', '\u2028': '\\u2028', '\u2029': '\\u2029' })[ch]);
+}
+
+function buildPanelHtml(nonce, initialState = null) {
 	return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -863,15 +867,25 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
     vscode.postMessage({ type: 'ghRefresh', repo: $('actRepo').value.trim() });
   });
 
+  let lastStateSig = '';
+  function applyState(payload) {
+    const sig = JSON.stringify(payload || null);
+    if (sig === lastStateSig) return;
+    lastStateSig = sig;
+    render(payload);
+  }
+
   window.addEventListener('message', (ev) => {
     const msg = ev.data || {};
-    if (msg.type === 'state') render(msg.payload);
+    if (msg.type === 'state') applyState(msg.payload);
     if (msg.type === 'notice') showNotice(msg.kind, msg.text);
     if (msg.type === 'deployLog') appendDeployLog(msg.line, !!msg.clear);
     if (msg.type === 'deployDone') setBusy(false);
     if (msg.type === 'pickedKey' && msg.path) { $('sshKeyPath').value = msg.path; }
   });
 
+  const bootState = ${initialState ? safeBootJson(initialState) : 'null'};
+  if (bootState) { try { applyState(bootState); } catch { } }
   vscode.postMessage({ type: 'ready' });
 })();
 </script>
@@ -901,7 +915,9 @@ function createPanelController(vscode, handlers) {
 			vscode.ViewColumn.Active,
 			{ enableScripts: true, retainContextWhenHidden: true }
 		);
-		panel.webview.html = buildPanelHtml(nonce);
+		let initialState = null;
+		try { if (handlers && typeof handlers.getInitialState === 'function') initialState = handlers.getInitialState(); } catch { }
+		panel.webview.html = buildPanelHtml(nonce, initialState);
 		panel.onDidDispose(() => { panel = null; });
 		panel.webview.onDidReceiveMessage(async (msg) => {
 			try {

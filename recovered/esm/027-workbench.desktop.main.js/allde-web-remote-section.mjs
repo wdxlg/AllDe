@@ -49,10 +49,11 @@ function ocWebRemoteEnsureStyle(doc) {
   (doc.head ?? doc.documentElement).appendChild(style);
 }
 var AllDeWebRemoteSection = class {
+  static _cachedState = void 0;
   constructor(parent, commandService, insertBefore) {
     this.commandService = commandService;
     this.disposed = false;
-    this.state = void 0;
+    this.state = AllDeWebRemoteSection._cachedState;
     this.error = "";
     this.showPassword = false;
     this.confirmRegenerate = false;
@@ -169,6 +170,7 @@ var AllDeWebRemoteSection = class {
     try {
       const state = await this.commandService.executeCommand("allde.webRemote.getState");
       if (this.disposed || !state || typeof state !== "object") return;
+      AllDeWebRemoteSection._cachedState = state;
       this.state = state;
       this.error = "";
     } catch (error) {
@@ -182,7 +184,7 @@ var AllDeWebRemoteSection = class {
     this.error = "";
     try {
       const state = await this.commandService.executeCommand(command, ...args);
-      if (state && typeof state === "object") this.state = state;
+      if (state && typeof state === "object") { AllDeWebRemoteSection._cachedState = state; this.state = state; }
     } catch (error) {
       this.error = "操作失败：" + (error instanceof Error ? error.message : String(error));
     }

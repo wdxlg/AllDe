@@ -93,6 +93,9 @@ var BRIDGE_WORKSPACE_SCOPE_SETTING = "allde.bridge.workspaceScope";
 var BRIDGE_STARTUP_PIN_PAGE_SETTING = "allde.bridge.startupPinPage";
 
 var BRIDGE_SETTINGS_PAGE_FLOATING_SETTING = "allde.bridge.settingsPageFloating";
+var ocCachedBridgeStatus = void 0;
+var ocCachedBridgePersona = void 0;
+OC_MCP_PAGE_CSS += ".allde-bridge.oc-bridge-cloak{opacity:0;pointer-events:none}\n.allde-bridge.oc-bridge-boot *,.allde-bridge.oc-bridge-boot *::before,.allde-bridge.oc-bridge-boot *::after{transition:none!important;animation:none!important}\n";
 
 var AllDeBridgeWidget = class extends Disposable {
   constructor(container2, commandService, clipboardService, openerService, dialogService, configurationService, notificationService) {
@@ -151,7 +154,11 @@ var AllDeBridgeWidget = class extends Disposable {
     this.openFolderButton.setTitle(openFolderTooltip(localizeBridge("alldeBridge.openFolderTitle", "Open a folder in AllDe, same as File > Open Folder\u2026")));
     this._register(this.openFolderButton.onDidClick(() => this.openWorkspaceFolder()));
     heroHeaderActions.remove(); // oc-bridge-header-20261128: 删除「新建窗口」「打开文件夹」按钮
-    this.stateBadge = append(heroHeaderRight, $(".allde-bridge-state state-stopped"));
+    this.stateBadge = append(heroHeaderRight, $(
+      ".allde-bridge-state state-stopped",
+      void 0,
+      localizeBridge("alldeBridge.checking", "Checking")
+    ));
     ocEnsureMcpPageCss(this.root); // oc-mcp-page-ui-20261128
     this.ocHeroTunnelHost = append(heroCard, $(".oc-hero-tunnel-host")); // oc-mcp-page-ui-20261128: 隧道状态（圆点 + 已连接 · 主机 · 版本 + 检查隧道 / 一键连接）
     this.statusMessage = this._register(new AllDeBridgeStatusMessage(heroCard, (action, failure2) => this.runStartupFailureAction(action, failure2)));
@@ -175,8 +182,8 @@ var AllDeBridgeWidget = class extends Disposable {
     this._register(ocDutyButton.onDidClick(() => void this.copyText(this.ocBuildDutyCopyText()))); // duty-settings-20261128; oc-mcp-page-ui-20261128: 按钮和输入框用同一个构造函数
     // AllDe rules-ws-v2: 外部 MCP 连接使用的人设（AllDe 默认 / 人设库），点开是选择菜单
     const ocPersonaButton = this._register(new Button(heroControls, { ...defaultButtonStyles, supportIcons: true, secondary: true }));
-    const ocPersonaRender = (state) => { const name = state?.mcp?.name || "\u65e0"; ocPersonaButton.label = `$(${Codicon.account.id}) \u4eba\u8bbe\uff1a${name}`; ocPersonaButton.setTitle("\u5f53\u524d\u6a21\u5f0f\u8fd9\u6761\u96a7\u9053\u8fde\u8fdb\u6765\u7684 MCP \u4f7f\u7528\u7684\u4eba\u8bbe\uff08\u6bcf\u6761\u96a7\u9053\u5404\u81ea\u72ec\u7acb\uff09\uff0c\u70b9\u51fb\u5207\u6362\uff1b\u5df2\u8fde\u63a5\u7684\u5bf9\u8bdd\u91cd\u65b0\u8c03\u7528 start \u540e\u751f\u6548"); };
-    ocPersonaRender(void 0);
+    const ocPersonaRender = (state) => { if (state && typeof state === "object") ocCachedBridgePersona = state; const name = state?.mcp?.name || "\u65e0"; ocPersonaButton.label = `$(${Codicon.account.id}) \u4eba\u8bbe\uff1a${name}`; ocPersonaButton.setTitle("\u5f53\u524d\u6a21\u5f0f\u8fd9\u6761\u96a7\u9053\u8fde\u8fdb\u6765\u7684 MCP \u4f7f\u7528\u7684\u4eba\u8bbe\uff08\u6bcf\u6761\u96a7\u9053\u5404\u81ea\u72ec\u7acb\uff09\uff0c\u70b9\u51fb\u5207\u6362\uff1b\u5df2\u8fde\u63a5\u7684\u5bf9\u8bdd\u91cd\u65b0\u8c03\u7528 start \u540e\u751f\u6548"); };
+    ocPersonaRender(ocCachedBridgePersona);
     const ocPersonaLoad = (tries) => { this.commandService.executeCommand("allde.persona.state").then(ocPersonaRender, () => { if (tries > 0) setTimeout(() => ocPersonaLoad(tries - 1), 3e3); }); };
     ocPersonaLoad(10);
     this.ocPersonaReload = () => ocPersonaLoad(2); // hark-tunnel-persona-20261128: 切换模式后显示那个模式自己的人设
@@ -443,9 +450,24 @@ var AllDeBridgeWidget = class extends Disposable {
     }
     this._register(toDisposable(() => {
       clearInterval(timer);
+      if (this.ocBootTimer) clearTimeout(this.ocBootTimer);
       ownerDoc?.removeEventListener?.("visibilitychange", onDocVis);
       io?.disconnect();
     }));
+    this.root.classList.add("oc-bridge-boot");
+    this.ocRevealBoot = () => {
+      if (this.ocBootTimer) { clearTimeout(this.ocBootTimer); this.ocBootTimer = void 0; }
+      this.root?.classList.remove("oc-bridge-cloak");
+      const win = ownerDoc?.defaultView;
+      if (typeof win?.requestAnimationFrame === "function") win.requestAnimationFrame(() => this.root?.classList.remove("oc-bridge-boot"));
+      else setTimeout(() => this.root?.classList.remove("oc-bridge-boot"), 16);
+    };
+    if (ocCachedBridgeStatus) {
+      this.render(ocCachedBridgeStatus);
+    } else {
+      this.root.classList.add("oc-bridge-cloak");
+      this.ocBootTimer = setTimeout(() => this.ocRevealBoot?.(), 110);
+    }
     void this.refresh();
   }
 
@@ -1136,6 +1158,8 @@ var AllDeBridgeWidget = class extends Disposable {
     return status2.state === "error" ? describeBridgeStartupFailure(status2.lastError ?? "") : local;
   }
   render(status2) {
+    if (status2 && typeof status2 === "object") ocCachedBridgeStatus = status2;
+    this.ocRevealBoot?.();
     const previousStatus = this.lastStatus;
     this.lastStatus = status2;
     if (this.ocPersonaMode !== status2?.tunnelProvider) { const first = this.ocPersonaMode === void 0; this.ocPersonaMode = status2?.tunnelProvider; if (!first) this.ocPersonaReload?.(); } // hark-tunnel-persona-20261128
@@ -1325,6 +1349,7 @@ ${localizeBridge("alldeBridge.workScopeProjectOverride", "This project sets its 
     input?.focus();
   }
   renderLocalError(message) {
+    this.ocRevealBoot?.();
     this.stateBadge.className = "allde-bridge-state state-error";
     this.stateBadge.textContent = localizeBridge("alldeBridge.error", "Error");
     this.statusMessage.render({ message, error: true });

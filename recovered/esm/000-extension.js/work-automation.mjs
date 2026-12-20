@@ -25,6 +25,7 @@ const nowIso = (ms = Date.now()) => new Date(ms).toISOString();
 const newId = prefix => `${prefix}_${Date.now().toString(36)}${crypto.randomBytes(4).toString('hex')}`;
 // unlimit-2: transcripts, summaries and failure details are kept whole (the old clip() helper is gone).
 const str = s => String(s ?? '');
+const safeBootJson = v => JSON.stringify(v).replace(/[<>&\u2028\u2029]/g, ch => ({ '<': '\\u003c', '>': '\\u003e', '&': '\\u0026', '\u2028': '\\u2028', '\u2029': '\\u2029' })[ch]);
 const shanghai = ms => new Intl.DateTimeFormat('zh-CN', { timeZone: DEFAULT_TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(ms));
 class RunError extends Error { constructor(code, message) { super(message); this.code = code; } }
 
@@ -1089,12 +1090,14 @@ export function registerWorkAndAutomations(context, bridge, output) {
     const directory = vscode.Uri.joinPath(context.extensionUri, 'media', 'task-workbench');
     const readAsset = name => fs.readFileSync(path.join(directory.fsPath, name), 'utf8');
     let html = readAsset(screen.html);
+    // Ship the first layout in the initial document for all task-workbench pages,
+    // including work.css's nested controls.css import. The CSP nonce is applied to all style tags below.
+    const workCss = readAsset('work.css').replace('@import url("./controls.css");', () => readAsset('controls.css'));
+    html = html.replace('<link rel="stylesheet" href="work.css">', () => `<style>${workCss}</style>`);
     if (page === 'workflows') {
-      // Ship the first layout in the initial document, including work.css's
-      // nested import. The existing CSP nonce is applied to all style tags below.
-      const work = readAsset('work.css').replace('@import url("./controls.css");', () => readAsset('controls.css'));
-      html = html.replace('<link rel="stylesheet" href="work.css">', () => `<style>${work}</style>`)
-        .replace('<link rel="stylesheet" href="blueprint.css">', () => `<style>${readAsset('blueprint.css')}</style>`);
+      html = html
+        .replace('<link rel="stylesheet" href="blueprint.css">', () => `<style>${readAsset('blueprint.css')}</style>`)
+        .replace('<link rel="stylesheet" href="rich-content.css">', () => `<style>${readAsset('rich-content.css')}</style>`);
     }
     // 界面图标使用 VS Code 自带的 codicon 字体（应用目录 out/media/codicon.ttf），不复制进扩展；找不到时页面退回纯文字按钮。
     const codicons = codiconDirectory();
@@ -1111,6 +1114,9 @@ export function registerWorkAndAutomations(context, bridge, output) {
       ? `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${rc.img}; ${rc.media}; style-src ${panel.webview.cspSource} 'nonce-${nonce}'; font-src ${panel.webview.cspSource}; script-src 'nonce-${nonce}' ${rc.script}; ${rc.worker}; ${rc.frame}; ${rc.connect}; object-src 'none'; base-uri 'none'">`
       : `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${panel.webview.cspSource} data:; style-src ${panel.webview.cspSource} 'nonce-${nonce}'; font-src ${panel.webview.cspSource}; script-src 'nonce-${nonce}'; connect-src 'none'; object-src 'none'; base-uri 'none'">`;
     const fontFace = font ? `<style nonce="${nonce}">@font-face{font-family:"codicon";font-display:block;src:url("${font}") format("truetype")}</style>` : '';
+    const bootScript = (page === 'work' || page === 'automations')
+      ? `<script nonce="${nonce}">window.__ALLDE_BOOT__=${safeBootJson(snapshot(page))};</script>`
+      : '';
     if (page === 'workflows') {
       const resource = name => panel.webview.asWebviewUri(vscode.Uri.joinPath(directory, name));
       html = richInjectAssets(html, panel.webview, directory, nonce)
@@ -1137,7 +1143,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
       catch (error) { panel.webview.postMessage({ type: 'result', id: message.id, error: String(error?.reason || error?.message || error).replace(/^[A-Z][A-Z0-9_]+: /, ''), code: error?.code, details: error?.details }); }
       if (message.action !== 'rich' && message.action !== 'blueprint' && message.action !== 'blueprintOpen') post(page);
     });
-    panel.webview.html = html.replace(/<style>/g, '<style nonce="' + nonce + '">').replace('<head>', '<head>' + csp + fontFace).replace('href="automation.css"', 'href="' + style + '"').replace('href="work.css"', 'href="' + own + '"').replace('src="' + screen.script + '"', 'nonce="' + nonce + '" src="' + script + '"').replace('<body class="wk-app', font ? '<body class="oc-codicons wk-app' : '<body class="wk-app');
+    panel.webview.html = html.replace(/<style>/g, '<style nonce="' + nonce + '">').replace('<head>', '<head>' + csp + fontFace + bootScript).replace('href="automation.css"', 'href="' + style + '"').replace('href="work.css"', 'href="' + own + '"').replace('src="' + screen.script + '"', 'nonce="' + nonce + '" src="' + script + '"').replace('<body class="wk-app', font ? '<body class="oc-codicons wk-app' : '<body class="wk-app');
   }
 
   // ---------------- status bar entries ----------------
@@ -1173,6 +1179,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
   const timer = setInterval(() => { void tick(); }, TICK_MS); timer.unref?.();
   const uiTimer = setInterval(() => { if (panels.size) postAll(); }, 15000); uiTimer.unref?.();
   setTimeout(() => { void startup().catch(error => log('启动失败：' + (error?.message || error))); }, headless ? 4000 : 8000);
+  setTimeout(() => { void modelOptions().then(m => { modelCache = m; }).catch(() => {}); }, 2500).unref?.();
   // allde-media-20261210：编辑区网页预览（allde.webPreview.open），运行图 / 协作 / 对话里的网页链接共用
   try { registerWebPreview(context); } catch (error) { log('网页预览注册失败：' + (error?.message || error)); }
   context.subscriptions.push(

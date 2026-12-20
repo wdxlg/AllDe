@@ -1665,10 +1665,22 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
     const screen=screens[page];if(!screen)return;const existing=panels.get(page);if(existing){existing.reveal();post(page);return;}
     const directory=vscode.Uri.joinPath(context.extensionUri,'media','task-workbench');
     const codicons=page==='collaboration'?richCodiconDir():null;const panel=vscode.window.createWebviewPanel(screen.viewType,screen.title,vscode.ViewColumn.Active,{enableScripts:true,retainContextWhenHidden:true,localResourceRoots:page==='collaboration'?[directory,context.globalStorageUri,...(codicons?[codicons]:[]),pdfjsDir(context),...richLocalRoots(context)]:[directory,context.globalStorageUri]});panels.set(page,panel);
-    let html=fs.readFileSync(path.join(directory.fsPath,screen.html),'utf8');const nonce=crypto.randomBytes(18).toString('base64');
-    const style=panel.webview.asWebviewUri(vscode.Uri.joinPath(directory,'automation.css')),script=panel.webview.asWebviewUri(vscode.Uri.joinPath(directory,screen.script));
+    const readAsset=name=>fs.readFileSync(path.join(directory.fsPath,name),'utf8');
+    const safeBootJson=v=>JSON.stringify(v).replace(/[<>&\u2028\u2029]/g,ch=>({'<':'\\u003c','>':'\\u003e','&':'\\u0026','\u2028':'\\u2028','\u2029':'\\u2029'})[ch]);
+    let html=readAsset(screen.html);const nonce=crypto.randomBytes(18).toString('base64');
+    const autoCss=readAsset('automation.css').replace('@import url("./controls.css");',()=>readAsset('controls.css'));
+    const script=panel.webview.asWebviewUri(vscode.Uri.joinPath(directory,screen.script));
     const rc=richCsp(panel.webview);const csp=page==='collaboration'?`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${rc.img}; ${rc.media}; style-src ${panel.webview.cspSource} 'nonce-${nonce}'; font-src ${panel.webview.cspSource}; script-src 'nonce-${nonce}' ${rc.script}; ${rc.worker}; ${rc.frame}; ${rc.connect}; object-src 'none'; base-uri 'none'">`:`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${panel.webview.cspSource} data: blob:; style-src ${panel.webview.cspSource} 'nonce-${nonce}'; script-src 'nonce-${nonce}'; connect-src 'none'; object-src 'none'; base-uri 'none'">`;
-    /* 防打开闪白：样式表到达前先用编辑器底色；协作页首帧渲染完才显示 */const bootStyle=`<style nonce="${nonce}">html,body{background:var(--vscode-editor-background);color:var(--vscode-foreground)}body.oc-boot{visibility:hidden}html.oc-notrans *,html.oc-notrans *::before,html.oc-notrans *::after{transition:none!important;animation:none!important}</style>`;if(page==='collaboration')html=html.replace('<html','<html class="oc-notrans"').replace('<body class="','<body class="oc-boot ').replace('</body>',`<script nonce="${nonce}">(()=>{let shown=false,got=false;const t0=Date.now();const themed=()=>/\\bvscode-/.test(document.body.className)&&getComputedStyle(document.documentElement).getPropertyValue('--vscode-editor-background').trim();const reveal=()=>{if(shown)return;shown=true;document.body.classList.remove('oc-boot');setTimeout(()=>document.documentElement.classList.remove('oc-notrans'),500);};const tick=()=>{if(shown)return;if((got&&themed())||Date.now()-t0>1500){requestAnimationFrame(()=>requestAnimationFrame(reveal));return;}requestAnimationFrame(tick);};window.addEventListener('message',e=>{if(e.data&&e.data.type==='state')got=true;});addEventListener('DOMContentLoaded',()=>requestAnimationFrame(tick));})();</script></body>`);/* 显示时机由此内联脚本控制：主题变量就绪且收到首个状态后再显示，显示后 0.5s 才恢复过渡/动画 */if(page==='collaboration')html=richInjectAssets(html,panel.webview,directory,nonce);panel.webview.html=html.replace('<head>','<head>'+csp+bootStyle+(page==='collaboration'?richCodiconFace(panel.webview,nonce):'')).replace('href="automation.css"','href="'+style+'"').replace('src="'+screen.script+'"','nonce="'+nonce+'" src="'+script+'"');
+    /* 样式表与首帧数据全部同步随 HTML 直出：无网络往返等待，仅锁住初始过渡动画 2 帧后自动解锁 */
+    const bootPayload=page==='collaboration'?{state:snapshot('collaboration'),canvas:canvasSnapshot()}:{state:snapshot(page)};
+    const bootStyle=`<style nonce="${nonce}">html,body{background:var(--vscode-editor-background);color:var(--vscode-foreground)}html.oc-notrans *,html.oc-notrans *::before,html.oc-notrans *::after{transition:none!important;animation:none!important}</style><script nonce="${nonce}">window.__ALLDE_BOOT__=${safeBootJson(bootPayload)};</script>`;
+    const inlineAutoCss=`<style nonce="${nonce}">${autoCss}</style>`+(page==='collaboration'?`<style id="oc-native-css" nonce="${nonce}">${readAsset('collaboration-native.css')}</style>`:'');
+    html=html.replace('<html','<html class="oc-notrans"').replace('<link rel="stylesheet" href="automation.css">',()=>inlineAutoCss).replace('</body>',`<script nonce="${nonce}">(()=>{const clear=()=>document.documentElement.classList.remove('oc-notrans');addEventListener('DOMContentLoaded',()=>requestAnimationFrame(()=>requestAnimationFrame(clear)));setTimeout(clear,350);})();</script></body>`);
+    if(page==='collaboration'){
+      html=html.replace('<link rel="stylesheet" href="rich-content.css">',()=>`<style nonce="${nonce}">${readAsset('rich-content.css')}</style>`).replace('<body class="tc-body">','<body class="tc-body oc-rd">');
+      html=richInjectAssets(html,panel.webview,directory,nonce);
+    }
+    panel.webview.html=html.replace('<head>','<head>'+csp+bootStyle+(page==='collaboration'?richCodiconFace(panel.webview,nonce):'')).replace('src="'+screen.script+'"','nonce="'+nonce+'" src="'+script+'"');
     panel.onDidDispose(()=>{if(panels.get(page)===panel)panels.delete(page);});
     panel.webview.onDidReceiveMessage(async message=>{
       if(message?.type==="allde.notice"){
@@ -1678,7 +1690,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
       }
       if(!message||typeof message!=='object')return;
       try{
-        if(message.type==='ready'){if(page==='collaboration')await workers.refreshCatalog();post(page);return;}
+        if(message.type==='ready'){post(page);if(page==='collaboration')void workers.refreshCatalog().then(()=>post('collaboration'),()=>{});return;}
         if(message.type==='canvas'&&page==='collaboration'&&typeof message.id==='string'){let value,error;try{value=await canvasAction(String(message.action||''),message.input&&typeof message.input==='object'?message.input:{});}catch(e){error=String(e?.message||e);}try{panel.webview.postMessage({type:'canvasResult',id:message.id,value,error});}catch{}return;}
         if(message.type!=='action'||typeof message.action!=='string'||typeof message.id!=='string')return;
         if(!sharedActions.has(message.action)&&!pageActions[page].has(message.action))throw Error('此页面不支持该操作。');

@@ -133,3 +133,34 @@ test("UI design system doc and agent redline guardrail exist", () => {
   assert.match(agents, /docs\/ui-design-system\.md/);
   assert.match(agents, /test:ui-system/);
 });
+
+test("first-paint anti-FOUC and anti-jump boot hydration invariants hold across all panels", () => {
+  const preHtml = read("assets/resources/app/out/vs/workbench/contrib/webview/browser/pre/index.html");
+  assert.match(preHtml, /data-allde-boot="1"/, "pre/index.html must suppress initial CSS transitions via data-allde-boot=1");
+  assert.match(preHtml, /removeAttribute\('data-allde-boot'\)/, "pre/index.html must release data-allde-boot after initial frame");
+
+  const workAuto = read("recovered/shared/work-automation.mjs");
+  assert.match(workAuto, /window\.__ALLDE_BOOT__=/, "work-automation.mjs must inject synchronous __ALLDE_BOOT__ snapshot for work and automations");
+  assert.match(workAuto, /readAsset\('rich-content\.css'\)/, "work-automation.mjs must inline rich-content.css for workflows");
+
+  const autoHtml = read("assets/resources/app/extensions/allde/media/task-workbench/automations.html");
+  assert.match(autoHtml, /id="editor-form"\s+class="wk-content wk-hidden"/, "automations.html must keep #editor-form hidden until populated");
+
+  const autoWb = read("recovered/shared/automation-workbench.mjs");
+  assert.match(autoWb, /window\.__ALLDE_BOOT__=/, "automation-workbench.mjs must inject synchronous __ALLDE_BOOT__ payload");
+  assert.match(autoWb, /readAsset\('collaboration-native\.css'\)/, "automation-workbench.mjs must inline collaboration-native.css");
+  assert.doesNotMatch(autoWb, /body\.oc-boot\{visibility:hidden\}/, "automation-workbench.mjs must not hide collaboration body behind async state round-trip");
+
+  const rulesJs = read("recovered/standalone/resources/app/extensions/allde/media/task-workbench/rules.js");
+  assert.doesNotMatch(rulesJs, /borderRadius:\s*'2px'/, "rules.js .rv-select must not use legacy 2px borderRadius");
+  assert.match(rulesJs, /__ALLDE_BOOT__/, "rules.js must hydrate synchronously from __ALLDE_BOOT__");
+
+  const mod161 = read("recovered/esm/000-extension.js/module-0161.mjs");
+  assert.match(mod161, /function ocPanelHtml\(webview,\s*bootState\s*=\s*null\)/, "ocPanelHtml must support synchronous bootState hydration");
+  assert.match(mod161, /function ocWinHtml\(title,\s*body,\s*script,\s*pageCss\s*=\s*"",\s*bootMessages\s*=\s*null\)/, "ocWinHtml must support synchronous bootMessages hydration");
+  assert.match(mod161, /font-family:oc-codicon;font-display:block/, "allDeAttachContextWindow codicon font must use font-display:block");
+  assert.doesNotMatch(mod161, /document\.body\.classList\.add\("oc-enter"\)/, "ocWinHtml must not trigger 700ms oc-enter stagger replay");
+
+  const cloudPanel = read("recovered/cloud-extension/lib/panel.js");
+  assert.match(cloudPanel, /const bootState = \$\{initialState \? safeBootJson\(initialState\) : 'null'\}/, "cloud panel.js must hydrate synchronously from initialState");
+});

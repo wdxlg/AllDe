@@ -10,7 +10,7 @@
     const skip=new Set([...(atts||[]),...(arts||[])].map(a=>String(a.path||'').toLowerCase()).filter(Boolean));
     const box=RX.previews(String(text||''),rxHost,{items,skip,max:6,webMax:3,compact:true,width:520,webHeight:360});if(box)box.classList.add('tc-rich');return box;}
   /* collab-restyle-20261125: 原生 Chat / 侧栏风格样式表（与 automation.css 同目录），追加在 automation.css 之后；加载完成前先不显示，避免旧样式闪一下 */
-  (()=>{try{if(document.getElementById('oc-native-css'))return;const base=document.querySelector('link[rel="stylesheet"][href*="automation.css"]');if(!base)return;const l=document.createElement('link');l.id='oc-native-css';l.rel='stylesheet';l.href=base.href.replace(/automation\.css(?=$|[?#])/,'collaboration-native.css');const n=document.querySelector('script[nonce]')?.nonce;if(n)l.nonce=n;const de=document.documentElement;/* collab-redesign-20261125: 新版布局（标题栏分段标签、居中对话列、任务卡等）只在样式表加载后生效 */document.body.classList.add('oc-rd');de.style.visibility='hidden';const show=()=>{de.style.visibility='';};l.onload=show;l.onerror=show;setTimeout(show,1000);document.head.append(l);}catch{}})();
+  (()=>{try{if(document.getElementById('oc-native-css')){document.body.classList.add('oc-rd');return;}const base=document.querySelector('link[rel="stylesheet"][href*="automation.css"]');if(!base)return;const l=document.createElement('link');l.id='oc-native-css';l.rel='stylesheet';l.href=base.href.replace(/automation\.css(?=$|[?#])/,'collaboration-native.css');const n=document.querySelector('script[nonce]')?.nonce;if(n)l.nonce=n;const de=document.documentElement;/* collab-redesign-20261125: 新版布局（标题栏分段标签、居中对话列、任务卡等）只在样式表加载后生效 */document.body.classList.add('oc-rd');de.style.visibility='hidden';const show=()=>{de.style.visibility='';};l.onload=show;l.onerror=show;setTimeout(show,1000);document.head.append(l);}catch{}})();
   const NODE_W=224,NODE_H=146,GAP_X=44,GAP_Y=90,PAD=40,TOP=84,PILL_H=24,PILL_GAP=6,TITLE_H=28,SLOT1=43,SLOT2=65,WID1=80,WID2=102,COL_GAP=120,ROW_GAP=36;
   // member-custom：成员的个人设定 / 工具与权限 / 模型参数（都可选，空 = 原来的行为）
   const CUSTOM_KEYS=['personaId','goal','backstory','tools','writeScope','confirm','reasoningEffort','temperature','maxOutputTokens','fallbackModel','maxParallel','modelConfig'],MORE_Y=126;
@@ -2264,10 +2264,12 @@ details.tc-att-body>summary::before{content:'▸ ';}details.tc-att-body[open]>su
   $('refresh').onclick=()=>act('refresh',{},$('refresh')).catch(()=>{});
   let lastStateSig='';
   window.addEventListener('message',event=>{const message=event.data;if(!message||typeof message!=='object')return;if(message.type==='state'){const sig=JSON.stringify(message.value);if(sig===lastStateSig)return;lastStateSig=sig;render(message.value);return;}if(message.type==='error'){notice(message.message,true);return;}if(message.type==='result'){const entry=pending.get(message.id);if(!entry)return;pending.delete(message.id);if(message.error)entry.reject(Error(message.error));else entry.resolve(message.value);}});
+  if(window.__ALLDE_BOOT__?.state){try{lastStateSig=JSON.stringify(window.__ALLDE_BOOT__.state);render(window.__ALLDE_BOOT__.state);}catch{}}
   vscode.postMessage({type:'ready'});
 ;(()=>{const g=id=>document.getElementById(id);const run=(a,b,inp)=>{try{const r=act(a,inp||{},b);r?.catch?.(()=>{});}catch{}};
   // AllDe p31: 按扩展端传来的 teamCaps 把语音按钮置灰并加提示；不用 disabled，点了仍会让扩展端弹出原因说明
   const ocCap=(id,ok,tip)=>{const b=g(id);if(!b)return;if(b.dataset.ocTitle===undefined)b.dataset.ocTitle=b.title||'';b.classList.toggle('oc-unavailable',!ok);b.setAttribute('aria-disabled',String(!ok));b.title=ok?b.dataset.ocTitle:(tip||'不可用');b.style.opacity=ok?'':'0.45';b.style.cursor=ok?'':'not-allowed';};
+  if(window.__ALLDE_BOOT__?.state?.teamCaps){const c=window.__ALLDE_BOOT__.state.teamCaps;ocCap('tc-voice',c.voice!==false,c.voiceTip);}
   window.addEventListener('message',event=>{const m=event.data;if(!m||m.type!=='state'||!m.value?.teamCaps)return;const c=m.value.teamCaps;ocCap('tc-voice',c.voice!==false,c.voiceTip);});
   /* collab-voice-20261127：语音 = Chat 听写。点一下开始，再点一下结束并把识别文字插到输入框；右键与 Chat 麦克风同一个菜单（麦克风 / 识别声音 / 识别语言） */
   const vb=g('tc-voice');let vRec=false,vBusy=false;
@@ -2891,6 +2893,15 @@ details.tc-att-body>summary::before{content:'▸ ';}details.tc-att-body[open]>su
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(true); });
   new MutationObserver(() => { if (!$('page-canvas').hidden) { refresh(true); } }).observe($('page-canvas'), { attributes: true, attributeFilter: ['hidden'] });
   new MutationObserver(() => { if (!$('page-activity').hidden) { if (actDirty || !actBuilt) renderRight(); refresh(true); } }).observe($('page-activity'), { attributes: true, attributeFilter: ['hidden'] });
+  if (window.__ALLDE_BOOT__?.canvas) {
+    try {
+      if (window.__ALLDE_BOOT__.state) state = window.__ALLDE_BOOT__.state;
+      snap = window.__ALLDE_BOOT__.canvas;
+      window.__ocCvSnap = snap;
+      renderAll();
+      try { window.__ocCollabRedrawChat?.(); } catch {}
+    } catch {}
+  }
   refresh(true).then(schedule);
 })();
 

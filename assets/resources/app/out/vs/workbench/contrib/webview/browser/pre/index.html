@@ -5,7 +5,7 @@
 	<meta charset="UTF-8">
 
 	<meta http-equiv="Content-Security-Policy"
-		content="default-src 'none'; script-src 'sha256-nyLSzzGzSboxpVrfWNc+IwxUlifNC9hkZecRyQdRXus=' 'self'; frame-src 'self'; style-src 'unsafe-inline';">
+		content="default-src 'none'; script-src 'sha256-1kzxBq2RzwRx02rPOPIaVCwTe4Io0p6erai/4sOMn1k=' 'self'; frame-src 'self'; style-src 'unsafe-inline';">
 
 	<!-- Disable pinch zooming -->
 	<meta name="viewport"
@@ -236,6 +236,11 @@
 		}
 		:root[data-allde-ui="1"] [hidden] {
 			display: none !important;
+		}
+		:root[data-allde-ui="1"][data-allde-boot="1"] *,
+		:root[data-allde-ui="1"][data-allde-boot="1"] *::before,
+		:root[data-allde-ui="1"][data-allde-boot="1"] *::after {
+			transition: none !important;
 		}
 
 		/* 统一消除点击/聚焦的原生蓝色外框残留；键盘 :focus-visible 改为中性淡白线 */
@@ -1102,6 +1107,7 @@
 			newDocument.head.prepend(defaultStyles.cloneNode(true));
 			if (data.alldeUi) {
 				newDocument.documentElement.setAttribute('data-allde-ui', '1');
+				newDocument.documentElement.setAttribute('data-allde-boot', '1');
 				if (data.alldeViewType) {
 					newDocument.documentElement.setAttribute('data-allde-view', String(data.alldeViewType));
 				}
@@ -1169,6 +1175,9 @@
 				initData.themeId = data.themeId;
 				initData.reduceMotion = data.reduceMotion;
 				initData.screenReader = data.screenReader;
+				if (document.body.dataset.alldeUiHost === '1' && data.styles && data.styles['vscode-editor-background']) {
+					document.body.style.backgroundColor = data.styles['vscode-editor-background'];
+				}
 
 				const target = getActiveFrame();
 				if (!target) {
@@ -1218,6 +1227,12 @@
 				}
 
 				const options = data.options;
+				if (data.alldeUi) {
+					document.body.dataset.alldeUiHost = '1';
+					if (initData.styles && initData.styles['vscode-editor-background']) {
+						document.body.style.backgroundColor = initData.styles['vscode-editor-background'];
+					}
+				}
 				const newDocument = toContentHtml(data);
 
 				const initialStyleVersion = styleVersion;
@@ -1356,6 +1371,15 @@
 						}
 						newFrame.setAttribute('id', 'active-frame');
 						newFrame.style.visibility = 'visible';
+						if (data.alldeUi) {
+							const bootDocEl = contentDocument.documentElement;
+							const clearBoot = () => bootDocEl?.removeAttribute('data-allde-boot');
+							if (typeof contentWindow.requestAnimationFrame === 'function') {
+								contentWindow.requestAnimationFrame(() => contentWindow.requestAnimationFrame(clearBoot));
+							} else {
+								setTimeout(clearBoot, 32);
+							}
+						}
 
 						contentWindow.addEventListener('scroll', handleInnerScroll);
 						contentWindow.addEventListener('wheel', handleWheel);
@@ -1396,7 +1420,7 @@
 						clearTimeout(loadTimeout);
 						loadTimeout = undefined;
 						onLoad(assertIsDefined(newFrame.contentDocument), assertIsDefined(newFrame.contentWindow));
-					}, 200);
+					}, data.alldeUi ? 800 : 200);
 
 					const contentWindow = assertIsDefined(newFrame.contentWindow);
 
