@@ -5,7 +5,10 @@
 const OC_SLIM_CORE_TOOLS = new Set([
   "start", "handoff", "duty", "duty_takeover", "set_todos", "update_plan", "allde_update_goal", "run_command", "get_command_output", "send_command_input", "cancel_command", "list_commands", "wait",
   "read_files", "read_image", "apply_patch", "search_files", "find_files", "list_directory", "get_diagnostics", "lsp", "bridge_ask_user", "present_files", "send_notification",
-  "tool_search", "web_fetch", "web_search", "subagent", "subagent_fork"
+  "tool_search", "web_fetch", "web_search", "subagent", "subagent_fork",
+  "see_now", "visible_browser", "allde_control", "allde_ai_chat",
+  "desktop_see", "desktop_inspect", "desktop_guide", "desktop_prompt", "desktop_wait",
+  "desktop_act", "desktop_uia", "desktop_send_text", "desktop_app"
 ]);
 
 /** Tokenizer-free estimate calibrated against real GPT/Codex/Claude tokenizers (including ~1.5 tok/char for CJK). */
@@ -50,8 +53,8 @@ const OC_SLIM_LEVELS = [
   { core: 200, other: 70, req: 50, opt: 0, title: false, annotations: "hints" },
   { core: 200, other: 70, req: 50, opt: 0, title: false, annotations: "hints", bare: true },
   { core: 200, other: 60, req: 40, opt: 0, title: false, annotations: "hints", bare: true, requiredOnly: true },
-  { core: 120, other: 40, req: 0, opt: 0, title: false, annotations: "none", bare: true, requiredOnly: true },
-  { core: 60, other: 0, req: 0, opt: 0, title: false, annotations: "none", bare: true, requiredOnly: true }
+  { core: 180, other: 50, req: 45, opt: 28, title: false, annotations: "none", bare: true, requiredOnly: true },
+  { core: 140, other: 30, req: 32, opt: 0, title: false, annotations: "none", bare: true, requiredOnly: true }
 ];
 const OC_SLIM_VALIDATION_KEYS = new Set(["minLength", "maxLength", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "default", "pattern", "format", "minItems", "maxItems", "uniqueItems", "additionalProperties", "minProperties", "maxProperties", "propertyNames", "$schema"]);
 

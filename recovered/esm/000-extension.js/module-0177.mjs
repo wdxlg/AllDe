@@ -5050,7 +5050,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
             const fbCustom = typeof request?.modeInstructions2?.content === "string" && request.modeInstructions2.content.trim() ? `\n\n${request.modeInstructions2.content.trim()}` : "";
             const fbExtTarget = externalFolder ? `\n\nTarget folder: ${JSON.stringify(externalFolder)} (use absolute paths).` : "";
             const fbPerm = ocPermissionNote.trim() ? `\n\n<permission_mode>\n${ocPermissionNote.trim()}\n</permission_mode>` : "";
-            return `<floatball_mode>\nTemporary FloatBall assistant (memory is strictly confined to this temporary conversation only): answer concisely or execute requested actions (such as desktop UI/mouse/keyboard control, screen inspection, or quick lookups) directly on step 1 without creating task cards or narrating plans beforehand. Only modify files if the user explicitly asks.\n</floatball_mode>${fbCustom}${fbExtTarget}${fbPerm}`;
+            return `<floatball_mode>\nTemporary FloatBall assistant (memory is strictly confined to this temporary conversation only): execute requested actions directly on step 1 without creating task cards or narrating plans beforehand. For any PC/screen/window/app request, call desktop_see / desktop_app / desktop_act / desktop_uia immediately yourself—NEVER ask the user to take a screenshot, move/hover their mouse, or operate the UI manually. Only modify code/files if the user explicitly asks.\n</floatball_mode>${fbCustom}${fbExtTarget}${fbPerm}`;
           }
           const goalEngaged = Boolean(goalRun?.engaged);
           const taskPlanningBlock = chatTaskPolicyEnabled

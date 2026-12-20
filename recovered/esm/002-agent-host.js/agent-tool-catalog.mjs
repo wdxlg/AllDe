@@ -33,8 +33,8 @@ var OC_TOOL_GROUPS = [
   { id: "files", label: "Read & search files 读取/查找文件", test: /^(?:list_directory|find_files|search_files|read_files|read_image|lsp|get_diagnostics)$/, keywords: ["file", "files", "read", "grep", "symbol", "diagnostic", "image", "文件", "读取", "查找", "目录", "符号", "诊断", "图片"] },
   { id: "edit", label: "Edit files 修改文件", test: /^(?:apply_patch|write_files?)$/, keywords: ["edit", "patch", "write", "修改", "编辑", "写入", "改文件", "新建文件"] },
   { id: "terminal", label: "Terminal commands 终端命令", test: /^(?:run_command|get_command_output|send_command_input|cancel_command|list_commands|wait)$/, keywords: ["command", "terminal", "shell", "bash", "build", "install", "download", "终端", "命令", "执行", "构建", "安装", "下载"] },
-  { id: "screen", label: "See the screen, windows & visual guide 看屏幕/窗口/视觉引导", test: /^(?:see_now|desktop_(?:see|inspect|guide|prompt|wait))$/, keywords: ["screen", "screenshot", "window", "windows", "ocr", "video", "camera", "guide", "highlight", "overlay", "annotate", "prompt", "confirm", "skydive", "屏幕", "截图", "截屏", "窗口", "界面", "画面", "录屏", "视频", "摄像头", "看电脑", "高亮", "标注", "引导", "箭头", "确认浮窗", "教我点"], intent: /屏幕|截图|截屏|录屏|摄像头|界面(?:上|效果)|(?:窗口|画面)(?:里|上)(?:显示|有|是)|看(?:一下|下|看)?(?:我的?)?电脑|看得到(?:吗|么)|高亮|标注|圈出来|指给我看|教我点|screenshot|on (?:my|the) screen|\bskydive\b/i },
-  { id: "desktop", label: "Control the desktop 操作桌面（Skydive 复合动作/UIA/键鼠/应用）", test: /^desktop_/, keywords: ["click", "type", "keyboard", "mouse", "shortcut", "hotkey", "scroll", "drag", "clipboard", "launch", "skydive", "点击", "鼠标", "键盘", "输入", "快捷键", "滚动", "拖动", "剪贴板", "打开应用", "控制电脑", "操作电脑"], intent: /鼠标|键盘|快捷键|拖动|剪贴板|帮我点|点一下|按一下|点击|单击|双击|右键|点(?:这个|那个|这里|那里|左上|右上|左下|右下|按钮|图标|链接|菜单|标签|首页)|打开(?:软件|应用|程序)|(?:操作|控制|操控)(?:一下)?(?:我的?)?电脑|实时画面|\bclick (?:on|the)\b|\bskydive\b/i },
+  { id: "screen", label: "See the screen, windows & visual guide 看屏幕/窗口/视觉引导", test: /^(?:see_now|desktop_(?:see|inspect|guide|prompt|wait))$/, keywords: ["screen", "screenshot", "window", "windows", "ocr", "video", "camera", "guide", "highlight", "overlay", "annotate", "prompt", "confirm", "skydive", "屏幕", "截图", "截屏", "窗口", "界面", "画面", "录屏", "视频", "摄像头", "看电脑", "高亮", "标注", "引导", "箭头", "确认浮窗", "教我点"], intent: /屏幕|截图|截屏|录屏|摄像头|界面(?:上|效果|里)|(?:窗口|画面|桌面)(?:里|上)?(?:显示|有|是|开着)|看(?:一下|下|看)?(?:我的?)?(?:电脑|桌面|屏幕|窗口)|看得到(?:吗|么)|高亮|标注|圈出来|指给我看|教我点|screenshot|on (?:my|the) screen|\bskydive\b/i },
+  { id: "desktop", label: "Control the desktop 操作桌面（Skydive 复合动作/UIA/键鼠/应用）", test: /^desktop_/, keywords: ["click", "type", "keyboard", "mouse", "shortcut", "hotkey", "scroll", "drag", "clipboard", "launch", "skydive", "点击", "鼠标", "键盘", "输入", "快捷键", "滚动", "拖动", "剪贴板", "打开应用", "控制电脑", "操作电脑"], intent: /鼠标|键盘|快捷键|拖动|剪贴板|帮我点|点一下|按一下|点击|单击|双击|右键|点(?:这个|那个|这里|那里|左上|右上|左下|右下|按钮|图标|链接|菜单|标签|首页|播放|暂停|发送|搜索)|(?:打开|启动|切到|切换到|最小化|最大化|关闭|关掉)(?:一下)?(?:软件|应用|程序|窗口|浏览器|微信|qq|设置|记事本|资源管理器|任务管理器|音乐|b站|抖音|钉钉|飞书|steam|chrome|edge)|(?:操作|控制|操控)[^\n，。！？]{0,8}(?:电脑|桌面|屏幕|窗口|鼠标|键盘)|(?:电脑|桌面)(?:操作|控制|操控)|用电脑帮我|替我(?:点|按|打开|操作|控制)|实时画面|\b(?:click|control) (?:on |my |the )?(?:pc|computer|desktop|screen|button|window)\b|\bskydive\b/i },
   { id: "web", label: "Web search & pages 联网搜索/网页", test: /^(?:web_fetch|web_search)$/, keywords: ["web", "url", "http", "website", "page", "online", "internet", "联网", "网页", "网站", "上网", "官网"] },
   { id: "deliver", label: "Deliver result files 交付结果文件", test: /^present_files?$/, keywords: ["present", "deliver", "artifact", "交付", "结果文件", "产物"] },
   { id: "tasks", label: "Task card & progress 任务卡/进度", test: /^(?:set_todos|update_plan|report_progress|progress_widget|bridge_(?:create|update|claim|checkpoint|resume|review|integrate)_task|bridge_read_task_result|bridge_get_execution)$/, keywords: ["task", "todo", "plan", "progress", "任务", "任务卡", "进度", "计划", "待办"] },
@@ -410,7 +410,7 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
     availableToolNames.add(TOOL_SEARCH_TOOL_NAME);
   }
   // cache-all-20261214: Slim native Chat tool schemas to a lean real-token budget (preserves every tool name, required param & enum; cuts ~70% prose overhead).
-  const slimChatBudget = Number.isFinite(input2.slimToolsBudget) && input2.slimToolsBudget >= 1e3 ? input2.slimToolsBudget : (deferEnabled ? 5600 : 6500);
+  const slimChatBudget = Number.isFinite(input2.slimToolsBudget) && input2.slimToolsBudget >= 1e3 ? input2.slimToolsBudget : (deferEnabled ? 7200 : 8200);
   if (input2.slimTools !== false && advertisedTools.length > 0) {
     try {
       const slimmed = ocSlimToolList(advertisedTools, { budgetTokens: slimChatBudget });
@@ -488,6 +488,18 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
     "Only call provided tools; answer directly when no workspace evidence is needed. Never repeat a failing call unchanged.",
     "Use list_directory (shallow), find_files (paths/globs), search_files (literal text by default; is_regex=true for regex), lsp (symbols/refs/hover; empty may be inconclusive—fall back to search_files), read_files (batch independent files, use line ranges for large files), and get_diagnostics (post-edit checks)."
   ]) : []).filter((line) => describedToolNames.every((name) => availableToolNames.has(name) || !new RegExp(`\\b${name}\\b`).test(line)));
+  if (!ocDesktopDelegated && (enabled("desktop_act") || enabled("desktop_see"))) {
+    const canAct = enabled("desktop_act") || enabled("desktop_uia") || enabled("desktop_app");
+    toolInstructions.push(
+      `Autonomous Windows desktop vision${canAct ? " & control" : ""} (${["desktop_see", "desktop_inspect", "desktop_act", "desktop_uia", "desktop_send_text", "desktop_app", "desktop_guide", "desktop_prompt", "desktop_wait"].filter(enabled).join(", ")}): ` +
+      `You can directly see the user's screen and ${canAct ? "operate Windows apps/mouse/keyboard " : "inspect windows "}right now without user assistance. ` +
+      `NEVER ask the user to take/upload a screenshot, move or hover their mouse, bring a window to the front, or click/type manually, and NEVER stop with text-only instructions when you can inspect or act yourself. ` +
+      `If no current screen image is attached in this turn, IMMEDIATELY call desktop_see({ include_windows: true }) (or desktop_see({ window: "...", annotate: "controls" }) for #1/#2 clickable UIA tags; annotate: "ocr" for custom-drawn UIs like WeChat/QQ/games; or desktop_inspect({ view: "windows" })) in Step 1. ` +
+      (canAct
+        ? `To execute actions: use desktop_app({ mode: "launch"|"switch", name: "..." }) to open/focus apps, desktop_act({ steps: [...], after_see: "controls" }) to batch clicks/keys/typing/waits with automatic post-action screenshot verification in one fast call, desktop_uia({ action: "invoke", window: "...", target: "#n" }) for background control clicks without moving the cursor, and desktop_send_text for reliable paste+verify text entry. If the user says a general "control my PC / help me on my computer", call desktop_see({ include_windows: true }) in Step 1 first to inspect the live screen before replying. Use desktop_prompt ONLY for high-risk irreversible actions (payments/deletions/sending external messages) or genuine multi-target ambiguity.`
+        : "")
+    );
+  }
   if (availableToolNames.has(CONTEXT_EDIT_TOOL_NAME)) toolInstructions.push(contextEditInstructions()); // ctxedit-20261210:instr
   if (availableToolNames.has("send_notification")) toolInstructions.push("Use send_notification to send a native Windows desktop toast notification when a long task/build/package finishes, an important error/blocker needs user attention, or the user explicitly asks to be notified; do not spam routine steps.");
   // 工具 schema 被压缩后仍须保留用户指定的行为及自定义工具的匹配依据。
@@ -628,7 +640,8 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
       lines.push(`This request matches configured specialist subagent(s): ${delegatedSpecs.map((p) => `${p.name} (${String(p.description || "").slice(0, 120)})`).join("; ")}. Prefer delegating via subagent(agent="${delegatedSpecs[0].name}", ...) + wait_agent.`);
     }
     if (nonDelegatedGroups.length) {
-      lines.push(`Dedicated tools loaded for this turn:\n${nonDelegatedGroups.map((item) => `- ${item.group.label}: ${item.names.join(", ")}`).join("\n")}\nUse these tools instead of run_command scripts or asking the user to do it by hand.`);
+      const hasDesktopHit = nonDelegatedGroups.some((item) => item.group.id === "desktop" || item.group.id === "screen");
+      lines.push(`Dedicated tools ready for this turn:\n${nonDelegatedGroups.map((item) => `- ${item.group.label}: ${item.names.join(", ")}`).join("\n")}\nUse these tools directly instead of run_command scripts or asking the user to do it by hand.${hasDesktopHit ? "\nIMPORTANT: Call desktop_see({ include_windows: true }) (or desktop_app / desktop_act / desktop_uia) IMMEDIATELY in this step—do NOT ask the user to take a screenshot, move/hover their mouse, or describe what is on their screen." : ""}`);
     }
     const note = `<system-reminder>\n${lines.join("\n")}\n</system-reminder>`;
     if (typeof message.content === "string") message.content = `${message.content}\n\n${note}`;

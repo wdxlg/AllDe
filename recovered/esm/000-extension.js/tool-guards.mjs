@@ -78,6 +78,7 @@ export async function runWithToolTimeout(toolName, ms, callerSignal, fn) {
 // Never spill results the model must read whole, that page themselves, or that are already images.
 const SPILL_EXEMPT = new Set([
   'bridge_batch', 'read_files', 'read_file', 'read_image', 'see_now', 'get_command_output',
+  'desktop_see', 'desktop_act', 'desktop_inspect',
   'start', 'bridge_get_effective_rules', 'bridge_acknowledge_rules', 'set_todos', 'update_plan', 'report_progress', 'send_notification',
   'bridge_ask_user', 'list_skills', 'bridge_memory_brief', 'bridge_memory_recall', 'allde_control', 'allde_ai_chat'
 ]);
