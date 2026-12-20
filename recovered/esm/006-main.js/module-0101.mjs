@@ -34,10 +34,10 @@ function resolveAllDeWindowMaterial(configurationService, windowSettings) {
   if (raw === "none" || raw === "off" || raw === false) {
     return "none";
   }
-  if (raw === "tabbed") {
-    return "tabbed";
+  if (raw === "mica") {
+    return "mica";
   }
-  return "mica";
+  return "tabbed";
 }
 
 function defaultBrowserWindowOptions(accessor, windowState, overrides, webPreferences) {
@@ -116,7 +116,8 @@ function defaultBrowserWindowOptions(accessor, windowState, overrides, webPrefer
   }
   if (hideNativeTitleBar) {
     options.titleBarStyle = "hidden";
-    if (!isMacintosh) {
+    options.autoHideMenuBar = true;
+    if (!isMacintosh && winMaterial === "none") {
       options.frame = false;
     }
     if (useWindowControlsOverlay(configurationService)) {

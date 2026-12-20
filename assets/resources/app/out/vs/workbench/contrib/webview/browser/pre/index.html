@@ -5,7 +5,7 @@
 	<meta charset="UTF-8">
 
 	<meta http-equiv="Content-Security-Policy"
-		content="default-src 'none'; script-src 'sha256-V9zoE1zZY8aQSfKAnsyFbVb/VGnbT3U+dd31hWgdPUk=' 'self'; frame-src 'self'; style-src 'unsafe-inline';">
+		content="default-src 'none'; script-src 'sha256-TlTaCOrvYPaFb2OlGaNVJtRQHTvNpJWB7pu6V6lxTeg=' 'self'; frame-src 'self'; style-src 'unsafe-inline';">
 
 	<!-- Disable pinch zooming -->
 	<meta name="viewport"
@@ -242,12 +242,19 @@
 		@media (prefers-reduced-motion: reduce) {
 			:root[data-allde-ui="1"] { scroll-behavior: auto; }
 		}
+		@keyframes alldeWvPaneIn {
+			from { opacity: 0; transform: translateY(5px); }
+			to { opacity: 1; transform: none; }
+		}
 		@media (prefers-reduced-motion: no-preference) {
 			:where(:root[data-allde-ui="1"] button:not(:disabled, [role="tab"], [role="switch"], .tab, .wk-tab, .vs-tab, .tile)) {
 				transition: background-color var(--ad-ease), border-color var(--ad-ease), color var(--ad-ease), opacity var(--ad-ease), transform 120ms cubic-bezier(0.2, 0, 0, 1);
 			}
 			:where(:root[data-allde-ui="1"] button:not(:disabled, [role="tab"], [role="switch"], .tab, .wk-tab, .vs-tab, .tile)):active {
-				transform: scale(0.984);
+				transform: scale(0.97);
+			}
+			:root[data-allde-ui="1"]:not([data-allde-boot="1"]) :is(.pane.active, .wk-view:not(.wk-hidden), #form:not(.hidden), #insightsWrap:not(.hidden), main > section:not([hidden]):not(.hidden)) {
+				animation: alldeWvPaneIn 175ms var(--ad-ease-flyout) both;
 			}
 		}
 		:root[data-allde-ui="1"] [hidden] {

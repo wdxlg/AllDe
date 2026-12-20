@@ -21,16 +21,17 @@ AllDe 全端（主工作台、所有内置 Webview 面板、云服务器、设�
 
 | 维度 | 规范值 | 说明 |
 |---|---|---|
-| 空间材质 | Windows 11 原生 DWM `mica` / `tabbed`（`allde.window.material`）+ 实心圆角内容岛屿 | 顶栏/侧栏/状态栏单层半透承接系统壁纸色温，编辑区与聊天岛屿保持 100% 实心高对比与 `10px` 圆角 |
-| 表面层级 | `--ad-bg-canvas` / `--ad-bg-1` / `--ad-bg-2` / `--ad-bg-input` / `--ad-bg-menu` | 同色相精细明度台阶，深色高对比正文 `#DFE2E7` / `#E3E6EC` |
-| 环境微描边 | `--ad-surface-stroke`（暗色 `rgba(255,255,255,0.055)` / 亮色 `rgba(0,0,0,0.06)`） | 卡片、输入框、内容岛屿静止极淡 1px 材质微高光；宏观外壳禁止悬停闪白线 |
-| 悬停/聚焦描边 | `--ad-line-hover`（暗色 `rgba(255,255,255,0.14~0.15)` / 亮色 `rgba(0,0,0,0.14~0.15)`） | 仅可交互控件与卡片在悬停/聚焦时平滑提亮 |
+| 现代 Bento 悬浮架构 | 默认开启 `workbench.experimental.modernUI: true` | 启用 `floating-panels` 悬浮圆角岛屿、`modern-ui-tabs` 胶囊页签、`modern-ui` 胶囊活动栏与内缩胶囊列表行 |
+| 空间材质与亚克力浮层 | Windows 11 原生 DWM `tabbed`（Mica Alt，`allde.window.material` 可选 `tabbed`/`mica`/`none`）+ Acrylic 毛玻璃弹层 | 顶栏/底座半透承接系统壁纸色温（启用材质时不设 `frame: false` 以激活 Win32 DWM 背景合成）；菜单/命令面板/悬停框采用 `backdrop-filter: blur(22px) saturate(150%)` |
+| 4 级明度纵深层级 | 暗色 `#0B0D12` → `#141720` → `#191D27` → `#272D3D`；亮色 `#E6ECF5` → `#F6F8FC` → `#FFFFFF` → `#E4EFFC` | 外壳底座、侧栏/聊天卡片、主编辑器岛屿、活跃胶囊页签四层明度拉开，配合 `--ad-bg-*` 令牌与高对比正文 |
+| 环境微描边与高光 | `--ad-surface-stroke` + 岛屿顶部 `inset 0 1px 0` 高光边缘 | 卡片、输入框、内容岛屿具备立体顶部微高光与柔和投影；宏观外壳禁止悬停闪白线 |
+| 悬停/聚焦描边 | `--ad-line-hover`（暗色 `rgba(255,255,255,0.14~0.15)` / 亮色 `rgba(0,0,0,0.14~0.15)`） | 仅可交互控件、AI 输入舱与卡片在悬停/聚焦时平滑提亮 |
 | 细分割线 | `--ad-line-subtle`（`color-mix(in srgb, var(--vscode-foreground) 7%, transparent)`） | 仅用于区块分割，不用于组件外框 |
-| 圆角体系 | `--ad-radius-s: 6px`（按钮/输入/标签）、`--ad-radius-m: 8px`（下拉/弹层/次级容器）、`--ad-radius-l: 12px`（卡片/面板/命令面板） | 禁止在控件与卡片上使用 `2px` 尖角 |
+| 圆角体系 | `--ad-radius-s: 6px`、`--ad-radius-m: 8px`、`--ad-radius-l: 12px`；工作台令牌 `4/6/8/11/14px` | 禁止在控件与卡片上使用 `2px` 尖角；用户聊天气泡采用 `14px 14px 4px 14px` 非对称现代圆角 |
 | 光学字体栈 | `"Segoe UI Variable Text", "Segoe WPC", "Segoe UI", "HarmonyOS Sans SC", "Microsoft YaHei UI"` | 全局可变字重与清晰中英混排，代码等宽优先 `Cascadia Code` / `Cascadia Mono` |
-| 主题强调色 | `--ad-accent`（`var(--vscode-button-background)` / `var(--vscode-textLink-foreground)`） | 仅用于主 CTA 按钮、选中竖条、活跃页签下划线 |
+| 主题强调色 | `--ad-accent`（`var(--vscode-button-background)` / `var(--vscode-textLink-foreground)`） | 仅用于主 CTA 按钮、选中竖条、胶囊活动栏激活态与活跃页签 |
 | 聚焦反馈 | 禁用蓝色 `:focus` / `outline: 1px solid var(--vscode-focusBorder)` | 键盘 `:focus-visible` 统一使用 `--ad-line-hover` |
-| 物理阻尼动效 | `--ad-ease: 140ms cubic-bezier(0.2, 0, 0, 1)`，浮层 `--ad-ease-flyout: 160ms cubic-bezier(0.16, 1, 0.3, 1)` | 按钮按下采用合成层微缩放 `scale(0.984)` 触觉回弹（严禁移动虚拟列表行），默认开启列表与编辑器惯性平滑滚动 |
+| 物理阻尼动效 | `--ad-ease: 140ms cubic-bezier(0.2, 0, 0, 1)`，浮层 `--ad-ease-flyout: 160ms cubic-bezier(0.16, 1, 0.3, 1)` | 按钮按下采用合成层微弹簧缩放（`scale(0.968)` / Webview `scale(0.97)`，严禁移动虚拟列表行），面板与页签切换具备 `175ms~180ms` 平滑滑入动效（`alldePaneGlideIn` / `alldeWvPaneIn`），默认开启列表与编辑器惯性平滑滚动 |
 
 ## 3. 严禁重新引入的历史错误写法（红线）
 

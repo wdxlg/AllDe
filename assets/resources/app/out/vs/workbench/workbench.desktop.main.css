@@ -58616,8 +58616,7 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 }
 /* ===== /allde-modal-open-smooth-20261220 ===== */
 /* ===== allde-fluent-polish-20261221 =====
- * Windows 11 Fluent 空间材质（Mica 外壳 + 实心高对比内容岛屿）、光学可变字体栈、
- * 140ms 物理阻尼过渡、微按压触觉反馈、浮层入场动画与流式对话平滑优化。 */
+ * Windows 11 Tabbed Mica 外壳 + 悬浮 Bento 四层明度卡片 + 胶囊页签 + 亚克力毛玻璃浮层 + 视图切换丝滑入场 */
 .monaco-workbench.windows {
   font-family: "Segoe UI Variable Text", "Segoe WPC", "Segoe UI", sans-serif;
   --monaco-monospace-font: "Cascadia Code", "Cascadia Mono", Consolas, "Microsoft YaHei UI", "Courier New", monospace;
@@ -58632,19 +58631,27 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 .monaco-workbench {
   --ad-ease: 140ms cubic-bezier(0.2, 0, 0, 1);
   --ad-hover-ease: 140ms cubic-bezier(0.2, 0, 0, 1);
-  --ad-flyout-ease: 160ms cubic-bezier(0.16, 1, 0.3, 1);
-  --ad-line-hover: rgba(255, 255, 255, 0.14);
+  --ad-flyout-ease: 170ms cubic-bezier(0.16, 1, 0.3, 1);
+  --ad-line-hover: rgba(255, 255, 255, 0.16);
   --ad-line-focus: var(--ad-line-hover);
-  --ad-surface-stroke: rgba(255, 255, 255, 0.055);
-  --ad-zone-side-solid: color-mix(in srgb, var(--vscode-sideBar-background) 80%, #000);
-  --ad-shadow-flyout: 0 16px 42px rgba(0, 0, 0, 0.44), 0 4px 12px rgba(0, 0, 0, 0.22);
+  --ad-surface-stroke: rgba(255, 255, 255, 0.08);
+  --ad-card-bg: var(--vscode-surface-background, #141720);
+  --ad-card-border: rgba(255, 255, 255, 0.085);
+  --ad-card-shadow: 0 6px 20px rgba(0, 0, 0, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  --ad-zone-side-solid: var(--vscode-titleBar-activeBackground, #0B0D12);
+  --ad-shadow-flyout: 0 20px 52px rgba(0, 0, 0, 0.50), 0 4px 14px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --modern-ui-floating-card-margin: 6px;
+  --modern-ui-floating-card-outer-margin: 6px;
 }
 .monaco-workbench.vs,
 .monaco-workbench.hc-light {
-  --ad-line-hover: rgba(0, 0, 0, 0.14);
-  --ad-surface-stroke: rgba(0, 0, 0, 0.06);
-  --ad-zone-side-solid: color-mix(in srgb, var(--vscode-sideBar-background) 96%, #000);
-  --ad-shadow-flyout: 0 14px 36px rgba(0, 0, 0, 0.13), 0 3px 10px rgba(0, 0, 0, 0.06);
+  --ad-line-hover: rgba(0, 0, 0, 0.15);
+  --ad-surface-stroke: rgba(0, 0, 0, 0.075);
+  --ad-card-bg: var(--vscode-surface-background, #F6F8FC);
+  --ad-card-border: rgba(0, 0, 0, 0.08);
+  --ad-card-shadow: 0 4px 14px rgba(15, 28, 52, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.90);
+  --ad-zone-side-solid: var(--vscode-titleBar-activeBackground, #E6ECF5);
+  --ad-shadow-flyout: 0 18px 44px rgba(15, 28, 52, 0.15), 0 4px 12px rgba(15, 28, 52, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.92);
 }
 
 :is(.ai-customization-management-editor, .allde-bridge, .interactive-session, .interactive-input-part, .allde-bridge-task-shelf, .voice-agent-controls-wrapper)
@@ -58660,75 +58667,155 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   transition-delay: 0s !important;
 }
 
-/* Windows 11 单层 Mica 外壳混色（避免多层半透明叠加变暗），主内容区保持 100% 实心高对比并带 1px 静态环境微高光 */
+/* ---- 1. Windows 11 Tabbed Mica 半透底壳 + 四大高对比实心 Bento 悬浮卡片 ---- */
+.monaco-workbench:not(.hc-black):not(.hc-light),
+.monaco-workbench.floating-panels:not(.hc-black):not(.hc-light) > .monaco-grid-view {
+  background-color: var(--ad-zone-side-solid) !important;
+}
 .monaco-workbench.windows:not(.hc-black):not(.hc-light) {
-  background-color: color-mix(in srgb, var(--ad-zone-side-solid) 78%, transparent) !important;
+  background-color: color-mix(in srgb, var(--ad-zone-side-solid) 52%, transparent) !important;
 }
 .monaco-workbench.windows.vs:not(.hc-light) {
-  background-color: color-mix(in srgb, var(--ad-zone-side-solid) 76%, transparent) !important;
+  background-color: color-mix(in srgb, var(--ad-zone-side-solid) 56%, transparent) !important;
 }
-.monaco-workbench.windows:not(.hc-black):not(.hc-light) :is(
+.monaco-workbench.windows.floating-panels:not(.hc-black):not(.hc-light) > .monaco-grid-view {
+  background-color: transparent !important;
+}
+.monaco-workbench:not(.hc-black):not(.hc-light) :is(
   .part.titlebar,
-  .part.activitybar,
-  .part.sidebar,
-  .part.sidebar > .title,
-  .part.sidebar > .composite.title,
-  .part.sidebar .composite.header-or-footer,
   .part.statusbar:not(.debugging):not(.status-border-top-remote)
 ) {
-  --vscode-sideBar-background: transparent;
-  --vscode-sideBarStickyScroll-background: var(--ad-zone-side-solid);
   --vscode-titleBar-activeBackground: transparent;
   --vscode-titleBar-inactiveBackground: transparent;
   --vscode-statusBar-background: transparent;
   --vscode-statusBar-noFolderBackground: transparent;
-  --vscode-activityBar-background: transparent;
   background-color: transparent !important;
 }
+
+/* 左侧活动栏 + 侧边栏恢复独立悬浮卡片质感（不再跟底壳混成一团） */
+.monaco-workbench:not(.hc-black):not(.hc-light) :is(
+  .part.activitybar,
+  .part.sidebar,
+  .part.sidebar > .title,
+  .part.sidebar > .composite.title,
+  .part.sidebar .composite.header-or-footer
+) {
+  --vscode-sideBar-background: var(--ad-card-bg);
+  --vscode-sideBarStickyScroll-background: var(--ad-card-bg);
+  --vscode-activityBar-background: var(--ad-card-bg);
+  background-color: var(--ad-card-bg) !important;
+}
 .monaco-workbench:not(.hc-black):not(.hc-light) .part.auxiliarybar {
-  background-color: var(--vscode-sideBar-background) !important;
+  --vscode-sideBar-background: var(--ad-card-bg);
+  background-color: var(--ad-card-bg) !important;
 }
 .monaco-workbench:not(.hc-black):not(.hc-light) .part.panel {
-  background-color: var(--vscode-panel-background, var(--vscode-sideBar-background)) !important;
+  background-color: var(--vscode-panel-background, var(--ad-card-bg)) !important;
 }
-.monaco-workbench:not(.hc-black):not(.hc-light) :is(.part.editor, .part.auxiliarybar, .part.panel) {
-  border-radius: 10px;
-  box-shadow: inset 0 0 0 1px var(--ad-surface-stroke);
+.monaco-workbench.floating-panels:not(.hc-black):not(.hc-light):not(.modern-ui-compact) :is(.part.sidebar, .part.auxiliarybar, .part.panel, .part.editor) {
+  border-color: var(--ad-card-border) !important;
+  box-shadow: var(--ad-card-shadow) !important;
+}
+.monaco-workbench.floating-panels:not(.hc-black):not(.hc-light):not(.modern-ui-compact) .part.activitybar {
+  border-color: var(--ad-card-border) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055) !important;
+}
+.monaco-workbench.vs.floating-panels:not(.hc-light):not(.modern-ui-compact) .part.activitybar {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.90) !important;
+}
+.monaco-workbench.floating-panels:not(.hc-black):not(.hc-light):not(.modern-ui-compact):not(.nosidebar) .part.activitybar.left {
+  border-right: 1px solid color-mix(in srgb, var(--vscode-foreground) 5%, transparent) !important;
+}
+.monaco-workbench.floating-panels:not(.hc-black):not(.hc-light):not(.modern-ui-compact):not(.noactivitybar) .part.sidebar.left {
+  border-left-color: transparent !important;
 }
 
-/* 侧栏与命令面板列表行：6px 圆角悬浮胶囊感（不动虚拟列表行尺寸与 transform） */
+/* ---- 2. 现代胶囊页签、活动栏胶囊指示器与顶栏磨砂搜索框 ---- */
+.monaco-workbench .part.titlebar .command-center-center {
+  border-radius: 8px !important;
+  padding: 0 4px !important;
+  transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1), border-color 150ms cubic-bezier(0.2, 0, 0, 1), transform 120ms cubic-bezier(0.2, 0, 0, 1) !important;
+}
+.modern-ui-tabs.monaco-workbench .part.editor .tabs-container > .tab > .tab-fill {
+  border-radius: 7px !important;
+  transition: background-color 155ms cubic-bezier(0.2, 0, 0, 1), box-shadow 155ms cubic-bezier(0.2, 0, 0, 1), transform 130ms cubic-bezier(0.2, 0, 0, 1) !important;
+}
+.modern-ui-tabs.monaco-workbench:not(.vs):not(.hc-black):not(.hc-light) .part.editor .tabs-container > .tab.active > .tab-fill {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.11), 0 2px 6px rgba(0, 0, 0, 0.24) !important;
+}
+.modern-ui-tabs.monaco-workbench.vs:not(.hc-light) .part.editor .tabs-container > .tab.active > .tab-fill {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 1px 4px rgba(0, 65, 140, 0.08) !important;
+}
+.modern-ui .activitybar > .content :not(.monaco-menu) > .monaco-action-bar .action-item .active-item-indicator {
+  border-radius: 8px !important;
+  transition: background-color 160ms cubic-bezier(0.16, 1, 0.3, 1), transform 160ms cubic-bezier(0.16, 1, 0.3, 1), opacity 140ms ease !important;
+}
+.modern-ui .activitybar > .content :not(.monaco-menu) > .monaco-action-bar .action-item.checked .active-item-indicator {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
 .monaco-workbench :is(.part.sidebar, .part.auxiliarybar) .monaco-list .monaco-list-row {
   border-radius: 6px;
-  transition: background-color 110ms cubic-bezier(0.2, 0, 0, 1);
-}
-.monaco-workbench .part.editor .tabs-container > .tab {
-  transition: background-color 130ms cubic-bezier(0.2, 0, 0, 1), color 130ms cubic-bezier(0.2, 0, 0, 1) !important;
+  transition: background-color 115ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-/* 对话主输入框：Win11 旗舰级悬浮质感，静止微内环 + 悬停/聚焦柔和抬升 */
+/* ---- 3. 现代对话用户气泡 + 旗舰级发光输入框 ---- */
+.monaco-workbench:not(.hc-black):not(.hc-light) .interactive-session .interactive-item-container.interactive-request .value .rendered-markdown {
+  border-radius: 14px 14px 4px 14px !important;
+  border: 1px solid color-mix(in srgb, var(--vscode-textLink-foreground, #52B2DC) 26%, transparent) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 8px rgba(0, 0, 0, 0.12) !important;
+}
+.monaco-workbench.vs:not(.hc-light) .interactive-session .interactive-item-container.interactive-request .value .rendered-markdown {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 6px rgba(0, 80, 170, 0.06) !important;
+}
 :is(.interactive-session, .interactive-input-part) .chat-input-container:not(#allde-ui-lines):not(#allde-fluent) {
-  border-radius: 12px !important;
-  border: 1px solid var(--ad-surface-stroke) !important;
-  box-shadow: 0 3px 14px rgba(0, 0, 0, 0.14) !important;
-  transition: border-color 150ms cubic-bezier(0.2, 0, 0, 1), box-shadow 150ms cubic-bezier(0.2, 0, 0, 1), background-color 150ms cubic-bezier(0.2, 0, 0, 1) !important;
+  border-radius: 14px !important;
+  background-color: var(--vscode-agentsChatInput-background, color-mix(in srgb, var(--vscode-foreground) 5.5%, var(--ad-card-bg))) !important;
+  border: 1px solid var(--ad-card-border) !important;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.07) !important;
+  transition: border-color 160ms cubic-bezier(0.2, 0, 0, 1), box-shadow 160ms cubic-bezier(0.2, 0, 0, 1), background-color 160ms cubic-bezier(0.2, 0, 0, 1) !important;
 }
 .monaco-workbench.vs :is(.interactive-session, .interactive-input-part) .chat-input-container:not(#allde-ui-lines):not(#allde-fluent) {
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04) !important;
+  box-shadow: 0 4px 14px rgba(15, 28, 52, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.95) !important;
 }
-:is(.interactive-session, .interactive-input-part) .chat-input-container:is(:hover, .focused, :focus-within):not(#allde-ui-lines):not(#allde-fluent) {
+:is(.interactive-session, .interactive-input-part) .chat-input-container:hover:not(.focused):not(:focus-within):not(#allde-ui-lines):not(#allde-fluent) {
   border-color: var(--ad-line-hover) !important;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.20) !important;
 }
-.monaco-workbench.vs :is(.interactive-session, .interactive-input-part) .chat-input-container:is(:hover, .focused, :focus-within):not(#allde-ui-lines):not(#allde-fluent) {
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.07) !important;
+:is(.interactive-session, .interactive-input-part) .chat-input-container:is(.focused, :focus-within):not(#allde-ui-lines):not(#allde-fluent) {
+  border-color: color-mix(in srgb, var(--vscode-textLink-foreground, #52B2DC) 48%, transparent) !important;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.28), 0 0 0 2px color-mix(in srgb, var(--vscode-textLink-foreground, #52B2DC) 14%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.09) !important;
+}
+.monaco-workbench.vs :is(.interactive-session, .interactive-input-part) .chat-input-container:is(.focused, :focus-within):not(#allde-ui-lines):not(#allde-fluent) {
+  box-shadow: 0 6px 22px rgba(0, 80, 170, 0.09), 0 0 0 2px color-mix(in srgb, var(--vscode-textLink-foreground, #0067C0) 14%, transparent) !important;
+}
+:is(.interactive-session, .interactive-input-part) .chat-input-container :is(.chat-editor-container, .monaco-editor, .monaco-editor .overflow-guard, .monaco-editor.focused):not(#allde-fluent) {
+  outline: none !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  background-color: transparent !important;
 }
 
-/* 聊天与自定义卡片：静止极淡 1px 表面微描边，层次稳固不漂浮 */
 .monaco-workbench :is(.allde-bridge .allde-bridge-card, .oc-chat-changes, .oc-chat-related, .oc-chat-artifact, .oc-inline-live-html, .interactive-session .interactive-result-code-block):not(:hover):not(#allde-ui-lines):not(#allde-fluent) {
   border-color: var(--ad-surface-stroke) !important;
 }
 
-/* 按钮触觉微按压回弹（仅合成层 scale，绝不触碰 .monaco-list-row） */
+/* ---- 4. 弹簧触觉微按压回弹与视图切换丝滑滑入动效 ---- */
+@keyframes alldePaneGlideIn {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes alldeEditorFadeIn {
+  from { opacity: 0.42; }
+  to { opacity: 1; }
+}
+@keyframes alldeFlyoutFadeIn {
+  from { opacity: 0; transform: translateY(4px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes alldeToastSlideIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .monaco-workbench:not(.monaco-reduce-motion) :is(
     .monaco-button:not(.disabled),
@@ -58740,78 +58827,114 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
     .oc-sessions-permission,
     .part.titlebar .command-center-center
   ):active {
-    transform: scale(0.982);
+    transform: scale(0.968);
+  }
+  .monaco-workbench:not(.monaco-reduce-motion) .part.activitybar .action-item:active .action-label,
+  .monaco-workbench:not(.monaco-reduce-motion) .modern-ui-tabs .part.editor .tabs-container > .tab:active > .tab-fill {
+    transform: scale(0.95);
+  }
+  .monaco-workbench:not(.monaco-reduce-motion) .pane-composite-part > .content > .composite:not(.hidden) {
+    animation: alldePaneGlideIn 180ms var(--ad-flyout-ease) both;
+  }
+  .monaco-workbench:not(.monaco-reduce-motion) .part.editor .editor-container > .editor-instance {
+    animation: alldeEditorFadeIn 145ms cubic-bezier(0.2, 0, 0, 1) both;
   }
 }
 
-/* 浮层（Command Palette / Hover / Suggest / Toast / Menu）圆角、多层景深阴影与阻尼入场 */
-@keyframes alldeFlyoutFadeIn {
-  from { opacity: 0; transform: translateY(3px) scale(0.99); }
-  to { opacity: 1; transform: none; }
-}
-@keyframes alldeToastSlideIn {
-  from { opacity: 0; transform: translateY(8px) scale(0.985); }
-  to { opacity: 1; transform: none; }
-}
-.monaco-workbench .quick-input-widget:not(.quick-input-widget-overlay) {
+/* ---- 5. Windows 11 亚克力毛玻璃浮层（Command Palette / Hover / Suggest / Toast / Picker） ---- */
+.monaco-workbench:not(.hc-black):not(.hc-light) .quick-input-widget:not(.quick-input-widget-overlay) {
   border-radius: 12px !important;
   overflow: hidden;
+  background-color: color-mix(in srgb, var(--vscode-quickInput-background, #1E2330) 80%, transparent) !important;
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
   box-shadow: var(--ad-shadow-flyout) !important;
 }
+.monaco-workbench:not(.hc-black):not(.hc-light) .quick-input-titlebar {
+  background-color: transparent !important;
+}
+.monaco-workbench:not(.hc-black):not(.hc-light) .quick-input-widget .quick-input-header {
+  padding: 8px 8px 6px !important;
+}
+.monaco-workbench:not(.hc-black):not(.hc-light) .quick-input-widget .monaco-inputbox {
+  border-radius: 8px !important;
+  background-color: color-mix(in srgb, var(--vscode-foreground) 5%, transparent) !important;
+  border-color: var(--ad-surface-stroke) !important;
+}
+.monaco-workbench:not(.hc-black):not(.hc-light) .quick-input-widget .monaco-inputbox.synthetic-focus {
+  outline-color: var(--ad-line-hover) !important;
+  border-color: var(--ad-line-hover) !important;
+}
 .monaco-workbench .quick-input-list .monaco-list-row {
+  left: 6px !important;
+  right: 6px !important;
+  width: auto !important;
   border-radius: 6px;
 }
-.monaco-workbench .monaco-hover {
-  border-radius: 8px !important;
+.monaco-workbench:not(.hc-black):not(.hc-light) .monaco-hover {
+  border-radius: 10px !important;
+  background-color: color-mix(in srgb, var(--vscode-editorHoverWidget-background, #1F2432) 82%, transparent) !important;
+  backdrop-filter: blur(20px) saturate(145%);
+  -webkit-backdrop-filter: blur(20px) saturate(145%);
   box-shadow: var(--ad-shadow-flyout) !important;
 }
 .monaco-workbench:not(.monaco-reduce-motion) .monaco-hover.fade-in {
-  animation: alldeFlyoutFadeIn 145ms var(--ad-flyout-ease) both;
+  animation: alldeFlyoutFadeIn 155ms var(--ad-flyout-ease) both;
 }
-.monaco-workbench .monaco-editor .suggest-widget {
-  border-radius: 8px !important;
+.monaco-workbench:not(.hc-black):not(.hc-light) .monaco-editor .suggest-widget {
+  border-radius: 10px !important;
   overflow: hidden;
+  background-color: color-mix(in srgb, var(--vscode-editorSuggestWidget-background, #1F2432) 84%, transparent) !important;
+  backdrop-filter: blur(20px) saturate(145%);
+  -webkit-backdrop-filter: blur(20px) saturate(145%);
   box-shadow: var(--ad-shadow-flyout) !important;
 }
 .monaco-workbench .monaco-editor .suggest-widget .monaco-list .monaco-list-row {
-  border-radius: 5px;
+  border-radius: 6px;
 }
-.monaco-workbench .context-view .monaco-menu-container > .monaco-scrollable-element,
-.monaco-workbench .action-widget {
-  border-radius: 8px !important;
+.monaco-workbench:not(.hc-black):not(.hc-light) :is(.context-view .monaco-menu-container > .monaco-scrollable-element, .action-widget, .oc-mp, .oc-cx) {
+  border-radius: 10px !important;
+  background-color: color-mix(in srgb, var(--vscode-menu-background, #1E2330) 82%, transparent) !important;
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
   box-shadow: var(--ad-shadow-flyout) !important;
 }
-.monaco-workbench .notifications-toasts .notification-toast {
-  border-radius: 10px !important;
+.monaco-workbench:not(.hc-black):not(.hc-light) .notifications-toasts .notification-toast {
+  border-radius: 11px !important;
   overflow: hidden;
+  background-color: color-mix(in srgb, var(--vscode-notifications-background, #1F2432) 84%, transparent) !important;
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
   box-shadow: var(--ad-shadow-flyout) !important;
 }
 .monaco-workbench:not(.monaco-reduce-motion) .notifications-toasts .notification-toast-container {
-  animation: alldeToastSlideIn 165ms var(--ad-flyout-ease) both;
+  animation: alldeToastSlideIn 175ms var(--ad-flyout-ease) both;
 }
 
 /* 流式对话正文排版与工具/思考折叠展开阻尼顺滑 */
 .monaco-workbench .interactive-session .interactive-item-container .value .rendered-markdown {
-  line-height: 1.6;
+  line-height: 1.62;
 }
 .monaco-workbench:not(.monaco-reduce-motion) :is(
   .chat-used-context-label .codicon-chevron-right,
   .chat-used-context-label .codicon-chevron-down,
   .interactive-session details > summary .codicon
 ) {
-  transition: transform 150ms cubic-bezier(0.2, 0, 0, 1);
+  transition: transform 160ms cubic-bezier(0.2, 0, 0, 1);
 }
 .monaco-workbench:not(.monaco-reduce-motion) :is(
   .chat-terminal-output-container.expanded,
   .interactive-session details[open] > :not(summary)
 ) {
-  animation: alldeFlyoutFadeIn 145ms var(--ad-flyout-ease) both;
+  animation: alldeFlyoutFadeIn 155ms var(--ad-flyout-ease) both;
 }
 @media (prefers-reduced-motion: reduce) {
   .monaco-workbench .monaco-hover.fade-in,
   .monaco-workbench .notifications-toasts .notification-toast-container,
   .monaco-workbench .chat-terminal-output-container.expanded,
-  .monaco-workbench .interactive-session details[open] > :not(summary) {
+  .monaco-workbench .interactive-session details[open] > :not(summary),
+  .monaco-workbench .pane-composite-part > .content > .composite,
+  .monaco-workbench .part.editor .editor-container > .editor-instance {
     animation: none !important;
   }
 }

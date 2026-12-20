@@ -814,7 +814,7 @@ var registry2 = Registry.as(Extensions4.Configuration);
       },
       ["workbench.experimental.modernUI" /* MODERN_UI */]: {
         "type": "boolean",
-        "default": false,
+        "default": true,
         "description": localize(7076, null),
         experiment: { mode: "auto" }
       },

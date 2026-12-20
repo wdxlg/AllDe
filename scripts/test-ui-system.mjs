@@ -47,6 +47,13 @@ test("Windows 11 Mica material, variable font stack, smooth scrolling, and calm 
   }
 
   for (const rel of [
+    "recovered/esm/027-workbench.desktop.main.js/module-1496.mjs",
+    "recovered/esm/018-sessions.desktop.main.js/module-1495.mjs"
+  ]) {
+    assert.match(read(rel), /\["workbench\.experimental\.modernUI"[^\]]*\]:\s*\{\s*"type":\s*"boolean",\s*"default":\s*true/, `${rel} must default workbench.experimental.modernUI to true for floating Bento layout & pill tabs`);
+  }
+
+  for (const rel of [
     "recovered/esm/027-workbench.desktop.main.js/module-0636.mjs",
     "recovered/esm/018-sessions.desktop.main.js/module-0636.mjs"
   ]) {

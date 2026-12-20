@@ -567,9 +567,10 @@ var SHADOW_ROOT_CSS = (
 	:host-context(.windows:lang(ja)) { font-family: "Segoe UI Variable Text", "Segoe WPC", "Segoe UI", "Yu Gothic UI", "Meiryo UI", sans-serif; }
 	:host-context(.windows:lang(ko)) { font-family: "Segoe UI Variable Text", "Segoe WPC", "Segoe UI", "Malgun Gothic", "Dotom", sans-serif; }
 
-	.monaco-menu-container > .monaco-scrollable-element { border-radius: 8px !important; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36), 0 2px 8px rgba(0, 0, 0, 0.18) !important; }
-	:host-context(.vs) .monaco-menu-container > .monaco-scrollable-element { box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.06) !important; }
-	.monaco-menu .monaco-action-bar.vertical .action-item { border-radius: 6px; transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1); }
+	.monaco-menu-container > .monaco-scrollable-element { border-radius: 10px !important; background-color: color-mix(in srgb, var(--vscode-menu-background, #1E2330) 82%, transparent) !important; backdrop-filter: blur(22px) saturate(150%); -webkit-backdrop-filter: blur(22px) saturate(150%); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.44), 0 3px 10px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important; }
+	.monaco-menu-container .monaco-menu .monaco-action-bar.vertical { background-color: transparent !important; padding: 4px !important; }
+	:host-context(.vs) .monaco-menu-container > .monaco-scrollable-element { background-color: color-mix(in srgb, var(--vscode-menu-background, #FFFFFF) 84%, transparent) !important; box-shadow: 0 14px 34px rgba(0, 0, 0, 0.14), 0 3px 8px rgba(0, 0, 0, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9) !important; }
+	.monaco-menu .monaco-action-bar.vertical .action-item { border-radius: 6px; margin: 1px 0; transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1); }
 	.monaco-menu .monaco-action-bar.vertical .action-label { border-radius: 6px; transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1), color 120ms cubic-bezier(0.2, 0, 0, 1); }
 
 	:host-context(.linux) { font-family: system-ui, "Ubuntu", "Droid Sans", sans-serif; }

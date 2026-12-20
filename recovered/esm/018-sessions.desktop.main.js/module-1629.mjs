@@ -101,31 +101,31 @@ var codiconFontSizeCompact = registerSize(
 
 var cornerRadiusMedium = registerSize(
   "cornerRadius.medium",
-  sizeForAllThemes(6, "px"),
+  sizeForAllThemes(8, "px"),
   localize(3576, null)
 );
 
 var cornerRadiusXSmall = registerSize(
   "cornerRadius.xSmall",
-  sizeForAllThemes(2, "px"),
+  sizeForAllThemes(4, "px"),
   localize(3579, null)
 );
 
 var cornerRadiusSmall = registerSize(
   "cornerRadius.small",
-  sizeForAllThemes(4, "px"),
+  sizeForAllThemes(6, "px"),
   localize(3577, null)
 );
 
 var cornerRadiusLarge = registerSize(
   "cornerRadius.large",
-  sizeForAllThemes(8, "px"),
+  sizeForAllThemes(11, "px"),
   localize(3575, null)
 );
 
 var cornerRadiusXLarge = registerSize(
   "cornerRadius.xLarge",
-  sizeForAllThemes(12, "px"),
+  sizeForAllThemes(14, "px"),
   localize(3578, null)
 );
 
