@@ -1428,22 +1428,14 @@ export function createAllDeSelfControlHost(deps = {}) {
           const res = await sw.searchOnline(String(args.query || args.name || args.id || ""));
           return okResult(res);
         }
-        if (action === "sync") {
-          const snap = await sw.syncRemoteManifests({ force: true });
-          return okResult({ remote: snap.remote, skillScan: snap.skillScan, items: snap.items });
-        }
         if (action === "updates") {
           const snap = await sw.checkUpdates({ force: args.force !== false });
-          return okResult({ manager: snap.manager, installedSystem: snap.installedSystem, upgrades: snap.upgrades });
+          return okResult({ manager: snap.manager, upgrades: snap.upgrades });
         }
         if (isAllDeControlReadAction(action)) {
-          let snap = sw.read();
-          if (!snap.remote?.updatedAt && !snap.remote?.syncing) {
-            snap = await sw.syncRemoteManifests({ force: false });
-          }
+          const snap = sw.read();
           return okResult({
             manager: snap.manager,
-            remote: snap.remote,
             skillScan: snap.skillScan,
             installedCount: snap.items.filter((x) => x.installed).length,
             totalCount: snap.items.length,
