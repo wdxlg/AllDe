@@ -229,7 +229,8 @@ function ocRegisterFloatBall(context, output2) {
     if (p === "/fb/api/state" && method === "GET") {
       const s = settings();
       const key = url.searchParams.get("key") || "";
-      const resource = key ? fbResource(key) : "";
+      const resource = key && temporary?.key === key ? temporary.sessionResource : "";
+      const sessionEnded = !!(key && (!temporary || temporary.key !== key));
       const st = await fbState(url.searchParams.get("model") || "", resource);
       let workspace = null;
       if (s.show.workspace) {
@@ -249,7 +250,7 @@ function ocRegisterFloatBall(context, output2) {
         settings: { show: s.show, quickPrompts: s.quickPrompts, defaultWorkspace: s.defaultWorkspace, hotkey: s.hotkey },
         themeKind: themeKind(), themeColors: activeThemeColors(),
         models, model: String(st?.model || ""), modes: Array.isArray(st?.modes) ? st.modes : [], mode: String(st?.mode || ""), effort: st?.effort || null,
-        permission, workspace, desktopPrompts: getActiveDesktopPrompts(), workbenchError: st?.error || ""
+        permission, workspace, desktopPrompts: getActiveDesktopPrompts(), sessionEnded, workbenchError: st?.error || ""
       });
     }
     if (p === "/fb/api/chat" && method === "GET") {
@@ -490,18 +491,25 @@ function ocRegisterFloatBall(context, output2) {
           }
         }
       }
-      const actual = key || body.draftKey;
+      let actual = key || body.draftKey;
       const r = await serial(async () => {
-        if (!key) {
+        let effectiveKey = key;
+        let effectiveSteer = steer;
+        if (!effectiveKey && voiceTurn && temporary?.sessionResource && temporary?.key) {
+          effectiveKey = temporary.key;
+          actual = temporary.key;
+          effectiveSteer = true;
+        }
+        if (!effectiveKey) {
           await releaseTemporary();
           const created = await exec("allde.chat.floatBall", { action: "createTemporary" });
           if (!created?.sessionResource) throw new OcFbHttpError(503, "无法创建临时对话。");
           temporary = { key: actual, sessionResource: created.sessionResource };
         }
         try {
-          return await exec("allde.chat.floatBall", { action: "sendTemporary", key, sessionResource: fbResource(actual), text, model, draftConfig, images, files, contexts, workspace, interrupt, steer, voiceContext });
+          return await exec("allde.chat.floatBall", { action: "sendTemporary", key: effectiveKey, sessionResource: fbResource(actual), text, model, draftConfig, images, files, contexts, workspace, interrupt, steer: effectiveSteer, voiceContext });
         } catch (error) {
-          if (!key) await releaseTemporary().catch(() => {});
+          if (!effectiveKey) await releaseTemporary().catch(() => {});
           throw error;
         }
       });
@@ -576,8 +584,15 @@ function ocRegisterFloatBall(context, output2) {
       return sendJson(res, 200, { ok: r.ok === true, text: r.text || "" });
     }
     if (p === "/fb/api/stop") {
-      await exec("allde.chat.floatBall", { action: "stopTemporary", sessionResource: fbResource(body.key) });
-      return sendJson(res, 200, { ok: true });
+      for (const dp of getActiveDesktopPrompts()) {
+        await resolveDesktopPrompt({ promptId: dp.id, optionId: "cancel", cancelled: true, source: "stop" }).catch(() => {});
+      }
+      if (!temporary?.sessionResource) {
+        return sendJson(res, 200, { ok: true, ended: true });
+      }
+      const matched = !body.key || temporary.key === body.key;
+      const r = await exec("allde.chat.floatBall", { action: "stopTemporary", sessionResource: temporary.sessionResource }).catch(() => ({ ok: true, ended: true }));
+      return sendJson(res, 200, { ok: true, stopped: r?.stopped !== false, ended: !matched || r?.ended === true });
     }
     if (p === "/fb/api/release") {
       await serial(() => temporary?.key === body.key ? releaseTemporary() : undefined);

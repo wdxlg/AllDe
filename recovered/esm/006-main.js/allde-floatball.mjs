@@ -65,6 +65,7 @@ contextBridge.exposeInMainWorld("ocfb", {
   setLiveVoice: (on) => ipcRenderer.send("ocfb:set-live-voice", !!on),
   getLiveVoice: () => ipcRenderer.invoke("ocfb:get-live-voice"),
   pushAudioViz: (v) => ipcRenderer.send("ocfb:audio-viz", v || null),
+  pushVoiceCaption: (v) => ipcRenderer.send("ocfb:voice-caption", v || null),
   capture: (mode) => ipcRenderer.invoke("ocfb:capture", { mode: String(mode || "region") }),
   clipboard: () => ipcRenderer.invoke("ocfb:clipboard"),
   showMain: () => ipcRenderer.invoke("ocfb:show-main"),
@@ -754,6 +755,18 @@ html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden
 #tip{position:absolute;top:${OCFB_PAD}px;left:${OCFB_PAD}px;max-width:300px;min-width:96px;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:5px;box-shadow:0 6px 20px var(--sh);opacity:0;transform:translate3d(0,3px,0);transition:opacity .12s cubic-bezier(.2,0,0,1),transform .14s cubic-bezier(.16,1,.3,1);overflow:hidden}
 #tip.show{opacity:1;transform:translate3d(0,0,0)}
 #tip.simple{min-width:0;max-width:260px}
+#tip.voice{min-width:148px;max-width:316px;border-radius:9px;border-color:color-mix(in srgb,var(--ac) 38%,var(--bd));box-shadow:0 8px 26px var(--sh)}
+#tip.voice.ai{border-color:color-mix(in srgb,#2ed99a 44%,var(--bd))}
+.vc{display:flex;flex-direction:column;gap:4px;padding:7px 11px}
+.vc-st{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--mu);line-height:1.35}
+.vc-dot{width:7px;height:7px;border-radius:50%;background:#30a8ff;flex:none;box-shadow:0 0 0 2px rgba(48,168,255,.2);animation:vcPulse 1.15s ease-in-out infinite}
+#tip.voice.ai .vc-dot{background:#2ed99a;box-shadow:0 0 0 2px rgba(46,217,154,.2)}
+@keyframes vcPulse{0%,100%{transform:scale(.88);opacity:.72}50%{transform:scale(1.16);opacity:1}}
+.vc-row{display:flex;align-items:flex-start;gap:6px;line-height:1.45;word-break:break-word}
+.vc-tag{flex:none;font-size:10.5px;font-weight:600;line-height:16px;padding:0 5px;border-radius:4px;margin-top:1px;background:color-mix(in srgb,var(--ac) 18%,var(--hv));color:var(--fg)}
+.vc-row.ai .vc-tag{background:color-mix(in srgb,#2ed99a 20%,var(--hv))}
+.vc-tx{flex:1;min-width:0;font-size:12.5px;color:var(--fg);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.vc-row.sub .vc-tx{font-size:11.5px;color:var(--mu);-webkit-line-clamp:2}
 .ts{display:flex;align-items:center;gap:6px;padding:5px 9px;white-space:nowrap}
 .ts svg{width:13px;height:13px;fill:none;stroke:var(--ac);stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .ts .st{font-size:11.5px;font-weight:500;color:var(--fg)}
@@ -791,8 +804,24 @@ window.ocfb.on("ocfb:tip-hide",()=>{tip.classList.remove("show");});
 window.ocfb.on("ocfb:tip-show",v=>{
   if(!v)return;
   applyPalette(v.palette);
-  tip.classList.remove("show");
-  if(v.kind==="prompt"){
+  const keepShow=v.kind==="voice"&&tip.classList.contains("voice")&&tip.classList.contains("show");
+  if(!keepShow)tip.classList.remove("show");
+  if(v.kind==="voice"){
+    tip.className="voice"+(v.phase==="speaking"?" ai":"")+(keepShow?" show":"");
+    const u=String(v.userText||"").trim(),a=String(v.aiText||"").trim(),st=String(v.status||"").trim();
+    let html='<div class="vc">';
+    if(u&&a){
+      html+='<div class="vc-row sub"><span class="vc-tag">你</span><span class="vc-tx">'+esc(u)+'</span></div>';
+      html+='<div class="vc-row ai"><span class="vc-tag">AI</span><span class="vc-tx">'+esc(a)+'</span></div>';
+    }else if(u){
+      html+='<div class="vc-row"><span class="vc-tag">你</span><span class="vc-tx">'+esc(u)+'</span></div>';
+      if(st)html+='<div class="vc-st"><span class="vc-dot"></span><span>'+esc(st)+'</span></div>';
+    }else{
+      html+='<div class="vc-st"><span class="vc-dot"></span><span>'+esc(st||"正在听你说话…")+'</span></div>';
+    }
+    html+='</div>';
+    tip.innerHTML=html;
+  }else if(v.kind==="prompt"){
     tip.className="";
     const ico=ICONS[v.icon]||ICONS.prompt;
     const raw=String(v.body||"").trim();
@@ -811,7 +840,7 @@ window.ocfb.on("ocfb:tip-show",v=>{
   void tip.offsetWidth;
   const w=Math.ceil(tip.offsetWidth),h=Math.ceil(tip.offsetHeight);
   window.ocfb.tipSized({seq:v.seq,w,h});
-  requestAnimationFrame(()=>tip.classList.add("show"));
+  if(!keepShow)requestAnimationFrame(()=>tip.classList.add("show"));
 });
 </script></body></html>`;
 }
@@ -1115,6 +1144,7 @@ function ocfbStart() {
       if (!b.isVisible()) b.showInactive();
       try { b.moveTop(); } catch {}
       writeStatus();
+      if (typeof syncVoiceCaptionTip === "function" && canShowVoiceCaption()) syncVoiceCaptionTip();
     };
     if (b.webContents.isLoading()) {
       b.webContents.once("did-finish-load", () => {
@@ -1355,11 +1385,11 @@ function ocfbStart() {
   };
 
   // ---- VS Code 简约矢量风格悬停浮层（独立穿透透明窗口，避免被窄菜单裁剪且绝不抢焦点） ----
-  let tipReadyLoaded = false, tipSeq = 0, tipAnchor = null;
+  let tipReadyLoaded = false, tipSeq = 0, tipAnchor = null, voiceCaption = null;
   const ensureTip = () => {
     if (alive(tip)) return tip;
     tipReadyLoaded = false;
-    tip = new BrowserWindow({ width: 320, height: 120, frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, focusable: false, hasShadow: false, thickFrame: false, show: false, title: "AllDe Tip", backgroundColor: "#00000000", webPreferences: webPrefs() });
+    tip = new BrowserWindow({ width: 344, height: 140, frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, focusable: false, hasShadow: false, thickFrame: false, show: false, title: "AllDe Tip", backgroundColor: "#00000000", webPreferences: webPrefs() });
     tip.setAlwaysOnTop(true, "pop-up-menu");
     tip.setIgnoreMouseEvents(true);
     tip.setOpacity(0);
@@ -1375,11 +1405,35 @@ function ocfbStart() {
     try { tip.webContents.send("ocfb:tip-hide"); } catch {}
     if (tip.isVisible()) { tip.setOpacity(0); tip.hide(); }
   };
+  const canShowVoiceCaption = () => !!(voiceCaption && voiceCaption.active && st.liveVoice && cfg.enabled && !st.hidden && !capturing && !dragStart && !panelOpening && !panelVisible() && alive(ball) && ball.isVisible() && !(alive(menu) && menu.isVisible() && !menuClosing));
+  const syncVoiceCaptionTip = () => {
+    if (!canShowVoiceCaption()) {
+      if (tipAnchor?.source === "voice") hideTip();
+      return;
+    }
+    const t = ensureTip();
+    const seq = ++tipSeq;
+    const wb = ball.getBounds();
+    tipAnchor = {
+      seq,
+      source: "voice",
+      winBounds: wb,
+      rect: { x: wb.x + OCFB_PAD, y: wb.y + OCFB_PAD, width: Math.max(1, wb.width - OCFB_PAD * 2), height: Math.max(1, wb.height - OCFB_PAD * 2) }
+    };
+    const payload = { ...voiceCaption, kind: "voice", seq, palette: ocfbPalette(cfg.themeKind, cfg.themeColors) };
+    const dispatch = () => {
+      if (seq !== tipSeq || !alive(t)) return;
+      try { t.webContents.send("ocfb:tip-show", payload); } catch {}
+    };
+    if (!tipReadyLoaded && t.webContents.isLoading()) t.webContents.once("did-finish-load", dispatch);
+    else dispatch();
+  };
   const showTipForSender = (v, sender) => {
-    if (!v || typeof v !== "object") { hideTip(); return; }
+    if (!v || typeof v !== "object") { hideTip(); if (canShowVoiceCaption()) syncVoiceCaptionTip(); return; }
     const srcWin = alive(menu) && sender === menu.webContents ? menu : (alive(ball) && sender === ball.webContents ? ball : null);
     if (!srcWin || !srcWin.isVisible()) { hideTip(); return; }
     if (srcWin === menu && menuClosing) { hideTip(); return; }
+    if (srcWin === ball && canShowVoiceCaption()) { syncVoiceCaptionTip(); return; }
     const t = ensureTip();
     const seq = ++tipSeq;
     const wb = srcWin.getBounds();
@@ -1400,14 +1454,18 @@ function ocfbStart() {
   };
   const positionAndRevealTip = (sz) => {
     if (!sz || sz.seq !== tipSeq || !tipAnchor || !alive(tip)) return;
-    const cardW = Math.min(310, Math.max(40, Math.ceil(Number(sz.w) || 120)));
+    const cardW = Math.min(316, Math.max(40, Math.ceil(Number(sz.w) || 120)));
     const cardH = Math.min(280, Math.max(24, Math.ceil(Number(sz.h) || 32)));
     const W = cardW + OCFB_PAD * 2, H = cardH + OCFB_PAD * 2;
     const ar = tipAnchor.rect;
     const wa = screen.getDisplayMatching(ar).workArea;
     const gap = 8;
     let x, y;
-    if (tipAnchor.source === "ball") {
+    if (tipAnchor.source === "voice") {
+      const placeLeft = ar.x + ar.width / 2 > wa.x + wa.width / 2;
+      x = placeLeft ? Math.round(ar.x - cardW - gap - OCFB_PAD) : Math.round(ar.x + ar.width + gap - OCFB_PAD);
+      y = Math.round(ar.y + ar.height / 2 - H / 2);
+    } else if (tipAnchor.source === "ball") {
       const spaceAbove = ar.y - wa.y;
       x = Math.round(ar.x + ar.width / 2 - W / 2);
       y = spaceAbove >= cardH + gap ? Math.round(ar.y - cardH - gap - OCFB_PAD) : Math.round(ar.y + ar.height + gap - OCFB_PAD);
@@ -1460,6 +1518,7 @@ function ocfbStart() {
     menuClosing = false;
     menuMode = "list";
     if (alive(menu) && menu.isVisible()) { menu.setOpacity(0); menu.hide(); }
+    if (canShowVoiceCaption()) syncVoiceCaptionTip();
   };
   const hideMenu = (immediate = false) => {
     hideTip();
@@ -1660,7 +1719,7 @@ function ocfbStart() {
 
   // ---- IPC（只接受自己窗口发来的） ----
   const dbg = (m) => { try { const lf = ocfbPath.join(dir, "debug.log"); try { if (ocfbFs.statSync(lf).size > 200000) ocfbFs.writeFileSync(lf, ""); } catch {} ocfbFs.appendFileSync(lf, new Date().toISOString() + " " + m + "\n"); } catch {} };
-  const on = (ch, fn) => ipcMain.on(ch, (e, v) => { const ok = fromOurs(e); if (ch !== "ocfb:ball-drag" && ch !== "ocfb:log" && ch !== "ocfb:audio-viz") dbg("ipc " + ch + (ok ? "" : " REJECTED")); if (ok) { try { fn(v, e); } catch (err) { dbg("ERR " + ch + " " + (err && err.stack || err)); } } });
+  const on = (ch, fn) => ipcMain.on(ch, (e, v) => { const ok = fromOurs(e); if (ch !== "ocfb:ball-drag" && ch !== "ocfb:log" && ch !== "ocfb:audio-viz" && ch !== "ocfb:voice-caption") dbg("ipc " + ch + (ok ? "" : " REJECTED")); if (ok) { try { fn(v, e); } catch (err) { dbg("ERR " + ch + " " + (err && err.stack || err)); } } });
   on("ocfb:log", (m) => dbg("r " + m));
   const handle = (ch, fn) => ipcMain.handle(ch, async (e, v) => { if (!fromOurs(e)) throw new Error("denied"); return fn(v, e); });
   let dragTimer = 0;
@@ -1685,6 +1744,7 @@ function ocfbStart() {
     const f = fitIntoScreen(b.x, b.y, s, s);
     if (f.x !== b.x || f.y !== b.y || b.width !== s || b.height !== s) ball.setBounds({ x: f.x, y: f.y, width: s, height: s });
     st.x = f.x; st.y = f.y; saveState();
+    if (canShowVoiceCaption()) syncVoiceCaptionTip();
   };
   on("ocfb:ball-up", () => {
     stopDrag();
@@ -1710,7 +1770,7 @@ function ocfbStart() {
     if (menuClosing && id === menuEpoch && alive(menu) && e.sender === menu.webContents) finishHideMenu();
   });
   on("ocfb:tip-show", (v, e) => showTipForSender(v, e.sender));
-  on("ocfb:tip-hide", () => hideTip());
+  on("ocfb:tip-hide", () => { hideTip(); if (canShowVoiceCaption()) syncVoiceCaptionTip(); });
   on("ocfb:tip-sized", (sz, e) => { if (alive(tip) && e.sender === tip.webContents) positionAndRevealTip(sz); });
   const activeMenu = e => alive(menu) && menu.isVisible() && !menuClosing && e.sender === menu.webContents && e.senderFrame === menu.webContents.mainFrame;
   const requireEditor = (e, mode) => { if (!activeMenu(e) || (mode ? menuMode !== mode : menuMode === "list")) throw Error("编辑器已关闭"); };
@@ -1862,12 +1922,30 @@ function ocfbStart() {
     if (next) { ensurePanel(); loadPanel(false); }
     broadcastLiveVoice();
     if (!next) {
+      voiceCaption = null;
+      if (tipAnchor?.source === "voice") hideTip();
       for (const w of [ball, menu]) {
         if (alive(w)) { try { w.webContents.send("ocfb:audio-viz", { active: false, level: 0 }); } catch {} }
       }
     }
   });
   handle("ocfb:get-live-voice", () => ({ enabled: !!st.liveVoice }));
+  on("ocfb:voice-caption", (v, e) => {
+    if (!alive(panel) || e.sender !== panel.webContents) return;
+    if (!v || typeof v !== "object" || !v.active) {
+      voiceCaption = null;
+      if (tipAnchor?.source === "voice") hideTip();
+      return;
+    }
+    voiceCaption = {
+      active: true,
+      phase: String(v.phase || "hearing").slice(0, 24),
+      status: String(v.status || "").slice(0, 80),
+      userText: String(v.userText || "").slice(0, 240),
+      aiText: String(v.aiText || "").slice(0, 260)
+    };
+    syncVoiceCaptionTip();
+  });
   on("ocfb:audio-viz", (v, e) => {
     if (!alive(panel) || e.sender !== panel.webContents) return;
     const msg = v && typeof v === "object" ? { active: !!v.active, level: Number(v.level) || 0, bands: Array.isArray(v.bands) ? v.bands.slice(0, 8) : [], mode: v.mode === "ai" ? "ai" : "user" } : { active: false, level: 0 };

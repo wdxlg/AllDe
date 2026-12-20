@@ -346,8 +346,8 @@ function modelHttpError(response, raw, payload, label) {
     rateLimited,
     retryAfterMs: modelRetryAfterMs(response) ?? (rateLimited ? upstreamRetryDelayMs(raw) : void 0),
     quotaExhausted: rateLimited && isModelQuotaExhausted(`${code ?? ""} ${detail}`),
-    // gateway-pool-429-20261128: 模型助手网关（反重力账号池等）自己已经退避重试过一轮（约 45 秒）才回 429；这里再重试只会叠加等待、继续撞限流，直接报错
-    gatewayRetried: rateLimited && /账号池[:：]/.test(detail)
+    // gateway-pool-429-20261128: 模型助手网关（反重力账号池等）自己已经退避重试过一轮（约 45 秒）才回 429，或账号池已无可用账号；这里再重试只会叠加等待，直接报错
+    gatewayRetried: (rateLimited && /账号池[:：]/.test(detail)) || /(?:账号池)?没有可用账号|全部账号已手动停用|需要完成\s*Google\s*安全验证/.test(detail)
   });
 }
 function modelRetryDelayMs(attempt, error2) {

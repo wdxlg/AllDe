@@ -889,14 +889,31 @@ CommandsRegistry.registerCommand("allde.chat.floatBall", async (accessor, args) 
     return { ok: true };
   }
   const temporary = typeof ocFbTemporaryRef !== "undefined" ? ocFbTemporaryRef?.object : void 0;
+  const ocFbDrainPending = (sessionModel) => {
+    for (const p of [...(sessionModel?.getPendingRequests?.() ?? [])]) {
+      const rid = p?.request?.id ?? p?.id;
+      if (rid) {
+        try { chatService.removePendingRequest?.(sessionModel.sessionResource, rid); } catch {}
+      }
+    }
+    if (sessionModel?.getPendingRequests?.()?.length) {
+      try { chatService.setPendingRequests?.(sessionModel.sessionResource, []); } catch {}
+    }
+  };
   if (action === "readTemporary" || action === "sendTemporary" || action === "stopTemporary") {
     if (!temporary || temporary.sessionResource.toString() !== a.sessionResource || chatService.getSession(temporary.sessionResource) !== temporary) {
       if (action === "readTemporary") return { ok: false };
+      if (action === "stopTemporary") return { ok: true, ended: true };
       throw new Error("临时对话已结束。");
     }
     if (action === "readTemporary") {
       const approvals = ocWrPendingConfirmations(temporary).slice(0, 10).map((entry) => ocWrDescribeConfirmation(entry, a.sessionResource));
-      const busy = !!temporary.requestInProgress.get() || !!temporary.hasActiveRequest?.get?.() || !!temporary.getPendingRequests?.()?.length || approvals.length > 0;
+      const active = !!temporary.requestInProgress.get() || !!temporary.hasActiveRequest?.get?.() || approvals.length > 0;
+      // 前一轮因报错或取消结束时 ChatService 不会继续消费队列；悬浮球无排队抽屉，自动清掉孤立排队项避免界面永久卡在「正在生成…」
+      if (!active && temporary.getPendingRequests?.()?.length) {
+        ocFbDrainPending(temporary);
+      }
+      const busy = active || !!temporary.getPendingRequests?.()?.length;
       // 只传渲染所需的附件名称，避免轮询时重复传输图片和文件内容。
       const requests = temporary.toJSON().requests.map((r) => ({
         ...r, variableData: { variables: (r.variableData?.variables || []).map(({ kind, name }) => ({ kind, name })) }
@@ -926,13 +943,35 @@ CommandsRegistry.registerCommand("allde.chat.floatBall", async (accessor, args) 
     return action === "effort" ? ocFbEffort(target.configView, lms, id) : ocFbModelConfig(target?.configView, lms, id);
   }
   if (action === "stop" || action === "stopTemporary") {
-    if (typeof a.sessionResource !== "string" || !a.sessionResource) throw new Error("未指定目标会话，没有停止任何对话。");
+    if (typeof a.sessionResource !== "string" || !a.sessionResource) {
+      if (action === "stopTemporary") return { ok: true, ended: true };
+      throw new Error("未指定目标会话，没有停止任何对话。");
+    }
     const res = URI.parse(a.sessionResource);
     const target = chatService.getSession(res);
-    if (!target || target.sessionResource.toString() !== res.toString()) throw new Error("目标会话未在本窗口加载。");
-    if (!target.requestInProgress?.get?.() && !target.hasActiveRequest?.get?.()) throw new Error("目标会话没有正在生成的请求。");
+    if (!target || target.sessionResource.toString() !== res.toString()) {
+      if (action === "stopTemporary") return { ok: true, ended: true };
+      throw new Error("目标会话未在本窗口加载。");
+    }
+    const pendingConfs = ocWrPendingConfirmations(target);
+    const wasBusy = !!target.requestInProgress?.get?.() || !!target.hasActiveRequest?.get?.() || !!target.getPendingRequests?.()?.length || pendingConfs.length > 0;
+    if (!wasBusy && action !== "stopTemporary") throw new Error("目标会话没有正在生成的请求。");
+    ocFbDrainPending(target);
+    for (const entry of pendingConfs) {
+      try {
+        const desc = ocWrDescribeConfirmation(entry, target.sessionResource.toString());
+        await commands.executeCommand("allde.chat.resolveConfirmation", { sessionResource: target.sessionResource.toString(), id: desc.id, allow: false });
+      } catch {}
+    }
     await chatService.cancelCurrentRequestForSession(target.sessionResource, "floatBall");
-    return { ok: true };
+    try { target.setOcExternalActive?.(false); } catch {}
+    const lastResp = target.lastRequest?.response;
+    if (lastResp && (lastResp.isInProgress?.get?.() || lastResp.isIncomplete?.get?.())) {
+      try { lastResp.cancel?.(); } catch {}
+      try { lastResp.complete?.(); } catch {}
+    }
+    ocFbDrainPending(target);
+    return { ok: true, stopped: wasBusy };
   }
   if (action !== "send" && action !== "sendTemporary") throw new Error("Unknown float ball action.");
   // fb-redo-20261126：悬浮球 / 网页端的消息全部在后台发：直接交给聊天服务（chatService.sendRequest），

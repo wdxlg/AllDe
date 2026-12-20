@@ -466,10 +466,10 @@
       } catch (e) {
         if (seq !== pollSeq || !onPanel(owner)) return;
         if (typeof viewer !== "undefined" && viewer) viewer.readError(e.message);
-        if (e.status === 404 || e.status === 400) { toast(e.message, true); newChat(); return; }
+        if (e.status === 404 || e.status === 400) { if (!S.bannerConn) banner(""); toast(e.message, true); newChat(); return; }
       }
     } else setRunning(false);
-    const wait = S.running ? 700 : (S.visible ? 3000 : 15000);
+    const wait = S.running ? 700 : (S.visible ? 3000 : (typeof LV !== "undefined" && LV.enabled ? 2200 : 15000));
     S.timer = setTimeout(() => poll(), now ? 300 : wait);
   }
   function releaseChat(key) {
@@ -480,6 +480,7 @@
   // 收起只是隐藏窗口；新建或卸载才结束对话。首轮发送中也能按草稿标识释放。
   addEventListener("pagehide", () => releaseChat(S.key || draftKey));
   function openChat(key) {
+    if (!S.bannerConn) banner("");
     if (!key) {
       if (S.key || S.sending) releaseChat(S.key || draftKey);
       draftKey = draftId();
@@ -501,6 +502,8 @@
     try {
       const st = await api("/fb/api/state" + (owner.key ? "?key=" + owner.key : ""));
       if (!onPanel(owner) || seq !== stateSeq) return;
+      if (!S.bannerConn) banner("");
+      if (st.sessionEnded && owner.key && !S.sending) { newChat(); return; }
       S.st = st;
       if (Array.isArray(st.desktopPrompts)) { S.desktopPrompts = st.desktopPrompts; renderDesktopPrompts(); }
       renderModel();
@@ -1228,8 +1231,31 @@
     } finally { flights.delete(flight); S.sending = flights.has(panelFlight()); updateSend(); }
   }
   async function stop() {
-    if (!S.key || S.chat?.key !== S.key || !S.chat.own || !S.running) return;
-    try { await api("/fb/api/stop", { key: S.key }); } catch (e) { toast(e.message, true); }
+    stopTts();
+    releaseVoiceHold();
+    if (!S.bannerConn) banner("");
+    if (typeof LV !== "undefined" && LV.caption?.active) {
+      syncVoiceCaption({ active: true, phase: "user", userText: LV.lastUserText, status: "已停止生成" }, 2200);
+    }
+    if (!S.running && !S.sending && !S.key) return;
+    const stopKey = S.key;
+    setRunning(false);
+    if (!stopKey) {
+      if (S.sending) {
+        panelEpoch++;
+        S.sending = false;
+        updateSend();
+        void api("/fb/api/stop", { key: "" }).catch(() => {});
+      }
+      return;
+    }
+    try {
+      const r = await api("/fb/api/stop", { key: stopKey });
+      if (r?.ended && S.key === stopKey) { newChat(); return; }
+    } catch (e) {
+      if (e.status === 404) { if (S.key === stopKey) newChat(); return; }
+      toast(e.message, true);
+    }
     poll(true);
   }
   function autosize() { const t = $("input"); t.style.height = "auto"; t.style.height = Math.min(180, t.scrollHeight) + "px"; updateSend(); }
@@ -1612,8 +1638,74 @@
     spokenOffset: 0,
     spokenChars: 0,
     ignoreTurnIds: new Set(),
-    spokenPromptIds: new Set()
+    spokenPromptIds: new Set(),
+    sendChain: Promise.resolve(),
+    lastUserText: "",
+    lastAiText: "",
+    captionHideTimer: 0,
+    caption: null
   };
+
+  function renderLvBar(v) {
+    const bar = $("lvBar");
+    if (!bar) return;
+    if (!v || !v.active) {
+      bar.className = "lv-bar hidden";
+      bar.innerHTML = "";
+      return;
+    }
+    bar.className = "lv-bar" + (v.phase === "speaking" ? " ai" : "");
+    const u = String(v.userText || "").trim(), a = String(v.aiText || "").trim(), st = String(v.status || "").trim();
+    let html = "";
+    if (u && a) {
+      html += '<div class="lvb-row sub"><span class="lvb-tag">你</span><span class="lvb-tx">' + esc(u) + '</span></div>';
+      html += '<div class="lvb-row ai"><span class="lvb-tag">AI</span><span class="lvb-tx">' + esc(a) + '</span></div>';
+    } else if (u) {
+      html += '<div class="lvb-row"><span class="lvb-tag">你</span><span class="lvb-tx">' + esc(u) + '</span></div>';
+      if (st) html += '<div class="lvb-st"><span class="lvb-dot"></span><span>' + esc(st) + '</span></div>';
+    } else {
+      html += '<div class="lvb-st"><span class="lvb-dot"></span><span>' + esc(st || "正在听你说话…") + '</span></div>';
+    }
+    bar.innerHTML = html;
+  }
+
+  function syncVoiceCaption(next, autoHideMs) {
+    clearTimeout(LV.captionHideTimer);
+    LV.captionHideTimer = 0;
+    if (!next || !next.active || !LV.enabled) {
+      LV.caption = null;
+      renderLvBar(null);
+      if (!viewer && !embedded) fb?.pushVoiceCaption?.({ active: false });
+      return;
+    }
+    const payload = {
+      active: true,
+      phase: String(next.phase || "hearing"),
+      status: String(next.status || ""),
+      userText: String(next.userText || ""),
+      aiText: String(next.aiText || "")
+    };
+    LV.caption = payload;
+    renderLvBar(payload);
+    if (!viewer && !embedded) fb?.pushVoiceCaption?.(payload);
+    if (autoHideMs && autoHideMs > 0) {
+      LV.captionHideTimer = setTimeout(() => {
+        if (!LV.hearing && LV.recognizing === 0 && !LV.aiSpeaking && !S.running) {
+          syncVoiceCaption({ active: false });
+        }
+      }, autoHideMs);
+    }
+  }
+
+  function scheduleVoiceCaptionIdleFade(ms) {
+    if (!LV.caption?.active) return;
+    clearTimeout(LV.captionHideTimer);
+    LV.captionHideTimer = setTimeout(() => {
+      if (!LV.hearing && LV.recognizing === 0 && !LV.aiSpeaking && !S.running) {
+        syncVoiceCaption({ active: false });
+      }
+    }, ms || 4200);
+  }
 
   function updateLiveVoiceBadge() {
     const b = $("bLiveVoice"), tx = $("lvTx");
@@ -1736,6 +1828,10 @@
       an.connect(ac.destination);
       LV.ttsSource = src;
       LV.aiSpeaking = true;
+      if (LV.enabled && LV.currentClauseText) {
+        LV.lastAiText = LV.currentClauseText;
+        syncVoiceCaption({ active: true, phase: "speaking", userText: LV.lastUserText, aiText: LV.currentClauseText });
+      }
       updateLiveVoiceBadge();
 
       const td = new Uint8Array(an.fftSize);
@@ -1777,14 +1873,17 @@
         const buf = await item.bufPromise;
         if (!LV.enabled || LV.hearing || gen !== LV.ttsGen) break;
         LV.ttsQueue.shift();
+        LV.currentClauseText = item.text;
         if (buf) await playAudioBufferClause(buf, gen);
       }
     } finally {
       if (gen === LV.ttsGen) {
         LV.ttsPumping = false;
         LV.aiSpeaking = false;
+        LV.currentClauseText = "";
         updateLiveVoiceBadge();
         if (!LV.hearing) broadcastAudioViz({ active: false, level: 0 });
+        if (!LV.hearing && LV.recognizing === 0 && !S.running) scheduleVoiceCaptionIdleFade(4200);
       }
     }
   }
@@ -1853,15 +1952,22 @@
     return false;
   }
 
-  async function sendVoiceClause(text) {
+  async function runVoiceClauseSerial(text) {
     const clean = String(text || "").trim();
     if (!clean) return;
+    LV.lastUserText = clean;
+    LV.lastAiText = "";
     releaseVoiceHold();
-    if (tryVoiceResolvePrompt(clean)) return;
+    if (tryVoiceResolvePrompt(clean)) {
+      syncVoiceCaption({ active: true, phase: "user", userText: clean, status: "已执行你的选择" }, 2600);
+      return;
+    }
     if (S.running && /^(停下|停止|暂停|别点了|别动了|停一下|取消操作)[。！!.,]?$/.test(clean)) {
+      syncVoiceCaption({ active: true, phase: "user", userText: clean, status: "已停止当前执行" }, 2600);
       await stop();
       return;
     }
+    syncVoiceCaption({ active: true, phase: "thinking", userText: clean, status: S.running ? "已补充指令 · 正在调整…" : "正在思考并执行…" });
     const owner = panelOwner();
     const mSel = curModel();
     const isBargeCorrection = S.running && /(不对|不是|错了|算了|改成|换成|别点|不要|停|等一下|等下|重新)/.test(clean);
@@ -1880,19 +1986,30 @@
     try {
       const r = await api("/fb/api/send", body);
       if (!r.key) return;
-      if (r.key !== S.key) { openChat(r.key); return; }
+      if (r.key !== S.key) { openChat(r.key); setRunning(true); return; }
       setRunning(true);
       poll(true);
     } catch (e) {
       toast("语音发送：" + (e.message || e), true);
+      syncVoiceCaption({ active: true, phase: "user", userText: clean, status: "发送失败：" + (e.message || e) }, 3800);
     }
   }
 
+  function sendVoiceClause(text) {
+    const run = LV.sendChain.then(() => runVoiceClauseSerial(text), () => runVoiceClauseSerial(text));
+    LV.sendChain = run.catch(() => {});
+    return run;
+  }
+
   async function transcribeLiveChunk(samples, lang, mySeq) {
-    if (samples.length < 4200 || mySeq !== LV.sessionSeq || !LV.enabled) return;
+    if (samples.length < 4200 || mySeq !== LV.sessionSeq || !LV.enabled) {
+      if (LV.caption?.phase === "hearing") scheduleVoiceCaptionIdleFade(600);
+      return;
+    }
     const blob = encodeWav16k(samples);
     LV.recognizing++;
     updateLiveVoiceBadge();
+    syncVoiceCaption({ active: true, phase: "recognizing", userText: "", status: "正在识别你刚才说的话…" });
     try {
       const r = await fetch("/fb/api/asr?lang=" + encodeURIComponent(lang || "zh"), {
         method: "POST",
@@ -1904,13 +2021,23 @@
       if (mySeq !== LV.sessionSeq || !LV.enabled) return;
       if (!r.ok) {
         if (S.visible) toast(j.error || "实时语音识别不可用", true);
+        syncVoiceCaption({ active: true, phase: "user", userText: "", status: j.error || "语音识别暂不可用" }, 3200);
         return;
       }
       if (LV.warming) { LV.warming = false; LV.warmingNote = ""; }
       const tx = String(j.text || "").trim();
-      if (!tx || tx.length < 2 && !/[好行是否对停]/.test(tx)) return;
+      if (!tx || tx.length < 2 && !/[好行是否对停]/.test(tx)) {
+        if (LV.lastUserText && (S.running || LV.aiSpeaking)) {
+          syncVoiceCaption({ active: true, phase: LV.aiSpeaking ? "speaking" : "thinking", userText: LV.lastUserText, aiText: LV.lastAiText, status: S.running ? "正在思考并执行…" : "" });
+        } else {
+          syncVoiceCaption({ active: false });
+        }
+        return;
+      }
       await sendVoiceClause(tx);
-    } catch {} finally {
+    } catch {
+      syncVoiceCaption({ active: false });
+    } finally {
       LV.recognizing = Math.max(0, LV.recognizing - 1);
       updateLiveVoiceBadge();
     }
@@ -1923,6 +2050,13 @@
     LV.warmingNote = "";
     LV.recognizing = 0;
     LV.hearing = false;
+    LV.lastUserText = "";
+    LV.lastAiText = "";
+    clearTimeout(LV.captionHideTimer);
+    LV.captionHideTimer = 0;
+    LV.caption = null;
+    renderLvBar(null);
+    if (!viewer && !embedded) fb?.pushVoiceCaption?.({ active: false });
     stopTts();
     releaseVoiceHold();
     clearInterval(LV.timer);
@@ -2016,7 +2150,15 @@
         speechMs = 0;
         updateLiveVoiceBadge();
         broadcastAudioViz({ active: false, level: 0 });
-        if (total < 3400) { releaseVoiceHold(); return; }
+        if (total < 3400) {
+          releaseVoiceHold();
+          if (LV.lastUserText && (S.running || LV.aiSpeaking)) {
+            syncVoiceCaption({ active: true, phase: LV.aiSpeaking ? "speaking" : "thinking", userText: LV.lastUserText, aiText: LV.lastAiText, status: S.running ? "正在思考并执行…" : "" });
+          } else {
+            syncVoiceCaption({ active: false });
+          }
+          return;
+        }
         const merged = new Float32Array(total);
         let off = 0;
         for (const c of chunks) { merged.set(c, off); off += c.length; }
@@ -2055,6 +2197,7 @@
             LV.hearing = true;
             stopTts();
             updateLiveVoiceBadge();
+            syncVoiceCaption({ active: true, phase: "hearing", userText: "", status: "正在听你说话…" });
             if (preFilled > 0) {
               const pre = new Float32Array(preFilled);
               if (preFilled < PRE_MAX) pre.set(preRing.subarray(0, preFilled));
@@ -2193,7 +2336,25 @@
     }
     const turns = j?.chat?.turns || [];
     const last = turns[turns.length - 1];
-    if (last) feedStreamingTurnTts(last);
+    if (last) {
+      feedStreamingTurnTts(last);
+      if (LV.lastUserText && !LV.hearing && LV.recognizing === 0 && !LV.aiSpeaking) {
+        const rawMd = (last.parts || []).filter((p) => p.type === "md" && p.text).map((p) => p.text).join(" ");
+        const preview = cleanSpeechText(rawMd).slice(0, 120);
+        if (preview) {
+          LV.lastAiText = preview;
+          syncVoiceCaption({ active: true, phase: "speaking", userText: LV.lastUserText, aiText: preview });
+        } else if (last.state === "failed") {
+          syncVoiceCaption({ active: true, phase: "user", userText: LV.lastUserText, status: "失败：" + String(last.error || "本轮请求出错").slice(0, 68) }, 5500);
+          return;
+        } else if (j?.chat?.running) {
+          syncVoiceCaption({ active: true, phase: "thinking", userText: LV.lastUserText, status: "正在思考并执行…" });
+        }
+        if (!j?.chat?.running && !LV.aiSpeaking) {
+          scheduleVoiceCaptionIdleFade(4500);
+        }
+      }
+    }
   }
 
   // 主窗口或子代理触发 desktop_prompt 时（即使当前未创建临时对话），面板也实时同步显示选择浮窗
