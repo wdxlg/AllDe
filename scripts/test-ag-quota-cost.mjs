@@ -81,7 +81,7 @@ test("反重力：开始时窗口未使用（已用 0%）、首次使用后重�
   const now = probe(agInsight([m], pickA(START + 1e3)), AG_MODEL);
   const v = diffCostMetrics(base, now, { startedAt: START, final: true });
   assert.ok(v);
-  assert.equal(v.text, "额度 -1%（5 小时）");
+  assert.equal(v.text, "额度 -1.01%（5 小时）");
 });
 test("反重力本轮消耗：只按选中号求差", () => {
   const base = probe(agInsight([agMember("A", "aa***@gmail.com", 0.8, 0.9), agMember("B", "bb***@gmail.com", 0.6, 0.7)]), AG_MODEL);

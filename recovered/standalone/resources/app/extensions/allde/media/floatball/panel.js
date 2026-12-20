@@ -597,11 +597,12 @@
   });
 
   // ---------- 轮询 ----------
+  let lastSentBusy = null;
   function setRunning(v) {
     S.running = !!v;
     const dot = $("runDot");
     if (dot) dot.classList.toggle("on", S.running);
-    if (fb) fb.setBusy(S.running);
+    if (fb && S.running !== lastSentBusy) { lastSentBusy = S.running; fb.setBusy(S.running); }
     updateSend();
   }
   let panelEpoch = 0, pollSeq = 0, stateSeq = 0;

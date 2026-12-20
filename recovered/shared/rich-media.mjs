@@ -174,8 +174,9 @@ export function openWebPreview(context, url, opts = {}) {
     // allde-browser-20261210：网站禁止被嵌入 → 自动换成内置浏览器标签（同一编辑组），关掉这个 iframe 面板
     if (m.type === 'blocked' && isWeb(m.url)) { try { await openBrowser(m.url); panel.dispose(); } catch {} return; }
     if (m.type !== 'action' || m.action !== 'rich' || typeof m.id !== 'string') return;
-    try { const value = await richAction(context, panel.webview, m.input && typeof m.input === 'object' ? m.input : {}); panel.webview.postMessage({ type: 'result', id: m.id, value: value ?? null }); }
-    catch (e) { panel.webview.postMessage({ type: 'result', id: m.id, error: str(e?.message || e) }); }
+    const safePost = (msg) => { try { void Promise.resolve(panel.webview.postMessage(msg)).catch(() => {}); } catch {} };
+    try { const value = await richAction(context, panel.webview, m.input && typeof m.input === 'object' ? m.input : {}); safePost({ type: 'result', id: m.id, value: value ?? null }); }
+    catch (e) { safePost({ type: 'result', id: m.id, error: str(e?.message || e) }); }
   });
   return panel;
 }

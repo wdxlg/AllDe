@@ -2,7 +2,8 @@
 // Artifact: resources/app/extensions/allde/runtime/mcp-server.js
 // Original module marker: <bundle-preamble>
 
-const __alldeImportMetaUrl = require("node:url").pathToFileURL(__filename).href;
+import { pathToFileURL as __alldePathToFileURL } from "node:url";
+const __alldeImportMetaUrl = typeof __filename === "string" ? __alldePathToFileURL(__filename).href : __alldePathToFileURL(process.argv[1] || ".").href;
 
 "use strict";
 

@@ -977,12 +977,13 @@ export function registerWorkAndAutomations(context, bridge, output) {
   function pushBlueprintStatus(payload) {
     Promise.resolve(vscode.commands.executeCommand('allde.blueprint.syncStatus', payload)).catch(() => {});
   }
+  function safePost(p, m) { if (!p) return false; try { void Promise.resolve(p.webview.postMessage(m)).catch(() => {}); return true; } catch { return false; } }
   function blueprintHost() {
     if (!blueprint) {
       blueprint = createBlueprint({
         context, bridge, service, output, workspaceRootPath, modelOptions,
         panelOpen: panels.has('workflows'),
-        notify: value => panels.get('workflows')?.webview.postMessage({ type: 'blueprint', value }),
+        notify: value => safePost(panels.get('workflows'), { type: 'blueprint', value }),
         onStatusChange: pushBlueprintStatus
       });
       context.subscriptions.push(blueprint);
@@ -1002,7 +1003,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
     return { automations, workflows: flows.list().map(w => ({ id: w.id, name: w.name, inputs: (w.inputs || []).map(i => ({ name: i.name, label: i.label, default: i.default, required: i.required === true })) })), runs, models: modelCache, projects: work.projects().map(p => ({ id: p.id, name: p.name })), policies: MISSED_POLICIES, modes: RUN_MODES, timezone: DEFAULT_TIMEZONE, platform: process.platform,
       scheduler: { holder, instanceId, lock: lock ? { pid: lock.pid, heartbeatAt: lock.heartbeatAt, mine: lock.instanceId === instanceId } : null, registered: sched.registered, lastEnsure, lastEnsureError, taskName: scheduler.taskName, pointer: pointer ? { exe: pointer.exe, updatedAt: pointer.updatedAt } : null, launcherDir: scheduler.launcherDir, dataDir: store.directory } };
   }
-  function post(page) { const panel = panels.get(page); if (!panel) return; try { panel.webview.postMessage({ type: 'state', value: snapshot(page) }); } catch (error) { try { panel.webview.postMessage({ type: 'error', message: error.message }); } catch {} } }
+  function post(page) { const panel = panels.get(page); if (!panel) return; try { safePost(panel, { type: 'state', value: snapshot(page) }); } catch (error) { safePost(panel, { type: 'error', message: error.message }); } }
   function postAll() { for (const page of panels.keys()) post(page); }
   async function pickFolder(title) { const choice = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false, title }); return choice?.[0]?.fsPath || null; }
   async function handle(page, action, input) {
@@ -1162,8 +1163,8 @@ export function registerWorkAndAutomations(context, bridge, output) {
         return;
       }
       if (message.type !== 'action' || typeof message.action !== 'string' || typeof message.id !== 'string') return;
-      try { const value = await handle(page, message.action, message.input && typeof message.input === 'object' ? message.input : {}); panel.webview.postMessage({ type: 'result', id: message.id, value: value ?? null }); }
-      catch (error) { panel.webview.postMessage({ type: 'result', id: message.id, error: String(error?.reason || error?.message || error).replace(/^[A-Z][A-Z0-9_]+: /, ''), code: error?.code, details: error?.details }); }
+      try { const value = await handle(page, message.action, message.input && typeof message.input === 'object' ? message.input : {}); safePost(panel, { type: 'result', id: message.id, value: value ?? null }); }
+      catch (error) { safePost(panel, { type: 'result', id: message.id, error: String(error?.reason || error?.message || error).replace(/^[A-Z][A-Z0-9_]+: /, ''), code: error?.code, details: error?.details }); }
       if (message.action !== 'rich' && message.action !== 'blueprint' && message.action !== 'blueprintOpen') post(page);
     });
     panel.webview.html = html.replace(/<style>/g, '<style nonce="' + nonce + '">').replace('<head>', '<head>' + csp + fontFace + bootScript).replace('href="automation.css"', 'href="' + style + '"').replace('href="work.css"', 'href="' + own + '"').replace('src="' + screen.script + '"', 'nonce="' + nonce + '" src="' + script + '"').replace('<body class="wk-app', font ? '<body class="oc-codicons wk-app' : '<body class="wk-app');

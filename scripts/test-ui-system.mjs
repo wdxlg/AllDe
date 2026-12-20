@@ -313,5 +313,42 @@ test("split-preview drag recovery and floating Bento card margins never clobber 
     assert.match(css, /--modern-ui-floating-card-margin:\s*4px;/, `${rel} floating card margin must match FLOATING_PANEL_MARGIN = 4 in JS`);
     assert.match(css, /--ad-orig-sidebar-bg:\s*var\(--vscode-sideBar-background/, `${rel} must preserve theme-native colored sidebars on Bento cards`);
     assert.doesNotMatch(css, /alldePaneGlideIn[^;]*\bboth\b/, `${rel} must not leave transform fill-mode:both on .composite (traps position:fixed drag ghosts)`);
+    assert.match(css, /\.monaco-workbench\.floating-panels:not\(\.modern-ui-compact\)\s+\.monaco-sash\.vertical:not\(\.part\s+\.monaco-sash\)::before\s*\{[^}]*border-radius:\s*999px;/, `${rel} must render Bento vertical sash as rounded pill inset away from 11px card corners`);
   }
+});
+
+test("runtime stability guards prevent disposed-webview crashes, closed-channel throws, EBUSY log-cleaner exceptions, and idle FloatBall IPC spam", () => {
+  // 1. Central Webview postMessage & OutputChannel closed-IPC guard in module-0023.mjs
+  const mod23 = read("recovered/esm/000-extension.js/module-0023.mjs");
+  assert.match(mod23, /Object\.defineProperty\(webview,\s*"postMessage"/, "module-0023.mjs must wrap webview.postMessage against post-dispose rejections");
+  assert.match(mod23, /const output2 = new Proxy\(rawOutput2/, "module-0023.mjs must proxy OutputChannel methods to absorb shutdown 'Channel has been closed' errors");
+
+  // 2. Zero unguarded panel.webview.postMessage calls in module-0161.mjs, automation-workbench, work-automation, rich-media, module-0184
+  const mod161 = read("recovered/esm/000-extension.js/module-0161.mjs");
+  for (const line of mod161.split(/\r?\n/)) {
+    if (line.includes(".webview.postMessage(")) {
+      assert.match(line, /try\s*\{|Promise\.resolve\(/, `module-0161.mjs has unguarded webview.postMessage: ${line.trim()}`);
+    }
+  }
+  for (const rel of [
+    "recovered/shared/automation-workbench.mjs",
+    "recovered/shared/work-automation.mjs",
+    "recovered/shared/rich-media.mjs"
+  ]) {
+    const src = read(rel);
+    assert.match(src, /safePost/, `${rel} must guard async webview.postMessage responses with safePost`);
+  }
+  const mod184 = read("recovered/esm/000-extension.js/module-0184.mjs");
+  assert.doesNotMatch(mod184, /^\s*await this\.panel\.webview\.postMessage/m, "module-0184.mjs must guard async refresh postMessage against disposed panels");
+
+  // 3. SharedProcess LogsDataCleaner EBUSY/EPERM resilience on Windows
+  const mod61 = read("recovered/esm/008-sharedProcessMain.js/module-0061.mjs");
+  assert.match(mod61, /code === "EBUSY"/, "LogsDataCleaner must gracefully skip locked EBUSY log folders on Windows");
+  assert.match(mod61, /code === "EPERM"/, "LogsDataCleaner must gracefully skip EPERM log folders on Windows");
+
+  // 4. FloatBall idle 15s ocfb:busy deduplication
+  const panelJs = read("recovered/standalone/resources/app/extensions/allde/media/floatball/panel.js");
+  assert.match(panelJs, /S\.running !== lastSentBusy/, "panel.js must deduplicate unchanged setBusy IPC calls during background polling");
+  const mainFb = read("recovered/esm/006-main.js/allde-floatball.mjs");
+  assert.match(mainFb, /on\("ocfb:busy",\s*\(v\)\s*=>\s*\{\s*const next = !!v;\s*if \(next === busy\) return;/, "allde-floatball.mjs must ignore unchanged ocfb:busy ticks without disk log or IPC spam");
 });

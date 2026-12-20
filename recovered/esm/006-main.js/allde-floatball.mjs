@@ -1745,7 +1745,7 @@ function ocfbStart() {
 
   // ---- IPC（只接受自己窗口发来的） ----
   const dbg = (m) => { try { const lf = ocfbPath.join(dir, "debug.log"); try { if (ocfbFs.statSync(lf).size > 200000) ocfbFs.writeFileSync(lf, ""); } catch {} ocfbFs.appendFileSync(lf, new Date().toISOString() + " " + m + "\n"); } catch {} };
-  const on = (ch, fn) => ipcMain.on(ch, (e, v) => { const ok = fromOurs(e); if (ch !== "ocfb:ball-drag" && ch !== "ocfb:log" && ch !== "ocfb:audio-viz" && ch !== "ocfb:voice-caption") dbg("ipc " + ch + (ok ? "" : " REJECTED")); if (ok) { try { fn(v, e); } catch (err) { dbg("ERR " + ch + " " + (err && err.stack || err)); } } });
+  const on = (ch, fn) => ipcMain.on(ch, (e, v) => { const ok = fromOurs(e); if (ch !== "ocfb:ball-drag" && ch !== "ocfb:log" && ch !== "ocfb:audio-viz" && ch !== "ocfb:voice-caption" && (ch !== "ocfb:busy" || !ok)) dbg("ipc " + ch + (ok ? "" : " REJECTED")); if (ok) { try { fn(v, e); } catch (err) { dbg("ERR " + ch + " " + (err && err.stack || err)); } } });
   on("ocfb:log", (m) => dbg("r " + m));
   const handle = (ch, fn) => ipcMain.handle(ch, async (e, v) => { if (!fromOurs(e)) throw new Error("denied"); return fn(v, e); });
   let dragTimer = 0;
@@ -1943,7 +1943,7 @@ function ocfbStart() {
     st.panelW = b.width - 2*OCFB_PAD; st.panelH = b.height - 2*OCFB_PAD;
     saveState();
   });
-  on("ocfb:busy", (v) => { busy = !!v; if (alive(ball)) ball.webContents.send("ocfb:busy", busy); });
+  on("ocfb:busy", (v) => { const next = !!v; if (next === busy) return; busy = next; dbg("ipc ocfb:busy " + busy); if (alive(ball)) ball.webContents.send("ocfb:busy", busy); });
   const broadcastLiveVoice = () => {
     const payload = { enabled: !!st.liveVoice };
     for (const w of [ball, menu, panel]) {

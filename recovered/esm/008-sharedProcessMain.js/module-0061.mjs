@@ -39,7 +39,14 @@ var LogsDataCleaner = class extends Disposable {
       const sessionsToDelete = oldSessions.slice(0, Math.max(0, oldSessions.length - 9));
       if (sessionsToDelete.length > 0) {
         this.logService.trace(`[logs cleanup]: Removing log folders '${sessionsToDelete.join(", ")}'`);
-        await Promise.all(sessionsToDelete.map((sessionToDelete) => Promises2.rm(join(logsRoot, sessionToDelete))));
+        await Promise.all(sessionsToDelete.map((sessionToDelete) => Promises2.rm(join(logsRoot, sessionToDelete)).catch((err) => {
+          const code = err && typeof err === "object" ? err.code : "";
+          if (code === "ENOENT" || code === "EBUSY" || code === "EPERM" || code === "EACCES" || code === "ENOTEMPTY") {
+            this.logService.trace(`[logs cleanup]: Skipping locked log folder '${sessionToDelete}' (${code})`);
+            return;
+          }
+          throw err;
+        })));
       }
     } catch (error) {
       onUnexpectedError(error);

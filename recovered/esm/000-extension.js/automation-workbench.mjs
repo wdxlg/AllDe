@@ -50,7 +50,8 @@ export function registerAutomationWorkbench(context,bridge,output){
   // member-custom: what the 成员 page / canvas 「更多」 panel offers (tool categories, MCP servers the host knows, confirm kinds, efforts).
   function memberCatalog(){let servers=[];try{servers=(bridge.externalMcpHealth?.()||[]).map(h=>({id:String(h.id),state:h.state||''})).filter(h=>/^[a-z0-9_-]{1,64}$/i.test(h.id));}catch{}return buildMemberCatalog(servers);}
   const snapshot=page=>{const base=service.snapshot(selected[page]);if(Array.isArray(base?.workspaces))base.workspaces=base.workspaces.filter(w=>!teamIsHome(w?.root));if(page==='rules'&&rulesRecentRoots&&Array.isArray(base?.workspaces))base.workspaces=base.workspaces.filter(w=>{try{return rulesRecentRoots.has(path.resolve(w.root).toLowerCase())||!!base.bindings?.[w.id];}catch{return false;}});const people=page==='collaboration'?staff.snapshot(selected[page]):null;if(people&&!people.error)people.employees=[...(people.employees||[]),...tempMembers(people.employees)];if(people&&!people.error)for(const agent of base.agents){const employee=people.employees.find(item=>item.agentId===agent.id);if(employee){agent.employeeId=employee.id;agent.roleId=employee.roleId;}}const modelGroups=page==='rules'?(()=>{try{const list=context.globalState.get('allde.modelGroups.v1');return Array.isArray(list)?list.filter(g=>g&&typeof g.id==='string').map(g=>({id:g.id,name:String(g.alias||g.name||g.id)})):[];}catch{return [];}})():undefined;return {...base,nativeWorkers:workers.snapshot(),routingCatalog:workers.catalog,staff:people,team:people&&!people.error?teamSnapshot(selected[page]):null,page,...(page==='collaboration'?{teamCaps:ocTeamCaps,memberCatalog:memberCatalog(),teams:teamsList(),teamId:selected[page]}:{}),...(modelGroups?{modelGroups}:{})};}; // AllDe p31: 把语音/MCP 可用状态带给协作页面
-  const post=page=>{const panel=panels.get(page);if(!panel)return;try{panel.webview.postMessage({type:'state',value:snapshot(page)});}catch(error){panel.webview.postMessage({type:'error',message:error.message});}};
+  const safePost=(p,m)=>{if(!p)return false;try{void Promise.resolve(p.webview.postMessage(m)).catch(()=>{});return true;}catch{return false;}};
+  const post=page=>{const panel=panels.get(page);if(!panel)return;try{safePost(panel,{type:'state',value:snapshot(page)});}catch(error){safePost(panel,{type:'error',message:error.message});}};
   const postAll=()=>{updateCollaborationStatus();for(const page of panels.keys())post(page);};
   // collab-voice-20261127：语音输入与 Chat 同一套听写（allde.chat.dictation），不依赖任何语音扩展；协作里的 MCP 按钮已删除，不再检测 MCP 命令
   let ocTeamCaps={voice:true,voiceTip:'',checked:true};
@@ -1836,8 +1837,8 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
             default:throw Error('不支持此操作。');
           }
         }
-        panel.webview.postMessage({type:'result',id:message.id,value});post(page);
-      }catch(error){panel.webview.postMessage({type:'result',id:message.id,error:error.message});post(page);}
+        safePost(panel,{type:'result',id:message.id,value});post(page);
+      }catch(error){safePost(panel,{type:'result',id:message.id,error:error.message});post(page);}
     },null,context.subscriptions);
   }
     const memoryScopeStatus=vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left,6);memoryScopeStatus.name='MCP 权限与记忆模式';memoryScopeStatus.command='allde.bridge.workspace.manage';

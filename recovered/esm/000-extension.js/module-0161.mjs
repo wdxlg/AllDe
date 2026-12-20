@@ -1932,6 +1932,10 @@ async function manageAllDeProviders(context, onChanged) {
   }
   const dutyList = () => { try { return (globalThis.__ocDuty?.models?.() || []).map((m) => ({ name: String(m.name || ""), away: !!m.away, inUse: !!m.inUse, queued: Number(m.queued) || 0, extraCount: Number(m.extraCount) || 0, statusLabel: String(m.statusLabel || ""), usingWhere: String(m.usingWhere || ""), usages: Array.isArray(m.usages) ? m.usages.map((x) => String(x || "")).filter(Boolean) : [] })).filter((m) => m.name); } catch { return []; } };
   const listAgents = async () => await vscode10.commands.executeCommand("allde.subagents.list").then(x => x || [], () => []);
+  function ocSafePost(p, m) {
+    if (!p) return Promise.resolve(false);
+    try { return Promise.resolve(p.webview.postMessage(m)).catch(() => false); } catch { return Promise.resolve(false); }
+  }
   const initState = { ...await ocPanelState(context, { fast: true }), duty: dutyList(), agents: await listAgents() };
   if (ocProvidersPanel) {
     ocProvidersPanel.reveal();
@@ -1940,7 +1944,7 @@ async function manageAllDeProviders(context, onChanged) {
   const panel = vscode10.window.createWebviewPanel("allde.providers", "模型配置", vscode10.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
   ocProvidersPanel = panel;
   let detected = [];
-  const post = (m) => panel.webview.postMessage(m);
+  const post = (m) => ocSafePost(panel, m);
   const push = async (fast = false) => post({ type: "state", state: { ...await ocPanelState(context, { fast }), duty: dutyList(), agents: await listAgents() } });
   { let dutySig = JSON.stringify(dutyList()); const checkDuty = () => { const s = JSON.stringify(dutyList()); if (s !== dutySig) { dutySig = s; void push(); } }; const offDuty = globalThis.__ocDuty?.onChange?.(checkDuty); const dutyTimer = setInterval(checkDuty, 1500); panel.onDidDispose(() => { clearInterval(dutyTimer); try { offDuty?.(); } catch {} }); }
   const changed = () => { try { onChanged?.(); } catch {} };
@@ -2313,28 +2317,29 @@ function manageAllDeTools(context) {
     tools.sort((a, b) => a.group.localeCompare(b.group) || a.name.localeCompare(b.name));
     return { type: "state", tools, errors: customCatalog.errors ?? [], hasWorkspace: !!(globalThis.__ocActiveFolder?.() ?? vscode10.workspace.workspaceFolders?.[0]) };
   };
+  const postTool = (m) => { try { return Promise.resolve(panel.webview.postMessage(m)).catch(() => false); } catch { return Promise.resolve(false); } };
   const save = async (off) => {
     globalThis.__ocDisabledTools = new Set(off);
     await context.globalState.update(OC_TOOLS_KEY, [...off]);
-    panel.webview.postMessage(state());
+    postTool(state());
   };
-  const sub = vscode10.lm.onDidChangeTools?.(() => panel.webview.postMessage(state()));
+  const sub = vscode10.lm.onDidChangeTools?.(() => postTool(state()));
   panel.onDidDispose(() => { ocToolsPanel = void 0; sub?.dispose(); });
   panel.webview.onDidReceiveMessage(async (msg) => {
     if (ocPanelNotice(msg)) return;
     try {
       const off = new Set(globalThis.__ocDisabledTools ?? []);
-      if (msg.type === "ready" || msg.type === "refresh") return panel.webview.postMessage(state());
+      if (msg.type === "ready" || msg.type === "refresh") return postTool(state());
       if (msg.type === "set") { for (const n of msg.names ?? []) { if (msg.on) { off.delete(n); off.delete("allde_" + n); } else off.add(n); } return save(off); }
       if (msg.type === "mcpJson") return vscode10.commands.executeCommand("workbench.mcp.openUserMcpJson");
-      if (msg.type === "loadTool") { if (!ocIsToolFile(msg.file)) throw new Error("文件不在工具目录里"); return panel.webview.postMessage({ type: "tool", file: msg.file, spec: JSON.parse(oc_cmd_fs.default.readFileSync(msg.file, "utf8").replace(/^\uFEFF/, "")), scope: ocToolScope(msg.file) }); }
-      if (msg.type === "saveTool") { try { const file = ocSaveTool(msg); panel.webview.postMessage({ type: "toolSaved", file }); } catch (e) { panel.webview.postMessage({ type: "toolError", text: String(e?.message ?? e) }); } return panel.webview.postMessage(state()); }
+      if (msg.type === "loadTool") { if (!ocIsToolFile(msg.file)) throw new Error("文件不在工具目录里"); return postTool({ type: "tool", file: msg.file, spec: JSON.parse(oc_cmd_fs.default.readFileSync(msg.file, "utf8").replace(/^\uFEFF/, "")), scope: ocToolScope(msg.file) }); }
+      if (msg.type === "saveTool") { try { const file = ocSaveTool(msg); postTool({ type: "toolSaved", file }); } catch (e) { postTool({ type: "toolError", text: String(e?.message ?? e) }); } return postTool(state()); }
       if (msg.type === "deleteTool") {
         if (!ocIsToolFile(msg.file)) throw new Error("文件不在工具目录里");
         const ok = await vscode10.window.showWarningMessage("删除自定义工具 " + String(msg.name ?? "") + "？", { modal: true, detail: String(msg.file) }, "删除");
         if (ok !== "删除") return;
         oc_cmd_fs.default.unlinkSync(msg.file);
-        return panel.webview.postMessage(state());
+        return postTool(state());
       }
       if (msg.type === "openTool") { if (!ocIsToolFile(msg.file)) throw new Error("文件不在工具目录里"); return vscode10.window.showTextDocument(vscode10.Uri.file(msg.file)); }
     } catch (e) { vscode10.window.showErrorMessage("工具窗口操作失败：" + (e?.message ?? e)); }
@@ -2444,7 +2449,8 @@ function manageAllDeCommands(context) {
   const panel = vscode10.window.createWebviewPanel("allde.commands", "指令", vscode10.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
   ocCommandsPanel = panel;
   // AllDe: 指令面板和「工具」面板一样在编辑器页签里打开（不再弹出独立窗口）
-  const push = () => panel.webview.postMessage(ocCommandsState());
+  const postCmd = (m) => { try { return Promise.resolve(panel.webview.postMessage(m)).catch(() => false); } catch { return Promise.resolve(false); } };
+  const push = () => postCmd(ocCommandsState());
   const watchers = [];
   for (const dir of [ocCommandDirs().user, ocCommandDirs().workspace].filter(Boolean)) {
     try {
@@ -2460,8 +2466,8 @@ function manageAllDeCommands(context) {
       if (msg.type === "ready" || msg.type === "refresh") return push();
       if (msg.type === "save") {
         let file;
-        try { file = ocSaveCommand(msg); } catch (e) { panel.webview.postMessage({ type: "error", text: String(e?.message ?? e), quick: !!msg.quick }); return; }
-        panel.webview.postMessage({ type: "saved", file, quick: !!msg.quick });
+        try { file = ocSaveCommand(msg); } catch (e) { postCmd({ type: "error", text: String(e?.message ?? e), quick: !!msg.quick }); return; }
+        postCmd({ type: "saved", file, quick: !!msg.quick });
         return push();
       }
       if (msg.type === "delete") {
@@ -2469,7 +2475,7 @@ function manageAllDeCommands(context) {
         const ok = await vscode10.window.showWarningMessage("删除指令 /" + String(msg.name ?? "") + "？", { modal: true, detail: String(msg.file) }, "删除");
         if (ok !== "删除") return;
         oc_cmd_fs.default.unlinkSync(msg.file);
-        panel.webview.postMessage({ type: "deleted" });
+        postCmd({ type: "deleted" });
         return push();
       }
       if (msg.type === "open") {
@@ -2483,7 +2489,7 @@ function manageAllDeCommands(context) {
         return vscode10.commands.executeCommand("revealFileInOS", vscode10.Uri.file(dir));
       }
     } catch (e) {
-      panel.webview.postMessage({ type: "error", text: String(e?.message ?? e) });
+      postCmd({ type: "error", text: String(e?.message ?? e) });
     }
   });
   panel.webview.html = ocWinHtml("指令", ocHeader("cmd", "指令", "自定义指令：在对话里输入 /名字 参数，就把这段文字发给 AI。正文里可用 $ARGUMENTS（全部参数）、$1 $2（第几个参数）、@文件路径（插入文件内容）。在对话框输入 /add 名字 内容 可以直接新建，不会调用 AI。") + `
@@ -2559,7 +2565,7 @@ function allDeAttachContextWindow(context) {
   }
   if (ocAttachPanel) {
     ocAttachPanel.reveal();
-    ocAttachPanel.webview.postMessage({ type: "focus" });
+    try { void Promise.resolve(ocAttachPanel.webview.postMessage({ type: "focus" })).catch(() => {}); } catch {}
     return;
   }
   const mediaDir = oc_cmd_path.default.join(vscode10.env.appRoot, "out", "media");
@@ -2600,9 +2606,11 @@ function allDeAttachContextWindow(context) {
     const roots = (vscode10.workspace.workspaceFolders ?? []).map((f) => ({ uri: f.uri.toString(), name: f.name, path: f.uri.fsPath }));
     return { current: cur, selection: sel, tabs: tabs(), roots, diags: diags(), terminals: ocCachedChatTerminals };
   };
+  const postAttach = (m) => { try { return Promise.resolve(panel.webview.postMessage(m)).catch(() => false); } catch { return Promise.resolve(false); } };
   const state = async () => {
     const base = syncState();
-    panel.webview.postMessage({ type: "state", ...base, terminals: await terminals() });
+    const terms = await terminals();
+    if (ocAttachPanel === panel) postAttach({ type: "state", ...base, terminals: terms });
   };
   let stateTimer;
   const stateSoon = () => { clearTimeout(stateTimer); stateTimer = setTimeout(() => { if (ocAttachPanel === panel) state(); }, 250); };
@@ -2636,7 +2644,7 @@ function allDeAttachContextWindow(context) {
         res.symbols.push({ uri: loc.uri.toString(), name: String(s.name), kind: Number(s.kind) || 0, container: s.containerName ? String(s.containerName) : "", path: ocCtxRel(loc.uri), line: loc.range ? loc.range.start.line + 1 : 1, range: loc.range ? ocCtxRange(loc.range) : null });
       }
     }
-    if (ocAttachPanel === panel) panel.webview.postMessage(res);
+    if (ocAttachPanel === panel) postAttach(res);
   };
   const subs = [
     vscode10.window.onDidChangeActiveTextEditor((e) => { if (e) { ocLastEditorUri = e.document.uri; ocLastEditorSel = e.selection.isEmpty ? void 0 : { uri: e.document.uri, range: e.selection }; stateSoon(); } }),
@@ -2645,7 +2653,7 @@ function allDeAttachContextWindow(context) {
     vscode10.languages.onDidChangeDiagnostics(() => stateSoon()),
     vscode10.window.onDidOpenTerminal(() => stateSoon()),
     vscode10.window.onDidCloseTerminal(() => stateSoon()),
-    panel.onDidChangeViewState((e) => { if (e.webviewPanel.active) { state(); panel.webview.postMessage({ type: "focus" }); } })
+    panel.onDidChangeViewState((e) => { if (e.webviewPanel.active) { state(); postAttach({ type: "focus" }); } })
   ];
   panel.onDidDispose(() => { ocAttachPanel = void 0; clearTimeout(stateTimer); searchCts?.cancel(); subs.forEach((s) => s.dispose()); });
   // items: {type:"file",uri,range?,name?} | {type:"folder",uri} | {type:"terminal",id}
@@ -2681,7 +2689,7 @@ function allDeAttachContextWindow(context) {
       if (msg.type === "pick") {
         const folder = msg.kind === "folder";
         const picked = await vscode10.window.showOpenDialog({ canSelectMany: true, canSelectFiles: !folder, canSelectFolders: folder, defaultUri: (globalThis.__ocActiveFolder?.() ?? vscode10.workspace.workspaceFolders?.[0])?.uri, openLabel: "添加到对话" });
-        if (!picked?.length) return panel.webview.postMessage({ type: "focus" });
+        if (!picked?.length) return postAttach({ type: "focus" });
         const n = await attachItems(picked.map((u) => ({ type: folder ? "folder" : "file", uri: u.toString() })));
         if (n) panel.dispose();
       }
@@ -2803,7 +2811,8 @@ function manageAllDeSkills(context) {
     const skills = cat.skills.map((s) => ({ ...s, deletable: roots.includes(oc_cmd_path.default.dirname(oc_cmd_path.default.dirname(oc_cmd_path.default.resolve(s.file))).toLowerCase()) }));
     return { type: "state", enabled: cat.enabled, skills, sources: cat.sources, hasWorkspace: !!ocWorkspaceRoot() };
   };
-  const post = () => panel.webview.postMessage(state());
+  const postSkill = (m) => { try { return Promise.resolve(panel.webview.postMessage(m)).catch(() => false); } catch { return Promise.resolve(false); } };
+  const post = () => postSkill(state());
   let watcher;
   try {
     watcher = vscode10.workspace.createFileSystemWatcher("**/{SKILL,skill}.md");
@@ -2828,16 +2837,16 @@ function manageAllDeSkills(context) {
       if (msg.type === "create") {
         try {
           const file = createAiSkill(msg.scope, ocWorkspaceRoot(), msg.name, msg.description);
-          panel.webview.postMessage({ type: "saved" });
+          postSkill({ type: "saved" });
           post();
           return vscode10.window.showTextDocument(vscode10.Uri.file(file));
-        } catch (e) { return panel.webview.postMessage({ type: "error", text: String(e?.message ?? e) }); }
+        } catch (e) { return postSkill({ type: "error", text: String(e?.message ?? e) }); }
       }
       if (msg.type === "import") {
         const pick = await vscode10.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false, openLabel: "导入这个 Skill 文件夹" });
         if (!pick?.[0]) return;
         const names = importAiSkillFolder(pick[0].fsPath, msg.scope, ocWorkspaceRoot());
-        panel.webview.postMessage({ type: "toast", text: "已导入：" + names.join("、") });
+        postSkill({ type: "toast", text: "已导入：" + names.join("、") });
         return post();
       }
       if (msg.type === "delete") {
@@ -2880,14 +2889,15 @@ function manageAllDePlugins(context) {
   if (ocPluginsPanel) return ocPluginsPanel.reveal();
   const panel = vscode10.window.createWebviewPanel("allde.plugins", "插件", vscode10.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
   ocPluginsPanel = panel;
-  const post = () => panel.webview.postMessage({ type: "state", plugins: listAiPlugins(), dir: pluginsDirectory() });
+  const postPlug = (m) => { try { return Promise.resolve(panel.webview.postMessage(m)).catch(() => false); } catch { return Promise.resolve(false); } };
+  const post = () => postPlug({ type: "state", plugins: listAiPlugins(), dir: pluginsDirectory() });
   panel.onDidDispose(() => { ocPluginsPanel = void 0; });
   panel.onDidChangeViewState(() => { if (panel.visible) post(); });
   const busy = async (label, fn) => {
-    panel.webview.postMessage({ type: "busy", text: label });
+    postPlug({ type: "busy", text: label });
     try { return await fn(); }
-    catch (e) { panel.webview.postMessage({ type: "error", text: String(e?.message ?? e) }); }
-    finally { panel.webview.postMessage({ type: "busy", text: "" }); }
+    catch (e) { postPlug({ type: "error", text: String(e?.message ?? e) }); }
+    finally { postPlug({ type: "busy", text: "" }); }
   };
   panel.webview.onDidReceiveMessage(async (msg) => {
     if (ocPanelNotice(msg)) return;
@@ -2900,11 +2910,11 @@ function manageAllDePlugins(context) {
         return busy("正在读取 " + pick[0].fsPath + " …", async () => {
           const res = await addAiPluginSource(pick[0].fsPath, "");
           post();
-          if (res.installed) panel.webview.postMessage({ type: "toast", text: "已添加插件 " + res.installed + "，下一轮对话生效" });
-          else panel.webview.postMessage({ type: "error", text: "这是一个插件市场文件夹，请在「市场 › 插件」里添加它，再挑要装的插件" });
+          if (res.installed) postPlug({ type: "toast", text: "已添加插件 " + res.installed + "，下一轮对话生效" });
+          else postPlug({ type: "error", text: "这是一个插件市场文件夹，请在「市场 › 插件」里添加它，再挑要装的插件" });
         });
       }
-      if (msg.type === "update") return busy("正在更新 " + msg.name + " …", async () => { await updateAiPlugin(String(msg.name)); post(); panel.webview.postMessage({ type: "toast", text: "已更新 " + msg.name }); });
+      if (msg.type === "update") return busy("正在更新 " + msg.name + " …", async () => { await updateAiPlugin(String(msg.name)); post(); postPlug({ type: "toast", text: "已更新 " + msg.name }); });
       if (msg.type === "reveal") return vscode10.commands.executeCommand("revealFileInOS", vscode10.Uri.file(String(msg.dir)));
       if (msg.type === "openDir") {
         oc_cmd_fs.default.mkdirSync(pluginsDirectory(), { recursive: true });
@@ -2994,10 +3004,11 @@ function manageAllDeMarket(context, tab, opts) {
     want = p.tab; view = view ?? p.view; q = p.q;
   }
   const tabMsg = () => ({ type: "tab", tab: want, view, q });
-  if (ocMarketPanel) { ocMarketPanel.reveal(); if (want) ocMarketPanel.webview.postMessage(tabMsg()); return; }
+  if (ocMarketPanel) { ocMarketPanel.reveal(); if (want) { try { void Promise.resolve(ocMarketPanel.webview.postMessage(tabMsg())).catch(() => {}); } catch {} } return; }
   const panel = vscode10.window.createWebviewPanel("allde.market", "市场", vscode10.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
   ocMarketPanel = panel;
   panel.iconPath = new vscode10.ThemeIcon("extensions");
+  const postMkt = (m) => { try { return Promise.resolve(panel.webview.postMessage(m)).catch(() => false); } catch { return Promise.resolve(false); } };
   const mcpFile = ocUserMcpJson(context);
   const state = () => {
     let skills = [];
@@ -3006,7 +3017,7 @@ function manageAllDeMarket(context, tab, opts) {
     const exts = vscode10.extensions.all.map((x) => x.id.toLowerCase());
     return { type: "state", installed: { skill: skills, plugin: plugins, mcp: installedMcpNames(mcpFile), ext: exts, theme: exts }, marketplaces: readAiPluginState().marketplaces, hasWorkspace: !!ocWorkspaceRoot() };
   };
-  const post = (extra) => panel.webview.postMessage({ ...state(), ...extra ?? {} });
+  const post = (extra) => postMkt({ ...state(), ...extra ?? {} });
   // 已安装编辑器扩展的完整状态（来自工作台 _allde.extensions.state）；没变化就不重发
   let lastExt = "";
   let extSeq = 0;
@@ -3021,28 +3032,28 @@ function manageAllDeMarket(context, tab, opts) {
     } catch (e) {
       msg = { type: "extState", local: [], recommendations: [], error: "读不到已安装的扩展：" + String(e?.message ?? e) };
     }
-    if (seq !== extSeq) return;
+    if (seq !== extSeq || ocMarketPanel !== panel) return;
     const key = JSON.stringify(msg);
     if (key === lastExt) return;
     lastExt = key;
-    panel.webview.postMessage(msg);
+    postMkt(msg);
   };
   const exWatch = vscode10.extensions.onDidChange(() => { post(); postExt(); });
   const timer = setInterval(() => { if (panel.visible) postExt(); }, 4e3);
   panel.onDidDispose(() => { ocMarketPanel = void 0; exWatch.dispose(); clearInterval(timer); });
   panel.onDidChangeViewState(() => { if (panel.visible) { post(); postExt(); } });
   const busy = async (label, fn) => {
-    panel.webview.postMessage({ type: "busy", text: label });
+    postMkt({ type: "busy", text: label });
     try { return await fn(); }
-    catch (e) { panel.webview.postMessage({ type: "error", text: String(e?.message ?? e) }); }
-    finally { panel.webview.postMessage({ type: "busy", text: "" }); }
+    catch (e) { postMkt({ type: "error", text: String(e?.message ?? e) }); }
+    finally { postMkt({ type: "busy", text: "" }); }
   };
-  const done = (text) => { post(); postExt(); panel.webview.postMessage({ type: "toast", text }); };
+  const done = (text) => { post(); postExt(); postMkt({ type: "toast", text }); };
   let bootTabSent = !!want;
   panel.webview.onDidReceiveMessage(async (msg) => {
     if (ocPanelNotice(msg)) return;
     try {
-      if (msg.type === "ready") { post(); postExt(true); if (want && !bootTabSent) panel.webview.postMessage(tabMsg()); bootTabSent = true; return; }
+      if (msg.type === "ready") { post(); postExt(true); if (want && !bootTabSent) postMkt(tabMsg()); bootTabSent = true; return; }
       if (msg.type === "refresh") { post(); return postExt(true); }
       if (msg.type === "search") {
         const q2 = String(msg.q ?? "");
@@ -3053,8 +3064,8 @@ function manageAllDeMarket(context, tab, opts) {
           else if (msg.tab === "plugin") items = await searchOnlinePlugins(q2, 40, sort);
           else if (msg.tab === "mcp") items = await searchMcpServers(q2, 40, sort);
           else items = await searchOpenVsx(q2, msg.tab === "theme" ? "Themes" : "", 40, sort);
-          panel.webview.postMessage({ type: "results", tab: msg.tab, q: q2, sort, items });
-        } catch (e) { panel.webview.postMessage({ type: "results", tab: msg.tab, q: q2, sort: String(msg.sort ?? ""), items: [], error: "搜索失败：" + (e?.message ?? e) }); }
+          postMkt({ type: "results", tab: msg.tab, q: q2, sort, items });
+        } catch (e) { postMkt({ type: "results", tab: msg.tab, q: q2, sort: String(msg.sort ?? ""), items: [], error: "搜索失败：" + (e?.message ?? e) }); }
         return;
       }
       if (msg.type === "extRun") {
@@ -3088,7 +3099,7 @@ function manageAllDeMarket(context, tab, opts) {
             return { id, name: String(e.displayName || e.name || id), publisher: String(e.namespace ?? ns), description: String(e.description ?? ""), downloads: Number(e.downloadCount) || 0, icon };
           } catch { return void 0; }
         }))).filter(Boolean);
-        panel.webview.postMessage({ type: "recInfo", items });
+        postMkt({ type: "recInfo", items });
         return;
       }
       if (msg.type === "install") {
@@ -3098,7 +3109,7 @@ function manageAllDeMarket(context, tab, opts) {
         if (msg.tab === "mcp") {
           const res = installMcpServer(it, mcpFile);
           done("已添加 MCP 服务 " + res.key + (res.needsInput ? "，第一次启动时会让你填密钥" : ""));
-          if (res.command === "npx" || res.command === "uvx" || res.command === "docker") panel.webview.postMessage({ type: "note", text: "「" + res.key + "」用 " + res.command + " 启动，电脑上需要装有 " + (res.command === "npx" ? "Node.js" : res.command === "uvx" ? "uv" : "Docker") + "。" });
+          if (res.command === "npx" || res.command === "uvx" || res.command === "docker") postMkt({ type: "note", text: "「" + res.key + "」用 " + res.command + " 启动，电脑上需要装有 " + (res.command === "npx" ? "Node.js" : res.command === "uvx" ? "uv" : "Docker") + "。" });
           return;
         }
         if (msg.tab === "ext" || msg.tab === "theme") return busy("正在安装 " + it.name + " …", async () => {
@@ -3125,10 +3136,10 @@ function manageAllDeMarket(context, tab, opts) {
       if (msg.type === "installFromMarket") return busy("正在安装 " + msg.name + " …", async () => {
         const name = await installMarketplacePlugin(String(msg.input), String(msg.ref ?? ""), String(msg.name));
         post({ market: await listMarketplace(String(msg.input), String(msg.ref ?? "")).catch(() => void 0) });
-        panel.webview.postMessage({ type: "toast", text: "已安装插件 " + name + "，下一轮对话生效" });
+        postMkt({ type: "toast", text: "已安装插件 " + name + "，下一轮对话生效" });
       });
       if (msg.type === "removeMarket") { removeMarketplace(String(msg.input)); return post(); }
-    } catch (e) { panel.webview.postMessage({ type: "error", text: String(e?.message ?? e) }); }
+    } catch (e) { postMkt({ type: "error", text: String(e?.message ?? e) }); }
   });
   panel.webview.html = ocWinHtml("市场", ocHeader("market", "市场", "在线搜索并安装 Skill、插件、MCP 服务、编辑器扩展和主题，也在这里管理已安装的编辑器扩展。第三方内容安装前先看看来源。") + `
 <div class="tabs" id="tabs" role="tablist"><button class="tab" data-t="skill">Skill</button><button class="tab" data-t="plugin">插件</button><button class="tab" data-t="mcp">MCP 服务</button><button class="tab" data-t="ext">编辑器扩展</button><button class="tab" data-t="theme">主题</button></div>
@@ -3209,8 +3220,10 @@ function manageAllDeMemory(context) {
       })
     };
   };
+  const postMem = (m) => { try { return Promise.resolve(panel.webview.postMessage(m)).catch(() => false); } catch { return Promise.resolve(false); } };
   const post = async () => {
-    panel.webview.postMessage(buildMemState(await bridgeStatus()));
+    const s = await bridgeStatus();
+    if (ocMemoryPanel === panel) postMem(buildMemState(s));
   };
   const buildMemDetail = (dir) => {
     const d = checkDir(dir);
@@ -3220,13 +3233,13 @@ function manageAllDeMemory(context) {
     return { type: "detail", dir: d, brief: text, files, isRoot: P.resolve(currentRoot().dir).toLowerCase() === d.toLowerCase() };
   };
   const detail = (dir) => {
-    panel.webview.postMessage(buildMemDetail(dir));
+    postMem(buildMemDetail(dir));
   };
   const copyPrompt = async (msg) => {
     // hark-memory-ui-v2: 和任务卡走同一条路；不在任务列表里的先从检查点恢复成同一张卡。
     const info = lastTasks.find((t) => t.taskId === msg.taskId);
     await vscode10.commands.executeCommand("allde.bridge.copyTaskPrompt", { taskId: msg.taskId, includeMcp: !!msg.includeMcp, copyMemory: !!msg.copyMemory, ...(info?.checkpointPath ? { checkpointPath: info.checkpointPath } : {}) });
-    if (!msg.copyMemory) panel.webview.postMessage({ type: "toast", text: "接班提示词已复制" });
+    if (!msg.copyMemory) postMem({ type: "toast", text: "接班提示词已复制" });
     return post();
   };
   const copyPromptOld = async (msg) => {
@@ -3234,7 +3247,7 @@ function manageAllDeMemory(context) {
     const live = (status.tasks ?? []).some((t) => t.id === msg.taskId);
     if (live) {
       await vscode10.commands.executeCommand("allde.bridge.copyTaskPrompt", { taskId: msg.taskId, includeMcp: !!msg.includeMcp, copyMemory: !!msg.copyMemory });
-      if (!msg.copyMemory) panel.webview.postMessage({ type: "toast", text: "接班提示词已复制" });
+      if (!msg.copyMemory) postMem({ type: "toast", text: "接班提示词已复制" });
       return post();
     }
     if (msg.copyMemory) throw new Error("这张卡不在 Bridge 任务列表里，不能复制成新卡；可以直接复制接班提示词。");
@@ -3249,7 +3262,7 @@ function manageAllDeMemory(context) {
       text = buildMcpConnectionPrompt(String(status.publicUrl).trim(), typeof custom === "string" && custom.trim() ? custom.trim() : void 0) + "\n\n" + text;
     }
     await vscode10.env.clipboard.writeText(text);
-    panel.webview.postMessage({ type: "toast", text: "接班提示词已复制" });
+    postMem({ type: "toast", text: "接班提示词已复制" });
   };
   panel.onDidDispose(() => { ocMemoryPanel = void 0; });
   panel.onDidChangeViewState(() => { if (panel.visible) void post(); });
@@ -3282,7 +3295,7 @@ function manageAllDeMemory(context) {
           else if (kind === "log") appendLog(d, text, OC_MEMORY_OWNER);
           else appendNote(d, text, OC_MEMORY_OWNER);
         });
-        panel.webview.postMessage({ type: "added" });
+        postMem({ type: "added" });
         return detail(d);
       }
       if (msg.type === "reqDone") {
@@ -3290,18 +3303,18 @@ function manageAllDeMemory(context) {
         if (!kw) throw new Error("请输入要标记完成的需求关键词。");
         let res;
         await withMemoryLock(d, async () => { res = updateRequirementStatus(d, kw, "已完成", OC_MEMORY_OWNER); });
-        panel.webview.postMessage({ type: "toast", text: res?.updated ? "已标记完成 " + res.updated + " 条" : "没有匹配的需求" });
+        postMem({ type: "toast", text: res?.updated ? "已标记完成 " + res.updated + " 条" : "没有匹配的需求" });
         return detail(d);
       }
       if (msg.type === "search") {
         const d = checkDir(msg.dir), q = String(msg.q ?? "").trim();
-        if (!q) return panel.webview.postMessage({ type: "hits", dir: d, items: [], q });
+        if (!q) return postMem({ type: "hits", dir: d, items: [], q });
         // 任务记忆同时检索项目长期记忆（任务文件夹多数只有模板，内容在长期记忆里）。
         const root = currentRoot();
         const isRoot = P.resolve(root.dir).toLowerCase() === d.toLowerCase();
         const sources = isRoot || !F.existsSync(root.dir) ? [{ dir: d, label: isRoot ? "长期记忆" : "本任务" }] : [{ dir: d, label: "本任务", weight: 1.1 }, { dir: root.dir, label: "长期记忆" }];
         let res;
-        try { res = await searchMemorySources(sources, q, 40, { lexicalOnly: true }); } catch (e) { return panel.webview.postMessage({ type: "hits", dir: d, q, items: [], error: String(e?.message ?? e) }); }
+        try { res = await searchMemorySources(sources, q, 40, { lexicalOnly: true }); } catch (e) { return postMem({ type: "hits", dir: d, q, items: [], error: String(e?.message ?? e) }); }
         // 先做原文包含匹配（单个字、数字、版本号这类分词搜不到的也能找到），再补关键词检索结果。
         const exact = [], seen = new Set(), ql = q.toLowerCase();
         for (const src of sources) {
@@ -3336,7 +3349,7 @@ function manageAllDeMemory(context) {
         }
         const lex = (res?.items ?? []).filter((i) => !seen.has(i.source + "|" + i.file + "|" + i.line));
         const per = sources.map((s) => { const sc = (res?.scope_sources ?? []).find((x) => x.source === s.label); return s.label + " 原文 " + (s.exact ?? 0) + " 条" + (sc ? (sc.error ? "，关键词出错" : "，关键词 " + (sc.count ?? 0) + " 条") : ""); }).join(" · ");
-        return panel.webview.postMessage({ type: "hits", dir: d, q, per, items: [...exact, ...lex].slice(0, 120).map((i) => ({ source: i.source, base: (sources.find((s) => s.label === i.source) ?? sources[0]).dir, file: i.file, line: i.line, text: i.text, inactive: !!i.inactive })) });
+        return postMem({ type: "hits", dir: d, q, per, items: [...exact, ...lex].slice(0, 120).map((i) => ({ source: i.source, base: (sources.find((s) => s.label === i.source) ?? sources[0]).dir, file: i.file, line: i.line, text: i.text, inactive: !!i.inactive })) });
       }
       if (msg.type === "forget") {
         const d = checkDir(msg.dir), kw = String(msg.kw ?? "").trim();
@@ -3345,7 +3358,7 @@ function manageAllDeMemory(context) {
         if (ok !== "作废") return;
         let res;
         await withMemoryLock(d, async () => { res = forget(d, kw, OC_MEMORY_OWNER); });
-        panel.webview.postMessage({ type: "toast", text: "已作废 " + (res?.count ?? 0) + " 条" });
+        postMem({ type: "toast", text: "已作废 " + (res?.count ?? 0) + " 条" });
         return detail(d);
       }
       if (msg.type === "promote") {
@@ -3353,7 +3366,7 @@ function manageAllDeMemory(context) {
         if (P.resolve(root.dir).toLowerCase() === d.toLowerCase()) throw new Error("这已经是长期记忆。");
         let res;
         await withMemoryLock(root.dir, async () => { res = promoteMemory(d, root.dir, { includeWorklogs: true }, OC_MEMORY_OWNER); });
-        panel.webview.postMessage({ type: "toast", text: res?.total ? "已转入长期记忆 " + res.total + " 条" : "没有新的条目需要转入" });
+        postMem({ type: "toast", text: res?.total ? "已转入长期记忆 " + res.total + " 条" : "没有新的条目需要转入" });
         return;
       }
       if (msg.type === "openAt" || msg.type === "revealFile") {
@@ -3370,7 +3383,7 @@ function manageAllDeMemory(context) {
       }
       if (msg.type === "copyText") {
         await vscode10.env.clipboard.writeText(String(msg.text ?? ""));
-        return panel.webview.postMessage({ type: "toast", text: "已复制" });
+        return postMem({ type: "toast", text: "已复制" });
       }
       if (msg.type === "delete") {
         // 彻底删除任务记忆：同一主人被顶掉的旧任务一起删；正在运行的任务跳过；项目长期记忆不能在这里删。
@@ -3397,15 +3410,15 @@ function manageAllDeMemory(context) {
           const actorDir = P.dirname(P.dirname(d));
           try { if (!F.readdirSync(P.join(actorDir, "tasks")).length) F.rmSync(actorDir, { recursive: true, force: true }); } catch {}
         }
-        panel.webview.postMessage({ type: "deleted", dirs: picked });
-        panel.webview.postMessage({ type: "toast", text: "已删除 " + n + " 个任务记忆" + (skipped.length ? "，跳过 " + skipped.length + " 个运行中的任务" : "") });
+        postMem({ type: "deleted", dirs: picked });
+        postMem({ type: "toast", text: "已删除 " + n + " 个任务记忆" + (skipped.length ? "，跳过 " + skipped.length + " 个运行中的任务" : "") });
         return await post();
       }
       if (msg.type === "hideTask") { await vscode10.commands.executeCommand("allde.bridge.deleteTaskDisplay", { taskId: String(msg.taskId ?? "") }); return await post(); }
       if (msg.type === "copy") return await copyPrompt(msg);
     } catch (e) {
       const text = String(e?.message ?? e);
-      panel.webview.postMessage({ type: "toast", text });
+      postMem({ type: "toast", text });
       vscode10.window.showErrorMessage("记忆库：" + text);
     }
   });
@@ -3878,9 +3891,10 @@ async function ocResetAllThemeColors(themeSettingsId){
 }
 
 async function manageAllDeThemes(context, initialTab) {
+  const safeThemePost = (p, m) => { if (!p) return Promise.resolve(false); try { return Promise.resolve(p.webview.postMessage(m)).catch(() => false); } catch { return Promise.resolve(false); } };
   if (ocThemesPanel) {
     ocThemesPanel.reveal();
-    if (initialTab) ocThemesPanel.webview.postMessage({ type: "switchTab", tab: initialTab });
+    if (initialTab) void safeThemePost(ocThemesPanel, { type: "switchTab", tab: initialTab });
     return;
   }
   let initThemeState = ocCachedThemesUiState;
@@ -3889,7 +3903,7 @@ async function manageAllDeThemes(context, initialTab) {
   }
   if (ocThemesPanel) {
     ocThemesPanel.reveal();
-    if (initialTab) ocThemesPanel.webview.postMessage({ type: "switchTab", tab: initialTab });
+    if (initialTab) void safeThemePost(ocThemesPanel, { type: "switchTab", tab: initialTab });
     return;
   }
   const panel = vscode10.window.createWebviewPanel("allde.themes", "主题", vscode10.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
@@ -3898,14 +3912,14 @@ async function manageAllDeThemes(context, initialTab) {
 
   let pushing = false;
   const post = async () => {
-    if (pushing) return;
+    if (pushing || ocThemesPanel !== panel) return;
     pushing = true;
     try {
       const st = await ocBuildThemesUiState();
       ocCachedThemesUiState = st;
-      panel.webview.postMessage(st);
+      if (ocThemesPanel === panel) void safeThemePost(panel, st);
     } catch (e) {
-      panel.webview.postMessage({ type: "error", text: String(e?.message ?? e) });
+      if (ocThemesPanel === panel) void safeThemePost(panel, { type: "error", text: String(e?.message ?? e) });
     } finally {
       pushing = false;
     }
@@ -3929,7 +3943,7 @@ async function manageAllDeThemes(context, initialTab) {
     try {
       if (msg.type === "ready" || msg.type === "refresh") {
         await post();
-        if (msg.type === "ready" && initialTab && !bootThemeTabSent) panel.webview.postMessage({ type: "switchTab", tab: initialTab });
+        if (msg.type === "ready" && initialTab && !bootThemeTabSent) void safeThemePost(panel, { type: "switchTab", tab: initialTab });
         bootThemeTabSent = true;
         return;
       }
@@ -3942,7 +3956,7 @@ async function manageAllDeThemes(context, initialTab) {
           await vscode10.workspace.getConfiguration("workbench").update("colorTheme", sid, vscode10.ConfigurationTarget.Global);
         }
         await post();
-        panel.webview.postMessage({ type: "toast", text: "已切换主题：" + (msg.name || sid) });
+        void safeThemePost(panel, { type: "toast", text: "已切换主题：" + (msg.name || sid) });
         return;
       }
       if (msg.type === "setIconTheme") {
@@ -3952,7 +3966,7 @@ async function manageAllDeThemes(context, initialTab) {
           await vscode10.workspace.getConfiguration("workbench").update("iconTheme", msg.id || null, vscode10.ConfigurationTarget.Global);
         }
         await post();
-        panel.webview.postMessage({ type: "toast", text: "已切换文件图标主题" });
+        void safeThemePost(panel, { type: "toast", text: "已切换文件图标主题" });
         return;
       }
       if (msg.type === "setProductIconTheme") {
@@ -3962,14 +3976,14 @@ async function manageAllDeThemes(context, initialTab) {
           await vscode10.workspace.getConfiguration("workbench").update("productIconTheme", String(msg.id || "Default"), vscode10.ConfigurationTarget.Global);
         }
         await post();
-        panel.webview.postMessage({ type: "toast", text: "已切换界面图标主题" });
+        void safeThemePost(panel, { type: "toast", text: "已切换界面图标主题" });
         return;
       }
       if (msg.type === "setAccent") {
         const st = await ocBuildThemesUiState();
         await ocApplyAccentOverride(st.activeSettingsId, String(msg.hex || "").trim());
         await post();
-        panel.webview.postMessage({ type: "toast", text: msg.hex ? "已应用自定义强调色 " + msg.hex : "已恢复主题默认强调色" });
+        void safeThemePost(panel, { type: "toast", text: msg.hex ? "已应用自定义强调色 " + msg.hex : "已恢复主题默认强调色" });
         return;
       }
       if (msg.type === "setColorSlot") {
@@ -3983,13 +3997,13 @@ async function manageAllDeThemes(context, initialTab) {
         if (msg.type === "resetAllThemeColors") await ocResetAllThemeColors(st.activeSettingsId);
         else await ocResetThemeColorSlot(st.activeSettingsId, String(msg.slot || ""));
         await post();
-        panel.webview.postMessage({ type: "toast", text: msg.type === "resetAllThemeColors" ? "已恢复当前主题全部默认色" : "已恢复此颜色槽默认值" });
+        void safeThemePost(panel, { type: "toast", text: msg.type === "resetAllThemeColors" ? "已恢复当前主题全部默认色" : "已恢复此颜色槽默认值" });
         return;
       }
       if (msg.type === "market") return vscode10.commands.executeCommand("allde.openMarket", "theme");
       if (msg.type === "openSettingsJson") return vscode10.commands.executeCommand("workbench.action.openSettingsJson");
     } catch (e) {
-      panel.webview.postMessage({ type: "toast", text: "操作失败：" + String(e?.message ?? e) });
+      void safeThemePost(panel, { type: "toast", text: "操作失败：" + String(e?.message ?? e) });
     }
   });
 
@@ -4543,8 +4557,9 @@ function manageAllDeSubagents(context) {
   if (ocSubagentsPanel) return ocSubagentsPanel.reveal();
   const panel = vscode10.window.createWebviewPanel("allde.subagents", "子代理", vscode10.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
   ocSubagentsPanel = panel;
+  const postSub = (m) => { try { return Promise.resolve(panel.webview.postMessage(m)).catch(() => false); } catch { return Promise.resolve(false); } };
   const state = async () => ({ type: "state", profiles: ocLoadSubagentProfiles(), tools: ocSubagentToolCatalog(), file: ocSubagentProfilesFile() });
-  const post = async () => { try { panel.webview.postMessage(await state()); } catch {} };
+  const post = async () => { const s = await state(); if (ocSubagentsPanel === panel) postSub(s); };
   const listener = () => { void post(); };
   ocSubagentProfileListeners.add(listener);
   const sub = vscode10.lm.onDidChangeTools?.(() => void post());
@@ -4586,9 +4601,9 @@ function manageAllDeSubagents(context) {
           }
           if (i >= 0) list[i] = p; else list.push(p);
           ocSaveSubagentProfiles(list);
-          panel.webview.postMessage({ type: "saved", id: p.id });
+          postSub({ type: "saved", id: p.id });
         } catch (e) {
-          panel.webview.postMessage({ type: "saveError", text: String(e?.message ?? e) });
+          postSub({ type: "saveError", text: String(e?.message ?? e) });
         }
         return;
       }
@@ -4624,16 +4639,16 @@ function manageAllDeSubagents(context) {
         if (!target) return post();
         for (const x of latest) x.canCall = x.canCall.filter((n) => n !== target.name);
         ocSaveSubagentProfiles(latest.filter((x) => x.id !== p.id));
-        panel.webview.postMessage({ type: "deleted", id: p.id });
+        postSub({ type: "deleted", id: p.id });
         return;
       }
       if (msg.type === "pickModel") {
         const model = await ocPickModelViaShared(msg.current, msg.targetTitle || msg.title, msg.webviewAnchor);
-        return panel.webview.postMessage({ type: "picked", target: msg.target, model });
+        return postSub({ type: "picked", target: msg.target, model });
       }
       if (msg.type === "inspectModelConfig" || msg.type === "pickModelConfig") {
         const info = await ocSubagentModelConfigViaShared(msg.type === "pickModelConfig" ? "pick" : "inspect", msg.model, msg.config, msg.webviewAnchor);
-        return panel.webview.postMessage({ type: "modelConfig", target: msg.target, info });
+        return postSub({ type: "modelConfig", target: msg.target, info });
       }
       if (msg.type === "openFile") {
         const file = ocSubagentProfilesFile();
@@ -5031,8 +5046,9 @@ function manageAllDeSoftware(context) {
   const panel = vscode10.window.createWebviewPanel("allde.software", "软件", vscode10.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
   ocSoftwarePanel = panel;
 
+  const postSw = (m) => { if (ocSoftwarePanel !== panel) return Promise.resolve(false); try { return Promise.resolve(panel.webview.postMessage(m)).catch(() => false); } catch { return Promise.resolve(false); } };
   const postState = (snap) => {
-    try { panel.webview.postMessage({ type: "state", value: snap || sw.read() }); } catch {}
+    void postSw({ type: "state", value: snap || sw.read() });
   };
   const unsubscribe = sw.subscribe((snap) => postState(snap));
   panel.onDidDispose(() => {
@@ -5066,7 +5082,7 @@ function manageAllDeSoftware(context) {
       if (msg.type === "syncRemote") {
         const snap = await sw.syncRemoteManifests({ force: true });
         await sw.checkUpdates({ force: true });
-        panel.webview.postMessage({
+        void postSw({
           type: "toast",
           text: snap.remote?.error ? "同步失败：" + snap.remote.error : `已同步线上创作与开发工具清单（${snap.remote?.count || 0} 项）`
         });
@@ -5075,7 +5091,7 @@ function manageAllDeSoftware(context) {
       if (msg.type === "saveManifestUrls") {
         const urls = Array.isArray(msg.urls) ? msg.urls : [];
         const snap = await sw.setManifestUrls(urls);
-        panel.webview.postMessage({
+        void postSw({
           type: "toast",
           text: snap.remote?.error ? "保存成功，但拉取失败：" + snap.remote.error : `已保存并拉取线上源（${snap.remote?.count || 0} 项）`
         });
@@ -5083,13 +5099,13 @@ function manageAllDeSoftware(context) {
       }
       if (msg.type === "resetManifestUrls") {
         const snap = await sw.setManifestUrls(DEFAULT_REMOTE_MANIFEST_URLS);
-        panel.webview.postMessage({ type: "resetUrlsDone", urls: snap.remote?.urls || DEFAULT_REMOTE_MANIFEST_URLS });
-        panel.webview.postMessage({ type: "toast", text: `已恢复默认生产力工具清单源（${snap.remote?.count || 0} 项）` });
+        void postSw({ type: "resetUrlsDone", urls: snap.remote?.urls || DEFAULT_REMOTE_MANIFEST_URLS });
+        void postSw({ type: "toast", text: `已恢复默认生产力工具清单源（${snap.remote?.count || 0} 项）` });
         return;
       }
       if (msg.type === "installMissingSkillDeps") {
         const keys = sw.installMissingSkillDeps();
-        panel.webview.postMessage({
+        void postSw({
           type: "toast",
           text: keys.length ? `已将 ${keys.length} 项缺失的 Skill/工具依赖加入安装队列` : "没有可通过包管理器直接安装的缺失依赖"
         });
@@ -5098,7 +5114,7 @@ function manageAllDeSoftware(context) {
       if (msg.type === "checkUpdates") {
         const snap = await sw.checkUpdates({ force: true });
         const upN = snap.upgrades?.list?.length || 0;
-        panel.webview.postMessage({
+        void postSw({
           type: "toast",
           text: upN > 0 ? `检测到清单内有 ${upN} 款开发/创作工具有新版本` : "已安装的开发与创作工具均已是最新版本"
         });
@@ -5114,7 +5130,7 @@ function manageAllDeSoftware(context) {
       }
       if (msg.type === "upgradeAll") {
         const keys = sw.upgradeAll();
-        if (keys.length) panel.webview.postMessage({ type: "toast", text: `已将 ${keys.length} 款开发/创作工具加入更新队列` });
+        if (keys.length) void postSw({ type: "toast", text: `已将 ${keys.length} 款开发/创作工具加入更新队列` });
         return;
       }
       if (msg.type === "uninstall") {
@@ -5133,7 +5149,7 @@ function manageAllDeSoftware(context) {
         const q = String(msg.query || "").trim();
         const res = await sw.searchOnline(q);
         if (seq !== searchSeq || res.aborted) return;
-        panel.webview.postMessage({ type: "onlineResults", ...res });
+        void postSw({ type: "onlineResults", ...res });
         return;
       }
       if (msg.type === "pickExe") {
@@ -5148,24 +5164,24 @@ function manageAllDeSoftware(context) {
         if (!picked?.[0]) return;
         const filePath = picked[0].fsPath;
         if (msg.forForm) {
-          panel.webview.postMessage({ type: "pickedFormExe", path: filePath });
+          void postSw({ type: "pickedFormExe", path: filePath });
           return;
         }
         sw.bindCustomPath(String(msg.key || ""), filePath);
-        panel.webview.postMessage({ type: "toast", text: "已绑定路径并实时注入终端 PATH" });
+        void postSw({ type: "toast", text: "已绑定路径并实时注入终端 PATH" });
         return;
       }
       if (msg.type === "clearCustomPath") {
         sw.bindCustomPath(String(msg.key || ""), "");
-        panel.webview.postMessage({ type: "toast", text: "已恢复自动路径探测" });
+        void postSw({ type: "toast", text: "已恢复自动路径探测" });
         return;
       }
       if (msg.type === "registerCustom") {
         try {
           const added = sw.registerCustomSoftware(msg.item || {});
-          panel.webview.postMessage({ type: "registered", item: added });
+          void postSw({ type: "registered", item: added });
         } catch (err) {
-          panel.webview.postMessage({ type: "regError", text: String(err?.message ?? err) });
+          void postSw({ type: "regError", text: String(err?.message ?? err) });
         }
         return;
       }
@@ -5173,7 +5189,7 @@ function manageAllDeSoftware(context) {
         const ok = await vscode10.window.showWarningMessage(`从列表移除「${msg.name || msg.key}」？（不会删除电脑上的文件）`, { modal: true }, "移除");
         if (ok !== "移除") return;
         sw.removeCustomSoftware(String(msg.key || ""));
-        panel.webview.postMessage({ type: "toast", text: "已从列表移除" });
+        void postSw({ type: "toast", text: "已从列表移除" });
         return;
       }
       if (msg.type === "reveal") {

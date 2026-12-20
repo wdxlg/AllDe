@@ -203,7 +203,7 @@ var WorkspaceHubController = class {
         const stable = JSON.stringify(snapshot, (key, value) => key === "updatedAt" ? void 0 : value);
         if (stable !== this.lastPanelSnapshot) {
           this.lastPanelSnapshot = stable;
-          await this.panel.webview.postMessage({ type: "snapshot", value: snapshot });
+          try { await this.panel?.webview.postMessage({ type: "snapshot", value: snapshot }); } catch {}
         }
         if (this.selectedChat) {
           const key = this.selectedChat;
@@ -212,12 +212,12 @@ var WorkspaceHubController = class {
           const revision = `${key}:${value?.revision ?? "missing"}:${value?.deleted}`;
           if (revision !== this.lastPanelChatRevision) {
             this.lastPanelChatRevision = revision;
-            await this.panel.webview.postMessage({ type: "chat", key, value: value?.deleted ? void 0 : value });
+            try { await this.panel?.webview.postMessage({ type: "chat", key, value: value?.deleted ? void 0 : value }); } catch {}
           }
         }
       }
     })().catch((e) => {
-      this.output.appendLine(`[workspace-hub] ${String(e)}`);
+      try { this.output.appendLine(`[workspace-hub] ${String(e)}`); } catch {}
     }).finally(() => {
       this.ticking = void 0;
     });

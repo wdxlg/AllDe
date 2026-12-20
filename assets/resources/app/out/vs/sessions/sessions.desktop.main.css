@@ -64116,6 +64116,26 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
     animation: none !important;
   }
 }
+/* Bento 浮动卡片分栏拖拽胶囊手柄：避开 11px 卡片圆角弧段并居中对齐 */
+.monaco-workbench.floating-panels:not(.modern-ui-compact) .monaco-sash.vertical:not(.part .monaco-sash)::before {
+  width: 2px !important;
+  left: calc(50% - 1px) !important;
+  top: calc(var(--modern-ui-floating-card-inner-margin, 4px) + 10px) !important;
+  bottom: calc(var(--modern-ui-floating-card-statusbar-margin, 4px) + 10px) !important;
+  border-radius: 999px;
+}
+.monaco-workbench.floating-panels:not(.modern-ui-compact):not(.nopanel) .monaco-sash.horizontal:not(.part .monaco-sash)::before {
+  height: 2px !important;
+  top: calc(50% - 1px) !important;
+  left: calc(var(--modern-ui-floating-card-margin, 4px) + 10px) !important;
+  right: calc(var(--modern-ui-floating-card-inner-margin, 4px) + 10px) !important;
+  border-radius: 999px;
+}
+.monaco-workbench.floating-panels:not(.modern-ui-compact).nopanel .monaco-sash.horizontal.maximum:not(.part .monaco-sash)::before {
+  left: 14px !important;
+  right: 14px !important;
+  border-radius: 999px;
+}
 /* ===== /allde-fluent-polish-20261221 ===== */
 /* ===== /allde-timeline-compress-20261220 ===== */
 

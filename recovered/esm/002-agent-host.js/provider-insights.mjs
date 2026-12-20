@@ -3949,7 +3949,7 @@ function diffCostMetrics(base, now, opts = {}) {
   // 1) Codex 百分比窗口：重置时间一致（同一账号、同一窗口）才可比；先看最短的窗口，没动再看更长的；号池里多个账号动了就合计
   const pct = pairs.filter(([, m]) => m.kind === "pct");
   if (pct.length) {
-    const comparable = ([b, m]) => (!m.live || (m.at >= startedAt && m.at > b.at && m.windowMin === b.windowMin)) && (!b.resetAt || b.resetAt > Date.now()) && (!b.resetAt || !m.resetAt || Math.abs(b.resetAt - m.resetAt) <= 3 * 60e3);
+    const comparable = ([b, m]) => (!m.live || (m.at >= startedAt && (b.at < startedAt ? m.at > b.at : m.at >= b.at) && m.windowMin === b.windowMin)) && (!b.resetAt || b.resetAt > Date.now()) && (!b.resetAt || !m.resetAt || Math.abs(b.resetAt - m.resetAt) <= 3 * 60e3);
     const groups = new Map();
     for (const pr of pct) {
       const g = pr[1].group || pr[1].id;

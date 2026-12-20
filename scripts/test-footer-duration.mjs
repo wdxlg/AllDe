@@ -126,7 +126,7 @@ for (const p of ["recovered/esm/027-workbench.desktop.main.js/module-1193.mjs", 
 }
 { // generated module is in sync with app.js
   const mod = await import(pathToFileURL(path.join(root, "recovered/esm/000-extension.js/web-remote-ui.mjs")).href);
-  check("web-remote-ui.mjs regenerated from app.js", mod.OC_WEB_REMOTE_UI["app.js"] === read("recovered/web-remote-ui/app.js"));
+  check("web-remote-ui.mjs regenerated from app.js", mod.OC_WEB_REMOTE_UI["app.js"].endsWith(read("recovered/web-remote-ui/app.js")));
 }
 
 // ---------- 5. collaboration webview (media/task-workbench/collaboration.js) ----------

@@ -97,21 +97,38 @@ function ocInjectNarrowCss(html) {
   const i = html.lastIndexOf("</head>");
   return i >= 0 ? html.slice(0, i) + tag + html.slice(i) : tag + html;
 }
-function ocPatchWebviewHtml(webview) {
+function ocPatchWebviewHtml(webview, panel) {
   if (!webview || webview.__ocNarrow) return;
   let proto = webview, d;
   while (proto && !(d = Object.getOwnPropertyDescriptor(proto, "html"))) proto = Object.getPrototypeOf(proto);
-  if (!d || !d.set || !d.get) return;
-  Object.defineProperty(webview, "html", { configurable: true, enumerable: true, get() { return d.get.call(this); }, set(v) { d.set.call(this, ocInjectNarrowCss(v)); } });
+  if (d && d.set && d.get) {
+    Object.defineProperty(webview, "html", { configurable: true, enumerable: true, get() { return d.get.call(this); }, set(v) { d.set.call(this, ocInjectNarrowCss(v)); } });
+  }
+  if (typeof webview.postMessage === "function" && !webview.__ocSafePost) {
+    const origPost = webview.postMessage.bind(webview);
+    let disposed = false;
+    try { panel?.onDidDispose?.(() => { disposed = true; }); } catch {}
+    try {
+      Object.defineProperty(webview, "postMessage", {
+        configurable: true,
+        enumerable: true,
+        value(msg) {
+          if (disposed) return Promise.resolve(false);
+          try { return Promise.resolve(origPost(msg)).catch(() => false); } catch { return Promise.resolve(false); }
+        }
+      });
+      Object.defineProperty(webview, "__ocSafePost", { value: true });
+    } catch {}
+  }
   try { Object.defineProperty(webview, "__ocNarrow", { value: true }); } catch {}
 }
 function ocInstallNarrowWebviewCss(vs) {
   const w = vs.window;
   if (!w || w.__ocNarrowInstalled) return;
   const create = w.createWebviewPanel.bind(w);
-  w.createWebviewPanel = (...args) => { const p = create(...args); try { ocPatchWebviewHtml(p.webview); } catch {} return p; };
+  w.createWebviewPanel = (...args) => { const p = create(...args); try { ocPatchWebviewHtml(p.webview, p); } catch {} return p; };
   const reg = w.registerWebviewPanelSerializer?.bind(w);
-  if (reg) w.registerWebviewPanelSerializer = (viewType, ser) => reg(viewType, { ...ser, deserializeWebviewPanel: (panel, state) => { try { ocPatchWebviewHtml(panel.webview); } catch {} return ser.deserializeWebviewPanel(panel, state); } });
+  if (reg) w.registerWebviewPanelSerializer = (viewType, ser) => reg(viewType, { ...ser, deserializeWebviewPanel: (panel, state) => { try { ocPatchWebviewHtml(panel.webview, panel); } catch {} return ser.deserializeWebviewPanel(panel, state); } });
   try { Object.defineProperty(w, "__ocNarrowInstalled", { value: true }); } catch {}
 }
 
@@ -465,7 +482,16 @@ import { registerAntigravity } from "./antigravity-acp.mjs";
 import { onProviderQuotaChanged, pollArenaPoolChanges as ocPollArenaPoolChanges } from "./provider-insights.mjs"; // hark-quota-chip-20261214
 async function activate(context) {
   try { ocInstallNarrowWebviewCss(vscode22); } catch (e) { console.warn("[AllDe] narrow css install failed", e); }
-  const output2 = vscode22.window.createOutputChannel("AllDe");
+  const rawOutput2 = vscode22.window.createOutputChannel("AllDe");
+  const output2 = new Proxy(rawOutput2, {
+    get(target, prop, receiver) {
+      if (prop === "appendLine" || prop === "append" || prop === "replace" || prop === "clear" || prop === "dispose") {
+        return (...args) => { try { return target[prop](...args); } catch {} };
+      }
+      const val = Reflect.get(target, prop, receiver);
+      return typeof val === "function" ? val.bind(target) : val;
+    }
+  });
   let updateInFlight = false;
   const handoffDir = () => (context.storageUri || context.globalStorageUri).fsPath;
   const updateScope = () => JSON.stringify([process.execPath, vscode22.workspace.workspaceFile?.toString(),
