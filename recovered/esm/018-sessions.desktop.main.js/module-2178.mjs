@@ -307,6 +307,28 @@ var ConfigureSubagentsAction = class _ConfigureSubagentsAction extends Action2 {
     return accessor.get(OcCommandService).executeCommand("allde.manageSubagents");
   }
 };
+// AllDe software-window-20261221: 会话窗口齿轮菜单「软件」，打开本地软件与运行环境管理窗口（allde.manageSoftware）
+var ConfigureSoftwareAction = class _ConfigureSoftwareAction extends Action2 {
+  static {
+    this.ID = "workbench.action.chat.alldeSoftware";
+  }
+  constructor() {
+    super({
+      id: _ConfigureSoftwareAction.ID,
+      title: { value: "\u8F6F\u4EF6", original: "Software" },
+      icon: Codicon.package ?? Codicon.tools ?? Codicon.settingsCompact,
+      f1: true,
+      category: CHAT_CATEGORY,
+      menu: [
+        { id: MenuId.GlobalActivity, group: "2_configuration", order: 7.55 },
+        { id: MenuId.MenubarPreferencesMenu, group: "2_configuration", order: 7.55 }
+      ]
+    });
+  }
+  async run(accessor) {
+    return accessor.get(OcCommandService).executeCommand("allde.manageSoftware");
+  }
+};
 
 // AllDe model-picker-unify-20261218: 会话窗口也注册共享模型选择器 allde.chat.pickModel / allde.chat.listModels，
 // 实现与工作台 module-2203 逐字相同（复用本窗口 Chat 输入框的 ModelPickerWidget，同一个 _showAllDePicker 列表），没有任何退回实现。
@@ -692,6 +714,7 @@ function registerChatToolActions() {
   store.add(registerAction2(ConfigurePluginsAction));
   store.add(registerAction2(ConfigureProvidersAction));
   store.add(registerAction2(ConfigureSubagentsAction));
+  store.add(registerAction2(ConfigureSoftwareAction));
   return store;
 }
 export { registerChatToolActions, AcceptToolConfirmationActionId, SkipToolConfirmationActionId, AcceptToolPostConfirmationActionId, SkipToolPostConfirmationActionId, ToolConfirmationAction, AcceptToolConfirmation, SkipToolConfirmation, ConfigureToolsAction };

@@ -117,7 +117,7 @@ var MainThreadWebviewPanels = class extends Disposable {
     });
   }
   $createWebviewPanel(extensionData, handle2, viewType, initData, showOptions) {
-    const targetGroup = /^allde\.(tools|commands|attachContext|providers|skills|plugins|themes|subagents)$/.test(viewType) ? -4 /* MODAL_GROUP */ : this.getTargetGroupFromShowOptions(showOptions);
+    const targetGroup = /^allde\.(tools|commands|attachContext|providers|skills|plugins|themes|subagents|software)$/.test(viewType) ? -4 /* MODAL_GROUP */ : this.getTargetGroupFromShowOptions(showOptions);
     const mainThreadShowOptions = showOptions ? {
       preserveFocus: !!showOptions.preserveFocus,
       group: targetGroup

@@ -9242,6 +9242,10 @@
     {
       "file": "allde-ai-bus.mjs",
       "modulePath": "maintained/shared/allde-ai-bus.mjs"
+    },
+    {
+      "file": "software-manager.mjs",
+      "modulePath": "maintained/shared/software-manager.mjs"
     }
   ],
   "publicExports": [],

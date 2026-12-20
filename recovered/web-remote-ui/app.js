@@ -68,7 +68,7 @@ window.OC_MP_EXTERNAL_CSS = true;
     "terminal": ["新建终端", "终止终端", "清除终端", "在网页端终端里运行命令", "终端"],
     "ide.run": ["启动调试", "以非调试模式运行", "停止调试", "重启调试", "单步跳过", "单步调试", "单步跳出", "切换断点", "删除所有断点", "打开配置", "运行和调试", "调试控制台", "输出", "运行任务...", "运行生成任务...", "运行测试任务..."],
     "ide.commands": ["命令面板...", "显示所有命令", "在电脑上打开文件夹...", "在电脑上新建窗口"],
-    "ide.settings": ["首选项: 设置", "首选项: 键盘快捷方式", "键盘快捷方式", "设置", "主题", "工具", "指令", "Skill", "插件", "模型提供商"],
+    "ide.settings": ["首选项: 设置", "首选项: 键盘快捷方式", "键盘快捷方式", "设置", "主题", "工具", "指令", "Skill", "插件", "子代理", "模型提供商", "软件"],
   };
   const PERM_OF_LABEL = new Map();
   for (const [k, labels] of Object.entries(PERM_MENU)) for (const l of labels) PERM_OF_LABEL.set(l, k);
@@ -5000,7 +5000,9 @@ window.OC_MP_EXTERNAL_CSS = true;
     { label: "指令", run: () => openManagePanel("allde.manageCommands", "allde.commands", "指令", "symbol-keyword") },
     { label: "Skill", run: () => openManagePanel("allde.manageSkills", "allde.skills", "Skill", "book") },
     { label: "插件", run: () => openManagePanel("allde.managePlugins", "allde.plugins", "插件", "extensions") },
+    { label: "子代理", run: () => openManagePanel("allde.manageSubagents", "allde.subagents", "子代理", "type-hierarchy-sub") },
     { label: "模型提供商", run: () => openManagePanel("allde.manageProviders", "allde.providers", "模型提供商", "server") },
+    { label: "软件", run: () => openManagePanel("allde.manageSoftware", "allde.software", "软件", "package") },
     { label: "任务: 运行任务", run: () => pickTask("") },
     { label: "任务: 运行生成任务", key: K("Ctrl+Shift+B"), run: () => pickTask("build") },
     { label: "任务: 运行测试任务", run: () => pickTask("test") },
@@ -6342,7 +6344,9 @@ window.OC_MP_EXTERNAL_CSS = true;
       { label: "指令", run: () => openManagePanel("allde.manageCommands", "allde.commands", "指令", "symbol-keyword") },
       { label: "Skill", run: () => openManagePanel("allde.manageSkills", "allde.skills", "Skill", "book") },
       { label: "插件", run: () => openManagePanel("allde.managePlugins", "allde.plugins", "插件", "extensions") },
-      { label: "模型提供商", run: () => openManagePanel("allde.manageProviders", "allde.providers", "模型提供商", "server") }, "-",
+      { label: "子代理", run: () => openManagePanel("allde.manageSubagents", "allde.subagents", "子代理", "type-hierarchy-sub") },
+      { label: "模型提供商", run: () => openManagePanel("allde.manageProviders", "allde.providers", "模型提供商", "server") },
+      { label: "软件", run: () => openManagePanel("allde.manageSoftware", "allde.software", "软件", "package") }, "-",
       { close: true, label: "主侧边栏", key: K("Ctrl+B"), checked: !$("workbench").classList.contains("no-sidebar"), run: () => toggleSidebar() },
       { close: true, label: "面板", key: K("Ctrl+J"), checked: !$("center").classList.contains("no-panel"), run: () => togglePanel() },
       { close: true, label: "辅助侧边栏", key: K("Ctrl+Alt+B"), checked: !$("workbench").classList.contains("no-chat"), run: () => toggleChat() }], e.currentTarget); };

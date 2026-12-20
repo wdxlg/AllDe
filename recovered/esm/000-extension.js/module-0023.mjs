@@ -25,7 +25,8 @@ import { RuntimeClient } from "./module-0183.mjs";
 import { AllDeLanguageModelProvider } from "./module-0171.mjs";
 import { BranchStateStore } from "./module-0163.mjs";
 import { registerAllDeNativeChat, applyBranchWorktreeCommand, discardBranchWorktreeCommand, cleanupBranchWorktreesCommand, cancelParallelBranchesCommand, manageParallelBranchesCommand } from "./module-0177.mjs";
-import { configureAllDeModel, setAllDeApiKey, manageAllDeProviders, getAllDeProvidersInsightsSummary, getAllDeModelQuotaChip, getAllDeModelCostProbe, manageAllDeTools, manageAllDeCommands, manageAllDeSkills, manageAllDePlugins, manageAllDeThemes, manageAllDeMarket, manageAllDeMemory, manageAllDeSubagents, ocListSubagentProfiles, ocSetSubagentProfileEnabled, ocPickModelViaShared, allDeAttachContext, initAllDeToolFilter } from "./module-0161.mjs";
+import { configureAllDeModel, setAllDeApiKey, manageAllDeProviders, getAllDeProvidersInsightsSummary, getAllDeModelQuotaChip, getAllDeModelCostProbe, manageAllDeTools, manageAllDeCommands, manageAllDeSkills, manageAllDePlugins, manageAllDeThemes, manageAllDeMarket, manageAllDeMemory, manageAllDeSubagents, manageAllDeSoftware, ocListSubagentProfiles, ocSetSubagentProfileEnabled, ocPickModelViaShared, allDeAttachContext, initAllDeToolFilter } from "./module-0161.mjs";
+import { getSharedSoftwareManager } from "./software-manager.mjs";
 import { testOpenAIModelsEndpoint } from "./module-0172.mjs";
 import { bridgeNoticeText } from "./module-0113.mjs";
 import { nativeHelperIfReady, ensureNativeHelper, spawnDetachedClean } from "./native-helper.mjs";
@@ -576,6 +577,13 @@ async function activate(context) {
   // hark-turn-cost-20261214: 对话 token 后面「实际消耗」读额度用（module-0177 在每轮开始 / 运行中 / 结束后调用）
   globalThis.__alldeCostProbe = (runtimeModel, opts) => getAllDeModelCostProbe(context, runtimeModel, opts);
   const branchStore = new BranchStateStore(context, output2);
+  try {
+    const swMgr = getSharedSoftwareManager();
+    swMgr.startWatchers();
+    context.subscriptions.push({ dispose: () => swMgr.dispose() });
+  } catch (error) {
+    output2.appendLine("[software] 初始化失败：" + (error instanceof Error ? error.message : String(error)));
+  }
   const selfControlHost = createAllDeSelfControlHost({
     vscode: vscode22,
     context,
@@ -637,6 +645,7 @@ async function activate(context) {
     vscode22.commands.registerCommand("allde.openMemory", () => manageAllDeMemory(context)),
     // AllDe subagent-window-20261218: 子代理窗口 + 输入框子代理下拉的简单开关 + 运行时读取已启用的子代理 / 模型工具
     vscode22.commands.registerCommand("allde.manageSubagents", () => manageAllDeSubagents(context)),
+    vscode22.commands.registerCommand("allde.manageSoftware", () => manageAllDeSoftware(context)),
     vscode22.commands.registerCommand("allde.subagentProfiles.list", (full, routes, profileEnabled) => ocListSubagentProfiles(full === true || full === "full", routes, profileEnabled)),
     vscode22.commands.registerCommand("allde.subagentProfiles.setEnabled", (id, on) => ocSetSubagentProfileEnabled(String(id ?? ""), on !== false)),
     vscode22.commands.registerCommand("allde.attachContext", () => allDeAttachContext(context)),

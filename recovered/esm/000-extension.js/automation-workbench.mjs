@@ -1306,6 +1306,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         if(cmd==='manageCommands'||cmd==='commands'){await tryExec('allde.manageCommands','allde.commands.manage');return {ok:true};}
         if(cmd==='manageSkills'||cmd==='skills'){await tryExec('allde.manageSkills','allde.skills.manage');return {ok:true};}
         if(cmd==='managePlugins'||cmd==='plugins'){await tryExec('allde.managePlugins','allde.plugins.manage');return {ok:true};}
+        if(cmd==='manageSoftware'||cmd==='software'){await tryExec('allde.manageSoftware');return {ok:true};}
         if(cmd==='openMemory'||cmd==='memory'){if(!(await tryExec('allde.openMemory','allde.memory.open','allde.rules.open')))await open('rules');return {ok:true};}
         if(cmd==='openMarket'||cmd==='market'){await tryExec('allde.openMarket','allde.market.open');return {ok:true};}
         if(cmd==='manageApprovals'){await tryExec('allde.approvals.manage');return {ok:true};}

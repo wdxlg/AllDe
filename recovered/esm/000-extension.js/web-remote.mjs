@@ -532,7 +532,7 @@ const OC_WR_DESK_COMMANDS = new Set([
   "allde.pageToggle.market", "allde.pageToggle.memory", "allde.pageToggle.rules",
   "allde.pageToggle.collaboration", "allde.pageToggle.work", "allde.pageToggle.automations",
   "allde.manageProviders", "allde.manageTools", "allde.manageCommands", "allde.manageSkills",
-  "allde.managePlugins", "allde.manageThemes", "allde.openMarket", "allde.openMemory",
+  "allde.managePlugins", "allde.manageSubagents", "allde.manageSoftware", "allde.manageThemes", "allde.openMarket", "allde.openMemory",
   "workbench.action.debug.start", "workbench.action.debug.run", "workbench.action.debug.stop", "workbench.action.debug.restart",
   "workbench.action.tasks.runTask", "workbench.action.tasks.build", "workbench.action.openSettings", "workbench.action.openGlobalKeybindings",
   "workbench.action.showCommands", "workbench.view.extensions", "workbench.action.files.openFolder", "workbench.action.files.openFile",

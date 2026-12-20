@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import crypto from "node:crypto";
+import { getSharedSoftwareManager } from "./software-manager.mjs";
 
 export const ALLDE_CONTROL_TOOL_NAME = "allde_control";
 
@@ -20,6 +21,7 @@ const CONTROL_DOMAINS = [
   "floatball",
   "skills",
   "plugins",
+  "software",
   "commands",
   "custom_tools",
   "hooks",
@@ -45,6 +47,7 @@ const DOMAIN_LABELS = {
   floatball: "桌面悬浮球配置",
   skills: "AI 技能库",
   plugins: "AI 插件管理",
+  software: "本地软件与运行环境",
   commands: "自定义斜杠指令",
   custom_tools: "自定义工具",
   hooks: "生命周期 Hooks",
@@ -61,13 +64,13 @@ const DOMAIN_LABELS = {
   workbench_command: "AllDe 工作台命令"
 };
 
-const READ_ACTIONS = new Set(["get", "list", "inspect", "read", "overview", "search", "status"]);
+const READ_ACTIONS = new Set(["get", "list", "inspect", "read", "overview", "search", "status", "updates"]);
 
 export const ALLDE_CONTROL_TOOL_DEFINITION = {
   name: ALLDE_CONTROL_TOOL_NAME,
   title: "AllDe 全域配置管理（需弹窗审批）",
   description: [
-    "读取或修改 AllDe 软件自身的任何配置与资产（规则、人设、设置、主题、悬浮球、技能、插件、斜杠指令、自定义工具、Hooks、工具开关、子代理、团队成员与画布、蓝图、自动化、工作流、工作项、模型提供商、模型分组、底层存储及工作台命令）。",
+    "读取或修改 AllDe 软件自身的任何配置与资产（规则、人设、设置、主题、悬浮球、技能、插件、本地软件环境、斜杠指令、自定义工具、Hooks、工具开关、子代理、团队成员与画布、蓝图、自动化、工作流、工作项、模型提供商、模型分组、底层存储及工作台命令）。",
     "只读操作（action=inspect/list/get）无需确认，建议修改前先 inspect 当前配置；",
     "任何写操作（action=upsert/create/update/delete/toggle/select/set/run 等）都会自动向用户弹出审批确认框，展示修改摘要与前后对比，用户点击「批准并应用」后立即生效。",
     "常用示例：",
@@ -75,7 +78,7 @@ export const ALLDE_CONTROL_TOOL_DEFINITION = {
     "2) 修改规则：{domain:'rules', action:'upsert_rule', preset:'chat'|'global'|组ID, name:'规则名', text:'规则正文', enabled:true, reason:'原因'}，或 action:'toggle_rule'/'delete_rule'/'save_preset'/'select_preset'/'save_file_rule'；",
     "3) 修改人设：{domain:'personas', action:'save', id?:人设ID, name:'人设名', text:'人设系统提示词', activate_for?:'chat'|'collab'|'mcp'|'session'}，或 action:'activate'/'delete'；",
     "4) 修改设置/主题/悬浮球：{domain:'settings', action:'set', key:'allde.chat.aiTitle', value:true}，{domain:'theme', action:'set', value:'Dark 2026'}，{domain:'floatball', action:'update', patch:{hotkey:'Ctrl+Alt+Space', showWorkspace:true}}；",
-    "5) 管理技能/指令/工具/子代理/团队/自动化/提供商/任意存储：传对应 domain 与 payload/patch。"
+    "5) 管理技能/软件环境/指令/工具/子代理/团队/自动化/提供商/任意存储：传对应 domain 与 payload/patch（如 {domain:'software', action:'inspect'|'search'|'install'|'upgrade', name:'ffmpeg'}）。"
   ].join(""),
   inputSchema: {
     type: "object",
@@ -1416,6 +1419,73 @@ export function createAllDeSelfControlHost(deps = {}) {
         }
         try { await vscode.commands.executeCommand("allde.providers.refreshModels"); } catch {}
         return okResult({ [domain]: redactSecrets(nextList) }, `用户已批准，${DOMAIN_LABELS[domain]}已更新。`);
+      }
+
+      // ==================== 10.5 SOFTWARE (本地软件与运行环境) ====================
+      if (domain === "software") {
+        const sw = globalThis.__alldeSoftwareManager || getSharedSoftwareManager();
+        if (action === "search" || (isAllDeControlReadAction(action) && args.query)) {
+          const res = await sw.searchOnline(String(args.query || args.name || args.id || ""));
+          return okResult(res);
+        }
+        if (action === "updates") {
+          const snap = await sw.checkUpdates({ force: args.force !== false });
+          return okResult({ manager: snap.manager, upgrades: snap.upgrades });
+        }
+        if (isAllDeControlReadAction(action)) {
+          const snap = sw.read();
+          return okResult({
+            manager: snap.manager,
+            installedCount: snap.items.filter((x) => x.installed).length,
+            totalCount: snap.items.length,
+            upgradableCount: snap.upgrades.list.length,
+            items: snap.items,
+            upgrades: snap.upgrades.list
+          });
+        }
+
+        const targetName = String(args.name || args.id || args.key || args.wingetId || "").trim();
+        if (action === "bind_path") {
+          const exePath = String(args.value ?? args.path ?? "").trim();
+          if (!targetName) throw new Error("请提供要绑定的软件 key 或 id。");
+          await requireApproval(callCtx, {
+            domain,
+            title: `${exePath ? "绑定" : "清除"}软件本地路径：${targetName}`,
+            reason,
+            changes: [{ label: `软件 ${targetName}`, before: "自动探测路径", after: exePath || "（恢复自动探测）" }],
+            signal
+          });
+          const out = sw.bindCustomPath(targetName, exePath);
+          return okResult(out, `用户已批准，软件 ${targetName} 路径已更新并注入 PATH。`);
+        }
+
+        if (action === "install" || action === "upgrade" || action === "uninstall") {
+          if (!targetName) throw new Error("请提供目标软件 key 或 winget 包 ID（如 ffmpeg 或 Gyan.FFmpeg）。");
+          const snapBefore = sw.read();
+          const known = snapBefore.items.find((x) => x.key === targetName || x.name.toLowerCase() === targetName.toLowerCase() || (x.wingetId && x.wingetId.toLowerCase() === targetName.toLowerCase()));
+          const spec = known ? known.key : { wingetId: args.wingetId || targetName, name: args.name || targetName };
+          const labelVerb = action === "uninstall" ? "卸载" : action === "upgrade" ? "更新" : "安装";
+          await requireApproval(callCtx, {
+            domain,
+            title: `${labelVerb}本地软件：「${known?.name || targetName}」`,
+            reason,
+            changes: [{
+              label: `${labelVerb}软件`,
+              before: known?.installed ? `已安装 (${known.location || known.version || "本机"})` : "未安装",
+              after: `${snapBefore.manager.name} ${action} ${known?.wingetId || args.wingetId || targetName}`
+            }],
+            signal
+          });
+          const taskKey = action === "uninstall" ? sw.uninstall(spec) : action === "upgrade" ? sw.upgrade(spec) : sw.install(spec);
+          if (args.wait === false) {
+            return okResult({ queued: true, key: taskKey }, `用户已批准，软件「${known?.name || targetName}」已加入${labelVerb}队列。`);
+          }
+          const done = await sw.wait(taskKey, signal);
+          if (!done.ok) throw new Error(`${labelVerb}失败：${done.error}`);
+          return okResult(done, `用户已批准并完成${labelVerb}：${done.location || known?.name || targetName}（已自动注入运行 PATH）。`);
+        }
+
+        throw new Error(`software 不支持的 action：${action}`);
       }
 
       // ==================== 11. STORAGE & WORKBENCH_COMMAND (万能逃生舱) ====================

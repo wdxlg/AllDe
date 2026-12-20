@@ -17,6 +17,7 @@ import { getMemoryDir, ensureMemoryDir, brief, searchMemory, appendNote, appendP
 import { buildTaskHandoffPrompt, buildMcpConnectionPrompt } from "./task-handoff-prompts.mjs";
 import { ensureNativeHelperSync } from "./native-helper.mjs";
 import { OC_PARAM_WEBVIEW_CSS, OC_PARAM_WEBVIEW_JS, ocNormalizeParamGroups, ocParamItemsFromDeclared } from "./model-param-config.mjs";
+import { getSharedSoftwareManager, SOFTWARE_CATEGORIES } from "./software-manager.mjs";
 
 var vscode10 = __toESM(require("vscode"));
 
@@ -4982,4 +4983,630 @@ h1{font-size:20px;line-height:1.3}h2{font-size:13.5px;font-weight:600;margin:18p
 `, [{ type: "state", profiles: ocLoadSubagentProfiles(), tools: ocSubagentToolCatalog(), file: ocSubagentProfilesFile() }]);
 }
 
-export { getAllDeModelConfig, configureAllDeModel, setAllDeApiKey, manageAllDeProviders, getAllDeProvidersInsightsSummary, getAllDeModelQuotaChip, getAllDeModelCostProbe, manageAllDeTools, manageAllDeCommands, manageAllDeSkills, manageAllDePlugins, manageAllDeThemes, manageAllDeMarket, manageAllDeMemory, manageAllDeSubagents, ocListSubagentProfiles, ocSetSubagentProfileEnabled, ocPickModelViaShared, allDeAttachContext, initAllDeToolFilter, ocTriggerProviderAutoRefresh, vscode10, API_KEY_SECRET };
+// AllDe software-window-20261221: 齿轮菜单「软件」模态窗口（viewType: allde.software，命令 allde.manageSoftware）
+// VS Code 简约矢量风格，提供：
+// 1. 推荐与已登记软件分类管理（32 款精选能力 + 用户自定义登记，标注关联 Skill，自动热注入终端 PATH）
+// 2. winget 全库实时在线搜索与一键安装（安装完成后自动纳入管理并注入 PATH）
+// 3. 本机软件实时更新检测（winget list --upgrade-available）与单项 / 全部一键静默更新、实时进度流与输出日志
+OC_ICONS.software = '<svg viewBox="0 0 16 16"><path d="M8 1.5l5.5 3v7L8 14.5l-5.5-3v-7z M2.5 4.5L8 7.5l5.5-3 M8 7.5v7 M5.25 3l5.5 3" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linejoin="round" stroke-linecap="round"/></svg>';
+OC_ICONS.download = '<svg viewBox="0 0 16 16"><path d="M8 2v8.2 M5 7.5L8 10.5l3-3 M2.5 12.5v1h11v-1" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+OC_ICONS.upgrade = '<svg viewBox="0 0 16 16"><path d="M8 13.5V4.8 M5 7.5L8 4.5l3 3 M3 2.5h10" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+OC_ICONS.plus = '<svg viewBox="0 0 16 16"><path d="M8 3v10 M3 8h10" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/></svg>';
+
+var ocSoftwarePanel;
+function manageAllDeSoftware(context) {
+  if (ocSoftwarePanel) return ocSoftwarePanel.reveal();
+  const sw = getSharedSoftwareManager();
+  const panel = vscode10.window.createWebviewPanel("allde.software", "软件", vscode10.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
+  ocSoftwarePanel = panel;
+
+  const postState = (snap) => {
+    try { panel.webview.postMessage({ type: "state", value: snap || sw.read() }); } catch {}
+  };
+  const unsubscribe = sw.subscribe((snap) => postState(snap));
+  panel.onDidDispose(() => {
+    ocSoftwarePanel = void 0;
+    unsubscribe();
+  });
+  panel.onDidChangeViewState(() => {
+    if (panel.visible) {
+      sw.syncEnvironmentPath();
+      postState();
+    }
+  });
+
+  let searchSeq = 0;
+  panel.webview.onDidReceiveMessage(async (msg) => {
+    if (ocPanelNotice(msg)) return;
+    try {
+      if (msg.type === "ready") {
+        postState();
+        void sw.checkUpdates({ force: false });
+        return;
+      }
+      if (msg.type === "refresh") {
+        sw.syncEnvironmentPath();
+        postState();
+        return;
+      }
+      if (msg.type === "checkUpdates") {
+        await sw.checkUpdates({ force: true });
+        return;
+      }
+      if (msg.type === "install") {
+        sw.install(msg.spec || msg.key);
+        return;
+      }
+      if (msg.type === "upgrade") {
+        sw.upgrade(msg.spec || msg.key);
+        return;
+      }
+      if (msg.type === "upgradeAll") {
+        const keys = sw.upgradeAll();
+        if (keys.length) panel.webview.postMessage({ type: "toast", text: `已将 ${keys.length} 项软件加入更新队列` });
+        return;
+      }
+      if (msg.type === "uninstall") {
+        const label = String(msg.name || msg.key || "");
+        const ok = await vscode10.window.showWarningMessage(`确定卸载软件「${label}」？`, { modal: true, detail: msg.wingetId ? `包标识：${msg.wingetId}` : void 0 }, "卸载");
+        if (ok !== "卸载") return;
+        sw.uninstall(msg.spec || msg.key);
+        return;
+      }
+      if (msg.type === "cancel") {
+        sw.cancel(String(msg.key || ""));
+        return;
+      }
+      if (msg.type === "searchOnline") {
+        const seq = ++searchSeq;
+        const q = String(msg.query || "").trim();
+        const res = await sw.searchOnline(q);
+        if (seq !== searchSeq || res.aborted) return;
+        panel.webview.postMessage({ type: "onlineResults", ...res });
+        return;
+      }
+      if (msg.type === "pickExe") {
+        const isWin = process.platform === "win32";
+        const picked = await vscode10.window.showOpenDialog({
+          canSelectFiles: true,
+          canSelectFolders: false,
+          canSelectMany: false,
+          openLabel: msg.forForm ? "选择可执行文件" : `绑定 ${msg.name || "软件"} 可执行文件`,
+          ...(isWin ? { filters: { "可执行程序": ["exe", "cmd", "bat", "com"], "所有文件": ["*"] } } : {})
+        });
+        if (!picked?.[0]) return;
+        const filePath = picked[0].fsPath;
+        if (msg.forForm) {
+          panel.webview.postMessage({ type: "pickedFormExe", path: filePath });
+          return;
+        }
+        sw.bindCustomPath(String(msg.key || ""), filePath);
+        panel.webview.postMessage({ type: "toast", text: "已绑定路径并实时注入终端 PATH" });
+        return;
+      }
+      if (msg.type === "clearCustomPath") {
+        sw.bindCustomPath(String(msg.key || ""), "");
+        panel.webview.postMessage({ type: "toast", text: "已恢复自动路径探测" });
+        return;
+      }
+      if (msg.type === "registerCustom") {
+        try {
+          const added = sw.registerCustomSoftware(msg.item || {});
+          panel.webview.postMessage({ type: "registered", item: added });
+        } catch (err) {
+          panel.webview.postMessage({ type: "regError", text: String(err?.message ?? err) });
+        }
+        return;
+      }
+      if (msg.type === "removeCustom") {
+        const ok = await vscode10.window.showWarningMessage(`从列表移除自定义登记「${msg.name || msg.key}」？（不会删除电脑上的文件）`, { modal: true }, "移除");
+        if (ok !== "移除") return;
+        sw.removeCustomSoftware(String(msg.key || ""));
+        panel.webview.postMessage({ type: "toast", text: "已移除自定义登记" });
+        return;
+      }
+      if (msg.type === "reveal") {
+        if (msg.path) return vscode10.commands.executeCommand("revealFileInOS", vscode10.Uri.file(String(msg.path)));
+        return;
+      }
+      if (msg.type === "openConfig") {
+        const snap = sw.read();
+        if (!oc_cmd_fs.default.existsSync(snap.configFile)) {
+          oc_cmd_fs.default.mkdirSync(oc_cmd_path.default.dirname(snap.configFile), { recursive: true });
+          oc_cmd_fs.default.writeFileSync(snap.configFile, JSON.stringify({ version: 1, customPaths: {}, extraItems: [] }, null, 2) + "\n", "utf8");
+        }
+        return vscode10.window.showTextDocument(vscode10.Uri.file(snap.configFile));
+      }
+      if (msg.type === "openSkills") {
+        return vscode10.commands.executeCommand("allde.manageSkills");
+      }
+      if (msg.type === "openStoreWinget") {
+        return vscode10.env.openExternal(vscode10.Uri.parse("ms-windows-store://pdp/?productid=9NBLGGH4NNS1"));
+      }
+    } catch (e) {
+      vscode10.window.showErrorMessage("软件窗口操作失败：" + (e?.message ?? e));
+    }
+  });
+
+  const initSnap = sw.read();
+  const catOptionsHtml = [...SOFTWARE_CATEGORIES, "自选与扩展"].map((c) => `<option value="${c}">${c}</option>`).join("");
+  panel.webview.html = ocWinHtml(
+    "软件",
+    ocHeader("software", "软件", "本机共用运行环境 · 探测到的软件目录实时热注入 AI 终端 PATH，一键安装与更新走系统包管理器，装完免重启立即可用。") + `
+<div id="swQueueBanner" class="sw-qbanner hidden" role="status"></div>
+<div id="swNoPm" class="sw-nopm hidden">
+  <div class="grow">
+    <div class="name" id="swNoPmTitle">未检测到包管理器</div>
+    <div class="muted" id="swNoPmDesc"></div>
+  </div>
+  <button type="button" id="swInstallPm" class="primary sm hidden">打开 Microsoft Store 安装</button>
+</div>
+<div class="tabs" role="tablist">
+  <button type="button" class="tab on" data-tab="catalog">推荐与已登记 <span class="pill" id="tabCntCat">0</span></button>
+  <button type="button" class="tab" data-tab="online">在线搜索 (winget)</button>
+  <button type="button" class="tab" data-tab="updates">可用更新 <span class="pill" id="tabCntUpd">0</span></button>
+</div>
+
+<section id="paneCatalog">
+  <div class="xv" id="catBar" role="group" aria-label="软件类别"></div>
+  <div class="toolbar">
+    <label class="search grow">${OC_ICONS.search}<input id="qCat" type="text" placeholder="搜索软件名称、命令、winget ID 或关联 Skill"></label>
+    <div class="xv sw-filters" id="fltBar" role="group" aria-label="按状态筛选"></div>
+  </div>
+  <div class="bar">
+    <button type="button" id="btnReg">${OC_ICONS.plus}<span>登记本地软件</span></button>
+    <button type="button" id="btnChkUpd">${OC_ICONS.upgrade}<span id="chkUpdTxt">检查更新</span></button>
+    <span class="grow"></span>
+    <button type="button" id="btnSkills" class="ghost">${OC_ICONS.skill}<span>Skill</span></button>
+    <button type="button" id="btnCfg" class="ghost">${OC_ICONS.file}<span>配置文件</span></button>
+    <button type="button" id="btnRf" class="ghost">${OC_ICONS.refresh}<span>重新检测</span></button>
+  </div>
+  <div id="regForm" class="card form hidden">
+    <div class="row">
+      <div class="grow"><label for="rName">软件名称</label><input id="rName" type="text" placeholder="例如 Blender 便携版 / FFmpeg"></div>
+      <div><label for="rCmd">命令名</label><input id="rCmd" type="text" placeholder="例如 blender" spellcheck="false"></div>
+      <div><label for="rCat">所属分类</label><select id="rCat">${catOptionsHtml}</select></div>
+    </div>
+    <div class="row">
+      <div class="grow"><label for="rExe">本地可执行文件路径（可选，绑定后自动注入 PATH）</label><input id="rExe" type="text" placeholder="例如 D:\\Tools\\Blender\\blender.exe" spellcheck="false"></div>
+      <div class="sw-pick-col"><label>&nbsp;</label><button type="button" id="rPick">${OC_ICONS.folder}<span>浏览…</span></button></div>
+    </div>
+    <div class="row">
+      <div class="grow"><label for="rDesc">用途说明（可选）</label><input id="rDesc" type="text" placeholder="一句话描述何时调用它"></div>
+      <div><label for="rWid">winget 包 ID（可选）</label><input id="rWid" type="text" placeholder="例如 Gyan.FFmpeg" spellcheck="false"></div>
+    </div>
+    <div class="bar sw-form-bar">
+      <button type="button" id="rSave" class="primary">保存并注入 PATH</button>
+      <button type="button" id="rCancel">取消</button>
+      <span class="grow"></span>
+      <span id="rErr" class="sw-err"></span>
+    </div>
+  </div>
+  <div id="catList"></div>
+</section>
+
+<section id="paneOnline" class="hidden">
+  <div class="toolbar">
+    <label class="search grow">${OC_ICONS.search}<input id="qOnline" type="text" placeholder="实时搜索 winget 全量软件库，例如 ollama、docker、obsidian、vlc、cmake…" autocomplete="off"></label>
+    <button type="button" id="btnOnlineGo" class="primary">搜索</button>
+  </div>
+  <div id="onlineHot" class="sw-hot"></div>
+  <div id="onlineStatus" class="muted status"></div>
+  <div id="onlineList"></div>
+</section>
+
+<section id="paneUpdates" class="hidden">
+  <div class="bar">
+    <button type="button" id="btnUpdCheck">${OC_ICONS.refresh}<span id="updCheckTxt">立即检查更新</span></button>
+    <button type="button" id="btnUpdAll" class="primary hidden">${OC_ICONS.upgrade}<span id="updAllTxt">全部更新</span></button>
+    <label class="search grow sw-upd-search">${OC_ICONS.search}<input id="qUpd" type="text" placeholder="筛选本机可更新的软件名称或包 ID"></label>
+  </div>
+  <div id="updStatus" class="muted status"></div>
+  <div id="updList"></div>
+</section>`,
+    `let S=null,TAB="catalog",CAT="all",FLT="all",OPEN=new Set(),CLOSED=new Set(),ONL={q:"",loading:false,items:[],error:""},onlTimer=0;
+const HOT_QUERIES=["Ollama","Docker","Obsidian","VLC","HandBrake","GIMP","PostgreSQL","Cloudflare.cloudflared","Rustup","GoLang.Go"];
+function stOf(it){
+  const t=it.task;
+  if(t&&(t.status==="queued"||t.status==="running"))return {k:"busy",label:t.status==="queued"?"排队中":(t.phase||"处理中…")};
+  if(t&&t.status==="failed")return {k:"bad",label:t.phase||"操作失败"};
+  if(it.hasUpdate)return {k:"upd",label:"可更新"};
+  if(it.installed)return {k:"on",label:"已安装"};
+  return {k:"off",label:"未安装"};
+}
+function fltBucket(stKey,it){
+  if(stKey==="busy"||stKey==="bad")return "task";
+  if(it.hasUpdate)return "upd";
+  return it.installed?"on":"off";
+}
+function progHtml(t){
+  if(!t||(t.status!=="running"&&t.status!=="queued"))return "";
+  const pct=typeof t.percent==="number"?Math.max(2,Math.min(100,t.percent)):null;
+  const txt=[t.phase||(t.status==="queued"?"排队等待中…":"正在执行…"),pct!==null?pct+"%":"",t.detail||""].filter(Boolean).join(" · ");
+  return '<div class="sw-prog"><div class="sw-prog-txt">'+esc(txt)+'</div><div class="sw-prog-track"><div class="sw-prog-bar'+(pct===null?' indet':'')+'"'+(pct!==null?' style="width:'+pct+'%"':'')+'></div></div></div>';
+}
+function renderQueueBanner(){
+  const el=$("#swQueueBanner");
+  if(!S){el.classList.add("hidden");return;}
+  const tasks=[];
+  for(const it of S.items||[])if(it.task&&(it.task.status==="running"||it.task.status==="queued"))tasks.push({name:it.name,key:it.key,...it.task});
+  for(const ad of S.adhocTasks||[])if(ad.status==="running"||ad.status==="queued")tasks.push(ad);
+  if(!tasks.length){el.classList.add("hidden");el.innerHTML="";return;}
+  const run=tasks.find(x=>x.status==="running")||tasks[0];
+  const pct=typeof run.percent==="number"?run.percent+"%":"";
+  const rest=tasks.length-1;
+  el.classList.remove("hidden");
+  el.innerHTML='<span class="oc-spin"></span><span class="grow"><strong>'+esc(run.name)+'</strong> · '+esc(run.phase||"正在处理…")+(pct?" ("+pct+")":"")+(run.detail?" · "+esc(run.detail):"")+(rest>0?" · 队列中还有 "+rest+" 项":"")+'</span><button type="button" class="ghost sm" data-cancel="'+esc(run.key)+'">取消当前</button>';
+}
+function renderNoPm(){
+  const box=$("#swNoPm");
+  if(!S||S.manager?.available){box.classList.add("hidden");return;}
+  box.classList.remove("hidden");
+  const pm=S.manager?.name||"winget";
+  $("#swNoPmTitle").textContent="尚未检测到 "+pm;
+  const isWin=S.platform==="win32";
+  $("#swNoPmDesc").textContent=isWin?"winget 是 Windows 自带的应用安装程序。请在 Microsoft Store 安装或更新「应用安装程序」，完成后点击「重新检测」；也可直接点「定位…」绑定电脑上已有的软件。":"请先在终端安装 Homebrew，完成后点击「重新检测」。";
+  $("#swInstallPm").classList.toggle("hidden",!isWin);
+}
+function renderTabs(){
+  if(!S)return;
+  const ins=(S.items||[]).filter(x=>x.installed).length;
+  $("#tabCntCat").textContent=ins+" / "+(S.items||[]).length;
+  const upN=(S.upgrades?.list||[]).length;
+  const upEl=$("#tabCntUpd");
+  upEl.textContent=S.upgrades?.checking?"…":String(upN);
+  upEl.classList.toggle("sw-pill-hot",upN>0);
+  document.querySelectorAll(".tabs .tab").forEach(b=>b.classList.toggle("on",b.dataset.tab===TAB));
+  $("#paneCatalog").classList.toggle("hidden",TAB!=="catalog");
+  $("#paneOnline").classList.toggle("hidden",TAB!=="online");
+  $("#paneUpdates").classList.toggle("hidden",TAB!=="updates");
+  const checking=!!S.upgrades?.checking;
+  $("#chkUpdTxt").textContent=checking?"正在检查…":"检查更新";
+  $("#btnChkUpd").disabled=checking;
+  $("#updCheckTxt").textContent=checking?"正在检查…":"立即检查更新";
+  $("#btnUpdCheck").disabled=checking;
+}
+function renderRow(it){
+  const st=stOf(it),open=OPEN.has(it.key),pmOk=!!S.manager?.available;
+  const chips=[];
+  if(it.command)chips.push('<code class="sw-cmd">'+esc(it.command)+'</code>');
+  if(it.hasUpdate)chips.push('<span class="chip upd">v'+esc(it.version||"?")+' → v'+esc(it.availableVersion)+'</span>');
+  else if(it.version)chips.push('<span class="chip">v'+esc(it.version)+'</span>');
+  if(it.customBound)chips.push('<span class="chip">自定义路径</span>');
+  if(it.skills&&it.skills.length)chips.push('<span class="chip" title="关联的内置 Skill">Skill: '+esc(it.skills.join(" · "))+'</span>');
+  let acts="";
+  if(st.k==="busy"){
+    acts='<button type="button" class="ghost sm" data-act="cancel" data-k="'+esc(it.key)+'">取消</button>';
+  }else{
+    if(it.hasUpdate&&it.canInstall)acts+='<button type="button" class="primary sm" data-act="upgrade" data-k="'+esc(it.key)+'"'+(pmOk?'':' disabled title="未检测到包管理器"')+'>更新</button>';
+    else if(!it.installed&&it.canInstall)acts+='<button type="button" class="'+(st.k==="bad"?"":"primary ")+'sm" data-act="install" data-k="'+esc(it.key)+'"'+(pmOk?'':' disabled title="未检测到包管理器"')+'>'+(st.k==="bad"?"重试":"安装")+'</button>';
+    if(it.location)acts+='<button type="button" class="ghost sm" data-act="reveal" data-path="'+esc(it.location)+'" title="在资源管理器中定位">目录</button>';
+    else acts+='<button type="button" class="ghost sm" data-act="pick" data-k="'+esc(it.key)+'" data-name="'+esc(it.name)+'" title="绑定电脑上已有的可执行程序">定位…</button>';
+  }
+  let det="";
+  if(open){
+    const meta=[];
+    meta.push('<div><span class="muted">可执行路径：</span>'+(it.location?'<code>'+esc(it.location)+'</code>':'<span class="muted">未在 PATH 或常见安装位置找到，可一键安装或点击「定位本地程序…」手动指定</span>')+'</div>');
+    if(it.wingetId)meta.push('<div><span class="muted">包标识：</span><code>'+esc(it.wingetId)+'</code>'+(it.extraCommands?.length?' · <span class="muted">附带命令：</span><code>'+esc(it.extraCommands.join(", "))+'</code>':'')+'</div>');
+    const subActs=['<button type="button" class="ghost sm" data-act="pick" data-k="'+esc(it.key)+'" data-name="'+esc(it.name)+'">'+IC.folder+'<span>定位本地程序…</span></button>'];
+    if(it.customBound)subActs.push('<button type="button" class="ghost sm" data-act="clearPath" data-k="'+esc(it.key)+'">恢复自动探测</button>');
+    if(it.skills?.length)subActs.push('<button type="button" class="ghost sm" data-act="openSkills">'+IC.skill+'<span>查看 Skill</span></button>');
+    if(it.installed&&it.wingetId&&pmOk&&!it.customBound)subActs.push('<button type="button" class="ghost sm danger" data-act="uninstall" data-k="'+esc(it.key)+'" data-name="'+esc(it.name)+'" data-wid="'+esc(it.wingetId)+'">卸载</button>');
+    if(it.userAdded)subActs.push('<button type="button" class="ghost sm danger" data-act="rmCustom" data-k="'+esc(it.key)+'" data-name="'+esc(it.name)+'">移除登记</button>');
+    const logHtml=it.task?.log?.length?'<pre class="sw-log">'+esc(it.task.log.join("\\n"))+'</pre>':'';
+    det='<div class="sw-det">'+meta.join("")+'<div class="sw-det-acts">'+subActs.join("")+'</div>'+logHtml+'</div>';
+  }
+  const errHtml=st.k==="bad"&&it.task?.error?'<div class="sw-err-line">'+esc(it.task.error)+'</div>':'';
+  return '<div class="sw-item'+(open?' open':'')+'" data-key="'+esc(it.key)+'">'
+    +'<div class="item sw-main" data-toggle="'+esc(it.key)+'">'
+    +'<span class="sw-dot '+st.k+'" title="'+esc(st.label)+'">'+(st.k==="busy"?'<span class="oc-spin"></span>':'')+'</span>'
+    +'<div class="grow">'
+      +'<div class="name sw-title"><span>'+esc(it.name)+'</span>'+chips.join("")+'</div>'
+      +(it.desc?'<div class="muted clamp sw-desc">'+esc(it.desc)+'</div>':'')
+      +progHtml(it.task)+errHtml
+    +'</div>'
+    +'<span class="sw-state '+st.k+'">'+esc(st.label)+'</span>'
+    +'<span class="acts">'+acts+'</span>'
+    +'<span class="chev sw-chev"></span>'
+    +'</div>'+det+'</div>';
+}
+function renderCatalog(){
+  if(!S)return;
+  const items=S.items||[];
+  const cats=["all",...(S.categories||[])];
+  if(!cats.includes(CAT))CAT="all";
+  $("#catBar").innerHTML=cats.map(c=>{
+    const label=c==="all"?"全部类别":c;
+    const n=c==="all"?items.length:items.filter(x=>x.category===c).length;
+    return '<button type="button" class="seg'+(CAT===c?' on':'')+'" data-cat="'+esc(c)+'">'+esc(label)+'<span class="cnt">'+n+'</span></button>';
+  }).join("");
+
+  const scoped=CAT==="all"?items:items.filter(x=>x.category===CAT);
+  const flts=[
+    ["all","全部",scoped.length],
+    ["on","已安装",scoped.filter(x=>x.installed).length],
+    ["upd","有更新",scoped.filter(x=>x.hasUpdate).length],
+    ["off","未安装",scoped.filter(x=>!x.installed).length],
+    ["task","队列与异常",scoped.filter(x=>x.task).length]
+  ];
+  $("#fltBar").innerHTML=flts.map(([k,l,n])=>'<button type="button" class="seg'+(FLT===k?' on':'')+(k==="upd"&&n>0?' hot':'')+'" data-flt="'+k+'">'+l+'<span class="cnt">'+n+'</span></button>').join("");
+
+  const q=$("#qCat").value.trim().toLowerCase();
+  const vis=scoped.filter(it=>{
+    if(FLT==="on"&&!it.installed)return false;
+    if(FLT==="upd"&&!it.hasUpdate)return false;
+    if(FLT==="off"&&it.installed)return false;
+    if(FLT==="task"&&!it.task)return false;
+    if(!q)return true;
+    return [it.name,it.desc,it.command,it.wingetId,it.category,...(it.extraCommands||[]),...(it.skills||[])].some(v=>String(v||"").toLowerCase().includes(q));
+  });
+
+  const box=$("#catList");
+  if(!vis.length){
+    box.innerHTML='<div class="empty">'+(q?'没有匹配「'+esc(q)+'」的条目，可切换到「在线搜索 (winget)」搜索全量软件仓库':'当前筛选条件下没有软件条目')+'</div>';
+    return;
+  }
+  if(CAT!=="all"){
+    box.innerHTML='<div class="card list sw-flat">'+vis.map(renderRow).join("")+'</div>';
+    return;
+  }
+  const byCat=new Map();
+  for(const it of vis){if(!byCat.has(it.category))byCat.set(it.category,[]);byCat.get(it.category).push(it);}
+  box.innerHTML=[...byCat.entries()].map(([cat,list])=>{
+    const ins=list.filter(x=>x.installed).length;
+    const isClosed=CLOSED.has(cat)&&!q&&FLT==="all";
+    return '<section class="grp'+(isClosed?' closed':'')+'"><div class="grp-hd" data-grp="'+esc(cat)+'"><span class="chev"></span><span class="grp-t">'+esc(cat)+'</span><span class="pill">已装 '+ins+' / '+list.length+'</span><span class="grow"></span></div><div class="grp-bd">'+list.map(renderRow).join("")+'</div></section>';
+  }).join("");
+}
+function findLiveTask(key,wid){
+  if(!S)return null;
+  const hit=(S.items||[]).find(x=>x.key===key||(wid&&x.wingetId&&x.wingetId.toLowerCase()===wid.toLowerCase()));
+  if(hit?.task)return hit.task;
+  return (S.adhocTasks||[]).find(x=>x.key===key||(wid&&x.wingetId&&x.wingetId.toLowerCase()===wid.toLowerCase()))||null;
+}
+function isInstalledWid(wid){
+  if(!S||!wid)return false;
+  return (S.items||[]).some(x=>x.installed&&x.wingetId&&x.wingetId.toLowerCase()===wid.toLowerCase());
+}
+function renderOnline(){
+  const hot=$("#onlineHot");
+  if(!ONL.q&&!ONL.loading){
+    hot.classList.remove("hidden");
+    hot.innerHTML='<span class="muted">常用检索：</span>'+HOT_QUERIES.map(w=>'<button type="button" class="ghost sm sw-hot-chip" data-hot="'+esc(w)+'">'+esc(w)+'</button>').join("");
+  }else hot.classList.add("hidden");
+
+  const st=$("#onlineStatus"),box=$("#onlineList"),pmOk=!!S?.manager?.available;
+  if(ONL.loading){
+    st.innerHTML='<span class="oc-spin"></span>正在从 winget 实时检索「'+esc(ONL.q)+'」…';
+    box.innerHTML="";
+    return;
+  }
+  if(ONL.error){
+    st.textContent="";
+    box.innerHTML='<div class="empty">'+esc(ONL.error)+'</div>';
+    return;
+  }
+  if(!ONL.q){
+    st.textContent="";
+    box.innerHTML='<div class="empty">输入任意软件名、命令或包 ID 实时检索 winget 官方仓库；安装后会自动纳入「推荐与已登记 › 自选与扩展」并注入 PATH。</div>';
+    return;
+  }
+  st.textContent='共找到 '+ONL.items.length+' 条与「'+ONL.q+'」相关的软件包';
+  if(!ONL.items.length){
+    box.innerHTML='<div class="empty">没有找到与「'+esc(ONL.q)+'」匹配的软件包，请尝试英文名或更短的关键词</div>';
+    return;
+  }
+  box.innerHTML='<div class="card list sw-flat">'+ONL.items.map((it,idx)=>{
+    const task=findLiveTask(it.key,it.wingetId)||it.task;
+    const inst=isInstalledWid(it.wingetId)||it.installed;
+    const busy=task&&(task.status==="running"||task.status==="queued");
+    const bad=task&&task.status==="failed";
+    return '<div class="sw-item"><div class="item static sw-main">'
+      +'<span class="sw-dot '+(busy?"busy":bad?"bad":inst?"on":"off")+'">'+(busy?'<span class="oc-spin"></span>':'')+'</span>'
+      +'<div class="grow">'
+        +'<div class="name sw-title"><span>'+esc(it.name)+'</span><code class="sw-cmd">'+esc(it.wingetId)+'</code>'+(it.version?'<span class="chip">v'+esc(it.version)+'</span>':'')+(it.command?'<span class="chip">命令: '+esc(it.command)+'</span>':'')+(inst?'<span class="chip ok">已安装</span>':'')+'</div>'
+        +(it.desc?'<div class="muted clamp sw-desc">'+esc(it.desc)+'</div>':'')
+        +progHtml(task)+(bad&&task.error?'<div class="sw-err-line">'+esc(task.error)+'</div>':'')
+      +'</div>'
+      +'<span class="acts">'
+        +(busy?'<button type="button" class="ghost sm" data-act="cancel" data-k="'+esc(it.key)+'">取消</button>'
+          :'<button type="button" class="sm'+(inst?'':' primary')+'" data-onl-idx="'+idx+'"'+(pmOk?'':' disabled')+'>'+(bad?'重试':inst?'重新安装':'安装')+'</button>')
+      +'</span>'
+      +'</div></div>';
+  }).join("")+'</div>';
+}
+function renderUpdates(){
+  if(!S)return;
+  const u=S.upgrades||{checking:false,list:[],error:""};
+  const q=$("#qUpd").value.trim().toLowerCase();
+  const all=(u.list||[]).slice().sort((a,b)=>(Number(b.inCatalog)-Number(a.inCatalog))||String(a.name).localeCompare(String(b.name),"zh-CN"));
+  const vis=all.filter(x=>!q||[x.name,x.wingetId,x.category].some(v=>String(v||"").toLowerCase().includes(q)));
+  const btnAll=$("#btnUpdAll");
+  btnAll.classList.toggle("hidden",!all.length);
+  $("#updAllTxt").textContent="全部更新 ("+all.length+")";
+  const st=$("#updStatus");
+  if(u.checking)st.innerHTML='<span class="oc-spin"></span>正在扫描本机可更新软件包…';
+  else if(u.error)st.textContent="检查更新异常："+u.error;
+  else if(u.checkedAt)st.textContent=all.length?"检测到本机共有 "+all.length+" 款软件存在新版本（优先排列 AllDe 环境目录软件）":"本机通过包管理器安装的软件均已是最新版本";
+  else st.textContent="";
+
+  const box=$("#updList");
+  if(!vis.length){
+    box.innerHTML=u.checking?'':'<div class="empty">'+(q?'没有匹配的可更新软件':'暂无待更新的软件，可点击左上角「立即检查更新」重新扫描')+'</div>';
+    return;
+  }
+  box.innerHTML='<div class="card list sw-flat">'+vis.map((x,idx)=>{
+    const t=x.task;
+    const busy=t&&(t.status==="running"||t.status==="queued");
+    const bad=t&&t.status==="failed";
+    return '<div class="sw-item"><div class="item static sw-main">'
+      +'<span class="sw-dot '+(busy?"busy":bad?"bad":"upd")+'">'+(busy?'<span class="oc-spin"></span>':'')+'</span>'
+      +'<div class="grow">'
+        +'<div class="name sw-title"><span>'+esc(x.name)+'</span><code class="sw-cmd">'+esc(x.wingetId)+'</code><span class="chip upd">v'+esc(x.version||"?")+' → v'+esc(x.availableVersion)+'</span>'+(x.inCatalog?'<span class="chip ok">AI 环境目录</span>':'')+'</div>'
+        +progHtml(t)+(bad&&t.error?'<div class="sw-err-line">'+esc(t.error)+'</div>':'')
+      +'</div>'
+      +'<span class="acts">'
+        +(busy?'<button type="button" class="ghost sm" data-act="cancel" data-k="'+esc(x.key)+'">取消</button>'
+          :'<button type="button" class="primary sm" data-upd-wid="'+esc(x.wingetId)+'" data-upd-name="'+esc(x.name)+'">'+(bad?'重试':'更新')+'</button>')
+      +'</span>'
+      +'</div></div>';
+  }).join("")+'</div>';
+}
+function renderAll(){
+  if(!S)return;
+  renderQueueBanner();
+  renderNoPm();
+  renderTabs();
+  if(TAB==="catalog")renderCatalog();
+  else if(TAB==="online")renderOnline();
+  else renderUpdates();
+}
+function triggerOnlineSearch(immediate){
+  clearTimeout(onlTimer);
+  const q=$("#qOnline").value.trim();
+  if(!q){ONL={q:"",loading:false,items:[],error:""};renderOnline();return;}
+  const run=()=>{ONL={q,loading:true,items:[],error:""};renderOnline();vs.postMessage({type:"searchOnline",query:q});};
+  if(immediate)run();else onlTimer=setTimeout(run,380);
+}
+document.querySelector(".tabs").addEventListener("click",e=>{
+  const b=e.target.closest(".tab");if(!b)return;
+  TAB=b.dataset.tab;renderAll();
+  if(TAB==="online"&&!ONL.q)$("#qOnline").focus();
+});
+$("#catBar").addEventListener("click",e=>{const b=e.target.closest("[data-cat]");if(!b)return;CAT=b.dataset.cat;renderCatalog();});
+$("#fltBar").addEventListener("click",e=>{const b=e.target.closest("[data-flt]");if(!b)return;FLT=b.dataset.flt;renderCatalog();});
+$("#qCat").addEventListener("input",renderCatalog);
+$("#qUpd").addEventListener("input",renderUpdates);
+$("#qOnline").addEventListener("input",()=>triggerOnlineSearch(false));
+$("#qOnline").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.isComposing){e.preventDefault();triggerOnlineSearch(true);}});
+$("#btnOnlineGo").onclick=()=>triggerOnlineSearch(true);
+$("#onlineHot").addEventListener("click",e=>{const b=e.target.closest("[data-hot]");if(!b)return;$("#qOnline").value=b.dataset.hot;triggerOnlineSearch(true);});
+$("#btnRf").onclick=()=>vs.postMessage({type:"refresh"});
+$("#btnChkUpd").onclick=()=>vs.postMessage({type:"checkUpdates"});
+$("#btnUpdCheck").onclick=()=>vs.postMessage({type:"checkUpdates"});
+$("#btnUpdAll").onclick=()=>vs.postMessage({type:"upgradeAll"});
+$("#btnCfg").onclick=()=>vs.postMessage({type:"openConfig"});
+$("#btnSkills").onclick=()=>vs.postMessage({type:"openSkills"});
+$("#swInstallPm").onclick=()=>vs.postMessage({type:"openStoreWinget"});
+$("#swQueueBanner").addEventListener("click",e=>{const b=e.target.closest("[data-cancel]");if(b)vs.postMessage({type:"cancel",key:b.dataset.cancel});});
+$("#btnReg").onclick=()=>{$("#regForm").classList.toggle("hidden");$("#rErr").textContent="";if(!$("#regForm").classList.contains("hidden"))$("#rName").focus();};
+$("#rCancel").onclick=()=>$("#regForm").classList.add("hidden");
+$("#rPick").onclick=()=>vs.postMessage({type:"pickExe",forForm:true});
+$("#rSave").onclick=()=>{
+  const name=$("#rName").value.trim(),command=$("#rCmd").value.trim(),exePath=$("#rExe").value.trim(),wingetId=$("#rWid").value.trim();
+  if(!name){$("#rErr").textContent="请填写软件名称";$("#rName").focus();return;}
+  if(!command&&!exePath&&!wingetId){$("#rErr").textContent="请至少填写命令名、可执行文件路径或 winget 包 ID";$("#rCmd").focus();return;}
+  $("#rErr").textContent="";
+  vs.postMessage({type:"registerCustom",item:{name,command,exePath,wingetId,category:$("#rCat").value,desc:$("#rDesc").value.trim()}});
+};
+function onListAction(e){
+  const actBtn=e.target.closest("[data-act]");
+  if(actBtn){
+    e.preventDefault();e.stopPropagation();
+    const a=actBtn.dataset.act,k=actBtn.dataset.k;
+    if(a==="install")vs.postMessage({type:"install",key:k});
+    else if(a==="upgrade")vs.postMessage({type:"upgrade",key:k});
+    else if(a==="cancel")vs.postMessage({type:"cancel",key:k});
+    else if(a==="reveal")vs.postMessage({type:"reveal",path:actBtn.dataset.path});
+    else if(a==="pick")vs.postMessage({type:"pickExe",key:k,name:actBtn.dataset.name});
+    else if(a==="clearPath")vs.postMessage({type:"clearCustomPath",key:k});
+    else if(a==="openSkills")vs.postMessage({type:"openSkills"});
+    else if(a==="uninstall")vs.postMessage({type:"uninstall",key:k,name:actBtn.dataset.name,wingetId:actBtn.dataset.wid});
+    else if(a==="rmCustom")vs.postMessage({type:"removeCustom",key:k,name:actBtn.dataset.name});
+    return;
+  }
+  const onlBtn=e.target.closest("[data-onl-idx]");
+  if(onlBtn){
+    e.preventDefault();e.stopPropagation();
+    const it=ONL.items[Number(onlBtn.dataset.onlIdx)];
+    if(it)vs.postMessage({type:"install",spec:{wingetId:it.wingetId,name:it.name,command:it.command,desc:it.desc}});
+    return;
+  }
+  const updBtn=e.target.closest("[data-upd-wid]");
+  if(updBtn){
+    e.preventDefault();e.stopPropagation();
+    vs.postMessage({type:"upgrade",spec:{wingetId:updBtn.dataset.updWid,name:updBtn.dataset.updName}});
+    return;
+  }
+  const grp=e.target.closest("[data-grp]");
+  if(grp){const c=grp.dataset.grp;CLOSED.has(c)?CLOSED.delete(c):CLOSED.add(c);renderCatalog();return;}
+  const row=e.target.closest("[data-toggle]");
+  if(row){const k=row.dataset.toggle;OPEN.has(k)?OPEN.delete(k):OPEN.add(k);renderCatalog();}
+}
+$("#catList").addEventListener("click",onListAction);
+$("#onlineList").addEventListener("click",onListAction);
+$("#updList").addEventListener("click",onListAction);
+
+window.addEventListener("message",e=>{
+  const d=e.data;
+  if(!d)return;
+  if(d.type==="state"){S=d.value;renderAll();}
+  else if(d.type==="onlineResults"){ONL={q:d.query,loading:false,items:d.items||[],error:d.error||""};if(TAB==="online")renderOnline();}
+  else if(d.type==="pickedFormExe"){
+    $("#rExe").value=d.path||"";
+    if(d.path&&!$("#rCmd").value.trim()){
+      const base=d.path.split(/[\\\\/]/).pop()||"";
+      $("#rCmd").value=base.replace(/\\.[a-z0-9]+$/i,"");
+    }
+    if(d.path&&!$("#rName").value.trim())$("#rName").value=$("#rCmd").value;
+  }
+  else if(d.type==="registered"){
+    $("#regForm").classList.add("hidden");
+    $("#rName").value=$("#rCmd").value=$("#rExe").value=$("#rDesc").value=$("#rWid").value="";
+    toast("已登记软件并注入终端 PATH");
+  }
+  else if(d.type==="regError"){$("#rErr").textContent=d.text||"保存失败";}
+  else if(d.type==="toast"&&d.text)toast(d.text);
+});
+vs.postMessage({type:"ready"});`,
+    `
+body{max-width:980px;margin-inline:auto;padding:clamp(16px,3vw,28px) clamp(16px,3vw,32px) 44px}
+.hidden{display:none!important}
+.sw-qbanner,.sw-nopm{display:flex;align-items:center;gap:10px;padding:9px 14px;margin-bottom:14px;border-radius:var(--r);background:var(--bg2);border:1px solid var(--bd)}
+.sw-qbanner{border-color:color-mix(in srgb,var(--ad-accent,var(--vscode-button-background)) 42%,transparent);background:color-mix(in srgb,var(--ad-accent,var(--vscode-button-background)) 8%,var(--vscode-editor-background))}
+.sw-pill-hot{background:color-mix(in srgb,var(--vscode-textLink-foreground) 18%,transparent);color:var(--vscode-textLink-foreground);font-weight:600}
+.sw-filters{margin:0}
+.sw-pick-col{display:flex;flex-direction:column;justify-content:flex-end}
+.sw-form-bar{margin:12px 0 0}
+.sw-err,.sw-err-line{color:var(--vscode-errorForeground);font-size:12px;line-height:1.45}
+.sw-err-line{margin-top:5px;white-space:pre-wrap}
+.sw-flat{padding:2px 4px}
+.sw-item{border-bottom:1px solid var(--bd)}
+.sw-item:last-child{border-bottom:0}
+.sw-main{padding:10px 12px;gap:11px;align-items:center}
+.sw-title{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.sw-cmd{font-family:var(--vscode-editor-font-family,monospace);font-size:11.5px;padding:0 6px;line-height:18px;border-radius:var(--ad-radius-s,6px);background:color-mix(in srgb,var(--vscode-foreground) 6.5%,transparent);color:var(--vscode-descriptionForeground)}
+.sw-desc{margin-top:2px;line-height:1.45}
+.sw-dot{width:14px;height:14px;flex:none;display:inline-grid;place-items:center}
+.sw-dot::before{content:"";width:7px;height:7px;border-radius:999px;background:transparent;border:1.4px solid color-mix(in srgb,var(--vscode-foreground) 34%,transparent);box-sizing:border-box}
+.sw-dot.on::before{background:var(--vscode-testing-iconPassed,#73c991);border-color:transparent}
+.sw-dot.upd::before{background:var(--vscode-textLink-foreground);border-color:transparent}
+.sw-dot.bad::before{background:var(--vscode-errorForeground);border-color:transparent}
+.sw-dot.busy::before{display:none}
+.sw-dot .oc-spin{margin:0;width:11px;height:11px}
+.sw-state{font-size:12px;color:var(--vscode-descriptionForeground);white-space:nowrap;flex:none}
+.sw-state.on{color:var(--vscode-testing-iconPassed,#73c991)}
+.sw-state.upd{color:var(--vscode-textLink-foreground)}
+.sw-state.bad{color:var(--vscode-errorForeground)}
+.sw-chev{margin-left:2px}
+.sw-item.open .sw-chev{transform:rotate(90deg)}
+.sw-det{padding:8px 14px 12px 37px;border-top:1px solid var(--bd);background:color-mix(in srgb,var(--vscode-foreground) 2%,transparent);display:flex;flex-direction:column;gap:6px;font-size:12px}
+.sw-det code{font-family:var(--vscode-editor-font-family,monospace);font-size:11.5px;word-break:break-all;color:var(--vscode-foreground)}
+.sw-det-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px}
+.sw-prog{margin-top:6px;display:flex;flex-direction:column;gap:4px}
+.sw-prog-txt{font-size:11.5px;color:var(--vscode-textLink-foreground)}
+.sw-prog-track{height:3px;width:100%;max-width:360px;border-radius:999px;overflow:hidden;background:color-mix(in srgb,var(--vscode-foreground) 10%,transparent)}
+.sw-prog-bar{height:100%;border-radius:999px;background:var(--ad-accent,var(--vscode-button-background));transition:width .18s ease}
+.sw-prog-bar.indet{width:36%;animation:sw-indet 1.15s ease-in-out infinite}
+@keyframes sw-indet{0%{transform:translateX(-100%)}100%{transform:translateX(290%)}}
+.sw-log{margin:6px 0 0;padding:8px 10px;border-radius:var(--ad-radius-s,6px);background:var(--vscode-editor-background);border:1px solid var(--bd);font-family:var(--vscode-editor-font-family,monospace);font-size:11.5px;line-height:1.45;max-height:150px;overflow:auto;white-space:pre-wrap;word-break:break-all;color:var(--vscode-descriptionForeground)}
+.sw-hot{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:-2px 0 12px}
+.sw-hot-chip{border:1px solid var(--bd)}
+.sw-upd-search{margin:0;min-width:200px}
+@media(max-width:600px){.sw-main{flex-wrap:wrap}.sw-main>.grow{flex:1 1 calc(100% - 28px)}.sw-det{padding-left:14px}}
+`,
+    [{ type: "state", value: initSnap }]
+  );
+}
+
+export { getAllDeModelConfig, configureAllDeModel, setAllDeApiKey, manageAllDeProviders, getAllDeProvidersInsightsSummary, getAllDeModelQuotaChip, getAllDeModelCostProbe, manageAllDeTools, manageAllDeCommands, manageAllDeSkills, manageAllDePlugins, manageAllDeThemes, manageAllDeMarket, manageAllDeMemory, manageAllDeSubagents, manageAllDeSoftware, ocListSubagentProfiles, ocSetSubagentProfileEnabled, ocPickModelViaShared, allDeAttachContext, initAllDeToolFilter, ocTriggerProviderAutoRefresh, vscode10, API_KEY_SECRET };

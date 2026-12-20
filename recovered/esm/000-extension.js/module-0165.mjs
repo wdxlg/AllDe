@@ -266,7 +266,18 @@ function withBundledGitPath(gitRoot, existingPath) {
     import_node_path30.default.join(gitRoot, "mingw64", "bin"),
     import_node_path30.default.join(gitRoot, "bin")
   ];
-  return [...additions, existingPath].filter(Boolean).join(";");
+  const swDirs = typeof globalThis.__alldeSoftwarePathDirs === "function" ? globalThis.__alldeSoftwarePathDirs() : [];
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const seg of [...additions, ...String(existingPath || "").split(";"), ...swDirs]) {
+    const t = String(seg || "").trim();
+    if (!t) continue;
+    const k = t.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(t);
+  }
+  return out.join(";");
 }
 
 // brush-20261210:fns 托管终端的 Shell：Windows 默认用随产品附带的 brush（Rust 写的原生 bash 兼容 Shell，开进程比 MSYS 快得多），
@@ -1431,6 +1442,15 @@ var TerminalCommandManager = class {
       if (!event.affectsConfiguration(`${MANAGED_SANDBOX_SECTION}.${MANAGED_SANDBOX_KEY}`)) return;
       this.closeSlotsWithStaleSandbox();
     }));
+    const onSwPathChange = () => {
+      for (const slot of [...this.slots.values()]) {
+        if (slot.closed) continue;
+        if (slot.busyCommandId) slot.sandboxStale = true;
+        else this.disposeIdleSlot(slot);
+      }
+    };
+    globalThis.__alldeOnSoftwarePathChanged = onSwPathChange;
+    this.disposables.push({ dispose: () => { if (globalThis.__alldeOnSoftwarePathChanged === onSwPathChange) globalThis.__alldeOnSoftwarePathChanged = void 0; } });
     this.disposables.push(
       vscode15.window.onDidCloseTerminal((terminal) => {
         for (const [slotId, slot] of this.slots) {

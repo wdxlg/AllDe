@@ -118,7 +118,7 @@ var MainThreadWebviewPanels = class extends Disposable {
   }
   $createWebviewPanel(extensionData, handle2, viewType, initData, showOptions) {
     // AllDe: 自家设置窗口以模态窗口显示（叠在当前界面上，不切换编辑器页面）；subagent-window-v2-20261218: 子代理窗口 allde.subagents 同样走这里
-    const targetGroup = /^allde\.(tools|commands|attachContext|providers|skills|plugins|themes|subagents)$/.test(viewType) ? -4 /* MODAL_GROUP */ : this.getTargetGroupFromShowOptions(showOptions);
+    const targetGroup = /^allde\.(tools|commands|attachContext|providers|skills|plugins|themes|subagents|software)$/.test(viewType) ? -4 /* MODAL_GROUP */ : this.getTargetGroupFromShowOptions(showOptions);
     const mainThreadShowOptions = showOptions ? {
       preserveFocus: !!showOptions.preserveFocus,
       group: targetGroup

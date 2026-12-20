@@ -370,6 +370,28 @@ var ConfigureSubagentsAction = class _ConfigureSubagentsAction extends Action2 {
     return accessor.get(OcCommandService).executeCommand("allde.manageSubagents");
   }
 };
+// AllDe software-window-20261221: 齿轮菜单「软件」，打开本地软件与运行环境管理窗口（allde.manageSoftware）
+var ConfigureSoftwareAction = class _ConfigureSoftwareAction extends Action2 {
+  static {
+    this.ID = "workbench.action.chat.alldeSoftware";
+  }
+  constructor() {
+    super({
+      id: _ConfigureSoftwareAction.ID,
+      title: { value: "\u8f6f\u4ef6", original: "Software" },
+      icon: Codicon.package ?? Codicon.tools ?? Codicon.settingsCompact,
+      f1: true,
+      category: CHAT_CATEGORY,
+      menu: [
+        { id: MenuId.GlobalActivity, group: "2_configuration", order: 7.55 },
+        { id: MenuId.MenubarPreferencesMenu, group: "2_configuration", order: 7.55 }
+      ]
+    });
+  }
+  async run(accessor) {
+    return accessor.get(OcCommandService).executeCommand("allde.manageSoftware");
+  }
+};
 // AllDe theme-selector-v1: 「主题」（齿轮菜单已由 SelectColorThemeCommandId order 7 提供，此处仅保留命令面板入口避免重复）
 var ConfigureThemesAction = class _ConfigureThemesAction extends Action2 {
   static {
@@ -1299,6 +1321,7 @@ function registerChatToolActions() {
   store.add(registerAction2(ConfigurePluginsAction));
   store.add(registerAction2(ConfigureProvidersAction));
   store.add(registerAction2(ConfigureSubagentsAction));
+  store.add(registerAction2(ConfigureSoftwareAction));
   store.add(registerAction2(ConfigureThemesAction));
   store.add(registerAction2(ConfigureMarketAction));
   store.add(registerAction2(OpenMemoryLibraryAction));
