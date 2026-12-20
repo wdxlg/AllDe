@@ -4,13 +4,16 @@ const fs = require('node:fs');
 const path = require('node:path');
 const cp = require('node:child_process');
 const vscode = require('vscode');
-const { createProfileStore, normalizeServerUrl, deriveProjectId } = require('./lib/profiles.js');
+const { createProfileStore, normalizeServerUrl, deriveProjectId, SERVER_PRESETS } = require('./lib/profiles.js');
 const { cloudJson, createLocalTunnelBridge } = require('./lib/tunnel-client.js');
 const { createSyncEngine } = require('./lib/sync-engine.js');
 const { createPanelController } = require('./lib/panel.js');
 const { createGitHubCloudClient } = require('./lib/github-cloud.js');
 const {
 	findLocalSshKeys,
+	clearKnownHostEntry,
+	buildWindowsBootstrapCommand,
+	openWindowsRdpSession,
 	deployCloudServerOverSsh,
 	controlRemoteService,
 	createSshTunnelManager,
@@ -165,6 +168,9 @@ function activate(context) {
 			localBuild: releases.build.slice(0, 10),
 			followBuild: releases.enabled(profile),
 			profiles: store.listProfiles(),
+			serverPresets: SERVER_PRESETS,
+			providerPreset: profile.providerPreset || '',
+			serverPlatform: profile.serverPlatform || 'auto',
 			transport: profile.transport || 'ssh-tunnel',
 			serverUrl: profile.serverUrl || cfg.serverUrl || '',
 			hasToken: flags.hasToken,
@@ -177,6 +183,8 @@ function activate(context) {
 			hasSshPassword: flags.hasSshPassword,
 			remoteDir: profile.remoteDir || '/opt/allde-cloud',
 			remotePort: profile.remotePort || 8760,
+			rdpPort: profile.rdpPort || 3389,
+			windowsBootstrapCmd: buildWindowsBootstrapCommand({ sshPort: profile.sshPort || 22 }),
 			detectedSshKeys: getCachedSshKeys(),
 			sshTunnelActive: sshTunnel.getStatus().active,
 			localTest: localTest.getStatus(),
@@ -207,6 +215,9 @@ function activate(context) {
 			localBuild: releases.build.slice(0, 10),
 			followBuild: releases.enabled(profile),
 			profiles: store.listProfiles(),
+			serverPresets: SERVER_PRESETS,
+			providerPreset: profile.providerPreset || '',
+			serverPlatform: profile.serverPlatform || 'auto',
 			transport: profile.transport || 'ssh-tunnel',
 			serverUrl: profile.serverUrl || cfg.serverUrl || '',
 			hasToken: !!token,
@@ -219,6 +230,8 @@ function activate(context) {
 			hasSshPassword: !!sshPass,
 			remoteDir: profile.remoteDir || '/opt/allde-cloud',
 			remotePort: profile.remotePort || 8760,
+			rdpPort: profile.rdpPort || 3389,
+			windowsBootstrapCmd: buildWindowsBootstrapCommand({ sshPort: profile.sshPort || 22 }),
 			detectedSshKeys: findLocalSshKeys(),
 			sshTunnelActive: sshTunnel.getStatus().active,
 			localTest: localTest.getStatus(),
@@ -476,6 +489,8 @@ function activate(context) {
 		const profile = store.upsertProfile({
 			id: pid,
 			name: msg.profileName || undefined,
+			providerPreset: msg.providerPreset,
+			serverPlatform: msg.serverPlatform,
 			transport: msg.transport || 'ssh-tunnel',
 			sshHost: msg.sshHost,
 			sshPort: msg.sshPort,
@@ -484,6 +499,7 @@ function activate(context) {
 			sshKeyPath: msg.sshKeyPath,
 			remoteDir: msg.remoteDir,
 			remotePort: msg.remotePort,
+			rdpPort: msg.rdpPort,
 			serverUrl: msg.transport === 'direct' && msg.sshHost ? `http://${msg.sshHost}:${msg.remotePort || 8760}` : ''
 		});
 		if (msg.sshPassword) {
@@ -633,9 +649,12 @@ function activate(context) {
 					}
 				});
 				await store.setToken(pid, result.token);
-				if (profile.transport === 'direct') {
-					store.upsertProfile({ id: pid, serverUrl: `http://${profile.sshHost}:${result.remotePort}` });
-				}
+				store.upsertProfile({
+					id: pid,
+					remoteDir: result.remoteDir || profile.remoteDir,
+					serverPlatform: result.serverPlatform || profile.serverPlatform,
+					...(profile.transport === 'direct' ? { serverUrl: `http://${profile.sshHost}:${result.remotePort}` } : {})
+				});
 				const health = await refreshHealth();
 				panel.deployDone();
 				if (health && health.ok) {
@@ -688,6 +707,29 @@ function activate(context) {
 			if (picked && picked.length) {
 				panel.post({ type: 'pickedKey', path: picked[0].fsPath });
 			}
+		},
+		copyWinBootstrap: async (msg) => {
+			const cmd = buildWindowsBootstrapCommand({ sshPort: Number(msg.sshPort) || 22 });
+			await vscode.env.clipboard.writeText(cmd);
+			panel.notify('ok', '已复制 Windows OpenSSH 一键初始化命令！去服务器 PowerShell（管理员）粘贴回车一次，回来点「一键部署并连接」即可。');
+		},
+		openWinRdpBootstrap: async (msg) => {
+			const { profile, password } = await persistSshFromMsg(msg);
+			const cmd = buildWindowsBootstrapCommand({ sshPort: profile.sshPort || 22 });
+			await vscode.env.clipboard.writeText(cmd);
+			const rdp = openWindowsRdpSession({
+				host: profile.sshHost,
+				rdpPort: profile.rdpPort || 3389,
+				user: profile.sshUser || 'Administrator',
+				password
+			});
+			await pushPanelState();
+			panel.notify('ok', `已启动远程桌面（${rdp.user}@${rdp.target}）并自动复制初始化命令！进入桌面后打开 PowerShell（管理员）粘贴回车，再回此处点「一键部署并连接」。`);
+		},
+		clearHostKey: async (msg) => {
+			sshTunnel.stopTunnel();
+			const target = clearKnownHostEntry(msg.sshHost, msg.sshPort);
+			panel.notify('ok', `已清除本机保存的 ${target} 旧 SSH 主机指纹，现在可重新部署或连接。`);
 		},
 		saveDirectConfig: async (msg) => {
 			const pid = msg.profileId || activeProfileId();

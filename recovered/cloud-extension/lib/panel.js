@@ -132,16 +132,38 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
 
       <!-- SSH Form -->
       <div id="formSsh">
+        <div id="presetBar" class="preset-bar" role="group" aria-label="服务器环境快捷预设">
+          <span class="preset-label">快速适配：</span>
+          <button type="button" class="chip" data-preset="linux-root" title="LightNode / 腾讯云 / 阿里云 / Vultr 等标准 Linux 服务器">Linux 通用</button>
+          <button type="button" class="chip" data-preset="windows-admin" title="LightNode / 腾讯云 / 阿里云等 Windows Server 2019/2022/2025">Windows 云服务器</button>
+          <button type="button" class="chip" data-preset="linux-ubuntu" title="腾讯云 Ubuntu / GCP 等默认非 root 账号">Ubuntu (ubuntu)</button>
+          <button type="button" class="chip" data-preset="aws-ec2" title="AWS EC2 / Lightsail 私钥登录">AWS EC2</button>
+          <button type="button" class="chip" data-preset="oracle-oci" title="Oracle 甲骨文云 opc 私钥登录（x64 / ARM64）">甲骨文 OCI</button>
+        </div>
+
+        <div id="winBootstrapCard" class="win-guide hidden">
+          <div class="win-guide-title">Windows 云服务器首次接入引导（仅需 1 次，之后永远在 AllDe 内一键完成）</div>
+          <p class="win-guide-desc">新开机的 Windows Server（如 LightNode / 腾讯云 / 阿里云）默认未开 22 端口。先填好下方 IP 与密码，点「打开远程桌面并复制初始化命令」，进桌面打开 <strong>PowerShell（管理员）</strong> 粘贴回车一次（约 3 秒开启 OpenSSH 并设为开机自启），随后回到此处点「一键部署并连接」即可全自动装好环境并加密连通。</p>
+          <div class="row">
+            <button type="button" id="btnWinRdpBootstrap" class="secondary">${ICONS.laptop}<span>打开远程桌面并复制初始化命令</span></button>
+            <button type="button" id="btnCopyWinCmd" class="outline"><span>仅复制 PowerShell 初始化命令</span></button>
+          </div>
+          <details>
+            <summary>查看初始化 PowerShell 命令（支持 Windows Server 2016/2019/2022/2025 中英文版）</summary>
+            <div id="winBootstrapPreview" class="win-cmd"></div>
+          </details>
+        </div>
+
         <div class="grid2" style="margin-bottom:10px;">
           <div class="field">
             <label for="profileName">服务器名称</label>
-            <input id="profileName" type="text" placeholder="例如 阿里云开发机">
+            <input id="profileName" type="text" placeholder="例如 LightNode 台北 / 腾讯云服务器">
           </div>
           <div class="field">
             <label for="sshTransport">连接通道</label>
             <select id="sshTransport">
               <option value="ssh-tunnel">内建 SSH 加密隧道（免开端口/免 HTTPS，推荐）</option>
-              <option value="direct">直连服务器 8760 端口</option>
+              <option value="direct">直连服务器 8760 端口（自动放行系统防火墙）</option>
             </select>
           </div>
         </div>
@@ -212,6 +234,7 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
           <button id="btnRestartRemote" class="outline">${ICONS.refresh}<span>重启</span></button>
           <button id="btnStopRemote" class="outline">${ICONS.stop}<span>停止</span></button>
           <button id="btnLogsRemote" class="outline">${ICONS.log}<span>远端日志</span></button>
+          <button id="btnClearHostKey" class="ghost" type="button" title="服务器重装系统后若提示主机指纹变化，点此一键清除旧指纹">重置主机指纹</button>
         </div>
       </div>
 
@@ -420,6 +443,8 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
   let activeTab = 'servers';
   let connMode = 'ssh';
   let userSelectedMode = false;
+  let currentPreset = '';
+  let currentPlatform = 'auto';
   let lastState = null;
   const cloudActions = [...document.querySelectorAll('[data-cloud-action]')];
   cloudActions.forEach(button => button.addEventListener('click', () => {
@@ -465,6 +490,72 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
   }
   $('sshAuthType').addEventListener('change', updateAuthVisibility);
 
+  function isWindowsSelected() {
+    const u = ($('sshUser').value || '').trim();
+    const d = ($('remoteDir').value || '').trim();
+    return currentPlatform === 'windows' || /^administrator$/i.test(u) || /^[A-Za-z]:[\\\\/]/.test(d);
+  }
+
+  function updatePlatformUi() {
+    const win = isWindowsSelected();
+    $('winBootstrapCard').classList.toggle('hidden', !win);
+    document.querySelectorAll('[data-preset]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.preset === currentPreset);
+    });
+  }
+
+  const PRESET_DEFS = {
+    'linux-root': { platform: 'linux', user: 'root', auth: 'password', dir: '/opt/allde-cloud' },
+    'windows-admin': { platform: 'windows', user: 'Administrator', auth: 'password', dir: 'C:/AllDe-Cloud' },
+    'linux-ubuntu': { platform: 'linux', user: 'ubuntu', auth: 'password', dir: '/opt/allde-cloud' },
+    'aws-ec2': { platform: 'linux', user: 'ubuntu', auth: 'key', dir: '/opt/allde-cloud' },
+    'oracle-oci': { platform: 'linux', user: 'opc', auth: 'key', dir: '/opt/allde-cloud' }
+  };
+
+  document.querySelectorAll('[data-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.preset;
+      const def = PRESET_DEFS[key];
+      if (!def) return;
+      currentPreset = key;
+      currentPlatform = def.platform;
+      $('sshUser').value = def.user;
+      $('sshAuthType').value = def.auth;
+      const curDir = ($('remoteDir').value || '').trim();
+      if (!curDir || curDir === '/opt/allde-cloud' || /^C:\/AllDe-Cloud$/i.test(curDir)) {
+        $('remoteDir').value = def.dir;
+      }
+      updateAuthVisibility();
+      updatePlatformUi();
+    });
+  });
+
+  $('sshUser').addEventListener('input', () => {
+    if (/^administrator$/i.test($('sshUser').value.trim())) {
+      currentPlatform = 'windows';
+      if (($('remoteDir').value || '').trim() === '/opt/allde-cloud') $('remoteDir').value = 'C:/AllDe-Cloud';
+    }
+    updatePlatformUi();
+  });
+
+  $('sshHost').addEventListener('change', () => {
+    const raw = $('sshHost').value.trim();
+    const at = raw.lastIndexOf('@');
+    if (at > 0 && !/^https?:\/\//i.test(raw)) {
+      const u = raw.slice(0, at).replace(/^ssh\s+/i, '').trim();
+      let rest = raw.slice(at + 1).trim();
+      const m = /^([^:[\]]+):(\d{1,5})$/.exec(rest);
+      if (m) {
+        rest = m[1];
+        $('sshPort').value = m[2];
+      }
+      if (u && !u.includes(' ')) $('sshUser').value = u;
+      $('sshHost').value = rest;
+      if (/^administrator$/i.test($('sshUser').value.trim())) currentPlatform = 'windows';
+      updatePlatformUi();
+    }
+  });
+
   function showNotice(kind, text) {
     const el = $('notice');
     el.className = 'notice show ' + (kind === 'err' ? 'err' : 'ok');
@@ -493,17 +584,20 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
   }
 
   function collectSshForm() {
+    const win = isWindowsSelected();
     return {
       profileId: lastState ? lastState.profileId : 'default',
       profileName: $('profileName').value.trim(),
+      providerPreset: currentPreset,
+      serverPlatform: win ? 'windows' : (currentPlatform === 'windows' ? 'auto' : currentPlatform),
       transport: $('sshTransport').value,
       sshHost: $('sshHost').value.trim(),
-      sshUser: $('sshUser').value.trim() || 'root',
+      sshUser: $('sshUser').value.trim() || (win ? 'Administrator' : 'root'),
       sshPort: Number($('sshPort').value) || 22,
       sshAuthType: $('sshAuthType').value,
       sshPassword: $('sshPassword').value,
       sshKeyPath: $('sshKeyPath').value.trim(),
-      remoteDir: $('remoteDir').value.trim() || '/opt/allde-cloud',
+      remoteDir: $('remoteDir').value.trim() || (win ? 'C:/AllDe-Cloud' : '/opt/allde-cloud'),
       remotePort: Number($('remotePort').value) || 8760,
       syncMode: $('syncMode').value
     };
@@ -682,6 +776,8 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
 
     renderProfiles(state);
 
+    currentPreset = state.providerPreset || '';
+    currentPlatform = state.serverPlatform || 'auto';
     if (document.activeElement !== $('profileName')) $('profileName').value = state.profileName || '默认云服务器';
     if (document.activeElement !== $('sshHost')) $('sshHost').value = state.sshHost || '';
     if (document.activeElement !== $('sshUser')) $('sshUser').value = state.sshUser || 'root';
@@ -692,7 +788,9 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
     if (document.activeElement !== $('remotePort')) $('remotePort').value = state.remotePort || 8760;
     if (document.activeElement !== $('sshTransport')) $('sshTransport').value = state.transport || 'ssh-tunnel';
     if (state.hasSshPassword && !$('sshPassword').value) $('sshPassword').placeholder = '已加密保存（留空保持不变）';
+    if (state.windowsBootstrapCmd) $('winBootstrapPreview').textContent = state.windowsBootstrapCmd;
     updateAuthVisibility();
+    updatePlatformUi();
 
     const keysWrap = $('detectedKeys');
     const keys = Array.isArray(state.detectedSshKeys) ? state.detectedSshKeys : [];
@@ -798,6 +896,9 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
     vscode.postMessage({ type: 'controlRemote', action: 'logs', ...collectSshForm() });
   });
   $('btnPickKey').addEventListener('click', () => vscode.postMessage({ type: 'pickSshKey' }));
+  $('btnCopyWinCmd').addEventListener('click', () => vscode.postMessage({ type: 'copyWinBootstrap', ...collectSshForm() }));
+  $('btnWinRdpBootstrap').addEventListener('click', () => vscode.postMessage({ type: 'openWinRdpBootstrap', ...collectSshForm() }));
+  $('btnClearHostKey').addEventListener('click', () => vscode.postMessage({ type: 'clearHostKey', ...collectSshForm() }));
 
   $('btnSaveDirect').addEventListener('click', () => {
     vscode.postMessage({
@@ -935,6 +1036,9 @@ function createPanelController(vscode, handlers) {
 				else if (msg.type === 'testSshConnection') await handlers.testSshConnection(msg);
 				else if (msg.type === 'controlRemote') await handlers.controlRemote(msg);
 				else if (msg.type === 'pickSshKey') await handlers.pickSshKey();
+				else if (msg.type === 'copyWinBootstrap') await handlers.copyWinBootstrap(msg);
+				else if (msg.type === 'openWinRdpBootstrap') await handlers.openWinRdpBootstrap(msg);
+				else if (msg.type === 'clearHostKey') await handlers.clearHostKey(msg);
 				else if (msg.type === 'saveDirectConfig') await handlers.saveDirectConfig(msg);
 				else if (msg.type === 'testDirectConnection') await handlers.testDirectConnection(msg);
 				else if (msg.type === 'startLocalTest') await handlers.startLocalTest();

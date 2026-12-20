@@ -57,9 +57,14 @@ function createReleases({vscode, context, store, deployCloudServerOverSsh, log})
     if (health.activeTunnels!==0 || health.activeTurns!==0) {
       void vscode.window.showInformationMessage('节点使用中，已暂缓更新'); return;
     }
-    const dir=profile.remoteDir || '/opt/allde-cloud';
-    if (!/^\/(?:[a-zA-Z0-9_-]+\/)+[a-zA-Z0-9_-]+$/.test(dir) || !/^[a-zA-Z0-9._-]+$/.test(profile.sshUser || 'root') || !/^[a-zA-Z0-9][a-zA-Z0-9.-]*$/.test(profile.sshHost)) throw Error('该 SSH 配置需要手动部署');
-    if (profile.remoteDataDir && !/^\/[\w/-]+$/.test(profile.remoteDataDir)) throw Error('该数据目录需要手动部署');
+    const isSafeRemotePath = (p) => {
+      const s = String(p || '').replace(/\\/g, '/');
+      if (!s || s.includes('..') || /[\x00-\x1f"'`$;&|<>]/.test(s)) return false;
+      return /^\/(?:[A-Za-z0-9._ -]+\/)*[A-Za-z0-9._ -]+$/.test(s) || /^[A-Za-z]:\/(?:[A-Za-z0-9._ -]+\/)*[A-Za-z0-9._ -]+$/.test(s);
+    };
+    const dir = profile.remoteDir || '/opt/allde-cloud';
+    if (!isSafeRemotePath(dir) || !/^[a-zA-Z0-9._-]+$/.test(profile.sshUser || 'root') || !/^[a-zA-Z0-9[\]][a-zA-Z0-9.:[\]-]*$/.test(profile.sshHost)) throw Error('该 SSH 配置需要手动部署');
+    if (profile.remoteDataDir && !isSafeRemotePath(profile.remoteDataDir)) throw Error('该数据目录需要手动部署');
     updating=true;
     try {
       const password=await store.getSshPassword(conn.profileId);

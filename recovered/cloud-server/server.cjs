@@ -288,11 +288,27 @@ if (require.main === module) {
 		process.exit(0);
 	}
 	if (state.flags.has('stop')) {
-		try {
-			const pid = Number(fs.readFileSync(state.pidFile, 'utf8').trim());
-			if (pid) process.kill(pid, 'SIGTERM');
-			console.log(`Stopped AllDe Cloud Server (pid ${pid}).`);
-		} catch (e) {
+		const cp = require('node:child_process');
+		const killPid = (pidFile) => {
+			try {
+				const pid = Number(fs.readFileSync(pidFile, 'utf8').trim());
+				if (pid && Number.isInteger(pid) && pid > 0) {
+					if (process.platform === 'win32') {
+						cp.spawnSync('taskkill', ['/F', '/T', '/PID', String(pid)], { stdio: 'ignore', windowsHide: true });
+					} else {
+						process.kill(pid, 'SIGTERM');
+					}
+					fs.rmSync(pidFile, { force: true });
+					return pid;
+				}
+			} catch { }
+			return 0;
+		};
+		killPid(path.join(state.home, 'vscode-server.pid'));
+		const stoppedPid = killPid(state.pidFile);
+		if (stoppedPid) {
+			console.log(`Stopped AllDe Cloud Server (pid ${stoppedPid}).`);
+		} else {
 			console.log('AllDe Cloud Server is not running.');
 		}
 		process.exit(0);

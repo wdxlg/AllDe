@@ -6,22 +6,37 @@ const net = require('node:net');
 const cp = require('node:child_process');
 const { readJsonSafe } = require('./config.cjs');
 
+function isAlpineLinux() {
+	try {
+		return process.platform === 'linux' && fs.existsSync('/etc/alpine-release');
+	} catch {
+		return false;
+	}
+}
+
 /**
  * Resolve official VS Code Server target slug for the current OS/arch.
  * Uses the `-web` flavor because it is a strict superset that supports both
  * native desktop Remote Extension Host connections AND browser access.
  */
-function resolveServerTarget(platform = process.platform, arch = process.arch) {
+function resolveServerTarget(platform = process.platform, arch = process.arch, alpine = isAlpineLinux()) {
 	if (platform === 'linux') {
-		if (arch === 'arm64') return { slug: 'server-linux-arm64-web', folder: 'vscode-server-linux-arm64-web', archive: 'tar.gz' };
-		return { slug: 'server-linux-x64-web', folder: 'vscode-server-linux-x64-web', archive: 'tar.gz' };
+		if (alpine) {
+			if (arch === 'arm64') {
+				return { slug: 'server-alpine-arm64-web', fallbackSlug: 'server-linux-arm64-web', folder: 'vscode-server-linux-arm64-web', filename: 'vscode-server-linux-alpine-arm64-web.tar.gz', archive: 'tar.gz' };
+			}
+			return { slug: 'server-linux-alpine-web', fallbackSlug: 'server-linux-x64-web', folder: 'vscode-server-linux-x64-web', filename: 'vscode-server-linux-alpine-web.tar.gz', archive: 'tar.gz' };
+		}
+		if (arch === 'arm64') return { slug: 'server-linux-arm64-web', folder: 'vscode-server-linux-arm64-web', filename: 'vscode-server-linux-arm64-web.tar.gz', archive: 'tar.gz' };
+		return { slug: 'server-linux-x64-web', folder: 'vscode-server-linux-x64-web', filename: 'vscode-server-linux-x64-web.tar.gz', archive: 'tar.gz' };
 	}
 	if (platform === 'win32') {
-		return { slug: 'server-win32-x64-web', folder: 'vscode-server-win32-x64-web', archive: 'zip' };
+		if (arch === 'arm64') return { slug: 'server-win32-arm64-web', fallbackSlug: 'server-win32-x64-web', folder: 'vscode-server-win32-arm64-web', filename: 'vscode-server-win32-arm64-web.zip', archive: 'zip' };
+		return { slug: 'server-win32-x64-web', folder: 'vscode-server-win32-x64-web', filename: 'vscode-server-win32-x64-web.zip', archive: 'zip' };
 	}
 	if (platform === 'darwin') {
-		if (arch === 'arm64') return { slug: 'server-darwin-arm64-web', folder: 'vscode-server-darwin-arm64-web', archive: 'tar.gz' };
-		return { slug: 'server-darwin-x64-web', folder: 'vscode-server-darwin-x64-web', archive: 'tar.gz' };
+		if (arch === 'arm64') return { slug: 'server-darwin-arm64-web', folder: 'vscode-server-darwin-arm64-web', filename: 'vscode-server-darwin-arm64-web.tar.gz', archive: 'tar.gz' };
+		return { slug: 'server-darwin-x64-web', folder: 'vscode-server-darwin-x64-web', filename: 'vscode-server-darwin-x64-web.tar.gz', archive: 'tar.gz' };
 	}
 	throw new Error(`Unsupported platform for VS Code Server: ${platform}/${arch}`);
 }
@@ -119,6 +134,50 @@ function createVscodeServerManager({ baseDir, home, cfg, serverToken, serverToke
 		}
 	}
 
+	async function downloadFirstAvailable(urls) {
+		const errs = [];
+		for (const url of urls) {
+			try {
+				log(`[vscode-server] downloading from ${url}`);
+				const ctrl = new AbortController();
+				const timer = setTimeout(() => ctrl.abort(), 180000);
+				timer.unref?.();
+				try {
+					const resp = await fetch(url, { redirect: 'follow', signal: ctrl.signal });
+					if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+					const buf = Buffer.from(await resp.arrayBuffer());
+					if (buf.length < 1024 * 1024) throw new Error(`Truncated archive (${buf.length} bytes)`);
+					return buf;
+				} finally {
+					clearTimeout(timer);
+				}
+			} catch (err) {
+				errs.push(`${url} -> ${err && err.message ? err.message : err}`);
+			}
+		}
+		throw new Error(`Failed to download VS Code Server (${errs.join('; ')})`);
+	}
+
+	function extractArchiveToDir(archiveFile, extractStage) {
+		fs.mkdirSync(extractStage, { recursive: true });
+		if (target.archive === 'tar.gz') {
+			cp.execFileSync('tar', ['-xzf', archiveFile, '-C', extractStage], { windowsHide: true });
+			return;
+		}
+		try {
+			cp.execFileSync('tar', ['-xf', archiveFile, '-C', extractStage], { windowsHide: true });
+		} catch (tarErr) {
+			if (process.platform === 'win32') {
+				cp.execFileSync('powershell.exe', [
+					'-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+					'-Command', `Expand-Archive -LiteralPath '${archiveFile.replace(/'/g, "''")}' -DestinationPath '${extractStage.replace(/'/g, "''")}' -Force`
+				], { windowsHide: true });
+			} else {
+				throw tarErr;
+			}
+		}
+	}
+
 	async function ensureInstalled() {
 		if (cfg.disableVscodeServer) return false;
 		if (fs.existsSync(path.join(serverDir, 'out', 'server-main.js'))) return true;
@@ -127,26 +186,45 @@ function createVscodeServerManager({ baseDir, home, cfg, serverToken, serverToke
 			log(`[vscode-server] ${lastError}`);
 			return false;
 		}
-		const url = `https://update.code.visualstudio.com/commit:${cfg.vscodeServerCommit}/${target.slug}/stable`;
+		const commit = cfg.vscodeServerCommit;
+		const candidateUrls = [
+			`https://update.code.visualstudio.com/commit:${commit}/${target.slug}/stable`,
+			...(target.filename ? [`https://vscode.cdn.azure.cn/stable/${commit}/${target.filename}`] : []),
+			...(target.fallbackSlug ? [`https://update.code.visualstudio.com/commit:${commit}/${target.fallbackSlug}/stable`] : [])
+		];
 		const parentDir = path.dirname(serverDir);
 		fs.mkdirSync(parentDir, { recursive: true });
-		const archiveFile = path.join(parentDir, `download-${cfg.vscodeServerCommit.slice(0, 8)}.${target.archive}`);
-		log(`[vscode-server] downloading ${target.slug} (${cfg.vscodeServerCommit.slice(0, 8)}) from ${url}`);
-		const resp = await fetch(url, { redirect: 'follow' });
-		if (!resp.ok) {
-			lastError = `Failed to download VS Code Server: HTTP ${resp.status}`;
-			throw new Error(lastError);
-		}
-		const buf = Buffer.from(await resp.arrayBuffer());
+		const archiveFile = path.join(parentDir, `download-${commit.slice(0, 8)}-${process.pid}.${target.archive}`);
+		const extractStage = path.join(parentDir, `.extract-${commit.slice(0, 8)}-${process.pid}`);
+		fs.rmSync(extractStage, { recursive: true, force: true });
+		const buf = await downloadFirstAvailable(candidateUrls);
 		fs.writeFileSync(archiveFile, buf);
 		try {
-			if (target.archive === 'tar.gz') {
-				cp.execFileSync('tar', ['-xzf', archiveFile, '-C', parentDir], { windowsHide: true });
-			} else {
-				cp.execFileSync('tar', ['-xf', archiveFile, '-C', parentDir], { windowsHide: true });
+			extractArchiveToDir(archiveFile, extractStage);
+			let extractedRoot = extractStage;
+			if (!fs.existsSync(path.join(extractedRoot, 'out', 'server-main.js'))) {
+				const entries = fs.readdirSync(extractStage, { withFileTypes: true }).filter((e) => e.isDirectory());
+				for (const d of entries) {
+					const sub = path.join(extractStage, d.name);
+					if (fs.existsSync(path.join(sub, 'out', 'server-main.js'))) {
+						extractedRoot = sub;
+						break;
+					}
+				}
+			}
+			if (!fs.existsSync(path.join(extractedRoot, 'out', 'server-main.js'))) {
+				lastError = `Extracted VS Code Server missing out/server-main.js in ${extractStage}`;
+				throw new Error(lastError);
+			}
+			fs.rmSync(serverDir, { recursive: true, force: true });
+			try {
+				fs.renameSync(extractedRoot, serverDir);
+			} catch {
+				fs.cpSync(extractedRoot, serverDir, { recursive: true });
 			}
 		} finally {
 			try { fs.rmSync(archiveFile, { force: true }); } catch { }
+			try { fs.rmSync(extractStage, { recursive: true, force: true }); } catch { }
 		}
 		const ok = fs.existsSync(path.join(serverDir, 'out', 'server-main.js'));
 		if (!ok) {

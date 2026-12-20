@@ -35,6 +35,128 @@ function normalizeServerUrl(raw) {
 	return u.origin + u.pathname.replace(/\/+$/, '');
 }
 
+const SERVER_PRESETS = {
+	'linux-root': {
+		id: 'linux-root',
+		label: 'Linux 通用 (LightNode / 腾讯 / 阿里 / Vultr)',
+		serverPlatform: 'linux',
+		sshUser: 'root',
+		sshPort: 22,
+		sshAuthType: 'password',
+		remoteDir: '/opt/allde-cloud'
+	},
+	'windows-admin': {
+		id: 'windows-admin',
+		label: 'Windows 云服务器 (LightNode / 腾讯 / 阿里)',
+		serverPlatform: 'windows',
+		sshUser: 'Administrator',
+		sshPort: 22,
+		sshAuthType: 'password',
+		remoteDir: 'C:/AllDe-Cloud'
+	},
+	'linux-ubuntu': {
+		id: 'linux-ubuntu',
+		label: 'Ubuntu 非 root (腾讯云 Ubuntu / GCP)',
+		serverPlatform: 'linux',
+		sshUser: 'ubuntu',
+		sshPort: 22,
+		sshAuthType: 'password',
+		remoteDir: '/opt/allde-cloud'
+	},
+	'aws-ec2': {
+		id: 'aws-ec2',
+		label: 'AWS EC2 / Lightsail (ubuntu + 私钥)',
+		serverPlatform: 'linux',
+		sshUser: 'ubuntu',
+		sshPort: 22,
+		sshAuthType: 'key',
+		remoteDir: '/opt/allde-cloud'
+	},
+	'oracle-oci': {
+		id: 'oracle-oci',
+		label: 'Oracle 甲骨文云 (opc / ARM & x64)',
+		serverPlatform: 'linux',
+		sshUser: 'opc',
+		sshPort: 22,
+		sshAuthType: 'key',
+		remoteDir: '/opt/allde-cloud'
+	}
+};
+
+/**
+ * Parse flexible user-pasted SSH target strings such as:
+ *   "1.2.3.4"
+ *   "root@1.2.3.4:2222"
+ *   "ssh -p 2222 ubuntu@1.2.3.4"
+ *   "http://1.2.3.4:8760/"
+ *   "[2001:db8::1]:22"
+ */
+function parseSshEndpointInput(rawHost, fallbackUser = '', fallbackPort = 0) {
+	let s = String(rawHost || '').trim();
+	let parsedUser = '';
+	let parsedPort = 0;
+	if (!s) {
+		return { host: '', user: fallbackUser, port: fallbackPort };
+	}
+	if (/^ssh\s+/i.test(s)) {
+		s = s.replace(/^ssh\s+/i, '').trim();
+		const portFlag = /(?:^|\s)-p\s*(\d+)(?:\s|$)/.exec(s);
+		if (portFlag) {
+			parsedPort = Number(portFlag[1]) || 0;
+			s = s.replace(portFlag[0], ' ').trim();
+		}
+		const tokens = s.split(/\s+/).filter((t) => t && !t.startsWith('-'));
+		s = tokens[tokens.length - 1] || s;
+	}
+	if (/^https?:\/\//i.test(s)) {
+		try {
+			const u = new URL(s);
+			if (u.username) parsedUser = decodeURIComponent(u.username);
+			s = u.hostname.includes(':') ? `[${u.hostname}]` : u.hostname;
+		} catch { }
+	} else {
+		s = s.replace(/\/+.*$/, '').trim();
+		const at = s.lastIndexOf('@');
+		if (at > 0) {
+			parsedUser = s.slice(0, at).trim();
+			s = s.slice(at + 1).trim();
+		}
+		const v6 = /^\[([^\]]+)\](?::(\d+))?$/.exec(s);
+		if (v6) {
+			s = v6[1];
+			if (v6[2]) parsedPort = Number(v6[2]) || parsedPort;
+		} else {
+			const colonCount = (s.match(/:/g) || []).length;
+			if (colonCount === 1) {
+				const idx = s.indexOf(':');
+				const maybePort = s.slice(idx + 1);
+				if (/^\d{1,5}$/.test(maybePort)) {
+					const p = Number(maybePort);
+					// Only treat as SSH port if not the HTTP cloud-server port 8760 pasted by mistake, unless explicitly small/SSH port
+					if (p !== 8760 && p >= 1 && p <= 65535) {
+						parsedPort = p;
+					}
+					s = s.slice(0, idx);
+				}
+			}
+		}
+	}
+	return {
+		host: s.trim(),
+		user: parsedUser || fallbackUser,
+		port: parsedPort || fallbackPort
+	};
+}
+
+function normalizeServerPlatform(val, sshUser = '', remoteDir = '') {
+	const v = String(val || '').trim().toLowerCase();
+	if (v === 'windows' || v === 'linux' || v === 'macos') return v;
+	if (/^administrator$/i.test(String(sshUser || '').trim()) || /^[A-Za-z]:[\\/]/.test(String(remoteDir || '').trim())) {
+		return 'windows';
+	}
+	return 'auto';
+}
+
 function deriveProjectId(localPath) {
 	const abs = path.resolve(String(localPath || 'workspace'));
 	const base = path.basename(abs).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[^A-Za-z0-9]+/, '').slice(0, 40) || 'project';
@@ -106,17 +228,38 @@ function createProfileStore({ stateDir = defaultStateDir(), secrets = null } = {
 		const key = String(input.id || 'default').replace(/[^A-Za-z0-9._-]+/g, '-') || 'default';
 		const prev = st.profiles[key] || {};
 		const transport = input.transport || prev.transport || (input.sshHost ? 'ssh-tunnel' : 'direct');
-		const sshHost = input.sshHost !== undefined ? String(input.sshHost).trim() : (prev.sshHost || '');
-		const sshPort = input.sshPort !== undefined ? (Math.max(1, Math.min(65535, Number(input.sshPort) || 22))) : (prev.sshPort || 22);
-		const sshUser = input.sshUser !== undefined ? (String(input.sshUser).trim() || 'root') : (prev.sshUser || 'root');
-		const sshAuthType = input.sshAuthType || prev.sshAuthType || 'password';
+		const providerPreset = input.providerPreset !== undefined ? String(input.providerPreset || '').trim() : (prev.providerPreset || '');
+		const presetDef = SERVER_PRESETS[providerPreset] || null;
+
+		const rawHostInput = input.sshHost !== undefined ? String(input.sshHost).trim() : (prev.sshHost || '');
+		const parsedEndpoint = parseSshEndpointInput(rawHostInput);
+		const sshHost = parsedEndpoint.host;
+
+		const defaultUser = presetDef ? presetDef.sshUser : (prev.sshUser || 'root');
+		const sshUser = parsedEndpoint.user
+			|| (input.sshUser !== undefined ? (String(input.sshUser).trim() || defaultUser) : defaultUser);
+		const sshPort = parsedEndpoint.port
+			|| (input.sshPort !== undefined ? (Math.max(1, Math.min(65535, Number(input.sshPort) || 22))) : (prev.sshPort || (presetDef ? presetDef.sshPort : 22)));
+		const sshAuthType = input.sshAuthType || prev.sshAuthType || (presetDef ? presetDef.sshAuthType : 'password');
 		const sshKeyPath = input.sshKeyPath !== undefined ? String(input.sshKeyPath).trim() : (prev.sshKeyPath || '');
-		const remoteDir = input.remoteDir !== undefined ? (String(input.remoteDir).trim() || '/opt/allde-cloud') : (prev.remoteDir || '/opt/allde-cloud');
+
+		const serverPlatform = normalizeServerPlatform(
+			input.serverPlatform !== undefined ? input.serverPlatform : (presetDef ? presetDef.serverPlatform : prev.serverPlatform),
+			sshUser,
+			input.remoteDir !== undefined ? input.remoteDir : prev.remoteDir
+		);
+		const defaultRemoteDir = serverPlatform === 'windows' ? 'C:/AllDe-Cloud' : '/opt/allde-cloud';
+		let remoteDir = input.remoteDir !== undefined ? String(input.remoteDir).trim() : (prev.remoteDir || '');
+		if (!remoteDir || (serverPlatform === 'windows' && remoteDir === '/opt/allde-cloud') || (serverPlatform === 'linux' && /^C:\/AllDe-Cloud$/i.test(remoteDir))) {
+			remoteDir = defaultRemoteDir;
+		}
 		const remotePort = input.remotePort !== undefined ? (Math.max(1024, Math.min(65530, Number(input.remotePort) || 8760))) : (prev.remotePort || 8760);
+		const rdpPort = input.rdpPort !== undefined ? (Math.max(1, Math.min(65535, Number(input.rdpPort) || 3389))) : (prev.rdpPort || 3389);
 
 		let serverUrl = input.serverUrl !== undefined ? normalizeServerUrl(input.serverUrl) : (prev.serverUrl || '');
 		if (transport === 'direct' && !serverUrl && sshHost) {
-			serverUrl = normalizeServerUrl(`http://${sshHost}:${remotePort}`);
+			const bracketHost = sshHost.includes(':') && !sshHost.startsWith('[') ? `[${sshHost}]` : sshHost;
+			serverUrl = normalizeServerUrl(`http://${bracketHost}:${remotePort}`);
 		}
 		if (transport === 'direct' && !serverUrl) {
 			throw new Error('直连模式需要有效的云服务器地址（http:// 或 https:// 开头）');
@@ -129,6 +272,8 @@ function createProfileStore({ stateDir = defaultStateDir(), secrets = null } = {
 			id: key,
 			name: String(input.name || prev.name || '默认云服务器'),
 			transport,
+			providerPreset,
+			serverPlatform,
 			serverUrl,
 			allowInsecureTls: input.allowInsecureTls !== undefined ? !!input.allowInsecureTls : !!prev.allowInsecureTls,
 			sshHost,
@@ -138,6 +283,7 @@ function createProfileStore({ stateDir = defaultStateDir(), secrets = null } = {
 			sshKeyPath,
 			remoteDir,
 			remotePort,
+			rdpPort,
 			updatedAt: new Date().toISOString()
 		};
 		st.activeProfileId = key;
@@ -212,12 +358,16 @@ function createProfileStore({ stateDir = defaultStateDir(), secrets = null } = {
 
 	function findMappingByRemote(profileId, remotePath) {
 		const st = load();
-		const normRemote = String(remotePath || '').replace(/\/+$/, '').toLowerCase();
+		const norm = (v) => {
+			let s = String(v || '');
+			try { s = decodeURIComponent(s); } catch { }
+			return s.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+		};
+		const normRemote = norm(remotePath);
 		for (const m of Object.values(st.mappings)) {
 			if (!m) continue;
 			if (profileId && m.profileId !== profileId) continue;
-			const mr = String(m.remotePath || '').replace(/\/+$/, '').toLowerCase();
-			if (mr === normRemote) return m;
+			if (norm(m.remotePath) === normRemote) return m;
 		}
 		return null;
 	}
@@ -253,8 +403,11 @@ function createProfileStore({ stateDir = defaultStateDir(), secrets = null } = {
 }
 
 module.exports = {
+	SERVER_PRESETS,
 	defaultStateDir,
 	normalizeServerUrl,
+	parseSshEndpointInput,
+	normalizeServerPlatform,
 	deriveProjectId,
 	createProfileStore
 };
