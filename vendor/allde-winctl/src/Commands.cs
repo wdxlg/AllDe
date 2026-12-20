@@ -927,14 +927,16 @@ namespace AllDe.WinCtl
             string sharedWin = Str(a, "window");
             bool sharedAllowSelf = Json.Bool(a, "allow_self", false);
             bool interruptOnUser = Json.Bool(a, "interrupt_on_user", true);
-            int stepDelayMs = Json.Int(a, "step_delay_ms", 40, 0, 5000);
+            int stepDelayMs = Json.Int(a, "step_delay_ms", 20, 0, 5000);
             string afterSee = (Str(a, "after_see") ?? "none").Trim().ToLowerInvariant();
             if (afterSee != "none" && afterSee != "controls" && afterSee != "ocr" && afterSee != "grid" && afterSee != "clean")
                 throw new ToolError("INVALID_ARGUMENT", "after_see 只能是 none / controls / ocr / grid / clean。");
-            int settleMs = Json.Int(a, "settle_ms", 250, 0, 5000);
+            int settleMs = Json.Int(a, "settle_ms", 100, 0, 5000);
 
             Guard.WaitForUser();
             Guard.BeginBatch();
+            try
+            {
 
             var logs = new List<string>();
             var stepData = new List<object>();
@@ -943,7 +945,15 @@ namespace AllDe.WinCtl
             for (int i = 0; i < stepList.Count; i++)
             {
                 if (interruptOnUser) Guard.CheckBatchInterrupt(completed, stepList.Count);
-                else Guard.RequireEnabled();
+                else
+                {
+                    Guard.RequireEnabled();
+                    if (Guard.IsVoiceHeld)
+                    {
+                        ActionStage.Clear();
+                        throw new ToolError("VOICE_BARGE_IN", "检测到用户开口说话插话（已完成 " + completed + "/" + stepList.Count + " 步），已暂停剩余动作并等待新语音指令。");
+                    }
+                }
 
                 var st = new A(stepList[i]);
                 if (!Json.Has(st, "window") && !string.IsNullOrEmpty(sharedWin)) st["window"] = sharedWin;
@@ -986,6 +996,11 @@ namespace AllDe.WinCtl
                                     Thread.Sleep(slice);
                                     left -= slice;
                                     if (interruptOnUser) Guard.CheckBatchInterrupt(completed, stepList.Count);
+                                    else if (Guard.IsVoiceHeld)
+                                    {
+                                        ActionStage.Clear();
+                                        throw new ToolError("VOICE_BARGE_IN", "检测到用户开口说话插话（已完成 " + completed + "/" + stepList.Count + " 步），已暂停剩余动作并等待新语音指令。");
+                                    }
                                 }
                                 r = new Result("OK: 等待 " + ms + "ms");
                                 break;
@@ -1053,6 +1068,11 @@ namespace AllDe.WinCtl
             }
 
             return new Result(sb.ToString(), outData);
+            }
+            finally
+            {
+                Guard.EndBatch();
+            }
         }
 
         // ------------------------------------------------------------ 按文字点击（OCR）

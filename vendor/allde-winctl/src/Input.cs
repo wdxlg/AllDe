@@ -90,7 +90,7 @@ namespace AllDe.WinCtl
             Guard.WaitForUser();
             var f = ButtonFlags(button);
             MoveTo(x, y);
-            Thread.Sleep(30);
+            Thread.Sleep(12);
             Guard.RequireEnabled();
             var down = new List<N.INPUT>();
             if (modifiers != null) foreach (var m in modifiers) down.Add(Key(m, false));

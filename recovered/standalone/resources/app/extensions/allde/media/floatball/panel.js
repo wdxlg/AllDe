@@ -511,8 +511,8 @@
       setRunning(false);
       if (S.visible && !S.sending) void loadState();
     }
-    const wait = S.running ? 700 : (S.visible ? 3000 : (typeof LV !== "undefined" && LV.enabled ? 2200 : 15000));
-    S.timer = setTimeout(() => poll(), now ? 300 : wait);
+    const wait = S.running ? (viewer ? 400 : 140) : (S.visible ? 3000 : (typeof LV !== "undefined" && LV.enabled ? 2200 : 15000));
+    S.timer = setTimeout(() => poll(), now ? 120 : wait);
   }
   function releaseChat(key) {
     if (!key) return;
@@ -2655,7 +2655,9 @@
       }
       if (LV.warming) { LV.warming = false; LV.warmingNote = ""; }
       const tx = String(j.text || "").trim();
-      if (!tx || tx.length < 2 && !/[好行是否对停]/.test(tx)) {
+      const isKanaNoise = (lang || "zh") !== "ja" && /^[\u3040-\u30ff\u31f0-\u31ff\uac00-\ud7af。、.,!?\s]+$/.test(tx);
+      const isIdleFillerWhileRunning = S.running && !S.desktopPrompts.length && !S.approvals.length && /^([嗯啊呃哦噢唉唔哈嘿诶]+)[。，！？!?,.\s]*$/.test(tx);
+      if (!tx || isKanaNoise || isIdleFillerWhileRunning || (tx.length < 2 && !/[好行是否对停]/.test(tx))) {
         if (LV.lastUserText && (S.running || LV.aiSpeaking)) {
           syncVoiceCaption({ active: true, phase: LV.aiSpeaking ? "speaking" : "thinking", userText: LV.lastUserText, aiText: LV.lastAiText, status: S.running ? "正在思考并执行…" : "" });
         } else {
@@ -2839,10 +2841,10 @@
               preFilled = 0;
               prePos = 0;
             }
-            if (S.running && !LV.holdActive) {
-              LV.holdActive = true;
-              void api("/fb/api/voice-hold", { hold: true, maxMs: 9000 }).catch(() => {});
-            }
+          }
+          if (LV.hearing && S.running && !LV.holdActive && speechMs >= 360) {
+            LV.holdActive = true;
+            void api("/fb/api/voice-hold", { hold: true, maxMs: 9000 }).catch(() => {});
           }
           if (LV.hearing && speechMs >= 14000) flushClause();
         } else {
@@ -2852,9 +2854,10 @@
             if (!LV.aiSpeaking) broadcastAudioViz({ active: false, level: 0 });
           } else {
             silenceMs += 40;
-            if (silenceMs < 200) {
+            const endSilenceMs = speechMs < 1800 ? 600 : 500;
+            if (silenceMs < 220) {
               broadcastAudioViz({ active: true, level: 0.1, bands: [0.12, 0.16, 0.14, 0.12, 0.1, 0.12, 0.1, 0.08], mode: "user" });
-            } else if (silenceMs >= 420) {
+            } else if (silenceMs >= endSilenceMs) {
               flushClause();
             }
           }
@@ -2925,8 +2928,9 @@
     const MAX_TURN_SPEECH = 220;
     while (LV.spokenChars < MAX_TURN_SPEECH && LV.spokenOffset < clean.length) {
       const rest = clean.slice(LV.spokenOffset);
-      const m = /[。！？!?；;\n]/.exec(rest);
-      if (m && m.index + 1 >= 6) {
+      const isFirstClause = LV.spokenOffset === 0;
+      const m = (isFirstClause ? /[。！？!?；;，,：:\n]/ : /[。！？!?；;\n]/).exec(rest);
+      if (m && m.index + 1 >= (isFirstClause ? 4 : 5)) {
         const clause = rest.slice(0, m.index + 1).trim();
         LV.spokenOffset += m.index + 1;
         if (clause) {

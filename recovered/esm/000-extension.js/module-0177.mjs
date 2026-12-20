@@ -3750,7 +3750,9 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     if (!parallelJob && branchPlan?.kind === "branch" && branchIntent?.parallel && branchIntent.parallel.models[0]?.identifier === branchIntent.parallel.modelIdentifier && parallelBranchLimit() >= 2 && branchPlan.base && !token.isCancellationRequested) {
       parallelScope.release = startParallelBranchJobs({ runRequest, request, chatContext, branchPlan, parallel: branchIntent.parallel, ownerId: chatTaskOwnerId, output2 });
     }
-    let autoBranchGroupId = !bpTurn && !parallelScope?.updateTicket && !branchIntent && !chatGoals.enabled(ocSessionResourceString(request?.sessionResource)) && codeBranchesEnabled() && Boolean(folder) && multiModelEnabled() && !isCheckpointResumePrompt(prompt) && prompt.trim().length > 0 ? (0, import_node_crypto25.randomUUID)() : void 0;
+    const ocEarlySessionRes = ocSessionResourceString(request?.sessionResource);
+    const ocIsFloatBallTemp = Boolean(ocEarlySessionRes && globalThis.__ocFloatBallTemporaryResources?.has?.(ocEarlySessionRes));
+    let autoBranchGroupId = !bpTurn && !ocIsFloatBallTemp && !parallelScope?.updateTicket && !branchIntent && !chatGoals.enabled(ocEarlySessionRes) && codeBranchesEnabled() && Boolean(folder) && multiModelEnabled() && !isCheckpointResumePrompt(prompt) && prompt.trim().length > 0 ? (0, import_node_crypto25.randomUUID)() : void 0;
     if (branchPlan) {
       output2.appendLine(`[native-chat] ${branchPlan.kind} round group=${branchPlan.groupId}`);
     } else if (branchIntent) {
@@ -3969,10 +3971,14 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     // MCP 工具按服务器/工具设置为禁止的不下发，只读模式下未单独设为允许/询问的 MCP 工具也不下发。工作台调用时仍会再按设置审批一次。
     const rawOcPermission = ocChatPermissionSettings(chatTaskOwnerId);
     const ocPermission = bpTurn?.readOnly ? { ...rawOcPermission, mode: "readonly" } : rawOcPermission;
+    const ocFbStripToolRe = ocIsFloatBallTemp
+      ? /^(?:set_todos|update_plan|report_progress|progress_widget|allde_update_goal|handoff|start|bridge_(?:get_effective_rules|acknowledge_rules|get_tool_gates|\w*collaboration|\w*team|\w*employees?|create_task|claim_task|update_task|checkpoint_task|resume_task|review_task|integrate_task|read_task_result|get_execution|send_message|list_messages|wait_messages|ack_message|delegate_task|read_artifact)|work_\w+|(?:workflow|automation)_\w+)$/
+      : null;
     const bpHiddenStepTools = bpTurn ? new Set(["set_todos", "update_plan", "report_progress", "progress_widget", "allde_update_goal"]) : null;
-    if (bpHiddenStepTools) {
+    if (bpHiddenStepTools || ocFbStripToolRe) {
       for (let index = allowedTools.length - 1; index >= 0; index -= 1) {
-        if (bpHiddenStepTools.has(allowedTools[index])) allowedTools.splice(index, 1);
+        const tName = allowedTools[index];
+        if (bpHiddenStepTools?.has(tName) || ocFbStripToolRe?.test(tName)) allowedTools.splice(index, 1);
       }
     }
     // AllDe: 「权限」›「更多」——每个工具按 单个工具 > MCP 服务器 > 类别 > 模式 决策：禁止的不下发；
@@ -4012,7 +4018,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       const nm = String(r?.name || r?.id || "");
       return nm.startsWith("ocfb-voice-ctx-") || nm.includes("Skydive") || nm.includes("实时画面");
     });
-    const chatControlTools = codeWorktree ? [] : textMerge ? BRIDGE_TOOL_DEFINITIONS.filter((tool) => NATIVE_READ_MEMORY_TOOL_NAMES.has(tool.name)).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })) : BRIDGE_TOOL_DEFINITIONS.filter((tool) => !toolRoot ? MEMORY_TOOL_NAMES.has(tool.name) || tool.name === "send_notification" : CHAT_BRIDGE_CONTROL_TOOL_NAMES.has(tool.name)).filter((tool) => !backgroundRun || !PARALLEL_BACKGROUND_EXCLUDED_TOOL_NAMES.has(tool.name)).filter((tool) => !bpHiddenStepTools || !bpHiddenStepTools.has(tool.name)).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema, ...(ocHasSkydiveRef && tool.name.startsWith("desktop_") ? { alwaysLoad: true } : {}) })).filter((tool) => !allDePickerDisabled(tool.name));
+    const chatControlTools = codeWorktree ? [] : textMerge ? BRIDGE_TOOL_DEFINITIONS.filter((tool) => NATIVE_READ_MEMORY_TOOL_NAMES.has(tool.name)).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })) : BRIDGE_TOOL_DEFINITIONS.filter((tool) => !toolRoot ? MEMORY_TOOL_NAMES.has(tool.name) || tool.name === "send_notification" : CHAT_BRIDGE_CONTROL_TOOL_NAMES.has(tool.name)).filter((tool) => !backgroundRun || !PARALLEL_BACKGROUND_EXCLUDED_TOOL_NAMES.has(tool.name)).filter((tool) => (!bpHiddenStepTools || !bpHiddenStepTools.has(tool.name)) && (!ocFbStripToolRe || !ocFbStripToolRe.test(tool.name))).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema, ...(ocHasSkydiveRef && tool.name.startsWith("desktop_") ? { alwaysLoad: true } : {}) })).filter((tool) => !allDePickerDisabled(tool.name));
     // Only the agent host knows the final tool catalog, including its injected tools.
     const resumedCheckpoint = loadedCheckpoint;
     let checkpointAccepted = false;
@@ -4054,7 +4060,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     const toolInputs = /* @__PURE__ */ new Map();
     let ocEffectiveRootPath = activeFolderRoot || workspaceRoot3 || folder?.uri?.fsPath || "";
     const ocTurnChanges = ocCreateTurnChangeTracker(output2);
-    if (!codeWorktree && !backgroundRun && ocEffectiveRootPath) {
+    if (!codeWorktree && !backgroundRun && !ocIsFloatBallTemp && ocEffectiveRootPath) {
       ocTurnChanges.ensureBaseline(ocEffectiveRootPath);
     }
     const ocEffectiveWorkspaceUri = () => {
@@ -4166,11 +4172,11 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     let checkpointPersisted = Boolean(resumedCheckpoint);
     let checkpointWrite = Promise.resolve();
     let checkpointVersion = 0, lastSaved, updateYield = false, boundaryStep = 0;
-    const recovery = !backgroundRun && !branchPlan && !request.command && !pastedImages.length && !ticket && ocThisSessionRes && request.id &&
+    const recovery = !ocIsFloatBallTemp && !backgroundRun && !branchPlan && !request.command && !pastedImages.length && !ticket && ocThisSessionRes && request.id &&
       startResidentReceipt(vscode19, token, { requestId:request.id, sessionResource:ocThisSessionRes, checkpointId,
         vendor:selectedVendor || '', modelId:effectiveModel, providerModelId:selectedProviderModelId || '', workspaceRoot:workspaceRoot3 },output2);
     const persistCheckpoint = (checkpoint) => {
-      if (pastedImages.length > 0 && !draining && !globalThis.__ocUpdatingShutdown) return;
+      if ((ocIsFloatBallTemp || pastedImages.length > 0) && !draining && !globalThis.__ocUpdatingShutdown) return;
       const version = ++checkpointVersion;
       checkpointPersisted = false;
       checkpointWrite = checkpointWrite.then(async () => {
@@ -4184,7 +4190,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         output2.appendLine(`[checkpoint] failed to persist ${checkpointId}: ${error2 instanceof Error ? error2.message : String(error2)}`);
       });
     };
-    const ocActiveTurnKey = !backgroundRun && !branchPlan && ocThisSessionRes ? `${ocThisSessionRes}::${checkpointId}` : "";
+    const ocActiveTurnKey = !ocIsFloatBallTemp && !backgroundRun && !branchPlan && ocThisSessionRes ? `${ocThisSessionRes}::${checkpointId}` : "";
     let goalRun;
     let manualEligible = false;
     const bindInterruption = async () => {
@@ -4251,14 +4257,14 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     ocLive.priorElapsedMs = ocPriorElapsedMs;
     if (ocDutyTurn) ocLive.duty = true; // watch-no-tok-20261128
     else ocCostStart(ocLive.key, effectiveRuntimeModel, context, ocThisSessionRes); // hark-turn-cost-20261214
-    ocAgentsView?.start(ocLive.key, { title: String(request?.prompt ?? "").replace(/\s+/g, " ").trim().slice(0, 80), model: String(selectedModel || ""), workspace: workspaceRoot3, usage: () => ocLiveTurnSnapshot(ocLive) });
-    output2.appendLine(`[native-chat] model=${selectedModel} thinking=${runtimeModel.thinking ?? "provider-default"} reasoningEffort=${runtimeModel.reasoningEffort ?? "provider-default"} pastedImages=${pastedImages.length}`);
+    if (!ocIsFloatBallTemp) ocAgentsView?.start(ocLive.key, { title: String(request?.prompt ?? "").replace(/\s+/g, " ").trim().slice(0, 80), model: String(selectedModel || ""), workspace: workspaceRoot3, usage: () => ocLiveTurnSnapshot(ocLive) });
+    output2.appendLine(`[native-chat] model=${selectedModel} thinking=${runtimeModel.thinking ?? "provider-default"} reasoningEffort=${runtimeModel.reasoningEffort ?? "provider-default"} pastedImages=${pastedImages.length}${ocIsFloatBallTemp ? " floatball=1" : ""}`);
     // On-demand task card: never eagerly create an empty placeholder card on every chat message.
     // The AI creates a real card via set_todos only when actually executing a task; noteChatRequest binds this turn's requestId automatically.
     let chatTask;
-    const chatTaskPolicyEnabled = !bpTurn && shouldCreateChatTask(toolRoot, branchPlan?.kind === "merge") && !codeWorktree && !backgroundRun && !token.isCancellationRequested && allowedTools.includes("set_todos");
+    const chatTaskPolicyEnabled = !bpTurn && !ocIsFloatBallTemp && shouldCreateChatTask(toolRoot, branchPlan?.kind === "merge") && !codeWorktree && !backgroundRun && !token.isCancellationRequested && allowedTools.includes("set_todos");
     const finishChatPlaceholder = (succeeded) => {
-      if (bpTurn || codeWorktree || backgroundRun || textMerge) return;
+      if (bpTurn || ocIsFloatBallTemp || codeWorktree || backgroundRun || textMerge) return;
       try {
         const reqId = typeof request?.id === "string" && request.id ? request.id : void 0;
         chatTaskBridge.finishNativeChatTask(chatTaskOwnerId, chatTask?.id, chatTask?.revision, succeeded, reqId);
@@ -4279,11 +4285,12 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         }
       }
       try {
-        if (!bpTurn && typeof request?.id === "string" && request.id) chatTaskBridge.dispatcher?.taskStore?.noteChatRequest?.(chatTaskOwnerId, request.id, ocSessionResourceString(request?.sessionResource));
+        if (!bpTurn && !ocIsFloatBallTemp && typeof request?.id === "string" && request.id) chatTaskBridge.dispatcher?.taskStore?.noteChatRequest?.(chatTaskOwnerId, request.id, ocSessionResourceString(request?.sessionResource));
       } catch (error2) {
         output2.appendLine(`[native-chat] task request link failed: ${error2 instanceof Error ? error2.message : String(error2)}`);
       }
-      const activeMemoryRoot = codeWorktreeMainRoot ?? (folder || externalFolder ? workspaceRoot3 : void 0);
+      const ocFbExplicitProject = !ocIsFloatBallTemp || Boolean(ocSessionWorkspace) || (Array.isArray(request?.references) && request.references.some((r) => { const u = r?.value?.uri ?? r?.value; return u?.scheme === "file"; }));
+      const activeMemoryRoot = !ocFbExplicitProject ? void 0 : (codeWorktreeMainRoot ?? (folder || externalFolder ? workspaceRoot3 : void 0));
       const effectiveAutomationMode = textMerge ? "ask" : "code";
       // AllDe: 把当前模型与模型分组交给规则中心，用于叠加「模式 / 模型分类 / 模型分组 / 模型」规则
       const nativeAutomationContext = await runtime.automation?.prepareNative(chatTaskOwnerId, activeMemoryRoot, effectiveAutomationMode, void 0, {
@@ -4296,7 +4303,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       const history = branchPlan ? branchPlan.history : await buildCanonicalAgentHistory(chatContext, branchStore);
       const childSession = runtime.agentChats?.forResource(ocSessionResourceString(request?.sessionResource));
       if (childSession?.inherited?.length && !branchPlan) history.unshift(...childSession.inherited);
-      if (Array.isArray(history) && history.length > 40) {
+      if (!ocIsFloatBallTemp && Array.isArray(history) && history.length > 40) {
         await runtime.automation?.archiveEvictedChatHistory?.(chatTaskOwnerId, activeMemoryRoot, history.slice(0, history.length - 40));
       }
       // 指定模型只解析一次；自选仅解析用户已启用的配置。
@@ -4386,10 +4393,15 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       let ocGlobRuleDirs = []; // glob-rules-20261210: 规则目录交给 agent-host，读 / 改到匹配文件时把带 globs 的规则附在工具结果里
       // AllDe context-fixes step02 + cache-all-20261214: 任务卡策略与权限模式放进 modeInstructions（由 <runtime_context> 按变化去重，不再每轮重复塞进用户消息）
       const ocTaskCardRuntimeNote = !textMerge && chatTaskPolicyEnabled ? `<task_card>\nOn-demand task card: Skip set_todos for greetings/Q&A/1-2 quick reads. For real tasks (edits, commands, desktop, subagents, or 3+ steps), call set_todos(new_task=true, task_title, todos) alongside your first work tool and close with lifecycle="completed"/"blocked"/"cancelled" before finishing. ${ocDutyTurn ? "Send final text and the closing set_todos together in one duty_report. " : ""}${OC_ONE_TASK_CARD_RULE}\n</task_card>` : "";
-      if (typeof nativeAutomationContext?.memoryDelta === "string" && nativeAutomationContext.memoryDelta.trim()) ocExtraPromptContext += `\n\n<memory_delta>\n${nativeAutomationContext.memoryDelta.trim()}\n</memory_delta>`;
-      // chat-task-context-20261210：Chat 规则组里「参考工作区任务卡」开着时，附上本工作区其他智能体任务卡的简报；没有卡就什么都不加
+      if (ocIsFloatBallTemp && ocThisSessionRes && globalThis.__ocFloatBallHotContext instanceof Map) {
+        const ocFbHotNote = globalThis.__ocFloatBallHotContext.get(ocThisSessionRes);
+        globalThis.__ocFloatBallHotContext.delete(ocThisSessionRes);
+        if (typeof ocFbHotNote === "string" && ocFbHotNote.trim()) ocExtraPromptContext += `\n\n<skydive_live_screen>\n${ocFbHotNote.trim()}\n</skydive_live_screen>`;
+      }
+      if (ocFbExplicitProject && typeof nativeAutomationContext?.memoryDelta === "string" && nativeAutomationContext.memoryDelta.trim()) ocExtraPromptContext += `\n\n<memory_delta>\n${nativeAutomationContext.memoryDelta.trim()}\n</memory_delta>`;
+      // chat-task-context-20261210：Chat 规则组里「参考工作区任务卡」开着时，附上本工作区其他智能体任务卡的简报；没有卡就什么都不加（悬浮球临时对话不注入）
       try {
-        const ocBriefOn = !textMerge && !ocDutyTurn && Array.isArray(nativeAutomationContext?.active_rules) && nativeAutomationContext.active_rules.some((rule) => rule?.layer === "Chat" && String(rule?.name || "").trim() === "参考工作区任务卡");
+        const ocBriefOn = !ocIsFloatBallTemp && !textMerge && !ocDutyTurn && Array.isArray(nativeAutomationContext?.active_rules) && nativeAutomationContext.active_rules.some((rule) => rule?.layer === "Chat" && String(rule?.name || "").trim() === "参考工作区任务卡");
         const ocBrief = ocBriefOn ? ocWorkspaceTaskBrief(chatTaskBridge?.dispatcher?.taskStore, chatTaskOwnerId) : null;
         if (ocBrief?.text) {
           ocExtraPromptContext += `\n\n<workspace_tasks>\n${ocBrief.text}\n</workspace_tasks>`;
@@ -4399,15 +4411,15 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         output2.appendLine(`[native-chat] workspace task brief failed: ${error2 instanceof Error ? error2.message : String(error2)}`);
       }
       // meow-borrow-20261125 item1: run_command jobs that finished after the last turn ended /*meow:jobturn*/
-      try { const ocJobs = textMerge ? [] : globalThis.__ocTakeJobNotices?.(); if (Array.isArray(ocJobs) && ocJobs.length) ocExtraPromptContext += `\n\n<background_jobs>\nThese run_command jobs finished after your last turn:\n${ocJobs.map((line) => "- " + line).join("\n")}\nRead their output with get_command_output (or wait) if it matters.\n</background_jobs>`; } catch {}
-      try {
+      try { const ocJobs = textMerge || ocIsFloatBallTemp ? [] : globalThis.__ocTakeJobNotices?.(); if (Array.isArray(ocJobs) && ocJobs.length) ocExtraPromptContext += `\n\n<background_jobs>\nThese run_command jobs finished after your last turn:\n${ocJobs.map((line) => "- " + line).join("\n")}\nRead their output with get_command_output (or wait) if it matters.\n</background_jobs>`; } catch {}
+      if (ocFbExplicitProject) try {
         const ocRuleDirs = ocCustomRoots(workspaceRoot3).filter((root) => root.scope !== "workspace" || vscode19.workspace.isTrusted !== false).map((root) => import_node_path_mm.default.join(root.dir, "rules"));
         // glob-rules-20261210: 兼容 Cursor 的 .cursor/rules（只在受信任工作区）；alwaysApply 的照旧每轮带，带 globs 的由 agent-host 按工具访问的文件补发
         if (workspaceRoot3 && vscode19.workspace.isTrusted !== false) ocRuleDirs.push(import_node_path_mm.default.join(workspaceRoot3, ".cursor", "rules"));
         ocGlobRuleDirs = ocRuleDirs.slice();
         const ocRuleCandidates = [
           ...(Array.isArray(request?.references) ? request.references : []).map((ref) => ref?.value?.fsPath ?? ref?.value?.uri?.fsPath),
-          ...vscode19.window.visibleTextEditors.map((editor) => editor.document.uri.scheme === "file" ? editor.document.uri.fsPath : void 0)
+          ...(ocIsFloatBallTemp ? [] : vscode19.window.visibleTextEditors.map((editor) => editor.document.uri.scheme === "file" ? editor.document.uri.fsPath : void 0))
         ].filter((value) => typeof value === "string");
         // dsh-context-align item3: AGENTS.md / CLAUDE.md 不再每轮拼进用户消息；改为全局 + 从 .git 根到工作区的文件（含 .local），
         // 上限 64KB，交给 agent-host 作为常驻用户消息（紧跟系统提示，只要文件不变前缀就不变）；访问到子目录时由 agent-host 补发。
@@ -4423,7 +4435,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       } catch (error2) {
         output2.appendLine(`[rules] failed: ${error2 instanceof Error ? error2.message : String(error2)}`);
       }
-      const ocHookConfig = textMerge || backgroundRun ? { hooks: {}, events: [], errors: [] } : loadHooks(ocCustomRoots(workspaceRoot3).map((root) => ({ file: import_node_path_mm.default.join(root.dir, "hooks.json"), workspace: root.scope === "workspace" })), vscode19.workspace.isTrusted !== false);
+      const ocHookConfig = textMerge || backgroundRun || !ocFbExplicitProject ? { hooks: {}, events: [], errors: [] } : loadHooks(ocCustomRoots(workspaceRoot3).map((root) => ({ file: import_node_path_mm.default.join(root.dir, "hooks.json"), workspace: root.scope === "workspace" })), vscode19.workspace.isTrusted !== false);
       for (const ocHookError of ocHookConfig.errors ?? []) output2.appendLine(`[hooks] ${ocHookError}`);
       if (ocHookConfig.events.includes("beforeSubmitPrompt") && !branchPlan) {
         const ocVerdict = await runHooks(ocHookConfig, "beforeSubmitPrompt", { prompt, workspace: workspaceRoot3 }, workspaceRoot3, (line) => output2.appendLine(line));
@@ -4445,9 +4457,9 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           output2.appendLine(`[mentions] failed: ${error2 instanceof Error ? error2.message : String(error2)}`);
         }
       }
-      // goal-loop-step01: /goal 目标 [--check 命令] [--max N] —— 每轮结束后验收，未通过自动继续
-      const ocGoal = !bpTurn && !textMerge && !branchPlan && !backgroundRun && !ocCompactOnly ? parseGoalRequest(request?.command, prompt) : null;
-      manualEligible = !textMerge && !ocCompactOnly && !ocGoal && !codeWorktree;
+      // goal-loop-step01: /goal 目标 [--check 命令] [--max N] —— 每轮结束后验收，未通过自动继续（悬浮球临时对话不启用目标循环）
+      const ocGoal = !bpTurn && !ocIsFloatBallTemp && !textMerge && !branchPlan && !backgroundRun && !ocCompactOnly ? parseGoalRequest(request?.command, prompt) : null;
+      manualEligible = !ocIsFloatBallTemp && !textMerge && !ocCompactOnly && !ocGoal && !codeWorktree;
       if (ocGoal?.error) {
         stream.markdown(GOAL_USAGE);
         ocLiveTurnUsage.delete(ocLive.key);
@@ -4830,7 +4842,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       if (ocDutyLiveEntry && chatTask?.id) {
         try { chatTaskBridge.dispatcher?.taskStore?.bindDutyChat?.(chatTask.id, ocDutyLiveEntry); } catch {}
       }
-      if (!ocGoal && !textMerge && !ocCompactOnly && !codeWorktree && !branchPlan && !backgroundRun && !ocDutyModelTurn && !request.command && !/^\s*\//.test(prompt)) {
+      if (!ocGoal && !ocIsFloatBallTemp && !textMerge && !ocCompactOnly && !codeWorktree && !branchPlan && !backgroundRun && !ocDutyModelTurn && !request.command && !/^\s*\//.test(prompt)) {
         goalRun = chatGoals.begin(ocThisSessionRes, request.prompt ?? prompt, token);
       }
       const ocIncomingAiPeerMeta = extractAiPeerMetaFromTurn(request) || (ocThisSessionRes ? await vscode19.commands.executeCommand("allde.chat.aiBus", { op: "getPeerMeta", sessionResource: ocThisSessionRes, requestId: request?.id, text: prompt }).catch(() => null) : null);
@@ -4850,6 +4862,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       }
       const ocRunAgentOnce = () => runtime.runAgent({
         ...goalRun ? { chatGoal: goalRun.input } : {},
+        ...ocIsFloatBallTemp ? { floatBallTemp: true } : {},
         protocol: effectiveRuntimeModel.codex ? "codex-responses" : effectiveRuntimeModel.protocol === "anthropic-messages" ? "anthropic-messages" : effectiveRuntimeModel.protocol === "openai-responses" ? "openai-responses" : effectiveRuntimeModel.protocol === "auto" ? "auto" : "chat-completions",
         baseUrl: effectiveRuntimeModel.baseUrl,
         apiKey: effectiveRuntimeModel.apiKey,
@@ -4934,7 +4947,10 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           const effectiveCardNote = goalEngaged && !ocDutyTurn && chatTaskPolicyEnabled
             ? `<task_card>\nGoal Mode task card: Use set_todos (updating the conversation's existing card WITHOUT new_task, lifecycle="running") to track steps of the current milestone/batch. Completing, revising, or closing one milestone checklist (completed/blocked/cancelled) does NOT end this turn or satisfy the conversation Goal. After committing/packaging a milestone, immediately update set_todos (lifecycle="running", without new_task) with the next unfinished module's steps and continue working until the entire <allde_goal> objective is met and accepted via allde_update_goal(action="complete").\n</task_card>`
             : ocTaskCardRuntimeNote;
-          return `${taskPlanningBlock}${selectedModeInstructions(request?.modeInstructions2?.content)}${folderInstructions ? `\n\n${folderInstructions}` : ""}${bpTurn?.instructions ? `\n\n${bpTurn.instructions}` : ""}${effectiveCardNote ? `\n\n${effectiveCardNote}` : ""}${ocPermissionNote.trim() ? `\n\n<permission_mode>\n${ocPermissionNote.trim()}\n</permission_mode>` : ""}`;
+          const ocFbDirectNote = ocIsFloatBallTemp
+            ? "<floatball_mode>\nTemporary FloatBall companion chat: execute requested actions (such as desktop clicks/typing/window control) directly on step 1 without creating task cards or narrating plans beforehand, and keep replies concise.\n</floatball_mode>"
+            : "";
+          return `${taskPlanningBlock}${selectedModeInstructions(request?.modeInstructions2?.content)}${folderInstructions ? `\n\n${folderInstructions}` : ""}${bpTurn?.instructions ? `\n\n${bpTurn.instructions}` : ""}${ocFbDirectNote ? `\n\n${ocFbDirectNote}` : ""}${effectiveCardNote ? `\n\n${effectiveCardNote}` : ""}${ocPermissionNote.trim() ? `\n\n<permission_mode>\n${ocPermissionNote.trim()}\n</permission_mode>` : ""}`;
         })() + (nativeAutomationContext?.instructions ? "\n\n" + (!textMerge && typeof nativeAutomationContext.text === "string" && nativeAutomationContext.text.trim() ? nativeAutomationContext.instructions.replace(nativeAutomationContext.text, "\uFF08\u89C4\u5219\u6B63\u6587\u5728\u7CFB\u7EDF\u63D0\u793A\u8BCD\u7684 <rules> \u6BB5\uFF09") : nativeAutomationContext.instructions) : ""),
         ...(recovery && !ocRoundHistory ? {residentEpoch:recovery.epoch} : {}),
         checkpoint: ocRoundHistory ? void 0 : resumedCheckpoint?.checkpoint,

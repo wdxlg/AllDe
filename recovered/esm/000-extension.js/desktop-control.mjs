@@ -16,7 +16,7 @@ const TARGET_PARAM = { type: 'string', description: '控件：上一次 desktop_
 const ALLOW_SELF_PARAM = { type: 'boolean', description: '允许操作 AllDe 自己的窗口（默认拒绝；仅在用户明确要求时设为 true）。' };
 const POINT_X = { type: 'integer', description: '屏幕 X（物理像素）。' };
 const POINT_Y = { type: 'integer', description: '屏幕 Y（物理像素）。' };
-const GATE_NOTE = '用户正在用键鼠时先等用户静止 1.5 秒（60 秒仍未静止返回 USER_ACTIVE）；操作中用户连按两次 Esc、按 Ctrl+Shift+Alt+Backspace 或物理键鼠抢占将立即中断并返回 USER_INTERRUPTED / CONTROL_OFF，不要自动重试。';
+const GATE_NOTE = '用户正在用键鼠时自动礼让 0.2 秒；操作中用户连按两次 Esc、按 Ctrl+Shift+Alt+Backspace 或物理键鼠抢占将立即中断并返回 USER_INTERRUPTED / CONTROL_OFF，不要自动重试。';
 
 function tool(name, title, description, properties, required, annotations) {
   return {
@@ -229,8 +229,8 @@ export const DESKTOP_TOOL_DEFINITIONS = Object.freeze([
       steps: { type: 'array', minItems: 1, maxItems: 30, items: ACT_STEP_SCHEMA, description: '按顺序执行的动作列表。例：[{op:"app",mode:"switch"},{op:"shortcut",keys:"ctrl+l"},{op:"type",text:"https://...",press_enter:true},{op:"wait",condition:"screen_change"}]。' },
       window: WINDOW_PARAM,
       after_see: { type: 'string', enum: ['none', 'controls', 'ocr', 'grid', 'clean'], description: '执行完毕并稳定后是否自动附带一张截图反馈（controls/ocr 会同步叠加 Set-of-Mark 编号），默认 none。' },
-      settle_ms: { type: 'integer', minimum: 0, maximum: 5000, description: 'after_see 截图前等待界面稳定的毫秒数，默认 250。' },
-      step_delay_ms: { type: 'integer', minimum: 0, maximum: 5000, description: '相邻步骤间默认间隔毫秒数，默认 40。' },
+      settle_ms: { type: 'integer', minimum: 0, maximum: 5000, description: 'after_see 截图前等待界面稳定的毫秒数，默认 100。' },
+      step_delay_ms: { type: 'integer', minimum: 0, maximum: 5000, description: '相邻步骤间默认间隔毫秒数，默认 20。' },
       interrupt_on_user: { type: 'boolean', description: '步骤间检测到用户物理键鼠操作或大幅移鼠（>28px）时立刻中断并交还控制权，默认 true。' },
       max_width: { type: 'integer', minimum: 320, maximum: 2560, description: 'after_see 图像最大宽度，默认 1280。' },
       quality: { type: 'integer', minimum: 30, maximum: 95, description: 'after_see JPEG 质量，默认 76。' },
@@ -535,7 +535,7 @@ export async function resolveDesktopPrompt({ promptId = '', optionId = '', custo
 }
 
 /** 开启/关闭准全双工语音对话的后台低开销桌面热帧池。 */
-export async function setDesktopHotWatch({ enabled = true, intervalMs = 450, maxWidth = 1120, quality = 72 } = {}) {
+export async function setDesktopHotWatch({ enabled = true, intervalMs = 420, maxWidth = 960, quality = 65 } = {}) {
   if (process.platform !== 'win32') return { ok: false };
   if (!enabled) {
     hotWatchState = null;

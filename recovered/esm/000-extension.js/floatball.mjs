@@ -179,6 +179,8 @@ function ocRegisterFloatBall(context, output2) {
     clearTimeout(entry.timer); panelLoops.delete(id);
   }
   // 只接受本面板创建的当前对话，不能用旧的共享 key 访问、续聊或停止普通 Chat。
+  const fbTempResources = globalThis.__ocFloatBallTemporaryResources instanceof Set ? globalThis.__ocFloatBallTemporaryResources : (globalThis.__ocFloatBallTemporaryResources = new Set());
+  const fbHotContexts = globalThis.__ocFloatBallHotContext instanceof Map ? globalThis.__ocFloatBallHotContext : (globalThis.__ocFloatBallHotContext = new Map());
   let temporary;
   let queue = Promise.resolve();
   const serial = (fn) => { const run = queue.then(fn, fn); queue = run.catch(() => void 0); return run; };
@@ -192,6 +194,8 @@ function ocRegisterFloatBall(context, output2) {
     const { sessionResource } = temporary;
     temporary = undefined;
     stateCache = { at: 0, p: null };
+    fbTempResources.delete(sessionResource);
+    fbHotContexts.delete(sessionResource);
     await exec("allde.chat.floatBall", { action: "releaseTemporary", sessionResource });
   }
   const fbState = (model, resource) => {
@@ -523,19 +527,27 @@ function ocRegisterFloatBall(context, output2) {
       const steer = body.steer === true;
       const voiceTurn = body.voiceTurn === true;
       const hotFrame = body.hotFrame === true;
-      let voiceContext = "";
+      let liveHotPrompt = "";
       if (hotFrame) {
-        const hf = await peekDesktopHotFrame({ maxAgeMs: 5000 }).catch(() => null);
+        const hf = await peekDesktopHotFrame({ maxAgeMs: 4500 }).catch(() => null);
         if (hf?.ok && typeof hf.image_base64 === "string" && hf.image_base64) {
           const cur = Array.isArray(hf.cursor) && hf.cursor.length >= 2 ? `${hf.cursor[0]},${hf.cursor[1]}` : "";
           const hov = typeof hf.hovered === "string" && hf.hovered ? hf.hovered : "";
           const fgTitle = hf.foreground && typeof hf.foreground.title === "string" ? hf.foreground.title : "";
+          const fgId = hf.foreground && hf.foreground.id != null ? `hwnd:${hf.foreground.id}` : "";
+          const ox = Array.isArray(hf.origin) ? Number(hf.origin[0]) || 0 : 0;
+          const oy = Array.isArray(hf.origin) ? Number(hf.origin[1]) || 0 : 0;
+          const rw = Array.isArray(hf.raw_size) && hf.raw_size[0] > 0 ? Number(hf.raw_size[0]) : 0;
+          const rh = Array.isArray(hf.raw_size) && hf.raw_size[1] > 0 ? Number(hf.raw_size[1]) : 0;
+          const iw = Array.isArray(hf.image_size) && hf.image_size[0] > 0 ? Number(hf.image_size[0]) : rw;
+          const ih = Array.isArray(hf.image_size) && hf.image_size[1] > 0 ? Number(hf.image_size[1]) : rh;
+          const coordHint = rw > 0 && iw > 0
+            ? `附图尺寸=${iw}x${ih}，对应物理屏幕原点=(${ox},${oy})、真实物理像素=${rw}x${rh}（换算公式：物理X = ${ox} + round(图X * ${(rw / iw).toFixed(4)})，物理Y = ${oy} + round(图Y * ${(rh / ih).toFixed(4)})）`
+            : "";
           if (images.length === 0) {
             images.push({ name: `实时画面${cur ? ` (${cur})` : ""}.jpg`, mime: hf.mime_type || "image/jpeg", data: hf.image_base64 });
           }
-          if (voiceTurn) {
-            voiceContext = `【Skydive 实时全双工语音对话】已附带用户开口瞬间的桌面热帧截图${cur ? `；当前鼠标物理坐标=(${cur})` : ""}${hov ? `，指向控件=${hov}` : ""}${fgTitle ? `，前台窗口="${fgTitle.slice(0, 80)}"` : ""}。请直接结合实时截图执行桌面操作或给出简明自然的口语化回复（适合语音朗读，避免不必要的大段标记）；若涉及付款/删除/外发等高风险操作或多目标歧义，调用 desktop_prompt 在目标位置和对话面板同步弹出选择浮窗。`;
-          }
+          liveHotPrompt = `【Skydive 实时画面直达定位】已附带当前桌面截图${coordHint ? `（${coordHint}）` : ""}${cur ? `；当前光标物理坐标=(${cur})` : ""}${hov ? `，指向控件=${hov}` : ""}${fgTitle ? `；前台窗口=${fgId ? fgId + " " : ""}"${fgTitle.slice(0, 80)}"` : ""}。若用户要求点击/输入/操作且目标在附图中清晰可见，请直接按上述比例换算真实物理屏幕坐标，在第 1 步立即调用 desktop_act 执行（无需重复调 desktop_see 截图，除非目标看不清或被遮挡）；若涉及付款/删除/外发不可逆消息等高风险操作或多目标歧义，调用 desktop_prompt 弹出确认浮窗。${voiceTurn ? "当前为实时语音对话，回复请简明自然、适合直接朗读。" : ""}`;
         }
       }
       let actual = key || body.draftKey;
@@ -552,13 +564,19 @@ function ocRegisterFloatBall(context, output2) {
           const created = await exec("allde.chat.floatBall", { action: "createTemporary" });
           if (!created?.sessionResource) throw new OcFbHttpError(503, "无法创建临时对话。");
           temporary = { key: actual, sessionResource: created.sessionResource };
+          fbTempResources.add(created.sessionResource);
           // 与主对话完全一致：新临时会话创建时直接冻结当前 Chat 的权限、人设、子代理与工作区配置
           try { await exec("allde.chat.sessionConfig", { op: "get", sessionResource: created.sessionResource }); } catch {}
           try { await exec("allde.chat.sessionSubagentOptions", { sessionResource: created.sessionResource }); } catch {}
           try { await exec("allde.chat.sessionWorkspace", created.sessionResource); } catch {}
+        } else if (temporary?.sessionResource) {
+          fbTempResources.add(temporary.sessionResource);
         }
+        const targetRes = fbResource(actual);
+        if (liveHotPrompt) fbHotContexts.set(targetRes, liveHotPrompt);
+        else fbHotContexts.delete(targetRes);
         try {
-          return await exec("allde.chat.floatBall", { action: "sendTemporary", key: effectiveKey, sessionResource: fbResource(actual), text, model, draftConfig, images, files, contexts, workspace, interrupt, steer: effectiveSteer, voiceContext });
+          return await exec("allde.chat.floatBall", { action: "sendTemporary", key: effectiveKey, sessionResource: targetRes, text, model, draftConfig, images, files, contexts, workspace, interrupt, steer: effectiveSteer });
         } catch (error) {
           if (!effectiveKey) await releaseTemporary().catch(() => {});
           throw error;

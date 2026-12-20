@@ -5,7 +5,7 @@ import { isDutyModelInput } from './agent-context.mjs';
 export const HISTORY_TOOL = 'read_history';
 
 export function canReadHistory(input) {
-  if (input.externalToolsOnly || input.subagentToolPolicy || input.subagentNode || input.subagentSession ||
+  if (input.floatBallTemp || input.externalToolsOnly || input.subagentToolPolicy || input.subagentNode || input.subagentSession ||
       input.subagentProfileToolRun || input.compactOnly || isDutyModelInput(input)) return false;
   const allowed = input.allowedTools;
   if (allowed === undefined) return true;

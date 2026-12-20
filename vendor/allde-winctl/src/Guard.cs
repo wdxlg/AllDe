@@ -15,8 +15,9 @@ namespace AllDe.WinCtl
         public static volatile bool Enabled = true;
         public static volatile bool HooksInstalled;
         public static volatile bool VoiceHold;
+        public static volatile bool InBatch;
         static long voiceHoldUntil;
-        public const int IdleMs = 1500;
+        public const int IdleMs = 200;
         public const int MaxWaitMs = 60000;
 
         public static void SetVoiceHold(bool hold, int maxMs)
@@ -73,6 +74,12 @@ namespace AllDe.WinCtl
             N.POINT pt;
             if (N.GetCursorPos(out pt)) { batchRefX = pt.X; batchRefY = pt.Y; }
             Interlocked.Exchange(ref batchStartAt, Now);
+            InBatch = true;
+        }
+
+        public static void EndBatch()
+        {
+            InBatch = false;
         }
 
         public static void UpdateBatchCursor(int x, int y)
@@ -302,11 +309,12 @@ namespace AllDe.WinCtl
             }
         }
 
-        // 每个输入步骤之前调用：等用户静止 1.5 秒；60 秒内仍在操作则返回 USER_ACTIVE
+        // 每个输入步骤之前调用：等用户静止 0.2 秒（批处理内部已在入口检查过且每步有 CheckBatchInterrupt，不重复阻塞）；60 秒内仍在操作则返回 USER_ACTIVE
         public static void WaitForUser()
         {
             RequireEnabled();
             if (!HooksInstalled) return;
+            if (InBatch && !IsVoiceHeld && !PhysicalButtonHeld()) return;
             long start = Now;
             bool showed = false;
             while (true)
@@ -322,10 +330,10 @@ namespace AllDe.WinCtl
                 if (Now - start >= MaxWaitMs)
                 {
                     Overlay.SetWaiting(false);
-                    throw new ToolError("USER_ACTIVE", "用户一直在使用键鼠（60 秒内没有静止 1.5 秒），本步未执行。稍后再试，或先问用户。");
+                    throw new ToolError("USER_ACTIVE", "用户一直在使用键鼠（60 秒内没有静止 0.2 秒），本步未执行。稍后再试，或先问用户。");
                 }
                 if (!showed) { Overlay.SetWaiting(true); showed = true; }
-                Thread.Sleep(60);
+                Thread.Sleep(25);
             }
             if (showed) Overlay.SetWaiting(false);
         }
