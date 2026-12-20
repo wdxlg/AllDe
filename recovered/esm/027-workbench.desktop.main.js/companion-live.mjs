@@ -148,6 +148,8 @@ export function mountLivePage(parent,tab) {
       void model.setVisible(true).catch(() => {});
     };
     const edSub = editors?.onDidVisibleEditorsChange?.(reconcile);
+    const focusHost = () => { if (mounted) mounted.focus?.(); };
+    host.addEventListener('focus', focusHost);
     const focusSub = registerExternalFocusChecker(() => ({ hasFocus: !!mounted && model.focused, window: mounted && model.focused ? win : undefined }));
     const handle = {
       resume() {
@@ -174,6 +176,7 @@ export function mountLivePage(parent,tab) {
         if (disposed) return;
         handle.suspend();
         disposed = true;
+        host.removeEventListener('focus', focusHost);
         edSub?.dispose();
         focusSub.dispose();
         host.remove();

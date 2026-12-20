@@ -49,9 +49,9 @@ function ensureHub() {
 
 function wsSend(socket, opcode, payload) {
   if (socket.destroyed || !socket.writable) return false;
-  if (opcode === 0x02 && socket.writableLength > 6 * 1024 * 1024) return false;
   const buf = Buffer.isBuffer(payload) ? payload : Buffer.from(payload);
   const len = buf.length;
+  if (opcode === 0x02 && socket.writableLength > Math.max(262144, len)) return false;
   let head;
   if (len < 126) {
     head = Buffer.allocUnsafe(2);
@@ -70,9 +70,13 @@ function wsSend(socket, opcode, payload) {
     head.writeUInt32BE(len >>> 0, 6);
   }
   try {
-    socket.write(Buffer.concat([head, buf]));
+    socket.cork?.();
+    socket.write(head);
+    socket.write(buf);
+    socket.uncork?.();
     return true;
   } catch {
+    try { socket.uncork?.(); } catch {}
     return false;
   }
 }
@@ -136,7 +140,7 @@ function attachWsClient(sess, socket) {
         let msg;
         try { msg = JSON.parse(body.toString('utf8')); } catch { continue; }
         if (msg && typeof msg === 'object') {
-          sess.onActivity?.();
+          if (msg.type !== 'layout' && msg.type !== 'attach') sess.onActivity?.();
           Promise.resolve(sess.onMessage?.(client, msg)).catch(() => {});
         }
       }
@@ -574,7 +578,7 @@ export async function createEmulatorStream(pageRecord, deviceMeta, callBackend, 
   let naturalW = mScreen ? Number(mScreen[1]) : 1080;
   let naturalH = mScreen ? Number(mScreen[2]) : 2400;
   let grpcPort = Number(deviceMeta?.grpcPort || 0);
-  let h2Client = null, streamReq = null, streamKey = '', pollTimer = null;
+  let streamH2 = null, inputH2 = null, streamReq = null, streamKey = '', pollTimer = null;
   let latestBinaryFrame = null, currentRotation = 0, disposed = false;
   let pendingMove = null, moveSending = false;
   const route = '/emulators/' + encodeURIComponent(pageRecord.device) + '/';
@@ -589,31 +593,51 @@ export async function createEmulatorStream(pageRecord, deviceMeta, callBackend, 
       sessions.delete(pageRecord.id);
       clearInterval(pollTimer);
       try { streamReq?.close(); } catch {}
-      try { h2Client?.close(); } catch {}
+      try { streamH2?.close(); } catch {}
+      try { inputH2?.close(); } catch {}
       for (const c of [...sess.clients]) c.close();
       sess.clients.clear();
     }
   };
   sessions.set(pageRecord.id, sess);
 
-  function ensureH2() {
+  // Separate HTTP/2 connections for video stream vs low-latency touch/key input
+  // (eliminates TCP head-of-line blocking behind multi-MB frame chunks).
+  function ensureStreamH2() {
     if (disposed || grpcPort <= 0) return null;
-    if (h2Client && !h2Client.closed && !h2Client.destroyed) return h2Client;
+    if (streamH2 && !streamH2.closed && !streamH2.destroyed) return streamH2;
     try {
       const c = http2.connect(`http://127.0.0.1:${grpcPort}`);
-      c.on('error', () => { if (h2Client === c) { h2Client = null; streamReq = null; streamKey = ''; } });
-      c.on('close', () => { if (h2Client === c) { h2Client = null; streamReq = null; streamKey = ''; } });
+      c.on('connect', () => { try { c.socket?.setNoDelay?.(true); } catch {} });
+      c.on('error', () => { if (streamH2 === c) { streamH2 = null; streamReq = null; streamKey = ''; } });
+      c.on('close', () => { if (streamH2 === c) { streamH2 = null; streamReq = null; streamKey = ''; } });
       c.unref?.();
-      h2Client = c;
+      streamH2 = c;
       return c;
     } catch {
       return null;
     }
   }
 
-  function grpcUnary(method, pbFrame) {
-    const c = ensureH2();
-    if (!c) return Promise.resolve(false);
+  function ensureInputH2() {
+    if (disposed || grpcPort <= 0) return null;
+    if (inputH2 && !inputH2.closed && !inputH2.destroyed) return inputH2;
+    try {
+      const c = http2.connect(`http://127.0.0.1:${grpcPort}`);
+      c.on('connect', () => { try { c.socket?.setNoDelay?.(true); } catch {} });
+      c.on('error', () => { if (inputH2 === c) inputH2 = null; });
+      c.on('close', () => { if (inputH2 === c) inputH2 = null; });
+      c.unref?.();
+      inputH2 = c;
+      return c;
+    } catch {
+      return null;
+    }
+  }
+
+  function grpcUnary(method, pbFrame, collectResponse = false, timeoutMs = 2500) {
+    const c = ensureInputH2();
+    if (!c) return Promise.resolve(null);
     return new Promise(resolve => {
       try {
         const req = c.request({
@@ -623,13 +647,26 @@ export async function createEmulatorStream(pageRecord, deviceMeta, callBackend, 
           'content-type': 'application/grpc',
           'te': 'trailers'
         });
-        const timer = setTimeout(() => { try { req.close(); } catch {} resolve(false); }, 2500);
-        req.on('error', () => { clearTimeout(timer); resolve(false); });
-        req.on('end', () => { clearTimeout(timer); resolve(true); });
-        req.on('data', () => {});
+        const chunks = collectResponse ? [] : null;
+        let total = 0;
+        const timer = setTimeout(() => { try { req.close(); } catch {} resolve(null); }, timeoutMs);
+        req.on('error', () => { clearTimeout(timer); resolve(null); });
+        req.on('data', chunk => {
+          if (chunks && total < 16 * 1024 * 1024) { chunks.push(chunk); total += chunk.length; }
+        });
+        req.on('end', () => {
+          clearTimeout(timer);
+          if (!collectResponse) { resolve(true); return; }
+          const raw = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, total);
+          if (raw.length >= 5) {
+            const mlen = raw.readUInt32BE(1);
+            if (raw.length >= 5 + mlen) { resolve(raw.subarray(5, 5 + mlen)); return; }
+          }
+          resolve(null);
+        });
         req.end(pbFrame);
       } catch {
-        resolve(false);
+        resolve(null);
       }
     });
   }
@@ -650,17 +687,82 @@ export async function createEmulatorStream(pageRecord, deviceMeta, callBackend, 
 
   async function pasteText(text) {
     const clean = String(text || '').slice(0, 2000);
-    if (!clean) return;
-    if (ensureH2()) {
+    if (!clean) return false;
+    if (ensureInputH2()) {
       const ok = await grpcUnary('setClipboard', new Pb().str(1, clean).finish());
       if (ok) {
         await sendKey('Control', 0);
         await sendTextChar('v');
         await sendKey('Control', 1);
-        return;
+        return true;
       }
     }
     await callBackend(route + 'text', { text: clean, method: 'auto' }, AbortSignal.timeout(8000)).catch(() => {});
+    return true;
+  }
+
+  async function fastTap(x, y, durationMs = 70) {
+    if (!ensureInputH2()) return false;
+    const ok1 = await sendMouse(x, y, 1);
+    if (!ok1) return false;
+    await new Promise(r => setTimeout(r, Math.max(35, Math.min(220, durationMs))));
+    await sendMouse(x, y, 0);
+    return true;
+  }
+
+  async function fastLongPress(x, y, durationMs = 700) {
+    if (!ensureInputH2()) return false;
+    const ok1 = await sendMouse(x, y, 1);
+    if (!ok1) return false;
+    await new Promise(r => setTimeout(r, Math.max(400, Math.min(5000, durationMs))));
+    await sendMouse(x, y, 0);
+    return true;
+  }
+
+  async function fastSwipe(x1, y1, x2, y2, durationMs = 280) {
+    if (!ensureInputH2()) return false;
+    const steps = Math.max(6, Math.min(18, Math.round(durationMs / 22)));
+    const stepWait = Math.max(10, Math.round(durationMs / steps));
+    const ok1 = await sendMouse(x1, y1, 1);
+    if (!ok1) return false;
+    for (let i = 1; i <= steps; i++) {
+      await new Promise(r => setTimeout(r, stepWait));
+      const sx = x1 + ((x2 - x1) * i) / steps;
+      const sy = y1 + ((y2 - y1) * i) / steps;
+      await sendMouse(sx, sy, 1);
+    }
+    await sendMouse(x2, y2, 0);
+    return true;
+  }
+
+  async function fastKey(key) {
+    if (!ensureInputH2()) return false;
+    const map = {
+      home: 'GoHome', back: 'GoBack', recents: 'AppSwitch',
+      enter: 'Enter', del: 'Backspace', tab: 'Tab', space: ' ',
+      up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight',
+      volume_up: 'AudioVolumeUp', volume_down: 'AudioVolumeDown'
+    };
+    const grpcKey = map[key];
+    if (!grpcKey) return false;
+    if (grpcKey === ' ') return Boolean(await sendTextChar(' '));
+    return Boolean(await sendKey(grpcKey));
+  }
+
+  async function fastScreenshotPng() {
+    if (!ensureInputH2()) return null;
+    // Request at naturalW x naturalH so PNG dimensions match uiautomator coordinates 1:1
+    const msg = await grpcUnary('getScreenshot', new Pb().int(3, naturalW).int(4, naturalH).finish(), true, 3500);
+    if (!msg) return null;
+    for (const f of pbFields(msg, 0, msg.length)) {
+      if (f.num === 4 && f.wire === 2 && f.length > 24) {
+        const png = msg.subarray(f.offset, f.offset + f.length);
+        if (png[0] === 0x89 && png[1] === 0x50) {
+          return png.toString('base64');
+        }
+      }
+    }
+    return null;
   }
 
   function mapNormalizedToDevice(u, v) {
@@ -683,11 +785,13 @@ export async function createEmulatorStream(pageRecord, deviceMeta, callBackend, 
       return;
     }
     const active = [...sess.clients].reverse().find(c => c.width >= 64 && c.height >= 64) || [...sess.clients][0];
-    const scale = Math.max(1.25, Math.min(2.5, (Number(active?.dpr) || 1) * 1.2));
+    const dpr = Math.max(1, Math.min(2, Number(active?.dpr) || 1));
     const maxDim = Math.max(naturalW, naturalH);
-    const targetH = Math.max(720, Math.min(maxDim, Math.round((active?.height || 960) * scale)));
-    const targetW = Math.max(360, Math.min(maxDim, Math.round(targetH * (naturalW / Math.max(1, naturalH)))));
-    const c = ensureH2();
+    const rawH = Math.round((active?.height || 820) * dpr);
+    // Quantize to 16px steps so tiny flex jitter doesn't restart gRPC stream
+    const targetH = Math.max(540, Math.min(maxDim, (rawH + 8) & ~15));
+    const targetW = Math.max(270, Math.min(maxDim, Math.round(targetH * (naturalW / Math.max(1, naturalH)))));
+    const c = ensureStreamH2();
     if (!c) {
       pollTimer = setInterval(async () => {
         if (disposed || !sess.clients.size) return;
@@ -709,6 +813,7 @@ export async function createEmulatorStream(pageRecord, deviceMeta, callBackend, 
     if (streamReq) { try { streamReq.close(); } catch {} streamReq = null; }
     streamKey = key;
     try {
+      ensureInputH2();
       const req = c.request({
         ':method': 'POST',
         ':scheme': 'http',
@@ -717,22 +822,47 @@ export async function createEmulatorStream(pageRecord, deviceMeta, callBackend, 
         'te': 'trailers'
       });
       streamReq = req;
-      let acc = Buffer.alloc(0);
+      // Zero-Buffer.concat pre-allocated frame reader (eliminates GB/s V8 GC churn!)
+      const hdr = Buffer.allocUnsafe(5);
+      let hdrPos = 0, msgBuf = null, msgLen = 0, msgPos = 0;
       req.on('data', chunk => {
         if (disposed || streamReq !== req) return;
-        acc = acc.length ? Buffer.concat([acc, chunk]) : chunk;
-        while (acc.length >= 5) {
-          const mlen = acc.readUInt32BE(1);
-          if (mlen > 32 * 1024 * 1024) { acc = Buffer.alloc(0); break; }
-          if (acc.length < 5 + mlen) break;
-          const msg = acc.subarray(5, 5 + mlen);
-          acc = acc.subarray(5 + mlen);
-          const parsed = parseGrpcImage(msg);
-          if (parsed) {
-            currentRotation = parsed.rotation;
-            const kind = parsed.bpp === 4 ? 0x03 : 0x02;
-            latestBinaryFrame = encodeImageFrame(kind, parsed.width, parsed.height, parsed.rotation, parsed.pixels);
-            if (sess.clients.size) broadcastBinary(sess, latestBinaryFrame);
+        let off = 0;
+        while (off < chunk.length) {
+          if (hdrPos < 5) {
+            const need = Math.min(5 - hdrPos, chunk.length - off);
+            chunk.copy(hdr, hdrPos, off, off + need);
+            hdrPos += need;
+            off += need;
+            if (hdrPos < 5) break;
+            msgLen = hdr.readUInt32BE(1);
+            if (msgLen <= 0 || msgLen > 32 * 1024 * 1024) { hdrPos = 0; msgBuf = null; break; }
+            msgBuf = Buffer.allocUnsafe(6 + msgLen);
+            msgPos = 0;
+          }
+          const copyLen = Math.min(msgLen - msgPos, chunk.length - off);
+          chunk.copy(msgBuf, 6 + msgPos, off, off + copyLen);
+          msgPos += copyLen;
+          off += copyLen;
+          if (msgPos === msgLen) {
+            const body = msgBuf.subarray(6, 6 + msgLen);
+            const parsed = parseGrpcImage(body);
+            if (parsed) {
+              currentRotation = parsed.rotation;
+              const kind = parsed.bpp === 4 ? 0x03 : 0x02;
+              const pixLen = parsed.width * parsed.height * parsed.bpp;
+              // Write 6-byte WS frame header directly in front of pixel payload in-place (zero copy!)
+              const rawStart = 6 + (parsed.pixels.byteOffset - body.byteOffset) - 6;
+              msgBuf[rawStart] = kind;
+              msgBuf.writeUInt16BE(parsed.width, rawStart + 1);
+              msgBuf.writeUInt16BE(parsed.height, rawStart + 3);
+              msgBuf[rawStart + 5] = parsed.rotation & 0xff;
+              latestBinaryFrame = msgBuf.subarray(rawStart, rawStart + 6 + pixLen);
+              if (sess.clients.size) broadcastBinary(sess, latestBinaryFrame);
+            }
+            hdrPos = 0;
+            msgBuf = null;
+            msgPos = 0;
           }
         }
       });
@@ -745,7 +875,8 @@ export async function createEmulatorStream(pageRecord, deviceMeta, callBackend, 
       req.on('end', restart);
       req.on('close', restart);
       req.on('error', restart);
-      req.end(new Pb().int(1, 1 /* RGBA8888 = 1, RGB888 = 2 */).int(3, targetW).int(4, targetH).finish());
+      // RGB888 = 2 (25% smaller payload than RGBA8888; Android screen has no alpha channel)
+      req.end(new Pb().int(1, 2).int(3, targetW).int(4, targetH).finish());
     } catch {
       streamReq = null; streamKey = '';
     }
@@ -778,10 +909,10 @@ export async function createEmulatorStream(pageRecord, deviceMeta, callBackend, 
     if (t === 'mouse') {
       const pt = msg.normalized ? mapNormalizedToDevice(msg.u, msg.v) : { x: Math.round(msg.x || 0), y: Math.round(msg.y || 0) };
       if (msg.eventType === 'mousePressed') {
-        if (ensureH2()) await sendMouse(pt.x, pt.y, 1);
+        if (ensureInputH2()) await sendMouse(pt.x, pt.y, 1);
         else await callBackend(route + 'tap', { x: pt.x, y: pt.y, durationMs: 90 }, AbortSignal.timeout(5000)).catch(() => {});
       } else if (msg.eventType === 'mouseMoved' && (Number(msg.buttons) & 1)) {
-        if (!ensureH2()) return;
+        if (!ensureInputH2()) return;
         pendingMove = pt;
         if (!moveSending) {
           moveSending = true;
@@ -793,7 +924,7 @@ export async function createEmulatorStream(pageRecord, deviceMeta, callBackend, 
         }
       } else if (msg.eventType === 'mouseReleased') {
         pendingMove = null;
-        if (ensureH2()) await sendMouse(pt.x, pt.y, 0);
+        if (ensureInputH2()) await sendMouse(pt.x, pt.y, 0);
       } else if (msg.eventType === 'mouseWheel') {
         const down = (Number(msg.deltaY) || 0) > 0;
         const dist = (down ? -0.18 : 0.18);
@@ -802,7 +933,7 @@ export async function createEmulatorStream(pageRecord, deviceMeta, callBackend, 
         else if (currentRotation === 2) dy = -dist * naturalH;
         else if (currentRotation === 3) dx = dist * naturalW;
         else dy = dist * naturalH;
-        if (ensureH2()) {
+        if (ensureInputH2()) {
           await sendMouse(pt.x, pt.y, 1);
           for (let i = 1; i <= 6; i++) {
             await new Promise(r => setTimeout(r, 12));
@@ -821,10 +952,10 @@ export async function createEmulatorStream(pageRecord, deviceMeta, callBackend, 
         ArrowLeft: 'ArrowLeft', ArrowRight: 'ArrowRight', ArrowUp: 'ArrowUp', ArrowDown: 'ArrowDown',
         Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown' })[k];
       if (special) {
-        if (ensureH2()) await sendKey(special);
+        if (ensureInputH2()) await sendKey(special);
         else await callBackend(route + 'key', { key: special === 'GoBack' ? 'back' : k.toLowerCase() }, AbortSignal.timeout(4000)).catch(() => {});
       } else if (msg.text && msg.text.length === 1 && msg.text.charCodeAt(0) >= 0x20 && msg.text.charCodeAt(0) < 0x7f && !(Number(msg.modifiers) & 6)) {
-        if (ensureH2()) await sendTextChar(msg.text);
+        if (ensureInputH2()) await sendTextChar(msg.text);
         else await callBackend(route + 'text', { text: msg.text, method: 'auto' }, AbortSignal.timeout(4000)).catch(() => {});
       } else if (msg.text && !(Number(msg.modifiers) & 6)) {
         await pasteText(msg.text);
@@ -840,7 +971,7 @@ export async function createEmulatorStream(pageRecord, deviceMeta, callBackend, 
       return;
     }
     if (t === 'back') {
-      if (ensureH2()) await sendKey('GoBack');
+      if (ensureInputH2()) await sendKey('GoBack');
       else await callBackend(route + 'key', { key: 'back' }, AbortSignal.timeout(4000)).catch(() => {});
       return;
     }
@@ -860,7 +991,7 @@ export async function createEmulatorStream(pageRecord, deviceMeta, callBackend, 
       const act = msg.action;
       const grpcKeys = { back: 'GoBack', home: 'GoHome', recents: 'AppSwitch', volup: 'AudioVolumeUp', voldown: 'AudioVolumeDown', power: 'Power' };
       if (grpcKeys[act]) {
-        if (ensureH2()) await sendKey(grpcKeys[act]);
+        if (ensureInputH2()) await sendKey(grpcKeys[act]);
         else await callBackend(route + 'key', { key: act === 'volup' ? 'volume_up' : act === 'voldown' ? 'volume_down' : act }, AbortSignal.timeout(4000)).catch(() => {});
       } else if (act === 'rotate') {
         await callBackend(route + 'rotate', {}, AbortSignal.timeout(5000)).catch(() => {});
@@ -870,5 +1001,18 @@ export async function createEmulatorStream(pageRecord, deviceMeta, callBackend, 
     }
   };
 
-  return { streamUrl, session: sess };
+  ensureInputH2();
+  return {
+    streamUrl,
+    session: sess,
+    get naturalWidth() { return naturalW; },
+    get naturalHeight() { return naturalH; },
+    hasGrpc: () => grpcPort > 0,
+    fastTap,
+    fastLongPress,
+    fastSwipe,
+    fastKey,
+    fastText: pasteText,
+    fastScreenshotPng
+  };
 }

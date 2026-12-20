@@ -61,7 +61,9 @@ function projection(chat, id, title, url, accessor) {
     frame: async () => {
       lastPull = Date.now();
       if (model.hasLiveFrame) {
-        const buf = await model.captureScreenshot({ quality: 65 });
+        const blob = await model.captureThumbnailBlob?.(62);
+        if (blob) return blob;
+        const buf = await model.captureScreenshot({ quality: 62 });
         if (buf?.byteLength) return new Blob([buf.buffer], { type: 'image/jpeg' });
       }
       return source;
@@ -121,12 +123,15 @@ function projection(chat, id, title, url, accessor) {
         finish?.();
         const cap = view.describe(data.caption || '', data.operator);
         finish = view.start(cap, data.turn, data.action);
+        model.setAiWorking?.(Boolean(cap || data.action));
         if (data.facts) {
-          view.indicate(cap, data.facts, data.action);
-          model.indicateAction(cap, data.facts, data.action);
+          const baseCap = view.describe(data.indicateCaption || data.caption || '', data.operator);
+          view.indicate(baseCap, data.facts, data.action);
+          model.indicateAction(baseCap, data.facts, data.action);
         }
       } else if (data.facts && data.indicateCaption) {
         const cap = view.describe(data.indicateCaption, data.operator);
+        model.setAiWorking?.(true);
         view.indicate(cap, data.facts, data.action);
         model.indicateAction(cap, data.facts, data.action);
       }
@@ -134,11 +139,14 @@ function projection(chat, id, title, url, accessor) {
         if (typeof data.jpeg !== 'string' || data.jpeg.length > 16000000 || !/^(?:\/9j\/|iVBORw0KGgo)/.test(data.jpeg)) {
           throw Error('画面格式不支持');
         }
-        source = data.jpeg.startsWith('/') ? data.jpeg : new Blob([Uint8Array.from(atob(data.jpeg), c => c.charCodeAt(0))], { type: 'image/png' });
-        model.applyBase64Frame(data.jpeg);
+        if (!model.hasLiveFrame) {
+          source = data.jpeg.startsWith('/') ? data.jpeg : new Blob([Uint8Array.from(atob(data.jpeg), c => c.charCodeAt(0))], { type: 'image/png' });
+          model.applyBase64Frame(data.jpeg);
+        }
         view.refresh?.();
       }
       if (data.done) {
+        model.setAiWorking?.(false);
         finish?.();
         finish = undefined;
       }

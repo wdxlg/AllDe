@@ -54,8 +54,12 @@ export class ArenaBrowserViewModel extends Disposable {
     this._frameListeners = new Set();
     this._cursorListeners = new Set();
     this._markListeners = new Set();
+    this._workingListeners = new Set();
     this._lastFrame = null;
     this._lastMark = null;
+    this._aiWorking = false;
+    this._thumbBlob = null;
+    this._thumbAt = 0;
     this._disposed = false;
 
     this.history = this._register(new BrowserHistoryStore());
@@ -288,9 +292,11 @@ export class ArenaBrowserViewModel extends Disposable {
   }
 
   indicateAction(caption, facts, action) {
+    const roleSuffix = facts?.role && !String(caption || '').endsWith(facts.role) ? facts.role : '';
     this._lastMark = caption ? {
-      caption: caption + (facts?.role || ''),
+      caption: caption + roleSuffix,
       rect: facts?.rect,
+      point: facts?.point,
       from: facts?.from,
       to: facts?.to,
       up: facts?.up,
@@ -300,22 +306,35 @@ export class ArenaBrowserViewModel extends Disposable {
     for (const fn of [...this._markListeners]) fn(this._lastMark);
   }
 
+  setAiWorking(working) {
+    const next = Boolean(working);
+    if (this._aiWorking === next) return;
+    this._aiWorking = next;
+    for (const fn of [...this._workingListeners]) fn(next);
+  }
+
+  get aiWorking() { return this._aiWorking; }
+
   registerSurface(surface) {
     this._surfaces.add(surface);
     this._pushSurfaceLayout();
     if (this._lastFrame) surface.onFrame(this._lastFrame);
     if (this._lastMark) surface.onMark(this._lastMark);
+    surface.onWorking?.(this._aiWorking);
     const frameSub = frame => surface.onFrame(frame);
     const cursorSub = cur => surface.onCursor(cur);
     const markSub = mark => surface.onMark(mark);
+    const workSub = working => surface.onWorking?.(working);
     this._frameListeners.add(frameSub);
     this._cursorListeners.add(cursorSub);
     this._markListeners.add(markSub);
+    this._workingListeners.add(workSub);
     return () => {
       this._surfaces.delete(surface);
       this._frameListeners.delete(frameSub);
       this._cursorListeners.delete(cursorSub);
       this._markListeners.delete(markSub);
+      this._workingListeners.delete(workSub);
       this._pushSurfaceLayout();
     };
   }
@@ -374,38 +393,27 @@ export class ArenaBrowserViewModel extends Disposable {
   async stop() { this.noteUserActivity(); this.sendStream({ type: 'stop' }); }
   async toggleDevTools() { this.sendStream({ type: 'devtools' }); }
 
+  async captureThumbnailBlob(quality = 62) {
+    const now = Date.now();
+    if (this._thumbBlob && now - this._thumbAt < 1100) return this._thumbBlob;
+    const active = [...this._surfaces].at(-1);
+    const blob = await active?.captureJpegBlob?.(quality);
+    if (blob) {
+      this._thumbBlob = blob;
+      this._thumbAt = now;
+      return blob;
+    }
+    return null;
+  }
+
   async captureScreenshot(options) {
-    const rawKind = this._lastFrame?.kind;
-    if (rawKind === 2 || rawKind === 3 || !this._screenshot?.byteLength) {
-      const active = [...this._surfaces].at(-1);
-      let arr = active?.captureJpeg?.(options?.quality);
-      if (!arr?.byteLength && (rawKind === 2 || rawKind === 3) && typeof document !== 'undefined') {
-        try {
-          const { width, height } = this._lastFrame;
-          const off = (this._offscreenCanvas ??= document.createElement('canvas'));
-          if (off.width !== width) off.width = width;
-          if (off.height !== height) off.height = height;
-          const octx = off.getContext('2d', { alpha: false });
-          const id = octx.createImageData(width, height);
-          if (rawKind === 3) {
-            id.data.set(this._lastFrame.rgba);
-          } else {
-            const rgb = this._lastFrame.rgb, dst = id.data;
-            for (let s = 0, d = 0, end = width * height * 3; s < end; s += 3, d += 4) {
-              dst[d] = rgb[s]; dst[d + 1] = rgb[s + 1]; dst[d + 2] = rgb[s + 2]; dst[d + 3] = 255;
-            }
-          }
-          octx.putImageData(id, 0, 0);
-          const q = Math.max(0.25, Math.min(0.95, (Number(options?.quality) || 68) / 100));
-          const b64 = off.toDataURL('image/jpeg', q).split(',')[1] || '';
-          if (b64) {
-            const bin = atob(b64);
-            arr = new Uint8Array(bin.length);
-            for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-          }
-        } catch {}
+    const blob = await this.captureThumbnailBlob(options?.quality);
+    if (blob) {
+      const ab = await blob.arrayBuffer();
+      if (ab?.byteLength) {
+        this._screenshot = VSBuffer.wrap(new Uint8Array(ab));
+        return this._screenshot;
       }
-      if (arr?.byteLength) this._screenshot = VSBuffer.wrap(arr);
     }
     return this._screenshot ?? VSBuffer.alloc(0);
   }
@@ -528,41 +536,64 @@ export function mountArenaSurface(container, model) {
   hint.style.cssText = 'position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;font:12px var(--vscode-font-family);color:var(--vscode-descriptionForeground);';
   hint.textContent = isDevice ? '正在连接模拟器实时画面…' : '正在连接网页…';
 
-  // Full AllDe-standard AI visual overlay (blue SVG cursor + target frame + ripple + scanline + dark pill)
+  // Full AllDe-standard AI visual overlay (blue SVG cursor + target frame + touch bullseye/ripple + swipe vector trail + high-contrast status pill)
   const overlay = doc.createElement('div');
-  overlay.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden;display:none;';
+  overlay.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden;display:none;z-index:8;';
   const accent = '#328bf2';
   const aiTopScan = doc.createElement('div');
-  aiTopScan.style.cssText = `position:absolute;top:0;left:0;height:2px;width:42%;background:${accent};display:none;`;
+  aiTopScan.style.cssText = `position:absolute;top:0;left:0;height:2.5px;width:45%;background:linear-gradient(90deg,transparent,${accent},#7ac0ff,transparent);display:none;`;
+  const aiTrailSvg = doc.createElementNS(SVG_NS, 'svg');
+  aiTrailSvg.setAttribute('width', '100%');
+  aiTrailSvg.setAttribute('height', '100%');
+  aiTrailSvg.style.cssText = 'position:absolute;inset:0;pointer-events:none;display:none;filter:drop-shadow(0 1px 3px rgba(0,0,0,.35));';
+  const aiTrailLine = doc.createElementNS(SVG_NS, 'line');
+  aiTrailLine.setAttribute('stroke', accent);
+  aiTrailLine.setAttribute('stroke-width', '3');
+  aiTrailLine.setAttribute('stroke-linecap', 'round');
+  aiTrailLine.setAttribute('stroke-dasharray', '6 4');
+  const aiTrailHead = doc.createElementNS(SVG_NS, 'circle');
+  aiTrailHead.setAttribute('r', '5');
+  aiTrailHead.setAttribute('fill', accent);
+  aiTrailHead.setAttribute('stroke', '#ffffff');
+  aiTrailHead.setAttribute('stroke-width', '1.8');
+  aiTrailSvg.append(aiTrailLine, aiTrailHead);
+
   const aiBox = doc.createElement('div');
-  aiBox.style.cssText = `position:absolute;border:2px solid ${accent};border-radius:5px;background:rgba(50,139,242,.08);box-shadow:0 0 0 1px #fff8;box-sizing:border-box;overflow:hidden;display:none;`;
+  aiBox.style.cssText = `position:absolute;border:2.5px solid ${accent};border-radius:6px;background:rgba(50,139,242,.13);box-shadow:0 0 0 1.5px rgba(255,255,255,.88),0 2px 10px rgba(50,139,242,.28);box-sizing:border-box;overflow:hidden;display:none;`;
   const aiBoxScan = doc.createElement('span');
-  aiBoxScan.style.cssText = `position:absolute;bottom:0;left:0;height:2px;width:42%;background:${accent};display:none;`;
+  aiBoxScan.style.cssText = `position:absolute;bottom:0;left:0;height:2.5px;width:45%;background:${accent};display:none;`;
   aiBox.append(aiBoxScan);
+
   const aiRipple = doc.createElement('div');
-  aiRipple.style.cssText = `position:absolute;width:30px;height:30px;border:2px solid ${accent};border-radius:50%;background:#328bf226;opacity:0;display:none;`;
+  aiRipple.style.cssText = `position:absolute;width:38px;height:38px;border:2.5px solid ${accent};border-radius:50%;background:rgba(50,139,242,.22);box-shadow:0 0 0 1px rgba(255,255,255,.7);display:none;`;
+  const aiTouchDot = doc.createElement('div');
+  aiTouchDot.style.cssText = `position:absolute;width:12px;height:12px;border-radius:50%;background:${accent};border:2px solid #ffffff;box-shadow:0 1px 5px rgba(0,0,0,.42);box-sizing:border-box;display:none;`;
+
   const aiPtr = doc.createElement('div');
-  aiPtr.style.cssText = 'position:absolute;width:17px;height:21px;filter:drop-shadow(0 1px 2px #12243d55);transform-origin:0 0;display:none;';
+  aiPtr.style.cssText = 'position:absolute;width:19px;height:23px;filter:drop-shadow(0 2px 4px rgba(10,20,38,.55));transform-origin:0 0;display:none;';
   const ptrSvg = doc.createElementNS(SVG_NS, 'svg');
   ptrSvg.setAttribute('viewBox', '0 0 18 22');
-  ptrSvg.setAttribute('width', '17');
-  ptrSvg.setAttribute('height', '21');
+  ptrSvg.setAttribute('width', '19');
+  ptrSvg.setAttribute('height', '23');
   const ptrPath = doc.createElementNS(SVG_NS, 'path');
   ptrPath.setAttribute('d', 'M1 1L16 12L9.7 13L13 19L9.6 21L6.2 14.8L1.6 19Z');
   ptrPath.setAttribute('fill', accent);
   ptrPath.setAttribute('stroke', 'white');
-  ptrPath.setAttribute('stroke-width', '1.4');
+  ptrPath.setAttribute('stroke-width', '1.5');
   ptrPath.setAttribute('stroke-linejoin', 'round');
   ptrSvg.append(ptrPath);
   aiPtr.append(ptrSvg);
+
   const aiPill = doc.createElement('div');
-  aiPill.style.cssText = 'position:absolute;display:none;align-items:center;gap:6px;width:max-content;max-width:calc(100% - 12px);white-space:nowrap;overflow:hidden;color:#f4f7fb;background:#20252df5;border:1px solid #ffffff30;border-radius:999px;box-shadow:0 2px 7px rgba(0,0,0,.22);padding:4px 11px;font:500 12px/17px system-ui,sans-serif;';
+  aiPill.style.cssText = 'position:absolute;display:none;align-items:center;gap:6px;width:max-content;max-width:calc(100% - 14px);white-space:nowrap;overflow:hidden;color:#f8fafc;background:rgba(24,29,37,.94);border:1px solid rgba(255,255,255,.28);border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.38);padding:4px 11px;font:600 12px/17px system-ui,sans-serif;';
+  const aiPillDot = doc.createElement('span');
+  aiPillDot.style.cssText = `width:7px;height:7px;border-radius:50%;flex:none;background:#4da3ff;box-shadow:0 0 6px ${accent};`;
   const aiPillText = doc.createElement('span');
   aiPillText.style.cssText = 'min-width:0;overflow:hidden;text-overflow:ellipsis;';
   const aiPillArrow = doc.createElement('span');
-  aiPillArrow.style.cssText = 'font:600 14px/16px system-ui;color:#9ed2ff;display:none;';
-  aiPill.append(aiPillText, aiPillArrow);
-  overlay.append(aiTopScan, aiBox, aiRipple, aiPtr, aiPill);
+  aiPillArrow.style.cssText = 'font:700 14px/16px system-ui;color:#9ed2ff;display:none;';
+  aiPill.append(aiPillDot, aiPillText, aiPillArrow);
+  overlay.append(aiTopScan, aiTrailSvg, aiBox, aiRipple, aiTouchDot, aiPtr, aiPill);
 
   // Invisible IME textarea sink for full keyboard + Chinese/CJK IME composition
   const ime = doc.createElement('textarea');
@@ -623,14 +654,30 @@ export function mountArenaSurface(container, model) {
 
   container.append(root);
 
-  let disposed = false, composing = false, decodeSeq = 0, markTimer, rawRaf = 0, pendingRawFrame = null;
+  let disposed = false, composing = false, decodeSeq = 0, markTimer, fadeTimer, rawRaf = 0, pendingRawFrame = null;
   let frameAspect = isDevice ? 1080 / 2400 : 16 / 10;
-  let imgData = null;
-  let lastCurX = NaN, lastCurY = NaN, paintedMarkRef = null;
+  let imgData = null, imgData32 = null;
+  let lastCurX = NaN, lastCurY = NaN, paintedMarkRef = null, aiWorking = false;
   const reduceMotion = win.matchMedia('(prefers-reduced-motion: reduce)');
+  const cancelAnims = (...nodes) => {
+    for (const n of nodes) {
+      try { n?.getAnimations?.().forEach(a => a.cancel()); } catch {}
+    }
+  };
   const motion = (node, frames, duration, extra = {}) => {
     if (!reduceMotion.matches) node.animate?.(frames, { duration, easing: 'cubic-bezier(.2,.75,.25,1)', ...extra });
   };
+
+  function updateViewportRing() {
+    if (!isDevice || disposed) return;
+    if (aiWorking || activeMark) {
+      viewport.style.boxShadow = `0 8px 28px rgba(0,0,0,.32), 0 0 0 2.5px ${accent}, 0 0 18px rgba(50,139,242,.34)`;
+    } else if (model.focused) {
+      viewport.style.boxShadow = `0 8px 28px rgba(0,0,0,.30), 0 0 0 2px ${accent}`;
+    } else {
+      viewport.style.boxShadow = '0 8px 28px rgba(0,0,0,.28), 0 0 0 2px color-mix(in srgb,var(--vscode-foreground) 16%,transparent)';
+    }
+  }
 
   function focusSink() {
     if (disposed) return;
@@ -667,12 +714,41 @@ export function mountArenaSurface(container, model) {
   }
 
   let activeMark = null;
+  function scheduleMarkFade() {
+    clearTimeout(markTimer);
+    clearTimeout(fadeTimer);
+    if (!activeMark || aiWorking) return;
+    markTimer = setTimeout(() => {
+      if (disposed || aiWorking || !activeMark) return;
+      cancelAnims(overlay);
+      if (!reduceMotion.matches && overlay.animate) {
+        const anim = overlay.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 380, easing: 'ease-out' });
+        fadeTimer = setTimeout(() => {
+          anim.cancel();
+          overlay.style.opacity = '1';
+          activeMark = null;
+          positionMark(false);
+          updateViewportRing();
+        }, 390);
+      } else {
+        activeMark = null;
+        positionMark(false);
+        updateViewportRing();
+      }
+    }, 1550);
+  }
+
   function positionMark(animateNow = false) {
     const vr = viewport.getBoundingClientRect();
     const w = vr.width, h = vr.height;
     if (!activeMark || w < 16 || h < 16) {
       overlay.style.display = 'none';
+      overlay.style.opacity = '1';
       return;
+    }
+    if (animateNow && paintedMarkRef !== activeMark) {
+      cancelAnims(overlay, aiTopScan, aiBox, aiBoxScan, aiRipple, aiTouchDot, aiPtr, aiPill, aiPillArrow);
+      overlay.style.opacity = '1';
     }
     overlay.style.display = 'block';
     const act = activeMark.action || '';
@@ -690,77 +766,93 @@ export function mountArenaSurface(container, model) {
     }
 
     const rect = activeMark.rect;
+    const ptNorm = activeMark.point;
     const from = activeMark.from, to = activeMark.to;
     aiTopScan.style.display = 'none';
     aiBoxScan.style.display = 'none';
     aiRipple.style.display = 'none';
+    aiTouchDot.style.display = 'none';
+    aiTrailSvg.style.display = 'none';
 
     if (Array.isArray(rect) && rect.length === 4) {
       const [lx, ty, rw, rh] = rect;
       const left = Math.max(3, lx * w - 3), top = Math.max(3, ty * h - 3);
       const right = Math.min(w - 3, (lx + rw) * w + 3), bottom = Math.min(h - 3, (ty + rh) * h + 3);
-      const bw = Math.max(12, right - left), bh = Math.max(12, bottom - top);
+      const bw = Math.max(14, right - left), bh = Math.max(14, bottom - top);
       aiBox.style.display = 'block';
       Object.assign(aiBox.style, { left: `${Math.round(left)}px`, top: `${Math.round(top)}px`, width: `${Math.round(bw)}px`, height: `${Math.round(bh)}px` });
-      const px = Math.min(w - 15, right + 1), py = Math.min(h - 19, bottom - 3);
+      const cx = Array.isArray(ptNorm) && ptNorm.length === 2 ? ptNorm[0] * w : (left + right) / 2;
+      const cy = Array.isArray(ptNorm) && ptNorm.length === 2 ? ptNorm[1] * h : (top + bottom) / 2;
+      const px = Math.max(4, Math.min(w - 18, Math.round(cx)));
+      const py = Math.max(4, Math.min(h - 22, Math.round(cy)));
       aiPtr.style.display = 'block';
-      aiPtr.style.left = `${Math.round(px)}px`;
-      aiPtr.style.top = `${Math.round(py)}px`;
+      aiPtr.style.left = `${px}px`;
+      aiPtr.style.top = `${py}px`;
+      if (act === 'click') {
+        aiTouchDot.style.display = 'block';
+        aiTouchDot.style.left = `${Math.round(cx - 6)}px`;
+        aiTouchDot.style.top = `${Math.round(cy - 6)}px`;
+      }
       if (animateNow && paintedMarkRef !== activeMark) {
         paintedMarkRef = activeMark;
-        const dx = Number.isFinite(lastCurX) ? lastCurX - px : 14;
-        const dy = Number.isFinite(lastCurY) ? lastCurY - py : 16;
+        const dx = Number.isFinite(lastCurX) ? lastCurX - px : 18;
+        const dy = Number.isFinite(lastCurY) ? lastCurY - py : 20;
         motion(aiPtr, [{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'translate(0,0)' }], 230);
-        motion(aiBox, [{ opacity: 0, transform: 'scale(.95)' }, { opacity: 1, transform: 'scale(1)' }], 210);
+        motion(aiBox, [{ opacity: 0, transform: 'scale(.94)' }, { opacity: 1, transform: 'scale(1)' }], 210);
         if (act === 'click') {
           aiRipple.style.display = 'block';
-          aiRipple.style.left = `${Math.round((left + right) / 2 - 15)}px`;
-          aiRipple.style.top = `${Math.round((top + bottom) / 2 - 15)}px`;
-          motion(aiPtr, [{ scale: '1' }, { scale: '.72' }, { scale: '1' }], 220, { delay: 165 });
-          motion(aiRipple, [{ transform: 'scale(.2)', opacity: 1 }, { transform: 'scale(1.65)', opacity: 0 }], 480, { delay: 170 });
-        } else if (act === 'fill' || act === 'read') {
+          aiRipple.style.left = `${Math.round(cx - 19)}px`;
+          aiRipple.style.top = `${Math.round(cy - 19)}px`;
+          motion(aiPtr, [{ scale: '1' }, { scale: '.75' }, { scale: '1' }], 220, { delay: 140 });
+          motion(aiTouchDot, [{ transform: 'scale(.4)', opacity: 0.5 }, { transform: 'scale(1)', opacity: 1 }], 200);
+          motion(aiRipple, [{ transform: 'scale(.25)', opacity: 0.95 }, { transform: 'scale(1.65)', opacity: 0 }], 560, { delay: 120, iterations: 2 });
+        } else if (act === 'fill' || act === 'read' || act === 'open_url') {
           aiBoxScan.style.display = 'block';
-          motion(aiBoxScan, [{ transform: 'translateX(-100%)' }, { transform: 'translateX(250%)' }], 630, { iterations: 2 });
+          motion(aiBoxScan, [{ transform: 'translateX(-100%)' }, { transform: 'translateX(250%)' }], 620, { iterations: 3 });
         }
         motion(aiPill, [{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }], 175);
-        motion(overlay, [{ opacity: 1, offset: 0.8 }, { opacity: 0 }], 1900, { fill: 'forwards', easing: 'linear' });
       }
       lastCurX = px; lastCurY = py;
-      const pillW = aiPill.offsetWidth || 120, pillH = aiPill.offsetHeight || 26;
-      const pillY = top > pillH + 12 ? top - pillH - 8 : bottom + 8;
-      aiPill.style.left = `${Math.max(6, Math.min(w - pillW - 6, px - pillW / 2))}px`;
+      const pillW = aiPill.offsetWidth || 136, pillH = aiPill.offsetHeight || 26;
+      const pillY = top > pillH + 12 ? top - pillH - 8 : bottom + 10;
+      aiPill.style.left = `${Math.max(6, Math.min(w - pillW - 6, cx - pillW / 2))}px`;
       aiPill.style.top = `${Math.max(6, Math.min(h - pillH - 6, pillY))}px`;
     } else if (Array.isArray(from) && Array.isArray(to)) {
       aiBox.style.display = 'none';
       const sx = from[0] * w, sy = from[1] * h, ex = to[0] * w, ey = to[1] * h;
+      aiTrailSvg.style.display = 'block';
+      aiTrailLine.setAttribute('x1', String(Math.round(sx)));
+      aiTrailLine.setAttribute('y1', String(Math.round(sy)));
+      aiTrailLine.setAttribute('x2', String(Math.round(ex)));
+      aiTrailLine.setAttribute('y2', String(Math.round(ey)));
+      aiTrailHead.setAttribute('cx', String(Math.round(ex)));
+      aiTrailHead.setAttribute('cy', String(Math.round(ey)));
       aiPtr.style.display = 'block';
       aiPtr.style.left = `${Math.round(ex)}px`;
       aiPtr.style.top = `${Math.round(ey)}px`;
       if (animateNow && paintedMarkRef !== activeMark) {
         paintedMarkRef = activeMark;
-        motion(aiPtr, [{ transform: `translate(${sx - ex}px,${sy - ey}px)` }, { transform: 'translate(0,0)' }], 360);
+        motion(aiPtr, [{ transform: `translate(${sx - ex}px,${sy - ey}px)` }, { transform: 'translate(0,0)' }], 380);
         if (aiPillArrow.style.display !== 'none') {
           motion(aiPillArrow, [{ transform: 'translateY(0)' }, { transform: `translateY(${activeMark.up ? -4 : 4}px)` }, { transform: 'translateY(0)' }], 420, { iterations: 3 });
         }
         motion(aiPill, [{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }], 175);
-        motion(overlay, [{ opacity: 1, offset: 0.8 }, { opacity: 0 }], 1900, { fill: 'forwards', easing: 'linear' });
       }
       lastCurX = ex; lastCurY = ey;
-      aiPill.style.left = '12px';
+      const pillW = aiPill.offsetWidth || 136;
+      aiPill.style.left = `${Math.max(8, Math.round((w - pillW) / 2))}px`;
       aiPill.style.top = '12px';
     } else {
       aiBox.style.display = 'none';
       aiPtr.style.display = 'none';
-      aiPill.style.left = '12px';
+      aiTopScan.style.display = 'block';
+      const pillW = aiPill.offsetWidth || 136;
+      aiPill.style.left = `${Math.max(8, Math.round((w - pillW) / 2))}px`;
       aiPill.style.top = '12px';
       if (animateNow && paintedMarkRef !== activeMark) {
         paintedMarkRef = activeMark;
-        if (act === 'read') {
-          aiTopScan.style.display = 'block';
-          motion(aiTopScan, [{ transform: 'translateX(-100%)' }, { transform: 'translateX(250%)' }], 780, { iterations: 2 });
-        }
+        motion(aiTopScan, [{ transform: 'translateX(-100%)' }, { transform: 'translateX(240%)' }], 760, { iterations: 3 });
         motion(aiPill, [{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }], 175);
-        motion(overlay, [{ opacity: 1, offset: 0.8 }, { opacity: 0 }], 1900, { fill: 'forwards', easing: 'linear' });
       }
     }
   }
@@ -781,16 +873,15 @@ export function mountArenaSurface(container, model) {
       canvas.width = width;
       canvas.height = height;
       imgData = ctx.createImageData(width, height);
-      imgData.data.fill(255);
+      imgData32 = new Uint32Array(imgData.data.buffer);
+      imgData32.fill(0xff000000);
     }
     if (frame.kind === 3) {
       imgData.data.set(frame.rgba);
     } else {
-      const dst = imgData.data, rgb = frame.rgb;
-      for (let s = 0, d = 0, end = width * height * 3; s < end; s += 3, d += 4) {
-        dst[d] = rgb[s];
-        dst[d + 1] = rgb[s + 1];
-        dst[d + 2] = rgb[s + 2];
+      const rgb = frame.rgb, dst32 = imgData32;
+      for (let s = 0, p = 0, count = width * height; p < count; s += 3, p++) {
+        dst32[p] = 0xff000000 | (rgb[s + 2] << 16) | (rgb[s + 1] << 8) | rgb[s];
       }
     }
     ctx.putImageData(imgData, 0, 0);
@@ -802,31 +893,31 @@ export function mountArenaSurface(container, model) {
     height: 0,
     dpr: effectiveDpr(),
     focus: focusSink,
-    captureJpeg(quality) {
-      if (!canvas.width || !canvas.height) return null;
-      try {
-        const q = Math.max(0.25, Math.min(0.95, (Number(quality) || 78) / 100));
-        const dataUrl = canvas.toDataURL('image/jpeg', q);
-        const b64 = dataUrl.split(',')[1] || '';
-        if (!b64) return null;
-        const bin = atob(b64);
-        const arr = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-        return arr;
-      } catch {
-        return null;
-      }
+    captureJpegBlob(quality) {
+      if (!canvas.width || !canvas.height || typeof canvas.toBlob !== 'function') return Promise.resolve(null);
+      const q = Math.max(0.25, Math.min(0.92, (Number(quality) || 65) / 100));
+      return new Promise(resolve => {
+        try { canvas.toBlob(blob => resolve(blob || null), 'image/jpeg', q); }
+        catch { resolve(null); }
+      });
     },
     onCursor(cur) {
       if (!isDevice && !disposed) viewport.style.cursor = cur || 'default';
     },
+    onWorking(working) {
+      if (disposed) return;
+      aiWorking = Boolean(working);
+      updateViewportRing();
+      scheduleMarkFade();
+    },
     onMark(mark) {
       if (disposed) return;
       clearTimeout(markTimer);
-      const rem = (mark?.time || 0) + 1950 - Date.now();
-      activeMark = rem > 0 ? mark : null;
+      clearTimeout(fadeTimer);
+      activeMark = mark || null;
       positionMark(true);
-      if (activeMark) markTimer = setTimeout(() => { activeMark = null; positionMark(false); }, rem);
+      updateViewportRing();
+      scheduleMarkFade();
     },
     onFrame(frame) {
       if (disposed || !frame) return;
@@ -875,8 +966,16 @@ export function mountArenaSurface(container, model) {
 
   const buttonName = b => b === 2 ? 'right' : b === 1 ? 'middle' : b === 0 ? 'left' : 'none';
 
+  stage.addEventListener('pointerdown', e => {
+    if (e.target === stage) {
+      e.preventDefault();
+      focusSink();
+    }
+  });
+
   viewport.addEventListener('pointerdown', e => {
     if (e.button > 2) return;
+    e.preventDefault();
     focusSink();
     try { viewport.setPointerCapture(e.pointerId); } catch {}
     ime.style.left = `${Math.max(0, e.offsetX)}px`;
@@ -948,8 +1047,8 @@ export function mountArenaSurface(container, model) {
     });
   }, { passive: false });
 
-  ime.addEventListener('focus', () => model.setFocused(true));
-  ime.addEventListener('blur', () => model.setFocused(false));
+  ime.addEventListener('focus', () => { model.setFocused(true); updateViewportRing(); });
+  ime.addEventListener('blur', () => { model.setFocused(false); updateViewportRing(); });
 
   ime.addEventListener('compositionstart', () => { composing = true; });
   ime.addEventListener('compositionupdate', e => {
@@ -1059,6 +1158,7 @@ export function mountArenaSurface(container, model) {
       win.cancelAnimationFrame(resizeRaf);
       win.cancelAnimationFrame(rawRaf);
       clearTimeout(markTimer);
+      clearTimeout(fadeTimer);
       ro.disconnect();
       zoomSub.dispose();
       unregister();

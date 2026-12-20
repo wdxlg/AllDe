@@ -72,7 +72,7 @@ function formatBrowserSnapshot(data) {
 }
 async function release(p){
   if(p.closed)return;
-  p.closed=true; clearTimeout(p.timer); clearTimeout(p.poll); clearInterval(p.heartbeat); pages.delete(p.id);
+  p.closed=true; clearTimeout(p.timer); clearTimeout(p.poll); clearInterval(p.heartbeat); clearInterval(p.watch); pages.delete(p.id);
   p.kill.abort();
   try { p.stream?.session?.dispose?.(); } catch {}
   try { await p.driver?.dispose?.(); } catch { /* Never close other tabs or stop the device. */ }
@@ -181,16 +181,16 @@ function emulator(p,call){
   const sensitive=n=>n.password===true||/\bpassword\b|密码|支付|信用卡|银行卡/i.test([n.resourceId,n.desc,n.hint,n.class].join(' '));
   const fingerprint=n=>[n.resourceId,n.class,n.x,n.y,n.text,n.desc].join('\0');
   return {
-    frame:async signal=>(await send('screenshot',undefined,signal)).base64,
+    frame:async signal=>(await p.stream?.fastScreenshotPng?.())||(await send('screenshot',undefined,signal)).base64,
     async operate(a,signal,onPreview){
       const op=a.action; let extra, facts;
       const ios=p.platform==='ios';
       if(ios&&!['open','read','screenshot','key'].includes(op))throw Error('当前 Arena iOS 后台只提供画面和受支持的设备按键，不支持此动作');
       const W=()=>p.width||1080, H=()=>p.height||2400;
-      const normBox=(cx,cy,bw=120,bh=84)=>{
+      const normBox=(cx,cy,bw=96,bh=96)=>{
         const w=W(), h=H();
-        const rw=Math.min(0.86,Math.max(0.06,bw/w)), rh=Math.min(0.5,Math.max(0.032,bh/h));
-        return [Math.max(0.01,Math.min(1-rw-0.01,cx/w-rw/2)), Math.max(0.01,Math.min(1-rh-0.01,cy/h-rh/2)), rw, rh];
+        const rw=Math.min(0.86,Math.max(0.055,bw/w)), rh=Math.min(0.5,Math.max(0.032,bh/h));
+        return [Math.max(0.008,Math.min(1-rw-0.008,cx/w-rw/2)), Math.max(0.008,Math.min(1-rh-0.008,cy/h-rh/2)), rw, rh];
       };
       const nodeRect=n=>{
         if(Array.isArray(n?.bounds)&&n.bounds.length===4){
@@ -209,7 +209,7 @@ function emulator(p,call){
         if(!Number.isInteger(x)||!Number.isInteger(y)||x<0||y<0||x>=maxW||y>=maxH)throw Error('请按最新原图尺寸提供坐标');
         return {x,y};
       };
-      const durationMs=Math.max(50,Math.min(5000,a.durationMs??(op==='longpress'?700:380)));
+      const durationMs=Math.max(50,Math.min(5000,a.durationMs??(op==='longpress'?700:280)));
       if(op==='tap'||op==='longpress'){
         let {x,y}=a, picked;
         if(a.ref){
@@ -226,35 +226,47 @@ function emulator(p,call){
         }
         const pt=point(x,y);
         const label=picked?safe(picked.text||picked.desc||''):'';
-        facts={rect:picked?nodeRect(picked):normBox(pt.x,pt.y),role:label?` · ${label.slice(0,18)}`:'控件'};
+        facts={rect:picked?nodeRect(picked):normBox(pt.x,pt.y,92,92),point:[pt.x/W(),pt.y/H()],role:label?` · ${label.slice(0,22)}`:` (${pt.x}, ${pt.y})`};
         await onPreview?.(facts);
-        await send(op,{...pt,durationMs},signal);
+        const fastOk = op==='tap'
+          ? await p.stream?.fastTap?.(pt.x,pt.y,durationMs)
+          : await p.stream?.fastLongPress?.(pt.x,pt.y,durationMs);
+        if(!fastOk) await send(op,{...pt,durationMs},signal);
       }else if(['swipe','drag','scroll'].includes(op)){
         const auto=op==='scroll', down=a.direction!=='up', curW=W(), curH=H();
-        const start=auto?point(curW>>1,Math.floor(curH*(down ? .8 : .25))):point(a.x,a.y);
-        const end=auto?point(start.x,Math.floor(curH*(down ? .25 : .8))):point(a.x2,a.y2);
-        facts={from:[start.x/curW,start.y/curH],to:[end.x/curW,end.y/curH],up:end.y<start.y};
+        const start=auto?point(curW>>1,Math.floor(curH*(down ? .78 : .26))):point(a.x,a.y);
+        const end=auto?point(start.x,Math.floor(curH*(down ? .26 : .78))):point(a.x2,a.y2);
+        facts={from:[start.x/curW,start.y/curH],to:[end.x/curW,end.y/curH],up:end.y<start.y,role:auto?'':` (${start.x},${start.y} → ${end.x},${end.y})`};
         await onPreview?.(facts);
-        await send(auto?'swipe':op,{x1:start.x,y1:start.y,x2:end.x,y2:end.y,durationMs},signal);
+        const fastOk = op!=='drag' && await p.stream?.fastSwipe?.(start.x,start.y,end.x,end.y,durationMs);
+        if(!fastOk) await send(auto?'swipe':op,{x1:start.x,y1:start.y,x2:end.x,y2:end.y,durationMs},signal);
       }else if(op==='text'){
         const tree=await snapshot(signal).catch(()=>[]);
         const fields=tree.filter(n=>n.focused);
         if(fields.some(f=>f.password===true||sensitive(f)))throw Error('当前聚焦控件为密码或支付敏感字段，禁止自动输入');
-        facts={rect:fields[0]?nodeRect(fields[0]):null,role:'输入框'};
+        const previewTxt=safe(a.text).replace(/\s+/g,' ').trim().slice(0,18);
+        facts={rect:fields[0]?nodeRect(fields[0]):[0.08,0.06,0.84,0.075],point:fields[0]?[fields[0].x/W(),fields[0].y/H()]:undefined,role:previewTxt?`「${previewTxt}」`:' · 输入框'};
         await onPreview?.(facts);
-        await send('text',{text:a.text,method:'auto'},signal);
+        const fastOk = await p.stream?.fastText?.(a.text);
+        if(!fastOk) await send('text',{text:a.text,method:'auto'},signal);
       }else if(op==='key'){
         if(!a.key)throw Error('缺少按键');
-        facts={role:` · ${a.key}`};
+        const keyNames={home:'主页',back:'返回',recents:'多任务',enter:'回车',del:'退格',tab:'Tab',space:'空格',up:'上',down:'下',left:'左',right:'右',volume_up:'音量+',volume_down:'音量-'};
+        facts={role:` · ${keyNames[a.key]||a.key}`};
         await onPreview?.(facts);
-        await send('key',{key:a.key},signal);
+        const fastOk = await p.stream?.fastKey?.(a.key);
+        if(!fastOk) await send('key',{key:a.key},signal);
       }else if(op==='open_url'){
         if(a.package&&!/^[a-zA-Z][\w]*(?:\.[\w]+)+$/.test(a.package))throw Error('应用包名无效');
-        facts={role:a.package?` · ${a.package}`:''};await onPreview?.(facts);
+        let hostLabel=''; try{hostLabel=new URL(a.url).hostname;}catch{}
+        facts={rect:[0.06,0.042,0.88,0.062],role:hostLabel?` · ${hostLabel}`:(a.package?` · ${a.package}`:'')};
+        await onPreview?.(facts);
         await send('open-url',{url:a.url,...(a.package?{package:a.package}:{})},signal);
       }else if(op==='launch_app'){
         if(!/^[a-zA-Z][\w]*(?:\.[\w]+)+$/.test(a.package??''))throw Error('应用包名无效');
-        facts={role:` · ${a.package}`};await onPreview?.(facts);
+        const appNames={'com.android.chrome':'Chrome','tv.danmaku.bili':'哔哩哔哩','com.google.android.youtube':'YouTube','com.android.vending':'Play 商店','com.android.settings':'设置'};
+        facts={rect:[0.22,0.40,0.56,0.14],role:` · ${appNames[a.package]||a.package}`};
+        await onPreview?.(facts);
         await send('launch-app',{package:a.package},signal);
       }else if(op==='apps'||op==='screen'){
         facts={role:''};await onPreview?.(facts);
@@ -419,11 +431,23 @@ export async function runArena(name,a,actor,resource,turn,signal){
     const newId=open?pageId:id();
     const idleMinutes=a.idle_minutes??10;
     const mSc=String(target?.screen||'').match(/(\d+)\s*[×xX]\s*(\d+)/);
-    const created={id:newId,chat,scope,name,kill:new AbortController(),seq:0,missed:0,device:target?.name,deviceMeta:target,platform:target?.platform,width:mSc?+mSc[1]:1080,height:mSc?+mSc[2]:2400,startedInBackground:wasOffline,idleMinutes,renewed:Date.now()};
+    const created={id:newId,chat,scope,name,kill:new AbortController(),seq:0,missed:0,device:target?.name,deviceMeta:target,platform:target?.platform,width:mSc?+mSc[1]:1080,height:mSc?+mSc[2]:2400,startedInBackground:wasOffline,idleMinutes,renewed:Date.now(),leaseAcquired:false};
     pages.set(created.id,created); addDeviceSession(created.device,created);
     created.call=call;
     created.heartbeat=setInterval(()=>{if(!created.closed)void renewBrowser(created,AbortSignal.timeout(8000)).catch(()=>release(created));},120000);
     created.heartbeat.unref?.();
+    created.watch=setInterval(async()=>{
+      if(created.closed||!pages.has(created.id)){clearInterval(created.watch);return;}
+      if(!created.leaseAcquired)return;
+      try{
+        const st=await created.call('/lease_status',{lease:created.id},AbortSignal.timeout(3500));
+        if(st&&(st.emulatorRunning===false||st.active===false)){
+          clearInterval(created.watch);
+          await release(created);
+        }
+      }catch{}
+    },4000);
+    created.watch.unref?.();
     createdNew=true;
     return created;
   };
@@ -477,6 +501,7 @@ export async function runArena(name,a,actor,resource,turn,signal){
     check(p,bound);
     if(createdNew&&device){
       await p.call('/emulator_lease',{lease:p.id,device:p.device,action:'acquire',startedInBackground:p.startedInBackground,idle_minutes:p.idleMinutes+2},bound);
+      p.leaseAcquired=true;
     }else if(!createdNew){
       await renewBrowser(p,bound);
     }
@@ -499,7 +524,12 @@ export async function runArena(name,a,actor,resource,turn,signal){
     }
     check(p,bound);
     const driverArg = (device && reusedExisting && a.action === 'open') ? {...a, action: 'read'} : a;
-    const runOp = () => p.driver.operate(driverArg,bound,facts=>display(p,{facts,indicateCaption:caption,action:uiAction,operator:actor.browserOperator,passive:true}).catch(()=>{}));
+    let previewShown = false;
+    const runOp = () => p.driver.operate(driverArg,bound,facts=>{
+      previewShown = true;
+      const liveCaption = caption ? (caption + (facts?.role || '')) : '';
+      return display(p,{facts,caption:liveCaption||caption,indicateCaption:caption,action:uiAction,operator:actor.browserOperator,passive:true}).catch(()=>{});
+    });
     const data = device ? await withDeviceQueue(p.device,bound,runOp) : await runOp();
     if(!device&&data?.url)p.url=data.url;
     check(p,bound);
@@ -508,7 +538,7 @@ export async function runArena(name,a,actor,resource,turn,signal){
     p.width=image.width??data.width??p.width;p.height=image.height??data.height??p.height;
     check(p,bound);
     if(!await display(p,{jpeg:image.data,streamUrl:p.stream?.streamUrl,pageUrl:data?.url,title:device?undefined:data?.title,canGoBack:data?.canGoBack,canGoForward:data?.canGoForward,
-      facts:data?.facts,indicateCaption:caption,action:uiAction,operator:actor.browserOperator}))throw Error('已停止共享');
+      ...(previewShown?{}:{facts:data?.facts,indicateCaption:caption}),action:uiAction,operator:actor.browserOperator}))throw Error('已停止共享');
     p.uncertain=false;
     if(name==='arena_browser'){
       const inspectDetail=inspect&&data?.facts?` · ${data.facts.role}：${data.facts.visible?(data.facts.covered?'中心被遮挡':'视口内可见'):'当前视口不可见'}，${data.facts.disabled?'已禁用':'未标记禁用'}`:'';
