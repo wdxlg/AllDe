@@ -1079,6 +1079,85 @@ function ocFbHold(ref) {
     for (const [kk, r] of ocFbRefs) { if (ocFbRefs.size <= 30) break; if (r.object?.requestInProgress?.get?.()) continue; ocFbRefs.delete(kk); try { r.dispose(); } catch {} }
   }
 }
+function ocFbColorHex(c) {
+  if (!c) return "";
+  const rgba = c.rgba;
+  if (rgba && typeof rgba.r === "number") {
+    const a = typeof rgba.a === "number" ? rgba.a : 1;
+    if (a <= 0.005) return "";
+    const hx = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
+    const rgb = "#" + hx(rgba.r) + hx(rgba.g) + hx(rgba.b);
+    return a >= 0.996 ? rgb : rgb + hx(a * 255);
+  }
+  const s = String(c).trim();
+  return /^#[0-9a-fA-F]{3,8}$/.test(s) && !/^(?:#[0-9a-fA-F]{6}00|#[0-9a-fA-F]{3}0)$/i.test(s) ? s : "";
+}
+function ocFbLiveThemeSnapshot(themeService) {
+  try {
+    const theme = themeService?.getColorTheme?.();
+    if (!theme) return null;
+    const t = String(theme.type || "dark");
+    const themeKind = t === "light" ? 1 : t === "hcDark" ? 3 : t === "hcLight" ? 4 : 2;
+    const hex = (id) => { try { return ocFbColorHex(theme.getColor?.(id)); } catch { return ""; } };
+    return {
+      themeKind,
+      themeId: String(theme.id || ""),
+      themeLabel: String(theme.label || ""),
+      themeColors: {
+        page: hex("editor.background") || hex("sideBar.background"),
+        bg: hex("sideBar.background") || hex("surface.background") || hex("editorWidget.background") || hex("editor.background"),
+        fg: hex("foreground") || hex("editor.foreground"),
+        fgStrong: hex("editor.foreground") || hex("sideBarTitle.foreground") || hex("foreground"),
+        mu: hex("descriptionForeground") || hex("sideBar.foreground"),
+        bd: hex("widget.border") || hex("surface.border") || hex("panel.border") || hex("sideBar.border") || hex("contrastBorder"),
+        hv: hex("list.hoverBackground") || hex("toolbar.hoverBackground"),
+        sel: hex("quickInputList.focusBackground") || hex("list.activeSelectionBackground") || hex("menu.selectionBackground"),
+        selFg: hex("quickInputList.focusForeground") || hex("list.activeSelectionForeground") || hex("menu.selectionForeground"),
+        scrollbar: hex("scrollbarSlider.background"),
+        scrollbarHover: hex("scrollbarSlider.hoverBackground"),
+        scrollbarActive: hex("scrollbarSlider.activeBackground"),
+        ac: hex("button.background") || hex("focusBorder") || hex("textLink.foreground"),
+        acHv: hex("button.hoverBackground"),
+        acFg: hex("button.foreground"),
+        focus: hex("focusBorder") || hex("button.background") || hex("textLink.foreground"),
+        inp: hex("agentsChatInput.background") || hex("input.background"),
+        inpFg: hex("input.foreground") || hex("foreground"),
+        inpBd: hex("agentsChatInput.border") || hex("input.border") || hex("widget.border"),
+        menu: hex("quickInput.background") || hex("menu.background") || hex("editorWidget.background"),
+        menuFg: hex("menu.foreground") || hex("quickInput.foreground") || hex("foreground"),
+        code: hex("textCodeBlock.background"),
+        link: hex("textLink.foreground"),
+        req: hex("chat.requestBubbleBackground"),
+        err: hex("errorForeground"),
+        warn: hex("editorWarning.foreground") || hex("notificationsWarningIcon.foreground"),
+        ok: hex("testing.iconPassed") || hex("gitDecoration.addedResourceForeground") || hex("charts.green")
+      }
+    };
+  } catch {
+    return null;
+  }
+}
+{
+  class FloatBallThemeBridgeContribution {
+    constructor(themeService, commandService) {
+      let timer = 0;
+      const push = () => {
+        clearTimeout(timer);
+        timer = 0;
+        const snap = ocFbLiveThemeSnapshot(themeService);
+        if (snap) void Promise.resolve(commandService.executeCommand("allde.floatball.pushTheme", snap)).catch(() => {});
+      };
+      const schedule = (ms) => { clearTimeout(timer); timer = setTimeout(push, ms); };
+      const sub = themeService.onDidColorThemeChange?.(() => schedule(24));
+      schedule(120);
+      const retry = setTimeout(push, 1500);
+      this.dispose = () => { clearTimeout(timer); clearTimeout(retry); sub?.dispose?.(); };
+    }
+  }
+  IThemeService(FloatBallThemeBridgeContribution, undefined, 0);
+  ICommandService(FloatBallThemeBridgeContribution, undefined, 1);
+  registerWorkbenchContribution2("allde.floatBall.themeBridge", FloatBallThemeBridgeContribution, WorkbenchPhase.AfterRestored);
+}
 CommandsRegistry.registerCommand("allde.chat.floatBall", async (accessor, args) => {
   const a = args && typeof args === "object" ? args : {};
   const action = String(a.action || "state");
@@ -1106,6 +1185,7 @@ CommandsRegistry.registerCommand("allde.chat.floatBall", async (accessor, args) 
     list.sort((p, q) => String(p.metadata.name || p.metadata.id).localeCompare(String(q.metadata.name || q.metadata.id)));
     return ocPickerModelEntries(lms, list);
   };
+  if (action === "theme") return ocFbLiveThemeSnapshot(accessor.get(IThemeService));
   if (action === "manageProviders") { await commands.executeCommand("allde.manageProviders"); return { ok: true }; }
   if (action === "ctx") return ocFbCtxList(accessor);
   // fb-mic-20261126：悬浮球麦克风右键菜单与聊天麦克风右键菜单共用设置（工作台 localStorage 的 hark.dictation.*）
@@ -1142,7 +1222,8 @@ CommandsRegistry.registerCommand("allde.chat.floatBall", async (accessor, args) 
     } catch {}
     let effort = null;
     try { effort = ocFbEffort(target?.configView, lms, a.model || picked); } catch {}
-    return { supported: 1, models: models(), model: picked, modes, mode, effort, sessionResource: String(target?.model.sessionResource || "") };
+    const liveTheme = ocFbLiveThemeSnapshot(accessor.get(IThemeService));
+    return { supported: 1, models: models(), model: picked, modes, mode, effort, sessionResource: String(target?.model.sessionResource || ""), ...(liveTheme ? { themeKind: liveTheme.themeKind, themeColors: liveTheme.themeColors } : {}) };
   }
   if (action === "createTemporary") {
     if (ocFbTemporaryRef) await ocFbReleaseTemporary(chatService, ocFbTemporaryRef.object.sessionResource.toString());

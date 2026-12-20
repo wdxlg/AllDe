@@ -79,15 +79,20 @@ contextBridge.exposeInMainWorld("ocfb", {
 });
 `;
 var OCFB_ICON = '<svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><path d="M6.4 5.5L3 9l3.4 3.5M11.6 5.5L15 9l-3.4 3.5"/><path d="M10.1 4.6L7.9 13.4"/></svg>';
-function ocfbHexOk(v) { return typeof v === "string" && /^#[0-9a-fA-F]{3,8}$/.test(v.trim()) ? v.trim() : ""; }
+function ocfbHexOk(v) {
+  const s = typeof v === "string" ? v.trim() : "";
+  if (!/^#[0-9a-fA-F]{3,8}$/.test(s)) return "";
+  if (/^(?:#[0-9a-fA-F]{6}00|#[0-9a-fA-F]{3}0)$/i.test(s)) return "";
+  return s;
+}
 // 主题色可能带透明度（如 toolbar.hoverBackground #5a5d5e50），透明窗口里直接用会把球心变透明：一律叠到下层色上压成不透明色
 function ocfbRgba(v) { let h = String(v || "").trim().replace(/^#/, ""); if (h.length === 3 || h.length === 4) h = h.split("").map((c) => c + c).join(""); if (!/^[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(h)) return null; return [0, 2, 4, 6].map((i) => (i < h.length ? parseInt(h.slice(i, i + 2), 16) : 255)); }
 function ocfbSolid(c, under) { const a = ocfbRgba(c); if (!a) return c; const u = ocfbRgba(under) || [0, 0, 0, 255]; const t = a[3] / 255; return "#" + [0, 1, 2].map((i) => Math.round(a[i] * t + u[i] * (1 - t)).toString(16).padStart(2, "0")).join(""); } // AllDe floatball-solid-size-20261217
 function ocfbPalette(kind, tc) {
   const light = kind === 1 || kind === 4;
   const base = light
-    ? { bg: "#f8f8f8", hv: "#eaeaea", bd: "#e2e2e2", fg: "#333333", mu: "#616161", ac: "#005fb8", inp: "#ffffff", inpBd: "#cecece", page: "#ffffff", sh: "rgba(0,0,0,.16)" }
-    : { bg: "#252526", hv: "#2d2e30", bd: "#3c3c3c", fg: "#cccccc", mu: "#969696", ac: "#0078d4", inp: "#1e1e1e", inpBd: "#3c3c3c", page: "#1e1e1e", sh: "rgba(0,0,0,.44)" };
+    ? { bg: "#f6f8fc", hv: "#eaeff7", bd: "#dce2ec", fg: "#191d24", mu: "#5e6675", ac: "#0067c0", acHv: "#005ba8", acFg: "#ffffff", inp: "#ffffff", inpBd: "#d8dee9", page: "#ffffff", menu: "#ffffff", sh: "rgba(15,28,52,.15)" }
+    : { bg: "#141720", hv: "#202534", bd: "#2a3042", fg: "#e4e8ef", mu: "#959eae", ac: "#297aa0", acHv: "#318cb6", acFg: "#ffffff", inp: "#1e222e", inpBd: "#2c3346", page: "#191d27", menu: "#1e2330", sh: "rgba(0,0,0,.46)" };
   if (tc && typeof tc === "object") {
     if (ocfbHexOk(tc.bg)) base.bg = ocfbHexOk(tc.bg);
     if (ocfbHexOk(tc.hv)) base.hv = ocfbHexOk(tc.hv);
@@ -95,14 +100,21 @@ function ocfbPalette(kind, tc) {
     if (ocfbHexOk(tc.fg)) base.fg = ocfbHexOk(tc.fg);
     if (ocfbHexOk(tc.mu)) base.mu = ocfbHexOk(tc.mu);
     if (ocfbHexOk(tc.ac)) base.ac = ocfbHexOk(tc.ac);
+    if (ocfbHexOk(tc.acHv)) base.acHv = ocfbHexOk(tc.acHv);
+    if (ocfbHexOk(tc.acFg)) base.acFg = ocfbHexOk(tc.acFg);
     if (ocfbHexOk(tc.inp)) base.inp = ocfbHexOk(tc.inp);
     if (ocfbHexOk(tc.inpBd)) base.inpBd = ocfbHexOk(tc.inpBd);
     if (ocfbHexOk(tc.page)) base.page = ocfbHexOk(tc.page);
+    if (ocfbHexOk(tc.menu)) base.menu = ocfbHexOk(tc.menu);
   }
-  base.page = ocfbSolid(base.page, light ? "#ffffff" : "#1e1e1e");
+  base.page = ocfbSolid(base.page, light ? "#ffffff" : "#191d27");
   base.bg = ocfbSolid(base.bg, base.page);
+  base.menu = ocfbSolid(base.menu, base.bg);
   base.hv = ocfbSolid(base.hv, base.bg);
   base.inp = ocfbSolid(base.inp, base.bg);
+  base.bd = ocfbSolid(base.bd, base.bg);
+  base.inpBd = ocfbSolid(base.inpBd, base.inp);
+  base.ac = ocfbSolid(base.ac, base.bg);
   return base;
 }
 function ocfbInstallPerimeterViz(targetEl, opts) {
@@ -399,11 +411,11 @@ function ocfbMenuHtml(kind, tc) {
 :root{--bg:${p.bg};--hv:${p.hv};--bd:${p.bd};--fg:${p.fg};--mu:${p.mu};--ac:${p.ac};--inp:${p.inp};--inpBd:${p.inpBd};--page:${p.page};--sh:${p.sh};--ox:0px;--oy:0px;--mdx:0px;--mdy:-6px}
 *{box-sizing:border-box}
 html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none;font:12.5px/1.4 "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;color:var(--fg);-webkit-font-smoothing:antialiased}
-#m{position:absolute;top:${OCFB_PAD}px;left:${OCFB_PAD}px;width:232px;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:6px;box-shadow:0 8px 24px var(--sh);padding:4px;overflow:hidden;transform-origin:var(--ox) var(--oy);will-change:transform,opacity,width;transform:translate3d(0,0,0) scale(1);opacity:1;
+#m{position:absolute;top:${OCFB_PAD}px;left:${OCFB_PAD}px;width:232px;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:10px;box-shadow:0 10px 28px var(--sh);padding:4px;overflow:hidden;transform-origin:var(--ox) var(--oy);will-change:transform,opacity,width;transform:translate3d(0,0,0) scale(1);opacity:1;
 transition:transform .21s cubic-bezier(.16,1,.3,1),opacity .14s cubic-bezier(.2,0,0,1),width .2s cubic-bezier(.2,0,0,1)}
 #m.align-right{left:auto;right:${OCFB_PAD}px}
 #m.align-bottom{top:auto;bottom:${OCFB_PAD}px}
-#m.save-mode{width:364px;padding:0;border-radius:7px}
+#m.save-mode{width:364px;padding:0;border-radius:11px}
 #ed input[hidden],#ed button[hidden]{display:none}
 #pParts{display:flex;flex-wrap:wrap;gap:5px;max-height:74px;overflow-y:auto;overflow-x:hidden}#pParts:empty{display:none}
 /* AllDe scrollbar-round-20261217：与 module-0471 OC_SCROLLBAR_CSS 同参数的副本（本文档独立，主界面的统一样式进不来） */
@@ -438,7 +450,7 @@ transition:transform .21s cubic-bezier(.16,1,.3,1),opacity .14s cubic-bezier(.2,
 #m.closing{transform:translate3d(var(--mdx),var(--mdy),0) scale(.92)!important;opacity:0!important;pointer-events:none!important;transition:transform .14s cubic-bezier(.32,0,.67,0),opacity .12s ease-in!important}
 .sec-hd{display:flex;align-items:center;justify-content:space-between;height:20px;padding:0 8px;margin-top:2px;font-size:11px;font-weight:600;letter-spacing:.02em;color:var(--mu)}
 .sec-hd .cnt{font-weight:400;opacity:.75;font-variant-numeric:tabular-nums}
-.i{display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;border-radius:4px;cursor:pointer;min-width:0;transition:background-color .1s ease,color .1s ease,transform .08s ease}
+.i{display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;border-radius:6px;cursor:pointer;min-width:0;transition:background-color .1s ease,color .1s ease,transform .08s ease}
 .i:hover{background:var(--hv)}
 .i:active{transform:scale(.985)}
 .i svg{width:15px;height:15px;fill:none;stroke:var(--mu);stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round;flex:none;transition:stroke .1s ease}
@@ -532,7 +544,7 @@ transition:transform .21s cubic-bezier(.16,1,.3,1),opacity .14s cubic-bezier(.2,
 </div>
 </div><script>
 const m=document.getElementById("m"),lv=document.getElementById("lv"),pwrap=document.getElementById("pwrap"),plist=document.getElementById("plist"),pcnt=document.getElementById("pcnt"),voiceRow=document.getElementById("voiceRow");
-const menuViz=(${ocfbInstallPerimeterViz.toString()})(m,{shape:"rect",radius:6,ocfb:window.ocfb});
+const menuViz=(${ocfbInstallPerimeterViz.toString()})(m,{shape:"rect",radius:10,ocfb:window.ocfb});
 let liveVoiceOn=false;
 function paintLiveVoice(on){liveVoiceOn=!!on;if(voiceRow){voiceRow.classList.toggle("on",liveVoiceOn);voiceRow.setAttribute("aria-checked",String(liveVoiceOn));}}
 window.ocfb.on("ocfb:live-voice",v=>paintLiveVoice(v&&v.enabled));
@@ -752,10 +764,10 @@ function ocfbTipHtml(kind, tc) {
 :root{--bg:${p.bg};--hv:${p.hv};--bd:${p.bd};--fg:${p.fg};--mu:${p.mu};--ac:${p.ac};--inp:${p.inp};--sh:${p.sh}}
 *{box-sizing:border-box}
 html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;pointer-events:none;user-select:none;-webkit-user-select:none;font:12px/1.45 "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;color:var(--fg);-webkit-font-smoothing:antialiased}
-#tip{position:absolute;top:${OCFB_PAD}px;left:${OCFB_PAD}px;max-width:300px;min-width:96px;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:5px;box-shadow:0 6px 20px var(--sh);opacity:0;transform:translate3d(0,3px,0);transition:opacity .12s cubic-bezier(.2,0,0,1),transform .14s cubic-bezier(.16,1,.3,1);overflow:hidden}
+#tip{position:absolute;top:${OCFB_PAD}px;left:${OCFB_PAD}px;max-width:300px;min-width:96px;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:8px;box-shadow:0 8px 24px var(--sh);opacity:0;transform:translate3d(0,3px,0);transition:opacity .12s cubic-bezier(.2,0,0,1),transform .14s cubic-bezier(.16,1,.3,1);overflow:hidden}
 #tip.show{opacity:1;transform:translate3d(0,0,0)}
 #tip.simple{min-width:0;max-width:260px}
-#tip.voice{min-width:148px;max-width:316px;border-radius:9px;border-color:color-mix(in srgb,var(--ac) 38%,var(--bd));box-shadow:0 8px 26px var(--sh)}
+#tip.voice{min-width:148px;max-width:316px;border-radius:10px;border-color:color-mix(in srgb,var(--ac) 38%,var(--bd));box-shadow:0 10px 28px var(--sh)}
 #tip.voice.ai{border-color:color-mix(in srgb,#2ed99a 44%,var(--bd))}
 .vc{display:flex;flex-direction:column;gap:4px;padding:7px 11px}
 .vc-st{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--mu);line-height:1.35}
@@ -851,20 +863,20 @@ function ocfbWaitHtml(kind, message, tc) {
 :root{--ox:100%;--oy:100%;--tx:0px;--ty:0px}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:transparent;overflow:hidden;font:13px/1.5 "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif;-webkit-font-smoothing:antialiased}
-#app{position:absolute;inset:${OCFB_PAD}px;display:flex;flex-direction:column;background:${p.page};color:${p.fg};border:1px solid ${p.bd};border-radius:8px;box-shadow:0 8px 24px ${p.sh};overflow:hidden;transform-origin:var(--ox) var(--oy);will-change:transform,opacity;transform:translate3d(0,0,0) scale(1);opacity:1;transition:transform .25s cubic-bezier(.16,1,.3,1),opacity .17s cubic-bezier(.2,0,0,1)}
+#app{position:absolute;inset:${OCFB_PAD}px;display:flex;flex-direction:column;background:${p.page};color:${p.fg};border:1px solid ${p.bd};border-radius:12px;box-shadow:0 10px 30px ${p.sh};overflow:hidden;transform-origin:var(--ox) var(--oy);will-change:transform,opacity;transform:translate3d(0,0,0) scale(1);opacity:1;transition:transform .25s cubic-bezier(.16,1,.3,1),opacity .17s cubic-bezier(.2,0,0,1)}
 #app.closed{transform:translate3d(var(--tx),var(--ty),0) scale(.76);opacity:0;pointer-events:none;transition:transform .19s cubic-bezier(.32,0,.67,0),opacity .15s ease-in}
-#app{--r:20px;--cx:clamp(var(--r),var(--ox,50%),calc(100% - var(--r)));--cy:clamp(var(--r),var(--oy,50%),calc(100% - var(--r)));clip-path:inset(-14px round 8px);transition:clip-path 240ms cubic-bezier(.2,.82,.22,1), opacity 160ms ease-out, transform 240ms cubic-bezier(.2,.82,.22,1)}#app.closed{transform:scale(.985);clip-path:inset(calc(var(--cy) - var(--r)) calc(100% - var(--cx) - var(--r)) calc(100% - var(--cy) - var(--r)) calc(var(--cx) - var(--r)) round var(--r));transition:clip-path 180ms cubic-bezier(.34,0,.55,1), opacity 150ms ease-in, transform 180ms ease-in}
-.t{height:36px;flex:none;display:flex;align-items:center;gap:8px;padding:0 6px 0 12px;background:${p.bg};border-bottom:1px solid ${p.bd};-webkit-app-region:drag}
+#app{--r:20px;--cx:clamp(var(--r),var(--ox,50%),calc(100% - var(--r)));--cy:clamp(var(--r),var(--oy,50%),calc(100% - var(--r)));clip-path:inset(-14px round 12px);transition:clip-path 240ms cubic-bezier(.2,.82,.22,1), opacity 160ms ease-out, transform 240ms cubic-bezier(.2,.82,.22,1)}#app.closed{transform:scale(.985);clip-path:inset(calc(var(--cy) - var(--r)) calc(100% - var(--cx) - var(--r)) calc(100% - var(--cy) - var(--r)) calc(var(--cx) - var(--r)) round var(--r));transition:clip-path 180ms cubic-bezier(.34,0,.55,1), opacity 150ms ease-in, transform 180ms ease-in}
+.t{height:38px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px 0 13px;background:${p.bg};border-bottom:1px solid ${p.bd};-webkit-app-region:drag}
 .t svg.mk{width:15px;height:15px;fill:none;stroke:${p.ac};stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .t b{flex:1;font-weight:600;font-size:12.5px}
-.t button{-webkit-app-region:no-drag;background:none;border:0;color:${p.mu};width:26px;height:26px;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;transition:background-color .1s,color .1s}
+.t button{-webkit-app-region:no-drag;background:none;border:0;color:${p.mu};width:26px;height:26px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;transition:background-color .1s,color .1s}
 .t button svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round}
 .t button:hover{background:${p.hv};color:${p.fg}}
 .m{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:28px 24px;text-align:center;color:${p.mu};font-size:12.5px}
 .sp{width:24px;height:24px;fill:none;stroke-width:1.5;animation:sp 1.05s linear infinite}
 .sp .tr{stroke:${p.bd};opacity:.45}
 .sp .ar{stroke:${p.ac};stroke-linecap:round;stroke-dasharray:18 46}
-.act{height:26px;padding:0 12px;border:1px solid ${p.inpBd};background:transparent;color:${p.fg};border-radius:4px;font:12px inherit;cursor:pointer;transition:background-color .1s}
+.act{height:28px;padding:0 14px;border:1px solid ${p.inpBd};background:transparent;color:${p.fg};border-radius:6px;font:12px inherit;cursor:pointer;transition:background-color .1s}
 .act:hover{background:${p.hv}}
 @keyframes sp{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:0s!important}#b,#m,#app{transform:none!important}}
@@ -895,19 +907,30 @@ window.ocfb.panelReady();
 setTimeout(()=>window.ocfb.reconnect(),2000);
 </script></body></html>`;
 }
-function ocfbOverlayHtml(inkScript) {
+function ocfbOverlayHtml(inkScript, kind, tc) {
+  const p = ocfbPalette(kind, tc);
   return `<!doctype html><html><head><meta charset="utf-8"><title>AllDe 截图</title><style>
+:root{--bg:${p.page};--surface:${p.bg};--border:${p.bd};--hover:${p.hv};--focus:${p.ac};--fg:${p.fg};--muted:${p.mu};--input-bg:${p.inp};--sh:${p.sh};--vscode-editor-background:${p.page};--vscode-editorWidget-background:${p.bg};--vscode-widget-border:${p.bd};--vscode-toolbar-hoverBackground:${p.hv};--vscode-focusBorder:${p.ac};--vscode-foreground:${p.fg};--vscode-descriptionForeground:${p.mu};--vscode-input-background:${p.inp};--vscode-button-background:${p.ac};--vscode-button-hoverBackground:${p.acHv || p.ac};--vscode-button-foreground:${p.acFg || "#fff"}}
 html,body{margin:0;width:100%;height:100%;overflow:hidden;cursor:crosshair;background:transparent;user-select:none}
 canvas{position:fixed;inset:0}
-#h{position:fixed;left:50%;top:18px;transform:translateX(-50%) translateY(-4px);background:rgba(30,30,30,.94);color:#e6e6e6;border:1px solid rgba(255,255,255,.14);box-shadow:0 4px 16px rgba(0,0,0,.35);font:12px/1.4 "Segoe UI","Microsoft YaHei UI",sans-serif;padding:5px 12px;border-radius:4px;pointer-events:none;opacity:0;transition:opacity .16s ease,transform .18s cubic-bezier(.16,1,.3,1)}
+#h{position:fixed;left:50%;top:18px;transform:translateX(-50%) translateY(-4px);background:var(--surface);color:var(--fg);border:1px solid var(--border);box-shadow:0 6px 20px var(--sh);font:12px/1.4 "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif;padding:5px 12px;border-radius:8px;pointer-events:none;opacity:0;transition:opacity .16s ease,transform .18s cubic-bezier(.16,1,.3,1)}
 body.dim #h{opacity:1;transform:translateX(-50%) translateY(0)}
 #screen{width:100%;height:100%}body.editing #h{display:none}#editor{position:fixed;inset:0;cursor:default}#editor:empty{display:none}
 </style></head><body><canvas id="screen"></canvas><canvas id="c"></canvas><div id="h">拖动框选，松开即可标注 · Esc 或右键取消</div><div id="editor"></div>
 <script src="data:text/javascript;base64,${inkScript}"></script><script>
 const c=document.getElementById('c'),g=c.getContext('2d'),screenImage=document.getElementById('screen'),editor=document.getElementById('editor');
-let r=null,s=false,done=false,dim=false,editing;
+let r=null,s=false,done=false,dim=false,editing,acColor=${JSON.stringify(p.ac)},bgColor=${JSON.stringify(p.bg)},fgColor=${JSON.stringify(p.fg)},bdColor=${JSON.stringify(p.bd)};
+function applyOvPalette(pl){
+  if(!pl)return;
+  acColor=pl.ac||acColor;bgColor=pl.bg||bgColor;fgColor=pl.fg||fgColor;bdColor=pl.bd||bdColor;
+  const rs=document.documentElement.style;
+  const pairs=[["--bg",pl.page],["--surface",pl.bg],["--border",pl.bd],["--hover",pl.hv],["--focus",pl.ac],["--fg",pl.fg],["--muted",pl.mu],["--input-bg",pl.inp],["--sh",pl.sh],["--vscode-editor-background",pl.page],["--vscode-editorWidget-background",pl.bg],["--vscode-widget-border",pl.bd],["--vscode-toolbar-hoverBackground",pl.hv],["--vscode-focusBorder",pl.ac],["--vscode-foreground",pl.fg],["--vscode-descriptionForeground",pl.mu],["--vscode-input-background",pl.inp],["--vscode-button-background",pl.ac],["--vscode-button-hoverBackground",pl.acHv||pl.ac],["--vscode-button-foreground",pl.acFg||"#fff"]];
+  for(const[k,v]of pairs)if(v)rs.setProperty(k,v);
+  draw();
+}
+window.ocfb.on('ocfb:theme',applyOvPalette);
 function size(){c.width=innerWidth;c.height=innerHeight;draw();}
-function draw(){g.clearRect(0,0,c.width,c.height);g.fillStyle=dim?"rgba(0,0,0,.34)":"rgba(0,0,0,.004)";g.fillRect(0,0,c.width,c.height);if(!r)return;const x=Math.min(r.x0,r.x1),y=Math.min(r.y0,r.y1),w=Math.abs(r.x1-r.x0),h=Math.abs(r.y1-r.y0);g.clearRect(x,y,w,h);g.fillStyle="rgba(0,0,0,.004)";g.fillRect(x,y,w,h);g.strokeStyle="#0078d4";g.lineWidth=1;g.strokeRect(x+.5,y+.5,w,h);g.fillStyle="#0078d4";for(const[px,py]of[[x,y],[x+w,y],[x,y+h],[x+w,y+h]])g.fillRect(px-2.5,py-2.5,5,5);const t=w+" × "+h;g.font="11.5px Consolas,Segoe UI,sans-serif";const tw=g.measureText(t).width+12;const ty=Math.max(4,y-22);g.fillStyle="rgba(30,30,30,.92)";g.fillRect(x,ty,tw,18);g.strokeStyle="rgba(255,255,255,.16)";g.strokeRect(x+.5,ty+.5,tw-1,17);g.fillStyle="#f0f0f0";g.fillText(t,x+6,ty+13);}
+function draw(){g.clearRect(0,0,c.width,c.height);g.fillStyle=dim?"rgba(0,0,0,.34)":"rgba(0,0,0,.004)";g.fillRect(0,0,c.width,c.height);if(!r)return;const x=Math.min(r.x0,r.x1),y=Math.min(r.y0,r.y1),w=Math.abs(r.x1-r.x0),h=Math.abs(r.y1-r.y0);g.clearRect(x,y,w,h);g.fillStyle="rgba(0,0,0,.004)";g.fillRect(x,y,w,h);g.strokeStyle=acColor;g.lineWidth=1.5;g.strokeRect(x+.5,y+.5,w,h);g.fillStyle=acColor;for(const[px,py]of[[x,y],[x+w,y],[x,y+h],[x+w,y+h]])g.fillRect(px-2.5,py-2.5,5,5);const t=w+" × "+h;g.font="11.5px Consolas,Segoe UI,sans-serif";const tw=g.measureText(t).width+12;const ty=Math.max(4,y-24);g.fillStyle=bgColor;g.fillRect(x,ty,tw,19);g.strokeStyle=bdColor;g.strokeRect(x+.5,ty+.5,tw-1,18);g.fillStyle=fgColor;g.fillText(t,x+6,ty+13.5);}
 function finish(v){if(done)return;done=true;window.ocfb.overlayDone(v);}
 function reset(){done=true;editing?.abort();editing=null;r=null;s=false;dim=false;screenImage.width=0;document.body.classList.remove('dim','editing');size();}
 function annotate(){
@@ -1658,7 +1681,7 @@ function ocfbStart() {
     overlay = new BrowserWindow({ width: 400, height: 300, frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, thickFrame: false, enableLargerThanScreen: true, show: false, title: "AllDe 截图", backgroundColor: "#00000000", webPreferences: webPrefs() });
     overlay.setAlwaysOnTop(true, "screen-saver");
     overlay.on("closed", () => { overlay = null; if (overlayResolve) overlayResolve(null); });
-    overlay.loadURL(ocfbDataUrl(ocfbOverlayHtml(inkScript))).catch(() => overlayResolve?.(null));
+    overlay.loadURL(ocfbDataUrl(ocfbOverlayHtml(inkScript, cfg.themeKind, cfg.themeColors))).catch(() => overlayResolve?.(null));
     return overlay;
   };
   const selectRegion = (display, png, inkScript) => new Promise((resolve) => {
@@ -1673,7 +1696,10 @@ function ocfbStart() {
     const go = () => {
       if (settled || !alive(o)) return;
       o.setBounds(b); o.show(); o.setBounds(b); o.focus();
-      try { o.webContents.send('ocfb:overlay-start', png); } catch { overlayResolve?.(null); }
+      try {
+        o.webContents.send("ocfb:theme", ocfbPalette(cfg.themeKind, cfg.themeColors));
+        o.webContents.send('ocfb:overlay-start', png);
+      } catch { overlayResolve?.(null); }
     };
     if (o.webContents.isLoading()) o.webContents.once("did-finish-load", go); else go();
   });
@@ -1854,6 +1880,7 @@ function ocfbStart() {
   on("ocfb:panel-ready", (_v, e) => {
     if (alive(panel) && e.sender === panel.webContents) {
       panelReady = true;
+      try { panel.webContents.send("ocfb:theme", { themeKind: cfg.themeKind, themeColors: cfg.themeColors, palette: ocfbPalette(cfg.themeKind, cfg.themeColors) }); } catch {}
       try { panel.webContents.send("ocfb:live-voice", { enabled: !!st.liveVoice }); } catch {}
       if (panelLoadCb) { const fn = panelLoadCb; panelLoadCb = null; fn(); }
       else if (panelVisible()) sendShown();
@@ -2017,7 +2044,13 @@ function ocfbStart() {
     if (alive(panel)) {
       panel.setOpacity(cfg.panelOpacity);
       if (cfg.panelWidth !== prev.panelWidth || cfg.panelHeight !== prev.panelHeight) { delete st.panelW; delete st.panelH; saveState(); if (panelVisible()) { const b = panel.getBounds(), sz = panelSize(); panel.setBounds({ x: b.x, y: b.y, ...sz }); } }
-      if (themeChanged && panelUrl === "wait") loadPanel(true);
+      if (themeChanged) {
+        if (panelUrl === "wait") loadPanel(true);
+        else { try { panel.webContents.send("ocfb:theme", { themeKind: cfg.themeKind, themeColors: cfg.themeColors, palette: ocfbPalette(cfg.themeKind, cfg.themeColors) }); } catch {} }
+      }
+    }
+    if (alive(overlay) && themeChanged) {
+      try { overlay.webContents.send("ocfb:theme", ocfbPalette(cfg.themeKind, cfg.themeColors)); } catch {}
     }
     if (alive(menu) && themeChanged) {
       try { menu.webContents.send("ocfb:menu-theme", ocfbPalette(cfg.themeKind, cfg.themeColors)); } catch {}
@@ -2041,9 +2074,21 @@ function ocfbStart() {
     else if (c.cmd === "panel") togglePanel();
     else if (c.cmd === "reload-panel") loadPanel(true);
   };
-  ocfbFs.watchFile(F.config, { interval: 700 }, () => applyCfg());
-  ocfbFs.watchFile(F.command, { interval: 300 }, () => applyCommand());
-  ocfbFs.watchFile(F.endpoint, { interval: 1000 }, () => { if (cfg.enabled && alive(panel) && (panelUrl === "wait" || !panelUrl || wantUrl() !== panelUrl)) loadPanel(false); });
+  const checkEndpointReload = () => {
+    if (cfg.enabled && alive(panel) && (panelUrl === "wait" || !panelUrl || wantUrl() !== panelUrl)) loadPanel(false);
+  };
+  ocfbFs.watchFile(F.config, { interval: 450 }, () => applyCfg());
+  ocfbFs.watchFile(F.command, { interval: 250 }, () => applyCommand());
+  ocfbFs.watchFile(F.endpoint, { interval: 800 }, () => checkEndpointReload());
+  try {
+    let cfgDebounce = 0, cmdDebounce = 0, epDebounce = 0;
+    ocfbFs.watch(dir, (_ev, filename) => {
+      const fn = String(filename || "").toLowerCase();
+      if (!fn || fn.startsWith("config.json")) { clearTimeout(cfgDebounce); cfgDebounce = setTimeout(applyCfg, 18); }
+      if (!fn || fn.startsWith("command.json")) { clearTimeout(cmdDebounce); cmdDebounce = setTimeout(applyCommand, 12); }
+      if (!fn || fn.startsWith("endpoint.json")) { clearTimeout(epDebounce); epDebounce = setTimeout(checkEndpointReload, 40); }
+    });
+  } catch {}
   const keepBallOnScreen = () => {
     if (!cfg.enabled || !alive(ball) || !ballVisible()) return;
     const p = ballPos();

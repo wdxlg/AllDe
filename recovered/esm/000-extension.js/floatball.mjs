@@ -47,8 +47,32 @@ function ocRegisterFloatBall(context, output2) {
   const extRoot = context.extensionPath || context.extensionUri.fsPath;
   const fbTempResources = globalThis.__ocFloatBallTemporaryResources instanceof Set ? globalThis.__ocFloatBallTemporaryResources : (globalThis.__ocFloatBallTemporaryResources = new Set());
   const fbHotContexts = globalThis.__ocFloatBallHotContext instanceof Map ? globalThis.__ocFloatBallHotContext : (globalThis.__ocFloatBallHotContext = new Map());
-  const themeKind = () => { try { return vscode.window.activeColorTheme?.kind ?? 2; } catch { return 2; } };
+  let liveThemeSnap = null;
+  const nonTransparentHex = (v) => {
+    const s = typeof v === "string" ? v.trim() : "";
+    if (!s || !/^#[0-9a-fA-F]{3,8}$/.test(s)) return "";
+    if (/^(?:#[0-9a-fA-F]{6}00|#[0-9a-fA-F]{3}0)$/i.test(s)) return "";
+    return s;
+  };
+  const readThemeJsonColors = (fp, depth = 0) => {
+    if (depth > 6 || !fp) return {};
+    try {
+      const raw = fs.readFileSync(fp, "utf8").replace(/\/\*[\s\S]*?\*\/|(^|[^:\\])\/\/.*$/gm, "$1").replace(/,\s*([}\]])/g, "$1");
+      const parsed = JSON.parse(raw) || {};
+      const base = typeof parsed.include === "string" && parsed.include
+        ? readThemeJsonColors(path.resolve(path.dirname(fp), parsed.include), depth + 1)
+        : {};
+      return { ...base, ...(parsed.colors && typeof parsed.colors === "object" ? parsed.colors : {}) };
+    } catch {
+      return {};
+    }
+  };
+  const themeKind = () => {
+    if (liveThemeSnap && typeof liveThemeSnap.themeKind === "number") return liveThemeSnap.themeKind;
+    try { return vscode.window.activeColorTheme?.kind ?? 2; } catch { return 2; }
+  };
   const activeThemeColors = () => {
+    if (liveThemeSnap?.themeColors && typeof liveThemeSnap.themeColors === "object") return liveThemeSnap.themeColors;
     try {
       const cfg = vscode.workspace.getConfiguration("workbench");
       const name = String(cfg.get("colorTheme") || "Dark 2026");
@@ -58,29 +82,38 @@ function ocRegisterFloatBall(context, output2) {
         const hit = list.find((t) => t && (t.id === name || t.label === name));
         if (hit && typeof hit.path === "string") {
           const fp = path.join(ext.extensionPath, hit.path);
-          const raw = fs.readFileSync(fp, "utf8").replace(/\/\*[\s\S]*?\*\/|(^|[^:\\])\/\/.*$/gm, "$1").replace(/,\s*([}\]])/g, "$1");
-          const c = JSON.parse(raw)?.colors || {};
+          const c = readThemeJsonColors(fp, 0);
           const custom = cfg.get("colorCustomizations") || {};
           const scoped = custom["[" + name + "]"] || {};
-          const get = (k) => scoped[k] || custom[k] || c[k] || "";
+          const get = (k) => nonTransparentHex(scoped[k]) || nonTransparentHex(custom[k]) || nonTransparentHex(c[k]) || "";
           return {
             page: get("editor.background") || get("sideBar.background"),
-            bg: get("sideBar.background") || get("editorWidget.background") || get("editor.background"),
+            bg: get("sideBar.background") || get("surface.background") || get("editorWidget.background") || get("editor.background"),
             fg: get("foreground") || get("editor.foreground"),
-            mu: get("descriptionForeground"),
-            bd: get("widget.border") || get("panel.border") || get("sideBar.border"),
+            fgStrong: get("editor.foreground") || get("sideBarTitle.foreground") || get("foreground"),
+            mu: get("descriptionForeground") || get("sideBar.foreground"),
+            bd: get("widget.border") || get("surface.border") || get("panel.border") || get("sideBar.border"),
             hv: get("list.hoverBackground") || get("toolbar.hoverBackground"),
+            sel: get("quickInputList.focusBackground") || get("list.activeSelectionBackground") || get("menu.selectionBackground"),
+            selFg: get("quickInputList.focusForeground") || get("list.activeSelectionForeground") || get("menu.selectionForeground"),
             scrollbar: get("scrollbarSlider.background"),
             scrollbarHover: get("scrollbarSlider.hoverBackground"),
             scrollbarActive: get("scrollbarSlider.activeBackground"),
             ac: get("button.background") || get("focusBorder") || get("textLink.foreground"),
+            acHv: get("button.hoverBackground"),
             acFg: get("button.foreground"),
-            inp: get("input.background") || get("agentsChatInput.background"),
-            inpBd: get("input.border") || get("agentsChatInput.border"),
-            menu: get("menu.background") || get("editorWidget.background"),
+            focus: get("focusBorder") || get("button.background") || get("textLink.foreground"),
+            inp: get("agentsChatInput.background") || get("input.background"),
+            inpFg: get("input.foreground") || get("foreground"),
+            inpBd: get("agentsChatInput.border") || get("input.border") || get("widget.border"),
+            menu: get("quickInput.background") || get("menu.background") || get("editorWidget.background"),
+            menuFg: get("menu.foreground") || get("quickInput.foreground") || get("foreground"),
             code: get("textCodeBlock.background"),
             link: get("textLink.foreground"),
-            req: get("chat.requestBubbleBackground")
+            req: get("chat.requestBubbleBackground"),
+            err: get("errorForeground"),
+            warn: get("editorWarning.foreground") || get("notificationsWarningIcon.foreground"),
+            ok: get("testing.iconPassed") || get("gitDecoration.addedResourceForeground") || get("charts.green")
           };
         }
       }
@@ -399,8 +432,22 @@ function ocRegisterFloatBall(context, output2) {
     }
     throw new Error("未知的悬浮球桥接操作。");
   });
+  const applyLiveThemeSnap = (snap) => {
+    if (!snap || typeof snap !== "object" || !snap.themeColors || typeof snap.themeColors !== "object") return false;
+    const prevJson = JSON.stringify(liveThemeSnap);
+    liveThemeSnap = { themeKind: Number(snap.themeKind) || 2, themeColors: snap.themeColors };
+    return JSON.stringify(liveThemeSnap) !== prevJson;
+  };
+  let writeConfig = () => {};
+  const pushThemeCmd = vscode.commands.registerCommand("allde.floatball.pushTheme", (snap) => {
+    if (applyLiveThemeSnap(snap)) {
+      stateCache = { at: 0, p: null };
+      writeConfig();
+    }
+    return { ok: true };
+  });
   const userData = ocFbUserDataDir(context, path);
-  if (!userData) { log("没有找到用户数据目录，悬浮球桌面窗口不可用（网页版悬浮球桥接已启用）"); return viewerBridgeCmd; }
+  if (!userData) { log("没有找到用户数据目录，悬浮球桌面窗口不可用（网页版悬浮球桥接已启用）"); return vscode.Disposable.from(viewerBridgeCmd, pushThemeCmd); }
   const dir = path.join(userData, "floatball");
   const F = { config: path.join(dir, "config.json"), endpoint: path.join(dir, "endpoint.json"), command: path.join(dir, "command.json"), status: path.join(dir, "status.json"), shots: path.join(dir, "shots") };
   try { fs.mkdirSync(F.shots, { recursive: true }); } catch {}
@@ -409,7 +456,7 @@ function ocRegisterFloatBall(context, output2) {
   const token = crypto.randomBytes(24).toString("hex");
   const media = path.join(extRoot, "media", "floatball");
   const appRoot = (() => { try { return vscode.env.appRoot || ""; } catch { return ""; } })();
-  const disposables = [viewerBridgeCmd];
+  const disposables = [viewerBridgeCmd, pushThemeCmd];
   let port = 0;
 
   // ---- 设置 ----
@@ -439,9 +486,20 @@ function ocRegisterFloatBall(context, output2) {
       quickPrompts: ocFbPrompts(c.get("quickPrompts"))
     };
   };
-  const writeConfig = () => {
+  writeConfig = () => {
     const s = settings();
     writeJson(F.config, { enabled: s.enabled, showOnStartup: s.showOnStartup, hotkey: s.hotkey, opacity: s.opacity, panelOpacity: s.panelOpacity, ballSize: s.ballSize, panelWidth: s.panelWidth, panelHeight: s.panelHeight, themeKind: themeKind(), themeColors: activeThemeColors() });
+  };
+  const syncLiveThemeFromWorkbench = async () => {
+    try {
+      const snap = await exec("allde.chat.floatBall", { action: "theme" });
+      if (applyLiveThemeSnap(snap)) {
+        stateCache = { at: 0, p: null };
+        writeConfig();
+        return;
+      }
+    } catch {}
+    writeConfig();
   };
   const checkHotkey = () => {
     const s = settings(), st = readJson(F.status);
@@ -449,14 +507,29 @@ function ocRegisterFloatBall(context, output2) {
     void vscode.window.showWarningMessage(`悬浮球快捷键「${s.hotkey}」注册失败（可能被其他程序占用或格式不对），请换一个。`, "打开悬浮球设置").then((a) => { if (a) void exec("workbench.action.openSettings", "allde.floatBall"); });
   };
   writeConfig();
+  void syncLiveThemeFromWorkbench();
+  setTimeout(() => void syncLiveThemeFromWorkbench(), 900);
+  setTimeout(() => void syncLiveThemeFromWorkbench(), 2800);
   disposables.push(vscode.workspace.onDidChangeConfiguration((e) => {
-    if (!e.affectsConfiguration("allde.floatBall")) return;
-    writeConfig();
+    const themeRelated = e.affectsConfiguration("workbench.colorTheme") || e.affectsConfiguration("workbench.colorCustomizations") || e.affectsConfiguration("workbench.preferredLightColorTheme") || e.affectsConfiguration("workbench.preferredDarkColorTheme") || e.affectsConfiguration("window.autoDetectColorScheme");
+    const fbRelated = e.affectsConfiguration("allde.floatBall");
+    if (!fbRelated && !themeRelated) return;
+    if (themeRelated) {
+      void syncLiveThemeFromWorkbench();
+      setTimeout(() => void syncLiveThemeFromWorkbench(), 120);
+    } else {
+      writeConfig();
+    }
     stateCache = { at: 0, p: null };
-    if (!settings().enabled) void serial(() => releaseTemporary()).catch(() => {});
+    if (fbRelated && !settings().enabled) void serial(() => releaseTemporary()).catch(() => {});
     if (e.affectsConfiguration("allde.floatBall.hotkey") || e.affectsConfiguration("allde.floatBall.enabled")) setTimeout(checkHotkey, 2000);
   }));
-  try { disposables.push(vscode.window.onDidChangeActiveColorTheme(() => writeConfig())); } catch {}
+  try {
+    disposables.push(vscode.window.onDidChangeActiveColorTheme(() => {
+      void syncLiveThemeFromWorkbench();
+      setTimeout(() => void syncLiveThemeFromWorkbench(), 120);
+    }));
+  } catch {}
   const sendCommand = (cmd) => writeJson(F.command, { seq: Date.now() + Math.random(), cmd });
 
   // ---- 面板服务地址：最后获得焦点的窗口接管 ----
@@ -548,6 +621,7 @@ function ocRegisterFloatBall(context, output2) {
       const resource = key && temporary?.key === key ? temporary.sessionResource : "";
       const sessionEnded = !!(key && (!temporary || temporary.key !== key));
       const st = await fbState(url.searchParams.get("model") || "", resource);
+      if (st?.themeColors && applyLiveThemeSnap({ themeKind: st.themeKind, themeColors: st.themeColors })) writeConfig();
       let workspace = null;
       try { workspace = await exec("allde.chat.webWorkspace", { action: "list", sessionResource: resource }); } catch {}
       let permission = "ask";

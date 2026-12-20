@@ -2,62 +2,62 @@
 @font-face { font-family: "codicon"; src: url("codicon.ttf") format("truetype"); font-display: block; }
 
 body.dark {
-  --bg: #16181C;
-  --surface: #121417;
+  --bg: #191D27;
+  --surface: #141720;
   --surface-subtle: rgba(255,255,255,.04);
-  --fg: #DFE2E7;
-  --fg-strong: #F0F2F5;
-  --muted: #9197A3;
-  --border: rgba(255,255,255,.075);
+  --fg: #E4E8EF;
+  --fg-strong: #F2F5FA;
+  --muted: #959EAE;
+  --border: rgba(255,255,255,.085);
   --border-subtle: rgba(255,255,255,.055);
-  --border-hover: rgba(255,255,255,.15);
-  --input-bg: #1D2026;
-  --input-border: rgba(255,255,255,.055);
-  --focus: #4BA6CF;
-  --btn: #297aa0;
-  --btn-hover: #2F86AF;
+  --border-hover: rgba(255,255,255,.16);
+  --input-bg: #1E222E;
+  --input-border: rgba(255,255,255,.08);
+  --focus: #52B2DC;
+  --btn: #297AA0;
+  --btn-hover: #318CB6;
   --btn-fg: #ffffff;
   --hover: rgba(255,255,255,.065);
-  --req-bg: rgba(255,255,255,.06);
-  --code-bg: #131519;
-  --code-border: rgba(255,255,255,.06);
-  --link: #4BA6CF;
+  --req-bg: rgba(41,122,160,.17);
+  --code-bg: #161922;
+  --code-border: rgba(255,255,255,.065);
+  --link: #52B2DC;
   --err: #f48771;
   --err-bg: rgba(244,135,113,.08);
   --warn: #cca700;
   --warn-bg: rgba(204,167,0,.08);
   --chip: rgba(255,255,255,.06);
-  --menu: #1F2228;
+  --menu: #1E2330;
   --shadow: rgba(0,0,0,.48);
   --ok: #73c991;
-  --cx-sel: rgba(75,166,207,.18);
-  --cx-sel-fg: #ffffff;
-  --cx-cb: rgba(145,151,163,.55);
-  --sw-bg: #262930;
+  --cx-sel: rgba(41,122,160,.24);
+  --cx-sel-fg: #F7F9FC;
+  --cx-cb: rgba(149,158,174,.55);
+  --sw-bg: #272D3D;
   --sw-border: transparent;
-  --sw-knob: #DFE2E7;
+  --sw-knob: #E4E8EF;
 }
 
 body.light {
   --bg: #ffffff;
-  --surface: #F5F6F9;
+  --surface: #F6F8FC;
   --surface-subtle: rgba(0,0,0,.032);
-  --fg: #1D2025;
-  --fg-strong: #111317;
-  --muted: #636973;
-  --border: rgba(0,0,0,.08);
+  --fg: #191D24;
+  --fg-strong: #11141A;
+  --muted: #5E6675;
+  --border: rgba(0,0,0,.085);
   --border-subtle: rgba(0,0,0,.055);
   --border-hover: rgba(0,0,0,.15);
-  --input-bg: #F5F6F9;
-  --input-border: rgba(0,0,0,.06);
+  --input-bg: #F6F8FC;
+  --input-border: rgba(0,0,0,.08);
   --focus: #0067C0;
   --btn: #0067C0;
   --btn-hover: #005BA8;
   --btn-fg: #ffffff;
   --hover: rgba(0,0,0,.055);
-  --req-bg: rgba(0,0,0,.045);
-  --code-bg: #F2F4F7;
-  --code-border: rgba(0,0,0,.06);
+  --req-bg: #E4F0FC;
+  --code-bg: #F1F4F9;
+  --code-border: rgba(0,0,0,.065);
   --link: #0067C0;
   --err: #C42B1C;
   --err-bg: rgba(196,43,28,.06);
@@ -65,10 +65,10 @@ body.light {
   --warn-bg: rgba(154,103,0,.07);
   --chip: rgba(0,0,0,.05);
   --menu: #ffffff;
-  --shadow: rgba(0,0,0,.15);
+  --shadow: rgba(15,28,52,.15);
   --ok: #2E8B57;
   --cx-sel: rgba(0,103,192,.14);
-  --cx-sel-fg: #111317;
+  --cx-sel-fg: #0E1117;
   --cx-cb: rgba(120,120,120,.6);
   --sw-bg: #e5e7eb;
   --sw-border: transparent;
@@ -286,8 +286,8 @@ body.light .lv-pill { color: #005fb8; }
   overflow: auto;
   background: var(--menu);
   border: 1px solid var(--input-border);
-  border-radius: 6px;
-  box-shadow: 0 8px 24px var(--shadow);
+  border-radius: 10px;
+  box-shadow: 0 10px 28px var(--shadow);
   z-index: 25;
   padding: 4px;
   transform-origin: top right;
@@ -302,7 +302,7 @@ body.light .lv-pill { color: #005fb8; }
   gap: 8px;
   height: 28px;
   padding: 0 8px;
-  border-radius: 4px;
+  border-radius: 6px;
   cursor: pointer;
   font-size: 12.5px;
   transition: background-color .1s ease;
@@ -338,7 +338,7 @@ body.light .lv-pill { color: #005fb8; }
 #empty .orb {
   width: 40px;
   height: 40px;
-  border-radius: 6px;
+  border-radius: 10px;
   background: var(--surface);
   border: 1px solid var(--border);
   display: flex;
@@ -375,7 +375,7 @@ body.light .lv-pill { color: #005fb8; }
   height: 26px;
   padding: 0 10px;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--surface);
   color: var(--fg);
   font-size: 12px;
@@ -448,7 +448,7 @@ body.light .lv-pill { color: #005fb8; }
 
 .code {
   border: 1px solid var(--code-border);
-  border-radius: 4px;
+  border-radius: 8px;
   margin: 6px 0 10px;
   overflow: hidden;
   background: var(--code-bg);
@@ -556,7 +556,7 @@ body.light .lv-pill { color: #005fb8; }
   gap: 8px;
   align-items: flex-start;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: 8px;
   padding: 6px 10px;
   margin: 4px 0 8px;
   font-size: 12px;
@@ -577,7 +577,7 @@ body.light .lv-pill { color: #005fb8; }
   border: 1px solid var(--border);
   border-left: 3px solid var(--focus);
   background: var(--surface);
-  border-radius: 4px;
+  border-radius: 8px;
   padding: 8px 10px;
   margin: 6px 0 10px;
   animation: turn-rise .18s cubic-bezier(.16, 1, .3, 1);
@@ -590,7 +590,7 @@ body.light .lv-pill { color: #005fb8; }
   background: var(--code-bg);
   border: 1px solid var(--code-border);
   padding: 6px 8px;
-  border-radius: 3px;
+  border-radius: 6px;
   font: 12px Consolas, monospace;
   white-space: pre-wrap;
   word-break: break-all;
@@ -598,7 +598,7 @@ body.light .lv-pill { color: #005fb8; }
 .appr .btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .btn {
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: 6px;
   height: 24px;
   padding: 0 12px;
   cursor: pointer;
@@ -808,7 +808,7 @@ body.light .lv-pill { color: #005fb8; }
   height: 26px;
   border: 0;
   background: none;
-  border-radius: 4px;
+  border-radius: 6px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -836,7 +836,7 @@ body.light .lv-pill { color: #005fb8; }
   height: 24px;
   padding: 0 5px 0 6px;
   border: 0;
-  border-radius: 4px;
+  border-radius: 6px;
   background: transparent;
   color: var(--muted);
   font: inherit;
@@ -857,7 +857,7 @@ body.light .lv-pill { color: #005fb8; }
   height: 26px;
   margin-left: 2px;
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: 6px;
   cursor: pointer;
   background: var(--hover);
   color: var(--muted);
@@ -933,14 +933,14 @@ body.light .lv-pill { color: #005fb8; }
 #drop svg { width: 18px; height: 18px; color: var(--focus); }
 
 /* ---- Arena 标准轻提示胶囊 ---- */
-.oc-at-pill{position:fixed!important;left:14px!important;right:auto!important;bottom:14px;z-index:2600;box-sizing:border-box;display:inline-flex!important;align-items:center;min-height:32px;height:32px;max-width:calc(100vw - 28px)!important;padding:0 12px 0 36px!important;margin:0;border:0!important;border-radius:4px!important;background:rgba(36,37,41,.96)!important;color:#f2f2f4!important;box-shadow:0 4px 16px rgba(0,0,0,.28),0 0 0 1px rgba(255,255,255,.07)!important;font-family:"Microsoft YaHei UI","Segoe UI",system-ui,-apple-system,sans-serif;font-size:12px!important;font-weight:400;line-height:16px!important;cursor:pointer;user-select:none;overflow:hidden;opacity:0;pointer-events:none;transform:translate3d(0,6px,0)!important;transition:opacity .18s ease-out,transform .18s cubic-bezier(.215,.61,.355,1),max-width .19s cubic-bezier(.215,.61,.355,1)}
+.oc-at-pill{position:fixed!important;left:14px!important;right:auto!important;bottom:14px;z-index:2600;box-sizing:border-box;display:inline-flex!important;align-items:center;min-height:32px;height:32px;max-width:calc(100vw - 28px)!important;padding:0 12px 0 36px!important;margin:0;border:0!important;border-radius:8px!important;background:var(--menu,rgba(36,37,41,.96))!important;color:var(--fg,#f2f2f4)!important;box-shadow:0 6px 20px var(--shadow,rgba(0,0,0,.28)),0 0 0 1px var(--border,rgba(255,255,255,.08))!important;font-family:"Microsoft YaHei UI","Segoe UI",system-ui,-apple-system,sans-serif;font-size:12px!important;font-weight:400;line-height:16px!important;cursor:pointer;user-select:none;overflow:hidden;opacity:0;pointer-events:none;transform:translate3d(0,6px,0)!important;transition:opacity .18s ease-out,transform .18s cubic-bezier(.215,.61,.355,1),max-width .19s cubic-bezier(.215,.61,.355,1)}
 .oc-at-pill.show{opacity:1!important;pointer-events:auto!important;transform:translate3d(0,0,0)!important}
 .oc-at-pill[hidden],.oc-at-pill.hidden,.oc-at-pill:empty{display:none!important}
 .oc-at-pill.is-wrap:hover{height:auto;align-items:flex-start;padding-top:8px!important;padding-bottom:8px!important}
 .oc-at-ic{position:absolute;left:12px;top:8px;width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;pointer-events:none;flex:none}
 .oc-at-ic svg{width:16px!important;height:16px!important;display:block}
 .oc-at-ic svg.is-spin{animation:oc-at-spin 1.12s linear infinite;transform-origin:50% 50%}
-.oc-at-tx{display:block;min-width:0;max-width:min(380px,calc(100vw - 76px));overflow:hidden;white-space:nowrap;text-overflow:clip;color:#f2f2f4!important;transition:max-width .19s cubic-bezier(.215,.61,.355,1)}
+.oc-at-tx{display:block;min-width:0;max-width:min(380px,calc(100vw - 76px));overflow:hidden;white-space:nowrap;text-overflow:clip;color:var(--fg,#f2f2f4)!important;transition:max-width .19s cubic-bezier(.215,.61,.355,1)}
 .oc-at-tx.is-faded{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 48px),transparent 100%);mask-image:linear-gradient(to right,#000 calc(100% - 48px),transparent 100%)}
 .oc-at-pill:hover .oc-at-tx{max-width:calc(100vw - 76px);-webkit-mask-image:none;mask-image:none}
 .oc-at-pill.is-wrap:hover .oc-at-tx{white-space:normal;overflow-wrap:anywhere;word-break:break-word}
@@ -961,8 +961,8 @@ body.light .lv-pill { color: #005fb8; }
   background: var(--menu);
   color: var(--fg);
   border: 1px solid var(--input-border);
-  border-radius: 6px;
-  box-shadow: 0 8px 24px var(--shadow);
+  border-radius: 10px;
+  box-shadow: 0 10px 28px var(--shadow);
   font-size: 12.5px;
   line-height: normal;
   overflow: hidden;
@@ -1038,15 +1038,15 @@ body.light .lv-pill { color: #005fb8; }
   background: var(--menu);
   color: var(--fg);
   border: 1px solid var(--input-border);
-  border-radius: 6px;
-  box-shadow: 0 8px 24px var(--shadow);
+  border-radius: 10px;
+  box-shadow: 0 10px 28px var(--shadow);
   font-size: 12.5px;
   line-height: normal;
   user-select: none;
   --pdy: 4px;
   animation: pop-up .15s cubic-bezier(.16, 1, .3, 1);
 }
-.ctxm .it { display: flex; align-items: center; height: 26px; margin: 0 4px; padding: 0 8px 0 4px; border-radius: 4px; cursor: pointer; white-space: nowrap; transition: background-color .08s ease; }
+.ctxm .it { display: flex; align-items: center; height: 26px; margin: 0 4px; padding: 0 8px 0 4px; border-radius: 6px; cursor: pointer; white-space: nowrap; transition: background-color .08s ease; }
 .ctxm .it:hover, .ctxm .it.open { background: var(--cx-sel); color: var(--cx-sel-fg); }
 .ctxm .ck { width: 20px; flex: none; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; }
 .ctxm .ck svg, .ctxm .ar svg { width: 13px; height: 13px; }
@@ -1089,7 +1089,9 @@ body.light .lv-pill { color: #005fb8; }
 .oc-sw:focus-visible { outline: 1px solid var(--focus); outline-offset: 1px; }
 
 /* ---- 模型选择器：model-picker-unify-20261218 与 Chat 同一份实现（oc-model-picker.js 自带样式），这里只把面板主题色接进去 ---- */
-.oc-mp { --ocmp-bg: var(--menu); --ocmp-fg: var(--fg); --ocmp-muted: var(--muted); --ocmp-line: var(--border); --ocmp-border: var(--border); --ocmp-accent: var(--focus); --ocmp-hover: var(--hover); --ocmp-hover-fg: var(--fg); --ocmp-selected-bg: var(--hover); --ocmp-focus-bg: var(--cx-sel); --ocmp-focus-fg: var(--cx-sel-fg); --ocmp-input-bg: var(--input-bg); --ocmp-input-fg: var(--fg); --ocmp-input-border: var(--input-border); --ocmp-placeholder: var(--muted); --ocmp-icon: var(--muted); --ocmp-group-fg: var(--muted); --ocmp-shadow: var(--shadow); --ocmp-link: var(--link); --ocmp-warn: var(--warn); --ocmp-ok: var(--ok); --ocmp-tab-active: var(--focus); }
+.oc-mp { --ocmp-bg: var(--menu); --ocmp-fg: var(--fg); --ocmp-muted: var(--muted); --ocmp-line: var(--border); --ocmp-border: var(--border); --ocmp-accent: var(--focus); --ocmp-hover: var(--hover); --ocmp-hover-fg: var(--fg); --ocmp-selected-bg: var(--hover); --ocmp-focus-bg: var(--cx-sel); --ocmp-focus-fg: var(--cx-sel-fg); --ocmp-input-bg: var(--input-bg); --ocmp-input-fg: var(--fg); --ocmp-input-border: var(--input-border); --ocmp-placeholder: var(--muted); --ocmp-icon: var(--muted); --ocmp-group-fg: var(--muted); --ocmp-shadow: var(--shadow); --ocmp-link: var(--link); --ocmp-warn: var(--warn); --ocmp-ok: var(--ok); --ocmp-tab-active: var(--focus); --vscode-cornerRadius-medium: 10px; box-shadow: 0 10px 28px var(--shadow) !important; }
+.oc-mp .oc-mp-search { border-radius: 6px; }
+.oc-mp .oc-mp-row { border-radius: 6px; margin: 0 4px; padding: 0 8px; }
 
 
 

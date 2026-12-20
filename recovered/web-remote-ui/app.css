@@ -12,25 +12,25 @@
   color-scheme: dark;
 }
 :root, .monaco-workbench {
-  --bg: var(--vscode-editor-background, #121314); --fg: var(--vscode-foreground, #cccccc); --muted: var(--vscode-descriptionForeground, #9d9d9d);
-  --border: var(--vscode-widget-border, var(--vscode-editorGroup-border, #2b2b2b)); --focus: var(--vscode-focusBorder, #0078d4);
-  --widget-bg: var(--vscode-editorWidget-background, #202122); --widget-fg: var(--vscode-editorWidget-foreground, #cccccc); --widget-border: var(--vscode-editorWidget-border, #313131); --widget-shadow: var(--vscode-widget-shadow, #0000005c);
-  --input-bg: var(--vscode-input-background, #313131); --input-fg: var(--vscode-input-foreground, #cccccc); --input-border: var(--vscode-input-border, #3c3c3c); --input-placeholder: var(--vscode-input-placeholderForeground, #989898);
-  --btn-bg: var(--vscode-button-background, #0078d4); --btn-fg: var(--vscode-button-foreground, #fff); --btn-hover: var(--vscode-button-hoverBackground, #026ec1);
-  --btn2-bg: var(--vscode-button-secondaryBackground, #313131); --btn2-fg: var(--vscode-button-secondaryForeground, #ccc); --btn2-hover: var(--vscode-button-secondaryHoverBackground, #3c3c3c);
-  --link: var(--vscode-textLink-foreground, #4daafc); --err: var(--vscode-errorForeground, #f85149); --warn: var(--vscode-editorWarning-foreground, #cca700); --info: var(--vscode-editorInfo-foreground, #3794ff);
+  --bg: var(--vscode-editor-background, #191d27); --fg: var(--vscode-foreground, #e4e8ef); --muted: var(--vscode-descriptionForeground, #959eae);
+  --border: var(--vscode-widget-border, var(--vscode-editorGroup-border, #2a3042)); --focus: var(--vscode-focusBorder, #297aa0);
+  --widget-bg: var(--vscode-editorWidget-background, #1f2432); --widget-fg: var(--vscode-editorWidget-foreground, #e4e8ef); --widget-border: var(--vscode-editorWidget-border, #2c3346); --widget-shadow: var(--vscode-widget-shadow, #00000066);
+  --input-bg: var(--vscode-input-background, #1e222e); --input-fg: var(--vscode-input-foreground, #e4e8ef); --input-border: var(--vscode-input-border, #2c3346); --input-placeholder: var(--vscode-input-placeholderForeground, #727b8c);
+  --btn-bg: var(--vscode-button-background, #297aa0); --btn-fg: var(--vscode-button-foreground, #fff); --btn-hover: var(--vscode-button-hoverBackground, #318cb6);
+  --btn2-bg: var(--vscode-button-secondaryBackground, #262c3b); --btn2-fg: var(--vscode-button-secondaryForeground, #e4e8ef); --btn2-hover: var(--vscode-button-secondaryHoverBackground, #303749);
+  --link: var(--vscode-textLink-foreground, #52b2dc); --err: var(--vscode-errorForeground, #f48771); --warn: var(--vscode-editorWarning-foreground, #cca700); --info: var(--vscode-editorInfo-foreground, #52b2dc);
   --git-added: var(--vscode-gitDecoration-addedResourceForeground, #81b88b); --git-modified: var(--vscode-gitDecoration-modifiedResourceForeground, #e2c08d); --git-deleted: var(--vscode-gitDecoration-deletedResourceForeground, #c74e39);
   --git-untracked: var(--vscode-gitDecoration-untrackedResourceForeground, #73c991); --git-conflict: var(--vscode-gitDecoration-conflictingResourceForeground, #e4676b);
   --line-number: var(--vscode-editorLineNumber-foreground, #6e7681); --line-number-active: var(--vscode-editorLineNumber-activeForeground, #ccc); --selection: var(--vscode-editor-selectionBackground, #264f78); --cursor: var(--vscode-editorCursor-foreground, #aeafad);
   --diff-add-bg: var(--vscode-diffEditor-insertedLineBackground, #2ea04326); --diff-del-bg: var(--vscode-diffEditor-removedLineBackground, #f8514926); --diff-add-fg: var(--vscode-gitDecoration-addedResourceForeground, #81b88b); --diff-del-fg: var(--vscode-gitDecoration-deletedResourceForeground, #f85149);
-  --term-bg: var(--vscode-terminal-background, var(--vscode-panel-background, #191a1b)); --term-fg: var(--vscode-terminal-foreground, #cccccc); --term-cursor: var(--vscode-terminalCursor-foreground, var(--vscode-terminal-foreground, #ccc)); --term-sel: var(--vscode-terminal-selectionBackground, #264f78);
+  --term-bg: var(--vscode-terminal-background, var(--vscode-panel-background, #141720)); --term-fg: var(--vscode-terminal-foreground, #e4e8ef); --term-cursor: var(--vscode-terminalCursor-foreground, var(--vscode-terminal-foreground, #e4e8ef)); --term-sel: var(--vscode-terminal-selectionBackground, #3994bc38);
   --t0: var(--vscode-terminal-ansiBlack, #000); --t1: var(--vscode-terminal-ansiRed, #cd3131); --t2: var(--vscode-terminal-ansiGreen, #0dbc79); --t3: var(--vscode-terminal-ansiYellow, #e5e510); --t4: var(--vscode-terminal-ansiBlue, #2472c8); --t5: var(--vscode-terminal-ansiMagenta, #bc3fbc); --t6: var(--vscode-terminal-ansiCyan, #11a8cd); --t7: var(--vscode-terminal-ansiWhite, #e5e5e5);
   --t8: var(--vscode-terminal-ansiBrightBlack, #666); --t9: var(--vscode-terminal-ansiBrightRed, #f14c4c); --t10: var(--vscode-terminal-ansiBrightGreen, #23d18b); --t11: var(--vscode-terminal-ansiBrightYellow, #f5f543); --t12: var(--vscode-terminal-ansiBrightBlue, #3b8eea); --t13: var(--vscode-terminal-ansiBrightMagenta, #d670d6); --t14: var(--vscode-terminal-ansiBrightCyan, #29b8db); --t15: var(--vscode-terminal-ansiBrightWhite, #e5e5e5);
-  --panel-bg: var(--vscode-panel-background, #191a1b); --panel-border: var(--vscode-panel-border, #2b2b2b); --code-bg: var(--vscode-textCodeBlock-background, #0000004d);
+  --panel-bg: var(--vscode-panel-background, #141720); --panel-border: var(--vscode-panel-border, #2a3042); --code-bg: var(--vscode-textCodeBlock-background, #161922);
 }
 html[data-kind="light"] { color-scheme: light; }
 .login, .login *, .oc-wr-toast, .oc-wr-chat-sessions *, .oc-wr-rename *, .oc-wr-scm-input, .oc-wr-mobilebar *, .oc-wr-root-row *, .ed, .ed *, .term-wrap, .term-wrap *, .oc-wr-output { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: var(--vscode-editor-background, #121314); color: var(--fg); font: 13px/1.4 var(--sans); -webkit-text-size-adjust: 100%; }
+html, body { margin: 0; height: 100%; background: var(--vscode-editor-background, #191d27); color: var(--fg); font: 13px/1.4 var(--sans); -webkit-text-size-adjust: 100%; }
 body { overflow: hidden; }
 button, input, select, textarea { font: inherit; color: inherit; }
 .hidden { display: none !important; }

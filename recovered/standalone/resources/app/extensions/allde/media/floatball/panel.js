@@ -663,8 +663,114 @@
   }
   function newChat() { openChat(""); $("input").focus(); }
 
-  // ---------- 主题（跟随 AllDe） ----------
+  // ---------- 主题（全量实时跟随 AllDe 主窗口主题、彩色侧栏与自定义槽位） ----------
   let stateWriteGen = 0, stateWriting = 0;
+  function parseHexRgba(v) {
+    let h = String(v || "").trim().replace(/^#/, "");
+    if (h.length === 3 || h.length === 4) h = h.split("").map((c) => c + c).join("");
+    if (!/^[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(h)) return null;
+    return [0, 2, 4, 6].map((i) => (i < h.length ? parseInt(h.slice(i, i + 2), 16) : 255));
+  }
+  function nonZeroHex(v) {
+    const a = parseHexRgba(v);
+    return a && a[3] > 1 ? String(v).trim() : "";
+  }
+  function flattenHex(c, under) {
+    const a = parseHexRgba(c);
+    if (!a || a[3] <= 1) return "";
+    if (a[3] >= 254) return "#" + [0, 1, 2].map((i) => a[i].toString(16).padStart(2, "0")).join("");
+    const u = parseHexRgba(under) || [0, 0, 0, 255];
+    const t = a[3] / 255;
+    return "#" + [0, 1, 2].map((i) => Math.round(a[i] * t + u[i] * (1 - t)).toString(16).padStart(2, "0")).join("");
+  }
+  function applyPanelTheme(kind, tc) {
+    const isLight = kind === 1 || kind === 4;
+    document.body.className = isLight ? "light" : "dark";
+    document.documentElement.style.colorScheme = isLight ? "light" : "dark";
+    const s = document.documentElement.style;
+    const bs = document.body.style;
+    const basePage = flattenHex(tc?.page, isLight ? "#ffffff" : "#191d27") || (isLight ? "#ffffff" : "#191d27");
+    const baseSurface = flattenHex(tc?.bg, basePage) || (isLight ? "#f6f8fc" : "#141720");
+    const baseMenu = flattenHex(tc?.menu || tc?.bg, basePage) || (isLight ? "#ffffff" : "#1e2330");
+    const baseInp = flattenHex(tc?.inp, basePage) || (isLight ? "#f5f7fb" : "#1e222e");
+    const baseCode = flattenHex(tc?.code, basePage) || (isLight ? "#f1f4f9" : "#161922");
+    const fg = nonZeroHex(tc?.fg);
+    const fgStrong = nonZeroHex(tc?.fgStrong) || fg;
+    const mu = nonZeroHex(tc?.mu);
+    const bd = nonZeroHex(tc?.bd);
+    const inpBd = nonZeroHex(tc?.inpBd) || bd;
+    const hv = nonZeroHex(tc?.hv);
+    const ac = flattenHex(tc?.ac, basePage) || nonZeroHex(tc?.ac);
+    const acHv = flattenHex(tc?.acHv, basePage) || (ac ? `color-mix(in srgb, ${ac} 88%, ${isLight ? "#000000" : "#ffffff"})` : "");
+    const acFg = nonZeroHex(tc?.acFg);
+    const focus = flattenHex(tc?.focus, basePage) || ac;
+    const link = nonZeroHex(tc?.link) || focus;
+    const req = nonZeroHex(tc?.req);
+    const sel = nonZeroHex(tc?.sel) || (focus ? `color-mix(in srgb, ${focus} 20%, transparent)` : "");
+    const selFg = nonZeroHex(tc?.selFg) || fgStrong;
+    const map = [
+      ["--bg", tc ? basePage : ""],
+      ["--surface", tc ? baseSurface : ""],
+      ["--surface-subtle", fg ? `color-mix(in srgb, ${fg} 4%, transparent)` : ""],
+      ["--fg", fg],
+      ["--fg-strong", fgStrong],
+      ["--muted", mu],
+      ["--border", bd],
+      ["--border-subtle", bd ? `color-mix(in srgb, ${bd} 72%, transparent)` : ""],
+      ["--border-hover", fg ? `color-mix(in srgb, ${fg} 18%, transparent)` : ""],
+      ["--hover", hv],
+      ["--input", tc?.inp ? baseInp : ""],
+      ["--input-bg", tc?.inp ? baseInp : ""],
+      ["--input-border", inpBd],
+      ["--btn", ac],
+      ["--btn-hover", acHv],
+      ["--btn-fg", acFg],
+      ["--focus", focus],
+      ["--link", link],
+      ["--menu", tc ? baseMenu : ""],
+      ["--code-bg", tc?.code ? baseCode : ""],
+      ["--code-border", bd ? `color-mix(in srgb, ${bd} 78%, transparent)` : ""],
+      ["--req-bg", req],
+      ["--chip", fg ? `color-mix(in srgb, ${fg} 7%, transparent)` : ""],
+      ["--cx-sel", sel],
+      ["--cx-sel-fg", selFg],
+      ["--sw-bg", fg ? `color-mix(in srgb, ${fg} 16%, ${baseSurface})` : ""],
+      ["--sw-knob", fg],
+      ["--err", nonZeroHex(tc?.err)],
+      ["--warn", nonZeroHex(tc?.warn)],
+      ["--ok", nonZeroHex(tc?.ok)],
+      ["--vscode-editor-background", tc ? basePage : ""],
+      ["--vscode-editorWidget-background", tc ? baseSurface : ""],
+      ["--vscode-quickInput-background", tc ? baseMenu : ""],
+      ["--vscode-menu-background", tc ? baseMenu : ""],
+      ["--vscode-foreground", fg],
+      ["--vscode-descriptionForeground", mu],
+      ["--vscode-widget-border", bd],
+      ["--vscode-toolbar-hoverBackground", hv],
+      ["--vscode-list-hoverBackground", hv],
+      ["--vscode-focusBorder", focus],
+      ["--vscode-input-background", tc?.inp ? baseInp : ""],
+      ["--vscode-input-foreground", nonZeroHex(tc?.inpFg) || fg],
+      ["--vscode-input-border", inpBd],
+      ["--vscode-button-background", ac],
+      ["--vscode-button-hoverBackground", acHv],
+      ["--vscode-button-foreground", acFg],
+      ["--vscode-errorForeground", nonZeroHex(tc?.err)],
+      ["--vscode-scrollbarSlider-background", nonZeroHex(tc?.scrollbar)],
+      ["--vscode-scrollbarSlider-hoverBackground", nonZeroHex(tc?.scrollbarHover)],
+      ["--vscode-scrollbarSlider-activeBackground", nonZeroHex(tc?.scrollbarActive)]
+    ];
+    for (const [k, v] of map) {
+      if (typeof v === "string" && v.trim()) {
+        const val = v.trim();
+        s.setProperty(k, val);
+        bs.setProperty(k, val);
+      } else {
+        s.removeProperty(k);
+        bs.removeProperty(k);
+      }
+    }
+  }
   async function loadState() {
     if (stateWriting > 0) return;
     const owner = panelOwner(), seq = ++stateSeq, wg = stateWriteGen;
@@ -683,16 +789,7 @@
       }
       renderModel();
       renderSessionBtn();
-      document.body.className = st.themeKind === 1 || st.themeKind === 4 ? "light" : "dark";
-      const tc = st.themeColors;
-      const s = document.body.style;
-      const map = [["--bg", tc?.page], ["--surface", tc?.menu], ["--fg", tc?.fg], ["--muted", tc?.mu], ["--border", tc?.bd], ["--hover", tc?.hv], ["--input", tc?.inp], ["--input-bg", tc?.inp], ["--input-border", tc?.inpBd], ["--btn", tc?.ac], ["--btn-fg", tc?.acFg], ["--focus", tc?.ac], ["--link", tc?.link], ["--menu", tc?.menu], ["--code-bg", tc?.code], ["--req-bg", tc?.req]];
-      map.push(
-        ["--vscode-scrollbarSlider-background", tc?.scrollbar],
-        ["--vscode-scrollbarSlider-hoverBackground", tc?.scrollbarHover],
-        ["--vscode-scrollbarSlider-activeBackground", tc?.scrollbarActive]
-      );
-      for (const [k, v] of map) { if (typeof v === "string" && /^#[0-9a-fA-F]{3,8}$/.test(v.trim())) s.setProperty(k, v.trim()); else s.removeProperty(k); }
+      applyPanelTheme(st.themeKind, st.themeColors);
     } catch (e) { if (!e.conn) banner("err", esc(e.message)); }
   }
 
@@ -3208,6 +3305,11 @@
     fb.on("ocfb:shown", (o) => expand(o, false));
     fb.on("ocfb:reset-closed", () => resetClosed());
     fb.on("ocfb:collapse", () => collapse());
+    fb.on("ocfb:theme", (t) => {
+      if (!t || typeof t !== "object") return;
+      if ("themeColors" in t || "themeKind" in t) applyPanelTheme(t.themeKind ?? S.st?.themeKind ?? 2, t.themeColors || null);
+      else applyPanelTheme(S.st?.themeKind ?? 2, t);
+    });
     fb.on("ocfb:live-voice", (v) => { void setLiveVoice(!!(v && v.enabled), false); });
     if (typeof fb.getLiveVoice === "function") {
       fb.getLiveVoice().then((v) => { if (v && v.enabled) void setLiveVoice(true, false); }).catch(() => {});
@@ -3216,7 +3318,7 @@
 
   document.addEventListener("visibilitychange", () => { S.visible = document.visibilityState === "visible"; if (S.visible) poll(true); else cancelVoice(); });
   addEventListener("pagehide", () => { if (LV.enabled) stopLiveVoiceLoop(); });
-  window.__ocfbPanel = { S, LV, md, send, loadState, poll, openChat, newChat, addImage, addPath, addText, renderAtts, collapse, expand, setLiveVoice };
+  window.__ocfbPanel = { S, LV, md, send, loadState, poll, openChat, newChat, addImage, addPath, addText, renderAtts, collapse, expand, setLiveVoice, applyPanelTheme };
   if (viewer) {
     document.title = "临时对话";
     $("ttl").title = "临时对话";

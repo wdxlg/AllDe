@@ -1579,13 +1579,13 @@ var OC_DOCK_CSS = `
 .oc-ae-dock{position:absolute;inset:0;z-index:2600;pointer-events:none;display:none}
 .oc-ae-dock.visible{display:block}
 .oc-ae-dock.visible.oc-ae-native{display:none}
-.oc-ae-dock-preview{position:absolute;background:color-mix(in srgb,var(--vscode-focusBorder,#0078d4) 18%,transparent);border:2px solid var(--vscode-focusBorder,#0078d4);border-radius:6px;box-sizing:border-box;opacity:0;transition:opacity .08s,left .08s,top .08s,width .08s,height .08s;pointer-events:none}
+.oc-ae-dock-preview{position:absolute;background:color-mix(in srgb,var(--vscode-focusBorder,#297aa0) 16%,transparent);border:1.5px solid var(--vscode-focusBorder,#297aa0);border-radius:10px;box-sizing:border-box;opacity:0;transition:opacity .12s cubic-bezier(.2,0,0,1),left .12s cubic-bezier(.2,0,0,1),top .12s cubic-bezier(.2,0,0,1),width .12s cubic-bezier(.2,0,0,1),height .12s cubic-bezier(.2,0,0,1);pointer-events:none}
 .oc-ae-dock-preview.visible{opacity:1}
-.oc-ae-dock-label{position:absolute;left:50%;top:calc(50% + 92px);transform:translateX(-50%);padding:3px 10px;border-radius:4px;background:var(--vscode-editorWidget-background,#252526);border:1px solid var(--vscode-widget-border,rgba(128,128,128,.4));font-size:12px;color:var(--vscode-foreground);white-space:nowrap;opacity:0;transition:opacity .08s}
+.oc-ae-dock-label{position:absolute;left:50%;top:calc(50% + 92px);transform:translateX(-50%);padding:4px 12px;border-radius:8px;background:color-mix(in srgb,var(--vscode-editorWidget-background,#1f2432) 86%,transparent);backdrop-filter:blur(18px) saturate(145%);-webkit-backdrop-filter:blur(18px) saturate(145%);border:1px solid var(--vscode-widget-border,rgba(128,128,128,.28));box-shadow:0 8px 24px rgba(0,0,0,.32);font-size:12px;color:var(--vscode-foreground);white-space:nowrap;opacity:0;transition:opacity .12s ease}
 .oc-ae-dock-label.visible{opacity:1}
 .oc-ae-dock-compass{position:absolute;left:50%;top:50%;width:156px;height:156px;transform:translate(-50%,-50%);pointer-events:none;display:none;z-index:5}
 .oc-ae-dock-compass.visible{display:block}
-.oc-ae-dock-tile{position:absolute;width:48px;height:48px;border-radius:8px;box-sizing:border-box;pointer-events:auto;display:flex;align-items:center;justify-content:center;background:var(--vscode-editorWidget-background,#252526);border:1px solid var(--vscode-widget-border,rgba(128,128,128,.4));box-shadow:0 4px 16px rgba(0,0,0,.35);color:var(--vscode-foreground);font-size:11px;transition:background .08s,border-color .08s}
+.oc-ae-dock-tile{position:absolute;width:48px;height:48px;border-radius:10px;box-sizing:border-box;pointer-events:auto;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--vscode-editorWidget-background,#1f2432) 86%,transparent);backdrop-filter:blur(18px) saturate(145%);-webkit-backdrop-filter:blur(18px) saturate(145%);border:1px solid var(--vscode-widget-border,rgba(128,128,128,.28));box-shadow:0 8px 24px rgba(0,0,0,.34);color:var(--vscode-foreground);font-size:11px;transition:background .12s ease,border-color .12s ease,transform .12s cubic-bezier(.2,0,0,1)}
 .oc-ae-dock-tile.oc-off{display:none}
 .oc-ae-dock-tile .oc-ae-dock-glyph{position:relative;width:26px;height:26px;border:1.5px solid currentColor;border-radius:3px;opacity:.75;box-sizing:border-box}
 .oc-ae-dock-tile .oc-ae-dock-glyph::after{content:"";position:absolute;background:currentColor;opacity:.85}
@@ -2054,18 +2054,22 @@ var AllDeAeDockGuide = class extends Disposable {
           this.logService?.warn?.("[AllDe] AE float failed", error);
         }
       }
-      // 拖拽被取消（Esc 或松手在无效位置）：把拖动时临时收起的侧栏放回来
+      // 拖拽被取消（Esc 或松手在无效位置）：先把拖拽预览立即复原，再把临时收起的侧栏放回并刷新工作台网格，杜绝延迟复原覆盖新宽度
       const tempHidden = this.ocTempHidden ?? [];
       this.ocTempHidden = [];
-      if (!this.dropped) {
+      this.hide(tempHidden.length > 0);
+      if (!this.dropped && tempHidden.length) {
         for (const part of tempHidden) {
           try {
             this.layoutService.setPartHidden(false, part);
           } catch {
           }
         }
+        try {
+          this.layoutService.layout?.();
+        } catch {
+        }
       }
-      this.hide();
       globalThis.__ocDomDockDrag = void 0;
       this.ocCheckEmptyParts?.();
     };
@@ -2119,12 +2123,12 @@ var AllDeAeDockGuide = class extends Disposable {
       this.logService?.warn?.("[AllDe] dock compass failed", error);
     }
   }
-  hide() {
+  hide(forceImmediate) {
     try {
       ocAe9EndDrag(this);
     } catch {
     }
-    ocClearLiveDragVisuals(this, !!this.dropped);
+    ocClearLiveDragVisuals(this, !!(this.dropped || forceImmediate));
     ocResetLiveDragSession(this);
     this.dragKind = void 0;
     this.dragId = void 0;
@@ -5661,27 +5665,27 @@ function ocAeFloatStyle(doc) {
   st.id = "oc-ae-float-style";
   st.textContent = `
 .oc-ae-float{position:fixed;z-index:35;display:flex;flex-direction:column;min-width:80px;min-height:80px;
- background:var(--vscode-sideBar-background,var(--vscode-editor-background));border:1px solid var(--vscode-widget-border,var(--vscode-panel-border,rgba(128,128,128,.35)));border-radius:8px;
- box-shadow:0 12px 32px rgba(0,0,0,.38),0 2px 6px rgba(0,0,0,.22);
- transition:opacity .16s ease,transform .18s cubic-bezier(.2,.8,.2,1),box-shadow .18s ease,border-color .12s ease}
+ background:var(--vscode-sideBar-background,var(--vscode-editor-background));border:1px solid var(--ad-card-border,var(--vscode-widget-border,rgba(128,128,128,.28)));border-radius:12px;
+ box-shadow:var(--ad-shadow-flyout,0 16px 42px rgba(0,0,0,.42),0 3px 10px rgba(0,0,0,.22));
+ transition:opacity .16s ease,transform .18s cubic-bezier(.2,.8,.2,1),box-shadow .18s ease,border-color .14s cubic-bezier(.2,0,0,1)}
 .oc-ae-float.oc-enter{opacity:0;transform:scale(.96) translateY(6px)}
 .oc-ae-float.oc-leave{opacity:0;transform:scale(.97);pointer-events:none}
 .oc-ae-float.oc-fly{transition:left .22s cubic-bezier(.2,.8,.2,1),top .22s cubic-bezier(.2,.8,.2,1),width .22s cubic-bezier(.2,.8,.2,1),height .22s cubic-bezier(.2,.8,.2,1),opacity .16s ease}
-.oc-ae-float.oc-moving{box-shadow:0 20px 48px rgba(0,0,0,.46),0 4px 12px rgba(0,0,0,.26)}
+.oc-ae-float.oc-moving{box-shadow:0 22px 54px rgba(0,0,0,.48),0 4px 14px rgba(0,0,0,.26)}
 .oc-ae-float.oc-moving .oc-ae-float-body,.oc-ae-float.oc-resizing .oc-ae-float-body{pointer-events:none}
-.oc-ae-float.oc-focused{border-color:var(--vscode-focusBorder)}
-.oc-ae-float-head{flex:0 0 30px;display:flex;align-items:center;gap:2px;padding:0 4px 0 6px;user-select:none;cursor:grab;border-radius:8px 8px 0 0;
+.oc-ae-float:hover,.oc-ae-float.oc-focused{border-color:var(--ad-line-hover,var(--vscode-focusBorder))}
+.oc-ae-float-head{flex:0 0 32px;display:flex;align-items:center;gap:2px;padding:0 5px 0 8px;user-select:none;cursor:grab;border-radius:12px 12px 0 0;
  background:var(--vscode-sideBarSectionHeader-background,var(--vscode-editorGroupHeader-tabsBackground));border-bottom:1px solid var(--vscode-sideBarSectionHeader-border,var(--vscode-panel-border,transparent))}
 .oc-ae-float.oc-moving .oc-ae-float-head{cursor:grabbing}
-.oc-ae-float-tab{position:relative;display:flex;align-items:center;height:22px;padding:0 10px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;border-radius:4px;
+.oc-ae-float-tab{position:relative;display:flex;align-items:center;height:24px;padding:0 10px;font-size:11px;font-weight:600;letter-spacing:.03em;text-transform:uppercase;border-radius:6px;
  color:var(--vscode-sideBarTitle-foreground,var(--vscode-foreground));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:70%;cursor:grab;transition:background-color .12s ease}
 .oc-ae-float-tab:hover{background:var(--vscode-toolbar-hoverBackground)}
 .oc-ae-float-tab::after{content:"";position:absolute;left:10px;right:10px;bottom:0;height:2px;border-radius:1px;background:var(--vscode-focusBorder);opacity:0;transition:opacity .12s ease}
 .oc-ae-float.oc-focused .oc-ae-float-tab::after{opacity:1}
 .oc-ae-float-fill{flex:1;align-self:stretch}
-.oc-ae-float-btn{display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:4px;cursor:pointer;color:var(--vscode-icon-foreground,var(--vscode-foreground));opacity:.75;transition:opacity .12s ease,background-color .12s ease}
+.oc-ae-float-btn{display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;cursor:pointer;color:var(--vscode-icon-foreground,var(--vscode-foreground));opacity:.75;transition:opacity .12s ease,background-color .12s ease}
 .oc-ae-float-btn:hover{opacity:1;background:var(--vscode-toolbar-hoverBackground)}
-.oc-ae-float-body{flex:1;position:relative;overflow:hidden;border-radius:0 0 8px 8px}
+.oc-ae-float-body{flex:1;position:relative;overflow:hidden;border-radius:0 0 12px 12px}
 .oc-ae-float-body>*{height:100%}
 .oc-ae-float-rz{position:absolute;z-index:2}
 .oc-ae-float-rz-n,.oc-ae-float-rz-s{left:10px;right:10px;height:6px;cursor:ns-resize}
@@ -6512,6 +6516,7 @@ var OC_AE9_CSS = `
 .oc-ae9-edge.oc-ae9-right{border-left:1px solid var(--vscode-sideBar-border,var(--vscode-panel-border,transparent))}
 .oc-ae9-edge.oc-ae9-top{border-bottom:1px solid var(--vscode-panel-border,transparent);background:var(--vscode-panel-background)}
 .oc-ae9-edge.oc-ae9-bottom{border-top:1px solid var(--vscode-panel-border,transparent);background:var(--vscode-panel-background)}
+.monaco-workbench.floating-panels:not(.hc-black):not(.hc-light):not(.modern-ui-compact) .oc-ae9-edge{border:1px solid var(--ad-card-border,rgba(128,128,128,.16));border-radius:var(--vscode-cornerRadius-large,11px);box-shadow:var(--ad-card-shadow,none)}
 `;
 function ocAe9Style(doc) {
   if (!doc || doc.getElementById("oc-ae9-style")) return;
@@ -8395,7 +8400,7 @@ function ocAeLiveDragStyle(doc) {
     ".oc-ae-strip-ghost-pane-sec .codicon:not(.oc-ae-pane-twistie){font-size:13px !important;opacity:.9;flex:none}",
     ".oc-ae-strip-ghost-pane-sec-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;line-height:1.2}",
     ".oc-ae-split-existing{overflow:hidden !important;pointer-events:none !important;border-radius:6px !important;box-shadow:0 0 0 1px var(--vscode-editorGroup-border,var(--vscode-panel-border,rgba(128,128,128,.32))) !important;transition:transform .2s cubic-bezier(.2,.8,.2,1),width .2s cubic-bezier(.2,.8,.2,1),height .2s cubic-bezier(.2,.8,.2,1),border-radius .2s ease !important;will-change:transform,width,height}",
-    ".oc-ae-split-ghost{position:fixed;z-index:4;pointer-events:none;display:none;flex-direction:column;overflow:hidden;box-sizing:border-box;border-radius:6px;border:1.5px solid var(--vscode-focusBorder,#0078d4);background:var(--vscode-editor-background,#1e1e1e);color:var(--vscode-foreground,#ccc);box-shadow:0 10px 28px rgba(0,0,0,.3);opacity:0;transform:scale(.975);transition:left .2s cubic-bezier(.2,.8,.2,1),top .2s cubic-bezier(.2,.8,.2,1),width .2s cubic-bezier(.2,.8,.2,1),height .2s cubic-bezier(.2,.8,.2,1),opacity .15s ease,transform .18s cubic-bezier(.2,.8,.2,1)}",
+    ".oc-ae-split-ghost{position:fixed;z-index:4;pointer-events:none;display:none;flex-direction:column;overflow:hidden;box-sizing:border-box;border-radius:11px;border:1.5px solid var(--vscode-focusBorder,#297aa0);background:var(--vscode-editor-background,#191d27);color:var(--vscode-foreground,#e4e8ef);box-shadow:0 12px 32px rgba(0,0,0,.32);opacity:0;transform:scale(.975);transition:left .2s cubic-bezier(.2,.8,.2,1),top .2s cubic-bezier(.2,.8,.2,1),width .2s cubic-bezier(.2,.8,.2,1),height .2s cubic-bezier(.2,.8,.2,1),opacity .15s ease,transform .18s cubic-bezier(.2,.8,.2,1)}",
     ".oc-ae-split-ghost.visible{display:flex;opacity:1;transform:scale(1)}",
     ".oc-ae-split-ghost.oc-leaving{opacity:0 !important;transform:scale(.96) !important}",
     ".oc-ae-split-ghost.oc-pane-kind{background:var(--vscode-sideBar-background,var(--vscode-panel-background,#252526))}",
@@ -9169,14 +9174,25 @@ function ocUpdateStripPreview(guide, liveStrip, pt) {
     }
   }
 }
-function ocSaveOrigSplitStyle(el) {
-  if (!el || el.__ocOrigStyle) return;
+function ocSaveOrigSplitStyle(el, saveDims = true) {
+  if (!el) return;
+  if (el.__ocOrigStyle) {
+    if (saveDims && !el.__ocOrigStyle.saveDims) {
+      el.__ocOrigStyle.saveDims = true;
+      el.__ocOrigStyle.width = el.style.getPropertyValue("width");
+      el.__ocOrigStyle.widthPri = el.style.getPropertyPriority("width");
+      el.__ocOrigStyle.height = el.style.getPropertyValue("height");
+      el.__ocOrigStyle.heightPri = el.style.getPropertyPriority("height");
+    }
+    return;
+  }
   const tempShifted = el.classList?.contains("oc-ae-shift-item") || el.classList?.contains("oc-ae-edge-row-shift") || el.__ocShiftKey !== void 0;
   el.__ocOrigStyle = {
-    width: el.style.getPropertyValue("width"),
-    widthPri: el.style.getPropertyPriority("width"),
-    height: el.style.getPropertyValue("height"),
-    heightPri: el.style.getPropertyPriority("height"),
+    saveDims: !!saveDims,
+    width: saveDims ? el.style.getPropertyValue("width") : "",
+    widthPri: saveDims ? el.style.getPropertyPriority("width") : "",
+    height: saveDims ? el.style.getPropertyValue("height") : "",
+    heightPri: saveDims ? el.style.getPropertyPriority("height") : "",
     transform: tempShifted ? "" : el.style.getPropertyValue("transform"),
     transformPri: tempShifted ? "" : el.style.getPropertyPriority("transform")
   };
@@ -9194,17 +9210,33 @@ function ocRestoreSplitElStyle(el) {
   el.__ocAnimUntil = 0;
   el.classList.remove("oc-ae-split-existing", "oc-ae-edge-row-shift");
   const orig = el.__ocOrigStyle;
+  const previewW = el.__ocPreviewW;
+  const previewH = el.__ocPreviewH;
   el.__ocOrigStyle = void 0;
+  el.__ocPreviewW = void 0;
+  el.__ocPreviewH = void 0;
   if (orig) {
-    if (orig.width) el.style.setProperty("width", orig.width, orig.widthPri);
-    else el.style.removeProperty("width");
-    if (orig.height) el.style.setProperty("height", orig.height, orig.heightPri);
-    else el.style.removeProperty("height");
+    if (orig.saveDims) {
+      if (!previewW || el.style.getPropertyValue("width") === previewW) {
+        if (orig.width) el.style.setProperty("width", orig.width, orig.widthPri);
+        else el.style.removeProperty("width");
+      }
+      if (!previewH || el.style.getPropertyValue("height") === previewH) {
+        if (orig.height) el.style.setProperty("height", orig.height, orig.heightPri);
+        else el.style.removeProperty("height");
+      }
+    }
     if (orig.transform) el.style.setProperty("transform", orig.transform, orig.transformPri);
     else el.style.removeProperty("transform");
   } else {
     el.style.removeProperty("transform");
   }
+}
+function ocSchedulePostSplitRelayout(guide) {
+  const win = guide?.doc?.defaultView ?? globalThis;
+  win.requestAnimationFrame?.(() => {
+    try { (guide?.layoutService ?? OC_PAGE_DOCK_GUIDE?.layoutService)?.layout?.(); } catch {}
+  });
 }
 function ocClearSplitPreview(guide, immediate) {
   const st = guide.ocSplitState;
@@ -9226,6 +9258,7 @@ function ocClearSplitPreview(guide, immediate) {
         el.__ocAnimUntil = Date.now() + 240;
         el.__ocEdgeTimer = setTimeout(() => {
           ocRestoreSplitElStyle(el);
+          ocSchedulePostSplitRelayout(guide);
         }, 215);
       }
     }
@@ -9238,12 +9271,17 @@ function ocClearSplitPreview(guide, immediate) {
     if (immediate) {
       ocRestoreSplitElStyle(existingEl);
     } else {
-      existingEl.style.width = baseRect[2] + "px";
-      existingEl.style.height = baseRect[3] + "px";
+      const wStr = baseRect[2] + "px";
+      const hStr = baseRect[3] + "px";
+      existingEl.style.width = wStr;
+      existingEl.style.height = hStr;
+      existingEl.__ocPreviewW = wStr;
+      existingEl.__ocPreviewH = hStr;
       existingEl.style.transform = "translate3d(0px, 0px, 0px)";
       existingEl.__ocAnimUntil = Date.now() + 240;
       existingEl.__ocSplitTimer = setTimeout(() => {
         ocRestoreSplitElStyle(existingEl);
+        ocSchedulePostSplitRelayout(guide);
       }, 215);
     }
   }
@@ -9374,8 +9412,12 @@ function ocUpdateSplitPreview(guide, liveSplit) {
     if (state.subEl) state.subEl.textContent = label || "";
     Object.assign(state.ghostEl.style, { left: gx + "px", top: gy + "px", width: gw + "px", height: gh + "px" });
   }
-  existingEl.style.width = ew + "px";
-  existingEl.style.height = eh + "px";
+  const wStr = ew + "px";
+  const hStr = eh + "px";
+  existingEl.style.width = wStr;
+  existingEl.style.height = hStr;
+  existingEl.__ocPreviewW = wStr;
+  existingEl.__ocPreviewH = hStr;
   existingEl.style.transform = "translate3d(" + ex + "px, " + ey + "px, 0px)";
 }
 function ocCollectWorkAreaRows(guide, a) {
@@ -9484,7 +9526,7 @@ function ocUpdateEdgeSplitPreview(guide, liveSplit) {
     Object.assign(ghostEl.style, { left: gx + "px", top: gy + "px", width: gw + "px", height: gh + "px" });
     hostRoot?.appendChild(ghostEl);
     for (const item of rows) {
-      ocSaveOrigSplitStyle(item.el);
+      ocSaveOrigSplitStyle(item.el, false);
       if (item.el.__ocEdgeTimer) {
         clearTimeout(item.el.__ocEdgeTimer);
         item.el.__ocEdgeTimer = 0;

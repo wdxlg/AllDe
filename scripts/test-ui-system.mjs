@@ -84,7 +84,7 @@ test("both workbench and sessions webview hosts whitelist AllDe UI viewTypes", (
     const src = read(rel);
     assert.match(src, /alldeCloudPanel/, `${rel} must whitelist alldeCloudPanel`);
     assert.match(src, /alldeUi/, `${rel} must pass alldeUi flag to webview pre/index.html`);
-    assert.match(src, /providers\|tools\|commands\|attachContext\|skills\|plugins\|market\|memory\|themes\|subagents\|work\|automations\|workflows\|rules\|collaboration\|personas\|usage/, `${rel} must whitelist all AllDe UI viewTypes`);
+    assert.match(src, /providers\|tools\|commands\|attachContext\|skills\|plugins\|market\|memory\|themes\|subagents\|work\|automations\|workflows\|rules\|collaboration\|personas\|usage\|software/, `${rel} must whitelist all AllDe UI viewTypes including software`);
   }
 });
 
@@ -272,5 +272,42 @@ test("rendered webview inline scripts and UI media scripts parse with zero JS sy
         }
       }
     }
+  }
+});
+
+test("FloatBall live theme synchronization covers workbench IThemeService, IPC push, panel, picker, and screenshot overlay", () => {
+  const wb2592 = read("recovered/esm/027-workbench.desktop.main.js/module-2592.mjs");
+  assert.match(wb2592, /function ocFbLiveThemeSnapshot\(themeService\)/, "module-2592.mjs must resolve live theme colors directly from IThemeService");
+  assert.match(wb2592, /FloatBallThemeBridgeContribution/, "module-2592.mjs must push live theme updates on onDidColorThemeChange");
+  assert.match(wb2592, /allde\.floatball\.pushTheme/, "module-2592.mjs must push theme snapshots via allde.floatball.pushTheme");
+
+  const extFb = read("recovered/esm/000-extension.js/floatball.mjs");
+  assert.match(extFb, /registerCommand\("allde\.floatball\.pushTheme"/, "floatball.mjs must register allde.floatball.pushTheme");
+  assert.match(extFb, /affectsConfiguration\("workbench\.colorCustomizations"\)/, "floatball.mjs must resync theme on workbench.colorCustomizations changes");
+  assert.match(extFb, /readThemeJsonColors/, "floatball.mjs fallback JSON reader must resolve recursive include chains");
+
+  const mainFb = read("recovered/esm/006-main.js/allde-floatball.mjs");
+  assert.match(mainFb, /panel\.webContents\.send\("ocfb:theme"/, "allde-floatball.mjs must push live ocfb:theme updates to preloaded/open panel");
+  assert.match(mainFb, /overlay\.webContents\.send\("ocfb:theme"/, "allde-floatball.mjs must push live ocfb:theme updates to screenshot overlay");
+
+  const panelJs = read("recovered/standalone/resources/app/extensions/allde/media/floatball/panel.js");
+  assert.match(panelJs, /function applyPanelTheme\(kind,\s*tc\)/, "panel.js must apply comprehensive theme variables in applyPanelTheme");
+  assert.match(panelJs, /fb\.on\("ocfb:theme"/, "panel.js must listen for live ocfb:theme IPC updates");
+  assert.match(panelJs, /--vscode-quickInput-background/, "panel.js must bridge --vscode-* tokens for oc-model-picker and ink-editor");
+});
+
+test("split-preview drag recovery and floating Bento card margins never clobber SplitView widths or trap fixed overlays", () => {
+  const dock1476 = read("recovered/esm/027-workbench.desktop.main.js/module-1476.mjs");
+  assert.match(dock1476, /ocSaveOrigSplitStyle\(item\.el,\s*false\)/, "edge split preview must not save/clobber .split-view-view width/height");
+  assert.match(dock1476, /__ocPreviewW/, "existingEl split restore must guard against clobbering post-drag SplitView relayout widths");
+
+  for (const rel of [
+    "assets/resources/app/out/vs/workbench/workbench.desktop.main.css",
+    "assets/resources/app/out/vs/sessions/sessions.desktop.main.css"
+  ]) {
+    const css = read(rel);
+    assert.match(css, /--modern-ui-floating-card-margin:\s*4px;/, `${rel} floating card margin must match FLOATING_PANEL_MARGIN = 4 in JS`);
+    assert.match(css, /--ad-orig-sidebar-bg:\s*var\(--vscode-sideBar-background/, `${rel} must preserve theme-native colored sidebars on Bento cards`);
+    assert.doesNotMatch(css, /alldePaneGlideIn[^;]*\bboth\b/, `${rel} must not leave transform fill-mode:both on .composite (traps position:fixed drag ghosts)`);
   }
 });

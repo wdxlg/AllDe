@@ -63827,12 +63827,14 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   --ad-line-focus: var(--ad-line-hover);
   --ad-surface-stroke: rgba(255, 255, 255, 0.08);
   --ad-card-bg: var(--vscode-surface-background, #141720);
+  --ad-orig-sidebar-bg: var(--vscode-sideBar-background, var(--ad-card-bg));
+  --ad-orig-activitybar-bg: var(--vscode-activityBar-background, var(--ad-orig-sidebar-bg));
   --ad-card-border: rgba(255, 255, 255, 0.085);
   --ad-card-shadow: 0 6px 20px rgba(0, 0, 0, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.055);
   --ad-zone-side-solid: var(--vscode-titleBar-activeBackground, #0B0D12);
   --ad-shadow-flyout: 0 20px 52px rgba(0, 0, 0, 0.50), 0 4px 14px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  --modern-ui-floating-card-margin: 6px;
-  --modern-ui-floating-card-outer-margin: 6px;
+  --modern-ui-floating-card-margin: 4px;
+  --modern-ui-floating-card-outer-margin: 4px;
 }
 .monaco-workbench.vs,
 .monaco-workbench.hc-light {
@@ -63879,21 +63881,24 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   --vscode-statusBar-noFolderBackground: transparent;
   background-color: transparent !important;
 }
+.monaco-workbench:not(.hc-black):not(.hc-light) .part.activitybar {
+  --vscode-activityBar-background: var(--ad-orig-activitybar-bg);
+  background-color: var(--ad-orig-activitybar-bg) !important;
+}
 .monaco-workbench:not(.hc-black):not(.hc-light) :is(
-  .part.activitybar,
   .part.sidebar,
   .part.sidebar > .title,
   .part.sidebar > .composite.title,
   .part.sidebar .composite.header-or-footer
 ) {
-  --vscode-sideBar-background: var(--ad-card-bg);
-  --vscode-sideBarStickyScroll-background: var(--ad-card-bg);
-  --vscode-activityBar-background: var(--ad-card-bg);
-  background-color: var(--ad-card-bg) !important;
+  --vscode-sideBar-background: var(--ad-orig-sidebar-bg);
+  --vscode-sideBarStickyScroll-background: var(--ad-orig-sidebar-bg);
+  background-color: var(--ad-orig-sidebar-bg) !important;
 }
 .monaco-workbench:not(.hc-black):not(.hc-light) .part.auxiliarybar {
-  --vscode-sideBar-background: var(--ad-card-bg);
-  background-color: var(--ad-card-bg) !important;
+  --vscode-sideBar-background: var(--ad-orig-sidebar-bg);
+  --vscode-agentsPanel-background: var(--ad-orig-sidebar-bg);
+  background-color: var(--ad-orig-sidebar-bg) !important;
 }
 .monaco-workbench:not(.hc-black):not(.hc-light) .part.panel {
   background-color: var(--vscode-panel-background, var(--ad-card-bg)) !important;
@@ -63978,8 +63983,8 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   border-color: var(--ad-surface-stroke) !important;
 }
 @keyframes alldePaneGlideIn {
-  from { opacity: 0; transform: translateY(5px); }
-  to { opacity: 1; transform: none; }
+  from { opacity: 0.36; }
+  to { opacity: 1; }
 }
 @keyframes alldeEditorFadeIn {
   from { opacity: 0.42; }
@@ -64011,10 +64016,10 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
     transform: scale(0.95);
   }
   .monaco-workbench:not(.monaco-reduce-motion) .pane-composite-part > .content > .composite:not(.hidden) {
-    animation: alldePaneGlideIn 180ms var(--ad-flyout-ease) both;
+    animation: alldePaneGlideIn 150ms cubic-bezier(0.2, 0, 0, 1);
   }
   .monaco-workbench:not(.monaco-reduce-motion) .part.editor .editor-container > .editor-instance {
-    animation: alldeEditorFadeIn 145ms cubic-bezier(0.2, 0, 0, 1) both;
+    animation: alldeEditorFadeIn 145ms cubic-bezier(0.2, 0, 0, 1);
   }
 }
 .monaco-workbench:not(.hc-black):not(.hc-light) .quick-input-widget:not(.quick-input-widget-overlay) {
