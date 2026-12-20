@@ -259,7 +259,7 @@ export function registerAutomationWorkbench(context,bridge,output){
   function subSettings(team,memberId){const s=team.settings[memberId]||team.settings[team.nodes?.[memberId]?.memberId]||{};return {subagentOptions:s.subagentOptions||null,allowSubagents:s.allowSubagents===true,maxSubagents:Math.max(1,Number.isInteger(s.maxSubagents)?s.maxSubagents:SUB_DEFAULT_MAX)};}
   function teamSnapshot(id){
     // collab-v4: 预设已去掉，新团队从空画布开始
-    const value=teamLoad(id);
+    const value=subSweepOrSchedule(id,teamLoad(id));
     try{if(teamFreezeOld(id,value))teamSave(id,value);}catch(error){output.appendLine('[team-cfg] '+error.message);}
     // Report finished chat tasks once, in the conversation that created them.
     try{const tasks=service.snapshot(id).tasks||[];let changed=false;for(const m of [...value.chat])if(m.kind==='task'&&m.taskId){const t=tasks.find(x=>x.id===m.taskId);if(!t)continue;const seen=value.taskSeen[m.taskId];if(['completed','blocked','cancelled','review'].includes(t.status)&&seen!==t.status){value.taskSeen[m.taskId]=t.status;changed=true;try{portsOnTask(id,value,m,t,seen);}catch(error){output.appendLine('[ports] '+error.message);}const label={completed:'已完成',blocked:'⚠ 受阻，需要你处理',cancelled:'已取消',review:'待验收（点「验收通过」才算完成）'}[t.status];value.chat.push({id:crypto.randomUUID(),time:new Date().toISOString(),from:'system',text:`任务「${t.title}」${label}${t.output?'：'+String(t.output).slice(0,600):''}`,kind:'system',taskId:t.id,channel:m.channel||'group',to:[]});}}if(changed)teamSave(id,value);}catch{}
@@ -551,17 +551,26 @@ export function registerAutomationWorkbench(context,bridge,output){
      完成后结果自动送回父成员并叫醒它；send_message 继续交代（运行中也行，做完接着做）；list_agents 查看。
      不限数量；成员设置里的数字是「同时运行」上限，超出的排队等空位，不报错。子代理不能再建子代理（深度 1）。 */
   const subRt=new Map(),subSlots=new Map(),subUserCts=new Map();
+  const SUB_CLEANUP_DELAY_MS=60_000,subCleanupTimers=new Map();
+  context.subscriptions.push({dispose(){for(const t of subCleanupTimers.values())clearTimeout(t);subCleanupTimers.clear();}});
+  function subFinishedAt(s){const n=Number(s?.finishedAt);if(Number.isFinite(n)&&n>0)return n;const lastAt=Date.parse(s?.history?.at?.(-1)?.at||'');if(Number.isFinite(lastAt)&&lastAt>0)return lastAt;const createdAt=Date.parse(s?.createdAt||'');return Number.isFinite(createdAt)&&createdAt>0?createdAt:0;}
+  function subCancelCleanup(id,subId){const k=id+'|'+subId,t=subCleanupTimers.get(k);if(t){clearTimeout(t);subCleanupTimers.delete(k);}}
+  function subScheduleCleanup(id,subId,delay=SUB_CLEANUP_DELAY_MS){subCancelCleanup(id,subId);const k=id+'|'+subId,t=setTimeout(()=>{subCleanupTimers.delete(k);subEvictExpired(id,subId);},Math.max(0,Number.isFinite(delay)?delay:SUB_CLEANUP_DELAY_MS));t.unref?.();subCleanupTimers.set(k,t);}
+  function subEvictExpired(id,onlySubId,{post=true}={}){let v;try{v=teamLoad(id);}catch{return false;}if(!v||v.__unreadable||!Array.isArray(v.subagents)||!v.subagents.length)return false;const busy=teamBusy.get(id),now=Date.now();const gone=v.subagents.filter(s=>{if(!s||(onlySubId&&s.id!==onlySubId))return false;if(s.status==='running'||s.status==='queued'||busy?.subId===s.id)return false;const fin=subFinishedAt(s);return !fin||now-fin>=SUB_CLEANUP_DELAY_MS-50;});if(!gone.length)return false;const goneIds=new Set(gone.map(s=>s.id));v.subagents=v.subagents.filter(s=>!goneIds.has(s.id));for(const s of gone)if(s?.id){addTeamTombstone(v,'subagents',String(s.id));subCancelCleanup(id,s.id);subLive.delete(s.id);subLastTrace.delete(s.id);}try{teamSave(id,v);}catch{return false;}if(post)try{postAll();}catch{}return true;}
+  function subSweepOrSchedule(id,value){if(!value||value.__unreadable||!Array.isArray(value.subagents)||!value.subagents.length)return value;const busy=teamBusy.get(id),now=Date.now();let hasExpired=false;for(const s of value.subagents){if(!s||s.status==='running'||s.status==='queued'||busy?.subId===s.id)continue;const fin=subFinishedAt(s),age=fin?now-fin:Infinity;if(age>=SUB_CLEANUP_DELAY_MS)hasExpired=true;else if(!subCleanupTimers.has(id+'|'+s.id))subScheduleCleanup(id,s.id,SUB_CLEANUP_DELAY_MS-age);}if(hasExpired&&subEvictExpired(id,null,{post:false}))return teamLoad(id);return value;}
   function subRtOf(id){let r=subRt.get(id);if(!r){r={pending:new Set(),wake:[]};subRt.set(id,r);}return r;}
   async function subSlot(key,limit,token){let q=subSlots.get(key);if(!q){q={running:0,waiters:[]};subSlots.set(key,q);}while(q.running>=limit&&!token.isCancellationRequested)await new Promise(res=>{q.waiters.push(res);token.onCancellationRequested(res);});q.running++;}
   function subFree(key){const q=subSlots.get(key);if(!q)return;q.running=Math.max(0,q.running-1);const w=q.waiters.shift();if(w)w();}
   const subBusyOf=(id,parentId)=>teamLoad(id).subagents.some(s=>s.parentId===parentId&&(s.status==='running'||s.status==='queued'));
   function subLaunch(id,parent,subId,channel,audience,cts,quiet=false){const r=subRtOf(id),key=id+'|'+parent.id,limit=subSettings(teamLoad(id),parent.id).maxSubagents;
+    subCancelCleanup(id,subId);
     const p=(async()=>{await subSlot(key,limit,cts.token);try{let done=0;
       for(;;){if(cts.token.isCancellationRequested)return;
-        let sub;{const v=teamLoad(id);sub=v.subagents.find(x=>x.id===subId);if(!sub)return;sub.status='running';done=(sub.history||[]).length;teamSave(id,v);postAll();}
-        let answer;try{answer=await subAsk(parent,sub,cts,id);}catch(error){const v=teamLoad(id),x=v.subagents.find(y=>y.id===subId);if(x){x.status='error';teamSave(id,v);}if(cts.token.isCancellationRequested)return;teamPush(id,{from:'sub:'+subId,kind:'chat',text:'（失败）'+String(error?.message||error).slice(0,600),channel,to:[parent.id]});r.wake.push({parent:parent.id,audience});postAll();return;}
+        let sub;{const v=teamLoad(id);sub=v.subagents.find(x=>x.id===subId);if(!sub)return;subCancelCleanup(id,subId);sub.status='running';delete sub.finishedAt;done=(sub.history||[]).length;teamSave(id,v);postAll();}
+        let answer;try{answer=await subAsk(parent,sub,cts,id);}catch(error){const v=teamLoad(id),x=v.subagents.find(y=>y.id===subId);if(x){x.status='error';x.finishedAt=Date.now();teamSave(id,v);subScheduleCleanup(id,subId);}if(cts.token.isCancellationRequested)return;teamPush(id,{from:'sub:'+subId,kind:'chat',text:'（失败）'+String(error?.message||error).slice(0,600),channel,to:[parent.id]});r.wake.push({parent:parent.id,audience});postAll();return;}
         const v=teamLoad(id),x=v.subagents.find(y=>y.id===subId);if(!x)return;const more=(x.history||[]).slice(done).filter(h=>h.role==='parent'||h.role==='user');
-        x.history=[...(x.history||[]),{role:'sub',text:answer,trace:slimTrace(subLastTrace.get(subId)),at:new Date().toISOString()}];subLastTrace.delete(subId);x.status=more.length?'queued':'idle';teamSave(id,v);
+        x.history=[...(x.history||[]),{role:'sub',text:answer,trace:slimTrace(subLastTrace.get(subId)),at:new Date().toISOString()}];subLastTrace.delete(subId);x.status=more.length?'queued':'idle';if(more.length)delete x.finishedAt;else x.finishedAt=Date.now();teamSave(id,v);
+        if(!more.length)subScheduleCleanup(id,subId);
         if(!quiet)teamPush(id,{from:'sub:'+subId,kind:'chat',text:answer||'（没有输出）',channel,to:[parent.id]});postAll();
         if(more.length){const v2=teamLoad(id),y=v2.subagents.find(z=>z.id===subId);if(y){const last=more.at(-1);y.history=[...y.history,{role:last.role,text:more.map(h=>h.text).join('\n\n')}];teamSave(id,v2);}continue;}
         if(!quiet)r.wake.push({parent:parent.id,audience});return;}
@@ -572,6 +581,7 @@ export function registerAutomationWorkbench(context,bridge,output){
     if(sub&&(sub.history||[]).length){name=name+'-'+crypto.randomUUID().slice(0,4);sub=null;}/* 同名旧的已有记忆：另起一个，避免串台 */
     if(!sub&&v.subagents.some(s=>s.name===name))name+='-'+crypto.randomUUID().slice(0,5);
     if(!sub){sub={id:crypto.randomUUID().slice(0,8),parentId:parent.id,name,task,status:'queued',createdAt:new Date().toISOString(),history:[]};v.subagents.push(sub);}
+    subCancelCleanup(id,sub.id);delete sub.finishedAt;
     if(channel&&!sub.channel)sub.channel=String(channel);sub.task=task;sub.history=[...(sub.history||[]),{role:'parent',text:task}];sub.status='queued';teamSave(id,v);postAll();return sub;}
   function subTools(id,parent,channel,cts,audience){
     const fmt=s=>`${s.id}（${s.name}）：${{running:'运行中',queued:'排队中',idle:'已完成',error:'失败'}[s.status]||s.status}`;
@@ -582,6 +592,7 @@ export function registerAutomationWorkbench(context,bridge,output){
       {name:'send_message',via:'local',description:'给已有的子代理追加交代或继续工作。它记得之前和你的往来；正在运行时，会在当前工作做完后接着处理这条。',
         inputSchema:{type:'object',properties:{id:{type:'string',description:'子代理 id 或名称'},message:{type:'string'}},required:['id','message']},
         run:async inp=>{const v=teamLoad(id),key=String(inp.id||'').trim(),text=String(inp.message||'').trim().slice(0,12000);const s=v.subagents.find(x=>x.parentId===parent.id&&(x.id===key||x.name===key));if(!s)return '出错：没有这个子代理，用 list_agents 查看。';if(!text)return '出错：message 不能为空。';
+          subCancelCleanup(id,s.id);delete s.finishedAt;
           const active=s.status==='running'||s.status==='queued';s.history=[...(s.history||[]),{role:'parent',text}];if(!active)s.status='queued';teamSave(id,v);postAll();if(!active)subLaunch(id,parent,s.id,channel,audience,cts);return active?`已转给 ${s.name}，它做完当前工作后接着处理。`:`${s.name} 已继续工作，完成后结果会自动交给你。`;}},
       {name:'list_agents',via:'local',description:'列出你的子代理及状态。',inputSchema:{type:'object',properties:{}},
         run:async()=>{const l=teamLoad(id).subagents.filter(s=>s.parentId===parent.id);return l.length?l.map(fmt).join('\n'):'你还没有子代理。';}},
@@ -947,7 +958,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
     const lines=reply.split(/\r?\n/).map(l=>l.match(SUB_LINE)).filter(Boolean);if(!lines.length)return [];
     if(!subSettings(teamLoad(id),member.id).allowSubagents){sysMsg(id,channel,`${member.name} 没有创建子代理的权限，已忽略。`,{to:[member.id]});return [];}
     for(const m of lines){const name=m[1].trim().slice(0,30),text=m[2].trim().slice(0,6000);if(!text)continue;const v=teamLoad(id),old=v.subagents.find(s=>s.parentId===member.id&&(s.name===name||s.id===name));
-      if(old){const active=old.status==='running'||old.status==='queued';old.history=[...(old.history||[]),{role:'parent',text}];if(!active)old.status='queued';teamSave(id,v);if(!active)subLaunch(id,member,old.id,channel,audience,cts);}
+      if(old){subCancelCleanup(id,old.id);delete old.finishedAt;const active=old.status==='running'||old.status==='queued';old.history=[...(old.history||[]),{role:'parent',text}];if(!active)old.status='queued';teamSave(id,v);if(!active)subLaunch(id,member,old.id,channel,audience,cts);}
       else{const sub=subCreate(id,member,name,text,channel);subLaunch(id,member,sub.id,channel,audience,cts);}}
     return [];
   }
@@ -966,9 +977,10 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         const step=queue.shift(),allMembers=teamAgents(id),members=dm?allMembers:allMembers.filter(m=>m.onBoard);/* 群聊只有画布上的节点参与；每个节点是一个独立的人 */
         if(step.sub){// temporary subagent turn
           const value=teamLoad(id),sub=value.subagents.find(s=>s.id===step.sub),parent=members.find(m=>m.id===step.parent);if(!sub||!parent)continue;
+          subCancelCleanup(id,sub.id);delete sub.finishedAt;
           teamBusy.set(id,{memberId:parent.id,subId:sub.id,name:`${parent.name} 的子代理 ${sub.name}`,channel});sub.status='running';teamSave(id,value);postAll();calls++;
-          let answer;try{answer=await subAsk(parent,sub,cts,id);}catch(error){const v=teamLoad(id),s=v.subagents.find(x=>x.id===sub.id);if(s){s.status='error';teamSave(id,v);}if(cts.token.isCancellationRequested)break;sysMsg(id,channel,`子代理 ${sub.name} 失败：${error.message}`,{to:[parent.id]});continue;}
-          const v=teamLoad(id),s=v.subagents.find(x=>x.id===sub.id);if(!s)continue;s.status='idle';s.history=[...(s.history||[]),{role:'sub',text:answer}];teamSave(id,v);
+          let answer;try{answer=await subAsk(parent,sub,cts,id);}catch(error){const v=teamLoad(id),s=v.subagents.find(x=>x.id===sub.id);if(s){s.status='error';s.finishedAt=Date.now();teamSave(id,v);subScheduleCleanup(id,sub.id);}if(cts.token.isCancellationRequested)break;sysMsg(id,channel,`子代理 ${sub.name} 失败：${error.message}`,{to:[parent.id]});continue;}
+          const v=teamLoad(id),s=v.subagents.find(x=>x.id===sub.id);if(!s)continue;s.status='idle';s.finishedAt=Date.now();s.history=[...(s.history||[]),{role:'sub',text:answer}];teamSave(id,v);subScheduleCleanup(id,sub.id);
           teamPush(id,{from:'sub:'+sub.id,kind:'chat',text:answer||'（没有输出）',channel,to:[parent.id]});
           // Wake the parent once all of its queued helpers have answered.
           if(!queue.some(q=>q.sub&&q.parent===parent.id)&&!queue.some(q=>q.to===parent.id))queue.push({to:parent.id,depth:step.depth||0,by:'sub',audience:dm?null:step.audience||null});
@@ -1006,7 +1018,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
       if(queue.length)continue;if(!rt.pending.size)break;
       const n=rt.pending.size;teamBusy.set(id,{memberId:null,name:'子代理工作中（'+n+' 个）',channel});postAll();
       await new Promise(res=>{rt.tick=res;const d=cts.token.onCancellationRequested(()=>{d.dispose();res();});});rt.tick=null;
-    }}finally{rt.wake=[];rt.tick=null;/* hark-r4-20261129: 收尾保存失败（文件被占用等）也必须解除忙碌、释放租约，否则团队一直卡在「回复中」 */try{const v=teamLoad(id);let fix=false;for(const s of v.subagents)if(s.status==='running'||s.status==='queued'){s.status='idle';fix=true;}if(fix)teamSave(id,v);}catch(error){try{output.appendLine('[team] 结束时保存失败：'+error.message);}catch{}}finally{let ocStopped=true;try{ocStopped=cts.token.isCancellationRequested;}catch{}teamBusy.delete(id);teamCancel.delete(id);teamLeaseDrop(id);try{cts.dispose();}catch{}try{postAll();}catch{}if(!ocStopped&&!globalThis.__ocUpdatingShutdown)void ocOsNotify('团队协作回复已完成','「'+ocTeamName(id)+'」这一轮回复已结束。','info');}}
+    }}finally{rt.wake=[];rt.tick=null;/* hark-r4-20261129: 收尾保存失败（文件被占用等）也必须解除忙碌、释放租约，否则团队一直卡在「回复中」 */try{const v=teamLoad(id);let fix=false;const stoppedIds=[];for(const s of v.subagents)if(s.status==='running'||s.status==='queued'){s.status='idle';s.finishedAt=Date.now();stoppedIds.push(s.id);fix=true;}if(fix){teamSave(id,v);for(const sid of stoppedIds)subScheduleCleanup(id,sid);}}catch(error){try{output.appendLine('[team] 结束时保存失败：'+error.message);}catch{}}finally{let ocStopped=true;try{ocStopped=cts.token.isCancellationRequested;}catch{}teamBusy.delete(id);teamCancel.delete(id);teamLeaseDrop(id);try{cts.dispose();}catch{}try{postAll();}catch{}if(!ocStopped&&!globalThis.__ocUpdatingShutdown)void ocOsNotify('团队协作回复已完成','「'+ocTeamName(id)+'」这一轮回复已结束。','info');}}
   }
 
   // ===== 全员 / 合议模式（群聊里不 @ 人时） =====
@@ -1120,7 +1132,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
     list() {
       const id=selected.collaboration;
       if(!id)return [];
-      const team=teamLoad(id);
+      const team=subSweepOrSchedule(id,teamLoad(id));
       if(!team.subagents?.length)return [];
       const parents=new Map(teamAgents(id).map(m=>[m.id,m]));
       return team.subagents.map(s=>{
@@ -1379,7 +1391,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
       case 'teamPresetDelete':throw Error('预设功能已去掉。');
       case 'teamPresetDefault':throw Error('预设功能已去掉。');
       case 'teamDeleteMember':{const memberId=input.employeeId;await staff.store.mutate('staff-employees',data=>{const e=data.employees.find(x=>x.id===memberId);if(!e)throw Error('成员不存在。');if(e.pairedAgentId||[...staff.bindings.values()].some(b=>b.employeeId===e.id))throw Error('先解除该成员的 MCP 连接绑定。');if(data.tasks.some(t=>t.staff?.employeeId===e.id&&!['completed','cancelled'].includes(t.status)))throw Error('该成员还有未结束的团队任务。');data.employees=data.employees.filter(x=>x.id!==e.id);});
-        const value=teamLoad(id);for(const k of teamMemberNodes(value,memberId))teamDropNode(value,k);delete value.settings[memberId];value.edges=value.edges.filter(e=>e.from!==memberId&&e.to!==memberId);value.feeds=value.feeds.filter(f=>teamBaseId(f.to)!==memberId&&teamBaseId(f.from)!==memberId);try{teamAvatarSet(memberId,null);}catch{}value.subagents=value.subagents.filter(s=>s.parentId!==memberId);teamSave(id,value);return {ok:true};}
+        const value=teamLoad(id);for(const k of teamMemberNodes(value,memberId))teamDropNode(value,k);delete value.settings[memberId];value.edges=value.edges.filter(e=>e.from!==memberId&&e.to!==memberId);value.feeds=value.feeds.filter(f=>teamBaseId(f.to)!==memberId&&teamBaseId(f.from)!==memberId);try{teamAvatarSet(memberId,null);}catch{}for(const s of value.subagents)if(s.parentId===memberId)subCancelCleanup(id,s.id);value.subagents=value.subagents.filter(s=>s.parentId!==memberId);teamSave(id,value);return {ok:true};}
       case 'teamMemberAvatar':{/* collab-employee: 成员头像（裁剪好的小图 data URL），按成员存，所有项目共用；null = 去掉头像 */const memberId=String(input.memberId||'');if(!teamMembers(id).some(m=>m.id===memberId&&!m.temporary))throw Error('成员不存在。');const url=input.avatar==null||input.avatar===''?null:String(input.avatar);if(url!==null&&!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(url))throw Error('头像必须是 PNG/JPEG/WebP 图片。');if(url&&url.length>200000)throw Error('头像太大，请缩小裁剪区域后再试。');teamAvatarSet(memberId,url);postAll();return {ok:true};}
       case 'teamMemberSettings':{const value=teamLoad(id);if(!teamMembers(id).some(m=>m.id===input.memberId))throw Error('成员不存在。');const max=Number(input.maxSubagents);value.settings[input.memberId]={...(value.settings[input.memberId]||{}),...(input.subagentOptions&&typeof input.subagentOptions==='object'?{subagentOptions:normalizeCollabSubagentOptions(input.subagentOptions)}:{}),allowSubagents:input.allowSubagents===true,maxSubagents:Number.isInteger(max)?Math.min(16,Math.max(1,max)):SUB_DEFAULT_MAX};teamSave(id,value);return {ok:true};}
       case 'teamSubView':{const s=teamLoad(id).subagents.find(x=>x.id===String(input.subId||''));if(!s)throw Error('子代理不存在（可能已删除）。');return {sub:{...s,history:s.history||[]}};}
@@ -1392,12 +1404,13 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         if(!text)throw Error('消息为空。');
         const parent=teamAgents(id).find(m=>m.id===s.parentId);if(!parent)throw Error('它的父成员已不存在。');
         const active=s.status==='running'||s.status==='queued';
+        subCancelCleanup(id,s.id);delete s.finishedAt;
         s.history=[...(s.history||[]),{role:'user',text,...(savedAtt.length?{attachments:savedAtt}:{}),at:new Date().toISOString()}];
         if(!active)s.status='queued';teamSave(id,v);postAll();
         if(!active){const own=teamCancel.get(id);let cts=own;if(!cts){cts=new vscode.CancellationTokenSource();subUserCts.set(id,[...(subUserCts.get(id)||[]),cts]);}const p=subLaunch(id,parent,s.id,'dm:'+parent.id,null,cts,true);if(!own)p.finally(()=>{subUserCts.set(id,(subUserCts.get(id)||[]).filter(c=>c!==cts));cts.dispose();postAll();});}
         return {ok:true,queued:active};}
       case 'teamSubStop':{const own=teamCancel.get(id);for(const c of subUserCts.get(id)||[])c.cancel();if(own&&input.all)own.cancel();return {ok:true};}
-      case 'teamDeleteSubagent':{const busy=teamBusy.get(id);if(busy?.subId&&(input.subId===busy.subId||input.parentId&&busy.memberId===input.parentId))throw Error('这个子代理正在回复，先点「停止」。');const value=teamLoad(id),before=value.subagents.length;const gone=value.subagents.filter(s=>input.subId?s.id===input.subId:s.parentId===input.parentId);value.subagents=value.subagents.filter(s=>!gone.includes(s));if(value.subagents.length===before)throw Error('子代理不存在。');for(const s of gone)if(s?.id)addTeamTombstone(value,'subagents',String(s.id));teamSave(id,value);return {ok:true,removed:before-value.subagents.length};}
+      case 'teamDeleteSubagent':{const busy=teamBusy.get(id);if(busy?.subId&&(input.subId===busy.subId||input.parentId&&busy.memberId===input.parentId))throw Error('这个子代理正在回复，先点「停止」。');const value=teamLoad(id),before=value.subagents.length;const gone=value.subagents.filter(s=>input.subId?s.id===input.subId:s.parentId===input.parentId);value.subagents=value.subagents.filter(s=>!gone.includes(s));if(value.subagents.length===before)throw Error('子代理不存在。');for(const s of gone)if(s?.id){subCancelCleanup(id,s.id);addTeamTombstone(value,'subagents',String(s.id));}teamSave(id,value);return {ok:true,removed:before-value.subagents.length};}
       case 'teamSend':{
         const channel=typeof input.channel==='string'&&(input.channel.startsWith('dm:')||isGroupCh(input.channel))?input.channel:'group';
         const wsRoot=chatRoot(id,channel);

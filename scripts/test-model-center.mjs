@@ -93,7 +93,7 @@ function nativeFixture() {
     ChatViewPaneTarget:0,URI:{parse:v=>v},MarkdownString:class{constructor(value){this.value=value}},
     CommandsRegistry:{registerCommand:(k,fn)=>commands.set(k,arg=>fn({get:k=>services[k]},arg))}
   });
-  const create=()=>new SubagentChats(vscode,runtime,context);
+  const create=(opts)=>new SubagentChats(vscode,runtime,context,opts);
   return {chats:create(),create,runtime,selections,sessions,notices,state,calls,sent,subscriptions};
 }
 
@@ -244,4 +244,68 @@ test("model picker and configuration carry no scrollbar styles of their own (scr
   assert.match(unified,/::-webkit-scrollbar-thumb \{[^}]*border-radius: 999px/);
   assert.match(picker,/renderIcon\(kindIcons\[key\]\)/);
   assert.match(OC_INSIGHTS_CSS,/--vscode-panelTitle-activeBorder/);
+});
+
+test("finished subagent chats auto-clean after 1 minute (default 60s), cancel when resumed, and purge stale restored entries", async t => {
+  const {chats, create, state, subscriptions} = nativeFixture();
+  t.after(() => subscriptions.forEach(d => d.dispose?.()));
+  assert.equal(chats.cleanupDelayMs, 60_000);
+
+  // Fast-timer instance to verify full lifecycle end-to-end
+  const fast = create({ cleanupDelayMs: 60 });
+  const params = { workspaceRoot: os.tmpdir(), model: "main" };
+  const refs = { parent: { vendor: "allde", id: "main" } };
+
+  // 1. Subagent finishes -> cleaned up after delay
+  fast.trace("run-1", params, { type: "subagent_start", data: { name: "worker-a", session: "sa-1", prompt: "do work", turn: 1 } }, refs);
+  assert.equal(fast.list().length, 1);
+  fast.trace("run-1", params, { type: "subagent_end", data: { name: "worker-a", status: "completed", answer: "done" } }, refs);
+  fast.finish("run-1");
+  assert.equal(fast.list().length, 1);
+  await new Promise(r => setTimeout(r, 110));
+  assert.equal(fast.list().length, 0);
+  assert.equal(fast.entries.has("sa-1"), false);
+
+  // 2. Resumed subagent cancels pending cleanup while running, then cleans up after finishing again
+  fast.trace("run-2", params, { type: "subagent_start", data: { name: "worker-b", session: "sa-2", prompt: "turn 1", turn: 1 } }, refs);
+  fast.trace("run-2", params, { type: "subagent_end", data: { name: "worker-b", status: "completed", answer: "ok" } }, refs);
+  await new Promise(r => setTimeout(r, 25));
+  fast.trace("run-2", params, { type: "subagent_start", data: { name: "worker-b", session: "sa-2", prompt: "turn 2", turn: 2 } }, refs);
+  await new Promise(r => setTimeout(r, 80));
+  assert.equal(fast.entries.has("sa-2"), true, "running subagent must not be cleaned up");
+  fast.trace("run-2", params, { type: "subagent_end", data: { name: "worker-b", status: "completed", answer: "ok2" } }, refs);
+  fast.finish("run-2");
+  await new Promise(r => setTimeout(r, 110));
+  assert.equal(fast.entries.has("sa-2"), false, "subagent must be cleaned up after finishing turn 2");
+
+  // 3. Opened subagent removes itself from workspaceState after cleanup
+  fast.trace("run-3", params, { type: "subagent_start", data: { name: "worker-c", session: "sa-3", prompt: "open me", turn: 1 } }, refs);
+  await fast.open("sa-3");
+  fast.trace("run-3", params, { type: "subagent_end", data: { name: "worker-c", status: "completed", answer: "hi" } }, refs);
+  fast.finish("run-3");
+  assert.equal((state.get("allde.childChats.v1") || []).length, 1);
+  await new Promise(r => setTimeout(r, 110));
+  assert.equal(fast.entries.has("sa-3"), false);
+  assert.equal((state.get("allde.childChats.v1") || []).length, 0);
+
+  // 4. Stale entries persisted in workspaceState (>1 minute old) are purged immediately on startup
+  state.set("allde.childChats.v1", [
+    { id: "stale-1", name: "星河 01 · old", seq: 1, resource: "chat://local/old", updated: Date.now() - 120_000, status: "已完成" },
+    { id: "fresh-1", name: "清岚 02 · fresh", seq: 2, resource: "chat://local/fresh", updated: Date.now() - 10, status: "已完成" }
+  ]);
+  const restored = create({ cleanupDelayMs: 80 });
+  assert.equal(restored.entries.has("stale-1"), false, "stale entry must be purged on startup");
+  assert.equal(restored.entries.has("fresh-1"), true, "fresh entry must survive within cleanup window");
+  assert.deepEqual((state.get("allde.childChats.v1") || []).map(x => x.id), ["fresh-1"]);
+  await new Promise(r => setTimeout(r, 120));
+  assert.equal(restored.entries.has("fresh-1"), false, "restored fresh entry must clean up once remaining window elapses");
+  assert.deepEqual(state.get("allde.childChats.v1") || [], []);
+});
+
+test("team collaboration subagents schedule 1-minute auto-cleanup on completion and sweep expired records", () => {
+  const src = fs.readFileSync(new URL("../recovered/shared/automation-workbench.mjs", import.meta.url), "utf8");
+  assert.match(src, /const SUB_CLEANUP_DELAY_MS=60_000/);
+  assert.match(src, /subScheduleCleanup\(id,subId\)/);
+  assert.match(src, /subSweepOrSchedule\(id,teamLoad\(id\)\)/);
+  assert.match(src, /addTeamTombstone\(v,'subagents',String\(s\.id\)\)/);
 });

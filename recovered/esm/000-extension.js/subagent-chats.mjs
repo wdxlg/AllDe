@@ -5,6 +5,7 @@ const names = ["星河","清岚","林溪","云帆","青禾","白露","南星","�
 // workspace-local and never put model credentials in the picker or the index.
 const INDEX = "allde.childChats.v1";
 const LIMIT = 80;
+const CLEANUP_DELAY_MS = 60_000;
 const statusOf = s => ({completed:"已完成",aborted:"已停止",cancelled:"已停止"})[s] || "失败";
 const short = value => String(value || "").replace(/\s+/g," ").trim().slice(0,180);
 function refOf(ref) {
@@ -14,24 +15,74 @@ function refOf(ref) {
 export class SubagentChats {
   entries = new Map();
   serial = 0;
-  constructor(vscode, runtime, context) {
+  constructor(vscode, runtime, context, opts = {}) {
     this.vscode = vscode;
     this.runtime = runtime;
     this.state = context.workspaceState;
+    this.cleanupDelayMs = Number.isFinite(Number(opts.cleanupDelayMs)) && Number(opts.cleanupDelayMs) >= 0
+      ? Number(opts.cleanupDelayMs) : CLEANUP_DELAY_MS;
+    const now = Date.now();
+    let purged = false;
     for (const saved of this.state?.get(INDEX,[]) || []) {
       if (!saved.id || !saved.resource) continue;
       this.serial = Math.max(this.serial,saved.seq||0);
-      this.entries.set(saved.id,{...saved,running:false,turns:[],restored:true});
+      const updated = Number(saved.updated) || 0;
+      const age = updated > 0 ? now - updated : Infinity;
+      if (age >= this.cleanupDelayMs) {
+        purged = true;
+        continue;
+      }
+      const entry = {...saved,running:false,turns:[],restored:true};
+      this.entries.set(saved.id,entry);
+      this.scheduleCleanup(entry, this.cleanupDelayMs - age);
     }
+    if (purged) this.remember();
     context.subscriptions.push(
       vscode.commands.registerCommand("allde.subagents.list", () => this.list()),
       vscode.commands.registerCommand("allde.subagents.open", id => this.open(id)),
       {dispose:()=>{
         this.disposed=true;
-        for (const a of this.entries.values()) clearTimeout(a.timer);
+        for (const a of this.entries.values()) {
+          clearTimeout(a.timer);
+          clearTimeout(a.cleanupTimer);
+        }
         this.entries.clear();
       }}
     );
+  }
+  cancelCleanup(a){
+    if(!a)return;
+    if(a.cleanupTimer){clearTimeout(a.cleanupTimer);a.cleanupTimer=null;}
+    a.cleanupAt=0;
+  }
+  scheduleCleanup(a, delay = this.cleanupDelayMs){
+    if(!a || this.disposed)return;
+    this.cancelCleanup(a);
+    if(a.running || a.replying || a.opening)return;
+    const ms=Math.max(0, Number.isFinite(delay) ? delay : this.cleanupDelayMs);
+    a.cleanupAt=Date.now()+ms;
+    a.cleanupTimer=setTimeout(()=>{
+      a.cleanupTimer=null;
+      this.evict(a.id);
+    },ms);
+    a.cleanupTimer.unref?.();
+  }
+  evict(id){
+    const a=this.entries.get(id);
+    if(!a || a.running || a.replying || a.opening)return false;
+    this.cancelCleanup(a);
+    if(a.timer){clearTimeout(a.timer);a.timer=null;}
+    this.entries.delete(id);
+    if(a.resource)this.remember();
+    return true;
+  }
+  sweepExpired(){
+    const now=Date.now();
+    for(const a of [...this.entries.values()]){
+      if(!a.running && !a.replying && !a.opening && a.cleanupAt && now>=a.cleanupAt){
+        this.evict(a.id);
+      }
+    }
   }
   remember(){
     const links=[...this.entries.values()].filter(a=>a.resource).sort((a,b)=>a.updated-b.updated).slice(-LIMIT)
@@ -41,6 +92,7 @@ export class SubagentChats {
     this.state?.update(INDEX,links)?.then?.(undefined,()=>{});
   }
   list() {
+    this.sweepExpired();
     const all = new Map([...this.entries].filter(([,a])=>!a.team));
     try {
       for (const t of globalThis.__ocTeamChats?.list() || []) all.set(t.id,{...t,team:true});
@@ -76,6 +128,7 @@ export class SubagentChats {
           turns:[],revision:0};
         this.entries.set(a.id,a);
       }
+      this.cancelCleanup(a);
       d.displayName=a.name;
       if(d.turn && a.turn===d.turn)return;
       a.turn=d.turn||a.turns.length+1;
@@ -97,6 +150,7 @@ export class SubagentChats {
     } else return;
     a.updated=Date.now();
     if(a.running && !a.replying && a.current)a.current.answer=a.draft || (a.tool?"正在调用 "+a.tool+"…":"正在执行任务…");
+    if(type==="subagent_end")this.scheduleCleanup(a);
     this.notify(a);
   }
   finish(runId){
@@ -105,14 +159,18 @@ export class SubagentChats {
       if(a.running){
         a.running=false;a.tool="";a.status="已停止";a.revision++;
         a.answer=a.draft||"任务已停止";
+        a.updated=Date.now();
         if(a.current && !a.replying)a.current.answer=a.answer;
+        this.scheduleCleanup(a);
+      } else if(!a.cleanupTimer){
+        this.scheduleCleanup(a);
       }
       this.notify(a);
       if(a.resource)this.remember();
     }
     const idle=[...this.entries.values()].filter(a=>!a.team&&!a.runId&&!a.running&&!a.replying&&!a.opening)
       .sort((a,b)=>a.updated-b.updated);
-    for(const a of idle.slice(0,-LIMIT)){clearTimeout(a.timer);this.entries.delete(a.id);}
+    for(const a of idle.slice(0,-LIMIT)){this.cancelCleanup(a);clearTimeout(a.timer);this.entries.delete(a.id);}
   }
   notify(a){
     if(!a.resource||a.timer||a.replying||this.disposed)return;
@@ -121,10 +179,15 @@ export class SubagentChats {
       if(!a.replying && !this.disposed)try{
         if(a.team){
           const snap=globalThis.__ocTeamChats?.read(a.id);
-          if(!snap || !a.current)return;
+          if(!snap || !a.current){
+            if(!snap && !a.replying && !a.opening)this.evict(a.id);
+            return;
+          }
+          const wasRunning=a.running;
           a.running=["运行中","排队中"].includes(snap.status);
           const last=snap.log.at(-1);
           a.current.answer=snap.draft||(!a.running && last?.role==="assistant" && last.content)||snap.status;
+          if(wasRunning && !a.running){a.updated=Date.now();this.scheduleCleanup(a);}
         }
         if(a.turns.some(t=>!t.native && t.answer!==t.synced))await this.sync(a,false);
         if(a.team && a.running)this.notify(a);
@@ -142,7 +205,7 @@ export class SubagentChats {
       });
       if(!resource){
         if(open){
-          if(!a.runId){this.entries.delete(a.id);this.remember();}
+          if(!a.runId){this.cancelCleanup(a);this.entries.delete(a.id);this.remember();}
           throw Error("对话记录已删除或无法恢复。");
         }
         return;
@@ -158,6 +221,7 @@ export class SubagentChats {
     return a.queue=(a.queue||Promise.resolve()).then(send,send);
   }
   async open(id){
+    this.sweepExpired();
     let a=this.entries.get(id);
     if(String(id).startsWith("team:")){
       const t=this.list().find(t=>t.id===id);
@@ -184,14 +248,22 @@ export class SubagentChats {
     }
     if(!a)return this.vscode.window.showInformationMessage("该子代理已移出最近列表。");
     if(a.opening)return a.opening;
+    this.cancelCleanup(a);
     a.opening=this.sync(a,true).catch(e=>{
       void this.vscode.window.showErrorMessage("无法打开子代理对话 · "+e.message);
-    }).finally(()=>a.opening=null);
+    }).finally(()=>{
+      a.opening=null;
+      if(!a.running && !a.replying && this.entries.get(a.id)===a){
+        a.updated=Date.now();
+        this.scheduleCleanup(a);
+      }
+    });
     return a.opening;
   }
   // Once detached, the very same handler as normal Chat owns tools, approvals,
   // context compaction, image attachments, cancellation and usage accounting.
   async follow(a,request,token,runNative){
+    this.cancelCleanup(a);
     a.running=true;a.status="回复中";a.task=short(request.prompt);a.updated=Date.now();
     a.model=request.model?.name || a.model;
     try{
@@ -199,7 +271,7 @@ export class SubagentChats {
       a.status=token.isCancellationRequested?"已停止":result?.errorDetails||result?.metadata?.error?"失败":"已完成";
       return result;
     }catch(e){a.status=token.isCancellationRequested?"已停止":"失败";throw e;}
-    finally{a.running=false;a.updated=Date.now();this.remember();}
+    finally{a.running=false;a.updated=Date.now();this.remember();this.scheduleCleanup(a);}
   }
   async replyLive(a,request,stream,token){ // image-md-20261213: 远程图片链接下载到本地再显示
     const ocImg=globalThis.__ocLocalizeRemoteImages?.(stream);
@@ -214,6 +286,7 @@ export class SubagentChats {
     if(token.isCancellationRequested)return {};
     const runId=a.runId,rev=a.revision;
     const team=a.team && globalThis.__ocTeamChats;
+    this.cancelCleanup(a);
     a.replying=true;
     const before=a.running?(a.draft||a.current?.synced||""):"";
     const pending=a.running && a.current;
@@ -270,6 +343,10 @@ export class SubagentChats {
         pending.native=false;
         pending.answer=a.running?a.draft||pending.answer:a.answer||pending.answer;
         this.notify(a);
+      }
+      if(!a.running && !a.opening && this.entries.get(a.id)===a){
+        a.updated=Date.now();
+        this.scheduleCleanup(a);
       }
     }
   }
