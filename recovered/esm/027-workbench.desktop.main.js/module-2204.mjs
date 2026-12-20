@@ -3413,6 +3413,10 @@ var ChatInputPart = class extends Disposable {
     }
   }
   async renderChatTodoListWidget(chatSessionResource) {
+    if (chatSessionResource && this.chatService.getSession(chatSessionResource)?._ocTemporaryState?.blueprint) {
+      this.clearTodoListWidget(chatSessionResource, true);
+      return;
+    }
     const isTodoWidgetEnabled = this.configurationService.getValue("chat.tools.todos.showWidget" /* TodosShowWidget */) !== false;
     if (!isTodoWidgetEnabled) {
       return;

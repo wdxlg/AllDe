@@ -32,6 +32,10 @@ import { IEditorGroupsService } from "./module-0933.mjs";
 import { createOpenCodeEditorOverflowDomNode, installAllDeChatSessionControls } from "./module-2765.mjs";
 import { CommandsRegistry, ICommandService } from "./module-0087.mjs";
 import { DisposableStore, toDisposable } from "./module-0012.mjs";
+import { autorun } from "./module-0052.mjs";
+import { revive } from "./module-0265.mjs";
+import { ILanguageModelsService } from "./module-0967.mjs";
+import { stringifyEntryWithFallback } from "./module-2499.mjs";
 
 // Both editor surfaces own a real ChatWidget. Keep input contributions, context
 // actions, paste/drop, model configuration and the native send path together.
@@ -62,6 +66,132 @@ function createEditorChat(owner, parent, options) {
 // The workflow page lives in a sandboxed iframe. Its only input here is the
 // position of a slot; the widget is a workbench-owned sibling, never iframe HTML.
 const blueprintEditors = new Map();
+const blueprintNodeSessions = new Map();
+const goalSubmissions = new Map();
+
+function selectBlueprintLanguageModel(modelsService, modelSpec) {
+  if (!modelsService || !modelSpec?.vendor || !modelSpec?.id) return void 0;
+  for (const identifier of modelsService.getLanguageModelIds()) {
+    const metadata = modelsService.lookupLanguageModel(identifier);
+    if (!metadata || metadata.isUserSelectable === false) continue;
+    if (metadata.vendor === modelSpec.vendor && (metadata.id === modelSpec.id || identifier === modelSpec.id)) {
+      return { identifier, metadata };
+    }
+  }
+  return void 0;
+}
+
+function describeBlueprintNodeModel(entry, modelsService) {
+  const sel = entry?.ref?.object?.inputModel?.state?.get?.()?.selectedModel;
+  const meta = sel?.metadata || (sel?.identifier && modelsService ? modelsService.lookupLanguageModel(sel.identifier) : void 0);
+  if (meta?.vendor && meta?.id) {
+    return { vendor: meta.vendor, id: meta.id, name: meta.name || meta.id };
+  }
+  return null;
+}
+
+async function ensureBlueprintNodeSession(accessor, spec) {
+  const chat = accessor.get(IChatService);
+  const commands = accessor.get(ICommandService);
+  const modelsService = accessor.get(ILanguageModelsService);
+  const { key, root, config, model, serializedData } = spec;
+  let entry = blueprintNodeSessions.get(key);
+  if (!entry || entry.ref.object.isDisposed) {
+    entry?.store?.dispose?.();
+    let ref;
+    if (typeof serializedData === "string" && serializedData.trim()) {
+      try {
+        const revived = revive(JSON.parse(serializedData));
+        if (revived && typeof revived === "object" && Array.isArray(revived.requests)) {
+          ref = chat.loadSessionFromData(revived, "AllDe#blueprint", void 0, { temporary: true });
+        }
+      } catch {}
+    }
+    if (!ref) {
+      ref = chat.startNewLocalSession("panel", { canUseTools: true, temporary: true, debugOwner: "AllDe#blueprint" });
+    }
+    ref.object._ocTemporaryState = Object.assign(ref.object._ocTemporaryState || {}, { blueprint: true, key });
+    const resource = ref.object.sessionResource.toString();
+    const subStore = new DisposableStore();
+    subStore.add(ref);
+    entry = {
+      key,
+      ref,
+      resource,
+      store: subStore,
+      root: "",
+      configSig: "",
+      modelKey: "",
+      emptyPrompt: "",
+      canStartEmpty: false,
+      lastStateSig: ""
+    };
+    blueprintNodeSessions.set(key, entry);
+    await commands.executeCommand("allde.blueprint.bindNodeResource", { key, resource }).catch(() => {});
+    const emitState = () => {
+      if (subStore.isDisposed || blueprintNodeSessions.get(key) !== entry) return;
+      const m = entry.ref.object;
+      const inProgress = !!m.requestInProgress.get();
+      const needsInput = !!m.requestNeedsInput.get();
+      const requestCount = m.getRequests().length;
+      const currentModel = describeBlueprintNodeModel(entry, modelsService);
+      const sig = JSON.stringify([inProgress, needsInput, requestCount, currentModel?.vendor || "", currentModel?.id || ""]);
+      if (sig === entry.lastStateSig) return;
+      entry.lastStateSig = sig;
+      void commands.executeCommand("allde.blueprint.nodeSessionState", {
+        key,
+        resource,
+        inProgress,
+        needsInput,
+        requestCount,
+        model: currentModel
+      }).catch(() => {});
+    };
+    subStore.add(autorun((reader) => {
+      entry.ref.object.requestInProgress.read(reader);
+      entry.ref.object.requestNeedsInput.read(reader);
+      entry.ref.object.inputModel.state.read(reader);
+      emitState();
+    }));
+    subStore.add(entry.ref.object.onDidChange(() => emitState()));
+  } else {
+    await commands.executeCommand("allde.blueprint.bindNodeResource", { key, resource: entry.resource }).catch(() => {});
+  }
+  if (root && entry.root !== root) {
+    entry.root = root;
+    await commands.executeCommand("allde.chat.webWorkspace", { action: "set", sessionResource: entry.resource, entry: { kind: "folder", path: root } }).catch(() => {});
+  }
+  if (config) {
+    const cfgSig = JSON.stringify(config);
+    if (entry.configSig !== cfgSig) {
+      entry.configSig = cfgSig;
+      await commands.executeCommand("allde.chat.sessionConfig", { op: "set", sessionResource: entry.resource, patch: config }).catch(() => {});
+    }
+  }
+  if (model?.vendor && model?.id && entry.modelKey !== model.vendor + ":" + model.id && !entry.ref.object.requestInProgress.get()) {
+    const selected = selectBlueprintLanguageModel(modelsService, model);
+    if (selected) {
+      entry.ref.object.inputModel.setState({ selectedModel: selected, mode: { kind: "agent", id: "agent" } });
+      entry.modelKey = model.vendor + ":" + model.id;
+    }
+  }
+  if (typeof spec.emptyPrompt === "string") entry.emptyPrompt = spec.emptyPrompt;
+  if (spec.canStartEmpty !== void 0) {
+    entry.canStartEmpty = !!spec.canStartEmpty;
+    entry.ref.object.setOcBlueprintCanStartEmpty?.(entry.canStartEmpty);
+  }
+  return entry;
+}
+
+function disposeBlueprintNodeSession(key) {
+  const entry = blueprintNodeSessions.get(key);
+  if (!entry) return false;
+  blueprintNodeSessions.delete(key);
+  entry.ref.object.setOcBlueprintCanStartEmpty?.(false);
+  entry.store.dispose();
+  return true;
+}
+
 function mountBlueprintEditor(accessor, webview) {
   const store = new DisposableStore();
   const owner = {
@@ -71,31 +201,36 @@ function mountBlueprintEditor(accessor, webview) {
   };
   const chat = accessor.get(IChatService), commands = accessor.get(ICommandService);
   const host = append(webview.container, $(".allde-blueprint-input"));
-  host.style.cssText = "position:absolute;z-index:2;display:none;overflow:auto;pointer-events:auto;background:transparent";
+  host.style.cssText = "position:absolute;z-index:2;display:none;overflow:hidden;pointer-events:auto;background:transparent";
   store.add(toDisposable(() => { host.remove(); blueprintEditors.delete(webview); }));
   store.add(webview.onDidDispose(() => store.dispose()));
-  const drafts = new Map();
+  const goalDrafts = new Map();
   let active, visible = false, focusAfterBind = false;
   let lastFitW = 0, lastFitH = 0, lastFitDraft = null, lastFitSlot = "";
   try {
     const { widget } = createEditorChat(owner, host, {
-      renderInputOnTop: true, isolateDraft: true,
+      isolateDraft: true,
       clear: () => { widget.setInput(""); widget.attachmentModel.clear(); },
-      // The participant receives the original ChatRequest, including resolved
-      // variables. Never let an unbound or hidden draft send to ordinary Chat.
+      // Goal slot creates the blueprint project; node slot runs natively on ChatWidget!
       submitHandler: async (inputValue2, _modeKind, attachedContext2, _isVoice, options3) => {
         if (!visible || !active?.bound || active.ref.object !== widget.viewModel?.model) return true;
+        if (active.slot === "goal") {
+          const rawText = widget.getInput();
+          const curModel = widget.input.currentLanguageModel;
+          active.submitted = { text: rawText, attachments: [...widget.attachmentModel.attachments] };
+          goalSubmissions.set(active.resource, {
+            text: rawText,
+            attachedContext: [...(attachedContext2 || [])],
+            modelIdentifier: curModel,
+            modelConfig: curModel ? widget.input.getModelConfiguration(curModel) : void 0
+          });
+          return false;
+        }
         const rawText = widget.getInput();
-        const mode = options3?.cancelCurrentRequest ? "stopAndSend" : options3?.queue === "steering" ? "steer" : options3?.queue === "queued" ? "queue" : active.nodeRunning ? "stopAndSend" : "send";
-        const emptyRun = !String(inputValue2 || rawText || "").trim() && !(attachedContext2?.length || widget.attachmentModel.attachments.length) && !!active.canStartEmpty && !active.nodeRunning;
-        active.submitted = { text: emptyRun ? "" : rawText, attachments: [...widget.attachmentModel.attachments] };
-        active.submitMeta = { mode, emptyRun };
-        if (options3 && typeof options3 === "object") {
-          options3._ocBypassLocalQueue = true;
-          options3.queue = void 0;
-          options3.cancelCurrentRequest = false;
-          if (emptyRun) {
-            options3.overrideQueryText = "<<blueprint:empty-run>>";
+        const isEmpty = !String(inputValue2 || rawText || "").trim() && !(attachedContext2?.length || widget.attachmentModel.attachments.length);
+        if (isEmpty && active.nodeEntry?.canStartEmpty && active.nodeEntry.emptyPrompt && !active.ref.object.requestInProgress.get() && !widget.viewModel?.editing && !options3?.preserveInput) {
+          if (options3 && typeof options3 === "object") {
+            options3.overrideQueryText = active.nodeEntry.emptyPrompt;
             options3.noCommandDetection = true;
             options3.storeToHistory = false;
           }
@@ -104,20 +239,26 @@ function mountBlueprintEditor(accessor, webview) {
       }
     });
     widget.render(host);
-    // A fresh session can toggle welcome visibility after the first layout.
-    // Keep its reserved list height out of the input's flow in this host only.
-    for (const panel of [widget.welcomeMessageContainer, widget.listContainer]) {
-      panel.style.setProperty("display", "none", "important");
-      panel.style.setProperty("position", "absolute", "important");
-      panel.style.setProperty("visibility", "hidden", "important");
-    }
+    // Never show the full-screen Copilot/AllDe welcome splash inside Blueprint slots.
+    widget.welcomeMessageContainer.style.setProperty("display", "none", "important");
+    widget.welcomeMessageContainer.style.setProperty("position", "absolute", "important");
+    widget.welcomeMessageContainer.style.setProperty("visibility", "hidden", "important");
     widget.input.options.suppressModelPersistence = true;
     const controls = installAllDeChatSessionControls(owner, widget, host);
-    // Blueprint drafts are scoped from the start: using their menus must not
-    // mutate the defaults or the draft in the right-hand Chat pane.
     controls.ocSessionStarted = resource => !!(resource ?? widget.viewModel?.sessionResource);
-    // The webview sends fractions. Its host can still be hidden or changing
-    // size when Chat mounts, even if those fractions never change again.
+    const setListVisible = (showList) => {
+      for (const panel of [widget.listContainer, widget.chatSuggestNextWidget?.domNode].filter(Boolean)) {
+        if (showList) {
+          panel.style.removeProperty("display");
+          panel.style.removeProperty("position");
+          panel.style.removeProperty("visibility");
+        } else {
+          panel.style.setProperty("display", "none", "important");
+          panel.style.setProperty("position", "absolute", "important");
+          panel.style.setProperty("visibility", "hidden", "important");
+        }
+      }
+    };
     const fitInput = () => {
       if (!visible || store.isDisposed) return;
       const { clientHeight: height, clientWidth: width } = host;
@@ -125,11 +266,9 @@ function mountBlueprintEditor(accessor, webview) {
       const slot = host.dataset.slot || "";
       if (width !== lastFitW || height !== lastFitH || active !== lastFitDraft || slot !== lastFitSlot) {
         lastFitW = width; lastFitH = height; lastFitDraft = active; lastFitSlot = slot;
-        widget.setInputPartMaxHeightOverride(height + MIN_LIST_HEIGHT);
+        widget.setInputPartMaxHeightOverride(slot === "node" ? void 0 : height + MIN_LIST_HEIGHT);
         widget.layout(height, width);
       }
-      // The widget lives outside the webview. A measurable box alone does
-      // not mean the correct draft has been bound by the extension yet.
       if (!active?.bound) return;
       host.style.removeProperty("visibility");
       if (focusAfterBind) {
@@ -167,45 +306,51 @@ function mountBlueprintEditor(accessor, webview) {
       if (!spec?.box) { hide(); return; }
       const { key, box, root, model, config } = spec;
       if (![box.left, box.top, box.width, box.height, box.clipTop, box.clipBottom].every(Number.isFinite) || box.width <= 0 || box.height <= 0) { hide(); return; }
-      let draft = drafts.get(key);
-      if (!draft) hide();
-      else if (draft !== active) {
+      const isNode = !!root;
+      let draft;
+      if (isNode) {
+        const nodeEntry = await ensureBlueprintNodeSession(accessor, spec);
+        if (store.isDisposed) return;
+        draft = nodeEntry.viewDraft && nodeEntry.viewDraft.ref === nodeEntry.ref
+          ? nodeEntry.viewDraft
+          : (nodeEntry.viewDraft = { slot: "node", key, ref: nodeEntry.ref, resource: nodeEntry.resource, nodeEntry, bound: false, placeholder: "" });
+      } else {
+        draft = goalDrafts.get(key);
+        if (!draft) {
+          const ref = store.add(chat.startNewLocalSession("panel", { canUseTools: true, temporary: true, debugOwner: "AllDe#blueprintGoal" }));
+          if (ref.object._ocTemporaryState && typeof ref.object._ocTemporaryState === "object") {
+            ref.object._ocTemporaryState.blueprint = true;
+          }
+          draft = { slot: "goal", key, ref, resource: ref.object.sessionResource.toString(), bound: false, placeholder: "" };
+          goalDrafts.set(key, draft);
+        }
+      }
+      if (draft !== active) {
         if (active) active.bound = false;
         host.style.visibility = "hidden";
       }
-      if (!draft) {
-        const ref = store.add(chat.startNewLocalSession("panel", { canUseTools: true, temporary: true, debugOwner: "AllDe#blueprint" }));
-        if (ref.object._ocTemporaryState && typeof ref.object._ocTemporaryState === "object") {
-          ref.object._ocTemporaryState.blueprint = true;
-        }
-        draft = { ref, resource: ref.object.sessionResource.toString(), bound: false, nodeRunning: false, canStartEmpty: false, placeholder: "" };
-        ref.object._ocBlueprintCancel = async (source) => {
-          if (source === "acceptInput-stopAndSend") return;
-          await commands.executeCommand("allde.blueprint.composerCancel", { resource: draft.resource, source }).catch(() => {});
-        };
-        if (root) {
-          await commands.executeCommand("allde.chat.webWorkspace", { action: "set", sessionResource: draft.resource, entry: { kind: "folder", path: root } });
-          if (config) await commands.executeCommand("allde.chat.sessionConfig", { op: "set", sessionResource: draft.resource, patch: config });
-        }
-        drafts.set(key, draft);
-      }
       if (store.isDisposed) return;
-      draft.nodeRunning = !!spec.running;
-      draft.canStartEmpty = !!spec.canStartEmpty;
-      draft.ref.object.setOcExternalActive?.(draft.nodeRunning);
-      draft.ref.object.setOcBlueprintCanStartEmpty?.(draft.canStartEmpty);
-      Object.assign(host.style, { display: "block", left: box.left * 100 + "%", top: box.top * 100 + "%", width: box.width * 100 + "%", height: box.height * 100 + "%" });
-      host.dataset.slot = root ? "node" : "goal";
-      host.style.background = "transparent";
-      host.style.clipPath = `inset(${100 * box.clipTop}% 0 ${100 * box.clipBottom}% 0)`;
-      // The same ChatWidget serves the centered goal and the docked node composer.
-      // Dock the node composer to the bottom edge while keeping overflow scrollable.
+      Object.assign(host.style, {
+        display: "block",
+        left: box.left * 100 + "%",
+        top: box.top * 100 + "%",
+        width: box.width * 100 + "%",
+        height: box.height * 100 + "%",
+        overflow: isNode ? "hidden" : "auto",
+        background: isNode ? "var(--vscode-editor-background)" : "transparent",
+        clipPath: `inset(${100 * box.clipTop}% 0 ${100 * box.clipBottom}% 0)`
+      });
+      host.dataset.slot = isNode ? "node" : "goal";
+      setListVisible(isNode);
       widget.container.style.setProperty("justify-content", "flex-start", "important");
-      widget.container.style.height = root ? "100%" : "";
-      widget.container.style.minHeight = root ? "100%" : "";
-      widget.inputPart.element.style.setProperty("margin-top", root ? "auto" : "0", "important");
+      widget.container.style.height = isNode ? "100%" : "";
+      widget.container.style.minHeight = isNode ? "100%" : "";
+      if (isNode) widget.inputPart.element.style.removeProperty("margin-top");
+      else widget.inputPart.element.style.setProperty("margin-top", "0", "important");
       widget.inputPart.element.style.setProperty("margin-bottom", "0", "important");
-      const nextPlaceholder = typeof spec.placeholder === "string" && spec.placeholder ? spec.placeholder : (root ? "补充要求，或添加上下文…" : "描述蓝图目标，或添加上下文…");
+      const nextPlaceholder = typeof spec.placeholder === "string" && spec.placeholder
+        ? spec.placeholder
+        : (isNode ? "输入消息、@引用上下文，或直接回车…" : "描述蓝图目标，或添加上下文…");
       if (active !== draft) {
         if (active) {
           widget.inputPart.flushInputStateToModel();
@@ -213,11 +358,15 @@ function mountBlueprintEditor(accessor, webview) {
         }
         active = draft;
         widget.setModel(draft.ref.object);
-        for (const [oldKey, old] of drafts) if (old !== active && !spec.keep.includes(oldKey)) {
-          old.ref.object.setOcExternalActive?.(false);
-          old.ref.object.setOcBlueprintCanStartEmpty?.(false);
-          drafts.delete(oldKey);
-          store.delete(old.ref);
+        if (Array.isArray(spec.keep)) {
+          for (const [oldKey, old] of goalDrafts) if (old !== active && !spec.keep.includes(oldKey)) {
+            goalDrafts.delete(oldKey);
+            goalSubmissions.delete(old.resource);
+            store.delete(old.ref);
+          }
+          for (const [oldKey, oldEntry] of blueprintNodeSessions) if (oldEntry !== draft.nodeEntry && !spec.keep.includes(oldKey) && !oldEntry.ref.object.requestInProgress.get()) {
+            disposeBlueprintNodeSession(oldKey);
+          }
         }
         draft.placeholder = nextPlaceholder;
         widget.setInputPlaceholder(nextPlaceholder);
@@ -229,7 +378,7 @@ function mountBlueprintEditor(accessor, webview) {
         widget.setInputPlaceholder(nextPlaceholder);
         widget.inputEditor?.updateOptions?.({ placeholder: nextPlaceholder });
       }
-      if (model && draft.model !== model.vendor + ":" + model.id) {
+      if (model && draft.model !== model.vendor + ":" + model.id && !draft.ref.object.requestInProgress.get()) {
         const selected = widget.input.getModels().find(m => m.metadata.vendor === model.vendor && m.metadata.id === model.id);
         if (selected) {
           widget.input.setCurrentLanguageModel(selected, false, false);
@@ -245,31 +394,22 @@ function mountBlueprintEditor(accessor, webview) {
     };
     const entry = {
       layout, hide,
-      hasResource(resource) {
-        return [...drafts.values()].some(d => d.resource === resource);
-      },
-      takeSubmitMeta(resource) {
-        const target = [...drafts.values()].find(d => d.resource === resource);
-        if (!target) return null;
-        const meta = target.submitMeta || null;
-        target.submitMeta = undefined;
-        return meta;
-      },
-      snapshot(resource) {
-        const target = [...drafts.values()].find(d => d.resource === resource);
-        if (!target) return null;
-        const cur = active === target ? widget.input.currentLanguageModel : void 0;
-        const meta = cur ? widget.input.getModels().find(m => m.identifier === cur)?.metadata : void 0;
-        return {
-          resource,
-          model: meta?.vendor && meta?.id ? { vendor: meta.vendor, id: meta.id, name: meta.name || meta.id } : null
-        };
+      widget,
+      getActive() { return active; },
+      rebindResetNode(key, newEntry) {
+        if (!active || active.slot !== "node" || active.key !== key) return;
+        const nextDraft = newEntry.viewDraft = { slot: "node", key, ref: newEntry.ref, resource: newEntry.resource, nodeEntry: newEntry, bound: true, placeholder: active.placeholder };
+        active = nextDraft;
+        widget.setModel(newEntry.ref.object);
+        controls.ocMountInputChips();
+        controls.ocRefreshWorkspaceUi(true);
+        fitInput();
       },
       restore(resource) {
         if (active?.resource !== resource || !active?.submitted || widget.viewModel?.model !== active.ref.object) return;
         const { text, attachments } = active.submitted;
         active.submitted = undefined;
-        // A newer edit always wins over a late rejection or dismissed replan.
+        goalSubmissions.delete(resource);
         if (widget.getInput() || widget.attachmentModel.attachments.length) return;
         if (text) widget.setInput(text);
         if (attachments.length) widget.attachmentModel.clearAndSetContext(...attachments);
@@ -290,15 +430,88 @@ function mountBlueprintEditor(accessor, webview) {
     return entry;
   } catch (err) { store.dispose(); throw err; }
 }
+CommandsRegistry.registerCommand("allde.chat.blueprintNodeSession", async (accessor, spec) => {
+  if (!spec || typeof spec !== "object") return null;
+  const chat = accessor.get(IChatService);
+  const modelsService = accessor.get(ILanguageModelsService);
+  if (spec.op === "ensure") {
+    const entry = await ensureBlueprintNodeSession(accessor, spec);
+    return {
+      resource: entry.resource,
+      requestCount: entry.ref.object.getRequests().length,
+      inProgress: !!entry.ref.object.requestInProgress.get(),
+      needsInput: !!entry.ref.object.requestNeedsInput.get(),
+      model: describeBlueprintNodeModel(entry, modelsService)
+    };
+  }
+  if (spec.op === "send") {
+    const entry = await ensureBlueprintNodeSession(accessor, spec);
+    const goalSub = spec.fromGoalResource ? goalSubmissions.get(spec.fromGoalResource) : null;
+    if (spec.fromGoalResource) goalSubmissions.delete(spec.fromGoalResource);
+    if (spec.cancelCurrent && entry.ref.object.requestInProgress.get()) {
+      await chat.cancelCurrentRequestForSession(entry.ref.object.sessionResource, "blueprintSend");
+    }
+    const promptText = String(spec.prompt ?? "").trim();
+    if (!promptText) return { ok: false };
+    const selected = selectBlueprintLanguageModel(modelsService, spec.model);
+    const modelId = goalSub?.modelIdentifier || selected?.identifier || entry.ref.object.inputModel.state.get()?.selectedModel?.identifier;
+    const modelConfig = goalSub?.modelConfig || spec.modelConfig || (modelId ? entry.ref.object.inputModel.state.get()?.selectedModel?.modelConfiguration : void 0);
+    await chat.sendRequest(entry.ref.object.sessionResource, promptText, {
+      ...(modelId ? { userSelectedModelId: modelId } : {}),
+      ...(modelConfig ? { userSelectedModelConfiguration: modelConfig } : {}),
+      ...(goalSub?.attachedContext?.length ? { attachedContext: goalSub.attachedContext } : {}),
+      location: "panel",
+      parserContext: { mode: "agent" }
+    });
+    return { ok: true, resource: entry.resource };
+  }
+  if (spec.op === "cancel") {
+    const entry = blueprintNodeSessions.get(spec.key);
+    if (!entry) return false;
+    await chat.cancelCurrentRequestForSession(entry.ref.object.sessionResource, "blueprintPause");
+    return true;
+  }
+  if (spec.op === "reset") {
+    const oldEntry = blueprintNodeSessions.get(spec.key);
+    if (oldEntry && oldEntry.ref.object.requestInProgress.get()) {
+      await chat.cancelCurrentRequestForSession(oldEntry.ref.object.sessionResource, "blueprintReset").catch(() => {});
+    }
+    disposeBlueprintNodeSession(spec.key);
+    if (spec.recreate && spec.root) {
+      const fresh = await ensureBlueprintNodeSession(accessor, { ...spec, serializedData: void 0 });
+      for (const host of blueprintEditors.values()) host.rebindResetNode(spec.key, fresh);
+      return { resource: fresh.resource };
+    }
+    return true;
+  }
+  if (spec.op === "dispose") {
+    const keys = Array.isArray(spec.keys) ? spec.keys : spec.key ? [spec.key] : [];
+    for (const k of keys) {
+      const e = blueprintNodeSessions.get(k);
+      if (e && e.ref.object.requestInProgress.get()) {
+        await chat.cancelCurrentRequestForSession(e.ref.object.sessionResource, "blueprintDispose").catch(() => {});
+      }
+      disposeBlueprintNodeSession(k);
+    }
+    return true;
+  }
+  if (spec.op === "export") {
+    const entry = blueprintNodeSessions.get(spec.key);
+    if (!entry) return null;
+    try {
+      for (const host of blueprintEditors.values()) {
+        if (host.getActive?.()?.nodeEntry === entry) {
+          host.widget?.inputPart?.flushInputStateToModel?.();
+        }
+      }
+      return stringifyEntryWithFallback(entry.ref.object.toJSON());
+    } catch {
+      return null;
+    }
+  }
+  return null;
+});
 CommandsRegistry.registerCommand("allde.chat.blueprintInput", (accessor, spec) => {
-  if (spec?.takeSubmitMeta) {
-    for (const host of blueprintEditors.values()) if (host.hasResource(spec.takeSubmitMeta)) return host.takeSubmitMeta(spec.takeSubmitMeta);
-    return null;
-  }
-  if (spec?.snapshot) {
-    for (const host of blueprintEditors.values()) if (host.hasResource(spec.snapshot)) return host.snapshot(spec.snapshot);
-    return null;
-  }
   if (!spec?.box && !spec?.bind && !spec?.submit && !spec?.restore) { for (const host of blueprintEditors.values()) host.hide(); return; }
   const pane = accessor.get(IEditorService).visibleEditorPanes.find(p => p.input?.viewType === "mainThreadWebview-allde.workflows");
   const webview = pane?.input?.webview;

@@ -3705,6 +3705,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     }
   });
   const runRequest = async (request, chatContext, stream, token, parallelScope) => {
+    const bpTurn = parallelScope?.bpTurn ?? null;
     const parallelJob = request?.[ALLDE_PARALLEL_JOB_KEY] && typeof request[ALLDE_PARALLEL_JOB_KEY] === "object" ? request[ALLDE_PARALLEL_JOB_KEY] : void 0;
     const backgroundRun = Boolean(parallelJob);
     const prompt = String(request?.prompt ?? "");
@@ -3715,7 +3716,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     const ocSessCfg = await ocResolveSessionConfig(request?.sessionResource, chatTaskOwnerId, ocDraftPersonaId, output2);
     try { runtime.automation?.setOwnerPersona?.(chatTaskOwnerId, typeof ocSessCfg?.persona === "string" ? ocSessCfg.persona : void 0); } catch {}
     const folder = (globalThis.__ocActiveFolder?.() ?? vscode19.workspace.workspaceFolders?.[0]);
-    const branchIntent = parallelJob ? { kind: "branch", groupId: parallelJob.groupId, fixedGroup: true } : normalizeBranchIntent(request);
+    const branchIntent = bpTurn ? void 0 : (parallelJob ? { kind: "branch", groupId: parallelJob.groupId, fixedGroup: true } : normalizeBranchIntent(request));
     if (!parallelJob && branchIntent?.parallel) {
       const attachedJob = takeParallelBranchJob(branchIntent.parallel);
       if (attachedJob) return attachParallelBranchJob(attachedJob, request, stream, token, branchStore, output2);
@@ -3724,7 +3725,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     if (!parallelJob && branchPlan?.kind === "branch" && branchIntent?.parallel && branchIntent.parallel.models[0]?.identifier === branchIntent.parallel.modelIdentifier && parallelBranchLimit() >= 2 && branchPlan.base && !token.isCancellationRequested) {
       parallelScope.release = startParallelBranchJobs({ runRequest, request, chatContext, branchPlan, parallel: branchIntent.parallel, ownerId: chatTaskOwnerId, output2 });
     }
-    let autoBranchGroupId = !parallelScope?.updateTicket && !branchIntent && !chatGoals.enabled(ocSessionResourceString(request?.sessionResource)) && codeBranchesEnabled() && Boolean(folder) && multiModelEnabled() && !isCheckpointResumePrompt(prompt) && prompt.trim().length > 0 ? (0, import_node_crypto25.randomUUID)() : void 0;
+    let autoBranchGroupId = !bpTurn && !parallelScope?.updateTicket && !branchIntent && !chatGoals.enabled(ocSessionResourceString(request?.sessionResource)) && codeBranchesEnabled() && Boolean(folder) && multiModelEnabled() && !isCheckpointResumePrompt(prompt) && prompt.trim().length > 0 ? (0, import_node_crypto25.randomUUID)() : void 0;
     if (branchPlan) {
       output2.appendLine(`[native-chat] ${branchPlan.kind} round group=${branchPlan.groupId}`);
     } else if (branchIntent) {
@@ -3835,6 +3836,16 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     let activeFolderRoot = externalFolder ?? workspaceRoot3;
     let ocRootIsFallbackHome = Boolean(!folder && !ocSessionWorkspace && !retainedFolder && !namedFolders.length);
     let folderInstructions = externalFolder ? `The active user-selected target is ${JSON.stringify(externalFolder)}, outside the opened workspace folders. File tools may access only this turn's allowed roots: ${JSON.stringify(workspaceRoots)}. Use absolute file paths for external targets and an explicit absolute run_command.cwd. Relative paths and the default terminal directory still belong to the opened workspace. If a file tool denies a path, do not bypass its scope; ask the user to name that target or add it to the workspace.` : "";
+    if (bpTurn?.root) {
+      workspaceRoot3 = bpTurn.root;
+      activeFolderRoot = bpTurn.root;
+      externalFolder = void 0;
+      ocRootIsFallbackHome = false;
+      const driveRoots = workspaceRoots.filter((r) => /^[a-zA-Z]:\\$|^\/$/.test(String(r)));
+      workspaceRoots = [bpTurn.root, ...driveRoots.filter((r) => String(r).toLowerCase() !== String(bpTurn.root).toLowerCase())];
+      ocChatWriteRoots = bpTurn.readOnly ? [] : [bpTurn.root];
+      folderInstructions = "";
+    }
     let codeBranchBase;
     let codeWorktree;
     let codeWorktreeMainRoot;
@@ -3931,7 +3942,14 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     }
     // AllDe: 「权限」按钮——只读模式把本轮工具收窄为只读工具（与 Plan 模式相同的任务卡/只读记忆工具保留）；
     // MCP 工具按服务器/工具设置为禁止的不下发，只读模式下未单独设为允许/询问的 MCP 工具也不下发。工作台调用时仍会再按设置审批一次。
-    const ocPermission = ocChatPermissionSettings(chatTaskOwnerId);
+    const rawOcPermission = ocChatPermissionSettings(chatTaskOwnerId);
+    const ocPermission = bpTurn?.readOnly ? { ...rawOcPermission, mode: "readonly" } : rawOcPermission;
+    const bpHiddenStepTools = bpTurn ? new Set(["set_todos", "update_plan", "report_progress", "progress_widget", "allde_update_goal"]) : null;
+    if (bpHiddenStepTools) {
+      for (let index = allowedTools.length - 1; index >= 0; index -= 1) {
+        if (bpHiddenStepTools.has(allowedTools[index])) allowedTools.splice(index, 1);
+      }
+    }
     // AllDe: 「权限」›「更多」——每个工具按 单个工具 > MCP 服务器 > 类别 > 模式 决策：禁止的不下发；
     // 需询问且在 agent-host 内执行的工具（修改/读取/搜索文件、屏幕查看）走 approveTools 确认，其余由工作台或 runtime-client 在调用时确认。
     const ocApproveTools = [];
@@ -3965,7 +3983,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       }
     }
     const ocPermissionNote = (ocPermission.mode === "fullAuto" ? "\n\nPermission mode (set by the user in the chat panel): FULL-AUTO. The user is not watching and will review the work later. Tool calls are pre-approved except tools the user set to ask/deny individually. Questions are NOT shown for input: every question you ask (vscode_askQuestions or bridge_ask_user) is answered automatically with your recommended option. Therefore every question MUST include exactly one recommended option (recommended: true / recommended_option_id) that you would genuinely choose, with a short reason, and free-text questions should include your recommended answer. Prefer making reasonable decisions yourself instead of asking; continue working after the automatic answer." : "") + (ocPermission.mode === "readonly" ? "\n\nPermission mode (set by the user in the chat panel): READ-ONLY. Only read-only tools and tools the user explicitly allowed are available in this turn. Do not try to modify files, run terminal commands or call write tools unless such a tool is listed; describe the changes you would make instead." : "") + (ocDeniedTools.length ? `\n\nTools disabled by the user's permission settings for this turn: ${ocDeniedTools.slice(0, 30).join(", ")}${ocDeniedTools.length > 30 ? ` and ${ocDeniedTools.length - 30} more` : ""}. Do not try to work around them (for example through bridge_batch, terminal commands or another tool); say what you would have done instead.` : "");
-    const chatControlTools = codeWorktree ? [] : textMerge ? BRIDGE_TOOL_DEFINITIONS.filter((tool) => NATIVE_READ_MEMORY_TOOL_NAMES.has(tool.name)).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })) : BRIDGE_TOOL_DEFINITIONS.filter((tool) => !toolRoot ? MEMORY_TOOL_NAMES.has(tool.name) || tool.name === "send_notification" : CHAT_BRIDGE_CONTROL_TOOL_NAMES.has(tool.name)).filter((tool) => !backgroundRun || !PARALLEL_BACKGROUND_EXCLUDED_TOOL_NAMES.has(tool.name)).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })).filter((tool) => !allDePickerDisabled(tool.name));
+    const chatControlTools = codeWorktree ? [] : textMerge ? BRIDGE_TOOL_DEFINITIONS.filter((tool) => NATIVE_READ_MEMORY_TOOL_NAMES.has(tool.name)).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })) : BRIDGE_TOOL_DEFINITIONS.filter((tool) => !toolRoot ? MEMORY_TOOL_NAMES.has(tool.name) || tool.name === "send_notification" : CHAT_BRIDGE_CONTROL_TOOL_NAMES.has(tool.name)).filter((tool) => !backgroundRun || !PARALLEL_BACKGROUND_EXCLUDED_TOOL_NAMES.has(tool.name)).filter((tool) => !bpHiddenStepTools || !bpHiddenStepTools.has(tool.name)).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })).filter((tool) => !allDePickerDisabled(tool.name));
     // Only the agent host knows the final tool catalog, including its injected tools.
     const resumedCheckpoint = loadedCheckpoint;
     let checkpointAccepted = false;
@@ -4209,9 +4227,9 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     // On-demand task card: never eagerly create an empty placeholder card on every chat message.
     // The AI creates a real card via set_todos only when actually executing a task; noteChatRequest binds this turn's requestId automatically.
     let chatTask;
-    const chatTaskPolicyEnabled = shouldCreateChatTask(toolRoot, branchPlan?.kind === "merge") && !codeWorktree && !backgroundRun && !token.isCancellationRequested && allowedTools.includes("set_todos");
+    const chatTaskPolicyEnabled = !bpTurn && shouldCreateChatTask(toolRoot, branchPlan?.kind === "merge") && !codeWorktree && !backgroundRun && !token.isCancellationRequested && allowedTools.includes("set_todos");
     const finishChatPlaceholder = (succeeded) => {
-      if (codeWorktree || backgroundRun || textMerge) return;
+      if (bpTurn || codeWorktree || backgroundRun || textMerge) return;
       try {
         const reqId = typeof request?.id === "string" && request.id ? request.id : void 0;
         chatTaskBridge.finishNativeChatTask(chatTaskOwnerId, chatTask?.id, chatTask?.revision, succeeded, reqId);
@@ -4232,7 +4250,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         }
       }
       try {
-        if (typeof request?.id === "string" && request.id) chatTaskBridge.dispatcher?.taskStore?.noteChatRequest?.(chatTaskOwnerId, request.id, ocSessionResourceString(request?.sessionResource));
+        if (!bpTurn && typeof request?.id === "string" && request.id) chatTaskBridge.dispatcher?.taskStore?.noteChatRequest?.(chatTaskOwnerId, request.id, ocSessionResourceString(request?.sessionResource));
       } catch (error2) {
         output2.appendLine(`[native-chat] task request link failed: ${error2 instanceof Error ? error2.message : String(error2)}`);
       }
@@ -4396,7 +4414,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         }
       }
       // goal-loop-step01: /goal 目标 [--check 命令] [--max N] —— 每轮结束后验收，未通过自动继续
-      const ocGoal = !textMerge && !branchPlan && !backgroundRun && !ocCompactOnly ? parseGoalRequest(request?.command, prompt) : null;
+      const ocGoal = !bpTurn && !textMerge && !branchPlan && !backgroundRun && !ocCompactOnly ? parseGoalRequest(request?.command, prompt) : null;
       manualEligible = !textMerge && !ocCompactOnly && !ocGoal && !codeWorktree;
       if (ocGoal?.error) {
         stream.markdown(GOAL_USAGE);
@@ -4651,15 +4669,19 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
             const wsUri = ocEffectiveWorkspaceUri();
             if (phase === "start") {
               const startItem = { type: "tool_call", data: { id: cid, call_id: cid, name: hName, arguments: baseArgs, raw_input: baseArgs } };
-              pushNativeToolCard(stream, startItem, toolInputs, useAllDeStyle, wsUri);
-              ocEmitToolReferences(startItem);
+              try { bpTurn?.onTrace?.(startItem); } catch {}
+              if (!bpTurn) {
+                pushNativeToolCard(stream, startItem, toolInputs, useAllDeStyle, wsUri);
+                ocEmitToolReferences(startItem);
+              }
             } else if (phase === "output") {
-              pushNativeToolCard(stream, { type: "tool_output_delta", data: { id: cid, name: hName, text: String(ht.output || "") } }, toolInputs, useAllDeStyle, wsUri);
+              if (!bpTurn) pushNativeToolCard(stream, { type: "tool_output_delta", data: { id: cid, name: hName, text: String(ht.output || "") } }, toolInputs, useAllDeStyle, wsUri);
             } else {
               if (!toolInputs.has(cid)) {
                 const callItem = { type: "tool_call", data: { id: cid, call_id: cid, name: hName, arguments: baseArgs, raw_input: baseArgs } };
                 toolHistory.accept(callItem);
-                pushNativeToolCard(stream, callItem, toolInputs, useAllDeStyle, wsUri);
+                try { bpTurn?.onTrace?.(callItem); } catch {}
+                if (!bpTurn) pushNativeToolCard(stream, callItem, toolInputs, useAllDeStyle, wsUri);
               }
               const outTxt = typeof ht.output === "string" ? ht.output : "";
               const fmtOut = (bare === "bash" || bare === "sh" || bare === "terminal") && outTxt && !outTxt.includes("--- OUTPUT BEGIN ---")
@@ -4667,9 +4689,10 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
                 : outTxt;
               const doneItem = { type: "tool_result", data: { id: cid, call_id: cid, name: hName, arguments: JSON.stringify(baseArgs), raw_input: baseArgs, text: fmtOut, output: fmtOut, isError: Boolean(ht.is_error), is_error: Boolean(ht.is_error), duration_ms: typeof ht.duration_ms === "number" ? ht.duration_ms : void 0 } };
               toolHistory.accept(doneItem);
-              pushNativeToolCard(stream, doneItem, toolInputs, useAllDeStyle, wsUri);
+              try { bpTurn?.onTrace?.(doneItem); } catch {}
+              if (!bpTurn) pushNativeToolCard(stream, doneItem, toolInputs, useAllDeStyle, wsUri);
               ocTurnChanges.noteReportedTool(doneItem, wsUri);
-              ocEmitToolReferences(doneItem);
+              if (!bpTurn) ocEmitToolReferences(doneItem);
             }
           }
           ocDutyLiveEntry._hostSeq = seq;
@@ -4685,12 +4708,15 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           const argsJson = (() => { try { return JSON.stringify(toolArgs ?? {}); } catch { return "{}"; } })();
           const item = { type: "tool_call", data: { id: callId, call_id: callId, name: toolName, arguments: safeArgs, raw_input: safeArgs } };
           toolHistory.accept(item);
-          pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, ocEffectiveWorkspaceUri());
-          ocEmitToolReferences(item);
+          try { bpTurn?.onTrace?.(item); } catch {}
+          if (!bpTurn) {
+            pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, ocEffectiveWorkspaceUri());
+            ocEmitToolReferences(item);
+          }
           ocDutyDirectTools.set(callId, { id: callId, name: toolName, arguments: argsJson });
         },
         onToolOutput: (callId, toolName, _toolArgs, liveOut) => {
-          if (token.isCancellationRequested || !liveOut) return;
+          if (token.isCancellationRequested || !liveOut || bpTurn) return;
           const item = { type: "tool_output_delta", data: { id: callId, name: toolName, text: String(liveOut) } };
           pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, ocEffectiveWorkspaceUri());
         },
@@ -4705,12 +4731,13 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           const wsUri = ocEffectiveWorkspaceUri();
           const item = { type: "tool_result", data: { id: callId, call_id: callId, name: toolName, arguments: argsJson, raw_input: safeArgs, text: textStr, output: textStr, isError: Boolean(isErr), is_error: Boolean(isErr), duration_ms: durationMs } };
           toolHistory.accept(item);
-          pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, wsUri);
+          try { bpTurn?.onTrace?.(item); } catch {}
+          if (!bpTurn) pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, wsUri);
           const rec = ocDutyDirectTools.get(callId);
           if (rec) rec.output = String(outStr ?? "").slice(0, 8e3);
           markNextThinkingStart();
           ocTurnChanges.noteReportedTool(item, wsUri);
-          ocEmitToolReferences(item);
+          if (!bpTurn) ocEmitToolReferences(item);
         }
       } : null;
       if (ocDutyLiveEntry) {
@@ -4860,7 +4887,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           const effectiveCardNote = goalEngaged && !ocDutyTurn && chatTaskPolicyEnabled
             ? `<task_card>\nGoal Mode task card: Use set_todos (updating the conversation's existing card WITHOUT new_task, lifecycle="running") to track steps of the current milestone/batch. Completing, revising, or closing one milestone checklist (completed/blocked/cancelled) does NOT end this turn or satisfy the conversation Goal. After committing/packaging a milestone, immediately update set_todos (lifecycle="running", without new_task) with the next unfinished module's steps and continue working until the entire <allde_goal> objective is met and accepted via allde_update_goal(action="complete").\n</task_card>`
             : ocTaskCardRuntimeNote;
-          return `${taskPlanningBlock}${selectedModeInstructions(request?.modeInstructions2?.content)}${folderInstructions ? `\n\n${folderInstructions}` : ""}${effectiveCardNote ? `\n\n${effectiveCardNote}` : ""}${ocPermissionNote.trim() ? `\n\n<permission_mode>\n${ocPermissionNote.trim()}\n</permission_mode>` : ""}`;
+          return `${taskPlanningBlock}${selectedModeInstructions(request?.modeInstructions2?.content)}${folderInstructions ? `\n\n${folderInstructions}` : ""}${bpTurn?.instructions ? `\n\n${bpTurn.instructions}` : ""}${effectiveCardNote ? `\n\n${effectiveCardNote}` : ""}${ocPermissionNote.trim() ? `\n\n<permission_mode>\n${ocPermissionNote.trim()}\n</permission_mode>` : ""}`;
         })() + (nativeAutomationContext?.instructions ? "\n\n" + (!textMerge && typeof nativeAutomationContext.text === "string" && nativeAutomationContext.text.trim() ? nativeAutomationContext.instructions.replace(nativeAutomationContext.text, "\uFF08\u89C4\u5219\u6B63\u6587\u5728\u7CFB\u7EDF\u63D0\u793A\u8BCD\u7684 <rules> \u6BB5\uFF09") : nativeAutomationContext.instructions) : ""),
         ...(recovery && !ocRoundHistory ? {residentEpoch:recovery.epoch} : {}),
         checkpoint: ocRoundHistory ? void 0 : resumedCheckpoint?.checkpoint,
@@ -4887,6 +4914,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           boundaryStep = item.step;
         }
         ocLiveTurnTrack(ocLive, item);
+        try { bpTurn?.onTrace?.(item); } catch {}
         if (item.type === "model_delta" || item.type === "tool_call_delta" || item.type === "tool_call" || item.type === "model_thinking_delta") ocGroupOutputStarted = true;
         if (item.type === "model_delta") {
           if (token.isCancellationRequested) return;
@@ -4919,7 +4947,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           return;
         }
         if (item.type === "model_thinking_delta") {
-          if (token.isCancellationRequested) return;
+          if (token.isCancellationRequested || bpTurn) return;
           const reasoning = dataRecord(item).content;
           if (typeof reasoning === "string" && reasoning) {
             ocDutyLiveEntry?.flushStream?.();
@@ -5012,7 +5040,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         }
         // dsh-subagents: 子代理运行卡片（运行中实时输出、用时、token、完成/停止/失败）
         if (typeof item.type === "string" && item.type.startsWith("subagent_")) {
-          ocSubagentTrace(ocSubagentRuns, stream, item, useAllDeStyle, () => token.isCancellationRequested);
+          if (!bpTurn) ocSubagentTrace(ocSubagentRuns, stream, item, useAllDeStyle, () => token.isCancellationRequested);
           return;
         }
         if (item.type === "tool_call_delta" || item.type === "tool_output_delta") {
@@ -5023,12 +5051,12 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           if (item.type === "tool_call_delta") {
             ocDutyLiveEntry?.flushStream?.();
             closeOpenThinking();
-            if (ocLmToolNames.has(deltaToolName) && deltaCallId && !announcedLmStreamTools.has(deltaCallId)) {
+            if (!bpTurn && ocLmToolNames.has(deltaToolName) && deltaCallId && !announcedLmStreamTools.has(deltaCallId)) {
               announcedLmStreamTools.add(deltaCallId);
               stream.progress(`\u6B63\u5728\u51C6\u5907\u8C03\u7528 ${deltaToolName}\u2026`);
             }
           }
-          if (customPresentationToolNames.has(deltaToolName) || OC_SUBAGENT_TOOL_CARD_NAMES.has(deltaToolName)) {
+          if (!bpTurn && (customPresentationToolNames.has(deltaToolName) || OC_SUBAGENT_TOOL_CARD_NAMES.has(deltaToolName))) {
             pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, ocEffectiveWorkspaceUri());
           }
           return;
@@ -5042,7 +5070,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           { const ocRest = ocTextToolFilter.flush(); if (ocRest) stream.markdown(ocRest); } // leak-guard
           ocAdoptRootFromArgs(itemData.arguments);
           const ocToolName = String(itemData.name ?? "");
-          if (ocThinkingOpen && !customPresentationToolNames.has(ocToolName) && !ocLmToolNames.has(ocToolName)) {
+          if (!bpTurn && ocThinkingOpen && !customPresentationToolNames.has(ocToolName) && !ocLmToolNames.has(ocToolName)) {
             stream.progress(ocToolName === "tool_search" ? "\u6B63\u5728\u52A0\u8F7D\u9700\u8981\u7684\u5DE5\u5177\u2026" : `\u6B63\u5728\u8C03\u7528 ${ocToolName || "\u5DE5\u5177"}\u2026`);
           }
           closeOpenThinking();
@@ -5051,10 +5079,12 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           markNextThinkingStart();
           ocTurnChanges.noteReportedTool(item, ocEffectiveWorkspaceUri());
         }
-        if (customPresentationToolNames.has(String(itemData.name ?? "")) || OC_SUBAGENT_TOOL_CARD_NAMES.has(String(itemData.name ?? "")) || presentationKind(String(itemData.name ?? "")) !== "generic") {
-          pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, ocEffectiveWorkspaceUri());
+        if (!bpTurn) {
+          if (customPresentationToolNames.has(String(itemData.name ?? "")) || OC_SUBAGENT_TOOL_CARD_NAMES.has(String(itemData.name ?? "")) || presentationKind(String(itemData.name ?? "")) !== "generic") {
+            pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, ocEffectiveWorkspaceUri());
+          }
+          ocEmitToolReferences(item);
         }
-        ocEmitToolReferences(item);
       }, persistCheckpoint, {
         subagentRefs: {
           parent:{vendor:selectedVendor || "allde",id:selectedProviderModelId},
@@ -5071,7 +5101,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           return true;
         },
         // checkpoint-step01: apply_patch 的修改交给对话编辑会话记录（保留 / 撤销 / 恢复检查点）
-        ...ocExternalEditHooks(stream, backgroundRun || codeWorktree ? void 0 : workspaceRoot3, output2),
+        ...(bpTurn ? {} : ocExternalEditHooks(stream, backgroundRun || codeWorktree ? void 0 : workspaceRoot3, output2)),
         onHook: (event, payload) => runHooks(ocHookConfig, event, payload, workspaceRoot3, (line) => output2.appendLine(line)),
         customToolExecutors: ocCustomTools.executors,
         chatTaskOwnerId,
@@ -5196,7 +5226,9 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       if (!token.isCancellationRequested && !codeWorktree && !backgroundRun && result?.status === "completed") {
         try {
           const ocExtraChanges = ocTurnChanges.collectUnreported();
-          if (ocExtraChanges.length) {
+          if (bpTurn) {
+            bpTurn.noteExtraChanges?.(ocExtraChanges);
+          } else if (ocExtraChanges.length) {
             const synthId = `turn-ws-changes-${Date.now().toString(36)}`;
             const synthArgs = { __items: ocExtraChanges };
             const wsUri = ocEffectiveWorkspaceUri();
@@ -5468,20 +5500,22 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
   // Workflow slots are real local Chat sessions. Only resources returned by
   // the workbench can be bound; never infer routing from focus or prompt text.
   const blueprintInputs = new Map();
-  const blueprintCancels = new Map();
+  const blueprintNodeResources = new Map();
+  let blueprintNodeTurnFactory = null;
+  let blueprintNodeStateHandler = null;
   const nativeTools = new Set(BRIDGE_TOOL_DEFINITIONS.map(tool => tool.name));
   nativeTools.add('wait');
   const inputCommand = spec => vscode19.commands.executeCommand('allde.chat.blueprintInput', spec);
+  const nodeSessionCommand = spec => vscode19.commands.executeCommand('allde.chat.blueprintNodeSession', spec);
   let inputGeneration = 0, inputQueue = Promise.resolve(), activeInput;
-  // Keep stale resources routed here (with no submit callback) until disposal:
-  // an in-flight send from a closed pane must never start an ordinary Chat turn.
+  // Keep stale goal resources routed here (with no submit callback) until disposal:
+  // an in-flight send from a closed goal pane must never start an ordinary Chat turn.
   if (chatTaskBridge) chatTaskBridge.blueprintChat = {
-    layout(spec, submit, cancel) {
+    layout(spec, submit) {
       const generation = ++inputGeneration;
       const sameKey = !!(spec?.box && activeInput && activeInput.key === spec.key);
       if (activeInput && !sameKey) {
-        blueprintInputs.set(activeInput.resource, null);
-        blueprintCancels.delete(activeInput.resource);
+        if (!activeInput.isNode) blueprintInputs.set(activeInput.resource, null);
         activeInput = undefined;
       }
       const apply = async () => {
@@ -5489,36 +5523,40 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         const resource = await inputCommand(spec);
         if (!resource || !spec.box) {
           if (activeInput) {
-            blueprintInputs.set(activeInput.resource, null);
-            blueprintCancels.delete(activeInput.resource);
+            if (!activeInput.isNode) blueprintInputs.set(activeInput.resource, null);
             activeInput = undefined;
           }
           return false;
         }
         if (generation !== inputGeneration) return false;
-        const binding = { key: spec.key, resource, action: spec.action };
+        const isNode = !!spec.root;
+        const binding = { key: spec.key, resource, action: spec.action, isNode };
         activeInput = binding;
-        blueprintInputs.set(resource, data => submit(data, () => activeInput?.resource === resource && activeInput.action === binding.action && !data.token.isCancellationRequested));
-        if (typeof cancel === 'function') {
-          blueprintCancels.set(resource, source => cancel(source, () => activeInput?.resource === resource && activeInput.action === binding.action));
+        if (isNode) {
+          blueprintNodeResources.set(String(resource), String(spec.key));
+          blueprintInputs.delete(resource);
         } else {
-          blueprintCancels.delete(resource);
+          blueprintInputs.set(resource, data => submit(data, () => activeInput?.resource === resource && activeInput.action === binding.action && !data.token.isCancellationRequested));
         }
         const bound = await inputCommand({ bind: resource });
         if (!bound && activeInput === binding) {
           activeInput = undefined;
-          blueprintInputs.set(resource, null);
-          blueprintCancels.delete(resource);
+          if (!isNode) blueprintInputs.set(resource, null);
         }
         return !!bound;
       };
       inputQueue = inputQueue.then(apply, apply);
       return inputQueue;
     },
-    async snapshot(key) {
-      await inputQueue;
-      if (!activeInput || activeInput.key !== key) return null;
-      return await inputCommand({ snapshot: activeInput.resource });
+    nodeSession(spec) {
+      return nodeSessionCommand(spec);
+    },
+    setNodeTurnHooks({ beginTurn, onStateChange } = {}) {
+      blueprintNodeTurnFactory = typeof beginTurn === 'function' ? beginTurn : null;
+      blueprintNodeStateHandler = typeof onStateChange === 'function' ? onStateChange : null;
+    },
+    beginNodeTurn(nodeKey, ctx) {
+      return blueprintNodeTurnFactory ? blueprintNodeTurnFactory(nodeKey, ctx) : null;
     },
     async submitNode(key) {
       await inputQueue;
@@ -5561,17 +5599,26 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     }
   };
   context.subscriptions.push(
-    vscode19.commands.registerCommand('allde.blueprint.composerCancel', async info => {
-      const fn = info?.resource && blueprintCancels.get(String(info.resource));
-      if (typeof fn === 'function') await fn(info.source);
+    vscode19.commands.registerCommand('allde.blueprint.bindNodeResource', info => {
+      if (info?.resource && info?.key) {
+        blueprintNodeResources.set(String(info.resource), String(info.key));
+        return true;
+      }
+      return false;
     }),
-    { dispose() { inputGeneration++; activeInput = undefined; blueprintInputs.clear(); blueprintCancels.clear(); } }
+    vscode19.commands.registerCommand('allde.blueprint.nodeSessionState', info => {
+      if (info?.resource && info?.key) blueprintNodeResources.set(String(info.resource), String(info.key));
+      if (typeof blueprintNodeStateHandler === 'function' && info?.key) {
+        blueprintNodeStateHandler(info);
+      }
+      return true;
+    }),
+    { dispose() { inputGeneration++; activeInput = undefined; blueprintInputs.clear(); blueprintNodeResources.clear(); blueprintNodeTurnFactory = null; blueprintNodeStateHandler = null; } }
   );
   async function submitBlueprint(request, stream, token, submit) {
     try {
       if (!submit) throw new Error('蓝图输入已切换，请回到对应节点。');
       const srStr = ocSessionResourceString(request.sessionResource);
-      const submitMeta = await Promise.resolve(inputCommand({ takeSubmitMeta: srStr })).catch(() => null);
       const owner = 'blueprint:' + srStr;
       // Fail closed if this particular draft can no longer supply a snapshot.
       ocOwnerSessionCfg.delete(owner);
@@ -5588,9 +5635,8 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       const subagents = await ocReadSubagentOptions(request.sessionResource);
       if (token.isCancellationRequested) return {};
       const rawPrompt = String(request.prompt ?? '').trim();
-      const emptyRun = rawPrompt === '<<blueprint:empty-run>>' || !!submitMeta?.emptyRun;
       const result = await submit({
-        root, prompt: emptyRun ? '' : rawPrompt, emptyRun, submitMode: submitMeta?.mode || 'send',
+        root, prompt: rawPrompt, goalResource: srStr,
         model: { vendor: model.vendor, id: model.id, name: model.name || model.id },
         config: { perm: cfg.perm, persona: cfg.persona ?? '' }, permissions, subagents,
         mcp: [...collectEnabledMcpTools(request.tools).servers], modeInstructions: selectedModeInstructions(request.modeInstructions2?.content),
@@ -5610,6 +5656,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
   const handler = async (request, chatContext, stream, token) => {
     if (globalThis.__ocUpdatingShutdown) return { errorDetails: { message: '正在切换版本，请在重启后发送。' } };
     const sr = ocSessionResourceString(request?.sessionResource);
+    const bpNodeKey = sr ? blueprintNodeResources.get(sr) : undefined;
     const key = JSON.stringify([sr, request?.id]);
     const ticket = globalThis.__ocPendingUpdateCheckpoints.get(key);
     // Session/request IDs are reused by normal retries too. A failed checkpoint
@@ -5633,11 +5680,11 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     handlers++;
     try { globalThis.__ocUpdatePerformanceStatusBar?.(); } catch {}
     try {
-      if (cloudTurns && !ticket && !request?.[ALLDE_PARALLEL_JOB_KEY] && !globalThis.__ocTeamChatMirror && request?.model?.vendor !== ANTIGRAVITY_VENDOR) {
+      if (cloudTurns && !bpNodeKey && !ticket && !request?.[ALLDE_PARALLEL_JOB_KEY] && !globalThis.__ocTeamChatMirror && request?.model?.vendor !== ANTIGRAVITY_VENDOR) {
         const managed = await cloudTurns(request, chatContext, stream, token);
         if (managed) return managed;
       }
-      return await handleTurn(request, chatContext, stream, token, ticket);
+      return await handleTurn(request, chatContext, stream, token, ticket, bpNodeKey);
     }
     finally {
       handlers--;
@@ -5650,29 +5697,83 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       }
     }
   };
-  const handleTurn = async (request, chatContext, stream, token, ticket) => {
-    const parallelScope = { updateTicket: ticket };
+  const handleTurn = async (request, chatContext, stream, token, ticket, bpNodeKey) => {
+    let bpTurn = null;
+    const rawStream = stream;
+    let bpEmittedMarkdown = "";
+    if (bpNodeKey) {
+      try {
+        bpTurn = chatTaskBridge?.blueprintChat?.beginNodeTurn?.(bpNodeKey, {
+          sessionResource: ocSessionResourceString(request?.sessionResource),
+          request,
+          token
+        }) ?? null;
+      } catch (errBp) {
+        const msgBp = errBp instanceof Error ? errBp.message : String(errBp);
+        return { errorDetails: { message: msgBp }, metadata: { allde: true, blueprint: true } };
+      }
+      if (bpTurn) {
+        const baseBp = stream;
+        stream = new Proxy({}, {
+          get(_, k) {
+            if (k === "progress" || k === "reference") return () => {};
+            if (k === "push") return (part) => {
+              if (!part) return;
+              if (
+                part instanceof vscode19.ChatResponseThinkingProgressPart ||
+                part instanceof vscode19.ChatToolInvocationPart ||
+                part.kind === "thinking" ||
+                part.kind === "progressMessage" ||
+                part.kind === "reference"
+              ) {
+                return;
+              }
+              return baseBp.push(part);
+            };
+            if (k === "markdown") return (val) => {
+              const chunk = typeof val === "string" ? val : (val?.value ?? "");
+              bpEmittedMarkdown += chunk;
+              try { bpTurn.onStreamText?.(bpEmittedMarkdown); } catch {}
+              if (bpTurn.expectPlanJson) return;
+              return baseBp.markdown(val);
+            };
+            const fn = baseBp[k];
+            return typeof fn === "function" ? fn.bind(baseBp) : fn;
+          },
+          has(_, k) { return k in baseBp; },
+          ownKeys() { return Reflect.ownKeys(baseBp); },
+          getOwnPropertyDescriptor(_, k) {
+            const d = Reflect.getOwnPropertyDescriptor(baseBp, k);
+            return d ? { ...d, configurable: true } : void 0;
+          }
+        });
+      }
+    }
+    const parallelScope = { updateTicket: ticket, bpTurn };
     const child = runtime.agentChats?.forResource(ocSessionResourceString(request?.sessionResource));
     if (ticket && child) return { errorDetails: { message: '无法将主对话检查点交给子代理。' } };
     if (child && (child.runId || child.team)) {
       return runtime.agentChats.replyLive(child, request, stream, token);
     }
+    let bpThrownError = "";
+    let bpFinalResult;
     try {
       // AllDe: 自定义指令 /名字 参数、/run、/commands、/tools
       try {
-        const ocRoot = await resolveConversationWorkspace(request?.sessionResource) ?? (globalThis.__ocActiveFolder?.() ?? vscode19.workspace.workspaceFolders?.[0])?.uri.fsPath;
+        const ocRoot = bpTurn?.root ?? await resolveConversationWorkspace(request?.sessionResource) ?? (globalThis.__ocActiveFolder?.() ?? vscode19.workspace.workspaceFolders?.[0])?.uri.fsPath;
         const applied = ticket ? { request } : await applyOcCustomCommand(request, stream, ocRoot);
-        if (applied.done) return applied.done;
+        if (applied.done) { bpFinalResult = applied.done; return applied.done; }
         request = applied.request;
       } catch (error2) {
         output2.appendLine(`[custom-commands] ${error2 instanceof Error ? error2.message : String(error2)}`);
-        stream.markdown(`自定义指令执行失败：${error2 instanceof Error ? error2.message : String(error2)}`);
-        return { metadata: { allde: true, error: "CUSTOM_COMMAND_FAILED" } };
+        rawStream.markdown(`自定义指令执行失败：${error2 instanceof Error ? error2.message : String(error2)}`);
+        bpFinalResult = { metadata: { allde: true, error: "CUSTOM_COMMAND_FAILED" } };
+        return bpFinalResult;
       }
       if (request?.model) ocLastChatModel = request.model;
       // antigravity-acp-20261213: 选了反重力模型时，整轮交给官方 agy（它自己调用工具），不进 AllDe 的智能体循环
       if (request?.model?.vendor === ANTIGRAVITY_VENDOR) {
-        const agyCwd = await resolveConversationWorkspace(request?.sessionResource) ?? (globalThis.__ocActiveFolder?.() ?? vscode19.workspace.workspaceFolders?.[0])?.uri.fsPath ?? require("node:os").homedir();
+        const agyCwd = bpTurn?.root ?? await resolveConversationWorkspace(request?.sessionResource) ?? (globalThis.__ocActiveFolder?.() ?? vscode19.workspace.workspaceFolders?.[0])?.uri.fsPath ?? require("node:os").homedir();
         let agyPersona = "";
         try {
           const agyOwner = chatTaskOwnerFromHistory(chatContext);
@@ -5682,11 +5783,19 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           const pick = runtime.automation?.ownerPersonaPick?.(agyOwner) || runtime.automation?.personaFor?.("chat");
           if (typeof pick?.text === "string" && pick.text.trim() && pick.text.trim() !== "<<allde:no-persona>>") agyPersona = pick.text.trim();
         } catch {}
-        { const ocImgA = ocLocalizeRemoteImages(stream); try { return await runAntigravityTurn({ request, stream: ocImgA.stream, token, cwd: agyCwd, persona: agyPersona }); } finally { try { await ocImgA.drain(); } catch {} } } // image-md-20261213
+        {
+          const ocImgA = ocLocalizeRemoteImages(stream);
+          try {
+            bpFinalResult = await runAntigravityTurn({ request, stream: ocImgA.stream, token, cwd: agyCwd, persona: agyPersona });
+            return bpFinalResult;
+          } finally {
+            try { await ocImgA.drain(); } catch {}
+          }
+        } // image-md-20261213
       }
       // 团队协作 @chat 转来的消息：把这次回复的文字同步回团队聊天
       globalThis.__ocCurrentToolToken = request?.toolInvocationToken;
-      const ocMirror = globalThis.__ocTeamChatMirror; let ocMirrorBuf = null;
+      const ocMirror = !bpTurn ? globalThis.__ocTeamChatMirror : null; let ocMirrorBuf = null;
       if (ocMirror && String(request?.prompt || '').trim() === ocMirror.query && Date.now() - ocMirror.time < 30 * 60e3 /* chat-collab-20261210: Chat 忙时转发会排队，放宽到 30 分钟（按全文精确匹配） */) {
         globalThis.__ocTeamChatMirror = null; ocMirrorBuf = []; const base = stream;
         stream = new Proxy({}, { get(_, k) { if (k === 'markdown') return v => { try { ocMirrorBuf.push(typeof v === 'string' ? v : v?.value ?? ''); } catch {} return base.markdown(v); }; const x = base[k]; return typeof x === 'function' ? x.bind(base) : x; }, has(_, k) { return k in base; }, ownKeys() { return Reflect.ownKeys(base); }, getOwnPropertyDescriptor(_, k) { const d = Reflect.getOwnPropertyDescriptor(base, k); return d ? { ...d, configurable: true } : void 0; } });
@@ -5696,17 +5805,60 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       try {
         const runNative = () => runRequest(request, chatContext, stream, token, parallelScope);
         const ocResult = child ? await runtime.agentChats.follow(child, request, token, runNative) : await runNative();
+        bpFinalResult = ocResult;
         try { await ocImg.drain(); } catch {} // image-md-20261213
+        if (bpTurn) {
+          if (bpTurn.expectPlanJson && bpEmittedMarkdown.trim()) {
+            const planOut = bpTurn.transformPlanOutput?.(bpEmittedMarkdown, {
+              canceled: token.isCancellationRequested,
+              hasError: Boolean(ocResult?.errorDetails?.message)
+            });
+            if (planOut?.error) {
+              bpFinalResult = { errorDetails: { message: planOut.error }, metadata: { ...(ocResult?.metadata || {}), allde: true, blueprint: true } };
+              return bpFinalResult;
+            }
+            if (planOut?.markdown) {
+              bpEmittedMarkdown = planOut.markdown;
+              rawStream.markdown(planOut.markdown);
+            } else {
+              rawStream.markdown(bpEmittedMarkdown);
+            }
+          } else if (!bpEmittedMarkdown.trim() && !token.isCancellationRequested && !ocResult?.errorDetails?.message) {
+            const fallback = bpTurn.fallbackSummary?.();
+            if (fallback) {
+              bpEmittedMarkdown = fallback;
+              rawStream.markdown(fallback);
+            }
+          }
+        }
         // 失败只在对话里显示一次（errorDetails），团队聊天没有 errorDetails，把错误文字同步过去
         if (ocMirrorBuf && ocResult?.errorDetails?.message) { try { ocMirrorBuf.push(`${ocMirrorBuf.length ? '\n\n' : ''}**AllDe failed**\n\n${ocResult.errorDetails.message}`); } catch {} }
-        return ocResult;
+        return bpFinalResult;
       } catch (error2) {
+        bpThrownError = error2 instanceof Error ? error2.message : String(error2);
         try { await ocImg.drain(); } catch {} // image-md-20261213
-        if (ocMirrorBuf) { try { ocMirrorBuf.push(`${ocMirrorBuf.length ? '\n\n' : ''}**AllDe failed**\n\n${error2 instanceof Error ? error2.message : String(error2)}`); } catch {} }
+        if (bpTurn?.expectPlanJson && bpEmittedMarkdown.trim()) {
+          try { rawStream.markdown(bpEmittedMarkdown); } catch {}
+        }
+        if (ocMirrorBuf) { try { ocMirrorBuf.push(`${ocMirrorBuf.length ? '\n\n' : ''}**AllDe failed**\n\n${bpThrownError}`); } catch {} }
         throw error2;
       }
       finally { if (ocMirrorBuf) { try { ocMirror.done(ocMirrorBuf.join('')); } catch {} } }
     } finally {
+      if (bpTurn) {
+        try {
+          await bpTurn.onFinish?.({
+            canceled: token.isCancellationRequested,
+            error: bpFinalResult?.errorDetails?.message || bpThrownError || "",
+            answer: bpEmittedMarkdown,
+            prompt: String(request?.prompt ?? ""),
+            model: request?.model ? { vendor: request.model.vendor, id: request.model.id, name: request.model.name || request.model.id } : null,
+            result: bpFinalResult
+          });
+        } catch (errFinish) {
+          output2.appendLine(`[blueprint] onFinish failed: ${errFinish instanceof Error ? errFinish.message : String(errFinish)}`);
+        }
+      }
       parallelScope.release?.();
     }
   };

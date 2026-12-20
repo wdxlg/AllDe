@@ -748,7 +748,7 @@ var ChatService = class extends Disposable {
     }
     return this._sessionModels.get(sessionResource)?.title ?? this._chatSessionStore.getMetadataForSessionSync(sessionResource)?.title;
   }
-  loadSessionFromData(data, debugOwner, sessionTypeSelectionReason) {
+  loadSessionFromData(data, debugOwner, sessionTypeSelectionReason, options3) {
     const sessionId = data.sessionId ?? generateUuid();
     const sessionResource = LocalChatSessionUri.forSession(sessionId);
     return this._sessionModels.acquireOrCreate({
@@ -756,6 +756,7 @@ var ChatService = class extends Disposable {
       location: data.initialLocation ?? "panel" /* Chat */,
       sessionResource,
       canUseTools: true,
+      temporary: options3?.temporary === true,
       sessionTypeSelectionReason
     }, debugOwner ?? "ChatService#loadSessionFromData");
   }

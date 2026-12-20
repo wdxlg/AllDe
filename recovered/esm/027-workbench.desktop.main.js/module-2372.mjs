@@ -2895,9 +2895,17 @@ var ChatListItemRenderer = class extends Disposable {
       this.fireItemHeightChange(templateData);
     }
   }
+  isBlueprintSession(sessionResource) {
+    return !!(sessionResource && this.chatService?.getSession?.(sessionResource)?._ocTemporaryState?.blueprint);
+  }
   updateAllDeReplyTaskBar(element, templateData) {
     const slot = templateData?.allDeReplyTaskSlot;
     if (!slot) return;
+    if (this.isBlueprintSession(element?.sessionResource)) {
+      this._ocActiveTaskTemplates.delete(templateData);
+      this.hideAllDeReplyTaskBar(templateData, false);
+      return;
+    }
     const isStickyRow = !!findParentWithClass(templateData.rowContainer, "monaco-tree-sticky-row");
     if (!isResponseVM(element) || isStickyRow) {
       this._ocActiveTaskTemplates.delete(templateData);
@@ -3663,6 +3671,9 @@ var ChatListItemRenderer = class extends Disposable {
     return findLastMeaningfulPart(getWorkingProgressRelevantParts(partsToRender))?.kind === "markdownContent" && !this.hasBeenCaughtUpLongEnough(element);
   }
   getChatFileChangesSummaryPart(element) {
+    if (this.isBlueprintSession(element?.sessionResource)) {
+      return void 0;
+    }
     if (this.shouldShowPillsSummary(element) || !this.shouldShowFileChangesSummary(element)) {
       return void 0;
     }
@@ -3702,6 +3713,9 @@ var ChatListItemRenderer = class extends Disposable {
     return { kind: "ocArtifacts", requestId: element.requestId, sessionResource: element.sessionResource, text: "", edits, editReceipt, artifacts, webSources, relatedUris: related.uris, candidates: related.candidates, turnStartMs: related.turnStartMs };
   }
   getChatTurnPillsPart(element) {
+    if (this.isBlueprintSession(element?.sessionResource)) {
+      return void 0;
+    }
     if (!this.shouldShowPillsSummary(element)) {
       return void 0;
     }
@@ -4377,7 +4391,7 @@ var ChatListItemRenderer = class extends Disposable {
       clearNode(slot);
       if (notify && had) this.fireItemHeightChange(templateData);
     };
-    if (!isResponseVM(element) || !Array.isArray(content2) || !content2.length) { hideSlot(false); return; }
+    if (!isResponseVM(element) || this.isBlueprintSession(element.sessionResource) || !Array.isArray(content2) || !content2.length) { hideSlot(false); return; }
     const now = Date.now();
     const $h = $55;
     const cands = [];
@@ -4592,7 +4606,7 @@ var ChatListItemRenderer = class extends Disposable {
   }
   updateCompletedResponseDisclosure(element, content2, templateData, _animateCollapse) {
     this.updateAllDeLiveProgressSlot(element, content2, templateData);
-    if (this.configService.getValue("chat.agent.collapseCompletedResponses" /* CollapseCompletedResponses */) === false) {
+    if (this.isBlueprintSession(element?.sessionResource) || this.configService.getValue("chat.agent.collapseCompletedResponses" /* CollapseCompletedResponses */) === false) {
       this.removeCompletedResponseDisclosure(templateData);
       templateData.completedResponseDisclosureOpen = void 0;
       return;
@@ -5412,6 +5426,43 @@ var ChatListItemRenderer = class extends Disposable {
   }
   renderChatContentPart(content2, templateData, context2, batchedSubagentParts) {
     try {
+      if (this.isBlueprintSession(context2.element?.sessionResource)) {
+        if (
+          content2.kind === "thinking" ||
+          content2.kind === "progressMessage" ||
+          content2.kind === "progressTask" ||
+          content2.kind === "progressTaskSerialized" ||
+          content2.kind === "textEditGroup" ||
+          content2.kind === "workspaceEdit" ||
+          content2.kind === "externalEdit" ||
+          content2.kind === "references" ||
+          content2.kind === "changesSummary" ||
+          content2.kind === "turnPills" ||
+          content2.kind === "mcpServersStarting" ||
+          content2.kind === "mcpServersStartingSlow" ||
+          content2.kind === "disabledClaudeHooks" ||
+          (content2.kind === "hook" && !content2.stopReason) ||
+          content2.kind === "toolInvocationSerialized"
+        ) {
+          return this.renderNoContent((other) => other.kind === content2.kind);
+        }
+        if (content2.kind === "toolInvocation") {
+          const st = content2.state?.get?.();
+          const needsConfirm = st && (st.type === IChatToolInvocation.StateKind.WaitingForConfirmation || st.type === IChatToolInvocation.StateKind.WaitingForPostApproval);
+          if (!needsConfirm) {
+            return this.renderNoContent((other) => (other.kind === "toolInvocation" || other.kind === "toolInvocationSerialized") && other.toolCallId === content2.toolCallId);
+          }
+          const codeBlockStartIndex = context2.codeBlockStartIndex;
+          const confirmPart = this.instantiationService.createInstance(ChatToolInvocationPart3, content2, context2, this.chatContentMarkdownRenderer, this._contentReferencesListPool, this._toolEditorPool, () => this._currentLayoutWidth.get(), this._announcedToolProgressKeys, codeBlockStartIndex);
+          confirmPart.addDisposable(autorun((reader) => {
+            const curState = content2.state.read(reader);
+            const waiting = curState.type === IChatToolInvocation.StateKind.WaitingForConfirmation || curState.type === IChatToolInvocation.StateKind.WaitingForPostApproval;
+            if (waiting) show(confirmPart.domNode);
+            else hide(confirmPart.domNode);
+          }));
+          return confirmPart;
+        }
+      }
       if (content2.kind === "thinking" && (Array.isArray(content2.value) ? content2.value.length === 0 : content2.value === "")) {
         const lastThinking = this.getLastThinkingPart(templateData.renderedParts);
         lastThinking?.resetId();
@@ -6006,24 +6057,32 @@ var ChatListItemRenderer = class extends Disposable {
     };
 
     const deliverUpdatedAnswersToAi = async (answers, partInstance, isModification) => {
-      if (!answers || answers.size === 0 || !isResponseVM(context2.element)) {
+      if (!isResponseVM(context2.element)) {
+        return;
+      }
+      const isEmptyAnswers = !answers || answers.size === 0;
+      if (isEmptyAnswers && isModification) {
         return;
       }
       try { globalThis.__ocClearInlineAskCache?.(sessStr); } catch {}
-      const lines = carousel.questions.map((q, idx) => {
-        const ans = answers.get(q.id);
-        const fullMsg = typeof q.message === "string" && q.message.trim() ? q.message : (typeof q.message?.value === "string" && q.message.value.trim() ? q.message.value : "");
-        const rawTitle = fullMsg || (typeof q.title === "string" && q.title.trim() ? q.title : `问题 ${idx + 1}`);
-        const cleanTitle = String(rawTitle).replace(/\s+/g, " ").replace(/^\s*\d+[\.\)、]\s*/, "").replace(/[:：\s]+$/, "").trim() || `问题 ${idx + 1}`;
-        const formatted = ans !== void 0 && partInstance && typeof partInstance.formatAnswerForSummary === "function"
-          ? partInstance.formatAnswerForSummary(q, ans)
-          : (ans === void 0 ? "未作答" : String(ans));
-        return `${idx + 1}. ${cleanTitle}：${formatted}`;
-      });
-      const prefix = isModification
-        ? "我重新修改了反问的选项回答，请按以下最新选择处理："
-        : "我补充提交了刚才反问的选项回答，请按以下选择继续处理：";
-      const followUpPrompt = `${prefix}\n${lines.join("\n")}`;
+      const followUpPrompt = isEmptyAnswers
+        ? "我跳过了刚才的反问，请按最稳妥的默认方案继续处理。"
+        : (() => {
+            const lines = carousel.questions.map((q, idx) => {
+              const ans = answers.get(q.id);
+              const fullMsg = typeof q.message === "string" && q.message.trim() ? q.message : (typeof q.message?.value === "string" && q.message.value.trim() ? q.message.value : "");
+              const rawTitle = fullMsg || (typeof q.title === "string" && q.title.trim() ? q.title : `问题 ${idx + 1}`);
+              const cleanTitle = String(rawTitle).replace(/\s+/g, " ").replace(/^\s*\d+[\.\)、]\s*/, "").replace(/[:：\s]+$/, "").trim() || `问题 ${idx + 1}`;
+              const formatted = ans !== void 0 && partInstance && typeof partInstance.formatAnswerForSummary === "function"
+                ? partInstance.formatAnswerForSummary(q, ans)
+                : (ans === void 0 ? "未作答" : String(ans));
+              return `${idx + 1}. ${cleanTitle}：${formatted}`;
+            });
+            const prefix = isModification
+              ? "我重新修改了反问的选项回答，请按以下最新选择处理："
+              : "我补充提交了刚才反问的选项回答，请按以下选择继续处理：";
+            return `${prefix}\n${lines.join("\n")}`;
+          })();
       const targetWidget = ownWidget ?? allWidgets[0] ?? this.chatWidgetService.getWidgetBySessionResource(context2.element.sessionResource);
       const sessionModel = this.chatService.getSession(context2.element.sessionResource);
       try {
@@ -6063,7 +6122,7 @@ var ChatListItemRenderer = class extends Disposable {
       this.removeCarouselFromTracking(context2, part2);
       clearAllSessionCarousels(void 0, carouselKey);
       notifyAnswerStateChanged();
-      if ((wasAlreadyUsed || responseAlreadyComplete) && answerChanged) {
+      if ((wasAlreadyUsed || responseAlreadyComplete) && (answerChanged || (!wasAlreadyUsed && responseAlreadyComplete))) {
         await deliverUpdatedAnswersToAi(answers, part2, wasAlreadyUsed);
       }
     };
