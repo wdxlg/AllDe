@@ -19,7 +19,8 @@ var CORE_TOOL_NAMES = /* @__PURE__ */ new Set([
   // present-files: 交付产物的工具必须带完整定义发给模型，否则模型只看到 tool_search 里的名字，几乎不会用
   "present_files",
   // cache-all-20261218: 将高频批处理/提问/技能/看图/交接工具纳入固定核心集，避免对话中途调 tool_search 改动 tools 前缀击穿上游 KV 缓存
-  "bridge_batch", "ask_user", "bridge_ask_user", "list_skills", "skill", "see_now", "handoff", "send_notification",
+  // send_notification 保持按需延迟加载（仅在用户明确要求提醒或显式查找时加载），避免 AI 无故主动弹窗打扰
+  "bridge_batch", "ask_user", "bridge_ask_user", "list_skills", "skill", "see_now", "handoff",
   "allde_control", "allde_ai_chat"
 ]);
 var LIGHTWEIGHT_DEFERRED_CORE_NAMES = /* @__PURE__ */ new Set([
@@ -142,7 +143,7 @@ var LIST_SUBAGENT_MODELS_TOOL_NAME = "list_subagent_models";
 var SUBAGENT_TOOL_NAMES = /* @__PURE__ */ new Set([SUBAGENT_TOOL_NAME, SUBAGENT_FORK_TOOL_NAME, SEND_MESSAGE_TOOL_NAME, LIST_AGENTS_TOOL_NAME, WAIT_AGENT_TOOL_NAME, INTERRUPT_AGENT_TOOL_NAME, LIST_SUBAGENT_MODELS_TOOL_NAME]);
 // 旧版只读子代理用的工具清单（保留导出，旧检查点/测试引用）
 var SUBAGENT_READ_TOOLS = ["list_directory", "find_files", "search_files", "read_files", "read_image", "lsp", "get_diagnostics"];
-var SUBAGENT_INSTRUCTIONS = "You are a subagent: a separate agent started by another agent to do one delegated task in your own context. The user does not see your intermediate steps. Work autonomously with your tools, then finish with a final answer; the runtime delivers it to the agent that started you. Make the final answer self-contained and factual, citing file paths and line numbers where relevant, and do not restate the task.";
+var SUBAGENT_INSTRUCTIONS = "You are a subagent: a separate agent started by another agent to do one delegated task in your own context. The user does not see your intermediate steps. Work autonomously with your tools, then finish with a final answer; the runtime delivers it to the agent that started you. Make the final answer self-contained and factual, citing file paths and line numbers where relevant, and do not restate the task. Do not send desktop or system notifications to the user; report your result to the parent agent.";
 var SUBAGENT_STARTED_SUFFIX = " This tool starts an independently managed subagent and immediately returns its name. If you are still online when it finishes, the runtime automatically delivers its completion notice. The notice includes the final answer unless the child sent you a message just before finishing. Use `send_message` to steer it while running or continue its conversation after it finishes.";
 var SUBAGENT_NAME_PARAM = { type: "string", description: "Optional short name for the subagent, unique among the subagents you create: lower-case letters, digits, and hyphens, starting with a letter, at most 32 characters; lead is reserved for the root agent. Omitted names default to agent-1, agent-2, and so on." };
 var SUBAGENT_DESCRIPTION_PARAM = { type: "string", description: "A short (3-5 word) description of the delegated task, for display. Use the language of the user's current request." };
@@ -342,9 +343,10 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
     externalToolNames.add(tool.name);
     externalTools.push(tool);
   }
+  const isSubagentRun = Boolean(input2.subagentNode || input2.subagentSession || input2.subagentToolPolicy);
   const allTools = [...workspaceTools, ...externalTools];
   const allowedToolNames = input2.allowedTools === void 0 ? void 0 : new Set(input2.allowedTools);
-  const availableTools = allowedToolNames ? allTools.filter((tool) => allowedToolNames.has(tool.name)) : allTools;
+  const availableTools = (allowedToolNames ? allTools.filter((tool) => allowedToolNames.has(tool.name)) : allTools).filter((tool) => !(isSubagentRun && tool.name === "send_notification"));
   if (canManageGoal(input2)) {
     for (let i = availableTools.length - 1; i >= 0; i--) {
       if (availableTools[i].name === GOAL_TOOL) availableTools.splice(i, 1);
@@ -501,7 +503,7 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
     );
   }
   if (availableToolNames.has(CONTEXT_EDIT_TOOL_NAME)) toolInstructions.push(contextEditInstructions()); // ctxedit-20261210:instr
-  if (availableToolNames.has("send_notification")) toolInstructions.push("Use send_notification to send a native Windows desktop toast notification when a long task/build/package finishes, an important error/blocker needs user attention, or the user explicitly asks to be notified; do not spam routine steps.");
+  if (availableToolNames.has("send_notification")) toolInstructions.push("Notifications: AllDe already sends automatic passive Windows notifications when an actual conversation finishes, fails, or awaits confirmation. Do NOT proactively call send_notification for routine replies, ordinary tasks/builds/packages, or progress updates; ONLY call send_notification when the user explicitly asks to be notified/reminded, or when an unattended scheduled/background task hits an urgent critical blocker.");
   // 工具 schema 被压缩后仍须保留用户指定的行为及自定义工具的匹配依据。
   const routed = availableTools.filter(t => t.ocProfileTool && enabled(t.name));
   if (routed.length) {

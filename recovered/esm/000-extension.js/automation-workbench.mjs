@@ -807,7 +807,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
     parent=portsEffective(tid,parent,team);
     const ch='sub:'+sub.id;
     const wsRoot=chatRoot(tid,ch,team),permMode=chatPerm(tid,ch,team),sbOn=chatSandbox(tid,ch,team);
-    let mcpTools=[];try{mcpTools=await chatToolsFor(team,parent);}catch{}
+    let mcpTools=[];try{mcpTools=(await chatToolsFor(team,parent)).filter(t=>t?.name!=='send_notification');}catch{}
     parent={...parent,__tools:mcpTools,__root:wsRoot,__perm:permMode,__channel:ch,__teamId:tid};
     const hist=sub.history||[],cur=hist.at(-1),fromUser=cur?.role==='user';
     const convHist=hist.slice(0,-1).slice(-20).map(h=>({
@@ -815,7 +815,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
       content:h.role==='sub'?String(h.text||''):`[${h.role==='parent'?parent.name:'用户'}] ${String(h.text||'')}`
     }));
     const systemPrompt=`你是「${parent.name}」（${parent.roleName}）临时创建的子代理「${sub.name}」。你只对 ${parent.name} 和当前对话的用户负责，看不到群聊，也不能再创建新的子代理或给别人派任务。
-你可以直接调用全部可用工具（读取/搜索代码、修改文件、执行命令、MCP 工具、技能与自定义工具）真正完成工作。${rootLine(tid,true,wsRoot)}
+你可以直接调用全部可用工具（读取/搜索代码、修改文件、执行命令、MCP 工具、技能与自定义工具）真正完成工作。不要调用系统通知工具打扰用户，直接把结果交回即可。${rootLine(tid,true,wsRoot)}
 直接完成交代的工作，最后给出清楚、可直接使用的结果。`;
     const userPrompt=`${fromUser?'用户直接对你说':parent.name+' 交代给你'}：\n${cur?.text||sub.task}`;
     const live={text:'',trace:[],at:Date.now()};subLive.set(sub.id,live);let tick=0;
@@ -836,7 +836,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         permMode,
         sandboxEnabled:sbOn,
         subagentOpts:{enabled:false},
-        disabledTools:team.chatToolsOff||[],
+        disabledTools:[...(team.chatToolsOff||[]),'send_notification'],
         permRules:(team.chatPermRules||{})[sub.channel||'group']||{},
         interactionBroker:collabInteractions,
         attachmentStore:collabAttStore,

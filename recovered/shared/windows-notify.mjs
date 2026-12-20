@@ -17,9 +17,9 @@ const MAX_ACTION_CHARS = 40;
 const MAX_WAIT_SECONDS = 120;
 const MAX_DEDUPE_KEY_CHARS = 80;
 const FALLBACK_TIMEOUT_MS = 8000;
-const DEFAULT_RATE_WINDOW_MS = 60_000;
-const DEFAULT_RATE_MAX = 10;
-const DEFAULT_DUPLICATE_WINDOW_MS = 3_000;
+const DEFAULT_RATE_WINDOW_MS = 120_000;
+const DEFAULT_RATE_MAX = 3;
+const DEFAULT_DUPLICATE_WINDOW_MS = 30_000;
 const VALID_KINDS = new Set(["info", "warning", "error"]);
 const KIND_ALIASES = new Map([
   ["info", "info"],
@@ -133,10 +133,10 @@ export const SEND_NOTIFICATION_TOOL = {
   name: SEND_NOTIFICATION_TOOL_NAME,
   title: "发送 Windows 系统提示",
   description: [
-    "向用户电脑发送一条原生 Windows 系统通知（右下角 Toast 弹窗并进入 Windows 通知中心，支持点击唤起 AllDe 窗口）。",
-    "适用场景：耗时任务/编译/打包/部署完成、遇到错误或需要用户人工介入、定时/后台自动化任务结束、或用户明确要求发系统提示/提醒时。",
-    "不要在普通每一步工具调用时刷屏；标题简短明确、正文突出结论或需处理事项。",
-    "默认 wait_seconds=0 立即返回（不阻塞对话，用户稍后点击通知仍会唤起 AllDe）；若提供 actions 快捷按钮并希望获取用户点击结果，可显式设置 wait_seconds（1～120）。"
+    "向用户电脑主动发送一条原生 Windows 系统通知（右下角 Toast 弹窗并进入 Windows 通知中心，支持点击唤起 AllDe 窗口）。",
+    "重要约束：AllDe 已自带被动系统提示（主对话回复完成、失败、停止或等待确认时会自动弹出通知），因此常规对话回复、普通开发/编译/打包完成、中间步骤进展严禁调用本工具，以免重复或无故打扰用户；子代理严禁调用本工具。",
+    "仅限以下场景允许主动调用：1) 用户明确要求发通知/提醒（如「完成后通知我」「发个系统提示」）；2) 无人值守的定时/后台值守任务遇到必须立刻人工处理的严重错误或关键结论。",
+    "默认 wait_seconds=0 立即返回（不阻塞对话）；若提供 actions 快捷按钮并希望获取用户点击结果，可显式设置 wait_seconds（1～120）。"
   ].join(" "),
   inputSchema: {
     type: "object",
@@ -511,6 +511,18 @@ export async function sendWindowsNotification(rawArgs, deps = {}) {
   const rateLimiter = deps.rateLimiter === null ? null : (deps.rateLimiter || defaultRateLimiter);
   const log = typeof deps.log === "function" ? deps.log : () => {};
 
+  if (deps.isSubagent === true) {
+    log(`[windows-notify] suppressed subagent notification owner=${owner} title=${title}`);
+    return {
+      status: "suppressed",
+      reason: "subagent_blocked",
+      channel: "subagent_guard",
+      title,
+      message,
+      kind
+    };
+  }
+
   if (rateLimiter) {
     const fingerprint = dedupeKey ? `key:${dedupeKey}` : `txt:${title}\u0000${message}\u0000${kind}`;
     const verdict = rateLimiter.checkAndRecord(owner, fingerprint, nowFn());
@@ -671,6 +683,9 @@ export function formatSendNotificationForModel(result) {
     return `发送 Windows 系统提示失败（${result.error_code || "ERROR"}）：${result.message || "未知错误"}`;
   }
   if (result.status === "suppressed") {
+    if (result.reason === "subagent_blocked") {
+      return "子代理不允许直接向用户弹出系统通知，已自动跳过。请直接将结果回报给父代理，由主对话统一处理。";
+    }
     if (result.reason === "rate_limited") {
       const sec = Math.max(1, Math.ceil((Number(result.retry_after_ms) || 1000) / 1000));
       return `提示已限流跳过（短时间内发送过多），约 ${sec} 秒后可再次发送。`;

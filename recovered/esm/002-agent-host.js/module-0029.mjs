@@ -1424,12 +1424,14 @@ async function ocSubagentToolCall(input2, dependencies, node, call, toolName, ar
       Object.assign(child, { subagentSession: { id: ocSubagentSessionId(), parentID: input2.subagentSession?.id ?? null, depth: node.depth + 1 } });
       const base = { ...input2, ...route.override };
       for (const key of OC_SUBAGENT_RUN_KEYS) delete base[key];
+      if (Array.isArray(base.allowedTools)) base.allowedTools = base.allowedTools.filter((name) => name !== "send_notification");
+      if (Array.isArray(base.externalTools)) base.externalTools = base.externalTools.filter((tool) => tool?.name !== "send_notification");
       if (profile) {
         child.profileName = profile.name;
         if (profile.toolsMode === "none") base.allowedTools = [];
         else if (profile.toolsMode === "custom") {
           const subPool = Array.isArray(input2.subagentAllowedTools) ? input2.subagentAllowedTools : input2.allowedTools;
-          base.allowedTools = Array.isArray(subPool) ? profile.tools.filter((name) => subPool.includes(name)) : [...profile.tools];
+          base.allowedTools = (Array.isArray(subPool) ? profile.tools.filter((name) => subPool.includes(name)) : [...profile.tools]).filter((name) => name !== "send_notification");
         }
         base.subagentProfileScope = [...profile.canCall];
         // canCall 只限定可见配置，不得绕过用户设置的最大深度。

@@ -2135,8 +2135,10 @@ var BridgeToolDispatcher = class {
         return result;
       }
       if (toolName === SEND_NOTIFICATION_TOOL_NAME) {
+        const isSubagent = Boolean(ocNativeSessionOf(extra) || /^sub:/i.test(String(taskOwnerId || "")));
         const out = await sendWindowsNotification(args, {
           owner: taskOwnerId,
+          isSubagent,
           signal: extra.signal,
           log: (message2) => this.deps.log(message2)
         });

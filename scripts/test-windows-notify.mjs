@@ -207,7 +207,7 @@ test("send_notification is wired across Bridge, Lazy Mode, Permissions, Agent Ho
   assert.equal(ocToolIconName("send_notification"), "bell");
 
   const lazyList = filterLazyBridgeTools(BRIDGE_TOOL_DEFINITIONS);
-  assert.equal(lazyList.some((t) => t.name === "send_notification"), true);
+  assert.equal(lazyList.some((t) => t.name === "send_notification"), false);
   const hits = searchLazyBridgeTools(BRIDGE_TOOL_DEFINITIONS, "windows 提示");
   assert.equal(hits[0]?.name, "send_notification");
   const aliasDesc = describeLazyBridgeTools(BRIDGE_TOOL_DEFINITIONS, ["windows_notify", "toast"]);
@@ -230,4 +230,76 @@ test("send_notification is wired across Bridge, Lazy Mode, Permissions, Agent Ho
   const cmdToastSrc = fs.readFileSync(path.join(root, "recovered/esm/027-workbench.desktop.main.js/allde-automation-commands.mjs"), "utf8");
   assert.match(cmdToastSrc, /keepOnFocus/);
   assert.match(cmdToastSrc, /timeoutMs/);
+});
+
+test("subagent notifications are blocked (proactive & passive) and proactive defaults are strictly anti-spam", async () => {
+  // 1. Subagent calling sendWindowsNotification is hard-suppressed without invoking OS toast
+  let invoked = 0;
+  const subRes = await sendWindowsNotification(
+    { title: "子代理完成", message: "已完成检索" },
+    {
+      owner: "sub-owner",
+      isSubagent: true,
+      rateLimiter: new NotificationRateLimiter(),
+      executeCommand: async () => {
+        invoked += 1;
+        return { supported: true, delivered: true, clicked: false };
+      }
+    }
+  );
+  assert.equal(invoked, 0);
+  assert.equal(subRes.status, "suppressed");
+  assert.equal(subRes.reason, "subagent_blocked");
+  assert.match(formatSendNotificationForModel(subRes), /子代理不允许/);
+
+  // 2. Stricter default rate limiter prevents unsolicited notification spam
+  const defaultLimiter = new NotificationRateLimiter();
+  assert.equal(defaultLimiter.maxPerWindow, 3);
+  assert.equal(defaultLimiter.windowMs, 120_000);
+  assert.equal(defaultLimiter.duplicateWindowMs, 30_000);
+
+  // 3. Agent Host strips send_notification from subagents and defers it from main CORE_TOOL_NAMES
+  const { buildAgentToolCatalog } = await import("../recovered/esm/002-agent-host.js/agent-tool-catalog.mjs");
+  const mockClient = {
+    async listTools() {
+      const names = [
+        "read_files", "apply_patch", "list_directory", "find_files", "search_files", "run_command",
+        "get_command_output", "send_command_input", "cancel_command", "list_commands", "wait",
+        "get_diagnostics", "lsp", "present_files", "read_image", "see_now", "send_notification",
+        ...Array.from({ length: 12 }, (_, i) => `mcp_demo_tool_${i}`)
+      ];
+      return { tools: names.map((name) => ({ name, description: name, inputSchema: { type: "object", properties: {} } })) };
+    }
+  };
+  const mainCat = await buildAgentToolCatalog({ model: "main-model" }, mockClient);
+  assert.equal(mainCat.availableToolNames.has("send_notification"), true);
+  assert.equal(mainCat.tools.some((t) => t.function.name === "send_notification"), false);
+  const subCat = await buildAgentToolCatalog({ model: "sub-model", subagentSession: { id: "sub_test", parentID: null, depth: 1 } }, mockClient);
+  assert.equal(subCat.availableToolNames.has("send_notification"), false);
+  assert.equal(subCat.tools.some((t) => t.function.name === "send_notification"), false);
+
+  // 4. Workbench & Sessions passive notifiers filter out subagent sessions and mirrored subagent turns
+  for (const rel of [
+    "recovered/esm/027-workbench.desktop.main.js/module-2789.mjs",
+    "recovered/esm/018-sessions.desktop.main.js/module-2764.mjs"
+  ]) {
+    const src = fs.readFileSync(path.join(root, rel), "utf8");
+    assert.match(src, /function isSubagentSessionUri/);
+    assert.match(src, /function isSubagentChatNotificationTarget/);
+    assert.match(src, /alldeChildTurn/);
+    assert.match(src, /alldeChild/);
+  }
+  for (const rel of [
+    "recovered/esm/027-workbench.desktop.main.js/module-2790.mjs",
+    "recovered/esm/018-sessions.desktop.main.js/module-2765.mjs"
+  ]) {
+    const src = fs.readFileSync(path.join(root, rel), "utf8");
+    assert.match(src, /isSubagentChatNotificationTarget/);
+  }
+  const sessWinSrc = fs.readFileSync(path.join(root, "recovered/esm/018-sessions.desktop.main.js/module-3727.mjs"), "utf8");
+  assert.match(sessWinSrc, /isSubagentSessionUri/);
+  const badgeSrc = fs.readFileSync(path.join(root, "recovered/esm/027-workbench.desktop.main.js/allde-chat-taskbar-badge.mjs"), "utf8");
+  assert.match(badgeSrc, /isSubagentSessionKey/);
+  const bridgeSrc = fs.readFileSync(path.join(root, "recovered/esm/000-extension.js/module-0143.mjs"), "utf8");
+  assert.match(bridgeSrc, /isSubagent/);
 });

@@ -51,7 +51,10 @@ var ChatAccessibilityService = class extends Disposable {
     this._pendingSignalMap.deleteAndDispose(requestId);
     const isPanelChat = typeof response !== "string";
     const resMeta = isPanelChat ? response?.result?.metadata : void 0;
-    if (globalThis.__ocSourceUpdateActive || resMeta?.alldeUpdateCheckpoint || resMeta?.alldeUpdateDutyTask || resMeta?.agentCheckpointReason === "update_restart") {
+    const sessionRes = isPanelChat ? response?.session?.sessionResource : void 0;
+    const sessionPath = typeof sessionRes?.path === "string" ? sessionRes.path : String(sessionRes ?? "").split(/[?#]/, 1)[0];
+    const sessionQuery = typeof sessionRes?.query === "string" ? sessionRes.query : "";
+    if (globalThis.__ocSourceUpdateActive || resMeta?.alldeUpdateCheckpoint || resMeta?.alldeUpdateDutyTask || resMeta?.agentCheckpointReason === "update_restart" || resMeta?.alldeChildTurn || resMeta?.alldeChild || resMeta?.isSubagent === true || /(?:^|\/)subagent(?:\/|$)/i.test(sessionPath) || /(?:^|&)subagentChatResource=/i.test(sessionQuery)) {
       return;
     }
     const responseContent = typeof response === "string" ? response : response?.response.toString();

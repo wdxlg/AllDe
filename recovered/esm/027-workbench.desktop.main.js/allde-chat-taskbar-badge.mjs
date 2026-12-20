@@ -83,6 +83,14 @@ function isBlueprintSessionKey(key) {
   return typeof key === "string" && key.startsWith("allde-blueprint://");
 }
 
+function isSubagentSessionKey(key, session) {
+  if (session?.isSubagentSession === true) return true;
+  if (typeof key !== "string" || !key) return false;
+  const pathPart = key.split(/[?#]/, 1)[0];
+  const queryPart = key.includes("?") ? key.slice(key.indexOf("?") + 1) : "";
+  return /(?:^|\/)subagent(?:\/|$)/i.test(pathPart) || /(?:^|&)subagentChatResource=/i.test(queryPart);
+}
+
 function canMarkSessionSeen(key) {
   return isBlueprintSessionKey(key) || roundVisible(key);
 }
@@ -246,7 +254,7 @@ function resolveEffectiveSessionStatus(session, chatModel) {
     return STATUS_IN_PROGRESS;
   }
   const resMeta = resp?.result?.metadata;
-  if (resMeta?.alldeUpdateCheckpoint || resMeta?.alldeUpdateDutyTask || resMeta?.agentCheckpointReason === "update_restart") {
+  if (resMeta?.alldeUpdateCheckpoint || resMeta?.alldeUpdateDutyTask || resMeta?.agentCheckpointReason === "update_restart" || resMeta?.alldeChildTurn || resMeta?.alldeChild || resMeta?.isSubagent === true) {
     return void 0;
   }
   if (rawStatus === STATUS_FAILED || rawStatus === STATUS_COMPLETED) {
@@ -268,7 +276,7 @@ function resolveEffectiveSessionStatus(session, chatModel) {
 function sessionStateColor(session, tracker = SHARED_TRACKER) {
   if (!session || safeCall(() => session.isArchived(), false)) return void 0;
   const key = sessionKey(session);
-  if (!key) return void 0;
+  if (!key || isSubagentSessionKey(key, session)) return void 0;
   const chatModel = safeCall(() => RESOLVE_CHAT_MODEL?.(session.resource), void 0);
   const status = resolveEffectiveSessionStatus(session, chatModel);
   const chatModelActive = (() => {

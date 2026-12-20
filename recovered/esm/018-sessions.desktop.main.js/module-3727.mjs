@@ -7,7 +7,7 @@ import { autorunDelta } from "./module-0052.mjs";
 import { CancellationTokenSource } from "./module-0025.mjs";
 import { mainWindow } from "./module-0002.mjs";
 import { localize } from "./module-0001.mjs";
-import { getChatNotificationDedupeKey, usesWindowsChatReplyToasts } from "./module-2764.mjs";
+import { getChatNotificationDedupeKey, isSubagentSessionUri, usesWindowsChatReplyToasts } from "./module-2764.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { ISessionsManagementService } from "./module-1766.mjs";
 import { ISessionsService } from "./module-1783.mjs";
@@ -84,7 +84,7 @@ var SessionsWindowNotifier = class extends Disposable {
     this._statusListeners.set(session.sessionId, store);
   }
   async _notify(session, status2) {
-    if (globalThis.__ocSourceUpdateActive || session.status.get() !== status2) {
+    if (globalThis.__ocSourceUpdateActive || session.status.get() !== status2 || session.isSubagentSession === true || isSubagentSessionUri(session.resource)) {
       return;
     }
     const windowsReply = usesWindowsChatReplyToasts && status2 !== 2 /* NeedsInput */;

@@ -15,6 +15,22 @@ import { mainWindow } from "./module-0002.mjs";
 function getChatNotificationDedupeKey(sessionResource, kind) {
   return `chat-session:${sessionResource.toString()}:${kind}`;
 }
+function isSubagentSessionUri(resource) {
+  if (!resource) { return false; }
+  const raw = typeof resource === "string" ? resource : typeof resource.toString === "function" ? resource.toString() : "";
+  if (!raw) { return false; }
+  const pathStr = typeof resource === "object" && typeof resource.path === "string" ? resource.path : raw.split(/[?#]/, 1)[0];
+  const queryStr = typeof resource === "object" && typeof resource.query === "string" ? resource.query : raw.includes("?") ? raw.slice(raw.indexOf("?") + 1) : "";
+  return /(?:^|\/)subagent(?:\/|$)/i.test(pathStr) || /(?:^|&)subagentChatResource=/i.test(queryStr);
+}
+function isSubagentChatNotificationTarget(resource, model, request) {
+  if (isSubagentSessionUri(resource ?? model?.sessionResource)) { return true; }
+  if (model?.isSubagentSession === true || model?.session?.isSubagentSession === true || Boolean(model?.parentSessionResource)) { return true; }
+  const req = request ?? model?.lastRequest;
+  const resMeta = req?.response?.result?.metadata;
+  if (resMeta?.alldeChildTurn || resMeta?.alldeChild || resMeta?.isSubagent === true || req?.isSubagent === true) { return true; }
+  return false;
+}
 const usesWindowsChatReplyToasts = isWindows && isElectron;
 
 function isDisplayedChat(widget) {
@@ -68,6 +84,7 @@ class WindowsChatReplyNotifier extends Disposable {
   }
   async notify(model, request) {
     if (globalThis.__ocSourceUpdateActive) { return; }
+    if (isSubagentChatNotificationTarget(model?.sessionResource, model, request)) { return; }
     const resMeta = request?.response?.result?.metadata;
     if (resMeta?.alldeUpdateCheckpoint || resMeta?.alldeUpdateDutyTask || resMeta?.agentCheckpointReason === "update_restart") { return; }
     const mode = this.config?.getValue("chat.notifyWindowOnResponseReceived") ?? "windowNotFocused";
@@ -99,4 +116,4 @@ class WindowsChatReplyNotifier extends Disposable {
     }
   }
 }
-export { getChatNotificationDedupeKey, usesWindowsChatReplyToasts, WindowsChatReplyNotifier };
+export { getChatNotificationDedupeKey, isSubagentSessionUri, isSubagentChatNotificationTarget, usesWindowsChatReplyToasts, WindowsChatReplyNotifier };

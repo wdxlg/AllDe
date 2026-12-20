@@ -10,7 +10,7 @@ import { getWindow } from "./module-0075.mjs";
 import { mainWindow } from "./module-0002.mjs";
 import { localize } from "./module-0001.mjs";
 import { CancellationTokenSource } from "./module-0025.mjs";
-import { getChatNotificationDedupeKey, usesWindowsChatReplyToasts, WindowsChatReplyNotifier } from "./module-2764.mjs";
+import { getChatNotificationDedupeKey, isSubagentChatNotificationTarget, usesWindowsChatReplyToasts, WindowsChatReplyNotifier } from "./module-2764.mjs";
 import { IChatService, IChatToolInvocation } from "./module-0973.mjs";
 import { migrateLegacyTerminalToolSpecificData } from "./module-1188.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
@@ -89,6 +89,10 @@ var ChatWindowNotifier = class extends Disposable {
     if (globalThis.__ocSourceUpdateActive) {
       return;
     }
+    const initialModel = this._chatService.getSession(sessionResource);
+    if (isSubagentChatNotificationTarget(sessionResource, initialModel)) {
+      return;
+    }
     const mode = this._configurationService.getValue("chat.notifyWindowOnConfirmation" /* NotifyWindowOnConfirmation */);
     if (mode === "off" /* Off */) {
       return;
@@ -133,6 +137,9 @@ var ChatWindowNotifier = class extends Disposable {
   }
   async _notifyIdleIfNeeded(model, isIdle) {
     if (globalThis.__ocSourceUpdateActive || !model.lastRequest || !isIdle.get() || model.requestNeedsInput.get()) {
+      return;
+    }
+    if (isSubagentChatNotificationTarget(model.sessionResource, model, model.lastRequest)) {
       return;
     }
     const resMeta = model.lastRequest?.response?.result?.metadata;
