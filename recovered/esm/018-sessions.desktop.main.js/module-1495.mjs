@@ -249,11 +249,16 @@ var registry2 = Registry.as(Extensions4.Configuration);
       ["window.density.layout" /* MODERN_UI_DENSITY */]: {
         "type": "string",
         "enum": ["default" /* Default */, "compact" /* Compact */],
+        "enumItemLabels": [
+          localize(17369, null),
+          localize(17368, null)
+        ],
         "enumDescriptions": [
           localize(7165, null),
           localize(7164, null)
         ],
         "default": "default" /* Default */,
+        "keywords": ["layout", "density", "compact", "布局", "布局密度", "紧凑"],
         "markdownDescription": localize(7163, null, "`#workbench.experimental.modernUI#`")
       },
       "workbench.editor.pinnedTabSizing": {

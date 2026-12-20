@@ -18,6 +18,7 @@ var COMMONLY_USED_SETTINGS = [
   "chat.agent.maxRequests",
   "files.exclude",
   "workbench.colorTheme",
+  "window.density.layout",
   "editor.tabSize",
   "editor.mouseWheelZoom",
   "editor.formatOnPaste"

@@ -352,3 +352,32 @@ test("runtime stability guards prevent disposed-webview crashes, closed-channel 
   const mainFb = read("recovered/esm/006-main.js/allde-floatball.mjs");
   assert.match(mainFb, /on\("ocfb:busy",\s*\(v\)\s*=>\s*\{\s*const next = !!v;\s*if \(next === busy\) return;/, "allde-floatball.mjs must ignore unchanged ocfb:busy ticks without disk log or IPC spam");
 });
+
+test("Layout Density is configured as a Settings option rather than a gear menu item", () => {
+  const modernUiContrib = read("recovered/esm/027-workbench.desktop.main.js/module-3462.mjs");
+  assert.doesNotMatch(modernUiContrib, /MenuRegistry\.appendMenuItem\(\s*MenuId\.GlobalActivity/, "module-3462.mjs must not append LayoutDensityMenu into the GlobalActivity gear menu");
+  assert.doesNotMatch(modernUiContrib, /submenu:\s*LayoutDensityMenu/, "module-3462.mjs must not expose LayoutDensityMenu submenu in gear menu");
+
+  for (const rel of [
+    "recovered/esm/027-workbench.desktop.main.js/module-1496.mjs",
+    "recovered/esm/018-sessions.desktop.main.js/module-1495.mjs"
+  ]) {
+    const src = read(rel);
+    assert.match(src, /\["window\.density\.layout"[^\]]*\]:\s*\{[\s\S]*?"enumItemLabels":\s*\[/, `${rel} must define window.density.layout with enumItemLabels in Settings`);
+    assert.match(src, /\["window\.density\.layout"[^\]]*\]:\s*\{[\s\S]*?布局密度/, `${rel} must include Chinese search keywords on window.density.layout`);
+  }
+
+  for (const rel of [
+    "recovered/esm/027-workbench.desktop.main.js/module-1847.mjs",
+    "recovered/esm/018-sessions.desktop.main.js/module-1823.mjs"
+  ]) {
+    const src = read(rel);
+    assert.match(src, /COMMONLY_USED_SETTINGS\s*=\s*\[[\s\S]*?"window\.density\.layout"/, `${rel} must surface window.density.layout in COMMONLY_USED_SETTINGS`);
+  }
+
+  const zhPack = JSON.parse(read("assets/resources/app/extensions/vscode-language-pack-zh-hans/translations/main.i18n.json"));
+  const wbContribZh = zhPack.contents?.["vs/workbench/browser/workbench.contribution"] || {};
+  assert.ok(wbContribZh.windowDensityLayout, "zh-hans language pack must translate windowDensityLayout");
+  assert.ok(wbContribZh["windowDensityLayout.default"], "zh-hans language pack must translate windowDensityLayout.default");
+  assert.ok(wbContribZh["windowDensityLayout.compact"], "zh-hans language pack must translate windowDensityLayout.compact");
+});

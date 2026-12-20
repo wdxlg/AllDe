@@ -1,8 +1,8 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/modernUI/browser/modernUI.contribution.ts
-import { Action2, MenuId, MenuRegistry, registerAction2 } from "./module-0092.mjs";
-import { localize, localize2 } from "./module-0001.mjs";
+import { Action2, MenuId, registerAction2 } from "./module-0092.mjs";
+import { localize2 } from "./module-0001.mjs";
 import { ContextKeyExpr } from "./module-0089.mjs";
 import { IConfigurationService } from "./module-0132.mjs";
 import { Disposable } from "./module-0012.mjs";
@@ -36,14 +36,7 @@ var layoutDensityOptions = [
   { density: "compact" /* Compact */, title: localize2(17368, "Compact") }
 ];
 
-MenuRegistry.appendMenuItem(MenuId.GlobalActivity, {
-  title: localize(17367, null),
-  submenu: LayoutDensityMenu,
-  group: "2_configuration",
-  order: 8,
-  when: ContextKeyExpr.equals(`config.${"workbench.experimental.modernUI" /* MODERN_UI */}`, true)
-});
-
+// AllDe: 布局密度（window.density.layout）仅作为设置选项，不再显示在齿轮菜单（MenuId.GlobalActivity）中。
 for (let index2 = 0; index2 < layoutDensityOptions.length; index2++) {
   const option2 = layoutDensityOptions[index2];
   registerAction2(class extends Action2 {
@@ -51,11 +44,7 @@ for (let index2 = 0; index2 < layoutDensityOptions.length; index2++) {
       super({
         id: `workbench.action.setLayoutDensity.${option2.density}`,
         title: option2.title,
-        toggled: ContextKeyExpr.equals(`config.${"window.density.layout" /* MODERN_UI_DENSITY */}`, option2.density),
-        menu: {
-          id: LayoutDensityMenu,
-          order: index2 + 1
-        }
+        toggled: ContextKeyExpr.equals(`config.${"window.density.layout" /* MODERN_UI_DENSITY */}`, option2.density)
       });
     }
     run(accessor) {
