@@ -1553,3 +1553,24 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
 .tc-board-at {
   color: var(--uc-muted);
 }
+
+/* ===== allde-canvas-drag-perf-20261221 ===== */
+:is(html body.tc-body #page-canvas, #bp-canvas):is(.tc-panning, .tc-node-dragging) :is(.tc-world, .tc-wlayer) {
+  will-change: transform;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas):is(.tc-panning, .tc-node-dragging, .tc-wiring) :is(
+  .tc-node,
+  .tc-node-box,
+  .tc-pnode,
+  .tc-pnode-box,
+  .tc-edge,
+  .tc-feed,
+  .tc-port,
+  .tc-port-dot,
+  .tc-edge-dot,
+  .tc-wtoggle-box,
+  .tc-wtoggle-knob
+) {
+  transition: none !important;
+}
+/* ===== /allde-canvas-drag-perf-20261221 ===== */

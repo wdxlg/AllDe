@@ -1747,7 +1747,7 @@ var AllDeAeDockGuide = class extends Disposable {
     doc.addEventListener("mousemove", (e) => {
       mx = e.clientX;
       my = e.clientY;
-    }, true);
+    }, { capture: true, passive: true });
     const isEditable = (el) => !!el && (el.matches?.("input, textarea, select, [contenteditable=''], [contenteditable='true']") || !!el.closest?.(".monaco-editor, .xterm"));
     const onKey = (e) => {
       if (e.key !== "`" || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.isComposing) return;
@@ -5762,6 +5762,13 @@ async function ocAeFloatContainer(guide, cid) {
     el.setPointerCapture?.(e.pointerId);
     frame.classList.add("oc-resizing");
     let raf = 0;
+    let pendingBox = null;
+    const applyResizeBox = () => {
+      if (!pendingBox) return;
+      const b = pendingBox;
+      pendingBox = null;
+      Object.assign(frame.style, { left: b.l + "px", top: b.t + "px", width: b.w2 + "px", height: b.h2 + "px" });
+    };
     const mv = (ev) => {
       const dx = ev.clientX - sx, dy = ev.clientY - sy;
       let l = r.l, t = r.t, w2 = r.w, h2 = r.h;
@@ -5772,13 +5779,18 @@ async function ocAeFloatContainer(guide, cid) {
       if (w2 < 80) { if (d.includes("w")) l -= 80 - w2; w2 = 80; }
       if (h2 < 80) { if (d.includes("n")) t -= 80 - h2; h2 = 80; }
       if (t < 0) { h2 += t; t = 0; }
-      Object.assign(frame.style, { left: l + "px", top: t + "px", width: w2 + "px", height: h2 + "px" });
+      pendingBox = { l, t, w2, h2 };
       if (!raf) raf = win.requestAnimationFrame(() => {
         raf = 0;
-        relayout();
+        applyResizeBox();
       });
     };
     const up = () => {
+      if (raf) {
+        win.cancelAnimationFrame(raf);
+        raf = 0;
+      }
+      applyResizeBox();
       el.removeEventListener("pointermove", mv);
       el.removeEventListener("pointerup", up);
       el.removeEventListener("pointercancel", up);
@@ -5959,25 +5971,39 @@ async function ocAeFloatContainer(guide, cid) {
     e.preventDefault();
     const sx = e.clientX, sy = e.clientY;
     const fl = frame.offsetLeft, ft = frame.offsetTop;
+    const fw = frame.offsetWidth;
     let raf = 0;
+    let pendingPos = null;
+    const flushMove = () => {
+      if (!pendingPos) return;
+      const p = pendingPos;
+      pendingPos = null;
+      frame.style.left = p.left + "px";
+      frame.style.top = p.top + "px";
+    };
     head.setPointerCapture?.(e.pointerId);
     frame.classList.add("oc-moving");
     const move = (ev) => {
       // 可以自由拖到任何位置，甚至部分移出窗口；只保证标题栏留 60px 在窗口里，免得再也抓不回来
-      const fw = frame.offsetWidth;
-      frame.style.left = Math.round(Math.min(win.innerWidth - 60, Math.max(60 - fw, fl + ev.clientX - sx))) + "px";
-      frame.style.top = Math.round(Math.min(win.innerHeight - 30, Math.max(0, ft + ev.clientY - sy))) + "px";
+      pendingPos = {
+        left: Math.round(Math.min(win.innerWidth - 60, Math.max(60 - fw, fl + ev.clientX - sx))),
+        top: Math.round(Math.min(win.innerHeight - 30, Math.max(0, ft + ev.clientY - sy)))
+      };
       if (!raf) raf = win.requestAnimationFrame(() => {
         raf = 0;
-        relayout();
+        flushMove();
       });
     };
     const up = () => {
+      if (raf) {
+        win.cancelAnimationFrame(raf);
+        raf = 0;
+      }
+      flushMove();
       frame.classList.remove("oc-moving");
       head.removeEventListener("pointermove", move);
       head.removeEventListener("pointerup", up);
       head.removeEventListener("pointercancel", up);
-      relayout();
     };
     head.addEventListener("pointermove", move);
     head.addEventListener("pointerup", up);

@@ -58938,3 +58938,43 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   }
 }
 /* ===== /allde-fluent-polish-20261221 ===== */
+
+/* ===== allde-drag-perf-20261221 ===== */
+body:is(.oc-sash-dragging, .oc-editor-dock-dragging, .oc-dnd-dragging) .monaco-workbench :is(
+  .part,
+  .split-view-view,
+  .tabs-and-actions-container,
+  .tab,
+  .chat-input-container,
+  .interactive-item-container,
+  .monaco-scrollable-element
+),
+.monaco-workbench.oc-corner-prio-dragging :is(
+  .part,
+  .split-view-view,
+  .tabs-and-actions-container,
+  .tab,
+  .chat-input-container
+) {
+  transition: none !important;
+  animation: none !important;
+}
+body:is(.oc-sash-dragging, .oc-editor-dock-dragging) .monaco-workbench :is(
+  .part.sidebar,
+  .part.auxiliarybar,
+  .part.editor,
+  .part.panel
+),
+.monaco-workbench.oc-corner-prio-dragging :is(
+  .part.sidebar,
+  .part.auxiliarybar,
+  .part.editor,
+  .part.panel
+) {
+  box-shadow: none !important;
+}
+body:is(.oc-sash-dragging, .oc-editor-dock-dragging) :is(iframe, webview),
+.monaco-workbench.oc-corner-prio-dragging :is(iframe, webview) {
+  pointer-events: none !important;
+}
+/* ===== /allde-drag-perf-20261221 ===== */

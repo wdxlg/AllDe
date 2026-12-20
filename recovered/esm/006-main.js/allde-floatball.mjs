@@ -1728,13 +1728,17 @@ function ocfbStart() {
     hideTip();
     hideMenu(false); stopDrag();
     if (!alive(ball)) return;
-    dragStart = { b: ball.getBounds(), c: screen.getCursorScreenPoint(), moved: false, t: Date.now() };
+    const sz = ballWin();
+    dragStart = { b: ball.getBounds(), c: screen.getCursorScreenPoint(), sz, lastX: NaN, lastY: NaN, moved: false, t: Date.now() };
     dragTimer = setInterval(() => {
       if (!dragStart || !alive(ball) || Date.now() - dragStart.t > 60000) { stopDrag(); return; }
       const c = screen.getCursorScreenPoint(), dx = c.x - dragStart.c.x, dy = c.y - dragStart.c.y;
       if (!dragStart.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
       dragStart.moved = true;
-      ball.setBounds({ x: dragStart.b.x + dx, y: dragStart.b.y + dy, width: ballWin(), height: ballWin() });
+      if (c.x === dragStart.lastX && c.y === dragStart.lastY) return;
+      dragStart.lastX = c.x;
+      dragStart.lastY = c.y;
+      ball.setBounds({ x: dragStart.b.x + dx, y: dragStart.b.y + dy, width: dragStart.sz, height: dragStart.sz });
     }, 16);
   });
   const dropBall = () => {
@@ -1898,7 +1902,12 @@ function ocfbStart() {
     const maxH = OCFB_PAD + (north ? b.y + b.height - area.y : area.y + area.height - b.y);
     const width = west || edge.includes('e') ? Math.round(ocfbClamp(b.width + (west ? -v.dx : v.dx), 320 + 2*OCFB_PAD, Math.max(maxW,b.width), b.width)) : b.width;
     const height = north || edge.includes('s') ? Math.round(ocfbClamp(b.height + (north ? -v.dy : v.dy), 300 + 2*OCFB_PAD, Math.max(maxH,b.height), b.height)) : b.height;
-    panel.setBounds({x:west ? b.x+b.width-width : b.x, y:north ? b.y+b.height-height : b.y, width, height});
+    const nx = west ? b.x + b.width - width : b.x;
+    const ny = north ? b.y + b.height - height : b.y;
+    const prev = resizeStart.last;
+    if (prev && prev.x === nx && prev.y === ny && prev.width === width && prev.height === height) return;
+    resizeStart.last = { x: nx, y: ny, width, height };
+    panel.setBounds(resizeStart.last);
   });
   on("ocfb:panel-resize-end", (_v,e) => {
     if (!isPanelEvent(e) || !resizeStart) return;

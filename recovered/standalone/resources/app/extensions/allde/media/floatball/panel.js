@@ -2026,9 +2026,18 @@
   function bindPanelDrag(title, surface) {
     if (embedded || !fb?.panelDown) return;
     const events = new AbortController(), options = {signal:events.signal};
-    let gesture;
+    let gesture, resizeRaf = 0, pendingResize = null;
+    const flushResize = () => {
+      if (resizeRaf) { cancelAnimationFrame(resizeRaf); resizeRaf = 0; }
+      if (pendingResize) {
+        const { dx, dy } = pendingResize;
+        pendingResize = null;
+        fb.resize(dx, dy);
+      }
+    };
     const end = e => {
       if (!gesture || (e?.pointerId != null && e.pointerId !== gesture.id)) return;
+      flushResize();
       const {edge, handle, id} = gesture; gesture = null;
       title.classList.remove('dragging');
       if (handle.hasPointerCapture(id)) handle.releasePointerCapture(id);
@@ -2044,7 +2053,19 @@
         else { title.classList.add('dragging'); fb.panelDown(); }
       }, options);
       if (edge) handle.addEventListener('pointermove', e => {
-        if (gesture?.id === e.pointerId && gesture.handle === handle) fb.resize(e.screenX - gesture.x, e.screenY - gesture.y);
+        if (gesture?.id === e.pointerId && gesture.handle === handle) {
+          pendingResize = { dx: e.screenX - gesture.x, dy: e.screenY - gesture.y };
+          if (!resizeRaf) {
+            resizeRaf = requestAnimationFrame(() => {
+              resizeRaf = 0;
+              if (gesture && pendingResize) {
+                const { dx, dy } = pendingResize;
+                pendingResize = null;
+                fb.resize(dx, dy);
+              }
+            });
+          }
+        }
       }, options);
       for (const name of ['pointerup','pointercancel','lostpointercapture']) handle.addEventListener(name,end,options);
     }

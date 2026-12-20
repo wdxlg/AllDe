@@ -173,7 +173,18 @@
       : spline(portXY(a, 'left'), 'left', portXY(b, 'right'), 'right');
   }
 
-  function placeMidDot(dot, pathEl) {
+  function edgeMidpoint(a, b, type) {
+    const p0 = type === 'manage' ? portXY(a, 'out') : portXY(a, a.x <= b.x ? 'right' : 'left');
+    const p1 = type === 'manage' ? portXY(b, 'in') : portXY(b, a.x <= b.x ? 'left' : 'right');
+    return { x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 };
+  }
+
+  function placeMidDot(dot, pathEl, midPt) {
+    if (midPt) {
+      dot.setAttribute('cx', midPt.x);
+      dot.setAttribute('cy', midPt.y);
+      return;
+    }
     try {
       const L = pathEl.getTotalLength();
       const q = pathEl.getPointAtLength(L / 2);
@@ -992,7 +1003,12 @@
     let statusFilter = 'all';
     let searchQuery = '';
     let searchHitIdx = -1;
-    let lastWorldPt = null;
+    let lastClientPt = null;
+    let cachedSvgRect = null;
+    let cachedSvgRectAt = 0;
+    let minimapRaf = 0;
+    const rafSched = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : fn => { fn(); return 0; };
+    const rafCancel = typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : () => {};
     let titleClick = { id: null, at: 0 };
     let menuEl = null;
     let searchEl = null;
@@ -1222,18 +1238,39 @@
       return out;
     }
 
-    function applyView() {
+    function getSvgRect(force = false) {
+      const now = Date.now();
+      if (!force && cachedSvgRect && now - cachedSvgRectAt < 120) return cachedSvgRect;
+      cachedSvgRect = svgEl.getBoundingClientRect();
+      cachedSvgRectAt = now;
+      return cachedSvgRect;
+    }
+
+    function scheduleMinimap() {
+      if (minimapRaf) return;
+      minimapRaf = rafSched(() => {
+        minimapRaf = 0;
+        renderMinimap();
+      });
+    }
+
+    function applyView(fast = false) {
       worldG.setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`);
       pat.setAttribute('patternTransform', `translate(${view.x},${view.y}) scale(${view.k})`);
       wLayer.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
       tb.zoomPct.textContent = Math.round(view.k * 100) + '%';
-      renderMinimap();
+      if (fast) scheduleMinimap();
+      else renderMinimap();
       if (morePanel) placeMorePanel();
     }
 
     function toWorld(cx, cy) {
-      const r = svgEl.getBoundingClientRect();
+      const r = getSvgRect();
       return { x: (cx - r.left - view.x) / view.k, y: (cy - r.top - view.y) / view.k };
+    }
+
+    function getLastWorldPt() {
+      return lastClientPt ? toWorld(lastClientPt.x, lastClientPt.y) : null;
     }
 
     function animView(fn, ms = 90) {
@@ -1277,9 +1314,9 @@
       raf = requestAnimationFrame(step);
     }
 
-    function zoomAt(k, cx, cy) {
+    function zoomAt(k, cx, cy, fast = false) {
       const clamped = Math.min(3, Math.max(0.1, k));
-      const r = svgEl.getBoundingClientRect();
+      const r = getSvgRect();
       const px = cx - r.left;
       const py = cy - r.top;
       view = {
@@ -1287,7 +1324,7 @@
         y: py - (py - view.y) * clamped / view.k,
         k: clamped
       };
-      applyView();
+      applyView(fast);
       adapter.onViewChange?.({ ...view });
     }
 
@@ -1342,7 +1379,7 @@
       const provs = Object.entries(ppos);
       minimapEl.hidden = !items.length && !provs.length;
       if (minimapEl.hidden) return;
-      const r = svgEl.getBoundingClientRect();
+      const r = getSvgRect();
       const vw = {
         x: -view.x / view.k,
         y: -view.y / view.k,
@@ -1361,34 +1398,39 @@
       const ox = (MINI_W - (x2 - x1) * k) / 2;
       const oy = (MINI_H - (y2 - y1) * k) / 2;
       miniMap = { x1, y1, k, ox, oy };
-      miniNodesG.replaceChildren();
+      const existingRects = miniNodesG.children;
+      let rectIdx = 0;
+      const acquireRect = () => {
+        if (rectIdx < existingRects.length) return existingRects[rectIdx++];
+        const created = svg('rect', { rx: 1.5 });
+        miniNodesG.append(created);
+        rectIdx++;
+        return created;
+      };
       const nodeById = new Map((adapter.getNodes() || []).map(n => [n.id, n]));
       for (const [id, p] of items) {
         const nd = nodeById.get(id);
-        const rect = svg('rect', {
-          x: ox + (p.x - x1) * k,
-          y: oy + (p.y - y1) * k,
-          width: Math.max(3, NODE_W * k),
-          height: Math.max(2, p.h * k),
-          rx: 1.5,
-          class: 'tc-mini-node' + (selection.has(id) ? ' selected' : '')
-        });
+        const rect = acquireRect();
+        rect.setAttribute('x', ox + (p.x - x1) * k);
+        rect.setAttribute('y', oy + (p.y - y1) * k);
+        rect.setAttribute('width', Math.max(3, NODE_W * k));
+        rect.setAttribute('height', Math.max(2, p.h * k));
+        rect.setAttribute('class', 'tc-mini-node' + (selection.has(id) ? ' selected' : ''));
         rect.style.fill = nd?.color || colorOf(nd?.baseId || id);
-        miniNodesG.append(rect);
       }
       for (const [id, p] of provs) {
         const prov = providersOf()[id];
         const port = pcat().providers?.[prov?.type]?.port;
-        const rect = svg('rect', {
-          x: ox + (p.x - x1) * k,
-          y: oy + (p.y - y1) * k,
-          width: Math.max(3, PW * k),
-          height: Math.max(2, p.h * k),
-          rx: 1.5,
-          class: 'tc-mini-node' + (selection.has(id) ? ' selected' : '')
-        });
+        const rect = acquireRect();
+        rect.setAttribute('x', ox + (p.x - x1) * k);
+        rect.setAttribute('y', oy + (p.y - y1) * k);
+        rect.setAttribute('width', Math.max(3, PW * k));
+        rect.setAttribute('height', Math.max(2, p.h * k));
+        rect.setAttribute('class', 'tc-mini-node' + (selection.has(id) ? ' selected' : ''));
         rect.style.fill = PORT_COLORS[port] || '#888';
-        miniNodesG.append(rect);
+      }
+      while (existingRects.length > rectIdx) {
+        existingRects[existingRects.length - 1].remove();
       }
       miniViewRect.setAttribute('x', ox + (vw.x - x1) * k);
       miniViewRect.setAttribute('y', oy + (vw.y - y1) * k);
@@ -1396,20 +1438,22 @@
       miniViewRect.setAttribute('height', Math.max(4, vw.h * k));
     }
 
-    function miniGo(ev) {
+    function miniGo(ev, fast = false) {
       const M = miniFrozen || miniMap;
       if (!M) return;
       const b = miniSvg.getBoundingClientRect();
       const wx = M.x1 + (ev.clientX - b.left - M.ox) / M.k;
       const wy = M.y1 + (ev.clientY - b.top - M.oy) / M.k;
-      const r = svgEl.getBoundingClientRect();
+      const r = getSvgRect();
       view = { ...view, x: r.width / 2 - wx * view.k, y: r.height / 2 - wy * view.k };
-      applyView();
+      applyView(fast);
       adapter.onViewChange?.({ ...view });
     }
 
     {
       let miniDragging = false;
+      let miniMoveRaf = 0;
+      let miniPendingEv = null;
       minimapEl.addEventListener('pointerdown', ev => {
         if (ev.button !== 0) return;
         ev.preventDefault();
@@ -1417,10 +1461,28 @@
         miniDragging = true;
         minimapEl.setPointerCapture(ev.pointerId);
         miniFrozen = miniMap;
-        miniGo(ev);
+        miniGo(ev, true);
       });
-      minimapEl.addEventListener('pointermove', ev => { if (miniDragging) miniGo(ev); });
-      const stopMini = () => { miniDragging = false; miniFrozen = null; renderMinimap(); };
+      minimapEl.addEventListener('pointermove', ev => {
+        if (!miniDragging) return;
+        miniPendingEv = { clientX: ev.clientX, clientY: ev.clientY };
+        if (!miniMoveRaf) {
+          miniMoveRaf = rafSched(() => {
+            miniMoveRaf = 0;
+            const pev = miniPendingEv;
+            miniPendingEv = null;
+            if (miniDragging && pev) miniGo(pev, true);
+          });
+        }
+      });
+      const stopMini = () => {
+        if (miniMoveRaf) { rafCancel(miniMoveRaf); miniMoveRaf = 0; }
+        if (miniDragging && miniPendingEv) { miniGo(miniPendingEv, false); }
+        miniPendingEv = null;
+        miniDragging = false;
+        miniFrozen = null;
+        renderMinimap();
+      };
       minimapEl.addEventListener('pointerup', stopMini);
       minimapEl.addEventListener('pointercancel', stopMini);
       minimapEl.addEventListener('wheel', ev => { ev.preventDefault(); ev.stopPropagation(); }, { passive: false });
@@ -2022,7 +2084,7 @@
       const ids = [...selection];
       let b = ids.length ? boundsOfIds(ids) : null;
       if (!b) {
-        const pt = at || lastWorldPt || toWorld(innerWidth / 2, innerHeight / 2);
+        const pt = at || getLastWorldPt() || toWorld(innerWidth / 2, innerHeight / 2);
         b = { x: Math.round(pt.x - 200), y: Math.round(pt.y - 40), w: 400, h: 260 };
       }
       const id = 'g_' + Math.random().toString(36).slice(2, 12);
@@ -2095,10 +2157,15 @@
           closeMenus();
           const inner = nodesInGroup(g);
           const rs = allNodeRects();
+          const els = inner.map(k => [k, nodesG.querySelector(`[data-id="${CSS.escape(k)}"]`) || pnodesG.querySelector(`[data-pid="${CSS.escape(k)}"]`)]);
           gDrag = {
             id: g.id, mode: 'move', sx: ev.clientX, sy: ev.clientY,
             orig: { x: g.x, y: g.y, w: g.w, h: g.h },
             nodes: Object.fromEntries(inner.map(k => [k, { x: rs[k].x, y: rs[k].y }])),
+            movedSet: new Set(inner),
+            els,
+            raf: 0,
+            pendingEv: null,
             moved: false
           };
           try { head.setPointerCapture(ev.pointerId); } catch {}
@@ -2107,25 +2174,26 @@
           if (ev.button !== 0 || spaceDown) return;
           ev.preventDefault();
           ev.stopPropagation();
-          gDrag = { id: g.id, mode: 'size', sx: ev.clientX, sy: ev.clientY, orig: { x: g.x, y: g.y, w: g.w, h: g.h }, nodes: {}, moved: false };
+          gDrag = { id: g.id, mode: 'size', sx: ev.clientX, sy: ev.clientY, orig: { x: g.x, y: g.y, w: g.w, h: g.h }, nodes: {}, movedSet: null, els: [], raf: 0, pendingEv: null, moved: false };
           try { rz.setPointerCapture(ev.pointerId); } catch {}
         });
-        const onGMove = ev => {
+        const applyGMove = ev => {
           if (!gDrag) return;
           const dx = (ev.clientX - gDrag.sx) / view.k;
           const dy = (ev.clientY - gDrag.sy) / view.k;
           if (Math.abs(ev.clientX - gDrag.sx) + Math.abs(ev.clientY - gDrag.sy) > 3) gDrag.moved = true;
           if (!gDrag.moved) return;
+          stageEl.classList.add('tc-node-dragging');
           const snap = ev.shiftKey ? (v => Math.round(v / GRID) * GRID) : Math.round;
           const o = gDrag.orig;
           if (gDrag.mode === 'move') {
             gLocal[gDrag.id] = { x: snap(o.x + dx), y: snap(o.y + dy) };
-            for (const [k, p] of Object.entries(gDrag.nodes)) {
+            for (const [k, elNode] of gDrag.els) {
+              const p = gDrag.nodes[k];
               localPos[k] = { x: snap(p.x + dx), y: snap(p.y + dy) };
-              const elNode = nodesG.querySelector(`[data-id="${CSS.escape(k)}"]`) || pnodesG.querySelector(`[data-pid="${CSS.escape(k)}"]`);
               elNode?.setAttribute('transform', `translate(${localPos[k].x},${localPos[k].y})`);
             }
-            redrawEdgesOnly();
+            redrawEdgesOnly(gDrag.movedSet);
           } else {
             gLocal[gDrag.id] = { w: Math.max(160, snap(o.w + dx)), h: Math.max(90, snap(o.h + dy)) };
           }
@@ -2137,12 +2205,28 @@
             head.setAttribute('d', `M0,8 a8,8 0 0 1 8,-8 h${cur.w - 16} a8,8 0 0 1 8,8 v${GROUP_HEAD - 8} h-${cur.w} z`);
             rz.setAttribute('d', `M${cur.w - 2},${cur.h - 16} L${cur.w - 2},${cur.h - 2} L${cur.w - 16},${cur.h - 2} z`);
           }
-          renderMinimap();
+          scheduleMinimap();
+        };
+        const onGMove = ev => {
+          if (!gDrag) return;
+          gDrag.pendingEv = { clientX: ev.clientX, clientY: ev.clientY, shiftKey: ev.shiftKey };
+          if (!gDrag.raf) {
+            gDrag.raf = rafSched(() => {
+              if (!gDrag) return;
+              gDrag.raf = 0;
+              const pev = gDrag.pendingEv;
+              gDrag.pendingEv = null;
+              if (pev) applyGMove(pev);
+            });
+          }
         };
         const onGUp = () => {
           if (!gDrag) return;
+          if (gDrag.raf) { rafCancel(gDrag.raf); gDrag.raf = 0; }
+          if (gDrag.pendingEv) { const pev = gDrag.pendingEv; gDrag.pendingEv = null; applyGMove(pev); }
           const d = gDrag;
           gDrag = null;
+          stageEl.classList.remove('tc-node-dragging');
           if (!d.moved) {
             gSel = d.id;
             selection.clear();
@@ -2597,27 +2681,59 @@
     }
 
     // ---------------- Draw Canvas ----------------
-    function redrawEdgesOnly() {
-      drawFeeds();
+    function updateFeedsInPlace(pos, ppos, movedSet) {
+      const feeds = feedsOf();
+      if (!feedsG.children.length && feeds.length) {
+        drawFeeds();
+        return;
+      }
+      const byFid = new Map();
+      for (const ch of feedsG.children) {
+        const fid = ch.getAttribute?.('data-fid');
+        if (!fid || ch.tagName === 'circle') continue;
+        let arr = byFid.get(fid);
+        if (!arr) { arr = []; byFid.set(fid, arr); }
+        arr.push(ch);
+      }
+      for (const f of feeds) {
+        if (movedSet && !movedSet.has(f.from) && !movedSet.has(f.to)) continue;
+        const els = byFid.get(f.id);
+        if (!els || !els.length) continue;
+        const ends = feedEnds(f, pos, ppos);
+        if (!ends) continue;
+        const vp = viaLocal[f.id] || f.via || [];
+        const d = vp.length ? viaPath(ends.a, vp, ends.b) : spline(ends.a, 'right', ends.b, 'left');
+        for (const elPath of els) elPath.setAttribute('d', d);
+      }
+    }
+
+    function redrawEdgesOnly(movedSet = null) {
       const pos = positionsOf();
+      const ppos = providerPosOf();
+      updateFeedsInPlace(pos, ppos, movedSet);
       const edges = adapter.getEdges?.() || [];
-      const children = [...edgesG.children];
+      const children = edgesG.children;
       let i = 0;
       for (const edge of edges) {
         const a = pos[edge.from];
         const b = pos[edge.to];
         if (!a || !b) continue;
-        const d = edgePath(a, b, edge.type);
         const p = children[i++];
-        p?.setAttribute('d', d);
-        children[i++]?.setAttribute('d', d);
+        const hit = children[i++];
         const dot = children[i++];
-        if (p && dot) placeMidDot(dot, p);
+        if (movedSet && !movedSet.has(edge.from) && !movedSet.has(edge.to)) continue;
+        const d = edgePath(a, b, edge.type);
+        p?.setAttribute('d', d);
+        hit?.setAttribute('d', d);
+        if (dot) placeMidDot(dot, p, edgeMidpoint(a, b, edge.type));
       }
-      for (const f of flowsG.querySelectorAll('.tc-flow')) {
-        const a = pos[f.dataset.from];
-        const b = pos[f.dataset.to];
-        if (a && b) f.setAttribute('d', edgePath(a, b, f.dataset.type));
+      for (const f of flowsG.children) {
+        const fromId = f.dataset?.from || f.getAttribute?.('data-from');
+        const toId = f.dataset?.to || f.getAttribute?.('data-to');
+        if (movedSet && !movedSet.has(fromId) && !movedSet.has(toId)) continue;
+        const a = pos[fromId];
+        const b = pos[toId];
+        if (a && b) f.setAttribute('d', edgePath(a, b, f.dataset?.type || f.getAttribute?.('data-type')));
       }
     }
 
@@ -2683,10 +2799,11 @@
             if (ev.button !== 0) return;
             ev.preventDefault();
             ev.stopPropagation();
-            viaDrag = { f, idx, sx: ev.clientX, sy: ev.clientY, orig: pts.map(p => ({ ...p })), moved: false };
+            const pathEls = [...feedsG.querySelectorAll(`[data-fid="${CSS.escape(f.id)}"]:not(circle)`)];
+            viaDrag = { f, idx, sx: ev.clientX, sy: ev.clientY, orig: pts.map(p => ({ ...p })), pathEls, raf: 0, pendingEv: null, moved: false };
             try { c.setPointerCapture(ev.pointerId); } catch {}
           });
-          c.addEventListener('pointermove', ev => {
+          const applyViaMove = ev => {
             if (!viaDrag || viaDrag.f.id !== f.id || viaDrag.idx !== idx) return;
             const dx = (ev.clientX - viaDrag.sx) / view.k;
             const dy = (ev.clientY - viaDrag.sy) / view.k;
@@ -2699,13 +2816,26 @@
             const ends2 = feedEnds(f, positionsOf(), providerPosOf());
             if (ends2) {
               const d = viaPath(ends2.a, next, ends2.b);
-              for (const elPath of feedsG.querySelectorAll(`[data-fid="${CSS.escape(f.id)}"]:not(circle)`)) {
-                elPath.setAttribute('d', d);
-              }
+              for (const elPath of viaDrag.pathEls) elPath.setAttribute('d', d);
+            }
+          };
+          c.addEventListener('pointermove', ev => {
+            if (!viaDrag || viaDrag.f.id !== f.id || viaDrag.idx !== idx) return;
+            viaDrag.pendingEv = { clientX: ev.clientX, clientY: ev.clientY };
+            if (!viaDrag.raf) {
+              viaDrag.raf = rafSched(() => {
+                if (!viaDrag) return;
+                viaDrag.raf = 0;
+                const pev = viaDrag.pendingEv;
+                viaDrag.pendingEv = null;
+                if (pev) applyViaMove(pev);
+              });
             }
           });
           c.addEventListener('pointerup', () => {
             if (!viaDrag || viaDrag.f.id !== f.id) return;
+            if (viaDrag.raf) { rafCancel(viaDrag.raf); viaDrag.raf = 0; }
+            if (viaDrag.pendingEv) { const pev = viaDrag.pendingEv; viaDrag.pendingEv = null; applyViaMove(pev); }
             const d = viaDrag;
             viaDrag = null;
             if (d.moved && adapter.portAction) {
@@ -2855,33 +2985,54 @@
           if (ev.button !== 0 || spaceDown) return;
           ev.stopPropagation();
           const cur = { ...positionsOf(), ...providerPosOf() };
-          const grp = selection.has(pid) && selection.size > 1 ? [...selection] : [pid];
+          const grp = (selection.has(pid) && selection.size > 1 ? [...selection] : [pid]).filter(k => cur[k]);
           pDrag = {
             id: pid, sx: ev.clientX, sy: ev.clientY,
-            orig: Object.fromEntries(grp.filter(k => cur[k]).map(k => [k, { x: cur[k].x, y: cur[k].y }])),
+            orig: Object.fromEntries(grp.map(k => [k, { x: cur[k].x, y: cur[k].y }])),
+            movedSet: new Set(grp),
+            els: grp.map(k => [k, k === pid ? g : (nodesG.querySelector(`[data-id="${CSS.escape(k)}"]`) || pnodesG.querySelector(`[data-pid="${CSS.escape(k)}"]`))]),
+            raf: 0,
+            pendingEv: null,
             moved: false
           };
           try { g.setPointerCapture(ev.pointerId); } catch {}
         });
-        g.addEventListener('pointermove', ev => {
+        const applyPDragMove = ev => {
           if (!pDrag || pDrag.id !== pid) return;
           const dx = (ev.clientX - pDrag.sx) / view.k;
           const dy = (ev.clientY - pDrag.sy) / view.k;
           if (Math.abs(ev.clientX - pDrag.sx) + Math.abs(ev.clientY - pDrag.sy) > 3) pDrag.moved = true;
           if (!pDrag.moved) return;
+          stageEl.classList.add('tc-node-dragging');
           const snap = ev.shiftKey ? (v => Math.round(v / GRID) * GRID) : Math.round;
-          for (const [k, o] of Object.entries(pDrag.orig)) {
+          for (const [k, elNode] of pDrag.els) {
+            const o = pDrag.orig[k];
             localPos[k] = { x: snap(o.x + dx), y: snap(o.y + dy) };
-            const elNode = nodesG.querySelector(`[data-id="${CSS.escape(k)}"]`) || pnodesG.querySelector(`[data-pid="${CSS.escape(k)}"]`);
             elNode?.setAttribute('transform', `translate(${localPos[k].x},${localPos[k].y})`);
           }
-          redrawEdgesOnly();
-          renderMinimap();
+          redrawEdgesOnly(pDrag.movedSet);
+          scheduleMinimap();
+        };
+        g.addEventListener('pointermove', ev => {
+          if (!pDrag || pDrag.id !== pid) return;
+          pDrag.pendingEv = { clientX: ev.clientX, clientY: ev.clientY, shiftKey: ev.shiftKey };
+          if (!pDrag.raf) {
+            pDrag.raf = rafSched(() => {
+              if (!pDrag) return;
+              pDrag.raf = 0;
+              const pev = pDrag.pendingEv;
+              pDrag.pendingEv = null;
+              if (pev) applyPDragMove(pev);
+            });
+          }
         });
         g.addEventListener('pointerup', ev => {
           if (!pDrag || pDrag.id !== pid) return;
+          if (pDrag.raf) { rafCancel(pDrag.raf); pDrag.raf = 0; }
+          if (pDrag.pendingEv) { const pev = pDrag.pendingEv; pDrag.pendingEv = null; applyPDragMove(pev); }
           const d = pDrag;
           pDrag = null;
+          stageEl.classList.remove('tc-node-dragging');
           if (d.moved) {
             const next = Object.fromEntries(Object.keys(d.orig).map(k => [k, { ...localPos[k] }]));
             void saveMixedLayout(next).then(() => record('移动节点', () => saveMixedLayout(d.orig), () => saveMixedLayout(next)));
@@ -3007,7 +3158,7 @@
           : `${fromNode?.name || edge.from} ⇄ ${toNode?.name || edge.to}（协作）`;
         hit.append(t);
         edgesG.append(pathEl, hit, mid);
-        placeMidDot(mid, pathEl);
+        placeMidDot(mid, pathEl, edgeMidpoint(a, b, edge.type));
         if (fromNode?.tone === 'running' || toNode?.tone === 'running') {
           flowsG.append(svg('path', {
             d,
@@ -3104,36 +3255,63 @@
           ev.stopPropagation();
           closeMenus();
           const cur = { ...providerPosOf(), ...positionsOf() };
-          const grp = selection.has(n.id) && selection.size > 1 ? [...selection] : [n.id];
+          const grp = (selection.has(n.id) && selection.size > 1 ? [...selection] : [n.id]).filter(id => cur[id]);
           drag = {
             id: n.id,
             onTitle: Boolean(ev.target.closest?.('.tc-node-titlehit,.tc-node-name')),
             sx: ev.clientX,
             sy: ev.clientY,
-            orig: Object.fromEntries(grp.filter(id => cur[id]).map(id => [id, { x: cur[id].x, y: cur[id].y }])),
+            orig: Object.fromEntries(grp.map(id => [id, { x: cur[id].x, y: cur[id].y }])),
+            movedSet: new Set(grp),
+            els: null,
+            raf: 0,
+            pendingEv: null,
             moved: false
           };
           try { g.setPointerCapture(ev.pointerId); } catch {}
         });
-        g.addEventListener('pointermove', ev => {
+        const applyNodeDragMove = ev => {
           if (!drag || drag.id !== n.id) return;
           const dx = (ev.clientX - drag.sx) / view.k;
           const dy = (ev.clientY - drag.sy) / view.k;
           if (Math.abs(ev.clientX - drag.sx) + Math.abs(ev.clientY - drag.sy) > 3) drag.moved = true;
           if (!drag.moved) return;
+          stageEl.classList.add('tc-node-dragging');
+          if (!drag.els) {
+            drag.els = Object.keys(drag.orig).map(id => [
+              id,
+              id === n.id ? g : (nodesG.querySelector(`[data-id="${CSS.escape(id)}"]`) || pnodesG.querySelector(`[data-pid="${CSS.escape(id)}"]`))
+            ]);
+          }
           const snap = ev.shiftKey ? (v => Math.round(v / GRID) * GRID) : Math.round;
-          for (const [id, o] of Object.entries(drag.orig)) {
+          for (const [id, elNode] of drag.els) {
+            const o = drag.orig[id];
             localPos[id] = { x: snap(o.x + dx), y: snap(o.y + dy) };
-            const elNode = nodesG.querySelector(`[data-id="${CSS.escape(id)}"]`) || pnodesG.querySelector(`[data-pid="${CSS.escape(id)}"]`);
             elNode?.setAttribute('transform', `translate(${localPos[id].x},${localPos[id].y})`);
           }
-          redrawEdgesOnly();
-          renderMinimap();
+          redrawEdgesOnly(drag.movedSet);
+          scheduleMinimap();
+        };
+        g.addEventListener('pointermove', ev => {
+          if (!drag || drag.id !== n.id) return;
+          drag.pendingEv = { clientX: ev.clientX, clientY: ev.clientY, shiftKey: ev.shiftKey };
+          if (!drag.raf) {
+            drag.raf = rafSched(() => {
+              if (!drag) return;
+              drag.raf = 0;
+              const pev = drag.pendingEv;
+              drag.pendingEv = null;
+              if (pev) applyNodeDragMove(pev);
+            });
+          }
         });
         g.addEventListener('pointerup', ev => {
           if (!drag || drag.id !== n.id) return;
+          if (drag.raf) { rafCancel(drag.raf); drag.raf = 0; }
+          if (drag.pendingEv) { const pev = drag.pendingEv; drag.pendingEv = null; applyNodeDragMove(pev); }
           const d = drag;
           drag = null;
+          stageEl.classList.remove('tc-node-dragging');
           if (d.moved) {
             const next = Object.fromEntries(Object.keys(d.orig).map(id => [id, { ...localPos[id] }]));
             void saveMixedLayout(next).then(() => record('移动节点', () => saveMixedLayout(d.orig), () => saveMixedLayout(next)));
@@ -3186,7 +3364,7 @@
 
     // ---------------- Toolbar, Mouse, Wheel & Keyboard Events ----------------
     const stageCenterClient = () => {
-      const r = svgEl.getBoundingClientRect();
+      const r = getSvgRect(true);
       return [r.left + r.width / 2, r.top + r.height / 2];
     };
     tb.zoomIn.onclick = () => animView(() => zoomAt(view.k * 1.2, ...stageCenterClient()));
@@ -3233,6 +3411,11 @@
       }
     };
 
+    let wheelRaf = 0;
+    let wheelPanDx = 0;
+    let wheelZoomFactor = 1;
+    let wheelCx = 0;
+    let wheelCy = 0;
     stageEl.addEventListener('wheel', ev => {
       if (ev.target.closest?.('.tc-minimap,.cv-zoombar,.tc-wedit,.tc-morepanel,.tc-cmenu,.tc-nsearch')) return;
       ev.preventDefault();
@@ -3240,12 +3423,28 @@
       closeMenus();
       const dy = ev.deltaY * (ev.deltaMode === 1 ? 16 : 1);
       if (ev.shiftKey && !ev.ctrlKey && !ev.metaKey) {
-        view.x -= dy || ev.deltaX;
-        applyView();
-        adapter.onViewChange?.({ ...view });
-        return;
+        wheelPanDx += (dy || ev.deltaX);
+      } else {
+        wheelZoomFactor *= Math.exp(-dy * (ev.ctrlKey && Math.abs(dy) < 40 ? 0.01 : 0.0015));
+        wheelCx = ev.clientX;
+        wheelCy = ev.clientY;
       }
-      zoomAt(view.k * Math.exp(-dy * (ev.ctrlKey && Math.abs(dy) < 40 ? 0.01 : 0.0015)), ev.clientX, ev.clientY);
+      if (!wheelRaf) {
+        wheelRaf = rafSched(() => {
+          wheelRaf = 0;
+          if (wheelPanDx !== 0) {
+            view.x -= wheelPanDx;
+            wheelPanDx = 0;
+            applyView(true);
+            adapter.onViewChange?.({ ...view });
+          }
+          if (wheelZoomFactor !== 1) {
+            const f = wheelZoomFactor;
+            wheelZoomFactor = 1;
+            zoomAt(view.k * f, wheelCx, wheelCy, true);
+          }
+        });
+      }
     }, { passive: false });
 
     svgEl.addEventListener('mousedown', ev => { if (ev.button === 1) ev.preventDefault(); });
@@ -3269,19 +3468,26 @@
         return;
       }
       const pt = toWorld(ev.clientX, ev.clientY);
-      marquee = { sx: ev.clientX, sy: ev.clientY, x0: pt.x, y0: pt.y, add: ev.shiftKey, moved: false, rect: null, box: null };
+      marquee = {
+        sx: ev.clientX, sy: ev.clientY, x0: pt.x, y0: pt.y, add: ev.shiftKey,
+        moved: false, rect: null, box: null,
+        rectsCache: allNodeRects(),
+        nodeEls: [...nodesG.querySelectorAll('.tc-node')],
+        pnodeEls: [...pnodesG.querySelectorAll('.tc-pnode')]
+      };
       try { svgEl.setPointerCapture(ev.pointerId); } catch {}
     });
 
-    svgEl.addEventListener('pointermove', ev => {
-      lastWorldPt = toWorld(ev.clientX, ev.clientY);
+    let stageMoveRaf = 0;
+    let stagePendingEv = null;
+    const applyStageMove = ev => {
       if (wire) { wireMove(ev); return; }
       if (fwire) { fwireMove(ev); return; }
       if (pan) {
         if (!pan.moved && Math.abs(ev.clientX - pan.sx) + Math.abs(ev.clientY - pan.sy) < 4) return;
         if (!pan.moved) { pan.moved = true; stageEl.classList.add('tc-panning'); }
         view = { ...view, x: pan.ox + ev.clientX - pan.sx, y: pan.oy + ev.clientY - pan.sy };
-        applyView();
+        applyView(true);
         return;
       }
       if (!marquee) return;
@@ -3298,19 +3504,36 @@
       marquee.rect.setAttribute('y', box.y);
       marquee.rect.setAttribute('width', box.w);
       marquee.rect.setAttribute('height', box.h);
-      const rects = allNodeRects();
+      const rects = marquee.rectsCache || allNodeRects();
       const hits = new Set(Object.entries(rects).filter(([, r]) => r.x < box.x + box.w && r.x + r.w > box.x && r.y < box.y + box.h && r.y + r.h > box.y).map(([id]) => id));
-      for (const g of nodesG.querySelectorAll('.tc-node')) g.classList.toggle('marquee-hit', hits.has(g.dataset.id));
-      for (const g of pnodesG.querySelectorAll('.tc-pnode')) g.classList.toggle('marquee-hit', hits.has(g.dataset.pid));
+      for (const g of (marquee.nodeEls || nodesG.querySelectorAll('.tc-node'))) g.classList.toggle('marquee-hit', hits.has(g.dataset.id));
+      for (const g of (marquee.pnodeEls || pnodesG.querySelectorAll('.tc-pnode'))) g.classList.toggle('marquee-hit', hits.has(g.dataset.pid));
+    };
+
+    svgEl.addEventListener('pointermove', ev => {
+      lastClientPt = { x: ev.clientX, y: ev.clientY };
+      if (!wire && !fwire && !pan && !marquee) return;
+      stagePendingEv = { clientX: ev.clientX, clientY: ev.clientY };
+      if (!stageMoveRaf) {
+        stageMoveRaf = rafSched(() => {
+          stageMoveRaf = 0;
+          const pev = stagePendingEv;
+          stagePendingEv = null;
+          if (pev) applyStageMove(pev);
+        });
+      }
     });
 
     const endStagePointer = () => {
+      if (stageMoveRaf) { rafCancel(stageMoveRaf); stageMoveRaf = 0; }
+      if (stagePendingEv) { const pev = stagePendingEv; stagePendingEv = null; applyStageMove(pev); }
       if (wire) { void wireEnd(); return; }
       if (fwire) { void fwireEnd(); return; }
       if (pan) {
         const pn = pan;
         pan = null;
         stageEl.classList.remove('tc-panning');
+        renderMinimap();
         adapter.onViewChange?.({ ...view });
         if (pn.click && !pn.moved && (selectedEdge || selectedFeed || selection.size)) {
           selectedEdge = null;
@@ -3393,7 +3616,7 @@
     };
     const pasteProviders = async (atPt, withLinks) => {
       if (!gClip?.items?.length || !adapter.portAction) return false;
-      const at = atPt || lastWorldPt || toWorld(innerWidth / 2, innerHeight / 2);
+      const at = atPt || getLastWorldPt() || toWorld(innerWidth / 2, innerHeight / 2);
       const made = [];
       const map = {};
       for (const it of gClip.items) {
@@ -3499,8 +3722,9 @@
         return;
       }
       if (mod && !ev.altKey && k === 'v') {
-        if (gClip?.items?.length) { ev.preventDefault(); void pasteProviders(lastWorldPt, ev.shiftKey); return; }
-        if (adapter.onPasteNodes) { ev.preventDefault(); adapter.onPasteNodes(lastWorldPt, ev.shiftKey); }
+        const curWorldPt = getLastWorldPt();
+        if (gClip?.items?.length) { ev.preventDefault(); void pasteProviders(curWorldPt, ev.shiftKey); return; }
+        if (adapter.onPasteNodes) { ev.preventDefault(); adapter.onPasteNodes(curWorldPt, ev.shiftKey); }
         return;
       }
       if (ev.key === 'Enter' && !mod && !ev.altKey && selection.size === 1 && !ev.target?.closest?.('button')) {
@@ -3570,6 +3794,7 @@
     });
 
     new ResizeObserver(() => {
+      cachedSvgRect = null;
       renderMinimap();
       if (morePanel) placeMorePanel();
     }).observe(stageEl);
@@ -3608,11 +3833,16 @@
         fwireCancel();
         if (pan) { pan = null; stageEl.classList.remove('tc-panning'); }
         if (marquee) { marquee.rect?.remove(); marquee = null; }
+        if (drag?.raf) rafCancel(drag.raf);
+        if (pDrag?.raf) rafCancel(pDrag.raf);
+        if (gDrag?.raf) rafCancel(gDrag.raf);
+        if (viaDrag?.raf) rafCancel(viaDrag.raf);
         drag = null;
         pDrag = null;
         gDrag = null;
+        viaDrag = null;
         spaceDown = false;
-        stageEl.classList.remove('tc-pan-ready');
+        stageEl.classList.remove('tc-pan-ready', 'tc-node-dragging');
         closeInlineEdit(false);
         closeWidgetPop();
         closeMorePanel();

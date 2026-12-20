@@ -168,3 +168,218 @@ test("readArenaGatewayStats caches unchanged JSONL files and computes exact Floa
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("UnifiedCanvas coalesces drag/pan/zoom via RAF, avoids idle getBoundingClientRect, and updates edges/minimap in-place", async () => {
+  const vm = await import("node:vm");
+  const ROOT = path.resolve(import.meta.dirname, "..");
+
+  let rectReads = 0;
+  let totalLengthReads = 0;
+  let rafQueue = [];
+  let nextRafId = 1;
+
+  class MockEl {
+    constructor(tag) {
+      this.tagName = tag;
+      this.attrs = {};
+      this.children = [];
+      this.className = "";
+      this.textContent = "";
+      this.dataset = {};
+      this.hidden = false;
+      this.style = {
+        setProperty(k, v) { this[k] = v; }
+      };
+      this.listeners = {};
+      this.classList = {
+        _set: new Set(),
+        add: (...cls) => { for (const c of cls) if (c) this.classList._set.add(c); this.className = [...this.classList._set].join(" "); },
+        remove: (...cls) => { for (const c of cls) this.classList._set.delete(c); this.className = [...this.classList._set].join(" "); },
+        toggle: (c, force) => {
+          const on = force === undefined ? !this.classList._set.has(c) : Boolean(force);
+          if (on) this.classList._set.add(c); else this.classList._set.delete(c);
+          this.className = [...this.classList._set].join(" ");
+          return on;
+        },
+        contains: (c) => this.classList._set.has(c)
+      };
+    }
+    setAttribute(k, v) {
+      const sv = String(v);
+      this.attrs[k] = sv;
+      if (k === "class") {
+        this.className = sv;
+        this.classList._set = new Set(sv.split(/\s+/).filter(Boolean));
+      }
+      if (k.startsWith("data-")) {
+        const camel = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+        this.dataset[camel] = sv;
+      }
+    }
+    getAttribute(k) { return this.attrs[k]; }
+    append(...kids) {
+      for (const k of kids) {
+        if (k && typeof k === "object") {
+          k.parentElement = this;
+          this.children.push(k);
+        }
+      }
+    }
+    remove() {
+      if (!this.parentElement) return;
+      const idx = this.parentElement.children.indexOf(this);
+      if (idx >= 0) this.parentElement.children.splice(idx, 1);
+      this.parentElement = null;
+    }
+    replaceChildren(...kids) {
+      for (const c of this.children) c.parentElement = null;
+      this.children = [];
+      this.append(...kids);
+    }
+    addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+    dispatch(type, ev) {
+      for (const fn of this.listeners[type] || []) fn(ev);
+    }
+    setPointerCapture() {}
+    releasePointerCapture() {}
+    hasPointerCapture() { return false; }
+    getBoundingClientRect() {
+      rectReads++;
+      return { left: 0, top: 0, width: 1000, height: 700, right: 1000, bottom: 700 };
+    }
+    getTotalLength() {
+      totalLengthReads++;
+      return 100;
+    }
+    getPointAtLength() {
+      return { x: 50, y: 50 };
+    }
+    querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+    querySelectorAll(sel, out = []) {
+      const mId = sel.match(/^\[data-id="([^"]+)"\]$/);
+      const mPid = sel.match(/^\[data-pid="([^"]+)"\]$/);
+      for (const c of this.children) {
+        if (mId && c.attrs["data-id"] === mId[1]) out.push(c);
+        else if (mPid && c.attrs["data-pid"] === mPid[1]) out.push(c);
+        else if (sel === ".tc-node" && c.classList.contains("tc-node")) out.push(c);
+        else if (sel === ".tc-pnode" && c.classList.contains("tc-pnode")) out.push(c);
+        if (c.querySelectorAll) c.querySelectorAll(sel, out);
+      }
+      return out;
+    }
+  }
+
+  const sandbox = {
+    window: null,
+    document: {
+      createElement: (t) => new MockEl(t),
+      createElementNS: (_ns, t) => new MockEl(t),
+      createTextNode: (txt) => ({ textContent: String(txt) }),
+      addEventListener: () => {}
+    },
+    CSS: { escape: (s) => String(s) },
+    ResizeObserver: class { observe() {} },
+    matchMedia: () => ({ matches: false }),
+    requestAnimationFrame: (cb) => {
+      const id = nextRafId++;
+      rafQueue.push({ id, cb });
+      return id;
+    },
+    cancelAnimationFrame: (id) => {
+      rafQueue = rafQueue.filter((item) => item.id !== id);
+    },
+    innerWidth: 1280,
+    innerHeight: 800,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    performance
+  };
+  sandbox.window = sandbox;
+
+  const ucCode = fs.readFileSync(path.join(ROOT, "recovered/standalone/resources/app/extensions/allde/media/task-workbench/unified-canvas.js"), "utf8");
+  vm.runInNewContext(ucCode, sandbox, { filename: "unified-canvas.js" });
+
+  const stageEl = new MockEl("div");
+  let savedPositions = { n1: { x: 80, y: 100 }, n2: { x: 420, y: 180 } };
+  const stage = sandbox.window.AllDeUnifiedCanvas.createGraphStage({
+    stageEl,
+    getNodes: () => [
+      { id: "n1", name: "规划", enabled: true, tone: "running" },
+      { id: "n2", name: "执行", enabled: true, tone: "idle" }
+    ],
+    getEdges: () => [{ from: "n1", to: "n2", type: "manage" }],
+    getPositions: () => savedPositions,
+    onSavePositions: async (next) => { savedPositions = { ...savedPositions, ...next }; }
+  });
+
+  stage.draw();
+  assert.equal(totalLengthReads, 0, "edge midpoints must be computed analytically without SVG getTotalLength reflow");
+
+  const svgEl = stageEl.children.find((c) => c.tagName === "svg");
+  assert.ok(svgEl);
+
+  // 1. 20 idle pointermove events must NOT trigger getBoundingClientRect or RAF
+  const readsBeforeIdle = rectReads;
+  for (let i = 0; i < 20; i++) {
+    svgEl.dispatch("pointermove", { clientX: 100 + i * 5, clientY: 120 + i * 3 });
+  }
+  assert.equal(rectReads, readsBeforeIdle, "idle pointermove across canvas must not call getBoundingClientRect");
+  assert.equal(rafQueue.length, 0, "idle pointermove must not schedule requestAnimationFrame");
+
+  // 2. High-frequency node drag (10 pointermove events in one frame) coalesces into 1 RAF
+  const n1El = svgEl.querySelector('[data-id="n1"]');
+  assert.ok(n1El);
+  n1El.dispatch("pointerdown", { button: 0, pointerId: 1, clientX: 100, clientY: 100, stopPropagation() {}, target: n1El });
+  for (let i = 1; i <= 10; i++) {
+    n1El.dispatch("pointermove", { clientX: 100 + i * 10, clientY: 100 + i * 5, shiftKey: false });
+  }
+  assert.equal(rafQueue.length, 1, "10 raw pointermove events on dragged node must coalesce into a single RAF callback");
+
+  // Flush the frame
+  const frameBatch = rafQueue.splice(0);
+  for (const item of frameBatch) item.cb();
+  assert.equal(n1El.getAttribute("transform"), "translate(180,150)");
+  assert.equal(totalLengthReads, 0, "dragging nodes must update edge midpoints without getTotalLength");
+
+  // Release pointer with an extra un-flushed move -> must flush synchronously before saving
+  n1El.dispatch("pointermove", { clientX: 220, clientY: 160, shiftKey: false });
+  n1El.dispatch("pointerup", { clientX: 220, clientY: 160, shiftKey: false, ctrlKey: false, metaKey: false });
+  assert.equal(n1El.getAttribute("transform"), "translate(200,160)");
+  assert.equal(savedPositions.n1.x, 200);
+  assert.equal(savedPositions.n1.y, 160);
+});
+
+test("Drag & interaction guardrails: Sash RAF coalescing, chat hover fast-bail, floatball resize RAF, and drag CSS suppression", () => {
+  const ROOT = path.resolve(import.meta.dirname, "..");
+
+  for (const sashRel of [
+    "recovered/esm/027-workbench.desktop.main.js/module-0496.mjs",
+    "recovered/esm/018-sessions.desktop.main.js/module-0496.mjs"
+  ]) {
+    const src = fs.readFileSync(path.join(ROOT, sashRel), "utf8");
+    assert.ok(src.includes("ocSashWin.requestAnimationFrame") && src.includes("flushPendingMove()"), `${sashRel} must coalesce Sash pointermove via RAF and flush on pointerup`);
+    assert.ok(src.includes('getElementsByTagName("webview")'), `${sashRel} must disable pointer-events on webview elements during sash drag`);
+  }
+
+  for (const chatRel of [
+    "recovered/esm/027-workbench.desktop.main.js/module-2372.mjs",
+    "recovered/esm/018-sessions.desktop.main.js/module-2347.mjs"
+  ]) {
+    const src = fs.readFileSync(path.join(ROOT, chatRel), "utf8");
+    assert.ok(src.includes("globalThis.__ocSashDragging > 0") && src.includes("win.requestAnimationFrame"), `${chatRel} must coalesce chat hover timestamp checks via RAF and skip during sash drag`);
+  }
+
+  for (const cssRel of [
+    "assets/resources/app/out/vs/workbench/workbench.desktop.main.css",
+    "assets/resources/app/out/vs/sessions/sessions.desktop.main.css"
+  ]) {
+    const css = fs.readFileSync(path.join(ROOT, cssRel), "utf8");
+    assert.ok(css.includes("allde-drag-perf-20261221"), `${cssRel} must include drag shadow/transition suppression rules`);
+  }
+
+  const collabNativeCss = fs.readFileSync(path.join(ROOT, "assets/resources/app/extensions/allde/media/task-workbench/collaboration-native.css"), "utf8");
+  assert.ok(!collabNativeCss.includes(".tc-node-box { fill: var(--rd-card); stroke: var(--rd-line); stroke-width: 1; filter: drop-shadow"), "collaboration-native.css must not apply expensive SVG drop-shadow filter on every .tc-node-box");
+
+  const panelJs = fs.readFileSync(path.join(ROOT, "recovered/standalone/resources/app/extensions/allde/media/floatball/panel.js"), "utf8");
+  assert.ok(panelJs.includes("pendingResize") && panelJs.includes("flushResize"), "floatball panel.js must coalesce edge resize IPC via RAF");
+});

@@ -1554,8 +1554,32 @@ function installOcChatHoverTime(doc) {
   (doc.querySelector?.(".monaco-workbench") || doc.body || doc.documentElement).appendChild(badge);
   const win = doc.defaultView || globalThis;
   let currentEl = null;
+  let hoverRaf = 0;
+  let pendingHover = null;
+  let cachedHit = null;
+  let cachedStamp = "";
+  let cachedRect = null;
+  let cachedRowRect = null;
+  let cachedAt = 0;
+
+  const clearMeasureCache = () => {
+    cachedHit = null;
+    cachedStamp = "";
+    cachedRect = null;
+    cachedRowRect = null;
+    cachedAt = 0;
+  };
+
+  const cancelHoverRaf = () => {
+    if (hoverRaf && typeof win.cancelAnimationFrame === "function") {
+      win.cancelAnimationFrame(hoverRaf);
+      hoverRaf = 0;
+    }
+    pendingHover = null;
+  };
 
   const hideBadge = () => {
+    clearMeasureCache();
     if (currentEl) {
       currentEl.classList.remove("oc-chat-time-hovered");
       currentEl = null;
@@ -1566,15 +1590,15 @@ function installOcChatHoverTime(doc) {
   const resolveHoverItem = (rawTarget, clientX, clientY) => {
     const targetEl = rawTarget?.nodeType === 1 ? rawTarget : rawTarget?.parentElement;
     if (!targetEl || typeof targetEl.closest !== "function") return null;
+    const row = targetEl.closest(".interactive-item-container");
+    if (!row) return null;
+    if (row.getAttribute("aria-hidden") === "true" && row.parentElement?.classList?.contains("chat-transcript-progress")) return null;
     // Monaco renders filenames as <a class="label-name"> without href. Skip that
     // decoration so the filename and icon resolve to the same enclosing action.
     if (targetEl.closest("input,textarea,select,[contenteditable=true]")) return null;
     const action = targetEl.closest("button, a[href], a:not(.label-name), [role=button], [role=link]");
     // The disclosure itself belongs to the timed header, unlike Review/Copy/Retry.
     if (action && !action.matches(OC_LAZY_STAMP_SELECTOR) && !action.matches(".oc-chat-changes-header > .oc-chat-changes-toggle, .oc-art-html-card > .oc-art-html-head")) return null;
-    const row = targetEl.closest(".interactive-item-container");
-    if (!row) return null;
-    if (row.getAttribute("aria-hidden") === "true" && row.parentElement?.classList?.contains("chat-transcript-progress")) return null;
     // Lazy-stamp any newly morphed markdown block under cursor during live streaming
     const mdParent = targetEl.closest(".interactive-response .rendered-markdown");
     if (mdParent?.dataset.ocOwnerKey && targetEl !== mdParent) {
@@ -1634,8 +1658,25 @@ function installOcChatHoverTime(doc) {
     }
     if (!hit || !row.contains(hit)) return null;
     if ((hit.textContent || "").trim().length === 0 && !hit.matches?.("hr, img, video, canvas, svg, .rendered-markdown > .code, .interactive-result-code-block, .oc-artifact-card, .oc-chat-artifact, .oc-art-frameless-media, .oc-activity-inline-visual, .chat-attached-context-attachment")) return null;
-    const rect = ocMeasureHoverTargetRect(doc, hit);
-    if (!rect) return null;
+    const ts = inheritedTs || Number(hit.dataset.ocAppearedAt);
+    if (!Number.isFinite(ts) || ts <= 0) return null;
+    const now = Date.now();
+    const stampKey = `${ts}:${row.dataset.ocStreaming || ""}`;
+    let rect;
+    let rowRect;
+    if (hit === cachedHit && stampKey === cachedStamp && cachedRect && cachedRowRect && now - cachedAt < 180) {
+      rect = cachedRect;
+      rowRect = cachedRowRect;
+    } else {
+      rect = ocMeasureHoverTargetRect(doc, hit);
+      if (!rect) return null;
+      rowRect = row.getBoundingClientRect();
+      cachedHit = hit;
+      cachedStamp = stampKey;
+      cachedRect = rect;
+      cachedRowRect = rowRect;
+      cachedAt = now;
+    }
     // Reject hovers over blank horizontal/vertical whitespace outside the actual rendered content bounds
     if (Number.isFinite(clientX) && Number.isFinite(clientY)) {
       const minX = (typeof rect.hitLeft === "number" ? rect.hitLeft : rect.left) - 10;
@@ -1643,22 +1684,16 @@ function installOcChatHoverTime(doc) {
         return null;
       }
     }
-    const ts = inheritedTs || Number(hit.dataset.ocAppearedAt);
-    if (!Number.isFinite(ts) || ts <= 0) return null;
-    return { hit, row, ts, rect };
+    return { hit, row, ts, rect, rowRect };
   };
 
-  const updateAtEvent = (e) => {
-    if (typeof e.buttons === "number" && e.buttons !== 0) {
-      hideBadge();
-      return;
-    }
-    const res = resolveHoverItem(e.target, e.clientX, e.clientY);
+  const runHoverUpdate = (target, clientX, clientY) => {
+    const res = resolveHoverItem(target, clientX, clientY);
     if (!res) {
       hideBadge();
       return;
     }
-    const { hit, row, ts, rect: r } = res;
+    const { hit, row, ts, rect: r, rowRect } = res;
     if (badge.parentElement === doc.body) {
       const wb = row.closest(".monaco-workbench");
       if (wb && win.getComputedStyle?.(wb)?.transform === "none") {
@@ -1670,19 +1705,20 @@ function installOcChatHoverTime(doc) {
       hideBadge();
       return;
     }
+    let bw = badge._ocCachedWidth || 62;
     if (badge.textContent !== label) {
       badge.textContent = label;
+      bw = Math.max(58, badge.offsetWidth || 62);
+      badge._ocCachedWidth = bw;
     }
     if (currentEl !== hit) {
       if (currentEl) currentEl.classList.remove("oc-chat-time-hovered");
       currentEl = hit;
       currentEl.classList.add("oc-chat-time-hovered");
     }
-    const bw = Math.max(58, badge.offsetWidth || 62);
     const bh = 20;
     const vw = win.innerWidth || 1920;
     const vh = win.innerHeight || 1080;
-    const rowRect = row.getBoundingClientRect();
     let left;
     // Place right beside the hovered content's tight right edge when space allows;
     // if flush to the right edge of the pane/window, place beside its left edge;
@@ -1700,10 +1736,10 @@ function installOcChatHoverTime(doc) {
     } else if (r.height <= 88 && r.top >= 4) {
       rawTop = r.top + 2;
     } else {
-      rawTop = Math.max(r.top + 2, Math.min(r.bottom - bh - 2, e.clientY - bh / 2));
+      rawTop = Math.max(r.top + 2, Math.min(r.bottom - bh - 2, clientY - bh / 2));
     }
     const top = Math.round(Math.max(4, Math.min(vh - bh - 4, rawTop)));
-    if (Math.abs(e.clientY - (top + bh / 2)) > Math.max(96, r.height + 16)) {
+    if (Math.abs(clientY - (top + bh / 2)) > Math.max(96, r.height + 16)) {
       hideBadge();
       return;
     }
@@ -1712,10 +1748,41 @@ function installOcChatHoverTime(doc) {
     badge.classList.add("visible");
   };
 
+  const updateAtEvent = (e) => {
+    if ((typeof e.buttons === "number" && e.buttons !== 0) || globalThis.__ocSashDragging > 0) {
+      cancelHoverRaf();
+      hideBadge();
+      return;
+    }
+    const targetEl = e.target?.nodeType === 1 ? e.target : e.target?.parentElement;
+    if (!currentEl && !targetEl?.closest?.(".interactive-item-container")) {
+      cancelHoverRaf();
+      return;
+    }
+    if (typeof win.requestAnimationFrame !== "function") {
+      runHoverUpdate(e.target, e.clientX, e.clientY);
+      return;
+    }
+    pendingHover = { target: e.target, clientX: e.clientX, clientY: e.clientY };
+    if (!hoverRaf) {
+      hoverRaf = win.requestAnimationFrame(() => {
+        hoverRaf = 0;
+        const p = pendingHover;
+        pendingHover = null;
+        if (p) runHoverUpdate(p.target, p.clientX, p.clientY);
+      });
+    }
+  };
+
+  const onInterrupt = () => {
+    cancelHoverRaf();
+    hideBadge();
+  };
+
   doc.addEventListener(win.PointerEvent ? "pointermove" : "mousemove", updateAtEvent, { capture: true, passive: true });
-  doc.addEventListener("scroll", hideBadge, { capture: true, passive: true });
-  doc.addEventListener("mousedown", hideBadge, { capture: true, passive: true });
-  doc.addEventListener("mouseleave", hideBadge, { passive: true });
+  doc.addEventListener("scroll", onInterrupt, { capture: true, passive: true });
+  doc.addEventListener("mousedown", onInterrupt, { capture: true, passive: true });
+  doc.addEventListener("mouseleave", onInterrupt, { passive: true });
 }
 
 const ocLiveProgressTracker = /* @__PURE__ */ new Map();

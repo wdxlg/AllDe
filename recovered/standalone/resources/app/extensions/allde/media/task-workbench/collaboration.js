@@ -169,7 +169,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       const hit=svg('path',{d,class:'tc-edge-hit'});hit.addEventListener('click',pick);hit.addEventListener('contextmenu',event=>{event.preventDefault();event.stopPropagation();edgeMenu(edge,event);});
       const mid=svg('circle',{r:4.5,class:'tc-edge-dot tc-edge-dot-'+edge.type+(sel?' selected':'')});mid.addEventListener('pointerdown',event=>event.stopPropagation());mid.addEventListener('click',pick);mid.addEventListener('contextmenu',event=>{event.preventDefault();event.stopPropagation();edgeMenu(edge,event);});
       const title=svg('title');title.textContent=edge.type==='manage'?`${memberName(edge.from)} 管理 ${memberName(edge.to)}`:`${memberName(edge.from)} ⇄ ${memberName(edge.to)}`;hit.append(title);
-      edges.append(path,hit,mid);placeDot(mid,path);
+      edges.append(path,hit,mid);placeDot(mid,path,edgeMidpoint(a,b,edge.type));
       // collab-style: 新连线「画出来」；两端有人在发言/执行时连线上有流动的光点
       {const ek=key+':'+edge.type;fxNext.add(ek);if(edgeAnim&&!fxEdges.has(ek)){path.style.animation='cs-edge-in .15s ease-out both';setTimeout(()=>{path.style.animation='';},200);}
         if(activeIds.has(edge.from)||activeIds.has(edge.to))flows.append(svg('path',{d,class:'tc-flow tc-flow-'+edge.type,'data-from':edge.from,'data-to':edge.to,'data-type':edge.type}));}}
@@ -267,9 +267,10 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
           onDelete:()=>act('teamDeleteSubagent',{subId:s.id}).then(()=>notice(`已删除子代理「${s.name}」`)).catch(()=>{})
         }))
       });
-      g.addEventListener('pointerdown',event=>{if(event.button!==0||spaceDown)return;event.stopPropagation();const cur={...providerPos(),...positions(canvasNodes())},group=selection.has(m.id)&&selection.size>1&&!linkMode?[...selection]:[m.id];drag={id:m.id,onTitle:!!(event.target.closest&&event.target.closest('.tc-node-titlehit,.tc-node-name')),sx:event.clientX,sy:event.clientY,orig:Object.fromEntries(group.filter(id=>cur[id]).map(id=>[id,{x:cur[id].x,y:cur[id].y}])),moved:false};g.setPointerCapture(event.pointerId);});
-      g.addEventListener('pointermove',event=>{if(!drag||drag.id!==m.id)return;const dx=(event.clientX-drag.sx)/view.k,dy=(event.clientY-drag.sy)/view.k;if(Math.abs(event.clientX-drag.sx)+Math.abs(event.clientY-drag.sy)>3)drag.moved=true;if(!drag.moved)return;stageEl.classList.add('tc-node-dragging');const snap=event.shiftKey?(v=>Math.round(v/GRID)*GRID):Math.round;for(const [id,o] of Object.entries(drag.orig)){localPos[id]={x:snap(o.x+dx),y:snap(o.y+dy)};anyNodeEl(id)?.setAttribute('transform',`translate(${localPos[id].x},${localPos[id].y})`);}redrawEdgesOnly();renderMini();});
-      g.addEventListener('pointerup',event=>{if(!drag||drag.id!==m.id)return;const moved=drag.moved,ids=Object.keys(drag.orig),orig=drag.orig,ot=drag.onTitle;drag=null;stageEl.classList.remove('tc-node-dragging');if(moved){const next=Object.fromEntries(ids.map(id=>[id,{...localPos[id]}]));saveLayoutMixed(next).then(()=>record('移动',()=>setLayout(orig),()=>setLayout(next))).catch(error=>notice(error.message,true));drawCanvas();}else{const onTitle=editable&&ot,now=Date.now();if(onTitle&&titleClick.id===m.id&&now-titleClick.at<450){titleClick={id:null,at:0};startRename(m.id);return;}titleClick=onTitle?{id:m.id,at:now}:{id:null,at:0};nodeClick(m,event);}});
+      g.addEventListener('pointerdown',event=>{if(event.button!==0||spaceDown)return;event.stopPropagation();const cur={...providerPos(),...positions(canvasNodes())},group=(selection.has(m.id)&&selection.size>1&&!linkMode?[...selection]:[m.id]).filter(id=>cur[id]);drag={id:m.id,onTitle:!!(event.target.closest&&event.target.closest('.tc-node-titlehit,.tc-node-name')),sx:event.clientX,sy:event.clientY,orig:Object.fromEntries(group.map(id=>[id,{x:cur[id].x,y:cur[id].y}])),movedSet:new Set(group),els:null,raf:0,pendingEv:null,moved:false};g.setPointerCapture(event.pointerId);});
+      const applyMemberDrag=event=>{if(!drag||drag.id!==m.id)return;const dx=(event.clientX-drag.sx)/view.k,dy=(event.clientY-drag.sy)/view.k;if(Math.abs(event.clientX-drag.sx)+Math.abs(event.clientY-drag.sy)>3)drag.moved=true;if(!drag.moved)return;stageEl.classList.add('tc-node-dragging');if(!drag.els)drag.els=Object.keys(drag.orig).map(id=>[id,id===m.id?g:anyNodeEl(id)]);const snap=event.shiftKey?(v=>Math.round(v/GRID)*GRID):Math.round;for(const [id,elNode] of drag.els){const o=drag.orig[id];localPos[id]={x:snap(o.x+dx),y:snap(o.y+dy)};elNode?.setAttribute('transform',`translate(${localPos[id].x},${localPos[id].y})`);}redrawEdgesOnly(drag.movedSet);scheduleMini();};
+      g.addEventListener('pointermove',event=>{if(!drag||drag.id!==m.id)return;drag.pendingEv={clientX:event.clientX,clientY:event.clientY,shiftKey:event.shiftKey};if(!drag.raf)drag.raf=requestAnimationFrame(()=>{if(!drag)return;drag.raf=0;const pev=drag.pendingEv;drag.pendingEv=null;if(pev)applyMemberDrag(pev);});});
+      g.addEventListener('pointerup',event=>{if(!drag||drag.id!==m.id)return;if(drag.raf){cancelAnimationFrame(drag.raf);drag.raf=0;}if(drag.pendingEv){const pev=drag.pendingEv;drag.pendingEv=null;applyMemberDrag(pev);}const moved=drag.moved,ids=Object.keys(drag.orig),orig=drag.orig,ot=drag.onTitle;drag=null;stageEl.classList.remove('tc-node-dragging');if(moved){const next=Object.fromEntries(ids.map(id=>[id,{...localPos[id]}]));saveLayoutMixed(next).then(()=>record('移动',()=>setLayout(orig),()=>setLayout(next))).catch(error=>notice(error.message,true));drawCanvas();}else{const onTitle=editable&&ot,now=Date.now();if(onTitle&&titleClick.id===m.id&&now-titleClick.at<450){titleClick={id:null,at:0};startRename(m.id);return;}titleClick=onTitle?{id:m.id,at:now}:{id:null,at:0};nodeClick(m,event);}});
       g.addEventListener('dblclick',event=>{if(event.target.closest&&event.target.closest('.tc-widget.editable,.tc-wtoggle,.tc-wmore,.tc-node-titlehit,.tc-node-name,.tc-port,.tc-prow'))return;if(wEdit)return;editMember(m);});g.addEventListener('keydown',event=>{if(event.target!==g)return;if(event.key==='Enter')editMember(m);else if(event.key==='F2'&&editable){event.preventDefault();startRename(m.id);}});
       g.addEventListener('contextmenu',event=>{event.preventDefault();event.stopPropagation();nodeMenu(m,event);});
       nodes.append(g);drawnG.push([m.id,g]);}
@@ -321,8 +322,10 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       else if(w.cx!==undefined&&Math.hypot(w.cx-w.sx,w.cy-w.sy)>8){drawCanvas();updateHint();openSearch(w.cx,w.cy,{id:w.id,type:w.type,side:w.side});return;}
     }catch{}
     drawCanvas();updateHint();}
-  function redrawEdgesOnly(){try{drawFeeds();}catch{}const pos=positions(canvasNodes()),paths=[...$('tc-edges').children];let i=0;for(const edge of nodeEdges()){const a=pos[edge.from],b=pos[edge.to];if(!a||!b)continue;const d=edgePath(a,b,edge.type),p=paths[i++];p?.setAttribute('d',d);paths[i++]?.setAttribute('d',d);const dot=paths[i++];if(p&&dot)placeDot(dot,p);}for(const f of $('tc-flows')?.querySelectorAll('.tc-flow')||[]){const a=pos[f.dataset.from],b=pos[f.dataset.to];if(a&&b)f.setAttribute('d',edgePath(a,b,f.dataset.type));}}
-  function placeDot(dot,path){try{const L=path.getTotalLength(),q=path.getPointAtLength(L/2);dot.setAttribute('cx',q.x);dot.setAttribute('cy',q.y);}catch{}}
+  function updateFeedsInPlace(pos,ppos,movedSet){const layer=$('tc-feeds');if(!layer)return;const feeds=feedsOf();if(!layer.children.length&&feeds.length){drawFeeds();return;}const byFid=new Map();for(const ch of layer.children){const fid=ch.getAttribute?.('data-fid');if(!fid||ch.tagName==='circle')continue;let arr=byFid.get(fid);if(!arr){arr=[];byFid.set(fid,arr);}arr.push(ch);}for(const f of feeds){if(movedSet&&!movedSet.has(f.from)&&!movedSet.has(f.to)&&!movedSet.has(baseOf(f.from))&&!movedSet.has(baseOf(f.to)))continue;const els=byFid.get(f.id);if(!els||!els.length)continue;const ends=feedEnds(f,pos,ppos);if(!ends)continue;const vp=viaOf(f),d=vp.length?viaPath(ends.a,vp,ends.b):spline(ends.a,'right',ends.b,'left');for(const elPath of els)elPath.setAttribute('d',d);}}
+  function redrawEdgesOnly(movedSet=null){const pos=positions(canvasNodes());try{updateFeedsInPlace(pos,providerPos(),movedSet);}catch{}const paths=$('tc-edges').children;let i=0;for(const edge of nodeEdges()){const a=pos[edge.from],b=pos[edge.to];if(!a||!b)continue;const p=paths[i++],hit=paths[i++],dot=paths[i++];if(movedSet&&!movedSet.has(edge.from)&&!movedSet.has(edge.to))continue;const d=edgePath(a,b,edge.type);p?.setAttribute('d',d);hit?.setAttribute('d',d);if(dot)placeDot(dot,p,edgeMidpoint(a,b,edge.type));}for(const f of $('tc-flows')?.children||[]){if(movedSet&&!movedSet.has(f.dataset.from)&&!movedSet.has(f.dataset.to))continue;const a=pos[f.dataset.from],b=pos[f.dataset.to];if(a&&b)f.setAttribute('d',edgePath(a,b,f.dataset.type));}}
+  function edgeMidpoint(a,b,type){const p0=type==='manage'?portXY(a,'out'):portXY(a,a.x<=b.x?'right':'left'),p1=type==='manage'?portXY(b,'in'):portXY(b,a.x<=b.x?'left':'right');return {x:(p0.x+p1.x)/2,y:(p0.y+p1.y)/2};}
+  function placeDot(dot,path,midPt){if(midPt){dot.setAttribute('cx',midPt.x);dot.setAttribute('cy',midPt.y);return;}try{const L=path.getTotalLength(),q=path.getPointAtLength(L/2);dot.setAttribute('cx',q.x);dot.setAttribute('cy',q.y);}catch{}}
   function edgePath(a,b,type){
     if(type==='manage')return spline(portXY(a,'out'),'out',portXY(b,'in'),'in');
     const ltr=a.x<=b.x;return ltr?spline(portXY(a,'right'),'right',portXY(b,'left'),'left'):spline(portXY(a,'left'),'left',portXY(b,'right'),'right');
@@ -352,13 +355,16 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     bar.hidden=true;}
   // ---------- 视图（ComfyUI 手感）：左键拖空白处/空格/中键平移、滚轮以光标为中心缩放、Ctrl+拖动框选（Shift 加选）、双击空白处搜索添加、右键菜单、Ctrl+Z/Y 撤销重做、. 适应画布 ----------
   const stageEl=$('tc-scroll'),canvasEl=$('tc-canvas');
-  function applyView(){$('tc-world').setAttribute('transform',`translate(${view.x},${view.y}) scale(${view.k})`);$('tc-grid').setAttribute('patternTransform',`translate(${view.x},${view.y}) scale(${view.k})`);const cw=$('cv-world'),tf=`translate(${view.x}px, ${view.y}px) scale(${view.k})`;if(cw)cw.style.transform=tf;if(wLayer)wLayer.style.transform=tf;const zp=$('cv-zoom-pct');if(zp)zp.textContent=Math.round(view.k*100)+'%';renderMini();}
+  let cachedCanvasRect=null,cachedCanvasRectAt=0,miniRaf=0;
+  function getCanvasRect(force=false){const now=Date.now();if(!force&&cachedCanvasRect&&now-cachedCanvasRectAt<120)return cachedCanvasRect;cachedCanvasRect=canvasEl.getBoundingClientRect();cachedCanvasRectAt=now;return cachedCanvasRect;}
+  function scheduleMini(){if(miniRaf)return;miniRaf=requestAnimationFrame(()=>{miniRaf=0;renderMini();});}
+  function applyView(fast=false){$('tc-world').setAttribute('transform',`translate(${view.x},${view.y}) scale(${view.k})`);$('tc-grid').setAttribute('patternTransform',`translate(${view.x},${view.y}) scale(${view.k})`);const cw=$('cv-world'),tf=`translate(${view.x}px, ${view.y}px) scale(${view.k})`;if(cw)cw.style.transform=tf;if(wLayer)wLayer.style.transform=tf;const zp=$('cv-zoom-pct');if(zp)zp.textContent=Math.round(view.k*100)+'%';if(fast)scheduleMini();else renderMini();}
   // collab-style: 工具栏缩放/适应/居中平滑过渡（按屏幕中心的世界坐标插值、缩放按比例插值）；滚轮、拖动一开始就停下，不和拖动/平移抢
   let viewAnim=null;
   function animView(fn,ms=90){if(viewAnim)viewAnim.finish();const W=stageEl.clientWidth,H=stageEl.clientHeight,from={x:view.x,y:view.y,k:view.k};fn();const to={x:view.x,y:view.y,k:view.k};
     if(!motionOK()||!W||!H||(Math.abs(from.k-to.k)<1e-4&&Math.abs(from.x-to.x)<.5&&Math.abs(from.y-to.y)<.5))return;
     const c0={x:(W/2-from.x)/from.k,y:(H/2-from.y)/from.k},c1={x:(W/2-to.x)/to.k,y:(H/2-to.y)/to.k},t0=performance.now();let done=false,raf=0,timer=0;
-    const set=t=>{const e=1-Math.pow(1-t,3),k=from.k*Math.pow(to.k/from.k,e),cx=c0.x+(c1.x-c0.x)*e,cy=c0.y+(c1.y-c0.y)*e;view.x=W/2-cx*k;view.y=H/2-cy*k;view.k=k;applyView();};
+    const set=t=>{const e=1-Math.pow(1-t,3),k=from.k*Math.pow(to.k/from.k,e),cx=c0.x+(c1.x-c0.x)*e,cy=c0.y+(c1.y-c0.y)*e;view.x=W/2-cx*k;view.y=H/2-cy*k;view.k=k;applyView(true);};
     const end=snap=>{if(done)return;done=true;cancelAnimationFrame(raf);clearTimeout(timer);if(snap){view.x=to.x;view.y=to.y;view.k=to.k;applyView();}if(viewAnim===a)viewAnim=null;};
     const a={finish:()=>end(true),stop:()=>end(false)};viewAnim=a;
     let last=t0;const step=()=>{if(done)return;const now=performance.now(),t=(now-t0)/ms;/* 卡顿（一帧超过 40ms）就直接到位，不拖慢 */if(t>=1||now-last>40){end(true);return;}last=now;set(t);raf=requestAnimationFrame(step);};
@@ -366,36 +372,45 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   const stopViewAnim=event=>{if(viewAnim&&!(event.target.closest&&event.target.closest('.cv-zoombar,.tc-minimap')))viewAnim.stop();};
   stageEl.addEventListener('wheel',stopViewAnim,{capture:true,passive:true});stageEl.addEventListener('pointerdown',stopViewAnim,true);
   let viewSaveTimer=0;const saveView=()=>{clearTimeout(viewSaveTimer);viewSaveTimer=setTimeout(remember,300);};
-  function toWorld(cx,cy){const r=canvasEl.getBoundingClientRect();return {x:(cx-r.left-view.x)/view.k,y:(cy-r.top-view.y)/view.k};}
-  function zoomAt(k,cx,cy){k=Math.min(3,Math.max(0.1,k));const r=canvasEl.getBoundingClientRect(),px=cx-r.left,py=cy-r.top;view.x=px-(px-view.x)*k/view.k;view.y=py-(py-view.y)*k/view.k;view.k=k;applyView();saveView();}
+  function toWorld(cx,cy){const r=getCanvasRect();return {x:(cx-r.left-view.x)/view.k,y:(cy-r.top-view.y)/view.k};}
+  function zoomAt(k,cx,cy,fast=false){k=Math.min(3,Math.max(0.1,k));const r=getCanvasRect(),px=cx-r.left,py=cy-r.top;view.x=px-(px-view.x)*k/view.k;view.y=py-(py-view.y)*k/view.k;view.k=k;applyView(fast);saveView();}
   function fitView(){const pos=[...Object.values(positions(canvasNodes())).map(p=>({x:p.x,y:p.y,w:NODE_W,h:p.h})),...aiRects()],w=stageEl.clientWidth||800,h=stageEl.clientHeight||500,top=64;if(!pos.length){view={x:0,y:0,k:1};applyView();saveView();return;}
     const minX=Math.min(...pos.map(p=>p.x)),minY=Math.min(...pos.map(p=>p.y)),maxX=Math.max(...pos.map(p=>p.x+p.w)),maxY=Math.max(...pos.map(p=>p.y+p.h)),k=Math.min(1,Math.max(0.25,Math.min((w-80)/(maxX-minX),(h-top-40)/(maxY-minY))));
     view={k,x:(w-(maxX-minX)*k)/2-minX*k,y:top+(h-top-(maxY-minY)*k)/2-minY*k};applyView();saveView();}
+  let wheelRaf=0,wheelPanDx=0,wheelZoomFactor=1,wheelCx=0,wheelCy=0;
   stageEl.addEventListener('wheel',event=>{if(page!=='canvas'||event.target.closest('.tc-minimap,.cv-browser img,.cv-zoombar,.tc-wedit'))return;event.preventDefault();closeMenus();
     const dy=event.deltaY*(event.deltaMode===1?16:1);
-    if(event.shiftKey&&!event.ctrlKey&&!event.metaKey){view.x-=dy||event.deltaX;applyView();saveView();return;}
-    if(event.altKey)altZoomed=true;
-    // 滚轮缩放（以光标为中心）；触控板捏合会带 ctrlKey、步子小，放大系数
-    zoomAt(view.k*Math.exp(-dy*(event.ctrlKey&&Math.abs(dy)<40?0.01:0.0015)),event.clientX,event.clientY);},{passive:false});
+    if(event.shiftKey&&!event.ctrlKey&&!event.metaKey){wheelPanDx+=dy||event.deltaX;}
+    else{if(event.altKey)altZoomed=true;wheelZoomFactor*=Math.exp(-dy*(event.ctrlKey&&Math.abs(dy)<40?0.01:0.0015));wheelCx=event.clientX;wheelCy=event.clientY;}
+    if(!wheelRaf)wheelRaf=requestAnimationFrame(()=>{wheelRaf=0;if(wheelPanDx!==0){view.x-=wheelPanDx;wheelPanDx=0;applyView(true);saveView();}if(wheelZoomFactor!==1){const f=wheelZoomFactor;wheelZoomFactor=1;zoomAt(view.k*f,wheelCx,wheelCy,true);}});},{passive:false});
   canvasEl.addEventListener('mousedown',event=>{if(event.button===1)event.preventDefault();});
   canvasEl.addEventListener('auxclick',event=>{if(event.button===1)event.preventDefault();});
   canvasEl.addEventListener('pointerdown',event=>{if(page!=='canvas')return;if(event.button===1||event.button===0&&spaceDown){event.preventDefault();event.stopPropagation();pan={sx:event.clientX,sy:event.clientY,ox:view.x,oy:view.y,moved:true};canvasEl.setPointerCapture(event.pointerId);stageEl.classList.add('tc-panning');}},true);
   canvasEl.addEventListener('pointerdown',event=>{closeMenus();if(event.button!==0||pan||event.target.closest('.tc-node,.tc-edge-hit,.tc-edge-dot'))return;
     // ComfyUI：左键拖空白处平移画布；Ctrl（或 Shift 加选）拖动才框选；连线模式下仍按原来的框选
     if(!(event.ctrlKey||event.metaKey||event.shiftKey||linkMode)){pan={sx:event.clientX,sy:event.clientY,ox:view.x,oy:view.y,click:true,moved:false};canvasEl.setPointerCapture(event.pointerId);return;}
-    const p=toWorld(event.clientX,event.clientY);marquee={sx:event.clientX,sy:event.clientY,x0:p.x,y0:p.y,add:event.shiftKey,moved:false,rect:null,box:null};canvasEl.setPointerCapture(event.pointerId);});
+    const p=toWorld(event.clientX,event.clientY);marquee={sx:event.clientX,sy:event.clientY,x0:p.x,y0:p.y,add:event.shiftKey,moved:false,rect:null,box:null,nodeEls:[...$('tc-nodes').querySelectorAll('.tc-node')],pnodeEls:[...($('tc-pnodes')?.querySelectorAll('.tc-pnode')||[])]};canvasEl.setPointerCapture(event.pointerId);});
   function pHitIds(b){return Object.entries(providerPos()).filter(([,p])=>p.x<b.x+b.w&&p.x+PW>b.x&&p.y<b.y+b.h&&p.y+p.h>b.y).map(([id])=>id);}
   function hitIds(b){const pos=positions(canvasNodes());return Object.entries(pos).filter(([,p])=>p.x<b.x+b.w&&p.x+NODE_W>b.x&&p.y<b.y+b.h&&p.y+p.h>b.y).map(([id])=>id);}
-  canvasEl.addEventListener('pointermove',event=>{
+  let stageMoveRaf=0,stagePendingEv=null;
+  const applyCanvasMove=event=>{
     if(wire){wireMove(event);return;}
-    if(pan){if(!pan.moved&&Math.abs(event.clientX-pan.sx)+Math.abs(event.clientY-pan.sy)<4)return;if(!pan.moved){pan.moved=true;stageEl.classList.add('tc-panning');}view.x=pan.ox+event.clientX-pan.sx;view.y=pan.oy+event.clientY-pan.sy;applyView();return;}
+    if(fwire){fwireMove(event);return;}
+    if(pan){if(!pan.moved&&Math.abs(event.clientX-pan.sx)+Math.abs(event.clientY-pan.sy)<4)return;if(!pan.moved){pan.moved=true;stageEl.classList.add('tc-panning');}view.x=pan.ox+event.clientX-pan.sx;view.y=pan.oy+event.clientY-pan.sy;applyView(true);return;}
     if(!marquee)return;if(!marquee.moved&&Math.abs(event.clientX-marquee.sx)+Math.abs(event.clientY-marquee.sy)<4)return;marquee.moved=true;
     const p=toWorld(event.clientX,event.clientY),box={x:Math.min(p.x,marquee.x0),y:Math.min(p.y,marquee.y0),w:Math.abs(p.x-marquee.x0),h:Math.abs(p.y-marquee.y0)};marquee.box=box;
     if(!marquee.rect){marquee.rect=svg('rect',{class:'tc-marquee'});$('tc-world').append(marquee.rect);}for(const k of ['x','y','w','h'])marquee.rect.setAttribute(k==='w'?'width':k==='h'?'height':k,String(box[k]));
-    const hit=new Set(hitIds(box));for(const g of $('tc-nodes').querySelectorAll('.tc-node'))g.classList.toggle('marquee-hit',hit.has(g.dataset.id)&&g.dataset.id!==linkFrom);const ph=new Set(linkMode?[]:pHitIds(box));for(const g of $('tc-pnodes')?.querySelectorAll('.tc-pnode')||[])g.classList.toggle('marquee-hit',ph.has(g.dataset.pid));});
+    const hit=new Set(hitIds(box));for(const g of (marquee.nodeEls||$('tc-nodes').querySelectorAll('.tc-node')))g.classList.toggle('marquee-hit',hit.has(g.dataset.id)&&g.dataset.id!==linkFrom);const ph=new Set(linkMode?[]:pHitIds(box));for(const g of (marquee.pnodeEls||$('tc-pnodes')?.querySelectorAll('.tc-pnode')||[]))g.classList.toggle('marquee-hit',ph.has(g.dataset.pid));};
+  canvasEl.addEventListener('pointermove',event=>{
+    lastClientPt={x:event.clientX,y:event.clientY};
+    if(!wire&&!fwire&&!pan&&!marquee)return;
+    stagePendingEv={clientX:event.clientX,clientY:event.clientY};
+    if(!stageMoveRaf)stageMoveRaf=requestAnimationFrame(()=>{stageMoveRaf=0;const pev=stagePendingEv;stagePendingEv=null;if(pev)applyCanvasMove(pev);});});
   function endPointer(){
+    if(stageMoveRaf){cancelAnimationFrame(stageMoveRaf);stageMoveRaf=0;}
+    if(stagePendingEv){const pev=stagePendingEv;stagePendingEv=null;applyCanvasMove(pev);}
     if(wire){wireEnd();return;}
-    if(pan){const pn=pan;pan=null;stageEl.classList.remove('tc-panning');saveView();if(pn.click&&!pn.moved&&(selectedEdge||selection.size)){selectedEdge=null;selection.clear();updateHint();drawCanvas();}return;}
+    if(pan){const pn=pan;pan=null;stageEl.classList.remove('tc-panning');renderMini();saveView();if(pn.click&&!pn.moved&&(selectedEdge||selection.size)){selectedEdge=null;selection.clear();updateHint();drawCanvas();}return;}
     if(!marquee)return;const m=marquee;marquee=null;m.rect?.remove();
     if(!m.moved){if(selectedEdge||selection.size){selectedEdge=null;selection.clear();updateHint();drawCanvas();}return;}
     const ids=hitIds(m.box);
@@ -416,9 +431,9 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     if(event.key==='Alt'&&altZoomed){event.preventDefault();altZoomed=false;}});
   window.addEventListener('blur',()=>{spaceDown=false;stageEl.classList.remove('tc-pan-ready');});
   async function autoArrange(){const list=canvasNodes();if(!list.length)return;const cur=positions(list),old=Object.fromEntries(Object.entries(cur).map(([id,p])=>[id,{x:p.x,y:p.y}])),pos=autoLayout(list);localPos={};try{await act('teamLayout',{nodes:pos});record('自动排列',()=>setLayout(old),()=>setLayout(pos));fitView();}catch{}}
-  window.addEventListener('resize',()=>{if(data&&!drag)drawCanvas();});
+  window.addEventListener('resize',()=>{cachedCanvasRect=null;if(data&&!drag)drawCanvas();});
   // canvas-toolbar-edit: 右下角工具栏（缩放 −/%/+、适应；自动排列、居中在下面 canvas-console 部分接上；预设在同一条里）
-  const stageMid=()=>{const r=canvasEl.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2];};
+  const stageMid=()=>{const r=getCanvasRect(true);return [r.left+r.width/2,r.top+r.height/2];};
   $('cv-zoom-in').onclick=()=>animView(()=>zoomAt(view.k*1.2,...stageMid()));$('cv-zoom-out').onclick=()=>animView(()=>zoomAt(view.k/1.2,...stageMid()));$('cv-zoom-pct').onclick=()=>animView(()=>zoomAt(1,...stageMid()));$('cv-fit').onclick=()=>animView(fitView);
 
   // ---------- single-canvas：成员节点与在线 AI 同一张画布（同一个平移/缩放），供下面的 canvas-console 部分使用 ----------
@@ -692,7 +707,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
     box.append(sub);const r=anchor.getBoundingClientRect(),w=sub.offsetWidth,h=sub.offsetHeight;let x=r.right+2;if(x+w>innerWidth-4)x=r.left-w-2;const y=Math.max(4,Math.min(r.top-5,innerHeight-h-4));x=Math.max(4,x);sub.style.left=x+'px';sub.style.top=y+'px';const rr=sub.getBoundingClientRect();if(Math.abs(rr.left-x)>1||Math.abs(rr.top-y)>1){sub.style.left=(2*x-rr.left)+'px';sub.style.top=(2*y-rr.top)+'px';}}
   function placePop(box,cx,cy){const w=box.offsetWidth,h=box.offsetHeight;box.style.left=Math.max(4,Math.min(cx,innerWidth-w-4))+'px';box.style.top=Math.max(4,Math.min(cy,innerHeight-h-4))+'px';}
   function canvasMenu(event){const at=toWorld(event.clientX,event.clientY),cx=event.clientX,cy=event.clientY;
-    showMenu(cx,cy,[{label:'添加成员',sub:()=>[...members().map(m=>({label:m.name,key:roleName(m.roleId)+(onCanvas(m.id)?' · 已在画布':''),run:()=>{search={at,wire:null,index:0,rows:[]};placeFromSearch(m.id);}})),'-',{label:'新建成员…',run:()=>editMember(null,true)}]},{label:'添加节点',sub:()=>Object.entries(pcat().providers||{}).map(([type,p])=>({label:p.label,key:(pcat().ports?.[p.port]?.label||p.port)+' 接口',color:PORT_COLORS[p.port],run:()=>addProvider(type,{x:Math.round(at.x-PW/2),y:Math.round(at.y-PH/2)})}))},{label:'搜索成员或节点…',key:'双击',run:()=>openAddPop(cx,cy,at)},{label:selection.size?`为选中的 ${selection.size} 个节点建分组`:'新建分组',key:'Ctrl+G',run:()=>createGroup(at)},...(gClip?.items.length?[{label:`粘贴 ${gClip.items.length} 个节点`,key:'Ctrl+V',run:()=>{lastWorldPt=at;pasteClip(false);}},{label:'粘贴（连线一起）',key:'Ctrl+Shift+V',run:()=>{lastWorldPt=at;pasteClip(true);}}]:[]),'-',
+    showMenu(cx,cy,[{label:'添加成员',sub:()=>[...members().map(m=>({label:m.name,key:roleName(m.roleId)+(onCanvas(m.id)?' · 已在画布':''),run:()=>{search={at,wire:null,index:0,rows:[]};placeFromSearch(m.id);}})),'-',{label:'新建成员…',run:()=>editMember(null,true)}]},{label:'添加节点',sub:()=>Object.entries(pcat().providers||{}).map(([type,p])=>({label:p.label,key:(pcat().ports?.[p.port]?.label||p.port)+' 接口',color:PORT_COLORS[p.port],run:()=>addProvider(type,{x:Math.round(at.x-PW/2),y:Math.round(at.y-PH/2)})}))},{label:'搜索成员或节点…',key:'双击',run:()=>openAddPop(cx,cy,at)},{label:selection.size?`为选中的 ${selection.size} 个节点建分组`:'新建分组',key:'Ctrl+G',run:()=>createGroup(at)},...(gClip?.items.length?[{label:`粘贴 ${gClip.items.length} 个节点`,key:'Ctrl+V',run:()=>pasteClip(false,at)},{label:'粘贴（连线一起）',key:'Ctrl+Shift+V',run:()=>pasteClip(true,at)}]:[]),'-',
       {label:'自动排列',run:()=>autoArrange(),disabled:!canvasMembers().length},{label:'适应画布',key:'.',run:fitView},{label:'全选',key:'Ctrl+A',run:()=>{selection=new Set([...canvasNodes().map(m=>m.id),...Object.keys(providersOf())]);selectedEdge=null;updateHint();drawCanvas();},disabled:!canvasMembers().length},'-',
       {label:'撤销'+(hist.undo.length?'：'+hist.undo[hist.undo.length-1].label:''),key:'Ctrl+Z',run:()=>undoStep(true),disabled:!hist.undo.length},{label:'重做'+(hist.redo.length?'：'+hist.redo[hist.redo.length-1].label:''),key:'Ctrl+Y',run:()=>undoStep(false),disabled:!hist.redo.length}]);}
   function nodeMenu(m,event){
@@ -868,9 +883,10 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
   let viaLocal={},viaDrag=null;
   const viaOf=f=>viaLocal[f.id]||f.via||[];
   function drawVia(layer,f,ends){const pts=viaOf(f),color=PORT_COLORS[f.port]||'#888';pts.forEach((q,i)=>{const c=svg('circle',{cx:q.x,cy:q.y,r:6,class:'tc-reroute','data-fid':f.id,'data-i':i});c.style.setProperty('--port-color',color);const t=svg('title');t.textContent='中继点：拖动移动 · 双击或右键删除';c.append(t);
-    c.addEventListener('pointerdown',ev=>{if(ev.button!==0)return;ev.preventDefault();ev.stopPropagation();viaDrag={f,i,sx:ev.clientX,sy:ev.clientY,orig:pts.map(p=>({...p})),moved:false};try{c.setPointerCapture(ev.pointerId);}catch{}});
-    c.addEventListener('pointermove',ev=>{if(!viaDrag||viaDrag.f.id!==f.id||viaDrag.i!==i)return;const dx=(ev.clientX-viaDrag.sx)/view.k,dy=(ev.clientY-viaDrag.sy)/view.k;if(Math.abs(dx)+Math.abs(dy)>2)viaDrag.moved=true;const next=viaDrag.orig.map(p=>({...p}));next[i]={x:Math.round(viaDrag.orig[i].x+dx),y:Math.round(viaDrag.orig[i].y+dy)};viaLocal[f.id]=next;c.setAttribute('cx',next[i].x);c.setAttribute('cy',next[i].y);const e2=feedEnds(f,positions(canvasNodes()),providerPos());if(e2){const d=viaPath(e2.a,next,e2.b);for(const el of $('tc-feeds').querySelectorAll(`[data-fid="${CSS.escape(f.id)}"]:not(circle)`))el.setAttribute('d',d);}});
-    c.addEventListener('pointerup',()=>{if(!viaDrag||viaDrag.f.id!==f.id)return;const d=viaDrag;viaDrag=null;if(d.moved)void saveVia(f,viaLocal[f.id]||d.orig,'移动中继点');else selectFeed(f.id);});
+    c.addEventListener('pointerdown',ev=>{if(ev.button!==0)return;ev.preventDefault();ev.stopPropagation();viaDrag={f,i,sx:ev.clientX,sy:ev.clientY,orig:pts.map(p=>({...p})),pathEls:[...$('tc-feeds').querySelectorAll(`[data-fid="${CSS.escape(f.id)}"]:not(circle)`)],raf:0,pendingEv:null,moved:false};try{c.setPointerCapture(ev.pointerId);}catch{}});
+    const applyViaEv=ev=>{if(!viaDrag||viaDrag.f.id!==f.id||viaDrag.i!==i)return;const dx=(ev.clientX-viaDrag.sx)/view.k,dy=(ev.clientY-viaDrag.sy)/view.k;if(Math.abs(dx)+Math.abs(dy)>2)viaDrag.moved=true;const next=viaDrag.orig.map(p=>({...p}));next[i]={x:Math.round(viaDrag.orig[i].x+dx),y:Math.round(viaDrag.orig[i].y+dy)};viaLocal[f.id]=next;c.setAttribute('cx',next[i].x);c.setAttribute('cy',next[i].y);const e2=feedEnds(f,positions(canvasNodes()),providerPos());if(e2){const d=viaPath(e2.a,next,e2.b);for(const el of viaDrag.pathEls)el.setAttribute('d',d);}};
+    c.addEventListener('pointermove',ev=>{if(!viaDrag||viaDrag.f.id!==f.id||viaDrag.i!==i)return;viaDrag.pendingEv={clientX:ev.clientX,clientY:ev.clientY};if(!viaDrag.raf)viaDrag.raf=requestAnimationFrame(()=>{if(!viaDrag)return;viaDrag.raf=0;const pev=viaDrag.pendingEv;viaDrag.pendingEv=null;if(pev)applyViaEv(pev);});});
+    c.addEventListener('pointerup',()=>{if(!viaDrag||viaDrag.f.id!==f.id)return;if(viaDrag.raf){cancelAnimationFrame(viaDrag.raf);viaDrag.raf=0;}if(viaDrag.pendingEv){const pev=viaDrag.pendingEv;viaDrag.pendingEv=null;applyViaEv(pev);}const d=viaDrag;viaDrag=null;if(d.moved)void saveVia(f,viaLocal[f.id]||d.orig,'移动中继点');else selectFeed(f.id);});
     const del=ev=>{ev.preventDefault();ev.stopPropagation();void saveVia(f,pts.filter((_,j)=>j!==i),'删除中继点');};c.addEventListener('dblclick',del);c.addEventListener('contextmenu',del);c.addEventListener('click',ev=>ev.stopPropagation());layer.append(c);});}
   function addVia(f,event){const pos=positions(canvasNodes()),ends=feedEnds(f,pos,providerPos());if(!ends)return;const q=toWorld(event.clientX,event.clientY),pts=[...(f.via||[])],i=viaInsertIndex(ends.a,pts,ends.b,q);pts.splice(i,0,{x:Math.round(q.x),y:Math.round(q.y)});void saveVia(f,pts,'添加中继点');}
   document.addEventListener('keydown',event=>{if(page!=='canvas'||typing(event.target))return;const k=event.key.toLowerCase(),ids=[...selection];
@@ -879,14 +895,15 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
   // ---------- 分组（ComfyUI 式 Group）：Ctrl+G 把选中节点框起来，拖标题连组内节点一起走，右下角拖大小，双击标题改名，右键换颜色 / 删除 ----------
   const GROUP_COLORS=[['灰','#8a8a8a'],['红','#c0504d'],['橙','#d08a35'],['黄','#c4ab35'],['绿','#4e9a5b'],['青','#3a9a9a'],['蓝','#4a7fc4'],['紫','#8a62c0']];
   const GROUP_HEAD=30,GROUP_PAD=24;
-  let gLocal={},gSel=null,gDrag=null,gClip=null,lastWorldPt=null;
+  let gLocal={},gSel=null,gDrag=null,gClip=null,lastClientPt=null;
+  const getLastWorldPt=()=>lastClientPt?toWorld(lastClientPt.x,lastClientPt.y):null;
   const groupsOf=()=>(team().groups||[]).map(g=>gLocal[g.id]?{...g,...gLocal[g.id]}:g);
   function allNodeRects(){const out={};for(const [id,p] of Object.entries(positions(canvasNodes())))out[id]={x:p.x,y:p.y,w:NODE_W,h:p.h};for(const [id,p] of Object.entries(providerPos()))out[id]={x:p.x,y:p.y,w:PW,h:p.h};return out;}
   const rectIn=(r,g)=>r.x>=g.x-1&&r.y>=g.y-1&&r.x+r.w<=g.x+g.w+1&&r.y+r.h<=g.y+g.h+1;
   function nodesInGroup(g){return Object.entries(allNodeRects()).filter(([,r])=>rectIn(r,g)).map(([id])=>id);}
   async function saveGroups(next,label){const before=JSON.parse(JSON.stringify(team().groups||[]));try{await act('teamGroups',{groups:next});record(label,()=>api('teamGroups',{groups:before}),()=>api('teamGroups',{groups:next}));}catch(e){notice(e.message,true);}finally{gLocal={};lastCanvasSig='';drawCanvas();}}
   function boundsOf(ids){const rs=allNodeRects(),list=ids.map(id=>rs[id]).filter(Boolean);if(!list.length)return null;const x1=Math.min(...list.map(r=>r.x)),y1=Math.min(...list.map(r=>r.y)),x2=Math.max(...list.map(r=>r.x+r.w)),y2=Math.max(...list.map(r=>r.y+r.h));return {x:Math.round(x1-GROUP_PAD),y:Math.round(y1-GROUP_PAD-GROUP_HEAD),w:Math.round(x2-x1+GROUP_PAD*2),h:Math.round(y2-y1+GROUP_PAD*2+GROUP_HEAD)};}
-  function createGroup(at){const ids=[...selection];let b=ids.length?boundsOf(ids):null;if(!b){const p=at||lastWorldPt||toWorld(innerWidth/2,innerHeight/2);b={x:Math.round(p.x-200),y:Math.round(p.y-40),w:400,h:260};}
+  function createGroup(at){const ids=[...selection];let b=ids.length?boundsOf(ids):null;if(!b){const p=at||getLastWorldPt()||toWorld(innerWidth/2,innerHeight/2);b={x:Math.round(p.x-200),y:Math.round(p.y-40),w:400,h:260};}
     const id='g_'+Math.random().toString(36).slice(2,12),next=[...(team().groups||[]),{id,title:'分组',color:GROUP_COLORS[6][1],...b}];gSel=id;selection=new Set();updateHint();saveGroups(next,'新建分组').then(()=>setTimeout(()=>renameGroup(id),60));}
   function patchGroup(id,patch,label){const next=(team().groups||[]).map(g=>g.id===id?{...g,...patch}:g);return saveGroups(next,label);}
   function deleteGroup(id,withNodes){const g=groupsOf().find(x=>x.id===id);if(!g)return;const ids=withNodes?nodesInGroup(g):[];if(gSel===id)gSel=null;saveGroups((team().groups||[]).filter(x=>x.id!==id),'删除分组').then(()=>{if(ids.length){const ps=ids.filter(k=>providersOf()[k]),ms=ids.filter(k=>!providersOf()[k]);for(const k of ps)void deleteProvider(k);if(ms.length)removeFromCanvas(ms);}});}
@@ -903,8 +920,8 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
     for(const g of groupsOf()){const G=svg('g',{class:'tc-group'+(gSel===g.id?' selected':''),transform:`translate(${g.x},${g.y})`,'data-gid':g.id});G.style.setProperty('--group-color',g.color||GROUP_COLORS[0][1]);
       G.append(svg('rect',{width:g.w,height:g.h,rx:8,class:'tc-group-box'}));const head=svg('path',{d:`M0,8 a8,8 0 0 1 8,-8 h${g.w-16} a8,8 0 0 1 8,8 v${GROUP_HEAD-8} h-${g.w} z`,class:'tc-group-head'});const t=svg('text',{x:12,y:20,class:'tc-group-title'});t.textContent=fit(g.title,g.w-24,14);
       const tt=svg('title');tt.textContent='拖标题移动整组（组内节点一起走） · 双击选中组内所有节点 · F2 改名 · 右键换颜色 / 删除';head.append(tt);const rz=svg('path',{d:`M${g.w-2},${g.h-16} L${g.w-2},${g.h-2} L${g.w-16},${g.h-2} z`,class:'tc-group-resize'});const rt=svg('title');rt.textContent='拖动调整分组大小';rz.append(rt);G.append(head,t,rz);
-      head.addEventListener('pointerdown',ev=>{if(ev.button!==0||spaceDown)return;ev.preventDefault();ev.stopPropagation();closeMenus();const inner=nodesInGroup(g),rs=allNodeRects();gDrag={id:g.id,mode:'move',sx:ev.clientX,sy:ev.clientY,orig:{x:g.x,y:g.y,w:g.w,h:g.h},nodes:Object.fromEntries(inner.map(k=>[k,{x:rs[k].x,y:rs[k].y}])),moved:false};try{head.setPointerCapture(ev.pointerId);}catch{}});
-      rz.addEventListener('pointerdown',ev=>{if(ev.button!==0)return;ev.preventDefault();ev.stopPropagation();gDrag={id:g.id,mode:'size',sx:ev.clientX,sy:ev.clientY,orig:{x:g.x,y:g.y,w:g.w,h:g.h},nodes:{},moved:false};try{rz.setPointerCapture(ev.pointerId);}catch{}});
+      head.addEventListener('pointerdown',ev=>{if(ev.button!==0||spaceDown)return;ev.preventDefault();ev.stopPropagation();closeMenus();const inner=nodesInGroup(g),rs=allNodeRects();gDrag={id:g.id,mode:'move',sx:ev.clientX,sy:ev.clientY,orig:{x:g.x,y:g.y,w:g.w,h:g.h},nodes:Object.fromEntries(inner.map(k=>[k,{x:rs[k].x,y:rs[k].y}])),movedSet:new Set(inner),els:inner.map(k=>[k,anyNodeEl(k)]),raf:0,pendingEv:null,moved:false};try{head.setPointerCapture(ev.pointerId);}catch{}});
+      rz.addEventListener('pointerdown',ev=>{if(ev.button!==0)return;ev.preventDefault();ev.stopPropagation();gDrag={id:g.id,mode:'size',sx:ev.clientX,sy:ev.clientY,orig:{x:g.x,y:g.y,w:g.w,h:g.h},nodes:{},movedSet:null,els:[],raf:0,pendingEv:null,moved:false};try{rz.setPointerCapture(ev.pointerId);}catch{}});
       for(const h of [head,rz]){h.addEventListener('pointermove',gMove);h.addEventListener('pointerup',gUp);h.addEventListener('click',ev=>ev.stopPropagation());}
       head.addEventListener('dblclick',ev=>{ev.stopPropagation();ev.preventDefault();selectGroupNodes(g);});head.addEventListener('contextmenu',ev=>{ev.preventDefault();ev.stopPropagation();groupMenu(g.id,ev);});
       layer.append(G);}}
@@ -912,20 +929,20 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
   function groupAt(pt){const hit=groupsOf().filter(g=>pt.x>=g.x&&pt.x<=g.x+g.w&&pt.y>=g.y&&pt.y<=g.y+g.h);return hit.sort((a,b)=>a.w*a.h-b.w*b.h)[0]||null;}
   /** 双击分组：选中组里的所有节点。 */
   function selectGroupNodes(g){const ids=nodesInGroup(g);gSel=ids.length?null:g.id;selection=new Set(ids);selectedEdge=null;selectedFeed=null;updateHint();lastCanvasSig='';drawCanvas();if(ids.length)notice(`已选中「${g.title}」里的 ${ids.length} 个节点`);}
-  function gMove(ev){if(!gDrag)return;const dx=(ev.clientX-gDrag.sx)/view.k,dy=(ev.clientY-gDrag.sy)/view.k;if(Math.abs(ev.clientX-gDrag.sx)+Math.abs(ev.clientY-gDrag.sy)>3)gDrag.moved=true;if(!gDrag.moved)return;const o=gDrag.orig,snap=ev.shiftKey?(v=>Math.round(v/GRID)*GRID):Math.round;
-    if(gDrag.mode==='move'){gLocal[gDrag.id]={x:snap(o.x+dx),y:snap(o.y+dy)};for(const [k,p] of Object.entries(gDrag.nodes)){localPos[k]={x:snap(p.x+dx),y:snap(p.y+dy)};anyNodeEl(k)?.setAttribute('transform',`translate(${localPos[k].x},${localPos[k].y})`);}redrawEdgesOnly();}
-    else gLocal[gDrag.id]={w:Math.max(160,snap(o.w+dx)),h:Math.max(90,snap(o.h+dy))};gApply(gDrag.id);renderMini();}
+  function applyGMove(ev){if(!gDrag)return;const dx=(ev.clientX-gDrag.sx)/view.k,dy=(ev.clientY-gDrag.sy)/view.k;if(Math.abs(ev.clientX-gDrag.sx)+Math.abs(ev.clientY-gDrag.sy)>3)gDrag.moved=true;if(!gDrag.moved)return;stageEl.classList.add('tc-node-dragging');const o=gDrag.orig,snap=ev.shiftKey?(v=>Math.round(v/GRID)*GRID):Math.round;
+    if(gDrag.mode==='move'){gLocal[gDrag.id]={x:snap(o.x+dx),y:snap(o.y+dy)};for(const [k,elNode] of gDrag.els){const p=gDrag.nodes[k];localPos[k]={x:snap(p.x+dx),y:snap(p.y+dy)};elNode?.setAttribute('transform',`translate(${localPos[k].x},${localPos[k].y})`);}redrawEdgesOnly(gDrag.movedSet);}
+    else gLocal[gDrag.id]={w:Math.max(160,snap(o.w+dx)),h:Math.max(90,snap(o.h+dy))};gApply(gDrag.id);scheduleMini();}
+  function gMove(ev){if(!gDrag)return;gDrag.pendingEv={clientX:ev.clientX,clientY:ev.clientY,shiftKey:ev.shiftKey};if(!gDrag.raf)gDrag.raf=requestAnimationFrame(()=>{if(!gDrag)return;gDrag.raf=0;const pev=gDrag.pendingEv;gDrag.pendingEv=null;if(pev)applyGMove(pev);});}
   /** 拖动中只改现有元素的属性（重画会丢掉指针捕获）。 */
   function gApply(id){const g=groupsOf().find(x=>x.id===id),G=$('tc-groups')?.querySelector(`[data-gid="${CSS.escape(id)}"]`);if(!g||!G)return;G.setAttribute('transform',`translate(${g.x},${g.y})`);const [box,head,,rz]=G.children;box.setAttribute('width',g.w);box.setAttribute('height',g.h);head.setAttribute('d',`M0,8 a8,8 0 0 1 8,-8 h${g.w-16} a8,8 0 0 1 8,8 v${GROUP_HEAD-8} h-${g.w} z`);rz.setAttribute('d',`M${g.w-2},${g.h-16} L${g.w-2},${g.h-2} L${g.w-16},${g.h-2} z`);}
-  function gUp(){if(!gDrag)return;const d=gDrag;gDrag=null;if(!d.moved){gSel=d.id;selection=new Set();selectedEdge=null;selectedFeed=null;updateHint();lastCanvasSig='';drawCanvas();return;}
+  function gUp(){if(!gDrag)return;if(gDrag.raf){cancelAnimationFrame(gDrag.raf);gDrag.raf=0;}if(gDrag.pendingEv){const pev=gDrag.pendingEv;gDrag.pendingEv=null;applyGMove(pev);}const d=gDrag;gDrag=null;stageEl.classList.remove('tc-node-dragging');if(!d.moved){gSel=d.id;selection=new Set();selectedEdge=null;selectedFeed=null;updateHint();lastCanvasSig='';drawCanvas();return;}
     const cur=gLocal[d.id]||{},next=(team().groups||[]).map(g=>g.id===d.id?{...g,...cur}:g),before=JSON.parse(JSON.stringify(team().groups||[])),nodes=Object.fromEntries(Object.keys(d.nodes).map(k=>[k,{...localPos[k]}]));
     (async()=>{try{await api('teamGroups',{groups:next});if(Object.keys(nodes).length)await saveLayoutMixed(nodes);record(d.mode==='move'?'移动分组':'调整分组大小',async()=>{await api('teamGroups',{groups:before});if(Object.keys(nodes).length)await setLayout(d.nodes);},async()=>{await api('teamGroups',{groups:next});if(Object.keys(nodes).length)await setLayout(nodes);});}catch(e){notice(e.message,true);}finally{gLocal={};lastCanvasSig='';drawCanvas();}})();}
-  canvasEl.addEventListener('pointermove',ev=>{lastWorldPt=toWorld(ev.clientX,ev.clientY);});
   canvasEl.addEventListener('pointerdown',ev=>{if(ev.button===0&&gSel&&!ev.target.closest?.('.tc-group')){gSel=null;drawGroups();}},true);
   // ---------- 复制 / 粘贴接口节点（Ctrl+C / Ctrl+V；Ctrl+Shift+V 连线一起粘） ----------
   function copySelection(){const ids=[...selection].filter(id=>providersOf()[id]);if(!ids.length)return false;const pp=providerPos(),x0=Math.min(...ids.map(k=>pp[k].x)),y0=Math.min(...ids.map(k=>pp[k].y));
     gClip={items:ids.map(k=>({src:k,type:providersOf()[k].type,name:providersOf()[k].name,config:JSON.parse(JSON.stringify(providersOf()[k].config||{})),dx:pp[k].x-x0,dy:pp[k].y-y0})),feeds:feedsOf().filter(f=>ids.includes(f.from)).map(f=>({from:f.from,to:f.to,port:f.port,mode:f.mode}))};notice(`已复制 ${ids.length} 个节点`);return true;}
-  async function pasteClip(withLinks){if(!gClip?.items.length)return;const at=lastWorldPt||toWorld(innerWidth/2,innerHeight/2),made=[],map={};
+  async function pasteClip(withLinks,atPt){if(!gClip?.items.length)return;const at=atPt||getLastWorldPt()||toWorld(innerWidth/2,innerHeight/2),made=[],map={};
     for(const it of gClip.items){try{const pos={x:Math.round(at.x+it.dx),y:Math.round(at.y+it.dy)},r=await api('portProvider',{type:it.type,...pos});await api('portProvider',{id:r.id,name:it.name,config:it.config});localPos[r.id]=pos;made.push(r.id);map[it.src]=r.id;}catch(e){notice(e.message,true);}}
     if(withLinks)for(const f of gClip.feeds){if(!map[f.from])continue;try{await api('portFeed',{from:map[f.from],to:f.to,port:f.port,...(f.mode?{mode:f.mode}:{})});}catch{}}
     selection=new Set(made);updateHint();lastCanvasSig='';drawCanvas();const snap=gClip;
@@ -972,9 +989,10 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
       if(!pc)drawPWidgets(g,id,p);else o.remove();
       const OY=pc?12:P_OUT_Y,pg=svg('g',{class:'tc-port tc-pout'+(users?' linked':''),transform:`translate(${PW},${OY})`});pg.append(svg('circle',{r:10,class:'tc-port-hit'}),svg('circle',{r:PORT_R,class:'tc-port-dot'}));
       pg.addEventListener('pointerdown',event=>{if(event.button!==0||spaceDown)return;event.preventDefault();event.stopPropagation();fwireStart({from:id,port,a:{x:PW,y:OY},provider:true},event);});pg.addEventListener('click',e=>e.stopPropagation());g.append(pg);
-      g.addEventListener('pointerdown',event=>{if(event.button!==0||spaceDown)return;event.stopPropagation();const cur={...positions(canvasNodes()),...providerPos()},group=selection.has(id)&&selection.size>1?[...selection]:[id];pDrag={id,sx:event.clientX,sy:event.clientY,orig:Object.fromEntries(group.filter(k=>cur[k]).map(k=>[k,{x:cur[k].x,y:cur[k].y}])),moved:false};try{g.setPointerCapture(event.pointerId);}catch{}});
-      g.addEventListener('pointermove',event=>{if(!pDrag||pDrag.id!==id)return;const dx=(event.clientX-pDrag.sx)/view.k,dy=(event.clientY-pDrag.sy)/view.k;if(Math.abs(event.clientX-pDrag.sx)+Math.abs(event.clientY-pDrag.sy)>3)pDrag.moved=true;if(!pDrag.moved)return;const snap=event.shiftKey?(v=>Math.round(v/GRID)*GRID):Math.round;for(const [k,o] of Object.entries(pDrag.orig)){localPos[k]={x:snap(o.x+dx),y:snap(o.y+dy)};anyNodeEl(k)?.setAttribute('transform',`translate(${localPos[k].x},${localPos[k].y})`);}redrawEdgesOnly();renderMini();});
-      g.addEventListener('pointerup',event=>{if(!pDrag||pDrag.id!==id)return;const d=pDrag;pDrag=null;if(d.moved){const next=Object.fromEntries(Object.keys(d.orig).map(k=>[k,{...localPos[k]}]));saveLayoutMixed(next).then(()=>record('移动',()=>setLayout(d.orig),()=>setLayout(next))).catch(e=>notice(e.message,true));drawCanvas();}else{if(event.shiftKey||event.ctrlKey||event.metaKey){selection.has(id)?selection.delete(id):selection.add(id);}else selection=new Set([id]);selectedEdge=null;selectedFeed=null;updateHint();drawCanvas();}});
+      g.addEventListener('pointerdown',event=>{if(event.button!==0||spaceDown)return;event.stopPropagation();const cur={...positions(canvasNodes()),...providerPos()},group=(selection.has(id)&&selection.size>1?[...selection]:[id]).filter(k=>cur[k]);pDrag={id,sx:event.clientX,sy:event.clientY,orig:Object.fromEntries(group.map(k=>[k,{x:cur[k].x,y:cur[k].y}])),movedSet:new Set(group),els:group.map(k=>[k,k===id?g:anyNodeEl(k)]),raf:0,pendingEv:null,moved:false};try{g.setPointerCapture(event.pointerId);}catch{}});
+      const applyPDrag=event=>{if(!pDrag||pDrag.id!==id)return;const dx=(event.clientX-pDrag.sx)/view.k,dy=(event.clientY-pDrag.sy)/view.k;if(Math.abs(event.clientX-pDrag.sx)+Math.abs(event.clientY-pDrag.sy)>3)pDrag.moved=true;if(!pDrag.moved)return;stageEl.classList.add('tc-node-dragging');const snap=event.shiftKey?(v=>Math.round(v/GRID)*GRID):Math.round;for(const [k,elNode] of pDrag.els){const o=pDrag.orig[k];localPos[k]={x:snap(o.x+dx),y:snap(o.y+dy)};elNode?.setAttribute('transform',`translate(${localPos[k].x},${localPos[k].y})`);}redrawEdgesOnly(pDrag.movedSet);scheduleMini();};
+      g.addEventListener('pointermove',event=>{if(!pDrag||pDrag.id!==id)return;pDrag.pendingEv={clientX:event.clientX,clientY:event.clientY,shiftKey:event.shiftKey};if(!pDrag.raf)pDrag.raf=requestAnimationFrame(()=>{if(!pDrag)return;pDrag.raf=0;const pev=pDrag.pendingEv;pDrag.pendingEv=null;if(pev)applyPDrag(pev);});});
+      g.addEventListener('pointerup',event=>{if(!pDrag||pDrag.id!==id)return;if(pDrag.raf){cancelAnimationFrame(pDrag.raf);pDrag.raf=0;}if(pDrag.pendingEv){const pev=pDrag.pendingEv;pDrag.pendingEv=null;applyPDrag(pev);}const d=pDrag;pDrag=null;stageEl.classList.remove('tc-node-dragging');if(d.moved){const next=Object.fromEntries(Object.keys(d.orig).map(k=>[k,{...localPos[k]}]));saveLayoutMixed(next).then(()=>record('移动',()=>setLayout(d.orig),()=>setLayout(next))).catch(e=>notice(e.message,true));drawCanvas();}else{if(event.shiftKey||event.ctrlKey||event.metaKey){selection.has(id)?selection.delete(id):selection.add(id);}else selection=new Set([id]);selectedEdge=null;selectedFeed=null;updateHint();drawCanvas();}});
       g.addEventListener('dblclick',event=>{event.stopPropagation();if(event.target.closest?.('.tc-pnode-titlehit'))startProviderRename(id);});
       g.addEventListener('contextmenu',event=>{event.preventDefault();event.stopPropagation();providerMenu(id,event);});
       g.addEventListener('keydown',event=>{if(event.target!==g)return;if(event.key==='F2'||event.key==='Enter'){event.preventDefault();startProviderRename(id);}else if(event.key==='Delete'||event.key==='Backspace'){event.preventDefault();event.stopPropagation();deleteProvider(id);}});
@@ -1021,8 +1039,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
       lastCanvasSig='';drawCanvas();return;}
     const input={from:w.from,to:w.target,port:w.port,...(w.out?{out:w.out}:{})};
     try{const r=await act('portFeed',input),old=r.replaced||[];record('接线',async()=>{await api('portUnfeed',{id:r.feed.id});for(const f of old)await api('portFeed',{from:f.from,to:f.to,port:f.port,out:f.out,mode:f.mode});},()=>api('portFeed',input));}catch{}lastCanvasSig='';drawCanvas();}
-  canvasEl.addEventListener('pointermove',event=>{if(fwire)fwireMove(event);});
-  canvasEl.addEventListener('pointerup',event=>{if(fwire)void fwireEnd();});
+  canvasEl.addEventListener('pointerup',event=>{if(fwire){if(stageMoveRaf){cancelAnimationFrame(stageMoveRaf);stageMoveRaf=0;}if(stagePendingEv){const pev=stagePendingEv;stagePendingEv=null;applyCanvasMove(pev);}void fwireEnd();}});
   document.addEventListener('keydown',event=>{if(page!=='canvas'||event.target.closest?.('input,textarea,select'))return;
     if(fwire&&event.key==='Escape'){event.preventDefault();fwireCancel();drawCanvas();return;}
     if((event.key==='Delete'||event.key==='Backspace')&&selectedFeed){event.preventDefault();event.stopImmediatePropagation();const f=feedsOf().find(x=>x.id===selectedFeed);void unfeed(f?[f]:[]).then(()=>drawCanvas());return;}
@@ -1166,16 +1183,18 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
 
   // ---------- 小地图 ----------
   var MINI_W=180,MINI_H=116,miniMap=null,miniFrozen=null;
-  function renderMini(){const svgEl=$('tc-mini');if(!svgEl||page!=='canvas')return;const pos=positions(canvasNodes()),r=canvasEl.getBoundingClientRect(),vw={x:-view.x/view.k,y:-view.y/view.k,w:(r.width||800)/view.k,h:(r.height||500)/view.k};
+  function renderMini(){const svgEl=$('tc-mini');if(!svgEl||page!=='canvas')return;const pos=positions(canvasNodes()),r=getCanvasRect(),vw={x:-view.x/view.k,y:-view.y/view.k,w:(r.width||800)/view.k,h:(r.height||500)/view.k};
     const items=Object.entries(pos),extra=aiRects();$('tc-minimap').hidden=!items.length&&!extra.length;if(!items.length&&!extra.length)return;
     const all=[...items.map(([,p])=>({x:p.x,y:p.y,w:NODE_W,h:p.h})),...extra];
     let x1=Math.min(vw.x,...all.map(p=>p.x)),y1=Math.min(vw.y,...all.map(p=>p.y)),x2=Math.max(vw.x+vw.w,...all.map(p=>p.x+p.w)),y2=Math.max(vw.y+vw.h,...all.map(p=>p.y+p.h));
     const pad=40;x1-=pad;y1-=pad;x2+=pad;y2+=pad;const k=Math.min(MINI_W/(x2-x1),MINI_H/(y2-y1)),ox=(MINI_W-(x2-x1)*k)/2,oy=(MINI_H-(y2-y1)*k)/2;miniMap={x1,y1,k,ox,oy};
-    const g=$('tc-mini-nodes');g.replaceChildren();for(const [id,p] of items){const n=svg('rect',{x:ox+(p.x-x1)*k,y:oy+(p.y-y1)*k,width:Math.max(2,NODE_W*k),height:Math.max(2,p.h*k),rx:1.5,class:'tc-mini-node'+(selection.has(id)?' selected':'')});n.style.fill=colorOf(id);g.append(n);}
-    for(const r of extra){const n=svg('rect',{x:ox+(r.x-x1)*k,y:oy+(r.y-y1)*k,width:Math.max(2,r.w*k),height:Math.max(2,r.h*k),rx:1.5,class:'tc-mini-ai'+(r.kind?' '+r.kind:'')});g.append(n);}
+    const g=$('tc-mini-nodes'),existing=g.children;let ri=0;const acq=()=>{if(ri<existing.length)return existing[ri++];const created=svg('rect',{rx:1.5});g.append(created);ri++;return created;};
+    for(const [id,p] of items){const n=acq();n.setAttribute('x',ox+(p.x-x1)*k);n.setAttribute('y',oy+(p.y-y1)*k);n.setAttribute('width',Math.max(2,NODE_W*k));n.setAttribute('height',Math.max(2,p.h*k));n.setAttribute('class','tc-mini-node'+(selection.has(id)?' selected':''));n.style.fill=colorOf(id);}
+    for(const r2 of extra){const n=acq();n.setAttribute('x',ox+(r2.x-x1)*k);n.setAttribute('y',oy+(r2.y-y1)*k);n.setAttribute('width',Math.max(2,r2.w*k));n.setAttribute('height',Math.max(2,r2.h*k));n.setAttribute('class','tc-mini-ai'+(r2.kind?' '+r2.kind:''));n.style.fill='';}
+    while(existing.length>ri)existing[existing.length-1].remove();
     const v=$('tc-mini-view');v.setAttribute('x',ox+(vw.x-x1)*k);v.setAttribute('y',oy+(vw.y-y1)*k);v.setAttribute('width',vw.w*k);v.setAttribute('height',vw.h*k);}
-  function miniGo(event){const M=miniFrozen||miniMap;if(!M)return;const b=$('tc-mini').getBoundingClientRect(),wx=M.x1+(event.clientX-b.left-M.ox)/M.k,wy=M.y1+(event.clientY-b.top-M.oy)/M.k,r=canvasEl.getBoundingClientRect();view.x=r.width/2-wx*view.k;view.y=r.height/2-wy*view.k;applyView();saveView();}
-  {const mm=$('tc-minimap');if(mm){let on=false;mm.addEventListener('pointerdown',e=>{if(e.button!==0)return;e.preventDefault();e.stopPropagation();on=true;mm.setPointerCapture(e.pointerId);miniFrozen=miniMap;miniGo(e);});mm.addEventListener('pointermove',e=>{if(on)miniGo(e);});const off=()=>{on=false;miniFrozen=null;renderMini();};mm.addEventListener('pointerup',off);mm.addEventListener('pointercancel',off);mm.addEventListener('wheel',e=>{e.preventDefault();e.stopPropagation();},{passive:false});}}
+  function miniGo(event,fast=false){const M=miniFrozen||miniMap;if(!M)return;const b=$('tc-mini').getBoundingClientRect(),wx=M.x1+(event.clientX-b.left-M.ox)/M.k,wy=M.y1+(event.clientY-b.top-M.oy)/M.k,r=getCanvasRect();view.x=r.width/2-wx*view.k;view.y=r.height/2-wy*view.k;applyView(fast);saveView();}
+  {const mm=$('tc-minimap');if(mm){let on=false,mmRaf=0,mmEv=null;mm.addEventListener('pointerdown',e=>{if(e.button!==0)return;e.preventDefault();e.stopPropagation();on=true;mm.setPointerCapture(e.pointerId);miniFrozen=miniMap;miniGo(e,true);});mm.addEventListener('pointermove',e=>{if(!on)return;mmEv={clientX:e.clientX,clientY:e.clientY};if(!mmRaf)mmRaf=requestAnimationFrame(()=>{mmRaf=0;const pev=mmEv;mmEv=null;if(on&&pev)miniGo(pev,true);});});const off=()=>{if(mmRaf){cancelAnimationFrame(mmRaf);mmRaf=0;}if(on&&mmEv)miniGo(mmEv,false);mmEv=null;on=false;miniFrozen=null;renderMini();};mm.addEventListener('pointerup',off);mm.addEventListener('pointercancel',off);mm.addEventListener('wheel',e=>{e.preventDefault();e.stopPropagation();},{passive:false});}}
 
   // ---------- 成员编辑（右侧抽屉） ----------
   function fillRoles(value){const select=$('tc-role');select.replaceChildren();for(const r of data.roles||[])if(r.id!=='observer')select.append(option(r.id,r.name));select.append(option('__new','＋ 新建岗位…'));select.value=value&&[...select.options].some(o=>o.value===value)?value:(select.options[0]?.value||'__new');$('tc-new-role').hidden=select.value!=='__new';}
@@ -1232,9 +1251,10 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
     const clamp=()=>{const w=iw*base*z,h=ih*base*z;ox=Math.min(0,Math.max(S-w,ox));oy=Math.min(0,Math.max(S-h,oy));};
     const draw=()=>{clamp();ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,S,S);ctx.imageSmoothingQuality='high';ctx.drawImage(img,ox,oy,iw*base*z,ih*base*z);wrap.dataset.crop=[Math.round(-ox/(base*z)),Math.round(-oy/(base*z)),Math.round(S/(base*z))].join(',');};
     const setZoom=(nz,cx=S/2,cy=S/2)=>{nz=Math.min(4,Math.max(1,nz));const k=nz/z;ox=cx-(cx-ox)*k;oy=cy-(cy-oy)*k;z=nz;zoom.value=String(z);draw();};
+    let cropRaf=0;
     stage.addEventListener('pointerdown',e=>{if(e.button!==0)return;e.preventDefault();dragAt={x:e.clientX,y:e.clientY,ox,oy};try{stage.setPointerCapture(e.pointerId);}catch{}});
-    stage.addEventListener('pointermove',e=>{if(!dragAt)return;ox=dragAt.ox+e.clientX-dragAt.x;oy=dragAt.oy+e.clientY-dragAt.y;draw();});
-    const up=()=>{dragAt=null;};stage.addEventListener('pointerup',up);stage.addEventListener('pointercancel',up);
+    stage.addEventListener('pointermove',e=>{if(!dragAt)return;ox=dragAt.ox+e.clientX-dragAt.x;oy=dragAt.oy+e.clientY-dragAt.y;if(!cropRaf)cropRaf=requestAnimationFrame(()=>{cropRaf=0;draw();});});
+    const up=()=>{if(cropRaf){cancelAnimationFrame(cropRaf);cropRaf=0;draw();}dragAt=null;};stage.addEventListener('pointerup',up);stage.addEventListener('pointercancel',up);
     stage.addEventListener('wheel',e=>{e.preventDefault();const r=stage.getBoundingClientRect();setZoom(z*Math.exp(-e.deltaY*0.0015),e.clientX-r.left,e.clientY-r.top);},{passive:false});
     zoom.addEventListener('input',()=>setZoom(Number(zoom.value)));
     const result=()=>{const out=document.createElement('canvas');out.width=out.height=OUT;const o=out.getContext('2d'),sc=base*z;o.imageSmoothingQuality='high';o.drawImage(img,-ox/sc,-oy/sc,S/sc,S/sc,0,0,OUT,OUT);let u=out.toDataURL('image/webp',0.9);if(!/^data:image\/webp;base64,/.test(u))u=out.toDataURL('image/png');return u;};
@@ -1629,10 +1649,12 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
       ]:[]),
       mk('✕ 关闭',()=>{host.hidden=true;host.replaceChildren();})
     );
-    stage.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.min(8,Math.max(0.25,+(zoom*(e.deltaY<0?1.15:0.87)).toFixed(2)));applyTf();},{passive:false});
+    let lbRaf=0;
+    const scheduleLbTf=()=>{if(!lbRaf)lbRaf=requestAnimationFrame(()=>{lbRaf=0;applyTf();});};
+    stage.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.min(8,Math.max(0.25,+(zoom*(e.deltaY<0?1.15:0.87)).toFixed(2)));scheduleLbTf();},{passive:false});
     img.addEventListener('pointerdown',e=>{e.preventDefault();draggingImg={x:e.clientX-panX,y:e.clientY-panY};img.setPointerCapture?.(e.pointerId);});
-    img.addEventListener('pointermove',e=>{if(!draggingImg)return;panX=e.clientX-draggingImg.x;panY=e.clientY-draggingImg.y;applyTf();});
-    img.addEventListener('pointerup',()=>{draggingImg=null;});
+    img.addEventListener('pointermove',e=>{if(!draggingImg)return;panX=e.clientX-draggingImg.x;panY=e.clientY-draggingImg.y;scheduleLbTf();});
+    img.addEventListener('pointerup',()=>{if(lbRaf){cancelAnimationFrame(lbRaf);lbRaf=0;applyTf();}draggingImg=null;});
     host.onclick=e=>{if(e.target===host||e.target===stage){host.hidden=true;host.replaceChildren();}};
     host.append(bar,stage);host.tabIndex=-1;host.focus({preventScroll:true});
     host.onkeydown=e=>{if(e.altKey||e.metaKey||e.ctrlKey)return;if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();e.stopPropagation();jump(e.key==='ArrowLeft'?-1:1);}else if(e.key==='Escape'){e.stopPropagation();host.hidden=true;host.replaceChildren();}};
@@ -2765,9 +2787,10 @@ details.tc-att-body>summary::before{content:'▸ ';}details.tc-att-body[open]>su
     if (e.button !== 0) return; e.stopPropagation();
     const head = e.currentTarget; head.setPointerCapture(e.pointerId);
     const els = [...document.querySelectorAll('#cv-items [data-g]')].filter((n) => n.dataset.g === g.id);
-    dragging = { id: g.id, sx: e.clientX, sy: e.clientY, x: g.x, y: g.y, moved: false, dx: 0, dy: 0 };
-    const move = (ev) => { const k = CV.view().k, dx = (ev.clientX - dragging.sx) / k, dy = (ev.clientY - dragging.sy) / k; if (Math.abs(dx) + Math.abs(dy) > 2) dragging.moved = true; dragging.dx = dx; dragging.dy = dy; for (const n of els) n.style.transform = `translate(${dx}px, ${dy}px)`; };
-    const up = () => { head.removeEventListener('pointermove', move); head.removeEventListener('pointerup', up); head.removeEventListener('pointercancel', up); const d = dragging; dragging = null; if (d?.moved) { localGroups[g.id] = { x: Math.round(d.x + d.dx), y: Math.round(d.y + d.dy) }; renderCanvas(); call('layout', { groups: { [g.id]: localGroups[g.id] } }).catch(() => {}); } };
+    dragging = { id: g.id, sx: e.clientX, sy: e.clientY, x: g.x, y: g.y, moved: false, dx: 0, dy: 0, raf: 0 };
+    const applyGrpTf = () => { if (!dragging) return; dragging.raf = 0; for (const n of els) n.style.transform = `translate3d(${dragging.dx}px, ${dragging.dy}px, 0)`; };
+    const move = (ev) => { const k = CV.view().k, dx = (ev.clientX - dragging.sx) / k, dy = (ev.clientY - dragging.sy) / k; if (Math.abs(dx) + Math.abs(dy) > 2) dragging.moved = true; dragging.dx = dx; dragging.dy = dy; if (!dragging.raf) dragging.raf = requestAnimationFrame(applyGrpTf); };
+    const up = () => { head.removeEventListener('pointermove', move); head.removeEventListener('pointerup', up); head.removeEventListener('pointercancel', up); if (dragging?.raf) { cancelAnimationFrame(dragging.raf); applyGrpTf(); } const d = dragging; dragging = null; if (d?.moved) { localGroups[g.id] = { x: Math.round(d.x + d.dx), y: Math.round(d.y + d.dy) }; renderCanvas(); call('layout', { groups: { [g.id]: localGroups[g.id] } }).catch(() => {}); } };
     head.addEventListener('pointermove', move); head.addEventListener('pointerup', up); head.addEventListener('pointercancel', up);
   }
   // canvas-toolbar-edit: 自动排列＝成员按上下级排好 + AI 分组回默认位置；居中＝选中的 AI / 成员，没选时当前项目

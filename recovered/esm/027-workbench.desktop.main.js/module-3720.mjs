@@ -2154,7 +2154,19 @@ var Layout = class extends Disposable {
               return;
             }
             moved = true;
-            sv.ocResizeSingleSidebar(dragSt, dx, 28);
+            pendingDx = dx;
+            if (!dragRaf) {
+              dragRaf = mainWindow.requestAnimationFrame(applySeamDrag);
+            }
+          };
+          let pendingDx = null;
+          let dragRaf = 0;
+          const applySeamDrag = () => {
+            dragRaf = 0;
+            if (pendingDx === null) return;
+            const curDx = pendingDx;
+            pendingDx = null;
+            sv.ocResizeSingleSidebar(dragSt, curDx, 28);
             sv.distributeEmptySpace();
             sv.layoutViews();
             const curOuterRect = sv.viewItems[entry.outerIdx].container?.getBoundingClientRect?.();
@@ -2163,12 +2175,25 @@ var Layout = class extends Disposable {
               pill.style.left = Math.round(isLeft ? curOuterRect.right + curTargetSize : curOuterRect.left - curTargetSize) + "px";
             }
           };
+          globalThis.__ocSashDragging = (globalThis.__ocSashDragging || 0) + 1;
+          mainWindow.document?.body?.classList?.add("oc-sash-dragging");
           const finish = () => {
+            if (dragRaf) {
+              mainWindow.cancelAnimationFrame(dragRaf);
+              dragRaf = 0;
+            }
+            if (pendingDx !== null) {
+              applySeamDrag();
+            }
             mainWindow.removeEventListener("mousemove", onMove, true);
             mainWindow.removeEventListener("mouseup", onUp, true);
             mainWindow.removeEventListener("blur", finish);
             pill.classList.remove("dragging");
             this.mainContainer.classList.remove("oc-corner-prio-dragging");
+            globalThis.__ocSashDragging = Math.max(0, (globalThis.__ocSashDragging || 1) - 1);
+            if (!globalThis.__ocSashDragging) {
+              mainWindow.document?.body?.classList?.remove("oc-sash-dragging");
+            }
             activeDrag = false;
             if (!moved) {
               // Single click: restore collapsed inner sidebar at its remembered width without touching outer sidebars
@@ -2231,7 +2256,30 @@ var Layout = class extends Disposable {
   ocComposePanelAlignment(leftPanelOwns, rightPanelOwns) {
     return leftPanelOwns && rightPanelOwns ? "justify" : leftPanelOwns ? "left" : rightPanelOwns ? "right" : "center";
   }
-  ocHitPanelCornerSeam(clientX, clientY, target) {
+  ocGetCornerSeamRects() {
+    const now = Date.now();
+    if (this._ocCornerRectCache && now - this._ocCornerRectCacheAt < 150) {
+      return this._ocCornerRectCache;
+    }
+    const pEl = this.getPart("workbench.parts.panel" /* PANEL_PART */)?.getContainer?.();
+    if (!pEl) {
+      this._ocCornerRectCache = null;
+      this._ocCornerRectCacheAt = now;
+      return null;
+    }
+    const pRect = pEl.getBoundingClientRect();
+    const sidePos = this.getSideBarPosition();
+    const leftPartId = sidePos === 0 /* LEFT */ ? "workbench.parts.sidebar" /* SIDEBAR_PART */ : "workbench.parts.auxiliarybar" /* AUXILIARYBAR_PART */;
+    const rightPartId = sidePos === 0 /* LEFT */ ? "workbench.parts.auxiliarybar" /* AUXILIARYBAR_PART */ : "workbench.parts.sidebar" /* SIDEBAR_PART */;
+    const lEl = this.isVisible(leftPartId) ? this.getPart(leftPartId)?.getContainer?.() : null;
+    const rEl = this.isVisible(rightPartId) ? this.getPart(rightPartId)?.getContainer?.() : null;
+    const lRect = lEl ? lEl.getBoundingClientRect() : null;
+    const rRect = rEl ? rEl.getBoundingClientRect() : null;
+    this._ocCornerRectCache = { pRect, lRect, rRect };
+    this._ocCornerRectCacheAt = now;
+    return this._ocCornerRectCache;
+  }
+  ocHitPanelCornerSeam(clientX, clientY, target, forceFresh = false) {
     const panelPos = this.getPanelPosition();
     if (!isHorizontal(panelPos) || !this.isVisible("workbench.parts.panel" /* PANEL_PART */) || this.isPanelMaximized() || this.isZenModeActive()) {
       return null;
@@ -2244,21 +2292,17 @@ var Layout = class extends Disposable {
     if (!isSashTarget && target?.closest?.(".action-item, button, .monaco-button, input, textarea, select, a, .tab, .monaco-scrollbar .slider")) {
       return null;
     }
-    const pEl = this.getPart("workbench.parts.panel" /* PANEL_PART */)?.getContainer?.();
-    if (!pEl) {
+    if (forceFresh) {
+      this._ocCornerRectCache = null;
+    }
+    const rects = this.ocGetCornerSeamRects();
+    if (!rects) {
       return null;
     }
-    const pRect = pEl.getBoundingClientRect();
+    const { pRect, lRect, rRect } = rects;
     if (pRect.width < 60 || pRect.height < 48) {
       return null;
     }
-    const sidePos = this.getSideBarPosition();
-    const leftPartId = sidePos === 0 /* LEFT */ ? "workbench.parts.sidebar" /* SIDEBAR_PART */ : "workbench.parts.auxiliarybar" /* AUXILIARYBAR_PART */;
-    const rightPartId = sidePos === 0 /* LEFT */ ? "workbench.parts.auxiliarybar" /* AUXILIARYBAR_PART */ : "workbench.parts.sidebar" /* SIDEBAR_PART */;
-    const lEl = this.isVisible(leftPartId) ? this.getPart(leftPartId)?.getContainer?.() : null;
-    const rEl = this.isVisible(rightPartId) ? this.getPart(rightPartId)?.getContainer?.() : null;
-    const lRect = lEl ? lEl.getBoundingClientRect() : null;
-    const rRect = rEl ? rEl.getBoundingClientRect() : null;
     const align = this.getPanelAlignment();
     const leftPanelOwns = align === "left" || align === "justify";
     const rightPanelOwns = align === "right" || align === "justify";
@@ -2330,7 +2374,34 @@ var Layout = class extends Disposable {
     (doc.body ?? this.mainContainer).appendChild(seamEl);
     (doc.body ?? this.mainContainer).appendChild(previewEl);
     let dragSession = null;
+    let hoverRaf = 0;
+    let pendingHover = null;
+    let hoverActive = false;
+    const invalidateRects = () => {
+      this._ocCornerRectCache = null;
+    };
+    if (typeof this.onDidLayoutMainContainer === "function") {
+      this._register(this.onDidLayoutMainContainer(invalidateRects));
+    }
+    if (typeof this.onDidChangePartVisibility === "function") {
+      this._register(this.onDidChangePartVisibility(invalidateRects));
+    }
+    if (typeof this.onDidChangePanelAlignment === "function") {
+      this._register(this.onDidChangePanelAlignment(invalidateRects));
+    }
+    if (typeof this.onDidChangePanelPosition === "function") {
+      this._register(this.onDidChangePanelPosition(invalidateRects));
+    }
     const clearHover = () => {
+      if (hoverRaf) {
+        mainWindow.cancelAnimationFrame(hoverRaf);
+        hoverRaf = 0;
+      }
+      pendingHover = null;
+      if (!hoverActive) {
+        return;
+      }
+      hoverActive = false;
       seamEl.classList.remove("visible");
       this.mainContainer.classList.remove("oc-corner-seam-hover");
       if (!dragSession) {
@@ -2344,18 +2415,29 @@ var Layout = class extends Disposable {
       el.style.height = Math.max(0, r[3]) + "px";
     };
     const onHoverMove = (e) => {
-      if (dragSession || e.buttons !== 0) {
+      if (dragSession || e.buttons !== 0 || globalThis.__ocSashDragging > 0) {
+        if (hoverActive) clearHover();
         return;
       }
-      const hit = this.ocHitPanelCornerSeam(e.clientX, e.clientY, e.target);
-      if (!hit) {
-        clearHover();
-        return;
+      pendingHover = { clientX: e.clientX, clientY: e.clientY, target: e.target };
+      if (!hoverRaf) {
+        hoverRaf = mainWindow.requestAnimationFrame(() => {
+          hoverRaf = 0;
+          const p = pendingHover;
+          pendingHover = null;
+          if (!p || dragSession || globalThis.__ocSashDragging > 0) return;
+          const hit = this.ocHitPanelCornerSeam(p.clientX, p.clientY, p.target, false);
+          if (!hit) {
+            clearHover();
+            return;
+          }
+          hoverActive = true;
+          placeBox(seamEl, hit.seamRect);
+          seamEl.classList.add("visible");
+          this.mainContainer.classList.add("oc-corner-seam-hover");
+          this.mainContainer.style.cursor = hit.cursor;
+        });
       }
-      placeBox(seamEl, hit.seamRect);
-      seamEl.classList.add("visible");
-      this.mainContainer.classList.add("oc-corner-seam-hover");
-      this.mainContainer.style.cursor = hit.cursor;
     };
     const endDrag = (cancel) => {
       if (!dragSession) {
@@ -2380,7 +2462,7 @@ var Layout = class extends Disposable {
       if (e.button !== 0 || e.altKey || e.ctrlKey || e.metaKey || dragSession) {
         return;
       }
-      const hit = this.ocHitPanelCornerSeam(e.clientX, e.clientY, e.target);
+      const hit = this.ocHitPanelCornerSeam(e.clientX, e.clientY, e.target, true);
       if (!hit) {
         return;
       }
@@ -3238,6 +3320,15 @@ var AllDeEditorAreaDock = class extends Disposable {
       win.addEventListener(type, fn, true);
       session.disposers.push(() => win.removeEventListener(type, fn, true));
     };
+    let moveRaf = 0;
+    let pendingPt = null;
+    session.disposers.push(() => {
+      if (moveRaf) {
+        win.cancelAnimationFrame(moveRaf);
+        moveRaf = 0;
+      }
+      pendingPt = null;
+    });
     listen("mousemove", (ev) => {
       if (!session.active) {
         if (Math.abs(ev.clientX - session.startX) + Math.abs(ev.clientY - session.startY) < 6) {
@@ -3249,9 +3340,28 @@ var AllDeEditorAreaDock = class extends Disposable {
         }
       }
       ev.preventDefault();
-      this.updateTarget(session, ev.clientX, ev.clientY);
+      pendingPt = { x: ev.clientX, y: ev.clientY };
+      if (!moveRaf) {
+        moveRaf = win.requestAnimationFrame(() => {
+          moveRaf = 0;
+          const pt = pendingPt;
+          pendingPt = null;
+          if (pt && this.session === session && session.active) {
+            this.updateTarget(session, pt.x, pt.y);
+          }
+        });
+      }
     });
     listen("mouseup", (ev) => {
+      if (moveRaf) {
+        win.cancelAnimationFrame(moveRaf);
+        moveRaf = 0;
+      }
+      if (pendingPt && session.active) {
+        const pt = pendingPt;
+        pendingPt = null;
+        this.updateTarget(session, pt.x, pt.y);
+      }
       const target = session.active ? session.current : void 0;
       if (session.active) {
         ev.preventDefault();
@@ -3325,6 +3435,12 @@ var AllDeEditorAreaDock = class extends Disposable {
       }
       break;
     }
+    const hitKey = found ? `${found.target}:${found.direction}` : "";
+    if (session.lastHitKey === hitKey) {
+      session.current = found;
+      return;
+    }
+    session.lastHitKey = hitKey;
     for (const c of session.candidates) {
       c.box.classList.toggle("hovered", !!found && c.target === found.target);
     }

@@ -327,7 +327,10 @@ var Sash = class _Sash extends Disposable {
     if (!this.state) {
       return;
     }
-    const iframes = this.el.ownerDocument.getElementsByTagName("iframe");
+    const iframes = [
+      ...this.el.ownerDocument.getElementsByTagName("iframe"),
+      ...this.el.ownerDocument.getElementsByTagName("webview")
+    ];
     for (const iframe of iframes) {
       iframe.classList.add(PointerEventsDisabledCssClass);
     }
@@ -340,6 +343,7 @@ var Sash = class _Sash extends Disposable {
     // AllDe chat-narrow-resize-20261124: mark an active sash drag so heavy relayout work (chat input pickers, markdown tables, part title probes)
     // can be throttled/deferred while dragging; body.oc-sash-dragging also switches off size transitions in CSS.
     const ocSashDoc = this.el.ownerDocument;
+    const ocSashWin = ocSashDoc.defaultView || globalThis;
     globalThis.__ocSashDragging = (globalThis.__ocSashDragging || 0) + 1;
     ocSashDoc.body?.classList.add("oc-sash-dragging");
     const style = createStyleSheet(this.el);
@@ -371,13 +375,47 @@ var Sash = class _Sash extends Disposable {
     if (!isMultisashResize) {
       this.onDidEnablementChange.event(updateStyle, null, disposables);
     }
+    let ocPendingMove = null;
+    let ocMoveRaf = 0;
+    const flushPendingMove = () => {
+      if (ocMoveRaf && typeof ocSashWin.cancelAnimationFrame === "function") {
+        ocSashWin.cancelAnimationFrame(ocMoveRaf);
+        ocMoveRaf = 0;
+      }
+      if (ocPendingMove) {
+        const nextEvt = ocPendingMove;
+        ocPendingMove = null;
+        this._onDidChange.fire(nextEvt);
+      }
+    };
+    disposables.add(toDisposable(() => {
+      if (ocMoveRaf && typeof ocSashWin.cancelAnimationFrame === "function") {
+        ocSashWin.cancelAnimationFrame(ocMoveRaf);
+      }
+      ocMoveRaf = 0;
+      ocPendingMove = null;
+    }));
     const onPointerMove = (e) => {
       EventHelper.stop(e, false);
-      const event2 = { startX, currentX: e.pageX, startY, currentY: e.pageY, altKey };
-      this._onDidChange.fire(event2);
+      ocPendingMove = { startX, currentX: e.pageX, startY, currentY: e.pageY, altKey };
+      if (typeof ocSashWin.requestAnimationFrame !== "function") {
+        flushPendingMove();
+        return;
+      }
+      if (!ocMoveRaf) {
+        ocMoveRaf = ocSashWin.requestAnimationFrame(() => {
+          ocMoveRaf = 0;
+          if (ocPendingMove) {
+            const nextEvt = ocPendingMove;
+            ocPendingMove = null;
+            this._onDidChange.fire(nextEvt);
+          }
+        });
+      }
     };
     const onPointerUp = (e) => {
       EventHelper.stop(e, false);
+      flushPendingMove();
       style.remove();
       this.el.classList.remove("active");
       this._onDidEnd.fire();

@@ -999,7 +999,7 @@ html body.tc-body.oc-rd #page-chat .tc-at-pop { border-radius: var(--rd-r); box-
    ===================================================================== */
 html body.tc-body.oc-rd #page-canvas, html body.tc-body.oc-rd #page-canvas .tc-stage, html body.tc-body.oc-rd #page-canvas .tc-scroll { background: var(--vscode-editor-background); }
 html body.tc-body.oc-rd #page-canvas .tc-grid-dot { fill: var(--vscode-editorWhitespace-foreground, var(--vscode-descriptionForeground)); opacity: .28; }
-html body.tc-body.oc-rd #page-canvas .tc-node-box { fill: var(--rd-card); stroke: var(--rd-line); stroke-width: 1; filter: drop-shadow(0 1px 3px var(--vscode-widget-shadow, rgba(0,0,0,.25))); }
+html body.tc-body.oc-rd #page-canvas .tc-node-box { fill: var(--rd-card); stroke: var(--rd-line); stroke-width: 1; filter: none; }
 html body.tc-body.oc-rd #page-canvas .tc-node:hover .tc-node-box { stroke: var(--vscode-focusBorder); stroke-opacity: .6; }
 html body.tc-body.oc-rd #page-canvas .tc-node.selected .tc-node-box { stroke: var(--vscode-focusBorder); stroke-width: 1.5; stroke-opacity: 1; }
 html body.tc-body.oc-rd #page-canvas .tc-node-head { fill: color-mix(in srgb, var(--vscode-foreground) 4%, var(--rd-card)); stroke: none; }
@@ -1794,3 +1794,7 @@ html body.tc-body #page-chat .tc-ax-speaker strong {
 }
 html body.tc-body #page-chat .tc-ax-body > :first-child { margin-top: 0; }
 html body.tc-body #page-chat .tc-ax-body > :last-child { margin-bottom: 0; }
+
+/* allde-canvas-drag-perf-20261221 */
+html body.tc-body.oc-rd #page-canvas :is(.tc-panning, .tc-node-dragging) :is(#cv-world, .tc-wlayer) { will-change: transform; }
+html body.tc-body.oc-rd #page-canvas :is(.tc-panning, .tc-node-dragging) :is(.cv-card, .cv-browser) { transition: none !important; box-shadow: none !important; }
