@@ -1566,7 +1566,7 @@ body.tc-body .tc-node-initial-text { fill: #fff; font-size: 10px; font-weight: 6
 body.tc-body .tc-node-avring { fill: none; stroke: var(--cs-wborder); stroke-width: 1; pointer-events: none; }
 body.tc-body .tc-node-state { font-weight: 400; fill: var(--cs-muted); animation: none; }
 body.tc-body .tc-slot-label { font-size: 11px; fill: var(--cs-muted); }
-body.tc-body .tc-widget-box { fill: var(--vscode-input-background, transparent); stroke: var(--vscode-input-border, var(--cs-wborder)); rx: 2px; transition: stroke var(--cs-fast); }
+body.tc-body .tc-widget-box { fill: var(--vscode-input-background, transparent); stroke: var(--vscode-input-border, var(--cs-wborder)); rx: 4px; transition: stroke var(--cs-fast); }
 body.tc-body .tc-widget.editable:hover .tc-widget-box { fill: var(--vscode-input-background, transparent); stroke: var(--cs-accent); }
 body.tc-body .tc-wtoggle-box, body.tc-body .tc-wmore-box { transition: fill var(--cs-fast), stroke var(--cs-fast); }
 body.tc-body .tc-wtoggle-knob { transition: cx var(--cs-fast) var(--cs-ease), fill var(--cs-fast); }

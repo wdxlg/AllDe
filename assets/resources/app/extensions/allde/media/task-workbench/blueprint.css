@@ -1,10 +1,59 @@
-/* Shared work.css owns typography, controls, tabs, split panes and themes. */
+/* Shared work.css owns typography, controls, tabs, split panes and themes.
+   Top header bar (.bp-bar) is styled 1:1 to match Team Collaboration (.tc-head in collaboration-native.css):
+   single 35px bar, segmented bordered tabs with codicon masks, left-inline project switcher, compact right actions. */
 .bp-bar .codicon, #bp-app .codicon, .rg-zoom .codicon { font-size:14px; flex:none; }
-.bp-bar .wk-icon-btn .codicon, #bp-app .wk-icon-btn .codicon { font-size:16px; }
-#bp-actions, #bp-history { flex-wrap:nowrap; max-width:100%; gap:4px; }
-.bp-picker { min-width:0; max-width:min(360px,36vw); }
-.bp-picker[aria-expanded=true] { background:var(--wk-hover); color:var(--wk-fg); }
+.bp-bar .wk-icon-btn .codicon, #bp-app .wk-icon-btn .codicon { font-size:15px; }
+:root {
+  --bp-ci-hierarchy: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><path d="M244 187H221L168 112H169Q177 113 182.5 107.5Q188 102 188 94V37Q188 30 182.5 24.5Q177 19 169 19H113Q105 19 99.5 24.5Q94 30 94 37V94Q94 102 99.5 107.5Q105 113 113 113L61 187H38Q30 188 24.5 193.0Q19 198 19 206V262Q19 270 24.5 275.5Q30 281 37 281H94Q102 281 107.5 275.5Q113 270 113 263V206Q112 198 107.0 192.5Q102 187 94 187H84L136 112H145L198 187H188Q180 188 174.5 193.0Q169 198 169 206V262Q169 270 174.5 275.5Q180 281 187 281H244Q252 281 257.0 275.5Q262 270 263 263V206Q262 198 257.0 192.5Q252 187 244 187ZM94 262H38V206H94ZM113 37H169V94H113ZM244 262H188V206H244Z"/></svg>');
+  --bp-ci-history: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><path d="M150 56Q175 56 197.0 68.5Q219 81 231.5 103.0Q244 125 244.0 150.0Q244 175 231.5 197.0Q219 219 197.0 231.5Q175 244 150.5 244.0Q126 244 105.5 232.5Q85 221 72.0 201.5Q59 182 57 159Q56 155 53.0 152.5Q50 150 46.5 150.0Q43 150 40.5 153.0Q38 156 38 160Q40 189 56.0 212.0Q72 235 96.5 248.5Q121 262 151.0 262.0Q181 262 206.5 247.0Q232 232 247.0 206.5Q262 181 262.0 150.0Q262 119 247.0 93.5Q232 68 206.5 52.5Q181 37 150 38Q125 37 103.0 47.5Q81 58 66 76V47Q66 43 63.0 40.0Q60 37 56.0 37.0Q52 37 49.5 40.0Q47 43 47 47V103Q47 107 49.5 109.5Q52 112 56 113L112 112Q116 112 119.0 109.5Q122 107 122.0 103.0Q122 99 119.0 96.5Q116 94 112 94H75Q88 76 107.5 66.0Q127 56 150 56ZM150 103Q150 99 147.0 96.5Q144 94 140.5 94.0Q137 94 134.0 96.5Q131 99 131 103V159Q131 163 134.0 166.0Q137 169 141 169H178Q182 169 184.5 166.0Q187 163 187.0 159.0Q187 155 184.5 152.5Q182 150 178 150H150Z"/></svg>');
+}
+.bp-bar {
+  height:35px; min-height:35px; padding:0 8px 0 12px; gap:8px; flex-wrap:nowrap;
+  background:var(--vscode-editor-background);
+  border-bottom:1px solid var(--vscode-panel-border, var(--vscode-widget-border, rgba(128,128,128,.22)));
+}
+.bp-bar > .wk-title { display:none !important; }
+.bp-bar > .wk-tabs-inline {
+  display:inline-flex; align-items:stretch; align-self:center; height:24px; margin:0; padding:0; gap:0; flex:none;
+  border:1px solid var(--vscode-input-border, var(--vscode-widget-border, rgba(128,128,128,.35)));
+  border-radius:4px; overflow:hidden; background:transparent;
+}
+.bp-bar > .wk-tabs-inline > .wk-tab {
+  position:relative; display:inline-flex; align-items:center; justify-content:center; gap:5px;
+  height:22px; line-height:22px; margin:0; padding:0 10px;
+  border:0; border-left:1px solid var(--vscode-input-border, var(--vscode-widget-border, rgba(128,128,128,.35)));
+  border-radius:0; background:transparent !important; color:var(--vscode-foreground);
+  font:12px var(--vscode-font-family); font-weight:400; cursor:pointer; box-shadow:none !important;
+}
+.bp-bar > .wk-tabs-inline > .wk-tab:first-child { border-left:0; }
+.bp-bar > .wk-tabs-inline > .wk-tab::after { display:none !important; }
+.bp-bar > .wk-tabs-inline > .wk-tab:hover { background:var(--vscode-toolbar-hoverBackground, var(--wk-hover)) !important; }
+.bp-bar > .wk-tabs-inline > .wk-tab[aria-selected=true] {
+  background:var(--vscode-button-background) !important; color:var(--vscode-button-foreground) !important;
+}
+.bp-bar > .wk-tabs-inline > .wk-tab::before {
+  content:""; display:inline-block; flex:none; width:14px; height:14px; margin:0; border-radius:0;
+  background-color:currentColor; opacity:.9;
+  -webkit-mask:var(--bp-tab-ci) center / 14px 14px no-repeat;
+  mask:var(--bp-tab-ci) center / 14px 14px no-repeat;
+}
+#bp-tab { --bp-tab-ci:var(--bp-ci-hierarchy); }
+#bp-replay { --bp-tab-ci:var(--bp-ci-history); }
+.bp-bar-group { display:flex; align-items:center; flex:1 1 auto; min-width:0; gap:4px; flex-wrap:nowrap; }
+.bp-bar-group[hidden], .bp-proj-tools[hidden] { display:none !important; }
+.bp-proj-tools { display:inline-flex; align-items:center; gap:4px; min-width:0; flex:0 1 auto; }
+.bp-picker {
+  height:24px; padding:0 6px; gap:5px; min-width:0; max-width:min(240px,28vw);
+  border-radius:4px; border:1px solid transparent; color:var(--vscode-foreground); font-size:12px;
+}
+.bp-picker .codicon { color:var(--vscode-icon-foreground, var(--wk-muted)); }
+.bp-picker:hover:not(:disabled), .bp-picker[aria-expanded=true] {
+  background:var(--vscode-toolbar-hoverBackground, var(--wk-hover)); border-color:transparent; color:var(--vscode-foreground);
+}
 .bp-picker[aria-expanded=true] .codicon-chevron-down { transform:rotate(180deg); }
+.bp-bar .wk-icon-btn { width:24px; height:24px; border-radius:4px; }
+.bp-bar .wk-btn.sm { height:24px; padding:0 8px; font-size:12px; border-radius:4px; }
+.bp-bar #bp-info { max-width:220px; margin-right:4px; white-space:nowrap; }
 /* Match LIST_TINT_CSS in allde-chat-taskbar-badge. Keep semantic dots distinct from focus blue.
    AllDe's default workbench.colorCustomizations sets panel.border to #00000000, so Blueprint
    defines explicit contrast-safe dividers and elevated detail surfaces for dark and light themes. */
@@ -96,21 +145,18 @@ body[data-bp-opening] #rg-replay,
 }
 @media (forced-colors:active) { .bp-backdrop { display:none; } }
 
-/* Graph container & status header strip (node & canvas rendering are unified in unified-canvas.css) */
-.bp-strip { padding:6px 14px; border-bottom-color:var(--bp-border); }
-.bp-summary { min-width:0; }
+/* Graph container & semantic status indicators (node & canvas rendering are unified in unified-canvas.css) */
 #bp-hint { padding:5px 14px; background:var(--wk-surface); border-bottom:1px solid var(--bp-border); font-size:var(--wk-fs-sm); overflow-wrap:anywhere; }
 #bp-canvas { flex:1; min-width:0; position:relative; overflow:clip; background-color:var(--wk-bg); container-type:inline-size; }
-:is(#bp-project [data-state],#bp-tab):is([data-state=running],[data-state=stopping]) { --status:var(--bp-run); }
-:is(#bp-project [data-state],#bp-tab)[data-state=done] { --status:var(--bp-ok); }
-:is(#bp-project [data-state],#bp-tab):is([data-state=error],[data-state=storage],[data-state=unavailable]) { --status:var(--bp-fail); }
-:is(#bp-project [data-state],#bp-tab):is([data-state=ask],[data-state=confirm],[data-state=review]) { --status:var(--bp-ask); }
+:is(#bp-project [data-state],#bp-actions [data-state]):is([data-state=running],[data-state=stopping]) { --status:var(--bp-run); }
+:is(#bp-project [data-state],#bp-actions [data-state])[data-state=done] { --status:var(--bp-ok); }
+:is(#bp-project [data-state],#bp-actions [data-state]):is([data-state=error],[data-state=storage],[data-state=unavailable]) { --status:var(--bp-fail); }
+:is(#bp-project [data-state],#bp-actions [data-state]):is([data-state=ask],[data-state=confirm],[data-state=review]) { --status:var(--bp-ask); }
 .bp-run-state, #bp-alert { font-weight:500; }
-.bp-run-state::before, #bp-name::before, #bp-tab::before {
+.bp-run-state::before, #bp-name::before {
   content:''; display:inline-block; width:7px; height:7px; margin-right:6px; vertical-align:1px;
   border-radius:50%; background:var(--status,var(--wk-muted));
 }
-#bp-tab::before { background:var(--status,transparent); margin-right:0; }
 .bp-error { color:var(--wk-err); }
 .bp-run-state, #bp-alert { color:color-mix(in srgb,var(--status,var(--wk-muted)) 76%,var(--wk-fg)); }
 body:is(.vscode-light,.vscode-high-contrast-light) :is(.bp-run-state,#bp-alert) { color:color-mix(in srgb,var(--status,var(--wk-muted)) 42%,#161616); }
@@ -159,14 +205,14 @@ body:is(.vscode-light,.vscode-high-contrast-light) :is(.bp-run-state,#bp-alert) 
 .wf-approval { padding:8px 14px; border-bottom:1px solid var(--wk-border-subtle); border-left:2px solid var(--wk-warn); background:var(--wk-surface); }
 .wf-approval > .wk-grow { flex-basis:280px; }
 .wf-approval .bp-text { user-select:text; }
-@media (max-width:500px) {
-  .bp-bar, .bp-strip { flex-wrap:wrap; padding:5px 10px; gap:4px; }
-  .bp-summary { flex-basis:100%; }
+@media (max-width:640px) {
+  .bp-bar { flex-wrap:wrap; height:auto; padding:4px 8px; gap:4px; }
+  #bp-info, .bp-bar #bp-watch .rg-action-text { display:none; }
   #bp-home { padding:16px 12px; }
-  .bp-picker { max-width:calc(100vw - 60px); }
+  .bp-picker { max-width:calc(100vw - 120px); }
 }
 @media (max-width:340px) {
-  #bp-modes .codicon, .bp-bar .wk-title { display:none; }
+  #bp-modes .codicon { display:none; }
 }
 /* Replay and timeline use the same palette without replacing tool-type icons. */
 #rg-replay :is(.rg-flag,.st,.rg-node).running { --rg-accent:var(--bp-run); --wk-info:var(--bp-run); }
@@ -183,10 +229,8 @@ body.vscode-light #rg-replay :is(.rg-flag,.st):is(.ok,.error,.running,.waiting) 
 #rg-replay .rg-edge.live { stroke:var(--bp-run); animation-duration:1.8s; }
 #rg-replay .rg-node.running .ic { animation:none; }
 @media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
-  @keyframes bp-breathe { 50% { opacity:.52; } }
-  #bp-tab[data-state=running]::before { animation:bp-breathe 2.2s ease-in-out infinite; }
   .rg-node { transition:outline-color 110ms, border-color 140ms; }
-  .bp-run-state, #bp-tab::before, #bp-name::before, .bp-run-state::before { transition:color 130ms, background-color 150ms; }
+  .bp-run-state, #bp-name::before, .bp-run-state::before { transition:color 130ms, background-color 150ms; }
   #bp-dialog { transition:opacity 135ms var(--wk-ease); }
   @starting-style {
     #bp-dialog[open] { opacity:.25; }

@@ -296,19 +296,27 @@ mark{background:color-mix(in srgb,#f5c518 40%,transparent);color:inherit;border-
     <button class="wk-tab" role="tab" id="bp-tab" aria-controls="bp-app" aria-selected="true">画布</button>
     <button class="wk-tab" role="tab" id="bp-replay" aria-controls="rg-replay" aria-selected="false" tabindex="-1">过程回放</button>
   </div>
-  <span class="wk-spacer"></span>
-  <button id="bp-alert" class="wk-btn ghost" hidden></button>
-  <div class="wk-row" id="bp-actions">
+  <div class="wk-row bp-bar-group" id="bp-actions">
     <button type="button" class="wk-btn ghost bp-picker" id="bp-recent" aria-haspopup="dialog" aria-expanded="false" title="最近的蓝图" hidden>
-      <span class="codicon codicon-history" aria-hidden="true"></span><span class="wk-ellipsis" id="bp-recent-label">最近的蓝图</span><span class="codicon codicon-chevron-down" aria-hidden="true"></span>
+      <span class="codicon codicon-organization" aria-hidden="true"></span><span class="wk-ellipsis" id="bp-recent-label">最近的蓝图</span><span class="codicon codicon-chevron-down" aria-hidden="true"></span>
     </button>
     <button class="wk-icon-btn" id="bp-new" title="新建蓝图" aria-label="新建蓝图" hidden><span class="codicon codicon-add" aria-hidden="true"></span></button>
+    <span class="wk-spacer"></span>
+    <button id="bp-alert" class="wk-btn ghost sm" hidden></button>
+    <div class="wk-row bp-proj-tools" id="bp-proj-tools" hidden>
+      <h2 class="wk-hidden" id="bp-title"></h2>
+      <div class="wk-ellipsis wk-muted wk-xs" id="bp-info"></div>
+      <button class="wk-btn ghost sm" id="bp-watch" title="查看这张蓝图的执行过程" aria-label="查看这张蓝图的执行过程"><span class="codicon codicon-history" aria-hidden="true"></span><span class="rg-action-text">回放</span></button>
+      <button class="wk-btn ghost sm" id="bp-add"><span class="codicon codicon-add" aria-hidden="true"></span>添加节点</button>
+      <button class="wk-btn primary sm" id="bp-run"></button>
+    </div>
   </div>
-  <div class="wk-row" id="bp-history" hidden>
-    <button type="button" class="wk-btn ghost" id="rg-current" title="查看当前 Chat 的过程" aria-label="查看当前对话过程" hidden><span class="codicon codicon-comment" aria-hidden="true"></span><span class="rg-action-text">当前对话</span></button>
+  <div class="wk-row bp-bar-group" id="bp-history" hidden>
     <button type="button" class="wk-btn ghost bp-picker" id="bp-source" aria-controls="rg-picker" aria-haspopup="dialog" aria-expanded="false" title="切换记录">
       <span class="codicon codicon-history" aria-hidden="true"></span><span class="wk-ellipsis" id="bp-source-label">切换记录</span><span class="codicon codicon-chevron-down" aria-hidden="true"></span>
     </button>
+    <button type="button" class="wk-btn ghost sm" id="rg-current" title="查看当前 Chat 的过程" aria-label="查看当前对话过程" hidden><span class="codicon codicon-comment" aria-hidden="true"></span><span class="rg-action-text">当前对话</span></button>
+    <span class="wk-spacer"></span>
     <button class="wk-icon-btn" id="bp-refresh" title="刷新记录和执行过程" aria-label="刷新记录和执行过程"><span class="codicon codicon-refresh" aria-hidden="true"></span></button>
   </div>
 </header>
@@ -342,12 +350,6 @@ mark{background:color-mix(in srgb,#f5c518 40%,transparent);color:inherit;border-
     </form>
   </section>
   <section id="bp-project" class="wk-content" hidden>
-    <div class="wk-pane-head bp-strip">
-      <div class="bp-summary wk-flex1"><h2 class="wk-ellipsis" id="bp-title"></h2><div class="wk-ellipsis wk-muted wk-xs" id="bp-info"></div></div>
-      <button class="wk-btn ghost" id="bp-watch" title="查看这张蓝图的执行过程" aria-label="查看这张蓝图的执行过程"><span class="codicon codicon-history" aria-hidden="true"></span><span class="rg-action-text">回放本图</span></button>
-      <button class="wk-btn ghost" id="bp-add"><span class="codicon codicon-add" aria-hidden="true"></span>添加节点</button>
-      <button class="wk-btn primary" id="bp-run"></button>
-    </div>
     <div id="bp-hint" role="status" hidden></div>
     <div id="bp-pane" class="wk-split">
       <section id="bp-canvas" tabindex="0" aria-label="节点画布，双击编辑或搜索节点，右键更多操作，按住 Ctrl 框选，滚轮缩放，句点适应视图"></section>

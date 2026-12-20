@@ -3,14 +3,14 @@
 
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const NODE_W = 224;
-  const NODE_H = 148;
+  const NODE_H = 146;
   const TITLE_H = 28;
-  const NODE_R = 6;
+  const NODE_R = 4;
   const SLOT1 = 43;
   const SLOT2 = 65;
   const WID1 = 80;
   const WID2 = 102;
-  const MORE_Y = 127;
+  const MORE_Y = 126;
   const PORT_R = 5;
   const GRID = 22;
   const COL_GAP = 120;
@@ -219,18 +219,15 @@
       onToggleSubagents = null,
       primaryWidget = null,
       modelWidget = null,
-      metaText = '',
       customized = false,
       moreOpen = false,
       showMore = true,
       moreTip = '目标 / 背景、工具与权限、模型参数',
       onOpenMore = null,
-      actions = [],
       ports = null,
       outPorts = null,
       portRows = null,
-      subagents = [],
-      onToggleCollapse = null
+      subagents = []
     } = spec;
 
     const cls = [
@@ -261,7 +258,7 @@
     g.append(head);
     g.append(svg('line', { x1: 0, y1: TITLE_H, x2: NODE_W, y2: TITLE_H, class: 'tc-node-sep' }));
 
-    const dot = svg('circle', { cx: 14, cy: TITLE_H / 2, r: 4.2, class: 'tc-node-dot' });
+    const dot = svg('circle', { cx: 14, cy: TITLE_H / 2, r: 4.5, class: 'tc-node-dot' });
     if (statusTip) {
       const tip = svg('title');
       tip.textContent = statusTip;
@@ -279,7 +276,7 @@
         preserveAspectRatio: 'xMidYMid slice'
       });
       im.setAttribute('href', avatarUrl);
-      g.append(svg('circle', { cx: 33, cy: TITLE_H / 2, r: 9.5, class: 'tc-node-avring' }), im);
+      g.append(svg('circle', { cx: 33, cy: TITLE_H / 2, r: 10, class: 'tc-node-avring' }), im);
     } else {
       const ic = svg('circle', { cx: 33, cy: TITLE_H / 2, r: 9, class: 'tc-node-initial' });
       ic.style.fill = color;
@@ -288,11 +285,11 @@
       g.append(ic, it);
     }
 
-    const foldReserve = onToggleCollapse ? 20 : 8;
-    const stateReserve = statusText ? Math.min(72, statusText.length * 11 + 8) : 0;
+    const rightReserve = allowSubagents ? 28 : 12;
+    const stateReserve = statusText ? Math.min(64, statusText.length * 11 + 6) : 0;
     const nameX = 46;
     const nameEl = svg('text', { x: nameX, y: TITLE_H / 2 + 4.5, class: 'tc-node-name' });
-    nameEl.textContent = fitText(name, Math.max(48, NODE_W - nameX - foldReserve - stateReserve - 4), 13);
+    nameEl.textContent = fitText(name, Math.max(48, NODE_W - nameX - rightReserve - stateReserve), 13);
     if (cardTip) {
       const full = svg('title');
       full.textContent = cardTip;
@@ -302,7 +299,7 @@
 
     if (statusText) {
       const st = svg('text', {
-        x: NODE_W - foldReserve - 4,
+        x: NODE_W - rightReserve,
         y: TITLE_H / 2 + 4,
         class: 'tc-node-state',
         'text-anchor': 'end'
@@ -311,10 +308,24 @@
       g.append(st);
     }
 
+    if (allowSubagents) {
+      const badge = svg('text', {
+        x: NODE_W - 12,
+        y: TITLE_H / 2 + 4.5,
+        class: 'tc-node-badge',
+        'text-anchor': 'end'
+      });
+      badge.textContent = '⑂';
+      const bt = svg('title');
+      bt.textContent = '可创建子代理';
+      badge.append(bt);
+      g.append(badge);
+    }
+
     const titleHit = svg('rect', {
       x: 22,
       y: 0,
-      width: NODE_W - 22 - foldReserve,
+      width: NODE_W - 22 - rightReserve,
       height: TITLE_H,
       class: 'tc-node-titlehit'
     });
@@ -322,24 +333,6 @@
     thTip.textContent = '双击改名 · 拖动移动';
     titleHit.append(thTip);
     g.append(titleHit);
-
-    if (onToggleCollapse) {
-      const fg = svg('g', { class: 'tc-node-fold', transform: `translate(${NODE_W - 20},4)` });
-      fg.append(
-        svg('rect', { width: 16, height: 20, rx: 4, class: 'tc-node-fold-hit' }),
-        svg('path', {
-          d: collapsed ? 'M6,6 L11,10 L6,14' : 'M4.5,8 L8,11.5 L11.5,8',
-          class: 'tc-node-fold-chev'
-        })
-      );
-      const ft = svg('title');
-      ft.textContent = collapsed ? '展开节点（Alt+C）' : '折叠节点（Alt+C）';
-      fg.append(ft);
-      fg.addEventListener('pointerdown', ev => ev.stopPropagation());
-      fg.addEventListener('click', ev => { ev.stopPropagation(); onToggleCollapse(); });
-      fg.addEventListener('dblclick', ev => ev.stopPropagation());
-      g.append(fg);
-    }
 
     const addSlotLabel = (sx, sy, txt, anchor) => {
       const s = svg('text', { x: sx, y: sy + 4, class: 'tc-slot-label', 'text-anchor': anchor });
@@ -416,20 +409,20 @@
         transform: `translate(10,${wy})`,
         'data-w': wKind
       });
-      w.append(svg('rect', { width: NODE_W - 20, height: 18, rx: 5, class: 'tc-widget-box' }));
-      const l = svg('text', { x: 8, y: 12.5, class: 'tc-widget-label' });
+      w.append(svg('rect', { width: NODE_W - 20, height: 18, rx: 4, class: 'tc-widget-box' }));
+      const l = svg('text', { x: 10, y: 12.5, class: 'tc-widget-label' });
       l.textContent = wSpec.label || '';
       const v = svg('text', {
-        x: NODE_W - (editable ? 40 : 28),
+        x: NODE_W - (editable ? 42 : 30),
         y: 12.5,
         class: 'tc-widget-value',
         'text-anchor': 'end'
       });
-      v.textContent = fitText(wSpec.value || '', NODE_W - 20 - (editable ? 68 : 56), 11);
+      v.textContent = fitText(wSpec.value || '', NODE_W - 20 - (editable ? 70 : 58), 11);
       w.append(l, v);
       if (editable) {
         w.append(svg('path', {
-          d: `M${NODE_W - 35},7.5 l3.5,3.5 l3.5,-3.5`,
+          d: `M${NODE_W - 36},7.5 l3.5,3.5 l3.5,-3.5`,
           class: 'tc-widget-chev'
         }));
       }
@@ -448,12 +441,6 @@
 
     addWidget(WID1, primaryWidget, 'role');
     addWidget(WID2, modelWidget, 'model');
-
-    if (metaText) {
-      const mt = svg('text', { x: 12, y: MORE_Y + 11.5, class: 'tc-node-meta' });
-      mt.textContent = fitText(metaText, 66, 10.5);
-      g.append(mt);
-    }
 
     if (showMore && typeof onOpenMore === 'function') {
       const mw = 64;
@@ -474,32 +461,6 @@
       mg.addEventListener('click', ev => { ev.stopPropagation(); onOpenMore(mg, ev); });
       mg.addEventListener('dblclick', ev => ev.stopPropagation());
       g.append(mg);
-    }
-
-    if (Array.isArray(actions) && actions.length) {
-      actions.slice(0, 2).forEach((actSpec, idx, arr) => {
-        const ax = NODE_W - 10 - (arr.length - idx) * 20;
-        const ag = svg('g', {
-          class: 'tc-node-act',
-          transform: `translate(${ax},${MORE_Y - 1})`,
-          role: 'button',
-          'aria-label': actSpec.title || ''
-        });
-        ag.append(svg('rect', { width: 18, height: 18, rx: 5, class: 'tc-node-act-box' }));
-        const iconPath = actSpec.kind === 'files'
-          ? 'M5 3.5h4.5L13 7v7.5H5zM9.5 3.5V7H13'
-          : 'M3.5 4.5h9a1 1 0 0 1 1 1v5.5a1 1 0 0 1-1 1H7.5L4.8 14v-2H3.5a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1z';
-        ag.append(svg('path', { d: iconPath, transform: 'translate(1,0.5)' }));
-        if (actSpec.title) {
-          const at = svg('title');
-          at.textContent = actSpec.title;
-          ag.append(at);
-        }
-        ag.addEventListener('pointerdown', ev => { if (ev.button === 0 && !spaceDown()) ev.stopPropagation(); });
-        ag.addEventListener('click', ev => { ev.stopPropagation(); actSpec.onClick?.(ev); });
-        ag.addEventListener('dblclick', ev => ev.stopPropagation());
-        g.append(ag);
-      });
     }
 
     // 4 个主关系端口（上级 / 下级 / 左右协作）
@@ -668,26 +629,15 @@
     searchInput.spellcheck = false;
     findWrap.append(searchInput);
 
-    const mkBtn = (title, svgPaths, labelText, cls) => {
+    const mkBtn = (tbKey, title, labelText, cls) => {
       const b = el('button', null, cls || '');
       b.type = 'button';
+      b.dataset.tb = tbKey;
       b.title = title;
       b.setAttribute('aria-label', labelText || title);
-      if (svgPaths) {
-        const ic = el('span', null, 'cv-ic');
-        ic.setAttribute('aria-hidden', 'true');
-        const s = svg('svg', {
-          viewBox: '0 0 16 16',
-          fill: 'none',
-          stroke: 'currentColor',
-          'stroke-width': '1.3',
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round'
-        });
-        for (const pSpec of svgPaths) s.append(svg(pSpec.tag || 'path', pSpec.attrs));
-        ic.append(s);
-        b.append(ic);
-      }
+      const ic = el('span', null, 'cv-ic');
+      ic.setAttribute('aria-hidden', 'true');
+      b.append(ic);
       if (labelText) b.append(el('span', labelText, 'cv-lbl'));
       return b;
     };
@@ -695,29 +645,20 @@
     const zoomGroup = el('div', null, 'cv-tgroup');
     zoomGroup.setAttribute('role', 'group');
     zoomGroup.setAttribute('aria-label', '缩放');
-    const zoomOut = mkBtn('缩小（鼠标滚轮）', [{ attrs: { d: 'M3.5 8h9' } }]);
+    const zoomOut = mkBtn('zoom-out', '缩小（也可以用鼠标滚轮）');
     const zoomPct = el('button', '100%', 'cv-zoom-pct');
     zoomPct.type = 'button';
-    zoomPct.title = '当前缩放比例，点击恢复 100%';
+    zoomPct.title = '当前缩放比例，点一下恢复 100%';
     zoomPct.setAttribute('aria-label', '恢复 100%');
-    const zoomIn = mkBtn('放大（鼠标滚轮）', [{ attrs: { d: 'M3.5 8h9M8 3.5v9' } }]);
-    const fitBtn = mkBtn('适应窗口（快捷键 .）', [{ attrs: { d: 'M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10' } }], '适应');
+    const zoomIn = mkBtn('zoom-in', '放大（也可以用鼠标滚轮）');
+    const fitBtn = mkBtn('fit', '适应窗口（快捷键 .）', '适应');
     zoomGroup.append(zoomOut, zoomPct, zoomIn, fitBtn);
 
     const arrangeGroup = el('div', null, 'cv-tgroup');
     arrangeGroup.setAttribute('role', 'group');
     arrangeGroup.setAttribute('aria-label', '排布');
-    const autoBtn = mkBtn('自动排列：按上下级依赖自动排布', [
-      { tag: 'rect', attrs: { x: '2.5', y: '2.5', width: '4.5', height: '4.5', rx: '.8' } },
-      { tag: 'rect', attrs: { x: '9', y: '2.5', width: '4.5', height: '4.5', rx: '.8' } },
-      { tag: 'rect', attrs: { x: '2.5', y: '9', width: '4.5', height: '4.5', rx: '.8' } },
-      { tag: 'rect', attrs: { x: '9', y: '9', width: '4.5', height: '4.5', rx: '.8' } }
-    ], '自动排列');
-    const focusBtn = mkBtn('居中：将选中节点移到画布中央', [
-      { tag: 'circle', attrs: { cx: '8', cy: '8', r: '4.5' } },
-      { tag: 'circle', attrs: { cx: '8', cy: '8', r: '1.2', fill: 'currentColor' } },
-      { attrs: { d: 'M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2' } }
-    ], '居中');
+    const autoBtn = mkBtn('autolayout', '自动排列：按上下级关系排布节点', '自动排列');
+    const focusBtn = mkBtn('focus', '居中：把选中的节点移到画布中央', '居中');
     arrangeGroup.append(autoBtn, focusBtn);
 
     toolbarEl.append(findWrap, el('span', null, 'cv-sep'), zoomGroup, el('span', null, 'cv-sep'), arrangeGroup);
@@ -3109,7 +3050,7 @@
           subagentTip: n.subagentTip || '',
           onToggleSubagents: n.onToggleSubagents,
           primaryWidget: {
-            label: n.primaryLabel || adapter.primaryWidgetLabel || '任务',
+            label: n.primaryLabel || adapter.primaryWidgetLabel || '岗位',
             value: n.primaryValue || '',
             editable: n.primaryEditable !== false,
             title: n.primaryTitle || n.primaryValue || '',
@@ -3122,12 +3063,10 @@
             title: n.modelTitle || n.modelValue || '',
             onClick: anchor => n.onModelClick?.(anchor)
           },
-          metaText: n.metaText || '',
           customized: isCustomized(n.raw || n),
           moreOpen: morePanel?.id === n.id,
           showMore: Boolean(adapter.onSaveNodeCustom),
           onOpenMore: () => openNodeMorePanel(n.id),
-          actions: n.actions || [],
           ports: {
             inLinked: edges.some(e => e.type === 'manage' && e.to === n.id),
             outLinked: edges.some(e => e.type === 'manage' && e.from === n.id),
@@ -3157,8 +3096,7 @@
             onSelectFeed: fid => { selectedFeed = selectedFeed === fid ? null : fid; selectedEdge = null; selection.clear(); draw(); },
             onContextFeed: (f, ev, all) => feedContextMenu(f, ev, all)
           },
-          subagents: adapter.getNodeSubagents?.(n.id) || [],
-          onToggleCollapse: () => toggleCollapse([n.id])
+          subagents: adapter.getNodeSubagents?.(n.id) || []
         });
 
         g.addEventListener('pointerdown', ev => {

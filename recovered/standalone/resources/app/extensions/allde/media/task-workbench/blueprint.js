@@ -284,13 +284,41 @@ window.mountBlueprint = function (api) {
   }
 
   // ---------------- Graph Editing Helpers ----------------
+  const KIND_ROLE_LABEL = {
+    think: '需求梳理',
+    plan: '规划 / 协调',
+    direct: '直接执行',
+    integrate: '集成 / 验收'
+  };
+  const DEFAULT_KIND_TASKS = new Set([
+    '通过提问厘清目标、限制和验收标准；当前阶段只读，不改动文件。',
+    '阅读代码后给出可确认的分工方案；当前阶段只读，不改动文件。',
+    '围绕目标直接阅读、修改、验证并交付结果。',
+    '检查上游改动，跑通验证，总结最终交付。'
+  ]);
+  const roleDisplayOf = n => {
+    const t = fmt(n.task);
+    if (n.kind !== 'expert' && (!t || DEFAULT_KIND_TASKS.has(t))) return KIND_ROLE_LABEL[n.kind] || t;
+    return t || KIND_ROLE_LABEL[n.kind] || '未设职责';
+  };
+  const nodeHeaderState = s => {
+    if (s === 'running') return '工作中';
+    if (s === 'stopping') return '暂停中';
+    if (s === 'ask') return '待回答';
+    if (s === 'confirm') return '待审批';
+    if (s === 'review') return '待确认';
+    if (s === 'error') return '失败';
+    return '';
+  };
+
   const editable = n => Boolean(n && n.kind === 'expert' && n.state !== 'done' && !running());
-  const canEditTask = n => Boolean(n && n.state !== 'done' && !busy(n) && !running());
+  const canEditTask = n => Boolean(n && !busy(n) && !running());
   const modelOf = n => n.effectiveModel || n.model || project.model;
   const workOnly = ids => ids.length > 0 && ids.every(id => find(id)?.kind === 'expert');
   const canCopy = ids => !running() && workOnly(ids) && nodes().length + ids.length <= MAX_NODES;
-  const canToggle = ids => !running() && ids.length > 0 && ids.every(id => editable(find(id)) && !find(id).started);
-  const canRemove = ids => canToggle(ids) && (!nodes().some(n => n.kind === 'integrate') || nodes().some(n => n.kind === 'expert' && !ids.includes(n.id)));
+  const canToggle = ids => !running() && ids.length > 0 && ids.every(id => find(id) && !busy(find(id)));
+  const canRemove = ids => !running() && ids.length > 0 && ids.every(id => editable(find(id)) && !find(id).started) &&
+    (!nodes().some(n => n.kind === 'integrate') || nodes().some(n => n.kind === 'expert' && !ids.includes(n.id)));
   const depsOf = ids => Object.fromEntries(ids.map(id => [id, [...(find(id)?.deps || [])]]));
 
   async function dependencies(deps) {
@@ -310,9 +338,10 @@ window.mountBlueprint = function (api) {
   }
 
   function toggleSkip(ids) {
-    const valid = ids.filter(id => find(id));
-    if (!canToggle(valid)) return;
-    return send('skip', { ids: valid, skipped: !valid.every(id => find(id).skipped) });
+    const valid = ids.filter(id => find(id) && !busy(find(id)));
+    if (!valid.length || running()) return;
+    const enableNext = valid.every(id => Boolean(find(id).skipped));
+    return sendGraphOp('nodeEnabled', { ids: valid, enabled: enableNext }).catch(err => toast(err.message, true));
   }
 
   function removeNodes(ids) {
@@ -403,10 +432,10 @@ window.mountBlueprint = function (api) {
   const stage = UC.createGraphStage({
     stageEl: canvas,
     ariaLabel: '蓝图节点画布',
-    searchPlaceholder: '找节点或任务  /',
+    searchPlaceholder: '找 AI 或任务  /',
     primaryCategoryLabel: '蓝图节点',
-    primaryWidgetLabel: '任务',
-    runningChipLabel: '进行中',
+    primaryWidgetLabel: '岗位',
+    runningChipLabel: '工作中',
     defaultPersonaLabel: '跟随蓝图默认人设',
     showReadOnlyInMore: true,
     getReadOnlyLockedReason: rawNode => readOnlyLockedReason(rawNode),
@@ -416,63 +445,53 @@ window.mountBlueprint = function (api) {
 
     getNodes() {
       const all = nodes();
-      const first = all[0];
       const isRun = running();
       return all.map(n => {
         const s = visual(n);
         const effModel = modelOf(n);
         const modelLabel = (effModel?.name || effModel?.id || '') + (n.modelConfigSummary ? ' · ' + n.modelConfigSummary : '');
-        const canEditThis = canEditTask(n);
-        const canDeps = editable(n);
-        const canSkip = canDeps && !n.started;
+        const canEditThis = !busy(n);
+        const roleVal = n.error ? fmt(n.error) : roleDisplayOf(n);
         return {
           id: n.id,
           baseId: n.id,
           name: n.name,
           avatarUrl: typeof n.avatar === 'string' && n.avatar.startsWith('data:image/') ? n.avatar : '',
           enabled: !n.skipped,
-          canToggleEnabled: canSkip,
+          canToggleEnabled: !isRun && !busy(n),
           enabledTip: n.skipped
-            ? '已停用（跳过执行）：点一下恢复启用'
-            : canSkip ? '已启用：点一下跳过此节点' : '运行中、已启动或系统阶段节点不可停用',
+            ? '已停用（跳过执行）：点一下启用'
+            : '已启用：点一下停用（跳过此节点）',
           onToggleEnabled: () => void toggleSkip([n.id]),
           allowSubagents: Boolean(n.allowSubagents),
           showSubagentToggle: true,
           canToggleSubagents: !busy(n),
-          subagentTip: n.allowSubagents ? '允许创建子代理：点一下关闭' : '未开启子代理：点一下允许创建子代理',
+          subagentTip: n.allowSubagents ? '可以创建子代理：点一下关闭' : '不能创建子代理：点一下允许',
           onToggleSubagents: () => void sendGraphOp('nodeSubagents', { nodeId: n.id, allowSubagents: !n.allowSubagents }).catch(err => toast(err.message, true)),
-          primaryLabel: '任务',
-          primaryValue: fmt(n.error || n.task),
+          primaryLabel: '岗位',
+          primaryValue: roleVal,
           primaryEditable: canEditThis,
-          primaryTitle: [n.error, n.task, canEditThis ? '点击编辑任务分工' : ''].filter(Boolean).join('\n'),
+          primaryTitle: [n.error, n.task, canEditThis ? '点一下编辑岗位与任务分工' : ''].filter(Boolean).join('\n'),
           onPrimaryClick: () => editNode(n.id),
           modelValue: modelLabel,
           modelEditable: !busy(n),
-          modelTitle: `${n.model ? '节点模型：' : '当前生效模型：'}${modelLabel}${busy(n) ? '' : '\n点击切换模型'}`,
+          modelTitle: `${n.model ? '节点模型：' : '当前生效模型：'}${modelLabel}${busy(n) ? '' : '\n点一下换模型'}`,
           onModelClick: anchor => void pickNodeModel(n.id, anchor),
-          metaText: [
-            permissionLabel(n),
-            n.files.length ? `${n.files.length}文件` : '',
-            busy(n) ? n.tools.at(-1)?.name : (n.elapsed ? dur(n.elapsed) : '')
-          ].filter(Boolean).join(' · '),
           tone: toneOf(s),
-          statusText: status[s] || '',
+          statusText: nodeHeaderState(s),
           statusTip: [
             `${n.name} · ${status[s] || ''}`,
+            permissionLabel(n),
             n.effectiveRoot && n.effectiveRoot !== project.root ? `工作目录：${n.effectiveRoot}` : ''
-          ].filter(Boolean).join('\n'),
-          cardTip: `${n.name} · ${status[s] || ''}\n${n.task || ''}\n双击编辑分工或打开对话 · 右键更多操作`,
-          inDisabled: n === first || !canDeps,
-          outDisabled: isRun || n.kind === 'integrate' || (n.kind === 'plan' && n.state !== 'done'),
+          ].filter(Boolean).join(' · '),
+          cardTip: `${n.name} · ${status[s] || ''}\n${n.task || ''}\n双击打开节点对话 · 点「岗位」编辑分工 · 右键更多操作`,
+          inDisabled: isRun,
+          outDisabled: isRun,
           peerDisabled: isRun,
           onPortClick: (side, portEl) => {
             if (side === 'out') addNode(n.id);
             else if (side === 'in') openParentsMenu(n.id, portEl);
           },
-          actions: [
-            { kind: 'files', title: `查看文件${n.files.length ? ` (${n.files.length})` : ''}`, onClick: () => inspect(n.id, 'files') },
-            { kind: 'chat', title: '节点对话', onClick: () => inspect(n.id, 'chat') }
-          ],
           raw: n,
           effectiveModel: effModel
         };
@@ -552,11 +571,11 @@ window.mountBlueprint = function (api) {
     },
 
     onNodeDoubleClick(nodeId) {
-      editNode(nodeId);
+      inspect(nodeId, 'chat');
     },
 
     onNodeEnter(nodeId) {
-      editNode(nodeId);
+      inspect(nodeId, 'chat');
     },
 
     onNodeContextMenu(nodeId, selIds, ev) {
@@ -567,13 +586,13 @@ window.mountBlueprint = function (api) {
       if (selIds.length === 1) {
         items.push(
           { head: n.name },
-          { label: '节点对话', run: () => inspect(nodeId, 'chat') },
+          { label: '节点对话', key: '双击', run: () => inspect(nodeId, 'chat') },
           { label: '查看文件', key: n.files.length ? String(n.files.length) : '', run: () => inspect(nodeId, 'files') },
           { label: '查看活动', run: () => inspect(nodeId, 'tools') },
           { label: '回放此节点', run: () => api.showReplay(project.id, nodeId) },
           '-',
           { label: '重命名', key: 'F2', disabled: running(), run: () => stage.startNodeRename(nodeId) },
-          { label: '编辑分工…', key: '双击', disabled: !canEditTask(n), run: () => editNode(nodeId) },
+          { label: '编辑分工…', disabled: !canEditTask(n), run: () => editNode(nodeId) },
           { label: '更多设置（人设 / 权限 / 参数）…', run: () => stage.openNodeMorePanel(nodeId) },
           { label: '选择模型…', disabled: busy(n), run: () => void pickNodeModel(nodeId, canvas) },
           { label: '添加下游节点…', disabled: ui('add').disabled || n.kind === 'integrate', run: () => addNode(nodeId) },
@@ -829,17 +848,17 @@ window.mountBlueprint = function (api) {
 
   function addNode(parent, at) {
     if (ui('add').disabled || sending || !project) return;
-    const n = find(parent) || nodes()[0];
+    const hasParent = Boolean(parent && find(parent));
+    const n = hasParent ? find(parent) : nodes()[0];
     const existing = new Set(nodes().map(x => x.id));
-    dialog('添加节点', n.kind === 'integrate' ? '作为独立分支加入集成。' : `在「${n.name}」完成后执行。`, async fields => {
-      if (!await send('add', { ...fields, nodeId: n.id })) return;
+    const desc = !hasParent
+      ? '在画布中添加一个新的工作节点。'
+      : n.kind === 'integrate' ? '作为独立分支加入集成。' : `在「${n.name}」完成后执行。`;
+    dialog('添加节点', desc, async fields => {
+      const posArgs = at ? { x: Math.round(at.x - UC.NODE_W / 2), y: Math.round(at.y - UC.TITLE_H / 2) } : {};
+      if (!await send('add', { ...fields, nodeId: n.id, noParent: !hasParent, ...posArgs })) return;
       const added = nodes().find(x => !existing.has(x.id));
       if (!added) return;
-      if (at) {
-        await sendGraphOp('layout', {
-          nodes: { [added.id]: { x: Math.round(at.x - UC.NODE_W / 2), y: Math.round(at.y - UC.TITLE_H / 2) } }
-        }).catch(() => {});
-      }
       stage.setSelection([added.id]);
     }, { readOnly: false });
   }
@@ -864,6 +883,7 @@ window.mountBlueprint = function (api) {
     ui('home').hidden = !home;
     ui('project').hidden = home;
     ui('new').hidden = home;
+    if (ui('proj-tools')) ui('proj-tools').hidden = home;
     ui('back').hidden = !project;
     const label = home ? '最近的蓝图' : fmt(project.goal);
     set('recent-label', label);
@@ -968,9 +988,14 @@ window.mountBlueprint = function (api) {
       summaryState.dataset.state = phase;
       summaryState.textContent = status[phase];
     }
-    const info = ` · ${done}/${nodes().length - skipped} 完成${skipped ? ` · 跳过 ${skipped}` : ''} · ${project.model.name || project.model.id} · ${project.root}`;
+    const info = ` · ${done}/${Math.max(0, nodes().length - skipped)}${skipped ? ` · 跳过 ${skipped}` : ''}`;
     if (summaryInfo.textContent !== info) summaryInfo.textContent = info;
-    ui('info').title = [project.root, project.personaName, ...(project.attachments || []).map(a => a.name)].filter(Boolean).join('\n');
+    ui('info').title = [
+      project.goal,
+      `${project.model.name || project.model.id} · ${project.root}`,
+      project.personaName,
+      ...(project.attachments || []).map(a => a.name)
+    ].filter(Boolean).join('\n');
 
     const blocked = nodes().find(n => n.state === 'error');
     const hint = data.storageError || (!data.rootAvailable

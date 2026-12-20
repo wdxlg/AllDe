@@ -386,6 +386,32 @@ test('Blueprint E2E: unified node customization, subagents, peer edges, provider
     snap = await bp.handle({ op: 'state' });
     assert.equal(snap.current.ports.board[boardProvId].length, 1, 'Blueprint node reply #看板 must write to shared board');
     assert.equal(snap.current.ports.board[boardProvId][0].text, '前端节点已完成组件对齐');
+
+    // 5. Verify Collaboration-aligned edit & nodeEnabled work on completed/root nodes too
+    await bp.handle({ op: 'pause', id: projId });
+    snap = await bp.handle({
+      op: 'edit',
+      id: projId,
+      nodeId: feNode.id,
+      name: '前端主程',
+      task: '画布节点与协作保持完全一致',
+      readOnly: false
+    });
+    assert.equal(snap.current.nodes.find(n => n.id === feNode.id).name, '前端主程');
+    snap = await bp.handle({
+      op: 'nodeEnabled',
+      id: projId,
+      ids: [planNode.id],
+      enabled: false
+    });
+    assert.equal(snap.current.nodes.find(n => n.id === planNode.id).skipped, true);
+    snap = await bp.handle({
+      op: 'nodeEnabled',
+      id: projId,
+      ids: [planNode.id],
+      enabled: true
+    });
+    assert.equal(snap.current.nodes.find(n => n.id === planNode.id).skipped, false);
   } finally {
     bp.dispose();
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -404,8 +430,11 @@ test('Unified frontend parity: both Collaboration and Blueprint load unified-can
 
   assert.ok(collabHtml.includes('href="unified-canvas.css"') && collabHtml.includes('src="unified-canvas.js"'));
   assert.ok(workflowsHtml.includes('href="unified-canvas.css"') && workflowsHtml.includes('src="unified-canvas.js"'));
+  assert.ok(!workflowsHtml.includes('class="wk-pane-head bp-strip"'), 'Blueprint must use single Collaboration-style header bar without a second .bp-strip row');
+  assert.ok(workflowsHtml.includes('id="bp-proj-tools"'), 'Blueprint project actions must live in the single top bar');
   assert.ok(collabJs.includes('UC.renderNode('), 'collaboration.js must render nodes via AllDeUnifiedCanvas.renderNode');
   assert.ok(blueprintJs.includes('UC.createGraphStage('), 'blueprint.js must mount canvas via AllDeUnifiedCanvas.createGraphStage');
+  assert.ok(blueprintJs.includes("primaryLabel: '岗位'"), 'Blueprint nodes must use Collaboration primaryWidget label 岗位');
 
   // Execute unified-canvas.js in a minimal DOM mock and verify rendered SVG node anatomy
   class MockNode {
@@ -463,7 +492,7 @@ test('Unified frontend parity: both Collaboration and Blueprint load unified-can
   const UC = sandbox.window.AllDeUnifiedCanvas;
   assert.ok(UC, 'window.AllDeUnifiedCanvas must be exported');
   assert.equal(UC.NODE_W, 224);
-  assert.equal(UC.NODE_H, 148);
+  assert.equal(UC.NODE_H, 146);
 
   const sampleSpec = {
     id: 'node_1',
@@ -471,20 +500,15 @@ test('Unified frontend parity: both Collaboration and Blueprint load unified-can
     x: 100,
     y: 120,
     tone: 'running',
-    statusText: '进行中',
+    statusText: '工作中',
     enabled: true,
     onToggleEnabled: () => {},
     allowSubagents: true,
     onToggleSubagents: () => {},
-    primaryWidget: { label: '任务', value: '梳理核心目标与验收标准', editable: true, onClick: () => {} },
+    primaryWidget: { label: '岗位', value: '规划 / 协调', editable: true, onClick: () => {} },
     modelWidget: { label: '模型', value: 'GPT: gx/gpt-6.3-astra', editable: true, onClick: () => {} },
-    metaText: '只读 · 51s',
     customized: true,
     onOpenMore: () => {},
-    actions: [
-      { kind: 'files', title: '查看文件', onClick: () => {} },
-      { kind: 'chat', title: '节点对话', onClick: () => {} }
-    ],
     ports: { inLinked: true, outLinked: true, leftLinked: false, rightLinked: true, onPortDown: () => {} },
     outPorts: { show: true, artifactLinked: true, conclusionLinked: false, onOutPortDown: () => {} },
     portRows: {
@@ -492,20 +516,25 @@ test('Unified frontend parity: both Collaboration and Blueprint load unified-can
       catalogPorts: { rules: { label: '规范', kind: 'list' }, board: { label: '看板', kind: 'list' } },
       feeds: [{ id: 'f1', from: 'p1', to: 'node_1', port: 'rules', mode: 'merge' }]
     },
-    subagents: [{ id: 's1', name: '检索助手', status: 'running', task: '扫描仓库' }],
-    onToggleCollapse: () => {}
+    subagents: [{ id: 's1', name: '检索助手', status: 'running', task: '扫描仓库' }]
   };
 
   const rendered = UC.renderNode(sampleSpec);
   assert.equal(rendered.attrs['data-id'], 'node_1');
   assert.equal(rendered.attrs['data-tone'], 'running');
+  const nodeBox = rendered.findAll(n => n.tagName === 'rect' && /\btc-node-box\b/.test(n.className))[0];
+  assert.equal(nodeBox?.attrs.rx, '4', 'node card must use Collaboration 4px corner radius');
+  const widgetBox = rendered.findAll(n => n.tagName === 'rect' && /\btc-widget-box\b/.test(n.className))[0];
+  assert.equal(widgetBox?.attrs.rx, '4', 'widget box must use Collaboration 4px corner radius');
   assert.equal(rendered.findAll(n => n.tagName === 'g' && /\btc-wtoggle\b/.test(n.className)).length, 2, 'must render 启用 and 子代理 switches');
-  assert.equal(rendered.findAll(n => n.tagName === 'g' && /\btc-widget\b/.test(n.className)).length, 2, 'must render primary and model widgets');
-  assert.equal(rendered.findAll(n => n.tagName === 'g' && /\btc-wmore\b/.test(n.className)).length, 1, 'must render 更多 pill');
-  assert.equal(rendered.findAll(n => n.tagName === 'g' && /\btc-node-act\b/.test(n.className)).length, 2, 'must render quick action icons');
+  assert.equal(rendered.findAll(n => n.tagName === 'g' && /\btc-widget\b/.test(n.className)).length, 2, 'must render 岗位 and 模型 widgets');
+  assert.equal(rendered.findAll(n => n.tagName === 'g' && /\btc-wmore\b/.test(n.className)).length, 1, 'must render centered 更多 pill');
+  assert.equal(rendered.findAll(n => n.tagName === 'text' && /\btc-node-badge\b/.test(n.className)).length, 1, 'must render Collaboration ⑂ subagent badge');
+  assert.equal(rendered.findAll(n => n.tagName === 'g' && /\btc-node-act\b/.test(n.className)).length, 0, 'must NOT render extra footer action buttons');
+  assert.equal(rendered.findAll(n => n.tagName === 'g' && /\btc-node-fold\b/.test(n.className)).length, 0, 'must NOT render header fold chevron clutter');
+  assert.equal(rendered.findAll(n => n.tagName === 'text' && /\btc-node-meta\b/.test(n.className)).length, 0, 'must NOT render footer meta text clutter');
   assert.equal(rendered.findAll(n => n.tagName === 'g' && /\btc-port-(in|out|left|right)\b/.test(n.className)).length, 4, 'must render 4 main ports (上级/下级/左右协作)');
   assert.equal(rendered.findAll(n => n.tagName === 'g' && /\btc-oport\b/.test(n.className)).length, 2, 'must render 产物 and 结论 diamond outputs');
   assert.equal(rendered.findAll(n => n.tagName === 'g' && /\btc-prow\b/.test(n.className)).length, 2, 'must render connected dynamic input port rows');
   assert.equal(rendered.findAll(n => n.tagName === 'g' && /\btc-pill-node\b/.test(n.className)).length, 1, 'must render subagent pill');
-  assert.equal(rendered.findAll(n => n.tagName === 'g' && /\btc-node-fold\b/.test(n.className)).length, 1, 'must render collapse chevron');
 });

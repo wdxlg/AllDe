@@ -8,26 +8,31 @@
   --uc-card: var(--vscode-editorWidget-background, var(--vscode-sideBar-background, #252526));
   --uc-fg: var(--vscode-foreground);
   --uc-muted: var(--vscode-descriptionForeground, #9d9d9d);
-  --uc-line: var(--vscode-contrastBorder, color-mix(in srgb, var(--vscode-foreground) 15%, transparent));
+  --uc-line: var(--vscode-widget-border, var(--vscode-panel-border, rgba(128, 128, 128, .22)));
   --uc-line-subtle: color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
   --uc-accent: var(--vscode-focusBorder, #3794ff);
   --uc-hover: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground, rgba(128, 128, 128, .14)));
-  --uc-input-bg: var(--ad-bg-input, var(--vscode-input-background, rgba(0, 0, 0, .22)));
-  --uc-input-border: var(--vscode-input-border, color-mix(in srgb, var(--vscode-foreground) 13%, transparent));
-  --uc-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, .32));
+  --uc-input-bg: var(--vscode-input-background, transparent);
+  --uc-input-border: var(--vscode-input-border, var(--uc-line));
+  --uc-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, .36));
   --uc-pop-shadow: 0 6px 20px var(--vscode-widget-shadow, rgba(0, 0, 0, .4));
-  /* 与 Chat / 蓝图状态栏同源的四色语义状态 */
-  --uc-run: #e2b93d;
-  --uc-ok: #3fb950;
-  --uc-fail: #f14c4c;
-  --uc-ask: #e68214;
+  /* 与团队协作完全同源的语义色与 Codicon 矢量掩码 */
+  --uc-run: var(--vscode-charts-blue, #3794ff);
+  --uc-ok: var(--vscode-testing-iconPassed, #73c991);
+  --uc-fail: var(--vscode-errorForeground, #f14c4c);
+  --uc-ask: var(--vscode-charts-orange, #d18616);
+  --uc-ci-zoom-out: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><path d="M159 112Q163 112 166.0 115.0Q169 118 169.0 122.0Q169 126 166.0 128.5Q163 131 159 131H84Q80 131 77.5 128.5Q75 126 75.0 122.0Q75 118 77.5 115.0Q80 112 84 112ZM122 19Q150 19 173.5 32.5Q197 46 211.0 70.0Q225 94 225 122Q225 140 219.0 157.0Q213 174 201 188L260 246Q262 249 262.0 253.0Q262 257 259.5 259.5Q257 262 253.0 262.0Q249 262 246 260L188 201Q174 213 157.0 219.0Q140 225 122 225Q94 225 70.0 211.0Q46 197 32.5 173.5Q19 150 19.0 122.0Q19 94 32.5 70.0Q46 46 70.0 32.5Q94 19 122 19ZM122 37Q99 37 79.5 48.5Q60 60 48.5 79.5Q37 99 37.5 122.0Q38 145 49.0 164.5Q60 184 79.5 195.0Q99 206 122.0 206.0Q145 206 164.5 195.0Q184 184 195.0 164.5Q206 145 206.0 122.0Q206 99 195.0 79.5Q184 60 164.5 49.0Q145 38 122 38Z"/></svg>');
+  --uc-ci-zoom-in: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><path d="M122 75Q126 75 128.5 77.5Q131 80 131 84V112H159Q163 112 166.0 115.0Q169 118 169.0 122.0Q169 126 166.0 128.5Q163 131 159 131H131V159Q131 163 128.5 166.0Q126 169 122.0 169.0Q118 169 115.0 166.0Q112 163 112 159V131H84Q80 131 77.5 128.5Q75 126 75.0 122.0Q75 118 77.5 115.0Q80 112 84 112H113V84Q113 80 115.5 77.5Q118 75 122 75ZM122 19Q150 19 173.5 32.5Q197 46 211.0 70.0Q225 94 225 122Q225 140 219.0 157.0Q213 174 201 188L260 246Q262 249 262.0 253.0Q262 257 259.5 259.5Q257 262 253.0 262.0Q249 262 246 260L188 201Q174 213 157.0 219.0Q140 225 122 225Q94 225 70.0 211.0Q46 197 32.5 173.5Q19 150 19.0 122.0Q19 94 32.5 70.0Q46 46 70.0 32.5Q94 19 122 19ZM122 37Q99 37 79.5 48.5Q60 60 48.5 79.5Q37 99 37.5 122.0Q38 145 49.0 164.5Q60 184 79.5 195.0Q99 206 122.0 206.0Q145 206 164.5 195.0Q184 184 195.0 164.5Q206 145 206.0 122.0Q206 99 195.0 79.5Q184 60 164.5 49.0Q145 38 122 38Z"/></svg>');
+  --uc-ci-screen-full: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><path d="M70 56Q64 56 60.0 60.0Q56 64 56 70V103Q56 107 53.5 109.5Q51 112 47.0 112.0Q43 112 40.5 109.5Q38 107 37 103V70Q38 57 47.5 47.0Q57 37 70 37H103Q107 37 110.0 40.0Q113 43 113.0 47.0Q113 51 110.0 53.5Q107 56 103 56ZM188 47Q188 43 190.5 40.0Q193 37 197 37H230Q243 37 253.0 47.0Q263 57 263 70V103Q263 107 260.0 109.5Q257 112 253.0 112.5Q249 113 246.5 110.0Q244 107 244 103V70Q244 64 240.0 60.0Q236 56 230 56H197Q193 56 190.5 53.5Q188 51 188 47ZM47 187Q51 187 53.5 190.0Q56 193 56 197V230Q56 236 60.0 240.0Q64 244 70 244H103Q107 244 110.0 246.5Q113 249 112.5 253.0Q112 257 109.5 259.5Q107 262 103 262H70Q57 262 47.5 252.5Q38 243 38 230V197Q38 193 40.5 190.0Q43 187 47 187ZM253 187Q257 188 260.0 190.5Q263 193 263 197V230Q263 243 253.0 252.5Q243 262 230 262H197Q193 262 190.5 259.5Q188 257 188.0 253.0Q188 249 190.5 246.5Q193 244 197 244H230Q236 244 240.0 240.0Q244 236 244 230V197Q244 193 246.5 190.5Q249 188 253 187Z"/></svg>');
+  --uc-ci-layout: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><path d="M103 19Q115 19 123.0 27.0Q131 35 131 47V253Q131 265 123.0 273.0Q115 281 103 281H47Q35 281 27.0 273.0Q19 265 19 253V47Q19 35 27.0 27.0Q35 19 47 19ZM47 37Q43 37 40.5 40.0Q38 43 38 47V253Q38 257 40.5 259.5Q43 262 47 262H103Q107 262 110.0 259.5Q113 257 113 253V47Q113 43 110.0 40.0Q107 37 103 37ZM253 169Q265 169 273.0 177.0Q281 185 281 197V253Q281 265 273.0 273.0Q265 281 253 281H197Q185 281 177.0 273.0Q169 265 169 253V197Q169 185 177.0 177.0Q185 169 197 169ZM197 187Q193 187 190.5 190.0Q188 193 188 197V253Q188 257 190.5 259.5Q193 262 197 262H253Q257 262 260.0 259.5Q263 257 263 253V197Q263 193 260.0 190.0Q257 187 253 187ZM253 19Q265 19 273.0 27.0Q281 35 281 47V103Q281 115 273.0 123.0Q265 131 253 131H197Q185 131 177.0 123.0Q169 115 169 103V47Q169 35 177.0 27.0Q185 19 197 19ZM197 37Q193 37 190.5 40.0Q188 43 188 47V103Q188 107 190.5 109.5Q193 112 197 112H253Q257 112 260.0 109.5Q263 107 263 103V47Q263 43 260.0 40.0Q257 37 253 37Z"/></svg>');
+  --uc-ci-target: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><path d="M169 150Q169 158 163.5 163.5Q158 169 150.0 169.0Q142 169 136.5 163.5Q131 158 131.0 150.0Q131 142 136.5 136.5Q142 131 150.0 131.0Q158 131 163.5 136.5Q169 142 169 150ZM225 150Q225 170 215.0 187.5Q205 205 187.5 215.0Q170 225 150.0 225.0Q130 225 112.5 215.0Q95 205 85.0 187.5Q75 170 75.0 150.0Q75 130 85.0 112.5Q95 95 112.5 85.0Q130 75 150.0 75.0Q170 75 187.5 85.0Q205 95 215.0 112.5Q225 130 225 150ZM206 150Q206 127 189.5 110.5Q173 94 150.0 94.0Q127 94 110.5 110.5Q94 127 94.0 150.0Q94 173 110.5 189.5Q127 206 150.0 206.0Q173 206 189.5 189.5Q206 173 206 150ZM281 150Q281 186 263.5 216.0Q246 246 216.0 263.5Q186 281 150.0 281.0Q114 281 84.0 263.5Q54 246 36.5 216.0Q19 186 19.0 150.0Q19 114 36.5 84.0Q54 54 84.0 36.5Q114 19 150.0 19.0Q186 19 216.0 36.5Q246 54 263.5 84.0Q281 114 281 150ZM263 150Q263 119 247.5 93.5Q232 68 206.5 52.5Q181 37 150.0 37.0Q119 37 93.5 52.5Q68 68 53.0 93.5Q38 119 38.0 150.0Q38 181 53.0 206.5Q68 232 93.5 247.0Q119 262 150.0 262.0Q181 262 206.5 247.0Q232 232 247.5 206.5Q263 181 263 150Z"/></svg>');
 }
 
 body:is(.vscode-light, .vscode-high-contrast-light) {
-  --uc-run: #9a6700;
-  --uc-ok: #1a7f37;
-  --uc-fail: #cf222e;
-  --uc-ask: #bc4c00;
+  --uc-run: var(--vscode-charts-blue, #0969da);
+  --uc-ok: var(--vscode-testing-iconPassed, #1a7f37);
+  --uc-fail: var(--vscode-errorForeground, #cf222e);
+  --uc-ask: var(--vscode-charts-orange, #bc4c00);
 }
 
 /* =====================================================================
@@ -71,7 +76,7 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
 
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-grid-dot {
   fill: var(--vscode-editorWhitespace-foreground, var(--uc-muted));
-  opacity: .24;
+  opacity: .28;
 }
 
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-wlayer {
@@ -132,12 +137,13 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   fill: var(--uc-card);
   stroke: var(--uc-line);
   stroke-width: 1;
-  filter: drop-shadow(0 1px 3px var(--vscode-widget-shadow, rgba(0, 0, 0, .24))) !important;
+  filter: none !important;
   transition: stroke 100ms ease-out, stroke-width 100ms ease-out;
 }
 
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-node:hover .tc-node-box {
-  stroke: color-mix(in srgb, var(--uc-fg) 36%, var(--uc-line));
+  stroke: var(--uc-accent);
+  stroke-opacity: .6;
 }
 
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-node:is([data-tone="running"], [data-tone="ask"], [data-tone="error"]):not(.selected) .tc-node-box {
@@ -146,28 +152,37 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
 
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-node:is(.selected, .linking, .marquee-hit, .wire-target, :focus-visible) .tc-node-box {
   stroke: var(--uc-accent);
-  stroke-width: 1.6;
+  stroke-width: 1.5;
+  stroke-opacity: 1;
 }
 
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-head {
-  fill: color-mix(in srgb, var(--vscode-foreground) 4.5%, var(--uc-card));
+  fill: color-mix(in srgb, var(--vscode-foreground) 4%, var(--uc-card));
   stroke: none;
   pointer-events: none;
 }
 
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node:is([data-tone="running"], [data-tone="ask"], [data-tone="done"], [data-tone="error"]) .tc-node-head {
-  fill: color-mix(in srgb, var(--status-tone) 9%, var(--uc-card));
-}
-
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-sep {
-  stroke: var(--uc-line-subtle);
+  stroke: var(--uc-line);
   stroke-width: 1;
   pointer-events: none;
 }
 
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-dot {
-  fill: var(--status-tone);
+  fill: var(--uc-muted);
   stroke: none;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node:is([data-tone="running"], .working) .tc-node-dot {
+  fill: var(--uc-run);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node:is([data-tone="done"], .speaking) .tc-node-dot {
+  fill: var(--uc-ok);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node[data-tone="ask"] .tc-node-dot {
+  fill: var(--uc-ask);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node[data-tone="error"] .tc-node-dot {
+  fill: var(--uc-fail);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -212,81 +227,82 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
 }
 
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-state {
-  fill: color-mix(in srgb, var(--status-tone) 82%, var(--uc-fg));
-  font-size: 11px;
-  font-weight: 500;
+  fill: var(--vscode-textLink-foreground, var(--uc-run));
+  font: 400 11px var(--vscode-font-family);
+  stroke: none !important;
   pointer-events: none;
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node[data-tone="ask"] .tc-node-state {
+  fill: var(--uc-ask);
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node[data-tone="error"] .tc-node-state {
+  fill: var(--uc-fail);
 }
 
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-node[data-tone="idle"] .tc-node-state {
   fill: var(--uc-muted);
-  font-weight: 400;
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-badge {
+  fill: var(--uc-muted);
+  font-size: 11px;
+  stroke: none !important;
+  pointer-events: none;
 }
 
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-titlehit {
   fill: transparent;
-  cursor: grab;
+  cursor: text;
 }
-
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-fold {
-  cursor: pointer;
-  opacity: .55;
-  transition: opacity 100ms ease-out;
-}
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node:hover .tc-node-fold,
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node.collapsed .tc-node-fold {
-  opacity: .95;
-}
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-fold-hit {
-  fill: transparent;
-}
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-fold-chev {
-  fill: none;
-  stroke: var(--uc-muted);
-  stroke-width: 1.3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  pointer-events: none;
+:is(html body.tc-body #page-canvas, #bp-canvas).tc-node-dragging .tc-node-titlehit {
+  cursor: grabbing;
 }
 
 /* 槽位文字、中间胶囊开关、两行参数槽、底栏 */
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-slot-label {
   fill: var(--uc-muted);
-  font-size: 11px;
+  font: 400 11px var(--vscode-font-family);
+  stroke: none !important;
   pointer-events: none;
 }
 
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-wtoggle {
   cursor: pointer;
+  stroke: none;
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-wtoggle.disabled {
   cursor: default;
   opacity: .5;
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-wtoggle-box {
-  fill: color-mix(in srgb, var(--uc-fg) 7%, transparent);
+  fill: color-mix(in srgb, var(--uc-fg) 8%, transparent);
   stroke: var(--uc-line);
   stroke-width: 1;
   transition: fill 100ms ease-out, stroke 100ms ease-out;
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-wtoggle-knob {
   fill: var(--uc-muted);
+  stroke: none;
   transition: cx 100ms ease-out, fill 100ms ease-out;
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-wtoggle-text {
-  font-size: 10px;
+  font: 400 10px var(--vscode-font-family);
   fill: var(--uc-muted);
+  stroke: none !important;
   pointer-events: none;
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-wtoggle.on .tc-wtoggle-box {
   fill: color-mix(in srgb, var(--uc-accent) 22%, transparent);
-  stroke: color-mix(in srgb, var(--uc-accent) 62%, transparent);
+  stroke: color-mix(in srgb, var(--uc-accent) 60%, transparent);
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-wtoggle.on .tc-wtoggle-knob {
   fill: var(--uc-accent);
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-wtoggle.on .tc-wtoggle-text {
   fill: var(--uc-fg);
+  stroke: none !important;
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-wtoggle:not(.disabled):hover .tc-wtoggle-box {
   stroke: var(--uc-accent);
@@ -294,6 +310,7 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
 
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-widget {
   pointer-events: none;
+  stroke: none;
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-widget.editable {
   cursor: pointer;
@@ -303,7 +320,7 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   fill: var(--uc-input-bg);
   stroke: var(--uc-input-border);
   stroke-width: 1;
-  rx: 5px;
+  rx: 4px;
   transition: stroke 100ms ease-out;
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-widget.editable:hover .tc-widget-box {
@@ -311,31 +328,29 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-widget-label {
   fill: var(--uc-muted);
-  font-size: 11px;
+  font: 400 11px var(--vscode-font-family);
+  stroke: none !important;
   pointer-events: none;
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-widget-value {
   fill: var(--vscode-input-foreground, var(--uc-fg));
-  font-size: 11px;
+  font: 400 11px var(--vscode-font-family);
+  stroke: none !important;
   pointer-events: none;
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-widget-chev {
   fill: none;
   stroke: var(--uc-muted);
-  stroke-width: 1.25;
+  stroke-width: 1.2;
   stroke-linecap: round;
   stroke-linejoin: round;
   pointer-events: none;
 }
 
-/* 节点底栏：左侧简短元信息 + 中间「更多 ▾」 + 右侧「文件 / 对话」快捷按钮 */
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-meta {
-  fill: var(--uc-muted);
-  font-size: 10.5px;
-  pointer-events: none;
-}
+/* 节点底栏：仅保留居中的「更多 ▾」（与团队协作完全一致） */
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-wmore {
   cursor: pointer;
+  stroke: none;
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-wmore-box {
   fill: transparent;
@@ -344,8 +359,9 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   transition: fill 100ms ease-out, stroke 100ms ease-out;
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-wmore-text {
-  font-size: 10.5px;
+  font: 400 10px var(--vscode-font-family);
   fill: var(--uc-muted);
+  stroke: none !important;
   pointer-events: none;
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-wmore:is(:hover, .open) .tc-wmore-box {
@@ -356,31 +372,8 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   fill: var(--uc-fg);
 }
 
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-act {
-  cursor: pointer;
-  color: var(--uc-muted);
-}
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-act-box {
-  fill: transparent;
-  transition: fill 100ms ease-out;
-}
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-act:hover {
-  color: var(--uc-fg);
-}
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-act:hover .tc-node-act-box {
-  fill: var(--uc-hover);
-}
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-act path {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.25;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  pointer-events: none;
-}
-
 /* 折叠态 */
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node.collapsed > :not(.tc-node-box):not(.tc-node-head):not(.tc-node-dot):not(.tc-node-name):not(.tc-node-titlehit):not(.tc-node-fold):not(.tc-port):not(title):not(.tc-node-avatar):not(.tc-node-avring):not(.tc-node-initial):not(.tc-node-initial-text):not(.tc-node-state):not(defs):not(clipPath) {
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node.collapsed > :not(.tc-node-box):not(.tc-node-head):not(.tc-node-dot):not(.tc-node-name):not(.tc-node-titlehit):not(.tc-node-badge):not(.tc-port):not(title):not(.tc-node-avatar):not(.tc-node-avring):not(.tc-node-initial):not(.tc-node-initial-text):not(.tc-node-state):not(defs):not(clipPath) {
   display: none;
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-node.collapsed :is(.tc-node-avatar, .tc-node-avring, .tc-node-initial, .tc-node-initial-text) {
@@ -413,17 +406,19 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   stroke: var(--uc-accent);
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) :is(.tc-port-left, .tc-port-right) .tc-port-dot {
-  stroke: var(--vscode-terminal-ansiCyan, #22b8a6);
+  stroke: var(--uc-muted);
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) :is(.tc-port-in, .tc-port-out).linked .tc-port-dot,
 :is(html body.tc-body #page-canvas, #bp-canvas) :is(.tc-port-in, .tc-port-out):not(.disabled):hover .tc-port-dot,
 :is(html body.tc-body #page-canvas, #bp-canvas) :is(.tc-port-in, .tc-port-out).active .tc-port-dot {
   fill: var(--uc-accent);
+  stroke: var(--uc-accent);
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) :is(.tc-port-left, .tc-port-right).linked .tc-port-dot,
 :is(html body.tc-body #page-canvas, #bp-canvas) :is(.tc-port-left, .tc-port-right):not(.disabled):hover .tc-port-dot,
 :is(html body.tc-body #page-canvas, #bp-canvas) :is(.tc-port-left, .tc-port-right).active .tc-port-dot {
   fill: var(--vscode-terminal-ansiCyan, #22b8a6);
+  stroke: var(--vscode-terminal-ansiCyan, #22b8a6);
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-port:not(.disabled):hover .tc-port-dot,
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-port.active .tc-port-dot {
@@ -511,21 +506,21 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
 /* 连线（manage / peer / feed / wire） */
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-edge {
   fill: none;
-  stroke: color-mix(in srgb, var(--uc-fg) 42%, transparent);
-  stroke-width: 1.5;
+  stroke: color-mix(in srgb, var(--uc-fg) 45%, transparent);
+  stroke-width: 1.2;
   stroke-linecap: round;
   pointer-events: none;
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-edge-peer {
-  stroke: color-mix(in srgb, var(--vscode-terminal-ansiCyan, #22b8a6) 68%, var(--uc-fg));
-  stroke-dasharray: 5 4;
+  stroke: color-mix(in srgb, var(--uc-fg) 35%, transparent);
+  stroke-dasharray: 4 4;
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-edge.passed {
-  stroke: color-mix(in srgb, var(--uc-ok) 65%, var(--uc-line));
+  stroke: color-mix(in srgb, var(--uc-ok) 62%, var(--uc-line));
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-edge.selected {
   stroke: var(--uc-accent);
-  stroke-width: 2.2;
+  stroke-width: 1.6;
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-edge.lifted {
   opacity: .22;
@@ -939,11 +934,11 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   min-height: 24px;
   padding: 0 8px;
   box-sizing: border-box;
-  border-radius: var(--ad-radius-s, 6px);
+  border-radius: 4px;
   font: 12px var(--vscode-font-family);
   color: var(--vscode-input-foreground, var(--uc-fg));
-  background: var(--uc-input-bg);
-  border: 1px solid var(--uc-input-border);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, transparent);
   outline: none;
 }
 :is(html body.tc-body #page-canvas #cv-toolbar, #bp-canvas .cv-zoombar) .cv-tsearch:focus {
@@ -963,9 +958,9 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   gap: 4px;
   height: 24px;
   min-width: 24px;
-  padding: 0 6px;
+  padding: 0 5px;
   border: 0;
-  border-radius: var(--ad-radius-s, 6px);
+  border-radius: 5px;
   background: transparent;
   color: var(--uc-fg);
   font: 12px var(--vscode-font-family);
@@ -984,16 +979,25 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   color: var(--vscode-icon-foreground, var(--uc-muted));
   flex: none;
 }
-#bp-canvas .cv-zoombar .cv-ic svg {
-  width: 15px;
-  height: 15px;
-  display: block;
+#bp-canvas .cv-zoombar .cv-ic::before {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  background-color: currentColor;
+  -webkit-mask: var(--uc-ci, none) center / 16px 16px no-repeat;
+  mask: var(--uc-ci, none) center / 16px 16px no-repeat;
 }
+#bp-canvas .cv-zoombar button[data-tb="zoom-out"] .cv-ic::before { --uc-ci: var(--uc-ci-zoom-out); }
+#bp-canvas .cv-zoombar button[data-tb="zoom-in"] .cv-ic::before { --uc-ci: var(--uc-ci-zoom-in); }
+#bp-canvas .cv-zoombar button[data-tb="fit"] .cv-ic::before { --uc-ci: var(--uc-ci-screen-full); }
+#bp-canvas .cv-zoombar button[data-tb="autolayout"] .cv-ic::before { --uc-ci: var(--uc-ci-layout); }
+#bp-canvas .cv-zoombar button[data-tb="focus"] .cv-ic::before { --uc-ci: var(--uc-ci-target); }
 
 @container (max-width: 900px) {
   :is(html body.tc-body #page-canvas #cv-toolbar, #bp-canvas .cv-zoombar) {

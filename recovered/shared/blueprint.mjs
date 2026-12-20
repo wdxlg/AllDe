@@ -1300,10 +1300,9 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
       const targets = targetIds.map(find).filter(Boolean);
       must(targets.length > 0, '请先选择节点。');
       must(targets.every(t => !active.has(t.id)), '节点正在执行，请先暂停。');
-      must(targets.every(t => t.state !== 'done'), '已完成的节点无需停用；如需重跑请先重置节点。');
       const enabled = input.enabled === true;
       const merge = current.nodes.find(x => x.kind === 'integrate');
-      if (!enabled && merge && targets.some(t => t.kind === 'expert')) {
+      if (!enabled && merge && merge.state !== 'done' && targets.some(t => t.kind === 'expert')) {
         const disablingIds = new Set(targets.map(t => t.id));
         const restEnabled = current.nodes.some(x => x.kind === 'expert' && !disablingIds.has(x.id) && !x.skipped);
         must(restEnabled, '规划蓝图请至少保留一个启用的工作节点。');
@@ -1362,19 +1361,21 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
         must(current.nodes[0].kind !== 'plan' || current.nodes[0].state === 'done', '请先完成规划。');
         const name = text(input.name, 36), task = text(input.task, 2000);
         must(name && task, '请填写岗位和任务。');
-        const parent = n.kind === 'integrate' ? [] : (input.noParent === true ? [current.nodes[0].id] : [n.id]);
+        const merge = current.nodes.find(x => x.kind === 'integrate');
+        const parent = n.kind === 'integrate'
+          ? []
+          : (input.noParent === true ? (merge ? [current.nodes[0].id] : []) : [n.id]);
         const extra = node('expert', name, task, parent, input.readOnly === true);
         if (input.x != null && input.y != null && Number.isFinite(Number(input.x)) && Number.isFinite(Number(input.y))) {
           current.positions ||= {};
           current.positions[extra.id] = { x: Math.round(Number(input.x)), y: Math.round(Number(input.y)) };
         }
-        const merge = current.nodes.find(x => x.kind === 'integrate');
         if (merge) { merge.deps.push(extra.id); merge.state = 'ready'; current.nodes.splice(current.nodes.indexOf(merge), 0, extra); }
         else current.nodes.push(extra);
         if (current.lastOutcome === 'done') current.lastOutcome = 'idle';
         publish(true);
       } else if (op === 'edit') {
-        must(!active.has(n.id) && n.state !== 'done', '只能编辑尚未完成的节点。');
+        must(!active.has(n.id), '节点正在执行，请先停止后再编辑。');
         const name = text(input.name, 36), task = text(input.task, 2000);
         must(name && task, '岗位和任务不能为空。');
         const forceRo = n.kind === 'think' || (n.kind === 'plan' && (current.nodes.length === 1 || current.review));

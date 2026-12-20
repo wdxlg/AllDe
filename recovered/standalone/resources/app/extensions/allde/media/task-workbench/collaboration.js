@@ -11,9 +11,9 @@
     const box=RX.previews(String(text||''),rxHost,{items,skip,max:6,webMax:3,compact:true,width:520,webHeight:360});if(box)box.classList.add('tc-rich');return box;}
   /* collab-restyle-20261125: 原生 Chat / 侧栏风格样式表（与 automation.css 同目录），追加在 automation.css 之后；加载完成前先不显示，避免旧样式闪一下 */
   (()=>{try{if(document.getElementById('oc-native-css')){document.body.classList.add('oc-rd');return;}const base=document.querySelector('link[rel="stylesheet"][href*="automation.css"]');if(!base)return;const l=document.createElement('link');l.id='oc-native-css';l.rel='stylesheet';l.href=base.href.replace(/automation\.css(?=$|[?#])/,'collaboration-native.css');const n=document.querySelector('script[nonce]')?.nonce;if(n)l.nonce=n;const de=document.documentElement;/* collab-redesign-20261125: 新版布局（标题栏分段标签、居中对话列、任务卡等）只在样式表加载后生效 */document.body.classList.add('oc-rd');de.style.visibility='hidden';const show=()=>{de.style.visibility='';};l.onload=show;l.onerror=show;setTimeout(show,1000);document.head.append(l);}catch{}})();
-  const NODE_W=224,NODE_H=148,GAP_X=44,GAP_Y=90,PAD=40,TOP=84,PILL_H=24,PILL_GAP=6,TITLE_H=28,SLOT1=43,SLOT2=65,WID1=80,WID2=102,COL_GAP=120,ROW_GAP=36;
+  const NODE_W=224,NODE_H=146,GAP_X=44,GAP_Y=90,PAD=40,TOP=84,PILL_H=24,PILL_GAP=6,TITLE_H=28,SLOT1=43,SLOT2=65,WID1=80,WID2=102,COL_GAP=120,ROW_GAP=36;
   // member-custom：成员的个人设定 / 工具与权限 / 模型参数（都可选，空 = 原来的行为）
-  const CUSTOM_KEYS=['personaId','goal','backstory','tools','writeScope','confirm','reasoningEffort','temperature','maxOutputTokens','fallbackModel','maxParallel','modelConfig','modelConfigSummary'],MORE_Y=127;
+  const CUSTOM_KEYS=['personaId','goal','backstory','tools','writeScope','confirm','reasoningEffort','temperature','maxOutputTokens','fallbackModel','maxParallel','modelConfig','modelConfigSummary'],MORE_Y=126;
   const customOf=m=>Object.fromEntries(CUSTOM_KEYS.map(k=>[k,m?.[k]??null])),customized=m=>CUSTOM_KEYS.some(k=>m?.[k]!=null);
   const stateLabels={queued:'待开始',running:'进行中',blocked:'受阻',review:'待验收',completed:'已完成',cancelled:'已取消'};
   const subLabels={queued:'排队',running:'工作中',idle:'空闲',error:'出错'};
@@ -180,9 +180,8 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       const modelText=m.kind==='chat'?'AllDe Chat（跟随 Chat 的模型和记忆）':m.kind==='mcp'?(m.temporary?'临时 · 外部 MCP':'外部 MCP'):m.model?(modelName(m.model)+(m.modelConfigSummary?' · '+m.modelConfigSummary:'')):'未选模型';
       const nInst=nodeKeysOf(m.memberId).length;
       const cardTip=`${m.name}\n${roleName(m.roleId)} · ${modelText}`+(nInst>1?`\n画布上有 ${nInst} 个「${m.name}」节点：各自独立连线；改名字/岗位/模型/启用会同步到每一个，删除只删这一个`:'');
-      const stTxt=m.enabled&&(speaking||working)?(speaking?'发言中':'执行中'):(!m.enabled?'已停用':'');
-      const tone=!m.enabled?'idle':(speaking||working)?'running':'idle';
-      const metaParts=[m.kind==='mcp'?'MCP':m.kind==='chat'?'Chat':'',m.allowShell?'可跑命令':''].filter(Boolean);
+      const stTxt=m.enabled&&(speaking||working)?(speaking?'发言中':'执行任务'):'';
+      const tone=!m.enabled?'idle':speaking?'done':working?'running':'idle';
       const rows=portRows(m.id);
       const g=UC.renderNode({
         id:m.id,
@@ -229,12 +228,10 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
           title:editable&&m.kind==='api'?'点一下换模型':modelText,
           onClick:w=>openWidgetPop(m.id,'model',w)
         },
-        metaText:metaParts.join(' · '),
         customized:customized(m),
         moreOpen:morePanel?.id===m.id,
         showMore:editable,
         onOpenMore:()=>openMorePanel(m.id),
-        actions:(m.kind==='api'||m.kind==='chat')?[{kind:'chat',title:'私聊该成员',onClick:()=>openChat('dm:'+m.id)}]:[],
         ports:{
           tips:PORT_TIPS,
           inLinked:portLinked(m.id,'in'),
@@ -268,13 +265,12 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
           active:busy?.subId===s.id,
           onOpen:()=>openSub(s.id),
           onDelete:()=>act('teamDeleteSubagent',{subId:s.id}).then(()=>notice(`已删除子代理「${s.name}」`)).catch(()=>{})
-        })),
-        onToggleCollapse:()=>toggleCollapse([m.id])
+        }))
       });
       g.addEventListener('pointerdown',event=>{if(event.button!==0||spaceDown)return;event.stopPropagation();const cur={...providerPos(),...positions(canvasNodes())},group=selection.has(m.id)&&selection.size>1&&!linkMode?[...selection]:[m.id];drag={id:m.id,onTitle:!!(event.target.closest&&event.target.closest('.tc-node-titlehit,.tc-node-name')),sx:event.clientX,sy:event.clientY,orig:Object.fromEntries(group.filter(id=>cur[id]).map(id=>[id,{x:cur[id].x,y:cur[id].y}])),moved:false};g.setPointerCapture(event.pointerId);});
       g.addEventListener('pointermove',event=>{if(!drag||drag.id!==m.id)return;const dx=(event.clientX-drag.sx)/view.k,dy=(event.clientY-drag.sy)/view.k;if(Math.abs(event.clientX-drag.sx)+Math.abs(event.clientY-drag.sy)>3)drag.moved=true;if(!drag.moved)return;stageEl.classList.add('tc-node-dragging');const snap=event.shiftKey?(v=>Math.round(v/GRID)*GRID):Math.round;for(const [id,o] of Object.entries(drag.orig)){localPos[id]={x:snap(o.x+dx),y:snap(o.y+dy)};anyNodeEl(id)?.setAttribute('transform',`translate(${localPos[id].x},${localPos[id].y})`);}redrawEdgesOnly();renderMini();});
       g.addEventListener('pointerup',event=>{if(!drag||drag.id!==m.id)return;const moved=drag.moved,ids=Object.keys(drag.orig),orig=drag.orig,ot=drag.onTitle;drag=null;stageEl.classList.remove('tc-node-dragging');if(moved){const next=Object.fromEntries(ids.map(id=>[id,{...localPos[id]}]));saveLayoutMixed(next).then(()=>record('移动',()=>setLayout(orig),()=>setLayout(next))).catch(error=>notice(error.message,true));drawCanvas();}else{const onTitle=editable&&ot,now=Date.now();if(onTitle&&titleClick.id===m.id&&now-titleClick.at<450){titleClick={id:null,at:0};startRename(m.id);return;}titleClick=onTitle?{id:m.id,at:now}:{id:null,at:0};nodeClick(m,event);}});
-      g.addEventListener('dblclick',event=>{if(event.target.closest&&event.target.closest('.tc-widget.editable,.tc-wtoggle,.tc-wmore,.tc-node-act,.tc-node-fold,.tc-node-titlehit,.tc-node-name,.tc-port,.tc-prow'))return;if(wEdit)return;editMember(m);});g.addEventListener('keydown',event=>{if(event.target!==g)return;if(event.key==='Enter')editMember(m);else if(event.key==='F2'&&editable){event.preventDefault();startRename(m.id);}});
+      g.addEventListener('dblclick',event=>{if(event.target.closest&&event.target.closest('.tc-widget.editable,.tc-wtoggle,.tc-wmore,.tc-node-titlehit,.tc-node-name,.tc-port,.tc-prow'))return;if(wEdit)return;editMember(m);});g.addEventListener('keydown',event=>{if(event.target!==g)return;if(event.key==='Enter')editMember(m);else if(event.key==='F2'&&editable){event.preventDefault();startRename(m.id);}});
       g.addEventListener('contextmenu',event=>{event.preventDefault();event.stopPropagation();nodeMenu(m,event);});
       nodes.append(g);drawnG.push([m.id,g]);}
     drawPortsLayer();
