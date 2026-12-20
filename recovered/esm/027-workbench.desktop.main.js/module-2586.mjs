@@ -103,6 +103,8 @@ var LocalAgentsSessionsController = class extends Disposable {
       const modelChangeListener = observableSignalFromEvent("chatSessions.modelChangeListener", model.onDidChange);
       const selectedModel = model.inputModel.state.map(s => s?.selectedModel);
       this._modelListeners.set(model.sessionResource, autorun((reader) => {
+        model.requestInProgress?.read?.(reader);
+        model.requestNeedsInput?.read?.(reader);
         selectedModel.read(reader);
         requestChangeListener.read(reader)?.read(reader);
         modelChangeListener.read(reader);

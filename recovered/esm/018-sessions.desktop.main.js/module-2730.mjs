@@ -80,7 +80,7 @@ var AgentSessionStatusIcon = class _AgentSessionStatusIcon extends Disposable {
     if ((session.status === 2 /* InProgress */ || session.status === 3 /* NeedsInput */) && !this.accessibilityService.isMotionReduced()) {
       const isNeedsInput = session.status === 3 /* NeedsInput */;
       const cacheKey3 = isNeedsInput ? _AgentSessionStatusIcon.PIXEL_SPINNER_RING_KEY : _AgentSessionStatusIcon.PIXEL_SPINNER_GRID_KEY;
-      const color3 = isNeedsInput ? asCssVariable("list.warningForeground") : asCssVariable("textLink.foreground");
+      const color3 = isNeedsInput ? "#e68214" : "#e2b93d"; // AllDe: 进行中 = 黄色，等待输入 = 琥珀黄
       if (this._currentCacheKey === cacheKey3) {
         this.updateActiveIconColor(color3);
         return;
@@ -118,7 +118,7 @@ var AgentSessionStatusIcon = class _AgentSessionStatusIcon extends Disposable {
 
 function getAgentSessionStatusIcon(session) {
   if (session.status === 2 /* InProgress */) {
-    return { ...Codicon.sessionInProgress, color: themeColorFromId("textLink.foreground") };
+    return { ...Codicon.sessionInProgress, color: themeColorFromId("charts.yellow") };
   }
   if (session.status === 3 /* NeedsInput */) {
     return { ...Codicon.circleFilled, color: themeColorFromId("list.warningForeground") };
@@ -252,6 +252,10 @@ var AgentSessionRenderer = class extends Disposable {
     template2.badge.textContent = "";
     template2.description.textContent = "";
     template2.element.classList.toggle("archived", session.element.isArchived());
+    const ocStateColor = globalThis.__ocSessionStateColor?.(session.element, template2.element) ?? (session.element.status === 2 /* InProgress */ ? "yellow" : session.element.status === 3 /* NeedsInput */ ? "amber" : void 0);
+    for (const ocColor of ["red", "amber", "yellow", "green"]) {
+      template2.element.classList.toggle(`oc-session-state-${ocColor}`, ocStateColor === ocColor);
+    }
     if (this.options.isGroupedByRepository?.()) {
       const repoName = getRepositoryName(session.element);
       if (repoName) {
@@ -560,7 +564,13 @@ function ensureOcAgentSessionsSelectionStyles(doc) {
   const style = doc.createElement("style");
   style.id = OC_SELECTION_STYLE_ID;
   style.textContent = `
-/* AllDe: 悬停态与选中态清晰区分（适配 .modern-ui > .monaco-tl-row 圆角卡片与普通行） */
+/* AllDe: 悬停态与选中态清晰区分（适配 .modern-ui > .monaco-tl-row 圆角卡片与普通行），并保留回复中黄色等四色状态 */
+.agent-sessions-viewer .monaco-list-row:has(.agent-session-item.oc-session-state-red) { --oc-row-state-color: #f14c4c; }
+.agent-sessions-viewer .monaco-list-row:has(.agent-session-item.oc-session-state-amber) { --oc-row-state-color: #e68214; }
+.agent-sessions-viewer .monaco-list-row:has(.agent-session-item.oc-session-state-yellow) { --oc-row-state-color: #e2b93d; }
+.agent-sessions-viewer .monaco-list-row:has(.agent-session-item.oc-session-state-green) { --oc-row-state-color: #3fb950; }
+.agent-sessions-viewer .monaco-list:focus .monaco-list-row.selected .agent-session-item.oc-session-state-yellow .agent-session-icon > :is(.codicon, .monaco-pixel-spinner) { color: #e2b93d !important; }
+.agent-sessions-viewer .monaco-list:focus .monaco-list-row.selected .agent-session-item.oc-session-state-amber .agent-session-icon > :is(.codicon, .monaco-pixel-spinner) { color: #e68214 !important; }
 .agent-sessions-viewer .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)):not(.selected) > .monaco-tl-row {
   background-color: transparent !important;
   outline: none !important;
@@ -570,6 +580,16 @@ function ensureOcAgentSessionsSelectionStyles(doc) {
   background-color: rgba(128, 128, 128, 0.11) !important;
   outline: none !important;
   box-shadow: none !important;
+}
+.agent-sessions-viewer .monaco-list-row:has(.agent-session-item:is(.oc-session-state-yellow, .oc-session-state-amber)):not(.selected) > .monaco-tl-row {
+  background-color: color-mix(in srgb, var(--oc-row-state-color, #e2b93d) 12%, transparent) !important;
+  background-image: linear-gradient(90deg, color-mix(in srgb, var(--oc-row-state-color, #e2b93d) 16%, transparent) 0%, color-mix(in srgb, var(--oc-row-state-color, #e2b93d) 7%, transparent) 100%) !important;
+  box-shadow: inset 3px 0 0 0 var(--oc-row-state-color, #e2b93d) !important;
+}
+.agent-sessions-viewer .monaco-list-row:has(.agent-session-item:is(.oc-session-state-yellow, .oc-session-state-amber)):not(.selected):hover > .monaco-tl-row {
+  background-color: color-mix(in srgb, var(--oc-row-state-color, #e2b93d) 18%, transparent) !important;
+  background-image: linear-gradient(90deg, color-mix(in srgb, var(--oc-row-state-color, #e2b93d) 22%, transparent) 0%, color-mix(in srgb, var(--oc-row-state-color, #e2b93d) 11%, transparent) 100%) !important;
+  box-shadow: inset 3px 0 0 0 var(--oc-row-state-color, #e2b93d), inset 0 0 0 1px color-mix(in srgb, var(--oc-row-state-color, #e2b93d) 42%, transparent) !important;
 }
 .agent-sessions-viewer .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)).selected > .monaco-tl-row {
   background-color: rgba(55, 148, 255, 0.25) !important;
@@ -583,15 +603,43 @@ function ensureOcAgentSessionsSelectionStyles(doc) {
   box-shadow: inset 3.5px 0 0 0 var(--vscode-focusBorder, #3794ff), inset 0 0 0 1px var(--vscode-focusBorder, #3794ff) !important;
   outline: none !important;
 }
+.agent-sessions-viewer .monaco-list-row:has(.agent-session-item:is(.oc-session-state-red, .oc-session-state-amber, .oc-session-state-yellow, .oc-session-state-green)).selected > .monaco-tl-row {
+  background-color: color-mix(in srgb, var(--oc-row-state-color) 22%, transparent) !important;
+  background-image: none !important;
+  box-shadow: inset 3.5px 0 0 0 var(--oc-row-state-color), inset 0 0 0 1px color-mix(in srgb, var(--oc-row-state-color) 72%, transparent) !important;
+  outline: none !important;
+}
+.agent-sessions-viewer .monaco-list-row:has(.agent-session-item:is(.oc-session-state-red, .oc-session-state-amber, .oc-session-state-yellow, .oc-session-state-green)).selected:hover > .monaco-tl-row {
+  background-color: color-mix(in srgb, var(--oc-row-state-color) 30%, transparent) !important;
+  background-image: none !important;
+  box-shadow: inset 3.5px 0 0 0 var(--oc-row-state-color), inset 0 0 0 1px var(--oc-row-state-color) !important;
+  outline: none !important;
+}
 .agent-sessions-viewer .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)):not(:has(> .monaco-tl-row)):not(.selected):hover {
   background-color: rgba(128, 128, 128, 0.11) !important;
   outline: none !important;
   box-shadow: none !important;
 }
+.agent-sessions-viewer .monaco-list-row:has(.agent-session-item:is(.oc-session-state-yellow, .oc-session-state-amber)):not(:has(> .monaco-tl-row)):not(.selected) {
+  background-color: color-mix(in srgb, var(--oc-row-state-color, #e2b93d) 12%, transparent) !important;
+  background-image: linear-gradient(90deg, color-mix(in srgb, var(--oc-row-state-color, #e2b93d) 16%, transparent) 0%, color-mix(in srgb, var(--oc-row-state-color, #e2b93d) 7%, transparent) 100%) !important;
+  box-shadow: inset 3px 0 0 0 var(--oc-row-state-color, #e2b93d) !important;
+}
+.agent-sessions-viewer .monaco-list-row:has(.agent-session-item:is(.oc-session-state-yellow, .oc-session-state-amber)):not(:has(> .monaco-tl-row)):not(.selected):hover {
+  background-color: color-mix(in srgb, var(--oc-row-state-color, #e2b93d) 18%, transparent) !important;
+  background-image: linear-gradient(90deg, color-mix(in srgb, var(--oc-row-state-color, #e2b93d) 22%, transparent) 0%, color-mix(in srgb, var(--oc-row-state-color, #e2b93d) 11%, transparent) 100%) !important;
+  box-shadow: inset 3px 0 0 0 var(--oc-row-state-color, #e2b93d), inset 0 0 0 1px color-mix(in srgb, var(--oc-row-state-color, #e2b93d) 42%, transparent) !important;
+}
 .agent-sessions-viewer .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)):not(:has(> .monaco-tl-row)).selected {
   background-color: rgba(55, 148, 255, 0.25) !important;
   background-color: color-mix(in srgb, var(--vscode-focusBorder, #3794ff) 25%, transparent) !important;
   box-shadow: inset 3.5px 0 0 0 var(--vscode-focusBorder, #3794ff), inset 0 0 0 1px color-mix(in srgb, var(--vscode-focusBorder, #3794ff) 72%, transparent) !important;
+  outline: none !important;
+}
+.agent-sessions-viewer .monaco-list-row:has(.agent-session-item:is(.oc-session-state-red, .oc-session-state-amber, .oc-session-state-yellow, .oc-session-state-green)):not(:has(> .monaco-tl-row)).selected {
+  background-color: color-mix(in srgb, var(--oc-row-state-color) 22%, transparent) !important;
+  background-image: none !important;
+  box-shadow: inset 3.5px 0 0 0 var(--oc-row-state-color), inset 0 0 0 1px color-mix(in srgb, var(--oc-row-state-color) 72%, transparent) !important;
   outline: none !important;
 }
 .agent-sessions-viewer .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)).selected .agent-session-title {

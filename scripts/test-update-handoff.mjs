@@ -154,3 +154,45 @@ test("simulated concurrent checkpoint write + newer disk checkpoint sync never d
     await fsp.rm(dir, { recursive: true, force: true });
   }
 });
+
+test("yellow replying state stays visible across background tabs, selected session list rows, and standalone Sessions window", () => {
+  const badgeSrc = read("recovered/esm/027-workbench.desktop.main.js/allde-chat-taskbar-badge.mjs");
+  const tabInputSrc = read("recovered/esm/027-workbench.desktop.main.js/module-1111.mjs");
+  const wbViewerSrc = read("recovered/esm/027-workbench.desktop.main.js/module-2755.mjs");
+  const sessViewerSrc = read("recovered/esm/018-sessions.desktop.main.js/module-2730.mjs");
+  const wbCtrlSrc = read("recovered/esm/027-workbench.desktop.main.js/module-2586.mjs");
+  const sessCtrlSrc = read("recovered/esm/018-sessions.desktop.main.js/module-2561.mjs");
+  const catalogSrc = read("recovered/esm/002-agent-host.js/agent-tool-catalog.mjs");
+
+  // 1. AllDeChatTaskbarBadge registers at AfterRestored (with Eventually fallback) so high CPU post-update never starves yellow tab/list tinting
+  assert.match(badgeSrc, /WorkbenchPhase\.AfterRestored\s*\?\?\s*WorkbenchPhase\.Eventually/);
+  assert.match(badgeSrc, /toSessionUri\(resource\)/);
+  assert.match(badgeSrc, /row\.__ocSyncStatusIcon\(color\)/);
+
+  // 2. Editor tabs keep !important bottom bar (beating workbench CSS box-shadow:none !important) and yellow fallback when running
+  assert.match(badgeSrc, /\.tab:has\(>\s*\.tab-label\.oc-session-running\)[\s\S]*?--oc-tab-state-color:\s*#e2b93d/);
+  assert.match(badgeSrc, /box-shadow:\s*inset 0 -2px 0 0 color-mix\(in srgb,\s*var\(--oc-tab-state-color\)\s*65%,\s*transparent\)\s*!important;/);
+  assert.match(badgeSrc, /\.monaco-list:focus\s+\.monaco-list-row\.selected\s+\.agent-session-item:is\([^)]*\.oc-session-state-yellow[^)]*\)\s+\.agent-session-icon\s*>\s*:is\(\.codicon,\s*\.monaco-pixel-spinner\)\s*\{\s*color:\s*var\(--oc-state-color\)\s*!important;/);
+
+  // 3. Unresolved background ChatEditorInput tracks live ChatModel immediately on creation and never emits oc-session-running without oc-session-state-yellow
+  assert.match(tabInputSrc, /this\.chatService\.onDidCreateModel/);
+  assert.match(tabInputSrc, /const color = this\.ocStateColor\(\)\s*\?\?\s*\(running\s*\?\s*"yellow"\s*:\s*void 0\);/);
+
+  // 4. Both workbench (027) and standalone Sessions (018) preserve --oc-row-state-color on selected & unselected replying rows and yellow spinner icons
+  for (const [label, src] of [["027 viewer", wbViewerSrc], ["018 viewer", sessViewerSrc]]) {
+    assert.match(src, /--oc-row-state-color:\s*#e2b93d;/, `${label} must define yellow --oc-row-state-color`);
+    assert.match(src, /\.monaco-list-row:has\(\.agent-session-item:is\(\.oc-session-state-yellow,\s*\.oc-session-state-amber\)\):not\(\.selected\)\s*>\s*\.monaco-tl-row/, `${label} must tint unselected replying rows yellow`);
+    assert.match(src, /\.monaco-list-row:has\(\.agent-session-item:is\(\.oc-session-state-red,\s*\.oc-session-state-amber,\s*\.oc-session-state-yellow,\s*\.oc-session-state-green\)\)\.selected\s*>\s*\.monaco-tl-row/, `${label} must preserve state color when row is selected`);
+    assert.match(src, /const color3 = isNeedsInput \? "#e68214" : "#e2b93d";/, `${label} must use yellow #e2b93d for InProgress pixel spinner`);
+  }
+  assert.match(wbViewerSrc, /template2\.element\.__ocSyncStatusIcon\s*=/);
+
+  // 5. LocalAgentsSessionsController in both 027 and 018 observes requestInProgress and requestNeedsInput directly in autorun
+  for (const [label, src] of [["027 controller", wbCtrlSrc], ["018 controller", sessCtrlSrc]]) {
+    assert.match(src, /model\.requestInProgress\?\.read\?\.\(reader\);/, `${label} must observe requestInProgress`);
+    assert.match(src, /model\.requestNeedsInput\?\.read\?\.\(reader\);/, `${label} must observe requestNeedsInput`);
+  }
+
+  // 6. Agent Host tool catalog always permits tool_search execution even when all tools are core-loaded
+  assert.match(catalogSrc, /\n\s*availableToolNames\.add\(TOOL_SEARCH_TOOL_NAME\);/);
+});

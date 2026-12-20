@@ -87,6 +87,18 @@ var ChatEditorInput = class extends EditorInput {
     } else {
       this._sessionResource = resource;
     }
+    if (this._sessionResource) {
+      this._trackModelChanges();
+    }
+    if (typeof this.chatService?.onDidCreateModel === "function") {
+      this._register(this.chatService.onDidCreateModel((created) => {
+        if (!this.model && this._sessionResource && created?.sessionResource && isEqual2(created.sessionResource, this._sessionResource)) {
+          this._trackModelChanges(created);
+          this.cachedIcon = void 0;
+          this._onDidChangeLabel.fire();
+        }
+      }));
+    }
   }
   static {
     this.TypeID = "workbench.input.chatSession";
@@ -194,28 +206,56 @@ var ChatEditorInput = class extends EditorInput {
   }
   ocStateColor() {
     try {
-      return globalThis.__ocSessionStateColorForResource?.(this._sessionResource);
+      const color = globalThis.__ocSessionStateColorForResource?.(this._sessionResource);
+      if (color || typeof globalThis.__ocRefreshSessionStateColors === "function") {
+        return color;
+      }
+      if (globalThis.__ocSourceUpdateActive) {
+        return void 0;
+      }
+      const model = this.model ?? (this._sessionResource ? this.chatService.getSession(this._sessionResource) : void 0);
+      if (!model) {
+        return void 0;
+      }
+      const reqs = model.getRequests?.();
+      const last = Array.isArray(reqs) && reqs.length ? reqs[reqs.length - 1] : void 0;
+      const active = Boolean(model.requestInProgress?.get?.()) || Boolean(last && (!last.response || !last.response.isComplete));
+      if (!active) {
+        return void 0;
+      }
+      return Boolean(model.requestNeedsInput?.get?.()) || last?.response?.state === 4 ? "amber" : "yellow";
     } catch {
       return void 0;
     }
   }
   ocIsRunning() {
     try {
-      if (this.ocStateColor() === "amber") {
+      if (globalThis.__ocSourceUpdateActive || this.ocStateColor() === "amber") {
         return false;
       }
       if (globalThis.__ocSessionIsRunningForResource?.(this._sessionResource)) {
         return true;
       }
+      if (typeof globalThis.__ocRefreshSessionStateColors === "function") {
+        return false;
+      }
       const model = this.model ?? (this._sessionResource ? this.chatService.getSession(this._sessionResource) : void 0);
-      return !!model?.requestInProgress?.get?.();
+      if (!model) {
+        return false;
+      }
+      if (model.requestInProgress?.get?.()) {
+        return true;
+      }
+      const reqs = model.getRequests?.();
+      const last = Array.isArray(reqs) && reqs.length ? reqs[reqs.length - 1] : void 0;
+      return Boolean(last && (!last.response || !last.response.isComplete));
     } catch {
       return false;
     }
   }
   getLabelExtraClasses() {
-    const color = this.ocStateColor();
     const running = this.ocIsRunning();
+    const color = this.ocStateColor() ?? (running ? "yellow" : void 0);
     this._ocStateColor = color;
     this._ocIsRunning = running;
     const classes = [];
@@ -354,20 +394,23 @@ var ChatEditorInput = class extends EditorInput {
     this.cachedIcon = void 0;
     this._onDidChangeLabel.fire();
   }
-  _trackModelChanges() {
-    if (!this.model) {
+  _trackModelChanges(targetModel) {
+    const model = targetModel ?? this.model ?? (this._sessionResource ? this.chatService.getSession(this._sessionResource) : void 0);
+    if (!model) {
       return;
     }
     const store = new DisposableStore();
-    store.add(this.model.onDidChange(() => {
-      this.cachedIcon = void 0;
-      this._onDidChangeLabel.fire();
-    }));
+    if (typeof model.onDidChange === "function") {
+      store.add(model.onDidChange(() => {
+        this.cachedIcon = void 0;
+        this._onDidChangeLabel.fire();
+      }));
+    }
     store.add(autorun((reader) => {
-      this.model.requestInProgress?.read?.(reader);
-      this.model.hasActiveRequest?.read?.(reader);
-      this.model.requestNeedsInput?.read?.(reader);
-      const lastReq = this.model.lastRequestObs?.read?.(reader);
+      model.requestInProgress?.read?.(reader);
+      model.hasActiveRequest?.read?.(reader);
+      model.requestNeedsInput?.read?.(reader);
+      const lastReq = model.lastRequestObs?.read?.(reader);
       lastReq?.response?.isComplete?.read?.(reader);
       lastReq?.response?.isInProgress?.read?.(reader);
       this.cachedIcon = void 0;

@@ -407,8 +407,8 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
   if (deferredTools.length) {
     advertisedTools.push(toolSearchDefinition(deferredTools));
     advertisedTools.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-    availableToolNames.add(TOOL_SEARCH_TOOL_NAME);
   }
+  availableToolNames.add(TOOL_SEARCH_TOOL_NAME);
   // cache-all-20261214: Slim native Chat tool schemas to a lean real-token budget (preserves every tool name, required param & enum; cuts ~70% prose overhead).
   const slimChatBudget = Number.isFinite(input2.slimToolsBudget) && input2.slimToolsBudget >= 1e3 ? input2.slimToolsBudget : (deferEnabled ? 7200 : 8200);
   if (input2.slimTools !== false && advertisedTools.length > 0) {
