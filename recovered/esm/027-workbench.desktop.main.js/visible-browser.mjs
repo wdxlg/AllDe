@@ -1,14 +1,15 @@
 import { CommandsRegistry, ICommandService } from './module-0087.mjs';
-import { registerCompanionPage } from './allde-companion.mjs';
+import { companionViewId, registerCompanionPage } from './allde-companion.mjs';
 import { URI } from './module-0032.mjs';
 import { IEditorService } from './module-0934.mjs';
 import { IBrowserViewWorkbenchService } from './module-1243.mjs';
 import { IAgentNetworkFilterService } from './module-1241.mjs';
+import { IViewsService } from './module-1246.mjs';
 import { IPlaywrightService } from './module-3939.mjs';
 import { browserZoomDefaultIndex, getAgentBrowserViewCreationDefaults } from './module-1237.mjs';
 
 const labels = new Map([
-  ['open', ''], ['read', '正在阅读页面'],
+  ['open', ''], ['navigate', '正在跳转网页'], ['read', '正在阅读页面'],
   ['hover', '正在悬停'], ['click', '正在点击'], ['fill', '正在填写'], ['scroll', '正在滚动'],
   ['back', '正在后退'], ['forward', '正在前进'], ['reload', '正在刷新'], ['close', '']
 ]);
@@ -255,19 +256,44 @@ function watchPageIdle(record, minutes) {
 }
 
 CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, session, request, args, chat = '', turnId = '', operator) => {
-  const pending = jobs.get(session);
+  let pending = jobs.get(session);
   if (args === null) {
     if (pending && pending.session === session && pending.request === request) pending.cancelled = true;
     return;
   }
-  if (pending) throw new Error('请等待当前可视浏览器操作完成。');
   const action = args?.action;
   const configure = action === 'set_idle_timeout';
   const batchOp = action === 'list_pages' || action === 'close_all';
   if (typeof session !== 'string' || !/^[a-f0-9]{64}$/.test(session) || (!configure && !batchOp && !labels.has(action))) throw new Error('无效的浏览器请求。');
+  if (action === 'list_pages') {
+    const owned = [...pages.values()].filter(r => r.session === session && r.chat === chat);
+    return {
+      pages: owned.map(r => ({
+        page_id: r.input.id,
+        url: r.input.model?.url || r.input.url || '',
+        title: r.input.model?.title || r.input.title || '',
+        envKey: r.envKey || 'default',
+        instanceId: r.instanceId || undefined,
+        instance: r.instanceLabel || undefined,
+        idle_minutes: r.idle?.minutes ?? defaultIdleMinutes
+      })),
+      status: `当前共有 ${owned.length} 个打开的浏览器标签页。`
+    };
+  }
+  if (pending) {
+    for (let w = 0; w < 25 && jobs.get(session); w++) {
+      await new Promise(r => setTimeout(r, 100));
+    }
+    pending = jobs.get(session);
+    if (pending?.cancelled) {
+      jobs.delete(session);
+      pending = undefined;
+    }
+    if (pending) throw new Error('请等待当前可视浏览器操作完成。');
+  }
   const minutes = args.idle_minutes;
-  if ((configure || minutes !== undefined) && ((!configure && action !== 'open') || !Number.isInteger(minutes) || minutes < 1 || minutes > 1440)) {
-    throw new Error('仅 open 或 set_idle_timeout 可设置 idle_minutes，请填写 1 到 1440 的整数。');
+  if ((configure || minutes !== undefined) && ((!configure && action !== 'open' && action !== 'navigate') || !Number.isInteger(minutes) || minutes < 1 || minutes > 1440)) {
+    throw new Error('仅 open、navigate 或 set_idle_timeout 可设置 idle_minutes，请填写 1 到 1440 的整数。');
   }
   const inspect = action === 'read' && args.ref != null;
   const ref = targeted.has(action) || inspect ? args.ref : '';
@@ -277,7 +303,13 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
   const editors = accessor.get(IEditorService);
   const driver = accessor.get(IPlaywrightService);
   const filter = accessor.get(IAgentNetworkFilterService);
+  const viewsService = accessor.get(IViewsService);
   const commandService = accessor.get(ICommandService);
+  const ensureCompanionShown = input => {
+    if (chat && !editors.visibleEditors.includes(input) && !viewsService.isViewVisible(companionViewId)) {
+      void viewsService.openView(companionViewId, false).catch(() => {});
+    }
+  };
   const job = {session,request,pageId:args.page_id,cancelled:false};
   jobs.set(session,job);
   let finish, clock;
@@ -286,20 +318,6 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
   };
   try {
     check();
-    if (action === 'list_pages') {
-      const owned = [...pages.values()].filter(r => r.session === session && r.chat === chat);
-      return {
-        pages: owned.map(r => ({
-          page_id: r.input.id,
-          url: r.input.model?.url || r.input.url || '',
-          title: r.input.model?.title || r.input.title || '',
-          instanceId: r.instanceId || undefined,
-          instance: r.instanceLabel || undefined,
-          idle_minutes: r.idle?.minutes ?? defaultIdleMinutes
-        })),
-        status: `当前共有 ${owned.length} 个打开的浏览器标签页。`
-      };
-    }
     if (action === 'close_all') {
       const wantInst = typeof args.instanceId === 'string' && args.instanceId ? args.instanceId.toLowerCase() : '';
       const targets = [...pages.values()].filter(r => r.session === session && r.chat === chat && (!wantInst || (r.instanceId || '').toLowerCase() === wantInst));
@@ -316,19 +334,30 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
       }
       return {closed:true,closed_count:closedIds.length,closed_page_ids:closedIds,exportedByLease,status:`已关闭 ${closedIds.length} 个浏览器标签页。`};
     }
-    let record = pages.get(args.page_id);
+    let record = args.page_id ? pages.get(args.page_id) : undefined;
+    if ((!record || record.session !== session || record.chat !== chat) && action !== 'open') {
+      const owned = [...pages.values()].filter(r => r.session === session && r.chat === chat);
+      if (!args.page_id && owned.length >= 1) {
+        record = owned.find(r => editors.visibleEditors.includes(r.input)) || owned.find(r => r.companion?.mounted) || owned[owned.length - 1];
+        if (record) job.pageId = record.input.id;
+      } else if (action !== 'close' && owned.length === 1) {
+        record = owned[0];
+        job.pageId = record.input.id;
+      }
+    }
     if (action === 'open') {
       const url = checkedUrl(args.url,filter);
       const sid = 'allde-browser:/' + crypto.randomUUID();
       const proxyInfo = typeof args.proxyUrl === 'string' && /^(?:http|socks5):\/\/127\.0\.0\.1:\d+$/i.test(args.proxyUrl) ? {url:args.proxyUrl} : undefined;
       const proxyLease = typeof args.proxyLease === 'string' && /^arena-[0-9a-f-]{36}$/.test(args.proxyLease) ? args.proxyLease : undefined;
       const arenaProfile = args.arenaProfile && typeof args.arenaProfile === 'object' ? args.arenaProfile : undefined;
+      const envKey = typeof args.envKey === 'string' && args.envKey ? args.envKey : 'default';
       const baseDefaults = getAgentBrowserViewCreationDefaults(sid);
       const viewSession = arenaProfile?.instanceId ? {scope:'arenaInstance',affinity:String(arenaProfile.instanceId)} : baseDefaults.session;
       // An agent-only page belongs to the conversation, not an editor group.
       const input = await views.createBrowserView({...baseDefaults,session:viewSession,openSource:'cdpCreated',proxyInfo,arenaProfile}, chat ? undefined : {pinned:true,preserveFocus:true});
       record = {
-        session,sid,input,chat,origin:url.origin,proxyLease,
+        session,sid,input,chat,origin:url.origin,proxyLease,envKey,
         isInstanceSession:Boolean(arenaProfile?.instanceId),
         instanceId:arenaProfile?.instanceId ? String(arenaProfile.instanceId) : '',
         instanceLabel:arenaProfile?.instanceName ? String(arenaProfile.instanceName) : '',
@@ -411,6 +440,7 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
           });
           // Track the opener for attribution, without a floating 'opening' message.
           finish = record.companion.start(record.companion.describe('',operator),turnId,action);
+          ensureCompanionShown(input);
         }
         check();
         await input.model.loadURL(url.href);
@@ -433,27 +463,31 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
       input.dispose();
       return {page_id:input.id,closed:true,status:'已关闭页面。',exportedCookies};
     }
-    const ensureShared = () => {
+    const ensureShared = (allowPendingNav = false) => {
       check();
       if (pages.get(input.id) !== record || input.model?.sharingState !== 'shared') throw new Error('页面已关闭或不再共享。');
-      record.origin = checkedUrl(input.url,filter).origin;
+      if (!allowPendingNav || /^https?:\/\//i.test(String(input.url || ''))) {
+        record.origin = checkedUrl(input.url || record.origin, filter).origin;
+      }
     };
-    const ensureVisible = () => {
-      ensureShared();
+    const ensureVisible = (allowPendingNav = false) => {
+      ensureShared(allowPendingNav);
       if (!record.companion && !editors.visibleEditors.includes(input)) throw new Error('标签不可见，已停止操作。');
     };
     if (configure) {
       // Metadata only. Never activate a background tab or return a page snapshot.
-      ensureShared();
+      ensureShared(true);
       clock = record.idle;
       clock.begin(minutes);
       record.companion?.updateIdleHint();
       return {page_id:input.id,idle_minutes:clock.minutes,status:`此页闲置 ${clock.minutes} 分钟后自动关闭，已重新计时。`};
     }
-    ensureVisible();
+    ensureVisible(action === 'navigate');
+    ensureCompanionShown(input);
     if (action !== 'open') {
       clock = record.idle;
-      clock.begin();
+      clock.begin(action === 'navigate' && minutes !== undefined ? minutes : undefined);
+      if (action === 'navigate' && minutes !== undefined) record.companion?.updateIdleHint();
     }
     const label = inspect ? '正在检查' : action === 'scroll' ? (args.direction === 'up' ? '正在向上滚动' : '正在向下滚动') : labels.get(action);
     const caption = label && record.companion ? record.companion.describe(label,operator) : label;
@@ -461,7 +495,13 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
     finish ??= record.companion?.start(caption,turnId,action);
     const run = async () => driver.invokeFunctionRaw(sid,input.id,perform.toString(),ref,action,value,record.origin,caption,!!record.companion);
     let detail = '';
-    if (action === 'back' || action === 'forward' || action === 'reload') {
+    if (action === 'navigate') {
+      const navUrl = checkedUrl(args.url,filter);
+      await input.model.loadURL(navUrl.href);
+      check();
+      await driver.waitForPageAndGetSummary(sid,input.id,navUrl.href,8000);
+      record.origin = checkedUrl(input.url || navUrl.href,filter).origin;
+    } else if (action === 'back' || action === 'forward' || action === 'reload') {
       if (action === 'back') { if (!input.model.canGoBack) throw new Error('没有可后退的历史记录。'); await input.model.goBack(); }
       else if (action === 'forward') { if (!input.model.canGoForward) throw new Error('没有可前进的历史记录。'); await input.model.goForward(); }
       else await input.model.reload(false);
@@ -483,7 +523,7 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
     }
     ensureVisible();
     const snapshot = await driver.getSummary(sid,input.id);
-    if (record.isInstanceSession && (action === 'click' || action === 'fill' || action === 'open')) {
+    if (record.isInstanceSession && (action === 'click' || action === 'fill' || action === 'open' || action === 'navigate')) {
       void views.exportSessionCookies?.(input.id).then(list => { if (Array.isArray(list) && list.length) record.cachedCookies = list; }).catch(() => {});
     }
     ensureVisible();

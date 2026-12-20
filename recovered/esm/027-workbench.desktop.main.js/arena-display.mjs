@@ -101,7 +101,12 @@ function projection(chat, id, title, url, accessor) {
         idleMinutes = data.idleMinutes;
         view.updateIdleHint?.();
       }
-      if (!data.passive) resetIdle();
+      if (!data.passive) {
+        resetIdle();
+        if ((data.create || data.action) && !editors.visibleEditors.includes(input) && !viewsService.isViewVisible(companionViewId)) {
+          void viewsService.openView(companionViewId, false).catch(() => {});
+        }
+      }
       if (typeof data.streamUrl === 'string' && data.streamUrl) {
         model.connectStream(data.streamUrl);
       }
