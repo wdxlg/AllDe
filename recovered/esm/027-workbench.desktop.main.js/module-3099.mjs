@@ -296,9 +296,15 @@ configurationRegistry15.registerConfiguration({
         ".git/objects/**": true,
         ".git/subtree-cache/**": true,
         ".hg/store/**": true,
+        ".allde/**": true,
+        ".allde-project/**": true,
+        ".allde-shots/**": true,
+        ".edit-locks/**": true,
         "*/.git/objects/**": true,
         "*/.git/subtree-cache/**": true,
-        "*/.hg/store/**": true
+        "*/.hg/store/**": true,
+        "*/.allde/**": true,
+        "*/.allde-project/**": true
       },
       "markdownDescription": localize(15998, null),
       "scope": 5 /* RESOURCE */

@@ -19,9 +19,31 @@ var toJson = (obj) => {
   return cast && typeof cast.toJSON === "function" ? cast.toJSON() : obj;
 };
 
-var responsePartSchema = v(
+var ocSerializedPartExtractCache = /* @__PURE__ */ new WeakMap();
+var OC_STATIC_SERIALIZED_PART_KINDS = /* @__PURE__ */ new Set([
+  "toolInvocationSerialized",
+  "clearToPreviousToolInvocation",
+  "codeblockUri",
+  "command",
+  "extensions",
+  "hook",
+  "inlineReference",
+  "markdownVuln",
+  "progressMessage",
+  "systemNotification",
+  "undoStop",
+  "warning",
+  "info",
+  "externalEdit",
+  "disabledClaudeHooks"
+]);
+
+var responsePartBase = v(
   (obj) => obj.kind === "markdownContent" ? obj.content : toJson(obj),
   (a, b) => {
+    if (a === b) {
+      return true;
+    }
     if (isMarkdownString(a) && isMarkdownString(b)) {
       return a.value === b.value;
     }
@@ -76,6 +98,21 @@ var responsePartSchema = v(
     return false;
   }
 );
+
+var responsePartSchema = {
+  ...responsePartBase,
+  extract: (obj) => {
+    if (obj && typeof obj === "object" && OC_STATIC_SERIALIZED_PART_KINDS.has(obj.kind)) {
+      let cached = ocSerializedPartExtractCache.get(obj);
+      if (!cached) {
+        cached = responsePartBase.extract(obj);
+        ocSerializedPartExtractCache.set(obj, cached);
+      }
+      return cached;
+    }
+    return responsePartBase.extract(obj);
+  }
+};
 
 var urisEqual = (a, b) => {
   return isEqual2(URI.from(a), URI.from(b));
@@ -147,7 +184,11 @@ var requestSchema = object({
   terminalExecutionId: v((m) => m.terminalExecutionId),
   origin: v((m) => m.origin ? serializeChatRequestOrigin(m.origin) : void 0, equals4)
 }, {
-  sealed: (o) => o.modelState?.value === 2 /* Cancelled */ || o.modelState?.value === 3 /* Failed */ || o.modelState?.value === 1 /* Complete */
+  sealed: (o) => o.modelState?.value === 2 /* Cancelled */ || o.modelState?.value === 3 /* Failed */ || o.modelState?.value === 1 /* Complete */,
+  sealedSource: (m, prev) => {
+    const st = m?.response?.stateT?.value;
+    return (st === 2 || st === 3 || st === 1) && m?.response?.vote === prev?.vote && Boolean(m?.shouldBeRemovedOnSend) === Boolean(prev?.shouldBeRemovedOnSend);
+  }
 });
 
 var inputStateSchema = object({

@@ -93,7 +93,7 @@ configurationRegistry16.registerConfiguration({
     [SEARCH_EXCLUDE_CONFIG]: {
       type: "object",
       markdownDescription: localize(18985, null),
-      default: { "**/node_modules": true, "**/bower_components": true, "**/*.code-search": true },
+      default: { "**/node_modules": true, "**/bower_components": true, "**/*.code-search": true, "**/.allde": true, "**/.allde-project": true, "**/.allde-shots": true, "**/.edit-locks": true },
       additionalProperties: {
         anyOf: [
           {

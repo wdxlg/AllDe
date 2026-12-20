@@ -108,8 +108,129 @@ var WorkspaceHubStore = class {
   closing = false;
   generations = /* @__PURE__ */ new Map();
   summaryCache = /* @__PURE__ */ new Map();
+  headerCache = /* @__PURE__ */ new Map();
+  summarySaveTimer = void 0;
+  summaryDirty = false;
   async initialize() {
     for (const folder of [this.root, ...["windows", "chats", "requests"].map((p) => import_node_path33.default.join(this.root, p))]) await fs3.mkdir(folder, { recursive: true, mode: 448 });
+    await this.loadSummaryDiskCache();
+  }
+  summaryDiskFile() {
+    return import_node_path33.default.join(this.root, "chats", "_summaries.v1.json");
+  }
+  async loadSummaryDiskCache() {
+    try {
+      const raw = JSON.parse(await fs3.readFile(this.summaryDiskFile(), "utf8"));
+      if (!record3(raw) || raw.version !== 1 || !record3(raw.items)) return;
+      for (const [key, item] of Object.entries(raw.items)) {
+        if (!safeKey(key) || !record3(item) || typeof item.mtime !== "number" || !record3(item.value)) continue;
+        this.summaryCache.set(key, item);
+        this.headerCache.set(key, {
+          mtime: item.mtime,
+          size: item.size,
+          meta: {
+            deleted: Boolean(item.value.deleted),
+            ownerWindowId: item.value.ownerWindowId,
+            ownerInstanceId: item.value.ownerInstanceId,
+            revision: item.value.revision,
+            sourceSequence: item.value.sourceSequence,
+            generation: item.value.generation,
+            active: item.value.active
+          }
+        });
+      }
+    } catch {
+    }
+  }
+  scheduleSummaryDiskSave() {
+    if (this.closing || !this.summaryDirty || this.summarySaveTimer) return;
+    this.summarySaveTimer = setTimeout(() => {
+      this.summarySaveTimer = void 0;
+      void this.flushSummaryDiskCache();
+    }, 1000);
+    this.summarySaveTimer.unref?.();
+  }
+  async flushSummaryDiskCache() {
+    if (this.closing || !this.summaryDirty) return;
+    this.summaryDirty = false;
+    try {
+      const items = Object.create(null);
+      for (const [key, entry] of this.summaryCache.entries()) {
+        if (entry && record3(entry.value)) items[key] = entry;
+      }
+      await this.atomic(this.summaryDiskFile(), { version: 1, updatedAt: this.now(), items }, { sync: false });
+    } catch {
+    }
+  }
+  updateCachesFromRecord(key, stat9, value) {
+    if (!stat9 || !record3(value)) return;
+    this.headerCache.set(key, {
+      mtime: stat9.mtimeMs,
+      size: stat9.size,
+      meta: {
+        deleted: Boolean(value.deleted),
+        ownerWindowId: value.ownerWindowId,
+        ownerInstanceId: value.ownerInstanceId,
+        revision: value.revision,
+        sourceSequence: value.sourceSequence,
+        generation: value.generation,
+        active: Boolean(value.active)
+      }
+    });
+    if (value.deleted) {
+      if (this.summaryCache.delete(key)) {
+        this.summaryDirty = true;
+        this.scheduleSummaryDiskSave();
+      }
+      return;
+    }
+    const { data: _data, ...metadata } = value;
+    const empty = _data !== void 0 ? !(Array.isArray(_data?.requests) && _data.requests.length > 0) : false;
+    this.summaryCache.set(key, {
+      mtime: stat9.mtimeMs,
+      ctime: stat9.ctimeMs,
+      ino: stat9.ino,
+      size: stat9.size,
+      empty,
+      value: { ...metadata, status: "idle" }
+    });
+    this.summaryDirty = true;
+    this.scheduleSummaryDiskSave();
+  }
+  async readChatHeader(key) {
+    const filePath = this.file("chats", key);
+    try {
+      const stat9 = await fs3.lstat(filePath);
+      if (!stat9.isFile() || stat9.isSymbolicLink()) return void 0;
+      const cached = this.headerCache.get(key);
+      if (cached && cached.mtime === stat9.mtimeMs && cached.size === stat9.size) {
+        return cached.meta;
+      }
+    } catch (e) {
+      if (missing(e)) {
+        this.headerCache.delete(key);
+        return void 0;
+      }
+    }
+    const full = await this.readChat(key);
+    if (!full) {
+      this.headerCache.delete(key);
+      return void 0;
+    }
+    try {
+      const stat9 = await fs3.stat(filePath);
+      this.updateCachesFromRecord(key, stat9, full);
+    } catch {
+    }
+    return {
+      deleted: Boolean(full.deleted),
+      ownerWindowId: full.ownerWindowId,
+      ownerInstanceId: full.ownerInstanceId,
+      revision: full.revision,
+      sourceSequence: full.sourceSequence,
+      generation: full.generation,
+      active: Boolean(full.active)
+    };
   }
   file(area, key) {
     if (!(safeKey(key) || safeWindowId(key))) throw new Error("Invalid hub record key.");
@@ -125,14 +246,16 @@ var WorkspaceHubStore = class {
       throw e;
     }
   }
-  async atomic(file, value) {
+  async atomic(file, value, options) {
     if (this.closing) throw new Error("Workspace hub is closing.");
     const temporary = `${file}.${(0, import_node_crypto26.randomUUID)()}.tmp`;
+    const rawPayload = typeof options?.rawJson === "string" ? options.rawJson : JSON.stringify(value);
+    const shouldSync = options?.sync !== false;
     try {
       const handle = await fs3.open(temporary, "wx", 384);
       try {
-        await handle.writeFile(JSON.stringify(value));
-        await handle.sync();
+        await handle.writeFile(rawPayload);
+        if (shouldSync) await handle.sync();
       } finally {
         await handle.close();
       }
@@ -141,6 +264,20 @@ var WorkspaceHubStore = class {
     } finally {
       await fs3.unlink(temporary).catch(() => {
       });
+    }
+  }
+  async writeChatAtomic(key, recordValue, options) {
+    const filePath = this.file("chats", key);
+    let rawJson;
+    if (typeof options?.rawCleanDataJson === "string") {
+      const { data: _omitData, ...envelope } = recordValue;
+      rawJson = `${JSON.stringify(envelope).slice(0, -1)},"data":${options.rawCleanDataJson}}`;
+    }
+    await this.atomic(filePath, recordValue, { rawJson, sync: options?.sync !== false });
+    try {
+      const stat9 = await fs3.stat(filePath);
+      this.updateCachesFromRecord(key, stat9, recordValue);
+    } catch {
     }
   }
   async transaction(key, fn) {
@@ -225,6 +362,20 @@ var WorkspaceHubStore = class {
           /* hark-empty-hub-20261206: 没有任何消息的记录是误发布的空对话，不列出（网页端/工作台都不再显示「新对话」空条目） */
           cached2 = { mtime: stat9.mtimeMs, ctime: stat9.ctimeMs, ino: stat9.ino, size: stat9.size, empty: !(Array.isArray(_data?.requests) && _data.requests.length > 0), value: { ...metadata, status: "idle" } };
           this.summaryCache.set(key, cached2);
+          this.headerCache.set(key, {
+            mtime: stat9.mtimeMs,
+            size: stat9.size,
+            meta: {
+              deleted: Boolean(value.deleted),
+              ownerWindowId: value.ownerWindowId,
+              ownerInstanceId: value.ownerInstanceId,
+              revision: value.revision,
+              sourceSequence: value.sourceSequence,
+              generation: value.generation,
+              active: Boolean(value.active)
+            }
+          });
+          this.summaryDirty = true;
         }
         if (cached2.empty) continue;
         const owner = live.get(cached2.value.ownerWindowId);
@@ -233,7 +384,12 @@ var WorkspaceHubStore = class {
       } catch {
       }
     }
-    for (const key of this.summaryCache.keys()) if (!names.includes(`${key}.json`)) this.summaryCache.delete(key);
+    for (const key of this.summaryCache.keys()) if (!names.includes(`${key}.json`)) {
+      this.summaryCache.delete(key);
+      this.headerCache.delete(key);
+      this.summaryDirty = true;
+    }
+    if (this.summaryDirty) this.scheduleSummaryDiskSave();
     return result.sort((a, b) => b.lastMessageAt - a.lastMessageAt);
   }
   makeChat(frame2, data, previous) {
@@ -260,23 +416,28 @@ var WorkspaceHubStore = class {
   async publishChat(frame2, importing = false) {
     const data = parseFrame(frame2), key = hubChatKey(this.workspace.id, frame2.sessionResource);
     if (importing && !data.requests.length) return false; /* hark-empty-hub-20261206: 启动导入不发布没有消息的空对话 */
+    const rawCleanDataJson = frame2.ocCleanData === true ? frame2.serialized : void 0;
     return this.transaction(key, async () => {
-      const previous = await this.readChat(key);
+      const previous = await this.readChatHeader(key);
       if (previous?.deleted || importing && previous) return false;
       if (previous && (previous.ownerWindowId !== this.windowId || frame2.sequence <= previous.sourceSequence || previous.generation && frame2.generation !== previous.generation)) return false;
-      await this.atomic(this.file("chats", key), this.makeChat(frame2, data, previous));
+      await this.writeChatAtomic(key, this.makeChat(frame2, data, previous), { rawCleanDataJson, sync: false });
       return true;
     });
   }
   async beginGeneration(frame2) {
     const data = parseFrame(frame2), key = hubChatKey(this.workspace.id, frame2.sessionResource);
+    const rawCleanDataJson = frame2.ocCleanData === true ? frame2.serialized : void 0;
     { /* hark-gen-supersede: same window resend/edit cancels the old request first; its finish may not have run yet, so take over instead of failing */ const stale = this.generations.get(key); if (stale) { this.generations.delete(key); try { await stale.release(); } catch {} } }
     const release = await acquireBridgeTunnelLease([`chat-generation:${this.namespace}:${key}`], "\u53E6\u4E00\u4E2A\u7A97\u53E3\u6B63\u5728\u751F\u6210\u8FD9\u4E2A\u804A\u5929\uFF0C\u5F53\u524D\u7A97\u53E3\u53EA\u53EF\u67E5\u770B\u3002");
     try {
       return await this.transaction(key, async () => {
-        const previous = await this.readChat(key);
-        if (previous?.deleted) throw new Error("\u8FD9\u6761\u5171\u4EAB\u8BB0\u5F55\u5DF2\u5220\u9664\uFF0C\u8BF7\u65B0\u5EFA\u804A\u5929\u3002");
-        if (previous && previous.ownerWindowId !== this.windowId) {
+        const prevHdr = await this.readChatHeader(key);
+        if (prevHdr?.deleted) throw new Error("\u8FD9\u6761\u5171\u4EAB\u8BB0\u5F55\u5DF2\u5220\u9664\uFF0C\u8BF7\u65B0\u5EFA\u804A\u5929\u3002");
+        let previous = prevHdr;
+        if (prevHdr && prevHdr.ownerWindowId !== this.windowId) {
+          previous = await this.readChat(key);
+          if (previous?.deleted) throw new Error("\u8FD9\u6761\u5171\u4EAB\u8BB0\u5F55\u5DF2\u5220\u9664\uFF0C\u8BF7\u65B0\u5EFA\u804A\u5929\u3002");
           const liveOwner = (await this.listWindows()).find((w) => w.windowId === previous.ownerWindowId);
           if (liveOwner?.activeChats?.includes(key)) throw new Error("这个聊天正在另一个窗口中生成回复，请等待完成后再继续。");
           const sr = String(frame2.sessionResource || "");
@@ -286,7 +447,7 @@ var WorkspaceHubStore = class {
         }
         const id = (0, import_node_crypto26.randomUUID)();
         this.generations.set(key, { id, release });
-        await this.atomic(this.file("chats", key), this.makeChat({ ...frame2, generation: id }, data, previous));
+        await this.writeChatAtomic(key, this.makeChat({ ...frame2, generation: id }, data, previous), { rawCleanDataJson, sync: true });
         return id;
       });
     } catch (e) {
@@ -298,14 +459,23 @@ var WorkspaceHubStore = class {
   async finishGeneration(frame2) {
     const key = hubChatKey(this.workspace.id, frame2.sessionResource), owned = this.generations.get(key);
     if (!owned || owned.id !== frame2.generation) return;
+    const rawCleanDataJson = frame2.ocCleanData === true ? frame2.serialized : void 0;
     try {
       const data = parseFrame(frame2);
       await this.transaction(key, async () => {
-        const previous = await this.readChat(key);
-        if (!previous || previous.deleted || previous.ownerWindowId !== this.windowId || previous.generation !== owned.id) return;
-        const value = frame2.sequence >= previous.sourceSequence ? this.makeChat(frame2, data, previous) : { ...previous, updatedAt: this.now(), revision: previous.revision + 1 };
-        value.active = false;
-        await this.atomic(this.file("chats", key), value);
+        const prevHdr = await this.readChatHeader(key);
+        if (!prevHdr || prevHdr.deleted || prevHdr.ownerWindowId !== this.windowId || prevHdr.generation !== owned.id) return;
+        let value;
+        if (frame2.sequence >= prevHdr.sourceSequence) {
+          value = this.makeChat(frame2, data, prevHdr);
+          value.active = false;
+          await this.writeChatAtomic(key, value, { rawCleanDataJson, sync: true });
+        } else {
+          const previous = await this.readChat(key);
+          if (!previous || previous.deleted || previous.ownerWindowId !== this.windowId || previous.generation !== owned.id) return;
+          value = { ...previous, updatedAt: this.now(), revision: previous.revision + 1, active: false };
+          await this.writeChatAtomic(key, value, { sync: true });
+        }
       });
     } finally {
       if (this.generations.get(key) === owned) this.generations.delete(key);
@@ -329,7 +499,7 @@ var WorkspaceHubStore = class {
         value.active = false;
         value.updatedAt = this.now();
         value.revision++;
-        await this.atomic(this.file("chats", key), value);
+        await this.writeChatAtomic(key, value, { sync: true });
         return value;
       });
     } finally {
@@ -343,7 +513,7 @@ var WorkspaceHubStore = class {
       await this.transaction(key, async () => {
         const value = await this.readChat(key);
         if (!value) return;
-        await this.atomic(this.file("chats", key), { ...value, deleted: true, active: false, data: null, title: "", updatedAt: this.now(), revision: value.revision + 1 });
+        await this.writeChatAtomic(key, { ...value, deleted: true, active: false, data: null, title: "", updatedAt: this.now(), revision: value.revision + 1 }, { sync: true });
       });
     } finally {
       await release?.();
@@ -361,7 +531,7 @@ var WorkspaceHubStore = class {
       await this.transaction(key, async () => {
         const value = await this.readChat(key);
         if (!value || value.deleted) return;
-        await this.atomic(this.file("chats", key), { ...value, deleted: true, active: false, data: null, title: "", updatedAt: this.now(), revision: value.revision + 1 });
+        await this.writeChatAtomic(key, { ...value, deleted: true, active: false, data: null, title: "", updatedAt: this.now(), revision: value.revision + 1 }, { sync: true });
       });
     } finally {
       await release?.();
@@ -381,9 +551,13 @@ var WorkspaceHubStore = class {
     if (!safeKey(key)) throw new Error("Invalid chat key.");
     if (this.generations.has(key)) return;
     await this.transaction(key, async () => {
-      const value = await this.readChat(key);
+      const value = await this.readChatHeader(key);
       if (!value) return;
       await fs3.rm(this.file("chats", key), { force: true });
+      this.summaryCache.delete(key);
+      this.headerCache.delete(key);
+      this.summaryDirty = true;
+      this.scheduleSummaryDiskSave();
     });
   }
   async sweepSupersededChatRecords() {

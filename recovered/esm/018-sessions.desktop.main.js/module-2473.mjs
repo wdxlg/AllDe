@@ -47,16 +47,37 @@ function value(comparator) {
 }
 
 function array2(schema10) {
+  const keyChild = schema10.kind === 3 /* Object */ && Array.isArray(schema10.children)
+    ? schema10.children.find(([, c]) => c.kind === 0 /* Key */)
+    : void 0;
   return {
     kind: 2 /* Array */,
     itemSchema: schema10,
-    extract: (from) => from?.map((item, i2) => {
-      try {
-        return schema10.extract(item);
-      } catch (e4) {
-        rethrowWithPathSegment(e4, i2);
+    extract: (from, prev) => {
+      if (!from) return from;
+      let prevByKey;
+      if (keyChild && Array.isArray(prev) && prev.length > 0) {
+        const kName = keyChild[0];
+        prevByKey = /* @__PURE__ */ new Map();
+        for (let p = 0; p < prev.length; p++) {
+          const pv = prev[p];
+          if (pv && typeof pv === "object" && pv[kName] !== void 0) prevByKey.set(pv[kName], pv);
+        }
       }
-    })
+      return from.map((item, i2) => {
+        try {
+          let prevItem = Array.isArray(prev) ? prev[i2] : void 0;
+          if (prevByKey && item && typeof item === "object") {
+            const itemKey = keyChild[1].extract(item);
+            const matched = prevByKey.get(itemKey);
+            if (matched !== void 0) prevItem = matched;
+          }
+          return schema10.extract(item, prevItem);
+        } catch (e4) {
+          rethrowWithPathSegment(e4, i2);
+        }
+      });
+    }
   };
 }
 
@@ -66,14 +87,26 @@ function object(schema10, options3) {
     kind: 3 /* Object */,
     children: entries2,
     sealed: options3?.sealed,
-    extract: (from) => {
+    extract: (from, prev) => {
       if (isUndefinedOrNull(from)) {
         return from;
+      }
+      if (prev && typeof prev === "object" && options3?.sealed && options3?.sealedSource && options3.sealed(prev, true) && options3.sealedSource(from, prev)) {
+        let keysMatch = true;
+        for (let i2 = 0; i2 < entries2.length; i2++) {
+          const [key3, transform2] = entries2[i2];
+          if (transform2.kind !== 0 /* Key */) break;
+          if (!transform2.equals(prev[key3], transform2.extract(from))) {
+            keysMatch = false;
+            break;
+          }
+        }
+        if (keysMatch) return prev;
       }
       const result = /* @__PURE__ */ Object.create(null);
       for (const [key3, transform2] of entries2) {
         try {
-          result[key3] = transform2.extract(from);
+          result[key3] = transform2.extract(from, prev?.[key3]);
         } catch (e4) {
           rethrowWithPathSegment(e4, key3);
         }
@@ -86,7 +119,7 @@ function object(schema10, options3) {
 function t(getter, schema10) {
   return {
     ...schema10,
-    extract: (from) => schema10.extract(getter(from))
+    extract: (from, prev) => schema10.extract(getter(from), prev)
   };
 }
 
@@ -236,7 +269,7 @@ var ObjectMutationLog = class {
    * corrupted log files when a write fails.
    */
   write(current) {
-    const currentValue = this._transform.extract(current);
+    const currentValue = this._transform.extract(current, this._previous);
     if (!this._previous || this._entryCount > this._compactAfterEntries) {
       this._hasPendingWrite = true;
       this._pendingPrevious = currentValue;

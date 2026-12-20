@@ -15,50 +15,110 @@ import { ILogService } from "./module-0095.mjs";
 
 // src/vs/workbench/contrib/chat/common/chatService/allDeSharedChat.ts
 var ALLDE_SHARED_CHAT_SETTING = "allde.chat.sharedHistory";
-var OC_HUB_SOFT_TRIM_CHARS = 18 * 1024 * 1024;
+var OC_HUB_SOFT_TRIM_CHARS = 3 * 1024 * 1024;
 var OC_HUB_HARD_MAX_BYTES = 120 * 1024 * 1024;
+var ocHubCompletedPartCache = /* @__PURE__ */ new WeakMap();
 
 function isSharedChatBlockingError(err) {
   const msg = String(err?.message || err || "");
   return /另一个窗口|正在同步最新内容|共享记录已删除/.test(msg);
 }
 
-function serializeSharedChatSnapshot(rawStr, extraPatch) {
-  let data = JSON.parse(rawStr);
+function ocTrimStringsDeep(val, maxStr = 4096, depth = 0) {
+  if (typeof val === "string") return val.length > maxStr ? val.slice(0, maxStr) + "…" : val;
+  if (!val || typeof val !== "object" || depth > 5) return val;
+  if (Array.isArray(val)) {
+    const cap = val.length > 64 ? val.slice(0, 64) : val;
+    let changed = cap !== val;
+    const out = cap.map((v2) => {
+      const n = ocTrimStringsDeep(v2, maxStr, depth + 1);
+      if (n !== v2) changed = true;
+      return n;
+    });
+    return changed ? out : val;
+  }
+  let changed = false;
+  const out = {};
+  for (const k of Object.keys(val)) {
+    const cur = val[k];
+    const next = ocTrimStringsDeep(cur, maxStr, depth + 1);
+    if (next !== cur) changed = true;
+    out[k] = next;
+  }
+  return changed ? out : val;
+}
+
+function ocTrimResponsePartForHub(rawPart, compactToolPayloads) {
+  const plain = rawPart && typeof rawPart.toJSON === "function" ? rawPart.toJSON() : rawPart;
+  if (!plain || typeof plain !== "object") return plain;
+  if (!compactToolPayloads) return plain;
+  let next = plain;
+  if (plain.toolSpecificData && typeof plain.toolSpecificData === "object") {
+    const td = ocTrimStringsDeep(plain.toolSpecificData, 3072);
+    if (td !== plain.toolSpecificData) next = { ...next, toolSpecificData: td };
+  }
+  if (plain.resultDetails && typeof plain.resultDetails === "object") {
+    const rd = ocTrimStringsDeep(plain.resultDetails, 3072);
+    if (rd !== plain.resultDetails) next = { ...(next === plain ? plain : next), resultDetails: rd };
+  }
+  if (typeof plain.value === "string" && plain.value.length > 32768) {
+    next = { ...(next === plain ? plain : next), value: plain.value.slice(0, 32768) + "\n…[已省略较早长内容]" };
+  }
+  return next;
+}
+
+function ocTrimRequestObjectForHub(req, compactAllParts) {
+  if (!req || typeof req !== "object") return req;
+  let out = req;
+  if (req.result && typeof req.result === "object" && req.result.metadata && typeof req.result.metadata === "object") {
+    const meta = req.result.metadata;
+    if ("alldeToolContext" in meta || "alldeToolReplay" in meta || "alldeReplay" in meta) {
+      const cleanMeta = { ...meta };
+      delete cleanMeta.alldeToolContext;
+      delete cleanMeta.alldeToolReplay;
+      delete cleanMeta.alldeReplay;
+      out = { ...out, result: { ...req.result, metadata: cleanMeta } };
+    }
+  }
+  if (Array.isArray(req.response) && (compactAllParts || req.response.length > 20)) {
+    const respLen = req.response.length;
+    const fullTail = compactAllParts ? 0 : 16;
+    let changed = false;
+    const nextResp = new Array(respLen);
+    for (let pIdx = 0; pIdx < respLen; pIdx++) {
+      const partObj = req.response[pIdx];
+      const shouldCompact = compactAllParts || pIdx < respLen - fullTail;
+      if (shouldCompact && partObj && typeof partObj === "object" && (partObj.kind === "toolInvocationSerialized" || partObj.isComplete === true)) {
+        let cached = ocHubCompletedPartCache.get(partObj);
+        if (!cached) {
+          cached = ocTrimResponsePartForHub(partObj, true);
+          ocHubCompletedPartCache.set(partObj, cached);
+        }
+        if (cached !== partObj) changed = true;
+        nextResp[pIdx] = cached;
+      } else {
+        const trimmed = ocTrimResponsePartForHub(partObj, shouldCompact);
+        if (trimmed !== partObj) changed = true;
+        nextResp[pIdx] = trimmed;
+      }
+    }
+    if (changed) out = { ...(out === req ? req : out), response: nextResp };
+  }
+  return out;
+}
+
+function ocFinalizeSharedChatData(data, extraPatch) {
   if (extraPatch) extraPatch(data);
   delete data.inputState;
   delete data.pendingRequests;
-  if (rawStr.length > OC_HUB_SOFT_TRIM_CHARS && Array.isArray(data.requests) && data.requests.length > 1) {
+  if (Array.isArray(data.requests) && data.requests.length > 0) {
     const keepFull = Math.min(2, data.requests.length);
     const cutoff = data.requests.length - keepFull;
-    for (let i = 0; i < cutoff; i++) {
-      const req = data.requests[i];
-      if (!req || typeof req !== "object") continue;
-      if (req.result && typeof req.result === "object" && req.result.metadata && typeof req.result.metadata === "object") {
-        const meta = { ...req.result.metadata };
-        delete meta.alldeToolContext;
-        delete meta.alldeToolReplay;
-        delete meta.alldeReplay;
-        req.result = { ...req.result, metadata: meta };
-      }
-      if (Array.isArray(req.response)) {
-        for (const part of req.response) {
-          if (!part || typeof part !== "object") continue;
-          if (part.toolSpecificData && typeof part.toolSpecificData === "object") {
-            const td = { ...part.toolSpecificData };
-            for (const k of Object.keys(td)) {
-              if (typeof td[k] === "string" && td[k].length > 4096) td[k] = td[k].slice(0, 4096) + "…";
-            }
-            part.toolSpecificData = td;
-          }
-          if (typeof part.value === "string" && part.value.length > 32768) {
-            part.value = part.value.slice(0, 32768) + "\n…[已省略较早长内容]";
-          }
-        }
-      }
+    for (let i = 0; i < data.requests.length; i++) {
+      data.requests[i] = ocTrimRequestObjectForHub(data.requests[i], i < cutoff);
     }
   }
-  let serialized = JSON.stringify(data);
+  let serialized = stringifyEntryWithFallback(data);
   if (serialized.length > 60 * 1024 * 1024) {
     let total = 0;
     const budget = 80 * 1024 * 1024;
@@ -76,6 +136,11 @@ function serializeSharedChatSnapshot(rawStr, extraPatch) {
     });
   }
   return serialized;
+}
+
+function serializeSharedChatSnapshot(rawStr, extraPatch) {
+  let data = typeof rawStr === "string" ? JSON.parse(rawStr) : rawStr;
+  return ocFinalizeSharedChatData(data, extraPatch);
 }
 
 var AllDeSharedChat = class extends Disposable {
@@ -137,7 +202,7 @@ var AllDeSharedChat = class extends Disposable {
     const key3 = model.sessionResource.toString();
     let value2 = this.tracked.get(key3);
     if (!value2) {
-      value2 = { model, listeners: new DisposableStore(), responseIds: /* @__PURE__ */ new Set(), sequence: 0, dirty: false };
+      value2 = { model, listeners: new DisposableStore(), responseIds: /* @__PURE__ */ new Set(), sealedReqCache: /* @__PURE__ */ new Map(), hubKeyPromise: null, hubFileName: "", sequence: 0, dirty: false };
       this.tracked.set(key3, value2);
       const item = value2;
       item.listeners.add(model.onDidChange(() => {
@@ -150,14 +215,94 @@ var AllDeSharedChat = class extends Disposable {
     }
     return value2;
   }
+  markLocalHubWrite(item, sessionId) {
+    try {
+      const map = globalThis.__ocLocalOwnedHubFiles ??= /* @__PURE__ */ new Map();
+      if (item.hubFileName) {
+        map.set(item.hubFileName, { sessionId, at: Date.now() });
+      } else if (!item.hubKeyPromise) {
+        const resStr = item.model.sessionResource.toString();
+        item.hubKeyPromise = Promise.resolve(this.commands.executeCommand("allde.workspaceHub.chatKey", resStr)).then((k) => {
+          if (typeof k === "string" && k) {
+            item.hubFileName = `${k}.json`;
+            map.set(item.hubFileName, { sessionId, at: Date.now() });
+          }
+          return k;
+        }).catch(() => "");
+      }
+    } catch {}
+  }
   frame(item, generation = item.generation) {
-    const rawStr = stringifyEntryWithFallback(item.model);
-    const label = sessionModelLabel(item.model.inputModel.state.get()?.selectedModel, item.model.lastRequest, item.model.ocModelLabel);
-    const serialized = serializeSharedChatSnapshot(rawStr, (data) => {
-      data.ocModelLabel = label;
+    const model = item.model;
+    const sessionId = LocalChatSessionUri.parseLocalSessionId(model.sessionResource);
+    const label = sessionModelLabel(model.inputModel.state.get()?.selectedModel, model.lastRequest, model.ocModelLabel);
+    let data;
+    if (typeof model.toExport === "function" && Array.isArray(model.getRequests?.())) {
+      const liveReqs = model.getRequests();
+      const keepFull = Math.min(2, liveReqs.length);
+      const cutoff = liveReqs.length - keepFull;
+      const exportedReqs = new Array(liveReqs.length);
+      for (let i = 0; i < liveReqs.length; i++) {
+        const r2 = liveReqs[i];
+        const st = r2?.response?.stateT?.value;
+        const isSealed = st === 1 || st === 2 || st === 3;
+        const cacheMode = i < cutoff ? "compact" : "full";
+        const cached = isSealed && r2?.id ? item.sealedReqCache.get(r2.id) : void 0;
+        if (cached && cached.mode === cacheMode && cached.vote === r2.response?.vote) {
+          exportedReqs[i] = cached.value;
+          continue;
+        }
+        const single = {
+          requestId: r2.id,
+          message: { ...r2.message, parts: r2.message.parts.map((p) => p && "toJSON" in p ? p.toJSON() : p) },
+          variableData: r2.variableData?.variables ? { variables: r2.variableData.variables.map((v2) => v2 && typeof v2.toJSON === "function" ? v2.toJSON() : v2) } : r2.variableData,
+          response: r2.response ? r2.response.entireResponse.value.filter((it) => it.kind !== "voiceProgress").map((it) => it.kind === "treeData" ? it.treeData : it.kind === "markdownContent" ? it.content : it) : void 0,
+          shouldBeRemovedOnSend: r2.shouldBeRemovedOnSend,
+          agent: r2.response?.agent && "toJSON" in r2.response.agent ? r2.response.agent.toJSON() : r2.response?.agent ? { ...r2.response.agent } : void 0,
+          timestamp: r2.requestTimestamp,
+          confirmation: r2.confirmation,
+          editedFileEvents: r2.editedFileEvents,
+          modelId: r2.modelId,
+          modeInfo: r2.modeInfo,
+          isSystemInitiated: r2.isSystemInitiated || void 0,
+          hiddenFromTranscript: r2.isHiddenFromTranscript || void 0,
+          systemInitiatedLabel: r2.systemInitiatedLabel,
+          terminalExecutionId: r2.terminalExecutionId,
+          ...(r2.response?.toJSON() || {})
+        };
+        const trimmed = ocTrimRequestObjectForHub(single, i < cutoff);
+        if (isSealed && r2?.id) {
+          item.sealedReqCache.set(r2.id, { mode: cacheMode, vote: r2.response?.vote, value: trimmed });
+          if (item.sealedReqCache.size > 256) item.sealedReqCache.delete(item.sealedReqCache.keys().next().value);
+        }
+        exportedReqs[i] = trimmed;
+      }
+      data = {
+        version: 3,
+        requesterUsername: model.requesterUsername,
+        responderUsername: model.responderUsername,
+        initialLocation: model.initialLocation,
+        requests: exportedReqs,
+        sessionId: model.sessionId,
+        creationDate: model.timestamp,
+        updatedAt: model.lastMessageDate,
+        customTitle: model.hasCustomTitle ? model.title : void 0,
+        workingDirectory: model.workingDirectory?.toString(),
+        ocModelLabel: label
+      };
+      let serialized = stringifyEntryWithFallback(data);
+      if (serialized.length > 60 * 1024 * 1024) serialized = ocFinalizeSharedChatData(data);
+      item.lastFrameChars = serialized.length;
+      this.markLocalHubWrite(item, sessionId);
+      return { sessionId, sessionResource: model.sessionResource.toString(), serialized, sequence: ++item.sequence, generation, ocCleanData: true };
+    }
+    const rawStr = stringifyEntryWithFallback(model);
+    const serialized = serializeSharedChatSnapshot(rawStr, (d) => {
+      d.ocModelLabel = label;
     });
     item.lastFrameChars = serialized.length;
-    return { sessionId: LocalChatSessionUri.parseLocalSessionId(item.model.sessionResource), sessionResource: item.model.sessionResource.toString(), serialized, sequence: ++item.sequence, generation };
+    this.markLocalHubWrite(item, sessionId);
+    return { sessionId, sessionResource: model.sessionResource.toString(), serialized, sequence: ++item.sequence, generation, ocCleanData: true };
   }
   warn(error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -195,7 +340,9 @@ var AllDeSharedChat = class extends Disposable {
     } finally {
       this.flushing = false;
       if ([...this.tracked.values()].some((v2) => v2.dirty)) {
-        const delay = this.flushFailed ? 1500 : maxFrameChars > 8 * 1024 * 1024 ? 3000 : maxFrameChars > 2 * 1024 * 1024 ? 1200 : this.flushCost > 40 ? 800 : this.flushCost > 15 ? 400 : 200;
+        const costBackoff = this.flushCost > 25 ? Math.min(6000, this.flushCost * 10) : 0;
+        const sizeBackoff = maxFrameChars > 8 * 1024 * 1024 ? 4000 : maxFrameChars > 2 * 1024 * 1024 ? 1800 : maxFrameChars > 512 * 1024 ? 800 : this.flushCost > 15 ? 400 : 200;
+        const delay = this.flushFailed ? 1500 : Math.max(costBackoff, sizeBackoff);
         this.scheduler.schedule(delay);
       }
     }
@@ -261,10 +408,10 @@ var AllDeSharedChat = class extends Disposable {
       if (!stored) continue;
       /* hark-empty-hub-20261206: 没发过消息的空对话不发布到共享记录，否则其它窗口会把它当成「新对话」列出来 */
       if (!(Array.isArray(stored.value?.requests) && stored.value.requests.length > 0)) continue;
-      const rawStored = JSON.stringify({ ...stored.value, inputState: void 0, pendingRequests: void 0 });
+      const storedData = { ...stored.value, inputState: void 0, pendingRequests: void 0 };
       const label = sessionModelLabel(stored.value.inputState?.selectedModel, stored.value.requests.at(-1), index[id2]?.ocModelLabel);
       try {
-        const serialized = serializeSharedChatSnapshot(rawStored, (d) => { d.ocModelLabel = label; });
+        const serialized = serializeSharedChatSnapshot(storedData, (d) => { d.ocModelLabel = label; });
         if (serialized.length <= OC_HUB_HARD_MAX_BYTES) {
           await this.commands.executeCommand("allde.workspaceHub.publishChat", { sessionId: id2, sessionResource: resource, serialized, sequence: 0 }, true);
         }

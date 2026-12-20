@@ -1187,42 +1187,36 @@ function ocSpinMayHaveInfinite(el, sel) {
   try { return el.matches(sel) || !!el.querySelector(sel); } catch { return true; }
 }
 function ocInstallSpinPhaseSync() {
-  if (typeof document === "undefined" || typeof MutationObserver === "undefined") return;
-  if (typeof document.getAnimations !== "function") return;
+  if (typeof document === "undefined" || typeof document.getAnimations !== "function") return;
   if (globalThis.__ocSpinPhaseSyncInstalled) return;
   globalThis.__ocSpinPhaseSyncInstalled = true;
   const synced = new WeakSet();
   let queued = false;
-  // allde-scroll-longtask-20261217：只扫 MutationObserver 报告的新增子树 / class 变化的元素（el.getAnimations({ subtree: true })），
-  //   不再每帧全文档 getAnimations()；一帧里元素太多或首次启动时才全文档扫描。
   let full = true;
   let roots = new Set();
-  const collect = () => {
-    const batch = roots; roots = new Set();
-    if (full) { full = false; try { return document.getAnimations(); } catch { return []; } }
-    const sel = ocSpinInfiniteSelector(document);
-    const arr = ocSpinTopRoots(batch).filter((el) => ocSpinMayHaveInfinite(el, sel)); // allde-visibility-cache-20261217
-    const out = [];
-    if (arr.length > 48) { try { return document.getAnimations(); } catch { return []; } }
-    for (const el of arr) {
-      try { for (const a of el.getAnimations({ subtree: true })) out.push(a); } catch {}
-    }
-    return out;
+  const syncAnim = (a) => {
+    if (!a || synced.has(a)) return;
+    synced.add(a);
+    try {
+      if (typeof CSSAnimation !== "undefined" && !(a instanceof CSSAnimation)) return;
+      if (a.playState !== "running" || a.startTime === null) return;
+      const t = a.effect?.getTiming?.();
+      if (!t || t.iterations !== Infinity || (t.delay || 0) !== 0) return;
+      if (a.startTime !== 0) a.startTime = 0;
+    } catch {}
   };
-  const addRoot = (n) => { if (n && n.nodeType !== 1) n = n.parentElement; if (n) roots.add(n); };
   const align = () => {
     queued = false;
-    const list = collect();
-    for (const a of list) {
-      if (synced.has(a)) continue;
-      synced.add(a);
-      try {
-        if (typeof CSSAnimation !== "undefined" && !(a instanceof CSSAnimation)) continue;
-        if (a.playState !== "running" || a.startTime === null) continue;
-        const t = a.effect?.getTiming?.();
-        if (!t || t.iterations !== Infinity || (t.delay || 0) !== 0) continue;
-        if (a.startTime !== 0) a.startTime = 0;
-      } catch {}
+    const batch = roots;
+    roots = new Set();
+    if (full) {
+      full = false;
+      try { for (const a of document.getAnimations()) syncAnim(a); } catch {}
+      return;
+    }
+    for (const el of batch) {
+      if (!el || !el.isConnected) continue;
+      try { for (const a of el.getAnimations({ subtree: false })) syncAnim(a); } catch {}
     }
   };
   const schedule = () => {
@@ -1232,15 +1226,16 @@ function ocInstallSpinPhaseSync() {
   };
   const start = () => {
     schedule();
-    new MutationObserver((records) => {
-      let any = false;
-      for (const r of records) {
-        if (r.type === "attributes") { addRoot(r.target); any = true; }
-        else if (r.addedNodes) for (const n of r.addedNodes) if (n.nodeType === 1) { addRoot(n); any = true; }
-      }
-      if (any) schedule();
-    }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
-    try { document.addEventListener("animationstart", (e) => { addRoot(e.target); schedule(); }, true); } catch {}
+    // 仅在真正启动 CSS 动画时捕获同步相位，不再用全文档 MutationObserver 监听每一次 hover / 滚动 / 流式文本变更。
+    try {
+      document.addEventListener("animationstart", (e) => {
+        const target = e?.target;
+        if (target && target.nodeType === 1) {
+          roots.add(target);
+          schedule();
+        }
+      }, true);
+    } catch {}
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
   else start();

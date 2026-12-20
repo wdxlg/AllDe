@@ -34,7 +34,7 @@ function requestForSelectedRoute(protocol) {
 // extensions/allde/src/extension-host-proxy.mts
 var WINDOWS_INTERNET_SETTINGS = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings";
 
-var SYSTEM_PROXY_CACHE_MS = 5e3;
+var SYSTEM_PROXY_CACHE_MS = 15e3;
 
 var LOCAL_PROBE_CACHE_MS = 15e3;
 
@@ -60,6 +60,7 @@ var CANDIDATE_LOCAL_PROXY_PORTS = [
 ];
 
 var cachedWindowsSettings;
+var refreshingWindowsSettings = false;
 
 var cachedActiveLocalPorts;
 
@@ -69,6 +70,23 @@ var cachedElectronFetch;
 
 var cachedProxyVerifications;
 
+function parseRegValueFromOutput(output2, name) {
+  if (!output2) return void 0;
+  const match = output2.match(new RegExp(`^\\s*${name}\\s+REG_\\w+\\s+(.+?)\\s*$`, "mi"));
+  return match?.[1]?.trim();
+}
+
+function parseWindowsInternetSettingsOutput(output2) {
+  const enabledStr = parseRegValueFromOutput(output2, "ProxyEnable");
+  const enabled = Boolean(
+    enabledStr && Number.parseInt(enabledStr.replace(/^0x/i, ""), enabledStr.startsWith("0x") ? 16 : 10) !== 0
+  );
+  const proxyServer = parseRegValueFromOutput(output2, "ProxyServer");
+  const autoConfigUrl = parseRegValueFromOutput(output2, "AutoConfigURL");
+  const proxyOverride = parseRegValueFromOutput(output2, "ProxyOverride");
+  return { enabled, proxyServer, autoConfigUrl, proxyOverride };
+}
+
 function registryValue(name) {
   try {
     const output2 = (0, import_node_child_process4.execFileSync)("reg.exe", ["query", WINDOWS_INTERNET_SETTINGS, "/v", name], {
@@ -77,8 +95,7 @@ function registryValue(name) {
       timeout: 1e3,
       stdio: ["ignore", "pipe", "ignore"]
     });
-    const match = output2.match(new RegExp(`^\\s*${name}\\s+REG_\\w+\\s+(.+?)\\s*$`, "mi"));
-    return match?.[1]?.trim();
+    return parseRegValueFromOutput(output2, name);
   } catch {
     return void 0;
   }
@@ -88,19 +105,49 @@ function queryWindowsInternetSettings() {
   if (process.platform !== "win32") {
     return { enabled: false };
   }
-  const enabledStr = registryValue("ProxyEnable");
-  const enabled = Boolean(
-    enabledStr && Number.parseInt(enabledStr.replace(/^0x/i, ""), enabledStr.startsWith("0x") ? 16 : 10) !== 0
-  );
-  const proxyServer = registryValue("ProxyServer");
-  const autoConfigUrl = registryValue("AutoConfigURL");
-  const proxyOverride = registryValue("ProxyOverride");
-  return { enabled, proxyServer, autoConfigUrl, proxyOverride };
+  try {
+    const output2 = (0, import_node_child_process4.execFileSync)("reg.exe", ["query", WINDOWS_INTERNET_SETTINGS], {
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 1e3,
+      stdio: ["ignore", "pipe", "ignore"]
+    });
+    return parseWindowsInternetSettingsOutput(output2);
+  } catch {
+    return { enabled: false };
+  }
+}
+
+function refreshWindowsInternetSettingsAsync() {
+  if (process.platform !== "win32" || refreshingWindowsSettings) return;
+  refreshingWindowsSettings = true;
+  try {
+    (0, import_node_child_process4.execFile)("reg.exe", ["query", WINDOWS_INTERNET_SETTINGS], {
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 1500
+    }, (err, stdout) => {
+      refreshingWindowsSettings = false;
+      const data = err ? (cachedWindowsSettings?.data ?? { enabled: false }) : parseWindowsInternetSettingsOutput(stdout);
+      cachedWindowsSettings = { expiresAt: Date.now() + SYSTEM_PROXY_CACHE_MS, data };
+    });
+  } catch {
+    refreshingWindowsSettings = false;
+  }
+}
+
+if (process.platform === "win32") {
+  const primeTimer = setTimeout(() => refreshWindowsInternetSettingsAsync(), 40);
+  primeTimer.unref?.();
 }
 
 function getWindowsInternetSettings() {
   const now = Date.now();
-  if (cachedWindowsSettings && cachedWindowsSettings.expiresAt > now) {
+  if (cachedWindowsSettings) {
+    if (cachedWindowsSettings.expiresAt <= now) {
+      cachedWindowsSettings.expiresAt = now + SYSTEM_PROXY_CACHE_MS;
+      refreshWindowsInternetSettingsAsync();
+    }
     return cachedWindowsSettings.data;
   }
   const data = queryWindowsInternetSettings();

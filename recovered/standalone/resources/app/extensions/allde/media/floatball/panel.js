@@ -2195,7 +2195,7 @@
       ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
 
       const rect = targetEl.getBoundingClientRect();
-      if (rect.width < 20 || rect.height < 20) { raf = requestAnimationFrame(tick); return; }
+      if (rect.width < 20 || rect.height < 20) { raf = 0; return; }
       const rad = 12;
       const cMain = mode === "ai" ? [116, 158, 255] : [58, 152, 250];
       const cSoft = mode === "ai" ? [178, 198, 255] : [132, 206, 255];

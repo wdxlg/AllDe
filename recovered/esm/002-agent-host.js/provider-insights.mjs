@@ -1972,9 +1972,10 @@ function gatewayBreakdown(dates, nested = false) {
     }
   }
   function stats({first,duration,...row}) {
-    const rank = (a,p) => a.length ? a[Math.ceil(a.length*p)-1] : null;
-    first.sort((a,b)=>a-b); duration.sort((a,b)=>a-b);
-    return {...row,p50:rank(first,.5),p95:rank(first,.95),elapsed:rank(duration,.95)};
+    const fSorted = first.length ? Float64Array.from(first).sort() : null;
+    const dSorted = duration.length ? Float64Array.from(duration).sort() : null;
+    const rank = (fa,p) => fa && fa.length ? fa[Math.ceil(fa.length*p)-1] : null;
+    return {...row,p50:rank(fSorted,.5),p95:rank(fSorted,.95),elapsed:rank(dSorted,.95)};
   }
   function finish() {
     const result={summary:stats(overall),series:[...series.values()].map(stats)};
@@ -1989,6 +1990,8 @@ function gatewayBreakdown(dates, nested = false) {
   }
   return {add,finish};
 }
+
+var ARENA_GATEWAY_STATS_CACHE = new Map();
 
 async function readArenaGatewayStats(tpDir) {
   const days = lastNDaysKeys(14);
@@ -2029,6 +2032,28 @@ async function readArenaGatewayStats(tpDir) {
     files = [];
   }
 
+  let statsSig = `${todayStr}|${localHourKey(now)}`;
+  for (const fn of files) {
+    try {
+      const st = fs.statSync(path.join(statsDir, fn));
+      statsSig += `|${fn}:${st.size}:${Math.trunc(st.mtimeMs)}`;
+    } catch {
+      statsSig += `|${fn}:missing`;
+    }
+  }
+  const cachedStats = ARENA_GATEWAY_STATS_CACHE.get(tpDir);
+  if (cachedStats && cachedStats.sig === statsSig) {
+    return {
+      ...cachedStats.value,
+      daily: cachedStats.value.daily.map((d) => ({ ...d })),
+      hourly: cachedStats.value.hourly.map((h) => ({ ...h })),
+      scopes: cachedStats.value.scopes.slice(),
+      topModels: cachedStats.value.topModels.slice()
+    };
+  }
+
+  let lastYieldAt = Date.now();
+  let lineCounter = 0;
   for (const fn of files) {
     const dayDate = fn.slice(0, 10);
     const in14 = dailyMap.has(dayDate);
@@ -2039,6 +2064,10 @@ async function readArenaGatewayStats(tpDir) {
     try {
       const source = createInterface({input:fs.createReadStream(fp,{encoding:"utf8"}),crlfDelay:Infinity});
       for await (const raw of source) {
+        if ((++lineCounter & 1023) === 0 && Date.now() - lastYieldAt > 12) {
+          await new Promise((r) => setImmediate(r));
+          lastYieldAt = Date.now();
+        }
         const line = raw.trim();
         if (!line) continue;
         let rec;
@@ -2187,7 +2216,16 @@ async function readArenaGatewayStats(tpDir) {
     }))
     .sort((a, b) => b.tokens - a.tokens || b.requests - a.requests);
 
-  return {
+  const builtReports = {};
+  for (const [key, g] of Object.entries(periods)) {
+    if (Date.now() - lastYieldAt > 12) {
+      await new Promise((r) => setImmediate(r));
+      lastYieldAt = Date.now();
+    }
+    builtReports[key] = g.finish();
+  }
+
+  const computed = {
     totalRequests,
     totalErrors,
     totalTokens,
@@ -2200,11 +2238,16 @@ async function readArenaGatewayStats(tpDir) {
     hourly: [...hourMap.values()],
     scopes: scopeList,
     topModels: modelList,
-    reports: reports(), skipped,
+    reports: builtReports, skipped,
     callerUsage,
     [quotaTurns]: turns,
     lastPicks
   };
+  ARENA_GATEWAY_STATS_CACHE.set(tpDir, { sig: statsSig, value: computed });
+  if (ARENA_GATEWAY_STATS_CACHE.size > 8) {
+    ARENA_GATEWAY_STATS_CACHE.delete(ARENA_GATEWAY_STATS_CACHE.keys().next().value);
+  }
+  return computed;
 }
 
 function resolveArenaCallerBudget(tpDir, apiKey, callerUsageMap) {

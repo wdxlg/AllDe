@@ -14,7 +14,7 @@ import { ILogService } from "./module-0095.mjs";
 
 // src/vs/workbench/contrib/chat/common/chatService/allDeSharedChat.ts
 var ALLDE_SHARED_CHAT_SETTING = "allde.chat.sharedHistory";
-var OC_HUB_SOFT_TRIM_CHARS = 18 * 1024 * 1024;
+var OC_HUB_SOFT_TRIM_CHARS = 3 * 1024 * 1024;
 var OC_HUB_HARD_MAX_BYTES = 120 * 1024 * 1024;
 
 function isSharedChatBlockingError(err) {
@@ -23,10 +23,10 @@ function isSharedChatBlockingError(err) {
 }
 
 function serializeSharedChatSnapshot(rawStr) {
-  let data = JSON.parse(rawStr);
+  let data = typeof rawStr === "string" ? JSON.parse(rawStr) : rawStr;
   delete data.inputState;
   delete data.pendingRequests;
-  if (rawStr.length > OC_HUB_SOFT_TRIM_CHARS && Array.isArray(data.requests) && data.requests.length > 1) {
+  if (Array.isArray(data.requests) && data.requests.length > 1) {
     const keepFull = Math.min(2, data.requests.length);
     const cutoff = data.requests.length - keepFull;
     for (let i = 0; i < cutoff; i++) {
@@ -56,7 +56,7 @@ function serializeSharedChatSnapshot(rawStr) {
       }
     }
   }
-  let serialized = JSON.stringify(data);
+  let serialized = stringifyEntryWithFallback(data);
   if (serialized.length > 60 * 1024 * 1024) {
     let total = 0;
     const budget = 80 * 1024 * 1024;
@@ -140,8 +140,9 @@ var AllDeSharedChat = class extends Disposable {
     return value2;
   }
   frame(item, generation = item.generation) {
-    const serialized = serializeSharedChatSnapshot(stringifyEntryWithFallback(item.model));
-    return { sessionId: LocalChatSessionUri.parseLocalSessionId(item.model.sessionResource), sessionResource: item.model.sessionResource.toString(), serialized, sequence: ++item.sequence, generation };
+    const raw = typeof item.model.toJSON === "function" ? item.model.toJSON() : stringifyEntryWithFallback(item.model);
+    const serialized = serializeSharedChatSnapshot(raw);
+    return { sessionId: LocalChatSessionUri.parseLocalSessionId(item.model.sessionResource), sessionResource: item.model.sessionResource.toString(), serialized, sequence: ++item.sequence, generation, ocCleanData: true };
   }
   warn(error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -220,7 +221,7 @@ var AllDeSharedChat = class extends Disposable {
       /* hark-empty-hub-20261206: 没发过消息的空对话不发布到共享记录 */
       if (!(Array.isArray(stored.value?.requests) && stored.value.requests.length > 0)) continue;
       try {
-        const serialized = serializeSharedChatSnapshot(JSON.stringify({ ...stored.value, inputState: void 0, pendingRequests: void 0 }));
+        const serialized = serializeSharedChatSnapshot({ ...stored.value, inputState: void 0, pendingRequests: void 0 });
         if (serialized.length <= OC_HUB_HARD_MAX_BYTES) {
           await this.commands.executeCommand("allde.workspaceHub.publishChat", { sessionId: id2, sessionResource: resource, serialized, sequence: 0 }, true);
         }

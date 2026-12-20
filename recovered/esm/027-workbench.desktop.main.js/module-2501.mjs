@@ -75,6 +75,9 @@ var ChatSessionStore = class extends Disposable {
     this._ocSharedMetaSize = -1;
     this._ocApplyingSharedStorage = false;
     this._ocSharedMetaTimer = null;
+    this._ocHubMetaCacheLoaded = false;
+    this._ocHubMetaCacheDirty = false;
+    this._ocHubMetaSaveTimer = null;
     this._ocSyncPollRunning = false;
     this._onDidChangeSharedIndex = this._register(new Emitter());
     this.onDidChangeSharedIndex = this._onDidChangeSharedIndex.event;
@@ -119,6 +122,132 @@ var ChatSessionStore = class extends Disposable {
   }
   ocGetLatestExternalSnapshot(sessionId) {
     return this._ocLatestHubSnapshots?.get(sessionId);
+  }
+  ocPruneLiveSnapshotPayloads(keepId) {
+    if (!this._ocLatestHubSnapshots) return;
+    let kept = 0;
+    const entries = [...this._ocLatestHubSnapshots.entries()].reverse();
+    for (const [sid, snap] of entries) {
+      if (!snap?.data) continue;
+      const isOpen = Boolean(globalThis.__ocIsLocalSessionOpen?.(sid));
+      if (sid === keepId || (snap.isRemoteStreaming && kept < 3) || (isOpen && kept < 3)) {
+        kept++;
+        continue;
+      }
+      snap.data = void 0;
+    }
+  }
+  async ocLoadExternalSnapshotData(sessionId) {
+    const snap = this._ocLatestHubSnapshots?.get(sessionId);
+    if (!snap) return void 0;
+    if (snap.data) return snap;
+    if (!snap.hubResource) return void 0;
+    try {
+      const parsed = JSON.parse((await this.fileService.readFile(snap.hubResource)).value.toString());
+      if (parsed?.data && typeof parsed.data === "object") {
+        if (snap.isRemoteStreaming || globalThis.__ocIsLocalSessionOpen?.(sessionId)) {
+          snap.data = parsed.data;
+          this.ocPruneLiveSnapshotPayloads(sessionId);
+        }
+        return { ...snap, data: parsed.data };
+      }
+    } catch {}
+    return void 0;
+  }
+  async ocLoadHubMetaCache() {
+    if (this._ocHubMetaCacheLoaded) return;
+    this._ocHubMetaCacheLoaded = true;
+    try {
+      const cacheUri = joinPath(this.storageRoot, "_hub-meta-cache.v1.json");
+      if (!await this.fileService.exists(cacheUri)) return;
+      const raw = JSON.parse((await this.fileService.readFile(cacheUri)).value.toString());
+      if (raw?.version === 1 && raw.files && typeof raw.files === "object") {
+        for (const [fileName, entry] of Object.entries(raw.files)) {
+          if (entry && typeof entry === "object" && typeof entry.mtime === "number" && entry.meta && typeof entry.meta === "object") {
+            this._ocHubFileState.set(fileName, { mtime: entry.mtime, size: entry.size ?? -1, meta: entry.meta });
+          }
+        }
+      }
+    } catch {}
+  }
+  ocScheduleSaveHubMetaCache() {
+    if (this.shuttingDown || !this._ocHubMetaCacheDirty || this._ocHubMetaSaveTimer) return;
+    this._ocHubMetaSaveTimer = setTimeout(() => {
+      this._ocHubMetaSaveTimer = null;
+      void this.ocSaveHubMetaCacheNow();
+    }, 1200);
+  }
+  async ocSaveHubMetaCacheNow() {
+    if (this.shuttingDown || !this._ocHubMetaCacheDirty) return;
+    this._ocHubMetaCacheDirty = false;
+    try {
+      const files = Object.create(null);
+      for (const [fileName, entry] of this._ocHubFileState.entries()) {
+        if (entry?.meta) files[fileName] = { mtime: entry.mtime, size: entry.size, meta: entry.meta };
+      }
+      const cacheUri = joinPath(this.storageRoot, "_hub-meta-cache.v1.json");
+      await this.fileService.writeFile(cacheUri, VSBuffer.fromString(JSON.stringify({ version: 1, updatedAt: Date.now(), files })));
+    } catch {}
+  }
+  ocExtractHubRecordMeta(rec, fallbackMtime) {
+    if (!rec || typeof rec !== "object") return null;
+    let sessionId = typeof rec.sessionId === "string" && rec.sessionId ? rec.sessionId : "";
+    if (!sessionId && typeof rec.sessionResource === "string" && rec.sessionResource) {
+      try { sessionId = LocalChatSessionUri.parseLocalSessionId(URI.parse(rec.sessionResource)) || ""; } catch {}
+    }
+    if (!sessionId && typeof rec.chatId === "string" && rec.chatId) {
+      if (rec.chatId.includes("://")) {
+        try { sessionId = LocalChatSessionUri.parseLocalSessionId(URI.parse(rec.chatId)) || ""; } catch {}
+      } else {
+        sessionId = rec.chatId;
+      }
+    }
+    if (!sessionId && typeof rec.data?.sessionId === "string") sessionId = rec.data.sessionId;
+    const parseTs = (v, fb = 0) => typeof v === "number" && Number.isFinite(v) ? v : (typeof v === "string" ? (Date.parse(v) || fb) : fb);
+    const updatedMs = parseTs(rec.updatedAt, fallbackMtime || Date.now());
+    const lastMsgMs = parseTs(rec.lastMessageAt);
+    if (rec.deleted) {
+      return { sessionId, deleted: true, updatedMs, lastMsgMs };
+    }
+    const data = rec.data && typeof rec.data === "object" ? rec.data : null;
+    const reqs = Array.isArray(data?.requests) ? data.requests : [];
+    const empty = !data || reqs.length === 0;
+    const last = reqs.length ? reqs[reqs.length - 1] : void 0;
+    const sel = data?.inputState?.selectedModel;
+    const dataStub = data ? {
+      creationDate: data.creationDate,
+      lastMessageDate: data.lastMessageDate,
+      ocModelLabel: data.ocModelLabel,
+      initialLocation: data.initialLocation,
+      inputState: sel ? { selectedModel: { identifier: sel.identifier, metadata: sel.metadata ? { id: sel.metadata.id, name: sel.metadata.name } : void 0 } } : void 0,
+      requests: last ? [{
+        requestId: last.requestId,
+        timestamp: last.timestamp,
+        responseTimestamp: last.responseTimestamp,
+        modelState: last.modelState ? { value: last.modelState.value, completedAt: last.modelState.completedAt } : void 0,
+        isCanceled: last.isCanceled,
+        modelId: last.modelId,
+        modelMetadata: last.modelMetadata?.name ? { name: last.modelMetadata.name } : void 0,
+        result: last.result?.errorDetails ? { errorDetails: { code: last.result.errorDetails.code || "err" } } : void 0,
+        responseErrorDetails: last.responseErrorDetails ? { code: last.responseErrorDetails.code || "err" } : void 0
+      }] : []
+    } : null;
+    return {
+      sessionId,
+      deleted: false,
+      hasData: Boolean(data),
+      empty,
+      updatedMs,
+      lastMsgMs,
+      recSeq: Number(rec.revision ?? rec.sourceSequence ?? rec.sequence ?? 0),
+      active: Boolean(rec.active),
+      generating: Boolean(rec.generating),
+      rawTitle: firstChatTitleLine(rec.title) || (data ? storedChatTitle(data) : ""),
+      wsUri: typeof rec.workspace?.uri === "string" ? rec.workspace.uri : (typeof rec.workspaceUri === "string" ? rec.workspaceUri : ""),
+      wsLabel: rec.workspace?.name || rec.workspace?.label || rec.workspaceLabel || "",
+      initialLocation: data?.initialLocation || "panel",
+      dataStub
+    };
   }
   ocSchedulePublishSharedMeta() {
     if (this.shuttingDown || this._ocApplyingSharedStorage) return;
@@ -244,6 +373,7 @@ var ChatSessionStore = class extends Disposable {
     this._register({ dispose: () => {
       if (debounce) clearTimeout(debounce);
       if (this._ocSharedMetaTimer) clearTimeout(this._ocSharedMetaTimer);
+      if (this._ocHubMetaSaveTimer) clearTimeout(this._ocHubMetaSaveTimer);
       clearInterval(pollHandle);
     } });
 
@@ -383,10 +513,14 @@ var ChatSessionStore = class extends Disposable {
 
       const nextStreamingKeys = new Set();
       const emptyHubIds = new Set();
+      await this.ocLoadHubMetaCache();
       try {
         const chatDirStat = await this.fileService.resolve(hubChatsDir, { resolveMetadata: true });
+        const seenHubFiles = new Set();
+        let yieldAt = Date.now();
         for (const ch of chatDirStat.children || []) {
-          if (ch.isDirectory || !ch.name.endsWith(".json")) continue;
+          if (ch.isDirectory || !ch.name.endsWith(".json") || ch.name.startsWith("_")) continue;
+          seenHubFiles.add(ch.name);
           const fileKey = ch.name.slice(0, -5);
           const prevH = this._ocHubFileState.get(ch.name);
           const isKeyActive = activeHubChatKeys.has(fileKey);
@@ -394,35 +528,43 @@ var ChatSessionStore = class extends Disposable {
           const fileChanged = !prevH || prevH.mtime !== (ch.mtime || 0) || prevH.size !== (ch.size ?? -1);
           if (!fileChanged && !isKeyActive && !wasKeyStreaming) continue;
 
-          let rec = prevH?.rec;
-          if (fileChanged || !rec) {
+          const owned = globalThis.__ocLocalOwnedHubFiles instanceof Map ? globalThis.__ocLocalOwnedHubFiles.get(ch.name) : void 0;
+          const knownSid = owned?.sessionId || prevH?.meta?.sessionId || "";
+          if (knownSid && (this._ocLocalGeneratingIds.has(knownSid) || (owned && Date.now() - owned.at < 8000))) {
+            if (fileChanged && prevH?.meta) {
+              this._ocHubFileState.set(ch.name, { mtime: ch.mtime || 0, size: ch.size ?? -1, meta: prevH.meta });
+              this._ocHubMetaCacheDirty = true;
+            }
+            continue;
+          }
+
+          let meta = prevH?.meta;
+          let parsedData;
+          if (fileChanged || !meta) {
+            if (Date.now() - yieldAt > 14) {
+              await new Promise((r) => setTimeout(r, 0));
+              if (this.shuttingDown) break;
+              yieldAt = Date.now();
+            }
             try {
-              rec = JSON.parse((await this.fileService.readFile(ch.resource)).value.toString());
-              this._ocHubFileState.set(ch.name, { mtime: ch.mtime || 0, size: ch.size ?? -1, rec });
+              const rec = JSON.parse((await this.fileService.readFile(ch.resource)).value.toString());
+              meta = this.ocExtractHubRecordMeta(rec, ch.mtime || Date.now());
+              parsedData = rec?.data;
+              if (meta) {
+                this._ocHubFileState.set(ch.name, { mtime: ch.mtime || 0, size: ch.size ?? -1, meta });
+                this._ocHubMetaCacheDirty = true;
+              }
             } catch {
               continue;
             }
           }
-          if (!rec || typeof rec !== "object") continue;
-          let sessionId = typeof rec.sessionId === "string" && rec.sessionId ? rec.sessionId : "";
-          if (!sessionId && typeof rec.sessionResource === "string" && rec.sessionResource) {
-            try { sessionId = LocalChatSessionUri.parseLocalSessionId(URI.parse(rec.sessionResource)) || ""; } catch {}
-          }
-          if (!sessionId && typeof rec.chatId === "string" && rec.chatId) {
-            if (rec.chatId.includes("://")) {
-              try { sessionId = LocalChatSessionUri.parseLocalSessionId(URI.parse(rec.chatId)) || ""; } catch {}
-            } else {
-              sessionId = rec.chatId;
-            }
-          }
-          if (!sessionId && typeof rec.data?.sessionId === "string") {
-            sessionId = rec.data.sessionId;
-          }
+          if (!meta) continue;
+          const sessionId = meta.sessionId;
           if (!sessionId || this._ocLocalGeneratingIds.has(sessionId)) continue;
 
-          const updatedMs = parseHubTs(rec.updatedAt, ch.mtime || Date.now());
-          const lastMsgMs = parseHubTs(rec.lastMessageAt);
-          if (rec.deleted) {
+          const updatedMs = meta.updatedMs;
+          const lastMsgMs = meta.lastMsgMs;
+          if (meta.deleted) {
             const cur = index.entries[sessionId];
             if (cur && updatedMs >= (cur.lastMessageDate || 0) - 2000) {
               delete index.entries[sessionId];
@@ -435,11 +577,11 @@ var ChatSessionStore = class extends Disposable {
             continue;
           }
 
-          if (!rec.data || typeof rec.data !== "object") continue;
+          if (!meta.hasData) continue;
           /* hark-empty-hub-20261206: 没有任何消息的共享记录是旧版启动导入时把空对话也发布出去造成的。
              不再把它写进对话列表（原来会以「新对话」显示，悬停预览为空，点开也进不去）；
              之前已经写进列表的，等本轮所有共享记录看完后再决定是否隐藏（见下方）。 */
-          if (!(Array.isArray(rec.data.requests) && rec.data.requests.length > 0)) {
+          if (meta.empty) {
             emptyHubIds.add(sessionId);
             continue;
           }
@@ -447,33 +589,37 @@ var ChatSessionStore = class extends Disposable {
           if (delTs > updatedMs + 1000) continue;
           this.ocDeleted.delete(sessionId);
 
-          const isRemoteStreaming = Boolean((rec.active || rec.generating) && isKeyActive);
+          const isRemoteStreaming = Boolean((meta.active || meta.generating) && isKeyActive);
           if (isRemoteStreaming) nextStreamingKeys.add(fileKey);
 
-          const recSeq = Number(rec.revision ?? rec.sourceSequence ?? rec.sequence ?? 0);
+          const recSeq = meta.recSeq;
           const prevSnap = this._ocLatestHubSnapshots.get(sessionId);
           const cur = index.entries[sessionId];
-          const activity = snapshotActivity(rec.data, isRemoteStreaming, cur, lastMsgMs);
+          const activity = snapshotActivity(meta.dataStub || { requests: [] }, isRemoteStreaming, cur, lastMsgMs);
           if (olderActivity(activity, cur) && !(isRemoteStreaming && activity.ocLastRequestId && activity.ocLastRequestId === cur?.ocLastRequestId &&
               (!prevSnap || recSeq > prevSnap.sequence || updatedMs > prevSnap.updatedMs))) continue;
           if (prevSnap?.sequence && recSeq && (prevSnap.sequence > recSeq ||
               (prevSnap.sequence === recSeq && prevSnap.updatedMs > updatedMs))) continue;
           const snapChanged = !prevSnap || prevSnap.updatedMs !== updatedMs || prevSnap.sequence !== recSeq || prevSnap.isRemoteStreaming !== isRemoteStreaming;
           if (!snapChanged && firstChatTitleLine(cur?.title) && !updatedIds.has(sessionId)) continue;
-          const resolvedTitle = firstChatTitleLine(rec.title) || storedChatTitle(rec.data, cur?.title);
+          const resolvedTitle = firstChatTitleLine(meta.rawTitle) || firstChatTitleLine(cur?.title) || "新对话";
           if (snapChanged) {
+            const keepLivePayload = Boolean(parsedData && (isRemoteStreaming || globalThis.__ocIsLocalSessionOpen?.(sessionId)));
             this._ocLatestHubSnapshots.set(sessionId, {
-              data: rec.data,
+              data: keepLivePayload ? parsedData : void 0,
+              hubResource: ch.resource,
+              hasRequests: true,
               updatedMs,
               sequence: recSeq,
               isRemoteStreaming,
               title: resolvedTitle
             });
+            if (keepLivePayload) this.ocPruneLiveSnapshotPayloads(sessionId);
             updatedIds.add(sessionId);
           }
 
-          const wsUri = typeof rec.workspace?.uri === "string" ? rec.workspace.uri : (typeof rec.workspaceUri === "string" ? rec.workspaceUri : "");
-          const wsLabel = rec.workspace?.name || rec.workspace?.label || rec.workspaceLabel || "";
+          const wsUri = meta.wsUri;
+          const wsLabel = meta.wsLabel;
           if (wsUri && wsUri.startsWith("file://")) {
             try {
               const wsFsPath = URI.parse(wsUri).fsPath;
@@ -498,7 +644,7 @@ var ChatSessionStore = class extends Disposable {
               sessionId,
               title: resolvedTitle,
               ...activity,
-              initialLocation: cur?.initialLocation || rec.data.initialLocation || "panel",
+              initialLocation: cur?.initialLocation || meta.initialLocation || "panel",
               hasPendingEdits: false,
               isEmpty: false,
               isExternal: false
@@ -507,6 +653,13 @@ var ChatSessionStore = class extends Disposable {
             indexChanged = true;
           }
         }
+        for (const cachedName of [...this._ocHubFileState.keys()]) {
+          if (!seenHubFiles.has(cachedName)) {
+            this._ocHubFileState.delete(cachedName);
+            this._ocHubMetaCacheDirty = true;
+          }
+        }
+        if (this._ocHubMetaCacheDirty) this.ocScheduleSaveHubMetaCache();
       } catch {}
       this._ocPrevStreamingHubKeys = nextStreamingKeys;
       /* hark-empty-hub-20261206: 只有空共享记录、没有带消息的共享记录、本机对话文件里也没有消息的列表条目，
@@ -515,8 +668,8 @@ var ChatSessionStore = class extends Disposable {
         for (const emptyId of emptyHubIds) {
           const emptyCur = index.entries[emptyId];
           if (!emptyCur || emptyCur.isEmpty === true || this._ocLocalGeneratingIds.has(emptyId)) continue;
-          const snapReqs = this._ocLatestHubSnapshots.get(emptyId)?.data?.requests;
-          if (Array.isArray(snapReqs) && snapReqs.length > 0) continue;
+          const snapEntry = this._ocLatestHubSnapshots.get(emptyId);
+          if (snapEntry?.hasRequests || (Array.isArray(snapEntry?.data?.requests) && snapEntry.data.requests.length > 0)) continue;
           if (await this.ocDiskHasRequests(emptyId)) continue;
           index.entries[emptyId] = { ...emptyCur, isEmpty: true };
           hiddenIds.add(emptyId);
@@ -561,13 +714,16 @@ var ChatSessionStore = class extends Disposable {
           const activity = snapshotActivity(normContent, false, cur);
           if (olderActivity(activity, cur)) continue;
           const resolvedTitle = storedChatTitle(normContent, cur?.title);
+          const keepDiskLive = Boolean(globalThis.__ocIsLocalSessionOpen?.(sessionId));
           this._ocLatestHubSnapshots.set(sessionId, {
-            data: normContent,
+            data: keepDiskLive ? normContent : void 0,
+            hasRequests: Boolean(normContent.requests?.length),
             updatedMs: fMtime || Date.now(),
             sequence: 0,
             isRemoteStreaming: false,
             title: resolvedTitle
           });
+          if (keepDiskLive) this.ocPruneLiveSnapshotPayloads(sessionId);
           if (!cur || activityChanged(cur, activity) || cur.title !== resolvedTitle) {
             index.entries[sessionId] = {
               ...index.entries[sessionId],
@@ -1217,9 +1373,19 @@ var ChatSessionStore = class extends Disposable {
         return void 0;
       }
       const diskRes = await this.readSessionFromLocation(storageLocation.flat, storageLocation.log, sessionId);
-      if (snap?.data) {
+      let snapData = snap?.data;
+      if (!snapData && snap?.hubResource) {
+        const diskMtime = this._ocSessionFileState?.get(sessionId)?.mtime || 0;
+        if (!diskRes?.value || snap.isRemoteStreaming || snap.updatedMs > diskMtime + 500) {
+          try {
+            const parsedHub = JSON.parse((await this.fileService.readFile(snap.hubResource)).value.toString());
+            if (parsedHub?.data && typeof parsedHub.data === "object") snapData = parsedHub.data;
+          } catch {}
+        }
+      }
+      if (snapData) {
         try {
-          const revived = revive(JSON.parse(JSON.stringify(snap.data)));
+          const revived = revive(snap?.data ? JSON.parse(JSON.stringify(snapData)) : snapData);
           if (Array.isArray(revived?.requests)) {
             for (const request2 of revived.requests) {
               if (Array.isArray(request2.response)) {

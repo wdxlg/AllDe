@@ -219,6 +219,13 @@ var ChatService = class extends Disposable {
       this._onDidDisposeSession.fire({ sessionResources: [model.sessionResource], reason: "cleared" });
     }));
     this._chatServiceTelemetry = this.instantiationService.createInstance(ChatServiceTelemetry);
+    globalThis.__ocIsLocalSessionOpen = (sessionId) => {
+      try {
+        return Boolean(sessionId && this._sessionModels.get(LocalChatSessionUri.forSession(sessionId)));
+      } catch {
+        return false;
+      }
+    };
     this._chatSessionStore = this._register(this.instantiationService.createInstance(ChatSessionStore));
     if (this._chatSessionStore.onDidChangeSharedIndex) {
       this._register(this._chatSessionStore.onDidChangeSharedIndex((evt) => {
@@ -461,6 +468,12 @@ var ChatService = class extends Disposable {
           const snap = this._chatSessionStore.ocGetLatestExternalSnapshot?.(updId);
           if (snap?.data) {
             openModel.ocApplyExternalSnapshot?.(snap.data, Boolean(snap.isRemoteStreaming));
+          } else if (snap?.hubResource && typeof this._chatSessionStore.ocLoadExternalSnapshotData === "function") {
+            void this._chatSessionStore.ocLoadExternalSnapshotData(updId).then((loaded) => {
+              if (loaded?.data && this._sessionModels.get(res) === openModel && !openModel._ocLocalGenerating) {
+                openModel.ocApplyExternalSnapshot?.(loaded.data, Boolean(loaded.isRemoteStreaming));
+              }
+            }).catch(() => {});
           } else {
             void this._chatSessionStore.readSession(updId).then((diskRes) => {
               const raw = diskRes?.value || diskRes;
@@ -733,8 +746,13 @@ var ChatService = class extends Disposable {
     const restoredLocalId = LocalChatSessionUri.parseLocalSessionId(sessionResource);
     if (restoredLocalId) {
       const liveSnap = this._chatSessionStore.ocGetLatestExternalSnapshot?.(restoredLocalId);
-      if (liveSnap?.isRemoteStreaming && liveSnap.data) {
-        sessionRef.object?.ocApplyExternalSnapshot?.(liveSnap.data, true);
+      if (liveSnap?.isRemoteStreaming) {
+        if (liveSnap.data) {
+          sessionRef.object?.ocApplyExternalSnapshot?.(liveSnap.data, true);
+        } else if (liveSnap.hubResource && typeof this._chatSessionStore.ocLoadExternalSnapshotData === "function") {
+          const loaded = await this._chatSessionStore.ocLoadExternalSnapshotData(restoredLocalId).catch(() => void 0);
+          if (loaded?.data) sessionRef.object?.ocApplyExternalSnapshot?.(loaded.data, true);
+        }
       }
     }
     return sessionRef;

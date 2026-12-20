@@ -1322,7 +1322,7 @@ function ocStampDisclosureAndBatches(valueEl, ownerId, fallbackTs) {
   }
 }
 
-function ocStampChatResponseTimestamps(element, contentList, renderedParts, templateData) {
+function ocStampChatResponseTimestamps(element, contentList, renderedParts, templateData, dirtyParts) {
   if (!templateData?.rowContainer || !element) return;
   // allde-scroll-longtask-20261217：renderChatContentDiff 逐个部件渲染期间不再每渲染一个部件就把整条回复重标一遍（O(部件数²) 的 querySelectorAll），
   //   渲染完后统一标一次（renderChatContentDiff 末尾本来就会调用）。
@@ -1351,22 +1351,29 @@ function ocStampChatResponseTimestamps(element, contentList, renderedParts, temp
   }
   const parts = Array.isArray(renderedParts) ? renderedParts : [];
   const contents = Array.isArray(contentList) ? contentList : [];
+  const stampState = isDone ? "done" : "live";
+  const hasDirtyMask = Array.isArray(dirtyParts);
   const seenThinkingDoms = /* @__PURE__ */ new Set();
   for (let i = 0; i < parts.length; i++) {
     const rp = parts[i];
     const cp = contents[i];
     const dom = rp?.domNode;
     if (!dom || !dom.dataset) continue;
+    const isThinkingPart = cp?.kind === "thinking" || dom.classList?.contains("chat-thinking-box");
+    if (hasDirtyMask && dirtyParts[i] === null && i < parts.length - 1 && dom.dataset.ocStampedState === stampState && dom.dataset.ocPartTs) {
+      if (isThinkingPart) seenThinkingDoms.add(dom);
+      continue;
+    }
     const isOutcome = cp?.kind === "ocArtifacts" || cp?.kind === "ocJsonRename" || cp?.kind === "changesSummary" || cp?.kind === "turnPills" || dom.classList?.contains("oc-turn-files");
     const partTs = typeof cp?.ocAppearedAt === "number" && cp.ocAppearedAt > 0
       ? cp.ocAppearedAt
       : ocCacheBlockTime(ownerId + ":part:" + i + ":" + (cp?.kind || "u"), isOutcome ? doneTs : (isDone ? baseTs : Date.now()));
     const isMdPart = cp?.kind === "markdownContent" || dom.classList?.contains("chat-markdown-part") || dom.classList?.contains("rendered-markdown");
-    const isThinkingPart = cp?.kind === "thinking" || dom.classList?.contains("chat-thinking-box");
     if (isThinkingPart && seenThinkingDoms.has(dom)) {
       continue;
     }
     dom.dataset.ocPartTs = String(partTs);
+    dom.dataset.ocStampedState = stampState;
     if (isMdPart) {
       delete dom.dataset.ocAppearedAt;
       ocStampMarkdownBlocks(dom, ownerId, i, cp?.ocBlockTimes, partTs, isDone, false, cp?.ocListTimes);
@@ -3678,11 +3685,15 @@ var ChatListItemRenderer = class extends Disposable {
     const animateCollapse = templateData.wasResponseComplete === false && element.isComplete;
     this.updateCompletedResponseDisclosure(element, contentForThisTurn, templateData, animateCollapse);
     templateData.wasResponseComplete = element.isComplete;
-    ocStampChatResponseTimestamps(element, contentForThisTurn, renderedParts, templateData);
+    ocStampChatResponseTimestamps(element, contentForThisTurn, renderedParts, templateData, partsToRender);
   }
   updateAllDeLiveProgressSlot(element, content2, templateData) {
     const slot = templateData?.allDeLiveProgressSlot;
     if (!slot) return;
+    if (!slot.isConnected && templateData.renderedPartsMounted) {
+      templateData.allDeLiveProgressTimer?.clear();
+      return;
+    }
     ensureAllDeLiveProgressCss(slot.ownerDocument);
     const HOLD_MS = 2200, FADE_MS = 440;
     const msgTxt = (m2) => typeof m2 === "string" ? m2 : m2?.value || "";
@@ -3807,8 +3818,7 @@ var ChatListItemRenderer = class extends Disposable {
       else slotCands.push(c);
     }
     const shown = slotCands.slice(-6);
-    // live-slot 诊断：节流记录进度槽看到的工具卡数据（renderer.log），定位终端进度条不显示断在哪一环。
-    try {
+    if (globalThis.__ocDebugLiveSlot === true) try {
       const ocDiag = globalThis.__ocLiveSlotDiag ??= /* @__PURE__ */ new Map();
       const ocKey = String(element.id), ocAt = Date.now(), ocPrev = ocDiag.get(ocKey);
       if (!ocPrev || ocAt - ocPrev.at > 2000 || ocPrev.shown !== shown.length) {
@@ -3818,9 +3828,12 @@ var ChatListItemRenderer = class extends Disposable {
         this.logService.info(`[live-slot] el=${ocKey.slice(-8)} complete=${element.isComplete ? 1 : 0} parts=${Array.isArray(content2) ? content2.length : -1} cands=${cands.length} shown=${shown.length} inDom=${slot.isConnected ? 1 : 0} hasProg=${slot.classList.contains("has-progress") ? 1 : 0} kids=${slot.childElementCount} tools=${ocTools.join(",") || "none"}`);
       }
     } catch {}
-    // live-poll: 回复未结束时定时从实时回复内容重新取进度（卡片原位更新不一定触发重绘）。
+    // live-poll: 回复未结束且节点仍在 DOM 中时定时从实时回复内容重新取进度。
     const liveContent = () => Array.isArray(element.response?.value) ? element.response.value : (templateData.renderedContent ?? content2);
-    const repoll = () => { if (!templateData.currentElement || templateData.currentElement === element) this.updateAllDeLiveProgressSlot(element, liveContent(), templateData); };
+    const repoll = () => {
+      if (!slot.isConnected) { templateData.allDeLiveProgressTimer?.clear(); return; }
+      if (!templateData.currentElement || templateData.currentElement === element) this.updateAllDeLiveProgressSlot(element, liveContent(), templateData);
+    };
     const win = getWindow(slot);
     let anyRunning = false, nextAt = Infinity, heightChanged = false;
     const paint = (container, list) => {
@@ -3901,7 +3914,7 @@ var ChatListItemRenderer = class extends Disposable {
       }, 250);
       disposers.push(() => win.clearInterval(tid));
     }
-    if (!element.isComplete || needPoll) nextAt = Math.min(nextAt, Date.now() + 700);
+    if (slot.isConnected && (!element.isComplete || needPoll)) nextAt = Math.min(nextAt, Date.now() + 700);
     if (nextAt !== Infinity) {
       const t = win.setTimeout(repoll, Math.max(40, nextAt - Date.now()));
       disposers.push(() => win.clearTimeout(t));
