@@ -3122,44 +3122,170 @@ window.OC_MP_EXTERNAL_CSS = true;
     try { status("正在电脑上用分支模型重答…"); await api("sessions/" + key + "/branch", { method: "POST", body: { requestId: turnId } }); if (!sameView(owner)) return; status("已在电脑上开始多模型分支"); setTimeout(loadCtl, 1500); }
     catch (e) { if (sameView(owner)) fail(e); }
   }
-  // 输入框里的「Thinking Effort」（电脑上 .model-picker-config）：显示电脑上当前模型的思考强度，点开切换（写回电脑上的输入框）
-  function effortInfo() {
-    const e = S.chatKey && S.ctl?.key === S.chatKey && S.ctl.supported ? S.ctl.effort : null;
-    if (!e || !e.key || !e.options || !e.options.length) return null;
+  // 输入框里的模型配置（电脑上 .model-picker-config）：显示电脑上当前模型的思考强度与额外配置，点开切换（写回电脑上的输入框）
+  function modelConfigInfo() {
+    if (!S.chatKey || S.ctl?.key !== S.chatKey || !S.ctl.supported) return null;
+    const mc = S.ctl.modelConfig;
+    const fb = S.ctl.effort;
+    const cfg = mc && mc.model ? mc : (fb && fb.key && fb.options?.length ? { model: fb.model, modelName: fb.modelName, effort: fb, speed: null, tokens: null, toggles: [], params: [] } : null);
+    if (!cfg) return null;
+    const hasAny = !!(cfg.effort?.options?.length || cfg.speed?.options?.length || cfg.tokens?.options?.length || cfg.toggles?.length || cfg.params?.length);
+    if (!hasAny) return null;
     const m = chosenModel();
-    if (m && (m.vendor + "/" + m.id) !== e.model) return null; // 网页端另选了模型：电脑上那个模型的配置不适用
-    return e;
+    if (m && (m.vendor + "/" + m.id) !== cfg.model) return null;
+    return cfg;
   }
+  function effortInfo() { return modelConfigInfo()?.effort || null; }
   function updateEffort() {
     const a = $("effort-picker"); if (!a) return;
-    const e = effortInfo();
-    a.classList.toggle("hidden", !e);
-    a.parentElement.style.columnGap = e ? "0px" : "";
-    if (!e) return;
-    const o = e.options.find((x) => x.value === e.value), lab = o ? o.label : String(e.value == null ? "" : e.value);
+    const cfg = modelConfigInfo();
+    a.classList.toggle("hidden", !cfg);
+    a.parentElement.style.columnGap = cfg ? "0px" : "";
+    if (!cfg) return;
+    const parts = [];
+    if (cfg.effort?.options?.length) {
+      const o = cfg.effort.options.find((x) => x.value === cfg.effort.value);
+      parts.push(o ? o.label : String(cfg.effort.value ?? ""));
+    }
+    if (cfg.speed?.options?.length && cfg.speed.value != null && (cfg.speed.value !== cfg.speed.defaultValue || !parts.length)) {
+      const o = cfg.speed.options.find((x) => x.value === cfg.speed.value);
+      parts.push(o ? o.label : String(cfg.speed.value));
+    }
+    for (const t of cfg.toggles || []) {
+      if (t.on) parts.push(t.title || t.key);
+    }
+    if (!cfg.effort) {
+      for (const p of cfg.params || []) {
+        if (p.shown) parts.push(p.shown);
+      }
+    }
+    if (cfg.tokens?.options?.length && cfg.tokens.value != null && !parts.length) {
+      const o = cfg.tokens.options.find((x) => x.value === cfg.tokens.value);
+      parts.push(o ? o.label : String(cfg.tokens.value));
+    }
+    const lab = parts.filter(Boolean).slice(0, 3).join(" · ") || "额外配置";
     $("effort-label").textContent = lab;
-    const t = (e.title || "Thinking Effort") + ": " + lab;
+    const t = "模型配置: " + (parts.filter(Boolean).join(", ") || lab);
     a.setAttribute("aria-label", t); a.title = t;
   }
   function showEffortMenu() {
-    const owner = viewToken(), e = effortInfo(), a = $("effort-picker"); if (!e) return;
+    const owner = viewToken(), cfg = modelConfigInfo(), a = $("effort-picker"); if (!cfg) return;
     const r = a.getBoundingClientRect();
-    const items = [{ label: e.title || "Thinking Effort", disabled: true, run: () => {} }];
-    for (const o of e.options) items.push({ label: o.label, checked: o.value === e.value, key: o.value === e.defaultValue ? "Default" : "", run: () => setEffort(owner, e.model, o.value) });
+    const items = [];
+    const addSection = (sec, fallback, grp) => {
+      if (!sec || !sec.options || !sec.options.length) return;
+      if (items.length) items.push("-");
+      items.push({ label: sec.title || fallback, disabled: true, run: () => {} });
+      for (const o of sec.options) {
+        items.push({
+          label: o.label,
+          group: grp,
+          checked: o.value === sec.value,
+          key: o.value === sec.defaultValue ? "默认" : "",
+          title: o.description || "",
+          run: () => setModelCfg(owner, cfg.model, sec.key, o.value, (sec.title || fallback) + "：" + o.label)
+        });
+      }
+    };
+    addSection(cfg.effort, "思考强度", "mc:effort");
+    addSection(cfg.speed, "速度", "mc:speed");
+    if (cfg.toggles && cfg.toggles.length) {
+      if (items.length) items.push("-");
+      items.push({ label: "额外配置", disabled: true, run: () => {} });
+      for (const t of cfg.toggles) {
+        let on = !!t.on;
+        items.push({
+          label: t.title || t.key,
+          group: "mc:toggle:" + t.key,
+          checked: on,
+          title: t.description || "",
+          run: () => { on = !on; setModelCfg(owner, cfg.model, t.key, on ? "on" : "off", (t.title || t.key) + "：" + (on ? "开" : "关")); }
+        });
+      }
+    }
+    for (const p of cfg.params || []) {
+      const title = (p.title || p.key) + (p.required ? "（必填）" : "");
+      const cur = String(p.value ?? "");
+      if (items.length) items.push("-");
+      if (p.control === "switch") {
+        let on = cur === "true";
+        items.push({
+          label: title,
+          group: "mc:param:" + p.key,
+          checked: on,
+          title: p.description || "",
+          run: () => { on = !on; setModelCfg(owner, cfg.model, p.key, on ? "true" : "false", title + "：" + (on ? "开" : "关")); }
+        });
+        continue;
+      }
+      items.push({ label: title, disabled: true, run: () => {} });
+      if ((p.control === "single" || p.control === "number") && p.options && p.options.length) {
+        for (const o of p.options) {
+          items.push({
+            label: o.label,
+            group: "mc:param:" + p.key,
+            checked: cur === String(o.value),
+            key: String(o.value) === String(p.defaultValue ?? "") && String(o.value) !== "" ? "默认" : "",
+            run: () => setModelCfg(owner, cfg.model, p.key, String(o.value), title + "：" + o.label)
+          });
+        }
+        if (cur && !p.required && p.control === "number") {
+          items.push({ label: "清除（不发送）", close: true, run: () => setModelCfg(owner, cfg.model, p.key, "", title + "：已清除") });
+        }
+        continue;
+      }
+      if (p.control === "multi" && p.options && p.options.length) {
+        let sel = [];
+        try { sel = JSON.parse(cur || "[]"); } catch {}
+        for (const o of p.options) {
+          items.push({
+            label: o.label,
+            group: "mc:param:" + p.key + ":" + o.value,
+            checked: sel.includes(o.value),
+            run: () => {
+              const has = sel.includes(o.value);
+              sel = p.options.map((x) => x.value).filter((v) => v === o.value ? !has : sel.includes(v));
+              setModelCfg(owner, cfg.model, p.key, sel.length ? JSON.stringify(sel) : "", title);
+            }
+          });
+        }
+        continue;
+      }
+      items.push({
+        label: cur ? (p.shown || cur.slice(0, 20)) + "（点此修改…）" : "未设置（点此输入…）",
+        close: true,
+        run: () => {
+          const next = window.prompt(title + (p.description ? "\n" + p.description : "") + "\n（留空 = 不发送）", cur);
+          if (next == null) return;
+          setModelCfg(owner, cfg.model, p.key, String(next).trim(), title);
+        }
+      });
+      if (cur && !p.required) {
+        items.push({ label: "清除（不发送）", close: true, run: () => setModelCfg(owner, cfg.model, p.key, "", title + "：已清除") });
+      }
+    }
+    addSection(cfg.tokens, "上下文窗口", "mc:tokens");
     a.setAttribute("aria-expanded", "true");
     showMenu(r.left, r.top, items, a);
     const m = $("ctxmenu"), h = m.getBoundingClientRect().height; m.style.top = Math.max(4, r.top - h - 4) + "px";
     m.classList.add("oc-wr-effort-menu");
   }
-  async function setEffort(owner, model, v) {
-    const e = effortInfo(); if (!actionView(owner) || e?.model !== model) return;
+  async function setModelCfg(owner, model, cfgKey, v, msg) {
+    const cfg = modelConfigInfo(); if (!actionView(owner) || cfg?.model !== model) return;
     try {
-      const r = await api("sessions/control/effort", { method: "POST", body: { key: owner.key, model, value: v } });
-      if (!sameView(owner) || effortInfo()?.model !== model) return;
-      if (r && r.effort && S.ctl) { S.ctl.effort = r.effort; updateEffort(); }
-      const o = (r && r.effort ? r.effort.options : e.options).find((x) => x.value === v);
-      status("思考强度：" + (o ? o.label : v) + "（电脑上已同步）");
+      const r = await api("sessions/control/model-config", { method: "POST", body: { key: owner.key, model, cfgKey, value: v } });
+      if (!sameView(owner) || modelConfigInfo()?.model !== model) return;
+      if (r && S.ctl) {
+        if (r.modelConfig) S.ctl.modelConfig = r.modelConfig;
+        if (r.effort !== void 0) S.ctl.effort = r.effort;
+        updateEffort();
+      }
+      status((msg || "模型配置已更新") + "（电脑上已同步）");
     } catch (er) { if (sameView(owner)) { fail(er); loadCtl(); } }
+  }
+  async function setEffort(owner, model, v) {
+    const e = effortInfo(); if (!e) return;
+    return setModelCfg(owner, model, e.key, v, "思考强度：" + v);
   }
   // VS Code 请求行的悬停工具栏 .request-hover（这里放「复制」和「重试」）
   function requestHover(t, last) {

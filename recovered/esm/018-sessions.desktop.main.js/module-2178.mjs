@@ -26,6 +26,8 @@ import { ModelPickerWidget as OcModelPickerWidget, ocPickerModelEntries } from "
 import { ILanguageModelsService as OcLanguageModelsService } from "./module-0968.mjs";
 import { observableValue as ocObservableValue } from "./module-0048.mjs";
 import { IStorageService as OcStorageService } from "./module-0512.mjs"; // AllDe subagent-split-20261218
+import { IQuickInputService as OcQuickInputService } from "./module-0536.mjs";
+import { IFileDialogService as OcFileDialogService } from "./module-0267.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/actions/chatToolActions.ts
@@ -420,31 +422,97 @@ OcCommandsRegistry.registerCommand("allde.chat.pickModel", (accessor, opts) => {
   const o = opts && typeof opts === "object" ? opts : {};
   return ocPickModelShared(accessor.get(IInstantiationService), accessor.get(OcLanguageModelsService), { current: o.current, title: typeof o.title === "string" ? o.title : "", webviewAnchor: o.webviewAnchor, multi: o.multi === true, extras: o.extras, extraSelected: o.extraSelected });
 });
+function ocCleanSharedModelConfig(metadata, raw) {
+  const props = metadata?.configurationSchema?.properties;
+  if (!props || typeof props !== "object") return {};
+  const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const out = {};
+  for (const [k, v] of Object.entries(src)) {
+    const ps = props[k];
+    if (!ps || (typeof v !== "string" && typeof v !== "number" && typeof v !== "boolean")) continue;
+    if (ps.group === "ocToggle") {
+      if (v === "on" || v === "off") out[k] = v;
+      else if (typeof v === "boolean") out[k] = v ? "on" : "off";
+      continue;
+    }
+    if (ps.group !== "ocParam" && Array.isArray(ps.enum) && ps.enum.length) {
+      if (ps.enum.includes(v)) out[k] = v;
+      else if (typeof v === "string" && ps.enum.some((e) => String(e) === v)) out[k] = ps.enum.find((e) => String(e) === v);
+      continue;
+    }
+    if (ps.group === "ocParam" && ps.ocControl === "single" && Array.isArray(ps.enum) && ps.enum.length) {
+      if (ps.enum.some((e) => String(e) === String(v))) out[k] = String(v);
+      continue;
+    }
+    out[k] = v;
+  }
+  return out;
+}
+function ocSummarizeSharedModelConfig(picker, btn, metadata, cfg) {
+  picker.renderButton(btn, false, false);
+  if (btn.style.display === "none") return { visible: false, label: "", summary: "", ariaLabel: "", config: { ...cfg } };
+  const props = metadata?.configurationSchema?.properties || {};
+  const parts = [];
+  for (const [group, onlyChanged] of [["navigation", false], ["speed", true], ["tokens", true]]) {
+    for (const [k, ps] of Object.entries(props)) {
+      if (ps?.group !== group || !Array.isArray(ps.enum) || !ps.enum.length) continue;
+      const val = cfg[k] ?? ps.default;
+      if (val === void 0 || (onlyChanged && val === ps.default && parts.length)) break;
+      const ix = ps.enum.indexOf(val);
+      parts.push(ix >= 0 && ps.enumItemLabels?.[ix] ? String(ps.enumItemLabels[ix]) : String(val));
+      break;
+    }
+  }
+  for (const [k, ps] of Object.entries(props)) {
+    if (ps?.group === "ocToggle" && (cfg[k] ?? ps.default) === "on") parts.push(String(ps.title || k));
+  }
+  try {
+    for (const p of picker._ocParamProperties?.() ?? []) {
+      const shown = picker._ocParamShown?.(p);
+      if (shown && (String(p.value ?? "") !== String(p.schema?.default ?? "") || !parts.length)) parts.push(String(shown));
+    }
+  } catch {}
+  const label = String(btn.textContent || "").trim() || parts[0] || "额外配置";
+  const summary = parts.length ? parts.slice(0, 4).join(" · ") : label;
+  return { visible: true, label, summary, ariaLabel: String(btn.ariaLabel || summary), config: { ...cfg } };
+}
 OcCommandsRegistry.registerCommand("allde.chat.modelConfig", (accessor, opts) => {
   const o = opts && typeof opts === "object" ? opts : {};
   const lm = accessor.get(OcLanguageModelsService);
   const actionWidgetService = accessor.get(OcActionWidgetService);
   const telemetryService = accessor.get(ITelemetryService);
+  let quickInputService, fileDialogService;
+  try { quickInputService = accessor.get(OcQuickInputService); } catch {}
+  try { fileDialogService = accessor.get(OcFileDialogService); } catch {}
   const selected = ocSharedFindModel(ocSharedPickerModels(lm), o.model);
   if (!selected) return Promise.resolve({ visible: false, label: "", summary: "", ariaLabel: "", config: {} });
-  const props = selected.metadata?.configurationSchema?.properties || {};
-  const src = o.config && typeof o.config === "object" && !Array.isArray(o.config) ? o.config : {};
-  const localConfig = {};
-  for (const [k, v] of Object.entries(src)) {
-    const ps = props[k];
-    if (!ps || (typeof v !== "string" && typeof v !== "number" && typeof v !== "boolean")) continue;
-    if (ps.group === "ocToggle") { localConfig[k] = v === "on" || v === true ? "on" : "off"; continue; }
-    if (Array.isArray(ps.enum) && ps.enum.length && !ps.enum.includes(v)) continue;
-    localConfig[k] = v;
-  }
+  const localConfig = ocCleanSharedModelConfig(selected.metadata, o.config);
   const win = ocGetActiveWindow();
   const doc = win.document;
+  let pendingDialog = Promise.resolve();
+  const trackDialog = (p) => {
+    const next = Promise.resolve(p).catch(() => void 0);
+    pendingDialog = pendingDialog.then(() => next, () => next);
+    return p;
+  };
+  const wrapService = (svc, method, intercept) => svc ? new Proxy(svc, {
+    get(target, prop) {
+      if (prop === method) return (...args) => intercept(target, ...args);
+      const v = target[prop];
+      return typeof v === "function" ? v.bind(target) : v;
+    }
+  }) : void 0;
   const pickerHost = {
     getSelectedModel: () => selected,
     getConfigurationAccess: () => ({
       getModelConfiguration: () => ({ ...localConfig }),
       setModelConfiguration: async (_id, patch) => {
-        if (patch && typeof patch === "object") Object.assign(localConfig, patch);
+        if (patch && typeof patch === "object") {
+          for (const [k, v] of Object.entries(patch)) {
+            if (v === void 0) delete localConfig[k];
+            else localConfig[k] = v;
+          }
+        }
       }
     }),
     isDisabled: () => false,
@@ -452,30 +520,10 @@ OcCommandsRegistry.registerCommand("allde.chat.modelConfig", (accessor, opts) =>
     getCacheBreakLearnMoreLink: () => void 0,
     dismissCacheBreakHint: () => {}
   };
-  const summarize = (picker) => {
-    const btn = doc.createElement("button");
-    picker.renderButton(btn, false, false);
-    if (btn.style.display === "none") return { visible: false, label: "", summary: "", ariaLabel: "", config: { ...localConfig } };
-    const parts = [];
-    for (const [group, onlyChanged] of [["navigation", false], ["speed", true], ["tokens", true]]) {
-      for (const [k, ps] of Object.entries(props)) {
-        if (ps?.group !== group || !Array.isArray(ps.enum) || !ps.enum.length) continue;
-        const val = localConfig[k] ?? ps.default;
-        if (val === void 0 || (onlyChanged && val === ps.default && parts.length)) break;
-        const ix = ps.enum.indexOf(val);
-        parts.push(ix >= 0 && ps.enumItemLabels?.[ix] ? String(ps.enumItemLabels[ix]) : String(val));
-        break;
-      }
-    }
-    for (const [k, ps] of Object.entries(props)) {
-      if (ps?.group === "ocToggle" && (localConfig[k] ?? ps.default) === "on") parts.push(String(ps.title || k));
-    }
-    const label = String(btn.textContent || "").trim() || parts[0] || "额外配置";
-    const summary = parts.length ? parts.slice(0, 4).join(" · ") : label;
-    return { visible: true, label, summary, ariaLabel: String(btn.ariaLabel || summary), config: { ...localConfig } };
-  };
+  const btn = doc.createElement("button");
   if (o.action !== "pick") {
-    return Promise.resolve(summarize(new OcModelPickerConfiguration(pickerHost, actionWidgetService, telemetryService)));
+    const picker = new OcModelPickerConfiguration(pickerHost, actionWidgetService, telemetryService, quickInputService, fileDialogService);
+    return Promise.resolve(ocSummarizeSharedModelConfig(picker, btn, selected.metadata, localConfig));
   }
   ocSharedPickerOpen?.(null);
   const host = doc.querySelector(".monaco-workbench") ?? doc.body;
@@ -491,23 +539,30 @@ OcCommandsRegistry.registerCommand("allde.chat.modelConfig", (accessor, opts) =>
       done = true;
       if (ocSharedPickerOpen === finish) ocSharedPickerOpen = void 0;
       anchor.remove();
-      resolve(picker ? summarize(picker) : { visible: false, label: "", summary: "", ariaLabel: "", config: { ...localConfig } });
+      try {
+        resolve(picker ? ocSummarizeSharedModelConfig(picker, btn, selected.metadata, localConfig) : { visible: false, label: "", summary: "", ariaLabel: "", config: { ...localConfig } });
+      } catch {
+        resolve({ visible: false, label: "", summary: "", ariaLabel: "", config: { ...localConfig } });
+      }
     };
     ocSharedPickerOpen = () => { try { actionWidgetService.hide?.(); } catch {} finish(); };
-    const actionWidgetProxy = new Proxy(actionWidgetService, {
-      get(target, prop) {
-        if (prop === "show") return (...args) => {
-          opened = true;
-          const del = args[3];
-          args[3] = { ...del, onHide: (didCancel) => { try { del?.onHide?.(didCancel); } finally { queueMicrotask(finish); } } };
-          return target.show(...args);
-        };
-        const v = target[prop];
-        return typeof v === "function" ? v.bind(target) : v;
-      }
+    const actionWidgetProxy = wrapService(actionWidgetService, "show", (target, ...args) => {
+      opened = true;
+      const del = args[3];
+      args[3] = {
+        ...del,
+        onHide: (didCancel) => {
+          try { del?.onHide?.(didCancel); } finally {
+            queueMicrotask(async () => { try { await pendingDialog; } catch {} finish(); });
+          }
+        }
+      };
+      return target.show(...args);
     });
+    const quickInputProxy = wrapService(quickInputService, "input", (target, ...args) => trackDialog(target.input(...args)));
+    const fileDialogProxy = wrapService(fileDialogService, "showOpenDialog", (target, ...args) => trackDialog(target.showOpenDialog(...args)));
     try {
-      picker = new OcModelPickerConfiguration(pickerHost, actionWidgetProxy, telemetryService);
+      picker = new OcModelPickerConfiguration(pickerHost, actionWidgetProxy, telemetryService, quickInputProxy, fileDialogProxy);
       picker.show(anchor);
       if (!opened) finish();
     } catch (err) {
@@ -549,6 +604,10 @@ function ocSessNormalizeSubagentOptions(value) {
     ? Object.fromEntries(Object.entries(v.profileEnabled).filter(([id, on]) => /^[A-Za-z0-9_-]{4,64}$/.test(id) && typeof on === "boolean")) : {};
   const sessModes = new Set(["follow", "custom_only", "custom_and_follow", "auto"]);
   const modeKey = sessModes.has(v.modelMode) ? v.modelMode : !v.modelMode && !model && v.allowModelChoice === true ? "auto" : "";
+  const modelConfig = !modeKey && model && v.modelConfig && typeof v.modelConfig === "object" && !Array.isArray(v.modelConfig)
+    ? Object.fromEntries(Object.entries(v.modelConfig).filter(([k, x]) => k && (typeof x === "string" || typeof x === "number" || typeof x === "boolean")).slice(0, 40))
+    : {};
+  const modelConfigSummary = !modeKey && model && typeof v.modelConfigSummary === "string" ? v.modelConfigSummary.trim().slice(0, 120) : "";
   const allowed = [];
   for (const item of Array.isArray(v.allowedModels) ? v.allowedModels : []) {
     const ref = ocSessSubagentModelRef(item);
@@ -560,6 +619,8 @@ function ocSessNormalizeSubagentOptions(value) {
     maxActive: Number.isSafeInteger(v.maxActive) && v.maxActive > 0 ? v.maxActive : Number.isSafeInteger(v.max) && v.max > 0 ? v.max : 0,
     modelMode: modeKey || (model ? "fixed" : "follow"),
     model: modeKey ? null : model,
+    modelConfig,
+    modelConfigSummary,
     toolRoutes,
     profileEnabled,
     allowModelChoice: false,
@@ -577,17 +638,40 @@ function ocSessReadSubagentDefault(storage) {
 OcCommandsRegistry.registerCommand("allde.chat.subagentSettings", (accessor) => {
   return { ...ocSessReadSubagentDefault(accessor.get(OcStorageService)), scope: "default" };
 });
-// 扩展发起请求时也要读到相同的设置。这里只读工作台已固定的快照，不改写对话。
+// 扩展发起请求时也要读到相同的设置。
 OcCommandsRegistry.registerCommand("allde.chat.sessionSubagentOptions", (accessor, arg) => {
   const storage = accessor.get(OcStorageService);
+  const lm = accessor.get(OcLanguageModelsService);
   const key = typeof arg === "string" ? arg : arg?.sessionResource?.toString();
+  let current;
   if (key) {
     try {
       const entries = JSON.parse(storage.get("allde.chat.subagentOptions", -1 /* APPLICATION */) || "{}");
-      if (entries?.[key]?.snap) return ocSessNormalizeSubagentOptions(entries[key]);
+      if (arg && typeof arg === "object" && arg.op === "set" && arg.patch && typeof arg.patch === "object") {
+        const base = entries?.[key] ? ocSessNormalizeSubagentOptions(entries[key]) : ocSessReadSubagentDefault(storage);
+        const next = { ...base, ...arg.patch };
+        if (!arg.patch.modelMode && Object.hasOwn(arg.patch, "model")) next.modelMode = arg.patch.model ? "fixed" : "follow";
+        current = ocSessNormalizeSubagentOptions(next);
+        entries[key] = { ...current, snap: 1, updated: Date.now() };
+        storage.store("allde.chat.subagentOptions", JSON.stringify(entries), -1 /* APPLICATION */, 1 /* MACHINE */);
+      } else if (entries?.[key]?.snap) {
+        current = ocSessNormalizeSubagentOptions(entries[key]);
+      }
     } catch { /* 损坏的对话存储不影响读取默认选项 */ }
   }
-  return ocSessReadSubagentDefault(storage);
+  if (!current) current = ocSessReadSubagentDefault(storage);
+  const defaultModelConfigs = {};
+  try {
+    for (const id of lm.getLanguageModelIds?.() ?? []) {
+      const cfg = lm.getModelConfiguration?.(id);
+      if (cfg && typeof cfg === "object" && Object.keys(cfg).length) {
+        defaultModelConfigs[id] = cfg;
+        const meta = lm.lookupLanguageModel?.(id);
+        if (meta?.vendor && meta?.id) defaultModelConfigs[`${meta.vendor}/${meta.id}`] = cfg;
+      }
+    }
+  } catch {}
+  return { ...current, defaultModelConfigs, sessionResource: key || "" };
 });
 OcCommandsRegistry.registerCommand("allde.chat.setSubagentSettings", (accessor, patch) => {
   const storage = accessor.get(OcStorageService);

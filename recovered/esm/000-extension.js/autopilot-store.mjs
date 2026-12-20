@@ -207,9 +207,24 @@ export class AutopilotStore {
     const endAt = input.endAt ? new Date(Date.parse(input.endAt)) : null; if (input.endAt && !Number.isFinite(endAt?.getTime())) fail('AUTOMATION_END_INVALID', '结束时间无效。');
     const timeoutMinutes = Math.min(180, Math.max(1, Math.round(Number(input.timeoutMinutes) || 20)));
     const model = input.model && typeof input.model === 'object' && input.model.id ? { vendor: text(input.model.vendor, 80) || 'allde', id: text(input.model.id, 200), name: text(input.model.name, 200) } : null;
+    let modelConfig = null;
+    if (model) {
+      const rawCfg = input.modelConfig !== undefined ? input.modelConfig : (existing && existing.model?.vendor === model.vendor && existing.model?.id === model.id ? existing.modelConfig : null);
+      if (rawCfg && typeof rawCfg === 'object' && !Array.isArray(rawCfg)) {
+        const cleaned = {};
+        for (const [k, v] of Object.entries(rawCfg).slice(0, 40)) {
+          const key = text(k, 80);
+          if (!key) continue;
+          if (typeof v === 'number' || typeof v === 'boolean') cleaned[key] = v;
+          else if (v !== null && v !== undefined && String(v) !== '') cleaned[key] = String(v).slice(0, 4000);
+        }
+        if (Object.keys(cleaned).length) modelConfig = cleaned;
+      }
+    }
+    const modelConfigSummary = model && modelConfig ? text(input.modelConfigSummary !== undefined ? input.modelConfigSummary : existing?.modelConfigSummary, 160) || null : null;
     // hark-r5-wf-inputs-20261129: 只有 run_workflow 模式保存工作流输入；切换到别的模式时清掉，切回来时不会把提示词当输入。
     const workflowInputs = mode !== 'run_workflow' ? null : input.workflowInputs !== undefined && input.workflowInputs !== null ? parseWorkflowInputs(input.workflowInputs) : existing ? (existing.mode === 'run_workflow' ? automationWorkflowInputs(existing) : {}) : input.workflowInputs === null ? {} : parseWorkflowInputs(prompt);
-    return { name, prompt, mode, workflowId, workflowInputs, folder, missedPolicy, endAt: endAt ? endAt.toISOString() : null, timeoutMinutes, model, schedule: validateSchedule(input.schedule || existing?.schedule), projectId: text(input.projectId, 200) || null, enabled: input.enabled === undefined ? (existing ? existing.enabled : true) : input.enabled === true };
+    return { name, prompt, mode, workflowId, workflowInputs, folder, missedPolicy, endAt: endAt ? endAt.toISOString() : null, timeoutMinutes, model, modelConfig, modelConfigSummary, schedule: validateSchedule(input.schedule || existing?.schedule), projectId: text(input.projectId, 200) || null, enabled: input.enabled === undefined ? (existing ? existing.enabled : true) : input.enabled === true };
   }
   save(input = {}) {
     return this.mutate(state => {

@@ -16,7 +16,7 @@
 import path from 'node:path';
 import { fail, modelReference } from './collaboration-contracts.mjs';
 
-export const MEMBER_CUSTOM_KEYS = ['personaId', 'goal', 'backstory', 'tools', 'writeScope', 'confirm', 'reasoningEffort', 'temperature', 'maxOutputTokens', 'fallbackModel', 'maxParallel', 'modelConfig'];
+export const MEMBER_CUSTOM_KEYS = ['personaId', 'goal', 'backstory', 'tools', 'writeScope', 'confirm', 'reasoningEffort', 'temperature', 'maxOutputTokens', 'fallbackModel', 'maxParallel', 'modelConfig', 'modelConfigSummary'];
 export const MEMBER_TOOL_CATEGORIES = [
   { id: 'read', label: '读取文件', hint: 'read_files、search_files、find_files、list_directory、lsp、诊断' },
   { id: 'write', label: '写入文件', hint: 'apply_patch（新增 / 修改 / 删除 / 移动文件）' },
@@ -78,7 +78,7 @@ export function memberCustomInput(input = {}) {
   if (has(input, 'tools')) {
     if (input.tools === null) out.tools = null;
     else if (!Array.isArray(input.tools)) fail('MEMBER_TOOLS_INVALID', '工具清单必须是数组或 null。');
-    else { const list = [...new Set(input.tools.map(String))]; const bad = list.filter(t => !/^(read|write|command|browser|mcp:[a-z0-9_-]{1,64})$/i.test(t)); if (bad.length) fail('MEMBER_TOOLS_INVALID', '未知的工具类别：' + bad.join('、')); if (list.length > 40) fail('MEMBER_TOOLS_INVALID', '工具类别过多。'); out.tools = list; }
+    else { const list = [...new Set(input.tools.map(String))]; const bad = list.filter(t => !/^(read|write|command|browser|desktop|mcp:[a-z0-9_-]{1,64})$/i.test(t)); if (bad.length) fail('MEMBER_TOOLS_INVALID', '未知的工具类别：' + bad.join('、')); if (list.length > 40) fail('MEMBER_TOOLS_INVALID', '工具类别过多。'); out.tools = list; }
   }
   if (has(input, 'writeScope')) out.writeScope = normalizeScope(input.writeScope);
   if (has(input, 'confirm')) {
@@ -90,7 +90,8 @@ export function memberCustomInput(input = {}) {
   if (has(input, 'maxOutputTokens')) { const v = input.maxOutputTokens === null || input.maxOutputTokens === '' ? null : Number(input.maxOutputTokens); if (v !== null && !(Number.isSafeInteger(v) && v >= 1)) fail('MEMBER_PARAM_INVALID', '最大输出 token 必须是正整数。'); out.maxOutputTokens = v; }
   if (has(input, 'maxParallel')) { const v = input.maxParallel === null || input.maxParallel === '' ? null : Number(input.maxParallel); if (v !== null && !(Number.isSafeInteger(v) && v >= 1)) fail('MEMBER_PARAM_INVALID', '并行上限必须是 ≥1 的整数；留空表示不限。'); out.maxParallel = v; }
   /* collab-modelcfg-20261126: 模型参数只保留模型自己的强度 / 额外配置开关（键名同模型的 configurationSchema），null = 全按模型自己的设置 */
-  if (has(input, 'modelConfig')) { const v = input.modelConfig; if (v === null || v === '') out.modelConfig = null; else { if (typeof v !== 'object' || Array.isArray(v)) fail('MEMBER_PARAM_INVALID', '模型参数格式不对。'); const o = {}; for (const [k, x] of Object.entries(v).slice(0, 24)) { const key = String(k).slice(0, 80), val = String(x ?? '').slice(0, 120); if (key && val) o[key] = val; } out.modelConfig = Object.keys(o).length ? o : null; } }
+  if (has(input, 'modelConfig')) { const v = input.modelConfig; if (v === null || v === '') out.modelConfig = null; else { if (typeof v !== 'object' || Array.isArray(v)) fail('MEMBER_PARAM_INVALID', '模型参数格式不对。'); const o = {}; for (const [k, x] of Object.entries(v).slice(0, 40)) { const key = String(k).slice(0, 80), val = typeof x === 'number' || typeof x === 'boolean' ? x : String(x ?? '').slice(0, 4000); if (key && val !== '') o[key] = val; } out.modelConfig = Object.keys(o).length ? o : null; } }
+  if (has(input, 'modelConfigSummary')) out.modelConfigSummary = text(input.modelConfigSummary, 160);
   if (has(input, 'fallbackModel')) out.fallbackModel = input.fallbackModel ? modelReference(input.fallbackModel) : null;
   return out;
 }
@@ -287,7 +288,13 @@ export function memberRequestOptions(member) {
   // collab-modelcfg-20261126: 只传成员单独改过的强度 / 额外配置；温度、最大输出等一律按模型自己的设置
   const configuration = {};
   const mc = member?.modelConfig && typeof member.modelConfig === 'object' ? member.modelConfig : null;
-  if (mc) for (const [k, v] of Object.entries(mc)) if (typeof v === 'string' && v) configuration[k] = v;
+  if (mc) {
+    for (const [k, v] of Object.entries(mc)) {
+      if ((typeof v === 'string' && v !== '') || typeof v === 'number' || typeof v === 'boolean') configuration[k] = v;
+    }
+  } else if (typeof member?.reasoningEffort === 'string' && member.reasoningEffort) {
+    configuration.reasoningEffort = member.reasoningEffort;
+  }
   return Object.keys(configuration).length ? { configuration } : {};
 }
 const cancelled = error => /cancel|取消|abort/i.test(String(error?.name || '') + ' ' + String(error?.message || error || ''));

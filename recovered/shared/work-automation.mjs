@@ -268,7 +268,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
     }
     return null;
   }
-  async function agentLoop({ model, owner, prompt, token, signal, transcript, chatTask, usageLabel }) {
+  async function agentLoop({ model, modelConfig, owner, prompt, token, signal, transcript, chatTask, usageLabel }) {
     const definitions = await bridge.nativeWorkerToolDefinitions();
     const tools = definitions.filter(t => toolAllowed(t.name)).map(t => ({ name: t.name, description: t.description, inputSchema: t.inputSchema }));
     const allowed = new Set(tools.map(t => t.name));
@@ -279,7 +279,9 @@ export function registerWorkAndAutomations(context, bridge, output) {
     try {
     for (let turn = 1; ; turn++) {
       if (signal.aborted) throw new RunError('timeout', '超过时间预算，已停止模型循环（已发出的命令不一定已停止）。');
-      const response = await model.sendRequest(messages, { tools, toolMode: vscode.LanguageModelChatToolMode.Auto }, token);
+      const reqOpts = { tools, toolMode: vscode.LanguageModelChatToolMode.Auto };
+      if (modelConfig && typeof modelConfig === 'object' && Object.keys(modelConfig).length) reqOpts.configuration = modelConfig;
+      const response = await model.sendRequest(messages, reqOpts, token);
       let text = ''; const pending = [];
       for await (const part of response.stream) {
         if (signal.aborted) throw new RunError('timeout', '超过时间预算，模型输出被中止。');
@@ -359,7 +361,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
       const rules = await service.prepareNative(owner, a.folder, 'code');
       chatTask = bridge.dispatcher.ensureNativeChatTask(owner, model.id, '自动化：' + a.name);
       if (item) item = work.update(item.id, { expected_revision: item.revision, taskId: chatTask.id }, automationActor(a));
-      const result = await agentLoop({ model, owner, prompt: buildPrompt(a, run, rules, chatTask, item), token: cts.token, signal: controller.signal, transcript, chatTask, usageLabel: '自动化 · ' + a.name });
+      const result = await agentLoop({ model, modelConfig: a.modelConfig, owner, prompt: buildPrompt(a, run, rules, chatTask, item), token: cts.token, signal: controller.signal, transcript, chatTask, usageLabel: '自动化 · ' + a.name });
       summary = result.text || '（模型没有给出文字答复）'; stats = { turns: result.turns, toolCalls: result.calls };
       if (/^\s*受阻[:：]/.test(summary)) { status = 'failed'; reason = 'agent_blocked'; detail = summary.replace(/^\s*受阻[:：]\s*/, ''); }
       }
@@ -1014,6 +1016,17 @@ export function registerWorkAndAutomations(context, bridge, output) {
       extraSelected: typeof input.extraSelected === 'string' ? input.extraSelected : undefined,
       webviewAnchor: input.webviewAnchor
     })) ?? null;
+    if (action === 'modelConfig') {
+      const m = input.model && typeof input.model === 'object' ? input.model : null;
+      if (!m || typeof m.vendor !== 'string' || typeof m.id !== 'string') return { visible: false, label: '', summary: '', ariaLabel: '', config: {} };
+      try { if (!globalThis.__ocModelSchemas?.has(m.id)) await vscode.lm.selectChatModels({ vendor: m.vendor }).catch(() => []); } catch {}
+      return (await vscode.commands.executeCommand('allde.chat.modelConfig', {
+        action: input.mode === 'pick' ? 'pick' : 'inspect',
+        model: m,
+        config: input.config && typeof input.config === 'object' && !Array.isArray(input.config) ? input.config : {},
+        webviewAnchor: input.webviewAnchor
+      })) ?? { visible: false, label: '', summary: '', ariaLabel: '', config: {} };
+    }
     if (action === 'openPage') { if (screens[input.page]) void open(input.page); return null; }
     if (page === 'work') switch (action) {
       case 'saveProject': return work.saveProject(input);

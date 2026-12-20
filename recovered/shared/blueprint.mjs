@@ -559,13 +559,14 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
     const sendPrompt = text(prompt || emptyPromptForNode(p, n), 16000);
     must(sendPrompt, '节点任务内容为空。');
     const serializedData = readNodeSessionData(p, n);
+    const sameAsProject = !n.model || (n.model.vendor === p.model?.vendor && n.model.id === p.model?.id);
     await bridge.blueprintChat?.nodeSession?.({
       op: 'send',
       key: nodeKey(p, n),
       root: p.root,
       config: nodeSessionConfig(p, n),
       model: n.model || p.model,
-      modelConfig: modelConfig || (n.chat || p.chat)?.modelConfig,
+      modelConfig: modelConfig || n.modelConfig || n.chat?.modelConfig || (sameAsProject ? p.chat?.modelConfig : undefined),
       prompt: sendPrompt,
       fromGoalResource,
       serializedData
@@ -604,8 +605,13 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
     }
     if (request?.model?.vendor && request?.model?.id) {
       const m = { vendor: request.model.vendor, id: request.model.id, name: request.model.name || request.model.id };
+      const prev = n.model || p.model;
+      if (prev && (prev.vendor !== m.vendor || prev.id !== m.id)) delete n.modelConfig;
       if (m.vendor !== p.model.vendor || m.id !== p.model.id) n.model = m;
       else delete n.model;
+    }
+    if (request?.modelConfiguration && typeof request.modelConfiguration === 'object' && !Array.isArray(request.modelConfiguration)) {
+      n.modelConfig = { ...request.modelConfiguration };
     }
     invalidateDownstreamFor(p, n);
 

@@ -1533,6 +1533,10 @@ export function normalizeCollabSubagentOptions(raw) {
   const obj = raw && typeof raw === 'object' ? raw : {};
   const modeKey = COLLAB_SUBAGENT_MODE_KEYS.has(obj.modelMode) ? obj.modelMode : (!obj.modelMode && !obj.model?.id && obj.allowModelChoice === true ? 'auto' : '');
   const fixed = !modeKey && obj.model?.id;
+  const modelConfig = fixed && obj.modelConfig && typeof obj.modelConfig === 'object' && !Array.isArray(obj.modelConfig)
+    ? Object.fromEntries(Object.entries(obj.modelConfig).filter(([k, x]) => k && (typeof x === 'string' || typeof x === 'number' || typeof x === 'boolean')).slice(0, 40))
+    : {};
+  const modelConfigSummary = fixed && typeof obj.modelConfigSummary === 'string' ? obj.modelConfigSummary.trim().slice(0, 120) : '';
   return {
     enabled: obj.enabled !== false,
     maxDepth: Number.isInteger(obj.maxDepth) ? Math.min(5, Math.max(1, obj.maxDepth)) : 1,
@@ -1542,6 +1546,8 @@ export function normalizeCollabSubagentOptions(raw) {
     model: fixed
       ? { vendor: String(obj.model.vendor || 'allde'), id: String(obj.model.id), name: String(obj.model.name || obj.model.id) }
       : null,
+    modelConfig,
+    modelConfigSummary,
     allowModelChoice: false,
     allowedModels: Array.isArray(obj.allowedModels)
       ? obj.allowedModels.filter(m => m && typeof m === 'object' && m.id).map(m => ({ vendor: String(m.vendor || 'allde'), id: String(m.id), name: String(m.name || m.id) })).slice(0, 24)
@@ -1573,7 +1579,7 @@ async function buildEngineSubagentProfiles(engine, opts) {
   return out.length ? { subagentProfiles: out } : {};
 }
 
-async function buildCollabSubagentModelChoices(engine) {
+async function buildCollabSubagentModelChoices(engine, defaultModelConfigs) {
   let list = [];
   try { list = await vscode.commands.executeCommand('allde.chat.listModels'); } catch {}
   if (!Array.isArray(list) || !list.length) return [];
@@ -1584,8 +1590,9 @@ async function buildCollabSubagentModelChoices(engine) {
     const provider = String(m.vendor || 'allde');
     const key = `${provider}\0${m.id}`;
     if (seen.has(key)) continue;
+    const defCfg = defaultModelConfigs?.[`${provider}/${m.id}`] ?? defaultModelConfigs?.[m.identifier] ?? defaultModelConfigs?.[m.id];
     try {
-      const { label, ...rt } = await engine.resolveModel({ vendor: provider, id: m.id, name: m.name || m.id });
+      const { label, ...rt } = await engine.resolveModel({ vendor: provider, id: m.id, name: m.name || m.id }, defCfg);
       seen.add(key);
       out.push({ provider, model: m.id, name: String(m.name || label || m.id).slice(0, 200), runtime: rt });
     } catch {}
@@ -1595,16 +1602,24 @@ async function buildCollabSubagentModelChoices(engine) {
 
 export async function buildEngineSubagentParams(engine, rawOpts, parentModelRef) {
   const opts = normalizeCollabSubagentOptions(rawOpts);
+  let defaultModelConfigs = {};
+  try {
+    const sessOpts = await vscode.commands.executeCommand('allde.chat.sessionSubagentOptions');
+    if (sessOpts?.defaultModelConfigs && typeof sessOpts.defaultModelConfigs === 'object') defaultModelConfigs = sessOpts.defaultModelConfigs;
+  } catch {}
   const profileParams = await buildEngineSubagentProfiles(engine, opts);
   if (!opts.enabled) return { subagents: false, ...profileParams };
   let subagentModel;
-  if (opts.modelMode === 'fixed' && opts.model && (opts.model.vendor !== parentModelRef?.vendor || opts.model.id !== parentModelRef?.id)) {
+  const fixedCfg = opts.modelConfig && Object.keys(opts.modelConfig).length
+    ? opts.modelConfig
+    : (opts.model ? defaultModelConfigs[`${opts.model.vendor}/${opts.model.id}`] ?? defaultModelConfigs[opts.model.id] : void 0);
+  if (opts.modelMode === 'fixed' && opts.model && (opts.model.vendor !== parentModelRef?.vendor || opts.model.id !== parentModelRef?.id || (fixedCfg && Object.keys(fixedCfg).length))) {
     try {
-      const { label, ...rt } = await engine.resolveModel(opts.model);
+      const { label, ...rt } = await engine.resolveModel(opts.model, fixedCfg);
       subagentModel = rt;
     } catch {}
   }
-  const choices = opts.modelMode === 'auto' ? await buildCollabSubagentModelChoices(engine) : [];
+  const choices = opts.modelMode === 'auto' ? await buildCollabSubagentModelChoices(engine, defaultModelConfigs) : [];
   return {
     ...profileParams,
     subagentModelMode: opts.modelMode,

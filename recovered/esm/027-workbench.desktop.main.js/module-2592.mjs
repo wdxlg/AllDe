@@ -278,6 +278,38 @@ function ocRemoteOption(lms, id, key, value) {
     const item = s.enum.find((v) => String(v) === String(value));
     if (item !== undefined) return item;
   }
+  if (s?.group === "ocParam") {
+    const ctl = s.ocControl;
+    if (ctl === "switch") return value === true || value === "true" || value === "on" ? "true" : "false";
+    const str = String(value ?? "").trim();
+    if (!str) {
+      if (s.ocRequired) throw new Error(`「${s.title ?? key}」是必填项。`);
+      return "";
+    }
+    if (ctl === "single" && Array.isArray(s.enum) && s.enum.length) {
+      const hit = s.enum.find((v) => String(v) === str);
+      if (hit !== undefined) return String(hit);
+      throw new Error("模型参数选项已改变，请刷新后再试。");
+    }
+    if (ctl === "multi") {
+      let arr = [];
+      try { arr = Array.isArray(value) ? value.map(String) : JSON.parse(str); } catch { throw new Error("多选参数格式无效。"); }
+      const allowed = new Set((s.ocOptions ?? []).map((o) => String(o.value)));
+      const filtered = (Array.isArray(arr) ? arr : []).map(String).filter((v) => !allowed.size || allowed.has(v));
+      return filtered.length ? JSON.stringify(filtered) : "";
+    }
+    if (ctl === "number") {
+      const n = Number(str);
+      if (!Number.isFinite(n)) throw new Error(`「${s.title ?? key}」请输入有效数字。`);
+      if (s.ocMin !== void 0 && n < s.ocMin) throw new Error(`「${s.title ?? key}」不能小于 ${s.ocMin}。`);
+      if (s.ocMax !== void 0 && n > s.ocMax) throw new Error(`「${s.title ?? key}」不能大于 ${s.ocMax}。`);
+      return String(n);
+    }
+    if (ctl === "json") {
+      try { JSON.parse(str); } catch { throw new Error(`「${s.title ?? key}」不是合法的 JSON。`); }
+    }
+    return str.slice(0, 8000);
+  }
   throw new Error("模型配置项或档位已改变，请刷新后再试。");
 }
 CommandsRegistry.registerCommand("allde.chat.webChatControl", async (accessor, args) => {
@@ -300,9 +332,10 @@ CommandsRegistry.registerCommand("allde.chat.webChatControl", async (accessor, a
       const vm = widget?.viewModel;
       if (vm?.sessionResource) branch = { sessionResource: vm.sessionResource.toString(), eligible: !!widget.input?.isBranchEligible?.(), enabled: (configuration.getValue("allde.multiModel.enabled") ?? true) !== false, models: branchModels().length };
     } catch {}
-    let effort = null;
+    let effort = null, modelConfig = null;
     try { effort = target ? ocFbEffort(target.configView, lms, target.picked()) : null; } catch {}
-    return { supported: 1, checkpoints: configuration.getValue("chat.checkpoints.enabled") !== false, sessions, branch, effort };
+    try { modelConfig = target ? ocFbModelConfig(target.configView, lms, target.picked()) : null; } catch {}
+    return { supported: 1, checkpoints: configuration.getValue("chat.checkpoints.enabled") !== false, sessions, branch, effort, modelConfig };
   }
   if (action === "effort") {
     const info = target && ocFbEffort(target.configView, lms, target.picked());
@@ -312,6 +345,16 @@ CommandsRegistry.registerCommand("allde.chat.webChatControl", async (accessor, a
     if (!opt) throw new Error("\u65E0\u6548\u7684\u601D\u8003\u5F3A\u5EA6\u3002");
     target.set(info.model, { [info.key]: opt.value });
     return ocFbEffort(target.configView, lms, info.model);
+  }
+  if (action === "modelConfig") {
+    if (!target) throw new Error("\u8FD9\u4E2A\u5BF9\u8BDD\u6CA1\u6709\u5728\u7535\u8111\u4E0A\u6253\u5F00\u3002");
+    const curId = target.picked();
+    if (!curId) throw new Error("\u5F53\u524D\u6CA1\u6709\u9009\u4E2D\u7684\u6A21\u578B\u3002");
+    if (a.model && a.model !== curId) throw new Error("\u7535\u8111\u4E0A\u7684\u6A21\u578B\u5DF2\u7ECF\u6362\u4E86\uFF0C\u8BF7\u5237\u65B0\u540E\u518D\u9009\u3002");
+    if (a.set && typeof a.set === "object" && a.set.key) {
+      target.set(curId, { [a.set.key]: ocRemoteOption(lms, curId, a.set.key, a.set.value) });
+    }
+    return { effort: ocFbEffort(target.configView, lms, curId), modelConfig: ocFbModelConfig(target.configView, lms, curId) };
   }
   const model = target?.model;
   if (!model) throw new Error("\u8FD9\u4E2A\u5BF9\u8BDD\u6CA1\u6709\u5728\u7535\u8111\u4E0A\u6253\u5F00\u3002");
@@ -415,6 +458,100 @@ function ocFbModelConfig(w, lms, id) {
     toggles.push({ key, title: String(s.title ?? key), description: typeof s.description === "string" ? s.description : "", value: (cfg?.[key] ?? s.default) === "on" ? "on" : "off" });
   }
   if (toggles.length) out.sections.push({ group: "ocToggle", title: "\u989D\u5916\u914D\u7F6E", toggles });
+
+  // model-param-config-20261208: 与 Chat 输入栏 ModelPickerConfiguration._ocParamProperties 完全同源（含 ocWhen 与思考强度联动）
+  const allParams = [];
+  for (const [key, s] of entries) {
+    if (!s || s.group !== "ocParam") continue;
+    allParams.push({ key, value: s.ocQuick === false ? s.default : cfg?.[key] ?? s.default ?? "", schema: s });
+  }
+  if (allParams.length) {
+    const eff = props.reasoningEffort;
+    let reasoning = [];
+    if (eff) {
+      const v = cfg?.reasoningEffort ?? eff.default;
+      const ix = eff.enum?.indexOf(v) ?? -1;
+      reasoning = [v, ix >= 0 ? eff.enumItemLabels?.[ix] : void 0, ix >= 0 ? eff.ocTierValues?.[ix] : void 0].filter((x) => x !== void 0 && x !== null && x !== "").map(String);
+    }
+    const byId = new Map(allParams.map((p) => [p.schema.ocItemId, p]));
+    const visiting = new Set();
+    const isParamVisible = (p) => {
+      const when = p.schema.ocWhen;
+      if (!Array.isArray(when) || !when.length || visiting.has(p.key)) return true;
+      visiting.add(p.key);
+      try {
+        for (const c of when) {
+          let have;
+          if (c.ref === "reasoning") have = reasoning;
+          else {
+            const o = byId.get(c.ref);
+            if (!o || !isParamVisible(o)) have = [];
+            else {
+              const r = String(o.value ?? "");
+              if (o.schema.ocControl === "multi") { try { have = JSON.parse(r || "[]").map(String); } catch { have = []; } }
+              else if (o.schema.ocControl === "switch") have = r === "true" ? ["true", "on", "\u5F00"] : ["false", "off", "\u5173"];
+              else have = r ? [r] : [];
+            }
+          }
+          const want = String(c.value ?? "").split(/[,，]/).map((x) => x.trim()).filter(Boolean);
+          const hit = have.some((x) => want.includes(x));
+          const ok = c.op === "set" ? have.length > 0 : c.op === "unset" ? have.length === 0 : c.op === "ne" || c.op === "nin" ? !hit : hit;
+          if (!ok) return false;
+        }
+        return true;
+      } finally {
+        visiting.delete(p.key);
+      }
+    };
+    const paramShown = (p) => {
+      const s = p.schema, raw = String(p.value ?? "");
+      if (s.ocControl === "switch") return raw === "true" ? String(s.title ?? p.key) : "";
+      if (!raw) return "";
+      if (s.ocControl === "single") {
+        const ix = s.enum?.indexOf(raw) ?? -1;
+        return ix >= 0 && s.enumItemLabels?.[ix] ? String(s.enumItemLabels[ix]) : raw;
+      }
+      if (s.ocControl === "multi") {
+        try { return JSON.parse(raw).map((v) => s.ocOptions?.find((o) => o.value === v)?.label ?? v).join("\u3001"); } catch { return raw; }
+      }
+      if (s.ocControl === "number") return raw + (s.ocUnit || "");
+      if (s.ocControl === "file") return /^data:/i.test(raw) ? "\u5DF2\u9009\u6587\u4EF6" : raw.split(/[\\/]/).pop();
+      if (s.ocControl === "json") return "";
+      return raw.length > 12 ? raw.slice(0, 12) + "\u2026" : raw;
+    };
+    for (const p of allParams) {
+      if (!isParamVisible(p) || p.schema.ocQuick === false) continue;
+      const s = p.schema, ctl = String(s.ocControl || "text");
+      const sec = {
+        group: "ocParam",
+        key: p.key,
+        control: ctl,
+        title: String(s.title ?? p.key) + (s.ocRequired ? "\uff08\u5FC5\u586B\uff09" : ""),
+        rawTitle: String(s.title ?? p.key),
+        description: typeof s.description === "string" ? s.description : "",
+        required: !!s.ocRequired,
+        value: String(p.value ?? ""),
+        defaultValue: String(s.default ?? ""),
+        shown: paramShown(p)
+      };
+      if (ctl === "single") {
+        sec.options = (s.enum ?? []).map((v, i) => ({ value: String(v), label: String(s.enumItemLabels?.[i] ?? v) }));
+      } else if (ctl === "multi") {
+        sec.options = (s.ocOptions ?? []).map((o) => ({ value: String(o.value), label: String(o.label ?? o.value) }));
+      } else if (ctl === "number") {
+        sec.min = s.ocMin; sec.max = s.ocMax; sec.step = s.ocStep; sec.unit = s.ocUnit || "";
+        if (s.ocMin !== void 0 && s.ocMax !== void 0 && s.ocStep > 0 && (s.ocMax - s.ocMin) / s.ocStep <= 11) {
+          const opts = [];
+          for (let k = 0, v = s.ocMin; v <= s.ocMax + 1e-9 && k < 12; k++, v = Math.round((s.ocMin + s.ocStep * k) * 1e6) / 1e6) {
+            opts.push({ value: String(v), label: String(v) + (s.ocUnit || "") });
+          }
+          sec.options = opts;
+        }
+      }
+      out.sections.push(sec);
+    }
+  }
+
   enumSection("tokens", loc(12562, "Context"), (v) => { try { return formatTokenCount(Number(v)); } catch { return String(v); } });
   return out;
 }
@@ -932,15 +1069,27 @@ CommandsRegistry.registerCommand("allde.chat.floatBall", async (accessor, args) 
   if (action === "effort" || action === "modelConfig") {
     const target = ocRemoteChatTarget(chatService, widgetService, lms, a.sessionResource);
     const id = typeof a.model === "string" && a.model ? a.model : target?.picked() || "";
+    if (id && !lms.lookupLanguageModel(id) && !lms.hasResolvedVendor?.("allde")) {
+      try { await lms.selectLanguageModels?.({ vendor: "allde" }); } catch {}
+    }
     const writing = action === "effort" || !!a.set;
-    if (writing && !target) throw new Error("目标会话不可用；没有修改其它输入框。");
+    if (writing && a.sessionResource && !target) throw new Error("目标会话不可用；没有修改其它输入框。");
     if (a.sessionResource && !target && !writing) return { model: id, sections: [] };
     if (writing) {
-      const key = action === "effort" ? ocFbEffort(target.configView, lms, id)?.key : a.set?.key;
+      if (!id) throw new Error("未选择模型。");
+      const key = action === "effort" ? ocFbEffort(target?.configView, lms, id)?.key : a.set?.key;
       if (!key) throw new Error("这个模型没有对应的配置项。");
-      target.set(id, { [key]: ocRemoteOption(lms, id, key, action === "effort" ? a.value : a.set.value) });
+      const val = ocRemoteOption(lms, id, key, action === "effort" ? a.value : a.set.value);
+      if (target) {
+        target.set(id, { [key]: val });
+        if (a.persistDefault) {
+          try { await lms.setModelConfiguration?.(id, { ...lms.getModelConfiguration?.(id), [key]: val }); } catch {}
+        }
+      } else {
+        await lms.setModelConfiguration?.(id, { ...lms.getModelConfiguration?.(id), [key]: val });
+      }
     }
-    return action === "effort" ? ocFbEffort(target.configView, lms, id) : ocFbModelConfig(target?.configView, lms, id);
+    return action === "effort" ? ocFbEffort(target?.configView, lms, id) : ocFbModelConfig(target?.configView, lms, id);
   }
   if (action === "stop" || action === "stopTemporary") {
     if (typeof a.sessionResource !== "string" || !a.sessionResource) {

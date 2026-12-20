@@ -2152,6 +2152,15 @@ function ocImportTimeout(p, ms) {
 var OC_TOOLS_KEY = "allde.tools.disabled.v1";
 function initAllDeToolFilter(context) {
   globalThis.__ocDisabledTools = new Set(context.globalState.get(OC_TOOLS_KEY) ?? []);
+  globalThis.__ocSetToolsEnabled = async (names, on) => {
+    const off = new Set(globalThis.__ocDisabledTools ?? []);
+    for (const n of Array.isArray(names) ? names : []) {
+      if (!n) continue;
+      if (on) { off.delete(n); off.delete("allde_" + n); } else off.add(n);
+    }
+    globalThis.__ocDisabledTools = off;
+    await context.globalState.update(OC_TOOLS_KEY, [...off]);
+  };
   // AllDe auto-refresh: 启动 6 秒后以及每 2 分钟定时刷新一次模型列表（含 Arena 模型助手各分类实时模型、端点能力与 Codex）
   const ocPeriodicTick = () => { void ocTriggerProviderAutoRefresh(context, { force: true, includeDiscovery: true }).catch(() => void 0); };
   const ocStartupTimer = setTimeout(ocPeriodicTick, 6e3);

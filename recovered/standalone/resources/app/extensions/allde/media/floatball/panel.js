@@ -507,6 +507,7 @@
       S.st = st;
       if (Array.isArray(st.desktopPrompts)) { S.desktopPrompts = st.desktopPrompts; renderDesktopPrompts(); }
       renderModel();
+      renderSessionBtn();
       document.body.className = st.themeKind === 1 || st.themeKind === 4 ? "light" : "dark";
       const tc = st.themeColors;
       const s = document.body.style;
@@ -996,20 +997,25 @@
     const b = $("bCfg"); if (!b) return;
     const secs = (S.cfg && S.cfg.sections) || [];
     if (!secs.length) { b.style.display = "none"; return; }
-    // 与聊天相同：有思考强度就只显示思考强度的当前档；否则把速度、已开的额外配置、上下文长度拼起来；都没有就显示标题
+    // 与聊天输入栏同源：显示思考强度与已启用的额外配置/参数摘要
     const eff = secs.find((s) => s.group === "navigation" && s.value != null);
-    let text = eff ? cfgLabel(eff) : "";
-    if (!text) {
-      const parts = [];
-      for (const s of secs) {
-        if (s.group === "speed" && s.value != null) parts.push(cfgLabel(s));
-        if (s.group === "ocToggle") for (const t of s.toggles || []) if (t.value === "on") parts.push(t.title);
-        if (s.group === "tokens" && s.value != null) parts.push(cfgLabel(s));
-      }
-      text = parts.join(" ") || (secs.find((s) => s.title) || {}).title || "额外配置";
+    const extras = [];
+    for (const s of secs) {
+      if (s.group === "speed" && s.value != null && String(s.value) !== String(s.defaultValue)) extras.push(cfgLabel(s));
+      else if (s.group === "ocToggle") { for (const t of s.toggles || []) if (t.value === "on") extras.push(t.title); }
+      else if (s.group === "ocParam" && s.shown && (!eff || String(s.value) !== String(s.defaultValue))) extras.push(s.shown);
+      else if (s.group === "tokens" && s.value != null && !eff) extras.push(cfgLabel(s));
     }
+    const baseText = eff ? cfgLabel(eff) : "";
+    const text = baseText
+      ? (extras.length ? baseText + " · " + extras.slice(0, 2).join("+") : baseText)
+      : (extras.join(" · ") || (secs.find((s) => s.title) || {}).title || "额外配置");
     b.querySelector(".nm").textContent = text;
-    b.title = secs.map((s) => s.group === "ocToggle" ? s.title + "：" + ((s.toggles || []).filter((t) => t.value === "on").map((t) => t.title).join("、") || "无") : s.title + "：" + cfgLabel(s)).join("\n");
+    b.title = secs.map((s) => {
+      if (s.group === "ocToggle") return s.title + "：" + ((s.toggles || []).filter((t) => t.value === "on").map((t) => t.title).join("、") || "无");
+      if (s.group === "ocParam") return (s.rawTitle || s.title) + "：" + (s.shown || "未设置");
+      return s.title + "：" + cfgLabel(s);
+    }).join("\n");
     b.style.display = "";
   }
   function applyDraftOptions(cfg) {
@@ -1020,16 +1026,51 @@
   }
   async function setCfg(owner, model, key, value) {
     const m = curModel(); if (!onPanel(owner) || !m || m.identifier !== model || S.cfg?.model !== model) return false;
-    if (!owner.key) {
+    if (viewer && !owner.key) {
       const v = typeof value === "boolean" ? (value ? "on" : "off") : value;
       draftOptions.set(model, { ...draftOptions.get(model), [key]: v }); applyDraftOptions(S.cfg); renderCfg(); return true;
     }
     try {
-      const r = await api("/fb/api/setting", { what: "modelConfig", chatKey: owner.key, model, key, value });
+      const r = await api("/fb/api/setting", { what: "modelConfig", chatKey: owner.key || "", model, key, value });
       if (!onPanel(owner)) return false;
       if (r.config && r.config.model === curModel()?.identifier) { S.cfg = r.config; renderCfg(); }
       return true;
     } catch (e) { toast(e.message, true); loadCfg(); return false; }
+  }
+  function askInlineInput(anchor, opts) {
+    closeCtxm();
+    const pop = el("div", "ctxm");
+    pop.style.cssText = "padding:8px 10px;min-width:248px;max-width:310px";
+    const hd = el("div", "gh", esc(opts.title || "输入"));
+    hd.style.padding = "0 0 5px";
+    const inp = el("input");
+    inp.type = "text";
+    inp.value = String(opts.value ?? "");
+    inp.placeholder = opts.placeholder || "";
+    inp.spellcheck = false;
+    inp.style.cssText = "width:100%;height:26px;padding:0 8px;border-radius:4px;border:1px solid var(--input-border);background:var(--input-bg);color:var(--fg);font:12px inherit;outline:none";
+    const actRow = el("div", "", "");
+    actRow.style.cssText = "display:flex;justify-content:flex-end;gap:6px;margin-top:7px";
+    const bClear = opts.allowClear ? el("button", "btn sec", "清空") : null;
+    const bCancel = el("button", "btn sec", "取消");
+    const bOk = el("button", "btn", "确定");
+    for (const btn of [bClear, bCancel, bOk]) if (btn) btn.style.cssText = "height:22px;padding:0 9px;font-size:11.5px";
+    const commit = (val) => { closeCtxm(); opts.onCommit && opts.onCommit(val); };
+    if (bClear) bClear.onclick = () => commit("");
+    bCancel.onclick = () => closeCtxm();
+    bOk.onclick = () => commit(inp.value.trim());
+    inp.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); commit(inp.value.trim()); }
+      else if (e.key === "Escape") { e.preventDefault(); closeCtxm(); }
+    });
+    if (bClear) actRow.appendChild(bClear);
+    actRow.append(bCancel, bOk);
+    pop.append(hd, inp, actRow);
+    document.body.appendChild(pop);
+    const rect = (anchor || $("bCfg")).getBoundingClientRect(), ab = $("app").getBoundingClientRect();
+    pop.style.top = Math.max(ab.top + 6, rect.top - pop.offsetHeight - 5) + "px";
+    pop.style.left = Math.max(ab.left + 6, Math.min(rect.left, ab.right - pop.offsetWidth - 6)) + "px";
+    setTimeout(() => { inp.focus(); inp.select(); }, 0);
   }
   function cfgMenu() {
     if (document.querySelector(".ctxm.cfgm:not(.pop-leave)")) { closeCtxm(); return; }
@@ -1037,9 +1078,18 @@
     const secs = (S.cfg && S.cfg.sections) || [];
     if (!secs.length) return;
     const owner = panelOwner(), model = S.cfg.model;
+    const a = $("bCfg");
     const items = [];
     for (const s of secs) {
       if (items.length) items.push("-");
+      if (s.group === "ocParam" && s.control === "switch") {
+        items.push({ label: s.title, desc: s.description || "", checked: s.value === "true", toggle: async (next) => {
+          if (!(await setCfg(owner, model, s.key, next ? "true" : "false"))) return !next;
+          const now = ((S.cfg && S.cfg.sections) || []).find((x) => x.key === s.key);
+          return now ? now.value === "true" : next;
+        } });
+        continue;
+      }
       items.push({ header: s.title });
       if (s.group === "ocToggle") {
         // fix37b：与聊天的模型下拉「额外配置」相同：每项一行，左边名称、右边滑动开关；点行或开关都切换，菜单不关
@@ -1049,11 +1099,34 @@
           const now = cur.find((x) => x.key === t.key);
           return now ? now.value === "on" : next;
         } });
+      } else if (s.group === "ocParam") {
+        if (s.control === "single" || (s.control === "number" && Array.isArray(s.options) && s.options.length)) {
+          for (const o of s.options || []) items.push({ label: o.label + (String(o.value) === String(s.defaultValue) && String(o.value) !== "" ? "（默认）" : ""), checked: String(o.value) === String(s.value), run: () => setCfg(owner, model, s.key, o.value) });
+          if (s.control === "number" && s.value && !s.required) items.push({ label: "清除（不发送）", run: () => setCfg(owner, model, s.key, "") });
+        } else if (s.control === "multi") {
+          let sel = [];
+          try { sel = JSON.parse(s.value || "[]"); } catch {}
+          for (const o of s.options || []) {
+            items.push({ label: o.label, checked: sel.includes(o.value), toggle: async (next) => {
+              let curArr = [];
+              const latest = ((S.cfg && S.cfg.sections) || []).find((x) => x.key === s.key);
+              try { curArr = JSON.parse((latest ? latest.value : s.value) || "[]"); } catch {}
+              const nextArr = (s.options || []).map((x) => x.value).filter((v) => v === o.value ? next : curArr.includes(v));
+              const ok = await setCfg(owner, model, s.key, nextArr.length ? JSON.stringify(nextArr) : "");
+              return ok ? next : !next;
+            } });
+          }
+        } else {
+          items.push({ label: s.value ? `${s.shown || s.value}（点此修改…）` : "未设置（点此输入…）", run: () => askInlineInput(a, {
+            title: s.title, value: s.value || "", placeholder: s.description || "留空表示不发送该参数", allowClear: !!s.value && !s.required,
+            onCommit: (v) => void setCfg(owner, model, s.key, v)
+          }) });
+        }
       } else {
         for (const o of s.options || []) items.push({ label: o.label + (String(o.value) === String(s.defaultValue) ? "（默认）" : ""), checked: String(o.value) === String(s.value), run: () => setCfg(owner, model, s.key, o.value) });
       }
     }
-    const a = $("bCfg"), rect = a.getBoundingClientRect(), ab = $("app").getBoundingClientRect();
+    const rect = a.getBoundingClientRect(), ab = $("app").getBoundingClientRect();
     const m = ctxmBuild(items, rect.left, rect.top, null);
     m.classList.add("cfgm");
     m.style.top = Math.max(ab.top + 6, rect.top - m.offsetHeight - 5) + "px";
@@ -1120,7 +1193,7 @@
       const radio = typeof it.checked === "boolean" && !it.sub;
       r.setAttribute("role", radio ? "menuitemradio" : "menuitem");
       if (radio) { r.setAttribute("aria-checked", String(!!it.checked)); r._radio = true; }
-      r.innerHTML = `<span class="ck">${it.checked ? VI.checkRaw : ""}</span><span class="lb">${esc(it.label)}</span>${it.sub ? `<span class="ar">${VI.chevSub}</span>` : ""}`;
+      r.innerHTML = `<span class="ck">${it.checked ? VI.checkRaw : ""}</span><span class="lb">${esc(it.label)}</span>${it.right ? `<span class="rt">${esc(it.right)}</span>` : ""}${it.sub ? `<span class="ar">${VI.chevSub}</span>` : ""}`;
       if (it.sub) {
         const open = () => {
           m.querySelectorAll(":scope > .it.open").forEach((o) => { if (o !== r) { o.classList.remove("open"); if (o._sub) removePopEl(o._sub); o._sub = null; } });
@@ -1184,8 +1257,239 @@
       ...(viewer ? [] : [{ label: "播报音色：" + voiceShort, sub: voiceItems }])
     ], x, y, null);
   }
+  // ---------- 紧凑会话设置菜单（权限 / 桌面控制 / 人设 / 子代理 / 工作区 / 目标，与 Chat 完全一致且不占面板宽度） ----------
+  const PERM_MODES = [["ask", "每次询问"], ["auto", "自动允许"], ["fullAuto", "全自动"], ["readonly", "只读"]];
+  const PERM_CATS = [["desktop", "桌面控制（键鼠/窗口）"], ["terminal", "终端命令"], ["edit", "修改文件"], ["danger", "危险操作"]];
+  const PERM_DECS = [["", "跟随模式"], ["allow", "允许"], ["ask", "询问"], ["deny", "禁止"]];
+  const SUB_MODES = [["follow", "跟随"], ["custom_only", "仅自定义"], ["custom_and_follow", "自定义和跟随"], ["auto", "自选"]];
+  function readDraftSession() {
+    try {
+      const raw = JSON.parse(localStorage.getItem("ocfb.sessionDraft") || "{}");
+      return raw && typeof raw === "object" ? raw : {};
+    } catch { return {}; }
+  }
+  function writeDraftSession(patch) {
+    const next = { ...readDraftSession(), ...patch };
+    try { localStorage.setItem("ocfb.sessionDraft", JSON.stringify(next)); } catch {}
+    renderSessionBtn();
+    return next;
+  }
+  function effectiveSessionView() {
+    const st = S.st || {}, ds = readDraftSession(), started = !!S.key;
+    const basePerm = st.permission === "readonly" && !started && !ds.permMode ? "auto" : (st.permission || "ask");
+    const permMode = started ? (st.permission || "ask") : (ds.permMode || basePerm);
+    const categories = started ? (st.permCategories || {}) : { ...(st.permCategories || {}), ...(ds.categories || {}) };
+    const sandbox = started ? !!st.sandbox : (typeof ds.sandbox === "boolean" ? ds.sandbox : !!st.sandbox);
+    const persona = started ? (st.persona || "") : (typeof ds.persona === "string" ? ds.persona : (st.persona || ""));
+    const personaLib = Array.isArray(st.personaLibrary) ? st.personaLibrary : [];
+    const personaName = persona ? ((personaLib.find((p) => p.id === persona) || {}).name || persona) : "无";
+    const subBase = st.subagents || { enabled: true, modelMode: "follow", profileEnabled: {} };
+    const subDraft = !started && ds.subagents && typeof ds.subagents === "object" ? ds.subagents : {};
+    const subEnabled = typeof subDraft.enabled === "boolean" ? subDraft.enabled : subBase.enabled !== false;
+    const subMode = subDraft.modelMode || subBase.modelMode || "follow";
+    const subProfiles = { ...(subBase.profileEnabled || {}), ...(subDraft.profileEnabled || {}) };
+    const wsCur = (!started && ds.workspace) ? ds.workspace : (st.workspace?.current || null);
+    const goal = String(ds.goal || "");
+    return { started, permMode, categories, sandbox, persona, personaLib, personaName, subEnabled, subMode, subProfiles, wsCur, goal, desktopToolsDisabled: !!st.desktopToolsDisabled };
+  }
+  function buildDraftSessionPayload() {
+    const v = effectiveSessionView();
+    return {
+      permMode: v.permMode,
+      categories: v.categories,
+      sandbox: v.sandbox,
+      persona: v.persona,
+      subagents: { enabled: v.subEnabled, modelMode: v.subMode, profileEnabled: v.subProfiles },
+      ...(v.wsCur ? { workspace: v.wsCur } : {}),
+      ...(v.goal ? { goal: v.goal } : {})
+    };
+  }
+  function renderSessionBtn() {
+    const b = $("bSession"), dot = $("sessDot");
+    if (!b) return;
+    if (viewer) { b.style.display = "none"; return; }
+    b.style.display = "";
+    const v = effectiveSessionView();
+    b.classList.remove("mode-ask", "mode-auto", "mode-fullAuto", "mode-readonly");
+    b.classList.add("mode-" + v.permMode);
+    const hasCustom = !!v.persona || !!v.goal || v.desktopToolsDisabled || v.categories.desktop === "deny";
+    if (dot) dot.classList.toggle("hidden", !hasCustom);
+    const pmName = (PERM_MODES.find(([k]) => k === v.permMode) || PERM_MODES[0])[1];
+    const deskDec = v.desktopToolsDisabled ? "工具已关（点此开启）" : ((PERM_DECS.find(([k]) => k === (v.categories.desktop || "")) || PERM_DECS[0])[1]);
+    const smName = !v.subEnabled ? "关闭" : ((SUB_MODES.find(([k]) => k === v.subMode) || SUB_MODES[0])[1]);
+    b.title = [
+      "权限：" + pmName + (v.sandbox ? " · 沙箱" : ""),
+      "桌面控制：" + deskDec,
+      "人设：" + v.personaName,
+      "子代理：" + smName,
+      v.wsCur ? ("工作区：" + (v.wsCur.name || v.wsCur.path || "默认")) : "",
+      v.goal ? ("目标：" + v.goal.slice(0, 36)) : ""
+    ].filter(Boolean).join("\n");
+  }
+  async function setSessionPerm(owner, mode) {
+    if (!owner.key) { writeDraftSession({ permMode: mode }); return; }
+    try { await api("/fb/api/setting", { what: "permission", chatKey: owner.key, value: mode }); await loadState(); } catch (e) { toast(e.message, true); }
+  }
+  async function setSessionCat(owner, cat, dec) {
+    if (!owner.key) {
+      const cur = { ...(readDraftSession().categories || {}) };
+      if (dec) cur[cat] = dec; else delete cur[cat];
+      writeDraftSession({ categories: cur });
+      return;
+    }
+    try { await api("/fb/api/setting", { what: "permCategory", chatKey: owner.key, category: cat, value: dec }); await loadState(); } catch (e) { toast(e.message, true); }
+  }
+  async function setSessionSandbox(owner, next) {
+    if (!owner.key) { writeDraftSession({ sandbox: !!next }); return !!next; }
+    try { const r = await api("/fb/api/setting", { what: "sandbox", chatKey: owner.key, value: !!next }); await loadState(); return !!r.sandbox; } catch (e) { toast(e.message, true); return !next; }
+  }
+  async function setSessionPersona(owner, pid) {
+    if (!owner.key) { writeDraftSession({ persona: pid }); return; }
+    try { await api("/fb/api/setting", { what: "persona", chatKey: owner.key, value: pid }); await loadState(); } catch (e) { toast(e.message, true); }
+  }
+  async function setSessionSubagent(owner, patch) {
+    if (!owner.key) {
+      const prev = readDraftSession().subagents || {};
+      writeDraftSession({ subagents: { ...prev, ...patch } });
+      return;
+    }
+    try { await api("/fb/api/setting", { what: "subagents", chatKey: owner.key, patch }); await loadState(); } catch (e) { toast(e.message, true); }
+  }
+  async function setSessionWorkspace(owner, entry) {
+    if (!owner.key) { writeDraftSession({ workspace: entry }); toast("工作区已设为：" + (entry.name || entry.path || "用户主目录")); return; }
+    try { await api("/fb/api/setting", { what: "workspace", key: owner.key, value: entry }); await loadState(); } catch (e) { toast(e.message, true); }
+  }
+  function sessionMenu() {
+    if (document.querySelector(".ctxm.sessm:not(.pop-leave)")) { closeCtxm(); return; }
+    closeCtxm(); closeCx(); closeModelPicker();
+    const owner = panelOwner(), v = effectiveSessionView(), anchor = $("bSession");
+    const pmName = (PERM_MODES.find(([k]) => k === v.permMode) || PERM_MODES[0])[1];
+    const smName = !v.subEnabled ? "已关" : ((SUB_MODES.find(([k]) => k === v.subMode) || SUB_MODES[0])[1]);
+    const permSub = [
+      { header: owner.key ? "当前临时对话权限" : "新临时对话默认权限" },
+      ...PERM_MODES.map(([id, lb]) => ({ label: lb, checked: v.permMode === id, run: () => setSessionPerm(owner, id) })),
+      "-",
+      ...PERM_CATS.map(([cid, clb]) => {
+        const curDec = v.categories[cid] || "";
+        const curText = (PERM_DECS.find(([k]) => k === curDec) || PERM_DECS[0])[1];
+        return {
+          label: clb,
+          right: curText,
+          sub: PERM_DECS.map(([did, dlb]) => ({ label: dlb, parentLabel: clb, checked: curDec === did, run: () => setSessionCat(owner, cid, did) }))
+        };
+      }),
+      "-",
+      { label: "隔离沙箱", checked: v.sandbox, toggle: (next) => setSessionSandbox(owner, next) }
+    ];
+    if (v.desktopToolsDisabled) {
+      permSub.unshift({
+        label: "开启被禁用的桌面控制工具",
+        run: async () => {
+          await api("/fb/api/setting", { what: "enableDesktopTools" }).catch((e) => toast(e.message, true));
+          toast("已开启桌面控制工具");
+          await loadState();
+        }
+      }, "-");
+    }
+
+    const personaSub = [
+      { label: "无（不加人设）", checked: !v.persona, run: () => setSessionPersona(owner, "") },
+      ...v.personaLib.map((p) => ({ label: p.name, checked: v.persona === p.id, run: () => setSessionPersona(owner, p.id) })),
+      "-",
+      { label: "管理人设…", run: () => void api("/fb/api/setting", { what: "openManagePersonas", value: v.persona }).catch((e) => toast(e.message, true)) }
+    ];
+
+    const profiles = Array.isArray(S.st?.subagentProfiles) ? S.st.subagentProfiles : [];
+    const subSub = [
+      { label: "允许使用子代理", checked: v.subEnabled, toggle: async (next) => { await setSessionSubagent(owner, { enabled: next }); return next; } },
+      "-",
+      { header: "子代理模型模式" },
+      ...SUB_MODES.map(([mid, mlb]) => ({ label: mlb, checked: v.subMode === mid, run: () => setSessionSubagent(owner, { modelMode: mid, model: null }) })),
+      ...(profiles.length ? [
+        "-",
+        { header: "自定义子代理 / 模型工具" },
+        ...profiles.slice(0, 12).map((p) => {
+          const isOn = Object.hasOwn(v.subProfiles, p.id) ? !!v.subProfiles[p.id] : p.enabled !== false;
+          return {
+            label: p.displayName || p.name,
+            checked: isOn,
+            toggle: async (next) => {
+              const nextMap = { ...effectiveSessionView().subProfiles, [p.id]: next };
+              await setSessionSubagent(owner, { profileEnabled: nextMap });
+              return next;
+            }
+          };
+        })
+      ] : []),
+      "-",
+      { label: "管理子代理…", run: () => void api("/fb/api/setting", { what: "openManageSubagents" }).catch((e) => toast(e.message, true)) }
+    ];
+
+    const wsEntries = Array.isArray(S.st?.workspace?.entries) ? S.st.workspace.entries : [];
+    const curWsPath = String(v.wsCur?.path || "").toLowerCase();
+    const wsSub = [
+      ...wsEntries.slice(0, 10).map((w) => ({
+        label: w.name || w.path,
+        right: w.tag || "",
+        checked: !!curWsPath && String(w.path || "").toLowerCase() === curWsPath,
+        run: () => setSessionWorkspace(owner, { kind: "folder", path: w.path, name: w.name })
+      })),
+      ...(wsEntries.length ? ["-"] : []),
+      { label: "选择其他文件夹…", run: async () => {
+        const picked = await fb?.pick?.(true);
+        const dir = Array.isArray(picked) ? picked[0] : "";
+        if (dir) await setSessionWorkspace(owner, { kind: "folder", path: dir, name: dir.split(/[\\/]/).filter(Boolean).pop() || dir });
+      } },
+      { label: "用户主目录", checked: v.wsCur?.kind === "home", run: () => setSessionWorkspace(owner, { kind: "home", path: "", name: "用户主目录" }) }
+    ];
+
+    const items = [
+      ...(v.desktopToolsDisabled ? [{
+        label: "开启桌面控制工具（当前已关）",
+        run: async () => {
+          await api("/fb/api/setting", { what: "enableDesktopTools" }).catch((e) => toast(e.message, true));
+          toast("已开启桌面控制工具");
+          await loadState();
+        }
+      }, "-"] : []),
+      { label: "权限", right: pmName, sub: permSub },
+      { label: "人设", right: v.personaName, sub: personaSub },
+      { label: "子代理", right: smName, sub: subSub },
+      { label: "工作区", right: v.wsCur?.name || "默认", sub: wsSub },
+      { label: "对话目标", right: v.goal ? "已开启" : "未设", run: () => askInlineInput(anchor, {
+        title: "设置长程对话目标（Goal，首轮自动附带）",
+        value: v.goal,
+        placeholder: "例如：整理桌面截图并汇总成 Markdown 报告",
+        allowClear: !!v.goal,
+        onCommit: (val) => {
+          writeDraftSession({ goal: val });
+          toast(val ? "已设置对话目标" : "已清除对话目标");
+        }
+      }) },
+      "-",
+      { label: "管理工具…", run: () => void api("/fb/api/setting", { what: "openManageTools" }).catch((e) => toast(e.message, true)) }
+    ];
+    const rect = anchor.getBoundingClientRect(), ab = $("app").getBoundingClientRect();
+    const m = ctxmBuild(items, rect.left, rect.top, null);
+    m.classList.add("sessm");
+    m.style.top = Math.max(ab.top + 6, rect.top - m.offsetHeight - 5) + "px";
+    m.style.left = Math.max(ab.left + 6, Math.min(rect.left, ab.right - m.offsetWidth - 6)) + "px";
+    anchor.classList.add("open"); anchor.setAttribute("aria-expanded", "true");
+    const obs = new MutationObserver(() => {
+      if (!m.isConnected || m.classList.contains("pop-leave")) {
+        anchor.classList.remove("open"); anchor.setAttribute("aria-expanded", "false"); obs.disconnect();
+      }
+    });
+    obs.observe(document.body, { childList: true });
+    obs.observe(m, { attributes: true, attributeFilter: ["class"] });
+  }
+  if ($("bSession")) {
+    $("bSession").addEventListener("mousedown", (e) => { if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); sessionMenu(); });
+    $("bSession").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); sessionMenu(); } });
+  }
+
   $("bMic").addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); void micMenu(e.clientX, e.clientY); });
-  document.addEventListener("mousedown", (e) => { if (!e.target.closest(".ctxm, #bModel, #bCfg")) closeCtxm(); }, true);
+  document.addEventListener("mousedown", (e) => { if (!e.target.closest(".ctxm, #bModel, #bCfg, #bSession")) closeCtxm(); }, true);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.querySelector(".ctxm:not(.pop-leave)")) { e.stopPropagation(); closeCtxm(); } }, true);
   addEventListener("blur", () => closeCtxm());
 
@@ -1212,7 +1516,7 @@
     const text = composeText();
     if (!text.trim()) return;
     const mSel = curModel();
-    const body = { key: owner.key, text, ...(!owner.key && mSel ? { draftConfig: draftOptions.get(mSel.identifier) } : {}), ...(mSel ? { model: { vendor: mSel.vendor, id: mSel.id } } : {}), attachments: S.atts.filter((a) => a.kind === "image" || a.kind === "file").map((a) => ({ path: a.path, name: a.name, kind: a.kind })), contexts: S.atts.filter((a) => a.kind === "ctx").map((a) => a.ctx) };
+    const body = { key: owner.key, text, ...(!owner.key ? { draftSession: buildDraftSessionPayload() } : {}), ...(!owner.key && mSel ? { draftConfig: draftOptions.get(mSel.identifier) } : {}), ...(mSel ? { model: { vendor: mSel.vendor, id: mSel.id } } : {}), attachments: S.atts.filter((a) => a.kind === "image" || a.kind === "file").map((a) => ({ path: a.path, name: a.name, kind: a.kind })), contexts: S.atts.filter((a) => a.kind === "ctx").map((a) => a.ctx) };
     flights.add(flight); S.sending = true; updateSend();
     const keepText = $("input").value, keepAtts = S.atts.slice();
     $("input").value = ""; S.atts = []; renderAtts(); autosize();
@@ -1646,35 +1950,11 @@
     caption: null
   };
 
-  function renderLvBar(v) {
-    const bar = $("lvBar");
-    if (!bar) return;
-    if (!v || !v.active) {
-      bar.className = "lv-bar hidden";
-      bar.innerHTML = "";
-      return;
-    }
-    bar.className = "lv-bar" + (v.phase === "speaking" ? " ai" : "");
-    const u = String(v.userText || "").trim(), a = String(v.aiText || "").trim(), st = String(v.status || "").trim();
-    let html = "";
-    if (u && a) {
-      html += '<div class="lvb-row sub"><span class="lvb-tag">你</span><span class="lvb-tx">' + esc(u) + '</span></div>';
-      html += '<div class="lvb-row ai"><span class="lvb-tag">AI</span><span class="lvb-tx">' + esc(a) + '</span></div>';
-    } else if (u) {
-      html += '<div class="lvb-row"><span class="lvb-tag">你</span><span class="lvb-tx">' + esc(u) + '</span></div>';
-      if (st) html += '<div class="lvb-st"><span class="lvb-dot"></span><span>' + esc(st) + '</span></div>';
-    } else {
-      html += '<div class="lvb-st"><span class="lvb-dot"></span><span>' + esc(st || "正在听你说话…") + '</span></div>';
-    }
-    bar.innerHTML = html;
-  }
-
   function syncVoiceCaption(next, autoHideMs) {
     clearTimeout(LV.captionHideTimer);
     LV.captionHideTimer = 0;
     if (!next || !next.active || !LV.enabled) {
       LV.caption = null;
-      renderLvBar(null);
       if (!viewer && !embedded) fb?.pushVoiceCaption?.({ active: false });
       return;
     }
@@ -1686,7 +1966,6 @@
       aiText: String(next.aiText || "")
     };
     LV.caption = payload;
-    renderLvBar(payload);
     if (!viewer && !embedded) fb?.pushVoiceCaption?.(payload);
     if (autoHideMs && autoHideMs > 0) {
       LV.captionHideTimer = setTimeout(() => {
@@ -1973,7 +2252,7 @@
     const isBargeCorrection = S.running && /(不对|不是|错了|算了|改成|换成|别点|不要|停|等一下|等下|重新)/.test(clean);
     const body = {
       key: owner.key,
-      ...(!owner.key ? { draftKey: draftKey || (draftKey = draftId()) } : {}),
+      ...(!owner.key ? { draftKey: draftKey || (draftKey = draftId()), draftSession: buildDraftSessionPayload() } : {}),
       text: clean,
       voiceTurn: true,
       hotFrame: true,
@@ -2055,7 +2334,6 @@
     clearTimeout(LV.captionHideTimer);
     LV.captionHideTimer = 0;
     LV.caption = null;
-    renderLvBar(null);
     if (!viewer && !embedded) fb?.pushVoiceCaption?.({ active: false });
     stopTts();
     releaseVoiceHold();

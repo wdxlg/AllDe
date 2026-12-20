@@ -13,7 +13,7 @@
   (()=>{try{if(document.getElementById('oc-native-css')){document.body.classList.add('oc-rd');return;}const base=document.querySelector('link[rel="stylesheet"][href*="automation.css"]');if(!base)return;const l=document.createElement('link');l.id='oc-native-css';l.rel='stylesheet';l.href=base.href.replace(/automation\.css(?=$|[?#])/,'collaboration-native.css');const n=document.querySelector('script[nonce]')?.nonce;if(n)l.nonce=n;const de=document.documentElement;/* collab-redesign-20261125: 新版布局（标题栏分段标签、居中对话列、任务卡等）只在样式表加载后生效 */document.body.classList.add('oc-rd');de.style.visibility='hidden';const show=()=>{de.style.visibility='';};l.onload=show;l.onerror=show;setTimeout(show,1000);document.head.append(l);}catch{}})();
   const NODE_W=224,NODE_H=146,GAP_X=44,GAP_Y=90,PAD=40,TOP=84,PILL_H=24,PILL_GAP=6,TITLE_H=28,SLOT1=43,SLOT2=65,WID1=80,WID2=102,COL_GAP=120,ROW_GAP=36;
   // member-custom：成员的个人设定 / 工具与权限 / 模型参数（都可选，空 = 原来的行为）
-  const CUSTOM_KEYS=['personaId','goal','backstory','tools','writeScope','confirm','reasoningEffort','temperature','maxOutputTokens','fallbackModel','maxParallel','modelConfig'],MORE_Y=126;
+  const CUSTOM_KEYS=['personaId','goal','backstory','tools','writeScope','confirm','reasoningEffort','temperature','maxOutputTokens','fallbackModel','maxParallel','modelConfig','modelConfigSummary'],MORE_Y=126;
   const customOf=m=>Object.fromEntries(CUSTOM_KEYS.map(k=>[k,m?.[k]??null])),customized=m=>CUSTOM_KEYS.some(k=>m?.[k]!=null);
   const stateLabels={queued:'待开始',running:'进行中',blocked:'受阻',review:'待验收',completed:'已完成',cancelled:'已取消'};
   const subLabels={queued:'排队',running:'工作中',idle:'空闲',error:'出错'};
@@ -37,6 +37,11 @@
     const b=anchor?.getBoundingClientRect();
     const webviewAnchor=b&&{left:b.left/innerWidth,right:b.right/innerWidth,top:b.top/innerHeight,bottom:b.bottom/innerHeight};
     return api('pickModelShared',{...options,webviewAnchor});
+  }
+  function modelConfigAt(anchor,model,config,mode='inspect'){
+    const b=anchor?.getBoundingClientRect();
+    const webviewAnchor=b&&{left:b.left/innerWidth,right:b.right/innerWidth,top:b.top/innerHeight,bottom:b.bottom/innerHeight};
+    return api('modelConfigShared',{model,config:config||{},mode,webviewAnchor});
   }
   async function act(action,input={},button){if(button)button.disabled=true;try{return await api(action,input);}catch(error){notice(error.message,true);throw error;}finally{if(button)button.disabled=false;}}
   function el(tag,text,className){const node=document.createElement(tag);if(text!==undefined&&text!==null)node.textContent=text;if(className)node.className=className;return node;}
@@ -427,10 +432,46 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     const cl=checks(s2,'需要我确认','confirm'),confBoxes=cat.confirm.map(c=>check(cl,c.id,c.label,(m?.confirm||[]).includes(c.id)));
     const s3=sec('模型参数','model');
     /* collab-modelcfg-20261126: 模型参数只留 并行数、强度（模型真有才显示）、额外配置开关（模型有才显示），其余按模型自己的设置 */
-    let mcfg={...(m?.modelConfig||{})},curSchema=null;const dyn=el('div',null,'tc-mparams');
-    const setModel=ref=>{const hit=ref?findModel(ref):null;curSchema=hit?.schema||null;dyn.replaceChildren();/* hark-duty-plain-20261127: 值守 AI 固定并行 1，没有可调参数 */try{const duty=String(ref?.id||'').startsWith('oc-duty:');const row=par?.closest?.('.tc-field');if(row&&row!==s3)row.style.display=duty?'none':'';if(duty)par.value='';}catch{}const sc=curSchema;if(!sc)return;
-      if(sc.effort){const sel=el('select');const defOpt=sc.effort.options.find(o=>o.v===sc.effort.default);sel.append(new Option('跟随模型设置'+(defOpt?'（'+defOpt.label+'）':''),''));for(const o of sc.effort.options)sel.append(new Option(o.label,o.v));sel.value=sc.effort.options.some(o=>o.v===mcfg.reasoningEffort)?mcfg.reasoningEffort:'';sel.onchange=()=>{if(sel.value)mcfg.reasoningEffort=sel.value;else delete mcfg.reasoningEffort;};field(dyn,'强度',sel,'mcEffort');}
-      if(sc.toggles?.length){const box=el('div',null,'tc-mtoggles');box.append(el('div','额外配置','tc-mtoggles-h'));for(const t of sc.toggles){const row=el('label',null,'tc-switch-row');row.title=t.description||'';const cb=el('input');cb.type='checkbox';cb.className='tc-switch';cb.checked=(mcfg[t.key]||(t.default?'on':'off'))==='on';cb.onchange=()=>{const v=cb.checked?'on':'off';if(v===(t.default?'on':'off'))delete mcfg[t.key];else mcfg[t.key]=v;};row.append(el('span',t.label,'tc-switch-label'),cb);box.append(row);}dyn.append(box);}};
+    let mcfg={...(m?.modelConfig||(m?.reasoningEffort?{reasoningEffort:m.reasoningEffort}:{}))},mcfgSummary=typeof m?.modelConfigSummary==='string'?m.modelConfigSummary:'',curModelRef=m?.model||null,cfgSeq=0;
+    const dyn=el('div',null,'tc-mparams');
+    const cfgBtn=el('button',null,'tc-mpick-btn');cfgBtn.type='button';cfgBtn.title='与 Chat 输入框一致：设置思考强度、额外配置开关与参数配置';
+    const cfgInput=field(dyn,'思考与额外配置',cfgBtn,'modelConfig');
+    const cfgRow=cfgInput?.closest?.('.tc-field')||dyn;
+    const paintCfg=(info)=>{
+      if(!info||!info.visible){cfgRow.style.display='none';return;}
+      cfgRow.style.display='';
+      const sum=String(info.summary||info.label||'默认');
+      cfgBtn.textContent=sum;
+      cfgBtn.title=info.ariaLabel?`${info.ariaLabel}（与 Chat 相同：点击设置思考强度与额外配置）`:'与 Chat 输入框一致：设置思考强度、额外配置开关与参数配置';
+    };
+    cfgBtn.onclick=async e=>{
+      e.preventDefault();
+      if(!curModelRef||!curModelRef.vendor||!curModelRef.id||String(curModelRef.vendor)==='allde-follow-chat'||String(curModelRef.id||'').startsWith('oc-duty:'))return;
+      try{
+        const info=await modelConfigAt(cfgBtn,curModelRef,mcfg,'pick');
+        if(!cfgBtn.isConnected||!info)return;
+        mcfg=info.config&&typeof info.config==='object'?{...info.config}:{};
+        mcfgSummary=Object.keys(mcfg).length?String(info.summary||info.label||''):'';
+        paintCfg(info);
+      }catch(err){notice(String(err?.message||err),true);}
+    };
+    const setModel=(ref,resetCfg=false)=>{
+      const prevKey=curModelRef?`${curModelRef.vendor}/${curModelRef.id}`:'';
+      const nextKey=ref?`${ref.vendor}/${ref.id}`:'';
+      curModelRef=ref||null;
+      if(resetCfg||(prevKey&&nextKey&&prevKey!==nextKey)){mcfg={};mcfgSummary='';}
+      try{const duty=String(ref?.id||'').startsWith('oc-duty:');const row=par?.closest?.('.tc-field');if(row&&row!==s3)row.style.display=duty?'none':'';if(duty)par.value='';}catch{}
+      const seq=++cfgSeq;
+      if(!ref||!ref.vendor||!ref.id||String(ref.vendor)==='allde-follow-chat'||String(ref.id||'').startsWith('oc-duty:')){cfgRow.style.display='none';return;}
+      cfgRow.style.display='';
+      cfgBtn.textContent=mcfgSummary||(mcfg.reasoningEffort?(EFFORT_LABEL[mcfg.reasoningEffort]||mcfg.reasoningEffort):'默认');
+      modelConfigAt(null,ref,mcfg,'inspect').then(info=>{
+        if(seq!==cfgSeq||!cfgBtn.isConnected)return;
+        if(info?.config&&typeof info.config==='object')mcfg={...info.config};
+        if(Object.keys(mcfg).length&&info?.summary)mcfgSummary=String(info.summary);
+        paintCfg(info);
+      }).catch(()=>{});
+    };
     const num=(min,max,step,val)=>{const i=el('input');i.type='number';i.min=String(min);if(max!=null)i.max=String(max);i.step=String(step);i.placeholder='默认';i.value=val??'';return i;};
     const par=field(s3,'并行上限（节点数）',num(1,null,1,m?.maxParallel),'maxParallel');par.placeholder='不限';{const li=m?.id?data?.team?.limitInfo?.[m.id]:null;par.title='这位成员在画布上最多放几个节点，每个节点是一个同时独立工作的实例。留空 = 不限；只有模型真的拒绝并发（429/限流）时才会自动学到上限，生效的是你设的值和实测值中较小的那个。'+(li?.detected?`\n实测：模型 ${li.model} 只接受 ${li.detected} 个并发（${li.detectedAt||''}），超出的调用会排队重试。`:'');if(li?.detected&&!m?.maxParallel)par.placeholder=`不限（实测上限 ${li.detected}）`;}
 s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('子代理','subagents');subSettings.open=true;subSettings.append(subHost);
@@ -442,13 +483,44 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
       const subModes=new Set(['follow','custom_only','custom_and_follow','auto']);
       const modeNames={follow:'跟随',custom_only:'仅自定义',custom_and_follow:'自定义和跟随',auto:'自选'};
       let subRef=cfg.model?.id&&!subModes.has(cfg.modelMode)?cfg.model:null;
+      let subCfg=subRef&&cfg.modelConfig&&typeof cfg.modelConfig==='object'?{...cfg.modelConfig}:{};
+      let subCfgSummary=subRef&&typeof cfg.modelConfigSummary==='string'?cfg.modelConfigSummary:'';
+      let subCfgSeq=0;
       let modelMode=subRef?'fixed':subModes.has(cfg.modelMode)?cfg.modelMode:(!cfg.modelMode&&cfg.allowModelChoice===true)?'auto':'follow';
       const model=el('button',null,'tc-mpick-btn');model.type='button';model.title='跟随、仅自定义、自定义和跟随、自选（全部模型可选）或指定模型';
+      const subCfgBtn=el('button',null,'tc-mpick-btn');subCfgBtn.type='button';subCfgBtn.title='与 Chat 相同：设置指定子代理模型的思考强度与额外配置';
       const paintSub=()=>{
         const hit=subRef?findModel(subRef):null;
         model.textContent=subRef?(hit?hit.name||hit.id:(subRef.name||subRef.id)+'（不可用）'):(modeNames[modelMode]||'跟随');
       };
       paintSub();field(subHost,'子代理模型',model,'subModel');
+      const subCfgRow=field(subHost,'子代理模型配置',subCfgBtn,'subModelConfig')?.closest?.('.tc-field');
+      const syncSubCfg=()=>{
+        const seq=++subCfgSeq;
+        if(!subCfgRow)return;
+        if(!subRef||!subRef.vendor||!subRef.id){subCfgRow.style.display='none';return;}
+        subCfgBtn.textContent=subCfgSummary||'默认';
+        modelConfigAt(null,subRef,subCfg,'inspect').then(info=>{
+          if(seq!==subCfgSeq||!subCfgBtn.isConnected)return;
+          if(!info?.visible){subCfgRow.style.display='none';return;}
+          subCfgRow.style.display='';
+          if(info.config&&typeof info.config==='object')subCfg={...info.config};
+          if(Object.keys(subCfg).length&&info.summary)subCfgSummary=String(info.summary);
+          subCfgBtn.textContent=String(info.summary||info.label||'默认');
+        }).catch(()=>{});
+      };
+      syncSubCfg();
+      subCfgBtn.addEventListener('click',async e=>{
+        e.preventDefault();
+        if(!subRef||!subRef.vendor||!subRef.id)return;
+        try{
+          const info=await modelConfigAt(subCfgBtn,subRef,subCfg,'pick');
+          if(!subCfgBtn.isConnected||!info)return;
+          subCfg=info.config&&typeof info.config==='object'?{...info.config}:{};
+          subCfgSummary=Object.keys(subCfg).length?String(info.summary||info.label||''):'';
+          subCfgBtn.textContent=String(info.summary||info.label||'默认');
+        }catch(err){notice(String(err?.message||err),true);}
+      });
       model.addEventListener('click',async e=>{
         e.preventDefault();
         try{
@@ -459,13 +531,14 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
             {key:'auto',label:'自选',badge:'全部模型可选',description:'包含自定义子代理与跟随子代理，并允许从全部可用模型中自选子代理模型'}
           ],extraSelected:subRef?undefined:modelMode});
           if(!r||!model.isConnected)return;
-          if(subModes.has(r.extra)){modelMode=r.extra;subRef=null;}
-          else if(r.vendor&&r.id){modelMode='fixed';subRef={vendor:r.vendor,id:r.id,name:findModel(r)?.name||r.name||r.id};}
+          const prevKey=subRef?`${subRef.vendor}/${subRef.id}`:'';
+          if(subModes.has(r.extra)){modelMode=r.extra;subRef=null;subCfg={};subCfgSummary='';}
+          else if(r.vendor&&r.id){modelMode='fixed';subRef={vendor:r.vendor,id:r.id,name:findModel(r)?.name||r.name||r.id};if(`${r.vendor}/${r.id}`!==prevKey){subCfg={};subCfgSummary='';}}
           else return;
-          paintSub();model.dispatchEvent(new Event('change',{bubbles:true}));
+          paintSub();syncSubCfg();model.dispatchEvent(new Event('change',{bubbles:true}));
         }catch(err){notice(String(err?.message||err),true);}
       });
-      readMemberSub=()=>({maxDepth:Number(depth.value),modelMode,model:subRef?JSON.parse(modelValue(subRef)):null,toolRoutes:cfg.toolRoutes||{},allowedModels:Array.isArray(cfg.allowedModels)?cfg.allowedModels:[]});
+      readMemberSub=()=>({maxDepth:Number(depth.value),modelMode,model:subRef?JSON.parse(modelValue(subRef)):null,modelConfig:subRef&&Object.keys(subCfg).length?subCfg:{},modelConfigSummary:subRef&&Object.keys(subCfg).length?subCfgSummary:'',toolRoutes:cfg.toolRoutes||{},allowedModels:Array.isArray(cfg.allowedModels)?cfg.allowedModels:[]});
     }
     setModel(m?.model||null);
     if(opts.open===false){s1.open=!!(m?.personaId||m?.goal||m?.backstory);s2.open=!!(m?.tools||m?.writeScope||m?.confirm);s3.open=true;}
@@ -474,8 +547,9 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
       const t=null,n=null;const mp=par.value.trim()===''?null:Number(par.value);if(mp!==null&&!(Number.isSafeInteger(mp)&&mp>=1))throw Error('并行上限必须是 ≥1 的整数；留空表示不限。');
       const on=toolBoxes.filter(b=>b.checked).map(b=>b.value),tools=cat.tools.every(x=>on.includes(x.id))&&!on.some(v=>v.startsWith('mcp:'))?null:on;
       const ws=scope.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),conf=confBoxes.filter(b=>b.checked).map(b=>b.value);
-      const fallbackModel=null;const keep=new Set([...(curSchema?.effort?['reasoningEffort']:[]),...(curSchema?.toggles||[]).map(x=>x.key)]);const mc=curSchema?Object.fromEntries(Object.entries(mcfg).filter(([k])=>keep.has(k))):mcfg;
-      return {personaId:pSel.value||null,goal:goal.value.trim()||null,backstory:back.value.trim()||null,tools,writeScope:ws.length?ws:null,confirm:conf.length?conf:null,reasoningEffort:null,temperature:t,maxOutputTokens:n,fallbackModel,maxParallel:mp,modelConfig:Object.keys(mc).length?mc:null};}};}
+      const fallbackModel=m?.fallbackModel||null;
+      const mc=mcfg&&typeof mcfg==='object'?Object.fromEntries(Object.entries(mcfg).filter(([k,v])=>k&&v!==''&&v!=null)):{};
+      return {personaId:pSel.value||null,goal:goal.value.trim()||null,backstory:back.value.trim()||null,tools,writeScope:ws.length?ws:null,confirm:conf.length?conf:null,reasoningEffort:null,temperature:t,maxOutputTokens:n,fallbackModel,maxParallel:mp,modelConfig:Object.keys(mc).length?mc:null,modelConfigSummary:Object.keys(mc).length?(mcfgSummary||null):null};}};}
   var morePanel=null;
   function closeMorePanel(){if(!morePanel)return;const id=morePanel.id;morePanel.box.remove();morePanel=null;document.querySelector(`#tc-nodes [data-id="${CSS.escape(id)}"] .tc-wmore`)?.classList.remove('open');}
   function placeMorePanel(){if(!morePanel)return;const box=morePanel.box,n=document.querySelector(`#tc-nodes [data-id="${CSS.escape(morePanel.id)}"]`),r=n?n.getBoundingClientRect():{left:80,right:80,top:80},w=box.offsetWidth||340,h=Math.min(560,innerHeight-16);
@@ -595,7 +669,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
   const portRowsH=id=>{const n=portRows(id).length;return n?n*PROW+6:0;};
   const rowY=(id,port)=>{const i=portRows(id).indexOf(port);return i<0?null:isCollapsed(id)?TITLE_H/2:NODE_H+2+i*PROW+PROW/2;};
   function feedLabel(f){const p=providersOf()[f.from];if(p)return p.name;return memberName(baseOf(f.from))+'的'+(f.out==='conclusion'?'结论':'产物');}
-  function providerSummary(p){const c=p.config||{};switch(p.type){case 'persona':return c.goal?cut(c.goal,22):c.backstory?cut(c.backstory,22):'还没写目标 / 背景';case 'model':return c.model?modelName(c.model)+(c.temperature!=null?' · 温度 '+c.temperature:''):'还没选模型';case 'perm':return (c.writeScope?.length?'只写 '+c.writeScope.join('、'):'整个项目')+(c.confirm?.length?' · 需确认 '+c.confirm.length+' 项':'');case 'tools':return c.tools?.length?c.tools.map(t=>t.startsWith('mcp:')?t.slice(4):({read:'读',write:'写',command:'命令',browser:'浏览器'}[t]||t)).join('、'):'还没选工具';case 'workspace':return c.dir&&c.dir!=='.'?c.dir:'项目根目录';case 'doc':return c.text?cut(c.text,22):c.paths?.length?c.paths.length+' 个文件':'空文档';case 'rules':return c.text?cut(c.text,22):'还没写规范';case 'board':{const n=(pstate().board?.[Object.keys(providersOf()).find(k=>providersOf()[k]===p)]||[]).length;return (c.topic?cut(c.topic,12)+' · ':'')+n+' 条';}default:return '';}}
+  function providerSummary(p){const c=p.config||{};switch(p.type){case 'persona':return c.goal?cut(c.goal,22):c.backstory?cut(c.backstory,22):'还没写目标 / 背景';case 'model':{const ms=c.modelConfigSummary||(c.reasoningEffort?(EFFORT_LABEL[c.reasoningEffort]||c.reasoningEffort):'');return c.model?modelName(c.model)+(ms?' · '+ms:''):'还没选模型';}case 'perm':return (c.writeScope?.length?'只写 '+c.writeScope.join('、'):'整个项目')+(c.confirm?.length?' · 需确认 '+c.confirm.length+' 项':'');case 'tools':return c.tools?.length?c.tools.map(t=>t.startsWith('mcp:')?t.slice(4):({read:'读',write:'写',command:'命令',browser:'浏览器',desktop:'桌面'}[t]||t)).join('、'):'还没选工具';case 'workspace':return c.dir&&c.dir!=='.'?c.dir:'项目根目录';case 'doc':return c.text?cut(c.text,22):c.paths?.length?c.paths.length+' 个文件':'空文档';case 'rules':return c.text?cut(c.text,22):'还没写规范';case 'board':{const n=(pstate().board?.[Object.keys(providersOf()).find(k=>providersOf()[k]===p)]||[]).length;return (c.topic?cut(c.topic,12)+' · ':'')+n+' 条';}default:return '';}}
   function providerPos(){const out={};for(const [id,p] of Object.entries(providersOf())){const l=localPos[id];out[id]={x:l?l.x:p.x,y:l?l.y:p.y,h:pHeight(id,p)};}return out;}
   /** 一根接口线的两端（世界坐标）。 */
   function feedEnds(f,pos,ppos){const to=pos[f.to]||pos[baseOf(f.to)];if(!to)return null;const ry=rowY(f.to in pos?f.to:baseOf(f.to),f.port);if(ry==null)return null;const b={x:to.x,y:to.y+ry};
@@ -621,7 +695,14 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
   const PW_ROW=22,PW_TOP=48,PW_GAP=4;
   function pWidgets(id,p){const c=p.config||{},cat=mcat(),L=[];
     switch(p.type){
-      case 'model':if(String(c.model?.id||c.model||'').startsWith('oc-duty:')){L.push({key:'model',label:'模型',kind:'combo',value:modelName(c.model),empty:false});break;}/* hark-duty-plain-20261127 */L.push({key:'model',label:'模型',kind:'combo',value:c.model?modelName(c.model):'（选一个模型）',empty:!c.model},{key:'reasoningEffort',label:'推理强度',kind:'combo',value:c.reasoningEffort?(EFFORT_LABEL[c.reasoningEffort]||c.reasoningEffort):'默认',empty:!c.reasoningEffort},{key:'temperature',label:'温度',kind:'num',min:0,max:2,step:0.1,value:c.temperature},{key:'maxOutputTokens',label:'最大输出',kind:'num',min:1,max:1000000,step:1024,int:true,value:c.maxOutputTokens},{key:'fallbackModel',label:'备用模型',kind:'combo',value:c.fallbackModel?modelName(c.fallbackModel):'无',empty:!c.fallbackModel});break;
+      case 'model':if(String(c.model?.id||c.model||'').startsWith('oc-duty:')){L.push({key:'model',label:'模型',kind:'combo',value:modelName(c.model),empty:false});break;}/* hark-duty-plain-20261127 */{
+        L.push({key:'model',label:'模型',kind:'combo',value:c.model?modelName(c.model):'（选一个模型）',empty:!c.model});
+        if(c.model&&c.model.vendor&&c.model.vendor!==FOLLOW_CHAT.vendor){
+          const ms=c.modelConfigSummary||(c.reasoningEffort?(EFFORT_LABEL[c.reasoningEffort]||c.reasoningEffort):'');
+          L.push({key:'modelConfig',label:'思考与配置',kind:'combo',value:ms||'默认',empty:!ms});
+        }
+        L.push({key:'fallbackModel',label:'备用模型',kind:'combo',value:c.fallbackModel?modelName(c.fallbackModel):'无',empty:!c.fallbackModel});
+        break;}
       case 'persona':L.push({key:'goal',label:'目标',kind:'area',rows:3,value:c.goal||'',ph:'交付物与验收标准'},{key:'backstory',label:'背景 / 专长',kind:'area',rows:3,value:c.backstory||'',ph:'技术栈、风格、禁忌'});break;
       case 'perm':L.push({key:'writeScope',label:'可写范围',kind:'area',rows:2,list:true,value:(c.writeScope||[]).join('\n'),ph:'整个项目（每行一个路径）'},{key:'confirm',label:'需要确认',kind:'multi',value:c.confirm?.length?c.confirm.map(x=>cat.confirm.find(o=>o.id===x)?.label||x).join('、'):'不需要',empty:!c.confirm?.length});break;
       case 'tools':{const on=c.tools||[];L.push({key:'tools',label:'工具',kind:'multi',value:on.length?on.map(t=>t.startsWith('mcp:')?t.slice(4):(cat.tools.find(x=>x.id===t)?.label||t)).join('、'):'还没选',empty:!on.length});break;}
@@ -658,7 +739,18 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
     if(isModel){
       const cur=c[w.key]?.id?c[w.key]:null,follow=cur?.vendor===FOLLOW_CHAT.vendor;
       const extras=w.key==='model'?[{key:'follow',label:FOLLOW_CHAT.name,description:'和 Chat 对话框当前选的模型保持一致（Chat 换模型，这位成员跟着换）'}]:[{key:'none',label:'无',description:'不设后备模型'}];
-      pickModelAt(anchor,{current:cur&&!follow?cur:undefined,title:w.label,extras,extraSelected:follow?'follow':!cur&&w.key==='fallbackModel'?'none':undefined}).then(r=>{if(!r)return;let val;if(r.extra==='follow')val=JSON.parse(modelValue(FOLLOW_CHAT));else if(r.extra==='none')val=null;else if(r.vendor&&r.id)val=JSON.parse(modelValue(findModel(r)||r));else return;saveProvider(id,{[w.key]:val},'改'+w.label);}).catch(err=>notice(String(err?.message||err),true));return;
+      pickModelAt(anchor,{current:cur&&!follow?cur:undefined,title:w.label,extras,extraSelected:follow?'follow':!cur&&w.key==='fallbackModel'?'none':undefined}).then(r=>{if(!r)return;let val;if(r.extra==='follow')val=JSON.parse(modelValue(FOLLOW_CHAT));else if(r.extra==='none')val=null;else if(r.vendor&&r.id)val=JSON.parse(modelValue(findModel(r)||r));else return;const changed=w.key==='model'&&`${val?.vendor||''}/${val?.id||''}`!==`${cur?.vendor||''}/${cur?.id||''}`;saveProvider(id,{[w.key]:val,...(changed?{modelConfig:null,modelConfigSummary:null,reasoningEffort:null}:{})},'改'+w.label);}).catch(err=>notice(String(err?.message||err),true));return;
+    }
+    if(w.key==='modelConfig'){
+      if(!c.model||!c.model.vendor||c.model.vendor===FOLLOW_CHAT.vendor)return;
+      const initCfg=c.modelConfig||(c.reasoningEffort?{reasoningEffort:c.reasoningEffort}:{});
+      modelConfigAt(anchor,c.model,initCfg,'pick').then(info=>{
+        if(!info)return;
+        const cfg=info.config&&typeof info.config==='object'?info.config:{};
+        const hasCfg=Object.keys(cfg).length>0;
+        saveProvider(id,{modelConfig:hasCfg?cfg:null,modelConfigSummary:hasCfg?(info.summary||info.label||''):null,reasoningEffort:null},'改思考与额外配置');
+      }).catch(err=>notice(String(err?.message||err),true));
+      return;
     }
     const box=el('div',null,'tc-wpop tc-wedit');box.setAttribute('role','listbox');if(multi)box.setAttribute('aria-multiselectable','true');box.tabIndex=-1;for(const t of ['pointerdown','mousedown','dblclick','click','contextmenu','wheel'])box.addEventListener(t,ev=>ev.stopPropagation());
     const list=el('div',null,'tc-wpop-list');let q=null,rows=[],focus=0;let picked=multi?new Set(c[w.key]||[]):null;
@@ -889,9 +981,13 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
     else if(type==='tools'){read=fromCustom({tools:c.tools||[]},['tools'],['tools']);}
     else if(type==='model'){
       let pref=c.model?.id?c.model:null;const btn=el('button',null,'tc-mpick-btn');btn.type='button';btn.title='点开选择模型（Chat 的模型选择器）';
+      const ed=customEditor({model:pref,modelConfig:c.modelConfig,modelConfigSummary:c.modelConfigSummary,reasoningEffort:c.reasoningEffort,fallbackModel:c.fallbackModel},{open:true});
+      for(const d of ed.root.querySelectorAll('[data-sec]'))if(d.dataset.sec!=='model')d.remove();
+      ed.root.querySelector('[data-k="maxParallel"]')?.closest('label')?.remove();
       const paint=()=>{const follow=!!pref&&pref.vendor===FOLLOW_CHAT.vendor,hit=pref&&!follow?findModel(pref):null;btn.textContent=!pref?'（选一个模型）':follow?FOLLOW_CHAT.name+' · Chat':hit?`${hit.name||hit.id} · ${modelGroup(hit)}`:(pref.name||pref.id)+'（不可用）';btn.classList.toggle('placeholder',!pref);};paint();
-      btn.onclick=e=>{e.preventDefault();const follow=!!pref&&pref.vendor===FOLLOW_CHAT.vendor;pickModelAt(btn,{current:pref&&!follow?pref:undefined,title:'模型',extras:[{key:'follow',label:FOLLOW_CHAT.name,description:'和 Chat 对话框当前选的模型保持一致（Chat 换模型，这位成员跟着换）'}],extraSelected:follow?'follow':undefined}).then(r=>{if(!r)return;if(r.extra==='follow')pref=JSON.parse(modelValue(FOLLOW_CHAT));else if(r.vendor&&r.id)pref=JSON.parse(modelValue(findModel(r)||r));else return;paint();}).catch(err=>notice(String(err?.message||err),true));};
-      const l=el('div',null,'tc-field');l.append(el('span','模型'),btn);body.append(l);const r2=fromCustom({reasoningEffort:c.reasoningEffort,temperature:c.temperature,maxOutputTokens:c.maxOutputTokens,fallbackModel:c.fallbackModel},['model'],['reasoningEffort','temperature','maxOutputTokens','fallbackModel']);read=()=>{if(!pref)throw Error('先选一个模型。');return {model:pref,...r2()};};
+      btn.onclick=e=>{e.preventDefault();const follow=!!pref&&pref.vendor===FOLLOW_CHAT.vendor;pickModelAt(btn,{current:pref&&!follow?pref:undefined,title:'模型',extras:[{key:'follow',label:FOLLOW_CHAT.name,description:'和 Chat 对话框当前选的模型保持一致（Chat 换模型，这位成员跟着换）'}],extraSelected:follow?'follow':undefined}).then(r=>{if(!r)return;if(r.extra==='follow')pref=JSON.parse(modelValue(FOLLOW_CHAT));else if(r.vendor&&r.id)pref=JSON.parse(modelValue(findModel(r)||r));else return;paint();ed.setModel(pref,true);}).catch(err=>notice(String(err?.message||err),true));};
+      const l=el('div',null,'tc-field');l.append(el('span','模型'),btn);body.append(l,ed.root);
+      read=()=>{if(!pref)throw Error('先选一个模型。');const all=ed.read();return {model:pref,modelConfig:all.modelConfig??null,modelConfigSummary:all.modelConfigSummary??null,reasoningEffort:null,fallbackModel:all.fallbackModel??null};};
     }
     else if(type==='workspace'){const t=el('input');t.type='text';t.value=c.dir&&c.dir!=='.'?c.dir:'';t.placeholder='项目内的目录，例如 packages/web；留空 = 项目根目录';const l=el('label',null,'tc-field');l.append(el('span','目录'),t);body.append(l,el('div','接了同一个工作区的成员共用这个目录：一位成员在改的文件，别人 10 分钟内写不进去，会被提示去协调。没接「权限」节点时，写入范围也收窄到这个目录。','tc-provpanel-hint'));read=()=>({dir:t.value.trim()||'.'});}
     else if(type==='doc'){const t=area('内容',c.text,'接口约定、需求说明、示例…',6),ps=area('文件（每行一个，项目内相对路径）',(c.paths||[]).join('\n'),'docs/api.md',3);read=()=>({text:t.value,paths:ps.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean)});}

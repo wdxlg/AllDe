@@ -149,7 +149,7 @@ function ocWrNeedPerm(p, method) {
   if (a === "approvals" || a.startsWith("approvals/")) return r ? "chat.view" : "chat.approve";
   if (a === "sessions" || a.startsWith("sessions/")) {
     if (r) return "chat.view";
-    if (a === "sessions/control/effort") return "chat.mode";
+    if (a === "sessions/control/effort" || a === "sessions/control/model-config") return "chat.mode";
     if (/\/(op|workspace)$/.test(a)) return "chat.manage";
     return "chat.send";
   }
@@ -1205,6 +1205,42 @@ function ocCreateWebRemoteCore(deps) {
     value: ctlClip(e.value, 100), defaultValue: ctlClip(e.defaultValue, 100),
     options: (Array.isArray(e.options) ? e.options : []).slice(0, 20).map((o) => ({ value: ctlClip(o?.value, 100), label: String(o?.label ?? "").slice(0, 100), description: String(o?.description || "").slice(0, 300) }))
   } : null;
+  const ctlCfgSection = (s) => s && typeof s === "object" && typeof s.key === "string" ? {
+    key: s.key.slice(0, 100),
+    title: String(s.title || "").slice(0, 100),
+    value: ctlClip(s.value, 100),
+    defaultValue: ctlClip(s.defaultValue, 100),
+    options: (Array.isArray(s.options) ? s.options : []).slice(0, 24).map((o) => ({ value: ctlClip(o?.value, 100), label: String(o?.label ?? "").slice(0, 100), description: String(o?.description || "").slice(0, 300) }))
+  } : null;
+  const ctlModelConfig = (mc) => mc && typeof mc === "object" && typeof mc.model === "string" ? {
+    model: mc.model.slice(0, 300),
+    modelName: String(mc.modelName || "").slice(0, 200),
+    effort: ctlCfgSection(mc.effort),
+    speed: ctlCfgSection(mc.speed),
+    tokens: ctlCfgSection(mc.tokens),
+    toggles: (Array.isArray(mc.toggles) ? mc.toggles : []).slice(0, 24).map((t) => ({
+      key: String(t?.key || "").slice(0, 100),
+      title: String(t?.title || "").slice(0, 100),
+      description: String(t?.description || "").slice(0, 300),
+      on: !!t?.on,
+      defaultOn: !!t?.defaultOn
+    })),
+    params: (Array.isArray(mc.params) ? mc.params : []).slice(0, 32).map((p) => ({
+      key: String(p?.key || "").slice(0, 100),
+      title: String(p?.title || "").slice(0, 100),
+      description: String(p?.description || "").slice(0, 300),
+      control: String(p?.control || "text").slice(0, 30),
+      required: !!p?.required,
+      value: ctlClip(p?.value, 4000),
+      defaultValue: ctlClip(p?.defaultValue, 4000),
+      shown: String(p?.shown || "").slice(0, 120),
+      unit: String(p?.unit || "").slice(0, 30),
+      min: typeof p?.min === "number" ? p.min : void 0,
+      max: typeof p?.max === "number" ? p.max : void 0,
+      step: typeof p?.step === "number" ? p.step : void 0,
+      options: (Array.isArray(p?.options) ? p.options : []).slice(0, 24).map((o) => ({ value: ctlClip(o?.value, 200), label: String(o?.label ?? "").slice(0, 100), description: String(o?.description || "").slice(0, 300) }))
+    }))
+  } : null;
   const ctlError = (e) => {
     const m = e instanceof Error ? e.message : String(e);
     if (/command .*allde\.chat\.webChatControl.* not found/i.test(m)) return new OcWrHttpError(503, "电脑上的 AllDe 还是旧版本：重载窗口（或重启 AllDe）后才能用。");
@@ -1228,7 +1264,8 @@ function ocCreateWebRemoteCore(deps) {
       canRedo: !!s?.canRedo,
       editing: !!s?.editing,
       branch: br ? { enabled: br.enabled !== false, models: Number(br.models) || 0, focused, eligible: focused ? !!br.eligible : null } : null,
-      effort: ctlEffort(st.effort)
+      effort: ctlEffort(st.effort),
+      modelConfig: ctlModelConfig(st.modelConfig)
     };
   }
   const failures = new Map();
@@ -1664,11 +1701,35 @@ function ocCreateWebRemoteCore(deps) {
       const value = body.value;
       if (!(typeof value === "string" || typeof value === "number" || typeof value === "boolean")) throw new OcWrHttpError(400, "缺少思考强度。");
       const { resource } = await sessionTarget(body.key);
-      let effort;
-      try { effort = await deps.chat.control({ action: "effort", sessionResource: resource, model: typeof body.model === "string" ? body.model.slice(0, 300) : "", value }); } catch (e) { throw ctlError(e); }
+      let effort, st;
+      try {
+        effort = await deps.chat.control({ action: "effort", sessionResource: resource, model: typeof body.model === "string" ? body.model.slice(0, 300) : "", value });
+        st = await deps.chat.control({ action: "state", sessionResource: resource }).catch(() => null);
+      } catch (e) { throw ctlError(e); }
       ctlBust();
       log(`thinking effort -> ${String(value).slice(0, 40)}`);
-      return sendJson(response, 200, { ok: true, effort: ctlEffort(effort) });
+      return sendJson(response, 200, { ok: true, effort: ctlEffort(effort), modelConfig: ctlModelConfig(st?.modelConfig) });
+    }
+    if (rest === "/control/model-config" && method === "POST") {
+      checkCsrf(request);
+      if (!deps.chat.control) throw new OcWrHttpError(503, "电脑上的命令接口不可用。");
+      const body = await readBody(request, 8192);
+      const cfgKey = typeof body.cfgKey === "string" ? body.cfgKey.trim().slice(0, 100) : "";
+      const value = body.value;
+      if (!cfgKey || !(typeof value === "string" || typeof value === "number" || typeof value === "boolean")) throw new OcWrHttpError(400, "缺少模型配置项。");
+      const { resource } = await sessionTarget(body.key);
+      let modelConfig;
+      try {
+        modelConfig = await deps.chat.control({
+          action: "modelConfig",
+          sessionResource: resource,
+          model: typeof body.model === "string" ? body.model.slice(0, 300) : "",
+          set: { key: cfgKey, value }
+        });
+      } catch (e) { throw ctlError(e); }
+      ctlBust();
+      log(`model config ${cfgKey} -> ${String(value).slice(0, 40)}`);
+      return sendJson(response, 200, { ok: true, modelConfig: ctlModelConfig(modelConfig), effort: ctlEffort(modelConfig?.effort ? { ...modelConfig.effort, model: modelConfig.model, modelName: modelConfig.modelName } : null) });
     }
     const m = /^\/([a-f0-9]{64})(\/(stream|send|stop|checkpoint|branch|workspace|op))?$/.exec(rest);
     if (!m) throw new OcWrHttpError(404, "未知接口。");

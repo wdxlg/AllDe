@@ -3165,11 +3165,17 @@ function normalizeOcSubagentOptions(raw) {
   const maxActive = Number.isSafeInteger(r.maxActive) && r.maxActive > 0 ? r.maxActive : Number.isSafeInteger(r.max) && r.max > 0 ? r.max : 0;
   const model = ocNormalizeSubagentModelRef(r.model);
   const modeKey = OC_SUBAGENT_MODE_KEYS.has(r.modelMode) ? r.modelMode : !r.modelMode && !model && r.allowModelChoice === true ? "auto" : "";
+  const modelConfig = !modeKey && model && r.modelConfig && typeof r.modelConfig === "object" && !Array.isArray(r.modelConfig)
+    ? Object.fromEntries(Object.entries(r.modelConfig).filter(([k, x]) => k && (typeof x === "string" || typeof x === "number" || typeof x === "boolean")).slice(0, 40))
+    : {};
+  const defaultModelConfigs = r.defaultModelConfigs && typeof r.defaultModelConfigs === "object" && !Array.isArray(r.defaultModelConfigs) ? r.defaultModelConfigs : {};
   return {
     enabled: r.enabled !== false,
     maxDepth: Number.isSafeInteger(r.maxDepth) && r.maxDepth >= 1 ? r.maxDepth : 1,
     maxActive,
     model: modeKey ? null : model,
+    modelConfig,
+    defaultModelConfigs,
     toolRoutes: r.toolRoutes && typeof r.toolRoutes === "object" ? r.toolRoutes : {},
     profileEnabled: r.profileEnabled && typeof r.profileEnabled === "object" && !Array.isArray(r.profileEnabled) ? r.profileEnabled : {},
     modelMode: modeKey || (model ? "fixed" : "follow")
@@ -3197,7 +3203,7 @@ function ocSubagentRunParams(options, subagentModel, subagentModelChoices, paren
     ...parentRoute?.provider && parentRoute?.model ? { subagentParentRoute: parentRoute } : {}
   };
 }
-async function ocBuildSubagentModelChoices(modelProviders, context) {
+async function ocBuildSubagentModelChoices(modelProviders, context, defaultModelConfigs) {
   let list = [];
   try { list = await vscode19.commands.executeCommand("allde.chat.listModels"); } catch {}
   if (!Array.isArray(list) || !list.length) return [];
@@ -3209,7 +3215,8 @@ async function ocBuildSubagentModelChoices(modelProviders, context) {
     const key = `${provider}\0${m.id}`;
     if (seen.has(key)) continue;
     try {
-      const runtime = await ocResolveSubagentRuntime({ vendor: provider, id: m.id, name: m.name || m.id }, modelProviders, context);
+      const mCfg = defaultModelConfigs?.[m.identifier] || defaultModelConfigs?.[`${provider}/${m.id}`];
+      const runtime = await ocResolveSubagentRuntime({ vendor: provider, id: m.id, name: m.name || m.id }, modelProviders, context, mCfg);
       seen.add(key);
       out.push({ provider, model: m.id, name: String(m.name || m.id).slice(0, 200), runtime });
     } catch {}
@@ -3983,7 +3990,11 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       }
     }
     const ocPermissionNote = (ocPermission.mode === "fullAuto" ? "\n\nPermission mode (set by the user in the chat panel): FULL-AUTO. The user is not watching and will review the work later. Tool calls are pre-approved except tools the user set to ask/deny individually. Questions are NOT shown for input: every question you ask (vscode_askQuestions or bridge_ask_user) is answered automatically with your recommended option. Therefore every question MUST include exactly one recommended option (recommended: true / recommended_option_id) that you would genuinely choose, with a short reason, and free-text questions should include your recommended answer. Prefer making reasonable decisions yourself instead of asking; continue working after the automatic answer." : "") + (ocPermission.mode === "readonly" ? "\n\nPermission mode (set by the user in the chat panel): READ-ONLY. Only read-only tools and tools the user explicitly allowed are available in this turn. Do not try to modify files, run terminal commands or call write tools unless such a tool is listed; describe the changes you would make instead." : "") + (ocDeniedTools.length ? `\n\nTools disabled by the user's permission settings for this turn: ${ocDeniedTools.slice(0, 30).join(", ")}${ocDeniedTools.length > 30 ? ` and ${ocDeniedTools.length - 30} more` : ""}. Do not try to work around them (for example through bridge_batch, terminal commands or another tool); say what you would have done instead.` : "");
-    const chatControlTools = codeWorktree ? [] : textMerge ? BRIDGE_TOOL_DEFINITIONS.filter((tool) => NATIVE_READ_MEMORY_TOOL_NAMES.has(tool.name)).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })) : BRIDGE_TOOL_DEFINITIONS.filter((tool) => !toolRoot ? MEMORY_TOOL_NAMES.has(tool.name) || tool.name === "send_notification" : CHAT_BRIDGE_CONTROL_TOOL_NAMES.has(tool.name)).filter((tool) => !backgroundRun || !PARALLEL_BACKGROUND_EXCLUDED_TOOL_NAMES.has(tool.name)).filter((tool) => !bpHiddenStepTools || !bpHiddenStepTools.has(tool.name)).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })).filter((tool) => !allDePickerDisabled(tool.name));
+    const ocHasSkydiveRef = Array.isArray(request?.references) && request.references.some((r) => {
+      const nm = String(r?.name || r?.id || "");
+      return nm.includes("Skydive") || nm.includes("实时画面");
+    });
+    const chatControlTools = codeWorktree ? [] : textMerge ? BRIDGE_TOOL_DEFINITIONS.filter((tool) => NATIVE_READ_MEMORY_TOOL_NAMES.has(tool.name)).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })) : BRIDGE_TOOL_DEFINITIONS.filter((tool) => !toolRoot ? MEMORY_TOOL_NAMES.has(tool.name) || tool.name === "send_notification" : CHAT_BRIDGE_CONTROL_TOOL_NAMES.has(tool.name)).filter((tool) => !backgroundRun || !PARALLEL_BACKGROUND_EXCLUDED_TOOL_NAMES.has(tool.name)).filter((tool) => !bpHiddenStepTools || !bpHiddenStepTools.has(tool.name)).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema, ...(ocHasSkydiveRef && tool.name.startsWith("desktop_") ? { alwaysLoad: true } : {}) })).filter((tool) => !allDePickerDisabled(tool.name));
     // Only the agent host knows the final tool catalog, including its injected tools.
     const resumedCheckpoint = loadedCheckpoint;
     let checkpointAccepted = false;
@@ -4276,7 +4287,10 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       if (ocSubagentModelNeedsOverride(ocSubagentOpts, selectedVendor, selectedProviderModelId)) {
         const ocSubName = ocSubagentOpts.model.name || ocSubagentOpts.model.id;
         try {
-          ocSubagentModel = await ocResolveSubagentRuntime(ocSubagentOpts.model, modelProviders, context);
+          const ocFixedCfg = ocSubagentOpts.modelConfig && Object.keys(ocSubagentOpts.modelConfig).length
+            ? ocSubagentOpts.modelConfig
+            : ocSubagentOpts.defaultModelConfigs?.[`${ocSubagentOpts.model.vendor}/${ocSubagentOpts.model.id}`];
+          ocSubagentModel = await ocResolveSubagentRuntime(ocSubagentOpts.model, modelProviders, context, ocFixedCfg);
           output2.appendLine(`[native-chat] subagent model ${ocSubagentOpts.model.vendor}/${ocSubagentOpts.model.id} -> ${ocSubagentModel.model}`);
         } catch (error2) {
           const ocReason = error2 instanceof Error ? error2.message : String(error2);
@@ -4295,7 +4309,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         return true;
       });
       const ocSubagentModelChoices = ocSubagentOpts.enabled && ocSubagentOpts.modelMode === "auto"
-        ? await ocBuildSubagentModelChoices(modelProviders, context)
+        ? await ocBuildSubagentModelChoices(modelProviders, context, ocSubagentOpts.defaultModelConfigs)
         : [];
       // specialist-subagent-tools: 主对话「工具」窗口关掉某组工具（如 desktop_*）时，明确勾选了该工具的自定义子代理仍可使用（依然遵守当前会话的只读/禁止权限）
       const ocSubagentExtraTools = [];
@@ -5579,11 +5593,11 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           if (readOnlyTools || !chat.subagents) return { subagents: false };
           const options = chat.subagents;
           const override = ocSubagentModelNeedsOverride(options, model.vendor, model.id)
-            ? await ocResolveSubagentRuntime(options.model, modelProviders, context) : undefined;
+            ? await ocResolveSubagentRuntime(options.model, modelProviders, context, options.modelConfig && Object.keys(options.modelConfig).length ? options.modelConfig : options.defaultModelConfigs?.[`${options.model.vendor}/${options.model.id}`]) : undefined;
           const profiles = await ocBuildSubagentProfiles(modelProviders, context, output2, options, name =>
             !BUILTIN_AGENT_TOOL_NAMES.has(name) && !tools.has(name) && !allDePickerDisabled(name) &&
             resolveOcChatToolPermission(settings, name, { custom: true }).decision !== 'deny');
-          const choices = options.modelMode === 'auto' ? await ocBuildSubagentModelChoices(modelProviders, context) : [];
+          const choices = options.modelMode === 'auto' ? await ocBuildSubagentModelChoices(modelProviders, context, options.defaultModelConfigs) : [];
           return { ...ocSubagentRunParams(options, override, choices, { provider: model.vendor || 'allde', model: model.id }), subagentProfiles: profiles };
         },
         resolve(name, category, via) {

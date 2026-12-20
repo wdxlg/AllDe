@@ -433,7 +433,9 @@ function renderEditor(focusName = false) {
   $('f-workflow').replaceChildren(opt('', flowList.length ? '选择工作流…' : '暂无工作流', !a?.workflowId), ...flowList.map(w => opt(w.id, w.name, w.id === a?.workflowId)));
   if (a?.workflowId && !flowList.some(w => w.id === a.workflowId)) $('f-workflow').append(opt(a.workflowId, '（工作流已删除）', true));
   const models = data.models || [];
-  setModelValue(a?.model ? a.model.vendor + '|' + a.model.id : '', a?.model?.name, false);
+  formModelConfig = a?.modelConfig && typeof a.modelConfig === 'object' ? { ...a.modelConfig } : {};
+  formModelConfigSummary = typeof a?.modelConfigSummary === 'string' ? a.modelConfigSummary : '';
+  setModelValue(a?.model ? a.model.vendor + '|' + a.model.id : '', a?.model?.name, false, false);
   $('f-end').value = toLocalInput(a?.endAt);
   $('f-timeout').value = a?.timeoutMinutes || 20;
   setEnabled(a ? a.enabled : true);
@@ -620,13 +622,63 @@ $('s-kind').addEventListener('keydown', e => {
 });
 for (const id of ['s-time', 's-interval', 's-cron', 's-tz', 'f-end']) $(id).addEventListener('input', schedulePreview);
 // model-picker-unify-20261218: 执行模型只用 Chat 的模型选择器（扩展执行 allde.chat.pickModel），页面不再有模型下拉
-function setModelValue(value, name, dirty) {
+let formModelConfig = {}, formModelConfigSummary = '', modelCfgSeq = 0;
+function currentModelRef() {
+  const mv = $('f-model').value;
+  if (!mv) {
+    const first = (data?.models || [])[0];
+    return first ? { vendor: first.vendor || 'allde', id: first.id } : null;
+  }
+  const [vendor, ...rest] = mv.split('|');
+  const id = rest.join('|');
+  return id ? { vendor: vendor || 'allde', id } : null;
+}
+function refreshModelConfigBtn() {
+  const btn = $('f-model-cfg');
+  if (!btn) return;
+  const mv = $('f-model').value;
+  const seq = ++modelCfgSeq;
+  if (!mv) { btn.classList.add('wk-hidden'); return; }
+  const ref = currentModelRef();
+  if (!ref) { btn.classList.add('wk-hidden'); return; }
+  btn.textContent = formModelConfigSummary || '思考/配置';
+  api('modelConfig', { model: ref, config: formModelConfig, mode: 'inspect' }).then(info => {
+    if (seq !== modelCfgSeq) return;
+    if (!info || !info.visible) { btn.classList.add('wk-hidden'); return; }
+    btn.classList.remove('wk-hidden');
+    if (info.config && typeof info.config === 'object') formModelConfig = { ...info.config };
+    if (Object.keys(formModelConfig).length && info.summary) formModelConfigSummary = String(info.summary);
+    btn.textContent = String(info.summary || info.label || '思考/配置');
+    btn.title = info.ariaLabel ? `${info.ariaLabel}（点击打开与 Chat 相同的配置下拉框）` : '与 Chat 输入框相同：设置思考强度与额外配置';
+  }).catch(() => { if (seq === modelCfgSeq) btn.classList.add('wk-hidden'); });
+}
+function setModelValue(value, name, dirty, resetConfig = true) {
+  const prev = $('f-model').value;
   $('f-model').value = value || '';
+  if (resetConfig && prev !== (value || '')) { formModelConfig = {}; formModelConfigSummary = ''; }
   const models = data?.models || [];
   const [vendor, ...rest] = value ? value.split('|') : [];
   const id = rest.join('|'), hit = value ? models.find(m => m.vendor === vendor && m.id === id) : null;
   $('f-model-label').value = !value ? (models.length ? '默认（' + models[0].name + '）' : '默认（无可用模型）') : hit ? hit.name + '（' + vendor + '/' + id + '）' : (name || id) + '（不可用）';
+  refreshModelConfigBtn();
   if (dirty) markDirty();
+}
+async function pickModelConfigShared() {
+  const btn = $('f-model-cfg'), ref = currentModelRef();
+  if (!btn || !ref || !$('f-model').value) return;
+  try {
+    const b = btn.getBoundingClientRect();
+    const webviewAnchor = { left: b.left / innerWidth, right: b.right / innerWidth, top: b.top / innerHeight, bottom: b.bottom / innerHeight };
+    const info = await api('modelConfig', { model: ref, config: formModelConfig, mode: 'pick', webviewAnchor });
+    if (!info) return;
+    formModelConfig = info.config && typeof info.config === 'object' ? { ...info.config } : {};
+    formModelConfigSummary = Object.keys(formModelConfig).length ? String(info.summary || info.label || '') : '';
+    if (info.visible) {
+      btn.classList.remove('wk-hidden');
+      btn.textContent = String(info.summary || info.label || '思考/配置');
+    }
+    markDirty();
+  } catch (e) { notice(String(e?.message || e), true); }
 }
 async function pickModelShared() {
   const mv = $('f-model').value, [vendor, ...rest] = mv ? mv.split('|') : [];
@@ -640,6 +692,7 @@ async function pickModelShared() {
   } catch (e) { notice(String(e?.message || e), true); }
 }
 $('f-model-pick').addEventListener('click', () => void pickModelShared());
+$('f-model-cfg')?.addEventListener('click', () => void pickModelConfigShared());
 $('f-model-label').addEventListener('click', () => void pickModelShared());
 $('f-model-label').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void pickModelShared(); } else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); setModelValue('', '', true); } });
 for (const id of ['f-name', 'f-prompt', 'f-folder', 'f-mode', 'f-workflow', 'f-project', 'f-end', 'f-timeout', 'f-policy', 's-time', 's-interval', 's-cron', 's-tz']) {
@@ -697,6 +750,8 @@ $('save').addEventListener('click', async () => {
     workflowId: $('f-workflow').value || null,
     projectId: $('f-project').value || null,
     model,
+    modelConfig: model && Object.keys(formModelConfig).length ? formModelConfig : null,
+    modelConfigSummary: model && Object.keys(formModelConfig).length ? (formModelConfigSummary || null) : null,
     schedule: scheduleFromForm(),
     endAt: $('f-end').value ? new Date($('f-end').value).toISOString() : null,
     missedPolicy: $('f-policy').value,

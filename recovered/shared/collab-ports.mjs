@@ -67,7 +67,7 @@ export function normalizeProviderConfig(type, input = {}) {
     case 'persona': { const c = memberCustomInput({ goal: input.goal ?? null, backstory: input.backstory ?? null }); return { goal: c.goal, backstory: c.backstory }; }
     case 'model': {
       const out = { model: input.model ? modelReference(input.model) : null };
-      Object.assign(out, memberCustomInput(Object.fromEntries(['fallbackModel', 'reasoningEffort', 'temperature', 'maxOutputTokens'].filter(k => input[k] !== undefined).map(k => [k, input[k]]))));
+      Object.assign(out, memberCustomInput(Object.fromEntries(['fallbackModel', 'reasoningEffort', 'temperature', 'maxOutputTokens', 'modelConfig', 'modelConfigSummary'].filter(k => input[k] !== undefined).map(k => [k, input[k]]))));
       return out;
     }
     case 'perm': { const c = memberCustomInput({ writeScope: input.writeScope ?? null, confirm: input.confirm ?? null }); return { writeScope: c.writeScope, confirm: c.confirm }; }
@@ -128,7 +128,7 @@ export function effectiveMember(member, state, ctx = {}) {
   const cfg = f => state.providers[f.from]?.config || {};
   for (const f of feeds) (ports[f.port] ||= []).push({ from: f.from, out: f.out || null, name: sourceName(state, members, f), mode: f.mode || null });
   const one = byPort('persona')[0]; if (one) { const c = cfg(one); if (c.goal) out.goal = c.goal; if (c.backstory) out.backstory = c.backstory; }
-  const mod = byPort('model')[0]; if (mod) { const c = cfg(mod); if (c.model) out.model = c.model; for (const k of ['fallbackModel', 'reasoningEffort', 'temperature', 'maxOutputTokens']) if (c[k] != null) out[k] = c[k]; }
+  const mod = byPort('model')[0]; if (mod) { const c = cfg(mod); if (c.model) out.model = c.model; for (const k of ['fallbackModel', 'reasoningEffort', 'temperature', 'maxOutputTokens']) if (c[k] != null) out[k] = c[k]; if (c.modelConfig && typeof c.modelConfig === 'object') out.modelConfig = c.model ? { ...c.modelConfig } : { ...(out.modelConfig || {}), ...c.modelConfig }; else if (c.model) out.modelConfig = null; if (c.modelConfigSummary != null) out.modelConfigSummary = c.modelConfigSummary; else if (c.model) out.modelConfigSummary = null; }
   const perm = byPort('perm')[0]; if (perm) { const c = cfg(perm); out.writeScope = c.writeScope || null; out.confirm = c.confirm || null; }
   const tools = byPort('tools'); if (tools.length) {
     const provided = [...new Set(tools.flatMap(f => cfg(f).tools || []))];

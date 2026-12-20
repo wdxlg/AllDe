@@ -509,6 +509,10 @@ function ocNormalizeSubagentOptions(value) {
   const v = value && typeof value === "object" ? value : {};
   const model = ocSubagentModelRef(v.model);
   const modeKey = OC_SUBAGENT_MODEL_MODES.has(v.modelMode) ? v.modelMode : !v.modelMode && !model && v.allowModelChoice === true ? "auto" : "";
+  const modelConfig = !modeKey && model && v.modelConfig && typeof v.modelConfig === "object" && !Array.isArray(v.modelConfig)
+    ? Object.fromEntries(Object.entries(v.modelConfig).filter(([k, x]) => k && (typeof x === "string" || typeof x === "number" || typeof x === "boolean")).slice(0, 40))
+    : {};
+  const modelConfigSummary = !modeKey && model && typeof v.modelConfigSummary === "string" ? v.modelConfigSummary.trim().slice(0, 120) : "";
   const allowed = [];
   for (const item of Array.isArray(v.allowedModels) ? v.allowedModels : []) {
     const ref = ocSubagentModelRef(item);
@@ -521,6 +525,8 @@ function ocNormalizeSubagentOptions(value) {
     maxActive: Number.isSafeInteger(v.maxActive) && v.maxActive > 0 ? v.maxActive : Number.isSafeInteger(v.max) && v.max > 0 ? v.max : 0,
     modelMode: modeKey || (model ? "fixed" : "follow"),
     model: modeKey ? null : model,
+    modelConfig,
+    modelConfigSummary,
     toolRoutes: ocToolRoutes(v.toolRoutes),
     profileEnabled: ocProfileOverrides(v.profileEnabled),
     allowModelChoice: false,
@@ -589,11 +595,30 @@ function ocDropLegacySubagentEntry(storage, resource) {
 }
 OcCommandsRegistry.registerCommand("allde.chat.sessionSubagentOptions", (accessor, arg) => {
   const storage = accessor.get(IStorageService);
+  const lm = accessor.get(OcLanguageModelsService);
   const resource = arg ? typeof arg === "string" ? arg : arg.sessionResource ?? arg : accessor.get(IChatWidgetService).lastFocusedWidget?.viewModel?.sessionResource;
-  const { stored, ...current } = ocGetSubagentOptions(storage, resource);
-  // 第一次发送时把（新对话的）默认值固定到这个对话上；之后在别的对话改选项不会影响它
-  if (resource && !stored) ocSetSubagentOptions(storage, resource, current, false);
-  return { ...current, sessionResource: ocSubagentKey(resource) };
+  let { stored, ...current } = ocGetSubagentOptions(storage, resource);
+  if (arg && typeof arg === "object" && arg.op === "set" && arg.patch && typeof arg.patch === "object" && resource) {
+    const next = { ...current, ...arg.patch };
+    if (!arg.patch.modelMode && Object.hasOwn(arg.patch, "model")) next.modelMode = arg.patch.model ? "fixed" : "follow";
+    current = ocSetSubagentOptions(storage, resource, next, false);
+    stored = true;
+  } else if (resource && !stored) {
+    // 第一次发送时把（新对话的）默认值固定到这个对话上；之后在别的对话改选项不会影响它
+    ocSetSubagentOptions(storage, resource, current, false);
+  }
+  const defaultModelConfigs = {};
+  try {
+    for (const id of lm.getLanguageModelIds?.() ?? []) {
+      const cfg = lm.getModelConfiguration?.(id);
+      if (cfg && typeof cfg === "object" && Object.keys(cfg).length) {
+        defaultModelConfigs[id] = cfg;
+        const meta = lm.lookupLanguageModel?.(id);
+        if (meta?.vendor && meta?.id) defaultModelConfigs[`${meta.vendor}/${meta.id}`] = cfg;
+      }
+    }
+  } catch {}
+  return { ...current, defaultModelConfigs, sessionResource: ocSubagentKey(resource) };
 });
 // AllDe model-picker-unify-20261218: 全应用唯一的模型选择器。直接复用 Chat 输入框的 ModelPickerWidget（同一组件、同一数据源 ILanguageModelsService、同一外观），
 // 任何需要「选一个模型」的地方（子代理窗口、协作成员、合并模型等 webview / 扩展代码）都调用命令 allde.chat.pickModel，
@@ -1059,9 +1084,34 @@ var OcSubagentOptionsViewItem = class extends BaseActionViewItem {
       extraSelected: o.model ? void 0 : o.modelMode
     });
     if (!picked || signal.aborted) return;
-    if (OC_SUBAGENT_MODEL_MODES.has(picked.extra)) this.setOptions({ modelMode: picked.extra, model: null });
-    else if (picked.vendor && picked.id) this.setOptions({ modelMode: "fixed", model: ocSubagentModelRef(picked) });
+    if (OC_SUBAGENT_MODEL_MODES.has(picked.extra)) this.setOptions({ modelMode: picked.extra, model: null, modelConfig: {}, modelConfigSummary: "" });
+    else if (picked.vendor && picked.id) {
+      const ref = ocSubagentModelRef(picked);
+      const prev = this.currentOptions().model;
+      const sameModel = prev && prev.vendor === ref.vendor && prev.id === ref.id;
+      let nextCfg = sameModel ? this.currentOptions().modelConfig : {};
+      let nextSum = sameModel ? this.currentOptions().modelConfigSummary : "";
+      try {
+        const info = await this.commandService.executeCommand("allde.chat.modelConfig", { action: "inspect", model: ref, config: nextCfg });
+        if (info?.visible) { nextCfg = info.config || {}; nextSum = info.summary || info.label || ""; }
+      } catch {}
+      this.setOptions({ modelMode: "fixed", model: ref, modelConfig: nextCfg, modelConfigSummary: nextSum });
+    }
     if (!signal.aborted) this.actionWidgetService.focusItemById("allde.subagents.model");
+  }
+  async pickDefaultModelConfig(anchor, signal) {
+    const o = this.currentOptions();
+    if (!o.model) return;
+    const doc = anchor?.ownerDocument;
+    const r = anchor?.getBoundingClientRect?.();
+    const win = doc?.defaultView;
+    const webviewAnchor = r && win ? { left: r.left / win.innerWidth, right: r.right / win.innerWidth, top: r.top / win.innerHeight, bottom: r.bottom / win.innerHeight } : void 0;
+    try {
+      const info = await this.commandService.executeCommand("allde.chat.modelConfig", { action: "pick", model: o.model, config: o.modelConfig, webviewAnchor });
+      if (!signal.aborted && info && typeof info === "object") {
+        this.setOptions({ modelConfig: info.config || {}, modelConfigSummary: info.visible ? (info.summary || info.label || "") : "" });
+      }
+    } catch {}
   }
   async pickTool(anchor, signal, id, key, label, profiles, selectedKey) {
     if (anchor.getAttribute("aria-expanded") === "true") { ocSharedPickerOpen?.(null); return; }
@@ -1138,6 +1188,15 @@ var OcSubagentOptionsViewItem = class extends BaseActionViewItem {
     const modelSelect = Object.assign(toAction({ id: "allde.subagents.model", label: OC_SUBAGENT_TEXT.modelTitle,
       tooltip: `${modelName}\n跟随 / 仅自定义 / 自定义和跟随 / 自选（含全部可用模型），或直接指定某一个模型`, run: () => void 0
     }), { ocValue: modelName, ocKeepOpen: true, ocSelect: (row) => this.pickDefaultModel(row, signal) });
+    const selectedFixedEntry = o.model ? ocSharedFindModel(ocSharedPickerModels(this.languageModelsService), o.model) : void 0;
+    const fixedSchemaProps = selectedFixedEntry?.metadata?.configurationSchema?.properties;
+    const hasFixedCfg = !!(fixedSchemaProps && Object.keys(fixedSchemaProps).length);
+    const modelCfgAction = o.model && hasFixedCfg ? Object.assign(toAction({
+      id: "allde.subagents.modelConfig",
+      label: "子代理模型配置",
+      tooltip: "与对话输入栏相同：设置该子代理模型的思考强度与额外配置",
+      run: () => void 0
+    }), { ocValue: o.modelConfigSummary || "默认", ocKeepOpen: true, ocSelect: (row) => this.pickDefaultModelConfig(row, signal) }) : null;
     // 与递归深度、模型共用默认值和会话快照；不从快捷菜单写全局配置文件。
     const profiles = Array.isArray(this.ocProfiles) ? this.ocProfiles : [];
     const toolItems = this.toolActions(profiles, o, signal);
@@ -1167,6 +1226,7 @@ var OcSubagentOptionsViewItem = class extends BaseActionViewItem {
       Object.assign(new SubmenuAction("allde.subagents.depth", OC_SUBAGENT_TEXT.depth, depthItems), { ocValue: String(o.maxDepth) }),
       Object.assign(new SubmenuAction("allde.subagents.max", "同时运行上限", maxItems), { ocValue: o.maxActive ? `${o.maxActive} 个` : "不限" }),
       modelSelect,
+      ...(modelCfgAction ? [modelCfgAction] : []),
       new Separator(),
       ...(toolItems.length ? [header("allde.subagents.toolsHeader", "模型工具"), ...toolItems, new Separator()] : []),
       ...(profileItems.length ? [new SubmenuAction("allde.subagents.profiles", "配置", profileItems)] : []),
