@@ -1570,6 +1570,9 @@
   const LV = {
     enabled: false,
     starting: false,
+    warming: false,
+    warmingNote: "",
+    recognizing: 0,
     hearing: false,
     aiSpeaking: false,
     holdActive: false,
@@ -1577,6 +1580,7 @@
     stream: null,
     ac: null,
     timer: 0,
+    warmTimer: 0,
     ttsTimer: 0,
     spokenTurnId: "",
     spokenPromptIds: new Set()
@@ -1586,9 +1590,46 @@
     const b = $("bLiveVoice"), tx = $("lvTx");
     if (!b || !tx) return;
     b.classList.toggle("hidden", !LV.enabled);
-    b.classList.toggle("hearing", LV.enabled && LV.hearing);
+    b.classList.toggle("hearing", LV.enabled && (LV.hearing || LV.recognizing > 0));
     b.classList.toggle("speaking", LV.enabled && LV.aiSpeaking && !LV.hearing);
-    tx.textContent = LV.hearing ? "正在听…" : (LV.aiSpeaking ? "播报中…" : "语音中");
+    tx.textContent = LV.hearing
+      ? "正在听…"
+      : LV.recognizing > 0
+        ? "识别中…"
+        : LV.aiSpeaking
+          ? "播报中…"
+          : LV.warming
+            ? (LV.warmingNote || "唤醒语音…")
+            : "语音中";
+  }
+
+  function pollAsrWarmup(mySeq) {
+    clearInterval(LV.warmTimer);
+    LV.warmTimer = setInterval(async () => {
+      if (!LV.enabled || mySeq !== LV.sessionSeq) { clearInterval(LV.warmTimer); LV.warmTimer = 0; return; }
+      try {
+        const st = await api("/fb/api/asr-status");
+        if (!LV.enabled || mySeq !== LV.sessionSeq) return;
+        if (st.state === "ready") {
+          LV.warming = false;
+          LV.warmingNote = "";
+          clearInterval(LV.warmTimer);
+          LV.warmTimer = 0;
+          updateLiveVoiceBadge();
+        } else if (st.state === "downloading") {
+          LV.warming = true;
+          LV.warmingNote = "下载模型 " + Math.round(st.percent || 0) + "%";
+          updateLiveVoiceBadge();
+        } else if (st.state === "failed") {
+          LV.warming = false;
+          LV.warmingNote = "";
+          clearInterval(LV.warmTimer);
+          LV.warmTimer = 0;
+          updateLiveVoiceBadge();
+          if (S.visible) toast("语音模型准备失败：" + (st.error || ""), true);
+        }
+      } catch {}
+    }, 900);
   }
 
   function stopTts() {
@@ -1724,6 +1765,8 @@
   async function transcribeLiveChunk(samples, lang, mySeq) {
     if (samples.length < 4200 || mySeq !== LV.sessionSeq || !LV.enabled) return;
     const blob = encodeWav16k(samples);
+    LV.recognizing++;
+    updateLiveVoiceBadge();
     try {
       const r = await fetch("/fb/api/asr?lang=" + encodeURIComponent(lang || "zh"), {
         method: "POST",
@@ -1737,21 +1780,30 @@
         if (S.visible) toast(j.error || "实时语音识别不可用", true);
         return;
       }
+      if (LV.warming) { LV.warming = false; LV.warmingNote = ""; }
       const tx = String(j.text || "").trim();
       if (!tx || tx.length < 2 && !/[好行是否对停]/.test(tx)) return;
-      if (/^(谢谢观看|感谢观看|字幕由|请不吝点赞|订阅|Thank you for watching|Subtitles by)/i.test(tx)) return;
+      if (/^(谢谢观看|感谢观看|字幕由|请不吝点赞|订阅|明镜|Thank you for watching|Subtitles by)/i.test(tx)) return;
       await sendVoiceClause(tx);
-    } catch {}
+    } catch {} finally {
+      LV.recognizing = Math.max(0, LV.recognizing - 1);
+      updateLiveVoiceBadge();
+    }
   }
 
   function stopLiveVoiceLoop() {
     LV.sessionSeq++;
     LV.starting = false;
+    LV.warming = false;
+    LV.warmingNote = "";
+    LV.recognizing = 0;
     LV.hearing = false;
     stopTts();
     releaseVoiceHold();
     clearInterval(LV.timer);
+    clearInterval(LV.warmTimer);
     LV.timer = 0;
+    LV.warmTimer = 0;
     stopTracks(LV.stream);
     LV.stream = null;
     if (LV.ac) { try { void LV.ac.close(); } catch {} LV.ac = null; }
@@ -1848,7 +1900,8 @@
         let sum = 0;
         for (let i = 0; i < td.length; i++) { const v = (td[i] - 128) / 128; sum += v * v; }
         const rms = Math.sqrt(sum / td.length);
-        const thresh = Math.max(0.022, Math.min(0.065, noiseFloor * 2.4));
+        const baseThresh = Math.max(0.022, Math.min(0.065, noiseFloor * 2.4));
+        const thresh = LV.aiSpeaking ? Math.max(0.052, baseThresh * 1.85) : baseThresh;
 
         if (rms > thresh) {
           hotFrames++;
@@ -1859,7 +1912,7 @@
           for (let b = 0; b < 8; b++) bands.push(Math.min(1, fd[2 + b * 4] / 210));
           broadcastAudioViz({ active: true, level: lv, bands, mode: "user" });
 
-          if (!LV.hearing && hotFrames >= 3) {
+          if (!LV.hearing && hotFrames >= (LV.aiSpeaking ? 5 : 3)) {
             LV.hearing = true;
             stopTts();
             updateLiveVoiceBadge();
@@ -1925,9 +1978,22 @@
     LV.enabled = next;
     updateLiveVoiceBadge();
     if (notifyMain) fb?.setLiveVoice?.(next);
-    void api("/fb/api/voice-mode", { enabled: next }).catch(() => {});
-    if (next) await startLiveVoiceLoop();
-    else stopLiveVoiceLoop();
+    if (next) {
+      api("/fb/api/voice-mode", { enabled: true }).then((r) => {
+        if (!LV.enabled) return;
+        const st = r?.asr?.state;
+        if (st && st !== "ready") {
+          LV.warming = true;
+          LV.warmingNote = st === "downloading" ? ("下载模型 " + Math.round(r.asr.percent || 0) + "%") : "唤醒语音…";
+          updateLiveVoiceBadge();
+          pollAsrWarmup(LV.sessionSeq);
+        }
+      }).catch(() => {});
+      await startLiveVoiceLoop();
+    } else {
+      void api("/fb/api/voice-mode", { enabled: false }).catch(() => {});
+      stopLiveVoiceLoop();
+    }
   }
 
   function onPollSynced(j) {

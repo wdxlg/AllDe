@@ -4,7 +4,7 @@
 // 请求、流式回复与审批来自工作台的同一个临时模型，不读写共享历史。
 // 与主进程只通过 <userData>/floatball/ 下的小文件交换（config.json / endpoint.json / command.json / status.json）。
 import { ocWrNormalizeChat } from "./web-remote.mjs";
-import { getActiveDesktopPrompts, resolveDesktopPrompt, setDesktopHotWatch, peekDesktopHotFrame, setDesktopVoiceHold } from "./desktop-control.mjs";
+import { getActiveDesktopPrompts, resolveDesktopPrompt, setDesktopHotWatch, peekDesktopHotFrame, setDesktopVoiceHold, ocPingLocalAsr, ocEnsureLocalAsr } from "./desktop-control.mjs";
 
 var OC_FB_IMAGE_TYPES = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp" };
 var OC_FB_STATIC = { "panel.js": "text/javascript; charset=utf-8", "panel.css": "text/css; charset=utf-8", "oc-model-picker.js": "text/javascript; charset=utf-8" };
@@ -52,7 +52,8 @@ function ocRegisterFloatBall(context, output2) {
   const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return null; } };
   const writeJson = (f, v) => { try { const t = f + ".tmp" + process.pid; fs.writeFileSync(t, JSON.stringify(v, null, 2)); fs.renameSync(t, f); } catch (e) { log("写入失败 " + f + "：" + (e instanceof Error ? e.message : String(e))); } };
   const token = crypto.randomBytes(24).toString("hex");
-  const media = path.join(context.extensionPath || context.extensionUri.fsPath, "media", "floatball");
+  const extRoot = context.extensionPath || context.extensionUri.fsPath;
+  const media = path.join(extRoot, "media", "floatball");
   const appRoot = (() => { try { return vscode.env.appRoot || ""; } catch { return ""; } })();
   const disposables = [];
   let port = 0;
@@ -303,6 +304,10 @@ function ocRegisterFloatBall(context, output2) {
       const r = await exec("allde.chat.floatBall", { action: "dictation", set });
       return sendJson(res, 200, r || { mic: "", micLabel: "", source: "mic", language: "zh" });
     }
+    if (p === "/fb/api/asr-status" && method === "GET") {
+      const st = await ocPingLocalAsr();
+      return sendJson(res, 200, { ok: true, ...st });
+    }
     // fix37：思考强度 / 额外配置下拉的数据（与聊天输入栏的模型配置下拉同源，档位来自模型自己声明的配置）
     if (p === "/fb/api/model-config" && method === "GET") {
       const key = url.searchParams.get("key") || "";
@@ -351,6 +356,7 @@ function ocRegisterFloatBall(context, output2) {
         return sendJson(res, 200, { ok: true });
       }
       const base = String(process.env.ALLDE_SEE_NOW_ASR_BASE_URL || "http://127.0.0.1:8765/v1").replace(/\/+$/, "");
+      await ocEnsureLocalAsr({ baseUrl: base, extensionPath: extRoot }).catch((e) => { throw new OcFbHttpError(502, e instanceof Error ? e.message : String(e)); });
       // Never fall back to starting an older, uncancellable recorder.
       const r = await loopRequest(base, "start-cancellable"), id = String(r.id || "");
       if (!/^[a-f0-9]{32}$/.test(id)) throw new OcFbHttpError(502, "系统录音编号无效。");
@@ -374,6 +380,9 @@ function ocRegisterFloatBall(context, output2) {
       if (!audio.length && source !== "system") throw new OcFbHttpError(400, "没有收到录音。");
       const env = process.env;
       const base = hasLoop ? panelLoops.get(loop).base : String(env.ALLDE_SEE_NOW_ASR_BASE_URL || "http://127.0.0.1:8765/v1").replace(/\/+$/, "");
+      if (!hasLoop) {
+        await ocEnsureLocalAsr({ baseUrl: base, extensionPath: extRoot }).catch((e) => { throw new OcFbHttpError(502, e instanceof Error ? e.message : String(e)); });
+      }
       const ctype = String(req.headers["content-type"] || "audio/webm").split(";")[0].trim().toLowerCase();
       const ext = ctype.includes("ogg") ? "ogg" : ctype.includes("mp4") || ctype.includes("aac") ? "m4a" : ctype.includes("wav") ? "wav" : "webm";
       const boundary = "----ocfbasr" + crypto.randomBytes(12).toString("hex");
@@ -386,7 +395,7 @@ function ocRegisterFloatBall(context, output2) {
         Buffer.from(`--${boundary}--\r\n`, "utf8")
       ]);
       const target = new URL(base + "/audio/transcriptions");
-      const text = await new Promise((resolve, reject) => {
+      const postTranscribe = () => new Promise((resolve, reject) => {
         const mod = target.protocol === "https:" ? require("node:https") : http;
         const r = mod.request(target, { method: "POST", timeout: 180000, headers: { "content-type": `multipart/form-data; boundary=${boundary}`, "content-length": String(form.length), ...(env.ALLDE_SEE_NOW_ASR_KEY ? { authorization: `Bearer ${env.ALLDE_SEE_NOW_ASR_KEY}` } : {}) } }, (res2) => {
           const parts = []; res2.on("data", (c) => parts.push(c));
@@ -397,10 +406,27 @@ function ocRegisterFloatBall(context, output2) {
           });
         });
         r.on("timeout", () => r.destroy(new Error("超时")));
-        r.on("error", (e) => reject(new OcFbHttpError(502, "连不上语音识别服务 " + base + "：" + (e && e.message || e) + "。请确认电脑上的语音识别服务在运行。")));
+        r.on("error", (e) => {
+          const err = new OcFbHttpError(502, "连不上语音识别服务 " + base + "：" + (e && e.message || e));
+          err.code = e && e.code;
+          reject(err);
+        });
         res.once("close", () => { if (!res.writableFinished) r.destroy(new Error("录音请求已取消")); });
         r.end(form);
-      }).finally(() => { if (hasLoop) void releasePanelLoop(loop).catch(() => {}); });
+      });
+      let text;
+      try {
+        try {
+          text = await postTranscribe();
+        } catch (err) {
+          if (!hasLoop && err && err.code === "ECONNREFUSED") {
+            await ocEnsureLocalAsr({ baseUrl: base, extensionPath: extRoot }).catch((e) => { throw new OcFbHttpError(502, e instanceof Error ? e.message : String(e)); });
+            text = await postTranscribe();
+          } else throw err;
+        }
+      } finally {
+        if (hasLoop) void releasePanelLoop(loop).catch(() => {});
+      }
       log(`asr ${audio.length} bytes -> ${text.length} chars`);
       return sendJson(res, 200, { text: text.trim() });
     }
@@ -483,9 +509,12 @@ function ocRegisterFloatBall(context, output2) {
     }
     if (p === "/fb/api/voice-mode") {
       const enabled = body.enabled === true;
-      const r = await setDesktopHotWatch({ enabled });
+      const [r, asr] = await Promise.all([
+        setDesktopHotWatch({ enabled }),
+        enabled ? ocEnsureLocalAsr({ extensionPath: extRoot, background: true }).catch((e) => ({ state: "error", error: String(e?.message || e) })) : Promise.resolve(null)
+      ]);
       if (!enabled) await setDesktopVoiceHold(false).catch(() => {});
-      return sendJson(res, 200, { ok: r?.ok !== false, enabled });
+      return sendJson(res, 200, { ok: r?.ok !== false, enabled, asr });
     }
     if (p === "/fb/api/voice-hold") {
       const hold = body.hold !== false;

@@ -18,7 +18,7 @@
 import { OC_WEB_REMOTE_UI } from "./web-remote-ui.mjs";
 import { registerResidentListener, isResidentRequest } from './resident-web.mjs';
 import { serveDesktopModels } from "./full-web-models.mjs";
-import { invokeDesktopRemote, desktopControlEnabled } from "./desktop-control.mjs";
+import { invokeDesktopRemote, desktopControlEnabled, ocEnsureLocalAsr } from "./desktop-control.mjs";
 
 var ocWrCrypto = require("node:crypto");
 var ocWrFs = require("node:fs");
@@ -2847,6 +2847,7 @@ function ocCreateWebRemoteCore(deps) {
       checkCsrf(request);
       const ocLbHttp = process.getBuiltinModule ? process.getBuiltinModule("node:http") : require("node:http");
       const lbBase = String(process.env.ALLDE_SEE_NOW_ASR_BASE_URL || "http://127.0.0.1:8765/v1").replace(/\/+$/, "");
+      await ocEnsureLocalAsr({ baseUrl: lbBase }).catch((e) => { throw new OcWrHttpError(502, e instanceof Error ? e.message : String(e)); });
       const lb = await new Promise((resolve3, reject) => {
         const req = ocLbHttp.request(new URL(lbBase + "/loopback/start"), { method: "POST", timeout: 15000, headers: { "content-length": "0" } }, (res) => {
           const parts = []; res.on("data", (c) => parts.push(c));
@@ -2875,6 +2876,7 @@ function ocCreateWebRemoteCore(deps) {
       const qSource = ["mic", "mix", "system"].includes(qp("source")) ? qp("source") : "mic";
       const qLoop = qp("loop").replace(/[^a-f0-9]/g, "");
       const base = String(env.ALLDE_SEE_NOW_ASR_BASE_URL || "http://127.0.0.1:8765/v1").replace(/\/+$/, "");
+      await ocEnsureLocalAsr({ baseUrl: base }).catch((e) => { throw new OcWrHttpError(502, e instanceof Error ? e.message : String(e)); });
       const ctype = String(request.headers["content-type"] || "audio/webm").split(";")[0].trim().toLowerCase();
       const ext = ctype.includes("ogg") ? "ogg" : ctype.includes("mp4") || ctype.includes("aac") || ctype.includes("m4a") ? "m4a" : ctype.includes("wav") ? "wav" : ctype.includes("mpeg") ? "mp3" : "webm";
       const boundary = "----ocasr" + ocWrCrypto.randomBytes(12).toString("hex");

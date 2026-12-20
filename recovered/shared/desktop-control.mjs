@@ -6,6 +6,9 @@
 //   操控（desktop 权限）：desktop_act / desktop_uia / desktop_send_text / desktop_app
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
+import os from 'node:os';
 import path from 'node:path';
 
 const WINDOW_PARAM = { type: 'string', description: '目标窗口："hwnd:<id>"（来自 desktop_inspect view="windows" 或 desktop_see）、标题或进程名的一部分；不填 = 当前前台窗口。' };
@@ -596,4 +599,135 @@ export async function invokeDesktopRemote(cmd, args = {}, context = {}) {
   }
   const code = reply.code || 'FAILED';
   return { text: String(reply.text || code), structuredContent: { status: 'error', error_code: code, message: String(reply.text || '') }, isError: true };
+}
+
+// ---------- 本地 Hark ASR（faster-whisper）按需自启与预热 ----------
+const ocLocalAsrBoot = { ensuring: null, spawnedAt: 0 };
+
+function resolveHarkAsrPaths(extensionPath) {
+  const candidates = [
+    process.env.HARK_ASR_DIR,
+    extensionPath ? path.join(extensionPath, 'runtime', 'hark-asr') : '',
+    process.resourcesPath ? path.join(process.resourcesPath, 'app', 'extensions', 'allde', 'runtime', 'hark-asr') : ''
+  ].filter(Boolean);
+  let dir = candidates[0] || '';
+  for (const c of candidates) {
+    try {
+      if (fs.existsSync(path.join(c, 'hark-asr.vbs')) || fs.existsSync(path.join(c, 'start-asr.cmd'))) {
+        dir = c;
+        break;
+      }
+    } catch {}
+  }
+  const home = process.env.HARK_ASR_HOME || path.join(process.env.LOCALAPPDATA || os.homedir(), 'AllDe', 'hark-asr');
+  const logFile = process.env.HARK_ASR_DIR && dir === process.env.HARK_ASR_DIR ? path.join(dir, 'asr.log') : path.join(home, 'asr.log');
+  return {
+    dir,
+    vbs: dir ? path.join(dir, 'hark-asr.vbs') : '',
+    cmd: dir ? path.join(dir, 'start-asr.cmd') : '',
+    logFile
+  };
+}
+
+export async function ocPingLocalAsr(baseUrl) {
+  const base = String(baseUrl || process.env.ALLDE_SEE_NOW_ASR_BASE_URL || 'http://127.0.0.1:8765/v1').replace(/\/+$/, '');
+  let u;
+  try { u = new URL(base); } catch { return { state: 'down', base }; }
+  if (!/^(127\.0\.0\.1|localhost|::1|\[::1\])$/i.test(u.hostname)) {
+    return { state: 'ready', loaded: true, remote: true, base };
+  }
+  const mod = u.protocol === 'https:' ? https : http;
+  return await new Promise((resolve) => {
+    const req = mod.request({
+      hostname: u.hostname,
+      port: u.port || (u.protocol === 'https:' ? 443 : 80),
+      path: '/health',
+      method: 'GET',
+      timeout: 2000,
+      agent: false
+    }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        if ((res.statusCode || 500) >= 400) return resolve({ state: 'down', base });
+        try {
+          const j = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          if (j.download && j.download.state === 'failed') return resolve({ state: 'failed', error: String(j.download.error || ''), base });
+          if (j.download && j.download.state === 'downloading') return resolve({ state: 'downloading', percent: Number(j.download.percent) || 0, base });
+          if (j.loaded) return resolve({ state: 'ready', loaded: true, device: String(j.device || ''), base });
+          if (j.ok) return resolve({ state: 'loading', loaded: false, base });
+          resolve({ state: 'loading', loaded: false, base });
+        } catch {
+          resolve({ state: 'loading', loaded: false, base });
+        }
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', () => resolve({ state: 'down', base }));
+    req.end();
+  });
+}
+
+export async function ocEnsureLocalAsr(opts = {}) {
+  const base = String(opts.baseUrl || process.env.ALLDE_SEE_NOW_ASR_BASE_URL || 'http://127.0.0.1:8765/v1').replace(/\/+$/, '');
+  let st = await ocPingLocalAsr(base);
+  if (st.state === 'ready' || (st.state === 'loading' && !opts.waitLoaded)) {
+    ocLocalAsrBoot.spawnedAt = 0;
+    return st;
+  }
+  const paths = resolveHarkAsrPaths(opts.extensionPath);
+  if (!ocLocalAsrBoot.ensuring) {
+    ocLocalAsrBoot.ensuring = (async () => {
+      let cur = await ocPingLocalAsr(base);
+      if (cur.state === 'down' && Date.now() - ocLocalAsrBoot.spawnedAt > 45000) {
+        if (paths.vbs && fs.existsSync(paths.vbs)) {
+          ocLocalAsrBoot.spawnedAt = Date.now();
+          try {
+            const c = spawn('wscript.exe', ['//B', '//Nologo', paths.vbs], { detached: true, stdio: 'ignore', windowsHide: true });
+            c.on('error', () => {});
+            c.unref();
+          } catch {}
+        } else if (paths.cmd && fs.existsSync(paths.cmd)) {
+          ocLocalAsrBoot.spawnedAt = Date.now();
+          try {
+            const c = spawn('cmd.exe', ['/d', '/s', '/c', paths.cmd], { detached: true, stdio: 'ignore', windowsHide: true });
+            c.on('error', () => {});
+            c.unref();
+          } catch {}
+        }
+      }
+      for (let i = 0; i < 120; i++) {
+        await new Promise((r) => setTimeout(r, 350));
+        cur = await ocPingLocalAsr(base);
+        if (cur.state === 'ready' || cur.state === 'loading') {
+          ocLocalAsrBoot.spawnedAt = 0;
+          return cur;
+        }
+        if (cur.state === 'failed') {
+          ocLocalAsrBoot.spawnedAt = 0;
+          throw new Error('本地语音模型准备失败：' + (cur.error || '未知错误') + '。日志：' + paths.logFile);
+        }
+        if (cur.state === 'downloading' && i >= 8) {
+          throw new Error('首次使用正在下载本地语音识别模型（约 1.6GB，已完成 ' + (cur.percent || 0) + '%），请稍候再试。');
+        }
+      }
+      ocLocalAsrBoot.spawnedAt = 0;
+      throw new Error((!process.env.HARK_ASR_DIR && cur.state === 'down'
+        ? '首次使用正在后台安装本地语音组件（Python 与 faster-whisper 依赖），可能需要 1～3 分钟，请稍候再试。'
+        : '本地语音识别服务启动超时（' + base + '）。') + ' 日志：' + paths.logFile);
+    })().finally(() => { ocLocalAsrBoot.ensuring = null; });
+  }
+  if (opts.background) {
+    ocLocalAsrBoot.ensuring.catch(() => {});
+    return st.state === 'down' ? { state: 'starting', loaded: false, base } : st;
+  }
+  st = await ocLocalAsrBoot.ensuring;
+  if (opts.waitLoaded && st.state === 'loading') {
+    for (let i = 0; i < 45; i++) {
+      await new Promise((r) => setTimeout(r, 400));
+      st = await ocPingLocalAsr(base);
+      if (st.state === 'ready') break;
+    }
+  }
+  return st;
 }
