@@ -26,7 +26,7 @@ import {
   MEMBER_CONFIRM_KINDS
 } from './member-custom.mjs';
 import { claimFiles } from './collab-ports.mjs';
-import { formatAiExchangeMarkdownCard } from './allde-ai-bus.mjs';
+import { formatAiExchangeMarkdownCard, formatAiExchangeReplyMarkdown, formatAiExchangeSentMarkdown } from './allde-ai-bus.mjs';
 
 const MENTION_KEYWORD_RE = /(?:^|[\s(（,，])[@#](codebase|git|changes|diff|problems|errors)(?=$|[\s,，.。:：;；!?！？)）])/gi;
 const MENTION_FILE_RE = /(?:^|[\s(（,，])@((?:[\w.\-\u3400-\u9fff]+[\\/])*[\w.\-\u3400-\u9fff]+\.[A-Za-z0-9]{1,10})(?=$|[\s,，。:：;；!?！？)）])/g;
@@ -2018,7 +2018,51 @@ export async function runCollabMemberTurn({
     ? globalThis.__ocSenderExchangeHandlers
     : (globalThis.__ocSenderExchangeHandlers = new Map());
   exMap.set(owner, (exchange) => {
+    if (!exchange) return;
+    closeActiveThink();
+    lastOtherAt = Date.now();
+    if (exchange.phase === 'sent') {
+      traceItems.push({
+        k: 'ai_exchange',
+        id: String(exchange.id || ''),
+        phase: 'sent',
+        markdown: formatAiExchangeSentMarkdown(exchange)
+      });
+      mark();
+      emitLive();
+      return;
+    }
     aiExchanges.push(exchange);
+    if (exchange.phase === 'reply') {
+      const lastTrace = traceItems.at(-1);
+      if (lastTrace && lastTrace.k === 'ai_exchange' && lastTrace.id === String(exchange.id || '')) {
+        lastTrace.phase = 'full';
+        lastTrace.markdown = formatAiExchangeMarkdownCard(exchange);
+      } else {
+        const earlier = traceItems.find((x) => x.k === 'ai_exchange' && x.id === String(exchange.id || '') && x.phase === 'sent');
+        if (earlier) {
+          earlier.phase = 'settled';
+          earlier.markdown = formatAiExchangeSentMarkdown({ ...exchange, waited: false });
+        }
+        traceItems.push({
+          k: 'ai_exchange',
+          id: `${exchange.id || 'ax'}:reply`,
+          phase: 'reply',
+          markdown: formatAiExchangeReplyMarkdown(exchange)
+        });
+      }
+      mark();
+      emitLive();
+      return;
+    }
+    traceItems.push({
+      k: 'ai_exchange',
+      id: String(exchange.id || ''),
+      phase: 'full',
+      markdown: formatAiExchangeMarkdownCard(exchange)
+    });
+    mark();
+    emitLive();
   });
 
   try {
@@ -2298,6 +2342,10 @@ export async function runCollabMemberTurn({
                 closeActiveThink();
                 lastOtherAt = Date.now();
                 mark();
+                if (String(d.name || '') === 'allde_ai_chat' && String(d.arguments?.action || 'list') === 'send') {
+                  emitLive();
+                  return;
+                }
                 traceItems.push({
                   k: 'tool',
                   id: String(d.id || ''),
@@ -2518,7 +2566,7 @@ export async function runCollabMemberTurn({
     return y;
   }).filter(x => x.k !== 'think' || String(x.text || '').trim());
 
-  if (aiExchanges.length) {
+  if (aiExchanges.length && !cleanTrace.some((x) => x.k === 'ai_exchange')) {
     const cardsMd = aiExchanges.map(ex => formatAiExchangeMarkdownCard(ex)).join('');
     finalAnswer = finalAnswer ? `${cardsMd.trim()}\n\n${finalAnswer}` : cardsMd.trim();
   }

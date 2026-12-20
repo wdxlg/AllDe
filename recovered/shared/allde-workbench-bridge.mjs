@@ -344,6 +344,29 @@ const BRIDGE_CSS = `
 .monaco-workbench div.oc-ai-exchange-quote {
   margin: 0 0 6px var(--quote-inset);
 }
+.monaco-workbench .oc-ai-exchange-card.is-sending div.oc-ai-exchange-quote,
+.monaco-workbench .oc-ai-exchange-card.is-settled div.oc-ai-exchange-quote {
+  margin: 0;
+  max-width: min(94%, 74ch);
+}
+.monaco-workbench .oc-ai-exchange-card.is-sending div.oc-ai-exchange-quote::before,
+.monaco-workbench .oc-ai-exchange-card.is-settled div.oc-ai-exchange-quote::before {
+  display: none;
+}
+.oc-ax-waiting {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--vscode-descriptionForeground, #9d9d9d);
+}
+.oc-ax-waiting .codicon {
+  font-size: 12px !important;
+}
+.oc-ai-exchange-card.is-settled .oc-ax-waiting {
+  display: none !important;
+}
 .oc-ax-quote-btn {
   display: flex;
   flex-direction: column;
@@ -711,10 +734,14 @@ function parseJumpHref(href) {
     const target = u.searchParams.get("target") || "";
     if (!target) return null;
     return {
+      id: u.searchParams.get("id") || "",
+      phase: u.searchParams.get("phase") || "full",
       target,
       surface: u.searchParams.get("surface") || "AI",
       name: u.searchParams.get("name") || target,
-      createdNew: u.searchParams.get("new") === "1"
+      createdNew: u.searchParams.get("new") === "1",
+      waited: u.searchParams.get("waited") !== "0",
+      q: u.searchParams.get("q") || ""
     };
   } catch {
     return null;
@@ -726,8 +753,12 @@ function getAnchorHref(a) {
   return String(a.dataset?.href || a.getAttribute?.("data-href") || a.getAttribute?.("href") || "");
 }
 
+function isEndHref(href) {
+  return String(href || "").startsWith(AI_EXCHANGE_END_HREF);
+}
+
 /**
- * 将发送方回复流中的跨会话引用块 + 回复内容升级为原生引用式对话卡片（点击跳转目标会话）
+ * 将发送方回复流中的跨会话引用块（支持 phase=sent 即刻渲染 + phase=reply 实时贴合/跨步骤配对）升级为原生对话框卡片
  */
 export function hydrateAllDeAiExchangeDom(rootNode, commandService) {
   if (!rootNode?.querySelectorAll) return false;
@@ -738,9 +769,8 @@ export function hydrateAllDeAiExchangeDom(rootNode, commandService) {
     : (rootNode.querySelector(".rendered-markdown") || rootNode);
 
   let changed = false;
-  // 清理残余空锚点
   for (const endLink of Array.from(mdRoot.querySelectorAll("a"))) {
-    if (getAnchorHref(endLink) === AI_EXCHANGE_END_HREF && !endLink.closest("blockquote")) {
+    if (isEndHref(getAnchorHref(endLink)) && !endLink.closest("blockquote")) {
       const parentP = endLink.parentElement;
       if (parentP && parentP.tagName === "P" && parentP.textContent.replace(/\u200b/g, "").trim() === "") {
         parentP.dataset.ocAiExchangeEnd = "1";
@@ -748,57 +778,34 @@ export function hydrateAllDeAiExchangeDom(rootNode, commandService) {
     }
   }
 
-  const quotes = Array.from(mdRoot.querySelectorAll(":scope > blockquote"));
-  for (const bq of quotes) {
-    if (!bq.parentElement || bq.dataset.ocHydrated === "1") continue;
-    const firstLink = bq.querySelector("a");
-    const info = parseJumpHref(getAnchorHref(firstLink));
-    if (!info) continue;
+  const buildReplyWrap = (info, fullLabel, replyNodes) => {
+    const replyWrap = el(doc, "div", "oc-ai-exchange-reply");
+    const speakerBtn = el(doc, "button", "oc-ax-speaker");
+    speakerBtn.type = "button";
+    speakerBtn.dataset.aiBusTarget = info.target;
+    speakerBtn.title = `来自「${fullLabel}」的回复 · 点击跳转对话`;
+    speakerBtn.append(
+      el(doc, "span", "codicon codicon-comment-discussion"),
+      el(doc, "strong", "", info.name),
+      el(doc, "span", "oc-ax-speaker-surf", `· ${info.surface}`),
+      el(doc, "span", "oc-aiq-arr", "↗")
+    );
+    speakerBtn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      triggerOpenPeerSession(info.target, commandService);
+    };
+    replyWrap.appendChild(speakerBtn);
 
-    ensureAllDeBridgeStyles(doc);
-    bq.dataset.ocHydrated = "1";
-    changed = true;
-
-    // 提取发送给对方的引用正文（剔除首行标题链接）
-    const cloneBq = bq.cloneNode(true);
-    const cloneLink = cloneBq.querySelector("a");
-    if (cloneLink) cloneLink.remove();
-    const sentText = String(cloneBq.textContent || "").replace(/^\s+|\s+$/g, "");
-
-    // 收集紧随其后的回复节点，直到遇到结束标记或下一张跨会话引用块
-    const replyNodes = [];
-    let cursor = bq.nextSibling;
-    while (cursor) {
-      const next = cursor.nextSibling;
-      if (cursor.nodeType === 1) {
-        const elNode = cursor;
-        if (elNode.dataset?.ocAiExchangeEnd === "1") {
-          elNode.remove();
-          break;
-        }
-        if (elNode.tagName === "BLOCKQUOTE") {
-          const nextLink = elNode.querySelector("a");
-          if (parseJumpHref(getAnchorHref(nextLink))) break;
-        }
-        const inlineEnd = Array.from(elNode.querySelectorAll?.("a") || []).find((a) => getAnchorHref(a) === AI_EXCHANGE_END_HREF);
-        if (inlineEnd) {
-          inlineEnd.remove();
-          if (String(elNode.textContent || "").replace(/\u200b/g, "").trim()) {
-            replyNodes.push(elNode);
-          } else {
-            elNode.remove();
-          }
-          break;
-        }
-      }
-      replyNodes.push(cursor);
-      cursor = next;
+    const replyBody = el(doc, "div", "oc-ax-reply-body");
+    for (const n of replyNodes) {
+      replyBody.appendChild(n);
     }
+    replyWrap.appendChild(replyBody);
+    return replyWrap;
+  };
 
-    const fullLabel = info.name.startsWith(info.surface) ? info.name : `${info.surface} · ${info.name}`;
-    const card = el(doc, "div", "oc-ai-exchange-card");
-
-    // 1. 顶部引用发送卡（点击跳转到目标对话）
+  const buildQuoteWrap = (info, fullLabel, sentText, showWaiting) => {
     const quoteWrap = el(doc, "div", "oc-ai-exchange-quote");
     const quoteBtn = el(doc, "button", "oc-ax-quote-btn");
     quoteBtn.type = "button";
@@ -828,40 +835,119 @@ export function hydrateAllDeAiExchangeDom(rootNode, commandService) {
       quoteBtn.appendChild(sentEl);
     }
 
+    if (showWaiting) {
+      const waitEl = el(doc, "div", "oc-ax-waiting");
+      waitEl.append(
+        el(doc, "span", "codicon codicon-loading codicon-modifier-spin"),
+        el(doc, "span", "", `正在等待「${info.name}」回复…`)
+      );
+      quoteBtn.appendChild(waitEl);
+    }
+
     quoteBtn.onclick = (e) => {
       e.preventDefault();
       e.stopPropagation();
       triggerOpenPeerSession(info.target, commandService);
     };
     quoteWrap.appendChild(quoteBtn);
-    card.appendChild(quoteWrap);
+    return quoteWrap;
+  };
 
-    // 2. 下方正常回复对话框
-    const replyWrap = el(doc, "div", "oc-ai-exchange-reply");
-    const speakerBtn = el(doc, "button", "oc-ax-speaker");
-    speakerBtn.type = "button";
-    speakerBtn.dataset.aiBusTarget = info.target;
-    speakerBtn.title = `来自「${fullLabel}」的回复 · 点击跳转对话`;
-    speakerBtn.append(
-      el(doc, "span", "codicon codicon-comment-discussion"),
-      el(doc, "strong", "", info.name),
-      el(doc, "span", "oc-ax-speaker-surf", `· ${info.surface}`),
-      el(doc, "span", "oc-aiq-arr", "↗")
-    );
-    speakerBtn.onclick = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      triggerOpenPeerSession(info.target, commandService);
-    };
-    replyWrap.appendChild(speakerBtn);
+  const quotes = Array.from(mdRoot.querySelectorAll(":scope > blockquote"));
+  for (const bq of quotes) {
+    if (!bq.parentElement || bq.dataset.ocHydrated === "1") continue;
+    const firstLink = bq.querySelector("a");
+    const info = parseJumpHref(getAnchorHref(firstLink));
+    if (!info) continue;
 
-    const replyBody = el(doc, "div", "oc-ax-reply-body");
-    for (const n of replyNodes) {
-      replyBody.appendChild(n);
+    ensureAllDeBridgeStyles(doc);
+    bq.dataset.ocHydrated = "1";
+    changed = true;
+
+    const cloneBq = bq.cloneNode(true);
+    const cloneLink = cloneBq.querySelector("a");
+    if (cloneLink) cloneLink.remove();
+    const sentText = String(cloneBq.textContent || "").replace(/^\s+|\s+$/g, "") || info.q || "";
+
+    const replyNodes = [];
+    let cursor = bq.nextSibling;
+    while (cursor) {
+      const next = cursor.nextSibling;
+      if (cursor.nodeType === 1) {
+        const elNode = cursor;
+        if (elNode.dataset?.ocAiExchangeEnd === "1") {
+          elNode.remove();
+          break;
+        }
+        if (elNode.tagName === "BLOCKQUOTE") {
+          const nextLink = elNode.querySelector("a");
+          if (parseJumpHref(getAnchorHref(nextLink))) break;
+        }
+        const inlineEnd = Array.from(elNode.querySelectorAll?.("a") || []).find((a) => isEndHref(getAnchorHref(a)));
+        if (inlineEnd) {
+          inlineEnd.remove();
+          if (String(elNode.textContent || "").replace(/\u200b/g, "").trim()) {
+            replyNodes.push(elNode);
+          } else {
+            elNode.remove();
+          }
+          break;
+        }
+      }
+      replyNodes.push(cursor);
+      cursor = next;
     }
-    replyWrap.appendChild(replyBody);
-    card.appendChild(replyWrap);
 
+    const fullLabel = info.name.startsWith(info.surface) ? info.name : `${info.surface} · ${info.name}`;
+
+    if (info.phase === "sent") {
+      for (const extra of replyNodes) {
+        if (extra.nodeType === 1 && !String(extra.textContent || "").trim()) extra.remove();
+      }
+      const card = el(doc, "div", info.waited ? "oc-ai-exchange-card is-sending" : "oc-ai-exchange-card is-settled");
+      if (info.id) card.dataset.exchangeId = info.id;
+      card.appendChild(buildQuoteWrap(info, fullLabel, sentText, info.waited));
+      bq.replaceWith(card);
+      continue;
+    }
+
+    if (info.phase === "reply") {
+      // 若上一兄弟节点即为同一 exchangeId 的发送卡，直接原地衔接成「引用 + 回复」双气泡
+      let prevEl = bq.previousElementSibling;
+      while (prevEl && prevEl.tagName === "P" && !prevEl.textContent.replace(/\u200b/g, "").trim()) {
+        const toRem = prevEl;
+        prevEl = prevEl.previousElementSibling;
+        toRem.remove();
+      }
+      if (info.id && prevEl?.classList?.contains("oc-ai-exchange-card") && prevEl.dataset.exchangeId === info.id && !prevEl.querySelector(".oc-ai-exchange-reply")) {
+        prevEl.classList.remove("is-sending", "is-settled");
+        prevEl.querySelector(".oc-ax-waiting")?.remove();
+        prevEl.appendChild(buildReplyWrap(info, fullLabel, replyNodes));
+        bq.remove();
+        continue;
+      }
+      // 跨步骤或并行穿插场景：消除同轮较早发送卡上的等待转圈，并在当前时序位置独立展示「引用 + 回复」
+      if (info.id) {
+        const turnScope = rootNode.closest?.(".interactive-item-container") || mdRoot;
+        for (const earlier of Array.from(turnScope.querySelectorAll(`.oc-ai-exchange-card[data-exchange-id="${info.id}"]`))) {
+          earlier.classList.remove("is-sending");
+          earlier.classList.add("is-settled");
+          earlier.querySelector(".oc-ax-waiting")?.remove();
+        }
+      }
+      const card = el(doc, "div", "oc-ai-exchange-card");
+      if (info.id) card.dataset.exchangeReplyId = info.id;
+      card.appendChild(buildQuoteWrap(info, fullLabel, sentText, false));
+      card.appendChild(buildReplyWrap(info, fullLabel, replyNodes));
+      bq.replaceWith(card);
+      continue;
+    }
+
+    // phase === "full"
+    const card = el(doc, "div", "oc-ai-exchange-card");
+    if (info.id) card.dataset.exchangeId = info.id;
+    card.appendChild(buildQuoteWrap(info, fullLabel, sentText, false));
+    card.appendChild(buildReplyWrap(info, fullLabel, replyNodes));
     bq.replaceWith(card);
   }
 

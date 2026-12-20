@@ -1824,7 +1824,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
       }else if(m.kind==='task'){const tRun=(data.tasks||[]).find(t=>t.id===m.taskId)?.status==='running';const card=taskCard(m);if(tRun)card.classList.add('is-running');col.append(card);}
       else{
         const msgAtts=renderMsgAttachments(m.attachments);if(msgAtts)col.append(msgAtts);
-        if(Array.isArray(m.trace)&&m.trace.length)col.append(traceView(m.trace,'tr:'+(m.id||m.time),false));
+        if(Array.isArray(m.trace)&&m.trace.length)col.append(...traceWithExchanges(m.trace,'tr:'+(m.id||m.time),false));
         const sp=splitCmds(m.text);if(sp.body.trim()){if(isAiPeer&&m.aiSender){const surf=String(m.aiSender.surfaceLabel||'AI').trim(),sn=String(m.aiSender.name||speakerName(m.from)).trim(),who=sn.startsWith(surf)?sn:`${surf} · ${sn}`;const qc=el('div',null,'tc-ai-quote-card'),qb=el('button',null,'tc-ai-quote-btn');qb.type='button';qb.title=`来自 AI 会话「${who}」· 点击跳转到该对话`;qb.append(el('span','来自 AI','tc-aiq-tag'),el('span',who,'tc-aiq-who'),el('span','↗','tc-aiq-arr'));qb.onclick=()=>act('teamOpenPeerSession',{target:m.aiSender}).catch(()=>{});qc.append(qb);col.append(qc);}const b=bubble(sp.body);if(m.to?.length)b.classList.add('private');col.append(b);}
         if(sp.cmds.length){const fb=foldBox('执行了 '+sp.cmds.length+' 条命令',('cmd:'+(m.id||m.time)),false);for(const c of sp.cmds){const r=el('div',null,'tc-cmdline');r.append(el('span',c.kind,'tc-cmd'),el('span',c.rest,'tc-cmdline-text'));fb.body.append(r);}col.append(fb.el);}
         const arts=renderArtifacts(m.artifacts);if(arts)col.append(arts);
@@ -1897,6 +1897,15 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
     else tail.replaceChildren('，用时 ',liveTime(start),' ···');
   }
   const phase=(e,period)=>{e.style.setProperty('--tc-phase',(-(performance.now()%period)).toFixed(0)+'ms');return e;};
+  function traceWithExchanges(trace,base,live){
+    const out=[];let grp=[],gi=0;
+    const flush=()=>{if(grp.length){out.push(traceView(grp,base+':g'+(gi++),live));grp=[];}};
+    for(const it of trace||[]){
+      if(it&&it.k==='ai_exchange'&&it.markdown){flush();const b=bubble(it.markdown);b.classList.add('tc-ax-top-host');out.push(b);}
+      else grp.push(it);
+    }
+    flush();return out;
+  }
   function traceView(trace,base,live){const wrap=el('div',null,'tc-trace-list');trace.forEach((it,i)=>{const key=base+'#'+i,running=live&&(it.k==='think'?(it.live||(!it.done&&i===trace.length-1)):it.running);
       const kindCls=it.k==='subagent'?'subagent':it.k==='tool'?'tool':'think';
       const d=el('details',null,'tc-trace '+kindCls+(running?' running':'')+(it.error||it.status==='error'?' error':''));d.open=traceOpen.has(key)||(running&&it.k==='think'&&!traceShut.has(key));
@@ -1937,7 +1946,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
         r={row,status,state,tail,body,start:x.startedAt,done:false};streamRows.set(k,r);}
       if(x.done&&!r.done&&revealed(x)){r.done=true;r.row.classList.add('tc-stream-done');r.state.textContent='已完成';r.tail.replaceChildren('，用时 '+turnDur(x.doneAt-x.startedAt));{const full=tcFullTime(x.doneAt);if(full)r.tail.title='完成于 '+full;}}
       else if(!x.done){const st=streamState(x);if(r.state.textContent!==st)r.state.textContent=st;liveTail(r.tail,st,x.trace,x.startedAt);}
-      if(!x.done||!r.done){const vis=String(x.text||'').slice(0,Math.floor(x.shown||0)),sp=splitCmds(vis),parts=[];if(x.taskCard?.todos?.length)parts.push(replyTaskCard(x.taskCard));if(x.trace?.length)parts.push(traceView(x.trace,'st:'+x.memberId+'|'+x.channel,true));if(sp.body.trim())parts.push(phase(bubble(sp.body),1000));if(sp.cmds.length)parts.push(el('div','执行了 '+sp.cmds.length+' 条命令','tc-stream-cmds'));r.body.replaceChildren(...parts);}
+      if(!x.done||!r.done){const vis=String(x.text||'').slice(0,Math.floor(x.shown||0)),sp=splitCmds(vis),parts=[];if(x.taskCard?.todos?.length)parts.push(replyTaskCard(x.taskCard));if(x.trace?.length)parts.push(...traceWithExchanges(x.trace,'st:'+x.memberId+'|'+x.channel,true));if(sp.body.trim())parts.push(phase(bubble(sp.body),1000));if(sp.cmds.length)parts.push(el('div','执行了 '+sp.cmds.length+' 条命令','tc-stream-cmds'));r.body.replaceChildren(...parts);}
       if(r.row.parentNode!==box)box.append(r.row);}
     if(atBottom)list.scrollTop=list.scrollHeight;}
   let streamRaf=0;const drawStreamsSoon=()=>{if(streamRaf)return;streamRaf=requestAnimationFrame(()=>{streamRaf=0;drawStreams();});};
@@ -2022,31 +2031,52 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
     return out;}
   function hydrateTcAiExchanges(mdRoot){
     const JUMP_PRE='https://allde-ai-bus.local/jump',END_HREF='https://allde-ai-bus.local/end';
-    for(const a of [...mdRoot.querySelectorAll('a')]){if(a.getAttribute('href')===END_HREF&&!a.closest('blockquote')){const p=a.parentElement;if(p&&p.textContent.replace(/\u200b/g,'').trim()==='')p.dataset.tcAxEnd='1';}}
+    for(const a of [...mdRoot.querySelectorAll('a')]){if(String(a.getAttribute('href')||'').startsWith(END_HREF)&&!a.closest('blockquote')){const p=a.parentElement;if(p&&p.textContent.replace(/\u200b/g,'').trim()==='')p.dataset.tcAxEnd='1';}}
     for(const bq of [...mdRoot.querySelectorAll(':scope > blockquote')]){
       const firstA=bq.querySelector('a'),href=firstA?String(firstA.getAttribute('href')||''):'';
       if(!href.startsWith(JUMP_PRE))continue;
-      let target='',surface='AI',name='目标会话',isNew=false;
-      try{const u=new URL(href);target=u.searchParams.get('target')||'';surface=u.searchParams.get('surface')||'AI';name=u.searchParams.get('name')||target;isNew=u.searchParams.get('new')==='1';}catch{continue;}
+      let exId='',phaseMode='full',target='',surface='AI',name='目标会话',isNew=false,waited=true,qFallback='';
+      try{const u=new URL(href);exId=u.searchParams.get('id')||'';phaseMode=u.searchParams.get('phase')||'full';target=u.searchParams.get('target')||'';surface=u.searchParams.get('surface')||'AI';name=u.searchParams.get('name')||target;isNew=u.searchParams.get('new')==='1';waited=u.searchParams.get('waited')!=='0';qFallback=u.searchParams.get('q')||'';}catch{continue;}
       if(!target)continue;
       const clone=bq.cloneNode(true);clone.querySelector('a')?.remove();
-      const sentText=String(clone.textContent||'').trim();
+      const sentText=String(clone.textContent||'').trim()||qFallback;
       const replyNodes=[];let cur=bq.nextSibling;
-      while(cur){const nxt=cur.nextSibling;if(cur.nodeType===1){if(cur.dataset?.tcAxEnd==='1'){cur.remove();break;}if(cur.tagName==='BLOCKQUOTE'&&String(cur.querySelector('a')?.getAttribute('href')||'').startsWith(JUMP_PRE))break;const endIn=[...cur.querySelectorAll('a')].find(x=>x.getAttribute('href')===END_HREF);if(endIn){endIn.remove();if(cur.textContent.replace(/\u200b/g,'').trim())replyNodes.push(cur);else cur.remove();break;}}replyNodes.push(cur);cur=nxt;}
+      while(cur){const nxt=cur.nextSibling;if(cur.nodeType===1){if(cur.dataset?.tcAxEnd==='1'){cur.remove();break;}if(cur.tagName==='BLOCKQUOTE'&&String(cur.querySelector('a')?.getAttribute('href')||'').startsWith(JUMP_PRE))break;const endIn=[...cur.querySelectorAll('a')].find(x=>String(x.getAttribute('href')||'').startsWith(END_HREF));if(endIn){endIn.remove();if(cur.textContent.replace(/\u200b/g,'').trim())replyNodes.push(cur);else cur.remove();break;}}replyNodes.push(cur);cur=nxt;}
       const who=name.startsWith(surface)?name:`${surface} · ${name}`;
-      const card=el('div',null,'tc-ai-exchange-card'),qWrap=el('div',null,'tc-ai-exchange-quote'),qBtn=el('button',null,'tc-ax-quote-btn');
-      qBtn.type='button';qBtn.title=`跳转到「${who}」`;
-      const qTop=el('div',null,'tc-ax-top');qTop.append(el('span','发往 AI','tc-aiq-tag'),el('span',who,'tc-aiq-who'));
-      if(isNew)qTop.append(el('span','新建','tc-aiq-new'));
-      qTop.append(el('span','查看对话 ↗','tc-ax-hint'));qBtn.append(qTop);
-      if(sentText)qBtn.append(el('div',sentText,'tc-ax-sent'));
-      qBtn.onclick=()=>act('teamOpenPeerSession',{target}).catch(()=>{});
-      qWrap.append(qBtn);
-      const rWrap=el('div',null,'tc-ai-exchange-reply'),spk=el('button',null,'tc-ax-speaker');
-      spk.type='button';spk.append(el('strong',name),el('span',`· ${surface}`,'tc-ax-surf'),el('span','↗','tc-aiq-arr'));
-      spk.onclick=()=>act('teamOpenPeerSession',{target}).catch(()=>{});
-      const rBody=el('div',null,'tc-ax-body');for(const n of replyNodes)rBody.append(n);
-      rWrap.append(spk,rBody);card.append(qWrap,rWrap);bq.replaceWith(card);
+      const mkQuote=(showWait)=>{
+        const qWrap=el('div',null,'tc-ai-exchange-quote'),qBtn=el('button',null,'tc-ax-quote-btn');
+        qBtn.type='button';qBtn.title=`跳转到「${who}」`;
+        const qTop=el('div',null,'tc-ax-top');qTop.append(el('span','发往 AI','tc-aiq-tag'),el('span',who,'tc-aiq-who'));
+        if(isNew)qTop.append(el('span','新建','tc-aiq-new'));
+        qTop.append(el('span','查看对话 ↗','tc-ax-hint'));qBtn.append(qTop);
+        if(sentText)qBtn.append(el('div',sentText,'tc-ax-sent'));
+        if(showWait)qBtn.append(el('div',`正在等待「${name}」回复…`,'tc-ax-wait'));
+        qBtn.onclick=()=>act('teamOpenPeerSession',{target}).catch(()=>{});
+        qWrap.append(qBtn);return qWrap;
+      };
+      const mkReply=()=>{
+        const rWrap=el('div',null,'tc-ai-exchange-reply'),spk=el('button',null,'tc-ax-speaker');
+        spk.type='button';spk.append(el('strong',name),el('span',`· ${surface}`,'tc-ax-surf'),el('span','↗','tc-aiq-arr'));
+        spk.onclick=()=>act('teamOpenPeerSession',{target}).catch(()=>{});
+        const rBody=el('div',null,'tc-ax-body');for(const n of replyNodes)rBody.append(n);
+        rWrap.append(spk,rBody);return rWrap;
+      };
+      if(phaseMode==='sent'){
+        const card=el('div',null,'tc-ai-exchange-card '+(waited?'is-sending':'is-settled'));
+        if(exId)card.dataset.exchangeId=exId;
+        card.append(mkQuote(waited));bq.replaceWith(card);continue;
+      }
+      if(phaseMode==='reply'){
+        let prevEl=bq.previousElementSibling;
+        while(prevEl&&!prevEl.textContent.replace(/\u200b/g,'').trim()){const rm=prevEl;prevEl=prevEl.previousElementSibling;rm.remove();}
+        if(exId&&prevEl?.classList?.contains('tc-ai-exchange-card')&&prevEl.dataset.exchangeId===exId&&!prevEl.querySelector('.tc-ai-exchange-reply')){
+          prevEl.classList.remove('is-sending','is-settled');prevEl.querySelector('.tc-ax-wait')?.remove();
+          prevEl.append(mkReply());bq.remove();continue;
+        }
+      }
+      const card=el('div',null,'tc-ai-exchange-card');
+      if(exId)card.dataset.exchangeId=exId;
+      card.append(mkQuote(false),mkReply());bq.replaceWith(card);
     }
     for(const left of [...mdRoot.querySelectorAll('[data-tc-ax-end="1"]')])left.remove();
   }

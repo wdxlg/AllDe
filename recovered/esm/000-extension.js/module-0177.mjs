@@ -26,7 +26,7 @@ import { GOAL_USAGE, goalMaxRounds, goalRoundPrompt, goalSelfVerdict, parseGoalR
 import { installChatGoals } from './chat-goal-mode.mjs';
 import { recordUsage } from "./usage-ledger.mjs";
 import { diffCostMetrics, reportedCostView, costAwaitsQuotaRefresh, quotaTurnKey, arenaSessionRoute } from "./provider-insights.mjs";
-import { AI_PEER_VAR_PREFIX, extractAiPeerMetaFromTurn, formatAiExchangeMarkdownCard, formatAiPeerPromptEnvelope } from "./allde-ai-bus.mjs";
+import { AI_PEER_VAR_PREFIX, extractAiPeerMetaFromTurn, formatAiExchangeMarkdownCard, formatAiExchangeReplyMarkdown, formatAiExchangeSentMarkdown, formatAiPeerPromptEnvelope } from "./allde-ai-bus.mjs";
 globalThis.__ocSenderExchangeHandlers ??= new Map();
 globalThis.__ocNotifySenderAiExchange = (payload) => {
   const map = globalThis.__ocSenderExchangeHandlers;
@@ -1174,6 +1174,7 @@ function pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, workspaceRo
     ? `allde-card:progress:${String(rawProgArgs?.id || rawProgArgs?.todo_id || "main")}`
     : `allde-card:${toolCallId}`;
   if (item.type === "tool_call_delta") {
+    if (toolName === "allde_ai_chat") return;
     const existing = toolInputs.get(toolCallId);
     if (existing && !existing.isStreamingArgs) return;
     const rawArgsText = typeof data.argumentsText === "string" ? data.argumentsText : "";
@@ -1199,6 +1200,9 @@ function pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, workspaceRo
     const args = data.arguments && typeof data.arguments === "object" ? data.arguments : data.raw_input && typeof data.raw_input === "object" ? data.raw_input : typeof data.arguments === "string" ? parseStreamingToolArgs(toolName, data.arguments) : {};
     const invocation2 = { toolName, args };
     toolInputs.set(toolCallId, invocation2);
+    if (toolName === "allde_ai_chat" && String(args?.action || "list") === "send") {
+      return;
+    }
     const presentation2 = createToolPresentation(invocation2, "", { isComplete: false, workspaceRoot: workspaceRoot3, useAllDeStyle });
     const part2 = new vscode19.ChatToolInvocationPart(toolName, presentationToolCallId);
     part2.enablePartialUpdate = true;
@@ -1234,6 +1238,10 @@ function pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, workspaceRo
   const resultTextVal = data.text ?? data.output ?? "";
   const isUpdateSuspend = /^\s*UPDATE_SUSPEND\b/.test(String(resultTextVal));
   const resultIsErr = !isUpdateSuspend && Boolean(data.isError ?? data.is_error);
+  if (toolName === "allde_ai_chat" && String(invocation?.args?.action || "") === "send" && !resultIsErr) {
+    toolInputs.delete(toolCallId);
+    return;
+  }
   const presentation = createToolPresentation(invocation, resultTextVal, {
     isComplete: true,
     isError: resultIsErr,
@@ -4940,16 +4948,20 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         goalRun = chatGoals.begin(ocThisSessionRes, request.prompt ?? prompt, token);
       }
       const ocIncomingAiPeerMeta = extractAiPeerMetaFromTurn(request) || (ocThisSessionRes ? await vscode19.commands.executeCommand("allde.chat.aiBus", { op: "getPeerMeta", sessionResource: ocThisSessionRes, requestId: request?.id, text: prompt }).catch(() => null) : null);
-      const ocPendingAiExchangeCards = [];
-      const flushPendingAiExchangeCards = () => {
-        if (!ocPendingAiExchangeCards.length || token.isCancellationRequested) return;
-        const cards = ocPendingAiExchangeCards.splice(0).join("");
-        try { stream.markdown(cards); } catch {}
-      };
+      const flushPendingAiExchangeCards = () => {};
       if (!textMerge && !backgroundRun) {
         const onExchange = (exchange) => {
           if (token.isCancellationRequested) return;
-          ocPendingAiExchangeCards.push(formatAiExchangeMarkdownCard(exchange));
+          ocDutyLiveEntry?.flushStream?.();
+          try { const ocRest = ocTextToolFilter.flush(); if (ocRest) stream.markdown(ocRest); } catch {}
+          closeOpenThinking();
+          const mdChunk = exchange?.phase === "sent"
+            ? formatAiExchangeSentMarkdown(exchange)
+            : exchange?.phase === "reply"
+              ? formatAiExchangeReplyMarkdown(exchange)
+              : formatAiExchangeMarkdownCard(exchange);
+          try { stream.markdown(mdChunk); } catch {}
+          markNextThinkingStart();
         };
         if (ocThisSessionRes) globalThis.__ocSenderExchangeHandlers.set(ocThisSessionRes, onExchange);
         if (chatTaskOwnerId) globalThis.__ocSenderExchangeHandlers.set(chatTaskOwnerId, onExchange);

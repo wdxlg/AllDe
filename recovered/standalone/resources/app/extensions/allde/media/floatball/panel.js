@@ -286,7 +286,7 @@
     const JUMP_PRE = "https://allde-ai-bus.local/jump";
     const END_HREF = "https://allde-ai-bus.local/end";
     for (const a of Array.from(mdRoot.querySelectorAll("a"))) {
-      if (a.getAttribute("href") === END_HREF && !a.closest("blockquote")) {
+      if (String(a.getAttribute("href") || "").startsWith(END_HREF) && !a.closest("blockquote")) {
         const p = a.parentElement;
         if (p && p.tagName === "P" && p.textContent.replace(/\u200b/g, "").trim() === "") p.dataset.fbAxEnd = "1";
       }
@@ -295,18 +295,22 @@
       const firstA = bq.querySelector("a");
       const href = firstA ? String(firstA.getAttribute("href") || "") : "";
       if (!href.startsWith(JUMP_PRE)) continue;
-      let target = "", surface = "AI", name = "目标会话", isNew = false;
+      let exId = "", phaseMode = "full", target = "", surface = "AI", name = "目标会话", isNew = false, waited = true, qFallback = "";
       try {
         const u = new URL(href);
+        exId = u.searchParams.get("id") || "";
+        phaseMode = u.searchParams.get("phase") || "full";
         target = u.searchParams.get("target") || "";
         surface = u.searchParams.get("surface") || "AI";
         name = u.searchParams.get("name") || target;
         isNew = u.searchParams.get("new") === "1";
+        waited = u.searchParams.get("waited") !== "0";
+        qFallback = u.searchParams.get("q") || "";
       } catch { continue; }
       if (!target) continue;
       const clone = bq.cloneNode(true);
       clone.querySelector("a")?.remove();
-      const sentText = String(clone.textContent || "").trim();
+      const sentText = String(clone.textContent || "").trim() || qFallback;
       const replyNodes = [];
       let cur = bq.nextSibling;
       while (cur) {
@@ -314,7 +318,7 @@
         if (cur.nodeType === 1) {
           if (cur.dataset?.fbAxEnd === "1") { cur.remove(); break; }
           if (cur.tagName === "BLOCKQUOTE" && String(cur.querySelector("a")?.getAttribute("href") || "").startsWith(JUMP_PRE)) break;
-          const endIn = Array.from(cur.querySelectorAll("a")).find((x) => x.getAttribute("href") === END_HREF);
+          const endIn = Array.from(cur.querySelectorAll("a")).find((x) => String(x.getAttribute("href") || "").startsWith(END_HREF));
           if (endIn) {
             endIn.remove();
             if (cur.textContent.replace(/\u200b/g, "").trim()) replyNodes.push(cur); else cur.remove();
@@ -325,18 +329,54 @@
         cur = nxt;
       }
       const whoLabel = name.startsWith(surface) ? name : `${surface} · ${name}`;
+      const mkQuote = (showWait) => {
+        const qWrap = el("div", "fb-ai-exchange-quote");
+        qWrap.innerHTML = `<button type="button" class="fb-ax-quote-btn" data-open-peer="${esc(target)}" title="${esc(`跳转到「${whoLabel}」`)}"><span class="fb-ax-top"><span class="fb-aiq-tag">发往 AI</span><span class="fb-aiq-who">${esc(whoLabel)}</span>${isNew ? '<span class="fb-aiq-new">新建</span>' : ""}<span class="fb-ax-hint">查看 ↗</span></span>${sentText ? `<span class="fb-ax-sent">${esc(sentText)}</span>` : ""}${showWait ? `<span class="fb-ax-wait">${VI.spin}<span>等待「${esc(name)}」回复…</span></span>` : ""}</button>`;
+        return qWrap;
+      };
+      const mkReply = () => {
+        const rWrap = el("div", "fb-ai-exchange-reply");
+        const spk = el("button", "fb-ax-speaker");
+        spk.type = "button";
+        spk.dataset.openPeer = target;
+        spk.innerHTML = `<strong>${esc(name)}</strong><span class="fb-ax-surf">· ${esc(surface)}</span><span class="fb-aiq-arr">↗</span>`;
+        const rBody = el("div", "fb-ax-body");
+        for (const n of replyNodes) rBody.appendChild(n);
+        rWrap.append(spk, rBody);
+        return rWrap;
+      };
+      if (phaseMode === "sent") {
+        const card = el("div", waited ? "fb-ai-exchange-card is-sending" : "fb-ai-exchange-card is-settled");
+        if (exId) card.dataset.exchangeId = exId;
+        card.appendChild(mkQuote(waited));
+        bq.replaceWith(card);
+        continue;
+      }
+      if (phaseMode === "reply") {
+        let prevEl = bq.previousElementSibling;
+        while (prevEl && prevEl.tagName === "P" && !prevEl.textContent.replace(/\u200b/g, "").trim()) {
+          const rm = prevEl;
+          prevEl = prevEl.previousElementSibling;
+          rm.remove();
+        }
+        if (exId && prevEl?.classList?.contains("fb-ai-exchange-card") && prevEl.dataset.exchangeId === exId && !prevEl.querySelector(".fb-ai-exchange-reply")) {
+          prevEl.classList.remove("is-sending", "is-settled");
+          prevEl.querySelector(".fb-ax-wait")?.remove();
+          prevEl.appendChild(mkReply());
+          bq.remove();
+          continue;
+        }
+        if (exId) {
+          for (const earlier of Array.from(mdRoot.querySelectorAll(`.fb-ai-exchange-card[data-exchange-id="${exId}"]`))) {
+            earlier.classList.remove("is-sending");
+            earlier.classList.add("is-settled");
+            earlier.querySelector(".fb-ax-wait")?.remove();
+          }
+        }
+      }
       const card = el("div", "fb-ai-exchange-card");
-      const qWrap = el("div", "fb-ai-exchange-quote");
-      qWrap.innerHTML = `<button type="button" class="fb-ax-quote-btn" data-open-peer="${esc(target)}" title="${esc(`跳转到「${whoLabel}」`)}"><span class="fb-ax-top"><span class="fb-aiq-tag">发往 AI</span><span class="fb-aiq-who">${esc(whoLabel)}</span>${isNew ? '<span class="fb-aiq-new">新建</span>' : ""}<span class="fb-ax-hint">查看 ↗</span></span>${sentText ? `<span class="fb-ax-sent">${esc(sentText)}</span>` : ""}</button>`;
-      const rWrap = el("div", "fb-ai-exchange-reply");
-      const spk = el("button", "fb-ax-speaker");
-      spk.type = "button";
-      spk.dataset.openPeer = target;
-      spk.innerHTML = `<strong>${esc(name)}</strong><span class="fb-ax-surf">· ${esc(surface)}</span><span class="fb-aiq-arr">↗</span>`;
-      const rBody = el("div", "fb-ax-body");
-      for (const n of replyNodes) rBody.appendChild(n);
-      rWrap.append(spk, rBody);
-      card.append(qWrap, rWrap);
+      if (exId) card.dataset.exchangeId = exId;
+      card.append(mkQuote(false), mkReply());
       bq.replaceWith(card);
     }
     for (const left of Array.from(mdRoot.querySelectorAll('[data-fb-ax-end="1"]'))) left.remove();

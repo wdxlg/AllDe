@@ -185,31 +185,80 @@ export function parseAiExchangeJumpUrl(href) {
     const target = u.searchParams.get("target") || "";
     if (!target) return null;
     return {
+      id: u.searchParams.get("id") || "",
+      phase: u.searchParams.get("phase") || "full",
       target,
       surface: u.searchParams.get("surface") || "AI",
       name: u.searchParams.get("name") || target,
       createdNew: u.searchParams.get("new") === "1",
-      waited: u.searchParams.get("waited") !== "0"
+      waited: u.searchParams.get("waited") !== "0",
+      q: u.searchParams.get("q") || ""
     };
   } catch {
     return null;
   }
 }
 
-/**
- * 生成发送方对话流内嵌展示卡片（原生引用条 + 正常回复对话框，全端自动升级为可点击跳转组件）
- */
-export function formatAiExchangeMarkdownCard(exchange) {
+function buildExchangeJumpUrl(exchange, phase = "full") {
   const surface = String(exchange.targetSurfaceLabel || SURFACE_LABELS[exchange.targetSurface] || "AI").trim();
   const name = String(exchange.targetName || exchange.targetId || "目标会话").trim();
   const targetId = String(exchange.targetId || "").trim();
   const params = new URLSearchParams();
+  if (exchange.id) params.set("id", String(exchange.id));
+  params.set("phase", phase);
   if (targetId) params.set("target", targetId);
   params.set("surface", surface);
   params.set("name", name);
   if (exchange.createdNew) params.set("new", "1");
   if (exchange.waited === false) params.set("waited", "0");
-  const jumpUrl = `${AI_EXCHANGE_JUMP_ORIGIN}?${params.toString()}`;
+  if (phase === "reply" && exchange.message) {
+    params.set("q", String(exchange.message).trim().slice(0, 180));
+  }
+  return { surface, name, jumpUrl: `${AI_EXCHANGE_JUMP_ORIGIN}?${params.toString()}` };
+}
+
+/**
+ * 阶段 1（发送瞬间即刻渲染，与正文同级并切分步骤）：展示发往目标 AI 的消息卡片与等待状态
+ */
+export function formatAiExchangeSentMarkdown(exchange) {
+  const { surface, name, jumpUrl } = buildExchangeJumpUrl(exchange, "sent");
+  const headerLabel = escapeMdLinkText(`${surface} · ${name}${exchange.createdNew ? " · 新建" : ""}`);
+  const sentLines = String(exchange.message || "").trim().split(/\r?\n/).map((l) => `> ${l}`).join("\n");
+  const endParams = new URLSearchParams();
+  if (exchange.id) endParams.set("id", String(exchange.id));
+  endParams.set("phase", "sent");
+  return [
+    `\n\n> [${headerLabel}](${jumpUrl})`,
+    sentLines || "> ",
+    "",
+    `[\u200b](${AI_EXCHANGE_END_HREF}?${endParams.toString()})\n\n`
+  ].join("\n");
+}
+
+/**
+ * 阶段 2（收到回复瞬间即刻渲染）：自动贴合在上方发送卡下方（或跨步骤独立引用回复）
+ */
+export function formatAiExchangeReplyMarkdown(exchange) {
+  const { surface, name, jumpUrl } = buildExchangeJumpUrl(exchange, "reply");
+  const headerLabel = escapeMdLinkText(`${surface} · ${name}`);
+  const replyText = String(exchange.reply || "").trim() || "已完成本轮对话。";
+  const endParams = new URLSearchParams();
+  if (exchange.id) endParams.set("id", String(exchange.id));
+  endParams.set("phase", "reply");
+  return [
+    `\n\n> [${headerLabel}](${jumpUrl})`,
+    "",
+    replyText,
+    "",
+    `[\u200b](${AI_EXCHANGE_END_HREF}?${endParams.toString()})\n\n`
+  ].join("\n");
+}
+
+/**
+ * 完整单次跨会话卡片（兼容单阶段输出与历史快照）
+ */
+export function formatAiExchangeMarkdownCard(exchange) {
+  const { surface, name, jumpUrl } = buildExchangeJumpUrl(exchange, "full");
   const headerLabel = escapeMdLinkText(`${surface} · ${name}${exchange.createdNew ? " · 新建" : ""}`);
   const sentLines = String(exchange.message || "").trim().split(/\r?\n/).map((l) => `> ${l}`).join("\n");
   const replyText = String(exchange.reply || "").trim() || (exchange.waited === false ? "已送达，未等待同步回复。" : "已完成本轮对话。");
@@ -539,6 +588,32 @@ export function createAllDeAiBus(deps = {}) {
     return { id, surface: "chat", sessionResource: id };
   }
 
+  async function resolveTargetDisplayName(targetInfo) {
+    if (targetInfo?.title && String(targetInfo.title).trim()) return String(targetInfo.title).trim();
+    if (!targetInfo) return "目标会话";
+    if (targetInfo.surface === "floatball") return "悬浮球助手";
+    if (targetInfo.surface === "blueprint") {
+      const info = globalThis.__ocBlueprintBusApi?.describeNode?.(targetInfo.nodeKey);
+      if (info) return `${String(info.projectGoal || "蓝图").slice(0, 32)} · ${info.nodeName || "节点"}`;
+      return "蓝图节点";
+    }
+    if (targetInfo.surface === "collab") {
+      const hit = (globalThis.__ocCollabBusApi?.listConversations?.() || []).find((x) => x.id === targetInfo.id);
+      if (hit?.title) return hit.title;
+      const tName = globalThis.__ocCollabBusApi?.teamName?.(targetInfo.teamId) || "团队协作";
+      return `${tName} · ${targetInfo.channel === "group" ? "群聊" : targetInfo.channel}`;
+    }
+    if (targetInfo.surface === "chat" && targetInfo.sessionResource) {
+      try {
+        const list = await vscode.commands.executeCommand("allde.chat.aiBus", { op: "list", includeArchived: true });
+        const hit = (list?.sessions || []).find((x) => String(x?.resource || "") === targetInfo.sessionResource);
+        if (hit?.title && hit.title.trim()) return hit.title.trim();
+      } catch {}
+      return "主对话";
+    }
+    return targetInfo.id || "目标会话";
+  }
+
   function resolvePersonaId(rawPersona) {
     if (!rawPersona) return "";
     const s = String(rawPersona).trim();
@@ -707,58 +782,7 @@ export function createAllDeAiBus(deps = {}) {
         let createdNew = false;
 
         if (targetInfo.createNew) {
-          const surf = targetInfo.surface;
-          if (surf === "blueprint") {
-            // 蓝图创建项目本身即可用 message 或 title 启动首轮节点对话，通过 bpApi.sendOrCreate 一步完成
-            const bpApi = globalThis.__ocBlueprintBusApi;
-            if (!bpApi) throw new Error("蓝图模块尚未初始化。");
-            const peerMeta = {
-              kind: "ai",
-              isHumanUser: false,
-              surface: caller.surface,
-              surfaceLabel: caller.surfaceLabel,
-              name: caller.name,
-              sessionId: caller.sessionId,
-              model: caller.model || "",
-              waited: waitForReply
-            };
-            const bpRes = await bpApi.sendToNode({
-              createNew: true,
-              goal: String(args.title || message.slice(0, 80)).trim(),
-              mode: ["direct", "plan", "think"].includes(args.mode) ? args.mode : "direct",
-              workspace: args.workspace || deps.defaultWorkspace?.() || "",
-              persona: resolvePersonaId(args.persona),
-              model: args.model,
-              message,
-              peerMeta,
-              waitForReply,
-              openInUi
-            });
-            const exchange = {
-              id: `ax_${crypto.randomUUID().slice(0, 8)}`,
-              at: new Date().toISOString(),
-              caller,
-              targetId: `blueprint:${bpRes.nodeKey}`,
-              targetSurface: "blueprint",
-              targetSurfaceLabel: "蓝图",
-              targetName: bpRes.targetName || "蓝图节点",
-              createdNew: true,
-              message,
-              reply: bpRes.reply || ""
-            };
-            recentExchanges.push(exchange);
-            if (recentExchanges.length > 100) recentExchanges.shift();
-            try { callCtx.onAiExchange?.(exchange); } catch {}
-            return okJson({
-              target: exchange.targetId,
-              target_surface: "blueprint",
-              target_name: exchange.targetName,
-              created_new: true,
-              delivered: true,
-              reply: exchange.reply
-            }, `已新建蓝图并向「${exchange.targetName}」发送消息，收到对方 AI 回复：`);
-          }
-          const created = await createConversation(surf, args, caller);
+          const created = await createConversation(targetInfo.surface, args, caller);
           targetInfo = parseCanonicalId(created.id);
           targetInfo.title = created.title;
           createdNew = true;
@@ -767,6 +791,27 @@ export function createAllDeAiBus(deps = {}) {
         if (targetInfo.id === caller.sessionId && waitForReply) {
           throw new Error("不能向当前自己所在的同一会话同步发消息（会导致自身等待自身死锁）。请指定其他已有会话 ID，或传 create_new=true 新建对话。");
         }
+
+        const exId = `ax_${crypto.randomUUID().slice(0, 8)}`;
+        const initialTargetName = await resolveTargetDisplayName(targetInfo);
+        const targetSurfaceLabel = SURFACE_LABELS[targetInfo.surface] || targetInfo.surface;
+
+        // 阶段 1：发送瞬间立即回调前端同级展示发送卡片（无需等待对方回复完成或本轮结束）
+        const sentExchange = {
+          id: exId,
+          phase: "sent",
+          waited: waitForReply,
+          at: new Date().toISOString(),
+          caller,
+          targetId: targetInfo.id,
+          targetSurface: targetInfo.surface,
+          targetSurfaceLabel,
+          targetName: initialTargetName,
+          createdNew,
+          message,
+          reply: ""
+        };
+        try { callCtx.onAiExchange?.(sentExchange); } catch {}
 
         const nextHop = (caller.hopDepth || 0) + 1;
         activeHopByTarget.set(targetInfo.id, nextHop);
@@ -834,14 +879,16 @@ export function createAllDeAiBus(deps = {}) {
             throw new Error(`未知的目标对话模块：${targetInfo.surface}`);
           }
 
-          const targetName = sendResult?.targetName || sendResult?.title || targetInfo.title || targetInfo.id;
+          const targetName = sendResult?.targetName || sendResult?.title || initialTargetName || targetInfo.id;
           const exchange = {
-            id: `ax_${crypto.randomUUID().slice(0, 8)}`,
+            id: exId,
+            phase: "reply",
+            waited: waitForReply,
             at: new Date().toISOString(),
             caller,
             targetId: targetInfo.id,
             targetSurface: targetInfo.surface,
-            targetSurfaceLabel: SURFACE_LABELS[targetInfo.surface] || targetInfo.surface,
+            targetSurfaceLabel,
             targetName,
             createdNew,
             message,
@@ -849,7 +896,9 @@ export function createAllDeAiBus(deps = {}) {
           };
           recentExchanges.push(exchange);
           if (recentExchanges.length > 100) recentExchanges.shift();
-          try { callCtx.onAiExchange?.(exchange); } catch {}
+          if (waitForReply) {
+            try { callCtx.onAiExchange?.(exchange); } catch {}
+          }
 
           return okJson({
             target: targetInfo.id,
@@ -861,6 +910,19 @@ export function createAllDeAiBus(deps = {}) {
             reply: exchange.reply,
             ...(sendResult?.error ? { warning: sendResult.error } : {})
           }, `已向「${exchange.targetSurfaceLabel} · ${targetName}」发送跨 AI 消息${waitForReply ? "，收到对方 AI 回复" : "（异步发送，未等待回复）"}：`);
+        } catch (sendErr) {
+          if (waitForReply) {
+            const errMsg = sendErr instanceof Error ? sendErr.message : String(sendErr);
+            try {
+              callCtx.onAiExchange?.({
+                ...sentExchange,
+                phase: "reply",
+                isError: true,
+                reply: `（目标会话暂未能完成回复：${errMsg}）`
+              });
+            } catch {}
+          }
+          throw sendErr;
         } finally {
           activeHopByTarget.delete(targetInfo.id);
         }
@@ -953,6 +1015,8 @@ export function createAllDeAiBus(deps = {}) {
     getRecentExchanges: () => recentExchanges.slice(),
     formatAiPeerPromptEnvelope,
     extractAiPeerMetaFromTurn,
+    formatAiExchangeSentMarkdown,
+    formatAiExchangeReplyMarkdown,
     formatAiExchangeMarkdownCard,
     parseAiExchangeJumpUrl
   };

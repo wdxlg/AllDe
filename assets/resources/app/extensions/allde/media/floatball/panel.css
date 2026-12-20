@@ -1199,6 +1199,11 @@ body.light .lv-pill { color: #005fb8; }
 .fb-ax-speaker:hover .fb-aiq-arr { opacity: 1; color: var(--link, #4daafc); }
 .fb-ai-exchange-card { display: flex; flex-direction: column; align-items: flex-start; margin: 8px 0 10px; }
 .fb-ai-exchange-quote { margin: 0 0 5px var(--quote-inset); }
+.fb-ai-exchange-card.is-sending .fb-ai-exchange-quote,
+.fb-ai-exchange-card.is-settled .fb-ai-exchange-quote { margin: 0; }
+.fb-ai-exchange-card.is-sending .fb-ai-exchange-quote::before,
+.fb-ai-exchange-card.is-settled .fb-ai-exchange-quote::before { display: none; }
+.fb-ax-wait { display: inline-flex; align-items: center; gap: 5px; margin-top: 2px; font-size: 11px; color: var(--muted); }
 .fb-ax-quote-btn { display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 6px 10px; border-radius: 8px; }
 .fb-ax-top { display: flex; align-items: center; gap: 6px; width: 100%; font-size: 11px; }
 .fb-ax-hint { margin-left: auto; font-size: 10.5px; color: var(--muted); }

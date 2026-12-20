@@ -167,7 +167,7 @@ var ChatMarkdownContentPart = class extends Disposable {
     }
     const enableMath = configurationService.getValue("chat.math.enabled" /* EnableMath */);
     const incrementalRenderingEnabled = configurationService.getValue("chat.experimental.incrementalRendering.enabled" /* IncrementalRendering */);
-    if (incrementalRenderingEnabled && isResponseVM(element) && fillInIncompleteTokens2 && !element.isComplete) {
+    if (incrementalRenderingEnabled && isResponseVM(element) && fillInIncompleteTokens2 && !element.isComplete && !markdown.content.value.includes("https://allde-ai-bus.local/")) {
       this._incrementalMorpher = this._register(instantiationService.createInstance(IncrementalDOMMorpher, this.domNode));
       this._register(this._incrementalMorpher.onDidDrain(() => this._onDidFinishRendering.fire()));
       this._incrementalMorpher.setRenderCallback((newMd) => {
@@ -628,7 +628,7 @@ var ChatMarkdownContentPart = class extends Disposable {
    *          re-render is needed.
    */
   tryIncrementalUpdate(newMarkdown) {
-    if (!this._incrementalMorpher) {
+    if (!this._incrementalMorpher || newMarkdown.content.value.includes("https://allde-ai-bus.local/")) {
       return false;
     }
     if (!equalsInlineReferences(newMarkdown.inlineReferences, this.markdown.inlineReferences)) {

@@ -16,6 +16,8 @@ import {
   MAX_AI_BUS_HOPS,
   extractAiPeerMetaFromTurn,
   formatAiPeerPromptEnvelope,
+  formatAiExchangeSentMarkdown,
+  formatAiExchangeReplyMarkdown,
   formatAiExchangeMarkdownCard,
   parseAiExchangeJumpUrl,
   createAllDeAiBus
@@ -379,6 +381,14 @@ test('allde_ai_chat interconnects Chat, Collab, Blueprint, and Floatball with st
     listConversations: () => [
       { id: 'blueprint:bp_1:node_1', nodeKey: 'bp_1:node_1', title: '支付重构蓝图 · 通用助手（ready）', busy: false }
     ],
+    async createConversation({ goal }) {
+      return {
+        projectId: 'bp_new',
+        nodeId: 'node_1',
+        nodeKey: 'bp_new:node_1',
+        title: `${goal || '新蓝图'} · 通用助手`
+      };
+    },
     async readConversation() { return { turns: [] }; },
     async sendToNode({ message, peerMeta, createNew, goal }) {
       receivedEnvelopes.push({ surface: 'blueprint', peerMeta, envelope: formatAiPeerPromptEnvelope(peerMeta, message) });
@@ -477,16 +487,59 @@ test('allde_ai_chat interconnects Chat, Collab, Blueprint, and Floatball with st
       assert.match(item.envelope, /并非人类用户本人发送/);
     }
 
-    // Verify sender UI exchange cards emitted for all 4 cross-surface conversations (clean quote + normal reply, no noisy HR/emojis)
-    assert.equal(senderCtx.exchanges.length, 4);
-    const cardMd = formatAiExchangeMarkdownCard(senderCtx.exchanges[0]);
+    // Verify two-phase immediate streaming: every send emits phase="sent" BEFORE reply finishes, followed by phase="reply"
+    assert.equal(senderCtx.exchanges.length, 8);
+    for (let i = 0; i < 8; i += 2) {
+      const sentEv = senderCtx.exchanges[i];
+      const replyEv = senderCtx.exchanges[i + 1];
+      assert.equal(sentEv.phase, 'sent');
+      assert.equal(replyEv.phase, 'reply');
+      assert.equal(sentEv.id, replyEv.id);
+      assert.equal(sentEv.targetId, replyEv.targetId);
+      assert.equal(sentEv.reply, '');
+      assert.ok(replyEv.reply.length > 0);
+    }
+
+    // Prove T=0ms emission happens BEFORE slow target AI finishes replying
+    let sawSentWhilePending = false;
+    let releaseSlowFb;
+    const slowFbDone = new Promise((r) => { releaseSlowFb = r; });
+    const prevFbSend = globalThis.__ocFloatBallBusApi.sendFromAi;
+    globalThis.__ocFloatBallBusApi.sendFromAi = async (opts) => {
+      await slowFbDone;
+      return prevFbSend(opts);
+    };
+    const liveEvents = [];
+    const inflightPromise = bus.execute({
+      action: 'send',
+      target: 'floatball:current',
+      message: '测试未回复前立即展示发送气泡'
+    }, {
+      callerIdentity: senderCtx.callerIdentity,
+      onAiExchange: (ev) => liveEvents.push(ev)
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    sawSentWhilePending = liveEvents.length === 1 && liveEvents[0].phase === 'sent';
+    assert.equal(sawSentWhilePending, true, 'phase=sent must fire immediately before target AI replies');
+    releaseSlowFb();
+    await inflightPromise;
+    assert.equal(liveEvents.length, 2);
+    assert.equal(liveEvents[1].phase, 'reply');
+
+    const sentMd = formatAiExchangeSentMarkdown(liveEvents[0]);
+    const replyMd = formatAiExchangeReplyMarkdown(liveEvents[1]);
+    const cardMd = formatAiExchangeMarkdownCard(senderCtx.exchanges[1]);
     assert.doesNotMatch(cardMd, /---|📤|📥|⇄/);
-    assert.match(cardMd, /https:\/\/allde-ai-bus\.local\/jump\?/);
+    const parsedSent = parseAiExchangeJumpUrl(sentMd.match(/\((https:\/\/allde-ai-bus\.local\/jump\?[^)]+)\)/)[1]);
+    const parsedReply = parseAiExchangeJumpUrl(replyMd.match(/\((https:\/\/allde-ai-bus\.local\/jump\?[^)]+)\)/)[1]);
+    assert.equal(parsedSent.phase, 'sent');
+    assert.equal(parsedReply.phase, 'reply');
+    assert.equal(parsedSent.id, parsedReply.id);
     const jumpMatch = cardMd.match(/\((https:\/\/allde-ai-bus\.local\/jump\?[^)]+)\)/);
     assert.ok(jumpMatch, 'cardMd should contain encoded jump URL');
     const parsedJump = parseAiExchangeJumpUrl(jumpMatch[1]);
     assert.ok(parsedJump);
-    assert.equal(parsedJump.target, senderCtx.exchanges[0].targetId);
+    assert.equal(parsedJump.target, senderCtx.exchanges[1].targetId);
     assert.equal(parsedJump.createdNew, true);
 
     // Verify openSession routes bidirectionally across chat / collab / blueprint / floatball

@@ -1711,11 +1711,29 @@ html body.tc-body #page-chat .tc-ax-speaker:hover .tc-aiq-arr {
   opacity: 1;
   color: var(--vscode-textLink-foreground, #3794ff);
 }
+html body.tc-body #page-chat .tc-bubble.tc-ax-top-host {
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
 html body.tc-body #page-chat .tc-ai-exchange-card {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   margin: 8px 0 10px;
+}
+html body.tc-body #page-chat .tc-ai-exchange-card.is-sending .tc-ai-exchange-quote,
+html body.tc-body #page-chat .tc-ai-exchange-card.is-settled .tc-ai-exchange-quote {
+  margin: 0;
+}
+html body.tc-body #page-chat .tc-ai-exchange-card.is-sending .tc-ai-exchange-quote::before,
+html body.tc-body #page-chat .tc-ai-exchange-card.is-settled .tc-ai-exchange-quote::before {
+  display: none;
+}
+html body.tc-body #page-chat .tc-ax-wait {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground, #9d9d9d);
 }
 html body.tc-body #page-chat .tc-ax-quote-btn {
   display: flex;
