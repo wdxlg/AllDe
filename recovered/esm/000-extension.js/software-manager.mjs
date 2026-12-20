@@ -1,14 +1,23 @@
-// software-manager.mjs — AllDe 纯粹 AI 运行依赖管理中心（零预置杂项清单、不扫全机无关软件）
-// 仅聚焦并管理 AI Agent 真正干活所需的命令行环境：
-// 1. 自动扫描本机已安装 Skill (SKILL.md + scripts/) 实际调用的命令依赖
-// 2. 自动扫描本机自定义命令行工具 (.allde/tools/*.json) 与 MCP 服务 (mcp.json / .mcp.json) 所需的运行时命令
-// 3. 用户在「按需安装 (winget)」或「登记本地程序」中主动为 AI 添加的工具
-// 更新检测仅匹配上述受管的 AI 环境依赖，绝不读取或展示本机无关的个人软件与游戏；探测到的目录实时热注入终端 PATH。
+// software-manager.mjs — AllDe 开发与创作软件环境中心
+// 数据由三路真实生产力来源动态合成（严禁扫描混入本机 Roblox、聊天软件等无关个人娱乐程序）：
+// 1. 线上开发与创作工具清单实时拉取（默认同步上游最新 软件.js：含基础工具、游戏开发 Godot/Tiled、3D Blender/OpenSCAD、音视频、设计与图表、文档，支持自定义远程源并做本地离线缓存）
+// 2. 本机已启用 Skill (SKILL.md + scripts/)、自定义命令行工具 (.allde/tools/*.json) 与 MCP 服务自动扫描出的命令依赖
+// 3. 用户在「在线扩展搜索 (winget)」或「登记本地程序」中主动纳入的开发/创作工具
+// 更新检测仅匹配上述生产力工具与 AI 依赖，绝不扫描展示本机无关软件；探测到的工具自动热注入终端 PATH（含跨文件名命令垫片，如 Godot_v*_console.exe → godot）。
 
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+
+export const DEFAULT_REMOTE_MANIFEST_URLS = [
+  "https://raw.githubusercontent.com/wbohui123-sys/blueprint/main/blueprint/packages/studio/src/%E8%BD%AF%E4%BB%B6.js"
+];
+
+const GITHUB_RAW_MIRRORS = [
+  (u) => u,
+  (u) => (u.startsWith("https://raw.githubusercontent.com/") ? `https://ghfast.top/${u}` : null)
+];
 
 // Shell builtins / POSIX coreutils / OS system tools / AllDe-bundled tools (git, bash) that should NEVER be treated as missing external software
 const IGNORED_SHELL_COMMANDS = new Set([
@@ -29,7 +38,7 @@ const IGNORED_SHELL_COMMANDS = new Set([
   "fc-list", "heif-convert", "systemctl", "journalctl", "ldconfig"
 ]);
 
-// Command-family normalization (NOT a static catalog: an entry only appears if a real SKILL.md / tool / MCP config invokes it)
+// Command-family normalization for scanned Skill / Tool / MCP commands
 const COMMAND_FAMILY_NORMALIZE = {
   python3: { command: "python", wingetId: "Python.Python.3.12", label: "Python", desc: "运行 Python 脚本与数据处理工具" },
   python: { command: "python", wingetId: "Python.Python.3.12", label: "Python", desc: "运行 Python 脚本与数据处理工具" },
@@ -49,6 +58,7 @@ const COMMAND_FAMILY_NORMALIZE = {
   go: { command: "go", wingetId: "GoLang.Go", label: "Go", desc: "Go 语言编译工具链" },
   ffmpeg: { command: "ffmpeg", wingetId: "Gyan.FFmpeg", label: "FFmpeg", desc: "音视频转码、裁剪、抽帧与混音" },
   ffprobe: { command: "ffmpeg", wingetId: "Gyan.FFmpeg", label: "FFmpeg", desc: "音视频转码、裁剪、抽帧与混音" },
+  godot: { command: "godot", wingetId: "GodotEngine.GodotEngine", label: "Godot", desc: "开源 2D / 3D 游戏引擎，支持命令行导出构建" },
   gs: { command: "gs", winCommand: "gswin64c", aliasPkg: "ghostscript", wingetId: "", label: "Ghostscript", desc: "PostScript 与 PDF 页面光栅化处理" },
   gswin64c: { command: "gs", winCommand: "gswin64c", aliasPkg: "ghostscript", wingetId: "", label: "Ghostscript", desc: "PostScript 与 PDF 页面光栅化处理" },
   ghostscript: { command: "gs", winCommand: "gswin64c", aliasPkg: "ghostscript", wingetId: "", label: "Ghostscript", desc: "PostScript 与 PDF 页面光栅化处理" },
@@ -123,7 +133,7 @@ function expandWildcardSegments(baseDir, segments) {
   return dirs;
 }
 
-export function findSoftwareExecutable(command, env = process.env, { platform = process.platform, winLocations = [], wingetId = "", customPath = "" } = {}) {
+export function findSoftwareExecutable(command, env = process.env, { platform = process.platform, winLocations = [], wingetId = "", customPath = "", ignoreDir = "" } = {}) {
   if (customPath && typeof customPath === "string") {
     const trimmed = customPath.trim();
     if (trimmed && canExecute(trimmed, platform)) return path.resolve(trimmed);
@@ -136,9 +146,18 @@ export function findSoftwareExecutable(command, env = process.env, { platform = 
 
   if (platform === "win32") {
     const localAppData = env.LOCALAPPDATA || joinPlatform(home, "AppData", "Local");
+    const shimDirLower = joinPlatform(home, ".allde", "bin").toLowerCase();
+    const extraIgnoreLower = ignoreDir ? path.win32.resolve(ignoreDir).toLowerCase() : "";
     const rawPath = env.PATH || env.Path || "";
     const searchDirs = [
-      ...rawPath.split(delim).map((s) => s.trim()).filter(Boolean),
+      ...rawPath
+        .split(delim)
+        .map((s) => s.trim())
+        .filter((s) => {
+          if (!s) return false;
+          const lo = s.toLowerCase();
+          return lo !== shimDirLower && (!extraIgnoreLower || lo !== extraIgnoreLower);
+        }),
       joinPlatform(localAppData, "Microsoft", "WinGet", "Links"),
       joinPlatform(localAppData, "Microsoft", "WindowsApps"),
       joinPlatform(home, ".local", "bin"),
@@ -201,8 +220,9 @@ export function findSoftwareExecutable(command, env = process.env, { platform = 
     return null;
   }
 
+  const shimDirPosix = joinPlatform(home, ".allde", "bin");
   const searchDirs = [
-    ...(env.PATH || "").split(delim).map((s) => s.trim()).filter(Boolean),
+    ...(env.PATH || "").split(delim).map((s) => s.trim()).filter((s) => s && s !== shimDirPosix && (!ignoreDir || s !== ignoreDir)),
     "/opt/homebrew/bin",
     "/usr/local/bin",
     joinPlatform(home, ".local", "bin"),
@@ -217,6 +237,106 @@ export function findSoftwareExecutable(command, env = process.env, { platform = 
     if (canExecute(candidate, platform)) return candidate;
   }
   return null;
+}
+
+// ── Dynamic Remote Manifest Parser (supports both Blueprint 软件.js source and JSON manifests) ──
+function normalizeCategoryLabel(rawCat) {
+  const c = String(rawCat || "").trim();
+  if (c === "游戏") return "游戏开发";
+  if (c === "3D") return "3D 与建模";
+  return c || "常用工具";
+}
+
+function parseBlueprintWinLocations(winBody) {
+  const locs = [];
+  if (!winBody) return locs;
+  const parseArgs = (rawArgs) =>
+    [...rawArgs.matchAll(/'([^']+)'|"([^"]+)"/g)].map((m) => m[1] ?? m[2]);
+
+  for (const m of winBody.matchAll(/包目录\(([^)]+)\)/g)) {
+    const args = parseArgs(m[1]);
+    if (args.length >= 2) {
+      locs.push({ root: "WinGetPackages", segments: [`${args[0]}_*`, ...args.slice(1)] });
+    }
+  }
+  for (const m of winBody.matchAll(/程序目录\(([^)]+)\)/g)) {
+    const args = parseArgs(m[1]);
+    if (args.length >= 1) {
+      locs.push({ root: "ProgramFiles", segments: args });
+    }
+  }
+  for (const m of winBody.matchAll(/\{\s*在\s*:\s*['"]([^'"]+)['"]\s*,\s*段\s*:\s*\[([^\]]+)\]\s*\}/g)) {
+    const rootName = m[1];
+    const args = parseArgs(m[2]);
+    if (rootName && args.length) {
+      locs.push({ root: rootName, segments: args });
+    }
+  }
+  return locs;
+}
+
+export function parseRemoteSoftwareManifest(rawText, sourceUrl = "") {
+  const text = String(rawText || "").replace(/^\uFEFF/, "").trim();
+  if (!text) return [];
+
+  if (text.startsWith("{") || text.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(text);
+      const arr = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.items) ? parsed.items : Array.isArray(parsed?.software) ? parsed.software : [];
+      return arr
+        .map((r) => {
+          if (!r || typeof r !== "object") return null;
+          const command = String(r.command || "").trim();
+          const wingetId = String(r.wingetId || r.id || "").trim();
+          const key = String(r.key || wingetId || command).trim().toLowerCase().replace(/[^a-z0-9._-]+/g, "-");
+          if (!key) return null;
+          return {
+            key,
+            category: normalizeCategoryLabel(r.category || "开发工具"),
+            name: String(r.name || key).trim(),
+            desc: String(r.desc || r.description || "").trim(),
+            command,
+            winCommand: String(r.winCommand || command).trim(),
+            wingetId,
+            brewPkg: String(r.brewPkg || key).trim(),
+            brewCask: Boolean(r.brewCask || r.cask),
+            winLocations: Array.isArray(r.winLocations) ? r.winLocations : [],
+            sourceUrl
+          };
+        })
+        .filter(Boolean);
+    } catch {}
+  }
+
+  const out = [];
+  const entryRe = /软\(\s*['"]([^'"]+)['"]\s*,\s*(?:\(\)\s*=>\s*译\(['"]([^'"]+)['"]\)|['"]([^'"]+)['"])\s*,\s*['"]([^'"]+)['"]\s*,\s*(?:\(\)\s*=>\s*译\(['"]([^'"]+)['"]\)|['"]([^'"]+)['"])\s*,\s*['"]([^'"]+)['"]\s*,\s*['"]([^'"]+)['"]\s*(?:,\s*(true|false))?(?:\s*,\s*\{([\s\S]*?)\}\s*\)|\s*\))/g;
+  let m;
+  while ((m = entryRe.exec(text)) !== null) {
+    const key = m[1].trim();
+    const category = normalizeCategoryLabel(m[2] ?? m[3] ?? "基础工具");
+    const name = m[4].trim();
+    const desc = (m[5] ?? m[6] ?? "").trim();
+    const command = m[7].trim();
+    const brewPkg = m[8].trim();
+    const brewCask = m[9] === "true";
+    const winBody = m[10] || "";
+    const idMatch = /\bid\s*:\s*['"]([^'"]+)['"]/.exec(winBody);
+    const cmdMatch = /(?:^|[,{\s])命令\s*:\s*['"]([^'"]+)['"]/.exec(winBody);
+    out.push({
+      key,
+      category,
+      name,
+      desc,
+      command,
+      winCommand: cmdMatch ? cmdMatch[1].trim() : command,
+      wingetId: idMatch ? idMatch[1].trim() : "",
+      brewPkg,
+      brewCask,
+      winLocations: parseBlueprintWinLocations(winBody),
+      sourceUrl
+    });
+  }
+  return out;
 }
 
 // ── Live SKILL.md & Bundled Scripts Dependency Scanner ──
@@ -400,7 +520,7 @@ export function scanInstalledSkillsDependencies({ skillRoots = [], disabledSkill
     seenSkillNames.add(normSkill);
 
     const enabled = !parsed.disabled && !offSet.has(normSkill);
-    if (!enabled) return true; // Skip disabled skills so disabled skills don't add unwanted dependencies!
+    if (!enabled) return true;
     scannedSkillCount++;
 
     const deps = extractSkillDependencies(raw, dir);
@@ -464,7 +584,7 @@ export function scanToolAndMcpDependencies({ toolDirs = [], mcpFiles = [] } = {}
 
   const recordToolCmd = (rawCmd, consumerLabel, reason) => {
     const first = String(rawCmd || "").trim().replace(/^["']|["']$/g, "");
-    if (!first || first.includes("/") || first.includes("\\") || first.startsWith(".")) return; // Ignore explicit absolute paths
+    if (!first || first.includes("/") || first.includes("\\") || first.startsWith(".")) return;
     const base = first.replace(/\.(?:exe|cmd|bat|com)$/i, "").toLowerCase();
     if (!/^[a-z0-9][a-z0-9._+-]{0,36}$/.test(base) || IGNORED_SHELL_COMMANDS.has(base)) return;
     const norm = COMMAND_FAMILY_NORMALIZE[base];
@@ -717,9 +837,9 @@ function normalizeExtraItem(raw) {
   const name = String(raw.name || wingetId || command || rawKey).trim().slice(0, 80);
   return {
     key: rawKey.slice(0, 80),
-    category: "手动添加",
+    category: normalizeCategoryLabel(raw.category || "自选与扩展").slice(0, 40),
     name,
-    desc: String(raw.desc || (wingetId ? `手动添加的 AI 运行工具 (${wingetId})` : "手动绑定的本地命令行工具")).trim().slice(0, 240),
+    desc: String(raw.desc || (wingetId ? `手动添加的开发/创作工具 (${wingetId})` : "手动绑定的本地命令行程序")).trim().slice(0, 240),
     command,
     winCommand: String(raw.winCommand || command).trim().slice(0, 64),
     wingetId,
@@ -809,9 +929,11 @@ export function createSoftwareManager({
   configFile = defaultConfigFile(),
   cacheFile = defaultCacheFile(),
   spawnImpl = spawn,
+  fetchImpl = globalThis.fetch,
   getSkillRoots = () => defaultSkillRootsResolver(env),
   getDisabledSkills = () => readDisabledSkillsList(env),
   getToolAndMcpPaths = () => defaultToolAndMcpPathsResolver(env),
+  defaultManifestUrls = DEFAULT_REMOTE_MANIFEST_URLS,
   injectProcessPath = true,
   onPathChanged = null
 } = {}) {
@@ -827,40 +949,39 @@ export function createSoftwareManager({
   let activeChild = null;
   let emitTimer = null;
   let activeSearchAbort = null;
+  let syncingManifest = false;
   let resolvingSkillPkgs = false;
   let disposed = false;
+  let manifestError = "";
   let managedVersions = { at: 0, checking: false, error: "", byId: new Map() };
   let lastInjectedDirsSig = "";
   const fsWatchers = [];
   let watchDebounce = null;
 
-  // Version 2 cache: ONLY stores resolved winget package IDs for unknown Skill commands (wipes any old v1 remoteItems)
   function loadCache() {
     try {
-      if (!fs.existsSync(cacheFile)) return { resolvedPkgs: {} };
+      if (!fs.existsSync(cacheFile)) return { remoteUpdatedAt: 0, remoteItems: [], resolvedPkgs: {} };
       const raw = JSON.parse(fs.readFileSync(cacheFile, "utf8").replace(/^\uFEFF/, ""));
-      if (raw?.version !== 2) {
-        return { resolvedPkgs: raw?.resolvedPkgs && typeof raw.resolvedPkgs === "object" ? raw.resolvedPkgs : {}, needsMigrationWrite: true };
-      }
+      const remoteItems = Array.isArray(raw?.remoteItems)
+        ? raw.remoteItems.map((r) => ({ ...r, category: normalizeCategoryLabel(r?.category) }))
+        : [];
       return {
+        remoteUpdatedAt: Number(raw?.remoteUpdatedAt) || 0,
+        remoteItems,
         resolvedPkgs: raw?.resolvedPkgs && typeof raw.resolvedPkgs === "object" ? raw.resolvedPkgs : {}
       };
     } catch {
-      return { resolvedPkgs: {} };
+      return { remoteUpdatedAt: 0, remoteItems: [], resolvedPkgs: {} };
     }
   }
 
   let memCache = loadCache();
-  if (memCache.needsMigrationWrite) {
-    delete memCache.needsMigrationWrite;
-    saveCache();
-  }
 
   function saveCache() {
     try {
       fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
       const tmp = `${cacheFile}.${process.pid}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify({ version: 2, resolvedPkgs: memCache.resolvedPkgs || {} }, null, 2) + "\n", "utf8");
+      fs.writeFileSync(tmp, JSON.stringify({ version: 3, ...memCache }, null, 2) + "\n", "utf8");
       fs.renameSync(tmp, cacheFile);
     } catch {}
   }
@@ -868,7 +989,7 @@ export function createSoftwareManager({
   function loadUserConfig() {
     try {
       if (!fs.existsSync(configFile)) {
-        return { customPaths: {}, extraItems: [] };
+        return { customPaths: {}, extraItems: [], manifestUrls: [...defaultManifestUrls] };
       }
       const raw = JSON.parse(fs.readFileSync(configFile, "utf8").replace(/^\uFEFF/, ""));
       const customPaths = {};
@@ -880,9 +1001,12 @@ export function createSoftwareManager({
       const extraItems = Array.isArray(raw?.extraItems)
         ? raw.extraItems.map(normalizeExtraItem).filter(Boolean)
         : [];
-      return { customPaths, extraItems };
+      const manifestUrls = Array.isArray(raw?.manifestUrls)
+        ? raw.manifestUrls.map((u) => String(u || "").trim()).filter((u) => /^https?:\/\//i.test(u))
+        : [...defaultManifestUrls];
+      return { customPaths, extraItems, manifestUrls };
     } catch {
-      return { customPaths: {}, extraItems: [] };
+      return { customPaths: {}, extraItems: [], manifestUrls: [...defaultManifestUrls] };
     }
   }
 
@@ -891,9 +1015,11 @@ export function createSoftwareManager({
     const tmp = `${configFile}.${process.pid}.tmp`;
     const payload = {
       version: 3,
+      manifestUrls: cfg.manifestUrls || [...defaultManifestUrls],
       customPaths: cfg.customPaths || {},
       extraItems: (cfg.extraItems || []).map((x) => ({
         key: x.key,
+        category: x.category,
         name: x.name,
         desc: x.desc,
         command: x.command,
@@ -915,54 +1041,86 @@ export function createSoftwareManager({
       disabledSkills: getDisabledSkills() || []
     });
     const toolMcpDeps = scanToolAndMcpDependencies(getToolAndMcpPaths() || {});
+    const remoteItems = cfg.manifestUrls.length > 0 && Array.isArray(memCache.remoteItems) ? memCache.remoteItems : [];
 
     const byKey = new Map();
     const unresolvedDeps = [];
 
-    const findExistingMatch = ({ key, command, wingetId }) => {
+    const findExistingMatch = ({ key, command, wingetId, brewPkg }) => {
       if (key && byKey.has(key)) return byKey.get(key);
       const widLo = wingetId ? wingetId.toLowerCase() : "";
       const cmdLo = command ? command.toLowerCase() : "";
+      const brewLo = brewPkg ? brewPkg.toLowerCase() : "";
       for (const item of byKey.values()) {
         if (widLo && item.wingetId && item.wingetId.toLowerCase() === widLo) return item;
         if (cmdLo && (item.command?.toLowerCase() === cmdLo || item.winCommand?.toLowerCase() === cmdLo)) return item;
+        if (brewLo && item.brewPkg && item.brewPkg.toLowerCase() === brewLo) return item;
       }
       return null;
     };
 
-    // 1. Live scanned SKILL.md dependencies
+    // 1. Online Productivity & Dev Tools Manifest (e.g. FFmpeg, Godot, Tiled, Blender, OpenSCAD, Poppler, uv, LibreOffice...)
+    for (const r of remoteItems) {
+      if (!r?.key) continue;
+      byKey.set(r.key, {
+        ...r,
+        category: normalizeCategoryLabel(r.category),
+        fromRemote: true,
+        fromSkill: false,
+        fromToolMcp: false,
+        userAdded: false,
+        skills: [],
+        toolConsumers: [],
+        skillReasons: []
+      });
+    }
+
+    // 2. Live scanned SKILL.md dependencies
     for (const dep of skillScan.dependencies) {
       const cachedPkg = memCache.resolvedPkgs?.[dep.key] || null;
       const knownNorm = COMMAND_FAMILY_NORMALIZE[dep.key];
       const effectiveWingetId = dep.wingetId || cachedPkg?.wingetId || "";
+      const existing = findExistingMatch({
+        key: dep.key,
+        command: dep.command,
+        wingetId: effectiveWingetId,
+        brewPkg: dep.brewPkg
+      });
       const skillNames = dep.skills.map((s) => s.name);
       const reasons = [...new Set(dep.skills.flatMap((s) => s.reasons || []))];
-      const needsLookup = Boolean(isWin && !effectiveWingetId && !knownNorm && (!cachedPkg?.checkedAt || Date.now() - cachedPkg.checkedAt > 24 * 3600 * 1000));
 
-      const entry = {
-        key: dep.key,
-        category: "Skill 依赖",
-        name: cachedPkg?.name || dep.label || dep.key,
-        desc: dep.desc || (reasons.length ? `由本机已安装 Skill 自动识别（${reasons.slice(0, 2).join("；")}）` : "本机已安装 Skill 所需的命令行工具"),
-        command: dep.command || cachedPkg?.command || dep.key,
-        winCommand: dep.winCommand || cachedPkg?.command || dep.command || dep.key,
-        wingetId: effectiveWingetId,
-        brewPkg: dep.brewPkg || dep.key,
-        brewCask: false,
-        winLocations: [],
-        fromSkill: true,
-        fromToolMcp: false,
-        userAdded: false,
-        skills: skillNames,
-        toolConsumers: [],
-        skillReasons: reasons,
-        resolvingWinget: Boolean(needsLookup && resolvingSkillPkgs)
-      };
-      byKey.set(entry.key, entry);
-      if (needsLookup) unresolvedDeps.push(dep);
+      if (existing) {
+        existing.fromSkill = true;
+        existing.skills = [...new Set([...(existing.skills || []), ...skillNames])];
+        existing.skillReasons = [...new Set([...(existing.skillReasons || []), ...reasons])];
+        if (!existing.wingetId && effectiveWingetId) existing.wingetId = effectiveWingetId;
+      } else {
+        const needsLookup = Boolean(isWin && !effectiveWingetId && !knownNorm && (!cachedPkg?.checkedAt || Date.now() - cachedPkg.checkedAt > 24 * 3600 * 1000));
+        byKey.set(dep.key, {
+          key: dep.key,
+          category: "Skill 依赖",
+          name: cachedPkg?.name || dep.label || dep.key,
+          desc: dep.desc || (reasons.length ? `本机启用 Skill 自动识别（${reasons.slice(0, 2).join("；")}）` : "本机启用 Skill 所需的命令行工具"),
+          command: dep.command || cachedPkg?.command || dep.key,
+          winCommand: dep.winCommand || cachedPkg?.command || dep.command || dep.key,
+          wingetId: effectiveWingetId,
+          brewPkg: dep.brewPkg || dep.key,
+          brewCask: false,
+          winLocations: [],
+          fromRemote: false,
+          fromSkill: true,
+          fromToolMcp: false,
+          userAdded: false,
+          skills: skillNames,
+          toolConsumers: [],
+          skillReasons: reasons,
+          resolvingWinget: Boolean(needsLookup && resolvingSkillPkgs)
+        });
+        if (needsLookup) unresolvedDeps.push(dep);
+      }
     }
 
-    // 2. Live scanned Custom Tools (.allde/tools/*.json) & MCP Servers (mcp.json) dependencies
+    // 3. Live scanned Custom Tools (.allde/tools/*.json) & MCP Servers (mcp.json) dependencies
     for (const td of toolMcpDeps) {
       const cachedPkg = memCache.resolvedPkgs?.[td.key] || null;
       const knownNorm = COMMAND_FAMILY_NORMALIZE[td.key];
@@ -979,13 +1137,14 @@ export function createSoftwareManager({
           key: td.key,
           category: "工具与 MCP 依赖",
           name: cachedPkg?.name || td.label || td.key,
-          desc: td.desc || `本机自定义工具或 MCP 服务所需运行环境（${td.reasons.slice(0, 2).join("；")}）`,
+          desc: td.desc || `自定义工具或 MCP 服务所需运行环境（${td.reasons.slice(0, 2).join("；")}）`,
           command: td.command,
           winCommand: td.winCommand || td.command,
           wingetId: effectiveWingetId,
           brewPkg: td.key,
           brewCask: false,
           winLocations: [],
+          fromRemote: false,
           fromSkill: false,
           fromToolMcp: true,
           userAdded: false,
@@ -998,7 +1157,7 @@ export function createSoftwareManager({
       }
     }
 
-    // 3. User explicitly added / installed tools for AI
+    // 4. User explicitly added / installed tools
     for (const ex of cfg.extraItems) {
       const existing = findExistingMatch(ex);
       if (existing) {
@@ -1006,6 +1165,7 @@ export function createSoftwareManager({
       } else {
         byKey.set(ex.key, {
           ...ex,
+          fromRemote: false,
           fromSkill: false,
           fromToolMcp: false,
           skills: [],
@@ -1018,6 +1178,7 @@ export function createSoftwareManager({
     return {
       list: [...byKey.values()],
       customPaths: cfg.customPaths,
+      manifestUrls: cfg.manifestUrls,
       scannedSkillCount: skillScan.scannedSkillCount,
       unresolvedDeps
     };
@@ -1031,8 +1192,50 @@ export function createSoftwareManager({
       platform,
       winLocations: isWin ? row.winLocations || [] : [],
       wingetId: isWin ? row.wingetId || "" : "",
-      customPath: custom
+      customPath: custom,
+      ignoreDir: path.join(path.dirname(configFile), "bin")
     });
+  }
+
+  /**
+   * Ensures CLI alias shims exist when an installed Windows app's executable filename differs from its canonical command
+   * (for example `Godot_v4.4-stable_win64_console.exe` -> `godot`, `MuseScore4.exe` -> `mscore`, `gswin64c.exe` -> `gs`).
+   */
+  function ensureCommandShims(list, customPaths) {
+    if (!isWin || !injectProcessPath) return null;
+    const shimDir = path.join(path.dirname(configFile), "bin");
+    const activeShimFiles = new Set();
+    for (const row of list) {
+      const canonicalCmd = String(row.command || "").trim();
+      if (!canonicalCmd || !/^[a-z0-9][a-z0-9._-]{0,36}$/i.test(canonicalCmd)) continue;
+      const exe = locateRow(row, customPaths);
+      if (!exe) continue;
+      const exeBase = path.basename(exe, path.extname(exe)).toLowerCase();
+      if (exeBase === canonicalCmd.toLowerCase()) continue;
+      try {
+        fs.mkdirSync(shimDir, { recursive: true });
+        const cmdName = `${canonicalCmd}.cmd`;
+        const shName = canonicalCmd;
+        const cmdShim = path.join(shimDir, cmdName);
+        const shShim = path.join(shimDir, shName);
+        const cmdBody = `@echo off\r\n"${exe}" %*\r\n`;
+        const shBody = `#!/bin/sh\nexec "${exe.replace(/\\/g, "/")}" "$@"\n`;
+        if (!fs.existsSync(cmdShim) || fs.readFileSync(cmdShim, "utf8") !== cmdBody) fs.writeFileSync(cmdShim, cmdBody, "utf8");
+        if (!fs.existsSync(shShim) || fs.readFileSync(shShim, "utf8") !== shBody) fs.writeFileSync(shShim, shBody, "utf8");
+        activeShimFiles.add(cmdName.toLowerCase());
+        activeShimFiles.add(shName.toLowerCase());
+      } catch {}
+    }
+    try {
+      if (fs.existsSync(shimDir)) {
+        for (const f of fs.readdirSync(shimDir)) {
+          if (!activeShimFiles.has(f.toLowerCase())) {
+            try { fs.unlinkSync(path.join(shimDir, f)); } catch {}
+          }
+        }
+      }
+    } catch {}
+    return activeShimFiles.size > 0 ? shimDir : null;
   }
 
   function discoverExtraPathDirs() {
@@ -1046,6 +1249,8 @@ export function createSoftwareManager({
       seen.add(norm);
       dirs.push(d);
     };
+    const shimDir = ensureCommandShims(list, customPaths);
+    if (shimDir) addDir(shimDir);
     for (const row of list) {
       const exe = locateRow(row, customPaths);
       if (exe) addDir(path.dirname(exe));
@@ -1113,7 +1318,7 @@ export function createSoftwareManager({
   function readState() {
     syncEnvironmentPath();
     const pmPath = findPackageManager();
-    const { list, customPaths, scannedSkillCount, unresolvedDeps } = buildUnifiedDynamicList();
+    const { list, customPaths, manifestUrls, scannedSkillCount, unresolvedDeps } = buildUnifiedDynamicList();
 
     if (unresolvedDeps.length && !resolvingSkillPkgs && !disposed && pmPath && isWin) {
       void resolveDepsViaWinget(unresolvedDeps);
@@ -1135,10 +1340,11 @@ export function createSoftwareManager({
         category: row.category,
         name: row.name,
         desc: row.desc,
-        command: commandNameOf(row, platform),
+        command: row.command || commandNameOf(row, platform),
         skills: row.skills || [],
         toolConsumers: row.toolConsumers || [],
         skillReasons: row.skillReasons || [],
+        fromRemote: Boolean(row.fromRemote),
         fromSkill: Boolean(row.fromSkill),
         fromToolMcp: Boolean(row.fromToolMcp),
         userAdded: Boolean(row.userAdded),
@@ -1184,7 +1390,7 @@ export function createSoftwareManager({
       }
     }
 
-    // ONLY managed AI dependencies with updates appear in `upgrades.list` — zero unrelated PC apps or games!
+    // ONLY managed productivity/dev tools & AI dependencies appear in `upgrades.list` — NEVER Roblox or personal PC apps!
     const managedUpgradable = items.filter((it) => it.hasUpdate && it.canInstall);
 
     return {
@@ -1194,11 +1400,18 @@ export function createSoftwareManager({
         available: Boolean(pmPath),
         path: pmPath || ""
       },
+      remote: {
+        syncing: syncingManifest,
+        updatedAt: memCache.remoteUpdatedAt || 0,
+        count: manifestUrls.length > 0 ? (memCache.remoteItems || []).length : 0,
+        urls: manifestUrls,
+        error: manifestError
+      },
       skillScan: {
         scannedSkillCount,
         resolving: resolvingSkillPkgs,
         depCount: items.filter((x) => x.fromSkill || x.fromToolMcp).length,
-        missingCount: items.filter((x) => !x.installed).length
+        missingSkillCount: items.filter((x) => (x.fromSkill || x.fromToolMcp) && !x.installed && x.canInstall).length
       },
       categories: [...new Set(items.map((x) => x.category))],
       items,
@@ -1308,6 +1521,88 @@ export function createSoftwareManager({
     }
   }
 
+  async function fetchOneManifestUrl(url) {
+    if (typeof fetchImpl !== "function") throw new Error("当前运行环境不支持 fetch");
+    let lastErr = null;
+    for (const toMirror of GITHUB_RAW_MIRRORS) {
+      const candidate = toMirror(url);
+      if (!candidate) continue;
+      try {
+        const res = await fetchImpl(candidate, {
+          signal: AbortSignal.timeout(12000),
+          headers: { "user-agent": "AllDe-Software-Manager/1.0", accept: "application/json, text/plain, */*" }
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const text = await res.text();
+        const parsed = parseRemoteSoftwareManifest(text, url);
+        if (parsed.length > 0) return parsed;
+        throw new Error("未从该地址解析出有效的工具条目");
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    throw lastErr || new Error("拉取远程工具清单失败");
+  }
+
+  async function syncRemoteManifests({ force = false } = {}) {
+    if (syncingManifest) return readState();
+    const cfg = loadUserConfig();
+    if (!cfg.manifestUrls.length) {
+      memCache.remoteItems = [];
+      memCache.remoteUpdatedAt = Date.now();
+      saveCache();
+      notifyListeners(true);
+      return readState();
+    }
+    if (!force && memCache.remoteItems.length > 0 && Date.now() - memCache.remoteUpdatedAt < 30 * 60 * 1000) {
+      return readState();
+    }
+    syncingManifest = true;
+    manifestError = "";
+    notifyListeners(true);
+    try {
+      const merged = [];
+      const seen = new Set();
+      const errors = [];
+      for (const url of cfg.manifestUrls) {
+        try {
+          const rows = await fetchOneManifestUrl(url);
+          for (const r of rows) {
+            const k = (r.wingetId || r.key).toLowerCase();
+            if (seen.has(k)) continue;
+            seen.add(k);
+            merged.push(r);
+          }
+        } catch (err) {
+          errors.push(`${url}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      if (merged.length > 0) {
+        memCache.remoteItems = merged;
+        memCache.remoteUpdatedAt = Date.now();
+        saveCache();
+      }
+      if (errors.length && !merged.length) {
+        manifestError = errors.join("；");
+      }
+    } finally {
+      syncingManifest = false;
+      syncEnvironmentPath();
+      notifyListeners(true);
+    }
+    return readState();
+  }
+
+  function setManifestUrls(urls) {
+    const clean = (Array.isArray(urls) ? urls : [])
+      .map((u) => String(u || "").trim())
+      .filter((u) => /^https?:\/\//i.test(u));
+    const cfg = loadUserConfig();
+    cfg.manifestUrls = clean;
+    saveUserConfig(cfg);
+    return syncRemoteManifests({ force: true });
+  }
+
   function resolveTargetSpec(spec) {
     const { list } = buildUnifiedDynamicList();
     if (typeof spec === "string") {
@@ -1338,7 +1633,7 @@ export function createSoftwareManager({
           key: `winget:${wid.toLowerCase()}`,
           name: String(spec.name || wid).trim(),
           desc: String(spec.desc || "").trim(),
-          category: "手动添加",
+          category: spec.category || "自选与扩展",
           wingetId: wid,
           command: String(spec.command || "").trim(),
           winLocations: []
@@ -1457,7 +1752,8 @@ export function createSoftwareManager({
             const norm = normalizeExtraItem({
               key: target.wingetId.toLowerCase().replace(/[^a-z0-9._-]+/g, "-"),
               name: target.name || target.wingetId,
-              desc: target.desc || `手动添加的 AI 运行工具 (${target.wingetId})`,
+              desc: target.desc || `手动添加的开发/创作工具 (${target.wingetId})`,
+              category: target.category || "自选与扩展",
               command: target.command || "",
               wingetId: target.wingetId
             });
@@ -1509,7 +1805,7 @@ export function createSoftwareManager({
         percent: null,
         detail: "",
         log: [],
-        error: `暂未解析到该工具的 ${managerToolName} 包标识，可在「按需安装」搜索，或点「定位…」绑定本地程序。`
+        error: `暂未解析到该工具的 ${managerToolName} 包标识，可在「在线扩展搜索」查找，或点「定位…」绑定本地程序。`
       });
       notifyListeners(true);
       wakeWaiters(key);
@@ -1660,8 +1956,8 @@ export function createSoftwareManager({
   }
 
   /**
-   * Checks versions and updates STRICTLY for the managed AI environment items (`list`).
-   * Unrelated personal PC apps and games on the computer are NEVER stored or returned!
+   * Checks versions and available upgrades STRICTLY for tools in our productivity manifest + Skill/Tool/MCP dependencies.
+   * Consumer games & personal PC apps (e.g. Roblox, Steam, WeChat) are NEVER stored or returned!
    */
   async function checkUpdates({ force = false } = {}) {
     if (managedVersions.checking) return readState();
@@ -1737,9 +2033,9 @@ export function createSoftwareManager({
     return { ok: true, location: resolved };
   }
 
-  function registerCustomSoftware({ name, command, exePath, desc, wingetId }) {
+  function registerCustomSoftware({ name, command, exePath, desc, category, wingetId }) {
     const cleanName = String(name || "").trim();
-    if (!cleanName) throw new Error("请填写软件名称");
+    if (!cleanName) throw new Error("请填写工具名称");
     const resolvedExe = exePath ? path.resolve(String(exePath).trim()) : "";
     if (resolvedExe && !canExecute(resolvedExe, platform)) {
       throw new Error(`可执行文件不存在：${resolvedExe}`);
@@ -1751,7 +2047,8 @@ export function createSoftwareManager({
     const norm = normalizeExtraItem({
       key: `custom-${(inferredCmd || cleanName).toLowerCase().replace(/[^a-z0-9_-]+/g, "-")}-${Date.now().toString(36).slice(-4)}`,
       name: cleanName,
-      desc: String(desc || "手动添加给 AI 使用的本地工具").trim(),
+      desc: String(desc || "手动添加的开发/创作工具").trim(),
+      category: category || "自选与扩展",
       command: inferredCmd,
       wingetId: String(wingetId || "").trim()
     });
@@ -1824,6 +2121,8 @@ export function createSoftwareManager({
 
   return {
     read: readState,
+    syncRemoteManifests,
+    setManifestUrls,
     install: (spec) => enqueue(spec, "install"),
     upgrade: (spec) => enqueue(spec, "upgrade"),
     upgradeAll: () => {
@@ -1834,11 +2133,11 @@ export function createSoftwareManager({
       }
       return keys;
     },
-    installMissingDeps: () => {
+    installMissingSkillDeps: () => {
       const snap = readState();
       const keys = [];
       for (const it of snap.items) {
-        if (!it.installed && it.canInstall) {
+        if ((it.fromSkill || it.fromToolMcp) && !it.installed && it.canInstall) {
           keys.push(enqueue(it.key, "install"));
         }
       }

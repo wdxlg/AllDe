@@ -17,7 +17,7 @@ import { getMemoryDir, ensureMemoryDir, brief, searchMemory, appendNote, appendP
 import { buildTaskHandoffPrompt, buildMcpConnectionPrompt } from "./task-handoff-prompts.mjs";
 import { ensureNativeHelperSync } from "./native-helper.mjs";
 import { OC_PARAM_WEBVIEW_CSS, OC_PARAM_WEBVIEW_JS, ocNormalizeParamGroups, ocParamItemsFromDeclared } from "./model-param-config.mjs";
-import { getSharedSoftwareManager } from "./software-manager.mjs";
+import { getSharedSoftwareManager, DEFAULT_REMOTE_MANIFEST_URLS } from "./software-manager.mjs";
 
 var vscode10 = __toESM(require("vscode"));
 
@@ -4984,14 +4984,15 @@ h1{font-size:20px;line-height:1.3}h2{font-size:13.5px;font-weight:600;margin:18p
 }
 
 // AllDe software-window-20261221: 齿轮菜单「软件」模态窗口（viewType: allde.software，命令 allde.manageSoftware）
-// 纯粹 AI 运行依赖管理（零外部杂项推荐清单、绝不扫描展示本机无关个人软件与游戏）：
-// 1. 仅自动扫描本机已启用 Skill (SKILL.md + scripts/)、自定义命令行工具 (.allde/tools/*.json) 与 MCP 服务所需的外部命令依赖
-// 2. 更新检测仅针对当前纳入 AI 环境的受管工具，支持一键补齐缺失依赖与一键更新依赖
-// 3. 按需通过 winget 搜索安装或手动绑定本地程序给 AI 使用，探测到的目录实时热注入 AI 终端 PATH
+// 开发与创作工具中心（绝不扫描混入 Roblox、聊天软件等本机无关个人程序）：
+// 1. 实时同步线上开发与创作工具清单（基础工具、游戏开发 Godot/Tiled、3D 与建模 Blender/OpenSCAD、视频与音乐、设计与图表、文档）
+// 2. 自动合并本机启用 Skill、自定义命令行工具与 MCP 服务所需的命令行依赖，支持一键补齐
+// 3. 更新检测仅针对清单内生产力工具与 AI 依赖，探测到的工具自动生成跨文件名垫片并热注入 AI 终端 PATH
 OC_ICONS.software = '<svg viewBox="0 0 16 16"><path d="M8 1.5l5.5 3v7L8 14.5l-5.5-3v-7z M2.5 4.5L8 7.5l5.5-3 M8 7.5v7 M5.25 3l5.5 3" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linejoin="round" stroke-linecap="round"/></svg>';
 OC_ICONS.download = '<svg viewBox="0 0 16 16"><path d="M8 2v8.2 M5 7.5L8 10.5l3-3 M2.5 12.5v1h11v-1" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 OC_ICONS.upgrade = '<svg viewBox="0 0 16 16"><path d="M8 13.5V4.8 M5 7.5L8 4.5l3 3 M3 2.5h10" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 OC_ICONS.plus = '<svg viewBox="0 0 16 16"><path d="M8 3v10 M3 8h10" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/></svg>';
+OC_ICONS.cloudSync = '<svg viewBox="0 0 16 16"><path d="M4.2 12.5h7.6a2.7 2.7 0 0 0 .4-5.37A4.2 4.2 0 0 0 4.1 5.9a2.9 2.9 0 0 0 .1 6.6z" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linejoin="round"/><path d="M6.4 9.2L8 7.6l1.6 1.6M8 7.8v3.3" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 globalThis.__alldeListSkillDirs = () => {
   try {
@@ -5051,7 +5052,10 @@ function manageAllDeSoftware(context) {
     try {
       if (msg.type === "ready") {
         postState();
-        void sw.checkUpdates({ force: false });
+        void (async () => {
+          await sw.syncRemoteManifests({ force: false });
+          await sw.checkUpdates({ force: false });
+        })();
         return;
       }
       if (msg.type === "refresh") {
@@ -5059,11 +5063,35 @@ function manageAllDeSoftware(context) {
         postState();
         return;
       }
-      if (msg.type === "installMissingDeps") {
-        const keys = sw.installMissingDeps();
+      if (msg.type === "syncRemote") {
+        const snap = await sw.syncRemoteManifests({ force: true });
+        await sw.checkUpdates({ force: true });
         panel.webview.postMessage({
           type: "toast",
-          text: keys.length ? `已将 ${keys.length} 项缺失依赖加入安装队列` : "没有可通过包管理器直接安装的缺失依赖"
+          text: snap.remote?.error ? "同步失败：" + snap.remote.error : `已同步线上创作与开发工具清单（${snap.remote?.count || 0} 项）`
+        });
+        return;
+      }
+      if (msg.type === "saveManifestUrls") {
+        const urls = Array.isArray(msg.urls) ? msg.urls : [];
+        const snap = await sw.setManifestUrls(urls);
+        panel.webview.postMessage({
+          type: "toast",
+          text: snap.remote?.error ? "保存成功，但拉取失败：" + snap.remote.error : `已保存并拉取线上源（${snap.remote?.count || 0} 项）`
+        });
+        return;
+      }
+      if (msg.type === "resetManifestUrls") {
+        const snap = await sw.setManifestUrls(DEFAULT_REMOTE_MANIFEST_URLS);
+        panel.webview.postMessage({ type: "resetUrlsDone", urls: snap.remote?.urls || DEFAULT_REMOTE_MANIFEST_URLS });
+        panel.webview.postMessage({ type: "toast", text: `已恢复默认生产力工具清单源（${snap.remote?.count || 0} 项）` });
+        return;
+      }
+      if (msg.type === "installMissingSkillDeps") {
+        const keys = sw.installMissingSkillDeps();
+        panel.webview.postMessage({
+          type: "toast",
+          text: keys.length ? `已将 ${keys.length} 项缺失的 Skill/工具依赖加入安装队列` : "没有可通过包管理器直接安装的缺失依赖"
         });
         return;
       }
@@ -5072,7 +5100,7 @@ function manageAllDeSoftware(context) {
         const upN = snap.upgrades?.list?.length || 0;
         panel.webview.postMessage({
           type: "toast",
-          text: upN > 0 ? `检测到 ${upN} 项 AI 依赖有新版本可更新` : "当前受管的 AI 运行依赖均已是最新版本"
+          text: upN > 0 ? `检测到清单内有 ${upN} 款开发/创作工具有新版本` : "已安装的开发与创作工具均已是最新版本"
         });
         return;
       }
@@ -5086,7 +5114,7 @@ function manageAllDeSoftware(context) {
       }
       if (msg.type === "upgradeAll") {
         const keys = sw.upgradeAll();
-        if (keys.length) panel.webview.postMessage({ type: "toast", text: `已将 ${keys.length} 项 AI 依赖加入更新队列` });
+        if (keys.length) panel.webview.postMessage({ type: "toast", text: `已将 ${keys.length} 款开发/创作工具加入更新队列` });
         return;
       }
       if (msg.type === "uninstall") {
@@ -5114,7 +5142,7 @@ function manageAllDeSoftware(context) {
           canSelectFiles: true,
           canSelectFolders: false,
           canSelectMany: false,
-          openLabel: msg.forForm ? "选择可执行文件" : `绑定 ${msg.name || "工具"} 可执行文件`,
+          openLabel: msg.forForm ? "选择可执行文件" : `绑定 ${msg.name || "软件"} 可执行文件`,
           ...(isWin ? { filters: { "可执行程序": ["exe", "cmd", "bat", "com"], "所有文件": ["*"] } } : {})
         });
         if (!picked?.[0]) return;
@@ -5142,7 +5170,7 @@ function manageAllDeSoftware(context) {
         return;
       }
       if (msg.type === "removeCustom") {
-        const ok = await vscode10.window.showWarningMessage(`从 AI 环境列表移除「${msg.name || msg.key}」？（不会删除电脑上的文件）`, { modal: true }, "移除");
+        const ok = await vscode10.window.showWarningMessage(`从列表移除「${msg.name || msg.key}」？（不会删除电脑上的文件）`, { modal: true }, "移除");
         if (ok !== "移除") return;
         sw.removeCustomSoftware(String(msg.key || ""));
         panel.webview.postMessage({ type: "toast", text: "已从列表移除" });
@@ -5156,7 +5184,7 @@ function manageAllDeSoftware(context) {
         const snap = sw.read();
         if (!oc_cmd_fs.default.existsSync(snap.configFile)) {
           oc_cmd_fs.default.mkdirSync(oc_cmd_path.default.dirname(snap.configFile), { recursive: true });
-          oc_cmd_fs.default.writeFileSync(snap.configFile, JSON.stringify({ version: 3, customPaths: {}, extraItems: [] }, null, 2) + "\n", "utf8");
+          oc_cmd_fs.default.writeFileSync(snap.configFile, JSON.stringify({ version: 3, manifestUrls: DEFAULT_REMOTE_MANIFEST_URLS, customPaths: {}, extraItems: [] }, null, 2) + "\n", "utf8");
         }
         return vscode10.window.showTextDocument(vscode10.Uri.file(snap.configFile));
       }
@@ -5177,7 +5205,7 @@ function manageAllDeSoftware(context) {
   const initSnap = sw.read();
   panel.webview.html = ocWinHtml(
     "软件",
-    ocHeader("software", "软件", "AI 运行依赖 · 仅自动展示本机已启用 Skill、自定义工具与 MCP 服务实际用到的命令行工具，装完自动注入 AI 终端 PATH。") + `
+    ocHeader("software", "软件", "开发与创作软件环境 · 动态同步编程、游戏开发（Godot / Tiled）、3D 建模、音视频、图表与文档工具清单，并自动识别本机 Skill 依赖，装完即热注入 AI 终端 PATH。") + `
 <div id="swQueueBanner" class="sw-qbanner hidden" role="status"></div>
 <div id="swNoPm" class="sw-nopm hidden">
   <div class="grow">
@@ -5187,19 +5215,20 @@ function manageAllDeSoftware(context) {
   <button type="button" id="swInstallPm" class="primary sm hidden">打开 Microsoft Store 安装</button>
 </div>
 <div class="tabs" role="tablist">
-  <button type="button" class="tab on" data-tab="catalog">AI 运行依赖 <span class="pill" id="tabCntCat">0</span></button>
-  <button type="button" class="tab" data-tab="online">按需安装 (winget)</button>
+  <button type="button" class="tab on" data-tab="catalog">开发与创作工具 <span class="pill" id="tabCntCat">0</span></button>
+  <button type="button" class="tab" data-tab="online">在线扩展搜索 (winget)</button>
 </div>
 
 <section id="paneCatalog">
-  <div class="xv" id="catBar" role="group" aria-label="依赖来源"></div>
+  <div class="xv" id="catBar" role="group" aria-label="工具类别"></div>
   <div class="toolbar">
-    <label class="search grow">${OC_ICONS.search}<input id="qCat" type="text" placeholder="筛选依赖名称、命令或关联的 Skill / 工具"></label>
+    <label class="search grow">${OC_ICONS.search}<input id="qCat" type="text" placeholder="搜索工具名称、命令、用途（如 Godot、Blender、FFmpeg、PDF）或关联 Skill"></label>
     <div class="xv sw-filters" id="fltBar" role="group" aria-label="按状态筛选"></div>
   </div>
   <div class="bar">
-    <button type="button" id="btnFixDeps" class="primary hidden">${OC_ICONS.download}<span id="fixDepsTxt">一键补齐缺失依赖</span></button>
-    <button type="button" id="btnUpdAll" class="primary hidden">${OC_ICONS.upgrade}<span id="updAllTxt">更新依赖</span></button>
+    <button type="button" id="btnFixSkill" class="primary hidden">${OC_ICONS.download}<span id="fixSkillTxt">补齐 Skill 缺失依赖</span></button>
+    <button type="button" id="btnUpdAll" class="primary hidden">${OC_ICONS.upgrade}<span id="updAllTxt">一键更新</span></button>
+    <button type="button" id="btnSyncRemote">${OC_ICONS.cloudSync}<span id="syncRemoteTxt">同步线上清单</span></button>
     <button type="button" id="btnChkUpd">${OC_ICONS.refresh}<span id="chkUpdTxt">检查更新</span></button>
     <button type="button" id="btnReg">${OC_ICONS.plus}<span>登记本地程序</span></button>
     <span id="swLiveMeta" class="muted sw-meta-txt"></span>
@@ -5211,15 +5240,18 @@ function manageAllDeSoftware(context) {
   </div>
   <div id="regForm" class="card form hidden">
     <div class="row">
-      <div class="grow"><label for="rName">工具名称</label><input id="rName" type="text" placeholder="例如 FFmpeg / Pandoc"></div>
-      <div><label for="rCmd">命令名</label><input id="rCmd" type="text" placeholder="例如 ffmpeg" spellcheck="false"></div>
-      <div><label for="rWid">winget 包 ID（可选）</label><input id="rWid" type="text" placeholder="例如 Gyan.FFmpeg" spellcheck="false"></div>
+      <div class="grow"><label for="rName">软件名称</label><input id="rName" type="text" placeholder="例如 Godot 4 / Blender / Aseprite"></div>
+      <div><label for="rCmd">命令名</label><input id="rCmd" type="text" placeholder="例如 godot" spellcheck="false"></div>
+      <div><label for="rCat">所属类别</label><input id="rCat" type="text" value="自选与扩展" placeholder="例如 游戏开发 / 自选与扩展"></div>
     </div>
     <div class="row">
-      <div class="grow"><label for="rExe">本地可执行文件路径（可选，绑定后自动注入 AI 终端 PATH）</label><input id="rExe" type="text" placeholder="例如 D:\\Tools\\ffmpeg\\bin\\ffmpeg.exe" spellcheck="false"></div>
+      <div class="grow"><label for="rExe">本地可执行文件路径（可选，绑定后自动注入 AI 终端 PATH）</label><input id="rExe" type="text" placeholder="例如 D:\\Godot\\Godot_v4.3_win64_console.exe" spellcheck="false"></div>
       <div class="sw-pick-col"><label>&nbsp;</label><button type="button" id="rPick">${OC_ICONS.folder}<span>浏览…</span></button></div>
     </div>
-    <label for="rDesc">用途说明（可选）</label><input id="rDesc" type="text" placeholder="一句话描述该工具给哪个 AI 任务用">
+    <div class="row">
+      <div class="grow"><label for="rDesc">用途说明（可选）</label><input id="rDesc" type="text" placeholder="一句话说明何时调用它"></div>
+      <div><label for="rWid">winget 包 ID（可选）</label><input id="rWid" type="text" placeholder="例如 GodotEngine.GodotEngine" spellcheck="false"></div>
+    </div>
     <div class="bar sw-form-bar">
       <button type="button" id="rSave" class="primary">保存并注入 PATH</button>
       <button type="button" id="rCancel">取消</button>
@@ -5228,25 +5260,38 @@ function manageAllDeSoftware(context) {
     </div>
   </div>
   <div id="catList"></div>
+  <details class="sw-src-box" id="srcBox">
+    <summary><span class="sec-t">线上工具清单源</span><span class="muted" id="srcSummaryMeta"></span></summary>
+    <div class="sw-src-body">
+      <div class="muted">每行填写一个远程生产力工具清单 URL（支持上游 <code>软件.js</code> 或自定义 JSON 数组清单）：</div>
+      <textarea id="srcUrls" rows="3" spellcheck="false" placeholder="https://raw.githubusercontent.com/..."></textarea>
+      <div class="bar sw-form-bar">
+        <button type="button" id="btnSaveUrls" class="primary sm">保存并立即拉取</button>
+        <button type="button" id="btnResetUrls" class="ghost sm">恢复默认源</button>
+        <span class="grow"></span>
+        <span id="srcErr" class="sw-err"></span>
+      </div>
+    </div>
+  </details>
 </section>
 
 <section id="paneOnline" class="hidden">
   <div class="toolbar">
-    <label class="search grow">${OC_ICONS.search}<input id="qOnline" type="text" placeholder="搜索需要给 AI 补充安装的命令行工具，例如 ffmpeg、pandoc、jq、yt-dlp…" autocomplete="off"></label>
+    <label class="search grow">${OC_ICONS.search}<input id="qOnline" type="text" placeholder="按需搜索其他编程或创作软件（如 cmake、rustup、ollama、aseprite、krita…）" autocomplete="off"></label>
     <button type="button" id="btnOnlineGo" class="primary">搜索</button>
   </div>
   <div id="onlineHints" class="sw-hot hidden"></div>
   <div id="onlineStatus" class="muted status"></div>
   <div id="onlineList"></div>
 </section>`,
-    `let S=null,TAB="catalog",CAT="all",FLT="all",OPEN=new Set(),CLOSED=new Set(),ONL={q:"",loading:false,items:[],error:""},onlTimer=0;
+    `let S=null,TAB="catalog",CAT="all",FLT="all",OPEN=new Set(),CLOSED=new Set(),ONL={q:"",loading:false,items:[],error:""},onlTimer=0,urlsDirty=false;
 function stOf(it){
   const t=it.task;
   if(t&&(t.status==="queued"||t.status==="running"))return {k:"busy",label:t.status==="queued"?"排队中":(t.phase||"处理中…")};
   if(t&&t.status==="failed")return {k:"bad",label:t.phase||"操作失败"};
   if(it.resolvingWinget)return {k:"busy",label:"反查包 ID…"};
   if(it.hasUpdate)return {k:"upd",label:"可更新"};
-  if(it.installed)return {k:"on",label:"已就绪"};
+  if(it.installed)return {k:"on",label:"已安装"};
   return {k:"off",label:"未安装"};
 }
 function progHtml(t){
@@ -5284,31 +5329,42 @@ function renderTabs(){
   const ins=items.filter(x=>x.installed).length;
   const upN=(S.upgrades?.list||[]).length;
   const tabCnt=$("#tabCntCat");
-  tabCnt.textContent=ins+" / "+items.length+(upN>0?" · "+upN+" 可更":"");
+  tabCnt.textContent=S.remote?.syncing&&!items.length?"…":(ins+" / "+items.length+(upN>0?" · "+upN+" 可更":""));
   tabCnt.classList.toggle("sw-pill-hot",upN>0);
 
   document.querySelectorAll(".tabs .tab").forEach(b=>b.classList.toggle("on",b.dataset.tab===TAB));
   $("#paneCatalog").classList.toggle("hidden",TAB!=="catalog");
   $("#paneOnline").classList.toggle("hidden",TAB!=="online");
 
+  const syncing=!!S.remote?.syncing;
+  $("#syncRemoteTxt").textContent=syncing?"正在同步…":"同步线上清单";
+  $("#btnSyncRemote").disabled=syncing;
+
   const checking=!!S.upgrades?.checking;
   $("#chkUpdTxt").textContent=checking?"正在检查…":"检查更新";
   $("#btnChkUpd").disabled=checking;
 
   const pmOk=!!S.manager?.available;
-  const fixable=(items.filter(x=>!x.installed&&x.canInstall)).length;
-  const fixBtn=$("#btnFixDeps");
+  const fixable=S.skillScan?.missingSkillCount||0;
+  const fixBtn=$("#btnFixSkill");
   fixBtn.classList.toggle("hidden",!fixable||!pmOk);
-  if(fixable)$("#fixDepsTxt").textContent="一键补齐缺失依赖 ("+fixable+")";
+  if(fixable)$("#fixSkillTxt").textContent="补齐 Skill 缺失依赖 ("+fixable+")";
 
   const updBtn=$("#btnUpdAll");
   updBtn.classList.toggle("hidden",!upN||!pmOk);
   if(upN)$("#updAllTxt").textContent="一键更新 ("+upN+")";
 
   const parts=[];
-  if(S.skillScan)parts.push("已扫描 "+S.skillScan.scannedSkillCount+" 个启用 Skill");
-  if(S.skillScan?.resolving)parts.push("正在通过 winget 反查包标识…");
+  if(S.remote?.count)parts.push("线上清单 "+S.remote.count+" 项");
+  if(S.skillScan)parts.push("启用 Skill "+S.skillScan.scannedSkillCount+" 个");
   $("#swLiveMeta").textContent=parts.join(" · ");
+
+  const urls=S.remote?.urls||[];
+  $("#srcSummaryMeta").textContent=urls.length+" 个源"+(S.remote?.updatedAt?" · 上次同步 "+new Date(S.remote.updatedAt).toLocaleTimeString():"");
+  $("#srcErr").textContent=S.remote?.error||"";
+  if(!urlsDirty&&document.activeElement!==$("#srcUrls")){
+    $("#srcUrls").value=urls.join("\\n");
+  }
 }
 function renderRow(it){
   const st=stOf(it),open=OPEN.has(it.key),pmOk=!!S.manager?.available;
@@ -5317,8 +5373,8 @@ function renderRow(it){
   if(it.hasUpdate)chips.push('<span class="chip upd">v'+esc(it.version||"?")+' → v'+esc(it.availableVersion)+'</span>');
   else if(it.version)chips.push('<span class="chip">v'+esc(it.version)+'</span>');
   if(it.customBound)chips.push('<span class="chip">自定义路径</span>');
-  if(it.skills&&it.skills.length)chips.push('<span class="chip" title="需要该依赖的本地 Skill">Skill: '+esc(it.skills.join(" · "))+'</span>');
-  if(it.toolConsumers&&it.toolConsumers.length)chips.push('<span class="chip" title="需要该依赖的自定义工具或 MCP">'+esc(it.toolConsumers.join(" · "))+'</span>');
+  if(it.skills&&it.skills.length)chips.push('<span class="chip" title="本机启用 Skill 依赖">Skill: '+esc(it.skills.join(" · "))+'</span>');
+  if(it.toolConsumers&&it.toolConsumers.length)chips.push('<span class="chip" title="自定义工具或 MCP 依赖">'+esc(it.toolConsumers.join(" · "))+'</span>');
   let acts="";
   if(st.k==="busy"&&it.task){
     acts='<button type="button" class="ghost sm" data-act="cancel" data-k="'+esc(it.key)+'">取消</button>';
@@ -5332,9 +5388,9 @@ function renderRow(it){
   let det="";
   if(open){
     const meta=[];
-    meta.push('<div><span class="muted">可执行路径：</span>'+(it.location?'<code>'+esc(it.location)+'</code>':'<span class="muted">未在 PATH 或常见目录检测到，可一键安装或点击「定位本地程序…」手动绑定</span>')+'</div>');
+    meta.push('<div><span class="muted">可执行路径：</span>'+(it.location?'<code>'+esc(it.location)+'</code>':'<span class="muted">未在 PATH 或常见安装目录找到，可一键安装或点击「定位本地程序…」手动绑定</span>')+'</div>');
     if(it.wingetId)meta.push('<div><span class="muted">包标识：</span><code>'+esc(it.wingetId)+'</code></div>');
-    if(it.skillReasons&&it.skillReasons.length)meta.push('<div><span class="muted">识别依据：</span><span>'+esc(it.skillReasons.join("；"))+'</span></div>');
+    if(it.skillReasons&&it.skillReasons.length)meta.push('<div><span class="muted">依赖来源：</span><span>'+esc(it.skillReasons.join("；"))+'</span></div>');
     const subActs=['<button type="button" class="ghost sm" data-act="pick" data-k="'+esc(it.key)+'" data-name="'+esc(it.name)+'">'+IC.folder+'<span>定位本地程序…</span></button>'];
     if(it.customBound)subActs.push('<button type="button" class="ghost sm" data-act="clearPath" data-k="'+esc(it.key)+'">恢复自动探测</button>');
     if(it.skills?.length)subActs.push('<button type="button" class="ghost sm" data-act="openSkills">'+IC.skill+'<span>查看 Skill</span></button>');
@@ -5361,21 +5417,25 @@ function renderRow(it){
 function renderCatalog(){
   if(!S)return;
   const items=S.items||[];
-  const cats=S.categories||[];
-  const catDefs=[["all","全部",items.length],...cats.map(c=>[c,c,items.filter(x=>x.category===c).length])];
+  const skillItems=items.filter(x=>x.fromSkill||x.fromToolMcp);
+  const dynCats=(S.categories||[]).filter(c=>c!=="Skill 依赖"&&c!=="工具与 MCP 依赖");
+  const catDefs=[["all","全部类别",items.length]];
+  if(skillItems.length)catDefs.push(["__skill__","Skill 与工具依赖",skillItems.length]);
+  for(const c of dynCats)catDefs.push([c,c,items.filter(x=>x.category===c).length]);
   if(!catDefs.some(d=>d[0]===CAT))CAT="all";
-  const catBar=$("#catBar");
-  catBar.classList.toggle("hidden",cats.length<=1);
-  catBar.innerHTML=catDefs.map(([id,label,n])=>'<button type="button" class="seg'+(CAT===id?' on':'')+'" data-cat="'+esc(id)+'">'+esc(label)+'<span class="cnt">'+n+'</span></button>').join("");
+  $("#catBar").innerHTML=catDefs.map(([id,label,n])=>{
+    const miss=id==="__skill__"&&skillItems.some(x=>!x.installed);
+    return '<button type="button" class="seg'+(CAT===id?' on':'')+(miss?' hot':'')+'" data-cat="'+esc(id)+'">'+esc(label)+'<span class="cnt">'+n+'</span></button>';
+  }).join("");
 
-  const scoped=CAT==="all"?items:items.filter(x=>x.category===CAT);
+  const scoped=CAT==="all"?items:CAT==="__skill__"?skillItems:items.filter(x=>x.category===CAT);
   const flts=[
     ["all","全部",scoped.length],
-    ["on","已就绪",scoped.filter(x=>x.installed).length],
+    ["on","已安装",scoped.filter(x=>x.installed).length],
     ["off","未安装",scoped.filter(x=>!x.installed).length],
     ["upd","有更新",scoped.filter(x=>x.hasUpdate).length]
   ];
-  if(scoped.some(x=>x.task))flts.push(["task","进行中 / 异常",scoped.filter(x=>x.task).length]);
+  if(scoped.some(x=>x.task))flts.push(["task","队列与异常",scoped.filter(x=>x.task).length]);
   if(!flts.some(f=>f[0]===FLT))FLT="all";
   $("#fltBar").innerHTML=flts.map(([k,l,n])=>'<button type="button" class="seg'+(FLT===k?' on':'')+(k==="upd"&&n>0?' hot':'')+'" data-flt="'+k+'">'+l+'<span class="cnt">'+n+'</span></button>').join("");
 
@@ -5391,10 +5451,14 @@ function renderCatalog(){
 
   const box=$("#catList");
   if(!vis.length){
-    box.innerHTML='<div class="empty">'+(items.length===0?'当前启用的 Skill 与工具没有额外的外部命令行依赖；如需给 AI 补充工具，可在「按需安装 (winget)」中搜索添加。':q?'没有匹配「'+esc(q)+'」的依赖项':'当前筛选条件下没有依赖项')+'</div>';
+    if(S.remote?.syncing&&!items.length){
+      box.innerHTML='<div class="empty"><span class="oc-spin"></span>正在同步开发与创作工具清单并扫描本机 Skill…</div>';
+      return;
+    }
+    box.innerHTML='<div class="empty">'+(q?'没有匹配「'+esc(q)+'」的工具，可切换到「在线扩展搜索 (winget)」搜索安装':'当前筛选条件下没有工具条目')+'</div>';
     return;
   }
-  if(CAT!=="all"||cats.length<=1){
+  if(CAT!=="all"){
     box.innerHTML='<div class="card list sw-flat">'+vis.map(renderRow).join("")+'</div>';
     return;
   }
@@ -5406,7 +5470,7 @@ function renderCatalog(){
   box.innerHTML=[...byCat.entries()].map(([cat,list])=>{
     const ins=list.filter(x=>x.installed).length;
     const isClosed=CLOSED.has(cat)&&!q&&FLT==="all";
-    return '<section class="grp'+(isClosed?' closed':'')+'"><div class="grp-hd" data-grp="'+esc(cat)+'"><span class="chev"></span><span class="grp-t">'+esc(cat)+'</span><span class="pill">已就绪 '+ins+' / '+list.length+'</span><span class="grow"></span></div><div class="grp-bd">'+list.map(renderRow).join("")+'</div></section>';
+    return '<section class="grp'+(isClosed?' closed':'')+'"><div class="grp-hd" data-grp="'+esc(cat)+'"><span class="chev"></span><span class="grp-t">'+esc(cat)+'</span><span class="pill">已装 '+ins+' / '+list.length+'</span><span class="grow"></span></div><div class="grp-bd">'+list.map(renderRow).join("")+'</div></section>';
   }).join("");
 }
 function findLiveTask(key,wid){
@@ -5422,7 +5486,7 @@ function isInstalledWid(wid){
 }
 function renderOnline(){
   const hints=$("#onlineHints");
-  const missingCmds=(S?.items||[]).filter(x=>!x.installed).map(x=>x.command||x.name).filter(Boolean);
+  const missingCmds=(S?.items||[]).filter(x=>(x.fromSkill||x.fromToolMcp)&&!x.installed).map(x=>x.command||x.name).filter(Boolean);
   if(!ONL.q&&!ONL.loading&&missingCmds.length){
     hints.classList.remove("hidden");
     hints.innerHTML='<span class="muted">缺失依赖快速检索：</span>'+missingCmds.map(w=>'<button type="button" class="ghost sm sw-hot-chip" data-hot="'+esc(w)+'">'+esc(w)+'</button>').join("");
@@ -5441,7 +5505,7 @@ function renderOnline(){
   }
   if(!ONL.q){
     st.textContent="";
-    box.innerHTML='<div class="empty">当 AI 或蓝图节点需要额外的命令行工具时，可在此搜索安装；安装后会自动加入「AI 运行依赖 › 手动添加」并热注入终端 PATH。</div>';
+    box.innerHTML='<div class="empty">需要清单之外的编程、构建或创作工具时，在此输入名称搜索安装；安装后会自动加入「开发与创作工具 › 自选与扩展」并注入终端 PATH。</div>';
     return;
   }
   st.textContent='共找到 '+ONL.items.length+' 条与「'+ONL.q+'」相关的软件包';
@@ -5457,7 +5521,7 @@ function renderOnline(){
     return '<div class="sw-item"><div class="item static sw-main">'
       +'<span class="sw-dot '+(busy?"busy":bad?"bad":inst?"on":"off")+'">'+(busy?'<span class="oc-spin"></span>':'')+'</span>'
       +'<div class="grow">'
-        +'<div class="name sw-title"><span>'+esc(it.name)+'</span><code class="sw-cmd">'+esc(it.wingetId)+'</code>'+(it.version?'<span class="chip">v'+esc(it.version)+'</span>':'')+(it.command?'<span class="chip">命令: '+esc(it.command)+'</span>':'')+(inst?'<span class="chip ok">已纳入 AI 环境</span>':'')+'</div>'
+        +'<div class="name sw-title"><span>'+esc(it.name)+'</span><code class="sw-cmd">'+esc(it.wingetId)+'</code>'+(it.version?'<span class="chip">v'+esc(it.version)+'</span>':'')+(it.command?'<span class="chip">命令: '+esc(it.command)+'</span>':'')+(inst?'<span class="chip ok">已纳入管理</span>':'')+'</div>'
         +(it.desc?'<div class="muted clamp sw-desc">'+esc(it.desc)+'</div>':'')
         +progHtml(task)+(bad&&task.error?'<div class="sw-err-line">'+esc(task.error)+'</div>':'')
       +'</div>'
@@ -5496,7 +5560,8 @@ $("#qOnline").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.isComposing)
 $("#btnOnlineGo").onclick=()=>triggerOnlineSearch(true);
 $("#onlineHints").addEventListener("click",e=>{const b=e.target.closest("[data-hot]");if(!b)return;$("#qOnline").value=b.dataset.hot;triggerOnlineSearch(true);});
 $("#btnRf").onclick=()=>vs.postMessage({type:"refresh"});
-$("#btnFixDeps").onclick=()=>vs.postMessage({type:"installMissingDeps"});
+$("#btnSyncRemote").onclick=()=>vs.postMessage({type:"syncRemote"});
+$("#btnFixSkill").onclick=()=>vs.postMessage({type:"installMissingSkillDeps"});
 $("#btnChkUpd").onclick=()=>vs.postMessage({type:"checkUpdates"});
 $("#btnUpdAll").onclick=()=>vs.postMessage({type:"upgradeAll"});
 $("#btnCfg").onclick=()=>vs.postMessage({type:"openConfig"});
@@ -5504,15 +5569,22 @@ $("#btnSkills").onclick=()=>vs.postMessage({type:"openSkills"});
 $("#btnTools").onclick=()=>vs.postMessage({type:"openTools"});
 $("#swInstallPm").onclick=()=>vs.postMessage({type:"openStoreWinget"});
 $("#swQueueBanner").addEventListener("click",e=>{const b=e.target.closest("[data-cancel]");if(b)vs.postMessage({type:"cancel",key:b.dataset.cancel});});
+$("#srcUrls").addEventListener("input",()=>{urlsDirty=true;});
+$("#btnSaveUrls").onclick=()=>{
+  const urls=$("#srcUrls").value.split(/\\r?\\n/).map(s=>s.trim()).filter(Boolean);
+  urlsDirty=false;
+  vs.postMessage({type:"saveManifestUrls",urls});
+};
+$("#btnResetUrls").onclick=()=>{urlsDirty=false;vs.postMessage({type:"resetManifestUrls"});};
 $("#btnReg").onclick=()=>{$("#regForm").classList.toggle("hidden");$("#rErr").textContent="";if(!$("#regForm").classList.contains("hidden"))$("#rName").focus();};
 $("#rCancel").onclick=()=>$("#regForm").classList.add("hidden");
 $("#rPick").onclick=()=>vs.postMessage({type:"pickExe",forForm:true});
 $("#rSave").onclick=()=>{
   const name=$("#rName").value.trim(),command=$("#rCmd").value.trim(),exePath=$("#rExe").value.trim(),wingetId=$("#rWid").value.trim();
-  if(!name){$("#rErr").textContent="请填写工具名称";$("#rName").focus();return;}
+  if(!name){$("#rErr").textContent="请填写软件名称";$("#rName").focus();return;}
   if(!command&&!exePath&&!wingetId){$("#rErr").textContent="请至少填写命令名、可执行文件路径或 winget 包 ID";$("#rCmd").focus();return;}
   $("#rErr").textContent="";
-  vs.postMessage({type:"registerCustom",item:{name,command,exePath,wingetId,desc:$("#rDesc").value.trim()}});
+  vs.postMessage({type:"registerCustom",item:{name,command,exePath,wingetId,category:$("#rCat").value.trim()||"自选与扩展",desc:$("#rDesc").value.trim()}});
 };
 function onListAction(e){
   const actBtn=e.target.closest("[data-act]");
@@ -5552,6 +5624,7 @@ window.addEventListener("message",e=>{
   if(!d)return;
   if(d.type==="state"){S=d.value;renderAll();}
   else if(d.type==="onlineResults"){ONL={q:d.query,loading:false,items:d.items||[],error:d.error||""};if(TAB==="online")renderOnline();}
+  else if(d.type==="resetUrlsDone"){urlsDirty=false;$("#srcUrls").value=(d.urls||[]).join("\\n");}
   else if(d.type==="pickedFormExe"){
     $("#rExe").value=d.path||"";
     if(d.path&&!$("#rCmd").value.trim()){
@@ -5613,6 +5686,10 @@ body{max-width:980px;margin-inline:auto;padding:clamp(16px,3vw,28px) clamp(16px,
 .sw-log{margin:6px 0 0;padding:8px 10px;border-radius:var(--ad-radius-s,6px);background:var(--vscode-editor-background);border:1px solid var(--bd);font-family:var(--vscode-editor-font-family,monospace);font-size:11.5px;line-height:1.45;max-height:150px;overflow:auto;white-space:pre-wrap;word-break:break-all;color:var(--vscode-descriptionForeground)}
 .sw-hot{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:-2px 0 12px}
 .sw-hot-chip{border:1px solid var(--bd)}
+.sw-src-box{margin-top:16px;border:1px solid var(--bd);border-radius:var(--r);background:var(--bg2);padding:0 14px}
+.sw-src-box summary{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 0;cursor:pointer;user-select:none}
+.sw-src-body{padding:4px 0 14px;border-top:1px solid var(--bd);display:flex;flex-direction:column;gap:8px}
+.sw-src-body textarea{width:100%;font-family:var(--vscode-editor-font-family,monospace);font-size:12px}
 @media(max-width:600px){.sw-main{flex-wrap:wrap}.sw-main>.grow{flex:1 1 calc(100% - 28px)}.sw-det{padding-left:14px}}
 `,
     [{ type: "state", value: initSnap }]
