@@ -15,6 +15,8 @@ const opt = (flag) => {
 	return i >= 0 && args[i + 1] ? args[i + 1] : '';
 };
 
+const platformTarget = String(opt('--platform') || 'all').toLowerCase();
+const isPosixOnly = platformTarget === 'linux' || platformTarget === 'posix' || platformTarget === 'macos';
 const stamp = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 13);
 const outDir = path.resolve(opt('--out') || path.join(path.dirname(root), `AllDe-Cloud-Server-${stamp}`));
 
@@ -68,7 +70,21 @@ fs.cpSync(extSrc, path.join(outDir, 'extensions', 'allde'), {
 		// Skip Windows-only bundled git/proxy binaries if unneeded? Keep defaults/dist/package.json intact for both Windows & Linux!
 		const b = path.basename(s);
 		if (/^(\.git|node_modules\.cache)$/.test(b) || fs.lstatSync(s).isSymbolicLink()) return false;
-		if (rel.startsWith('runtime/git/')) return false;
+		if (rel === 'runtime/git' || rel.startsWith('runtime/git/')) return false;
+		if (rel === 'proxy-core' || rel.startsWith('proxy-core/')) return false;
+		if (rel === 'src' || rel.startsWith('src/') || rel === 'test' || rel.startsWith('test/') || rel === 'tests' || rel.startsWith('tests/')) return false;
+		if (/\.js\.map$/i.test(b)) return false;
+		if (isPosixOnly) {
+			if (
+				rel === 'runtime/bin' || rel.startsWith('runtime/bin/') ||
+				rel === 'runtime/brush' || rel.startsWith('runtime/brush/') ||
+				rel === 'runtime/winctl' || rel.startsWith('runtime/winctl/') ||
+				rel === 'runtime/hark-asr' || rel.startsWith('runtime/hark-asr/') ||
+				rel === 'defaults/rea-backend/vendor/native/windows' || rel.startsWith('defaults/rea-backend/vendor/native/windows/') ||
+				rel.startsWith('defaults/rea-backend/node_modules/@lydell/node-pty-win32-') ||
+				/\.(exe|dll|pdb|cmd|bat|vbs|ps1)$/i.test(b)
+			) return false;
+		}
 		if (fs.statSync(s).isFile()) files++;
 		return true;
 	}

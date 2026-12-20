@@ -10,16 +10,8 @@ exports.createContinuity = home => {
   let desktopBuiltAt = 0;
   try { desktopBuiltAt = Number(fs.readFileSync(path.join(__dirname, '..', 'desktop-built-at.txt'), 'utf8')) || 0; } catch {}
   try { desktopBuild = fs.readFileSync(path.join(__dirname, '..', 'desktop-build.txt'), 'utf8').trim(); } catch {}
-  const jobs = path.join(process.env.ALLDE_DATA_ROOT || path.join(home, 'allde-data'), 'cloud-turns');
   function status() {
-    let activeTurns = 0;
-    try {
-      for (const name of fs.readdirSync(jobs)) {
-        if (!name.endsWith('.lease')) continue;
-        if (Date.now() - fs.statSync(path.join(jobs, name)).mtimeMs < 90000) activeTurns++;
-      }
-    } catch (err) { if (err.code !== 'ENOENT') activeTurns = -1; }
-    return { desktopBuild, desktopBuiltAt, activeTurns, continuityVersion: 1 };
+    return { desktopBuild, desktopBuiltAt, continuityVersion: 1 };
   }
   // Only authenticated ciphertext. No client-supplied paths or executable content.
   function vault(body) {

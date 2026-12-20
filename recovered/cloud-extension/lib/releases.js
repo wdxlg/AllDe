@@ -54,7 +54,7 @@ function createReleases({vscode, context, store, deployCloudServerOverSsh, log})
       void vscode.window.showWarningMessage('服务器构建较新或无法比较版本，已跳过自动替换'); return;
     }
     if (updating) throw Error('该窗口正在升级服务器，请等待完成');
-    if (health.activeTunnels!==0 || health.activeTurns!==0) {
+    if (health.activeTunnels!==0) {
       void vscode.window.showInformationMessage('节点使用中，已暂缓更新'); return;
     }
     const isSafeRemotePath = (p) => {
@@ -77,7 +77,7 @@ function createReleases({vscode, context, store, deployCloudServerOverSsh, log})
       const beforeUpload=async()=>{
         const latest=await cloudJson(conn.serverUrl,'/__oc_cloud/health',{token:conn.token,timeoutMs:10000});
         checkTarget();
-        if (!latest?.ok || latest.desktopBuild!==health.desktopBuild || latest.activeTunnels!==0 || latest.activeTurns!==0) throw Error('节点状态变化，本次不替换服务');
+        if (!latest?.ok || latest.desktopBuild!==health.desktopBuild || latest.activeTunnels!==0) throw Error('节点状态变化，本次不替换服务');
       };
       const result=await deployCloudServerOverSsh({appRoot:vscode.env.appRoot,cfg:profile,password,beforeUpload,onProgress:message=>progress.report({message})});
       let ok=false;

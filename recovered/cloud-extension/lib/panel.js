@@ -67,7 +67,6 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
     <button class="tab" role="tab" type="button" data-tab="github" aria-selected="false"><span>GitHub</span><span id="cntGithub" class="cw-count live hidden"></span></button>
     <button class="tab" role="tab" type="button" data-tab="continuity" aria-selected="false"><span>云端托管</span></button>
     <button class="tab" role="tab" type="button" data-tab="sync" aria-selected="false"><span>同步与日志</span></button>
-    <button class="tab" role="tab" type="button" data-tab="local" aria-selected="false"><span>本机试跑</span></button>
   </nav>
   <span class="cw-spacer"></span>
   <button id="btnTopRefresh" class="icon-btn" type="button" title="刷新状态" aria-label="刷新状态">${ICONS.refresh}</button>
@@ -128,6 +127,7 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
                 <button type="button" class="chip" data-preset="linux-ubuntu" title="腾讯云 Ubuntu / GCP 等默认非 root 账号">Ubuntu (ubuntu)</button>
                 <button type="button" class="chip" data-preset="aws-ec2" title="AWS EC2 / Lightsail 私钥登录">AWS EC2</button>
                 <button type="button" class="chip" data-preset="oracle-oci" title="Oracle 甲骨文云 opc 私钥登录（x64 / ARM64）">甲骨文 OCI</button>
+                <button type="button" class="chip" data-preset="macos-server" title="macOS 主机（Mac mini / Apple Silicon & Intel，launchd 开机自启）">macOS 主机</button>
               </div>
 
               <div id="winBootstrapCard" class="win-guide hidden">
@@ -417,17 +417,19 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
 
       <div class="cw-section">
         <div class="cw-section-head">
-          <span class="cw-sec-label">仅文字托管</span>
-          <button class="sm ghost" type="button" data-cloud-action="jobs">${ICONS.log}<span>记录与停止</span></button>
+          <span class="cw-sec-label">本机 AllDe 环境同步</span>
         </div>
         <div class="setting-line">
           <div>
-            <strong>离线纯文字对话托管</strong>
-            <p>在云端工作区启用后，指定模型接收纯文字消息即可关闭电脑；工具与附件仍需在线窗口。</p>
+            <strong>同步规则、人设、自定义 Skills 与工作台配置</strong>
+            <p>一键把本机规则中心、人设库、~/.allde/rules、~/.allde/skills、AGENTS.md 及 MCP/模型配置同步到云服务器，让云端 AllDe 与本机保持一致。</p>
+            <code id="envSyncInfo">云端环境：未连接</code>
           </div>
-          <button type="button" data-cloud-action="chat">管理托管</button>
+          <div class="row">
+            <button class="primary" type="button" data-cloud-action="envPush">${ICONS.upload}<span>推送到云端</span></button>
+            <button class="ghost" type="button" data-cloud-action="envPull">${ICONS.download}<span>拉回本机</span></button>
+          </div>
         </div>
-        <p class="continuity-hint">重连后在原对话发送「取回云端答复」即可查看最近一次结果，不重复调用模型；终止生成请使用「记录与停止」。</p>
       </div>
 
       <div class="cw-section">
@@ -445,7 +447,7 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
         <div class="setting-line">
           <div>
             <strong>跟随桌面版自动升级</strong>
-            <p>仅限已授权的 SSH 托管节点。切入云端前自动核对版本，有活动连接或托管任务时自动暂缓。</p>
+            <p>仅限已授权的 SSH 托管节点。切入云端前自动核对版本，有活动连接时自动暂缓。</p>
             <code id="releasePair"></code>
           </div>
           <button type="button" id="followBuild" data-cloud-action="follow">开启</button>
@@ -470,29 +472,6 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
     </div>
     <div id="mappingInfo" class="sync-map-bar">当前工作区：-</div>
     <div id="syncLog" class="logbox fill"><div class="muted">暂无同步记录</div></div>
-  </div>
-
-  <!-- TAB 5: Local Built-in Cloud Test -->
-  <div id="pane-local" class="pane pane-scroll" role="tabpanel">
-    <div class="cw-sheet">
-      <div class="cw-section">
-        <div class="cw-section-head">
-          <span class="cw-sec-label">本机内置云端试跑</span>
-          <span id="localTestBadge" class="tag">未启动</span>
-        </div>
-        <div class="setting-line">
-          <div>
-            <strong>免 VPS 本地云端回路体验</strong>
-            <p>直接在本机后台启动内置 AllDe Cloud Server 并自动填入连接令牌，用于完整验证云端模式切换与文件实时双向同步。</p>
-            <code id="localTestStatus">状态：未启动</code>
-          </div>
-          <div class="row">
-            <button id="btnStartLocalTest" class="primary" type="button">${ICONS.play}<span>启动并自动填入</span></button>
-            <button id="btnStopLocalTest" type="button">${ICONS.stop}<span>停止试跑</span></button>
-          </div>
-        </div>
-      </div>
-    </div>
   </div>
 </div>
 
@@ -585,7 +564,8 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
     'windows-admin': { platform: 'windows', user: 'Administrator', auth: 'password', dir: 'C:/AllDe-Cloud' },
     'linux-ubuntu': { platform: 'linux', user: 'ubuntu', auth: 'password', dir: '/opt/allde-cloud' },
     'aws-ec2': { platform: 'linux', user: 'ubuntu', auth: 'key', dir: '/opt/allde-cloud' },
-    'oracle-oci': { platform: 'linux', user: 'opc', auth: 'key', dir: '/opt/allde-cloud' }
+    'oracle-oci': { platform: 'linux', user: 'opc', auth: 'key', dir: '/opt/allde-cloud' },
+    'macos-server': { platform: 'macos', user: 'admin', auth: 'key', dir: '~/allde-cloud' }
   };
 
   document.querySelectorAll('[data-preset]').forEach((btn) => {
@@ -598,7 +578,7 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
       $('sshUser').value = def.user;
       $('sshAuthType').value = def.auth;
       const curDir = ($('remoteDir').value || '').trim();
-      if (!curDir || curDir === '/opt/allde-cloud' || /^C:[\\\\/]AllDe-Cloud$/i.test(curDir)) {
+      if (!curDir || curDir === '/opt/allde-cloud' || curDir === '~/allde-cloud' || /^C:[\\\\/]AllDe-Cloud$/i.test(curDir)) {
         $('remoteDir').value = def.dir;
       }
       updateAuthVisibility();
@@ -928,15 +908,7 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
       $('token').placeholder = 'occ_...';
     }
 
-    // Local test
-    const lt = state.localTest;
-    $('localTestBadge').textContent = lt && lt.running ? '运行中' : '未启动';
-    $('localTestBadge').className = 'tag ' + (lt && lt.running ? 'ok' : '');
-    $('localTestStatus').textContent = lt && lt.running
-      ? ('服务地址：' + lt.serverUrl + '（令牌已自动填入，点击右上角「切换到云端」即可体验）')
-      : '状态：未启动';
-
-    // Telemetry
+    // Telemetry & Environment Sync status
     const h = state.health;
     if (h && h.ok) {
       const via = state.sshTunnelActive ? 'SSH 隧道' : '直连';
@@ -944,8 +916,31 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
       $('healthMeta').className = 'status-banner is-ok';
       $('mPlatform').textContent = (h.platform || '?') + '/' + (h.arch || '?') + ' (' + via + ')';
       $('mMem').textContent = h.memory ? (h.memory.usedPercent + '% · ' + (h.memory.usedBytes / 1073741824).toFixed(1) + '/' + (h.memory.totalBytes / 1073741824).toFixed(1) + 'G') : '-';
-      $('mVscode').textContent = h.vscodeServer && h.vscodeServer.ready ? ('就绪 v' + (h.vscodeServer.version || '')) : (h.vscodeServer && h.vscodeServer.running ? '准备中' : '未启用');
+      const vs = h.vscodeServer || {};
+      const vsLabel = vs.ready
+        ? ('就绪 v' + (vs.version || '') + (vs.proposedApiReady ? ' · 完整能力' : ''))
+        : vs.phase === 'downloading'
+          ? '下载宿主中…'
+          : vs.phase === 'extracting'
+            ? '解压配置中…'
+            : vs.phase === 'error'
+              ? '启动异常'
+              : (vs.running || vs.phase === 'starting' ? '启动中…' : '未启用');
+      $('mVscode').textContent = vsLabel;
       $('mTunnels').textContent = String(h.activeTunnels ?? 0);
+      const es = h.envSync;
+      if (es) {
+        const parts = [];
+        if (es.hasRulesAndPersonas) parts.push('规则组 ' + (es.rulesGroupsCount || 0) + ' · 人设 ' + (es.personasCount || 0));
+        if (es.userSkillsCount) parts.push('Skills ' + es.userSkillsCount);
+        if (es.globalRulesCount) parts.push('全局规则 ' + es.globalRulesCount);
+        if (es.hasMcpJson) parts.push('MCP');
+        $('envSyncInfo').textContent = parts.length
+          ? ('云端已就绪：' + parts.join(' / ') + (es.lastSyncedAt ? ' · 上次同步 ' + fmtTime(es.lastSyncedAt) : ''))
+          : '云端尚未同步本机规则、人设或 Skills，点击右侧一键推送';
+      } else {
+        $('envSyncInfo').textContent = '云端服务版本较旧，请先重新一键部署以启用环境同步';
+      }
     } else {
       $('healthMeta').textContent = state.healthError ? ('未连接：' + state.healthError) : '未连接';
       $('healthMeta').className = 'status-banner' + (state.healthError ? ' is-err' : '');
@@ -953,6 +948,7 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
       $('mMem').textContent = '-';
       $('mVscode').textContent = '-';
       $('mTunnels').textContent = '-';
+      $('envSyncInfo').textContent = '云端环境：未连接';
     }
 
     // Sync
@@ -1036,8 +1032,6 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
     });
   });
 
-  $('btnStartLocalTest').addEventListener('click', () => vscode.postMessage({ type: 'startLocalTest' }));
-  $('btnStopLocalTest').addEventListener('click', () => vscode.postMessage({ type: 'stopLocalTest' }));
   $('btnToggle').addEventListener('click', () => vscode.postMessage({ type: 'toggleCloud' }));
   $('btnSyncNow').addEventListener('click', () => vscode.postMessage({ type: 'syncNow' }));
   $('btnPushAll').addEventListener('click', () => vscode.postMessage({ type: 'pushAll' }));
@@ -1162,8 +1156,6 @@ function createPanelController(vscode, handlers) {
 				else if (msg.type === 'clearHostKey') await handlers.clearHostKey(msg);
 				else if (msg.type === 'saveDirectConfig') await handlers.saveDirectConfig(msg);
 				else if (msg.type === 'testDirectConnection') await handlers.testDirectConnection(msg);
-				else if (msg.type === 'startLocalTest') await handlers.startLocalTest();
-				else if (msg.type === 'stopLocalTest') await handlers.stopLocalTest();
 				else if (msg.type === 'toggleCloud') await handlers.toggleCloud();
 				else if (msg.type === 'syncNow') await handlers.syncAction('syncNow');
 				else if (msg.type === 'pushAll') await handlers.syncAction('pushAll');

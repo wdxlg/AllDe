@@ -81,6 +81,7 @@ New-Item -ItemType Directory -Force -Path $DataHome, $projectsDir | Out-Null
 $runnerCmd = Join-Path $PSScriptRoot 'run-daemon.cmd'
 $cmdLines = @(
     '@echo off',
+    'chcp 65001 >nul',
     'setlocal',
     "set `"ALLDE_CLOUD_HOME=$DataHome`"",
     "set `"ALLDE_CLOUD_PROJECTS=$projectsDir`"",
@@ -88,7 +89,7 @@ $cmdLines = @(
     "set `"ALLDE_CLOUD_PORT=$Port`"",
     "`"$nodeExe`" `"$serverCjs`" >> `"$DataHome\stdout.log`" 2>&1"
 )
-[IO.File]::WriteAllLines($runnerCmd, $cmdLines, [Text.Encoding]::ASCII)
+[IO.File]::WriteAllLines($runnerCmd, $cmdLines, [Text.UTF8Encoding]::new($false))
 
 $taskName = 'AllDeCloudServer'
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -96,8 +97,23 @@ $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIden
 if ($isAdmin) {
     & schtasks.exe /End /TN $taskName 2>$null | Out-Null
     & schtasks.exe /Delete /TN $taskName /F 2>$null | Out-Null
-    & schtasks.exe /Create /TN $taskName /SC ONSTART /RU SYSTEM /RL HIGHEST /TR "`"$runnerCmd`"" /F | Out-Null
-    & schtasks.exe /Run /TN $taskName | Out-Null
+    $s4uOk = $false
+    try {
+        if (Get-Command Register-ScheduledTask -ErrorAction SilentlyContinue) {
+            $act = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$runnerCmd`"" -WorkingDirectory $PSScriptRoot
+            $trig = New-ScheduledTaskTrigger -AtStartup
+            $acct = if ($env:USERDOMAIN) { "$env:USERDOMAIN\$env:USERNAME" } else { $env:USERNAME }
+            $princ = New-ScheduledTaskPrincipal -UserId $acct -LogonType S4U -RunLevel Highest
+            $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+            Register-ScheduledTask -TaskName $taskName -Action $act -Trigger $trig -Principal $princ -Settings $set -Force | Out-Null
+            Start-ScheduledTask -TaskName $taskName | Out-Null
+            $s4uOk = $true
+        }
+    } catch { $s4uOk = $false }
+    if (-not $s4uOk) {
+        & schtasks.exe /Create /TN $taskName /SC ONSTART /RU SYSTEM /RL HIGHEST /TR "`"$runnerCmd`"" /F | Out-Null
+        & schtasks.exe /Run /TN $taskName | Out-Null
+    }
     if ($OpenFirewall -and $BindHost -eq '0.0.0.0') {
         Remove-NetFirewallRule -DisplayName 'AllDe Cloud Server' -ErrorAction SilentlyContinue
         New-NetFirewallRule -DisplayName 'AllDe Cloud Server' -Direction Inbound -Protocol TCP -LocalPort $Port -Action Allow | Out-Null

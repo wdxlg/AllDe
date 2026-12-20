@@ -47,7 +47,93 @@ function sha256File(filePath) {
 	return hash.digest('hex');
 }
 
-function shouldIgnore(relPath, ignoreSet) {
+function globToRegExp(glob) {
+	let re = '';
+	for (let i = 0; i < glob.length; i++) {
+		const ch = glob[i];
+		if (ch === '*') {
+			if (glob[i + 1] === '*') {
+				if (glob[i + 2] === '/') { re += '(?:.*/)?'; i += 2; }
+				else { re += '.*'; i += 1; }
+			} else {
+				re += '[^/]*';
+			}
+		} else if (ch === '?') {
+			re += '[^/]';
+		} else if (/[.+^${}()|[\]\\]/.test(ch)) {
+			re += '\\' + ch;
+		} else {
+			re += ch;
+		}
+	}
+	return new RegExp('^' + re + '$');
+}
+
+function parseGitignoreLines(content) {
+	const rules = [];
+	for (const rawLine of String(content || '').split(/\r?\n/)) {
+		const trimmed = rawLine.trim();
+		if (!trimmed || trimmed.startsWith('#')) continue;
+		const negated = trimmed.startsWith('!');
+		let pat = negated ? trimmed.slice(1).trim() : trimmed;
+		if (!pat) continue;
+		const dirOnly = pat.endsWith('/');
+		if (dirOnly) pat = pat.replace(/\/+$/, '');
+		const anchored = pat.startsWith('/');
+		if (anchored) pat = pat.replace(/^\/+/, '');
+		if (!pat) continue;
+		const hasSlash = pat.includes('/');
+		rules.push({
+			negated,
+			dirOnly,
+			anchored: anchored || hasSlash,
+			regex: globToRegExp(pat)
+		});
+	}
+	return rules;
+}
+
+function createGitignoreMatcher(rootDir) {
+	let content = '';
+	try {
+		const file = path.join(rootDir, '.gitignore');
+		if (fs.existsSync(file)) content = fs.readFileSync(file, 'utf8');
+	} catch { }
+	const rules = parseGitignoreLines(content);
+	if (!rules.length) return () => false;
+	return (relPath, isDir = false) => {
+		const clean = String(relPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
+		if (!clean) return false;
+		const parts = clean.split('/');
+		let ignored = false;
+		for (const r of rules) {
+			let matched = false;
+			if (r.anchored) {
+				if (r.dirOnly) {
+					for (let i = 1; i <= (isDir ? parts.length : parts.length - 1); i++) {
+						if (r.regex.test(parts.slice(0, i).join('/'))) { matched = true; break; }
+					}
+				} else {
+					matched = r.regex.test(clean);
+					if (!matched) {
+						for (let i = 1; i < parts.length; i++) {
+							if (r.regex.test(parts.slice(0, i).join('/'))) { matched = true; break; }
+						}
+					}
+				}
+			} else {
+				const maxIdx = r.dirOnly && !isDir ? parts.length - 1 : parts.length;
+				for (let i = 0; i < maxIdx; i++) {
+					if (r.regex.test(parts[i])) { matched = true; break; }
+				}
+			}
+			if (matched) ignored = !r.negated;
+		}
+		return ignored;
+	};
+}
+
+function shouldIgnore(relPath, ignoreSet, gitignoreMatcher = null, isDir = false) {
 	if (!relPath) return true;
 	const parts = relPath.split('/');
 	for (const part of parts) {
@@ -56,6 +142,7 @@ function shouldIgnore(relPath, ignoreSet) {
 		if (part.includes('.oc-sync-') && part.endsWith('.tmp')) return true;
 		if (part.includes('.local-conflict-')) return true;
 	}
+	if (gitignoreMatcher && gitignoreMatcher(relPath, isDir)) return true;
 	return false;
 }
 
@@ -90,6 +177,7 @@ function createSyncEngine({
 	baselineFile,
 	syncMode = 'bidirectional',
 	ignoreDirs = DEFAULT_IGNORE_DIRS,
+	respectGitignore = true,
 	reconcileIntervalMs = 15000,
 	maxFileBytes = 25 * 1024 * 1024,
 	allowInsecureTls = false,
@@ -100,6 +188,10 @@ function createSyncEngine({
 	const rootAbs = path.resolve(localDir);
 	const ignoreSet = new Set(Array.isArray(ignoreDirs) && ignoreDirs.length ? ignoreDirs : DEFAULT_IGNORE_DIRS);
 	const clientId = 'cli-' + crypto.randomBytes(8).toString('hex');
+	let gitignoreMatcher = respectGitignore ? createGitignoreMatcher(rootAbs) : null;
+	const refreshGitignore = () => {
+		gitignoreMatcher = respectGitignore ? createGitignoreMatcher(rootAbs) : null;
+	};
 
 	let mode = syncMode;
 	let running = false;
@@ -153,6 +245,7 @@ function createSyncEngine({
 	}
 
 	function scanLocal() {
+		refreshGitignore();
 		const files = Object.create(null);
 		if (!fs.existsSync(rootAbs)) return files;
 		function walk(dir, prefix) {
@@ -161,7 +254,7 @@ function createSyncEngine({
 			for (const e of entries) {
 				if (e.isSymbolicLink()) continue;
 				const rel = prefix ? `${prefix}/${e.name}` : e.name;
-				if (shouldIgnore(rel, ignoreSet)) continue;
+				if (shouldIgnore(rel, ignoreSet, gitignoreMatcher, e.isDirectory())) continue;
 				const full = path.join(dir, e.name);
 				if (e.isDirectory()) {
 					walk(full, rel);
@@ -302,7 +395,7 @@ function createSyncEngine({
 		const stats = { pushed: 0, pulled: 0, deletedLocal: 0, deletedCloud: 0, conflicts: 0 };
 		try {
 			fs.mkdirSync(rootAbs, { recursive: true });
-			const q = new URLSearchParams({ project: projectId, ignore: [...ignoreSet].join(',') });
+			const q = new URLSearchParams({ project: projectId, ignore: [...ignoreSet].join(','), gitignore: respectGitignore ? '1' : '0' });
 			const remoteManifest = await cloudJson(serverUrl, `/__oc_cloud/sync/manifest?${q.toString()}`, {
 				token,
 				allowInsecureTls
@@ -315,7 +408,7 @@ function createSyncEngine({
 			const effectiveMode = strategy === 'auto' ? mode : strategy;
 
 			for (const rel of [...allPaths].sort()) {
-				if (shouldIgnore(rel, ignoreSet)) continue;
+				if (shouldIgnore(rel, ignoreSet, gitignoreMatcher, false)) continue;
 				const l = localFiles[rel] || null;
 				const c = cloudFiles[rel] || null;
 				const b = baseline[rel] || null;
@@ -420,7 +513,8 @@ function createSyncEngine({
 		const baseline = loadBaseline();
 		let dirty = false;
 		for (const rel of rels) {
-			if (shouldIgnore(rel, ignoreSet)) continue;
+			if (rel === '.gitignore') refreshGitignore();
+			if (shouldIgnore(rel, ignoreSet, gitignoreMatcher, false)) continue;
 			const recent = recentPulls.get(rel);
 			const abs = localPathOf(rel);
 			let exists = false;
@@ -461,7 +555,8 @@ function createSyncEngine({
 			watcher = fs.watch(rootAbs, { recursive: true }, (_ev, filename) => {
 				if (!filename || mode !== 'bidirectional') return;
 				const rel = String(filename).replace(/\\/g, '/').replace(/^\/+/, '');
-				if (!rel || shouldIgnore(rel, ignoreSet)) return;
+				if (rel === '.gitignore') refreshGitignore();
+				if (!rel || shouldIgnore(rel, ignoreSet, gitignoreMatcher, false)) return;
 				pendingLocalRels.add(rel);
 				clearTimeout(localDebounceTimer);
 				localDebounceTimer = setTimeout(() => { void flushLocalQueue(); }, 250);
@@ -476,7 +571,8 @@ function createSyncEngine({
 	async function handleCloudEvent(ev) {
 		if (!running || mode === 'manual') return;
 		if (!ev || !ev.rel || ev.originClientId === clientId) return;
-		if (shouldIgnore(ev.rel, ignoreSet)) return;
+		if (ev.rel === '.gitignore') refreshGitignore();
+		if (shouldIgnore(ev.rel, ignoreSet, gitignoreMatcher, false)) return;
 		const baseline = loadBaseline();
 		try {
 			if (ev.type === 'delete') {
@@ -648,4 +744,4 @@ function createSyncEngine({
 	};
 }
 
-module.exports = { DEFAULT_IGNORE_DIRS, createSyncEngine, sha256Buffer, sha256File };
+module.exports = { DEFAULT_IGNORE_DIRS, createSyncEngine, sha256Buffer, sha256File, parseGitignoreLines, createGitignoreMatcher };

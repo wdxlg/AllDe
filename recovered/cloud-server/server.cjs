@@ -21,6 +21,7 @@ const { loadConfig, createAuthGuard } = require('./lib/config.cjs');
 const { createVscodeServerManager } = require('./lib/vscode-server.cjs');
 const { createVscodeTunnel } = require('./lib/vscode-tunnel.cjs');
 const { createSyncService } = require('./lib/sync-service.cjs');
+const { createEnvSyncService } = require('./lib/env-sync.cjs');
 
 function readRequestBody(req, maxBytes) {
 	return new Promise((resolve, reject) => {
@@ -78,6 +79,7 @@ function createCloudServer(options = {}) {
 		overrideTargetPort: options.overrideVscodePort || 0
 	});
 	const sync = createSyncService({ home, cfg, log });
+	const envSync = createEnvSyncService({ home, cfg, log, alldeHomeOverride: options.alldeHomeOverride || process.env.ALLDE_CLOUD_ALLDE_HOME || '' });
 	const continuity = require('./lib/continuity.cjs').createContinuity(home);
 
 	function telemetry() {
@@ -104,6 +106,7 @@ function createCloudServer(options = {}) {
 			projectsCount: sync.listProjects().length,
 			activeTunnels: tunnel.getActiveTunnelCount(),
 			...continuity.status(),
+			envSync: envSync.getStatus(),
 			vscodeServer: vscodeServer.status()
 		};
 	}
@@ -130,6 +133,18 @@ function createCloudServer(options = {}) {
 			if (p === '/__oc_cloud/vault' && (req.method === 'POST' || req.method === 'GET')) {
 				const body = req.method === 'POST' ? JSON.parse((await readRequestBody(req, 150 * 1024 * 1024)).toString('utf8')) : null;
 				return sendJson(res, 200, continuity.vault(body));
+			}
+
+			if (p === '/__oc_cloud/env/status' && req.method === 'GET') {
+				return sendJson(res, 200, { ok: true, ...envSync.getStatus() });
+			}
+			if (p === '/__oc_cloud/env/pull' && req.method === 'GET') {
+				return sendJson(res, 200, envSync.exportPull());
+			}
+			if (p === '/__oc_cloud/env/push' && req.method === 'POST') {
+				const raw = await readRequestBody(req, 40 * 1024 * 1024);
+				const body = raw.length ? JSON.parse(raw.toString('utf8')) : {};
+				return sendJson(res, 200, envSync.applyPush(body));
 			}
 
 			if (p === '/__oc_cloud/session' && req.method === 'GET') {
@@ -161,7 +176,8 @@ function createCloudServer(options = {}) {
 			if (p === '/__oc_cloud/sync/manifest' && req.method === 'GET') {
 				const projectId = urlObj.searchParams.get('project') || '';
 				const extraIgnore = (urlObj.searchParams.get('ignore') || '').split(',').map((s) => s.trim()).filter(Boolean);
-				const manifest = sync.scanManifest(projectId, extraIgnore);
+				const respectGitignore = urlObj.searchParams.get('gitignore') !== '0';
+				const manifest = sync.scanManifest(projectId, extraIgnore, { respectGitignore });
 				return sendJson(res, 200, manifest);
 			}
 
@@ -277,6 +293,7 @@ function createCloudServer(options = {}) {
 		state,
 		vscodeServer,
 		sync,
+		envSync,
 		telemetry
 	};
 }

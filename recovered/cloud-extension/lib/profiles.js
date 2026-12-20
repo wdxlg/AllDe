@@ -80,6 +80,15 @@ const SERVER_PRESETS = {
 		sshPort: 22,
 		sshAuthType: 'key',
 		remoteDir: '/opt/allde-cloud'
+	},
+	'macos-server': {
+		id: 'macos-server',
+		label: 'macOS 主机 (Mac mini / Apple Silicon & Intel)',
+		serverPlatform: 'macos',
+		sshUser: 'admin',
+		sshPort: 22,
+		sshAuthType: 'key',
+		remoteDir: '~/allde-cloud'
 	}
 };
 
@@ -248,9 +257,9 @@ function createProfileStore({ stateDir = defaultStateDir(), secrets = null } = {
 			sshUser,
 			input.remoteDir !== undefined ? input.remoteDir : prev.remoteDir
 		);
-		const defaultRemoteDir = serverPlatform === 'windows' ? 'C:/AllDe-Cloud' : '/opt/allde-cloud';
+		const defaultRemoteDir = serverPlatform === 'windows' ? 'C:/AllDe-Cloud' : serverPlatform === 'macos' ? '~/allde-cloud' : '/opt/allde-cloud';
 		let remoteDir = input.remoteDir !== undefined ? String(input.remoteDir).trim() : (prev.remoteDir || '');
-		if (!remoteDir || (serverPlatform === 'windows' && remoteDir === '/opt/allde-cloud') || (serverPlatform === 'linux' && /^C:\/AllDe-Cloud$/i.test(remoteDir))) {
+		if (!remoteDir || (serverPlatform === 'windows' && (remoteDir === '/opt/allde-cloud' || remoteDir === '~/allde-cloud')) || (serverPlatform === 'linux' && (/^C:\/AllDe-Cloud$/i.test(remoteDir) || remoteDir === '~/allde-cloud')) || (serverPlatform === 'macos' && (remoteDir === '/opt/allde-cloud' || /^C:\/AllDe-Cloud$/i.test(remoteDir)))) {
 			remoteDir = defaultRemoteDir;
 		}
 		const remotePort = input.remotePort !== undefined ? (Math.max(1024, Math.min(65530, Number(input.remotePort) || 8760))) : (prev.remotePort || 8760);
@@ -299,6 +308,15 @@ function createProfileStore({ stateDir = defaultStateDir(), secrets = null } = {
 		if (secrets && typeof secrets.store === 'function') {
 			if (val) await secrets.store(storeKey, val);
 			else await secrets.delete(storeKey);
+			// Purge any legacy plaintext copy from fallback file once safely stored in OS keychain
+			if (fs.existsSync(fallbackSecretsFile)) {
+				const map = readJsonSafe(fallbackSecretsFile, {});
+				if (Object.prototype.hasOwnProperty.call(map, fileKey)) {
+					delete map[fileKey];
+					writeJsonAtomic(fallbackSecretsFile, map, 0o600);
+				}
+			}
+			return;
 		}
 		const map = readJsonSafe(fallbackSecretsFile, {});
 		if (val) map[fileKey] = val;

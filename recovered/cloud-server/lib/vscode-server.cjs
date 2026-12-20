@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const net = require('node:net');
 const cp = require('node:child_process');
-const { readJsonSafe } = require('./config.cjs');
+const { readJsonSafe, writeJsonAtomic } = require('./config.cjs');
 
 function isAlpineLinux() {
 	try {
@@ -53,6 +53,57 @@ function findBundledAllDeExtension(baseDir) {
 	return '';
 }
 
+const DEFAULT_ALLDE_PROPOSALS = [
+	'defaultChatParticipant',
+	'chatParticipantAdditions',
+	'chatParticipantPrivate',
+	'chatReferenceBinaryData',
+	'chatPromptFiles',
+	'chatProvider',
+	'languageModelThinkingPart',
+	'browser'
+];
+
+/**
+ * Ensure the downloaded stock VS Code Server whitelists allde.allde's enabledApiProposals
+ * inside serverDir/product.json so native Chat, custom model providers, and tools activate
+ * with full desktop parity in the remote extension host.
+ */
+function patchServerProductProposals(serverDir, ocExtDir, log = () => {}) {
+	const productFile = path.join(serverDir, 'product.json');
+	if (!fs.existsSync(productFile)) {
+		return { ok: false, count: 0, proposals: [] };
+	}
+	const product = readJsonSafe(productFile, null);
+	if (!product || typeof product !== 'object') {
+		return { ok: false, count: 0, proposals: [] };
+	}
+	let extPkg = null;
+	if (ocExtDir) {
+		extPkg = readJsonSafe(path.join(ocExtDir, 'package.json'), null);
+	}
+	const extId = extPkg && extPkg.publisher && extPkg.name
+		? `${extPkg.publisher}.${extPkg.name}`
+		: 'allde.allde';
+	const desired = Array.isArray(extPkg && extPkg.enabledApiProposals) && extPkg.enabledApiProposals.length
+		? extPkg.enabledApiProposals.filter((x) => typeof x === 'string' && x.trim())
+		: DEFAULT_ALLDE_PROPOSALS;
+
+	const map = product.extensionEnabledApiProposals && typeof product.extensionEnabledApiProposals === 'object'
+		? { ...product.extensionEnabledApiProposals }
+		: {};
+	const prev = Array.isArray(map[extId]) ? map[extId] : [];
+	const merged = [...new Set([...prev, ...desired])];
+	const changed = merged.length !== prev.length || merged.some((p, i) => prev[i] !== p);
+	if (changed) {
+		map[extId] = merged;
+		product.extensionEnabledApiProposals = map;
+		writeJsonAtomic(productFile, product);
+		log(`[vscode-server] enabled ${merged.length} proposed APIs for ${extId} in product.json`);
+	}
+	return { ok: true, count: merged.length, proposals: merged, changed };
+}
+
 function linkExtension(srcDir, extDir) {
 	const pkg = readJsonSafe(path.join(srcDir, 'package.json'), null);
 	if (!pkg || !pkg.publisher || !pkg.name || !pkg.version) return false;
@@ -89,6 +140,10 @@ function createVscodeServerManager({ baseDir, home, cfg, serverToken, serverToke
 	let actualPort = port;
 	let stopping = false;
 	let ready = false;
+	let phase = cfg.disableVscodeServer ? 'disabled' : 'idle';
+	let alldeLinked = false;
+	let proposedApiReady = false;
+	let proposedApiCount = 0;
 	let lastError = '';
 	let restarts = [];
 	let readyWaiters = [];
@@ -125,11 +180,23 @@ function createVscodeServerManager({ baseDir, home, cfg, serverToken, serverToke
 		if (ocExt) {
 			try {
 				linkExtension(ocExt, extDir);
+				alldeLinked = true;
 				log(`[vscode-server] linked AllDe extension from ${ocExt}`);
 			} catch (e) {
+				alldeLinked = false;
 				log(`[vscode-server] failed to link AllDe extension: ${e.message}`);
 			}
+			try {
+				const patched = patchServerProductProposals(serverDir, ocExt, log);
+				proposedApiReady = !!patched.ok;
+				proposedApiCount = patched.count || 0;
+			} catch (e) {
+				proposedApiReady = false;
+				log(`[vscode-server] failed to patch proposed APIs in product.json: ${e.message}`);
+			}
 		} else {
+			alldeLinked = false;
+			proposedApiReady = false;
 			log('[vscode-server] warning: bundled AllDe extension not found; remote will start without allde extension');
 		}
 	}
@@ -197,9 +264,11 @@ function createVscodeServerManager({ baseDir, home, cfg, serverToken, serverToke
 		const archiveFile = path.join(parentDir, `download-${commit.slice(0, 8)}-${process.pid}.${target.archive}`);
 		const extractStage = path.join(parentDir, `.extract-${commit.slice(0, 8)}-${process.pid}`);
 		fs.rmSync(extractStage, { recursive: true, force: true });
+		phase = 'downloading';
 		const buf = await downloadFirstAvailable(candidateUrls);
 		fs.writeFileSync(archiveFile, buf);
 		try {
+			phase = 'extracting';
 			extractArchiveToDir(archiveFile, extractStage);
 			let extractedRoot = extractStage;
 			if (!fs.existsSync(path.join(extractedRoot, 'out', 'server-main.js'))) {
@@ -255,6 +324,7 @@ function createVscodeServerManager({ baseDir, home, cfg, serverToken, serverToke
 			const sock = net.connect(actualPort, '127.0.0.1');
 			sock.once('connect', () => {
 				sock.destroy();
+				phase = 'ready';
 				log(`[vscode-server] listening on 127.0.0.1:${actualPort} (${Date.now() - started} ms)`);
 				resolveReady(true);
 			});
@@ -262,6 +332,7 @@ function createVscodeServerManager({ baseDir, home, cfg, serverToken, serverToke
 				sock.destroy();
 				if (Date.now() - started > 60000) {
 					lastError = 'Timed out waiting for VS Code Server to listen';
+					phase = 'error';
 					resolveReady(false);
 					return;
 				}
@@ -274,17 +345,23 @@ function createVscodeServerManager({ baseDir, home, cfg, serverToken, serverToke
 
 	async function start() {
 		if (cfg.disableVscodeServer) {
+			phase = 'disabled';
 			log('[vscode-server] disabled by configuration');
 			return;
 		}
 		try {
 			const installed = await ensureInstalled();
-			if (!installed) return;
+			if (!installed) {
+				phase = 'error';
+				return;
+			}
 		} catch (e) {
 			lastError = e.message || String(e);
+			phase = 'error';
 			log(`[vscode-server] setup error: ${lastError}`);
 			return;
 		}
+		phase = 'starting';
 		linkBundledExtensions();
 		actualPort = port || await pickFreePort();
 		fs.mkdirSync(serverDataDir, { recursive: true });
@@ -294,7 +371,6 @@ function createVscodeServerManager({ baseDir, home, cfg, serverToken, serverToke
 			if (/^(VSCODE_|ELECTRON_RUN_AS_NODE)/.test(k)) delete env[k];
 		}
 		env.ALLDE_CLOUD_SERVER = '1';
-		env.ALLDE_TURN_WORKER = path.join(__dirname, 'turn-worker.cjs');
 		env.ALLDE_DATA_ROOT = env.ALLDE_DATA_ROOT || path.join(home, 'allde-data');
 		fs.mkdirSync(env.ALLDE_DATA_ROOT, { recursive: true });
 
@@ -365,6 +441,10 @@ function createVscodeServerManager({ baseDir, home, cfg, serverToken, serverToke
 			enabled: !cfg.disableVscodeServer,
 			running: !!child,
 			ready,
+			phase,
+			alldeLinked,
+			proposedApiReady,
+			proposedApiCount,
 			port: actualPort,
 			commit: sp.commit || cfg.vscodeServerCommit,
 			quality: sp.quality || 'stable',
@@ -385,4 +465,4 @@ function createVscodeServerManager({ baseDir, home, cfg, serverToken, serverToke
 	};
 }
 
-module.exports = { resolveServerTarget, findBundledAllDeExtension, createVscodeServerManager };
+module.exports = { resolveServerTarget, findBundledAllDeExtension, patchServerProductProposals, createVscodeServerManager };

@@ -42,12 +42,100 @@ function sanitizeProjectId(raw) {
 	return s;
 }
 
-function shouldIgnore(relPath, ignoreSet) {
+function globToRegExp(glob) {
+	let re = '';
+	for (let i = 0; i < glob.length; i++) {
+		const ch = glob[i];
+		if (ch === '*') {
+			if (glob[i + 1] === '*') {
+				if (glob[i + 2] === '/') { re += '(?:.*/)?'; i += 2; }
+				else { re += '.*'; i += 1; }
+			} else {
+				re += '[^/]*';
+			}
+		} else if (ch === '?') {
+			re += '[^/]';
+		} else if (/[.+^${}()|[\]\\]/.test(ch)) {
+			re += '\\' + ch;
+		} else {
+			re += ch;
+		}
+	}
+	return new RegExp('^' + re + '$');
+}
+
+function parseGitignoreLines(content) {
+	const rules = [];
+	for (const rawLine of String(content || '').split(/\r?\n/)) {
+		const trimmed = rawLine.trim();
+		if (!trimmed || trimmed.startsWith('#')) continue;
+		const negated = trimmed.startsWith('!');
+		let pat = negated ? trimmed.slice(1).trim() : trimmed;
+		if (!pat) continue;
+		const dirOnly = pat.endsWith('/');
+		if (dirOnly) pat = pat.replace(/\/+$/, '');
+		const anchored = pat.startsWith('/');
+		if (anchored) pat = pat.replace(/^\/+/, '');
+		if (!pat) continue;
+		const hasSlash = pat.includes('/');
+		rules.push({
+			negated,
+			dirOnly,
+			anchored: anchored || hasSlash,
+			regex: globToRegExp(pat)
+		});
+	}
+	return rules;
+}
+
+function createGitignoreMatcher(rootDir) {
+	let content = '';
+	try {
+		const file = path.join(rootDir, '.gitignore');
+		if (fs.existsSync(file)) content = fs.readFileSync(file, 'utf8');
+	} catch { }
+	const rules = parseGitignoreLines(content);
+	if (!rules.length) return () => false;
+	return (relPath, isDir = false) => {
+		const clean = String(relPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
+		if (!clean) return false;
+		const parts = clean.split('/');
+		let ignored = false;
+		for (const r of rules) {
+			let matched = false;
+			if (r.anchored) {
+				if (r.dirOnly) {
+					// Matches directory itself or anything inside it
+					for (let i = 1; i <= (isDir ? parts.length : parts.length - 1); i++) {
+						if (r.regex.test(parts.slice(0, i).join('/'))) { matched = true; break; }
+					}
+				} else {
+					matched = r.regex.test(clean);
+					if (!matched) {
+						for (let i = 1; i < parts.length; i++) {
+							if (r.regex.test(parts.slice(0, i).join('/'))) { matched = true; break; }
+						}
+					}
+				}
+			} else {
+				const maxIdx = r.dirOnly && !isDir ? parts.length - 1 : parts.length;
+				for (let i = 0; i < maxIdx; i++) {
+					if (r.regex.test(parts[i])) { matched = true; break; }
+				}
+			}
+			if (matched) ignored = !r.negated;
+		}
+		return ignored;
+	};
+}
+
+function shouldIgnore(relPath, ignoreSet, gitignoreMatcher = null, isDir = false) {
 	const parts = relPath.split('/');
 	for (const part of parts) {
 		if (ignoreSet.has(part)) return true;
 		if (part.endsWith('.tmp') && part.includes('.oc-sync-')) return true;
 	}
+	if (gitignoreMatcher && gitignoreMatcher(relPath, isDir)) return true;
 	return false;
 }
 
@@ -153,11 +241,12 @@ function createSyncService({ home, cfg, log }) {
 		return { abs, rel: clean };
 	}
 
-	function scanManifest(projectId, extraIgnores = []) {
+	function scanManifest(projectId, extraIgnores = [], { respectGitignore = true } = {}) {
 		const project = getProject(projectId) || ensureProject({ id: projectId });
 		const combinedIgnore = extraIgnores.length ? new Set([...ignoreSet, ...extraIgnores]) : ignoreSet;
 		const files = Object.create(null);
 		const rootAbs = path.resolve(project.dir);
+		const gitignoreMatcher = respectGitignore ? createGitignoreMatcher(rootAbs) : null;
 
 		function walk(dir, relPrefix) {
 			let entries;
@@ -165,7 +254,7 @@ function createSyncService({ home, cfg, log }) {
 			for (const e of entries) {
 				if (e.isSymbolicLink()) continue;
 				const rel = relPrefix ? `${relPrefix}/${e.name}` : e.name;
-				if (shouldIgnore(rel, combinedIgnore)) continue;
+				if (shouldIgnore(rel, combinedIgnore, gitignoreMatcher, e.isDirectory())) continue;
 				const full = path.join(dir, e.name);
 				if (e.isDirectory()) {
 					walk(full, rel);
@@ -324,7 +413,7 @@ function createSyncService({ home, cfg, log }) {
 	}
 
 	function checkFileChange(project, room, rel) {
-		if (!rel || shouldIgnore(rel, ignoreSet)) return;
+		if (!rel || shouldIgnore(rel, ignoreSet, room.gitignoreMatcher, false)) return;
 		const rootAbs = path.resolve(project.dir);
 		const abs = path.join(rootAbs, rel);
 		const recent = room.recentClientWrites.get(rel);
@@ -350,6 +439,7 @@ function createSyncService({ home, cfg, log }) {
 
 	function pollRoom(project, room) {
 		const rootAbs = path.resolve(project.dir);
+		room.gitignoreMatcher = createGitignoreMatcher(rootAbs);
 		const seen = new Set();
 		function walk(dir, prefix) {
 			let entries;
@@ -357,7 +447,7 @@ function createSyncService({ home, cfg, log }) {
 			for (const e of entries) {
 				if (e.isSymbolicLink()) continue;
 				const rel = prefix ? `${prefix}/${e.name}` : e.name;
-				if (shouldIgnore(rel, ignoreSet)) continue;
+				if (shouldIgnore(rel, ignoreSet, room.gitignoreMatcher, e.isDirectory())) continue;
 				const full = path.join(dir, e.name);
 				if (e.isDirectory()) walk(full, rel);
 				else if (e.isFile()) {
@@ -395,6 +485,7 @@ function createSyncService({ home, cfg, log }) {
 			clients: new Set(),
 			snapshot,
 			recentClientWrites: new Map(),
+			gitignoreMatcher: createGitignoreMatcher(path.resolve(project.dir)),
 			watcher: null,
 			pollTimer: null,
 			pingTimer: null
@@ -404,7 +495,10 @@ function createSyncService({ home, cfg, log }) {
 			room.watcher = fs.watch(project.dir, { recursive: true }, (_event, filename) => {
 				if (!filename) return;
 				const rel = String(filename).replace(/\\/g, '/').replace(/^\/+/, '');
-				if (!rel || shouldIgnore(rel, ignoreSet)) return;
+				if (rel === '.gitignore') {
+					room.gitignoreMatcher = createGitignoreMatcher(path.resolve(project.dir));
+				}
+				if (!rel || shouldIgnore(rel, ignoreSet, room.gitignoreMatcher, false)) return;
 				setTimeout(() => checkFileChange(project, room, rel), 80).unref?.();
 			});
 			room.watcher.on('error', (err) => log(`[sync] watcher error (${project.id}): ${err.message}`));
@@ -482,5 +576,7 @@ module.exports = {
 	normalizeRelPath,
 	sanitizeProjectId,
 	toVscodeRemotePath,
+	parseGitignoreLines,
+	createGitignoreMatcher,
 	createSyncService
 };

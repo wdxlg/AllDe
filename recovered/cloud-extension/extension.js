@@ -9,6 +9,7 @@ const { cloudJson, createLocalTunnelBridge } = require('./lib/tunnel-client.js')
 const { createSyncEngine } = require('./lib/sync-engine.js');
 const { createPanelController } = require('./lib/panel.js');
 const { createGitHubCloudClient } = require('./lib/github-cloud.js');
+const { pushLocalEnvToCloud, pullCloudEnvToLocal } = require('./lib/env-sync-client.js');
 const {
 	findLocalSshKeys,
 	clearKnownHostEntry,
@@ -16,8 +17,7 @@ const {
 	openWindowsRdpSession,
 	deployCloudServerOverSsh,
 	controlRemoteService,
-	createSshTunnelManager,
-	createLocalTestServerManager
+	createSshTunnelManager
 } = require('./lib/ssh-manager.js');
 
 const AUTHORITY_PREFIX = 'allde-cloud';
@@ -59,6 +59,8 @@ function getConfig() {
 		allowInsecureTls: !!c.get('allowInsecureTls', false),
 		syncMode: String(c.get('syncMode', 'bidirectional') || 'bidirectional'),
 		syncIntervalMs: Math.max(3000, Number(c.get('syncIntervalMs', 15000)) || 15000),
+		respectGitignore: c.get('respectGitignore', true) !== false,
+		autoSyncEnvOnDeploy: c.get('autoSyncEnvOnDeploy', true) !== false,
 		ignoreDirs: Array.isArray(c.get('ignoreDirs')) ? c.get('ignoreDirs') : undefined
 	};
 }
@@ -69,7 +71,6 @@ function activate(context) {
 
 	const store = createProfileStore({ secrets: context.secrets });
 	const sshTunnel = createSshTunnelManager({ log });
-	const localTest = createLocalTestServerManager({ appRoot: vscode.env.appRoot, stateDir: store.stateDir, log });
 	const githubClient = createGitHubCloudClient({ vscode, secrets: context.secrets, log });
 	const clientCommit = readClientCommit();
 	const releases = require('./lib/releases.js').createReleases({ vscode, context, store, deployCloudServerOverSsh, log });
@@ -188,8 +189,8 @@ function activate(context) {
 			windowsBootstrapCmd: buildWindowsBootstrapCommand({ sshPort: profile.sshPort || 22 }),
 			detectedSshKeys: getCachedSshKeys(),
 			sshTunnelActive: sshTunnel.getStatus().active,
-			localTest: localTest.getStatus(),
 			syncMode: cfg.syncMode,
+			respectGitignore: cfg.respectGitignore,
 			currentWorkspace: info.isCloud ? info.remotePath : info.localPath,
 			mapping,
 			health: lastHealth,
@@ -235,8 +236,8 @@ function activate(context) {
 			windowsBootstrapCmd: buildWindowsBootstrapCommand({ sshPort: profile.sshPort || 22 }),
 			detectedSshKeys: findLocalSshKeys(),
 			sshTunnelActive: sshTunnel.getStatus().active,
-			localTest: localTest.getStatus(),
 			syncMode: cfg.syncMode,
+			respectGitignore: cfg.respectGitignore,
 			currentWorkspace: info.isCloud ? info.remotePath : info.localPath,
 			mapping,
 			health: lastHealth,
@@ -311,6 +312,7 @@ function activate(context) {
 			baselineFile: store.baselinePath(mapping.projectId),
 			syncMode: cfg.syncMode,
 			ignoreDirs: cfg.ignoreDirs,
+			respectGitignore: cfg.respectGitignore,
 			reconcileIntervalMs: cfg.syncIntervalMs,
 			allowInsecureTls: conn.allowInsecureTls,
 			log,
@@ -381,7 +383,7 @@ function activate(context) {
 		const token = await store.getToken(pid);
 		if (!profile || !token) {
 			panel.show();
-			panel.notify('err', '请先在下方填好服务器信息并点击「一键部署并连接」（或启动本机内置测试云端）。');
+			panel.notify('err', '请先填好服务器信息并点击「一键部署并连接」。');
 			return;
 		}
 		let localDir = info.localPath;
@@ -403,13 +405,33 @@ function activate(context) {
 		}, async (progress) => {
 			progress.report({ message: '建立云端连接并检查宿主状态...' });
 			const conn = await resolveEndpoint(pid, { ensureTunnel: true });
-			const health = await cloudJson(conn.serverUrl, '/__oc_cloud/health', {
+			let health = await cloudJson(conn.serverUrl, '/__oc_cloud/health', {
 				token: conn.token,
 				allowInsecureTls: conn.allowInsecureTls,
 				timeoutMs: 12000
 			});
 			if (!health.vscodeServer || !health.vscodeServer.enabled) {
 				throw new Error('云服务器的 VS Code Remote 宿主未启用');
+			}
+			if (!health.vscodeServer.ready) {
+				const waitUntil = Date.now() + 90000;
+				while (Date.now() < waitUntil && health.vscodeServer && !health.vscodeServer.ready) {
+					const ph = health.vscodeServer.phase || 'starting';
+					const label = ph === 'downloading' ? '云端正在首次下载 VS Code 远程宿主...' : ph === 'extracting' ? '云端正在解压远程宿主...' : '等待云端远程宿主就绪...';
+					progress.report({ message: label });
+					if (ph === 'error' && health.vscodeServer.lastError) {
+						throw new Error(`云端远程宿主启动失败：${health.vscodeServer.lastError}`);
+					}
+					await new Promise((r) => setTimeout(r, 1500));
+					health = await cloudJson(conn.serverUrl, '/__oc_cloud/health', {
+						token: conn.token,
+						allowInsecureTls: conn.allowInsecureTls,
+						timeoutMs: 12000
+					});
+				}
+				if (!health.vscodeServer || !health.vscodeServer.ready) {
+					throw new Error('云端远程宿主尚未就绪，请稍候片刻查看远端日志后再切换');
+				}
 			}
 
 			await releases.beforeSwitch(profile, conn, health, progress);
@@ -441,6 +463,7 @@ function activate(context) {
 				baselineFile: store.baselinePath(mapping.projectId),
 				syncMode: 'bidirectional',
 				ignoreDirs: cfg.ignoreDirs,
+				respectGitignore: cfg.respectGitignore,
 				allowInsecureTls: conn.allowInsecureTls,
 				log
 			});
@@ -585,9 +608,16 @@ function activate(context) {
 				await pushPanelState();
 				return result;
 			}
-			if (action === 'chat' || action === 'jobs') {
-				if (!currentRemoteInfo().isCloud) throw new Error('请切换到云端后操作');
-				return vscode.commands.executeCommand('allde.cloud.manageHostedTurn', action);
+			if (action === 'envPush' || action === 'envPull') {
+				if (currentRemoteInfo().isCloud) throw new Error('请先切回本地窗口再执行环境同步');
+				if (!vscode.workspace.isTrusted) throw new Error('请在受信任的本地窗口执行环境同步');
+				const conn = await resolveEndpoint(pid, { ensureTunnel: true });
+				if (!conn.token || !conn.serverUrl) throw new Error('请先部署或连接目标服务器');
+				const res = action === 'envPush'
+					? await pushLocalEnvToCloud({ context, conn, includeVscodeConfig: true })
+					: await pullCloudEnvToLocal({ context, conn });
+				await refreshHealth(conn);
+				return res.message;
 			}
 			if (action !== 'backup' && action !== 'restore') throw new Error('无效操作');
 			if (currentRemoteInfo().isCloud) throw new Error('请先切回本地窗口再迁移');
@@ -660,11 +690,42 @@ function activate(context) {
 					serverPlatform: result.serverPlatform || profile.serverPlatform,
 					...(profile.transport === 'direct' ? { serverUrl: `http://${profile.sshHost}:${result.remotePort}` } : {})
 				});
-				const health = await refreshHealth();
+				let health = await refreshHealth();
+				if (health && health.ok && health.vscodeServer && health.vscodeServer.enabled && !health.vscodeServer.ready) {
+					panel.deployLog('  云端网关已在线，正在等待远程宿主就绪（首次会自动下载 VS Code Server 并启用 AllDe 完整扩展能力）...');
+					const deadline = Date.now() + 60000;
+					let lastPhase = '';
+					while (Date.now() < deadline && health && health.vscodeServer && !health.vscodeServer.ready) {
+						const ph = health.vscodeServer.phase || 'starting';
+						if (ph !== lastPhase) {
+							lastPhase = ph;
+							const phLabel = ph === 'downloading' ? '正在下载 VS Code Server...' : ph === 'extracting' ? '正在解压并注入 AllDe API 能力...' : ph === 'starting' ? '正在启动远程扩展宿主...' : ph;
+							panel.deployLog(`  [宿主] ${phLabel}`);
+						}
+						if (ph === 'error') break;
+						await new Promise((r) => setTimeout(r, 2000));
+						health = await refreshHealth();
+					}
+				}
+				let envNote = '';
+				if (health && health.ok && getConfig().autoSyncEnvOnDeploy && !currentRemoteInfo().isCloud) {
+					try {
+						const conn = await resolveEndpoint(pid, { ensureTunnel: true });
+						panel.deployLog('  正在同步本机 AllDe 规则、人设与自定义 Skills 到云服务器...');
+						const envRes = await pushLocalEnvToCloud({ context, conn, includeVscodeConfig: true });
+						panel.deployLog(`  [环境同步] ${envRes.message}`);
+						if (!envRes.empty) envNote = '，并已同步本机规则/人设/Skills';
+						health = await refreshHealth(conn);
+					} catch (envErr) {
+						panel.deployLog(`  [环境同步跳过] ${envErr && envErr.message ? envErr.message : String(envErr)}`);
+					}
+				}
 				panel.deployDone();
 				if (health && health.ok) {
-					panel.deployLog('[OK] 云服务器部署并连接成功，现在可以点击右上角「切换到云端」。');
-					panel.notify('ok', `部署并连接成功（${health.platform}/${health.arch}，${profile.transport === 'ssh-tunnel' ? 'SSH 加密隧道' : '直连'}）！点击上方按钮即可切换到云端运行。`);
+					const vs = health.vscodeServer || {};
+					const hostState = vs.ready ? (vs.proposedApiReady ? '远程宿主就绪（完整扩展能力已启用）' : '远程宿主就绪') : (vs.phase === 'downloading' ? '远程宿主仍在后台下载中，稍候即可切换' : (vs.lastError || '远程宿主准备中'));
+					panel.deployLog(`[OK] 云服务器部署完成：${hostState}。`);
+					panel.notify('ok', `部署并连接成功（${health.platform}/${health.arch}，${profile.transport === 'ssh-tunnel' ? 'SSH 加密隧道' : '直连'}）${envNote}！${vs.ready ? '点击右上角「切换到云端」即可使用。' : hostState}`);
 				} else {
 					panel.deployLog(`[WARN] 已部署到云端，但连接检查未通过：${lastHealthError}`);
 					panel.notify('err', `云端服务已启动，但连接检查失败：${lastHealthError}`);
@@ -766,22 +827,6 @@ function activate(context) {
 			const h = await refreshHealth({ profileId: pid, serverUrl: url, token: tok, allowInsecureTls: !!msg.allowInsecureTls });
 			if (h && h.ok) panel.notify('ok', `连接成功！服务器 ${h.platform}/${h.arch}`);
 			else panel.notify('err', `连接失败：${lastHealthError}`);
-		},
-		startLocalTest: async () => {
-			const pid = activeProfileId();
-			sshTunnel.stopTunnel();
-			const started = await localTest.start();
-			store.upsertProfile({ id: pid, transport: 'direct', serverUrl: started.serverUrl, allowInsecureTls: false });
-			await store.setToken(pid, started.token);
-			await refreshHealth();
-			panel.notify('ok', `本机内置测试云端已启动（${started.serverUrl}）并自动填好令牌！点击上方「切换到云服务器运行」即可体验。`);
-		},
-		stopLocalTest: async () => {
-			localTest.stop();
-			lastHealth = null;
-			lastHealthError = '内置测试云端已停止';
-			await pushPanelState();
-			panel.notify('ok', '本机内置测试云端已停止。');
 		},
 		toggleCloud: async () => {
 			if (currentRemoteInfo().isCloud) await switchToLocal();
@@ -917,6 +962,17 @@ function activate(context) {
 		}
 		const res = await activeSync.syncNow();
 		void vscode.window.showInformationMessage(`AllDe 云端同步完成：推送 ${res.pushed || 0} 个，拉取 ${res.pulled || 0} 个。`);
+	});
+	reg('allde.cloud.syncEnv', async () => {
+		if (currentRemoteInfo().isCloud) {
+			void vscode.window.showWarningMessage('请先切回本地窗口再推送本机 AllDe 环境到云服务器。');
+			return;
+		}
+		const conn = await resolveEndpoint(activeProfileId(), { ensureTunnel: true });
+		if (!conn.serverUrl || !conn.token) throw new Error('请先在「云服务器」面板部署或连接服务器');
+		const res = await pushLocalEnvToCloud({ context, conn, includeVscodeConfig: true });
+		await refreshHealth(conn);
+		void vscode.window.showInformationMessage(res.message);
 	});
 	reg('allde.cloud.exportBundle', exportCloudBundle);
 

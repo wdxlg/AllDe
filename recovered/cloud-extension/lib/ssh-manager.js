@@ -405,17 +405,20 @@ function locateLocalCloudAssets(appRoot) {
 
 /**
  * Create a clean temporary staging directory combining cloud-server + compiled allde extension
- * (excluding Windows-only runtime/git & temporary files) ready to stream as .tar.gz over SSH.
+ * tailored to the target platform (excluding Windows-only binaries when deploying to Linux/macOS,
+ * plus source maps, bundled Windows git/proxy-core, and tests) ready to stream as .tar.gz over SSH.
  */
-function buildTempDeployBundle({ appRoot, onLog = () => {} }) {
+function buildTempDeployBundle({ appRoot, targetKind = 'all', onLog = () => {} }) {
 	const { cloudDir, extDir } = locateLocalCloudAssets(appRoot);
 	if (!cloudDir) throw new Error('未找到内置 cloud-server 组件，请先重新打包 AllDe');
 	const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-cloud-stage-'));
 	let count = 0;
+	let totalBytes = 0;
+	const isPosixTarget = targetKind === 'posix';
 	const filterBase = (s) => {
 		const b = path.basename(s);
 		const keep = !/^(node_modules|\.git|data)$/.test(b) && !/\.(log|bak|orig|tmp)$/i.test(b) && !fs.lstatSync(s).isSymbolicLink();
-		if (keep && fs.statSync(s).isFile()) count++;
+		if (keep && fs.statSync(s).isFile()) { count++; totalBytes += fs.statSync(s).size; }
 		return keep;
 	};
 	fs.cpSync(cloudDir, stageDir, { recursive: true, filter: filterBase });
@@ -429,16 +432,35 @@ function buildTempDeployBundle({ appRoot, onLog = () => {} }) {
 				const rel = path.relative(extDir, s).replace(/\\/g, '/');
 				const b = path.basename(s);
 				if (/^(\.git|node_modules\.cache)$/.test(b) || fs.lstatSync(s).isSymbolicLink()) return false;
-				if (rel.startsWith('runtime/git/') || rel.startsWith('proxy-core/')) return false;
-				if (fs.statSync(s).isFile()) count++;
+				// Always strip desktop-only git/proxy bundles, source maps, raw TS sources and test fixtures
+				if (rel.startsWith('runtime/git/') || rel === 'runtime/git') return false;
+				if (rel.startsWith('proxy-core/') || rel === 'proxy-core') return false;
+				if (rel === 'src' || rel.startsWith('src/') || rel === 'test' || rel.startsWith('test/') || rel === 'tests' || rel.startsWith('tests/')) return false;
+				if (/\.js\.map$/i.test(b)) return false;
+				if (isPosixTarget) {
+					// Exclude Windows-only binaries & native addons that cannot run on Linux/macOS
+					if (
+						rel === 'runtime/bin' || rel.startsWith('runtime/bin/') ||
+						rel === 'runtime/brush' || rel.startsWith('runtime/brush/') ||
+						rel === 'runtime/winctl' || rel.startsWith('runtime/winctl/') ||
+						rel === 'runtime/hark-asr' || rel.startsWith('runtime/hark-asr/') ||
+						rel === 'defaults/rea-backend/vendor/native/windows' || rel.startsWith('defaults/rea-backend/vendor/native/windows/') ||
+						rel.startsWith('defaults/rea-backend/node_modules/@lydell/node-pty-win32-')
+					) return false;
+					if (/\.(exe|dll|pdb|cmd|bat|vbs|ps1)$/i.test(b)) return false;
+				}
+				const st = fs.statSync(s);
+				if (st.isFile()) { count++; totalBytes += st.size; }
 				return true;
 			}
 		});
 	}
-	onLog(`已准备好云端部署包（共 ${count} 个文件）`);
+	const mb = (totalBytes / (1024 * 1024)).toFixed(1);
+	onLog(`已准备好${isPosixTarget ? '精简' : ''}云端部署包（共 ${count} 个文件，约 ${mb} MB）`);
 	return {
 		stageDir,
 		count,
+		totalBytes,
 		cleanup() {
 			try { fs.rmSync(stageDir, { recursive: true, force: true }); } catch { }
 		}
@@ -455,17 +477,19 @@ function psQuote(s) {
 
 async function probePosixRemote(cfg, password) {
 	const probeScript = [
+		'export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"',
 		'OS=$(uname -s 2>/dev/null || echo unknown)',
 		'ARCH=$(uname -m 2>/dev/null || echo unknown)',
 		'ALPINE=0; [ -f /etc/alpine-release ] && ALPINE=1',
 		'SUDO=0; command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1 && SUDO=1',
+		'GIT_OK=0; command -v git >/dev/null 2>&1 && GIT_OK=1',
 		'NODE_BIN=$(command -v node 2>/dev/null || true)',
 		'NODE_VER=""',
 		'if [ -n "$NODE_BIN" ]; then NODE_VER=$("$NODE_BIN" -v 2>/dev/null || true); fi',
-		'echo "OC_PROBE OS=$OS ARCH=$ARCH ALPINE=$ALPINE SUDO=$SUDO NODE=$NODE_BIN VER=$NODE_VER UID=$(id -u 2>/dev/null || echo 1000) HOME_DIR=$HOME"'
+		'echo "OC_PROBE OS=$OS ARCH=$ARCH ALPINE=$ALPINE SUDO=$SUDO GIT=$GIT_OK NODE=$NODE_BIN VER=$NODE_VER UID=$(id -u 2>/dev/null || echo 1000) HOME_DIR=$HOME"'
 	].join('; ');
 	const probe = await runSshCommand(cfg, password, probeScript, { timeoutMs: 25000 });
-	const m = /OC_PROBE OS=(\S+) ARCH=(\S+) ALPINE=(\d) SUDO=(\d) NODE=(\S*) VER=(\S*) UID=(\S+) HOME_DIR=(.+)/.exec(probe.stdout);
+	const m = /OC_PROBE OS=(\S+) ARCH=(\S+) ALPINE=(\d) SUDO=(\d) GIT=(\d) NODE=(\S*) VER=(\S*) UID=(\S+) HOME_DIR=(.+)/.exec(probe.stdout);
 	if (!m) return null;
 	const osName = m[1];
 	if (/^(MINGW|MSYS|CYGWIN|Windows)/i.test(osName)) return null;
@@ -476,10 +500,11 @@ async function probePosixRemote(cfg, password) {
 		remoteArch: m[2],
 		isAlpine: m[3] === '1',
 		hasPasswordlessSudo: m[4] === '1',
-		remoteNode: m[5],
-		remoteNodeVer: m[6],
-		remoteUid: m[7],
-		remoteHome: m[8].trim()
+		hasGit: m[5] === '1',
+		remoteNode: m[6],
+		remoteNodeVer: m[7],
+		remoteUid: m[8],
+		remoteHome: m[9].trim()
 	};
 }
 
@@ -618,7 +643,7 @@ async function deployWindowsCloudServer({ appRoot, cfg, password, envInfo, remot
 	}
 
 	onProgress('[2/5] 正在打包本机最新版云端服务与 AllDe 扩展...');
-	const bundle = buildTempDeployBundle({ appRoot, onLog: (msg) => onProgress(`  ${msg}`) });
+	const bundle = buildTempDeployBundle({ appRoot, targetKind: 'windows', onLog: (msg) => onProgress(`  ${msg}`) });
 
 	try {
 		onProgress(`[3/5] 正在通过 SSH 加密流上传并原子更新到 ${winDir} ...`);
@@ -645,9 +670,18 @@ async function deployWindowsCloudServer({ appRoot, cfg, password, envInfo, remot
 			'  try { $inStream.CopyTo($fs) } finally { $fs.Dispose() }',
 			'  if ((Get-Item -LiteralPath $tgz).Length -lt 512) { throw "接收到的部署压缩包为空" }',
 			'  New-Item -ItemType Directory -Force -Path $stage | Out-Null',
-			'  & tar.exe -xzf $tgz -C $stage',
-			'  if ($LASTEXITCODE -ne 0) { throw "tar 解压失败 ($LASTEXITCODE)" }',
-			'  foreach ($req in @("server.cjs", "lib\\turn-worker.cjs", "extensions\\allde\\dist\\extension.js")) {',
+			'  if (Get-Command tar.exe -ErrorAction SilentlyContinue) {',
+			'    & tar.exe -xzf $tgz -C $stage',
+			'    if ($LASTEXITCODE -ne 0) { throw "tar 解压失败 ($LASTEXITCODE)" }',
+			'  } else {',
+			'    # Windows Server 2016 fallback: extract tar.gz using Node.js built-in zlib (zero external deps)',
+			'    $nodeEx = @((Join-Path $dir "node-runtime\\node.exe"), (Get-Command node.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue), "C:\\Program Files\\nodejs\\node.exe") | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1',
+			'    if (-not $nodeEx) { throw "缺少 tar.exe 且未找到 node.exe 解压部署包" }',
+			'    $untarJs = "const fs=require(\'fs\'),p=require(\'path\'),z=require(\'zlib\');const b=z.gunzipSync(fs.readFileSync(process.argv[1]));const out=process.argv[2];let o=0,longName=\'\';while(o+512<=b.length){const h=b.subarray(o,o+512);if(h.every(x=>x===0))break;const read=(s,l)=>h.subarray(s,s+l).toString(\'utf8\').replace(/\\0.*$/,\'\');const rawName=read(0,100),pfx=read(345,155),type=String.fromCharCode(h[156]);const sz=parseInt(read(124,12).trim(),8)||0;o+=512;const data=b.subarray(o,o+sz);o+=Math.ceil(sz/512)*512;if(type===\'L\'){longName=data.toString(\'utf8\').replace(/\\0.*$/,\'\');continue;}if(type===\'x\'||type===\'g\'){const m=/path=([^\\n]+)/.exec(data.toString(\'utf8\'));if(m)longName=m[1];continue;}let name=(longName||(pfx?pfx+\'/\'+rawName:rawName)).replace(/^\\.\\//,\'\');longName=\'\';if(!name||name.includes(\'..\'))continue;const dst=p.resolve(out,name);if(!dst.toLowerCase().startsWith(p.resolve(out).toLowerCase()+p.sep))continue;if(type===\'5\'){fs.mkdirSync(dst,{recursive:true});}else if(type===\'0\'||type===\'\\0\'){fs.mkdirSync(p.dirname(dst),{recursive:true});fs.writeFileSync(dst,data);}}"',
+			'    & $nodeEx -e $untarJs $tgz $stage',
+			'    if ($LASTEXITCODE -ne 0) { throw "Node 解压部署包失败 ($LASTEXITCODE)" }',
+			'  }',
+			'  foreach ($req in @("server.cjs", "lib\\env-sync.cjs", "extensions\\allde\\dist\\extension.js")) {',
 			'    $p = Join-Path $stage $req',
 			'    if (-not (Test-Path -LiteralPath $p)) { throw ("部署包缺少关键文件: " + $req) }',
 			'  }',
@@ -698,17 +732,32 @@ async function deployWindowsCloudServer({ appRoot, cfg, password, envInfo, remot
 		'if (-not $nodeBin) { throw "未找到可用的 Node.js 20+ 运行时" }',
 		'$srv = Join-Path $dir "server.cjs"',
 		'$runner = Join-Path $dir "run-daemon.cmd"',
-		'$lines = @("@echo off", "setlocal", ("set `"ALLDE_CLOUD_HOME=" + $data + "`""), ("set `"ALLDE_CLOUD_PROJECTS=" + $proj + "`""), ("set `"ALLDE_CLOUD_HOST=" + $bind + "`""), ("set `"ALLDE_CLOUD_PORT=" + $port + "`""), ("`"" + $nodeBin + "`" `"" + $srv + "`" >> `"" + $data + "\\stdout.log`" 2>&1"))',
-		'[IO.File]::WriteAllLines($runner, $lines, [Text.Encoding]::UTF8)',
+		'$lines = @("@echo off", "chcp 65001 >nul", "setlocal", ("set `"ALLDE_CLOUD_HOME=" + $data + "`""), ("set `"ALLDE_CLOUD_PROJECTS=" + $proj + "`""), ("set `"ALLDE_CLOUD_HOST=" + $bind + "`""), ("set `"ALLDE_CLOUD_PORT=" + $port + "`""), ("`"" + $nodeBin + "`" `"" + $srv + "`" >> `"" + $data + "\\stdout.log`" 2>&1"))',
+		'[IO.File]::WriteAllLines($runner, $lines, [Text.UTF8Encoding]::new($false))',
 		'$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)',
 		'$mode = "wmi"',
 		'if ($isAdmin) {',
 		'  $tn = "AllDeCloudServer"',
 		'  & schtasks.exe /End /TN $tn 2>$null | Out-Null',
 		'  & schtasks.exe /Delete /TN $tn /F 2>$null | Out-Null',
-		'  & schtasks.exe /Create /TN $tn /SC ONSTART /RU SYSTEM /RL HIGHEST /TR ("`"" + $runner + "`"") /F | Out-Null',
-		'  & schtasks.exe /Run /TN $tn | Out-Null',
-		'  $mode = "schtasks"',
+		'  $s4uOk = $false',
+		'  try {',
+		'    if (Get-Command Register-ScheduledTask -ErrorAction SilentlyContinue) {',
+		'      $act = New-ScheduledTaskAction -Execute "cmd.exe" -Argument ("/c `"" + $runner + "`"") -WorkingDirectory $dir',
+		'      $trig = New-ScheduledTaskTrigger -AtStartup',
+		'      $acct = if ($env:USERDOMAIN) { "$env:USERDOMAIN\\$env:USERNAME" } else { $env:USERNAME }',
+		'      $princ = New-ScheduledTaskPrincipal -UserId $acct -LogonType S4U -RunLevel Highest',
+		'      $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)',
+		'      Register-ScheduledTask -TaskName $tn -Action $act -Trigger $trig -Principal $princ -Settings $set -Force | Out-Null',
+		'      Start-ScheduledTask -TaskName $tn | Out-Null',
+		'      $s4uOk = $true; $mode = "schtasks-user"',
+		'    }',
+		'  } catch { $s4uOk = $false }',
+		'  if (-not $s4uOk) {',
+		'    & schtasks.exe /Create /TN $tn /SC ONSTART /RU SYSTEM /RL HIGHEST /TR ("`"" + $runner + "`"") /F | Out-Null',
+		'    & schtasks.exe /Run /TN $tn | Out-Null',
+		'    $mode = "schtasks-system"',
+		'  }',
 		'  if ($bind -eq "0.0.0.0") {',
 		'    Remove-NetFirewallRule -DisplayName "AllDe Cloud Server" -ErrorAction SilentlyContinue',
 		'    New-NetFirewallRule -DisplayName "AllDe Cloud Server" -Direction Inbound -Protocol TCP -LocalPort $port -Action Allow | Out-Null',
@@ -772,28 +821,34 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 
 	onProgress('[1/5] 正在连接云服务器并自动识别系统环境...');
 	const envInfo = await detectRemoteEnvironment(cfg, password);
-	onProgress(`已连接服务器：${envInfo.remoteOs} / ${envInfo.remoteArch}${envInfo.isAlpine ? ' (Alpine musl)' : ''}（Node: ${envInfo.remoteNodeVer || '未安装'}）`);
+	onProgress(`已连接服务器：${envInfo.remoteOs} / ${envInfo.remoteArch}${envInfo.isAlpine ? ' (Alpine musl)' : ''}（Node: ${envInfo.remoteNodeVer || '未安装'}，Git: ${envInfo.kind === 'posix' ? (envInfo.hasGit ? '已安装' : '未安装') : 'Windows'}）`);
 
 	if (envInfo.kind === 'windows') {
 		return deployWindowsCloudServer({ appRoot, cfg, password, envInfo, remotePort, bindHost, onProgress, beforeUpload });
 	}
 
 	const { remoteOs, remoteArch, isAlpine, hasPasswordlessSudo, remoteNodeVer, remoteUid, remoteHome } = envInfo;
-	let remoteDir = String(cfg.remoteDir || '/opt/allde-cloud').trim() || '/opt/allde-cloud';
+	let remoteDir = String(cfg.remoteDir || (remoteOs === 'Darwin' ? '~/allde-cloud' : '/opt/allde-cloud')).trim() || '/opt/allde-cloud';
 	if (/^[A-Za-z]:[\\/]/.test(remoteDir)) {
-		remoteDir = '/opt/allde-cloud';
+		remoteDir = remoteOs === 'Darwin' ? '~/allde-cloud' : '/opt/allde-cloud';
+	}
+	if (remoteDir.startsWith('~/') && remoteHome) {
+		remoteDir = `${remoteHome.replace(/\/+$/, '')}/${remoteDir.slice(2)}`;
+	} else if (remoteDir === '~' && remoteHome) {
+		remoteDir = `${remoteHome.replace(/\/+$/, '')}/allde-cloud`;
 	}
 	const isRoot = remoteUid === '0';
-	// Adapt default /opt/allde-cloud for non-root users (ubuntu, opc, ec2-user, etc.)
-	if (!isRoot && remoteDir === '/opt/allde-cloud' && !hasPasswordlessSudo && remoteHome) {
+	// Adapt default /opt/allde-cloud for non-root users (ubuntu, opc, ec2-user, macOS admin, etc.)
+	if (!isRoot && remoteDir === '/opt/allde-cloud' && (!hasPasswordlessSudo || remoteOs === 'Darwin') && remoteHome) {
 		remoteDir = `${remoteHome.replace(/\/+$/, '')}/.allde-cloud`;
-		onProgress(`  当前为非 root 账号且无免密 sudo，安装目录已自动适配为 ${remoteDir}`);
+		onProgress(`  当前为非 root 账号，安装目录已自动适配为 ${remoteDir}`);
 	}
 	const remoteDataDir = String(cfg.remoteDataDir && !/^[A-Za-z]:[\\/]/.test(cfg.remoteDataDir) ? cfg.remoteDataDir : `${remoteDir}/data`).trim();
 
-	// Ensure base directory exists and is owned by current SSH user if created via passwordless sudo
+	// Ensure base directory exists and required system dependencies (tar, curl, git; plus musl compat libs on Alpine) are present
 	const prepDirCmd = [
 		'set -e',
+		'export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"',
 		`DIR=${shQuote(remoteDir)}; DATA=${shQuote(remoteDataDir)}`,
 		'if mkdir -p "$DIR" "$DATA" 2>/dev/null && [ -w "$DIR" ]; then :;',
 		'elif command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then',
@@ -801,14 +856,15 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 		'else',
 		'  echo "ERROR: cannot write to $DIR" >&2; exit 1;',
 		'fi',
-		'# Ensure tar and curl/wget exist on minimal VPS images',
-		'if ! command -v tar >/dev/null 2>&1 || { ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; }; then',
-		'  SUDO_PFX=""; [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1 && SUDO_PFX="sudo -n"',
-		'  if command -v apt-get >/dev/null 2>&1; then $SUDO_PFX apt-get update -y && $SUDO_PFX apt-get install -y tar curl ca-certificates;',
-		'  elif command -v dnf >/dev/null 2>&1; then $SUDO_PFX dnf install -y tar curl ca-certificates;',
-		'  elif command -v yum >/dev/null 2>&1; then $SUDO_PFX yum install -y tar curl ca-certificates;',
-		'  elif command -v apk >/dev/null 2>&1; then $SUDO_PFX apk add --no-cache tar curl ca-certificates;',
-		'  elif command -v pacman >/dev/null 2>&1; then $SUDO_PFX pacman -Sy --noconfirm tar curl ca-certificates;',
+		'SUDO_PFX=""; [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1 && SUDO_PFX="sudo -n"',
+		'# Alpine Linux needs libstdc++/libgcc/gcompat/bash for VS Code Server native modules',
+		'if [ -f /etc/alpine-release ] && command -v apk >/dev/null 2>&1; then',
+		'  $SUDO_PFX apk add --no-cache tar curl ca-certificates git bash libstdc++ libgcc gcompat >/dev/null 2>&1 || $SUDO_PFX apk add --no-cache tar curl ca-certificates git bash libstdc++ libgcc || true',
+		'elif ! command -v tar >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1 || { ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; }; then',
+		'  if command -v apt-get >/dev/null 2>&1; then $SUDO_PFX apt-get update -y && $SUDO_PFX apt-get install -y tar curl ca-certificates git;',
+		'  elif command -v dnf >/dev/null 2>&1; then $SUDO_PFX dnf install -y tar curl ca-certificates git;',
+		'  elif command -v yum >/dev/null 2>&1; then $SUDO_PFX yum install -y tar curl ca-certificates git;',
+		'  elif command -v pacman >/dev/null 2>&1; then $SUDO_PFX pacman -Sy --noconfirm tar curl ca-certificates git;',
 		'  fi',
 		'fi'
 	].join('\n');
@@ -860,8 +916,8 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 		nodeBinExpr = `[ -x ${shQuote(remoteDir + '/node-runtime/bin/node')} ] && echo ${shQuote(remoteDir + '/node-runtime/bin/node')} || command -v node`;
 	}
 
-	onProgress('[2/5] 正在打包本机最新版云端服务与 AllDe 扩展...');
-	const bundle = buildTempDeployBundle({ appRoot, onLog: (msg) => onProgress(`  ${msg}`) });
+	onProgress('[2/5] 正在打包精简版云端服务与 AllDe 扩展...');
+	const bundle = buildTempDeployBundle({ appRoot, targetKind: 'posix', onLog: (msg) => onProgress(`  ${msg}`) });
 
 	try {
 		onProgress(`[3/5] 正在通过 SSH 上传并解压到 ${remoteDir} ...`);
@@ -880,7 +936,7 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 			`trap 'rmdir .allde-install-lock 2>/dev/null || :' EXIT`,
 			'stage=$(mktemp -d ./.allde-stage.XXXXXXXX)',
 			'tar -xzf - -C "$stage"',
-			'test -s "$stage/server.cjs" && test -s "$stage/lib/turn-worker.cjs" && test -s "$stage/extensions/allde/dist/extension.js" || exit 40',
+			'test -s "$stage/server.cjs" && test -s "$stage/lib/env-sync.cjs" && test -s "$stage/extensions/allde/dist/extension.js" || exit 40',
 			'old=$(mktemp -d ./.allde-previous.XXXXXXXX)',
 			'mkdir -p extensions "$old/extensions"',
 			'for part in lib extensions/allde desktop-build.txt desktop-built-at.txt server.cjs; do',
@@ -906,6 +962,7 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 	onProgress('[4/5] 正在启动云端常驻服务并获取连接令牌...');
 	const startScript = [
 		'set -e',
+		'export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"',
 		`DIR=${shQuote(remoteDir)}`,
 		`DATA=${shQuote(remoteDataDir)}`,
 		`PROJ=${shQuote(remoteDataDir + '/projects')}`,
@@ -916,7 +973,33 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 		'mkdir -p "$DATA" "$PROJ"',
 		'SUDO=""',
 		'if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then SUDO="sudo -n"; fi',
-		'if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ] && { [ "$(id -u)" -eq 0 ] || [ -n "$SUDO" ]; }; then',
+		'if [ "$(uname -s)" = "Darwin" ] && command -v launchctl >/dev/null 2>&1; then',
+		'  mkdir -p "$HOME/Library/LaunchAgents"',
+		'  PLIST="$HOME/Library/LaunchAgents/com.allde.cloud-server.plist"',
+		'  cat >"$PLIST" <<EOF',
+		'<?xml version="1.0" encoding="UTF-8"?>',
+		'<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+		'<plist version="1.0"><dict>',
+		'  <key>Label</key><string>com.allde.cloud-server</string>',
+		'  <key>ProgramArguments</key><array><string>$NODE_BIN</string><string>$DIR/server.cjs</string></array>',
+		'  <key>WorkingDirectory</key><string>$DIR</string>',
+		'  <key>EnvironmentVariables</key><dict>',
+		'    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>',
+		'    <key>ALLDE_CLOUD_HOME</key><string>$DATA</string>',
+		'    <key>ALLDE_CLOUD_PROJECTS</key><string>$PROJ</string>',
+		'    <key>ALLDE_CLOUD_HOST</key><string>$BIND</string>',
+		'    <key>ALLDE_CLOUD_PORT</key><string>$PORT</string>',
+		'  </dict>',
+		'  <key>RunAtLoad</key><true/>',
+		'  <key>KeepAlive</key><true/>',
+		'  <key>StandardOutPath</key><string>$DATA/stdout.log</string>',
+		'  <key>StandardErrorPath</key><string>$DATA/stdout.log</string>',
+		'</dict></plist>',
+		'EOF',
+		'  launchctl bootout "gui/$(id -u)/com.allde.cloud-server" >/dev/null 2>&1 || launchctl unload "$PLIST" >/dev/null 2>&1 || true',
+		'  launchctl bootstrap "gui/$(id -u)" "$PLIST" >/dev/null 2>&1 || launchctl load -w "$PLIST"',
+		'  MODE=launchd',
+		'elif command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ] && { [ "$(id -u)" -eq 0 ] || [ -n "$SUDO" ]; }; then',
 		'  $SUDO tee /etc/systemd/system/allde-cloud.service >/dev/null <<EOF',
 		'[Unit]',
 		'Description=AllDe Cloud Server',
@@ -1048,9 +1131,12 @@ async function controlRemoteService({ cfg, password, action }) {
 		throw new Error(`Unknown action: ${action}`);
 	}
 
-	let remoteDir = String(cfg.remoteDir || '/opt/allde-cloud').trim() || '/opt/allde-cloud';
-	if (/^[A-Za-z]:[\\/]/.test(remoteDir)) remoteDir = '/opt/allde-cloud';
-	if (envInfo.remoteUid !== '0' && remoteDir === '/opt/allde-cloud' && !envInfo.hasPasswordlessSudo && envInfo.remoteHome) {
+	let remoteDir = String(cfg.remoteDir || (envInfo.remoteOs === 'Darwin' ? '~/allde-cloud' : '/opt/allde-cloud')).trim() || '/opt/allde-cloud';
+	if (/^[A-Za-z]:[\\/]/.test(remoteDir)) remoteDir = envInfo.remoteOs === 'Darwin' ? '~/allde-cloud' : '/opt/allde-cloud';
+	if (remoteDir.startsWith('~/') && envInfo.remoteHome) {
+		remoteDir = `${envInfo.remoteHome.replace(/\/+$/, '')}/${remoteDir.slice(2)}`;
+	}
+	if (envInfo.remoteUid !== '0' && remoteDir === '/opt/allde-cloud' && (!envInfo.hasPasswordlessSudo || envInfo.remoteOs === 'Darwin') && envInfo.remoteHome) {
 		remoteDir = `${envInfo.remoteHome.replace(/\/+$/, '')}/.allde-cloud`;
 	}
 	const remoteDataDir = String(cfg.remoteDataDir && !/^[A-Za-z]:[\\/]/.test(cfg.remoteDataDir) ? cfg.remoteDataDir : `${remoteDir}/data`).trim();
@@ -1062,7 +1148,9 @@ async function controlRemoteService({ cfg, password, action }) {
 	}
 	if (action === 'stop') {
 		const cmd = [
+			'export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"',
 			'SUDO=""; [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1 && SUDO="sudo -n"',
+			'if [ "$(uname -s)" = "Darwin" ] && [ -f "$HOME/Library/LaunchAgents/com.allde.cloud-server.plist" ]; then launchctl bootout "gui/$(id -u)/com.allde.cloud-server" >/dev/null 2>&1 || launchctl unload "$HOME/Library/LaunchAgents/com.allde.cloud-server.plist" >/dev/null 2>&1 || true; fi',
 			'if command -v systemctl >/dev/null 2>&1 && [ -f /etc/systemd/system/allde-cloud.service ]; then $SUDO systemctl stop allde-cloud.service || true; fi',
 			'if command -v rc-service >/dev/null 2>&1 && [ -f /etc/init.d/allde-cloud ]; then $SUDO rc-service allde-cloud stop || true; fi',
 			`NODE_BIN=$( [ -x ${shQuote(remoteDir + '/node-runtime/bin/node')} ] && echo ${shQuote(remoteDir + '/node-runtime/bin/node')} || command -v node || true )`,
@@ -1075,11 +1163,16 @@ async function controlRemoteService({ cfg, password, action }) {
 	if (action === 'restart') {
 		const cmd = [
 			'set -e',
+			'export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"',
 			`DIR=${shQuote(remoteDir)}`,
 			`DATA=${shQuote(remoteDataDir)}`,
 			`PROJ=${shQuote(remoteDataDir + '/projects')}`,
 			'SUDO=""; [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1 && SUDO="sudo -n"',
-			'if command -v systemctl >/dev/null 2>&1 && [ -f /etc/systemd/system/allde-cloud.service ] && { [ "$(id -u)" -eq 0 ] || [ -n "$SUDO" ]; }; then',
+			'if [ "$(uname -s)" = "Darwin" ] && [ -f "$HOME/Library/LaunchAgents/com.allde.cloud-server.plist" ]; then',
+			'  PLIST="$HOME/Library/LaunchAgents/com.allde.cloud-server.plist"',
+			'  launchctl bootout "gui/$(id -u)/com.allde.cloud-server" >/dev/null 2>&1 || launchctl unload "$PLIST" >/dev/null 2>&1 || true',
+			'  launchctl bootstrap "gui/$(id -u)" "$PLIST" >/dev/null 2>&1 || launchctl load -w "$PLIST"',
+			'elif command -v systemctl >/dev/null 2>&1 && [ -f /etc/systemd/system/allde-cloud.service ] && { [ "$(id -u)" -eq 0 ] || [ -n "$SUDO" ]; }; then',
 			'  $SUDO systemctl restart allde-cloud.service',
 			'elif command -v rc-service >/dev/null 2>&1 && [ -f /etc/init.d/allde-cloud ] && { [ "$(id -u)" -eq 0 ] || [ -n "$SUDO" ]; }; then',
 			'  $SUDO rc-service allde-cloud restart',
@@ -1213,85 +1306,6 @@ function createSshTunnelManager({ log = () => {} } = {}) {
 	return { ensureTunnel, stopTunnel, getStatus };
 }
 
-/**
- * Built-in local sandbox cloud server so users can experience & test Cloud Mode in 1 click
- * directly inside AllDe without even provisioning a remote VPS first.
- * Runs detached so it survives VS Code's window reload when switching Local -> Cloud!
- */
-function createLocalTestServerManager({ appRoot, stateDir, log = () => {} }) {
-	const home = path.join(stateDir, 'local-test-cloud');
-	const metaFile = path.join(home, 'running.json');
-
-	function isAlive(pid) {
-		if (!pid || !Number.isInteger(Number(pid))) return false;
-		try { process.kill(Number(pid), 0); return true; } catch { return false; }
-	}
-
-	function readRunning() {
-		try {
-			const data = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
-			if (data && isAlive(data.pid) && data.serverUrl) return data;
-		} catch { }
-		return null;
-	}
-
-	async function start({ extraArgs = [] } = {}) {
-		const existing = readRunning();
-		if (existing) return existing;
-		const { cloudDir } = locateLocalCloudAssets(appRoot);
-		if (!cloudDir) throw new Error('未找到内置 cloud-server');
-		fs.mkdirSync(home, { recursive: true });
-		const port = await pickFreePort();
-		const serverScript = path.join(cloudDir, 'server.cjs');
-		const env = { ...process.env };
-		if (process.versions && process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1';
-
-		log(`[local-test-cloud] starting detached on 127.0.0.1:${port}`);
-		const logFd = fs.openSync(path.join(home, 'stdout.log'), 'a');
-		const proc = cp.spawn(process.execPath, [serverScript, '--home', home, '--host', '127.0.0.1', '--port', String(port), ...extraArgs], {
-			env,
-			detached: true,
-			stdio: ['ignore', logFd, logFd],
-			windowsHide: true
-		});
-		try { fs.closeSync(logFd); } catch { }
-		proc.unref();
-
-		await waitPortOpen(port, 15000, () => isAlive(proc.pid));
-		let token = '';
-		try {
-			const cfg = JSON.parse(fs.readFileSync(path.join(home, 'cloud-server.json'), 'utf8'));
-			token = String(cfg.token || '');
-		} catch { }
-		const info = { pid: proc.pid, serverUrl: `http://127.0.0.1:${port}`, port, token, home };
-		fs.writeFileSync(metaFile, JSON.stringify(info, null, 2));
-		return info;
-	}
-
-	function stop() {
-		const cur = readRunning();
-		if (cur && cur.pid) {
-			try {
-				if (process.platform === 'win32') {
-					cp.spawnSync('taskkill', ['/F', '/T', '/PID', String(cur.pid)], { stdio: 'ignore', windowsHide: true });
-				} else {
-					process.kill(cur.pid, 'SIGTERM');
-				}
-			} catch { }
-		}
-		try { fs.rmSync(metaFile, { force: true }); } catch { }
-	}
-
-	return {
-		start,
-		stop,
-		getStatus: () => {
-			const cur = readRunning();
-			return cur ? { running: true, ...cur } : { running: false };
-		}
-	};
-}
-
 module.exports = {
 	runSshCommand,
 	findLocalSshKeys,
@@ -1307,6 +1321,5 @@ module.exports = {
 	buildTempDeployBundle,
 	deployCloudServerOverSsh,
 	controlRemoteService,
-	createSshTunnelManager,
-	createLocalTestServerManager
+	createSshTunnelManager
 };

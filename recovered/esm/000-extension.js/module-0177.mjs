@@ -4,7 +4,6 @@ import { startResidentReceipt } from './resident-recovery.mjs';
 // Original module marker: extensions/allde/src/native-chat.ts
 import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { ocParamRunFields } from "./model-param-config.mjs";
-import { registerCloudTurns } from './cloud-turns.mjs';
 import { BRIDGE_TOOL_DEFINITIONS, CHAT_BRIDGE_CONTROL_TOOL_NAMES, OC_PERMISSION_CATEGORY_LABELS, ocDangerDecision, ocDangerExplicit, ocDangerousCustomToolReason, ocDangerousToolCall, readOcChatPermissionSettings, resolveOcChatToolPermission } from "./module-0140.mjs";
 import { ocReplayToolId, /* replay-fix-20261208:import */ ALLDE_TOOL_CONTEXT_METADATA_KEY, ToolHistoryContextCollector, assistantHistoryContent, responsePartText, mcpOutputText, redactValue, technicalText } from "./module-0179.mjs";
 import { ALLDE_BRANCH_GROUP_METADATA_KEY, branchGroupMetadata } from "./module-0163.mjs";
@@ -5850,7 +5849,6 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       return { errorDetails: { message } };
     }
   }
-  const cloudTurns = registerCloudTurns(vscode19, context);
   const handler = async (request, chatContext, stream, token) => {
     if (globalThis.__ocUpdatingShutdown) return { errorDetails: { message: '正在切换版本，请在重启后发送。' } };
     const sr = ocSessionResourceString(request?.sessionResource);
@@ -5878,10 +5876,6 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     handlers++;
     try { globalThis.__ocUpdatePerformanceStatusBar?.(); } catch {}
     try {
-      if (cloudTurns && !bpNodeKey && !ticket && !request?.[ALLDE_PARALLEL_JOB_KEY] && !globalThis.__ocTeamChatMirror && request?.model?.vendor !== ANTIGRAVITY_VENDOR) {
-        const managed = await cloudTurns(request, chatContext, stream, token);
-        if (managed) return managed;
-      }
       return await handleTurn(request, chatContext, stream, token, ticket, bpNodeKey);
     }
     finally {
