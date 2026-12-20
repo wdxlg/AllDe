@@ -610,13 +610,19 @@ var BridgeTaskStore = class {
     if ((previous.handoffs ?? []).some((h) => h.fromRevision >= fromRevision)) return false;
     return true;
   }
+  isNativeDialogueEligibleForReopen(owner, previous, input) {
+    if (!previous || previous.owner !== owner || input.handoff === true) return false;
+    if (!owner.startsWith("native-chat:")) return false;
+    if (this.chatTurnCard(owner)?.id === previous.id) return true;
+    return isTerminal(previous.state) && (input.lifecycle === "running" || input.mode === "patch" || Array.isArray(input.todos) || Array.isArray(input.plan));
+  }
   /** Server-side merge: the owner's own card, unchanged since its last read, or updated only by this owner / host turn settlement without handoff. */
   autoRevision(owner, previous, input, todos) {
     if (!previous || previous.owner !== owner || input.handoff === true) return null;
     const seen = this.lastSeen.get(owner + "\0" + previous.id);
     if (!seen || seen.revision === previous.revision) return previous.revision;
-    const sameTurnReopen = owner.startsWith("native-chat:") && this.chatTurnCard(owner)?.id === previous.id;
-    if ((!isTerminal(previous.state) || sameTurnReopen) && this.noExternalWriteSince(previous, seen.revision)) {
+    const canReopen = this.isNativeDialogueEligibleForReopen(owner, previous, input);
+    if ((!isTerminal(previous.state) || canReopen) && this.noExternalWriteSince(previous, Math.min(seen.revision, previous.revision))) {
       return previous.revision;
     }
     if (input.mode !== "patch" || seen.state !== previous.state) return null;
@@ -627,11 +633,13 @@ var BridgeTaskStore = class {
   }
   isOwnStaleRevision(owner, previous, input) {
     if (!previous || previous.owner !== owner || input.handoff === true) return false;
-    const sameTurnReopen = owner.startsWith("native-chat:") && this.chatTurnCard(owner)?.id === previous.id;
-    if (isTerminal(previous.state) && !sameTurnReopen) return false;
+    const canReopen = this.isNativeDialogueEligibleForReopen(owner, previous, input);
+    if (isTerminal(previous.state) && !canReopen) return false;
     if (typeof input.overview_session_id === "string" && previous.overviewSessionId && this.resolveOverviewAlias(input.overview_session_id) !== previous.overviewSessionId) return false;
-    if (!(input.expected_revision >= 1 && input.expected_revision < previous.revision)) return false;
-    return this.noExternalWriteSince(previous, input.expected_revision);
+    if (!(Number.isSafeInteger(input.expected_revision) && input.expected_revision >= 1 && input.expected_revision !== previous.revision)) return false;
+    const seenRev = this.lastSeen.get(owner + "\0" + previous.id)?.revision ?? 1;
+    const checkFrom = Math.max(1, Math.min(input.expected_revision, previous.revision, seenRev));
+    return this.noExternalWriteSince(previous, checkFrom);
   }
   update(owner, todos, value) {
     const input = { ...record2(value) };
@@ -741,8 +749,17 @@ var BridgeTaskStore = class {
       if (!Number.isSafeInteger(input.expected_revision) || input.expected_revision !== previous?.revision) throw new Error(`Task revision conflict; current revision is ${previous?.revision ?? "missing"}. No changes applied.`);
     }
     const handingOff = !!previous && previous.owner !== owner;
+    const sameNativeFollowupReopen = !!previous && !handingOff && !sameTurnCard && owner.startsWith("native-chat:") && isTerminal(previous.state) && (hasIncomingChange || input.lifecycle === "running");
+    if (sameNativeFollowupReopen) {
+      const activeReqId = this.activeChatTurns?.get(owner)?.requestId;
+      if (activeReqId) {
+        previous.chatRequestIds = Array.isArray(previous.chatRequestIds) ? previous.chatRequestIds : [];
+        if (!previous.chatRequestIds.includes(activeReqId)) previous.chatRequestIds.push(activeReqId);
+      }
+      this.addNote(owner, "同一原生对话续写已完成任务卡：已重新打开该卡继续更新");
+    }
     // Handing off a finished card reopens it for the successor (same card, same todos, same memory folder).
-    const reopening = (handingOff || sameTurnCard) && isTerminal(previous.state);
+    const reopening = (handingOff || sameTurnCard || sameNativeFollowupReopen) && isTerminal(previous.state);
     if (handingOff && !todos.length && input.mode !== "patch") throw new Error("\u63A5\u73ED\u4E0D\u80FD\u7528\u7A7A replace \u6E05\u7A7A\u6E90\u4EFB\u52A1\uFF1B\u8BF7\u7528 mode=patch\uFF08\u53EF\u4E3A\u7A7A todos \u539F\u6837\u63A5\u7BA1\uFF09\u6216\u63D0\u4EA4\u5B8C\u6574\u8BA1\u5212\u3002");
     const removeSet = removeIds.length ? new Set(removeIds) : null;
     if (input.mode === "patch") {

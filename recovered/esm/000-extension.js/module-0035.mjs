@@ -32,6 +32,13 @@ function invalid(message2) {
   throw new Error(`INVALID_ARGUMENT: ${message2}`);
 }
 
+function clampFileInt(value, min, max) {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return Math.min(max, Math.max(min, Math.trunc(value)));
+  }
+  return value;
+}
+
 function singleSearchScope(value, key) {
   if (typeof value === "string") return value;
   if (!Array.isArray(value) || value.length !== 1 || typeof value[0] !== "string") {
@@ -42,7 +49,10 @@ function singleSearchScope(value, key) {
 
 function normalizeSearchInput(input) {
   const output2 = { ...input };
-  const patternKeys = ["pattern", "query", "regex"].filter((key) => hasOwn(output2, key));
+  for (const nullAlias of ["query", "regex", "file_pattern", "paths", "files"]) {
+    if (hasOwn(output2, nullAlias) && output2[nullAlias] == null) delete output2[nullAlias];
+  }
+  const patternKeys = ["pattern", "query", "regex"].filter((key) => hasOwn(output2, key) && output2[key] !== void 0);
   if (patternKeys.length > 0) {
     const pattern = output2[patternKeys[0]];
     for (const key of patternKeys.slice(1)) {
@@ -52,7 +62,7 @@ function normalizeSearchInput(input) {
     }
     output2.pattern = pattern;
     if (hasOwn(output2, "regex")) {
-      if (hasOwn(output2, "is_regex") && output2.is_regex !== true) {
+      if (hasOwn(output2, "is_regex") && output2.is_regex != null && output2.is_regex !== true) {
         invalid("search_files.regex conflicts with is_regex=false.");
       }
       output2.is_regex = true;
@@ -60,15 +70,17 @@ function normalizeSearchInput(input) {
     delete output2.query;
     delete output2.regex;
   }
+  if (typeof output2.include === "string" && output2.include.trim()) output2.include = [output2.include.trim()];
+  if (typeof output2.exclude === "string" && output2.exclude.trim()) output2.exclude = [output2.exclude.trim()];
   if (hasOwn(output2, "file_pattern")) {
     const legacyPattern = output2.file_pattern;
-    if (hasOwn(output2, "include") && !sameJsonValue(output2.include, [legacyPattern])) {
+    if (hasOwn(output2, "include") && output2.include != null && !sameJsonValue(output2.include, [legacyPattern])) {
       invalid("search_files.file_pattern conflicts with include.");
     }
     output2.include = [legacyPattern];
     delete output2.file_pattern;
   }
-  const scopeKeys = ["path", "paths", "files"].filter((key) => hasOwn(output2, key));
+  const scopeKeys = ["path", "paths", "files"].filter((key) => hasOwn(output2, key) && output2[key] != null);
   if (scopeKeys.length > 0) {
     const scope = scopeKeys[0] === "path" ? output2.path : singleSearchScope(output2[scopeKeys[0]], scopeKeys[0]);
     for (const key of scopeKeys.slice(1)) {
@@ -81,10 +93,61 @@ function normalizeSearchInput(input) {
     delete output2.paths;
     delete output2.files;
   }
+  if (typeof output2.context_lines === "number" && Number.isFinite(output2.context_lines)) output2.context_lines = clampFileInt(output2.context_lines, 0, 20);
+  if (typeof output2.max_results === "number" && Number.isFinite(output2.max_results)) output2.max_results = clampFileInt(output2.max_results, 1, 500);
+  if (typeof output2.max_matches_per_file === "number" && Number.isFinite(output2.max_matches_per_file)) output2.max_matches_per_file = clampFileInt(output2.max_matches_per_file, 1, 100);
+  return output2;
+}
+
+function normalizeFindFilesInput(input) {
+  const output2 = { ...input };
+  for (const nullAlias of ["pattern", "glob"]) {
+    if (hasOwn(output2, nullAlias) && output2[nullAlias] == null) delete output2[nullAlias];
+  }
+  if ((output2.patterns === void 0 || output2.patterns === null) && (output2.pattern !== void 0 || output2.glob !== void 0)) {
+    const raw = output2.pattern ?? output2.glob;
+    if (typeof raw === "string" && raw.trim()) output2.patterns = [raw.trim()];
+    else if (Array.isArray(raw)) output2.patterns = raw;
+  } else if (typeof output2.patterns === "string" && output2.patterns.trim()) {
+    output2.patterns = [output2.patterns.trim()];
+  }
+  delete output2.pattern;
+  delete output2.glob;
+  if (typeof output2.exclude === "string" && output2.exclude.trim()) output2.exclude = [output2.exclude.trim()];
+  if (typeof output2.max_results === "number" && Number.isFinite(output2.max_results)) output2.max_results = clampFileInt(output2.max_results, 1, 500);
+  return output2;
+}
+
+function normalizeApplyPatchInput(input) {
+  const output2 = { ...input };
+  if ((output2.patch === void 0 || output2.patch === null) && typeof (output2.diff ?? output2.patch_text) === "string") {
+    output2.patch = output2.diff ?? output2.patch_text;
+  }
+  delete output2.diff;
+  delete output2.patch_text;
+  if (isObject(output2.expected_versions)) {
+    const cleaned = {};
+    for (const [k, v] of Object.entries(output2.expected_versions)) {
+      if (!k || v == null || v === "") continue;
+      if (typeof v === "string") {
+        const trimmed = v.trim();
+        if (!trimmed) continue;
+        if (/^[0-9a-fA-F]{64}$/.test(trimmed)) cleaned[k] = `sha256:${trimmed.toLowerCase()}`;
+        else if (/^sha256:[0-9a-fA-F]{64}$/i.test(trimmed)) cleaned[k] = `sha256:${trimmed.slice(7).toLowerCase()}`;
+        else cleaned[k] = trimmed;
+      } else {
+        cleaned[k] = v;
+      }
+    }
+    output2.expected_versions = cleaned;
+  }
   return output2;
 }
 
 function foldLineAliases(row, keys, canonical2) {
+  for (const key of keys) {
+    if (hasOwn(row, key) && row[key] == null) delete row[key];
+  }
   const present = keys.filter((key) => hasOwn(row, key));
   if (present.length === 0) return;
   const value = row[present[0]];
@@ -116,9 +179,12 @@ function normalizeReadCollection(value) {
 
 function normalizeReadInput(input) {
   const output2 = { ...input };
+  for (const nullAlias of ["paths", "path", "file", "known_version", "known_versions", ...READ_START_KEYS, ...READ_END_KEYS]) {
+    if (hasOwn(output2, nullAlias) && output2[nullAlias] == null) delete output2[nullAlias];
+  }
   const topKnownSingle = typeof output2.known_version === "string" ? output2.known_version : undefined;
   const topKnownMap = isObject(output2.known_versions) ? output2.known_versions : null;
-  const selectorKeys = ["files", "paths", "path", "file"].filter((key) => hasOwn(output2, key));
+  const selectorKeys = ["files", "paths", "path", "file"].filter((key) => hasOwn(output2, key) && output2[key] != null);
   if (selectorKeys.length === 0) return output2;
   const candidates = selectorKeys.map((key) => {
     if (key === "files" || key === "paths") return normalizeReadCollection(output2[key]);
@@ -193,6 +259,8 @@ function normalizeFileToolInput(toolName, input) {
   if (!isObject(input)) return input;
   const canonicalName = normalizeFileToolName(toolName);
   if (canonicalName === "search_files") return normalizeSearchInput(input);
+  if (canonicalName === "find_files") return normalizeFindFilesInput(input);
+  if (canonicalName === "apply_patch") return normalizeApplyPatchInput(input);
   if (canonicalName === "read_files") return normalizeReadInput(input);
   if (canonicalName === "write_files") return normalizeWriteInput(input);
   return input;

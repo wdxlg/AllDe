@@ -181,6 +181,7 @@ var UPDATE_PLAN_TOOL = {
       overview_model: { type: "string", maxLength: 80, description: "Actual model answering this conversation if known; unverified self-report, preferred over provider, never the user task." },
       overview_provider: { type: "string", maxLength: 80, description: "Provider company only when the model is unknown; unverified self-report. Local edits take priority." },
       lifecycle: { type: "string", enum: ["running", "completed", "blocked", "cancelled"], description: "Revise an inaccurate plan or stop retries yourself: blocked if stuck, cancelled if the plan is no longer appropriate. Unfinished steps may remain. Use completed only for delivered work." },
+      mode: { type: "string", enum: ["replace", "patch"], description: "Optional plan update mode; update_plan only supports replace (default)." },
       explanation: {
         type: "string",
         maxLength: 2e3,

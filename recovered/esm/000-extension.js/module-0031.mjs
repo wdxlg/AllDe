@@ -194,11 +194,36 @@ function normalizePatchPath(value) {
   return trimmed;
 }
 
+function normalizePatchMergeKey(filePath) {
+  const norm = filePath.replace(/\\/g, "/").replace(/^(?:\.\/)+/, "");
+  return ["darwin", "win32"].includes(process.platform) ? norm.toLowerCase() : norm;
+}
+
+function stripPatchFence(patchText) {
+  const trimmed = patchText.replace(/^\uFEFF/, "").trim();
+  const fenced = /^```[a-zA-Z0-9_-]*\s*\n([\s\S]*?)\n```$/.exec(trimmed);
+  if (fenced && fenced[1].trimStart().startsWith("*** Begin Patch")) {
+    return fenced[1].trim();
+  }
+  return trimmed.startsWith("*** Begin Patch") ? trimmed : patchText;
+}
+
+function parseHunkHeaderMeta(headerLine) {
+  const raw = headerLine.slice(2).trim();
+  if (!raw) return { oldStart: null, anchor: "" };
+  const unified = /^-(\d+)(?:,\d+)?\s+\+\d+(?:,\d+)?\s*@@\s*(.*)$/.exec(raw);
+  if (unified) {
+    return { oldStart: Number.parseInt(unified[1], 10), anchor: unified[2].trim() };
+  }
+  return { oldStart: null, anchor: raw.replace(/^@@\s*/, "").trim() };
+}
+
 function parsePatch(patchText, config2) {
   if (Buffer.byteLength(patchText, "utf8") > config2.maxPatchBytes) {
     throw new PatchToolError("PATCH_TOO_LARGE", `Patch exceeds ${config2.maxPatchBytes} bytes.`);
   }
-  const normalized = patchText.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const unfenced = stripPatchFence(patchText);
+  const normalized = unfenced.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
   const lines = normalized.split("\n");
   if (lines[0] !== "*** Begin Patch") throw new PatchToolError("INVALID_PATCH", "Patch must start with '*** Begin Patch'.");
   const endIndex = lines.lastIndexOf("*** End Patch");
@@ -206,7 +231,7 @@ function parsePatch(patchText, config2) {
   if (lines.slice(endIndex + 1).some((line) => line.trim().length > 0)) {
     throw new PatchToolError("INVALID_PATCH", "Unexpected content after '*** End Patch'.");
   }
-  const operations = [];
+  const rawOperations = [];
   let index = 1;
   while (index < endIndex) {
     const line = lines[index];
@@ -220,18 +245,26 @@ function parsePatch(patchText, config2) {
       const content = [];
       while (index < endIndex && !lines[index].startsWith("*** ")) {
         const row = lines[index];
+        if (row.length === 0) {
+          let look = index + 1;
+          while (look < endIndex && lines[look].length === 0) look += 1;
+          if (look >= endIndex || lines[look].startsWith("*** ")) {
+            index = look;
+            break;
+          }
+        }
         if (!row.startsWith("+")) {
           throw new PatchToolError("INVALID_PATCH", `Add File lines must start with '+': ${row}`);
         }
         content.push(row.slice(1));
         index += 1;
       }
-      operations.push({ action: "add", path: filePath, lines: content });
+      rawOperations.push({ action: "add", path: filePath, lines: content });
       continue;
     }
     if (line.startsWith("*** Delete File: ")) {
       const filePath = normalizePatchPath(line.slice("*** Delete File: ".length));
-      operations.push({ action: "delete", path: filePath });
+      rawOperations.push({ action: "delete", path: filePath });
       index += 1;
       continue;
     }
@@ -252,6 +285,7 @@ function parsePatch(patchText, config2) {
         if (!lines[index].startsWith("@@")) {
           throw new PatchToolError("INVALID_PATCH", `Expected '@@' hunk header while updating ${filePath}.`);
         }
+        const headerMeta = parseHunkHeaderMeta(lines[index]);
         index += 1;
         const oldLines = [];
         const newLines = [];
@@ -270,7 +304,16 @@ function parsePatch(patchText, config2) {
             throw new PatchToolError("INVALID_PATCH", "'*** Move to:' must appear immediately after '*** Update File:'.");
           }
           if (row.length === 0) {
-            throw new PatchToolError("INVALID_PATCH", "Patch hunk lines must start with a space, '+' or '-'.");
+            let look = index + 1;
+            while (look < endIndex && lines[look].length === 0) look += 1;
+            if (look >= endIndex || lines[look].startsWith("@@") || lines[look].startsWith("*** ")) {
+              index = look;
+              break;
+            }
+            oldLines.push("");
+            newLines.push("");
+            index += 1;
+            continue;
           }
           const marker = row[0];
           const content = row.slice(1);
@@ -288,33 +331,42 @@ function parsePatch(patchText, config2) {
           }
           index += 1;
         }
-        if (oldLines.length === 0) {
-          throw new PatchToolError(
-            "INVALID_PATCH",
-            `Update hunk for ${filePath} has no old/context lines. Include exact surrounding context so the edit can be located safely.`
-          );
-        }
-        hunks.push({ oldLines, newLines, additions, deletions, endOfFile });
+        hunks.push({ oldLines, newLines, additions, deletions, endOfFile, oldStart: headerMeta.oldStart, anchor: headerMeta.anchor });
       }
       if (hunks.length === 0 && !moveTo) {
         throw new PatchToolError("INVALID_PATCH", `Update File ${filePath} must contain at least one hunk or a move destination.`);
       }
-      operations.push({ action: "update", path: filePath, moveTo, hunks });
+      rawOperations.push({ action: "update", path: filePath, moveTo, hunks });
       continue;
     }
     throw new PatchToolError("INVALID_PATCH", `Unsupported patch directive: ${line}`);
   }
-  if (operations.length === 0) throw new PatchToolError("INVALID_PATCH", "Patch contains no file operations.");
-  if (operations.length > config2.maxOperations) {
-    throw new PatchToolError("TOO_MANY_OPERATIONS", `Patch has ${operations.length} operations; maximum is ${config2.maxOperations}.`);
+  if (rawOperations.length === 0) throw new PatchToolError("INVALID_PATCH", "Patch contains no file operations.");
+  if (rawOperations.length > config2.maxOperations) {
+    throw new PatchToolError("TOO_MANY_OPERATIONS", `Patch has ${rawOperations.length} operations; maximum is ${config2.maxOperations}.`);
+  }
+  const operations = [];
+  const updateBySourceKey = /* @__PURE__ */ new Map();
+  for (const op of rawOperations) {
+    if (op.action === "update") {
+      const mKey = normalizePatchMergeKey(op.path);
+      const prev = updateBySourceKey.get(mKey);
+      if (prev && (!prev.moveTo || !op.moveTo || normalizePatchMergeKey(prev.moveTo) === normalizePatchMergeKey(op.moveTo))) {
+        prev.hunks.push(...op.hunks);
+        if (!prev.moveTo && op.moveTo) prev.moveTo = op.moveTo;
+        continue;
+      }
+    }
+    operations.push(op);
+    if (op.action === "update") updateBySourceKey.set(normalizePatchMergeKey(op.path), op);
   }
   const touched = /* @__PURE__ */ new Set();
   for (const operation of operations) {
-    const source = pathIdentity(operation.path);
+    const source = normalizePatchMergeKey(operation.path);
     if (touched.has(source)) throw new PatchToolError("INVALID_PATCH", `Patch touches ${operation.path} more than once.`);
     touched.add(source);
     if (operation.action === "update" && operation.moveTo) {
-      const destination = pathIdentity(operation.moveTo);
+      const destination = normalizePatchMergeKey(operation.moveTo);
       if (touched.has(destination)) throw new PatchToolError("INVALID_PATCH", `Patch destination ${operation.moveTo} is touched more than once.`);
       touched.add(destination);
     }
@@ -325,30 +377,74 @@ function parsePatch(patchText, config2) {
   return operations;
 }
 
-function findSequence(lines, needle, requireEndOfFile) {
+function collectSequenceCandidates(lines, needle, requireEndOfFile, lineEq) {
   const candidates = [];
   for (let start = 0; start + needle.length <= lines.length; start += 1) {
     if (requireEndOfFile && start + needle.length !== lines.length) continue;
     let matches = true;
     for (let offset = 0; offset < needle.length; offset += 1) {
-      if (lines[start + offset] !== needle[offset]) {
+      if (!lineEq(lines[start + offset], needle[offset])) {
         matches = false;
         break;
       }
     }
     if (matches) candidates.push(start);
   }
-  if (candidates.length === 0) return -1;
-  if (candidates.length > 1) return -2;
-  return candidates[0];
+  return candidates;
+}
+
+function disambiguateCandidates(lines, candidates, hunk, lineDelta) {
+  if (candidates.length <= 1) return candidates[0] ?? -1;
+  if (hunk.anchor) {
+    const anchorHits = candidates.filter((c) => {
+      const from = Math.max(0, c - 40);
+      for (let i = c; i >= from; i -= 1) {
+        if (lines[i] && lines[i].includes(hunk.anchor)) return true;
+      }
+      return false;
+    });
+    if (anchorHits.length === 1) return anchorHits[0];
+  }
+  if (Number.isInteger(hunk.oldStart) && hunk.oldStart >= 1) {
+    const expected = Math.max(0, hunk.oldStart - 1 + lineDelta);
+    const ranked = candidates.map((c) => ({ c, dist: Math.abs(c - expected) })).sort((a, b) => a.dist - b.dist);
+    if (ranked[0].dist <= 25 && ranked[1].dist - ranked[0].dist >= 40) {
+      return ranked[0].c;
+    }
+  }
+  return -2;
+}
+
+function findSequence(lines, needle, requireEndOfFile, hunk = {}, lineDelta = 0) {
+  let candidates = collectSequenceCandidates(lines, needle, requireEndOfFile, (a, b) => a === b);
+  if (candidates.length === 1) return candidates[0];
+  if (candidates.length > 1) return disambiguateCandidates(lines, candidates, hunk, lineDelta);
+  candidates = collectSequenceCandidates(lines, needle, requireEndOfFile, (a, b) => a.trimEnd() === b.trimEnd());
+  if (candidates.length === 1) return candidates[0];
+  if (candidates.length > 1) return disambiguateCandidates(lines, candidates, hunk, lineDelta);
+  return -1;
 }
 
 function applyHunks(filePath, snapshot, hunks) {
   const lines = [...snapshot.lines];
   let additions = 0;
   let deletions = 0;
+  let lineDelta = 0;
   for (const hunk of hunks) {
-    const start = findSequence(lines, hunk.oldLines, hunk.endOfFile);
+    if (hunk.oldLines.length === 0) {
+      if (lines.length === 0 && hunks.length === 1) {
+        lines.splice(0, 0, ...hunk.newLines);
+        additions += hunk.additions;
+        deletions += hunk.deletions;
+        lineDelta += hunk.newLines.length;
+        continue;
+      }
+      throw new PatchToolError(
+        "INVALID_PATCH",
+        `Update hunk for ${filePath} has no old/context lines. Include exact surrounding context so the edit can be located safely.`
+      );
+    }
+    const start = findSequence(lines, hunk.oldLines, hunk.endOfFile, hunk, lineDelta);
     if (start === -1) {
       throw new PatchToolError(
         "PATCH_CONTEXT_NOT_FOUND",
@@ -364,13 +460,21 @@ function applyHunks(filePath, snapshot, hunks) {
     lines.splice(start, hunk.oldLines.length, ...hunk.newLines);
     additions += hunk.additions;
     deletions += hunk.deletions;
+    lineDelta += hunk.newLines.length - hunk.oldLines.length;
   }
   return { lines, additions, deletions };
 }
 
 function normalizedExpectedVersions(input) {
   const map = /* @__PURE__ */ new Map();
-  for (const [filePath, version2] of Object.entries(input.expected_versions ?? {})) {
+  for (const [filePath, rawVersion] of Object.entries(input.expected_versions ?? {})) {
+    if (rawVersion == null || rawVersion === "") continue;
+    const trimmed = typeof rawVersion === "string" ? rawVersion.trim() : "";
+    const version2 = /^[0-9a-fA-F]{64}$/.test(trimmed)
+      ? `sha256:${trimmed.toLowerCase()}`
+      : /^sha256:[0-9a-fA-F]{64}$/i.test(trimmed)
+        ? `sha256:${trimmed.slice(7).toLowerCase()}`
+        : rawVersion;
     if (typeof version2 !== "string" || !version2.startsWith("sha256:")) {
       throw new PatchToolError("INVALID_PATCH", `expected_versions[${filePath}] must be a sha256:... version string.`);
     }

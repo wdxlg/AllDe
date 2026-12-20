@@ -42,6 +42,7 @@
     "test:ag-quota-cost": "node --test scripts/test-ag-quota-cost.mjs",
     "test:gx-quota": "node --test scripts/test-gx-quota.mjs",
     "test:chat-goal": "node --test scripts/test-chat-goal.mjs",
+    "test:ai-exec-resilience": "node --test scripts/test-ai-exec-resilience.mjs",
     "export:cloud": "node scripts/export-cloud-server.cjs"
   }
 }

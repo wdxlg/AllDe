@@ -24,6 +24,7 @@ import { SPEC_MODE_TOOL, SPEC_STAGES, SPEC_STAGE_LABELS, SpecModeStore, isSpecGa
 import { toolTimeoutMs, runWithToolTimeout, spillLargeResult, RepeatCallGuard, SESSION_SEARCH_TOOL, searchSessions } from './tool-guards.mjs';
 import { SEND_NOTIFICATION_TOOL, SEND_NOTIFICATION_TOOL_NAME, normalizeSendNotificationInput, sendWindowsNotification, formatSendNotificationForModel } from './windows-notify.mjs';
 import { isWaitLikeTool, isUpdateNonBlockingTool } from './bridge-long-call.mjs';
+import { describeLazyBridgeTools, searchLazyBridgeTools } from './bridge-lazy-tools.mjs';
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: extensions/allde/src/bridge-tool-dispatcher.ts
@@ -142,15 +143,125 @@ function normalizeTodoStatus(value, where, notes) {
   if (mapped) { notes.push(`${where}.status "${value}" → "${mapped}"`); return mapped; }
   return value;
 }
+function clampBridgeInt(value, min, max, label, notes) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return value;
+  const clamped = Math.min(max, Math.max(min, Math.trunc(value)));
+  if (clamped !== value && notes) notes.push(`${label} ${value} → ${clamped}`);
+  return clamped;
+}
+function normalizeBatchCallInput(input, notes = []) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return { args: input, notes };
+  const args = { ...input };
+  const allowedTop = new Set(["calls", "continue_on_error", "parallel_readonly", "reset_step_counter", "host_step"]);
+  for (const key of Object.keys(args)) {
+    if (args[key] === null && key !== "calls") { delete args[key]; continue; }
+    if (!allowedTop.has(key) && key.startsWith("_")) { delete args[key]; notes.push(`bridge_batch.${key} 已忽略`); }
+  }
+  if (typeof args.host_step === "number" && Number.isFinite(args.host_step)) {
+    args.host_step = clampBridgeInt(args.host_step, 1, 200, "host_step", notes);
+  }
+  if (Array.isArray(args.calls)) {
+    args.calls = args.calls.map((raw, idx) => {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+      const item = { ...raw };
+      if (item.tool == null && typeof (item.name ?? item.tool_name) === "string") {
+        item.tool = item.name ?? item.tool_name;
+        delete item.name;
+        delete item.tool_name;
+        notes.push(`calls[${idx}].name → tool`);
+      }
+      if (item.arguments == null && item.args !== void 0 && typeof item.args === "object" && !Array.isArray(item.args)) {
+        item.arguments = item.args;
+        delete item.args;
+        notes.push(`calls[${idx}].args → arguments`);
+      } else if (item.arguments == null && item.input !== void 0 && typeof item.input === "object" && !Array.isArray(item.input)) {
+        item.arguments = item.input;
+        delete item.input;
+        notes.push(`calls[${idx}].input → arguments`);
+      } else if (item.arguments == null && item.parameters !== void 0 && typeof item.parameters === "object" && !Array.isArray(item.parameters)) {
+        item.arguments = item.parameters;
+        delete item.parameters;
+        notes.push(`calls[${idx}].parameters → arguments`);
+      }
+      if (item.id === null) delete item.id;
+      if (item.arguments === null) delete item.arguments;
+      const stray = {};
+      let hasStray = false;
+      for (const k of Object.keys(item)) {
+        if (k === "id" || k === "tool" || k === "arguments") continue;
+        if (k.startsWith("_")) { delete item[k]; continue; }
+        if (item[k] !== void 0) { stray[k] = item[k]; hasStray = true; }
+        delete item[k];
+      }
+      if (hasStray) {
+        const baseArgs = item.arguments && typeof item.arguments === "object" && !Array.isArray(item.arguments) ? item.arguments : {};
+        item.arguments = { ...stray, ...baseArgs };
+        notes.push(`calls[${idx}] 顶层参数已归入 arguments`);
+      }
+      return item;
+    });
+  }
+  return { args, notes };
+}
 function normalizeBridgeAliases(rawToolName, input) {
   const tool = String(rawToolName || "").split("__").pop();
   const notes = [];
   if (!input || typeof input !== "object" || Array.isArray(input)) return { args: input, notes };
+  if (tool === "bridge_batch") return normalizeBatchCallInput(input, notes);
+  if (tool === "handoff") {
+    const args2 = { ...input };
+    for (const alias of ["note", "content", "message"]) {
+      if (args2[alias] === null) { delete args2[alias]; continue; }
+      if ((args2.text === void 0 || args2.text === null) && typeof args2[alias] === "string") {
+        args2.text = args2[alias];
+        delete args2[alias];
+        notes.push(`${alias} → text`);
+      } else if (args2.text !== void 0 && args2[alias] !== void 0) {
+        delete args2[alias];
+      }
+    }
+    if ((args2.action === void 0 || args2.action === null || args2.action === "") && typeof args2.text === "string" && args2.text.trim() && args2.goal == null && args2.next_steps == null && args2.id == null) {
+      args2.action = "note";
+      notes.push(`action 缺失 → "note"`);
+    }
+    return { args: args2, notes };
+  }
+  if (tool === "run_command" || tool === "get_command_output" || tool === "cancel_command" || tool === "list_directory" || tool === "get_diagnostics" || tool === "lsp") {
+    const args2 = { ...input };
+    if (tool === "run_command") {
+      for (const cwdAlias of ["workdir", "working_directory"]) {
+        if (args2[cwdAlias] === null) { delete args2[cwdAlias]; continue; }
+        if ((args2.cwd === void 0 || args2.cwd === null) && typeof args2[cwdAlias] === "string") {
+          args2.cwd = args2[cwdAlias];
+          delete args2[cwdAlias];
+          notes.push(`${cwdAlias} → cwd`);
+        }
+      }
+      if (typeof args2.timeout_ms === "number" && Number.isFinite(args2.timeout_ms)) args2.timeout_ms = clampBridgeInt(args2.timeout_ms, 1e3, 12e4, "timeout_ms", notes);
+      if (typeof args2.retries === "number" && Number.isFinite(args2.retries) && args2.retries < 0) args2.retries = clampBridgeInt(args2.retries, 0, 20, "retries", notes);
+      if (typeof args2.wait_ms === "number" && Number.isFinite(args2.wait_ms) && args2.wait_ms < 0) args2.wait_ms = clampBridgeInt(args2.wait_ms, 0, 864e5, "wait_ms", notes);
+    } else if (tool === "get_command_output") {
+      if (typeof args2.max_bytes === "number" && Number.isFinite(args2.max_bytes)) args2.max_bytes = clampBridgeInt(args2.max_bytes, 1, 131072, "max_bytes", notes);
+      if (typeof args2.offset === "number" && Number.isFinite(args2.offset) && args2.offset < 0) args2.offset = clampBridgeInt(args2.offset, 0, Number.MAX_SAFE_INTEGER, "offset", notes);
+      if (typeof args2.wait_ms === "number" && Number.isFinite(args2.wait_ms) && args2.wait_ms < 0) args2.wait_ms = clampBridgeInt(args2.wait_ms, 0, 864e5, "wait_ms", notes);
+    } else if (tool === "cancel_command") {
+      if (typeof args2.grace_ms === "number" && Number.isFinite(args2.grace_ms)) args2.grace_ms = clampBridgeInt(args2.grace_ms, 100, 1e4, "grace_ms", notes);
+    } else if (tool === "list_directory") {
+      if (typeof args2.max_entries === "number" && Number.isFinite(args2.max_entries)) args2.max_entries = clampBridgeInt(args2.max_entries, 1, 500, "max_entries", notes);
+      if (typeof args2.depth === "number" && Number.isFinite(args2.depth)) args2.depth = clampBridgeInt(args2.depth, 1, 2, "depth", notes);
+    } else if (tool === "get_diagnostics" || tool === "lsp") {
+      if (typeof args2.max_results === "number" && Number.isFinite(args2.max_results)) args2.max_results = clampBridgeInt(args2.max_results, 1, 500, "max_results", notes);
+    }
+    return { args: args2, notes };
+  }
   if (tool !== "set_todos" && tool !== "update_plan" && tool !== "bridge_update_task" && tool !== "bridge_claim_task" && tool !== "bridge_checkpoint_task" && tool !== "bridge_resume_task") return { args: input, notes };
   const args = { ...input };
   const move = (from, to) => { if (args[from] !== void 0 && args[to] === void 0) { args[to] = args[from]; delete args[from]; notes.push(`${from} → ${to}`); } };
   if (tool === "bridge_update_task") { move("state", "status"); move("revision", "expected_revision"); move("task_revision", "expected_revision"); move("execution_lease", "lease"); return { args, notes }; }
   if (tool !== "set_todos" && tool !== "update_plan") { move("revision", "expected_revision"); move("task_revision", "expected_revision"); move("execution_lease", "lease"); return { args, notes }; }
+  if (tool === "update_plan" && (args.mode === null || (typeof args.mode === "string" && args.mode.trim().toLowerCase() === "replace"))) {
+    delete args.mode;
+  }
   move("revision", "expected_revision"); move("task_revision", "expected_revision");
   if (typeof args.state === "string" && args.lifecycle === void 0 && ["running", "completed", "blocked", "cancelled"].includes(args.state)) move("state", "lifecycle");
   // task-system-truth: a top-level "status" is the card lifecycle (seen in practice: {status:"completed"} was rejected and the completion was lost).
@@ -2097,6 +2208,38 @@ var BridgeToolDispatcher = class {
           structuredContent
         };
       }
+      if (toolName === "tool_search" || toolName === "tool_describe" || toolName === "tool_call") {
+        const searchable = [
+          ...BRIDGE_TOOL_DEFINITIONS,
+          ...[SET_TODOS_TOOL, UPDATE_PLAN_TOOL, REPORT_PROGRESS_TOOL, SHADOW_CHECKPOINT_TOOL, SPEC_MODE_TOOL, CLAIM_FILES_TOOL, SEND_NOTIFICATION_TOOL].filter((t) => t && !BRIDGE_TOOL_DEFINITIONS.some((b) => b.name === t.name))
+        ];
+        if (toolName === "tool_search") {
+          const hits = searchLazyBridgeTools(searchable, args?.query, args?.limit);
+          const text2 = hits.length ? hits.map((h) => `- ${h.name}${h.listed ? " [已直列]" : " [按需]"}：${h.summary}`).join("\n") : "未找到匹配的工具；可省略 query 列出全部工具。";
+          const result = { content: [{ type: "text", text: text2 }], structuredContent: { count: hits.length, tools: hits } };
+          this.finishActivity(activityId, "completed", Date.now() - startedAt, void 0, bridgePresentation(toolName, args, text2, result.structuredContent, false));
+          return result;
+        }
+        if (toolName === "tool_describe") {
+          const names = Array.isArray(args?.names) ? args.names : typeof args?.name === "string" ? [args.name] : [];
+          if (!names.length) throw new Error("INVALID_ARGUMENTS: tool_describe 需要 names 数组。");
+          const desc = describeLazyBridgeTools(searchable, names);
+          const lines = desc.tools.map((t) => `### ${t.name}\n${t.description}\n参数 Schema：\n${JSON.stringify(t.inputSchema, null, 2)}`);
+          if (desc.missing.length) lines.push(`未找到的工具：${desc.missing.join(", ")}`);
+          const text2 = lines.join("\n\n") || "未找到对应工具。";
+          const result = { content: [{ type: "text", text: text2 }], structuredContent: desc };
+          this.finishActivity(activityId, "completed", Date.now() - startedAt, void 0, bridgePresentation(toolName, args, text2, desc, false));
+          return result;
+        }
+        const target = typeof args?.name === "string" ? args.name.trim() : "";
+        if (!target || target === "tool_call" || target === BRIDGE_BATCH_TOOL.name) {
+          throw new Error("INVALID_ARGUMENTS: tool_call 需要有效的非递归目标工具名 name。");
+        }
+        const subArgs = args?.arguments && typeof args.arguments === "object" && !Array.isArray(args.arguments) ? args.arguments : {};
+        const forwarded = await this.dispatch(target, subArgs, extra);
+        this.finishActivity(activityId, forwarded?.isError ? "error" : "completed", Date.now() - startedAt, void 0, bridgePresentation(toolName, { name: target }, forwarded?.content?.[0]?.text || "", forwarded?.structuredContent, Boolean(forwarded?.isError)));
+        return forwarded;
+      }
       throw new Error(toolName === rawToolName ? `Unknown Bridge tool: ${toolName}` : `Unknown Bridge tool: ${rawToolName} (after stripping MCP server prefix: ${toolName})`);
     } catch (error2) {
       const message2 = error2 instanceof Error ? error2.message : String(error2);
@@ -2120,6 +2263,7 @@ var BridgeToolDispatcher = class {
   }
   async handleBatchToolCall(value, extra) {
     const startedAt = Date.now();
+    value = normalizeBatchCallInput(value).args;
     try {
       validateToolInput(BRIDGE_BATCH_TOOL.name, BRIDGE_BATCH_TOOL.inputSchema, value);
     } catch (error2) {

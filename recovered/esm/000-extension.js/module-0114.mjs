@@ -549,7 +549,7 @@ var BridgeManager = class {
       invokeIdeTool: async (name, args, signal, ownerId, fileScope) => {
         const cancellation = cancellationFromAbortSignal(signal);
         try {
-          const roots = name === "list_directory" ? this.fileToolRoots(name, fileScope) : undefined;
+          const roots = (name === "list_directory" || name === "get_diagnostics") ? this.fileToolRoots(name, fileScope) : undefined;
           const scopedRoots = roots ? automation?.collaboration?.fileToolRoots(ownerId, roots) || roots : undefined;
           return await this.ideToolBroker.invokeDirect(name, args, cancellation.token, ownerId, scopedRoots);
         } finally {

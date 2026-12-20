@@ -2902,27 +2902,99 @@ function diagnosticCode(code) {
   return code.value;
 }
 
-function getDiagnostics(input) {
-  const root = workspaceRoot2();
-  const scope = input.path === void 0 ? void 0 : resolveWorkspacePath(asString2(input.path));
+function clampIdeInt(value, min, max) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return value;
+  return Math.min(max, Math.max(min, Math.trunc(value)));
+}
+
+function normalizeIdeToolArgs(name, rawInput) {
+  if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) return rawInput;
+  const out = { ...rawInput };
+  for (const key of Object.keys(out)) {
+    if (out[key] === null && key !== "command" && key !== "command_id" && key !== "input" && key !== "operation") delete out[key];
+  }
+  if (name === "run_command") {
+    if ((out.cwd === void 0 || out.cwd === null) && typeof (out.workdir ?? out.working_directory) === "string") {
+      out.cwd = out.workdir ?? out.working_directory;
+    }
+    delete out.workdir;
+    delete out.working_directory;
+    if (typeof out.timeout_ms === "number") out.timeout_ms = clampIdeInt(out.timeout_ms, 1e3, 12e4);
+    if (typeof out.retries === "number" && out.retries < 0) out.retries = 0;
+    if (typeof out.wait_ms === "number" && out.wait_ms < 0) out.wait_ms = 0;
+  } else if (name === "get_command_output") {
+    if (typeof out.max_bytes === "number") out.max_bytes = clampIdeInt(out.max_bytes, 1, 131072);
+    if (typeof out.offset === "number" && out.offset < 0) out.offset = 0;
+    if (typeof out.wait_ms === "number" && out.wait_ms < 0) out.wait_ms = 0;
+  } else if (name === "cancel_command") {
+    if (typeof out.grace_ms === "number") out.grace_ms = clampIdeInt(out.grace_ms, 100, 1e4);
+  } else if (name === "list_directory") {
+    if (typeof out.max_entries === "number") out.max_entries = clampIdeInt(out.max_entries, 1, 500);
+    if (typeof out.depth === "number") out.depth = clampIdeInt(out.depth, 1, 2);
+  } else if (name === "get_diagnostics" || name === "lsp") {
+    if (typeof out.max_results === "number") out.max_results = clampIdeInt(out.max_results, 1, 500);
+  }
+  return out;
+}
+
+async function getDiagnostics(input, allowedRoots) {
+  const openFolders = (vscode15.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath);
+  let primaryRoot = openFolders[0] || "";
+  if (!primaryRoot) {
+    try { primaryRoot = workspaceRoot2(); } catch { primaryRoot = ""; }
+  }
+  let scope;
+  let outsideOpenWorkspace = false;
+  let displayRoot = primaryRoot;
+  if (input.path !== void 0 && input.path !== null && String(input.path).trim() !== "") {
+    const requested = normalizeManagedTerminalCwd(asString2(input.path).trim(), process.platform);
+    if (Array.isArray(allowedRoots) && allowedRoots.length > 0) {
+      const safe = await resolveSafePath(requested, allowedRoots);
+      const matchedOpen = openFolders.find((folder) => isInside3(folder, safe.realPath));
+      if (matchedOpen) {
+        displayRoot = matchedOpen;
+        const rel = import_node_path30.default.relative(matchedOpen, safe.realPath).replace(/\\/g, "/") || ".";
+        scope = { absolute: safe.realPath, relative: rel };
+      } else {
+        outsideOpenWorkspace = true;
+        displayRoot = allowedRoots.find((r) => isInside3(r, safe.realPath)) || safe.realPath;
+        scope = { absolute: safe.realPath, relative: safe.realPath.replace(/\\/g, "/") };
+      }
+    } else {
+      scope = resolveWorkspacePath(requested);
+      displayRoot = scope.root;
+    }
+  }
   const severities = Array.isArray(input.severity) ? new Set(input.severity.filter((value) => typeof value === "string")) : void 0;
   const maxResults = asInteger2(input.max_results, 100, 1, 500);
   const rows = [];
   let totalMatching = 0;
   for (const [uri, diagnostics] of vscode15.languages.getDiagnostics()) {
-    if (uri.scheme !== "file" || !isInside3(root, uri.fsPath)) continue;
+    if (uri.scheme !== "file") continue;
     if (scope) {
       const scopePath = import_node_path30.default.resolve(scope.absolute);
       const candidate = import_node_path30.default.resolve(uri.fsPath);
-      if (!(candidate === scopePath || candidate.startsWith(`${scopePath}${import_node_path30.default.sep}`))) continue;
+      const sameOrChild = process.platform === "win32"
+        ? (candidate.toLowerCase() === scopePath.toLowerCase() || candidate.toLowerCase().startsWith(`${scopePath.toLowerCase()}${import_node_path30.default.sep}`))
+        : (candidate === scopePath || candidate.startsWith(`${scopePath}${import_node_path30.default.sep}`));
+      if (!sameOrChild) continue;
+    } else if (openFolders.length > 0) {
+      if (!openFolders.some((folder) => isInside3(folder, uri.fsPath))) continue;
+    } else if (primaryRoot) {
+      if (!isInside3(primaryRoot, uri.fsPath)) continue;
+    } else {
+      continue;
     }
     for (const diagnostic of diagnostics) {
       const severity = severityName(diagnostic.severity);
       if (severities && !severities.has(severity)) continue;
       totalMatching += 1;
       if (rows.length >= maxResults) continue;
+      const formattedPath = outsideOpenWorkspace
+        ? uri.fsPath.replace(/\\/g, "/")
+        : (displayRoot ? import_node_path30.default.relative(displayRoot, uri.fsPath).replace(/\\/g, "/") : uri.fsPath.replace(/\\/g, "/"));
       rows.push({
-        path: import_node_path30.default.relative(root, uri.fsPath).replace(/\\/g, "/"),
+        path: formattedPath,
         line: diagnostic.range.start.line + 1,
         column: diagnostic.range.start.character + 1,
         end_line: diagnostic.range.end.line + 1,
@@ -2942,6 +3014,7 @@ function getDiagnostics(input) {
   return [
     "=== GET_DIAGNOSTICS BEGIN ===",
     `scope: ${JSON.stringify(scope?.relative ?? ".")}`,
+    ...(outsideOpenWorkspace ? [`note: "target path is outside currently opened VS Code workspace folders; active language service diagnostics may be unavailable unless opened in AllDe"`] : []),
     `returned: ${returned.length}`,
     `total_matching: ${totalMatching}`,
     `truncated: ${totalMatching > returned.length}`,
@@ -2989,6 +3062,7 @@ ${second}`;
     this.terminalManager.releaseOwner(ownerId, true);
   }
   async executeTool(name, input, commandOwnerId = NATIVE_MANAGED_COMMAND_OWNER_ID, cancellationToken) {
+    input = normalizeIdeToolArgs(name, input);
     switch (name) {
       case "list_directory":
         return toolResult(await listDirectory(input));
@@ -3012,7 +3086,7 @@ ${second}`;
         try{return toolResult(this.terminalManager.ocAppendNotices(await this.waitImpl(input, commandOwnerId, ocAbort.signal), commandOwnerId, input.command_id));}finally{ocSub?.dispose();} /*meow:nwait*/
       }
       case "get_diagnostics":
-        return toolResult(getDiagnostics(input));
+        return toolResult(await getDiagnostics(input));
       case "lsp":
         return toolResult(await invokeLspTool(input));
       default:
@@ -3133,6 +3207,7 @@ Background: \`${background}\``);
   async invokeDirect(name, args, cancellationToken, commandOwnerId = NATIVE_MANAGED_COMMAND_OWNER_ID, fileToolRoots) {
     if (!getIdeToolDefinition(name)) return { text: `Unknown IDE tool: ${name}`, isError: true };
     if (cancellationToken?.isCancellationRequested) return { text: `IDE tool ${name} canceled.`, isError: true };
+    args = normalizeIdeToolArgs(name, args);
     try {
       if (name === "list_directory") {
         const definition = getIdeToolDefinition(name);
@@ -3143,6 +3218,13 @@ Background: \`${background}\``);
         }, fileToolRoots);
         if (cancellationToken?.isCancellationRequested) return { text: `IDE tool ${name} canceled.`, isError: true };
         return { text: text2, isError: false, structuredContent };
+      }
+      if (name === "get_diagnostics") {
+        const definition = getIdeToolDefinition(name);
+        validateToolInput(definition.name, definition.inputSchema, args);
+        const text2 = await getDiagnostics(args, fileToolRoots);
+        if (cancellationToken?.isCancellationRequested) return { text: `IDE tool ${name} canceled.`, isError: true };
+        return { text: text2, isError: false };
       }
       const result = await this.executeTool(name, args, commandOwnerId, cancellationToken);
       if (cancellationToken?.isCancellationRequested) return { text: `IDE tool ${name} canceled.`, isError: true };

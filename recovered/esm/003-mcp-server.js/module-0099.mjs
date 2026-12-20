@@ -30,9 +30,26 @@ function fail(path8, message) {
   throw new Error(`INVALID_ARGUMENT: ${path8} ${message}`);
 }
 
+function matchesSingleType(expected, value) {
+  return expected === "object" ? Boolean(value) && typeof value === "object" && !Array.isArray(value) : expected === "array" ? Array.isArray(value) : expected === "integer" ? Number.isInteger(value) : expected === "number" ? typeof value === "number" && Number.isFinite(value) : expected === "string" ? typeof value === "string" : expected === "boolean" ? typeof value === "boolean" : expected === "null" ? value === null : true;
+}
+
+function schemaAllowsNull(schema) {
+  if (!schema || typeof schema !== "object") return false;
+  if (schema.type === "null") return true;
+  if (Array.isArray(schema.type) && schema.type.includes("null")) return true;
+  if (Array.isArray(schema.enum) && schema.enum.includes(null)) return true;
+  return false;
+}
+
 function validateType(path8, expected, value) {
+  if (Array.isArray(expected)) {
+    const valid2 = expected.some((item) => typeof item === "string" && matchesSingleType(item, value));
+    if (!valid2) fail(path8, `must be ${expected.join(" or ")}; received ${valueType(value)}.`);
+    return;
+  }
   if (typeof expected !== "string") return;
-  const valid = expected === "object" ? Boolean(value) && typeof value === "object" && !Array.isArray(value) : expected === "array" ? Array.isArray(value) : expected === "integer" ? Number.isInteger(value) : expected === "number" ? typeof value === "number" && Number.isFinite(value) : expected === "string" ? typeof value === "string" : expected === "boolean" ? typeof value === "boolean" : expected === "null" ? value === null : true;
+  const valid = matchesSingleType(expected, value);
   if (!valid) fail(path8, `must be ${expected}; received ${valueType(value)}.`);
 }
 
@@ -86,6 +103,17 @@ function validateSchema(schema, value, path8) {
   if (value && typeof value === "object" && !Array.isArray(value)) {
     const row = value;
     const properties = schemaObject(schema.properties) ?? {};
+    const requiredSet = new Set(Array.isArray(schema.required) ? schema.required.filter((key) => typeof key === "string") : []);
+    const additionalSchema = schemaObject(schema.additionalProperties);
+    for (const key of Object.keys(row)) {
+      if (row[key] !== null || requiredSet.has(key)) continue;
+      const propertySchema = schemaObject(properties[key]);
+      if (propertySchema) {
+        if (!schemaAllowsNull(propertySchema)) delete row[key];
+      } else if (schema.additionalProperties === false || (additionalSchema && !schemaAllowsNull(additionalSchema))) {
+        delete row[key];
+      }
+    }
     if (Array.isArray(schema.required)) {
       for (const key of schema.required) {
         if (typeof key === "string" && (!Object.prototype.hasOwnProperty.call(row, key) || row[key] === void 0)) {
@@ -100,7 +128,6 @@ function validateSchema(schema, value, path8) {
         continue;
       }
       if (schema.additionalProperties === false) fail(`${path8}.${key}`, "is not an allowed property.");
-      const additionalSchema = schemaObject(schema.additionalProperties);
       if (additionalSchema) validateSchema(additionalSchema, item, `${path8}.${key}`);
     }
   }

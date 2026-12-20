@@ -671,8 +671,8 @@ var RuntimeClient = class {
         if (context.background) await this.approveBackgroundCommand(context, name, scopedArgs, context.defaultWorkspaceRoot ?? scopedArgs.cwd);
         // A parallel background branch has no chat request of its own: run IDE tools directly so their
         // progress is not attached to whichever request is last in the session.
-        if (name === "list_directory" && ocNoOpenFolder()) {
-          // No opened folder: list inside the dialogue's own roots instead of failing "No workspace root is configured."
+        if ((name === "list_directory" || name === "get_diagnostics") && (ocNoOpenFolder() || (typeof scopedArgs?.path === "string" && import_node_path32.default.isAbsolute(scopedArgs.path.trim())))) {
+          // No opened folder or explicit path in dialogue-authorized roots: run with dialogue's own roots.
           result = await this.ideToolBroker.invokeDirect(name, scopedArgs, context.cancellationToken, void 0, ocWithSkillsRoot(context.defaultWorkspaceRoots ?? [context.defaultWorkspaceRoot]));
         } else
         result = context.background ? await this.ideToolBroker.invokeDirect(name, scopedArgs, context.cancellationToken) : await this.ideToolBroker.invoke(name, scopedArgs, context, context.registeredToolNames.has(name));

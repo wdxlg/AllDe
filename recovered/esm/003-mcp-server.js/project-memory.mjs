@@ -4735,7 +4735,18 @@ export async function executeMemoryTool(name, args = {}, context = {}) {
   }
 
   if (name === 'handoff') {
-    const action = typeof args.action === 'string' && args.action ? args.action : 'start';
+    const rawNoteText = typeof args.text === 'string' && args.text.trim()
+      ? args.text
+      : typeof args.note === 'string' && args.note.trim()
+        ? args.note
+        : typeof args.content === 'string' && args.content.trim()
+          ? args.content
+          : typeof args.message === 'string' && args.message.trim()
+            ? args.message
+            : '';
+    const action = typeof args.action === 'string' && args.action
+      ? args.action
+      : (rawNoteText && args.goal == null && args.next_steps == null && args.id == null ? 'note' : 'start');
     if (action === 'takeover') {
       return { ok: false, error: 'HANDOFF_TAKEOVER_NEEDS_BRIDGE', message: 'action="takeover" 需要通过 AllDe Bridge 调用（它要接管任务卡）；当前入口不支持。请用 set_todos(handoff=true) 接管后再调用 handoff(action="start")。' };
     }
@@ -4831,7 +4842,7 @@ export async function executeMemoryTool(name, args = {}, context = {}) {
       };
     }
     if (action === 'note') {
-      const text = typeof args.text === 'string' ? args.text.trim() : '';
+      const text = rawNoteText.trim();
       if (!text) return { ok: false, action: 'note', error_code: 'HANDOFF_NOTE_TEXT_REQUIRED', message: 'note 需要 text。' };
       const kind = args.kind || 'note';
       const base = { ...locate, ...(args.slot ? { slot: args.slot } : {}), ...(args.expected_revision !== undefined ? { expected_revision: args.expected_revision } : {}) };

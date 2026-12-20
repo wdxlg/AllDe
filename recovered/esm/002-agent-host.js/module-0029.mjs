@@ -1170,13 +1170,114 @@ function ocSubagentRoute(input2, args) {
   if (!choices.length && parentRoute && parentRoute.provider === provider && parentRoute.model === model) return { override: effort ? { reasoningEffort: effort } : {}, label: "" };
   throw new Error(`child LLM route "${provider}/${model}" is not allowed by the current subagent model selection setting${choices.length ? "" : "; while subagent model selection is disabled, explicit selection is limited to the parent route"}.${hint}`);
 }
+function ocNormalizeSubagentShortName(rawName) {
+  const raw = typeof rawName === "string" ? rawName.trim() : "";
+  if (!raw) return "";
+  let s = raw.toLowerCase().replace(/[\s_./\\:]+/g, "-").replace(/[^a-z0-9-]+/g, "-").replace(/-+/g, "-").replace(/^-+|-+$/g, "");
+  if (!s) return "";
+  if (!/^[a-z]/.test(s)) s = `a-${s}`;
+  if (s === "lead") s = "agent-lead";
+  if (s.length > 32) s = s.slice(0, 32).replace(/-+$/g, "") || "agent";
+  if (s === "lead") s = "agent-lead";
+  return OC_SUBAGENT_NAME_RE.test(s) ? s : "";
+}
+function ocStripJsonTrailingCommas(jsonText) {
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < jsonText.length; i++) {
+    const ch = jsonText[i];
+    if (inString) {
+      out += ch;
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      continue;
+    }
+    if (ch === ",") {
+      let j = i + 1;
+      while (j < jsonText.length && /\s/.test(jsonText[j])) j++;
+      if (jsonText[j] === "}" || jsonText[j] === "]") continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+function ocParseToolArgumentsJson(rawArgs) {
+  if (typeof rawArgs !== "string") return rawArgs ?? {};
+  const trimmed = rawArgs.replace(/^\uFEFF/, "").trim();
+  if (!trimmed) return {};
+  try {
+    return JSON.parse(trimmed);
+  } catch (origErr) {
+    let candidate = trimmed;
+    const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(candidate);
+    if (fenced) candidate = fenced[1].trim();
+    candidate = ocStripJsonTrailingCommas(candidate);
+    if (candidate !== trimmed) {
+      try {
+        const repaired = JSON.parse(candidate);
+        if (repaired && typeof repaired === "object" && !Array.isArray(repaired)) return repaired;
+      } catch {
+      }
+    }
+    throw origErr;
+  }
+}
+function ocNormalizeBatchSubCallItem(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const item = { ...raw };
+  if (item.tool == null && typeof (item.name ?? item.tool_name) === "string") {
+    item.tool = item.name ?? item.tool_name;
+    delete item.name;
+    delete item.tool_name;
+  }
+  if (item.arguments == null && item.args !== void 0 && typeof item.args === "object" && !Array.isArray(item.args)) {
+    item.arguments = item.args;
+    delete item.args;
+  } else if (item.arguments == null && item.input !== void 0 && typeof item.input === "object" && !Array.isArray(item.input)) {
+    item.arguments = item.input;
+    delete item.input;
+  } else if (item.arguments == null && item.parameters !== void 0 && typeof item.parameters === "object" && !Array.isArray(item.parameters)) {
+    item.arguments = item.parameters;
+    delete item.parameters;
+  }
+  if (item.id === null) delete item.id;
+  if (item.arguments === null) delete item.arguments;
+  const stray = {};
+  let hasStray = false;
+  for (const k of Object.keys(item)) {
+    if (k === "id" || k === "tool" || k === "arguments") continue;
+    if (k.startsWith("_")) { delete item[k]; continue; }
+    if (item[k] !== void 0) { stray[k] = item[k]; hasStray = true; }
+    delete item[k];
+  }
+  if (hasStray) {
+    const baseArgs = item.arguments && typeof item.arguments === "object" && !Array.isArray(item.arguments) ? item.arguments : {};
+    item.arguments = { ...stray, ...baseArgs };
+  }
+  return item;
+}
 function ocSubagentResolve(tree, raw, caller) {
   const name = typeof raw === "string" ? raw.trim() : "";
   if (!name) return void 0;
   if (tree.nodes.has(name)) return tree.nodes.get(name);
   if (caller && tree.nodes.has(`${caller.name}/${name}`)) return tree.nodes.get(`${caller.name}/${name}`);
   const matches = [...tree.nodes.values()].filter((node) => node.shortName === name);
-  return matches.length === 1 ? matches[0] : void 0;
+  if (matches.length === 1) return matches[0];
+  const norm = ocNormalizeSubagentShortName(name);
+  if (norm && norm !== name) {
+    if (tree.nodes.has(norm)) return tree.nodes.get(norm);
+    if (caller && tree.nodes.has(`${caller.name}/${norm}`)) return tree.nodes.get(`${caller.name}/${norm}`);
+    const normMatches = [...tree.nodes.values()].filter((node) => node.shortName === norm);
+    if (normMatches.length === 1) return normMatches[0];
+  }
+  return void 0;
 }
 function ocSubagentIsDescendant(node, ancestor) {
   for (let cur = node.parent; cur; cur = cur.parent) if (cur === ancestor) return true;
@@ -1264,7 +1365,7 @@ async function ocSubagentToolCall(input2, dependencies, node, call, toolName, ar
     if (toolName === SUBAGENT_TOOL_NAME || toolName === SUBAGENT_FORK_TOOL_NAME) {
       const fork = toolName === SUBAGENT_FORK_TOOL_NAME;
       const prompt = text(args?.prompt);
-      const description = text(args?.description);
+      const description = text(args?.description) || prompt.replace(/\s+/g, " ").slice(0, 48);
       if (!prompt) return reply(`${toolName} needs a non-empty prompt.`, true);
       if (!description) return reply(`${toolName} needs a short (3-5 word) description of the delegated task.`, true);
       const maxDepth = subagentMaxDepthOf(input2);
@@ -1286,17 +1387,16 @@ async function ocSubagentToolCall(input2, dependencies, node, call, toolName, ar
         const available = callable.map((p) => p.name).join(", ");
         return reply(customOnly ? `Subagent mode is 'custom_only': set \`agent\` to one of the enabled configured subagents: ${available}.` : `Unknown configured subagent "${profileName}". ${available ? `Available: ${available}. ` : ""}Omit \`agent\` for a general-purpose subagent.`, true);
       }
-      let shortName = text(args?.name);
-      if (!shortName && profileName && OC_SUBAGENT_NAME_RE.test(profileName) && profileName !== "lead") {
-        let n = 1, candidate = profileName;
+      const rawShortName = text(args?.name);
+      let shortName = rawShortName ? ocNormalizeSubagentShortName(rawShortName) : "";
+      const baseCandidate = shortName || (profileName && ocNormalizeSubagentShortName(profileName)) || "";
+      if (baseCandidate) {
+        let n = 1, candidate = baseCandidate;
         while (tree.nodes.has(node.parent ? `${node.name}/${candidate}` : candidate)) {
           const suffix = `-${++n}`;
-          candidate = profileName.slice(0, 32 - suffix.length) + suffix;
+          candidate = baseCandidate.slice(0, 32 - suffix.length).replace(/-+$/g, "") + suffix;
         }
         shortName = candidate;
-      }
-      if (shortName) {
-        if (!OC_SUBAGENT_NAME_RE.test(shortName) || shortName === "lead") return reply(`invalid subagent name "${shortName}": use lower-case letters, digits, and hyphens, starting with a letter, at most 32 characters; lead is reserved for the root agent.`, true);
       } else {
         do shortName = `agent-${++node.counter}`;
         while (tree.nodes.has(node.parent ? `${node.name}/${shortName}` : shortName));
@@ -3023,7 +3123,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         else if (ocName === "apply_patch") {
           try {
             const ocRaw = ocCall.function.arguments;
-            const ocArgs = typeof ocRaw === "string" ? JSON.parse(ocRaw || "{}") : ocRaw ?? {};
+            const ocArgs = ocParseToolArgumentsJson(ocRaw || "{}");
             for (const m of String(ocArgs.patch ?? "").matchAll(/^\*\*\* (?:Add File|Move to): (.+)$/gm)) {
               const ocPath = m[1].trim();
               if (ocDeliverableExt.test(ocPath)) ocCreatedDeliverables.add(ocPath);
@@ -3065,7 +3165,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         let args;
         // loop-hardening-20261204:badjson 参数不是合法 JSON 时不再静默变成 {} 去执行，而是报错让模型重发
         try {
-          args = typeof rawArgs === "string" ? (rawArgs.trim() ? JSON.parse(rawArgs) : {}) : rawArgs;
+          args = ocParseToolArgumentsJson(rawArgs);
         } catch (ocJsonError) {
           const ocDetail = ocJsonError instanceof Error ? ocJsonError.message : String(ocJsonError);
           return {
@@ -3118,49 +3218,147 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           });
           return immediate(JSON.stringify(reply), !!reply.error);
         }
-        // Codex frequently wraps every tool (even standalone native tools) inside bridge_batch.
-        // Intercept allde_update_goal sub-calls inside bridge_batch so setting/updating goals never fails.
-        if (!unavailableReason && sessionGoal && toolName === "bridge_batch" && Array.isArray(args?.calls) && args.calls.some((c) => String(c?.tool ?? c?.name ?? "").trim() === GOAL_TOOL)) {
-          const rawSubCalls = args.calls;
-          const restEntries = [];
-          const goalEntries = [];
-          for (let idx = 0; idx < rawSubCalls.length; idx++) {
+        // Models frequently wrap host-local or non-Bridge tools (subagent, tool_search, read_history,
+        // context_edit, allde_update_goal, web_fetch, etc.) inside bridge_batch. Intercept mixed or
+        // host-only batches so every sub-call executes in exact order without "Unknown Bridge tool".
+        const ocIsHostBatchSubTool = (rawSubName) => {
+          const s = String(rawSubName ?? "").trim();
+          if (!s) return false;
+          if (s === GOAL_TOOL && sessionGoal) return true;
+          if (s === TOOL_SEARCH_TOOL_NAME) return true;
+          if (s === CONTEXT_EDIT_TOOL_NAME && ocContextEditor) return true;
+          if (s === "read_history") return true;
+          if (SUBAGENT_TOOL_NAMES.has(s)) return true;
+          if (input2.__ocProfileTools?.has(s)) return true;
+          if (s === "web_fetch" || s === "web_search" || s === "skill" || s === "list_commands" || s === "ask_user" || s === "vscode_askQuestions" || s.startsWith("mcp__")) return true;
+          return false;
+        };
+        if (!unavailableReason && toolName === "bridge_batch" && Array.isArray(args?.calls) && args.calls.some((c) => ocIsHostBatchSubTool(c?.tool ?? c?.name ?? c?.tool_name))) {
+          const rawSubCalls = args.calls.map(ocNormalizeBatchSubCallItem);
+          const totalSubCalls = rawSubCalls.length;
+          const continueOnError = args?.continue_on_error === true;
+          const batchHasMut = ocStepHasMutation || rawSubCalls.some((c) => c && String(c.tool ?? "").trim() !== GOAL_TOOL && ocIsMutationToolCall(c.tool, c.arguments));
+          const detailBlocks = [];
+          const collectedImages = [];
+          let latestTaskCard = void 0;
+          let executedCount = 0;
+          let failCount = 0;
+          let stoppedEarly = false;
+          let stoppedAtIdx = null;
+          let idx = 0;
+          while (idx < totalSubCalls) {
+            input2.signal?.throwIfAborted();
             const sub = rawSubCalls[idx];
-            const subName = String(sub?.tool ?? sub?.name ?? "").trim();
-            if (subName === GOAL_TOOL) goalEntries.push({ idx, sub });
-            else restEntries.push({ idx, sub });
-          }
-          let restDone = null;
-          if (restEntries.length > 0) {
-            restDone = await executeToolCall({ ...prepared, args: { ...args, calls: restEntries.map((e) => e.sub) } });
-            if (restDone?.toolResult?.taskCard) {
-              ocTurnCard = restDone.toolResult.taskCard;
-              ocTaskCardActive = true;
+            const subName = String(sub?.tool ?? "").trim();
+            if (!ocIsHostBatchSubTool(subName)) {
+              const chunkStart = idx;
+              const chunkSubs = [];
+              while (idx < totalSubCalls && !ocIsHostBatchSubTool(rawSubCalls[idx]?.tool)) {
+                chunkSubs.push(rawSubCalls[idx]);
+                idx++;
+              }
+              const chunkDone = await executeToolCall({ ...prepared, args: { ...args, calls: chunkSubs } });
+              if (chunkDone?.toolResult?.taskCard) {
+                latestTaskCard = chunkDone.toolResult.taskCard;
+                ocTurnCard = latestTaskCard;
+                ocTaskCardActive = true;
+              }
+              if (Array.isArray(chunkDone?.toolImages) && chunkDone.toolImages.length) {
+                collectedImages.push(...chunkDone.toolImages);
+              }
+              const chunkText = String(chunkDone?.toolText ?? "");
+              const blockRe = /=== \[(\d+)\/(\d+)\] ([^\n]+?) \[(OK|ERROR)\] ===\n([\s\S]*?)(?=\n\n=== \[\d+\/\d+\] |$)/g;
+              let matchedBlocks = 0;
+              for (const m of chunkText.matchAll(blockRe)) {
+                matchedBlocks++;
+                const localOneBased = Number(m[1]) || matchedBlocks;
+                const globalOneBased = chunkStart + localOneBased;
+                const isErr = m[4] === "ERROR";
+                executedCount++;
+                if (isErr) failCount++;
+                detailBlocks.push(`=== [${globalOneBased}/${totalSubCalls}] ${m[3]} [${m[4]}] ===\n${m[5]}`);
+                if (isErr && !continueOnError) {
+                  stoppedEarly = true;
+                  stoppedAtIdx = globalOneBased - 1;
+                }
+              }
+              if (matchedBlocks === 0) {
+                const chunkErr = Boolean(chunkDone?.toolResult?.isError);
+                executedCount += chunkSubs.length;
+                if (chunkErr) failCount += 1;
+                detailBlocks.push(`=== [${chunkStart + 1}/${totalSubCalls}] bridge_batch_segment [${chunkErr ? "ERROR" : "OK"}] ===\n${chunkText}`);
+                if (chunkErr && !continueOnError) {
+                  stoppedEarly = true;
+                  stoppedAtIdx = chunkStart;
+                }
+              }
+              if (stoppedEarly) break;
+              continue;
             }
-          }
-          const batchHasMut = ocStepHasMutation || restEntries.some((e) => ocIsMutationToolCall(e.sub?.tool ?? e.sub?.name, e.sub?.arguments ?? e.sub?.args));
-          const goalBlocks = [];
-          let goalFailCount = 0;
-          for (const { idx, sub } of goalEntries) {
-            const subArgs = sub?.arguments ?? sub?.args ?? {};
-            const reply = sessionGoal.update(subArgs, step, ocTurnCard, {
-              childrenRunning: Boolean(ocSubNode && ocSubagentRunningDescendants(ocSubNode)),
-              hasConcurrentMutation: batchHasMut
-            });
-            if (reply.error) goalFailCount += 1;
+            const rawSubArgs = sub?.arguments && typeof sub.arguments === "object" && !Array.isArray(sub.arguments) ? sub.arguments : {};
+            const subArgs = restoreToolArguments(subName, rawSubArgs);
             const tag = sub?.id ? ` (${sub.id})` : "";
-            goalBlocks.push(`=== [${idx + 1}/${rawSubCalls.length}] ${GOAL_TOOL}${tag} [${reply.error ? "ERROR" : "OK"}] ===\n${JSON.stringify(reply)}`);
+            let subFailed = false;
+            let subText = "";
+            const subPolicy2 = input2.subagentToolPolicy;
+            if (!availableToolNames.has(subName)) {
+              subFailed = true;
+              subText = `Model attempted unavailable tool: ${subName}`;
+            } else if (subPolicy2 && subName !== TOOL_SEARCH_TOOL_NAME && (subName === SUBAGENT_TOOL_NAME || !subPolicy2.full && !subPolicy2.executable?.includes(subName))) {
+              subFailed = true;
+              subText = `${subName} is not available to this ${subPolicy2.full ? "" : "read-only "}sub-agent`;
+            } else {
+              if (subName !== TOOL_SEARCH_TOOL_NAME) loadDeferredTools([subName]);
+              if (subName === GOAL_TOOL && sessionGoal) {
+                const reply = sessionGoal.update(subArgs, step, ocTurnCard, {
+                  childrenRunning: Boolean(ocSubNode && ocSubagentRunningDescendants(ocSubNode)),
+                  hasConcurrentMutation: batchHasMut
+                });
+                subFailed = Boolean(reply.error);
+                subText = JSON.stringify(reply);
+              } else if (subName === TOOL_SEARCH_TOOL_NAME) {
+                subText = searchDeferredTools(subArgs);
+              } else if (subName === CONTEXT_EDIT_TOOL_NAME && ocContextEditor) {
+                const edit = ocContextEditor.run(subArgs);
+                subFailed = Boolean(edit.isError);
+                subText = edit.text;
+              } else if (SUBAGENT_TOOL_NAMES.has(subName) && input2.__ocSubagentNode) {
+                const subRes = await ocSubagentToolCall(input2, dependencies, input2.__ocSubagentNode, { id: sub?.id || call.id }, subName, subArgs, Date.now());
+                subFailed = Boolean(subRes?.toolResult?.isError);
+                subText = String(subRes?.toolText ?? "");
+              } else if (input2.__ocProfileTools?.has(subName)) {
+                const profRes = await ocProfileToolCall(input2, dependencies, input2.__ocProfileTools.get(subName), { id: sub?.id || call.id }, subName, subArgs, Date.now(), readReference);
+                subFailed = Boolean(profRes?.toolResult?.isError);
+                subText = String(profRes?.toolText ?? "");
+              } else {
+                const hostRes = await executeToolCall({ call: { id: sub?.id || call.id, function: { name: subName } }, toolName: subName, args: subArgs });
+                subFailed = Boolean(hostRes?.toolResult?.isError);
+                subText = String(hostRes?.toolText ?? "");
+                if (Array.isArray(hostRes?.toolImages) && hostRes.toolImages.length) collectedImages.push(...hostRes.toolImages);
+              }
+            }
+            executedCount++;
+            if (subFailed) failCount++;
+            detailBlocks.push(`=== [${idx + 1}/${totalSubCalls}] ${subName}${tag} [${subFailed ? "ERROR" : "OK"}] ===\n${subText}`);
+            if (subFailed && !continueOnError) {
+              stoppedEarly = true;
+              stoppedAtIdx = idx;
+              break;
+            }
+            idx++;
           }
-          if (!restDone) {
-            const okCount = goalEntries.length - goalFailCount;
-            const header = `bridge_batch 已完成 ${goalEntries.length}/${goalEntries.length} 项（成功 ${okCount}，失败 ${goalFailCount}）。`;
-            return immediate(`${header}\n\n${goalBlocks.join("\n\n")}`, goalFailCount > 0);
-          }
-          const combinedError = Boolean(restDone.toolResult?.isError) || goalFailCount > 0;
+          const okCount = executedCount - failCount;
+          const summary = `bridge_batch 已完成 ${executedCount}/${totalSubCalls} 项（成功 ${okCount}，失败 ${failCount}${stoppedEarly && stoppedAtIdx !== null ? `，在第 ${stoppedAtIdx + 1} 项停止` : ""}）。`;
           return {
-            ...restDone,
-            toolResult: { ...(restDone.toolResult || {}), isError: combinedError },
-            toolText: `${restDone.toolText ?? ""}\n\n${goalBlocks.join("\n\n")}`
+            call,
+            toolName,
+            toolResult: {
+              isError: failCount > 0 && (stoppedEarly || !continueOnError),
+              ...(latestTaskCard ? { taskCard: latestTaskCard } : {})
+            },
+            toolText: [summary, ...detailBlocks].join("\n\n"),
+            toolImages: collectedImages,
+            durationMs: Date.now() - batchStartedAt
           };
         }
         if (!unavailableReason && toolName === CONTEXT_EDIT_TOOL_NAME && ocContextEditor) {
@@ -3637,4 +3835,4 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     await client?.close();
   }
 }
-export { chatFileToolInputSchema, normalizeChatCompletionsUrl, isUnsupportedRouteError, normalizeResponsesUrl, normalizeAnthropicMessagesUrl, textContent, codexInstructions, toCodexResponsesInput, anthropicSystemPrompt, anthropicImageSource, parseToolCallArguments, toAnthropicMessages, userMessageContent, estimatedTokens, selectHistoryWithinTokenBudget, boundedInteger, retryableHttpStatus, retryDelay, modelTimeoutSettings, readResponseText, looksLikeEventStream, createChatEventStreamProcessor, parseChatCompletionResponse, requestChatCompletion, codexOutputSnapshot, createCodexEventStreamProcessor, parseCodexResponse, anthropicStopReason, anthropicMessageSnapshot, createAnthropicEventStreamProcessor, parseAnthropicResponse, requestModelStream, mapWithConcurrency, toolFailureText, createMcpClient, cloneMessages, usableCheckpoint, createAgentCheckpoint, runOpenAICompatibleAgent, ocNormalizeRepeatOutput, ocNormalizeRepeatArgs, ocClassifyInspectStep, ocRepeatHash, import_node_crypto, import_node_url, unsupportedResponsesRoutes, CHAT_FILE_INPUT_SCHEMAS, ANTHROPIC_API_VERSION, ANTHROPIC_DEFAULT_MAX_OUTPUT_TOKENS, ANTHROPIC_MIN_THINKING_BUDGET_TOKENS, ANTHROPIC_EFFORT_THINKING_BUDGETS, MAX_PARALLEL_TOOL_CALLS, MAX_GENERIC_HISTORY_ITEMS, MAX_UNAVAILABLE_TOOL_ATTEMPTS, DEFAULT_MODEL_FIRST_TOKEN_TIMEOUT_MS, DEFAULT_MODEL_IDLE_TIMEOUT_MS, DEFAULT_MODEL_TOTAL_TIMEOUT_MS, MAX_MODEL_TIMEOUT_MS, MAX_MODEL_REQUEST_RETRIES, DEFAULT_FILE_TOOL_REQUEST_TIMEOUT_MS, ALLDE_CHAT_BEHAVIOR_CONTRACT, ModelStreamTimeoutError, ModelRequestTimeoutController };
+export { chatFileToolInputSchema, normalizeChatCompletionsUrl, isUnsupportedRouteError, normalizeResponsesUrl, normalizeAnthropicMessagesUrl, textContent, codexInstructions, toCodexResponsesInput, anthropicSystemPrompt, anthropicImageSource, parseToolCallArguments, toAnthropicMessages, userMessageContent, estimatedTokens, selectHistoryWithinTokenBudget, boundedInteger, retryableHttpStatus, retryDelay, modelTimeoutSettings, readResponseText, looksLikeEventStream, createChatEventStreamProcessor, parseChatCompletionResponse, requestChatCompletion, codexOutputSnapshot, createCodexEventStreamProcessor, parseCodexResponse, anthropicStopReason, anthropicMessageSnapshot, createAnthropicEventStreamProcessor, parseAnthropicResponse, requestModelStream, mapWithConcurrency, toolFailureText, createMcpClient, cloneMessages, usableCheckpoint, createAgentCheckpoint, runOpenAICompatibleAgent, ocNormalizeRepeatOutput, ocNormalizeRepeatArgs, ocClassifyInspectStep, ocRepeatHash, ocNormalizeSubagentShortName, ocParseToolArgumentsJson, import_node_crypto, import_node_url, unsupportedResponsesRoutes, CHAT_FILE_INPUT_SCHEMAS, ANTHROPIC_API_VERSION, ANTHROPIC_DEFAULT_MAX_OUTPUT_TOKENS, ANTHROPIC_MIN_THINKING_BUDGET_TOKENS, ANTHROPIC_EFFORT_THINKING_BUDGETS, MAX_PARALLEL_TOOL_CALLS, MAX_GENERIC_HISTORY_ITEMS, MAX_UNAVAILABLE_TOOL_ATTEMPTS, DEFAULT_MODEL_FIRST_TOKEN_TIMEOUT_MS, DEFAULT_MODEL_IDLE_TIMEOUT_MS, DEFAULT_MODEL_TOTAL_TIMEOUT_MS, MAX_MODEL_TIMEOUT_MS, MAX_MODEL_REQUEST_RETRIES, DEFAULT_FILE_TOOL_REQUEST_TIMEOUT_MS, ALLDE_CHAT_BEHAVIOR_CONTRACT, ModelStreamTimeoutError, ModelRequestTimeoutController };
