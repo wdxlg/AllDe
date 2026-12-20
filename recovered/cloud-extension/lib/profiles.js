@@ -35,60 +35,224 @@ function normalizeServerUrl(raw) {
 	return u.origin + u.pathname.replace(/\/+$/, '');
 }
 
+const PROVIDER_GROUPS = [
+	{ id: 'cn', label: '国内云' },
+	{ id: 'global', label: '海外 / VPS' },
+	{ id: 'custom', label: '系统 / 直连' }
+];
+
 const SERVER_PRESETS = {
-	'linux-root': {
-		id: 'linux-root',
-		label: 'Linux 通用 (LightNode / 腾讯 / 阿里 / Vultr)',
+	aliyun: {
+		id: 'aliyun',
+		group: 'cn',
+		shortLabel: '阿里云',
+		label: '阿里云 ECS / 轻量应用服务器',
 		serverPlatform: 'linux',
+		transport: 'ssh-tunnel',
 		sshUser: 'root',
+		winUser: 'Administrator',
 		sshPort: 22,
 		sshAuthType: 'password',
-		remoteDir: '/opt/allde-cloud'
+		remoteDir: '/opt/allde-cloud',
+		tip: '阿里云默认放行 22 端口；推荐使用内建 SSH 加密隧道（免配安全组 8760），部署自动使用国内镜像加速 Node 与远程宿主下载。'
 	},
-	'windows-admin': {
-		id: 'windows-admin',
-		label: 'Windows 云服务器 (LightNode / 腾讯 / 阿里)',
-		serverPlatform: 'windows',
-		sshUser: 'Administrator',
-		sshPort: 22,
-		sshAuthType: 'password',
-		remoteDir: 'C:/AllDe-Cloud'
-	},
-	'linux-ubuntu': {
-		id: 'linux-ubuntu',
-		label: 'Ubuntu 非 root (腾讯云 Ubuntu / GCP)',
+	tencent: {
+		id: 'tencent',
+		group: 'cn',
+		shortLabel: '腾讯云',
+		label: '腾讯云 CVM / 轻量应用服务器',
 		serverPlatform: 'linux',
+		transport: 'ssh-tunnel',
 		sshUser: 'ubuntu',
+		winUser: 'Administrator',
 		sshPort: 22,
 		sshAuthType: 'password',
-		remoteDir: '/opt/allde-cloud'
+		remoteDir: '/opt/allde-cloud',
+		tip: '腾讯云 Ubuntu 镜像默认用户 ubuntu，轻量服务器常见 lighthouse 或 root；如用 Windows 镜像请点击右侧切换为 Windows Server。'
+	},
+	huawei: {
+		id: 'huawei',
+		group: 'cn',
+		shortLabel: '华为云',
+		label: '华为云 ECS / 耀客服务器',
+		serverPlatform: 'linux',
+		transport: 'ssh-tunnel',
+		sshUser: 'root',
+		winUser: 'Administrator',
+		sshPort: 22,
+		sshAuthType: 'password',
+		remoteDir: '/opt/allde-cloud',
+		tip: '华为云 Linux 默认 root 登录；鲲鹏 ARM64 实例会自动识别 aarch64 并匹配 ARM64 Node 与远程宿主。'
+	},
+	volcengine: {
+		id: 'volcengine',
+		group: 'cn',
+		shortLabel: '火山引擎',
+		label: '字节火山引擎 ECS',
+		serverPlatform: 'linux',
+		transport: 'ssh-tunnel',
+		sshUser: 'root',
+		winUser: 'Administrator',
+		sshPort: 22,
+		sshAuthType: 'password',
+		remoteDir: '/opt/allde-cloud',
+		tip: '火山引擎 ECS 默认支持 root SSH 登录，部署脚本会自动走国内镜像加速并注册 systemd 开机自启。'
+	},
+	lightnode: {
+		id: 'lightnode',
+		group: 'global',
+		shortLabel: 'LightNode',
+		label: 'LightNode 全球节点（Linux / Windows）',
+		serverPlatform: 'linux',
+		transport: 'ssh-tunnel',
+		sshUser: 'root',
+		winUser: 'Administrator',
+		sshPort: 22,
+		sshAuthType: 'password',
+		remoteDir: '/opt/allde-cloud',
+		tip: 'LightNode Linux 默认 root，Windows Server 默认 Administrator；选 Windows 后点一次下方 RDP 引导即可 3 秒开启 SSH。'
 	},
 	'aws-ec2': {
 		id: 'aws-ec2',
-		label: 'AWS EC2 / Lightsail (ubuntu + 私钥)',
+		group: 'global',
+		shortLabel: 'AWS EC2',
+		label: 'AWS EC2 / Lightsail（私钥登录）',
 		serverPlatform: 'linux',
+		transport: 'ssh-tunnel',
 		sshUser: 'ubuntu',
+		winUser: 'Administrator',
 		sshPort: 22,
 		sshAuthType: 'key',
-		remoteDir: '/opt/allde-cloud'
+		remoteDir: '/opt/allde-cloud',
+		tip: 'AWS Ubuntu 默认用户 ubuntu，Amazon Linux 默认 ec2-user，请在下方选择 .pem 私钥；Graviton ARM64 自动适配。'
 	},
 	'oracle-oci': {
 		id: 'oracle-oci',
-		label: 'Oracle 甲骨文云 (opc / ARM & x64)',
+		group: 'global',
+		shortLabel: '甲骨文 OCI',
+		label: 'Oracle 甲骨文云（opc / ARM64 & x64）',
 		serverPlatform: 'linux',
+		transport: 'ssh-tunnel',
 		sshUser: 'opc',
+		winUser: 'Administrator',
 		sshPort: 22,
 		sshAuthType: 'key',
-		remoteDir: '/opt/allde-cloud'
+		remoteDir: '/opt/allde-cloud',
+		tip: '甲骨文云 Oracle Linux 默认用户 opc（Ubuntu 镜像为 ubuntu），支持永久免费 ARM64；直连模式会自动放行 firewalld。'
+	},
+	gcp: {
+		id: 'gcp',
+		group: 'global',
+		shortLabel: 'Google GCP',
+		label: 'Google Cloud Compute Engine',
+		serverPlatform: 'linux',
+		transport: 'ssh-tunnel',
+		sshUser: 'ubuntu',
+		winUser: 'Administrator',
+		sshPort: 22,
+		sshAuthType: 'key',
+		remoteDir: '/opt/allde-cloud',
+		tip: 'GCP 默认使用 SSH 私钥登录，请将 SSH 用户改为你在控制台配置的用户名并选择对应私钥文件。'
+	},
+	azure: {
+		id: 'azure',
+		group: 'global',
+		shortLabel: 'Azure',
+		label: 'Microsoft Azure 虚拟机',
+		serverPlatform: 'linux',
+		transport: 'ssh-tunnel',
+		sshUser: 'azureuser',
+		winUser: 'azureuser',
+		sshPort: 22,
+		sshAuthType: 'key',
+		remoteDir: '/opt/allde-cloud',
+		tip: 'Azure 虚拟机默认管理员常为 azureuser（非 root），部署脚本会自动通过 sudo 或用户目录完成无感安装。'
+	},
+	'vultr-do': {
+		id: 'vultr-do',
+		group: 'global',
+		shortLabel: 'Vultr / DO',
+		label: 'Vultr / DigitalOcean / 搬瓦工等海外 VPS',
+		serverPlatform: 'linux',
+		transport: 'ssh-tunnel',
+		sshUser: 'root',
+		winUser: 'Administrator',
+		sshPort: 22,
+		sshAuthType: 'password',
+		remoteDir: '/opt/allde-cloud',
+		tip: '标准海外 VPS 填 IP 与 root 密码或密钥即可一键部署（搬瓦工请将端口改为后台显示的自定义 SSH 端口）。'
+	},
+	'linux-root': {
+		id: 'linux-root',
+		group: 'custom',
+		shortLabel: 'Linux 通用',
+		label: 'Linux 通用（Ubuntu / Debian / CentOS / Alpine）',
+		serverPlatform: 'linux',
+		transport: 'ssh-tunnel',
+		sshUser: 'root',
+		winUser: 'Administrator',
+		sshPort: 22,
+		sshAuthType: 'password',
+		remoteDir: '/opt/allde-cloud',
+		tip: '全发行版自适应（x64 / ARM64，glibc / Alpine musl），缺 Node 22、Git 或 Alpine 兼容库时自动补齐。'
+	},
+	'windows-admin': {
+		id: 'windows-admin',
+		group: 'custom',
+		shortLabel: 'Windows Server',
+		label: 'Windows Server（2016 / 2019 / 2022 / 2025）',
+		serverPlatform: 'windows',
+		transport: 'ssh-tunnel',
+		sshUser: 'Administrator',
+		winUser: 'Administrator',
+		sshPort: 22,
+		sshAuthType: 'password',
+		remoteDir: 'C:/AllDe-Cloud',
+		tip: '新开 Windows 服务器点一次「打开远程桌面并复制初始化命令」启用 OpenSSH，之后全自动一键部署与开机自启。'
 	},
 	'macos-server': {
 		id: 'macos-server',
-		label: 'macOS 主机 (Mac mini / Apple Silicon & Intel)',
+		group: 'custom',
+		shortLabel: 'macOS 主机',
+		label: 'macOS 主机（Mac mini / Apple Silicon & Intel）',
 		serverPlatform: 'macos',
+		transport: 'ssh-tunnel',
 		sshUser: 'admin',
+		winUser: 'admin',
 		sshPort: 22,
 		sshAuthType: 'key',
-		remoteDir: '~/allde-cloud'
+		remoteDir: '~/allde-cloud',
+		tip: '需在「系统设置 → 通用 → 共享」开启远程登录；部署会自动探测 Homebrew 路径并注册 launchd 开机自启。'
+	},
+	'direct-https': {
+		id: 'direct-https',
+		group: 'custom',
+		shortLabel: 'Docker / 直连',
+		label: 'Docker / Nginx / Cloudflare Tunnel 直连',
+		serverPlatform: 'auto',
+		transport: 'direct',
+		sshUser: 'root',
+		winUser: 'Administrator',
+		sshPort: 22,
+		sshAuthType: 'password',
+		remoteDir: '/opt/allde-cloud',
+		tip: '适用于通过 Docker、Nginx/Caddy HTTPS 反代、Cloudflare Tunnel 或 Tailscale 暴露的服务，填地址与 Token 即可直连。'
+	},
+	// Backwards-compatible alias for older saved profiles
+	'linux-ubuntu': {
+		id: 'linux-ubuntu',
+		hidden: true,
+		group: 'cn',
+		shortLabel: 'Ubuntu',
+		label: 'Ubuntu 非 root（ubuntu）',
+		serverPlatform: 'linux',
+		transport: 'ssh-tunnel',
+		sshUser: 'ubuntu',
+		winUser: 'Administrator',
+		sshPort: 22,
+		sshAuthType: 'password',
+		remoteDir: '/opt/allde-cloud',
+		tip: 'Ubuntu 非 root 账号预设，无免密 sudo 时自动安装至用户主目录。'
 	}
 };
 
@@ -421,6 +585,7 @@ function createProfileStore({ stateDir = defaultStateDir(), secrets = null } = {
 }
 
 module.exports = {
+	PROVIDER_GROUPS,
 	SERVER_PRESETS,
 	defaultStateDir,
 	normalizeServerUrl,

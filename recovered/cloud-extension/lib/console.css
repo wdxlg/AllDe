@@ -330,10 +330,10 @@ p { margin: 0; }
 }
 .cw-form-max {
   width: 100%;
-  max-width: 720px;
+  max-width: 780px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 18px;
 }
 .cw-pane-foot {
   flex: none;
@@ -345,6 +345,18 @@ p { margin: 0; }
   border-top: 1px solid var(--line-subtle);
   background: var(--bg);
   flex-wrap: wrap;
+}
+
+/* ---- Left Master Group Subheader (separating Own Servers vs GitHub Cloud Compute) ---- */
+.master-group-head {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 6px 14px 4px;
+  margin-top: 4px;
+  border-top: 1px solid var(--line-subtle);
+  border-bottom: 1px solid var(--line-subtle);
+  background: var(--surface);
 }
 
 /* ---- Left Master List (parity with .ap-item in work.css & .mem-row in module-0161) ---- */
@@ -607,19 +619,64 @@ button#btnToggle:not(.danger-btn) > .ico { color: var(--accent); }
   font-weight: 600;
 }
 
-/* Preset Chips */
-.preset-bar {
+/* Categorized Cloud Vendor Preset Matrix + Inline OS Switcher */
+.preset-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--radius-m);
+  background: var(--surface);
+  border: 1px solid var(--line-subtle);
+}
+.preset-group-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+.preset-group-k {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.preset-group-v {
   display: flex;
   align-items: center;
   gap: 5px;
   flex-wrap: wrap;
+  min-width: 0;
 }
-.preset-label {
-  font-size: 11.5px;
+.os-switch-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.os-label {
+  font-size: 11px;
   color: var(--muted);
-  margin-right: 2px;
-  white-space: nowrap;
 }
+.vendor-tip {
+  padding: 7px 11px;
+  border-radius: var(--radius-s);
+  border-left: 2px solid var(--line-hover);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.cw-adv-details {
+  padding-top: 6px;
+  border-top: 1px solid var(--line-subtle);
+}
+.compact-line {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-subtle);
+}
+
 button.chip {
   height: 24px;
   min-height: 24px;
@@ -639,7 +696,7 @@ button.chip.active,
 button.chip.active:hover:not(:disabled) {
   color: var(--fg);
   background: var(--selected);
-  border-color: var(--line-hover);
+  border-color: var(--accent);
   font-weight: 600;
 }
 
@@ -945,7 +1002,7 @@ details.cw-details > .cw-details-body { margin-top: 10px; }
   font-size: 12px;
 }
 
-/* Tab 4: Sync Mapping Strip */
+/* Tab 2: Sync Mapping Strip + Environment & Vault Cards */
 .sync-map-bar {
   flex: none;
   padding: 8px 18px;
@@ -955,6 +1012,69 @@ details.cw-details > .cw-details-body { margin-top: 10px; }
   font-size: 11.5px;
   color: var(--muted);
   word-break: break-all;
+}
+.sync-env-strip {
+  flex: none;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--line-subtle);
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sync-env-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.sync-env-card {
+  padding: 12px 14px;
+  border-radius: var(--radius-m);
+  background: var(--surface);
+  border: 1px solid var(--line-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+.sync-env-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sync-env-desc {
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.sync-env-code {
+  display: inline-block;
+  align-self: flex-start;
+  padding: 2px 7px;
+  border-radius: var(--radius-s);
+  border: 1px solid var(--line-subtle);
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.step-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-s);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 600;
 }
 
 /* ============================================================================
@@ -1019,11 +1139,12 @@ details.cw-details > .cw-details-body { margin-top: 10px; }
     border-top: 1px solid var(--line-subtle);
   }
   .cw-sheet { padding: 16px; }
+  .sync-env-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 580px) {
-  .grid2, .grid3, #createCsBox .grid3 {
+  .grid2, .grid3, #createCsBox .grid3, .preset-group-row {
     grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
+    gap: 8px;
   }
   .field-check { min-height: 0; }
 }

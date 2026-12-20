@@ -1,14 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
-
-function escapeHtml(s) {
-	return String(s ?? '')
-		.replace(/&/g, '&amp;')
-		.replace(/</g, '&lt;')
-		.replace(/>/g, '&gt;')
-		.replace(/"/g, '&quot;');
-}
+const { PROVIDER_GROUPS, SERVER_PRESETS } = require('./profiles.js');
 
 /* Pure 16x16 1.3px-stroke monochrome vector icons (parity with AllDe work.css .wk-vi) */
 const ICONS = {
@@ -29,6 +22,8 @@ const ICONS = {
 	laptop: '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.6" y="3.2" width="10.8" height="7.6" rx="1.2"/><path d="M1.4 12.6h13.2"/></svg>',
 	log: '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 4.2h9.6M3.2 8h6.8M3.2 11.8h8.4"/></svg>',
 	bolt: '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8.8 2L4 8.8h3.8L7.2 14 12 7.2H8.2z"/></svg>',
+	shield: '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2l4.8 1.9v3.7c0 3-2 5.1-4.8 6-2.8-.9-4.8-3-4.8-6V4.1z"/></svg>',
+	layers: '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5L2.5 5.4 8 8.3l5.5-2.9zm-5.5 5.6L8 11l5.5-2.9M2.5 10.6L8 13.5l5.5-2.9"/></svg>',
 	close: '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"/></svg>'
 };
 
@@ -36,7 +31,23 @@ function safeBootJson(v) {
 	return JSON.stringify(v).replace(/[<>&\u2028\u2029]/g, (ch) => ({ '<': '\\u003c', '>': '\\u003e', '&': '\\u0026', '\u2028': '\\u2028', '\u2029': '\\u2029' })[ch]);
 }
 
+function escapeAttr(s) {
+	return String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function renderPresetRowsHtml() {
+	const visible = Object.values(SERVER_PRESETS).filter((p) => !p.hidden);
+	return PROVIDER_GROUPS.map((grp) => {
+		const items = visible.filter((p) => p.group === grp.id);
+		const btns = items.map((p) =>
+			`<button type="button" class="chip" data-preset="${escapeAttr(p.id)}" title="${escapeAttr(p.label)}">${escapeAttr(p.shortLabel)}</button>`
+		).join('');
+		return `<div class="preset-group-row"><span class="preset-group-k">${escapeAttr(grp.label)}</span><div class="preset-group-v">${btns}</div></div>`;
+	}).join('\n');
+}
+
 function buildPanelHtml(nonce, initialState = null) {
+	const presetMapJson = safeBootJson(SERVER_PRESETS);
 	return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -50,7 +61,7 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
 </head>
 <body>
 
-<!-- Single-row 38px native AllDe toolbar (parity with work.html & automations.html) -->
+<!-- Single-row 38px native AllDe toolbar -->
 <div class="cw-toolbar" role="toolbar" aria-label="云服务器工具栏">
   <div class="cw-title">
     ${ICONS.cloud}
@@ -62,11 +73,10 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
     </span>
   </div>
   <span class="cw-divider"></span>
-  <nav class="cw-tabs" role="tablist" aria-label="云服务器视图">
+  <nav class="cw-tabs" role="tablist" aria-label="功能分区">
     <button class="tab active" role="tab" type="button" data-tab="servers" aria-selected="true" aria-current="page"><span>服务器</span><span id="cntServers" class="cw-count"></span></button>
-    <button class="tab" role="tab" type="button" data-tab="github" aria-selected="false"><span>GitHub</span><span id="cntGithub" class="cw-count live hidden"></span></button>
-    <button class="tab" role="tab" type="button" data-tab="continuity" aria-selected="false"><span>云端托管</span></button>
-    <button class="tab" role="tab" type="button" data-tab="sync" aria-selected="false"><span>同步与日志</span></button>
+    <button class="tab" role="tab" type="button" data-tab="sync" aria-selected="false"><span>同步与迁移</span></button>
+    <button class="tab" role="tab" type="button" data-tab="resident" aria-selected="false"><span>常驻工作台</span></button>
   </nav>
   <span class="cw-spacer"></span>
   <button id="btnTopRefresh" class="icon-btn" type="button" title="刷新状态" aria-label="刷新状态">${ICONS.refresh}</button>
@@ -74,20 +84,44 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
 </div>
 
 <div class="cw-main">
-  <!-- TAB 1: Servers (Master-Detail Split: Left Server List + Telemetry Dock | Right Persistent Flat Config Editor) -->
+  <!-- ======================================================================
+       TAB 1: 服务器（统一管理自有云服务器 + GitHub 云端算力）
+       ====================================================================== -->
   <div id="pane-servers" class="pane active" role="tabpanel">
     <div class="cw-master">
       <div class="cw-pane-head">
-        <span class="cw-sec-label">服务器节点</span>
+        <span class="cw-sec-label">我的云服务器</span>
         <span class="cw-spacer"></span>
         <button id="btnAddServer" class="sm ghost" type="button">${ICONS.plus}<span>新建</span></button>
       </div>
+
       <div class="cw-scroll">
         <div id="profileList" class="master-list">
-          <div class="empty">暂无已保存的服务器，请在右侧填写并一键部署</div>
+          <div class="empty">暂无已保存的服务器，请在右侧选择厂商并一键部署</div>
+        </div>
+
+        <div class="master-group-head">
+          <span class="cw-sec-label">GitHub 云端算力</span>
+        </div>
+        <div class="master-list">
+          <div id="githubEntry" class="list-row clickable" tabindex="0" role="button" aria-current="false">
+            <div class="list-main">
+              <span id="ghEntryDot" class="dot"></span>
+              <div class="list-text">
+                <div class="list-title">GitHub 云主机</div>
+                <div id="ghEntrySub" class="list-sub">Codespaces · Actions 代理</div>
+              </div>
+            </div>
+            <div class="row">
+              <span id="cntGithub" class="cw-count live hidden"></span>
+              <span class="tag">GitHub</span>
+            </div>
+          </div>
         </div>
       </div>
-      <div class="cw-telemetry-dock" aria-label="当前节点运行状态">
+
+      <!-- Telemetry Dock: switches between selected Own Server vs GitHub -->
+      <div id="serverTelemetry" class="cw-telemetry-dock" aria-label="当前节点运行状态">
         <div id="healthMeta" class="status-banner">未连接</div>
         <div class="telemetry">
           <div class="tel-cell"><div class="tel-k">平台 / 通道</div><div class="tel-v" id="mPlatform">-</div></div>
@@ -96,118 +130,137 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
           <div class="tel-cell"><div class="tel-k">活跃隧道</div><div class="tel-v" id="mTunnels">-</div></div>
         </div>
       </div>
+
+      <div id="githubTelemetry" class="cw-telemetry-dock hidden" aria-label="GitHub 云端算力状态">
+        <div id="ghDockMeta" class="status-banner">等待检测 GitHub 状态</div>
+        <div class="telemetry">
+          <div class="tel-cell"><div class="tel-k">当前账号</div><div class="tel-v" id="ghTelUser">-</div></div>
+          <div class="tel-cell"><div class="tel-k">运行中云机</div><div class="tel-v" id="ghTelRunning">0</div></div>
+          <div class="tel-cell"><div class="tel-k">全部云机</div><div class="tel-v" id="ghTelTotal">0</div></div>
+          <div class="tel-cell"><div class="tel-k">活跃任务</div><div class="tel-v" id="ghTelRuns">0</div></div>
+        </div>
+      </div>
     </div>
 
-    <div class="cw-detail">
+    <!-- Right Detail Mode A: Own Cloud Server Configuration & Deployment -->
+    <div id="detailServer" class="cw-detail">
       <div class="cw-pane-head">
         <span class="cw-pane-title">${ICONS.server}<span id="detailTitle" class="ellipsis">连接与部署</span></span>
         <div class="seg" role="group" aria-label="连接方式">
-          <button id="segSsh" class="active" type="button">SSH 托管</button>
-          <button id="segDirect" type="button">直连</button>
+          <button id="segSsh" class="active" type="button">SSH 一键托管</button>
+          <button id="segDirect" type="button">URL 直连</button>
         </div>
         <span class="cw-spacer"></span>
         <div id="sshQuickActions" class="row">
           <button id="btnTestSsh" class="sm ghost" type="button">测试连接</button>
           <button id="btnRestartRemote" class="sm ghost" type="button">${ICONS.refresh}<span>重启</span></button>
           <button id="btnStopRemote" class="sm ghost" type="button">${ICONS.stop}<span>停止</span></button>
-          <button id="btnLogsRemote" class="sm ghost" type="button">${ICONS.log}<span>远端日志</span></button>
+          <button id="btnLogsRemote" class="sm ghost" type="button">${ICONS.log}<span>日志</span></button>
         </div>
       </div>
 
       <div class="cw-pane-body">
         <div class="cw-form-max">
-          <!-- SSH Form -->
-          <div id="formSsh" class="cw-section">
-            <div class="cw-section">
-              <div class="cw-sec-label">基本信息与环境预设</div>
-              <div id="presetBar" class="preset-bar" role="group" aria-label="服务器环境快捷预设">
-                <span class="preset-label">快速适配：</span>
-                <button type="button" class="chip" data-preset="linux-root" title="LightNode / 腾讯云 / 阿里云 / Vultr 等标准 Linux 服务器">Linux 通用</button>
-                <button type="button" class="chip" data-preset="windows-admin" title="LightNode / 腾讯云 / 阿里云等 Windows Server 2019/2022/2025">Windows 云服务器</button>
-                <button type="button" class="chip" data-preset="linux-ubuntu" title="腾讯云 Ubuntu / GCP 等默认非 root 账号">Ubuntu (ubuntu)</button>
-                <button type="button" class="chip" data-preset="aws-ec2" title="AWS EC2 / Lightsail 私钥登录">AWS EC2</button>
-                <button type="button" class="chip" data-preset="oracle-oci" title="Oracle 甲骨文云 opc 私钥登录（x64 / ARM64）">甲骨文 OCI</button>
-                <button type="button" class="chip" data-preset="macos-server" title="macOS 主机（Mac mini / Apple Silicon & Intel，launchd 开机自启）">macOS 主机</button>
-              </div>
-
-              <div id="winBootstrapCard" class="win-guide hidden">
-                <div class="win-guide-title">Windows 云服务器首次接入引导（仅需 1 次，之后均在 AllDe 内一键完成）</div>
-                <p class="win-guide-desc">新开机的 Windows Server 默认未开启 22 端口。先填好下方 IP 与密码，点击「打开远程桌面并复制初始化命令」，进入远程桌面打开 <strong>PowerShell（管理员）</strong> 粘贴回车一次（约 3 秒启用 OpenSSH 并设为开机自启），随后返回此处点「一键部署并连接」即可。</p>
-                <div class="row">
-                  <button type="button" id="btnWinRdpBootstrap" class="sm">${ICONS.laptop}<span>打开远程桌面并复制初始化命令</span></button>
-                  <button type="button" id="btnCopyWinCmd" class="sm ghost"><span>仅复制初始化命令</span></button>
-                </div>
-                <details class="cw-details">
-                  <summary>查看初始化 PowerShell 命令（支持 Windows Server 2016/2019/2022/2025 中英文版）</summary>
-                  <div id="winBootstrapPreview" class="win-cmd"></div>
-                </details>
-              </div>
-
-              <div class="grid2">
-                <div class="field">
-                  <label for="profileName">服务器名称</label>
-                  <input id="profileName" type="text" placeholder="例如 LightNode 台北 / 腾讯云服务器">
-                </div>
-                <div class="field">
-                  <label for="sshTransport">连接通道</label>
-                  <select id="sshTransport">
-                    <option value="ssh-tunnel">内建 SSH 加密隧道（免开端口/免 HTTPS，推荐）</option>
-                    <option value="direct">直连服务器 8760 端口（自动放行系统防火墙）</option>
-                  </select>
+          <!-- Section 1: Provider & System Quick Setup -->
+          <div class="cw-section">
+            <div class="cw-section-head">
+              <span class="cw-sec-label">选择云厂商与系统环境</span>
+              <div id="osSwitchWrap" class="os-switch-row" role="group" aria-label="目标系统环境">
+                <span class="os-label">系统：</span>
+                <div class="seg os-seg">
+                  <button type="button" data-os="auto" class="active">自动</button>
+                  <button type="button" data-os="linux">Linux</button>
+                  <button type="button" data-os="windows">Windows</button>
+                  <button type="button" data-os="macos">macOS</button>
                 </div>
               </div>
             </div>
 
-            <div class="cw-section">
-              <div class="cw-sec-label">SSH 地址与认证</div>
-              <div class="grid3">
-                <div class="field">
-                  <label for="sshHost">IP 或域名</label>
-                  <input id="sshHost" type="text" placeholder="1.2.3.4 或 user@host:22">
-                </div>
-                <div class="field">
-                  <label for="sshUser">SSH 用户</label>
-                  <input id="sshUser" type="text" value="root">
-                </div>
-                <div class="field">
-                  <label for="sshPort">端口</label>
-                  <input id="sshPort" type="number" value="22" min="1" max="65535">
-                </div>
-              </div>
-
-              <div class="grid2">
-                <div class="field">
-                  <label for="sshAuthType">认证方式</label>
-                  <select id="sshAuthType">
-                    <option value="password">SSH 密码（加密保存）</option>
-                    <option value="key">SSH 私钥文件</option>
-                  </select>
-                </div>
-                <div class="field" id="passField">
-                  <label for="sshPassword">SSH 密码</label>
-                  <input id="sshPassword" type="password" placeholder="输入登录密码">
-                </div>
-                <div class="field hidden" id="keyField">
-                  <label for="sshKeyPath">私钥路径</label>
-                  <div class="input-row">
-                    <input id="sshKeyPath" type="text" placeholder="C:\\Users\\...\\.ssh\\id_ed25519">
-                    <button id="btnPickKey" type="button">浏览…</button>
-                  </div>
-                  <div id="detectedKeys" class="row detected-keys"></div>
-                </div>
-              </div>
+            <div id="presetBar" class="preset-groups" role="group" aria-label="各大云厂商快捷预设">
+              ${renderPresetRowsHtml()}
             </div>
 
-            <div class="cw-section">
+            <div id="vendorTip" class="vendor-tip">选择上方云厂商或系统类型，将自动填充默认用户名、认证方式与目录；填写 IP 与密码/私钥即可一键部署。</div>
+
+            <div id="winBootstrapCard" class="win-guide hidden">
+              <div class="win-guide-title">Windows Server 首次接入引导（仅需 1 次，之后均在 AllDe 内一键管理）</div>
+              <p class="win-guide-desc">新开机的 Windows 云服务器默认未启用 22 端口。先填好下方 IP 与密码，点「打开远程桌面并复制初始化命令」，进入桌面在 <strong>PowerShell（管理员）</strong> 粘贴回车（约 3 秒开启 OpenSSH 并设为自启），回来点「一键部署并连接」即可。</p>
+              <div class="row">
+                <button type="button" id="btnWinRdpBootstrap" class="sm">${ICONS.laptop}<span>打开远程桌面并复制初始化命令</span></button>
+                <button type="button" id="btnCopyWinCmd" class="sm ghost"><span>仅复制初始化命令</span></button>
+              </div>
               <details class="cw-details">
-                <summary>高级参数（远端目录、服务端口与同步策略）</summary>
-                <div class="grid3 cw-details-body">
+                <summary>查看初始化 PowerShell 命令（支持 Windows Server 2016–2025 中英文版）</summary>
+                <div id="winBootstrapPreview" class="win-cmd"></div>
+              </details>
+            </div>
+          </div>
+
+          <!-- Section 2A: SSH Form -->
+          <div id="formSsh" class="cw-section">
+            <div class="cw-sec-label">连接地址与认证</div>
+
+            <div class="grid2">
+              <div class="field">
+                <label for="profileName">节点名称</label>
+                <input id="profileName" type="text" placeholder="例如 阿里云上海 / LightNode 台北 / 公司开发机">
+              </div>
+              <div class="field">
+                <label for="sshTransport">连接通道</label>
+                <select id="sshTransport">
+                  <option value="ssh-tunnel">内建 SSH 加密隧道（免开防火墙/免 HTTPS，推荐）</option>
+                  <option value="direct">直连服务器 8760 端口（自动放行系统防火墙）</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid3">
+              <div class="field">
+                <label for="sshHost">IP 或域名</label>
+                <input id="sshHost" type="text" placeholder="1.2.3.4 或直接粘贴 ssh user@host -p 22">
+              </div>
+              <div class="field">
+                <label for="sshUser">SSH 用户</label>
+                <input id="sshUser" type="text" value="root">
+              </div>
+              <div class="field">
+                <label for="sshPort">端口</label>
+                <input id="sshPort" type="number" value="22" min="1" max="65535">
+              </div>
+            </div>
+
+            <div class="grid2">
+              <div class="field">
+                <label for="sshAuthType">认证方式</label>
+                <select id="sshAuthType">
+                  <option value="password">SSH 密码（系统密钥库加密保存）</option>
+                  <option value="key">SSH 私钥文件（.pem / id_ed25519 / id_rsa）</option>
+                </select>
+              </div>
+              <div class="field" id="passField">
+                <label for="sshPassword">SSH 密码</label>
+                <input id="sshPassword" type="password" placeholder="输入登录密码">
+              </div>
+              <div class="field hidden" id="keyField">
+                <label for="sshKeyPath">私钥路径</label>
+                <div class="input-row">
+                  <input id="sshKeyPath" type="text" placeholder="C:\\Users\\...\\.ssh\\id_ed25519">
+                  <button id="btnPickKey" type="button">浏览…</button>
+                </div>
+                <div id="detectedKeys" class="row detected-keys"></div>
+              </div>
+            </div>
+
+            <details class="cw-details cw-adv-details">
+              <summary>高级选项（远端目录、服务端口、同步策略与自动升级）</summary>
+              <div class="cw-details-body">
+                <div class="grid3">
                   <div class="field">
                     <label for="remoteDir">远端安装目录</label>
                     <input id="remoteDir" type="text" value="/opt/allde-cloud">
                   </div>
                   <div class="field">
-                    <label for="syncMode">同步策略</label>
+                    <label for="syncMode">默认同步策略</label>
                     <select id="syncMode">
                       <option value="bidirectional">实时双向同步（推荐）</option>
                       <option value="pull-only">以云端为主</option>
@@ -219,13 +272,35 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
                     <input id="remotePort" type="number" value="8760" min="1024" max="65530">
                   </div>
                 </div>
-              </details>
-            </div>
+                <div class="setting-line compact-line">
+                  <div>
+                    <strong>跟随本机桌面版自动升级</strong>
+                    <p>切入此 SSH 节点前自动检查版本，节点空闲时将本机新版程序同步更新至云端。</p>
+                    <code id="releasePair"></code>
+                  </div>
+                  <button type="button" id="followBuild" data-cloud-action="follow">开启</button>
+                </div>
+              </div>
+            </details>
           </div>
 
-          <!-- Direct URL + Token Form -->
+          <!-- Section 2B: Direct URL + Token Form -->
           <div id="formDirect" class="cw-section hidden">
-            <div class="cw-sec-label">直连端点配置</div>
+            <div class="cw-sec-label">直连端点配置（Docker / Nginx / Cloudflare Tunnel / Tailscale）</div>
+            <div class="grid2">
+              <div class="field">
+                <label for="directProfileName">节点名称</label>
+                <input id="directProfileName" type="text" placeholder="例如 Docker 云主机 / Cloudflare 隧道">
+              </div>
+              <div class="field">
+                <label for="syncModeDirect">默认同步策略</label>
+                <select id="syncModeDirect">
+                  <option value="bidirectional">实时双向同步（推荐）</option>
+                  <option value="pull-only">以云端为主</option>
+                  <option value="manual">手动同步</option>
+                </select>
+              </div>
+            </div>
             <div class="grid2">
               <div class="field">
                 <label for="serverUrl">服务器地址</label>
@@ -236,18 +311,8 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
                 <input id="token" type="password" placeholder="occ_...">
               </div>
             </div>
-            <div class="grid2">
-              <div class="field">
-                <label for="syncModeDirect">同步策略</label>
-                <select id="syncModeDirect">
-                  <option value="bidirectional">实时双向同步</option>
-                  <option value="pull-only">以云端为主</option>
-                  <option value="manual">手动同步</option>
-                </select>
-              </div>
-              <div class="field field-check">
-                <label class="check-row"><input id="allowInsecureTls" type="checkbox"><span>允许自签名 HTTPS 证书</span></label>
-              </div>
+            <div class="field">
+              <label class="check-row"><input id="allowInsecureTls" type="checkbox"><span>允许自签名 HTTPS 证书</span></label>
             </div>
           </div>
 
@@ -273,195 +338,118 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
         <button id="btnTestDirect" type="button">测试连接</button>
       </div>
     </div>
-  </div>
 
-  <!-- TAB 2: GitHub Cloud (Subbar + Two-Column Native Split: Codespaces | Actions) -->
-  <div id="pane-github" class="pane pane-col" role="tabpanel">
-    <div class="cw-pane-head subtle">
-      <div class="gh-auth-text">
-        ${ICONS.github}
-        <span id="ghAuthStatus">正在检测 GitHub 登录状态...</span>
+    <!-- Right Detail Mode B: GitHub Cloud Compute (Codespaces + Actions) -->
+    <div id="detailGithub" class="cw-detail hidden">
+      <div class="cw-pane-head subtle">
+        <div class="gh-auth-text">
+          ${ICONS.github}
+          <span id="ghAuthStatus">正在检测 GitHub 登录状态...</span>
+        </div>
+        <span class="cw-spacer"></span>
+        <div class="row">
+          <button id="btnGhSignIn" class="sm primary" type="button">${ICONS.key}<span>登录 GitHub</span></button>
+          <button id="btnGhToggleToken" class="sm ghost" type="button">Token 设置</button>
+          <button id="btnGhRefresh" class="icon-btn sm" type="button" title="刷新 GitHub 状态" aria-label="刷新 GitHub 状态">${ICONS.refresh}</button>
+        </div>
       </div>
-      <span class="cw-spacer"></span>
-      <div class="row">
-        <button id="btnGhSignIn" class="sm primary" type="button">${ICONS.key}<span>登录 GitHub</span></button>
-        <button id="btnGhToggleToken" class="sm ghost" type="button">Token 设置</button>
-        <button id="btnGhRefresh" class="icon-btn sm" type="button" title="刷新 GitHub 状态" aria-label="刷新 GitHub 状态">${ICONS.refresh}</button>
-      </div>
-    </div>
 
-    <div id="ghTokenBox" class="gh-token-drawer hidden">
-      <div class="input-row">
-        <input id="ghTokenInput" type="password" placeholder="粘贴 GitHub Personal Access Token（需勾选 codespace、repo、workflow 权限）">
-        <button id="btnGhSaveToken" class="primary sm" type="button">保存 Token</button>
-        <button id="btnGhClearToken" class="sm ghost" type="button">清除</button>
+      <div id="ghTokenBox" class="gh-token-drawer hidden">
+        <div class="input-row">
+          <input id="ghTokenInput" type="password" placeholder="粘贴 GitHub Personal Access Token（需勾选 codespace、repo、workflow 权限）">
+          <button id="btnGhSaveToken" class="primary sm" type="button">保存 Token</button>
+          <button id="btnGhClearToken" class="sm ghost" type="button">清除</button>
+        </div>
       </div>
-    </div>
 
-    <div class="cw-gh-split">
-      <!-- Left: Codespaces -->
-      <div class="cw-gh-col">
-        <div class="cw-pane-head">
-          <span class="cw-pane-title">${ICONS.cloud}<span>Codespaces 云端开发机</span></span>
-          <span class="cw-spacer"></span>
-          <button id="btnToggleCreateCs" class="sm" type="button">${ICONS.plus}<span>新建云机</span></button>
+      <div class="cw-gh-split">
+        <!-- Left: Codespaces -->
+        <div class="cw-gh-col">
+          <div class="cw-pane-head">
+            <span class="cw-pane-title">${ICONS.cloud}<span>Codespaces 云端开发机</span></span>
+            <span class="cw-spacer"></span>
+            <button id="btnToggleCreateCs" class="sm" type="button">${ICONS.plus}<span>新建云机</span></button>
+          </div>
+
+          <div id="createCsBox" class="gh-inline-form hidden">
+            <div class="grid3">
+              <div class="field">
+                <label for="csRepo">仓库（owner/repo）</label>
+                <input id="csRepo" type="text" list="ghRepoList" placeholder="owner/repo">
+                <datalist id="ghRepoList"></datalist>
+              </div>
+              <div class="field">
+                <label for="csBranch">分支</label>
+                <input id="csBranch" type="text" placeholder="默认分支">
+              </div>
+              <div class="field">
+                <label for="csMachine">规格</label>
+                <select id="csMachine">
+                  <option value="">自动（2 核免费）</option>
+                  <option value="basicLinux32gb">2 核 · 8 GB</option>
+                  <option value="standardLinux32gb">4 核 · 16 GB</option>
+                </select>
+              </div>
+            </div>
+            <div class="row">
+              <button id="btnCreateCs" class="primary sm" type="button">${ICONS.plus}<span>创建 Codespace</span></button>
+              <button id="btnCancelCreateCs" class="sm ghost" type="button">取消</button>
+            </div>
+          </div>
+
+          <div id="csError" class="gh-err-line hidden"></div>
+          <div class="cw-scroll">
+            <div id="csList" class="master-list">
+              <div class="empty">登录后可一键创建、启停和连接 GitHub Codespaces 云端开发机（个人免费版每月 120 核时）</div>
+            </div>
+          </div>
         </div>
 
-        <div id="createCsBox" class="gh-inline-form hidden">
-          <div class="grid3">
-            <div class="field">
-              <label for="csRepo">仓库（owner/repo）</label>
-              <input id="csRepo" type="text" list="ghRepoList" placeholder="owner/repo">
-              <datalist id="ghRepoList"></datalist>
+        <!-- Right: GitHub Actions Cloud Agent -->
+        <div class="cw-gh-col">
+          <div class="cw-pane-head">
+            <span class="cw-pane-title">${ICONS.bolt}<span>Actions 离线云端代理</span></span>
+            <span class="cw-spacer"></span>
+            <button id="btnInstallWf" class="sm hidden" type="button">${ICONS.download}<span>安装工作流</span></button>
+          </div>
+
+          <div class="gh-inline-form">
+            <div class="grid2">
+              <div class="field">
+                <label for="actRepo">目标仓库</label>
+                <input id="actRepo" type="text" list="ghRepoList" placeholder="owner/repo">
+              </div>
+              <div class="field">
+                <label for="actBranch">基准分支</label>
+                <input id="actBranch" type="text" value="main" placeholder="main">
+              </div>
             </div>
             <div class="field">
-              <label for="csBranch">分支</label>
-              <input id="csBranch" type="text" placeholder="默认分支">
+              <label for="actTask">离线任务描述（关机继续执行，完成后自动推分支并创建 Draft PR）</label>
+              <div class="input-row">
+                <input id="actTask" type="text" placeholder="例如：修复登录页样式并补齐单元测试">
+                <button id="btnDispatchAct" class="primary" type="button">${ICONS.play}<span>派发任务</span></button>
+              </div>
             </div>
-            <div class="field">
-              <label for="csMachine">规格</label>
-              <select id="csMachine">
-                <option value="">自动（2 核免费）</option>
-                <option value="basicLinux32gb">2 核 · 8 GB</option>
-                <option value="standardLinux32gb">4 核 · 16 GB</option>
-              </select>
-            </div>
+            <div id="actHint" class="field-hint"></div>
           </div>
-          <div class="row">
-            <button id="btnCreateCs" class="primary sm" type="button">${ICONS.plus}<span>创建 Codespace</span></button>
-            <button id="btnCancelCreateCs" class="sm ghost" type="button">取消</button>
-          </div>
-        </div>
 
-        <div id="csError" class="gh-err-line hidden"></div>
-        <div class="cw-scroll">
-          <div id="csList" class="master-list">
-            <div class="empty">登录后可一键创建、启停和连接 GitHub Codespaces 云端开发机（个人免费版每月 120 核时）</div>
+          <div class="cw-scroll">
+            <div id="runsList" class="master-list">
+              <div class="empty">暂无 Actions 离线代理运行记录</div>
+            </div>
           </div>
         </div>
       </div>
-
-      <!-- Right: GitHub Actions Cloud Agent -->
-      <div class="cw-gh-col">
-        <div class="cw-pane-head">
-          <span class="cw-pane-title">${ICONS.bolt}<span>Actions 离线云端代理</span></span>
-          <span class="cw-spacer"></span>
-          <button id="btnInstallWf" class="sm hidden" type="button">${ICONS.download}<span>安装工作流</span></button>
-        </div>
-
-        <div class="gh-inline-form">
-          <div class="grid2">
-            <div class="field">
-              <label for="actRepo">目标仓库</label>
-              <input id="actRepo" type="text" list="ghRepoList" placeholder="owner/repo">
-            </div>
-            <div class="field">
-              <label for="actBranch">基准分支</label>
-              <input id="actBranch" type="text" value="main" placeholder="main">
-            </div>
-          </div>
-          <div class="field">
-            <label for="actTask">离线任务描述（关机继续执行，完成后自动推分支并创建 Draft PR）</label>
-            <div class="input-row">
-              <input id="actTask" type="text" placeholder="例如：修复登录页样式并补齐单元测试">
-              <button id="btnDispatchAct" class="primary" type="button">${ICONS.play}<span>派发任务</span></button>
-            </div>
-          </div>
-          <div id="actHint" class="field-hint"></div>
-        </div>
-
-        <div class="cw-scroll">
-          <div id="runsList" class="master-list">
-            <div class="empty">暂无 Actions 离线代理运行记录</div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- TAB 3: Cloud Continuity & Hosting (Flat Settings Sheet matching automations.html panel-sched) -->
-  <div id="pane-continuity" class="pane pane-scroll" role="tabpanel">
-    <div class="cw-sheet">
-      <div class="cw-section">
-        <div class="cw-section-head">
-          <span class="cw-sec-label">常驻工作台</span>
-          <button class="sm ghost" type="button" data-cloud-action="residentHelp">部署说明</button>
-        </div>
-        <div class="setting-line">
-          <div>
-            <strong>安装与更新</strong>
-            <p>使用当前选中的 Linux SSH 节点。首次部署后在服务器确认项目信任和模型，再启用常驻；更新不会中断运行中的实例。</p>
-          </div>
-          <div class="row">
-            <button class="primary" type="button" data-cloud-action="residentDeploy">SSH 部署 / 更新</button>
-            <button type="button" data-cloud-action="residentEnable">启用常驻</button>
-            <button class="ghost" type="button" data-cloud-action="residentStatus">检查状态</button>
-          </div>
-        </div>
-        <div class="setting-line">
-          <div>
-            <strong>离线部署包</strong>
-            <p>导出 Windows 完整桌面或 Linux 组装包，不包含本机账号、项目与聊天记录。</p>
-          </div>
-          <button type="button" data-cloud-action="residentKit">导出部署包</button>
-        </div>
-        <div class="setting-line">
-          <div>
-            <strong>连接服务器上的 AllDe</strong>
-            <p>电脑和手机打开同一项目，共享服务器的原生对话、工具与子智能体；关闭浏览器不退出服务器工作台。</p>
-          </div>
-          <button type="button" data-cloud-action="residentOpen">打开工作台</button>
-        </div>
-        <p class="continuity-hint">请从该入口发起常驻任务；不会接续本机进行中的回合，也不会把 SSH 文件同步服务当作完整工作台。</p>
-      </div>
-
-      <div class="cw-section">
-        <div class="cw-section-head">
-          <span class="cw-sec-label">本机 AllDe 环境同步</span>
-        </div>
-        <div class="setting-line">
-          <div>
-            <strong>同步规则、人设、自定义 Skills 与工作台配置</strong>
-            <p>一键把本机规则中心、人设库、~/.allde/rules、~/.allde/skills、AGENTS.md 及 MCP/模型配置同步到云服务器，让云端 AllDe 与本机保持一致。</p>
-            <code id="envSyncInfo">云端环境：未连接</code>
-          </div>
-          <div class="row">
-            <button class="primary" type="button" data-cloud-action="envPush">${ICONS.upload}<span>推送到云端</span></button>
-            <button class="ghost" type="button" data-cloud-action="envPull">${ICONS.download}<span>拉回本机</span></button>
-          </div>
-        </div>
-      </div>
-
-      <div class="cw-section">
-        <div class="cw-sec-label">迁移与服务版本</div>
-        <div class="setting-line">
-          <div>
-            <strong>聊天库与偏好设置加密迁移</strong>
-            <p>在本地窗口加密备份聊天记录、设置与快捷键（可选模型、MCP 与任务配置），换机后凭同一口令恢复。</p>
-          </div>
-          <div class="row">
-            <button type="button" data-cloud-action="backup">加密备份</button>
-            <button class="ghost" type="button" data-cloud-action="restore">恢复</button>
-          </div>
-        </div>
-        <div class="setting-line">
-          <div>
-            <strong>跟随桌面版自动升级</strong>
-            <p>仅限已授权的 SSH 托管节点。切入云端前自动核对版本，有活动连接时自动暂缓。</p>
-            <code id="releasePair"></code>
-          </div>
-          <button type="button" id="followBuild" data-cloud-action="follow">开启</button>
-        </div>
-      </div>
-
-      <div id="jobSummary" class="ledger" role="status" aria-live="polite"></div>
     </div>
   </div>
 
-  <!-- TAB 4: Sync & Logs (Subbar + Mapping Strip + Full-Height Terminal Log) -->
+  <!-- ======================================================================
+       TAB 2: 同步与迁移（项目代码同步 + 本机 AllDe 环境同步 + 跨机加密备份）
+       ====================================================================== -->
   <div id="pane-sync" class="pane pane-col" role="tabpanel">
     <div class="cw-pane-head">
-      <span class="cw-pane-title">${ICONS.sync}<span>项目文件实时同步</span></span>
+      <span class="cw-pane-title">${ICONS.sync}<span>项目代码实时同步</span></span>
       <span id="syncMeta" class="muted tabular">待机</span>
       <span class="cw-spacer"></span>
       <div class="row">
@@ -471,7 +459,102 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
       </div>
     </div>
     <div id="mappingInfo" class="sync-map-bar">当前工作区：-</div>
+
+    <div class="sync-env-strip">
+      <div class="sync-env-grid">
+        <div class="sync-env-card">
+          <div class="sync-env-head">
+            <span class="cw-pane-title">${ICONS.layers}<span>本机 AllDe 环境同步</span></span>
+            <div class="row">
+              <button class="sm primary" type="button" data-cloud-action="envPush">${ICONS.upload}<span>推送到云端</span></button>
+              <button class="sm ghost" type="button" data-cloud-action="envPull">${ICONS.download}<span>拉回本机</span></button>
+            </div>
+          </div>
+          <p class="sync-env-desc">同步规则中心、人设库、~/.allde/rules、~/.allde/skills、AGENTS.md 及 MCP / 模型配置，让云端 AllDe 与本机一致。</p>
+          <code id="envSyncInfo" class="sync-env-code">云端环境：未连接</code>
+        </div>
+
+        <div class="sync-env-card">
+          <div class="sync-env-head">
+            <span class="cw-pane-title">${ICONS.shield}<span>跨机加密备份与恢复</span></span>
+            <div class="row">
+              <button class="sm" type="button" data-cloud-action="backup">加密备份</button>
+              <button class="sm ghost" type="button" data-cloud-action="restore">从云端恢复</button>
+            </div>
+          </div>
+          <p class="sync-env-desc">在本地用自定义口令（AES-256-GCM）加密备份全局聊天库与偏好设置到当前节点，换电脑后凭同一口令恢复。</p>
+          <code id="vaultNodeHint" class="sync-env-code">目标节点：未选择</code>
+        </div>
+      </div>
+      <div id="syncLedger" class="ledger" role="status" aria-live="polite"></div>
+    </div>
+
+    <div class="cw-pane-head subtle">
+      <span class="cw-sec-label">实时同步记录</span>
+      <span class="cw-spacer"></span>
+      <span id="gitignoreBadge" class="tag">.gitignore 生效中</span>
+    </div>
     <div id="syncLog" class="logbox fill"><div class="muted">暂无同步记录</div></div>
+  </div>
+
+  <!-- ======================================================================
+       TAB 3: 常驻工作台（24h 服务器挂机 + 电脑与手机网页共用遥控）
+       ====================================================================== -->
+  <div id="pane-resident" class="pane pane-scroll" role="tabpanel">
+    <div class="cw-sheet">
+      <div class="continuity-hint">
+        <strong>什么时候用「常驻工作台」？</strong>
+        在「服务器」页切换到云端时，由电脑端桌面连接云端宿主，适合日常开发；如果你希望<strong>关掉电脑后多步 AI 工具任务与子智能体继续运行，并用电脑/手机浏览器共同查看与审批</strong>，则在服务器上部署这里的常驻工作台。
+      </div>
+
+      <div class="cw-section">
+        <div class="cw-section-head">
+          <span class="cw-sec-label"><span class="step-badge">01</span>部署工作台到服务器</span>
+          <button class="sm ghost" type="button" data-cloud-action="residentHelp">查看完整部署说明</button>
+        </div>
+        <div class="setting-line">
+          <div>
+            <strong>Linux SSH 部署 / 更新</strong>
+            <p>使用「服务器」页当前选中的专用普通账号 Linux SSH 节点组装 ~/allde-resident；升级不会强行停止正在运行的任务。</p>
+          </div>
+          <button class="primary" type="button" data-cloud-action="residentDeploy">SSH 部署 / 更新</button>
+        </div>
+        <div class="setting-line">
+          <div>
+            <strong>导出离线部署包（Windows 完整桌面 / Linux 组装包）</strong>
+            <p>Windows 云服务器推荐直接导出 Windows 完整部署包运行；导出包不含本机账号、项目与聊天记录。</p>
+          </div>
+          <button type="button" data-cloud-action="residentKit">导出部署包</button>
+        </div>
+      </div>
+
+      <div class="cw-section">
+        <div class="cw-sec-label"><span class="step-badge">02</span>启用常驻与检查状态</div>
+        <div class="setting-line">
+          <div>
+            <strong>systemd 常驻托管与健康检查</strong>
+            <p>首次部署后请先在服务器桌面确认项目信任与模型，退出手动实例后再点击「启用常驻」。</p>
+          </div>
+          <div class="row">
+            <button type="button" data-cloud-action="residentEnable">启用常驻</button>
+            <button class="ghost" type="button" data-cloud-action="residentStatus">检查状态</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="cw-section">
+        <div class="cw-sec-label"><span class="step-badge">03</span>电脑与手机共用入口</div>
+        <div class="setting-line">
+          <div>
+            <strong>打开服务器上的常驻工作台（/web/?lite=1）</strong>
+            <p>电脑和手机访问同一个独立 HTTPS 入口或各自 SSH 转发地址，共享原生对话、工具、审批与子智能体；关闭浏览器不退出服务。</p>
+          </div>
+          <button class="primary" type="button" data-cloud-action="residentOpen">${ICONS.external}<span>打开工作台</span></button>
+        </div>
+      </div>
+
+      <div id="jobSummary" class="ledger" role="status" aria-live="polite"></div>
+    </div>
   </div>
 </div>
 
@@ -485,7 +568,10 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
 (function(){
   const vscode = acquireVsCodeApi();
   const $ = (id) => document.getElementById(id);
+  const PRESET_DEFS = ${presetMapJson};
+
   let activeTab = 'servers';
+  let serverDetailView = 'server'; // 'server' | 'github'
   let connMode = 'ssh';
   let userSelectedMode = false;
   let currentPreset = '';
@@ -495,15 +581,30 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
   let noticeTimer = 0;
 
   const cloudActions = [...document.querySelectorAll('[data-cloud-action]')];
-  cloudActions.forEach(button => button.addEventListener('click', () => {
-    cloudActions.forEach(b => b.disabled = true);
-    $('jobSummary').textContent = '处理中…';
-    vscode.postMessage({ type: 'continuity', action: button.dataset.cloudAction, profileId: lastState?.profileId });
+  cloudActions.forEach((button) => button.addEventListener('click', () => {
+    const action = button.dataset.cloudAction;
+    cloudActions.forEach((b) => { b.disabled = true; });
+    if (action === 'envPush' || action === 'envPull' || action === 'backup' || action === 'restore') {
+      $('syncLedger').textContent = '处理中…';
+    } else if (action && action.startsWith('resident')) {
+      $('jobSummary').textContent = '处理中…';
+    }
+    vscode.postMessage({ type: 'continuity', action, profileId: lastState?.profileId });
   }));
-  window.addEventListener('message', event => {
+  window.addEventListener('message', (event) => {
     if (event.data?.type !== 'continuityDone') return;
-    cloudActions.forEach(b => b.disabled = false);
-    if (event.data.profileId === lastState?.profileId) $('jobSummary').textContent = event.data.summary || '';
+    cloudActions.forEach((b) => { b.disabled = false; });
+    if (event.data.profileId === lastState?.profileId) {
+      const act = event.data.action || '';
+      const txt = event.data.summary || '';
+      if (act === 'envPush' || act === 'envPull' || act === 'backup' || act === 'restore') {
+        $('syncLedger').textContent = txt;
+      } else if (act.startsWith('resident')) {
+        $('jobSummary').textContent = txt;
+      } else if (txt) {
+        showNotice('ok', txt);
+      }
+    }
   });
 
   function esc(s) {
@@ -523,10 +624,37 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
   }
   document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
 
+  function setServerDetailView(view) {
+    serverDetailView = view === 'github' ? 'github' : 'server';
+    const isGh = serverDetailView === 'github';
+    $('detailServer').classList.toggle('hidden', isGh);
+    $('detailGithub').classList.toggle('hidden', !isGh);
+    $('serverTelemetry').classList.toggle('hidden', isGh);
+    $('githubTelemetry').classList.toggle('hidden', !isGh);
+    $('githubEntry').classList.toggle('selected', isGh);
+    $('githubEntry').setAttribute('aria-current', isGh ? 'true' : 'false');
+    document.querySelectorAll('#profileList [data-select-profile]').forEach((row) => {
+      const on = !isGh && lastState && row.dataset.selectProfile === lastState.profileId;
+      row.classList.toggle('selected', !!on);
+      row.setAttribute('aria-current', on ? 'true' : 'false');
+    });
+  }
+
+  $('githubEntry').addEventListener('click', () => {
+    setServerDetailView('github');
+    vscode.postMessage({ type: 'ghRefresh', repo: $('actRepo').value.trim() });
+  });
+  $('githubEntry').addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' || ev.key === ' ') {
+      ev.preventDefault();
+      $('githubEntry').click();
+    }
+  });
+
   function setConnMode(mode, byUser) {
-    connMode = mode;
+    connMode = mode === 'direct' ? 'direct' : 'ssh';
     if (byUser) userSelectedMode = true;
-    const isSsh = mode === 'ssh';
+    const isSsh = connMode === 'ssh';
     $('segSsh').classList.toggle('active', isSsh);
     $('segDirect').classList.toggle('active', !isSsh);
     $('formSsh').classList.toggle('hidden', !isSsh);
@@ -534,6 +662,15 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
     $('footSsh').classList.toggle('hidden', !isSsh);
     $('footDirect').classList.toggle('hidden', isSsh);
     $('sshQuickActions').classList.toggle('hidden', !isSsh);
+    $('osSwitchWrap').classList.toggle('hidden', !isSsh);
+    if (!isSsh) {
+      $('winBootstrapCard').classList.add('hidden');
+      if (!$('directProfileName').value && $('profileName').value) {
+        $('directProfileName').value = $('profileName').value;
+      }
+    } else {
+      updatePlatformUi();
+    }
   }
   $('segSsh').addEventListener('click', () => setConnMode('ssh', true));
   $('segDirect').addEventListener('click', () => setConnMode('direct', true));
@@ -551,22 +688,64 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
     return currentPlatform === 'windows' || /^administrator$/i.test(u) || /^[A-Za-z]:[\\\\/]/.test(d);
   }
 
+  function updateVendorTip() {
+    const def = PRESET_DEFS[currentPreset];
+    if (def && def.tip) {
+      $('vendorTip').textContent = def.tip;
+      return;
+    }
+    if (connMode === 'direct') {
+      $('vendorTip').textContent = PRESET_DEFS['direct-https'].tip;
+    } else if (currentPlatform === 'windows') {
+      $('vendorTip').textContent = PRESET_DEFS['windows-admin'].tip;
+    } else if (currentPlatform === 'macos') {
+      $('vendorTip').textContent = PRESET_DEFS['macos-server'].tip;
+    } else {
+      $('vendorTip').textContent = '选择上方云厂商或系统类型，将自动填充默认用户名、认证方式与目录；填写 IP 与密码/私钥即可一键部署。';
+    }
+  }
+
   function updatePlatformUi() {
-    const win = isWindowsSelected();
+    const win = connMode === 'ssh' && isWindowsSelected();
     $('winBootstrapCard').classList.toggle('hidden', !win);
     document.querySelectorAll('[data-preset]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.preset === currentPreset);
     });
+    const effOs = currentPlatform === 'windows' || win ? 'windows' : currentPlatform === 'macos' ? 'macos' : currentPlatform === 'linux' ? 'linux' : 'auto';
+    document.querySelectorAll('[data-os]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.os === effOs);
+    });
+    updateVendorTip();
   }
 
-  const PRESET_DEFS = {
-    'linux-root': { platform: 'linux', user: 'root', auth: 'password', dir: '/opt/allde-cloud' },
-    'windows-admin': { platform: 'windows', user: 'Administrator', auth: 'password', dir: 'C:/AllDe-Cloud' },
-    'linux-ubuntu': { platform: 'linux', user: 'ubuntu', auth: 'password', dir: '/opt/allde-cloud' },
-    'aws-ec2': { platform: 'linux', user: 'ubuntu', auth: 'key', dir: '/opt/allde-cloud' },
-    'oracle-oci': { platform: 'linux', user: 'opc', auth: 'key', dir: '/opt/allde-cloud' },
-    'macos-server': { platform: 'macos', user: 'admin', auth: 'key', dir: '~/allde-cloud' }
-  };
+  function applyOsChoice(osKind) {
+    currentPlatform = osKind;
+    const def = PRESET_DEFS[currentPreset];
+    const curUser = ($('sshUser').value || '').trim();
+    const curDir = ($('remoteDir').value || '').trim();
+    const isDefaultDir = !curDir || curDir === '/opt/allde-cloud' || curDir === '~/allde-cloud' || /^C:[\\\\/]AllDe-Cloud$/i.test(curDir);
+    const isDefaultUser = !curUser || /^(root|ubuntu|opc|admin|azureuser|administrator)$/i.test(curUser);
+
+    if (osKind === 'windows') {
+      if (isDefaultUser) $('sshUser').value = (def && def.winUser) || 'Administrator';
+      if (isDefaultDir) $('remoteDir').value = 'C:/AllDe-Cloud';
+      $('sshAuthType').value = 'password';
+    } else if (osKind === 'macos') {
+      if (isDefaultUser) $('sshUser').value = 'admin';
+      if (isDefaultDir) $('remoteDir').value = '~/allde-cloud';
+      $('sshAuthType').value = 'key';
+    } else if (osKind === 'linux') {
+      if (isDefaultUser) $('sshUser').value = (def && def.serverPlatform !== 'windows' && def.sshUser) || 'root';
+      if (isDefaultDir) $('remoteDir').value = '/opt/allde-cloud';
+      if (def && def.sshAuthType) $('sshAuthType').value = def.sshAuthType;
+    }
+    updateAuthVisibility();
+    updatePlatformUi();
+  }
+
+  document.querySelectorAll('[data-os]').forEach((btn) => {
+    btn.addEventListener('click', () => applyOsChoice(btn.dataset.os));
+  });
 
   document.querySelectorAll('[data-preset]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -574,12 +753,24 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
       const def = PRESET_DEFS[key];
       if (!def) return;
       currentPreset = key;
-      currentPlatform = def.platform;
-      $('sshUser').value = def.user;
-      $('sshAuthType').value = def.auth;
+      if (def.transport === 'direct') {
+        currentPlatform = 'auto';
+        setConnMode('direct', true);
+        updatePlatformUi();
+        return;
+      }
+      setConnMode('ssh', true);
+      currentPlatform = def.serverPlatform || 'linux';
+      $('sshUser').value = def.sshUser || 'root';
+      $('sshAuthType').value = def.sshAuthType || 'password';
+      if (def.sshPort) $('sshPort').value = def.sshPort;
       const curDir = ($('remoteDir').value || '').trim();
       if (!curDir || curDir === '/opt/allde-cloud' || curDir === '~/allde-cloud' || /^C:[\\\\/]AllDe-Cloud$/i.test(curDir)) {
-        $('remoteDir').value = def.dir;
+        $('remoteDir').value = def.remoteDir || '/opt/allde-cloud';
+      }
+      const curName = ($('profileName').value || '').trim();
+      if (!curName || curName === '默认云服务器' || /^云服务器\\s*\\d*$/.test(curName)) {
+        $('profileName').value = def.shortLabel;
       }
       updateAuthVisibility();
       updatePlatformUi();
@@ -660,15 +851,24 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
       sshAuthType: $('sshAuthType').value,
       sshPassword: $('sshPassword').value,
       sshKeyPath: $('sshKeyPath').value.trim(),
-      remoteDir: $('remoteDir').value.trim() || (win ? 'C:/AllDe-Cloud' : '/opt/allde-cloud'),
+      remoteDir: $('remoteDir').value.trim() || (win ? 'C:/AllDe-Cloud' : currentPlatform === 'macos' ? '~/allde-cloud' : '/opt/allde-cloud'),
       remotePort: Number($('remotePort').value) || 8760,
       syncMode: $('syncMode').value
     };
   }
 
+  function badgeTextOfProfile(p) {
+    if (p.transport === 'direct') return '直连';
+    const preset = p.providerPreset && PRESET_DEFS[p.providerPreset];
+    if (preset && preset.shortLabel) return preset.shortLabel;
+    if (p.serverPlatform === 'windows') return 'Win';
+    if (p.serverPlatform === 'macos') return 'macOS';
+    return 'SSH';
+  }
+
   function renderProfiles(state) {
     const listEl = $('profileList');
-    listEl.onkeydown = event => {
+    listEl.onkeydown = (event) => {
       if (event.target.matches('[data-select-profile]') && (event.key === 'Enter' || event.key === ' ')) {
         event.preventDefault();
         event.target.click();
@@ -677,22 +877,21 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
     const profiles = Array.isArray(state.profiles) ? state.profiles : [];
     $('cntServers').textContent = profiles.length ? String(profiles.length) : '';
     if (!profiles.length) {
-      listEl.innerHTML = '<div class="empty">暂无已保存的服务器，请在右侧填写并一键部署</div>';
+      listEl.innerHTML = '<div class="empty">暂无已保存的服务器，请在右侧选择厂商并一键部署</div>';
       return;
     }
     listEl.innerHTML = profiles.map((p) => {
-      const selected = p.id === state.profileId;
-      const hostDisp = p.sshHost && p.sshHost !== '0.0.0.0' ? p.sshHost : '待配置地址';
-      const endpoint = p.transport === 'direct' ? (p.serverUrl || '待配置地址') : ((p.sshUser || 'root') + '@' + hostDisp + ':' + (p.sshPort || 22));
-      const modeTag = p.transport === 'direct' ? '直连' : 'SSH';
-      const dotCls = selected && state.health && state.health.ok ? 'ok' : selected ? 'accent' : '';
+      const selected = serverDetailView === 'server' && p.id === state.profileId;
+      const endpoint = p.transport === 'direct' ? (p.serverUrl || '未填写直连地址') : ((p.sshUser || 'root') + '@' + (p.sshHost || '未填主机') + ':' + (p.sshPort || 22));
+      const modeTag = badgeTextOfProfile(p);
+      const dotCls = p.id === state.profileId && state.health && state.health.ok ? 'ok' : selected ? 'accent' : '';
       return '<div class="list-row clickable ' + (selected ? 'selected' : '') + '" data-select-profile="' + esc(p.id) + '" tabindex="0" aria-current="' + (selected ? 'true' : 'false') + '">'
         + '<div class="list-main">'
         + '<span class="dot ' + dotCls + '"></span>'
         + '<div class="list-text"><div class="list-title">' + esc(p.name || p.id) + '</div><div class="list-sub">' + esc(endpoint) + '</div></div>'
         + '</div>'
         + '<div class="row">'
-        + '<span class="tag">' + modeTag + '</span>'
+        + '<span class="tag">' + esc(modeTag) + '</span>'
         + (profiles.length > 1 ? '<button type="button" class="danger-text icon-btn sm row-del" data-delete-profile="' + esc(p.id) + '" title="删除">${ICONS.trash}</button>' : '')
         + '</div>'
         + '</div>';
@@ -701,6 +900,7 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
     listEl.querySelectorAll('[data-select-profile]').forEach((row) => {
       row.addEventListener('click', (ev) => {
         if (ev.target.closest('[data-delete-profile]')) return;
+        setServerDetailView('server');
         vscode.postMessage({ type: 'selectProfile', profileId: row.dataset.selectProfile });
       });
     });
@@ -715,6 +915,7 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
   function renderGitHub(gh) {
     if (!gh) {
       $('ghAuthStatus').textContent = '正在检测 GitHub 登录状态...';
+      $('ghDockMeta').textContent = '正在检测 GitHub 登录状态...';
       $('cntGithub').classList.add('hidden');
       return;
     }
@@ -722,20 +923,41 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
     const repos = Array.isArray(gh.repos) ? gh.repos : [];
     repoList.innerHTML = repos.map((r) => '<option value="' + esc(r.fullName) + '"></option>').join('');
 
+    const list = Array.isArray(gh.codespaces) ? gh.codespaces : [];
+    const runs = Array.isArray(gh.runs) ? gh.runs : [];
+    const runningCs = list.filter((c) => c.state === 'Available').length;
+    const activeRuns = runs.filter((r) => r.status !== 'completed').length;
+    const liveCount = runningCs + activeRuns;
+
+    $('cntGithub').textContent = liveCount ? String(liveCount) : '';
+    $('cntGithub').classList.toggle('hidden', !liveCount);
+    $('ghTelRunning').textContent = String(runningCs);
+    $('ghTelTotal').textContent = String(list.length);
+    $('ghTelRuns').textContent = String(activeRuns);
+
     if (gh.authenticated && gh.user) {
       const srcLabel = gh.authSource === 'token' ? 'Token' : gh.authSource === 'gh-cli' ? 'gh CLI' : 'VS Code';
       $('ghAuthStatus').innerHTML = '<span class="dot ok"></span><span>已登录 <strong class="mono">@' + esc(gh.user.login) + '</strong> <span class="muted">(' + srcLabel + ')</span></span>';
       $('btnGhSignIn').classList.add('hidden');
+      $('ghEntryDot').className = 'dot ok';
+      $('ghEntrySub').textContent = '@' + gh.user.login + ' · ' + list.length + ' 台云机';
+      $('ghDockMeta').textContent = '已登录 @' + gh.user.login + ' (' + srcLabel + ')';
+      $('ghDockMeta').className = 'status-banner is-ok';
+      $('ghTelUser').textContent = '@' + gh.user.login;
     } else {
       $('ghAuthStatus').innerHTML = '<span class="dot"></span><span>未登录 GitHub' + (gh.authError ? ' <span class="err">(' + esc(gh.authError) + ')</span>' : '') + '</span>';
       $('btnGhSignIn').classList.remove('hidden');
+      $('ghEntryDot').className = 'dot';
+      $('ghEntrySub').textContent = 'Codespaces · Actions 代理';
+      $('ghDockMeta').textContent = gh.authError ? ('未登录：' + gh.authError) : '未登录 GitHub';
+      $('ghDockMeta').className = 'status-banner' + (gh.authError ? ' is-err' : '');
+      $('ghTelUser').textContent = '未登录';
     }
 
     if (gh.activeRepo && document.activeElement !== $('csRepo') && !$('csRepo').value) $('csRepo').value = gh.activeRepo;
     if (gh.activeRepo && document.activeElement !== $('actRepo') && !$('actRepo').value) $('actRepo').value = gh.activeRepo;
     if (gh.activeBranch && document.activeElement !== $('actBranch')) $('actBranch').value = gh.activeBranch;
 
-    // Codespaces
     const csErr = $('csError');
     if (gh.codespacesError) {
       csErr.textContent = gh.codespacesError;
@@ -745,12 +967,6 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
     }
 
     const csList = $('csList');
-    const list = Array.isArray(gh.codespaces) ? gh.codespaces : [];
-    const runs = Array.isArray(gh.runs) ? gh.runs : [];
-    const liveCount = list.filter((c) => c.state === 'Available').length + runs.filter((r) => r.status !== 'completed').length;
-    $('cntGithub').textContent = liveCount ? String(liveCount) : '';
-    $('cntGithub').classList.toggle('hidden', !liveCount);
-
     if (!gh.authenticated) {
       csList.innerHTML = '<div class="empty">请先点击上方「登录 GitHub」或配置 Token，即可一键创建和管理免费云端 Linux 开发机</div>';
     } else if (!list.length) {
@@ -790,7 +1006,6 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
       csList.querySelectorAll('[data-cs-del]').forEach((b) => b.addEventListener('click', () => vscode.postMessage({ type: 'ghDeleteCodespace', name: b.dataset.csDel })));
     }
 
-    // Actions
     $('btnInstallWf').classList.toggle('hidden', !gh.workflowMissing);
     $('actHint').textContent = gh.runsError ? gh.runsError : (gh.activeRepo ? ('当前监控仓库：' + gh.activeRepo) : '请输入 owner/repo 后派发任务');
 
@@ -829,17 +1044,18 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
     if ($('jobSummary').dataset.profile !== state.profileId) {
       $('jobSummary').dataset.profile = state.profileId;
       $('jobSummary').textContent = '';
+      $('syncLedger').textContent = '';
     }
     $('releasePair').textContent = (state.profileName || '当前节点') + '  ·  桌面 ' + (state.localBuild || '未标记') + '  /  云端 ' + (String(state.health?.desktopBuild || '').slice(0, 10) || '未识别');
     $('followBuild').textContent = state.followBuild ? '已开启 · 关闭' : '开启';
     $('followBuild').setAttribute('aria-pressed', String(!!state.followBuild));
     $('detailTitle').textContent = state.profileName || '连接与部署';
+    $('vaultNodeHint').textContent = '目标节点：' + (state.profileName || '当前节点') + (state.sshHost ? (' (' + state.sshHost + ')') : (state.serverUrl ? (' (' + state.serverUrl + ')') : ''));
 
     const isCloud = !!state.isCloudMode;
-    const cleanHost = state.sshHost && state.sshHost !== '0.0.0.0' ? state.sshHost : '';
     $('topDot').className = 'dot ' + (isCloud ? 'ok' : 'accent');
     $('topModeText').textContent = isCloud ? '云端运行' : '本地运行';
-    $('topTarget').textContent = cleanHost ? ('· ' + cleanHost) : (state.serverUrl ? ('· ' + state.serverUrl) : '');
+    $('topTarget').textContent = state.sshHost ? ('· ' + state.sshHost) : (state.serverUrl ? ('· ' + state.serverUrl) : '');
     $('btnToggle').className = isCloud ? 'danger-btn' : '';
     $('btnToggle').innerHTML = isCloud ? '${ICONS.stop}<span>切回本地</span>' : '${ICONS.play}<span>切换到云端</span>';
 
@@ -867,11 +1083,17 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
       state.syncMode || ''
     ]);
     if (formSig !== hydratedFormSig) {
+      const profileChanged = !hydratedFormSig || !hydratedFormSig.startsWith('[' + JSON.stringify(state.profileId || ''));
       hydratedFormSig = formSig;
+      if (profileChanged) userSelectedMode = false;
       currentPreset = state.providerPreset || '';
       currentPlatform = state.serverPlatform || 'auto';
+      if (!userSelectedMode) {
+        setConnMode(state.transport === 'direct' && !state.sshHost ? 'direct' : 'ssh', false);
+      }
       if (document.activeElement !== $('profileName')) $('profileName').value = state.profileName || '默认云服务器';
-      if (document.activeElement !== $('sshHost')) $('sshHost').value = cleanHost;
+      if (document.activeElement !== $('directProfileName')) $('directProfileName').value = state.profileName || '默认云服务器';
+      if (document.activeElement !== $('sshHost')) $('sshHost').value = state.sshHost || '';
       if (document.activeElement !== $('sshUser')) $('sshUser').value = state.sshUser || 'root';
       if (document.activeElement !== $('sshPort')) $('sshPort').value = state.sshPort || 22;
       if (document.activeElement !== $('sshAuthType')) $('sshAuthType').value = state.sshAuthType || 'password';
@@ -936,10 +1158,10 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
         if (es.globalRulesCount) parts.push('全局规则 ' + es.globalRulesCount);
         if (es.hasMcpJson) parts.push('MCP');
         $('envSyncInfo').textContent = parts.length
-          ? ('云端已就绪：' + parts.join(' / ') + (es.lastSyncedAt ? ' · 上次同步 ' + fmtTime(es.lastSyncedAt) : ''))
-          : '云端尚未同步本机规则、人设或 Skills，点击右侧一键推送';
+          ? ('云端已就绪：' + parts.join(' / ') + (es.lastSyncedAt ? ' · ' + fmtTime(es.lastSyncedAt) : ''))
+          : '云端尚未同步规则、人设或 Skills，点右上角一键推送';
       } else {
-        $('envSyncInfo').textContent = '云端服务版本较旧，请先重新一键部署以启用环境同步';
+        $('envSyncInfo').textContent = '云端版本较旧，请重新部署以启用环境同步';
       }
     } else {
       $('healthMeta').textContent = state.healthError ? ('未连接：' + state.healthError) : '未连接';
@@ -952,6 +1174,7 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
     }
 
     // Sync
+    $('gitignoreBadge').textContent = state.respectGitignore === false ? '未启用 .gitignore 过滤' : '.gitignore 生效中';
     const m = state.mapping;
     $('mappingInfo').textContent = m
       ? (m.localPath + '  ->  ' + m.remotePath + ' (' + m.projectId + ')')
@@ -992,6 +1215,7 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
     vscode.postMessage({ type: 'ready' });
   });
   $('btnAddServer').addEventListener('click', () => {
+    setServerDetailView('server');
     vscode.postMessage({ type: 'createProfile', name: '云服务器 ' + ((lastState?.profiles?.length || 0) + 1) });
   });
   $('btnDeploy').addEventListener('click', () => {
@@ -1016,7 +1240,7 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
     vscode.postMessage({
       type: 'saveDirectConfig',
       profileId: lastState ? lastState.profileId : 'default',
-      profileName: $('profileName').value.trim(),
+      profileName: $('directProfileName').value.trim() || $('profileName').value.trim(),
       serverUrl: $('serverUrl').value.trim(),
       token: $('token').value.trim(),
       syncMode: $('syncModeDirect').value,
@@ -1141,7 +1365,7 @@ function createPanelController(vscode, handlers) {
 				else if (msg.type === 'continuity') {
 					let summary = '';
 					try { summary = await handlers.continuity(msg); }
-					finally { post({ type: 'continuityDone', summary, profileId: msg.profileId }); }
+					finally { post({ type: 'continuityDone', action: msg.action, summary, profileId: msg.profileId }); }
 				}
 				else if (msg.type === 'selectProfile') await handlers.selectProfile(msg);
 				else if (msg.type === 'createProfile') await handlers.createProfile(msg);
@@ -1192,4 +1416,4 @@ function createPanelController(vscode, handlers) {
 	};
 }
 
-module.exports = { createPanelController, buildPanelHtml, escapeHtml };
+module.exports = { buildPanelHtml, createPanelController };
