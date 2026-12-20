@@ -1678,7 +1678,6 @@
       updateLiveVoiceBadge();
       if (!LV.hearing) broadcastAudioViz({ active: false, level: 0 });
     }
-    try { if (window.speechSynthesis?.speaking || window.speechSynthesis?.pending) window.speechSynthesis.cancel(); } catch {}
   }
 
   function cleanSpeechText(raw) {
@@ -1765,33 +1764,6 @@
     });
   }
 
-  function playSapiFallbackClause(text, gen) {
-    return new Promise((resolve) => {
-      if (!LV.enabled || LV.hearing || gen !== LV.ttsGen || !window.speechSynthesis) { resolve(); return; }
-      try {
-        const u = new SpeechSynthesisUtterance(text);
-        u.lang = V.dict?.language === "en" ? "en-US" : (V.dict?.language === "ja" ? "ja-JP" : "zh-CN");
-        u.rate = 1.08;
-        let tick = 0;
-        u.onstart = () => {
-          if (!LV.enabled || LV.hearing || gen !== LV.ttsGen) { stopTts(); resolve(); return; }
-          LV.aiSpeaking = true;
-          updateLiveVoiceBadge();
-          clearInterval(LV.ttsTimer);
-          LV.ttsTimer = setInterval(() => {
-            if (!LV.enabled || LV.hearing || gen !== LV.ttsGen || !window.speechSynthesis?.speaking) { clearInterval(LV.ttsTimer); return; }
-            tick++;
-            const lv = 0.2 + 0.22 * Math.abs(Math.sin(tick * 0.42));
-            broadcastAudioViz({ active: true, level: lv, bands: [0.3, 0.5, 0.4, 0.6, 0.4, 0.5, 0.3, 0.2], mode: "ai" });
-          }, 45);
-        };
-        u.onend = () => { clearInterval(LV.ttsTimer); LV.ttsTimer = 0; resolve(); };
-        u.onerror = () => { clearInterval(LV.ttsTimer); LV.ttsTimer = 0; resolve(); };
-        window.speechSynthesis.speak(u);
-      } catch { resolve(); }
-    });
-  }
-
   async function pumpTtsQueue(gen) {
     if (LV.ttsPumping || gen !== LV.ttsGen) return;
     LV.ttsPumping = true;
@@ -1806,7 +1778,6 @@
         if (!LV.enabled || LV.hearing || gen !== LV.ttsGen) break;
         LV.ttsQueue.shift();
         if (buf) await playAudioBufferClause(buf, gen);
-        else await playSapiFallbackClause(item.text, gen);
       }
     } finally {
       if (gen === LV.ttsGen) {
@@ -1938,7 +1909,6 @@
       if (LV.warming) { LV.warming = false; LV.warmingNote = ""; }
       const tx = String(j.text || "").trim();
       if (!tx || tx.length < 2 && !/[好行是否对停]/.test(tx)) return;
-      if (/^(谢谢观看|感谢观看|字幕由|请不吝点赞|订阅|明镜|Thank you for watching|Subtitles by)/i.test(tx)) return;
       await sendVoiceClause(tx);
     } catch {} finally {
       LV.recognizing = Math.max(0, LV.recognizing - 1);

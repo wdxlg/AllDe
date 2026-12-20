@@ -14,11 +14,9 @@ if (!isUtilityProcess(process)) {
   throw new Error("localTranscriptionMain must run in a utility process");
 }
 
-// ==== HARK local ASR override (begin) ====
-// Routes AllDe's built-in dictation to the local faster-whisper service bundled at
-// resources/app/extensions/allde/runtime/hark-asr (HARK_ASR_DIR overrides it with a separately
-// installed service). AllDe starts the service by itself; on first use it prepares Python
-// packages through the bundled uv and downloads the model into %LOCALAPPDATA%\AllDe\hark-asr.
+// ==== AllDe Voice Engine v2 local ASR override (begin) ====
+// Routes AllDe's built-in dictation to the bundled SenseVoiceSmall + Silero VAD service at
+// resources/app/extensions/allde/runtime/hark-asr.
 (function harkInstallLocalAsr(Svc) {
   const P = Svc.prototype;
   const baseUrl = () => (process.env.ALLDE_SEE_NOW_ASR_BASE_URL || "http://127.0.0.1:8765/v1").replace(/\/+$/, "");
@@ -28,18 +26,16 @@ if (!isUtilityProcess(process)) {
     if (cachedAsrDir) return cachedAsrDir;
     const envDir = process.env.HARK_ASR_DIR || "";
     if (!envDir) return (cachedAsrDir = bundledDir());
-    if (process.env.ALLDE_FORCE_LEGACY_ASR === "1") return (cachedAsrDir = envDir);
     try {
       const fsSync = process.getBuiltinModule ? process.getBuiltinModule("node:fs") : null;
       if (fsSync && fsSync.existsSync(envDir + "/hark_asr_server.py") && fsSync.readFileSync(envDir + "/hark_asr_server.py", "utf8").includes("ALLDE_VOICE_ENGINE_V2")) {
         return (cachedAsrDir = envDir);
       }
-      if (fsSync && fsSync.existsSync(bundledDir() + "/hark-asr.vbs")) return (cachedAsrDir = bundledDir());
     } catch {}
-    return (cachedAsrDir = envDir);
+    return (cachedAsrDir = bundledDir());
   };
   const asrHome = () => process.env.HARK_ASR_HOME || ((process.env.LOCALAPPDATA || "") + "/AllDe/hark-asr");
-  const asrLog = () => (process.env.HARK_ASR_DIR && asrDir() === process.env.HARK_ASR_DIR ? asrDir() + "/asr.log" : asrHome() + "/asr.log");
+  const asrLog = () => asrHome() + "/asr.log";
   let downloadInfo;
   let spawnedAt = 0;
   let httpMod;
@@ -78,9 +74,9 @@ if (!isUtilityProcess(process)) {
         st = await ping();
         if (st === "ready") { spawnedAt = 0; return; }
         if (st === "failed") throw new Error("\u8bed\u97f3\u6a21\u578b\u4e0b\u8f7d\u5931\u8d25\uff1a" + ((downloadInfo && downloadInfo.error) || "") + "\u3002\u8bf7\u68c0\u67e5\u7f51\u7edc\u540e\u91cd\u542f AllDe\uff1b\u65e5\u5fd7\uff1a" + asrLog());
-        if (st === "downloading" && i >= 10) throw new Error("\u9996\u6b21\u4f7f\u7528\u6b63\u5728\u4e0b\u8f7d\u8bed\u97f3\u6a21\u578b\uff08\u7ea6 1.6GB\uff0c\u5df2\u5b8c\u6210 " + ((downloadInfo && downloadInfo.percent) || 0) + "%\uff09\uff0c\u8bf7\u7a0d\u540e\u518d\u8bd5\u3002");
+        if (st === "downloading" && i >= 10) throw new Error("\u9996\u6b21\u4f7f\u7528\u6b63\u5728\u4e0b\u8f7d SenseVoice \u8bed\u97f3\u6a21\u578b\uff08\u7ea6 230MB\uff0c\u5df2\u5b8c\u6210 " + ((downloadInfo && downloadInfo.percent) || 0) + "%\uff09\uff0c\u8bf7\u7a0d\u540e\u518d\u8bd5\u3002");
       }
-      throw new Error((st === "down" && !process.env.HARK_ASR_DIR ? "\u9996\u6b21\u4f7f\u7528\u6b63\u5728\u51c6\u5907\u8bed\u97f3\u7ec4\u4ef6\uff08\u4e0b\u8f7d Python \u4f9d\u8d56\uff0c\u53ef\u80fd\u9700\u8981\u51e0\u5206\u949f\uff09\uff0c\u8bf7\u7a0d\u540e\u518d\u8bd5\u3002" : "\u672c\u5730\u8bed\u97f3\u8bc6\u522b\u670d\u52a1\u542f\u52a8\u8d85\u65f6\uff08" + baseUrl() + "\uff09\u3002") + "\u65e5\u5fd7\uff1a" + asrLog());
+      throw new Error((st === "down" ? "\u9996\u6b21\u4f7f\u7528\u6b63\u5728\u51c6\u5907 AllDe Voice v2 \u8bed\u97f3\u7ec4\u4ef6\uff0c\u8bf7\u7a0d\u540e\u518d\u8bd5\u3002" : "\u672c\u5730\u8bed\u97f3\u8bc6\u522b\u670d\u52a1\u542f\u52a8\u8d85\u65f6\uff08" + baseUrl() + "\uff09\u3002") + "\u65e5\u5fd7\uff1a" + asrLog());
     })().finally(() => { ensuring = undefined; });
     await ensuring;
   }
@@ -108,10 +104,8 @@ if (!isUtilityProcess(process)) {
   // bundled service is set up (its model is downloaded); a fresh install starts it on first use.
   (async () => {
     if (process.env.HARK_ASR_AUTOSTART !== "1") return;
-    if (!process.env.HARK_ASR_DIR) {
-      const fs = await import("node:fs");
-      if (!fs.existsSync(asrHome() + "/models/faster-whisper-large-v3-turbo/model.bin")) return;
-    }
+    const fs = await import("node:fs");
+    if (!fs.existsSync(asrHome() + "/models/sense-voice-zh-en-ja-ko-yue/model.int8.onnx")) return;
     await ensureServer();
   })().catch(() => { });
   function pickLang(o) {

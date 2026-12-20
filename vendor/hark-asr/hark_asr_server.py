@@ -614,7 +614,6 @@ def models():
         "object": "list",
         "data": [
             {"id": "sensevoice-small", "object": "model"},
-            {"id": "whisper-1", "object": "model"},
             {"id": "edge-neural-tts", "object": "model"},
         ],
     }

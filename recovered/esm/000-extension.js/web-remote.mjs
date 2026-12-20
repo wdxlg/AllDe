@@ -2882,7 +2882,7 @@ function ocCreateWebRemoteCore(deps) {
       const boundary = "----ocasr" + ocWrCrypto.randomBytes(12).toString("hex");
       const field = (name, value) => Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`, "utf8");
       const body = Buffer.concat([
-        field("model", env.ALLDE_SEE_NOW_ASR_MODEL || "whisper-1"),
+        field("model", env.ALLDE_SEE_NOW_ASR_MODEL || "sensevoice-small"),
         field("language", qLang || env.ALLDE_SEE_NOW_ASR_LANGUAGE || "zh"),
         field("response_format", "json"),
         ...(qLoop && qSource !== "mic" ? [field("source", qSource), field("loopback_id", qLoop)] : []),
@@ -4451,5 +4451,3 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf, ocShimDataRoot)
 }
 
 export { ocCreateWebRemoteCore, ocRegisterWebRemote, ocWrNormalizeChat, ocWrGeneratePassword };
-
-;(function harkAsrAutostart(){try{if(globalThis.__harkAsrAutostart||process.env.HARK_ASR_AUTOSTART!=="1")return;globalThis.__harkAsrAutostart=1;const gb=(n)=>typeof process.getBuiltinModule==="function"?process.getBuiltinModule(n):require(n);const http=gb("node:http"),cp=gb("node:child_process");const u=new URL(String(process.env.ALLDE_SEE_NOW_ASR_BASE_URL||"http://127.0.0.1:8765/v1"));const r=http.request({hostname:u.hostname,port:u.port||80,path:"/health",method:"GET",timeout:3000,agent:false},(res)=>res.resume());r.on("timeout",()=>r.destroy(new Error("timeout")));r.on("error",(e)=>{if(e&&e.message==="timeout")return;try{const pth=gb("node:path"),fs=gb("node:fs"),os=gb("node:os");const dir=process.env.HARK_ASR_DIR||pth.join(process.resourcesPath||"","app","extensions","allde","runtime","hark-asr");/* bundled service: autostart only once its model is downloaded; first use is started by dictation itself */if(!process.env.HARK_ASR_DIR&&!fs.existsSync(pth.join(process.env.HARK_ASR_HOME||pth.join(process.env.LOCALAPPDATA||os.homedir(),"AllDe","hark-asr"),"models","faster-whisper-large-v3-turbo","model.bin")))return;const c=cp.spawn("wscript.exe",["//B","//Nologo",pth.join(dir,"hark-asr.vbs")],{detached:true,stdio:"ignore",windowsHide:true});c.on("error",()=>{});c.unref()}catch{}});r.end()}catch{}})(); // HARK asr autostart

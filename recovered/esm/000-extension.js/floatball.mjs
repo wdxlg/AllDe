@@ -388,7 +388,7 @@ function ocRegisterFloatBall(context, output2) {
       const boundary = "----ocfbasr" + crypto.randomBytes(12).toString("hex");
       const field = (name, value) => Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`, "utf8");
       const form = Buffer.concat([
-        field("model", env.ALLDE_SEE_NOW_ASR_MODEL || "whisper-1"),
+        field("model", env.ALLDE_SEE_NOW_ASR_MODEL || "sensevoice-small"),
         field("language", /^(zh|auto|en|ja|ko)$/.test(url.searchParams.get("lang") || "") ? url.searchParams.get("lang") : (env.ALLDE_SEE_NOW_ASR_LANGUAGE || "zh")),
         ...(hasLoop ? [field("source", source), field("loopback_id", loop)] : []),
         ...(audio.length ? [Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="speech.${ext}"\r\nContent-Type: ${ctype}\r\n\r\n`, "utf8"), audio, Buffer.from("\r\n")] : []),

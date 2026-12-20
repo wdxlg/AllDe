@@ -621,10 +621,9 @@ function resolveHarkAsrPaths(extensionPath) {
     extensionPath ? path.join(extensionPath, 'runtime', 'hark-asr') : '',
     process.resourcesPath ? path.join(process.resourcesPath, 'app', 'extensions', 'allde', 'runtime', 'hark-asr') : ''
   ].filter(Boolean);
-  // 除非外部 HARK_ASR_DIR 自身已是 v2（或显式强制旧版），否则优先使用内置 v2 引擎（带 SenseVoice + Silero VAD + 自然 TTS）
-  const ordered = (envDir && (isV2VoiceDir(envDir) || process.env.ALLDE_FORCE_LEGACY_ASR === '1'))
+  const ordered = (envDir && isV2VoiceDir(envDir))
     ? [envDir, ...bundledCandidates]
-    : [...bundledCandidates, envDir].filter(Boolean);
+    : bundledCandidates;
 
   let dir = ordered[0] || '';
   for (const c of ordered) {
@@ -636,7 +635,7 @@ function resolveHarkAsrPaths(extensionPath) {
     } catch {}
   }
   const home = process.env.HARK_ASR_HOME || path.join(process.env.LOCALAPPDATA || os.homedir(), 'AllDe', 'hark-asr');
-  const logFile = envDir && dir === envDir && !fs.existsSync(path.join(dir, 'start-asr.cmd')) ? path.join(dir, 'asr.log') : path.join(home, 'asr.log');
+  const logFile = path.join(home, 'asr.log');
   return {
     dir,
     isV2: isV2VoiceDir(dir),
@@ -686,7 +685,7 @@ export async function ocPingLocalAsr(baseUrl) {
         if ((res.statusCode || 500) >= 400) return resolve({ state: 'down', base });
         try {
           const j = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-          const meta = { version: Number(j.version) || 1, engine: String(j.engine || 'whisper'), tts: !!j.tts, base };
+          const meta = { version: Number(j.version) || 1, engine: String(j.engine || 'sensevoice-small'), tts: !!j.tts, base };
           if (j.download && j.download.state === 'failed') return resolve({ state: 'failed', error: String(j.download.error || ''), ...meta });
           if (j.download && j.download.state === 'downloading') return resolve({ state: 'downloading', percent: Number(j.download.percent) || 0, ...meta });
           if (j.loaded) return resolve({ state: 'ready', loaded: true, device: String(j.device || ''), ...meta });
@@ -707,7 +706,7 @@ export async function ocEnsureLocalAsr(opts = {}) {
   const base = String(opts.baseUrl || process.env.ALLDE_SEE_NOW_ASR_BASE_URL || 'http://127.0.0.1:8765/v1').replace(/\/+$/, '');
   const paths = resolveHarkAsrPaths(opts.extensionPath);
   let st = await ocPingLocalAsr(base);
-  const needsUpgrade = paths.isV2 && !st.remote && (st.state === 'ready' || st.state === 'loading') && (st.version || 1) < 2 && process.env.ALLDE_FORCE_LEGACY_ASR !== '1';
+  const needsUpgrade = paths.isV2 && !st.remote && (st.state === 'ready' || st.state === 'loading') && (st.version || 1) < 2;
   if (!needsUpgrade && (st.state === 'ready' || (st.state === 'loading' && !opts.waitLoaded))) {
     ocLocalAsrBoot.spawnedAt = 0;
     return st;
@@ -715,7 +714,7 @@ export async function ocEnsureLocalAsr(opts = {}) {
   if (!ocLocalAsrBoot.ensuring) {
     ocLocalAsrBoot.ensuring = (async () => {
       let cur = await ocPingLocalAsr(base);
-      if (paths.isV2 && !cur.remote && cur.state !== 'down' && (cur.version || 1) < 2 && process.env.ALLDE_FORCE_LEGACY_ASR !== '1') {
+      if (paths.isV2 && !cur.remote && cur.state !== 'down' && (cur.version || 1) < 2) {
         try {
           const u = new URL(base);
           await stopLegacyLocalAsrOnPort(Number(u.port) || 8765);
@@ -742,7 +741,7 @@ export async function ocEnsureLocalAsr(opts = {}) {
       for (let i = 0; i < 140; i++) {
         await new Promise((r) => setTimeout(r, 350));
         cur = await ocPingLocalAsr(base);
-        if ((cur.state === 'ready' || cur.state === 'loading') && (!paths.isV2 || (cur.version || 1) >= 2 || process.env.ALLDE_FORCE_LEGACY_ASR === '1')) {
+        if ((cur.state === 'ready' || cur.state === 'loading') && (!paths.isV2 || (cur.version || 1) >= 2)) {
           ocLocalAsrBoot.spawnedAt = 0;
           return cur;
         }
