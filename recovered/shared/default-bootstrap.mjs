@@ -1,7 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import { initializeBundledWindowsMcp } from './windows-mcp-integration.mjs';
 import { initializeBundledRea } from './rea-integration.mjs';
 
 const hasExactKeys = (value, keys) => value && typeof value === 'object' && !Array.isArray(value) &&
@@ -93,6 +92,5 @@ export async function initializeBundledDefaults(context, catalog, skillsDirector
   try { JSON.parse(await fs.readFile(path.join(root, 'manifest.json'), 'utf8')); }
   catch (error) { if (error.code === 'ENOENT') return; throw error; }
   await initializeBundledRea(context, catalog, log);
-  await initializeBundledWindowsMcp(context, catalog, log);
   log('[defaults] LeanREA is bundled for Bridge discovery; shared Skills remain user-owned');
 }

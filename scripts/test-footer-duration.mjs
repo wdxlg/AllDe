@@ -145,8 +145,5 @@ for (const p of ["recovered/esm/027-workbench.desktop.main.js/module-1193.mjs", 
   check("collab: drawChat uses tcReplyMeta", src.includes("head.append(...tcReplyMeta(m,false))") && src.includes("col.append(...tcReplyMeta(m,true))") && !src.includes("'用时 '+turnDur(m.replyMs)"));
 }
 
-// ---------- 6. Agents view tooltip ----------
-check("agents view: tooltip carries 完成于 full time", /\\n\u5B8C\u6210\u4E8E \$\{endedText\}/.test(read("recovered/esm/000-extension.js/agent-extras.mjs")));
-
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

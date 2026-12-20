@@ -17,7 +17,7 @@ import { MEMORY_TOOL_NAMES, READ_ONLY_MEMORY_TOOL_NAMES } from "./project-memory
 import { WorkspaceActivityLedger } from "./workspace-activity.mjs";
 import { advanceBaseline, createGitRunner, describeMergeResult, mergeWorktreeFiles, readRef as readWorktreeMergeRef, snapshotWorkingTree } from "./worktree-merge-files.mjs";
 import { WAIT_FOR_EVENT_DEFINITION, WAIT_FOR_EVENT_TOOL_NAME, registerWaitForEventCommand, runWaitForEvent } from "./wait-for-event.mjs";
-import { AgentsViewProvider, buildAgentsInstructions, buildDshAgentsInstructions, buildRulesInstructions, loadHooks, runHooks, runWorktreeSetup } from "./agent-extras.mjs";
+import { buildAgentsInstructions, buildDshAgentsInstructions, buildRulesInstructions, loadHooks, runHooks, runWorktreeSetup } from "./agent-extras.mjs";
 import { enabledAiPluginDirs, prepareSkillTool } from "./ai-plugins.mjs";
 import { createCollabAgentEngine } from "./collab-agent-engine.mjs";
 import { expandChatMentions } from "./chat-mentions.mjs";
@@ -39,7 +39,6 @@ globalThis.__ocNotifySenderAiExchange = (payload) => {
     }
   }
 };
-var ocAgentsView;
 var NATIVE_READ_MEMORY_TOOL_NAMES = /* @__PURE__ */ new Set([
   ...READ_ONLY_MEMORY_TOOL_NAMES,
   "bridge_memory_scratch"
@@ -3765,9 +3764,6 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     output2.appendLine(`[collab-engine] not available: ${error2 instanceof Error ? error2.message : String(error2)}`);
   }
   context.subscriptions.push(registerWaitForEventCommand()); // wait-for-event-step01: Ctrl+Alt+M
-  // agent-extras-step01: 资源管理器「AllDe Agents」视图
-  ocAgentsView = new AgentsViewProvider();
-  context.subscriptions.push(vscode19.window.registerTreeDataProvider("allde.agents", ocAgentsView));
   multiModelExtensionPath = context.extensionPath;
   ocCustomExtensionContext = context;
   context.subscriptions.push({
@@ -4356,7 +4352,6 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     ocLive.priorElapsedMs = ocPriorElapsedMs;
     if (ocDutyTurn) ocLive.duty = true; // watch-no-tok-20261128
     else ocCostStart(ocLive.key, effectiveRuntimeModel, context, ocThisSessionRes); // hark-turn-cost-20261214
-    if (!ocIsFloatBallTemp) ocAgentsView?.start(ocLive.key, { title: String(request?.prompt ?? "").replace(/\s+/g, " ").trim().slice(0, 80), model: String(selectedModel || ""), workspace: workspaceRoot3, usage: () => ocLiveTurnSnapshot(ocLive) });
     output2.appendLine(`[native-chat] model=${selectedModel} thinking=${runtimeModel.thinking ?? "provider-default"} reasoningEffort=${runtimeModel.reasoningEffort ?? "provider-default"} pastedImages=${pastedImages.length}${ocIsFloatBallTemp ? " floatball=1" : ""}`);
     // On-demand task card: never eagerly create an empty placeholder card on every chat message.
     // The AI creates a real card via set_todos only when actually executing a task; noteChatRequest binds this turn's requestId automatically.
@@ -4550,7 +4545,6 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         if (ocVerdict.decision === "deny") {
           stream.markdown(`> \u672c\u6761\u6d88\u606f\u88ab\u9879\u76ee hook \u62e6\u622a\uff1a${ocVerdict.reason}`);
           ocLiveTurnUsage.delete(ocLive.key);
-          ocAgentsView?.finish(ocLive.key, "blocked");
           finishChatPlaceholder(false);
           return {};
         }
@@ -4571,7 +4565,6 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       if (ocGoal?.error) {
         stream.markdown(GOAL_USAGE);
         ocLiveTurnUsage.delete(ocLive.key);
-        ocAgentsView?.finish(ocLive.key, "blocked");
         finishChatPlaceholder(false);
         return { metadata: { allde: true, [CHAT_TASK_OWNER_METADATA_KEY]: chatTaskOwnerId } };
       }
@@ -4584,7 +4577,6 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       if (ocDutyModelTurn && ocCompactOnly) {
         stream.markdown("当前使用的是值守模型（外部持久会话，自动按增量续接对话），无需也不会触发上下文压缩。");
         ocLiveTurnUsage.delete(ocLive.key);
-        ocAgentsView?.finish(ocLive.key, "completed");
         finishChatPlaceholder(false);
         return { metadata: { allde: true, [CHAT_TASK_OWNER_METADATA_KEY]: chatTaskOwnerId, alldeCompactTurn: true } };
       }
@@ -5537,7 +5529,6 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         }
       }
       const turnUsage = collectTurnUsageStats(result?.trace);
-      ocAgentsView?.finish(ocLive.key, token.isCancellationRequested ? "cancelled" : "done");
       ocLiveTurnUsage.delete(ocLive.key);
       if (!ocDutyTurn) ocCostFinish(ocLive.key, turnUsage); // hark-turn-cost-20261214
       if (ocHookConfig.events.includes("stop") && !result?.ocStopHookRan /* loop-hardening-20261204:extstopskip */) void runHooks(ocHookConfig, "stop", { status: token.isCancellationRequested ? "cancelled" : String(result?.status ?? "completed"), workspace: workspaceRoot3 }, workspaceRoot3, (line) => output2.appendLine(line)).catch(() => void 0);
@@ -5641,7 +5632,6 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       if (!ocKeepCheckpoint && (!resumedCheckpoint || checkpointAccepted)) await checkpointStore.delete(checkpointId);
       const manualResume = ocKeepCheckpoint && !restoringQuestion && await bindInterruption();
       output2.appendLine(`[native-chat] failed: ${message2}${ocKeepCheckpoint ? ` (retryable, checkpoint=${checkpointId} kept)` : ""}`);
-      ocAgentsView?.finish(ocLive.key, "failed");
       ocLiveTurnUsage.delete(ocLive.key);
       // AllDe: 失败只通过 errorDetails 显示一次，不再额外输出“AllDe failed”文字
       return {

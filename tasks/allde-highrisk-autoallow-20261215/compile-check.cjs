@@ -1,4 +1,0 @@
-const es=require("E:/AllDe-Source/toolchain/node_modules/esbuild");const os=require("os"),path=require("path"),fs=require("fs");
-const t=fs.mkdtempSync(path.join(os.tmpdir(),"hk-hr-c-"));
-for(const id of ["000-extension.js","002-agent-host.js","027-workbench.desktop.main.js"]){const s=Date.now();try{const r=es.buildSync({entryPoints:["E:/AllDe-Source/recovered/esm/"+id+"/entry.mjs"],outfile:path.join(t,id),bundle:true,platform:id.startsWith("027")?"browser":"node",format:id.startsWith("027")?"esm":"cjs",external:["vscode","electron","*.node"],logLevel:"silent"});console.log(id,"OK errors=",r.errors.length,"bytes=",fs.statSync(path.join(t,id)).size,"ms=",Date.now()-s)}catch(e){console.log(id,"FAIL",(e.errors||[]).slice(0,3).map(x=>x.text+" @"+(x.location&&x.location.file)).join(" | ")||e.message)}}
-fs.rmSync(t,{recursive:true,force:true});

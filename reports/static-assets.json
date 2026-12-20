@@ -1741,11 +1741,6 @@
       "sha256": "e46ac5e7f559ac17b23bb808d3f77a3107ef5afef2d513bc04c7fad0cf607846"
     },
     {
-      "path": "resources/app/extensions/allde/media/skills.svg",
-      "bytes": 248,
-      "sha256": "59e78076ff21dbec0b1e12123bfed7c7a764c7a38c63cf19739dfb31ea462493"
-    },
-    {
       "path": "resources/app/extensions/allde/package.json",
       "bytes": 79691,
       "sha256": "4abd8bf8f41e965d8740633b57d7df74e6185a4c765fad88e08546f84e93fe38"
@@ -1754,11 +1749,6 @@
       "path": "resources/app/extensions/allde/runtime/git/etc/gitconfig",
       "bytes": 437,
       "sha256": "dac93031d5da695050c8daf05f426bee24d859a0d89b92492d3da55e03b3f5a6"
-    },
-    {
-      "path": "resources/app/extensions/allde/tsconfig.json",
-      "bytes": 1469,
-      "sha256": "9f3326cbad5fc0f72c35deb3aefbc71941183f214d58432f930e34f9f1764ee8"
     },
     {
       "path": "resources/app/extensions/allde/vendor/PSReadLine/Changes.txt",

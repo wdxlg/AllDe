@@ -8984,10 +8984,6 @@
       "modulePath": "maintained/shared/external-mcp-content.mjs"
     },
     {
-      "file": "windows-mcp-integration.mjs",
-      "modulePath": "maintained/shared/windows-mcp-integration.mjs"
-    },
-    {
       "file": "assistant-source-registry.mjs",
       "modulePath": "maintained/shared/assistant-source-registry.mjs"
     },
@@ -9250,6 +9246,10 @@
     {
       "file": "node-graph-core.mjs",
       "modulePath": "maintained/shared/node-graph-core.mjs"
+    },
+    {
+      "file": "team-tools.mjs",
+      "modulePath": "maintained/shared/team-tools.mjs"
     }
   ],
   "publicExports": [],

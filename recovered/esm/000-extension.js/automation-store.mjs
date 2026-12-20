@@ -713,7 +713,7 @@ const definitionMap = new Map(AUTOMATION_TOOL_DEFINITIONS.map(item=>[item.name,i
 export class AutomationService {
   constructor(options){
     this.options=options;
-    const custom=process.env.ALLDE_AUTOMATION_HOME?.trim()||options.directory?.trim();
+    const custom=options.directory?.trim()||process.env.ALLDE_AUTOMATION_HOME?.trim();
     if(custom&&!path.isAbsolute(custom)) fail('RULES_DIRECTORY_INVALID','规则目录必须是绝对路径，不能依赖安装版本目录。');
     const resolveDefaultAutoDir=()=>{
       const hubEnv=process.env.ALLDE_DATA_ROOT?.trim();

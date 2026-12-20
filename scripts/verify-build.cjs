@@ -17,7 +17,7 @@ for(const bundle of bundleManifest.bundles.filter(b=>b.artifactPath.startsWith('
   if(!target.startsWith(path.resolve(root,'generated/source-build')+path.sep)||!fs.existsSync(target))errors.push('Missing packaged relative extension dependency: '+item.path);
  }
  const inputs=Object.keys(meta.inputs||{}).map(p=>p.replaceAll('\\','/'));
- if(bundle.artifactPath==='resources/app/extensions/allde/dist/extension.js')for(const name of ['windows-mcp-integration.mjs','desktop-control.mjs','assistant-source-registry.mjs','assistant-source-local.mjs'])if(fs.existsSync(root+'/recovered/shared/'+name)&&!inputs.some(p=>p.endsWith('/'+name)))errors.push('Maintained helper not bundled: '+name);
+ if(bundle.artifactPath==='resources/app/extensions/allde/dist/extension.js')for(const name of ['desktop-control.mjs','assistant-source-registry.mjs','assistant-source-local.mjs'])if(fs.existsSync(root+'/recovered/shared/'+name)&&!inputs.some(p=>p.endsWith('/'+name)))errors.push('Maintained helper not bundled: '+name);
 }
 const defaults=read('defaults/manifest.json');for(const f of defaults.files){for(const prefix of ['defaults/','generated/source-build/resources/app/extensions/allde/defaults/']){if(hash(fs.readFileSync(root+'/'+prefix+f.path))!==f.sha256)errors.push('Bundled default mismatch: '+prefix+f.path);}}
 for(const item of assetManifest.retiredArtifacts||[]){const rel=item.path,out=path.resolve(root,'generated/source-build',rel);if(!out.startsWith(path.resolve(root,'generated/source-build')+path.sep))errors.push('Invalid retired artifact path: '+rel);else if(fs.existsSync(out))errors.push('Retired runtime artifact still exists: '+rel);}

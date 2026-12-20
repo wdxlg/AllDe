@@ -8,9 +8,9 @@ import { forgetNativeConfig, recallNativeConfig, redactedNativeView, rememberNat
 import { registerExternalMcpNetworkCommands } from "./module-0111.mjs";
 import { registerExternalMcpSecretCommands } from "./module-0065.mjs";
 import { ExternalMcpNetwork } from "./module-0105.mjs";
-import { managedStdioEnvironment, windowsMcpDirectEnvironment } from "./module-0110.mjs";
+import { managedStdioEnvironment } from "./module-0110.mjs";
 import { bridgeStatusOf, editorStateOf, legacyEditorStatus } from "./module-0112.mjs";
-import { registerWindowsMcpIntegration } from "./windows-mcp-integration.mjs";
+import { configureDesktopControl } from "./desktop-control.mjs";
 
 
 // extensions/allde/src/external-mcp-center.ts
@@ -69,7 +69,7 @@ var ExternalMcpCenter = class {
     const command = (id, run) => this.disposables.push(vscode6.commands.registerCommand(id, run));
     command("allde.mcp.open", () => vscode6.commands.executeCommand("aiCustomization.openManagementEditor", "skillCenter"));
     command("allde.mcp.getCatalog", () => this.getCatalog());
-    this.disposables.push(registerWindowsMcpIntegration({vscode:vscode6,catalog:this.catalog,ready:()=>this.ready,getBridge:()=>this.bridge,extensionPath:context.extensionPath}));
+    configureDesktopControl({ extensionPath: context.extensionPath });
     command("allde.mcp.preview", (raw, options) => {
       const native = options?.native;
       if (native !== void 0) {
@@ -219,7 +219,6 @@ var ExternalMcpCenter = class {
     if (runtime.transport === "stdio") {
       const resolved = new vscode6.McpStdioServerDefinition(definition.label, runtime.command, runtime.args, {
         ...runtime.env,
-        ...windowsMcpDirectEnvironment(runtime.command, runtime.args, runtime.env, this.bundledBinDir),
         ...timeout ? { ALLDE_MCP_TIMEOUT_MS: timeout } : {}
       }, version2);
       if (runtime.cwd) resolved.cwd = vscode6.Uri.file(runtime.cwd);

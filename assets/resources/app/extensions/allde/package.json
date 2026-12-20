@@ -497,33 +497,6 @@
           "when": "false"
         }
       ],
-      "view/title": [
-        {
-          "command": "allde.rules.open",
-          "when": "false",
-          "group": "navigation@9"
-        },
-        {
-          "command": "allde.collaboration.open",
-          "when": "false",
-          "group": "navigation@9.5"
-        },
-        {
-          "command": "allde.work.open",
-          "when": "false",
-          "group": "navigation@10"
-        },
-        {
-          "command": "allde.automations.open",
-          "when": "false",
-          "group": "navigation@11"
-        },
-        {
-          "command": "allde.workflows.open",
-          "when": "false",
-          "group": "navigation@11.5"
-        }
-      ],
       "explorer/context": [
         {
           "command": "allde.ai.hide",
@@ -2291,15 +2264,6 @@
         "mac": "cmd+alt+m"
       }
     ],
-    "views": {
-      "explorer": [
-        {
-          "id": "allde.agents",
-          "name": "AllDe Agents",
-          "when": "false"
-        }
-      ]
-    },
     "configurationDefaults": {
       "workbench.iconTheme": "vs-seti",
       "chat.agent.thinkingStyle": "collapsed",
