@@ -11,7 +11,7 @@ import { DisposableStore, MutableDisposable, toDisposable } from "./module-0012.
 import { IActionWidgetService } from "./module-0553.mjs";
 import { showKeepOpenActionMenu } from "./module-2058.mjs";
 import { LRUCache } from "./module-0008.mjs";
-import { CHAT_WIDGET_VIEW_STATE_CACHE_LIMIT, ChatViewId, IChatWidgetService, setModelPreservingInputTypedWhileLoading } from "./module-0981.mjs";
+import { CHAT_WIDGET_VIEW_STATE_CACHE_LIMIT, ChatViewId, ChatViewPaneTarget, IChatWidgetService, setModelPreservingInputTypedWhileLoading } from "./module-0981.mjs";
 import { observableValue } from "./module-0048.mjs";
 import { ChatContextKeys } from "./module-0965.mjs";
 import { Memento } from "./module-1041.mjs";
@@ -653,6 +653,7 @@ registerAllDeWorkbenchControlAndAiBus({
   IChatService,
   IAgentSessionsService,
   IChatWidgetService,
+  ChatViewPaneTarget,
   ILanguageModelsService,
   IStorageService,
   ICommandService

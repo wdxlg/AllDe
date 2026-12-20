@@ -7,6 +7,8 @@
 const MODAL_STYLE_ID = "allde-control-and-aibus-style";
 const AI_PEER_STORAGE_KEY = "allde.aiPeerMessages.v1";
 const AI_PEER_VAR_PREFIX = "allde-ai-peer:";
+const AI_EXCHANGE_JUMP_ORIGIN = "https://allde-ai-bus.local/jump";
+const AI_EXCHANGE_END_HREF = "https://allde-ai-bus.local/end";
 
 const BRIDGE_CSS = `
 /* ===== AllDe 配置修改审批模态弹窗（遵循 --ad-* 设计规范：6/8/12px 圆角、无 --vscode-button-border） ===== */
@@ -213,43 +215,224 @@ const BRIDGE_CSS = `
   outline: none;
 }
 
-/* ===== 跨会话 AI 来信徽章与气泡区分（接收方：Chat & 蓝图节点对话） ===== */
-.interactive-item-container.interactive-request.oc-ai-peer-request .value > .rendered-markdown,
-.interactive-item-container.interactive-request.oc-ai-peer-request .chat-request-bubble {
-  border: 1px solid color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 38%, transparent) !important;
-  background: color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 10%, var(--vscode-chat-requestBubbleBackground, rgba(128,128,128,0.12))) !important;
-  border-radius: 8px !important;
+/* ===== 跨会话 AI 对话：原生引用条 + 正常对话框卡片（收发双向统一 & 点击跳转） ===== */
+.monaco-workbench div.oc-ai-quote-card,
+.monaco-workbench div.oc-ai-exchange-quote {
+  --quote-inset: min(8%, 2.4em);
+  position: relative;
+  overflow: visible;
+  box-sizing: border-box;
+  width: fit-content;
+  min-width: 0;
+  max-width: min(90%, 72ch);
+  border-radius: 8px;
+  background: var(--vscode-chat-requestBubbleBackground, rgba(128, 128, 128, 0.14));
+  color: color-mix(in srgb, var(--vscode-foreground, #cccccc) 86%, transparent);
+  transition: background 90ms ease-out, color 90ms ease-out;
 }
-.oc-ai-peer-origin-banner {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0 0 6px auto;
-  padding: 3px 10px;
-  border-radius: 6px;
-  font-size: 11.5px;
-  line-height: 18px;
-  background: color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 14%, transparent);
-  color: var(--vscode-textLink-foreground, #3794ff);
-  border: 1px solid color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 28%, transparent);
-  max-width: 100%;
+.monaco-workbench div.oc-ai-quote-card:hover,
+.monaco-workbench div.oc-ai-exchange-quote:hover {
+  background: var(--vscode-chat-requestBubbleHoverBackground, color-mix(in srgb, var(--vscode-foreground, #ffffff) 12%, transparent));
+  color: var(--vscode-foreground, #e6e6e6);
+}
+.monaco-workbench div.oc-ai-quote-card {
+  margin: 0 var(--quote-inset) 6px auto;
+}
+.monaco-workbench div.oc-ai-quote-card::before,
+.monaco-workbench div.oc-ai-exchange-quote::before {
+  content: "";
+  position: absolute;
+  bottom: 2px;
+  width: 0.68em;
+  height: 0.68em;
+  box-sizing: border-box;
+  border-top: 2px solid currentColor;
+  opacity: 0.55;
+  pointer-events: none;
+}
+.monaco-workbench div.oc-ai-quote-card::before {
+  inset-inline-end: -1.15em;
+  border-inline-end: 2px solid currentColor;
+  border-start-end-radius: 6px;
+}
+.monaco-workbench div.oc-ai-exchange-quote::before {
+  inset-inline-start: -1.15em;
+  border-inline-start: 2px solid currentColor;
+  border-start-start-radius: 6px;
+}
+.oc-ai-quote-btn,
+.oc-ax-quote-btn,
+.oc-ax-speaker {
+  appearance: none;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
   box-sizing: border-box;
 }
-.oc-ai-peer-origin-banner .codicon {
-  font-size: 13px;
+.oc-ai-quote-btn:focus-visible,
+.oc-ax-quote-btn:focus-visible,
+.oc-ax-speaker:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder, #3794ff);
+  outline-offset: 2px;
+  border-radius: 6px;
 }
-.oc-ai-peer-origin-kind {
-  font-weight: 700;
-  letter-spacing: 0.2px;
+.oc-ai-quote-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 18px;
 }
-.oc-ai-peer-origin-who {
+.oc-aiq-tag {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  height: 17px;
+  border-radius: 6px;
+  font-size: 10.5px;
   font-weight: 600;
+  color: var(--vscode-textLink-foreground, #3794ff);
+  background: color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 14%, transparent);
+}
+.oc-aiq-who {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
   color: var(--vscode-foreground, #e0e0e0);
 }
-.oc-ai-peer-origin-sub {
+.oc-aiq-new {
+  flex: none;
+  padding: 0 5px;
+  height: 16px;
+  line-height: 16px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  color: var(--vscode-descriptionForeground, #9d9d9d);
+  background: color-mix(in srgb, var(--vscode-foreground, #ffffff) 8%, transparent);
+}
+.oc-aiq-arr {
+  flex: none;
+  font-size: 12px !important;
+  opacity: 0.62;
+  transition: opacity 90ms ease-out, color 90ms ease-out, transform 90ms ease-out;
+}
+.oc-ai-quote-card:hover .oc-aiq-arr,
+.oc-ai-exchange-quote:hover .oc-aiq-arr,
+.oc-ax-speaker:hover .oc-aiq-arr {
+  opacity: 1;
+  color: var(--vscode-textLink-foreground, #3794ff);
+  transform: translate(1px, -1px);
+}
+
+/* 发送方：引用块 + 正常回复对话框 */
+.oc-ai-exchange-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin: 10px 0 12px;
+  max-width: 100%;
+}
+.monaco-workbench div.oc-ai-exchange-quote {
+  margin: 0 0 6px var(--quote-inset);
+}
+.oc-ax-quote-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 7px 11px;
+  border-radius: 8px;
+}
+.oc-ax-quote-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  font-size: 11.5px;
+  line-height: 17px;
+}
+.oc-ax-jump-hint {
+  margin-left: auto;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   font-size: 11px;
   color: var(--vscode-descriptionForeground, #9d9d9d);
+  transition: color 90ms ease-out;
+}
+.oc-ai-exchange-quote:hover .oc-ax-jump-hint {
+  color: var(--vscode-textLink-foreground, #3794ff);
+}
+.oc-ax-quote-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--vscode-descriptionForeground, #a6a6a6);
+  word-break: break-word;
+}
+.oc-ai-exchange-reply {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: min(96%, 76ch);
+  padding: 9px 13px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--vscode-chat-requestBubbleBackground, rgba(128, 128, 128, 0.12)) 88%, var(--vscode-foreground, #ffffff) 5%);
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground, #ffffff) 8%, transparent);
+}
+.oc-ax-speaker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 6px;
+  margin: -2px 0 5px -6px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--vscode-descriptionForeground, #9d9d9d);
+  transition: background 90ms ease-out, color 90ms ease-out;
+}
+.oc-ax-speaker:hover {
+  background: color-mix(in srgb, var(--vscode-foreground, #ffffff) 7%, transparent);
+  color: var(--vscode-foreground, #e6e6e6);
+}
+.oc-ax-speaker strong {
+  font-weight: 600;
+  color: var(--vscode-foreground, #e0e0e0);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.oc-ax-speaker-surf {
+  flex: none;
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground, #9d9d9d);
+}
+.oc-ax-reply-body {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--vscode-foreground, #cccccc);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.oc-ax-reply-body > :first-child {
+  margin-top: 0 !important;
+}
+.oc-ax-reply-body > :last-child {
+  margin-bottom: 0 !important;
 }
 `;
 
@@ -468,27 +651,224 @@ export function resolveAiPeerMetaForRequest(element, storageService) {
   return null;
 }
 
+function triggerOpenPeerSession(targetSpec, commandService) {
+  if (!targetSpec) return;
+  try {
+    if (commandService?.executeCommand) {
+      void Promise.resolve(commandService.executeCommand("allde.aiBus.openSession", targetSpec)).catch(() => {});
+      return;
+    }
+    if (typeof globalThis.__ocOpenAiBusSession === "function") {
+      void Promise.resolve(globalThis.__ocOpenAiBusSession(targetSpec)).catch(() => {});
+    }
+  } catch {}
+}
+
 /**
- * 在 Native Chat 与蓝图节点对话中渲染「来自其他 AI 的跨会话消息」顶部身份徽章与专属边框（与人类用户消息明确区分）
+ * 在 Native Chat 与蓝图节点对话中渲染「来自其他 AI 的消息」原生引用来源卡片（支持点击跳转到发送方对话）
  */
-export function renderAllDeAiPeerRequestBadge(rowContainer, valueContainer, element, storageService) {
+export function renderAllDeAiPeerRequestBadge(rowContainer, valueContainer, element, storageService, commandService) {
   if (!rowContainer || !valueContainer) return null;
-  const old = valueContainer.querySelector?.(".oc-ai-peer-origin-banner");
-  if (old) old.remove();
+  for (const old of valueContainer.querySelectorAll?.(".oc-ai-peer-origin-banner, .oc-ai-quote-card") || []) {
+    old.remove();
+  }
   const meta = resolveAiPeerMetaForRequest(element, storageService);
   rowContainer.classList.toggle("oc-ai-peer-request", Boolean(meta));
   if (!meta) return null;
   const doc = valueContainer.ownerDocument || globalThis.document;
   ensureAllDeBridgeStyles(doc);
-  const banner = el(doc, "div", "oc-ai-peer-origin-banner");
-  banner.append(
-    el(doc, "span", "codicon codicon-hubot"),
-    el(doc, "span", "oc-ai-peer-origin-kind", "⇄ 来自 AI"),
-    el(doc, "span", "oc-ai-peer-origin-who", `${meta.surfaceLabel || "AI"} · ${meta.name || "AllDe AI"}`),
-    el(doc, "span", "oc-ai-peer-origin-sub", meta.model ? `(${meta.model} · 非用户本人)` : "（跨会话 AI 消息 · 非用户本人）")
+  const surfLabel = String(meta.surfaceLabel || "AI").trim();
+  const senderName = String(meta.name || "AllDe AI").trim();
+  const fullLabel = senderName.startsWith(surfLabel) ? senderName : `${surfLabel} · ${senderName}`;
+  const card = el(doc, "div", "oc-ai-quote-card");
+  const btn = el(doc, "button", "oc-ai-quote-btn");
+  btn.type = "button";
+  btn.dataset.aiBusTarget = String(meta.sessionId || "");
+  btn.title = `来自 AI 会话「${fullLabel}」· 点击跳转到该对话`;
+  btn.setAttribute("aria-label", btn.title);
+  btn.append(
+    el(doc, "span", "oc-aiq-tag", "AI"),
+    el(doc, "span", "oc-aiq-who", fullLabel),
+    el(doc, "span", "oc-aiq-arr", "↗")
   );
-  valueContainer.prepend(banner);
+  card.onmousedown = (e) => e.stopPropagation();
+  card.onclick = (e) => e.stopPropagation();
+  btn.onclick = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    triggerOpenPeerSession(meta.sessionId || meta, commandService);
+  };
+  card.appendChild(btn);
+  valueContainer.prepend(card);
   return meta;
+}
+
+function parseJumpHref(href) {
+  const s = String(href || "").trim();
+  if (!s.startsWith(AI_EXCHANGE_JUMP_ORIGIN)) return null;
+  try {
+    const u = new URL(s);
+    const target = u.searchParams.get("target") || "";
+    if (!target) return null;
+    return {
+      target,
+      surface: u.searchParams.get("surface") || "AI",
+      name: u.searchParams.get("name") || target,
+      createdNew: u.searchParams.get("new") === "1"
+    };
+  } catch {
+    return null;
+  }
+}
+
+function getAnchorHref(a) {
+  if (!a) return "";
+  return String(a.dataset?.href || a.getAttribute?.("data-href") || a.getAttribute?.("href") || "");
+}
+
+/**
+ * 将发送方回复流中的跨会话引用块 + 回复内容升级为原生引用式对话卡片（点击跳转目标会话）
+ */
+export function hydrateAllDeAiExchangeDom(rootNode, commandService) {
+  if (!rootNode?.querySelectorAll) return false;
+  const doc = rootNode.ownerDocument || globalThis.document;
+  if (!doc) return false;
+  const mdRoot = rootNode.classList?.contains("rendered-markdown")
+    ? rootNode
+    : (rootNode.querySelector(".rendered-markdown") || rootNode);
+
+  let changed = false;
+  // 清理残余空锚点
+  for (const endLink of Array.from(mdRoot.querySelectorAll("a"))) {
+    if (getAnchorHref(endLink) === AI_EXCHANGE_END_HREF && !endLink.closest("blockquote")) {
+      const parentP = endLink.parentElement;
+      if (parentP && parentP.tagName === "P" && parentP.textContent.replace(/\u200b/g, "").trim() === "") {
+        parentP.dataset.ocAiExchangeEnd = "1";
+      }
+    }
+  }
+
+  const quotes = Array.from(mdRoot.querySelectorAll(":scope > blockquote"));
+  for (const bq of quotes) {
+    if (!bq.parentElement || bq.dataset.ocHydrated === "1") continue;
+    const firstLink = bq.querySelector("a");
+    const info = parseJumpHref(getAnchorHref(firstLink));
+    if (!info) continue;
+
+    ensureAllDeBridgeStyles(doc);
+    bq.dataset.ocHydrated = "1";
+    changed = true;
+
+    // 提取发送给对方的引用正文（剔除首行标题链接）
+    const cloneBq = bq.cloneNode(true);
+    const cloneLink = cloneBq.querySelector("a");
+    if (cloneLink) cloneLink.remove();
+    const sentText = String(cloneBq.textContent || "").replace(/^\s+|\s+$/g, "");
+
+    // 收集紧随其后的回复节点，直到遇到结束标记或下一张跨会话引用块
+    const replyNodes = [];
+    let cursor = bq.nextSibling;
+    while (cursor) {
+      const next = cursor.nextSibling;
+      if (cursor.nodeType === 1) {
+        const elNode = cursor;
+        if (elNode.dataset?.ocAiExchangeEnd === "1") {
+          elNode.remove();
+          break;
+        }
+        if (elNode.tagName === "BLOCKQUOTE") {
+          const nextLink = elNode.querySelector("a");
+          if (parseJumpHref(getAnchorHref(nextLink))) break;
+        }
+        const inlineEnd = Array.from(elNode.querySelectorAll?.("a") || []).find((a) => getAnchorHref(a) === AI_EXCHANGE_END_HREF);
+        if (inlineEnd) {
+          inlineEnd.remove();
+          if (String(elNode.textContent || "").replace(/\u200b/g, "").trim()) {
+            replyNodes.push(elNode);
+          } else {
+            elNode.remove();
+          }
+          break;
+        }
+      }
+      replyNodes.push(cursor);
+      cursor = next;
+    }
+
+    const fullLabel = info.name.startsWith(info.surface) ? info.name : `${info.surface} · ${info.name}`;
+    const card = el(doc, "div", "oc-ai-exchange-card");
+
+    // 1. 顶部引用发送卡（点击跳转到目标对话）
+    const quoteWrap = el(doc, "div", "oc-ai-exchange-quote");
+    const quoteBtn = el(doc, "button", "oc-ax-quote-btn");
+    quoteBtn.type = "button";
+    quoteBtn.dataset.aiBusTarget = info.target;
+    quoteBtn.title = `跳转到「${fullLabel}」`;
+    quoteBtn.setAttribute("aria-label", quoteBtn.title);
+
+    const quoteTop = el(doc, "div", "oc-ax-quote-top");
+    quoteTop.append(
+      el(doc, "span", "oc-aiq-tag", "发往 AI"),
+      el(doc, "span", "oc-aiq-who", fullLabel)
+    );
+    if (info.createdNew) {
+      quoteTop.appendChild(el(doc, "span", "oc-aiq-new", "新建"));
+    }
+    const jumpHint = el(doc, "span", "oc-ax-jump-hint");
+    jumpHint.append(
+      el(doc, "span", "", "查看对话"),
+      el(doc, "span", "oc-aiq-arr", "↗")
+    );
+    quoteTop.appendChild(jumpHint);
+    quoteBtn.appendChild(quoteTop);
+
+    if (sentText) {
+      const sentEl = el(doc, "div", "oc-ax-quote-text", sentText);
+      sentEl.title = sentText;
+      quoteBtn.appendChild(sentEl);
+    }
+
+    quoteBtn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      triggerOpenPeerSession(info.target, commandService);
+    };
+    quoteWrap.appendChild(quoteBtn);
+    card.appendChild(quoteWrap);
+
+    // 2. 下方正常回复对话框
+    const replyWrap = el(doc, "div", "oc-ai-exchange-reply");
+    const speakerBtn = el(doc, "button", "oc-ax-speaker");
+    speakerBtn.type = "button";
+    speakerBtn.dataset.aiBusTarget = info.target;
+    speakerBtn.title = `来自「${fullLabel}」的回复 · 点击跳转对话`;
+    speakerBtn.append(
+      el(doc, "span", "codicon codicon-comment-discussion"),
+      el(doc, "strong", "", info.name),
+      el(doc, "span", "oc-ax-speaker-surf", `· ${info.surface}`),
+      el(doc, "span", "oc-aiq-arr", "↗")
+    );
+    speakerBtn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      triggerOpenPeerSession(info.target, commandService);
+    };
+    replyWrap.appendChild(speakerBtn);
+
+    const replyBody = el(doc, "div", "oc-ax-reply-body");
+    for (const n of replyNodes) {
+      replyBody.appendChild(n);
+    }
+    replyWrap.appendChild(replyBody);
+    card.appendChild(replyWrap);
+
+    bq.replaceWith(card);
+  }
+
+  for (const leftover of Array.from(mdRoot.querySelectorAll('[data-oc-ai-exchange-end="1"]'))) {
+    leftover.remove();
+  }
+  return changed;
 }
 
 // ==================== 3. 注册工作台命令（allde.control.* 与 allde.chat.aiBus） ====================
@@ -595,6 +975,7 @@ export function registerAllDeWorkbenchControlAndAiBus({
   IChatService,
   IAgentSessionsService,
   IChatWidgetService,
+  ChatViewPaneTarget,
   ILanguageModelsService,
   IStorageService,
   ICommandService
@@ -636,6 +1017,7 @@ export function registerAllDeWorkbenchControlAndAiBus({
     const lms = accessor.get(ILanguageModelsService);
     const storage = accessor.get(IStorageService);
     const commands = accessor.get(ICommandService);
+    globalThis.__ocOpenAiBusSession ??= (targetSpec) => commands.executeCommand("allde.aiBus.openSession", targetSpec);
 
     const resolveModelId = async (modelSpec) => {
       if (!modelSpec) return "";
@@ -729,7 +1111,10 @@ export function registerAllDeWorkbenchControlAndAiBus({
       if (!resStr) throw new Error("缺少 sessionResource。");
       const loaded = await acquireSessionModel(resStr);
       if (!loaded?.model) throw new Error("找不到该 Chat 会话。");
-      await widgetService.openSession?.(loaded.model.sessionResource);
+      const widget = ChatViewPaneTarget
+        ? await widgetService.openSession?.(loaded.model.sessionResource, ChatViewPaneTarget, { revealIfOpened: true })
+        : await widgetService.openSession?.(loaded.model.sessionResource);
+      try { widget?.focusInput?.(); } catch {}
       return { ok: true, sessionResource: resStr };
     }
 

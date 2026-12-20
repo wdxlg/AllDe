@@ -593,7 +593,8 @@ async function activate(context) {
     vscode22.commands.registerCommand("allde.control.resolvePrompt", (arg) => selfControlHost.resolveControlPrompt(arg || {})),
     vscode22.commands.registerCommand("allde.control.activePrompts", () => selfControlHost.getActiveControlPrompts()),
     vscode22.commands.registerCommand("allde.aiBus.listSessions", (surface) => aiBusHost.listAllSessions(typeof surface === "string" ? surface : "")),
-    vscode22.commands.registerCommand("allde.aiBus.execute", (args, ctx) => aiBusHost.execute(args || {}, ctx || {}))
+    vscode22.commands.registerCommand("allde.aiBus.execute", (args, ctx) => aiBusHost.execute(args || {}, ctx || {})),
+    vscode22.commands.registerCommand("allde.aiBus.openSession", (target) => aiBusHost.openSession(target))
   );
   const participant = registerAllDeNativeChat(context, runtime, output2, {
     allde: apiModelProvider

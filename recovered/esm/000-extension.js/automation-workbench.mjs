@@ -1301,6 +1301,10 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         if(cmd==='compactNow'){return await teamAction('teamSend',{channel:ch,text:'/compact'});}
         return {ok:true};
       }
+      case 'teamOpenPeerSession':{
+        if(input?.target)await vscode.commands.executeCommand('allde.aiBus.openSession',input.target);
+        return {ok:true};
+      }
       case 'teamTools':{
         const value=teamLoad(id),ch=String(input?.channel||'group');
         const allMcp=await mcpToolsAll();
@@ -1745,7 +1749,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
             case 'setSurfacePersona':value=await service.setSurfacePersona(input.surface,input.personaId,input.expected_version);break;
             case 'previewRules':value=service.previewEffective(selected[page],input);break;
             case 'setNativeTaskReviewRequired':value=await service.setNativeTaskReviewRequired(input.required,input.expected_version);break;
-            case 'teamInteractionRespond':case 'teamChatPermRule':case 'teamChatSubagents':case 'teamSlashList':case 'teamReadImage':case 'teamOpenDiff':case 'teamSteer':case 'teamContinueTurn':case 'teamMsgAction':case 'teamMoreCmd':case 'teamLayout':case 'teamEdge':case 'teamEdges':case 'teamPresetSave':case 'teamPresetApply':case 'teamPresetDelete':case 'teamPresetDefault':case 'teamDeleteMember':case 'teamMode':case 'teamOpenChat':case 'teamVoice':case 'teamVoiceMenu':case 'teamTools':case 'teamToolsSet':case 'teamAttachContext':case 'teamCtxState':case 'teamCtxSearch':case 'teamCtxPick':case 'teamCtxRead':case 'teamChatRoot':case 'teamChatPerm':case 'teamChatPersona':case 'teamSandbox':case 'teamRevealRoot':case 'teamPermScope':case 'teamSend':case 'teamStop':case 'teamSubView':case 'teamSubSend':case 'teamSubStop':case 'teamClearChat':case 'teamThreadNew':case 'teamThreadRename':case 'teamThreadDelete':case 'teamMemberSettings':case 'teamMemberAvatar':case 'teamDeleteSubagent':case 'teamRules':case 'portProvider':case 'portProviderMove':case 'portProviderDelete':case 'portFeed':case 'portUnfeed':case 'portFeedMode':case 'portBoardClear':case 'teamGroups':case 'teamCollapse':case 'portProviderFlags':case 'portFeedVia':value=await teamAction(message.action,input);break;
+            case 'teamOpenPeerSession':case 'teamInteractionRespond':case 'teamChatPermRule':case 'teamChatSubagents':case 'teamSlashList':case 'teamReadImage':case 'teamOpenDiff':case 'teamSteer':case 'teamContinueTurn':case 'teamMsgAction':case 'teamMoreCmd':case 'teamLayout':case 'teamEdge':case 'teamEdges':case 'teamPresetSave':case 'teamPresetApply':case 'teamPresetDelete':case 'teamPresetDefault':case 'teamDeleteMember':case 'teamMode':case 'teamOpenChat':case 'teamVoice':case 'teamVoiceMenu':case 'teamTools':case 'teamToolsSet':case 'teamAttachContext':case 'teamCtxState':case 'teamCtxSearch':case 'teamCtxPick':case 'teamCtxRead':case 'teamChatRoot':case 'teamChatPerm':case 'teamChatPersona':case 'teamSandbox':case 'teamRevealRoot':case 'teamPermScope':case 'teamSend':case 'teamStop':case 'teamSubView':case 'teamSubSend':case 'teamSubStop':case 'teamClearChat':case 'teamThreadNew':case 'teamThreadRename':case 'teamThreadDelete':case 'teamMemberSettings':case 'teamMemberAvatar':case 'teamDeleteSubagent':case 'teamRules':case 'portProvider':case 'portProviderMove':case 'portProviderDelete':case 'portFeed':case 'portUnfeed':case 'portFeedMode':case 'portBoardClear':case 'teamGroups':case 'teamCollapse':case 'portProviderFlags':case 'portFeedVia':value=await teamAction(message.action,input);break;
             /* model-picker-unify-20261218: 协作页的模型选择改用工作台共享模型选择器（与 Chat 输入框同一个组件） */
             case 'pickModelShared':value=(await vscode.commands.executeCommand('allde.chat.pickModel',{
               webviewAnchor:input.webviewAnchor,current:input.current&&typeof input.current==='object'?input.current:undefined,
@@ -1946,6 +1950,18 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
           text: String(m.text || '')
         }));
       return { teamId: id, teamName: ocTeamName(id), channel: channel || 'group', busy: !!teamBusyAny(id), messages: msgs };
+    },
+    async openConversation({ teamId, channel = 'group' } = {}) {
+      const id = teamId || selected.collaboration || teamsReg().current || 'global';
+      const ch = String(channel || 'group');
+      if (selected.collaboration !== id) teamSelect(id);
+      await open('collaboration');
+      const sendSel = () => {
+        try { panels.get('collaboration')?.webview?.postMessage({ type: 'selectChannel', channel: ch }); } catch {}
+      };
+      sendSel();
+      setTimeout(sendSel, 180)?.unref?.();
+      return { ok: true, teamId: id, channel: ch };
     },
     async createConversation({ teamId, title, workspace, persona, member, openInUi } = {}) {
       const id = teamId || selected.collaboration;

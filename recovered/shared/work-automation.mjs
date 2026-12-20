@@ -1049,7 +1049,15 @@ export function registerWorkAndAutomations(context, bridge, output) {
     }
     if (page === 'workflows') switch (action) {
       // Route, approvals and canvas travel together; no user data in the HTML.
-      case 'blueprintOpen': return { board: await blueprintHost().handle({ op: 'state' }), page: snapshot(page) };
+      case 'blueprintOpen': {
+        const openNode = pendingBlueprintNodeOpen && (Date.now() - pendingBlueprintNodeOpen.at < 15000) ? pendingBlueprintNodeOpen : null;
+        pendingBlueprintNodeOpen = null;
+        return { board: await blueprintHost().handle({ op: 'state' }), page: snapshot(page), openNode };
+      }
+      case 'blueprintOpenSession': {
+        if (input?.target) await vscode.commands.executeCommand('allde.aiBus.openSession', input.target);
+        return { ok: true };
+      }
       case 'blueprint': return blueprintHost().handle(input);
       case 'pickHistory': {
         // Resolve the records here: a Webview can choose a scope, not inject picker items.
@@ -1196,25 +1204,51 @@ export function registerWorkAndAutomations(context, bridge, output) {
   // allde-media-20261210：编辑区网页预览（allde.webPreview.open），运行图 / 协作 / 对话里的网页链接共用
   try { registerWebPreview(context); } catch (error) { log('网页预览注册失败：' + (error?.message || error)); }
 
+  let pendingBlueprintNodeOpen = null;
+  const focusBlueprintNodeInUi = async (projectId, nodeId, boardSnap) => {
+    rgFocus = { kind: 'blueprint', at: Date.now() };
+    pendingBlueprintNodeOpen = projectId && nodeId ? { projectId, nodeId, at: Date.now() } : null;
+    try { await open('workflows'); } catch {}
+    if (projectId && nodeId) {
+      const sendFocus = () => {
+        try { panels.get('workflows')?.webview?.postMessage({ type: 'openBlueprintNode', projectId, nodeId, board: boardSnap }); } catch {}
+      };
+      sendFocus();
+      setTimeout(sendFocus, 220)?.unref?.();
+    }
+  };
   const blueprintBusProxy = {
     inspect: () => blueprintHost().busApi.inspect(),
     describeNode: (key) => blueprintHost().busApi.describeNode(key),
     listConversations: () => blueprintHost().busApi.listConversations(),
     readConversation: (key, limit) => blueprintHost().busApi.readConversation(key, limit),
+    async openConversation(key) {
+      const res = await blueprintHost().busApi.openConversation(key);
+      await focusBlueprintNodeInUi(res.projectId, res.nodeId, res.board);
+      return res;
+    },
     async createConversation(opts = {}) {
       const res = await blueprintHost().busApi.createConversation(opts);
       if (opts.openInUi) {
-        rgFocus = { kind: 'blueprint', at: Date.now() };
-        try { await open('workflows'); } catch {}
+        const nodeId = String(res.nodeKey || '').split(':')[1] || '';
+        await focusBlueprintNodeInUi(res.projectId, nodeId);
       }
       return res;
     },
     async sendToNode(opts = {}) {
-      if (opts.openInUi) {
+      if (opts.openInUi && opts.nodeKey) {
+        const [pId, nId] = String(opts.nodeKey).split(':');
+        await focusBlueprintNodeInUi(pId, nId);
+      } else if (opts.openInUi) {
         rgFocus = { kind: 'blueprint', at: Date.now() };
         try { await open('workflows'); } catch {}
       }
-      return await blueprintHost().busApi.sendToNode(opts);
+      const res = await blueprintHost().busApi.sendToNode(opts);
+      if (opts.openInUi && res?.nodeKey) {
+        const [pId, nId] = String(res.nodeKey).split(':');
+        await focusBlueprintNodeInUi(pId, nId);
+      }
+      return res;
     },
     mutate: (action, args) => blueprintHost().busApi.mutate(action, args)
   };

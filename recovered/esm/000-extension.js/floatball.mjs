@@ -346,6 +346,17 @@ function ocRegisterFloatBall(context, output2) {
       try { await exec("allde.chat.focusWindow"); } catch {}
       return sendJson(res, 200, { ok: true });
     }
+    if (p === "/fb/api/open-session" && method === "POST") {
+      const b = await readBody(req, 64 * 1024);
+      const target = b?.target;
+      if (!target) throw new OcFbHttpError(400, "缺少目标会话标识。");
+      const r = await exec("allde.aiBus.openSession", target);
+      const tid = typeof target === "string" ? target : String(target?.sessionId || target?.target || "");
+      if (!tid.startsWith("floatball")) {
+        try { await exec("allde.chat.focusWindow"); } catch {}
+      }
+      return sendJson(res, 200, { ok: true, result: r || null });
+    }
     if (p === "/fb/api/manage-providers" && method === "POST") {
       await exec("allde.chat.floatBall", { action: "manageProviders" });
       return sendJson(res, 200, { ok: true });
@@ -825,6 +836,14 @@ function ocRegisterFloatBall(context, output2) {
     disposables.push(vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("allde.floatBall.enabled")) sbUpdate(); }));
   } catch (e) { log("状态栏按钮创建失败：" + (e instanceof Error ? e.message : String(e))); }
 
+  const openFloatBallPanel = async () => {
+    await enable();
+    const st = readJson(F.status);
+    if (!st || st.panelVisible !== true) {
+      sendCommand("panel");
+    }
+    return { ok: true };
+  };
   // ---- 命令 ----
   const enable = async () => { if (conf().get("enabled", true) === false) { await conf().update("enabled", true, vscode.ConfigurationTarget.Global); writeConfig(); await delay(900); } };
   disposables.push(
@@ -858,12 +877,13 @@ function ocRegisterFloatBall(context, output2) {
       }
     }
     if (openInUi) {
-      try { await enable(); sendCommand("panel"); } catch {}
+      try { await openFloatBallPanel(); } catch {}
     }
     return { key: temporary.key, sessionResource: temporary.sessionResource };
   });
 
   globalThis.__ocFloatBallBusApi = {
+    openPanel: openFloatBallPanel,
     status: () => ({
       port,
       panelUrl: port ? `http://127.0.0.1:${port}/fb/panel?t=${token}` : "",

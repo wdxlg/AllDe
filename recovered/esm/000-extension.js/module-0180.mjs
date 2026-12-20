@@ -1413,13 +1413,14 @@ function createToolPresentation(invocation, output2, options) {
     const a = invocation.args && typeof invocation.args === "object" ? invocation.args : {};
     const isBus = invocation.toolName === "allde_ai_chat";
     const act = String(a.action || (isBus ? "list" : "inspect"));
+    const targetShort = a.title || a.member || a.target || a.target_surface || "目标会话";
     const title = isBus
       ? (act === "send"
-          ? `${options.isComplete ? "跨会话 AI 对话完成" : "正在与其他 AI 对话"} · ${a.title || a.target || a.target_surface || "目标会话"}`
+          ? `${options.isComplete ? "跨会话对话" : "正在对话"} · ${targetShort}`
           : act === "create"
-            ? `${options.isComplete ? "已新建跨模块对话" : "正在新建对话"} · ${a.title || a.target_surface || "chat"}`
-            : `${options.isComplete ? "已查询可互通 AI 会话" : "正在查询可互通 AI 会话"}`)
-      : `${options.isComplete ? "AllDe 配置操作完成" : "正在请求 AllDe 配置操作"} · ${a.domain || "overview"} (${act})`;
+            ? `${options.isComplete ? "新建对话" : "正在新建对话"} · ${targetShort}`
+            : `${options.isComplete ? "查看可互通会话" : "正在查询会话"}`)
+      : `${options.isComplete ? "配置变更已处理" : "请求修改配置"} · ${a.domain || "overview"}`;
     const outStr = typeof output2 === "string" ? output2 : "";
     return {
       title: options.isError ? `${title} · 未通过` : title,
@@ -1430,8 +1431,8 @@ function createToolPresentation(invocation, output2, options) {
         presentationKind: "generic",
         isError: Boolean(options.isError),
         durationMs: options.durationMs,
-        summary: isBus && act === "send" && a.message ? `发送：${String(a.message).slice(0, 120)}` : undefined,
-        detailsLabel: isBus ? "跨 AI 对话详情" : "配置审批与变更详情"
+        summary: undefined,
+        detailsLabel: isBus ? "调用记录" : "审批与变更详情"
       }
     };
   }

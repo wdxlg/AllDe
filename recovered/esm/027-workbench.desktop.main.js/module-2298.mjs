@@ -56,6 +56,7 @@ import { IChatService } from "./module-0972.mjs";
 import { ITextModelService } from "./module-0081.mjs";
 import { IWebviewService } from "./module-1042.mjs";
 import { ocIsWidgetLanguage, ocEnsureReplyEnhanceStyles, ocHydrateCalloutColors, OcInlineWidgetPart, OcDocCardPart, ocIsDocCardCandidate } from "./allde-reply-enhance.mjs";
+import { hydrateAllDeAiExchangeDom } from "./allde-workbench-bridge.mjs";
 import { IClipboardService } from "./module-0487.mjs";
 
 
@@ -112,9 +113,30 @@ var ChatMarkdownContentPart = class extends Disposable {
     // hark-file-preview3: 回复正文里的文件链接（[name](file:///... 或 E:/...)）左键 = 预览层，和引用、产物卡片一致；中键 / 带修饰键 / 带行号的链接仍按原方式打开
     this._register(addDisposableListener(this.domNode, "click", (e) => {
       try {
+        const busBtn = e.target?.closest?.("[data-ai-bus-target]");
+        if (busBtn && this.domNode.contains(busBtn)) {
+          const target = String(busBtn.dataset.aiBusTarget || "").trim();
+          if (target) {
+            e.preventDefault();
+            e.stopPropagation();
+            globalThis.__ocOpenAiBusSession?.(target);
+            return;
+          }
+        }
         const a = e.target?.closest?.("a[data-href]");
-        if (!a || !this.domNode.contains(a) || !ocFpIsPlainOpen(e)) return;
+        if (!a || !this.domNode.contains(a)) return;
         const href = String(a.dataset.href || "");
+        if (href.startsWith("https://allde-ai-bus.local/")) {
+          e.preventDefault();
+          e.stopPropagation();
+          try {
+            const u = new URL(href);
+            const target = u.searchParams.get("target");
+            if (target) globalThis.__ocOpenAiBusSession?.(target);
+          } catch {}
+          return;
+        }
+        if (!ocFpIsPlainOpen(e)) return;
         let uri;
         if (/^file:/i.test(href)) uri = URI.parse(href);
         else if (/^[a-zA-Z]:[\\/]/.test(href) || /^\\\\[^\\]/.test(href)) uri = URI.file(href.replace(/#.*$/, ""));
@@ -406,6 +428,7 @@ var ChatMarkdownContentPart = class extends Disposable {
       store.add(wrapTablesWithScrollable(this.domNode, layoutParticipants));
       ocEnsureReplyEnhanceStyles(this.domNode.ownerDocument);
       ocHydrateCalloutColors(this.domNode);
+      hydrateAllDeAiExchangeDom(this.domNode);
       this.domNode.dataset.ocStreaming = (!isResponseVM(element) || element.isComplete) ? "0" : "1";
       globalThis.__ocRestampMarkdownDom?.(this.domNode);
       dispose(reusableOutputCodeBlockRefs.values());

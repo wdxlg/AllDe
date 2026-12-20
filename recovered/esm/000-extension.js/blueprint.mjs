@@ -1261,6 +1261,21 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
         turns: msgs
       };
     },
+    async openConversation(key) {
+      const found = findByNodeKey(key);
+      if (!found) throw new Error(`找不到蓝图节点：${key}`);
+      const { p, n } = found;
+      if (current?.id !== p.id) {
+        await handle({ op: 'select', id: p.id });
+      }
+      return {
+        ok: true,
+        projectId: p.id,
+        nodeId: n.id,
+        nodeKey: nodeKey(p, n),
+        board: await handle({ op: 'state' })
+      };
+    },
     async createConversation({ goal, mode = 'direct', workspace, persona, model } = {}) {
       const rootDir = workspace && path.isAbsolute(workspace) && fs.existsSync(workspace) ? workspace : rootNow();
       picked.add(rootDir);

@@ -11,7 +11,7 @@
 // 画布操作和原来一样：滚轮缩放（以光标为中心）、Shift+滚轮横移、拖空白处平移（中键 / 空格+拖也行）、拖节点挪位置、「.」适应画布、右下角缩放条和小地图、Esc 关详情。
 const vscode = acquireVsCodeApi(), $ = (id) => document.getElementById(id), pending = new Map();
 const saved = vscode.getState() || {};
-let opening = true, queuedPage, queuedBoard;
+let opening = true, queuedPage, queuedBoard, queuedOpenNode;
 let seq = 0, src = saved.src && saved.src.key ? saved.src : null, lastFocusAt = saved.lastFocusAt || 0;
 let graph = null, graphSig = '', L = null, view = null, userMoved = false, spaceDown = false, gTimer = 0, busy = false;
 let moved = {}; // 节点手动挪过的位置（本次打开有效）
@@ -73,6 +73,16 @@ window.addEventListener('message', (ev) => {
     if (opening) queuedBoard = m.value;
     else board?.receive(m.value);
   }
+  if (m.type === 'openBlueprintNode' && m.projectId && m.nodeId) {
+    if (opening) {
+      if (m.board) queuedBoard = m.board;
+      queuedOpenNode = { projectId: m.projectId, nodeId: m.nodeId };
+    } else {
+      if (m.board) board?.receive(m.board);
+      if ($('bp-app').hidden) switchPage(false);
+      board?.returnToNode(m.projectId, m.nodeId);
+    }
+  }
 });
 
 function applyPage(page, initial = false) {
@@ -90,13 +100,21 @@ function applyPage(page, initial = false) {
 async function openBlueprint() {
   opening = true;
   try {
-    const { board: initial, page } = await call('blueprintOpen');
+    const { board: initial, page, openNode } = await call('blueprintOpen');
     applyPage(queuedPage?.focus?.at > page?.focus?.at ? queuedPage : page, true);
+    if (openNode && !queuedOpenNode) queuedOpenNode = openNode;
     return queuedBoard && queuedBoard.revision >= initial.revision ? queuedBoard : initial;
   } finally {
+    const targetNode = queuedOpenNode;
     opening = false;
-    queuedBoard = queuedPage = undefined;
+    queuedBoard = queuedPage = queuedOpenNode = undefined;
     document.body.removeAttribute('data-bp-opening');
+    if (targetNode?.projectId && targetNode?.nodeId) {
+      requestAnimationFrame(() => {
+        if ($('bp-app').hidden) switchPage(false);
+        board?.returnToNode(targetNode.projectId, targetNode.nodeId);
+      });
+    }
   }
 }
 

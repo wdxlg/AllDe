@@ -2182,6 +2182,9 @@ var ChatListItemRenderer = class extends Disposable {
     this.contextKeyService = contextKeyService;
     this.themeService = themeService;
     this.commandService = commandService;
+    if (commandService?.executeCommand) {
+      globalThis.__ocOpenAiBusSession ??= (targetSpec) => commandService.executeCommand("allde.aiBus.openSession", targetSpec);
+    }
     this.hoverService = hoverService;
     this.chatWidgetService = chatWidgetService;
     this.chatEntitlementService = chatEntitlementService;
@@ -3788,7 +3791,7 @@ var ChatListItemRenderer = class extends Disposable {
       try {
         this._ocAiPeerStorage ??= this.instantiationService.invokeFunction((accessor) => accessor.get(IStorageService));
       } catch {}
-      renderAllDeAiPeerRequestBadge(templateData.rowContainer, templateData.value, element, this._ocAiPeerStorage);
+      renderAllDeAiPeerRequestBadge(templateData.rowContainer, templateData.value, element, this._ocAiPeerStorage, this.commandService);
     }
     const isFirstRequest = this.viewModel?.model.getRequests()[0]?.id === element.id;
     if (!isStickyScrollRow && (element.origin || this.environmentService.isSessionsWindow && isFirstRequest)) {

@@ -216,7 +216,13 @@
     const req = el("div", t.fromAi ? "req ai-peer" : "req");
     req.dataset.k = ocHash(JSON.stringify([user, t.attachments || null, t.fromAi || null]));
     if (t.fromAi && typeof t.fromAi === "object") {
-      req.appendChild(el("div", "ai-peer-badge", `<span>⇄ 来自 AI · ${esc(t.fromAi.surfaceLabel || "AI")} · <strong>${esc(t.fromAi.name || "AllDe AI")}</strong></span><span class="sub">非用户本人</span>`));
+      const surf = String(t.fromAi.surfaceLabel || "AI").trim();
+      const sName = String(t.fromAi.name || "AllDe AI").trim();
+      const whoLabel = sName.startsWith(surf) ? sName : `${surf} · ${sName}`;
+      const peerId = String(t.fromAi.sessionId || "");
+      const qCard = el("div", "fb-ai-quote-card");
+      qCard.innerHTML = `<button type="button" class="fb-ai-quote-btn"${peerId ? ` data-open-peer="${esc(peerId)}"` : ""} title="${esc(`来自 AI 会话「${whoLabel}」· 点击跳转`)}"><span class="fb-aiq-tag">AI</span><span class="fb-aiq-who">${esc(whoLabel)}</span><span class="fb-aiq-arr">↗</span></button>`;
+      req.appendChild(qCard);
     }
     const b = el("div", "b");
     if (user.length > 600) {
@@ -270,9 +276,70 @@
     if (t.state === "failed") body.insertAdjacentHTML("beforeend", `<div class="note err">${VI.error}<div>${esc(t.error || "这一轮回复失败了。")}</div></div>`);
     if (t.state === "cancelled") body.insertAdjacentHTML("beforeend", `<div class="muted">已停止</div>`);
     if (t.state === "input") body.insertAdjacentHTML("beforeend", `<div class="muted">等待你的回答 / 确认…</div>`);
+    hydrateFbAiExchanges(body);
     res.appendChild(body);
     d.appendChild(res);
     return d;
+  }
+  function hydrateFbAiExchanges(mdRoot) {
+    if (!mdRoot) return;
+    const JUMP_PRE = "https://allde-ai-bus.local/jump";
+    const END_HREF = "https://allde-ai-bus.local/end";
+    for (const a of Array.from(mdRoot.querySelectorAll("a"))) {
+      if (a.getAttribute("href") === END_HREF && !a.closest("blockquote")) {
+        const p = a.parentElement;
+        if (p && p.tagName === "P" && p.textContent.replace(/\u200b/g, "").trim() === "") p.dataset.fbAxEnd = "1";
+      }
+    }
+    for (const bq of Array.from(mdRoot.querySelectorAll(":scope > blockquote"))) {
+      const firstA = bq.querySelector("a");
+      const href = firstA ? String(firstA.getAttribute("href") || "") : "";
+      if (!href.startsWith(JUMP_PRE)) continue;
+      let target = "", surface = "AI", name = "目标会话", isNew = false;
+      try {
+        const u = new URL(href);
+        target = u.searchParams.get("target") || "";
+        surface = u.searchParams.get("surface") || "AI";
+        name = u.searchParams.get("name") || target;
+        isNew = u.searchParams.get("new") === "1";
+      } catch { continue; }
+      if (!target) continue;
+      const clone = bq.cloneNode(true);
+      clone.querySelector("a")?.remove();
+      const sentText = String(clone.textContent || "").trim();
+      const replyNodes = [];
+      let cur = bq.nextSibling;
+      while (cur) {
+        const nxt = cur.nextSibling;
+        if (cur.nodeType === 1) {
+          if (cur.dataset?.fbAxEnd === "1") { cur.remove(); break; }
+          if (cur.tagName === "BLOCKQUOTE" && String(cur.querySelector("a")?.getAttribute("href") || "").startsWith(JUMP_PRE)) break;
+          const endIn = Array.from(cur.querySelectorAll("a")).find((x) => x.getAttribute("href") === END_HREF);
+          if (endIn) {
+            endIn.remove();
+            if (cur.textContent.replace(/\u200b/g, "").trim()) replyNodes.push(cur); else cur.remove();
+            break;
+          }
+        }
+        replyNodes.push(cur);
+        cur = nxt;
+      }
+      const whoLabel = name.startsWith(surface) ? name : `${surface} · ${name}`;
+      const card = el("div", "fb-ai-exchange-card");
+      const qWrap = el("div", "fb-ai-exchange-quote");
+      qWrap.innerHTML = `<button type="button" class="fb-ax-quote-btn" data-open-peer="${esc(target)}" title="${esc(`跳转到「${whoLabel}」`)}"><span class="fb-ax-top"><span class="fb-aiq-tag">发往 AI</span><span class="fb-aiq-who">${esc(whoLabel)}</span>${isNew ? '<span class="fb-aiq-new">新建</span>' : ""}<span class="fb-ax-hint">查看 ↗</span></span>${sentText ? `<span class="fb-ax-sent">${esc(sentText)}</span>` : ""}</button>`;
+      const rWrap = el("div", "fb-ai-exchange-reply");
+      const spk = el("button", "fb-ax-speaker");
+      spk.type = "button";
+      spk.dataset.openPeer = target;
+      spk.innerHTML = `<strong>${esc(name)}</strong><span class="fb-ax-surf">· ${esc(surface)}</span><span class="fb-aiq-arr">↗</span>`;
+      const rBody = el("div", "fb-ax-body");
+      for (const n of replyNodes) rBody.appendChild(n);
+      rWrap.append(spk, rBody);
+      card.append(qWrap, rWrap);
+      bq.replaceWith(card);
+    }
+    for (const left of Array.from(mdRoot.querySelectorAll('[data-fb-ax-end="1"]'))) left.remove();
   }
   function renderApprovals() {
     const owner = panelOwner();
@@ -448,6 +515,24 @@
     while (a.childNodes.length > nb.length) a.lastChild.remove();
   }
   $("turns").addEventListener("click", (e) => {
+    const peerBtn = e.target.closest("[data-open-peer]");
+    if (peerBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const target = peerBtn.dataset.openPeer || "";
+      if (target) api("/fb/api/open-session", { target }).catch((err) => toast(err.message, true));
+      return;
+    }
+    const busLink = e.target.closest('a[href^="https://allde-ai-bus.local/"]');
+    if (busLink) {
+      e.preventDefault();
+      e.stopPropagation();
+      try {
+        const t = new URL(busLink.getAttribute("href")).searchParams.get("target");
+        if (t) api("/fb/api/open-session", { target: t }).catch((err) => toast(err.message, true));
+      } catch {}
+      return;
+    }
     const sm = e.target.closest("summary");
     if (sm && sm.parentElement && sm.parentElement.nodeName === "DETAILS") sm.parentElement.dataset.u = "1";
     const b = e.target.closest("button[data-copy]");

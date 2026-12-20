@@ -1245,7 +1245,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
   const baseName=p=>{const parts=String(p||'').split(/[\\/]/).filter(Boolean);return parts.length?parts[parts.length-1]:String(p||'');};
   const relTime=t=>{const d=Date.parse(t);if(!d)return '';const now=new Date(),x=new Date(d);if(x.toDateString()===now.toDateString())return x.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});const y=new Date(now);y.setDate(now.getDate()-1);if(x.toDateString()===y.toDateString())return '昨天';return (x.getMonth()+1)+'/'+x.getDate();};
   let convEdit=null,dmOpen=null,freshCh=null;
-  function avatar(id,small){const isAi=String(id).startsWith('ai:'),sub=String(id).startsWith('sub:'),s=sub?subs().find(x=>'sub:'+x.id===id):null;const node=el('span',id==='user'?'我':id==='group'?'#':isAi?'⇄':initial(sub?(s?.name||'?'):memberName(id)),'tc-avatar-chip'+(sub?' sub':'')+(isAi?' ai-peer':'')+(small?' small':''));node.style.background=id==='user'?'var(--vscode-button-background)':id==='group'?'var(--oc-muted)':isAi?'color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 22%, transparent)':sub?'transparent':colorOf(id);if(isAi)node.style.color='var(--vscode-textLink-foreground, #3794ff)';if(sub)node.style.borderColor=s?colorOf(s.parentId):'var(--oc-muted)';if(sub&&s)node.style.color=colorOf(s.parentId);const av=!sub&&!isAi&&id!=='user'&&id!=='group'?avatarUrl(id):'';if(av){node.textContent='';node.classList.add('has-img');node.style.background=`center / cover no-repeat url("${av}")`;}return node;}
+  function avatar(id,small){const isAi=String(id).startsWith('ai:'),sub=String(id).startsWith('sub:'),s=sub?subs().find(x=>'sub:'+x.id===id):null;const node=el('span',id==='user'?'我':id==='group'?'#':isAi?'AI':initial(sub?(s?.name||'?'):memberName(id)),'tc-avatar-chip'+(sub?' sub':'')+(isAi?' ai-peer':'')+(small?' small':''));node.style.background=id==='user'?'var(--vscode-button-background)':id==='group'?'var(--oc-muted)':isAi?'color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 18%, transparent)':sub?'transparent':colorOf(id);if(isAi)node.style.color='var(--vscode-textLink-foreground, #3794ff)';if(sub)node.style.borderColor=s?colorOf(s.parentId):'var(--oc-muted)';if(sub&&s)node.style.color=colorOf(s.parentId);const av=!sub&&!isAi&&id!=='user'&&id!=='group'?avatarUrl(id):'';if(av){node.textContent='';node.classList.add('has-img');node.style.background=`center / cover no-repeat url("${av}")`;}return node;}
   const convNodes=new Map();let convSep=null;
   function drawConvs(){
     const list=$('tc-conv-list'),chat=team().chat,busy=data.team?.busy,dms=dmMembers(),key=subs().map(x=>x.id+x.status+x.turns+x.name).join(',')+':'+chat.length+':'+(chat.at(-1)?.id||'')+':'+channel+':'+(busy?.memberId||'')+':'+(busy?.channel||'')+':'+canvasMembers().filter(m=>m.enabled).length+':'+dms.map(m=>{const st=memberState(m);return m.id+m.name+m.enabled+m.kind+m.roleId+st.k+st.t;}).join(',')+':'+JSON.stringify([threads(),team().groupTitle||'',!!team().groupHidden,team().chatRoots||{},team().rootDefault||'',convEdit,dmOpen]);
@@ -1805,8 +1805,8 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
       if(grouped)row.classList.add('grouped');if(fresh(m)&&![...streams.values()].some(x=>x.done&&x.memberId===m.from&&x.channel===channel))row.classList.add('tc-new');
       const side=el('div',null,'tc-msg-side');if(!grouped)side.append(avatar(m.from));row.append(side);
       const col=el('div',null,'tc-msg-col');
-      if(!grouped){const head=el('div',null,'tc-msg-head'),nm=el('strong',isAiPeer?(m.aiSender?.name||speakerName(m.from)):speakerName(m.from));if(isSub){const sid=String(m.from).slice(4);if(subs().some(x=>x.id===sid)){nm.className='tc-sub-link';nm.title='查看这个子代理的完整对话';nm.onclick=()=>openSub(sid);}}head.append(nm);
-        if(isAiPeer){head.append(el('span',`⇄ 来自 AI · ${m.aiSender?.surfaceLabel||'跨会话'} · 非用户本人`,'tc-msg-role ai-peer'));}
+      if(!grouped){const head=el('div',null,'tc-msg-head'),nm=el('strong',isAiPeer?(m.aiSender?.name||speakerName(m.from)):speakerName(m.from));if(isSub){const sid=String(m.from).slice(4);if(subs().some(x=>x.id===sid)){nm.className='tc-sub-link';nm.title='查看这个子代理的完整对话';nm.onclick=()=>openSub(sid);}}if(isAiPeer&&m.aiSender?.sessionId){nm.className='tc-sub-link';nm.title='点击跳转到发送方 AI 对话';nm.onclick=()=>act('teamOpenPeerSession',{target:m.aiSender}).catch(()=>{});}head.append(nm);
+        if(isAiPeer){const rChip=el('button',`AI · ${m.aiSender?.surfaceLabel||'跨会话'} ↗`,'tc-msg-role ai-peer');rChip.type='button';rChip.title='来自其他 AI 会话（非本人发送）· 点击跳转';rChip.onclick=()=>act('teamOpenPeerSession',{target:m.aiSender||m.from}).catch(()=>{});head.append(rChip);}
         else if(isSub){const s=subs().find(x=>'sub:'+x.id===m.from);head.append(el('span',`${s?memberName(s.parentId):''} 的子代理`,'tc-msg-role sub'));}
         else{const member=members().find(x=>x.id===m.from);if(member)head.append(el('span',roleName(member.roleId),'tc-msg-role'));}
         if(m.to?.length){const names=m.to.filter(x=>x!=='user').map(memberName);head.append(el('span',names.length?`🔒 仅 ${names.join('、')} 可见`:'🔒 仅你可见','tc-priv'));}
@@ -1825,7 +1825,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
       else{
         const msgAtts=renderMsgAttachments(m.attachments);if(msgAtts)col.append(msgAtts);
         if(Array.isArray(m.trace)&&m.trace.length)col.append(traceView(m.trace,'tr:'+(m.id||m.time),false));
-        const sp=splitCmds(m.text);if(sp.body.trim()){const b=bubble(sp.body);if(m.to?.length)b.classList.add('private');if(isAiPeer)b.classList.add('ai-peer-bubble');col.append(b);}
+        const sp=splitCmds(m.text);if(sp.body.trim()){if(isAiPeer&&m.aiSender){const surf=String(m.aiSender.surfaceLabel||'AI').trim(),sn=String(m.aiSender.name||speakerName(m.from)).trim(),who=sn.startsWith(surf)?sn:`${surf} · ${sn}`;const qc=el('div',null,'tc-ai-quote-card'),qb=el('button',null,'tc-ai-quote-btn');qb.type='button';qb.title=`来自 AI 会话「${who}」· 点击跳转到该对话`;qb.append(el('span','来自 AI','tc-aiq-tag'),el('span',who,'tc-aiq-who'),el('span','↗','tc-aiq-arr'));qb.onclick=()=>act('teamOpenPeerSession',{target:m.aiSender}).catch(()=>{});qc.append(qb);col.append(qc);}const b=bubble(sp.body);if(m.to?.length)b.classList.add('private');col.append(b);}
         if(sp.cmds.length){const fb=foldBox('执行了 '+sp.cmds.length+' 条命令',('cmd:'+(m.id||m.time)),false);for(const c of sp.cmds){const r=el('div',null,'tc-cmdline');r.append(el('span',c.kind,'tc-cmd'),el('span',c.rest,'tc-cmdline-text'));fb.body.append(r);}col.append(fb.el);}
         const arts=renderArtifacts(m.artifacts);if(arts)col.append(arts);
         const rich=rxMessage(sp.body,m.attachments,m.artifacts);if(rich)col.append(rich);
@@ -2018,7 +2018,38 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
     while((f=fence.exec(src))){renderMdBlocks(src.slice(last,f.index),out);const lang=f[1].trim(),code=f[2].replace(/\n$/,'');
       const box=el('div',null,'tc-md-pre');const head=el('div',null,'tc-md-pre-head');head.append(el('span',lang||'code'));const cp=el('button','复制','tc-md-copy');cp.type='button';cp.onclick=()=>{navigator.clipboard?.writeText(code);cp.textContent='已复制';setTimeout(()=>cp.textContent='复制',1200);};head.append(cp);const pre=el('pre');pre.append(el('code',code));box.append(head,pre);if(/附件 [^\n]*[：:]\s*$/.test(src.slice(last,f.index))){const det=el('details',null,'tc-att-body');det.append(el('summary','文件内容 · '+(code.split('\n').length)+' 行'),box);out.append(det);}else out.append(box);last=fence.lastIndex;if(f[0]==='')fence.lastIndex++;}
     renderMdBlocks(src.slice(last),out);
+    hydrateTcAiExchanges(out);
     return out;}
+  function hydrateTcAiExchanges(mdRoot){
+    const JUMP_PRE='https://allde-ai-bus.local/jump',END_HREF='https://allde-ai-bus.local/end';
+    for(const a of [...mdRoot.querySelectorAll('a')]){if(a.getAttribute('href')===END_HREF&&!a.closest('blockquote')){const p=a.parentElement;if(p&&p.textContent.replace(/\u200b/g,'').trim()==='')p.dataset.tcAxEnd='1';}}
+    for(const bq of [...mdRoot.querySelectorAll(':scope > blockquote')]){
+      const firstA=bq.querySelector('a'),href=firstA?String(firstA.getAttribute('href')||''):'';
+      if(!href.startsWith(JUMP_PRE))continue;
+      let target='',surface='AI',name='目标会话',isNew=false;
+      try{const u=new URL(href);target=u.searchParams.get('target')||'';surface=u.searchParams.get('surface')||'AI';name=u.searchParams.get('name')||target;isNew=u.searchParams.get('new')==='1';}catch{continue;}
+      if(!target)continue;
+      const clone=bq.cloneNode(true);clone.querySelector('a')?.remove();
+      const sentText=String(clone.textContent||'').trim();
+      const replyNodes=[];let cur=bq.nextSibling;
+      while(cur){const nxt=cur.nextSibling;if(cur.nodeType===1){if(cur.dataset?.tcAxEnd==='1'){cur.remove();break;}if(cur.tagName==='BLOCKQUOTE'&&String(cur.querySelector('a')?.getAttribute('href')||'').startsWith(JUMP_PRE))break;const endIn=[...cur.querySelectorAll('a')].find(x=>x.getAttribute('href')===END_HREF);if(endIn){endIn.remove();if(cur.textContent.replace(/\u200b/g,'').trim())replyNodes.push(cur);else cur.remove();break;}}replyNodes.push(cur);cur=nxt;}
+      const who=name.startsWith(surface)?name:`${surface} · ${name}`;
+      const card=el('div',null,'tc-ai-exchange-card'),qWrap=el('div',null,'tc-ai-exchange-quote'),qBtn=el('button',null,'tc-ax-quote-btn');
+      qBtn.type='button';qBtn.title=`跳转到「${who}」`;
+      const qTop=el('div',null,'tc-ax-top');qTop.append(el('span','发往 AI','tc-aiq-tag'),el('span',who,'tc-aiq-who'));
+      if(isNew)qTop.append(el('span','新建','tc-aiq-new'));
+      qTop.append(el('span','查看对话 ↗','tc-ax-hint'));qBtn.append(qTop);
+      if(sentText)qBtn.append(el('div',sentText,'tc-ax-sent'));
+      qBtn.onclick=()=>act('teamOpenPeerSession',{target}).catch(()=>{});
+      qWrap.append(qBtn);
+      const rWrap=el('div',null,'tc-ai-exchange-reply'),spk=el('button',null,'tc-ax-speaker');
+      spk.type='button';spk.append(el('strong',name),el('span',`· ${surface}`,'tc-ax-surf'),el('span','↗','tc-aiq-arr'));
+      spk.onclick=()=>act('teamOpenPeerSession',{target}).catch(()=>{});
+      const rBody=el('div',null,'tc-ax-body');for(const n of replyNodes)rBody.append(n);
+      rWrap.append(spk,rBody);card.append(qWrap,rWrap);bq.replaceWith(card);
+    }
+    for(const left of [...mdRoot.querySelectorAll('[data-tc-ax-end="1"]')])left.remove();
+  }
   function bubblePlain(text){const body=el('div',null,'tc-bubble');const names=[...new Set([...agents().map(a=>a.name),...members().map(m=>m.name)])].sort((a,b)=>b.length-a.length);let rest=String(text);
     rest=rest.replace(/^(\s*)(#任务|#子代理)/gm,'$1\u0000$2');
     const parts=rest.split('\u0000');parts.forEach((part,pi)=>{let seg=part;if(pi>0){const m=seg.match(/^(#任务|#子代理)/);if(m){body.append(el('span',m[1],'tc-cmd'));seg=seg.slice(m[1].length);}}

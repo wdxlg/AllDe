@@ -17,6 +17,7 @@ import {
   extractAiPeerMetaFromTurn,
   formatAiPeerPromptEnvelope,
   formatAiExchangeMarkdownCard,
+  parseAiExchangeJumpUrl,
   createAllDeAiBus
 } from '../recovered/shared/allde-ai-bus.mjs';
 import {
@@ -476,12 +477,33 @@ test('allde_ai_chat interconnects Chat, Collab, Blueprint, and Floatball with st
       assert.match(item.envelope, /并非人类用户本人发送/);
     }
 
-    // Verify sender UI exchange cards emitted for all 4 cross-surface conversations
+    // Verify sender UI exchange cards emitted for all 4 cross-surface conversations (clean quote + normal reply, no noisy HR/emojis)
     assert.equal(senderCtx.exchanges.length, 4);
     const cardMd = formatAiExchangeMarkdownCard(senderCtx.exchanges[0]);
-    assert.match(cardMd, /⇄ 跨会话 AI 对话/);
-    assert.match(cardMd, /📤 发送给/);
-    assert.match(cardMd, /📥 来自/);
+    assert.doesNotMatch(cardMd, /---|📤|📥|⇄/);
+    assert.match(cardMd, /https:\/\/allde-ai-bus\.local\/jump\?/);
+    const jumpMatch = cardMd.match(/\((https:\/\/allde-ai-bus\.local\/jump\?[^)]+)\)/);
+    assert.ok(jumpMatch, 'cardMd should contain encoded jump URL');
+    const parsedJump = parseAiExchangeJumpUrl(jumpMatch[1]);
+    assert.ok(parsedJump);
+    assert.equal(parsedJump.target, senderCtx.exchanges[0].targetId);
+    assert.equal(parsedJump.createdNew, true);
+
+    // Verify openSession routes bidirectionally across chat / collab / blueprint / floatball
+    const openedLog = [];
+    globalThis.__ocCollabBusApi.openConversation = async (arg) => { openedLog.push({ kind: 'collab', ...arg }); };
+    globalThis.__ocBlueprintBusApi.openConversation = async (key) => { openedLog.push({ kind: 'blueprint', key }); };
+    globalThis.__ocFloatBallBusApi.openPanel = async () => { openedLog.push({ kind: 'floatball' }); };
+    const origExec = bus;
+    assert.ok(origExec.openSession);
+    await bus.openSession({ sessionId: 'collab:team_alpha:group' });
+    await bus.openSession('blueprint:bp_1:n_1');
+    await bus.openSession('floatball:current');
+    assert.deepEqual(openedLog, [
+      { kind: 'collab', teamId: 'team_alpha', channel: 'group' },
+      { kind: 'blueprint', key: 'bp_1:n_1' },
+      { kind: 'floatball' }
+    ]);
 
     // 5. Hop-depth guard blocks infinite loops
     const loopRes = await bus.execute({

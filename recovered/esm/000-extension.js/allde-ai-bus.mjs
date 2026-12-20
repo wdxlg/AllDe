@@ -14,6 +14,8 @@ import crypto from "node:crypto";
 export const ALLDE_AI_CHAT_TOOL_NAME = "allde_ai_chat";
 export const AI_PEER_VAR_PREFIX = "allde-ai-peer:";
 export const MAX_AI_BUS_HOPS = 4;
+export const AI_EXCHANGE_JUMP_ORIGIN = "https://allde-ai-bus.local/jump";
+export const AI_EXCHANGE_END_HREF = "https://allde-ai-bus.local/end";
 
 export const SURFACE_LABELS = {
   chat: "主对话",
@@ -168,24 +170,56 @@ export function formatAiPeerPromptEnvelope(peerMeta, rawMessage) {
   ].join("\n");
 }
 
+function escapeMdLinkText(str) {
+  return String(str || "").replace(/\\/g, "\\\\").replace(/\[/g, "\\[").replace(/\]/g, "\\]").replace(/\r?\n/g, " ").trim();
+}
+
 /**
- * 生成发送方对话流内嵌展示卡片（用于蓝图节点纯文本流或通用 Markdown 展示）
+ * 解析跨会话引用跳转链接（https://allde-ai-bus.local/jump?...）
+ */
+export function parseAiExchangeJumpUrl(href) {
+  const s = String(href || "").trim();
+  if (!s.startsWith(AI_EXCHANGE_JUMP_ORIGIN)) return null;
+  try {
+    const u = new URL(s);
+    const target = u.searchParams.get("target") || "";
+    if (!target) return null;
+    return {
+      target,
+      surface: u.searchParams.get("surface") || "AI",
+      name: u.searchParams.get("name") || target,
+      createdNew: u.searchParams.get("new") === "1",
+      waited: u.searchParams.get("waited") !== "0"
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 生成发送方对话流内嵌展示卡片（原生引用条 + 正常回复对话框，全端自动升级为可点击跳转组件）
  */
 export function formatAiExchangeMarkdownCard(exchange) {
-  const targetLabel = `${exchange.targetSurfaceLabel || "AI"} · ${exchange.targetName || exchange.targetId || "目标会话"}${exchange.createdNew ? "（新建会话）" : ""}`;
+  const surface = String(exchange.targetSurfaceLabel || SURFACE_LABELS[exchange.targetSurface] || "AI").trim();
+  const name = String(exchange.targetName || exchange.targetId || "目标会话").trim();
+  const targetId = String(exchange.targetId || "").trim();
+  const params = new URLSearchParams();
+  if (targetId) params.set("target", targetId);
+  params.set("surface", surface);
+  params.set("name", name);
+  if (exchange.createdNew) params.set("new", "1");
+  if (exchange.waited === false) params.set("waited", "0");
+  const jumpUrl = `${AI_EXCHANGE_JUMP_ORIGIN}?${params.toString()}`;
+  const headerLabel = escapeMdLinkText(`${surface} · ${name}${exchange.createdNew ? " · 新建" : ""}`);
   const sentLines = String(exchange.message || "").trim().split(/\r?\n/).map((l) => `> ${l}`).join("\n");
-  const replyText = String(exchange.reply || "").trim();
-  const replyLines = (replyText || "（已送达，未等待同步回复）").split(/\r?\n/).map((l) => `> ${l}`).join("\n");
+  const replyText = String(exchange.reply || "").trim() || (exchange.waited === false ? "已送达，未等待同步回复。" : "已完成本轮对话。");
   return [
-    `\n\n---`,
-    `**⇄ 跨会话 AI 对话 · ${targetLabel}**`,
+    `\n\n> [${headerLabel}](${jumpUrl})`,
+    sentLines || "> ",
     "",
-    `> **📤 发送给「${exchange.targetName || targetLabel}」：**`,
-    sentLines,
-    `>`,
-    `> **📥 来自「${exchange.targetName || targetLabel}」的回复：**`,
-    replyLines,
-    `---\n\n`
+    replyText,
+    "",
+    `[\u200b](${AI_EXCHANGE_END_HREF})\n\n`
   ].join("\n");
 }
 
@@ -843,14 +877,84 @@ export function createAllDeAiBus(deps = {}) {
     }
   }
 
+  /**
+   * 跨端跳转到指定会话（主对话 / 团队协作频道 / 蓝图节点对话抽屉 / 桌面悬浮球面板）
+   */
+  async function openSession(targetSpec) {
+    let raw = "";
+    if (typeof targetSpec === "string") {
+      raw = targetSpec.trim();
+    } else if (targetSpec && typeof targetSpec === "object") {
+      raw = String(
+        targetSpec.target ||
+        targetSpec.sessionId ||
+        (targetSpec.sessionResource ? canonicalSessionKeyFromResource(targetSpec.sessionResource) : "")
+      ).trim();
+    }
+    if (!raw) return { ok: false, error: "缺少目标会话标识。" };
+    if (raw.startsWith("vscode-chat-session://")) {
+      raw = canonicalSessionKeyFromResource(raw);
+    }
+    const parsed = parseCanonicalId(raw);
+
+    if (parsed.surface === "floatball") {
+      const fbApi = globalThis.__ocFloatBallBusApi;
+      if (fbApi?.openPanel) {
+        await fbApi.openPanel();
+      } else {
+        await vscode.commands.executeCommand("allde.floatBall.togglePanel");
+      }
+      return { ok: true, surface: "floatball", target: "floatball:current" };
+    }
+
+    try { await vscode.commands.executeCommand("allde.chat.focusWindow"); } catch {}
+
+    if (parsed.surface === "collab") {
+      const collabApi = globalThis.__ocCollabBusApi;
+      if (collabApi?.openConversation) {
+        await collabApi.openConversation({ teamId: parsed.teamId, channel: parsed.channel });
+      } else {
+        await vscode.commands.executeCommand("allde.collaboration.open");
+      }
+      return { ok: true, surface: "collab", target: parsed.id };
+    }
+
+    if (parsed.surface === "blueprint") {
+      const bpApi = globalThis.__ocBlueprintBusApi;
+      if (bpApi?.openConversation) {
+        await bpApi.openConversation(parsed.nodeKey);
+      } else {
+        await vscode.commands.executeCommand("allde.workflows.open");
+      }
+      return { ok: true, surface: "blueprint", target: parsed.id };
+    }
+
+    if (parsed.surface === "chat" && parsed.sessionResource) {
+      // 若该底层资源属于蓝图节点或悬浮球，则路由回对应专属视图
+      const mapped = canonicalSessionKeyFromResource(parsed.sessionResource);
+      if (mapped !== `chat:${parsed.sessionResource}`) {
+        return openSession(mapped);
+      }
+      await vscode.commands.executeCommand("allde.chat.aiBus", {
+        op: "open",
+        sessionResource: parsed.sessionResource
+      });
+      return { ok: true, surface: "chat", target: parsed.id };
+    }
+
+    return { ok: false, error: `不支持跳转的会话标识：${raw}` };
+  }
+
   const busApi = {
     execute,
+    openSession,
     resolveCaller,
     listAllSessions,
     getRecentExchanges: () => recentExchanges.slice(),
     formatAiPeerPromptEnvelope,
     extractAiPeerMetaFromTurn,
-    formatAiExchangeMarkdownCard
+    formatAiExchangeMarkdownCard,
+    parseAiExchangeJumpUrl
   };
   globalThis.__ocAllDeAiBus = busApi;
   return busApi;
