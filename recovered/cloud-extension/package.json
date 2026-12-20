@@ -34,7 +34,7 @@
     "commands": [
       {
         "command": "allde.cloud.panel",
-        "title": "云服务器控制台",
+        "title": "云服务器",
         "category": "AllDe",
         "icon": "$(cloud)"
       },

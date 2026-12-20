@@ -5,11 +5,60 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 
 const root = process.env.ALLDE_RECOVERY_ROOT || path.resolve(__dirname, '..');
 const target = path.join(root, 'generated', 'source-build');
 const srvSrc = path.join(root, 'recovered', 'cloud-server');
 const extSrc = path.join(root, 'recovered', 'cloud-extension');
+
+function validateCloudSources() {
+	const checkJsDir = (dir) => {
+		if (!fs.existsSync(dir)) return;
+		for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+			if (/^(node_modules|\.git|data)$/.test(ent.name)) continue;
+			const full = path.join(dir, ent.name);
+			if (ent.isDirectory()) checkJsDir(full);
+			else if (/\.(js|cjs)$/i.test(ent.name)) {
+				const code = fs.readFileSync(full, 'utf8').replace(/^#!.*\n/, '');
+				try {
+					new vm.Script(code, { filename: path.relative(root, full) });
+				} catch (err) {
+					throw new Error(`[cloud-runtime] JS syntax error in ${path.relative(root, full)}: ${err.message}`);
+				}
+			}
+		}
+	};
+	checkJsDir(srvSrc);
+	checkJsDir(extSrc);
+
+	const panelFile = path.join(extSrc, 'lib', 'panel.js');
+	if (fs.existsSync(panelFile)) {
+		delete require.cache[require.resolve(panelFile)];
+		const { buildPanelHtml } = require(panelFile);
+		if (typeof buildPanelHtml !== 'function') {
+			throw new Error('[cloud-runtime] panel.js must export buildPanelHtml for build-time webview verification');
+		}
+		const html = buildPanelHtml('verify-nonce', { profileId: 'default', profiles: [] });
+		const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
+		if (!scripts.length) throw new Error('[cloud-runtime] panel.js rendered HTML contains no <script> tag');
+		const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
+		scripts.forEach((m, idx) => {
+			try {
+				new vm.Script(m[1], { filename: `allde-cloud/panel.js#script${idx + 1}` });
+			} catch (err) {
+				throw new Error(`[cloud-runtime] Cloud Server webview <script> syntax error: ${err.message}`);
+			}
+			for (const idMatch of m[1].matchAll(/\$\('([^']+)'\)/g)) {
+				if (!htmlIds.has(idMatch[1])) {
+					throw new Error(`[cloud-runtime] Cloud Server webview references missing DOM id #${idMatch[1]}`);
+				}
+			}
+		});
+	}
+}
+
+validateCloudSources();
 
 if (!fs.existsSync(target)) {
 	console.log('[cloud-runtime] nothing to copy (no generated/source-build)');

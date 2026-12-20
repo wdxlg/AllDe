@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
@@ -44,11 +48,17 @@ test("cloud server panel has no legacy inline CSS and console.css is the sole st
   assert.equal(styleMatches.length, 1, "panel.js must have exactly one <style> tag loading console.css");
   assert.match(styleMatches[0][1].trim(), /^\$\{require\('node:fs'\)\.readFileSync\(require\('node:path'\)\.join\(__dirname,\s*'console\.css'\),\s*'utf8'\)\}$/, "panel.js <style> must only inline console.css with zero legacy inline rules");
   assert.doesNotMatch(panelJs, /border-radius:\s*2px/i, "panel.js must not contain legacy 2px rules");
+  assert.doesNotMatch(panelJs, /\bstyle="/i, "panel.js must not contain inline style attributes");
+  assert.doesNotMatch(panelJs, /fill="currentColor"/i, "panel.js icons must use uniform 1.3px monochrome stroke SVGs like work.css");
 
   const consoleCss = read("recovered/cloud-extension/lib/console.css");
   assert.doesNotMatch(consoleCss, /--vscode-button-border/, "console.css must not use --vscode-button-border");
   assert.doesNotMatch(consoleCss, /::-webkit-inner-spin-button/, "console.css must rely on host _alldeUiStyles for spin-button suppression");
   assert.doesNotMatch(consoleCss, /appearance:\s*base-select/, "console.css must rely on host _alldeUiStyles for base-select");
+  assert.doesNotMatch(consoleCss, /backdrop-filter:\s*blur/i, "console.css must use flat IDE toolbar rather than web blur header");
+  assert.doesNotMatch(consoleCss, /var\(--border\)/, "console.css must not reference undefined --border variable");
+  assert.match(consoleCss, /\.cw-toolbar\s*\{/, "console.css must implement native 38px .cw-toolbar");
+  assert.match(consoleCss, /\.cw-master\s*\{/, "console.css must implement native master-detail split .cw-master");
 });
 
 test("settings modals and shared provider insights have no legacy override layers or duplicate base-select", () => {
@@ -163,4 +173,58 @@ test("first-paint anti-FOUC and anti-jump boot hydration invariants hold across 
 
   const cloudPanel = read("recovered/cloud-extension/lib/panel.js");
   assert.match(cloudPanel, /const bootState = \$\{initialState \? safeBootJson\(initialState\) : 'null'\}/, "cloud panel.js must hydrate synchronously from initialState");
+});
+
+test("rendered webview inline scripts and UI media scripts parse with zero JS syntax errors", () => {
+  // 1. Cloud Server console rendered HTML <script>
+  const { buildPanelHtml } = require(path.join(ROOT, "recovered/cloud-extension/lib/panel.js"));
+  const panelHtml = buildPanelHtml("test-nonce", { profileId: "default", profiles: [] });
+  const panelScripts = [...panelHtml.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
+  assert.ok(panelScripts.length >= 1, "panel.js must emit a <script> block");
+  panelScripts.forEach((m, i) => {
+    assert.doesNotThrow(() => new vm.Script(m[1], { filename: `panel.js#script${i + 1}` }), `panel.js rendered <script> #${i + 1} has a JS syntax error`);
+  });
+
+  // 2. Host pre/index.html inline <script>
+  const preHtml = read("assets/resources/app/out/vs/workbench/contrib/webview/browser/pre/index.html");
+  const preScript = preHtml.match(/<script\b[^>]*>([\s\S]*?)<\/script>/i);
+  assert.ok(preScript, "pre/index.html must contain an inline script");
+  assert.doesNotThrow(() => new vm.Script(preScript[1], { filename: "pre/index.html#script" }));
+
+  // 3. web-remote-ui/app.js
+  assert.doesNotThrow(() => new vm.Script(read("recovered/web-remote-ui/app.js"), { filename: "web-remote-ui/app.js" }));
+
+  // 4. All standalone media JS/HTML scripts under assets & recovered/standalone
+  const walk = (dir, out = []) => {
+    if (!fs.existsSync(dir)) return out;
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, ent.name);
+      if (ent.isDirectory()) walk(p, out);
+      else if (/\.(html|js)$/i.test(ent.name)) out.push(p);
+    }
+    return out;
+  };
+  for (const relDir of [
+    "assets/resources/app/extensions/allde/media",
+    "recovered/standalone/resources/app/extensions/allde/media"
+  ]) {
+    for (const file of walk(path.join(ROOT, relDir))) {
+      const rel = path.relative(ROOT, file);
+      const src = fs.readFileSync(file, "utf8");
+      if (file.endsWith(".html")) {
+        for (const m of src.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+          if (!m[2].trim() || /application\/json/i.test(m[1])) continue;
+          assert.doesNotThrow(() => new vm.Script(m[2], { filename: rel }), `${rel} inline <script> syntax error`);
+        }
+      } else {
+        try {
+          new vm.Script(src, { filename: rel });
+        } catch (err) {
+          if (!/Cannot use import statement|Unexpected token 'export'/.test(err.message)) {
+            assert.fail(`${rel} JS syntax error: ${err.message}`);
+          }
+        }
+      }
+    }
+  }
 });

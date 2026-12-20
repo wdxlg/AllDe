@@ -81,7 +81,8 @@ function activate(context) {
 	let lastGithub = null;
 	let lastGithubRepoOverride = '';
 
-	const statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 95);
+	const statusItem = vscode.window.createStatusBarItem('allde.cloud.status', vscode.StatusBarAlignment.Left, 95);
+	statusItem.name = 'AllDe 云服务器';
 	statusItem.command = 'allde.cloud.panel';
 	statusItem.show();
 	context.subscriptions.push(statusItem, out);
@@ -131,7 +132,7 @@ function activate(context) {
 		const info = currentRemoteInfo();
 		if (!info.isCloud) {
 			statusItem.text = '$(cloud) 本地运行';
-			statusItem.tooltip = 'AllDe 当前运行在本机；点击打开云服务器控制台（SSH 服务器 / GitHub Codespaces & Actions / 本机试跑）';
+			statusItem.tooltip = 'AllDe 当前运行在本机 · 点击打开「云服务器」';
 			statusItem.backgroundColor = undefined;
 			return;
 		}
@@ -143,8 +144,8 @@ function activate(context) {
 
 		const map = resolveActiveMapping();
 		statusItem.tooltip = map
-			? `AllDe 与项目正在云端运行\n本地同步目录：${map.localPath}\n云端目录：${map.remotePath}\n点击打开云服务器控制台`
-			: 'AllDe 与项目正在云端运行\n点击打开云服务器控制台';
+			? `AllDe 与项目正在云端运行\n本地同步目录：${map.localPath}\n云端目录：${map.remotePath}\n点击打开「云服务器」`
+			: 'AllDe 与项目正在云端运行 · 点击打开「云服务器」';
 	}
 
 	const secretFlags = new Map();
@@ -620,6 +621,7 @@ function activate(context) {
 		createProfile: async (msg) => {
 			const id = 'srv-' + Date.now().toString(36);
 			const name = String(msg.name || '').trim() || '新云服务器';
+			sshTunnel.stopTunnel();
 			store.upsertProfile({
 				id,
 				name,
@@ -628,6 +630,9 @@ function activate(context) {
 				sshUser: 'root',
 				sshPort: 22
 			});
+			store.setActiveProfile(id);
+			lastHealth = null;
+			lastHealthError = '';
 			await pushPanelState();
 		},
 		deleteProfile: async (msg) => {
