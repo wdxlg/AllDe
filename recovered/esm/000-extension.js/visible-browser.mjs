@@ -30,19 +30,29 @@ const proxyLeases = new Map();
 const proxyByPage = new Map();
 let proxyReleaseRegistered = false;
 
-async function releaseProxy(leaseKey) {
+async function releaseProxy(leaseKey, finalCookies) {
   const entry = proxyLeases.get(leaseKey);
   if (!entry) return;
   proxyLeases.delete(leaseKey);
   if (entry.pageId) proxyByPage.delete(entry.pageId);
   clearInterval(entry.timer);
+  if (entry.isInstanceSession && Array.isArray(finalCookies) && finalCookies.length) {
+    try { await entry.call('/instance_sync_cookies', {lease:leaseKey, cookies:finalCookies}, AbortSignal.timeout(5000)); } catch {}
+  }
   try { await entry.call('/release', {lease:leaseKey}, AbortSignal.timeout(5000)); } catch {}
+}
+
+async function syncLeaseCookies(leaseKey, cookies) {
+  const entry = proxyLeases.get(leaseKey);
+  if (!entry?.isInstanceSession || !Array.isArray(cookies) || !cookies.length) return false;
+  try { await entry.call('/instance_sync_cookies', {lease:leaseKey, cookies}, AbortSignal.timeout(5000)); return true; } catch { return false; }
 }
 
 function ensureProxyReleaseCommand() {
   if (proxyReleaseRegistered || typeof vscode.commands?.registerCommand !== 'function') return;
   proxyReleaseRegistered = true;
-  try { vscode.commands.registerCommand('_allde.releaseProxyLease', leaseKey => releaseProxy(String(leaseKey || ''))); } catch {}
+  try { vscode.commands.registerCommand('_allde.releaseProxyLease', (leaseKey, finalCookies) => releaseProxy(String(leaseKey || ''), finalCookies)); } catch {}
+  try { vscode.commands.registerCommand('_allde.syncProxyLeaseCookies', (leaseKey, cookies) => syncLeaseCookies(String(leaseKey || ''), cookies)); } catch {}
 }
 
 async function resolveUniqueInstanceId(call, instance, signal) {
@@ -67,9 +77,32 @@ export async function runVisibleBrowser(args, actor, owner, signal, resource, tu
     if(selected==='default'&&(instance!=null||node!=null))throw Error('默认环境不接受实例或节点');
     if(selected==='instance'){
       if(!instance)throw Error('需要指定实例');
-      return runArena('arena_browser',{...requestArgs,instance,mode:'instance'},actor,resource,turnId,signal);
-    }
-    if(selected!=='default'){
+      const call=await backend(signal);
+      const resolvedInstance=await resolveUniqueInstanceId(call,instance,signal);
+      const lease='arena-'+randomUUID();
+      const idle=requestArgs.idle_minutes??10;
+      const acquired=await call('/instance_session_lease',{lease,instance:resolvedInstance,idle_minutes:idle+2},signal);
+      if(!acquired?.direct&&!/^(?:http|socks5):\/\/127\.0\.0\.1:\d+$/i.test(acquired?.proxy||'')){
+        await call('/release',{lease},AbortSignal.timeout(5000)).catch(()=>{});
+        throw Error('未能获取实例绑定的可用代理通道');
+      }
+      const timer=setInterval(()=>{void call('/renew',{lease,idle_minutes:idle+2},AbortSignal.timeout(5000)).catch(()=>releaseProxy(lease));},120000);
+      timer.unref?.();
+      proxyLeaseInfo={
+        lease,
+        proxy:acquired.direct?undefined:acquired.proxy,
+        selected:'instance',
+        isInstanceSession:true,
+        instance,
+        arenaProfile:{
+          instanceId:acquired.instanceId||resolvedInstance,
+          userAgent:acquired.userAgent||'',
+          acceptLanguage:acquired.language||'',
+          cookies:Array.isArray(acquired.cookies)?acquired.cookies:[]
+        }
+      };
+      proxyLeases.set(lease,{lease,call,timer,idle,isInstanceSession:true});
+    }else if(selected!=='default'){
       if(selected==='instance_node'&&!instance)throw Error('需要指定实例');
       if(selected==='node'&&!node&&!instance)throw Error('需要指定节点或提供节点的实例');
       if(instance!=null||node!=null){
@@ -78,7 +111,7 @@ export async function runVisibleBrowser(args, actor, owner, signal, resource, tu
         const lease='arena-'+randomUUID();
         const idle=requestArgs.idle_minutes??10;
         const acquired=await call('/proxy_lease',{lease,instance:resolvedInstance,node,temporary:false,idle_minutes:idle+2},signal);
-        if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(acquired?.proxy||''))throw Error('未能获取可用代理通道');
+        if(!/^(?:http|socks5):\/\/127\.0\.0\.1:\d+$/i.test(acquired?.proxy||''))throw Error('未能获取可用代理通道');
         const timer=setInterval(()=>{void call('/renew',{lease,idle_minutes:idle+2},AbortSignal.timeout(5000)).catch(()=>releaseProxy(lease));},120000);
         timer.unref?.();
         proxyLeaseInfo={lease,proxy:acquired.proxy,selected,instance,node};
@@ -92,7 +125,7 @@ export async function runVisibleBrowser(args, actor, owner, signal, resource, tu
       return runArena('arena_browser',requestArgs,actor,resource,turnId,signal);
     }
   }
-  args=proxyLeaseInfo?{...requestArgs,proxyUrl:proxyLeaseInfo.proxy,proxyLease:proxyLeaseInfo.lease}:requestArgs;
+  args=proxyLeaseInfo?{...requestArgs,...(proxyLeaseInfo.proxy?{proxyUrl:proxyLeaseInfo.proxy}:{}),proxyLease:proxyLeaseInfo.lease,...(proxyLeaseInfo.arenaProfile?{arenaProfile:proxyLeaseInfo.arenaProfile}:{})}:requestArgs;
   const chat = actor.kind === 'local' && resource ? String(resource) : '';
   const scope = chat ? [chat, actor.parentID ? actor.sessionId : null] : actor.sessionId || owner;
   if (!scope || (actor.kind !== 'local' && !actor.sessionId)) {
@@ -109,7 +142,7 @@ export async function runVisibleBrowser(args, actor, owner, signal, resource, tu
       result = await vscode.commands.executeCommand(command,session,request,args,chat,chat && turnId ? String(turnId) : '',actor.browserOperator);
     } catch (cmdErr) {
       if (proxyLeaseInfo && /command ['"]?_allde\.visibleBrowser['"]? not found/i.test(String(cmdErr?.message || ''))) {
-        const fallbackMode = proxyLeaseInfo.selected === 'isolated' ? 'isolated' : 'node';
+        const fallbackMode = proxyLeaseInfo.selected === 'instance' ? 'instance' : proxyLeaseInfo.selected === 'isolated' ? 'isolated' : 'node';
         await releaseProxy(proxyLeaseInfo.lease);
         proxyLeaseInfo = undefined;
         return runArena('arena_browser',{...requestArgs,instance,node,mode:fallbackMode},actor,resource,turnId,signal);
@@ -122,7 +155,7 @@ export async function runVisibleBrowser(args, actor, owner, signal, resource, tu
       if (entry) { entry.pageId = result.page_id; proxyByPage.set(result.page_id, proxyLeaseInfo.lease); }
     }
     if (args.action === 'close' && proxyByPage.has(result.page_id)) {
-      await releaseProxy(proxyByPage.get(result.page_id));
+      await releaseProxy(proxyByPage.get(result.page_id), result.exportedCookies);
     } else if (args.action === 'set_idle_timeout' && proxyByPage.has(result.page_id)) {
       const entry = proxyLeases.get(proxyByPage.get(result.page_id));
       if (entry && Number.isInteger(args.idle_minutes)) entry.idle = args.idle_minutes;

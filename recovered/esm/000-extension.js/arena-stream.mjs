@@ -156,12 +156,12 @@ function broadcastBinary(sess, buf) {
 }
 
 function encodeImageFrame(kind, width, height, extraByte, bytes) {
-  const headerLen = kind === 0x02 ? 6 : 5;
+  const headerLen = (kind === 0x02 || kind === 0x03) ? 6 : 5;
   const out = Buffer.allocUnsafe(headerLen + bytes.length);
   out[0] = kind;
   out.writeUInt16BE(Math.max(0, Math.min(65535, width | 0)), 1);
   out.writeUInt16BE(Math.max(0, Math.min(65535, height | 0)), 3);
-  if (kind === 0x02) {
+  if (kind === 0x02 || kind === 0x03) {
     out[5] = extraByte & 0xff;
     bytes.copy(out, 6);
   } else {
@@ -542,11 +542,12 @@ function* pbFields(buf, start, length) {
 }
 
 function parseGrpcImage(buf) {
-  let width = 0, height = 0, rotation = 0, offset = 0, length = 0, w2 = 0, h2 = 0;
+  let imgFmt = 2, width = 0, height = 0, rotation = 0, offset = 0, length = 0, w2 = 0, h2 = 0;
   for (const f of pbFields(buf, 0, buf.length)) {
     if (f.num === 1 && f.wire === 2) {
       for (const g of pbFields(buf, f.offset, f.length)) {
-        if (g.num === 3 && g.wire === 0) width = g.value;
+        if (g.num === 1 && g.wire === 0) imgFmt = g.value;
+        else if (g.num === 3 && g.wire === 0) width = g.value;
         else if (g.num === 4 && g.wire === 0) height = g.value;
         else if (g.num === 2 && g.wire === 2) {
           for (const r of pbFields(buf, g.offset, g.length)) {
@@ -560,8 +561,9 @@ function parseGrpcImage(buf) {
   }
   if (!width) width = w2;
   if (!height) height = h2;
-  if (width <= 0 || height <= 0 || length < width * height * 3) return null;
-  return { width, height, rotation, pixels: buf.subarray(offset, offset + width * height * 3) };
+  const bpp = imgFmt === 3 ? 4 : 3;
+  if (width <= 0 || height <= 0 || length < width * height * bpp) return null;
+  return { width, height, rotation, bpp, pixels: buf.subarray(offset, offset + width * height * bpp) };
 }
 
 export async function createEmulatorStream(pageRecord, deviceMeta, callBackend, onActivity) {
@@ -681,10 +683,10 @@ export async function createEmulatorStream(pageRecord, deviceMeta, callBackend, 
       return;
     }
     const active = [...sess.clients].reverse().find(c => c.width >= 64 && c.height >= 64) || [...sess.clients][0];
-    const dpr = Math.max(1, Math.min(2, Number(active?.dpr) || 1));
+    const scale = Math.max(1.25, Math.min(2.5, (Number(active?.dpr) || 1) * 1.2));
     const maxDim = Math.max(naturalW, naturalH);
-    const targetH = Math.max(360, Math.min(maxDim, Math.round((active?.height || 800) * dpr)));
-    const targetW = Math.max(240, Math.min(maxDim, Math.round((active?.width || 480) * dpr)));
+    const targetH = Math.max(720, Math.min(maxDim, Math.round((active?.height || 960) * scale)));
+    const targetW = Math.max(360, Math.min(maxDim, Math.round(targetH * (naturalW / Math.max(1, naturalH)))));
     const c = ensureH2();
     if (!c) {
       pollTimer = setInterval(async () => {
@@ -728,7 +730,8 @@ export async function createEmulatorStream(pageRecord, deviceMeta, callBackend, 
           const parsed = parseGrpcImage(msg);
           if (parsed) {
             currentRotation = parsed.rotation;
-            latestBinaryFrame = encodeImageFrame(0x02, parsed.width, parsed.height, parsed.rotation, parsed.pixels);
+            const kind = parsed.bpp === 4 ? 0x03 : 0x02;
+            latestBinaryFrame = encodeImageFrame(kind, parsed.width, parsed.height, parsed.rotation, parsed.pixels);
             if (sess.clients.size) broadcastBinary(sess, latestBinaryFrame);
           }
         }
@@ -742,7 +745,7 @@ export async function createEmulatorStream(pageRecord, deviceMeta, callBackend, 
       req.on('end', restart);
       req.on('close', restart);
       req.on('error', restart);
-      req.end(new Pb().int(1, 2 /* RGB888 */).int(3, targetW).int(4, targetH).finish());
+      req.end(new Pb().int(1, 3 /* RGBA8888 */).int(3, targetW).int(4, targetH).finish());
     } catch {
       streamReq = null; streamKey = '';
     }

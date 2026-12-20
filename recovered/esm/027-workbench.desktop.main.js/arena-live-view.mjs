@@ -1,5 +1,6 @@
 import { Disposable } from './module-0012.mjs';
 import { Emitter } from './module-0017.mjs';
+import { getZoomFactor } from './module-0018.mjs';
 import { VSBuffer } from './module-0038.mjs';
 import { URI } from './module-0032.mjs';
 import { BrowserHistoryStore } from './module-1235.mjs';
@@ -181,6 +182,12 @@ export class ArenaBrowserViewModel extends Disposable {
           const frame = { kind: 2, width, height, rotation, rgb };
           this._lastFrame = frame;
           for (const fn of [...this._frameListeners]) fn(frame);
+        } else if (kind === 0x03 && bytes.length >= 6 + width * height * 4) {
+          const rotation = bytes[5];
+          const rgba = bytes.subarray(6, 6 + width * height * 4);
+          const frame = { kind: 3, width, height, rotation, rgba };
+          this._lastFrame = frame;
+          for (const fn of [...this._frameListeners]) fn(frame);
         }
         return;
       }
@@ -281,7 +288,15 @@ export class ArenaBrowserViewModel extends Disposable {
   }
 
   indicateAction(caption, facts, action) {
-    this._lastMark = caption ? { caption: caption + (facts?.role || ''), rect: facts?.rect, action, time: Date.now() } : null;
+    this._lastMark = caption ? {
+      caption: caption + (facts?.role || ''),
+      rect: facts?.rect,
+      from: facts?.from,
+      to: facts?.to,
+      up: facts?.up,
+      action,
+      time: Date.now()
+    } : null;
     for (const fn of [...this._markListeners]) fn(this._lastMark);
   }
 
@@ -360,20 +375,25 @@ export class ArenaBrowserViewModel extends Disposable {
   async toggleDevTools() { this.sendStream({ type: 'devtools' }); }
 
   async captureScreenshot(options) {
-    if (this._lastFrame?.kind === 2 || !this._screenshot?.byteLength) {
+    const rawKind = this._lastFrame?.kind;
+    if (rawKind === 2 || rawKind === 3 || !this._screenshot?.byteLength) {
       const active = [...this._surfaces].at(-1);
       let arr = active?.captureJpeg?.(options?.quality);
-      if (!arr?.byteLength && this._lastFrame?.kind === 2 && typeof document !== 'undefined') {
+      if (!arr?.byteLength && (rawKind === 2 || rawKind === 3) && typeof document !== 'undefined') {
         try {
-          const { width, height, rgb } = this._lastFrame;
+          const { width, height } = this._lastFrame;
           const off = (this._offscreenCanvas ??= document.createElement('canvas'));
           if (off.width !== width) off.width = width;
           if (off.height !== height) off.height = height;
           const octx = off.getContext('2d', { alpha: false });
           const id = octx.createImageData(width, height);
-          const dst = id.data;
-          for (let s = 0, d = 0, end = width * height * 3; s < end; s += 3, d += 4) {
-            dst[d] = rgb[s]; dst[d + 1] = rgb[s + 1]; dst[d + 2] = rgb[s + 2]; dst[d + 3] = 255;
+          if (rawKind === 3) {
+            id.data.set(this._lastFrame.rgba);
+          } else {
+            const rgb = this._lastFrame.rgb, dst = id.data;
+            for (let s = 0, d = 0, end = width * height * 3; s < end; s += 3, d += 4) {
+              dst[d] = rgb[s]; dst[d + 1] = rgb[s + 1]; dst[d + 2] = rgb[s + 2]; dst[d + 3] = 255;
+            }
           }
           octx.putImageData(id, 0, 0);
           const q = Math.max(0.25, Math.min(0.95, (Number(options?.quality) || 68) / 100));
@@ -499,25 +519,50 @@ export function mountArenaSurface(container, model) {
   const canvas = doc.createElement('canvas');
   canvas.style.cssText = 'display:block;width:100%;height:100%;touch-action:none;';
   const ctx = canvas.getContext('2d', { alpha: false });
+  if (ctx) {
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+  }
 
   const hint = doc.createElement('div');
   hint.style.cssText = 'position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;font:12px var(--vscode-font-family);color:var(--vscode-descriptionForeground);';
   hint.textContent = isDevice ? '正在连接模拟器实时画面…' : '正在连接网页…';
 
-  // AI action overlay (blue box + pointer + pill)
+  // Full AllDe-standard AI visual overlay (blue SVG cursor + target frame + ripple + scanline + dark pill)
   const overlay = doc.createElement('div');
-  overlay.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden;';
-  const accent = 'var(--vscode-focusBorder,#328bf2)';
+  overlay.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden;display:none;';
+  const accent = '#328bf2';
+  const aiTopScan = doc.createElement('div');
+  aiTopScan.style.cssText = `position:absolute;top:0;left:0;height:2px;width:42%;background:${accent};display:none;`;
   const aiBox = doc.createElement('div');
-  aiBox.hidden = true;
-  aiBox.style.cssText = `position:absolute;border:2px solid ${accent};border-radius:5px;background:color-mix(in srgb,${accent} 10%,transparent);box-sizing:border-box;`;
+  aiBox.style.cssText = `position:absolute;border:2px solid ${accent};border-radius:5px;background:rgba(50,139,242,.08);box-shadow:0 0 0 1px #fff8;box-sizing:border-box;overflow:hidden;display:none;`;
+  const aiBoxScan = doc.createElement('span');
+  aiBoxScan.style.cssText = `position:absolute;bottom:0;left:0;height:2px;width:42%;background:${accent};display:none;`;
+  aiBox.append(aiBoxScan);
+  const aiRipple = doc.createElement('div');
+  aiRipple.style.cssText = `position:absolute;width:30px;height:30px;border:2px solid ${accent};border-radius:50%;background:#328bf226;opacity:0;display:none;`;
   const aiPtr = doc.createElement('div');
-  aiPtr.hidden = true;
-  aiPtr.style.cssText = `position:absolute;width:14px;height:18px;background:${accent};clip-path:polygon(0 0,100% 58%,55% 61%,80% 93%,58% 100%,34% 68%,0 96%);`;
+  aiPtr.style.cssText = 'position:absolute;width:17px;height:21px;filter:drop-shadow(0 1px 2px #12243d55);transform-origin:0 0;display:none;';
+  const ptrSvg = doc.createElementNS(SVG_NS, 'svg');
+  ptrSvg.setAttribute('viewBox', '0 0 18 22');
+  ptrSvg.setAttribute('width', '17');
+  ptrSvg.setAttribute('height', '21');
+  const ptrPath = doc.createElementNS(SVG_NS, 'path');
+  ptrPath.setAttribute('d', 'M1 1L16 12L9.7 13L13 19L9.6 21L6.2 14.8L1.6 19Z');
+  ptrPath.setAttribute('fill', accent);
+  ptrPath.setAttribute('stroke', 'white');
+  ptrPath.setAttribute('stroke-width', '1.4');
+  ptrPath.setAttribute('stroke-linejoin', 'round');
+  ptrSvg.append(ptrPath);
+  aiPtr.append(ptrSvg);
   const aiPill = doc.createElement('div');
-  aiPill.hidden = true;
-  aiPill.style.cssText = 'position:absolute;white-space:nowrap;max-width:calc(100% - 12px);overflow:hidden;text-overflow:ellipsis;padding:3px 10px;border-radius:999px;font:500 11px/16px var(--vscode-font-family);color:var(--vscode-editorWidget-foreground,var(--vscode-foreground));background:var(--vscode-editorWidget-background,var(--vscode-editor-background));border:1px solid var(--vscode-widget-border,var(--vscode-panel-border));box-shadow:0 2px 6px rgba(0,0,0,.2);';
-  overlay.append(aiBox, aiPtr, aiPill);
+  aiPill.style.cssText = 'position:absolute;display:none;align-items:center;gap:6px;width:max-content;max-width:calc(100% - 12px);white-space:nowrap;overflow:hidden;color:#f4f7fb;background:#20252df5;border:1px solid #ffffff30;border-radius:999px;box-shadow:0 2px 7px rgba(0,0,0,.22);padding:4px 11px;font:500 12px/17px system-ui,sans-serif;';
+  const aiPillText = doc.createElement('span');
+  aiPillText.style.cssText = 'min-width:0;overflow:hidden;text-overflow:ellipsis;';
+  const aiPillArrow = doc.createElement('span');
+  aiPillArrow.style.cssText = 'font:600 14px/16px system-ui;color:#9ed2ff;display:none;';
+  aiPill.append(aiPillText, aiPillArrow);
+  overlay.append(aiTopScan, aiBox, aiRipple, aiPtr, aiPill);
 
   // Invisible IME textarea sink for full keyboard + Chinese/CJK IME composition
   const ime = doc.createElement('textarea');
@@ -578,20 +623,28 @@ export function mountArenaSurface(container, model) {
 
   container.append(root);
 
-  let disposed = false, composing = false, decodeSeq = 0, markTimer;
+  let disposed = false, composing = false, decodeSeq = 0, markTimer, rawRaf = 0, pendingRawFrame = null;
   let frameAspect = isDevice ? 1080 / 2400 : 16 / 10;
   let imgData = null;
+  let lastCurX = NaN, lastCurY = NaN, paintedMarkRef = null;
+  const reduceMotion = win.matchMedia('(prefers-reduced-motion: reduce)');
+  const motion = (node, frames, duration, extra = {}) => {
+    if (!reduceMotion.matches) node.animate?.(frames, { duration, easing: 'cubic-bezier(.2,.75,.25,1)', ...extra });
+  };
 
   function focusSink() {
     if (disposed) return;
     try { ime.focus({ preventScroll: true }); } catch {}
   }
 
+  function effectiveDpr() {
+    return (win.devicePixelRatio || 1) * (getZoomFactor(win) || 1);
+  }
+
   function layoutViewport() {
     if (disposed) return;
     const sr = stage.getBoundingClientRect();
-    const dpr = win.devicePixelRatio || 1;
-    surfaceHandle.dpr = dpr;
+    surfaceHandle.dpr = effectiveDpr();
     if (isDevice) {
       const availW = Math.max(64, sr.width - 16);
       const availH = Math.max(64, sr.height - 16);
@@ -610,38 +663,144 @@ export function mountArenaSurface(container, model) {
       surfaceHandle.width = Math.max(0, sr.width);
       surfaceHandle.height = Math.max(0, sr.height);
     }
-    positionMark();
+    positionMark(false);
   }
 
   let activeMark = null;
-  function positionMark() {
+  function positionMark(animateNow = false) {
     const vr = viewport.getBoundingClientRect();
     const w = vr.width, h = vr.height;
     if (!activeMark || w < 16 || h < 16) {
-      aiBox.hidden = aiPtr.hidden = aiPill.hidden = true;
+      overlay.style.display = 'none';
       return;
     }
-    aiPill.textContent = activeMark.caption || '';
-    aiPill.hidden = !activeMark.caption;
+    overlay.style.display = 'block';
+    const act = activeMark.action || '';
+    aiPillText.textContent = activeMark.caption || '';
+    if (activeMark.caption) {
+      aiPill.style.display = 'flex';
+      if (act === 'scroll') {
+        aiPillArrow.textContent = activeMark.up ? '↑' : '↓';
+        aiPillArrow.style.display = 'inline';
+      } else {
+        aiPillArrow.style.display = 'none';
+      }
+    } else {
+      aiPill.style.display = 'none';
+    }
+
     const rect = activeMark.rect;
+    const from = activeMark.from, to = activeMark.to;
+    aiTopScan.style.display = 'none';
+    aiBoxScan.style.display = 'none';
+    aiRipple.style.display = 'none';
+
     if (Array.isArray(rect) && rect.length === 4) {
       const [lx, ty, rw, rh] = rect;
-      aiBox.hidden = aiPtr.hidden = false;
-      Object.assign(aiBox.style, { left: `${lx * w}px`, top: `${ty * h}px`, width: `${rw * w}px`, height: `${rh * h}px` });
-      const px = Math.min(w - 14, (lx + rw) * w), py = Math.min(h - 18, (ty + rh) * h);
-      aiPtr.style.left = `${px}px`; aiPtr.style.top = `${py}px`;
-      aiPill.style.left = `${Math.max(6, Math.min(w - 140, px - 20))}px`;
-      aiPill.style.top = `${Math.max(6, ty * h > 32 ? ty * h - 28 : (ty + rh) * h + 8)}px`;
+      const left = Math.max(3, lx * w - 3), top = Math.max(3, ty * h - 3);
+      const right = Math.min(w - 3, (lx + rw) * w + 3), bottom = Math.min(h - 3, (ty + rh) * h + 3);
+      const bw = Math.max(12, right - left), bh = Math.max(12, bottom - top);
+      aiBox.style.display = 'block';
+      Object.assign(aiBox.style, { left: `${Math.round(left)}px`, top: `${Math.round(top)}px`, width: `${Math.round(bw)}px`, height: `${Math.round(bh)}px` });
+      const px = Math.min(w - 15, right + 1), py = Math.min(h - 19, bottom - 3);
+      aiPtr.style.display = 'block';
+      aiPtr.style.left = `${Math.round(px)}px`;
+      aiPtr.style.top = `${Math.round(py)}px`;
+      if (animateNow && paintedMarkRef !== activeMark) {
+        paintedMarkRef = activeMark;
+        const dx = Number.isFinite(lastCurX) ? lastCurX - px : 14;
+        const dy = Number.isFinite(lastCurY) ? lastCurY - py : 16;
+        motion(aiPtr, [{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'translate(0,0)' }], 230);
+        motion(aiBox, [{ opacity: 0, transform: 'scale(.95)' }, { opacity: 1, transform: 'scale(1)' }], 210);
+        if (act === 'click') {
+          aiRipple.style.display = 'block';
+          aiRipple.style.left = `${Math.round((left + right) / 2 - 15)}px`;
+          aiRipple.style.top = `${Math.round((top + bottom) / 2 - 15)}px`;
+          motion(aiPtr, [{ scale: '1' }, { scale: '.72' }, { scale: '1' }], 220, { delay: 165 });
+          motion(aiRipple, [{ transform: 'scale(.2)', opacity: 1 }, { transform: 'scale(1.65)', opacity: 0 }], 480, { delay: 170 });
+        } else if (act === 'fill' || act === 'read') {
+          aiBoxScan.style.display = 'block';
+          motion(aiBoxScan, [{ transform: 'translateX(-100%)' }, { transform: 'translateX(250%)' }], 630, { iterations: 2 });
+        }
+        motion(aiPill, [{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }], 175);
+        motion(overlay, [{ opacity: 1, offset: 0.8 }, { opacity: 0 }], 1900, { fill: 'forwards', easing: 'linear' });
+      }
+      lastCurX = px; lastCurY = py;
+      const pillW = aiPill.offsetWidth || 120, pillH = aiPill.offsetHeight || 26;
+      const pillY = top > pillH + 12 ? top - pillH - 8 : bottom + 8;
+      aiPill.style.left = `${Math.max(6, Math.min(w - pillW - 6, px - pillW / 2))}px`;
+      aiPill.style.top = `${Math.max(6, Math.min(h - pillH - 6, pillY))}px`;
+    } else if (Array.isArray(from) && Array.isArray(to)) {
+      aiBox.style.display = 'none';
+      const sx = from[0] * w, sy = from[1] * h, ex = to[0] * w, ey = to[1] * h;
+      aiPtr.style.display = 'block';
+      aiPtr.style.left = `${Math.round(ex)}px`;
+      aiPtr.style.top = `${Math.round(ey)}px`;
+      if (animateNow && paintedMarkRef !== activeMark) {
+        paintedMarkRef = activeMark;
+        motion(aiPtr, [{ transform: `translate(${sx - ex}px,${sy - ey}px)` }, { transform: 'translate(0,0)' }], 360);
+        if (aiPillArrow.style.display !== 'none') {
+          motion(aiPillArrow, [{ transform: 'translateY(0)' }, { transform: `translateY(${activeMark.up ? -4 : 4}px)` }, { transform: 'translateY(0)' }], 420, { iterations: 3 });
+        }
+        motion(aiPill, [{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }], 175);
+        motion(overlay, [{ opacity: 1, offset: 0.8 }, { opacity: 0 }], 1900, { fill: 'forwards', easing: 'linear' });
+      }
+      lastCurX = ex; lastCurY = ey;
+      aiPill.style.left = '12px';
+      aiPill.style.top = '12px';
     } else {
-      aiBox.hidden = aiPtr.hidden = true;
-      aiPill.style.left = '10px'; aiPill.style.top = '10px';
+      aiBox.style.display = 'none';
+      aiPtr.style.display = 'none';
+      aiPill.style.left = '12px';
+      aiPill.style.top = '12px';
+      if (animateNow && paintedMarkRef !== activeMark) {
+        paintedMarkRef = activeMark;
+        if (act === 'read') {
+          aiTopScan.style.display = 'block';
+          motion(aiTopScan, [{ transform: 'translateX(-100%)' }, { transform: 'translateX(250%)' }], 780, { iterations: 2 });
+        }
+        motion(aiPill, [{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }], 175);
+        motion(overlay, [{ opacity: 1, offset: 0.8 }, { opacity: 0 }], 1900, { fill: 'forwards', easing: 'linear' });
+      }
     }
+  }
+
+  function flushRawFrame() {
+    rawRaf = 0;
+    const frame = pendingRawFrame;
+    pendingRawFrame = null;
+    if (disposed || !frame || !ctx) return;
+    const { width, height } = frame;
+    if (width <= 0 || height <= 0) return;
+    const aspect = width / height;
+    if (isDevice && Math.abs(aspect - frameAspect) > 0.01) {
+      frameAspect = aspect;
+      layoutViewport();
+    }
+    if (canvas.width !== width || canvas.height !== height || !imgData) {
+      canvas.width = width;
+      canvas.height = height;
+      imgData = ctx.createImageData(width, height);
+      imgData.data.fill(255);
+    }
+    if (frame.kind === 3) {
+      imgData.data.set(frame.rgba);
+    } else {
+      const dst = imgData.data, rgb = frame.rgb;
+      for (let s = 0, d = 0, end = width * height * 3; s < end; s += 3, d += 4) {
+        dst[d] = rgb[s];
+        dst[d + 1] = rgb[s + 1];
+        dst[d + 2] = rgb[s + 2];
+      }
+    }
+    ctx.putImageData(imgData, 0, 0);
+    if (hint.style.display !== 'none') hint.style.display = 'none';
   }
 
   const surfaceHandle = {
     width: 0,
     height: 0,
-    dpr: win.devicePixelRatio || 1,
+    dpr: effectiveDpr(),
     focus: focusSink,
     captureJpeg(quality) {
       if (!canvas.width || !canvas.height) return null;
@@ -664,35 +823,16 @@ export function mountArenaSurface(container, model) {
     onMark(mark) {
       if (disposed) return;
       clearTimeout(markTimer);
-      const rem = (mark?.time || 0) + 1800 - Date.now();
+      const rem = (mark?.time || 0) + 1950 - Date.now();
       activeMark = rem > 0 ? mark : null;
-      positionMark();
-      if (activeMark) markTimer = setTimeout(() => { activeMark = null; positionMark(); }, rem);
+      positionMark(true);
+      if (activeMark) markTimer = setTimeout(() => { activeMark = null; positionMark(false); }, rem);
     },
     onFrame(frame) {
       if (disposed || !frame) return;
-      if (frame.kind === 2) {
-        const { width, height, rgb } = frame;
-        if (width <= 0 || height <= 0) return;
-        const aspect = width / height;
-        if (isDevice && Math.abs(aspect - frameAspect) > 0.01) {
-          frameAspect = aspect;
-          layoutViewport();
-        }
-        if (canvas.width !== width || canvas.height !== height || !imgData) {
-          canvas.width = width;
-          canvas.height = height;
-          imgData = ctx.createImageData(width, height);
-          imgData.data.fill(255);
-        }
-        const dst = imgData.data;
-        for (let s = 0, d = 0, end = width * height * 3; s < end; s += 3, d += 4) {
-          dst[d] = rgb[s];
-          dst[d + 1] = rgb[s + 1];
-          dst[d + 2] = rgb[s + 2];
-        }
-        ctx.putImageData(imgData, 0, 0);
-        hint.hidden = true;
+      if (frame.kind === 2 || frame.kind === 3) {
+        pendingRawFrame = frame;
+        if (!rawRaf) rawRaf = win.requestAnimationFrame(flushRawFrame);
         return;
       }
       const seq = ++decodeSeq;
@@ -707,9 +847,9 @@ export function mountArenaSurface(container, model) {
           }
           if (canvas.width !== bmp.width) canvas.width = bmp.width;
           if (canvas.height !== bmp.height) canvas.height = bmp.height;
-          ctx.drawImage(bmp, 0, 0);
+          ctx?.drawImage(bmp, 0, 0);
           bmp.close();
-          hint.hidden = true;
+          if (hint.style.display !== 'none') hint.style.display = 'none';
         }).catch(() => {});
       }
     }
@@ -917,6 +1057,7 @@ export function mountArenaSurface(container, model) {
       if (disposed) return;
       disposed = true;
       win.cancelAnimationFrame(resizeRaf);
+      win.cancelAnimationFrame(rawRaf);
       clearTimeout(markTimer);
       ro.disconnect();
       zoomSub.dispose();

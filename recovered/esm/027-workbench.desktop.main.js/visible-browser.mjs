@@ -289,21 +289,40 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
     if (action === 'open') {
       const url = checkedUrl(args.url,filter);
       const sid = 'allde-browser:/' + crypto.randomUUID();
-      const proxyInfo = typeof args.proxyUrl === 'string' && /^http:\/\/127\.0\.0\.1:\d+$/.test(args.proxyUrl) ? {url:args.proxyUrl} : undefined;
+      const proxyInfo = typeof args.proxyUrl === 'string' && /^(?:http|socks5):\/\/127\.0\.0\.1:\d+$/i.test(args.proxyUrl) ? {url:args.proxyUrl} : undefined;
       const proxyLease = typeof args.proxyLease === 'string' && /^arena-[0-9a-f-]{36}$/.test(args.proxyLease) ? args.proxyLease : undefined;
+      const arenaProfile = args.arenaProfile && typeof args.arenaProfile === 'object' ? args.arenaProfile : undefined;
+      const baseDefaults = getAgentBrowserViewCreationDefaults(sid);
+      const viewSession = arenaProfile?.instanceId ? {scope:'arenaInstance',affinity:String(arenaProfile.instanceId)} : baseDefaults.session;
       // An agent-only page belongs to the conversation, not an editor group.
-      const input = await views.createBrowserView({...getAgentBrowserViewCreationDefaults(sid),openSource:'cdpCreated',proxyInfo}, chat ? undefined : {pinned:true,preserveFocus:true});
-      record = {session,sid,input,chat,origin:url.origin,proxyLease};
+      const input = await views.createBrowserView({...baseDefaults,session:viewSession,openSource:'cdpCreated',proxyInfo,arenaProfile}, chat ? undefined : {pinned:true,preserveFocus:true});
+      record = {session,sid,input,chat,origin:url.origin,proxyLease,isInstanceSession:Boolean(arenaProfile?.instanceId),cachedCookies:undefined};
       job.pageId = input.id;
       pages.set(input.id,record);
-      let sharing;
+      let sharing, navSyncSub, syncCookieTimer;
+      const snapshotCookies = async pushNow => {
+        if (!record.isInstanceSession || !record.proxyLease || typeof views.exportSessionCookies !== 'function') return;
+        const exported = await views.exportSessionCookies(input.id).catch(() => null);
+        if (Array.isArray(exported) && exported.length) {
+          record.cachedCookies = exported;
+          if (pushNow) void commandService.executeCommand('_allde.syncProxyLeaseCookies', record.proxyLease, exported).catch(() => {});
+        }
+      };
+      if (record.isInstanceSession) {
+        navSyncSub = input.model.onDidNavigate(() => {
+          clearTimeout(syncCookieTimer);
+          syncCookieTimer = setTimeout(() => { void snapshotCookies(true); }, 900);
+        });
+      }
       const forget = () => {
         if (pages.get(input.id) !== record) return;
         pages.delete(input.id);
+        clearTimeout(syncCookieTimer);
+        navSyncSub?.dispose();
         sharing?.dispose();
         record.idle?.dispose();
         void driver.disposeSession(sid).catch(() => {});
-        if (record.proxyLease) void commandService.executeCommand('_allde.releaseProxyLease', record.proxyLease).catch(() => {});
+        if (record.proxyLease) void commandService.executeCommand('_allde.releaseProxyLease', record.proxyLease, record.cachedCookies).catch(() => {});
         record.companion?.dispose();
       };
       input.onWillDispose(forget);
@@ -369,8 +388,13 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
     if (!record || record.session !== session || record.chat !== chat) throw new Error('此页已关闭或不属于本对话，请用 open 新建页面。');
     const {input,sid} = record;
     if (action === 'close') {
+      if (record.isInstanceSession && typeof views.exportSessionCookies === 'function') {
+        const latest = await views.exportSessionCookies(input.id).catch(() => null);
+        if (Array.isArray(latest) && latest.length) record.cachedCookies = latest;
+      }
+      const exportedCookies = record.cachedCookies;
       input.dispose();
-      return {page_id:input.id,closed:true,status:'已关闭页面。'};
+      return {page_id:input.id,closed:true,status:'已关闭页面。',exportedCookies};
     }
     const ensureShared = () => {
       check();
@@ -422,6 +446,9 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
     }
     ensureVisible();
     const snapshot = await driver.getSummary(sid,input.id);
+    if (record.isInstanceSession && (action === 'click' || action === 'fill' || action === 'open')) {
+      void views.exportSessionCookies?.(input.id).then(list => { if (Array.isArray(list) && list.length) record.cachedCookies = list; }).catch(() => {});
+    }
     ensureVisible();
     const hint = action === 'open' ? ` · 闲置 ${clock.minutes} 分钟后自动关闭` : '';
     return {page_id:input.id,idle_minutes:clock.minutes,status:`已执行 ${action}${ref ? ' · '+ref : ''}${detail}${hint}`,snapshot:String(snapshot).slice(0,16000)};

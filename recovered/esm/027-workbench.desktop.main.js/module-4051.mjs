@@ -298,6 +298,9 @@ var BrowserViewWorkbenchService = class extends Disposable {
     }
     return input;
   }
+  exportSessionCookies(id2) {
+    return this._browserViewService.exportSessionCookies(id2);
+  }
   getOrCreateLazy(data) {
     return this._getOrCreateLazy(data);
   }
@@ -315,7 +318,8 @@ var BrowserViewWorkbenchService = class extends Disposable {
             initialAudiences: createOptions3?.initialAudiences,
             initialUrl: createOptions3 ? createOptions3.initialUrl : data.url,
             openSource: createOptions3?.openSource,
-            proxyInfo: createOptions3?.proxyInfo
+            proxyInfo: createOptions3?.proxyInfo,
+            arenaProfile: createOptions3?.arenaProfile
           }
         );
         return this._createModel(info);

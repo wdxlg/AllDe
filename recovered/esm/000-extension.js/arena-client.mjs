@@ -10,20 +10,20 @@ import { setTimeout as pause } from 'node:timers/promises';
 
 const pipe='\\\\.\\pipe\\AllDe.Arena.Desktop.v1';
 // Current-user pipe. The host never imports the manager's generic control token.
-function exchange(route,body,signal){
+function exchangeOnce(route,body,signal){
   signal?.throwIfAborted();
   return new Promise((resolve,reject)=>{
-    let done=false,size=0; const chunks=[];
+    let done=false,size=0,connected=false; const chunks=[];
     const stream=connect(pipe);
-    const finish=(e,v)=>{
+    const finish=(e,v,retryable=false)=>{
       if(done)return; done=true;stream.destroy();signal?.removeEventListener('abort',abort);
-      e?reject(Error(e)):resolve(v);
+      if(e){const err=Error(e);err.retryable=retryable;reject(err);}else resolve(v);
     };
     const abort=()=>finish('Arena 请求已取消');
     signal?.addEventListener('abort',abort,{once:true});
     stream.setTimeout(180000,()=>finish('模型助手响应超时'));
-    stream.on('error',()=>finish('无法连接本机 Arena，请检查管理器版本及其外部控制授权。'));
-    stream.on('connect',()=>stream.write(JSON.stringify({route,body:body??null})+'\n'));
+    stream.on('error',err=>finish('无法连接本机 Arena，请检查管理器版本及其外部控制授权。',undefined,!connected||['EBUSY','EAGAIN','ENOENT'].includes(err?.code)));
+    stream.on('connect',()=>{connected=true;stream.write(JSON.stringify({route,body:body??null})+'\n');});
     stream.on('data',chunk=>{
       if((size+=chunk.length)>20000000)return finish('响应超限');
       chunks.push(chunk);
@@ -35,8 +35,17 @@ function exchange(route,body,signal){
         }catch{finish('Arena 返回格式无效');}
       }
     });
-    stream.on('close',()=>finish('Arena 连接中断，请先确认操作结果'));
+    stream.on('close',()=>finish('Arena 连接中断，请先确认操作结果',undefined,size===0));
   });
+}
+async function exchange(route,body,signal){
+  for(let attempt=0;;attempt++){
+    try{return await exchangeOnce(route,body,signal);}
+    catch(err){
+      if(!err?.retryable||attempt>=6||signal?.aborted)throw err;
+      await pause(35*(attempt+1),undefined,{signal});
+    }
+  }
 }
 export async function backend(signal){
   const info=await exchange('/status',undefined,signal);

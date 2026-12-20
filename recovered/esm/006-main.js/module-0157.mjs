@@ -86,7 +86,81 @@ var init_browserViewMainService = __esm({
           return this._getViewInfo(view2);
         }
         const view = this._createBrowserView(id2, options);
+        if (options?.arenaProfile) {
+          await this._hydrateArenaSession(view.session, options.arenaProfile);
+          if (options.arenaProfile.userAgent) {
+            view.webContents.setUserAgent(
+              toStandardChromiumUserAgent(String(options.arenaProfile.userAgent)),
+              options.arenaProfile.acceptLanguage ? String(options.arenaProfile.acceptLanguage) : void 0
+            );
+          }
+        }
+        await view.session.remote.whenReady;
         return this._getViewInfo(view);
+      }
+      async _hydrateArenaSession(browserSession, arenaProfile) {
+        try {
+          const es = browserSession.electronSession;
+          if (arenaProfile.userAgent) {
+            es.setUserAgent(
+              toStandardChromiumUserAgent(String(arenaProfile.userAgent)),
+              arenaProfile.acceptLanguage ? String(arenaProfile.acceptLanguage) : void 0
+            );
+          } else if (arenaProfile.acceptLanguage) {
+            es.setUserAgent(es.getUserAgent(), String(arenaProfile.acceptLanguage));
+          }
+          const rawCookies = Array.isArray(arenaProfile.cookies) ? arenaProfile.cookies : [];
+          const sameSiteMap = { Strict: "strict", Lax: "lax", None: "no_restriction", strict: "strict", lax: "lax", no_restriction: "no_restriction" };
+          for (let i = 0; i < rawCookies.length && i < 2000; i += 40) {
+            const batch = rawCookies.slice(i, i + 40);
+            await Promise.allSettled(batch.map((c) => {
+              if (!c || !c.name || !c.domain) return Promise.resolve();
+              const rawDomain = String(c.domain).trim();
+              const host = rawDomain.replace(/^\.+/, "");
+              if (!host) return Promise.resolve();
+              const name = String(c.name);
+              const isHostPrefix = name.startsWith("__Host-");
+              const isDomainCookie = rawDomain.startsWith(".") && !isHostPrefix;
+              const secure = Boolean(c.secure || isHostPrefix || name.startsWith("__Secure-"));
+              const path = isHostPrefix ? "/" : String(c.path || "/");
+              const url = `${secure ? "https" : "http"}://${host}${path.startsWith("/") ? path : "/" + path}`;
+              const sameSite = sameSiteMap[c.sameSite];
+              return es.cookies.set({
+                url,
+                name,
+                value: String(c.value ?? ""),
+                ...(isDomainCookie ? { domain: rawDomain } : {}),
+                path,
+                secure,
+                httpOnly: Boolean(c.httpOnly),
+                ...(sameSite ? { sameSite } : {}),
+                ...(Number(c.expires) > 0 && !c.session ? { expirationDate: Number(c.expires) } : {})
+              });
+            }));
+          }
+        } catch (err) {
+          this.logService.warn("[BrowserViewMainService] Failed to hydrate Arena session cookies", err);
+        }
+      }
+      async exportSessionCookies(id2) {
+        const view = this.browserViews.get(id2);
+        if (!view) return [];
+        try {
+          const list = await view.session.electronSession.cookies.get({});
+          const sameSiteBack = { strict: "Strict", lax: "Lax", no_restriction: "None" };
+          return list.slice(0, 2000).map((c) => ({
+            name: c.name,
+            value: c.value,
+            domain: c.hostOnly ? String(c.domain || "").replace(/^\.+/, "") : c.domain,
+            path: c.path || "/",
+            secure: Boolean(c.secure),
+            httpOnly: Boolean(c.httpOnly),
+            ...(typeof c.expirationDate === "number" && !c.session ? { expires: c.expirationDate } : {}),
+            ...(sameSiteBack[c.sameSite] ? { sameSite: sameSiteBack[c.sameSite] } : {})
+          }));
+        } catch {
+          return [];
+        }
       }
       tryGetBrowserView(id2) {
         return this.browserViews.get(id2);

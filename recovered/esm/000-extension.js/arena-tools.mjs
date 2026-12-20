@@ -158,44 +158,76 @@ function emulator(p,call){
   const fingerprint=n=>[n.resourceId,n.class,n.x,n.y,n.text,n.desc].join('\0');
   return {
     frame:async signal=>(await send('screenshot',undefined,signal)).base64,
-    async operate(a,signal){
-      const op=a.action; let extra;
+    async operate(a,signal,onPreview){
+      const op=a.action; let extra, facts;
       const ios=p.platform==='ios';
       if(ios&&!['open','read','screenshot','key'].includes(op))throw Error('当前 Arena iOS 后台只提供画面和受支持的设备按键，不支持此动作');
+      const W=()=>p.width||1080, H=()=>p.height||2400;
+      const normBox=(cx,cy,bw=120,bh=84)=>{
+        const w=W(), h=H();
+        const rw=Math.min(0.86,Math.max(0.06,bw/w)), rh=Math.min(0.5,Math.max(0.032,bh/h));
+        return [Math.max(0.01,Math.min(1-rw-0.01,cx/w-rw/2)), Math.max(0.01,Math.min(1-rh-0.01,cy/h-rh/2)), rw, rh];
+      };
+      const nodeRect=n=>{
+        const m=typeof n?.bounds==='string'&&n.bounds.match(/\[(\d+),(\d+)\]\[(\d+),(\d+)\]/);
+        if(m){
+          const x1=+m[1],y1=+m[2],x2=+m[3],y2=+m[4],w=W(),h=H();
+          if(x2>x1&&y2>y1)return [x1/w,y1/h,(x2-x1)/w,(y2-y1)/h];
+        }
+        return Number.isInteger(n?.x)&&Number.isInteger(n?.y)?normBox(n.x,n.y):null;
+      };
       const point=(x,y)=>{
         if(!Number.isInteger(x)||!Number.isInteger(y)||x<0||y<0||x>=p.width||y>=p.height||!p.width||!p.height)throw Error('请按最新原图尺寸提供坐标');
         return {x,y};
       };
       const durationMs=Math.max(50,Math.min(5000,a.durationMs??(op==='longpress'?700:380)));
       if(op==='tap'||op==='longpress'){
-        let {x,y}=a;
+        let {x,y}=a, picked;
         if(a.ref){
           const target=refs.get(a.ref);
           if(!target)throw Error('未知控件 ref，请先 read');
           const live=(await snapshot(signal).catch(()=>[]))
             .find(n=>fingerprint(n)===fingerprint(target)||(target.resourceId&&n.resourceId===target.resourceId&&Math.hypot(n.x-target.x,n.y-target.y)<140)||((target.text||target.desc)&&(n.text===target.text&&n.desc===target.desc)&&Math.hypot(n.x-target.x,n.y-target.y)<140));
-          ({x,y}=live||target);
+          picked=live||target;
+          ({x,y}=picked);
         }
-        await send(op,{...point(x,y),durationMs},signal);
+        const pt=point(x,y);
+        const label=picked?safe(picked.text||picked.desc||''):'';
+        facts={rect:picked?nodeRect(picked):normBox(pt.x,pt.y),role:label?` · ${label.slice(0,18)}`:'控件'};
+        await onPreview?.(facts);
+        await send(op,{...pt,durationMs},signal);
       }else if(['swipe','drag','scroll'].includes(op)){
         const auto=op==='scroll', down=a.direction!=='up';
         const start=auto?point(p.width>>1,Math.floor(p.height*(down ? .8 : .25))):point(a.x,a.y);
         const end=auto?point(start.x,Math.floor(p.height*(down ? .25 : .8))):point(a.x2,a.y2);
+        facts={from:[start.x/W(),start.y/H()],to:[end.x/W(),end.y/H()],up:end.y<start.y};
+        await onPreview?.(facts);
         await send(auto?'swipe':op,{x1:start.x,y1:start.y,x2:end.x,y2:end.y,durationMs},signal);
       }else if(op==='text'){
         const tree=await snapshot(signal).catch(()=>[]);
         const fields=tree.filter(n=>n.focused);
         if(fields.some(f=>f.password===true||sensitive(f)))throw Error('当前聚焦控件为密码或支付敏感字段，禁止自动输入');
+        facts={rect:fields[0]?nodeRect(fields[0]):null,role:'输入框'};
+        await onPreview?.(facts);
         await send('text',{text:a.text,method:'auto'},signal);
       }else if(op==='key'){
-        if(!a.key)throw Error('缺少按键');await send('key',{key:a.key},signal);
-      }else if(op==='open_url')await send('open-url',{url:a.url},signal);
-      else if(op==='launch_app'){
+        if(!a.key)throw Error('缺少按键');
+        facts={role:` · ${a.key}`};
+        await onPreview?.(facts);
+        await send('key',{key:a.key},signal);
+      }else if(op==='open_url'){
+        facts={role:''};await onPreview?.(facts);
+        await send('open-url',{url:a.url},signal);
+      }else if(op==='launch_app'){
         if(!/^[a-zA-Z][\w]*(?:\.[\w]+)+$/.test(a.package??''))throw Error('应用包名无效');
+        facts={role:` · ${a.package}`};await onPreview?.(facts);
         await send('launch-app',{package:a.package},signal);
       }else if(op==='apps'||op==='screen'){
+        facts={role:''};await onPreview?.(facts);
         const info=await send(op,undefined,signal);
         extra=JSON.stringify(info).slice(0,10000);
+      }else if(op==='read'||op==='ui'){
+        facts={role:''};await onPreview?.(facts);
       }
       refs.clear();latest=[];
       if(!['open','read','screenshot','ui','apps','screen'].includes(op))await pause(180,undefined,{signal});
@@ -210,7 +242,7 @@ function emulator(p,call){
         }
       }catch{signal.throwIfAborted();note='设备未提供可用控件树，可根据画面使用坐标。';}
       if(ios)note='iOS 后台仅支持画面和设备按键';
-      return {platform:p.platform,nodes:latest,note,extra};
+      return {platform:p.platform,nodes:latest,note,extra,facts};
     },
     async interact(ev,signal){
       const ios=p.platform==='ios';
@@ -340,9 +372,13 @@ export async function runArena(name,a,actor,resource,turn,signal){
       await renewBrowser(p,bound);
     }
     const inspect = !device && a.action === 'read' && a.ref != null;
-    const caption = device ? '模拟器 · '+a.action : inspect ? '正在检查' : ({open:'',read:'正在阅读页面',hover:'正在悬停',click:'正在点击',fill:'正在填写',
+    const emuLabels = {open:'',read:'正在读取屏幕',ui:'正在分析控件',screenshot:'正在截图',screen:'正在检查屏幕',apps:'正在读取应用',
+      tap:'正在点击',longpress:'正在长按',swipe:'正在滑动',drag:'正在拖动',scroll:a.direction==='up'?'正在向上滑动':'正在向下滑动',
+      text:'正在输入文本',key:'正在按键',open_url:'正在打开网址',launch_app:'正在启动应用'};
+    const caption = device ? (emuLabels[a.action] ?? ('模拟器 · '+a.action)) : inspect ? '正在检查' : ({open:'',read:'正在阅读页面',hover:'正在悬停',click:'正在点击',fill:'正在填写',
       scroll:a.direction==='up'?'正在向上滚动':'正在向下滚动',back:'正在后退',forward:'正在前进',reload:'正在刷新'})[a.action];
-    if(!await display(p,{create:open,turn,caption,action:device?undefined:a.action,operator:device?undefined:actor.browserOperator,idleMinutes:p.idleMinutes,
+    const uiAction = device ? ({tap:'click',longpress:'click',text:'fill',ui:'read',screen:'read',apps:'read',swipe:'scroll',drag:'scroll'}[a.action]||a.action) : a.action;
+    if(!await display(p,{create:open,turn,caption,action:uiAction,operator:actor.browserOperator,idleMinutes:p.idleMinutes,
       title:device?'模拟器 · '+p.device:new URL(a.url||p.url).hostname}))throw Error('共享已关闭或预览不可用');
     if(open){
       p.url=a.url;
@@ -350,9 +386,10 @@ export async function runArena(name,a,actor,resource,turn,signal){
       p.stream=device
         ? await createEmulatorStream(p,p.deviceMeta,p.call,()=>resetPageIdle(p))
         : await createBrowserStream(p,p.driver,()=>resetPageIdle(p));
+      if(p.stream?.streamUrl)await display(p,{streamUrl:p.stream.streamUrl,passive:true}).catch(()=>{});
     }
     check(p,bound);
-    const data=await p.driver.operate(a,bound);
+    const data=await p.driver.operate(a,bound,facts=>display(p,{facts,indicateCaption:caption,action:uiAction,operator:actor.browserOperator,passive:true}).catch(()=>{}));
     if(!device&&data?.url)p.url=data.url;
     check(p,bound);
     const cachedJpeg=!device&&p.stream?.session?.latestJpegBase64;
@@ -360,7 +397,7 @@ export async function runArena(name,a,actor,resource,turn,signal){
     p.width=image.width??data.width;p.height=image.height??data.height;
     check(p,bound);
     if(!await display(p,{jpeg:image.data,streamUrl:p.stream?.streamUrl,pageUrl:data?.url,title:device?undefined:data?.title,canGoBack:data?.canGoBack,canGoForward:data?.canGoForward,
-      facts:data?.facts,indicateCaption:caption,action:device?undefined:a.action,operator:device?undefined:actor.browserOperator}))throw Error('已停止共享');
+      facts:data?.facts,indicateCaption:caption,action:uiAction,operator:actor.browserOperator}))throw Error('已停止共享');
     p.uncertain=false;
     if(name==='arena_browser'){
       const inspectDetail=inspect&&data?.facts?` · ${data.facts.role}：${data.facts.visible?(data.facts.covered?'中心被遮挡':'视口内可见'):'当前视口不可见'}，${data.facts.disabled?'已禁用':'未标记禁用'}`:'';

@@ -178,6 +178,11 @@ var init_browserSession = __esm({
         const electronSession = session.fromPartition(`vscode-browser-affinity-${affinityHash}`);
         return _BrowserSession._bySession.get(electronSession) ?? instantiationService.createInstance(_BrowserSession, `ephemeral-affinity:${affinityHash}`, electronSession, "ephemeral" /* Ephemeral */);
       }
+      static getOrCreateArenaInstance(instantiationService, instanceId) {
+        const instanceHash = createHash3("sha256").update(String(instanceId)).digest("hex").slice(0, 32);
+        const electronSession = session.fromPartition(`persist:arena-instance-${instanceHash}`);
+        return _BrowserSession._bySession.get(electronSession) ?? instantiationService.createInstance(_BrowserSession, `arena-instance:${instanceHash}`, electronSession, "workspace" /* Workspace */);
+      }
       /**
        * Get or create a session for a workbench-originated browser view.
        * The session id is derived from the *scope* -- not the view id -- so
@@ -205,6 +210,8 @@ var init_browserSession = __esm({
               return _BrowserSession.getOrCreateWorkspace(instantiationService, workspaceId, workspaceStorageHome);
             }
             return _BrowserSession.getOrCreateEphemeral(instantiationService, viewId);
+          case "arenaInstance":
+            return options.affinity ? _BrowserSession.getOrCreateArenaInstance(instantiationService, options.affinity) : _BrowserSession.getOrCreateEphemeral(instantiationService, viewId);
           case "ephemeral" /* Ephemeral */:
             return options.affinity !== void 0 ? _BrowserSession.getOrCreateEphemeralForAffinity(instantiationService, options.affinity) : _BrowserSession.getOrCreateEphemeral(instantiationService, viewId);
         }
