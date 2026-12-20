@@ -7,6 +7,9 @@ import { initializeBundledDefaults } from './default-bootstrap.mjs';
 import { ocRegisterWebRemote } from './web-remote.mjs';
 import { ocRegisterTestStation } from './test-station.mjs';
 import { ocRegisterFloatBall } from './floatball.mjs';
+import { createAllDeSelfControlHost } from './allde-self-control.mjs';
+import { createAllDeAiBus } from './allde-ai-bus.mjs';
+import { listAiSkills, setAiSkillEnabled, listAiPlugins, setAiPluginEnabled } from './ai-plugins.mjs';
 import { globalSkillsDirectory as bundledSkillsDirectory } from './module-0025.mjs';
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/extensions/allde/dist/extension.js
@@ -573,6 +576,25 @@ async function activate(context) {
   // hark-turn-cost-20261214: 对话 token 后面「实际消耗」读额度用（module-0177 在每轮开始 / 运行中 / 结束后调用）
   globalThis.__alldeCostProbe = (runtimeModel, opts) => getAllDeModelCostProbe(context, runtimeModel, opts);
   const branchStore = new BranchStateStore(context, output2);
+  const selfControlHost = createAllDeSelfControlHost({
+    vscode: vscode22,
+    context,
+    bridge,
+    service: automation,
+    pluginsApi: { listAiSkills, setAiSkillEnabled, listAiPlugins, setAiPluginEnabled }
+  });
+  const aiBusHost = createAllDeAiBus({
+    vscode: vscode22,
+    bridge,
+    service: automation,
+    defaultWorkspace: () => (globalThis.__ocActiveFolder?.() ?? vscode22.workspace.workspaceFolders?.[0])?.uri?.fsPath || ""
+  });
+  context.subscriptions.push(
+    vscode22.commands.registerCommand("allde.control.resolvePrompt", (arg) => selfControlHost.resolveControlPrompt(arg || {})),
+    vscode22.commands.registerCommand("allde.control.activePrompts", () => selfControlHost.getActiveControlPrompts()),
+    vscode22.commands.registerCommand("allde.aiBus.listSessions", (surface) => aiBusHost.listAllSessions(typeof surface === "string" ? surface : "")),
+    vscode22.commands.registerCommand("allde.aiBus.execute", (args, ctx) => aiBusHost.execute(args || {}, ctx || {}))
+  );
   const participant = registerAllDeNativeChat(context, runtime, output2, {
     allde: apiModelProvider
   }, branchStore, bridge);

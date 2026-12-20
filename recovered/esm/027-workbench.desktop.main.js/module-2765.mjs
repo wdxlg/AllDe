@@ -91,6 +91,8 @@ import { IWorkbenchEnvironmentService } from "./module-0935.mjs";
 import { IWorkspaceContextService } from "./module-0509.mjs";
 import { IAgentHostEnablementService } from "./module-0963.mjs";
 import { IAccessibilityService } from "./module-0104.mjs";
+import { ILanguageModelsService } from "./module-0967.mjs";
+import { registerAllDeWorkbenchControlAndAiBus } from "./allde-workbench-bridge.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/widgetHosts/viewPane/chatViewPane.ts
@@ -643,6 +645,17 @@ CommandsRegistry.registerCommand("allde.chat.webSessionList", async (accessor) =
     sessions.push({ resource, label: typeof s.label === "string" ? s.label : "", archived, pinned, timing: { created: t.created, lastRequestStarted: t.lastRequestStarted, lastRequestEnded: t.lastRequestEnded } });
   }
   return { resolved: model?.resolved !== false, sessions };
+});
+registerAllDeWorkbenchControlAndAiBus({
+  CommandsRegistry,
+  URI,
+  CancellationToken,
+  IChatService,
+  IAgentSessionsService,
+  IChatWidgetService,
+  ILanguageModelsService,
+  IStorageService,
+  ICommandService
 });
 CommandsRegistry.registerCommand("allde.chat.webWorkspace", async (accessor, arg) => {
   ocCfgBindAccessor(accessor);

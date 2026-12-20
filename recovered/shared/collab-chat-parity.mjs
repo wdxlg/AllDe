@@ -26,6 +26,7 @@ import {
   MEMBER_CONFIRM_KINDS
 } from './member-custom.mjs';
 import { claimFiles } from './collab-ports.mjs';
+import { formatAiExchangeMarkdownCard } from './allde-ai-bus.mjs';
 
 const MENTION_KEYWORD_RE = /(?:^|[\s(（,，])[@#](codebase|git|changes|diff|problems|errors)(?=$|[\s,，.。:：;；!?！？)）])/gi;
 const MENTION_FILE_RE = /(?:^|[\s(（,，])@((?:[\w.\-\u3400-\u9fff]+[\\/])*[\w.\-\u3400-\u9fff]+\.[A-Za-z0-9]{1,10})(?=$|[\s,，。:：;；!?！？)）])/g;
@@ -1355,7 +1356,7 @@ export function classifyCollabToolCategory(name) {
   if (['run_command', 'send_command_input', 'cancel_command'].includes(bare)) return 'command';
   if (['apply_patch', 'write_file', 'edit_file', 'create_file'].includes(bare)) return 'edit';
   if (['team_inspect', 'read_files', 'read_image', 'find_files', 'search_files', 'codebase_search', 'list_directory', 'get_diagnostics', 'lsp', 'get_command_output', 'present_files', 'list_skills', 'skill', 'bridge_memory_brief', 'bridge_memory_recall', 'bridge_search_sessions'].includes(bare)) return 'read';
-  if (['set_todos', 'update_plan', 'report_progress', 'send_notification', 'bridge_ask_user', 'wait', 'wait_for_event', 'subagent', 'subagent_fork', 'send_message', 'list_agents', 'wait_agent', 'interrupt_agent', 'list_subagent_models'].includes(bare)) return 'control';
+  if (['set_todos', 'update_plan', 'report_progress', 'send_notification', 'bridge_ask_user', 'wait', 'wait_for_event', 'subagent', 'subagent_fork', 'send_message', 'list_agents', 'wait_agent', 'interrupt_agent', 'list_subagent_models', 'allde_control', 'allde_ai_chat'].includes(bare)) return 'control';
   return toolCategory(n) || 'other';
 }
 
@@ -1676,7 +1677,7 @@ export async function runCollabMemberTurn({
   const owner = deterministicOwnerUuid(`${teamId}|${channel}|${member?.id || 'sub'}`);
   permRules?.bindOwner?.(owner);
   // team-tools-20261210: team_* 工具按 owner 认出是哪个团队的哪个成员
-  try { const reg = globalThis.__ocCollabOwnerMembers instanceof Map ? globalThis.__ocCollabOwnerMembers : (globalThis.__ocCollabOwnerMembers = new Map()); if (member?.id) reg.set(owner, { teamId, channel, memberId: member.id }); } catch {}
+  try { const reg = globalThis.__ocCollabOwnerMembers instanceof Map ? globalThis.__ocCollabOwnerMembers : (globalThis.__ocCollabOwnerMembers = new Map()); if (member?.id) reg.set(owner, { teamId, channel, memberId: member.id, memberName: member.name || member.id, model: String(modelRef?.id || '') }); } catch {}
   // chat-collab-20261210: 成员模型选「跟随 Chat 当前模型」时用 Chat 最近一次用的模型
   modelRef = ocResolveFollowChatModel(modelRef);
   // chat-collab-20261210: 记下这个协作身份的名字，Chat 的任务卡简报里显示成「协作成员「名字」」而不是「其他 Chat 对话」
@@ -2012,6 +2013,13 @@ export async function runCollabMemberTurn({
   let turnStatus = 'completed';
   let interruptionInfo = null;
   let usedEngine = false;
+  const aiExchanges = [];
+  const exMap = globalThis.__ocSenderExchangeHandlers instanceof Map
+    ? globalThis.__ocSenderExchangeHandlers
+    : (globalThis.__ocSenderExchangeHandlers = new Map());
+  exMap.set(owner, (exchange) => {
+    aiExchanges.push(exchange);
+  });
 
   try {
     // Prefer collabAgentEngine (same runtime.runAgent as Main Chat!) when enabled & model is supported
@@ -2482,6 +2490,7 @@ export async function runCollabMemberTurn({
       });
     }
   } finally {
+    exMap.delete(owner);
     if (chatTask) {
       try {
         bridge.finishNativeChatTask(owner, chatTask.id, chatTask.revision, !cts.token.isCancellationRequested && turnStatus === 'completed');
@@ -2509,9 +2518,15 @@ export async function runCollabMemberTurn({
     return y;
   }).filter(x => x.k !== 'think' || String(x.text || '').trim());
 
+  if (aiExchanges.length) {
+    const cardsMd = aiExchanges.map(ex => formatAiExchangeMarkdownCard(ex)).join('');
+    finalAnswer = finalAnswer ? `${cardsMd.trim()}\n\n${finalAnswer}` : cardsMd.trim();
+  }
+
   const { changedFiles, artifacts, diffs } = diffTracker.finalize();
   return {
     answer: finalAnswer,
+    aiExchanges,
     status: turnStatus,
     interrupted: turnStatus === 'interrupted',
     interruption: interruptionInfo,

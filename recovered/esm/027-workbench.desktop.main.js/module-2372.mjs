@@ -4,6 +4,7 @@ import { isMessageQuote, renderSentQuotes, bindReplyQuotes } from './chat-messag
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/chatListRenderer.ts
 import { styleHoverTask } from "./allde-round-preview.mjs";
+import { renderAllDeAiPeerRequestBadge, isAiPeerInternalVariable } from "./allde-workbench-bridge.mjs";
 import { $, DisposableResizeObserver, EventType, WindowIntervalTimer, addDisposableListener, addStandardDisposableListener, append, clearNode, findParentWithClass, getActiveElement, getWindow, hide, isAncestorOfActiveElement, isHTMLElement, reset, scheduleAtNextAnimationFrame, show } from "./module-0075.mjs";
 import { MarkdownString, escapeMarkdownSyntaxTokens } from "./module-0462.mjs";
 import { URI } from "./module-0032.mjs";
@@ -3101,7 +3102,7 @@ var ChatListItemRenderer = class extends Disposable {
     if (!isStickyScrollRow) {
       this.templateDataByRequestId.set(element.id, templateData);
     }
-    templateData.rowContainer.classList.remove("pending-item", "pending-divider", "pending-request", "chat-pending-dragging", "terminal-command-request");
+    templateData.rowContainer.classList.remove("pending-item", "pending-divider", "pending-request", "chat-pending-dragging", "terminal-command-request", "oc-ai-peer-request");
     templateData.dragHandle?.remove();
     templateData.dragHandle = void 0;
     delete templateData.rowContainer.dataset.pendingRequestId;
@@ -3767,7 +3768,7 @@ var ChatListItemRenderer = class extends Disposable {
     const explicitFileOrImageVariables = element.variables.filter(isExplicitFileOrImageVariableEntry);
     const explicitImageVariables = explicitFileOrImageVariables.filter((variable) => variable.kind === "image");
     const explicitFileOrDirectoryVariables = element.variables.filter((variable) => variable.kind === "file" || variable.kind === "directory" || (isPasteVariableEntry(variable) && !isMessageQuote(variable)));
-    const otherVariables = element.variables.filter((variable) => !isExplicitFileOrImageVariableEntry(variable) && !isPasteVariableEntry(variable));
+    const otherVariables = element.variables.filter((variable) => !isExplicitFileOrImageVariableEntry(variable) && !isPasteVariableEntry(variable) && !isAiPeerInternalVariable(variable));
     const isStickyAndEditing = !element.confirmation && isStickyScrollRow && element.id === this.viewModel?.editing?.id;
     if (!element.confirmation && !isStickyAndEditing) {
       const requestMarkdown = this.getRequestMarkdown(element, explicitFileOrImageVariables);
@@ -3783,6 +3784,12 @@ var ChatListItemRenderer = class extends Disposable {
       }
     }
     clearNode(templateData.value);
+    if (!isStickyScrollRow) {
+      try {
+        this._ocAiPeerStorage ??= this.instantiationService.invokeFunction((accessor) => accessor.get(IStorageService));
+      } catch {}
+      renderAllDeAiPeerRequestBadge(templateData.rowContainer, templateData.value, element, this._ocAiPeerStorage);
+    }
     const isFirstRequest = this.viewModel?.model.getRequests()[0]?.id === element.id;
     if (!isStickyScrollRow && (element.origin || this.environmentService.isSessionsWindow && isFirstRequest)) {
       const requestOriginPart = this.instantiationService.createInstance(ChatRequestOriginPart, element.sessionResource, element.origin);

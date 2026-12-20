@@ -11,7 +11,7 @@ import { canonicalPath, withinRoot, planWorkspace, prepareWorkspace, verifyWorks
 const MAX_PRIVATE_BYTES = 64 * 1024 * 1024;
 const MAX_RECORD_BYTES = 4 * 1024 * 1024;
 const COMMAND_TOOLS = new Set(['get_command_output', 'send_command_input', 'cancel_command']);
-const CONTROL_TOOLS = new Set(['set_todos', 'update_plan', 'report_progress', 'list_skills', 'start', 'bridge_get_effective_rules', 'bridge_acknowledge_rules']);
+const CONTROL_TOOLS = new Set(['set_todos', 'update_plan', 'report_progress', 'list_skills', 'start', 'bridge_get_effective_rules', 'bridge_acknowledge_rules', 'allde_control', 'allde_ai_chat']);
 const knownWrites = new Set(['apply_patch', 'run_command', 'send_command_input', 'cancel_command']);
 const unknown = operation => ['issued', 'unknown'].includes(operation.state) && operation.mutating || operation.commandState === 'running';
 const currentAttempt = task => task.attempts?.find(attempt => attempt.id === task.activeAttemptId);

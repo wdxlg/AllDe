@@ -36,6 +36,7 @@ import { autorun } from "./module-0052.mjs";
 import { revive } from "./module-0265.mjs";
 import { ILanguageModelsService } from "./module-0967.mjs";
 import { stringifyEntryWithFallback } from "./module-2499.mjs";
+import { buildAiPeerAttachment, recordAiPeerTurnMeta, extractResponseMarkdown } from "./allde-workbench-bridge.mjs";
 
 // Both editor surfaces own a real ChatWidget. Keep input contributions, context
 // actions, paste/drop, model configuration and the native send path together.
@@ -234,6 +235,9 @@ async function ensureBlueprintNodeSession(accessor, spec) {
     }
   }
   if (model?.vendor && model?.id && entry.modelKey !== model.vendor + ":" + model.id && !entry.ref.object.requestInProgress.get()) {
+    if (!modelsService.hasResolvedVendor?.(model.vendor)) {
+      try { await modelsService.selectLanguageModels?.({ vendor: model.vendor }); } catch {}
+    }
     const selected = selectBlueprintLanguageModel(modelsService, model);
     if (selected) {
       entry.ref.object.inputModel.setState({ selectedModel: selected, mode: { kind: "agent", id: "agent" } });
@@ -512,6 +516,7 @@ CommandsRegistry.registerCommand("allde.chat.blueprintNodeSession", async (acces
   if (!spec || typeof spec !== "object") return null;
   const chat = accessor.get(IChatService);
   const modelsService = accessor.get(ILanguageModelsService);
+  const storage = accessor.get(IStorageService);
   if (spec.op === "ensure") {
     const entry = await ensureBlueprintNodeSession(accessor, spec);
     return {
@@ -531,18 +536,46 @@ CommandsRegistry.registerCommand("allde.chat.blueprintNodeSession", async (acces
     }
     const promptText = String(spec.prompt ?? "").trim();
     if (!promptText) return { ok: false };
+    if (spec.model?.vendor && !modelsService.hasResolvedVendor?.(spec.model.vendor)) {
+      try { await modelsService.selectLanguageModels?.({ vendor: spec.model.vendor }); } catch {}
+    }
     const selected = selectBlueprintLanguageModel(modelsService, spec.model);
     const modelId = goalSub?.modelIdentifier || selected?.identifier || entry.ref.object.inputModel.state.get()?.selectedModel?.identifier;
     const modelConfig = goalSub?.modelConfig || spec.modelConfig || (modelId ? entry.ref.object.inputModel.state.get()?.selectedModel?.modelConfiguration : void 0);
+    const attachedContext = [...(goalSub?.attachedContext || [])];
+    const peerAttachment = buildAiPeerAttachment(spec.peerMeta);
+    if (peerAttachment) {
+      recordAiPeerTurnMeta(storage, entry.resource, "", promptText, spec.peerMeta);
+      attachedContext.push(peerAttachment);
+    }
+    const beforeCount = entry.ref.object.getRequests().length;
     const sent = await chat.sendRequest(entry.ref.object.sessionResource, promptText, {
       ...(modelId ? { userSelectedModelId: modelId } : {}),
       ...(modelConfig ? { userSelectedModelConfiguration: modelConfig } : {}),
-      ...(goalSub?.attachedContext?.length ? { attachedContext: goalSub.attachedContext } : {}),
+      ...(attachedContext.length ? { attachedContext } : {}),
       location: "panel",
+      modeInfo: { isBuiltin: true, telemetryModeId: "agent", kind: "agent" },
       parserContext: { mode: "agent" }
     });
     if (!sent || sent.kind === "rejected") {
       throw new Error(sent?.reason || "无法向蓝图节点发送消息。");
+    }
+    const newReq = entry.ref.object.getRequests().at(-1);
+    if (spec.peerMeta && newReq?.id) {
+      recordAiPeerTurnMeta(storage, entry.resource, newReq.id, promptText, spec.peerMeta);
+    }
+    if (spec.waitForReply) {
+      if (sent.data?.responseCompletePromise) {
+        await sent.data.responseCompletePromise;
+      } else {
+        const deadline = Date.now() + (Number(spec.timeoutMs) || 10 * 60 * 1000);
+        while (Date.now() < deadline) {
+          if (!entry.ref.object.requestInProgress.get() && entry.ref.object.getRequests().length > beforeCount) break;
+          await new Promise((r) => setTimeout(r, 120));
+        }
+      }
+      const finalReq = (newReq?.id && entry.ref.object.getRequests().find((r) => r.id === newReq.id)) || entry.ref.object.getRequests().at(-1);
+      return { ok: true, resource: entry.resource, reply: extractResponseMarkdown(finalReq) };
     }
     return { ok: true, resource: entry.resource };
   }

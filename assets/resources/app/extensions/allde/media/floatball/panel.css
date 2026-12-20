@@ -618,7 +618,7 @@ body.light .lv-pill { color: #005fb8; }
 .dp-mount {
   flex: none;
   padding: 4px 12px 2px;
-  max-height: 220px;
+  max-height: 290px;
   overflow-y: auto;
 }
 .dp-card {
@@ -1122,6 +1122,6 @@ body.light .lv-pill { color: #005fb8; }
   border: 1px solid color-mix(in srgb, var(--link, #4daafc) 36%, transparent);
   background: color-mix(in srgb, var(--link, #4daafc) 10%, var(--req-bg, rgba(128,128,128,.14)));
 }
-.ctrl-diff { margin: 6px 0; border-radius: 6px; border: 1px solid var(--border); background: var(--code-bg, rgba(0,0,0,.18)); overflow: hidden; }
-.ctrl-diff-lbl { padding: 4px 8px; font-size: 11px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--border); }
-.ctrl-diff-pre { margin: 0; padding: 6px 8px; font-size: 11px; max-height: 110px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+.ctrl-diff { margin: 4px 0; border-radius: 6px; border: 1px solid var(--border); background: var(--code-bg, rgba(0,0,0,.18)); overflow: hidden; }
+.ctrl-diff-lbl { padding: 3px 8px; font-size: 11px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--border); }
+.ctrl-diff-pre { margin: 0; padding: 4px 8px; font-size: 11px; max-height: 44px; overflow: auto; white-space: pre-wrap; word-break: break-word; }

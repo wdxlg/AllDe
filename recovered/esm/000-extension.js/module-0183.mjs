@@ -617,7 +617,10 @@ var RuntimeClient = class {
           const signal = pause ? AbortSignal.any([controller.signal, pause]) : controller.signal;
           if (!pause?.aborted) {
             const restoring = pause && context.restoringQuestions?.delete(callId);
-            const scope = restoring ? { restoringQuestion: true } : ocNativeSubagentSession(params.session, context.chatTaskOwnerId);
+            const baseScope = restoring ? { restoringQuestion: true } : ocNativeSubagentSession(params.session, context.chatTaskOwnerId);
+            const scope = (context.sessionResource || context.bpNodeKey)
+              ? { ...(baseScope || {}), ...(context.sessionResource ? { sessionResource: context.sessionResource } : {}), ...(context.bpNodeKey ? { bpNodeKey: context.bpNodeKey } : {}) }
+              : baseScope;
             try {
               result = await this.dispatchChatTool(name, taskArgs, context.chatTaskOwnerId, signal, context.background ? void 0 : context.toolInvocationToken, scope);
             } catch (error) {

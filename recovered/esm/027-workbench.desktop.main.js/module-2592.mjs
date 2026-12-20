@@ -44,6 +44,7 @@ import { IWorkspaceContextService } from "./module-0509.mjs";
 import { ILabelService } from "./module-0641.mjs";
 import { localize } from "./module-0001.mjs";
 import { formatTokenCount } from "./module-0040.mjs";
+import { buildAiPeerAttachment, recordAiPeerTurnMeta, extractResponseMarkdown } from "./allde-workbench-bridge.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/actions/allDeSharedChatActions.ts
@@ -960,6 +961,7 @@ CommandsRegistry.registerCommand("allde.chat.floatBall", async (accessor, args) 
   const lms = accessor.get(ILanguageModelsService);
   const fbInsta = accessor.get(IInstantiationService);
   const fbTerminals = accessor.get(ITerminalService);
+  const fbStorage = accessor.get(IStorageService);
   // AllDe model-picker-unify-20261218: 悬浮球用的模型条目与 Chat 模型列表同一数据源、同一分组规则（module-2192 ocPickerModelEntries），
   // 悬浮球页面用同一份列表实现（media/floatball/oc-model-picker.js）渲染
   const models = () => {
@@ -1051,9 +1053,9 @@ CommandsRegistry.registerCommand("allde.chat.floatBall", async (accessor, args) 
         ocFbDrainPending(temporary);
       }
       const busy = active || !!temporary.getPendingRequests?.()?.length;
-      // 只传渲染所需的附件名称，避免轮询时重复传输图片和文件内容。
+      // 只传渲染所需的附件名称，避免轮询时重复传输图片和文件内容（保留跨会话 AI 来信身份标记 allde-ai-peer:*）。
       const requests = temporary.toJSON().requests.map((r) => ({
-        ...r, variableData: { variables: (r.variableData?.variables || []).map(({ kind, name }) => ({ kind, name })) }
+        ...r, variableData: { variables: (r.variableData?.variables || []).map((v) => String(v?.id || "").startsWith("allde-ai-peer:") ? { kind: v.kind, id: v.id, name: v.name, value: v.value } : { kind: v.kind, name: v.name }) }
       }));
       return { ok: true, busy, approvals, requests: JSON.parse(JSON.stringify(requests)) };
     }
@@ -1190,6 +1192,11 @@ CommandsRegistry.registerCommand("allde.chat.floatBall", async (accessor, args) 
   if (typeof a.voiceContext === "string" && a.voiceContext.trim()) {
     attachedContext.push({ kind: "generic", id: `ocfb-voice-ctx-${Date.now()}`, name: "Skydive 实时感知", value: a.voiceContext.trim().slice(0, 2000) });
   }
+  const peerAttachment = buildAiPeerAttachment(a.peerMeta);
+  if (peerAttachment) {
+    recordAiPeerTurnMeta(fbStorage, resource.toString(), "", text, a.peerMeta);
+    attachedContext.push(peerAttachment);
+  }
   const opts = { attachedContext };
   if (action === "sendTemporary" && (a.steer || a.interrupt) && (temporary.requestInProgress.get() || temporary.hasActiveRequest?.get?.())) {
     opts.queue = "steering";
@@ -1218,9 +1225,28 @@ CommandsRegistry.registerCommand("allde.chat.floatBall", async (accessor, args) 
   if (!opts.modeInfo?.kind) {
     opts.modeInfo = { isBuiltin: true, telemetryModeId: "agent", ...opts.modeInfo, kind: "agent" };
   }
+  const beforeCount = target.model.getRequests?.()?.length ?? 0;
   const result = await chatService.sendRequest(resource, text, opts);
   if (result && result.kind === "rejected") throw new Error(String(result.reason || "\u53D1\u9001\u88AB\u62D2\u7EDD\u3002"));
-  return { ok: true, sessionResource: (result?.newSessionResource || resource).toString(), images: n, files: files.length, contexts: attachedContext.length - n - files.length, contextFailed: ctxFailed };
+  const finalResourceStr = (result?.newSessionResource || resource).toString();
+  const newReq = target.model.getRequests?.()?.at?.(-1);
+  if (a.peerMeta && newReq?.id) {
+    recordAiPeerTurnMeta(fbStorage, finalResourceStr, newReq.id, text, a.peerMeta);
+  }
+  if (a.waitForReply) {
+    if (result?.data?.responseCompletePromise) {
+      await result.data.responseCompletePromise;
+    } else {
+      const deadline = Date.now() + (Number(a.timeoutMs) || 10 * 60 * 1000);
+      while (Date.now() < deadline) {
+        if (!target.model.requestInProgress?.get?.() && (target.model.getRequests?.()?.length ?? 0) > beforeCount) break;
+        await new Promise((r) => setTimeout(r, 120));
+      }
+    }
+    const doneReq = (newReq?.id && target.model.getRequests?.()?.find((r) => r.id === newReq.id)) || target.model.getRequests?.()?.at?.(-1);
+    return { ok: true, sessionResource: finalResourceStr, reply: extractResponseMarkdown(doneReq), images: n, files: files.length, contexts: attachedContext.length - n - files.length, contextFailed: ctxFailed };
+  }
+  return { ok: true, sessionResource: finalResourceStr, images: n, files: files.length, contexts: attachedContext.length - n - files.length, contextFailed: ctxFailed };
 });
 
 // A process-wide quit would also close other windows whose extension hosts we

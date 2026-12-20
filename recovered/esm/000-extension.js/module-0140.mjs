@@ -10,6 +10,8 @@ import { LIST_SKILLS_TOOL } from "./module-0142.mjs";
 import { AUTOMATION_TOOL_DEFINITIONS } from './automation-store.mjs';
 import { SESSION_SEARCH_TOOL } from './tool-guards.mjs';
 import { SEND_NOTIFICATION_TOOL, SEND_NOTIFICATION_TOOL_NAME } from './windows-notify.mjs';
+import { ALLDE_CONTROL_TOOL_DEFINITION, ALLDE_CONTROL_TOOL_NAME } from './allde-self-control.mjs';
+import { ALLDE_AI_CHAT_TOOL_DEFINITION, ALLDE_AI_CHAT_TOOL_NAME } from './allde-ai-bus.mjs';
 
 
 // extensions/allde/src/bridge-constants.ts
@@ -379,9 +381,13 @@ var BRIDGE_TOOL_DEFINITIONS = [
   LIST_SKILLS_TOOL,
   CONFIGURE_MCP_TOOL,
   SESSION_SEARCH_TOOL,
+  ALLDE_CONTROL_TOOL_DEFINITION,
+  ALLDE_AI_CHAT_TOOL_DEFINITION,
   ...AUTOMATION_TOOL_DEFINITIONS.filter((tool) => tool.name !== "start")
 ];
 var CHAT_BRIDGE_CONTROL_TOOL_NAMES = /* @__PURE__ */ new Set([
+  ALLDE_CONTROL_TOOL_NAME,
+  ALLDE_AI_CHAT_TOOL_NAME,
   "arena_browser", "visible_emulator", "arena_resources",
   "visible_browser",
   "bridge_batch",
@@ -417,7 +423,7 @@ var OC_PERMISSION_CATEGORY_TOOL_NAMES = {
 // 以及三种模式下本来就都是允许、无副作用的内部工具（读取文件、搜索与列目录、诊断与 LSP、读取记忆与技能、任务卡与计划）——
 // 这些类别已从「权限」›「更多」移除，始终允许，已保存的旧类别 / 单工具设置被忽略。
 var OC_PERMISSION_FREE_TOOL_NAMES = ["read_files", "read_image", "present_files", "find_files", "search_files", "list_directory", "get_diagnostics", "lsp", "bridge_memory_brief", "bridge_memory_recall", "bridge_memory_search", "bridge_memory_status", "bridge_memory_digest", "bridge_memory_selftest", "list_skills", "bridge_search_sessions", "set_todos", "update_plan", "report_progress", SEND_NOTIFICATION_TOOL_NAME];
-var OC_PERMISSION_ALWAYS_ALLOWED = /* @__PURE__ */ new Set(["get_command_output", "wait", "bridge_ask_user", ...OC_PERMISSION_FREE_TOOL_NAMES]);
+var OC_PERMISSION_ALWAYS_ALLOWED = /* @__PURE__ */ new Set(["get_command_output", "wait", "bridge_ask_user", ALLDE_CONTROL_TOOL_NAME, ALLDE_AI_CHAT_TOOL_NAME, ...OC_PERMISSION_FREE_TOOL_NAMES]);
 // 各模式下「跟随模式」的默认决策；"own" = 按自定义工具定义文件自己的 confirm 设置
 var OC_PERMISSION_MODE_DEFAULTS = {
   ask: { danger: "ask", terminal: "ask", edit: "ask", screen: "allow", desktop: "ask", memoryWrite: "allow", collab: "allow", mcpConfig: "ask", custom: "own", mcp: "ask", worktreeEdit: "allow", other: "allow" },

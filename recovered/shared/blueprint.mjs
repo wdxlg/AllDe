@@ -41,7 +41,8 @@ function normalizeMessage(m) {
     id: typeof m.id === 'string' && m.id ? m.id : newMsgId(),
     role: ['user', 'assistant', 'partial', 'qa'].includes(m.role) ? m.role : 'assistant',
     content: typeof m.content === 'string' ? m.content : '',
-    at: typeof m.at === 'number' ? m.at : 0
+    at: typeof m.at === 'number' ? m.at : 0,
+    ...(m.fromAi && typeof m.fromAi === 'object' ? { fromAi: m.fromAi } : {})
   };
 }
 
@@ -220,6 +221,7 @@ export function computeBlueprintSessionState({ current, pending = [], storageErr
 export function createBlueprint({ context, bridge, service, output, workspaceRootPath, modelOptions, notify, onStatusChange, panelOpen: initialPanelOpen = true }) {
   const projects = context.workspaceState.get(STORE, []).filter(p => p?.id && Array.isArray(p.nodes));
   const active = new Map();
+  const pendingPeerByNodeKey = new Map();
   const liveReviewIds = new Set();
   const attachmentStore = createCollabAttachmentStore(path.join((context.storageUri || context.globalStorageUri).fsPath, 'blueprint'));
   const picked = new Set(projects.filter(p => p.pickedRoot).map(p => p.root));
@@ -260,6 +262,7 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
         turns.push({
           requestId: typeof m.id === 'string' && m.id ? m.id : ('req_' + randomUUID()),
           message: content,
+          fromAi: m.fromAi && typeof m.fromAi === 'object' ? m.fromAi : null,
           timestamp: at,
           replyParts: [],
           completedAt: at,
@@ -305,7 +308,14 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
       return {
         requestId: t.requestId,
         message: t.message,
-        variableData: { variables: [] },
+        variableData: {
+          variables: t.fromAi ? [{
+            kind: 'generic',
+            id: 'allde-ai-peer:' + t.requestId,
+            name: `来自 AI · ${t.fromAi.surfaceLabel || 'AI'} · ${t.fromAi.name || 'AllDe AI'}`,
+            value: JSON.stringify(t.fromAi)
+          }] : []
+        },
         response: replyText ? [{ value: replyText, isTrusted: false }] : [],
         timestamp: t.timestamp,
         responseTimestamp: t.timestamp,
@@ -390,9 +400,17 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
   const pending = () => pendingForProject(current);
 
   const rootNow = () => workspaceRootPath() || homedir();
-  const roots = () => new Set([rootNow(), ...(vscode.workspace.workspaceFolders || []).map(f => f.uri.fsPath), homedir(), ...picked]);
+  const normRootKey = (p) => {
+    try {
+      const r = path.resolve(String(p || ''));
+      return process.platform === 'win32' ? r.toLowerCase() : r;
+    } catch {
+      return String(p || '');
+    }
+  };
+  const roots = () => new Set([rootNow(), ...(vscode.workspace.workspaceFolders || []).map(f => f.uri.fsPath), homedir(), ...picked].filter(Boolean).map(normRootKey));
   function hasRoot(root) {
-    try { return roots().has(root) && path.isAbsolute(root) && fs.statSync(root).isDirectory(); }
+    try { return Boolean(root) && roots().has(normRootKey(root)) && path.isAbsolute(root) && fs.statSync(root).isDirectory(); }
     catch { return false; }
   }
   function checkRoot(root) {
@@ -554,22 +572,32 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
     return p && n ? { p, n } : null;
   }
 
-  async function startNodeViaChat(p, n, { prompt, fromGoalResource, modelConfig } = {}) {
+  async function startNodeViaChat(p, n, { prompt, fromGoalResource, modelConfig, peerMeta, waitForReply } = {}) {
     checkRoot(p.root);
+    bridge.blueprintChat?.setNodeTurnHooks?.({
+      beginTurn: beginNodeTurn,
+      onStateChange: onNodeSessionState
+    });
     const sendPrompt = text(prompt || emptyPromptForNode(p, n), 16000);
     must(sendPrompt, '节点任务内容为空。');
     const serializedData = readNodeSessionData(p, n);
     const sameAsProject = !n.model || (n.model.vendor === p.model?.vendor && n.model.id === p.model?.id);
-    await bridge.blueprintChat?.nodeSession?.({
+    const k = nodeKey(p, n);
+    if (peerMeta && typeof peerMeta === 'object') {
+      pendingPeerByNodeKey.set(k, peerMeta);
+    }
+    return await bridge.blueprintChat?.nodeSession?.({
       op: 'send',
-      key: nodeKey(p, n),
+      key: k,
       root: p.root,
       config: nodeSessionConfig(p, n),
       model: n.model || p.model,
       modelConfig: modelConfig || n.modelConfig || n.chat?.modelConfig || (sameAsProject ? p.chat?.modelConfig : undefined),
       prompt: sendPrompt,
       fromGoalResource,
-      serializedData
+      serializedData,
+      peerMeta,
+      waitForReply: Boolean(waitForReply)
     });
   }
 
@@ -633,8 +661,16 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
     n.requestCount = (Number(n.requestCount) || 0) + 1;
 
     const userText = text(request?.prompt, 4000);
+    const peerFromPending = pendingPeerByNodeKey.get(key) || null;
+    if (peerFromPending) pendingPeerByNodeKey.delete(key);
     if (userText) {
-      n.messages = [...(n.messages || []), { id: newMsgId(), role: 'user', content: userText, at: now }].slice(-MAX_NODE_MESSAGES);
+      n.messages = [...(n.messages || []), {
+        id: newMsgId(),
+        role: 'user',
+        content: userText,
+        at: now,
+        ...(peerFromPending ? { fromAi: peerFromPending } : {})
+      }].slice(-MAX_NODE_MESSAGES);
     }
     publish(true);
 
@@ -652,6 +688,7 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
     };
 
     return {
+      nodeKey: key,
       projectId: p.id,
       nodeId: n.id,
       root: p.root,
@@ -1159,12 +1196,194 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
     return snapshot();
   }
 
+  async function resolveAiModelForBlueprint(rawModel) {
+    if (rawModel) {
+      try { return await creationModel(rawModel); } catch {}
+    }
+    try { return await creationModel(null); } catch {}
+    const list = await modelOptions();
+    if (list[0]) return list[0];
+    throw new Error('暂无可用语言模型，请先配置模型提供商。');
+  }
+
+  const busApi = {
+    inspect: () => snapshot(),
+    describeNode(key) {
+      const found = findByNodeKey(key);
+      if (!found) return null;
+      const { p, n } = found;
+      return {
+        projectId: p.id,
+        projectGoal: p.goal,
+        nodeId: n.id,
+        nodeName: n.name,
+        kind: n.kind,
+        state: n.state,
+        model: (n.model || p.model)?.id || ''
+      };
+    },
+    listConversations() {
+      const out = [];
+      for (const p of projects) {
+        for (const n of p.nodes || []) {
+          if (n.skipped) continue;
+          const k = nodeKey(p, n);
+          out.push({
+            id: `blueprint:${k}`,
+            projectId: p.id,
+            nodeId: n.id,
+            nodeKey: k,
+            title: `${text(p.goal, 36) || '蓝图'} · ${n.name}（${n.state}）`,
+            busy: active.has(n.id)
+          });
+        }
+      }
+      return out;
+    },
+    async readConversation(key, limit = 20) {
+      const found = findByNodeKey(key);
+      if (!found) throw new Error(`找不到蓝图节点：${key}`);
+      const { p, n } = found;
+      const msgs = (n.messages || []).slice(-Math.max(1, Math.min(100, Number(limit) || 20))).map(m => ({
+        id: m.id,
+        role: m.role,
+        senderType: m.fromAi ? 'ai' : m.role,
+        fromAi: m.fromAi || null,
+        content: m.content,
+        at: m.at
+      }));
+      return {
+        projectId: p.id,
+        projectGoal: p.goal,
+        nodeId: n.id,
+        nodeName: n.name,
+        state: n.state,
+        turns: msgs
+      };
+    },
+    async createConversation({ goal, mode = 'direct', workspace, persona, model } = {}) {
+      const rootDir = workspace && path.isAbsolute(workspace) && fs.existsSync(workspace) ? workspace : rootNow();
+      picked.add(rootDir);
+      const chosenModel = await resolveAiModelForBlueprint(model);
+      const kind = ['think', 'plan', 'direct'].includes(mode) ? mode : 'direct';
+      const first = node(kind, ...ROLES[kind], [], kind !== 'direct');
+      const now = Date.now();
+      const projectId = 'bp_' + randomUUID();
+      const personaId = persona || '';
+      const proj = {
+        id: projectId,
+        root: rootDir,
+        pickedRoot: true,
+        goal: text(goal || 'AI 协同蓝图', 4000) || 'AI 协同蓝图',
+        model: chosenModel,
+        nodes: [first],
+        mode: kind,
+        personaId,
+        personaName: personaOptions(service).library.find(p => p.id === personaId)?.name,
+        chat: {
+          config: { perm: { mode: kind !== 'direct' ? 'readonly' : 'auto', sandbox: false }, persona: personaId },
+          permissions: { mode: kind !== 'direct' ? 'readonly' : 'auto', categories: {} }
+        },
+        attachments: [],
+        readOnly: kind !== 'direct' || directoryPolicy(rootDir).readOnly,
+        review: false,
+        created: now,
+        lastRequestStarted: 0,
+        lastRequestEnded: 0,
+        runSeq: 0,
+        lastOutcome: 'idle'
+      };
+      current = proj;
+      projects.unshift(proj);
+      projects.splice(8);
+      publish(true);
+      const k = nodeKey(proj, first);
+      return {
+        projectId,
+        nodeId: first.id,
+        nodeKey: k,
+        title: `${text(proj.goal, 36)} · ${first.name}`
+      };
+    },
+    async sendToNode({ createNew = false, nodeKey: targetKey, goal, mode = 'direct', workspace, persona, model, message, peerMeta, waitForReply = true } = {}) {
+      let p, n;
+      if (createNew || !targetKey) {
+        if (!createNew && current?.nodes?.[0]) {
+          p = current;
+          n = current.nodes[0];
+        } else {
+          const created = await busApi.createConversation({ goal: goal || message, mode, workspace, persona, model });
+          const found = findByNodeKey(created.nodeKey);
+          p = found.p;
+          n = found.n;
+        }
+      } else {
+        const found = findByNodeKey(targetKey);
+        if (!found) throw new Error(`找不到目标蓝图节点：${targetKey}`);
+        p = found.p;
+        n = found.n;
+      }
+      if (active.has(n.id)) {
+        throw new Error(`蓝图节点「${n.name}」正在运行，请稍后重试。`);
+      }
+      if (current !== p) {
+        const idx = projects.indexOf(p);
+        if (idx > 0) { projects.splice(idx, 1); projects.unshift(p); }
+        current = p;
+      }
+      if (p.root) picked.add(p.root);
+      if (model) {
+        try { n.model = await creationModel(model); } catch {}
+      }
+      const sendRes = await startNodeViaChat(p, n, {
+        prompt: String(message || goal || '').trim(),
+        peerMeta,
+        waitForReply
+      });
+      if (waitForReply && active.has(n.id)) {
+        const deadline = Date.now() + 10 * 60 * 1000;
+        while (active.has(n.id) && Date.now() < deadline) {
+          await new Promise(r => setTimeout(r, 120));
+        }
+      }
+      return {
+        ok: true,
+        projectId: p.id,
+        nodeKey: nodeKey(p, n),
+        targetName: `${text(p.goal, 32)} · ${n.name}`,
+        reply: String(sendRes?.reply || n.lastAnswer || '')
+      };
+    },
+    async mutate(action, args = {}) {
+      if (action === 'create') {
+        return await busApi.createConversation({
+          goal: args.goal || args.title || args.name || '新蓝图',
+          mode: args.mode || 'direct',
+          workspace: args.workspace,
+          persona: args.persona,
+          model: args.model
+        });
+      }
+      if (!current && args.project_id) {
+        await handle({ op: 'select', id: current?.id || '', target: args.project_id });
+      }
+      return await handle({
+        ...args,
+        ...(args.patch && typeof args.patch === 'object' ? args.patch : {}),
+        op: action,
+        id: args.project_id || current?.id || '',
+        nodeId: args.node_id || args.nodeId || current?.nodes?.[0]?.id
+      });
+    }
+  };
+
   syncStatus(true);
   return {
     handle: input => handle(input),
     pause,
     setPanelOpen,
     getStatusSnapshot,
+    busApi,
     dispose() {
       panelOpen = false;
       pause();

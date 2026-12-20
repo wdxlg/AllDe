@@ -33,6 +33,7 @@ import {
   saveRecentTurnDiffs,
   runCollabMemberTurn
 } from './collab-chat-parity.mjs';
+import { formatAiPeerPromptEnvelope } from './allde-ai-bus.mjs';
 
 export function registerAutomationWorkbench(context,bridge,output){
   const service=bridge.automation,workers=new NativeTaskWorkers(service,bridge,output),staff=service.staff,staffWorkers=new NativeTaskWorkers(staff.facade,bridge,output),panels=new Map();
@@ -371,7 +372,7 @@ export function registerAutomationWorkbench(context,bridge,output){
   function ocTeamStreamer(memberId,channel,quiet){let last=0,timer=null,latest='',latestTrace=[],latestCard=null;/* dsh-timing-ui: 带上回复开始时间，协作页面显示实时用时；一开始就推一条空的，状态行立即出现 */const startedAt=Date.now();const L=globalThis.__ocTeamStreamListeners||(globalThis.__ocTeamStreamListeners=new Set());const send=(done)=>{try{const LM=globalThis.__ocTeamLive||(globalThis.__ocTeamLive=new Map());if(done)LM.delete(memberId);else LM.set(memberId,{text:latest,trace:latestTrace,taskCard:latestCard,at:startedAt,channel});}catch{}for(const fn of L){try{fn({memberId,channel,text:latest,done:!!done,quiet:!!quiet});}catch{}}for(const p of (typeof panels!=='undefined'?panels.values():[])){try{p.webview.postMessage({type:'stream',memberId,channel,startedAt,text:done?'':latest,trace:done?[]:latestTrace,taskCard:done?null:latestCard,done:!!done});}catch{}}};for(const p of (typeof panels!=='undefined'?panels.values():[])){try{p.webview.postMessage({type:'stream',memberId,channel,startedAt,text:'',trace:[],taskCard:null,done:false});}catch{}}return {part(t,tr,card){latest=t;latestTrace=Array.isArray(tr)?tr:[];if(card!==undefined)latestCard=card;/* collab-stream: 50ms 合并一次（原 120ms），和 Chat 的逐段渲染一样跟手 */const now=Date.now();if(now-last>=50){last=now;send(false);}else if(!timer){timer=setTimeout(()=>{timer=null;last=Date.now();send(false);},50-(now-last));}},done(){if(timer){clearTimeout(timer);timer=null;}send(true);}};}
   // What one member is allowed to see: its private chat, or the group minus other people's private @ messages.
   function visibleTo(team,memberId,channel){return team.chat.filter(m=>(m.channel||'group')===channel&&(!m.to?.length||m.from===memberId||m.to.includes(memberId)));}
-  function speaker(m,name,team){if(m.from==='user')return '用户';if(m.from==='system')return '系统';if(String(m.from).startsWith('ai:'))return `外部 AI ${m.aiName||String(m.from).slice(3)}`;if(String(m.from).startsWith('sub:')){const s=team.subagents.find(x=>'sub:'+x.id===m.from);return `子代理 ${s?.name||'已删除'}`;}return name(m.from);}
+  function speaker(m,name,team){if(m.aiPeerIncoming&&m.aiSender)return `来自 AI（非用户本人）· ${m.aiSender.surfaceLabel||'AI'} · ${m.aiSender.name||'AllDe AI'}`;if(m.from==='user')return '用户';if(m.from==='system')return '系统';if(String(m.from).startsWith('ai:'))return `外部 AI ${m.aiName||String(m.from).slice(3)}`;if(String(m.from).startsWith('sub:')){const s=team.subagents.find(x=>'sub:'+x.id===m.from);return `子代理 ${s?.name||'已删除'}`;}return name(m.from);}
   // ---------- canvas-console: 画布控制台（AI 身份/状态/活动/等你），数据只来自真实记录 ----------
   const canvasProjects=()=>{try{return teamsList().map(t=>({id:t.id,name:t.name,root:teamRoot(t.id)}));}catch{return [];}};
   const canvasFromName=(id,m)=>{if(m.from==='user')return '用户';if(m.from==='system')return '系统';if(String(m.from).startsWith('ai:'))return m.aiName||String(m.from).slice(3);if(String(m.from).startsWith('sub:')){const s=teamLoad(id).subagents.find(x=>'sub:'+x.id===m.from);return '子代理 '+(s?.name||'已删除');}try{return teamAgents(id).find(x=>x.id===m.from)?.name||teamMembers(id).find(x=>x.id===m.from)?.name||m.from;}catch{return m.from;}};
@@ -631,13 +632,17 @@ ${history||'（暂无）'}
 
 ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${member.name}）回复并执行必要操作：`}`;
     const quiet=/独立作答|匿名互评|各自完成|互相分析/.test(extra||'');
+    const lastIncoming=vis.at(-1);
+    const incomingAiEnvelope=(lastIncoming?.aiPeerIncoming&&lastIncoming?.aiSender)
+      ? formatAiPeerPromptEnvelope(lastIncoming.aiSender, String(lastIncoming.text||''))
+      : '';
     const promptForModel=parityOpts.compactOnly
       ? '请压缩并总结当前对话上下文。'
       : parityOpts.overridePrompt
         ? `${extra?extra+'\n\n':''}${parityOpts.overridePrompt}`
         : (dm && !extra && vis.length)
-          ? String(vis.at(-1)?.text||turnPrompt)
-          : turnPrompt;
+          ? (incomingAiEnvelope || String(lastIncoming?.text||turnPrompt))
+          : (incomingAiEnvelope ? `${turnPrompt}\n\n${incomingAiEnvelope}` : turnPrompt);
     const histForModel=(dm && !extra && !parityOpts.overridePrompt && convHist.length>1)?convHist.slice(0,-1):[];
     const ocStream=ocTeamStreamer(member.id,channel,quiet);
     const ys=yieldStateOf(tid);ys.yieldRequested=false;
@@ -1822,6 +1827,278 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
   const unsubscribe=service.onDidChange(()=>postAll()),timer=setInterval(postAll,3000);timer.unref?.();
   // AllDe p33: GitHub 工作流注册；members/lead 供“最终结论”按审查人/主席挑选
   try{registerGithubWorkflow(context,output,{busy:()=>!!teamBusy.get(selected.collaboration),send:text=>teamAction('teamSend',{text}),mode:()=>teamLoad(selected.collaboration).mode||'all',setMode:mode=>teamAction('teamMode',{mode}),chat:()=>teamLoad(selected.collaboration).chat,open:()=>open('collaboration'),members:()=>{try{return teamMembers(selected.collaboration).map(m=>({id:m.id,name:m.name,roleName:m.roleName}));}catch{return [];}},lead:()=>{try{const s=teamLoad(selected.collaboration),ids=teamAgents(selected.collaboration,s).filter(m=>m.onBoard).map(m=>m.id);return ids.length?teamChair(s,ids):'';}catch{return '';}}});}catch(error){try{output?.appendLine?.('[github] register failed: '+error.message);}catch{}}
+  // ===== 全端 AI 互通总线与自控接口（globalThis.__ocCollabBusApi） =====
+  const collabBusApi = {
+    listTeams: () => teamsList(),
+    selectedTeamId: () => selected.collaboration || teamsReg().current || 'global',
+    teamName: (tid) => ocTeamName(tid || selected.collaboration),
+    inspectTeam(tid) {
+      const id = tid || selected.collaboration;
+      const v = teamLoad(id);
+      return {
+        id,
+        name: ocTeamName(id),
+        mode: v.mode,
+        rules: v.rules || '',
+        groupTitle: v.groupTitle || '',
+        threads: v.threads || [],
+        members: teamAgents(id, v).map(m => ({
+          id: m.id,
+          memberId: m.memberId,
+          name: m.name,
+          kind: m.kind,
+          roleId: m.roleId,
+          roleName: m.roleName,
+          enabled: m.enabled,
+          onBoard: m.onBoard,
+          model: m.model || null
+        }))
+      };
+    },
+    async mutateTeam(tid, action, args = {}) {
+      const id = tid || selected.collaboration;
+      const v = teamLoad(id);
+      if (action === 'set_team_mode') {
+        const nextMode = String(args.mode || args.value || 'all');
+        if (!['leader', 'all', 'council', 'best'].includes(nextMode)) throw new Error('未知团队讨论模式：' + nextMode);
+        v.mode = nextMode;
+      } else if (action === 'set_team_rules') {
+        v.rules = String(args.rules ?? args.text ?? args.value ?? '').slice(0, 4000);
+      }
+      teamSave(id, v);
+      postAll();
+      return { id, mode: v.mode, rules: v.rules };
+    },
+    async placeMemberOnCanvas(tid, memberId, x, y) {
+      const id = tid || selected.collaboration;
+      const v = teamLoad(id);
+      if (!teamOnCanvas(v, memberId)) {
+        const idx = Object.keys(v.nodes || {}).length;
+        v.nodes[memberId] = {
+          x: Number.isFinite(Number(x)) ? Math.round(Number(x)) : 140 + (idx % 4) * 240,
+          y: Number.isFinite(Number(y)) ? Math.round(Number(y)) : 140 + Math.floor(idx / 4) * 180,
+          memberId
+        };
+        teamSave(id, v);
+        postAll();
+      }
+      return { ok: true };
+    },
+    listConversations() {
+      const out = [];
+      const curId = selected.collaboration || teamsReg().current || 'global';
+      const tList = teamsList();
+      const ordered = [
+        ...tList.filter(t => t.id === curId),
+        ...tList.filter(t => t.id !== curId && t.hasData)
+      ];
+      for (const t of ordered) {
+        let v, agents;
+        try { v = teamLoad(t.id); agents = teamAgents(t.id, v); } catch { continue; }
+        const busy = teamBusyAny(t.id);
+        if (!v.groupHidden || !(v.threads || []).length) {
+          out.push({
+            id: `collab:${t.id}:group`,
+            teamId: t.id,
+            channel: 'group',
+            title: `${t.name} · ${v.groupTitle || '默认群聊'}`,
+            busy: Boolean(busy && (busy.channel === 'group' || !busy.channel))
+          });
+        }
+        for (const th of v.threads || []) {
+          const ch = `t:${th.id}`;
+          out.push({
+            id: `collab:${t.id}:${ch}`,
+            teamId: t.id,
+            channel: ch,
+            title: `${t.name} · ${th.title || '协作对话'}`,
+            busy: Boolean(busy && busy.channel === ch)
+          });
+        }
+        for (const m of agents) {
+          if (!m.enabled || (m.kind !== 'api' && m.kind !== 'chat')) continue;
+          const ch = `dm:${m.id}`;
+          out.push({
+            id: `collab:${t.id}:${ch}`,
+            teamId: t.id,
+            channel: ch,
+            title: `${t.name} · 私聊 @${m.name}（${m.roleName || '成员'}）`,
+            busy: Boolean(busy && busy.channel === ch)
+          });
+        }
+      }
+      return out;
+    },
+    readConversation(tid, channel = 'group', limit = 20) {
+      const id = tid || selected.collaboration;
+      const v = teamLoad(id);
+      const agents = teamAgents(id, v);
+      const nm = x => agents.find(a => a.id === x || a.memberId === x)?.name || x;
+      const msgs = (v.chat || [])
+        .filter(m => (m.channel || 'group') === (channel || 'group') && !m.fold)
+        .slice(-Math.max(1, Math.min(100, Number(limit) || 20)))
+        .map(m => ({
+          id: m.id,
+          time: m.time,
+          from: speaker(m, nm, v),
+          senderType: m.aiPeerIncoming ? 'ai' : (m.from === 'user' ? 'user' : (m.from === 'system' ? 'system' : 'assistant')),
+          fromAi: m.aiSender || null,
+          text: String(m.text || '')
+        }));
+      return { teamId: id, teamName: ocTeamName(id), channel: channel || 'group', busy: !!teamBusyAny(id), messages: msgs };
+    },
+    async createConversation({ teamId, title, workspace, persona, member, openInUi } = {}) {
+      const id = teamId || selected.collaboration;
+      const v = teamLoad(id);
+      const allMembers = teamAgents(id, v);
+      let ch = '';
+      let finalTitle = String(title || 'AI 协作新对话').trim().slice(0, 80);
+      if (member) {
+        const hit = teamAgentByName(allMembers, String(member).replace(/^@/, '')) || allMembers.find(m => m.id === member || m.memberId === member);
+        if (!hit) throw new Error(`团队「${ocTeamName(id)}」中找不到成员：${member}`);
+        ch = `dm:${hit.id}`;
+        finalTitle = `${ocTeamName(id)} · 私聊 @${hit.name}`;
+      } else {
+        const thId = crypto.randomUUID().replace(/-/g, '').slice(0, 12);
+        ch = `t:${thId}`;
+        v.threads = [{ id: thId, title: finalTitle, createdAt: new Date().toISOString() }, ...(v.threads || [])];
+      }
+      if (workspace && typeof workspace === 'string') {
+        v.chatRoots = v.chatRoots || {};
+        v.chatRoots[ch] = workspace;
+      }
+      if (persona && typeof persona === 'string') {
+        v.chatPersona = v.chatPersona || {};
+        v.chatPersona[ch] = persona;
+      }
+      teamSave(id, v);
+      postAll();
+      if (openInUi) {
+        try {
+          if (selected.collaboration !== id) teamSelect(id);
+          await open('collaboration');
+          panels.get('collaboration')?.webview?.postMessage({ type: 'selectChannel', channel: ch });
+        } catch {}
+      }
+      return { id: `collab:${id}:${ch}`, teamId: id, channel: ch, title: finalTitle };
+    },
+    async sendFromAi({ teamId, channel = 'group', member, text, peerMeta, waitForReply = true, openInUi = false } = {}) {
+      const id = teamId || selected.collaboration;
+      if (teamBusyAny(id)) {
+        throw new Error(`团队「${ocTeamName(id)}」当前正在回复其他消息，请稍后重试。`);
+      }
+      let v = teamLoad(id);
+      let allMembers = teamAgents(id, v);
+      let ch = String(channel || 'group');
+      let dmTarget = null;
+      if (ch.startsWith('dm:')) {
+        const rawKey = ch.slice(3).replace(/^@/, '');
+        dmTarget = allMembers.find(m => m.id === rawKey || m.memberId === rawKey) || teamAgentByName(allMembers, rawKey);
+        if (!dmTarget) throw new Error(`找不到私聊成员：${rawKey}`);
+        ch = `dm:${dmTarget.id}`;
+      } else if (member) {
+        const hit = teamAgentByName(allMembers, String(member).replace(/^@/, '')) || allMembers.find(m => m.id === member || m.memberId === member);
+        if (hit && !hit.onBoard) {
+          dmTarget = hit;
+          ch = `dm:${hit.id}`;
+        }
+      }
+
+      const senderBadge = `${peerMeta?.surfaceLabel || 'AI'} · ${peerMeta?.name || 'AllDe AI'}`;
+      const beforeIds = new Set(v.chat.map(m => m.id));
+      const membersOnBoard = allMembers.filter(m => m.onBoard);
+      const mentioned = dmTarget ? [] : teamMentions(String(text || ''), membersOnBoard).map(m => m.id);
+      if (!dmTarget && member && !mentioned.length) {
+        const hit = teamAgentByName(membersOnBoard, String(member).replace(/^@/, ''));
+        if (hit) mentioned.push(hit.id);
+      }
+
+      teamPush(id, {
+        from: `ai:${senderBadge}`,
+        aiName: senderBadge,
+        aiPeerIncoming: true,
+        aiSender: peerMeta || null,
+        kind: 'chat',
+        text: String(text || '').trim(),
+        channel: ch,
+        to: dmTarget ? [] : mentioned
+      });
+
+      if (openInUi) {
+        try {
+          if (selected.collaboration !== id) teamSelect(id);
+          await open('collaboration');
+          panels.get('collaboration')?.webview?.postMessage({ type: 'selectChannel', channel: ch });
+        } catch {}
+      }
+
+      let runPromise = null;
+      if (dmTarget) {
+        runPromise = teamRun(id, ch, [dmTarget.id], false, []);
+      } else {
+        const talkOnBoard = membersOnBoard.filter(m => m.enabled && (m.kind === 'api' || m.kind === 'chat'));
+        if (mentioned.length) {
+          runPromise = teamRun(id, ch, mentioned, false, mentioned.slice());
+        } else if (talkOnBoard.length) {
+          const mode = teamLoad(id).mode;
+          if (mode !== 'leader') {
+            const apiIds = talkOnBoard.filter(m => m.kind === 'api').map(m => m.id);
+            if (apiIds.length) {
+              runPromise = (mode === 'council' ? teamCouncil : mode === 'best' ? teamBest : teamAll)(id, ch, apiIds);
+            }
+          }
+          if (!runPromise) {
+            const curTeam = teamLoad(id);
+            const EF = e => teamEndKey(e, 'from'), ET = e => teamEndKey(e, 'to');
+            const managed = new Set(curTeam.edges.filter(e => e.type === 'manage' && EF(e) !== ET(e)).map(ET));
+            let leaders = talkOnBoard.filter(m => !managed.has(m.id) && curTeam.edges.some(e => e.type === 'manage' && EF(e) === m.id && ET(e) !== m.id)).map(m => m.id);
+            if (!leaders.length) {
+              const pos = Object.fromEntries(talkOnBoard.map(m => [m.id, teamMemberPos(curTeam, m.id)]));
+              const lead = talkOnBoard.slice().sort((a, b) => (pos[a.id]?.y ?? 0) - (pos[b.id]?.y ?? 0) || (pos[a.id]?.x ?? 0) - (pos[b.id]?.x ?? 0))[0];
+              if (lead) leaders = [lead.id];
+            }
+            if (leaders.length) runPromise = teamRun(id, ch, leaders, false, leaders);
+          }
+        } else {
+          const fallbackMember = allMembers.find(m => m.enabled && m.kind === 'api' && m.model);
+          if (fallbackMember) {
+            await collabBusApi.placeMemberOnCanvas(id, fallbackMember.memberId || fallbackMember.id);
+            allMembers = teamAgents(id, teamLoad(id));
+            const placed = allMembers.find(m => m.onBoard && (m.memberId === (fallbackMember.memberId || fallbackMember.id) || m.id === fallbackMember.id));
+            if (placed) runPromise = teamRun(id, ch, [placed.id], false, [placed.id]);
+          } else {
+            sysMsg(id, ch, '团队中暂无已配置模型的成员可回复跨 AI 消息。');
+          }
+        }
+      }
+
+      const targetLabel = dmTarget
+        ? `${ocTeamName(id)} · @${dmTarget.name}`
+        : `${ocTeamName(id)} · ${ch === 'group' ? (v.groupTitle || '群聊') : ((v.threads || []).find(t => `t:${t.id}` === ch)?.title || ch)}`;
+
+      if (!waitForReply) {
+        if (runPromise) runPromise.catch(err => sysMsg(id, ch, '对话中断：' + err.message));
+        return { ok: true, targetName: targetLabel, reply: '' };
+      }
+
+      if (runPromise) {
+        await runPromise;
+      }
+
+      const afterTeam = teamLoad(id);
+      const afterAgents = teamAgents(id, afterTeam);
+      const nm = x => afterAgents.find(a => a.id === x || a.memberId === x)?.name || x;
+      const newMsgs = (afterTeam.chat || []).filter(m => !beforeIds.has(m.id) && (m.channel || 'group') === ch && !m.fold && !m.aiPeerIncoming && m.from !== 'user');
+      const replyLines = newMsgs
+        .filter(m => m.from !== 'system')
+        .map(m => newMsgs.length > 1 ? `【${nm(m.from)}】\n${m.text}` : String(m.text || ''));
+      const sysNotes = newMsgs.filter(m => m.from === 'system').map(m => String(m.text || ''));
+      const reply = replyLines.join('\n\n---\n\n').trim() || sysNotes.join('\n').trim() || '（团队协作本轮无文本输出）';
+      return { ok: true, targetName: targetLabel, reply };
+    }
+  };
+  globalThis.__ocCollabBusApi = collabBusApi;
+  context.subscriptions.push({ dispose() { if (globalThis.__ocCollabBusApi === collabBusApi) delete globalThis.__ocCollabBusApi; } });
   context.subscriptions.push(collaborationStatus,memoryScopeStatus,toggleScopeCmd,scopeConfigListener,scopeFolderListener,vscode.commands.registerCommand('allde.collaboration.mergeTaskFiles',arg=>mergeTaskFilesCommand(arg)),vscode.commands.registerCommand('allde.collaboration.cleanupWorktrees',()=>cleanupCollaborationWorktreesCommand()),vscode.commands.registerCommand('allde.rules.open',()=>open('rules')),vscode.commands.registerCommand('allde.persona.manage',id=>showPersonaManager(typeof id==='string'?id:'')),vscode.workspace.onDidChangeConfiguration(e=>{if(e.affectsConfiguration('allde.bridge.tunnelProvider'))postAll();}),vscode.commands.registerCommand('allde.persona.state',()=>personaState()),vscode.commands.registerCommand('allde.persona.pick',surface=>pickPersona(surface)),vscode.commands.registerCommand('allde.persona.select',async(surface,id)=>{/* session-cfg-20261127: 直接设外部（新对话）人设，不弹选择框 */const key=['chat','mcp','collab'].includes(surface)?surface:'chat',state=personaState(),pid=typeof id==='string'?id:'';if(pid&&!state.library.some(x=>x.id===pid))throw Error('人设不存在。');if(pid!==state[key].id){await service.setSurfacePersona(key,pid,state.version,key==='mcp'?state.tunnel:undefined);postAll();}return personaState();}),vscode.commands.registerCommand('allde.collaboration.open',()=>open('collaboration')),{dispose(){clearInterval(timer);unsubscribe();workers.dispose();staffWorkers.dispose();for(const panel of panels.values())panel.dispose();panels.clear();}});
 }
 

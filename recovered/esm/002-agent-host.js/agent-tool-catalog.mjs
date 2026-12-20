@@ -19,7 +19,8 @@ var CORE_TOOL_NAMES = /* @__PURE__ */ new Set([
   // present-files: 交付产物的工具必须带完整定义发给模型，否则模型只看到 tool_search 里的名字，几乎不会用
   "present_files",
   // cache-all-20261218: 将高频批处理/提问/技能/看图/交接工具纳入固定核心集，避免对话中途调 tool_search 改动 tools 前缀击穿上游 KV 缓存
-  "bridge_batch", "ask_user", "bridge_ask_user", "list_skills", "skill", "see_now", "handoff", "send_notification"
+  "bridge_batch", "ask_user", "bridge_ask_user", "list_skills", "skill", "see_now", "handoff", "send_notification",
+  "allde_control", "allde_ai_chat"
 ]);
 // tool-awareness-20261206: 工具按能力分组。模型不再只看到一长串工具名：系统提示里有按能力分组的工具地图（延迟加载的工具附一句用途），
 // tool_search 支持中英文能力关键词和 desktop_* 前缀，用户消息明显要用某类能力（看屏幕、操作桌面、记忆、协作、工作流…）时本轮直接加载并提示一句。
@@ -42,6 +43,7 @@ var OC_TOOL_GROUPS = [
   { id: "work", label: "Work items 工作项", test: /^work_\w+$/, keywords: ["work", "item", "issue", "ticket", "工作项", "工单"], intent: /工作项|工单/ },
   { id: "workflow", label: "Workflows & automations 工作流/自动化", test: /^(?:workflow|automation)_\w+$/, keywords: ["workflow", "automation", "schedule", "cron", "工作流", "自动化", "定时", "计划任务", "流程"], intent: /工作流|自动化|定时(?:任务|运行|执行)|计划任务|每(?:天|小时|周)(?:自动|定时)|\b(?:workflow|automation)s?\b/i },
   { id: "skills", label: "Skills 技能", test: /^(?:skill|list_skills)$/, keywords: ["skill", "skills", "技能"], intent: /技能|\bskills?\b/i },
+  { id: "allde_self", label: "AllDe self-control & cross-AI bus 修改 AllDe 配置（规则/人设/设置）与跨会话 AI 对话", test: /^(?:allde_control|allde_ai_chat)$/, keywords: ["allde", "control", "config", "setting", "persona", "rule", "floatball", "blueprint", "peer", "ai_chat", "规则", "人设", "设置", "配置", "悬浮球", "蓝图", "跨对话", "其他ai", "新建对话"], intent: /修改(?:规则|人设|设置|配置)|(?:新增|添加|删除|切换)(?:规则|人设)|规则中心|人设库|和(?:其他|别的|另一个|悬浮球|蓝图|协作).*?(?:ai|对话|聊聊|沟通)|新建(?:一个)?对话|allde_control|allde_ai_chat/i },
   { id: "mcp", label: "MCP servers & batching MCP/批量调用", test: /^(?:configure_mcp|bridge_batch)$/, keywords: ["mcp", "server", "batch", "批量", "服务器"] }
 ];
 var OC_OTHER_TOOL_GROUP = { id: "other", label: "Other tools 其他工具", keywords: [] };

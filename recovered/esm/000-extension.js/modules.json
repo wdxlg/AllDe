@@ -9234,6 +9234,14 @@
     {
       "file": "windows-notify.mjs",
       "modulePath": "maintained/shared/windows-notify.mjs"
+    },
+    {
+      "file": "allde-self-control.mjs",
+      "modulePath": "maintained/shared/allde-self-control.mjs"
+    },
+    {
+      "file": "allde-ai-bus.mjs",
+      "modulePath": "maintained/shared/allde-ai-bus.mjs"
     }
   ],
   "publicExports": [],

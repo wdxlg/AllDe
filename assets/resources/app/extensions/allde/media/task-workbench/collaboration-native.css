@@ -1592,3 +1592,26 @@ html body.tc-body .tc-lb-bar button { color: #eee; border-color: rgba(255,255,25
 html body.tc-body .tc-lb-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; cursor: grab; }
 html body.tc-body .tc-lb-stage:active { cursor: grabbing; }
 html body.tc-body .tc-lb-img { max-width: 92vw; max-height: calc(100vh - 64px); object-fit: contain; transform-origin: center center; user-select: none; }
+
+/* 跨会话 AI 来信区分样式（与人类用户消息明确区分） */
+html body.tc-body #page-chat .tc-avatar-chip.ai-peer {
+  border: 1px solid color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 42%, transparent);
+  font-weight: 700;
+}
+html body.tc-body #page-chat .tc-msg.ai-peer .tc-msg-role.ai-peer {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--vscode-textLink-foreground, #3794ff);
+  background: color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 28%, transparent);
+}
+html body.tc-body #page-chat .tc-msg.ai-peer .ai-peer-bubble {
+  border: 1px solid color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 34%, transparent);
+  background: color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 9%, var(--vscode-editorWidget-background, rgba(128,128,128,.08)));
+  border-radius: 8px;
+  padding: 8px 12px;
+}

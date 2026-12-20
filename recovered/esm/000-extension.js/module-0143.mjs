@@ -44,6 +44,10 @@ for (const def of CANVAS_CHAT_TOOL_DEFINITIONS) if (!BRIDGE_TOOL_DEFINITIONS.som
 // team-tools-20261210: 团队工具（看其他 AI / 派任务 / 跟进任务），Chat、协作成员、外部 AI 共用；实现由协作工作台登记到 globalThis.__ocTeamTools
 import { TEAM_TOOL_DEFINITIONS, TEAM_TOOL_NAMES } from './team-tools.mjs';
 for (const def of TEAM_TOOL_DEFINITIONS) if (!BRIDGE_TOOL_DEFINITIONS.some((tool) => tool.name === def.name)) BRIDGE_TOOL_DEFINITIONS.push(def);
+import { ALLDE_CONTROL_TOOL_DEFINITION, ALLDE_CONTROL_TOOL_NAME } from './allde-self-control.mjs';
+import { ALLDE_AI_CHAT_TOOL_DEFINITION, ALLDE_AI_CHAT_TOOL_NAME } from './allde-ai-bus.mjs';
+if (!BRIDGE_TOOL_DEFINITIONS.some((tool) => tool.name === ALLDE_CONTROL_TOOL_NAME)) BRIDGE_TOOL_DEFINITIONS.push(ALLDE_CONTROL_TOOL_DEFINITION);
+if (!BRIDGE_TOOL_DEFINITIONS.some((tool) => tool.name === ALLDE_AI_CHAT_TOOL_NAME)) BRIDGE_TOOL_DEFINITIONS.push(ALLDE_AI_CHAT_TOOL_DEFINITION);
 import { Semaphore } from "./module-0149.mjs";
 import { AdaptiveConcurrencyController } from "./module-0150.mjs";
 import { BridgeActivityTracker } from "./module-0147.mjs";
@@ -121,7 +125,9 @@ var CONCURRENCY_EXEMPT_TOOLS = /* @__PURE__ */ new Set([
   "get_command_output",
   "send_command_input",
   "wait",
-  "wait_for_event"
+  "wait_for_event",
+  ALLDE_CONTROL_TOOL_NAME,
+  ALLDE_AI_CHAT_TOOL_NAME
 ]);
 
 function configureMcpActivityArgs(args) {
@@ -2056,6 +2062,33 @@ var BridgeToolDispatcher = class {
           result = { content: [{ type: "text", text: formatCodebaseSearch(out, root) }], structuredContent: { root, files: out.files, terms: out.terms, results: out.results.map((r) => ({ path: r.rel, start_line: r.start, end_line: r.end, score: r.score })) } };
         }
         this.finishActivity(activityId, result.isError ? "error" : "completed", Date.now() - startedAt, result.isError ? result.content[0].text : void 0, bridgePresentation(toolName, args, result.content[0].text, result.structuredContent, !!result.isError));
+        return result;
+      }
+      if (toolName === ALLDE_CONTROL_TOOL_NAME || toolName === ALLDE_AI_CHAT_TOOL_NAME) {
+        let result;
+        try {
+          const callCtx = {
+            ownerId: taskOwnerId || extra?.commandOwnerId || "",
+            sessionResource: extra?.ocSession?.sessionResource || "",
+            ocSession: extra?.ocSession || null,
+            bpNodeKey: extra?.ocSession?.bpNodeKey || "",
+            workspaceRoot: this.shadowCheckpointRoot() || "",
+            signal: extra?.signal,
+            onAiExchange: (exchange) => {
+              try { globalThis.__ocNotifySenderAiExchange?.({ ...callCtx, exchange }); } catch {}
+            }
+          };
+          if (toolName === ALLDE_CONTROL_TOOL_NAME) {
+            if (!globalThis.__ocAllDeSelfControl?.execute) throw new Error("AllDe 自控中心尚未初始化。");
+            result = await globalThis.__ocAllDeSelfControl.execute(args ?? {}, callCtx);
+          } else {
+            if (!globalThis.__ocAllDeAiBus?.execute) throw new Error("AllDe 跨会话 AI 总线尚未初始化。");
+            result = await globalThis.__ocAllDeAiBus.execute(args ?? {}, callCtx);
+          }
+        } catch (error) {
+          result = { isError: true, content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }] };
+        }
+        this.finishActivity(activityId, result.isError ? "error" : "completed", Date.now() - startedAt, result.isError ? result.content?.[0]?.text : void 0, bridgePresentation(toolName, args, result.content?.[0]?.text || "", result.structuredContent, !!result.isError));
         return result;
       }
       if (TEAM_TOOL_NAMES.has(toolName)) {

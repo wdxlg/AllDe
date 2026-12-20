@@ -486,9 +486,17 @@ function ocWrNormalizeChat(record, ownWorkspaceId) {
     const ms = r.modelState && typeof r.modelState === "object" ? r.modelState.value : void 0;
     const errorMessage = r.result?.errorDetails?.message;
     const state = ms === 0 ? "pending" : ms === 2 ? "cancelled" : ms === 3 || errorMessage ? "failed" : ms === 4 ? "input" : "complete";
+    let fromAi = null;
+    for (const v of Array.isArray(r?.variableData?.variables) ? r.variableData.variables : []) {
+      if (typeof v?.id === "string" && v.id.startsWith("allde-ai-peer:")) {
+        try { fromAi = typeof v.value === "string" ? JSON.parse(v.value) : v.value; } catch {}
+        if (fromAi && typeof fromAi === "object") break;
+      }
+    }
     turns.push({
       id: String(r.requestId || turns.length),
       user: ocWrClip(ocWrTextOf(r.message), 1e5),
+      ...(fromAi ? { fromAi } : {}),
       time: typeof r.timestamp === "number" ? r.timestamp : void 0,
       model: typeof r.modelId === "string" ? r.modelId : void 0,
       elapsedMs: typeof r.elapsedMs === "number" && (r.elapsedMs > 0 || !(typeof r.timeSpentWaiting === "number" && r.timeSpentWaiting >= 31536e6)) ? r.elapsedMs : (r.result?.metadata?.alldeTurnUsage?.durationMs ?? r.result?.metadata?.durationMs ?? r.result?.timings?.totalElapsed),

@@ -1195,6 +1195,73 @@ export function registerWorkAndAutomations(context, bridge, output) {
   setTimeout(() => { void modelOptions().then(m => { modelCache = m; }).catch(() => {}); }, 2500).unref?.();
   // allde-media-20261210：编辑区网页预览（allde.webPreview.open），运行图 / 协作 / 对话里的网页链接共用
   try { registerWebPreview(context); } catch (error) { log('网页预览注册失败：' + (error?.message || error)); }
+
+  const blueprintBusProxy = {
+    inspect: () => blueprintHost().busApi.inspect(),
+    describeNode: (key) => blueprintHost().busApi.describeNode(key),
+    listConversations: () => blueprintHost().busApi.listConversations(),
+    readConversation: (key, limit) => blueprintHost().busApi.readConversation(key, limit),
+    async createConversation(opts = {}) {
+      const res = await blueprintHost().busApi.createConversation(opts);
+      if (opts.openInUi) {
+        rgFocus = { kind: 'blueprint', at: Date.now() };
+        try { await open('workflows'); } catch {}
+      }
+      return res;
+    },
+    async sendToNode(opts = {}) {
+      if (opts.openInUi) {
+        rgFocus = { kind: 'blueprint', at: Date.now() };
+        try { await open('workflows'); } catch {}
+      }
+      return await blueprintHost().busApi.sendToNode(opts);
+    },
+    mutate: (action, args) => blueprintHost().busApi.mutate(action, args)
+  };
+  globalThis.__ocBlueprintBusApi = blueprintBusProxy;
+
+  const workAutoControlApi = {
+    inspect(domain, _args = {}) {
+      if (domain === 'work') return work.snapshot();
+      if (domain === 'automations') return { automations: store.list(), runs: store.runs({ limit: 30 }) };
+      if (domain === 'workflows') return { workflows: flows.list(), runs: flows.runs?.({ limit: 30 }) || [] };
+      return {};
+    },
+    describeBefore(domain, args = {}) {
+      try {
+        if (domain === 'work' && args.id) return JSON.stringify(work.get(args.id), null, 2);
+        if (domain === 'automations' && args.id) return JSON.stringify(store.get(args.id), null, 2);
+        if (domain === 'workflows' && args.id) return JSON.stringify(flows.get(args.id), null, 2);
+      } catch {}
+      return '（新增或批量变更）';
+    },
+    async mutate(domain, action, args = {}) {
+      const payload = args.patch && typeof args.patch === 'object' ? { ...args, ...args.patch } : args;
+      if (domain === 'work') {
+        if (action === 'delete' || action === 'remove') return work.remove(payload.id);
+        if (action === 'save_project') return work.saveProject(payload);
+        if (payload.id && action !== 'create') {
+          const cur = work.get(payload.id);
+          return work.update(payload.id, { expected_revision: payload.expected_revision ?? cur.revision, ...(args.patch || payload) }, { kind: 'ai', id: 'allde_control', name: 'AllDe AI' });
+        }
+        return work.create(payload, { kind: 'ai', id: 'allde_control', name: 'AllDe AI' });
+      }
+      if (domain === 'automations') {
+        if (action === 'delete' || action === 'remove') { const r = store.remove(payload.id); await ensureTask(); return r; }
+        if (action === 'toggle') { const r = store.setEnabled(payload.id, payload.enabled !== false); await ensureTask(); return r; }
+        if (action === 'run_now') { const a = store.get(payload.id); void enqueue(() => executeRun(a, Date.now(), { trigger: 'manual' })); return { queued: true, id: a.id }; }
+        const saved = store.save(payload);
+        await ensureTask();
+        return saved;
+      }
+      if (domain === 'workflows') {
+        if (action === 'delete' || action === 'remove') return flows.remove(payload.id);
+        return flows.save(payload);
+      }
+      throw new Error(`未知工作/自动化子域：${domain}`);
+    }
+  };
+  globalThis.__ocWorkAutoControlApi = workAutoControlApi;
   context.subscriptions.push(
     vscode.commands.registerCommand('allde.work.open', () => open('work')),
     vscode.commands.registerCommand('allde.automations.open', () => open('automations')),
@@ -1204,7 +1271,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
     vscode.commands.registerCommand('allde.workflows.resume', () => pickResume(false)),
     vscode.commands.registerCommand('allde.blueprint.getStatus', () => blueprint ? blueprint.getStatusSnapshot() : { panelOpen: false, session: null }),
     statusWork, statusAuto,
-    { dispose() { disposed = true; clearInterval(timer); clearInterval(uiTimer); clearInterval(statusTimer); for (const u of unsubscribe) u(); for (const r of activeRuns.values()) { r.controller.abort(); r.cts.cancel(); } for (const r of activeFlows.values()) r.controller.abort(); if (pendingScheduled.size) log(`窗口关闭：${pendingScheduled.size} 个排队中的定时运行未开始，已保留在排队记录里，下次启动（或其他窗口接手调度时）继续执行。`); pendingScheduled.clear(); store.releaseLock(instanceId); try { fs.rmSync(path.join(instancesDir, instanceId + '.json'), { force: true }); } catch {} for (const p of panels.values()) p.dispose(); panels.clear(); if (service.workBoard) service.workBoard = null; } }
+    { dispose() { disposed = true; clearInterval(timer); clearInterval(uiTimer); clearInterval(statusTimer); for (const u of unsubscribe) u(); for (const r of activeRuns.values()) { r.controller.abort(); r.cts.cancel(); } for (const r of activeFlows.values()) r.controller.abort(); if (pendingScheduled.size) log(`窗口关闭：${pendingScheduled.size} 个排队中的定时运行未开始，已保留在排队记录里，下次启动（或其他窗口接手调度时）继续执行。`); pendingScheduled.clear(); store.releaseLock(instanceId); try { fs.rmSync(path.join(instancesDir, instanceId + '.json'), { force: true }); } catch {} for (const p of panels.values()) p.dispose(); panels.clear(); if (service.workBoard) service.workBoard = null; if (globalThis.__ocBlueprintBusApi === blueprintBusProxy) delete globalThis.__ocBlueprintBusApi; if (globalThis.__ocWorkAutoControlApi === workAutoControlApi) delete globalThis.__ocWorkAutoControlApi; } }
   );
   return { work, store, flows, scheduler, open };
 }

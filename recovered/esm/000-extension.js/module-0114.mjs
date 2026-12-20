@@ -845,7 +845,7 @@ var BridgeManager = class {
     if (name === "bridge_ask_user" && args?.mode === "check" && toolInvocationToken && !args.task_id && !args.batch_id && !args.question_id) {
       return { text: "本对话的提问已在对话内直接作答，回答已随 bridge_ask_user 的结果返回，无需再 check。", isError: false };
     }
-    const result = await this.dispatcher.dispatch(name, args, { signal, commandOwnerId: ownerId, taskOwnerId: ownerId, ...(nativeSession?.sessionId ? { ocSession: nativeSession } : {}) });
+    const result = await this.dispatcher.dispatch(name, args, { signal, commandOwnerId: ownerId, taskOwnerId: ownerId, ...(nativeSession?.sessionId || nativeSession?.sessionResource ? { ocSession: nativeSession } : {}) });
     if (name === 'bridge_ask_user' && args?.mode === 'check' && (nativeSession?.restoringQuestion || signal?.aborted) && result.structuredContent?.status !== 'answered') {
       return { text: '未取得任务板上原问题的完整答复。', isError: true };
     }

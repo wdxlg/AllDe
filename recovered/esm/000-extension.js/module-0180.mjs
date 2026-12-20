@@ -1409,6 +1409,32 @@ function createToolPresentation(invocation, output2, options) {
     : invocation.args;
   const technicalInput = streamingRaw || boundedTechnicalText(cleanArgsForDisplay);
   const isProgWidget = invocation.toolName === "report_progress" || invocation.toolName === "progress_widget";
+  if (invocation.toolName === "allde_control" || invocation.toolName === "allde_ai_chat") {
+    const a = invocation.args && typeof invocation.args === "object" ? invocation.args : {};
+    const isBus = invocation.toolName === "allde_ai_chat";
+    const act = String(a.action || (isBus ? "list" : "inspect"));
+    const title = isBus
+      ? (act === "send"
+          ? `${options.isComplete ? "跨会话 AI 对话完成" : "正在与其他 AI 对话"} · ${a.title || a.target || a.target_surface || "目标会话"}`
+          : act === "create"
+            ? `${options.isComplete ? "已新建跨模块对话" : "正在新建对话"} · ${a.title || a.target_surface || "chat"}`
+            : `${options.isComplete ? "已查询可互通 AI 会话" : "正在查询可互通 AI 会话"}`)
+      : `${options.isComplete ? "AllDe 配置操作完成" : "正在请求 AllDe 配置操作"} · ${a.domain || "overview"} (${act})`;
+    const outStr = typeof output2 === "string" ? output2 : "";
+    return {
+      title: options.isError ? `${title} · 未通过` : title,
+      data: {
+        input: isBus && a.message ? String(a.message) : technicalInput,
+        output: outStr ? boundedTechnicalText(outStr) : "",
+        presentationStyle: "allde",
+        presentationKind: "generic",
+        isError: Boolean(options.isError),
+        durationMs: options.durationMs,
+        summary: isBus && act === "send" && a.message ? `发送：${String(a.message).slice(0, 120)}` : undefined,
+        detailsLabel: isBus ? "跨 AI 对话详情" : "配置审批与变更详情"
+      }
+    };
+  }
   if (isProgWidget) {
     const p = reportProgressPresentation(invocation.args, options.durationMs, Boolean(options.isComplete), Boolean(options.isError));
     return {

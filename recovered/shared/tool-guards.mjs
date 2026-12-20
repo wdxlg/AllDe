@@ -14,7 +14,8 @@ const TIMEOUT_EXEMPT = new Set([
   'bridge_batch', 'run_command', 'get_command_output', 'cancel_command', 'send_command_input', 'wait',
   'bridge_ask_user', 'send_notification', 'bridge_wait_messages', 'bridge_wait_team', 'chat_wait', 'duty', 'duty_wait', 'duty_report', 'duty_leave', 'duty_takeover', 'duty_script', 'see_now',
   // hark-winctl v2 (Skydive Engine): 桌面工具自带超时（输入类最多等用户 60 秒，desktop_act 最多 180 秒，desktop_wait 最多 120 秒）
-  'desktop_see', 'desktop_inspect', 'desktop_guide', 'desktop_prompt', 'desktop_wait', 'desktop_act', 'desktop_uia', 'desktop_send_text', 'desktop_app'
+  'desktop_see', 'desktop_inspect', 'desktop_guide', 'desktop_prompt', 'desktop_wait', 'desktop_act', 'desktop_uia', 'desktop_send_text', 'desktop_app',
+  'allde_control', 'allde_ai_chat'
 ]);
 const TIMEOUT_DEFAULTS = { read: 60000, search: 90000, write: 60000, rea: 600000, external: 0, other: 120000 };
 
@@ -78,7 +79,7 @@ export async function runWithToolTimeout(toolName, ms, callerSignal, fn) {
 const SPILL_EXEMPT = new Set([
   'bridge_batch', 'read_files', 'read_file', 'read_image', 'see_now', 'get_command_output',
   'start', 'bridge_get_effective_rules', 'bridge_acknowledge_rules', 'set_todos', 'update_plan', 'report_progress', 'send_notification',
-  'bridge_ask_user', 'list_skills', 'bridge_memory_brief', 'bridge_memory_recall'
+  'bridge_ask_user', 'list_skills', 'bridge_memory_brief', 'bridge_memory_recall', 'allde_control', 'allde_ai_chat'
 ]);
 const SPILL_RETENTION_MS = 3 * 24 * 3600 * 1000;
 let lastSpillSweep = 0;
