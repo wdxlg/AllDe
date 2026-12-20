@@ -62,7 +62,7 @@
   const IMG_EXT = /\.(png|jpe?g|gif|webp|bmp)$/i;
   const S = {
     key: "",
-    chat: null, running: false, sig: "", approvals: [], desktopPrompts: [], sessionResource: "",
+    chat: null, running: false, sig: "", approvals: [], desktopPrompts: [], controlPrompts: [], sessionResource: "",
     atts: [], st: null,
     sending: false, connFails: 0, timer: 0, visible: true, scrolledUp: false
   };
@@ -213,8 +213,11 @@
     d.dataset.k = ocHash(JSON.stringify([t, modelName(t.model)]));
     d.dataset.id = String(t.id || "");
     const user = String(t.user || "");
-    const req = el("div", "req");
-    req.dataset.k = ocHash(JSON.stringify([user, t.attachments || null]));
+    const req = el("div", t.fromAi ? "req ai-peer" : "req");
+    req.dataset.k = ocHash(JSON.stringify([user, t.attachments || null, t.fromAi || null]));
+    if (t.fromAi && typeof t.fromAi === "object") {
+      req.appendChild(el("div", "ai-peer-badge", `<span>⇄ 来自 AI · ${esc(t.fromAi.surfaceLabel || "AI")} · <strong>${esc(t.fromAi.name || "AllDe AI")}</strong></span><span class="sub">非用户本人</span>`));
+    }
     const b = el("div", "b");
     if (user.length > 600) {
       b.textContent = user.slice(0, 600) + "…";
@@ -306,20 +309,54 @@
     renderDesktopPrompts();
     if (S.key) poll(true);
   }
+  async function resolveCtrlPrompt(promptId, approved) {
+    try {
+      const r = await api("/fb/api/control-approve", { promptId, approved: !!approved });
+      if (!r.ok) toast("该配置审批已在主窗口处理。");
+    } catch (e) { toast(e.message, true); }
+    S.controlPrompts = S.controlPrompts.filter((x) => x.id !== promptId);
+    renderDesktopPrompts();
+    if (S.key) poll(true);
+  }
   function renderDesktopPrompts() {
     const mount = $("dpMount");
     if (!mount) return;
     const list = Array.isArray(S.desktopPrompts) ? S.desktopPrompts : [];
-    const sig = JSON.stringify(list);
+    const ctrls = Array.isArray(S.controlPrompts) ? S.controlPrompts : [];
+    const sig = JSON.stringify([list, ctrls]);
     if (sig === dpSig) return;
     dpSig = sig;
-    if (!list.length) {
+    if (!list.length && !ctrls.length) {
       mount.classList.add("hidden");
       mount.replaceChildren();
       return;
     }
     mount.classList.remove("hidden");
     const frag = document.createDocumentFragment();
+    for (const c of ctrls) {
+      const card = el("div", "dp-card risk-high ctrl-card");
+      const who = c.requester || {};
+      const hd = el("div", "dp-hd", `<span class="dp-dot"></span><span>AI 请求修改 AllDe 配置 · ${esc(c.domainLabel || c.domain || "配置")}</span>`);
+      card.appendChild(hd);
+      card.appendChild(el("div", "dp-ttl", esc(c.title || "确认修改 AllDe 配置")));
+      card.appendChild(el("div", "dp-msg", `发起方：${esc((who.surfaceLabel || "AI") + " · " + (who.name || "AllDe AI"))}${c.reason ? " — " + esc(c.reason) : ""}`));
+      for (const ch of (c.changes || []).slice(0, 3)) {
+        const diff = el("div", "ctrl-diff");
+        diff.appendChild(el("div", "ctrl-diff-lbl", esc(ch.label || "变更预览")));
+        if (ch.after !== undefined) diff.appendChild(el("pre", "ctrl-diff-pre", esc(String(ch.after).slice(0, 500))));
+        card.appendChild(diff);
+      }
+      const btns = el("div", "dp-btns");
+      const bOk = el("button", "btn", "批准并应用");
+      bOk.type = "button";
+      bOk.onclick = () => resolveCtrlPrompt(c.id, true);
+      const bNo = el("button", "btn sec", "拒绝修改");
+      bNo.type = "button";
+      bNo.onclick = () => resolveCtrlPrompt(c.id, false);
+      btns.append(bOk, bNo);
+      card.appendChild(btns);
+      frag.appendChild(card);
+    }
     for (const p of list) {
       const risk = p.risk === "high" || p.risk === "medium" ? p.risk : "low";
       const card = el("div", "dp-card risk-" + risk);
@@ -460,6 +497,8 @@
         if (j.chat?.key !== owner.key) throw new Error("会话标识暂未同步");
         S.chat = j.chat; S.approvals = j.approvals || []; S.sessionResource = j.sessionResource || "";
         if (Array.isArray(j.desktopPrompts)) S.desktopPrompts = j.desktopPrompts;
+        if (Array.isArray(j.controlPrompts)) S.controlPrompts = j.controlPrompts;
+        renderDesktopPrompts();
         setRunning(j.chat.running);
         renderChat(false);
         if (typeof onPollSynced === "function") onPollSynced(j);
@@ -468,7 +507,10 @@
         if (typeof viewer !== "undefined" && viewer) viewer.readError(e.message);
         if (e.status === 404 || e.status === 400) { if (!S.bannerConn) banner(""); toast(e.message, true); newChat(); return; }
       }
-    } else setRunning(false);
+    } else {
+      setRunning(false);
+      if (S.visible && !S.sending) void loadState();
+    }
     const wait = S.running ? 700 : (S.visible ? 3000 : (typeof LV !== "undefined" && LV.enabled ? 2200 : 15000));
     S.timer = setTimeout(() => poll(), now ? 300 : wait);
   }
@@ -505,7 +547,13 @@
       if (!S.bannerConn) banner("");
       if (st.sessionEnded && owner.key && !S.sending) { newChat(); return; }
       S.st = st;
-      if (Array.isArray(st.desktopPrompts)) { S.desktopPrompts = st.desktopPrompts; renderDesktopPrompts(); }
+      if (Array.isArray(st.desktopPrompts)) S.desktopPrompts = st.desktopPrompts;
+      if (Array.isArray(st.controlPrompts)) S.controlPrompts = st.controlPrompts;
+      renderDesktopPrompts();
+      if (!owner.key && !S.key && st.activeKey && !S.sending) {
+        S.key = st.activeKey;
+        poll(true);
+      }
       renderModel();
       renderSessionBtn();
       document.body.className = st.themeKind === 1 || st.themeKind === 4 ? "light" : "dark";
@@ -965,21 +1013,23 @@
     const seen = new Set();
     return ds.filter((d) => d.kind === "audioinput" && d.deviceId !== "default" && d.deviceId !== "communications" && !seen.has(d.deviceId) && seen.add(d.deviceId));
   }
-  // ---------- 模型选择（与聊天一样：输入框底部按钮 + 按提供方分组的列表，当前模型打勾） ----------
+  // ---------- 模型选择与思考强度/额外配置（在悬浮球中统一收纳进 #bSession 菜单；LAN viewer 保留独立按钮） ----------
   function curModel() {
     const ms = (S.st && S.st.models) || [];
     const want = (viewer ? viewer.selection : localStorage.getItem("ocfb.model:draft")) || "";
     return ms.find((m) => m.identifier === want) || ms.find((m) => m.identifier === (S.st && S.st.model)) || ms[0] || null;
   }
   function renderModel() {
-    const b = $("bModel"); if (!b) return;
+    const b = $("bModel");
     const m = curModel();
-    b.querySelector(".nm").textContent = m ? m.name : "模型";
-    b.title = m ? m.name + (m.detail ? " · " + m.detail : "") : "选择模型";
-    b.style.display = (S.st && S.st.models && S.st.models.length) ? "" : "none";
+    if (b) {
+      b.querySelector(".nm").textContent = m ? m.name : "模型";
+      b.title = m ? m.name + (m.detail ? " · " + m.detail : "") : "选择模型";
+      b.style.display = viewer && (S.st && S.st.models && S.st.models.length) ? "" : "none";
+    }
+    renderSessionBtn();
     loadCfg();
   }
-  // ---------- 思考强度 / 额外配置（fix37：与聊天输入栏模型旁的配置按钮相同：档位来自模型自己声明的配置，改的是同一份设置，发送时随请求带上） ----------
   let cfgSeq = 0;
   async function loadCfg() {
     const m = curModel(), seq = ++cfgSeq, owner = panelOwner();
@@ -988,16 +1038,13 @@
       const r = await api("/fb/api/model-config?model=" + encodeURIComponent(m.identifier) + (owner.key ? "&key=" + owner.key : ""));
       if (!onPanel(owner) || seq !== cfgSeq) return;
       S.cfg = r && r.model === m.identifier ? r : null;
-      if (!owner.key && S.cfg) applyDraftOptions(S.cfg);
+      if (viewer && !owner.key && S.cfg) applyDraftOptions(S.cfg);
     } catch { if (seq === cfgSeq) S.cfg = null; }
     renderCfg();
   }
   function cfgLabel(sec) { const o = (sec.options || []).find((x) => String(x.value) === String(sec.value)); return o ? o.label : (sec.value == null ? "" : String(sec.value)); }
-  function renderCfg() {
-    const b = $("bCfg"); if (!b) return;
-    const secs = (S.cfg && S.cfg.sections) || [];
-    if (!secs.length) { b.style.display = "none"; return; }
-    // 与聊天输入栏同源：显示思考强度与已启用的额外配置/参数摘要
+  function summarizeCfgSections(secs) {
+    if (!Array.isArray(secs) || !secs.length) return { visible: false, rowTitle: "思考强度", summary: "", detail: "" };
     const eff = secs.find((s) => s.group === "navigation" && s.value != null);
     const extras = [];
     for (const s of secs) {
@@ -1007,16 +1054,29 @@
       else if (s.group === "tokens" && s.value != null && !eff) extras.push(cfgLabel(s));
     }
     const baseText = eff ? cfgLabel(eff) : "";
-    const text = baseText
+    const summary = baseText
       ? (extras.length ? baseText + " · " + extras.slice(0, 2).join("+") : baseText)
-      : (extras.join(" · ") || (secs.find((s) => s.title) || {}).title || "额外配置");
-    b.querySelector(".nm").textContent = text;
-    b.title = secs.map((s) => {
+      : (extras.join(" · ") || (secs.find((s) => s.title) || {}).title || "默认");
+    const rowTitle = eff ? (eff.title || "思考强度") : "额外配置";
+    const detail = secs.map((s) => {
       if (s.group === "ocToggle") return s.title + "：" + ((s.toggles || []).filter((t) => t.value === "on").map((t) => t.title).join("、") || "无");
       if (s.group === "ocParam") return (s.rawTitle || s.title) + "：" + (s.shown || "未设置");
       return s.title + "：" + cfgLabel(s);
     }).join("\n");
-    b.style.display = "";
+    return { visible: true, rowTitle, summary, detail };
+  }
+  function renderCfg() {
+    const b = $("bCfg");
+    const info = summarizeCfgSections((S.cfg && S.cfg.sections) || []);
+    if (b) {
+      if (!viewer || !info.visible) { b.style.display = "none"; }
+      else {
+        b.querySelector(".nm").textContent = info.summary;
+        b.title = info.detail;
+        b.style.display = "";
+      }
+    }
+    renderSessionBtn();
   }
   function applyDraftOptions(cfg) {
     const values = draftOptions.get(cfg.model) || {};
@@ -1044,7 +1104,8 @@
     const hd = el("div", "gh", esc(opts.title || "输入"));
     hd.style.padding = "0 0 5px";
     const inp = el("input");
-    inp.type = "text";
+    inp.type = opts.numeric ? "number" : "text";
+    if (opts.min != null) inp.min = String(opts.min);
     inp.value = String(opts.value ?? "");
     inp.placeholder = opts.placeholder || "";
     inp.spellcheck = false;
@@ -1067,10 +1128,60 @@
     actRow.append(bCancel, bOk);
     pop.append(hd, inp, actRow);
     document.body.appendChild(pop);
-    const rect = (anchor || $("bCfg")).getBoundingClientRect(), ab = $("app").getBoundingClientRect();
+    const rect = (anchor || $("bSession") || $("bCfg")).getBoundingClientRect(), ab = $("app").getBoundingClientRect();
     pop.style.top = Math.max(ab.top + 6, rect.top - pop.offsetHeight - 5) + "px";
     pop.style.left = Math.max(ab.left + 6, Math.min(rect.left, ab.right - pop.offsetWidth - 6)) + "px";
     setTimeout(() => { inp.focus(); inp.select(); }, 0);
+  }
+  function buildCfgMenuItems(getSections, onSet, anchor) {
+    const secs = getSections() || [];
+    const items = [];
+    for (const s of secs) {
+      if (items.length) items.push("-");
+      if (s.group === "ocParam" && s.control === "switch") {
+        items.push({ label: s.title, desc: s.description || "", checked: s.value === "true", toggle: async (next) => {
+          if (!(await onSet(s.key, next ? "true" : "false"))) return !next;
+          const now = (getSections() || []).find((x) => x.key === s.key);
+          return now ? now.value === "true" : next;
+        } });
+        continue;
+      }
+      items.push({ header: s.title });
+      if (s.group === "ocToggle") {
+        for (const t of s.toggles || []) items.push({ label: t.title, desc: t.description || "", checked: t.value === "on", toggle: async (next) => {
+          if (!(await onSet(t.key, next))) return !next;
+          const cur = ((getSections() || []).find((x) => x.group === "ocToggle") || {}).toggles || [];
+          const now = cur.find((x) => x.key === t.key);
+          return now ? now.value === "on" : next;
+        } });
+      } else if (s.group === "ocParam") {
+        if (s.control === "single" || (s.control === "number" && Array.isArray(s.options) && s.options.length)) {
+          for (const o of s.options || []) items.push({ label: o.label + (String(o.value) === String(s.defaultValue) && String(o.value) !== "" ? "（默认）" : ""), checked: String(o.value) === String(s.value), run: () => onSet(s.key, o.value) });
+          if (s.control === "number" && s.value && !s.required) items.push({ label: "清除（不发送）", keepOpen: true, run: () => onSet(s.key, "") });
+        } else if (s.control === "multi") {
+          let sel = [];
+          try { sel = JSON.parse(s.value || "[]"); } catch {}
+          for (const o of s.options || []) {
+            items.push({ label: o.label, checked: sel.includes(o.value), toggle: async (next) => {
+              let curArr = [];
+              const latest = (getSections() || []).find((x) => x.key === s.key);
+              try { curArr = JSON.parse((latest ? latest.value : s.value) || "[]"); } catch {}
+              const nextArr = (s.options || []).map((x) => x.value).filter((v) => v === o.value ? next : curArr.includes(v));
+              const ok = await onSet(s.key, nextArr.length ? JSON.stringify(nextArr) : "");
+              return ok ? next : !next;
+            } });
+          }
+        } else {
+          items.push({ label: s.value ? `${s.shown || s.value}（点此修改…）` : "未设置（点此输入…）", run: () => askInlineInput(anchor, {
+            title: s.title, value: s.value || "", placeholder: s.description || "留空表示不发送该参数", allowClear: !!s.value && !s.required,
+            onCommit: (v) => void onSet(s.key, v)
+          }) });
+        }
+      } else {
+        for (const o of s.options || []) items.push({ label: o.label + (String(o.value) === String(s.defaultValue) ? "（默认）" : ""), checked: String(o.value) === String(s.value), run: () => onSet(s.key, o.value) });
+      }
+    }
+    return items;
   }
   function cfgMenu() {
     if (document.querySelector(".ctxm.cfgm:not(.pop-leave)")) { closeCtxm(); return; }
@@ -1079,53 +1190,7 @@
     if (!secs.length) return;
     const owner = panelOwner(), model = S.cfg.model;
     const a = $("bCfg");
-    const items = [];
-    for (const s of secs) {
-      if (items.length) items.push("-");
-      if (s.group === "ocParam" && s.control === "switch") {
-        items.push({ label: s.title, desc: s.description || "", checked: s.value === "true", toggle: async (next) => {
-          if (!(await setCfg(owner, model, s.key, next ? "true" : "false"))) return !next;
-          const now = ((S.cfg && S.cfg.sections) || []).find((x) => x.key === s.key);
-          return now ? now.value === "true" : next;
-        } });
-        continue;
-      }
-      items.push({ header: s.title });
-      if (s.group === "ocToggle") {
-        // fix37b：与聊天的模型下拉「额外配置」相同：每项一行，左边名称、右边滑动开关；点行或开关都切换，菜单不关
-        for (const t of s.toggles || []) items.push({ label: t.title, desc: t.description || "", checked: t.value === "on", toggle: async (next) => {
-          if (!(await setCfg(owner, model, t.key, next))) return !next;
-          const cur = (((S.cfg && S.cfg.sections) || []).find((x) => x.group === "ocToggle") || {}).toggles || [];
-          const now = cur.find((x) => x.key === t.key);
-          return now ? now.value === "on" : next;
-        } });
-      } else if (s.group === "ocParam") {
-        if (s.control === "single" || (s.control === "number" && Array.isArray(s.options) && s.options.length)) {
-          for (const o of s.options || []) items.push({ label: o.label + (String(o.value) === String(s.defaultValue) && String(o.value) !== "" ? "（默认）" : ""), checked: String(o.value) === String(s.value), run: () => setCfg(owner, model, s.key, o.value) });
-          if (s.control === "number" && s.value && !s.required) items.push({ label: "清除（不发送）", run: () => setCfg(owner, model, s.key, "") });
-        } else if (s.control === "multi") {
-          let sel = [];
-          try { sel = JSON.parse(s.value || "[]"); } catch {}
-          for (const o of s.options || []) {
-            items.push({ label: o.label, checked: sel.includes(o.value), toggle: async (next) => {
-              let curArr = [];
-              const latest = ((S.cfg && S.cfg.sections) || []).find((x) => x.key === s.key);
-              try { curArr = JSON.parse((latest ? latest.value : s.value) || "[]"); } catch {}
-              const nextArr = (s.options || []).map((x) => x.value).filter((v) => v === o.value ? next : curArr.includes(v));
-              const ok = await setCfg(owner, model, s.key, nextArr.length ? JSON.stringify(nextArr) : "");
-              return ok ? next : !next;
-            } });
-          }
-        } else {
-          items.push({ label: s.value ? `${s.shown || s.value}（点此修改…）` : "未设置（点此输入…）", run: () => askInlineInput(a, {
-            title: s.title, value: s.value || "", placeholder: s.description || "留空表示不发送该参数", allowClear: !!s.value && !s.required,
-            onCommit: (v) => void setCfg(owner, model, s.key, v)
-          }) });
-        }
-      } else {
-        for (const o of s.options || []) items.push({ label: o.label + (String(o.value) === String(s.defaultValue) ? "（默认）" : ""), checked: String(o.value) === String(s.value), run: () => setCfg(owner, model, s.key, o.value) });
-      }
-    }
+    const items = buildCfgMenuItems(() => (S.cfg && S.cfg.sections) || [], (k, v) => setCfg(owner, model, k, v), a);
     const rect = a.getBoundingClientRect(), ab = $("app").getBoundingClientRect();
     const m = ctxmBuild(items, rect.left, rect.top, null);
     m.classList.add("cfgm");
@@ -1142,12 +1207,11 @@
   }
   $("bCfg").addEventListener("mousedown", (e) => { if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); cfgMenu(); });
   $("bCfg").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); cfgMenu(); } });
-  // model-picker-unify-20261218：模型列表就是 Chat 的那一个：oc-model-picker.js 是工作台 module-2192 _showAllDePicker 的同一份实现，
-  // 模型条目由工作台按 Chat 的规则给出（S.st.models = ocPickerModelEntries）。这里不再自己画模型下拉。
+  // model-picker-unify-20261218：模型列表就是 Chat 的那一个（oc-model-picker.js）
   function closeModelPicker() { window.OcModelPicker?.close(); }
-  function modelMenu() {
+  function modelMenu(anchorOverride, pickerOpts) {
     const owner = panelOwner();
-    const anchor = $("bModel");
+    const anchor = anchorOverride || (viewer ? $("bModel") : $("bSession")) || $("bModel");
     if (window.OcModelPicker.isOpen()) { closeModelPicker(); return; }
     closeCtxm(); closeCx();
     const cur = curModel();
@@ -1155,19 +1219,20 @@
     window.OcModelPicker.open({
       anchor,
       models: (S.st && S.st.models) || [],
-      selected: cur ? cur.identifier : "",
+      selected: pickerOpts && Object.hasOwn(pickerOpts, "selected") ? pickerOpts.selected : (cur ? cur.identifier : ""),
       bounds: () => $("app").getBoundingClientRect(),
-      onSelect: (m) => { if (!onPanel(owner)) { closeModelPicker(); return; } if (viewer) viewer.selection = m.identifier; else localStorage.setItem("ocfb.model:draft", m.identifier); renderModel(); },
+      onSelect: pickerOpts?.onSelect || ((m) => { if (!onPanel(owner)) { closeModelPicker(); return; } if (viewer) viewer.selection = m.identifier; else localStorage.setItem("ocfb.model:draft", m.identifier); renderModel(); }),
+      ...(pickerOpts?.extras ? { extras: pickerOpts.extras, extraSelected: pickerOpts.extraSelected, onExtra: pickerOpts.onExtra } : {}),
       ...(viewer ? {} : {
-      onManage: () => { api("/fb/api/manage-providers", {}).catch((e) => toast(e.message, true)); },
-      loadAgents: () => api("/fb/api/subagents").then((r) => r && r.agents),
-      openAgent: (id) => { api("/fb/api/subagent-open", { id }).catch((e) => toast(e.message, true)); },
+        onManage: () => { api("/fb/api/manage-providers", {}).catch((e) => toast(e.message, true)); },
+        loadAgents: () => api("/fb/api/subagents").then((r) => r && r.agents),
+        openAgent: (id) => { api("/fb/api/subagent-open", { id }).catch((e) => toast(e.message, true)); },
       }),
-      onClose: () => anchor.classList.remove("open")
+      onClose: () => { anchor.classList.remove("open"); pickerOpts?.onClose?.(); }
     });
   }
-  $("bModel").addEventListener("mousedown", (e) => { if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); void modelMenu(); });
-  $("bModel").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); void modelMenu(); } });
+  $("bModel").addEventListener("mousedown", (e) => { if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); void modelMenu($("bModel")); });
+  $("bModel").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); void modelMenu($("bModel")); } });
   function closeCtxm() { document.querySelectorAll(".ctxm").forEach((m) => removePopEl(m)); }
   function ctxmBuild(items, x, y, parent) {
     const m = el("div", "ctxm"); m.setAttribute("role", "menu");
@@ -1189,7 +1254,6 @@
         m.appendChild(r); continue;
       }
       const r = el("div", "it" + (it.sub ? " has-sub" : ""));
-      // dropdown-unify-20261210：有勾选状态的项（单选）选完不关，与聊天输入栏「思考强度」一致；没有勾选状态的项是一次性操作，选完关闭
       const radio = typeof it.checked === "boolean" && !it.sub;
       r.setAttribute("role", radio ? "menuitemradio" : "menuitem");
       if (radio) { r.setAttribute("aria-checked", String(!!it.checked)); r._radio = true; }
@@ -1210,7 +1274,6 @@
         r.addEventListener("click", (e) => {
           e.stopPropagation();
           if (!radio) { closeCtxm(); it.run && it.run(); return; }
-          // 同一组（两条分隔线 / 标题之间）里只勾这一项
           let a = r; while (a.previousElementSibling && a.previousElementSibling._radio) a = a.previousElementSibling;
           for (let x = a; x && x._radio; x = x.nextElementSibling) { const on = x === r; x.setAttribute("aria-checked", String(on)); const ck = x.querySelector(".ck"); if (ck) ck.innerHTML = on ? VI.checkRaw : ""; }
           if (parent && parent._openRow && it.parentLabel) { const lb = parent._openRow.querySelector(".lb"); if (lb) lb.textContent = it.parentLabel; }
@@ -1257,223 +1320,160 @@
       ...(viewer ? [] : [{ label: "播报音色：" + voiceShort, sub: voiceItems }])
     ], x, y, null);
   }
-  // ---------- 紧凑会话设置菜单（权限 / 桌面控制 / 人设 / 子代理 / 工作区 / 目标，与 Chat 完全一致且不占面板宽度） ----------
+  // ---------- 统一对话选项菜单（模型 / 思考强度与额外配置 / 权限 / 人设 / 子代理 / 工作区，与主对话 Chat 完全一致） ----------
   const PERM_MODES = [["ask", "每次询问"], ["auto", "自动允许"], ["fullAuto", "全自动"], ["readonly", "只读"]];
-  const PERM_CATS = [["desktop", "桌面控制（键鼠/窗口）"], ["terminal", "终端命令"], ["edit", "修改文件"], ["danger", "危险操作"]];
-  const PERM_DECS = [["", "跟随模式"], ["allow", "允许"], ["ask", "询问"], ["deny", "禁止"]];
-  const SUB_MODES = [["follow", "跟随"], ["custom_only", "仅自定义"], ["custom_and_follow", "自定义和跟随"], ["auto", "自选"]];
-  function readDraftSession() {
-    try {
-      const raw = JSON.parse(localStorage.getItem("ocfb.sessionDraft") || "{}");
-      return raw && typeof raw === "object" ? raw : {};
-    } catch { return {}; }
-  }
-  function writeDraftSession(patch) {
-    const next = { ...readDraftSession(), ...patch };
-    try { localStorage.setItem("ocfb.sessionDraft", JSON.stringify(next)); } catch {}
-    renderSessionBtn();
-    return next;
-  }
+  const SUB_MODES = [
+    ["follow", "跟随", "当前对话模型", "仅使用通用子代理，跟随当前对话的模型与思考强度"],
+    ["custom_only", "仅自定义", "仅限已配置", "仅允许调用已启用的自定义子代理，使用各自配置的模型"],
+    ["custom_and_follow", "自定义和跟随", "自定义 + 跟随", "可调用自定义子代理，也可创建跟随当前对话模型的通用子代理"],
+    ["auto", "自选", "全部模型可选", "包含自定义与跟随子代理，并允许从全部可用模型中自选"]
+  ];
+  const SUB_DEPTHS = [1, 2, 3, 4, 5];
+  const SUB_MAX_LIST = [1, 2, 3, 4, 5, 6, 8, 10, 16];
+  const MENU_ICONS = {
+    model: '<svg viewBox="0 0 16 16"><path d="M8 2.1l5.1 2.8v6.2L8 13.9l-5.1-2.8V4.9z"/><path d="M2.9 4.9L8 7.8l5.1-2.9M8 7.8v6.1"/></svg>',
+    cfg: '<svg viewBox="0 0 16 16"><path d="M2.3 4.8h3.1M8.2 4.8h5.5M2.3 11.2h5.5M10.6 11.2h3.1"/><circle cx="6.8" cy="4.8" r="1.4"/><circle cx="9.2" cy="11.2" r="1.4"/></svg>',
+    perm: '<svg viewBox="0 0 16 16"><rect x="3.2" y="7.2" width="9.6" height="6.6" rx="1.5"/><path d="M5.2 7.2V5.1a2.8 2.8 0 0 1 5.6 0v2.1"/></svg>',
+    persona: '<svg viewBox="0 0 16 16"><circle cx="8" cy="5.2" r="2.5"/><path d="M3.2 13.4c.5-2.4 2.4-3.8 4.8-3.8s4.3 1.4 4.8 3.8"/></svg>',
+    subagent: '<svg viewBox="0 0 16 16"><circle cx="8" cy="3.5" r="1.7"/><circle cx="3.6" cy="12.2" r="1.6"/><circle cx="12.4" cy="12.2" r="1.6"/><path d="M8 5.2v2.7M3.6 10.6V7.9h8.8v2.7"/></svg>',
+    workspace: '<svg viewBox="0 0 16 16"><path d="M2 4.2h4.1l1.4 1.5H14v7.1a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/></svg>',
+    back: '<svg viewBox="0 0 16 16"><path d="M10.2 3.6L5.8 8l4.4 4.4"/></svg>'
+  };
   function effectiveSessionView() {
-    const st = S.st || {}, ds = readDraftSession(), started = !!S.key;
-    const basePerm = st.permission === "readonly" && !started && !ds.permMode ? "auto" : (st.permission || "ask");
-    const permMode = started ? (st.permission || "ask") : (ds.permMode || basePerm);
-    const categories = started ? (st.permCategories || {}) : { ...(st.permCategories || {}), ...(ds.categories || {}) };
-    const sandbox = started ? !!st.sandbox : (typeof ds.sandbox === "boolean" ? ds.sandbox : !!st.sandbox);
-    const persona = started ? (st.persona || "") : (typeof ds.persona === "string" ? ds.persona : (st.persona || ""));
+    const st = S.st || {}, started = !!S.key;
+    const permMode = st.permission || "ask";
+    const sandbox = !!st.sandbox;
+    const persona = st.persona || "";
     const personaLib = Array.isArray(st.personaLibrary) ? st.personaLibrary : [];
     const personaName = persona ? ((personaLib.find((p) => p.id === persona) || {}).name || persona) : "无";
-    const subBase = st.subagents || { enabled: true, modelMode: "follow", profileEnabled: {} };
-    const subDraft = !started && ds.subagents && typeof ds.subagents === "object" ? ds.subagents : {};
-    const subEnabled = typeof subDraft.enabled === "boolean" ? subDraft.enabled : subBase.enabled !== false;
-    const subMode = subDraft.modelMode || subBase.modelMode || "follow";
-    const subProfiles = { ...(subBase.profileEnabled || {}), ...(subDraft.profileEnabled || {}) };
-    const wsCur = (!started && ds.workspace) ? ds.workspace : (st.workspace?.current || null);
-    const goal = String(ds.goal || "");
-    return { started, permMode, categories, sandbox, persona, personaLib, personaName, subEnabled, subMode, subProfiles, wsCur, goal, desktopToolsDisabled: !!st.desktopToolsDisabled };
+    const sub = st.subagents || { enabled: true, maxDepth: 1, maxActive: 0, modelMode: "follow", model: null, modelConfig: {}, modelConfigSummary: "", toolRoutes: {}, profileEnabled: {} };
+    const subEnabled = sub.enabled !== false;
+    const subModel = sub.model && sub.model.id ? sub.model : null;
+    const subMode = subModel ? "fixed" : (sub.modelMode || "follow");
+    const subMaxDepth = Number(sub.maxDepth) || 1;
+    const subMaxActive = Number(sub.maxActive) || 0;
+    const subModelCfgSummary = String(sub.modelConfigSummary || "");
+    const subToolRoutes = sub.toolRoutes && typeof sub.toolRoutes === "object" ? sub.toolRoutes : {};
+    const subProfiles = sub.profileEnabled && typeof sub.profileEnabled === "object" ? sub.profileEnabled : {};
+    const wsCur = st.workspace?.current || null;
+    return { started, permMode, sandbox, persona, personaLib, personaName, subEnabled, subModel, subMode, subMaxDepth, subMaxActive, subModelCfgSummary, subToolRoutes, subProfiles, wsCur };
   }
-  function buildDraftSessionPayload() {
-    const v = effectiveSessionView();
-    return {
-      permMode: v.permMode,
-      categories: v.categories,
-      sandbox: v.sandbox,
-      persona: v.persona,
-      subagents: { enabled: v.subEnabled, modelMode: v.subMode, profileEnabled: v.subProfiles },
-      ...(v.wsCur ? { workspace: v.wsCur } : {}),
-      ...(v.goal ? { goal: v.goal } : {})
-    };
+  function subSummaryText(v) {
+    if (!v.subEnabled) return "已关";
+    if (v.subModel) return v.subModel.name || v.subModel.id;
+    const hit = SUB_MODES.find(([k]) => k === v.subMode);
+    return hit ? hit[1] : "跟随";
   }
   function renderSessionBtn() {
-    const b = $("bSession"), dot = $("sessDot");
+    const b = $("bSession");
     if (!b) return;
     if (viewer) { b.style.display = "none"; return; }
     b.style.display = "";
+    const m = curModel();
+    const cfgInfo = summarizeCfgSections((S.cfg && S.cfg.sections) || []);
     const v = effectiveSessionView();
-    b.classList.remove("mode-ask", "mode-auto", "mode-fullAuto", "mode-readonly");
-    b.classList.add("mode-" + v.permMode);
-    const hasCustom = !!v.persona || !!v.goal || v.desktopToolsDisabled || v.categories.desktop === "deny";
-    if (dot) dot.classList.toggle("hidden", !hasCustom);
     const pmName = (PERM_MODES.find(([k]) => k === v.permMode) || PERM_MODES[0])[1];
-    const deskDec = v.desktopToolsDisabled ? "工具已关（点此开启）" : ((PERM_DECS.find(([k]) => k === (v.categories.desktop || "")) || PERM_DECS[0])[1]);
-    const smName = !v.subEnabled ? "关闭" : ((SUB_MODES.find(([k]) => k === v.subMode) || SUB_MODES[0])[1]);
     b.title = [
+      "模型：" + (m ? m.name : "未选"),
+      cfgInfo.visible ? (cfgInfo.rowTitle + "：" + cfgInfo.summary) : "",
       "权限：" + pmName + (v.sandbox ? " · 沙箱" : ""),
-      "桌面控制：" + deskDec,
       "人设：" + v.personaName,
-      "子代理：" + smName,
-      v.wsCur ? ("工作区：" + (v.wsCur.name || v.wsCur.path || "默认")) : "",
-      v.goal ? ("目标：" + v.goal.slice(0, 36)) : ""
+      "子代理：" + subSummaryText(v),
+      v.wsCur ? ("工作区：" + (v.wsCur.name || v.wsCur.path || "默认")) : ""
     ].filter(Boolean).join("\n");
   }
-  async function setSessionPerm(owner, mode) {
-    if (!owner.key) { writeDraftSession({ permMode: mode }); return; }
-    try { await api("/fb/api/setting", { what: "permission", chatKey: owner.key, value: mode }); await loadState(); } catch (e) { toast(e.message, true); }
-  }
-  async function setSessionCat(owner, cat, dec) {
-    if (!owner.key) {
-      const cur = { ...(readDraftSession().categories || {}) };
-      if (dec) cur[cat] = dec; else delete cur[cat];
-      writeDraftSession({ categories: cur });
-      return;
-    }
-    try { await api("/fb/api/setting", { what: "permCategory", chatKey: owner.key, category: cat, value: dec }); await loadState(); } catch (e) { toast(e.message, true); }
-  }
-  async function setSessionSandbox(owner, next) {
-    if (!owner.key) { writeDraftSession({ sandbox: !!next }); return !!next; }
-    try { const r = await api("/fb/api/setting", { what: "sandbox", chatKey: owner.key, value: !!next }); await loadState(); return !!r.sandbox; } catch (e) { toast(e.message, true); return !next; }
-  }
-  async function setSessionPersona(owner, pid) {
-    if (!owner.key) { writeDraftSession({ persona: pid }); return; }
-    try { await api("/fb/api/setting", { what: "persona", chatKey: owner.key, value: pid }); await loadState(); } catch (e) { toast(e.message, true); }
-  }
-  async function setSessionSubagent(owner, patch) {
-    if (!owner.key) {
-      const prev = readDraftSession().subagents || {};
-      writeDraftSession({ subagents: { ...prev, ...patch } });
-      return;
-    }
-    try { await api("/fb/api/setting", { what: "subagents", chatKey: owner.key, patch }); await loadState(); } catch (e) { toast(e.message, true); }
-  }
-  async function setSessionWorkspace(owner, entry) {
-    if (!owner.key) { writeDraftSession({ workspace: entry }); toast("工作区已设为：" + (entry.name || entry.path || "用户主目录")); return; }
-    try { await api("/fb/api/setting", { what: "workspace", key: owner.key, value: entry }); await loadState(); } catch (e) { toast(e.message, true); }
-  }
-  function sessionMenu() {
-    if (document.querySelector(".ctxm.sessm:not(.pop-leave)")) { closeCtxm(); return; }
+  function openDrillMenu(anchor, rootBuilder) {
     closeCtxm(); closeCx(); closeModelPicker();
-    const owner = panelOwner(), v = effectiveSessionView(), anchor = $("bSession");
-    const pmName = (PERM_MODES.find(([k]) => k === v.permMode) || PERM_MODES[0])[1];
-    const smName = !v.subEnabled ? "已关" : ((SUB_MODES.find(([k]) => k === v.subMode) || SUB_MODES[0])[1]);
-    const permSub = [
-      { header: owner.key ? "当前临时对话权限" : "新临时对话默认权限" },
-      ...PERM_MODES.map(([id, lb]) => ({ label: lb, checked: v.permMode === id, run: () => setSessionPerm(owner, id) })),
-      "-",
-      ...PERM_CATS.map(([cid, clb]) => {
-        const curDec = v.categories[cid] || "";
-        const curText = (PERM_DECS.find(([k]) => k === curDec) || PERM_DECS[0])[1];
-        return {
-          label: clb,
-          right: curText,
-          sub: PERM_DECS.map(([did, dlb]) => ({ label: dlb, parentLabel: clb, checked: curDec === did, run: () => setSessionCat(owner, cid, did) }))
-        };
-      }),
-      "-",
-      { label: "隔离沙箱", checked: v.sandbox, toggle: (next) => setSessionSandbox(owner, next) }
-    ];
-    if (v.desktopToolsDisabled) {
-      permSub.unshift({
-        label: "开启被禁用的桌面控制工具",
-        run: async () => {
-          await api("/fb/api/setting", { what: "enableDesktopTools" }).catch((e) => toast(e.message, true));
-          toast("已开启桌面控制工具");
-          await loadState();
-        }
-      }, "-");
-    }
-
-    const personaSub = [
-      { label: "无（不加人设）", checked: !v.persona, run: () => setSessionPersona(owner, "") },
-      ...v.personaLib.map((p) => ({ label: p.name, checked: v.persona === p.id, run: () => setSessionPersona(owner, p.id) })),
-      "-",
-      { label: "管理人设…", run: () => void api("/fb/api/setting", { what: "openManagePersonas", value: v.persona }).catch((e) => toast(e.message, true)) }
-    ];
-
-    const profiles = Array.isArray(S.st?.subagentProfiles) ? S.st.subagentProfiles : [];
-    const subSub = [
-      { label: "允许使用子代理", checked: v.subEnabled, toggle: async (next) => { await setSessionSubagent(owner, { enabled: next }); return next; } },
-      "-",
-      { header: "子代理模型模式" },
-      ...SUB_MODES.map(([mid, mlb]) => ({ label: mlb, checked: v.subMode === mid, run: () => setSessionSubagent(owner, { modelMode: mid, model: null }) })),
-      ...(profiles.length ? [
-        "-",
-        { header: "自定义子代理 / 模型工具" },
-        ...profiles.slice(0, 12).map((p) => {
-          const isOn = Object.hasOwn(v.subProfiles, p.id) ? !!v.subProfiles[p.id] : p.enabled !== false;
-          return {
-            label: p.displayName || p.name,
-            checked: isOn,
-            toggle: async (next) => {
-              const nextMap = { ...effectiveSessionView().subProfiles, [p.id]: next };
-              await setSessionSubagent(owner, { profileEnabled: nextMap });
-              return next;
-            }
+    const m = el("div", "ctxm sessm");
+    m.setAttribute("role", "menu");
+    m.tabIndex = -1;
+    const stack = [{ title: "", getItems: rootBuilder }];
+    const place = () => {
+      const rect = anchor.getBoundingClientRect(), ab = $("app").getBoundingClientRect();
+      m.style.left = Math.max(ab.left + 8, Math.min(rect.left, ab.right - m.offsetWidth - 8)) + "px";
+      m.style.top = Math.max(ab.top + 8, rect.top - m.offsetHeight - 6) + "px";
+    };
+    const renderLevel = () => {
+      const prevScroll = m.scrollTop;
+      m.innerHTML = "";
+      const cur = stack[stack.length - 1];
+      if (stack.length > 1) {
+        const back = el("div", "it back-row", `<span class="ic-slot">${MENU_ICONS.back}</span><span class="lb">${esc(cur.title || "返回")}</span>`);
+        back.setAttribute("role", "menuitem");
+        back.addEventListener("mousedown", (e) => e.preventDefault());
+        back.addEventListener("click", (e) => { e.stopPropagation(); stack.pop(); renderLevel(); });
+        m.appendChild(back);
+        m.appendChild(el("div", "sep"));
+      }
+      const items = cur.getItems() || [];
+      for (const it of items) {
+        if (!it) continue;
+        if (it === "-" || it.sep) { m.appendChild(el("div", "sep")); continue; }
+        if (it.header) { m.appendChild(el("div", "gh", esc(it.header))); continue; }
+        if (it.toggle) {
+          const r = el("div", "it sw-row" + (it.disabled ? " disabled" : ""), `<span class="lb">${esc(it.label)}</span><span class="oc-sw" role="switch" tabindex="0"></span>`);
+          const sw = r.querySelector(".oc-sw");
+          r.setAttribute("role", "menuitemcheckbox");
+          if (it.desc) r.title = it.desc;
+          const paint = (on) => { sw.classList.toggle("checked", !!on); sw.setAttribute("aria-checked", String(!!on)); r.setAttribute("aria-checked", String(!!on)); };
+          paint(it.checked);
+          const flip = async (e) => {
+            e.preventDefault(); e.stopPropagation();
+            if (it.disabled) return;
+            const next = !sw.classList.contains("checked");
+            paint(next);
+            const on = await it.toggle(next);
+            if (!m.isConnected) return;
+            paint(on);
+            renderLevel();
           };
-        })
-      ] : []),
-      "-",
-      { label: "管理子代理…", run: () => void api("/fb/api/setting", { what: "openManageSubagents" }).catch((e) => toast(e.message, true)) }
-    ];
-
-    const wsEntries = Array.isArray(S.st?.workspace?.entries) ? S.st.workspace.entries : [];
-    const curWsPath = String(v.wsCur?.path || "").toLowerCase();
-    const wsSub = [
-      ...wsEntries.slice(0, 10).map((w) => ({
-        label: w.name || w.path,
-        right: w.tag || "",
-        checked: !!curWsPath && String(w.path || "").toLowerCase() === curWsPath,
-        run: () => setSessionWorkspace(owner, { kind: "folder", path: w.path, name: w.name })
-      })),
-      ...(wsEntries.length ? ["-"] : []),
-      { label: "选择其他文件夹…", run: async () => {
-        const picked = await fb?.pick?.(true);
-        const dir = Array.isArray(picked) ? picked[0] : "";
-        if (dir) await setSessionWorkspace(owner, { kind: "folder", path: dir, name: dir.split(/[\\/]/).filter(Boolean).pop() || dir });
-      } },
-      { label: "用户主目录", checked: v.wsCur?.kind === "home", run: () => setSessionWorkspace(owner, { kind: "home", path: "", name: "用户主目录" }) }
-    ];
-
-    const items = [
-      ...(v.desktopToolsDisabled ? [{
-        label: "开启桌面控制工具（当前已关）",
-        run: async () => {
-          await api("/fb/api/setting", { what: "enableDesktopTools" }).catch((e) => toast(e.message, true));
-          toast("已开启桌面控制工具");
-          await loadState();
+          r.addEventListener("mousedown", (e) => e.preventDefault());
+          r.addEventListener("click", flip);
+          sw.addEventListener("keydown", (e) => { if (e.key === " " || e.key === "Enter") flip(e); });
+          m.appendChild(r);
+          continue;
         }
-      }, "-"] : []),
-      { label: "权限", right: pmName, sub: permSub },
-      { label: "人设", right: v.personaName, sub: personaSub },
-      { label: "子代理", right: smName, sub: subSub },
-      { label: "工作区", right: v.wsCur?.name || "默认", sub: wsSub },
-      { label: "对话目标", right: v.goal ? "已开启" : "未设", run: () => askInlineInput(anchor, {
-        title: "设置长程对话目标（Goal，首轮自动附带）",
-        value: v.goal,
-        placeholder: "例如：整理桌面截图并汇总成 Markdown 报告",
-        allowClear: !!v.goal,
-        onCommit: (val) => {
-          writeDraftSession({ goal: val });
-          toast(val ? "已设置对话目标" : "已清除对话目标");
-        }
-      }) },
-      "-",
-      { label: "管理工具…", run: () => void api("/fb/api/setting", { what: "openManageTools" }).catch((e) => toast(e.message, true)) }
-    ];
-    const rect = anchor.getBoundingClientRect(), ab = $("app").getBoundingClientRect();
-    const m = ctxmBuild(items, rect.left, rect.top, null);
-    m.classList.add("sessm");
-    m.style.top = Math.max(ab.top + 6, rect.top - m.offsetHeight - 5) + "px";
-    m.style.left = Math.max(ab.left + 6, Math.min(rect.left, ab.right - m.offsetWidth - 6)) + "px";
+        const hasSub = !!(it.getSub || (Array.isArray(it.sub) && it.sub.length));
+        const showArrow = hasSub || it.arrow === true;
+        const radio = typeof it.checked === "boolean" && !hasSub;
+        const r = el("div", "it" + (showArrow ? " has-sub" : "") + (it.disabled ? " disabled" : ""));
+        r.setAttribute("role", radio ? "menuitemradio" : "menuitem");
+        if (radio) r.setAttribute("aria-checked", String(!!it.checked));
+        if (it.desc) r.title = it.desc;
+        const leftSlot = it.icon
+          ? `<span class="ic-slot">${it.icon}</span>`
+          : `<span class="ck">${it.checked ? VI.checkRaw : ""}</span>`;
+        r.innerHTML = `${leftSlot}<span class="lb">${esc(it.label)}</span>${it.right ? `<span class="rt">${esc(it.right)}</span>` : ""}${showArrow ? `<span class="ar">${VI.chevSub}</span>` : ""}`;
+        r.addEventListener("mousedown", (e) => e.preventDefault());
+        r.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          if (it.disabled) return;
+          if (hasSub) {
+            stack.push({ title: it.subTitle || it.label, getItems: it.getSub || (() => it.sub) });
+            m.scrollTop = 0;
+            renderLevel();
+            return;
+          }
+          if (radio || it.keepOpen) {
+            if (it.run) await it.run();
+            if (m.isConnected) renderLevel();
+            return;
+          }
+          closeCtxm();
+          if (it.run) it.run();
+        });
+        m.appendChild(r);
+      }
+      place();
+      if (prevScroll) m.scrollTop = prevScroll;
+    };
+    m.addEventListener("keydown", (e) => {
+      if ((e.key === "ArrowLeft" || e.key === "Backspace") && stack.length > 1) {
+        e.preventDefault(); e.stopPropagation(); stack.pop(); renderLevel();
+      }
+    });
+    document.body.appendChild(m);
+    renderLevel();
     anchor.classList.add("open"); anchor.setAttribute("aria-expanded", "true");
     const obs = new MutationObserver(() => {
       if (!m.isConnected || m.classList.contains("pop-leave")) {
@@ -1482,6 +1482,356 @@
     });
     obs.observe(document.body, { childList: true });
     obs.observe(m, { attributes: true, attributeFilter: ["class"] });
+    m.focus({ preventScroll: true });
+    return { el: m, refresh: renderLevel };
+  }
+  function convertPermWebMenu(nodes, onRun) {
+    const out = [];
+    for (const n of nodes || []) {
+      if (!n) continue;
+      if (n.sep) { out.push("-"); continue; }
+      if (n.enabled === false && !Array.isArray(n.children)) {
+        out.push({ header: n.label });
+        continue;
+      }
+      if (Array.isArray(n.children) && n.children.length) {
+        const m = /^(.+?)（([^（）]+)）$/.exec(n.label || "");
+        out.push({
+          label: m ? m[1] : n.label,
+          right: m ? m[2] : "",
+          desc: n.tooltip || "",
+          subTitle: m ? m[1] : n.label,
+          getSub: () => convertPermWebMenu(findPermChildren(S.st?.permMenu || nodes, n.id) || n.children, onRun)
+        });
+        continue;
+      }
+      if (n.keepOpen && typeof n.checked === "boolean") {
+        out.push({
+          label: n.label,
+          desc: n.tooltip || "",
+          checked: !!n.checked,
+          toggle: async () => {
+            await onRun(n.id);
+            const latest = findPermNode(S.st?.permMenu || [], n.id);
+            return latest ? !!latest.checked : !n.checked;
+          }
+        });
+        continue;
+      }
+      out.push({
+        label: n.label,
+        desc: n.tooltip || "",
+        ...(typeof n.checked === "boolean" ? { checked: n.checked } : {}),
+        keepOpen: !!n.keepOpen,
+        run: () => onRun(n.id)
+      });
+    }
+    return out;
+  }
+  function findPermNode(list, id) {
+    for (const n of list || []) {
+      if (!n || n.sep) continue;
+      if (n.id === id) return n;
+      if (Array.isArray(n.children)) { const f = findPermNode(n.children, id); if (f) return f; }
+    }
+    return null;
+  }
+  function findPermChildren(list, id) {
+    const f = findPermNode(list, id);
+    return f && Array.isArray(f.children) ? f.children : null;
+  }
+  async function runSessionPermItem(owner, id) {
+    try {
+      const r = await api("/fb/api/setting", { what: "permMenu", chatKey: owner.key, id });
+      if (!onPanel(owner)) return;
+      if (S.st && r) {
+        S.st.permission = r.mode || S.st.permission;
+        S.st.sandbox = !!r.sandbox;
+        if (Array.isArray(r.items)) S.st.permMenu = r.items;
+      }
+      renderSessionBtn();
+    } catch (e) { toast(e.message, true); await loadState(); }
+  }
+  async function setSessionPersona(owner, pid) {
+    try {
+      await api("/fb/api/setting", { what: "persona", chatKey: owner.key, value: pid });
+      if (S.st) S.st.persona = pid;
+      renderSessionBtn();
+    } catch (e) { toast(e.message, true); await loadState(); }
+  }
+  async function setSessionSubagent(owner, patch) {
+    try {
+      const r = await api("/fb/api/setting", { what: "subagents", chatKey: owner.key, patch });
+      if (S.st && r?.subagents) S.st.subagents = r.subagents;
+      renderSessionBtn();
+    } catch (e) { toast(e.message, true); await loadState(); }
+  }
+  async function setSessionWorkspace(owner, entry) {
+    try {
+      const r = await api("/fb/api/setting", { what: "workspace", key: owner.key, value: entry });
+      if (S.st && r?.workspace) S.st.workspace = r.workspace;
+      renderSessionBtn();
+    } catch (e) { toast(e.message, true); await loadState(); }
+  }
+  let subFixedCfgCache = { model: "", sections: [] };
+  async function ensureSubFixedCfg(modelRef) {
+    const id = modelRef ? `${modelRef.vendor}/${modelRef.id}` : "";
+    if (!id) { subFixedCfgCache = { model: "", sections: [] }; return subFixedCfgCache; }
+    try {
+      const r = await api("/fb/api/setting", { what: "subagentModelConfig", model: id });
+      subFixedCfgCache = { model: id, sections: Array.isArray(r?.sections) ? r.sections : [] };
+    } catch { subFixedCfgCache = { model: id, sections: [] }; }
+    return subFixedCfgCache;
+  }
+  function sessionMenu() {
+    if (document.querySelector(".ctxm.sessm:not(.pop-leave)")) { closeCtxm(); return; }
+    const owner = panelOwner(), anchor = $("bSession");
+    if (!anchor) return;
+    const curSub = effectiveSessionView();
+    if (curSub.subModel) void ensureSubFixedCfg(curSub.subModel);
+    // 若还没有加载到权限菜单，后台拉取一次并在打开状态下无感刷新
+    let menuHandle = null;
+    if (!Array.isArray(S.st?.permMenu) || !S.st.permMenu.length) {
+      api("/fb/api/setting", { what: "permMenu", chatKey: owner.key }).then((r) => {
+        if (!onPanel(owner) || !S.st || !r) return;
+        S.st.permission = r.mode || S.st.permission;
+        S.st.sandbox = !!r.sandbox;
+        if (Array.isArray(r.items)) S.st.permMenu = r.items;
+        renderSessionBtn();
+        menuHandle?.refresh?.();
+      }).catch(() => {});
+    }
+    menuHandle = openDrillMenu(anchor, () => {
+      const m = curModel();
+      const cfgInfo = summarizeCfgSections((S.cfg && S.cfg.sections) || []);
+      const v = effectiveSessionView();
+      const pmName = (PERM_MODES.find(([k]) => k === v.permMode) || PERM_MODES[0])[1];
+
+      // 1. 权限子菜单（100% 复用 Chat 原生 ocPermissionActions：模式 / 文件访问范围 / 上下文编辑 / 隔离沙箱 / 更多全部类别、单工具与 MCP）
+      const buildPermSub = () => {
+        const raw = S.st?.permMenu;
+        if (Array.isArray(raw) && raw.length) {
+          return convertPermWebMenu(raw, (id) => runSessionPermItem(owner, id));
+        }
+        return PERM_MODES.map(([id, lb]) => ({ label: lb, checked: v.permMode === id, run: () => runSessionPermItem(owner, "allde.permission.mode." + id) }));
+      };
+
+      // 2. 人设子菜单
+      const buildPersonaSub = () => {
+        const cur = effectiveSessionView();
+        return [
+          { label: "无（不加人设）", checked: !cur.persona, run: () => setSessionPersona(owner, "") },
+          ...cur.personaLib.map((p) => ({ label: p.name, checked: cur.persona === p.id, run: () => setSessionPersona(owner, p.id) })),
+          "-",
+          { label: "管理人设…", run: () => void api("/fb/api/setting", { what: "openManagePersonas", value: cur.persona }).catch((e) => toast(e.message, true)) }
+        ];
+      };
+
+      // 3. 子代理与模型工具子菜单（与 Chat 输入栏「子代理」下拉完全一致：运行限制、子代理模型、模型工具路由、配置开关）
+      const buildSubagentSub = () => {
+        const cur = effectiveSessionView();
+        const profiles = Array.isArray(S.st?.subagentProfiles) ? S.st.subagentProfiles : [];
+        const profOn = (p) => Object.hasOwn(cur.subProfiles, p.id) ? !!cur.subProfiles[p.id] : p.enabled !== false;
+        const toolGroups = new Map();
+        for (const p of profiles) {
+          if (p.kind !== "tool" || !p.toolKey || !profOn(p)) continue;
+          if (!toolGroups.has(p.toolKey)) toolGroups.set(p.toolKey, []);
+          toolGroups.get(p.toolKey).push(p);
+        }
+        const toolRouteRows = [];
+        for (const [tKey, list] of toolGroups) {
+          const route = cur.subToolRoutes[tKey];
+          const sel = list.find((p) => route === "profile:" + p.id || (route?.vendor && p.model?.vendor === route.vendor && p.model?.id === route.id)) || list[0];
+          const selKey = route === "none" ? "none" : "profile:" + sel.id;
+          const tName = sel.displayName || sel.name;
+          const label = sel.toolKind === "custom" ? tName : (sel.toolLabel || tName);
+          const right = route === "none" ? "无" : (sel.toolKind === "custom" ? "已选用" : tName);
+          toolRouteRows.push({
+            label,
+            right,
+            subTitle: label,
+            getSub: () => {
+              const latest = effectiveSessionView();
+              const rNow = latest.subToolRoutes[tKey];
+              const sNow = list.find((p) => rNow === "profile:" + p.id || (rNow?.vendor && p.model?.vendor === rNow.vendor && p.model?.id === rNow.id)) || list[0];
+              const kNow = rNow === "none" ? "none" : "profile:" + sNow.id;
+              return [
+                ...list.map((p) => ({
+                  label: p.displayName || p.name,
+                  right: p.modelName || "跟随对话",
+                  checked: kNow === "profile:" + p.id,
+                  run: () => setSessionSubagent(owner, { toolRoutes: { ...effectiveSessionView().subToolRoutes, [tKey]: "profile:" + p.id } })
+                })),
+                "-",
+                {
+                  label: "无（使用当前模型自身能力）",
+                  checked: kNow === "none",
+                  run: () => setSessionSubagent(owner, { toolRoutes: { ...effectiveSessionView().subToolRoutes, [tKey]: "none" } })
+                }
+              ];
+            }
+          });
+        }
+        const fixedId = cur.subModel ? `${cur.subModel.vendor}/${cur.subModel.id}` : "";
+        const fixedCfgInfo = fixedId && subFixedCfgCache.model === fixedId ? summarizeCfgSections(subFixedCfgCache.sections) : { visible: false, summary: "" };
+        return [
+          { header: owner.key ? "仅当前对话" : "新对话默认设置" },
+          { label: "允许使用子代理", checked: cur.subEnabled, toggle: async (next) => { await setSessionSubagent(owner, { enabled: next }); return next; } },
+          {
+            label: "最大递归深度",
+            right: String(cur.subMaxDepth),
+            subTitle: "最大递归深度",
+            getSub: () => {
+              const d = effectiveSessionView().subMaxDepth;
+              return [
+                ...SUB_DEPTHS.map((n) => ({ label: n === 1 ? "1（仅主 Agent 创建）" : String(n), checked: d === n, run: () => setSessionSubagent(owner, { maxDepth: n }) })),
+                ...(SUB_DEPTHS.includes(d) ? [] : [{ label: String(d), checked: true, run: () => {} }]),
+                "-",
+                { label: "自定义…", run: () => askInlineInput(anchor, { title: "最大递归深度（≥ 1）", value: d, numeric: true, min: 1, onCommit: (val) => { const n = Math.max(1, Math.trunc(Number(val) || 1)); void setSessionSubagent(owner, { maxDepth: n }); } }) }
+              ];
+            }
+          },
+          {
+            label: "同时运行上限",
+            right: cur.subMaxActive ? cur.subMaxActive + " 个" : "不限",
+            subTitle: "同时运行上限",
+            getSub: () => {
+              const mx = effectiveSessionView().subMaxActive;
+              return [
+                { label: "不限", checked: !mx, run: () => setSessionSubagent(owner, { maxActive: 0 }) },
+                ...SUB_MAX_LIST.map((n) => ({ label: n + " 个", checked: mx === n, run: () => setSessionSubagent(owner, { maxActive: n }) })),
+                ...(mx && !SUB_MAX_LIST.includes(mx) ? [{ label: mx + " 个", checked: true, run: () => {} }] : []),
+                "-",
+                { label: "自定义…", run: () => askInlineInput(anchor, { title: "同时运行上限（留空或 0 = 不限）", value: mx || "", numeric: true, min: 0, allowClear: !!mx, onCommit: (val) => { const n = Math.max(0, Math.trunc(Number(val) || 0)); void setSessionSubagent(owner, { maxActive: n }); } }) }
+              ];
+            }
+          },
+          {
+            label: "子代理模型",
+            right: cur.subModel ? (cur.subModel.name || cur.subModel.id) : ((SUB_MODES.find(([k]) => k === cur.subMode) || SUB_MODES[0])[1]),
+            arrow: true,
+            run: () => {
+              const ms = (S.st && S.st.models) || [];
+              const hit = cur.subModel ? ms.find((x) => x.vendor === cur.subModel.vendor && x.id === cur.subModel.id) : null;
+              modelMenu(anchor, {
+                selected: hit ? hit.identifier : "",
+                extras: SUB_MODES.map(([key, label, badge, description]) => ({ key, label, badge, description })),
+                extraSelected: cur.subModel ? undefined : cur.subMode,
+                onExtra: async (key) => {
+                  await setSessionSubagent(owner, { modelMode: key, model: null, modelConfig: {}, modelConfigSummary: "" });
+                  closeModelPicker();
+                },
+                onSelect: async (picked) => {
+                  const ref = { vendor: picked.vendor, id: picked.id, name: picked.name || picked.id };
+                  await setSessionSubagent(owner, { modelMode: "fixed", model: ref, modelConfig: {}, modelConfigSummary: "" });
+                  await ensureSubFixedCfg(ref);
+                  closeModelPicker();
+                }
+              });
+            }
+          },
+          ...(cur.subModel && fixedCfgInfo.visible ? [{
+            label: "子代理模型配置",
+            right: fixedCfgInfo.summary || "默认",
+            subTitle: "子代理模型配置",
+            getSub: () => buildCfgMenuItems(
+              () => subFixedCfgCache.sections,
+              async (k, val) => {
+                try {
+                  const r = await api("/fb/api/setting", { what: "subagentModelConfig", model: fixedId, set: { key: k, value: val } });
+                  subFixedCfgCache = { model: fixedId, sections: Array.isArray(r?.sections) ? r.sections : [] };
+                  const sum = summarizeCfgSections(subFixedCfgCache.sections).summary;
+                  const cfgMap = {};
+                  for (const s of subFixedCfgCache.sections) {
+                    if (s.group === "ocToggle") { for (const t of s.toggles || []) cfgMap[t.key] = t.value; }
+                    else if (s.key && s.value != null) cfgMap[s.key] = s.value;
+                  }
+                  await setSessionSubagent(owner, { modelConfig: cfgMap, modelConfigSummary: sum });
+                  return true;
+                } catch (e) { toast(e.message, true); return false; }
+              },
+              anchor
+            )
+          }] : []),
+          ...(toolRouteRows.length ? ["-", { header: "模型工具" }, ...toolRouteRows] : []),
+          ...(profiles.length ? ["-", {
+            label: "配置",
+            right: profiles.filter(profOn).length + "/" + profiles.length,
+            subTitle: "已配置条目启停",
+            getSub: () => profiles.map((p) => {
+              const on = profOn(p);
+              const globalOn = p.enabled !== false;
+              const kText = p.kind === "tool" ? (p.toolLabel || "工具") : "子代理";
+              return {
+                label: `${p.displayName || p.name}（${kText}）`,
+                desc: [p.description, "模型：" + (p.modelName || "跟随对话")].filter(Boolean).join("\n"),
+                checked: on,
+                toggle: async (next) => {
+                  const map = { ...effectiveSessionView().subProfiles };
+                  if (next === globalOn) delete map[p.id]; else map[p.id] = next;
+                  await setSessionSubagent(owner, { profileEnabled: map });
+                  return next;
+                }
+              };
+            })
+          }] : []),
+          "-",
+          { label: "管理子代理…", run: () => void api("/fb/api/setting", { what: "openManageSubagents" }).catch((e) => toast(e.message, true)) }
+        ];
+      };
+
+      // 4. 工作区子菜单
+      const buildWorkspaceSub = () => {
+        const cur = effectiveSessionView();
+        const wsEntries = Array.isArray(S.st?.workspace?.entries) ? S.st.workspace.entries : [];
+        const curWsPath = String(cur.wsCur?.path || "").toLowerCase();
+        return [
+          ...wsEntries.slice(0, 12).map((w) => ({
+            label: w.name || w.path,
+            right: w.tag || "",
+            desc: w.path || "",
+            checked: !!curWsPath && String(w.path || "").toLowerCase() === curWsPath,
+            run: () => setSessionWorkspace(owner, { kind: "folder", path: w.path, name: w.name })
+          })),
+          ...(wsEntries.length ? ["-"] : []),
+          { label: "打开文件夹…", run: async () => {
+            const picked = await fb?.pick?.(true);
+            const dir = Array.isArray(picked) ? picked[0] : "";
+            if (dir) await setSessionWorkspace(owner, { kind: "folder", path: dir, name: dir.split(/[\\/]/).filter(Boolean).pop() || dir });
+          } },
+          { label: "无工作区 / 用户目录", checked: cur.wsCur?.kind === "home", run: () => setSessionWorkspace(owner, { kind: "home", path: "", name: "用户目录" }) }
+        ];
+      };
+
+      return [
+        {
+          icon: MENU_ICONS.model,
+          label: "模型",
+          right: m ? m.name : "选择模型",
+          desc: m ? (m.name + (m.detail ? " · " + m.detail : "")) : "选择当前对话模型",
+          arrow: true,
+          run: () => modelMenu(anchor)
+        },
+        ...(cfgInfo.visible ? [{
+          icon: MENU_ICONS.cfg,
+          label: cfgInfo.rowTitle,
+          right: cfgInfo.summary,
+          desc: cfgInfo.detail,
+          subTitle: cfgInfo.rowTitle,
+          getSub: () => {
+            const curM = curModel();
+            return curM && S.cfg?.model === curM.identifier
+              ? buildCfgMenuItems(() => (S.cfg && S.cfg.sections) || [], (k, val) => setCfg(owner, curM.identifier, k, val), anchor)
+              : [];
+          }
+        }] : []),
+        "-",
+        { icon: MENU_ICONS.perm, label: "权限", right: pmName + (v.sandbox ? " · 沙箱" : ""), subTitle: "对话工具权限", getSub: buildPermSub },
+        { icon: MENU_ICONS.persona, label: "人设", right: v.personaName, subTitle: "人设", getSub: buildPersonaSub },
+        { icon: MENU_ICONS.subagent, label: "子代理", right: subSummaryText(v), subTitle: "子代理与模型工具", getSub: buildSubagentSub },
+        { icon: MENU_ICONS.workspace, label: "工作区", right: v.wsCur?.name || "默认", subTitle: "工作区", getSub: buildWorkspaceSub }
+      ];
+    });
   }
   if ($("bSession")) {
     $("bSession").addEventListener("mousedown", (e) => { if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); sessionMenu(); });
@@ -1516,7 +1866,7 @@
     const text = composeText();
     if (!text.trim()) return;
     const mSel = curModel();
-    const body = { key: owner.key, text, ...(!owner.key ? { draftSession: buildDraftSessionPayload() } : {}), ...(!owner.key && mSel ? { draftConfig: draftOptions.get(mSel.identifier) } : {}), ...(mSel ? { model: { vendor: mSel.vendor, id: mSel.id } } : {}), attachments: S.atts.filter((a) => a.kind === "image" || a.kind === "file").map((a) => ({ path: a.path, name: a.name, kind: a.kind })), contexts: S.atts.filter((a) => a.kind === "ctx").map((a) => a.ctx) };
+    const body = { key: owner.key, text, ...(viewer && !owner.key && mSel ? { draftConfig: draftOptions.get(mSel.identifier) } : {}), ...(mSel ? { model: { vendor: mSel.vendor, id: mSel.id } } : {}), attachments: S.atts.filter((a) => a.kind === "image" || a.kind === "file").map((a) => ({ path: a.path, name: a.name, kind: a.kind })), contexts: S.atts.filter((a) => a.kind === "ctx").map((a) => a.ctx) };
     flights.add(flight); S.sending = true; updateSend();
     const keepText = $("input").value, keepAtts = S.atts.slice();
     $("input").value = ""; S.atts = []; renderAtts(); autosize();
@@ -2252,7 +2602,7 @@
     const isBargeCorrection = S.running && /(不对|不是|错了|算了|改成|换成|别点|不要|停|等一下|等下|重新)/.test(clean);
     const body = {
       key: owner.key,
-      ...(!owner.key ? { draftKey: draftKey || (draftKey = draftId()), draftSession: buildDraftSessionPayload() } : {}),
+      ...(!owner.key ? { draftKey: draftKey || (draftKey = draftId()) } : {}),
       text: clean,
       voiceTurn: true,
       hotFrame: true,

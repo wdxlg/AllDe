@@ -236,14 +236,15 @@ function collectEnabledMcpTools(value) {
   const result = { tools: [], total: 0, enabled: 0, servers: /* @__PURE__ */ new Map() };
   // AllDe: VS Code 自带的工具选择器已隐藏，request.tools 的 enabled 标志不再代表用户选择；
   // MCP 工具是否发送只由「工具」窗口决定。request.tools 缺失时回退到 vscode.lm.tools 中的 mcp_* 工具。
-  const entries = value instanceof Map ? [...value] : (vscode19.lm.tools ?? []).filter((tool) => typeof tool?.name === "string" && tool.name.startsWith("mcp_")).map((tool) => [tool, true]);
+  const hasExplicitMap = value instanceof Map && value.size > 0;
+  const entries = hasExplicitMap ? [...value] : (vscode19.lm.tools ?? []).filter((tool) => typeof tool?.name === "string" && tool.name.startsWith("mcp_")).map((tool) => [tool, true]);
   const seen = /* @__PURE__ */ new Set();
   for (const [candidate] of entries) {
     result.total += 1;
     if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) continue;
     const tool = candidate;
     const source = tool.source && typeof tool.source === "object" && !Array.isArray(tool.source) ? tool.source : void 0;
-    const mcpSource = source ? typeof source.label === "string" && typeof source.name === "string" && !("id" in source) : value instanceof Map ? false : true;
+    const mcpSource = source ? typeof source.label === "string" && typeof source.name === "string" && !("id" in source) : !hasExplicitMap;
     if (!mcpSource) continue;
     const name = typeof tool.name === "string" ? tool.name.trim() : "";
     if (!name || BUILTIN_AGENT_TOOL_NAMES.has(name) || seen.has(name) || allDePickerDisabled(name)) continue;

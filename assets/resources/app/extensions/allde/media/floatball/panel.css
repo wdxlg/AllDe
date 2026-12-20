@@ -684,28 +684,44 @@ body.light .lv-pill { color: #005fb8; }
 }
 .dp-reply input:focus { border-color: var(--focus); }
 
-/* ---- 紧凑会话设置按钮（权限 / 桌面控制 / 人设 / 子代理 / 工作区 / 目标 收纳进 24px 图标） ---- */
+/* ---- 统一对话选项按钮与多级内钻菜单（模型 / 思考强度与额外配置 / 权限 / 人设 / 子代理 / 工作区） ---- */
 .sess-btn { position: relative; }
-.sess-btn.mode-auto { color: #e2a93b; }
-.sess-btn.mode-fullAuto { color: #f26d6d; }
-.sess-btn.mode-readonly { color: #4aa3ff; }
-.sess-btn .sess-dot {
-  position: absolute;
-  right: 2px;
-  top: 2px;
-  width: 5.5px;
-  height: 5.5px;
-  border-radius: 50%;
-  background: var(--focus);
-  box-shadow: 0 0 0 1.5px var(--input-bg);
+.sess-btn.open { background: var(--hover); color: var(--fg); }
+.ctxm.sessm {
+  width: 268px;
+  max-width: calc(100vw - 28px);
+  max-height: min(360px, calc(100vh - 54px));
+  overflow-y: auto;
+  overflow-x: hidden;
+  border-color: var(--border);
 }
-.sess-btn .sess-dot.hidden { display: none; }
+.ctxm .it.back-row {
+  font-weight: 600;
+  color: var(--fg-strong);
+  margin-bottom: 2px;
+}
+.ctxm .it.disabled {
+  opacity: .56;
+  cursor: default;
+  pointer-events: none;
+}
+.ctxm .it .ic-slot {
+  width: 20px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+.ctxm .it:hover .ic-slot, .ctxm .it.open .ic-slot { color: inherit; }
+.ctxm .it .ic-slot svg { width: 13.5px; height: 13.5px; }
 .ctxm .it .rt {
   margin-left: auto;
-  padding-left: 10px;
+  padding-left: 8px;
+  padding-right: 4px;
   font-size: 11.5px;
   color: var(--muted);
-  max-width: 112px;
+  max-width: 118px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1086,3 +1102,26 @@ body.light .lv-pill { color: #005fb8; }
   :focus-visible { outline: 2px solid Highlight !important; }
 }
 .menu .mi:focus-visible { outline: 1px solid var(--focus); outline-offset: -1px; background: var(--hover); }
+
+/* ---- 跨会话 AI 来信徽章与 AllDe 配置审批卡片 ---- */
+.req.ai-peer { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.req .ai-peer-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--link, #4daafc);
+  background: color-mix(in srgb, var(--link, #4daafc) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--link, #4daafc) 30%, transparent);
+}
+.req .ai-peer-badge .sub { opacity: .76; font-size: 10.5px; }
+.req.ai-peer .b {
+  border: 1px solid color-mix(in srgb, var(--link, #4daafc) 36%, transparent);
+  background: color-mix(in srgb, var(--link, #4daafc) 10%, var(--req-bg, rgba(128,128,128,.14)));
+}
+.ctrl-diff { margin: 6px 0; border-radius: 6px; border: 1px solid var(--border); background: var(--code-bg, rgba(0,0,0,.18)); overflow: hidden; }
+.ctrl-diff-lbl { padding: 4px 8px; font-size: 11px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--border); }
+.ctrl-diff-pre { margin: 0; padding: 6px 8px; font-size: 11px; max-height: 110px; overflow: auto; white-space: pre-wrap; word-break: break-word; }

@@ -581,23 +581,32 @@ function ocSetScopedPermission(storage, res, cfg, key, value) {
   ocNotifySessionCfg(res, next);
 }
 CommandsRegistry.registerCommand("allde.chat.webMenu", async (accessor, arg) => {
-  if (!arg?.sessionResource || arg.which !== "permission") throw new Error("请选择要修改权限的对话。");
-  const res = URI.parse(arg.sessionResource);
+  if (arg?.which !== "permission") throw new Error("请选择要修改权限的对话。");
+  const res = arg?.sessionResource ? URI.parse(arg.sessionResource) : undefined;
   ocCfgBindAccessor(accessor);
   const storage = accessor.get(IStorageService), configuration = accessor.get(IConfigurationService);
-  // Reuse menu construction and tool names, never the pane's selected resource or global draft setter.
+  // Reuse menu construction and tool names; when sessionResource is omitted, read/write the Chat draft (global) permission settings directly.
   const host = ocActiveChatViewPane ?? [...ocSessionControlHosts][0];
   if (!host) throw new Error("桌面尚未加载聊天控件。");
   const menu = Object.create(host);
-  menu.ocSessionCfg = () => ocEnsureSessionCfg(storage, configuration, res, undefined);
-  menu.ocUpdatePermissionSetting = (key, value) => ocSetScopedPermission(storage, res, menu.ocSessionCfg(), key, value);
+  if (res) {
+    menu.ocSessionCfg = () => ocEnsureSessionCfg(storage, configuration, res, undefined);
+    menu.ocUpdatePermissionSetting = (key, value) => ocSetScopedPermission(storage, res, menu.ocSessionCfg(), key, value);
+  } else {
+    menu.ocSessionCfg = () => void 0;
+    menu.ocSessionStarted = () => false;
+    menu.ocUpdatePermissionSetting = async (key, value) => {
+      await configuration.updateValue(key, value);
+      ocScheduleRefreshAllControls();
+    };
+  }
   if (arg.action === "run") {
     const act = ocWebMenuFind(menu.ocPermissionActions(), String(arg.id || ""));
     if (!act || act.enabled === false) throw new Error("菜单项已改变，请重新打开。");
     await act.run();
     ocScheduleRefreshAllControls();
   }
-  return { which: "permission", items: ocWebMenuSerialize(menu.ocPermissionActions()) };
+  return { which: "permission", mode: menu.ocPermissionMode(), sandbox: isWindows && menu.ocSandboxEnabled(), items: ocWebMenuSerialize(menu.ocPermissionActions()) };
 });
 CommandsRegistry.registerCommand("allde.chat.webSessionOp", async (accessor, arg) => {
   const resource = arg?.sessionResource ? URI.parse(arg.sessionResource) : undefined;
@@ -643,16 +652,15 @@ CommandsRegistry.registerCommand("allde.chat.webWorkspace", async (accessor, arg
   try { workspacesService = accessor.get(IWorkspacesService); } catch {}
   const resource = arg?.sessionResource ? URI.parse(arg.sessionResource) : undefined;
   if (arg?.action === "set" || arg?.action === "forget") {
-    if (!resource) throw new Error("未指定工作区所属的对话。");
     if (arg.action === "forget") {
       const k = String(arg.path || "").toLowerCase();
       storage.store(OC_RECENT_WS_KEY, JSON.stringify(ocRecentWorkspaces(storage).filter((r) => r.path.toLowerCase() !== k)), -1, 1);
     } else {
-      if (!resource) throw new Error("\u6ca1\u6709\u53ef\u8bbe\u7f6e\u7684\u5bf9\u8bdd\u3002");
       const e = arg.entry || {};
       const entry = e.kind === "home" ? { kind: "home", path: "", name: "\u7528\u6237\u76ee\u5f55" } : { kind: "folder", path: String(e.path || ""), name: String(e.name || "") || ocWsBasename(String(e.path || "")) };
       if (entry.kind === "folder" && !entry.path) throw new Error("\u6587\u4ef6\u5939\u8def\u5f84\u4e3a\u7a7a\u3002");
-      ocSetSessionWorkspace(storage, resource, entry);
+      if (resource) ocSetSessionWorkspace(storage, resource, entry);
+      else ocSetDraftWorkspace(storage, entry);
       ocActiveChatViewPane?.ocRefreshWorkspaceUi?.();
     }
   }
