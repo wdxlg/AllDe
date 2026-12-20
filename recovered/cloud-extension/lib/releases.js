@@ -60,7 +60,7 @@ function createReleases({vscode, context, store, deployCloudServerOverSsh, log})
     const isSafeRemotePath = (p) => {
       const s = String(p || '').replace(/\\/g, '/');
       if (!s || s.includes('..') || /[\x00-\x1f"'`$;&|<>]/.test(s)) return false;
-      return /^\/(?:[A-Za-z0-9._ -]+\/)*[A-Za-z0-9._ -]+$/.test(s) || /^[A-Za-z]:\/(?:[A-Za-z0-9._ -]+\/)*[A-Za-z0-9._ -]+$/.test(s);
+      return /^(?:~\/|\/)(?:[A-Za-z0-9._ -]+\/)*[A-Za-z0-9._ -]+$/.test(s) || /^[A-Za-z]:\/(?:[A-Za-z0-9._ -]+\/)*[A-Za-z0-9._ -]+$/.test(s);
     };
     const dir = profile.remoteDir || '/opt/allde-cloud';
     if (!isSafeRemotePath(dir) || !/^[a-zA-Z0-9._-]+$/.test(profile.sshUser || 'root') || !/^[a-zA-Z0-9[\]][a-zA-Z0-9.:[\]-]*$/.test(profile.sshHost)) throw Error('该 SSH 配置需要手动部署');

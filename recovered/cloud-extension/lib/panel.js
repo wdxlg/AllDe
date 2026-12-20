@@ -769,7 +769,8 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
         $('remoteDir').value = def.remoteDir || '/opt/allde-cloud';
       }
       const curName = ($('profileName').value || '').trim();
-      if (!curName || curName === '默认云服务器' || /^云服务器\\s*\\d*$/.test(curName)) {
+      const isPresetName = Object.values(PRESET_DEFS).some((p) => p && p.shortLabel === curName);
+      if (!curName || curName === '默认云服务器' || curName === '新云服务器' || /^云服务器\\s*\\d*$/.test(curName) || isPresetName) {
         $('profileName').value = def.shortLabel;
       }
       updateAuthVisibility();
@@ -786,10 +787,20 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
   });
 
   $('sshHost').addEventListener('change', () => {
-    const raw = $('sshHost').value.trim();
+    let raw = $('sshHost').value.trim();
+    if (/^ssh\\s+/i.test(raw)) {
+      raw = raw.replace(/^ssh\\s+/i, '').trim();
+      const pf = /(?:^|\\s)-p\\s*(\\d{1,5})(?:\\s|$)/.exec(raw);
+      if (pf) {
+        $('sshPort').value = pf[1];
+        raw = raw.replace(pf[0], ' ').trim();
+      }
+      const toks = raw.split(/\\s+/).filter((t) => t && !t.startsWith('-'));
+      raw = toks[toks.length - 1] || raw;
+    }
     const at = raw.lastIndexOf('@');
     if (at > 0 && !/^https?:\\/\\//i.test(raw)) {
-      const u = raw.slice(0, at).replace(/^ssh\\s+/i, '').trim();
+      const u = raw.slice(0, at).trim();
       let rest = raw.slice(at + 1).trim();
       const m = /^([^:[\\]]+):(\\d{1,5})$/.exec(rest);
       if (m) {
@@ -800,6 +811,8 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
       $('sshHost').value = rest;
       if (/^administrator$/i.test($('sshUser').value.trim())) currentPlatform = 'windows';
       updatePlatformUi();
+    } else if (raw !== $('sshHost').value.trim()) {
+      $('sshHost').value = raw;
     }
   });
 

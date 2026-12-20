@@ -5,10 +5,122 @@ const path = require('node:path');
 const os = require('node:os');
 const net = require('node:net');
 const cp = require('node:child_process');
+const crypto = require('node:crypto');
 const zlib = require('node:zlib');
-const { parseSshEndpointInput } = require('./profiles.js');
+const { parseSshEndpointInput, SERVER_PRESETS, defaultStateDir } = require('./profiles.js');
 
 const NODE_LTS_VERSION = 'v22.14.0';
+
+function isCnMirrorPreferred(cfg, envInfo = null) {
+	const preset = cfg && cfg.providerPreset ? SERVER_PRESETS[cfg.providerPreset] : null;
+	if (preset && preset.mirrorRegion === 'cn') return true;
+	if (envInfo && envInfo.remoteTz && /^(CST|\+0800|Asia\/Shanghai|Asia\/Chongqing|Asia\/Beijing)$/i.test(String(envInfo.remoteTz).trim())) {
+		return true;
+	}
+	return false;
+}
+
+/**
+ * Windows OpenSSH strictly rejects downloaded `.pem`/`.key` files whose inherited ACLs
+ * allow `Users` or `Authenticated Users`. Copy into `~/.allde/cloud-mode/keys/` and lock
+ * down permissions (without altering the user's original key file).
+ */
+function prepareSafeSshKey(rawKeyPath, stateDir = defaultStateDir()) {
+	const orig = String(rawKeyPath || '').trim();
+	if (!orig) return '';
+	let st;
+	try {
+		st = fs.statSync(orig);
+		if (!st.isFile()) return orig;
+	} catch {
+		return orig;
+	}
+	try {
+		const keysDir = path.join(stateDir, 'keys');
+		fs.mkdirSync(keysDir, { recursive: true, mode: 0o700 });
+		const digest = crypto.createHash('sha256').update(path.resolve(orig)).digest('hex').slice(0, 16);
+		const staged = path.join(keysDir, `${digest}.key`);
+		let needWrite = true;
+		try {
+			const sst = fs.statSync(staged);
+			if (sst.isFile() && sst.size === st.size && Math.abs(sst.mtimeMs - st.mtimeMs) < 1500) {
+				needWrite = false;
+			}
+		} catch { }
+		if (needWrite) {
+			if (fs.existsSync(staged)) {
+				try { fs.chmodSync(staged, 0o600); } catch { }
+				if (process.platform === 'win32') {
+					try {
+						const who = process.env.USERNAME || os.userInfo().username;
+						cp.spawnSync('icacls.exe', [staged, '/grant:r', `${who}:F`], { stdio: 'ignore', windowsHide: true });
+					} catch { }
+				}
+			}
+			const content = fs.readFileSync(orig);
+			fs.writeFileSync(staged, content, { mode: 0o600 });
+			try { fs.utimesSync(staged, st.atime, st.mtime); } catch { }
+		}
+		if (process.platform === 'win32') {
+			const user = process.env.USERDOMAIN && process.env.USERNAME
+				? `${process.env.USERDOMAIN}\\${process.env.USERNAME}`
+				: (process.env.USERNAME || os.userInfo().username);
+			const res = cp.spawnSync('icacls.exe', [staged, '/inheritance:r', '/grant:r', `${user}:F`], {
+				stdio: 'ignore',
+				windowsHide: true
+			});
+			if (res.status !== 0 && process.env.USERNAME) {
+				cp.spawnSync('icacls.exe', [staged, '/inheritance:r', '/grant:r', `${process.env.USERNAME}:F`], {
+					stdio: 'ignore',
+					windowsHide: true
+				});
+			}
+		} else {
+			fs.chmodSync(staged, 0o600);
+		}
+		return staged;
+	} catch {
+		return orig;
+	}
+}
+
+function extractCloudInitRedirectUser(text) {
+	const m = /Please login as the user ["']?([A-Za-z0-9._-]+)["']? rather than/i.exec(String(text || ''));
+	return m ? m[1] : '';
+}
+
+function parseGlibcVersion(raw) {
+	const m = /(\d+)\.(\d+)/.exec(String(raw || ''));
+	if (!m) return null;
+	return { major: Number(m[1]), minor: Number(m[2]), text: `${m[1]}.${m[2]}` };
+}
+
+function validatePosixPreflight(envInfo) {
+	if (!envInfo || envInfo.kind !== 'posix') return { warnings: [] };
+	const warnings = [];
+	const osName = String(envInfo.remoteOs || '');
+	const arch = String(envInfo.remoteArch || '');
+	if (osName !== 'Linux' && osName !== 'Darwin') {
+		throw new Error(`检测到不支持的远端系统（${osName || '未知'}）。AllDe 云服务器支持 64 位 Linux（Ubuntu / Debian / AlmaLinux / Rocky / Alpine 等）、Windows Server（2016–2025）与 macOS。`);
+	}
+	if (!/^(x86_64|amd64|aarch64|arm64)$/i.test(arch)) {
+		throw new Error(`检测到不支持的 CPU 架构（${arch || '未知'}）。VS Code Remote 宿主仅支持 64 位 x86_64 (amd64) 与 ARM64 (aarch64)。`);
+	}
+	if (osName === 'Linux' && !envInfo.isAlpine && envInfo.glibcVer) {
+		const gv = parseGlibcVersion(envInfo.glibcVer);
+		if (gv && (gv.major < 2 || (gv.major === 2 && gv.minor < 28))) {
+			const distroLabel = envInfo.remoteDistro || '当前 Linux 镜像';
+			throw new Error(`${distroLabel} 的 glibc 版本为 ${gv.text}（低于 2.28），Node.js 22 与 VS Code 远程宿主均要求 glibc ≥ 2.28。请在云厂商后台重装为 Ubuntu 20.04/22.04/24.04、Debian 10/11/12、AlmaLinux/Rocky 8/9、Alpine 3.16+ 或 Windows Server 2016–2025。`);
+		}
+	}
+	if (Number.isFinite(envInfo.diskFreeMb) && envInfo.diskFreeMb > 0 && envInfo.diskFreeMb < 600) {
+		throw new Error(`服务器剩余磁盘空间不足（仅剩 ${envInfo.diskFreeMb} MB，至少需要 600 MB 用于部署云端服务与 VS Code 远程宿主）。请清理空间或扩容磁盘后重试。`);
+	}
+	if (Number.isFinite(envInfo.memMb) && envInfo.memMb > 0 && envInfo.memMb < 768) {
+		warnings.push(`服务器物理内存仅 ${envInfo.memMb} MB（建议 ≥ 2 GB），运行大型项目或 AI 扩展时可能触发 OOM。`);
+	}
+	return { warnings };
+}
 
 function findLocalSshKeys() {
 	const sshDir = path.join(os.homedir(), '.ssh');
@@ -137,7 +249,10 @@ function buildSshArgs(cfg, extra = []) {
 	];
 	if (cfg.sshAuthType === 'key') {
 		args.push('-o', 'BatchMode=yes');
-		if (cfg.sshKeyPath) args.push('-i', String(cfg.sshKeyPath).trim());
+		if (cfg.sshKeyPath) {
+			const safeKey = prepareSafeSshKey(String(cfg.sshKeyPath).trim());
+			args.push('-i', safeKey);
+		}
 	} else {
 		args.push('-o', 'PreferredAuthentications=password,keyboard-interactive,publickey');
 		args.push('-o', 'PubkeyAuthentication=no');
@@ -163,11 +278,24 @@ function buildSshEnv(cfg, password, askpassFile) {
 
 function formatSshFailure(code, stderr, stdout, cfg) {
 	const combined = `${stderr || ''}\n${stdout || ''}`.trim();
+	const redirectUser = extractCloudInitRedirectUser(combined);
+	if (redirectUser) {
+		return `该镜像禁止以 ${cfg?.sshUser || 'root'} 登录，要求改用用户名「${redirectUser}」登录`;
+	}
 	if (/REMOTE HOST IDENTIFICATION HAS CHANGED|Host key verification failed/i.test(combined)) {
 		return `SSH 主机指纹发生变化（常见于服务器重装系统后），请点击「重置主机指纹」后再点部署（${cfg?.sshHost || ''}）`;
 	}
+	if (/UNPROTECTED PRIVATE KEY FILE|bad permissions/i.test(combined)) {
+		return `SSH 私钥文件权限过宽被 OpenSSH 拒绝：请确认私钥文件存在且可读，或将其复制到 ~/.ssh/ 目录后重试`;
+	}
+	if (/Enter passphrase for key|passphrase/i.test(combined)) {
+		return `SSH 私钥设置了密码短语，当前非交互部署暂不支持带口令私钥；请改用无口令私钥或先使用 ssh-agent 加载`;
+	}
+	if (/no matching (host key type|key exchange method|cipher)/i.test(combined)) {
+		return `远端 SSH 服务端算法过旧（常见于极老旧镜像），与本机新版 OpenSSH 握手失败；建议升级系统镜像（如 Ubuntu 22.04+ / Debian 11+）`;
+	}
 	if (/Permission denied/i.test(combined)) {
-		return `SSH 认证被拒绝：请核对用户名（如 Linux 为 root/ubuntu/opc，Windows 为 Administrator）以及密码或私钥是否正确`;
+		return `SSH 认证被拒绝：请核对用户名（如 Linux 常见 root / ubuntu / debian / ec2-user / opc / lighthouse，Windows 为 Administrator）以及密码或私钥是否正确`;
 	}
 	if (/Connection refused/i.test(combined)) {
 		const isWinHint = cfg?.serverPlatform === 'windows' || /^administrator$/i.test(String(cfg?.sshUser || ''));
@@ -241,47 +369,82 @@ function encodePowerShellCommand(psScript) {
 }
 
 /**
- * Build a one-line PowerShell bootstrap command for brand-new Windows Cloud Servers
+ * Build a one-line encoded PowerShell bootstrap command for brand-new Windows Cloud Servers
  * (LightNode, Tencent Cloud, Alibaba Cloud, AWS, Vultr, RackNerd, Hostwinds — 2016/2019/2022/2025 EN & CN).
- * Installs & starts OpenSSH Server in ~3s (via Win32-OpenSSH portable zip with mirror fallback, plus
- * Add-WindowsCapability fallback), fixes the Windows Administrators authorized_keys trap, sets Automatic boot
- * startup, and opens Windows Firewall so AllDe can manage the server 100% internally over SSH forever after.
+ * Encoded with `-EncodedCommand` so pasting into PowerShell (Admin), CMD (Admin), or Win+R works identically
+ * with zero `$var` interpolation or quote-escaping breakage, writes `sshd_config` WITHOUT UTF-8 BOM, validates
+ * downloaded ZIP magic bytes (`PK`), fixes the Windows Administrators authorized_keys trap, and opens Firewall.
  */
-function buildWindowsBootstrapCommand({ sshPort = 22 } = {}) {
+function buildWindowsBootstrapCommand({ sshPort = 22, mirrorRegion = 'global' } = {}) {
 	const port = Math.max(1, Math.min(65535, Number(sshPort) || 22));
+	const ghUrl = 'https://github.com/PowerShell/Win32-OpenSSH/releases/download/v9.5.0.0p1-Beta/OpenSSH-$a.zip';
+	const mirrors = mirrorRegion === 'cn'
+		? [
+			`"https://ghfast.top/${ghUrl}"`,
+			`"https://gh-proxy.com/${ghUrl}"`,
+			`"${ghUrl}"`
+		]
+		: [
+			`"${ghUrl}"`,
+			`"https://ghfast.top/${ghUrl}"`,
+			`"https://gh-proxy.com/${ghUrl}"`
+		];
 	const ps = [
-		'$ErrorActionPreference="Stop"; $ProgressPreference="SilentlyContinue"; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12',
-		`$p=${port}`,
-		'if(-not (Get-Service sshd -ErrorAction SilentlyContinue)){',
-		'  Write-Host "[AllDe] 正在安装 Windows OpenSSH Server..." -ForegroundColor Cyan;',
-		'  $a=if($env:PROCESSOR_ARCHITECTURE -match "ARM64"){"ARM64"}else{"Win64"};',
-		'  $z="$env:TEMP\\allde-openssh.zip"; $d="$env:ProgramFiles\\OpenSSH"; $ok=$false;',
-		'  foreach($u in @("https://ghfast.top/https://github.com/PowerShell/Win32-OpenSSH/releases/download/v9.5.0.0p1-Beta/OpenSSH-$a.zip","https://github.com/PowerShell/Win32-OpenSSH/releases/download/v9.5.0.0p1-Beta/OpenSSH-$a.zip")){',
-		'    try{ if(Get-Command curl.exe -ErrorAction SilentlyContinue){ & curl.exe -fSL --connect-timeout 10 --max-time 90 -o $z $u; if($LASTEXITCODE -eq 0 -and (Test-Path $z) -and (Get-Item $z).Length -gt 500KB){$ok=$true;break} }; Invoke-WebRequest -Uri $u -OutFile $z -UseBasicParsing -TimeoutSec 60; if((Test-Path $z) -and (Get-Item $z).Length -gt 500KB){$ok=$true;break} }catch{}',
+		"$ErrorActionPreference = 'Stop'",
+		"$ProgressPreference = 'SilentlyContinue'",
+		'[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+		'[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12',
+		`$p = ${port}`,
+		'if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) {',
+		'  Write-Host "[AllDe] 正在安装 Windows OpenSSH Server..." -ForegroundColor Cyan',
+		'  $a = if ($env:PROCESSOR_ARCHITECTURE -match "ARM64") { "ARM64" } else { "Win64" }',
+		'  $z = "$env:TEMP\\allde-openssh.zip"; $d = "$env:ProgramFiles\\OpenSSH"; $ok = $false',
+		`  foreach ($u in @(${mirrors.join(', ')})) {`,
+		'    try {',
+		'      Remove-Item -LiteralPath $z -Force -ErrorAction SilentlyContinue',
+		'      if (Get-Command curl.exe -ErrorAction SilentlyContinue) { & curl.exe -fSL --connect-timeout 10 --max-time 90 -o $z $u }',
+		'      if (-not (Test-Path -LiteralPath $z) -or (Get-Item -LiteralPath $z).Length -lt 500KB) { Invoke-WebRequest -Uri $u -OutFile $z -UseBasicParsing -TimeoutSec 60 }',
+		'      if ((Test-Path -LiteralPath $z) -and (Get-Item -LiteralPath $z).Length -gt 500KB) {',
+		'        $hdr = [IO.File]::ReadAllBytes($z); if ($hdr.Length -ge 2 -and $hdr[0] -eq 0x50 -and $hdr[1] -eq 0x4B) { $ok = $true; break }',
+		'      }',
+		'    } catch {}',
 		'  }',
-		'  if($ok){',
-		'    $ex="$env:TEMP\\allde-ossh-$PID"; Remove-Item $ex -Recurse -Force -ErrorAction SilentlyContinue; Expand-Archive $z $ex -Force;',
-		'    $sub=(Get-ChildItem $ex -Directory|Select-Object -First 1).FullName; New-Item -ItemType Directory -Force $d|Out-Null; Copy-Item "$sub\\*" $d -Recurse -Force;',
-		'    & powershell.exe -ExecutionPolicy Bypass -File "$d\\install-sshd.ps1"; Remove-Item $z,$ex -Recurse -Force -ErrorAction SilentlyContinue',
-		'  }else{ Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null }',
+		'  if ($ok) {',
+		'    $ex = "$env:TEMP\\allde-ossh-$PID"; Remove-Item -LiteralPath $ex -Recurse -Force -ErrorAction SilentlyContinue',
+		'    Expand-Archive -LiteralPath $z -DestinationPath $ex -Force',
+		'    $sub = (Get-ChildItem -LiteralPath $ex -Directory | Select-Object -First 1).FullName',
+		'    New-Item -ItemType Directory -Force -Path $d | Out-Null; Copy-Item "$sub\\*" $d -Recurse -Force',
+		'    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$d\\install-sshd.ps1"',
+		'    Remove-Item -LiteralPath $z, $ex -Recurse -Force -ErrorAction SilentlyContinue',
+		'  } elseif (Get-Command Add-WindowsCapability -ErrorAction SilentlyContinue) {',
+		'    Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null',
+		'  } else {',
+		'    throw "未能自动下载 Win32-OpenSSH，且系统不支持 Add-WindowsCapability，请检查服务器外网连通性"',
+		'  }',
 		'}',
-		'Start-Service sshd -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 600',
-		'$cfg="$env:ProgramData\\ssh\\sshd_config"',
-		'if(Test-Path $cfg){',
-		'  $txt=[IO.File]::ReadAllText($cfg);',
-		'  $txt=[regex]::Replace($txt,"(?m)^#?\\s*Port\\s+\\d+","Port $p"); if($txt -notmatch "(?m)^Port\\s+"){$txt="Port $p`r`n"+$txt};',
-		'  $txt=[regex]::Replace($txt,"(?m)^#?\\s*PasswordAuthentication\\s+\\S+","PasswordAuthentication yes");',
-		'  $txt=[regex]::Replace($txt,"(?m)^#?\\s*PubkeyAuthentication\\s+\\S+","PubkeyAuthentication yes");',
-		'  $txt=[regex]::Replace($txt,"(?m)^(\\s*Match\\s+Group\\s+administrators)","# $1");',
-		'  $txt=[regex]::Replace($txt,"(?m)^(\\s*AuthorizedKeysFile\\s+__PROGRAMDATA__/ssh/administrators_authorized_keys)","# $1");',
-		'  [IO.File]::WriteAllText($cfg,$txt,[Text.Encoding]::UTF8)',
+		'Start-Service sshd -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 800',
+		'$cfg = "$env:ProgramData\\ssh\\sshd_config"',
+		'if (Test-Path -LiteralPath $cfg) {',
+		'  $txt = [IO.File]::ReadAllText($cfg).TrimStart([char]0xFEFF)',
+		'  $txt = [regex]::Replace($txt, "(?m)^#?\\s*Port\\s+\\d+", "Port $p"); if ($txt -notmatch "(?m)^Port\\s+") { $txt = "Port $p`r`n" + $txt }',
+		'  $txt = [regex]::Replace($txt, "(?m)^#?\\s*PasswordAuthentication\\s+\\S+", "PasswordAuthentication yes")',
+		'  $txt = [regex]::Replace($txt, "(?m)^#?\\s*PubkeyAuthentication\\s+\\S+", "PubkeyAuthentication yes")',
+		'  $txt = [regex]::Replace($txt, "(?m)^(\\s*Match\\s+Group\\s+administrators)", "# $1")',
+		'  $txt = [regex]::Replace($txt, "(?m)^(\\s*AuthorizedKeysFile\\s+__PROGRAMDATA__/ssh/administrators_authorized_keys)", "# $1")',
+		'  [IO.File]::WriteAllText($cfg, $txt, [Text.UTF8Encoding]::new($false))',
 		'}',
 		'Set-Service -Name sshd -StartupType Automatic; Restart-Service sshd',
-		'Remove-NetFirewallRule -DisplayName "AllDe-OpenSSH" -ErrorAction SilentlyContinue',
-		'New-NetFirewallRule -DisplayName "AllDe-OpenSSH" -Direction Inbound -Protocol TCP -LocalPort $p -Action Allow | Out-Null',
+		'if (Get-Command New-NetFirewallRule -ErrorAction SilentlyContinue) {',
+		'  Remove-NetFirewallRule -DisplayName "AllDe-OpenSSH" -ErrorAction SilentlyContinue',
+		'  New-NetFirewallRule -DisplayName "AllDe-OpenSSH" -Direction Inbound -Protocol TCP -LocalPort $p -Action Allow | Out-Null',
+		'} else {',
+		'  & netsh.exe advfirewall firewall delete rule name="AllDe-OpenSSH" 2>$null | Out-Null',
+		'  & netsh.exe advfirewall firewall add rule name="AllDe-OpenSSH" dir=in action=allow protocol=TCP localport=$p | Out-Null',
+		'}',
 		'Write-Host "`n[OK] Windows OpenSSH 已启动并设为开机自启 (端口: $p, 用户: $env:USERNAME)。现在请回到 AllDe 点击「一键部署并连接」！`n" -ForegroundColor Green'
-	].join('; ');
-	return `powershell -NoProfile -ExecutionPolicy Bypass -Command "${ps.replace(/"/g, '\\"')}"`;
+	].join('\n');
+	const deflatedB64 = zlib.deflateRawSync(Buffer.from(ps, 'utf8'), { level: 9 }).toString('base64');
+	return `powershell -NoProfile -ExecutionPolicy Bypass -Command "iex ([IO.StreamReader]::new([IO.Compression.DeflateStream]::new([IO.MemoryStream]::new([Convert]::FromBase64String('${deflatedB64}')),[IO.Compression.CompressionMode]::Decompress),[Text.Encoding]::UTF8).ReadToEnd())"`;
 }
 
 /**
@@ -477,34 +640,54 @@ function psQuote(s) {
 
 async function probePosixRemote(cfg, password) {
 	const probeScript = [
-		'export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"',
+		'export PATH="/opt/allde-cloud/node-runtime/bin:$HOME/.allde-cloud/node-runtime/bin:$HOME/allde-cloud/node-runtime/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"',
 		'OS=$(uname -s 2>/dev/null || echo unknown)',
 		'ARCH=$(uname -m 2>/dev/null || echo unknown)',
 		'ALPINE=0; [ -f /etc/alpine-release ] && ALPINE=1',
+		'GLIBC=""',
+		'if [ "$OS" = "Linux" ] && [ "$ALPINE" = "0" ] && command -v ldd >/dev/null 2>&1; then GLIBC=$(ldd --version 2>&1 | sed -n "1s/.* \\([0-9][0-9]*\\.[0-9][0-9]*\\).*/\\1/p"); fi',
 		'SUDO=0; command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1 && SUDO=1',
 		'GIT_OK=0; command -v git >/dev/null 2>&1 && GIT_OK=1',
+		'DOCKER_OK=0; command -v docker >/dev/null 2>&1 && DOCKER_OK=1',
+		'MEM_MB=$(awk "/^MemTotal:/{printf \\"%d\\", \\$2/1024}" /proc/meminfo 2>/dev/null || (sysctl -n hw.memsize 2>/dev/null | awk "{printf \\"%d\\", \\$1/1048576}") || echo 0)',
+		'SWAP_MB=$(awk "/^SwapTotal:/{printf \\"%d\\", \\$2/1024}" /proc/meminfo 2>/dev/null || echo 0)',
+		'DISK_MB=$(df -Pm "${HOME:-/}" 2>/dev/null | awk "NR==2{print \\$4}" || echo 0)',
+		'TZ_OFF=$(date +%z 2>/dev/null || true)',
 		'NODE_BIN=$(command -v node 2>/dev/null || true)',
 		'NODE_VER=""',
 		'if [ -n "$NODE_BIN" ]; then NODE_VER=$("$NODE_BIN" -v 2>/dev/null || true); fi',
-		'echo "OC_PROBE OS=$OS ARCH=$ARCH ALPINE=$ALPINE SUDO=$SUDO GIT=$GIT_OK NODE=$NODE_BIN VER=$NODE_VER UID=$(id -u 2>/dev/null || echo 1000) HOME_DIR=$HOME"'
+		'DISTRO=$(awk -F= "/^PRETTY_NAME=/{gsub(/^\\"|\\"$/, \\"\\", \\$2); print \\$2; exit}" /etc/os-release 2>/dev/null || sw_vers -productName 2>/dev/null || echo "$OS")',
+		'echo "OC_PROBE OS=$OS ARCH=$ARCH ALPINE=$ALPINE GLIBC=${GLIBC:-none} SUDO=$SUDO GIT=$GIT_OK DOCKER=$DOCKER_OK MEM=${MEM_MB:-0} SWAP=${SWAP_MB:-0} DISK=${DISK_MB:-0} TZ=${TZ_OFF:-none} NODE=$NODE_BIN VER=$NODE_VER UID=$(id -u 2>/dev/null || echo 1000) HOME_DIR=$HOME"',
+		'echo "OC_DISTRO=$DISTRO"'
 	].join('; ');
 	const probe = await runSshCommand(cfg, password, probeScript, { timeoutMs: 25000 });
-	const m = /OC_PROBE OS=(\S+) ARCH=(\S+) ALPINE=(\d) SUDO=(\d) GIT=(\d) NODE=(\S*) VER=(\S*) UID=(\S+) HOME_DIR=(.+)/.exec(probe.stdout);
+	const redirectUser = extractCloudInitRedirectUser(`${probe.stdout}\n${probe.stderr}`);
+	if (redirectUser && redirectUser !== normalizeSshTarget(cfg).user) {
+		return { kind: 'redirect', redirectUser };
+	}
+	const m = /OC_PROBE OS=(\S+) ARCH=(\S+) ALPINE=(\d) GLIBC=(\S+) SUDO=(\d) GIT=(\d) DOCKER=(\d) MEM=(\d+) SWAP=(\d+) DISK=(\d+) TZ=(\S+) NODE=(\S*) VER=(\S*) UID=(\S+) HOME_DIR=(.+)/.exec(probe.stdout);
 	if (!m) return null;
 	const osName = m[1];
 	if (/^(MINGW|MSYS|CYGWIN|Windows)/i.test(osName)) return null;
-	if (osName !== 'Linux' && osName !== 'Darwin') return null;
+	const dm = /^OC_DISTRO=(.+)$/m.exec(probe.stdout);
 	return {
 		kind: 'posix',
 		remoteOs: osName,
 		remoteArch: m[2],
 		isAlpine: m[3] === '1',
-		hasPasswordlessSudo: m[4] === '1',
-		hasGit: m[5] === '1',
-		remoteNode: m[6],
-		remoteNodeVer: m[7],
-		remoteUid: m[8],
-		remoteHome: m[9].trim()
+		glibcVer: m[4] === 'none' ? '' : m[4],
+		hasPasswordlessSudo: m[5] === '1',
+		hasGit: m[6] === '1',
+		hasDocker: m[7] === '1',
+		memMb: Number(m[8]) || 0,
+		swapMb: Number(m[9]) || 0,
+		diskFreeMb: Number(m[10]) || 0,
+		remoteTz: m[11] === 'none' ? '' : m[11],
+		remoteNode: m[12],
+		remoteNodeVer: m[13],
+		remoteUid: m[14],
+		remoteHome: m[15].trim(),
+		remoteDistro: dm ? dm[1].trim() : osName
 	};
 }
 
@@ -514,7 +697,7 @@ async function probeWindowsRemote(cfg, password) {
 		'$isAdmin = if (([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { "1" } else { "0" }',
 		'$nodeBin = ""',
 		'$nodeVer = ""',
-		'foreach ($c in @((Get-Command node.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue), "C:\\Program Files\\nodejs\\node.exe")) {',
+		'foreach ($c in @((Get-Command node.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue), "C:\\Program Files\\nodejs\\node.exe", "C:\\AllDe-Cloud\\node-runtime\\node.exe")) {',
 		'  if ($c -and (Test-Path -LiteralPath $c)) { try { $v = (& $c -v 2>$null).Trim(); if ($v) { $nodeBin = $c; $nodeVer = $v; break } } catch {} }',
 		'}',
 		'$localApp = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $HOME "AppData\\Local" }',
@@ -534,7 +717,7 @@ async function probeWindowsRemote(cfg, password) {
 	};
 }
 
-async function detectRemoteEnvironment(cfg, password) {
+async function probeOnceWithUser(cfg, password) {
 	const preferWin = cfg.serverPlatform === 'windows'
 		|| /^administrator$/i.test(String(cfg.sshUser || '').trim())
 		|| /^[A-Za-z]:[\\/]/.test(String(cfg.remoteDir || '').trim());
@@ -544,8 +727,7 @@ async function detectRemoteEnvironment(cfg, password) {
 			const win = await probeWindowsRemote(cfg, password);
 			if (win) return win;
 		} catch (winErr) {
-			// If SSH auth/connection itself failed (not command syntax), rethrow directly so user gets accurate hint
-			if (/SSH 认证被拒绝|服务器 22 端口未开启|连接被拒绝|连接云服务器超时|主机指纹发生变化/.test(winErr.message)) {
+			if (/SSH 认证被拒绝|服务器 22 端口未开启|连接被拒绝|连接云服务器超时|主机指纹发生变化|该镜像禁止以|私钥/.test(winErr.message)) {
 				throw winErr;
 			}
 		}
@@ -559,7 +741,7 @@ async function detectRemoteEnvironment(cfg, password) {
 		const posix = await probePosixRemote(cfg, password);
 		if (posix) return posix;
 	} catch (err) {
-		if (/SSH 认证被拒绝|服务器 22 端口未开启|连接被拒绝|连接云服务器超时|主机指纹发生变化/.test(err.message)) {
+		if (/SSH 认证被拒绝|服务器 22 端口未开启|连接被拒绝|连接云服务器超时|主机指纹发生变化|该镜像禁止以|私钥/.test(err.message)) {
 			throw err;
 		}
 		firstErr = err;
@@ -571,6 +753,63 @@ async function detectRemoteEnvironment(cfg, password) {
 		if (!firstErr) firstErr = winErr;
 	}
 	throw firstErr || new Error('无法识别远端服务器系统环境');
+}
+
+function candidateFallbackUsers(cfg) {
+	const current = normalizeSshTarget(cfg).user;
+	const preset = cfg.providerPreset ? SERVER_PRESETS[cfg.providerPreset] : null;
+	const pool = Array.isArray(preset && preset.fallbackUsers) && preset.fallbackUsers.length
+		? preset.fallbackUsers
+		: (cfg.serverPlatform === 'windows' ? ['Administrator', 'azureuser'] : ['root', 'ubuntu', 'debian', 'ec2-user', 'opc', 'admin']);
+	const maxTries = cfg.sshAuthType === 'key' ? 4 : 2;
+	return pool.filter((u) => u && u !== current).slice(0, maxTries);
+}
+
+async function detectRemoteEnvironment(cfg, password, onProgress = () => {}) {
+	const initialUser = normalizeSshTarget(cfg).user;
+	try {
+		const res = await probeOnceWithUser(cfg, password);
+		if (res && res.kind === 'redirect' && res.redirectUser) {
+			onProgress(`  检测到该镜像要求使用账号「${res.redirectUser}」登录，正在自动切换重连...`);
+			const altCfg = { ...cfg, sshUser: res.redirectUser };
+			const retried = await probeOnceWithUser(altCfg, password);
+			if (retried && retried.kind !== 'redirect') {
+				return { ...retried, resolvedSshUser: res.redirectUser };
+			}
+		}
+		return { ...res, resolvedSshUser: initialUser };
+	} catch (err) {
+		const redirectMatch = /要求改用用户名「([A-Za-z0-9._-]+)」/.exec(err && err.message ? err.message : '');
+		if (redirectMatch && redirectMatch[1] !== initialUser) {
+			const nextUser = redirectMatch[1];
+			onProgress(`  检测到该镜像要求使用账号「${nextUser}」登录，正在自动切换重连...`);
+			const altCfg = { ...cfg, sshUser: nextUser };
+			const retried = await probeOnceWithUser(altCfg, password);
+			if (retried && retried.kind !== 'redirect') {
+				return { ...retried, resolvedSshUser: nextUser };
+			}
+		}
+		// Safe bounded fallback when a vendor's image uses a different default SSH username (e.g. ubuntu vs root vs lighthouse vs ec2-user)
+		if (cfg.autoFallbackUser !== false && /SSH 认证被拒绝/.test(err && err.message ? err.message : '')) {
+			const fallbacks = candidateFallbackUsers(cfg);
+			for (const altUser of fallbacks) {
+				onProgress(`  账号「${initialUser}」认证未通过，正在尝试该厂商常见镜像账号「${altUser}」...`);
+				try {
+					const altCfg = { ...cfg, sshUser: altUser };
+					const retried = await probeOnceWithUser(altCfg, password);
+					if (retried && retried.kind === 'redirect' && retried.redirectUser) {
+						const r2 = await probeOnceWithUser({ ...cfg, sshUser: retried.redirectUser }, password);
+						if (r2 && r2.kind !== 'redirect') return { ...r2, resolvedSshUser: retried.redirectUser };
+					}
+					if (retried && retried.kind !== 'redirect') {
+						onProgress(`  已自动适配该镜像 SSH 账号为「${altUser}」`);
+						return { ...retried, resolvedSshUser: altUser };
+					}
+				} catch { /* try next fallback */ }
+			}
+		}
+		throw err;
+	}
 }
 
 function resolveWindowsRemoteDirs(cfg, envInfo) {
@@ -598,20 +837,29 @@ async function deployWindowsCloudServer({ appRoot, cfg, password, envInfo, remot
 	if (!major || major < 20) {
 		onProgress(`[1.5/5] 远端缺少 Node.js 20+，正在自动下载免安装 Node.js ${NODE_LTS_VERSION} (Windows ${envInfo.remoteArch})...`);
 		const arch = envInfo.remoteArch === 'arm64' ? 'arm64' : 'x64';
+		const winNodeUrls = isCnMirrorPreferred(cfg, envInfo)
+			? [
+				`"https://npmmirror.com/mirrors/node/${NODE_LTS_VERSION}/node-${NODE_LTS_VERSION}-win-${arch}.zip"`,
+				`"https://nodejs.org/dist/${NODE_LTS_VERSION}/node-${NODE_LTS_VERSION}-win-${arch}.zip"`
+			]
+			: [
+				`"https://nodejs.org/dist/${NODE_LTS_VERSION}/node-${NODE_LTS_VERSION}-win-${arch}.zip"`,
+				`"https://npmmirror.com/mirrors/node/${NODE_LTS_VERSION}/node-${NODE_LTS_VERSION}-win-${arch}.zip"`
+			];
 		const nodePs = [
 			`$dir = ${psQuote(winDir)}`,
 			'$nodeHome = Join-Path $dir "node-runtime"',
 			'$nodeExe = Join-Path $nodeHome "node.exe"',
 			'if (-not (Test-Path -LiteralPath $nodeExe)) {',
 			'  New-Item -ItemType Directory -Force -Path $dir | Out-Null',
-			`  $urls = @("https://nodejs.org/dist/${NODE_LTS_VERSION}/node-${NODE_LTS_VERSION}-win-${arch}.zip", "https://npmmirror.com/mirrors/node/${NODE_LTS_VERSION}/node-${NODE_LTS_VERSION}-win-${arch}.zip")`,
+			`  $urls = @(${winNodeUrls.join(', ')})`,
 			'  $zip = Join-Path $env:TEMP ("allde-node-" + $PID + ".zip")',
 			'  $ok = $false',
 			'  foreach ($u in $urls) {',
 			'    try {',
 			'      Write-Output ("Downloading " + $u)',
 			'      if (Get-Command curl.exe -ErrorAction SilentlyContinue) {',
-			'        & curl.exe -fSL --connect-timeout 15 --max-time 210 -o $zip $u',
+			'        & curl.exe -fSL --connect-timeout 15 --speed-limit 20480 --speed-time 15 --max-time 210 -o $zip $u',
 			'        if ($LASTEXITCODE -eq 0 -and (Test-Path $zip) -and (Get-Item $zip).Length -gt 5MB) { $ok = $true; break }',
 			'      }',
 			'      Invoke-WebRequest -Uri $u -OutFile $zip -UseBasicParsing -TimeoutSec 210',
@@ -802,6 +1050,7 @@ async function deployWindowsCloudServer({ appRoot, cfg, password, envInfo, remot
 		remoteOs: 'Windows_NT',
 		remoteArch: envInfo.remoteArch,
 		remoteUid: envInfo.remoteUid,
+		resolvedSshUser: envInfo.resolvedSshUser || normalizeSshTarget(cfg).user,
 		serverPlatform: 'windows'
 	};
 }
@@ -810,25 +1059,39 @@ async function deployWindowsCloudServer({ appRoot, cfg, password, envInfo, remot
  * One-click fully automated cloud server deployment over SSH — all inside AllDe.
  * Supports:
  *  - Windows Server 2016/2019/2022/2025 (LightNode, Tencent, Aliyun, AWS, Vultr, RackNerd, etc.)
- *  - Linux glibc & Alpine musl (x64 & arm64; Ubuntu, Debian, CentOS, Alma, Rocky, Oracle OCI, AWS EC2, Alpine)
+ *  - Linux glibc >= 2.28 & Alpine musl (x64 & arm64; Ubuntu, Debian, Alma, Rocky, Oracle OCI, AWS EC2, openSUSE, Arch, Alpine)
  *  - macOS (x64 & Apple Silicon arm64)
- *  - Root AND non-root SSH users (ubuntu, opc, ec2-user, admin, Administrator)
- *  - Domestic mirror auto-fallback (nodejs.org <-> npmmirror.com)
+ *  - Root AND non-root SSH users with cloud-init redirect & vendor fallback detection
+ *  - Low-RAM VPS (1GB–3GB RAM) automatic 2GB swapfile provisioning to prevent OOM kills
+ *  - Domestic China & global mirror auto-ordering with fast stall failover
  */
 async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = () => {}, beforeUpload }) {
 	const remotePort = Math.max(1024, Math.min(65530, Number(cfg.remotePort) || 8760));
 	const bindHost = cfg.transport === 'ssh-tunnel' ? '127.0.0.1' : '0.0.0.0';
 
 	onProgress('[1/5] 正在连接云服务器并自动识别系统环境...');
-	const envInfo = await detectRemoteEnvironment(cfg, password);
-	onProgress(`已连接服务器：${envInfo.remoteOs} / ${envInfo.remoteArch}${envInfo.isAlpine ? ' (Alpine musl)' : ''}（Node: ${envInfo.remoteNodeVer || '未安装'}，Git: ${envInfo.kind === 'posix' ? (envInfo.hasGit ? '已安装' : '未安装') : 'Windows'}）`);
+	const envInfo = await detectRemoteEnvironment(cfg, password, onProgress);
+	const effectiveCfg = envInfo.resolvedSshUser && envInfo.resolvedSshUser !== normalizeSshTarget(cfg).user
+		? { ...cfg, sshUser: envInfo.resolvedSshUser }
+		: cfg;
 
 	if (envInfo.kind === 'windows') {
-		return deployWindowsCloudServer({ appRoot, cfg, password, envInfo, remotePort, bindHost, onProgress, beforeUpload });
+		onProgress(`已连接服务器：Windows Server / ${envInfo.remoteArch}（Node: ${envInfo.remoteNodeVer || '未安装'}，管理员: ${envInfo.isAdmin ? '是' : '否'}）`);
+		return deployWindowsCloudServer({ appRoot, cfg: effectiveCfg, password, envInfo, remotePort, bindHost, onProgress, beforeUpload });
+	}
+
+	const memDesc = envInfo.memMb ? `${envInfo.memMb} MB RAM / ${envInfo.swapMb || 0} MB Swap` : '未知内存';
+	const diskDesc = envInfo.diskFreeMb ? `剩余磁盘 ${(envInfo.diskFreeMb / 1024).toFixed(1)} GB` : '';
+	const libcDesc = envInfo.isAlpine ? 'Alpine musl' : (envInfo.glibcVer ? `glibc ${envInfo.glibcVer}` : envInfo.remoteOs);
+	onProgress(`已连接服务器：${envInfo.remoteDistro || envInfo.remoteOs} / ${envInfo.remoteArch}（${libcDesc}，${memDesc}${diskDesc ? '，' + diskDesc : ''}，Node: ${envInfo.remoteNodeVer || '未安装'}）`);
+
+	const preflight = validatePosixPreflight(envInfo);
+	for (const w of preflight.warnings) {
+		onProgress(`  [提示] ${w}`);
 	}
 
 	const { remoteOs, remoteArch, isAlpine, hasPasswordlessSudo, remoteNodeVer, remoteUid, remoteHome } = envInfo;
-	let remoteDir = String(cfg.remoteDir || (remoteOs === 'Darwin' ? '~/allde-cloud' : '/opt/allde-cloud')).trim() || '/opt/allde-cloud';
+	let remoteDir = String(effectiveCfg.remoteDir || (remoteOs === 'Darwin' ? '~/allde-cloud' : '/opt/allde-cloud')).trim() || '/opt/allde-cloud';
 	if (/^[A-Za-z]:[\\/]/.test(remoteDir)) {
 		remoteDir = remoteOs === 'Darwin' ? '~/allde-cloud' : '/opt/allde-cloud';
 	}
@@ -843,9 +1106,14 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 		remoteDir = `${remoteHome.replace(/\/+$/, '')}/.allde-cloud`;
 		onProgress(`  当前为非 root 账号，安装目录已自动适配为 ${remoteDir}`);
 	}
-	const remoteDataDir = String(cfg.remoteDataDir && !/^[A-Za-z]:[\\/]/.test(cfg.remoteDataDir) ? cfg.remoteDataDir : `${remoteDir}/data`).trim();
+	const remoteDataDir = String(effectiveCfg.remoteDataDir && !/^[A-Za-z]:[\\/]/.test(effectiveCfg.remoteDataDir) ? effectiveCfg.remoteDataDir : `${remoteDir}/data`).trim();
 
-	// Ensure base directory exists and required system dependencies (tar, curl, git; plus musl compat libs on Alpine) are present
+	// Ensure base directory exists, install missing core deps (tar, gzip, curl/wget; plus Alpine compat libs; git best-effort),
+	// and auto-provision 2GB swap on low-RAM (<= 3GB) Linux VPS with < 1GB swap so VS Code Server never OOM-kills.
+	const wantAutoSwap = remoteOs === 'Linux' && (isRoot || hasPasswordlessSudo) && envInfo.memMb > 0 && envInfo.memMb <= 3072 && envInfo.swapMb < 1024 && envInfo.diskFreeMb >= 4096;
+	if (wantAutoSwap) {
+		onProgress(`  检测到低内存实例（${envInfo.memMb} MB RAM，当前 Swap ${envInfo.swapMb} MB），将尝试自动配置 2 GB Swap 防止 OOM 崩溃...`);
+	}
 	const prepDirCmd = [
 		'set -e',
 		'export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"',
@@ -857,33 +1125,61 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 		'  echo "ERROR: cannot write to $DIR" >&2; exit 1;',
 		'fi',
 		'SUDO_PFX=""; [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1 && SUDO_PFX="sudo -n"',
-		'# Alpine Linux needs libstdc++/libgcc/gcompat/bash for VS Code Server native modules',
-		'if [ -f /etc/alpine-release ] && command -v apk >/dev/null 2>&1; then',
-		'  $SUDO_PFX apk add --no-cache tar curl ca-certificates git bash libstdc++ libgcc gcompat >/dev/null 2>&1 || $SUDO_PFX apk add --no-cache tar curl ca-certificates git bash libstdc++ libgcc || true',
-		'elif ! command -v tar >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1 || { ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; }; then',
-		'  if command -v apt-get >/dev/null 2>&1; then $SUDO_PFX apt-get update -y && $SUDO_PFX apt-get install -y tar curl ca-certificates git;',
-		'  elif command -v dnf >/dev/null 2>&1; then $SUDO_PFX dnf install -y tar curl ca-certificates git;',
-		'  elif command -v yum >/dev/null 2>&1; then $SUDO_PFX yum install -y tar curl ca-certificates git;',
-		'  elif command -v pacman >/dev/null 2>&1; then $SUDO_PFX pacman -Sy --noconfirm tar curl ca-certificates git;',
+		'CAN_PKG=0; { [ "$(id -u)" -eq 0 ] || [ -n "$SUDO_PFX" ]; } && CAN_PKG=1',
+		'if [ -f /etc/alpine-release ] && [ "$CAN_PKG" = "1" ] && command -v apk >/dev/null 2>&1; then',
+		'  $SUDO_PFX apk add --no-cache tar gzip curl ca-certificates git bash libstdc++ libgcc gcompat >/dev/null 2>&1 || $SUDO_PFX apk add --no-cache tar gzip curl ca-certificates git bash libstdc++ libgcc || true',
+		'elif [ "$CAN_PKG" = "1" ] && { ! command -v tar >/dev/null 2>&1 || ! command -v gzip >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1 || { ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; }; }; then',
+		'  if command -v apt-get >/dev/null 2>&1; then',
+		'    DEBIAN_FRONTEND=noninteractive $SUDO_PFX apt-get -o DPkg::Lock::Timeout=60 update -y >/dev/null 2>&1 || true',
+		'    DEBIAN_FRONTEND=noninteractive $SUDO_PFX apt-get -o DPkg::Lock::Timeout=60 install -y --no-install-recommends tar gzip curl ca-certificates git >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive $SUDO_PFX apt-get -o DPkg::Lock::Timeout=60 install -y tar gzip curl ca-certificates || true',
+		'  elif command -v dnf >/dev/null 2>&1; then $SUDO_PFX dnf install -y tar gzip curl ca-certificates git >/dev/null 2>&1 || $SUDO_PFX dnf install -y tar gzip curl ca-certificates || true;',
+		'  elif command -v yum >/dev/null 2>&1; then $SUDO_PFX yum install -y tar gzip curl ca-certificates git >/dev/null 2>&1 || $SUDO_PFX yum install -y tar gzip curl ca-certificates || true;',
+		'  elif command -v zypper >/dev/null 2>&1; then $SUDO_PFX zypper --non-interactive install -y tar gzip curl ca-certificates git >/dev/null 2>&1 || $SUDO_PFX zypper --non-interactive install -y tar gzip curl ca-certificates || true;',
+		'  elif command -v pacman >/dev/null 2>&1; then $SUDO_PFX pacman -Sy --noconfirm --needed tar gzip curl ca-certificates git >/dev/null 2>&1 || true;',
 		'  fi',
-		'fi'
+		'fi',
+		'command -v tar >/dev/null 2>&1 || { echo "ERROR: missing tar on remote server" >&2; exit 1; }',
+		'command -v gzip >/dev/null 2>&1 || { echo "ERROR: missing gzip on remote server" >&2; exit 1; }',
+		'command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 || { echo "ERROR: missing curl and wget on remote server" >&2; exit 1; }',
+		...(wantAutoSwap ? [
+			'if [ ! -f /swapfile ] && ! grep -q "^/swapfile " /proc/swaps 2>/dev/null; then',
+			'  if { $SUDO_PFX fallocate -l 2G /swapfile 2>/dev/null || $SUDO_PFX dd if=/dev/zero of=/swapfile bs=1M count=2048 2>/dev/null; } && $SUDO_PFX chmod 600 /swapfile && $SUDO_PFX mkswap /swapfile >/dev/null 2>&1 && $SUDO_PFX swapon /swapfile >/dev/null 2>&1; then',
+			'    grep -q "^/swapfile " /etc/fstab 2>/dev/null || echo "/swapfile none swap sw 0 0" | $SUDO_PFX tee -a /etc/fstab >/dev/null 2>&1 || true',
+			'    echo "OC_SWAP_OK"',
+			'  else',
+			'    $SUDO_PFX rm -f /swapfile 2>/dev/null || true',
+			'    echo "OC_SWAP_SKIP"',
+			'  fi',
+			'fi'
+		] : [])
 	].join('\n');
-	await runSshCommand(cfg, password, prepDirCmd, { timeoutMs: 120000 });
+	const prepRes = await runSshCommand(effectiveCfg, password, prepDirCmd, { timeoutMs: 180000 });
+	if (prepRes.stdout.includes('OC_SWAP_OK')) {
+		onProgress('  已自动开启 2 GB Swap 并写入开机挂载。');
+	} else if (prepRes.stdout.includes('OC_SWAP_SKIP')) {
+		onProgress('  当前虚拟化/容器环境不允许内核挂载 Swap，已自动跳过。');
+	}
 
 	const major = remoteNodeVer ? Number(remoteNodeVer.replace(/^v/, '').split('.')[0]) : 0;
 	let nodeBinExpr = 'node';
 	if (!major || major < 20) {
-		onProgress(`[1.5/5] 远端缺少 Node.js 20+，正在自动下载免安装 Node.js ${NODE_LTS_VERSION}...`);
+		const preferCn = isCnMirrorPreferred(effectiveCfg, envInfo);
+		onProgress(`[1.5/5] 远端缺少 Node.js 20+，正在自动下载免安装 Node.js ${NODE_LTS_VERSION}${preferCn ? '（优先国内镜像）' : ''}...`);
 		const archSlug = /^(aarch64|arm64)$/i.test(remoteArch) ? 'arm64' : 'x64';
 		const osSlug = remoteOs === 'Darwin' ? 'darwin' : 'linux';
 		const urls = isAlpine
 			? [
 				`https://unofficial-builds.nodejs.org/download/release/${NODE_LTS_VERSION}/node-${NODE_LTS_VERSION}-linux-${archSlug}-musl.tar.gz`
 			]
-			: [
-				`https://nodejs.org/dist/${NODE_LTS_VERSION}/node-${NODE_LTS_VERSION}-${osSlug}-${archSlug}.tar.gz`,
-				`https://npmmirror.com/mirrors/node/${NODE_LTS_VERSION}/node-${NODE_LTS_VERSION}-${osSlug}-${archSlug}.tar.gz`
-			];
+			: preferCn
+				? [
+					`https://npmmirror.com/mirrors/node/${NODE_LTS_VERSION}/node-${NODE_LTS_VERSION}-${osSlug}-${archSlug}.tar.gz`,
+					`https://nodejs.org/dist/${NODE_LTS_VERSION}/node-${NODE_LTS_VERSION}-${osSlug}-${archSlug}.tar.gz`
+				]
+				: [
+					`https://nodejs.org/dist/${NODE_LTS_VERSION}/node-${NODE_LTS_VERSION}-${osSlug}-${archSlug}.tar.gz`,
+					`https://npmmirror.com/mirrors/node/${NODE_LTS_VERSION}/node-${NODE_LTS_VERSION}-${osSlug}-${archSlug}.tar.gz`
+				];
 		const urlListSh = urls.map(shQuote).join(' ');
 		const nodeInstallCmd = [
 			'set -e',
@@ -894,21 +1190,21 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 			`  for URL in ${urlListSh}; do`,
 			'    echo "Downloading $URL ..."',
 			'    if command -v curl >/dev/null 2>&1; then',
-			'      if curl -fsSL --connect-timeout 15 --max-time 210 "$URL" | tar -xz --strip-components=1 -C "$NODE_HOME"; then OK=1; break; fi',
+			'      if curl -fsSL --connect-timeout 15 --speed-limit 20480 --speed-time 15 --max-time 210 "$URL" | tar -xz --strip-components=1 -C "$NODE_HOME"; then OK=1; break; fi',
 			'    elif command -v wget >/dev/null 2>&1; then',
 			'      if wget -T 30 -qO- "$URL" | tar -xz --strip-components=1 -C "$NODE_HOME"; then OK=1; break; fi',
 			'    fi',
 			'  done',
 			'  if [ "$OK" -ne 1 ] && command -v apk >/dev/null 2>&1; then',
 			'    SUDO_PFX=""; [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1 && SUDO_PFX="sudo -n"',
-			'    $SUDO_PFX apk add --no-cache nodejs && ln -sf "$(command -v node)" "$NODE_HOME/bin/node" 2>/dev/null || true',
+			'    $SUDO_PFX apk add --no-cache nodejs && mkdir -p "$NODE_HOME/bin" && ln -sf "$(command -v node)" "$NODE_HOME/bin/node" 2>/dev/null || true',
 			'    [ -x "$(command -v node)" ] && OK=1',
 			'  fi',
 			'  if [ "$OK" -ne 1 ]; then echo "ERROR: failed to download Node.js 22 LTS" >&2; exit 1; fi',
 			'fi',
 			'if [ -x "$NODE_HOME/bin/node" ]; then "$NODE_HOME/bin/node" -v; else node -v; fi'
 		].join('\n');
-		const ni = await runSshCommand(cfg, password, nodeInstallCmd, {
+		const ni = await runSshCommand(effectiveCfg, password, nodeInstallCmd, {
 			timeoutMs: 300000,
 			onStdout: (s) => { const t = s.trim(); if (t) onProgress(`  ${t}`); }
 		});
@@ -934,10 +1230,10 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 			'set -eu', `dir=${shQuote(remoteDir)}`, `mkdir -p "$dir" ${shQuote(remoteDataDir)}`,
 			'cd "$dir"', 'rmdir .allde-install-lock 2>/dev/null || true; mkdir .allde-install-lock',
 			`trap 'rmdir .allde-install-lock 2>/dev/null || :' EXIT`,
-			'stage=$(mktemp -d ./.allde-stage.XXXXXXXX)',
+			'stage=$(mktemp -d ./.allde-stage.XXXXXX)',
 			'tar -xzf - -C "$stage"',
 			'test -s "$stage/server.cjs" && test -s "$stage/lib/env-sync.cjs" && test -s "$stage/extensions/allde/dist/extension.js" || exit 40',
-			'old=$(mktemp -d ./.allde-previous.XXXXXXXX)',
+			'old=$(mktemp -d ./.allde-previous.XXXXXX)',
 			'mkdir -p extensions "$old/extensions"',
 			'for part in lib extensions/allde desktop-build.txt desktop-built-at.txt server.cjs; do',
 			'  if [ -e "$part" ]; then mv "$part" "$old/$part"; fi',
@@ -947,7 +1243,7 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 			'rmdir "$stage/extensions" "$stage" 2>/dev/null || :',
 			'echo OC_UPLOAD_OK'
 		].join('\n');
-		const uploadRes = await runSshCommand(cfg, password, extractCmd, {
+		const uploadRes = await runSshCommand(effectiveCfg, password, extractCmd, {
 			stdinStream: tarProc.stdout,
 			timeoutMs: 300000
 		});
@@ -962,7 +1258,7 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 	onProgress('[4/5] 正在启动云端常驻服务并获取连接令牌...');
 	const startScript = [
 		'set -e',
-		'export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"',
+		'export PATH="/opt/allde-cloud/node-runtime/bin:$HOME/.allde-cloud/node-runtime/bin:$HOME/allde-cloud/node-runtime/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"',
 		`DIR=${shQuote(remoteDir)}`,
 		`DATA=${shQuote(remoteDataDir)}`,
 		`PROJ=${shQuote(remoteDataDir + '/projects')}`,
@@ -1038,11 +1334,39 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 		'  $SUDO rc-update add allde-cloud default >/dev/null 2>&1 || true',
 		'  $SUDO rc-service allde-cloud restart',
 		'  MODE=openrc',
+		'elif command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then',
+		'  mkdir -p "$HOME/.config/systemd/user"',
+		'  cat >"$HOME/.config/systemd/user/allde-cloud.service" <<EOF',
+		'[Unit]',
+		'Description=AllDe Cloud Server (User)',
+		'After=network-online.target',
+		'[Service]',
+		'Type=simple',
+		'WorkingDirectory=$DIR',
+		'Environment=ALLDE_CLOUD_HOME=$DATA',
+		'Environment=ALLDE_CLOUD_PROJECTS=$PROJ',
+		'Environment=ALLDE_CLOUD_HOST=$BIND',
+		'Environment=ALLDE_CLOUD_PORT=$PORT',
+		'ExecStart=$NODE_BIN $DIR/server.cjs',
+		'Restart=always',
+		'RestartSec=3',
+		'[Install]',
+		'WantedBy=default.target',
+		'EOF',
+		'  systemctl --user daemon-reload',
+		'  systemctl --user enable allde-cloud.service >/dev/null 2>&1 || true',
+		'  systemctl --user restart allde-cloud.service',
+		'  command -v loginctl >/dev/null 2>&1 && loginctl enable-linger "$RUN_USER" >/dev/null 2>&1 || true',
+		'  MODE=systemd-user',
 		'else',
 		'  ALLDE_CLOUD_HOME="$DATA" "$NODE_BIN" "$DIR/server.cjs" --stop >/dev/null 2>&1 || true',
 		'  sleep 1',
 		'  nohup env ALLDE_CLOUD_HOME="$DATA" ALLDE_CLOUD_PROJECTS="$PROJ" ALLDE_CLOUD_HOST="$BIND" ALLDE_CLOUD_PORT="$PORT" "$NODE_BIN" "$DIR/server.cjs" >"$DATA/stdout.log" 2>&1 </dev/null &',
 		'  MODE=nohup',
+		'  if command -v crontab >/dev/null 2>&1; then',
+		'    CRON_LINE="@reboot ALLDE_CLOUD_HOME=$DATA ALLDE_CLOUD_PROJECTS=$PROJ ALLDE_CLOUD_HOST=$BIND ALLDE_CLOUD_PORT=$PORT $NODE_BIN $DIR/server.cjs >>$DATA/stdout.log 2>&1 # allde-cloud-autostart"',
+		'    ( crontab -l 2>/dev/null | grep -v "# allde-cloud-autostart" || true; echo "$CRON_LINE" ) | crontab - >/dev/null 2>&1 && MODE=nohup-cron || true',
+		'  fi',
 		'fi',
 		'# Open host firewall automatically in direct mode (Oracle Cloud firewalld / Ubuntu ufw)',
 		'if [ "$BIND" = "0.0.0.0" ] && { [ "$(id -u)" -eq 0 ] || [ -n "$SUDO" ]; }; then',
@@ -1061,7 +1385,7 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 		'echo "OC_DEPLOY_RESULT MODE=$MODE PORT=$PORT TOKEN=$TOKEN"'
 	].join('\n');
 
-	const started = await runSshCommand(cfg, password, startScript, { timeoutMs: 90000 });
+	const started = await runSshCommand(effectiveCfg, password, startScript, { timeoutMs: 90000 });
 	const resMatch = /OC_DEPLOY_RESULT MODE=(\S+) PORT=(\d+) TOKEN=(\S+)/.exec(started.stdout);
 	if (!resMatch) {
 		throw new Error('云端服务启动未返回有效回执，请检查服务器日志');
@@ -1078,6 +1402,7 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 		remoteOs,
 		remoteArch,
 		remoteUid,
+		resolvedSshUser: envInfo.resolvedSshUser || normalizeSshTarget(effectiveCfg).user,
 		serverPlatform: remoteOs === 'Darwin' ? 'macos' : 'linux'
 	};
 }
@@ -1086,9 +1411,12 @@ async function controlRemoteService({ cfg, password, action }) {
 	const remotePort = Math.max(1024, Math.min(65530, Number(cfg.remotePort) || 8760));
 	const bindHost = cfg.transport === 'ssh-tunnel' ? '127.0.0.1' : '0.0.0.0';
 	const envInfo = await detectRemoteEnvironment(cfg, password);
+	const effectiveCfg = envInfo.resolvedSshUser && envInfo.resolvedSshUser !== normalizeSshTarget(cfg).user
+		? { ...cfg, sshUser: envInfo.resolvedSshUser }
+		: cfg;
 
 	if (envInfo.kind === 'windows') {
-		const { winDir, winData } = resolveWindowsRemoteDirs(cfg, envInfo);
+		const { winDir, winData } = resolveWindowsRemoteDirs(effectiveCfg, envInfo);
 		if (action === 'logs') {
 			const ps = [
 				`$log1 = ${psQuote(winData + '\\cloud-server.log')}`,
@@ -1097,7 +1425,7 @@ async function controlRemoteService({ cfg, password, action }) {
 				'elseif (Test-Path -LiteralPath $log2) { Get-Content -LiteralPath $log2 -Tail 120 -Encoding UTF8 }',
 				'else { Write-Output "(暂无日志)" }'
 			].join('\n');
-			const r = await runSshCommand(cfg, password, encodePowerShellCommand(ps), { timeoutMs: 25000 });
+			const r = await runSshCommand(effectiveCfg, password, encodePowerShellCommand(ps), { timeoutMs: 25000 });
 			return r.stdout;
 		}
 		if (action === 'stop') {
@@ -1109,7 +1437,7 @@ async function controlRemoteService({ cfg, password, action }) {
 				'}',
 				'Write-Output "STOPPED"'
 			].join('\n');
-			await runSshCommand(cfg, password, encodePowerShellCommand(ps), { timeoutMs: 25000 });
+			await runSshCommand(effectiveCfg, password, encodePowerShellCommand(ps), { timeoutMs: 25000 });
 			return 'Windows 云端服务已停止';
 		}
 		if (action === 'restart') {
@@ -1125,13 +1453,13 @@ async function controlRemoteService({ cfg, password, action }) {
 				'elseif (Test-Path -LiteralPath $runner) { Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = ("cmd.exe /c `"" + $runner + "`"") } | Out-Null }',
 				'Write-Output "RESTARTED"'
 			].join('\n');
-			await runSshCommand(cfg, password, encodePowerShellCommand(ps), { timeoutMs: 30000 });
+			await runSshCommand(effectiveCfg, password, encodePowerShellCommand(ps), { timeoutMs: 30000 });
 			return 'Windows 云端服务已重启';
 		}
 		throw new Error(`Unknown action: ${action}`);
 	}
 
-	let remoteDir = String(cfg.remoteDir || (envInfo.remoteOs === 'Darwin' ? '~/allde-cloud' : '/opt/allde-cloud')).trim() || '/opt/allde-cloud';
+	let remoteDir = String(effectiveCfg.remoteDir || (envInfo.remoteOs === 'Darwin' ? '~/allde-cloud' : '/opt/allde-cloud')).trim() || '/opt/allde-cloud';
 	if (/^[A-Za-z]:[\\/]/.test(remoteDir)) remoteDir = envInfo.remoteOs === 'Darwin' ? '~/allde-cloud' : '/opt/allde-cloud';
 	if (remoteDir.startsWith('~/') && envInfo.remoteHome) {
 		remoteDir = `${envInfo.remoteHome.replace(/\/+$/, '')}/${remoteDir.slice(2)}`;
@@ -1139,11 +1467,11 @@ async function controlRemoteService({ cfg, password, action }) {
 	if (envInfo.remoteUid !== '0' && remoteDir === '/opt/allde-cloud' && (!envInfo.hasPasswordlessSudo || envInfo.remoteOs === 'Darwin') && envInfo.remoteHome) {
 		remoteDir = `${envInfo.remoteHome.replace(/\/+$/, '')}/.allde-cloud`;
 	}
-	const remoteDataDir = String(cfg.remoteDataDir && !/^[A-Za-z]:[\\/]/.test(cfg.remoteDataDir) ? cfg.remoteDataDir : `${remoteDir}/data`).trim();
+	const remoteDataDir = String(effectiveCfg.remoteDataDir && !/^[A-Za-z]:[\\/]/.test(effectiveCfg.remoteDataDir) ? effectiveCfg.remoteDataDir : `${remoteDir}/data`).trim();
 
 	if (action === 'logs') {
 		const cmd = `if [ -f ${shQuote(remoteDataDir + '/cloud-server.log')} ]; then tail -n 120 ${shQuote(remoteDataDir + '/cloud-server.log')}; elif [ -f ${shQuote(remoteDataDir + '/stdout.log')} ]; then tail -n 120 ${shQuote(remoteDataDir + '/stdout.log')}; else echo "(暂无日志)"; fi`;
-		const r = await runSshCommand(cfg, password, cmd, { timeoutMs: 25000 });
+		const r = await runSshCommand(effectiveCfg, password, cmd, { timeoutMs: 25000 });
 		return r.stdout;
 	}
 	if (action === 'stop') {
@@ -1152,12 +1480,13 @@ async function controlRemoteService({ cfg, password, action }) {
 			'SUDO=""; [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1 && SUDO="sudo -n"',
 			'if [ "$(uname -s)" = "Darwin" ] && [ -f "$HOME/Library/LaunchAgents/com.allde.cloud-server.plist" ]; then launchctl bootout "gui/$(id -u)/com.allde.cloud-server" >/dev/null 2>&1 || launchctl unload "$HOME/Library/LaunchAgents/com.allde.cloud-server.plist" >/dev/null 2>&1 || true; fi',
 			'if command -v systemctl >/dev/null 2>&1 && [ -f /etc/systemd/system/allde-cloud.service ]; then $SUDO systemctl stop allde-cloud.service || true; fi',
+			'if command -v systemctl >/dev/null 2>&1 && [ -f "$HOME/.config/systemd/user/allde-cloud.service" ]; then systemctl --user stop allde-cloud.service >/dev/null 2>&1 || true; fi',
 			'if command -v rc-service >/dev/null 2>&1 && [ -f /etc/init.d/allde-cloud ]; then $SUDO rc-service allde-cloud stop || true; fi',
 			`NODE_BIN=$( [ -x ${shQuote(remoteDir + '/node-runtime/bin/node')} ] && echo ${shQuote(remoteDir + '/node-runtime/bin/node')} || command -v node || true )`,
 			`if [ -n "$NODE_BIN" ] && [ -f ${shQuote(remoteDir + '/server.cjs')} ]; then ALLDE_CLOUD_HOME=${shQuote(remoteDataDir)} "$NODE_BIN" ${shQuote(remoteDir + '/server.cjs')} --stop || true; fi`,
 			'echo STOPPED'
 		].join('\n');
-		await runSshCommand(cfg, password, cmd, { timeoutMs: 25000 });
+		await runSshCommand(effectiveCfg, password, cmd, { timeoutMs: 25000 });
 		return '云端服务已停止';
 	}
 	if (action === 'restart') {
@@ -1176,6 +1505,8 @@ async function controlRemoteService({ cfg, password, action }) {
 			'  $SUDO systemctl restart allde-cloud.service',
 			'elif command -v rc-service >/dev/null 2>&1 && [ -f /etc/init.d/allde-cloud ] && { [ "$(id -u)" -eq 0 ] || [ -n "$SUDO" ]; }; then',
 			'  $SUDO rc-service allde-cloud restart',
+			'elif command -v systemctl >/dev/null 2>&1 && [ -f "$HOME/.config/systemd/user/allde-cloud.service" ] && systemctl --user show-environment >/dev/null 2>&1; then',
+			'  systemctl --user restart allde-cloud.service',
 			'else',
 			`  NODE_BIN=$( [ -x "$DIR/node-runtime/bin/node" ] && echo "$DIR/node-runtime/bin/node" || command -v node )`,
 			'  ALLDE_CLOUD_HOME="$DATA" "$NODE_BIN" "$DIR/server.cjs" --stop >/dev/null 2>&1 || true',
@@ -1184,7 +1515,7 @@ async function controlRemoteService({ cfg, password, action }) {
 			'fi',
 			'echo RESTARTED'
 		].join('\n');
-		await runSshCommand(cfg, password, cmd, { timeoutMs: 30000 });
+		await runSshCommand(effectiveCfg, password, cmd, { timeoutMs: 30000 });
 		return '云端服务已重启';
 	}
 	throw new Error(`Unknown action: ${action}`);
@@ -1311,6 +1642,10 @@ module.exports = {
 	findLocalSshKeys,
 	findSshBinary,
 	findTarBinary,
+	prepareSafeSshKey,
+	extractCloudInitRedirectUser,
+	validatePosixPreflight,
+	isCnMirrorPreferred,
 	createAskpassHelper,
 	buildSshArgs,
 	clearKnownHostEntry,

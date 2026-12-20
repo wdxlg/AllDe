@@ -186,7 +186,7 @@ function activate(context) {
 			remoteDir: profile.remoteDir || '/opt/allde-cloud',
 			remotePort: profile.remotePort || 8760,
 			rdpPort: profile.rdpPort || 3389,
-			windowsBootstrapCmd: buildWindowsBootstrapCommand({ sshPort: profile.sshPort || 22 }),
+			windowsBootstrapCmd: buildWindowsBootstrapCommand({ sshPort: profile.sshPort || 22, mirrorRegion: (SERVER_PRESETS[profile.providerPreset] && SERVER_PRESETS[profile.providerPreset].mirrorRegion) || 'global' }),
 			detectedSshKeys: getCachedSshKeys(),
 			sshTunnelActive: sshTunnel.getStatus().active,
 			syncMode: cfg.syncMode,
@@ -233,7 +233,7 @@ function activate(context) {
 			remoteDir: profile.remoteDir || '/opt/allde-cloud',
 			remotePort: profile.remotePort || 8760,
 			rdpPort: profile.rdpPort || 3389,
-			windowsBootstrapCmd: buildWindowsBootstrapCommand({ sshPort: profile.sshPort || 22 }),
+			windowsBootstrapCmd: buildWindowsBootstrapCommand({ sshPort: profile.sshPort || 22, mirrorRegion: (SERVER_PRESETS[profile.providerPreset] && SERVER_PRESETS[profile.providerPreset].mirrorRegion) || 'global' }),
 			detectedSshKeys: findLocalSshKeys(),
 			sshTunnelActive: sshTunnel.getStatus().active,
 			syncMode: cfg.syncMode,
@@ -688,18 +688,27 @@ function activate(context) {
 					id: pid,
 					remoteDir: result.remoteDir || profile.remoteDir,
 					serverPlatform: result.serverPlatform || profile.serverPlatform,
+					...(result.resolvedSshUser && result.resolvedSshUser !== profile.sshUser ? { sshUser: result.resolvedSshUser } : {}),
 					...(profile.transport === 'direct' ? { serverUrl: `http://${profile.sshHost}:${result.remotePort}` } : {})
 				});
 				let health = await refreshHealth();
 				if (health && health.ok && health.vscodeServer && health.vscodeServer.enabled && !health.vscodeServer.ready) {
 					panel.deployLog('  云端网关已在线，正在等待远程宿主就绪（首次会自动下载 VS Code Server 并启用 AllDe 完整扩展能力）...');
-					const deadline = Date.now() + 60000;
+					const deadline = Date.now() + 180000;
 					let lastPhase = '';
+					let lastPctBucket = -1;
 					while (Date.now() < deadline && health && health.vscodeServer && !health.vscodeServer.ready) {
-						const ph = health.vscodeServer.phase || 'starting';
-						if (ph !== lastPhase) {
+						const vs = health.vscodeServer;
+						const ph = vs.phase || 'starting';
+						const pct = Number(vs.downloadPct) || 0;
+						const pctBucket = Math.floor(pct / 20);
+						if (ph !== lastPhase || (ph === 'downloading' && pct > 0 && pctBucket > lastPctBucket)) {
 							lastPhase = ph;
-							const phLabel = ph === 'downloading' ? '正在下载 VS Code Server...' : ph === 'extracting' ? '正在解压并注入 AllDe API 能力...' : ph === 'starting' ? '正在启动远程扩展宿主...' : ph;
+							if (ph === 'downloading') lastPctBucket = pctBucket;
+							const mbDone = vs.downloadedBytes ? `${(vs.downloadedBytes / (1024 * 1024)).toFixed(1)} MB` : '';
+							const mbTot = vs.totalBytes ? ` / ${(vs.totalBytes / (1024 * 1024)).toFixed(1)} MB` : '';
+							const dlDetail = pct > 0 ? ` (${pct}%${mbDone ? ', ' + mbDone + mbTot : ''})` : (mbDone ? ` (${mbDone})` : '');
+							const phLabel = ph === 'downloading' ? `正在下载 VS Code Server${dlDetail}...` : ph === 'extracting' ? '正在解压并注入 AllDe API 能力...' : ph === 'starting' ? '正在启动远程扩展宿主...' : ph;
 							panel.deployLog(`  [宿主] ${phLabel}`);
 						}
 						if (ph === 'error') break;
@@ -775,13 +784,15 @@ function activate(context) {
 			}
 		},
 		copyWinBootstrap: async (msg) => {
-			const cmd = buildWindowsBootstrapCommand({ sshPort: Number(msg.sshPort) || 22 });
+			const presetDef = msg.providerPreset ? SERVER_PRESETS[msg.providerPreset] : null;
+			const cmd = buildWindowsBootstrapCommand({ sshPort: Number(msg.sshPort) || 22, mirrorRegion: (presetDef && presetDef.mirrorRegion) || 'global' });
 			await vscode.env.clipboard.writeText(cmd);
-			panel.notify('ok', '已复制 Windows OpenSSH 一键初始化命令！去服务器 PowerShell（管理员）粘贴回车一次，回来点「一键部署并连接」即可。');
+			panel.notify('ok', '已复制 Windows OpenSSH 一键初始化命令（PowerShell / CMD 通用）！去服务器管理员终端粘贴回车一次，回来点「一键部署并连接」即可。');
 		},
 		openWinRdpBootstrap: async (msg) => {
 			const { profile, password } = await persistSshFromMsg(msg);
-			const cmd = buildWindowsBootstrapCommand({ sshPort: profile.sshPort || 22 });
+			const presetDef = profile.providerPreset ? SERVER_PRESETS[profile.providerPreset] : null;
+			const cmd = buildWindowsBootstrapCommand({ sshPort: profile.sshPort || 22, mirrorRegion: (presetDef && presetDef.mirrorRegion) || 'global' });
 			await vscode.env.clipboard.writeText(cmd);
 			const rdp = openWindowsRdpSession({
 				host: profile.sshHost,

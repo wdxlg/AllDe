@@ -141,6 +141,9 @@ function createVscodeServerManager({ baseDir, home, cfg, serverToken, serverToke
 	let stopping = false;
 	let ready = false;
 	let phase = cfg.disableVscodeServer ? 'disabled' : 'idle';
+	let downloadPct = 0;
+	let downloadedBytes = 0;
+	let totalBytes = 0;
 	let alldeLinked = false;
 	let proposedApiReady = false;
 	let proposedApiCount = 0;
@@ -201,25 +204,71 @@ function createVscodeServerManager({ baseDir, home, cfg, serverToken, serverToke
 		}
 	}
 
-	async function downloadFirstAvailable(urls) {
+	async function downloadFirstAvailableToFile(urls, destFile) {
 		const errs = [];
 		for (const url of urls) {
+			downloadedBytes = 0;
+			totalBytes = 0;
+			downloadPct = 0;
+			const ctrl = new AbortController();
+			let stallTimer = null;
+			const armStall = (ms) => {
+				if (stallTimer) clearTimeout(stallTimer);
+				stallTimer = setTimeout(() => ctrl.abort(new Error('download stalled')), ms);
+				stallTimer.unref?.();
+			};
 			try {
 				log(`[vscode-server] downloading from ${url}`);
-				const ctrl = new AbortController();
-				const timer = setTimeout(() => ctrl.abort(), 180000);
-				timer.unref?.();
+				armStall(45000);
+				const resp = await fetch(url, { redirect: 'follow', signal: ctrl.signal });
+				if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+				totalBytes = Number(resp.headers.get('content-length') || 0) || 0;
+				const tmpFile = `${destFile}.part`;
+				try { fs.rmSync(tmpFile, { force: true }); } catch { }
+				const out = fs.createWriteStream(tmpFile);
 				try {
-					const resp = await fetch(url, { redirect: 'follow', signal: ctrl.signal });
-					if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-					const buf = Buffer.from(await resp.arrayBuffer());
-					if (buf.length < 1024 * 1024) throw new Error(`Truncated archive (${buf.length} bytes)`);
-					return buf;
-				} finally {
-					clearTimeout(timer);
+					if (resp.body && typeof resp.body.getReader === 'function') {
+						const reader = resp.body.getReader();
+						while (true) {
+							armStall(45000);
+							const { done, value } = await reader.read();
+							if (done) break;
+							const chunk = Buffer.from(value);
+							downloadedBytes += chunk.length;
+							if (totalBytes > 0) downloadPct = Math.min(99, Math.round((downloadedBytes / totalBytes) * 100));
+							if (!out.write(chunk)) {
+								await new Promise((resolve, reject) => {
+									out.once('drain', resolve);
+									out.once('error', reject);
+								});
+							}
+						}
+					} else {
+						const buf = Buffer.from(await resp.arrayBuffer());
+						downloadedBytes = buf.length;
+						out.write(buf);
+					}
+					await new Promise((resolve, reject) => {
+						out.on('error', reject);
+						out.end(resolve);
+					});
+				} catch (streamErr) {
+					try { out.destroy(); } catch { }
+					try { fs.rmSync(tmpFile, { force: true }); } catch { }
+					throw streamErr;
 				}
+				const stat = fs.statSync(tmpFile);
+				if (stat.size < 1024 * 1024) {
+					try { fs.rmSync(tmpFile, { force: true }); } catch { }
+					throw new Error(`Truncated archive (${stat.size} bytes)`);
+				}
+				downloadPct = 100;
+				fs.renameSync(tmpFile, destFile);
+				return stat.size;
 			} catch (err) {
 				errs.push(`${url} -> ${err && err.message ? err.message : err}`);
+			} finally {
+				if (stallTimer) clearTimeout(stallTimer);
 			}
 		}
 		throw new Error(`Failed to download VS Code Server (${errs.join('; ')})`);
@@ -256,7 +305,7 @@ function createVscodeServerManager({ baseDir, home, cfg, serverToken, serverToke
 		const commit = cfg.vscodeServerCommit;
 		const candidateUrls = [
 			`https://update.code.visualstudio.com/commit:${commit}/${target.slug}/stable`,
-			...(target.filename ? [`https://vscode.cdn.azure.cn/stable/${commit}/${target.filename}`] : []),
+			...(target.filename ? [`https://vscode.download.prss.microsoft.com/dbazure/download/stable/${commit}/${target.filename}`] : []),
 			...(target.fallbackSlug ? [`https://update.code.visualstudio.com/commit:${commit}/${target.fallbackSlug}/stable`] : [])
 		];
 		const parentDir = path.dirname(serverDir);
@@ -265,8 +314,7 @@ function createVscodeServerManager({ baseDir, home, cfg, serverToken, serverToke
 		const extractStage = path.join(parentDir, `.extract-${commit.slice(0, 8)}-${process.pid}`);
 		fs.rmSync(extractStage, { recursive: true, force: true });
 		phase = 'downloading';
-		const buf = await downloadFirstAvailable(candidateUrls);
-		fs.writeFileSync(archiveFile, buf);
+		await downloadFirstAvailableToFile(candidateUrls, archiveFile);
 		try {
 			phase = 'extracting';
 			extractArchiveToDir(archiveFile, extractStage);
@@ -442,6 +490,9 @@ function createVscodeServerManager({ baseDir, home, cfg, serverToken, serverToke
 			running: !!child,
 			ready,
 			phase,
+			downloadPct,
+			downloadedBytes,
+			totalBytes,
 			alldeLinked,
 			proposedApiReady,
 			proposedApiCount,
