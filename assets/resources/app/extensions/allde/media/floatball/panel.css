@@ -290,6 +290,7 @@ body.light .lv-pill { color: #005fb8; }
   box-shadow: 0 10px 28px var(--shadow);
   z-index: 25;
   padding: 4px;
+  outline: none;
   transform-origin: top right;
   --pdy: -4px;
   animation: pop-down .16s cubic-bezier(.16, 1, .3, 1);
@@ -1043,9 +1044,11 @@ body.light .lv-pill { color: #005fb8; }
   font-size: 12.5px;
   line-height: normal;
   user-select: none;
+  outline: none;
   --pdy: 4px;
   animation: pop-up .15s cubic-bezier(.16, 1, .3, 1);
 }
+.ctxm:focus, .ctxm:focus-visible, .menu:focus, .menu:focus-visible, .oc-mp:focus, .oc-mp:focus-visible { outline: none; }
 .ctxm .it { display: flex; align-items: center; height: 26px; margin: 0 4px; padding: 0 8px 0 4px; border-radius: 6px; cursor: pointer; white-space: nowrap; transition: background-color .08s ease; }
 .ctxm .it:hover, .ctxm .it.open { background: var(--cx-sel); color: var(--cx-sel-fg); }
 .ctxm .ck { width: 20px; flex: none; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; }
@@ -1089,7 +1092,7 @@ body.light .lv-pill { color: #005fb8; }
 .oc-sw:focus-visible { outline: 1px solid var(--focus); outline-offset: 1px; }
 
 /* ---- 模型选择器：model-picker-unify-20261218 与 Chat 同一份实现（oc-model-picker.js 自带样式），这里只把面板主题色接进去 ---- */
-.oc-mp { --ocmp-bg: var(--menu); --ocmp-fg: var(--fg); --ocmp-muted: var(--muted); --ocmp-line: var(--border); --ocmp-border: var(--border); --ocmp-accent: var(--focus); --ocmp-hover: var(--hover); --ocmp-hover-fg: var(--fg); --ocmp-selected-bg: var(--hover); --ocmp-focus-bg: var(--cx-sel); --ocmp-focus-fg: var(--cx-sel-fg); --ocmp-input-bg: var(--input-bg); --ocmp-input-fg: var(--fg); --ocmp-input-border: var(--input-border); --ocmp-placeholder: var(--muted); --ocmp-icon: var(--muted); --ocmp-group-fg: var(--muted); --ocmp-shadow: var(--shadow); --ocmp-link: var(--link); --ocmp-warn: var(--warn); --ocmp-ok: var(--ok); --ocmp-tab-active: var(--focus); --vscode-cornerRadius-medium: 10px; box-shadow: 0 10px 28px var(--shadow) !important; }
+.oc-mp { --ocmp-bg: var(--menu); --ocmp-fg: var(--fg); --ocmp-muted: var(--muted); --ocmp-line: var(--border); --ocmp-border: var(--border); --ocmp-accent: var(--focus); --ocmp-hover: var(--hover); --ocmp-hover-fg: var(--fg); --ocmp-selected-bg: var(--hover); --ocmp-focus-bg: var(--cx-sel); --ocmp-focus-fg: var(--cx-sel-fg); --ocmp-input-bg: var(--input-bg); --ocmp-input-fg: var(--fg); --ocmp-input-border: var(--input-border); --ocmp-placeholder: var(--muted); --ocmp-icon: var(--muted); --ocmp-group-fg: var(--muted); --ocmp-shadow: var(--shadow); --ocmp-link: var(--link); --ocmp-warn: var(--warn); --ocmp-ok: var(--ok); --ocmp-tab-active: var(--focus); --vscode-cornerRadius-medium: 10px; box-shadow: 0 10px 28px var(--shadow) !important; outline: none; }
 .oc-mp .oc-mp-search { border-radius: 6px; }
 .oc-mp .oc-mp-row { border-radius: 6px; margin: 0 4px; padding: 0 8px; }
 

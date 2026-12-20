@@ -294,6 +294,10 @@ test("FloatBall live theme synchronization covers workbench IThemeService, IPC p
   assert.match(panelJs, /function applyPanelTheme\(kind,\s*tc\)/, "panel.js must apply comprehensive theme variables in applyPanelTheme");
   assert.match(panelJs, /fb\.on\("ocfb:theme"/, "panel.js must listen for live ocfb:theme IPC updates");
   assert.match(panelJs, /--vscode-quickInput-background/, "panel.js must bridge --vscode-* tokens for oc-model-picker and ink-editor");
+
+  const panelCss = read("assets/resources/app/extensions/allde/media/floatball/panel.css");
+  assert.match(panelCss, /\.ctxm\s*\{[^}]*outline:\s*none;/, "panel.css .ctxm must suppress Chromium default UA focus outline when openDrillMenu calls m.focus()");
+  assert.match(panelCss, /\.ctxm:focus-visible[^{]*\{\s*outline:\s*none;\s*\}/, "panel.css must suppress :focus-visible UA ring on .ctxm popup menu containers");
 });
 
 test("split-preview drag recovery and floating Bento card margins never clobber SplitView widths or trap fixed overlays", () => {
