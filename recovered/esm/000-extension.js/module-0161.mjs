@@ -423,10 +423,25 @@ function ocFastOption(protocol) {
   return { label: "Fast", body: protocol === "anthropic-messages" ? { speed: "fast" } : { service_tier: "priority" } };
 }
 function ocCapSnap(c) {
-  return { params: Array.isArray(c.params) && c.params.length ? c.params.map((x) => ({ ...x, options: [...(x.options || [])] })) : void 0, source: c.source, tiers: (c.tiers || []).map((x) => ({ label: x.label, value: x.value })), off: !!c.off, reasoning: c.reasoning === true ? true : c.reasoning === false ? false : void 0, mandatory: c.mandatory === true, defaultTier: c.defaultTier || void 0, contextWindow: c.contextWindow || void 0, maxTokens: c.maxTokens || void 0, image: typeof c.image === "boolean" ? c.image : void 0, arenaKind: c.arenaKind || void 0, arenaReady: typeof c.arenaReady === "boolean" ? c.arenaReady : void 0, arenaDesc: c.arenaDesc || void 0, upstreamModel: c.upstreamModel || void 0, pricing: c.pricing || void 0, fast: c.fast === true ? true : c.fast === false ? false : null, at: Date.now() };
+  return { params: Array.isArray(c.params) && c.params.length ? c.params.map((x) => ({ ...x, ...(Array.isArray(x.options) ? { options: [...x.options] } : {}) })) : void 0, source: c.source, tiers: (c.tiers || []).map((x) => ({ label: x.label, value: x.value })), off: !!c.off, reasoning: c.reasoning === true ? true : c.reasoning === false ? false : void 0, mandatory: c.mandatory === true, defaultTier: c.defaultTier || void 0, contextWindow: c.contextWindow || void 0, maxTokens: c.maxTokens || void 0, image: typeof c.image === "boolean" ? c.image : void 0, arenaKind: c.arenaKind || void 0, arenaReady: typeof c.arenaReady === "boolean" ? c.arenaReady : void 0, arenaDesc: c.arenaDesc || void 0, upstreamModel: c.upstreamModel || void 0, pricing: c.pricing || void 0, fast: c.fast === true ? true : c.fast === false ? false : null, at: Date.now() };
 }
 function ocApplyCapsMeta(meta, c, protocol) {
   const m = JSON.parse(JSON.stringify(meta || {}));
+  // 保留既有 paramGroups 的稳定 id，避免自动能力同步把用户已保存的 ocp:<id> 选择重置回默认值
+  const prevParamGroups = Array.isArray(m.paramGroups) ? m.paramGroups : [];
+  const prevGroupId = typeof prevParamGroups[0]?.id === "string" ? prevParamGroups[0].id : "g1";
+  const prevItemIdByTarget = new Map();
+  const prevItemIdByLabel = new Map();
+  for (const g of prevParamGroups) {
+    for (const it of Array.isArray(g?.items) ? g.items : []) {
+      if (!it || typeof it !== "object" || !it.id) continue;
+      const where = it.target?.in || "body";
+      const path = String(it.target?.path ?? it.key ?? "").trim();
+      if (path && !prevItemIdByTarget.has(`${where}:${path}`)) prevItemIdByTarget.set(`${where}:${path}`, String(it.id));
+      const label = String(it.label ?? "").trim();
+      if (label && !prevItemIdByLabel.has(label)) prevItemIdByLabel.set(label, String(it.id));
+    }
+  }
   m.official = ocCapSnap(c);
   if (m.auto === false) return m;
   m.auto = true;
@@ -439,7 +454,17 @@ function ocApplyCapsMeta(meta, c, protocol) {
   }
   if (c.fast === true) { m.extras = true; m.extraOptions = [ocFastOption(protocol)]; }
   m.params = false; m.paramOptions = []; m.paramGroups = [];
-  if (Array.isArray(c.params) && c.params.length) { m.params = true; m.paramGroups = ocNormalizeParamGroups({ paramGroups: [{ name: "\u63a5\u53e3\u53c2\u6570", items: c.params }] }); } // model-param-config-20261208
+  if (Array.isArray(c.params) && c.params.length) {
+    const itemsWithStableId = c.params.map((x) => {
+      const where = x?.target?.in || "body";
+      const path = String(x?.target?.path ?? x?.key ?? "").trim();
+      const label = String(x?.label ?? "").trim();
+      const preserved = (path && prevItemIdByTarget.get(`${where}:${path}`)) || (label && prevItemIdByLabel.get(label));
+      return preserved ? { ...x, id: preserved } : x;
+    });
+    m.params = true;
+    m.paramGroups = ocNormalizeParamGroups({ paramGroups: [{ id: prevGroupId, name: "\u63a5\u53e3\u53c2\u6570", items: itemsWithStableId }] });
+  } // model-param-config-20261208
   if (!m.contextWindow && c.contextWindow) m.contextWindow = c.contextWindow;
   if (!m.maxTokens && c.maxTokens) m.maxTokens = c.maxTokens;
   if (m.image === void 0 && typeof c.image === "boolean") m.image = c.image;

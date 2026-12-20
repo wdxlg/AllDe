@@ -252,8 +252,9 @@ function ocRemoteChatTarget(chats, widgets, lms, raw, originWidget) {
   const picked = () => widgetFor()?.input?.selectedLanguageModel?.get?.()?.identifier || state()?.selectedModel?.identifier || model.getRequests().at(-1)?.modelId || "";
   const read = (id) => {
     const input = widgetFor()?.input, st = state();
-    return { ...lms.getModelConfiguration?.(id), ...ocRemoteModelOptions.get(model)?.get(id),
-      ...(st?.selectedModel?.identifier === id ? st.modelConfiguration : undefined), ...input?.getModelConfiguration?.(id) };
+    return { ...lms.getModelConfiguration?.(id),
+      ...(st?.selectedModel?.identifier === id ? st.modelConfiguration : undefined),
+      ...ocRemoteModelOptions.get(model)?.get(id), ...input?.getModelConfiguration?.(id) };
   };
   function set(id, patch) {
     if (chats.getSession(uri) !== model) throw new Error("目标会话已关闭，请刷新后再试。");
@@ -456,7 +457,7 @@ function ocFbModelConfig(w, lms, id) {
   const toggles = [];
   for (const [key, s] of entries) {
     if (!s || s.group !== "ocToggle") continue;
-    toggles.push({ key, title: String(s.title ?? key), description: typeof s.description === "string" ? s.description : "", value: (cfg?.[key] ?? s.default) === "on" ? "on" : "off" });
+    toggles.push({ key, title: String(s.title ?? key), description: typeof s.description === "string" ? s.description : "", value: (cfg?.[key] ?? s.default) === "on" ? "on" : "off", defaultValue: s.default === "on" ? "on" : "off" });
   }
   if (toggles.length) out.sections.push({ group: "ocToggle", title: "\u989D\u5916\u914D\u7F6E", toggles });
 
@@ -1069,6 +1070,18 @@ CommandsRegistry.registerCommand("allde.chat.floatBall", async (accessor, args) 
     return { ok: true, busy: !!model.requestInProgress?.get?.(), requests: JSON.parse(JSON.stringify(reqs)) };
   }
   if (action === "effort" || action === "modelConfig") {
+    if (action === "modelConfig" && a.virtualConfig && typeof a.virtualConfig === "object" && !Array.isArray(a.virtualConfig)) {
+      const id = typeof a.model === "string" && a.model ? a.model : "";
+      if (id && !lms.lookupLanguageModel(id) && !lms.hasResolvedVendor?.("allde")) {
+        try { await lms.selectLanguageModels?.({ vendor: "allde" }); } catch {}
+      }
+      const curCfg = { ...a.virtualConfig };
+      if (a.set && typeof a.set === "object" && a.set.key) {
+        if (!id) throw new Error("未选择模型。");
+        curCfg[a.set.key] = ocRemoteOption(lms, id, a.set.key, a.set.value);
+      }
+      return ocFbModelConfig({ input: { getModelConfiguration: () => curCfg } }, lms, id);
+    }
     const target = ocRemoteChatTarget(chatService, widgetService, lms, a.sessionResource);
     const id = typeof a.model === "string" && a.model ? a.model : target?.picked() || "";
     if (id && !lms.lookupLanguageModel(id) && !lms.hasResolvedVendor?.("allde")) {

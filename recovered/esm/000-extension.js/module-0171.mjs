@@ -1704,13 +1704,24 @@ function ocParamValue(p, raw) {
 }
 function ocApplyParamSelection(base, modelConfiguration, resolved) {
   // model-param-config-20261208: 按当前选择算出请求体 / 请求头 / URL 参数；必填没填、值不对时记下来，发送前报错
+  // service_tier 在 PROTECTED_REQUEST_KEYS 里会被 safeExtraBody / ocWithModelExtras 过滤，需同步提到 serviceTier / ocExtraServiceTier
   const groups = base.ocParamGroups;
   if (!groups?.length || base.codex) return resolved;
   const r = ocResolveParamRequest(groups, modelConfiguration ?? {}, { reasoning: { label: resolved.reasoningTierLabel ?? stringValue(modelConfiguration?.reasoningEffort), value: resolved.reasoningEffort } });
+  const paramBody = { ...r.body };
+  let hasParamServiceTier = false;
+  let paramServiceTier;
+  if (Object.prototype.hasOwnProperty.call(paramBody, "service_tier")) {
+    hasParamServiceTier = true;
+    const rawTier = stringValue(paramBody.service_tier);
+    paramServiceTier = rawTier && rawTier !== "default" ? rawTier : void 0;
+    delete paramBody.service_tier;
+  }
   return {
     ...resolved,
-    ...Object.keys(r.body).length ? { extraBody: ocDeepMerge(resolved.extraBody ?? {}, r.body) } : {},
-    ocParamBody: r.body,
+    ...Object.keys(paramBody).length ? { extraBody: ocDeepMerge(resolved.extraBody ?? {}, paramBody) } : {},
+    ...hasParamServiceTier ? { serviceTier: paramServiceTier, ocExtraServiceTier: paramServiceTier } : {},
+    ocParamBody: paramBody,
     ocParamHeaders: r.headers,
     ocParamQuery: r.query,
     ocParamMissing: r.missing,
@@ -2946,7 +2957,7 @@ var AllDeLanguageModelProvider = class {
           ...config2.topP !== void 0 ? { top_p: config2.topP } : {},
           ...config2.parallelToolCalls !== void 0 ? { parallel_tool_calls: config2.parallelToolCalls } : {},
           ...config2.maxToolCalls !== void 0 ? { max_tool_calls: config2.maxToolCalls } : {},
-          ...config2.serviceTier ? { service_tier: config2.serviceTier } : {},
+          ...config2.serviceTier && config2.serviceTier !== "default" ? { service_tier: config2.serviceTier } : {},
           ...config2.store !== void 0 ? { store: config2.store } : {},
           ...config2.truncation ? { truncation: config2.truncation } : {},
           ...config2.promptCacheKey ? { prompt_cache_key: config2.promptCacheKey } : {},

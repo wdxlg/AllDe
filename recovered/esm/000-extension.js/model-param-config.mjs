@@ -24,7 +24,38 @@ const num = (v) => {
   const n = Number(v);
   return Number.isFinite(n) ? n : void 0;
 };
-const rid = () => Math.random().toString(36).slice(2, 10);
+function ocStableHash36(seed) {
+  let h = 2166136261;
+  const s = String(seed ?? "");
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h.toString(36).padStart(6, "0").slice(0, 8);
+}
+export function ocStableParamId(where, path, label, seenIds = new Set()) {
+  const slug = String(path || label || "p").replace(/[^A-Za-z0-9_-]/g, "_").replace(/_+/g, "_").replace(/^_|_$/g, "").slice(0, 12) || "p";
+  const hash = ocStableHash36(`${where || "body"}:${path || ""}:${path ? "" : (label || "")}`);
+  const base = `${slug}_${hash}`.slice(0, 24);
+  if (!seenIds.has(base)) return base;
+  for (let n = 2; n < 1000; n++) {
+    const suf = `_${n}`;
+    const cand = base.slice(0, 24 - suf.length) + suf;
+    if (!seenIds.has(cand)) return cand;
+  }
+  return `p_${ocStableHash36(`${base}:${seenIds.size}`)}`.slice(0, 24);
+}
+export function ocStableGroupId(index, name, seenIds = new Set()) {
+  const base = `g${index + 1}`;
+  if (!seenIds.has(base)) return base;
+  const hash = `g_${ocStableHash36(`${index}:${name || ""}`)}`.slice(0, 24);
+  if (!seenIds.has(hash)) return hash;
+  for (let n = 2; n < 1000; n++) {
+    const cand = `g${index + 1}_${n}`;
+    if (!seenIds.has(cand)) return cand;
+  }
+  return `g_${seenIds.size + 1}`;
+}
 
 export function ocParamPathValid(where, path) {
   if (!path) return false;
@@ -80,7 +111,7 @@ export function ocNormalizeParamItem(raw, seenIds = new Set()) {
   const where = ["body", "header", "query"].includes(t.in) ? t.in : "body";
   const path = str(t.path ?? raw.key ?? raw.name, 120);
   let id = str(raw.id, 24).replace(/[^A-Za-z0-9_-]/g, "");
-  if (!id || seenIds.has(id)) id = rid();
+  if (!id || seenIds.has(id)) id = ocStableParamId(where, path, label, seenIds);
   seenIds.add(id);
   const legacyType = raw.type === "integer" ? "number" : raw.type;
   const valueType = VALUE_TYPES.includes(raw.valueType) ? raw.valueType
@@ -145,10 +176,11 @@ export function ocNormalizeParamGroups(meta) {
   if (!rawGroups.length && Array.isArray(m.paramOptions) && m.paramOptions.length) rawGroups = [{ name: "配置", items: m.paramOptions }];
   const out = [], ids = new Set(), gids = new Set(), labels = new Set();
   let total = 0;
-  for (const g of rawGroups) {
+  for (let gi = 0; gi < rawGroups.length; gi++) {
+    const g = rawGroups[gi];
     if (!g || typeof g !== "object") continue;
     let gid = str(g.id, 24).replace(/[^A-Za-z0-9_-]/g, "");
-    if (!gid || gids.has(gid)) gid = rid();
+    if (!gid || gids.has(gid)) gid = ocStableGroupId(gi, g.name, gids);
     gids.add(gid);
     const items = [];
     for (const raw of Array.isArray(g.items) ? g.items : []) {
@@ -499,15 +531,16 @@ const PG_OPS=[["eq","等于"],["ne","不等于"],["in","属于"],["nin","不属�
 const PG_BODY_RE=/^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*$/,PG_HEADER_RE=/^[A-Za-z0-9!#$%&'*+.^_|~-]{1,80}$/,PG_QUERY_RE=/^[A-Za-z0-9_.\-\[\]]{1,80}$/;
 const PG_PROT_H=["content-type","content-length","accept","host","connection","transfer-encoding"];
 function pgRid(){return Math.random().toString(36).slice(2,10);}
+function pgStableId(where,path,label){let h=2166136261;const s=String(where||"body")+":"+String(path||"")+":"+(path?"":String(label||""));for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)>>>0;}const slug=String(path||label||"p").replace(/[^A-Za-z0-9_-]/g,"_").replace(/_+/g,"_").replace(/^_|_$/g,"").slice(0,12)||"p";return (slug+"_"+h.toString(36).padStart(6,"0").slice(0,8)).slice(0,24);}
 function pgOpts(raw){const list=Array.isArray(raw)?raw:typeof raw==="string"&&raw.trim()?raw.split(/[,，\n]/):[];const out=[];list.forEach(x=>{const o=x&&typeof x==="object"?{label:String(x.label??x.title??x.value??""),value:String(x.value??x.label??"")}:{label:String(x??"").trim(),value:String(x??"").trim()};out.push(o);});return out;}
 function pgNormItem(x){x=x||{};const options=pgOpts(x.options??x.items??x.enum).filter(o=>o.label||o.value);let control=PG_CTRL_NAME[x.control]?x.control:"";if(!control){if(x.mode==="select"||(x.mode!=="input"&&options.length))control="single";else if(x.type==="boolean")control="switch";else if(x.type==="number"||x.type==="integer")control="number";else control="text";}
-const t=x.target&&typeof x.target==="object"?x.target:{};const it={id:String(x.id||"")||pgRid(),label:String(x.label??x.key??"").trim(),help:String(x.help??x.description??""),control,target:{in:["header","query"].includes(t.in)?t.in:"body",path:String(t.path??x.key??"")},valueType:x.valueType||(control==="number"?"number":control==="switch"?"boolean":control==="json"?"json":["number","boolean"].includes(x.type)?x.type:"string"),required:x.required===true,quick:x.quick!==false,when:Array.isArray(x.when)?x.when.map(c=>({ref:String(c.ref||""),op:c.op||"eq",value:String(c.value??"")})):[],default:x.default===undefined||x.default===null?"":String(x.default)};
+const t=x.target&&typeof x.target==="object"?x.target:{};const w=["header","query"].includes(t.in)?t.in:"body";const p=String(t.path??x.key??"");const lb=String(x.label??x.key??"").trim();const it={id:String(x.id||"").replace(/[^A-Za-z0-9_-]/g,"").slice(0,24)||(p?pgStableId(w,p,lb):pgRid()),label:lb,help:String(x.help??x.description??""),control,target:{in:w,path:p},valueType:x.valueType||(control==="number"?"number":control==="switch"?"boolean":control==="json"?"json":["number","boolean"].includes(x.type)?x.type:"string"),required:x.required===true,quick:x.quick!==false,when:Array.isArray(x.when)?x.when.map(c=>({ref:String(c.ref||""),op:c.op||"eq",value:String(c.value??"")})):[],default:x.default===undefined||x.default===null?"":String(x.default)};
 it.options=options;it.min=x.min===undefined||x.min===null?"":String(x.min);it.max=x.max===undefined||x.max===null?"":String(x.max);it.step=x.step===undefined||x.step===null?"":String(x.step);it.unit=String(x.unit||"");it.numberStyle=x.numberStyle||"";
 it.onValue=x.onValue===undefined?"true":String(x.onValue);it.offValue=x.offValue===undefined?"false":String(x.offValue);it.accept=x.accept===undefined?"image/*":String(x.accept);it.fileAs=x.fileAs||"dataUrl";return it;}
 // 编辑时用一个平铺列表；模型的 paramGroups 被整体换掉（套用官方能力、清空）时重新读取
 function pgList(m){if(m._pgSrc!==m.paramGroups||!m.paramItems){m._pgSrc=m.paramGroups;m.paramItems=(m.paramGroups||[]).flatMap(g=>(g&&g.items)||[]).map(pgNormItem);}return m.paramItems;}
-function pgMigrate(m){if((!Array.isArray(m.paramGroups)||!m.paramGroups.length)&&Array.isArray(m.paramOptions)&&m.paramOptions.length)m.paramGroups=[{name:"配置",items:m.paramOptions}];delete m.paramOptions;m.paramItems=null;pgList(m);}
-function pgFromCap(list){return [{id:pgRid(),name:"配置",items:(list||[]).map(pgNormItem)}];}
+function pgMigrate(m){if((!Array.isArray(m.paramGroups)||!m.paramGroups.length)&&Array.isArray(m.paramOptions)&&m.paramOptions.length)m.paramGroups=[{id:"g1",name:"配置",items:m.paramOptions}];delete m.paramOptions;m.paramItems=null;pgList(m);}
+function pgFromCap(list){return [{id:"g1",name:"配置",items:(list||[]).map(pgNormItem)}];}
 function pgSummary(m){const a=pgList(m).map(x=>x.label);return a.length?"配置 "+a.join(" / "):"";}
 function pgPathOk(where,p){if(!p)return false;if(where==="header")return PG_HEADER_RE.test(p)&&!PG_PROT_H.includes(p.toLowerCase());if(where==="query")return PG_QUERY_RE.test(p);return PG_BODY_RE.test(p);}
 function pgCheck(m){const seen=new Set(),list=pgList(m);for(const it of list){const l=String(it.label||"").trim();if(!l)return "有配置没填配置名";if(seen.has(l))return "配置「"+l+"」重复";seen.add(l);const p=String(it.target.path||"").trim();

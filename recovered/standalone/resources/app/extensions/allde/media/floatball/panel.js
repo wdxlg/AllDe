@@ -539,11 +539,13 @@
   function newChat() { openChat(""); $("input").focus(); }
 
   // ---------- 主题（跟随 AllDe） ----------
+  let stateWriteGen = 0, stateWriting = 0;
   async function loadState() {
-    const owner = panelOwner(), seq = ++stateSeq;
+    if (stateWriting > 0) return;
+    const owner = panelOwner(), seq = ++stateSeq, wg = stateWriteGen;
     try {
       const st = await api("/fb/api/state" + (owner.key ? "?key=" + owner.key : ""));
-      if (!onPanel(owner) || seq !== stateSeq) return;
+      if (!onPanel(owner) || seq !== stateSeq || stateWriting > 0 || wg !== stateWriteGen) return;
       if (!S.bannerConn) banner("");
       if (st.sessionEnded && owner.key && !S.sending) { newChat(); return; }
       S.st = st;
@@ -1030,16 +1032,17 @@
     renderSessionBtn();
     loadCfg();
   }
-  let cfgSeq = 0;
+  let cfgSeq = 0, cfgWriteGen = 0, cfgWriting = 0;
   async function loadCfg() {
-    const m = curModel(), seq = ++cfgSeq, owner = panelOwner();
+    if (cfgWriting > 0) return;
+    const m = curModel(), seq = ++cfgSeq, wg = cfgWriteGen, owner = panelOwner();
     if (!m) { S.cfg = null; renderCfg(); return; }
     try {
       const r = await api("/fb/api/model-config?model=" + encodeURIComponent(m.identifier) + (owner.key ? "&key=" + owner.key : ""));
-      if (!onPanel(owner) || seq !== cfgSeq) return;
+      if (!onPanel(owner) || seq !== cfgSeq || cfgWriting > 0 || wg !== cfgWriteGen) return;
       S.cfg = r && r.model === m.identifier ? r : null;
       if (viewer && !owner.key && S.cfg) applyDraftOptions(S.cfg);
-    } catch { if (seq === cfgSeq) S.cfg = null; }
+    } catch { if (seq === cfgSeq && cfgWriting === 0 && wg === cfgWriteGen) S.cfg = null; }
     renderCfg();
   }
   function cfgLabel(sec) { const o = (sec.options || []).find((x) => String(x.value) === String(sec.value)); return o ? o.label : (sec.value == null ? "" : String(sec.value)); }
@@ -1090,12 +1093,16 @@
       const v = typeof value === "boolean" ? (value ? "on" : "off") : value;
       draftOptions.set(model, { ...draftOptions.get(model), [key]: v }); applyDraftOptions(S.cfg); renderCfg(); return true;
     }
+    const seq = ++cfgSeq;
+    cfgWriteGen++;
+    cfgWriting++;
     try {
       const r = await api("/fb/api/setting", { what: "modelConfig", chatKey: owner.key || "", model, key, value });
-      if (!onPanel(owner)) return false;
+      if (!onPanel(owner) || seq !== cfgSeq) return false;
       if (r.config && r.config.model === curModel()?.identifier) { S.cfg = r.config; renderCfg(); }
       return true;
     } catch (e) { toast(e.message, true); loadCfg(); return false; }
+    finally { cfgWriting = Math.max(0, cfgWriting - 1); }
   }
   function askInlineInput(anchor, opts) {
     closeCtxm();
@@ -1541,6 +1548,7 @@
     return f && Array.isArray(f.children) ? f.children : null;
   }
   async function runSessionPermItem(owner, id) {
+    stateWriteGen++; stateWriting++;
     try {
       const r = await api("/fb/api/setting", { what: "permMenu", chatKey: owner.key, id });
       if (!onPanel(owner)) return;
@@ -1551,34 +1559,42 @@
       }
       renderSessionBtn();
     } catch (e) { toast(e.message, true); await loadState(); }
+    finally { stateWriting = Math.max(0, stateWriting - 1); }
   }
   async function setSessionPersona(owner, pid) {
+    stateWriteGen++; stateWriting++;
     try {
       await api("/fb/api/setting", { what: "persona", chatKey: owner.key, value: pid });
       if (S.st) S.st.persona = pid;
       renderSessionBtn();
     } catch (e) { toast(e.message, true); await loadState(); }
+    finally { stateWriting = Math.max(0, stateWriting - 1); }
   }
   async function setSessionSubagent(owner, patch) {
+    stateWriteGen++; stateWriting++;
     try {
       const r = await api("/fb/api/setting", { what: "subagents", chatKey: owner.key, patch });
       if (S.st && r?.subagents) S.st.subagents = r.subagents;
       renderSessionBtn();
     } catch (e) { toast(e.message, true); await loadState(); }
+    finally { stateWriting = Math.max(0, stateWriting - 1); }
   }
   async function setSessionWorkspace(owner, entry) {
+    stateWriteGen++; stateWriting++;
     try {
       const r = await api("/fb/api/setting", { what: "workspace", key: owner.key, value: entry });
       if (S.st && r?.workspace) S.st.workspace = r.workspace;
       renderSessionBtn();
     } catch (e) { toast(e.message, true); await loadState(); }
+    finally { stateWriting = Math.max(0, stateWriting - 1); }
   }
   let subFixedCfgCache = { model: "", sections: [] };
-  async function ensureSubFixedCfg(modelRef) {
+  async function ensureSubFixedCfg(modelRef, curCfg) {
     const id = modelRef ? `${modelRef.vendor}/${modelRef.id}` : "";
     if (!id) { subFixedCfgCache = { model: "", sections: [] }; return subFixedCfgCache; }
+    const cfgObj = curCfg && typeof curCfg === "object" ? curCfg : ((S.st?.subagents?.modelConfig && typeof S.st.subagents.modelConfig === "object") ? S.st.subagents.modelConfig : {});
     try {
-      const r = await api("/fb/api/setting", { what: "subagentModelConfig", model: id });
+      const r = await api("/fb/api/setting", { what: "subagentModelConfig", model: id, config: cfgObj });
       subFixedCfgCache = { model: id, sections: Array.isArray(r?.sections) ? r.sections : [] };
     } catch { subFixedCfgCache = { model: id, sections: [] }; }
     return subFixedCfgCache;
@@ -1724,7 +1740,7 @@
                 onSelect: async (picked) => {
                   const ref = { vendor: picked.vendor, id: picked.id, name: picked.name || picked.id };
                   await setSessionSubagent(owner, { modelMode: "fixed", model: ref, modelConfig: {}, modelConfigSummary: "" });
-                  await ensureSubFixedCfg(ref);
+                  await ensureSubFixedCfg(ref, {});
                   closeModelPicker();
                 }
               });
@@ -1738,7 +1754,8 @@
               () => subFixedCfgCache.sections,
               async (k, val) => {
                 try {
-                  const r = await api("/fb/api/setting", { what: "subagentModelConfig", model: fixedId, set: { key: k, value: val } });
+                  const baseCfg = (S.st?.subagents?.modelConfig && typeof S.st.subagents.modelConfig === "object") ? S.st.subagents.modelConfig : {};
+                  const r = await api("/fb/api/setting", { what: "subagentModelConfig", model: fixedId, config: baseCfg, set: { key: k, value: val } });
                   subFixedCfgCache = { model: fixedId, sections: Array.isArray(r?.sections) ? r.sections : [] };
                   const sum = summarizeCfgSections(subFixedCfgCache.sections).summary;
                   const cfgMap = {};

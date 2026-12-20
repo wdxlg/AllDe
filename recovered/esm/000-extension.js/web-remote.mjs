@@ -1220,35 +1220,48 @@ function ocCreateWebRemoteCore(deps) {
     defaultValue: ctlClip(s.defaultValue, 100),
     options: (Array.isArray(s.options) ? s.options : []).slice(0, 24).map((o) => ({ value: ctlClip(o?.value, 100), label: String(o?.label ?? "").slice(0, 100), description: String(o?.description || "").slice(0, 300) }))
   } : null;
-  const ctlModelConfig = (mc) => mc && typeof mc === "object" && typeof mc.model === "string" ? {
-    model: mc.model.slice(0, 300),
-    modelName: String(mc.modelName || "").slice(0, 200),
-    effort: ctlCfgSection(mc.effort),
-    speed: ctlCfgSection(mc.speed),
-    tokens: ctlCfgSection(mc.tokens),
-    toggles: (Array.isArray(mc.toggles) ? mc.toggles : []).slice(0, 24).map((t) => ({
-      key: String(t?.key || "").slice(0, 100),
-      title: String(t?.title || "").slice(0, 100),
-      description: String(t?.description || "").slice(0, 300),
-      on: !!t?.on,
-      defaultOn: !!t?.defaultOn
-    })),
-    params: (Array.isArray(mc.params) ? mc.params : []).slice(0, 32).map((p) => ({
-      key: String(p?.key || "").slice(0, 100),
-      title: String(p?.title || "").slice(0, 100),
-      description: String(p?.description || "").slice(0, 300),
-      control: String(p?.control || "text").slice(0, 30),
-      required: !!p?.required,
-      value: ctlClip(p?.value, 4000),
-      defaultValue: ctlClip(p?.defaultValue, 4000),
-      shown: String(p?.shown || "").slice(0, 120),
-      unit: String(p?.unit || "").slice(0, 30),
-      min: typeof p?.min === "number" ? p.min : void 0,
-      max: typeof p?.max === "number" ? p.max : void 0,
-      step: typeof p?.step === "number" ? p.step : void 0,
-      options: (Array.isArray(p?.options) ? p.options : []).slice(0, 24).map((o) => ({ value: ctlClip(o?.value, 200), label: String(o?.label ?? "").slice(0, 100), description: String(o?.description || "").slice(0, 300) }))
-    }))
-  } : null;
+  const ctlModelConfig = (mc) => {
+    if (!mc || typeof mc !== "object" || typeof mc.model !== "string") return null;
+    const secs = Array.isArray(mc.sections) ? mc.sections : null;
+    const rawEffort = mc.effort || secs?.find((s) => s && s.group === "navigation") || null;
+    const rawSpeed = mc.speed || secs?.find((s) => s && s.group === "speed") || null;
+    const rawTokens = mc.tokens || secs?.find((s) => s && s.group === "tokens") || null;
+    const rawToggles = Array.isArray(mc.toggles)
+      ? mc.toggles
+      : (secs ? secs.filter((s) => s && s.group === "ocToggle").flatMap((s) => Array.isArray(s.toggles) ? s.toggles : []) : []);
+    const rawParams = Array.isArray(mc.params)
+      ? mc.params
+      : (secs ? secs.filter((s) => s && s.group === "ocParam") : []);
+    return {
+      model: mc.model.slice(0, 300),
+      modelName: String(mc.modelName || "").slice(0, 200),
+      effort: ctlCfgSection(rawEffort),
+      speed: ctlCfgSection(rawSpeed),
+      tokens: ctlCfgSection(rawTokens),
+      toggles: rawToggles.slice(0, 24).map((t) => ({
+        key: String(t?.key || "").slice(0, 100),
+        title: String(t?.title || "").slice(0, 100),
+        description: String(t?.description || "").slice(0, 300),
+        on: typeof t?.on === "boolean" ? t.on : t?.value === "on",
+        defaultOn: typeof t?.defaultOn === "boolean" ? t.defaultOn : t?.defaultValue === "on"
+      })),
+      params: rawParams.slice(0, 32).map((p) => ({
+        key: String(p?.key || "").slice(0, 100),
+        title: String(p?.rawTitle || p?.title || "").slice(0, 100),
+        description: String(p?.description || "").slice(0, 300),
+        control: String(p?.control || "text").slice(0, 30),
+        required: !!p?.required,
+        value: ctlClip(p?.value, 4000),
+        defaultValue: ctlClip(p?.defaultValue, 4000),
+        shown: String(p?.shown || "").slice(0, 120),
+        unit: String(p?.unit || "").slice(0, 30),
+        min: typeof p?.min === "number" ? p.min : void 0,
+        max: typeof p?.max === "number" ? p.max : void 0,
+        step: typeof p?.step === "number" ? p.step : void 0,
+        options: (Array.isArray(p?.options) ? p.options : []).slice(0, 24).map((o) => ({ value: ctlClip(o?.value, 200), label: String(o?.label ?? "").slice(0, 100), description: String(o?.description || "").slice(0, 300) }))
+      }))
+    };
+  };
   const ctlError = (e) => {
     const m = e instanceof Error ? e.message : String(e);
     if (/command .*allde\.chat\.webChatControl.* not found/i.test(m)) return new OcWrHttpError(503, "电脑上的 AllDe 还是旧版本：重载窗口（或重启 AllDe）后才能用。");
@@ -1726,9 +1739,9 @@ function ocCreateWebRemoteCore(deps) {
       const value = body.value;
       if (!cfgKey || !(typeof value === "string" || typeof value === "number" || typeof value === "boolean")) throw new OcWrHttpError(400, "缺少模型配置项。");
       const { resource } = await sessionTarget(body.key);
-      let modelConfig;
+      let ctrlRes;
       try {
-        modelConfig = await deps.chat.control({
+        ctrlRes = await deps.chat.control({
           action: "modelConfig",
           sessionResource: resource,
           model: typeof body.model === "string" ? body.model.slice(0, 300) : "",
@@ -1737,7 +1750,9 @@ function ocCreateWebRemoteCore(deps) {
       } catch (e) { throw ctlError(e); }
       ctlBust();
       log(`model config ${cfgKey} -> ${String(value).slice(0, 40)}`);
-      return sendJson(response, 200, { ok: true, modelConfig: ctlModelConfig(modelConfig), effort: ctlEffort(modelConfig?.effort ? { ...modelConfig.effort, model: modelConfig.model, modelName: modelConfig.modelName } : null) });
+      const rawMc = ctrlRes?.modelConfig && typeof ctrlRes.modelConfig === "object" ? ctrlRes.modelConfig : ctrlRes;
+      const rawEff = ctrlRes?.effort && typeof ctrlRes.effort === "object" ? ctrlRes.effort : (rawMc?.effort ? { ...rawMc.effort, model: rawMc.model, modelName: rawMc.modelName } : null);
+      return sendJson(response, 200, { ok: true, modelConfig: ctlModelConfig(rawMc), effort: ctlEffort(rawEff) });
     }
     const m = /^\/([a-f0-9]{64})(\/(stream|send|stop|checkpoint|branch|workspace|op))?$/.exec(rest);
     if (!m) throw new OcWrHttpError(404, "未知接口。");

@@ -719,7 +719,8 @@ function ocRegisterFloatBall(context, output2) {
       if (what === "subagentModelConfig") {
         const modelId = typeof body.model === "string" ? body.model.slice(0, 300) : "";
         if (!modelId) return sendJson(res, 200, { sections: [] });
-        const r = await exec("allde.chat.floatBall", { action: "modelConfig", sessionResource: "", model: modelId, ...(body.set ? { set: body.set, persistDefault: true } : {}) });
+        const virtualConfig = body.config && typeof body.config === "object" && !Array.isArray(body.config) ? body.config : {};
+        const r = await exec("allde.chat.floatBall", { action: "modelConfig", sessionResource: "", model: modelId, virtualConfig, ...(body.set ? { set: body.set } : {}) });
         stateCache = { at: 0, p: null };
         return sendJson(res, 200, r || { sections: [] });
       }
@@ -741,7 +742,7 @@ function ocRegisterFloatBall(context, output2) {
         return sendJson(res, 200, { ok: true, effort: r || null });
       }
       if (what === "modelConfig") {
-        const cKey = body.chatKey || body.key || "";
+        const cKey = typeof body.chatKey === "string" ? body.chatKey : "";
         const resource = cKey && temporary?.key === cKey ? temporary.sessionResource : "";
         const r = await exec("allde.chat.floatBall", { action: "modelConfig", sessionResource: resource, model: typeof body.model === "string" ? body.model.slice(0, 400) : "", set: { key: String(body.key || "").slice(0, 200), value: body.value }, persistDefault: true });
         stateCache = { at: 0, p: null };

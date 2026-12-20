@@ -3045,13 +3045,15 @@ window.OC_MP_EXTERNAL_CSS = true;
     return b.focused && !!b.eligible && b.models > 0;
   }
   const ctlSigOf = (r) => r && r.supported ? [r.key, r.checkpoints, r.checkpoint, r.canRedo, r.editing, r.loaded, r.branch ? [r.branch.enabled, r.branch.models, r.branch.focused, r.branch.eligible].join(",") : "-"].join("|") : "x";
+  let ctlWriteGen = 0, ctlWriting = 0;
   async function loadCtl() {
     const owner = viewToken(), key = owner.key;
-    if (!key || S.ctlBusy?.epoch === owner.epoch) return;
+    if (!key || S.ctlBusy?.epoch === owner.epoch || ctlWriting > 0) return;
+    const wg = ctlWriteGen;
     S.ctlBusy = owner;
     try {
       const r = await api("sessions/control" + (key ? "?key=" + key : ""));
-      if (!sameView(owner) || S.ctlBusy !== owner) return;
+      if (!sameView(owner) || S.ctlBusy !== owner || ctlWriting > 0 || wg !== ctlWriteGen) return;
       r.key = key;
       const sig = ctlSigOf(r), changed = sig !== S.ctlSig;
       S.ctl = r; S.ctlSig = sig;
@@ -3272,6 +3274,8 @@ window.OC_MP_EXTERNAL_CSS = true;
   }
   async function setModelCfg(owner, model, cfgKey, v, msg) {
     const cfg = modelConfigInfo(); if (!actionView(owner) || cfg?.model !== model) return;
+    ctlWriteGen++;
+    ctlWriting++;
     try {
       const r = await api("sessions/control/model-config", { method: "POST", body: { key: owner.key, model, cfgKey, value: v } });
       if (!sameView(owner) || modelConfigInfo()?.model !== model) return;
@@ -3282,6 +3286,7 @@ window.OC_MP_EXTERNAL_CSS = true;
       }
       status((msg || "模型配置已更新") + "（电脑上已同步）");
     } catch (er) { if (sameView(owner)) { fail(er); loadCtl(); } }
+    finally { ctlWriting = Math.max(0, ctlWriting - 1); }
   }
   async function setEffort(owner, model, v) {
     const e = effortInfo(); if (!e) return;

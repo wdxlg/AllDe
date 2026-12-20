@@ -379,6 +379,9 @@ var LanguageModelsService = class {
     this._modelCache = /* @__PURE__ */ new Map();
     this._resolveLMSequencer = new SequencerByKey();
     this._modelConfigurations = /* @__PURE__ */ new Map();
+    this._setModelConfigQueue = Promise.resolve();
+    this._pendingModelConfigWrites = /* @__PURE__ */ new Map();
+    this._pendingModelConfigSeq = 0;
     this._onLanguageModelChange = this._store.add(new Emitter());
     this.onDidChangeLanguageModels = this._onLanguageModelChange.event;
     this._recentlyUsedModelIds = [];
@@ -591,6 +594,20 @@ var LanguageModelsService = class {
           continue;
         }
         const configuration2 = await this._resolveConfiguration(group2, vendor.configuration);
+        // AllDe: 只保存了模型设置、缺少必填连接配置（如 baseUrl）的分组不再重复拉取同一批模型（否则模型列表翻倍）；其设置作用到默认模型上
+        const ocRequired = Array.isArray(vendor.configuration?.required) ? vendor.configuration.required : [];
+        if (allModels.length > 0 && ocRequired.length > 0 && ocRequired.some((key) => configuration2?.[key] === void 0 || configuration2?.[key] === null || String(configuration2?.[key]).trim() === "")) {
+          if (group2.settings) {
+            for (const model of allModels) {
+              const modelConfig = group2.settings[model.metadata.id];
+              if (modelConfig) {
+                perModelConfigurations.set(model.identifier, { ...modelConfig });
+              }
+            }
+          }
+          languageModelsGroups.push({ group: group2, modelIdentifiers: [] });
+          continue;
+        }
         try {
           const models = await provider.provideLanguageModelChatInfo({ group: group2.name, silent, configuration: configuration2 }, CancellationToken.None);
           if (models.length) {
@@ -640,10 +657,28 @@ var LanguageModelsService = class {
       if (!hasChanges) {
         hasChanges = this._hasGroupStructureChanged(oldGroups, languageModelsGroups);
       }
+      const latestGroups = this._languageModelsConfigurationService.getLanguageModelsProviderGroups();
+      for (const latestGroup of latestGroups) {
+        if (latestGroup.vendor !== vendorId || !latestGroup.settings) continue;
+        for (const model of allModels) {
+          const latestCfg = latestGroup.settings[model.metadata.id];
+          if (latestCfg) {
+            perModelConfigurations.set(model.identifier, { ...latestCfg });
+          }
+        }
+      }
       this._clearModelConfigurations(vendorId);
       for (const [identifier2, config] of perModelConfigurations) {
         if (this._modelCache.has(identifier2)) {
           this._modelConfigurations.set(identifier2, config);
+        }
+      }
+      for (const [pendingId, pendingEntry] of this._pendingModelConfigWrites) {
+        if (!this._modelCache.has(pendingId)) continue;
+        if (pendingEntry.config) {
+          this._modelConfigurations.set(pendingId, { ...pendingEntry.config });
+        } else {
+          this._modelConfigurations.delete(pendingId);
         }
       }
       if (hasChanges) {
@@ -801,7 +836,15 @@ var LanguageModelsService = class {
     const metadata = this._modelCache.get(modelId);
     return this._resolveModelConfigurationWithDefaults(modelId, metadata);
   }
-  async setModelConfiguration(modelId, values) {
+  setModelConfiguration(modelId, values) {
+    const run = this._setModelConfigQueue.then(
+      () => this._setModelConfigurationSerialized(modelId, values),
+      () => this._setModelConfigurationSerialized(modelId, values)
+    );
+    this._setModelConfigQueue = run.catch(() => void 0);
+    return run;
+  }
+  async _setModelConfigurationSerialized(modelId, values) {
     const metadata = this._modelCache.get(modelId);
     if (!metadata) {
       return;
@@ -830,35 +873,48 @@ var LanguageModelsService = class {
         }
       }
     }
-    if (group2) {
-      const existingSettings = group2.settings ?? {};
-      let updatedSettings;
-      if (Object.keys(updatedConfig).length === 0) {
-        updatedSettings = { ...existingSettings };
-        delete updatedSettings[metadata.id];
-      } else {
-        updatedSettings = { ...existingSettings, [metadata.id]: updatedConfig };
+    const writeSeq = ++this._pendingModelConfigSeq;
+    this._pendingModelConfigWrites.set(modelId, { seq: writeSeq, config: Object.keys(updatedConfig).length > 0 ? { ...updatedConfig } : null });
+    if (Object.keys(updatedConfig).length > 0) {
+      this._modelConfigurations.set(modelId, updatedConfig);
+    } else {
+      this._modelConfigurations.delete(modelId);
+    }
+    try {
+      if (group2) {
+        const existingSettings = group2.settings ?? {};
+        let updatedSettings;
+        if (Object.keys(updatedConfig).length === 0) {
+          updatedSettings = { ...existingSettings };
+          delete updatedSettings[metadata.id];
+        } else {
+          updatedSettings = { ...existingSettings, [metadata.id]: updatedConfig };
+        }
+        const updatedGroup = {
+          ...group2,
+          settings: Object.keys(updatedSettings).length > 0 ? updatedSettings : void 0
+        };
+        if (!updatedGroup.settings && Object.keys(updatedGroup).filter((k) => k !== "name" && k !== "vendor" && k !== "range" && k !== "modelsRange" && k !== "settings").length === 0) {
+          await this._languageModelsConfigurationService.removeLanguageModelsProviderGroup(group2);
+        } else {
+          await this._languageModelsConfigurationService.updateLanguageModelsProviderGroup(group2, updatedGroup);
+        }
+      } else if (Object.keys(updatedConfig).length > 0) {
+        const vendor = this._vendors.get(metadata.vendor);
+        if (!vendor) {
+          return;
+        }
+        const newGroup = {
+          name: vendor.displayName,
+          vendor: metadata.vendor,
+          settings: { [metadata.id]: updatedConfig }
+        };
+        await this._languageModelsConfigurationService.addLanguageModelsProviderGroup(newGroup);
       }
-      const updatedGroup = {
-        ...group2,
-        settings: Object.keys(updatedSettings).length > 0 ? updatedSettings : void 0
-      };
-      if (!updatedGroup.settings && Object.keys(updatedGroup).filter((k) => k !== "name" && k !== "vendor" && k !== "range" && k !== "modelsRange" && k !== "settings").length === 0) {
-        await this._languageModelsConfigurationService.removeLanguageModelsProviderGroup(group2);
-      } else {
-        await this._languageModelsConfigurationService.updateLanguageModelsProviderGroup(group2, updatedGroup);
+    } finally {
+      if (this._pendingModelConfigWrites.get(modelId)?.seq === writeSeq) {
+        this._pendingModelConfigWrites.delete(modelId);
       }
-    } else if (Object.keys(updatedConfig).length > 0) {
-      const vendor = this._vendors.get(metadata.vendor);
-      if (!vendor) {
-        return;
-      }
-      const newGroup = {
-        name: vendor.displayName,
-        vendor: metadata.vendor,
-        settings: { [metadata.id]: updatedConfig }
-      };
-      await this._languageModelsConfigurationService.addLanguageModelsProviderGroup(newGroup);
     }
     if (Object.keys(updatedConfig).length > 0) {
       this._modelConfigurations.set(modelId, updatedConfig);
