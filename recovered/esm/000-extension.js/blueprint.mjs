@@ -231,7 +231,7 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
     n.messages = Array.isArray(n.messages) ? n.messages.map(normalizeMessage).filter(Boolean) : [];
     n.files = Array.isArray(n.files) ? n.files : [];
     n.tools = Array.isArray(n.tools) ? n.tools.map(t => ({ ...t, running: false })) : [];
-    n.requestCount = Number(n.requestCount) || n.messages.filter(m => m.role === 'user').length || 0;
+    n.requestCount = Number(n.requestCount) || n.messages.filter(m => m.role === 'user').length || ((n.messages.length || n.lastAnswer) ? 1 : 0);
     delete n.needsInput;
     delete n.pendingKind;
     delete n.parkedQuestion;
@@ -245,20 +245,121 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
     return path.join(attachmentStore.teamAttDir(projectId), `node-${nId}.chat-session.json`);
   }
 
-  function readNodeSessionData(projectId, nId) {
+  function synthesizeSessionDataFromMessages(p, n) {
+    const msgs = Array.isArray(n?.messages) ? n.messages.filter(m => m && typeof m.content === 'string' && m.content.trim()) : [];
+    const fallbackReply = text(n?.lastAnswer || '', 24000);
+    if (!msgs.length && !fallbackReply) return undefined;
+    const isFirstNode = p?.nodes?.[0]?.id === n?.id;
+    const defaultPrompt = text(isFirstNode ? (p?.goal || n?.task) : (n?.task || p?.goal), 8000) || '执行当前节点任务';
+    const baseTime = Number(n?.started) || Number(p?.created) || Date.now();
+    const turns = [];
+    for (const m of msgs) {
+      const content = m.content.trim();
+      const at = Number(m.at) > 0 ? Number(m.at) : baseTime;
+      if (m.role === 'user') {
+        turns.push({
+          requestId: typeof m.id === 'string' && m.id ? m.id : ('req_' + randomUUID()),
+          message: content,
+          timestamp: at,
+          replyParts: [],
+          completedAt: at,
+          isPartial: false
+        });
+      } else {
+        let cur = turns.at(-1);
+        if (!cur) {
+          cur = {
+            requestId: 'req_' + randomUUID(),
+            message: defaultPrompt,
+            timestamp: baseTime,
+            replyParts: [],
+            completedAt: at,
+            isPartial: false
+          };
+          turns.push(cur);
+        }
+        cur.replyParts.push(content);
+        if (at > cur.completedAt) cur.completedAt = at;
+        if (m.role === 'partial') cur.isPartial = true;
+      }
+    }
+    if (!turns.length && fallbackReply) {
+      turns.push({
+        requestId: 'req_' + randomUUID(),
+        message: defaultPrompt,
+        timestamp: baseTime,
+        replyParts: [fallbackReply],
+        completedAt: baseTime + (Number(n?.elapsed) || 1000),
+        isPartial: n?.state === 'paused'
+      });
+    } else if (turns.length && !turns.at(-1).replyParts.length && fallbackReply) {
+      turns.at(-1).replyParts.push(fallbackReply);
+    }
+    if (!turns.length) return undefined;
+    const requests = turns.map((t, idx) => {
+      const replyText = t.replyParts.filter(Boolean).join('\n\n');
+      const isLast = idx === turns.length - 1;
+      const elapsedMs = isLast && Number(n?.elapsed) > 0 ? Number(n.elapsed) : Math.max(0, (t.completedAt || t.timestamp) - t.timestamp);
+      const completedAt = Math.max(t.completedAt || t.timestamp, t.timestamp + elapsedMs);
+      const responseErrorDetails = isLast && n?.state === 'error' && n?.error ? { message: String(n.error) } : undefined;
+      return {
+        requestId: t.requestId,
+        message: t.message,
+        variableData: { variables: [] },
+        response: replyText ? [{ value: replyText, isTrusted: false }] : [],
+        timestamp: t.timestamp,
+        responseTimestamp: t.timestamp,
+        ...(responseErrorDetails ? { responseErrorDetails } : {}),
+        modelState: {
+          value: responseErrorDetails ? 3 : (isLast && t.isPartial && n?.state === 'paused' ? 2 : 1),
+          completedAt
+        }
+      };
+    });
+    return JSON.stringify({
+      version: 3,
+      sessionId: randomUUID(),
+      creationDate: Number(p?.created) || baseTime,
+      initialLocation: 'panel',
+      responderUsername: 'AllDe',
+      requests
+    });
+  }
+
+  function readNodeSessionData(p, n) {
+    if (!p?.id || !n?.id) return undefined;
     try {
-      const fp = sessionFilePath(projectId, nId);
-      if (fs.existsSync(fp)) return fs.readFileSync(fp, 'utf8');
+      const fp = sessionFilePath(p.id, n.id);
+      if (fs.existsSync(fp)) {
+        const raw = fs.readFileSync(fp, 'utf8');
+        if (raw && raw.trim()) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.requests) && parsed.requests.length > 0) {
+            return raw;
+          }
+        }
+      }
     } catch {}
-    return undefined;
+    return synthesizeSessionDataFromMessages(p, n);
+  }
+
+  function writeNodeSessionRaw(p, n, raw) {
+    if (!p?.id || !n?.id || typeof raw !== 'string' || raw.length <= 2) return;
+    try {
+      const parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.requests) || parsed.requests.length === 0) return;
+      const fp = sessionFilePath(p.id, n.id);
+      fs.writeFileSync(fp, raw, { mode: 0o600 });
+    } catch (err) {
+      output?.appendLine?.(`[blueprint] write session failed: ${err?.message || err}`);
+    }
   }
 
   async function persistNodeSessionData(p, n) {
     try {
       const raw = await bridge.blueprintChat?.nodeSession?.({ op: 'export', key: nodeKey(p, n) });
       if (typeof raw === 'string' && raw.length > 2) {
-        const fp = sessionFilePath(p.id, n.id);
-        await fs.promises.writeFile(fp, raw, { mode: 0o600 });
+        writeNodeSessionRaw(p, n, raw);
       }
     } catch (err) {
       output?.appendLine?.(`[blueprint] persist session failed: ${err?.message || err}`);
@@ -457,7 +558,7 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
     checkRoot(p.root);
     const sendPrompt = text(prompt || emptyPromptForNode(p, n), 16000);
     must(sendPrompt, '节点任务内容为空。');
-    const serializedData = (Number(n.requestCount) || 0) > 0 ? readNodeSessionData(p.id, n.id) : undefined;
+    const serializedData = readNodeSessionData(p, n);
     await bridge.blueprintChat?.nodeSession?.({
       op: 'send',
       key: nodeKey(p, n),
@@ -689,7 +790,8 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
         }
 
         publish(true);
-        await persistNodeSessionData(p, n);
+        // Export after ChatService finalizes response.modelState (beyond handleTurn's finally).
+        setTimeout(() => { if (!disposed) void persistNodeSessionData(p, n); }, 40).unref?.();
 
         if (!disposed && !canceled && n.state === 'done' && auto && current?.id === p.id) {
           scheduleAutoNodes();
@@ -710,9 +812,12 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
       if (nextNeedsInput && !n.pendingKind) n.pendingKind = 'confirm';
       changed = true;
     }
-    if (typeof info.requestCount === 'number' && info.requestCount !== n.requestCount) {
+    if (typeof info.requestCount === 'number' && info.requestCount > 0 && info.requestCount !== n.requestCount) {
       n.requestCount = info.requestCount;
       changed = true;
+    }
+    if (typeof info.serializedData === 'string' && info.serializedData.length > 2) {
+      writeNodeSessionRaw(p, n, info.serializedData);
     }
     if (info.model?.vendor && info.model?.id && !active.has(n.id)) {
       const sameDefault = info.model.vendor === p.model.vendor && info.model.id === p.model.id;
@@ -767,7 +872,7 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
         model: n ? (n.model || current.model) : undefined,
         canStartEmpty: n ? canStartEmptyForNode(current, n) : false,
         emptyPrompt: n ? emptyPromptForNode(current, n) : '',
-        serializedData: n && (Number(n.requestCount) || 0) > 0 ? readNodeSessionData(current.id, n.id) : undefined,
+        serializedData: n ? readNodeSessionData(current, n) : undefined,
         placeholder: composerPlaceholder(current, n)
       },
       async (data, bound) => {
@@ -918,18 +1023,19 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
       first.started = now;
       projects.unshift(current);
       const expired = projects.splice(8);
-      publish(true);
-      void startNodeViaChat(current, first, {
-        prompt: goal,
-        fromGoalResource: native.goalResource,
-        modelConfig: native.chat?.modelConfig
-      }).catch(err => {
+      try {
+        await startNodeViaChat(current, first, {
+          prompt: goal,
+          fromGoalResource: native.goalResource,
+          modelConfig: native.chat?.modelConfig
+        });
+      } catch (err) {
         first.state = 'error';
         first.error = text(String(err?.message || err), 1400);
         current.lastRequestEnded = Date.now();
         current.lastOutcome = 'error';
-        publish(true);
-      });
+      }
+      publish(true);
       for (const old of expired) {
         if (!/^bp_[a-f0-9-]{36}$/.test(old.id)) continue;
         for (const oldNode of old.nodes || []) {
@@ -984,7 +1090,8 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
           key: nodeKey(current, n),
           root: current.root,
           config: nodeSessionConfig(current, n),
-          model: n.model || current.model
+          model: n.model || current.model,
+          serializedData: readNodeSessionData(current, n)
         });
         publish(true);
       } else if (op === 'add') {
@@ -1009,7 +1116,8 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
           key: nodeKey(current, n),
           root: current.root,
           config: nodeSessionConfig(current, n),
-          model: n.model || current.model
+          model: n.model || current.model,
+          serializedData: readNodeSessionData(current, n)
         });
         publish(true);
       } else if (op === 'reset') {

@@ -49,7 +49,8 @@ body:is(.vscode-light,.vscode-high-contrast-light) {
 #bp-modes { max-width:100%; height:auto; flex-wrap:wrap; justify-content:center; }
 .bp-chat-slot { width:100%; flex:none; color:var(--wk-muted); }
 #bp-goal-slot { height:clamp(144px,20vh,192px); }
-#bp-chat-slot { flex:1 1 0; min-height:0; width:100%; display:grid; place-items:center; }
+#bp-chat-slot:not([hidden]) { flex:1 1 0; min-height:0; width:100%; display:grid; place-items:center; }
+#bp-task-bar[hidden], #bp-chat-slot[hidden], #bp-log[hidden] { display:none; }
 .wk-switch-label .codicon-lock { color:var(--wk-muted); }
 
 /* Keep final measurements while the host resolves canvas vs. replay. */

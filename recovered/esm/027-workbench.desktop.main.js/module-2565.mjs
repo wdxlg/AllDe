@@ -68,6 +68,44 @@ function createEditorChat(owner, parent, options) {
 const blueprintEditors = new Map();
 const blueprintNodeSessions = new Map();
 const goalSubmissions = new Map();
+const BLUEPRINT_CHAT_STYLE_ID = "allde-blueprint-chat-slot-styles";
+
+function ensureBlueprintChatStyles(doc) {
+  if (!doc || doc.getElementById(BLUEPRINT_CHAT_STYLE_ID)) return;
+  const style = doc.createElement("style");
+  style.id = BLUEPRINT_CHAT_STYLE_ID;
+  style.textContent = `
+.monaco-workbench .allde-blueprint-input .chat-welcome-view-container,
+.monaco-workbench .allde-blueprint-input .chat-getting-started-tip-container {
+  display: none !important;
+}
+.monaco-workbench .allde-blueprint-input[data-slot="goal"] .interactive-session > .interactive-list,
+.monaco-workbench .allde-blueprint-input[data-slot="goal"] .interactive-session > .chat-suggest-next-widget {
+  display: none !important;
+}
+.monaco-workbench .allde-blueprint-input[data-slot="node"] .interactive-session {
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: flex-start !important;
+  height: 100% !important;
+  min-height: 100% !important;
+  max-width: none !important;
+}
+.monaco-workbench .allde-blueprint-input[data-slot="node"] .interactive-session > .interactive-list {
+  display: block !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  position: relative !important;
+  visibility: visible !important;
+}
+.monaco-workbench .allde-blueprint-input[data-slot="node"] .interactive-session > .interactive-input-part {
+  flex: none !important;
+  margin: auto 10px 0 !important;
+  padding: 4px 0 8px !important;
+}
+`;
+  doc.head?.appendChild(style);
+}
 
 function selectBlueprintLanguageModel(modelsService, modelSpec) {
   if (!modelsService || !modelSpec?.vendor || !modelSpec?.id) return void 0;
@@ -96,15 +134,29 @@ async function ensureBlueprintNodeSession(accessor, spec) {
   const modelsService = accessor.get(ILanguageModelsService);
   const { key, root, config, model, serializedData } = spec;
   let entry = blueprintNodeSessions.get(key);
-  if (!entry || entry.ref.object.isDisposed) {
+  let parsedSerialized = null;
+  if (typeof serializedData === "string" && serializedData.trim()) {
+    try {
+      const revived = revive(JSON.parse(serializedData));
+      if (revived && typeof revived === "object" && Array.isArray(revived.requests) && revived.requests.length > 0) {
+        parsedSerialized = revived;
+      }
+    } catch {}
+  }
+  const canHydrateEmpty = Boolean(
+    entry &&
+    !entry.ref.object.isDisposed &&
+    entry.ref.object.getRequests().length === 0 &&
+    !entry.ref.object.requestInProgress.get() &&
+    parsedSerialized
+  );
+  if (!entry || entry.ref.object.isDisposed || canHydrateEmpty) {
+    const replacedEmpty = canHydrateEmpty;
     entry?.store?.dispose?.();
     let ref;
-    if (typeof serializedData === "string" && serializedData.trim()) {
+    if (parsedSerialized) {
       try {
-        const revived = revive(JSON.parse(serializedData));
-        if (revived && typeof revived === "object" && Array.isArray(revived.requests)) {
-          ref = chat.loadSessionFromData(revived, "AllDe#blueprint", void 0, { temporary: true });
-        }
+        ref = chat.loadSessionFromData(parsedSerialized, "AllDe#blueprint", void 0, { temporary: true });
       } catch {}
     }
     if (!ref) {
@@ -124,36 +176,49 @@ async function ensureBlueprintNodeSession(accessor, spec) {
       modelKey: "",
       emptyPrompt: "",
       canStartEmpty: false,
-      lastStateSig: ""
+      lastStateSig: "",
+      wasInProgress: false
     };
     blueprintNodeSessions.set(key, entry);
     await commands.executeCommand("allde.blueprint.bindNodeResource", { key, resource }).catch(() => {});
-    const emitState = () => {
+    const emitState = (forceExport = false) => {
       if (subStore.isDisposed || blueprintNodeSessions.get(key) !== entry) return;
       const m = entry.ref.object;
       const inProgress = !!m.requestInProgress.get();
       const needsInput = !!m.requestNeedsInput.get();
       const requestCount = m.getRequests().length;
       const currentModel = describeBlueprintNodeModel(entry, modelsService);
+      const justCompleted = entry.wasInProgress && !inProgress;
+      entry.wasInProgress = inProgress;
       const sig = JSON.stringify([inProgress, needsInput, requestCount, currentModel?.vendor || "", currentModel?.id || ""]);
-      if (sig === entry.lastStateSig) return;
+      if (sig === entry.lastStateSig && !forceExport && !justCompleted) return;
       entry.lastStateSig = sig;
+      let exportedData;
+      if (!inProgress && requestCount > 0 && (justCompleted || forceExport)) {
+        try {
+          exportedData = stringifyEntryWithFallback(m.toJSON());
+        } catch {}
+      }
       void commands.executeCommand("allde.blueprint.nodeSessionState", {
         key,
         resource,
         inProgress,
         needsInput,
         requestCount,
-        model: currentModel
+        model: currentModel,
+        ...(exportedData ? { serializedData: exportedData } : {})
       }).catch(() => {});
     };
     subStore.add(autorun((reader) => {
       entry.ref.object.requestInProgress.read(reader);
       entry.ref.object.requestNeedsInput.read(reader);
       entry.ref.object.inputModel.state.read(reader);
-      emitState();
+      emitState(false);
     }));
-    subStore.add(entry.ref.object.onDidChange(() => emitState()));
+    subStore.add(entry.ref.object.onDidChange((ev) => emitState(ev?.kind === "completedRequest" || ev?.kind === "removeRequest" || ev?.kind === "changedRequest")));
+    if (replacedEmpty) {
+      for (const host of blueprintEditors.values()) host.rebindResetNode?.(key, entry);
+    }
   } else {
     await commands.executeCommand("allde.blueprint.bindNodeResource", { key, resource: entry.resource }).catch(() => {});
   }
@@ -238,6 +303,7 @@ function mountBlueprintEditor(accessor, webview) {
         return false;
       }
     });
+    ensureBlueprintChatStyles(host.ownerDocument);
     widget.render(host);
     // Never show the full-screen Copilot/AllDe welcome splash inside Blueprint slots.
     widget.welcomeMessageContainer.style.setProperty("display", "none", "important");
@@ -247,12 +313,17 @@ function mountBlueprintEditor(accessor, webview) {
     const controls = installAllDeChatSessionControls(owner, widget, host);
     controls.ocSessionStarted = resource => !!(resource ?? widget.viewModel?.sessionResource);
     const setListVisible = (showList) => {
-      for (const panel of [widget.listContainer, widget.chatSuggestNextWidget?.domNode].filter(Boolean)) {
-        if (showList) {
-          panel.style.removeProperty("display");
-          panel.style.removeProperty("position");
-          panel.style.removeProperty("visibility");
-        } else {
+      if (showList) {
+        widget.listContainer.style.setProperty("display", "block", "important");
+        widget.listContainer.style.removeProperty("position");
+        widget.listContainer.style.removeProperty("visibility");
+        if (widget.chatSuggestNextWidget?.domNode) {
+          widget.chatSuggestNextWidget.domNode.style.removeProperty("display");
+          widget.chatSuggestNextWidget.domNode.style.removeProperty("position");
+          widget.chatSuggestNextWidget.domNode.style.removeProperty("visibility");
+        }
+      } else {
+        for (const panel of [widget.listContainer, widget.chatSuggestNextWidget?.domNode].filter(Boolean)) {
           panel.style.setProperty("display", "none", "important");
           panel.style.setProperty("position", "absolute", "important");
           panel.style.setProperty("visibility", "hidden", "important");
@@ -268,6 +339,10 @@ function mountBlueprintEditor(accessor, webview) {
         lastFitW = width; lastFitH = height; lastFitDraft = active; lastFitSlot = slot;
         widget.setInputPartMaxHeightOverride(slot === "node" ? void 0 : height + MIN_LIST_HEIGHT);
         widget.layout(height, width);
+        if (slot === "node") {
+          widget.onDidChangeItems?.(true);
+          widget.layout(height, width);
+        }
       }
       if (!active?.bound) return;
       host.style.removeProperty("visibility");
@@ -345,9 +420,15 @@ function mountBlueprintEditor(accessor, webview) {
       widget.container.style.setProperty("justify-content", "flex-start", "important");
       widget.container.style.height = isNode ? "100%" : "";
       widget.container.style.minHeight = isNode ? "100%" : "";
-      if (isNode) widget.inputPart.element.style.removeProperty("margin-top");
-      else widget.inputPart.element.style.setProperty("margin-top", "0", "important");
-      widget.inputPart.element.style.setProperty("margin-bottom", "0", "important");
+      if (isNode) {
+        widget.inputPart.element.style.setProperty("margin-top", "auto", "important");
+      } else {
+        widget.inputPart.element.style.setProperty("margin-top", "0", "important");
+        widget.inputPart.element.style.setProperty("margin-bottom", "0", "important");
+      }
+      visible = true;
+      focusAfterBind ||= !!spec.focus;
+      widget.setVisible(true);
       const nextPlaceholder = typeof spec.placeholder === "string" && spec.placeholder
         ? spec.placeholder
         : (isNode ? "输入消息、@引用上下文，或直接回车…" : "描述蓝图目标，或添加上下文…");
@@ -385,9 +466,6 @@ function mountBlueprintEditor(accessor, webview) {
           draft.model = model.vendor + ":" + model.id;
         }
       }
-      visible = true;
-      focusAfterBind ||= !!spec.focus;
-      widget.setVisible(true);
       if (host.clientWidth && host.clientHeight) fitInput();
       else scheduleFit();
       return draft.resource;
@@ -456,13 +534,16 @@ CommandsRegistry.registerCommand("allde.chat.blueprintNodeSession", async (acces
     const selected = selectBlueprintLanguageModel(modelsService, spec.model);
     const modelId = goalSub?.modelIdentifier || selected?.identifier || entry.ref.object.inputModel.state.get()?.selectedModel?.identifier;
     const modelConfig = goalSub?.modelConfig || spec.modelConfig || (modelId ? entry.ref.object.inputModel.state.get()?.selectedModel?.modelConfiguration : void 0);
-    await chat.sendRequest(entry.ref.object.sessionResource, promptText, {
+    const sent = await chat.sendRequest(entry.ref.object.sessionResource, promptText, {
       ...(modelId ? { userSelectedModelId: modelId } : {}),
       ...(modelConfig ? { userSelectedModelConfiguration: modelConfig } : {}),
       ...(goalSub?.attachedContext?.length ? { attachedContext: goalSub.attachedContext } : {}),
       location: "panel",
       parserContext: { mode: "agent" }
     });
+    if (!sent || sent.kind === "rejected") {
+      throw new Error(sent?.reason || "无法向蓝图节点发送消息。");
+    }
     return { ok: true, resource: entry.resource };
   }
   if (spec.op === "cancel") {
