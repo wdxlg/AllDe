@@ -1755,10 +1755,16 @@ var ChatModel = class extends Disposable {
         this._onDidChange.fire({ kind: "completedRequest", request: request2 });
       }));
     }));
-    this.requestInProgress = this.lastRequestObs.map((request2, r2) => {
+    this._ocExternalActiveObs = observableValue(this, false);
+    this._ocBlueprintCanStartEmptyObs = observableValue(this, false);
+    this.requestInProgress = derived(this, (r2) => {
+      if (this._ocExternalActiveObs.read(r2)) return true;
+      const request2 = this.lastRequestObs.read(r2);
       return request2?.response?.isInProgress.read(r2) ?? false;
     });
-    this.hasActiveRequest = this.lastRequestObs.map((request2, r2) => {
+    this.hasActiveRequest = derived(this, (r2) => {
+      if (this._ocExternalActiveObs.read(r2)) return true;
+      const request2 = this.lastRequestObs.read(r2);
       return request2?.response?.isIncomplete.read(r2) ?? false;
     });
     this.requestNeedsInput = this.lastRequestObs.map((request2, r2) => {
@@ -1784,6 +1790,16 @@ var ChatModel = class extends Disposable {
         }
       }));
     }
+  }
+  setOcExternalActive(active) {
+    const next = active === true;
+    if (this._ocExternalActiveObs.get() === next) return;
+    this._ocExternalActiveObs.set(next, void 0);
+  }
+  setOcBlueprintCanStartEmpty(canStart) {
+    const next = canStart === true;
+    if (this._ocBlueprintCanStartEmptyObs.get() === next) return;
+    this._ocBlueprintCanStartEmptyObs.set(next, void 0);
   }
   static getDefaultTitle(requests) {
     for (const request of requests ?? []) {

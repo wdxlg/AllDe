@@ -549,6 +549,7 @@ var ChatInputPart = class extends Disposable {
       model?.lastRequestObs.read(reader);
       model?.requestInProgress.read(reader);
       model?.hasActiveRequest.read(reader);
+      model?._ocBlueprintCanStartEmptyObs?.read(reader);
       this._updateInputContentContextKeys();
     }));
     this._register(this.configurationService.onDidChangeConfiguration((event) => {
@@ -1822,8 +1823,9 @@ var ChatInputPart = class extends Disposable {
     this.inputEditorHasText.set(inputHasText);
     const hasSendableContent = inputHasText || this._attachmentModel.attachments.some(isExplicitFileOrImageVariableEntry);
     // AllDe enter-send-fix: never disable plain Enter or Send button on model-picker state (matches Ctrl+Shift+Enter)
-    const resume = !hasSendableContent && !!this.getResumableRequest();
-    this.inputEditorHasSendableContent.set(hasSendableContent || resume);
+    const bpEmpty = !hasSendableContent && !!this._widget?.viewModel?.model?._ocBlueprintCanStartEmptyObs?.get?.();
+    const resume = !hasSendableContent && !bpEmpty && !!this.getResumableRequest();
+    this.inputEditorHasSendableContent.set(hasSendableContent || bpEmpty || resume);
     this.inputHasBranch.set(!resume && !inputHasText && !hasSendableContent && !this.hasNoAvailableModel() && !this.hasPendingProgrammaticModelSelection && this.isBranchEligible());
     const toolbar = this.executeToolbar?.getElement();
     if (toolbar && resume) toolbar.setAttribute('title', '从中断处继续 (Enter)');
@@ -1858,7 +1860,7 @@ var ChatInputPart = class extends Disposable {
       return false;
     }
     const model = this._widget?.viewModel?.model;
-    if (!model) {
+    if (!model || model._ocTemporaryState?.blueprint) {
       return false;
     }
     if (model.requestInProgress.get() || model.hasActiveRequest.get()) {
@@ -2628,7 +2630,8 @@ var ChatInputPart = class extends Disposable {
           this._updateInputContentContextKeys();
           const hasTextNow = !!this._inputEditor?.getModel()?.getValue().trim();
           const hasAttachNow = this._attachmentModel.attachments.some(isExplicitFileOrImageVariableEntry);
-          if (hasTextNow || hasAttachNow || this.getResumableRequest() || this.isBranchEligible()) {
+          const hasBpEmptyNow = !!targetWidget.viewModel?.model?._ocBlueprintCanStartEmptyObs?.get?.();
+          if (hasTextNow || hasAttachNow || hasBpEmptyNow || this.getResumableRequest() || this.isBranchEligible()) {
             e.stopPropagation();
             e.browserEvent?.stopPropagation?.();
             if (targetWidget.viewModel?.editing || (this.pendingDelegationTarget && this.pendingDelegationTarget !== "local")) {

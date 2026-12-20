@@ -2049,6 +2049,11 @@ var ChatService = class extends Disposable {
     this.trace("cancelCurrentRequestForSession", `session: ${sessionResource}`);
     const pendingRequest = this._pendingRequests.get(sessionResource);
     if (!pendingRequest) {
+      const extCancel = this._sessionModels.get(sessionResource)?._ocBlueprintCancel;
+      if (typeof extCancel === "function") {
+        await extCancel(source);
+        return;
+      }
       if (source !== "archive") {
         const model = this._sessionModels.get(sessionResource);
         const requestInProgress = model?.requestInProgress.get();

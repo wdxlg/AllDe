@@ -95,13 +95,13 @@ window.mountBlueprint = function (api) {
       const r = slot.getBoundingClientRect();
       const pane = ui(home ? 'home' : 'detail').getBoundingClientRect();
       const visible = state && !document.hidden && !ui('app').hidden && !ui('dialog').open &&
-        !document.querySelector(':popover-open') && !running() && innerWidth && innerHeight &&
+        !document.querySelector(':popover-open') && (!home || !running()) && innerWidth && innerHeight &&
         pane.width && pane.height && r.width && r.height &&
-        (home || (n && !ui('send').disabled && tab === 'chat'));
+        (home || (n && tab === 'chat'));
       const data = visible ? { id: project?.id || '', nodeId: n?.id, mode,
         box: { left: r.left / innerWidth, top: r.top / innerHeight, width: r.width / innerWidth, height: r.height / innerHeight,
           clipTop: Math.max(0, pane.top - r.top) / r.height, clipBottom: Math.max(0, r.bottom - pane.bottom) / r.height } } : {};
-      const key = JSON.stringify([data, n && visible ? [n.id, n.inputRevision || 0, n.model?.vendor || '', n.model?.id || '', n.permission || '', project?.model?.vendor || '', project?.model?.id || ''] : null]);
+      const key = JSON.stringify([data, n && visible ? [n.id, n.inputRevision || 0, busy(n), ready(n), n.state, !!n.skipped, !!n.parkedQuestion, !!project?.review, n.model?.vendor || '', n.model?.id || '', n.permission || '', project?.model?.vendor || '', project?.model?.id || ''] : null]);
       if (!visible && lastInput === undefined) return;
       if (lastInput === key && !focusInput && retryKey !== key) return;
       clearTimeout(retryTimer);
@@ -132,7 +132,7 @@ window.mountBlueprint = function (api) {
   }
   const slots = new ResizeObserver(syncInput);
   // A wrapped mode row or a late font can move the slot without resizing it.
-  for (const id of ['goal-slot', 'note-slot', 'steer', 'app', 'detail', 'home', 'create', 'modes']) slots.observe(ui(id));
+  for (const id of ['goal-slot', 'note-slot', 'steer', 'interact', 'queue', 'app', 'detail', 'home', 'create', 'modes']) slots.observe(ui(id));
   document.fonts.ready.then(() => syncInput());
   document.fonts.addEventListener('loadingdone', () => syncInput());
   for (const id of ['goal-slot', 'note-slot']) ui(id).onclick = () => {
@@ -189,7 +189,7 @@ window.mountBlueprint = function (api) {
   }
   function pickNodeModel(id, anchor) {
     const owner = project.id, n = find(id);
-    if (!n || running() || n.state === 'done') return;
+    if (!n || busy(n)) return;
     const fallback = { key: 'blueprint', label: '跟随蓝图', description: project.model.name || project.model.id };
     return pickModel(anchor, n.model, '节点模型', fallback, ref => {
       if (owner !== project?.id || !find(id) || !anchor.isConnected || ui('app').hidden || creating) return;
@@ -213,13 +213,29 @@ window.mountBlueprint = function (api) {
     if (target === before) { creating = false; show(); }
     else await send('select', { target });
   };
-  ui('alert').onclick = () => { creating = false; showCanvas(); inspect(state.pending[0]?.channel); };
+  ui('alert').onclick = () => {
+    creating = false;
+    showCanvas();
+    const ch = state?.pending?.[0]?.channel || nodes().find(n => n.parkedQuestion)?.id;
+    if (ch) inspect(ch);
+  };
   ui('run').onclick = () => running() ? send('pause') : send('run', { confirm: project.review });
   ui('close').onclick = () => {
     const card = layout.get(selected)?.card;
     inspect(null); (card || canvas).focus({ preventScroll: true });
   };
-  ui('detail').onkeydown = e => { if (e.key === 'Escape' && !e.isComposing && !e.defaultPrevented) ui('close').click(); };
+  ui('detail').onkeydown = e => {
+    if (e.key === 'Escape' && !e.isComposing && !e.defaultPrevented) {
+      if (editingMsgId || reansweringMsgId || editingQueueId) {
+        e.preventDefault();
+        editingMsgId = reansweringMsgId = editingQueueId = null;
+        historyKey = '';
+        detail();
+        return;
+      }
+      ui('close').click();
+    }
+  };
 
   // The drawer and canvas selection are independent. Selecting or moving a
   // node should not resize the viewport or discard an unfinished answer.
@@ -282,7 +298,7 @@ window.mountBlueprint = function (api) {
       if (p.modelText.textContent !== modelName) p.modelText.textContent = modelName;
       const modelTitle = (n.model ? '节点模型：' : '跟随蓝图：') + modelName;
       if (p.model.title !== modelTitle) p.model.title = modelTitle;
-      const modelDisabled = isRunning || n.state === 'done';
+      const modelDisabled = busy(n);
       if (p.model.disabled !== modelDisabled) p.model.disabled = modelDisabled;
       const metaText = [permissionLabel(n), n.files.length && `${n.files.length} 个文件`, busy(n) ? n.tools.at(-1)?.name : n.elapsed && dur(n.elapsed)].filter(Boolean).join(' · ');
       if (p.meta.textContent !== metaText) p.meta.textContent = metaText;
@@ -729,7 +745,7 @@ window.mountBlueprint = function (api) {
         ['history', '回放此节点', () => api.showReplay(project.id, id)],
         ['tools', '查看活动', () => inspect(id, 'tools')], ['edit', '重命名', () => rename(id), 'F2', running()],
         ['list-tree', '编辑分工', () => editNode(id), '双击', !editable(n)],
-        ['sparkle', '选择模型', () => pickNodeModel(id, layout.get(id).card), '', running() || n.state === 'done'],
+        ['sparkle', '选择模型', () => pickNodeModel(id, layout.get(id).card), '', busy(n)],
         ['add', '添加下游节点', () => addNode(id), '', ui('add').disabled || n.kind === 'integrate'],
         ['type-hierarchy', '管理前置依赖', () => parents(id, layout.get(id).card), '', !editable(n)]);
     }
@@ -953,6 +969,7 @@ window.mountBlueprint = function (api) {
     lastClick = { id, title: d.title, at: now, x: e.clientX, y: e.clientY };
     if (!id) { select([]); return; }
     if (d.multi) select(selection.has(id) ? [...selection].filter(k => k !== id) : [...selection, id]);
+    else if (selected && selected !== id) inspect(id, tab);
     else select(selection.has(id) && selection.size === 1 ? [] : [id]);
   };
   canvas.onlostpointercapture = e => { if (drag?.pointer === e.pointerId) endDrag(true); };
@@ -965,9 +982,16 @@ window.mountBlueprint = function (api) {
     fit();
   }).observe(canvas);
 
+  function syncRunButtonVisibility() {
+    if (!project) return;
+    const done = nodes().filter(n => n.state === 'done').length, skipped = nodes().filter(n => n.skipped).length;
+    const complete = done + skipped === nodes().length;
+    const singleChatOpen = nodes().length === 1 && !project.review && selected === nodes()[0]?.id;
+    ui('run').hidden = complete || singleChatOpen;
+  }
   function inspect(id, page = 'chat') {
-    if (selected !== id) { selected = id; tab = 'chat'; lastLog = null; }
-    tab = page; select(id ? [id] : []); detail();
+    if (selected !== id) { selected = id; tab = 'chat'; lastLog = null; editingMsgId = reansweringMsgId = editingQueueId = null; }
+    tab = page; syncRunButtonVisibility(); select(id ? [id] : []); detail();
     if (id && matchMedia('(max-width: 780px)').matches) ui('close').focus({ preventScroll: true });
   }
   for (const b of ui('detail').querySelectorAll('[data-tab]')) b.onclick = () => { tab = b.dataset.tab; detail(); };
@@ -975,6 +999,26 @@ window.mountBlueprint = function (api) {
   // stream or an unrelated node changes. Only the live tail needs replacing.
   const detailLog = ui('log');
   let historyKey, followChat = true;
+  let editingMsgId = null, reansweringMsgId = null, editingQueueId = null, lastQueueKey = '';
+  const openTraces = new Set(), shutTraces = new Set(), questionDrafts = new Map();
+  let liveRaf = 0;
+  const liveTimers = new Map();
+  function tickLiveTimers() {
+    liveRaf = 0;
+    const now = Date.now();
+    for (const [elNode, startAt] of liveTimers) {
+      if (!elNode.isConnected) { liveTimers.delete(elNode); continue; }
+      const sec = Math.max(0, (now - startAt) / 1000).toFixed(1) + 's';
+      if (elNode.textContent !== sec) elNode.textContent = sec;
+    }
+    if (liveTimers.size) liveRaf = requestAnimationFrame(tickLiveTimers);
+  }
+  function bindLiveTimer(elNode, startAt) {
+    if (!startAt) return elNode;
+    liveTimers.set(elNode, startAt);
+    if (!liveRaf) liveRaf = requestAnimationFrame(tickLiveTimers);
+    return elNode;
+  }
   // Keep the user's scroll intent across viewport changes (input, questions)
   // and late Markdown reflow. Never scroll the surrounding canvas or page.
   detailLog.addEventListener('scroll', () => {
@@ -986,16 +1030,229 @@ window.mountBlueprint = function (api) {
   }
   const chatSize = new ResizeObserver(followLatest);
   chatSize.observe(detailLog);
+  const shortTool = name => String(name || '').replace(/^ext__[^_]+__|^mcp_[^_]+_|^custom__/, '');
+  function renderTraceList(trace, keyPrefix, live = false) {
+    if (!Array.isArray(trace) || !trace.length) return null;
+    const wrap = el('div', 'bp-trace-list');
+    trace.forEach((it, i) => {
+      const key = `${keyPrefix}#${i}`;
+      const isRun = !!(live && it.running);
+      const item = el('details', 'bp-trace-item' + (isRun ? ' is-running' : '') + (it.error ? ' is-error' : ''));
+      item.open = openTraces.has(key) || (isRun && it.k === 'think' && !shutTraces.has(key));
+      item.addEventListener('toggle', () => {
+        if (item.open) { openTraces.add(key); shutTraces.delete(key); }
+        else { openTraces.delete(key); shutTraces.add(key); }
+      });
+      const sum = el('summary', 'bp-trace-sum');
+      const label = el('span', 'wk-ellipsis wk-flex1');
+      if (it.k === 'think') {
+        label.textContent = isRun ? '正在思考…' : (typeof it.ms === 'number' ? `已思考 ${dur(it.ms)}` : '思考过程');
+      } else if (it.k === 'subagent') {
+        label.textContent = `${isRun ? '正在调用子代理 ' : it.error ? '子代理异常 ' : '子代理已完成 '}${it.name || '子代理'}${typeof it.ms === 'number' && !isRun ? ' · ' + dur(it.ms) : ''}`;
+      } else {
+        label.textContent = `${isRun ? '正在调用 ' : it.error ? '调用异常 ' : '已调用 '}${shortTool(it.name)}${typeof it.ms === 'number' && !isRun ? ' · ' + dur(it.ms) : ''}`;
+      }
+      sum.append(icon('chevron-right'), icon(it.k === 'think' ? 'sparkle' : it.k === 'subagent' ? 'organization' : 'tools'), label);
+      if (isRun && it.start) sum.append(bindLiveTimer(el('span', 'bp-msg-meta'), it.start));
+      const body = el('div', 'bp-trace-body');
+      if (it.k === 'think') {
+        body.textContent = it.text || '…';
+      } else if (it.k === 'subagent') {
+        body.textContent = [it.description && `任务：${it.description}`, it.output || (isRun ? '执行中…' : '（无输出）')].filter(Boolean).join('\n\n');
+      } else {
+        body.textContent = [it.input && `参数：${it.input}`, !isRun && `结果：${it.output || '（无输出）'}`].filter(Boolean).join('\n\n');
+      }
+      item.append(sum, body);
+      wrap.append(item);
+    });
+    return wrap;
+  }
+  function renderFileChips(files) {
+    if (!Array.isArray(files) || !files.length) return null;
+    const row = el('div', 'bp-file-chips');
+    for (const f of files) {
+      const chip = button('', () => openFile(f.path), 'bp-file-chip');
+      chip.title = f.path;
+      chip.append(icon('file'), el('span', 'wk-ellipsis', f.relPath || f.path));
+      if (f.added) chip.append(el('span', 'bp-diff-add', `+${f.added}`));
+      if (f.removed) chip.append(el('span', 'bp-diff-del', `-${f.removed}`));
+      row.append(chip);
+    }
+    return row;
+  }
+  function buildQuestionControls(questions, draftKey, seedAnswers) {
+    let draft = questionDrafts.get(draftKey);
+    if (!draft || draft.choices.length !== questions.length) {
+      draft = {
+        choices: questions.map((q, qi) => {
+          const seeded = seedAnswers?.[qi];
+          if (seeded?.option_ids?.length) return new Set(seeded.option_ids.map(String));
+          const rec = (q.options || []).find(o => o.recommended || o.id === q.recommended_option_id);
+          return new Set(rec ? [rec.id] : []);
+        }),
+        customs: questions.map((_, qi) => String(seedAnswers?.[qi]?.custom || ''))
+      };
+      questionDrafts.set(draftKey, draft);
+    }
+    const container = document.createDocumentFragment();
+    questions.forEach((item, qi) => {
+      const field = el('div', 'wk-field'), list = el('div', 'wk-list');
+      field.setAttribute('role', 'group');
+      field.setAttribute('aria-label', item.question);
+      field.append(el('b', '', questions.length > 1 ? `${qi + 1}. ${item.question}` : item.question));
+      if (item.recommendation) field.append(el('span', 'wk-field-hint', '推荐理由：' + item.recommendation));
+      const selectedSet = draft.choices[qi];
+      const syncRows = () => {
+        for (const child of list.children) pressed(child, selectedSet.has(child.dataset.oid));
+      };
+      for (const opt of item.options || []) {
+        const row = button('', () => {
+          if (item.multi_select) {
+            if (selectedSet.has(opt.id)) selectedSet.delete(opt.id);
+            else selectedSet.add(opt.id);
+          } else {
+            const had = selectedSet.has(opt.id) && selectedSet.size === 1;
+            selectedSet.clear();
+            if (!had) selectedSet.add(opt.id);
+          }
+          syncRows();
+        }, 'wk-list-item');
+        row.dataset.oid = opt.id;
+        pressed(row, selectedSet.has(opt.id));
+        const textWrap = el('span', 'wk-grow');
+        textWrap.append(el('span', '', opt.label));
+        if (opt.description) textWrap.append(el('span', 'wk-field-hint', opt.description));
+        row.append(icon('check'), textWrap);
+        if (opt.recommended || item.recommended_option_id === opt.id) row.append(el('span', 'wk-badge', '推荐'));
+        list.append(row);
+      }
+      if (list.childElementCount) field.append(list);
+      if (item.allow_custom !== false) {
+        const answer = el('textarea', 'wk-textarea');
+        answer.placeholder = (item.options || []).length ? '补充说明或自定义回答（可选）…' : '输入你的回答…';
+        answer.maxLength = 2000;
+        answer.value = draft.customs[qi] || '';
+        answer.setAttribute('aria-label', item.question + ' · 自定义回复');
+        answer.oninput = () => { draft.customs[qi] = answer.value; };
+        field.append(answer);
+      }
+      container.append(field);
+    });
+    return {
+      fragment: container,
+      hasRecommended: questions.some(q => (q.options || []).some(o => o.recommended || o.id === q.recommended_option_id)),
+      collect: () => questions.map((_, qi) => ({
+        choices: [...draft.choices[qi]],
+        choice: [...draft.choices[qi]][0] || '',
+        custom: draft.customs[qi] || ''
+      })),
+      clearDraft: () => questionDrafts.delete(draftKey)
+    };
+  }
+  function renderQaReceipt(n, m, isLast) {
+    if (reansweringMsgId === m.id && Array.isArray(m.questions) && m.questions.length) {
+      const box = el('div', 'bp-qa-receipt bp-qa-editor');
+      box.append(el('b', '', '重新选择反问回答'));
+      const ctrl = buildQuestionControls(m.questions, `reanswer:${m.id}`, m.answers);
+      box.append(ctrl.fragment);
+      const acts = el('div', 'wk-row');
+      const cancelBtn = button('取消', () => {
+        ctrl.clearDraft();
+        reansweringMsgId = null;
+        historyKey = '';
+        detail();
+      }, 'wk-btn ghost sm');
+      acts.append(cancelBtn);
+      if (ctrl.hasRecommended) {
+        acts.append(button('采纳推荐项', async () => {
+          ctrl.clearDraft();
+          reansweringMsgId = null;
+          await send('reanswer', { nodeId: n.id, messageId: m.id, useRecommended: true });
+        }, 'wk-btn ghost sm'));
+      }
+      acts.append(el('span', 'wk-spacer'), button('提交修改并重跑', async () => {
+        const answers = ctrl.collect();
+        if (await send('reanswer', { nodeId: n.id, messageId: m.id, answers })) {
+          ctrl.clearDraft();
+          reansweringMsgId = null;
+        }
+      }, 'wk-btn primary sm'));
+      box.append(acts);
+      return box;
+    }
+    const key = `qa:${m.id}`;
+    const details = el('details', 'bp-qa-receipt');
+    details.open = openTraces.has(key) || (isLast && !shutTraces.has(key));
+    details.addEventListener('toggle', () => {
+      if (details.open) { openTraces.add(key); shutTraces.delete(key); }
+      else { openTraces.delete(key); shutTraces.add(key); }
+    });
+    const sum = el('summary', 'bp-qa-sum');
+    const answers = Array.isArray(m.answers) ? m.answers : [];
+    const previews = answers.map(a => [...(a.labels || []), a.custom].filter(Boolean).join(' / ')).filter(Boolean);
+    const title = m.skipped ? '已跳过提问' : (answers.length > 1 ? `已回答 ${answers.length} 项` : '已回答');
+    sum.append(icon('check'), el('b', '', title));
+    if (previews.length) sum.append(el('span', 'wk-ellipsis wk-muted wk-flex1', '· ' + previews.join('；')));
+    else sum.append(el('span', 'wk-flex1'));
+    if (Array.isArray(m.questions) && m.questions.length) {
+      const reopen = button('重新选择', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        reansweringMsgId = m.id;
+        historyKey = '';
+        detail();
+      }, 'wk-btn ghost sm');
+      reopen.prepend(icon('edit'));
+      reopen.title = '重新修改选项并继续对话';
+      sum.append(reopen);
+    }
+    sum.append(icon('chevron-right'));
+    const body = el('div', 'bp-qa-body');
+    if (m.skipped) {
+      body.append(el('p', 'wk-muted', m.content));
+    } else if (Array.isArray(m.questions) && m.questions.length) {
+      m.questions.forEach((q, qi) => {
+        const a = answers[qi] || {};
+        const row = el('div', 'bp-qa-row');
+        row.title = '点击修改回答';
+        row.onclick = () => { reansweringMsgId = m.id; historyKey = ''; detail(); };
+        row.append(el('span', '', m.questions.length > 1 ? `${qi + 1}. ${q.question}` : q.question));
+        const ansRow = el('div', 'bp-qa-ans');
+        const ansText = [...(a.labels || []), a.custom && `补充：${a.custom}`].filter(Boolean).join(' · ') || '已确认';
+        ansRow.append(icon('check'), el('span', '', ansText));
+        row.append(ansRow);
+        body.append(row);
+      });
+    } else {
+      body.append(el('p', 'bp-text', m.content));
+    }
+    details.append(sum, body);
+    return details;
+  }
   function historySignature(n) {
     const deps = n.deps.map(id => find(id)?.name || '').join('\x1f');
-    const msgs = n.messages.map(m => `${m.role}:${m.content.length}:${m.content.slice(0, 24)}:${m.content.slice(-24)}`).join('\x1e');
-    return `${n.name}\x1d${n.task}\x1d${deps}\x1d${n.messages.length}\x1d${msgs}`;
+    const msgs = n.messages.map(m => `${m.id || ''}:${m.role}:${m.content.length}:${m.content.slice(0, 24)}:${m.content.slice(-24)}:${(m.trace || []).length}:${(m.files || []).length}`).join('\x1e');
+    return `${n.name}\x1d${n.task}\x1d${deps}\x1d${n.messages.length}\x1d${editingMsgId || ''}\x1d${reansweringMsgId || ''}\x1d${busy(n) ? 1 : 0}\x1d${n.state}\x1d${ready(n) ? 1 : 0}\x1d${msgs}`;
+  }
+  function iconAct(glyph, label, fn, disabled = false) {
+    const b = button('', e => { e.stopPropagation(); fn(); }, 'wk-icon-btn sm');
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    b.disabled = !!disabled;
+    b.append(icon(glyph));
+    return b;
   }
   function chatHistory(n) {
     const history = el('div', 'bp-history-log');
     const brief = el('div', 'bp-task-brief');
-    brief.append(el('span', 'bp-task-label', n.kind === 'expert' || n.kind === 'integrate' ? '节点任务' : '蓝图目标'));
-    brief.append(el('p', 'bp-text', n.kind === 'expert' || n.kind === 'integrate' ? n.task : project.goal));
+    const briefHead = el('div', 'bp-msg-head');
+    briefHead.append(el('span', 'bp-task-label wk-flex1', n.kind === 'expert' || n.kind === 'integrate' ? '节点任务' : '蓝图目标'));
+    if (!n.messages.length && !busy(n) && ready(n) && !(project.review && n.kind !== 'plan') && !n.parkedQuestion) {
+      const startBtn = button('开始执行', () => call('blueprint', { op: 'submitNode', id: project.id, nodeId: n.id }).catch(err => toast(err.message, true)), 'wk-btn ghost sm');
+      startBtn.prepend(icon('play'));
+      briefHead.append(startBtn);
+    }
+    brief.append(briefHead, el('p', 'bp-text', n.kind === 'expert' || n.kind === 'integrate' ? n.task : project.goal));
     if (n.deps.length) {
       const deps = el('div', 'bp-deps');
       for (const id of n.deps) {
@@ -1006,20 +1263,210 @@ window.mountBlueprint = function (api) {
       if (deps.childElementCount) brief.append(deps);
     }
     history.append(brief);
-    for (const m of n.messages) {
-      const roleClass = m.role === 'user' ? ' is-user' : m.role === 'partial' ? ' is-partial' : ' is-assistant';
-      const bubble = el('div', 'bp-message' + roleClass), head = el('div', 'wk-row');
-      const copyButton = button('', () => copy(m.content), 'wk-icon-btn sm');
-      copyButton.title = '复制'; copyButton.setAttribute('aria-label', '复制'); copyButton.append(icon('copy'));
-      head.append(el('span', 'bp-msg-role wk-ellipsis wk-flex1', m.role === 'user' ? '你' : m.role === 'partial' ? '中断前' : n.name), copyButton);
-      bubble.append(head, m.role === 'assistant' ? markdown(m.content) : el('p', 'bp-text', m.content));
+    n.messages.forEach((m, idx) => {
+      if (m.role === 'qa') {
+        history.append(renderQaReceipt(n, m, idx === n.messages.length - 1));
+        return;
+      }
+      const isUser = m.role === 'user', isPartial = m.role === 'partial';
+      const roleClass = isUser ? ' is-user' : isPartial ? ' is-partial' : ' is-assistant';
+      const bubble = el('div', 'bp-message' + roleClass);
+      const head = el('div', 'bp-msg-head');
+      head.append(el('span', 'bp-msg-role wk-ellipsis', isUser ? '你' : n.name));
+      if (isPartial) head.append(el('span', 'bp-msg-tag', '已中断'));
+      else if (m.steered) head.append(el('span', 'bp-msg-tag', '插话前'));
+      head.append(el('span', 'wk-flex1'));
+      if (!isUser && m.elapsed) head.append(el('span', 'bp-msg-meta', `用时 ${dur(m.elapsed)}`));
+      const acts = el('div', 'bp-msg-acts');
+      if (isUser) {
+        acts.append(
+          iconAct('edit', '编辑并重新发送', () => { editingMsgId = m.id; historyKey = ''; detail(); }),
+          iconAct('refresh', '重新发送此消息', () => send('msgAction', { nodeId: n.id, messageId: m.id, action: 'resend' })),
+          iconAct('copy', '复制', () => copy(m.content)),
+          iconAct('close', '删除此消息', () => send('msgAction', { nodeId: n.id, messageId: m.id, action: 'delete' }), busy(n))
+        );
+      } else {
+        acts.append(
+          iconAct('refresh', '重新生成回复', () => send('msgAction', { nodeId: n.id, messageId: m.id, action: 'retry' })),
+          iconAct('copy', '复制', () => copy(m.content))
+        );
+      }
+      head.append(acts);
+      bubble.append(head);
+
+      if (isUser && editingMsgId === m.id) {
+        const editBox = el('div', 'bp-edit-box');
+        const ta = el('textarea', 'wk-textarea');
+        ta.value = m.content;
+        ta.rows = Math.min(8, Math.max(2, m.content.split('\n').length));
+        ta.setAttribute('aria-label', '编辑消息并重新发送');
+        const submitEdit = async () => {
+          const val = ta.value.trim();
+          if (!val) return toast('消息内容不能为空。', true);
+          if (await send('msgAction', { nodeId: n.id, messageId: m.id, action: 'edit', content: val })) {
+            editingMsgId = null;
+          }
+        };
+        ta.onkeydown = e => {
+          if (e.isComposing) return;
+          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); editingMsgId = null; historyKey = ''; detail(); }
+          else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); void submitEdit(); }
+        };
+        const editActs = el('div', 'bp-edit-acts');
+        editActs.append(
+          button('取消', () => { editingMsgId = null; historyKey = ''; detail(); }, 'wk-btn ghost sm'),
+          button('重新发送', submitEdit, 'wk-btn primary sm')
+        );
+        editBox.append(ta, editActs);
+        bubble.append(editBox);
+        requestAnimationFrame(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); });
+      } else {
+        if (isUser && Array.isArray(m.attachments) && m.attachments.length) {
+          const attRow = el('div', 'bp-att-chips');
+          for (const name of m.attachments) attRow.append(el('span', 'bp-att-chip', name));
+          bubble.append(attRow);
+        }
+        if (!isUser && Array.isArray(m.trace) && m.trace.length) {
+          const tr = renderTraceList(m.trace, `msg:${m.id}`, false);
+          if (tr) bubble.append(tr);
+        }
+        const body = isUser ? el('p', 'bp-text', m.content) : markdown(m.content);
+        if (isUser) {
+          body.title = '双击编辑并重新发送';
+          body.ondblclick = () => { editingMsgId = m.id; historyKey = ''; detail(); };
+        }
+        bubble.append(body);
+        if (!isUser && Array.isArray(m.files) && m.files.length) {
+          const fc = renderFileChips(m.files);
+          if (fc) bubble.append(fc);
+        }
+      }
       history.append(bubble);
-    }
+    });
     return history;
+  }
+  let lastLiveSig = '';
+  function updateLiveTail(n, log) {
+    const isBusy = busy(n);
+    let liveEl = log.querySelector(':scope > .bp-live-turn');
+    let barEl = log.querySelector(':scope > .bp-turn-bar');
+    if (isBusy) {
+      if (barEl) barEl.remove();
+      const liveReq = pending(n);
+      const runningTool = (n.liveTrace || []).findLast?.(t => t.k === 'tool' && t.running) || (n.tools || []).findLast?.(t => t.running);
+      const thinking = (n.liveTrace || []).at(-1)?.k === 'think' && (n.liveTrace || []).at(-1)?.running;
+      const statusLabel = n.state === 'stopping' ? '正在停止…'
+        : liveReq ? (liveReq.kind === 'confirm' ? '等待工具审批…' : '等待你回答问题…')
+        : runningTool ? `正在调用 ${shortTool(runningTool.name)}…`
+        : thinking ? '正在思考…'
+        : n.kind === 'plan' ? '正在规划分工…'
+        : n.stream ? '正在回复…' : '等待回复…';
+      const sig = `${n.id}:${n.state}:${statusLabel}:${(n.stream || '').length}:${JSON.stringify((n.liveTrace || []).map(x => [x.k, x.name, x.running, (x.text || '').length, (x.output || '').length]))}`;
+      if (!liveEl) {
+        liveEl = el('div', 'bp-live-turn');
+        log.append(liveEl);
+        lastLiveSig = '';
+      }
+      if (sig !== lastLiveSig) {
+        lastLiveSig = sig;
+        const head = el('div', 'bp-msg-head');
+        head.append(
+          el('span', 'bp-msg-role wk-ellipsis', n.name),
+          el('span', 'bp-msg-tag', statusLabel),
+          el('span', 'wk-flex1')
+        );
+        if (n.started) head.append(bindLiveTimer(el('span', 'bp-msg-meta'), n.started));
+        const parts = [head];
+        const tr = renderTraceList(n.liveTrace, `live:${n.id}`, true);
+        if (tr) parts.push(tr);
+        if (n.stream && n.kind !== 'plan') parts.push(markdown(n.stream));
+        liveEl.replaceChildren(...parts);
+      }
+      return;
+    }
+    if (liveEl) { liveEl.remove(); lastLiveSig = ''; }
+
+    const showPaused = n.state === 'paused' && !n.parkedQuestion;
+    const showError = n.state === 'error' || !!n.error;
+    if (!showPaused && !showError) {
+      if (barEl) barEl.remove();
+      return;
+    }
+    const barSig = `${n.id}:${n.state}:${n.error || ''}`;
+    if (barEl && barEl.dataset.sig === barSig) return;
+    if (!barEl) {
+      barEl = el('div', 'bp-turn-bar');
+      log.append(barEl);
+    }
+    barEl.dataset.sig = barSig;
+    barEl.className = 'bp-turn-bar ' + (showError ? 'is-error' : 'is-paused');
+    barEl.replaceChildren();
+    if (showError) {
+      barEl.append(
+        icon('error'),
+        el('span', 'bp-text bp-error wk-flex1', n.error || '本轮执行失败，请重试或补充说明。'),
+        button('重试本轮', () => send('msgAction', { nodeId: n.id, action: 'retry' }), 'wk-btn primary sm')
+      );
+    } else {
+      const continueBtn = button('继续生成', () => send('msgAction', { nodeId: n.id, action: 'continue' }), 'wk-btn primary sm');
+      continueBtn.prepend(icon('play'));
+      const retryBtn = button('重新生成本轮', () => send('msgAction', { nodeId: n.id, action: 'retry' }), 'wk-btn ghost sm');
+      retryBtn.prepend(icon('refresh'));
+      barEl.append(
+        el('span', 'wk-muted wk-flex1', '本轮回复已暂停，可继续生成或在下方输入框直接发送新消息'),
+        retryBtn,
+        continueBtn
+      );
+    }
+  }
+  function renderQueue(n) {
+    const box = ui('queue');
+    const items = tab === 'chat' && Array.isArray(n?.queued) ? n.queued : [];
+    box.hidden = !items.length;
+    const qSig = JSON.stringify([n?.id, ready(n || { deps: [] }), editingQueueId, items]);
+    if (box.dataset.sig === qSig) return;
+    box.dataset.sig = qSig;
+    box.replaceChildren();
+    if (!items.length) return;
+    box.append(el('span', 'bp-task-label', `待发队列 (${items.length})`));
+    for (const q of items) {
+      if (editingQueueId === q.id) {
+        const editWrap = el('div', 'bp-edit-box');
+        const ta = el('textarea', 'wk-textarea');
+        ta.value = q.content;
+        ta.rows = 2;
+        const saveQ = async () => {
+          const val = ta.value.trim();
+          if (!val) return;
+          if (await send('queueAction', { nodeId: n.id, queueId: q.id, action: 'edit', content: val })) {
+            editingQueueId = null;
+          }
+        };
+        const acts = el('div', 'bp-edit-acts');
+        acts.append(
+          button('取消', () => { editingQueueId = null; box.dataset.sig = ''; renderQueue(n); }, 'wk-btn ghost sm'),
+          button('保存', saveQ, 'wk-btn primary sm')
+        );
+        editWrap.append(ta, acts);
+        box.append(editWrap);
+        continue;
+      }
+      const row = el('div', 'bp-queue-item');
+      row.append(el('span', 'wk-ellipsis wk-flex1', q.content));
+      if (q.attachments?.length) row.append(el('span', 'bp-msg-tag', `${q.attachments.length} 个附件`));
+      if (ready(n) && !(project.review && n.kind !== 'plan')) {
+        row.append(button('立即发送', () => send('queueAction', { nodeId: n.id, queueId: q.id, action: 'sendNow' }), 'wk-btn ghost sm'));
+      }
+      row.append(
+        iconAct('edit', '编辑排队消息', () => { editingQueueId = q.id; box.dataset.sig = ''; renderQueue(n); }),
+        iconAct('close', '移出队列', () => send('queueAction', { nodeId: n.id, queueId: q.id, action: 'remove' }))
+      );
+      box.append(row);
+    }
   }
   function detail() {
     const n = find(selected); ui('detail').hidden = !n;
-    if (!n) { syncInput(); return; }
+    if (!n) { lastQueueKey = ''; syncInput(); return; }
     ui('name').dataset.state = visual(n);
     set('name', `${n.name} · ${status[visual(n)]}`);
     ui('watch-node').onclick = () => api.showReplay(project.id, n.id);
@@ -1027,35 +1474,26 @@ window.mountBlueprint = function (api) {
     ui('file-count').hidden = !n.files.length; set('file-count', String(n.files.length));
     const log = detailLog, key = n.id + tab;
     const scroll = key === lastLog ? log.scrollTop : 0;
-    if (key !== lastLog) followChat = true;
+    if (key !== lastLog) { followChat = true; lastLiveSig = ''; }
     log.setAttribute('aria-labelledby', activeTab.id);
     if (tab === 'chat') {
       const signature = historySignature(n);
       if (key !== lastLog || signature !== historyKey) {
-        const before = key === lastLog ? log.querySelectorAll('.bp-history-log > .bp-message').length : n.messages.length;
+        const before = key === lastLog ? log.querySelectorAll('.bp-history-log > *').length - 1 : n.messages.length;
         const history = chatHistory(n);
         if (log.firstElementChild) chatSize.unobserve(log.firstElementChild);
-        log.replaceChildren(history); historyKey = signature;
+        const keepLive = log.querySelector(':scope > .bp-live-turn');
+        const keepBar = log.querySelector(':scope > .bp-turn-bar');
+        log.replaceChildren(history, ...(keepLive ? [keepLive] : []), ...(keepBar ? [keepBar] : []));
+        historyKey = signature;
         chatSize.observe(history);
-        if (followChat && n.messages.length > before) api.enterMotion?.(history.lastElementChild, 0, 3);
-      }
-      // Update live stream / error tail in place without rebuilding the DOM on every chunk.
-      const streamText = n.stream && n.kind !== 'plan' ? n.stream : (busy(n) && !pending(n) ? (n.tools.at(-1)?.name || (n.kind === 'plan' ? '正在规划…' : '等待回复…')) : '');
-      const streamCls = n.stream && n.kind !== 'plan' ? 'bp-text bp-stream' : 'bp-stream wk-muted';
-      let errEl = log.querySelector(':scope > .bp-error');
-      let streamEl = log.querySelector(':scope > .bp-stream');
-      if (streamText) {
-        if (!streamEl) { streamEl = el('p', streamCls, streamText); if (errEl) errEl.before(streamEl); else log.append(streamEl); }
-        else {
-          if (streamEl.className !== streamCls) streamEl.className = streamCls;
-          if (streamEl.textContent !== streamText) streamEl.textContent = streamText;
+        if (followChat && n.messages.length > Math.max(0, before) && history.lastElementChild) {
+          api.enterMotion?.(history.lastElementChild, 0, 3);
         }
-      } else if (streamEl) streamEl.remove();
-      if (n.error) {
-        if (!errEl) { errEl = el('p', 'bp-text bp-error', n.error); log.append(errEl); }
-        else if (errEl.textContent !== n.error) errEl.textContent = n.error;
-      } else if (errEl) errEl.remove();
+      }
+      updateLiveTail(n, log);
     } else {
+      lastLiveSig = '';
       const content = document.createDocumentFragment();
       if (tab === 'files') {
         for (const f of n.files) {
@@ -1077,62 +1515,72 @@ window.mountBlueprint = function (api) {
       log.replaceChildren(content);
     }
     lastLog = key;
-    renderRequest(pending(n));
+    const livePending = pending(n);
+    const activeReq = tab === 'chat'
+      ? (livePending || (n.parkedQuestion ? { ...n.parkedQuestion, kind: 'question', channel: n.id, parked: true } : null))
+      : livePending;
+    renderRequest(n, activeReq);
+    renderQueue(n);
     const reviewing = project.review && n.kind !== 'plan';
-    ui('reset').disabled = running() || reviewing; ui('edit').hidden = n.kind !== 'expert' || n.state === 'done'; ui('edit').disabled = running();
-    ui('send').disabled = !!n.skipped || n.state === 'stopping' || (!busy(n) && (running() || !ready(n) || reviewing || !state.rootAvailable));
-    ui('note-slot').hidden = tab !== 'chat' || busy(n) || ui('send').disabled;
-    ui('send').hidden = n.state === 'done' && !ui('send').disabled;
-    ui('steer-actions').hidden = ui('send').hidden;
-    ui('steer').hidden = ui('note-slot').hidden && ui('steer-actions').hidden;
-    set('send', n.skipped ? '已跳过' : busy(n) ? '暂停节点' : reviewing ? '待确认分工' : !ready(n) ? '等待依赖' : n.state === 'error' ? '重试' : n.state === 'done' ? '发送' : '执行节点');
+    ui('reset').disabled = reviewing;
+    ui('edit').hidden = n.kind !== 'expert' || n.state === 'done';
+    ui('edit').disabled = busy(n);
+    // Keep the bottom Chat composer permanently visible in the Chat tab (never hide while replying!).
+    ui('note-slot').hidden = tab !== 'chat';
+    ui('steer').hidden = tab !== 'chat';
     syncInput();
     // Measure only after the composer and any pending request occupy their final space.
     if (tab === 'chat' && followChat) followLatest();
     else log.scrollTop = scroll;
   }
-  // One optional choice plus free text, as expected by the blueprint broker.
-  function questionField(item) {
-    const field = el('div', 'wk-field'), list = el('div', 'wk-list');
-    field.setAttribute('role', 'group'); field.setAttribute('aria-label', item.question);
-    field.append(el('b', '', item.question));
-    if (item.recommendation) field.append(el('span', 'wk-field-hint', item.recommendation));
-    let choice = '';
-    for (const opt of item.options) {
-      const row = button('', () => {
-        choice = choice === opt.id ? '' : opt.id;
-        for (const child of list.children) pressed(child, child === row && choice !== '');
-      }, 'wk-list-item');
-      pressed(row, false);
-      const text = el('span', 'wk-grow');
-      text.append(el('span', '', opt.label));
-      if (opt.description) text.append(el('span', 'wk-field-hint', opt.description));
-      row.append(icon('check'), text);
-      if (opt.recommended || item.recommended_option_id === opt.id) row.append(el('span', 'wk-badge', '推荐'));
-      list.append(row);
-    }
-    if (list.childElementCount) field.append(list);
-    const answer = el('textarea', 'wk-textarea'); answer.placeholder = '自定义回复'; answer.maxLength = 2000;
-    answer.setAttribute('aria-label', item.question + ' · 自定义回复');
-    if (item.allow_custom) field.append(answer);
-    ui('interact').append(field);
-    return () => ({ choice, custom: answer.value });
-  }
-  // Never rebuild a question while another node streams: preserve typed replies.
-  function renderRequest(q) {
-    const box = ui('interact'); box.hidden = !q;
-    if (lastRequest === q?.id) return;
-    lastRequest = q?.id; box.replaceChildren(); if (!q) return;
-    const respond = data => send('respond', { request: q.id, ...data });
+  // Never rebuild a question while streaming or pausing: preserve typed replies and selections.
+  function renderRequest(n, q) {
+    const box = ui('interact');
+    box.hidden = !q;
+    const reqKey = q ? `${q.id}:${q.parked ? 'parked' : 'live'}` : '';
+    if (lastRequest === reqKey) return;
+    lastRequest = reqKey;
+    box.replaceChildren();
+    if (!q) return;
+    const respond = data => send('respond', { request: q.id, nodeId: n.id, ...data });
     const actions = el('div', 'wk-row');
     if (q.kind === 'confirm') {
-      box.append(el('b', '', q.title), el('p', '', q.detail));
+      const head = el('div', 'bp-interact-head');
+      head.append(icon('shield'), el('b', 'wk-flex1', q.title));
+      box.append(head);
+      if (q.detail) box.append(el('p', 'wk-mono', q.detail));
       if (q.dangerReason) box.append(el('p', 'bp-error', q.dangerReason));
-      actions.append(button('拒绝', () => respond({ decision: 'deny' })), button('仅允许本次', () => respond({ decision: 'allow_once' }), 'wk-btn primary'));
-    } else {
-      const inputs = q.questions.map(questionField);
-      actions.append(button('提交回答', () => respond({ answers: inputs.map(get => get()) }), 'wk-btn primary'));
+      const noteInput = el('input', 'wk-input');
+      noteInput.placeholder = '拒绝原因或补充说明（可选）…';
+      noteInput.maxLength = 300;
+      box.append(noteInput);
+      actions.append(
+        button('拒绝', () => respond({ decision: 'deny', note: noteInput.value })),
+        button('本节点免问', () => respond({ decision: 'allow_session' }), 'wk-btn ghost'),
+        ...(q.allowLearn ? [button('记住规则', () => respond({ decision: 'allow_learn' }), 'wk-btn ghost')] : []),
+        el('span', 'wk-spacer'),
+        button('允许本次', () => respond({ decision: 'allow_once' }), 'wk-btn primary')
+      );
+      box.append(actions);
+      return;
     }
+    const head = el('div', 'bp-interact-head');
+    head.append(icon('comment'), el('b', 'wk-flex1', q.title || `${n.name} 向你确认问题`));
+    if (q.parked) head.append(el('span', 'bp-msg-tag', '已暂停 · 提交后继续执行'));
+    box.append(head);
+    const ctrl = buildQuestionControls(q.questions || [], q.id);
+    box.append(ctrl.fragment);
+    actions.append(button('跳过', async () => {
+      if (await respond({ skipped: true })) ctrl.clearDraft();
+    }, 'wk-btn ghost sm'));
+    if (ctrl.hasRecommended) {
+      actions.append(button('采纳推荐项', async () => {
+        if (await respond({ useRecommended: true })) ctrl.clearDraft();
+      }, 'wk-btn ghost sm'));
+    }
+    actions.append(el('span', 'wk-spacer'), button(q.parked ? '提交并继续' : '提交回答', async () => {
+      if (await respond({ answers: ctrl.collect() })) ctrl.clearDraft();
+    }, 'wk-btn primary'));
     box.append(actions);
   }
   function dialog(title, description, action, edit) {
@@ -1178,13 +1626,6 @@ window.mountBlueprint = function (api) {
   }
   ui('edit').onclick = () => editNode(selected);
   ui('reset').onclick = () => dialog('重置节点？', find(selected).kind === 'plan' ? '将清除本次分工和后续节点记录，不撤销文件。' : '将清空当前节点记录，下游需要重新执行。已改动的文件不会被撤销。', () => send('reset', { nodeId: selected }));
-  ui('steer').onsubmit = e => {
-    e.preventDefault(); const n = find(selected); if (!n || ui('send').disabled) return;
-    if (busy(n)) return void send('pause', { nodeId: n.id });
-    if (n.state === 'done') return;
-    if (tab !== 'chat') return inspect(n.id);
-    void call('blueprint', { op: 'submitNode', id: project.id, nodeId: n.id }).catch(err => toast(err.message, true));
-  };
 
   function show() {
     const home = !project || creating;
@@ -1214,12 +1655,14 @@ window.mountBlueprint = function (api) {
     state = data; project = data.current;
     nodeMap = new Map((project?.nodes || []).map(n => [n.id, n]));
     api.onProjectChange();
-    if (switched) { ui('dialog').close(); creating = false; selected = null; tab = 'chat'; lastLog = null; }
+    if (switched) { ui('dialog').close(); creating = false; selected = null; tab = 'chat'; lastLog = null; editingMsgId = reansweringMsgId = editingQueueId = null; }
     ui('recent').hidden = !project; ui('recent').disabled = ui('new').disabled = running();
     const phase = project ? projectState() : '';
     updateTab(creating ? '' : phase);
-    ui('alert').hidden = !data.pending.length;
-    if (data.pending.length) set('alert', `${data.pending.every(q => q.kind === 'confirm') ? '待审批' : data.pending.every(q => q.kind === 'question') ? '待回答' : '待处理'} ${data.pending.length}`);
+    const parkedCount = project ? nodes().filter(n => n.parkedQuestion && !data.pending.some(q => q.channel === n.id)).length : 0;
+    const alertTotal = data.pending.length + parkedCount;
+    ui('alert').hidden = !alertTotal;
+    if (alertTotal) set('alert', `${data.pending.length && data.pending.every(q => q.kind === 'confirm') && !parkedCount ? '待审批' : '待回答'} ${alertTotal}`);
     syncReadOnly();
     updateCreate();
     if (switched || !project) show();
@@ -1232,7 +1675,10 @@ window.mountBlueprint = function (api) {
       graphKey = key; arrange(switched, expandedGraph);
       if (!find(selected)) { selected = null; tab = 'chat'; }
     }
-    if (data.pending.length && !selected && !creating && data.pending[0].id !== lastRequest) {
+    if (firstRun && !selected && !creating && nodes().length === 1) {
+      selected = nodes()[0].id; tab = 'chat';
+    }
+    if (data.pending.length && !selected && !creating && `${data.pending[0].id}:live` !== lastRequest) {
       selected = data.pending[0].channel; tab = 'chat';
     }
     const done = nodes().filter(n => n.state === 'done').length, skipped = nodes().filter(n => n.skipped).length;
@@ -1244,12 +1690,13 @@ window.mountBlueprint = function (api) {
     if (summaryInfo.textContent !== info) summaryInfo.textContent = info;
     ui('info').title = [project.root, project.personaName, ...(project.attachments || []).map(a => a.name)].filter(Boolean).join('\n');
     const blocked = nodes().find(n => n.state === 'error');
-    const hint = data.storageError || (!data.rootAvailable ? '请切回原目录后继续。' : project.review ? '请核对任务和读写权限。' : blocked ? `${blocked.name} 失败，请打开节点重试。` : nodes().some(n => n.state === 'paused') ? '已暂停。继续会重新请求模型，保留已有改动。' : '');
+    const hint = data.storageError || (!data.rootAvailable ? '请切回原目录后继续。' : project.review ? '请核对任务和读写权限，点击右上角「确认分工并执行」。' : blocked ? `${blocked.name} 失败，可在节点对话中重试或修改消息重发。` : '');
     set('hint', hint); ui('hint').hidden = !hint;
     ui('add').disabled = running() || nodes().length >= 8 || (nodes()[0].kind === 'plan' && nodes()[0].state !== 'done');
     const complete = done + skipped === nodes().length;
+    const singleChatOpen = nodes().length === 1 && !project.review && selected === nodes()[0]?.id;
     ui('run').disabled = !running() && (complete || !!blocked || !data.rootAvailable);
-    ui('run').hidden = complete;
+    ui('run').hidden = complete || singleChatOpen;
     set('run', running() ? '暂停全部' : project.review ? '确认分工并执行' : '继续执行');
     paintCards(); drawLinks(expandedGraph); detail();
     // An existing graph has no home editor to wait for.

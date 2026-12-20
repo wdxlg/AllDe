@@ -1511,9 +1511,9 @@ function projectTurn(n, snapshot) {
   const liveStatus = waiting ? 'waiting' : 'running';
   (n.tools || []).forEach((t, i) => step(`tool${i}`, 'tool', TOOL_META[toolKey({ tool: t.name })]?.[0] || '工具', t.name, { tool: t.name, status: t.error ? 'error' : t.running ? liveStatus : 'ok', durationMs: t.ms }));
   if (n.files?.length) step('files', 'edit', '相关文件', n.files.map(f => f.relPath || f.path).join('、'), { files: n.files, paths: n.files.map(f => f.path) });
-  (n.messages || []).forEach((m, i) => step(`msg${i}`, m.role === 'user' ? 'talk' : 'reply', m.role === 'user' ? '补充要求' : m.role === 'partial' ? '中断前' : '节点回复', m.content, { formatted: m.role === 'assistant' }));
+  (n.messages || []).forEach((m, i) => step(`msg${i}`, m.role === 'user' || m.role === 'qa' ? 'talk' : 'reply', m.role === 'user' ? '补充要求' : m.role === 'qa' ? '提问回答' : m.role === 'partial' ? '中断前' : '节点回复', m.content, { formatted: m.role === 'assistant' || m.role === 'partial' }));
   if (n.stream && n.kind !== 'plan') step('stream', 'reply', waiting ? '当前回复' : '正在回复', n.stream, { status: liveStatus });
-  if (waiting) step('ask', 'approval', waiting.kind === 'confirm' ? '待审批' : '待回答', '返回画布处理此节点的请求', { status: 'waiting' });
+  if (waiting || n.parkedQuestion) step('ask', 'approval', waiting?.kind === 'confirm' ? '待审批' : '待回答', '返回画布处理此节点的请求', { status: waiting ? 'waiting' : 'paused' });
   if (n.error) step('error', 'warn', state === 'paused' ? '执行中断' : '执行失败', n.error, { status: state === 'paused' ? 'paused' : 'error' });
   return { id: n.id, title: n.name, user: n.task, time: n.started, durationMs: state === 'running' ? null : n.elapsed, state, steps, model: model.name || model.id };
 }

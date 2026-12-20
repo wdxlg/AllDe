@@ -2041,6 +2041,14 @@ var ChatWidget = class extends Disposable {
     } else if (this.viewModel.inputPlaceholder) {
       this.inputEditor.updateOptions({ placeholder: this.viewModel.inputPlaceholder });
     }
+    this.viewModelDisposables.add(autorun((reader) => {
+      if (!this.viewModel || this._store.isDisposed) {
+        return;
+      }
+      this.requestInProgress.set(this.viewModel.model.requestInProgress.read(reader));
+      this.hasActiveRequest.set(this.viewModel.model.hasActiveRequest.read(reader));
+      this.updateWorkingProgressBorder();
+    }));
     this.viewModelDisposables.add(Event2.runAndSubscribe(Event2.accumulate(this.viewModel.onDidChange), ((events) => {
       if (!this.viewModel || this._store.isDisposed) {
         return;
@@ -2377,7 +2385,7 @@ var ChatWidget = class extends Disposable {
         if (this.viewModel !== submittingViewModel) return;
         savedBeforeSend = true;
         const attachedContext2 = this.input.getAttachedContext().asArray();
-        const handled = await this.viewOptions.submitHandler(inputValue2, this.input.currentModeKind, attachedContext2, options3.isVoiceModeInput);
+        const handled = await this.viewOptions.submitHandler(inputValue2, this.input.currentModeKind, attachedContext2, options3.isVoiceModeInput, options3);
         if (handled) {
           return;
         }
@@ -2386,7 +2394,7 @@ var ChatWidget = class extends Disposable {
       }
     }
     const isUserQuery = !query;
-    const inputValue = options3.forceEmptyInput ? "" : isUserQuery ? this.getInput() : query.query;
+    const inputValue = options3.overrideQueryText !== void 0 ? options3.overrideQueryText : options3.forceEmptyInput ? "" : isUserQuery ? this.getInput() : query.query;
     if (this.viewModel.model.hasActiveRequest.get() && await this._tryExecuteImmediateSlashCommand(inputValue, isUserQuery ? this.parsedInput : void 0)) {
       this.setInput("");
       return;
@@ -2461,7 +2469,7 @@ var ChatWidget = class extends Disposable {
       await this.chatService.cancelCurrentRequestForSession(this.viewModel.sessionResource, "acceptInput-needsInput");
       options3.queue ??= "queued" /* Queued */;
     }
-    if (requestInProgress && !options3.cancelCurrentRequest) {
+    if (requestInProgress && !options3.cancelCurrentRequest && !options3._ocBypassLocalQueue) {
       options3.queue ??= "queued" /* Queued */;
     }
     if (!requestInProgress && !isEditing && !await this.confirmPendingRequestsBeforeSend(model, options3)) {
