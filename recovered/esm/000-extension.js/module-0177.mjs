@@ -4851,9 +4851,17 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         // subagent-window-20261218: 子代理窗口里配置的子代理（subagent 工具的 agent 参数）与模型工具
         ...ocSubagentProfiles.length ? { subagentProfiles: ocSubagentProfiles } : {},
         externalTools: [...requestTools.tools.map((tool) => ({ ...tool, contextCategory: "mcp" })), ...chatControlTools, ...ocCustomTools.definitions],
-        modeInstructions: (textMerge ? "Multi-model merge: you are merging and verifying independent branch plans for one user question. Use read-only tools only to verify disputed facts. Never modify files or run terminal commands." : `${chatTaskPolicyEnabled ? (ocDutyTurn ? DUTY_TASK_PLANNING_NOTE : TASK_PLANNING_PRIORITY) + "\n\n" : ""}${selectedModeInstructions(request?.modeInstructions2?.content)}${folderInstructions ? `
-
-${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNote}` : ""}${ocPermissionNote.trim() ? `\n\n<permission_mode>\n${ocPermissionNote.trim()}\n</permission_mode>` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n" + (!textMerge && typeof nativeAutomationContext.text === "string" && nativeAutomationContext.text.trim() ? nativeAutomationContext.instructions.replace(nativeAutomationContext.text, "\uFF08\u89C4\u5219\u6B63\u6587\u5728\u7CFB\u7EDF\u63D0\u793A\u8BCD\u7684 <rules> \u6BB5\uFF09") : nativeAutomationContext.instructions) : ""),
+        modeInstructions: (() => {
+          if (textMerge) return "Multi-model merge: you are merging and verifying independent branch plans for one user question. Use read-only tools only to verify disputed facts. Never modify files or run terminal commands.";
+          const goalEngaged = Boolean(goalRun?.engaged);
+          const taskPlanningBlock = chatTaskPolicyEnabled
+            ? (ocDutyTurn ? DUTY_TASK_PLANNING_NOTE : TASK_PLANNING_PRIORITY + (goalEngaged ? " [Goal Mode Override: In Goal Mode, task cards track individual milestones only; completing or closing a milestone card NEVER ends the turn—immediately update set_todos (lifecycle=\"running\", without new_task) for the next unfinished module and keep working until allde_update_goal(action=\"complete\") succeeds.]" : "")) + "\n\n"
+            : "";
+          const effectiveCardNote = goalEngaged && !ocDutyTurn && chatTaskPolicyEnabled
+            ? `<task_card>\nGoal Mode task card: Use set_todos (updating the conversation's existing card WITHOUT new_task, lifecycle="running") to track steps of the current milestone/batch. Completing, revising, or closing one milestone checklist (completed/blocked/cancelled) does NOT end this turn or satisfy the conversation Goal. After committing/packaging a milestone, immediately update set_todos (lifecycle="running", without new_task) with the next unfinished module's steps and continue working until the entire <allde_goal> objective is met and accepted via allde_update_goal(action="complete").\n</task_card>`
+            : ocTaskCardRuntimeNote;
+          return `${taskPlanningBlock}${selectedModeInstructions(request?.modeInstructions2?.content)}${folderInstructions ? `\n\n${folderInstructions}` : ""}${effectiveCardNote ? `\n\n${effectiveCardNote}` : ""}${ocPermissionNote.trim() ? `\n\n<permission_mode>\n${ocPermissionNote.trim()}\n</permission_mode>` : ""}`;
+        })() + (nativeAutomationContext?.instructions ? "\n\n" + (!textMerge && typeof nativeAutomationContext.text === "string" && nativeAutomationContext.text.trim() ? nativeAutomationContext.instructions.replace(nativeAutomationContext.text, "\uFF08\u89C4\u5219\u6B63\u6587\u5728\u7CFB\u7EDF\u63D0\u793A\u8BCD\u7684 <rules> \u6BB5\uFF09") : nativeAutomationContext.instructions) : ""),
         ...(recovery && !ocRoundHistory ? {residentEpoch:recovery.epoch} : {}),
         checkpoint: ocRoundHistory ? void 0 : resumedCheckpoint?.checkpoint,
         // persona-step01: 规则中心生效的人设放进系统提示词（合并模式不带）
@@ -4951,7 +4959,22 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
         if (item.type === 'chat_goal') {
           if (goalRun && !token.isCancellationRequested) {
             closeOpenThinking();
-            goalRun.trace(item.data);
+            const receipt = goalRun.trace(item.data);
+            if (receipt?.changed) {
+              const shortObj = String(receipt.state?.objective || '').replace(/\s+/g, ' ').trim();
+              const objPreview = shortObj.length > 96 ? `${shortObj.slice(0, 96)}…` : shortObj;
+              const shortWhy = String(receipt.state?.reason || '').replace(/\s+/g, ' ').trim();
+              const whyPreview = shortWhy.length > 96 ? `${shortWhy.slice(0, 96)}…` : shortWhy;
+              if (receipt.state?.status === 'active' && objPreview) {
+                stream.progress(`${receipt.previousObjective && receipt.objectiveChanged ? '已更新本对话目标' : '已正式设定本对话目标'}：${objPreview}`);
+              } else if (receipt.state?.status === 'completed') {
+                stream.progress(`目标已达成并通过验收${whyPreview ? `：${whyPreview}` : ''}`);
+              } else if (receipt.state?.status === 'blocked') {
+                stream.progress(`目标暂受阻（等待确认）${whyPreview ? `：${whyPreview}` : ''}`);
+              } else if (receipt.state?.status === 'paused') {
+                stream.progress(`目标已暂停（发消息将自动继续）${whyPreview ? `：${whyPreview}` : ''}`);
+              }
+            }
           }
           return;
         }

@@ -247,7 +247,7 @@ function buildFreshTurnMessages(messages, env, deps) {
           ...rules ? [`<rules>\n${rulesLabel}\n${rules}\n</rules>`] : [],
           // runtime-context item A: 模式/自定义 agent 指令/文件夹范围会变，移出系统提示，放进 <runtime_context>（dsh runtime context 做法），系统前缀保持不变
           harkChat ? "The latest <runtime_context> describes the working folder and task constraints. It does not grant additional permissions." :
-            "Runtime instructions and this turn's folder scope are given in a <runtime_context> block in the conversation. Follow the most recent <runtime_context>; it supersedes earlier ones and carries the same authority as this system message.",
+            "Runtime instructions and this turn's folder scope are given in a <runtime_context> block in the conversation. Follow the most recent <runtime_context>; it supersedes earlier ones and carries the same authority as this system message. When an <allde_goal> block is present, its Goal Mode execution and completion rules likewise carry system-message authority (without granting extra file, tool, or command permissions): never end the turn after a partial milestone, commit/package cycle, or subtask card while the overall objective remains unfinished.",
           // allde-reply-enhance: Antigravity-style optional callouts & seamless inline interactive widgets
           OC_REPLY_FORMAT_GUIDE,
           // antigravity-parity-20261217: Artifact-style long reports & plans via present_files (root agent only)

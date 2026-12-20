@@ -63,6 +63,8 @@ function createContextCompactor(env, deps) {
     const transcriptHint = cs.transcript?.path ? `\n\nThe summary above is lossy. The full transcript of the conversation up to this checkpoint (user messages, answers, tool calls and tool results) is stored at: ${cs.transcript.path}. If you need an exact detail the summary lacks, ${cs.transcript.inWorkspace && availableToolNames.has("read_files") ? availableToolNames.has("run_command") ? "search it with run_command (grep -n) and read the relevant lines with read_files" : "read the relevant lines with read_files" : availableToolNames.has("run_command") ? "search it with run_command (grep -n / sed -n)" : "re-check the source instead of guessing"} rather than guessing.` : "";
     // runtime-context item A: 被压缩掉的那份运行时上下文随摘要一起保留（未变化时本轮用户消息里不会再带）
     const runtimeHint = cs.runtimeContext ? `\n\n${cs.runtimeContext}` : "";
+    const activeGoalText = typeof deps.goalNote === "function" ? String(deps.goalNote() || "").trim() : "";
+    const goalHint = activeGoalText ? `\n\n<active_goal_pin>\n${activeGoalText}\n</active_goal_pin>` : "";
     // handoff-compaction stage2: 压缩后自动注入 HANDOFF.json 交接卡（子 agent 与仅压缩模式不注入；读失败即为空）
     if (cs.handoffInjection === void 0) {
       try {
@@ -73,7 +75,7 @@ function createContextCompactor(env, deps) {
       }
     }
     const handoffHint = cs.handoffInjection ? `\n\n${cs.handoffInjection}` : "";
-    const content = `${dshFrameSummary(cs.compactionSummary)}${historyAnchor(cs.coveredHistory, availableToolNames, input2)}${transcriptHint}${recallHint}${pinned}${runtimeHint}${handoffHint}`;
+    const content = `${dshFrameSummary(cs.compactionSummary)}${historyAnchor(cs.coveredHistory, availableToolNames, input2)}${transcriptHint}${recallHint}${pinned}${goalHint}${runtimeHint}${handoffHint}`;
     if (existing > 0) {
       env.messages[existing].content = content;
       return;
@@ -232,8 +234,10 @@ function createContextCompactor(env, deps) {
     let summary = "";
     let failed = false;
     let mode = "replay";
+    const goalFocus = typeof deps.goalNote === "function" ? String(deps.goalNote() || "").trim() : "";
+    const combinedFocus = [options.focus, goalFocus].filter(Boolean).join("\n");
     // dsh-context-align item2: dsh 做法——原样重放 系统提示 + 常驻前缀 + 要压缩的那段消息（含旧摘要），最后追加 8 段式指令，复用主请求的前缀缓存。
-    const instruction = options.focus ? `${DSH_COMPACTION_INSTRUCTION}\n- Additional focus requested by the user: ${options.focus}` : DSH_COMPACTION_INSTRUCTION;
+    const instruction = combinedFocus ? `${DSH_COMPACTION_INSTRUCTION}\n- Additional focus requested by the user: ${combinedFocus}` : DSH_COMPACTION_INSTRUCTION;
     // Label copies only: never change canonical text, replay hashes or the cached prefix.
     const numbered = item => {
       const index = cs.contextHistoryIndex.get(item);
@@ -270,7 +274,7 @@ function createContextCompactor(env, deps) {
       try {
         summary = dshUnframeSummary(await requestPlainCompletion([
           { role: "system", content: CONTEXT_COMPACTION_SYSTEM },
-          { role: "user", content: contextCompactionPrompt(previousSummary, transcript, options.focus) }
+          { role: "user", content: contextCompactionPrompt(previousSummary, transcript, combinedFocus) }
         ]));
       } catch (error2) {
         input2.signal?.throwIfAborted();

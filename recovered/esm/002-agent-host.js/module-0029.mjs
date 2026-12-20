@@ -2000,12 +2000,13 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     // subagent-window-20261218: 本轮真正提供给模型的模型工具
     const ocProfileTools = new Map(subagentProfilesOf(input2, "tool").filter((p) => availableTools.some((tool) => tool.name === p.name && tool.ocProfileTool === true)).map((p) => [p.name, p]));
     let routeTool = ocDirectModelTool(input2, ocProfileTools);
-    // A legacy enabled chat can have no saved objective. Use the existing
-    // first-step route (including its tool_choice compatibility fallback)
-    // rather than starting another turn or deriving a goal from the task title.
-    if (!routeTool && sessionGoal && !input2.chatGoal.objective?.trim() && advertisedTools.some(t => t.name === GOAL_TOOL)) {
+    // A legacy enabled chat or explicit natural-language goal-set request can have no saved objective yet.
+    // Route the opening step of this run (including checkpoint resumes) directly to allde_update_goal.
+    if (!routeTool && sessionGoal?.needsInitialSet && advertisedTools.some(t => t.name === GOAL_TOOL)) {
       routeTool = GOAL_TOOL;
     }
+    let routeToolPending = Boolean(routeTool);
+    let routeToolUnsupported = false;
     if (ocProfileTools.size) Object.defineProperty(input2, "__ocProfileTools", { value: ocProfileTools, configurable: true, enumerable: false, writable: true });
     const restoredCheckpoint = usableCheckpoint(input2.checkpoint, input2, availableToolNames);
     // Only this side knows the final catalog, including host-injected tools.
@@ -2018,7 +2019,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       throw new Error(`无法恢复检查点：${reason}。已停止，未从头执行。`);
     }
     const toolDefinitionTokens = advertisedTools.length ? estimatedTokens(advertisedTools.map((tool) => [tool.name, tool.description ?? "", tool.inputSchema ?? {}])) + 4 : 0;
-    const contextCompactor = createContextCompactor({ input2, fetchImpl, emitTrace, availableToolNames, toolDefinitionTokens, codex, anthropic, deepSeek, deepSeekThinking, tools, anthropicTools, codexTools, anthropicMaxOutputTokens, genericReasoningEffort, responsesReasoningEffort, codexServiceTier, maxOutputTokens, calibrated, usableContextWindow, keepRecentContextTokens, get messages() { return messages; }, get endpoint() { return endpoint; }, get responses() { return responses; }, get managedContextWindow() { return managedContextWindow; }, get promptCacheKey() { return promptCacheKey; } }, { requestModelStream, requestChatCompletion, contextHistoryHash, summarizeEvictedHistory, streamUsageUnsupportedRoutes, isStreamUsageOptionRejected, promptCacheKeyUnsupportedRoutes, isPromptCacheKeyRejected, writeHistoryTranscript: ocWriteHistoryTranscript, changedFilesNote: () => ocMeowChangedFilesNote(input2, messages) }); /*meow:cfnote*/
+    const contextCompactor = createContextCompactor({ input2, fetchImpl, emitTrace, availableToolNames, toolDefinitionTokens, codex, anthropic, deepSeek, deepSeekThinking, tools, anthropicTools, codexTools, anthropicMaxOutputTokens, genericReasoningEffort, responsesReasoningEffort, codexServiceTier, maxOutputTokens, calibrated, usableContextWindow, keepRecentContextTokens, get messages() { return messages; }, get endpoint() { return endpoint; }, get responses() { return responses; }, get managedContextWindow() { return managedContextWindow; }, get promptCacheKey() { return promptCacheKey; } }, { requestModelStream, requestChatCompletion, contextHistoryHash, summarizeEvictedHistory, streamUsageUnsupportedRoutes, isStreamUsageOptionRejected, promptCacheKeyUnsupportedRoutes, isPromptCacheKeyRejected, writeHistoryTranscript: ocWriteHistoryTranscript, changedFilesNote: () => ocMeowChangedFilesNote(input2, messages), goalNote: () => sessionGoal?.compactionNote?.() }); /*meow:cfnote*/
     const cs = contextCompactor.state;
     const { applyContextCheckpoint, contextCheckpointResult, currentContextTokens, requestPlainCompletion, compactContext } = contextCompactor;
     let promptCacheKey;
@@ -2187,7 +2188,14 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     // 每个已完成步骤数只允许提醒一次。换卡片修订号或恢复检查点不能刷新额度。
     let ocProgressNudges = boundedInteger(restoredCheckpoint?.cardNudges, 0, 0, Number.MAX_SAFE_INTEGER);
     let ocLastPromptCompleted = boundedInteger(restoredCheckpoint?.lastPromptCompleted, -1, -1, Number.MAX_SAFE_INTEGER);
-    const ocCardStopped = () => ["blocked", "cancelled", "interrupted", "cleared"].includes(ocTurnCard?.lifecycle);
+    // In Goal Mode, closing a milestone task card (blocked/cancelled) does NOT stop the run;
+    // only host/user card interruption (interrupted/cleared) or allde_update_goal terminal actions stop it.
+    const ocCardStopped = () => {
+      const lc = ocTurnCard?.lifecycle;
+      if (lc === "interrupted" || lc === "cleared") return true;
+      if (sessionGoal?.active && !sessionGoal?.terminal) return false;
+      return lc === "blocked" || lc === "cancelled";
+    };
     // Only telemetry is shared with subagents. Even a legacy checkpoint at 10/10 can resume.
     const ocRetryStats = ocSubNode?.tree?.retryStats ?? { total: boundedInteger(restoredCheckpoint?.retryTotal, 0, 0, Number.MAX_SAFE_INTEGER) };
     if (ocSubNode) ocSubNode.tree.retryStats = ocRetryStats;
@@ -2389,7 +2397,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       };
       const headers = buildAgentRequestHeaders({ input2, codex, anthropic, promptCacheKey });
       const promptMessages = messages.map(toolPrompt.project);
-      sessionGoal?.project(promptMessages);
+      sessionGoal?.project(promptMessages, cs.turnUserMessage ? messages.indexOf(cs.turnUserMessage) : -1);
       // Only project onto the outgoing copy. Keep the actual transcript, tool
       // replay, user prompt and checkpoint free of presentation instructions.
       if (!isDutyModel && !input2.subagentNode && !input2.compactOnly && (input2.history?.length || input2.prompt?.includes('chat_quote'))) {
@@ -2406,9 +2414,9 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       }
       // After an explicit stop, allow a final explanation but no more tool work.
       const requestParams = () => ({ input2, messages: promptMessages, promptToolMode, availableTools: advertisedTools, deepSeek, thinking, maxOutputTokens, availableOutputTokens, deepSeekReasoningEffort, genericReasoningEffort, tools, deepSeekThinking, anthropicMaxOutputTokens, anthropicThinkingEnabled, anthropicThinkingBudget, anthropicTools, responsesReasoningEffort, codexServiceTier, codexTools, codex, promptCacheKey,
-        firstRequest: step === 1 && !restoredCheckpoint,
+        firstRequest: step === firstStep && !restoredCheckpoint,
         toolsStopped: ocCardStopped() || !!sessionGoal?.terminal,
-        routeTool: step === 1 && !promptToolMode && !ocCardStopped() && !sessionGoal?.terminal ? routeTool : void 0,
+        routeTool: routeToolPending && !promptToolMode && !ocCardStopped() && !sessionGoal?.terminal ? routeTool : void 0,
         ...ocCardStopped() || sessionGoal?.terminal ? { tools: [], anthropicTools: [], codexTools: [], availableTools: [], promptToolMode: false } : {} });
       const chatBody = (includeUsage = false, includeCacheKey = false) => ocWithModelExtras(input2, codex, buildChatRequestBody(requestParams(), includeUsage, includeCacheKey));
       const responsesBody = (includeCacheKey = true) => ocWithModelExtras(input2, codex, buildResponsesRequestBody(requestParams(), includeCacheKey));
@@ -2552,8 +2560,10 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           return await requestChat(chatEndpoint);
         } catch (error2) {
           // 不支持指定函数不代表不支持原生工具；先去掉首步强制选择，不污染路由能力缓存。
-          if (routeTool && step === 1 && !streamedOutput && !input2.signal?.aborted && [400, 422].includes(Number(error2?.status)) && /tool[_ ]?choice/i.test(String(error2?.message))) {
+          if (routeTool && routeToolPending && !streamedOutput && !input2.signal?.aborted && [400, 422].includes(Number(error2?.status)) && /tool[_ ]?choice/i.test(String(error2?.message))) {
             routeTool = void 0;
+            routeToolPending = false;
+            routeToolUnsupported = true;
             return requestChatOrPrompt(chatEndpoint);
           }
           // gemini-schema-20261125: 带工具的请求被上游按 Gemini 规则拒收（uniqueItems、非字符串 enum 等）时，改写 schema 重试一次并记住路由
@@ -2639,8 +2649,10 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         }
         if (error2?.code === "OC_RETRY_LIMIT") throw error2;
         // Some compatible gateways support functions but reject named tool_choice. Keep the same tools and routing instructions.
-        if (routeTool && step === 1 && !streamedOutput && [400, 422].includes(Number(error2?.status)) && /tool[_ ]?choice/i.test(String(error2?.message))) {
+        if (routeTool && routeToolPending && !streamedOutput && [400, 422].includes(Number(error2?.status)) && /tool[_ ]?choice/i.test(String(error2?.message))) {
           routeTool = void 0;
+          routeToolPending = false;
+          routeToolUnsupported = true;
           if (!ocTakeRetry(step, { kind: "transport", reason: "该模型不支持指定首步工具，保留工具分派指令" })) throw error2;
           step -= 1;
           continue;
@@ -2791,6 +2803,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         }
       }
       const stepEndedAt = Date.now();
+      routeToolPending = false;
       emitTrace({
         type: "usage",
         step,
@@ -2908,10 +2921,14 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         }
         // Stay in this run: keep the original request, live tools, permissions and checkpoint chain.
         if (!ocCardStopped() && sessionGoal?.continueAfterText(step)) {
+          if (sessionGoal.needsInitialSet && !routeToolUnsupported && advertisedTools.some(t => t.name === GOAL_TOOL)) {
+            routeTool = GOAL_TOOL;
+            routeToolPending = true;
+          }
           messages.push({ role: 'assistant', content: message.content ?? '',
             ...deepSeekThinking ? { reasoning_content: message.reasoning_content ?? '' } : {},
             ...Array.isArray(message.anthropic_thinking) ? { anthropic_thinking: message.anthropic_thinking } : {} });
-          messages.push({ role: 'user', content: '<system-reminder>Goal mode: an interim answer did not end the task. Proceed with the next authorized action now, or use allde_update_goal with acceptance evidence or a concrete blocker. Do not merely restate progress.</system-reminder>' });
+          messages.push({ role: 'user', content: sessionGoal.continueReminder() });
           continue;
         }
         // A second nudge needs actual progress, not another promise or a new card revision.
@@ -3071,13 +3088,70 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         return { call, toolName, args };
       });
       const batchStartedAt = Date.now();
+      const ocIsMutationToolCall = (rawName, rawArgs) => {
+        const t = String(rawName ?? "").trim();
+        if (/^(?:apply_patch|write_files|write_file|edit_file|create_file|delete_file|run_command|allde_run_command)$/.test(t) || /^desktop_/.test(t)) return true;
+        if (t === "bridge_batch" && Array.isArray(rawArgs?.calls)) {
+          return rawArgs.calls.some((sub) => ocIsMutationToolCall(sub?.tool ?? sub?.name, sub?.arguments ?? sub?.args));
+        }
+        return false;
+      };
+      const ocStepHasMutation = preparedCalls.some((p) => p.toolName !== GOAL_TOOL && ocIsMutationToolCall(p.toolName, p.args));
       const baseToolRunner = ocToolHookWrap(input2, dependencies, emitTrace, async (prepared) => {
         const { call, toolName, args, unavailableReason, ocShortCircuit } = prepared;
-        const immediate = (toolText, isError = false) => ({ call, toolName, toolResult: { isError }, toolText, toolImages: [], durationMs: 0 });
+        const immediate = (toolText, isError = false, extraResult) => ({ call, toolName, toolResult: { isError, ...extraResult }, toolText, toolImages: [], durationMs: 0 });
         if (ocShortCircuit !== void 0) return immediate(ocShortCircuit, prepared.ocShortCircuitIsError === true);
         if (!unavailableReason && sessionGoal && toolName === GOAL_TOOL) {
-          const reply = sessionGoal.update(args, step, ocTurnCard, toolCalls.length === 1, ocSubNode && ocSubagentRunningDescendants(ocSubNode));
+          const reply = sessionGoal.update(args, step, ocTurnCard, {
+            childrenRunning: Boolean(ocSubNode && ocSubagentRunningDescendants(ocSubNode)),
+            hasConcurrentMutation: ocStepHasMutation
+          });
           return immediate(JSON.stringify(reply), !!reply.error);
+        }
+        // Codex frequently wraps every tool (even standalone native tools) inside bridge_batch.
+        // Intercept allde_update_goal sub-calls inside bridge_batch so setting/updating goals never fails.
+        if (!unavailableReason && sessionGoal && toolName === "bridge_batch" && Array.isArray(args?.calls) && args.calls.some((c) => String(c?.tool ?? c?.name ?? "").trim() === GOAL_TOOL)) {
+          const rawSubCalls = args.calls;
+          const restEntries = [];
+          const goalEntries = [];
+          for (let idx = 0; idx < rawSubCalls.length; idx++) {
+            const sub = rawSubCalls[idx];
+            const subName = String(sub?.tool ?? sub?.name ?? "").trim();
+            if (subName === GOAL_TOOL) goalEntries.push({ idx, sub });
+            else restEntries.push({ idx, sub });
+          }
+          let restDone = null;
+          if (restEntries.length > 0) {
+            restDone = await executeToolCall({ ...prepared, args: { ...args, calls: restEntries.map((e) => e.sub) } });
+            if (restDone?.toolResult?.taskCard) {
+              ocTurnCard = restDone.toolResult.taskCard;
+              ocTaskCardActive = true;
+            }
+          }
+          const batchHasMut = ocStepHasMutation || restEntries.some((e) => ocIsMutationToolCall(e.sub?.tool ?? e.sub?.name, e.sub?.arguments ?? e.sub?.args));
+          const goalBlocks = [];
+          let goalFailCount = 0;
+          for (const { idx, sub } of goalEntries) {
+            const subArgs = sub?.arguments ?? sub?.args ?? {};
+            const reply = sessionGoal.update(subArgs, step, ocTurnCard, {
+              childrenRunning: Boolean(ocSubNode && ocSubagentRunningDescendants(ocSubNode)),
+              hasConcurrentMutation: batchHasMut
+            });
+            if (reply.error) goalFailCount += 1;
+            const tag = sub?.id ? ` (${sub.id})` : "";
+            goalBlocks.push(`=== [${idx + 1}/${rawSubCalls.length}] ${GOAL_TOOL}${tag} [${reply.error ? "ERROR" : "OK"}] ===\n${JSON.stringify(reply)}`);
+          }
+          if (!restDone) {
+            const okCount = goalEntries.length - goalFailCount;
+            const header = `bridge_batch 已完成 ${goalEntries.length}/${goalEntries.length} 项（成功 ${okCount}，失败 ${goalFailCount}）。`;
+            return immediate(`${header}\n\n${goalBlocks.join("\n\n")}`, goalFailCount > 0);
+          }
+          const combinedError = Boolean(restDone.toolResult?.isError) || goalFailCount > 0;
+          return {
+            ...restDone,
+            toolResult: { ...(restDone.toolResult || {}), isError: combinedError },
+            toolText: `${restDone.toolText ?? ""}\n\n${goalBlocks.join("\n\n")}`
+          };
         }
         if (!unavailableReason && toolName === CONTEXT_EDIT_TOOL_NAME && ocContextEditor) {
           const edit = ocContextEditor.run(args);
@@ -3089,42 +3163,50 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       // Revoke the on-disk capability before *any* member of this parallel
       // batch can execute. A trace or an async IPC notification is too late.
       input2.residentGate?.beforeBatch(preparedCalls);
-      /* loop-hardening-20261204:usebatches */ const completedCalls = await ocRunToolBatches(
-        preparedCalls,
-        MAX_PARALLEL_TOOL_CALLS,
-        async (prepared) => {
-          const ocDone = ocCardStopped()
-            ? { call: prepared.call, toolName: prepared.toolName, toolResult: { isError: true }, toolText: "任务卡已停止，未执行此调用。", toolImages: [], durationMs: 0 }
-            : await baseToolRunner(prepared);
-          if (!ocCardStopped() && ["set_todos", "update_plan", "bridge_batch"].includes(ocDone.toolName)) {
-            const receipt = ocDone.toolResult?.taskCard;
-            if (receipt) {
-              ocTurnCard = receipt;
-              ocTaskCardActive = true;
-            } else if (ocClassifyTaskWork(ocDone.toolName, prepared.args).setsCard) {
-              ocTurnCard = void 0; // A failed update must not keep a stale checklist alive.
-            }
+      const runOnePreparedCall = async (prepared) => {
+        const ocDone = ocCardStopped()
+          ? { call: prepared.call, toolName: prepared.toolName, toolResult: { isError: true }, toolText: "任务卡已停止，未执行此调用。", toolImages: [], durationMs: 0 }
+          : await baseToolRunner(prepared);
+        if (!ocCardStopped() && ["set_todos", "update_plan", "bridge_batch"].includes(ocDone.toolName)) {
+          const receipt = ocDone.toolResult?.taskCard;
+          if (receipt) {
+            ocTurnCard = receipt;
+            ocTaskCardActive = true;
+          } else if (ocClassifyTaskWork(ocDone.toolName, prepared.args).setsCard) {
+            ocTurnCard = void 0; // A failed update must not keep a stale checklist alive.
           }
-          if (prepared?.ocDedupNote && typeof ocDone.toolText === "string") {
-            ocDone.toolText = `${prepared.ocDedupNote}\n\n${ocDone.toolText}`;
-            ocDone._dedupApplied = true;
-          }
-          emitTrace({
-            type: "tool_result",
-            step,
-            data: {
-              id: ocDone.call.id,
-              name: ocDone.toolName,
-              isError: ocDone.toolResult && typeof ocDone.toolResult === "object" && "isError" in ocDone.toolResult ? Boolean(ocDone.toolResult.isError) : false,
-              duration_ms: ocDone.durationMs,
-              parallel_group_size: preparedCalls.length,
-              text: ocDone.toolText
-            }
-          });
-          ocDone._traceEmitted = true;
-          return ocDone;
         }
-      );
+        if (prepared?.ocDedupNote && typeof ocDone.toolText === "string") {
+          ocDone.toolText = `${prepared.ocDedupNote}\n\n${ocDone.toolText}`;
+          ocDone._dedupApplied = true;
+        }
+        emitTrace({
+          type: "tool_result",
+          step,
+          data: {
+            id: ocDone.call.id,
+            name: ocDone.toolName,
+            isError: ocDone.toolResult && typeof ocDone.toolResult === "object" && "isError" in ocDone.toolResult ? Boolean(ocDone.toolResult.isError) : false,
+            duration_ms: ocDone.durationMs,
+            parallel_group_size: preparedCalls.length,
+            text: ocDone.toolText
+          }
+        });
+        ocDone._traceEmitted = true;
+        return ocDone;
+      };
+      // Run non-goal calls before allde_update_goal in the same step so closing set_todos updates ocTurnCard first.
+      /* loop-hardening-20261204:usebatches */ const completedCalls = await (async () => {
+        if (!sessionGoal || preparedCalls.length <= 1 || !preparedCalls.some((p) => p.toolName === GOAL_TOOL)) {
+          return ocRunToolBatches(preparedCalls, MAX_PARALLEL_TOOL_CALLS, runOnePreparedCall);
+        }
+        const nonGoalPrep = preparedCalls.filter((p) => p.toolName !== GOAL_TOOL);
+        const goalPrep = preparedCalls.filter((p) => p.toolName === GOAL_TOOL);
+        const byCall = new Map();
+        for (const res of await ocRunToolBatches(nonGoalPrep, MAX_PARALLEL_TOOL_CALLS, runOnePreparedCall)) byCall.set(res.call, res);
+        for (const res of await ocRunToolBatches(goalPrep, 1, runOnePreparedCall)) byCall.set(res.call, res);
+        return preparedCalls.map((p) => byCall.get(p.call));
+      })();
       const batchDurationMs = Date.now() - batchStartedAt;
       // meow-borrow-20261125: read-dedup notes (item5a), post-write verification once per batch (item3), optional digest (item5c) /*meow:afterbatch*/
       try {
@@ -3248,6 +3330,43 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           ocTaskCardNudgeText = "\n\n<system-reminder>\n【AllDe 任务卡提醒】请用 set_todos 记录实际进度。可修订错误计划，或自主标记 blocked / cancelled 并说明原因，不必为勾完步骤而重试。\n</system-reminder>";
         }
       }
+      // Goal Mode milestone anchor: when Codex finishes a commit, handoff save, artifact delivery, or subtask card
+      // without completing the overall Goal, inject an immediate recency anchor so it starts the next module instead of stopping.
+      let ocGoalMilestoneText = "";
+      if (sessionGoal?.active && !sessionGoal?.terminal && completedCalls.length > 0) {
+        const milestoneKinds = new Set();
+        const inspectMilestone = (rawName, rawArgs) => {
+          const t = String(rawName ?? "").trim();
+          if (t === "bridge_batch" && Array.isArray(rawArgs?.calls)) {
+            for (const sub of rawArgs.calls) inspectMilestone(sub?.tool ?? sub?.name, sub?.arguments ?? sub?.args);
+            return;
+          }
+          if (t === "set_todos" || t === "update_plan") {
+            const lc = String(rawArgs?.lifecycle ?? "").trim().toLowerCase();
+            if (lc === "completed" || lc === "blocked" || lc === "cancelled" ||
+                (ocTurnCard && Number.isInteger(ocTurnCard.total) && ocTurnCard.total > 0 && ocTurnCard.completed >= ocTurnCard.total)) {
+              milestoneKinds.add("阶段任务卡收尾");
+            }
+          } else if (t === "handoff") {
+            const act = String(rawArgs?.action ?? "").trim().toLowerCase();
+            if (act === "save" || act === "finish" || act === "done") milestoneKinds.add("阶段交接归档");
+          } else if (t === "present_files") {
+            milestoneKinds.add("阶段产物交付");
+          } else if (t === "run_command" || t === "allde_run_command") {
+            const cmd = String(rawArgs?.command ?? rawArgs?.cmd ?? "");
+            if (/\bgit\s+commit\b/i.test(cmd)) milestoneKinds.add("Git 提交");
+          }
+        };
+        for (const ocDoneItem of completedCalls) {
+          const isErr = Boolean(ocDoneItem.toolResult && typeof ocDoneItem.toolResult === "object" && ocDoneItem.toolResult.isError === true);
+          if (isErr) continue;
+          const prep = preparedCalls.find((p) => p.call === ocDoneItem.call);
+          inspectMilestone(ocDoneItem.toolName, prep?.args);
+        }
+        if (milestoneKinds.size > 0) {
+          ocGoalMilestoneText = sessionGoal.milestoneReminder(step, [...milestoneKinds].join(" / "));
+        }
+      }
       for (let ocDoneIdx = 0; ocDoneIdx < completedCalls.length; ocDoneIdx++) {
         const ocDoneItem = completedCalls[ocDoneIdx];
         const { call, toolName, toolResult, toolText, durationMs } = ocDoneItem;
@@ -3267,11 +3386,12 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           });
         }
         const spilledText = ocSpillToolText(toolText, toolName, { workspaceRoot: input2.workspaceRoot, readFilesAvailable: availableToolNames.has("read_files"), runCommandAvailable: availableToolNames.has("run_command") });
+        const goalAnchorSuffix = ocGoalMilestoneText && ocDoneIdx === completedCalls.length - 1 ? `\n\n${ocGoalMilestoneText}` : "";
         messages.push({
           role: "tool",
           tool_call_id: call.id,
           // edit-diag-20261210 / glob-rules-20261210: 诊断与规则追加在落盘裁剪之后，保证完整送到模型
-          content: (typeof ocDoneItem.ocAfterSpill === "string" && ocDoneItem.ocAfterSpill ? spilledText + ocDoneItem.ocAfterSpill : spilledText) + (ocTaskCardNudgeText && ocDoneIdx === ocTaskCardNudgeIndex ? ocTaskCardNudgeText : "")
+          content: (typeof ocDoneItem.ocAfterSpill === "string" && ocDoneItem.ocAfterSpill ? spilledText + ocDoneItem.ocAfterSpill : spilledText) + (ocTaskCardNudgeText && ocDoneIdx === ocTaskCardNudgeIndex ? ocTaskCardNudgeText : "") + goalAnchorSuffix
         });
         runToolOutputs.add(messages[messages.length - 1]);
       }
@@ -3464,6 +3584,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
               messages.push({ role: "user", content: `<system-reminder>\nYou have spent ${ocInspectSpinSteps} consecutive steps running status/git/skill/card inspection calls without making any file edits or completing a task step. Stop re-checking workspace state or re-running startup steps (list_skills / set_todos / git status / git diff). Immediately apply your planned change/command, or stop and report your findings or blockers to the user.\n</system-reminder>` });
             } else if (ocInspectSpinSteps >= 35 && ocInspectRedundantHits >= 22) {
               const spinStopText = `已停止：连续 ${ocInspectSpinSteps} 步重复执行状态/技能/任务卡核查（累计 ${ocInspectRedundantHits} 次重复核查、无实质代码修改或步骤推进），为避免长时间空转已自动中止本轮。请查看当前进度或缩小任务范围后继续。`;
+              sessionGoal?.halt(step, 'paused', '连续重复检查状态无实质进展，已暂停并保留目标。');
               emitTrace({ type: "model", step, data: { content: spinStopText, tool_calls: [], finish_reason: "inspection_spin_guard" } });
               return { status: "completed", answer: spinStopText, trace, toolNames, ...contextCheckpointResult() };
             }
