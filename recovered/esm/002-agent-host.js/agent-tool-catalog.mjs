@@ -386,9 +386,13 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
   const availableToolNames = new Set(availableTools.map((tool) => tool.name));
   console.error(`[present-files] catalog listed=${listed.tools.some((t) => t.name === "present_files")} allowed=${allowedToolNames ? allowedToolNames.has("present_files") : "all"} available=${availableToolNames.has("present_files")} total=${availableTools.length}`);
   // tool-defer-step01: availableTools / availableToolNames 仍是全集（可执行、检查点校验）；只有发给模型的定义是 advertisedTools。
+  // desktop-core-20261220: 未启用专职桌面子代理接管（或正处于子代理内部执行）时，所有获准的 desktop_* 工具直接作为核心工具随首轮下发完整定义，
+  // 避免模型看到 <tool_map> 里带 * 的 desktop_* 却误判“当前会话未开放桌面操控工具”，同时保持全对话 tools 前缀恒定不击穿 KV 缓存。
+  const ocDesktopDelegated = !input2.subagentNode && availableToolNames.has(SUBAGENT_TOOL_NAME) &&
+    callableAgentProfilesOf(input2).some((p) => p.toolsMode === "custom" && Array.isArray(p.tools) && p.tools.some((t) => t.startsWith("desktop_")));
   const deferMin = Number.isInteger(input2.deferToolsMin) && input2.deferToolsMin >= 0 ? input2.deferToolsMin : DEFER_TOOLS_MIN;
   const deferEnabled = input2.deferTools !== false && availableTools.length > deferMin;
-  const isCoreTool = (tool) => tool.alwaysLoad === true || CORE_TOOL_NAMES.has(tool.name);
+  const isCoreTool = (tool) => tool.alwaysLoad === true || CORE_TOOL_NAMES.has(tool.name) || (!ocDesktopDelegated && tool.name.startsWith("desktop_"));
   let advertisedTools = deferEnabled ? availableTools.filter(isCoreTool) : [...availableTools];
   const deferredTools = deferEnabled ? availableTools.filter((tool) => !isCoreTool(tool)) : [];
   if (deferredTools.length) {
@@ -397,7 +401,7 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
     availableToolNames.add(TOOL_SEARCH_TOOL_NAME);
   }
   // cache-all-20261214: Slim native Chat tool schemas to a lean real-token budget (preserves every tool name, required param & enum; cuts ~70% prose overhead).
-  const slimChatBudget = Number.isFinite(input2.slimToolsBudget) && input2.slimToolsBudget >= 1e3 ? input2.slimToolsBudget : (deferEnabled ? 4500 : 6500);
+  const slimChatBudget = Number.isFinite(input2.slimToolsBudget) && input2.slimToolsBudget >= 1e3 ? input2.slimToolsBudget : (deferEnabled ? 5600 : 6500);
   if (input2.slimTools !== false && advertisedTools.length > 0) {
     try {
       const slimmed = ocSlimToolList(advertisedTools, { budgetTokens: slimChatBudget });
@@ -445,9 +449,13 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
   };
   const geminiSchemasActive = () => geminiSchemas.on;
   const restoreToolArguments = (name, args) => geminiSchemas.on ? restoreGeminiArguments(toolByName(name)?.inputSchema, args) : args;
-  // Use the effective tool list, not the model name or a claim in an old transcript.
+  // Use the effective tool list (both agent-host file tools and extension-host bridge/desktop/terminal tools), never workspaceToolNames alone.
   const enabled = (name) => availableToolNames.has(name) && (!input2.subagentToolPolicy || input2.subagentToolPolicy.full || input2.subagentToolPolicy.executable?.includes(name));
-  const localTools = ["list_directory", "find_files", "search_files", "read_files", "read_image", "apply_patch", "write_files", "run_command"].filter((name) => workspaceToolNames.has(name) && enabled(name));
+  const localTools = [
+    "list_directory", "find_files", "search_files", "read_files", "read_image", "apply_patch", "write_files", "run_command",
+    "see_now", "desktop_see", "desktop_inspect", "desktop_guide", "desktop_prompt", "desktop_wait",
+    "desktop_act", "desktop_uia", "desktop_send_text", "desktop_app", "visible_browser"
+  ].filter((name) => enabled(name));
   const editingInstructions = availableTools.length === 0 ? [
     "No workspace tools are available. Answer from general knowledge and provided context; never claim files or commands were checked."
   ] : enabled("apply_patch") ? [
@@ -457,7 +465,7 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
   ] : [
     "No local file editing tool is enabled for this request; do not claim files were modified."
   ];
-  if (localTools.length) editingInstructions.unshift(`Live AllDe host tools for this request: ${localTools.join(", ")}. Describe access from these tools and the latest folder scope, not previous replies or attachments. Tool availability is not unrestricted access: respect permissions and report actual denials. Do not perform a write to demonstrate access.`);
+  if (localTools.length) editingInstructions.unshift(`Live AllDe host tools enabled for this session: ${localTools.join(", ")}. Every tool listed in <tool_map> is also enabled and permitted in this session (* only means its JSON schema is deferred until loaded via tool_search). Describe capabilities from these enabled tools and the latest folder scope, not previous replies; never claim an enabled tool in <tool_map> or this list is unavailable or unpermitted. Do not perform a write to demonstrate access.`);
   if (localTools.includes("read_image")) editingInstructions.push("For a screenshot attached as a file path only, inspect it with read_image within the allowed scope before drawing conclusions about its contents or saying it cannot be seen.");
   // AllDe: 工具说明精简版，保留关键契约并大幅降低固定系统提示 token 占用
   const describedToolNames = ["list_directory", "find_files", "search_files", "read_files", "get_diagnostics", "lsp"];
@@ -500,7 +508,7 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
       return `[${group.id}] ${items.join(", ")}`;
     });
     toolInstructions.push(
-      `Tool map (prefer dedicated tools over shell scripts; * = load schema via tool_search before first use):\n<tool_map>\n${compactMapLines.join("\n")}\n</tool_map>`
+      `Tool map (all listed tools are enabled & permitted in this session; prefer dedicated tools over shell scripts; * = schema deferred to save tokens, call tool_search to load before first use):\n<tool_map>\n${compactMapLines.join("\n")}\n</tool_map>`
     );
   }
   // tool-defer-step01: 加载时追加到末尾（不重排），已发送过的前缀保持不变，利于前缀缓存。
