@@ -73,7 +73,49 @@ export async function resources(a,signal,chat,id){
     const start=a.offset??0;
     return {total:rows.length,instances:rows.slice(start,start+(a.limit??50)).map(({id,name,displayName,site,running,controllable,category,colorCategory,note})=>({id,name,displayName,site,running,controllable,category,colorCategory,note}))};
   }
-  if(['runtime','environment'].includes(a.action)&&!a.instance)throw Error('请先通过 instances 确认唯一实例');
+  if(['runtime','environment','instance_start','instance_stop','instance_restart','instance_focus','instance_switch_node','instance_rename','instance_note','instance_command'].includes(a.action)&&!a.instance)throw Error('请先指定实例 ID 或唯一名称 instance');
+  if(['instance_start','instance_stop','instance_restart','instance_focus'].includes(a.action)){
+    const list=await call('/instances',undefined,signal);
+    const exact=list.filter(i=>i.id===a.instance);
+    const matches=exact.length?exact:list.filter(i=>i.name===a.instance||i.displayName===a.instance);
+    if(matches.length!==1||!matches[0].id)throw Error('实例名称不存在或不唯一，请先用 instances 查询确认');
+    const resolvedId=matches[0].id;
+    let closedBrowserTabs=0;
+    if(a.action==='instance_stop'||a.action==='instance_restart'){
+      closedBrowserTabs=Number(await vscode.commands.executeCommand('_allde.closeInstanceBrowserViews',resolvedId,true).catch(()=>0))||0;
+      if(closedBrowserTabs>0)await pause(180,undefined,{signal});
+    }
+    const r=await call('/'+a.action,{instance:resolvedId,background:a.background??true,force:a.force??true},signal);
+    return (a.action==='instance_stop'||a.action==='instance_restart')?{...r,closedBrowserTabs}:r;
+  }
+  if(a.action==='instance_switch_node'){
+    return call('/instance_switch_node',{instance:a.instance,node:a.node},signal);
+  }
+  if(a.action==='instance_create'){
+    if(!a.name?.trim())throw Error('请提供新实例名称 name');
+    return call('/instance_create',{name:a.name.trim(),site:a.site,start:a.start??false,background:a.background??true},signal);
+  }
+  if(a.action==='instance_rename'){
+    if(!a.name?.trim())throw Error('请提供新名称 name');
+    return call('/instance_rename',{instance:a.instance,name:a.name.trim()},signal);
+  }
+  if(a.action==='instance_note'){
+    return call('/instance_note',{instance:a.instance,note:a.note??''},signal);
+  }
+  if(a.action==='instance_command'){
+    if(!a.command?.trim())throw Error('请指定实例命令 command（如 status / balance.refresh / route.check / records）');
+    let input={};
+    if(a.arguments_json){
+      try{input=JSON.parse(a.arguments_json);}catch{throw Error('arguments_json 必须为有效 JSON 对象');}
+      if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length>32)throw Error('只允许最多 32 个具名参数');
+    }
+    return call('/instance_command',{instance:a.instance,command:a.command.trim(),input},signal);
+  }
+  if(a.action==='logs')return call('/logs',{instance:a.instance},signal);
+  if(a.action==='log_read'){
+    if(!a.instance&&!a.entry)throw Error('请提供 instance（读取该实例运行记录）或 entry（读取模式日志文件名）');
+    return call('/log_read',{instance:a.instance,entry:a.entry,limit:a.limit??80},signal);
+  }
   if(a.action==='archive_read'&&!a.entry)throw Error('需要检索结果中的 entry');
   if(['plugin','plugin_search','plugin_call'].includes(a.action)&&!a.plugin)throw Error('需要指定插件 ID 或名称');
   if(a.action==='plugin_call'){

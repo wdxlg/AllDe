@@ -15,12 +15,12 @@ const web = {url:str(4096),page_id:str(),text:str(2000),ref:str(48),direction:ch
 const arenaBrowserTool = tool('arena_browser','内部实例页面桥接（统一通过 visible_browser 调用）。',
   'open read hover click fill scroll set_idle_timeout back forward reload close',{...web,instance:str(),node:str(),mode:choice('instance','node','isolated')});
 export const arenaTools = [
-  tool('arena_resources','本机 Arena 模型助手快捷工具（与模型助手原生快捷工具同源，无需额外弹窗确认）。instances(query) 查实例，environment/runtime(instance) 查环境与运行状态，nodes/diagnose 查节点与延迟。mailboxes(query,verify) 列出可用邮箱（自动排前可正常静默收件的 Outlook/IMAP/Duck/临时邮箱）；mail_search(mailbox|instance,folder,sender,subject,query,since,until) 读取收件箱与垃圾箱邮件，直接返回提取好的验证码 code 与确认链接 actionLink；mail_read(entry,mailbox,offset) 读取完整正文与附件列表；mail_wait(mailbox|instance,sender,subject,query,since,only_new,timeout_seconds) 等待验证码或新邮件到达；mail_attachment(entry,attachment,mailbox) 下载邮件附件到本地。twofa_accounts(query) 查询模型助手已保存 2FA 的账号列表（不暴露密钥）；totp(secret|account|email|instance) 根据 Base32/otpauth:// 密钥或已保存账号实时生成 6-8 位 2FA 动态码、下一周期码与剩余秒数。verification_status/verification_wait(instance) 查询或等待实例登录状态。plugins(query)/plugin(plugin)/plugin_search(plugin,entry,query)/plugin_call(plugin,entry,arguments_json) 自动按需启动插件宿主并查询/调用 Magpie 与 Agent2Api 插件（支持 entry=models/usage/checkin 及插件自带工具/搜索）；archive_search(instance?,query?)/archive_read(entry,instance?,offset?) 查询单实例或全局历史归档与本地对话完整正文；download(url) 下载公开 HTTPS 文件（无工作区时自动落入临时下载目录）。',
-    'status instances environment runtime nodes diagnose plugins plugin plugin_search plugin_call archive_search archive_read download mailboxes mail_search mail_read mail_wait mail_attachment totp twofa_accounts verification_status verification_wait',
-    {instance:str(),node:str(),plugin:str(),query:str(256),entry:str(),arguments_json:str(4096),offset:number(10000000),limit:number(50),url:str(4096),mailbox:str(254),sender:str(254),subject:str(256),since:str(40),until:str(40),attachment:str(),timeout_seconds:number(120),secret:str(512),account:str(254),email:str(254),folder:choice('all','inbox','junk'),verify:{type:'boolean'},only_new:{type:'boolean'},includeBlacklisted:{type:'boolean'}}),
-  tool('visible_emulator','AllDe 可视模拟器（在 AllDe 内直接控制画面与触控，未开机时自动在后台静默启动，不弹出外部窗口）：list 查看设备；open(device?) 自动启动并绑定模拟器（单台设备可省略 device）；start/stop(device?) 单独后台开机或关机；绑定后按 page_id 读取画面、UI、触控、输入文字或验证码、按键、打开网址或应用，set_idle_timeout(page_id,idle_minutes) 调整闲置超时。坐标是原始截图像素；tap/longpress 也可传最新 ref。拖动/滑动从 x,y 到 x2,y2。close 释放会话。',
-    'list start stop open read screenshot ui screen tap longpress swipe drag scroll text key open_url apps launch_app set_idle_timeout close',
-    {...web,device:str(),x:number(),y:number(),x2:number(),y2:number(),durationMs:number(5000),key:choice('home','back','recents','enter','del','tab','space','up','down','left','right','volume_up','volume_down'),package:str(220)})
+  tool('arena_resources','本机 Arena 模型助手全量快捷控制工具（无需额外弹窗确认，禁止用命令行杀进程代替）。实例管理：instances(query) 查实例列表；environment/runtime(instance) 查环境与运行态；instance_start(instance,background?=true) 启动实例（默认后台静默运行，background=false 打开桌面窗口）；instance_stop(instance) 一键关闭整个实例（自动同步 Cookie 并一并关闭 AllDe 内关联的浏览器标签页，无需手动找进程）；instance_restart(instance,background?=true) 重启实例；instance_focus(instance) 打开或唤起实例桌面窗口到前台；instance_switch_node(instance,node?) 在线无感切换实例绑定代理节点（不传 node 自动挑延迟最低的可用节点，端口不变无需重启浏览器）；instance_create(name,site?,start?,background?) 新建实例；instance_rename(instance,name) 重命名已停止实例；instance_note(instance,note) 修改实例备注；instance_command(instance,command,arguments_json?) 执行实例内部命令（如 status/balance.refresh/route.check/records）。节点与日志：nodes(query)/diagnose(node|instance) 查节点与测速；logs(instance?)/log_read(instance|entry,limit?) 读取实例运行记录或模式日志。邮箱与2FA：mailboxes/mail_search/mail_read/mail_wait/mail_attachment 静默收发提取验证码与链接；twofa_accounts/totp 实时生成 2FA 动态码；verification_status/verification_wait 查等实例登录态。插件与归档：plugins/plugin/plugin_search/plugin_call 调用 Magpie 与 Agent2Api；archive_search/archive_read 查历史对话归档；download(url) 安全下载公开 HTTPS 文件。',
+    'status instances instance_start instance_stop instance_restart instance_focus instance_switch_node instance_create instance_rename instance_note instance_command logs log_read environment runtime nodes diagnose plugins plugin plugin_search plugin_call archive_search archive_read download mailboxes mail_search mail_read mail_wait mail_attachment totp twofa_accounts verification_status verification_wait',
+    {instance:str(),name:str(120),site:str(64),note:{type:'string',minLength:0,maxLength:500},command:str(80),node:str(),plugin:str(),query:str(256),entry:str(),arguments_json:str(4096),offset:number(10000000),limit:number(300),url:str(4096),mailbox:str(254),sender:str(254),subject:str(256),since:str(40),until:str(40),attachment:str(),timeout_seconds:number(120),secret:str(512),account:str(254),email:str(254),folder:choice('all','inbox','junk'),verify:{type:'boolean'},only_new:{type:'boolean'},includeBlacklisted:{type:'boolean'},background:{type:'boolean'},force:{type:'boolean'},start:{type:'boolean'}}),
+  tool('visible_emulator','AllDe 可视模拟器（在 AllDe 内直接呈现高清实时画面与触控，未开机时自动在后台静默启动，不弹出外部窗口）：list 查看设备；open(device?) 自动启动并在 AllDe 内打开实时模拟器会话（单台设备可省略 device）；start/stop(device?) 单独后台开机或关机；focus(device?|page_id?) 唤起外部模拟器窗口；rotate/fold(device?|page_id?,folded?) 旋转屏幕或折叠屏展开/折叠；switch_node(device?|page_id?,node?) 切换模拟器代理节点；env(device?|page_id?)/sync_env(device?|page_id?) 查看设备指纹出口或立即按出口 IP 同步时区语言 GPS；install_apk(device?|page_id?,path) 安装本地 APK/IPA；绑定后按 page_id 读取画面、UI、触控、输入文字或验证码、按键、打开网址或应用，set_idle_timeout(page_id,idle_minutes) 调整闲置超时；close 释放会话。',
+    'list start stop focus rotate fold switch_node env sync_env install_apk open read screenshot ui screen tap longpress swipe drag scroll text key open_url apps launch_app set_idle_timeout close',
+    {...web,device:str(),node:str(),path:str(1024),folded:{type:'boolean'},verify:{type:'boolean'},x:number(),y:number(),x2:number(),y2:number(),durationMs:number(5000),key:choice('home','back','recents','enter','del','tab','space','up','down','left','right','volume_up','volume_down'),package:str(220)})
 ];
 const allArenaTools = [...arenaTools, arenaBrowserTool];
 
@@ -276,7 +276,7 @@ export async function runArena(name,a,actor,resource,turn,signal){
   for(const [k,v] of Object.entries(a)){
     if(v==null)continue;
     const def=Object.hasOwn(schema,k)&&schema[k];
-    if(!def||(def.enum?!def.enum.includes(v):def.type==='boolean'?typeof v!=='boolean':def.type==='integer'?!Number.isInteger(v)||v<0||v>def.maximum:typeof v!=='string'||!v||v.length>def.maxLength))throw Error('参数无效：'+k);
+    if(!def||(def.enum?!def.enum.includes(v):def.type==='boolean'?typeof v!=='boolean':def.type==='integer'?!Number.isInteger(v)||v<0||v>def.maximum:typeof v!=='string'||(def.minLength!==0&&!v)||v.length>def.maxLength))throw Error('参数无效：'+k);
   }
   const chat=String(resource||actor.sessionId||actor.id||'local'),scope=JSON.stringify([chat,actor.id,actor.parentID?actor.sessionId:null]);
   const open=a.action==='open', device=name==='visible_emulator';
@@ -302,18 +302,32 @@ export async function runArena(name,a,actor,resource,turn,signal){
     if(matches.length!==1)throw Error(matches.length>1?'设备名称不唯一，未绑定控制权':'找不到指定模拟器，请先 list 核对设备名');
     return matches[0];
   };
-  if(device&&(a.action==='start'||a.action==='stop')){
+  if(device&&['start','stop','focus','rotate','fold','switch_node','env','sync_env','install_apk'].includes(a.action)){
     const call=await backend(signal);
-    const target=pickDevice(await resources({action:'devices'},signal),a.device);
+    const boundPage=a.page_id?pages.get(a.page_id):undefined;
+    const target=pickDevice(await resources({action:'devices'},signal),a.device||boundPage?.device);
     if(/[\\/?#]|^\.{1,2}$/.test(target.name))throw Error('设备名无效');
+    const enc=encodeURIComponent(target.name);
     if(a.action==='stop'){
       const locked=deviceLocks.get(target.name);
       if(locked)await release(locked);
-      const r=await call('/emulators/'+encodeURIComponent(target.name)+'/stop',{},signal);
+      const r=await call('/emulators/'+enc+'/stop',{},signal);
       return result({device:target.name,...r});
     }
-    const r=await call('/emulators/'+encodeURIComponent(target.name)+'/start',{window:false,wait:true,timeoutMs:150000},signal);
-    return result({device:target.name,...r});
+    if(a.action==='start'){
+      const r=await call('/emulators/'+enc+'/start',{window:false,wait:true,timeoutMs:150000},signal);
+      return result({device:target.name,...r});
+    }
+    if(a.action==='focus')return result({device:target.name,...(await call('/emulators/'+enc+'/focus',{},signal))});
+    if(a.action==='rotate')return result({device:target.name,...(await call('/emulators/'+enc+'/rotate',{},signal))});
+    if(a.action==='fold')return result({device:target.name,...(await call('/emulators/'+enc+'/fold',a.folded===undefined?{}:{folded:a.folded},signal))});
+    if(a.action==='switch_node')return result({device:target.name,...(await call('/emulators/'+enc+'/node',a.node?{node:a.node}:{},signal))});
+    if(a.action==='env')return result({device:target.name,...(await call('/emulators/'+enc+'/env',undefined,signal))});
+    if(a.action==='sync_env')return result({device:target.name,...(await call('/emulators/'+enc+'/sync-env',{},signal))});
+    if(a.action==='install_apk'){
+      if(!a.path?.trim())throw Error('请提供本地 APK/IPA 绝对路径 path');
+      return result({device:target.name,...(await call('/emulators/'+enc+'/install',{path:a.path.trim()},signal))});
+    }
   }
   let p=pages.get(pageId);
   if(open){

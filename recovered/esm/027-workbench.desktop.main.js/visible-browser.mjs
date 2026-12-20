@@ -263,7 +263,8 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
   if (pending) throw new Error('请等待当前可视浏览器操作完成。');
   const action = args?.action;
   const configure = action === 'set_idle_timeout';
-  if (typeof session !== 'string' || !/^[a-f0-9]{64}$/.test(session) || (!configure && !labels.has(action))) throw new Error('无效的浏览器请求。');
+  const batchOp = action === 'list_pages' || action === 'close_all';
+  if (typeof session !== 'string' || !/^[a-f0-9]{64}$/.test(session) || (!configure && !batchOp && !labels.has(action))) throw new Error('无效的浏览器请求。');
   const minutes = args.idle_minutes;
   if ((configure || minutes !== undefined) && ((!configure && action !== 'open') || !Number.isInteger(minutes) || minutes < 1 || minutes > 1440)) {
     throw new Error('仅 open 或 set_idle_timeout 可设置 idle_minutes，请填写 1 到 1440 的整数。');
@@ -285,6 +286,36 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
   };
   try {
     check();
+    if (action === 'list_pages') {
+      const owned = [...pages.values()].filter(r => r.session === session && r.chat === chat);
+      return {
+        pages: owned.map(r => ({
+          page_id: r.input.id,
+          url: r.input.model?.url || r.input.url || '',
+          title: r.input.model?.title || r.input.title || '',
+          instanceId: r.instanceId || undefined,
+          instance: r.instanceLabel || undefined,
+          idle_minutes: r.idle?.minutes ?? defaultIdleMinutes
+        })),
+        status: `当前共有 ${owned.length} 个打开的浏览器标签页。`
+      };
+    }
+    if (action === 'close_all') {
+      const wantInst = typeof args.instanceId === 'string' && args.instanceId ? args.instanceId.toLowerCase() : '';
+      const targets = [...pages.values()].filter(r => r.session === session && r.chat === chat && (!wantInst || (r.instanceId || '').toLowerCase() === wantInst));
+      const closedIds = [];
+      const exportedByLease = [];
+      for (const r of targets) {
+        if (r.isInstanceSession && typeof views.exportSessionCookies === 'function') {
+          const latest = await views.exportSessionCookies(r.input.id).catch(() => null);
+          if (Array.isArray(latest) && latest.length) r.cachedCookies = latest;
+        }
+        if (r.proxyLease && r.cachedCookies) exportedByLease.push({lease: r.proxyLease, cookies: r.cachedCookies});
+        closedIds.push(r.input.id);
+        try { r.input.dispose(); } catch {}
+      }
+      return {closed:true,closed_count:closedIds.length,closed_page_ids:closedIds,exportedByLease,status:`已关闭 ${closedIds.length} 个浏览器标签页。`};
+    }
     let record = pages.get(args.page_id);
     if (action === 'open') {
       const url = checkedUrl(args.url,filter);
@@ -296,7 +327,13 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
       const viewSession = arenaProfile?.instanceId ? {scope:'arenaInstance',affinity:String(arenaProfile.instanceId)} : baseDefaults.session;
       // An agent-only page belongs to the conversation, not an editor group.
       const input = await views.createBrowserView({...baseDefaults,session:viewSession,openSource:'cdpCreated',proxyInfo,arenaProfile}, chat ? undefined : {pinned:true,preserveFocus:true});
-      record = {session,sid,input,chat,origin:url.origin,proxyLease,isInstanceSession:Boolean(arenaProfile?.instanceId),cachedCookies:undefined};
+      record = {
+        session,sid,input,chat,origin:url.origin,proxyLease,
+        isInstanceSession:Boolean(arenaProfile?.instanceId),
+        instanceId:arenaProfile?.instanceId ? String(arenaProfile.instanceId) : '',
+        instanceLabel:arenaProfile?.instanceName ? String(arenaProfile.instanceName) : '',
+        cachedCookies:undefined
+      };
       job.pageId = input.id;
       pages.set(input.id,record);
       let sharing, navSyncSub, syncCookieTimer;
@@ -457,6 +494,25 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
     clock?.end();
     finish?.();
   }
+});
+
+CommandsRegistry.registerCommand('_allde.closeInstanceBrowserViews', async (accessor, targetInstanceId, syncCookiesFirst = true) => {
+  if (typeof targetInstanceId !== 'string' || !targetInstanceId) return 0;
+  const views = accessor.get(IBrowserViewWorkbenchService);
+  const commandService = accessor.get(ICommandService);
+  const needle = targetInstanceId.toLowerCase();
+  const matched = [...pages.values()].filter(r => r.instanceId && r.instanceId.toLowerCase() === needle);
+  for (const r of matched) {
+    if (syncCookiesFirst && r.isInstanceSession && r.proxyLease && typeof views.exportSessionCookies === 'function') {
+      const latest = await views.exportSessionCookies(r.input.id).catch(() => null);
+      if (Array.isArray(latest) && latest.length) {
+        r.cachedCookies = latest;
+        await commandService.executeCommand('_allde.syncProxyLeaseCookies', r.proxyLease, latest).catch(() => {});
+      }
+    }
+    try { r.input.dispose(); } catch {}
+  }
+  return matched.length;
 });
 
 // Serialized by the browser driver. Never navigate or activate the native
