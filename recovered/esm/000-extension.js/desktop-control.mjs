@@ -601,17 +601,33 @@ export async function invokeDesktopRemote(cmd, args = {}, context = {}) {
   return { text: String(reply.text || code), structuredContent: { status: 'error', error_code: code, message: String(reply.text || '') }, isError: true };
 }
 
-// ---------- 本地 Hark ASR（faster-whisper）按需自启与预热 ----------
+// ---------- 本地 AllDe Voice v2（SenseVoiceSmall + Silero VAD + Edge Neural TTS）按需自启与热升级 ----------
 const ocLocalAsrBoot = { ensuring: null, spawnedAt: 0 };
 
+function isV2VoiceDir(dir) {
+  if (!dir) return false;
+  try {
+    const py = path.join(dir, 'hark_asr_server.py');
+    if (!fs.existsSync(py)) return false;
+    return fs.readFileSync(py, 'utf8').includes('ALLDE_VOICE_ENGINE_V2');
+  } catch {
+    return false;
+  }
+}
+
 function resolveHarkAsrPaths(extensionPath) {
-  const candidates = [
-    process.env.HARK_ASR_DIR,
+  const envDir = process.env.HARK_ASR_DIR || '';
+  const bundledCandidates = [
     extensionPath ? path.join(extensionPath, 'runtime', 'hark-asr') : '',
     process.resourcesPath ? path.join(process.resourcesPath, 'app', 'extensions', 'allde', 'runtime', 'hark-asr') : ''
   ].filter(Boolean);
-  let dir = candidates[0] || '';
-  for (const c of candidates) {
+  // 除非外部 HARK_ASR_DIR 自身已是 v2（或显式强制旧版），否则优先使用内置 v2 引擎（带 SenseVoice + Silero VAD + 自然 TTS）
+  const ordered = (envDir && (isV2VoiceDir(envDir) || process.env.ALLDE_FORCE_LEGACY_ASR === '1'))
+    ? [envDir, ...bundledCandidates]
+    : [...bundledCandidates, envDir].filter(Boolean);
+
+  let dir = ordered[0] || '';
+  for (const c of ordered) {
     try {
       if (fs.existsSync(path.join(c, 'hark-asr.vbs')) || fs.existsSync(path.join(c, 'start-asr.cmd'))) {
         dir = c;
@@ -620,13 +636,31 @@ function resolveHarkAsrPaths(extensionPath) {
     } catch {}
   }
   const home = process.env.HARK_ASR_HOME || path.join(process.env.LOCALAPPDATA || os.homedir(), 'AllDe', 'hark-asr');
-  const logFile = process.env.HARK_ASR_DIR && dir === process.env.HARK_ASR_DIR ? path.join(dir, 'asr.log') : path.join(home, 'asr.log');
+  const logFile = envDir && dir === envDir && !fs.existsSync(path.join(dir, 'start-asr.cmd')) ? path.join(dir, 'asr.log') : path.join(home, 'asr.log');
   return {
     dir,
+    isV2: isV2VoiceDir(dir),
     vbs: dir ? path.join(dir, 'hark-asr.vbs') : '',
     cmd: dir ? path.join(dir, 'start-asr.cmd') : '',
     logFile
   };
+}
+
+async function stopLegacyLocalAsrOnPort(port) {
+  if (process.platform !== 'win32' || !Number.isFinite(port) || port <= 0) return;
+  try {
+    const { execFileSync } = await import('node:child_process');
+    const out = execFileSync('netstat.exe', ['-ano', '-p', 'tcp'], { encoding: 'utf8', windowsHide: true, timeout: 4000 });
+    const pids = new Set();
+    for (const line of out.split(/\r?\n/)) {
+      const m = /^\s*TCP\s+127\.0\.0\.1:(\d+)\s+\S+\s+LISTENING\s+(\d+)\s*$/i.exec(line);
+      if (m && Number(m[1]) === port && Number(m[2]) > 0) pids.add(Number(m[2]));
+    }
+    for (const pid of pids) {
+      try { execFileSync('taskkill.exe', ['/F', '/T', '/PID', String(pid)], { stdio: 'ignore', windowsHide: true, timeout: 4000 }); } catch {}
+    }
+    if (pids.size) await new Promise((r) => setTimeout(r, 350));
+  } catch {}
 }
 
 export async function ocPingLocalAsr(baseUrl) {
@@ -634,7 +668,7 @@ export async function ocPingLocalAsr(baseUrl) {
   let u;
   try { u = new URL(base); } catch { return { state: 'down', base }; }
   if (!/^(127\.0\.0\.1|localhost|::1|\[::1\])$/i.test(u.hostname)) {
-    return { state: 'ready', loaded: true, remote: true, base };
+    return { state: 'ready', version: 2, tts: false, loaded: true, remote: true, base };
   }
   const mod = u.protocol === 'https:' ? https : http;
   return await new Promise((resolve) => {
@@ -652,13 +686,14 @@ export async function ocPingLocalAsr(baseUrl) {
         if ((res.statusCode || 500) >= 400) return resolve({ state: 'down', base });
         try {
           const j = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-          if (j.download && j.download.state === 'failed') return resolve({ state: 'failed', error: String(j.download.error || ''), base });
-          if (j.download && j.download.state === 'downloading') return resolve({ state: 'downloading', percent: Number(j.download.percent) || 0, base });
-          if (j.loaded) return resolve({ state: 'ready', loaded: true, device: String(j.device || ''), base });
-          if (j.ok) return resolve({ state: 'loading', loaded: false, base });
-          resolve({ state: 'loading', loaded: false, base });
+          const meta = { version: Number(j.version) || 1, engine: String(j.engine || 'whisper'), tts: !!j.tts, base };
+          if (j.download && j.download.state === 'failed') return resolve({ state: 'failed', error: String(j.download.error || ''), ...meta });
+          if (j.download && j.download.state === 'downloading') return resolve({ state: 'downloading', percent: Number(j.download.percent) || 0, ...meta });
+          if (j.loaded) return resolve({ state: 'ready', loaded: true, device: String(j.device || ''), ...meta });
+          if (j.ok) return resolve({ state: 'loading', loaded: false, ...meta });
+          resolve({ state: 'loading', loaded: false, ...meta });
         } catch {
-          resolve({ state: 'loading', loaded: false, base });
+          resolve({ state: 'loading', version: 1, loaded: false, base });
         }
       });
     });
@@ -670,15 +705,23 @@ export async function ocPingLocalAsr(baseUrl) {
 
 export async function ocEnsureLocalAsr(opts = {}) {
   const base = String(opts.baseUrl || process.env.ALLDE_SEE_NOW_ASR_BASE_URL || 'http://127.0.0.1:8765/v1').replace(/\/+$/, '');
+  const paths = resolveHarkAsrPaths(opts.extensionPath);
   let st = await ocPingLocalAsr(base);
-  if (st.state === 'ready' || (st.state === 'loading' && !opts.waitLoaded)) {
+  const needsUpgrade = paths.isV2 && !st.remote && (st.state === 'ready' || st.state === 'loading') && (st.version || 1) < 2 && process.env.ALLDE_FORCE_LEGACY_ASR !== '1';
+  if (!needsUpgrade && (st.state === 'ready' || (st.state === 'loading' && !opts.waitLoaded))) {
     ocLocalAsrBoot.spawnedAt = 0;
     return st;
   }
-  const paths = resolveHarkAsrPaths(opts.extensionPath);
   if (!ocLocalAsrBoot.ensuring) {
     ocLocalAsrBoot.ensuring = (async () => {
       let cur = await ocPingLocalAsr(base);
+      if (paths.isV2 && !cur.remote && cur.state !== 'down' && (cur.version || 1) < 2 && process.env.ALLDE_FORCE_LEGACY_ASR !== '1') {
+        try {
+          const u = new URL(base);
+          await stopLegacyLocalAsrOnPort(Number(u.port) || 8765);
+          cur = await ocPingLocalAsr(base);
+        } catch {}
+      }
       if (cur.state === 'down' && Date.now() - ocLocalAsrBoot.spawnedAt > 45000) {
         if (paths.vbs && fs.existsSync(paths.vbs)) {
           ocLocalAsrBoot.spawnedAt = Date.now();
@@ -696,10 +739,10 @@ export async function ocEnsureLocalAsr(opts = {}) {
           } catch {}
         }
       }
-      for (let i = 0; i < 120; i++) {
+      for (let i = 0; i < 140; i++) {
         await new Promise((r) => setTimeout(r, 350));
         cur = await ocPingLocalAsr(base);
-        if (cur.state === 'ready' || cur.state === 'loading') {
+        if ((cur.state === 'ready' || cur.state === 'loading') && (!paths.isV2 || (cur.version || 1) >= 2 || process.env.ALLDE_FORCE_LEGACY_ASR === '1')) {
           ocLocalAsrBoot.spawnedAt = 0;
           return cur;
         }
@@ -708,22 +751,22 @@ export async function ocEnsureLocalAsr(opts = {}) {
           throw new Error('本地语音模型准备失败：' + (cur.error || '未知错误') + '。日志：' + paths.logFile);
         }
         if (cur.state === 'downloading' && i >= 8) {
-          throw new Error('首次使用正在下载本地语音识别模型（约 1.6GB，已完成 ' + (cur.percent || 0) + '%），请稍候再试。');
+          throw new Error('首次使用正在下载轻量级 SenseVoice 语音模型（约 230MB，已完成 ' + (cur.percent || 0) + '%），请稍候再试。');
         }
       }
       ocLocalAsrBoot.spawnedAt = 0;
-      throw new Error((!process.env.HARK_ASR_DIR && cur.state === 'down'
-        ? '首次使用正在后台安装本地语音组件（Python 与 faster-whisper 依赖），可能需要 1～3 分钟，请稍候再试。'
-        : '本地语音识别服务启动超时（' + base + '）。') + ' 日志：' + paths.logFile);
+      throw new Error((cur.state === 'down'
+        ? '首次使用正在后台准备 AllDe Voice v2 语音组件（约 15～40 秒），请稍候再试。'
+        : '本地语音服务启动超时（' + base + '）。') + ' 日志：' + paths.logFile);
     })().finally(() => { ocLocalAsrBoot.ensuring = null; });
   }
   if (opts.background) {
     ocLocalAsrBoot.ensuring.catch(() => {});
-    return st.state === 'down' ? { state: 'starting', loaded: false, base } : st;
+    return st.state === 'down' || needsUpgrade ? { state: 'starting', loaded: false, base } : st;
   }
   st = await ocLocalAsrBoot.ensuring;
   if (opts.waitLoaded && st.state === 'loading') {
-    for (let i = 0; i < 45; i++) {
+    for (let i = 0; i < 60; i++) {
       await new Promise((r) => setTimeout(r, 400));
       st = await ocPingLocalAsr(base);
       if (st.state === 'ready') break;

@@ -216,7 +216,7 @@ function ocRegisterFloatBall(context, output2) {
   });
   const cookieOk = (req) => String(req.headers.cookie || "").split(/;\s*/).some((c) => c === "ocfb=" + token);
   const safeEq = (a, b) => { const x = Buffer.from(String(a || "")), y = Buffer.from(String(b || "")); return x.length === y.length && crypto.timingSafeEqual(x, y); };
-  const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+  const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob: data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
   const serveFile = (res, file, type, extra) => {
     let data;
     try { data = fs.readFileSync(file); } catch { return sendJson(res, 404, { error: "没有这个文件。" }); }
@@ -515,6 +515,50 @@ function ocRegisterFloatBall(context, output2) {
       ]);
       if (!enabled) await setDesktopVoiceHold(false).catch(() => {});
       return sendJson(res, 200, { ok: r?.ok !== false, enabled, asr });
+    }
+    if (p === "/fb/api/tts") {
+      const text = String(body.text || body.input || "").trim().slice(0, 1200);
+      if (!text) throw new OcFbHttpError(400, "播报文本为空。");
+      const base = String(process.env.ALLDE_SEE_NOW_ASR_BASE_URL || "http://127.0.0.1:8765/v1").replace(/\/+$/, "");
+      await ocEnsureLocalAsr({ baseUrl: base, extensionPath: extRoot }).catch((e) => { throw new OcFbHttpError(502, e instanceof Error ? e.message : String(e)); });
+      const payload = Buffer.from(JSON.stringify({
+        input: text,
+        voice: typeof body.voice === "string" ? body.voice.slice(0, 80) : "",
+        rate: typeof body.rate === "string" ? body.rate.slice(0, 16) : ""
+      }), "utf8");
+      const target = new URL(base + "/audio/speech");
+      await new Promise((resolve, reject) => {
+        const mod = target.protocol === "https:" ? require("node:https") : http;
+        const rq = mod.request(target, {
+          method: "POST",
+          timeout: 25000,
+          headers: {
+            "content-type": "application/json; charset=utf-8",
+            "content-length": String(payload.length),
+            ...(process.env.ALLDE_SEE_NOW_ASR_KEY ? { authorization: `Bearer ${process.env.ALLDE_SEE_NOW_ASR_KEY}` } : {})
+          }
+        }, (up) => {
+          if ((up.statusCode || 500) >= 400) {
+            const errs = [];
+            up.on("data", (c) => errs.push(c));
+            up.on("end", () => reject(new OcFbHttpError(502, "语音合成不可用（" + up.statusCode + "）：" + Buffer.concat(errs).toString("utf8").slice(0, 160))));
+            return;
+          }
+          res.writeHead(200, {
+            "content-type": String(up.headers["content-type"] || "audio/mpeg"),
+            "cache-control": "no-store",
+            "x-content-type-options": "nosniff"
+          });
+          up.pipe(res);
+          up.on("end", resolve);
+          up.on("error", reject);
+        });
+        rq.on("timeout", () => rq.destroy(new Error("语音合成超时")));
+        rq.on("error", (e) => reject(new OcFbHttpError(502, "语音合成连接失败：" + (e && e.message || e))));
+        res.once("close", () => { if (!res.writableFinished) rq.destroy(); });
+        rq.end(payload);
+      });
+      return;
     }
     if (p === "/fb/api/voice-hold") {
       const hold = body.hold !== false;

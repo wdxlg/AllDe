@@ -22,9 +22,24 @@ if (!isUtilityProcess(process)) {
 (function harkInstallLocalAsr(Svc) {
   const P = Svc.prototype;
   const baseUrl = () => (process.env.ALLDE_SEE_NOW_ASR_BASE_URL || "http://127.0.0.1:8765/v1").replace(/\/+$/, "");
-  const asrDir = () => process.env.HARK_ASR_DIR || ((process.resourcesPath || "") + "/app/extensions/allde/runtime/hark-asr");
+  const bundledDir = () => (process.resourcesPath || "") + "/app/extensions/allde/runtime/hark-asr";
+  let cachedAsrDir;
+  const asrDir = () => {
+    if (cachedAsrDir) return cachedAsrDir;
+    const envDir = process.env.HARK_ASR_DIR || "";
+    if (!envDir) return (cachedAsrDir = bundledDir());
+    if (process.env.ALLDE_FORCE_LEGACY_ASR === "1") return (cachedAsrDir = envDir);
+    try {
+      const fsSync = process.getBuiltinModule ? process.getBuiltinModule("node:fs") : null;
+      if (fsSync && fsSync.existsSync(envDir + "/hark_asr_server.py") && fsSync.readFileSync(envDir + "/hark_asr_server.py", "utf8").includes("ALLDE_VOICE_ENGINE_V2")) {
+        return (cachedAsrDir = envDir);
+      }
+      if (fsSync && fsSync.existsSync(bundledDir() + "/hark-asr.vbs")) return (cachedAsrDir = bundledDir());
+    } catch {}
+    return (cachedAsrDir = envDir);
+  };
   const asrHome = () => process.env.HARK_ASR_HOME || ((process.env.LOCALAPPDATA || "") + "/AllDe/hark-asr");
-  const asrLog = () => process.env.HARK_ASR_DIR ? asrDir() + "/asr.log" : asrHome() + "/asr.log";
+  const asrLog = () => (process.env.HARK_ASR_DIR && asrDir() === process.env.HARK_ASR_DIR ? asrDir() + "/asr.log" : asrHome() + "/asr.log");
   let downloadInfo;
   let spawnedAt = 0;
   let httpMod;

@@ -1162,14 +1162,23 @@
     const langItems = MIC_LANG.map(([v, l]) => ({ label: l, parentLabel: "识别语言：" + l, checked: d.language === v, run: () => setDict("language", v) }));
     const srcLabel = (MIC_SRC.find(([v]) => v === d.source) || MIC_SRC[0])[1];
     const langLabel = (MIC_LANG.find(([v]) => v === d.language) || MIC_LANG[0])[1];
+    const curVoice = getTtsVoice();
+    const voiceShort = (TTS_VOICES.find(([v]) => v === curVoice) || TTS_VOICES[0])[1].split(" · ")[0];
+    const voiceItems = TTS_VOICES.map(([v, l]) => ({
+      label: l,
+      parentLabel: "播报音色：" + l.split(" · ")[0],
+      checked: curVoice === v,
+      run: () => setTtsVoice(v)
+    }));
     ctxmBuild([
       ...(viewer ? [] : [
-        { label: "实时语音对话", desc: "开启后实时收音与 AI 全双工对话，支持边说边干与开口插话", checked: LV.enabled, toggle: async (next) => { await setLiveVoice(next, true); return LV.enabled; } },
+        { label: "实时语音对话", desc: "开启后实时收音与 AI 自然语音对话，支持边说边干与开口插话", checked: LV.enabled, toggle: async (next) => { await setLiveVoice(next, true); return LV.enabled; } },
         "-"
       ]),
       { label: "麦克风：" + (curLabel || "系统默认"), sub: micItems },
       { label: "识别声音：" + srcLabel, sub: srcItems },
-      { label: "识别语言：" + langLabel, sub: langItems }
+      { label: "识别语言：" + langLabel, sub: langItems },
+      ...(viewer ? [] : [{ label: "播报音色：" + voiceShort, sub: voiceItems }])
     ], x, y, null);
   }
   $("bMic").addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); void micMenu(e.clientX, e.clientY); });
@@ -1567,6 +1576,16 @@
     return new Blob([buf], { type: "audio/wav" });
   }
 
+  const TTS_VOICES = [
+    ["zh-CN-XiaoxiaoNeural", "晓晓 · 温暖自然女声"],
+    ["zh-CN-YunxiNeural", "云希 · 清朗阳光男声"],
+    ["zh-CN-XiaoyiNeural", "晓伊 · 灵动轻快女声"],
+    ["zh-CN-YunjianNeural", "云健 · 沉稳磁性男声"],
+    ["en-US-AvaMultilingualNeural", "Ava · 多语种自然女声"]
+  ];
+  const getTtsVoice = () => localStorage.getItem("ocfb.ttsVoice") || "zh-CN-XiaoxiaoNeural";
+  const setTtsVoice = (v) => { try { localStorage.setItem("ocfb.ttsVoice", v); } catch {} };
+
   const LV = {
     enabled: false,
     starting: false,
@@ -1579,10 +1598,20 @@
     sessionSeq: 0,
     stream: null,
     ac: null,
+    ttsAc: null,
+    ttsSource: null,
+    ttsGen: 0,
+    ttsQueue: [],
+    ttsPumping: false,
+    ttsCtrls: new Set(),
     timer: 0,
     warmTimer: 0,
     ttsTimer: 0,
     spokenTurnId: "",
+    streamTurnId: "",
+    spokenOffset: 0,
+    spokenChars: 0,
+    ignoreTurnIds: new Set(),
     spokenPromptIds: new Set()
   };
 
@@ -1618,7 +1647,7 @@
           updateLiveVoiceBadge();
         } else if (st.state === "downloading") {
           LV.warming = true;
-          LV.warmingNote = "下载模型 " + Math.round(st.percent || 0) + "%";
+          LV.warmingNote = "下载语音模型 " + Math.round(st.percent || 0) + "%";
           updateLiveVoiceBadge();
         } else if (st.state === "failed") {
           LV.warming = false;
@@ -1633,6 +1662,15 @@
   }
 
   function stopTts() {
+    LV.ttsGen++;
+    LV.ttsQueue.length = 0;
+    LV.ttsPumping = false;
+    for (const c of LV.ttsCtrls) { try { c.abort(); } catch {} }
+    LV.ttsCtrls.clear();
+    if (LV.ttsSource) {
+      try { LV.ttsSource.onended = null; LV.ttsSource.stop(); LV.ttsSource.disconnect(); } catch {}
+      LV.ttsSource = null;
+    }
     clearInterval(LV.ttsTimer);
     LV.ttsTimer = 0;
     if (LV.aiSpeaking) {
@@ -1643,41 +1681,158 @@
     try { if (window.speechSynthesis?.speaking || window.speechSynthesis?.pending) window.speechSynthesis.cancel(); } catch {}
   }
 
-  function speakConcise(raw) {
-    if (!LV.enabled || LV.hearing || viewer || embedded || !window.speechSynthesis) return;
-    let clean = String(raw || "")
-      .replace(/```[\s\S]*?```/g, "（见代码）")
+  function cleanSpeechText(raw) {
+    return String(raw || "")
+      .replace(/```[\s\S]*?```/g, "，代码已生成，")
       .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
       .replace(/https?:\/\/\S+/g, "")
       .replace(/[*_`#>~|]/g, " ")
-      .replace(/\s+/g, " ")
+      .replace(/[ \t]+/g, " ")
       .trim();
-    if (!clean) return;
-    if (clean.length > 170) clean = clean.slice(0, 168) + "。";
-    stopTts();
+  }
+
+  function ensureTtsAudioContext() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    if (!LV.ttsAc || LV.ttsAc.state === "closed") LV.ttsAc = new AC();
+    if (LV.ttsAc.state === "suspended") { try { void LV.ttsAc.resume(); } catch {} }
+    return LV.ttsAc;
+  }
+
+  async function fetchNeuralTtsBuffer(text, gen) {
+    const ac = ensureTtsAudioContext();
+    if (!ac) return null;
+    const ctrl = new AbortController();
+    LV.ttsCtrls.add(ctrl);
     try {
-      const u = new SpeechSynthesisUtterance(clean);
-      u.lang = V.dict?.language === "en" ? "en-US" : (V.dict?.language === "ja" ? "ja-JP" : "zh-CN");
-      u.rate = 1.08;
-      let tick = 0;
-      u.onstart = () => {
-        if (!LV.enabled || LV.hearing) { stopTts(); return; }
-        LV.aiSpeaking = true;
-        updateLiveVoiceBadge();
+      const r = await fetch("/fb/api/tts", {
+        method: "POST",
+        headers: { "x-ocfb-token": T, "content-type": "application/json" },
+        body: JSON.stringify({ text, voice: getTtsVoice() }),
+        signal: ctrl.signal,
+        cache: "no-store"
+      });
+      if (!r.ok || gen !== LV.ttsGen) return null;
+      const arr = await r.arrayBuffer();
+      if (!arr.byteLength || gen !== LV.ttsGen) return null;
+      return await ac.decodeAudioData(arr.slice(0));
+    } catch {
+      return null;
+    } finally {
+      LV.ttsCtrls.delete(ctrl);
+    }
+  }
+
+  function playAudioBufferClause(audioBuf, gen) {
+    return new Promise((resolve) => {
+      if (!LV.enabled || LV.hearing || gen !== LV.ttsGen) { resolve(); return; }
+      const ac = ensureTtsAudioContext();
+      if (!ac) { resolve(); return; }
+      const src = ac.createBufferSource();
+      const an = ac.createAnalyser();
+      an.fftSize = 128;
+      an.smoothingTimeConstant = 0.68;
+      src.buffer = audioBuf;
+      src.connect(an);
+      an.connect(ac.destination);
+      LV.ttsSource = src;
+      LV.aiSpeaking = true;
+      updateLiveVoiceBadge();
+
+      const td = new Uint8Array(an.fftSize);
+      const fd = new Uint8Array(an.frequencyBinCount);
+      clearInterval(LV.ttsTimer);
+      LV.ttsTimer = setInterval(() => {
+        if (!LV.enabled || LV.hearing || gen !== LV.ttsGen) { clearInterval(LV.ttsTimer); LV.ttsTimer = 0; return; }
+        an.getByteTimeDomainData(td);
+        an.getByteFrequencyData(fd);
+        let sum = 0;
+        for (let i = 0; i < td.length; i++) { const v = (td[i] - 128) / 128; sum += v * v; }
+        const rms = Math.sqrt(sum / td.length);
+        const lv = Math.min(1, Math.max(0.08, rms * 4.4));
+        const bands = [];
+        for (let b = 0; b < 8; b++) bands.push(Math.min(1, fd[2 + b * 4] / 195));
+        broadcastAudioViz({ active: true, level: lv, bands, mode: "ai" });
+      }, 40);
+
+      src.onended = () => {
+        if (LV.ttsSource === src) LV.ttsSource = null;
         clearInterval(LV.ttsTimer);
-        LV.ttsTimer = setInterval(() => {
-          if (!LV.enabled || LV.hearing || !window.speechSynthesis?.speaking) { stopTts(); return; }
-          tick++;
-          const lv = 0.22 + 0.24 * Math.abs(Math.sin(tick * 0.42)) + 0.12 * Math.abs(Math.cos(tick * 0.77));
-          const bands = [];
-          for (let i = 0; i < 8; i++) bands.push(Math.min(1, 0.2 + 0.65 * Math.abs(Math.sin(tick * 0.5 + i * 0.7))));
-          broadcastAudioViz({ active: true, level: lv, bands, mode: "ai" });
-        }, 45);
+        LV.ttsTimer = 0;
+        resolve();
       };
-      u.onend = () => stopTts();
-      u.onerror = () => stopTts();
-      window.speechSynthesis.speak(u);
-    } catch { stopTts(); }
+      try { src.start(0); } catch { resolve(); }
+    });
+  }
+
+  function playSapiFallbackClause(text, gen) {
+    return new Promise((resolve) => {
+      if (!LV.enabled || LV.hearing || gen !== LV.ttsGen || !window.speechSynthesis) { resolve(); return; }
+      try {
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = V.dict?.language === "en" ? "en-US" : (V.dict?.language === "ja" ? "ja-JP" : "zh-CN");
+        u.rate = 1.08;
+        let tick = 0;
+        u.onstart = () => {
+          if (!LV.enabled || LV.hearing || gen !== LV.ttsGen) { stopTts(); resolve(); return; }
+          LV.aiSpeaking = true;
+          updateLiveVoiceBadge();
+          clearInterval(LV.ttsTimer);
+          LV.ttsTimer = setInterval(() => {
+            if (!LV.enabled || LV.hearing || gen !== LV.ttsGen || !window.speechSynthesis?.speaking) { clearInterval(LV.ttsTimer); return; }
+            tick++;
+            const lv = 0.2 + 0.22 * Math.abs(Math.sin(tick * 0.42));
+            broadcastAudioViz({ active: true, level: lv, bands: [0.3, 0.5, 0.4, 0.6, 0.4, 0.5, 0.3, 0.2], mode: "ai" });
+          }, 45);
+        };
+        u.onend = () => { clearInterval(LV.ttsTimer); LV.ttsTimer = 0; resolve(); };
+        u.onerror = () => { clearInterval(LV.ttsTimer); LV.ttsTimer = 0; resolve(); };
+        window.speechSynthesis.speak(u);
+      } catch { resolve(); }
+    });
+  }
+
+  async function pumpTtsQueue(gen) {
+    if (LV.ttsPumping || gen !== LV.ttsGen) return;
+    LV.ttsPumping = true;
+    try {
+      while (LV.ttsQueue.length && LV.enabled && !LV.hearing && gen === LV.ttsGen) {
+        const item = LV.ttsQueue[0];
+        if (!item.bufPromise) item.bufPromise = fetchNeuralTtsBuffer(item.text, gen);
+        // 同步预取下一句，实现句子间 0ms 无缝衔接
+        const next = LV.ttsQueue[1];
+        if (next && !next.bufPromise) next.bufPromise = fetchNeuralTtsBuffer(next.text, gen);
+        const buf = await item.bufPromise;
+        if (!LV.enabled || LV.hearing || gen !== LV.ttsGen) break;
+        LV.ttsQueue.shift();
+        if (buf) await playAudioBufferClause(buf, gen);
+        else await playSapiFallbackClause(item.text, gen);
+      }
+    } finally {
+      if (gen === LV.ttsGen) {
+        LV.ttsPumping = false;
+        LV.aiSpeaking = false;
+        updateLiveVoiceBadge();
+        if (!LV.hearing) broadcastAudioViz({ active: false, level: 0 });
+      }
+    }
+  }
+
+  function enqueueTtsClause(raw, resetFirst) {
+    if (!LV.enabled || LV.hearing || viewer || embedded) return;
+    let clean = cleanSpeechText(raw);
+    if (!clean) return;
+    if (clean.length > 180) clean = clean.slice(0, 178) + "。";
+    if (resetFirst) stopTts();
+    const gen = LV.ttsGen;
+    const entry = { text: clean, bufPromise: null };
+    if (LV.ttsQueue.length < 2) entry.bufPromise = fetchNeuralTtsBuffer(clean, gen);
+    LV.ttsQueue.push(entry);
+    void pumpTtsQueue(gen);
+  }
+
+  function speakConcise(raw) {
+    enqueueTtsClause(raw, true);
   }
 
   function releaseVoiceHold() {
@@ -1833,8 +1988,8 @@
       const ac = LV.ac = new AC();
       const src = ac.createMediaStreamSource(stream);
       const an = ac.createAnalyser();
-      an.fftSize = 128;
-      an.smoothingTimeConstant = 0.7;
+      an.fftSize = 512;
+      an.smoothingTimeConstant = 0.66;
       const proc = ac.createScriptProcessor(2048, 1, 1);
       const mute = ac.createGain();
       mute.gain.value = 0;
@@ -1844,12 +1999,17 @@
       mute.connect(ac.destination);
 
       const inRate = ac.sampleRate || 48000;
+      const binHz = inRate / an.fftSize;
+      const vLoBin = Math.max(2, Math.floor(240 / binHz));
+      const vHiBin = Math.min(an.frequencyBinCount - 1, Math.ceil(3600 / binHz));
+      const cLoBin = Math.min(an.frequencyBinCount - 1, Math.floor(4800 / binHz));
+      const cHiBin = Math.min(an.frequencyBinCount - 1, Math.ceil(9800 / binHz));
       const PRE_MAX = 5600; // 350ms @ 16kHz 预录缓冲，不丢句首字音
       const preRing = new Float32Array(PRE_MAX);
       let prePos = 0, preFilled = 0;
       let speechChunks = [];
       let speechSamples = 0;
-      let noiseFloor = 0.014;
+      let noiseFloor = 0.013;
       let hotFrames = 0;
       let silenceMs = 0;
       let speechMs = 0;
@@ -1886,7 +2046,7 @@
         speechMs = 0;
         updateLiveVoiceBadge();
         broadcastAudioViz({ active: false, level: 0 });
-        if (total < 4200) { releaseVoiceHold(); return; }
+        if (total < 3400) { releaseVoiceHold(); return; }
         const merged = new Float32Array(total);
         let off = 0;
         for (const c of chunks) { merged.set(c, off); off += c.length; }
@@ -1900,16 +2060,25 @@
         let sum = 0;
         for (let i = 0; i < td.length; i++) { const v = (td[i] - 128) / 128; sum += v * v; }
         const rms = Math.sqrt(sum / td.length);
-        const baseThresh = Math.max(0.022, Math.min(0.065, noiseFloor * 2.4));
-        const thresh = LV.aiSpeaking ? Math.max(0.052, baseThresh * 1.85) : baseThresh;
 
-        if (rms > thresh) {
+        let vocalSum = 0, clickSum = 0;
+        for (let i = vLoBin; i <= vHiBin; i++) vocalSum += fd[i];
+        for (let i = cLoBin; i <= cHiBin; i++) clickSum += fd[i];
+        const vocalAvg = vocalSum / Math.max(1, vHiBin - vLoBin + 1);
+        const clickAvg = clickSum / Math.max(1, cHiBin - cLoBin + 1);
+        const isVoiceLike = vocalAvg >= 18 && vocalAvg >= clickAvg * 0.72;
+
+        const baseThresh = Math.max(0.019, Math.min(0.062, noiseFloor * 2.35));
+        const thresh = LV.aiSpeaking ? Math.max(0.050, baseThresh * 1.85) : baseThresh;
+
+        if (rms > thresh && (LV.hearing || isVoiceLike)) {
           hotFrames++;
           silenceMs = 0;
           speechMs += 40;
           const lv = Math.min(1, Math.max(0.14, (rms - thresh * 0.6) * 5.8));
           const bands = [];
-          for (let b = 0; b < 8; b++) bands.push(Math.min(1, fd[2 + b * 4] / 210));
+          const bandStep = Math.max(1, Math.floor((vHiBin - vLoBin) / 8));
+          for (let b = 0; b < 8; b++) bands.push(Math.min(1, fd[vLoBin + b * bandStep] / 205));
           broadcastAudioViz({ active: true, level: lv, bands, mode: "user" });
 
           if (!LV.hearing && hotFrames >= (LV.aiSpeaking ? 5 : 3)) {
@@ -1938,13 +2107,13 @@
         } else {
           if (!LV.hearing) {
             hotFrames = Math.max(0, hotFrames - 1);
-            noiseFloor = noiseFloor * 0.96 + rms * 0.04;
+            if (!isVoiceLike) noiseFloor = noiseFloor * 0.96 + rms * 0.04;
             if (!LV.aiSpeaking) broadcastAudioViz({ active: false, level: 0 });
           } else {
             silenceMs += 40;
-            if (silenceMs < 260) {
+            if (silenceMs < 200) {
               broadcastAudioViz({ active: true, level: 0.1, bands: [0.12, 0.16, 0.14, 0.12, 0.1, 0.12, 0.1, 0.08], mode: "user" });
-            } else if (silenceMs >= 660) {
+            } else if (silenceMs >= 420) {
               flushClause();
             }
           }
@@ -1979,12 +2148,17 @@
     updateLiveVoiceBadge();
     if (notifyMain) fb?.setLiveVoice?.(next);
     if (next) {
+      ensureTtsAudioContext();
+      // 记录开启时已有的历史轮次，避免一开语音就把旧消息重新念一遍
+      for (const t of S.chat?.turns || []) {
+        if (t?.id && t.state === "complete") LV.ignoreTurnIds.add(t.id);
+      }
       api("/fb/api/voice-mode", { enabled: true }).then((r) => {
         if (!LV.enabled) return;
         const st = r?.asr?.state;
         if (st && st !== "ready") {
           LV.warming = true;
-          LV.warmingNote = st === "downloading" ? ("下载模型 " + Math.round(r.asr.percent || 0) + "%") : "唤醒语音…";
+          LV.warmingNote = st === "downloading" ? ("下载语音模型 " + Math.round(r.asr.percent || 0) + "%") : "唤醒语音…";
           updateLiveVoiceBadge();
           pollAsrWarmup(LV.sessionSeq);
         }
@@ -1993,6 +2167,46 @@
     } else {
       void api("/fb/api/voice-mode", { enabled: false }).catch(() => {});
       stopLiveVoiceLoop();
+    }
+  }
+
+  function feedStreamingTurnTts(turn) {
+    if (!turn || !turn.id || LV.ignoreTurnIds.has(turn.id) || turn.id === LV.spokenTurnId) return;
+    const rawMd = (turn.parts || []).filter((p) => p.type === "md" && p.text).map((p) => p.text).join(" ");
+    if (!rawMd) return;
+    if (LV.streamTurnId !== turn.id) {
+      LV.streamTurnId = turn.id;
+      LV.spokenOffset = 0;
+      LV.spokenChars = 0;
+    }
+    const clean = cleanSpeechText(rawMd);
+    if (!clean) return;
+    const MAX_TURN_SPEECH = 220;
+    while (LV.spokenChars < MAX_TURN_SPEECH && LV.spokenOffset < clean.length) {
+      const rest = clean.slice(LV.spokenOffset);
+      const m = /[。！？!?；;\n]/.exec(rest);
+      if (m && m.index + 1 >= 6) {
+        const clause = rest.slice(0, m.index + 1).trim();
+        LV.spokenOffset += m.index + 1;
+        if (clause) {
+          const take = clause.slice(0, MAX_TURN_SPEECH - LV.spokenChars);
+          LV.spokenChars += take.length;
+          enqueueTtsClause(take, false);
+        }
+        continue;
+      }
+      if (turn.state === "complete") {
+        const tail = rest.trim().slice(0, MAX_TURN_SPEECH - LV.spokenChars);
+        LV.spokenOffset = clean.length;
+        if (tail) {
+          LV.spokenChars += tail.length;
+          enqueueTtsClause(tail, false);
+        }
+      }
+      break;
+    }
+    if (turn.state === "complete" || LV.spokenChars >= MAX_TURN_SPEECH) {
+      LV.spokenTurnId = turn.id;
     }
   }
 
@@ -2009,11 +2223,7 @@
     }
     const turns = j?.chat?.turns || [];
     const last = turns[turns.length - 1];
-    if (last && last.state === "complete" && last.id && last.id !== LV.spokenTurnId) {
-      LV.spokenTurnId = last.id;
-      const mdParts = (last.parts || []).filter((p) => p.type === "md" && p.text).map((p) => p.text).join(" ");
-      if (mdParts) speakConcise(mdParts);
-    }
+    if (last) feedStreamingTurnTts(last);
   }
 
   // 主窗口或子代理触发 desktop_prompt 时（即使当前未创建临时对话），面板也实时同步显示选择浮窗
