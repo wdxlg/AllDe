@@ -54,6 +54,9 @@ var AgentCheckpointStore = class {
   // All turns in this workspace share one retention index. Serialize mutations
   // so that a late save cannot evict a newer entry or resurrect a deleted one.
   mutations = Promise.resolve();
+  waitIdle() {
+    return this.mutations;
+  }
   change(fn) {
     const result = this.mutations.then(fn);
     this.mutations = result.catch(() => {});
@@ -84,8 +87,16 @@ var AgentCheckpointStore = class {
       const tempPath = pathCp.join(dirPath, `${id}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`);
       await fsCp.mkdir(dirPath, { recursive: true });
       try {
-        await fsCp.writeFile(tempPath, bytes, { flush: true });
-        await fsCp.rename(tempPath, targetPath);
+        await fsCp.writeFile(tempPath, bytes, (globalThis.__ocSourceUpdateDraining || globalThis.__ocUpdatingShutdown) ? { flush: true } : void 0);
+        for (let attempt = 0; ; attempt += 1) {
+          try {
+            await fsCp.rename(tempPath, targetPath);
+            break;
+          } catch (renameErr) {
+            if (attempt >= 4 || !["EPERM", "EBUSY", "EACCES"].includes(String(renameErr?.code || ""))) throw renameErr;
+            await new Promise((r) => setTimeout(r, 40 * (attempt + 1)));
+          }
+        }
       } catch (error2) {
         try { await fsCp.rm(tempPath, { force: true }); } catch {}
         throw error2;
@@ -115,11 +126,8 @@ var AgentCheckpointStore = class {
     ].sort((a, b) => b.savedAt - a.savedAt);
     const retained = ordered.slice(0, MAX_CHECKPOINTS);
     const indexWrite = Promise.resolve(this.context.workspaceState.update(CHECKPOINT_INDEX_KEY, retained)).catch(() => {});
-    if (globalThis.__ocSourceUpdateDraining || globalThis.__ocUpdatingShutdown) {
-      await Promise.race([indexWrite, new Promise((r) => setTimeout(r, 250))]);
-    } else {
-      await indexWrite;
-    }
+    const indexTimeoutMs = (globalThis.__ocSourceUpdateDraining || globalThis.__ocUpdatingShutdown) ? 250 : 1500;
+    await Promise.race([indexWrite, new Promise((r) => setTimeout(r, indexTimeoutMs))]);
     for (const stale of [...expired, ...ordered.slice(MAX_CHECKPOINTS)]) {
       await this.deleteFile(stale.id);
     }
@@ -144,11 +152,11 @@ var AgentCheckpointStore = class {
     const current = asIndex(this.context.workspaceState.get(CHECKPOINT_INDEX_KEY));
     const next = current.filter((entry) => entry.id !== id);
     if (next.length !== current.length) {
-      try {
-        await this.context.workspaceState.update(CHECKPOINT_INDEX_KEY, next);
-      } catch (error2) {
+      const indexWrite = Promise.resolve(this.context.workspaceState.update(CHECKPOINT_INDEX_KEY, next)).catch((error2) => {
         this.output.appendLine(`[checkpoint] failed to update index after deleting ${id}: ${error2 instanceof Error ? error2.message : String(error2)}`);
-      }
+      });
+      const indexTimeoutMs = (globalThis.__ocSourceUpdateDraining || globalThis.__ocUpdatingShutdown) ? 250 : 1500;
+      await Promise.race([indexWrite, new Promise((r) => setTimeout(r, indexTimeoutMs))]);
     }
   }
   async readEnvelope(id) {

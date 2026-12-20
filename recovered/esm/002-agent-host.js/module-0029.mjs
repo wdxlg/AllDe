@@ -2433,8 +2433,9 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         const checkpoint = ocCheckpoint(step);
         if (parked?.size) checkpoint.pendingQuestions = Array.from(parked, ([callId, args]) => ({ callId, args }));
         input2.onCheckpoint?.(checkpoint);
-        emitTrace({ type: "yield", step, data: { reason: input2.updateSuspendSignal?.aborted ? "update_suspend" : "steering", checkpointBoundary: true } });
-        return { ...steeringYieldResult({ trace, toolNames, contextCheckpointResult }), checkpoint, ...ocTurnReplayResult(input2, messages, cs) };
+        const isUpdateSuspend = Boolean(input2.updateSuspendSignal?.aborted);
+        emitTrace({ type: "yield", step, data: { reason: isUpdateSuspend ? "update_suspend" : "steering", checkpointBoundary: true } });
+        return { ...steeringYieldResult({ trace, toolNames, contextCheckpointResult }), checkpoint, ...(isUpdateSuspend ? {} : ocTurnReplayResult(input2, messages, cs)) };
       }
       // dsh-subagents: 上一步之后收到的 agent 消息与子代理完成通知，在这一步的模型请求前送达
       if (!ocCardStopped() && ocSubNode && step > firstStep && ocSubNode.inbox.length) {
@@ -2751,7 +2752,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           const suspendCp = ocCheckpoint(step);
           input2.onCheckpoint?.(suspendCp);
           emitTrace({ type: "yield", step, data: { reason: "update_suspend", checkpointBoundary: true } });
-          return { ...steeringYieldResult({ trace, toolNames, contextCheckpointResult }), checkpoint: suspendCp, ...ocTurnReplayResult(input2, messages, cs) };
+          return { ...steeringYieldResult({ trace, toolNames, contextCheckpointResult }), checkpoint: suspendCp };
         }
         if (ocCardStopped()) {
           return { status: "completed", answer: "任务卡已停止，未完成的步骤已保留。生成收尾说明失败，未继续重试。", trace, toolNames, ...contextCheckpointResult() };
@@ -2843,7 +2844,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
             const suspendCp = ocCheckpoint(step);
             input2.onCheckpoint?.(suspendCp);
             emitTrace({ type: "yield", step, data: { reason: "update_suspend", checkpointBoundary: true } });
-            return { ...steeringYieldResult({ trace, toolNames, contextCheckpointResult }), checkpoint: suspendCp, ...ocTurnReplayResult(input2, messages, cs) };
+            return { ...steeringYieldResult({ trace, toolNames, contextCheckpointResult }), checkpoint: suspendCp };
           }
           if (!stopWaiting() && (recoveredDependency || (ocAutoRetryUsed < ocAutoRetryMax && ocAutoRetryable(error2)))) {
             // hark-retry-dedup-20261206: 断开前已经显示的文本留着；下次请求带上它，要求模型从断开处接着写
@@ -2872,7 +2873,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
               const suspendCp = ocCheckpoint(step);
               input2.onCheckpoint?.(suspendCp);
               emitTrace({ type: "yield", step, data: { reason: "update_suspend", checkpointBoundary: true } });
-              return { ...steeringYieldResult({ trace, toolNames, contextCheckpointResult }), checkpoint: suspendCp, ...ocTurnReplayResult(input2, messages, cs) };
+              return { ...steeringYieldResult({ trace, toolNames, contextCheckpointResult }), checkpoint: suspendCp };
             }
             step -= 1;
             continue;
@@ -3649,9 +3650,9 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           )
         });
       }
-      // No repeat-failure prompt for a suspended question. At this point the
+      // No repeat-failure prompt for a suspended question or update suspend. At this point the
       // entire tool batch, including any sibling results and images, is recorded.
-      if (parked?.size) continue;
+      if (parked?.size || input2.updateSuspendSignal?.aborted) continue;
       // 按工具和参数分别计数；轮询除外，重复得到相同结果时不再自动续跑。
       {
         let ocStopText = "";
@@ -3826,7 +3827,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         if (parked?.size) suspendCp.pendingQuestions = Array.from(parked, ([callId, args]) => ({ callId, args }));
         input2.onCheckpoint?.(suspendCp);
         emitTrace({ type: "yield", step: currentStep, data: { reason: "update_suspend", checkpointBoundary: true } });
-        return { ...steeringYieldResult({ trace, toolNames, contextCheckpointResult }), checkpoint: suspendCp, ...ocTurnReplayResult(input2, messages, cs) };
+        return { ...steeringYieldResult({ trace, toolNames, contextCheckpointResult }), checkpoint: suspendCp };
       }
       throw loopErr;
     }

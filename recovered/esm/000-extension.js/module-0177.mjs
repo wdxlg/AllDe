@@ -1232,7 +1232,8 @@ function pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, workspaceRo
   const fallbackArgs = data.raw_input && typeof data.raw_input === "object" ? data.raw_input : {};
   const invocation = toolInputs.get(toolCallId) ?? { toolName, args: fallbackArgs };
   const resultTextVal = data.text ?? data.output ?? "";
-  const resultIsErr = Boolean(data.isError ?? data.is_error);
+  const isUpdateSuspend = /^\s*UPDATE_SUSPEND\b/.test(String(resultTextVal));
+  const resultIsErr = !isUpdateSuspend && Boolean(data.isError ?? data.is_error);
   const presentation = createToolPresentation(invocation, resultTextVal, {
     isComplete: true,
     isError: resultIsErr,
@@ -3679,20 +3680,61 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         (cp.checkpoint.pendingQuestions?.length ?? 0) === (turn.pendingQuestionCount ?? 0);
     },
     async prepareForUpdate(opts = {}) {
-      await Promise.allSettled([...ocActiveTurns.values()].map(entry => entry?.getCheckpointWrite?.()));
-      if (this.activeCount() && !opts?.allowFallback) throw new Error('仍有对话正在运行，已推迟更新。');
-      const bySession = new Map();
-      for (const [sr, turn] of updateStops.entries()) {
-        if (sr && turn?.requestId && await this.verify(turn)) bySession.set(sr, turn);
+      const drainDeadline = Date.now() + 6000;
+      while (Date.now() < drainDeadline) {
+        const writes = [...ocActiveTurns.values()].map(entry => entry?.getCheckpointWrite?.()).filter(Boolean);
+        const beforeCount = writes.length;
+        await Promise.allSettled([...writes, checkpointStore.waitIdle?.()]);
+        const nextWrites = [...ocActiveTurns.values()].map(entry => entry?.getCheckpointWrite?.()).filter(Boolean);
+        const changed = nextWrites.length !== beforeCount || nextWrites.some((p, i) => p !== writes[i]);
+        if (!changed) break;
       }
-      if (opts?.allowFallback) {
-        for (const entry of ocActiveTurns.values()) {
-          const snap = entry?.getSnapshot?.();
-          if (snap?.sessionResource && !bySession.has(snap.sessionResource) && await this.verify(snap)) {
-            bySession.set(snap.sessionResource, snap);
+      if (this.activeCount() && !opts?.allowFallback) throw new Error('仍有对话正在运行，已推迟更新。');
+      const verifyOrSync = async (turn) => {
+        if (!turn || !turn.requestId) return null;
+        if (await this.verify(turn)) return turn;
+        if (!turn.dutyTaskId && turn.checkpointId && turn.modelId && turn.workspaceRoot) {
+          const cp = await checkpointStore.load(turn.checkpointId, turn.modelId, turn.workspaceRoot);
+          if (cp && (!turn.nextStep || cp.checkpoint.nextStep >= turn.nextStep)) {
+            const synced = {
+              ...turn,
+              nextStep: cp.checkpoint.nextStep,
+              createdAt: cp.checkpoint.createdAt,
+              pendingQuestionCount: cp.checkpoint.pendingQuestions?.length ?? 0,
+              savedAt: Date.now()
+            };
+            if (await this.verify(synced)) {
+              output2.appendLine(`[extension] synced update handoff checkpoint session=${turn.sessionResource} step=${turn.nextStep ?? 'none'}->${synced.nextStep}`);
+              return synced;
+            }
           }
         }
-      }
+        output2.appendLine(`[extension] update handoff skipped unverified turn session=${turn.sessionResource || 'unknown'} cp=${turn.checkpointId || 'none'} step=${turn.nextStep ?? 'none'}`);
+        return null;
+      };
+      const bySession = new Map();
+      const collect = async () => {
+        const candidates = new Map();
+        for (const [sr, turn] of updateStops.entries()) {
+          if (sr && turn?.requestId) candidates.set(sr, turn);
+        }
+        if (opts?.allowFallback) {
+          for (const entry of ocActiveTurns.values()) {
+            const snap = entry?.getSnapshot?.();
+            if (snap?.sessionResource && snap?.requestId && !candidates.has(snap.sessionResource)) {
+              candidates.set(snap.sessionResource, snap);
+            }
+          }
+        }
+        for (const [sr, turn] of candidates.entries()) {
+          if (bySession.has(sr)) continue;
+          const verified = await verifyOrSync(turn);
+          if (verified) bySession.set(sr, verified);
+        }
+      };
+      await collect();
+      await checkpointStore.waitIdle?.();
+      await collect();
       return [...bySession.values()];
     },
     activeCount: () => Math.max(handlers, ocActiveTurns.size, runtime.traceListeners?.size || 0)
@@ -4171,22 +4213,60 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     };
     let checkpointPersisted = Boolean(resumedCheckpoint);
     let checkpointWrite = Promise.resolve();
-    let checkpointVersion = 0, lastSaved, updateYield = false, boundaryStep = 0;
+    let checkpointVersion = 0, updateYield = false, boundaryStep = 0;
+    let lastSaved = resumedCheckpoint?.checkpoint ? {
+      nextStep: resumedCheckpoint.checkpoint.nextStep,
+      createdAt: resumedCheckpoint.checkpoint.createdAt,
+      pendingQuestionCount: resumedCheckpoint.checkpoint.pendingQuestions?.length ?? 0
+    } : void 0;
+    let lastQueuedCheckpointKey = lastSaved ? `${lastSaved.nextStep}|${lastSaved.createdAt}|${lastSaved.pendingQuestionCount}` : "";
+    const drainCheckpointWrites = async () => {
+      for (let guard = 0; guard < 16; guard += 1) {
+        const pendingWrite = checkpointWrite;
+        await pendingWrite;
+        if (checkpointWrite === pendingWrite) break;
+      }
+    };
+    const recordUpdateStopFallback = async () => {
+      if (!ocThisSessionRes || !request?.id) return false;
+      if (updateStops.get(ocThisSessionRes)?.requestId) return true;
+      let meta = checkpointPersisted && lastSaved ? lastSaved : void 0;
+      if (!meta) {
+        const diskCp = await checkpointStore.load(checkpointId, effectiveModel, workspaceRoot3).catch(() => void 0);
+        if (diskCp) {
+          meta = {
+            nextStep: diskCp.checkpoint.nextStep,
+            createdAt: diskCp.checkpoint.createdAt,
+            pendingQuestionCount: diskCp.checkpoint.pendingQuestions?.length ?? 0
+          };
+          lastSaved = meta;
+          checkpointPersisted = true;
+        }
+      }
+      if (!meta) return false;
+      updateStops.set(ocThisSessionRes, {
+        requestId: request.id, sessionResource: ocThisSessionRes, checkpointId,
+        vendor: selectedVendor || '', modelId: effectiveModel, providerModelId: selectedProviderModelId || '',
+        workspaceRoot: workspaceRoot3, ...meta, savedAt: Date.now()
+      });
+      return true;
+    };
     const recovery = !ocIsFloatBallTemp && !backgroundRun && !branchPlan && !request.command && !pastedImages.length && !ticket && ocThisSessionRes && request.id &&
       startResidentReceipt(vscode19, token, { requestId:request.id, sessionResource:ocThisSessionRes, checkpointId,
         vendor:selectedVendor || '', modelId:effectiveModel, providerModelId:selectedProviderModelId || '', workspaceRoot:workspaceRoot3 },output2);
     const persistCheckpoint = (checkpoint) => {
       if ((ocIsFloatBallTemp || pastedImages.length > 0) && !draining && !globalThis.__ocUpdatingShutdown) return;
+      const cpKey = `${checkpoint?.nextStep}|${checkpoint?.createdAt}|${checkpoint?.pendingQuestions?.length ?? 0}`;
+      if (cpKey === lastQueuedCheckpointKey) return;
+      lastQueuedCheckpointKey = cpKey;
       const version = ++checkpointVersion;
-      checkpointPersisted = false;
       checkpointWrite = checkpointWrite.then(async () => {
         await checkpointStore.save(checkpointId, checkpoint);
-        if (version === checkpointVersion) {
-          lastSaved = { nextStep: checkpoint.nextStep, createdAt: checkpoint.createdAt, pendingQuestionCount: checkpoint.pendingQuestions?.length ?? 0 };
-          checkpointPersisted = true;
-          if (recovery && checkpoint.residentNonce && !draining) recovery.saved(checkpoint.residentNonce,lastSaved);
-        }
+        lastSaved = { nextStep: checkpoint.nextStep, createdAt: checkpoint.createdAt, pendingQuestionCount: checkpoint.pendingQuestions?.length ?? 0 };
+        checkpointPersisted = true;
+        if (version === checkpointVersion && recovery && checkpoint.residentNonce && !draining) recovery.saved(checkpoint.residentNonce, lastSaved);
       }).catch((error2) => {
+        if (version === checkpointVersion) lastQueuedCheckpointKey = "";
         output2.appendLine(`[checkpoint] failed to persist ${checkpointId}: ${error2 instanceof Error ? error2.message : String(error2)}`);
       });
     };
@@ -4217,7 +4297,12 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
                 workspaceRoot: workspaceRoot3, savedAt: Date.now() };
             }
           }
-          if (!checkpointPersisted || !lastSaved || !request?.id) return null;
+          if (!request?.id) return null;
+          if (!checkpointPersisted || !lastSaved) {
+            return { requestId: request.id, sessionResource: ocThisSessionRes, checkpointId,
+              vendor: selectedVendor || '', modelId: effectiveModel, providerModelId: selectedProviderModelId || '',
+              workspaceRoot: workspaceRoot3, savedAt: Date.now() };
+          }
           return { requestId: request.id, sessionResource: ocThisSessionRes, checkpointId,
             vendor: selectedVendor || '', modelId: effectiveModel, providerModelId: selectedProviderModelId || '',
             workspaceRoot: workspaceRoot3, ...lastSaved, savedAt: Date.now() };
@@ -5201,17 +5286,22 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
             if (result?.checkpoint && typeof result.checkpoint === "object" && (!checkpointPersisted || lastSaved?.createdAt !== result.checkpoint.createdAt || lastSaved?.nextStep !== result.checkpoint.nextStep)) {
               persistCheckpoint(result.checkpoint);
             }
-            await checkpointWrite;
+            await drainCheckpointWrites();
             const stop = { requestId: request.id, sessionResource: ocThisSessionRes, checkpointId,
               vendor: selectedVendor || '', modelId: effectiveModel, providerModelId: selectedProviderModelId || '',
               workspaceRoot: workspaceRoot3, ...lastSaved, savedAt: Date.now() };
-            const safe = checkpointPersisted && stop.nextStep === boundaryStep && await globalThis.__ocChatUpdateBridge.verify(stop);
-            if (draining || globalThis.__ocUpdatingShutdown) updateStops.set(ocThisSessionRes, safe ? stop : {});
+            const verifiedStop = checkpointPersisted && lastSaved && await globalThis.__ocChatUpdateBridge.verify(stop);
+            const safe = Boolean(verifiedStop && stop.nextStep === boundaryStep);
+            if ((draining || globalThis.__ocUpdatingShutdown) && ocThisSessionRes && request?.id) {
+              if (verifiedStop) updateStops.set(ocThisSessionRes, stop);
+              else await recordUpdateStopFallback();
+            }
+            const resumable = Boolean(verifiedStop || (ocThisSessionRes && updateStops.get(ocThisSessionRes)?.requestId));
             finishChatPlaceholder(false);
-            if (safe) stream.progress(stop.pendingQuestionCount ? '已保存待答问题，更新后在本对话继续提问。若更新取消，请发送“继续”。' : '已保存执行进度，正在切换新版并自动续接。');
-            return { ...(!safe ? { errorDetails: { message: '无法验证最新检查点。已暂停，请先核对最后一次操作。' } } : {}),
+            if (safe || resumable) stream.progress(stop.pendingQuestionCount ? '已保存待答问题，更新后在本对话继续提问。若更新取消，请发送“继续”。' : '已保存执行进度，正在切换新版并自动续接。');
+            return { ...(!safe && !resumable ? { errorDetails: { message: '无法验证最新检查点。已暂停，请先核对最后一次操作。' } } : {}),
               metadata: { allde: true, [CHAT_TASK_OWNER_METADATA_KEY]: chatTaskOwnerId, ...branchMetadata(), ...serializedToolHistory(),
-                ...(safe ? { alldeUpdateCheckpoint: checkpointId, [ALLDE_CHECKPOINT_ID_METADATA_KEY]: checkpointId,
+                ...(safe || resumable ? { alldeUpdateCheckpoint: checkpointId, [ALLDE_CHECKPOINT_ID_METADATA_KEY]: checkpointId,
                   [ALLDE_CHECKPOINT_RECOVERABLE_METADATA_KEY]: true, [ALLDE_CHECKPOINT_REASON_METADATA_KEY]: 'update_restart' } : {}) } };
           }
           if (effectiveRuntimeModel.groupMemberKey) globalThis.__alldeModelGroupMark?.succeeded(effectiveRuntimeModel.groupMemberKey);
@@ -5311,7 +5401,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         }
       }
       if (result?.checkpoint && typeof result.checkpoint === "object") persistCheckpoint(result.checkpoint);
-      await checkpointWrite;
+      await drainCheckpointWrites();
       finishChatPlaceholder(!token.isCancellationRequested && result?.status === "completed");
       if (codeWorktree && (token.isCancellationRequested || result?.status === "interrupted")) void removeBranchWorktree(codeWorktree);
       if (branchPlan?.kind === "merge" && !token.isCancellationRequested) {
@@ -5323,15 +5413,9 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         }
       }
       if (token.isCancellationRequested) {
-        if (globalThis.__ocUpdatingShutdown === true) {
-          if (checkpointPersisted && lastSaved && ocThisSessionRes && request?.id && !updateStops.has(ocThisSessionRes)) {
-            updateStops.set(ocThisSessionRes, {
-              requestId: request.id, sessionResource: ocThisSessionRes, checkpointId,
-              vendor: selectedVendor || '', modelId: effectiveModel, providerModelId: selectedProviderModelId || '',
-              workspaceRoot: workspaceRoot3, ...lastSaved, savedAt: Date.now()
-            });
-          }
-          output2.appendLine(`[native-chat] paused for source update restart; preserving checkpoint=${checkpointPersisted ? checkpointId : "none"}`);
+        if (globalThis.__ocUpdatingShutdown === true || draining) {
+          const recorded = await recordUpdateStopFallback();
+          output2.appendLine(`[native-chat] paused for source update restart; preserving checkpoint=${checkpointPersisted ? checkpointId : "none"} recorded=${recorded}`);
           return {
             metadata: {
               allde: true,
@@ -5461,27 +5545,25 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         }
       };
     } catch (error2) {
-      await checkpointWrite;
+      await drainCheckpointWrites();
       finishChatPlaceholder(false);
       if (codeWorktree) void removeBranchWorktree(codeWorktree);
       const isUpdateSuspendErr = /UPDATE_SUSPEND/.test(String(error2?.message || error2));
       if (token.isCancellationRequested || globalThis.__ocUpdatingShutdown === true || isUpdateSuspendErr || (draining && ocDutyTurn && dutyUpdateMap.has(ocThisSessionRes))) {
         if (globalThis.__ocUpdatingShutdown === true || draining || isUpdateSuspendErr) {
           const dStop = ocDutyTurn ? dutyUpdateMap.get(ocThisSessionRes) : null;
+          let recorded = false;
           if (dStop?.taskId && ocThisSessionRes && request?.id) {
             updateStops.set(ocThisSessionRes, {
               requestId: request.id, sessionResource: ocThisSessionRes, dutyTaskId: dStop.taskId, dutyName: dStop.dutyName || '',
               vendor: selectedVendor || '', modelId: effectiveModel, providerModelId: selectedProviderModelId || '',
               workspaceRoot: workspaceRoot3, savedAt: Date.now()
             });
-          } else if (checkpointPersisted && lastSaved && ocThisSessionRes && request?.id && !updateStops.has(ocThisSessionRes)) {
-            updateStops.set(ocThisSessionRes, {
-              requestId: request.id, sessionResource: ocThisSessionRes, checkpointId,
-              vendor: selectedVendor || '', modelId: effectiveModel, providerModelId: selectedProviderModelId || '',
-              workspaceRoot: workspaceRoot3, ...lastSaved, savedAt: Date.now()
-            });
+            recorded = true;
+          } else {
+            recorded = await recordUpdateStopFallback();
           }
-          output2.appendLine(`[native-chat] interrupted by source update restart; preserving checkpoint=${checkpointPersisted ? checkpointId : (dStop?.taskId || "none")}`);
+          output2.appendLine(`[native-chat] interrupted by source update restart; preserving checkpoint=${checkpointPersisted ? checkpointId : (dStop?.taskId || "none")} recorded=${recorded}`);
           return {
             metadata: {
               allde: true,

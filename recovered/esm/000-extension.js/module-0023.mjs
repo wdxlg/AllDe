@@ -968,7 +968,7 @@ async function activate(context) {
           globalThis.__ocSourceUpdateDraining = true;
           const preservedDuty = globalThis.__ocDuty?.prepareForUpdate?.({ detach: true }) || [];
           await chat.suspendForUpdate?.(preservedDuty);
-          const settleUntil = Date.now() + 2400;
+          const settleUntil = Date.now() + 4000;
           while (Date.now() < settleUntil && (chat.activeCount() > 0 || bridge.dispatcher.executingForUpdate > 0)) {
             if (token.isCancellationRequested) return false;
             check(); await updateDelay(50);
@@ -977,20 +977,20 @@ async function activate(context) {
           if (token.isCancellationRequested) return false;
           globalThis.__ocUpdatingShutdown = true;
           let remainingSessions = await Promise.resolve(vscode22.commands.executeCommand('allde.chat.activeSessions', { includeQueued: true })).catch(() => []);
-          const wbSettleUntil = Date.now() + 600;
+          const wbSettleUntil = Date.now() + 800;
           while (Array.isArray(remainingSessions) && remainingSessions.length > 0 && chat.activeCount() === 0 && Date.now() < wbSettleUntil) {
             await updateDelay(50);
             remainingSessions = await Promise.resolve(vscode22.commands.executeCommand('allde.chat.activeSessions', { includeQueued: true })).catch(() => []);
           }
           if (Array.isArray(remainingSessions) && remainingSessions.length > 0) {
             await Promise.resolve(vscode22.commands.executeCommand('allde.chat.cancelRemainingForUpdate')).catch(() => {});
-            const cancelWaitUntil = Date.now() + 1200;
+            const cancelWaitUntil = Date.now() + 3500;
             while (Date.now() < cancelWaitUntil && chat.activeCount() > 0) {
               await updateDelay(50);
             }
           }
-          const turns = await chat.prepareForUpdate({ allowFallback: true });
           await Promise.resolve(vscode22.commands.executeCommand('allde.chat.flushBeforeUpdateQuit')).catch(() => {});
+          const turns = await chat.prepareForUpdate({ allowFallback: true });
           if (token.isCancellationRequested) return false;
           check();
           const savedAt = Date.now();
@@ -1601,21 +1601,23 @@ async function activate(context) {
           const ticket = { ...turn, expires: Date.now() + 60000 };
           pending.set(key, ticket);
           let dispatched = false;
+          let lastReason = '';
           try {
-            for (let attempt = 0; attempt < 12 && !ticket.claimed; attempt++) {
+            for (let attempt = 0; attempt < 25 && !ticket.claimed; attempt++) {
               if (!vscode22.workspace.isTrusted || diskResume.scope !== updateScope() || globalThis.__ocUpdatingShutdown) break;
               const res = await vscode22.commands.executeCommand('allde.chat.resumeAfterUpdate', {
                 sessionResource: sr, requestId: turn.requestId, checkpointId: turn.checkpointId,
                 ...(turn.dutyTaskId ? { dutyTaskId: turn.dutyTaskId } : {}), seamless: true, verifiedUpdateHandoff: true,
                 model: { vendor: turn.vendor, id: turn.providerModelId || turn.modelId }
               });
-              if (res?.dispatched || ticket.claimed) {
+              if (res?.dispatched || res?.alreadyRunning || ticket.claimed) {
                 dispatched = true;
-                output2.appendLine('[extension] checkpoint dispatched; waiting for agent host acknowledgement');
+                output2.appendLine(res?.alreadyRunning ? '[extension] checkpoint session already running' : '[extension] checkpoint dispatched; waiting for agent host acknowledgement');
                 break;
               }
-              if (!['session_not_found', 'original_model_not_ready'].includes(res?.reason)) break;
-              await updateDelay(300);
+              lastReason = String(res?.reason || '');
+              if (!['session_not_found', 'original_model_not_ready'].includes(lastReason)) break;
+              await updateDelay(400);
             }
           } catch (err) {
             // An RPC error after dispatch is ambiguous. No second send.
@@ -1624,6 +1626,7 @@ async function activate(context) {
           if (!dispatched && !ticket.claimed) {
             ticket.expires = 0;
             if (turn.dutyTaskId) globalThis.__ocPendingUpdateDutyTasks?.delete?.(sr);
+            output2.appendLine(`[extension] checkpoint resume did not dispatch session=${sr} reason=${lastReason || 'unknown'}`);
             void vscode22.window.showWarningMessage('更新后未能确认原会话或模型，未重复发送。请在原会话核对进度。');
           } else {
             setTimeout(() => {

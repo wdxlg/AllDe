@@ -290,7 +290,14 @@ export function installChatGoals(context, api, chatTaskBridge) {
             }
           }
           source.dispose();
-          await writes.get(id);
+          const pendingWrite = writes.get(id);
+          if (pendingWrite) {
+            if (globalThis.__ocUpdatingShutdown || globalThis.__ocSourceUpdateDraining) {
+              await Promise.race([pendingWrite, new Promise((r) => setTimeout(r, 250))]);
+            } else {
+              await pendingWrite;
+            }
+          }
         }
       };
     }
