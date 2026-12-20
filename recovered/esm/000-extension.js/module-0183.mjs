@@ -593,11 +593,25 @@ var RuntimeClient = class {
         const cancellation = context.cancellationToken.onCancellationRequested(() => controller.abort());
         try {
           if (context.cancellationToken.isCancellationRequested) controller.abort();
-          const taskArgs = name === "set_todos" || name === "update_plan" ? {
-            ...args,
-            ...context.chatOverviewModel ? { overview_model: context.chatOverviewModel } : {},
-            overview_session_id: context.chatTaskOwnerId.slice("native-chat:".length)
-          } : args;
+          const chatSessionUuid = /^native-chat:(?:automation:)?([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.exec(context.chatTaskOwnerId)?.[1];
+          const attachTaskIdentity = (subArgs) => ({
+            ...(subArgs && typeof subArgs === "object" && !Array.isArray(subArgs) ? subArgs : {}),
+            ...(context.chatOverviewModel ? { overview_model: context.chatOverviewModel } : {}),
+            ...(chatSessionUuid ? { overview_session_id: chatSessionUuid } : {})
+          });
+          const taskArgs = name === "set_todos" || name === "update_plan"
+            ? attachTaskIdentity(args)
+            : name === "bridge_batch" && Array.isArray(args?.calls)
+              ? {
+                  ...args,
+                  calls: args.calls.map((entry) => {
+                    const subTool = typeof entry?.tool === "string" ? entry.tool.trim().split("__").pop() : "";
+                    return subTool === "set_todos" || subTool === "update_plan"
+                      ? { ...entry, arguments: attachTaskIdentity(entry.arguments) }
+                      : entry;
+                  })
+                }
+              : args;
           // AllDe: 前台对话把 toolInvocationToken 传下去，bridge_ask_user 才能在对话内直接弹出问题卡片
           const pause = name === 'bridge_ask_user' && callId && !params.session && !context.background ? context.questionPause : undefined;
           const signal = pause ? AbortSignal.any([controller.signal, pause]) : controller.signal;

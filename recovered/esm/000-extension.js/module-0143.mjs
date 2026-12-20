@@ -159,26 +159,74 @@ function normalizeBridgeAliases(rawToolName, input) {
     const mapped = LIFECYCLE_ALIASES[args.status.trim().toLowerCase()];
     if (mapped) { notes.push(`status "${args.status}" → lifecycle "${mapped}"`); args.lifecycle = mapped; delete args.status; }
   }
-  if (tool === "set_todos") { move("items", "todos"); move("plan", "todos"); move("tasks", "todos"); }
+  if (tool === "set_todos") { move("items", "todos"); move("plan", "todos"); move("tasks", "todos"); move("steps", "todos"); move("delete_ids", "remove_ids"); move("removed_ids", "remove_ids"); }
   else { move("todos", "plan"); move("items", "plan"); move("steps", "plan"); }
+  if (tool === "set_todos" && Array.isArray(args.remove_ids)) {
+    args.remove_ids = args.remove_ids.map((id) => typeof id === "number" ? String(id) : id);
+  }
   const listKey = tool === "set_todos" ? "todos" : "plan";
   if (Array.isArray(args[listKey])) {
     const replace = args.mode !== "patch";
-    args[listKey] = args[listKey].map((raw, index) => {
+    const dropStatuses = new Set(["removed", "deleted", "dropped", "obsolete"]);
+    const patchCancelStatuses = new Set(["cancelled", "canceled", "skipped"]);
+    const removedInPatch = [];
+    const seenIds = new Set();
+    let activeCount = 0;
+    const normalizedItems = [];
+    args[listKey].forEach((raw, index) => {
       if (typeof raw === "string") { notes.push(`${listKey}[${index}] 字符串 → 对象`); raw = tool === "set_todos" ? { title: raw, status: "pending" } : { step: raw, status: "pending" }; }
-      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) { normalizedItems.push(raw); return; }
       const item = { ...raw }, where = `${listKey}[${index}]`;
       const titleKey = tool === "set_todos" ? "title" : "step";
       for (const alias of tool === "set_todos" ? ["content", "text", "name", "step", "description", "task"] : ["title", "content", "text", "name", "description", "task"]) if (item[alias] !== void 0 && item[titleKey] === void 0 && typeof item[alias] === "string") { item[titleKey] = item[alias]; delete item[alias]; notes.push(`${where}.${alias} → ${titleKey}`); }
       if (item.state !== void 0 && item.status === void 0) { item.status = item.state; delete item.state; notes.push(`${where}.state → status`); }
       if (item.status === void 0 && typeof item.completed === "boolean") { item.status = item.completed ? "completed" : "pending"; delete item.completed; notes.push(`${where}.completed → status`); }
-      item.status = normalizeTodoStatus(item.status, where, notes);
-      if (tool === "set_todos" && item.id === void 0 && replace) { item.id = `step-${index + 1}`; notes.push(`${where}.id 缺失 → "step-${index + 1}"`); }
       if (tool === "set_todos" && typeof item.id === "number") { item.id = String(item.id); notes.push(`${where}.id 数字 → 字符串`); }
+      const rawStatus = typeof item.status === "string" ? item.status.trim().toLowerCase() : "";
+      if (dropStatuses.has(rawStatus) || (!replace && args.lifecycle !== "cancelled" && patchCancelStatuses.has(rawStatus))) {
+        if (!replace && tool === "set_todos" && typeof item.id === "string" && item.id.trim()) {
+          removedInPatch.push(item.id.trim());
+          notes.push(`${where}.status "${item.status}" → remove_ids 删除步骤 "${item.id.trim()}"`);
+        } else {
+          notes.push(`${where}.status "${item.status}" → 已移除废弃步骤`);
+        }
+        return;
+      }
+      if (replace && args.lifecycle !== "cancelled" && patchCancelStatuses.has(rawStatus) && args[listKey].some((other) => {
+        const s = typeof other?.status === "string" ? other.status.trim().toLowerCase() : typeof other?.state === "string" ? other.state.trim().toLowerCase() : "";
+        return s && !patchCancelStatuses.has(s) && !dropStatuses.has(s);
+      })) {
+        notes.push(`${where}.status "${item.status}" → 已移除取消步骤`);
+        return;
+      }
+      item.status = normalizeTodoStatus(item.status, where, notes);
+      if (item.status === "in_progress") {
+        activeCount += 1;
+        if (activeCount > 1) {
+          item.status = "pending";
+          notes.push(`${where}.status 多项 in_progress → 保留首项并将后续转为 "pending"`);
+        }
+      }
+      if (tool === "set_todos" && item.id === void 0 && replace) { item.id = `step-${index + 1}`; notes.push(`${where}.id 缺失 → "step-${index + 1}"`); }
+      if (tool === "set_todos" && typeof item.id === "string" && item.id.trim()) {
+        const baseId = item.id.trim();
+        if (seenIds.has(baseId)) {
+          let suffix = 2;
+          while (seenIds.has(`${baseId}-${suffix}`)) suffix += 1;
+          item.id = `${baseId}-${suffix}`;
+          notes.push(`${where}.id 重复 "${baseId}" → "${item.id}"`);
+        }
+        seenIds.add(item.id);
+      }
       const allowed = tool === "set_todos" ? ["id", "title", "status"] : ["step", "status"];
       for (const key of Object.keys(item)) if (!allowed.includes(key)) { delete item[key]; notes.push(`${where}.${key} 已忽略（不受支持的字段）`); }
-      return item;
+      normalizedItems.push(item);
     });
+    args[listKey] = normalizedItems;
+    if (removedInPatch.length) {
+      const existing = Array.isArray(args.remove_ids) ? args.remove_ids : [];
+      args.remove_ids = [...new Set([...existing, ...removedInPatch])];
+    }
   }
   return { args, notes };
 }

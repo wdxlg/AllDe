@@ -82,7 +82,7 @@ function shouldCreateChatTask(hasWorkspace, merging = false) {
 }
 var DUTY_TASK_PLANNING_NOTE = "On-Demand Task Card & Duty Fast Path: Do NOT call `set_todos` for greetings, casual chat, readiness checks, pure Q&A/explanations, or quick 1-2 step read-only lookups — reply directly with your complete final answer in `text` in a single round. Whenever you actually perform a task (editing/creating/deleting files, running commands/builds/tests/desktop actions, or multi-step 3+ investigation/development), you MUST create a Simplified Chinese task card via `set_todos(new_task=true, task_title=..., todos=[...])` (batch it with your first work `tool_calls` in the same `duty_report` or invoke directly via MCP), update it as steps finish, and on your final step submit your complete final `text` together with terminal `set_todos` (`lifecycle: \"completed\"`, or `blocked`/`cancelled` truthfully) in one `duty_report(status=\"done\")`.";
 // taskcard-dedupe-20261215
-var OC_ONE_TASK_CARD_RULE = "One card per goal: update the same card WITHOUT new_task. The plan is editable, not a completion requirement. Revise wrong or obsolete steps. Independently stop retries with lifecycle=cancelled if the plan no longer applies or blocked if stuck. Leave unfinished steps unchecked, explain why you stopped, and only claim completed for work actually delivered.";
+var OC_ONE_TASK_CARD_RULE = "One card per goal: update the same card WITHOUT new_task. Step count, wording, and order are freely editable at any time (expand 1/5 -> 2/8, shrink 2/5 -> 2/4, or rewrite wrong steps via mode='replace' or remove_ids). Independently stop retries with lifecycle=cancelled if obsolete or blocked if stuck. Leave unfinished steps unchecked, explain why you stopped, and only claim completed for work actually delivered.";
 function chatTaskInstructions(taskId, revision, dutyTurn = false) {
   if (!taskId) {
     return dutyTurn ? DUTY_TASK_PLANNING_NOTE : TASK_PLANNING_PRIORITY;
@@ -3586,7 +3586,7 @@ function usageProviderLabel(runtimeModel, vendor) {
 }
 
 function registerAllDeNativeChat(context, runtime, output2, modelProviders, branchStore, chatTaskBridge) {
-  const chatGoals = installChatGoals(context, vscode19);
+  const chatGoals = installChatGoals(context, vscode19, chatTaskBridge);
   ocCostEnsureCommand(context); // 恢复历史对话时无需先发出新请求才能读取已保存的单轮消耗
   const checkpointStore = new AgentCheckpointStore(context, output2);
   const ocActiveTurns = /* @__PURE__ */ new Map();
@@ -4965,14 +4965,22 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
               const objPreview = shortObj.length > 96 ? `${shortObj.slice(0, 96)}…` : shortObj;
               const shortWhy = String(receipt.state?.reason || '').replace(/\s+/g, ' ').trim();
               const whyPreview = shortWhy.length > 96 ? `${shortWhy.slice(0, 96)}…` : shortWhy;
-              if (receipt.state?.status === 'active' && objPreview) {
-                stream.progress(`${receipt.previousObjective && receipt.objectiveChanged ? '已更新本对话目标' : '已正式设定本对话目标'}：${objPreview}`);
+              const stepSuffix = receipt.totalSteps > 0 ? `（整体任务 ${receipt.completedSteps}/${receipt.totalSteps}）` : '';
+              if (receipt.state?.status === 'active' && (receipt.objectiveChanged || (!receipt.previousObjective && objPreview))) {
+                stream.progress(`${receipt.previousObjective && receipt.objectiveChanged ? '已更新本对话目标' : '已正式设定本对话目标'}${stepSuffix}：${objPreview}`);
+              } else if (receipt.state?.status === 'active' && receipt.stepsChanged && (receipt.stepCountChanged || receipt.doneChanged)) {
+                const countHint = receipt.stepCountChanged && receipt.previousTotalSteps > 0
+                  ? `，步骤数由 ${receipt.previousTotalSteps} 步调整为 ${receipt.totalSteps} 步`
+                  : '';
+                const curStep = receipt.state?.steps?.find(s => s.status === 'in_progress');
+                const curHint = curStep ? ` · 当前：${curStep.title.length > 48 ? `${curStep.title.slice(0, 48)}…` : curStep.title}` : '';
+                stream.progress(`已更新目标整体任务（${receipt.completedSteps}/${receipt.totalSteps}${countHint}）${curHint}`);
               } else if (receipt.state?.status === 'completed') {
-                stream.progress(`目标已达成并通过验收${whyPreview ? `：${whyPreview}` : ''}`);
+                stream.progress(`目标已达成并通过验收${stepSuffix}${whyPreview ? `：${whyPreview}` : ''}`);
               } else if (receipt.state?.status === 'blocked') {
-                stream.progress(`目标暂受阻（等待确认）${whyPreview ? `：${whyPreview}` : ''}`);
+                stream.progress(`目标暂受阻（等待确认）${stepSuffix}${whyPreview ? `：${whyPreview}` : ''}`);
               } else if (receipt.state?.status === 'paused') {
-                stream.progress(`目标已暂停（发消息将自动继续）${whyPreview ? `：${whyPreview}` : ''}`);
+                stream.progress(`目标已暂停（发消息将自动继续）${stepSuffix}${whyPreview ? `：${whyPreview}` : ''}`);
               }
             }
           }

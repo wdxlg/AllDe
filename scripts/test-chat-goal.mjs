@@ -10,10 +10,11 @@ globalThis.__dirname = path.dirname(globalThis.__filename);
 globalThis.require = createRequire(import.meta.url);
 
 const { installChatGoals, hasExplicitGoalSetIntent, isGoalSetupOnlyPrompt } = await import('../recovered/esm/000-extension.js/chat-goal-mode.mjs');
-const { createChatGoal, GOAL_TOOL } = await import('../recovered/esm/002-agent-host.js/agent-chat-goal.mjs');
+const { createChatGoal, normalizeGoalSteps, GOAL_TOOL } = await import('../recovered/esm/002-agent-host.js/agent-chat-goal.mjs');
 const { buildAgentToolCatalog } = await import('../recovered/esm/002-agent-host.js/agent-tool-catalog.mjs');
 const { runOpenAICompatibleAgent } = await import('../recovered/esm/002-agent-host.js/module-0029.mjs');
-const { formatGoalChipPresentation } = await import('../recovered/esm/027-workbench.desktop.main.js/chat-goal-chip.mjs');
+const { BridgeTaskStore } = await import('../recovered/esm/000-extension.js/module-0144.mjs');
+const { formatGoalChipPresentation, renderGoalHoverDetails, createGoalChip } = await import('../recovered/esm/027-workbench.desktop.main.js/chat-goal-chip.mjs');
 
 function createMockVsCodeEnv() {
   const store = new Map();
@@ -199,6 +200,8 @@ test('buildAgentToolCatalog preserves full allde_update_goal parameters (objecti
   assert.ok(codexGoalTool, 'allde_update_goal must be advertised in native chat');
   assert.equal(codexGoalTool.strict, false);
   assert.ok(codexGoalTool.parameters?.properties?.objective, 'objective parameter must never be stripped by slimming');
+  assert.ok(codexGoalTool.parameters?.properties?.steps, 'steps parameter must be preserved under slimming');
+  assert.ok(codexGoalTool.parameters?.properties?.task_title, 'task_title parameter must be preserved under slimming');
   assert.ok(codexGoalTool.parameters?.properties?.reason, 'reason parameter must be preserved');
   assert.ok(codexGoalTool.parameters?.properties?.standby, 'standby parameter must be preserved');
 });
@@ -629,19 +632,353 @@ test('on-demand goal activation in ordinary chat + context compaction pins <acti
   assert.match(postCompactInputStr, /全部 10 个核心模块/, 'pinned goal must retain verbatim objective after compaction');
 });
 
-test('chat-goal-chip presentation reflects distinct goal states and obeys AllDe UI design system', () => {
+test('chat-goal-chip presentation & hover DOM render overall task right below goal and obey AllDe UI design system', async () => {
   assert.equal(formatGoalChipPresentation(undefined), null);
   assert.equal(formatGoalChipPresentation({ status: 'active', objective: '', pending: false }).label, '目标·待定');
   assert.equal(formatGoalChipPresentation({ status: 'active', objective: '', pending: true }).label, '目标·整理中');
   assert.equal(formatGoalChipPresentation({ status: 'active', objective: '完成重写' }).label, '目标');
-  const paused = formatGoalChipPresentation({ status: 'paused', objective: '完成重写', reason: '用户已停止' });
-  assert.equal(paused.label, '目标·已暂停');
+  const activeWithSteps = formatGoalChipPresentation({
+    status: 'active',
+    objective: '完整实现 Rust 重写并通过全量验收',
+    taskTitle: 'Rust 全量迁移总任务',
+    steps: [
+      { id: 's1', title: '梳理原工程模块边界', status: 'completed' },
+      { id: 's2', title: '实现核心协议与状态存储', status: 'in_progress' },
+      { id: 's3', title: '迁移桌面 UI 与快捷键', status: 'pending' },
+      { id: 's4', title: '补齐自动化测试', status: 'pending' },
+      { id: 's5', title: '全量打包校验', status: 'pending' }
+    ]
+  });
+  assert.equal(activeWithSteps.label, '目标 1/5');
+  assert.equal(activeWithSteps.completedSteps, 1);
+  assert.equal(activeWithSteps.totalSteps, 5);
+  assert.equal(activeWithSteps.ratio, 0.2);
+
+  const paused = formatGoalChipPresentation({
+    status: 'paused',
+    objective: '完成重写',
+    reason: '用户已停止',
+    steps: [
+      { id: 's1', title: '步骤一', status: 'completed' },
+      { id: 's2', title: '步骤二', status: 'in_progress' }
+    ]
+  });
+  assert.equal(paused.label, '目标·已暂停 1/2');
   assert.equal(paused.resumable, true);
   assert.equal(formatGoalChipPresentation({ status: 'blocked', objective: '完成重写', reason: '需确认' }).label, '目标·待确认');
   assert.equal(formatGoalChipPresentation({ status: 'completed', objective: '完成重写', reason: '已验收' }).label, '目标·已完成');
+
+  // Verify structured hover DOM puts Goal (.agd-goal) above Overall Task (.agd-task) and live-updates on goalChanged
+  class FakeNode {
+    constructor(tag, ns = '') {
+      this.tag = tag;
+      this.ns = ns;
+      this.className = '';
+      this.textContent = '';
+      this.hidden = false;
+      this.parent = null;
+      this.children = [];
+      this.attrs = new Map();
+      this.listeners = new Map();
+      const self = this;
+      this.classList = {
+        _set() { return new Set(String(self.className || '').split(/\s+/).filter(Boolean)); },
+        add(...names) { const s = this._set(); names.forEach(n => s.add(n)); self.className = [...s].join(' '); },
+        remove(...names) { const s = this._set(); names.forEach(n => s.delete(n)); self.className = [...s].join(' '); },
+        contains(n) { return this._set().has(n); }
+      };
+    }
+    get firstChild() { return this.children[0] || null; }
+    get isConnected() { return true; }
+    appendChild(child) {
+      if (child.parent) child.parent.removeChild(child);
+      child.parent = this;
+      this.children.push(child);
+      return child;
+    }
+    append(...nodes) { nodes.forEach(n => this.appendChild(n)); }
+    prepend(child) {
+      if (child.parent) child.parent.removeChild(child);
+      child.parent = this;
+      this.children.unshift(child);
+    }
+    removeChild(child) {
+      const idx = this.children.indexOf(child);
+      if (idx >= 0) { this.children.splice(idx, 1); child.parent = null; }
+    }
+    remove() { if (this.parent) this.parent.removeChild(this); }
+    setAttribute(k, v) { this.attrs.set(k, String(v)); }
+    getAttribute(k) { return this.attrs.get(k); }
+    removeAttribute(k) { this.attrs.delete(k); }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+    removeEventListener() {}
+    contains(target) {
+      if (target === this) return true;
+      return this.children.some(c => c.contains?.(target));
+    }
+    querySelector(sel) {
+      const cls = sel.startsWith('.') ? sel.slice(1) : '';
+      const visit = node => {
+        if (cls && node.classList.contains(cls)) return node;
+        for (const ch of node.children) {
+          const hit = visit(ch);
+          if (hit) return hit;
+        }
+        return null;
+      };
+      return visit(this);
+    }
+    querySelectorAll(sel) {
+      const cls = sel.startsWith('.') ? sel.slice(1) : '';
+      const hits = [];
+      const visit = node => {
+        if (cls && node.classList.contains(cls)) hits.push(node);
+        for (const ch of node.children) visit(ch);
+      };
+      visit(this);
+      return hits;
+    }
+  }
+  const fakeHead = new FakeNode('head');
+  const fakeDoc = {
+    head: fakeHead,
+    createElement: tag => new FakeNode(tag),
+    createElementNS: (ns, tag) => new FakeNode(tag, ns),
+    getElementById: id => fakeHead.children.find(c => c.id === id) || null
+  };
+  const box = new FakeNode('div');
+  renderGoalHoverDetails(fakeDoc, box, activeWithSteps, { resume: () => {}, removeGoal: () => {} });
+  assert.deepEqual(box.children.map(c => c.className), ['agd-top', 'agd-goal', 'agd-task'], 'hover card must render Header -> Goal -> Overall Task underneath');
+  assert.equal(box.querySelector('.agd-task-title')?.textContent, 'Rust 全量迁移总任务');
+  assert.equal(box.querySelector('.agd-task-count')?.textContent, '1 / 5');
+  assert.equal(box.querySelectorAll('.agd-step').length, 5);
+  assert.equal(box.querySelectorAll('.agd-step')[0].getAttribute('data-step-status'), 'completed');
+  assert.equal(box.querySelectorAll('.agd-step')[1].getAttribute('data-step-status'), 'in_progress');
+
+  // Verify live hover refresh via createGoalChip when step count expands 1/5 -> 2/8
+  let currentGoalState = {
+    status: 'active',
+    objective: '完整实现 Rust 重写并通过全量验收',
+    taskTitle: 'Rust 全量迁移总任务',
+    steps: activeWithSteps.steps
+  };
+  let changeHandler = null;
+  let delayedHoverProvider = null;
+  const container = new FakeNode('div');
+  container.ownerDocument = fakeDoc;
+  const widget = createGoalChip(
+    container,
+    { executeCommand: async (cmd) => cmd === 'allde.chat.goalStatus' ? currentGoalState : undefined },
+    { registerCommand: (_cmd, fn) => { changeHandler = fn; return { dispose() {} }; } },
+    {
+      setupDelayedHover: (_el, provider) => { delayedHoverProvider = provider; return { dispose() {} }; },
+      showInstantHover: () => {},
+      hideHover: () => {}
+    }
+  );
+  widget.bind('vscode-chat-session://local/live-hover');
+  await new Promise(r => setTimeout(r, 10));
+  assert.equal(container.querySelector('.agc-label')?.textContent, '目标 1/5');
+  const hoverSpec = delayedHoverProvider();
+  assert.equal(hoverSpec.content.querySelector('.agd-task-count')?.textContent, '1 / 5');
+
+  currentGoalState = {
+    ...currentGoalState,
+    steps: Array.from({ length: 8 }, (_, idx) => ({
+      id: `s${idx + 1}`,
+      title: `修订后第 ${idx + 1} 步`,
+      status: idx < 2 ? 'completed' : idx === 2 ? 'in_progress' : 'pending'
+    }))
+  };
+  changeHandler?.(null, 'vscode-chat-session://local/live-hover');
+  await new Promise(r => setTimeout(r, 10));
+  assert.equal(container.querySelector('.agc-label')?.textContent, '目标 2/8', 'chip label must update live to 2/8');
+  assert.equal(hoverSpec.content.querySelector('.agd-task-count')?.textContent, '2 / 8', 'open hover card must update live to 2/8');
+  assert.equal(hoverSpec.content.querySelectorAll('.agd-step').length, 8);
+  widget.dispose();
 
   const chipSrc = fs.readFileSync(new URL('../recovered/esm/027-workbench.desktop.main.js/chat-goal-chip.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(chipSrc, /--vscode-focusBorder/, 'chat-goal-chip must not use blue --vscode-focusBorder');
   assert.doesNotMatch(chipSrc, /--vscode-button-border/, 'chat-goal-chip must not use --vscode-button-border');
   assert.doesNotMatch(chipSrc, /border-radius:\s*2px/, 'chat-goal-chip must not use 2px radius');
+});
+
+test('Goal overall task supports free step count/text revisions (1/5 -> 2/8 -> 3/4), blocks premature complete, and falls back to session task card', async () => {
+  const traces = [];
+  const goal = createChatGoal({
+    chatGoal: { enabled: true, available: true, status: 'active', origin: '重构整个系统', objective: '', reason: '', steps: [] }
+  }, ev => traces.push(ev));
+
+  // 1. Set initial goal with 1/5 steps
+  const setRes = goal.update({
+    action: 'set',
+    objective: '完成整个系统模块化重构并通过全量测试与打包校验。',
+    task_title: '系统重构整体任务',
+    steps: [
+      { id: 's1', title: '梳理依赖图', status: 'completed' },
+      { id: 's2', title: '旧版粗粒度改造', status: 'in_progress' },
+      { id: 's3', title: '模块三', status: 'pending' },
+      { id: 's4', title: '模块四', status: 'pending' },
+      { id: 's5', title: '最终打包', status: 'pending' }
+    ],
+    reason: '初始化目标与整体任务'
+  }, 1);
+  assert.equal(setRes.ok, true);
+  assert.equal(setRes.step_progress, '1/5');
+
+  // 2. Freely expand 1/5 -> 2/8 and rewrite inaccurate step text without burning objective edit limit
+  for (let round = 0; round < 7; round++) {
+    const prog = goal.update({
+      action: 'progress',
+      steps: [
+        { id: 's1', title: '梳理依赖图与边界', status: 'completed' },
+        { id: 's2', title: '拆分核心传输层（已修正原错误假设）', status: 'completed' },
+        { id: 's3', title: `实现子模块批次 ${round + 1}`, status: 'in_progress' },
+        { id: 's4', title: '迁移状态持久化', status: 'pending' },
+        { id: 's5', title: '迁移命令调度器', status: 'pending' },
+        { id: 's6', title: '迁移桌面悬停交互', status: 'pending' },
+        { id: 's7', title: '端到端回归测试', status: 'pending' },
+        { id: 's8', title: '提交并生产打包', status: 'pending' }
+      ]
+    }, 2 + round);
+    assert.equal(prog.ok, true, `step revision #${round + 1} must not trigger objective rewrite pause`);
+    assert.equal(prog.step_progress, '2/8');
+  }
+  assert.equal(goal.steps[1].title, '拆分核心传输层（已修正原错误假设）');
+
+  // 3. Freely shrink 2/8 -> 3/5 via replace, then delete an obsolete step via mode=patch + remove_ids -> 3/4
+  const shrunk = goal.update({
+    action: 'revise',
+    steps: [
+      { id: 's1', title: '梳理依赖图与边界', status: 'completed' },
+      { id: 's2', title: '完成传输层与状态持久化合并改造', status: 'completed' },
+      { id: 's3', title: '完成命令调度与悬停交互改造', status: 'completed' },
+      { id: 's4', title: '已废弃的兼容垫片步骤', status: 'pending' },
+      { id: 's5', title: '执行回归测试并提交打包', status: 'in_progress' }
+    ]
+  }, 10);
+  assert.equal(shrunk.ok, true);
+  assert.equal(shrunk.step_progress, '3/5');
+
+  const patched = goal.update({
+    action: 'progress',
+    mode: 'patch',
+    remove_ids: ['s4'],
+    steps: [{ id: 's5', title: '执行全量回归测试并提交打包', status: 'in_progress' }]
+  }, 11);
+  assert.equal(patched.ok, true);
+  assert.equal(patched.step_progress, '3/4');
+  assert.deepEqual(goal.steps.map(s => s.id), ['s1', 's2', 's3', 's5']);
+
+  // 4. Premature complete while 3/4 is rejected
+  const premature = goal.update({
+    action: 'complete',
+    reason: '所有模块重构均已实现并通过单元测试与打包校验。'
+  }, 12);
+  assert.match(premature.error, /目标整体任务仍有未完成步骤（3\/4/);
+
+  // 5. Complete with final 4/4 completed steps succeeds
+  const done = goal.update({
+    action: 'complete',
+    steps: goal.steps.map(s => ({ ...s, status: 'completed' })),
+    reason: '全部 4 项整体任务与验收条件均已实现并通过测试与打包校验。'
+  }, 13);
+  assert.equal(done.ok, true);
+  assert.equal(done.status, 'completed');
+  assert.equal(done.step_progress, '4/4');
+
+  // 6. Verify installChatGoals persists steps & falls back to BridgeTaskStore when goal steps are not yet written
+  const env = createMockVsCodeEnv();
+  const taskStore = new BridgeTaskStore(24, () => 1000);
+  const sess = 'vscode-chat-session://local/fallback-check';
+  const owner = 'native-chat:12345678-1234-4abc-8def-123456789abc';
+  taskStore.ensureNativeChat(owner, 'gpt-test', '重构任务');
+  taskStore.noteChatRequest(owner, 'req_fb_1', sess);
+  taskStore.update(owner, [
+    { id: 't1', title: '定位问题', status: 'completed' },
+    { id: 't2', title: '编写修复', status: 'in_progress' }
+  ], { task_title: '普通任务卡回退步骤' });
+
+  const goals = installChatGoals(env.context, env.api, { dispatcher: { taskStore } });
+  const t = env.makeToken();
+  const run = goals.begin(sess, '把你的目标设为完成这次修复', t.token);
+  run.trace({ status: 'active', objective: '彻底修复任务修订与悬停体验', reason: '用户要求' });
+  const fallbackDesc = await env.api.commands.executeCommand('allde.chat.goalStatus', { sessionResource: sess });
+  assert.equal(fallbackDesc.stepsSource, 'task_card');
+  assert.equal(fallbackDesc.steps.length, 2);
+
+  run.trace({
+    status: 'active',
+    objective: '彻底修复任务修订与悬停体验',
+    taskTitle: '目标专属整体任务',
+    steps: [
+      { id: 'g1', title: '修复普通任务修订', status: 'completed' },
+      { id: 'g2', title: '升级目标模式整体任务', status: 'completed' },
+      { id: 'g3', title: '重构悬停卡片', status: 'in_progress' }
+    ],
+    reason: '写入专属整体任务'
+  });
+  const ownDesc = await env.api.commands.executeCommand('allde.chat.goalStatus', { sessionResource: sess });
+  assert.equal(ownDesc.stepsSource, 'goal');
+  assert.equal(ownDesc.taskTitle, '目标专属整体任务');
+  assert.equal(ownDesc.steps.length, 3);
+  await run.release();
+});
+
+test('Ordinary tasks (BridgeTaskStore + normalizeBridgeAliases + bridge_batch) freely expand/shrink step counts and rewrite step text across turns', () => {
+  let now = 20000;
+  const store = new BridgeTaskStore(24, () => (now += 100));
+  const uuid = '99999999-aaaa-4bbb-8ccc-dddddddddddd';
+  const owner = `native-chat:${uuid}`;
+  const sess = 'vscode-chat-session://local/ordinary-edit';
+
+  // Turn 1 starts with 1/5 steps
+  const c0 = store.ensureNativeChat(owner, 'gpt-test', '初始五步任务');
+  store.noteChatRequest(owner, 'req_ord_1', sess);
+  const c1 = store.update(owner, [
+    { id: 's1', title: '第一步：探索代码', status: 'completed' },
+    { id: 's2', title: '第二步：原定粗略修改', status: 'in_progress' },
+    { id: 's3', title: '第三步', status: 'pending' },
+    { id: 's4', title: '第四步', status: 'pending' },
+    { id: 's5', title: '第五步', status: 'pending' }
+  ], { task_title: '普通任务自由修订测试', overview_session_id: uuid });
+  store.noteSeen(owner, c1);
+  assert.equal(c1.id, c0.id);
+  assert.equal(c1.todos.length, 5);
+
+  // Turn 1 settles (bumps revision behind the AI's back to rev=3, state='interrupted')
+  store.finishNativeChat(owner, c1.id, c1.revision, true, 'req_ord_1');
+  assert.equal(store.tasks.get(c1.id).revision, c1.revision + 1);
+
+  // Turn 2: AI expands 1/5 -> 2/8 and rewrites step titles via mode='replace' WITHOUT expected_revision
+  store.noteChatRequest(owner, 'req_ord_2', sess);
+  const expanded = store.update(owner, Array.from({ length: 8 }, (_, idx) => ({
+    id: `s${idx + 1}`,
+    title: idx === 1 ? '第二步：重写后的精确架构改造' : `扩展后第 ${idx + 1} 步`,
+    status: idx < 2 ? 'completed' : idx === 2 ? 'in_progress' : 'pending'
+  })), { task_id: c1.id, mode: 'replace' });
+  store.noteSeen(owner, expanded);
+  assert.equal(expanded.todos.length, 8, 'ordinary task must freely expand from 1/5 to 2/8');
+  assert.equal(expanded.todos[1].title, '第二步：重写后的精确架构改造');
+
+  // Same owner passing a stale expected_revision (e.g. inside bridge_batch without overview_session_id) also succeeds
+  const staleRev = expanded.revision - 1;
+  const shrunkPatch = store.update(owner, [
+    { id: 's3', title: '第三步：已完成合并实现', status: 'completed' },
+    { id: 's7', title: '第七步：开始回归测试', status: 'in_progress' }
+  ], {
+    task_id: c1.id,
+    expected_revision: staleRev,
+    mode: 'patch',
+    remove_ids: ['s4', 's5', 's6']
+  });
+  assert.equal(shrunkPatch.todos.length, 5, 'mode=patch with remove_ids must shrink 8 steps to 5 steps');
+  assert.deepEqual(shrunkPatch.todos.map(t => t.id), ['s1', 's2', 's3', 's7', 's8']);
+
+  // Verify module-0183 injects overview_session_id into bridge_batch sub-calls
+  const mod183 = fs.readFileSync(new URL('../recovered/esm/000-extension.js/module-0183.mjs', import.meta.url), 'utf8');
+  assert.match(mod183, /name === "bridge_batch" && Array\.isArray\(args\?\.calls\)/, 'module-0183 must inject task identity into bridge_batch set_todos/update_plan sub-calls');
 });

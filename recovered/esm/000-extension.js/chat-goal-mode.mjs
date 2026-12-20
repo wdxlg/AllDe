@@ -1,5 +1,6 @@
 // User opt-in and durable state belong to the native chat resource, never the last focused widget.
 const statuses = new Set(['active', 'paused', 'blocked', 'completed']);
+const stepStatuses = new Set(['pending', 'in_progress', 'completed']);
 const storageKey = resource => `allde.chat.goal.v1:${resource}`;
 
 function stripAttachedContext(prompt) {
@@ -7,6 +8,54 @@ function stripAttachedContext(prompt) {
     .split('<allde_attached_context>')[0]
     .replace(/<(?:memory_delta|workspace_tasks|background_jobs|project_rules|hook_context|tools_changed)>[\s\S]*?<\/(?:memory_delta|workspace_tasks|background_jobs|project_rules|hook_context|tools_changed)>/g, ' ')
     .trim();
+}
+
+function sanitizeGoalSteps(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  let inProgress = false;
+  for (let i = 0; i < raw.length && out.length < 64; i++) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object') continue;
+    const title = String(item.title ?? item.step ?? '').replace(/\s+/g, ' ').trim().slice(0, 400);
+    if (!title) continue;
+    const id = String(item.id || `step-${out.length + 1}`).trim().slice(0, 80) || `step-${out.length + 1}`;
+    let status = stepStatuses.has(item.status) ? item.status : 'pending';
+    if (status === 'in_progress') {
+      if (inProgress) status = 'pending';
+      else inProgress = true;
+    }
+    out.push({ id, title, status });
+  }
+  return out;
+}
+
+function stepsEqual(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i].id !== b[i].id || a[i].title !== b[i].title || a[i].status !== b[i].status) return false;
+  }
+  return true;
+}
+
+function fallbackSessionTaskSteps(chatTaskBridge, sessionResource) {
+  const store = chatTaskBridge?.dispatcher?.taskStore;
+  const tasks = store?.tasks;
+  if (!(tasks instanceof Map) || !sessionResource) return null;
+  let best = null;
+  for (const task of tasks.values()) {
+    if (!task || task.displayDeleted || task.state === 'cleared' || !Array.isArray(task.todos) || !task.todos.length) continue;
+    const matchesSession = task.chatSessionKey === sessionResource || task.dutyChatSessionKey === sessionResource;
+    if (!matchesSession) continue;
+    if (!best || (task.creationSequence ?? 0) > (best.creationSequence ?? 0)) best = task;
+  }
+  if (!best) return null;
+  const steps = sanitizeGoalSteps(best.todos);
+  if (!steps.length) return null;
+  return {
+    taskTitle: typeof best.title === 'string' && best.title !== '当前任务' ? best.title.trim().slice(0, 160) : '',
+    steps
+  };
 }
 
 // Detect explicit user instructions asking the AI to set/define/enable a session goal even when
@@ -31,7 +80,7 @@ export function isGoalSetupOnlyPrompt(prompt) {
     /(?:只|仅)(?:先)?(?:定|设|设置|设定)(?:一下)?目标|(?:定|设|设置|设定)(?:好)?目标后(?:先)?(?:停下|别动|不要动|等我)/.test(clean);
 }
 
-export function installChatGoals(context, api) {
+export function installChatGoals(context, api, chatTaskBridge) {
   const running = new Map();
   const closing = new Set();
   const current = new Map();
@@ -40,7 +89,13 @@ export function installChatGoals(context, api) {
     if (!id || typeof id !== 'string') return;
     if (!current.has(id)) {
       const saved = context.workspaceState.get(storageKey(id));
-      if (saved && statuses.has(saved.status)) current.set(id, saved);
+      if (saved && statuses.has(saved.status)) {
+        current.set(id, {
+          ...saved,
+          taskTitle: typeof saved.taskTitle === 'string' ? saved.taskTitle.trim().slice(0, 160) : '',
+          steps: sanitizeGoalSteps(saved.steps)
+        });
+      }
     }
     return current.get(id);
   };
@@ -52,10 +107,17 @@ export function installChatGoals(context, api) {
     // Legacy turns may only have the user's opening request. It is not an AI-authored goal.
     const objective = String(state.objective || '').trim();
     const origin = objective ? '' : stripAttachedContext(state.origin || '');
+    const ownSteps = sanitizeGoalSteps(state.steps);
+    const fallback = !ownSteps.length ? fallbackSessionTaskSteps(chatTaskBridge, id) : null;
+    const steps = ownSteps.length ? ownSteps : (fallback?.steps || []);
+    const taskTitle = String(state.taskTitle || fallback?.taskTitle || '').trim();
     return {
       status: state.status,
       objective,
       origin,
+      taskTitle,
+      steps,
+      stepsSource: ownSteps.length ? 'goal' : (fallback ? 'task_card' : 'none'),
       reason: String(state.reason || '').trim(),
       pending: !objective && running.has(id) && state.status === 'active'
     };
@@ -81,10 +143,10 @@ export function installChatGoals(context, api) {
     if (!id || typeof id !== 'string' || closing.has(id)) return;
     const state = read(id);
     if (state?.status === 'active' && running.has(id)) return;
-    // Selecting Goal Mode on a paused/blocked/completed goal resumes it while keeping its objective.
-    return save(id, state && (state.objective || state.origin)
+    // Selecting Goal Mode on a paused/blocked/completed goal resumes it while keeping its objective and overall steps.
+    return save(id, state && (state.objective || state.origin || state.steps?.length)
       ? { ...state, status: 'active', reason: state.status === 'paused' ? '' : (state.reason || '') }
-      : { status: 'active', objective: '', origin: '', reason: '', started: false });
+      : { status: 'active', objective: '', origin: '', taskTitle: '', steps: [], reason: '', started: false });
   }
   async function closeGoal(id) {
     const state = read(id);
@@ -93,10 +155,10 @@ export function installChatGoals(context, api) {
     closing.add(id);
     try {
       // Existing records predate the started flag. An empty, newly enabled mode is disposable.
-      if (run || state.started || state.origin || state.objective || state.status !== 'active') {
+      if (run || state.started || state.origin || state.objective || state.steps?.length || state.status !== 'active') {
         const choice = await api.window.showWarningMessage('关闭目标模式？', {
           modal: true,
-          detail: run ? '将停止当前执行并移除此对话的目标。' : '将移除此对话的目标。'
+          detail: run ? '将停止当前执行并移除此对话的目标与整体任务。' : '将移除此对话的目标与整体任务。'
         }, '关闭');
         if (choice !== '关闭') return;
         // The dialog can outlive the request. Never cancel a replacement run.
@@ -127,13 +189,8 @@ export function installChatGoals(context, api) {
       const setupOnly = isGoalSetupOnlyPrompt(cleanPrompt);
       // If a previous turn on the same chat is still winding down (e.g. cancelled/steered right before
       // sending "继续"), supersede its stale lease instead of failing the new turn.
-      const prevRun = running.get(id);
-      if (prevRun) {
-        if (prevRun.outerToken?.isCancellationRequested || prevRun.source.token.isCancellationRequested) {
-          detach(id);
-        } else {
-          detach(id);
-        }
+      if (running.has(id)) {
+        detach(id);
       }
       let state = read(id);
       const shouldEngageNow = Boolean(
@@ -149,6 +206,8 @@ export function installChatGoals(context, api) {
           status: 'active',
           objective: state?.objective || '',
           origin: state?.origin || cleanPrompt.slice(0, 8000),
+          taskTitle: state?.taskTitle || '',
+          steps: sanitizeGoalSteps(state?.steps),
           reason: state?.status === 'paused' ? '' : (state?.reason || ''),
           started: true
         };
@@ -167,6 +226,8 @@ export function installChatGoals(context, api) {
             status: latest?.status || 'off',
             origin: latest?.origin || cleanPrompt.slice(0, 8000),
             objective: latest?.objective || '',
+            taskTitle: latest?.taskTitle || '',
+            steps: sanitizeGoalSteps(latest?.steps),
             reason: latest?.reason || '',
             routeSet: Boolean((isActive && !(latest?.objective || '').trim()) || explicitSet),
             setupOnly
@@ -177,23 +238,43 @@ export function installChatGoals(context, api) {
           const previous = read(id);
           const prevObjective = String(previous?.objective || '').trim();
           const prevStatus = previous?.status;
+          const prevSteps = sanitizeGoalSteps(previous?.steps);
+          const prevTaskTitle = String(previous?.taskTitle || '').trim();
           const objective = typeof data.objective === 'string' ? data.objective.trim().slice(0, 8000) : '';
           const finalObjective = objective || prevObjective;
+          const nextSteps = Array.isArray(data.steps) ? sanitizeGoalSteps(data.steps) : prevSteps;
+          const nextTaskTitle = typeof data.taskTitle === 'string' && data.taskTitle.trim()
+            ? data.taskTitle.trim().slice(0, 160)
+            : prevTaskTitle;
+          const stepsChanged = !stepsEqual(prevSteps, nextSteps);
+          const stepCountChanged = prevSteps.length !== nextSteps.length;
+          const prevDone = prevSteps.filter(s => s.status === 'completed').length;
+          const nextDone = nextSteps.filter(s => s.status === 'completed').length;
           run.engaged = true;
           const next = {
             ...(previous || {}),
             started: true,
             origin: previous?.origin || cleanPrompt.slice(0, 8000),
             objective: finalObjective,
+            taskTitle: nextTaskTitle,
+            steps: nextSteps,
             status: data.status,
             reason: String(data.reason || '').slice(0, 4000)
           };
           void save(id, next);
           return {
-            changed: finalObjective !== prevObjective || data.status !== prevStatus,
+            changed: finalObjective !== prevObjective || data.status !== prevStatus || stepsChanged || nextTaskTitle !== prevTaskTitle,
             objectiveChanged: Boolean(objective && objective !== prevObjective),
+            statusChanged: data.status !== prevStatus,
+            stepsChanged,
+            stepCountChanged,
+            doneChanged: nextDone !== prevDone,
+            completedSteps: nextDone,
+            totalSteps: nextSteps.length,
+            previousTotalSteps: prevSteps.length,
             previousObjective: prevObjective,
             previousStatus: prevStatus,
+            detail: data.detail || '',
             state: next
           };
         },

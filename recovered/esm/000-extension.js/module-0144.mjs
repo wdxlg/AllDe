@@ -604,28 +604,39 @@ var BridgeTaskStore = class {
     while (this.lastSeen.size > 512) this.lastSeen.delete(this.lastSeen.keys().next().value);
   }
   takeAutoRevisionNote(owner) { const note = this.autoRevisionNotes.get(owner); this.autoRevisionNotes.delete(owner); return note; }
-  /** Server-side merge: the owner's own card, unchanged since its last read, or a patch touching no step changed since. */
+  noExternalWriteSince(previous, fromRevision) {
+    if (!previous || !Number.isSafeInteger(fromRevision) || fromRevision < 1) return false;
+    if ((previous.history ?? []).some((h) => h.revision > fromRevision && h.handoff)) return false;
+    if ((previous.handoffs ?? []).some((h) => h.fromRevision >= fromRevision)) return false;
+    return true;
+  }
+  /** Server-side merge: the owner's own card, unchanged since its last read, or updated only by this owner / host turn settlement without handoff. */
   autoRevision(owner, previous, input, todos) {
     if (!previous || previous.owner !== owner || input.handoff === true) return null;
     const seen = this.lastSeen.get(owner + "\0" + previous.id);
     if (!seen || seen.revision === previous.revision) return previous.revision;
+    const sameTurnReopen = owner.startsWith("native-chat:") && this.chatTurnCard(owner)?.id === previous.id;
+    if ((!isTerminal(previous.state) || sameTurnReopen) && this.noExternalWriteSince(previous, seen.revision)) {
+      return previous.revision;
+    }
     if (input.mode !== "patch" || seen.state !== previous.state) return null;
     const changed = new Set(previous.todos.filter((todo) => { const old = seen.todos[todo.id]; return !old || old.title !== todo.title || old.status !== todo.status; }).map((todo) => todo.id));
     for (const id of Object.keys(seen.todos)) if (!previous.todos.some((todo) => todo.id === id)) changed.add(id);
-    return todos.some((todo) => changed.has(todo.id)) ? null : previous.revision;
+    const removeIds = Array.isArray(input.remove_ids) ? input.remove_ids : [];
+    return todos.some((todo) => changed.has(todo.id)) || removeIds.some((id) => changed.has(id)) ? null : previous.revision;
   }
   isOwnStaleRevision(owner, previous, input) {
-    if (!previous || previous.owner !== owner || isTerminal(previous.state) || input.handoff === true) return false;
-    if (typeof input.overview_session_id !== "string" || !previous.overviewSessionId || this.resolveOverviewAlias(input.overview_session_id) !== previous.overviewSessionId) return false;
+    if (!previous || previous.owner !== owner || input.handoff === true) return false;
+    const sameTurnReopen = owner.startsWith("native-chat:") && this.chatTurnCard(owner)?.id === previous.id;
+    if (isTerminal(previous.state) && !sameTurnReopen) return false;
+    if (typeof input.overview_session_id === "string" && previous.overviewSessionId && this.resolveOverviewAlias(input.overview_session_id) !== previous.overviewSessionId) return false;
     if (!(input.expected_revision >= 1 && input.expected_revision < previous.revision)) return false;
-    if ((previous.history ?? []).some((h) => h.revision > input.expected_revision && h.handoff)) return false;
-    if ((previous.handoffs ?? []).some((h) => h.fromRevision >= input.expected_revision)) return false;
-    return true;
+    return this.noExternalWriteSince(previous, input.expected_revision);
   }
   update(owner, todos, value) {
     const input = { ...record2(value) };
     // strict-schema-compat-20261217: strict-nullable tool callers may emit null or empty placeholders for optional fields.
-    for (const key of ["task_id", "expected_revision", "new_task", "handoff", "source_label", "parent_task_id", "subagent", "task_title", "lifecycle", "mode", "overview_session_id", "overview_model", "overview_provider", "explanation"]) {
+    for (const key of ["task_id", "expected_revision", "new_task", "handoff", "source_label", "parent_task_id", "subagent", "task_title", "lifecycle", "mode", "remove_ids", "overview_session_id", "overview_model", "overview_provider", "explanation"]) {
       if (input[key] === null) delete input[key];
     }
     for (const key of ["task_id", "parent_task_id", "overview_session_id"]) {
@@ -651,6 +662,15 @@ var BridgeTaskStore = class {
     }
     if (input.new_task && this.outstandingForOwner(owner)) throw new Error("WAITING_FOR_USER_ANSWERS: 当前会话仍有未完整回传的用户决策，不能创建新任务绕过等待。");
     if (input.mode !== void 0 && input.mode !== "replace" && input.mode !== "patch") throw new Error("mode must be replace or patch.");
+    let removeIds = [];
+    if (input.remove_ids !== void 0) {
+      if (!Array.isArray(input.remove_ids) || input.remove_ids.length > this.maxTodos) throw new Error(`remove_ids must be an array of at most ${this.maxTodos} step IDs.`);
+      removeIds = input.remove_ids.map((id, idx) => {
+        const clean = typeof id === "string" ? id.trim() : "";
+        if (!clean || clean.length > 80) throw new Error(`remove_ids[${idx}] must be 1-80 characters.`);
+        return clean;
+      });
+    }
     if (input.handoff === true && (input.new_task || input.task_id === void 0 || input.expected_revision === void 0)) throw new Error("handoff=true requires the source task_id and its expected_revision, and cannot be combined with new_task.");
     if (!input.new_task && input.task_id === void 0 && this.isOwnerHandedOff(owner)) throw new Error(TASK_HANDED_OFF_MESSAGE);
     if (input.lifecycle !== void 0 && !["running", "completed", "blocked", "cancelled"].includes(String(input.lifecycle))) throw new Error("Invalid task lifecycle.");
@@ -672,7 +692,8 @@ var BridgeTaskStore = class {
     // card was closed early) within the same reply updates / reopens that reply's card instead of minting another card,
     // so the same goal never shows up as two "进行中" cards with different wording.
     let sameTurnCard = false;
-    if (owner.startsWith("native-chat:") && input.handoff !== true && Array.isArray(todos) && todos.length) {
+    const hasIncomingChange = Array.isArray(todos) && (todos.length > 0 || removeIds.length > 0);
+    if (owner.startsWith("native-chat:") && input.handoff !== true && hasIncomingChange) {
       const turnCard = this.chatTurnCard(owner);
       const idOk = input.task_id === void 0 || previous?.id === turnCard?.id;
       if (turnCard && idOk && (input.new_task || !previous || previous.id === turnCard.id || (previous.state === "waiting_plan" && !previous.todos.length))) {
@@ -723,10 +744,14 @@ var BridgeTaskStore = class {
     // Handing off a finished card reopens it for the successor (same card, same todos, same memory folder).
     const reopening = (handingOff || sameTurnCard) && isTerminal(previous.state);
     if (handingOff && !todos.length && input.mode !== "patch") throw new Error("\u63A5\u73ED\u4E0D\u80FD\u7528\u7A7A replace \u6E05\u7A7A\u6E90\u4EFB\u52A1\uFF1B\u8BF7\u7528 mode=patch\uFF08\u53EF\u4E3A\u7A7A todos \u539F\u6837\u63A5\u7BA1\uFF09\u6216\u63D0\u4EA4\u5B8C\u6574\u8BA1\u5212\u3002");
+    const removeSet = removeIds.length ? new Set(removeIds) : null;
     if (input.mode === "patch") {
       if (!previous) throw new Error("A patch requires an existing task.");
       const patch = new Map(todos.map((t) => [t.id, t]));
-      todos = [...previous.todos.map((t) => patch.get(t.id) ?? t), ...todos.filter((t) => !previous.todos.some((old) => old.id === t.id))];
+      const base = removeSet ? previous.todos.filter((t) => !removeSet.has(t.id)) : previous.todos;
+      todos = [...base.map((t) => patch.get(t.id) ?? t), ...todos.filter((t) => !previous.todos.some((old) => old.id === t.id) && !removeSet?.has(t.id))];
+    } else if (removeSet) {
+      todos = todos.filter((t) => !removeSet.has(t.id));
     }
     // A stop is not a clear or a completion. Keep the actual steps even for a status-only stop.
     const stopping = input.lifecycle === "blocked" || input.lifecycle === "cancelled";
@@ -1607,6 +1632,9 @@ var BridgeTaskStore = class {
         total: task.todos.length,
         removed: []
       }].slice(-this.maxHistory);
+      if (this.lastSeen.has(task.owner + "\0" + task.id)) {
+        this.noteSeen(task.owner, task);
+      }
       if (this.currentByOwner.get(task.owner) === task.id) {
         this.currentByOwner.delete(task.owner);
       }

@@ -365,6 +365,14 @@ function parseAgentRunInput(params) {
       status: typeof row.chatGoal.status === 'string' ? row.chatGoal.status.slice(0, 32) : '',
       origin: typeof row.chatGoal.origin === 'string' ? row.chatGoal.origin.slice(0, 8000) : '',
       objective: typeof row.chatGoal.objective === 'string' ? row.chatGoal.objective.slice(0, 8000) : '',
+      taskTitle: typeof row.chatGoal.taskTitle === 'string' ? row.chatGoal.taskTitle.slice(0, 160) : '',
+      steps: Array.isArray(row.chatGoal.steps)
+        ? row.chatGoal.steps.slice(0, 64).filter(s => s && typeof s.title === 'string' && s.title.trim()).map((s, idx) => ({
+            id: typeof s.id === 'string' && s.id.trim() ? s.id.trim().slice(0, 80) : `step-${idx + 1}`,
+            title: s.title.trim().slice(0, 400),
+            status: s.status === 'completed' || s.status === 'in_progress' ? s.status : 'pending'
+          }))
+        : [],
       reason: typeof row.chatGoal.reason === 'string' ? row.chatGoal.reason.slice(0, 4000) : '',
       routeSet: row.chatGoal.routeSet === true,
       setupOnly: row.chatGoal.setupOnly === true
