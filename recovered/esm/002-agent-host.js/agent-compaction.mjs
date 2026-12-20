@@ -69,7 +69,7 @@ function createContextCompactor(env, deps) {
     if (cs.handoffInjection === void 0) {
       try {
         // 注意：__ocSubagentNode 在主 agent 只要开着子代理工具也会设置；真正的子 agent 才带 input2.subagentNode
-        cs.handoffInjection = input2.subagentNode || input2.compactOnly || input2.skipProjectHandoff ? "" : renderHandoffInjection(input2.workspaceRoot);
+        cs.handoffInjection = input2.subagentNode || input2.compactOnly || input2.skipProjectHandoff || input2.floatBallTemp || input2.lightweightSession ? "" : renderHandoffInjection(input2.workspaceRoot);
       } catch {
         cs.handoffInjection = "";
       }
@@ -298,7 +298,8 @@ function createContextCompactor(env, deps) {
     else if (maxHistoryIndex >= 0) cs.coveredHistory = Math.max(cs.coveredHistory, maxHistoryIndex + 1);
     for (const message of region) if (!isCheckpointSummaryMessage(message) && !cs.contextHistoryIndex.has(message)) cs.compactedTurnMessages.push(message);
     // A runtime-only directory is not a destination for conversation history.
-    if (!input2.skipProjectHandoff && typeof deps.writeHistoryTranscript === "function") {
+    const ephemeralCompaction = Boolean(input2.skipProjectHandoff || input2.floatBallTemp || input2.lightweightSession);
+    if (!ephemeralCompaction && typeof deps.writeHistoryTranscript === "function") {
       try {
         const written = deps.writeHistoryTranscript(renderHistoryTranscript(cs.fullHistoryForContext, cs.compactedTurnMessages, cs.compactionCount + 1), input2.workspaceRoot);
         if (written?.path) cs.transcript = written;
@@ -309,13 +310,13 @@ function createContextCompactor(env, deps) {
     cs.pendingEvictedHistory.length = 0;
     if (regionEnd > prefixEnd) env.messages.splice(prefixEnd, regionEnd - prefixEnd);
     // meow-borrow-20261125 item5b: backfill the files changed in this conversation (net +/- lines) into the summary /*meow:cfsum*/
-    try { if (typeof deps.changedFilesNote === "function") summary = ocWithChangedFiles(summary, deps.changedFilesNote()); } catch {}
+    try { if (!ephemeralCompaction && typeof deps.changedFilesNote === "function") summary = ocWithChangedFiles(summary, deps.changedFilesNote()); } catch {}
     cs.compactionSummary = summary;
     cs.compactionCount += 1;
     cs.measuredContext = void 0;
     // handoff-compaction stage2: 压缩摘要自动存为 HANDOFF.auto.json（不碰 AI 写的 HANDOFF.json；子 agent 不写），并刷新注入的交接卡
     let handoffAuto;
-    if (!input2.subagentNode && !input2.skipProjectHandoff) {
+    if (!input2.subagentNode && !ephemeralCompaction) {
       try {
         handoffAuto = saveCompactionHandoff(input2.workspaceRoot, { summary, count: cs.compactionCount, reason, mode, failed, model: input2.model, transcript: cs.transcript?.path });
       } catch {

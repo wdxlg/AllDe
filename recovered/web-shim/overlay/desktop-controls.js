@@ -463,46 +463,481 @@
 		signal.addEventListener('abort',close,{once:true}); layout(); observer.observe(cover); cover.focus({preventScroll:true});
 		return true;
 	}
-	// The viewer owns the outer window. Inside it use the actual floatball
-	// document, not a second implementation of its composer or turn renderer.
+	function installDcAudioViz(root, getTarget) {
+		const cvs = make('canvas', 'dc-audio-viz');
+		cvs.setAttribute('aria-hidden', 'true');
+		const ctx = cvs.getContext('2d');
+		let active = false, mode = 'user', curLv = 0, tgtLv = 0, prevInLv = 0, raf = 0, phase = 0, lastAt = 0, lastSpawnAt = 0;
+		let bLow = 0, bMid = 0, bHigh = 0, tLow = 0, tMid = 0, tHigh = 0;
+		const ripples = [];
+
+		function rrPath(g, x, y, w, h, rad) {
+			const r = Math.max(0, Math.min(rad, w / 2, h / 2));
+			g.beginPath();
+			g.moveTo(x + r, y);
+			g.arcTo(x + w, y, x + w, y + h, r);
+			g.arcTo(x + w, y + h, x, y + h, r);
+			g.arcTo(x, y + h, x, y, r);
+			g.arcTo(x, y, x + w, y, r);
+			g.closePath();
+		}
+		function sampleRoundedPerim(x, y, w, h, rad, u) {
+			const r = Math.max(0, Math.min(rad, w / 2, h / 2));
+			const sw = Math.max(0, w - 2 * r), sh = Math.max(0, h - 2 * r);
+			const arc = 0.5 * Math.PI * r;
+			const total = 2 * (sw + sh) + 4 * arc;
+			if (total <= 0.001) return [x + w / 2, y, 0, -1];
+			let d = (((u % 1) + 1) % 1) * total;
+			if (d < sw) return [x + r + d, y, 0, -1];
+			d -= sw;
+			if (d < arc) { const a = -Math.PI / 2 + (d / arc) * (Math.PI / 2); return [x + w - r + Math.cos(a) * r, y + r + Math.sin(a) * r, Math.cos(a), Math.sin(a)]; }
+			d -= arc;
+			if (d < sh) return [x + w, y + r + d, 1, 0];
+			d -= sh;
+			if (d < arc) { const a = (d / arc) * (Math.PI / 2); return [x + w - r + Math.cos(a) * r, y + h - r + Math.sin(a) * r, Math.cos(a), Math.sin(a)]; }
+			d -= arc;
+			if (d < sw) return [x + w - r - d, y + h, 0, 1];
+			d -= sw;
+			if (d < arc) { const a = Math.PI / 2 + (d / arc) * (Math.PI / 2); return [x + r + Math.cos(a) * r, y + h - r + Math.sin(a) * r, Math.cos(a), Math.sin(a)]; }
+			d -= arc;
+			if (d < sh) return [x, y + h - r - d, -1, 0];
+			d -= sh;
+			const a = Math.PI + (arc > 0 ? (d / arc) * (Math.PI / 2) : 0);
+			return [x + r + Math.cos(a) * r, y + r + Math.sin(a) * r, Math.cos(a), Math.sin(a)];
+		}
+		function traceWaveRing(g, rect, circle, rad, baseDist, waveAmp, k1, k2, ph, seed) {
+			const N = circle ? 96 : 180;
+			g.beginPath();
+			for (let i = 0; i <= N; i++) {
+				const u = i / N;
+				const w1 = Math.sin(u * Math.PI * 2 * k1 + ph + seed);
+				const w2 = Math.sin(u * Math.PI * 2 * k2 - ph * 1.35 + seed * 1.7);
+				const disp = baseDist + waveAmp * (w1 * 0.62 + w2 * 0.38);
+				if (circle) {
+					const ang = u * Math.PI * 2 - Math.PI / 2;
+					const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
+					const r0 = Math.min(rect.width, rect.height) / 2 + disp;
+					const px = cx + Math.cos(ang) * r0, py = cy + Math.sin(ang) * r0;
+					if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
+				} else {
+					const [bx, by, nx, ny] = sampleRoundedPerim(rect.left, rect.top, rect.width, rect.height, rad, u);
+					const px = bx + nx * disp, py = by + ny * disp;
+					if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
+				}
+			}
+			g.closePath();
+		}
+		function spawnRipple(now, strength, circle) {
+			if (ripples.length >= 5) ripples.shift();
+			ripples.push({ born: now, life: circle ? 820 : 900, strength: Math.min(1, Math.max(0.22, strength)), seed: Math.random() * Math.PI * 2 });
+			lastSpawnAt = now;
+		}
+		function tick() {
+			raf = 0;
+			const now = performance.now();
+			if (Date.now() - lastAt > 620) { active = false; tgtLv = 0; tLow = tMid = tHigh = 0; }
+			curLv += (tgtLv - curLv) * 0.26;
+			bLow += (tLow - bLow) * 0.28;
+			bMid += (tMid - bMid) * 0.28;
+			bHigh += (tHigh - bHigh) * 0.28;
+			phase += 0.045 + curLv * 0.075;
+			for (let i = ripples.length - 1; i >= 0; i--) {
+				if (now - ripples[i].born >= ripples[i].life) ripples.splice(i, 1);
+			}
+			const target = getTarget();
+			const circle = target?.shape === 'circle';
+			if (active && curLv > 0.035 && target) {
+				const interval = Math.max(155, 315 - curLv * 145);
+				if (now - lastSpawnAt >= interval) spawnRipple(now, curLv, circle);
+			}
+			if ((!active && curLv < 0.01 && ripples.length === 0) || !target || !root.isConnected) {
+				curLv = 0; ripples.length = 0;
+				cvs.style.opacity = '0';
+				ctx.clearRect(0, 0, cvs.width, cvs.height);
+				if (active && target && root.isConnected) raf = requestAnimationFrame(tick);
+				return;
+			}
+			const rootRect = root.getBoundingClientRect();
+			const rawRect = target.el.getBoundingClientRect();
+			if (rootRect.width < 20 || rootRect.height < 20 || rawRect.width < 8 || rawRect.height < 8) {
+				raf = requestAnimationFrame(tick); return;
+			}
+			cvs.style.opacity = '1';
+			const dpr = window.devicePixelRatio || 1;
+			const W = Math.max(1, Math.round(rootRect.width * dpr)), H = Math.max(1, Math.round(rootRect.height * dpr));
+			if (cvs.width !== W || cvs.height !== H) { cvs.width = W; cvs.height = H; }
+			ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+			ctx.clearRect(0, 0, rootRect.width, rootRect.height);
+
+			const rect = { left: rawRect.left - rootRect.left, top: rawRect.top - rootRect.top, width: rawRect.width, height: rawRect.height };
+			const rad = circle ? Math.min(rect.width, rect.height) / 2 : (target.radius || 10);
+			const cMain = mode === 'ai' ? [116, 158, 255] : [58, 152, 250];
+			const cSoft = mode === 'ai' ? [178, 198, 255] : [132, 206, 255];
+
+			ctx.save();
+			ctx.beginPath();
+			ctx.rect(0, 0, rootRect.width, rootRect.height);
+			if (circle) {
+				ctx.moveTo(rect.left + rect.width - 1, rect.top + rect.height / 2);
+				ctx.arc(rect.left + rect.width / 2, rect.top + rect.height / 2, Math.max(1, Math.min(rect.width, rect.height) / 2 - 1), 0, Math.PI * 2, true);
+			} else {
+				const ix = rect.left + 1, iy = rect.top + 1, iw = Math.max(2, rect.width - 2), ih = Math.max(2, rect.height - 2), ir = Math.max(0, rad - 1);
+				ctx.moveTo(ix + ir, iy);
+				ctx.arcTo(ix, iy, ix, iy + ih, ir);
+				ctx.arcTo(ix, iy + ih, ix + iw, iy + ih, ir);
+				ctx.arcTo(ix + iw, iy + ih, ix + iw, iy, ir);
+				ctx.arcTo(ix + iw, iy, ix, iy, ir);
+				ctx.closePath();
+			}
+			ctx.clip('evenodd');
+
+			const k1 = circle ? 3 : 8, k2 = circle ? 5 : 13;
+			const maxSpread = 12.2;
+			for (let i = 0; i < ripples.length; i++) {
+				const rp = ripples[i];
+				const p = Math.min(1, Math.max(0, (now - rp.born) / rp.life));
+				const easeOut = 1 - Math.pow(1 - p, 2.35);
+				const dist = 0.6 + easeOut * maxSpread * (0.65 + 0.35 * rp.strength);
+				const alpha = Math.min(1, p * 5.5) * Math.pow(1 - p, 1.65) * (0.26 + rp.strength * 0.56);
+				if (alpha < 0.012) continue;
+				const wobble = (1 - p) * rp.strength * (circle ? 1.55 : 1.42);
+				traceWaveRing(ctx, rect, circle, rad, dist, wobble, k1, k2, phase * 0.9, rp.seed);
+				ctx.strokeStyle = `rgba(${cMain[0]},${cMain[1]},${cMain[2]},${alpha.toFixed(3)})`;
+				ctx.lineWidth = Math.max(0.92, (1.88 - p * 0.95) * (0.85 + rp.strength * 0.3));
+				ctx.stroke();
+			}
+			if (curLv > 0.012) {
+				const glowA = Math.min(0.35, 0.06 + curLv * 0.29);
+				ctx.strokeStyle = `rgba(${cMain[0]},${cMain[1]},${cMain[2]},${glowA.toFixed(3)})`;
+				ctx.lineWidth = 1.8 + curLv * 4.2;
+				if (circle) {
+					ctx.beginPath();
+					ctx.arc(rect.left + rect.width / 2, rect.top + rect.height / 2, Math.min(rect.width, rect.height) / 2, 0, Math.PI * 2);
+					ctx.stroke();
+				} else {
+					rrPath(ctx, rect.left, rect.top, rect.width, rect.height, rad);
+					ctx.stroke();
+				}
+				const waveAmp1 = (0.35 + bLow * 1.48 + bMid * 0.9) * Math.min(1, curLv * 1.35);
+				const waveAmp2 = (0.25 + bMid * 1.12 + bHigh * 1.18) * Math.min(1, curLv * 1.25);
+				traceWaveRing(ctx, rect, circle, rad, 1.15 + curLv * 1.6, waveAmp2, k1 + 2, k2 + 3, -phase * 1.25, 1.9);
+				ctx.strokeStyle = `rgba(${cSoft[0]},${cSoft[1]},${cSoft[2]},${Math.min(0.62, 0.16 + curLv * 0.48).toFixed(3)})`;
+				ctx.lineWidth = 1.18;
+				ctx.stroke();
+				traceWaveRing(ctx, rect, circle, rad, 0.5 + curLv * 0.9, waveAmp1, k1, k2, phase, 0);
+				ctx.strokeStyle = `rgba(${cSoft[0]},${cSoft[1]},${cSoft[2]},${Math.min(0.92, 0.35 + curLv * 0.58).toFixed(3)})`;
+				ctx.lineWidth = 1.58;
+				ctx.stroke();
+			}
+			ctx.restore();
+			raf = requestAnimationFrame(tick);
+		}
+		return {
+			el: cvs,
+			push(v) {
+				const now = performance.now();
+				lastAt = Date.now();
+				active = !!(v && v.active && Number(v.level) > 0.01);
+				if (v && v.mode) mode = v.mode === 'ai' ? 'ai' : 'user';
+				const lv = active ? Math.min(1, Math.max(0, Number(v.level) || 0)) : 0;
+				const t = getTarget();
+				if (active && t && ((lv - prevInLv > 0.075 && now - lastSpawnAt > 95) || (ripples.length === 0 && lv > 0.04))) {
+					spawnRipple(now, lv, t.shape === 'circle');
+				}
+				prevInLv = lv; tgtLv = lv;
+				const arr = v && Array.isArray(v.bands) ? v.bands : null;
+				if (active && arr && arr.length >= 4) {
+					tLow = Math.min(1, ((Number(arr[0]) || 0) + (Number(arr[1]) || 0)) / 2);
+					tMid = Math.min(1, ((Number(arr[2]) || 0) + (Number(arr[3]) || 0) + (Number(arr[4]) || 0)) / 3);
+					tHigh = Math.min(1, ((Number(arr[5]) || 0) + (Number(arr[6]) || 0) + (Number(arr[7]) || 0)) / 3);
+				} else {
+					tLow = tMid = tHigh = active ? lv * 0.65 : 0;
+				}
+				if (!raf) raf = requestAnimationFrame(tick);
+			}
+		};
+	}
+
+	// The viewer owns the outer window and the draggable Skydive Floating Ball.
+	// Inside the panel we mount the exact desktop floatball document (`panel.html#viewer`).
 	function conversationPanel({ root, dock, chatBtn, dismiss, viewerChat, canChoose, canApprove, canVoice, panelUrl, screenBounds, img, view }) {
-		dock.className = 'dc-dock dc-assistant';
-		dock.setAttribute('role', 'region'); dock.setAttribute('aria-label', '对话');
-		const head = make('div', 'dc-chat-head'), title = make('strong', 'dc-chat-title');
-		title.append(icon('chat'), '对话');
-		const fresh = action(make('button', ''), 'add', '新建对话');
-		const pin = action(make('button', ''), 'float', '浮动对话');
-		const fold = action(make('button', ''), 'minus', '收起，保留对话');
-		head.append(title, fresh, pin, fold);
+		dock.className = 'dc-dock dc-assistant dc-collapsed';
+		dock.setAttribute('role', 'region'); dock.setAttribute('aria-label', '临时对话');
+		const dragAnchor = make('div', 'dc-drag-proxy'); dragAnchor.hidden = true;
 		const checks = make('div', 'dc-checks');
 		const notice = make('div', 'dc-panel-status'); notice.setAttribute('role', 'status');
-		dock.replaceChildren(head, notice, checks);
+		dock.replaceChildren(dragAnchor, notice, checks);
+
 		const bounds = () => {
 			const r = root.getBoundingClientRect(), v = screenBounds();
 			const x = Math.max(0, v.x - r.left), y = Math.max(root.querySelector('.dc-bar')?.offsetHeight || 0, v.y - r.top);
-			return { x, y, w: Math.min(r.right, v.x + v.w) - r.left - x, h: Math.min(r.bottom, v.y + v.h) - r.top - y, left: r.left, top: r.top };
+			return { x, y, w: Math.max(0, Math.min(r.right, v.x + v.w) - r.left - x), h: Math.max(0, Math.min(r.bottom, v.y + v.h) - r.top - y), left: r.left, top: r.top };
 		};
-		const panel = movable(dock, title, bounds, on => action(pin, on ? 'dock' : 'float', on ? '停靠对话' : '浮动对话'));
-		pin.onclick = () => {
-			if (panel.placed) return panel.reset();
-			const b = bounds(), w = Math.min(420, b.w - 24), h = Math.min(570, b.h - 24);
-			panel.place({ x: b.x + b.w - w - 12, y: b.y + b.h - h - 12, w, h });
+		let dockedMode = false, collapsed = true, ballHidden = false, liveVoiceOn = false;
+		const panel = movable(dock, dragAnchor, bounds, on => {
+			dockedMode = !on;
+			tools?.syncDockBtn?.(dockedMode);
+		});
+
+		// ---- 桌面同款可拖拽悬浮球 + 实时语音字幕气泡 + 右键菜单 ----
+		const ballWrap = make('div', 'dc-floatball-wrap');
+		ballWrap.hidden = true;
+		const ballBtn = make('button', 'dc-floatball');
+		ballBtn.setAttribute('aria-label', 'AllDe 悬浮球（单击展开对话 · 右键菜单）');
+		ballBtn.title = 'AllDe 悬浮球 · 单击展开对话 · 右键菜单';
+		ballBtn.innerHTML = '<svg class="dc-fb-ic" viewBox="0 0 18 18" aria-hidden="true"><path d="M6.4 5.5L3 9l3.4 3.5M11.6 5.5L15 9l-3.4 3.5"/><path d="M10.1 4.6L7.9 13.4"/></svg><svg class="dc-fb-ring" viewBox="0 0 40 40" aria-hidden="true"><circle class="tr" cx="20" cy="20" r="18.6"/><circle class="ar" cx="20" cy="20" r="18.6"/></svg><span class="dc-fb-vdot" aria-hidden="true"></span>';
+		const ballCap = make('div', 'dc-ball-caption');
+		ballCap.hidden = true;
+		ballWrap.append(ballCap, ballBtn);
+
+		const ballMenu = make('div', 'dc-ball-menu');
+		ballMenu.setAttribute('role', 'menu');
+		ballMenu.hidden = true;
+
+		let ballPos = null;
+		try {
+			const saved = JSON.parse(localStorage.getItem('allde.dc.ballPos') || 'null');
+			if (saved && typeof saved.rx === 'number' && typeof saved.ry === 'number') ballPos = saved;
+		} catch {}
+
+		function placeBall() {
+			const b = bounds();
+			if (b.w < 48 || b.h < 48) return;
+			const size = 40, pad = 16;
+			const defX = b.x + Math.max(pad, b.w - size - 22);
+			const defY = b.y + Math.max(pad, b.h - size - 24);
+			const x = ballPos ? clamp(b.x + ballPos.rx * Math.max(1, b.w - size), b.x + b.w - size - 10, b.x + 10) : defX;
+			const y = ballPos ? clamp(b.y + ballPos.ry * Math.max(1, b.h - size), b.y + b.h - size - 10, b.y + 10) : defY;
+			ballWrap.style.left = Math.round(x) + 'px';
+			ballWrap.style.top = Math.round(y) + 'px';
+			ballCap.classList.toggle('align-right', (x - b.x) < Math.min(280, b.w * 0.45));
+		}
+
+		let ballDrag = null;
+		ballBtn.addEventListener('pointerdown', e => {
+			if (e.button !== 0 || !e.isPrimary) return;
+			e.preventDefault(); e.stopPropagation();
+			closeBallMenu();
+			const x0 = parseFloat(ballWrap.style.left) || 0, y0 = parseFloat(ballWrap.style.top) || 0;
+			ballDrag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, x0, y0, moved: false };
+			ballBtn.classList.add('dragging');
+			try { ballBtn.setPointerCapture(e.pointerId); } catch {}
+		});
+		ballBtn.addEventListener('pointermove', e => {
+			if (!ballDrag || ballDrag.id !== e.pointerId) return;
+			const dx = e.clientX - ballDrag.sx, dy = e.clientY - ballDrag.sy;
+			if (!ballDrag.moved && Math.hypot(dx, dy) > 5) ballDrag.moved = true;
+			if (!ballDrag.moved) return;
+			const b = bounds(), size = 40;
+			const nx = clamp(ballDrag.x0 + dx, b.x + b.w - size - 8, b.x + 8);
+			const ny = clamp(ballDrag.y0 + dy, b.y + b.h - size - 8, b.y + 8);
+			ballWrap.style.left = Math.round(nx) + 'px';
+			ballWrap.style.top = Math.round(ny) + 'px';
+			ballPos = { rx: (nx - b.x) / Math.max(1, b.w - size), ry: (ny - b.y) / Math.max(1, b.h - size) };
+			ballCap.classList.toggle('align-right', (nx - b.x) < Math.min(280, b.w * 0.45));
+		});
+		const endBallDrag = e => {
+			if (!ballDrag || (e?.pointerId != null && ballDrag.id !== e.pointerId)) return;
+			const wasMoved = ballDrag.moved;
+			ballDrag = null;
+			ballBtn.classList.remove('dragging');
+			if (wasMoved && ballPos) {
+				try { localStorage.setItem('allde.dc.ballPos', JSON.stringify(ballPos)); } catch {}
+			} else if (e?.type === 'pointerup') {
+				openFromBall();
+			}
 		};
-		let allowed = false, frame, ui, tools, session, editor, lastCheck, permissions;
-		const visible = () => allowed && !dock.hidden && !!dock.getClientRects().length && !document.hidden;
+		ballBtn.addEventListener('pointerup', endBallDrag);
+		ballBtn.addEventListener('pointercancel', endBallDrag);
+		ballBtn.addEventListener('lostpointercapture', endBallDrag);
+
+		function closeBallMenu() {
+			if (ballMenu.hidden) return;
+			ballMenu.hidden = true;
+			ballBtn.classList.remove('menu-open');
+		}
+		async function toggleLiveVoiceFromHost(next) {
+			if (!canVoice()) return;
+			ensureFrameLoaded();
+			for (let i = 0; i < 40 && !ui; i++) await new Promise(r => setTimeout(r, 40));
+			if (ui?.setLiveVoice) await ui.setLiveVoice(next, true);
+		}
+		function openBallMenu(cx, cy) {
+			if (!allowed) return;
+			ballMenu.replaceChildren();
+			const addRow = (svgHtml, label, onClick, swState) => {
+				const row = make('div', 'dc-bm-item' + (typeof swState === 'boolean' ? ' sw-item' + (swState ? ' on' : '') : ''));
+				row.setAttribute('role', typeof swState === 'boolean' ? 'menuitemcheckbox' : 'menuitem');
+				if (typeof swState === 'boolean') row.setAttribute('aria-checked', String(swState));
+				row.innerHTML = `${svgHtml}<span class="lb"></span>${typeof swState === 'boolean' ? '<span class="oc-sw" aria-hidden="true"></span>' : ''}`;
+				row.querySelector('.lb').textContent = label;
+				row.onclick = async ev => {
+					ev.stopPropagation();
+					if (typeof swState === 'boolean') {
+						const next = !row.classList.contains('on');
+						row.classList.toggle('on', next);
+						row.setAttribute('aria-checked', String(next));
+						await onClick(next);
+						row.classList.toggle('on', liveVoiceOn);
+						row.setAttribute('aria-checked', String(liveVoiceOn));
+						return;
+					}
+					closeBallMenu();
+					onClick();
+				};
+				ballMenu.appendChild(row);
+			};
+			if (canVoice()) {
+				addRow('<svg viewBox="0 0 16 16"><path d="M8 2.3v11.4M5 4.8v6.4M11 4.8v6.4M2.4 6.8v2.4M13.6 6.8v2.4"/></svg>', '语音', next => toggleLiveVoiceFromHost(next), liveVoiceOn);
+				ballMenu.appendChild(make('div', 'dc-bm-sep'));
+			}
+			addRow('<svg viewBox="0 0 16 16"><path d="M2.5 3.2h11a1 1 0 0 1 1 1v6.4a1 1 0 0 1-1 1H6.6L3.4 14v-2.4H2.5a1 1 0 0 1-1-1V4.2a1 1 0 0 1 1-1z"/></svg>', collapsed ? '展开对话面板' : '收起对话面板', () => collapsed ? openFromBall() : hide());
+			addRow('<svg viewBox="0 0 16 16"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>', '新建临时对话', () => { openFromBall(); ui?.newChat?.(); });
+			addRow('<svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="1.3"/><path d="M9.5 2.5v11"/></svg>', dockedMode ? '切换为自由浮动面板' : '停靠在右侧栏', () => { toggleDockMode(); if (collapsed) open(); });
+			ballMenu.appendChild(make('div', 'dc-bm-sep'));
+			addRow('<svg viewBox="0 0 16 16"><path d="M2.1 8s2.2-3.8 5.9-3.8S13.9 8 13.9 8s-2.2 3.8-5.9 3.8S2.1 8 2.1 8z"/><circle cx="8" cy="8" r="1.7"/><path d="M3 13L13 3"/></svg>', '隐藏悬浮球（顶栏「对话」可重开）', () => { ballHidden = true; sync(); });
+
+			ballMenu.hidden = false;
+			ballBtn.classList.add('menu-open');
+			const b = bounds(), rr = root.getBoundingClientRect();
+			const mw = ballMenu.offsetWidth || 214, mh = ballMenu.offsetHeight || 168;
+			let lx = cx - rr.left, ty = cy - rr.top;
+			if (lx + mw > b.x + b.w - 8) lx = Math.max(b.x + 8, lx - mw);
+			if (ty + mh > b.y + b.h - 8) ty = Math.max(b.y + 8, ty - mh);
+			ballMenu.style.left = Math.round(lx) + 'px';
+			ballMenu.style.top = Math.round(ty) + 'px';
+		}
+		ballBtn.addEventListener('contextmenu', e => {
+			e.preventDefault(); e.stopPropagation();
+			openBallMenu(e.clientX, e.clientY);
+		});
+		root.addEventListener('pointerdown', e => {
+			if (!ballMenu.hidden && !ballMenu.contains(e.target) && !ballBtn.contains(e.target)) closeBallMenu();
+		}, true);
+
+		const audioViz = installDcAudioViz(root, () => {
+			if (!allowed) return null;
+			if (!ballMenu.hidden) return { el: ballMenu, shape: 'rect', radius: 6 };
+			if (!collapsed && !dockedMode) return { el: dock, shape: 'rect', radius: 10 };
+			if (!ballWrap.hidden) return { el: ballBtn, shape: 'circle', radius: 20 };
+			return null;
+		});
+
+		let allowed = false, frame, ui, tools, session, editor, lastCheck, permissions, iframeDragCleanup;
+		const visible = () => allowed && !collapsed && !!dock.getClientRects().length && !document.hidden;
 		const valid = s => !!s && allowed && s === session;
 		const stale = () => Error('对话已变更，请重新操作。');
+
+		function placeFloatingNearBall() {
+			const b = bounds();
+			if (b.w < 200 || b.h < 200) return;
+			const w = Math.min(404, Math.max(320, b.w - 20));
+			const h = Math.min(568, Math.max(320, b.h - 20));
+			const bx = parseFloat(ballWrap.style.left) || (b.x + b.w - 62);
+			const by = parseFloat(ballWrap.style.top) || (b.y + b.h - 64);
+			const x = clamp(bx + 40 - w, b.x + b.w - w - 10, b.x + 10);
+			const y = clamp(by + 40 - h, b.y + b.h - h - 10, b.y + 10);
+			panel.place({ x, y, w, h });
+		}
+		function toggleDockMode() {
+			if (dockedMode) {
+				dockedMode = false;
+				placeFloatingNearBall();
+			} else {
+				dockedMode = true;
+				panel.reset();
+			}
+			tools?.syncDockBtn?.(dockedMode);
+		}
+		function bindIframeHeaderDrag(titleEl) {
+			iframeDragCleanup?.();
+			iframeDragCleanup = null;
+			if (!titleEl) return;
+			let drag = null;
+			const onDown = e => {
+				if (dockedMode || e.button !== 0 || !e.isPrimary || e.target.closest('button,input,select,a')) return;
+				e.preventDefault();
+				const fr = frame.getBoundingClientRect(), b = bounds(), dr = dock.getBoundingClientRect();
+				drag = {
+					id: e.pointerId,
+					sx: fr.left + e.clientX,
+					sy: fr.top + e.clientY,
+					box: { x: dr.left - b.left, y: dr.top - b.top, w: dr.width, h: dr.height }
+				};
+				titleEl.classList.add('dragging');
+				try { titleEl.setPointerCapture(e.pointerId); } catch {}
+			};
+			const onMove = e => {
+				if (!drag || drag.id !== e.pointerId || !frame) return;
+				const fr = frame.getBoundingClientRect();
+				const cx = fr.left + e.clientX, cy = fr.top + e.clientY;
+				const dx = cx - drag.sx, dy = cy - drag.sy;
+				if (Math.abs(dx) + Math.abs(dy) > 2) {
+					panel.place({ ...drag.box, x: drag.box.x + dx, y: drag.box.y + dy });
+				}
+			};
+			const onEnd = e => {
+				if (!drag || (e?.pointerId != null && drag.id !== e.pointerId)) return;
+				drag = null;
+				titleEl.classList.remove('dragging');
+			};
+			titleEl.addEventListener('pointerdown', onDown);
+			titleEl.addEventListener('pointermove', onMove);
+			titleEl.addEventListener('pointerup', onEnd);
+			titleEl.addEventListener('pointercancel', onEnd);
+			titleEl.addEventListener('lostpointercapture', onEnd);
+			iframeDragCleanup = () => {
+				titleEl.removeEventListener('pointerdown', onDown);
+				titleEl.removeEventListener('pointermove', onMove);
+				titleEl.removeEventListener('pointerup', onEnd);
+				titleEl.removeEventListener('pointercancel', onEnd);
+				titleEl.removeEventListener('lostpointercapture', onEnd);
+			};
+		}
+
+		function updateVoiceCaption(payload) {
+			if (!payload || !payload.active || !liveVoiceOn || !collapsed) {
+				ballCap.hidden = true;
+				ballCap.replaceChildren();
+				return;
+			}
+			ballCap.replaceChildren();
+			if (payload.userText) {
+				const u = make('div', 'dc-cap-row dc-cap-u');
+				u.append(make('span', 'dc-cap-tag', '你'), make('span', 'dc-cap-tx', payload.userText));
+				ballCap.appendChild(u);
+			}
+			const sub = payload.aiText || payload.status || '';
+			if (sub) {
+				const a = make('div', 'dc-cap-row dc-cap-a');
+				a.append(make('span', 'dc-cap-tag', payload.aiText ? 'AI' : '·'), make('span', 'dc-cap-tx', sub));
+				ballCap.appendChild(a);
+			}
+			ballCap.hidden = !ballCap.childElementCount;
+		}
+
 		function constrain() {
-			if (dock.hidden) return;
+			placeBall();
+			if (collapsed) return;
 			const r = root.getBoundingClientRect(), v = screenBounds();
 			dock.style.setProperty('--dc-lift', Math.max(0, r.bottom - v.y - v.h) + 'px');
-			panel.constrain();
+			if (!dockedMode) {
+				if (!panel.placed) placeFloatingNearBall();
+				else panel.constrain();
+			}
 			if (ui && visible() && !ui.S.visible) { ui.S.visible = true; ui.poll(true); tools.autosize(); }
 		}
 		function sync() {
-			chatBtn.classList.toggle('dc-running', !!ui?.S.running);
-			chatBtn.setAttribute('aria-expanded', String(!dock.hidden));
-			fresh.disabled = !ui;
+			const busy = !!ui?.S.running;
+			chatBtn.classList.toggle('dc-running', busy);
+			chatBtn.setAttribute('aria-expanded', String(!collapsed));
+			dock.classList.toggle('dc-collapsed', collapsed);
+			ballBtn.classList.toggle('busy', busy);
+			ballBtn.classList.toggle('voice-on', liveVoiceOn);
+			ballBtn.title = liveVoiceOn ? 'AllDe 悬浮球 · 实时语音已开启（直接说话即可操控 · 右键菜单）' : 'AllDe 悬浮球 · 单击展开对话 · 右键菜单';
+			ballWrap.hidden = !allowed || ballHidden || !collapsed;
+			if (!ballWrap.hidden) placeBall();
+			if (!collapsed) updateVoiceCaption(null);
 		}
 		function focus() {
 			if (visible() && !editor && !matchMedia('(pointer: coarse)').matches) frame?.contentDocument?.getElementById('input')?.focus({ preventScroll: true });
@@ -518,8 +953,6 @@
 			release(session?.key);
 			session = { key, options: new Map(), sent: [], models: [], readSeq: 0 };
 		}
-		// Only the host holds the actual desktop handle. The draft, the first
-		// model lookup and the first send all share a single pending open.
 		async function request(s, action, data = {}) {
 			if (!valid(s)) throw stale();
 			if (!s.handle) {
@@ -531,7 +964,7 @@
 				await s.opening;
 			}
 			if (!valid(s)) throw stale();
-			if (action === 'answer' && !canApprove() || (action === 'models' || data.modelId) && !canChoose()) throw Error('对话权限已变更。');
+			if (action === 'answer' && !canApprove() || (action === 'models' || action === 'modelConfig' || data.modelId) && !canChoose()) throw Error('对话权限已变更。');
 			const result = await viewerChat({ ...data, action, handle: s.handle });
 			if (!valid(s)) throw stale();
 			return result;
@@ -543,14 +976,6 @@
 				mu: color('descriptionForeground'), bd: color('panel-border'), hv: color('toolbar-hoverBackground'),
 				menu: color('menu-background'), inp: color('input-background'), inpBd: color('input-border'),
 				ac: color('button-background'), acFg: color('button-foreground'), link: color('textLink-foreground') } };
-		}
-		function config(s, model) {
-			const sections = structuredClone(s.models.find(m => m.identifier === model)?.sections || []);
-			const values = s.options.get(model) || {};
-			for (const part of sections) for (const row of part.group === 'ocToggle' ? part.toggles || [] : [part]) {
-				if (Object.hasOwn(values, row.key)) row.value = values[row.key];
-			}
-			return { model, sections };
 		}
 		function questions(s, items) {
 			const signature = JSON.stringify(items);
@@ -568,58 +993,136 @@
 			const pending = canApprove() ? data.approvals || [] : [];
 			questions(s, pending.filter(a => a.questions?.length));
 			const approvals = pending.filter(a => !a.questions?.length).map(a => ({ ...a, sessionResource: s.key }));
+			const desktopPrompts = canApprove() && Array.isArray(data.desktopPrompts) ? data.desktopPrompts : [];
+			const controlPrompts = canApprove() && Array.isArray(data.controlPrompts) ? data.controlPrompts : [];
 			const turns = (data.turns || []).map((turn, i, all) => {
 				const state = turn.cancelled ? 'cancelled' : turn.error ? 'failed' : i !== all.length - 1 ? 'complete' :
-					pending.length || data.awaitingApproval ? 'input' : data.busy ? 'pending' : 'complete';
-				return { ...turn, ...s.sent[i], id: turn.id || String(i + 1), state };
+					pending.length || desktopPrompts.length || controlPrompts.length || data.awaitingApproval ? 'input' : data.busy ? 'pending' : 'complete';
+				const localSent = s.sent[i] || {};
+				return {
+					...localSent,
+					...turn,
+					model: turn.model || localSent.model || '',
+					attachments: turn.attachments?.length ? turn.attachments : localSent.attachments,
+					id: turn.id || String(i + 1),
+					state
+				};
 			});
 			notice.textContent = data.awaitingApproval ? '等待有权限的用户确认' : '';
-			return { chat: { key: s.key, own: true, turns, running: !!data.busy }, sessionResource: s.key, approvals };
+			return { chat: { key: s.key, own: true, turns, running: !!data.busy }, sessionResource: s.key, approvals, desktopPrompts, controlPrompts };
 		}
 		async function api(path, body = {}) {
 			const s = session, url = new URL(path, location.origin);
-			// For model settings, `key` is the option name, not the session id.
-			const key = url.pathname === '/fb/api/setting' ? body.chatKey : body.key || body.draftKey || url.searchParams.get('key');
+			const p = url.pathname;
+			const key = p === '/fb/api/setting' ? (body.chatKey || body.key) : (body.key || body.draftKey || url.searchParams.get('key'));
 			if (!valid(s) || (key && key !== s.key)) throw stale();
-			switch (url.pathname) {
+			switch (p) {
 				case '/fb/api/state': {
-					if (canChoose()) {
-						try {
-							const result = await request(s, 'models');
-							s.models = canChoose() ? result.models || [] : [];
-						} catch (e) { if (!valid(s)) throw e; s.models = []; tools.toast(e.message, true); }
-					} else s.models = [];
-					return { ...theme(), settings: { quickPrompts: [] }, models: s.models, model: canChoose() ? host.selection : '' };
+					const fallbackTheme = theme();
+					try {
+						const st = await request(s, 'state', { model: url.searchParams.get('model') || '' });
+						s.models = canChoose() && Array.isArray(st.models) ? st.models : [];
+						return {
+							...fallbackTheme,
+							...st,
+							themeColors: st.themeColors || fallbackTheme.themeColors,
+							models: s.models,
+							model: canChoose() ? (host.selection || st.model || '') : ''
+						};
+					} catch (e) {
+						if (!valid(s)) throw e;
+						return { ...fallbackTheme, settings: { quickPrompts: [] }, models: s.models, model: canChoose() ? host.selection : '' };
+					}
 				}
 				case '/fb/api/chat': return read(s);
-				case '/fb/api/model-config': return canChoose() ? config(s, url.searchParams.get('model')) : null;
+				case '/fb/api/prompts': return canApprove() ? request(s, 'prompts') : { prompts: [], controlPrompts: [] };
+				case '/fb/api/prompt-resolve':
+					if (!canApprove()) throw Error('没有审批权限。');
+					return request(s, 'promptResolve', { body });
+				case '/fb/api/control-approve':
+					if (!canApprove()) throw Error('没有审批权限。');
+					return request(s, 'controlApprove', { body });
+				case '/fb/api/model-config': {
+					if (!canChoose()) return { sections: [] };
+					const model = url.searchParams.get('model') || '';
+					const cfg = await request(s, 'modelConfig', { model });
+					const saved = s.options.get(model);
+					if (saved && Array.isArray(cfg?.sections)) {
+						for (const sec of cfg.sections) for (const row of sec.group === 'ocToggle' ? sec.toggles || [] : [sec]) {
+							if (Object.hasOwn(saved, row.key)) row.value = saved[row.key];
+						}
+					}
+					return cfg;
+				}
 				case '/fb/api/setting': {
-					if (!canChoose() || body.what !== 'modelConfig' || !s.models.some(m => m.identifier === body.model)) throw stale();
-					const value = typeof body.value === 'boolean' ? (body.value ? 'on' : 'off') : body.value;
-					s.options.set(body.model, { ...s.options.get(body.model), [body.key]: value });
-					return { config: config(s, body.model) };
+					if (body.what === 'modelConfig') {
+						if (!canChoose()) throw Error('没有模型配置权限。');
+						const v = typeof body.value === 'boolean' ? (body.value ? 'on' : 'off') : body.value;
+						if (body.model && body.key) s.options.set(body.model, { ...s.options.get(body.model), [body.key]: v });
+					}
+					return request(s, 'setting', { body });
 				}
 				case '/fb/api/send': {
-					const selected = canChoose() && body.model && s.models.find(m => m.identifier === body.model.id);
-					if (body.model && !selected) throw Error('请重新选择可用模型。');
-					const modelId = selected?.identifier;
+					const selected = canChoose() && body.model && s.models.find(m => m.identifier === body.model.id || `${m.vendor}/${m.id}` === `${body.model.vendor}/${body.model.id}` || m.id === body.model.id);
+					if (body.model && canChoose() && s.models.length && !selected) throw Error('请重新选择可用模型。');
+					const modelId = selected?.identifier || '';
 					const files = body.attachments || [];
-					if (body.contexts?.length || files.some(a => a.kind !== 'image' || !a.path?.startsWith('data:image/png;base64,'))) throw Error('请通过浏览器选择要附加的图片或文本文件。');
-					if (files.length > 8 || files.reduce((n, a) => n + a.path.length - 22, 0) > 8388640) throw Error('最多附加 8 张图片，合计不超过 6 MB。');
+					if (body.contexts?.length || files.some(a => a.kind !== 'image' || !/^data:image\/(?:png|jpeg|webp|gif);base64,/.test(a.path || ''))) throw Error('请通过浏览器选择要附加的图片或文本文件。');
+					if (files.length > 8 || files.reduce((n, a) => n + a.path.length, 0) > 16777260) throw Error('最多附加 8 张图片，合计不超过 12 MB。');
 					if (modelId && body.draftConfig) s.options.set(modelId, body.draftConfig);
-					await request(s, 'send', { text: body.text, modelId: modelId || '', config: modelId ? s.options.get(modelId) : undefined, images: files.map(a => a.path) });
+					await request(s, 'send', {
+						text: body.text,
+						modelId,
+						config: modelId ? s.options.get(modelId) : undefined,
+						images: files.map(a => a.path),
+						interrupt: body.interrupt === true,
+						steer: body.steer === true,
+						voiceTurn: body.voiceTurn === true,
+						hotFrame: body.hotFrame === true
+					});
 					s.sent.push({ model: modelId, attachments: files.map(({ kind, name }) => ({ kind, name })) });
-					return { key: s.key };
+					return { ok: true, key: s.key };
 				}
 				case '/fb/api/stop': return request(s, 'stop');
+				case '/fb/api/release': release(body.key || s.key); return { ok: true };
 				case '/fb/api/approve':
 					if (!canApprove() || body.sessionResource !== s.key) throw Error('没有审批权限。');
 					return request(s, 'answer', { id: body.id, allow: body.allow === true, option: body.option });
-				default: throw Error('此操作仅在桌面悬浮球中可用。');
+				case '/fb/api/voice-mode':
+					if (!canVoice()) throw Error('没有语音权限。');
+					return request(s, 'voiceMode', { enabled: body.enabled === true });
+				case '/fb/api/voice-hold':
+					if (!canVoice()) return { ok: false };
+					return request(s, 'voiceHold', { hold: body.hold !== false, maxMs: body.maxMs });
+				case '/fb/api/asr-status':
+					return canVoice() ? request(s, 'asrStatus') : { ok: false, state: 'disabled' };
+				case '/fb/api/dictation':
+					if (!canVoice()) return { mic: '', micLabel: '', source: 'mic', language: 'zh' };
+					return request(s, 'dictation', body?.key ? { set: { key: body.key, value: body.value } } : {});
+				case '/fb/api/subagents':
+					return canChoose() ? request(s, 'subagents') : { agents: [] };
+				case '/fb/api/subagent-open':
+					if (!canChoose()) throw Error('没有子代理配置权限。');
+					return request(s, 'subagentOpen', { id: body.id });
+				case '/fb/api/open-session':
+					return request(s, 'openSession', { target: body.target });
+				case '/fb/api/manage-providers':
+					return request(s, 'manageProviders');
+				default: throw Error('不支持的悬浮球接口：' + p);
 			}
 		}
+		async function blobToBase64(blob) {
+			const dataUrl = await new Promise((resolve, reject) => {
+				const reader = new FileReader();
+				reader.onload = () => resolve(String(reader.result || ''));
+				reader.onerror = () => reject(reader.error || Error('读取音频失败'));
+				reader.readAsDataURL(blob);
+			});
+			const idx = dataUrl.indexOf(',');
+			return idx >= 0 ? dataUrl.slice(idx + 1) : dataUrl;
+		}
 		async function imageData(blob, name) {
-			if (!blob || blob.size > 6 * 1024 * 1024) throw Error('图片不可用或超过 6 MB。');
+			if (!blob || blob.size > 12 * 1024 * 1024) throw Error('图片不可用或超过 12 MB。');
 			const path = await new Promise((resolve, reject) => {
 				const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(reader.error); reader.readAsDataURL(blob);
 			});
@@ -667,7 +1170,7 @@
 							if (bitmap.width * bitmap.height > 16000000) throw Error('图片尺寸过大。');
 							const canvas = make('canvas', ''); canvas.width = bitmap.width; canvas.height = bitmap.height;
 							canvas.getContext('2d').drawImage(bitmap, 0, 0);
-							blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+							blob = await new Promise(resolve => canvas.toBlob(resolve, file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png', 0.92));
 						} finally { bitmap.close(); }
 						const item = await imageData(blob, file.name);
 						if (valid(s)) ui.addImage(item);
@@ -681,8 +1184,33 @@
 			}
 		}
 		const host = {
-			api, begin, release, visible, draw, capture, importFiles, canVoice, selection: '',
-			mount(renderer, helpers) { ui = renderer; tools = helpers; },
+			api, begin, release, visible, draw, capture, importFiles, canVoice, canApprove, canChoose, selection: '',
+			toggleDock: toggleDockMode,
+			pushAudioViz: msg => audioViz.push(msg),
+			pushVoiceCaption: payload => updateVoiceCaption(payload),
+			setLiveVoice(on) { liveVoiceOn = !!on; sync(); },
+			getLiveVoice: () => Promise.resolve({ enabled: liveVoiceOn }),
+			async asr(blob, mimeType, lang, signal) {
+				if (!canVoice()) throw Error('没有语音权限。');
+				if (signal?.aborted) throw Error('已取消');
+				const audioBase64 = await blobToBase64(blob);
+				if (signal?.aborted) throw Error('已取消');
+				return request(session, 'asr', { audioBase64, mimeType: mimeType || blob.type || 'audio/wav', lang: lang || 'zh' });
+			},
+			async tts(text, voice, signal) {
+				if (!canVoice() || signal?.aborted) return null;
+				const r = await request(session, 'tts', { text, voice });
+				if (signal?.aborted || !r?.audioBase64) return null;
+				const bin = atob(r.audioBase64);
+				const out = new Uint8Array(bin.length);
+				for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+				return out.buffer;
+			},
+			mount(renderer, helpers) {
+				ui = renderer; tools = helpers;
+				tools.syncDockBtn?.(dockedMode);
+				if (helpers.titleEl) bindIframeHeaderDrag(helpers.titleEl);
+			},
 			panelReady() {
 				notice.textContent = ''; sync();
 				focus();
@@ -712,23 +1240,11 @@
 				}
 			}
 		};
-		function hide() {
-			dock.hidden = true; sync();
-			if (ui) { ui.S.visible = false; clearTimeout(ui.S.timer); tools.cancelVoice(); tools.closeModelPicker(); tools.closeCx(); tools.closeCtxm(); }
-			if (allowed) chatBtn.focus({ preventScroll: true });
-		}
-		function end() {
-			hide(); release(session?.key);
-			frame?.remove(); frame = ui = tools = undefined;
-			notice.textContent = ''; host.selection = ''; sync();
-		}
-		function open() {
-			if (!allowed) return;
-			dismiss(); dock.hidden = false; constrain(); sync();
-			if (ui) { ui.S.visible = true; tools.autosize(); ui.poll(true); ui.loadState(); focus(); return; }
-			if (frame) return;
-			notice.textContent = '正在加载对话…';
-			const child = frame = make('iframe', 'dc-ball-frame'); child.title = '对话';
+		function ensureFrameLoaded() {
+			if (frame || !allowed) return;
+			notice.textContent = '正在加载悬浮对话…';
+			const child = frame = make('iframe', 'dc-ball-frame'); child.title = '临时对话';
+			child.allow = 'microphone; autoplay; clipboard-read; clipboard-write';
 			child.src = new URL(panelUrl, location.href).href;
 			child.alldeConversation = win => {
 				if (!allowed || child !== frame || win !== child.contentWindow || win.location.href !== child.src) return;
@@ -741,12 +1257,48 @@
 			};
 			dock.insertBefore(child, checks);
 		}
-		chatBtn.onclick = () => dock.hidden ? open() : hide();
-		fold.onclick = hide;
-		fresh.onclick = () => { if (!ui) return; tools.closeModelPicker(); tools.closeCx(); tools.closeCtxm(); ui.newChat(); };
+		function hide() {
+			closeBallMenu();
+			collapsed = true; sync();
+			if (ui) {
+				ui.S.visible = false;
+				if (!liveVoiceOn) clearTimeout(ui.S.timer);
+				tools.cancelVoice();
+				tools.closeModelPicker(); tools.closeCx(); tools.closeCtxm();
+			}
+		}
+		function end() {
+			liveVoiceOn = false;
+			if (ui?.LV?.enabled) void ui.setLiveVoice(false, false);
+			hide(); release(session?.key);
+			iframeDragCleanup?.(); iframeDragCleanup = null;
+			frame?.remove(); frame = ui = tools = undefined;
+			notice.textContent = ''; host.selection = ''; sync();
+		}
+		function openFromBall() {
+			if (!allowed) return;
+			ballHidden = false;
+			if (!dockedMode && !panel.placed) placeFloatingNearBall();
+			open();
+		}
+		function open() {
+			if (!allowed) return;
+			closeBallMenu();
+			dismiss();
+			collapsed = false;
+			if (!dockedMode && !panel.placed) placeFloatingNearBall();
+			constrain(); sync();
+			if (ui) { ui.S.visible = true; tools.autosize(); ui.poll(true); ui.loadState(); focus(); return; }
+			ensureFrameLoaded();
+		}
+		chatBtn.onclick = () => {
+			if (!allowed) return;
+			ballHidden = false;
+			if (collapsed) openFromBall(); else hide();
+		};
 		dock.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape' && !e.isComposing) hide(); });
-		dock.hidden = true; sync();
-		return { end, constrain, access(value) {
+		sync();
+		return { ballWrap, ballMenu, audioVizEl: audioViz.el, end, constrain, access(value) {
 			chatBtn.hidden = !value;
 			const revoked = allowed && !value;
 			allowed = value;
@@ -759,6 +1311,7 @@
 				ui.loadState(); ui.poll(true);
 			}
 			permissions = next;
+			sync();
 		} };
 	}
 
@@ -1217,7 +1770,7 @@
 		ro.className = 'dc-readonly-note';
 		ro.replaceChildren(icon('lock'), '仅查看 · 如需操控，请在 AllDe 本体中授权');
 		const split = make('div', 'dc-split'); split.append(stage, dock);
-		root.append(bar, backdrop, settings, keysBar, split, ro);
+		root.append(bar, backdrop, settings, keysBar, split, assistant.audioVizEl, assistant.ballWrap, assistant.ballMenu, ro);
 		function syncView() {
 			action(pauseBtn, state.paused ? 'play' : 'pause', state.paused ? '继续刷新' : '暂停刷新');
 			const actual = state.fit === 'actual';

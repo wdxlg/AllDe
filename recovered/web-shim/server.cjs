@@ -947,7 +947,7 @@ function handle(req, res) {
 		const type = { '.ttf': 'font/ttf', '.css': 'text/css', '.js': 'text/javascript', '.html': 'text/html' }[path.extname(file)];
 		return fs.promises.readFile(file).then(bytes => sendCompressedBuffer(req, res, 200, bytes, {
 			'Content-Type': type === 'font/ttf' ? type : type + '; charset=utf-8', 'Cache-Control': 'no-cache',
-			'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+			'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
 			'X-Frame-Options': 'SAMEORIGIN'
 		})).catch(() => { if (!res.headersSent) res.writeHead(404); res.end(); });
 	}

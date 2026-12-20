@@ -675,11 +675,13 @@ async function ocFbCtxEntries(insta, terminalService, items, widget) {
 // the float ball singleton, or accept a session URI supplied by a browser.
 const ocViewerChats = new Map();
 const ocViewerModels = new WeakSet();
-async function ocViewerRelease(id, chatService) {
+async function ocViewerRelease(id, chatService, commands) {
   const entry = ocViewerChats.get(id);
   if (!entry) return;
   ocViewerChats.delete(id);
   clearTimeout(entry.timeout);
+  const resStr = entry.model?.sessionResource?.toString?.() || "";
+  if (resStr) void Promise.resolve(commands?.executeCommand?.("allde.floatball.viewerBridge", { op: "trackSession", sessionResource: resStr, active: false })).catch(() => {});
   try { await chatService.cancelCurrentRequestForSession(entry.model.sessionResource, "desktopViewer"); }
   finally { entry.ref.dispose(); }
 }
@@ -732,16 +734,33 @@ function ocViewerParts(answer) {
   }
   return parts;
 }
-function ocViewerSnapshot(model) {
+function ocViewerSnapshot(model, chatService) {
   const approvals = ocWrPendingConfirmations(model).slice(0, 10).map(p => {
     const { sessionResource, requestText, ...approval } = ocWrDescribeConfirmation(p, "");
     return approval;
   });
-  const busy = !!model.requestInProgress.get() || !!model.hasActiveRequest?.get?.() || approvals.length > 0;
+  const active = !!model.requestInProgress.get() || !!model.hasActiveRequest?.get?.() || approvals.length > 0;
+  if (!active && model.getPendingRequests?.()?.length && chatService) {
+    for (const p of [...(model.getPendingRequests() || [])]) {
+      const rid = p?.request?.id ?? p?.id;
+      if (rid) { try { chatService.removePendingRequest?.(model.sessionResource, rid); } catch {} }
+    }
+    if (model.getPendingRequests?.()?.length) { try { chatService.setPendingRequests?.(model.sessionResource, []); } catch {} }
+  }
+  const busy = active || !!model.getPendingRequests?.()?.length;
   const turns = model.getRequests().map(request => {
     const answer = request.response;
+    const vars = Array.isArray(request.variableData?.variables) ? request.variableData.variables : [];
+    const attachments = vars.filter(v => v && (v.kind === "image" || v.kind === "file" || v.kind === "directory")).slice(0, 12).map(v => ({ kind: v.kind === "image" ? "image" : "file", name: String(v.name || "").slice(0, 120) }));
+    const peerVar = vars.find(v => String(v?.id || "").startsWith("allde-ai-peer:"));
+    let fromAi = null;
+    if (peerVar?.value && typeof peerVar.value === "string") { try { fromAi = JSON.parse(peerVar.value); } catch {} }
+    else if (peerVar?.value && typeof peerVar.value === "object") fromAi = peerVar.value;
     return { id: request.id, time: request.timestamp, completedAt: answer?.completedAt,
+      model: typeof request.modelId === "string" ? request.modelId : "",
       user: ocWrConfirmText(request.message?.text ?? request.message), parts: ocViewerParts(answer),
+      ...(attachments.length ? { attachments } : {}),
+      ...(fromAi ? { fromAi } : {}),
       cancelled: !!answer?.isCanceled,
       error: ocWrConfirmText(answer?.result?.errorDetails?.message) };
   });
@@ -752,41 +771,8 @@ CommandsRegistry.registerCommand("allde.chat.desktopTemporary", async (accessor,
   const commands = accessor.get(ICommandService);
   const lms = accessor.get(ILanguageModelsService);
   const widgetService = accessor.get(IChatWidgetService);
-  const { action, handle } = input || {};
-  if (action === "release") { await ocViewerRelease(handle, chats); return { ok: true }; }
-  if (action === "open") {
-    if (ocViewerChats.size >= 24) throw new Error("对话过多，请先关闭不用的电脑页面。");
-    const ref = chats.startNewLocalSession("panel", { temporary: true, canUseTools: true, disableBackgroundKeepAlive: true, debugOwner: "AllDe#desktopViewer" });
-    const id = generateUuid();
-    const entry = { ref, model: ref.object, sending: false, touch() {
-      clearTimeout(this.timeout);
-      this.timeout = setTimeout(() => { void ocViewerRelease(id, chats).catch(() => {}); }, 30 * 60 * 1000);
-    } };
-    ocViewerModels.add(entry.model);
-    ocViewerChats.set(id, entry);
-    entry.touch();
-    return { handle: id };
-  }
-  const entry = ocViewerChats.get(handle);
-  if (!entry || chats.getSession(entry.model.sessionResource) !== entry.model) throw new Error("对话已结束，请新建对话。");
-  entry.touch();
-  const model = entry.model;
-  const resource = model.sessionResource;
-  if (action === "read") return ocViewerSnapshot(model);
-  if (action === "stop") {
-    await chats.cancelCurrentRequestForSession(resource, "desktopViewer");
-    return { ok: true };
-  }
-  if (action === "answer") {
-    const pending = ocWrPendingConfirmations(model).some(p => ocWrDescribeConfirmation(p, "").id === input.id);
-    if (!pending || !await commands.executeCommand("allde.chat.resolveConfirmation", {
-      sessionResource: resource.toString(), id: input.id, allow: input.allow === true,
-      option: typeof input.option === "string" ? input.option : undefined, answers: input.answers
-    })) throw new Error("这项确认已失效，请刷新对话。");
-    return { ok: true };
-  }
-  if (action !== "send" && action !== "models") throw new Error("未知对话操作。");
-  if (action === "models") {
+  const bridge = (args) => Promise.resolve(commands.executeCommand("allde.floatball.viewerBridge", args));
+  const viewerModels = async () => {
     try { await lms.selectLanguageModels({ vendor: "allde" }); } catch {}
     const models = [];
     for (const id of lms.getLanguageModelIds()) {
@@ -796,28 +782,168 @@ CommandsRegistry.registerCommand("allde.chat.desktopTemporary", async (accessor,
       }
     }
     models.sort((a, b) => String(a.metadata.name || a.metadata.id).localeCompare(String(b.metadata.name || b.metadata.id)));
-    const entries = ocPickerModelEntries(lms, models);
+    return ocPickerModelEntries(lms, models);
+  };
+  const { action, handle } = input || {};
+  if (action === "release") { await ocViewerRelease(handle, chats, commands); return { ok: true }; }
+  if (action === "open") {
+    if (ocViewerChats.size >= 24) throw new Error("对话过多，请先关闭不用的电脑页面。");
+    const ref = chats.startNewLocalSession("panel", { temporary: true, canUseTools: true, disableBackgroundKeepAlive: true, debugOwner: "AllDe#desktopViewer" });
+    const id = generateUuid();
+    const entry = { ref, model: ref.object, sending: false, touch() {
+      clearTimeout(this.timeout);
+      this.timeout = setTimeout(() => { void ocViewerRelease(id, chats, commands).catch(() => {}); }, 30 * 60 * 1000);
+    } };
+    ocViewerModels.add(entry.model);
+    ocViewerChats.set(id, entry);
+    entry.touch();
+    await bridge({ op: "trackSession", sessionResource: entry.model.sessionResource.toString(), active: true }).catch(() => {});
+    return { handle: id };
+  }
+  const entry = ocViewerChats.get(handle);
+  if (!entry || chats.getSession(entry.model.sessionResource) !== entry.model) throw new Error("对话已结束，请新建对话。");
+  entry.touch();
+  const model = entry.model;
+  const resource = model.sessionResource;
+  const resourceStr = resource.toString();
+  void bridge({ op: "trackSession", sessionResource: resourceStr, active: true }).catch(() => {});
+  if (action === "read") {
+    const snap = ocViewerSnapshot(model, chats);
+    const pr = await bridge({ op: "prompts" }).catch(() => null);
+    return { ...snap, desktopPrompts: pr?.prompts || [], controlPrompts: pr?.controlPrompts || [] };
+  }
+  if (action === "stop") {
+    const pr = await bridge({ op: "prompts" }).catch(() => null);
+    for (const dp of pr?.prompts || []) {
+      await bridge({ op: "promptResolve", body: { promptId: dp.id, optionId: "cancel", cancelled: true, source: "stop" } }).catch(() => {});
+    }
+    const pendingConfs = ocWrPendingConfirmations(model);
+    for (const conf of pendingConfs) {
+      try {
+        const desc = ocWrDescribeConfirmation(conf, resourceStr);
+        await commands.executeCommand("allde.chat.resolveConfirmation", { sessionResource: resourceStr, id: desc.id, allow: false });
+      } catch {}
+    }
+    for (const p of [...(model.getPendingRequests?.() ?? [])]) {
+      const rid = p?.request?.id ?? p?.id;
+      if (rid) { try { chats.removePendingRequest?.(resource, rid); } catch {} }
+    }
+    await chats.cancelCurrentRequestForSession(resource, "desktopViewer");
+    const lastResp = model.lastRequest?.response;
+    if (lastResp && (lastResp.isInProgress?.get?.() || lastResp.isIncomplete?.get?.())) {
+      try { lastResp.cancel?.(); } catch {}
+      try { lastResp.complete?.(); } catch {}
+    }
+    return { ok: true };
+  }
+  if (action === "answer") {
+    const pending = ocWrPendingConfirmations(model).some(p => ocWrDescribeConfirmation(p, "").id === input.id);
+    if (!pending || !await commands.executeCommand("allde.chat.resolveConfirmation", {
+      sessionResource: resourceStr, id: input.id, allow: input.allow === true,
+      option: typeof input.option === "string" ? input.option : undefined, answers: input.answers
+    })) throw new Error("这项确认已失效，请刷新对话。");
+    return { ok: true };
+  }
+  if (action === "models") {
+    const entries = await viewerModels();
     return { models: entries.map(m => ({ ...m, sections: ocFbModelConfig(null, lms, m.identifier)?.sections || [] })) };
   }
+  if (action === "state") {
+    const entries = await viewerModels();
+    const target = ocRemoteChatTarget(chats, widgetService, lms, resourceStr);
+    const picked = target?.picked() || "";
+    let effort = null;
+    try { effort = ocFbEffort(target?.configView, lms, input.model || picked); } catch {}
+    const extra = await bridge({ op: "extraState", sessionResource: resourceStr }).catch(() => ({}));
+    return {
+      settings: { show: { model: true, quickActions: true, quickPrompts: true }, quickPrompts: [], defaultWorkspace: "", hotkey: "" },
+      models: entries,
+      model: picked,
+      modes: [],
+      mode: "",
+      effort,
+      ...extra
+    };
+  }
+  if (action === "modelConfig") {
+    const target = ocRemoteChatTarget(chats, widgetService, lms, resourceStr);
+    const id = typeof input.model === "string" && input.model ? input.model : target?.picked() || "";
+    if (id && !lms.lookupLanguageModel(id) && !lms.hasResolvedVendor?.("allde")) {
+      try { await lms.selectLanguageModels?.({ vendor: "allde" }); } catch {}
+    }
+    if (input.set && typeof input.set === "object" && input.set.key) {
+      if (!id) throw new Error("未选择模型。");
+      const val = ocRemoteOption(lms, id, input.set.key, input.set.value);
+      if (target) target.set(id, { [input.set.key]: val });
+      if (input.persistDefault) {
+        try { await lms.setModelConfiguration?.(id, { ...lms.getModelConfiguration?.(id), [input.set.key]: val }); } catch {}
+      }
+    }
+    return ocFbModelConfig(target?.configView, lms, id) || { model: id, sections: [] };
+  }
+  if (action === "setting") {
+    const body = input.body && typeof input.body === "object" ? input.body : {};
+    if (body.what === "modelConfig") {
+      const target = ocRemoteChatTarget(chats, widgetService, lms, resourceStr);
+      const id = typeof body.model === "string" && body.model ? body.model : target?.picked() || "";
+      if (!id) throw new Error("未选择模型。");
+      const key = String(body.key || "").slice(0, 200);
+      const val = ocRemoteOption(lms, id, key, body.value);
+      if (target) target.set(id, { [key]: val });
+      try { await lms.setModelConfiguration?.(id, { ...lms.getModelConfiguration?.(id), [key]: val }); } catch {}
+      return { ok: true, config: ocFbModelConfig(target?.configView, lms, id) || { model: id, sections: [] } };
+    }
+    if (body.what === "effort") {
+      const target = ocRemoteChatTarget(chats, widgetService, lms, resourceStr);
+      const id = typeof body.model === "string" && body.model ? body.model : target?.picked() || "";
+      const key = ocFbEffort(target?.configView, lms, id)?.key;
+      if (!id || !key) throw new Error("这个模型没有对应的配置项。");
+      const val = ocRemoteOption(lms, id, key, body.value);
+      if (target) target.set(id, { [key]: val });
+      return { ok: true, effort: ocFbEffort(target?.configView, lms, id) };
+    }
+    return bridge({ op: "setting", sessionResource: resourceStr, body });
+  }
+  if (["prompts", "promptResolve", "controlApprove", "voiceMode", "voiceHold", "asrStatus", "asr", "tts", "dictation", "subagents", "subagentOpen", "openSession", "manageProviders"].includes(action)) {
+    return bridge({ ...input, op: action, sessionResource: resourceStr });
+  }
+  if (action !== "send") throw new Error("未知对话操作。");
   const text = String(input.text || "").trim();
-  if (!text || text.length > 12000) throw new Error("请输入 1 至 12000 字的消息。");
-  if (entry.sending || model.requestInProgress.get() || model.hasActiveRequest?.get?.() || ocWrPendingConfirmations(model).length) throw new Error("请等待当前回复结束。");
+  if (!text || text.length > 200000) throw new Error("请输入有效消息。");
+  const inFlight = () => entry.sending || model.requestInProgress.get() || model.hasActiveRequest?.get?.();
+  if (inFlight()) {
+    if (input.interrupt) {
+      await chats.cancelCurrentRequestForSession(resource, "desktopViewerVoiceBargeIn");
+      for (let w = 0; w < 12 && (model.requestInProgress.get() || model.hasActiveRequest?.get?.()); w++) {
+        await new Promise(r => setTimeout(r, 25));
+      }
+    } else if (!input.steer) {
+      if (ocWrPendingConfirmations(model).length) throw new Error("请先处理当前确认项。");
+      throw new Error("请等待当前回复结束。");
+    }
+  }
   const target = ocRemoteChatTarget(chats, widgetService, lms, resource);
   if (!target || target.model !== model) throw new Error("对话不可用。");
-  const opts = { attachedContext: [], modeInfo: { isBuiltin: true, telemetryModeId: "agent", kind: "agent" } };
+  const opts = { attachedContext: [], modeInfo: { isBuiltin: true, telemetryModeId: "agent", kind: "agent" }, ...(input.steer ? { isSteering: true } : {}) };
   const pictures = input.images ?? (input.image !== undefined ? [input.image] : []);
   if (!Array.isArray(pictures) || pictures.length > 8) throw Error('最多附加 8 张图片。');
   let total = 0;
   for (const [index, data] of pictures.entries()) {
-    if (typeof data !== 'string' || data.length > 8388630 || !data.startsWith('data:image/png;base64,iVBORw0KGgo')) throw Error('只支持 6 MB 以内的 PNG 图片。');
-    const bytes = ocFbBytes(data.slice(22));
-    if (bytes.length < 45) throw Error('图片不完整。');
-    const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    const w = header.getUint32(16), h = header.getUint32(20);
-    if (header.getUint32(12) !== 0x49484452 || !w || !h || w > 8192 || h > 8192 || w*h > 16000000) throw Error('图片尺寸无效。');
+    const m = typeof data === 'string' && data.length <= 16777260 ? /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/.exec(data) : null;
+    if (!m) throw Error('只支持 12 MB 以内的 PNG / JPEG / WebP / GIF 图片。');
+    const mimeType = m[1], bytes = ocFbBytes(m[2]);
+    if (bytes.length < 24) throw Error('图片不完整。');
     total += bytes.length;
-    if (total > 6 * 1024 * 1024) throw Error('附图合计不能超过 6 MB。');
-    opts.attachedContext.push({kind:'image',id:`viewer-ink-${Date.now()}-${index}`,name:`附图${index+1}.png`,value:bytes,mimeType:'image/png',isPasted:true,references:[]});
+    if (total > 12 * 1024 * 1024) throw Error('附图合计不能超过 12 MB。');
+    const ext = mimeType === 'image/jpeg' ? 'jpg' : mimeType === 'image/webp' ? 'webp' : mimeType === 'image/gif' ? 'gif' : 'png';
+    opts.attachedContext.push({kind:'image',id:`viewer-ink-${Date.now()}-${index}`,name:`附图${index+1}.${ext}`,value:bytes,mimeType,isPasted:true,references:[]});
+  }
+  if (input.hotFrame) {
+    const hfRes = await bridge({ op: "prepareHotFrame", sessionResource: resourceStr, voiceTurn: input.voiceTurn === true, wantImage: opts.attachedContext.length === 0 }).catch(() => null);
+    if (hfRes?.image?.data && opts.attachedContext.length === 0) {
+      const hfBytes = ocFbBytes(hfRes.image.data);
+      opts.attachedContext.push({ kind: "image", id: `ocfb-voice-ctx-${Date.now()}`, name: hfRes.image.name || "实时画面.jpg", value: hfBytes, mimeType: hfRes.image.mime || "image/jpeg", isPasted: true, references: [] });
+    }
   }
   const id = input.modelId;
   if (id) {

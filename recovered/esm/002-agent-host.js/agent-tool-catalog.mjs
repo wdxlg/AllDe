@@ -22,7 +22,11 @@ var CORE_TOOL_NAMES = /* @__PURE__ */ new Set([
   "bridge_batch", "ask_user", "bridge_ask_user", "list_skills", "skill", "see_now", "handoff", "send_notification",
   "allde_control", "allde_ai_chat"
 ]);
-// tool-awareness-20261206: 工具按能力分组。模型不再只看到一长串工具名：系统提示里有按能力分组的工具地图（延迟加载的工具附一句用途），
+var LIGHTWEIGHT_DEFERRED_CORE_NAMES = /* @__PURE__ */ new Set([
+  "apply_patch", "write_files", "present_files", "get_diagnostics", "lsp",
+  "get_command_output", "send_command_input", "cancel_command", "list_commands",
+  "bridge_batch", "handoff", "set_todos", "list_skills", "skill"
+]);
 // tool_search 支持中英文能力关键词和 desktop_* 前缀，用户消息明显要用某类能力（看屏幕、操作桌面、记忆、协作、工作流…）时本轮直接加载并提示一句。
 // 组按顺序匹配，第一个命中的生效（screen 在 desktop 前面）；intent 只放意思明确的词，避免普通开发消息误触发。
 var OC_TOOL_GROUPS = [
@@ -390,11 +394,14 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
   // tool-defer-step01: availableTools / availableToolNames 仍是全集（可执行、检查点校验）；只有发给模型的定义是 advertisedTools。
   // desktop-core-20261220: 未启用专职桌面子代理接管（或正处于子代理内部执行）时，所有获准的 desktop_* 工具直接作为核心工具随首轮下发完整定义，
   // 避免模型看到 <tool_map> 里带 * 的 desktop_* 却误判“当前会话未开放桌面操控工具”，同时保持全对话 tools 前缀恒定不击穿 KV 缓存。
+  const lightweight = Boolean(input2.lightweightSession || input2.floatBallTemp);
   const ocDesktopDelegated = !input2.subagentNode && availableToolNames.has(SUBAGENT_TOOL_NAME) &&
     callableAgentProfilesOf(input2).some((p) => p.toolsMode === "custom" && Array.isArray(p.tools) && p.tools.some((t) => t.startsWith("desktop_")));
-  const deferMin = Number.isInteger(input2.deferToolsMin) && input2.deferToolsMin >= 0 ? input2.deferToolsMin : DEFER_TOOLS_MIN;
+  const deferMin = Number.isInteger(input2.deferToolsMin) && input2.deferToolsMin >= 0 ? input2.deferToolsMin : (lightweight ? 12 : DEFER_TOOLS_MIN);
   const deferEnabled = input2.deferTools !== false && availableTools.length > deferMin;
-  const isCoreTool = (tool) => tool.alwaysLoad === true || CORE_TOOL_NAMES.has(tool.name) || (!ocDesktopDelegated && tool.name.startsWith("desktop_"));
+  const isCoreTool = (tool) => tool.alwaysLoad === true ||
+    ((!lightweight || !LIGHTWEIGHT_DEFERRED_CORE_NAMES.has(tool.name)) && CORE_TOOL_NAMES.has(tool.name)) ||
+    (!ocDesktopDelegated && tool.name.startsWith("desktop_"));
   let advertisedTools = deferEnabled ? availableTools.filter(isCoreTool) : [...availableTools];
   const deferredTools = deferEnabled ? availableTools.filter((tool) => !isCoreTool(tool)) : [];
   if (deferredTools.length) {
@@ -460,7 +467,11 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
   ].filter((name) => enabled(name));
   const editingInstructions = availableTools.length === 0 ? [
     "No workspace tools are available. Answer from general knowledge and provided context; never claim files or commands were checked."
-  ] : enabled("apply_patch") ? [
+  ] : lightweight ? (
+    enabled("apply_patch") || enabled("write_files")
+      ? []
+      : ["No local file editing tool is enabled for this request; do not claim files were modified."]
+  ) : enabled("apply_patch") ? [
     "Edit files with apply_patch (read first, pass expected_versions, batch related edits in one patch, avoid shell edits like sed -i). Confirm destructive deletes/moves/rewrites before acting; re-read on stale hunks."
   ] : enabled("write_files") ? [
     "write_files is available for explicitly authorized writes; confirm before overwriting existing content."
@@ -471,10 +482,12 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
   if (localTools.includes("read_image")) editingInstructions.push("For a screenshot attached as a file path only, inspect it with read_image within the allowed scope before drawing conclusions about its contents or saying it cannot be seen.");
   // AllDe: 工具说明精简版，保留关键契约并大幅降低固定系统提示 token 占用
   const describedToolNames = ["list_directory", "find_files", "search_files", "read_files", "get_diagnostics", "lsp"];
-  const toolInstructions = (availableTools.length > 0 ? [
+  const toolInstructions = (availableTools.length > 0 ? (lightweight ? [
+    "Only call provided tools; answer directly when no tool call is needed. Never repeat a failing call unchanged."
+  ] : [
     "Only call provided tools; answer directly when no workspace evidence is needed. Never repeat a failing call unchanged.",
     "Use list_directory (shallow), find_files (paths/globs), search_files (literal text by default; is_regex=true for regex), lsp (symbols/refs/hover; empty may be inconclusive—fall back to search_files), read_files (batch independent files, use line ranges for large files), and get_diagnostics (post-edit checks)."
-  ] : []).filter((line) => describedToolNames.every((name) => availableToolNames.has(name) || !new RegExp(`\\b${name}\\b`).test(line)));
+  ]) : []).filter((line) => describedToolNames.every((name) => availableToolNames.has(name) || !new RegExp(`\\b${name}\\b`).test(line)));
   if (availableToolNames.has(CONTEXT_EDIT_TOOL_NAME)) toolInstructions.push(contextEditInstructions()); // ctxedit-20261210:instr
   if (availableToolNames.has("send_notification")) toolInstructions.push("Use send_notification to send a native Windows desktop toast notification when a long task/build/package finishes, an important error/blocker needs user attention, or the user explicitly asks to be notified; do not spam routine steps.");
   // 工具 schema 被压缩后仍须保留用户指定的行为及自定义工具的匹配依据。

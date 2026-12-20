@@ -1081,7 +1081,7 @@ function ocCreateWebRemoteCore(deps) {
   async function viewerChat(request, response, session) {
     checkCsrf(request);
     if (!viewerAllowed(session)) throw new OcWrHttpError(403, '没有电脑对话权限。');
-    const body = await readBody(request, 65536 + 8 * 1024 * 1024);
+    const body = await readBody(request, 20 * 1024 * 1024);
     const action = body?.action;
     if (!deps.desktop?.temporary) throw new OcWrHttpError(503, "对话暂不可用。");
     const current = sessionOf(request);
@@ -1105,12 +1105,38 @@ function ocCreateWebRemoteCore(deps) {
     const item = viewerChats.get(body.handle);
     if (!item || item.sid !== session.sid) throw new OcWrHttpError(404, "对话已结束，请新建对话。");
     if (action === "release") { releaseViewer(body.handle); return sendJson(response, 200, { ok: true }); }
-    if (!["read", "send", "stop", "answer", "models"].includes(action)) throw new OcWrHttpError(400, "未知对话操作。");
+    const allowedActions = ["read", "send", "stop", "answer", "models", "state", "modelConfig", "setting", "prompts", "promptResolve", "controlApprove", "voiceMode", "voiceHold", "asrStatus", "asr", "tts", "dictation", "subagents", "subagentOpen", "openSession", "manageProviders"];
+    if (!allowedActions.includes(action)) throw new OcWrHttpError(400, "未知对话操作。");
     const args = { action, handle: item.handle };
-    if (action === "models" || action === "send" && body.modelId) requireModelSelection(current);
+    if (action === "models" || action === "modelConfig" || action === "subagents" || action === "subagentOpen" || action === "send" && body.modelId) requireModelSelection(current);
+    if (action === "manageProviders" && !canManageProviders(current)) throw new OcWrHttpError(403, "没有模型提供商管理权限。");
+    if (["voiceMode", "voiceHold", "asrStatus", "asr", "tts", "dictation"].includes(action)) {
+      if (!ocWrHasPerm(deps, current, "voice")) throw new OcWrHttpError(403, "没有语音权限。");
+    }
+    if (action === "state") {
+      if (typeof body.model === "string") args.model = body.model.slice(0, 400);
+    }
+    if (action === "modelConfig") {
+      args.model = typeof body.model === "string" ? body.model.slice(0, 400) : "";
+      if (body.set && typeof body.set === "object" && body.set.key) {
+        args.set = { key: String(body.set.key).slice(0, 200), value: body.set.value };
+        args.persistDefault = body.persistDefault === true;
+      }
+    }
+    if (action === "setting") {
+      const sb = body.body && typeof body.body === "object" ? body.body : body;
+      const what = String(sb.what || "");
+      if (["modelConfig", "effort", "subagents", "subagentModelConfig", "openManageSubagents"].includes(what)) requireModelSelection(current);
+      if (what === "permMenu" && sb.id && !ocWrHasPerm(deps, current, "chat.approve")) throw new OcWrHttpError(403, "没有权限设置修改权限。");
+      args.body = sb;
+    }
     if (action === "send") {
       args.text = typeof body.text === "string" ? body.text : "";
       args.modelId = typeof body.modelId === "string" ? body.modelId : "";
+      args.interrupt = body.interrupt === true;
+      args.steer = body.steer === true;
+      args.voiceTurn = body.voiceTurn === true;
+      args.hotFrame = body.hotFrame === true;
       if (body.config !== undefined) {
         if (!args.modelId || !body.config || typeof body.config !== "object" || Array.isArray(body.config)) throw new OcWrHttpError(400, "请选择模型后再设置选项。");
         const options = Object.entries(body.config);
@@ -1118,21 +1144,57 @@ function ocCreateWebRemoteCore(deps) {
         args.config = Object.fromEntries(options);
       }
       const pictures = body.images ?? (body.image !== undefined ? [body.image] : []);
-      if (!Array.isArray(pictures) || pictures.length > 8 || pictures.some(data => typeof data !== 'string' || !data.startsWith('data:image/png;base64,iVBORw0KGgo')) || pictures.reduce((n,data) => n + data.length - 22, 0) > 8388640) throw new OcWrHttpError(400, '最多附加 8 张 PNG 图片，合计不超过 6 MB。');
+      if (!Array.isArray(pictures) || pictures.length > 8 || pictures.some(data => typeof data !== 'string' || !/^data:image\/(?:png|jpeg|webp|gif);base64,/.test(data)) || pictures.reduce((n,data) => n + data.length, 0) > 16777260) throw new OcWrHttpError(400, '最多附加 8 张图片，合计不超过 12 MB。');
       if (pictures.length) args.images = pictures;
     }
     if (action === "answer") {
       if (!ocWrHasPerm(deps, current, "chat.approve")) throw new OcWrHttpError(403, "没有审批权限。");
       Object.assign(args, { id: body.id, allow: body.allow === true, option: body.option, answers: body.answers });
     }
+    if (action === "promptResolve" || action === "controlApprove") {
+      if (!ocWrHasPerm(deps, current, "chat.approve")) throw new OcWrHttpError(403, "没有审批权限。");
+      args.body = body.body && typeof body.body === "object" ? body.body : body;
+    }
+    if (action === "voiceMode") args.enabled = body.enabled === true;
+    if (action === "voiceHold") { args.hold = body.hold !== false; args.maxMs = Number(body.maxMs) || 8000; }
+    if (action === "asr") {
+      args.audioBase64 = typeof body.audioBase64 === "string" ? body.audioBase64 : "";
+      args.mimeType = typeof body.mimeType === "string" ? body.mimeType.slice(0, 80) : "audio/wav";
+      args.lang = typeof body.lang === "string" ? body.lang.slice(0, 12) : "zh";
+    }
+    if (action === "tts") {
+      args.text = typeof body.text === "string" ? body.text.slice(0, 1200) : "";
+      args.voice = typeof body.voice === "string" ? body.voice.slice(0, 80) : "";
+      args.rate = typeof body.rate === "string" ? body.rate.slice(0, 16) : "";
+    }
+    if (action === "dictation" && body.set && typeof body.set === "object") {
+      args.set = { key: String(body.set.key || "").slice(0, 40), value: String(body.set.value ?? "").slice(0, 200) };
+    }
+    if (action === "subagentOpen") args.id = typeof body.id === "string" ? body.id.slice(0, 200) : "";
+    if (action === "openSession") args.target = body.target;
     item.last = now();
     const result = await deps.desktop.temporary(args);
     const fresh = sessionOf(request);
     if (fresh?.sid !== item.sid || !viewerAllowed(fresh) || !viewerChats.has(body.handle)) throw new OcWrHttpError(403, "对话权限已变更。");
     if (action === "models") requireModelSelection(fresh);
-    if (action === "read" && !ocWrHasPerm(deps, fresh, "chat.approve")) {
-      result.awaitingApproval = !!result.approvals?.length;
-      result.approvals = [];
+    if (action === "state") {
+      if (!ocWrHasPerm(deps, fresh, "chat.mode")) result.models = [];
+      if (!ocWrHasPerm(deps, fresh, "chat.approve")) {
+        result.permMenu = [];
+        result.desktopPrompts = [];
+        result.controlPrompts = [];
+      }
+    }
+    if ((action === "read" || action === "prompts") && !ocWrHasPerm(deps, fresh, "chat.approve")) {
+      if (action === "read") {
+        result.awaitingApproval = !!result.approvals?.length;
+        result.approvals = [];
+        result.desktopPrompts = [];
+        result.controlPrompts = [];
+      } else {
+        result.prompts = [];
+        result.controlPrompts = [];
+      }
     }
     return sendJson(response, 200, result);
   }
@@ -1521,7 +1583,7 @@ function ocCreateWebRemoteCore(deps) {
     // Its host is a bound viewer, not the desktop floatball HTTP endpoint.
     if (name === "panel.html") {
       extra["X-Frame-Options"] = "SAMEORIGIN";
-      extra["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+      extra["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
     }
     extra.ETag = z.etag; extra.Vary = "Accept-Encoding";
     const reqH = request && request.headers || {};

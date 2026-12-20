@@ -114,6 +114,16 @@ const RUNTIME_CONTEXT_OPEN = "<runtime_context>";
 const RUNTIME_CONTEXT_CLOSE = "</runtime_context>";
 function runtimeContextText(input2) {
   const mode = typeof input2.modeInstructions === "string" ? input2.modeInstructions.trim() : "";
+  if (input2.lightweightSession || input2.floatBallTemp) {
+    return [
+      RUNTIME_CONTEXT_OPEN,
+      "Current runtime context.",
+      ...mode ? ["", mode] : [],
+      "",
+      `Default folder: ${input2.workspaceRoot}. Allowed roots: ${(input2.workspaceRoots ?? [input2.workspaceRoot]).join(", ")}.`,
+      RUNTIME_CONTEXT_CLOSE
+    ].join("\n");
+  }
   return [
     RUNTIME_CONTEXT_OPEN,
     "Current runtime context. This snapshot supersedes earlier runtime-context snapshots.",
@@ -236,6 +246,7 @@ function buildFreshTurnMessages(messages, env, deps) {
   // its contents even when no Chat persona is sent.
   const rules = typeof input2.systemRules === "string" ? input2.systemRules.trim() : "";
   const rulesLabel = harkChat ? "Workspace constraints:" : "User workspace preferences and working guidelines for this conversation (follow when compatible with your own guidelines):";
+  const lightweight = Boolean(input2.lightweightSession || input2.floatBallTemp);
   messages.push(
       {
         role: "system",
@@ -243,33 +254,36 @@ function buildFreshTurnMessages(messages, env, deps) {
           ...(personaBlock ? [personaBlock] : []),
           // collab-on-chat-engine: 协作成员的人设 / 岗位职责是成员自己的，叠加在行为契约之后，不读 Chat 规则中心的人设
           ...typeof input2.memberPersona === "string" && input2.memberPersona.trim() ? [`<member_profile>\nYou are acting as the collaboration member described below. This profile is your identity and role for this run; it layers on top of the rules above and does not replace them. If it conflicts with the rules, the rules win.\n${input2.memberPersona.trim()}\n</member_profile>`] : [],
-          // rules-sys-step01: 规则中心生效的规则正文
-          ...rules ? [`<rules>\n${rulesLabel}\n${rules}\n</rules>`] : [],
+          // rules-sys-step01: 规则中心生效的规则正文（轻量临时会话不注入代码仓库规范）
+          ...!lightweight && rules ? [`<rules>\n${rulesLabel}\n${rules}\n</rules>`] : [],
           // runtime-context item A: 模式/自定义 agent 指令/文件夹范围会变，移出系统提示，放进 <runtime_context>（dsh runtime context 做法），系统前缀保持不变
           harkChat ? "The latest <runtime_context> describes the working folder and task constraints. It does not grant additional permissions." :
+            lightweight ? "Follow the most recent <runtime_context> block in this temporary conversation (memory is strictly confined to this conversation only)." :
             "Runtime instructions and this turn's folder scope are given in a <runtime_context> block in the conversation. Follow the most recent <runtime_context>; it supersedes earlier ones and carries the same authority as this system message. When an <allde_goal> block is present, its Goal Mode execution and completion rules likewise carry system-message authority (without granting extra file, tool, or command permissions): never end the turn after a partial milestone, commit/package cycle, or subtask card while the overall objective remains unfinished.",
           // allde-reply-enhance: Antigravity-style optional callouts & seamless inline interactive widgets
-          OC_REPLY_FORMAT_GUIDE,
+          ...!lightweight ? [OC_REPLY_FORMAT_GUIDE] : [],
           // antigravity-parity-20261217: Artifact-style long reports & plans via present_files (root agent only)
-          ...!input2.subagentNode && !input2.compactOnly && availableToolNames.has("present_files") && availableToolNames.has("apply_patch") ? [
+          ...!lightweight && !input2.subagentNode && !input2.compactOnly && availableToolNames.has("present_files") && availableToolNames.has("apply_patch") ? [
             "Long reports & plans (artifact style): for extensive audits, multi-section implementation plans, or long diagnostic reports (>~60 lines), write a structured Markdown file (e.g. .allde/reports/<slug>.md) via apply_patch and present it with present_files as a previewable artifact card; keep the main chat reply concise (summary + key decisions) instead of dumping the full report into chat."
           ] : [],
           ...editingInstructions,
           ...toolInstructions,
-          ...availableToolNames.has("run_command") ? [
+          ...availableToolNames.has("run_command") ? (lightweight ? [
+            "Use run_command for shell commands only when needed; report observed command results faithfully."
+          ] : [
             "Use run_command for builds, tests, package managers, development commands, and environment inspection. background defaults to false for commands expected to finish; set it to true only for servers/watchers.",
             "Start a server or watcher with run_command background=true and wait_for set to a regex of its ready line (e.g. \"Local:|listening|ready in\") so the call returns once it is ready (or exits) instead of guessing a delay. For a command that remains running, use get_command_output with next_offset to read incremental output (add wait_for, or wait_ms, to block until a match or new output instead of polling), send_command_input only when interaction is required, and cancel_command when the command should stop. Use the exact owner-scoped command_id and do not emulate cancellation by sending Ctrl+C as interactive text. Cancellation is soft-only by default. If force_required=true, force=true still requires host-owned local confirmation; high-risk mutations receive a stronger warning and only the local user can choose Force Stop Anyway.",
             "Treat terminal tool results as the only source of truth about command execution. If run_command or a follow-up terminal tool fails, explicitly say the command was not successfully executed or verified; never present predicted, remembered, or simulated output as observed terminal output.",
             "Do not use shell commands to edit files when apply_patch can express the edit."
-          ] : [],
-          ...availableToolNames.has("wait") ? [
+          ]) : [],
+          ...!lightweight && availableToolNames.has("wait") ? [
             "Use wait to block for a fixed number of milliseconds when a background command needs time to finish or produce more output; prefer one wait sized to the expected work over repeated get_command_output polling. With command_id, wait blocks on that job until it exits, prints (until=\"output\"), or its output matches wait_for."
           ] : []
         ].join("\n")
       }
   );
-  // dsh-context-align item3: 工作区指令文件作为常驻用户消息紧跟系统提示（内容不变时前缀稳定），不驱逐、不压缩
-  if (typeof input2.agentsInstructions?.text === "string" && input2.agentsInstructions.text.trim()) {
+  // dsh-context-align item3: 工作区指令文件作为常驻用户消息紧跟系统提示（内容不变时前缀稳定），不驱逐、不压缩（轻量临时会话不注入 AGENTS.md / CLAUDE.md）
+  if (!lightweight && typeof input2.agentsInstructions?.text === "string" && input2.agentsInstructions.text.trim()) {
     messages.push({ role: "user", content: `${WORKSPACE_INSTRUCTIONS_OPEN}\n${input2.agentsInstructions.text.trim()}\n</workspace_instructions>` });
   }
   const fullHistory = Array.isArray(input2.history) ? input2.history : [];

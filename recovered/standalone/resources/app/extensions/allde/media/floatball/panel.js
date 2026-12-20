@@ -467,8 +467,8 @@
     const list = $("list"), turnsEl = $("turns");
     const turns = S.chat ? S.chat.turns || [] : [];
     $("empty").classList.toggle("hidden", turns.length > 0);
-    $("ttl").textContent = viewer ? "对话" : "临时对话";
-    $("ttl").title = $("ttl").textContent;
+    $("ttl").textContent = "临时对话";
+    $("ttl").title = "临时对话";
     const sig = JSON.stringify([turns, S.approvals.map((a) => a.id), S.st && S.st.models && S.st.models.length]);
     if (!force && sig === S.sig) {
       // 流式内容不变时复用面板轮询，只刷新数字，不重建对话或另开计时器。
@@ -596,7 +596,7 @@
       setRunning(false);
       if (S.visible && !S.sending) void loadState();
     }
-    const wait = S.running ? (viewer ? 400 : 140) : (S.visible ? 3000 : (typeof LV !== "undefined" && LV.enabled ? 2200 : 15000));
+    const wait = S.running ? (viewer ? 260 : 140) : (S.visible ? 3000 : (typeof LV !== "undefined" && LV.enabled ? 2200 : 15000));
     S.timer = setTimeout(() => poll(), now ? 120 : wait);
   }
   function releaseChat(key) {
@@ -972,21 +972,13 @@
     if (id) void loopAction(id, "cancel").catch(e => { if (!document.hidden) toast(e.message, true); });
   }
   function cancelVoice(s = V.active) {
-    if (viewer) {
-      const active = browserMic;
-      browserMic = null;
-      if (active) { try { active.abort(); } catch {} }
-      $("bMic").setAttribute("aria-pressed", "false");
-      $("bMic").classList.remove("recording");
-      return;
-    }
     if (!s) return;
     if (V.active === s) V.active = null;
     s.ctrl.abort(); clearTimeout(s.limit); clearTimeout(s.stopTimer);
     if (s.vizStop) { try { s.vizStop(); } catch {} s.vizStop = null; }
     if (s.rec) { s.rec.onstop = s.rec.ondataavailable = s.rec.onerror = null; try { if (s.rec.state !== "inactive") s.rec.stop(); } catch {} }
     stopTracks(s.stream); s.stream = null; s.chunks.length = 0;
-    s.stopped?.(); s.stopped = null; discardLoop(s); micUi();
+    s.stopped?.(); s.stopped = null; if (!viewer) discardLoop(s); micUi();
   }
   async function finishVoice(s) {
     if (s !== V.active || s.phase !== "recording") return;
@@ -999,32 +991,39 @@
         s.rec.stop();
       });
       stopTracks(s.stream);  // do not wait for onstop, an upload or a model before releasing the microphone
-      await Promise.all([flushed, s.loop ? loopAction(s.loop, "stop") : Promise.resolve()]);
+      await Promise.all([flushed, !viewer && s.loop ? loopAction(s.loop, "stop") : Promise.resolve()]);
       clearTimeout(s.stopTimer);
       if (s !== V.active) return;
       const type = s.rec?.mimeType || "audio/webm", blob = new Blob(s.chunks, {type}); s.chunks.length = 0;
       if (s.src !== "system" && blob.size < 1200) return;
       s.phase = "recognizing"; micUi();
-      const qs = new URLSearchParams({lang:s.lang}); if (s.loop) { qs.set("source", s.src); qs.set("loop", s.loop); }
-      const r = await fetch("/fb/api/asr?" + qs, {method:"POST", headers:{"x-ocfb-token":T,"content-type":type.split(";")[0]}, body:s.src === "system" ? null : blob, signal:s.ctrl.signal, cache:"no-store"});
-      const j = await r.json().catch(() => ({})); if (s !== V.active) return;
-      if (!r.ok) throw Error(j.error || ("识别失败（" + r.status + "）"));
-      const text = String(j.text || "").trim();
+      let j;
+      if (viewer) {
+        j = await viewer.asr(blob, type.split(";")[0], s.lang, s.ctrl.signal);
+        if (s !== V.active) return;
+      } else {
+        const qs = new URLSearchParams({lang:s.lang}); if (s.loop) { qs.set("source", s.src); qs.set("loop", s.loop); }
+        const r = await fetch("/fb/api/asr?" + qs, {method:"POST", headers:{"x-ocfb-token":T,"content-type":type.split(";")[0]}, body:s.src === "system" ? null : blob, signal:s.ctrl.signal, cache:"no-store"});
+        j = await r.json().catch(() => ({})); if (s !== V.active) return;
+        if (!r.ok) throw Error(j.error || ("识别失败（" + r.status + "）"));
+      }
+      const text = String(j?.text || "").trim();
       if (text) { const input = $("input"); input.setRangeText(text,input.selectionStart,input.selectionEnd,"end"); autosize(); input.focus(); }
       else toast("没有听清，再说一次。");
     } catch (e) { if (s === V.active) toast("语音输入：" + (e.message || e), true); }
     finally { if (s === V.active) cancelVoice(s); }
   }
   async function micToggle() {
+    if (viewer && !viewer.canVoice()) { toast("当前访问账号没有语音权限。", true); return; }
     const old = V.active;
     if (old) { if (old.phase === "recording") void finishVoice(old); else cancelVoice(old); return; }
     const s = {phase:"starting", ctrl:new AbortController(), chunks:[], loop:"", rec:null, stream:null};
     V.active = s; micUi(); // claim button ownership before the first await
     try {
       const d = await loadDict(); if (s !== V.active) return;
-      s.src = ["mix","system"].includes(d.source) ? d.source : "mic"; s.lang = d.language || "zh";
+      s.src = !viewer && ["mix","system"].includes(d.source) ? d.source : "mic"; s.lang = d.language || "zh";
       if (s.src !== "system") {
-        const md = navigator.mediaDevices; if (!md?.getUserMedia || !window.MediaRecorder) throw Error("用不了麦克风。");
+        const md = navigator.mediaDevices; if (!md?.getUserMedia || !window.MediaRecorder) throw Error(window.isSecureContext ? "用不了麦克风。" : "浏览器要求 HTTPS 或 localhost 才能调用麦克风。");
         const audio = {echoCancellation:true,noiseSuppression:true};
         if (d.micLabel) { const m = (await listMics(false)).find(x => x.label === d.micLabel); if (m) audio.deviceId = {exact:m.deviceId}; }
         if (s !== V.active) return;
@@ -1032,7 +1031,7 @@
         s.stream = stream;
         for (const t of stream.getAudioTracks()) t.addEventListener("ended", () => { if (s === V.active && (s.phase === "starting" || s.phase === "recording")) cancelVoice(s); }, {once:true});
       }
-      if (s.src !== "mic") {
+      if (!viewer && s.src !== "mic") {
         const result = await api("/fb/api/asr-loop", {}); s.loop = result.id || "";
         if (s !== V.active) { discardLoop(s); return; }
         if (!s.loop || result.error) throw Error(result.error || "无法打开系统声音。");
@@ -1050,40 +1049,17 @@
       if (s.loop) s.limit = setTimeout(() => { void finishVoice(s); }, 165000);
     } catch (e) { if (s === V.active) { toast("无法开始语音输入：" + (e.message || e), true); cancelVoice(s); } }
   }
-  // Electron's audio endpoints must never be contacted from an embedded page.
-  let browserMic, syncMic;
-  if (viewer) {
-    const mic = $("bMic"), Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    mic.title = "使用浏览器语音识别";
-    syncMic = () => {
-      const enabled = !!Recognition && window.isSecureContext && viewer.canVoice();
-      mic.style.display = enabled ? "" : "none";
-      if (!enabled && browserMic) cancelVoice();
-    };
-    syncMic();
-    mic.addEventListener("contextmenu", e => { e.preventDefault(); e.stopImmediatePropagation(); }, true);
-    mic.onclick = () => {
-      if (!viewer.visible() || !viewer.canVoice()) return;
-      if (browserMic) { browserMic.stop(); return; }
-      const owner = panelOwner();
-      try {
-        const speech = browserMic = new Recognition();
-        speech.lang = document.documentElement.lang || navigator.language || "zh-CN";
-        speech.onstart = () => {
-          if (browserMic !== speech) return;
-          mic.setAttribute("aria-pressed", "true"); mic.classList.add("recording");
-        };
-        speech.onresult = e => {
-          if (speech !== browserMic || !onPanel(owner) || !viewer.visible() || !viewer.canVoice()) return;
-          const input = $("input"), text = e.results[e.resultIndex]?.[0]?.transcript;
-          if (text) { input.setRangeText(text, input.selectionStart, input.selectionEnd, "end"); input.dispatchEvent(new Event("input", { bubbles: true })); }
-        };
-        speech.onerror = e => { if (browserMic === speech && e.error !== 'aborted') toast('浏览器语音识别不可用：' + e.error, true); };
-        speech.onend = () => { if (browserMic === speech) cancelVoice(); };
-        speech.start();
-      } catch (error) { cancelVoice(); toast(error.message, true); }
-    };
-  } else $("bMic").onclick = () => { void micToggle(); };
+  let syncMic = () => {
+    if (!viewer) return;
+    const enabled = viewer.canVoice();
+    $("bMic").style.display = enabled ? "" : "none";
+    if (!enabled) {
+      if (V.active) cancelVoice(V.active);
+      if (typeof LV !== "undefined" && LV.enabled) void setLiveVoice(false, true);
+    }
+  };
+  if (viewer) syncMic();
+  $("bMic").onclick = () => { void micToggle(); };
   addEventListener("pagehide", () => cancelVoice());
   // ---------- 麦克风右键菜单（与聊天麦克风右键菜单相同：麦克风 / 识别声音 / 识别语言，设置共用） ----------
   const MIC_SRC = [["mic", "只识别麦克风"], ["mix", "麦克风 + 电脑声音"], ["system", "只识别电脑声音"]];
@@ -1112,7 +1088,7 @@
     if (b) {
       b.querySelector(".nm").textContent = m ? m.name : "模型";
       b.title = m ? m.name + (m.detail ? " · " + m.detail : "") : "选择模型";
-      b.style.display = viewer && (S.st && S.st.models && S.st.models.length) ? "" : "none";
+      b.style.display = "none";
     }
     renderSessionBtn();
     loadCfg();
@@ -1155,15 +1131,7 @@
   }
   function renderCfg() {
     const b = $("bCfg");
-    const info = summarizeCfgSections((S.cfg && S.cfg.sections) || []);
-    if (b) {
-      if (!viewer || !info.visible) { b.style.display = "none"; }
-      else {
-        b.querySelector(".nm").textContent = info.summary;
-        b.title = info.detail;
-        b.style.display = "";
-      }
-    }
+    if (b) b.style.display = "none";
     renderSessionBtn();
   }
   function applyDraftOptions(cfg) {
@@ -1174,10 +1142,6 @@
   }
   async function setCfg(owner, model, key, value) {
     const m = curModel(); if (!onPanel(owner) || !m || m.identifier !== model || S.cfg?.model !== model) return false;
-    if (viewer && !owner.key) {
-      const v = typeof value === "boolean" ? (value ? "on" : "off") : value;
-      draftOptions.set(model, { ...draftOptions.get(model), [key]: v }); applyDraftOptions(S.cfg); renderCfg(); return true;
-    }
     const seq = ++cfgSeq;
     cfgWriteGen++;
     cfgWriting++;
@@ -1303,7 +1267,7 @@
   function closeModelPicker() { window.OcModelPicker?.close(); }
   function modelMenu(anchorOverride, pickerOpts) {
     const owner = panelOwner();
-    const anchor = anchorOverride || (viewer ? $("bModel") : $("bSession")) || $("bModel");
+    const anchor = anchorOverride || $("bSession") || $("bModel");
     if (window.OcModelPicker.isOpen()) { closeModelPicker(); return; }
     closeCtxm(); closeCx();
     const cur = curModel();
@@ -1315,11 +1279,9 @@
       bounds: () => $("app").getBoundingClientRect(),
       onSelect: pickerOpts?.onSelect || ((m) => { if (!onPanel(owner)) { closeModelPicker(); return; } if (viewer) viewer.selection = m.identifier; else localStorage.setItem("ocfb.model:draft", m.identifier); renderModel(); }),
       ...(pickerOpts?.extras ? { extras: pickerOpts.extras, extraSelected: pickerOpts.extraSelected, onExtra: pickerOpts.onExtra } : {}),
-      ...(viewer ? {} : {
-        onManage: () => { api("/fb/api/manage-providers", {}).catch((e) => toast(e.message, true)); },
-        loadAgents: () => api("/fb/api/subagents").then((r) => r && r.agents),
-        openAgent: (id) => { api("/fb/api/subagent-open", { id }).catch((e) => toast(e.message, true)); },
-      }),
+      onManage: () => { api("/fb/api/manage-providers", {}).catch((e) => toast(e.message, true)); },
+      loadAgents: () => api("/fb/api/subagents").then((r) => r && r.agents),
+      openAgent: (id) => { api("/fb/api/subagent-open", { id }).catch((e) => toast(e.message, true)); },
       onClose: () => { anchor.classList.remove("open"); pickerOpts?.onClose?.(); }
     });
   }
@@ -1402,14 +1364,14 @@
       run: () => setTtsVoice(v)
     }));
     ctxmBuild([
-      ...(viewer ? [] : [
+      ...(!viewer || viewer.canVoice() ? [
         { label: "实时语音对话", desc: "开启后实时收音与 AI 自然语音对话，支持边说边干与开口插话", checked: LV.enabled, toggle: async (next) => { await setLiveVoice(next, true); return LV.enabled; } },
         "-"
-      ]),
+      ] : []),
       { label: "麦克风：" + (curLabel || "系统默认"), sub: micItems },
-      { label: "识别声音：" + srcLabel, sub: srcItems },
+      ...(viewer ? [] : [{ label: "识别声音：" + srcLabel, sub: srcItems }]),
       { label: "识别语言：" + langLabel, sub: langItems },
-      ...(viewer ? [] : [{ label: "播报音色：" + voiceShort, sub: voiceItems }])
+      { label: "播报音色：" + voiceShort, sub: voiceItems }
     ], x, y, null);
   }
   // ---------- 统一对话选项菜单（模型 / 思考强度与额外配置 / 权限 / 人设 / 子代理 / 工作区，与主对话 Chat 完全一致） ----------
@@ -1459,7 +1421,6 @@
   function renderSessionBtn() {
     const b = $("bSession");
     if (!b) return;
-    if (viewer) { b.style.display = "none"; return; }
     b.style.display = "";
     const m = curModel();
     const cfgInfo = summarizeCfgSections((S.cfg && S.cfg.sections) || []);
@@ -2064,6 +2025,7 @@
   $("bHide").onclick = () => collapse();
   if ($("bMain")) {
     $("bMain").onclick = () => {
+      if (viewer) { viewer.toggleDock?.(); return; }
       if (fb && fb.openMain) fb.openMain();
       else { if (fb && fb.showMain) fb.showMain(); collapse(); }
     };
@@ -2282,7 +2244,6 @@
   let panelViz = { push() {} };
   let lastVizPushAt = 0, lastVizActive = false;
   function broadcastAudioViz(payload) {
-    if (viewer || embedded) return;
     const now = Date.now();
     const active = !!(payload && payload.active && payload.level > 0.012);
     if (!active && !lastVizActive) return;
@@ -2295,7 +2256,7 @@
   }
 
   function attachDictationViz(stream) {
-    if (viewer || embedded || !stream || !(window.AudioContext || window.webkitAudioContext)) return () => {};
+    if (!stream || !(window.AudioContext || window.webkitAudioContext)) return () => {};
     let closed = false, timer = 0, ac = null;
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -2407,7 +2368,7 @@
     LV.captionHideTimer = 0;
     if (!next || !next.active || !LV.enabled) {
       LV.caption = null;
-      if (!viewer && !embedded) fb?.pushVoiceCaption?.({ active: false });
+      fb?.pushVoiceCaption?.({ active: false });
       return;
     }
     const payload = {
@@ -2418,7 +2379,7 @@
       aiText: String(next.aiText || "")
     };
     LV.caption = payload;
-    if (!viewer && !embedded) fb?.pushVoiceCaption?.(payload);
+    fb?.pushVoiceCaption?.(payload);
     if (autoHideMs && autoHideMs > 0) {
       LV.captionHideTimer = setTimeout(() => {
         if (!LV.hearing && LV.recognizing === 0 && !LV.aiSpeaking && !S.running) {
@@ -2527,16 +2488,22 @@
     const ctrl = new AbortController();
     LV.ttsCtrls.add(ctrl);
     try {
-      const r = await fetch("/fb/api/tts", {
-        method: "POST",
-        headers: { "x-ocfb-token": T, "content-type": "application/json" },
-        body: JSON.stringify({ text, voice: getTtsVoice() }),
-        signal: ctrl.signal,
-        cache: "no-store"
-      });
-      if (!r.ok || gen !== LV.ttsGen) return null;
-      const arr = await r.arrayBuffer();
-      if (!arr.byteLength || gen !== LV.ttsGen) return null;
+      let arr = null;
+      if (viewer) {
+        arr = await viewer.tts(text, getTtsVoice(), ctrl.signal);
+        if (!arr || !arr.byteLength || gen !== LV.ttsGen) return null;
+      } else {
+        const r = await fetch("/fb/api/tts", {
+          method: "POST",
+          headers: { "x-ocfb-token": T, "content-type": "application/json" },
+          body: JSON.stringify({ text, voice: getTtsVoice() }),
+          signal: ctrl.signal,
+          cache: "no-store"
+        });
+        if (!r.ok || gen !== LV.ttsGen) return null;
+        arr = await r.arrayBuffer();
+        if (!arr.byteLength || gen !== LV.ttsGen) return null;
+      }
       return await ac.decodeAudioData(arr.slice(0));
     } catch {
       return null;
@@ -2620,7 +2587,7 @@
   }
 
   function enqueueTtsClause(raw, resetFirst) {
-    if (!LV.enabled || LV.hearing || viewer || embedded) return;
+    if (!LV.enabled || LV.hearing) return;
     let clean = cleanSpeechText(raw);
     if (!clean) return;
     if (clean.length > 180) clean = clean.slice(0, 178) + "。";
@@ -2710,7 +2677,7 @@
       hotFrame: true,
       ...(isBargeCorrection ? { interrupt: true, steer: true } : (S.running ? { steer: true } : {})),
       ...(!owner.key && mSel ? { draftConfig: draftOptions.get(mSel.identifier) } : {}),
-      ...(mSel ? { model: { vendor: mSel.vendor, id: mSel.id } } : {}),
+      ...(mSel ? { model: { vendor: mSel.vendor, id: viewer ? mSel.identifier : mSel.id } } : {}),
       attachments: [],
       contexts: []
     };
@@ -2742,15 +2709,22 @@
     updateLiveVoiceBadge();
     syncVoiceCaption({ active: true, phase: "recognizing", userText: "", status: "正在识别你刚才说的话…" });
     try {
-      const r = await fetch("/fb/api/asr?lang=" + encodeURIComponent(lang || "zh"), {
-        method: "POST",
-        headers: { "x-ocfb-token": T, "content-type": "audio/wav" },
-        body: blob,
-        cache: "no-store"
-      });
-      const j = await r.json().catch(() => ({}));
+      let j, ok = true;
+      if (viewer) {
+        try { j = await viewer.asr(blob, "audio/wav", lang || "zh"); }
+        catch (err) { ok = false; j = { error: err?.message || String(err) }; }
+      } else {
+        const r = await fetch("/fb/api/asr?lang=" + encodeURIComponent(lang || "zh"), {
+          method: "POST",
+          headers: { "x-ocfb-token": T, "content-type": "audio/wav" },
+          body: blob,
+          cache: "no-store"
+        });
+        ok = r.ok;
+        j = await r.json().catch(() => ({}));
+      }
       if (mySeq !== LV.sessionSeq || !LV.enabled) return;
-      if (!r.ok) {
+      if (!ok) {
         if (S.visible) toast(j.error || "实时语音识别不可用", true);
         syncVoiceCaption({ active: true, phase: "user", userText: "", status: j.error || "语音识别暂不可用" }, 3200);
         return;
@@ -2788,7 +2762,7 @@
     clearTimeout(LV.captionHideTimer);
     LV.captionHideTimer = 0;
     LV.caption = null;
-    if (!viewer && !embedded) fb?.pushVoiceCaption?.({ active: false });
+    fb?.pushVoiceCaption?.({ active: false });
     stopTts();
     releaseVoiceHold();
     clearInterval(LV.timer);
@@ -2803,7 +2777,8 @@
   }
 
   async function startLiveVoiceLoop() {
-    if (viewer || embedded || LV.starting || LV.stream) return;
+    if (LV.starting || LV.stream) return;
+    if (viewer && !viewer.canVoice()) return;
     const mySeq = ++LV.sessionSeq;
     LV.starting = true;
     try {
@@ -2812,7 +2787,7 @@
       if (mySeq !== LV.sessionSeq || !LV.enabled) return;
       const md = navigator.mediaDevices;
       const AC = window.AudioContext || window.webkitAudioContext;
-      if (!md?.getUserMedia || !AC) throw new Error("当前环境不支持麦克风实时收音。");
+      if (!md?.getUserMedia || !AC) throw new Error(window.isSecureContext ? "当前环境不支持麦克风实时收音。" : "浏览器要求 HTTPS 或 localhost 才能开启实时语音麦克风。");
       const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
       if (d.micLabel) {
         const found = (await listMics(false)).find((x) => x.label === d.micLabel);
@@ -2984,7 +2959,7 @@
   }
 
   async function setLiveVoice(on, notifyMain) {
-    if (viewer || embedded) return;
+    if (viewer && on && !viewer.canVoice()) { toast("当前访问账号没有语音权限。", true); return; }
     const next = !!on;
     if (LV.enabled === next && (next ? !!LV.stream || LV.starting : true)) {
       updateLiveVoiceBadge();
@@ -3092,28 +3067,28 @@
   }
 
   // 主窗口或子代理触发 desktop_prompt 时（即使当前未创建临时对话），面板也实时同步显示选择浮窗
-  if (!viewer && !embedded) {
-    setInterval(async () => {
-      if ((!S.visible && !LV.enabled) || (S.key && S.running)) return;
-      try {
-        const r = await api("/fb/api/prompts");
-        if (Array.isArray(r.prompts)) {
-          S.desktopPrompts = r.prompts;
-          renderDesktopPrompts();
-          if (LV.enabled) {
-            for (const p of S.desktopPrompts) {
-              if (!LV.spokenPromptIds.has(p.id)) {
-                LV.spokenPromptIds.add(p.id);
-                const opts = (p.options || []).map((o) => o.label).join("，或 ");
-                speakConcise((p.title || "需要你确认") + (opts ? "。可选：" + opts : ""));
-                break;
-              }
+  setInterval(async () => {
+    if ((!S.visible && !LV.enabled) || (S.key && S.running)) return;
+    if (viewer && !viewer.canApprove()) return;
+    try {
+      const r = await api("/fb/api/prompts");
+      if (Array.isArray(r.prompts)) {
+        S.desktopPrompts = r.prompts;
+        if (Array.isArray(r.controlPrompts)) S.controlPrompts = r.controlPrompts;
+        renderDesktopPrompts();
+        if (LV.enabled) {
+          for (const p of S.desktopPrompts) {
+            if (!LV.spokenPromptIds.has(p.id)) {
+              LV.spokenPromptIds.add(p.id);
+              const opts = (p.options || []).map((o) => o.label).join("，或 ");
+              speakConcise((p.title || "需要你确认") + (opts ? "。可选：" + opts : ""));
+              break;
             }
           }
         }
-      } catch {}
-    }, 1200);
-  }
+      }
+    } catch {}
+  }, 1200);
   if ($("bLiveVoice")) {
     $("bLiveVoice").onclick = (e) => { e.stopPropagation(); void setLiveVoice(false, true); };
   }
@@ -3182,14 +3157,23 @@
   addEventListener("pagehide", () => { if (LV.enabled) stopLiveVoiceLoop(); });
   window.__ocfbPanel = { S, LV, md, send, loadState, poll, openChat, newChat, addImage, addPath, addText, renderAtts, collapse, expand, setLiveVoice };
   if (viewer) {
-    document.title = "对话";
-    $("ttl").title = "对话";
-    for (const id of ["title", "grip"]) $(id).style.display = "none";
-    // Only the native window needs the 14px gutter for its drop shadow.
+    document.title = "临时对话";
+    $("ttl").title = "临时对话";
+    $("grip").style.display = "none";
+    const bMain = $("bMain");
+    const syncDockBtn = (docked) => {
+      if (!bMain) return;
+      bMain.title = docked ? "切换为自由浮动面板" : "停靠在右侧栏";
+      bMain.innerHTML = docked
+        ? '<svg viewBox="0 0 16 16"><rect x="4.5" y="2.5" width="9" height="7.5" rx="1.2"/><rect x="2.2" y="5.5" width="9" height="8" rx="1.2" fill="var(--bg)"/></svg>'
+        : '<svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="1.3"/><path d="M9.5 2.5v11"/></svg>';
+    };
+    syncDockBtn(false);
+    // Only the native window needs the 14px gutter for its drop shadow; outer dock draws perimeter ripples.
     Object.assign(app.style, { inset: "0", boxShadow: "none", border: "none", borderRadius: "0", clipPath: "none" });
     app.inert = false;
-    S.visible = true;
-    viewer.mount(window.__ocfbPanel, { toast, cancelVoice, syncMic, closeModelPicker, closeCx, closeCtxm, autosize });
+    S.visible = viewer.visible();
+    viewer.mount(window.__ocfbPanel, { toast, cancelVoice, syncMic, closeModelPicker, closeCx, closeCtxm, autosize, syncDockBtn, titleEl: $("title") });
   }
   openChat(S.key);
   autosize();

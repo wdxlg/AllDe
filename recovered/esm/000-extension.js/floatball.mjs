@@ -44,47 +44,9 @@ function ocRegisterFloatBall(context, output2) {
   const log = (m) => { try { output2.appendLine("[floatball] " + m); } catch {} };
   const exec = (id, ...args) => Promise.resolve(vscode.commands.executeCommand(id, ...args));
   const delay = (ms) => new Promise((r) => setTimeout(r, ms));
-  const userData = ocFbUserDataDir(context, path);
-  if (!userData) { log("没有找到用户数据目录，悬浮球不可用"); return { dispose() {} }; }
-  const dir = path.join(userData, "floatball");
-  const F = { config: path.join(dir, "config.json"), endpoint: path.join(dir, "endpoint.json"), command: path.join(dir, "command.json"), status: path.join(dir, "status.json"), shots: path.join(dir, "shots") };
-  try { fs.mkdirSync(F.shots, { recursive: true }); } catch {}
-  const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return null; } };
-  const writeJson = (f, v) => { try { const t = f + ".tmp" + process.pid; fs.writeFileSync(t, JSON.stringify(v, null, 2)); fs.renameSync(t, f); } catch (e) { log("写入失败 " + f + "：" + (e instanceof Error ? e.message : String(e))); } };
-  const token = crypto.randomBytes(24).toString("hex");
   const extRoot = context.extensionPath || context.extensionUri.fsPath;
-  const media = path.join(extRoot, "media", "floatball");
-  const appRoot = (() => { try { return vscode.env.appRoot || ""; } catch { return ""; } })();
-  const disposables = [];
-  let port = 0;
-
-  // ---- 设置 ----
-  const conf = () => vscode.workspace.getConfiguration("allde.floatBall");
-  const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
-  const settings = () => {
-    const c = conf();
-    return {
-      enabled: c.get("enabled", true) !== false,
-      showOnStartup: c.get("showOnStartup", true) !== false,
-      hotkey: String(c.get("hotkey", "Ctrl+Alt+Space") ?? ""),
-      opacity: num(c.get("opacity", 1), 0.3, 1, 1),
-      panelOpacity: num(c.get("panelOpacity", 1), 0.5, 1, 1),
-      ballSize: Math.round(num(c.get("ballSize", 40), 32, 72, 40)),
-      panelWidth: Math.round(num(c.get("panelWidth", 400), 320, 900, 400)),
-      panelHeight: Math.round(num(c.get("panelHeight", 560), 360, 1200, 560)),
-      show: {
-        model: c.get("showModel", true) !== false,
-        workspace: c.get("showWorkspace", false) === true,
-        permission: c.get("showPermission", false) === true,
-        mode: c.get("showMode", false) === true,
-        thinkingEffort: c.get("showThinkingEffort", false) === true,
-        quickActions: c.get("showQuickActions", true) !== false,
-        quickPrompts: c.get("showQuickPrompts", true) !== false
-      },
-      defaultWorkspace: String(c.get("defaultWorkspace", "") || "").trim(),
-      quickPrompts: ocFbPrompts(c.get("quickPrompts"))
-    };
-  };
+  const fbTempResources = globalThis.__ocFloatBallTemporaryResources instanceof Set ? globalThis.__ocFloatBallTemporaryResources : (globalThis.__ocFloatBallTemporaryResources = new Set());
+  const fbHotContexts = globalThis.__ocFloatBallHotContext instanceof Map ? globalThis.__ocFloatBallHotContext : (globalThis.__ocFloatBallHotContext = new Map());
   const themeKind = () => { try { return vscode.window.activeColorTheme?.kind ?? 2; } catch { return 2; } };
   const activeThemeColors = () => {
     try {
@@ -124,6 +86,358 @@ function ocRegisterFloatBall(context, output2) {
       }
     } catch {}
     return null;
+  };
+  const fbReadExtraState = async (resource) => {
+    let workspace = null;
+    try { workspace = await exec("allde.chat.webWorkspace", { action: "list", sessionResource: resource }); } catch {}
+    let permission = "ask";
+    let sandbox = false;
+    let permMenu = null;
+    try {
+      const chatCfg = vscode.workspace.getConfiguration("allde.chat");
+      permission = String(chatCfg.get("permissionMode", "ask") || "ask");
+      sandbox = !!vscode.workspace.getConfiguration("chat.agent.sandbox").get(process.platform === "win32" ? "enabledWindows" : "enabled", false);
+    } catch {}
+    try {
+      permMenu = await exec("allde.chat.webMenu", { which: "permission", sessionResource: resource || undefined });
+      if (typeof permMenu?.mode === "string") permission = permMenu.mode;
+      if (typeof permMenu?.sandbox === "boolean") sandbox = permMenu.sandbox;
+    } catch {}
+    let personaState = null;
+    try { personaState = await exec("allde.persona.state"); } catch {}
+    let persona = String(personaState?.chat?.id || "");
+    if (persona === "__none__") persona = "";
+    if (resource) {
+      try {
+        const cfg = await exec("allde.chat.sessionConfig", { op: "get", sessionResource: resource });
+        if (cfg?.perm) {
+          permission = String(cfg.perm.mode || permission);
+          if (typeof cfg.perm.sandbox === "boolean") sandbox = cfg.perm.sandbox;
+        }
+        if (typeof cfg?.persona === "string") persona = cfg.persona === "__none__" ? "" : cfg.persona;
+      } catch {}
+    }
+    let subagents = null, subagentProfiles = [];
+    try {
+      subagents = resource
+        ? await exec("allde.chat.sessionSubagentOptions", { sessionResource: resource })
+        : await exec("allde.chat.subagentSettings");
+    } catch {}
+    try {
+      const pList = await exec("allde.subagentProfiles.list");
+      if (Array.isArray(pList)) subagentProfiles = pList;
+    } catch {}
+    return {
+      themeKind: themeKind(),
+      themeColors: activeThemeColors(),
+      permission,
+      sandbox,
+      permMenu: Array.isArray(permMenu?.items) ? permMenu.items : null,
+      persona,
+      personaLibrary: Array.isArray(personaState?.library) ? personaState.library.map((x) => ({ id: String(x.id || ""), name: String(x.name || x.id || "") })) : [],
+      subagents: subagents ? {
+        enabled: subagents.enabled !== false,
+        maxDepth: Number(subagents.maxDepth) || 1,
+        maxActive: Number(subagents.maxActive) || 0,
+        modelMode: String(subagents.modelMode || "follow"),
+        model: subagents.model || null,
+        modelConfig: subagents.modelConfig || {},
+        modelConfigSummary: String(subagents.modelConfigSummary || ""),
+        toolRoutes: subagents.toolRoutes || {},
+        profileEnabled: subagents.profileEnabled || {}
+      } : null,
+      subagentProfiles,
+      controlPrompts: globalThis.__ocAllDeSelfControl?.getActiveControlPrompts?.() || [],
+      workspace,
+      desktopPrompts: getActiveDesktopPrompts()
+    };
+  };
+  const fbApplyExtraSetting = async (resource, body) => {
+    const what = String(body?.what || "");
+    if (what === "permMenu") {
+      const id = String(body.id || "").slice(0, 200);
+      const r = await exec("allde.chat.webMenu", { which: "permission", sessionResource: resource || undefined, ...(id ? { action: "run", id } : {}) });
+      return { ok: true, mode: r?.mode || "ask", sandbox: !!r?.sandbox, items: Array.isArray(r?.items) ? r.items : [] };
+    }
+    if (what === "persona") {
+      const pid = String(body.value || "").slice(0, 120);
+      if (resource) {
+        await exec("allde.chat.sessionConfig", { op: "set", sessionResource: resource, patch: { persona: pid } });
+      } else {
+        await exec("allde.persona.select", "chat", pid);
+      }
+      return { ok: true, persona: pid };
+    }
+    if (what === "subagents") {
+      const patch = body.patch && typeof body.patch === "object" ? body.patch : {};
+      const r = resource
+        ? await exec("allde.chat.sessionSubagentOptions", { op: "set", sessionResource: resource, patch })
+        : await exec("allde.chat.setSubagentSettings", patch);
+      return { ok: true, subagents: r || null };
+    }
+    if (what === "subagentModelConfig") {
+      const modelId = typeof body.model === "string" ? body.model.slice(0, 300) : "";
+      if (!modelId) return { sections: [] };
+      const virtualConfig = body.config && typeof body.config === "object" && !Array.isArray(body.config) ? body.config : {};
+      const r = await exec("allde.chat.floatBall", { action: "modelConfig", sessionResource: "", model: modelId, virtualConfig, ...(body.set ? { set: body.set } : {}) });
+      return r || { sections: [] };
+    }
+    if (what === "openManagePersonas") {
+      await exec("allde.persona.manage", typeof body.value === "string" ? body.value : "");
+      try { await exec("allde.chat.focusWindow"); } catch {}
+      return { ok: true };
+    }
+    if (what === "openManageSubagents") {
+      await exec("allde.manageSubagents");
+      try { await exec("allde.chat.focusWindow"); } catch {}
+      return { ok: true };
+    }
+    if (what === "workspace") {
+      const e = body.value && typeof body.value === "object" ? body.value : {};
+      const r = await exec("allde.chat.webWorkspace", { action: "set", sessionResource: resource || undefined, entry: { kind: e.kind === "home" ? "home" : "folder", path: String(e.path || ""), name: String(e.name || "") } });
+      return { ok: true, workspace: r || null };
+    }
+    return null;
+  };
+  const fbTranscribeBuffer = async (audio, ctypeRaw, langRaw) => {
+    if (!audio || !audio.length) throw new OcFbHttpError(400, "没有收到录音。");
+    const env = process.env;
+    const base = String(env.ALLDE_SEE_NOW_ASR_BASE_URL || "http://127.0.0.1:8765/v1").replace(/\/+$/, "");
+    await ocEnsureLocalAsr({ baseUrl: base, extensionPath: extRoot }).catch((e) => { throw new OcFbHttpError(502, e instanceof Error ? e.message : String(e)); });
+    const ctype = String(ctypeRaw || "audio/webm").split(";")[0].trim().toLowerCase();
+    const ext = ctype.includes("ogg") ? "ogg" : ctype.includes("mp4") || ctype.includes("aac") ? "m4a" : ctype.includes("wav") ? "wav" : "webm";
+    const boundary = "----ocfbasr" + crypto.randomBytes(12).toString("hex");
+    const field = (name, value) => Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`, "utf8");
+    const form = Buffer.concat([
+      field("model", env.ALLDE_SEE_NOW_ASR_MODEL || "sensevoice-small"),
+      field("language", /^(zh|auto|en|ja|ko)$/.test(String(langRaw || "")) ? String(langRaw) : (env.ALLDE_SEE_NOW_ASR_LANGUAGE || "zh")),
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="speech.${ext}"\r\nContent-Type: ${ctype}\r\n\r\n`, "utf8"),
+      audio,
+      Buffer.from(`\r\n--${boundary}--\r\n`, "utf8")
+    ]);
+    const target = new URL(base + "/audio/transcriptions");
+    const postOnce = () => new Promise((resolve, reject) => {
+      const mod = target.protocol === "https:" ? require("node:https") : http;
+      const r = mod.request(target, { method: "POST", timeout: 180000, headers: { "content-type": `multipart/form-data; boundary=${boundary}`, "content-length": String(form.length), ...(env.ALLDE_SEE_NOW_ASR_KEY ? { authorization: `Bearer ${env.ALLDE_SEE_NOW_ASR_KEY}` } : {}) } }, (res2) => {
+        const parts = []; res2.on("data", (c) => parts.push(c));
+        res2.on("end", () => {
+          const raw = Buffer.concat(parts).toString("utf8");
+          if ((res2.statusCode || 500) >= 400) return reject(new OcFbHttpError(502, "语音识别服务出错（" + res2.statusCode + "）：" + raw.slice(0, 200)));
+          try { resolve(String(JSON.parse(raw).text || "")); } catch { resolve(raw.trim()); }
+        });
+      });
+      r.on("timeout", () => r.destroy(new Error("超时")));
+      r.on("error", (e) => { const err = new OcFbHttpError(502, "连不上语音识别服务 " + base + "：" + (e && e.message || e)); err.code = e && e.code; reject(err); });
+      r.end(form);
+    });
+    let text;
+    try { text = await postOnce(); } catch (err) {
+      if (err && err.code === "ECONNREFUSED") {
+        await ocEnsureLocalAsr({ baseUrl: base, extensionPath: extRoot }).catch((e) => { throw new OcFbHttpError(502, e instanceof Error ? e.message : String(e)); });
+        text = await postOnce();
+      } else throw err;
+    }
+    return String(text || "").trim();
+  };
+  const fbSynthesizeBuffer = async (textRaw, voiceRaw, rateRaw) => {
+    const text = String(textRaw || "").trim().slice(0, 1200);
+    if (!text) throw new OcFbHttpError(400, "播报文本为空。");
+    const base = String(process.env.ALLDE_SEE_NOW_ASR_BASE_URL || "http://127.0.0.1:8765/v1").replace(/\/+$/, "");
+    await ocEnsureLocalAsr({ baseUrl: base, extensionPath: extRoot }).catch((e) => { throw new OcFbHttpError(502, e instanceof Error ? e.message : String(e)); });
+    const payload = Buffer.from(JSON.stringify({
+      input: text,
+      voice: typeof voiceRaw === "string" ? voiceRaw.slice(0, 80) : "",
+      rate: typeof rateRaw === "string" ? rateRaw.slice(0, 16) : ""
+    }), "utf8");
+    const target = new URL(base + "/audio/speech");
+    return new Promise((resolve, reject) => {
+      const mod = target.protocol === "https:" ? require("node:https") : http;
+      const rq = mod.request(target, {
+        method: "POST",
+        timeout: 25000,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "content-length": String(payload.length),
+          ...(process.env.ALLDE_SEE_NOW_ASR_KEY ? { authorization: `Bearer ${process.env.ALLDE_SEE_NOW_ASR_KEY}` } : {})
+        }
+      }, (up) => {
+        const chunks = [];
+        up.on("data", (c) => chunks.push(c));
+        up.on("end", () => {
+          const buf = Buffer.concat(chunks);
+          if ((up.statusCode || 500) >= 400) return reject(new OcFbHttpError(502, "语音合成不可用（" + up.statusCode + "）：" + buf.toString("utf8").slice(0, 160)));
+          resolve({ buffer: buf, mimeType: String(up.headers["content-type"] || "audio/mpeg") });
+        });
+        up.on("error", reject);
+      });
+      rq.on("timeout", () => rq.destroy(new Error("语音合成超时")));
+      rq.on("error", (e) => reject(new OcFbHttpError(502, "语音合成连接失败：" + (e && e.message || e))));
+      rq.end(payload);
+    });
+  };
+  const fbPrepareHotFrame = async (resource, voiceTurn, wantImage) => {
+    const hf = await peekDesktopHotFrame({ maxAgeMs: 4500 }).catch(() => null);
+    let prompt = "", image = null;
+    if (hf?.ok && typeof hf.image_base64 === "string" && hf.image_base64) {
+      const cur = Array.isArray(hf.cursor) && hf.cursor.length >= 2 ? `${hf.cursor[0]},${hf.cursor[1]}` : "";
+      const hov = typeof hf.hovered === "string" && hf.hovered ? hf.hovered : "";
+      const fgTitle = hf.foreground && typeof hf.foreground.title === "string" ? hf.foreground.title : "";
+      const fgId = hf.foreground && hf.foreground.id != null ? `hwnd:${hf.foreground.id}` : "";
+      const ox = Array.isArray(hf.origin) ? Number(hf.origin[0]) || 0 : 0;
+      const oy = Array.isArray(hf.origin) ? Number(hf.origin[1]) || 0 : 0;
+      const rw = Array.isArray(hf.raw_size) && hf.raw_size[0] > 0 ? Number(hf.raw_size[0]) : 0;
+      const rh = Array.isArray(hf.raw_size) && hf.raw_size[1] > 0 ? Number(hf.raw_size[1]) : 0;
+      const iw = Array.isArray(hf.image_size) && hf.image_size[0] > 0 ? Number(hf.image_size[0]) : rw;
+      const ih = Array.isArray(hf.image_size) && hf.image_size[1] > 0 ? Number(hf.image_size[1]) : rh;
+      const coordHint = rw > 0 && iw > 0
+        ? `附图尺寸=${iw}x${ih}，对应物理屏幕原点=(${ox},${oy})、真实物理像素=${rw}x${rh}（换算公式：物理X = ${ox} + round(图X * ${(rw / iw).toFixed(4)})，物理Y = ${oy} + round(图Y * ${(rh / ih).toFixed(4)})）`
+        : "";
+      if (wantImage) {
+        image = { name: `实时画面${cur ? ` (${cur})` : ""}.jpg`, mime: hf.mime_type || "image/jpeg", data: hf.image_base64 };
+      }
+      prompt = `【Skydive 实时画面直达定位】已附带当前桌面截图${coordHint ? `（${coordHint}）` : ""}${cur ? `；当前光标物理坐标=(${cur})` : ""}${hov ? `，指向控件=${hov}` : ""}${fgTitle ? `；前台窗口=${fgId ? fgId + " " : ""}"${fgTitle.slice(0, 80)}"` : ""}。若用户要求点击/输入/操作且目标在附图中清晰可见，请直接按上述比例换算真实物理屏幕坐标，在第 1 步立即调用 desktop_act 执行（无需重复调 desktop_see 截图，除非目标看不清或被遮挡）；若涉及付款/删除/外发不可逆消息等高风险操作或多目标歧义，调用 desktop_prompt 弹出确认浮窗。${voiceTurn ? "当前为实时语音对话，回复请简明自然、适合直接朗读。" : ""}`;
+    }
+    if (resource) {
+      if (prompt) fbHotContexts.set(resource, prompt);
+      else fbHotContexts.delete(resource);
+    }
+    return { prompt, image };
+  };
+  const viewerBridgeCmd = vscode.commands.registerCommand("allde.floatball.viewerBridge", async (rawArgs) => {
+    const a = rawArgs && typeof rawArgs === "object" ? rawArgs : {};
+    const op = String(a.op || "");
+    const resource = typeof a.sessionResource === "string" ? a.sessionResource : "";
+    if (op === "trackSession") {
+      if (!resource) return { ok: false };
+      if (a.active !== false) {
+        fbTempResources.add(resource);
+        try { await exec("allde.chat.sessionConfig", { op: "get", sessionResource: resource }); } catch {}
+        try { await exec("allde.chat.sessionSubagentOptions", { sessionResource: resource }); } catch {}
+        try { await exec("allde.chat.sessionWorkspace", resource); } catch {}
+      } else {
+        fbTempResources.delete(resource);
+        fbHotContexts.delete(resource);
+      }
+      return { ok: true };
+    }
+    if (op === "extraState") return fbReadExtraState(resource);
+    if (op === "setting") {
+      const r = await fbApplyExtraSetting(resource, a.body || {});
+      if (!r) throw new Error("不支持的设置。");
+      return r;
+    }
+    if (op === "prompts") return { prompts: getActiveDesktopPrompts(), controlPrompts: globalThis.__ocAllDeSelfControl?.getActiveControlPrompts?.() || [] };
+    if (op === "promptResolve") {
+      const b = a.body && typeof a.body === "object" ? a.body : a;
+      const r = await resolveDesktopPrompt({
+        promptId: typeof b.promptId === "string" ? b.promptId : (typeof b.id === "string" ? b.id : ""),
+        optionId: typeof b.optionId === "string" ? b.optionId : (typeof b.option === "string" ? b.option : ""),
+        customText: typeof b.customText === "string" ? b.customText : (typeof b.text === "string" ? b.text : ""),
+        cancelled: b.cancelled === true,
+        source: typeof b.source === "string" ? b.source : "viewer"
+      });
+      return { ok: r.ok === true, text: r.text || "" };
+    }
+    if (op === "controlApprove") {
+      const b = a.body && typeof a.body === "object" ? a.body : a;
+      const promptId = typeof b.promptId === "string" ? b.promptId : (typeof b.id === "string" ? b.id : "");
+      if (!promptId) throw new Error("缺少配置修改审批编号。");
+      const r = globalThis.__ocAllDeSelfControl?.resolveControlPrompt?.({ promptId, approved: b.approved === true || b.allow === true, source: "viewer" });
+      return { ok: r?.ok === true };
+    }
+    if (op === "voiceMode") {
+      const enabled = a.enabled === true;
+      const [r, asr] = await Promise.all([
+        setDesktopHotWatch({ enabled }),
+        enabled ? ocEnsureLocalAsr({ extensionPath: extRoot, background: true }).catch((e) => ({ state: "error", error: String(e?.message || e) })) : Promise.resolve(null)
+      ]);
+      if (!enabled) await setDesktopVoiceHold(false).catch(() => {});
+      return { ok: r?.ok !== false, enabled, asr };
+    }
+    if (op === "voiceHold") {
+      const hold = a.hold !== false;
+      await setDesktopVoiceHold(hold, Number(a.maxMs) || 8000);
+      return { ok: true, hold };
+    }
+    if (op === "asrStatus") {
+      const st = await ocPingLocalAsr();
+      return { ok: true, ...st };
+    }
+    if (op === "asr") {
+      const buf = Buffer.from(String(a.audioBase64 || ""), "base64");
+      const text = await fbTranscribeBuffer(buf, a.mimeType, a.lang);
+      return { text };
+    }
+    if (op === "tts") {
+      const { buffer, mimeType } = await fbSynthesizeBuffer(a.text, a.voice, a.rate);
+      return { audioBase64: buffer.toString("base64"), mimeType };
+    }
+    if (op === "dictation") {
+      const r = await exec("allde.chat.floatBall", { action: "dictation", set: a.set });
+      return r || { mic: "", micLabel: "", source: "mic", language: "zh" };
+    }
+    if (op === "subagents") {
+      const list = await exec("allde.subagents.list");
+      return { agents: Array.isArray(list) ? list : [] };
+    }
+    if (op === "subagentOpen") {
+      const id = typeof a.id === "string" ? a.id.slice(0, 200) : "";
+      if (!id) throw new Error("缺少子代理标识。");
+      await exec("allde.subagents.open", id);
+      return { ok: true };
+    }
+    if (op === "openSession") {
+      const r = await exec("allde.aiBus.openSession", a.target);
+      return { ok: true, result: r || null };
+    }
+    if (op === "manageProviders") {
+      await exec("allde.chat.floatBall", { action: "manageProviders" });
+      return { ok: true };
+    }
+    if (op === "prepareHotFrame") {
+      return fbPrepareHotFrame(resource, a.voiceTurn === true, a.wantImage === true);
+    }
+    throw new Error("未知的悬浮球桥接操作。");
+  });
+  const userData = ocFbUserDataDir(context, path);
+  if (!userData) { log("没有找到用户数据目录，悬浮球桌面窗口不可用（网页版悬浮球桥接已启用）"); return viewerBridgeCmd; }
+  const dir = path.join(userData, "floatball");
+  const F = { config: path.join(dir, "config.json"), endpoint: path.join(dir, "endpoint.json"), command: path.join(dir, "command.json"), status: path.join(dir, "status.json"), shots: path.join(dir, "shots") };
+  try { fs.mkdirSync(F.shots, { recursive: true }); } catch {}
+  const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return null; } };
+  const writeJson = (f, v) => { try { const t = f + ".tmp" + process.pid; fs.writeFileSync(t, JSON.stringify(v, null, 2)); fs.renameSync(t, f); } catch (e) { log("写入失败 " + f + "：" + (e instanceof Error ? e.message : String(e))); } };
+  const token = crypto.randomBytes(24).toString("hex");
+  const media = path.join(extRoot, "media", "floatball");
+  const appRoot = (() => { try { return vscode.env.appRoot || ""; } catch { return ""; } })();
+  const disposables = [viewerBridgeCmd];
+  let port = 0;
+
+  // ---- 设置 ----
+  const conf = () => vscode.workspace.getConfiguration("allde.floatBall");
+  const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
+  const settings = () => {
+    const c = conf();
+    return {
+      enabled: c.get("enabled", true) !== false,
+      showOnStartup: c.get("showOnStartup", true) !== false,
+      hotkey: String(c.get("hotkey", "Ctrl+Alt+Space") ?? ""),
+      opacity: num(c.get("opacity", 1), 0.3, 1, 1),
+      panelOpacity: num(c.get("panelOpacity", 1), 0.5, 1, 1),
+      ballSize: Math.round(num(c.get("ballSize", 40), 32, 72, 40)),
+      panelWidth: Math.round(num(c.get("panelWidth", 400), 320, 900, 400)),
+      panelHeight: Math.round(num(c.get("panelHeight", 560), 360, 1200, 560)),
+      show: {
+        model: c.get("showModel", true) !== false,
+        workspace: c.get("showWorkspace", false) === true,
+        permission: c.get("showPermission", false) === true,
+        mode: c.get("showMode", false) === true,
+        thinkingEffort: c.get("showThinkingEffort", false) === true,
+        quickActions: c.get("showQuickActions", true) !== false,
+        quickPrompts: c.get("showQuickPrompts", true) !== false
+      },
+      defaultWorkspace: String(c.get("defaultWorkspace", "") || "").trim(),
+      quickPrompts: ocFbPrompts(c.get("quickPrompts"))
+    };
   };
   const writeConfig = () => {
     const s = settings();
@@ -179,8 +493,6 @@ function ocRegisterFloatBall(context, output2) {
     clearTimeout(entry.timer); panelLoops.delete(id);
   }
   // 只接受本面板创建的当前对话，不能用旧的共享 key 访问、续聊或停止普通 Chat。
-  const fbTempResources = globalThis.__ocFloatBallTemporaryResources instanceof Set ? globalThis.__ocFloatBallTemporaryResources : (globalThis.__ocFloatBallTemporaryResources = new Set());
-  const fbHotContexts = globalThis.__ocFloatBallHotContext instanceof Map ? globalThis.__ocFloatBallHotContext : (globalThis.__ocFloatBallHotContext = new Map());
   let temporary;
   let queue = Promise.resolve();
   const serial = (fn) => { const run = queue.then(fn, fn); queue = run.catch(() => void 0); return run; };
@@ -862,6 +1174,7 @@ function ocRegisterFloatBall(context, output2) {
       const created = await exec("allde.chat.floatBall", { action: "createTemporary" });
       if (!created?.sessionResource) throw new Error("无法创建悬浮球会话。");
       temporary = { key: crypto.randomUUID(), sessionResource: created.sessionResource };
+      fbTempResources.add(created.sessionResource);
       if (persona) {
         try { await exec("allde.chat.sessionConfig", { op: "set", sessionResource: created.sessionResource, patch: { persona: String(persona) } }); } catch {}
       }

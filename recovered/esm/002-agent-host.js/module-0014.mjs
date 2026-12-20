@@ -348,7 +348,9 @@ function parseAgentRunInput(params) {
     images,
     workspaceRoot: String(row.workspaceRoot),
     workspaceRoots: Array.isArray(row.workspaceRoots) ? row.workspaceRoots : void 0,
-    skipProjectHandoff: row.skipProjectHandoff === true,
+    skipProjectHandoff: row.skipProjectHandoff === true || row.floatBallTemp === true || row.lightweightSession === true,
+    floatBallTemp: row.floatBallTemp === true ? true : void 0,
+    lightweightSession: row.lightweightSession === true ? true : void 0,
     writeRoots: Array.isArray(row.writeRoots) ? row.writeRoots : void 0, // scope-unify-20261208
     apiKey: typeof row.apiKey === "string" ? row.apiKey : void 0,
     codexAuth,
