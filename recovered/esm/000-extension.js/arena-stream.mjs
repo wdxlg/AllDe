@@ -561,7 +561,7 @@ function parseGrpcImage(buf) {
   }
   if (!width) width = w2;
   if (!height) height = h2;
-  const bpp = imgFmt === 3 ? 4 : 3;
+  const bpp = imgFmt === 1 ? 4 : 3;
   if (width <= 0 || height <= 0 || length < width * height * bpp) return null;
   return { width, height, rotation, bpp, pixels: buf.subarray(offset, offset + width * height * bpp) };
 }
@@ -745,7 +745,7 @@ export async function createEmulatorStream(pageRecord, deviceMeta, callBackend, 
       req.on('end', restart);
       req.on('close', restart);
       req.on('error', restart);
-      req.end(new Pb().int(1, 3 /* RGBA8888 */).int(3, targetW).int(4, targetH).finish());
+      req.end(new Pb().int(1, 1 /* RGBA8888 = 1, RGB888 = 2 */).int(3, targetW).int(4, targetH).finish());
     } catch {
       streamReq = null; streamKey = '';
     }
