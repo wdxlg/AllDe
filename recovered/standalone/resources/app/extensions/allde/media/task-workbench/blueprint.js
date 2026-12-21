@@ -147,8 +147,33 @@ window.mountBlueprint = function (api) {
     if (slot === ui('goal-slot')) ui('app').removeAttribute('aria-busy');
   }
 
+  const round4 = n => Math.round(n * 10000) / 10000;
+  function collectOverlayCutouts(slotRect) {
+    const out = [];
+    if (!slotRect.width || !slotRect.height) return out;
+    const overlays = document.querySelectorAll('dialog[open],:popover-open,.tc-morepanel,.tc-nsearch,.tc-cmenu');
+    for (const ov of overlays) {
+      const b = ov.getBoundingClientRect?.();
+      if (!b || !b.width || !b.height) continue;
+      const pad = 2;
+      const x1 = Math.max(slotRect.left, b.left - pad);
+      const y1 = Math.max(slotRect.top, b.top - pad);
+      const x2 = Math.min(slotRect.right, b.right + pad);
+      const y2 = Math.min(slotRect.bottom, b.bottom + pad);
+      if (x2 > x1 && y2 > y1) {
+        out.push({
+          l: round4((x1 - slotRect.left) / slotRect.width),
+          t: round4((y1 - slotRect.top) / slotRect.height),
+          r: round4((x2 - slotRect.left) / slotRect.width),
+          b: round4((y2 - slotRect.top) / slotRect.height)
+        });
+      }
+    }
+    return out;
+  }
+
   function syncInput(immediate) {
-    if (!state || document.hidden || ui('app').hidden || (immediate !== true && inputFrame != null)) return;
+    if (!state || ui('app').hidden || (immediate !== true && inputFrame != null)) return;
     cancelAnimationFrame(inputFrame);
     const measure = () => {
       inputFrame = undefined;
@@ -157,22 +182,26 @@ window.mountBlueprint = function (api) {
       const n = home ? null : find(selected);
       const r = slot.getBoundingClientRect();
       const pane = ui(home ? 'home' : 'detail').getBoundingClientRect();
-      const hasOverlay = Boolean(document.querySelector(':popover-open,.tc-morepanel,.tc-nsearch,.tc-cmenu'));
-      const visible = state && !document.hidden && !ui('app').hidden && !ui('dialog').open &&
-        !hasOverlay && innerWidth && innerHeight &&
+      const visible = Boolean(
+        state && !ui('app').hidden && innerWidth && innerHeight &&
         pane.width && pane.height && r.width && r.height &&
-        (home || (n && tab === 'chat'));
+        (home || (n && tab === 'chat'))
+      );
+      const cutouts = visible ? collectOverlayCutouts(r) : [];
+      const modalBlocked = visible && Boolean(ui('dialog').open);
       const data = visible ? {
         id: project?.id || '',
         nodeId: n?.id,
         mode,
+        modalBlocked,
         box: {
-          left: r.left / innerWidth,
-          top: r.top / innerHeight,
-          width: r.width / innerWidth,
-          height: r.height / innerHeight,
-          clipTop: Math.max(0, pane.top - r.top) / r.height,
-          clipBottom: Math.max(0, r.bottom - pane.bottom) / r.height
+          left: round4(r.left / innerWidth),
+          top: round4(r.top / innerHeight),
+          width: round4(r.width / innerWidth),
+          height: round4(r.height / innerHeight),
+          clipTop: round4(Math.max(0, pane.top - r.top) / r.height),
+          clipBottom: round4(Math.max(0, r.bottom - pane.bottom) / r.height),
+          ...(cutouts.length ? { cutouts } : {})
         }
       } : {};
       const effModel = n ? (n.effectiveModel || n.model || project?.model) : null;
@@ -194,7 +223,7 @@ window.mountBlueprint = function (api) {
         if (lastInput !== key || !visible) return;
         if (!ok && retries < 3) {
           retryTimer = setTimeout(() => {
-            if (lastInput !== key || document.hidden || ui('app').hidden) return;
+            if (lastInput !== key || ui('app').hidden) return;
             retryKey = key;
             syncInput();
           }, 100 * 2 ** retries++);
@@ -232,7 +261,16 @@ window.mountBlueprint = function (api) {
   for (const id of ['home', 'detail']) ui(id).addEventListener('scroll', syncInput, { passive: true });
   document.addEventListener('toggle', () => syncInput(true), true);
   new MutationObserver(() => syncInput(true)).observe(ui('dialog'), { attributes: true, attributeFilter: ['open'] });
-  new MutationObserver(() => syncInput()).observe(document.body, { childList: true });
+  new MutationObserver(records => {
+    for (const rec of records) {
+      for (const nd of [...(rec.addedNodes || []), ...(rec.removedNodes || [])]) {
+        if (nd?.matches?.('.tc-morepanel,.tc-nsearch,.tc-cmenu')) {
+          syncInput(true);
+          return;
+        }
+      }
+    }
+  }).observe(document.body, { childList: true });
   window.addEventListener('resize', () => {
     if (detailWidth) applyDetailWidth(detailWidth);
     syncInput();
@@ -579,7 +617,7 @@ window.mountBlueprint = function (api) {
         const effModel = modelOf(n);
         const modelLabel = (effModel?.name || effModel?.id || '') + (n.modelConfigSummary ? ' · ' + n.modelConfigSummary : '');
         const canEditThis = !busy(n);
-        const roleVal = n.error ? fmt(n.error) : roleDisplayOf(n);
+        const roleVal = roleDisplayOf(n);
         out.push({
           id: n.id,
           baseId: n.id,
@@ -1530,8 +1568,11 @@ window.mountBlueprint = function (api) {
   }
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) hide();
-    else { syncInput(true); void refresh(); }
+    if (!document.hidden && !ui('app').hidden) {
+      lastInput = undefined;
+      syncInput(true);
+      void refresh();
+    }
   });
 
   void refresh();

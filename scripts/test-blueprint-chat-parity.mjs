@@ -73,9 +73,11 @@ test('static verification: Blueprint shares AllDeUnifiedCanvas with Collaboratio
   assert.ok(mod2565.includes('serializedData: spec.serializedData'), 'module-2565 reset must forward spec.serializedData for version switching');
   assert.ok(!mod2565.includes('ensureBlueprintNodeSession(accessor'), 'ensureBlueprintNodeSession must NEVER receive a transient ServicesAccessor across async or cached editor calls');
   assert.ok(mod2565.includes('ensureBlueprintNodeSession(nodeServices'), 'ensureBlueprintNodeSession must use pre-resolved nodeServices');
-  assert.ok(mod2565.includes('if (host.dataset.slot && host.dataset.slot !== targetSlot)'), 'layout must immediately hide previous goal/node slot before awaiting session setup');
+  assert.ok(mod2565.includes('function buildBlueprintSlotClipPath(') && mod2565.includes('function findBlueprintWebview('), 'module-2565 must keep Blueprint ChatWidget visible across overlays and tab switches');
+  assert.ok(!mod2565.includes('host.style.visibility = "hidden"'), 'module-2565 must not hide host via visibility:hidden waiting for async bind');
 
-  // 3. Process suppression & native customTools registration in handleTurn
+  // 3. Process suppression, native customTools registration, and outer result declaration in handleTurn
+  assert.ok(mod0177.includes('const ocDutySubLeases = [];\n    let result;\n    try {'), 'module-0177 must declare let result outside outer try{} so catch(error2) never throws ReferenceError: result is not defined');
   assert.ok(mod2372.includes('isBlueprintSession(sessionResource)'), 'ChatListItemRenderer must detect Blueprint sessions');
   assert.ok(mod2372.includes('content2.kind === "thinking"') && mod2372.includes('content2.kind === "progressTask"'), 'ChatListItemRenderer must suppress thinking and progressTask in Blueprint');
   assert.ok(mod2204.includes('_ocTemporaryState?.blueprint'), 'ChatInputPart must suppress todo list widget in Blueprint');
@@ -647,7 +649,10 @@ test('UI VM interaction: single-clicking or double-clicking any .tc-node on shar
       fonts: { ready: Promise.resolve(), addEventListener() {} },
       getElementById: id => ensureId(id),
       querySelector: () => null,
-      querySelectorAll: () => [],
+      querySelectorAll: sel => {
+        if (String(sel).includes('dialog[open]') && byId.get('bp-dialog').open) return [byId.get('bp-dialog')];
+        return [];
+      },
       createElement: tag => new MockElem(tag),
       createElementNS: (_ns, tag) => new MockElem(tag),
       createTextNode: t => ({ textContent: String(t) }),
@@ -776,5 +781,42 @@ test('UI VM interaction: single-clicking or double-clicking any .tc-node on shar
   assert.equal(byId.get('bp-name').textContent, 'N0 · 想清楚 · 进行中');
   const inputCallsAfterCreate = rpcCalls.filter(c => c.action === 'blueprint' && c.input?.op === 'input');
   assert.ok(inputCallsAfterCreate.length >= 1 && inputCallsAfterCreate.every(c => c.input?.nodeId === 'id_new_n0'), 'All input layout calls after creating bp_2 must bind directly to N0 without empty/goal flicker');
+
+  // Opening #bp-dialog (编辑分工 on completed N0) must NOT hide or clear #bp-chat-slot (must keep box present with modalBlocked & cutouts)!
+  mounted.receive({
+    revision: 3,
+    root: '/workspace/demo',
+    rootAvailable: true,
+    storageError: '',
+    pending: [],
+    recent: [{ id: 'bp_2', title: '给我设计个邮箱', goal: '给我设计个邮箱', root: '/workspace/demo', nodeCount: 1 }],
+    current: {
+      id: 'bp_2',
+      title: '给我设计个邮箱',
+      goal: '给我设计个邮箱',
+      root: '/workspace/demo',
+      nextSeq: 1,
+      model: { vendor: 'allde', id: 'deepseek-v4.1-flash', name: 'WorkBuddy: gx/deepseek-v4.1-flash' },
+      collapsed: [],
+      positions: {},
+      groups: [],
+      peers: [],
+      ports: null,
+      proposals: [],
+      inbox: [],
+      nodes: [
+        { id: 'id_new_n0', number: 'N0', kind: 'think', type: 'expert', master: 'think', name: '想清楚', task: '围绕目标厘清核心问题', parent: null, order: 0, deps: [], state: 'done', files: [], tools: [], notes: [], versions: [] }
+      ]
+    }
+  });
+  rpcCalls.length = 0;
+  byId.get('bp-edit').dispatch('click');
+  byId.get('bp-app').dispatch('dummy'); // trigger syncInput(true) directly via dialog open
+  mounted.show(true);
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(byId.get('bp-dialog').open, true, 'Clicking edit on completed N0 must open #bp-dialog');
+  assert.equal(byId.get('bp-detail').hidden, false, '#bp-detail must stay open when #bp-dialog opens');
+  const dialogInputCalls = rpcCalls.filter(c => c.action === 'blueprint' && c.input?.op === 'input');
+  assert.ok(dialogInputCalls.length >= 1 && dialogInputCalls.every(c => c.input?.box && c.input?.nodeId === 'id_new_n0' && c.input?.modalBlocked === true && Array.isArray(c.input?.box?.cutouts)), 'Opening #bp-dialog must keep ChatWidget box alive with cutouts & modalBlocked instead of hiding it');
   mounted.hide();
 });

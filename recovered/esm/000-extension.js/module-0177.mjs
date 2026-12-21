@@ -4543,6 +4543,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     let ocDutyCleanupKey = "";
     let ocDutyCleanupEntry = null;
     const ocDutySubLeases = [];
+    let result;
     try {
       if (!parallelJob && !branchPlan && !token.isCancellationRequested) {
         const ocTurnSessRes = ocSessionResourceString(request?.sessionResource);
@@ -5463,7 +5464,6 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         // AllDe: 后台分支终端命令先按「权限」决策：允许直接运行、禁止直接拒绝，询问时沿用只读自动放行 + 用户确认
         approveCommand: backgroundRun ? (name, args, root) => ocBackgroundCommandPermission(name, Boolean(codeWorktree), args, root, chatTaskOwnerId) ?? requestBackgroundCommandApproval({ batchId: parallelJob.batchId, identifier: parallelJob.identifier, label: typeof request?.model?.id === "string" && request.model.id ? request.model.id : parallelJob.identifier, name, args, root, token, output2 }) : void 0
       });
-      let result;
       try {
       for (const ocTried = /* @__PURE__ */ new Set(); ; ) {
         try {
@@ -5879,43 +5879,63 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
   // Keep stale goal resources routed here (with no submit callback) until disposal:
   // an in-flight send from a closed goal pane must never start an ordinary Chat turn.
   if (chatTaskBridge) chatTaskBridge.blueprintChat = {
-    layout(spec, submit) {
-      const generation = ++inputGeneration;
-      const sameKey = !!(spec?.box && activeInput && activeInput.key === spec.key);
-      if (activeInput && !sameKey) {
-        if (!activeInput.isNode) blueprintInputs.set(activeInput.resource, null);
-        activeInput = undefined;
-      }
-      const apply = async () => {
-        if (generation !== inputGeneration) return false;
-        const resource = await inputCommand(spec);
-        if (!resource || !spec.box) {
-          if (activeInput) {
-            if (!activeInput.isNode) blueprintInputs.set(activeInput.resource, null);
-            activeInput = undefined;
+    layout: (() => {
+      let pendingBatch = null;
+      const drainLayoutQueue = async () => {
+        while (pendingBatch) {
+          const batch = pendingBatch;
+          pendingBatch = null;
+          const { spec: curSpec, submit: curSubmit, resolvers } = batch;
+          let ok = false;
+          try {
+            const resource = await inputCommand(curSpec);
+            if (!resource || !curSpec?.box) {
+              if (activeInput) {
+                if (!activeInput.isNode) blueprintInputs.set(activeInput.resource, null);
+                activeInput = undefined;
+              }
+              ok = !curSpec?.box;
+            } else {
+              const isNode = !!curSpec.root;
+              const binding = { key: curSpec.key, resource, action: curSpec.action, isNode };
+              activeInput = binding;
+              if (isNode) {
+                blueprintNodeResources.set(String(resource), String(curSpec.key));
+                blueprintInputs.delete(resource);
+              } else if (typeof curSubmit === 'function') {
+                blueprintInputs.set(resource, data => curSubmit(data, () => activeInput?.resource === resource && activeInput.action === binding.action && !data.token.isCancellationRequested));
+              }
+              const bound = await inputCommand({ bind: resource });
+              if (!bound && activeInput === binding && !pendingBatch) {
+                activeInput = undefined;
+                if (!isNode) blueprintInputs.set(resource, null);
+              }
+              ok = !!bound || Boolean(pendingBatch);
+            }
+          } catch {
+            ok = false;
           }
-          return false;
+          for (const resolve of resolvers) resolve(ok);
         }
-        if (generation !== inputGeneration) return false;
-        const isNode = !!spec.root;
-        const binding = { key: spec.key, resource, action: spec.action, isNode };
-        activeInput = binding;
-        if (isNode) {
-          blueprintNodeResources.set(String(resource), String(spec.key));
-          blueprintInputs.delete(resource);
-        } else {
-          blueprintInputs.set(resource, data => submit(data, () => activeInput?.resource === resource && activeInput.action === binding.action && !data.token.isCancellationRequested));
-        }
-        const bound = await inputCommand({ bind: resource });
-        if (!bound && activeInput === binding) {
-          activeInput = undefined;
-          if (!isNode) blueprintInputs.set(resource, null);
-        }
-        return !!bound;
       };
-      inputQueue = inputQueue.then(apply, apply);
-      return inputQueue;
-    },
+      return function layout(spec, submit) {
+        const sameKey = !!(spec?.box && activeInput && activeInput.key === spec.key);
+        if (activeInput && !sameKey && !spec?.box) {
+          if (!activeInput.isNode) blueprintInputs.set(activeInput.resource, null);
+          activeInput = undefined;
+        }
+        return new Promise(resolve => {
+          if (pendingBatch) {
+            pendingBatch.spec = spec;
+            pendingBatch.submit = submit;
+            pendingBatch.resolvers.push(resolve);
+          } else {
+            pendingBatch = { spec, submit, resolvers: [resolve] };
+            inputQueue = inputQueue.then(drainLayoutQueue, drainLayoutQueue);
+          }
+        });
+      };
+    })(),
     async nodeSession(spec) {
       if (spec?.op === 'send' && spec.key) {
         let known = false;

@@ -124,13 +124,14 @@ body:is(.vscode-light,.vscode-high-contrast-light) {
 .bp-pop-row:hover .bp-pop-row-acts, .bp-pop-row:focus-within .bp-pop-row-acts { opacity:1; }
 .bp-pop-empty { padding:16px 8px; text-align:center; font-size:12px; color:var(--wk-muted); }
 
-/* Goal editor */
+/* Goal editor (fixed centered layout — never scrolls or vanishes) */
 #bp-home {
   position:relative; isolation:isolate; flex:1 1 0; min-height:0; min-width:0;
-  padding:var(--wk-gap-5); overflow:auto; background:var(--wk-bg);
+  padding:var(--wk-gap-5); overflow:hidden; background:var(--wk-bg);
 }
-#bp-home:not([hidden]) { display:flex; flex-direction:column; }
-#bp-create { flex:none; width:min(100%,680px); margin:auto; gap:var(--wk-gap-3); }
+@media (max-height:480px) { #bp-home { overflow-y:auto; } }
+#bp-home:not([hidden]) { display:flex; flex-direction:column; justify-content:center; align-items:center; }
+#bp-create { flex:none; width:min(100%,680px); margin:0 auto; gap:var(--wk-gap-3); }
 #bp-create > .wk-row { justify-content:center; }
 #bp-create > .wk-row:first-child { display:grid; grid-template-columns:1fr auto 1fr; }
 #bp-back { grid-column:1; justify-self:end; }
@@ -138,8 +139,13 @@ body:is(.vscode-light,.vscode-high-contrast-light) {
 #bp-modes { max-width:100%; height:auto; flex-wrap:wrap; justify-content:center; }
 .bp-home-quick { gap:6px; }
 .bp-chat-slot { width:100%; flex:none; color:var(--wk-muted); }
-#bp-goal-slot { height:clamp(144px,20vh,192px); }
-#bp-chat-slot:not([hidden]) { flex:1 1 0; min-height:0; width:100%; display:grid; place-items:center; }
+#bp-goal-slot {
+  height:clamp(192px,26vh,244px);
+  border-radius:10px;
+  border:1px solid var(--bp-border-subtle);
+  background:color-mix(in srgb,var(--wk-fg) 2.5%,var(--wk-bg));
+}
+#bp-chat-slot:not([hidden]) { flex:1 1 0; min-height:220px; width:100%; display:grid; place-items:center; position:relative; }
 #bp-task-bar[hidden], #bp-chat-slot[hidden], #bp-log[hidden] { display:none; }
 .wk-switch-label .codicon-lock { color:var(--wk-muted); }
 
@@ -254,6 +260,12 @@ body:is(.vscode-light,.vscode-high-contrast-light) :is(.bp-run-state,#bp-alert) 
 .bp-text { white-space:pre-wrap; line-height:1.55; }
 .bp-tool { font-family:var(--vscode-editor-font-family,monospace); font-size:var(--wk-fs-sm); }
 #bp-dialog { width:min(460px,94vw); max-height:90vh; overflow:auto; padding:0; color:var(--wk-fg); background:var(--wk-raised); border:1px solid var(--vscode-contrastBorder,var(--wk-border-strong)); border-radius:12px; box-shadow:0 14px 36px var(--vscode-widget-shadow, rgba(0,0,0,.32)); }
+@media (min-width:960px) {
+  body:has(#bp-project:not([hidden]) #bp-detail:not([hidden])) #bp-dialog[open] {
+    margin-left:max(16px, calc((100vw - var(--bp-detail-w, clamp(340px,36%,520px)) - min(460px,94vw)) / 2));
+    margin-right:auto;
+  }
+}
 #bp-dialog::backdrop { background:var(--vscode-widget-shadow); }
 #bp-form { gap:12px; }
 #bp-desc, #bp-fields { margin-inline:16px; }
