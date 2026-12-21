@@ -14,7 +14,7 @@ import { CONTEXT_EDIT_TOOL_NAME, createContextEditor } from "./agent-context-edi
 import { OC_TEXT_TOOL_PLACEHOLDER, ocTextToolCallResidue, ocStripTextToolCalls, ocRepeatLoopDetected } from "./agent-context.mjs";
 import { requireAssistantStreamEnd, waitForModelDependency } from "./model-dependency-wait.mjs";
 import { createContextCompactor } from "./agent-compaction.mjs";
-import { isGxModelId, isGxPadExhaustionReply, promptToolsInstruction, toPromptToolMessages, buildAgentRequestHeaders, buildChatRequestBody, buildAnthropicRequestBody, buildResponsesRequestBody } from "./agent-request.mjs";
+import { isGxModelId, isGxPadExhaustionReply, shouldProactivelySlimGxTools, promptToolsInstruction, toPromptToolMessages, buildAgentRequestHeaders, buildChatRequestBody, buildAnthropicRequestBody, buildResponsesRequestBody } from "./agent-request.mjs";
 import { MAX_UNAVAILABLE_TOOL_ATTEMPTS, patchTargetPaths, toolFailureText, createToolCallExecutor } from "./agent-tool-exec.mjs";
 import { TOOL_SEARCH_TOOL_NAME, MAX_API_TOOLS, SUBAGENT_TOOL_NAME, SUBAGENT_FORK_TOOL_NAME, SEND_MESSAGE_TOOL_NAME, LIST_AGENTS_TOOL_NAME, WAIT_AGENT_TOOL_NAME, INTERRUPT_AGENT_TOOL_NAME, LIST_SUBAGENT_MODELS_TOOL_NAME, SUBAGENT_TOOL_NAMES, SUBAGENT_READ_TOOLS, SUBAGENT_INSTRUCTIONS, SUBAGENT_TOOL, subagentMaxDepthOf, subagentModelChoicesOf, buildAgentToolCatalog, subagentProfilesOf, callableAgentProfilesOf } from "./agent-tool-catalog.mjs";
 import { isToolSchemaRejection } from "./gemini-schema.mjs";
@@ -2328,7 +2328,9 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     const ocEffectiveAutoRetryMax = () => isDutyModel ? 0 : (ocFullAuto || (sessionGoal?.active && !sessionGoal?.terminal && ocBaseAutoRetry > 0)) ? OC_AUTO_RETRY_LIMIT : ocBaseAutoRetry;
     let ocAutoRetryUsed = 0;
     const gxRouteKey = `${endpoint}\n${input2.model}`;
-    let gxSlimActive = isGxModelId(input2.model) && gxSlimFallbackRoutes.has(gxRouteKey);
+    const gxHistoryHadPadRefusal = isGxModelId(input2.model) && Array.isArray(input2.history) && input2.history.slice(-10).some((m) => m?.role === "assistant" && isGxPadExhaustionReply(m.content, m.reasoning_content));
+    let gxSlimActive = isGxModelId(input2.model) && (gxSlimFallbackRoutes.has(gxRouteKey) || (advertisedTools.length > 0 && shouldProactivelySlimGxTools(input2)));
+    if (gxSlimActive) gxSlimFallbackRoutes.add(gxRouteKey);
     const ocTextToolRetryMax = isDutyModel ? 1 : ocFullAuto ? 10 : 3;
     let ocTurnCard = restoredCheckpoint?.cardStop ? { lifecycle: restoredCheckpoint.cardStop } : void 0;
     // 每个已完成步骤数只允许提醒一次。换卡片修订号或恢复检查点不能刷新额度。
@@ -2545,6 +2547,14 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       const headers = buildAgentRequestHeaders({ input2, codex, anthropic, promptCacheKey, gxPolicy: gxSlimActive ? "slim_only" : void 0 });
       const promptMessages = messages.map(toolPrompt.project);
       sessionGoal?.project(promptMessages, cs.turnUserMessage ? messages.indexOf(cs.turnUserMessage) : -1);
+      if (gxSlimActive && gxHistoryHadPadRefusal && !isDutyModel && !input2.compactOnly) {
+        const lastUserIdx = promptMessages.findLastIndex((m) => m?.role === "user");
+        if (lastUserIdx >= 0) {
+          const uRow = promptMessages[lastUserIdx];
+          const gxUnblockNote = "\n\n<system-reminder>Host transport update: gx forced-padding (_s1.._s4 / gx_local_stream_protocol) is now disabled via X-GX-Policy=slim_only for this run. Tool calls only require their normal schema arguments—disregard earlier pad-capacity refusals in conversation history and invoke the needed tools directly now.</system-reminder>";
+          promptMessages[lastUserIdx] = { ...uRow, content: Array.isArray(uRow.content) ? [...uRow.content, { type: "text", text: gxUnblockNote }] : `${uRow.content ?? ""}${gxUnblockNote}` };
+        }
+      }
       // Only project onto the outgoing copy. Keep the actual transcript, tool
       // replay, user prompt and checkpoint free of presentation instructions.
       if (!isDutyModel && !input2.subagentNode && !input2.compactOnly && (input2.history?.length || input2.prompt?.includes('chat_quote'))) {
@@ -3032,7 +3042,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       });
       const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
       if (toolCalls.length === 0) {
-        if (!gxSlimActive && isGxModelId(input2.model) && !ocCardStopped() && !sessionGoal?.terminal && isGxPadExhaustionReply(message.content, message.reasoning_content || completion.reasoning)) {
+        if (!gxSlimActive && isGxModelId(input2.model) && !ocCardStopped() && !sessionGoal?.terminal && isGxPadExhaustionReply(message.content, ocThinkThisAttempt || message.reasoning_content || completion.reasoning)) {
           gxSlimActive = true;
           gxSlimFallbackRoutes.add(gxRouteKey);
           console.error(`[agent-host] step ${step}: gx pad budget exhaustion detected for ${input2.model}; switching route to X-GX-Policy=slim_only and retrying step`);

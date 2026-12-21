@@ -1049,6 +1049,59 @@ test('gx/ model pad budget exhaustion automatically switches route to X-GX-Polic
   assert.equal(seenPolicies[2], 'slim_only', 'subsequent steps preserve slim_only on that route');
   assert.equal(goalEvents.at(-1)?.status, 'completed', 'goal completes without pausing on text refusal');
   gxSlimFallbackRoutes.clear();
+
+  // Also verify ea6defb3 exact phrasing ("无法在本轮输出容量内完成工具要求的强制传输填充" + thinking "**Can't fit pads**")
+  // AND proactive Step-1 slim_only when reasoningEffort="t:persistent" on astra or prior pad refusal in history!
+  const proactivePolicies = [];
+  let proactiveBodies = [];
+  const resProactive = await runOpenAICompatibleAgent({
+    protocol: 'openai-responses',
+    baseUrl: 'http://127.0.0.1:58427/v1',
+    apiKey: 'arena-test-key',
+    model: 'GPT：gx/gpt-6.3-astra',
+    reasoningEffort: 't:persistent',
+    workspaceRoot: process.cwd(),
+    prompt: '继续',
+    history: [
+      { role: 'user', content: '继续' },
+      { role: 'assistant', content: '当前仍无法在本轮输出容量内完成工具要求的强制传输填充，因此没有取得新的执行回执。' }
+    ],
+    chatGoal: {
+      enabled: true,
+      available: true,
+      status: 'active',
+      origin: '重写 AllDe',
+      objective: '完成 Rust 重写',
+      steps: [{ id: 's1', title: '核验归档并继续开发', status: 'in_progress' }],
+      reason: '执行中'
+    },
+    externalToolsOnly: true,
+    externalTools: [{
+      name: 'mock_check',
+      alwaysLoad: true,
+      description: 'Check archive',
+      inputSchema: { type: 'object', properties: {} }
+    }],
+    executeExternalTool: async () => ({ text: 'ARCHIVE_OK', isError: false })
+  }, {
+    workspaceToolClient: { listTools: async () => ({ tools: [] }), close: async () => {} },
+    fetch: async (_url, init) => {
+      const hdrs = init?.headers || {};
+      proactivePolicies.push(hdrs['X-GX-Policy'] ?? hdrs['x-gx-policy'] ?? null);
+      proactiveBodies.push(String(init?.body ?? ''));
+      if (proactivePolicies.length === 1) {
+        return responsesFunctionCalls([
+          { id: 'c_chk', name: 'mock_check', arguments: {} },
+          { id: 'c_done', name: GOAL_TOOL, arguments: { action: 'complete', steps: [{ id: 's1', title: '核验归档并继续开发', status: 'completed' }], reason: '归档核验通过且全部重写功能已完成（ARCHIVE_OK）。' } }
+        ], 'resp_p1');
+      }
+      return responsesTextReply('已全部完成。', 'resp_p2');
+    }
+  });
+  assert.equal(resProactive.status, 'completed');
+  assert.equal(proactivePolicies[0], 'slim_only', 't:persistent on gx/gpt-6.3-astra sends X-GX-Policy=slim_only from Step 1 without wasting a refusal turn');
+  assert.match(proactiveBodies[0], /X-GX-Policy=slim_only/, 'injects unblock reminder when history had prior pad-capacity refusal');
+  gxSlimFallbackRoutes.clear();
 });
 
 test('explicitFolderTargets resolves Chinese prompts with glued paths, punctuation, and child-folder creation phrases', async (t) => {

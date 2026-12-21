@@ -4015,22 +4015,23 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     }
     // AllDe: 未打开文件夹时以用户主目录为默认根（原先是扩展安装目录），工具集合不再因“无文件夹”降级为仅记忆工具
     // AllDe: 对话自己的工作区优先（面板「对话」标题行的工作区选择，按对话持久化），其次打开的文件夹，最后用户主目录
-    const ocSessionWorkspace = await resolveConversationWorkspace(request?.sessionResource);
+    const rawSessionWorkspace = await resolveConversationWorkspace(request?.sessionResource);
     const ocHomeDir = import_node_os_mm.default.homedir();
     const ocNormDir = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
     const ocIsHomeDir = (p) => Boolean(p && ocNormDir(p) === ocNormDir(ocHomeDir));
     const ocIsFallbackRoot = (p) => Boolean(p && (ocIsHomeDir(p) || /^[a-z]:$/i.test(String(p).replace(/[\\/]+$/, ""))));
-    const ocOpenRoot = folder?.uri.fsPath ?? ocHomeDir;
+    const hasPendingResume = Boolean(parallelScope?.updateTicket?.checkpointId || (isCheckpointResumePrompt(prompt) && checkpointIdFromHistory(chatContext)));
+    const ocSessionWorkspace = (!hasPendingResume && rawSessionWorkspace && ocIsHomeDir(rawSessionWorkspace)) ? void 0 : rawSessionWorkspace;
+    const ocOpenRoot = folder?.uri.fsPath ?? rawSessionWorkspace ?? ocHomeDir;
     const windowRoot = ocSessionWorkspace ?? ocOpenRoot;
     const historyEntries = Array.isArray(chatContext?.history) ? chatContext.history : [];
     const rawRetainedFolder = await retainedFolderTarget(historyEntries, chatTaskOwnerId);
-    const hasPendingResume = Boolean(parallelScope?.updateTicket?.checkpointId || (isCheckpointResumePrompt(prompt) && checkpointIdFromHistory(chatContext)));
     let retainedFolder = (!hasPendingResume && rawRetainedFolder && ocIsHomeDir(rawRetainedFolder)) ? void 0 : rawRetainedFolder;
     const namedFolders = await explicitFolderTargets(branchPlan?.prompt ?? prompt, ocSessionWorkspace ?? retainedFolder ?? windowRoot);
-    if (!hasPendingResume && !ocSessionWorkspace && !retainedFolder && !namedFolders.length && rawRetainedFolder && ocIsHomeDir(rawRetainedFolder)) {
-      for (let hi = historyEntries.length - 1; hi >= Math.max(0, historyEntries.length - 60); hi -= 1) {
+    if (!hasPendingResume && !ocSessionWorkspace && !retainedFolder && !namedFolders.length && ((rawRetainedFolder && ocIsHomeDir(rawRetainedFolder)) || (rawSessionWorkspace && ocIsHomeDir(rawSessionWorkspace)))) {
+      for (let hi = historyEntries.length - 1; hi >= 0; hi -= 1) {
         const hEntry = historyEntries[hi];
-        if (typeof hEntry?.prompt === "string" && hEntry.prompt.trim()) {
+        if (typeof hEntry?.prompt === "string" && /[A-Za-z]:[\\/]|~[\\/]|\\\\/.test(hEntry.prompt)) {
           const recoveredFromPrompt = await explicitFolderTargets(hEntry.prompt, windowRoot);
           const validTarget = recoveredFromPrompt.find((cand) => !ocIsFallbackRoot(cand));
           if (validTarget) {
@@ -5318,6 +5319,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         // hark-auto-retry-20261206: 对话出错后自动重试，和其它步骤一样显示一行进度「自动重试 x/n：原因」
         if (item.type === 'chat_goal') {
           if (goalRun && !token.isCancellationRequested) {
+            try { const ocRest = ocTextToolFilter.flush(); if (ocRest) { stream.markdown(ocRest); if (ocRest.trim()) ocEmittedTurnMarkdown = true; } } catch {}
             closeOpenThinking();
             const receipt = goalRun.trace(item.data);
             if (receipt?.changed) {
