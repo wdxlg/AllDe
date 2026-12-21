@@ -3398,8 +3398,38 @@ window.OC_MP_EXTERNAL_CSS = true;
   }
   // model-picker-unify-20261218：选中的模型只存在 S.modelSel（JSON {vendor,id}，空 = 自动），页面里没有模型下拉；列表是 oc-model-picker.js（Chat 模型列表的同一份实现）
   function modelValueOf(m) { return JSON.stringify({ vendor: m.vendor, id: m.id }); }
-  function validModelValue(v) { if (!v) return ""; if (!S.models || !S.models.length) return v; return S.models.some((m) => modelValueOf(m) === v) ? v : ""; }
-  function selectedModelEntry() { const v = S.modelSel || ""; return v ? (S.models || []).find((m) => modelValueOf(m) === v) : undefined; }
+  function parseModelSel(v) {
+    if (!v || typeof v !== "string") return null;
+    try {
+      const parsed = JSON.parse(v);
+      if (parsed && typeof parsed.vendor === "string" && parsed.vendor && typeof parsed.id === "string" && parsed.id) {
+        return { vendor: parsed.vendor, id: parsed.id };
+      }
+    } catch {}
+    return null;
+  }
+  function validModelValue(v) {
+    const p = parseModelSel(v);
+    return p ? JSON.stringify(p) : "";
+  }
+  function selectedModelEntry() {
+    const v = S.modelSel || "";
+    if (!v) return undefined;
+    const hit = (S.models || []).find((m) => modelValueOf(m) === v);
+    if (hit) {
+      store.set("modelMeta:" + (S.chatKey || "draft"), JSON.stringify({ vendor: hit.vendor, id: hit.id, name: hit.name || hit.id, identifier: hit.identifier || modelValueOf(hit) }));
+      return hit;
+    }
+    const p = parseModelSel(v);
+    if (!p) return undefined;
+    let savedName = "";
+    try {
+      const meta = JSON.parse(store.get("modelMeta:" + (S.chatKey || "draft"), "") || "null");
+      if (meta && meta.vendor === p.vendor && meta.id === p.id && meta.name) savedName = String(meta.name);
+    } catch {}
+    if (!savedName) savedName = modelNameOf(`${p.vendor}/${p.id}`) || p.id;
+    return { vendor: p.vendor, id: p.id, name: savedName, identifier: modelValueOf(p), _gone: Boolean(S.models && S.models.length) };
+  }
   function canPickModel() { return !!PERMS.list && permHas("chat.view") && permHas("chat.mode"); }
   function canManageProviders() { return !!PERMS.list && ["webviews", "ide.commands", "ide.settings"].every(permHas); }
   function chosenModel() { const v = canPickModel() && S.modelSel; if (!v) return undefined; try { return JSON.parse(v); } catch { return undefined; } }
@@ -3480,21 +3510,41 @@ window.OC_MP_EXTERNAL_CSS = true;
     if (!refresh && window.OcModelPicker.isOpen()) { window.OcModelPicker.close(); return; }
     if (!refresh) void loadModels();
     const owner = viewToken();
-    const pick = (v) => { if (!sameView(owner)) return; S.modelSel = v; store.set("model:" + (owner.key || "draft"), v); updateModelStatus(); updateEffort(); };
+    const pick = (v, mObj) => {
+      if (!sameView(owner)) return;
+      S.modelSel = v;
+      store.set("model:" + (owner.key || "draft"), v);
+      if (mObj && mObj.vendor && mObj.id) {
+        store.set("modelMeta:" + (owner.key || "draft"), JSON.stringify({ vendor: mObj.vendor, id: mObj.id, name: mObj.name || mObj.id, identifier: mObj.identifier || v }));
+      }
+      updateModelStatus();
+      updateEffort();
+    };
     const cur = selectedModelEntry();
+    const pickerModels = (S.models || []).map((m) => ({ ...m, identifier: m.identifier || modelValueOf(m) }));
+    const curIdent = cur ? (modelValueOf(cur)) : "";
+    const curInPool = cur ? pickerModels.find((m) => modelValueOf(m) === curIdent) : null;
     window.OcModelPicker.open({
       anchor: a,
-      models: (S.models || []).map((m) => ({ ...m, identifier: m.identifier || modelValueOf(m) })),
-      selected: cur ? (cur.identifier || modelValueOf(cur)) : "",
+      models: pickerModels,
+      selected: curInPool ? curInPool.identifier : (cur ? cur.identifier : ""),
+      ...(cur && !curInPool ? { selectedModel: { identifier: cur.identifier, vendor: cur.vendor, id: cur.id, name: cur.name || cur.id } } : {}),
       extras: [{ key: "auto", label: "自动", description: "本对话模型或默认模型" + (dm ? "：" + dm : "") }],
       extraSelected: S.modelSel ? undefined : "auto",
-      onSelect: (m) => pick(modelValueOf(m)),
+      onSelect: (m) => pick(modelValueOf(m), m),
       onExtra: () => pick(""),
       onManage: canManageProviders()
         ? () => openManagePanel("allde.manageProviders", "allde.providers", "模型提供商", "server") : undefined
     });
   }
-  function updateModelStatus() { const m = selectedModelEntry(), name = m ? m.name || m.id : ""; $("model-label").textContent = name || (sessionModelName() || "自动"); $("model-label").parentElement.title = "选择模型（" + (name || "本对话模型或默认模型") + "）"; $("sb-model").innerHTML = ICO.chat; $("sb-model").appendChild(el("span", "", name || "默认模型")); }
+  function updateModelStatus() {
+    const m = selectedModelEntry(), name = m ? (m.name || m.id) : "";
+    const gone = Boolean(m && m._gone);
+    $("model-label").textContent = name ? (gone ? name + "（不可用）" : name) : (sessionModelName() || "自动");
+    $("model-label").parentElement.title = gone ? ("该模型已不存在或已下线（未自动切换）：" + name) : ("选择模型（" + (name || "本对话模型或默认模型") + "）");
+    $("sb-model").innerHTML = ICO.chat;
+    $("sb-model").appendChild(el("span", "", name ? (gone ? name + "（不可用）" : name) : "默认模型"));
+  }
   function showAux(which) {
     if (which === "bridge") which = "chat";
     S.aux = which; store.set("aux", which);

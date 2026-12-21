@@ -271,7 +271,7 @@ export function registerAutomationWorkbench(context,bridge,output){
     let agents=[],limits={},limitInfo={};try{agents=teamAgents(id,value).map(a=>({id:a.id,memberId:a.memberId,nodeId:a.nodeId,name:a.name,index:a.nodeIndex,count:a.nodeCount}));for(const m of teamMembers(id)){/* null = 不限 */limits[m.id]=memberEffectiveParallel(m);limitInfo[m.id]=memberParallelInfo(m);}}catch{}
     const taskLive={};for(const m of value.chat)if(m.kind==='task'&&m.taskId&&!taskLive[m.taskId]){const l=slimTaskLive(taskLiveOf(m.taskId));if(l)taskLive[m.taskId]=l;}
     let slashCommands=[];try{slashCommands=listCollabSlashCommands(teamDraftRoot(id,value)||teamRoot(id));}catch{}
-    return {agents,limits,limitInfo,ports,taskLive,threads:value.threads||[],groupTitle:value.groupTitle||'',groupHidden:!!value.groupHidden&&(value.threads||[]).length>0,groups:value.groups||[],collapsed:value.collapsed||[],nodes:value.nodes,avatars:teamAvatars(),edges:value.edges,chat:value.chat,settings:value.settings,rules:value.rules||'',chatRoots:value.chatRoots||{},chatPerms:value.chatPerms||{},chatPermRules:value.chatPermRules||{},chatSubagents:value.chatSubagents||{},chatToolsOff:value.chatToolsOff||[],chatUsage:value.chatUsage||{},hasCheckpoints:Object.keys(value.chatCheckpoints||{}),pendingInteractions:collabInteractions.listForTeam(id),slashCommands,aiTitle:isAiTitleEnabled(),permGlobal:chatPermGlobal(),chatSandbox:value.chatSandbox||{},chatPersona:value.chatPersona||{},draft:{root:value.draft?.root||'',perm:value.draft?.perm||'',permEffective:teamDraftPerm(value),sandbox:teamDraftSandbox(value),sandboxCustom:typeof value.draft?.sandbox==='boolean',subagents:normalizeCollabSubagentOptions(value.draft?.subagents)},startedChannels:[...new Set([...Object.keys(value.chatCfgAt||{}),...(value.chat||[]).map(m=>m.channel||'group')])].filter(ch=>!String(ch).startsWith('sub:')),personas:(()=>{try{const st=service.read(),lib=Array.isArray(st.personaLibrary)?st.personaLibrary:[];return {library:lib.map(x=>({id:x.id,name:x.name})),draft:teamCollabDraftPersona()};}catch{return {library:[],draft:''};}})(),sandbox:teamDraftSandbox(value),recentRoots:recentRoots(id,value),rootDefault:teamDraftRoot(id,value),rootOpen:teamRoot(id),permScope:permScope(),mode:value.mode,subagents,busy:teamBusy.get(id)||null,presets:[]};}
+    return {agents,limits,limitInfo,ports,taskLive,threads:value.threads||[],groupTitle:value.groupTitle||'',groupHidden:!!value.groupHidden&&(value.threads||[]).length>0,groups:value.groups||[],collapsed:value.collapsed||[],nodes:value.nodes,avatars:teamAvatars(),edges:value.edges,chat:value.chat,settings:value.settings,rules:value.rules||'',chatRoots:value.chatRoots||{},chatPerms:value.chatPerms||{},chatFileScope:value.chatFileScope||{},chatPermRules:value.chatPermRules||{},chatSubagents:value.chatSubagents||{},chatToolsOff:value.chatToolsOff||[],chatUsage:value.chatUsage||{},hasCheckpoints:Object.keys(value.chatCheckpoints||{}),pendingInteractions:collabInteractions.listForTeam(id),slashCommands,aiTitle:isAiTitleEnabled(),permGlobal:chatPermGlobal(),chatSandbox:value.chatSandbox||{},chatPersona:value.chatPersona||{},draft:{root:value.draft?.root||'',perm:value.draft?.perm||'',permEffective:teamDraftPerm(value),sandbox:teamDraftSandbox(value),sandboxCustom:typeof value.draft?.sandbox==='boolean',fileScope:teamDraftFileScope(value),persona:teamDraftPersona(value),subagents:normalizeCollabSubagentOptions(value.draft?.subagents)},startedChannels:[...new Set([...Object.keys(value.chatCfgAt||{}),...(value.chat||[]).map(m=>m.channel||'group')])].filter(ch=>!String(ch).startsWith('sub:')),personas:(()=>{try{const st=service.read(),lib=Array.isArray(st.personaLibrary)?st.personaLibrary:[];return {library:lib.map(x=>({id:x.id,name:x.name})),draft:teamDraftPersona(value)};}catch{return {library:[],draft:''};}})(),sandbox:teamDraftSandbox(value),recentRoots:recentRoots(id,value),rootDefault:teamDraftRoot(id,value),rootOpen:teamRoot(id),permScope:teamDraftFileScope(value),mode:value.mode,subagents,busy:teamBusy.get(id)||null,presets:[]};}
   /* collab-instances: 每个画布节点是一个独立的人（实例）。同一成员有多个节点时叫「名字#n」（n 按节点创建顺序）；
      实例 id = 节点 ID，memberId 指回成员模板（模型 / 提示词 / 工具 / 设置都从成员来）。不在画布上的成员仍以成员 ID 出现，只能私聊。 */
   function teamAgents(id,team){team=team||teamLoad(id);const out=[];for(const m of teamMembers(id)){const ks=teamMemberNodes(team,m.id);if(!ks.length){out.push({...m,memberId:m.id,nodeId:null,onBoard:false,baseName:m.name,nodeIndex:0,nodeCount:0});continue;}ks.forEach((k,i)=>out.push({...m,id:k,memberId:m.id,nodeId:k,onBoard:true,baseName:m.name,nodeIndex:i+1,nodeCount:ks.length,name:ks.length>1?m.name+'#'+(i+1):m.name}));}return out;}
@@ -673,7 +673,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         mcpTools,
         localTools,
         workspaceRoot:wsRoot,
-        workspaceScope:permScope(),
+        workspaceScope:chatFileScope(tid,channel,team),
         permMode,
         sandboxEnabled:sbOn,
         subagentOpts:quiet?{enabled:false}:chSubOpts,
@@ -727,7 +727,10 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
   /* chat-wsroot: 每个对话（群聊 / 私聊 / 子代理）可以单独改工作区；没改过 = 跟随外部（协作绑定的项目）。子代理没单独改时跟随创建它的那个对话。
      权限是通用的：就是底栏那个「MCP: 项目 / 临时」模式。项目模式下文件路径被限制在本对话工作区内，临时模式不限制；相对路径一律按本对话工作区解析。 */
   /* collab-file-scope: 协作的文件访问范围单独设置（allde.collab.fileScope：整机 / 工作区 / 只读），不再跟随 MCP 的 bridge.workspaceScope。 */
-  const permScope=()=>{try{const v=vscode.workspace.getConfiguration('allde').get('collab.fileScope','device');return v==='workspace'||v==='readonly'?v:'device';}catch{return 'device';}};
+  const permScopeGlobal=()=>{try{const v=vscode.workspace.getConfiguration('allde').get('collab.fileScope','device');return v==='workspace'||v==='readonly'?v:'device';}catch{return 'device';}};
+  const teamDraftFileScope=team=>(team?.draft?.fileScope==='workspace'||team?.draft?.fileScope==='readonly'||team?.draft?.fileScope==='device')?team.draft.fileScope:permScopeGlobal();
+  function chatFileScope(id,channel,team){team=team||teamLoad(id);const m=team.chatFileScope||{};if(m[channel])return m[channel];const pc=teamParentCh(team,channel);if(pc&&m[pc])return m[pc];return teamDraftFileScope(team);}
+  const permScope=()=>permScopeGlobal();
   function chatRoot(id,channel,team){team=team||teamLoad(id);const r=team.chatRoots||{};if(r[channel])return r[channel];if(String(channel).startsWith('sub:')){const s=(team.subagents||[]).find(x=>x.id===String(channel).slice(4));if(s?.channel&&r[s.channel])return r[s.channel];}return teamDraftRoot(id,team);}
   /* collab-perm-20261126: 每个对话自己的工具权限（同 Chat 的「权限」：每次询问 / 自动允许 / 全自动 / 只读）。没单独设 = 跟随 Chat 的全局设置 allde.chat.permissionMode；
      子代理没单独设时跟随创建它的对话。「隔离沙箱」与 Chat 是同一个设置（Windows：chat.agent.sandbox.enabledWindows）。 */
@@ -741,9 +744,10 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
   const teamDraftRoot=(id,team)=>team?.draft?.root||teamRoot(id);
   const teamDraftPerm=team=>team?.draft?.perm||chatPermGlobal();
   const teamDraftSandbox=team=>typeof team?.draft?.sandbox==='boolean'?team.draft.sandbox:sandboxOn();
+  const teamDraftPersona=team=>typeof team?.draft?.persona==='string'?team.draft.persona:teamCollabDraftPersona();
   const teamParentCh=(team,channel)=>{if(!String(channel).startsWith('sub:'))return '';const s=(team.subagents||[]).find(x=>x.id===String(channel).slice(4));return s?.channel||'';};
   function chatSandbox(id,channel,team){team=team||teamLoad(id);const m=team.chatSandbox||{};if(typeof m[channel]==='boolean')return m[channel];const pc=teamParentCh(team,channel);if(pc&&typeof m[pc]==='boolean')return m[pc];return teamDraftSandbox(team);}
-  function chatPersonaOf(id,channel,team){team=team||teamLoad(id);const m=team.chatPersona||{};if(typeof m[channel]==='string')return m[channel];const pc=teamParentCh(team,channel);if(pc&&typeof m[pc]==='string')return m[pc];return undefined;}
+  function chatPersonaOf(id,channel,team){team=team||teamLoad(id);const m=team.chatPersona||{};if(typeof m[channel]==='string')return m[channel];const pc=teamParentCh(team,channel);if(pc&&typeof m[pc]==='string')return m[pc];return typeof team?.draft?.persona==='string'?team.draft.persona:undefined;}
   function chatSubagentsOf(id,channel,team,memberSub=null){
     team=team||teamLoad(id);
     const m=team.chatSubagents||{};
@@ -761,11 +765,12 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
   function teamChannelStarted(team,channel){if(team?.chatCfgAt?.[channel])return true;return (team?.chat||[]).some(m=>(m.channel||'group')===channel);}
   function teamCollabDraftPersona(){try{const st=service.read(),lib=Array.isArray(st.personaLibrary)?st.personaLibrary:[],id=st.personaSelection?.collab;return typeof id==='string'&&lib.some(x=>x.id===id)?id:'';}catch{return '';}}
   function teamFreezeChannel(id,team,channel){if(!channel||String(channel).startsWith('sub:'))return false;team.chatCfgAt=team.chatCfgAt||{};if(team.chatCfgAt[channel])return false;
-    team.chatRoots=team.chatRoots||{};team.chatPerms=team.chatPerms||{};team.chatSandbox=team.chatSandbox||{};team.chatPersona=team.chatPersona||{};team.chatSubagents=team.chatSubagents||{};
+    team.chatRoots=team.chatRoots||{};team.chatPerms=team.chatPerms||{};team.chatSandbox=team.chatSandbox||{};team.chatPersona=team.chatPersona||{};team.chatSubagents=team.chatSubagents||{};team.chatFileScope=team.chatFileScope||{};
     if(!team.chatRoots[channel]){const r=teamDraftRoot(id,team);if(r)team.chatRoots[channel]=r;}
     if(!team.chatPerms[channel])team.chatPerms[channel]=teamDraftPerm(team);
     if(typeof team.chatSandbox[channel]!=='boolean')team.chatSandbox[channel]=teamDraftSandbox(team);
-    if(typeof team.chatPersona[channel]!=='string')team.chatPersona[channel]=teamCollabDraftPersona();
+    if(typeof team.chatPersona[channel]!=='string')team.chatPersona[channel]=teamDraftPersona(team);
+    if(!team.chatFileScope[channel])team.chatFileScope[channel]=teamDraftFileScope(team);
     if(!team.chatSubagents[channel]&&team.draft?.subagents)team.chatSubagents[channel]=normalizeCollabSubagentOptions(team.draft.subagents);
     team.chatCfgAt[channel]=Date.now();return true;}
   function teamFreezeOld(id,team){if(team.cfgFrozenV1)return false;const chans=new Set();for(const m of team.chat||[]){const ch=m.channel||'group';if(!String(ch).startsWith('sub:'))chans.add(ch);}for(const ch of chans)teamFreezeChannel(id,team,ch);team.cfgFrozenV1=1;return true;}
@@ -794,30 +799,30 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
     if(pick==='本对话始终允许'){try{const v=teamLoad(member.__teamId);v.chatPerms=v.chatPerms||{};v.chatPerms[member.__channel]='auto';teamSave(member.__teamId,v);member.__perm='auto';postAll();}catch{}return;}
     if(pick!=='允许')throw Error(`用户拒绝了${what}（${name}）。不要重试同一个操作；换个做法，或者说明需要什么、等用户决定。`);}
   const rootIn=(root,p)=>{const a=path.resolve(root),b=path.resolve(p),w=process.platform==='win32';const A=w?a.toLowerCase():a,B=w?b.toLowerCase():b;return B===A||B.startsWith(A.endsWith(path.sep)?A:A+path.sep);};
-  function rootFixArgs(member,def,input){const root=member?.__root,bareDef=String(def?.name||'').split('__').pop().replace(/^mcp_[^_]+_/,'');if(!root||def?.via==='local'||!input||typeof input!=='object'||/^desktop_/.test(bareDef))return input;/* hark-winctl */const strict=permScope()==='workspace',out={...input};
+  function rootFixArgs(member,def,input){const root=member?.__root,bareDef=String(def?.name||'').split('__').pop().replace(/^mcp_[^_]+_/,'');if(!root||def?.via==='local'||!input||typeof input!=='object'||/^desktop_/.test(bareDef))return input;/* hark-winctl */const strict=(member?.__fileScope||permScope())==='workspace',out={...input};
     const PK=/(^|_)(path|paths|file|files|filename|filepath|dir|dirs|directory|cwd|workdir|folder|root|dest|destination|source|src|target|output|uri)$|Path$|File$|Dir$/i,CK=/^(command|cmd|script|commandline|command_line)$/i;
     const isAbs=v=>path.isAbsolute(v)||/^[A-Za-z]:[\\/]/.test(v);const fix=(k,v)=>{if(typeof v!=='string'||!v||v.length>2000||/[\n\r]/.test(v)||/^[a-z][a-z0-9+.-]+:\/\//i.test(v))return v;if(v.startsWith('file://'))return v;const abs=isAbs(v)?v:path.resolve(root,v);if(strict&&!rootIn(root,abs))throw Error(`「${k}」的路径 ${v} 在本对话工作区（${root}）之外；当前权限是「项目」模式，只能操作工作区内的文件。`);return abs;};
     for(const [k,v] of Object.entries(out)){if(PK.test(k)){if(Array.isArray(v))out[k]=v.map(x=>fix(k,x));else out[k]=fix(k,v);}
       else if(strict&&CK.test(k)&&typeof v==='string'){for(const m of v.match(/[A-Za-z]:[\\/][^\s"'`|&;<>]*/g)||[])if(!rootIn(root,m))throw Error(`命令里的路径 ${m} 在本对话工作区（${root}）之外；当前权限是「项目」模式。`);}
       else if(strict&&k==='patch'&&typeof v==='string'){for(const m of v.matchAll(/^\*\*\* (?:Update|Add|Delete) File:\s*(.+)$/gm)){const pt=m[1].trim(),abs=isAbs(pt)?pt:path.resolve(root,pt);if(!rootIn(root,abs))throw Error(`补丁里的路径 ${pt} 在本对话工作区（${root}）之外；当前权限是「项目」模式。`);}}}
     const props=def?.inputSchema?.properties||{};for(const k of ['cwd','workdir','working_directory','workingDirectory'])if(k in props&&!out[k])out[k]=root;return out;}
-  function rootLine(id,tools,root){const r=root||teamRoot(id);return r?`\n工作区目录（本对话）：${r}。说「工作区」就是指这里；${permScope()==='workspace'?'当前权限只允许操作这个目录里的文件；':''}${tools?'用工具读写文件时一律写这个目录下的绝对路径，不要用相对路径（相对路径会落到别处，比如桌面）。':''}`:'';}
+  function rootLine(id,tools,root,scopeOverride){const r=root||teamRoot(id);const effScope=scopeOverride||permScope();return r?`\n工作区目录（本对话）：${r}。说「工作区」就是指这里；${effScope==='workspace'?'当前权限只允许操作这个目录里的文件；':''}${tools?'用工具读写文件时一律写这个目录下的绝对路径，不要用相对路径（相对路径会落到别处，比如桌面）。':''}`:'';}
   async function subAsk(parent,sub,cts,teamId){
     /* hark-subteam-20261129: 子代理用它所属团队（发起时的团队）的目录、权限和工具，不跟着当前选中的团队走 */
     const tid=teamId||parent?.__teamId||selected.collaboration;
     const team=teamLoad(tid);
     parent=portsEffective(tid,parent,team);
     const ch='sub:'+sub.id;
-    const wsRoot=chatRoot(tid,ch,team),permMode=chatPerm(tid,ch,team),sbOn=chatSandbox(tid,ch,team);
+    const wsRoot=chatRoot(tid,ch,team),permMode=chatPerm(tid,ch,team),sbOn=chatSandbox(tid,ch,team),fScope=chatFileScope(tid,ch,team);
     let mcpTools=[];try{mcpTools=(await chatToolsFor(team,parent)).filter(t=>t?.name!=='send_notification');}catch{}
-    parent={...parent,__tools:mcpTools,__root:wsRoot,__perm:permMode,__channel:ch,__teamId:tid};
+    parent={...parent,__tools:mcpTools,__root:wsRoot,__perm:permMode,__fileScope:fScope,__channel:ch,__teamId:tid};
     const hist=sub.history||[],cur=hist.at(-1),fromUser=cur?.role==='user';
     const convHist=hist.slice(0,-1).slice(-20).map(h=>({
       role:h.role==='sub'?'assistant':'user',
       content:h.role==='sub'?String(h.text||''):`[${h.role==='parent'?parent.name:'用户'}] ${String(h.text||'')}`
     }));
     const systemPrompt=`你是「${parent.name}」（${parent.roleName}）临时创建的子代理「${sub.name}」。你只对 ${parent.name} 和当前对话的用户负责，看不到群聊，也不能再创建新的子代理或给别人派任务。
-你可以直接调用全部可用工具（读取/搜索代码、修改文件、执行命令、MCP 工具、技能与自定义工具）真正完成工作。不要调用系统通知工具打扰用户，直接把结果交回即可。${rootLine(tid,true,wsRoot)}
+你可以直接调用全部可用工具（读取/搜索代码、修改文件、执行命令、MCP 工具、技能与自定义工具）真正完成工作。不要调用系统通知工具打扰用户，直接把结果交回即可。${rootLine(tid,true,wsRoot,fScope)}
 直接完成交代的工作，最后给出清楚、可直接使用的结果。`;
     const userPrompt=`${fromUser?'用户直接对你说':parent.name+' 交代给你'}：\n${cur?.text||sub.task}`;
     const live={text:'',trace:[],at:Date.now()};subLive.set(sub.id,live);let tick=0;
@@ -834,7 +839,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         mcpTools,
         localTools:[],
         workspaceRoot:wsRoot,
-        workspaceScope:permScope(),
+        workspaceScope:fScope,
         permMode,
         sandboxEnabled:sbOn,
         subagentOpts:{enabled:false},
@@ -1352,14 +1357,16 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
       case 'teamSandbox':{/* session-cfg-20261127: 「隔离沙箱」也按对话：有消息的对话只改它自己；新对话改团队外部配置（不再改 Chat 的全局开关） */const value=teamLoad(id),ch=String(input?.channel||'group').slice(0,120);
         if(String(ch).startsWith('sub:')||teamChannelStarted(value,ch)){const tgt=teamParentCh(value,ch)||ch;teamFreezeChannel(id,value,tgt);value.chatSandbox=value.chatSandbox||{};value.chatSandbox[tgt]=!chatSandbox(id,tgt,value);teamSave(id,value);postAll();return {sandbox:chatSandbox(id,ch,value)};}
         value.draft={...(value.draft||{}),sandbox:!teamDraftSandbox(value)};teamSave(id,value);postAll();return {sandbox:teamDraftSandbox(value),draft:true};}
-      case 'teamChatPersona':{/* session-cfg-20261127: 对话的人设（成员没单独指定人设时用）。新对话改协作默认人设（外部）；有消息的对话只改它自己 */let value=teamLoad(id),ch=String(input?.channel||'group').slice(0,120);
+      case 'teamChatPersona':{/* session-cfg-20261127: 对话的人设（成员没单独指定人设时用）。新对话只改本团队的新对话默认人设（不改其它团队）；有消息的对话只改它自己 */let value=teamLoad(id),ch=String(input?.channel||'group').slice(0,120);
         if(input?.manage){await vscode.commands.executeCommand('allde.persona.manage',typeof input.id==='string'?input.id:'');return {ok:true};}
         const pid=typeof input?.id==='string'?input.id:'';const st=service.read(),lib=Array.isArray(st.personaLibrary)?st.personaLibrary:[];if(pid&&!lib.some(x=>x.id===pid))throw Error('人设不存在。');
         const tgt=teamParentCh(value,ch)||ch;
         if(teamChannelStarted(value,tgt)){teamFreezeChannel(id,value,tgt);value.chatPersona=value.chatPersona||{};value.chatPersona[tgt]=pid;teamSave(id,value);postAll();return {id:pid};}
-        if(pid!==teamCollabDraftPersona())await service.setSurfacePersona('collab',pid,st.personaSelectionVersion||0);/* hark-r3-20261129: 等待保存人设期间可能有新消息写入——重新读取后再改、再保存（teamSave 还会在锁内与磁盘三方合并） */value=teamLoad(id);if(value.chatPersona&&tgt in value.chatPersona){delete value.chatPersona[tgt];teamSave(id,value);}postAll();return {id:pid,draft:true};}
+        value.draft={...(value.draft||{}),persona:pid};if(value.chatPersona&&tgt in value.chatPersona)delete value.chatPersona[tgt];teamSave(id,value);postAll();return {id:pid,draft:true};}
       case 'teamRevealRoot':{const p=String(input?.path||'');if(!p||!fs.existsSync(p))throw Error('目录不存在：'+p);await vscode.commands.executeCommand('revealFileInOS',vscode.Uri.file(p));return {ok:true};}
-      case 'teamPermScope':{const next=input?.scope==='workspace'||input?.scope==='readonly'?input.scope:'device';await vscode.workspace.getConfiguration('allde').update('collab.fileScope',next,vscode.ConfigurationTarget.Global);postAll();return {scope:permScope()};}
+      case 'teamPermScope':{let value=teamLoad(id),ch=String(input?.channel||'group').slice(0,120);const next=input?.scope==='workspace'||input?.scope==='readonly'?input.scope:'device';const tgt=teamParentCh(value,ch)||ch;
+        if(teamChannelStarted(value,tgt)){teamFreezeChannel(id,value,tgt);value.chatFileScope=value.chatFileScope||{};value.chatFileScope[tgt]=next;teamSave(id,value);postAll();return {scope:next};}
+        value.draft={...(value.draft||{}),fileScope:next};if(value.chatFileScope&&tgt in value.chatFileScope)delete value.chatFileScope[tgt];teamSave(id,value);postAll();return {scope:next,draft:true};}
       case 'teamAttachContext':{return {items:await chatPickContext()};}
       case 'teamCtxState':return await ctxState();
       case 'teamCtxSearch':return await ctxSearch(input?.q);
@@ -1510,7 +1517,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         const body=text.replace(/^\s*#任务.*$/gm,'');let targets=dmTarget?[dmTarget.id]:teamMentions(body,members).map(m=>m.id);const mentionedByUser=!dmTarget&&targets.length>0;
         if(!input._pushed)teamPush(id,{from:'user',kind:'chat',text,channel,to:dmTarget?[]:targets,...(savedAtt.length?{attachments:savedAtt}:{})});
         if(!input._pushed&&channel.startsWith('t:')){try{const v=teamLoad(id),t=(v.threads||[]).find(x=>'t:'+x.id===channel);if(t&&!t.title){const quickTitle=body.replace(/(^|\s)@\S+/g,' ').replace(/\s+/g,' ').trim().slice(0,28)||'新对话';t.title=quickTitle;teamSave(id,v);
-          if(isAiTitleEnabled()){const pickM=members.find(m=>m.enabled&&m.kind==='api'&&m.model);void generateCollabAiTitle({context,bridge,modelRef:pickM?.model,firstMessage:body}).then(aiT=>{if(!aiT)return;const v2=teamLoad(id),t2=(v2.threads||[]).find(x=>'t:'+x.id===channel);if(t2&&(!t2.title||t2.title===quickTitle)){t2.title=aiT;teamSave(id,v2);postAll();}}).catch(()=>{});}
+          if(isAiTitleEnabled()){const pickM=members.find(m=>m.enabled&&m.kind==='api'&&m.model);void generateCollabAiTitle(pickM?.model,body).then(aiT=>{if(!aiT)return;const v2=teamLoad(id),t2=(v2.threads||[]).find(x=>'t:'+x.id===channel);if(t2&&(!t2.title||t2.title===quickTitle)){t2.title=aiT;teamSave(id,v2);postAll();}}).catch(()=>{});}
         }}catch{}}
         for(const [target,title,goal] of tasks)await teamCreateTask(id,target,title,goal,'user',channel);
         if(dmTarget&&!body.trim()&&!savedAtt.length)targets=[];

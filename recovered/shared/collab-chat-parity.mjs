@@ -1471,14 +1471,18 @@ export async function buildCollabToolGroups({ bridge, workspaceRoot, team }) {
 // 6. AI Auto-Title & Context Compaction Helpers
 // ---------------------------------------------------------------------------
 export function isAiTitleEnabled() {
-  try { return vscode.workspace.getConfiguration('allde.chat').get('aiTitle', false) === true; }
-  catch { return false; }
+  try {
+    const collabCfg = vscode.workspace.getConfiguration('allde.collaboration');
+    const inspect = collabCfg.inspect?.('aiTitle');
+    const explicit = inspect?.workspaceFolderValue ?? inspect?.workspaceValue ?? inspect?.globalValue;
+    if (typeof explicit === 'boolean') return explicit;
+    return vscode.workspace.getConfiguration('allde.chat').get('aiTitle', false) === true;
+  } catch { return false; }
 }
 
 export async function toggleAiTitleSetting() {
-  const cfg = vscode.workspace.getConfiguration('allde.chat');
-  const next = cfg.get('aiTitle', false) !== true;
-  await cfg.update('aiTitle', next, vscode.ConfigurationTarget.Global);
+  const next = !isAiTitleEnabled();
+  await vscode.workspace.getConfiguration('allde.collaboration').update('aiTitle', next, vscode.ConfigurationTarget.Global);
   return next;
 }
 
@@ -1490,16 +1494,20 @@ export function ocResolveFollowChatModel(ref) {
   throw Error('成员设为「跟随 Chat 当前模型」，但 Chat 还没用过模型；先在 Chat 里发一条消息，或给成员选一个具体模型。');
 }
 
-export async function generateCollabAiTitle(modelRef, userPrompt) {
+export async function generateCollabAiTitle(modelRefOrOpts, userPromptArg) {
+  let modelRef = modelRefOrOpts;
+  let userPrompt = userPromptArg;
+  if (modelRefOrOpts && typeof modelRefOrOpts === 'object' && ('firstMessage' in modelRefOrOpts || 'modelRef' in modelRefOrOpts)) {
+    modelRef = modelRefOrOpts.modelRef;
+    userPrompt = modelRefOrOpts.firstMessage ?? userPromptArg;
+  }
   try { modelRef = ocResolveFollowChatModel(modelRef); } catch { modelRef = null; }
-  if (!isAiTitleEnabled()) return '';
+  if (!isAiTitleEnabled() || !modelRef?.vendor || !modelRef?.id) return '';
   const clean = String(userPrompt || '').replace(/<[^>]+>[\s\S]*?<\/[^>]+>/g, '').trim();
   if (!clean) return '';
   try {
-    let models = [];
-    if (modelRef?.vendor) models = await vscode.lm.selectChatModels({ vendor: modelRef.vendor });
-    let lm = models.find(m => m.id === modelRef?.id) || models[0];
-    if (!lm) lm = (await vscode.lm.selectChatModels({ vendor: 'allde' }))[0];
+    const models = await vscode.lm.selectChatModels({ vendor: modelRef.vendor });
+    const lm = models.find(m => m.id === modelRef.id);
     if (!lm) return '';
     const cts = new vscode.CancellationTokenSource();
     const timer = setTimeout(() => cts.cancel(), 18000);
@@ -1575,7 +1583,7 @@ async function buildEngineSubagentProfiles(engine, opts) {
     out.push({ name: p.name, displayName: p.displayName, description: String(p.description || ''), kind: p.kind === 'tool' ? 'tool' : 'agent',
       toolKind: p.toolKind, toolLabel: p.toolLabel, systemPrompt: p.systemPrompt, toolsMode: p.toolsMode, tools: p.tools, canCall: p.canCall,
       maxActive: p.maxActive, timeoutSec: p.timeoutSec, reasoningEffort: p.reasoningEffort,
-      ...(runtime || p.kind === 'tool' && p.model ? { runtime, modelRef: p.model } : {}) });
+      ...(runtime || p.model && (p.kind === 'tool' || useCustomProfileModels) ? { runtime, modelRef: p.model } : {}) });
   }
   return out.length ? { subagentProfiles: out } : {};
 }
@@ -1603,30 +1611,27 @@ async function buildCollabSubagentModelChoices(engine, defaultModelConfigs) {
 
 export async function buildEngineSubagentParams(engine, rawOpts, parentModelRef) {
   const opts = normalizeCollabSubagentOptions(rawOpts);
-  let defaultModelConfigs = {};
-  try {
-    const sessOpts = await vscode.commands.executeCommand('allde.chat.sessionSubagentOptions');
-    if (sessOpts?.defaultModelConfigs && typeof sessOpts.defaultModelConfigs === 'object') defaultModelConfigs = sessOpts.defaultModelConfigs;
-  } catch {}
   const profileParams = await buildEngineSubagentProfiles(engine, opts);
   if (!opts.enabled) return { subagents: false, ...profileParams };
   let subagentModel;
-  const fixedCfg = opts.modelConfig && Object.keys(opts.modelConfig).length
-    ? opts.modelConfig
-    : (opts.model ? defaultModelConfigs[`${opts.model.vendor}/${opts.model.id}`] ?? defaultModelConfigs[opts.model.id] : void 0);
+  let subagentModelUnavailable;
+  const fixedCfg = opts.modelConfig && Object.keys(opts.modelConfig).length ? opts.modelConfig : void 0;
   if (opts.modelMode === 'fixed' && opts.model && (opts.model.vendor !== parentModelRef?.vendor || opts.model.id !== parentModelRef?.id || (fixedCfg && Object.keys(fixedCfg).length))) {
     try {
       const { label, ...rt } = await engine.resolveModel(opts.model, fixedCfg);
       subagentModel = rt;
-    } catch {}
+    } catch {
+      subagentModelUnavailable = opts.model.name || opts.model.id;
+    }
   }
-  const choices = opts.modelMode === 'auto' ? await buildCollabSubagentModelChoices(engine, defaultModelConfigs) : [];
+  const choices = opts.modelMode === 'auto' ? await buildCollabSubagentModelChoices(engine, {}) : [];
   return {
     ...profileParams,
     subagentModelMode: opts.modelMode,
     ...(opts.maxDepth !== 1 ? { subagentMaxDepth: opts.maxDepth } : {}),
     ...(opts.maxActive ? { subagentMaxActive: opts.maxActive } : {}),
     ...(subagentModel ? { subagentModel } : {}),
+    ...(subagentModelUnavailable ? { subagentModelUnavailable } : {}),
     ...(choices.length ? { subagentModelChoices: choices } : {}),
     ...(parentModelRef?.vendor && parentModelRef?.id ? { subagentParentRoute: { provider: parentModelRef.vendor, model: parentModelRef.id } } : {})
   };
@@ -2078,7 +2083,11 @@ export async function runCollabMemberTurn({
         await engine.resolveModel(modelRef);
         canResolve = true;
       } catch {
-        canResolve = false;
+        if (member?.fallbackModel?.vendor && member?.fallbackModel?.id) {
+          try { await engine.resolveModel(member.fallbackModel); canResolve = true; } catch { canResolve = false; }
+        } else {
+          canResolve = false;
+        }
       }
       if (canResolve) {
         usedEngine = true;

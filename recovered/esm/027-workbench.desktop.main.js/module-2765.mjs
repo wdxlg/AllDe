@@ -139,6 +139,9 @@ function ocWsMap(storage) {
 function ocTemporaryState(resource) {
   return resource && ocCfgEnv.chatService?.getSession(ocToResource(resource))?._ocTemporaryState;
 }
+globalThis.__ocChatTemporaryState = (resource) => {
+  try { return ocTemporaryState(resource); } catch { return void 0; }
+};
 function ocGetSessionWorkspace(storage, resource) {
   const temp = ocTemporaryState(resource);
   if (temp) return temp.workspace;
@@ -253,15 +256,39 @@ function ocPermCleanMap(value2, free) {
   if (value2 && typeof value2 === "object" && !Array.isArray(value2)) for (const [key, v] of Object.entries(value2)) if (!(free && free.has(key)) && ocNormalizePermission(v)) out[key] = v;
   return out;
 }
-function ocNormalizeSessionPerm(perm) {
+var OC_FILE_SCOPE_SETTING = "allde.chat.fileScope";
+var OC_CTXEDIT_SETTING = "allde.chat.contextEditing";
+function ocNormalizeFileScopeValue(v) {
+  return v === "device" || v === "readonly" ? v : "workspace";
+}
+function ocNormalizeSessionPerm(perm, fallbackPerm) {
   const p = perm && typeof perm === "object" ? perm : {};
+  const fb = fallbackPerm && typeof fallbackPerm === "object" ? fallbackPerm : {};
   const mcp = p.mcp && typeof p.mcp === "object" && !Array.isArray(p.mcp) ? p.mcp : {};
-  return { mode: normalizeAllDePermissionMode(p.mode), categories: ocPermCleanMap(p.categories, OC_PERMISSION_FREE_CATEGORY_IDS), tools: ocPermCleanMap(p.tools, OC_PERMISSION_FREE_TOOLS), mcp: { servers: ocPermCleanMap(mcp.servers), tools: ocPermCleanMap(mcp.tools) }, sandbox: p.sandbox === true };
+  const rawScope = p.fileScope !== void 0 ? p.fileScope : fb.fileScope;
+  const rawCtxEdit = typeof p.contextEditing === "boolean" ? p.contextEditing : fb.contextEditing === true;
+  return {
+    mode: normalizeAllDePermissionMode(p.mode),
+    categories: ocPermCleanMap(p.categories, OC_PERMISSION_FREE_CATEGORY_IDS),
+    tools: ocPermCleanMap(p.tools, OC_PERMISSION_FREE_TOOLS),
+    mcp: { servers: ocPermCleanMap(mcp.servers), tools: ocPermCleanMap(mcp.tools) },
+    sandbox: p.sandbox === true,
+    fileScope: ocNormalizeFileScopeValue(rawScope),
+    contextEditing: rawCtxEdit
+  };
 }
 // 外部（新对话）的权限 = 现有的全局设置
 function ocDraftPermission(configuration) {
   const get = (key) => { try { return configuration?.getValue(key); } catch { return void 0; } };
-  return ocNormalizeSessionPerm({ mode: get(OC_PERMISSION_MODE_SETTING), categories: get(OC_CATEGORY_PERMISSIONS_SETTING), tools: get(OC_TOOL_PERMISSIONS_SETTING), mcp: get(OC_MCP_PERMISSIONS_SETTING), sandbox: isWindows && isAgentSandboxEnabledValue(get(OC_SANDBOX_SETTING)) });
+  return ocNormalizeSessionPerm({
+    mode: get(OC_PERMISSION_MODE_SETTING),
+    categories: get(OC_CATEGORY_PERMISSIONS_SETTING),
+    tools: get(OC_TOOL_PERMISSIONS_SETTING),
+    mcp: get(OC_MCP_PERMISSIONS_SETTING),
+    sandbox: isWindows && isAgentSandboxEnabledValue(get(OC_SANDBOX_SETTING)),
+    fileScope: ocNormalizeFileScopeValue(get(OC_FILE_SCOPE_SETTING)),
+    contextEditing: get(OC_CTXEDIT_SETTING) === true
+  });
 }
 function ocDraftWorkspace(storage, contextService) {
   const draft = storage ? ocReadJson(storage, OC_DRAFT_WS_KEY, null) : null;
@@ -296,15 +323,24 @@ function ocFreezeSessionWorkspace(storage, contextService, resource) {
 function ocEnsureSessionCfg(storage, configuration, resource, draftPersona) {
   if (!storage || !resource) return void 0;
   let cfg = ocGetSessionCfg(storage, resource);
+  const draftPerm = ocDraftPermission(configuration);
   if (!cfg) {
-    cfg = { perm: ocDraftPermission(configuration), frozen: Date.now() };
+    cfg = { perm: draftPerm, frozen: Date.now() };
     if (typeof draftPersona === "string") cfg.persona = draftPersona;
     ocStoreSessionCfg(storage, resource, cfg);
-  } else if (cfg.persona === void 0 && typeof draftPersona === "string") {
-    cfg = { ...cfg, persona: draftPersona };
-    ocStoreSessionCfg(storage, resource, cfg);
+  } else {
+    let dirty = false;
+    if (cfg.persona === void 0 && typeof draftPersona === "string") {
+      cfg = { ...cfg, persona: draftPersona };
+      dirty = true;
+    }
+    if (cfg.perm && (cfg.perm.fileScope === void 0 || typeof cfg.perm.contextEditing !== "boolean")) {
+      cfg = { ...cfg, perm: ocNormalizeSessionPerm(cfg.perm, draftPerm) };
+      dirty = true;
+    }
+    if (dirty) ocStoreSessionCfg(storage, resource, cfg);
   }
-  return { ...cfg, perm: ocNormalizeSessionPerm(cfg.perm) };
+  return { ...cfg, perm: ocNormalizeSessionPerm(cfg.perm, draftPerm) };
 }
 function ocFreezeSession(resource, draftPersona) {
   const { storage, configuration, contextService } = ocCfgEnv;
@@ -570,15 +606,20 @@ function ocWebMenuFind(actions, id, depth = 0) {
   }
   return void 0;
 }
-function ocSetScopedPermission(storage, res, cfg, key, value) {
-  const perm = { ...cfg.perm, mcp: { ...cfg.perm.mcp } };
+function ocApplyPermKeyValue(basePerm, key, value) {
+  const perm = { ...basePerm, mcp: { ...(basePerm?.mcp || {}) } };
   if (key === OC_PERMISSION_MODE_SETTING) perm.mode = value;
   else if (key === OC_CATEGORY_PERMISSIONS_SETTING) perm.categories = value;
   else if (key === OC_TOOL_PERMISSIONS_SETTING) perm.tools = value;
   else if (key === OC_MCP_PERMISSIONS_SETTING) perm.mcp = value;
   else if (key === OC_SANDBOX_SETTING) perm.sandbox = isAgentSandboxEnabledValue(value);
+  else if (key === OC_FILE_SCOPE_SETTING) perm.fileScope = ocNormalizeFileScopeValue(value);
+  else if (key === OC_CTXEDIT_SETTING) perm.contextEditing = value === true;
   else throw new Error("未知的会话设置。");
-  const next = { ...cfg, perm: ocNormalizeSessionPerm(perm) };
+  return ocNormalizeSessionPerm(perm, basePerm);
+}
+function ocSetScopedPermission(storage, res, cfg, key, value) {
+  const next = { ...cfg, perm: ocApplyPermKeyValue(cfg.perm, key, value) };
   ocStoreSessionCfg(storage, res, next);
   ocNotifySessionCfg(res, next);
 }
@@ -587,13 +628,23 @@ CommandsRegistry.registerCommand("allde.chat.webMenu", async (accessor, arg) => 
   const res = arg?.sessionResource ? URI.parse(arg.sessionResource) : undefined;
   ocCfgBindAccessor(accessor);
   const storage = accessor.get(IStorageService), configuration = accessor.get(IConfigurationService);
-  // Reuse menu construction and tool names; when sessionResource is omitted, read/write the Chat draft (global) permission settings directly.
+  // Reuse menu construction and tool names; virtualPerm isolates non-Main-Chat drafts (e.g. Floating Ball).
   const host = ocActiveChatViewPane ?? [...ocSessionControlHosts][0];
   if (!host) throw new Error("桌面尚未加载聊天控件。");
   const menu = Object.create(host);
+  let virtualPerm = !res && arg?.virtualPerm && typeof arg.virtualPerm === "object"
+    ? ocNormalizeSessionPerm(arg.virtualPerm, ocDraftPermission(configuration))
+    : undefined;
   if (res) {
     menu.ocSessionCfg = () => ocEnsureSessionCfg(storage, configuration, res, undefined);
+    menu.ocSessionStarted = () => true;
     menu.ocUpdatePermissionSetting = (key, value) => ocSetScopedPermission(storage, res, menu.ocSessionCfg(), key, value);
+  } else if (virtualPerm) {
+    menu.ocSessionCfg = () => ({ perm: virtualPerm });
+    menu.ocSessionStarted = () => true;
+    menu.ocUpdatePermissionSetting = async (key, value) => {
+      virtualPerm = ocApplyPermKeyValue(virtualPerm, key, value);
+    };
   } else {
     menu.ocSessionCfg = () => void 0;
     menu.ocSessionStarted = () => false;
@@ -606,9 +657,9 @@ CommandsRegistry.registerCommand("allde.chat.webMenu", async (accessor, arg) => 
     const act = ocWebMenuFind(menu.ocPermissionActions(), String(arg.id || ""));
     if (!act || act.enabled === false) throw new Error("菜单项已改变，请重新打开。");
     await act.run();
-    ocScheduleRefreshAllControls();
+    if (!virtualPerm) ocScheduleRefreshAllControls();
   }
-  return { which: "permission", mode: menu.ocPermissionMode(), sandbox: isWindows && menu.ocSandboxEnabled(), items: ocWebMenuSerialize(menu.ocPermissionActions()) };
+  return { which: "permission", mode: menu.ocPermissionMode(), sandbox: isWindows && menu.ocSandboxEnabled(), ...(virtualPerm ? { perm: virtualPerm } : {}), items: ocWebMenuSerialize(menu.ocPermissionActions()) };
 });
 CommandsRegistry.registerCommand("allde.chat.webSessionOp", async (accessor, arg) => {
   const resource = arg?.sessionResource ? URI.parse(arg.sessionResource) : undefined;
@@ -665,6 +716,8 @@ CommandsRegistry.registerCommand("allde.chat.webWorkspace", async (accessor, arg
   let workspacesService;
   try { workspacesService = accessor.get(IWorkspacesService); } catch {}
   const resource = arg?.sessionResource ? URI.parse(arg.sessionResource) : undefined;
+  const hasVirtualWs = !resource && arg && Object.hasOwn(arg, "virtualEntry");
+  let virtualWs = hasVirtualWs && arg.virtualEntry && typeof arg.virtualEntry === "object" ? arg.virtualEntry : null;
   if (arg?.action === "set" || arg?.action === "forget") {
     if (arg.action === "forget") {
       const k = String(arg.path || "").toLowerCase();
@@ -674,13 +727,14 @@ CommandsRegistry.registerCommand("allde.chat.webWorkspace", async (accessor, arg
       const entry = e.kind === "home" ? { kind: "home", path: "", name: "\u7528\u6237\u76ee\u5f55" } : { kind: "folder", path: String(e.path || ""), name: String(e.name || "") || ocWsBasename(String(e.path || "")) };
       if (entry.kind === "folder" && !entry.path) throw new Error("\u6587\u4ef6\u5939\u8def\u5f84\u4e3a\u7a7a\u3002");
       if (resource) ocSetSessionWorkspace(storage, resource, entry);
+      else if (hasVirtualWs) virtualWs = entry;
       else ocSetDraftWorkspace(storage, entry);
-      ocActiveChatViewPane?.ocRefreshWorkspaceUi?.();
+      if (!hasVirtualWs) ocActiveChatViewPane?.ocRefreshWorkspaceUi?.();
     }
   }
   const webStarted = !!resource && ocSessionRequestCount(accessor.get(IChatService), resource) > 0;
-  const stored = resource ? ocGetSessionWorkspace(storage, resource) ?? (webStarted ? ocFreezeSessionWorkspace(storage, contextService, resource) : undefined) : undefined;
-  const current = stored ?? ocDraftWorkspace(storage, contextService);
+  const stored = resource ? ocGetSessionWorkspace(storage, resource) ?? (webStarted ? ocFreezeSessionWorkspace(storage, contextService, resource) : undefined) : (hasVirtualWs ? virtualWs || undefined : undefined);
+  const current = stored ?? (hasVirtualWs ? ocDefaultWorkspace(storage, contextService) : ocDraftWorkspace(storage, contextService));
   const entries = [], seen = new Set(), open = new Set(), saved = new Set(ocRecentWorkspaces(storage).map((r) => r.path.toLowerCase()));
   const push = (entry, tag) => { if (!entry?.path) return; const k = entry.path.toLowerCase(); if (seen.has(k)) return; seen.add(k); entries.push({ kind: "folder", path: entry.path, name: entry.name || ocWsBasename(entry.path), open: open.has(k), saved: saved.has(k), tag: tag || "" }); };
   for (const f of contextService.getWorkspace().folders) if (f.uri.scheme === "file") { open.add(f.uri.fsPath.toLowerCase()); push({ path: f.uri.fsPath, name: f.name }, "\u5f53\u524d\u6253\u5f00"); }
@@ -1699,6 +1753,16 @@ var ChatViewPane = class extends ViewPane {
     if (p) return p.sandbox === true;
     return isAgentSandboxEnabledValue(this.configurationService.getValue(OC_SANDBOX_SETTING));
   }
+  ocFileScope() {
+    const p = this.ocSessionPerm();
+    if (p && p.fileScope !== void 0) return ocNormalizeFileScopeValue(p.fileScope);
+    return ocNormalizeFileScopeValue(this.configurationService.getValue(OC_FILE_SCOPE_SETTING));
+  }
+  ocContextEditingEnabled() {
+    const p = this.ocSessionPerm();
+    if (p && typeof p.contextEditing === "boolean") return p.contextEditing;
+    return this.configurationService.getValue(OC_CTXEDIT_SETTING) === true;
+  }
   async ocToggleSandbox() {
     if (!isWindows) return;
     await this.ocUpdatePermissionSetting(OC_SANDBOX_SETTING, this.ocSandboxEnabled() ? "off" : "on");
@@ -1938,27 +2002,23 @@ var ChatViewPane = class extends ViewPane {
       await this.ocUpdatePermissionSetting(OC_TOOL_PERMISSIONS_SETTING, {});
     } }), { ocKeepOpen: true }));
     const sandboxOn = isWindows && this.ocSandboxEnabled();
-    // chat-file-scope: 文件访问范围（只影响原生 Chat；MCP 的整机/工作区在状态栏 MCP 里单独设置）
-    // scope-unify-20261208: 与 MCP、协作一致的三档：整机 / 工作区 / 只读（三档都能读整机，区别只在能改哪里）
-    const ocFileScopeRaw = this.configurationService.getValue("allde.chat.fileScope");
-    const ocFileScope = ocFileScopeRaw === "device" || ocFileScopeRaw === "readonly" ? ocFileScopeRaw : "workspace";
+    // chat-file-scope: 文件访问范围（已开始对话只改本对话快照；新对话改外部默认设置）
+    const ocFileScope = this.ocFileScope();
     const ocFileScopeLabel = ocFileScope === "device" ? "整机" : ocFileScope === "readonly" ? "只读" : "工作区";
-    const ocSetFileScope = (v) => Promise.resolve(this.configurationService.updateValue("allde.chat.fileScope", v)).catch((error2) => this.notificationService.error(`保存文件访问范围失败：${toErrorMessage(error2)}`));
+    const ocSetFileScope = (v) => this.ocUpdatePermissionSetting(OC_FILE_SCOPE_SETTING, v);
     actions.push(new Separator(), new SubmenuAction("allde.permission.fileScope", `文件访问范围（${ocFileScopeLabel}）`, [
       toAction({ id: "allde.permission.fileScope.device", label: "整机", tooltip: "整台电脑都能读写（仍受系统权限限制）；只影响 Chat，MCP 与协作各自设置", checked: ocFileScope === "device", run: () => ocSetFileScope("device") }),
       toAction({ id: "allde.permission.fileScope.workspace", label: "工作区（默认）", tooltip: "整台电脑可读；只能修改这个对话的工作区目录、消息里点名的目录和全局 Skill 目录", checked: ocFileScope === "workspace", run: () => ocSetFileScope("workspace") }),
       toAction({ id: "allde.permission.fileScope.readonly", label: "只读", tooltip: "整台电脑可读，不能修改任何文件", checked: ocFileScope === "readonly", run: () => ocSetFileScope("readonly") })
     ]));
-    // ctxedit-20261210:action 「上下文编辑」：允许 AI 用 edit_context 裁剪 / 折叠自己的上下文（设置 allde.chat.contextEditing）
-    const ocCtxEditOn = this.configurationService.getValue("allde.chat.contextEditing") === true;
+    // ctxedit-20261210:action 「上下文编辑」：按对话隔离（已开始对话只改本对话快照；新对话改外部默认设置）
+    const ocCtxEditOn = this.ocContextEditingEnabled();
     const ocContextEditAction = ocMarkAction(toAction({
       id: "allde.permission.contextEditing",
       label: OC_CTXEDIT_LABEL,
       tooltip: ocCtxEditOn ? "\u5df2\u5f00\u542f\uff1aAI \u53ef\u4ee5\u7528 edit_context \u88c1\u6389\u7528\u4e0d\u4e0a\u7684\u5de5\u5177\u8f93\u51fa\u3001\u628a\u505a\u5b8c\u7684\u90e8\u5206\u6298\u53e0\u6210\u6458\u8981\uff0c\u51cf\u5c11\u6bcf\u6b21\u8bf7\u6c42\u7684 token\uff1b\u70b9\u51fb\u5173\u95ed" : "\u70b9\u51fb\u5f00\u542f\uff1a\u5141\u8bb8 AI \u7528 edit_context \u88c1\u6389\u7528\u4e0d\u4e0a\u7684\u5de5\u5177\u8f93\u51fa\u3001\u628a\u505a\u5b8c\u7684\u90e8\u5206\u6298\u53e0\u6210\u6458\u8981\uff0c\u51cf\u5c11 token \u6d88\u8017\uff08\u53ea\u5f71\u54cd\u539f\u751f Chat\uff09",
       checked: ocCtxEditOn,
-      run: () => {
-        return Promise.resolve(this.configurationService.updateValue("allde.chat.contextEditing", !ocCtxEditOn)).catch((error2) => this.notificationService.error(`\u4fdd\u5b58\u4e0a\u4e0b\u6587\u7f16\u8f91\u5f00\u5173\u5931\u8d25\uff1a${toErrorMessage(error2)}`));
-      }
+      run: () => this.ocUpdatePermissionSetting(OC_CTXEDIT_SETTING, !ocCtxEditOn)
     }), { ocSwitch: true });
     actions.push(new Separator(), ocContextEditAction);
     actions.push(new Separator(), ocMarkAction(toAction({
@@ -3033,7 +3093,7 @@ function installAllDeChatSessionControls(owner, widget, container) {
   void ctrl.ocLoadPersonaState(10);
   ctrl.ocScheduleSessionCfgMigration(0);
   owner._register(services.configurationService.onDidChangeConfiguration((e) => {
-    if (e.affectsConfiguration(OC_PERMISSION_MODE_SETTING) || e.affectsConfiguration(OC_MCP_PERMISSIONS_SETTING) || e.affectsConfiguration(OC_CATEGORY_PERMISSIONS_SETTING) || e.affectsConfiguration(OC_TOOL_PERMISSIONS_SETTING) || e.affectsConfiguration(OC_SANDBOX_SETTING)) {
+    if (e.affectsConfiguration(OC_PERMISSION_MODE_SETTING) || e.affectsConfiguration(OC_MCP_PERMISSIONS_SETTING) || e.affectsConfiguration(OC_CATEGORY_PERMISSIONS_SETTING) || e.affectsConfiguration(OC_TOOL_PERMISSIONS_SETTING) || e.affectsConfiguration(OC_SANDBOX_SETTING) || e.affectsConfiguration(OC_FILE_SCOPE_SETTING) || e.affectsConfiguration(OC_CTXEDIT_SETTING)) {
       ctrl.ocRefreshPermissionUi();
     }
   }));

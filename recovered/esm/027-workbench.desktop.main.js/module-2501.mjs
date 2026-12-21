@@ -33,6 +33,64 @@ import { awaitStatsForSession, currentSessionStats } from "./module-1188.mjs";
 
 
 // src/vs/workbench/contrib/chat/common/model/chatSessionStore.ts
+function ocStubSessionSelectedModel(modelId, modelLabel) {
+  if (typeof modelId !== "string" || !modelId.trim()) return void 0;
+  const identifier = modelId.trim();
+  const slash = identifier.indexOf("/");
+  const vendor = slash > 0 ? identifier.slice(0, slash) : "allde";
+  const rawId = slash > 0 ? identifier.slice(slash + 1) : identifier;
+  let fallbackName = typeof modelLabel === "string" && modelLabel.trim() ? modelLabel.trim() : "";
+  if (!fallbackName) {
+    const sep = rawId.indexOf("::");
+    let tail = sep >= 0 ? rawId.slice(sep + 2) : rawId;
+    try { tail = decodeURIComponent(tail); } catch {}
+    fallbackName = tail || identifier;
+  }
+  return {
+    identifier,
+    metadata: {
+      extension: { value: "allde.allde", _lower: "allde.allde" },
+      name: fallbackName,
+      id: rawId,
+      vendor,
+      version: "1",
+      family: rawId,
+      maxInputTokens: 128e3,
+      maxOutputTokens: 16384,
+      isUserSelectable: true,
+      isDefaultForLocation: {},
+      modelPickerCategory: void 0,
+      capabilities: { agentMode: true, toolCalling: true }
+    }
+  };
+}
+function ocBackfillSessionInputState(chatData, fallbackInputState) {
+  if (!chatData || typeof chatData !== "object") return chatData;
+  if (!chatData.inputState && fallbackInputState && typeof fallbackInputState === "object") {
+    chatData.inputState = fallbackInputState;
+  }
+  if (!chatData.inputState?.selectedModel?.identifier && Array.isArray(chatData.requests) && chatData.requests.length > 0) {
+    for (let i = chatData.requests.length - 1; i >= 0; i -= 1) {
+      const req = chatData.requests[i];
+      if (typeof req?.modelId === "string" && req.modelId.trim()) {
+        const stub = ocStubSessionSelectedModel(req.modelId, req.ocModelLabel);
+        if (stub) {
+          chatData.inputState = {
+            inputText: "",
+            attachments: [],
+            mode: { id: "agent", kind: "agent" },
+            selections: [],
+            contrib: {},
+            ...(chatData.inputState && typeof chatData.inputState === "object" ? chatData.inputState : {}),
+            selectedModel: stub
+          };
+        }
+        break;
+      }
+    }
+  }
+  return chatData;
+}
 var maxPersistedSessions = 400;
 
 var ChatIndexStorageKey = "chat.ChatSessionStore.index";
@@ -1404,9 +1462,13 @@ var ChatSessionStore = class extends Disposable {
           if (!onDisk || sameActiveTurn || (!olderActivity(fromHub, onDisk) &&
               (fromHub.lastMessageDate > onDisk.lastMessageDate || snap.isRemoteStreaming || snapReqLen > diskReqLen ||
                 (snap.updatedMs > (this._ocSessionFileState?.get(sessionId)?.mtime || 0) + 500 && snapReqLen >= diskReqLen)))) {
+            ocBackfillSessionInputState(snapNorm, diskRes?.value?.inputState);
             return { value: snapNorm, serializer: diskRes?.serializer || new ChatSessionOperationLog() };
           }
         } catch {}
+      }
+      if (diskRes?.value) {
+        ocBackfillSessionInputState(diskRes.value, void 0);
       }
       return diskRes;
     });

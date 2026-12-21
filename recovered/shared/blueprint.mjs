@@ -128,22 +128,21 @@ const inside = (dir, file) => {
 };
 
 function directoryPolicy(root) {
-  const c = vscode.workspace.getConfiguration('allde');
   const folders = globalThis.__ocBridgeWs?.summary?.()?.list || (vscode.workspace.workspaceFolders || []).map(f => ({ path: f.uri.fsPath }));
   const parents = folders.filter(f => inside(f.path, root));
-  const workspace = parents.some(f => {
+  const parentReadOnly = parents.some(f => f.readOnly);
+  const workspace = parents.length === 0 ? Boolean(root && path.isAbsolute(root)) : parents.some(f => {
     try { return !f.readOnly && inside(fs.realpathSync(f.path), fs.realpathSync(root)); }
-    catch { return false; }
+    catch { return !f.readOnly; }
   });
-  const scopes = [c.get('chat.fileScope', 'workspace'), c.get('collab.fileScope', 'device')];
-  const locked = !vscode.workspace.isTrusted || c.get('chat.permissionMode') === 'readonly' || scopes.includes('readonly') || parents.some(f => f.readOnly);
+  const locked = !vscode.workspace.isTrusted || parentReadOnly;
   const scope = locked || !workspace ? 'readonly' : 'workspace';
   return { scope, workspace, readOnly: scope === 'readonly' };
 }
 
 function personaOptions(service) {
   const settings = service.read();
-  const library = (settings.personaLibrary || []).map(({ id, name }) => ({ id, name }));
+  const library = (settings.personaLibrary || []).map(({ id, name, text: pText, prompt }) => ({ id, name, text: String(pText || prompt || '') }));
   const active = library.find(p => p.id === settings.personaSelection?.chat);
   return { library, defaultId: active?.id || '' };
 }
@@ -790,7 +789,7 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
     const resolvedPersonaId = effNode?.personaId === '__none__' ? '' : (effNode?.personaId || p.personaId || '');
     const personaOverride = effNode?.personaId === '__none__'
       ? ''
-      : (effNode?.personaId ? (personaOptions(service).library.find(item => item.id === effNode.personaId)?.prompt || '') : undefined);
+      : (effNode?.personaId ? (personaOptions(service).library.find(item => item.id === effNode.personaId)?.text || '') : undefined);
     const resolvedModelConfig = effNode?.modelConfig || memberRequestOptions(effNode) || undefined;
 
     return {
@@ -1457,7 +1456,7 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
 
   async function resolveAiModelForBlueprint(rawModel) {
     if (rawModel) {
-      try { return await creationModel(rawModel); } catch {}
+      return await creationModel(rawModel);
     }
     try { return await creationModel(null); } catch {}
     const list = await modelOptions();
@@ -1612,7 +1611,7 @@ export function createBlueprint({ context, bridge, service, output, workspaceRoo
       }
       if (p.root) picked.add(p.root);
       if (model) {
-        try { n.model = await creationModel(model); } catch {}
+        n.model = await creationModel(model);
       }
       const sendRes = await startNodeViaChat(p, n, {
         prompt: String(message || goal || '').trim(),

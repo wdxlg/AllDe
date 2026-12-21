@@ -3217,13 +3217,14 @@ async function ocReadSubagentOptions(sessionResource) {
 function ocSubagentModelNeedsOverride(options, chatVendor, chatModelId) {
   return Boolean(options?.enabled && options.modelMode === "fixed" && options.model && !(options.model.vendor === (chatVendor ?? "allde") && options.model.id === chatModelId));
 }
-function ocSubagentRunParams(options, subagentModel, subagentModelChoices, parentRoute) {
+function ocSubagentRunParams(options, subagentModel, subagentModelChoices, parentRoute, subagentModelUnavailable) {
   if (!options?.enabled) return { subagents: false };
   return {
     subagentModelMode: options.modelMode,
     ...options.maxDepth !== 1 ? { subagentMaxDepth: options.maxDepth } : {},
     ...options.maxActive ? { subagentMaxActive: options.maxActive } : {},
     ...subagentModel ? { subagentModel } : {},
+    ...subagentModelUnavailable ? { subagentModelUnavailable } : {},
     ...options.modelMode === "auto" && Array.isArray(subagentModelChoices) && subagentModelChoices.length ? { subagentModelChoices } : {},
     ...parentRoute?.provider && parentRoute?.model ? { subagentParentRoute: parentRoute } : {}
   };
@@ -3267,13 +3268,13 @@ async function ocBuildSubagentProfiles(modelProviders, context, output2, options
       try {
         runtime = await ocResolveSubagentRuntime(p.model, modelProviders, context, cfg);
       } catch (error2) {
-        output2.appendLine(`[native-chat] profile ${p.name}: model ${p.model.vendor}/${p.model.id} unavailable; ${p.kind === "tool" ? "tool blocked" : "using default subagent route"}`);
+        output2.appendLine(`[native-chat] profile ${p.name}: model ${p.model.vendor}/${p.model.id} unavailable; ${p.kind === "tool" ? "tool" : "subagent"} blocked (no auto-switch)`);
       }
     }
     out.push({ name: p.name, displayName: p.displayName, description: String(p.description || ""), kind: p.kind === "tool" ? "tool" : "agent",
       toolKind: p.toolKind, toolLabel: p.toolLabel, systemPrompt: p.systemPrompt, toolsMode: p.toolsMode, tools: p.tools, canCall: p.canCall,
       maxActive: p.maxActive, timeoutSec: p.timeoutSec, reasoningEffort: p.reasoningEffort,
-      ...runtime || p.kind === "tool" && p.model ? { runtime, modelRef: p.model } : {} });
+      ...runtime || p.model && (p.kind === "tool" || useCustomProfileModels) ? { runtime, modelRef: p.model } : {} });
   }
   return out;
 }
@@ -3804,8 +3805,10 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       stream.markdown(branchIntent.kind === "merge" ? "**\u5408\u5E76\u603B\u7ED3\u4E0D\u53EF\u7528**\uFF1A\u9700\u8981\u81F3\u5C11\u4E24\u4E2A\u5B8C\u6574\u5206\u652F\u3001\u5F53\u524D\u56DE\u5408\u4E0D\u80FD\u5DF2\u5408\u5E76\uFF0C\u4E14\u5FC5\u987B\u80FD\u786E\u8BA4\u9996\u7B54\u4E3B\u6A21\u578B\uFF1B\u5982\u9996\u7B54\u6A21\u578B\u8BB0\u5F55\u7F3A\u5931\uFF0C\u8BF7\u5728\u591A\u6A21\u578B\u8BBE\u7F6E\u4E2D\u6307\u5B9A\u5408\u5E76\u4E3B\u6A21\u578B\u3002" : "**\u5206\u652F\u53D1\u9001\u4E0D\u53EF\u7528**\uFF1A\u5F53\u524D\u56DE\u5408\u7684\u5206\u652F\u6570\u5DF2\u8FBE\u4E0A\u9650\uFF08allde.multiModel.maxBranches\uFF09\uFF0C\u8BF7\u5148\u6267\u884C\u300C\u5408\u5E76\u603B\u7ED3\u300D\u6216\u300C\u91C7\u7EB3\u300D\u540E\u518D\u5F00\u65B0\u5206\u652F\u3002");
       return { metadata: { allde: true, allDeBranchBlocked: true } };
     }
-    // chat-collab-20261210：记下 Chat 当前用的模型，协作成员选「跟随 Chat 当前模型」时用它（重启后从 globalState 读）
-    try { const ocM = request?.model; if (typeof ocM?.vendor === "string" && ocM.vendor && ocM.vendor !== "allde-follow-chat" && typeof ocM.id === "string" && ocM.id) { const ocPrev = globalThis.__ocLastChatModel; if (!ocPrev || ocPrev.vendor !== ocM.vendor || ocPrev.id !== ocM.id) { const ocV = { vendor: ocM.vendor, id: ocM.id, name: String(ocM.name || ocM.id) }; globalThis.__ocLastChatModel = ocV; void Promise.resolve(context?.globalState?.update?.("allde.lastChatModel", ocV)).catch(() => {}); } } } catch {}
+    // chat-collab-20261210：记下主对话当前用的模型（排除蓝图节点与悬浮球临时会话，避免跨端串扰）
+    if (!bpTurn && !ocIsFloatBallTemp) {
+      try { const ocM = request?.model; if (typeof ocM?.vendor === "string" && ocM.vendor && ocM.vendor !== "allde-follow-chat" && typeof ocM.id === "string" && ocM.id) { const ocPrev = globalThis.__ocLastChatModel; if (!ocPrev || ocPrev.vendor !== ocM.vendor || ocPrev.id !== ocM.id) { const ocV = { vendor: ocM.vendor, id: ocM.id, name: String(ocM.name || ocM.id) }; globalThis.__ocLastChatModel = ocV; void Promise.resolve(context?.globalState?.update?.("allde.lastChatModel", ocV)).catch(() => {}); } } } catch {}
+    }
     const selectedVendor = typeof request?.model?.vendor === "string" ? request.model.vendor : void 0;
     const selectedProvider = selectedVendor ? modelProviders[selectedVendor] : void 0;
     const selectedProviderModelId = selectedProvider && typeof request.model.id === "string" && request.model.id ? request.model.id : void 0;
@@ -3818,8 +3821,16 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         metadata: { allde: true, error: "MODEL_GONE" }
       };
     }
+    if (!selectedProvider || !selectedProviderModelId) {
+      const missingRef = String(request?.model?.name || request?.model?.id || selectedVendor || "未指定模型").trim();
+      return {
+        errorDetails: { message: `模型「${missingRef}」当前不可用或已下线（未自动切换其他模型）。请在下方模型选择器中切换到其他可用模型后再发送。` },
+        metadata: { allde: true, error: "MODEL_GONE" }
+      };
+    }
     let ocDutyTurn = String(selectedProviderModelId || "").includes("oc-duty:"); // watch-no-tok-20261128: 值守模型拿不到真实用量，本轮不上报/不记录/不显示任何 token 数字
-    const runtimeModel = await (selectedProvider ?? modelProviders.allde)?.resolveRuntimeModel(selectedProviderModelId, request?.modelConfiguration);
+    const effectiveModelConfiguration = bpTurn?.modelConfig ?? request?.modelConfiguration;
+    const runtimeModel = await selectedProvider.resolveRuntimeModel(selectedProviderModelId, effectiveModelConfiguration);
     if (runtimeModel?.providerKey === "oc-duty" || String(runtimeModel?.id || "").includes("oc-duty:")) ocDutyTurn = true;
     if (ocDutyTurn) {
       const dutyTargetName = String(runtimeModel?.model || String(selectedProviderModelId || "").replace(/^.*oc-duty:/, "")).trim();
@@ -3851,8 +3862,10 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       return { metadata: { allde: true, error: "API_KEY_MISSING" } };
     }
     const selectedModel = runtimeModel.model;
-    // inline-ai-follow-chat: editor AI (Tab / Ctrl+I in inline-ai.mjs) follows the model picked in the native Chat.
-    try { const m = request?.model; if (m && typeof m.id === "string" && m.id) { globalThis.__ocNativeChatModel = { vendor: typeof m.vendor === "string" ? m.vendor : "", id: m.id, name: typeof m.name === "string" ? m.name : "", family: typeof m.family === "string" ? m.family : "" }; globalThis.__ocOnNativeChatModel?.(globalThis.__ocNativeChatModel); } } catch {}
+    // inline-ai-follow-chat: editor AI (Tab / Ctrl+I in inline-ai.mjs) follows the model picked in the native Main Chat (excluding Blueprint/FloatBall).
+    if (!bpTurn && !ocIsFloatBallTemp) {
+      try { const m = request?.model; if (m && typeof m.id === "string" && m.id) { globalThis.__ocNativeChatModel = { vendor: typeof m.vendor === "string" ? m.vendor : "", id: m.id, name: typeof m.name === "string" ? m.name : "", family: typeof m.family === "string" ? m.family : "" }; globalThis.__ocOnNativeChatModel?.(globalThis.__ocNativeChatModel); } } catch {}
+    }
     const chatOverviewModel = selectedModel.trim().slice(0, 80);
     let effectiveRuntimeModel = runtimeModel;
     if (branchPlan?.kind === "merge") {
@@ -3897,7 +3910,10 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     // chat-file-scope: 「权限」›「文件访问范围」= 整机时，文件工具额外允许本机所有盘符（只影响原生 Chat，与 MCP 的 bridge.workspaceScope 无关）。
     try {
       // scope-unify-20261208: 整机 / 工作区 / 只读三档都能读整机（加上本机所有盘符）；写入范围（writeRoots）由文件工具进程检查
-      ocChatScope = globalThis.__ocBridgeWs?.fileScope?.("chat") || ((v) => v === "device" || v === "readonly" ? v : "workspace")(vscode19.workspace.getConfiguration("allde").get("chat.fileScope", "workspace"));
+      const sessScope = ocSessCfg?.perm?.fileScope;
+      ocChatScope = (sessScope === "device" || sessScope === "readonly" || sessScope === "workspace")
+        ? sessScope
+        : (globalThis.__ocBridgeWs?.fileScope?.("chat") || ((v) => v === "device" || v === "readonly" ? v : "workspace")(vscode19.workspace.getConfiguration("allde").get("chat.fileScope", "workspace")));
       ocChatWriteRoots = ocChatScope === "readonly" ? [] : ocChatScope === "workspace" ? [...workspaceRoots] : void 0;
       {
         const ocDrives = process.platform === "win32" ? Array.from({ length: 26 }, (_, i) => `${String.fromCharCode(65 + i)}:\\`).filter((r) => { try { return import_node_fs_mm.default.existsSync(r); } catch { return false; } }) : ["/"];
@@ -4412,6 +4428,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       const rawSubagentOpts = await ocReadSubagentOptions(request?.sessionResource);
       const ocSubagentOpts = bpTurn?.subagentOpts ? { ...rawSubagentOpts, ...bpTurn.subagentOpts } : rawSubagentOpts;
       let ocSubagentModel;
+      let ocSubagentModelUnavailable;
       if (ocSubagentModelNeedsOverride(ocSubagentOpts, selectedVendor, selectedProviderModelId)) {
         const ocSubName = ocSubagentOpts.model.name || ocSubagentOpts.model.id;
         try {
@@ -4422,8 +4439,9 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           output2.appendLine(`[native-chat] subagent model ${ocSubagentOpts.model.vendor}/${ocSubagentOpts.model.id} -> ${ocSubagentModel.model}`);
         } catch (error2) {
           const ocReason = error2 instanceof Error ? error2.message : String(error2);
-          output2.appendLine(`[native-chat] subagent model ${ocSubagentOpts.model.vendor}/${ocSubagentOpts.model.id} unavailable (${ocReason}); subagents use the chat model`);
-          stream.progress(`\u5b50\u4ee3\u7406\u6a21\u578b\u300c${ocSubName}\u300d\u4e0d\u53ef\u7528\uff08${ocReason.slice(0, 80)}\uff09\uff0c\u672c\u8f6e\u5b50\u4ee3\u7406\u4f7f\u7528\u5f53\u524d\u5bf9\u8bdd\u6a21\u578b`);
+          ocSubagentModelUnavailable = ocSubName;
+          output2.appendLine(`[native-chat] subagent model ${ocSubagentOpts.model.vendor}/${ocSubagentOpts.model.id} unavailable (${ocReason}); subagent spawning blocked without auto-switching`);
+          stream.progress(`子代理指定模型「${ocSubName}」不可用（${ocReason.slice(0, 80)}），未自动切换到其他模型`);
         }
       }
       const ocSubagentProfiles = await ocBuildSubagentProfiles(modelProviders, context, output2, ocSubagentOpts, (name) => {
@@ -4514,7 +4532,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         output2.appendLine(`[native-chat] workspace task brief failed: ${error2 instanceof Error ? error2.message : String(error2)}`);
       }
       // meow-borrow-20261125 item1: run_command jobs that finished after the last turn ended /*meow:jobturn*/
-      try { const ocJobs = textMerge || ocIsFloatBallTemp ? [] : globalThis.__ocTakeJobNotices?.(); if (Array.isArray(ocJobs) && ocJobs.length) ocExtraPromptContext += `\n\n<background_jobs>\nThese run_command jobs finished after your last turn:\n${ocJobs.map((line) => "- " + line).join("\n")}\nRead their output with get_command_output (or wait) if it matters.\n</background_jobs>`; } catch {}
+      try { const ocJobs = textMerge || ocIsFloatBallTemp || bpTurn ? [] : globalThis.__ocTakeJobNotices?.(); if (Array.isArray(ocJobs) && ocJobs.length) ocExtraPromptContext += `\n\n<background_jobs>\nThese run_command jobs finished after your last turn:\n${ocJobs.map((line) => "- " + line).join("\n")}\nRead their output with get_command_output (or wait) if it matters.\n</background_jobs>`; } catch {}
       if (ocFbExplicitProject) try {
         const ocRuleDirs = ocCustomRoots(workspaceRoot3).filter((root) => root.scope !== "workspace" || vscode19.workspace.isTrusted !== false).map((root) => import_node_path_mm.default.join(root.dir, "rules"));
         // glob-rules-20261210: 兼容 Cursor 的 .cursor/rules（只在受信任工作区）；alwaysApply 的照旧每轮带，带 globs 的由 agent-host 按工具访问的文件补发
@@ -5010,8 +5028,8 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         workspaceRoots,
         ...(ocChatWriteRoots ? { writeRoots: ocChatWriteRoots } : {}), // scope-unify-20261208
         history: ocRoundHistory ?? history,
-        // ctxedit-20261210:input 「权限」菜单「上下文编辑」开关
-        ...vscode19.workspace.getConfiguration("allde").get("chat.contextEditing", false) === true ? { contextEditing: true } : {},
+        // ctxedit-20261210:input 「权限」菜单「上下文编辑」开关（按对话快照优先，不随外部设置篡改已有对话）
+        ...(typeof ocSessCfg?.perm?.contextEditing === "boolean" ? ocSessCfg.perm.contextEditing : vscode19.workspace.getConfiguration("allde").get("chat.contextEditing", false) === true) ? { contextEditing: true } : {},
         contextCompaction: ocDutyModelTurn ? { auto: false } : {
           auto: ocContextConfig.get("autoCompact", true) !== false,
           // AllDe context-compaction-dsh: 触发点、保留量默认按 dsh 公式由 agent-host 计算；只有用户明确改过设置才传
@@ -5038,7 +5056,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         // AllDe: 「权限」中需询问的 agent-host 内工具（apply_patch 等）执行前先请求用户确认
         ...ocApproveTools.length ? { approveTools: ocApproveTools } : {},
         hookEvents: ocHookConfig.events.filter((event) => event === "beforeToolUse" || event === "afterToolUse" || event === "stop" /* loop-hardening-20261204:extstop */),
-        ...ocSubagentRunParams(ocSubagentOpts, ocSubagentModel, ocSubagentModelChoices, { provider: selectedVendor ?? "allde", model: selectedProviderModelId || effectiveModel }),
+        ...ocSubagentRunParams(ocSubagentOpts, ocSubagentModel, ocSubagentModelChoices, { provider: selectedVendor ?? "allde", model: selectedProviderModelId || effectiveModel }, ocSubagentModelUnavailable),
         // subagent-window-20261218: 子代理窗口里配置的子代理（subagent 工具的 agent 参数）与模型工具
         ...ocSubagentProfiles.length ? { subagentProfiles: ocSubagentProfiles } : {},
         externalTools: [...requestTools.tools.map((tool) => ({ ...tool, contextCategory: "mcp" })), ...chatControlTools, ...ocCustomTools.definitions],
@@ -5772,13 +5790,20 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         async subagentParams(model, tools) {
           if (readOnlyTools || !chat.subagents) return { subagents: false };
           const options = chat.subagents;
-          const override = ocSubagentModelNeedsOverride(options, model.vendor, model.id)
-            ? await ocResolveSubagentRuntime(options.model, modelProviders, context, options.modelConfig && Object.keys(options.modelConfig).length ? options.modelConfig : options.defaultModelConfigs?.[`${options.model.vendor}/${options.model.id}`]) : undefined;
+          let override;
+          let overrideUnavailable;
+          if (ocSubagentModelNeedsOverride(options, model.vendor, model.id)) {
+            try {
+              override = await ocResolveSubagentRuntime(options.model, modelProviders, context, options.modelConfig && Object.keys(options.modelConfig).length ? options.modelConfig : options.defaultModelConfigs?.[`${options.model.vendor}/${options.model.id}`]);
+            } catch {
+              overrideUnavailable = options.model.name || options.model.id;
+            }
+          }
           const profiles = await ocBuildSubagentProfiles(modelProviders, context, output2, options, name =>
             !BUILTIN_AGENT_TOOL_NAMES.has(name) && !tools.has(name) && !allDePickerDisabled(name) &&
             resolveOcChatToolPermission(settings, name, { custom: true }).decision !== 'deny');
           const choices = options.modelMode === 'auto' ? await ocBuildSubagentModelChoices(modelProviders, context, options.defaultModelConfigs) : [];
-          return { ...ocSubagentRunParams(options, override, choices, { provider: model.vendor || 'allde', model: model.id }), subagentProfiles: profiles };
+          return { ...ocSubagentRunParams(options, override, choices, { provider: model.vendor || 'allde', model: model.id }, overrideUnavailable), subagentProfiles: profiles };
         },
         resolve(name, category, via) {
           if (allDePickerDisabled(name)) return { decision: 'deny' };
@@ -5959,23 +5984,41 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         bpFinalResult = { metadata: { allde: true, error: "CUSTOM_COMMAND_FAILED" } };
         return bpFinalResult;
       }
-      if (request?.model) ocLastChatModel = request.model;
+      const ocIsTempTurn = Boolean(sr && globalThis.__ocFloatBallTemporaryResources?.has?.(sr));
+      if (request?.model && !bpTurn && !ocIsTempTurn) ocLastChatModel = request.model;
       // antigravity-acp-20261213: 选了反重力模型时，整轮交给官方 agy（它自己调用工具），不进 AllDe 的智能体循环
       if (request?.model?.vendor === ANTIGRAVITY_VENDOR) {
         const agyCwd = bpTurn?.effectiveRoot ?? bpTurn?.root ?? await resolveConversationWorkspace(request?.sessionResource) ?? (globalThis.__ocActiveFolder?.() ?? vscode19.workspace.workspaceFolders?.[0])?.uri.fsPath ?? require("node:os").homedir();
         let agyPersona = "";
-        try {
-          const agyOwner = chatTaskOwnerFromHistory(chatContext);
-          const agyDraftId = runtime.automation?.personaFor?.("chat")?.id ?? "";
-          const agySessCfg = await ocResolveSessionConfig(request?.sessionResource, agyOwner, agyDraftId, output2);
-          runtime.automation?.setOwnerPersona?.(agyOwner, typeof agySessCfg?.persona === "string" ? agySessCfg.persona : void 0);
-          const pick = runtime.automation?.ownerPersonaPick?.(agyOwner) || runtime.automation?.personaFor?.("chat");
-          if (typeof pick?.text === "string" && pick.text.trim() && pick.text.trim() !== "<<allde:no-persona>>") agyPersona = pick.text.trim();
-        } catch {}
+        if (typeof bpTurn?.personaOverride === "string") {
+          agyPersona = bpTurn.personaOverride.trim();
+        } else {
+          try {
+            const agyOwner = chatTaskOwnerFromHistory(chatContext);
+            const agyDraftId = runtime.automation?.personaFor?.("chat")?.id ?? "";
+            const agySessCfg = await ocResolveSessionConfig(request?.sessionResource, agyOwner, agyDraftId, output2);
+            runtime.automation?.setOwnerPersona?.(agyOwner, typeof agySessCfg?.persona === "string" ? agySessCfg.persona : void 0);
+            const pick = runtime.automation?.ownerPersonaPick?.(agyOwner) || runtime.automation?.personaFor?.("chat");
+            if (typeof pick?.text === "string" && pick.text.trim() && pick.text.trim() !== "<<allde:no-persona>>") agyPersona = pick.text.trim();
+          } catch {}
+        }
         {
           const ocImgA = ocLocalizeRemoteImages(stream);
           try {
             bpFinalResult = await runAntigravityTurn({ request, stream: ocImgA.stream, token, cwd: agyCwd, persona: agyPersona });
+            if (bpTurn?.expectPlanJson && bpEmittedMarkdown.trim()) {
+              const planOut = bpTurn.transformPlanOutput?.(bpEmittedMarkdown, {
+                canceled: token.isCancellationRequested,
+                hasError: Boolean(bpFinalResult?.errorDetails?.message)
+              });
+              if (planOut?.error) {
+                bpFinalResult = { errorDetails: { message: planOut.error }, metadata: { ...(bpFinalResult?.metadata || {}), allde: true, blueprint: true } };
+              } else if (planOut?.markdown) {
+                rawStream.markdown(planOut.markdown);
+              } else {
+                rawStream.markdown(bpEmittedMarkdown);
+              }
+            }
             return bpFinalResult;
           } finally {
             try { await ocImgA.drain(); } catch {}

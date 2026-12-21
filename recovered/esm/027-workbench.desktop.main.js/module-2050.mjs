@@ -9,6 +9,33 @@ import { findBestMatchingModel, resolveModelFromSyncState, shouldResetModelToDef
 
 
 // src/vs/workbench/contrib/chat/browser/widget/input/chatInputModelSelectionController.ts
+function ocBuildMissingModelStub(identifier2) {
+  const identifier = String(identifier2 || "").trim();
+  if (!identifier) return void 0;
+  const slash = identifier.indexOf("/");
+  const vendor = slash > 0 ? identifier.slice(0, slash) : "allde";
+  const rawId = slash > 0 ? identifier.slice(slash + 1) : identifier;
+  const sep = rawId.indexOf("::");
+  let name = sep >= 0 ? rawId.slice(sep + 2) : rawId;
+  try { name = decodeURIComponent(name); } catch {}
+  return {
+    identifier,
+    metadata: {
+      extension: { value: "allde.allde", _lower: "allde.allde" },
+      name: name || identifier,
+      id: rawId,
+      vendor,
+      version: "1",
+      family: rawId,
+      maxInputTokens: 128e3,
+      maxOutputTokens: 16384,
+      isUserSelectable: true,
+      isDefaultForLocation: {},
+      modelPickerCategory: void 0,
+      capabilities: { agentMode: true, toolCalling: true }
+    }
+  };
+}
 var ChatInputModelSelectionController = class extends Disposable {
   constructor(_runtime, _diagnostics = NullChatModelSelectionDiagnostics) {
     super();
@@ -133,6 +160,14 @@ var ChatInputModelSelectionController = class extends Disposable {
       this._applyModel(selection.model, selection.reason);
       this.ensureCurrentModelSupported();
     } else if (selection.kind === "pending") {
+      // AllDe keep-gone-model: 用户曾选定的默认模型暂时未注册或已下线时，保留该模型显示，绝不自动切到其它模型
+      if (rememberedModelId) {
+        const cachedExact = this._runtime.getAllModels().find((m) => m.identifier === rememberedModelId) ?? ocBuildMissingModelStub(rememberedModelId);
+        if (cachedExact) {
+          this._applyModel(cachedExact, "remembered" /* Remembered */);
+          return;
+        }
+      }
       const fallbackModel = this._defaultModel(this._pool());
       if (fallbackModel) {
         this._applyModel(fallbackModel, "firstAvailable" /* FirstAvailable */);
@@ -149,8 +184,8 @@ var ChatInputModelSelectionController = class extends Disposable {
     const currentModel = this._currentModel.get();
     const sessionType = this._runtime.getCurrentSessionType();
     const models = this._pool(sessionType);
-    // AllDe keep-gone-model: 模型消失/下线时不自动切走当前对话已选定的模型，保留原显示直到用户主动切换
-    if (currentModel && !models.some((m) => m.identifier === currentModel.identifier)) {
+    // AllDe keep-gone-model: 任何已有 currentModel（除非专属于其它 sessionType）都不因列表变化或能力缺失而自动切换
+    if (currentModel) {
       const wrongTarget = Boolean(currentModel.metadata?.targetChatSessionType && currentModel.metadata.targetChatSessionType !== sessionType);
       if (!wrongTarget) {
         this._diagnostics.report("compatibility-check-keep-gone-model", { currentModel: currentModel.identifier, sessionType }, "info");
@@ -257,7 +292,7 @@ var ChatInputModelSelectionController = class extends Disposable {
     }
     const pool = this._pool();
     const exact = pool.find((model2) => model2.identifier === remembered.modelId);
-    const model = exact ?? (isRestoredModelReason(remembered.reason) ? findBestMatchingModel(remembered.model, pool) : void 0);
+    const model = exact;
     if (!model || !exact && this._currentModel.get()?.identifier === model.identifier) {
       return false;
     }
@@ -315,12 +350,10 @@ var ChatInputModelSelectionController = class extends Disposable {
       this._applySessionRestore(desiredModel, currentModel?.identifier !== desiredModel.identifier, modelConfiguration, restoredAs, keepsAwaitedModel);
       return;
     }
-    const match2 = findBestMatchingModel(desiredModel, pool) ?? findBestMatchingModel(currentModel, pool);
-    if (match2) {
-      this._applyModel(match2, restoredAs);
-    } else {
-      this.selectDefault(sessionType);
+    if (currentModel && !Boolean(currentModel.metadata?.targetChatSessionType && currentModel.metadata.targetChatSessionType !== sessionType)) {
+      return;
     }
+    this.selectDefault(sessionType);
   }
   /**
    * Whether an arriving carried-over model must leave alone the model the conversation is waiting
@@ -376,10 +409,11 @@ var ChatInputModelSelectionController = class extends Disposable {
     if (restoredModel && models.some((model) => model.identifier === restoredModel.identifier)) {
       return;
     }
-    const match2 = findBestMatchingModel(previousModel, models);
-    if (match2) {
-      this._applyModel(match2, "sessionRestore" /* SessionRestore */);
-    } else if (models.length === 0) {
+    if (previousModel && !Boolean(previousModel.metadata?.targetChatSessionType && previousModel.metadata.targetChatSessionType !== sessionType)) {
+      this._applyModel(previousModel, "sessionRestore" /* SessionRestore */);
+      return;
+    }
+    if (models.length === 0) {
       this._currentModel.set(void 0, void 0);
     } else {
       this.selectDefault(sessionType);

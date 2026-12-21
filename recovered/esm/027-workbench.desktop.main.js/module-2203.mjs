@@ -568,14 +568,38 @@ function ocSubagentMap(storage) {
   if (!ocSubagentMapCache) ocSubagentMapCache = ocSubagentReadJson(storage, OC_SUBAGENT_OPTS_KEY, {});
   return ocSubagentMapCache;
 }
-function ocGetSubagentOptions(storage, resource) {
+function ocTempSubagentHolder(resource, widget) {
+  try {
+    if (widget?.viewModel?.model?._ocTemporaryState && (!resource || ocSubagentKey(widget.viewModel.sessionResource) === ocSubagentKey(resource))) {
+      return widget.viewModel.model._ocTemporaryState;
+    }
+    return resource ? globalThis.__ocChatTemporaryState?.(resource) : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function ocGetSubagentOptions(storage, resource, widget) {
+  const temp = ocTempSubagentHolder(resource, widget);
+  if (temp) {
+    const storedTemp = temp.subagentOpts;
+    return { ...ocNormalizeSubagentOptions(storedTemp ?? ocSubagentReadJson(storage, OC_SUBAGENT_DEFAULT_KEY, {})), stored: Boolean(storedTemp) };
+  }
   const key = ocSubagentKey(resource);
   const stored = key ? ocSubagentMap(storage)[key] : void 0;
   return { ...ocNormalizeSubagentOptions(stored ?? ocSubagentReadJson(storage, OC_SUBAGENT_DEFAULT_KEY, {})), stored: Boolean(stored) };
 }
-function ocSetSubagentOptions(storage, resource, options3, remember = true) {
-  const key = ocSubagentKey(resource);
+function ocSetSubagentOptions(storage, resource, options3, remember = true, widget = void 0) {
   const clean = ocNormalizeSubagentOptions(options3);
+  const temp = ocTempSubagentHolder(resource, widget);
+  if (temp) {
+    temp.subagentOpts = { ...clean, snap: 1, updated: Date.now() };
+    const tKey = ocSubagentKey(resource);
+    for (const listener of ocSubagentListeners) {
+      try { listener(tKey); } catch {}
+    }
+    return clean;
+  }
+  const key = ocSubagentKey(resource);
   if (key) {
     const map = { ...ocSubagentMap(storage), [key]: { ...clean, snap: 1, updated: Date.now() } };
     const keys = Object.keys(map);
@@ -590,9 +614,11 @@ function ocSetSubagentOptions(storage, resource, options3, remember = true) {
   return clean;
 }
 // session-cfg-20261127: 新对话（还没有消息）显示 / 修改的是外部（默认）选项，不写进对话；对话第一次发送时把外部选项固定进去（上面的命令）；
-// 有消息的对话只改它自己（不再顺带改默认值）；旧对话第一次打开时把当时的默认值固定进去。
+// 有消息的对话（或蓝图/临时隔离输入框）只改它自己（不再顺带改默认值）；旧对话第一次打开时把当时的默认值固定进去。
 function ocSubagentStarted(widget, resource) {
   try {
+    if (widget?.input?.options?.isolateDraft || widget?.input?.options?.suppressModelPersistence || widget?.input?.options?.isTransientChat) return true;
+    if (ocTempSubagentHolder(resource, widget)) return true;
     const vm = widget?.viewModel;
     if (vm && (!resource || ocSubagentKey(vm.sessionResource) === ocSubagentKey(resource))) return (vm.model?.getRequests?.()?.length ?? 0) > 0;
   } catch {}
@@ -618,16 +644,19 @@ function ocDropLegacySubagentEntry(storage, resource) {
 OcCommandsRegistry.registerCommand("allde.chat.sessionSubagentOptions", (accessor, arg) => {
   const storage = accessor.get(IStorageService);
   const lm = accessor.get(OcLanguageModelsService);
-  const resource = arg ? typeof arg === "string" ? arg : arg.sessionResource ?? arg : accessor.get(IChatWidgetService).lastFocusedWidget?.viewModel?.sessionResource;
-  let { stored, ...current } = ocGetSubagentOptions(storage, resource);
+  const defaultOnly = Boolean(arg && typeof arg === "object" && arg.defaultOnly === true);
+  const explicitResource = defaultOnly ? void 0 : (arg ? typeof arg === "string" ? arg : arg.sessionResource ?? void 0 : void 0);
+  const focusedWidget = !defaultOnly && !explicitResource ? accessor.get(IChatWidgetService).lastFocusedWidget : void 0;
+  const resource = explicitResource ?? (!defaultOnly ? focusedWidget?.viewModel?.sessionResource : void 0);
+  let { stored, ...current } = resource ? ocGetSubagentOptions(storage, resource, focusedWidget) : { ...ocNormalizeSubagentOptions(ocSubagentReadJson(storage, OC_SUBAGENT_DEFAULT_KEY, {})), stored: false };
   if (arg && typeof arg === "object" && arg.op === "set" && arg.patch && typeof arg.patch === "object" && resource) {
     const next = { ...current, ...arg.patch };
     if (!arg.patch.modelMode && Object.hasOwn(arg.patch, "model")) next.modelMode = arg.patch.model ? "fixed" : "follow";
-    current = ocSetSubagentOptions(storage, resource, next, false);
+    current = ocSetSubagentOptions(storage, resource, next, false, focusedWidget);
     stored = true;
-  } else if (resource && !stored) {
-    // 第一次发送时把（新对话的）默认值固定到这个对话上；之后在别的对话改选项不会影响它
-    ocSetSubagentOptions(storage, resource, current, false);
+  } else if (explicitResource && !stored) {
+    // 只有明确指定了目标会话（如第一次发送时）才把新对话默认值固定到该会话上；无参读取绝不提前冻结空草稿会话
+    ocSetSubagentOptions(storage, explicitResource, current, false);
   }
   const defaultModelConfigs = {};
   try {
@@ -1005,8 +1034,8 @@ var OcSubagentOptionsViewItem = class extends BaseActionViewItem {
   currentOptions() {
     const resource = this.sessionResource();
     if (resource && ocSubagentStarted(this.widget, resource)) {
-      const cur = ocGetSubagentOptions(this.storageService, resource);
-      if (!cur.stored) ocSetSubagentOptions(this.storageService, resource, cur, false);
+      const cur = ocGetSubagentOptions(this.storageService, resource, this.widget);
+      if (!cur.stored) ocSetSubagentOptions(this.storageService, resource, cur, false, this.widget);
       return { ...cur, stored: true, started: true };
     }
     try { if (resource) ocDropLegacySubagentEntry(this.storageService, resource); } catch {}
@@ -1084,7 +1113,7 @@ var OcSubagentOptionsViewItem = class extends BaseActionViewItem {
   setOptions(patch) {
     const resource = this.sessionResource();
     const o = this.currentOptions();
-    return o.started ? ocSetSubagentOptions(this.storageService, resource, { ...o, ...patch }, false) : ocSetSubagentDraft(this.storageService, { ...o, ...patch });
+    return o.started ? ocSetSubagentOptions(this.storageService, resource, { ...o, ...patch }, false, this.widget) : ocSetSubagentDraft(this.storageService, { ...o, ...patch });
   }
   availableModels() {
     try { return ocSharedPickerModels(this.languageModelsService).map(ocSharedModelRef).filter(Boolean); } catch { return []; }

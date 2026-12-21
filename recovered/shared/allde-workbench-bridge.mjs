@@ -1246,7 +1246,12 @@ export function registerAllDeWorkbenchControlAndAiBus({
         if (a.permMode) patch.perm = { mode: String(a.permMode) };
         try { await commands.executeCommand("allde.chat.sessionConfig", { op: "set", sessionResource: resStr, patch }); } catch {}
       }
-      const chosenModel = await resolveModelId(a.model);
+      const explicitModelSpec = a.model !== void 0 && a.model !== null && (typeof a.model === "string" ? a.model.trim() !== "" : Boolean(a.model?.id || a.model?.vendor));
+      const chosenModel = explicitModelSpec ? await resolveModelId(a.model) : "";
+      if (explicitModelSpec && !chosenModel) {
+        const wantLabel = typeof a.model === "string" ? a.model : (a.model?.name || a.model?.id || JSON.stringify(a.model));
+        throw new Error(`指定的模型「${wantLabel}」不存在或已下线（未自动切换其他模型）。`);
+      }
       if (chosenModel) {
         try { ref.object.inputModel?.setState?.({ selectedModel: { identifier: chosenModel, metadata: lms.lookupLanguageModel(chosenModel) }, mode: { kind: "agent", id: "agent" } }); } catch {}
       } else {
@@ -1295,11 +1300,16 @@ export function registerAllDeWorkbenchControlAndAiBus({
         });
       }
 
-      let modelId = await resolveModelId(a.model);
-      if (!modelId) {
-        modelId = sessionModel.inputModel?.state?.get?.()?.selectedModel?.identifier || "";
+      const explicitModelSpec = a.model !== void 0 && a.model !== null && (typeof a.model === "string" ? a.model.trim() !== "" : Boolean(a.model?.id || a.model?.vendor));
+      let modelId = explicitModelSpec ? await resolveModelId(a.model) : "";
+      if (explicitModelSpec && !modelId) {
+        const wantLabel = typeof a.model === "string" ? a.model : (a.model?.name || a.model?.id || JSON.stringify(a.model));
+        throw new Error(`指定的模型「${wantLabel}」不存在或已下线（未自动切换其他模型）。`);
       }
       if (!modelId) {
+        modelId = sessionModel.inputModel?.state?.get?.()?.selectedModel?.identifier || sessionModel.getRequests?.()?.at?.(-1)?.modelId || "";
+      }
+      if (!modelId && sessionModel.getRequests?.()?.length === 0) {
         for (const id of lms.getLanguageModelIds?.() ?? []) {
           const m = lms.lookupLanguageModel(id);
           if (m && m.isUserSelectable !== false && m.vendor === "allde") { modelId = id; break; }

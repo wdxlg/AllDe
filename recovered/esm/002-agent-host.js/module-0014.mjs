@@ -237,7 +237,7 @@ function parseSubagentProfiles(value) {
       toolKind: kind === "tool" && typeof row.toolKind === "string" && /^[a-z][a-z0-9_]{0,39}$/.test(row.toolKind) && row.toolKind !== "general" ? row.toolKind : "custom",
       toolLabel: typeof row.toolLabel === "string" ? row.toolLabel.trim().slice(0, 80) : "",
       displayName: typeof row.displayName === "string" ? row.displayName.trim().slice(0, 80) : "",
-      modelUnavailable: kind === "tool" && !runtime && Boolean(row.modelRef || row.runtime),
+      modelUnavailable: !runtime && Boolean(row.modelRef || row.runtime),
       description: typeof row.description === "string" ? row.description.slice(0, 4e3) : "",
       systemPrompt: typeof row.systemPrompt === "string" ? row.systemPrompt.slice(0, 32e3) : "",
       toolsMode: ["inherit", "custom", "none"].includes(row.toolsMode) ? row.toolsMode : kind === "tool" ? "none" : "inherit",
@@ -246,7 +246,7 @@ function parseSubagentProfiles(value) {
       maxActive: Number.isSafeInteger(row.maxActive) && row.maxActive > 0 ? Math.min(64, row.maxActive) : 0,
       timeoutSec: Number.isFinite(row.timeoutSec) && row.timeoutSec >= 10 ? Math.min(1800, Math.round(row.timeoutSec)) : 300,
       reasoningEffort: SUBAGENT_PROFILE_EFFORTS.includes(row.reasoningEffort) ? row.reasoningEffort : void 0,
-      modelRef: runtime && typeof row.modelRef?.vendor === "string" && typeof row.modelRef?.id === "string" ? { provider: row.modelRef.vendor, model: row.modelRef.id } : void 0,
+      modelRef: typeof row.modelRef?.vendor === "string" && typeof row.modelRef?.id === "string" ? { provider: row.modelRef.vendor, model: row.modelRef.id, name: typeof row.modelRef.name === "string" ? row.modelRef.name : "" } : void 0,
       runtime
     });
   }
@@ -430,6 +430,7 @@ function parseAgentRunInput(params) {
     // 五态模型模式：follow（跟随）/ custom_only（仅自定义）/ custom_and_follow（自定义和跟随）/ auto（自选，含全部可选模型路线）/ fixed（指定模型）
     subagentModelMode: ["follow", "custom_only", "custom_and_follow", "fixed", "auto"].includes(row.subagentModelMode) ? row.subagentModelMode : void 0,
     subagentModel: ["follow", "custom_only", "custom_and_follow", "auto"].includes(row.subagentModelMode) ? void 0 : parseSubagentModel(row.subagentModel),
+    subagentModelUnavailable: typeof row.subagentModelUnavailable === "string" && row.subagentModelUnavailable.trim() ? row.subagentModelUnavailable.trim().slice(0, 200) : void 0,
     subagentModelChoices: !row.subagentModelMode || row.subagentModelMode === "auto" ? parseSubagentModelChoices(row.subagentModelChoices) : void 0,
     subagentAllowedTools: Array.isArray(row.subagentAllowedTools) ? row.subagentAllowedTools.filter((name) => typeof name === "string" && name) : void 0,
     subagentParentRoute: row.subagentParentRoute && typeof row.subagentParentRoute === "object" && typeof row.subagentParentRoute.provider === "string" && typeof row.subagentParentRoute.model === "string" ? { provider: row.subagentParentRoute.provider, model: row.subagentParentRoute.model } : void 0,

@@ -10,8 +10,11 @@ import { createModelConfigurationActions } from "./module-0968.mjs";
 
 // src/vs/workbench/contrib/chat/browser/widget/input/chatModelConfigurationStore.ts
 var ChatModelConfigurationStore = class extends Disposable {
-  constructor(getStorageKey, languageModelsService, storageService) {
+  constructor(getStorageKey, languageModelsService, storageService, sessionModel = () => undefined, isSessionScoped = () => false) {
     super();
+    this.sessionModel = sessionModel;
+    this.isSessionScoped = isSessionScoped;
+    this.sessionOnly = new WeakMap();
     this.getStorageKey = getStorageKey;
     this.languageModelsService = languageModelsService;
     this.storageService = storageService;
@@ -19,6 +22,21 @@ var ChatModelConfigurationStore = class extends Disposable {
     this._onDidChange = this._register(new Emitter());
     this.onDidChange = this._onDidChange.event;
     this._register(this.languageModelsService.onDidChangeLanguageModels(() => {
+      const holder = this.sessionModel();
+      const sessionMap = holder ? this.sessionOnly.get(holder) : void 0;
+      if (sessionMap) {
+        for (const [modelId, entry] of [...sessionMap]) {
+          const metadata = this.languageModelsService.lookupLanguageModel(modelId);
+          if (!metadata) continue;
+          const schemaDefaults = this._schemaDefaults(modelId);
+          const filtered = filterConfigurationToSchema(entry, metadata.configurationSchema);
+          const nextScoped = { ...schemaDefaults, ...filtered };
+          if (!equals4(entry, nextScoped)) {
+            sessionMap.set(modelId, nextScoped);
+            this._onDidChange.fire(modelId);
+          }
+        }
+      }
       if (this._overrides.size === 0) {
         return;
       }
@@ -28,47 +46,91 @@ var ChatModelConfigurationStore = class extends Disposable {
         const nextOverride = Object.keys(override).length === 0 ? resolveModelConfiguration(bucket[modelId], schemaDefaults, this.languageModelsService.getModelConfiguration(modelId)) : { ...schemaDefaults, ...override };
         if (!equals4(override, nextOverride)) {
           this._overrides.set(modelId, nextOverride);
-          this._onDidChange.fire(modelId);
+          if (!this.isSessionScoped()) {
+            this._onDidChange.fire(modelId);
+          }
         }
       }
     }));
   }
-  /**
-   * Returns this editor's snapshot of the given model's configuration. The
-   * resolution order is:
-   *   1. In-memory snapshot (this editor's live value).
-   *   2. Scoped storage bucket. A present entry wins even when empty, since an
-   *      empty entry records an explicit reset-to-default.
-   *   3. The profile-global value (migration fallback, only when no scoped
-   *      entry exists).
-   * The merged result is cached so subsequent reads are O(1).
-   */
+  _seedExternalSnapshot(modelId) {
+    const bucketEntry = this._readBucket()[modelId];
+    const schemaDefaults = this._schemaDefaults(modelId);
+    const globalConfig = this.languageModelsService.getModelConfiguration(modelId);
+    return resolveModelConfiguration(bucketEntry, schemaDefaults, globalConfig);
+  }
+  snapshotSessionModel(modelId) {
+    const holder = this.sessionModel();
+    if (!holder || !modelId) return;
+    let map = this.sessionOnly.get(holder);
+    if (!map) this.sessionOnly.set(holder, map = new Map());
+    if (!map.has(modelId)) {
+      const current = this._overrides.get(modelId) ?? this._seedExternalSnapshot(modelId);
+      map.set(modelId, { ...current });
+    }
+  }
   getModelConfiguration(modelId) {
+    const holder = this.sessionModel();
+    if (holder) {
+      const existing = this.sessionOnly.get(holder)?.get(modelId);
+      if (existing) {
+        return Object.keys(existing).length > 0 ? existing : void 0;
+      }
+      if (this.isSessionScoped()) {
+        let map = this.sessionOnly.get(holder);
+        if (!map) this.sessionOnly.set(holder, map = new Map());
+        const seeded = this._seedExternalSnapshot(modelId);
+        map.set(modelId, seeded);
+        return Object.keys(seeded).length > 0 ? seeded : void 0;
+      }
+    }
     let override = this._overrides.get(modelId);
     if (!override) {
-      const bucketEntry = this._readBucket()[modelId];
-      const schemaDefaults = this._schemaDefaults(modelId);
-      const globalConfig = this.languageModelsService.getModelConfiguration(modelId);
-      override = resolveModelConfiguration(bucketEntry, schemaDefaults, globalConfig);
+      override = this._seedExternalSnapshot(modelId);
       this._overrides.set(modelId, override);
     }
     return Object.keys(override).length > 0 ? override : void 0;
   }
+  setSessionOnly(modelId, values) {
+    const metadata = this.languageModelsService.lookupLanguageModel(modelId);
+    const next = metadata ? filterConfigurationToSchema(values, metadata.configurationSchema) : { ...values };
+    const holder = this.sessionModel();
+    if (!holder) return false;
+    let map = this.sessionOnly.get(holder);
+    if (!map) this.sessionOnly.set(holder, map = new Map());
+    const merged = { ...this._schemaDefaults(modelId), ...next };
+    if (equals4(map.get(modelId), merged)) return true;
+    map.set(modelId, merged);
+    this._onDidChange.fire(modelId);
+    return true;
+  }
   async setModelConfiguration(modelId, values) {
+    if (this.isSessionScoped()) {
+      const holder = this.sessionModel();
+      if (!holder) return;
+      const schemaDefaults = this._schemaDefaults(modelId);
+      const current = this.getModelConfiguration(modelId) ?? {};
+      const stored = computeStoredConfiguration(current, values, schemaDefaults);
+      const nextScoped = { ...schemaDefaults, ...stored };
+      let map = this.sessionOnly.get(holder);
+      if (!map) this.sessionOnly.set(holder, map = new Map());
+      if (equals4(map.get(modelId), nextScoped)) {
+        return;
+      }
+      map.set(modelId, nextScoped);
+      this._onDidChange.fire(modelId);
+      return;
+    }
     const changed = this._applyLocalModelConfiguration(modelId, values);
     if (!changed) {
       return;
     }
     await this.languageModelsService.setModelConfiguration(modelId, values);
   }
-  /**
-   * Applies the change to this editor's scoped state only (in-memory snapshot
-   * and persisted bucket). Returns `true` when something actually changed, so
-   * callers can skip propagating no-op updates to the profile-global value.
-   */
   _applyLocalModelConfiguration(modelId, values) {
     const schemaDefaults = this._schemaDefaults(modelId);
-    const stored = computeStoredConfiguration(this.getModelConfiguration(modelId) ?? {}, values, schemaDefaults);
+    const current = this._overrides.get(modelId) ?? this._seedExternalSnapshot(modelId);
+    const stored = computeStoredConfiguration(current, values, schemaDefaults);
     const nextOverride = { ...schemaDefaults, ...stored };
     const bucket = this._readBucket();
     if (equals4(this._overrides.get(modelId), nextOverride) && equals4(bucket[modelId], stored)) {
@@ -87,30 +149,20 @@ var ChatModelConfigurationStore = class extends Disposable {
       (key3, value2) => this.setModelConfiguration(modelId, { [key3]: value2 })
     );
   }
-  /**
-   * Restores a previously captured configuration for a model (e.g. when
-   * reopening a chat session). Seeds this editor's in-memory snapshot and
-   * persists it as the scoped default so the restored value participates in
-   * the same resolution hierarchy as a user-made change — mirroring how the
-   * restored model selection is persisted to its scoped storage key.
-   *
-   * When the model is registered, the captured values are filtered against its
-   * *current* configuration schema so that a config saved against an older
-   * schema does not re-pin removed properties or invalid values: unknown keys
-   * and values that violate the schema's `enum` constraint are dropped and fall
-   * back to the live default.
-   *
-   * When the model is NOT yet registered (asynchronous provider registration),
-   * its schema is unavailable. Filtering would then discard the *entire*
-   * captured config, causing the restore to merge an empty value over whatever
-   * the shared per-scope snapshot currently holds — re-pinning another
-   * conversation's value (e.g. its context size). To preserve the reopened
-   * session's own configuration in that race, the captured values are restored
-   * as-is; a later sync re-validates them once the schema loads. See #320393.
-   */
   restoreModelConfiguration(modelId, values) {
     const metadata = this.languageModelsService.lookupLanguageModel(modelId);
     const filtered = metadata ? filterConfigurationToSchema(values, metadata.configurationSchema) : { ...values };
+    const holder = this.sessionModel();
+    if (holder) {
+      let map = this.sessionOnly.get(holder);
+      if (!map) this.sessionOnly.set(holder, map = new Map());
+      const nextScoped = { ...this._schemaDefaults(modelId), ...filtered };
+      if (!equals4(map.get(modelId), nextScoped)) {
+        map.set(modelId, nextScoped);
+        this._onDidChange.fire(modelId);
+      }
+      return;
+    }
     this._applyLocalModelConfiguration(modelId, filtered);
   }
   /**

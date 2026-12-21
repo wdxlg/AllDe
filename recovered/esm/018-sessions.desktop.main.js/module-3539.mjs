@@ -248,7 +248,32 @@ var SessionModelSelection = class extends Disposable {
    * underneath us, and reconcile against the pool that was just published.
    */
   _drive(rebound, chatModelId, chatModelSource, rememberedModelId, resolvedDesiredModel, conversationKey) {
-    const chatModel = chatModelId ? resolvedDesiredModel ?? this._models.find((model) => model.identifier === chatModelId) : void 0;
+    const buildMissingStub = (id) => {
+      const slash = id.indexOf("/");
+      const vendor = slash > 0 ? id.slice(0, slash) : "allde";
+      const rawId = slash > 0 ? id.slice(slash + 1) : id;
+      const sep = rawId.indexOf("::");
+      let name = sep >= 0 ? rawId.slice(sep + 2) : rawId;
+      try { name = decodeURIComponent(name); } catch {}
+      return {
+        identifier: id,
+        metadata: {
+          extension: { value: "allde.allde", _lower: "allde.allde" },
+          name: name || id,
+          id: rawId,
+          vendor,
+          version: "1",
+          family: rawId,
+          maxInputTokens: 128e3,
+          maxOutputTokens: 16384,
+          isUserSelectable: true,
+          isDefaultForLocation: {},
+          modelPickerCategory: void 0,
+          capabilities: { agentMode: true, toolCalling: true }
+        }
+      };
+    };
+    const chatModel = chatModelId ? resolvedDesiredModel ?? this._models.find((model) => model.identifier === chatModelId) ?? buildMissingStub(chatModelId) : void 0;
     const rememberedId = chatModelId ? rememberedModelId : resolvedDesiredModel?.identifier ?? rememberedModelId;
     const conversation = this._conversation();
     if (rebound || !conversation.seeded) {
@@ -258,12 +283,12 @@ var SessionModelSelection = class extends Disposable {
       } else {
         this._controller.initialize(rememberedId);
       }
-      conversation.seeded = this._isShowingSelectableModel();
+      conversation.seeded = Boolean(chatModel) || this._isShowingSelectableModel();
     } else if (chatModel && this._conversationSelectionChanged(chatModel, chatModelSource)) {
       this._claimChatModel(chatModel, chatModelSource, conversationKey);
     }
     this._controller.reconcileModelListChange(this._models);
-    conversation.seeded ||= this._isShowingSelectableModel();
+    conversation.seeded ||= Boolean(chatModel) || this._isShowingSelectableModel();
   }
   /** Whether the controller is on a model this session's pool actually offers. */
   _isShowingSelectableModel() {

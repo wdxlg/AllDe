@@ -1161,7 +1161,12 @@ function ocSubagentRoute(input2, args) {
   const choices = subagentModelChoicesOf(input2);
   const hint = choices.length ? " Call `list_subagent_models` to see the routes you may select." : "";
   const fixed = input2.subagentModel && typeof input2.subagentModel === "object" ? input2.subagentModel : void 0;
-  if (!provider && !model && !effort) return { route: fixed ? "fixed" : "parent", override: fixed ? ocSubagentModelOverride(input2, fixed) : {}, label: fixed ? fixed.label || fixed.model : "" };
+  if (!provider && !model && !effort) {
+    if (!fixed && input2.subagentModelUnavailable && (!input2.subagentModelMode || input2.subagentModelMode === "fixed")) {
+      throw new Error(`configured subagent model "${input2.subagentModelUnavailable}" is unavailable or offline (did not auto-switch to another model). Ask the user to switch the subagent model or bring the provider online.`);
+    }
+    return { route: fixed ? "fixed" : "parent", override: fixed ? ocSubagentModelOverride(input2, fixed) : {}, label: fixed ? fixed.label || fixed.model : "" };
+  }
   if (!provider || !model) throw new Error((effort === void 0 ? "child LLM `provider` and `model` must be supplied together." : "child LLM `reasoning_effort` requires both `provider` and `model`; supply both or omit all three fields.") + hint);
   if (effort && !OC_SUBAGENT_EFFORTS.includes(effort)) throw new Error(`unknown reasoning effort "${effort}"; use one of ${OC_SUBAGENT_EFFORTS.join(", ")}.${hint}`);
   const choice = choices.find((item) => item.provider === provider && item.model === model);
@@ -1411,9 +1416,18 @@ async function ocSubagentToolCall(input2, dependencies, node, call, toolName, ar
       const explicitRoute = text(args?.provider) || text(args?.model) || text(args?.reasoning_effort);
       if (mode && mode !== "auto" && explicitRoute) return reply("Explicit subagent model selection (`provider` / `model` / `reasoning_effort`) is only available when subagent model mode is '自选 (auto)'. Omit them.", true);
       const useProfileModel = !mode || mode === "custom_only" || mode === "custom_and_follow" || mode === "auto";
-      const route = useProfileModel && !explicitRoute && profile?.runtime
-        ? { route: profile.modelRef || "profile", override: ocSubagentModelOverride(input2, profile.runtime), label: profile.runtime.label || profile.runtime.model || "" }
-        : ocSubagentRoute(input2, args);
+      if (useProfileModel && !explicitRoute && profile?.modelUnavailable) {
+        const missingLabel = profile.modelRef?.name || (profile.modelRef ? `${profile.modelRef.provider}/${profile.modelRef.model}` : profile.name);
+        return reply(`configured subagent "${profile.name}" is bound to model "${missingLabel}" which is unavailable or offline (did not auto-switch to another model).`, true);
+      }
+      let route;
+      try {
+        route = useProfileModel && !explicitRoute && profile?.runtime
+          ? { route: profile.modelRef || "profile", override: ocSubagentModelOverride(input2, profile.runtime), label: profile.runtime.label || profile.runtime.model || "" }
+          : ocSubagentRoute(input2, args);
+      } catch (routeErr) {
+        return reply(routeErr instanceof Error ? routeErr.message : String(routeErr), true);
+      }
       if (profile?.reasoningEffort && !text(args?.reasoning_effort)) route.override = { ...route.override, reasoningEffort: profile.reasoningEffort };
       const child = ocNewSubagentNode(tree, node, fullName, description, node.depth + 1);
       child.fork = fork;

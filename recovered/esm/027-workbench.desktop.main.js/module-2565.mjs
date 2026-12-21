@@ -120,6 +120,37 @@ function selectBlueprintLanguageModel(modelsService, modelSpec) {
   return void 0;
 }
 
+function buildBlueprintOfflineModelStub(modelSpec) {
+  if (!modelSpec?.vendor || !modelSpec?.id) return void 0;
+  const vendor = String(modelSpec.vendor);
+  const rawId = String(modelSpec.id);
+  const identifier = rawId.startsWith(vendor + "/") ? rawId : `${vendor}/${rawId}`;
+  let name = typeof modelSpec.name === "string" && modelSpec.name.trim() ? modelSpec.name.trim() : "";
+  if (!name) {
+    const sep = rawId.indexOf("::");
+    let tail = sep >= 0 ? rawId.slice(sep + 2) : rawId;
+    try { tail = decodeURIComponent(tail); } catch {}
+    name = tail || rawId;
+  }
+  return {
+    identifier,
+    metadata: {
+      extension: { value: "allde.allde", _lower: "allde.allde" },
+      name,
+      id: rawId,
+      vendor,
+      version: "1",
+      family: rawId,
+      maxInputTokens: 128e3,
+      maxOutputTokens: 16384,
+      isUserSelectable: true,
+      isDefaultForLocation: {},
+      modelPickerCategory: void 0,
+      capabilities: { agentMode: true, toolCalling: true }
+    }
+  };
+}
+
 function describeBlueprintNodeModel(entry, modelsService) {
   const sel = entry?.ref?.object?.inputModel?.state?.get?.()?.selectedModel;
   const meta = sel?.metadata || (sel?.identifier && modelsService ? modelsService.lookupLanguageModel(sel.identifier) : void 0);
@@ -238,9 +269,9 @@ async function ensureBlueprintNodeSession(accessor, spec) {
     if (!modelsService.hasResolvedVendor?.(model.vendor)) {
       try { await modelsService.selectLanguageModels?.({ vendor: model.vendor }); } catch {}
     }
-    const selected = selectBlueprintLanguageModel(modelsService, model);
+    const selected = selectBlueprintLanguageModel(modelsService, model) ?? buildBlueprintOfflineModelStub(model);
     if (selected) {
-      entry.ref.object.inputModel.setState({ selectedModel: selected, mode: { kind: "agent", id: "agent" } });
+      entry.ref.object.inputModel.setState({ selectedModel: selected, mode: { kind: "agent", id: "agent" }, ...(spec.modelConfig ? { modelConfiguration: spec.modelConfig } : {}) });
       entry.modelKey = model.vendor + ":" + model.id;
     }
   }
@@ -464,7 +495,7 @@ function mountBlueprintEditor(accessor, webview) {
         widget.inputEditor?.updateOptions?.({ placeholder: nextPlaceholder });
       }
       if (model && draft.model !== model.vendor + ":" + model.id && !draft.ref.object.requestInProgress.get()) {
-        const selected = widget.input.getModels().find(m => m.metadata.vendor === model.vendor && m.metadata.id === model.id);
+        const selected = widget.input.getModels().find(m => m.metadata.vendor === model.vendor && m.metadata.id === model.id) ?? buildBlueprintOfflineModelStub(model);
         if (selected) {
           widget.input.setCurrentLanguageModel(selected, false, false);
           draft.model = model.vendor + ":" + model.id;
@@ -539,9 +570,9 @@ CommandsRegistry.registerCommand("allde.chat.blueprintNodeSession", async (acces
     if (spec.model?.vendor && !modelsService.hasResolvedVendor?.(spec.model.vendor)) {
       try { await modelsService.selectLanguageModels?.({ vendor: spec.model.vendor }); } catch {}
     }
-    const selected = selectBlueprintLanguageModel(modelsService, spec.model);
+    const selected = selectBlueprintLanguageModel(modelsService, spec.model) ?? buildBlueprintOfflineModelStub(spec.model);
     const modelId = goalSub?.modelIdentifier || selected?.identifier || entry.ref.object.inputModel.state.get()?.selectedModel?.identifier;
-    const modelConfig = goalSub?.modelConfig || spec.modelConfig || (modelId ? entry.ref.object.inputModel.state.get()?.selectedModel?.modelConfiguration : void 0);
+    const modelConfig = goalSub?.modelConfig || spec.modelConfig || (modelId ? entry.ref.object.inputModel.state.get()?.modelConfiguration : void 0);
     const attachedContext = [...(goalSub?.attachedContext || [])];
     const peerAttachment = buildAiPeerAttachment(spec.peerMeta);
     if (peerAttachment) {
@@ -553,6 +584,7 @@ CommandsRegistry.registerCommand("allde.chat.blueprintNodeSession", async (acces
       ...(modelId ? { userSelectedModelId: modelId } : {}),
       ...(modelConfig ? { userSelectedModelConfiguration: modelConfig } : {}),
       ...(attachedContext.length ? { attachedContext } : {}),
+      isSystemInitiated: true,
       location: "panel",
       modeInfo: { isBuiltin: true, telemetryModeId: "agent", kind: "agent" },
       parserContext: { mode: "agent" }

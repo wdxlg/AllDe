@@ -1601,7 +1601,7 @@
 					const data = await request('models');
 					if (n !== epoch || !canChoose()) return;
 					models = data.models;
-					model.replaceChildren(new Option('默认模型', ''), ...models.map(m => new Option(m.name, m.id)));
+					model.replaceChildren(new Option('默认模型', ''), ...models.map(m => new Option(m.name, m.identifier || m.id)));
 					modelChanged();
 					sync();
 				}

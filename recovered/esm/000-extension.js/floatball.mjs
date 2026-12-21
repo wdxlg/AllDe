@@ -120,25 +120,121 @@ function ocRegisterFloatBall(context, output2) {
     } catch {}
     return null;
   };
+  const FB_DRAFT_KEY = "allde.floatBall.draft.v1";
+  const readFbDraftRaw = () => {
+    try {
+      const v = context.globalState?.get?.(FB_DRAFT_KEY);
+      return v && typeof v === "object" && !Array.isArray(v) ? v : null;
+    } catch { return null; }
+  };
+  const writeFbDraft = async (patch) => {
+    const cur = readFbDraftRaw() || {};
+    const next = { ...cur, ...patch };
+    try { await context.globalState?.update?.(FB_DRAFT_KEY, next); } catch {}
+    return next;
+  };
+  const normalizeFbSubagents = (raw, patch) => {
+    const base = raw && typeof raw === "object" ? raw : {};
+    const next = { ...base, ...(patch && typeof patch === "object" ? patch : {}) };
+    if (!patch?.modelMode && patch && Object.hasOwn(patch, "model")) next.modelMode = next.model ? "fixed" : "follow";
+    const modes = new Set(["follow", "custom_only", "custom_and_follow", "auto", "fixed"]);
+    const model = next.model && typeof next.model === "object" && next.model.vendor && next.model.id
+      ? { vendor: String(next.model.vendor), id: String(next.model.id), name: String(next.model.name || next.model.id) }
+      : null;
+    const mode = modes.has(next.modelMode) ? next.modelMode : (model ? "fixed" : "follow");
+    return {
+      enabled: next.enabled !== false,
+      maxDepth: Math.max(1, Math.trunc(Number(next.maxDepth) || 1)),
+      maxActive: Math.max(0, Math.trunc(Number(next.maxActive) || 0)),
+      modelMode: mode === "fixed" && !model ? "follow" : mode,
+      model: mode === "fixed" ? model : null,
+      modelConfig: mode === "fixed" && model && next.modelConfig && typeof next.modelConfig === "object" && !Array.isArray(next.modelConfig) ? { ...next.modelConfig } : {},
+      modelConfigSummary: mode === "fixed" && model ? String(next.modelConfigSummary || "") : "",
+      toolRoutes: next.toolRoutes && typeof next.toolRoutes === "object" && !Array.isArray(next.toolRoutes) ? { ...next.toolRoutes } : {},
+      profileEnabled: next.profileEnabled && typeof next.profileEnabled === "object" && !Array.isArray(next.profileEnabled) ? { ...next.profileEnabled } : {}
+    };
+  };
+  const ensureFbDraftSeeded = async () => {
+    let cur = readFbDraftRaw();
+    let dirty = false;
+    if (!cur) { cur = {}; dirty = true; }
+    if (!cur.perm || typeof cur.perm !== "object") {
+      try {
+        const chatCfg = vscode.workspace.getConfiguration("allde.chat");
+        const sb = !!vscode.workspace.getConfiguration("chat.agent.sandbox").get(process.platform === "win32" ? "enabledWindows" : "enabled", false);
+        cur.perm = {
+          mode: String(chatCfg.get("permissionMode", "ask") || "ask"),
+          categories: chatCfg.get("categoryPermissions", {}) || {},
+          tools: chatCfg.get("toolPermissions", {}) || {},
+          mcp: chatCfg.get("mcpPermissions", {}) || {},
+          sandbox: sb,
+          fileScope: String(chatCfg.get("fileScope", "workspace") || "workspace"),
+          contextEditing: chatCfg.get("contextEditing", false) === true
+        };
+      } catch {
+        cur.perm = { mode: "ask", categories: {}, tools: {}, mcp: {}, sandbox: false, fileScope: "workspace", contextEditing: false };
+      }
+      dirty = true;
+    }
+    if (typeof cur.persona !== "string") {
+      try {
+        const ps = await exec("allde.persona.state");
+        const pid = String(ps?.chat?.id || "");
+        cur.persona = pid === "__none__" ? "" : pid;
+      } catch { cur.persona = ""; }
+      dirty = true;
+    }
+    if (!cur.subagents || typeof cur.subagents !== "object") {
+      try {
+        const defSub = await exec("allde.chat.sessionSubagentOptions", { defaultOnly: true });
+        cur.subagents = normalizeFbSubagents(defSub);
+      } catch { cur.subagents = normalizeFbSubagents({}); }
+      dirty = true;
+    }
+    if (!Object.hasOwn(cur, "workspace")) {
+      const defWs = settings().defaultWorkspace;
+      cur.workspace = defWs ? { kind: "folder", path: defWs, name: path.basename(defWs) || defWs } : null;
+      dirty = true;
+    }
+    if (!cur.modelConfigs || typeof cur.modelConfigs !== "object" || Array.isArray(cur.modelConfigs)) {
+      cur.modelConfigs = {};
+      dirty = true;
+    }
+    if (dirty) await writeFbDraft(cur);
+    return cur;
+  };
+  const extractSectionsMap = (sections) => {
+    const out = {};
+    for (const s of Array.isArray(sections) ? sections : []) {
+      if (s?.group === "ocToggle") {
+        for (const t of s.toggles || []) if (t?.key) out[t.key] = t.value;
+      } else if (s?.key && s.value !== void 0 && s.value !== null) {
+        out[s.key] = s.value;
+      }
+    }
+    return out;
+  };
   const fbReadExtraState = async (resource) => {
+    const draft = !resource ? await ensureFbDraftSeeded() : null;
     let workspace = null;
-    try { workspace = await exec("allde.chat.webWorkspace", { action: "list", sessionResource: resource }); } catch {}
-    let permission = "ask";
-    let sandbox = false;
+    try {
+      workspace = resource
+        ? await exec("allde.chat.webWorkspace", { action: "list", sessionResource: resource })
+        : await exec("allde.chat.webWorkspace", { action: "list", virtualEntry: draft?.workspace ?? null });
+    } catch {}
+    let permission = draft?.perm?.mode || "ask";
+    let sandbox = !!draft?.perm?.sandbox;
     let permMenu = null;
     try {
-      const chatCfg = vscode.workspace.getConfiguration("allde.chat");
-      permission = String(chatCfg.get("permissionMode", "ask") || "ask");
-      sandbox = !!vscode.workspace.getConfiguration("chat.agent.sandbox").get(process.platform === "win32" ? "enabledWindows" : "enabled", false);
-    } catch {}
-    try {
-      permMenu = await exec("allde.chat.webMenu", { which: "permission", sessionResource: resource || undefined });
+      permMenu = resource
+        ? await exec("allde.chat.webMenu", { which: "permission", sessionResource: resource })
+        : await exec("allde.chat.webMenu", { which: "permission", virtualPerm: draft?.perm || {} });
       if (typeof permMenu?.mode === "string") permission = permMenu.mode;
       if (typeof permMenu?.sandbox === "boolean") sandbox = permMenu.sandbox;
     } catch {}
     let personaState = null;
     try { personaState = await exec("allde.persona.state"); } catch {}
-    let persona = String(personaState?.chat?.id || "");
+    let persona = draft ? String(draft.persona || "") : String(personaState?.chat?.id || "");
     if (persona === "__none__") persona = "";
     if (resource) {
       try {
@@ -154,7 +250,7 @@ function ocRegisterFloatBall(context, output2) {
     try {
       subagents = resource
         ? await exec("allde.chat.sessionSubagentOptions", { sessionResource: resource })
-        : await exec("allde.chat.subagentSettings");
+        : draft?.subagents;
     } catch {}
     try {
       const pList = await exec("allde.subagentProfiles.list");
@@ -189,7 +285,13 @@ function ocRegisterFloatBall(context, output2) {
     const what = String(body?.what || "");
     if (what === "permMenu") {
       const id = String(body.id || "").slice(0, 200);
-      const r = await exec("allde.chat.webMenu", { which: "permission", sessionResource: resource || undefined, ...(id ? { action: "run", id } : {}) });
+      if (resource) {
+        const r = await exec("allde.chat.webMenu", { which: "permission", sessionResource: resource, ...(id ? { action: "run", id } : {}) });
+        return { ok: true, mode: r?.mode || "ask", sandbox: !!r?.sandbox, items: Array.isArray(r?.items) ? r.items : [] };
+      }
+      const draft = await ensureFbDraftSeeded();
+      const r = await exec("allde.chat.webMenu", { which: "permission", virtualPerm: draft.perm, ...(id ? { action: "run", id } : {}) });
+      if (r?.perm) await writeFbDraft({ perm: r.perm });
       return { ok: true, mode: r?.mode || "ask", sandbox: !!r?.sandbox, items: Array.isArray(r?.items) ? r.items : [] };
     }
     if (what === "persona") {
@@ -197,16 +299,21 @@ function ocRegisterFloatBall(context, output2) {
       if (resource) {
         await exec("allde.chat.sessionConfig", { op: "set", sessionResource: resource, patch: { persona: pid } });
       } else {
-        await exec("allde.persona.select", "chat", pid);
+        await ensureFbDraftSeeded();
+        await writeFbDraft({ persona: pid });
       }
       return { ok: true, persona: pid };
     }
     if (what === "subagents") {
       const patch = body.patch && typeof body.patch === "object" ? body.patch : {};
-      const r = resource
-        ? await exec("allde.chat.sessionSubagentOptions", { op: "set", sessionResource: resource, patch })
-        : await exec("allde.chat.setSubagentSettings", patch);
-      return { ok: true, subagents: r || null };
+      if (resource) {
+        const r = await exec("allde.chat.sessionSubagentOptions", { op: "set", sessionResource: resource, patch });
+        return { ok: true, subagents: r || null };
+      }
+      const draft = await ensureFbDraftSeeded();
+      const nextSub = normalizeFbSubagents(draft.subagents, patch);
+      await writeFbDraft({ subagents: nextSub });
+      return { ok: true, subagents: nextSub };
     }
     if (what === "subagentModelConfig") {
       const modelId = typeof body.model === "string" ? body.model.slice(0, 300) : "";
@@ -227,7 +334,14 @@ function ocRegisterFloatBall(context, output2) {
     }
     if (what === "workspace") {
       const e = body.value && typeof body.value === "object" ? body.value : {};
-      const r = await exec("allde.chat.webWorkspace", { action: "set", sessionResource: resource || undefined, entry: { kind: e.kind === "home" ? "home" : "folder", path: String(e.path || ""), name: String(e.name || "") } });
+      const entry = { kind: e.kind === "home" ? "home" : "folder", path: String(e.path || ""), name: String(e.name || "") };
+      if (resource) {
+        const r = await exec("allde.chat.webWorkspace", { action: "set", sessionResource: resource, entry });
+        return { ok: true, workspace: r || null };
+      }
+      await ensureFbDraftSeeded();
+      const r = await exec("allde.chat.webWorkspace", { action: "set", virtualEntry: entry, entry });
+      await writeFbDraft({ workspace: r?.current || entry });
       return { ok: true, workspace: r || null };
     }
     return null;
@@ -622,45 +736,8 @@ function ocRegisterFloatBall(context, output2) {
       const sessionEnded = !!(key && (!temporary || temporary.key !== key));
       const st = await fbState(url.searchParams.get("model") || "", resource);
       if (st?.themeColors && applyLiveThemeSnap({ themeKind: st.themeKind, themeColors: st.themeColors })) writeConfig();
-      let workspace = null;
-      try { workspace = await exec("allde.chat.webWorkspace", { action: "list", sessionResource: resource }); } catch {}
-      let permission = "ask";
-      let sandbox = false;
-      let permMenu = null;
-      try {
-        const chatCfg = vscode.workspace.getConfiguration("allde.chat");
-        permission = String(chatCfg.get("permissionMode", "ask") || "ask");
-        sandbox = !!vscode.workspace.getConfiguration("chat.agent.sandbox").get(process.platform === "win32" ? "enabledWindows" : "enabled", false);
-      } catch {}
-      try {
-        permMenu = await exec("allde.chat.webMenu", { which: "permission", sessionResource: resource || undefined });
-        if (typeof permMenu?.mode === "string") permission = permMenu.mode;
-        if (typeof permMenu?.sandbox === "boolean") sandbox = permMenu.sandbox;
-      } catch {}
-      let personaState = null;
-      try { personaState = await exec("allde.persona.state"); } catch {}
-      let persona = String(personaState?.chat?.id || "");
-      if (persona === "__none__") persona = "";
-      if (resource) {
-        try {
-          const cfg = await exec("allde.chat.sessionConfig", { op: "get", sessionResource: resource });
-          if (cfg?.perm) {
-            permission = String(cfg.perm.mode || permission);
-            if (typeof cfg.perm.sandbox === "boolean") sandbox = cfg.perm.sandbox;
-          }
-          if (typeof cfg?.persona === "string") persona = cfg.persona === "__none__" ? "" : cfg.persona;
-        } catch {}
-      }
-      let subagents = null, subagentProfiles = [];
-      try {
-        subagents = resource
-          ? await exec("allde.chat.sessionSubagentOptions", { sessionResource: resource })
-          : await exec("allde.chat.subagentSettings");
-      } catch {}
-      try {
-        const pList = await exec("allde.subagentProfiles.list");
-        if (Array.isArray(pList)) subagentProfiles = pList;
-      } catch {}
+      const extra = await fbReadExtraState(resource);
+      const { workspace, permission, sandbox, permMenu, persona, personaLibrary, subagents, subagentProfiles } = extra;
       let models = Array.isArray(st?.models) ? st.models : null;
       if (!models) {
         // model-picker-unify-20261218：工作台状态没带模型时也只用 Chat 模型列表的同一份条目（allde.chat.listModels），不再自己从 vscode.lm 拼
@@ -670,19 +747,9 @@ function ocRegisterFloatBall(context, output2) {
         settings: { show: s.show, quickPrompts: s.quickPrompts, defaultWorkspace: s.defaultWorkspace, hotkey: s.hotkey },
         themeKind: themeKind(), themeColors: activeThemeColors(),
         models, model: String(st?.model || ""), modes: Array.isArray(st?.modes) ? st.modes : [], mode: String(st?.mode || ""), effort: st?.effort || null,
-        permission, sandbox, permMenu: Array.isArray(permMenu?.items) ? permMenu.items : null,
-        persona, personaLibrary: Array.isArray(personaState?.library) ? personaState.library.map((x) => ({ id: String(x.id || ""), name: String(x.name || x.id || "") })) : [],
-        subagents: subagents ? {
-          enabled: subagents.enabled !== false,
-          maxDepth: Number(subagents.maxDepth) || 1,
-          maxActive: Number(subagents.maxActive) || 0,
-          modelMode: String(subagents.modelMode || "follow"),
-          model: subagents.model || null,
-          modelConfig: subagents.modelConfig || {},
-          modelConfigSummary: String(subagents.modelConfigSummary || ""),
-          toolRoutes: subagents.toolRoutes || {},
-          profileEnabled: subagents.profileEnabled || {}
-        } : null,
+        permission, sandbox, permMenu,
+        persona, personaLibrary,
+        subagents,
         subagentProfiles,
         activeKey: temporary?.key || "",
         controlPrompts: globalThis.__ocAllDeSelfControl?.getActiveControlPrompts?.() || [],
@@ -761,7 +828,14 @@ function ocRegisterFloatBall(context, output2) {
     if (p === "/fb/api/model-config" && method === "GET") {
       const key = url.searchParams.get("key") || "";
       const resource = key && temporary?.key === key ? temporary.sessionResource : "";
-      const r = await exec("allde.chat.floatBall", { action: "modelConfig", sessionResource: resource, model: String(url.searchParams.get("model") || "").slice(0, 400) });
+      const modelId = String(url.searchParams.get("model") || "").slice(0, 400);
+      if (resource) {
+        const r = await exec("allde.chat.floatBall", { action: "modelConfig", sessionResource: resource, model: modelId });
+        return sendJson(res, 200, r || { sections: [] });
+      }
+      const draft = await ensureFbDraftSeeded();
+      const virtualConfig = (draft.modelConfigs && modelId && draft.modelConfigs[modelId]) || {};
+      const r = await exec("allde.chat.floatBall", { action: "modelConfig", sessionResource: "", model: modelId, virtualConfig });
       return sendJson(res, 200, r || { sections: [] });
     }
     if (p === "/fb/api/ctx" && method === "GET") {
@@ -956,16 +1030,30 @@ function ocRegisterFloatBall(context, output2) {
           actual = temporary.key;
           effectiveSteer = true;
         }
+        let effectiveDraftConfig = draftConfig;
         if (!effectiveKey) {
+          const fbDraft = await ensureFbDraftSeeded();
           await releaseTemporary();
           const created = await exec("allde.chat.floatBall", { action: "createTemporary" });
           if (!created?.sessionResource) throw new OcFbHttpError(503, "无法创建临时对话。");
           temporary = { key: actual, sessionResource: created.sessionResource };
           fbTempResources.add(created.sessionResource);
-          // 与主对话完全一致：新临时会话创建时直接冻结当前 Chat 的权限、人设、子代理与工作区配置
-          try { await exec("allde.chat.sessionConfig", { op: "get", sessionResource: created.sessionResource }); } catch {}
-          try { await exec("allde.chat.sessionSubagentOptions", { sessionResource: created.sessionResource }); } catch {}
-          try { await exec("allde.chat.sessionWorkspace", created.sessionResource); } catch {}
+          // 从悬浮球自身的外部草稿配置冻结到新临时会话（与主对话完全隔离，互不干扰）
+          try { await exec("allde.chat.sessionConfig", { op: "set", sessionResource: created.sessionResource, patch: { perm: fbDraft.perm, persona: fbDraft.persona || "" } }); } catch {}
+          try { await exec("allde.chat.sessionSubagentOptions", { op: "set", sessionResource: created.sessionResource, patch: fbDraft.subagents || {} }); } catch {}
+          const wsEntry = workspace
+            ? { kind: "folder", path: workspace.path, name: workspace.name }
+            : (fbDraft.workspace && (fbDraft.workspace.kind === "home" || fbDraft.workspace.path) ? fbDraft.workspace : null);
+          if (wsEntry) {
+            try { await exec("allde.chat.webWorkspace", { action: "set", sessionResource: created.sessionResource, entry: wsEntry }); } catch {}
+          } else {
+            try { await exec("allde.chat.sessionWorkspace", created.sessionResource); } catch {}
+          }
+          if (!effectiveDraftConfig && model && fbDraft.modelConfigs) {
+            const mKey = model.id && model.id.includes("/") ? model.id : `${model.vendor || "allde"}/${model.id || ""}`;
+            const savedCfg = fbDraft.modelConfigs[mKey] || fbDraft.modelConfigs[model.id];
+            if (savedCfg && Object.keys(savedCfg).length) effectiveDraftConfig = savedCfg;
+          }
         } else if (temporary?.sessionResource) {
           fbTempResources.add(temporary.sessionResource);
         }
@@ -973,7 +1061,7 @@ function ocRegisterFloatBall(context, output2) {
         if (liveHotPrompt) fbHotContexts.set(targetRes, liveHotPrompt);
         else fbHotContexts.delete(targetRes);
         try {
-          return await exec("allde.chat.floatBall", { action: "sendTemporary", key: effectiveKey, sessionResource: targetRes, text, model, draftConfig, images, files, contexts, workspace, interrupt, steer: effectiveSteer });
+          return await exec("allde.chat.floatBall", { action: "sendTemporary", key: effectiveKey, sessionResource: targetRes, text, model, draftConfig: effectiveDraftConfig, images, files, contexts, workspace, interrupt, steer: effectiveSteer });
         } catch (error) {
           if (!effectiveKey) await releaseTemporary().catch(() => {});
           throw error;
@@ -1083,75 +1171,53 @@ function ocRegisterFloatBall(context, output2) {
     }
     if (p === "/fb/api/setting") {
       const what = String(body.what || "");
-      if (what === "permMenu") {
-        const key = String(body.chatKey || body.key || "");
-        const resource = key && temporary?.key === key ? temporary.sessionResource : "";
-        const id = String(body.id || "").slice(0, 200);
-        const r = await exec("allde.chat.webMenu", { which: "permission", sessionResource: resource || undefined, ...(id ? { action: "run", id } : {}) });
+      if (what === "permMenu" || what === "persona" || what === "subagents" || what === "subagentModelConfig" || what === "openManagePersonas" || what === "openManageSubagents" || what === "workspace") {
+        const cKey = String(body.chatKey || body.key || "");
+        const resource = cKey && temporary?.key === cKey ? temporary.sessionResource : "";
+        const applied = await fbApplyExtraSetting(resource, body);
         stateCache = { at: 0, p: null };
-        return sendJson(res, 200, { ok: true, mode: r?.mode || "ask", sandbox: !!r?.sandbox, items: Array.isArray(r?.items) ? r.items : [] });
-      }
-      if (what === "persona") {
-        const key = String(body.chatKey || body.key || "");
-        const resource = key && temporary?.key === key ? temporary.sessionResource : "";
-        const pid = String(body.value || "").slice(0, 120);
-        if (resource) {
-          await exec("allde.chat.sessionConfig", { op: "set", sessionResource: resource, patch: { persona: pid } });
-        } else {
-          await exec("allde.persona.select", "chat", pid);
-        }
-        stateCache = { at: 0, p: null };
-        return sendJson(res, 200, { ok: true, persona: pid });
-      }
-      if (what === "subagents") {
-        const key = String(body.chatKey || body.key || "");
-        const resource = key && temporary?.key === key ? temporary.sessionResource : "";
-        const patch = body.patch && typeof body.patch === "object" ? body.patch : {};
-        const r = resource
-          ? await exec("allde.chat.sessionSubagentOptions", { op: "set", sessionResource: resource, patch })
-          : await exec("allde.chat.setSubagentSettings", patch);
-        stateCache = { at: 0, p: null };
-        return sendJson(res, 200, { ok: true, subagents: r || null });
-      }
-      if (what === "subagentModelConfig") {
-        const modelId = typeof body.model === "string" ? body.model.slice(0, 300) : "";
-        if (!modelId) return sendJson(res, 200, { sections: [] });
-        const virtualConfig = body.config && typeof body.config === "object" && !Array.isArray(body.config) ? body.config : {};
-        const r = await exec("allde.chat.floatBall", { action: "modelConfig", sessionResource: "", model: modelId, virtualConfig, ...(body.set ? { set: body.set } : {}) });
-        stateCache = { at: 0, p: null };
-        return sendJson(res, 200, r || { sections: [] });
-      }
-      if (what === "openManagePersonas") {
-        await exec("allde.persona.manage", typeof body.value === "string" ? body.value : "");
-        try { await exec("allde.chat.focusWindow"); } catch {}
-        return sendJson(res, 200, { ok: true });
-      }
-      if (what === "openManageSubagents") {
-        await exec("allde.manageSubagents");
-        try { await exec("allde.chat.focusWindow"); } catch {}
-        return sendJson(res, 200, { ok: true });
+        if (applied) return sendJson(res, 200, applied);
       }
       if (what === "effort") {
         const cKey = body.chatKey || body.key || "";
         const resource = cKey && temporary?.key === cKey ? temporary.sessionResource : "";
-        const r = await exec("allde.chat.floatBall", { action: "effort", sessionResource: resource, model: typeof body.model === "string" ? body.model : "", value: body.value, persistDefault: true });
+        const modelId = typeof body.model === "string" ? body.model.slice(0, 400) : "";
+        if (resource) {
+          const r = await exec("allde.chat.floatBall", { action: "effort", sessionResource: resource, model: modelId, value: body.value, persistDefault: false });
+          stateCache = { at: 0, p: null };
+          return sendJson(res, 200, { ok: true, effort: r || null });
+        }
+        const draft = await ensureFbDraftSeeded();
+        const baseCfg = { ...((draft.modelConfigs && draft.modelConfigs[modelId]) || {}) };
+        const probe = await exec("allde.chat.floatBall", { action: "modelConfig", sessionResource: "", model: modelId, virtualConfig: baseCfg });
+        const navKey = (probe?.sections || []).find((s) => s?.group === "navigation")?.key;
+        const r = navKey
+          ? await exec("allde.chat.floatBall", { action: "modelConfig", sessionResource: "", model: modelId, virtualConfig: baseCfg, set: { key: navKey, value: body.value } })
+          : probe;
+        if (modelId && navKey) {
+          await writeFbDraft({ modelConfigs: { ...(draft.modelConfigs || {}), [modelId]: extractSectionsMap(r?.sections) } });
+        }
         stateCache = { at: 0, p: null };
-        return sendJson(res, 200, { ok: true, effort: r || null });
+        return sendJson(res, 200, { ok: true, effort: (r?.sections || []).find((s) => s?.group === "navigation") || null });
       }
       if (what === "modelConfig") {
         const cKey = typeof body.chatKey === "string" ? body.chatKey : "";
         const resource = cKey && temporary?.key === cKey ? temporary.sessionResource : "";
-        const r = await exec("allde.chat.floatBall", { action: "modelConfig", sessionResource: resource, model: typeof body.model === "string" ? body.model.slice(0, 400) : "", set: { key: String(body.key || "").slice(0, 200), value: body.value }, persistDefault: true });
+        const modelId = typeof body.model === "string" ? body.model.slice(0, 400) : "";
+        const setKey = String(body.key || "").slice(0, 200);
+        if (resource) {
+          const r = await exec("allde.chat.floatBall", { action: "modelConfig", sessionResource: resource, model: modelId, set: { key: setKey, value: body.value }, persistDefault: false });
+          stateCache = { at: 0, p: null };
+          return sendJson(res, 200, { ok: true, config: r || null });
+        }
+        const draft = await ensureFbDraftSeeded();
+        const baseCfg = { ...((draft.modelConfigs && draft.modelConfigs[modelId]) || {}) };
+        const r = await exec("allde.chat.floatBall", { action: "modelConfig", sessionResource: "", model: modelId, virtualConfig: baseCfg, set: { key: setKey, value: body.value } });
+        if (modelId && setKey) {
+          await writeFbDraft({ modelConfigs: { ...(draft.modelConfigs || {}), [modelId]: extractSectionsMap(r?.sections) } });
+        }
         stateCache = { at: 0, p: null };
         return sendJson(res, 200, { ok: true, config: r || null });
-      }
-      if (what === "workspace") {
-        const cKey = String(body.key || body.chatKey || "");
-        const resource = cKey && temporary?.key === cKey ? temporary.sessionResource : "";
-        const e = body.value && typeof body.value === "object" ? body.value : {};
-        const r = await exec("allde.chat.webWorkspace", { action: "set", sessionResource: resource || undefined, entry: { kind: e.kind === "home" ? "home" : "folder", path: String(e.path || ""), name: String(e.name || "") } });
-        stateCache = { at: 0, p: null };
-        return sendJson(res, 200, { ok: true, workspace: r || null });
       }
       throw new OcFbHttpError(400, "不支持的设置。");
     }
@@ -1244,15 +1310,21 @@ function ocRegisterFloatBall(context, output2) {
 
   const ensureFloatBallConversation = ({ reset = false, workspace = "", persona = "", openInUi = false } = {}) => serial(async () => {
     if (reset || !temporary?.sessionResource) {
+      const fbDraft = await ensureFbDraftSeeded();
       await releaseTemporary();
       const created = await exec("allde.chat.floatBall", { action: "createTemporary" });
       if (!created?.sessionResource) throw new Error("无法创建悬浮球会话。");
       temporary = { key: crypto.randomUUID(), sessionResource: created.sessionResource };
       fbTempResources.add(created.sessionResource);
-      if (persona) {
-        try { await exec("allde.chat.sessionConfig", { op: "set", sessionResource: created.sessionResource, patch: { persona: String(persona) } }); } catch {}
-      }
-      const wsPath = workspace || settings().defaultWorkspace || "";
+      try {
+        await exec("allde.chat.sessionConfig", {
+          op: "set",
+          sessionResource: created.sessionResource,
+          patch: { perm: fbDraft.perm, persona: persona ? String(persona) : (fbDraft.persona || "") }
+        });
+      } catch {}
+      try { await exec("allde.chat.sessionSubagentOptions", { op: "set", sessionResource: created.sessionResource, patch: fbDraft.subagents || {} }); } catch {}
+      const wsPath = workspace || fbDraft.workspace?.path || settings().defaultWorkspace || "";
       if (wsPath) {
         try {
           await exec("allde.chat.webWorkspace", {
@@ -1261,6 +1333,8 @@ function ocRegisterFloatBall(context, output2) {
             entry: { kind: "folder", path: String(wsPath), name: path.basename(String(wsPath)) || String(wsPath) }
           });
         } catch {}
+      } else if (fbDraft.workspace?.kind === "home") {
+        try { await exec("allde.chat.webWorkspace", { action: "set", sessionResource: created.sessionResource, entry: { kind: "home", path: "", name: "用户目录" } }); } catch {}
       }
     }
     if (openInUi) {

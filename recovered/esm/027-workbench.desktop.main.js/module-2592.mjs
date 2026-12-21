@@ -103,11 +103,54 @@ CommandsRegistry.registerCommand("allde.chat.subagentSession", async (accessor, 
   } finally { ref.dispose(); }
 });
 
+function ocRecoverInputStateFromRequests(data, lms) {
+  if (data?.inputState?.selectedModel?.identifier) return data.inputState;
+  const reqs = Array.isArray(data?.requests) ? data.requests : [];
+  for (let i = reqs.length - 1; i >= 0; i -= 1) {
+    const mid = typeof reqs[i]?.modelId === "string" ? reqs[i].modelId.trim() : "";
+    if (!mid) continue;
+    const liveMeta = lms?.lookupLanguageModel?.(mid);
+    const slash = mid.indexOf("/");
+    const vendor = slash > 0 ? mid.slice(0, slash) : "allde";
+    const rawId = slash > 0 ? mid.slice(slash + 1) : mid;
+    let fallbackName = typeof reqs[i]?.ocModelLabel === "string" && reqs[i].ocModelLabel.trim() ? reqs[i].ocModelLabel.trim() : "";
+    if (!fallbackName) {
+      const sep = rawId.indexOf("::");
+      let tail = sep >= 0 ? rawId.slice(sep + 2) : rawId;
+      try { tail = decodeURIComponent(tail); } catch {}
+      fallbackName = tail || mid;
+    }
+    const metadata = liveMeta ?? {
+      extension: { value: "allde.allde", _lower: "allde.allde" },
+      name: fallbackName,
+      id: rawId,
+      vendor,
+      version: "1",
+      family: rawId,
+      maxInputTokens: 128e3,
+      maxOutputTokens: 16384,
+      isUserSelectable: true,
+      isDefaultForLocation: {},
+      modelPickerCategory: void 0,
+      capabilities: { agentMode: true, toolCalling: true }
+    };
+    return {
+      inputText: "",
+      attachments: [],
+      mode: { id: "agent", kind: "agent" },
+      selections: [],
+      contrib: {},
+      selectedModel: { identifier: mid, metadata }
+    };
+  }
+  return void 0;
+}
 CommandsRegistry.registerCommand("allde.chat.openSharedSession", async (accessor, key3) => {
   if (typeof key3 !== "string" || !/^[a-f0-9]{64}$/.test(key3)) throw new Error("Invalid shared chat key.");
   const commands = accessor.get(ICommandService);
   const chatService = accessor.get(IChatService);
   const widgetService = accessor.get(IChatWidgetService);
+  const lms = accessor.get(ILanguageModelsService);
   const host = accessor.get(IHostService);
   const notifications = accessor.get(INotificationService);
   const reply = await commands.executeCommand("allde.workspaceHub.prepareContinuation", key3);
@@ -119,7 +162,8 @@ CommandsRegistry.registerCommand("allde.chat.openSharedSession", async (accessor
     await widgetService.openSession(resource, ChatViewPaneTarget);
   } else {
     const data = revive(reply.data);
-    const recovered = existing ? { ...data, sessionId: generateUuid(), creationDate: Date.now(), customTitle: `${data.customTitle || "\u5171\u4EAB\u804A\u5929"} \xB7 \u6062\u590D`, inputState: void 0, pendingRequests: void 0 } : { ...data, inputState: void 0, pendingRequests: void 0 };
+    const recoveredInput = ocRecoverInputStateFromRequests(data, lms);
+    const recovered = existing ? { ...data, sessionId: generateUuid(), creationDate: Date.now(), customTitle: `${data.customTitle || "\u5171\u4EAB\u804A\u5929"} \xB7 \u6062\u590D`, inputState: recoveredInput, pendingRequests: void 0 } : { ...data, inputState: recoveredInput, pendingRequests: void 0 };
     const ref = chatService.loadSessionFromData(recovered, "AllDe#sharedChatContinue");
     try {
       await widgetService.openSession(ref.object.sessionResource, ChatViewPaneTarget);
@@ -890,7 +934,9 @@ CommandsRegistry.registerCommand("allde.chat.desktopTemporary", async (accessor,
       const key = String(body.key || "").slice(0, 200);
       const val = ocRemoteOption(lms, id, key, body.value);
       if (target) target.set(id, { [key]: val });
-      try { await lms.setModelConfiguration?.(id, { ...lms.getModelConfiguration?.(id), [key]: val }); } catch {}
+      if (body.persistDefault === true) {
+        try { await lms.setModelConfiguration?.(id, { ...lms.getModelConfiguration?.(id), [key]: val }); } catch {}
+      }
       return { ok: true, config: ocFbModelConfig(target?.configView, lms, id) || { model: id, sections: [] } };
     }
     if (body.what === "effort") {
@@ -1304,10 +1350,10 @@ CommandsRegistry.registerCommand("allde.chat.floatBall", async (accessor, args) 
       const val = ocRemoteOption(lms, id, key, action === "effort" ? a.value : a.set.value);
       if (target) {
         target.set(id, { [key]: val });
-        if (a.persistDefault) {
+        if (a.persistDefault === true) {
           try { await lms.setModelConfiguration?.(id, { ...lms.getModelConfiguration?.(id), [key]: val }); } catch {}
         }
-      } else {
+      } else if (a.persistDefault === true) {
         await lms.setModelConfiguration?.(id, { ...lms.getModelConfiguration?.(id), [key]: val });
       }
     }
@@ -1376,7 +1422,8 @@ CommandsRegistry.registerCommand("allde.chat.floatBall", async (accessor, args) 
       resource = existing.sessionResource;
     } else {
       const data = revive(reply.data);
-      const recovered = existing ? { ...data, sessionId: generateUuid(), creationDate: Date.now(), customTitle: `${data.customTitle || "\u5171\u4EAB\u804A\u5929"} \xB7 \u6062\u590D`, inputState: void 0, pendingRequests: void 0 } : { ...data, inputState: void 0, pendingRequests: void 0 };
+      const recoveredInput = ocRecoverInputStateFromRequests(data, lms);
+      const recovered = existing ? { ...data, sessionId: generateUuid(), creationDate: Date.now(), customTitle: `${data.customTitle || "\u5171\u4EAB\u804A\u5929"} \xB7 \u6062\u590D`, inputState: recoveredInput, pendingRequests: void 0 } : { ...data, inputState: recoveredInput, pendingRequests: void 0 };
       const ref = chatService.loadSessionFromData(recovered, "AllDe#floatBallContinue");
       ocFbHold(ref);
       resource = ref.object.sessionResource;

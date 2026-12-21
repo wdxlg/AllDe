@@ -948,7 +948,8 @@ var BridgeToolDispatcher = class {
     try { // hark-ws-v2-20261127: 只读档位 / 工作区档位 / 受保护路径（.git、AllDe 程序目录、只读工作区）
       // scope-unify-20261208: 协作（owner 也是 native-chat:）传了 fileScope，按协作档位检查；原生 Chat 的写入范围在文件工具进程里检查，这里只补拦「只读」档
       const ocNative = String(activeOwnerId || "").startsWith("native-chat:");
-      const ocMode = extra?.fileScope || (ocNative && globalThis.__ocBridgeWs?.fileScope?.("chat") === "readonly" ? "readonly" : "");
+      const ocSessScope = ocNative ? globalThis.__ocOwnerSessionCfg?.get?.(activeOwnerId)?.perm?.fileScope : "";
+      const ocMode = extra?.fileScope || (ocNative && (ocSessScope ? ocSessScope === "readonly" : globalThis.__ocBridgeWs?.fileScope?.("chat") === "readonly") ? "readonly" : "");
       if ((!ocNative || ocMode) && globalThis.__ocBridgeWs?.guard && this.workspaceToolName(rawToolName) === "apply_patch") {
         const why = globalThis.__ocBridgeWs.guard(patchTargetPaths(args), this.isIsolatedFileCall("apply_patch", extra), ocMode || void 0);
         if (why) return { isError: true, content: [{ type: "text", text: "WRITE_BLOCKED: " + why + " 补丁未执行。" }], structuredContent: { error: { code: "WRITE_BLOCKED", message: why } } };

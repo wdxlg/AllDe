@@ -464,7 +464,9 @@ var ChatInputPart = class extends Disposable {
     this._modelConfigStore = this._register(new ChatModelConfigurationStore(
       () => this.getModelConfigurationStorageKey(),
       this.languageModelsService,
-      this.storageService, () => this._widget?.viewModel?.model
+      this.storageService,
+      () => this._inputModel ?? this._boundChatModel ?? this._widget?.viewModel?.model,
+      () => Boolean(this.options.isolateDraft || this.options.suppressModelPersistence || this.options.isTransientChat || !this._chatSessionIsEmpty || (this._boundChatModel?.getRequests?.()?.length ?? this._widget?.viewModel?.model?.getRequests?.()?.length ?? 0) > 0)
     ));
     this._syncTextDebounced = this._register(new RunOnceScheduler(() => {
       logChangesToStateModel(this._inputModel, `[DEBOUNCE] _syncTextDebounced fired -> _syncInputStateToModel in ${this._currentSessionKey}`, void 0, this._inputModel?.state.get(), this.logService);
@@ -1138,7 +1140,45 @@ var ChatInputPart = class extends Disposable {
    * Setting Widget and then calling this doesn't work either because the widget also relies on ChatInputPart (hence cyclic ref).
    * Solution is to pass the SessionResource as an argument to this method.
   */
-  setInputModel(model, chatSessionIsEmpty, forSessionResource) {
+  _recoverSessionSelectedModel(chatModel) {
+    const reqs = chatModel?.getRequests?.();
+    if (!Array.isArray(reqs) || reqs.length === 0) return void 0;
+    for (let i = reqs.length - 1; i >= 0; i -= 1) {
+      const mid = typeof reqs[i]?.modelId === "string" ? reqs[i].modelId.trim() : "";
+      if (!mid) continue;
+      const liveOrCached = this.getAllMergedModels().find((m) => m.identifier === mid);
+      if (liveOrCached) return liveOrCached;
+      const slash = mid.indexOf("/");
+      const vendor = slash > 0 ? mid.slice(0, slash) : "allde";
+      const rawId = slash > 0 ? mid.slice(slash + 1) : mid;
+      const sep = rawId.indexOf("::");
+      let fallbackName = typeof reqs[i]?.ocModelLabel === "string" && reqs[i].ocModelLabel.trim() ? reqs[i].ocModelLabel.trim() : "";
+      if (!fallbackName) {
+        let tail = sep >= 0 ? rawId.slice(sep + 2) : rawId;
+        try { tail = decodeURIComponent(tail); } catch {}
+        fallbackName = tail || mid;
+      }
+      return {
+        identifier: mid,
+        metadata: {
+          extension: { value: "allde.allde", _lower: "allde.allde" },
+          name: fallbackName,
+          id: rawId,
+          vendor,
+          version: "1",
+          family: rawId,
+          maxInputTokens: 128e3,
+          maxOutputTokens: 16384,
+          isUserSelectable: true,
+          isDefaultForLocation: {},
+          modelPickerCategory: void 0,
+          capabilities: { agentMode: true, toolCalling: true }
+        }
+      };
+    }
+    return void 0;
+  }
+  setInputModel(model, chatSessionIsEmpty, forSessionResource, incomingChatModel) {
     logChangesToStateModel(this._inputModel, `setInputModel for ${forSessionResource.toString()} (chatSessionIsEmpty=${chatSessionIsEmpty}, outgoing._inputModel=${this._inputModel ? "present" : "undefined"})`, model.state.get(), this._inputModel?.state.get(), this.logService);
     if (this._inputModel) {
       logChangesToStateModel(this._inputModel, `[FLUSH-PRE] setInputModel pre-flush boundInputModelSession=${this._inputModelSessionResource?.toString()} widgetSession=${this._currentSessionKey} incoming=${forSessionResource.toString()}`, void 0, this._inputModel.state.get(), this.logService);
@@ -1146,6 +1186,7 @@ var ChatInputPart = class extends Disposable {
     }
     this._currentSessionType = getChatSessionType(forSessionResource);
     this._currentSessionModelObservable.set(void 0, void 0);
+    this._boundChatModel = incomingChatModel;
     this._inputModel = model;
     this._inputModelSessionResource = forSessionResource;
     this._modelSyncDisposables.clear();
@@ -1153,7 +1194,22 @@ var ChatInputPart = class extends Disposable {
     this._currentChatModes.value = chatModes;
     this._currentChatModesObservable.set(chatModes, void 0);
     this.selectedToolsModel.resetSessionEnablementState();
-    this._chatSessionIsEmpty = isNewConversation(forSessionResource, chatSessionIsEmpty);
+    this._chatSessionIsEmpty = !this.options.isolateDraft && isNewConversation(forSessionResource, chatSessionIsEmpty);
+    if (!this._chatSessionIsEmpty && !model.state.get()?.selectedModel) {
+      const recoveredModel = this._recoverSessionSelectedModel(incomingChatModel);
+      if (recoveredModel) {
+        const prev = model.state.get();
+        model.setState({
+          inputText: prev?.inputText ?? "",
+          attachments: prev?.attachments ?? [],
+          mode: prev?.mode ?? { id: "agent", kind: "agent" },
+          selections: prev?.selections ?? [],
+          contrib: prev?.contrib ?? {},
+          ...(prev ?? {}),
+          selectedModel: recoveredModel
+        });
+      }
+    }
     const ownsPool = !!this._currentSessionType && this.sessionTypeHasOwnModelPool(this._currentSessionType);
     const hadIncomingModel = !!model.state.get()?.selectedModel;
     this._modelSelectionController.beginConversationSwitch();
@@ -1320,9 +1376,9 @@ var ChatInputPart = class extends Disposable {
   setCurrentLanguageModel(model, isUserAction = false, storeSelection = isUserAction) {
     // session-cfg-20261127: 模型本来就按对话保存（输入状态 selectedModel，切换对话时恢复）。在已有消息的对话里换模型只改这个对话，
     // 不再写入「新对话默认模型」；在新对话（还没有消息）里选的模型才作为之后新对话的默认。
-    let ocSessionStarted = false;
-    try { ocSessionStarted = (this._widget?.viewModel?.model?.getRequests?.()?.length ?? 0) > 0; } catch {}
-    const persistSelection = isUserAction && storeSelection && !ocSessionStarted;
+    let ocSessionStarted = !this._chatSessionIsEmpty;
+    try { ocSessionStarted ||= (this._boundChatModel?.getRequests?.()?.length ?? this._widget?.viewModel?.model?.getRequests?.()?.length ?? 0) > 0; } catch {}
+    const persistSelection = isUserAction && storeSelection && !this.options.suppressModelPersistence && !this.options.isTransientChat && !this.options.isolateDraft && !ocSessionStarted;
     this._modelSelectionDiagnostics.report("set-model", {
       model: model.identifier,
       isUserAction,
@@ -1495,8 +1551,7 @@ var ChatInputPart = class extends Disposable {
   resolveDraftModel(draftModel, sessionTypeForValidation, validatePool) {
     let model = draftModel;
     const pool = this.getModelsForSessionType(sessionTypeForValidation ?? this._currentSessionType ?? this.getCurrentSessionType());
-    const vendorResolved = !model?.metadata?.vendor || (this.languageModelsService.hasResolvedVendor?.(model.metadata.vendor) ?? false);
-    if (validatePool && (shouldDropAgnosticDraftModel(model, this.getAllMergedModels(), sessionTypeForValidation) || (model && vendorResolved && !pool.some((m) => m.identifier === model.identifier)))) {
+    if (validatePool && shouldDropAgnosticDraftModel(model, this.getAllMergedModels(), sessionTypeForValidation)) {
       model = void 0;
     }
     const configuredValue = this.getConfiguredModelValue();
@@ -1747,9 +1802,14 @@ var ChatInputPart = class extends Disposable {
     this.resetScrollbarVisibilityAfterAccept();
     this.chatInputNotificationService.handleMessageSent(this.getNotificationContext());
     if (this._chatSessionIsEmpty) {
+      const curModelId = this._currentLanguageModel.get()?.identifier;
+      if (curModelId) {
+        this._modelConfigStore.snapshotSessionModel?.(curModelId);
+      }
       this._chatSessionIsEmpty = false;
       this._emptyInputState.set(void 0, void 0);
       this._emptyInputAttachments.set([], void 0);
+      this._syncInputStateToModel();
     }
     if (preserveInput) {
       if (!preserveFocus) {
@@ -2339,13 +2399,18 @@ var ChatInputPart = class extends Disposable {
     }
   }
   reconcileSessionTypeForViewModelChange(e, transaction2) {
+    this._boundChatModel = this._widget?.viewModel?.model;
     this._currentSessionResourceObservable.set(e.currentSessionResource, transaction2);
     this._currentSessionModelObservable.set(this._widget?.viewModel?.model, transaction2);
     const newSessionType = this.getCurrentSessionType();
     if (e.currentSessionResource && this._currentSessionType && newSessionType !== this._currentSessionType) {
       logChangesToStateModel(this._inputModel, `[CVVM].1 onDidChangeViewModel -> session change: ${this._currentSessionType} -> ${newSessionType} in ${this._currentSessionKey}, ${e.currentSessionResource.toString()}`, void 0, this._inputModel?.state.get(), this.logService);
       this._currentSessionTypeObservable.set(newSessionType, transaction2);
-      this.initSelectedModel();
+      if (this._chatSessionIsEmpty && !this.options.isolateDraft) {
+        this.initSelectedModel();
+      } else {
+        this.reinitializeIfOutsidePool(() => this.initSelectedModel());
+      }
       this.checkModeInSessionPool();
       this._modelSelectionController.ensureCurrentModelSupported();
     } else if (e.currentSessionResource) {
@@ -2356,7 +2421,7 @@ var ChatInputPart = class extends Disposable {
     }
   }
   restorePerTypeModelAfterViewModelAssignment() {
-    if (this._restorePerTypeModel) {
+    if (this._restorePerTypeModel && this._chatSessionIsEmpty && !this.options.isolateDraft) {
       this.initSelectedModel();
       if (!this._modelSelectionController.hasPendingProgrammaticSelection() && !this._modelSelectionController.isAwaitingRememberedModel()) {
         this._modelSelectionController.ensureCurrentModelSupported();

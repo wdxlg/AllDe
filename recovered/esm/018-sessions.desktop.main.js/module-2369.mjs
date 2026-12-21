@@ -2020,7 +2020,7 @@ var ChatWidget = class extends Disposable {
     this.chatSuggestNextWidget.hide();
     this.chatTipService.resetSession();
     this.clearGettingStartedTip();
-    this.inputPart.setInputModel(model.inputModel, model.getRequests().length === 0, model.sessionResource);
+    this.inputPart.setInputModel(model.inputModel, !this.viewOptions.isolateDraft && model.getRequests().length === 0, model.sessionResource, model);
     this.viewModel = this.instantiationService.createInstance(ChatViewModel, model, void 0);
     if (!this.viewOptions.isSessionsWindow) {
       this.viewModelDisposables.add(autorun((reader) => this.setReadOnly(model.isReadOnly.read(reader))));

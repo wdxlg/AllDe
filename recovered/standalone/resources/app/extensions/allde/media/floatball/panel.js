@@ -1215,17 +1215,47 @@
     return ds.filter((d) => d.kind === "audioinput" && d.deviceId !== "default" && d.deviceId !== "communications" && !seen.has(d.deviceId) && seen.add(d.deviceId));
   }
   // ---------- 模型选择与思考强度/额外配置（在悬浮球中统一收纳进 #bSession 菜单；LAN viewer 保留独立按钮） ----------
+  function rememberFbModelMeta(m) {
+    if (!m || !m.identifier) return;
+    const snap = { identifier: m.identifier, vendor: m.vendor || "allde", id: m.id || "", name: m.name || m.id || m.identifier, detail: m.detail || "" };
+    if (viewer) viewer.selectionMeta = snap;
+    else { try { localStorage.setItem("ocfb.modelMeta:draft", JSON.stringify(snap)); } catch {} }
+  }
+  function buildFbGoneModel(identifier) {
+    if (!identifier) return null;
+    let saved = viewer ? viewer.selectionMeta : null;
+    if (!saved && !viewer) {
+      try { saved = JSON.parse(localStorage.getItem("ocfb.modelMeta:draft") || "null"); } catch { saved = null; }
+    }
+    if (saved && saved.identifier === identifier) {
+      return { ...saved, _gone: true };
+    }
+    const slash = identifier.indexOf("/");
+    const vendor = slash > 0 ? identifier.slice(0, slash) : "allde";
+    const rawId = slash > 0 ? identifier.slice(slash + 1) : identifier;
+    const sep = rawId.indexOf("::");
+    let tail = sep >= 0 ? rawId.slice(sep + 2) : rawId;
+    try { tail = decodeURIComponent(tail); } catch {}
+    return { identifier, vendor, id: rawId, name: tail || identifier, detail: "", _gone: true };
+  }
   function curModel() {
     const ms = (S.st && S.st.models) || [];
-    const want = (viewer ? viewer.selection : localStorage.getItem("ocfb.model:draft")) || "";
-    return ms.find((m) => m.identifier === want) || ms.find((m) => m.identifier === (S.st && S.st.model)) || ms[0] || null;
+    const sessionWant = S.key && S.st && S.st.model ? String(S.st.model) : "";
+    const draftWant = (viewer ? viewer.selection : localStorage.getItem("ocfb.model:draft")) || "";
+    const targetId = draftWant || sessionWant;
+    if (targetId) {
+      const hit = ms.find((m) => m.identifier === targetId);
+      if (hit) { rememberFbModelMeta(hit); return hit; }
+      return buildFbGoneModel(targetId);
+    }
+    return ms[0] || null;
   }
   function renderModel() {
     const b = $("bModel");
     const m = curModel();
     if (b) {
-      b.querySelector(".nm").textContent = m ? m.name : "模型";
-      b.title = m ? m.name + (m.detail ? " · " + m.detail : "") : "选择模型";
+      b.querySelector(".nm").textContent = m ? (m._gone ? m.name + "（已下线）" : m.name) : "模型";
+      b.title = m ? (m._gone ? m.name + " · 该模型已不存在或已下线（未自动切换）" : m.name + (m.detail ? " · " + m.detail : "")) : "选择模型";
       b.style.display = "none";
     }
     renderSessionBtn();
@@ -1409,13 +1439,16 @@
     if (window.OcModelPicker.isOpen()) { closeModelPicker(); return; }
     closeCtxm(); closeCx();
     const cur = curModel();
+    const selId = pickerOpts && Object.hasOwn(pickerOpts, "selected") ? pickerOpts.selected : (cur ? cur.identifier : "");
+    const selModelObj = pickerOpts && Object.hasOwn(pickerOpts, "selectedModel") ? pickerOpts.selectedModel : (cur && cur._gone ? cur : null);
     anchor.classList.add("open");
     window.OcModelPicker.open({
       anchor,
       models: (S.st && S.st.models) || [],
-      selected: pickerOpts && Object.hasOwn(pickerOpts, "selected") ? pickerOpts.selected : (cur ? cur.identifier : ""),
+      selected: selId,
+      ...(selModelObj ? { selectedModel: selModelObj } : {}),
       bounds: () => $("app").getBoundingClientRect(),
-      onSelect: pickerOpts?.onSelect || ((m) => { if (!onPanel(owner)) { closeModelPicker(); return; } if (viewer) viewer.selection = m.identifier; else localStorage.setItem("ocfb.model:draft", m.identifier); renderModel(); }),
+      onSelect: pickerOpts?.onSelect || ((m) => { if (!onPanel(owner)) { closeModelPicker(); return; } if (viewer) viewer.selection = m.identifier; else localStorage.setItem("ocfb.model:draft", m.identifier); rememberFbModelMeta(m); renderModel(); }),
       ...(pickerOpts?.extras ? { extras: pickerOpts.extras, extraSelected: pickerOpts.extraSelected, onExtra: pickerOpts.onExtra } : {}),
       onManage: () => { api("/fb/api/manage-providers", {}).catch((e) => toast(e.message, true)); },
       loadAgents: () => api("/fb/api/subagents").then((r) => r && r.agents),
@@ -1565,7 +1598,7 @@
     const v = effectiveSessionView();
     const pmName = (PERM_MODES.find(([k]) => k === v.permMode) || PERM_MODES[0])[1];
     b.title = [
-      "模型：" + (m ? m.name : "未选"),
+      "模型：" + (m ? (m._gone ? m.name + "（已不可用）" : m.name) : "未选"),
       cfgInfo.visible ? (cfgInfo.rowTitle + "：" + cfgInfo.summary) : "",
       "权限：" + pmName + (v.sandbox ? " · 沙箱" : ""),
       "人设：" + v.personaName,
@@ -1913,8 +1946,11 @@
             run: () => {
               const ms = (S.st && S.st.models) || [];
               const hit = cur.subModel ? ms.find((x) => x.vendor === cur.subModel.vendor && x.id === cur.subModel.id) : null;
+              const subIdent = cur.subModel ? (hit ? hit.identifier : `${cur.subModel.vendor}/${cur.subModel.id}`) : "";
+              const subGone = cur.subModel && !hit ? { identifier: subIdent, vendor: cur.subModel.vendor, id: cur.subModel.id, name: cur.subModel.name || cur.subModel.id } : null;
               modelMenu(anchor, {
-                selected: hit ? hit.identifier : "",
+                selected: subIdent,
+                selectedModel: subGone,
                 extras: SUB_MODES.map(([key, label, badge, description]) => ({ key, label, badge, description })),
                 extraSelected: cur.subModel ? undefined : cur.subMode,
                 onExtra: async (key) => {
@@ -2008,8 +2044,8 @@
         {
           icon: MENU_ICONS.model,
           label: "模型",
-          right: m ? m.name : "选择模型",
-          desc: m ? (m.name + (m.detail ? " · " + m.detail : "")) : "选择当前对话模型",
+          right: m ? (m._gone ? m.name + " · 不可用" : m.name) : "选择模型",
+          desc: m ? (m._gone ? m.name + " · 该模型已不存在或已下线（未自动切换）" : m.name + (m.detail ? " · " + m.detail : "")) : "选择当前对话模型",
           arrow: true,
           run: () => modelMenu(anchor)
         },

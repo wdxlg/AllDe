@@ -2527,28 +2527,8 @@ var AllDeLanguageModelProvider = class {
         resolved = this.runtimeModels.get(modelId);
       }
       if (!resolved) {
-        // model-rebind-20261213: 提供商被重新导入后 id 变了（managed-旧id::模型），按同名模型找现在唯一的那一个，不再报模型不可用
-        if (!resolved && /^managed-/.test(normalizedId)) {
-          const sep = normalizedId.indexOf(MODEL_ID_SEPARATOR);
-          const tail = sep > 0 ? normalizedId.slice(sep) : "";
-          const hits = tail ? [...this.runtimeModels.keys()].filter((k) => k.startsWith("managed-") && k.endsWith(tail) && k !== normalizedId) : [];
-          if (hits.length) resolved = this.runtimeModels.get(hits[0]);
-        }
-        // allde-nosuffix-dot-20261215: 之前选过带区域后缀的 WorkBuddy / Qoder 模型（…@cn / @intl / @global，模型助手已改回不带后缀）→ 去掉后缀找同名模型（优先同一提供商）
-        if (!resolved && normalizedId.includes(MODEL_ID_SEPARATOR)) {
-          const sep = normalizedId.indexOf(MODEL_ID_SEPARATOR);
-          let rawTail = normalizedId.slice(sep + MODEL_ID_SEPARATOR.length);
-          try { rawTail = decodeURIComponent(rawTail); } catch {}
-          if (/^(WorkBuddy|Qoder)[：:]|^(workbuddy|qoder)\//i.test(rawTail) && /@(cn|intl|global)$/i.test(rawTail)) {
-            const want = rawTail.replace(/@(cn|intl|global)$/i, "").toLowerCase();
-            const ks = [...this.runtimeModels.keys()].filter((k) => { const i = k.indexOf(MODEL_ID_SEPARATOR); if (i < 0) return false; let t = k.slice(i + MODEL_ID_SEPARATOR.length); try { t = decodeURIComponent(t); } catch {} return t.toLowerCase() === want; });
-            if (ks.length) {
-              const prov = normalizedId.slice(0, sep);
-              resolved = this.runtimeModels.get(ks.find((k) => k.startsWith(prov + MODEL_ID_SEPARATOR)) || ks[0]);
-            }
-          }
-        }
-        if (!resolved && normalizedId.includes(MODEL_ID_SEPARATOR)) return void 0;
+        // AllDe keep-gone-model: 显式指定的模型已下线或被移除时绝不跨提供商自动改绑，也不回退到其它模型
+        if (normalizedId.includes(MODEL_ID_SEPARATOR) || this.runtimeModels.size > 0) return void 0;
         resolved = await this.legacyRuntimeModel(normalizedId);
       }
     } else if (this.providerMode === "api") {
