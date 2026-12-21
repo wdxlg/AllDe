@@ -140,6 +140,48 @@ test('node-graph-core: shared groups, layout, peer edges, ports, feeds, workspac
   assert.ok(effective.promptLayer.includes('采用模块化状态树'), 'upstream conclusion feed must inject into promptLayer');
   assert.ok(effective.promptLayer.includes('GET /api/items'), 'board entries must inject into promptLayer');
   assert.ok(effective.promptLayer.includes('画布同级协作伙伴') && effective.promptLayer.includes('后端开发'), 'peer edges must inject collaboration context');
+
+  // Sticky Note provider node: creation, resizing, recoloring, formatting preservation, non-wiring, bypass immunity, reload
+  assert.equal(graphCore.PROVIDER_TYPES.note?.label, '便签');
+  assert.equal(graphCore.PROVIDER_TYPES.note?.port, null);
+  assert.equal(graphCore.PROVIDER_TYPES.note?.standalone, true);
+
+  const pNote = graphCore.mutateGraphPorts(ports, portCtx, 'portProvider', {
+    type: 'note',
+    x: 60,
+    y: 360
+  });
+  assert.ok(pNote.id);
+  assert.equal(pNote.provider.name, '便签');
+  assert.equal(pNote.provider.config.w, graphCore.NOTE_DEFAULT_W);
+  assert.equal(pNote.provider.config.h, graphCore.NOTE_DEFAULT_H);
+  assert.equal(pNote.provider.config.color, graphCore.NOTE_COLORS[0]);
+  assert.equal(pNote.provider.config.text, '');
+
+  graphCore.mutateGraphPorts(ports, portCtx, 'portProvider', {
+    id: pNote.id,
+    name: '架构待办',
+    config: { text: '  1. 确认鉴权\n  2. 压测并发  ', color: '#4cbb5e', w: 1200, h: 50 }
+  });
+  assert.equal(ports.providers[pNote.id].name, '架构待办');
+  assert.equal(ports.providers[pNote.id].config.text, '  1. 确认鉴权\n  2. 压测并发  ');
+  assert.equal(ports.providers[pNote.id].config.color, '#4cbb5e');
+  assert.equal(ports.providers[pNote.id].config.w, 960, 'note width must clamp to max 960');
+  assert.equal(ports.providers[pNote.id].config.h, 112, 'note height must clamp to min 112');
+
+  assert.throws(
+    () => graphCore.mutateGraphPorts(ports, portCtx, 'portFeed', { from: pNote.id, to: 'n2', port: 'knowledge' }),
+    /画布便签节点，不需要连线/,
+    'note provider must reject feed wiring'
+  );
+
+  graphCore.mutateGraphPorts(ports, portCtx, 'portProviderFlags', { ids: [pNote.id], bypass: true });
+  assert.equal(ports.providers[pNote.id].bypass, undefined, 'note provider must ignore bypass flag');
+
+  const reloadedPorts = graphCore.loadPortsState(ports);
+  assert.equal(reloadedPorts.providers[pNote.id].type, 'note');
+  assert.equal(reloadedPorts.providers[pNote.id].config.color, '#4cbb5e');
+  assert.equal(reloadedPorts.providers[pNote.id].config.w, 960);
 });
 
 test('Blueprint E2E: unified node customization, subagents, peer edges, providers, feeds, groups, collapse, and turn execution', async () => {
@@ -361,6 +403,22 @@ test('Blueprint E2E: unified node customization, subagents, peer edges, provider
       out: 'conclusion'
     });
 
+    snap = await bp.handle({
+      op: 'portProvider',
+      id: projId,
+      type: 'note',
+      name: '发布检查清单',
+      x: 520,
+      y: 80,
+      config: { text: '- 检查暗/亮色主题\n- 验证打包产物', color: '#4f8cff', w: 300, h: 200 }
+    });
+    const noteProvId = Object.keys(snap.current.ports.providers).find(k => snap.current.ports.providers[k].type === 'note');
+    assert.ok(noteProvId, 'Blueprint must persist note provider node');
+    assert.equal(snap.current.ports.providers[noteProvId].name, '发布检查清单');
+    assert.equal(snap.current.ports.providers[noteProvId].config.color, '#4f8cff');
+    assert.equal(snap.current.ports.providers[noteProvId].config.w, 300);
+    assert.equal(snap.current.ports.providers[noteProvId].config.h, 200);
+
     // 4. Confirm review & verify beginTurn applies unified effective settings
     await bp.handle({ op: 'run', id: projId, confirm: true });
     const feTurn = turnHooks.beginTurn(`${projId}:${feNode.id}`, {
@@ -433,8 +491,11 @@ test('Unified frontend parity: both Collaboration and Blueprint load unified-can
   assert.ok(!workflowsHtml.includes('class="wk-pane-head bp-strip"'), 'Blueprint must use single Collaboration-style header bar without a second .bp-strip row');
   assert.ok(workflowsHtml.includes('id="bp-proj-tools"'), 'Blueprint project actions must live in the single top bar');
   assert.ok(collabJs.includes('UC.renderNode('), 'collaboration.js must render nodes via AllDeUnifiedCanvas.renderNode');
+  assert.ok(collabJs.includes('tc-note-node') && collabJs.includes('tc-note-area') && collabJs.includes('tc-note-resize') && collabJs.includes('新建便签'), 'collaboration.js must support sticky note nodes');
   assert.ok(blueprintJs.includes('UC.createGraphStage('), 'blueprint.js must mount canvas via AllDeUnifiedCanvas.createGraphStage');
   assert.ok(blueprintJs.includes("primaryLabel: '岗位'"), 'Blueprint nodes must use Collaboration primaryWidget label 岗位');
+  const ucCss = fs.readFileSync(path.join(ROOT, 'assets/resources/app/extensions/allde/media/task-workbench/unified-canvas.css'), 'utf8');
+  assert.ok(ucCss.includes('.tc-note-node') && ucCss.includes('.tc-note-area') && ucCss.includes('.tc-note-resize'), 'unified-canvas.css must style sticky note nodes');
 
   // Execute unified-canvas.js in a minimal DOM mock and verify rendered SVG node anatomy
   class MockNode {
@@ -493,6 +554,10 @@ test('Unified frontend parity: both Collaboration and Blueprint load unified-can
   assert.ok(UC, 'window.AllDeUnifiedCanvas must be exported');
   assert.equal(UC.NODE_W, 224);
   assert.equal(UC.NODE_H, 146);
+  assert.equal(UC.NOTE_DEFAULT_W, 240);
+  assert.equal(UC.NOTE_DEFAULT_H, 168);
+  assert.equal(UC.NOTE_COLORS.length, 8);
+  assert.ok(ucSource.includes('tc-note-node') && ucSource.includes('tc-note-area') && ucSource.includes('tc-note-resize') && ucSource.includes('新建便签'), 'unified-canvas.js must implement sticky note nodes');
 
   const sampleSpec = {
     id: 'node_1',

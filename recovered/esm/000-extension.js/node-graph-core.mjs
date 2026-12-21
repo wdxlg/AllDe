@@ -8,6 +8,9 @@ import {
   PORTS,
   PORT_ORDER,
   PROVIDER_TYPES,
+  NOTE_COLORS,
+  NOTE_DEFAULT_W,
+  NOTE_DEFAULT_H,
   MEMBER_OUTPUTS,
   EVENT_KINDS,
   cleanVia,
@@ -41,6 +44,9 @@ export {
   PORTS,
   PORT_ORDER,
   PROVIDER_TYPES,
+  NOTE_COLORS,
+  NOTE_DEFAULT_W,
+  NOTE_DEFAULT_H,
   MEMBER_OUTPUTS,
   EVENT_KINDS,
   MEMBER_CUSTOM_KEYS,
@@ -316,7 +322,7 @@ export function mutateGraphPorts(portsState, { validMemberIds, nodeExists } = {}
       const ids = [].concat(input.ids || []).map(String);
       for (const k of ids) {
         const p = portsState.providers[k];
-        if (!p) continue;
+        if (!p || !PROVIDER_TYPES[p.type]?.port) continue;
         if ('bypass' in input) {
           if (input.bypass) p.bypass = true;
           else delete p.bypass;

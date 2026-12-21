@@ -46,6 +46,16 @@
     ['灰', '#8a8a8a'], ['红', '#c0504d'], ['橙', '#d08a35'], ['黄', '#c4ab35'],
     ['绿', '#4e9a5b'], ['青', '#3a9a9a'], ['蓝', '#4a7fc4'], ['紫', '#8a62c0']
   ];
+  const NOTE_COLORS = [
+    ['黄', '#e5b949'], ['橙', '#e07a3c'], ['粉', '#e0607e'], ['绿', '#4cbb5e'],
+    ['青', '#22b8a6'], ['蓝', '#4f8cff'], ['紫', '#9b7bf2'], ['灰', '#8a94a6']
+  ];
+  const NOTE_DEFAULT_W = 240;
+  const NOTE_DEFAULT_H = 168;
+  const NOTE_MIN_W = 180;
+  const NOTE_MAX_W = 960;
+  const NOTE_MIN_H = 112;
+  const NOTE_MAX_H = 800;
   const EFFORT_LABEL = {
     minimal: '极低', low: '低', medium: '中', high: '高',
     xhigh: '很高', max: '最高', disabled: '关闭思考'
@@ -995,6 +1005,8 @@
     let viaDrag = null;
     let drag = null;
     let pDrag = null;
+    let pResize = null;
+    let pSizeLocal = {};
     let pan = null;
     let marquee = null;
     let wire = null;
@@ -1058,6 +1070,15 @@
     const groupsOf = () => (adapter.getGroups?.() || []).map(g => (gLocal[g.id] ? { ...g, ...gLocal[g.id] } : g));
     const isCollapsed = id => (adapter.getCollapsed?.() || []).includes(id);
     const isBypassed = id => Boolean(providersOf()[id]?.bypass);
+    const isNoteProvider = p => p?.type === 'note';
+    const noteColorOf = p => (typeof p?.config?.color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(p.config.color) ? p.config.color : NOTE_COLORS[0][1]);
+    const providerColorOf = p => (isNoteProvider(p) ? noteColorOf(p) : (PORT_COLORS[pcat().providers?.[p?.type]?.port] || '#888'));
+    const pWidth = (id, p) => {
+      if (!isNoteProvider(p)) return PW;
+      const loc = pSizeLocal[id];
+      const w = Number(loc?.w ?? p?.config?.w);
+      return Number.isFinite(w) ? Math.max(NOTE_MIN_W, Math.min(NOTE_MAX_W, Math.round(w))) : NOTE_DEFAULT_W;
+    };
 
     function portRowsFor(id) {
       const order = pcat().order || [];
@@ -1146,6 +1167,11 @@
 
     function pHeight(id, p) {
       if (isCollapsed(id)) return 24;
+      if (isNoteProvider(p)) {
+        const loc = pSizeLocal[id];
+        const h = Number(loc?.h ?? p?.config?.h);
+        return Number.isFinite(h) ? Math.max(NOTE_MIN_H, Math.min(NOTE_MAX_H, Math.round(h))) : NOTE_DEFAULT_H;
+      }
       let y = PW_TOP;
       for (const w of pWidgets(id, p)) y += w.h + PW_GAP;
       return Math.max(PH, y + 4);
@@ -1226,7 +1252,7 @@
       const out = {};
       for (const [id, p] of Object.entries(providersOf())) {
         const l = localPos[id];
-        out[id] = { x: l ? l.x : (p.x || 0), y: l ? l.y : (p.y || 0), h: pHeight(id, p) };
+        out[id] = { x: l ? l.x : (p.x || 0), y: l ? l.y : (p.y || 0), w: pWidth(id, p), h: pHeight(id, p) };
       }
       return out;
     }
@@ -1234,7 +1260,7 @@
     function allNodeRects() {
       const out = {};
       for (const [id, p] of Object.entries(positionsOf())) out[id] = { x: p.x, y: p.y, w: NODE_W, h: p.h };
-      for (const [id, p] of Object.entries(providerPosOf())) out[id] = { x: p.x, y: p.y, w: PW, h: p.h };
+      for (const [id, p] of Object.entries(providerPosOf())) out[id] = { x: p.x, y: p.y, w: p.w || PW, h: p.h };
       return out;
     }
 
@@ -1388,7 +1414,7 @@
       };
       const all = [
         ...items.map(([, p]) => ({ x: p.x, y: p.y, w: NODE_W, h: p.h })),
-        ...provs.map(([, p]) => ({ x: p.x, y: p.y, w: PW, h: p.h }))
+        ...provs.map(([, p]) => ({ x: p.x, y: p.y, w: p.w || PW, h: p.h }))
       ];
       let x1 = Math.min(vw.x, ...all.map(p => p.x)) - 40;
       let y1 = Math.min(vw.y, ...all.map(p => p.y)) - 40;
@@ -1420,14 +1446,13 @@
       }
       for (const [id, p] of provs) {
         const prov = providersOf()[id];
-        const port = pcat().providers?.[prov?.type]?.port;
         const rect = acquireRect();
         rect.setAttribute('x', ox + (p.x - x1) * k);
         rect.setAttribute('y', oy + (p.y - y1) * k);
-        rect.setAttribute('width', Math.max(3, PW * k));
+        rect.setAttribute('width', Math.max(3, (p.w || PW) * k));
         rect.setAttribute('height', Math.max(2, p.h * k));
         rect.setAttribute('class', 'tc-mini-node' + (selection.has(id) ? ' selected' : ''));
-        rect.style.fill = PORT_COLORS[port] || '#888';
+        rect.style.fill = providerColorOf(prov);
       }
       while (existingRects.length > rectIdx) {
         existingRects[existingRects.length - 1].remove();
@@ -1667,12 +1692,13 @@
       const prov = providersOf()[pid];
       const pos = providerPosOf()[pid];
       if (!prov || !pos) return;
-      openInlineWorldInput(pos.x + 8, pos.y + 3, PW - 16, 18, prov.name, {
+      const w = pos.w || PW;
+      openInlineWorldInput(pos.x + 8, pos.y + 3, w - 16, 18, prov.name, {
         max: 40,
         cls: 'tc-pedit',
         onDone: val => {
           const trimmed = val.trim();
-          if (trimmed && trimmed !== prov.name) void saveProvider(pid, { name: trimmed }, '重命名接口节点');
+          if (trimmed && trimmed !== prov.name) void saveProvider(pid, { name: trimmed }, isNoteProvider(prov) ? '重命名便签' : '重命名接口节点');
         }
       });
     }
@@ -1777,8 +1803,14 @@
       if (pid) {
         localPos[pid] = pos;
         selection = new Set([pid]);
-        record('添加接口节点', () => adapter.portAction('portProviderDelete', { id: pid }), () => adapter.portAction('portProvider', { type, ...pos }));
+        record(type === 'note' ? '新建便签' : '添加接口节点', () => adapter.portAction('portProviderDelete', { id: pid }), () => adapter.portAction('portProvider', { type, ...pos }));
         draw();
+        if (type === 'note') {
+          setTimeout(() => {
+            const ta = pnodesG.querySelector(`[data-pid="${CSS.escape(pid)}"] .tc-note-area`);
+            ta?.focus?.();
+          }, 20);
+        }
       }
       return pid;
     }
@@ -1788,9 +1820,10 @@
       if (!p || !adapter.portAction) return;
       const res = await adapter.portAction('portProviderDelete', { id: pid });
       delete localPos[pid];
+      delete pSizeLocal[pid];
       selection.delete(pid);
       const oldFeeds = res?.removed?.feeds || [];
-      record('删除接口节点', async () => {
+      record(isNoteProvider(p) ? '删除便签' : '删除接口节点', async () => {
         const created = await adapter.portAction('portProvider', { type: p.type, name: p.name, x: p.x, y: p.y, config: p.config });
         if (created?.id) {
           for (const f of oldFeeds) await adapter.portAction('portFeed', { from: created.id, to: f.to, port: f.port, mode: f.mode });
@@ -2039,7 +2072,7 @@
     }
 
     async function toggleBypass(ids) {
-      const ps = ids.filter(k => providersOf()[k]);
+      const ps = ids.filter(k => providersOf()[k] && !isNoteProvider(providersOf()[k]));
       const ms = ids.filter(k => !providersOf()[k] && positionsOf()[k]);
       if (ps.length && adapter.portAction) {
         const on = !ps.every(isBypassed);
@@ -2525,14 +2558,22 @@
           h.style.setProperty('--tag', x.color);
           h.append(el('span', x.name, 'tc-nprev-title'));
           card.append(h);
-          const r = el('div', null, 'tc-nprev-row');
-          r.append(el('span', '接到'), el('b', '节点的「' + x.portLabel + '」接口'));
-          card.append(r);
-          if (x.hint) card.append(el('div', x.hint, 'tc-nprev-hint'));
-          const o = el('div', null, 'tc-nprev-ports');
-          o.append(el('span', ''), el('span', '输出 ●'));
-          card.append(o);
-          prev.append(card, el('div', '从右侧输出口拖到节点上，自动为该节点叠加或覆盖此项设置。', 'tc-nprev-note'));
+          if (x.standalone) {
+            const r = el('div', null, 'tc-nprev-row');
+            r.append(el('span', '类型'), el('b', '画布自由便签'));
+            card.append(r);
+            if (x.hint) card.append(el('div', x.hint, 'tc-nprev-hint'));
+            prev.append(card, el('div', '在画布任意位置写下备注、思路或待办，支持切换 8 种颜色、折叠与右下角拖拽缩放，不参与连线。', 'tc-nprev-note'));
+          } else {
+            const r = el('div', null, 'tc-nprev-row');
+            r.append(el('span', '接到'), el('b', '节点的「' + x.portLabel + '」接口'));
+            card.append(r);
+            if (x.hint) card.append(el('div', x.hint, 'tc-nprev-hint'));
+            const o = el('div', null, 'tc-nprev-ports');
+            o.append(el('span', ''), el('span', '输出 ●'));
+            card.append(o);
+            prev.append(card, el('div', '从右侧输出口拖到节点上，自动为该节点叠加或覆盖此项设置。', 'tc-nprev-note'));
+          }
         } else {
           prev.append(el('div', '在当前位置创建一个新的工作节点。', 'tc-nprev-note'));
         }
@@ -2575,20 +2616,24 @@
         if (!pendingWire) {
           const ports = pcat().ports || {};
           for (const [type, p] of Object.entries(pcat().providers || {})) {
-            const port = ports[p.port] || {};
+            const isStandalone = !p.port || p.standalone;
+            const port = p.port ? (ports[p.port] || {}) : {};
+            const dw = type === 'note' ? NOTE_DEFAULT_W : PW;
+            const dh = type === 'note' ? NOTE_DEFAULT_H : PH;
             entries.push({
               kind: 'node',
               key: type,
               name: p.label,
-              sub: '接到节点的「' + (port.label || p.port) + '」接口',
-              hint: port.hint || '',
-              color: PORT_COLORS[p.port] || '#888',
-              portLabel: port.label || p.port,
-              tag: '接口',
+              sub: isStandalone ? '画布自由便签 · 支持调色与缩放，不参与连线' : ('接到节点的「' + (port.label || p.port) + '」接口'),
+              hint: isStandalone ? (p.hint || '备注 笔记 便签 note sticky') : (port.hint || ''),
+              color: isStandalone ? NOTE_COLORS[0][1] : (PORT_COLORS[p.port] || '#888'),
+              portLabel: isStandalone ? '便签' : (port.label || p.port),
+              standalone: isStandalone,
+              tag: isStandalone ? '便签' : '接口',
               run: () => {
                 const s = searchState;
                 closeMenus();
-                if (s) void addProvider(type, { x: Math.round(s.at.x - PW / 2), y: Math.round(s.at.y - PH / 2) });
+                if (s) void addProvider(type, { x: Math.round(s.at.x - dw / 2), y: Math.round(s.at.y - dh / 2) });
               }
             });
           }
@@ -2892,6 +2937,20 @@
       selectedFeed = null;
       selectedEdge = null;
       draw();
+      if (isNoteProvider(p)) {
+        const curColor = noteColorOf(p);
+        showMenu(ev.clientX, ev.clientY, [
+          { head: `便签「${p.name}」` },
+          { label: '重命名', key: 'F2', run: () => startProviderRename(pid) },
+          { label: '颜色', sub: () => NOTE_COLORS.map(([nm, c]) => ({ label: nm + (c.toLowerCase() === curColor.toLowerCase() ? '  ✓' : ''), color: c, run: () => void saveProvider(pid, { color: c }, '便签换色') })) },
+          { label: isCollapsed(pid) ? '展开' : '折叠', key: 'Alt+C', run: () => toggleCollapse([pid]) },
+          { label: '复制', key: 'Ctrl+C', run: () => { copyProviders([pid]); } },
+          { label: '创建副本', key: 'Ctrl+D', run: () => void duplicateProviders([pid]) },
+          '-',
+          { label: '删除便签', key: 'Del', danger: true, run: () => void deleteProvider(pid) }
+        ]);
+        return;
+      }
       const mine = feedsOf().filter(f => f.from === pid);
       showMenu(ev.clientX, ev.clientY, [
         { head: `${pcat().providers?.[p.type]?.label || p.type}「${p.name}」` },
@@ -2909,7 +2968,22 @@
       ]);
     }
 
+    function openNoteColorMenu(pid, ev) {
+      const p = providersOf()[pid];
+      if (!p || !isNoteProvider(p)) return;
+      const curColor = noteColorOf(p);
+      showMenu(ev.clientX, ev.clientY, [
+        { head: '便签颜色' },
+        ...NOTE_COLORS.map(([nm, c]) => ({
+          label: nm + (c.toLowerCase() === curColor.toLowerCase() ? '  ✓' : ''),
+          color: c,
+          run: () => void saveProvider(pid, { color: c }, '便签换色')
+        }))
+      ]);
+    }
+
     function drawProviders() {
+      if (pResize) return;
       const ppos = providerPosOf();
       const cat = pcat();
       const ae = document.activeElement;
@@ -2920,7 +2994,9 @@
       }
       for (const [pid, p] of Object.entries(providersOf())) {
         const at = ppos[pid];
-        const matchesQ = !searchQuery || [p.name, cat.providers?.[p.type]?.label].some(s => String(s || '').toLowerCase().includes(searchQuery.toLowerCase()));
+        const isNote = isNoteProvider(p);
+        const W = at.w || PW;
+        const matchesQ = !searchQuery || [p.name, cat.providers?.[p.type]?.label, isNote ? p.config?.text : ''].some(s => String(s || '').toLowerCase().includes(searchQuery.toLowerCase()));
         if (pid === keepId) {
           keepEl.setAttribute('transform', `translate(${at.x},${at.y})`);
           keepEl.classList.toggle('selected', selection.has(pid));
@@ -2928,58 +3004,202 @@
           continue;
         }
         const port = cat.providers?.[p.type]?.port;
-        const color = PORT_COLORS[port] || '#888';
-        const users = feedsOf().filter(f => f.from === pid).length;
+        const color = providerColorOf(p);
+        const users = isNote ? 0 : feedsOf().filter(f => f.from === pid).length;
         const pc = isCollapsed(pid);
         const g = svg('g', {
-          class: 'tc-pnode' + (selection.has(pid) ? ' selected' : '') + (pc ? ' collapsed' : '') + (p.bypass ? ' bypassed' : '') + (!matchesQ ? ' uc-dimmed' : ''),
+          class: 'tc-pnode' + (isNote ? ' tc-note-node' : '') + (selection.has(pid) ? ' selected' : '') + (pc ? ' collapsed' : '') + (!isNote && p.bypass ? ' bypassed' : '') + (!matchesQ ? ' uc-dimmed' : ''),
           transform: `translate(${at.x},${at.y})`,
           'data-pid': pid,
           tabindex: 0
         });
         g.style.setProperty('--port-color', color);
-        g.append(svg('rect', { width: PW, height: at.h, rx: NODE_R, class: 'tc-pnode-box' }));
-        const headD = `M0,${NODE_R} a${NODE_R},${NODE_R} 0 0 1 ${NODE_R},-${NODE_R} h${PW - 2 * NODE_R} a${NODE_R},${NODE_R} 0 0 1 ${NODE_R},${NODE_R} v${24 - NODE_R} h-${PW} z`;
-        g.append(svg('path', { d: headD, class: 'tc-pnode-head' }));
-        const kText = svg('text', { x: 22, y: 16, class: 'tc-pnode-kind' });
-        kText.textContent = cat.providers?.[p.type]?.label || p.type;
-        const nText = svg('text', { x: PW - 10, y: 16, class: 'tc-pnode-name', 'text-anchor': 'end' });
-        nText.textContent = p.bypass && pc ? '已跳过 · ' + fitText(p.name, PW - 140, 12) : fitText(p.name, PW - 90, 12);
-        const th = svg('rect', { x: 0, y: 0, width: PW, height: 24, class: 'tc-pnode-titlehit' });
-        g.append(kText, nText, th);
+        if (isNote) g.style.setProperty('--note-color', color);
+        const boxEl = svg('rect', { width: W, height: at.h, rx: NODE_R, class: 'tc-pnode-box' });
+        const headD = `M0,${NODE_R} a${NODE_R},${NODE_R} 0 0 1 ${NODE_R},-${NODE_R} h${W - 2 * NODE_R} a${NODE_R},${NODE_R} 0 0 1 ${NODE_R},${NODE_R} v${24 - NODE_R} h-${W} z`;
+        const headEl = svg('path', { d: headD, class: 'tc-pnode-head' });
+        g.append(boxEl, headEl);
 
-        const tog = svg('g', { class: 'tc-collapse' });
-        tog.append(
-          svg('rect', { x: 0, y: 0, width: 22, height: 24, class: 'tc-collapse-hit' }),
-          svg('path', { d: pc ? 'M8,8 L14,12 L8,16 z' : 'M7,9 L15,9 L11,15 z', class: 'tc-collapse-arrow' })
-        );
-        tog.addEventListener('pointerdown', ev => ev.stopPropagation());
-        tog.addEventListener('click', ev => { ev.stopPropagation(); void setCollapsedIds([pid], !pc); });
-        g.append(tog);
+        if (isNote) {
+          const titleText = svg('text', { x: 24, y: 16, class: 'tc-pnode-kind tc-note-title' });
+          titleText.textContent = fitText(p.name || '便签', W - 48, 12);
+          const th = svg('rect', { x: 0, y: 0, width: W, height: 24, class: 'tc-pnode-titlehit' });
+          const tht = svg('title');
+          tht.textContent = '便签：双击标题改名 · 拖动移动 · 右键换色或删除';
+          th.append(tht);
+          g.append(titleText, th);
 
-        if (!pc) {
-          const oText = svg('text', { x: PW - 16, y: P_OUT_Y + 4, class: 'tc-pnode-out', 'text-anchor': 'end' });
-          oText.textContent = '→ 节点的「' + (cat.ports?.[port]?.label || port) + '」' + (users ? ' · ' + users + ' 处' : '');
-          g.append(oText);
-          if (p.bypass) {
-            const bpTxt = svg('text', { x: PW - 10, y: P_OUT_Y + 20, class: 'tc-pnode-bypass', 'text-anchor': 'end' });
-            bpTxt.textContent = '已跳过';
-            g.append(bpTxt);
+          const swG = svg('g', { class: 'tc-note-swatch-g', transform: `translate(${W - 14},12)` });
+          const swHit = svg('circle', { r: 9, class: 'tc-note-swatch-hit' });
+          const swDot = svg('circle', { r: 4.5, class: 'tc-note-swatch' });
+          const swT = svg('title');
+          swT.textContent = '点击切换便签颜色';
+          swG.append(swHit, swDot, swT);
+          swG.addEventListener('pointerdown', ev => ev.stopPropagation());
+          swG.addEventListener('click', ev => { ev.stopPropagation(); openNoteColorMenu(pid, ev); });
+          swG.addEventListener('dblclick', ev => ev.stopPropagation());
+          g.append(swG);
+
+          const tog = svg('g', { class: 'tc-collapse' });
+          tog.append(
+            svg('rect', { x: 0, y: 0, width: 22, height: 24, class: 'tc-collapse-hit' }),
+            svg('path', { d: pc ? 'M8,8 L14,12 L8,16 z' : 'M7,9 L15,9 L11,15 z', class: 'tc-collapse-arrow' })
+          );
+          tog.addEventListener('pointerdown', ev => ev.stopPropagation());
+          tog.addEventListener('click', ev => { ev.stopPropagation(); void setCollapsedIds([pid], !pc); });
+          g.append(tog);
+
+          if (!pc) {
+            const fo = svg('foreignObject', { x: 8, y: 30, width: Math.max(80, W - 16), height: Math.max(40, at.h - 38), class: 'tc-pw-fo tc-note-fo' });
+            const ta = document.createElement('textarea');
+            ta.className = 'tc-pw-input area tc-note-area';
+            ta.placeholder = '写下备注、思路、待办或说明…';
+            ta.spellcheck = false;
+            ta.maxLength = 20000;
+            ta.dataset.pw = 'text';
+            ta.setAttribute('aria-label', p.name || '便签内容');
+            let orig = p.config?.text || '';
+            ta.value = orig;
+            for (const evt of ['pointerdown', 'mousedown', 'click', 'dblclick', 'contextmenu']) {
+              ta.addEventListener(evt, ev => ev.stopPropagation());
+            }
+            ta.addEventListener('wheel', ev => {
+              if (ta.scrollHeight > ta.clientHeight + 1) ev.stopPropagation();
+            }, { passive: true });
+            ta.addEventListener('keydown', ev => {
+              ev.stopPropagation();
+              if (ev.isComposing) return;
+              if (ev.key === 'Escape') { ev.preventDefault(); ta.value = orig; ta.blur(); }
+              else if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); ta.blur(); }
+            });
+            ta.addEventListener('blur', () => {
+              if (ta.value === orig) return;
+              orig = ta.value;
+              void saveProvider(pid, { text: ta.value }, '编辑便签');
+            });
+            fo.append(ta);
+            g.append(fo);
+
+            const rz = svg('path', {
+              d: `M${W - 2},${at.h - 14} L${W - 2},${at.h - 2} L${W - 14},${at.h - 2} z`,
+              class: 'tc-note-resize'
+            });
+            const rt = svg('title');
+            rt.textContent = '拖动调整便签大小';
+            rz.append(rt);
+            rz.addEventListener('pointerdown', ev => {
+              if (ev.button !== 0 || spaceDown) return;
+              ev.preventDefault();
+              ev.stopPropagation();
+              closeMenus();
+              pResize = {
+                id: pid,
+                sx: ev.clientX,
+                sy: ev.clientY,
+                origW: W,
+                origH: at.h,
+                raf: 0,
+                pendingEv: null,
+                moved: false
+              };
+              try { rz.setPointerCapture(ev.pointerId); } catch {}
+            });
+            const applyResize = ev => {
+              if (!pResize || pResize.id !== pid) return;
+              const dx = (ev.clientX - pResize.sx) / view.k;
+              const dy = (ev.clientY - pResize.sy) / view.k;
+              if (Math.abs(ev.clientX - pResize.sx) + Math.abs(ev.clientY - pResize.sy) > 2) pResize.moved = true;
+              if (!pResize.moved) return;
+              stageEl.classList.add('tc-node-dragging');
+              const snap = ev.shiftKey ? (v => Math.round(v / GRID) * GRID) : Math.round;
+              const nw = Math.max(NOTE_MIN_W, Math.min(NOTE_MAX_W, snap(pResize.origW + dx)));
+              const nh = Math.max(NOTE_MIN_H, Math.min(NOTE_MAX_H, snap(pResize.origH + dy)));
+              pSizeLocal[pid] = { w: nw, h: nh };
+              boxEl.setAttribute('width', nw);
+              boxEl.setAttribute('height', nh);
+              headEl.setAttribute('d', `M0,${NODE_R} a${NODE_R},${NODE_R} 0 0 1 ${NODE_R},-${NODE_R} h${nw - 2 * NODE_R} a${NODE_R},${NODE_R} 0 0 1 ${NODE_R},${NODE_R} v${24 - NODE_R} h-${nw} z`);
+              th.setAttribute('width', nw);
+              titleText.textContent = fitText(p.name || '便签', nw - 48, 12);
+              swG.setAttribute('transform', `translate(${nw - 14},12)`);
+              fo.setAttribute('width', Math.max(80, nw - 16));
+              fo.setAttribute('height', Math.max(40, nh - 38));
+              rz.setAttribute('d', `M${nw - 2},${nh - 14} L${nw - 2},${nh - 2} L${nw - 14},${nh - 2} z`);
+              scheduleMinimap();
+            };
+            rz.addEventListener('pointermove', ev => {
+              if (!pResize || pResize.id !== pid) return;
+              pResize.pendingEv = { clientX: ev.clientX, clientY: ev.clientY, shiftKey: ev.shiftKey };
+              if (!pResize.raf) {
+                pResize.raf = rafSched(() => {
+                  if (!pResize) return;
+                  pResize.raf = 0;
+                  const pev = pResize.pendingEv;
+                  pResize.pendingEv = null;
+                  if (pev) applyResize(pev);
+                });
+              }
+            });
+            const endResize = () => {
+              if (!pResize || pResize.id !== pid) return;
+              if (pResize.raf) { rafCancel(pResize.raf); pResize.raf = 0; }
+              if (pResize.pendingEv) { const pev = pResize.pendingEv; pResize.pendingEv = null; applyResize(pev); }
+              const d = pResize;
+              pResize = null;
+              stageEl.classList.remove('tc-node-dragging');
+              const sz = pSizeLocal[pid];
+              delete pSizeLocal[pid];
+              if (d.moved && sz) {
+                void saveProvider(pid, { w: sz.w, h: sz.h }, '调整便签大小').then(() => draw());
+              } else {
+                draw();
+              }
+            };
+            rz.addEventListener('pointerup', endResize);
+            rz.addEventListener('pointercancel', endResize);
+            rz.addEventListener('click', ev => ev.stopPropagation());
+            g.append(rz);
           }
-          drawPWidgets(g, pid, p);
-        }
+        } else {
+          const kText = svg('text', { x: 22, y: 16, class: 'tc-pnode-kind' });
+          kText.textContent = cat.providers?.[p.type]?.label || p.type;
+          const nText = svg('text', { x: PW - 10, y: 16, class: 'tc-pnode-name', 'text-anchor': 'end' });
+          nText.textContent = p.bypass && pc ? '已跳过 · ' + fitText(p.name, PW - 140, 12) : fitText(p.name, PW - 90, 12);
+          const th = svg('rect', { x: 0, y: 0, width: PW, height: 24, class: 'tc-pnode-titlehit' });
+          g.append(kText, nText, th);
 
-        const oy = pc ? 12 : P_OUT_Y;
-        const pg = svg('g', { class: 'tc-port tc-pout' + (users ? ' linked' : ''), transform: `translate(${PW},${oy})` });
-        pg.append(svg('circle', { r: 10, class: 'tc-port-hit' }), svg('circle', { r: PORT_R, class: 'tc-port-dot' }));
-        pg.addEventListener('pointerdown', ev => {
-          if (ev.button !== 0 || spaceDown) return;
-          ev.preventDefault();
-          ev.stopPropagation();
-          fwireStart({ from: pid, port, a: { x: PW, y: oy }, provider: true }, ev);
-        });
-        pg.addEventListener('click', ev => ev.stopPropagation());
-        g.append(pg);
+          const tog = svg('g', { class: 'tc-collapse' });
+          tog.append(
+            svg('rect', { x: 0, y: 0, width: 22, height: 24, class: 'tc-collapse-hit' }),
+            svg('path', { d: pc ? 'M8,8 L14,12 L8,16 z' : 'M7,9 L15,9 L11,15 z', class: 'tc-collapse-arrow' })
+          );
+          tog.addEventListener('pointerdown', ev => ev.stopPropagation());
+          tog.addEventListener('click', ev => { ev.stopPropagation(); void setCollapsedIds([pid], !pc); });
+          g.append(tog);
+
+          if (!pc) {
+            const oText = svg('text', { x: PW - 16, y: P_OUT_Y + 4, class: 'tc-pnode-out', 'text-anchor': 'end' });
+            oText.textContent = '→ 节点的「' + (cat.ports?.[port]?.label || port) + '」' + (users ? ' · ' + users + ' 处' : '');
+            g.append(oText);
+            if (p.bypass) {
+              const bpTxt = svg('text', { x: PW - 10, y: P_OUT_Y + 20, class: 'tc-pnode-bypass', 'text-anchor': 'end' });
+              bpTxt.textContent = '已跳过';
+              g.append(bpTxt);
+            }
+            drawPWidgets(g, pid, p);
+          }
+
+          const oy = pc ? 12 : P_OUT_Y;
+          const pg = svg('g', { class: 'tc-port tc-pout' + (users ? ' linked' : ''), transform: `translate(${PW},${oy})` });
+          pg.append(svg('circle', { r: 10, class: 'tc-port-hit' }), svg('circle', { r: PORT_R, class: 'tc-port-dot' }));
+          pg.addEventListener('pointerdown', ev => {
+            if (ev.button !== 0 || spaceDown) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            fwireStart({ from: pid, port, a: { x: PW, y: oy }, provider: true }, ev);
+          });
+          pg.addEventListener('click', ev => ev.stopPropagation());
+          g.append(pg);
+        }
 
         g.addEventListener('pointerdown', ev => {
           if (ev.button !== 0 || spaceDown) return;
@@ -3094,7 +3314,7 @@
     }
 
     function draw(force = false) {
-      if (!force && (drag || pDrag || gDrag || marquee)) {
+      if (!force && (drag || pDrag || pResize || gDrag || marquee)) {
         deferredDraw = true;
         return;
       }
@@ -3572,17 +3792,23 @@
       const at = toWorld(ev.clientX, ev.clientY);
       const cx = ev.clientX;
       const cy = ev.clientY;
-      const provItems = Object.entries(pcat().providers || {}).map(([type, p]) => ({
-        label: p.label,
-        key: (pcat().ports?.[p.port]?.label || p.port) + ' 接口',
-        color: PORT_COLORS[p.port],
-        run: () => void addProvider(type, { x: Math.round(at.x - PW / 2), y: Math.round(at.y - PH / 2) })
-      }));
+      const provItems = Object.entries(pcat().providers || {}).map(([type, p]) => {
+        const isStandalone = !p.port || p.standalone;
+        const dw = type === 'note' ? NOTE_DEFAULT_W : PW;
+        const dh = type === 'note' ? NOTE_DEFAULT_H : PH;
+        return {
+          label: p.label,
+          key: isStandalone ? '画布便签' : ((pcat().ports?.[p.port]?.label || p.port) + ' 接口'),
+          color: isStandalone ? NOTE_COLORS[0][1] : PORT_COLORS[p.port],
+          run: () => void addProvider(type, { x: Math.round(at.x - dw / 2), y: Math.round(at.y - dh / 2) })
+        };
+      });
       showMenu(cx, cy, [
         ...(adapter.onAddNode ? [{ label: '添加工作节点…', disabled: !adapter.canAddNode?.(), run: () => adapter.onAddNode(null, at) }] : []),
         ...(provItems.length ? [{ label: '添加接口节点', sub: () => provItems }] : []),
         { label: '搜索或添加节点…', key: '双击', run: () => openAddPop(cx, cy, at) },
         { label: selection.size ? `为选中的 ${selection.size} 个节点建分组` : '新建分组', key: 'Ctrl+G', run: () => createGroup(at) },
+        { label: '新建便签', run: () => void addProvider('note', { x: Math.round(at.x - NOTE_DEFAULT_W / 2), y: Math.round(at.y - NOTE_DEFAULT_H / 2) }) },
         ...(adapter.getExtraCanvasMenuItems ? adapter.getExtraCanvasMenuItems(at) : []),
         '-',
         { label: '自动排列', run: () => tb.autoBtn.click(), disabled: !(adapter.getNodes()?.length) },
@@ -3638,6 +3864,34 @@
       }
       if (made.length) {
         selection = new Set(made);
+        draw();
+      }
+      return made.length > 0;
+    };
+    const duplicateProviders = async ids => {
+      const pIds = (ids || []).filter(id => providersOf()[id]);
+      if (!pIds.length || !adapter.portAction) return false;
+      const pp = providerPosOf();
+      const made = [];
+      for (const id of pIds) {
+        const p = providersOf()[id];
+        const pos = { x: Math.round((pp[id]?.x ?? p.x ?? 0) + 24), y: Math.round((pp[id]?.y ?? p.y ?? 0) + 24) };
+        const r = await adapter.portAction('portProvider', {
+          type: p.type,
+          name: p.name,
+          ...pos,
+          config: JSON.parse(JSON.stringify(p.config || {}))
+        });
+        if (r?.id) {
+          localPos[r.id] = pos;
+          made.push(r.id);
+        }
+      }
+      if (made.length) {
+        selection = new Set(made);
+        record('创建副本', async () => {
+          for (const id of made) await adapter.portAction('portProviderDelete', { id });
+        }, () => {});
         draw();
       }
       return made.length > 0;
@@ -3709,8 +3963,10 @@
       if (mod && !ev.altKey && (k === 'y' || (k === 'z' && ev.shiftKey))) { ev.preventDefault(); void undoStep(false); return; }
       if (mod && !ev.altKey && k === 'd' && selection.size) {
         ev.preventDefault();
+        const pIds = [...selection].filter(id => providersOf()[id]);
         const nodeIds = [...selection].filter(id => !providersOf()[id]);
         if (nodeIds.length) adapter.onDuplicateNodes?.(nodeIds);
+        if (pIds.length) void duplicateProviders(pIds);
         return;
       }
       if (mod && !ev.altKey && k === 'c' && selection.size) {
@@ -3835,10 +4091,13 @@
         if (marquee) { marquee.rect?.remove(); marquee = null; }
         if (drag?.raf) rafCancel(drag.raf);
         if (pDrag?.raf) rafCancel(pDrag.raf);
+        if (pResize?.raf) rafCancel(pResize.raf);
         if (gDrag?.raf) rafCancel(gDrag.raf);
         if (viaDrag?.raf) rafCancel(viaDrag.raf);
         drag = null;
         pDrag = null;
+        pResize = null;
+        pSizeLocal = {};
         gDrag = null;
         viaDrag = null;
         spaceDown = false;
@@ -3873,6 +4132,9 @@
     PALETTE,
     PORT_COLORS,
     GROUP_COLORS,
+    NOTE_COLORS,
+    NOTE_DEFAULT_W,
+    NOTE_DEFAULT_H,
     OUT_PORTS,
     CUSTOM_KEYS,
     colorOf,

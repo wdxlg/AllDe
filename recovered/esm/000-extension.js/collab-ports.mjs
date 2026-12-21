@@ -19,7 +19,13 @@ export const PORTS = {
   board:     { label: '看板',   kind: 'single', hint: '和接同一块看板的成员共享决定与进度' }
 };
 export const PORT_ORDER = Object.keys(PORTS);
-/** 提供节点类型 → 它的输出接到哪个口。 */
+/** 提供节点类型 → 它的输出接到哪个口（port: null 表示画布独立便签/备注节点，不参与连线）。 */
+export const NOTE_COLORS = [
+  '#e5b949', '#e07a3c', '#e0607e', '#4cbb5e',
+  '#22b8a6', '#4f8cff', '#9b7bf2', '#8a94a6'
+];
+export const NOTE_DEFAULT_W = 240;
+export const NOTE_DEFAULT_H = 168;
 export const PROVIDER_TYPES = {
   persona:   { label: '人设',     port: 'persona' },
   model:     { label: '模型',     port: 'model' },
@@ -28,7 +34,8 @@ export const PROVIDER_TYPES = {
   workspace: { label: '共享工作区', port: 'workspace' },
   doc:       { label: '文档',     port: 'knowledge' },
   rules:     { label: '规范',     port: 'rules' },
-  board:     { label: '共享看板', port: 'board' }
+  board:     { label: '共享看板', port: 'board' },
+  note:      { label: '便签',     port: null, standalone: true, hint: '画布上的自由便签与备注，支持调色与拖拽缩放，不参与连线' }
 };
 /** 成员自己的输出口，只能接到别人的「知识」口。 */
 export const MEMBER_OUTPUTS = { artifact: { label: '产物', port: 'knowledge' }, conclusion: { label: '结论', port: 'knowledge' } };
@@ -49,7 +56,8 @@ export function loadPortsState(v = {}) {
   const providers = {};
   for (const [id, p] of Object.entries(obj(v.providers))) {
     if (!isProviderId(id) || !PROVIDER_TYPES[p?.type]) continue;
-    providers[id] = { type: p.type, name: text(p.name, 40) || PROVIDER_TYPES[p.type].label, x: Number.isFinite(p.x) ? p.x : 0, y: Number.isFinite(p.y) ? p.y : 0, config: obj(p.config), ...(p.bypass ? { bypass: true } : {}) };
+    const cfg = p.type === 'note' ? normalizeProviderConfig('note', p.config) : obj(p.config);
+    providers[id] = { type: p.type, name: text(p.name, 40) || PROVIDER_TYPES[p.type].label, x: Number.isFinite(p.x) ? p.x : 0, y: Number.isFinite(p.y) ? p.y : 0, config: cfg, ...(p.bypass && PROVIDER_TYPES[p.type].port ? { bypass: true } : {}) };
   }
   const feeds = (Array.isArray(v.feeds) ? v.feeds : []).filter(f => f && typeof f.id === 'string' && PORTS[f.port] && typeof f.from === 'string' && typeof f.to === 'string')
     .map(f => ({ id: f.id, from: f.from, to: f.to, port: f.port, ...(MEMBER_OUTPUTS[f.out] ? { out: f.out } : {}), ...(PORTS[f.port].kind === 'list' ? { mode: f.mode === 'override' ? 'override' : 'merge' } : {}), ...(cleanVia(f.via).length ? { via: cleanVia(f.via) } : {}), at: f.at || '' }));
@@ -76,6 +84,16 @@ export function normalizeProviderConfig(type, input = {}) {
     case 'doc': { const paths = input.paths ? normalizeScope(input.paths) || [] : []; if (paths.length > 20) fail('PORT_CONFIG_INVALID', '文档最多 20 个路径。'); return { text: text(input.text, Infinity), paths }; }
     case 'rules': return { text: text(input.text, Infinity) };
     case 'board': return { topic: text(input.topic, 200) };
+    case 'note': {
+      const color = typeof input.color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(input.color.trim()) ? input.color.trim() : NOTE_COLORS[0];
+      const clampDim = (val, min, max, fallback) => { const n = Number(val); return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.round(n))) : fallback; };
+      return {
+        text: typeof input.text === 'string' ? input.text.replace(/\r\n/g, '\n').slice(0, 20000) : '',
+        color,
+        w: clampDim(input.w, 180, 960, NOTE_DEFAULT_W),
+        h: clampDim(input.h, 112, 800, NOTE_DEFAULT_H)
+      };
+    }
     default: fail('PORT_TYPE_INVALID', '未知的节点类型：' + type);
   }
 }
@@ -89,7 +107,9 @@ export function checkFeed(state, memberIds, feed, { replace = true } = {}) {
   if (!memberIds.has(toId)) return { ok: false, reason: '只能接到成员节点上。' };
   if (isProviderId(feed.from)) {
     const p = state.providers[feed.from]; if (!p) return { ok: false, reason: '提供节点不存在。' };
-    if (PROVIDER_TYPES[p.type].port !== feed.port) return { ok: false, reason: `「${PROVIDER_TYPES[p.type].label}」只能接到成员的「${PORTS[PROVIDER_TYPES[p.type].port].label}」口。` };
+    const pType = PROVIDER_TYPES[p.type];
+    if (!pType?.port) return { ok: false, reason: `「${pType?.label || p.type}」是画布便签节点，不需要连线。` };
+    if (pType.port !== feed.port) return { ok: false, reason: `「${pType.label}」只能接到成员的「${PORTS[pType.port].label}」口。` };
   } else {
     const fromId = baseId(feed.from);
     if (!memberIds.has(fromId)) return { ok: false, reason: '来源成员不存在。' };

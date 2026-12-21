@@ -751,6 +751,67 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   border-color: var(--uc-accent);
 }
 
+/* 画布便签节点（.tc-note-node） */
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode.tc-note-node .tc-pnode-box {
+  fill: color-mix(in srgb, var(--note-color, #e5b949) 11%, var(--uc-card));
+  stroke: color-mix(in srgb, var(--note-color, #e5b949) 52%, var(--uc-line));
+  stroke-width: 1;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode.tc-note-node:is(:hover, .selected) .tc-pnode-box {
+  stroke: var(--note-color, #e5b949);
+  stroke-width: 1.6;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode.tc-note-node .tc-pnode-head {
+  fill: color-mix(in srgb, var(--note-color, #e5b949) 28%, var(--uc-card));
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode.tc-note-node .tc-note-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-note-swatch-g {
+  cursor: pointer;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-note-swatch-hit {
+  fill: transparent;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-note-swatch {
+  fill: var(--note-color, #e5b949);
+  stroke: color-mix(in srgb, var(--uc-fg) 30%, transparent);
+  stroke-width: 1;
+  transition: transform 90ms ease-out;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-note-swatch-g:hover .tc-note-swatch {
+  transform: scale(1.22);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode.tc-note-node .tc-pw-input.tc-note-area {
+  padding: 2px 4px 12px;
+  font: 12px/18px var(--vscode-font-family, system-ui, sans-serif);
+  color: var(--uc-fg);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  resize: none;
+  overflow-y: auto;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode.tc-note-node .tc-pw-input.tc-note-area:focus {
+  border-color: transparent;
+  background: transparent;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode.tc-note-node .tc-pw-input.tc-note-area::placeholder {
+  color: var(--uc-muted);
+  font-style: normal;
+  opacity: .72;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-note-resize {
+  fill: color-mix(in srgb, var(--note-color, #e5b949) 68%, transparent);
+  cursor: nwse-resize;
+  pointer-events: auto;
+  opacity: .45;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode.tc-note-node:is(:hover, .selected) .tc-note-resize {
+  opacity: 1;
+}
+
 /* ComfyUI 分组（.tc-group） */
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-group-box {
   fill: color-mix(in srgb, var(--group-color) 11%, transparent);
