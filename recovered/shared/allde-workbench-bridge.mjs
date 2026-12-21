@@ -518,26 +518,12 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
   let lastX = 0;
   let lastY = 0;
   let lastMoveAt = 0;
-  let mutObs = null;
-
-  const restoreTitle = (elNode) => {
-    if (!elNode) return;
-    try {
-      if (elNode.hasAttribute && !elNode.hasAttribute("title") && elNode.hasAttribute("data-ad-tip")) {
-        elNode.setAttribute("title", elNode.getAttribute("data-ad-tip") || "");
-      }
-    } catch {}
-  };
 
   const hideTip = () => {
     if (showTimer) { win.clearTimeout(showTimer); showTimer = 0; }
     if (watchTimer) { win.clearInterval(watchTimer); watchTimer = 0; }
-    if (mutObs) { try { mutObs.disconnect(); } catch {} mutObs = null; }
     pendingIdleHit = null;
-    if (activeEl) {
-      restoreTitle(activeEl);
-      activeEl = null;
-    }
+    activeEl = null;
     if (tipNode) {
       tipNode.classList.remove("is-visible");
     }
@@ -560,12 +546,26 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
     return false;
   };
 
+  // Permanently migrate native [title] -> [data-ad-tip] so Chromium's rectangular white-bordered OS tooltip never fires.
   const stripNativeTitle = (hit) => {
     if (!hit || typeof hit.hasAttribute !== "function") return "";
+    const tag = String(hit.tagName || "").toLowerCase();
+    if (tag === "title" || tag === "style" || tag === "script") return "";
+    if (tag === "iframe" || tag === "webview") {
+      if (hit.hasAttribute("title")) {
+        const t = String(hit.getAttribute("title") || "").trim();
+        if (t && !hit.hasAttribute("aria-label")) hit.setAttribute("aria-label", t);
+        hit.removeAttribute("title");
+      }
+      return "";
+    }
     if (hit.hasAttribute("title")) {
       const text = String(hit.getAttribute("title") || "").trim();
       hit.removeAttribute("title");
-      if (!text) return "";
+      if (!text) {
+        hit.removeAttribute("data-ad-tip");
+        return "";
+      }
       hit.setAttribute("data-ad-tip", text);
       if (!hit.hasAttribute("aria-label") && !String(hit.textContent || "").trim()) {
         hit.setAttribute("aria-label", text);
@@ -574,6 +574,39 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
     }
     return String(hit.getAttribute("data-ad-tip") || "").trim();
   };
+
+  const sanitizeSubtree = (root) => {
+    if (!root || root.nodeType !== 1) return;
+    try {
+      if (root.hasAttribute?.("title")) stripNativeTitle(root);
+      if (typeof root.querySelectorAll === "function") {
+        for (const el of root.querySelectorAll("[title]")) stripNativeTitle(el);
+      }
+    } catch {}
+  };
+
+  sanitizeSubtree(doc.documentElement);
+  if (typeof win.MutationObserver === "function" && doc.documentElement) {
+    const docMut = new win.MutationObserver((records) => {
+      for (const m of records) {
+        if (m.type === "attributes") {
+          const el = m.target;
+          if (el && el.nodeType === 1 && el.hasAttribute?.("title")) {
+            const next = stripNativeTitle(el);
+            if (el === activeEl) {
+              if (next && tipNode?.classList.contains("is-visible")) tipNode.textContent = next;
+              else if (!next) hideTip();
+            }
+          }
+        } else if (m.type === "childList") {
+          for (const added of m.addedNodes) {
+            if (added && added.nodeType === 1) sanitizeSubtree(added);
+          }
+        }
+      }
+    });
+    try { docMut.observe(doc.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["title"] }); } catch {}
+  }
 
   const placeTip = (targetEl, text) => {
     if (!doc.body || !targetEl?.isConnected || !text || doc.visibilityState === "hidden") return;
@@ -625,21 +658,6 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
     const text = stripNativeTitle(hit);
     if (!text) return;
     activeEl = hit;
-    if (typeof win.MutationObserver === "function") {
-      mutObs = new win.MutationObserver(() => {
-        if (!activeEl || !activeEl.hasAttribute("title")) return;
-        const next = String(activeEl.getAttribute("title") || "").trim();
-        activeEl.removeAttribute("title");
-        if (next) {
-          activeEl.setAttribute("data-ad-tip", next);
-          if (tipNode?.classList.contains("is-visible")) tipNode.textContent = next;
-        } else {
-          activeEl.removeAttribute("data-ad-tip");
-          hideTip();
-        }
-      });
-      try { mutObs.observe(hit, { attributes: true, attributeFilter: ["title"] }); } catch {}
-    }
     showTimer = win.setTimeout(() => {
       showTimer = 0;
       if (activeEl === hit) placeTip(hit, String(hit.getAttribute("data-ad-tip") || text));

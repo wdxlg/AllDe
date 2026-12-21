@@ -218,7 +218,7 @@ import { Extensions3 } from "./module-0138.mjs";
       "window.controlsStyle": {
         "type": "string",
         "enum": ["native", "custom", "hidden"],
-        "default": "native",
+        "default": "custom",
         "included": !isMacintosh,
         "scope": 1 /* APPLICATION */,
         "description": localize(22467, null)

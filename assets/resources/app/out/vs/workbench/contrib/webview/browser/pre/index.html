@@ -5,7 +5,7 @@
 	<meta charset="UTF-8">
 
 	<meta http-equiv="Content-Security-Policy"
-		content="default-src 'none'; script-src 'sha256-mL3qznsRIkrvVaIgkQxGIjNgZDFSSWQi4CPm+VLnbkg=' 'self'; frame-src 'self'; style-src 'unsafe-inline';">
+		content="default-src 'none'; script-src 'sha256-EdSDjpzi4J2wVgYxDGUCzib1TsXTNdJzn31B9sr6cL0=' 'self'; frame-src 'self'; style-src 'unsafe-inline';">
 
 	<!-- Disable pinch zooming -->
 	<meta name="viewport"
@@ -1442,43 +1442,72 @@
 							}
 							if (!(/** @type {any} */ (contentDocument)).__alldeTipReady) {
 								(/** @type {any} */ (contentDocument)).__alldeTipReady = true;
-								let tipEl = null, activeEl = null, pendingHit = null, showTimer = 0, watchTimer = 0, lx = 0, lastMoveAt = 0, mut = null;
-								const restore = (n) => { try { if (n && !n.hasAttribute('title') && n.hasAttribute('data-ad-tip')) n.setAttribute('title', n.getAttribute('data-ad-tip') || ''); } catch {} };
+								let tipEl = null, activeEl = null, pendingHit = null, showTimer = 0, watchTimer = 0, lx = 0, lastMoveAt = 0;
 								const hide = () => {
 									if (showTimer) { contentWindow.clearTimeout(showTimer); showTimer = 0; }
 									if (watchTimer) { contentWindow.clearInterval(watchTimer); watchTimer = 0; }
-									if (mut) { try { mut.disconnect(); } catch {} mut = null; }
 									pendingHit = null;
-									if (activeEl) { restore(activeEl); activeEl = null; }
+									activeEl = null;
 									if (tipEl) tipEl.classList.remove('is-visible');
 								};
 								const dismiss = () => { lastMoveAt = 0; hide(); };
 								const strip = (hit) => {
 									if (!hit || typeof hit.hasAttribute !== 'function') return '';
+									const tg = String(hit.tagName || '').toLowerCase();
+									if (tg === 'title' || tg === 'style' || tg === 'script') return '';
+									if (tg === 'iframe' || tg === 'webview') {
+										if (hit.hasAttribute('title')) {
+											const t = String(hit.getAttribute('title') || '').trim();
+											if (t && !hit.hasAttribute('aria-label')) hit.setAttribute('aria-label', t);
+											hit.removeAttribute('title');
+										}
+										return '';
+									}
 									if (hit.hasAttribute('title')) {
 										const txt = String(hit.getAttribute('title') || '').trim();
 										hit.removeAttribute('title');
-										if (!txt) return '';
+										if (!txt) { hit.removeAttribute('data-ad-tip'); return ''; }
 										hit.setAttribute('data-ad-tip', txt);
 										if (!hit.hasAttribute('aria-label') && !String(hit.textContent || '').trim()) hit.setAttribute('aria-label', txt);
 										return txt;
 									}
 									return String(hit.getAttribute('data-ad-tip') || '').trim();
 								};
+								const sanitize = (root) => {
+									if (!root || root.nodeType !== 1) return;
+									try {
+										if (root.hasAttribute?.('title')) strip(root);
+										if (typeof root.querySelectorAll === 'function') {
+											for (const elNode of root.querySelectorAll('[title]')) strip(elNode);
+										}
+									} catch {}
+								};
+								sanitize(contentDocument.documentElement);
+								if (typeof (/** @type {any} */ (contentWindow)).MutationObserver === 'function' && contentDocument.documentElement) {
+									const docMut = new (/** @type {any} */ (contentWindow)).MutationObserver((records) => {
+										for (const m of records) {
+											if (m.type === 'attributes') {
+												const elNode = m.target;
+												if (elNode && elNode.nodeType === 1 && elNode.hasAttribute?.('title')) {
+													const nx = strip(elNode);
+													if (elNode === activeEl) {
+														if (nx && tipEl?.classList.contains('is-visible')) tipEl.textContent = nx;
+														else if (!nx) hide();
+													}
+												}
+											} else if (m.type === 'childList') {
+												for (const added of m.addedNodes) {
+													if (added && added.nodeType === 1) sanitize(added);
+												}
+											}
+										}
+									});
+									try { docMut.observe(contentDocument.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['title'] }); } catch {}
+								}
 								const arm = (hit) => {
 									const txt = strip(hit);
 									if (!txt) return;
 									activeEl = hit;
-									if (typeof (/** @type {any} */ (contentWindow)).MutationObserver === 'function') {
-										mut = new (/** @type {any} */ (contentWindow)).MutationObserver(() => {
-											if (!activeEl || !activeEl.hasAttribute('title')) return;
-											const nx = String(activeEl.getAttribute('title') || '').trim();
-											activeEl.removeAttribute('title');
-											if (nx) { activeEl.setAttribute('data-ad-tip', nx); if (tipEl?.classList.contains('is-visible')) tipEl.textContent = nx; }
-											else { activeEl.removeAttribute('data-ad-tip'); hide(); }
-										});
-										try { mut.observe(hit, { attributes: true, attributeFilter: ['title'] }); } catch {}
-									}
 									showTimer = contentWindow.setTimeout(() => {
 										showTimer = 0;
 										if (activeEl !== hit || !contentDocument.body || !hit.isConnected || contentDocument.visibilityState === 'hidden') return;
@@ -1685,7 +1714,8 @@
 			hostMessaging.onMessage('set-title', async (_event, data) => {
 				const target = getActiveFrame();
 				if (target) {
-					target.title = data;
+					target.setAttribute('aria-label', String(data ?? ''));
+					target.removeAttribute('title');
 				}
 			});
 

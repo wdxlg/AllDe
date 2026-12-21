@@ -594,10 +594,15 @@ function getStringContent(contentOrFactory) {
 
 function setupNativeHover(targetElement, content2) {
   function updateTitle(title) {
-    if (title) {
-      targetElement.setAttribute("title", title);
+    const trimmed = typeof title === "string" ? title.trim() : "";
+    targetElement.removeAttribute("title");
+    if (trimmed) {
+      targetElement.setAttribute("data-ad-tip", trimmed);
+      if (!targetElement.hasAttribute("aria-label") && !String(targetElement.textContent || "").trim()) {
+        targetElement.setAttribute("aria-label", trimmed);
+      }
     } else {
-      targetElement.removeAttribute("title");
+      targetElement.removeAttribute("data-ad-tip");
     }
   }
   updateTitle(getStringContent(content2));

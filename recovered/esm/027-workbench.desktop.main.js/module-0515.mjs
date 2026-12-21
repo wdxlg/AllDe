@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/platform/window/common/window.ts
-import { isMacintosh, isNative, isWeb } from "./module-0014.mjs";
+import { isMacintosh, isNative, isWeb, isWindows } from "./module-0014.mjs";
 
 
 // src/vs/platform/window/common/window.ts
@@ -119,8 +119,11 @@ function getWindowControlsStyle(configurationService) {
   }
   const configuration2 = configurationService.getValue("window");
   const style = configuration2?.controlsStyle;
-  if (style === "custom" /* CUSTOM */ || style === "hidden" /* HIDDEN */) {
+  if (style === "hidden" /* HIDDEN */) {
     return style;
+  }
+  if (isWindows || style === "custom" /* CUSTOM */) {
+    return "custom" /* CUSTOM */;
   }
   return "native" /* NATIVE */;
 }

@@ -528,4 +528,37 @@ test("full-stack 38px toolbar unification, 5-way oc-mp model picker parity, tab 
   ]) {
     assert.doesNotMatch(read(rel), /\.oc-fp-panel\{border-radius:6px/, `${rel} .oc-fp-panel must preserve 12px modal border-radius`);
   }
+
+  // 7. Custom Fluent DOM window controls (no native Win32 titleBarOverlay z-order bleed or OS square white-border tooltips)
+  assert.match(read("recovered/esm/006-main.js/module-0096.mjs"), /if\s*\(isWindows2\s*\|\|\s*style\s*===\s*"custom"/, "006-main.js must use custom DOM window controls on Windows instead of native titleBarOverlay");
+  for (const rel of [
+    "recovered/esm/027-workbench.desktop.main.js/module-0515.mjs",
+    "recovered/esm/018-sessions.desktop.main.js/module-0515.mjs"
+  ]) {
+    assert.match(read(rel), /if\s*\(isWindows\s*\|\|\s*style\s*===\s*"custom"/, `${rel} must use custom DOM window controls on Windows`);
+  }
+  for (const rel of [
+    "recovered/esm/027-workbench.desktop.main.js/module-3779.mjs",
+    "recovered/esm/018-sessions.desktop.main.js/module-3886.mjs"
+  ]) {
+    assert.match(read(rel), /"window\.controlsStyle":\s*\{[\s\S]*?"default":\s*"custom"/, `${rel} must default window.controlsStyle to custom`);
+  }
+  for (const rel of [
+    "assets/resources/app/out/vs/workbench/workbench.desktop.main.css",
+    "assets/resources/app/out/vs/sessions/sessions.desktop.main.css"
+  ]) {
+    const css = read(rel);
+    assert.match(css, /\.monaco-workbench\s+\.part\.titlebar\s*\{\s*position:\s*relative;\s*isolation:\s*isolate;\s*z-index:\s*20;/, `${rel} must isolate .part.titlebar stacking context so window controls never pierce modals`);
+    assert.match(css, /\.window-controls-container\s*>\s*\.window-icon\.window-close:hover[\s\S]*?#C42B1C/, `${rel} must style Fluent rounded window-close button`);
+  }
+  assert.doesNotMatch(bridgeMjs, /restoreTitle/, "allde-workbench-bridge.mjs must never restore native [title] attributes");
+  assert.match(bridgeMjs, /sanitizeSubtree/, "allde-workbench-bridge.mjs must proactively sanitize [title] attributes across the DOM");
+  for (const rel of [
+    "recovered/esm/027-workbench.desktop.main.js/module-1757.mjs",
+    "recovered/esm/018-sessions.desktop.main.js/module-1700.mjs"
+  ]) {
+    const hoverSrc = read(rel);
+    const fnBlock = hoverSrc.slice(hoverSrc.indexOf("function setupNativeHover"));
+    assert.doesNotMatch(fnBlock, /targetElement\.setAttribute\("title"/, `${rel} setupNativeHover must use data-ad-tip instead of native title attribute`);
+  }
 });

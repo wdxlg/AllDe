@@ -637,8 +637,9 @@
       setRunning(false);
       if (S.visible && !S.sending) void loadState();
     }
-    const wait = S.running ? (viewer ? 260 : 140) : (S.visible ? 3000 : (typeof LV !== "undefined" && LV.enabled ? 2200 : 15000));
-    S.timer = setTimeout(() => poll(), now ? 120 : wait);
+    const baseRunWait = viewer ? 260 : 140;
+    const wait = S.running ? (typeof LV !== "undefined" && LV.enabled && !viewer ? 80 : baseRunWait) : (S.visible ? 3000 : (typeof LV !== "undefined" && LV.enabled ? 2200 : 15000));
+    S.timer = setTimeout(() => poll(), now ? 60 : wait);
   }
   function releaseChat(key) {
     if (!key) return;
@@ -1157,6 +1158,7 @@
     if (old) { if (old.phase === "recording") void finishVoice(old); else cancelVoice(old); return; }
     const s = {phase:"starting", ctrl:new AbortController(), chunks:[], loop:"", rec:null, stream:null};
     V.active = s; micUi(); // claim button ownership before the first await
+    void api("/fb/api/voice-warm", {}).catch(() => {});
     try {
       const d = await loadDict(); if (s !== V.active) return;
       s.src = !viewer && ["mix","system"].includes(d.source) ? d.source : "mic"; s.lang = d.language || "zh";
@@ -2538,6 +2540,9 @@
     ac: null,
     ttsAc: null,
     ttsSource: null,
+    ttsSources: new Set(),
+    ttsAnalyser: null,
+    ttsCancelResolvers: new Set(),
     ttsGen: 0,
     ttsQueue: [],
     ttsPumping: false,
@@ -2545,6 +2550,8 @@
     timer: 0,
     warmTimer: 0,
     ttsTimer: 0,
+    pendingClause: "",
+    pendingTimer: 0,
     spokenTurnId: "",
     streamTurnId: "",
     spokenOffset: 0,
@@ -2650,8 +2657,20 @@
       try { LV.ttsSource.onended = null; LV.ttsSource.stop(); LV.ttsSource.disconnect(); } catch {}
       LV.ttsSource = null;
     }
+    for (const src of LV.ttsSources) {
+      try { src.onended = null; src.stop(); src.disconnect(); } catch {}
+    }
+    LV.ttsSources.clear();
+    if (LV.ttsAnalyser) {
+      try { LV.ttsAnalyser.disconnect(); } catch {}
+      LV.ttsAnalyser = null;
+    }
     clearInterval(LV.ttsTimer);
     LV.ttsTimer = 0;
+    for (const resolve of LV.ttsCancelResolvers) {
+      try { resolve(); } catch {}
+    }
+    LV.ttsCancelResolvers.clear();
     if (LV.aiSpeaking) {
       LV.aiSpeaking = false;
       updateLiveVoiceBadge();
@@ -2677,34 +2696,132 @@
     return LV.ttsAc;
   }
 
-  async function fetchNeuralTtsBuffer(text, gen) {
-    const ac = ensureTtsAudioContext();
-    if (!ac) return null;
-    const ctrl = new AbortController();
-    LV.ttsCtrls.add(ctrl);
-    try {
-      let arr = null;
-      if (viewer) {
-        arr = await viewer.tts(text, getTtsVoice(), ctrl.signal);
-        if (!arr || !arr.byteLength || gen !== LV.ttsGen) return null;
-      } else {
+  function startTtsClauseStream(text, gen) {
+    const state = {
+      kind: "pending",
+      sampleRate: 24000,
+      audioBuf: null,
+      chunks: [],
+      queuedSamples: 0,
+      done: false,
+      failed: false,
+      onChunk: null,
+      readyResolve: null,
+      readyPromise: null
+    };
+    state.readyPromise = new Promise((res) => { state.readyResolve = res; });
+    const notifyReady = () => {
+      if (state.readyResolve) {
+        const r = state.readyResolve;
+        state.readyResolve = null;
+        r(state);
+      }
+      if (state.onChunk) state.onChunk();
+    };
+    (async () => {
+      const ac = ensureTtsAudioContext();
+      if (!ac) { state.failed = true; state.done = true; notifyReady(); return; }
+      const ctrl = new AbortController();
+      LV.ttsCtrls.add(ctrl);
+      try {
+        if (viewer) {
+          const arr = await viewer.tts(text, getTtsVoice(), ctrl.signal);
+          if (!arr || !arr.byteLength || gen !== LV.ttsGen) { state.failed = true; state.done = true; notifyReady(); return; }
+          state.kind = "buffer";
+          state.audioBuf = await ac.decodeAudioData(arr.slice(0));
+          state.done = true;
+          notifyReady();
+          return;
+        }
         const r = await fetch("/fb/api/tts", {
           method: "POST",
           headers: { "x-ocfb-token": T, "content-type": "application/json" },
-          body: JSON.stringify({ text, voice: getTtsVoice() }),
+          body: JSON.stringify({ text, voice: getTtsVoice(), format: "pcm" }),
           signal: ctrl.signal,
           cache: "no-store"
         });
-        if (!r.ok || gen !== LV.ttsGen) return null;
-        arr = await r.arrayBuffer();
-        if (!arr.byteLength || gen !== LV.ttsGen) return null;
+        if (!r.ok || gen !== LV.ttsGen) { state.failed = true; state.done = true; notifyReady(); return; }
+        const ct = String(r.headers.get("content-type") || "").toLowerCase();
+        if (!ct.includes("audio/pcm") || !r.body?.getReader) {
+          const arr = await r.arrayBuffer();
+          if (!arr.byteLength || gen !== LV.ttsGen) { state.failed = true; state.done = true; notifyReady(); return; }
+          state.kind = "buffer";
+          state.audioBuf = await ac.decodeAudioData(arr.slice(0));
+          state.done = true;
+          notifyReady();
+          return;
+        }
+        state.kind = "pcm";
+        state.sampleRate = Math.max(8000, Math.min(96000, Number(r.headers.get("x-sample-rate")) || 24000));
+        const reader = r.body.getReader();
+        let carry = -1;
+        const acc = new Float32Array(2160); // 90ms @ 24kHz
+        let accLen = 0;
+        let firstFlushed = false;
+        const flushAcc = () => {
+          if (!accLen) return;
+          const slice = acc.slice(0, accLen);
+          accLen = 0;
+          state.chunks.push(slice);
+          state.queuedSamples += slice.length;
+          if (!firstFlushed && state.queuedSamples >= 1440) {
+            firstFlushed = true;
+            notifyReady();
+          } else if (state.onChunk) {
+            state.onChunk();
+          }
+        };
+        while (gen === LV.ttsGen) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (!value || !value.byteLength) continue;
+          let idx = 0;
+          if (carry >= 0) {
+            const u16 = carry | (value[0] << 8);
+            acc[accLen++] = (u16 >= 0x8000 ? u16 - 0x10000 : u16) / 32768;
+            if (accLen >= acc.length) flushAcc();
+            carry = -1;
+            idx = 1;
+          }
+          const endEven = value.byteLength - ((value.byteLength - idx) & 1);
+          for (; idx < endEven; idx += 2) {
+            const u16 = value[idx] | (value[idx + 1] << 8);
+            acc[accLen++] = (u16 >= 0x8000 ? u16 - 0x10000 : u16) / 32768;
+            if (accLen >= acc.length) flushAcc();
+          }
+          if (idx < value.byteLength) carry = value[idx];
+        }
+        flushAcc();
+        state.done = true;
+        if (!state.queuedSamples && !firstFlushed) state.failed = true;
+        notifyReady();
+      } catch {
+        state.failed = true;
+        state.done = true;
+        notifyReady();
+      } finally {
+        LV.ttsCtrls.delete(ctrl);
       }
-      return await ac.decodeAudioData(arr.slice(0));
-    } catch {
-      return null;
-    } finally {
-      LV.ttsCtrls.delete(ctrl);
-    }
+    })();
+    return state;
+  }
+
+  function startTtsAnalyserLoop(an, gen) {
+    const td = new Uint8Array(an.fftSize);
+    const fd = new Uint8Array(an.frequencyBinCount);
+    clearInterval(LV.ttsTimer);
+    LV.ttsTimer = setInterval(() => {
+      if (!LV.enabled || LV.hearing || gen !== LV.ttsGen) { clearInterval(LV.ttsTimer); LV.ttsTimer = 0; return; }
+      an.getByteTimeDomainData(td);
+      an.getByteFrequencyData(fd);
+      let sum = 0;
+      for (let i = 0; i < td.length; i++) { const v = (td[i] - 128) / 128; sum += v * v; }
+      const rms = Math.sqrt(sum / td.length);
+      const lv = Math.min(1, Math.max(0.08, rms * 4.4));
+      const bands = [];
+      for (let b = 0; b < 8; b++) bands.push(Math.min(1, fd[2 + b * 4] / 195));
+      broadcastAudioViz({ active: true, level: lv, bands, mode: "ai" });
+    }, 40);
   }
 
   function playAudioBufferClause(audioBuf, gen) {
@@ -2712,6 +2829,21 @@
       if (!LV.enabled || LV.hearing || gen !== LV.ttsGen) { resolve(); return; }
       const ac = ensureTtsAudioContext();
       if (!ac) { resolve(); return; }
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        LV.ttsCancelResolvers.delete(finish);
+        if (LV.ttsSource === src) LV.ttsSource = null;
+        if (LV.ttsAnalyser === an) {
+          try { an.disconnect(); } catch {}
+          LV.ttsAnalyser = null;
+        }
+        clearInterval(LV.ttsTimer);
+        LV.ttsTimer = 0;
+        resolve();
+      };
+      LV.ttsCancelResolvers.add(finish);
       const src = ac.createBufferSource();
       const an = ac.createAnalyser();
       an.fftSize = 128;
@@ -2720,36 +2852,98 @@
       src.connect(an);
       an.connect(ac.destination);
       LV.ttsSource = src;
+      LV.ttsAnalyser = an;
       LV.aiSpeaking = true;
       if (LV.enabled && LV.currentClauseText) {
         LV.lastAiText = LV.currentClauseText;
         syncVoiceCaption({ active: true, phase: "speaking", userText: LV.lastUserText, aiText: LV.currentClauseText });
       }
       updateLiveVoiceBadge();
+      startTtsAnalyserLoop(an, gen);
 
-      const td = new Uint8Array(an.fftSize);
-      const fd = new Uint8Array(an.frequencyBinCount);
-      clearInterval(LV.ttsTimer);
-      LV.ttsTimer = setInterval(() => {
-        if (!LV.enabled || LV.hearing || gen !== LV.ttsGen) { clearInterval(LV.ttsTimer); LV.ttsTimer = 0; return; }
-        an.getByteTimeDomainData(td);
-        an.getByteFrequencyData(fd);
-        let sum = 0;
-        for (let i = 0; i < td.length; i++) { const v = (td[i] - 128) / 128; sum += v * v; }
-        const rms = Math.sqrt(sum / td.length);
-        const lv = Math.min(1, Math.max(0.08, rms * 4.4));
-        const bands = [];
-        for (let b = 0; b < 8; b++) bands.push(Math.min(1, fd[2 + b * 4] / 195));
-        broadcastAudioViz({ active: true, level: lv, bands, mode: "ai" });
-      }, 40);
+      src.onended = finish;
+      try { src.start(0); } catch { finish(); }
+    });
+  }
 
-      src.onended = () => {
-        if (LV.ttsSource === src) LV.ttsSource = null;
+  function playPcmClauseStream(stream, gen) {
+    return new Promise((resolve) => {
+      if (!LV.enabled || LV.hearing || gen !== LV.ttsGen || stream.failed) { resolve(); return; }
+      const ac = ensureTtsAudioContext();
+      if (!ac) { resolve(); return; }
+      const an = ac.createAnalyser();
+      an.fftSize = 128;
+      an.smoothingTimeConstant = 0.68;
+      an.connect(ac.destination);
+      LV.ttsAnalyser = an;
+      LV.aiSpeaking = true;
+      if (LV.enabled && LV.currentClauseText) {
+        LV.lastAiText = LV.currentClauseText;
+        syncVoiceCaption({ active: true, phase: "speaking", userText: LV.lastUserText, aiText: LV.currentClauseText });
+      }
+      updateLiveVoiceBadge();
+      startTtsAnalyserLoop(an, gen);
+
+      let nextTime = ac.currentTime + 0.016;
+      let activeNodes = 0;
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        stream.onChunk = null;
+        LV.ttsCancelResolvers.delete(finish);
+        if (LV.ttsAnalyser === an) {
+          try { an.disconnect(); } catch {}
+          LV.ttsAnalyser = null;
+        }
         clearInterval(LV.ttsTimer);
         LV.ttsTimer = 0;
         resolve();
       };
-      try { src.start(0); } catch { resolve(); }
+      LV.ttsCancelResolvers.add(finish);
+
+      const checkDone = () => {
+        if (settled) return;
+        if (!LV.enabled || LV.hearing || gen !== LV.ttsGen) { finish(); return; }
+        if (stream.done && stream.chunks.length === 0 && activeNodes === 0) finish();
+      };
+
+      const schedulePending = () => {
+        if (settled || !LV.enabled || LV.hearing || gen !== LV.ttsGen) { checkDone(); return; }
+        while (stream.chunks.length > 0) {
+          const pcm = stream.chunks.shift();
+          if (!pcm || !pcm.length) continue;
+          const buf = ac.createBuffer(1, pcm.length, stream.sampleRate);
+          buf.getChannelData(0).set(pcm);
+          const src = ac.createBufferSource();
+          src.buffer = buf;
+          src.connect(an);
+          LV.ttsSources.add(src);
+          LV.ttsSource = src;
+          activeNodes++;
+          const startAt = Math.max(ac.currentTime + 0.010, nextTime);
+          nextTime = startAt + buf.duration;
+          src.onended = () => {
+            LV.ttsSources.delete(src);
+            if (LV.ttsSource === src) LV.ttsSource = null;
+            activeNodes = Math.max(0, activeNodes - 1);
+            checkDone();
+          };
+          try {
+            src.start(startAt);
+          } catch {
+            LV.ttsSources.delete(src);
+            activeNodes = Math.max(0, activeNodes - 1);
+          }
+        }
+      };
+
+      stream.onChunk = () => {
+        schedulePending();
+        checkDone();
+      };
+      schedulePending();
+      checkDone();
     });
   }
 
@@ -2759,15 +2953,18 @@
     try {
       while (LV.ttsQueue.length && LV.enabled && !LV.hearing && gen === LV.ttsGen) {
         const item = LV.ttsQueue[0];
-        if (!item.bufPromise) item.bufPromise = fetchNeuralTtsBuffer(item.text, gen);
-        // 同步预取下一句，实现句子间 0ms 无缝衔接
+        if (!item.stream) item.stream = startTtsClauseStream(item.text, gen);
+        // 同步预取下一句流式音频，实现句子间 0ms 无缝衔接
         const next = LV.ttsQueue[1];
-        if (next && !next.bufPromise) next.bufPromise = fetchNeuralTtsBuffer(next.text, gen);
-        const buf = await item.bufPromise;
+        if (next && !next.stream) next.stream = startTtsClauseStream(next.text, gen);
+        const ready = await item.stream.readyPromise;
         if (!LV.enabled || LV.hearing || gen !== LV.ttsGen) break;
         LV.ttsQueue.shift();
         LV.currentClauseText = item.text;
-        if (buf) await playAudioBufferClause(buf, gen);
+        if (ready && !ready.failed) {
+          if (ready.kind === "pcm") await playPcmClauseStream(ready, gen);
+          else if (ready.audioBuf) await playAudioBufferClause(ready.audioBuf, gen);
+        }
       }
     } finally {
       if (gen === LV.ttsGen) {
@@ -2788,8 +2985,8 @@
     if (clean.length > 180) clean = clean.slice(0, 178) + "。";
     if (resetFirst) stopTts();
     const gen = LV.ttsGen;
-    const entry = { text: clean, bufPromise: null };
-    if (LV.ttsQueue.length < 2) entry.bufPromise = fetchNeuralTtsBuffer(clean, gen);
+    const entry = { text: clean, stream: null };
+    if (LV.ttsQueue.length < 2) entry.stream = startTtsClauseStream(clean, gen);
     LV.ttsQueue.push(entry);
     void pumpTtsQueue(gen);
   }
@@ -2894,22 +3091,62 @@
     return run;
   }
 
+  function schedulePendingClauseFlush(mySeq) {
+    clearTimeout(LV.pendingTimer);
+    LV.pendingTimer = setTimeout(() => {
+      LV.pendingTimer = 0;
+      if (mySeq !== LV.sessionSeq || !LV.enabled) return;
+      if (LV.hearing || LV.recognizing > 0) {
+        schedulePendingClauseFlush(mySeq);
+        return;
+      }
+      const pending = LV.pendingClause;
+      LV.pendingClause = "";
+      if (pending) void sendVoiceClause(pending);
+    }, 560);
+  }
+
+  async function queueOrSendVoiceClause(tx, mySeq) {
+    clearTimeout(LV.pendingTimer);
+    LV.pendingTimer = 0;
+    let combined = tx;
+    if (LV.pendingClause) {
+      const lead = LV.pendingClause.replace(/[。！!？?，,、\s]+$/, "");
+      LV.pendingClause = "";
+      combined = lead ? (lead + "，" + tx) : tx;
+    } else {
+      const isIncompleteLead = !S.running
+        && !S.desktopPrompts.length
+        && !S.approvals.length
+        && tx.length <= 7
+        && /^(呃|嗯|啊|那个|就是|然后|然后你|那你|那你现在|你现在|帮我|请帮我|把|把我|给|给我)[，,。！!？?、\s]*$/.test(tx);
+      if (isIncompleteLead) {
+        LV.pendingClause = tx;
+        syncVoiceCaption({ active: true, phase: "hearing", userText: tx, status: "继续说…" });
+        schedulePendingClauseFlush(mySeq);
+        return;
+      }
+    }
+    await sendVoiceClause(combined);
+  }
+
   async function transcribeLiveChunk(samples, lang, mySeq) {
-    if (samples.length < 4200 || mySeq !== LV.sessionSeq || !LV.enabled) {
-      if (LV.caption?.phase === "hearing") scheduleVoiceCaptionIdleFade(600);
+    if (samples.length < 2600 || mySeq !== LV.sessionSeq || !LV.enabled) {
+      if (LV.pendingClause) schedulePendingClauseFlush(mySeq);
+      else if (LV.caption?.phase === "hearing") scheduleVoiceCaptionIdleFade(600);
       return;
     }
     const blob = encodeWav16k(samples);
     LV.recognizing++;
     updateLiveVoiceBadge();
-    syncVoiceCaption({ active: true, phase: "recognizing", userText: "", status: "正在识别你刚才说的话…" });
+    syncVoiceCaption({ active: true, phase: "recognizing", userText: LV.pendingClause || "", status: "正在识别…" });
     try {
       let j, ok = true;
       if (viewer) {
-        try { j = await viewer.asr(blob, "audio/wav", lang || "zh"); }
+        try { j = await viewer.asr(blob, "audio/wav", lang || "zh", undefined, { skipVad: true }); }
         catch (err) { ok = false; j = { error: err?.message || String(err) }; }
       } else {
-        const r = await fetch("/fb/api/asr?lang=" + encodeURIComponent(lang || "zh"), {
+        const r = await fetch("/fb/api/asr?lang=" + encodeURIComponent(lang || "zh") + "&skip_vad=1", {
           method: "POST",
           headers: { "x-ocfb-token": T, "content-type": "audio/wav" },
           body: blob,
@@ -2929,14 +3166,16 @@
       const isKanaNoise = (lang || "zh") !== "ja" && /^[\u3040-\u30ff\u31f0-\u31ff\uac00-\ud7af。、.,!?\s]+$/.test(tx);
       const isIdleFillerWhileRunning = S.running && !S.desktopPrompts.length && !S.approvals.length && /^([嗯啊呃哦噢唉唔哈嘿诶]+)[。，！？!?,.\s]*$/.test(tx);
       if (!tx || isKanaNoise || isIdleFillerWhileRunning || (tx.length < 2 && !/[好行是否对停]/.test(tx))) {
-        if (LV.lastUserText && (S.running || LV.aiSpeaking)) {
+        if (LV.pendingClause) {
+          schedulePendingClauseFlush(mySeq);
+        } else if (LV.lastUserText && (S.running || LV.aiSpeaking)) {
           syncVoiceCaption({ active: true, phase: LV.aiSpeaking ? "speaking" : "thinking", userText: LV.lastUserText, aiText: LV.lastAiText, status: S.running ? "正在思考并执行…" : "" });
         } else {
           syncVoiceCaption({ active: false });
         }
         return;
       }
-      await sendVoiceClause(tx);
+      await queueOrSendVoiceClause(tx, mySeq);
     } catch {
       syncVoiceCaption({ active: false });
     } finally {
@@ -2954,6 +3193,9 @@
     LV.hearing = false;
     LV.lastUserText = "";
     LV.lastAiText = "";
+    LV.pendingClause = "";
+    clearTimeout(LV.pendingTimer);
+    LV.pendingTimer = 0;
     clearTimeout(LV.captionHideTimer);
     LV.captionHideTimer = 0;
     LV.caption = null;
@@ -3019,6 +3261,10 @@
       let hotFrames = 0;
       let silenceMs = 0;
       let speechMs = 0;
+      let partialBusy = false;
+      let lastPartialAt = 0;
+      let lastPartialSamples = 0;
+      const TICK_MS = 30;
 
       proc.onaudioprocess = (ev) => {
         if (mySeq !== LV.sessionSeq || !LV.enabled) return;
@@ -3039,6 +3285,45 @@
         }
       };
 
+      const maybePreviewHearingText = () => {
+        if (viewer || LV.warming || partialBusy || !LV.hearing) return;
+        if (speechSamples < 8800 || (speechSamples - lastPartialSamples) < 4800) return;
+        const nowTs = performance.now();
+        if (nowTs - lastPartialAt < 480) return;
+        lastPartialAt = nowTs;
+        lastPartialSamples = speechSamples;
+        partialBusy = true;
+        const maxSnap = 64000;
+        const snapLen = Math.min(speechSamples, maxSnap);
+        const snap = new Float32Array(snapLen);
+        let skip = speechSamples - snapLen;
+        let off = 0;
+        for (const c of speechChunks) {
+          if (skip >= c.length) { skip -= c.length; continue; }
+          const sub = skip > 0 ? c.subarray(skip) : c;
+          skip = 0;
+          const take = Math.min(sub.length, snapLen - off);
+          if (take > 0) { snap.set(sub.subarray(0, take), off); off += take; }
+          if (off >= snapLen) break;
+        }
+        const wav = encodeWav16k(snap);
+        const lang = V.dict?.language || "zh";
+        void fetch("/fb/api/asr?lang=" + encodeURIComponent(lang) + "&skip_vad=1&prewarm_tts=0&partial=1", {
+          method: "POST",
+          headers: { "x-ocfb-token": T, "content-type": "audio/wav" },
+          body: wav,
+          cache: "no-store"
+        }).then((r) => r.ok ? r.json() : null).then((j) => {
+          if (!j || !LV.hearing || mySeq !== LV.sessionSeq || !LV.enabled) return;
+          const pTx = String(j.text || "").trim();
+          const isKana = lang !== "ja" && /^[\u3040-\u30ff\u31f0-\u31ff\uac00-\ud7af。、.,!?\s]+$/.test(pTx);
+          if (pTx && !isKana) {
+            const lead = LV.pendingClause ? LV.pendingClause.replace(/[。！!？?，,、\s]+$/, "") + "，" : "";
+            syncVoiceCaption({ active: true, phase: "hearing", userText: lead + pTx, status: "正在听…" });
+          }
+        }).catch(() => {}).finally(() => { partialBusy = false; });
+      };
+
       const td = new Uint8Array(an.fftSize);
       const fd = new Uint8Array(an.frequencyBinCount);
       const flushClause = () => {
@@ -3046,15 +3331,18 @@
         const total = speechSamples;
         speechChunks = [];
         speechSamples = 0;
+        lastPartialSamples = 0;
         LV.hearing = false;
         hotFrames = 0;
         silenceMs = 0;
         speechMs = 0;
         updateLiveVoiceBadge();
         broadcastAudioViz({ active: false, level: 0 });
-        if (total < 3400) {
+        if (total < 2600) {
           releaseVoiceHold();
-          if (LV.lastUserText && (S.running || LV.aiSpeaking)) {
+          if (LV.pendingClause) {
+            schedulePendingClauseFlush(mySeq);
+          } else if (LV.lastUserText && (S.running || LV.aiSpeaking)) {
             syncVoiceCaption({ active: true, phase: LV.aiSpeaking ? "speaking" : "thinking", userText: LV.lastUserText, aiText: LV.lastAiText, status: S.running ? "正在思考并执行…" : "" });
           } else {
             syncVoiceCaption({ active: false });
@@ -3088,18 +3376,23 @@
         if (rms > thresh && (LV.hearing || isVoiceLike)) {
           hotFrames++;
           silenceMs = 0;
-          speechMs += 40;
+          speechMs += TICK_MS;
           const lv = Math.min(1, Math.max(0.14, (rms - thresh * 0.6) * 5.8));
           const bands = [];
           const bandStep = Math.max(1, Math.floor((vHiBin - vLoBin) / 8));
           for (let b = 0; b < 8; b++) bands.push(Math.min(1, fd[vLoBin + b * bandStep] / 205));
           broadcastAudioViz({ active: true, level: lv, bands, mode: "user" });
 
-          if (!LV.hearing && hotFrames >= (LV.aiSpeaking ? 5 : 3)) {
+          if (!LV.hearing && hotFrames >= (LV.aiSpeaking ? 5 : 2)) {
             LV.hearing = true;
+            clearTimeout(LV.pendingTimer);
+            LV.pendingTimer = 0;
+            lastPartialAt = performance.now();
+            lastPartialSamples = 0;
             stopTts();
+            void api("/fb/api/voice-warm", {}).catch(() => {});
             updateLiveVoiceBadge();
-            syncVoiceCaption({ active: true, phase: "hearing", userText: "", status: "正在听你说话…" });
+            syncVoiceCaption({ active: true, phase: "hearing", userText: LV.pendingClause || "", status: "正在听你说话…" });
             if (preFilled > 0) {
               const pre = new Float32Array(preFilled);
               if (preFilled < PRE_MAX) pre.set(preRing.subarray(0, preFilled));
@@ -3114,6 +3407,7 @@
               prePos = 0;
             }
           }
+          if (LV.hearing) maybePreviewHearingText();
           if (LV.hearing && S.running && !LV.holdActive && speechMs >= 360) {
             LV.holdActive = true;
             void api("/fb/api/voice-hold", { hold: true, maxMs: 9000 }).catch(() => {});
@@ -3125,16 +3419,16 @@
             if (!isVoiceLike) noiseFloor = noiseFloor * 0.96 + rms * 0.04;
             if (!LV.aiSpeaking) broadcastAudioViz({ active: false, level: 0 });
           } else {
-            silenceMs += 40;
-            const endSilenceMs = speechMs < 1800 ? 600 : 500;
-            if (silenceMs < 220) {
+            silenceMs += TICK_MS;
+            const endSilenceMs = speechMs < 900 ? 360 : 310;
+            if (silenceMs < 180) {
               broadcastAudioViz({ active: true, level: 0.1, bands: [0.12, 0.16, 0.14, 0.12, 0.1, 0.12, 0.1, 0.08], mode: "user" });
             } else if (silenceMs >= endSilenceMs) {
               flushClause();
             }
           }
         }
-      }, 40);
+      }, TICK_MS);
 
       for (const trk of stream.getAudioTracks()) {
         trk.addEventListener("ended", () => { if (mySeq === LV.sessionSeq && LV.enabled) void setLiveVoice(false, true); }, { once: true });
@@ -3201,8 +3495,9 @@
     while (LV.spokenChars < MAX_TURN_SPEECH && LV.spokenOffset < clean.length) {
       const rest = clean.slice(LV.spokenOffset);
       const isFirstClause = LV.spokenOffset === 0;
-      const m = (isFirstClause ? /[。！？!?；;，,：:\n]/ : /[。！？!?；;\n]/).exec(rest);
-      if (m && m.index + 1 >= (isFirstClause ? 4 : 5)) {
+      const m = /[。！？!?；;，,：:、\n]/.exec(rest);
+      const minCut = isFirstClause ? 2 : (m && /[，,：:、]/.test(m[0]) ? 10 : 5);
+      if (m && m.index + 1 >= minCut) {
         const clause = rest.slice(0, m.index + 1).trim();
         LV.spokenOffset += m.index + 1;
         if (clause) {
@@ -3211,6 +3506,18 @@
           enqueueTtsClause(take, false);
         }
         continue;
+      }
+      if (isFirstClause && turn.state !== "complete" && rest.length >= 18) {
+        let cut = 16;
+        while (cut < rest.length && cut < 24 && /[A-Za-z0-9]/.test(rest[cut - 1]) && /[A-Za-z0-9]/.test(rest[cut])) cut++;
+        const clause = rest.slice(0, cut).trim();
+        if (clause.length >= 6) {
+          LV.spokenOffset += cut;
+          const take = clause.slice(0, MAX_TURN_SPEECH - LV.spokenChars);
+          LV.spokenChars += take.length;
+          enqueueTtsClause(take, false);
+          continue;
+        }
       }
       if (turn.state === "complete") {
         const tail = rest.trim().slice(0, MAX_TURN_SPEECH - LV.spokenChars);
@@ -3405,17 +3712,46 @@
       hideTip();
     };
     const stripTitle = (t) => {
+      if (!t || typeof t.getAttribute !== "function") return "";
       const raw = t.getAttribute("title");
       if (raw !== null) {
         const trimmed = raw.trim();
+        t.removeAttribute("title");
         if (trimmed) {
           t.setAttribute("data-fb-tip", trimmed);
           if (!t.getAttribute("aria-label")) t.setAttribute("aria-label", trimmed);
+        } else {
+          t.removeAttribute("data-fb-tip");
         }
-        t.removeAttribute("title");
       }
       return (t.getAttribute("data-fb-tip") || "").trim();
     };
+    const sanitizeFbSubtree = (root) => {
+      if (!root || root.nodeType !== 1) return;
+      if (root.hasAttribute("title")) stripTitle(root);
+      if (root.querySelectorAll) {
+        for (const n of root.querySelectorAll("[title]")) stripTitle(n);
+      }
+    };
+    sanitizeFbSubtree(document.documentElement);
+    if (typeof MutationObserver === "function" && document.documentElement) {
+      const fbMut = new MutationObserver((records) => {
+        for (const m of records) {
+          if (m.type === "attributes" && m.target && m.target.nodeType === 1 && m.target.hasAttribute("title")) {
+            const nx = stripTitle(m.target);
+            if (m.target === curTarget && tipEl && tipEl.classList.contains("is-open")) {
+              if (nx) tipEl.textContent = nx;
+              else hideTip();
+            }
+          } else if (m.type === "childList") {
+            for (const added of m.addedNodes) {
+              if (added && added.nodeType === 1) sanitizeFbSubtree(added);
+            }
+          }
+        }
+      });
+      fbMut.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["title"] });
+    }
     const showFor = (node) => {
       const txt = (node.getAttribute("data-fb-tip") || "").trim();
       if (!txt || document.visibilityState === "hidden") { hideTip(); return; }

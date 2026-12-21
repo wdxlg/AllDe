@@ -8025,13 +8025,16 @@ function ocAe12StripTitles(doc, strip) {
   if (!doc) return;
   try {
     if (strip) {
-      for (const el of doc.querySelectorAll(".oc-ae-dock [title], .oc-dock-host-title [title], .oc-dock-host-tabs [title], .oc-ae-float-head [title], .oc-ae-float-head[title]")) {
-        el.dataset.ocAe12Title = el.getAttribute("title") ?? "";
+      for (const el of doc.querySelectorAll(".oc-ae-dock [title], .oc-dock-host-title [title], .oc-dock-host-tabs [title], .oc-ae-float-head [title], .oc-ae-float-head[title], .oc-ae-dock [data-ad-tip], .oc-dock-host-title [data-ad-tip], .oc-dock-host-tabs [data-ad-tip], .oc-ae-float-head [data-ad-tip], .oc-ae-float-head[data-ad-tip]")) {
+        el.dataset.ocAe12Title = el.getAttribute("data-ad-tip") ?? el.getAttribute("title") ?? "";
         el.removeAttribute("title");
+        el.removeAttribute("data-ad-tip");
       }
     } else {
       for (const el of doc.querySelectorAll("[data-oc-ae12-title]")) {
-        if (!el.hasAttribute("title")) el.setAttribute("title", el.dataset.ocAe12Title ?? "");
+        const saved = (el.dataset.ocAe12Title ?? "").trim();
+        el.removeAttribute("title");
+        if (saved && !el.hasAttribute("data-ad-tip")) el.setAttribute("data-ad-tip", saved);
         delete el.dataset.ocAe12Title;
       }
     }

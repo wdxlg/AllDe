@@ -6,6 +6,7 @@ import { $, EventType, addDisposableListener, append, getWindow, getWindowId, hi
 import { localize } from "./module-0001.mjs";
 import { isMacintosh, isWindows } from "./module-0014.mjs";
 import { hasNativeTitlebar, useWindowControlsOverlay } from "./module-0515.mjs";
+import { ensureAllDeBridgeStyles } from "./allde-workbench-bridge.mjs";
 import { ThemeIcon } from "./module-0086.mjs";
 import { Codicon } from "./module-0085.mjs";
 import { Event2 } from "./module-0017.mjs";
@@ -46,10 +47,13 @@ var NativeTitlebarPart = class extends TitlebarPart {
     const result = super.createContentArea(parent);
     const targetWindow = getWindow(parent);
     const targetWindowId = getWindowId(targetWindow);
+    try { ensureAllDeBridgeStyles(targetWindow.document); } catch {}
     if (!hasNativeTitlebar(this.configurationService) && // not for native title bars
     !useWindowControlsOverlay(this.configurationService) && // not when controls are natively drawn
     this.windowControlsContainer) {
       const minimizeIcon = append(this.windowControlsContainer, $("div.window-icon.window-minimize" + ThemeIcon.asCSSSelector(Codicon.chromeMinimize)));
+      minimizeIcon.setAttribute("data-ad-tip", "最小化");
+      minimizeIcon.setAttribute("aria-label", "最小化");
       this._register(addDisposableListener(minimizeIcon, EventType.CLICK, () => {
         this.nativeHostService.minimizeWindow({ targetWindowId });
       }));
@@ -62,6 +66,8 @@ var NativeTitlebarPart = class extends TitlebarPart {
         return this.nativeHostService.maximizeWindow({ targetWindowId });
       }));
       const closeIcon3 = append(this.windowControlsContainer, $("div.window-icon.window-close" + ThemeIcon.asCSSSelector(Codicon.chromeClose)));
+      closeIcon3.setAttribute("data-ad-tip", "关闭");
+      closeIcon3.setAttribute("aria-label", "关闭");
       this._register(addDisposableListener(closeIcon3, EventType.CLICK, () => {
         this.nativeHostService.closeWindow({ targetWindowId });
       }));
@@ -85,6 +91,9 @@ var NativeTitlebarPart = class extends TitlebarPart {
   }
   onDidChangeWindowMaximized(maximized) {
     if (this.maxRestoreControl) {
+      const tip = maximized ? "向下还原" : "最大化";
+      this.maxRestoreControl.setAttribute("data-ad-tip", tip);
+      this.maxRestoreControl.setAttribute("aria-label", tip);
       if (maximized) {
         this.maxRestoreControl.classList.remove(...ThemeIcon.asClassNameArray(Codicon.chromeMaximize));
         this.maxRestoreControl.classList.add(...ThemeIcon.asClassNameArray(Codicon.chromeRestore));
