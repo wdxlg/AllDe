@@ -5,7 +5,7 @@
 	<meta charset="UTF-8">
 
 	<meta http-equiv="Content-Security-Policy"
-		content="default-src 'none'; script-src 'sha256-EdSDjpzi4J2wVgYxDGUCzib1TsXTNdJzn31B9sr6cL0=' 'self'; frame-src 'self'; style-src 'unsafe-inline';">
+		content="default-src 'none'; script-src 'sha256-l+Oto2LWSfBP5Re/uVZiFfiDp22JOi6RPkjVTd1k9eE=' 'self'; frame-src 'self'; style-src 'unsafe-inline';">
 
 	<!-- Disable pinch zooming -->
 	<meta name="viewport"
@@ -269,6 +269,8 @@
 		/* 统一消除点击/聚焦的原生蓝色外框残留；键盘 :focus-visible 改为中性淡白线 */
 		:root[data-allde-ui="1"] .ad-wv-tip {
 			position: fixed;
+			inset: auto;
+			margin: 0;
 			z-index: 2147483600;
 			max-width: min(340px, calc(100vw - 16px));
 			padding: 5px 10px;
@@ -282,6 +284,7 @@
 			word-break: break-word;
 			pointer-events: none;
 			user-select: none;
+			overflow: visible;
 			color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground, #E6EDF6));
 			background: color-mix(in srgb, var(--vscode-editorHoverWidget-background, var(--ad-bg-menu)) 90%, transparent);
 			backdrop-filter: blur(18px) saturate(145%);
@@ -291,6 +294,9 @@
 			opacity: 0;
 			transform: translateY(2px) scale(0.985);
 			transition: opacity 125ms cubic-bezier(0.16, 1, 0.3, 1), transform 125ms cubic-bezier(0.16, 1, 0.3, 1);
+		}
+		:root[data-allde-ui="1"] .ad-wv-tip:popover-open {
+			display: block;
 		}
 		:root[data-allde-ui="1"] .ad-wv-tip.is-visible {
 			opacity: 1;
@@ -1448,7 +1454,30 @@
 									if (watchTimer) { contentWindow.clearInterval(watchTimer); watchTimer = 0; }
 									pendingHit = null;
 									activeEl = null;
-									if (tipEl) tipEl.classList.remove('is-visible');
+									if (tipEl) {
+										tipEl.classList.remove('is-visible');
+										try { if (typeof tipEl.hidePopover === 'function' && tipEl.matches(':popover-open')) tipEl.hidePopover(); } catch {}
+									}
+								};
+								const isOccludedByPopup = (hit) => {
+									try {
+										const openSel = contentDocument.querySelector('select:open');
+										if (openSel) {
+											if (!hit || hit === openSel || (typeof hit.closest === 'function' && hit.closest('select') === openSel)) return true;
+											return true;
+										}
+									} catch {}
+									try {
+										for (const pop of contentDocument.querySelectorAll('.tc-menu, .tc-cmenu, .tc-search, .tc-wpop, .oc-mp, .ctxm, .mem-cm, .ocmenu, .rule-name-options, :popover-open:not(.ad-wv-tip)')) {
+											if (pop.offsetWidth > 2 && pop.offsetHeight > 2) {
+												const cs = contentWindow.getComputedStyle(pop);
+												if (cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0.05) {
+													if (!hit || !pop.contains(hit)) return true;
+												}
+											}
+										}
+									} catch {}
+									return false;
 								};
 								const dismiss = () => { lastMoveAt = 0; hide(); };
 								const strip = (hit) => {
@@ -1510,7 +1539,7 @@
 									activeEl = hit;
 									showTimer = contentWindow.setTimeout(() => {
 										showTimer = 0;
-										if (activeEl !== hit || !contentDocument.body || !hit.isConnected || contentDocument.visibilityState === 'hidden') return;
+										if (activeEl !== hit || !contentDocument.body || !hit.isConnected || contentDocument.visibilityState === 'hidden' || isOccludedByPopup(hit)) return;
 										const s = String(hit.getAttribute('data-ad-tip') || txt).trim();
 										if (!s) return;
 										const r = hit.getBoundingClientRect();
@@ -1520,8 +1549,13 @@
 											tipEl = contentDocument.createElement('div');
 											tipEl.className = 'ad-wv-tip';
 											tipEl.setAttribute('role', 'tooltip');
+											try { tipEl.setAttribute('popover', 'manual'); } catch {}
 										}
 										if (tipEl.parentNode !== host) host.appendChild(tipEl);
+										try {
+											if (typeof tipEl.hidePopover === 'function' && tipEl.matches(':popover-open')) tipEl.hidePopover();
+											if (typeof tipEl.showPopover === 'function') tipEl.showPopover();
+										} catch {}
 										tipEl.textContent = s;
 										tipEl.style.left = '0px'; tipEl.style.top = '0px';
 										const tw = tipEl.offsetWidth || 150, th = tipEl.offsetHeight || 26;
@@ -1535,7 +1569,7 @@
 										tipEl.classList.add('is-visible');
 										if (!watchTimer) {
 											watchTimer = contentWindow.setInterval(() => {
-												if (!activeEl || !activeEl.isConnected || contentDocument.visibilityState === 'hidden') { hide(); return; }
+												if (!activeEl || !activeEl.isConnected || contentDocument.visibilityState === 'hidden' || isOccludedByPopup(activeEl)) { hide(); return; }
 												const cr = activeEl.getBoundingClientRect();
 												if (cr.width <= 0 && cr.height <= 0) hide();
 											}, 220);

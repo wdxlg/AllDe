@@ -2122,7 +2122,7 @@ html body.tc-body.oc-rd .tc-head .cv-proj-path.empty { font-style: italic; }
 html body.tc-body.oc-rd .tc-head .cv-proj-path:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
 html body.tc-body.oc-rd .tc-team-gear { font-size: 13px; line-height: 1; }
 html body.tc-body.oc-rd .tc-team-gear[aria-expanded="true"] { background: var(--nc-hover); }
-.tc-teampop { position: fixed; z-index: 60; width: 380px; max-width: calc(100vw - 16px); padding: 12px; display: flex; flex-direction: column; gap: 10px; background: var(--nc-widget, var(--vscode-editorWidget-background)); color: var(--nc-fg, var(--vscode-foreground)); border: 1px solid var(--nc-wline, var(--vscode-editorWidget-border, var(--vscode-widget-border))); border-radius: var(--nc-r-m, 6px); box-shadow: 0 4px 16px var(--vscode-widget-shadow, rgba(0,0,0,.3)); font-size: 12px; }
+.tc-teampop { position: fixed; z-index: 200; width: 380px; max-width: calc(100vw - 16px); padding: 12px; display: flex; flex-direction: column; gap: 10px; background: var(--nc-widget, var(--vscode-editorWidget-background)); color: var(--nc-fg, var(--vscode-foreground)); border: 1px solid var(--nc-wline, var(--vscode-editorWidget-border, var(--vscode-widget-border))); border-radius: var(--nc-r-m, 6px); box-shadow: 0 4px 16px var(--vscode-widget-shadow, rgba(0,0,0,.3)); font-size: 12px; }
 .tc-teampop-head { font-weight: 600; font-size: 12px; }
 .tc-teampop-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .tc-teampop-lbl { flex: none; width: 44px; color: var(--nc-dim, var(--vscode-descriptionForeground)); }
@@ -2467,6 +2467,34 @@ html body.tc-body .tc-lb-bar button { color: #eee; border-color: rgba(255,255,25
 html body.tc-body .tc-lb-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; cursor: grab; }
 html body.tc-body .tc-lb-stage:active { cursor: grabbing; }
 html body.tc-body .tc-lb-img { max-width: 92vw; max-height: calc(100vh - 64px); object-fit: contain; transform-origin: center center; user-select: none; }
+
+/* 空画布引导卡片与共享看板快捷新增栏 */
+html body.tc-body .tc-canvas-empty {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  transform: translate(-50%, -50%);
+  z-index: 10;
+  width: min(380px, calc(100% - 32px));
+  padding: 20px 22px;
+  border-radius: var(--ad-radius-l, 12px);
+  background: color-mix(in srgb, var(--vscode-editorWidget-background, #191d27) 92%, transparent);
+  border: 1px solid var(--ad-line-subtle, rgba(255, 255, 255, 0.08));
+  box-shadow: var(--ad-shadow-menu, 0 12px 32px rgba(0, 0, 0, 0.34));
+  backdrop-filter: blur(12px);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+html body.tc-body .tc-canvas-empty[hidden] { display: none !important; }
+html body.tc-body .tc-canvas-empty-title { font-size: 14px; font-weight: 600; color: var(--vscode-foreground); }
+html body.tc-body .tc-canvas-empty-desc { font-size: 12px; line-height: 1.55; color: var(--vscode-descriptionForeground); }
+html body.tc-body .tc-canvas-empty-acts { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+html body.tc-body .tc-board-add { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+html body.tc-body .tc-board-add input { flex: 1; min-width: 0; height: 28px; padding: 0 8px; border-radius: var(--ad-radius-s, 6px); border: 1px solid var(--ad-surface-stroke, rgba(128,128,128,.3)); background: var(--ad-bg-input, var(--vscode-input-background)); color: var(--vscode-input-foreground); font: inherit; font-size: 12px; }
+html body.tc-body .tc-board-add button { flex: none; height: 28px; padding: 0 10px; }
 
 /* 跨会话 AI 对话：原生引用条 + 正常对话框卡片（点击跳转） */
 html body.tc-body #page-chat .tc-avatar-chip.ai-peer {

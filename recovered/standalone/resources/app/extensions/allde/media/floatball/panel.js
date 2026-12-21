@@ -3705,7 +3705,24 @@
       if (watchTimer) { clearInterval(watchTimer); watchTimer = 0; }
       curTarget = null;
       pendingTarget = null;
-      if (tipEl) tipEl.classList.remove("is-open");
+      if (tipEl) {
+        tipEl.classList.remove("is-open");
+        try { if (typeof tipEl.hidePopover === "function" && tipEl.matches(":popover-open")) tipEl.hidePopover(); } catch {}
+      }
+    };
+    const isFbOccluded = (node) => {
+      try { if (document.querySelector("select:open")) return true; } catch {}
+      try {
+        for (const pop of document.querySelectorAll(".ctxm, .oc-mp, .cx, :popover-open:not(.fb-tip)")) {
+          if (pop.offsetWidth > 2 && pop.offsetHeight > 2) {
+            const cs = getComputedStyle(pop);
+            if (cs.display !== "none" && cs.visibility !== "hidden" && Number(cs.opacity) > 0.05) {
+              if (!node || !pop.contains(node)) return true;
+            }
+          }
+        }
+      } catch {}
+      return false;
     };
     const dismissTip = () => {
       lastMoveAt = 0;
@@ -3754,14 +3771,19 @@
     }
     const showFor = (node) => {
       const txt = (node.getAttribute("data-fb-tip") || "").trim();
-      if (!txt || document.visibilityState === "hidden") { hideTip(); return; }
+      if (!txt || document.visibilityState === "hidden" || isFbOccluded(node)) { hideTip(); return; }
       const r = node.getBoundingClientRect();
       if (r.width <= 0 && r.height <= 0) { hideTip(); return; }
       if (!tipEl) {
         tipEl = el("div", "fb-tip");
         tipEl.setAttribute("role", "tooltip");
+        try { tipEl.setAttribute("popover", "manual"); } catch {}
         document.body.appendChild(tipEl);
       }
+      try {
+        if (typeof tipEl.hidePopover === "function" && tipEl.matches(":popover-open")) tipEl.hidePopover();
+        if (typeof tipEl.showPopover === "function") tipEl.showPopover();
+      } catch {}
       tipEl.textContent = txt;
       tipEl.classList.add("is-open");
       const tw = tipEl.offsetWidth || 120;
@@ -3776,7 +3798,7 @@
       tipEl.style.top = top + "px";
       if (!watchTimer) {
         watchTimer = setInterval(() => {
-          if (!curTarget || !curTarget.isConnected || document.visibilityState === "hidden") { hideTip(); return; }
+          if (!curTarget || !curTarget.isConnected || document.visibilityState === "hidden" || isFbOccluded(curTarget)) { hideTip(); return; }
           const cr = curTarget.getBoundingClientRect();
           if (cr.width <= 0 && cr.height <= 0) hideTip();
         }, 220);

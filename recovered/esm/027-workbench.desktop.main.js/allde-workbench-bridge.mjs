@@ -462,6 +462,8 @@ const BRIDGE_CSS = `
 /* ===== 全局 Fluent Acrylic 圆角悬浮提示（接管原生 Win32 0px 白框 [title] 提示） ===== */
 .ad-fluent-tooltip {
   position: fixed;
+  inset: auto;
+  margin: 0;
   z-index: 2147483600;
   max-width: min(340px, calc(100vw - 16px));
   padding: 5px 10px;
@@ -475,6 +477,7 @@ const BRIDGE_CSS = `
   word-break: break-word;
   pointer-events: none;
   user-select: none;
+  overflow: visible;
   color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground, #E6EDF6));
   background: color-mix(in srgb, var(--vscode-editorHoverWidget-background, #1E2330) 90%, transparent);
   backdrop-filter: blur(20px) saturate(145%);
@@ -484,6 +487,9 @@ const BRIDGE_CSS = `
   opacity: 0;
   transform: translateY(2px) scale(0.985);
   transition: opacity 125ms cubic-bezier(0.16, 1, 0.3, 1), transform 125ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.ad-fluent-tooltip:popover-open {
+  display: block;
 }
 .monaco-workbench.vs .ad-fluent-tooltip,
 .monaco-workbench.hc-light .ad-fluent-tooltip,
@@ -530,6 +536,7 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
     activeEl = null;
     if (tipNode) {
       tipNode.classList.remove("is-visible");
+      try { if (typeof tipNode.hidePopover === "function" && tipNode.matches(":popover-open")) tipNode.hidePopover(); } catch {}
     }
   };
 
@@ -538,12 +545,17 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
     hideTip();
   };
 
-  const hasCustomHoverVisible = () => {
+  const hasCustomHoverVisible = (targetEl = activeEl) => {
     try {
-      for (const n of doc.querySelectorAll(".monaco-hover, .context-view")) {
+      if (doc.querySelector("select:open")) return true;
+    } catch {}
+    try {
+      for (const n of doc.querySelectorAll(".monaco-hover, .context-view, .monaco-menu-container, .oc-mp, :popover-open:not(.ad-fluent-tooltip)")) {
         if (n.offsetWidth > 2 && n.offsetHeight > 2) {
           const cs = win.getComputedStyle(n);
-          if (cs.display !== "none" && cs.visibility !== "hidden" && Number(cs.opacity) > 0.05) return true;
+          if (cs.display !== "none" && cs.visibility !== "hidden" && Number(cs.opacity) > 0.05) {
+            if (!targetEl || n.classList.contains("monaco-hover") || !n.contains(targetEl)) return true;
+          }
         }
       }
     } catch {}
@@ -614,7 +626,7 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
 
   const placeTip = (targetEl, text) => {
     if (!doc.body || !targetEl?.isConnected || !text || doc.visibilityState === "hidden") return;
-    if (hasCustomHoverVisible()) return;
+    if (hasCustomHoverVisible(targetEl)) return;
     ensureAllDeBridgeStyles(doc);
     const rect = targetEl.getBoundingClientRect();
     if (rect.width <= 0 && rect.height <= 0) return;
@@ -623,10 +635,15 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
       tipNode = doc.createElement("div");
       tipNode.className = "ad-fluent-tooltip";
       tipNode.setAttribute("role", "tooltip");
+      try { tipNode.setAttribute("popover", "manual"); } catch {}
     }
     if (tipNode.parentNode !== host) {
       host.appendChild(tipNode);
     }
+    try {
+      if (typeof tipNode.hidePopover === "function" && tipNode.matches(":popover-open")) tipNode.hidePopover();
+      if (typeof tipNode.showPopover === "function") tipNode.showPopover();
+    } catch {}
     tipNode.textContent = text;
     tipNode.style.left = "0px";
     tipNode.style.top = "0px";
@@ -648,7 +665,7 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
     tipNode.classList.add("is-visible");
     if (!watchTimer) {
       watchTimer = win.setInterval(() => {
-        if (!activeEl || !activeEl.isConnected || doc.visibilityState === "hidden" || hasCustomHoverVisible()) {
+        if (!activeEl || !activeEl.isConnected || doc.visibilityState === "hidden" || hasCustomHoverVisible(activeEl)) {
           hideTip();
           return;
         }

@@ -935,7 +935,7 @@ body.light .lv-pill { color: #005fb8; }
 #drop svg { width: 18px; height: 18px; color: var(--focus); }
 
 /* ---- Arena 标准轻提示胶囊 ---- */
-.oc-at-pill{position:fixed!important;left:14px!important;right:auto!important;bottom:14px;z-index:2600;box-sizing:border-box;display:inline-flex!important;align-items:center;min-height:32px;height:32px;max-width:calc(100vw - 28px)!important;padding:0 12px 0 36px!important;margin:0;border:0!important;border-radius:8px!important;background:var(--menu,rgba(36,37,41,.96))!important;color:var(--fg,#f2f2f4)!important;box-shadow:0 6px 20px var(--shadow,rgba(0,0,0,.28)),0 0 0 1px var(--border,rgba(255,255,255,.08))!important;font-family:"Microsoft YaHei UI","Segoe UI",system-ui,-apple-system,sans-serif;font-size:12px!important;font-weight:400;line-height:16px!important;cursor:pointer;user-select:none;overflow:hidden;opacity:0;pointer-events:none;transform:translate3d(0,6px,0)!important;transition:opacity .18s ease-out,transform .18s cubic-bezier(.215,.61,.355,1),max-width .19s cubic-bezier(.215,.61,.355,1)}
+.oc-at-pill{position:fixed!important;left:14px!important;right:auto!important;bottom:14px;z-index:3600;box-sizing:border-box;display:inline-flex!important;align-items:center;min-height:32px;height:32px;max-width:calc(100vw - 28px)!important;padding:0 12px 0 36px!important;margin:0;border:0!important;border-radius:8px!important;background:var(--menu,rgba(36,37,41,.96))!important;color:var(--fg,#f2f2f4)!important;box-shadow:0 6px 20px var(--shadow,rgba(0,0,0,.28)),0 0 0 1px var(--border,rgba(255,255,255,.08))!important;font-family:"Microsoft YaHei UI","Segoe UI",system-ui,-apple-system,sans-serif;font-size:12px!important;font-weight:400;line-height:16px!important;cursor:pointer;user-select:none;overflow:hidden;opacity:0;pointer-events:none;transform:translate3d(0,6px,0)!important;transition:opacity .18s ease-out,transform .18s cubic-bezier(.215,.61,.355,1),max-width .19s cubic-bezier(.215,.61,.355,1)}
 .oc-at-pill.show{opacity:1!important;pointer-events:auto!important;transform:translate3d(0,0,0)!important}
 .oc-at-pill[hidden],.oc-at-pill.hidden,.oc-at-pill:empty{display:none!important}
 .oc-at-pill.is-wrap:hover{height:auto;align-items:flex-start;padding-top:8px!important;padding-bottom:8px!important}
@@ -954,7 +954,7 @@ body.light .lv-pill { color: #005fb8; }
   position: absolute;
   left: 12px;
   bottom: 56px;
-  z-index: 32;
+  z-index: 240;
   display: flex;
   flex-direction: column;
   width: 340px;
@@ -1033,7 +1033,7 @@ body.light .lv-pill { color: #005fb8; }
 /* ---- 上下文菜单与额外配置开关（.ctxm） ---- */
 .ctxm {
   position: fixed;
-  z-index: 60;
+  z-index: 3020;
   min-width: 168px;
   max-width: 300px;
   padding: 4px 0;
@@ -1234,7 +1234,9 @@ body.light .lv-pill { color: #005fb8; }
 /* Fluent Acrylic tooltip replacing native Win32 [title] popup */
 .fb-tip {
   position: fixed;
-  z-index: 9999;
+  inset: auto;
+  margin: 0;
+  z-index: 2147483600;
   max-width: min(300px, calc(100vw - 20px));
   padding: 5px 9px;
   border-radius: 8px;
@@ -1247,11 +1249,15 @@ body.light .lv-pill { color: #005fb8; }
   backdrop-filter: blur(16px) saturate(135%);
   -webkit-backdrop-filter: blur(16px) saturate(135%);
   pointer-events: none;
+  overflow: visible;
   opacity: 0;
   transform: translateY(2px);
   transition: opacity 110ms ease, transform 110ms cubic-bezier(0.2, 0, 0, 1);
   white-space: pre-wrap;
   word-break: break-word;
+}
+.fb-tip:popover-open {
+  display: block;
 }
 .fb-tip.is-open {
   opacity: 1;

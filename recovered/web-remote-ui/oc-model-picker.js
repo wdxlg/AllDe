@@ -23,7 +23,7 @@
   --oc-line:var(--ocmp-line,var(--vscode-menu-separatorBackground,var(--vscode-widget-border,color-mix(in srgb,var(--oc-fg) 9%,transparent))));
   --oc-accent:var(--ocmp-accent,var(--vscode-focusBorder,var(--vscode-button-background,#4daafc)));
   --oc-hover:var(--ocmp-hover,var(--vscode-list-hoverBackground,color-mix(in srgb,var(--oc-fg) 7.5%,transparent)));
-  position:fixed;z-index:2600;display:flex;flex-direction:column;overflow:hidden;
+  position:fixed;z-index:3300;display:flex;flex-direction:column;overflow:hidden;
   width:min(400px,calc(100vw - 16px));font-family:var(--vscode-font-family,system-ui,-apple-system,"Segoe UI",sans-serif);font-size:13px;line-height:1.4;
   color:var(--oc-fg);background:var(--oc-bg);border:1px solid var(--ocmp-border,var(--vscode-contrastBorder,color-mix(in srgb,var(--oc-fg) 10%,transparent)));
   box-shadow:0 14px 36px var(--ocmp-shadow,var(--vscode-widget-shadow,rgba(0,0,0,.32))),0 2px 8px rgba(0,0,0,.14);border-radius:11px

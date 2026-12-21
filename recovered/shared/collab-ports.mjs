@@ -14,9 +14,9 @@ export const PORTS = {
   perm:      { label: '权限',   kind: 'single', hint: '覆盖写入范围和需要批准的操作' },
   tools:     { label: '工具',   kind: 'list',   hint: '覆盖或并入可用工具类别 / MCP' },
   workspace: { label: '工作区', kind: 'single', hint: '指定工作目录，和接同一个工作区的成员共用并互相避让文件' },
-  knowledge: { label: '知识',   kind: 'list',   hint: '常驻参考资料：文档，或别的成员的产物 / 结论' },
+  knowledge: { label: '共享资料', kind: 'list',   hint: '常驻共享资料：接口约定、规范文档或关键文件路径' },
   rules:     { label: '规范',   kind: 'list',   hint: '必须遵守的约定与交付格式' },
-  board:     { label: '看板',   kind: 'single', hint: '和接同一块看板的成员共享决定与进度' }
+  board:     { label: '共享看板', kind: 'single', hint: '和接同一块看板的成员共享决定、进度与交接记录' }
 };
 export const PORT_ORDER = Object.keys(PORTS);
 /** 提供节点类型 → 它的输出接到哪个口（port: null 表示画布独立便签/备注节点，不参与连线）。 */
@@ -32,11 +32,13 @@ export const PROVIDER_TYPES = {
   perm:      { label: '权限策略', port: 'perm' },
   tools:     { label: '工具包',   port: 'tools' },
   workspace: { label: '共享工作区', port: 'workspace' },
-  doc:       { label: '文档',     port: 'knowledge' },
+  doc:       { label: '共享资料', port: 'knowledge', hint: '共享文档、规范、接口约定或关键文件路径，连给多位成员常驻共享' },
   rules:     { label: '规范',     port: 'rules' },
-  board:     { label: '共享看板', port: 'board' },
+  board:     { label: '共享看板', port: 'board', hint: '团队共享决议、进度与交接记录，成员可用 #看板 或 team_board 读写' },
   note:      { label: '便签',     port: null, standalone: true, hint: '画布上的自由便签与备注，支持调色与拖拽缩放，不参与连线' }
 };
+/** 画布新建菜单默认只提供高价值协作节点（旧团队文件里若已有其它类型仍完整兼容渲染）。 */
+export const ADDABLE_PROVIDER_TYPES = ['doc', 'board', 'note'];
 /** 成员自己的输出口，只能接到别人的「知识」口。 */
 export const MEMBER_OUTPUTS = { artifact: { label: '产物', port: 'knowledge' }, conclusion: { label: '结论', port: 'knowledge' } };
 export const EVENT_KINDS = ['dispatch', 'deliver', 'review', 'approve', 'reject', 'escalate', 'message', 'adhoc', 'board', 'conflict'];
@@ -237,5 +239,5 @@ export function reviewVerdicts(reply) {
 export function portsSnapshot(state, members, chat, tasks, extraCtx = {}) {
   const view = {};
   for (const m of members) { const e = effectiveMember(m, state, { members, chat, tasks, ...extraCtx }); if (e !== m) view[m.id] = e.ports; }
-  return { providers: state.providers, feeds: state.feeds, board: state.board, events: state.events.slice(-200), ports: view, catalog: { ports: PORTS, order: PORT_ORDER, providers: PROVIDER_TYPES, outputs: MEMBER_OUTPUTS } };
+  return { providers: state.providers, feeds: state.feeds, board: state.board, events: state.events.slice(-200), ports: view, catalog: { ports: PORTS, order: PORT_ORDER, providers: PROVIDER_TYPES, addableProviders: ADDABLE_PROVIDER_TYPES, outputs: MEMBER_OUTPUTS } };
 }

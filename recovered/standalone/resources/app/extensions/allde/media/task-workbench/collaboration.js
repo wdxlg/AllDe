@@ -244,7 +244,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
           onPortDown:(side,ev)=>wireStart(m.id,side,ev)
         },
         outPorts:{
-          show:!m.temporary,
+          show:!m.temporary&&feedsOf().some(f=>baseOf(f.from)===m.memberId),
           artifactLinked:feedsOf().some(f=>baseOf(f.from)===m.memberId&&f.out==='artifact'),
           conclusionLinked:feedsOf().some(f=>baseOf(f.from)===m.memberId&&f.out==='conclusion'),
           activeOut:fwire&&fwire.from===m.id?fwire.out:null,
@@ -278,7 +278,25 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       nodes.append(g);drawnG.push([m.id,g]);}
     drawPortsLayer();
     nodeFx(list,oldNodes,wsNow,drawnG);
-    renderMini();canvasHooks.memberChanged();
+    renderMini();updateCanvasEmpty();canvasHooks.memberChanged();
+  }
+  function updateCanvasEmpty(){
+    const empty=!canvasNodes().length&&!Object.keys(providersOf()).length&&!aiRects().length;
+    let card=$('tc-canvas-empty');
+    if(!empty){if(card)card.hidden=true;return;}
+    if(!card){
+      card=el('div',null,'tc-canvas-empty');card.id='tc-canvas-empty';
+      card.append(el('div','画布上还没有成员','tc-canvas-empty-title'),el('div','添加团队成员并连线建立分工，或放入共享资料、共享看板与便签。双击空白处也可随时添加。','tc-canvas-empty-desc'));
+      const acts=el('div',null,'tc-canvas-empty-acts');
+      const pickBtn=el('button','从成员库添加','tc-primary');pickBtn.type='button';
+      pickBtn.onclick=e=>{e.stopPropagation();const r=getCanvasRect(true);openAddPop(Math.round(r.left+r.width/2-220),Math.round(r.top+r.height/2-160));};
+      const newBtn=el('button','＋ 新建成员','tc-ghost');newBtn.type='button';
+      newBtn.onclick=e=>{e.stopPropagation();editMember(null,true);};
+      acts.append(pickBtn,newBtn);card.append(acts);
+      for(const t of ['pointerdown','mousedown','dblclick','contextmenu'])card.addEventListener(t,ev=>ev.stopPropagation());
+      stageEl.append(card);
+    }
+    card.hidden=false;
   }
   // comfy-canvas: ComfyUI 式端口与拖拽连线。下端口=管理下级；上端口=接上级（已有上级时拖起原连线：放到别的成员上改接，放到空白处删除）；左右端口=协作。Esc 取消，Delete 删除选中的连线/把选中成员移出画布。
   let wire=null;
@@ -645,8 +663,9 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     sub.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='Escape'){e.preventDefault();e.stopPropagation();sub.remove();anchor.classList.remove('open');anchor.focus();}else if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const bs=[...sub.querySelectorAll('.tc-cmenu-item:not(:disabled)')],i=bs.indexOf(document.activeElement);bs[(i+(e.key==='ArrowDown'?1:-1)+bs.length)%bs.length]?.focus();}});
     box.append(sub);const r=anchor.getBoundingClientRect(),w=sub.offsetWidth,h=sub.offsetHeight;let x=r.right+2;if(x+w>innerWidth-4)x=r.left-w-2;const y=Math.max(4,Math.min(r.top-5,innerHeight-h-4));x=Math.max(4,x);sub.style.left=x+'px';sub.style.top=y+'px';const rr=sub.getBoundingClientRect();if(Math.abs(rr.left-x)>1||Math.abs(rr.top-y)>1){sub.style.left=(2*x-rr.left)+'px';sub.style.top=(2*y-rr.top)+'px';}}
   function placePop(box,cx,cy){const w=box.offsetWidth,h=box.offsetHeight;box.style.left=Math.max(4,Math.min(cx,innerWidth-w-4))+'px';box.style.top=Math.max(4,Math.min(cy,innerHeight-h-4))+'px';}
+  const addableProviderEntries=()=>{const all=pcat().providers||{},allow=Array.isArray(pcat().addableProviders)&&pcat().addableProviders.length?pcat().addableProviders:['doc','board','note'];return allow.filter(k=>all[k]).map(k=>[k,all[k]]);};
   function canvasMenu(event){const at=toWorld(event.clientX,event.clientY),cx=event.clientX,cy=event.clientY;
-    showMenu(cx,cy,[{label:'添加成员',sub:()=>[...members().map(m=>({label:m.name,key:roleName(m.roleId)+(onCanvas(m.id)?' · 已在画布':''),run:()=>{search={at,wire:null,index:0,rows:[]};placeFromSearch(m.id);}})),'-',{label:'新建成员…',run:()=>editMember(null,true)}]},{label:'添加节点',sub:()=>Object.entries(pcat().providers||{}).map(([type,p])=>{const st=!p.port||p.standalone,dw=type==='note'?NOTE_DEFAULT_W:PW,dh=type==='note'?NOTE_DEFAULT_H:PH;return {label:p.label,key:st?'画布便签':((pcat().ports?.[p.port]?.label||p.port)+' 接口'),color:st?NOTE_COLORS[0][1]:PORT_COLORS[p.port],run:()=>addProvider(type,{x:Math.round(at.x-dw/2),y:Math.round(at.y-dh/2)})};})},{label:'搜索成员或节点…',key:'双击',run:()=>openAddPop(cx,cy,at)},{label:selection.size?`为选中的 ${selection.size} 个节点建分组`:'新建分组',key:'Ctrl+G',run:()=>createGroup(at)},{label:'新建便签',run:()=>addProvider('note',{x:Math.round(at.x-NOTE_DEFAULT_W/2),y:Math.round(at.y-NOTE_DEFAULT_H/2)})},...(gClip?.items.length?[{label:`粘贴 ${gClip.items.length} 个节点`,key:'Ctrl+V',run:()=>pasteClip(false,at)},{label:'粘贴（连线一起）',key:'Ctrl+Shift+V',run:()=>pasteClip(true,at)}]:[]),'-',
+    showMenu(cx,cy,[{label:'添加成员',sub:()=>[...members().map(m=>({label:m.name,key:roleName(m.roleId)+(onCanvas(m.id)?' · 已在画布':''),run:()=>{search={at,wire:null,index:0,rows:[]};placeFromSearch(m.id);}})),'-',{label:'新建成员…',run:()=>editMember(null,true)}]},{label:'添加节点',sub:()=>addableProviderEntries().map(([type,p])=>{const st=!p.port||p.standalone,dw=type==='note'?NOTE_DEFAULT_W:PW,dh=type==='note'?NOTE_DEFAULT_H:PH;return {label:p.label,key:st?'画布便签':((pcat().ports?.[p.port]?.label||p.port)+' · 拖线连成员'),color:st?NOTE_COLORS[0][1]:PORT_COLORS[p.port],run:()=>addProvider(type,{x:Math.round(at.x-dw/2),y:Math.round(at.y-dh/2)})};})},{label:'搜索成员或节点…',key:'双击',run:()=>openAddPop(cx,cy,at)},{label:selection.size?`为选中的 ${selection.size} 个节点建分组`:'新建分组',key:'Ctrl+G',run:()=>createGroup(at)},...(gClip?.items.length?[{label:`粘贴 ${gClip.items.length} 个节点`,key:'Ctrl+V',run:()=>pasteClip(false,at)},{label:'粘贴（连线一起）',key:'Ctrl+Shift+V',run:()=>pasteClip(true,at)}]:[]),'-',
       {label:'自动排列',run:()=>autoArrange(),disabled:!canvasMembers().length},{label:'适应画布',key:'.',run:fitView},{label:'全选',key:'Ctrl+A',run:()=>{selection=new Set([...canvasNodes().map(m=>m.id),...Object.keys(providersOf())]);selectedEdge=null;updateHint();drawCanvas();},disabled:!canvasMembers().length},'-',
       {label:'撤销'+(hist.undo.length?'：'+hist.undo[hist.undo.length-1].label:''),key:'Ctrl+Z',run:()=>undoStep(true),disabled:!hist.undo.length},{label:'重做'+(hist.redo.length?'：'+hist.redo[hist.redo.length-1].label:''),key:'Ctrl+Y',run:()=>undoStep(false),disabled:!hist.redo.length}]);}
   function nodeMenu(m,event){
@@ -725,7 +744,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       case 'perm':L.push({key:'writeScope',label:'可写范围',kind:'area',rows:2,list:true,value:(c.writeScope||[]).join('\n'),ph:'整个项目（每行一个路径）'},{key:'confirm',label:'需要确认',kind:'multi',value:c.confirm?.length?c.confirm.map(x=>cat.confirm.find(o=>o.id===x)?.label||x).join('、'):'不需要',empty:!c.confirm?.length});break;
       case 'tools':{const on=c.tools||[];L.push({key:'tools',label:'工具',kind:'multi',value:on.length?on.map(t=>t.startsWith('mcp:')?t.slice(4):(cat.tools.find(x=>x.id===t)?.label||t)).join('、'):'还没选',empty:!on.length});break;}
       case 'workspace':L.push({key:'dir',label:'目录',kind:'text',value:c.dir&&c.dir!=='.'?c.dir:'',ph:'项目根目录'});break;
-      case 'doc':L.push({key:'text',label:'内容',kind:'area',rows:4,max:8000,value:c.text||'',ph:'接口约定、需求说明、示例…'},{key:'paths',label:'文件',kind:'area',rows:2,list:true,value:(c.paths||[]).join('\n'),ph:'docs/api.md（每行一个）'});break;
+      case 'doc':L.push({key:'text',label:'共享内容 / 规范',kind:'area',rows:4,max:8000,value:c.text||'',ph:'接口约定、规范要求、背景说明…'},{key:'paths',label:'关联文件',kind:'area',rows:2,list:true,value:(c.paths||[]).join('\n'),ph:'docs/api.md（每行一个路径）'});break;
       case 'rules':L.push({key:'text',label:'规范',kind:'area',rows:4,value:c.text||'',ph:'代码风格、提交前要跑的检查、交付格式…'});break;
       case 'board':{const es=(pstate().board?.[id]||[]);L.push({key:'topic',label:'主题',kind:'text',value:c.topic||'',ph:'这块看板记什么（可选）'},{key:'_log',kind:'log',rows:3,entries:es.slice(-3).reverse(),total:es.length});break;}
     }
@@ -808,8 +827,9 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
         else{const v=svg('text',{x:W-24,y:w.h/2+4,class:'tc-widget-value'+(w.empty?' muted':''),'text-anchor':'end'});v.textContent=fit(w.value||'',W-24-lw,11);wg.append(v);wg.append(svg('path',{d:`M${W-16},${w.h/2-2} l3.5,3.5 l3.5,-3.5`,class:'tc-widget-chev'}));const t=svg('title');t.textContent=`点一下选${w.label}`;wg.append(t);
           wg.addEventListener('pointerdown',ev=>{if(ev.button!==0||spaceDown)return;ev.stopPropagation();});wg.addEventListener('click',ev=>{ev.stopPropagation();openPWidgetPop(id,w);});wg.addEventListener('dblclick',ev=>ev.stopPropagation());}}
       else if(w.kind==='area'){const l=svg('text',{x:2,y:10,class:'tc-widget-label'});l.textContent=w.label;wg.append(l);pField(wg,id,w,0,14,W,w.h-14,{multi:true,commit:pCommit(id,w)});}
-      else if(w.kind==='log'){const l=svg('text',{x:2,y:10,class:'tc-widget-label'});l.textContent=`最新记录 · 共 ${w.total} 条`;wg.append(l);if(!w.entries.length){const t=svg('text',{x:2,y:26,class:'tc-pw-line muted'});t.textContent='成员回复里写「#看板 …」会记到这里';wg.append(t);}
-        w.entries.forEach((e,i)=>{const t=svg('text',{x:2,y:26+i*15,class:'tc-pw-line'});t.textContent=fit(memberName(e.by)+'：'+e.text,W-4,11);wg.append(t);});}
+      else if(w.kind==='log'){const l=svg('text',{x:2,y:10,class:'tc-widget-label'});l.textContent=`最新记录 · 共 ${w.total} 条（点此查看 / 添加）`;wg.append(l);wg.style.cursor='pointer';const logHit=svg('rect',{x:0,y:0,width:W,height:w.h,rx:6,fill:'transparent'});wg.append(logHit);if(!w.entries.length){const t=svg('text',{x:2,y:26,class:'tc-pw-line muted'});t.textContent='成员写「#看板 …」或点此手动记录';wg.append(t);}
+        w.entries.forEach((e,i)=>{const t=svg('text',{x:2,y:26+i*15,class:'tc-pw-line'});t.textContent=fit((e.by==='user'?'我':memberName(e.by))+'：'+e.text,W-4,11);wg.append(t);});
+        wg.addEventListener('pointerdown',ev=>{if(ev.button!==0||spaceDown)return;ev.stopPropagation();});wg.addEventListener('click',ev=>{ev.stopPropagation();openProviderPanel(id);});}
       g.append(wg);y+=w.h+PW_GAP;}}
   // ---------- 折叠（Alt+C）/ 跳过（Ctrl+B）/ 接口线中继点（双击线添加，拖动移动，双击或右键点删除） ----------
   function isCollapsed(id){return (team().collapsed||[]).includes(id);}
@@ -1039,9 +1059,15 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       read=()=>{if(!pref)throw Error('先选一个模型。');const all=ed.read();return {model:pref,modelConfig:all.modelConfig??null,modelConfigSummary:all.modelConfigSummary??null,reasoningEffort:null,fallbackModel:all.fallbackModel??null};};
     }
     else if(type==='workspace'){const t=el('input');t.type='text';t.value=c.dir&&c.dir!=='.'?c.dir:'';t.placeholder='项目内的目录，例如 packages/web；留空 = 项目根目录';const l=el('label',null,'tc-field');l.append(el('span','目录'),t);body.append(l,el('div','接了同一个工作区的成员共用这个目录：一位成员在改的文件，别人 10 分钟内写不进去，会被提示去协调。没接「权限」节点时，写入范围也收窄到这个目录。','tc-provpanel-hint'));read=()=>({dir:t.value.trim()||'.'});}
-    else if(type==='doc'){const t=area('内容',c.text,'接口约定、需求说明、示例…',6),ps=area('文件（每行一个，项目内相对路径）',(c.paths||[]).join('\n'),'docs/api.md',3);read=()=>({text:t.value,paths:ps.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean)});}
+    else if(type==='doc'){const t=area('共享内容 / 规范',c.text,'接口约定、规范要求、背景说明…',6),ps=area('关联文件（每行一个，项目内相对路径）',(c.paths||[]).join('\n'),'docs/api.md',3);read=()=>({text:t.value,paths:ps.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean)});}
     else if(type==='rules'){const t=area('规范',c.text,'代码风格、提交前要跑的检查、交付格式…',6);read=()=>({text:t.value});}
-    else if(type==='board'){const t=el('input');t.type='text';t.value=c.topic||'';t.maxLength=200;t.placeholder='这块看板记什么（可选）';const l=el('label',null,'tc-field');l.append(el('span','主题'),t);body.append(l);const list=el('div',null,'tc-board-list'),entries=(pstate().board?.[id]||[]).slice().reverse();if(!entries.length)list.append(el('div','还没有内容。成员回复里写「#看板 …」会记到这里。','tc-provpanel-hint'));for(const e of entries){const r=el('div',null,'tc-board-row');r.append(el('span',memberName(e.by),'tc-board-by'),el('span',e.text,'tc-board-text'),el('span',shortTime(e.at),'tc-board-at'));list.append(r);}body.append(el('div','看板内容','tc-cust-h'),list);read=()=>({topic:t.value});}
+    else if(type==='board'){const t=el('input');t.type='text';t.value=c.topic||'';t.maxLength=200;t.placeholder='这块看板记什么（可选）';const l=el('label',null,'tc-field');l.append(el('span','主题'),t);body.append(l);
+      const addRow=el('div',null,'tc-board-add'),addInp=el('input');addInp.type='text';addInp.placeholder='手动添加一条决议、待办或交接…';addInp.maxLength=600;const addBtn=el('button','添加','tc-ghost');addBtn.type='button';
+      const list=el('div',null,'tc-board-list');
+      const paintBoard=()=>{list.replaceChildren();const entries=(pstate().board?.[id]||[]).slice().reverse();if(!entries.length){list.append(el('div','还没有内容。成员回复写「#看板 …」或调用 team_board，也可在此直接添加。','tc-provpanel-hint'));return;}for(const e of entries){const r=el('div',null,'tc-board-row');r.append(el('span',e.by==='user'?'我':memberName(e.by),'tc-board-by'),el('span',e.text,'tc-board-text'),el('span',shortTime(e.at),'tc-board-at'));list.append(r);}};
+      const submitEntry=async()=>{const txt=addInp.value.trim();if(!txt)return;addBtn.disabled=true;try{await act('portBoardAdd',{id,text:txt});addInp.value='';setTimeout(paintBoard,80);}catch(e){notice(e.message,true);}finally{addBtn.disabled=false;addInp.focus();}};
+      addBtn.onclick=submitEntry;addInp.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();submitEntry();}};
+      addRow.append(addInp,addBtn);paintBoard();body.append(el('div','看板内容','tc-cust-h'),addRow,list);read=()=>({topic:t.value});}
     const users=feedsOf().filter(f=>f.from===id).map(f=>memberName(baseOf(f.to)));body.append(el('div',users.length?'已接给：'+[...new Set(users)].join('、'):'还没接给任何成员：从节点右侧的圆点拖到成员上。','tc-provpanel-hint'));
     const foot=el('div',null,'tc-morepanel-foot'),err=el('span','','tc-morepanel-err'),cancel=el('button','取消','tc-ghost'),save=el('button','保存','tc-primary');cancel.type='button';save.type='button';cancel.onclick=()=>closeProviderPanel();
     save.onclick=async()=>{err.textContent='';let config;try{config=read();}catch(e){err.textContent=e.message;return;}const before={name:p.name,config:p.config};save.disabled=true;try{await api('portProvider',{id,name:name.value,config});record('编辑节点',()=>api('portProvider',{id,...before}),()=>api('portProvider',{id,name:name.value,config}));closeProviderPanel();}catch(e){err.textContent=e.message;}finally{save.disabled=false;}};
@@ -1113,7 +1139,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     document.body.append(box);searchEl=box;drawAddPop();placePop(box,cx,cy);setTimeout(()=>input.focus(),0);}
   function addPopEntries(){const ports=pcat().ports||{},out=[];
     for(const m of members())out.push({kind:'member',key:m.id,name:m.name,sub:roleName(m.roleId)+' · '+shortModel(m),tag:'成员',on:onCanvas(m.id),m,run:()=>placeFromSearch(m.id)});
-    for(const [type,p] of Object.entries(pcat().providers||{})){const st=!p.port||p.standalone,port=p.port?(ports[p.port]||{}):{},dw=type==='note'?NOTE_DEFAULT_W:PW,dh=type==='note'?NOTE_DEFAULT_H:PH;out.push({kind:'node',key:type,name:p.label,sub:st?'画布自由便签 · 支持调色与缩放，不参与连线':'接到成员的「'+(port.label||p.port)+'」接口',hint:st?(p.hint||'备注 笔记 便签 note sticky'):(port.hint||''),color:st?NOTE_COLORS[0][1]:(PORT_COLORS[p.port]||'#888'),portLabel:st?'便签':(port.label||p.port),standalone:st,tag:st?'便签':'节点',run:()=>{const s=search;closeMenus();if(s)addProvider(type,{x:Math.round(s.at.x-dw/2),y:Math.round(s.at.y-dh/2)});}});}
+    for(const [type,p] of addableProviderEntries()){const st=!p.port||p.standalone,port=p.port?(ports[p.port]||{}):{},dw=type==='note'?NOTE_DEFAULT_W:PW,dh=type==='note'?NOTE_DEFAULT_H:PH;out.push({kind:'node',key:type,name:p.label,sub:st?'画布自由便签 · 支持调色与缩放，不参与连线':'拖线连给多位成员共用「'+(port.label||p.port)+'」',hint:p.hint||(st?'备注 笔记 便签 note sticky':(port.hint||'')),color:st?NOTE_COLORS[0][1]:(PORT_COLORS[p.port]||'#888'),portLabel:st?'便签':(port.label||p.port),standalone:st,tag:st?'便签':'协作节点',run:()=>{const s=search;closeMenus();if(s)addProvider(type,{x:Math.round(s.at.x-dw/2),y:Math.round(s.at.y-dh/2)});}});}
     return out;}
   function markText(text,q){const span=el('span',null,'tc-nsearch-name');const s=String(text),i=q?s.toLowerCase().indexOf(q):-1;if(i<0){span.textContent=s;return span;}span.append(document.createTextNode(s.slice(0,i)),el('mark',s.slice(i,i+q.length)),document.createTextNode(s.slice(i+q.length)));return span;}
   function drawAddPop(keepScroll){if(!searchEl||!search||!searchEl.classList.contains('tc-nsearch'))return;const q=searchEl.querySelector('input').value.trim().toLowerCase(),list=searchEl.querySelector('.tc-nsearch-list'),prev=searchEl.querySelector('.tc-nsearch-preview');
@@ -1141,9 +1167,9 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     else if(x.kind==='node'){const h=el('div',null,'tc-nprev-head tc-nprev-nodehead');h.style.setProperty('--tag',x.color);h.append(el('span',x.name,'tc-nprev-title'));card.append(h);
       if(x.standalone){const r=el('div',null,'tc-nprev-row');r.append(el('span','类型'),el('b','画布自由便签'));card.append(r);if(x.hint)card.append(el('div',x.hint,'tc-nprev-hint'));
         prev.append(card,el('div','在画布任意位置写下备注、思路或待办，支持切换 8 种颜色、折叠与右下角拖拽缩放，不参与连线。','tc-nprev-note'));}
-      else{const r=el('div',null,'tc-nprev-row');r.append(el('span','接到'),el('b','成员的「'+x.portLabel+'」接口'));card.append(r);if(x.hint)card.append(el('div',x.hint,'tc-nprev-hint'));
+      else{const r=el('div',null,'tc-nprev-row');r.append(el('span','用途'),el('b','连给成员共享「'+x.portLabel+'」'));card.append(r);if(x.hint)card.append(el('div',x.hint,'tc-nprev-hint'));
         const o=el('div',null,'tc-nprev-ports');o.append(el('span','','tc-nprev-in'),el('span','输出 ●','tc-nprev-out'));card.append(o);
-        prev.append(card,el('div','从它的输出口拖到成员身上，成员才会多出这个接口，并用这里的设置覆盖自己的。','tc-nprev-note'));}}
+        prev.append(card,el('div','从节点右侧圆点拖到任意成员身上即可共享，支持同时连给多位成员。','tc-nprev-note'));}}
     else prev.append(el('div','新建一位成员，建好后放到双击的位置。','tc-nprev-note'));}
   async function placeFromSearch(id){const s=search;closeMenus();if(!s)return;const w=s.wire,at=s.at;
     // 新节点的对应输入/输出槽对准松手的位置
@@ -1710,14 +1736,14 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     return box;
   }
   function drawChatHead(){
-    if(isSubCh(channel)){const sa=subOfCh(channel);if(!sa){channel='group';remember();}else{const pn=memberName(sa.parentId);$('tc-chat-avatar').replaceChildren(avatar(channel));$('tc-chat-name').textContent=sa.name;$('tc-chat-sub').textContent=`${pn} 的子代理 · ${subLabels[sa.status]||sa.status} · 你在这里说的话直接交给它，结果只留在这里，不转给 ${pn}`;$('tc-input').placeholder=`发给子代理 ${sa.name}…`;paintChips();return;}}
+    if(isSubCh(channel)){const sa=subOfCh(channel);if(!sa){channel='group';remember();}else{const pn=memberName(sa.parentId);$('tc-chat-avatar').replaceChildren(avatar(channel));$('tc-chat-name').textContent=sa.name;$('tc-chat-sub').hidden=false;$('tc-chat-sub').textContent=`${pn} 的子代理 · ${subLabels[sa.status]||sa.status} · 你在这里说的话直接交给它，结果只留在这里，不转给 ${pn}`;$('tc-input').placeholder=`发给子代理 ${sa.name}…`;paintChips();return;}}
     if(channel.startsWith('t:')&&!threadOf(channel)&&channel!==freshCh){channel='group';remember();}
     const dmId=channel.startsWith('dm:')?channel.slice(3):null,m=dmId?members().find(x=>x.id===dmId):null;
     if(dmId&&!m){channel='group';remember();}
     $('tc-chat-avatar').replaceChildren(avatar(m?m.id:'group'));
     $('tc-chat-name').textContent=m?m.name:convTitle(channel);
-    $('tc-chat-sub').textContent=m?`私聊 · ${roleName(m.roleId)} · ${shortModel(m)}`:`${canvasMembers().filter(x=>x.enabled).length} 位成员`;
-    $('tc-chat-sub').title=m?'其他成员看不到这里的对话':'不带 @ 全员可见；@ 谁，只有谁能看到';
+    if(m){$('tc-chat-sub').hidden=false;$('tc-chat-sub').textContent=`私聊 · ${roleName(m.roleId)} · ${shortModel(m)}`;$('tc-chat-sub').title='其他成员看不到这里的对话';}
+    else{$('tc-chat-sub').hidden=true;$('tc-chat-sub').textContent='';$('tc-chat-sub').removeAttribute('title');}
     $('tc-input').placeholder=m?`发给 ${m.name}…（输入 / 斜杠命令，@ 引用文件/上下文，可粘贴图片）`:'发给团队…（输入 / 斜杠命令，@ 成员或引用文件/上下文，可粘贴图片）';
     paintChips();
   }
@@ -1790,9 +1816,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   function chipsHost(){let h=$('tc-sess-chips');if(h)return h;const bar=document.querySelector('#page-chat .tc-composer-bar');if(!bar)return null;h=el('span',null,'tc-sess-chips');h.id='tc-sess-chips';const grow=bar.querySelector(':scope > .tc-grow');if(grow)bar.insertBefore(h,grow);else bar.insertBefore(h,$('tc-send-group')||$('tc-send')||null);
     const ws=el('button',null,'tc-chip tc-chip-ws');ws.id='tc-chip-ws';ws.type='button';ws.setAttribute('aria-haspopup','menu');ws.onclick=e=>{e.stopPropagation();if(tcMenuRoot){tcMenuClose();return;}wsMenu(ws);};
     const pm=el('button',null,'tc-chip tc-chip-perm');pm.id='tc-chip-perm';pm.type='button';pm.setAttribute('aria-haspopup','menu');pm.onclick=e=>{e.stopPropagation();if(tcMenuRoot){tcMenuClose();return;}permMenu(pm);};
-    const sb=el('button',null,'tc-chip tc-chip-sub');sb.id='tc-chip-sub';sb.type='button';sb.setAttribute('aria-haspopup','menu');sb.onclick=e=>{e.stopPropagation();if(tcMenuRoot&&sb.classList.contains('open')){tcMenuClose();return;}const ch=channel;openSubagentMenu(sb,{scopeLabel:convStarted(ch)?'仅当前对话':'新对话默认设置',getOptions:()=>convSubagentsOf(ch),setOptions:patch=>{const next=normalizeSubOptsFront({...convSubagentsOf(ch),...patch},true);act('teamChatSubagents',{channel:ch,options:next}).then(()=>paintChips()).catch(()=>{});}});};
-    const pe=el('button',null,'tc-chip tc-chip-persona');pe.id='tc-chip-persona';pe.type='button';pe.setAttribute('aria-haspopup','menu');pe.onclick=e=>{e.stopPropagation();if(tcMenuRoot){tcMenuClose();return;}personaMenu(pe);};
-    h.append(ws,pm,sb,pe);return h;}
+    h.append(ws,pm);return h;}
   function paintChips(){$('tc-conv-root')?.remove();paintUsagePill();if(!chipsHost())return;const ch=channel;
     const started=convStarted(ch),ws=$('tc-chip-ws'),root=convRoot(ch),custom=!!(team().chatRoots||{})[ch]||!started&&!!team().draft?.root;
     ws.replaceChildren(el('span',null,'tc-chip-ico ci-folder'),el('span',(root?baseName(root):'未选择工作区')+(custom||!root?'':'（默认）'),'tc-chip-label'),el('span',null,'tc-chip-ico ci-chevron-down sm'));
@@ -1800,8 +1824,6 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     const pm=$('tc-chip-perm'),p=permOf(ch),meta=PERM_MODES.find(x=>x.id===p.mode)||PERM_MODES[0],sb=sandboxOf(ch);
     pm.replaceChildren(el('span',null,'tc-chip-ico ci-'+meta.icon),el('span',meta.label,'tc-chip-label'),...(sb?[el('span',null,'tc-chip-ico ci-shield sm badge')]:[]),el('span',null,'tc-chip-ico ci-chevron-down sm'));
     pm.className='tc-chip tc-chip-perm perm-'+p.mode.toLowerCase();pm.title=`${started?'这个对话的工具权限':'新对话的工具权限'}：${meta.label}${!started&&!p.custom?'（跟随 Chat）':''}\n${meta.detail}${sb?'\n隔离沙箱：已开启':''}`;pm.setAttribute('aria-label','权限：'+meta.label);
-    const subBtn=$('tc-chip-sub');if(subBtn){subBtn.hidden=isSubCh(ch);if(!subBtn.hidden){const so=convSubagentsOf(ch);subBtn.classList.toggle('is-off',!so.enabled);subBtn.replaceChildren(el('span',null,'tc-chip-ico ci-subagent'),el('span',so.enabled?'子代理':'子代理 关','tc-chip-label'),el('span',null,'tc-chip-ico ci-chevron-down sm'));subBtn.title=subTooltipText(so,'Agent');subBtn.setAttribute('aria-label',so.enabled?'子代理':'子代理 关');}}
-    const pe=$('tc-chip-persona');if(pe){const ps=personaOf(ch);pe.replaceChildren(el('span',null,'tc-chip-ico ci-account'),el('span',ps.id?ps.name:'人设','tc-chip-label'),el('span',null,'tc-chip-ico ci-chevron-down sm'));pe.title=`${started?'这个对话的人设':'新对话的人设'}：${ps.name}`;pe.setAttribute('aria-label','人设：'+ps.name);}
   }
   function wsMenu(anchor){const ch=channel,started=convStarted(ch),root=convRoot(ch),custom=!!(team().chatRoots||{})[ch]||!started&&!!team().draft?.root,cur=(root||'').toLowerCase();
     const recent=(data?.team?.recentRoots||[]);const items=[{label:root?`当前：${baseName(root)}（${root}）${custom?'':'（默认）'}`:'当前对话未选择工作区',disabled:true},{label:started?'只改这个对话':'新对话配置：不影响已有对话',disabled:true}];
@@ -2219,7 +2241,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   window.__ocCollabRedrawChat=()=>{try{if(page==='chat'&&!isSubCh(channel))drawChat();}catch{}};
   function drawChat(){drawStatus();drawInlineDock();paintUsagePill();if(isSubCh(channel)){drawSubChat();return;}
     const list=$('tc-messages'),chat=team().chat.filter(m=>inChannel(m,channel)&&!streamHolds(m)),busy=data.team?.busy,key=channel+(busy&&busy.channel===channel?':live':':idle')+':'+chat.length+':'+(chat.at(-1)?.id||'')+':'+(editingMsgId||'')+':'+chat.filter(m=>m.kind==='task').map(m=>{const t=(data.tasks||[]).find(x=>x.id===m.taskId);return m.taskId+(t?t.status+(t.ownerAgentId||'')+(t.activeAttemptId||'')+(t.revision||''):'-');}).join(',')+':'+members().filter(m=>!m.temporary&&!isSubagent(m)).map(m=>m.id+m.name).join(',')+':'+[...new Set(chat.map(m=>m.from))].map(f=>{const s=String(f).startsWith('sub:')?subs().find(x=>'sub:'+x.id===f):null,mm=members().find(x=>x.id===f);return f+speakerName(f)+(s?s.parentId+memberName(s.parentId):'')+(mm?roleName(mm.roleId):'');}).join(',')+':'+aiTaskSig(chat);
-    const here=busy&&busy.channel===channel;$('tc-busy').textContent=here?`${busy.name} 正在输入…`:busy?`${busy.name} 正在别的会话回复…`:'';$('tc-busy').hidden=!busy;$('tc-stop').hidden=!(here&&composerHasContent());syncSendBtn();{const ms=$('tc-mode');if(ms&&document.activeElement!==ms)ms.value=team().mode||'all';}
+    const here=busy&&busy.channel===channel;$('tc-busy').textContent=here?`${busy.name} 正在输入…`:busy?`${busy.name} 正在别的会话回复…`:'';$('tc-busy').hidden=!busy;$('tc-stop').hidden=!(here&&composerHasContent());syncSendBtn();
     if(key===lastChatKey)return;lastChatKey=key;const atBottom=list.scrollHeight-list.scrollTop-list.clientHeight<60,keepTop=list.scrollTop,lenKey=channel+':'+chat.length,grew=lenKey!==lastChatLen;lastChatLen=lenKey;list.replaceChildren();
     if(!chat.length){const empty=el('div',null,'tc-chat-empty');const dm=channel.startsWith('dm:');empty.append(el('div','💬','tc-chat-empty-icon'),el('div',dm?'开始私聊':'说说要团队做什么','tc-chat-empty-title'),el('div',dm?'支持直接读写代码、运行命令、粘贴图片、输入 / 调用斜杠命令、输入 @ 引用文件与代码库。':'支持成员直接调用工具改代码跑命令，也兼容 #任务 派单；输入 / 打开斜杠命令，输入 @ 选择成员或引用 @codebase / @git / @文件。'));list.append(empty);}
     const rtLast=new Map();for(const x of chat)if(String(x.from).startsWith('ai:')&&x.kind!=='task')rtLast.set(x.from,x);
@@ -2779,9 +2801,6 @@ details.tc-att-body>summary::before{content:'▸ ';}details.tc-att-body[open]>su
   $('tc-rules').onclick=()=>{const box=$('tc-rules-box');box.hidden=!box.hidden;if(!box.hidden){$('tc-rules-text').value=team().rules||'';$('tc-rules-text').focus();}};
   $('tc-rules-cancel').onclick=()=>{$('tc-rules-box').hidden=true;};
   $('tc-rules-save').onclick=()=>act('teamRules',{rules:$('tc-rules-text').value},$('tc-rules-save')).then(()=>{$('tc-rules-box').hidden=true;}).catch(()=>{});
-  (()=>{const anchor=$('tc-rules');if(!anchor||$('tc-mode'))return;const sel=document.createElement('select');sel.id='tc-mode';sel.title='群聊里不 @ 人时谁来回复';sel.className=(anchor.className||'')+' tc-mode-sel';for(const [v,t] of [['all','全员回复'],['council','合议'],['best','择优'],['leader','组长分派']]){const o=document.createElement('option');o.value=v;o.textContent=t;sel.append(o);}try{sel.value=team().mode||'all';}catch{}sel.onchange=()=>act('teamMode',{mode:sel.value},sel).catch(()=>{sel.value=team().mode||'all';});anchor.parentNode.insertBefore(sel,anchor);})();
-  /* review-switch-20261210: 「完成先验收」——后台执行的协作任务做完先进待验收；之前只有后台处理，界面上没有入口 */
-  (()=>{const anchor=$('tc-rules');if(!anchor||$('tc-review-req'))return;const lab=document.createElement('label');lab.className='tc-check tc-review-sw';lab.title='开启：后台执行的协作任务做完先进「待验收」，你点验收通过才算完成。关闭：做完直接算完成。对所有项目生效。';const cb=document.createElement('input');cb.type='checkbox';cb.id='tc-review-req';const sp=document.createElement('span');sp.textContent='完成先验收';lab.append(cb,sp);cb.checked=data?.nativeTaskReviewRequired===true;cb.onchange=()=>{const want=cb.checked;act('setNativeTaskReviewRequired',{required:want,expected_version:Number(data?.nativeTaskReviewVersion)||0},cb).then(()=>notice(want?'已开启：协作任务做完先进待验收。':'已关闭：协作任务做完直接算完成。')).catch(()=>{cb.checked=data?.nativeTaskReviewRequired===true;});};anchor.parentNode.insertBefore(lab,anchor);})();
   $('tc-clear').title='清空当前会话的聊天记录（再点一次确认）';let clearArmed=false;$('tc-clear').onclick=async()=>{if(!clearArmed){clearArmed=true;$('tc-clear').textContent='确认清空？';setTimeout(()=>{clearArmed=false;$('tc-clear').textContent='清空';},3000);return;}clearArmed=false;$('tc-clear').textContent='清空';await act('teamClearChat',{channel}).catch(()=>{});};
 
   // ---------- 总体 ----------
@@ -2805,7 +2824,7 @@ details.tc-att-body>summary::before{content:'▸ ';}details.tc-att-body[open]>su
   function render(value){
     const previous=data;data=value;clearChatRoots();if(previous&&previous.workspaceId!==data.workspaceId){wEdits={};closeWidgetEdit(false);closeWidgetPop();}applyEdits();if(previous&&previous.workspaceId!==data.workspaceId){localPos={};lastChatKey='';lastConvKey='';linkFrom=null;selectedEdge=null;channel='group';selection.clear();pendingLinks.clear();closeEditor();}
     if(!previous||previous.workspaceId!==data.workspaceId){const v=views[data.workspaceId];view=v&&Number.isFinite(v.k)&&Number.isFinite(v.x)&&Number.isFinite(v.y)?{x:v.x,y:v.y,k:v.k}:{x:0,y:0,k:1};canvasHooks.needFit=!v;remember();}
-    $('collaboration-content').hidden=false;{const rv=$('tc-review-req');if(rv&&document.activeElement!==rv)rv.checked=data.nativeTaskReviewRequired===true;}
+    $('collaboration-content').hidden=false;
     drawTeamPick();
     if(data.staff?.error)notice(data.staff.error,true);
     syncPages();
@@ -2864,7 +2883,7 @@ details.tc-att-body>summary::before{content:'▸ ';}details.tc-att-body[open]>su
   vb?.addEventListener('click',async e=>{e.preventDefault();e.stopPropagation();if(vBusy)return;vBusy=true;try{if(!vRec){const r=await act('teamVoice',{op:'start'});vRec=!!r?.recording;vPaint(vRec?'rec':'idle');}else{vPaint('busy');const r=await act('teamVoice',{op:'stop'});vRec=false;vPaint('idle');if(r?.text)vInsert(r.text);}}catch{vRec=false;vPaint('idle');}finally{vBusy=false;}});
   vb?.addEventListener('contextmenu',e=>{e.preventDefault();e.stopPropagation();act('teamVoiceMenu',{x:e.clientX,y:e.clientY}).catch(()=>{});});
   window.addEventListener('keydown',e=>{if(e.key==='Escape'&&vRec&&!vBusy){vRec=false;vPaint('idle');act('teamVoice',{op:'cancel'}).catch(()=>{});}});
-  g('tc-popout')?.addEventListener('click',e=>{const t=g('tc-input');run('teamOpenChat',e.currentTarget,{text:t?.value||''});});})();
+})();
 })();
 
 /* canvas-console：团队协作 · 画布控制台（顶栏、画布分组/卡片/连线/预览、画布工具栏里的「找 AI」，以及顶栏「活动」页：变更·活动·浏览器）。
@@ -3542,7 +3561,7 @@ details.tc-att-body>summary::before{content:'▸ ';}details.tc-att-body[open]>su
   const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
   const P={file:'M4 1.5h5l3 3v10H4z M9 1.5v3h3',folder:'M1.5 3.5h4.5l1.5 1.5h7.5v8.5h-13.5z',root:'M1.5 3.5h4.5l1.5 1.5h7.5v8.5h-13.5z M5 9.5h6',files:'M5 1.5h5l3 3v8h-8z M10 1.5v3h3 M3 4v10.5h7',sel:'M2.5 3.5h11 M2.5 6.5h7 M2.5 9.5h11 M2.5 12.5h5',search:'M7 2.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9z M10.3 10.3l3.7 3.7',error:'M8 1.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13z M5.8 5.8l4.4 4.4 M10.2 5.8l-4.4 4.4',warning:'M8 1.8l6.7 12H1.3z M8 6.5v3.5 M8 11.8v.4',terminal:'M1.5 2.5h13v11h-13z M4 6l2.5 2L4 10 M8 10.5h4',check:'M3.5 8.5l3 3 6-7',newFile:'M4 1.5h5l3 3v10H4z M9 1.5v3h3 M8 8v4 M6 10h4',openFolder:'M1.5 13.5V3.5h4.5l1.5 1.5h6v2 M1.5 13.5l2-6h11.5l-2 6z',symbol:'M3 5l5-3 5 3v6l-5 3-5-3z M3 5l5 3 5-3 M8 8v6'};
   const ic=(k,c)=>'<svg class="ci'+(c?' '+c:'')+'" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><path d="'+P[k]+'"/></svg>';
-  const css=`.tcx{position:absolute;left:8px;bottom:calc(100% + 4px);width:min(440px,calc(100% - 16px));max-height:min(420px,70vh);display:flex;flex-direction:column;z-index:60;font-size:13px;color:var(--vscode-quickInput-foreground,var(--vscode-foreground));background:var(--ad-bg-menu,var(--vscode-quickInput-background,var(--vscode-editorWidget-background)));border:1px solid var(--ad-line-hover,rgba(255,255,255,.18));border-radius:var(--ad-radius-m,8px);box-shadow:var(--ad-shadow-menu,0 8px 24px rgba(0,0,0,.4));overflow:hidden}
+  const css=`.tcx{position:absolute;left:8px;bottom:calc(100% + 4px);width:min(440px,calc(100% - 16px));max-height:min(420px,70vh);display:flex;flex-direction:column;z-index:140;font-size:13px;color:var(--vscode-quickInput-foreground,var(--vscode-foreground));background:var(--ad-bg-menu,var(--vscode-quickInput-background,var(--vscode-editorWidget-background)));border:1px solid var(--ad-line-hover,rgba(255,255,255,.18));border-radius:var(--ad-radius-m,8px);box-shadow:var(--ad-shadow-menu,0 8px 24px rgba(0,0,0,.4));overflow:hidden}
 .tcx .ci{flex:none;width:16px;height:16px}.tcx .top{padding:8px 8px 6px;flex:none}
 .tcx .sb{display:flex;align-items:center;gap:6px;height:30px;padding:0 8px;background:var(--ad-bg-input,var(--vscode-input-background));color:var(--vscode-input-foreground);border:1px solid var(--ad-line-rest,transparent);border-radius:var(--ad-radius-s,6px);transition:border-color 80ms ease-out}
 .tcx .sb:hover,.tcx .sb:focus-within{border-color:var(--ad-line-hover,rgba(255,255,255,.18))}.tcx .sb .ci{opacity:.75}.tcx .sb input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:inherit;font:inherit;padding:0}.tcx .sb input::placeholder{color:var(--vscode-input-placeholderForeground)}

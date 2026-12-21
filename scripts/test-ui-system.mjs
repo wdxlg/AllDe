@@ -598,3 +598,53 @@ test("titlebar CommandCenter page buttons preload custom AllDe icon glyphs synch
   assert.ok(mod1476.includes("registerWorkbenchContribution2(AllDePageToggleController.ID, AllDePageToggleController, WorkbenchPhase.BlockRestore)"), "AllDePageToggleController must initialize at BlockRestore");
   assert.ok(mod1476.includes('menu: [{ id: MenuId.CommandCenter, group: "navigation", order: 12, when: ContextKeyExpr.notEquals("config.allde.titleBar.buttons.tasks", false) }]'), "Tasks CommandCenter button must appear immediately alongside the other 8 page buttons without waiting for ChatContextKeys.enabled");
 });
+
+test("AllDe tooltips use Top-Layer popover and suppress behind open selects/menus with consistent z-index hierarchy", () => {
+  const preHtml = read("assets/resources/app/out/vs/workbench/contrib/webview/browser/pre/index.html");
+  const bridgeMjs = read("recovered/shared/allde-workbench-bridge.mjs");
+  const fbJs = read("recovered/standalone/resources/app/extensions/allde/media/floatball/panel.js");
+  const fbCss = read("assets/resources/app/extensions/allde/media/floatball/panel.css");
+  const mpJs = read("recovered/standalone/resources/app/extensions/allde/media/floatball/oc-model-picker.js");
+  const autoCss = read("assets/resources/app/extensions/allde/media/task-workbench/automation.css");
+  const collabCss = read("assets/resources/app/extensions/allde/media/task-workbench/collaboration-native.css");
+
+  assert.match(preHtml, /tipEl\.setAttribute\('popover',\s*'manual'\)/, "webview .ad-wv-tip must use popover='manual' Top Layer");
+  assert.match(preHtml, /select:open/, "webview tooltip must suppress when a select picker is open");
+  assert.match(preHtml, /\.ad-wv-tip:popover-open/, "webview tooltip CSS must style :popover-open");
+
+  assert.match(bridgeMjs, /tipNode\.setAttribute\("popover",\s*"manual"\)/, "workbench .ad-fluent-tooltip must use popover='manual' Top Layer");
+  assert.match(bridgeMjs, /select:open/, "workbench tooltip must suppress when a select picker is open");
+  assert.match(bridgeMjs, /\.ad-fluent-tooltip:popover-open/, "workbench tooltip CSS must style :popover-open");
+
+  assert.match(fbJs, /tipEl\.setAttribute\("popover",\s*"manual"\)/, "floatball .fb-tip must use popover='manual' Top Layer");
+  assert.match(fbJs, /select:open/, "floatball tooltip must suppress when a select picker is open");
+  assert.match(fbCss, /\.fb-tip:popover-open/, "floatball tooltip CSS must style :popover-open");
+
+  const zOf = (src, re, name) => {
+    const m = src.match(re);
+    assert.ok(m, `missing z-index for ${name}`);
+    return Number(m[1]);
+  };
+  const zMenu = zOf(collabCss, /\.tc-menu\s*\{[^}]*z-index:\s*(\d+)/, ".tc-menu");
+  const zCmenu = zOf(autoCss, /\.tc-cmenu,\s*\.tc-search\s*\{[^}]*z-index:\s*(\d+)/, ".tc-cmenu/.tc-search");
+  const zWpop = zOf(autoCss, /\.tc-wpop\s*\{[^}]*z-index:\s*(\d+)/, ".tc-wpop");
+  const zModal = zOf(collabCss, /\.tc-modal-backdrop\s*\{[^}]*z-index:\s*(\d+)/, ".tc-modal-backdrop");
+  const zPicker = zOf(mpJs, /position:fixed;z-index:(\d+)/, ".oc-mp");
+  const zFeedback = zOf(autoCss, /body\.tc-body \.tc-feedback:not\(:empty\)\s*\{[^}]*z-index:\s*(\d+)/, ".tc-feedback");
+  assert.ok(zCmenu > 80 && zWpop > 80, "canvas context menus & popups must stack above dragging canvas nodes (z-index: 80)");
+  assert.ok(zPicker > zModal && zModal > zMenu, "model picker must stack above modals and menus");
+  assert.ok(zFeedback > zModal, "feedback toasts must stack above modals and menus");
+});
+
+test("collaboration chat removes redundant mode/review/popout/session-persona/session-subagent controls while preserving member-level settings", () => {
+  const collabHtml = read("assets/resources/app/extensions/allde/media/task-workbench/collaboration.html");
+  const collabJs = read("recovered/standalone/resources/app/extensions/allde/media/task-workbench/collaboration.js");
+  const portsMjs = read("recovered/shared/collab-ports.mjs");
+
+  assert.doesNotMatch(collabHtml, /id="tc-popout"/, "collaboration.html must remove the #tc-popout button (keeping @team backend intact)");
+  assert.doesNotMatch(collabJs, /sel\.id='tc-mode'|cb\.id='tc-review-req'|sb\.id='tc-chip-sub'|pe\.id='tc-chip-persona'/, "collaboration.js must not inject removed mode, review-req, or session-level subagent/persona buttons");
+  const drawHeadFn = collabJs.slice(collabJs.indexOf("function drawChatHead()"), collabJs.indexOf("const PERM_MODES="));
+  assert.doesNotMatch(drawHeadFn, /位成员/, "collaboration.js drawChatHead must not render the 'X 位成员' subtitle");
+  assert.match(collabJs, /ws\.id='tc-chip-ws'[\s\S]*?pm\.id='tc-chip-perm'/, "collaboration.js must retain workspace and permission chips");
+  assert.match(portsMjs, /ADDABLE_PROVIDER_TYPES\s*=\s*\[\s*'doc',\s*'board',\s*'note'\s*\]/, "collab-ports.mjs must expose streamlined addable provider types (共享资料, 共享看板, 便签)");
+});
