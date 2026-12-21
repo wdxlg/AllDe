@@ -254,7 +254,7 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
             <div class="setting-line compact-line" id="nodeAccelBar">
               <div>
                 <strong><span id="nodeAccelTitle">跨境节点自动择优</span></strong>
-                <p id="nodeAccelDesc">导入节点后，连接、部署与隧道将自动并发测速并选用握手最快的节点，中断自动切换次快节点。</p>
+                <p id="nodeAccelDesc">自动同步节点池并选用最快线路，抖动自动切换。</p>
               </div>
               <div class="row">
                 <button id="btnRetestFastNode" class="sm ghost hidden" type="button">${ICONS.refresh}<span>重新择优</span></button>
@@ -481,7 +481,7 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
               <button class="sm ghost" type="button" data-cloud-action="envPull">${ICONS.download}<span>拉回本机</span></button>
             </div>
           </div>
-          <p class="sync-env-desc">同步规则中心、人设库、~/.allde/rules、~/.allde/skills、AGENTS.md 及 MCP / 模型配置，让云端 AllDe 与本机一致。</p>
+          <p class="sync-env-desc">同步本机规则、人设、Skills 与模型配置到云端。</p>
           <code id="envSyncInfo" class="sync-env-code">云端环境：未连接</code>
         </div>
 
@@ -493,7 +493,7 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
               <button class="sm ghost" type="button" data-cloud-action="restore">从云端恢复</button>
             </div>
           </div>
-          <p class="sync-env-desc">在本地用自定义口令（AES-256-GCM）加密备份全局聊天库与偏好设置到当前节点，换电脑后凭同一口令恢复。</p>
+          <p class="sync-env-desc">使用自定义口令（AES-256-GCM）加密备份全局对话与偏好设置。</p>
           <code id="vaultNodeHint" class="sync-env-code">目标节点：未选择</code>
         </div>
       </div>
@@ -509,62 +509,67 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
   </div>
 
   <!-- ======================================================================
-       TAB 3: 常驻工作台（24h 服务器挂机 + 电脑与手机网页共用遥控）
+       TAB 3: 常驻工作台（极简无废话单卡控制台：一键部署启动 + 自愈打开页面）
        ====================================================================== -->
-  <div id="pane-resident" class="pane pane-scroll" role="tabpanel">
-    <div class="cw-sheet">
-      <div class="continuity-hint">
-        <strong>什么时候用「常驻工作台」？</strong>
-        在「服务器」页切换到云端时，由电脑端桌面连接云端宿主，适合日常开发；如果你希望<strong>关掉电脑后多步 AI 工具任务与子智能体继续运行，并用电脑/手机浏览器共同查看与审批</strong>，则在服务器上部署这里的常驻工作台。
+  <div id="pane-resident" class="pane pane-col" role="tabpanel">
+    <div class="cw-pane-head">
+      <span class="cw-pane-title">${ICONS.cloud}<span>常驻工作台</span></span>
+      <span id="resStatusTag" class="tag">待检测</span>
+      <span id="resTargetNode" class="muted mono"></span>
+      <span class="cw-spacer"></span>
+      <div class="row">
+        <button id="btnResOpen" class="sm" type="button" data-cloud-action="residentOpen">${ICONS.external}<span>打开页面</span></button>
+        <button id="btnResDeploy" class="primary sm" type="button" data-cloud-action="residentDeploy">${ICONS.bolt}<span>一键部署并启动</span></button>
+        <button id="btnResRestart" class="sm ghost" type="button" data-cloud-action="residentRestart" title="重启常驻服务">${ICONS.refresh}<span>重启</span></button>
+        <button id="btnResStop" class="sm ghost" type="button" data-cloud-action="residentStop" title="停止常驻服务">${ICONS.stop}<span>停止</span></button>
+        <button id="btnResCheck" class="icon-btn sm" type="button" data-cloud-action="residentStatus" title="刷新状态" aria-label="刷新状态">${ICONS.refresh}</button>
       </div>
+    </div>
 
-      <div class="cw-section">
-        <div class="cw-section-head">
-          <span class="cw-sec-label"><span class="step-badge">01</span>部署工作台到服务器</span>
-          <button class="sm ghost" type="button" data-cloud-action="residentHelp">查看完整部署说明</button>
-        </div>
-        <div class="setting-line">
-          <div>
-            <strong>Linux SSH 部署 / 更新</strong>
-            <p>使用「服务器」页当前选中的 Linux SSH 节点（支持 root 自动创建并隔离 allde 专用账号，自动补齐 Node 22 / Xvfb / 1.136.1 基础运行时）组装 ~/allde-resident；升级不会强行中断正在运行的任务。</p>
+    <div class="cw-pane-body">
+      <div class="cw-form-max">
+        <div class="sync-env-card">
+          <div class="grid2">
+            <div class="field">
+              <label for="resProjectDir">远端项目目录</label>
+              <input id="resProjectDir" type="text" value="/home/allde/workspace" placeholder="/home/allde/workspace">
+            </div>
+            <div class="field">
+              <label for="resAccessKeyHint">访问口令（打开页面时自动复制到剪贴板）</label>
+              <div class="input-row">
+                <input id="resAccessKeyHint" type="text" readonly value="点击「打开页面」自动复制，或手动复制">
+                <button id="btnResCopyKey" class="sm" type="button" data-cloud-action="residentCopyKey">${ICONS.key}<span>复制口令</span></button>
+              </div>
+            </div>
           </div>
-          <button class="primary" type="button" data-cloud-action="residentDeploy">SSH 部署 / 更新</button>
+
+          <details class="cw-details">
+            <summary>高级选项（独立 HTTPS 域名 / 导出离线包）</summary>
+            <div class="cw-details-body">
+              <div class="grid2">
+                <div class="field">
+                  <label for="resHttpsOrigin">独立 HTTPS 域名（可选，留空默认走 SSH 加密隧道）</label>
+                  <input id="resHttpsOrigin" type="text" placeholder="https://ide.example.com">
+                </div>
+                <div class="field">
+                  <label>离线工具</label>
+                  <div class="row">
+                    <button class="sm" type="button" data-cloud-action="residentKit">导出离线包</button>
+                    <button class="sm ghost" type="button" data-cloud-action="residentHelp">部署文档</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </details>
         </div>
-        <div class="setting-line">
-          <div>
-            <strong>导出离线部署包（Windows 完整桌面 / Linux 组装包）</strong>
-            <p>Windows 云服务器推荐直接导出 Windows 完整部署包运行；导出包不含本机账号、项目与聊天记录。</p>
+
+        <div id="resLogWrap" class="cw-section">
+          <div class="cw-section-head">
+            <span class="cw-sec-label">${ICONS.terminal}<span>执行输出</span></span>
           </div>
-          <button type="button" data-cloud-action="residentKit">导出部署包</button>
+          <div id="jobSummary" class="logbox" role="status" aria-live="polite">就绪。首次使用点「一键部署并启动」；若服务器已部署，直接点「打开页面」即可自愈唤醒并在浏览器打开。</div>
         </div>
       </div>
-
-      <div class="cw-section">
-        <div class="cw-sec-label"><span class="step-badge">02</span>启用常驻与检查状态</div>
-        <div class="setting-line">
-          <div>
-            <strong>systemd 常驻托管与健康检查</strong>
-            <p>一键注册并启动 systemd 后台常驻服务（Xvfb 虚拟显示 + 自动开启 linger 离线保活），启动后即可通过下方入口连接。</p>
-          </div>
-          <div class="row">
-            <button type="button" data-cloud-action="residentEnable">启用常驻</button>
-            <button class="ghost" type="button" data-cloud-action="residentStatus">检查状态</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="cw-section">
-        <div class="cw-sec-label"><span class="step-badge">03</span>电脑与手机共用入口</div>
-        <div class="setting-line">
-          <div>
-            <strong>打开服务器上的常驻工作台（/web/?lite=1）</strong>
-            <p>默认自动建立本机 SSH 加密转发并复制 48 位访问口令到剪贴板，浏览器打开直接粘贴登录；也可配置独立 HTTPS 域名供电脑与手机共用。</p>
-          </div>
-          <button class="primary" type="button" data-cloud-action="residentOpen">${ICONS.external}<span>打开工作台</span></button>
-        </div>
-      </div>
-
-      <div id="jobSummary" class="ledger" role="status" aria-live="polite"></div>
     </div>
   </div>
 </div>
@@ -592,26 +597,36 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
   let noticeTimer = 0;
 
   const cloudActions = [...document.querySelectorAll('[data-cloud-action]')];
+  let resStatusFetchedForProfile = '';
   cloudActions.forEach((button) => button.addEventListener('click', () => {
     const action = button.dataset.cloudAction;
     cloudActions.forEach((b) => { b.disabled = true; });
     if (action === 'envPush' || action === 'envPull' || action === 'backup' || action === 'restore') {
       $('syncLedger').textContent = '处理中…';
     } else if (action && action.startsWith('resident')) {
-      $('jobSummary').textContent = '处理中…';
+      $('jobSummary').textContent = '正在执行…';
     }
-    vscode.postMessage({ type: 'continuity', action, profileId: lastState?.profileId });
+    vscode.postMessage({
+      type: 'continuity',
+      action,
+      profileId: lastState?.profileId,
+      projectDir: $('resProjectDir') ? $('resProjectDir').value.trim() : '',
+      httpsOrigin: $('resHttpsOrigin') ? $('resHttpsOrigin').value.trim() : ''
+    });
   }));
   window.addEventListener('message', (event) => {
     if (event.data?.type !== 'continuityDone') return;
     cloudActions.forEach((b) => { b.disabled = false; });
-    if (event.data.profileId === lastState?.profileId) {
+    if (!event.data.profileId || event.data.profileId === lastState?.profileId) {
       const act = event.data.action || '';
       const txt = event.data.summary || '';
       if (act === 'envPush' || act === 'envPull' || act === 'backup' || act === 'restore') {
         $('syncLedger').textContent = txt;
       } else if (act.startsWith('resident')) {
-        $('jobSummary').textContent = txt;
+        if (txt) {
+          $('jobSummary').textContent = txt;
+          showNotice('ok', txt);
+        }
       } else if (txt) {
         showNotice('ok', txt);
       }
@@ -632,6 +647,10 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
       b.setAttribute('aria-current', on ? 'page' : 'false');
     });
     document.querySelectorAll('.pane').forEach((p) => p.classList.toggle('active', p.id === 'pane-' + name));
+    if (name === 'resident' && lastState?.sshHost && resStatusFetchedForProfile !== lastState.profileId) {
+      resStatusFetchedForProfile = lastState.profileId;
+      vscode.postMessage({ type: 'continuity', action: 'residentStatus', profileId: lastState.profileId });
+    }
   }
   document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
 
@@ -1078,8 +1097,32 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
     lastState = state;
     if ($('jobSummary').dataset.profile !== state.profileId) {
       $('jobSummary').dataset.profile = state.profileId;
-      $('jobSummary').textContent = '';
+      $('jobSummary').textContent = '就绪。首次使用点「一键部署并启动」；若服务器已部署，直接点「打开页面」即可自愈唤醒并在浏览器打开。';
       $('syncLedger').textContent = '';
+      const defUser = (state.sshUser || 'root') === 'root' ? 'allde' : state.sshUser;
+      if (document.activeElement !== $('resProjectDir')) {
+        $('resProjectDir').value = '/home/' + defUser + '/workspace';
+      }
+    }
+    $('resTargetNode').textContent = state.sshHost ? ((state.sshUser || 'root') + '@' + state.sshHost + ':' + (state.sshPort || 22)) : '未配置服务器';
+    const rs = state.resident;
+    if (rs && rs.profileId === state.profileId) {
+      if (rs.running) {
+        $('resStatusTag').textContent = '运行中 · :' + (rs.port || 17891);
+        $('resStatusTag').className = 'tag ok';
+      } else if (rs.installed) {
+        $('resStatusTag').textContent = '已部署 · 待唤醒';
+        $('resStatusTag').className = 'tag warn';
+      } else {
+        $('resStatusTag').textContent = '未部署';
+        $('resStatusTag').className = 'tag';
+      }
+      if (rs.folder && document.activeElement !== $('resProjectDir')) $('resProjectDir').value = rs.folder;
+      if (rs.origin && document.activeElement !== $('resHttpsOrigin')) $('resHttpsOrigin').value = rs.origin;
+      if (rs.hasKey) $('resAccessKeyHint').value = '48 位私有口令已就绪（点「打开页面」或右侧按钮自动复制）';
+    } else {
+      $('resStatusTag').textContent = state.sshHost ? '待检测' : '未配置';
+      $('resStatusTag').className = 'tag';
     }
     $('releasePair').textContent = (state.profileName || '当前节点') + '  ·  桌面 ' + (state.localBuild || '未标记') + '  /  云端 ' + (String(state.health?.desktopBuild || '').slice(0, 10) || '未识别');
     $('followBuild').textContent = state.followBuild ? '已开启 · 关闭' : '开启';
@@ -1170,16 +1213,16 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
       $('btnRetestFastNode').classList.remove('hidden');
       if (pa.selectedNode) {
         const latTxt = pa.selectedLatencyMs ? (' (' + pa.selectedLatencyMs + ' ms)') : '';
-        $('nodeAccelTitle').textContent = '最快节点加速已就绪 · 当前选用「' + pa.selectedNode + '」' + latTxt;
-        $('nodeAccelDesc').textContent = '已导入 ' + (pa.importedNodeCount || 0) + ' 个节点 · 部署、加密隧道与同步自动走最快节点，网络波动时自动切换次快节点。';
+        $('nodeAccelTitle').textContent = '最快节点已就绪 · 「' + pa.selectedNode + '」' + latTxt;
+        $('nodeAccelDesc').textContent = '已同步 ' + (pa.importedNodeCount || 0) + ' 个节点 · 自动走最快线路，抖动自动切换。';
       } else {
-        $('nodeAccelTitle').textContent = '已导入 ' + (pa.importedNodeCount || 0) + ' 个代理节点 · 连接时自动并发测速择优';
-        $('nodeAccelDesc').textContent = '点击「一键部署并连接」或右侧「重新择优」，将自动实测目标服务器 SSH 握手延迟并选用最快节点。';
+        $('nodeAccelTitle').textContent = '已就绪 ' + (pa.importedNodeCount || 0) + ' 个节点 · 连接自动择优';
+        $('nodeAccelDesc').textContent = '部署或连接时自动实测 SSH 延迟并锁定最快节点。';
       }
     } else {
       $('btnRetestFastNode').classList.add('hidden');
-      $('nodeAccelTitle').textContent = '跨境节点自动择优（未导入节点 · 当前复用系统代理）';
-      $('nodeAccelDesc').textContent = '支持一键导入本机 v2rayN 目录、Clash 目录、订阅链接或分享链接；导入后云服务器将自动避开拥塞节点并选用最快线路。';
+      $('nodeAccelTitle').textContent = '跨境节点自动择优（当前走系统代理）';
+      $('nodeAccelDesc').textContent = '支持一键导入 v2rayN / Clash / 订阅节点，自动避开慢线路。';
     }
 
     // Telemetry & Environment Sync status
@@ -1369,6 +1412,23 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
     if (msg.type === 'state') applyState(msg.payload);
     if (msg.type === 'notice') showNotice(msg.kind, msg.text);
     if (msg.type === 'deployLog') appendDeployLog(msg.line, !!msg.clear);
+    if (msg.type === 'residentLog') {
+      const el = $('jobSummary');
+      if (String(msg.line || '').startsWith('[上传进度]') && el.textContent) {
+        const lines = el.textContent.split('\\n');
+        if (lines.length && lines[lines.length - 1].startsWith('[上传进度]')) {
+          lines[lines.length - 1] = msg.line;
+          el.textContent = lines.join('\\n');
+        } else {
+          el.textContent += '\\n' + msg.line;
+        }
+      } else if (el.textContent === '正在执行…' || el.textContent.startsWith('就绪。')) {
+        el.textContent = msg.line;
+      } else {
+        el.textContent += (el.textContent ? '\\n' : '') + msg.line;
+      }
+      el.scrollTop = el.scrollHeight;
+    }
     if (msg.type === 'deployDone') setBusy(false);
     if (msg.type === 'pickedKey' && msg.path) { $('sshKeyPath').value = msg.path; }
   });
@@ -1418,8 +1478,15 @@ function createPanelController(vscode, handlers) {
 				if (msg.type === 'ready') await handlers.pushState();
 				else if (msg.type === 'continuity') {
 					let summary = '';
-					try { summary = await handlers.continuity(msg); }
-					finally { post({ type: 'continuityDone', action: msg.action, summary, profileId: msg.profileId }); }
+					try {
+						summary = await handlers.continuity(msg);
+					} catch (cErr) {
+						const errTxt = '✖ ' + (cErr && cErr.message ? cErr.message : String(cErr));
+						post({ type: 'residentLog', line: errTxt });
+						post({ type: 'notice', kind: 'err', text: cErr && cErr.message ? cErr.message : String(cErr) });
+					} finally {
+						post({ type: 'continuityDone', action: msg.action, summary, profileId: msg.profileId });
+					}
 				}
 				else if (msg.type === 'selectProfile') await handlers.selectProfile(msg);
 				else if (msg.type === 'createProfile') await handlers.createProfile(msg);
@@ -1468,6 +1535,7 @@ function createPanelController(vscode, handlers) {
 		updateState: (payload) => post({ type: 'state', payload }),
 		notify: (kind, text) => post({ type: 'notice', kind, text }),
 		deployLog: (line, clear = false) => post({ type: 'deployLog', line, clear }),
+		residentLog: (line) => post({ type: 'residentLog', line }),
 		deployDone: () => post({ type: 'deployDone' }),
 		dispose: () => { try { panel?.dispose(); } catch { } panel = null; }
 	};

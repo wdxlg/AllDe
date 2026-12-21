@@ -67,9 +67,35 @@ function run(c, supervise = false) {
   env.ALLDE_AUTOMATION_HOME = path.join(home, 'automation');
   env.ALLDE_RESIDENT_HOME = home;
   for (const p of [data, path.join(data,'extensions'), path.join(data,'user-data'), env.ALLDE_AUTOMATION_HOME]) fs.mkdirSync(p, { recursive:true, mode:0o700 });
+  // Ensure headless profile never blocks on invisible Workspace Trust / update modals under Xvfb
+  try {
+    const userSettingsDir = path.join(data, 'user-data', 'User');
+    fs.mkdirSync(userSettingsDir, { recursive: true, mode: 0o700 });
+    const settingsFile = path.join(userSettingsDir, 'settings.json');
+    let cur = {};
+    if (fs.existsSync(settingsFile)) {
+      try { cur = JSON.parse(fs.readFileSync(settingsFile, 'utf8')) || {}; } catch { cur = {}; }
+    }
+    const defaults = {
+      'security.workspace.trust.enabled': false,
+      'security.workspace.trust.startupPrompt': 'never',
+      'window.restoreWindows': 'none',
+      'update.mode': 'none',
+      'telemetry.telemetryLevel': 'off'
+    };
+    let changed = false;
+    for (const [k, v] of Object.entries(defaults)) {
+      if (cur[k] !== v) { cur[k] = v; changed = true; }
+    }
+    if (changed || !fs.existsSync(settingsFile)) {
+      fs.writeFileSync(settingsFile, JSON.stringify(cur, null, 2) + '\n', { mode: 0o600 });
+    }
+  } catch {}
   // Keep native workbench services/timers active when the virtual display is occluded.
+  // On Linux under dedicated non-root account + Xvfb, pass --no-sandbox & --disable-dev-shm-usage
+  // so Ubuntu 24.04+ apparmor_restrict_unprivileged_userns=1 never aborts Chromium with SIGTRAP.
   const linuxHeadlessFlags = process.platform === 'linux'
-    ? ['--disable-gpu', '--password-store=basic']
+    ? ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--password-store=basic']
     : [];
   const args = ['--new-window', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
     '--disable-backgrounding-occluded-windows', ...linuxHeadlessFlags, '--user-data-dir', path.join(data,'user-data'),

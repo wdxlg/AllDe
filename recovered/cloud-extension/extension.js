@@ -119,6 +119,7 @@ function activate(context) {
 	let lastHealthError = '';
 	let lastGithub = null;
 	let lastGithubRepoOverride = '';
+	let lastResident = null;
 
 	const statusItem = vscode.window.createStatusBarItem('allde.cloud.status', vscode.StatusBarAlignment.Left, 95);
 	statusItem.name = 'AllDe 云服务器';
@@ -244,7 +245,8 @@ function activate(context) {
 			health: lastHealth,
 			healthError: lastHealthError,
 			sync: activeSync ? activeSync.getStatus() : null,
-			github: lastGithub
+			github: lastGithub,
+			resident: lastResident
 		};
 	}
 
@@ -295,7 +297,8 @@ function activate(context) {
 			health: lastHealth,
 			healthError: lastHealthError,
 			sync: activeSync ? activeSync.getStatus() : null,
-			github: lastGithub
+			github: lastGithub,
+			resident: lastResident
 		};
 	}
 
@@ -661,45 +664,40 @@ function activate(context) {
 	// ---- 3. All-in-One Control Panel ----
 	const panel = createPanelController(vscode, {
 		getInitialState: () => buildSyncUiState(),
-		continuity: async ({ action, profileId }) => {
-			if (['residentDeploy', 'residentEnable', 'residentStatus', 'residentKit'].includes(action)) {
+		continuity: async (msg) => {
+			const { action, profileId, projectDir, httpsOrigin } = msg || {};
+			if (['residentDeploy', 'residentEnable', 'residentRestart', 'residentStop', 'residentStatus', 'residentCopyKey', 'residentOpen', 'residentKit'].includes(action)) {
 				const id = activeProfileId();
 				if (profileId && profileId !== id) throw Error('服务器配置已切换，请刷新后重试');
-				return require('./lib/resident-deploy.js').manage(vscode, store, id, action, {
-					resolveFastestNodeCfg: (c) => cloudNodeSelector.resolveFastestNodeCfg(c)
+				const res = await require('./lib/resident-deploy.js').manage(vscode, store, id, action, {
+					resolveFastestNodeCfg: (c) => cloudNodeSelector.resolveFastestNodeCfg(c),
+					projectDir,
+					httpsOrigin,
+					onLog: (line) => {
+						log(`[resident] ${line}`);
+						panel.residentLog(line);
+					}
 				});
+				if (res && typeof res === 'object') {
+					lastResident = {
+						profileId: id,
+						installed: Boolean(res.installed),
+						running: Boolean(res.running),
+						port: res.port || 17891,
+						folder: res.folder || projectDir || '',
+						origin: res.origin || httpsOrigin || '',
+						account: res.account || '',
+						hasKey: Boolean(res.hasKey)
+					};
+					await pushPanelState();
+					return res.summary || '已完成';
+				}
+				return String(res || '');
 			}
 			if (action === 'residentHelp') {
 				const guide = path.resolve(vscode.env.appRoot, '../../cloud-server/resident/RESIDENT.md');
 				await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(vscode.Uri.file(guide)));
-				return '已打开常驻工作台部署说明';
-			}
-			if (action === 'residentOpen') {
-				const pidNow = activeProfileId();
-				const key = 'resident.origin.' + pidNow;
-				const validate = value => {
-					try {
-						const u = new URL(value.trim());
-						if (!u.username && !u.password && !u.search && !u.hash && ['/', '/web', '/web/'].includes(u.pathname) &&
-							(u.protocol === 'https:' || (u.protocol === 'http:' && u.hostname === '127.0.0.1' && u.port))) return;
-					} catch {}
-					return '请输入独立 HTTPS 站点或本机 127.0.0.1 转发地址，不要包含密码或参数';
-				};
-				const value = await vscode.window.showInputBox({
-					title: '连接服务器常驻工作台',
-					prompt: '默认自动建立本机 127.0.0.1:17891 SSH 加密隧道并复制访问口令到剪贴板；若配置了独立 HTTPS 域名也可填写。',
-					value: context.globalState.get(key, 'http://127.0.0.1:17891'),
-					ignoreFocusOut: true,
-					validateInput: validate
-				});
-				if (!value || validate(value)) return '未连接';
-				const origin = new URL(value.trim()).origin;
-				const accessNote = await require('./lib/resident-deploy.js').prepareResidentLocalAccess(vscode, store, pidNow, origin, {
-					resolveFastestNodeCfg: (c) => cloudNodeSelector.resolveFastestNodeCfg(c)
-				});
-				if (!await vscode.env.openExternal(vscode.Uri.parse(origin + '/web/?lite=1'))) throw Error('无法打开浏览器');
-				await context.globalState.update(key, origin);
-				return accessNote || '已请求浏览器打开常驻工作台，请登录并确认项目';
+				return '已打开部署说明';
 			}
 			const pid = activeProfileId();
 			if (profileId !== pid) throw new Error('服务器选择已变化，请刷新');
@@ -744,9 +742,11 @@ function activate(context) {
 		selectProfile: async (msg) => {
 			if (!msg.profileId) return;
 			sshTunnel.stopTunnel();
+			stopResidentTunnel();
 			store.setActiveProfile(msg.profileId);
 			lastHealth = null;
 			lastHealthError = '';
+			lastResident = null;
 			await pushPanelState();
 			const profile = store.getProfile(msg.profileId);
 			const token = await store.getToken(msg.profileId);
