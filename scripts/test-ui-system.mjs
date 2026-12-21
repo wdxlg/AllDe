@@ -563,21 +563,29 @@ test("full-stack 38px toolbar unification, 5-way oc-mp model picker parity, tab 
   }
 });
 
-test("collaboration members view uses Master-Detail Bento split, sticky form footer, unified permissions, and gated subagent controls", () => {
+test("collaboration members view uses Master-Detail split, minimal single-card form, and Chat-parity subagent menu", () => {
   const collabHtml = read("assets/resources/app/extensions/allde/media/task-workbench/collaboration.html");
   const collabCss = read("assets/resources/app/extensions/allde/media/task-workbench/collaboration-native.css");
   const collabJs = read("recovered/standalone/resources/app/extensions/allde/media/task-workbench/collaboration.js");
 
   assert.match(collabHtml, /class="tc-mfilter"/, "collaboration.html must render dedicated search & filter strip in member master sidebar");
   assert.match(collabHtml, /class="tc-form-body"/, "collaboration.html #tc-form must separate scrollable .tc-form-body from sticky header & footer");
-  assert.match(collabHtml, /class="tc-mcard tc-identity-card"/, "collaboration.html must group avatar, enable switch, name, role, and model into .tc-identity-card");
-  assert.doesNotMatch(collabHtml, /<details[^>]*>\s*<summary>\s*权限\s*<\/summary>/, "collaboration.html must not render a duplicate standalone <details><summary>权限</summary> alongside 工具与权限");
+  assert.match(collabHtml, /class="tc-mcard tc-member-sheet"/, "collaboration.html must group minimal member settings into a single .tc-member-sheet card");
+  assert.match(collabHtml, /class="tc-chatlike-bar"[\s\S]*?id="tc-model-btn"[\s\S]*?id="tc-model-cfg"[\s\S]*?id="tc-sub-btn"/, "collaboration.html must render Chat-parity model + config + subagent bar");
+  assert.match(collabHtml, /id="tc-prompt"/, "collaboration.html must use a single unified responsibility & prompt textarea");
+  assert.match(collabHtml, /id="tc-readonly"/, "collaboration.html must expose a lightweight read-only mode switch");
+  assert.doesNotMatch(collabHtml, /id="tc-custom"|id="tc-allow-sub"|id="tc-paths"|id="tc-shell"|id="tc-enabled"/, "collaboration.html must not render legacy bloated member accordions or duplicate permission fields");
 
   assert.match(collabCss, /#page-members\s+\.tc-mmain\s*\{[\s\S]*?flex:\s*0\s+0\s+clamp\(296px,\s*32%,\s*384px\)/, "collaboration-native.css must size .tc-mmain as a responsive Master-Detail sidebar");
-  assert.match(collabCss, /#page-members\s+#tc-avatar-pick\s*\{[\s\S]*?white-space:\s*nowrap/, "collaboration-native.css #tc-avatar-pick must never truncate its label");
+  assert.match(collabCss, /#page-members\s+\.tc-chatlike-bar\s*\{/, "collaboration-native.css must style the unified Chat-parity model & subagent bar");
+  assert.match(collabCss, /\.tc-menu-switch\s*\{/, "collaboration-native.css must style inline toggle switches inside tcMenu for Chat-parity subagent controls");
   assert.match(collabCss, /#page-members\s+\.tc-drawer-actions\s*\{[\s\S]*?flex:\s*none/, "collaboration-native.css .tc-drawer-actions must stay pinned at the bottom of .tc-mpanel");
 
-  assert.match(collabJs, /const noParams=curKind==='mcp'\|\|\(parHidden&&cfgHidden\);\s*s3\.hidden=noParams;/, "collaboration.js must hide empty 模型参数 section when model exposes neither concurrency nor extra config");
-  assert.match(collabJs, /const setSubOpen=open=>\{if\(subExtra\)subExtra\.hidden=!open;/, "collaboration.js must hide subagent depth/model fields when allowSubagents switch is off");
+  assert.match(collabJs, /async function openSubagentMenu\(anchor/, "collaboration.js must provide shared Chat-parity openSubagentMenu");
+  const subMenuFn = collabJs.slice(collabJs.indexOf("async function openSubagentMenu("), collabJs.indexOf("// ---------- 成员编辑"));
+  for (const label of ["允许使用子代理", "最大递归深度", "同时运行上限", "子代理模型", "子代理模型配置", "模型工具", "配置", "管理子代理…"]) {
+    assert.ok(subMenuFn.includes(label), `openSubagentMenu must expose Main Chat subagent menu item: ${label}`);
+  }
+  assert.match(collabJs, /function isMemberReadOnly\(m\)/, "collaboration.js must map lightweight read-only toggle cleanly");
   assert.match(collabJs, /function memberModelInfo\(m\)/, "collaboration.js member list must display full model names and availability status without 22-char hard truncation");
 });

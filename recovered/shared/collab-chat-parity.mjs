@@ -1538,6 +1538,10 @@ export async function generateCollabAiTitle(modelRefOrOpts, userPromptArg) {
 // 7. Subagent Options Normalization (matching Main Chat dsh-subagents)
 // ---------------------------------------------------------------------------
 const COLLAB_SUBAGENT_MODE_KEYS = new Set(['follow', 'custom_only', 'custom_and_follow', 'auto']);
+function normalizeProfileOverrides(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  return Object.fromEntries(Object.entries(raw).filter(([id, on]) => /^[A-Za-z0-9_-]{4,64}$/.test(id) && typeof on === 'boolean'));
+}
 export function normalizeCollabSubagentOptions(raw) {
   const obj = raw && typeof raw === 'object' ? raw : {};
   const modeKey = COLLAB_SUBAGENT_MODE_KEYS.has(obj.modelMode) ? obj.modelMode : (!obj.modelMode && !obj.model?.id && obj.allowModelChoice === true ? 'auto' : '');
@@ -1548,10 +1552,11 @@ export function normalizeCollabSubagentOptions(raw) {
   const modelConfigSummary = fixed && typeof obj.modelConfigSummary === 'string' ? obj.modelConfigSummary.trim().slice(0, 120) : '';
   return {
     enabled: obj.enabled !== false,
-    maxDepth: Number.isInteger(obj.maxDepth) ? Math.min(5, Math.max(1, obj.maxDepth)) : 1,
-    maxActive: Number.isInteger(obj.maxActive) ? Math.min(16, Math.max(1, obj.maxActive)) : 3,
+    maxDepth: Number.isSafeInteger(obj.maxDepth) && obj.maxDepth >= 1 ? Math.min(16, obj.maxDepth) : 1,
+    maxActive: Number.isSafeInteger(obj.maxActive) && obj.maxActive >= 0 ? Math.min(64, obj.maxActive) : 0,
     modelMode: modeKey || (fixed ? 'fixed' : 'follow'),
     toolRoutes: obj.toolRoutes && typeof obj.toolRoutes === 'object' && !Array.isArray(obj.toolRoutes) ? obj.toolRoutes : {},
+    profileEnabled: normalizeProfileOverrides(obj.profileEnabled),
     model: fixed
       ? { vendor: String(obj.model.vendor || 'allde'), id: String(obj.model.id), name: String(obj.model.name || obj.model.id) }
       : null,
@@ -1567,7 +1572,7 @@ export function normalizeCollabSubagentOptions(raw) {
 // 与原生对话共享按类型选工具的逻辑；显式选模解析失败时不允许静默回退。
 async function buildEngineSubagentProfiles(engine, opts) {
   let list = [];
-  try { list = await vscode.commands.executeCommand('allde.subagentProfiles.list', true, opts.toolRoutes); } catch {}
+  try { list = await vscode.commands.executeCommand('allde.subagentProfiles.list', true, opts.toolRoutes, opts.profileEnabled); } catch {}
   if (!Array.isArray(list) || !list.length) return {};
   const out = [];
   const useCustomProfileModels = opts.enabled && (opts.modelMode === 'custom_only' || opts.modelMode === 'custom_and_follow' || opts.modelMode === 'auto');
