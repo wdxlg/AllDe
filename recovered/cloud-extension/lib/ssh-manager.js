@@ -412,18 +412,31 @@ function buildProxyBridgeSource(cfgObj) {
 	"let committedSock = null;",
 	"let activeTrySock = null;",
 	"let stdinEnded = false;",
+	"let remoteClosing = false;",
+	"let exitTimer = null;",
 	"const clientInitChunks = [];",
+	"function scheduleGracefulExit(ms) {",
+	"  if (stdinEnded) process.exit(0);",
+	"  if (!exitTimer) { exitTimer = setTimeout(() => process.exit(0), ms); if (exitTimer.unref) exitTimer.unref(); }",
+	"}",
 	"process.stdin.on('data', (chunk) => {",
 	"  if (committedSock) {",
-	"    if (!committedSock.write(chunk)) process.stdin.pause();",
+	"    if (!remoteClosing && committedSock.writable && !committedSock.destroyed) {",
+	"      try { if (!committedSock.write(chunk)) process.stdin.pause(); } catch {}",
+	"    }",
 	"  } else {",
 	"    if (clientInitChunks.length < 64) clientInitChunks.push(chunk);",
 	"    if (activeTrySock && activeTrySock.tunnelHandshakeDone && !activeTrySock.destroyed) {",
-	"      activeTrySock.write(chunk);",
+	"      try { activeTrySock.write(chunk); } catch {}",
 	"    }",
 	"  }",
 	"});",
-	"process.stdin.on('end', () => { stdinEnded = true; if (committedSock) { try { committedSock.end(); } catch {} } });",
+	"process.stdin.on('end', () => {",
+	"  stdinEnded = true;",
+	"  if (committedSock && !committedSock.destroyed) { try { committedSock.end(); } catch {} }",
+	"  if (remoteClosing) process.exit(0);",
+	"});",
+	"process.stdin.on('close', () => { stdinEnded = true; if (remoteClosing) process.exit(0); });",
 	"process.stdin.on('error', () => process.exit(0));",
 	"process.stdout.on('error', () => process.exit(0));",
 	"",
@@ -432,23 +445,30 @@ function buildProxyBridgeSource(cfgObj) {
 	"  activeTrySock = null;",
 	"  sock.setTimeout(0);",
 	"  try { sock.setNoDelay(true); sock.setKeepAlive(true, 10000); } catch {}",
-	"  sock.on('drain', () => process.stdin.resume());",
-	"  process.stdout.on('drain', () => sock.resume());",
+	"  sock.on('drain', () => { if (!remoteClosing) process.stdin.resume(); });",
+	"  process.stdout.on('drain', () => { if (!sock.destroyed) sock.resume(); });",
 	"  if (initialServerData && initialServerData.length) {",
 	"    if (!process.stdout.write(initialServerData)) sock.pause();",
 	"  }",
 	"  sock.on('data', (chunk) => {",
 	"    if (!process.stdout.write(chunk)) sock.pause();",
 	"  });",
-	"  sock.on('end', () => { try { process.stdout.end(); } catch {} });",
-	"  sock.on('close', () => process.exit(0));",
-	"  sock.on('error', () => process.exit(1));",
+	"  const beginTeardown = (graceMs) => {",
+	"    if (remoteClosing) return;",
+	"    remoteClosing = true;",
+	"    try { process.stdout.end(); } catch {}",
+	"    try { process.stdin.resume(); } catch {}",
+	"    scheduleGracefulExit(graceMs);",
+	"  };",
+	"  sock.on('end', () => beginTeardown(800));",
+	"  sock.on('close', () => beginTeardown(500));",
+	"  sock.on('error', () => beginTeardown(350));",
 	"  if (stdinEnded) { try { sock.end(); } catch {} }",
 	"}",
 	"",
 	"function tryHttpProxy() {",
 	"  return new Promise((resolve, reject) => {",
-	"    const sock = net.connect({ host: CFG.host, port: CFG.port });",
+	"    const sock = net.connect({ host: CFG.host, port: CFG.port, allowHalfOpen: true });",
 	"    activeTrySock = sock;",
 	"    let done = false, stage = 'hdr', buf = Buffer.alloc(0);",
 	"    const fail = (err) => { if (done) return; done = true; clearTimeout(timer); sock.removeAllListeners(); try { sock.destroy(); } catch {} reject(err); };",
@@ -490,7 +510,7 @@ function buildProxyBridgeSource(cfgObj) {
 	"",
 	"function trySocks5Proxy() {",
 	"  return new Promise((resolve, reject) => {",
-	"    const sock = net.connect({ host: CFG.host, port: CFG.port });",
+	"    const sock = net.connect({ host: CFG.host, port: CFG.port, allowHalfOpen: true });",
 	"    activeTrySock = sock;",
 	"    let done = false, stage = 'greet', buf = Buffer.alloc(0);",
 	"    const fail = (err) => { if (done) return; done = true; clearTimeout(timer); sock.removeAllListeners(); try { sock.destroy(); } catch {} reject(err); };",
@@ -561,7 +581,7 @@ function buildProxyBridgeSource(cfgObj) {
 	"",
 	"function connectDirect() {",
 	"  return new Promise((resolve, reject) => {",
-	"    const sock = net.connect({ host: targetHost, port: targetPort });",
+	"    const sock = net.connect({ host: targetHost, port: targetPort, allowHalfOpen: true });",
 	"    activeTrySock = sock;",
 	"    let done = false;",
 	"    const fail = (err) => { if (done) return; done = true; clearTimeout(timer); sock.removeAllListeners(); try { sock.destroy(); } catch {} reject(err); };",
@@ -725,16 +745,16 @@ function formatSshFailure(code, stderr, stdout, cfg) {
 	if (/Operation timed out|Connection timed out/i.test(combined)) {
 		return `连接云服务器超时（${cfg?.sshHost || ''}:${cfg?.sshPort || 22}）：请检查公网 IP 是否正确、机器是否已开机及防火墙/安全组`;
 	}
-	if (/not responding|kex_exchange_identification|Connection reset|Broken pipe/i.test(combined)) {
-		return `SSH 网络连接中断（${cfg?.sshHost || ''}:${cfg?.sshPort || 22}）：跨境或远端链路发生丢包超时（${combined.slice(-240)}）`;
+	if (/not responding|kex_exchange_identification|Connection reset|Broken pipe|client_loop|send disconnect/i.test(combined)) {
+		return `SSH 网络连接闪断（${cfg?.sshHost || ''}:${cfg?.sshPort || 22}）：跨境或代理链路瞬时中断（${combined.slice(-240)}）`;
 	}
 	return `SSH 执行失败（退出码 ${code}）：${combined.slice(-500)}`;
 }
 
 function isTransientSshError(err) {
 	const msg = String((err && err.message) || err || '');
-	if (/SSH 认证被拒绝|主机指纹发生变化|私钥|该镜像禁止以|端口未开启|连接被拒绝/.test(msg)) return false;
-	return /not responding|kex_exchange_identification|Connection reset|Broken pipe|Connection closed by|SSH 命令超时|连接云服务器超时|SSH 网络连接中断|Operation timed out|Connection timed out/i.test(msg);
+	if (/SSH 认证被拒绝|主机指纹发生变化|私钥|该镜像禁止以|端口未开启|连接被拒绝|算法过旧/.test(msg)) return false;
+	return /退出码 255|client_loop|send disconnect|Unknown error|banner exchange|mux_|not responding|kex_exchange_identification|Connection reset|Broken pipe|Connection closed by|SSH 命令超时|连接云服务器超时|SSH 网络连接|Operation timed out|Connection timed out/i.test(msg);
 }
 
 /**
@@ -913,7 +933,7 @@ function openWindowsRdpSession({ host, rdpPort = 3389, user = 'Administrator', p
 	return { target, user: loginUser };
 }
 
-function runSshCommandOnce(cfg, password, remoteCommand, { stdinStream = null, onStdout = null, onStderr = null, timeoutMs = 180000, disableProxy = false } = {}) {
+function runSshCommandOnce(cfg, password, remoteCommand, { stdinStream = null, onStdout = null, onStderr = null, timeoutMs = 180000, disableProxy = false, successMarker = '' } = {}) {
 	return new Promise((resolve, reject) => {
 		const sshExe = findSshBinary();
 		const useAskpass = cfg.sshAuthType !== 'key' && !!password;
@@ -967,8 +987,19 @@ function runSshCommandOnce(cfg, password, remoteCommand, { stdinStream = null, o
 		});
 		child.on('error', (err) => finish(new Error(`无法启动 ssh：${err.message}`)));
 		child.on('close', (code) => {
-			if (code === 0) finish(null, { code, stdout, stderr });
-			else finish(new Error(formatSshFailure(code, stderr, stdout, cfg)));
+			if (code === 0) {
+				finish(null, { code, stdout, stderr });
+			} else if (
+				code === 255 &&
+				successMarker &&
+				stdout.includes(successMarker) &&
+				/client_loop:\s*send disconnect/i.test(stderr) &&
+				!/Permission denied|Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/i.test(stderr)
+			) {
+				finish(null, { code: 0, stdout, stderr });
+			} else {
+				finish(new Error(formatSshFailure(code, stderr, stdout, cfg)));
+			}
 		});
 
 		if (stdinStream) {
@@ -983,8 +1014,11 @@ function runSshCommandOnce(cfg, password, remoteCommand, { stdinStream = null, o
 }
 
 async function runSshCommand(cfg, password, remoteCommand, opts = {}) {
-	const retries = !opts.stdinStream && Number(opts.retries) > 0 ? Math.min(4, Math.trunc(Number(opts.retries))) : 0;
-	const retryDelayMs = Number(opts.retryDelayMs) > 0 ? Number(opts.retryDelayMs) : 1500;
+	const defaultRetries = opts.stdinStream ? 0 : 3;
+	const retries = opts.stdinStream
+		? 0
+		: Math.max(0, Math.min(4, opts.retries !== undefined ? Math.trunc(Number(opts.retries)) : defaultRetries));
+	const retryDelayMs = Number(opts.retryDelayMs) > 0 ? Number(opts.retryDelayMs) : 1200;
 	let lastErr;
 	for (let attempt = 0; attempt <= retries; attempt++) {
 		try {
@@ -1689,7 +1723,7 @@ async function uploadSplitLayersOverSsh({
 				'}',
 				'Write-Output ("OC_LAYER_STATUS CORE=" + $coreOk + " REA=" + $reaOk)'
 			].join('\n');
-			const pre = await execRemote(encodePowerShellCommand(prePs), { timeoutMs: 45000, retries: 1 });
+			const pre = await execRemote(encodePowerShellCommand(prePs), { timeoutMs: 45000, retries: 3, successMarker: 'OC_LAYER_STATUS ' });
 			const m = /OC_LAYER_STATUS CORE=(\d) REA=(\d)/.exec(pre.stdout);
 			if (m) { coreUpToDate = m[1] === '1'; reaUpToDate = m[2] === '1'; }
 		} else {
@@ -1704,7 +1738,7 @@ async function uploadSplitLayersOverSsh({
 				`if [ -f .allde-rea-sha256 ] && [ "$(tr -d ' \\r\\n' <.allde-rea-sha256)" = ${shQuote(reaPkg.contentDigest)} ] && [ -s extensions/allde/defaults/rea-backend/catalog.json ]; then REA_OK=1; fi`,
 				'echo "OC_LAYER_STATUS CORE=$CORE_OK REA=$REA_OK"'
 			].join('\n');
-			const pre = await execRemote(preSh, { timeoutMs: 45000, retries: 1 });
+			const pre = await execRemote(preSh, { timeoutMs: 45000, retries: 3, successMarker: 'OC_LAYER_STATUS ' });
 			const m = /OC_LAYER_STATUS CORE=(\d) REA=(\d)/.exec(pre.stdout);
 			if (m) { coreUpToDate = m[1] === '1'; reaUpToDate = m[2] === '1'; }
 		}
@@ -1803,7 +1837,7 @@ async function uploadSplitLayersOverSsh({
 					'  Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue',
 					'}'
 				].join('\n');
-				const extRes = await execRemote(encodePowerShellCommand(swapCorePs), { timeoutMs: 180000, retries: 1 });
+				const extRes = await execRemote(encodePowerShellCommand(swapCorePs), { timeoutMs: 180000, retries: 2, successMarker: 'OC_CORE_SWAP_OK' });
 				if (!extRes.stdout.includes('OC_CORE_SWAP_OK')) {
 					throw new Error(`Windows 核心服务包解压未确认成功：${extRes.stderr}`);
 				}
@@ -1839,7 +1873,7 @@ async function uploadSplitLayersOverSsh({
 					'rm -rf "$stage" 2>/dev/null || :',
 					'echo OC_CORE_SWAP_OK'
 				].join('\n');
-				const extRes = await execRemote(swapCoreSh, { timeoutMs: 180000, retries: 1 });
+				const extRes = await execRemote(swapCoreSh, { timeoutMs: 180000, retries: 2, successMarker: 'OC_CORE_SWAP_OK' });
 				if (!extRes.stdout.includes('OC_CORE_SWAP_OK')) {
 					throw new Error(`核心服务包解压未确认成功：${extRes.stderr}`);
 				}
@@ -1910,7 +1944,7 @@ async function uploadSplitLayersOverSsh({
 					'  if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }',
 					'}'
 				].join('\n');
-				const extRes = await execRemote(encodePowerShellCommand(swapReaPs), { timeoutMs: 180000, retries: 1 });
+				const extRes = await execRemote(encodePowerShellCommand(swapReaPs), { timeoutMs: 180000, retries: 2, successMarker: 'OC_REA_SWAP_OK' });
 				if (!extRes.stdout.includes('OC_REA_SWAP_OK')) {
 					throw new Error(`Windows AI 运行库解压未确认成功：${extRes.stderr}`);
 				}
@@ -1938,7 +1972,7 @@ async function uploadSplitLayersOverSsh({
 					'rm -f "$tgz"',
 					'echo OC_REA_SWAP_OK'
 				].join('\n');
-				const extRes = await execRemote(swapReaSh, { timeoutMs: 180000, retries: 1 });
+				const extRes = await execRemote(swapReaSh, { timeoutMs: 180000, retries: 2, successMarker: 'OC_REA_SWAP_OK' });
 				if (!extRes.stdout.includes('OC_REA_SWAP_OK')) {
 					throw new Error(`AI 运行库解压未确认成功：${extRes.stderr}`);
 				}
@@ -2199,7 +2233,7 @@ async function probePosixRemote(cfg, password) {
 		'echo "OC_PROBE OS=$OS ARCH=$ARCH ALPINE=$ALPINE GLIBC=${GLIBC:-none} SUDO=$SUDO GIT=$GIT_OK DOCKER=$DOCKER_OK MEM=${MEM_MB:-0} SWAP=${SWAP_MB:-0} DISK=${DISK_MB:-0} TZ=${TZ_OFF:-none} NODE=$NODE_BIN VER=$NODE_VER UID=$(id -u 2>/dev/null || echo 1000) HOME_DIR=$HOME"',
 		'echo "OC_DISTRO=$DISTRO"'
 	].join('; ');
-	const probe = await runSshCommand(cfg, password, probeScript, { timeoutMs: 45000, retries: 1 });
+	const probe = await runSshCommand(cfg, password, probeScript, { timeoutMs: 45000, retries: 3, successMarker: 'OC_PROBE ' });
 	const redirectUser = extractCloudInitRedirectUser(`${probe.stdout}\n${probe.stderr}`);
 	if (redirectUser && redirectUser !== normalizeSshTarget(cfg).user) {
 		return { kind: 'redirect', redirectUser };
@@ -2242,7 +2276,7 @@ async function probeWindowsRemote(cfg, password) {
 		'$localApp = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $HOME "AppData\\Local" }',
 		'Write-Output ("OC_WIN_PROBE ARCH=" + $arch + " ADMIN=" + $isAdmin + " VER=" + $nodeVer + " LOCALAPP=" + $localApp)'
 	].join('\n');
-	const probe = await runSshCommand(cfg, password, encodePowerShellCommand(ps), { timeoutMs: 45000, retries: 1 });
+	const probe = await runSshCommand(cfg, password, encodePowerShellCommand(ps), { timeoutMs: 45000, retries: 3, successMarker: 'OC_WIN_PROBE ' });
 	const m = /OC_WIN_PROBE ARCH=(\S+) ADMIN=(\d) VER=(\S*) LOCALAPP=(.+)/.exec(probe.stdout);
 	if (!m) return null;
 	return {
@@ -2519,7 +2553,7 @@ async function deployWindowsCloudServer({ appRoot, cfg, password, envInfo, remot
 		'Write-Output ("OC_DEPLOY_RESULT MODE=" + $mode + " PORT=" + $port + " TOKEN=" + $tok)'
 	].join('\n');
 
-	const started = await runSshCommand(cfg, password, encodePowerShellCommand(startPs), { timeoutMs: 120000, retries: 1 });
+	const started = await runSshCommand(cfg, password, encodePowerShellCommand(startPs), { timeoutMs: 120000, retries: 3, successMarker: 'OC_DEPLOY_RESULT ' });
 	const resMatch = /OC_DEPLOY_RESULT MODE=(\S+) PORT=(\d+) TOKEN=(\S+)/.exec(started.stdout);
 	if (!resMatch) {
 		throw new Error('Windows 云端服务启动未返回有效回执，请检查服务器日志');
@@ -2643,7 +2677,7 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 			'fi'
 		] : [])
 	].join('\n');
-	const prepRes = await runSshCommand(effectiveCfg, password, prepDirCmd, { timeoutMs: 210000, retries: 1 });
+	const prepRes = await runSshCommand(effectiveCfg, password, prepDirCmd, { timeoutMs: 210000, retries: 3 });
 	if (prepRes.stdout.includes('OC_SWAP_OK')) {
 		onProgress('  已自动开启 2 GB Swap 并写入开机挂载。');
 	} else if (prepRes.stdout.includes('OC_SWAP_SKIP')) {
@@ -2864,7 +2898,7 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 		'echo "OC_DEPLOY_RESULT MODE=$MODE PORT=$PORT TOKEN=$TOKEN"'
 	].join('\n');
 
-	const started = await runSshCommand(effectiveCfg, password, startScript, { timeoutMs: 120000, retries: 1 });
+	const started = await runSshCommand(effectiveCfg, password, startScript, { timeoutMs: 120000, retries: 3, successMarker: 'OC_DEPLOY_RESULT ' });
 	const resMatch = /OC_DEPLOY_RESULT MODE=(\S+) PORT=(\d+) TOKEN=(\S+)/.exec(started.stdout);
 	if (!resMatch) {
 		throw new Error('云端服务启动未返回有效回执，请检查服务器日志');
@@ -3008,10 +3042,24 @@ async function controlRemoteService({ cfg, password, action }) {
  */
 function createSshTunnelManager({ log = () => {}, onReconnected = null, spawnSshOverride = null, waitPortTimeoutMs = 35000 } = {}) {
 	let active = null; // { key, cfg, password, localPort, child, askpass, proxyHelper, ready, everReady, readyPromise, stopped, reconnectTimer, attempts, stderr }
+	let stopGeneration = 0;
 
 	function tunnelKey(cfg) {
 		const { host, user, port } = normalizeSshTarget(cfg);
 		return JSON.stringify([host, port, user, cfg.sshAuthType, cfg.sshKeyPath || '', cfg.remotePort || 8760]);
+	}
+
+	function teardownActive() {
+		if (!active) return;
+		const rec = active;
+		active = null;
+		rec.stopped = true;
+		rec.ready = false;
+		rec.readyPromise = null;
+		if (rec.reconnectTimer) { clearTimeout(rec.reconnectTimer); rec.reconnectTimer = null; }
+		try { rec.child?.kill(); } catch { }
+		if (rec.askpass) { rec.askpass.cleanup(); rec.askpass = null; }
+		if (rec.proxyHelper) { rec.proxyHelper.cleanup(); rec.proxyHelper = null; }
 	}
 
 	function startBackgroundReconnect(rec) {
@@ -3099,6 +3147,7 @@ function createSshTunnelManager({ log = () => {}, onReconnected = null, spawnSsh
 	async function ensureTunnel(cfg, password) {
 		const { host } = normalizeSshTarget(cfg);
 		if (!host) throw new Error('请先填写有效的云服务器 IP 或域名');
+		const myGen = stopGeneration;
 		const key = tunnelKey(cfg);
 		if (active && active.key === key && !active.stopped) {
 			if (active.ready && active.child && active.child.exitCode === null) {
@@ -3117,11 +3166,14 @@ function createSshTunnelManager({ log = () => {}, onReconnected = null, spawnSsh
 				} catch { /* fall through */ }
 			}
 		}
-		stopTunnel();
+		if (myGen !== stopGeneration) throw new Error('SSH 隧道已停止');
+		teardownActive();
 
 		let lastErr = null;
 		for (let attempt = 0; attempt < 2; attempt++) {
+			if (myGen !== stopGeneration) throw new Error('SSH 隧道已停止');
 			const localPort = await pickFreePort();
+			if (myGen !== stopGeneration) throw new Error('SSH 隧道已停止');
 			const rec = {
 				key,
 				cfg: { ...cfg },
@@ -3147,6 +3199,9 @@ function createSshTunnelManager({ log = () => {}, onReconnected = null, spawnSsh
 
 			try {
 				await initPromise;
+				if (myGen !== stopGeneration || active !== rec || rec.stopped) {
+					throw new Error('SSH 隧道已停止');
+				}
 				if (rec.readyPromise === initPromise) rec.readyPromise = null;
 				rec.ready = true;
 				rec.everReady = true;
@@ -3155,8 +3210,11 @@ function createSshTunnelManager({ log = () => {}, onReconnected = null, spawnSsh
 				return `http://127.0.0.1:${localPort}`;
 			} catch (err) {
 				if (rec.readyPromise === initPromise) rec.readyPromise = null;
+				if (myGen !== stopGeneration) {
+					throw new Error('SSH 隧道已停止');
+				}
 				const detail = rec.stderr.trim();
-				stopTunnel();
+				teardownActive();
 				if (/REMOTE HOST IDENTIFICATION HAS CHANGED|Host key verification failed/i.test(detail)) {
 					throw new Error(`SSH 主机指纹发生变化（常见于重装系统后），请点击「重置主机指纹」后重试`);
 				}
@@ -3173,16 +3231,8 @@ function createSshTunnelManager({ log = () => {}, onReconnected = null, spawnSsh
 	}
 
 	function stopTunnel() {
-		if (!active) return;
-		const rec = active;
-		active = null;
-		rec.stopped = true;
-		rec.ready = false;
-		rec.readyPromise = null;
-		if (rec.reconnectTimer) { clearTimeout(rec.reconnectTimer); rec.reconnectTimer = null; }
-		try { rec.child?.kill(); } catch { }
-		if (rec.askpass) { rec.askpass.cleanup(); rec.askpass = null; }
-		if (rec.proxyHelper) { rec.proxyHelper.cleanup(); rec.proxyHelper = null; }
+		stopGeneration++;
+		teardownActive();
 	}
 
 	function getStatus() {
@@ -3202,6 +3252,8 @@ function createSshTunnelManager({ log = () => {}, onReconnected = null, spawnSsh
 
 module.exports = {
 	runSshCommand,
+	formatSshFailure,
+	isTransientSshError,
 	findLocalSshKeys,
 	findSshBinary,
 	findTarBinary,

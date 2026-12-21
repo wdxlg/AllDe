@@ -159,6 +159,8 @@ function createSyncService({ home, cfg, log }) {
 
 	// projectId -> { watcher, clients: Set<res>, pollTimer, snapshot: Map<rel, sig>, recentClientWrites: Map<rel, { clientId, sha256, at }> }
 	const watchRooms = new Map();
+	// projectId -> Map<rel, { size, mtimeMs, sha256 }>
+	const manifestHashCaches = new Map();
 
 	function loadRegistry() {
 		const data = readJsonSafe(registryFile, { projects: {} });
@@ -247,6 +249,12 @@ function createSyncService({ home, cfg, log }) {
 		const files = Object.create(null);
 		const rootAbs = path.resolve(project.dir);
 		const gitignoreMatcher = respectGitignore ? createGitignoreMatcher(rootAbs) : null;
+		const scanNow = Date.now();
+		let projCache = manifestHashCaches.get(project.id);
+		if (!projCache) {
+			projCache = new Map();
+			manifestHashCaches.set(project.id, projCache);
+		}
 
 		function walk(dir, relPrefix) {
 			let entries;
@@ -262,10 +270,19 @@ function createSyncService({ home, cfg, log }) {
 					try {
 						const st = fs.statSync(full);
 						if (st.size > maxFileBytes) continue;
+						const mtimeMs = Math.round(st.mtimeMs);
+						const cached = projCache.get(rel);
+						let sha256;
+						if (cached && cached.size === st.size && cached.mtimeMs === mtimeMs && cached.sha256 && (scanNow - mtimeMs >= 1500)) {
+							sha256 = cached.sha256;
+						} else {
+							sha256 = sha256File(full);
+							projCache.set(rel, { size: st.size, mtimeMs, sha256 });
+						}
 						files[rel] = {
 							size: st.size,
-							mtimeMs: Math.round(st.mtimeMs),
-							sha256: sha256File(full)
+							mtimeMs,
+							sha256
 						};
 					} catch { }
 				}
@@ -273,6 +290,9 @@ function createSyncService({ home, cfg, log }) {
 		}
 
 		walk(rootAbs, '');
+		for (const k of projCache.keys()) {
+			if (!(k in files)) projCache.delete(k);
+		}
 		return {
 			projectId: project.id,
 			remotePath: project.remotePath,

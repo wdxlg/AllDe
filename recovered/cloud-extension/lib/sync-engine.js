@@ -215,6 +215,7 @@ function createSyncEngine({
 	let lastError = '';
 	let syncedFileCount = 0;
 	const recentPulls = new Map(); // rel -> { sha256, at }
+	const statCache = new Map(); // rel -> { size, mtimeMs, sha256 }
 	const pendingLocalRels = new Set();
 	let localDebounceTimer = null;
 	const history = [];
@@ -258,8 +259,12 @@ function createSyncEngine({
 	async function scanLocal() {
 		refreshGitignore();
 		const files = Object.create(null);
-		if (!fs.existsSync(rootAbs)) return files;
-		let lastYield = Date.now();
+		if (!fs.existsSync(rootAbs)) {
+			statCache.clear();
+			return files;
+		}
+		const scanNow = Date.now();
+		let lastYield = scanNow;
 		const maybeYield = async () => {
 			const now = Date.now();
 			if (now - lastYield >= 12) {
@@ -282,15 +287,26 @@ function createSyncEngine({
 					try {
 						const st = await fs.promises.stat(full);
 						if (st.size > maxFileBytes) continue;
-						const sha256 = st.size <= 64 * 1024
-							? sha256Buffer(await fs.promises.readFile(full))
-							: await sha256FileAsync(full);
-						files[rel] = { size: st.size, mtimeMs: Math.round(st.mtimeMs), sha256 };
+						const mtimeMs = Math.round(st.mtimeMs);
+						const cached = statCache.get(rel);
+						let sha256;
+						if (cached && cached.size === st.size && cached.mtimeMs === mtimeMs && cached.sha256 && (scanNow - mtimeMs >= 1500)) {
+							sha256 = cached.sha256;
+						} else {
+							sha256 = st.size <= 64 * 1024
+								? sha256Buffer(await fs.promises.readFile(full))
+								: await sha256FileAsync(full);
+							statCache.set(rel, { size: st.size, mtimeMs, sha256 });
+						}
+						files[rel] = { size: st.size, mtimeMs, sha256 };
 					} catch { }
 				}
 			}
 		}
 		await walk(rootAbs, '');
+		for (const k of statCache.keys()) {
+			if (!(k in files)) statCache.delete(k);
+		}
 		return files;
 	}
 
