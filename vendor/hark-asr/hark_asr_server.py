@@ -767,7 +767,7 @@ class Stream:
         self.lock = threading.Lock()
         self.alive = True
         self.touched = time.monotonic()
-        self.vad = _new_vad(min_silence=0.26, min_speech=0.14, threshold=0.38)
+        self.vad = _new_vad(min_silence=0.26, min_speech=0.11, threshold=0.35)
         self.vad_rem = np.zeros(0, dtype=np.float32)
         self.loop = Loopback() if self.source != "mic" else None
         self.worker = threading.Thread(target=self._run, daemon=True)
@@ -854,6 +854,21 @@ class Stream:
         self.alive = False
         self.worker.join(timeout=4)
         self._step(final=True)
+        if not self.committed and not self.partial:
+            if self.source == "system" and self.loop is not None:
+                self.loop.close()
+                n = max(1, int(min(180.0, (self.loop.t_closed or time.monotonic()) - self.loop.t_open) * SR))
+                sys_samples = self.loop.timeline(self.loop.t_open, n)
+                fallback = _recognize_16k(sys_samples, use_vad_gate=True, lang=self.lang)
+                if fallback:
+                    with self.lock:
+                        self.committed = fallback
+            elif len(self.mic) >= int(SR * 0.15):
+                all_samples = self._slice_mixed(0, len(self.mic))
+                fallback = _recognize_16k(all_samples, use_vad_gate=False, lang=self.lang)
+                if fallback:
+                    with self.lock:
+                        self.committed = fallback
         out = self.snapshot()
         self.close()
         return out

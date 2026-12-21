@@ -648,3 +648,25 @@ test("collaboration chat removes redundant mode/review/popout/session-persona/se
   assert.match(collabJs, /ws\.id='tc-chip-ws'[\s\S]*?pm\.id='tc-chip-perm'/, "collaboration.js must retain workspace and permission chips");
   assert.match(portsMjs, /ADDABLE_PROVIDER_TYPES\s*=\s*\[\s*'doc',\s*'board',\s*'note'\s*\]/, "collab-ports.mjs must expose streamlined addable provider types (共享资料, 共享看板, 便签)");
 });
+
+test("all AllDe voice surfaces unify onto local Voice Engine v2 with v2 upgrade, mic-less system mode, and aligned VAD", () => {
+  const wbStt = read("recovered/esm/027-workbench.desktop.main.js/module-1348.mjs");
+  const ssStt = read("recovered/esm/018-sessions.desktop.main.js/module-1347.mjs");
+  const localMain = read("recovered/esm/014-localTranscriptionMain.js/module-0041.mjs");
+  const pyServer = read("vendor/hark-asr/hark_asr_server.py");
+  const webRemote = read("recovered/esm/000-extension.js/web-remote.mjs");
+  const seeNowAsr = read("recovered/shared/see-now/asr.js");
+
+  for (const [name, src] of [["workbench", wbStt], ["sessions", ssStt]]) {
+    assert.match(src, /_getBackend\(\)\s*\{\s*return "nemo";\s*\}/, `${name} ChatSpeechToTextService must always route to AllDe local Voice Engine v2`);
+    assert.match(src, /if \(harkSource !== "system"\)/, `${name} ChatSpeechToTextService must allow system-audio mode without a microphone`);
+  }
+  assert.match(localMain, /stopLegacyOnPort/, "localTranscriptionMain must auto-upgrade legacy v1 ASR processes to v2");
+  assert.match(localMain, /start-asr\.cmd/, "localTranscriptionMain must support start-asr.cmd fallback matching FloatBall");
+  assert.match(localMain, /ALLDE_SEE_NOW_ASR_KEY/, "localTranscriptionMain must forward ALLDE_SEE_NOW_ASR_KEY auth header");
+  assert.match(pyServer, /self\.vad = _new_vad\(min_silence=0\.26, min_speech=0\.11, threshold=0\.35\)/, "Stream VAD must match FloatBall _shared_vad sensitivity");
+  assert.match(pyServer, /if not self\.committed and not self\.partial:/, "Stream.finish must apply fallback recognition for system-only and short utterances");
+  assert.match(webRemote, /loopback\/start-cancellable/, "web-remote ASR must use cancellable loopback matching FloatBall");
+  assert.match(webRemote, /qSource === "system" && hasLoop/, "web-remote ASR must allow empty audio payload in system-only mode");
+  assert.match(seeNowAsr, /ALLDE_VOICE_ENGINE_V2/, "see-now/asr.js must verify v2 engine and HARK_ASR_HOME matching FloatBall");
+});

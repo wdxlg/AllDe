@@ -87,19 +87,40 @@ export function asrConfig(env = process.env) {
     baseUrl: String(baseUrl).replace(/\/+$/, ''),
     api: ASR_APIS.includes(api) ? api : 'openai-audio',
     key: env.ALLDE_SEE_NOW_ASR_KEY || '',
-    model: env.ALLDE_SEE_NOW_ASR_MODEL || 'whisper-1',
+    model: env.ALLDE_SEE_NOW_ASR_MODEL || (bundled ? 'sensevoice-small' : 'whisper-1'),
     language: env.ALLDE_SEE_NOW_ASR_LANGUAGE || 'zh',
     bundled,
   };
 }
 
 /**
- * Make sure the bundled hark-asr service answers and has its model loaded; start it (hidden) when it is
- * down, the same way AllDe's dictation does. Its first start prepares packages and downloads the model.
+ * Make sure the bundled AllDe Voice Engine v2 (hark-asr) service answers and has its model loaded;
+ * start it (hidden) with the same HARK_ASR_HOME & v2 resolution used by FloatBall and Chat dictation.
  */
 export async function ensureBundledAsr(cfg, { signal, env = process.env, waitMs = 90_000 } = {}) {
   const http = await import('node:http');
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const { join } = await import('node:path');
   const u = new URL(cfg.baseUrl);
+  const resolveHome = () => {
+    if (env.HARK_ASR_HOME) return env.HARK_ASR_HOME;
+    try {
+      const ptr = join(env.APPDATA || os.homedir(), 'AllDe', 'data-location.json');
+      if (fs.existsSync(ptr)) {
+        const dr = String(JSON.parse(fs.readFileSync(ptr, 'utf8'))?.dataRoot || '').trim();
+        if (dr && fs.existsSync(dr)) return join(dr, 'hark-asr');
+      }
+    } catch {}
+    return join(env.LOCALAPPDATA || os.homedir(), 'AllDe', 'hark-asr');
+  };
+  const isV2 = (dir) => {
+    try { return !!(dir && fs.existsSync(join(dir, 'hark_asr_server.py')) && fs.readFileSync(join(dir, 'hark_asr_server.py'), 'utf8').includes('ALLDE_VOICE_ENGINE_V2')); }
+    catch { return false; }
+  };
+  const bundledDir = join(process.resourcesPath || '', 'app', 'extensions', 'allde', 'runtime', 'hark-asr');
+  const dir = (env.HARK_ASR_DIR && isV2(env.HARK_ASR_DIR)) ? env.HARK_ASR_DIR : bundledDir;
+  const wantV2 = isV2(dir);
   const health = () => new Promise((resolve) => {
     const req = http.request({ hostname: u.hostname, port: u.port || 80, path: '/health', method: 'GET', timeout: 2000, agent: false }, (res) => {
       const chunks = [];
@@ -111,18 +132,41 @@ export async function ensureBundledAsr(cfg, { signal, env = process.env, waitMs 
     req.end();
   });
   let h = await health();
-  if (h && h.loaded) return;
+  const needsUpgrade = wantV2 && h && (Number(h.version) || 1) < 2;
+  if (h && h.loaded && !needsUpgrade) return;
+  if (needsUpgrade && process.platform === 'win32') {
+    try {
+      const { execFileSync } = await import('node:child_process');
+      const port = Number(u.port) || 8765;
+      const out = execFileSync('netstat.exe', ['-ano', '-p', 'tcp'], { encoding: 'utf8', windowsHide: true, timeout: 4000 });
+      for (const line of out.split(/\r?\n/)) {
+        const m = /^\s*TCP\s+127\.0\.0\.1:(\d+)\s+\S+\s+LISTENING\s+(\d+)\s*$/i.exec(line);
+        if (m && Number(m[1]) === port && Number(m[2]) > 0) {
+          try { execFileSync('taskkill.exe', ['/F', '/T', '/PID', String(Number(m[2]))], { stdio: 'ignore', windowsHide: true, timeout: 4000 }); } catch {}
+        }
+      }
+      await new Promise((r) => setTimeout(r, 350));
+      h = await health();
+    } catch {}
+  }
   if (!h) {
     const { spawn } = await import('node:child_process');
-    const { join } = await import('node:path');
-    const dir = env.HARK_ASR_DIR || join(process.resourcesPath || '', 'app', 'extensions', 'allde', 'runtime', 'hark-asr');
-    try { const c = spawn('wscript.exe', ['//B', '//Nologo', join(dir, 'hark-asr.vbs')], { detached: true, stdio: 'ignore', windowsHide: true }); c.on('error', () => {}); c.unref(); } catch { /* reported below */ }
+    const spawnEnv = { ...env, HARK_ASR_HOME: resolveHome() };
+    const vbs = join(dir, 'hark-asr.vbs');
+    const cmd = join(dir, 'start-asr.cmd');
+    try {
+      const c = fs.existsSync(vbs)
+        ? spawn('wscript.exe', ['//B', '//Nologo', vbs], { detached: true, stdio: 'ignore', windowsHide: true, env: spawnEnv })
+        : spawn('cmd.exe', ['/d', '/s', '/c', cmd], { detached: true, stdio: 'ignore', windowsHide: true, env: spawnEnv });
+      c.on('error', () => {});
+      c.unref();
+    } catch { /* reported below */ }
   }
   const deadline = Date.now() + waitMs;
   while (Date.now() < deadline && !signal?.aborted) {
-    await new Promise((r) => setTimeout(r, 1000));
+    await new Promise((r) => setTimeout(r, 500));
     h = await health();
-    if (h && h.loaded) return;
+    if (h && h.loaded && (!wantV2 || (Number(h.version) || 1) >= 2)) return;
     if (h && h.download && h.download.state === 'failed') throw new Error(`本地语音识别的模型下载失败：${h.download.error || ''}`);
   }
   if (h && h.download) throw new Error(`本地语音识别正在首次下载模型（已完成 ${h.download.percent || 0}%），稍后再试 listen。`);

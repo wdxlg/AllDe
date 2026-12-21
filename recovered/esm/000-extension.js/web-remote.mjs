@@ -3006,7 +3006,7 @@ function ocCreateWebRemoteCore(deps) {
       const lbBase = String(process.env.ALLDE_SEE_NOW_ASR_BASE_URL || "http://127.0.0.1:8765/v1").replace(/\/+$/, "");
       await ocEnsureLocalAsr({ baseUrl: lbBase }).catch((e) => { throw new OcWrHttpError(502, e instanceof Error ? e.message : String(e)); });
       const lb = await new Promise((resolve3, reject) => {
-        const req = ocLbHttp.request(new URL(lbBase + "/loopback/start"), { method: "POST", timeout: 15000, headers: { "content-length": "0" } }, (res) => {
+        const req = ocLbHttp.request(new URL(lbBase + "/loopback/start-cancellable"), { method: "POST", timeout: 15000, headers: { "content-length": "0" } }, (res) => {
           const parts = []; res.on("data", (c) => parts.push(c));
           res.on("end", () => { try { resolve3(JSON.parse(Buffer.concat(parts).toString("utf8"))); } catch (e) { reject(new OcWrHttpError(502, "电脑声音录制启动失败")); } });
         });
@@ -3014,6 +3014,13 @@ function ocCreateWebRemoteCore(deps) {
         req.on("error", (e) => reject(new OcWrHttpError(502, "连不上语音识别服务：" + (e && e.message || e))));
         req.end();
       });
+      if (lb && lb.id && /^[a-f0-9]{32}$/.test(String(lb.id))) {
+        response.once("close", () => {
+          if (!response.writableFinished) {
+            try { const r2 = ocLbHttp.request(new URL(lbBase + "/loopback/" + lb.id + "/cancel"), { method: "POST", timeout: 4000, headers: { "content-length": "0" } }, (r3) => r3.resume()); r2.on("error", () => {}); r2.end(); } catch {}
+          }
+        });
+      }
       return sendJson(response, 200, lb);
     }
     if (p === "/web/api/asr" && method === "POST") {
@@ -3026,14 +3033,17 @@ function ocCreateWebRemoteCore(deps) {
         request.on("end", () => resolve3(Buffer.concat(chunks)));
         request.on("error", reject);
       });
-      if (!audio.length) throw new OcWrHttpError(400, "没有收到录音。");
       const env = process.env;
       const qp = (k) => { try { return String(url2.searchParams.get(k) || ""); } catch { return ""; } };
       const qLang = qp("lang").replace(/[^a-zA-Z-]/g, "");
       const qSource = ["mic", "mix", "system"].includes(qp("source")) ? qp("source") : "mic";
       const qLoop = qp("loop").replace(/[^a-f0-9]/g, "");
+      const hasLoop = !!qLoop && (qSource === "mix" || qSource === "system");
+      if (!audio.length && !(qSource === "system" && hasLoop)) throw new OcWrHttpError(400, "没有收到录音。");
       const base = String(env.ALLDE_SEE_NOW_ASR_BASE_URL || "http://127.0.0.1:8765/v1").replace(/\/+$/, "");
-      await ocEnsureLocalAsr({ baseUrl: base }).catch((e) => { throw new OcWrHttpError(502, e instanceof Error ? e.message : String(e)); });
+      if (!hasLoop) {
+        await ocEnsureLocalAsr({ baseUrl: base }).catch((e) => { throw new OcWrHttpError(502, e instanceof Error ? e.message : String(e)); });
+      }
       const ctype = String(request.headers["content-type"] || "audio/webm").split(";")[0].trim().toLowerCase();
       const ext = ctype.includes("ogg") ? "ogg" : ctype.includes("mp4") || ctype.includes("aac") || ctype.includes("m4a") ? "m4a" : ctype.includes("wav") ? "wav" : ctype.includes("mpeg") ? "mp3" : "webm";
       const boundary = "----ocasr" + ocWrCrypto.randomBytes(12).toString("hex");
@@ -3042,13 +3052,12 @@ function ocCreateWebRemoteCore(deps) {
         field("model", env.ALLDE_SEE_NOW_ASR_MODEL || "sensevoice-small"),
         field("language", qLang || env.ALLDE_SEE_NOW_ASR_LANGUAGE || "zh"),
         field("response_format", "json"),
-        ...(qLoop && qSource !== "mic" ? [field("source", qSource), field("loopback_id", qLoop)] : []),
-        Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="speech.${ext}"\r\nContent-Type: ${ctype}\r\n\r\n`, "utf8"),
-        audio,
-        Buffer.from(`\r\n--${boundary}--\r\n`, "utf8")
+        ...(hasLoop ? [field("source", qSource), field("loopback_id", qLoop)] : []),
+        ...(audio.length ? [Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="speech.${ext}"\r\nContent-Type: ${ctype}\r\n\r\n`, "utf8"), audio, Buffer.from("\r\n")] : []),
+        Buffer.from(`--${boundary}--\r\n`, "utf8")
       ]);
       const target = new URL(base + "/audio/transcriptions");
-      const text = await new Promise((resolve3, reject) => {
+      const postOnce = () => new Promise((resolve3, reject) => {
         const req = (target.protocol === "https:" ? ocAsrHttps : ocAsrHttp).request(target, { method: "POST", timeout: 180000, headers: { "content-type": `multipart/form-data; boundary=${boundary}`, "content-length": String(body.length), ...env.ALLDE_SEE_NOW_ASR_KEY ? { authorization: `Bearer ${env.ALLDE_SEE_NOW_ASR_KEY}` } : {} } }, (res) => {
           const parts = []; res.on("data", (c) => parts.push(c));
           res.on("end", () => {
@@ -3058,9 +3067,22 @@ function ocCreateWebRemoteCore(deps) {
           });
         });
         req.on("timeout", () => req.destroy(new Error("超时")));
-        req.on("error", (e) => reject(new OcWrHttpError(502, "连不上语音识别服务 " + base + "：" + (e && e.message || e) + "。语音服务首次使用会自动准备（下载组件和模型），请稍后再试；日志在 %LOCALAPPDATA%\\AllDe\\hark-asr\\asr.log。")));
+        req.on("error", (e) => {
+          const err = new OcWrHttpError(502, "连不上语音识别服务 " + base + "：" + (e && e.message || e) + "。语音服务首次使用会自动准备（下载组件和模型），请稍后再试；日志在 %LOCALAPPDATA%\\AllDe\\hark-asr\\asr.log。");
+          err.code = e && e.code;
+          reject(err);
+        });
         req.end(body);
       });
+      let text;
+      try {
+        text = await postOnce();
+      } catch (err) {
+        if (!hasLoop && err && err.code === "ECONNREFUSED") {
+          await ocEnsureLocalAsr({ baseUrl: base }).catch((e) => { throw new OcWrHttpError(502, e instanceof Error ? e.message : String(e)); });
+          text = await postOnce();
+        } else throw err;
+      }
       log(`asr ${audio.length} bytes (${qSource}) -> ${text.length} chars`);
       return sendJson(response, 200, { text: text.trim() });
     }

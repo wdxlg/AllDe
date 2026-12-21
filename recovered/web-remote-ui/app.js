@@ -3992,12 +3992,29 @@ window.OC_MP_EXTERNAL_CSS = true;
   async function toggleMic() {
     if (MIC.busy) { toast("上一段还在识别…"); return; }
     if (MIC.rec) { try { MIC.rec.stop(); } catch {} return; }
+    const src = micPref("source", "mic");
+    let stream, loop = "";
+    if (src !== "mic") {
+      try { const r = await fetch("api/asr/loopback", { method: "POST", credentials: "same-origin", headers: { "X-OC-Web": "1" } }); const d = await r.json(); if (r.ok && d.id && !d.error) loop = d.id; else toast("电脑声音录不了：" + ((d && (d.error || d.detail)) || r.status), true); } catch (e) { toast("电脑声音录不了。", true); }
+      if (src === "system") {
+        if (!loop) return;
+        const sysRec = {
+          stop: async () => {
+            clearTimeout(MIC.timer); MIC.rec = null;
+            MIC.busy = true; micUi(false, true);
+            try { const txt = await micTranscribe(new Blob([], { type: "audio/webm" }), loop); if (txt) micInsert(txt); else toast("没听清，再说一次试试。"); }
+            catch (e) { toast("语音识别失败：" + ((e && e.message) || e), true); }
+            finally { MIC.busy = false; micUi(false, false); }
+          }
+        };
+        MIC.rec = sysRec;
+        micUi(true);
+        MIC.timer = setTimeout(() => { if (MIC.rec === sysRec) { void sysRec.stop(); } }, 120000);
+        return;
+      }
+    }
     const md = navigator.mediaDevices;
     if (!md || !md.getUserMedia || !window.MediaRecorder) { toast("这个页面用不了麦克风：需要 https 或本机地址打开，并允许麦克风权限。", true); return; }
-    let stream, loop = "";
-    if (micPref("source", "mic") !== "mic") {
-      try { const r = await fetch("api/asr/loopback", { method: "POST", credentials: "same-origin", headers: { "X-OC-Web": "1" } }); const d = await r.json(); if (r.ok && d.id && !d.error) loop = d.id; else toast("电脑声音录不了：" + ((d && (d.error || d.detail)) || r.status), true); } catch (e) { toast("电脑声音录不了。", true); }
-    }
     try { stream = await micOpen(md); }
     catch (e) { toast("拿不到麦克风：" + (e && e.name === "NotAllowedError" ? "浏览器没有允许麦克风权限" : e && e.name === "NotFoundError" ? "没有找到麦克风" : (e && e.message) || e), true); return; }
     const types = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"];

@@ -294,9 +294,9 @@ var ChatSpeechToTextService = class extends Disposable {
         return LLM_CLEANUP_MODEL_SELECTOR.id;
     }
   }
-  /** Read the configured dictation backend, derived from the selected model. */
+  /** Read the configured dictation backend: unified to AllDe local Voice Engine v2 (SenseVoiceSmall + Silero VAD). */
   _getBackend() {
-    return this._configurationService.getValue(DICTATION_MODEL_SETTING) === DICTATION_MAI_MODEL_ID ? "mai" : "nemo";
+    return "nemo";
   }
   _isEntitledForBackend(backend) {
     return isDictationEntitled(this._chatEntitlementService.entitlement, this._chatEntitlementService.isInternal, backend === "mai");
@@ -476,28 +476,31 @@ var ChatSpeechToTextService = class extends Disposable {
     this._finalizedText = "";
     this._deltaText = "";
     this._backendFinalizedText = "";
+    const harkSource = (() => { try { return globalThis.localStorage.getItem("hark.dictation.source") || "mic"; } catch { return "mic"; } })();
     let stream;
-    try {
-      stream = await this._acquireStream(captureWindow);
-    } catch (err) {
+    if (harkSource !== "system") {
+      try {
+        stream = await this._acquireStream(captureWindow);
+      } catch (err) {
+        if (!this._isCurrentStart(generation, startGeneration, backend)) {
+          return;
+        }
+        this._sessionErrorCode = this._sessionErrorCode || "microphone";
+        this._logSessionTelemetry("error");
+        this._logService.error("[chat-stt] microphone acquisition failed", err);
+        const name = err instanceof DOMException ? err.name : err?.name;
+        const advice = name === "NotAllowedError" || name === "SecurityError" ? localize(11608, null) : localize(11606, null);
+        this._notificationService.prompt(
+          Severity2.Error,
+          localize(11607, null, toErrorMessage2(err), advice),
+          [{ label: localize(11613, null), run: () => this._commandService.executeCommand("workbench.action.chat.selectSpeechToTextMicrophone") }]
+        );
+        throw err;
+      }
       if (!this._isCurrentStart(generation, startGeneration, backend)) {
+        stream.getTracks().forEach((track) => track.stop());
         return;
       }
-      this._sessionErrorCode = this._sessionErrorCode || "microphone";
-      this._logSessionTelemetry("error");
-      this._logService.error("[chat-stt] microphone acquisition failed", err);
-      const name = err instanceof DOMException ? err.name : err?.name;
-      const advice = name === "NotAllowedError" || name === "SecurityError" ? localize(11608, null) : localize(11606, null);
-      this._notificationService.prompt(
-        Severity2.Error,
-        localize(11607, null, toErrorMessage2(err), advice),
-        [{ label: localize(11613, null), run: () => this._commandService.executeCommand("workbench.action.chat.selectSpeechToTextMicrophone") }]
-      );
-      throw err;
-    }
-    if (!this._isCurrentStart(generation, startGeneration, backend)) {
-      stream.getTracks().forEach((track) => track.stop());
-      return;
     }
     this._mediaStream = stream;
     try {
@@ -1150,6 +1153,16 @@ var ChatSpeechToTextService = class extends Disposable {
     this._localTranscription.cancel();
   }
   async _startCapture(window2, stream) {
+    if (!stream) {
+      const silence = new Float32Array(PCM_CAPTURE_CHUNK_SIZE);
+      this._pushAudio(silence, window2);
+      this._systemTickTimer = window2.setInterval(() => {
+        if (this._state === "recording" /* Recording */ || this._isStarting) {
+          this._pushAudio(silence, window2);
+        }
+      }, 250);
+      return;
+    }
     const ctx = new window2.AudioContext({ sampleRate: SAMPLE_RATE });
     this._audioContext = ctx;
     ctx.resume().catch(() => {
@@ -1193,6 +1206,10 @@ var ChatSpeechToTextService = class extends Disposable {
   }
   _stopCapture() {
     this._captureGeneration++;
+    if (this._systemTickTimer) {
+      clearInterval(this._systemTickTimer);
+      this._systemTickTimer = void 0;
+    }
     this._flushCapture = void 0;
     if (this._workletNode) {
       this._workletNode.port.onmessage = null;
