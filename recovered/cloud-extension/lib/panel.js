@@ -251,6 +251,17 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
               </div>
             </div>
 
+            <div class="setting-line compact-line" id="nodeAccelBar">
+              <div>
+                <strong><span id="nodeAccelTitle">跨境节点自动择优</span></strong>
+                <p id="nodeAccelDesc">导入节点后，连接、部署与隧道将自动并发测速并选用握手最快的节点，中断自动切换次快节点。</p>
+              </div>
+              <div class="row">
+                <button id="btnRetestFastNode" class="sm ghost hidden" type="button">${ICONS.refresh}<span>重新择优</span></button>
+                <button id="btnImportNodes" class="sm" type="button">${ICONS.bolt}<span>导入/管理节点</span></button>
+              </div>
+            </div>
+
             <details class="cw-details cw-adv-details">
               <summary>高级选项（远端目录、服务端口、同步策略与自动升级）</summary>
               <div class="cw-details-body">
@@ -515,7 +526,7 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
         <div class="setting-line">
           <div>
             <strong>Linux SSH 部署 / 更新</strong>
-            <p>使用「服务器」页当前选中的专用普通账号 Linux SSH 节点组装 ~/allde-resident；升级不会强行停止正在运行的任务。</p>
+            <p>使用「服务器」页当前选中的 Linux SSH 节点（支持 root 自动创建并隔离 allde 专用账号，自动补齐 Node 22 / Xvfb / 1.136.1 基础运行时）组装 ~/allde-resident；升级不会强行中断正在运行的任务。</p>
           </div>
           <button class="primary" type="button" data-cloud-action="residentDeploy">SSH 部署 / 更新</button>
         </div>
@@ -533,7 +544,7 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
         <div class="setting-line">
           <div>
             <strong>systemd 常驻托管与健康检查</strong>
-            <p>首次部署后请先在服务器桌面确认项目信任与模型，退出手动实例后再点击「启用常驻」。</p>
+            <p>一键注册并启动 systemd 后台常驻服务（Xvfb 虚拟显示 + 自动开启 linger 离线保活），启动后即可通过下方入口连接。</p>
           </div>
           <div class="row">
             <button type="button" data-cloud-action="residentEnable">启用常驻</button>
@@ -547,7 +558,7 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
         <div class="setting-line">
           <div>
             <strong>打开服务器上的常驻工作台（/web/?lite=1）</strong>
-            <p>电脑和手机访问同一个独立 HTTPS 入口或各自 SSH 转发地址，共享原生对话、工具、审批与子智能体；关闭浏览器不退出服务。</p>
+            <p>默认自动建立本机 SSH 加密转发并复制 48 位访问口令到剪贴板，浏览器打开直接粘贴登录；也可配置独立 HTTPS 域名供电脑与手机共用。</p>
           </div>
           <button class="primary" type="button" data-cloud-action="residentOpen">${ICONS.external}<span>打开工作台</span></button>
         </div>
@@ -1154,6 +1165,23 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
       $('token').placeholder = 'occ_...';
     }
 
+    const pa = state.proxyAccel;
+    if (pa && pa.hasImportedNodes) {
+      $('btnRetestFastNode').classList.remove('hidden');
+      if (pa.selectedNode) {
+        const latTxt = pa.selectedLatencyMs ? (' (' + pa.selectedLatencyMs + ' ms)') : '';
+        $('nodeAccelTitle').textContent = '最快节点加速已就绪 · 当前选用「' + pa.selectedNode + '」' + latTxt;
+        $('nodeAccelDesc').textContent = '已导入 ' + (pa.importedNodeCount || 0) + ' 个节点 · 部署、加密隧道与同步自动走最快节点，网络波动时自动切换次快节点。';
+      } else {
+        $('nodeAccelTitle').textContent = '已导入 ' + (pa.importedNodeCount || 0) + ' 个代理节点 · 连接时自动并发测速择优';
+        $('nodeAccelDesc').textContent = '点击「一键部署并连接」或右侧「重新择优」，将自动实测目标服务器 SSH 握手延迟并选用最快节点。';
+      }
+    } else {
+      $('btnRetestFastNode').classList.add('hidden');
+      $('nodeAccelTitle').textContent = '跨境节点自动择优（未导入节点 · 当前复用系统代理）';
+      $('nodeAccelDesc').textContent = '支持一键导入本机 v2rayN 目录、Clash 目录、订阅链接或分享链接；导入后云服务器将自动避开拥塞节点并选用最快线路。';
+    }
+
     // Telemetry & Environment Sync status
     const h = state.health;
     if (h && h.ok) {
@@ -1259,6 +1287,8 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
   $('btnCopyWinCmd').addEventListener('click', () => vscode.postMessage({ type: 'copyWinBootstrap', ...collectSshForm() }));
   $('btnWinRdpBootstrap').addEventListener('click', () => vscode.postMessage({ type: 'openWinRdpBootstrap', ...collectSshForm() }));
   $('btnClearHostKey').addEventListener('click', () => vscode.postMessage({ type: 'clearHostKey', ...collectSshForm() }));
+  $('btnRetestFastNode').addEventListener('click', () => vscode.postMessage({ type: 'retestFastNode', ...collectSshForm() }));
+  $('btnImportNodes').addEventListener('click', () => vscode.postMessage({ type: 'importProxyNodes', ...collectSshForm() }));
 
   $('btnSaveDirect').addEventListener('click', () => {
     vscode.postMessage({
@@ -1402,6 +1432,8 @@ function createPanelController(vscode, handlers) {
 				else if (msg.type === 'copyWinBootstrap') await handlers.copyWinBootstrap(msg);
 				else if (msg.type === 'openWinRdpBootstrap') await handlers.openWinRdpBootstrap(msg);
 				else if (msg.type === 'clearHostKey') await handlers.clearHostKey(msg);
+				else if (msg.type === 'retestFastNode') await handlers.retestFastNode(msg);
+				else if (msg.type === 'importProxyNodes') await handlers.importProxyNodes(msg);
 				else if (msg.type === 'saveDirectConfig') await handlers.saveDirectConfig(msg);
 				else if (msg.type === 'testDirectConnection') await handlers.testDirectConnection(msg);
 				else if (msg.type === 'toggleCloud') await handlers.toggleCloud();

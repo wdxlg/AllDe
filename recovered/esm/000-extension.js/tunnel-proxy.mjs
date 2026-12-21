@@ -14,8 +14,13 @@ import * as os from "node:os";
 import { spawn } from "node:child_process";
 
 export const TUNNEL_PROXY_GROUP = "ALLDE-TUNNEL";
+export const CLOUD_PROXY_GROUP = "ALLDE-CLOUD";
 export const TUNNEL_PROXY_SYSTEM = "系统代理";
 export const TUNNEL_PROXY_DIRECT = "DIRECT";
+const CLOUD_PROBE_SLOTS = 6;
+const CLOUD_WINNER_TTL_MS = 5 * 60 * 1000;
+const DUMMY_NODE_RE = /剩余流量|套餐到期|到期时间|距离下次重置|流量重置|官网|网址|过期|expire|traffic\s*left/i;
+const NEARBY_REGION_RE = /香港|台湾|台灣|台北|日本|东京|東京|大阪|新加坡|狮城|獅城|韩国|韓國|首尔|首爾|\b(HK|TW|JP|SG|KR|Hong[\s-]?Kong|Taiwan|Tokyo|Osaka|Singapore|Seoul)\b/i;
 // tunnel-proxy-import-step01: 列出隧道代理实际影响的全部连接（ngrok 不走隧道代理，不列）。
 export const TUNNEL_PROXY_TARGETS = [
   { key: "cloudflare", label: "Cloudflare 边缘", usedBy: "cloudflared（快速隧道、命名隧道）连到 Cloudflare 边缘", url: "https://cp.cloudflare.com/generate_204" },
@@ -47,6 +52,108 @@ function portOpen(port, timeoutMs = 300) {
     socket.setTimeout(timeoutMs, () => done(false));
     socket.once("connect", () => done(true));
     socket.once("error", () => done(false));
+  });
+}
+
+async function uniqueFreePort(usedSet) {
+  for (let i = 0; i < 16; i++) {
+    const p = await freePort();
+    if (!usedSet.has(p)) {
+      usedSet.add(p);
+      return p;
+    }
+  }
+  const fallback = await freePort();
+  usedSet.add(fallback);
+  return fallback;
+}
+
+function probeSshBannerViaMixedPort(localProxyPort, targetHost, targetPort, timeoutMs = 2800) {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const sock = net.connect({ host: "127.0.0.1", port: localProxyPort });
+    let done = false;
+    let stage = "hdr";
+    let buf = Buffer.alloc(0);
+    const finish = (result) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      sock.removeAllListeners();
+      sock.on("error", () => {});
+      try { sock.destroy(); } catch { }
+      resolve(result);
+    };
+    const timer = setTimeout(() => finish({ ok: false, reason: "timeout" }), timeoutMs);
+    timer.unref?.();
+    sock.once("connect", () => {
+      const fmtHost = targetHost.includes(":") && !targetHost.startsWith("[") ? `[${targetHost}]` : targetHost;
+      sock.write(`CONNECT ${fmtHost}:${targetPort} HTTP/1.1\r\nHost: ${fmtHost}:${targetPort}\r\nProxy-Connection: keep-alive\r\n\r\n`);
+    });
+    sock.on("data", (chunk) => {
+      if (done) return;
+      buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
+      if (stage === "hdr") {
+        const idx = buf.indexOf("\r\n\r\n");
+        if (idx === -1) {
+          if (buf.length > 16384) finish({ ok: false, reason: "header_overflow" });
+          return;
+        }
+        const head = buf.subarray(0, idx).toString("utf8");
+        buf = buf.subarray(idx + 4);
+        const statusLine = head.split("\r\n")[0] || "";
+        if (!/^HTTP\/1\.[01]\s+200\b/i.test(statusLine)) {
+          finish({ ok: false, reason: statusLine || "connect_rejected" });
+          return;
+        }
+        stage = "banner";
+      }
+      if (stage === "banner" && buf.length >= 4) {
+        const txt = buf.toString("utf8", 0, Math.min(buf.length, 256));
+        if (txt.includes("SSH-")) {
+          finish({ ok: true, latencyMs: Math.max(1, Date.now() - started) });
+        } else if (buf.length > 512) {
+          finish({ ok: false, reason: "non_ssh_banner" });
+        }
+      }
+    });
+    sock.once("end", () => finish({ ok: false, reason: "eof_before_banner" }));
+    sock.once("close", () => finish({ ok: false, reason: "closed" }));
+    sock.once("error", (err) => finish({ ok: false, reason: err?.code || err?.message || "error" }));
+  });
+}
+
+function probeDirectSshBanner(targetHost, targetPort, timeoutMs = 1200) {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const sock = net.connect({ host: targetHost, port: targetPort });
+    let done = false;
+    let buf = Buffer.alloc(0);
+    const finish = (result) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      sock.removeAllListeners();
+      sock.on("error", () => {});
+      try { sock.destroy(); } catch { }
+      resolve(result);
+    };
+    const timer = setTimeout(() => finish({ ok: false, reason: "timeout" }), timeoutMs);
+    timer.unref?.();
+    sock.on("data", (chunk) => {
+      if (done) return;
+      buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
+      if (buf.length >= 4) {
+        const txt = buf.toString("utf8", 0, Math.min(buf.length, 256));
+        if (txt.includes("SSH-")) {
+          finish({ ok: true, latencyMs: Math.max(1, Date.now() - started) });
+        } else if (buf.length > 512) {
+          finish({ ok: false, reason: "non_ssh_banner" });
+        }
+      }
+    });
+    sock.once("end", () => finish({ ok: false, reason: "eof" }));
+    sock.once("error", (err) => finish({ ok: false, reason: err?.code || err?.message || "error" }));
   });
 }
 
@@ -211,6 +318,11 @@ export class TunnelProxyManager {
     this.starting = void 0;
     this.testing = void 0;
     this.lastError = "";
+    this.cloudWinners = new Map();
+    this.cloudResolving = new Map();
+    this.cloudHttpRtt = new Map();
+    this.cloudActiveNode = "";
+    this.cloudUsedRecently = 0;
   }
 
   loadState() {
@@ -221,6 +333,8 @@ export class TunnelProxyManager {
       node: typeof value.node === "string" ? value.node : "",
       sources: Array.isArray(value.sources) ? value.sources.filter((s) => s && typeof s.id === "string") : [],
       mixedPort: Number(value.mixedPort) || 0,
+      cloudMixedPort: Number(value.cloudMixedPort) || 0,
+      probePorts: Array.isArray(value.probePorts) ? value.probePorts.map((p) => Number(p) || 0).filter((p) => p > 0) : [],
       controllerPort: Number(value.controllerPort) || 0,
       secret: typeof value.secret === "string" && value.secret ? value.secret : crypto.randomBytes(16).toString("hex"),
       delays: value.delays && typeof value.delays === "object" ? value.delays : {},
@@ -260,13 +374,20 @@ export class TunnelProxyManager {
   }
   tunnelProxyMode() { this.syncProvider(); return this.state.mode; }
   nodeProxyUrl() { return this.state.mixedPort ? `http://127.0.0.1:${this.state.mixedPort}` : void 0; }
+  isCloudProxyActive() { return this.cloudWinners.size > 0 || (this.cloudUsedRecently > 0 && Date.now() - this.cloudUsedRecently < 30 * 60 * 1000); }
+  invalidateCloudWinners() { this.cloudWinners.clear(); this.cloudHttpRtt.clear(); }
 
-  /** 隧道启动前调用：node 模式下确保内核在跑、已选中节点。 */
+  /** 隧道启动前调用：node 模式下确保内核在跑、已选中节点；云服务器使用导入节点时同步保活。 */
   async ensureForTunnels() {
     this.syncProvider();
-    if (this.state.mode !== "node") return;
+    const needTunnel = this.state.mode === "node";
+    const needCloud = this.isCloudProxyActive() && this.state.sources.length > 0 && this.coreAvailable();
+    if (!needTunnel && !needCloud) return;
     await this.ensureCore();
-    await this.applySelection();
+    if (needTunnel) await this.applySelection();
+    if (needCloud && this.cloudActiveNode) {
+      await this.controller("PUT", `/proxies/${encodeURIComponent(CLOUD_PROXY_GROUP)}`, { name: this.cloudActiveNode }).catch(() => void 0);
+    }
   }
 
   buildConfig() {
@@ -286,6 +407,29 @@ export class TunnelProxyManager {
       "  store-selected: false",
       "  store-fake-ip: false"
     ];
+    const hasCloudListeners = Number(this.state.cloudMixedPort) > 0;
+    const probePorts = Array.isArray(this.state.probePorts) ? this.state.probePorts.filter((p) => Number(p) > 0) : [];
+    if (hasCloudListeners) {
+      lines.push(
+        "listeners:",
+        '  - name: "allde-cloud-main"',
+        "    type: mixed",
+        `    port: ${this.state.cloudMixedPort}`,
+        "    listen: 127.0.0.1",
+        "    udp: false",
+        `    proxy: ${yamlString(CLOUD_PROXY_GROUP)}`
+      );
+      for (let i = 0; i < probePorts.length; i++) {
+        lines.push(
+          `  - name: "allde-cloud-probe-${i}"`,
+          "    type: mixed",
+          `    port: ${probePorts[i]}`,
+          "    listen: 127.0.0.1",
+          "    udp: false",
+          `    proxy: ${yamlString(`${CLOUD_PROXY_GROUP}-PROBE-${i}`)}`
+        );
+      }
+    }
     const system = systemProxyToMihomo(this.resolveSystemProxy());
     const groupProxies = [TUNNEL_PROXY_DIRECT];
     if (system) {
@@ -303,9 +447,17 @@ export class TunnelProxyManager {
         }
       }
     }
-    lines.push("proxy-groups:", `  - name: ${yamlString(TUNNEL_PROXY_GROUP)}`, "    type: select", `    proxies: ${JSON.stringify(groupProxies)}`);
     const used = providers.flatMap((s) => Array.from({ length: this.partCount(s) }, (_, part) => part).filter((part) => fs.existsSync(this.sourceFile(s.id, part))).map((part) => this.providerKey(s.id, part)));
+    lines.push("proxy-groups:", `  - name: ${yamlString(TUNNEL_PROXY_GROUP)}`, "    type: select", `    proxies: ${JSON.stringify(groupProxies)}`);
     if (used.length) lines.push(`    use: ${JSON.stringify(used)}`);
+    if (hasCloudListeners) {
+      lines.push(`  - name: ${yamlString(CLOUD_PROXY_GROUP)}`, "    type: select", `    proxies: ${JSON.stringify(groupProxies)}`);
+      if (used.length) lines.push(`    use: ${JSON.stringify(used)}`);
+      for (let i = 0; i < probePorts.length; i++) {
+        lines.push(`  - name: ${yamlString(`${CLOUD_PROXY_GROUP}-PROBE-${i}`)}`, "    type: select", `    proxies: ${JSON.stringify(groupProxies)}`);
+        if (used.length) lines.push(`    use: ${JSON.stringify(used)}`);
+      }
+    }
     lines.push("rules:", `  - MATCH,${TUNNEL_PROXY_GROUP}`, "");
     return lines.join("\n");
   }
@@ -348,11 +500,34 @@ export class TunnelProxyManager {
     return await this.starting;
   }
 
+  async allocateCloudPorts(usedSet) {
+    if (!this.state.cloudMixedPort || usedSet.has(this.state.cloudMixedPort) || await portOpen(this.state.cloudMixedPort)) {
+      this.state.cloudMixedPort = await uniqueFreePort(usedSet);
+    } else {
+      usedSet.add(this.state.cloudMixedPort);
+    }
+    const nextProbes = [];
+    for (let i = 0; i < CLOUD_PROBE_SLOTS; i++) {
+      const prev = Number(this.state.probePorts?.[i]) || 0;
+      if (prev && !usedSet.has(prev) && !(await portOpen(prev))) {
+        usedSet.add(prev);
+        nextProbes.push(prev);
+      } else {
+        nextProbes.push(await uniqueFreePort(usedSet));
+      }
+    }
+    this.state.probePorts = nextProbes;
+  }
+
   async startCore() {
     if (await this.coreAlive()) return; // 本窗口或另一个 AllDe 窗口已在跑同一份配置
     if (!this.coreAvailable()) throw new Error(`缺少内置代理内核：${this.corePath || "mihomo"}`);
-    if (!this.state.mixedPort || await portOpen(this.state.mixedPort)) this.state.mixedPort = await freePort();
-    if (!this.state.controllerPort || await portOpen(this.state.controllerPort)) this.state.controllerPort = await freePort();
+    const usedPorts = new Set();
+    if (!this.state.mixedPort || await portOpen(this.state.mixedPort)) this.state.mixedPort = await uniqueFreePort(usedPorts);
+    else usedPorts.add(this.state.mixedPort);
+    if (!this.state.controllerPort || usedPorts.has(this.state.controllerPort) || await portOpen(this.state.controllerPort)) this.state.controllerPort = await uniqueFreePort(usedPorts);
+    else usedPorts.add(this.state.controllerPort);
+    await this.allocateCloudPorts(usedPorts);
     await this.saveState();
     await fsp.mkdir(this.providerDir, { recursive: true });
     await fsp.writeFile(this.configFile, this.buildConfig(), "utf8");
@@ -386,6 +561,23 @@ export class TunnelProxyManager {
     const r = await this.controller("PUT", "/configs?force=true", { path: this.configFile }, 10000);
     if (r.status >= 300) throw new Error(`代理内核重新加载失败：${r.data?.message ?? r.status}`);
     await this.applySelection();
+    if (this.cloudActiveNode) {
+      await this.controller("PUT", `/proxies/${encodeURIComponent(CLOUD_PROXY_GROUP)}`, { name: this.cloudActiveNode }).catch(() => void 0);
+    }
+  }
+
+  async ensureCloudCore() {
+    await this.ensureCore();
+    const hasProbes = Array.isArray(this.state.probePorts) && this.state.probePorts.length >= CLOUD_PROBE_SLOTS;
+    const chk = await this.controller("GET", `/proxies/${encodeURIComponent(CLOUD_PROXY_GROUP)}`).catch(() => ({ status: 0 }));
+    if (chk.status !== 200 || !this.state.cloudMixedPort || !hasProbes) {
+      const usedPorts = new Set([this.state.mixedPort, this.state.controllerPort].filter(Boolean));
+      this.state.cloudMixedPort = 0;
+      this.state.probePorts = [];
+      await this.allocateCloudPorts(usedPorts);
+      await this.saveState();
+      await this.reloadCore();
+    }
   }
 
   async applySelection() {
@@ -529,6 +721,7 @@ export class TunnelProxyManager {
     const id = source.id;
     await this.writeParts(source, parts);
     this.state.sources.push(source);
+    this.invalidateCloudWinners();
     await this.saveState();
     try {
       if (await this.coreAlive()) await this.reloadCore(); else await this.ensureCore();
@@ -555,6 +748,7 @@ export class TunnelProxyManager {
       await this.writeParts(source, [content]);
     }
     source.updatedAt = new Date().toISOString();
+    this.invalidateCloudWinners();
     await this.saveState();
     await this.reloadCore();
     return await this.getState();
@@ -566,6 +760,7 @@ export class TunnelProxyManager {
     this.state.sources = this.state.sources.filter((s) => s.id !== id);
     if (this.state.sources.length === before) throw new Error("没有这个节点来源。");
     await this.removeParts(source);
+    this.invalidateCloudWinners();
     const remaining = new Set();
     try { await this.reloadCore(); for (const n of await this.listNodes()) remaining.add(n.name); } catch { }
     if (this.state.mode === "node" && !remaining.has(this.state.node)) { this.state.mode = "system"; this.state.node = ""; }
@@ -580,6 +775,7 @@ export class TunnelProxyManager {
     const hidden = new Set(this.state.hiddenNodes ?? []);
     for (const name of list) { hidden.add(name); delete this.state.delays[name]; }
     this.state.hiddenNodes = [...hidden];
+    this.invalidateCloudWinners();
     if (this.state.mode === "node" && hidden.has(this.state.node)) { this.state.mode = "system"; this.state.node = ""; }
     await this.saveState();
     return await this.getState();
@@ -662,6 +858,225 @@ export class TunnelProxyManager {
     this.state.testedAt = new Date().toISOString();
     await this.saveState();
     return await this.getState();
+  }
+
+  /** 云服务器面板状态快照：不触发网络测速，立即返回当前导入节点数与已选最快节点。 */
+  async getCloudProxyStatus(input = {}) {
+    const sourcesCount = this.state.sources.length;
+    if (!sourcesCount || !this.coreAvailable()) {
+      return { hasImportedNodes: false, sourcesCount: 0, importedNodeCount: 0, selectedNode: "", selectedLatencyMs: 0, direct: false };
+    }
+    let importedNodeCount = 0;
+    if (await this.coreAlive()) {
+      try { importedNodeCount = (await this.listNodes()).length; } catch { }
+    } else {
+      try {
+        await this.ensureCloudCore();
+        importedNodeCount = (await this.listNodes()).length;
+      } catch { }
+    }
+    const host = String(input?.host ?? "").trim().replace(/^\[|\]$/g, "");
+    const port = Math.max(1, Math.min(65535, Number(input?.port) || 22));
+    const hit = host ? this.cloudWinners.get(`${host}:${port}`) : void 0;
+    return {
+      hasImportedNodes: importedNodeCount > 0,
+      sourcesCount,
+      importedNodeCount,
+      selectedNode: hit?.nodeName || "",
+      selectedLatencyMs: hit?.latencyMs || 0,
+      direct: Boolean(hit?.direct)
+    };
+  }
+
+  /**
+   * 云服务器专用智能最快节点选择器：
+   * 只要用户已导入节点源（无论 MCP Bridge 当前处于何种模式），自动利用 Mihomo 并发筛选 + 真实目标 SSH 端口握手竞速，
+   * 选出到目标云服务器 `<host>:<port>` 实际 SSH 响应最快的可用节点并挂载在独立 `cloudMixedPort` 上。
+   */
+  async resolveCloudProxy(input = {}) {
+    if (!this.state.sources.length || !this.coreAvailable()) {
+      return { hasImportedNodes: false, importedNodeCount: 0, active: false };
+    }
+    this.cloudUsedRecently = Date.now();
+    await this.ensureCloudCore();
+    const allNodes = await this.listNodes();
+    if (!allNodes.length) {
+      return { hasImportedNodes: false, importedNodeCount: 0, active: false };
+    }
+    const targetHost = String(input?.host ?? "").trim().replace(/^\[|\]$/g, "");
+    const targetPort = Math.max(1, Math.min(65535, Number(input?.port) || 22));
+    if (!targetHost) {
+      return { hasImportedNodes: true, importedNodeCount: allNodes.length, active: false };
+    }
+    const forceRetest = Boolean(input?.forceRetest);
+    const excludeList = Array.isArray(input?.excludeNodes) ? input.excludeNodes.filter((x) => typeof x === "string" && x) : [];
+    const excludeSet = new Set(excludeList);
+    const cacheKey = `${targetHost}:${targetPort}`;
+
+    if (!forceRetest && !excludeSet.size) {
+      const cached = this.cloudWinners.get(cacheKey);
+      if (cached && Date.now() - cached.selectedAt < CLOUD_WINNER_TTL_MS && (cached.direct || allNodes.some((n) => n.name === cached.nodeName))) {
+        if (!cached.direct) {
+          this.cloudActiveNode = cached.nodeName;
+          cached.port = this.state.cloudMixedPort;
+          cached.proxyUrl = `http://127.0.0.1:${this.state.cloudMixedPort}`;
+          await this.controller("PUT", `/proxies/${encodeURIComponent(CLOUD_PROXY_GROUP)}`, { name: cached.nodeName }).catch(() => void 0);
+        }
+        return { ...cached, hasImportedNodes: true, importedNodeCount: allNodes.length, cached: true };
+      }
+    }
+
+    const inflightKey = `${cacheKey}|${forceRetest ? 1 : 0}|${[...excludeSet].sort().join(",")}`;
+    if (this.cloudResolving.has(inflightKey)) {
+      return await this.cloudResolving.get(inflightKey);
+    }
+    const task = this._raceCloudNodesForTarget(targetHost, targetPort, allNodes, excludeSet, forceRetest, cacheKey)
+      .finally(() => { this.cloudResolving.delete(inflightKey); });
+    this.cloudResolving.set(inflightKey, task);
+    return await task;
+  }
+
+  async _raceCloudNodesForTarget(targetHost, targetPort, allNodes, excludeSet, forceRetest, cacheKey) {
+    const nonDummy = allNodes.filter((n) => !DUMMY_NODE_RE.test(n.name) && !excludeSet.has(n.name));
+    const pool = nonDummy.length ? nonDummy : allNodes.filter((n) => !excludeSet.has(n.name));
+    if (!pool.length) {
+      return { hasImportedNodes: true, importedNodeCount: allNodes.length, active: false, fallbackReason: "all_excluded" };
+    }
+
+    // Stage A: Fast parallel HTTP RTT pre-ranking via Mihomo when pool > CLOUD_PROBE_SLOTS
+    const getKnownRtt = (nodeName) => {
+      const fast = this.cloudHttpRtt.get(nodeName);
+      if (fast && Date.now() - fast.at < 10 * 60 * 1000 && fast.ms > 0) return fast.ms;
+      const d = this.state.delays[nodeName];
+      if (d && typeof d === "object") {
+        const vals = Object.values(d).map(Number).filter((v) => v > 0);
+        if (vals.length) return Math.min(...vals);
+      }
+      return 0;
+    };
+
+    const hasAnyKnownPositive = !forceRetest && pool.some((n) => getKnownRtt(n.name) > 0);
+    if (!hasAnyKnownPositive && pool.length > CLOUD_PROBE_SLOTS) {
+      const testUrl = encodeURIComponent("http://connectivitycheck.gstatic.com/generate_204");
+      let idx = 0;
+      const worker = async () => {
+        while (idx < pool.length) {
+          const node = pool[idx++];
+          const route = `/providers/proxies/${encodeURIComponent(node.provider)}/${encodeURIComponent(node.name)}/healthcheck?timeout=2000&url=${testUrl}`;
+          try {
+            const r = await this.controller("GET", route, void 0, 2600);
+            const ms = r.status === 200 && Number(r.data?.delay) > 0 ? Number(r.data.delay) : -1;
+            this.cloudHttpRtt.set(node.name, { ms, at: Date.now() });
+          } catch {
+            this.cloudHttpRtt.set(node.name, { ms: -1, at: Date.now() });
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(DELAY_CONCURRENCY, pool.length) }, worker));
+    }
+
+    const ranked = [...pool].sort((a, b) => {
+      const ra = getKnownRtt(a.name);
+      const rb = getKnownRtt(b.name);
+      const aAlive = ra > 0 ? 0 : (this.cloudHttpRtt.get(a.name)?.ms === -1 ? 2 : 1);
+      const bAlive = rb > 0 ? 0 : (this.cloudHttpRtt.get(b.name)?.ms === -1 ? 2 : 1);
+      if (aAlive !== bAlive) return aAlive - bAlive;
+      if (aAlive === 0) {
+        const sa = ra - (NEARBY_REGION_RE.test(a.name) ? 15 : 0);
+        const sb = rb - (NEARBY_REGION_RE.test(b.name) ? 15 : 0);
+        return sa - sb;
+      }
+      const na = NEARBY_REGION_RE.test(a.name) ? 0 : 1;
+      const nb = NEARBY_REGION_RE.test(b.name) ? 0 : 1;
+      return na - nb;
+    });
+
+    // Stage B: Parallel Real SSH-Banner Race against targetHost:targetPort across probe slots
+    const probePorts = this.state.probePorts || [];
+    const slotCount = Math.min(CLOUD_PROBE_SLOTS, probePorts.length);
+    const directPromise = probeDirectSshBanner(targetHost, targetPort, 1200);
+
+    const raceBatch = async (batch) => {
+      if (!batch.length || !slotCount) return [];
+      const slice = batch.slice(0, slotCount);
+      await Promise.all(slice.map((node, i) =>
+        this.controller("PUT", `/proxies/${encodeURIComponent(`${CLOUD_PROXY_GROUP}-PROBE-${i}`)}`, { name: node.name }).catch(() => void 0)
+      ));
+      return await new Promise((resolveBatch) => {
+        const winners = [];
+        let completed = 0;
+        let resolved = false;
+        let settleTimer = null;
+        const finishBatch = () => {
+          if (resolved) return;
+          resolved = true;
+          if (settleTimer) clearTimeout(settleTimer);
+          resolveBatch(winners);
+        };
+        slice.forEach((node, i) => {
+          probeSshBannerViaMixedPort(probePorts[i], targetHost, targetPort, 2800).then((res) => {
+            if (resolved) return;
+            completed++;
+            if (res.ok) {
+              winners.push({ name: node.name, type: node.type, latencyMs: res.latencyMs });
+              if (!settleTimer) {
+                // Once fastest node responds with real SSH-2.0 banner, allow 220ms grace for near-ties then abort slow/blocked nodes!
+                settleTimer = setTimeout(finishBatch, 220);
+                settleTimer.unref?.();
+              }
+            }
+            if (completed >= slice.length) finishBatch();
+          });
+        });
+      });
+    };
+
+    let winners = await raceBatch(ranked.slice(0, slotCount));
+    if (!winners.length && ranked.length > slotCount) {
+      // Round 2 fallback (e.g. if top HTTP-RTT nodes were CF Workers that block port 22 SSH!)
+      winners = await raceBatch(ranked.slice(slotCount, slotCount * 2));
+    }
+    winners.sort((a, b) => a.latencyMs - b.latencyMs);
+    const bestNode = winners[0] || null;
+    const directRes = await directPromise;
+
+    // Prefer direct ONLY for ultra-low-latency domestic/LAN servers (< 90ms and faster than proxy); otherwise use fastest imported node!
+    if (directRes.ok && directRes.latencyMs < 90 && (!bestNode || directRes.latencyMs < bestNode.latencyMs)) {
+      const record = {
+        active: true,
+        direct: true,
+        nodeName: "直连",
+        nodeType: "direct",
+        latencyMs: directRes.latencyMs,
+        selectedAt: Date.now()
+      };
+      this.cloudWinners.set(cacheKey, record);
+      this.log(`[cloud-proxy] ${cacheKey} 实测直连最快 (${directRes.latencyMs}ms)`);
+      return { ...record, hasImportedNodes: true, importedNodeCount: allNodes.length };
+    }
+
+    if (bestNode) {
+      this.cloudActiveNode = bestNode.name;
+      await this.controller("PUT", `/proxies/${encodeURIComponent(CLOUD_PROXY_GROUP)}`, { name: bestNode.name });
+      const record = {
+        active: true,
+        direct: false,
+        protocol: "http",
+        host: "127.0.0.1",
+        port: this.state.cloudMixedPort,
+        proxyUrl: `http://127.0.0.1:${this.state.cloudMixedPort}`,
+        nodeName: bestNode.name,
+        nodeType: bestNode.type,
+        latencyMs: bestNode.latencyMs,
+        selectedAt: Date.now()
+      };
+      this.cloudWinners.set(cacheKey, record);
+      this.log(`[cloud-proxy] ${cacheKey} 已自动选用最快导入节点「${bestNode.name}」(${bestNode.latencyMs}ms，候选池 ${allNodes.length} 个)`);
+      return { ...record, hasImportedNodes: true, importedNodeCount: allNodes.length };
+    }
+
+    this.log(`[cloud-proxy] ${cacheKey} 已导入的 ${allNodes.length} 个节点均未能握手 SSH 端口，回退系统代理/直连`);
+    return { hasImportedNodes: true, importedNodeCount: allNodes.length, active: false, fallbackReason: "all_nodes_unreachable" };
   }
 
   async dispose() {

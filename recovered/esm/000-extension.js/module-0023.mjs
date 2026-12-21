@@ -1268,6 +1268,14 @@ async function activate(context) {
       await bridgeReady;
       return bridge.tunnelProxy.testLatency();
     }),
+    vscode22.commands.registerCommand("allde.bridge.tunnelProxy.resolveCloudProxy", async (input) => {
+      await bridgeReady;
+      return bridge.tunnelProxy.resolveCloudProxy(input && typeof input === "object" ? input : {});
+    }),
+    vscode22.commands.registerCommand("allde.bridge.tunnelProxy.getCloudStatus", async (input) => {
+      await bridgeReady;
+      return bridge.tunnelProxy.getCloudProxyStatus(input && typeof input === "object" ? input : {});
+    }),
     vscode22.commands.registerCommand("allde.bridge.start", async (domain) => {
       await bridgeReady;
       if (domain !== void 0 && typeof domain !== "string") throw new Error("Bridge domain must be a string.");

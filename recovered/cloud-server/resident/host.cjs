@@ -68,8 +68,11 @@ function run(c, supervise = false) {
   env.ALLDE_RESIDENT_HOME = home;
   for (const p of [data, path.join(data,'extensions'), path.join(data,'user-data'), env.ALLDE_AUTOMATION_HOME]) fs.mkdirSync(p, { recursive:true, mode:0o700 });
   // Keep native workbench services/timers active when the virtual display is occluded.
+  const linuxHeadlessFlags = process.platform === 'linux'
+    ? ['--disable-gpu', '--password-store=basic']
+    : [];
   const args = ['--new-window', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
-    '--disable-backgrounding-occluded-windows', '--user-data-dir', path.join(data,'user-data'),
+    '--disable-backgrounding-occluded-windows', ...linuxHeadlessFlags, '--user-data-dir', path.join(data,'user-data'),
     '--extensions-dir', path.join(data,'extensions'), c.folder];
   // The kernel releases the ownership handle even after a supervisor crash.
   // Never launch two desktops against the same portable profile.

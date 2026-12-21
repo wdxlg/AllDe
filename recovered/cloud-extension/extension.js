@@ -10,6 +10,8 @@ const { createSyncEngine } = require('./lib/sync-engine.js');
 const { createPanelController } = require('./lib/panel.js');
 const { createGitHubCloudClient } = require('./lib/github-cloud.js');
 const { pushLocalEnvToCloud, pullCloudEnvToLocal } = require('./lib/env-sync-client.js');
+const { createCloudNodeSelector } = require('./lib/cloud-node-selector.js');
+const { stopResidentTunnel } = require('./lib/resident-deploy.js');
 const {
 	findLocalSshKeys,
 	clearKnownHostEntry,
@@ -82,7 +84,30 @@ function activate(context) {
 	});
 	const githubClient = createGitHubCloudClient({ vscode, secrets: context.secrets, log });
 	const clientCommit = readClientCommit();
-	const releases = require('./lib/releases.js').createReleases({ vscode, context, store, deployCloudServerOverSsh, log });
+	let lastProxyAccel = { hasImportedNodes: false, importedNodeCount: 0, sourcesCount: 0, selectedNode: '', selectedLatencyMs: 0, direct: false };
+	const cloudNodeSelector = createCloudNodeSelector({
+		vscode,
+		context,
+		isCloudMode: () => currentRemoteInfo().isCloud,
+		log,
+		onStateUpdated: (res) => {
+			if (res && typeof res === 'object') {
+				lastProxyAccel = {
+					hasImportedNodes: Boolean(res.hasImportedNodes),
+					importedNodeCount: Number(res.importedNodeCount) || lastProxyAccel.importedNodeCount || 0,
+					sourcesCount: Number(res.sourcesCount) || lastProxyAccel.sourcesCount || 1,
+					selectedNode: res.nodeName || lastProxyAccel.selectedNode || '',
+					selectedLatencyMs: Number(res.latencyMs) || 0,
+					direct: Boolean(res.direct)
+				};
+			}
+		}
+	});
+	const deployWithFastestNode = async (opts) => {
+		const fastCfg = await cloudNodeSelector.resolveFastestNodeCfg(opts.cfg, { onProgress: opts.onProgress });
+		return await deployCloudServerOverSsh({ ...opts, cfg: fastCfg });
+	};
+	const releases = require('./lib/releases.js').createReleases({ vscode, context, store, deployCloudServerOverSsh: deployWithFastestNode, log });
 
 	let activeBridge = null;
 	let activeSync = null;
@@ -121,7 +146,8 @@ function activate(context) {
 			}
 			let serverUrl = '';
 			if (ensureTunnel) {
-				serverUrl = await sshTunnel.ensureTunnel(profile, sshPassword);
+				const fastProfile = await cloudNodeSelector.resolveFastestNodeCfg(profile);
+				serverUrl = await sshTunnel.ensureTunnel(fastProfile, sshPassword);
 			} else {
 				const st = sshTunnel.getStatus();
 				if (st.active) serverUrl = `http://127.0.0.1:${st.localPort}`;
@@ -175,6 +201,11 @@ function activate(context) {
 		const cfg = getConfig();
 		const flags = secretFlags.get(pid) || { hasToken: false, hasSshPassword: false };
 		const mapping = resolveActiveMapping();
+		try {
+			cloudNodeSelector.getCloudProxyStatus(profile).then((st) => {
+				if (st) lastProxyAccel = st;
+			}).catch(() => {});
+		} catch { }
 		return {
 			isCloudMode: info.isCloud,
 			profileId: pid,
@@ -201,6 +232,7 @@ function activate(context) {
 			windowsBootstrapCmd: buildWindowsBootstrapCommand({ sshPort: profile.sshPort || 22, mirrorRegion: (SERVER_PRESETS[profile.providerPreset] && SERVER_PRESETS[profile.providerPreset].mirrorRegion) || 'global' }),
 			detectedSshKeys: getCachedSshKeys(),
 			sshTunnelActive: sshTunnel.getStatus().active,
+			proxyAccel: lastProxyAccel,
 			syncMode: cfg.syncMode,
 			respectGitignore: cfg.respectGitignore,
 			currentWorkspace: info.isCloud ? info.remotePath : info.localPath,
@@ -222,6 +254,9 @@ function activate(context) {
 		secretFlags.set(pid, { hasToken: !!token, hasSshPassword: !!sshPass });
 		cachedSshKeys = findLocalSshKeys();
 		const mapping = resolveActiveMapping();
+		try {
+			lastProxyAccel = await cloudNodeSelector.getCloudProxyStatus(profile);
+		} catch { }
 		return {
 			isCloudMode: info.isCloud,
 			profileId: pid,
@@ -248,6 +283,7 @@ function activate(context) {
 			windowsBootstrapCmd: buildWindowsBootstrapCommand({ sshPort: profile.sshPort || 22, mirrorRegion: (SERVER_PRESETS[profile.providerPreset] && SERVER_PRESETS[profile.providerPreset].mirrorRegion) || 'global' }),
 			detectedSshKeys: findLocalSshKeys(),
 			sshTunnelActive: sshTunnel.getStatus().active,
+			proxyAccel: lastProxyAccel,
 			syncMode: cfg.syncMode,
 			respectGitignore: cfg.respectGitignore,
 			currentWorkspace: info.isCloud ? info.remotePath : info.localPath,
@@ -625,7 +661,9 @@ function activate(context) {
 			if (['residentDeploy', 'residentEnable', 'residentStatus', 'residentKit'].includes(action)) {
 				const id = activeProfileId();
 				if (profileId && profileId !== id) throw Error('服务器配置已切换，请刷新后重试');
-				return require('./lib/resident-deploy.js').manage(vscode, store, id, action);
+				return require('./lib/resident-deploy.js').manage(vscode, store, id, action, {
+					resolveFastestNodeCfg: (c) => cloudNodeSelector.resolveFastestNodeCfg(c)
+				});
 			}
 			if (action === 'residentHelp') {
 				const guide = path.resolve(vscode.env.appRoot, '../../cloud-server/resident/RESIDENT.md');
@@ -633,7 +671,8 @@ function activate(context) {
 				return '已打开常驻工作台部署说明';
 			}
 			if (action === 'residentOpen') {
-				const key = 'resident.origin.' + activeProfileId();
+				const pidNow = activeProfileId();
+				const key = 'resident.origin.' + pidNow;
 				const validate = value => {
 					try {
 						const u = new URL(value.trim());
@@ -642,12 +681,21 @@ function activate(context) {
 					} catch {}
 					return '请输入独立 HTTPS 站点或本机 127.0.0.1 转发地址，不要包含密码或参数';
 				};
-				const value = await vscode.window.showInputBox({ title: '连接服务器常驻工作台', prompt: '两端请使用同一个服务器入口，不是文件同步端口。请先核实服务器地址。', value: context.globalState.get(key, 'http://127.0.0.1:17891'), validateInput: validate });
+				const value = await vscode.window.showInputBox({
+					title: '连接服务器常驻工作台',
+					prompt: '默认自动建立本机 127.0.0.1:17891 SSH 加密隧道并复制访问口令到剪贴板；若配置了独立 HTTPS 域名也可填写。',
+					value: context.globalState.get(key, 'http://127.0.0.1:17891'),
+					ignoreFocusOut: true,
+					validateInput: validate
+				});
 				if (!value || validate(value)) return '未连接';
 				const origin = new URL(value.trim()).origin;
+				const accessNote = await require('./lib/resident-deploy.js').prepareResidentLocalAccess(vscode, store, pidNow, origin, {
+					resolveFastestNodeCfg: (c) => cloudNodeSelector.resolveFastestNodeCfg(c)
+				});
 				if (!await vscode.env.openExternal(vscode.Uri.parse(origin + '/web/?lite=1'))) throw Error('无法打开浏览器');
 				await context.globalState.update(key, origin);
-				return '已请求浏览器打开常驻工作台，请登录并确认项目';
+				return accessNote || '已请求浏览器打开常驻工作台，请登录并确认项目';
 			}
 			const pid = activeProfileId();
 			if (profileId !== pid) throw new Error('服务器选择已变化，请刷新');
@@ -735,9 +783,15 @@ function activate(context) {
 				lastHealthError = '';
 				const { pid, profile, password } = await persistSshFromMsg(msg);
 				await pushPanelState();
+				const fastProfile = await cloudNodeSelector.resolveFastestNodeCfg(profile, {
+					onProgress: (line) => {
+						log(`[deploy] ${line}`);
+						panel.deployLog(line);
+					}
+				});
 				const result = await deployCloudServerOverSsh({
 					appRoot: vscode.env.appRoot,
-					cfg: profile,
+					cfg: fastProfile,
 					password,
 					onProgress: (line) => {
 						log(`[deploy] ${line}`);
@@ -845,7 +899,8 @@ function activate(context) {
 		},
 		controlRemote: async (msg) => {
 			const { profile, password } = await persistSshFromMsg(msg);
-			const res = await controlRemoteService({ cfg: profile, password, action: msg.action });
+			const fastProfile = await cloudNodeSelector.resolveFastestNodeCfg(profile);
+			const res = await controlRemoteService({ cfg: fastProfile, password, action: msg.action });
 			if (msg.action === 'logs') {
 				panel.deployLog(res || '(暂无日志)', true);
 				panel.notify('ok', '已拉取云服务器最近日志。');
@@ -855,6 +910,99 @@ function activate(context) {
 				if (msg.action === 'stop') sshTunnel.stopTunnel();
 				await refreshHealth();
 			}
+		},
+		retestFastNode: async (msg) => {
+			const { profile } = msg && msg.sshHost ? await persistSshFromMsg(msg) : { profile: store.getProfile(activeProfileId()) };
+			if (!profile || isPlaceholderHost(profile.sshHost)) {
+				panel.notify('err', '请先填写云服务器 IP 或域名后再测速择优。');
+				return;
+			}
+			const resolved = await vscode.window.withProgress(
+				{ location: vscode.ProgressLocation.Notification, title: `正在对导入节点池并发测速 (${profile.sshHost})...`, cancellable: false },
+				async () => await cloudNodeSelector.resolveFastestNodeCfg(profile, { forceRetest: true })
+			);
+			if (resolved && resolved.resolvedProxyNode) {
+				if (sshTunnel.getStatus().active) {
+					sshTunnel.stopTunnel();
+					await refreshHealth();
+				} else {
+					await pushPanelState();
+				}
+				panel.notify('ok', `已自动测速并切换至最快节点：「${resolved.resolvedProxyNode}」(${resolved.resolvedProxyLatencyMs} ms)`);
+			} else {
+				await pushPanelState();
+				const st = await cloudNodeSelector.getCloudProxyStatus(profile).catch(() => null);
+				if (!st || !st.hasImportedNodes) {
+					panel.notify('err', '尚未导入任何代理节点，请先点击「导入/管理节点」。');
+				} else {
+					panel.notify('err', '已导入节点均未能握手该服务器 SSH 端口，当前自动回退系统代理/直连。');
+				}
+			}
+		},
+		importProxyNodes: async (msg) => {
+			if (currentRemoteInfo().isCloud) {
+				void vscode.commands.executeCommand('allde.bridge.openSession');
+				panel.notify('ok', '请在本机窗口导入代理节点（已导入的本机节点在云端模式下会自动生效）。');
+				return;
+			}
+			const picked = await vscode.window.showQuickPick(
+				[
+					{ label: '$(folder-opened) 从本机 v2rayN 目录一键导入（推荐 · 自动读取 guiNDB.db 全部节点）', kind: 'v2rayn' },
+					{ label: '$(link) 导入机场订阅链接（HTTP / HTTPS 订阅地址）', kind: 'subscription' },
+					{ label: '$(file-code) 从本机 Clash 目录一键导入（*.yaml / profiles）', kind: 'clash' },
+					{ label: '$(clippy) 粘贴节点分享链接 / Base64 / Clash YAML', kind: 'text' },
+					{ label: '$(settings-gear) 打开完整「隧道代理」节点管理与测速面板', kind: 'panel' }
+				],
+				{ title: '云服务器跨境节点加速 · 导入或管理节点池', placeHolder: '导入后云服务器将自动并发测速并锁定到目标 VPS 延迟最低的可用节点', ignoreFocusOut: true }
+			);
+			if (!picked) return;
+			if (picked.kind === 'panel') {
+				await vscode.commands.executeCommand('allde.bridge.openSession');
+				return;
+			}
+			let importState = null;
+			if (picked.kind === 'subscription') {
+				const url = await vscode.window.showInputBox({
+					title: '导入机场订阅链接',
+					prompt: '粘贴 http:// 或 https:// 开头的订阅链接，AllDe 内置 Mihomo 将自动解析全部节点',
+					placeHolder: 'https://...',
+					ignoreFocusOut: true
+				});
+				if (!url || !url.trim()) return;
+				importState = await vscode.commands.executeCommand('allde.bridge.tunnelProxy.import', { type: 'subscription', url: url.trim() });
+			} else if (picked.kind === 'v2rayn' || picked.kind === 'clash') {
+				const dir = await vscode.commands.executeCommand('allde.bridge.tunnelProxy.pickDirectory', picked.kind);
+				if (!dir) return;
+				importState = await vscode.commands.executeCommand('allde.bridge.tunnelProxy.import', { type: picked.kind, directory: dir });
+			} else if (picked.kind === 'text') {
+				const text = await vscode.window.showInputBox({
+					title: '粘贴节点分享链接或订阅内容',
+					prompt: '支持 vless://、vmess://、trojan://、ss://、hysteria2://、Base64 订阅内容或 Clash YAML',
+					ignoreFocusOut: true
+				});
+				if (!text || !text.trim()) return;
+				importState = await vscode.commands.executeCommand('allde.bridge.tunnelProxy.import', { type: 'text', text: text.trim() });
+			}
+			const nodeCount = Array.isArray(importState?.rows) ? importState.rows.filter((r) => r.kind === 'node').length : 0;
+			const { profile } = msg && msg.sshHost ? await persistSshFromMsg(msg) : { profile: store.getProfile(activeProfileId()) };
+			if (profile && !isPlaceholderHost(profile.sshHost)) {
+				const resolved = await vscode.window.withProgress(
+					{ location: vscode.ProgressLocation.Notification, title: `已导入 ${nodeCount || ''} 个节点，正在自动测速选用最快节点...`, cancellable: false },
+					async () => await cloudNodeSelector.resolveFastestNodeCfg(profile, { forceRetest: true })
+				);
+				if (sshTunnel.getStatus().active) {
+					sshTunnel.stopTunnel();
+					await refreshHealth();
+				} else {
+					await pushPanelState();
+				}
+				if (resolved && resolved.resolvedProxyNode) {
+					panel.notify('ok', `节点导入完成（共 ${nodeCount} 个可用节点），已自动选用最快节点：「${resolved.resolvedProxyNode}」(${resolved.resolvedProxyLatencyMs} ms)！`);
+					return;
+				}
+			}
+			await pushPanelState();
+			panel.notify('ok', `节点导入成功（当前节点池共 ${nodeCount} 个节点），连接云服务器时将自动选用最快节点！`);
 		},
 		pickSshKey: async () => {
 			const picked = await vscode.window.showOpenDialog({
@@ -1089,6 +1237,8 @@ function activate(context) {
 			if (activeSync) { activeSync.stop(); activeSync = null; }
 			if (activeBridge) { void activeBridge.close(); activeBridge = null; }
 			sshTunnel.stopTunnel();
+			stopResidentTunnel();
+			cloudNodeSelector.dispose();
 			panel.dispose();
 		}
 	});

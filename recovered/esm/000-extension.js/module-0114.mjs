@@ -497,7 +497,7 @@ var BridgeManager = class {
     });
     if (this.tunnelProxy.tunnelProxyMode() === "node") void this.tunnelProxy.ensureForTunnels().catch((error2) => this.output.appendLine(`[tunnel-proxy] ${error2 instanceof Error ? error2.message : String(error2)}`));
     this.tunnelProxyHealthTimer = setInterval(() => {
-      if (this.tunnelProxy.tunnelProxyMode() === "node") void this.tunnelProxy.ensureForTunnels().catch(() => void 0);
+      if (this.tunnelProxy.tunnelProxyMode() === "node" || this.tunnelProxy.isCloudProxyActive()) void this.tunnelProxy.ensureForTunnels().catch(() => void 0);
     }, 30e3);
     this.tunnelProxyHealthTimer.unref?.();
     context.subscriptions.push({ dispose: () => { clearInterval(this.tunnelProxyHealthTimer); void this.tunnelProxy.dispose(); } });

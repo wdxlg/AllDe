@@ -471,7 +471,7 @@ function buildProxyBridgeSource(cfgObj) {
 	"    const sock = net.connect({ host: CFG.host, port: CFG.port, allowHalfOpen: true });",
 	"    activeTrySock = sock;",
 	"    let done = false, stage = 'hdr', buf = Buffer.alloc(0);",
-	"    const fail = (err) => { if (done) return; done = true; clearTimeout(timer); sock.removeAllListeners(); try { sock.destroy(); } catch {} reject(err); };",
+	"    const fail = (err) => { if (done) return; done = true; clearTimeout(timer); sock.removeAllListeners(); sock.on('error', () => {}); try { sock.destroy(); } catch {} reject(err); };",
 	"    const timer = setTimeout(() => fail(new Error('Proxy timeout')), CFG.timeoutMs || 6000);",
 	"    sock.once('connect', () => {",
 	"      const fmtHost = targetHost.includes(':') && !targetHost.startsWith('[') ? `[${targetHost}]` : targetHost;",
@@ -513,7 +513,7 @@ function buildProxyBridgeSource(cfgObj) {
 	"    const sock = net.connect({ host: CFG.host, port: CFG.port, allowHalfOpen: true });",
 	"    activeTrySock = sock;",
 	"    let done = false, stage = 'greet', buf = Buffer.alloc(0);",
-	"    const fail = (err) => { if (done) return; done = true; clearTimeout(timer); sock.removeAllListeners(); try { sock.destroy(); } catch {} reject(err); };",
+	"    const fail = (err) => { if (done) return; done = true; clearTimeout(timer); sock.removeAllListeners(); sock.on('error', () => {}); try { sock.destroy(); } catch {} reject(err); };",
 	"    const timer = setTimeout(() => fail(new Error('SOCKS5 timeout')), CFG.timeoutMs || 6000);",
 	"    const sendConnect = () => {",
 	"      const ipKind = net.isIP(targetHost);",
@@ -584,7 +584,7 @@ function buildProxyBridgeSource(cfgObj) {
 	"    const sock = net.connect({ host: targetHost, port: targetPort, allowHalfOpen: true });",
 	"    activeTrySock = sock;",
 	"    let done = false;",
-	"    const fail = (err) => { if (done) return; done = true; clearTimeout(timer); sock.removeAllListeners(); try { sock.destroy(); } catch {} reject(err); };",
+	"    const fail = (err) => { if (done) return; done = true; clearTimeout(timer); sock.removeAllListeners(); sock.on('error', () => {}); try { sock.destroy(); } catch {} reject(err); };",
 	"    const timer = setTimeout(() => fail(new Error('Direct connect timeout')), 28000);",
 	"    sock.once('connect', () => {",
 	"      done = true; clearTimeout(timer); sock.removeAllListeners();",
@@ -648,7 +648,7 @@ function createProxyBridgeHelper(proxyInfo, { nodeExe = process.execPath, allowD
 }
 
 function prepareSshProxyHelper(cfg, opts = {}) {
-	if (!cfg || cfg.useSystemProxy === false || opts.disableProxy === true) return null;
+	if (!cfg || opts.disableProxy === true) return null;
 	let host = '';
 	try {
 		host = normalizeSshTarget(cfg).host;
@@ -656,7 +656,9 @@ function prepareSshProxyHelper(cfg, opts = {}) {
 		return null;
 	}
 	if (!host) return null;
-	const proxyInfo = opts.proxyOverride || detectSystemProxyForHost(host);
+	const explicitOverride = opts.proxyOverride || (cfg && cfg.proxyOverride) || null;
+	if (!explicitOverride && cfg.useSystemProxy === false) return null;
+	const proxyInfo = explicitOverride || detectSystemProxyForHost(host);
 	if (!proxyInfo) return null;
 	return createProxyBridgeHelper(proxyInfo, {
 		nodeExe: opts.nodeExe || process.execPath,
@@ -1019,13 +1021,20 @@ async function runSshCommand(cfg, password, remoteCommand, opts = {}) {
 		? 0
 		: Math.max(0, Math.min(4, opts.retries !== undefined ? Math.trunc(Number(opts.retries)) : defaultRetries));
 	const retryDelayMs = Number(opts.retryDelayMs) > 0 ? Number(opts.retryDelayMs) : 1200;
+	let currentCfg = cfg;
 	let lastErr;
 	for (let attempt = 0; attempt <= retries; attempt++) {
 		try {
-			return await runSshCommandOnce(cfg, password, remoteCommand, opts);
+			return await runSshCommandOnce(currentCfg, password, remoteCommand, opts);
 		} catch (err) {
 			lastErr = err;
 			if (attempt >= retries || !isTransientSshError(err)) throw err;
+			if (currentCfg && typeof currentCfg.onProxyFailure === 'function') {
+				try {
+					const nextCfg = await currentCfg.onProxyFailure(currentCfg);
+					if (nextCfg) currentCfg = nextCfg;
+				} catch { }
+			}
 			await new Promise((r) => setTimeout(r, retryDelayMs * (attempt + 1)));
 		}
 	}
@@ -1637,7 +1646,7 @@ async function transferArchiveWithReconnects({
 					}
 				}
 			});
-			return { reconnects, chunkSizesUsed: lastAttemptResult ? lastAttemptResult.chunkSizesUsed : [] };
+			return { reconnects, chunkSizesUsed: lastAttemptResult ? lastAttemptResult.chunkSizesUsed : [], activeCfg: cfg };
 		} catch (err) {
 			const detail = String((err && err.stderr) || (err && err.message) || '');
 			if (/Permission denied|HOST IDENTIFICATION HAS CHANGED|Host key verification failed/i.test(detail)) {
@@ -1654,6 +1663,12 @@ async function transferArchiveWithReconnects({
 			const rawReason = String((err && err.message) || detail || '').replace(/\s+/g, ' ').trim();
 			const shortReason = rawReason.length > 96 ? `${rawReason.slice(0, 96)}...` : rawReason;
 			onProgress(`  检测到网络抖动中断（已保存 ${savedMb} / ${totalMb} MB${shortReason ? '；' + shortReason : ''}），正在自动重连续传 (${reconnects}/${maxReconnects})...`);
+			if (!customTransport && cfg && typeof cfg.onProxyFailure === 'function') {
+				try {
+					const nextCfg = await cfg.onProxyFailure(cfg, onProgress);
+					if (nextCfg) cfg = nextCfg;
+				} catch { }
+			}
 			await new Promise((r) => setTimeout(r, Math.min(5000, 1200 * reconnects)));
 		}
 	}
@@ -1786,6 +1801,7 @@ async function uploadSplitLayersOverSsh({
 				customTransport
 			});
 			totalReconnects += coreTransfer.reconnects;
+			if (coreTransfer.activeCfg) cfg = coreTransfer.activeCfg;
 
 			if (targetKind === 'windows') {
 				const swapCorePs = [
@@ -1908,6 +1924,7 @@ async function uploadSplitLayersOverSsh({
 				customTransport
 			});
 			totalReconnects += reaTransfer.reconnects;
+			if (reaTransfer.activeCfg) cfg = reaTransfer.activeCfg;
 
 			if (targetKind === 'windows') {
 				const swapReaPs = [
@@ -2103,7 +2120,7 @@ async function uploadBundleResumableOverSsh({
 		onProgress(`  压缩后传输大小约 ${totalMb} MB（启用 128 KB 起步自适应分块校验与断点续传）...`);
 
 		// 2. Adaptive ACK-paced upload with automatic resume on transient WAN drops
-		const { reconnects, chunkSizesUsed } = await transferArchiveWithReconnects({
+		const { reconnects, chunkSizesUsed, activeCfg } = await transferArchiveWithReconnects({
 			archivePath,
 			archiveSize,
 			archiveSha256,
@@ -2120,6 +2137,7 @@ async function uploadBundleResumableOverSsh({
 			onProgress,
 			customTransport
 		});
+		if (activeCfg) cfg = activeCfg;
 
 		// 3. Atomic remote extraction, verification & previous-backup rotation
 		if (targetKind === 'windows') {
@@ -2588,11 +2606,19 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 	const remotePort = Math.max(1024, Math.min(65530, Number(cfg.remotePort) || 8760));
 	const bindHost = cfg.transport === 'ssh-tunnel' ? '127.0.0.1' : '0.0.0.0';
 
-	const detectedProxy = cfg && cfg.useSystemProxy !== false ? detectSystemProxyForHost(normalizeSshTarget(cfg).host) : null;
-	if (detectedProxy) {
-		onProgress(`[1/5] 正在连接云服务器并自动识别系统环境（已复用本机系统代理 ${detectedProxy.host}:${detectedProxy.port} 加速跨境连接）...`);
+	if (cfg && cfg.proxyOverride && cfg.proxyOverride.nodeName) {
+		const lat = cfg.proxyOverride.latencyMs ? ` · ${cfg.proxyOverride.latencyMs}ms` : '';
+		onProgress(`[1/5] 正在连接云服务器并自动识别系统环境（已从导入节点池自动择优：「${cfg.proxyOverride.nodeName}」${lat}）...`);
+	} else if (cfg && cfg.resolvedProxyNode === '直连') {
+		const lat = cfg.resolvedProxyLatencyMs ? ` · ${cfg.resolvedProxyLatencyMs}ms` : '';
+		onProgress(`[1/5] 正在连接云服务器并自动识别系统环境（已与导入节点池测速比对：直连最快${lat}）...`);
 	} else {
-		onProgress('[1/5] 正在连接云服务器并自动识别系统环境...');
+		const detectedProxy = cfg && cfg.useSystemProxy !== false ? detectSystemProxyForHost(normalizeSshTarget(cfg).host) : null;
+		if (detectedProxy) {
+			onProgress(`[1/5] 正在连接云服务器并自动识别系统环境（已复用本机系统代理 ${detectedProxy.host}:${detectedProxy.port} 加速跨境连接）...`);
+		} else {
+			onProgress('[1/5] 正在连接云服务器并自动识别系统环境...');
+		}
 	}
 	const envInfo = await detectRemoteEnvironment(cfg, password, onProgress);
 	const effectiveCfg = envInfo.resolvedSshUser && envInfo.resolvedSshUser !== normalizeSshTarget(cfg).user
@@ -3046,7 +3072,10 @@ function createSshTunnelManager({ log = () => {}, onReconnected = null, spawnSsh
 
 	function tunnelKey(cfg) {
 		const { host, user, port } = normalizeSshTarget(cfg);
-		return JSON.stringify([host, port, user, cfg.sshAuthType, cfg.sshKeyPath || '', cfg.remotePort || 8760]);
+		const proxyKey = cfg && cfg.proxyOverride && cfg.proxyOverride.port
+			? `${cfg.proxyOverride.host || '127.0.0.1'}:${cfg.proxyOverride.port}`
+			: (cfg && cfg.useSystemProxy === false ? 'direct' : 'sys');
+		return JSON.stringify([host, port, user, cfg.sshAuthType, cfg.sshKeyPath || '', cfg.remotePort || 8760, proxyKey]);
 	}
 
 	function teardownActive() {
@@ -3069,26 +3098,31 @@ function createSshTunnelManager({ log = () => {}, onReconnected = null, spawnSsh
 			rec.reconnectTimer = null;
 		}
 		if (rec.readyPromise) return rec.readyPromise;
-		try {
+		const p = (async () => {
+			if (rec.attempts >= 2 && rec.cfg && typeof rec.cfg.onProxyFailure === 'function') {
+				try {
+					const nextCfg = await rec.cfg.onProxyFailure(rec.cfg);
+					if (nextCfg && active === rec && !rec.stopped) {
+						rec.cfg = { ...nextCfg };
+						rec.key = tunnelKey(rec.cfg);
+					}
+				} catch { }
+			}
+			if (active !== rec || rec.stopped) throw new Error('SSH 隧道已停止');
 			spawnForwardProcess(rec);
-		} catch (err) {
-			return Promise.reject(err);
-		}
-		const p = waitPortOpen(rec.localPort, Math.min(25000, waitPortTimeoutMs), () => !rec.stopped && rec.child && rec.child.exitCode === null)
-			.then(() => {
-				if (active !== rec || rec.stopped) throw new Error('SSH 隧道已停止');
-				rec.ready = true;
-				rec.attempts = 0;
-				if (rec.askpass) { rec.askpass.cleanup(); rec.askpass = null; }
-				log(`[ssh-tunnel] auto-reconnected on http://127.0.0.1:${rec.localPort}`);
-				if (typeof onReconnected === 'function') {
-					try { onReconnected({ localPort: rec.localPort, serverUrl: `http://127.0.0.1:${rec.localPort}` }); } catch { }
-				}
-				return `http://127.0.0.1:${rec.localPort}`;
-			})
-			.finally(() => {
-				if (rec.readyPromise === p) rec.readyPromise = null;
-			});
+			await waitPortOpen(rec.localPort, Math.min(25000, waitPortTimeoutMs), () => !rec.stopped && rec.child && rec.child.exitCode === null);
+			if (active !== rec || rec.stopped) throw new Error('SSH 隧道已停止');
+			rec.ready = true;
+			rec.attempts = 0;
+			if (rec.askpass) { rec.askpass.cleanup(); rec.askpass = null; }
+			log(`[ssh-tunnel] auto-reconnected on http://127.0.0.1:${rec.localPort}`);
+			if (typeof onReconnected === 'function') {
+				try { onReconnected({ localPort: rec.localPort, serverUrl: `http://127.0.0.1:${rec.localPort}` }); } catch { }
+			}
+			return `http://127.0.0.1:${rec.localPort}`;
+		})().finally(() => {
+			if (rec.readyPromise === p) rec.readyPromise = null;
+		});
 		rec.readyPromise = p;
 		p.catch(() => { });
 		return p;
@@ -3108,7 +3142,10 @@ function createSshTunnelManager({ log = () => {}, onReconnected = null, spawnSsh
 		], { proxyCommand: proxyHelper ? proxyHelper.proxyCommand : '' });
 		const env = buildSshEnv(rec.cfg, rec.password, askpass ? askpass.file : '', proxyHelper ? proxyHelper.proxyAuth : '');
 
-		log(`[ssh-tunnel] starting 127.0.0.1:${rec.localPort} -> ${rec.cfg.sshHost}:${remotePort}${proxyHelper ? ` (via proxy ${proxyHelper.proxyInfo.host}:${proxyHelper.proxyInfo.port})` : ''}`);
+		const proxyDesc = proxyHelper
+			? ` (via ${proxyHelper.proxyInfo.nodeName ? `imported node "${proxyHelper.proxyInfo.nodeName}" @ ` : 'proxy '}${proxyHelper.proxyInfo.host}:${proxyHelper.proxyInfo.port})`
+			: '';
+		log(`[ssh-tunnel] starting 127.0.0.1:${rec.localPort} -> ${rec.cfg.sshHost}:${remotePort}${proxyDesc}`);
 		const child = spawnSshOverride
 			? spawnSshOverride(args, { env, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true })
 			: cp.spawn(sshExe, args, { env, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
@@ -3148,7 +3185,7 @@ function createSshTunnelManager({ log = () => {}, onReconnected = null, spawnSsh
 		const { host } = normalizeSshTarget(cfg);
 		if (!host) throw new Error('请先填写有效的云服务器 IP 或域名');
 		const myGen = stopGeneration;
-		const key = tunnelKey(cfg);
+		let key = tunnelKey(cfg);
 		if (active && active.key === key && !active.stopped) {
 			if (active.ready && active.child && active.child.exitCode === null) {
 				return `http://127.0.0.1:${active.localPort}`;
@@ -3221,6 +3258,15 @@ function createSshTunnelManager({ log = () => {}, onReconnected = null, spawnSsh
 				lastErr = new Error(detail ? `${err.message}（${detail.slice(-300)}）` : err.message);
 				if (attempt === 0 && !/Permission denied/i.test(detail)) {
 					log(`[ssh-tunnel] initial open failed (${lastErr.message}), retrying once...`);
+					if (cfg && typeof cfg.onProxyFailure === 'function') {
+						try {
+							const nextCfg = await cfg.onProxyFailure(cfg);
+							if (nextCfg) {
+								cfg = nextCfg;
+								key = tunnelKey(cfg);
+							}
+						} catch { }
+					}
 					await new Promise((r) => setTimeout(r, 1200));
 					continue;
 				}
@@ -3275,6 +3321,7 @@ module.exports = {
 	locateLocalCloudAssets,
 	buildTempDeployBundle,
 	buildTempDeployBundleAsync,
+	transferArchiveWithReconnects,
 	uploadBundleResumableOverSsh,
 	deployCloudServerOverSsh,
 	controlRemoteService,
