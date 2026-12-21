@@ -40,7 +40,22 @@ var CHAT_LIST_HEIGHT = 240;
 var CHAT_HOVER_WIDTH = 500;
 
 function getSessionHoverTasks(resource, model) {
-  return selectHoverTasks(globalThis.__ocBridgeStatusSnapshot?.tasks, resource, model, partitionBridgeTaskDisplay);
+  const snap = globalThis.__ocBridgeStatusSnapshot;
+  const primary = selectHoverTasks(snap?.tasks, resource, model, partitionBridgeTaskDisplay);
+  if (primary.length) return primary;
+  const archived = selectHoverTasks(snap?.replyArchive, resource, model, partitionBridgeTaskDisplay, { allowArchived: true });
+  if (archived.length) return archived;
+  const reqs = typeof model?.getRequests === "function" ? model.getRequests() : [];
+  const key = String(resource);
+  for (let i = reqs.length - 1; i >= 0; i--) {
+    const reqId = reqs[i]?.id;
+    if (!reqId) continue;
+    const turnTasks = globalThis.__ocBridgeTaskListForTurn?.(key, reqId);
+    if (!Array.isArray(turnTasks) || !turnTasks.length) continue;
+    const matched = selectHoverTasks(turnTasks, resource, model, partitionBridgeTaskDisplay, { allowArchived: true });
+    if (matched.length) return matched;
+  }
+  return [];
 }
 
 var AgentSessionHoverWidget = class extends Disposable {
@@ -57,7 +72,7 @@ var AgentSessionHoverWidget = class extends Disposable {
     this.domNode.style.maxHeight = "max(240px, calc(85vh - 16px))";
     this.domNode.style.overflow = "hidden";
     this.preview = append(this.domNode, $(".agent-session-hover-preview"));
-    this.preview.style.cssText = `display:flex;flex-direction:column;overflow:hidden;height:${HEADER_HEIGHT2 + CHAT_LIST_HEIGHT}px`;
+    this.preview.style.cssText = `display:flex;flex-direction:column;overflow:hidden;flex:0 1 ${HEADER_HEIGHT2 + CHAT_LIST_HEIGHT}px;height:${HEADER_HEIGHT2 + CHAT_LIST_HEIGHT}px;min-height:160px`;
     this.cts = new CancellationTokenSource();
     this._register(toDisposable(() => this.cts.cancel()));
     this.buildHeader();
@@ -100,6 +115,14 @@ var AgentSessionHoverWidget = class extends Disposable {
     if (!modelRef) return;
     this._register(modelRef);
     this.model = modelRef.object;
+    let lastReqCount = this.model.getRequests?.().length ?? 0;
+    this._register(this.model.onDidChange(() => {
+      const nextCount = this.model?.getRequests?.().length ?? 0;
+      if (nextCount !== lastReqCount) {
+        lastReqCount = nextCount;
+        this.refreshTasks();
+      }
+    }));
     this.refreshTasks();
     return modelRef.object;
   }

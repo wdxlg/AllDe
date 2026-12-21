@@ -10,34 +10,50 @@ const labels = {
   completed: '已完成', blocked: '受阻', interrupted: '已中断', cancelled: '已取消',
   canceled: '已取消', awaiting_sync: '已停滞', cleared: '已结束', failed: '失败'
 };
-const requestOf = task => Array.isArray(task.chatRequestIds) ? task.chatRequestIds.at(-1) : undefined;
+const requestIdsOf = task => Array.isArray(task?.chatRequestIds) ? task.chatRequestIds.filter(id => typeof id === 'string' && id) : [];
+const requestOf = (task, order) => {
+  const ids = requestIdsOf(task);
+  if (order?.size) {
+    let bestId, bestRank = -1;
+    for (const id of ids) {
+      const rank = order.get(id);
+      if (rank !== undefined && rank >= bestRank) { bestRank = rank; bestId = id; }
+    }
+    if (bestId !== undefined) return bestId;
+  }
+  return ids.at(-1);
+};
 const updated = task => Number(task.updatedAt) || Date.parse(task.updatedAt) || 0;
 
-export function selectHoverTasks(tasks, resource, model, partition) {
+export function selectHoverTasks(tasks, resource, model, partition, options = {}) {
   if (!Array.isArray(tasks) || !tasks.length) return [];
+  const allowArchived = options.allowArchived === true;
   const key = String(resource);
   const order = new Map((model?.getRequests() ?? []).map((request, index) => [request.id, index]));
   const valid = tasks.filter(task => {
-    if (!task?.id || String(task.id).startsWith('live:') || task.displayDeleted || task.supersededAt || task.supersededBy) return false;
+    if (!task?.id || String(task.id).startsWith('live:')) return false;
+    if (!allowArchived && (task.displayDeleted || task.supersededAt || task.supersededBy)) return false;
     if (!Array.isArray(task.todos) || !task.todos.length) return false;
     // Handoffs leave old request IDs behind. Never override an explicit session key.
-    return task.chatSessionKey ? task.chatSessionKey === key : !!requestOf(task) && order.has(requestOf(task));
+    if (task.chatSessionKey) return task.chatSessionKey === key;
+    const reqId = requestOf(task, order);
+    return !!reqId && order.has(reqId);
   });
   if (!valid.length) return [];
-  const { slots } = partition(valid);
+  const { slots } = allowArchived ? { slots: [] } : partition(valid);
   const candidates = slots.length ? slots : valid;
   // A later ordinary question need not have a task. Rank only requests with eligible cards.
-  const rank = task => order.get(requestOf(task)) ?? -1;
+  const rank = task => order.get(requestOf(task, order)) ?? -1;
   const latest = candidates.reduce((a, b) => {
     const diff = rank(b) - rank(a);
     return (diff || updated(b) - updated(a)) > 0 ? b : a;
   });
-  const id = requestOf(latest);
-  const round = id ? candidates.filter(task => requestOf(task) === id) : [latest];
+  const id = requestOf(latest, order);
+  const round = id ? candidates.filter(task => requestOf(task, order) === id) : [latest];
   return round.map(task => {
-    const live = ['running', 'waiting_plan', 'awaiting_user'].includes(task.state);
+    const live = !allowArchived && ['running', 'waiting_plan', 'awaiting_user'].includes(task.state);
     const unverified = live && task.executionUnverified;
-    const awaiting = task.state === 'awaiting_user' || (live && Array.isArray(task.questions) && task.questions.some(q => q?.status === 'pending'));
+    const awaiting = !allowArchived && (task.state === 'awaiting_user' || (live && Array.isArray(task.questions) && task.questions.some(q => q?.status === 'pending')));
     const done = task.state === 'completed' || (live && !awaiting && task.todos.every(step => step?.status === 'completed'));
     const hoverStopped = !slots.length || !live || !!unverified || done;
     const hoverLabel = unverified ? '待核实' : awaiting ? labels.awaiting_user : done ? labels.completed : labels[task.state] ?? '状态未知';
@@ -57,7 +73,7 @@ export function styleHoverTask(tag, task, fill) {
   if (fill) fill.style.backgroundColor = color;
 }
 export function hoverTaskKey(tasks) {
-  return JSON.stringify(tasks.map(t => [t.id, t.revision, t.updatedAt, t.hoverLabel, t.hoverTone, t.hoverStopped, t.todos.map(step => step?.status)]));
+  return JSON.stringify(tasks.map(t => [t.id, t.title, t.revision, t.updatedAt, t.hoverLabel, t.hoverTone, t.hoverStopped, t.todos.map(step => [step?.status, step?.title])]));
 }
 
 // Only idle widgets live here. Keep native models and in-flight reads local to
@@ -223,38 +239,82 @@ export class RoundPreviewBody {
   }
 }
 
+// Track active visible hovers and the single pending delayed hover per window.
+// HoverService binds mouseover (which bubbles from child elements inside a row/tab)
+// and deduplicates by hover id when a hover is already visible; never tear down an
+// active hover from the factory or from a list row re-render dispose.
+const activeByWindow = new WeakMap();
+const pendingByWindow = new WeakMap();
+function windowActive(doc) {
+  let map = activeByWindow.get(doc);
+  if (!map) activeByWindow.set(doc, map = new Map());
+  return map;
+}
+
 // The list, title and Chat tabs share the native widget and its cold-session loader.
 export function bindRound(anchor, inst, resource, options = {}) {
   if (!services) return;
   const hover = inst.invokeFunction(a => a.get(services.hover));
-  let close;
+  const doc = anchor.ownerDocument ?? inst;
+  const key = String(resource);
+  const id = `agent.session.hover.${key}`;
+  let localPending;
+  const buildOptions = (content, extra = {}) => ({
+    id, content, style: 1,
+    appearance: { maxHeightRatio: 0.85 },
+    ...(options.side ? { position: { hoverPosition: options.side() } } : {}),
+    ...extra
+  });
   const binding = hover.setupDelayedHover(anchor, () => {
-    close?.();
+    const active = windowActive(doc);
+    const live = active.get(key);
+    if (live && !live.disposed && live.visible && live.widget.domNode.isConnected) {
+      const liveHover = live.widget.domNode.closest?.('.monaco-hover');
+      const hovers = liveHover ? doc.querySelectorAll?.('.monaco-hover.workbench-hover') : null;
+      if (!liveHover || !hovers?.length || hovers[hovers.length - 1] === liveHover) {
+        return buildOptions(live.widget.domNode);
+      }
+    }
+    if (live && !live.widget.domNode.isConnected) live.hide();
+    const prevPending = pendingByWindow.get(doc);
+    if (prevPending && !prevPending.visible) prevPending.hide();
+    if (localPending && !localPending.visible) localPending.hide();
     const session = inst.invokeFunction(a => a.get(services.sessions).model.getSession(resource)) ?? options.session
       ?? { resource, label: options.label ?? '', timing: {}, status: 1, isArchived: () => false };
     const { widget, release } = takePreview(anchor, inst, session);
-    let pause, visible = false, disposed = false;
-    const hide = () => {
-      if (disposed) return;
-      disposed = true;
-      if (close === hide) close = undefined;
-      try { if (visible) widget.onHidden(); }
-      finally { try { pause?.dispose(); } finally { release(); } }
+    const entry = {
+      widget,
+      visible: false,
+      disposed: false,
+      pause: undefined,
+      hide() {
+        if (entry.disposed) return;
+        entry.disposed = true;
+        if (localPending === entry) localPending = undefined;
+        if (pendingByWindow.get(doc) === entry) pendingByWindow.delete(doc);
+        if (active.get(key) === entry) active.delete(key);
+        try { if (entry.visible) widget.onHidden(); }
+        finally { try { entry.pause?.dispose(); } finally { release(); } }
+      }
     };
-    close = hide;
-    return {
-      id: `agent.session.hover.${resource}`, content: widget.domNode, style: 1,
-      ...(options.side ? { position: { hoverPosition: options.side() } } : {}),
+    localPending = entry;
+    pendingByWindow.set(doc, entry);
+    return buildOptions(widget.domNode, {
       onDidShow() {
-        if (disposed || visible) return;
-        visible = true;
-        pause = options.pause?.();
+        if (entry.disposed || entry.visible) return;
+        entry.visible = true;
+        if (localPending === entry) localPending = undefined;
+        if (pendingByWindow.get(doc) === entry) pendingByWindow.delete(doc);
+        const prev = active.get(key);
+        if (prev && prev !== entry) prev.hide();
+        active.set(key, entry);
+        entry.pause = options.pause?.();
         widget.onRendered();
       },
-      onDidHide: hide
-    };
+      onDidHide: entry.hide
+    });
   }, { groupId: 'agent.sessions', reducedDelay: options.session?.status === 3 });
-  return { dispose() { binding.dispose(); close?.(); } };
+  return { dispose() { binding.dispose(); if (localPending && !localPending.visible) localPending.hide(); } };
 }
 
 export function releaseRoundTab(tab) {

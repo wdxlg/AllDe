@@ -40,13 +40,16 @@ var CHAT_LIST_HEIGHT = 240;
 var CHAT_HOVER_WIDTH = 500;
 
 // The sessions window has no workbench taskbar. Coalesce requests across rapid hovers.
-let hoverTasks = [], hoverFetch, hoverFetchAt = 0;
+let hoverTasks = [], hoverReplyArchive = [], hoverFetch, hoverFetchAt = 0;
 function loadHoverTasks(inst) {
   if (hoverFetch) return hoverFetch;
   if (Date.now() - hoverFetchAt < 2000) return Promise.resolve();
   hoverFetchAt = Date.now();
   hoverFetch = Promise.resolve().then(() => inst.invokeFunction(a => a.get(ICommandService).executeCommand("allde.bridge.getStatus")))
-    .then(snapshot => { if (Array.isArray(snapshot?.tasks)) hoverTasks = snapshot.tasks; })
+    .then(snapshot => {
+      if (Array.isArray(snapshot?.tasks)) hoverTasks = snapshot.tasks;
+      if (Array.isArray(snapshot?.replyArchive)) hoverReplyArchive = snapshot.replyArchive;
+    })
     .catch(() => {}).finally(() => { hoverFetch = undefined; });
   return hoverFetch;
 }
@@ -97,7 +100,7 @@ var AgentSessionHoverWidget = class extends Disposable {
     this.domNode.style.maxHeight = "max(240px, calc(85vh - 16px))";
     this.domNode.style.overflow = "hidden";
     this.preview = append(this.domNode, $(".agent-session-hover-preview"));
-    this.preview.style.cssText = `display:flex;flex-direction:column;overflow:hidden;height:${HEADER_HEIGHT2 + CHAT_LIST_HEIGHT}px`;
+    this.preview.style.cssText = `display:flex;flex-direction:column;overflow:hidden;flex:0 1 ${HEADER_HEIGHT2 + CHAT_LIST_HEIGHT}px;height:${HEADER_HEIGHT2 + CHAT_LIST_HEIGHT}px;min-height:160px`;
     this.cts = new CancellationTokenSource();
     this._register(toDisposable(() => this.cts.cancel()));
     this.buildHeader();
@@ -110,7 +113,10 @@ var AgentSessionHoverWidget = class extends Disposable {
   }
   refreshTasks() {
     if (!this.domNode.isConnected || this._store.isDisposed || !this.showing) return;
-    const tasks = selectHoverTasks(hoverTasks, this.session.resource, this.model, partitionBridgeTaskDisplay);
+    let tasks = selectHoverTasks(hoverTasks, this.session.resource, this.model, partitionBridgeTaskDisplay);
+    if (!tasks.length && hoverReplyArchive.length) {
+      tasks = selectHoverTasks(hoverReplyArchive, this.session.resource, this.model, partitionBridgeTaskDisplay, { allowArchived: true });
+    }
     const key = hoverTaskKey(tasks);
     if (this.taskKey === key) return;
     this.taskKey = key;
@@ -143,6 +149,14 @@ var AgentSessionHoverWidget = class extends Disposable {
     if (!modelRef) return;
     this._register(modelRef);
     this.model = modelRef.object;
+    let lastReqCount = this.model.getRequests?.().length ?? 0;
+    this._register(this.model.onDidChange(() => {
+      const nextCount = this.model?.getRequests?.().length ?? 0;
+      if (nextCount !== lastReqCount) {
+        lastReqCount = nextCount;
+        this.refreshTasks();
+      }
+    }));
     this.refreshTasks();
     return modelRef.object;
   }
