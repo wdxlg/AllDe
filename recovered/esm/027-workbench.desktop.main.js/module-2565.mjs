@@ -83,9 +83,14 @@ function ensureBlueprintChatStyles(doc) {
 .monaco-workbench .allde-blueprint-input[data-slot="goal"] .interactive-session {
   display: flex !important;
   flex-direction: column !important;
-  justify-content: center !important;
-  height: 100% !important;
-  min-height: 100% !important;
+  justify-content: flex-start !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-width: none !important;
+}
+.monaco-workbench .allde-blueprint-input[data-slot="goal"] .interactive-session > .interactive-input-part {
+  margin: 0 !important;
+  padding: 0 !important;
 }
 .monaco-workbench .allde-blueprint-input[data-slot="goal"] .interactive-session > .interactive-list,
 .monaco-workbench .allde-blueprint-input[data-slot="goal"] .interactive-session > .chat-suggest-next-widget {
@@ -424,7 +429,7 @@ function mountBlueprintEditor(accessor, webview) {
       const slot = host.dataset.slot || "";
       if (width !== lastFitW || height !== lastFitH || active !== lastFitDraft || slot !== lastFitSlot) {
         lastFitW = width; lastFitH = height; lastFitDraft = active; lastFitSlot = slot;
-        widget.setInputPartMaxHeightOverride(slot === "node" ? void 0 : height + MIN_LIST_HEIGHT);
+        widget.setInputPartMaxHeightOverride(slot === "node" ? void 0 : Math.max(height, 260) + MIN_LIST_HEIGHT);
         widget.layout(height, width);
         if (slot === "node") {
           widget.onDidChangeItems?.(true);
@@ -499,16 +504,21 @@ function mountBlueprintEditor(accessor, webview) {
       }
       if (store.isDisposed || mySeq !== layoutSeq) return;
       draft.bound = true;
+      const needsGoalClip = !isNode && (
+        (Array.isArray(box.cutouts) && box.cutouts.length > 0) ||
+        Number(box.clipTop) > 0 ||
+        Number(box.clipBottom) > 0
+      );
       Object.assign(host.style, {
         display: "block",
         left: box.left * 100 + "%",
         top: box.top * 100 + "%",
         width: box.width * 100 + "%",
         height: box.height * 100 + "%",
-        overflow: "hidden",
+        overflow: isNode ? "hidden" : "visible",
         pointerEvents: spec.modalBlocked ? "none" : "auto",
         background: isNode ? "var(--vscode-editor-background)" : "transparent",
-        clipPath: buildBlueprintSlotClipPath(box)
+        clipPath: (isNode || needsGoalClip) ? buildBlueprintSlotClipPath(box) : "none"
       });
       host.style.removeProperty("visibility");
       host.dataset.slot = isNode ? "node" : "goal";
