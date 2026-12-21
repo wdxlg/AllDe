@@ -589,3 +589,12 @@ test("collaboration members view uses Master-Detail split, minimal single-card f
   assert.match(collabJs, /function isMemberReadOnly\(m\)/, "collaboration.js must map lightweight read-only toggle cleanly");
   assert.match(collabJs, /function memberModelInfo\(m\)/, "collaboration.js member list must display full model names and availability status without 22-char hard truncation");
 });
+
+test("titlebar CommandCenter page buttons preload custom AllDe icon glyphs synchronously on frame 0", () => {
+  const mod1476 = read("recovered/esm/027-workbench.desktop.main.js/module-1476.mjs");
+  assert.ok(mod1476.includes("OC_INLINE_PAGE_ICONS_WOFF_B64"), "module-1476 must inline allde-icons.woff as base64 so Work/Automations/Blueprint icons never start blank");
+  assert.ok(mod1476.includes(".codicon-allde-work:before") && mod1476.includes(".codicon-allde-automations:before") && mod1476.includes(".codicon-allde-workflows:before"), "module-1476 must inject synchronous ::before rules for custom AllDe page icons");
+  assert.ok(mod1476.includes("ocPageToggleEnsureStyles();\nfor (const page of OC_PAGE_TOGGLES)"), "module-1476 must invoke ocPageToggleEnsureStyles() at module load rather than waiting for AfterRestored");
+  assert.ok(mod1476.includes("registerWorkbenchContribution2(AllDePageToggleController.ID, AllDePageToggleController, WorkbenchPhase.BlockRestore)"), "AllDePageToggleController must initialize at BlockRestore");
+  assert.ok(mod1476.includes('menu: [{ id: MenuId.CommandCenter, group: "navigation", order: 12, when: ContextKeyExpr.notEquals("config.allde.titleBar.buttons.tasks", false) }]'), "Tasks CommandCenter button must appear immediately alongside the other 8 page buttons without waiting for ChatContextKeys.enabled");
+});

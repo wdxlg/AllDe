@@ -160,10 +160,8 @@ function describeBlueprintNodeModel(entry, modelsService) {
   return null;
 }
 
-async function ensureBlueprintNodeSession(accessor, spec) {
-  const chat = accessor.get(IChatService);
-  const commands = accessor.get(ICommandService);
-  const modelsService = accessor.get(ILanguageModelsService);
+async function ensureBlueprintNodeSession(services, spec) {
+  const { chat, commands, modelsService } = services;
   const { key, root, config, model, serializedData } = spec;
   let entry = blueprintNodeSessions.get(key);
   let parsedSerialized = null;
@@ -299,13 +297,14 @@ function mountBlueprintEditor(accessor, webview) {
     contextKeyService: accessor.get(IContextKeyService),
     _register: value => store.add(value)
   };
-  const chat = accessor.get(IChatService), commands = accessor.get(ICommandService);
+  const chat = accessor.get(IChatService), commands = accessor.get(ICommandService), modelsService = accessor.get(ILanguageModelsService);
+  const nodeServices = { chat, commands, modelsService };
   const host = append(webview.container, $(".allde-blueprint-input"));
   host.style.cssText = "position:absolute;z-index:2;display:none;overflow:hidden;pointer-events:auto;background:transparent";
   store.add(toDisposable(() => { host.remove(); blueprintEditors.delete(webview); }));
   store.add(webview.onDidDispose(() => store.dispose()));
   const goalDrafts = new Map();
-  let active, visible = false, focusAfterBind = false;
+  let active, visible = false, focusAfterBind = false, layoutSeq = 0;
   let lastFitW = 0, lastFitH = 0, lastFitDraft = null, lastFitSlot = "";
   try {
     const { widget } = createEditorChat(owner, host, {
@@ -413,14 +412,23 @@ function mountBlueprintEditor(accessor, webview) {
       host.style.display = "none";
     };
     const layout = async spec => {
+      const mySeq = ++layoutSeq;
       if (!spec?.box) { hide(); return; }
       const { key, box, root, model, config } = spec;
       if (![box.left, box.top, box.width, box.height, box.clipTop, box.clipBottom].every(Number.isFinite) || box.width <= 0 || box.height <= 0) { hide(); return; }
       const isNode = !!root;
+      const targetSlot = isNode ? "node" : "goal";
+      if (!active || active.key !== key || active.slot !== targetSlot) {
+        if (active) active.bound = false;
+        host.style.visibility = "hidden";
+        if (host.dataset.slot && host.dataset.slot !== targetSlot) {
+          host.style.display = "none";
+        }
+      }
       let draft;
       if (isNode) {
-        const nodeEntry = await ensureBlueprintNodeSession(accessor, spec);
-        if (store.isDisposed) return;
+        const nodeEntry = await ensureBlueprintNodeSession(nodeServices, spec);
+        if (store.isDisposed || mySeq !== layoutSeq) return;
         draft = nodeEntry.viewDraft && nodeEntry.viewDraft.ref === nodeEntry.ref
           ? nodeEntry.viewDraft
           : (nodeEntry.viewDraft = { slot: "node", key, ref: nodeEntry.ref, resource: nodeEntry.resource, nodeEntry, bound: false, placeholder: "" });
@@ -439,7 +447,7 @@ function mountBlueprintEditor(accessor, webview) {
         if (active) active.bound = false;
         host.style.visibility = "hidden";
       }
-      if (store.isDisposed) return;
+      if (store.isDisposed || mySeq !== layoutSeq) return;
       Object.assign(host.style, {
         display: "block",
         left: box.left * 100 + "%",
@@ -546,10 +554,12 @@ function mountBlueprintEditor(accessor, webview) {
 CommandsRegistry.registerCommand("allde.chat.blueprintNodeSession", async (accessor, spec) => {
   if (!spec || typeof spec !== "object") return null;
   const chat = accessor.get(IChatService);
+  const commands = accessor.get(ICommandService);
   const modelsService = accessor.get(ILanguageModelsService);
   const storage = accessor.get(IStorageService);
+  const nodeServices = { chat, commands, modelsService };
   if (spec.op === "ensure") {
-    const entry = await ensureBlueprintNodeSession(accessor, spec);
+    const entry = await ensureBlueprintNodeSession(nodeServices, spec);
     return {
       resource: entry.resource,
       requestCount: entry.ref.object.getRequests().length,
@@ -559,7 +569,7 @@ CommandsRegistry.registerCommand("allde.chat.blueprintNodeSession", async (acces
     };
   }
   if (spec.op === "send") {
-    const entry = await ensureBlueprintNodeSession(accessor, spec);
+    const entry = await ensureBlueprintNodeSession(nodeServices, spec);
     const goalSub = spec.fromGoalResource ? goalSubmissions.get(spec.fromGoalResource) : null;
     if (spec.fromGoalResource) goalSubmissions.delete(spec.fromGoalResource);
     if (spec.cancelCurrent && entry.ref.object.requestInProgress.get()) {
@@ -624,7 +634,7 @@ CommandsRegistry.registerCommand("allde.chat.blueprintNodeSession", async (acces
     }
     disposeBlueprintNodeSession(spec.key);
     if (spec.recreate && spec.root) {
-      const fresh = await ensureBlueprintNodeSession(accessor, { ...spec, serializedData: spec.serializedData });
+      const fresh = await ensureBlueprintNodeSession(nodeServices, { ...spec, serializedData: spec.serializedData });
       for (const host of blueprintEditors.values()) host.rebindResetNode(spec.key, fresh);
       return { resource: fresh.resource };
     }

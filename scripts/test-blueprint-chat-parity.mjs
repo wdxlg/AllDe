@@ -71,6 +71,9 @@ test('static verification: Blueprint shares AllDeUnifiedCanvas with Collaboratio
   assert.ok(mod2565.includes('margin: auto 10px 0 !important'), 'module-2565 must dock .interactive-input-part at bottom in node slot');
   assert.ok(mod2565.includes('CommandsRegistry.registerCommand("allde.chat.blueprintNodeSession"'), 'module-2565 must register blueprintNodeSession command');
   assert.ok(mod2565.includes('serializedData: spec.serializedData'), 'module-2565 reset must forward spec.serializedData for version switching');
+  assert.ok(!mod2565.includes('ensureBlueprintNodeSession(accessor'), 'ensureBlueprintNodeSession must NEVER receive a transient ServicesAccessor across async or cached editor calls');
+  assert.ok(mod2565.includes('ensureBlueprintNodeSession(nodeServices'), 'ensureBlueprintNodeSession must use pre-resolved nodeServices');
+  assert.ok(mod2565.includes('if (host.dataset.slot && host.dataset.slot !== targetSlot)'), 'layout must immediately hide previous goal/node slot before awaiting session setup');
 
   // 3. Process suppression & native customTools registration in handleTurn
   assert.ok(mod2372.includes('isBlueprintSession(sessionResource)'), 'ChatListItemRenderer must detect Blueprint sessions');
@@ -482,7 +485,8 @@ test('UI VM interaction: single-clicking or double-clicking any .tc-node on shar
     }
     remove() {
       if (this.parentElement) {
-        this.parentElement.children = this.parentElement.children.filter(c => c !== this);
+        const idx = this.parentElement.children.indexOf(this);
+        if (idx >= 0) this.parentElement.children.splice(idx, 1);
       }
     }
     setPointerCapture() {}
@@ -732,5 +736,45 @@ test('UI VM interaction: single-clicking or double-clicking any .tc-node on shar
   byId.get('bp-alert').dispatch('click');
   await new Promise(r => setTimeout(r, 20));
   assert.equal(byId.get('bp-name').textContent, 'N0 · 规划分工 · 待确认分工', 'Clicking Inbox must jump straight to N0 Chat');
+
+  // Switch to + 新建蓝图 (#bp-home) and then receive a newly created 1-node Blueprint -> must atomically hide #bp-home and mount #bp-chat-slot on N0!
+  rpcCalls.length = 0;
+  byId.get('bp-new').dispatch('click');
+  assert.equal(byId.get('bp-home').hidden, false, 'Clicking + 新建蓝图 must show #bp-home');
+  assert.ok(rpcCalls.some(c => c.action === 'blueprint' && c.input?.op === 'input' && !c.input?.nodeId), 'must immediately switch slot to #bp-goal-slot');
+
+  rpcCalls.length = 0;
+  mounted.receive({
+    revision: 2,
+    root: '/workspace/demo',
+    rootAvailable: true,
+    storageError: '',
+    pending: [],
+    recent: [{ id: 'bp_2', title: '给我设计个邮箱', goal: '给我设计个邮箱', root: '/workspace/demo', nodeCount: 1 }],
+    current: {
+      id: 'bp_2',
+      title: '给我设计个邮箱',
+      goal: '给我设计个邮箱',
+      root: '/workspace/demo',
+      nextSeq: 1,
+      model: { vendor: 'allde', id: 'deepseek-v4.1-flash', name: 'WorkBuddy: gx/deepseek-v4.1-flash' },
+      collapsed: [],
+      positions: {},
+      groups: [],
+      peers: [],
+      ports: null,
+      proposals: [],
+      inbox: [],
+      nodes: [
+        { id: 'id_new_n0', number: 'N0', kind: 'think', type: 'expert', master: 'think', name: '想清楚', task: '围绕目标厘清核心问题', parent: null, order: 0, deps: [], state: 'running', files: [], tools: [], notes: [], versions: [] }
+      ]
+    }
+  });
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(byId.get('bp-home').hidden, true, 'Receiving newly created blueprint must hide #bp-home');
+  assert.equal(byId.get('bp-detail').hidden, false, 'Receiving newly created blueprint must immediately open #bp-detail for N0');
+  assert.equal(byId.get('bp-name').textContent, 'N0 · 想清楚 · 进行中');
+  const inputCallsAfterCreate = rpcCalls.filter(c => c.action === 'blueprint' && c.input?.op === 'input');
+  assert.ok(inputCallsAfterCreate.length >= 1 && inputCallsAfterCreate.every(c => c.input?.nodeId === 'id_new_n0'), 'All input layout calls after creating bp_2 must bind directly to N0 without empty/goal flicker');
   mounted.hide();
 });

@@ -136,6 +136,12 @@ window.mountBlueprint = function (api) {
       const retry = el('button', 'wk-btn ghost', '输入框未就绪，点击重试');
       retry.type = 'button';
       retry.title = reason || '';
+      retry.onclick = ev => {
+        ev.stopPropagation();
+        lastInput = undefined;
+        focusInput = true;
+        syncInput(true);
+      };
       slot.append(retry);
     }
     if (slot === ui('goal-slot')) ui('app').removeAttribute('aria-busy');
@@ -997,12 +1003,12 @@ window.mountBlueprint = function (api) {
     creating = true;
     focusInput = true;
     showCanvas();
-    show();
+    show(true);
   };
   ui('open-folder').onclick = () => void openLocalFolderAsBlueprint();
   ui('home-folder').onclick = () => void openLocalFolderAsBlueprint();
   ui('home-blank').onclick = () => void send('createBlank', { template: 'blank' });
-  ui('back').onclick = () => { creating = false; show(); };
+  ui('back').onclick = () => { creating = false; show(true); };
 
   ui('recent').onclick = () => {
     ui('switch-q').value = '';
@@ -1015,7 +1021,7 @@ window.mountBlueprint = function (api) {
     ui('switcher').hidePopover();
     creating = true;
     focusInput = true;
-    show();
+    show(true);
   };
   ui('pop-blank').onclick = () => {
     ui('switcher').hidePopover();
@@ -1318,7 +1324,7 @@ window.mountBlueprint = function (api) {
   ui('reset').onclick = () => openVersionPopover(selected, ui('reset'));
 
   // ---------------- Show / Receive / Hide ----------------
-  function show() {
+  function show(immediateInput = false) {
     const home = !project || creating;
     if (state) updateTab(home ? '' : projectState());
     ui('home').hidden = !home;
@@ -1332,7 +1338,7 @@ window.mountBlueprint = function (api) {
     set('recent-label', label);
     ui('recent').title = label;
     ui('recent').setAttribute('aria-label', home ? label : `切换蓝图：${label}`);
-    syncInput();
+    syncInput(immediateInput);
     if (!home) {
       stage.draw();
       if (!api.canvasViews[project.id]?.view) fitSoon();
@@ -1349,7 +1355,8 @@ window.mountBlueprint = function (api) {
       ui('goal-slot').setAttribute('aria-busy', 'true');
     }
     const switched = project?.id !== data.current?.id;
-    const firstRun = switched && !initial && data.current?.nodes.some(busy);
+    const wasCreating = creating || (!initial && !project);
+    const firstRun = switched && !initial && (wasCreating || data.current?.nodes.some(busy));
     if (switched || clip?.some(id => !data.current?.nodes.some(n => n.id === id))) clip = null;
 
     state = data;
@@ -1376,12 +1383,38 @@ window.mountBlueprint = function (api) {
     ui('alert').hidden = !inboxItems.length;
     if (inboxItems.length) set('alert', `待处理 ${inboxItems.length}`);
     syncReadOnly(find(selected));
-    updateCreate();
 
-    if (switched || !project) show();
     if (!project) {
-      if (initial) syncInput(true);
+      show(true);
+      updateCreate();
       return;
+    }
+
+    if (!find(selected)) { selected = null; tab = 'chat'; }
+    if (firstRun && !selected && !creating && nodes().length === 1) {
+      selected = nodes()[0].id;
+      tab = 'chat';
+    }
+    if (data.pending.length && !selected && !creating && data.pending[0].id !== lastRequest) {
+      lastRequest = data.pending[0].id;
+      selected = data.pending[0].channel;
+      tab = 'chat';
+    } else if (!data.pending.length) {
+      lastRequest = '';
+    }
+
+    if (switched) {
+      const home = creating;
+      ui('home').hidden = !home;
+      ui('project').hidden = home;
+      ui('new').hidden = home;
+      if (ui('proj-tools')) ui('proj-tools').hidden = home;
+      ui('back').hidden = false;
+      ui('recent').hidden = false;
+      const label = home ? `最近的蓝图 (${state?.recent?.length || 0})` : (project.title || fmt(project.goal));
+      set('recent-label', label);
+      ui('recent').title = label;
+      ui('recent').setAttribute('aria-label', home ? label : `切换蓝图：${label}`);
     }
 
     const shapeKey = JSON.stringify([
@@ -1403,19 +1436,6 @@ window.mountBlueprint = function (api) {
     } else {
       stage.draw();
       if (shapeExpanded) fitSoon();
-    }
-
-    if (!find(selected)) { selected = null; tab = 'chat'; }
-    if (firstRun && !selected && !creating && nodes().length === 1) {
-      selected = nodes()[0].id;
-      tab = 'chat';
-    }
-    if (data.pending.length && !selected && !creating && data.pending[0].id !== lastRequest) {
-      lastRequest = data.pending[0].id;
-      selected = data.pending[0].channel;
-      tab = 'chat';
-    } else if (!data.pending.length) {
-      lastRequest = '';
     }
 
     const done = nodes().filter(n => n.state === 'done').length;
@@ -1457,6 +1477,9 @@ window.mountBlueprint = function (api) {
     set('run', hasProposals || project.review ? '确认分工并执行' : '全部启动');
 
     detail();
+    ui('back').disabled = sending;
+    ui('recent').disabled = sending;
+    if (switched) syncInput(true);
     ui('app').removeAttribute('aria-busy');
   }
 
@@ -1496,6 +1519,8 @@ window.mountBlueprint = function (api) {
     }
     clearTimeout(retryTimer);
     retryKey = undefined;
+    cancelAnimationFrame(fitFrame);
+    fitFrame = undefined;
     cancelAnimationFrame(inputFrame);
     inputFrame = undefined;
     if (lastInput !== undefined) {

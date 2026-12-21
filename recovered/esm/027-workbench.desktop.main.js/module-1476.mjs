@@ -1290,7 +1290,7 @@ function registerChatActions() {
         icon: Codicon.checklist,
         f1: true,
         toggled: { condition: OC_TASK_SHELF_HIDDEN_CONTEXT.negate(), title: "\u9690\u85CF\u4EFB\u52A1\u9762\u677F" },
-        menu: [{ id: MenuId.CommandCenter, group: "navigation", order: 12, when: ContextKeyExpr.and(ChatContextKeys.enabled, ContextKeyExpr.notEquals("config.allde.titleBar.buttons.tasks", false)) }]
+        menu: [{ id: MenuId.CommandCenter, group: "navigation", order: 12, when: ContextKeyExpr.notEquals("config.allde.titleBar.buttons.tasks", false) }]
       });
     }
     run(accessor) {
@@ -5614,14 +5614,25 @@ AllDePageToggleController = __decorateClass([
   __decorateParam(1, IStorageService),
   __decorateParam(2, IContextKeyService)
 ], AllDePageToggleController);
-registerWorkbenchContribution2(AllDePageToggleController.ID, AllDePageToggleController, WorkbenchPhase.AfterRestored);
+registerWorkbenchContribution2(AllDePageToggleController.ID, AllDePageToggleController, WorkbenchPhase.BlockRestore);
+var OC_INLINE_PAGE_ICONS_WOFF_B64 = "d09GRgABAAAAAAWkAAoAAAAACeAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAABPUy8yAAABYAAAACoAAABgIiQxnmNtYXAAAAGYAAAALQAAADQADOBWZ2x5ZgAAAdQAAAMxAAAHMptR3dFoZWFkAAAA9AAAADYAAAA2LnVIt2hoZWEAAAEsAAAAGgAAACQCRgFBaG10eAAAAYwAAAAKAAAACgE/AABsb2NhAAAByAAAAAoAAAAKBZIDVm1heHAAAAFIAAAAGAAAACAAEAGybmFtZQAABQgAAABdAAAAdRygiI1wb3N0AAAFaAAAADkAAABgQuZVqQABAAAAAQAA/ExNDF8PPPUAAQEsAAAAAOccpL8AAAAA5ytkqAAAABMBGQEZAAAAAwACAAAAAAAAeJxjYGRgYNRhYICSwoySDIwMqIARAA2xAIsAAHicY2BkYGBgYdzAwM0AAkwMaAAAExQAxHicY2Bm1GGcwMDKwMJABBBAYtsDAQPDA8YHTIw6ID6ERAEKDAwArvUEFAAAASwAAAAAAAAAEwAAeJxjYGBgYmBgYAZiESDJCKZZGBSANAsQAvkPmP//B5KM//8DBUHyDABZwQZAAAAAAAAAAAH5A1YDmQAAeJyNVbuO2zoQ5ZtyEmQDybSwyAYLWIBVLPZasixrUySLPIogSJtmgXXrIs3+Q9KlTv7hVre7fX5g2/xOzgxp7yMBHJkaksPhnDkjDi2cKEQhD+Wh+CR+yjdyI7/K/4Qopm1Fzftp5afBO09yjEEITQjjNozLchzKcVdOSpILDLqu4bYYhqYbIFf9sOhJLvuh6ftlWy/7elnXy4rkrKqnLWTXVLewvB9HLAwYi+BCOWkZqy0XJYAS1qIlLALqhmYgLMhl36/afln1wJr1hAVJWFXCIjjvG8ZygdkxNcYiUg0YMalJRAQ7ALXDgkkBJVJbtpAgxa1maoBgdozly+7YPFMH5sTM9QtzrruhSypd+RNVV1CrcxPVOpTBBxiruY3aN7KQRkpNDULhJ1OnoxbLRex4miyiDWuw/ULmOy83NjuLuP1PJveMLvZD6f0B/1AqbcSCUrm6MVJXv63dnl6p25j3V3GC72fmen/y/sLke+xMVG0fzYR58/f9Ptb7E7f+zUueiF7fTtH13SR8S/7Y17e7a5d3E3SZVoXQQogj+UQ+lnN5Ll+j1mfeTY7zEA6KqpoXfX9uysmKDvQMp3jGZeLKyTD4cZtakyQugpJqBpIHi0CSxh03FE+bZBzsNE0XB1TDdFm0Q5RUXS0Xc0sFFmXDGqrtON5qaEp12Dd93bQ1JK6Yhq8VGrAGDdPpbhV3Adug/mfVFHcLMVsNKxRu6f8f4QOYzIGwc9ZYo7VWKYNaG2Ots44uQ34yvGxqrTUwTRlX0qhcZhgYSvqpwacdPVPJk0QHT/je1krnpJPwI7NMsuAOb/xhDQbO0lkz2/2Sv6RGLFbCA2Jg2+daPVA2e0eL5u3pqXykRsYBDWBk61LcWQqeGSJsjju61WzqtqbJUoeRHv1DZwo8EJy1I2UNY1LAKeYUNDveZiNWpsYRvyFLdLMty2zLm3bKHVWqAv1Sji60yuwpcJ0eHx0J8XD3X6WFx+wA81I8FceiErU4wUnuQjV0fVWm3qd+4D6+AW+Nt7i6Kt6//8zyX5ZHef5qs/mY4/m42cjDy/zs1bo4e31ZnK0/fCmK+XpeFOIX7hqSLQAAAHicLYhBCoAgFAVHC6JNu3ZdwUWbDuINQkWEUDG6f99oFo+ZB4wcKDqK5duOZpIaUOMsz8b6u5Z3LzVkV3wwyZV82xCf62wUKoGME/NihvR55sZKRx4uTtoLv5kRyAAAAHicY2BiwA9YGBgYmRiZGVl48wtS85LzU1J1y/OLskXgvMTSkvzcxJLM/LxiIRQlaTn55cUAOEYVGQAAAA==";
 function ocPageToggleEnsureStyles() {
   const doc = globalThis.document;
-  if (!doc || doc.getElementById("oc-page-toggle-style")) return;
+  if (!doc) return;
+  if (!doc.head) {
+    doc.addEventListener("DOMContentLoaded", () => ocPageToggleEnsureStyles(), { once: true });
+    return;
+  }
+  if (doc.getElementById("oc-page-toggle-style")) return;
   const style = doc.createElement("style");
   style.id = "oc-page-toggle-style";
+  // Preload AllDe custom titlebar icons inline so Work/Automations/Blueprint icons render on frame 0 without waiting for extension icon scanning
+  style.textContent = `@font-face{font-family:"allde-inline-icons";src:url("data:font/woff;base64,${OC_INLINE_PAGE_ICONS_WOFF_B64}") format("woff");font-weight:normal;font-style:normal;font-display:block}` +
+    `.codicon-allde-work:before{content:"\\e001";font-family:"allde-inline-icons",var(--vscode-icon-allde-work-font-family)}` +
+    `.codicon-allde-automations:before{content:"\\e002";font-family:"allde-inline-icons",var(--vscode-icon-allde-automations-font-family)}` +
+    `.codicon-allde-workflows:before{content:"\\e003";font-family:"allde-inline-icons",var(--vscode-icon-allde-workflows-font-family)} `;
   // 打开中的页面按钮（toggled = .checked）显示为蓝色
-  style.textContent = ".monaco-workbench .pane-header .actions .action-label.checked, .monaco-workbench .composite.title .title-actions .action-label.checked, .monaco-workbench .title-actions .action-label.checked, .monaco-workbench .agent-sessions-toolbar .action-label.checked, .monaco-workbench .part.titlebar .command-center .action-label.checked { color: var(--vscode-textLink-foreground, #3794ff) !important; background-color: color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 18%, transparent) !important; border-color: transparent !important; outline: none !important; box-shadow: none !important; border-radius: 4px; }";
+  style.textContent += ".monaco-workbench .pane-header .actions .action-label.checked, .monaco-workbench .composite.title .title-actions .action-label.checked, .monaco-workbench .title-actions .action-label.checked, .monaco-workbench .agent-sessions-toolbar .action-label.checked, .monaco-workbench .part.titlebar .command-center .action-label.checked { color: var(--vscode-textLink-foreground, #3794ff) !important; background-color: color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 18%, transparent) !important; border-color: transparent !important; outline: none !important; box-shadow: none !important; border-radius: 4px; }";
   // AllDe ae-fix20: 顶部中间的页面按钮和原来聊天标题栏里一样大小、悬停底色，打开中的显示蓝色
   style.textContent += " .monaco-workbench .part:has(> .content .composite#workbench\\.panel\\.chat:not([style*=\"display: none\"])) > .composite.title .title-actions .action-item:has(.codicon-toolbar-more, .codicon-more), .monaco-workbench .pane:has(> .pane-body .chat-widget) > .pane-header .actions .action-item:has(.codicon-toolbar-more, .codicon-more){display:none!important}";
   // AllDe ae-fix22: 停靠到侧栏/面板/格子里的页面按宽度自适应
@@ -5634,6 +5645,7 @@ function ocPageToggleEnsureStyles() {
   style.textContent += " .monaco-workbench .part.titlebar .command-center .monaco-toolbar .action-item .action-label{width:16px;height:16px;padding:3px;border-radius:5px;opacity:1;color:var(--vscode-icon-foreground,var(--vscode-foreground))} .monaco-workbench .part.titlebar .command-center .monaco-toolbar .action-item:hover .action-label:not(.checked){background-color:var(--vscode-toolbar-hoverBackground)} .monaco-workbench .part.titlebar .command-center .monaco-toolbar .actions-container{gap:2px}";
   doc.head.appendChild(style);
 }
+ocPageToggleEnsureStyles();
 for (const page of OC_PAGE_TOGGLES) {
   registerAction2(class extends Action2 {
     constructor() {
