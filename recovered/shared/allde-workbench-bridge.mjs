@@ -485,10 +485,14 @@ const BRIDGE_CSS = `
   transform: translateY(2px) scale(0.985);
   transition: opacity 125ms cubic-bezier(0.16, 1, 0.3, 1), transform 125ms cubic-bezier(0.16, 1, 0.3, 1);
 }
+.monaco-workbench.vs .ad-fluent-tooltip,
+.monaco-workbench.hc-light .ad-fluent-tooltip,
 .monaco-workbench.vs ~ .ad-fluent-tooltip,
 .monaco-workbench.hc-light ~ .ad-fluent-tooltip,
-body:has(.monaco-workbench.vs, .monaco-workbench.hc-light) > .ad-fluent-tooltip {
-  border-color: rgba(0, 0, 0, 0.09);
+body:has(.monaco-workbench.vs, .monaco-workbench.hc-light) .ad-fluent-tooltip {
+  color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground, #1E293B));
+  background: color-mix(in srgb, var(--vscode-editorHoverWidget-background, #FFFFFF) 94%, transparent);
+  border-color: rgba(15, 23, 42, 0.10);
   box-shadow: 0 8px 24px rgba(15, 28, 52, 0.14), 0 2px 6px rgba(15, 28, 52, 0.06);
 }
 .ad-fluent-tooltip.is-visible {
@@ -614,7 +618,7 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
     ensureAllDeBridgeStyles(doc);
     const rect = targetEl.getBoundingClientRect();
     if (rect.width <= 0 && rect.height <= 0) return;
-    const host = (typeof targetEl.closest === "function" && targetEl.closest("dialog[open]")) || doc.body;
+    const host = (typeof targetEl.closest === "function" && targetEl.closest("dialog[open]")) || doc.querySelector(".monaco-workbench") || doc.body;
     if (!tipNode) {
       tipNode = doc.createElement("div");
       tipNode.className = "ad-fluent-tooltip";
