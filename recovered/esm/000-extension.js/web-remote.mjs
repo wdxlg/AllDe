@@ -349,6 +349,16 @@ function ocWrUsage(u) {
   for (const k of OC_WR_USAGE_NUM) if (typeof u[k] === "number" && Number.isFinite(u[k])) o[k] = u[k];
   if (typeof u.provider === "string" && u.provider) o.provider = u.provider.slice(0, 120);
   if (u.duty === true) o.duty = true; // duty-live-20261127: 值守模型没有 token，网页端也只显示用时
+  if (u.estimatedTokens === true) o.estimatedTokens = true;
+  if (u.partial === true) o.partial = true;
+  if (u.cost && typeof u.cost === "object" && typeof u.cost.text === "string" && u.cost.text.trim()) {
+    o.cost = {
+      text: u.cost.text.slice(0, 80),
+      ...(u.cost.approx ? { approx: true } : {}),
+      ...(typeof u.cost.title === "string" && u.cost.title ? { title: u.cost.title.slice(0, 60) } : {}),
+      ...(typeof u.cost.source === "string" && u.cost.source ? { source: u.cost.source.slice(0, 120) } : {})
+    };
+  }
   if (Array.isArray(u.models)) o.models = u.models.filter((m) => typeof m === "string" && m).slice(0, 6).map((m) => m.slice(0, 120));
   if (u.session && typeof u.session === "object") {
     const ss = {};

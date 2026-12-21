@@ -943,11 +943,11 @@ function buildAllDeUsagePanel(usage) {
     const titleLabel = append(title, $55("span.allde-usage-panel-title-label"));
     append(titleLabel, $55("span.codicon.codicon-database"));
     append(titleLabel, $55("span", void 0, "\u672C\u8F6E\u7528\u91CF"));
-    append(title, $55("span.allde-usage-panel-title-value", void 0, formatAllDeExactTokens(usage.total)));
+    append(title, $55("span.allde-usage-panel-title-value", void 0, `${usage.estimatedTokens ? "\u2248" : ""}${formatAllDeExactTokens(usage.total)}`));
     append(panel, $55(".allde-usage-panel-rule"));
     allDeUsageRows(append(panel, $55("dl.allde-usage-panel-details")), [
       ["\u63D0\u4F9B\u65B9 / \u6A21\u578B", route],
-      ["Token 回报", usage.steps > usage.reportedSteps ? `${usage.reportedSteps} / ${usage.steps} 步` : usage.partial ? "仅包含已回报的分项" : void 0],
+      ["Token 回报", usage.estimatedTokens ? "网关估算（上游未返回官方计数）" : usage.steps > usage.reportedSteps ? `${usage.reportedSteps} / ${usage.steps} 步` : usage.partial ? "仅包含已回报的分项" : void 0],
       ["\u7F13\u5B58\u547D\u4E2D", allDeCacheHit(usage)],
       ["\u672A\u7F13\u5B58\u8F93\u5165", allDeUsageNumber(usage.input) > 0 ? formatAllDeExactTokens(usage.input) : void 0],
       ["\u7F13\u5B58\u8BFB\u53D6", allDeUsageNumber(usage.cacheRead) > 0 ? formatAllDeExactTokens(usage.cacheRead) : void 0],
@@ -1111,7 +1111,7 @@ function renderAllDeTurnUsage(container3, usage, hoverRef, hoverService, costOpt
   }
   const pill = append(container3, $55("span.allde-usage-pill", { tabindex: "0", role: "button" }));
   append(pill, $55("span.codicon.codicon-database"));
-  append(pill, $55("span.allde-usage-pill-label", void 0, `${usage.partial ? "已回报" : "用量"} ${formatAllDeCompactTokens(usage.total)} tok`));
+  append(pill, $55("span.allde-usage-pill-label", void 0, `${usage.partial ? "已回报" : "用量"} ${usage.estimatedTokens ? "\u2248" : ""}${formatAllDeCompactTokens(usage.total)} tok`));
   try { allDeRenderTurnCost(container3, usage, hoverService, costOpts); } catch {} // hark-turn-cost-20261214
   const meta = [];
   if (typeof usage.tps === "number" && usage.tps > 0) meta.push(`${formatAllDeTps(usage.tps)} tok/s`);
@@ -2838,32 +2838,34 @@ var ChatListItemRenderer = class extends Disposable {
     let ocLiveUsage = ocLiveCache.get(element.requestId);
     const ocWatchDuty = ocWatchIsDutyResponse(element);
     const ocIsDuty = (u) => !!u?.duty || ocWatchIsDutyResponse(element);
+    const ocEstTok = (u) => !!(u?.estimatedTokens || allDeUsageNumber(u?.estimatedOutput) > 0);
     let ocShowTok = !ocWatchDuty && !ocIsDuty(ocLiveUsage) && allDeHasReportedTokens(ocLiveUsage);
-    const ocTokLabel = append(ocTok, $55("span.allde-usage-pill-label", void 0, ocShowTok ? `${allDeUsageNumber(ocLiveUsage.estimatedOutput) > 0 ? "\u2248" : ""}${formatAllDeCompactTokens(ocLiveUsage.total)} tok` : ""));
+    const ocTokLabel = append(ocTok, $55("span.allde-usage-pill-label", void 0, ocShowTok ? `${ocEstTok(ocLiveUsage) ? "\u2248" : ""}${formatAllDeCompactTokens(ocLiveUsage.total)} tok` : ""));
     ocTok.style.display = ocShowTok ? "" : "none";
     if (ocShowTok) ocTok.ariaLabel = `\u672C\u8F6E\u7528\u91CF ${formatAllDeExactTokens(ocLiveUsage.total)}`;
     let ocLivePending = false;
     const ocHover = this.hoverService.setupManagedHover(getDefaultHoverDelegate("element"), ocTok, { element: () => ocShowTok && allDeHasReportedTokens(ocLiveUsage) ? buildAllDeUsagePanel({ ...ocLiveUsage, durationMs: Math.max(allDeUsageNumber(ocLiveUsage.durationMs), Date.now() - effectiveStartedAt()) }) : $55("span") });
     templateData.elementDisposables.add(ocHover);
-    // hark-turn-cost-20261214: token 后面的实际消耗（与 token 一样，只有真实读数时才显示），随 allde.liveTurnUsage 一起刷新
+    // hark-turn-cost-20261214: token 后面的实际消耗（无实时 token 时也可独立显示额度消耗），随 allde.liveTurnUsage 一起刷新
     const ocCost = append(clock, $55("span.allde-usage-pill.allde-run-clock-tokens.allde-run-clock-cost", { tabindex: "0", role: "button" }));
     const ocCostText = append(ocCost, $55("span.allde-usage-pill-label"));
     let ocCostNow = allDeHasCost(ocLiveUsage?.cost) ? ocLiveUsage.cost : void 0;
+    const ocCanShowCost = () => !ocWatchDuty && !ocIsDuty(ocLiveUsage) && allDeHasCost(ocCostNow);
     const ocPaintCost = () => {
-      const show = ocShowTok && allDeHasCost(ocCostNow);
+      const show = ocCanShowCost();
       ocCost.style.display = show ? "" : "none";
       const text = show ? allDeCostLabel(ocCostNow) : "";
       if (ocCostText.textContent !== text) ocCostText.textContent = text;
       ocCost.ariaLabel = show ? `${ocCostNow.title || "\u5B9E\u9645\u6D88\u8017"} ${text}` : "";
       if (ocShowTok && ocLiveUsage) {
-        const tokText = `${allDeUsageNumber(ocLiveUsage.estimatedOutput) > 0 ? "\u2248" : ""}${formatAllDeCompactTokens(ocLiveUsage.total)} tok${show ? " \xB7" : ""}`;
+        const tokText = `${ocEstTok(ocLiveUsage) ? "\u2248" : ""}${formatAllDeCompactTokens(ocLiveUsage.total)} tok${show ? " \xB7" : ""}`;
         if (ocTokLabel.textContent !== tokText) ocTokLabel.textContent = tokText;
       }
     };
     ocPaintCost();
-    templateData.elementDisposables.add(this.hoverService.setupManagedHover(getDefaultHoverDelegate("element"), ocCost, { element: () => ocShowTok && allDeHasCost(ocCostNow) ? buildAllDeCostPanel(ocCostNow) : $55("span") }));
+    templateData.elementDisposables.add(this.hoverService.setupManagedHover(getDefaultHoverDelegate("element"), ocCost, { element: () => ocCanShowCost() ? buildAllDeCostPanel(ocCostNow) : $55("span") }));
     const ocPaintClock = () => {
-      const text = `\u8FD0\u884C\u4E2D\uFF0C\u7528\u65F6 ${formatDshLiveDuration(Math.max(0, Date.now() - effectiveStartedAt()))}${ocShowTok ? " \xB7" : ""}`;
+      const text = `\u8FD0\u884C\u4E2D\uFF0C\u7528\u65F6 ${formatDshLiveDuration(Math.max(0, Date.now() - effectiveStartedAt()))}${ocShowTok || ocCanShowCost() ? " \xB7" : ""}`;
       if (label3.textContent !== text) label3.textContent = text;
     };
     const ocFetchLive = () => {
@@ -2888,7 +2890,7 @@ var ChatListItemRenderer = class extends Disposable {
           if (allDeHasReportedTokens(usage)) {
             ocShowTok = true;
             ocTok.style.display = "";
-            ocTokLabel.textContent = `${allDeUsageNumber(usage.estimatedOutput) > 0 ? "\u2248" : ""}${formatAllDeCompactTokens(usage.total)} tok`;
+            ocTokLabel.textContent = `${ocEstTok(usage) ? "\u2248" : ""}${formatAllDeCompactTokens(usage.total)} tok`;
             ocTok.ariaLabel = `\u672C\u8F6E\u7528\u91CF ${formatAllDeExactTokens(usage.total)}`;
           } else {
             ocShowTok = false;

@@ -4,14 +4,14 @@ const OC_ARENA_CATEGORY_META = {
   all: { label: "全部模型（总密钥）", short: "全局 API", keyPrefix: "sk-arena-" },
   caller: { label: "统一网关调用方", short: "调用方密钥", keyPrefix: "sk-arena-u-" },
   client: { label: "客户端", short: "客户端", keyPrefix: "sk-arena-cli-", modelPrefixes: ["客户端：", "客户端:"] },
-  conversation: { label: "对话", short: "独立对话", keyPrefix: "sk-arena-conv-", modelPrefixes: ["对话：", "对话:"] },
-  pool: { label: "模型池", short: "轮询模型池", keyPrefix: "sk-arena-pool-", modelPrefixes: ["模型池：", "模型池:"] },
-  external: { label: "导入的模型", short: "导入模型", keyPrefix: "sk-arena-ext-", modelPrefixes: ["导入：", "导入:"] },
-  chatgpt2api: { label: "GPT2API", short: "GPT2API 号池", keyPrefix: "sk-arena-gpt-", modelPrefixes: ["GPT2API：", "GPT2API:", "gpt2api/"] },
+  conversation: { label: "对话", short: "独立对话", keyPrefix: "sk-arena-conv-", modelPrefixes: ["对话：", "对话:", "conversation:"] },
+  pool: { label: "模型池", short: "轮询模型池", keyPrefix: "sk-arena-pool-", modelPrefixes: ["模型池：", "模型池:", "pool:"] },
+  external: { label: "导入的模型", short: "导入模型", keyPrefix: "sk-arena-ext-", modelPrefixes: ["导入：", "导入:", "模型：", "模型:", "external/"] },
+  chatgpt2api: { label: "GPT2API", short: "GPT2API 号池", keyPrefix: "sk-arena-gpt-", modelPrefixes: ["GPT：", "GPT:", "GPT2API：", "GPT2API:", "chatgpt2api/", "gpt2api/"] },
   antigravity: { label: "反重力", short: "反重力账号池", keyPrefix: "sk-arena-ag-", modelPrefixes: ["反重力：", "反重力:", "antigravity/"] },
-  gemini: { label: "Gemini", short: "Gemini", keyPrefix: "sk-arena-gm-", modelPrefixes: ["Gemini：", "Gemini:", "gemini/"] },
+  gemini: { label: "Gemini", short: "Gemini", keyPrefix: "sk-arena-gm-", modelPrefixes: ["Gemini：", "Gemini:", "gemini/", "gemini-web/", "反重力Gemini：", "反重力Gemini:", "antigravity-gemini/"] },
   infinall: { label: "infinall", short: "infinall", keyPrefix: "sk-arena-inf-", modelPrefixes: ["infinall：", "infinall:", "infinall/"] },
-  official: { label: "官方", short: "Arena 官方反代", keyPrefix: "sk-arena-off-", modelPrefixes: ["官方：", "官方:"] },
+  official: { label: "官方", short: "Arena 官方反代", keyPrefix: "sk-arena-off-", modelPrefixes: ["官方：", "官方:", "官方反代：", "官方反代:", "official/"] },
   kiro: { label: "Kiro", short: "Kiro 账号池", keyPrefix: "sk-arena-kiro-", modelPrefixes: ["Kiro：", "Kiro:", "kiro/"] },
   // allde-catalog-region-20261215: 模型助手 v1951 起 WorkBuddy / Qoder 只有国内 / 国外两个 API（整体项已删除，旧整体密钥见 OC_ARENA_LEGACY_WHOLE）。
   // allde-nosuffix-dot-20261215: 模型名不带区域后缀（两区都是 WorkBuddy：<模型> / Qoder：<模型>），区域只由提供商定（密钥 / 内置提供商 ID / 名称）；
@@ -24,10 +24,13 @@ const OC_ARENA_CATEGORY_META = {
   duck: { label: "Duck", short: "Duck", keyPrefix: "sk-arena-dk-", modelPrefixes: ["Duck：", "Duck:", "duck/"] },
   aws: { label: "AWS", short: "AWS Quick 号池", keyPrefix: "sk-arena-aws-", modelPrefixes: ["AWS：", "AWS:", "aws/"] },
   lingxi: { label: "灵犀", short: "灵犀账号池", keyPrefix: "sk-arena-lx-", modelPrefixes: ["灵犀：", "灵犀:", "lingxi/"] },
+  cursor: { label: "Cursor", short: "Cursor 账号池", keyPrefix: "sk-arena-cur-", modelPrefixes: ["cursor：", "cursor:", "cursor/"] },
+  devin: { label: "Devin", short: "Devin 账号池", keyPrefix: "sk-arena-dvn-", modelPrefixes: ["Devin：", "Devin:", "devin/", "devin:", "devin："] },
   sesame: { label: "Sesame", short: "Sesame", keyPrefix: "sk-arena-ss-", modelPrefixes: ["Sesame：", "Sesame:", "sesame/"] },
   sesamelite: { label: "Sesame Lite", short: "Sesame Lite", keyPrefix: "sk-arena-ssl-", modelPrefixes: ["SesameLite：", "SesameLite:"] },
   hark: { label: "Hark", short: "Hark", keyPrefix: "sk-arena-hark-", modelPrefixes: ["Hark：", "Hark:", "hark/"] },
-  plugin: { label: "插件", short: "插件模型", keyPrefix: "sk-arena-pl-", modelPrefixes: ["插件：", "插件:"] },
+  runninghub: { label: "RunningHub", short: "RunningHub 工作流", keyPrefix: "sk-arena-rh-", modelPrefixes: ["RunningHub：", "RunningHub:", "runninghub/", "runninghub:"] },
+  plugin: { label: "插件", short: "插件模型", keyPrefix: "sk-arena-pl-", modelPrefixes: ["插件：", "插件:", "plugin/", "agent2api/"] },
   dia: { label: "Dia", short: "Dia 浏览器", keyPrefix: "sk-arena-dia-", modelPrefixes: ["Dia：", "Dia:", "dia/"] }, // arena-autodetect-20261206-meta
   "route-group": { label: "网关路由组", short: "路由组", keyPrefix: "" }
 };
@@ -47,7 +50,12 @@ const OC_ARENA_MODEL_FAMILY = {
 const OC_ARENA_BUILTIN_PROVIDER_KIND = {
   "builtin-workbuddy-cn": "workbuddy-cn", "builtin-workbuddy-intl": "workbuddy-intl",
   "builtin-qoder-cn": "qoder-cn", "builtin-qoder-global": "qoder-global",
-  "builtin-workbuddy": "workbuddy", "builtin-qoder": "qoder"
+  "builtin-workbuddy": "workbuddy", "builtin-qoder": "qoder",
+  "builtin-cursor": "cursor", "builtin-devin": "devin", "builtin-dia": "dia",
+  "builtin-duck": "duck", "builtin-sesame": "sesame", "builtin-runninghub": "runninghub",
+  "builtin-aws": "aws", "builtin-lingxi": "lingxi", "builtin-infinall": "infinall",
+  "builtin-doubao": "doubao", "builtin-hark": "hark", "builtin-kiro": "kiro",
+  "builtin-antigravity": "antigravity", "builtin-official": "official"
 };
 function arenaKindFromBuiltinProviderId(id) {
   return OC_ARENA_BUILTIN_PROVIDER_KIND[String(id || "").trim().toLowerCase()] || "";
@@ -85,6 +93,7 @@ function detectArenaModelPrefixKind(modelId) {
   for (const [kind, pfxs] of Object.entries(OC_ARENA_MODEL_FAMILY)) {
     for (const pfx of pfxs) if (low.startsWith(pfx.toLowerCase())) return kind;
   }
+  if (low === "hark-chat" || low === "hark-project" || low === "hark-image") return "hark";
   return "";
 }
 
@@ -592,14 +601,20 @@ function inferArenaKindFromNameOrModels(name, models) {
   if (/豆包账号池|模型助手.*豆包/i.test(n)) return "doubao";
   if (/aws\s*账号池|模型助手.*aws/i.test(n)) return "aws";
   if (/kiro/i.test(n)) return "kiro";
-  if (/gpt2api/i.test(n)) return "chatgpt2api";
+  if (/gpt2api|模型助手.*\bgpt\b/i.test(n)) return "chatgpt2api";
   if (/官方反代|模型助手.*官方/i.test(n)) return "official";
   if (/模型池/i.test(n)) return "pool";
+  if (/模型助手.*对话/i.test(n)) return "conversation";
+  if (/模型助手.*导入/i.test(n)) return "external";
   if (/调用方/i.test(n)) return "caller";
   if (/\bhark\b|模型助手.*hark/i.test(n)) return "hark";
   if (/sesame\s*lite/i.test(n)) return "sesamelite";
   if (/\bsesame\b/i.test(n)) return "sesame";
   if (/infinall/i.test(n)) return "infinall";
+  if (/\bcursor\b.*账号池|模型助手.*\bcursor\b/i.test(n)) return "cursor";
+  if (/\bdevin\b.*账号池|模型助手.*\bdevin\b/i.test(n)) return "devin";
+  if (/runninghub|模型助手.*runninghub/i.test(n)) return "runninghub";
+  if (/模型助手.*插件/i.test(n)) return "plugin";
   if (/模型助手.*gemini/i.test(n)) return "gemini";
   if (/模型助手.*dia\b/i.test(n)) return "dia";
   if (/模型助手.*duck\b/i.test(n)) return "duck";

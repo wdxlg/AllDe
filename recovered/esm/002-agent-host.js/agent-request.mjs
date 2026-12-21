@@ -12,10 +12,16 @@ const NO_BODY_PROMPT_CACHE_KEY_PROVIDERS = /* @__PURE__ */ new Set([
   "together", "fireworks", "nvidia", "ollama", "lmstudio"
 ]);
 
-function resolveProviderCachePolicy({ baseUrl, apiKey, model, protocol, codex } = {}) {
+function resolveProviderCachePolicy({ baseUrl, apiKey, model, protocol, codex, providerKey, providerName } = {}) {
   let rec;
   try {
-    rec = recognizeProvider({ baseUrl: baseUrl ?? "", apiKey: apiKey ?? "" });
+    rec = recognizeProvider({
+      id: typeof providerKey === "string" ? providerKey.replace(/^managed-/, "") : "",
+      name: providerName ?? "",
+      baseUrl: baseUrl ?? "",
+      apiKey: apiKey ?? "",
+      models: model ? [String(model)] : []
+    });
   } catch {
     rec = { id: "unknown", isArena: false };
   }
@@ -88,7 +94,9 @@ function buildAgentRequestHeaders({ input2, codex, anthropic, promptCacheKey }) 
     apiKey: input2?.apiKey,
     model: input2?.model,
     protocol: anthropic ? "anthropic-messages" : codex ? "codex-responses" : input2?.protocol,
-    codex
+    codex,
+    providerKey: input2?.providerKey,
+    providerName: input2?.providerName
   });
   if (codex) {
     const auth = input2.codexAuth;
@@ -109,12 +117,16 @@ function buildAgentRequestHeaders({ input2, codex, anthropic, promptCacheKey }) 
     headers.authorization = `Bearer ${input2.apiKey.trim()}`;
   }
   // cache-all-20261214: Stable session routing headers for Arena Model Assistant (WorkBuddy/Codex/AWS/Kiro/Qoder pools) and xAI Grok.
-  if ((cachePolicy.isArena || input2.quotaRoute) && input2.quotaTurn && !input2.subagentSession && !input2.dutyModel && !codex) {
+  // arena-turn-isolation-20261221: 同模型子代理也携带父轮次 X-AllDe-Quota-Turn 归入当前对话消耗，仅子代理不改写主对话 X-AllDe-Route 粘滞绑定。
+  if ((cachePolicy.isArena || input2.quotaRoute) && input2.quotaTurn && !input2.subagentModelOverridden && !input2.dutyModel && !codex) {
     let local = false;
-    try { local = ["127.0.0.1", "localhost", "[::1]"].includes(new URL(input2.baseUrl).hostname); } catch {}
+    try {
+      const h = new URL(input2.baseUrl).hostname;
+      local = ["127.0.0.1", "localhost", "[::1]", "::1"].includes(h) || (cachePolicy.isArena && (/^10\.\d+\.\d+\.\d+$/.test(h) || /^192\.168\.\d+\.\d+$/.test(h) || /^172\.(1[6-9]|2\d|3[01])\.\d+\.\d+$/.test(h)));
+    } catch {}
     if (local) {
       headers["X-AllDe-Quota-Turn"] = input2.quotaTurn;
-      if (input2.quotaRoute) headers["X-AllDe-Route"] = input2.quotaRoute;
+      if (input2.quotaRoute && !input2.subagentSession) headers["X-AllDe-Route"] = input2.quotaRoute;
     }
   }
   if (promptCacheKey) {
@@ -135,7 +147,9 @@ function buildChatRequestBody(r, includeUsage = false, includeCacheKey = false) 
     baseUrl: r.input2?.baseUrl,
     apiKey: r.input2?.apiKey,
     model: r.input2?.model,
-    protocol: "chat-completions"
+    protocol: "chat-completions",
+    providerKey: r.input2?.providerKey,
+    providerName: r.input2?.providerName
   });
   const sendKey = Boolean(includeCacheKey && r.promptCacheKey && cachePolicy.sendPromptCacheKeyBody);
   const baseMessages = cachePolicy.sendOpenRouterCacheControl ? withOpenRouterMessageCacheControl(r.messages) : r.messages;

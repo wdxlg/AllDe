@@ -840,8 +840,8 @@ function ocDpapiBatch(items) {
 }
 // Fix 38: Arena 模型助手导入只镜像助手当前显示的内容——设置 → API 里的分类密钥卡片（按分类 API 分开，不含全局 API / 地区整体旧密钥）+ 设置 → 模型里启用的第三方提供商；
 // 模型列表取运行中助手的 /v1/models（按各分类密钥，限并发防排队超时），助手未运行时才用它保存的列表；不再把旧路径 / 内置镜像 / 空分类都列出来。
-var OC_ARENA_KINDS = ["client", "conversation", "pool", "external", "chatgpt2api", "antigravity", "gemini", "infinall", "official", "kiro", "workbuddy-cn", "workbuddy-intl", "qoder-cn", "qoder-global", "doubao", "duck", "aws", "lingxi", "sesame", "sesamelite", "hark", "dia", "plugin"];
-var OC_ARENA_LABELS = { client: "客户端", conversation: "对话", pool: "模型池", external: "导入的模型", chatgpt2api: "GPT2API", antigravity: "反重力", gemini: "Gemini", infinall: "infinall", official: "官方", kiro: "Kiro", "workbuddy-cn": "WorkBuddy 国内版", "workbuddy-intl": "WorkBuddy 国外", "qoder-cn": "Qoder 国内版", "qoder-global": "Qoder 国外", doubao: "豆包", duck: "Duck", aws: "AWS", lingxi: "灵犀", sesame: "Sesame", sesamelite: "Sesame Lite", hark: "Hark", plugin: "插件", dia: "Dia" /* arena-autodetect-20261206-label */ };
+var OC_ARENA_KINDS = ["client", "conversation", "pool", "external", "chatgpt2api", "antigravity", "gemini", "infinall", "official", "kiro", "workbuddy-cn", "workbuddy-intl", "qoder-cn", "qoder-global", "doubao", "duck", "aws", "lingxi", "cursor", "devin", "sesame", "sesamelite", "hark", "runninghub", "dia", "plugin"];
+var OC_ARENA_LABELS = { client: "客户端", conversation: "对话", pool: "模型池", external: "导入的模型", chatgpt2api: "GPT2API", antigravity: "反重力", gemini: "Gemini", infinall: "infinall", official: "官方", kiro: "Kiro", "workbuddy-cn": "WorkBuddy 国内版", "workbuddy-intl": "WorkBuddy 国外", "qoder-cn": "Qoder 国内版", "qoder-global": "Qoder 国外", doubao: "豆包", duck: "Duck", aws: "AWS", lingxi: "灵犀", cursor: "Cursor", devin: "Devin", sesame: "Sesame", sesamelite: "Sesame Lite", hark: "Hark", runninghub: "RunningHub", plugin: "插件", dia: "Dia" /* arena-autodetect-20261206-label */ };
 var OC_ARENA_LEGACY_SKIP = /* @__PURE__ */ new Set(["all", "workbuddy", "qoder"]);
 function ocArenaEnabledModels(p) {
   return [...new Set((Array.isArray(p?.Models) ? p.Models : []).filter((m) => m && m.Enabled !== false).map((m) => String(m.ModelId || m.Id || "").trim()).filter(Boolean))];
@@ -1485,30 +1485,35 @@ async function getAllDeModelCostProbe(context, runtime, opts = {}) {
   }
   const accountKey = ocCostAccountKey(provider.baseUrl || baseUrl, key);
   const arena = recognizeProvider({ ...provider, apiKey: key }).isArena;
+  const meta = { providerName: provider.name || "", model: String(runtime.model || ""), providerKey: runtime.providerKey, requestId: opts.requestId || "", sessionResource: opts.sessionResource || "", startedAt: opts.startedAt || 0 };
+  // 短回复可能在月报统计或账号解密完成前就已扣费。先保存能直接读取的本机基线（不占用远端节流配额）；
+  // 结束仍需读取网关回执，不能把预选号当作本轮实际服务的实例。
+  if (arena && opts.force && !opts.final) {
+    try {
+      const local = localArenaInsight({ ...runtime, apiKey: key, providerName: meta.providerName, allowUnrouted: true }, true);
+      if (local) {
+        const view = buildCostMetrics(local, meta);
+        if (view.metrics?.length || view.arenaTurn) return { ...view, accountKey, providerName: view.providerName || meta.providerName, at: Date.now() };
+      }
+    } catch { /* 本地快照不可用时走完整查询 */ }
+  }
   let force = !!opts.force;
-  if (force) {
+  if (force && !arena) {
     const last = ocCostForceAt.get(accountKey) || 0;
     if (Date.now() - last < (opts.final ? 2500 : 10e3)) force = false;
     else ocCostForceAt.set(accountKey, Date.now());
     if (ocCostForceAt.size > 100) ocCostForceAt.delete(ocCostForceAt.keys().next().value);
+  } else if (force && arena) {
+    const last = ocCostForceAt.get(accountKey) || 0;
+    if (!opts.final && Date.now() - last < 8e3) force = false;
+    else ocCostForceAt.set(accountKey, Date.now());
+    if (ocCostForceAt.size > 100) ocCostForceAt.delete(ocCostForceAt.keys().next().value);
   }
-  // 短回复可能在月报统计或账号解密完成前就已扣费。先保存能直接读取的本机基线；
-  // 结束仍需读取网关回执，不能把预选号当作本轮实际服务的实例。
-  const meta = { providerName: provider.name || "", model: String(runtime.model || ""), providerKey: runtime.providerKey, requestId: opts.requestId || "", sessionResource: opts.sessionResource || "" };
-  if (arena && opts.force && !opts.final) {
-    try {
-      const local = localArenaInsight({ ...runtime, apiKey: key, providerName: meta.providerName }, true);
-      if (local) {
-        const view = buildCostMetrics(local, meta);
-        if (view.metrics?.length) return { ...view, accountKey, providerName: view.providerName || meta.providerName, at: Date.now() };
-      }
-    } catch { /* 本地快照不可用时走完整查询 */ }
-  }
-  if (arena && force) { try { await refreshArenaAgQuotaNow(8e3); } catch {} }
+  if (arena && (force || opts.final)) { try { await refreshArenaAgQuotaNow(8e3); } catch {} }
   try { ocPollArenaPoolsForCost(); } catch {}
-  const arenaOv = await fetchArenaOverview(arena && force).catch(() => null);
+  const arenaOv = await fetchArenaOverview(arena && (force || !!opts.final)).catch(() => null);
   await Promise.race([
-    fetchProviderQuota(provider, key, { force, arenaOverview: arenaOv || void 0 }).catch(() => null),
+    fetchProviderQuota(provider, key, { force: force || (arena && !!opts.final), arenaOverview: arenaOv || void 0 }).catch(() => null),
     new Promise((resolve) => setTimeout(resolve, 9e3))
   ]);
   const insight = getCachedProviderInsight(provider, key, arenaOv);

@@ -248,6 +248,56 @@ function normalizeModelUsage(raw, kind) {
   Object.assign(usage, charges);
   return usage;
 }
+function normalizeEstimatedModelUsage(raw, kind, officialUsage) {
+  if (!raw || typeof raw !== "object") return void 0;
+  if (officialUsage && !officialUsage.costOnly && !officialUsage.partial) return void 0;
+  const source = String(raw.usage_source || raw.hark_usage_source || raw.gx_usage_source || "");
+  const inSrc = String(raw.input_source || raw.hark_input_source || "");
+  const outSrc = String(raw.output_source || raw.hark_output_source || "");
+  const isEst = raw.estimated === true || raw.estimated === "true" || /estimat/i.test(`${source}|${inSrc}|${outSrc}`);
+  if (!isEst) return void 0;
+  let input, cacheRead, cacheWrite, output, reasoning;
+  const gemini = raw.promptTokenCount != null || raw.candidatesTokenCount != null || raw.prompt_token_count != null || raw.candidates_token_count != null;
+  if (gemini && raw.prompt_tokens == null && raw.input_tokens == null) {
+    const prompt = usageNumber(raw.promptTokenCount ?? raw.prompt_token_count);
+    cacheRead = usageNumber(raw.cachedContentTokenCount ?? raw.cached_content_token_count);
+    input = prompt === void 0 ? void 0 : Math.max(0, prompt - (cacheRead ?? 0));
+    const candidates = usageNumber(raw.candidatesTokenCount ?? raw.candidates_token_count);
+    reasoning = usageNumber(raw.thoughtsTokenCount ?? raw.thoughts_token_count);
+    if (candidates !== void 0) output = candidates + (reasoning ?? 0);
+  } else if (kind === "anthropic" && raw.prompt_tokens == null && raw.completion_tokens == null) {
+    input = usageNumber(raw.input_tokens);
+    cacheRead = usageNumber(raw.cache_read_input_tokens);
+    cacheWrite = usageNumber(raw.cache_creation_input_tokens);
+    output = usageNumber(raw.output_tokens);
+  } else {
+    const prompt = usageNumber(raw.prompt_tokens ?? raw.input_tokens ?? raw.inputTokens ?? raw.promptTokens);
+    output = usageNumber(raw.completion_tokens ?? raw.output_tokens ?? raw.outputTokens ?? raw.completionTokens);
+    const promptDetails = raw.prompt_tokens_details ?? raw.input_tokens_details;
+    const outputDetails = raw.completion_tokens_details ?? raw.output_tokens_details;
+    cacheRead = usageNumber(raw.prompt_cache_hit_tokens) ?? usageNumber(promptDetails?.cached_tokens) ?? usageNumber(raw.cache_read_input_tokens ?? raw.cached_tokens ?? raw.cachedTokens);
+    cacheWrite = usageNumber(promptDetails?.cache_creation_tokens) ?? usageNumber(promptDetails?.cache_write_tokens) ?? usageNumber(raw.cache_creation_input_tokens ?? raw.prompt_cache_write_tokens ?? raw.cache_write_tokens);
+    if (prompt !== void 0) {
+      cacheRead = Math.min(cacheRead ?? 0, prompt);
+      cacheWrite = Math.min(cacheWrite ?? 0, prompt - cacheRead);
+      input = prompt - cacheRead - cacheWrite;
+    }
+    reasoning = usageNumber(outputDetails?.reasoning_tokens ?? raw.reasoning_tokens ?? raw.reasoningTokens);
+  }
+  const rawTotal = usageNumber(raw.total_tokens ?? raw.totalTokens ?? raw.totalTokenCount ?? raw.total_token_count);
+  const sum = (input ?? 0) + (output ?? 0) + (cacheRead ?? 0) + (cacheWrite ?? 0);
+  const total = Math.max(rawTotal ?? 0, sum);
+  if (!(total > 0)) return void 0;
+  return {
+    input: input ?? 0,
+    cacheRead: cacheRead ?? 0,
+    cacheWrite: cacheWrite ?? 0,
+    output: output ?? 0,
+    ...(reasoning !== void 0 ? { reasoning } : {}),
+    total,
+    estimated: true
+  };
+}
 function mergeUsageRecord(target, source) {
   if (!source || typeof source !== "object") return target;
   const next = { ...target ?? {} };
@@ -544,6 +594,7 @@ function createChatEventStreamProcessor(timers, onContentDelta, onReasoningDelta
         type: "function",
         function: { name: call.name, arguments: call.arguments || "{}" }
       }));
+      const est = normalizeEstimatedModelUsage(usageRecord, "openai", usage);
       return {
         message: {
           role: "assistant",
@@ -554,7 +605,8 @@ function createChatEventStreamProcessor(timers, onContentDelta, onReasoningDelta
         finishReason,
         ...!done && !finishReason ? { streamUnfinished: true } : {},
         emittedContent,
-        ...usage ? { usage } : {}
+        ...usage ? { usage } : {},
+        ...est ? { estimatedUsage: est } : {}
       };
     }
   };
@@ -596,8 +648,10 @@ async function parseChatCompletionResponse(response, endpoint, timers, onContent
     const ocMediaMsg = Array.isArray(message.content) || message.images || message.audio || message.videos || message.audios || message.video_url || message.videoUrl || message.audio_url || message.audioUrl
       ? { ...message, content: content || null, images: void 0, audio: void 0, videos: void 0, audios: void 0, video_url: void 0, videoUrl: void 0, audio_url: void 0, audioUrl: void 0 } : message;
     const normalizedMessage = reasoning && !message.reasoning_content ? { ...ocMediaMsg, content: content || null, reasoning_content: reasoning } : content !== message.content && (typeof message.content === "string" || ocMediaMsg !== message) ? { ...ocMediaMsg, content: content || null } : message;
-    const usage = normalizeModelUsage(responseUsage(payload), "openai");
-    return { message: normalizedMessage, finishReason: choice?.finish_reason, emittedContent: Boolean(content), ...usage ? { usage } : {} };
+    const rawUsage = responseUsage(payload);
+    const usage = normalizeModelUsage(rawUsage, "openai");
+    const est = normalizeEstimatedModelUsage(rawUsage, "openai", usage);
+    return { message: normalizedMessage, finishReason: choice?.finish_reason, emittedContent: Boolean(content), ...usage ? { usage } : {}, ...est ? { estimatedUsage: est } : {} };
   }
   if (!response.body) throw new Error("Model endpoint returned an empty event stream.");
   const reader = response.body.getReader();
@@ -825,6 +879,7 @@ function createCodexEventStreamProcessor(timers, onContentDelta, onReasoningDelt
         type: "function",
         function: { name: call.name, arguments: call.arguments || "{}" }
       }));
+      const est = normalizeEstimatedModelUsage(usageRecord, "openai", usage);
       return {
         message: {
           role: "assistant",
@@ -834,7 +889,8 @@ function createCodexEventStreamProcessor(timers, onContentDelta, onReasoningDelt
         finishReason,
         ...!receivedDone && !finishReason ? { streamUnfinished: true } : {},
         emittedContent,
-        ...usage ? { usage } : {}
+        ...usage ? { usage } : {},
+        ...est ? { estimatedUsage: est } : {}
       };
     }
   };
@@ -865,7 +921,9 @@ async function parseCodexResponse(response, timers, onContentDelta, onReasoningD
     const snapshot = codexOutputSnapshot(payload);
     if (snapshot.reasoning) onReasoningDelta(snapshot.reasoning);
     if (snapshot.content) onContentDelta(snapshot.content);
-    const usage = normalizeModelUsage(responseUsage(payload), "openai");
+    const rawUsage = responseUsage(payload);
+    const usage = normalizeModelUsage(rawUsage, "openai");
+    const est = normalizeEstimatedModelUsage(rawUsage, "openai", usage);
     return {
       message: {
         role: "assistant",
@@ -874,7 +932,8 @@ async function parseCodexResponse(response, timers, onContentDelta, onReasoningD
       },
       finishReason: payload?.status,
       emittedContent: Boolean(snapshot.content),
-      ...usage ? { usage } : {}
+      ...usage ? { usage } : {},
+      ...est ? { estimatedUsage: est } : {}
     };
   }
   if (!response.body) throw new Error("Codex Responses endpoint returned an empty event stream.");
@@ -1073,6 +1132,7 @@ function createAnthropicEventStreamProcessor(timers, onContentDelta, onReasoning
       }));
       const retainedThinking = [...thinkingBlocks.values()].filter((block) => block.thinking || block.signature);
       const usage = normalizeModelUsage(usageRecord, "anthropic");
+      const est = normalizeEstimatedModelUsage(usageRecord, "anthropic", usage);
       return {
         message: {
           role: "assistant",
@@ -1083,7 +1143,8 @@ function createAnthropicEventStreamProcessor(timers, onContentDelta, onReasoning
         ...!messageStopped && !receivedDone && !finishReason ? { streamUnfinished: true } : {},
         finishReason: finishReason ?? (completedToolCalls.length ? "tool_calls" : "stop"),
         emittedContent,
-        ...usage ? { usage } : {}
+        ...usage ? { usage } : {},
+        ...est ? { estimatedUsage: est } : {}
       };
     }
   };
@@ -1111,7 +1172,9 @@ async function parseAnthropicResponse(response, timers, onContentDelta, onReason
     const thinkingText = snapshot.thinking.map((block) => block.thinking).filter(Boolean).join("");
     if (thinkingText) onReasoningDelta(thinkingText);
     if (snapshot.content) onContentDelta(snapshot.content);
-    const usage = normalizeModelUsage(responseUsage(payload), "anthropic");
+    const rawUsage = responseUsage(payload);
+    const usage = normalizeModelUsage(rawUsage, "anthropic");
+    const est = normalizeEstimatedModelUsage(rawUsage, "anthropic", usage);
     return {
       message: {
         role: "assistant",
@@ -1121,7 +1184,8 @@ async function parseAnthropicResponse(response, timers, onContentDelta, onReason
       },
       finishReason: snapshot.stopReason ? anthropicStopReason(snapshot.stopReason) : snapshot.toolCalls.length ? "tool_calls" : "stop",
       emittedContent: Boolean(snapshot.content),
-      ...usage ? { usage } : {}
+      ...usage ? { usage } : {},
+      ...est ? { estimatedUsage: est } : {}
     };
   }
   if (!response.body) throw new Error("Anthropic Messages endpoint returned an empty event stream.");
@@ -1162,4 +1226,4 @@ async function parseAnthropicResponse(response, timers, onContentDelta, onReason
   return processor.result();
 }
 
-export { ModelStreamTimeoutError, readResponseText, looksLikeEventStream, usageNumber, promptUsageKeysSeen, notePromptUsageKeys, normalizeModelUsage, mergeUsageRecord, createChatEventStreamProcessor, parseChatCompletionResponse, codexOutputSnapshot, createCodexEventStreamProcessor, parseCodexResponse, anthropicStopReason, anthropicMessageSnapshot, createAnthropicEventStreamProcessor, parseAnthropicResponse };
+export { ModelStreamTimeoutError, readResponseText, looksLikeEventStream, usageNumber, promptUsageKeysSeen, notePromptUsageKeys, normalizeModelUsage, normalizeEstimatedModelUsage, mergeUsageRecord, createChatEventStreamProcessor, parseChatCompletionResponse, codexOutputSnapshot, createCodexEventStreamProcessor, parseCodexResponse, anthropicStopReason, anthropicMessageSnapshot, createAnthropicEventStreamProcessor, parseAnthropicResponse };

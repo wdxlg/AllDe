@@ -2709,9 +2709,9 @@ window.OC_MP_EXTERNAL_CSS = true;
     if (reported) {
       const title = el("div", "allde-usage-panel-title"), tl = el("span", "allde-usage-panel-title-label");
       tl.appendChild(el("span", "codicon codicon-database")); tl.appendChild(el("span", "", "本轮用量")); title.appendChild(tl);
-      title.appendChild(el("span", "allde-usage-panel-title-value", uExact(u.total))); panel.appendChild(title);
+      title.appendChild(el("span", "allde-usage-panel-title-value", (u.estimatedTokens ? "\u2248" : "") + uExact(u.total))); panel.appendChild(title);
       panel.appendChild(el("div", "allde-usage-panel-rule"));
-      panel.appendChild(rows([["提供方 / 模型", route], ["缓存命中", uCacheHit(u, 1)], ["未缓存输入", uNum(u.input) ? uExact(u.input) : void 0], ["缓存读取", uNum(u.cacheRead) ? uExact(u.cacheRead) : void 0], ["缓存写入", uNum(u.cacheWrite) ? uExact(u.cacheWrite) : void 0], ["输出", uNum(u.output) ? uExact(u.output) : void 0, uNum(u.reasoning) ? "（其中推理 " + uExact(u.reasoning) + "）" : void 0]]));
+      panel.appendChild(rows([["提供方 / 模型", route], ["Token 回报", u.estimatedTokens ? "网关估算（上游未返回官方计数）" : u.steps > u.reportedSteps ? u.reportedSteps + " / " + u.steps + " 步" : u.partial ? "仅包含已回报的分项" : void 0], ["缓存命中", uCacheHit(u, 1)], ["未缓存输入", uNum(u.input) ? uExact(u.input) : void 0], ["缓存读取", uNum(u.cacheRead) ? uExact(u.cacheRead) : void 0], ["缓存写入", uNum(u.cacheWrite) ? uExact(u.cacheWrite) : void 0], ["输出", uNum(u.output) ? uExact(u.output) : void 0, uNum(u.reasoning) ? "（其中推理 " + uExact(u.reasoning) + "）" : void 0]]));
     }
     const perfRows = [["输出速度", reported && typeof u.tps === "number" && u.tps > 0 ? uTps(u.tps) + " tok/s" : void 0], ["首 token", u.ttftMs != null && uNum(u.ttftMs) ? dshStats(u.ttftMs) + (uNum(u.ttftCount) > 1 ? "（平均）" : "") : void 0], ["模型用时", uNum(u.llmMs) ? dshStats(u.llmMs) : void 0], ["工具调用用时", uNum(u.toolMs) ? dshStats(u.toolMs) : void 0], ["本轮用时", uNum(u.durationMs) ? dshTurn(u.durationMs) : void 0], ["步数", uNum(u.steps) ? String(u.steps) : void 0]];
     if (perfRows.some(([, v]) => v !== void 0 && v !== "")) {
@@ -2753,13 +2753,15 @@ window.OC_MP_EXTERNAL_CSS = true;
     const reported = uHasTokens(u);
     if (!reported) {
       if (uNum(u.durationMs) && !fd.querySelector?.(".chat-response-elapsed")) { sep(); fd.appendChild(el("span", "allde-usage-meta", dshTurn(u.durationMs))); }
+      if (!u.duty && u.cost && u.cost.text) { if (!fd.childElementCount) sep(); const cp = el("span", "allde-usage-pill allde-turn-cost", "\u00b7 " + (u.cost.approx ? "\u2248" : "") + u.cost.text); if (u.cost.source) cp.title = (u.cost.title || "实际消耗") + "\n" + u.cost.source; fd.appendChild(cp); }
       return;
     }
     sep();
     const pill = el("span", "allde-usage-pill"); pill.tabIndex = 0; pill.setAttribute("role", "button");
-    pill.appendChild(el("span", "codicon codicon-database")); pill.appendChild(el("span", "allde-usage-pill-label", "用量 " + uCompact(u.total) + " tok"));
+    pill.appendChild(el("span", "codicon codicon-database")); pill.appendChild(el("span", "allde-usage-pill-label", (u.partial ? "已回报 " : "用量 ") + (u.estimatedTokens ? "\u2248" : "") + uCompact(u.total) + " tok"));
     pill.setAttribute("aria-label", "本轮用量 " + uExact(u.total));
     fd.appendChild(pill);
+    if (!u.duty && u.cost && u.cost.text) { const cp = el("span", "allde-usage-pill allde-turn-cost", "\u00b7 " + (u.cost.approx ? "\u2248" : "") + u.cost.text); if (u.cost.source) cp.title = (u.cost.title || "实际消耗") + "\n" + u.cost.source; fd.appendChild(cp); }
     const meta = [];
     if (typeof u.tps === "number" && u.tps > 0) meta.push(uTps(u.tps) + " tok/s");
     if (uNum(u.durationMs) && !fd.querySelector?.(".chat-response-elapsed")) meta.push(dshTurn(u.durationMs)); // allde-footer-duration-20261215：用时已在最前面就不重复
@@ -2777,7 +2779,7 @@ window.OC_MP_EXTERNAL_CSS = true;
     const lu = !isDutyTurn && S.live && S.live.id === t.id ? S.live.usage : null;
     const showTok = uHasTokens(lu);
     tok.style.display = showTok ? "" : "none";
-    tl.textContent = showTok ? (uNum(lu.estimatedOutput) ? "\u2248" : "") + uCompact(lu.total) + " tok" : "";
+    tl.textContent = showTok ? ((lu.estimatedTokens || uNum(lu.estimatedOutput)) ? "\u2248" : "") + uCompact(lu.total) + " tok" : "";
     const start = t.time && t.time <= Date.now() + 5e3 ? t.time : Date.now();
     attachUsageHover(tok, () => S.live && S.live.id === t.id && uHasTokens(S.live.usage) ? { ...S.live.usage, durationMs: Math.max(uNum(S.live.usage.durationMs), Date.now() - start) } : null);
     Object.assign(RC, { label, tok: tl, pill: tok, showTok, start, id: t.id, last: "", made: Date.now() });
@@ -2807,7 +2809,7 @@ window.OC_MP_EXTERNAL_CSS = true;
     if (RC.tok && RC.tok.isConnected && RC.id === d.id) {
       RC.showTok = uHasTokens(d.usage);
       if (RC.pill) RC.pill.style.display = RC.showTok ? "" : "none";
-      RC.tok.textContent = RC.showTok ? (uNum(d.usage.estimatedOutput) ? "\u2248" : "") + uCompact(d.usage.total) + " tok" : "";
+      RC.tok.textContent = RC.showTok ? ((d.usage.estimatedTokens || uNum(d.usage.estimatedOutput)) ? "\u2248" : "") + uCompact(d.usage.total) + " tok" : "";
       paintClock();
     }
   }

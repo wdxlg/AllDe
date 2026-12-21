@@ -30,6 +30,7 @@ const quotaTurns = Symbol("quotaTurns");
 const quotaMember = Symbol("quotaMember");
 const quotaRouteFile = Symbol("quotaRouteFile");
 const quotaModelLimits = Symbol("quotaModelLimits");
+const quotaTpDir = Symbol("quotaTpDir");
 const sessionPicks = new Map();
 const quotaDigest = (s) => crypto.createHash("sha256").update(s, "utf8").digest("hex").slice(0, 32);
 function quotaTurnKey(requestId, model) {
@@ -990,6 +991,52 @@ function readArenaAccountPools(tpDir, dataRoot) {
     }
   }
 
+  // Cursor（cursor/accounts.json + API开关/cr.json）：套餐账期额度或已用百分比
+  {
+    const curSet = readCursorAccountSet(tpDir);
+    if (curSet && curSet.members.length) {
+      let ok = 0, warn = 0, err = 0, off = 0, apiOff = 0;
+      for (const m of curSet.members) {
+        if (m.disabled) { off += 1; continue; }
+        if (m.apiOn === false) { off += 1; apiOff += 1; continue; }
+        if (m.invalid) err += 1;
+        else if (m.exhausted || !m.usable) warn += 1;
+        else ok += 1;
+      }
+      pools.push({
+        id: "cursor", kind: "cursor", type: "accounts", label: "Cursor 账号池", unit: "号", isFreePool: false,
+        remain: ok, used: warn + err, total: curSet.members.length, ratio: curSet.members.length ? ok / curSet.members.length : null,
+        accounts: curSet.members.length, healthyAccounts: ok, apiOffAccounts: apiOff,
+        segments: { ok, warn, err, off },
+        badge: [!ok && apiOff ? `API 全关（${apiOff} 号）` : `${ok}/${curSet.members.length} 号可用`, warn ? `${warn} 号冷却 / 用完` : "", err ? `${err} 号失效` : "", apiOff && ok ? `${apiOff} 号 API 关` : ""].filter(Boolean).join(" · "),
+        members: curSet.members
+      });
+    }
+  }
+
+  // Devin（devin/accounts.json + API开关/dv.json）：每日 / 每周剩余百分比
+  {
+    const dvSet = readDevinAccountSet(tpDir);
+    if (dvSet && dvSet.members.length) {
+      let ok = 0, warn = 0, err = 0, off = 0, apiOff = 0;
+      for (const m of dvSet.members) {
+        if (m.disabled) { off += 1; continue; }
+        if (m.apiOn === false) { off += 1; apiOff += 1; continue; }
+        if (m.blocked) err += 1;
+        else if (m.exhausted || !m.usable) warn += 1;
+        else ok += 1;
+      }
+      pools.push({
+        id: "devin", kind: "devin", type: "accounts", label: "Devin 账号池", unit: "号", isFreePool: false,
+        remain: ok, used: warn + err, total: dvSet.members.length, ratio: dvSet.members.length ? ok / dvSet.members.length : null,
+        accounts: dvSet.members.length, healthyAccounts: ok, apiOffAccounts: apiOff,
+        segments: { ok, warn, err, off },
+        badge: [!ok && apiOff ? `API 全关（${apiOff} 号）` : `${ok}/${dvSet.members.length} 号可用`, warn ? `${warn} 号冷却 / 用完` : "", err ? `${err} 号受限` : "", apiOff && ok ? `${apiOff} 号 API 关` : ""].filter(Boolean).join(" · "),
+        members: dvSet.members
+      });
+    }
+  }
+
   return pools;
 }
 
@@ -1608,29 +1655,229 @@ function agent2apiServingView(set, ctx) {
 // 无计量的 Dia 账号也有零占位字段，只接受明确上限。不要传递原始账号对象。
 function readDiaAccountSet(tpDir) {
   const data = safeReadJson(path.join(tpDir, "dia", "DiaConsole", "accounts.json"));
-  if (!Array.isArray(data?.accounts)) return null;
+  const cache = safeReadJson(path.join(tpDir, "dia", "list-cache.json"));
+  const rawList = Array.isArray(data?.accounts) && data.accounts.length
+    ? data.accounts
+    : Array.isArray(cache?.cloud?.items) && cache.cloud.items.length
+      ? cache.cloud.items
+      : Array.isArray(cache?.local?.accounts) ? cache.local.accounts : null;
+  if (!rawList || !rawList.length) return null;
+  const apiOn = arenaApiSwitchReader(tpDir);
   const members = [];
-  for (const a of data.accounts) {
-    if (!a?.enabled) continue;
-    const q = a.quota, limit = toFiniteNum(q?.limitUnits), remain = toFiniteNum(q?.remainingUnits);
-    const unit = q?.isCurrencyMinor ? `${String(q.currency || "").slice(0, 6)} 最小单位` : "单位";
-    const balance = limit > 0 && remain !== null && remain >= 0 ? { limit, remain, resetAt: servingTsMs(q.periodEndsAt), unit } : null;
-    members.push({ name: `Dia #${members.length + 1}`, balance, quotaAt: servingTsMs(a.lastCheckedAt), blocked: q?.decision === "block" || servingTsMs(a.cooldownUntil) > Date.now() });
+  for (let i = 0; i < rawList.length; i++) {
+    const a = rawList[i];
+    if (!a || a.enabled === false) continue;
+    const rawId = String(a.id || a.email || a.name || a.accountName || `dia-${i + 1}`).trim();
+    const on = !apiOn || !a.name || apiOn("di", a.name) || apiOn("di", rawId);
+    const q = a.quota || a;
+    const limit = toFiniteNum(q?.limitUnits ?? q?.limit);
+    const remain = toFiniteNum(q?.remainingUnits ?? q?.remaining);
+    const unit = q?.isCurrencyMinor ? `${String(q.currency || "").slice(0, 6)} 最小单位` : String(q?.unit || "单位");
+    const balance = limit > 0 && remain !== null && remain >= 0 ? { limit, remain, resetAt: servingTsMs(q.periodEndsAt ?? q.resetAt), unit } : null;
+    const label = arenaTraceMask(a.email || a.label || a.name || `Dia #${members.length + 1}`);
+    const coolUntil = servingTsMs(a.cooldownUntil);
+    const blocked = q?.decision === "block" || coolUntil > Date.now();
+    members.push({
+      id: rawId, [quotaMember]: memberDigest("dia", rawId),
+      name: label, rawName: label, apiOn: on,
+      balance, quotaAt: servingTsMs(a.lastCheckedAt ?? a.updatedAt),
+      blocked, usable: on && !blocked,
+      status: [!on ? "API 关" : "", coolUntil > Date.now() ? quotaRateText(coolUntil) : blocked ? "额度受限" : ""].filter(Boolean).join(" · ")
+    });
   }
   return members.length ? { kind: "dia", label: "Dia", members } : null;
 }
+
+function readCursorAccountSet(tpDir) {
+  const j = safeReadJson(path.join(tpDir, "cursor", "accounts.json"));
+  const arr = Array.isArray(j?.accounts) ? j.accounts : Array.isArray(j) ? j : [];
+  if (!arr.length) return null;
+  const apiOn = arenaApiSwitchReader(tpDir);
+  const now = Date.now();
+  const members = [];
+  for (let i = 0; i < arr.length; i++) {
+    const a = arr[i];
+    if (!a || typeof a !== "object" || !a.id) continue;
+    const id = String(a.id);
+    const enabled = a.enabled !== false;
+    const invalid = !!a.invalid;
+    const on = !apiOn || apiOn("cr", id);
+    const limitUntil = servingTsMs(a.limit_until);
+    const cooling = limitUntil > now;
+    const cycleEnd = servingTsMs(a.cycle_end);
+    const quotaAt = servingTsMs(a.quota_at) || servingTsMs(a.usage_at);
+    const rawPct10 = toFiniteNum(a.plan_pct10);
+    const planPct = quotaAt > 0 && rawPct10 !== null && rawPct10 >= 0 && (!cycleEnd || cycleEnd > now) ? Math.max(0, Math.min(100, rawPct10 / 10)) : null;
+    const rawUsed = toFiniteNum(a.plan_used), rawLim = toFiniteNum(a.plan_limit);
+    const planUsd = quotaAt > 0 && rawLim > 0 && rawUsed !== null && rawUsed >= 0 && (!cycleEnd || cycleEnd > now)
+      ? { remain: Math.max(0, Math.round((rawLim - rawUsed)) / 100), limit: Math.round(rawLim) / 100, resetAt: cycleEnd }
+      : null;
+    const autoPct = quotaAt > 0 && toFiniteNum(a.auto_pct10) !== null && Number(a.auto_pct10) >= 0 ? Math.round(Number(a.auto_pct10)) / 10 : null;
+    const apiPct = quotaAt > 0 && toFiniteNum(a.api_pct10) !== null && Number(a.api_pct10) >= 0 ? Math.round(Number(a.api_pct10)) / 10 : null;
+    const pctEmpty = planPct !== null && planPct >= 99.95;
+    const usdEmpty = !!planUsd && planUsd.remain <= 0;
+    const reason = String(a.limit_reason || a.last_error || "");
+    const cdQuota = cooling && /额度|exhaust|quota|plan|limit/i.test(reason);
+    const ex = pctEmpty || usdEmpty || cdQuota;
+    const rawDisplay = String(a.label || a.email || (a.sub ? `Cursor-${String(a.sub).slice(-6)}` : id));
+    const masked = arenaTraceMask(rawDisplay);
+    members.push({
+      id, [quotaMember]: memberDigest("cursor", id),
+      name: masked, rawName: masked, rawDisplay,
+      plan: String(a.membership || "").trim(),
+      disabled: !enabled, invalid, apiOn: on,
+      planUsd, planPct, autoPct, apiPct, cycleEnd,
+      usageText: String(a.usage_text || "").trim(),
+      quotaAt, updatedAt: quotaAt,
+      lastUsedAt: servingTsMs(a.last_used),
+      calls: Number(a.calls) || 0, success: Number(a.success) || 0,
+      limitedUntil: cooling ? limitUntil : 0,
+      usable: enabled && !invalid && on && !cooling && !pctEmpty && !usdEmpty,
+      exhausted: enabled && !invalid && on && ex,
+      exUntil: Math.max(cdQuota ? limitUntil : 0, (pctEmpty || usdEmpty) ? cycleEnd : 0),
+      status: [!enabled ? "已停用" : "", enabled && !on ? "API 关" : "", invalid ? "登录失效" : "", cooling && !cdQuota ? quotaRateText(limitUntil) : ""].filter(Boolean).join(" · ")
+    });
+  }
+  return members.length ? { kind: "cursor", label: "Cursor", members } : null;
+}
+function cursorRows(m) {
+  const rows = [];
+  if (m.planUsd) rows.push(arenaAmountRow("套餐额度", m.planUsd.remain, m.planUsd.limit, "USD", m.planUsd.resetAt));
+  else if (m.planPct !== null) {
+    const rem = Math.max(0, 100 - m.planPct);
+    rows.push({ label: "本账期", remain: rem, total: 100, unit: "%", resetAt: m.cycleEnd, value: `剩余 ${quotaPct(rem / 100)}`, ratio: rem / 100, tone: quotaToneByRatio(rem / 100), sub: m.cycleEnd > Date.now() ? `${quotaFmtTime(m.cycleEnd)} 重置` : "" });
+  }
+  if (m.autoPct !== null) rows.push({ label: "Auto 用量", value: `已用 ${m.autoPct}%`, ratio: quotaClamp01(1 - m.autoPct / 100), tone: quotaToneByRatio(quotaClamp01(1 - m.autoPct / 100)) });
+  if (m.apiPct !== null) rows.push({ label: "API 用量", value: `已用 ${m.apiPct}%`, ratio: quotaClamp01(1 - m.apiPct / 100), tone: quotaToneByRatio(quotaClamp01(1 - m.apiPct / 100)) });
+  return rows;
+}
+
+function readDevinAccountSet(tpDir) {
+  const j = safeReadJson(path.join(tpDir, "devin", "accounts.json"));
+  const arr = Array.isArray(j?.accounts) ? j.accounts : Array.isArray(j) ? j : [];
+  if (!arr.length) return null;
+  const apiOn = arenaApiSwitchReader(tpDir);
+  const now = Date.now();
+  const members = [];
+  for (let i = 0; i < arr.length; i++) {
+    const a = arr[i];
+    if (!a || typeof a !== "object" || !a.id) continue;
+    const id = String(a.id);
+    const enabled = a.enabled !== false;
+    const blocked = !!String(a.blocked_reason || "").trim();
+    const on = !apiOn || apiOn("dv", id);
+    const dRem = toFiniteNum(a.daily_remaining), wRem = toFiniteNum(a.weekly_remaining);
+    const dReset = servingTsMs(a.daily_reset), wReset = servingTsMs(a.weekly_reset);
+    const daily = dRem !== null && dRem >= 0 && (!dReset || dReset > now) ? { remain: Math.max(0, Math.min(100, dRem)), limit: 100, resetAt: dReset } : null;
+    const weekly = wRem !== null && wRem >= 0 && (!wReset || wReset > now) ? { remain: Math.max(0, Math.min(100, wRem)), limit: 100, resetAt: wReset } : null;
+    const exUntil0 = servingTsMs(a.exhausted_until);
+    const exD = daily?.remain === 0, exW = weekly?.remain === 0;
+    const ex = (exUntil0 > now) || exD || exW;
+    const quotaAt = servingTsMs(a.quota_at);
+    const rawDisplay = String(a.label || a.email || id);
+    const masked = arenaTraceMask(rawDisplay);
+    members.push({
+      id, [quotaMember]: memberDigest("devin", id),
+      name: masked, rawName: masked, rawDisplay,
+      plan: String(a.plan || "").trim(),
+      disabled: !enabled, blocked, apiOn: on,
+      daily, weekly, quotaUnsupported: a.quota_unsupported === true,
+      quotaAt, updatedAt: quotaAt,
+      lastUsedAt: servingTsMs(a.last_used),
+      calls: Number(a.calls) || 0, success: Number(a.success) || 0,
+      usable: enabled && !blocked && on && !ex,
+      exhausted: enabled && !blocked && on && ex,
+      exUntil: Math.max(exUntil0 > now ? exUntil0 : 0, exD ? dReset : 0, exW ? wReset : 0),
+      status: [!enabled ? "已停用" : "", enabled && !on ? "API 关" : "", blocked ? "账号受限" : "", a.quota_error ? "查询失败" : ""].filter(Boolean).join(" · ")
+    });
+  }
+  return members.length ? { kind: "devin", label: "Devin", members } : null;
+}
+function devinRows(m) {
+  const rows = [];
+  if (m.daily) rows.push({ label: "每日", windowMin: 1440, remain: m.daily.remain, total: 100, unit: "%", resetAt: m.daily.resetAt, value: `剩余 ${agPctText(m.daily.remain / 100)}`, ratio: m.daily.remain / 100, tone: quotaToneByRatio(m.daily.remain / 100), sub: m.daily.resetAt > Date.now() ? `${quotaFmtTime(m.daily.resetAt)} 重置` : "" });
+  if (m.weekly) rows.push({ label: "每周", windowMin: 10080, remain: m.weekly.remain, total: 100, unit: "%", resetAt: m.weekly.resetAt, value: `剩余 ${agPctText(m.weekly.remain / 100)}`, ratio: m.weekly.remain / 100, tone: quotaToneByRatio(m.weekly.remain / 100), sub: m.weekly.resetAt > Date.now() ? `${quotaFmtTime(m.weekly.resetAt)} 重置` : "" });
+  return rows;
+}
+
+function readOfficialAccountSet(tpDir, dataRoot) {
+  const cfg = safeReadJson(path.join(tpDir, "official", "config.json"));
+  const ids = new Set((Array.isArray(cfg?.accountPoolEnabledIds) ? cfg.accountPoolEnabledIds : []).map((x) => String(x).toLowerCase()));
+  if (!ids.size || !dataRoot) return null;
+  const candidateParents = [path.join(dataRoot, "数据"), dataRoot];
+  const instDirs = [];
+  for (const parent of candidateParents) {
+    let entries = [];
+    try { entries = fs.readdirSync(parent, { withFileTypes: true }); } catch { continue; }
+    for (const ent of entries) {
+      if (!ent.isDirectory()) continue;
+      if (ent.name === "实例" || ent.name.startsWith("分类实例")) {
+        const subRoot = path.join(parent, ent.name);
+        try {
+          for (const sub of fs.readdirSync(subRoot, { withFileTypes: true })) {
+            if (sub.isDirectory()) instDirs.push({ name: sub.name, full: path.resolve(subRoot, sub.name).replace(/\\+$/, "") });
+          }
+        } catch {}
+      }
+    }
+    if (instDirs.length) break;
+  }
+  const members = [];
+  for (const d of instDirs) {
+    const id = crypto.createHash("sha256").update(d.full.toUpperCase(), "utf8").digest("hex");
+    if (!ids.has(id)) continue;
+    const b = safeReadJson(path.join(d.full, "instance-balance.json"));
+    const unit = String(b?.unit || "").toLowerCase();
+    const pulsePct = (unit === "pulse" || unit === "percent") ? toFiniteNum(b?.pulsePercent ?? b?.creditsRemaining) : null;
+    const pulseReset = pulsePct !== null ? arenaParseResetMs(b?.refreshedAt) : 0;
+    const pulse = pulsePct !== null && pulsePct >= 0 && pulsePct <= 100 && (!pulseReset || pulseReset > Date.now())
+      ? { remain: pulsePct, limit: 100, resetAt: pulseReset }
+      : null;
+    const usdRem = toFiniteNum(b?.accountUsdRemaining), usdLim = toFiniteNum(b?.accountUsdAllowance);
+    const usd = usdRem !== null && usdRem >= 0 ? { remain: usdRem, limit: usdLim > 0 ? usdLim : 0, resetAt: 0 } : null;
+    const quotaAt = servingTsMs(b?.checkedAt ?? b?.accountUsdAt);
+    const ex = pulse?.remain === 0 || (usd && usd.limit > 0 && usd.remain <= 0);
+    members.push({
+      id, [quotaMember]: memberDigest("official", id),
+      name: d.name, rawName: d.name,
+      pulse, usd, quotaAt, updatedAt: quotaAt,
+      usable: !ex, exhausted: !!ex, exUntil: pulse?.remain === 0 ? pulseReset : 0,
+      status: !pulse && !usd ? "未提供额度" : ""
+    });
+  }
+  return members.length ? { kind: "official", label: "官方", members } : null;
+}
+function officialRows(m) {
+  const rows = [];
+  if (m.pulse) rows.push({ label: "每日额度", windowMin: 1440, remain: m.pulse.remain, total: 100, unit: "%", resetAt: m.pulse.resetAt, value: `剩余 ${agPctText(m.pulse.remain / 100)}`, ratio: m.pulse.remain / 100, tone: quotaToneByRatio(m.pulse.remain / 100), sub: m.pulse.resetAt > Date.now() ? `${quotaFmtTime(m.pulse.resetAt)} 重置` : "" });
+  if (m.usd) rows.push(arenaAmountRow("账户余额", m.usd.remain, m.usd.limit, "USD", 0));
+  return rows;
+}
+
 function readArenaAccountSets(tpDir, dataRoot, onlyKind = "") {
   const sets = {};
   if (!tpDir) return sets;
   if (!onlyKind || onlyKind === "dia") { const dia = readDiaAccountSet(tpDir); if (dia) sets.dia = dia; }
-  for (const [k, fn] of [["antigravity", () => readAgAccountSet(tpDir)], ["kiro", () => readKiroAccountSet(tpDir)], ["aws", () => readAwsAccountSet(tpDir)], ["hark", () => readHarkAccountSet(tpDir, dataRoot)], ["qoder", () => readQoderAccountSet(tpDir)], ["doubao", () => readDoubaoAccountSet(tpDir)], ["gemini", () => readGeminiAccountSet(tpDir)], ["plugin", () => readAgent2ApiAccountSet(tpDir)]]) {
+  for (const [k, fn] of [
+    ["antigravity", () => readAgAccountSet(tpDir)],
+    ["kiro", () => readKiroAccountSet(tpDir)],
+    ["aws", () => readAwsAccountSet(tpDir)],
+    ["hark", () => readHarkAccountSet(tpDir, dataRoot)],
+    ["qoder", () => readQoderAccountSet(tpDir)],
+    ["doubao", () => readDoubaoAccountSet(tpDir)],
+    ["gemini", () => readGeminiAccountSet(tpDir)],
+    ["plugin", () => readAgent2ApiAccountSet(tpDir)],
+    ["cursor", () => readCursorAccountSet(tpDir)],
+    ["devin", () => readDevinAccountSet(tpDir)],
+    ["official", () => readOfficialAccountSet(tpDir, dataRoot)]
+  ]) {
     if (onlyKind && k !== onlyKind) continue;
     try { const s = fn(); if (s) sets[k] = s; } catch {}
   }
   return sets;
 }
 // 这些模式只看单号额度（不再退回号池数字）；没有可显示的实际额度就隐藏
-const ARENA_ACCOUNT_KINDS = new Set(["antigravity", "kiro", "aws", "hark", "qoder", "doubao", "gemini", "official", "dia", "duck", "sesame", "sesamelite", "plugin"]);
+const ARENA_ACCOUNT_KINDS = new Set(["antigravity", "kiro", "aws", "hark", "qoder", "doubao", "gemini", "official", "dia", "duck", "sesame", "sesamelite", "plugin", "cursor", "devin", "runninghub"]);
 function buildArenaAccountView(kind, set, ctx) {
   if (!set || !Array.isArray(set.members) || !set.members.length) return null;
   if (kind === "antigravity") return agServingView(set, ctx);
@@ -1644,6 +1891,10 @@ function buildArenaAccountView(kind, set, ctx) {
     return ms.length ? arenaPickServing(ctx.kindLabel || "Qoder", ms, ctx, qoderRows, null) : null;
   }
   if (kind === "doubao") return arenaPickServing("豆包", set.members, ctx, doubaoRows, null);
+  if (kind === "cursor") return arenaPickServing("Cursor", set.members, ctx, cursorRows, (u) => [...u].sort((a, b) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0))[0]);
+  if (kind === "devin") return arenaPickServing("Devin", set.members, ctx, devinRows, (u) => [...u].sort((a, b) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0))[0]);
+  if (kind === "dia") return arenaPickServing("Dia", set.members, ctx, (m) => m.balance ? [arenaAmountRow("可用额度", m.balance.remain, m.balance.limit, m.balance.unit, m.balance.resetAt)] : [], null);
+  if (kind === "official") return arenaPickServing("官方", set.members, ctx, officialRows, null);
   if (kind === "plugin") return agent2apiServingView(set, ctx); // hark-chat-quota-20261215
   if (kind === "gemini") return set.members.some((m) => m.usable) ? null : arenaNoneView("Gemini", set.members.slice(0, 6).map((m) => ({ label: m.name, value: "—", ratio: null, tone: "err", sub: m.status })));
   return null;
@@ -1863,12 +2114,13 @@ function arenaPoolFiles(tpDir, dataRoot) {
     path.join(tpDir, "doubao", "accounts.json"), path.join(tpDir, "official", "verified_models.json"),
     path.join(tpDir, "official", "rate-limit.json"), path.join(tpDir, "antigravity", "data", "synced_models.json"),
     path.join(tpDir, "chatgpt2api", "data", "accounts.json"), path.join(tpDir, "infinall", "accounts.json"),
-    path.join(tpDir, "gemini-web2api", "accounts.json"), path.join(tpDir, "dia", "DiaConsole", "accounts.json"),
+    path.join(tpDir, "gemini-web2api", "accounts.json"), path.join(tpDir, "dia", "DiaConsole", "accounts.json"), path.join(tpDir, "dia", "list-cache.json"),
+    path.join(tpDir, "cursor", "accounts.json"), path.join(tpDir, "devin", "accounts.json"), path.join(tpDir, "official", "config.json"),
     path.join(tpDir, "infinall", "promo.json"), path.join(tpDir, "antigravity", "data", "quota-summary.json"), path.join(tpDir, "kiro", "quota-summary.json"),
     // hark-quota-accounts-20261214: 单号额度的数据文件
     path.join(tpDir, "antigravity", "data", "accounts.dpapi"), path.join(tpDir, "kiro", "accounts.dpapi"), path.join(tpDir, "aws", "accounts"),
     path.join(tpDir, "aws", "quota-cooldowns.json"), path.join(tpDir, "aws", "gateway-sessions.json"), path.join(tpDir, "hark", "config.json"),
-    ...["wb", "qd", "lx", "db", "if", "gpt", "ag", "kiro", "aw", "新实例默认"].map((m) => path.join(tpDir, "API开关", m + ".json"))
+    ...["wb", "qd", "lx", "db", "if", "gpt", "ag", "kiro", "aw", "cr", "dv", "di", "ss", "rh", "新实例默认"].map((m) => path.join(tpDir, "API开关", m + ".json"))
   ];
   if (dataRoot) {
     f.push(path.join(dataRoot, "第三方", "chatgpt2api", "data", "accounts.json"));
@@ -2093,12 +2345,55 @@ async function readArenaGatewayStats(tpDir) {
         const callerId = typeof rec.callerId === "string" && rec.callerId ? rec.callerId : "";
 
         if (!isErr && /^[a-f0-9]{32}$/.test(rec.quotaTurn || "")) {
-          const turn = turns.get(rec.quotaTurn) || { at: 0, current: "", instances: new Set(), calls: 0 };
-          const at = servingTsMs(rec.time) + Math.max(0, Number(rec.totalMs) || 0);
+          const turn = turns.get(rec.quotaTurn) || {
+            at: 0, firstAt: 0, current: "", instances: new Set(), pickedNames: new Set(), calls: 0,
+            officialSteps: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0, total: 0,
+            estInput: 0, estOutput: 0, estCacheRead: 0, estCacheWrite: 0, estReasoning: 0, estTotal: 0, hasEstimatedTokens: false,
+            credits: 0, creditSteps: 0, costUsd: 0, costSteps: 0, ttfbMsTotal: 0, ttfbCount: 0, llmMs: 0, models: []
+          };
+          const startAt = servingTsMs(rec.time);
+          const durMs = Math.max(0, Number(rec.totalMs) || 0);
+          const at = startAt + durMs;
           const instance = /^[a-f0-9]{32}$/.test(rec.quotaInstance || "") ? rec.quotaInstance : "";
-          if (at >= turn.at) { turn.at = at; turn.current = instance; }
+          if (!turn.firstAt || (startAt > 0 && startAt < turn.firstAt)) turn.firstAt = startAt;
+          if (at >= turn.at) { turn.at = at; if (instance) turn.current = instance; }
           if (instance && turn.instances.size < 128) turn.instances.add(instance);
+          if (Array.isArray(rec.trace)) {
+            for (let ti = rec.trace.length - 1; ti >= 0; ti--) {
+              const tm = /\[([^\]]+)\]\s*选中\s+(.+?)(?:：(.*))?$/.exec(String(rec.trace[ti] || "").trim());
+              if (tm && tm[2] && turn.pickedNames.size < 64) { turn.pickedNames.add(tm[2].trim()); break; }
+            }
+          }
           turn.calls++;
+          turn.llmMs += durMs;
+          if (Number(rec.ttfbMs) >= 0) { turn.ttfbMsTotal += Number(rec.ttfbMs); turn.ttfbCount += 1; }
+          const mName = String(rec.model || rec.requestedModel || "").trim();
+          if (mName && !turn.models.includes(mName) && turn.models.length < 8) turn.models.push(mName);
+          if (tok > 0) {
+            turn.officialSteps += 1;
+            const uncachedIn = Math.max(0, inTok - cacheTok - (Number(rec.cacheWriteTokens) || 0));
+            turn.input += uncachedIn;
+            turn.cacheRead += cacheTok;
+            turn.cacheWrite += Math.max(0, Number(rec.cacheWriteTokens) || 0);
+            turn.output += outTok;
+            turn.reasoning += Math.max(0, toFiniteNum(rec.reasoningTokens) ?? 0);
+            turn.total += tok;
+          }
+          if (budgetTokens > 0) {
+            const rawCache = Math.min(rawIn, Math.max(0, toFiniteNum(rec.cachedTokens) ?? 0));
+            const rawWrite = Math.min(Math.max(0, rawIn - rawCache), Math.max(0, toFiniteNum(rec.cacheWriteTokens) ?? 0));
+            turn.estInput += Math.max(0, rawIn - rawCache - rawWrite);
+            turn.estCacheRead += rawCache;
+            turn.estCacheWrite += rawWrite;
+            turn.estOutput += rawOut;
+            turn.estReasoning += Math.max(0, toFiniteNum(rec.reasoningTokens) ?? 0);
+            turn.estTotal += budgetTokens;
+            if (tok <= 0 || /estimat/i.test(String(rec.usageSource || ""))) turn.hasEstimatedTokens = true;
+          }
+          const cr = toFiniteNum(rec.creditsUsed);
+          if (cr !== null && cr >= 0) { turn.credits += cr; turn.creditSteps += 1; }
+          const repUsd = rec.costSource === "official" ? toFiniteNum(rec.reportedCostUsd) : null;
+          if (repUsd !== null && repUsd >= 0) { turn.costUsd += repUsd; turn.costSteps += 1; }
           turns.delete(rec.quotaTurn);
           turns.set(rec.quotaTurn, turn);
           if (turns.size > 2048) turns.delete(turns.keys().next().value);
@@ -2248,6 +2543,195 @@ async function readArenaGatewayStats(tpDir) {
     ARENA_GATEWAY_STATS_CACHE.delete(ARENA_GATEWAY_STATS_CACHE.keys().next().value);
   }
   return computed;
+}
+
+// arena-turn-isolation-20261221: 直接读取今日（及跨零点昨日）gateway-stats 尾部（<=512KB），毫秒级拿到本轮精确回执与并发实例检测，不受 12 秒概览缓存或节流影响。
+function readFileTailLines(filePath, maxBytes = 524288) {
+  let fd = -1;
+  try {
+    const st = fs.statSync(filePath);
+    if (!st.size) return [];
+    const len = Math.min(st.size, maxBytes);
+    const offset = st.size - len;
+    const buf = Buffer.allocUnsafe(len);
+    fd = fs.openSync(filePath, "r");
+    const read = fs.readSync(fd, buf, 0, len, offset);
+    let text = buf.subarray(0, read).toString("utf8");
+    if (offset > 0) {
+      const nl = text.indexOf("\n");
+      text = nl >= 0 ? text.slice(nl + 1) : "";
+    }
+    return text.split(/\r?\n/);
+  } catch {
+    return [];
+  } finally {
+    if (fd >= 0) { try { fs.closeSync(fd); } catch {} }
+  }
+}
+
+function readCursorLogPicksAfter(tpDir, sinceMs) {
+  const out = [];
+  if (!tpDir) return out;
+  const now = Date.now();
+  const days = [...new Set([localDayKey(sinceMs || now).replace(/-/g, ""), localDayKey(now).replace(/-/g, "")])];
+  for (const d of days) {
+    const lines = readFileTailLines(path.join(tpDir, "cursor", "logs", `cursor-${d}.log`), 131072);
+    const dayIso = `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
+    for (const line of lines) {
+      const m = /^(\d{2}:\d{2}:\d{2})\s+\[ok\]\s+网关\s+\S+\s+模型\s+(.+?)\s+→\s+(.+?)\s+·\s+200\s+·\s+(\d+)ms\s+·\s+账号\s+(.+?)\s+·\s+尝试/.exec(line.trim());
+      if (!m) continue;
+      const endMs = Date.parse(`${dayIso}T${m[1]}`) || 0;
+      const durMs = Number(m[4]) || 0;
+      if (sinceMs && endMs > 0 && endMs < sinceMs - 2000) continue;
+      out.push({ at: endMs, startAt: Math.max(0, endMs - durMs), requestedModel: m[2].trim(), model: m[3].trim(), account: m[5].trim() });
+    }
+  }
+  return out;
+}
+
+function readArenaTurnReceipt(tpDir, turnKey, opts = {}) {
+  if (!tpDir || !/^[a-f0-9]{32}$/.test(turnKey || "")) return null;
+  const statsDir = path.join(tpDir, "gateway-stats");
+  const now = Date.now();
+  const startedAt = Number(opts.startedAt) || 0;
+  const dayKeys = [...new Set([
+    ...(startedAt > 0 ? [localDayKey(startedAt - 600e3)] : [localDayKey(now - 900e3)]),
+    localDayKey(now)
+  ])];
+  const turn = {
+    at: 0, firstAt: 0, current: "", instances: new Set(), pickedNames: new Set(), calls: 0,
+    officialSteps: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0, total: 0,
+    estInput: 0, estOutput: 0, estCacheRead: 0, estCacheWrite: 0, estReasoning: 0, estTotal: 0, hasEstimatedTokens: false,
+    credits: 0, creditSteps: 0, costUsd: 0, costSteps: 0, ttfbMsTotal: 0, ttfbCount: 0, llmMs: 0, models: [],
+    otherRecords: [], verifiedTail: true
+  };
+  const candidates = [];
+  for (const dk of dayKeys) {
+    const fp = path.join(statsDir, `${dk}.jsonl`);
+    const lines = readFileTailLines(fp, 524288);
+    for (const raw of lines) {
+      const line = raw.trim();
+      if (!line) continue;
+      let rec;
+      try { rec = JSON.parse(line); } catch { continue; }
+      if (!rec || typeof rec !== "object" || Array.isArray(rec)) continue;
+      const status = Number(rec.status) || 0;
+      if (status < 200 || status >= 400 || !!rec.error) continue;
+      const startMs = servingTsMs(rec.time);
+      const durMs = Math.max(0, Number(rec.totalMs) || 0);
+      const endMs = startMs + durMs;
+      if (rec.quotaTurn === turnKey) {
+        const legacy = !rec.usageSource || rec.usageSource === "unknown";
+        const rawIn = Math.max(0, toFiniteNum(rec.inputTokens) ?? 0), rawOut = Math.max(0, toFiniteNum(rec.outputTokens) ?? 0);
+        const inTok = legacy || rec.inputSource === "official" ? rawIn : 0;
+        const outTok = legacy || rec.outputSource === "official" ? rawOut : 0;
+        const cacheTok = Math.min(inTok, Math.max(0, toFiniteNum(rec.cachedTokens) ?? 0));
+        const writeTok = Math.min(Math.max(0, inTok - cacheTok), Math.max(0, toFiniteNum(rec.cacheWriteTokens) ?? 0));
+        const repTotal = Math.max(0, toFiniteNum(rec.reportedTotal) ?? 0);
+        const tok = repTotal || inTok + outTok;
+        const budgetTokens = repTotal || rawIn + rawOut;
+        const instance = /^[a-f0-9]{32}$/.test(rec.quotaInstance || "") ? rec.quotaInstance : "";
+        if (!turn.firstAt || (startMs > 0 && startMs < turn.firstAt)) turn.firstAt = startMs;
+        if (endMs >= turn.at) { turn.at = endMs; if (instance) turn.current = instance; }
+        if (instance && turn.instances.size < 128) turn.instances.add(instance);
+        if (Array.isArray(rec.trace)) {
+          for (let ti = rec.trace.length - 1; ti >= 0; ti--) {
+            const tm = /\[([^\]]+)\]\s*选中\s+(.+?)(?:：(.*))?$/.exec(String(rec.trace[ti] || "").trim());
+            if (tm && tm[2] && turn.pickedNames.size < 64) { turn.pickedNames.add(tm[2].trim()); break; }
+          }
+        }
+        turn.calls += 1;
+        turn.llmMs += durMs;
+        if (Number(rec.ttfbMs) >= 0) { turn.ttfbMsTotal += Number(rec.ttfbMs); turn.ttfbCount += 1; }
+        const mName = String(rec.model || rec.requestedModel || "").trim();
+        if (mName && !turn.models.includes(mName) && turn.models.length < 8) turn.models.push(mName);
+        if (tok > 0) {
+          turn.officialSteps += 1;
+          turn.input += Math.max(0, inTok - cacheTok - writeTok);
+          turn.cacheRead += cacheTok;
+          turn.cacheWrite += writeTok;
+          turn.output += outTok;
+          turn.reasoning += Math.max(0, toFiniteNum(rec.reasoningTokens) ?? 0);
+          turn.total += tok;
+        }
+        if (budgetTokens > 0) {
+          const rawCache = Math.min(rawIn, Math.max(0, toFiniteNum(rec.cachedTokens) ?? 0));
+          const rawWrite = Math.min(Math.max(0, rawIn - rawCache), Math.max(0, toFiniteNum(rec.cacheWriteTokens) ?? 0));
+          turn.estInput += Math.max(0, rawIn - rawCache - rawWrite);
+          turn.estCacheRead += rawCache;
+          turn.estCacheWrite += rawWrite;
+          turn.estOutput += rawOut;
+          turn.estReasoning += Math.max(0, toFiniteNum(rec.reasoningTokens) ?? 0);
+          turn.estTotal += budgetTokens;
+          if (tok <= 0 || /estimat/i.test(String(rec.usageSource || ""))) turn.hasEstimatedTokens = true;
+        }
+        const cr = toFiniteNum(rec.creditsUsed);
+        if (cr !== null && cr >= 0) { turn.credits += cr; turn.creditSteps += 1; }
+        const repUsd = rec.costSource === "official" ? toFiniteNum(rec.reportedCostUsd) : null;
+        if (repUsd !== null && repUsd >= 0) { turn.costUsd += repUsd; turn.costSteps += 1; }
+      } else if (!startedAt || endMs >= startedAt - 5000) {
+        let pickedName = "";
+        if (Array.isArray(rec.trace)) {
+          for (let ti = rec.trace.length - 1; ti >= 0; ti--) {
+            const tm = /\[([^\]]+)\]\s*选中\s+(.+?)(?:：(.*))?$/.exec(String(rec.trace[ti] || "").trim());
+            if (tm && tm[2]) { pickedName = tm[2].trim(); break; }
+          }
+        }
+        const rawIn = Math.max(0, toFiniteNum(rec.inputTokens) ?? 0), rawOut = Math.max(0, toFiniteNum(rec.outputTokens) ?? 0);
+        const repTotal = Math.max(0, toFiniteNum(rec.reportedTotal) ?? 0);
+        candidates.push({
+          startMs, endMs,
+          quotaTurn: /^[a-f0-9]{32}$/.test(rec.quotaTurn || "") ? rec.quotaTurn : "",
+          quotaInstance: /^[a-f0-9]{32}$/.test(rec.quotaInstance || "") ? rec.quotaInstance : "",
+          pickedName,
+          mode: arenaScopeBaseKind(rec.mode || rec.scope || ""),
+          tokens: repTotal || rawIn + rawOut
+        });
+      }
+    }
+  }
+  if (!turn.calls) return null;
+  const winStart = (startedAt > 0 ? Math.min(startedAt, turn.firstAt || startedAt) : turn.firstAt) - 1500;
+  for (const c of candidates) {
+    if (c.endMs >= winStart && turn.otherRecords.length < 256) turn.otherRecords.push(c);
+  }
+  return turn;
+}
+
+function findArenaTpDirForRuntime(runtime) {
+  const p = parseUrlParts(runtime?.baseUrl);
+  if (!p || (!p.isLoopback && !p.isPrivateLan) || runtime?.providerKey === "oc-duty") return null;
+  const cached = ARENA_CACHE.data;
+  const rec = recognizeProvider({
+    id: String(runtime?.providerKey || "").replace(/^managed-/, ""),
+    name: runtime?.providerName,
+    baseUrl: runtime?.baseUrl,
+    apiKey: runtime?.apiKey,
+    models: runtime?.model ? [runtime.model] : [],
+    arenaPorts: cached?.allPorts
+  });
+  if (!rec.isArena) return null;
+  const ov = pickArenaOverview(cached, runtime.baseUrl);
+  if (ov?._tpDir && (ov.port === p.port || ov.configuredPorts?.includes(p.port))) return { tpDir: ov._tpDir, dataRoot: ov._dataRoot, rec, matched: ov, port: p.port };
+  for (const target of locateAssistantDataRoots()) {
+    const dir = arenaThirdPartyDir(target.root), cfg = safeReadJson(path.join(dir, "global-api.json"));
+    if (![Number(cfg?.port || (target.raw === "Arena模型助手" ? 18426 : 0)), Number(cfg?.webLanPort)].includes(p.port)) continue;
+    return { tpDir: dir, dataRoot: target.root, rec, matched: null, port: p.port };
+  }
+  return null;
+}
+
+function readArenaTurnSummary(runtime, requestId, opts = {}) {
+  if (!runtime || !requestId) return null;
+  const found = findArenaTpDirForRuntime(runtime);
+  if (!found?.tpDir) return null;
+  const models = [...new Set([opts.effectiveModel, runtime.model].map((m) => String(m || "").trim()).filter(Boolean))];
+  for (const m of models) {
+    const key = quotaTurnKey(requestId, m);
+    const receipt = readArenaTurnReceipt(found.tpDir, key, opts);
+    if (receipt && receipt.calls > 0) return { turnKey: key, ...receipt };
+  }
+  return null;
 }
 
 function resolveArenaCallerBudget(tpDir, apiKey, callerUsageMap) {
@@ -2684,6 +3168,7 @@ async function fetchArenaProviderQuota(provider, apiKey, arenaOverview) {
     pools: ov.pools,
     lastPicks: ov._lastPicks || {},
     [quotaTurns]: ov[quotaTurns],
+    [quotaTpDir]: ov._tpDir || "",
     [quotaRouteFile]: p?.isLoopback && ov._tpDir && (p.port === ov.port || ov.configuredPorts?.includes(p.port)) ? path.join(ov._tpDir, "allde-session-routes.json") : "",
     accountSets: ov._accountSets || {}, // hark-quota-accounts-20261214
     arenaBaseKind: baseKind,
@@ -2953,7 +3438,7 @@ function isCodexModelId(model) {
 //   之前只认 codex/，dot/ 模型落到「号池」视图，显示的是账号数 + 网页功能次数（用户截图「可用账号 2/2 · 生图 240 …」）。
 function gptModelChannel(model) {
   let m = String(model || "").trim();
-  for (let i = 0; i < 3; i++) { const t = m.replace(/^(gpt|chatgpt|gpt2api)\s*[：:]\s*/i, "").trim(); if (t === m) break; m = t; }
+  for (let i = 0; i < 3; i++) { const t = m.replace(/^(?:(?:gpt|chatgpt|gpt2api)\s*[：:]|(?:chatgpt2api|gpt2api)\/)\s*/i, "").trim(); if (t === m) break; m = t; }
   const low = m.toLowerCase();
   // allde-gx-quota-20261215: gx/<id>（gx/、gx:、gx：、gx-，大小写不限）在模型助手里由 NormalizeGxModelRoute 改写成 codex/<id> 或 dot/<id>，
   //   走同一个 GPT2API 号池、同一份 Codex 用量窗口（codex_rate_limits）→ 按 Codex 显示额度 / 求本轮消耗。gx 的 Dot 归属看模型助手的上游目录，这里不猜，按 codex 口径（不按 Dot 套餐过滤）
@@ -3264,35 +3749,21 @@ function buildArenaServingView(sp, ctx) {
 }
 
 // 首次打开对话不等待健康探测、历史统计或远端余额。只读与本机端口匹配的数据目录。
-const routedKinds = new Set(["workbuddy", "qoder", "kiro", "chatgpt2api", "antigravity", "aws", "hark", "lingxi", "infinall", "doubao", "plugin"]);
+const routedKinds = new Set(["workbuddy", "qoder", "kiro", "chatgpt2api", "antigravity", "aws", "hark", "lingxi", "infinall", "doubao", "plugin", "cursor", "devin", "dia", "official"]);
 function localArenaInsight(runtime, force = false) {
-  const p = parseUrlParts(runtime?.baseUrl);
-  if (!p?.isLoopback || !["127.0.0.1", "localhost", "[::1]"].includes(p.url.hostname) || runtime.providerKey === "oc-duty") return null;
-  const cached = ARENA_CACHE.data;
-  const rec = recognizeProvider({ id: String(runtime.providerKey || "").replace(/^managed-/, ""), name: runtime.providerName,
-    baseUrl: runtime.baseUrl, apiKey: runtime.apiKey, models: [runtime.model], arenaPorts: cached?.allPorts });
-  if (!rec.isArena) return null;
-  const ov = pickArenaOverview(cached, runtime.baseUrl);
-  const matched = ov && (ov.port === p.port || ov.configuredPorts?.includes(p.port)) ? ov : null;
-  let root = matched?._dataRoot, tp = matched?._tpDir;
-  if (!tp) {
-    for (const target of locateAssistantDataRoots()) {
-      const dir = arenaThirdPartyDir(target.root), cfg = safeReadJson(path.join(dir, "global-api.json"));
-      if (![Number(cfg?.port || (target.raw === "Arena模型助手" ? 18426 : 0)), Number(cfg?.webLanPort)].includes(p.port)) continue;
-      root = target.root; tp = dir; break;
-    }
-  }
-  if (!tp) return null;
+  const found = findArenaTpDirForRuntime(runtime);
+  if (!found?.tpDir) return null;
+  const { tpDir: tp, dataRoot: root, rec, matched, port } = found;
   const kind = ["all", "category", "caller"].includes(rec.arenaBaseKind) ? arenaPoolKindForModel(runtime.model) || arenaScopeBaseKind(runtime.arenaKind) : rec.arenaBaseKind;
-  if (!routedKinds.has(kind)) return null;
+  if (!routedKinds.has(kind) && !runtime.allowUnrouted) return null;
   if (matched) pollArenaPoolChanges();
   const fresh = force || !matched || Date.now() - matched.fetchedAt > ARENA_TTL_MS;
-  const needsPool = ["workbuddy", "chatgpt2api", "lingxi", "infinall"].includes(kind);
-  const pools = !fresh ? matched.pools : kind === "workbuddy" ? [readWorkBuddyPool(tp)].filter(Boolean) : needsPool ? readArenaAccountPools(tp, root) : [];
-  const accountSets = fresh ? readArenaAccountSets(tp, root, kind) : matched._accountSets;
-  return { recognition: rec, quota: { mode: "arena", port: p.port, pools, accountSets,
+  const needsPool = ["workbuddy", "chatgpt2api", "lingxi", "infinall", "cursor", "devin"].includes(kind);
+  const pools = !routedKinds.has(kind) ? [] : !fresh ? matched.pools : kind === "workbuddy" ? [readWorkBuddyPool(tp)].filter(Boolean) : needsPool ? readArenaAccountPools(tp, root) : [];
+  const accountSets = !routedKinds.has(kind) ? {} : fresh ? readArenaAccountSets(tp, root, kind) : matched._accountSets;
+  return { recognition: rec, quota: { mode: "arena", port, pools, accountSets,
     arenaKind: rec.arenaKind, arenaBaseKind: kind, arenaKindLabel: rec.arenaKindLabel, region: rec.arenaRegion,
-    scopedPool: pools.find((x) => x.kind === kind), [quotaTurns]: matched?.[quotaTurns],
+    scopedPool: pools.find((x) => x.kind === kind), [quotaTurns]: matched?.[quotaTurns], [quotaTpDir]: tp,
     [quotaRouteFile]: path.join(tp, "allde-session-routes.json"),
     callerBudget: matched ? resolveArenaCallerBudget(tp, runtime.apiKey, matched._callerUsage) : null } };
 }
@@ -3341,7 +3812,9 @@ function arenaScopeSnapshot(q, meta) {
   const label = codex ? "Codex" : kind === "chatgpt2api" ? (ch.ch === "image" ? "GPT 生图" : "GPT 网页") :
     (regional && q.region && q.arenaKindLabel) || set?.label || OC_ARENA_CATEGORY_META[kind]?.label || q.arenaKindLabel || "模型助手";
   const turnKey = quotaTurnKey(meta.requestId, model);
-  const turn = turnKey ? q[quotaTurns]?.get(turnKey) : null;
+  const tpDir = q[quotaTpDir] || "";
+  const directTurn = turnKey && tpDir ? readArenaTurnReceipt(tpDir, turnKey, { startedAt: meta.startedAt }) : null;
+  const turn = directTurn || (turnKey ? q[quotaTurns]?.get(turnKey) : null);
   const session = turnKey && meta.sessionResource && q[quotaRouteFile] && routedKinds.has(kind) && (!regional || q.region)
     ? quotaDigest(JSON.stringify(["allde-session-v1", meta.sessionResource, meta.providerKey || "", q.port, kind, q.region || ""])) : "";
   const slot = session ? quotaDigest(`${session}|${kind === "workbuddy" ? workBuddyModelId(model) : model.trim()}`) : "";
@@ -3360,12 +3833,37 @@ function arenaScopeSnapshot(q, meta) {
     const key = id && turnKey ? quotaDigest(`${turnKey}|${id}`) : "";
     const routeKey = id && slot ? quotaDigest(`${slot}|${id}`) : "";
     const order = routeKey ? quotaDigest(`${session}|${id}`) : "";
-    return { key, routeKey, order, m, ...arenaMemberReading(ctx, m) };
+    return { memberId: id, key, routeKey, order, m, ...arenaMemberReading(ctx, m) };
   });
+  if (turn && turn.calls > 0) {
+    const resolved = new Set(turn.instances || []);
+    let cur = turn.current || "";
+    if (turn.pickedNames?.size) {
+      for (const pn of turn.pickedNames) {
+        const hit = items.find((x) => x.key && (x.m.rawName === pn || x.m.name === pn || x.m.rawDisplay === pn));
+        if (hit) { resolved.add(hit.key); cur ||= hit.key; }
+      }
+    }
+    if (!resolved.size && kind === "cursor" && tpDir) {
+      const picks = readCursorLogPicksAfter(tpDir, turn.firstAt || meta.startedAt || (Date.now() - 60e3));
+      for (const p0 of picks) {
+        const hit = items.find((x) => x.key && (x.m.rawDisplay === p0.account || x.m.rawName === arenaTraceMask(p0.account) || x.m.name === arenaTraceMask(p0.account)));
+        if (hit) { resolved.add(hit.key); cur = hit.key; }
+      }
+    }
+    if (!resolved.size && ["cursor", "devin"].includes(kind) && (turn.firstAt || meta.startedAt)) {
+      const since = (turn.firstAt || meta.startedAt) - 1000;
+      const recent = items.filter((x) => x.key && (x.m.lastUsedAt || 0) >= since);
+      if (recent.length === 1) { resolved.add(recent[0].key); cur = recent[0].key; }
+    }
+    if (resolved.size !== (turn.instances?.size || 0) || cur !== (turn.current || "")) {
+      ctx.turn = { ...turn, current: cur, instances: resolved };
+    }
+  }
   // 用于计费的是本轮成功回执，不是预选；保留统计里已知的其他成功实例。
   if (slot && receipt?.turn === turnKey) {
     const actual = items.find((x) => x.routeKey && x.routeKey === receipt.member);
-    if (actual) ctx.turn = { ...turn, current: actual.key, instances: new Set([...(turn?.instances || []), actual.key]) };
+    if (actual) ctx.turn = { ...ctx.turn, current: actual.key, instances: new Set([...(ctx.turn?.instances || []), actual.key]) };
   }
   return { ...ctx, items, ...(slot && !meta.metricsOnly ? selectSessionMember(ctx, items, receipt) : {}) };
 }
@@ -3481,11 +3979,37 @@ function arenaMemberReading(ctx, m) {
     const st = a2aLimitState(m.cd, a2aParseModel(model).model);
     if (st?.kind === "rate") { limited = true; status = quotaRateText(st.until); }
     else if (st) { exhausted = true; resetAt = st.until; resetKnown = st.known; }
+  } else if (kind === "cursor") {
+    if (m.invalid) { limited = true; status = "登录失效"; }
+    if (m.planUsd) amount("套餐额度", m.planUsd, "USD");
+    else if (m.planPct !== null && Number.isFinite(m.planPct)) {
+      const rem = Math.max(0, 100 - m.planPct);
+      add({ label: "本账期", value: `剩余 ${quotaPct(rem / 100)}`, ratio: rem / 100, tone: quotaToneByRatio(rem / 100), sub: m.cycleEnd > now ? `${quotaFmtTime(m.cycleEnd)} 重置` : "" }, rem, "%", 100, m.cycleEnd);
+    }
+    if (m.autoPct !== null) rows.push({ label: "Auto 用量", value: `已用 ${m.autoPct}%` });
+    if (m.apiPct !== null) rows.push({ label: "API 用量", value: `已用 ${m.apiPct}%` });
+    if (!rows.length && m.usageText) note = m.usageText;
+  } else if (kind === "devin") {
+    if (m.quotaUnsupported) issue = "未提供额度";
+    if (m.daily) {
+      const r = quotaClamp01(m.daily.remain / 100);
+      add({ label: "每日", windowMin: 1440, value: `剩余 ${agPctText(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: m.daily.resetAt > now ? `${quotaFmtTime(m.daily.resetAt)} 重置` : "" }, m.daily.remain, "%", 100, m.daily.resetAt);
+    }
+    if (m.weekly) {
+      const r = quotaClamp01(m.weekly.remain / 100);
+      add({ label: "每周", windowMin: 10080, value: `剩余 ${agPctText(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: m.weekly.resetAt > now ? `${quotaFmtTime(m.weekly.resetAt)} 重置` : "" }, m.weekly.remain, "%", 100, m.weekly.resetAt);
+    }
+  } else if (kind === "official") {
+    if (m.pulse) {
+      const r = quotaClamp01(m.pulse.remain / 100);
+      add({ label: "每日额度", windowMin: 1440, value: `剩余 ${agPctText(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: m.pulse.resetAt > now ? `${quotaFmtTime(m.pulse.resetAt)} 重置` : "" }, m.pulse.remain, "%", 100, m.pulse.resetAt);
+    }
+    if (m.usd) amount("账户余额", m.usd, "USD");
   } else if (kind === "doubao") rows.push(...doubaoRows(m));
   if (exhausted) status = quotaExhaustedText(resetAt || Math.max(0, ...rows.filter((r) => r.remain === 0).map((r) => r.resetAt || 0)), resetKnown);
   else if (limited) status ||= "暂不可用";
   const known = unlimited || rows.some((r) => Number.isFinite(r.remain));
-  if (!known && !limited && !exhausted) status = issue || status || (["gemini", "plugin", "doubao"].includes(kind) ? "未提供额度" : "用量未同步");
+  if (!known && !limited && !exhausted) status = issue || status || (["gemini", "plugin", "doubao", "official", "dia"].includes(kind) ? "未提供额度" : "用量未同步");
   const failed = !known && /失败|超时|失效|窗口无效|刷新受限/.test(status);
   const state = exhausted ? "empty" : failed ? "failed" : limited ? "limited" : known ? "known" : status === "重置待刷新" ? "expired" : /未提供|仅有额外|未返回/.test(status) ? "absent" : "unknown";
   const main = kind === "qoder" ? rows.find((r) => r.remain > 0) || rows[0] : primaryQuotaRow(rows.filter((r) => r.label !== "超额")) || primaryQuotaRow(rows);
@@ -3494,18 +4018,26 @@ function arenaMemberReading(ctx, m) {
 }
 
 function arenaScopedChip(q, meta) {
+  if (arenaGeminiWebModel(meta.model)) {
+    return buildArenaAccountView("gemini", q.accountSets ? q.accountSets.gemini : null, { model: meta.model, lastPick: null, region: "", kindLabel: "Gemini" });
+  }
   const { label, items, turn, turnKey, regional, region, pool, kind, pick, confirmed, slot } = arenaScopeSnapshot(q, meta);
   const title = `${label} · ${turnKey ? "当前实例" : "号池"}`;
   const info = (text, sub) => ({ title, kind: turnKey ? "accounts" : "pool", label: text, ratio: null, rows: [{ label: "状态", value: text, sub }] });
   if (regional && !region) return info("未指定区域", "请使用国内或国外的分类 API");
+  if (!routedKinds.has(kind) && !items.length) {
+    if (!regional && pool && !pool.members && (pool.type === "accounts" || pool.type === "count")) return { ...poolOnlyView(pool, label), title, ratio: null, kind: "pool" };
+    return null;
+  }
+  if (kind === "antigravity" && items.length && items.every((x) => !x.rows.length && x.state !== "empty" && x.state !== "limited")) return null;
+  if (["plugin", "doubao", "official", "dia"].includes(kind) && items.length && items.every((x) => x.state === "absent")) return null;
   if (turnKey) {
-    const x = slot ? pick : items.find((item) => item.key && item.key === turn?.current);
+    const x = slot ? pick : items.find((item) => item.key && item.key === turn?.current) || (items.length === 1 && items[0].eligible ? items[0] : null);
     if (!x) {
       if (!slot) {
-        const v = info("由网关分配", "该通道未提供本机会话绑定，不用其他会话的实例代替。");
-        if (!items.length) return v;
+        if (!items.length) return null;
         const overview = arenaScopedChip(q, { ...meta, requestId: "" });
-        return { ...overview, rows: [...v.rows, ...overview.rows] };
+        return overview ? { ...overview, rows: [...info("由网关分配", "该通道未提供本机会话绑定，不用其他会话的实例代替。").rows, ...overview.rows] } : null;
       }
       if (!items.length) return info("暂无可用实例", "当前模型未找到已启用且开放 API 的实例。");
       const v = info("暂无可用实例", "当前模型的实例均不可用，恢复后自动重选。");
@@ -3535,7 +4067,16 @@ function arenaScopedChip(q, meta) {
     const tone = x.state === "empty" ? "err" : ["limited", "failed"].includes(x.state) ? "warn" : x.main?.tone || "";
     return { label: x.name, value, tone, ratio: x.state === "known" ? x.main?.ratio ?? null : null, sub: [detail, x.note].filter(Boolean).join(" · ") };
   });
-  return { title, kind: "pool", label: `号池 ${items.length}`, ratio: null, tone: counts.empty + counts.limited === items.length ? "err" : counts.failed ? "warn" : "", summary, rows };
+  const knownItems = items.filter((x) => x.eligible && x.state === "known" && x.main);
+  if (items.length === 1 && knownItems.length === 1) {
+    const single = knownItems[0], row = single.main, ratio = row?.ratio ?? null;
+    const text = single.unlimited ? "不限额" : row?.unit === "%" ? (kind === "antigravity" ? agPctText(ratio) : quotaPct(ratio)) : `${quotaFmtAmt(row.remain)} ${row.unit}`;
+    return { title: `${label} · ${single.name}`, kind: single.unlimited ? "free" : ratio !== null ? "limit" : "accounts", account: { name: single.name }, label: text, ratio, tone: quotaToneByRatio(ratio), summary, rows: single.rows };
+  }
+  const ratios = knownItems.map((x) => x.main?.ratio).filter((r) => r !== null && r !== void 0 && Number.isFinite(r));
+  const avgRatio = ratios.length ? quotaClamp01(ratios.reduce((a, b) => a + b, 0) / ratios.length) : null;
+  const chipLabel = avgRatio !== null ? `${quotaPct(avgRatio)} · ${knownItems.length}/${items.length} 号` : knownItems.length ? `${knownItems.length}/${items.length} 号有额度` : `号池 ${items.length}`;
+  return { title, kind: avgRatio !== null ? "limit" : "pool", label: chipLabel, ratio: avgRatio, tone: counts.empty + counts.limited === items.length ? "err" : counts.failed ? "warn" : avgRatio !== null ? quotaToneByRatio(avgRatio) : "", summary, rows };
 }
 
 function buildQuotaChipView(insight, meta = {}) {
@@ -3550,6 +4091,10 @@ function buildQuotaChipView(insight, meta = {}) {
   const done = (v) => ({ ...base, ...v });
 
   if (q?.mode === "arena" && typeof meta.requestId === "string") {
+    if (arenaGeminiWebModel(base.model)) {
+      const gv = arenaScopedChip(q, meta);
+      return gv ? done(gv) : null;
+    }
     const view = arenaScopedChip(q, meta);
     if (q.callerBudget) {
       const cb = q.callerBudget;
@@ -3559,12 +4104,15 @@ function buildQuotaChipView(insight, meta = {}) {
         if (total > 0 && used !== null) budgets.push(arenaAmountRow(`调用方 · ${label}`, Math.max(0, total - used), total, "tok", 0));
       }
       const budget = primaryQuotaRow(budgets);
-      if (budget && view.ratio == null && !view.tone && !view.rows.some((r) => Number.isFinite(r.remain))) {
-        Object.assign(view, { kind: "limit", label: `预算 ${quotaFmtNum(budget.remain)} tok`, ratio: budget.ratio, tone: budget.tone });
+      if (budgets.length) {
+        if (!view) return done({ kind: "limit", title: `${cb.name || "调用方"}${cb.disabled ? " · 已停用" : ""}`, label: `预算 ${quotaFmtNum(budget.remain)} tok`, ratio: budget.ratio, tone: budget.tone, rows: budgets });
+        if (view.ratio == null && !view.tone && !view.rows.some((r) => Number.isFinite(r.remain))) {
+          Object.assign(view, { kind: "limit", label: `预算 ${quotaFmtNum(budget.remain)} tok`, ratio: budget.ratio, tone: budget.tone });
+        }
+        view.rows.push(...budgets);
       }
-      view.rows.push(...budgets);
     }
-    return done(view);
+    return view ? done(view) : null;
   }
   if (rec.isArena && !q) return done({ kind: "pool", title: base.providerName, ratio: null, label: "等待同步", rows: [] });
 
@@ -3814,47 +4362,111 @@ function costAwaitsQuotaRefresh(base, now, opts = {}) {
 // 不把未选中号的变动、跨周期读数、套餐变更或重名账号当成本轮扣费。
 function arenaTurnMetrics(q, meta, providerName) {
   const { turnKey, turn, items, label, kind } = arenaScopeSnapshot(q, { ...meta, metricsOnly: true });
-  const seen = new Set(), duplicates = new Set(), metrics = [];
+  const seen = new Set(), duplicates = new Set(), metrics = [], concurrency = {};
   for (const x of items) {
     if (!x.key || x.unlimited) continue;
+    if (turn?.verifiedTail && Array.isArray(turn.otherRecords)) {
+      let otherCalls = 0, otherTokens = 0;
+      for (const o of turn.otherRecords) {
+        const hitDigest = x.memberId && o.quotaTurn && o.quotaInstance && quotaDigest(`${o.quotaTurn}|${x.memberId}`) === o.quotaInstance;
+        const hitName = !hitDigest && o.pickedName && (o.pickedName === x.m.rawName || o.pickedName === x.m.name || o.pickedName === x.m.rawDisplay);
+        if (hitDigest || hitName) {
+          otherCalls += 1;
+          otherTokens += Math.max(0, Number(o.tokens) || 0);
+        }
+      }
+      concurrency[x.key] = {
+        otherCalls,
+        otherTokens,
+        turnCalls: turn.calls || 0,
+        turnTokens: turn.estTotal || turn.total || 0
+      };
+    }
     for (const row of x.rows) {
       if (!Number.isFinite(row.remain)) continue;
       const id = `${x.key}:${row.label}:${row.unit}`;
       if (seen.has(id)) { duplicates.add(id); continue; }
       seen.add(id);
-      metrics.push({ id, instance: x.key, account: x.name, label: row.label, unit: row.unit, remain: row.remain, windowMin: row.windowMin,
-        limit: row.total, resetAt: row.resetAt, at: row.observedAt || x.updatedAt, lastUsedAt: x.m.lastUsedAt || 0 });
+      metrics.push({
+        id, instance: x.key, account: x.name, label: row.label, unit: row.unit, remain: row.remain, windowMin: row.windowMin,
+        limit: row.total, resetAt: row.resetAt, at: row.observedAt || x.updatedAt,
+        lastUsedAt: x.m.lastUsedAt || 0,
+        successCount: typeof x.m.success === "number" ? x.m.success : void 0
+      });
     }
   }
-  return { arenaTurn: turnKey, arenaKind: kind, providerName: providerName || label,
-    calls: turn?.calls || 0, current: turn?.current || "", instances: [...(turn?.instances || [])], metrics: metrics.filter((m) => !duplicates.has(m.id)) };
+  return {
+    arenaTurn: turnKey, arenaKind: kind, providerName: providerName || label,
+    calls: turn?.calls || 0, current: turn?.current || "", instances: [...(turn?.instances || [])],
+    verifiedTail: !!turn?.verifiedTail,
+    concurrency: turn?.verifiedTail ? concurrency : void 0,
+    turnCredits: turn?.creditSteps > 0 ? turn.credits : void 0,
+    turnCreditSteps: turn?.creditSteps || 0,
+    turnCostUsd: turn?.costSteps > 0 ? turn.costUsd : void 0,
+    turnCostSteps: turn?.costSteps || 0,
+    metrics: metrics.filter((m) => !duplicates.has(m.id))
+  };
 }
 
-function arenaTurnDiff(base, now, opts) {
+function arenaTurnDiff(base, now, opts = {}) {
   if (!now.arenaTurn || base.arenaTurn !== now.arenaTurn || base.arenaKind !== now.arenaKind) return null;
   const before = new Map(base.metrics.map((m) => [m.id, m]));
+  const selected = new Set(now.instances || []);
+  // Cursor / Devin 在网关不写 quotaInstance 时，靠本轮 calls > 0 + 账号成功计数唯一定位实际服务账号
+  if (!selected.size && now.calls > 0 && ["cursor", "devin"].includes(now.arenaKind)) {
+    const movedInstances = new Set();
+    for (const m of now.metrics) {
+      const b = before.get(m.id);
+      if (b && typeof m.successCount === "number" && typeof b.successCount === "number" && m.successCount > b.successCount) {
+        movedInstances.add(m.instance);
+      }
+    }
+    if (movedInstances.size === 1 || (movedInstances.size > 0 && movedInstances.size <= now.calls)) {
+      for (const inst of movedInstances) selected.add(inst);
+    }
+  }
   const rows = [], changed = [];
+  let anyConcurrentShare = false;
   for (const m of now.metrics) {
-    if (!now.instances.includes(m.instance)) continue;
+    if (!selected.has(m.instance)) continue;
     const b = before.get(m.id);
     if (!b || b.limit !== m.limit || b.remain <= m.remain) continue;
     if (m.at && (m.at < (opts.startedAt || 0) - 1000 || m.at < b.at)) continue;
     if (b.resetAt && b.resetAt <= Date.now()) continue;
     if (b.resetAt && m.resetAt && Math.abs(b.resetAt - m.resetAt) > 180000 && b.remain !== b.limit) continue;
     if (now.arenaKind === "antigravity" && (b.lastUsedAt > b.at + 2000 || m.at <= b.at || m.at < m.lastUsedAt)) continue;
-    const delta = b.remain - m.remain;
-    const fmt = (n) => m.unit === "%" ? costFmtPct(n) : `${costFmtUnits(n)} ${m.unit}`;
-    rows.push([`${m.account} · ${m.label}`, `${fmt(b.remain)} → ${fmt(m.remain)}`, `减少 ${fmt(delta)}`]);
+    const rawDelta = b.remain - m.remain;
+    let delta = rawDelta;
+    const conc = now.concurrency?.[m.instance];
+    const extraSuccess = (typeof m.successCount === "number" && typeof b.successCount === "number" && now.calls > 0)
+      ? Math.max(0, (m.successCount - b.successCount) - now.calls)
+      : 0;
+    const otherCalls = Math.max(conc?.otherCalls || 0, extraSuccess);
+    const fmt = (n) => m.unit === "%" ? costFmtPct(n) : m.unit === "USD" ? costFmtMoney(n, "$") : `${costFmtUnits(n)} ${m.unit}`;
+    if (otherCalls > 0) {
+      anyConcurrentShare = true;
+      const useTok = (conc?.turnTokens || 0) > 0 && (conc?.otherTokens || 0) > 0 && (conc?.otherCalls || 0) >= otherCalls;
+      const turnW = useTok ? conc.turnTokens : Math.max(1, conc?.turnCalls || now.calls || 1);
+      const totalW = useTok ? conc.turnTokens + conc.otherTokens : turnW + otherCalls;
+      const share = Math.max(0.01, Math.min(1, turnW / totalW));
+      delta = rawDelta * share;
+      rows.push([`${m.account} · ${m.label}`, `${fmt(b.remain)} → ${fmt(m.remain)}`, `本轮按占比折算 ${fmt(delta)}（同实例并发 ${Math.max(1, conc?.turnCalls || now.calls || 1)}/${Math.max(1, conc?.turnCalls || now.calls || 1) + otherCalls} 次）`]);
+    } else {
+      rows.push([`${m.account} · ${m.label}`, `${fmt(b.remain)} → ${fmt(m.remain)}`, `减少 ${fmt(delta)}`]);
+    }
     changed.push({ ...m, delta });
   }
   if (!changed.length) return null;
   const first = primaryQuotaRow(changed);
   // 周/月并行窗口不可相加。只有同一类、可累加的数值额度跨号才合计。
   const additive = first.unit !== "%" && changed.every((m) => m.unit === first.unit && m.label === first.label);
-  const text = additive ? `${costFmtUnits(changed.reduce((n, x) => n + x.delta, 0))} ${first.unit}` :
-    new Set(changed.map((x) => x.instance)).size > 1 ? "多实例消耗" : first.unit === "%" ? `额度 -${costFmtPct(first.delta)}（${first.label}）` : `${first.label} -${costFmtUnits(first.delta)} ${first.unit}`;
-  return { kind: first.unit === "%" ? "pct" : "units", text, title: "本轮额度变化", provider: now.providerName,
-    source: "模型助手 · 本轮服务实例的前后读数", rows, metric: "arena:instance", shared: true };
+  const sumVal = changed.reduce((n, x) => n + x.delta, 0);
+  const fmtUnit = (v, u) => u === "USD" ? costFmtMoney(v, "$") : `${costFmtUnits(v)} ${u}`;
+  const text = additive ? fmtUnit(sumVal, first.unit) :
+    new Set(changed.map((x) => x.instance)).size > 1 ? "多实例消耗" : first.unit === "%" ? `额度 -${costFmtPct(first.delta)}（${first.label}）` : `${first.label} -${fmtUnit(first.delta, first.unit)}`;
+  const shared = now.verifiedTail ? anyConcurrentShare : true;
+  return { kind: first.unit === "%" ? "pct" : first.unit === "USD" ? "money" : "units", text, title: "本轮额度变化", provider: now.providerName,
+    source: "模型助手 · 本轮服务实例的前后读数", rows, metric: "arena:instance", shared };
 }
 
 function buildCostMetrics(insight, meta = {}) {
@@ -3863,8 +4475,14 @@ function buildCostMetrics(insight, meta = {}) {
   const rl = insight?.usage?.rateLimits || null;
   const metrics = [];
   const providerName = String(meta.providerName || rec.label || rec.badge || "").trim().slice(0, 80);
-  if (q?.mode === "arena" && typeof meta.requestId === "string") return arenaTurnMetrics(q, meta, providerName);
-  if (rec.isArena && !q) return { providerName, metrics };
+  if (q?.mode === "arena" && typeof meta.requestId === "string") {
+    const tm = arenaTurnMetrics(q, meta, providerName);
+    if (!tm.metrics.length && !q.accountSets && rl) {
+      return { providerName: tm.providerName, metrics: costCodexMetrics(rl, "响应头 x-codex-*-used-percent（经模型助手转发）") };
+    }
+    return tm;
+  }
+  if (rec.isArena && !q) return { providerName, metrics: costCodexMetrics(rl, "响应头 x-codex-*-used-percent（经模型助手转发）") };
   if (q && q.mode === "arena") {
     // allde-quota-patch-20261215: Gemini 网页版（模型前缀优先于密钥类别）没有额度，不给任何读数 → 不显示本轮消耗
     if (arenaGeminiWebModel(meta.model)) return { providerName: providerName || "Gemini", metrics: [], gemini: true };
@@ -3872,32 +4490,21 @@ function buildCostMetrics(insight, meta = {}) {
     //   换成「已用百分比」；求差时只看网关「[反重力] 选中」的那个号（见 agDiffCost）。不混入 x-codex-* 响应头和号池数字。
     if (costArenaPoolKind(q, meta.model) === "antigravity") return costAgMetrics(q, meta.model, providerName);
     metrics.push(...costCodexMetrics(rl, "响应头 x-codex-*-used-percent（经模型助手转发）"));
-    // hark-quota-serving-20261214: 总密钥 / 调用方密钥按模型前缀找号池（与额度指示同口径）
+    // arena-turn-isolation-20261221: 严禁把整个号池所有开启 API 实例的总余额（pool:*）或跨会话调用方累计（budget:*）当作单轮对话消耗。
+    // 无 requestId 时仅在单账号 Codex 场景保留单号窗口读数（供离线契约测试）。
     let sp = q.scopedPool || (() => { const k = arenaPoolKindForModel(meta.model); return k && Array.isArray(q.pools) ? q.pools.find((x) => x.kind === k) || null : null; })();
     if (sp && sp.kind === "chatgpt2api" && Array.isArray(sp.members) && /^(codex|dot)$/.test(gptModelChannel(meta.model).ch)) {
-      const cm = sp.members.filter((m) => m.source === "codex" || (m.rank || 1) >= 2); // hark-quota-serving-20261214: 付费网页号也能服务 Codex（SelectDotAccessToken）
+      const cm = sp.members.filter((m) => m.source === "codex" || (m.rank || 1) >= 2);
       if (cm.length) sp = { ...summarizeGptMembers(cm, "GPT2API · Codex 账号"), features: [] };
     }
-    // GPT2API 的 Codex 账号：模型助手记下的每个账号各窗口已用百分比（响应头没转发时靠它）
     if (sp && sp.kind === "chatgpt2api" && Array.isArray(sp.members) && /^(codex|dot)$/.test(gptModelChannel(meta.model).ch)) {
-      sp.members.filter((m) => m && m.codexWin).forEach((m, i, list) => {
+      const winMembers = sp.members.filter((m) => m && m.codexWin);
+      if (winMembers.length === 1) {
+        const m = winMembers[0];
         for (const w of m.codexWin.wins) {
           if (!Number.isFinite(w.used)) continue;
-          metrics.push({ id: `gpt:${m.codexWin.id}:${w.kind || w.windowMin}`, kind: "pct", value: w.used, display: w.used, group: `w${w.windowMin || w.kind}`, windowMin: w.windowMin, label: `${quotaWindowLabel(w.windowMin) || w.label || "用量"}窗口`, account: list.length > 1 ? `账号 ${i + 1}` : "", resetAt: w.resetAt, at: m.codexWin.at, source: "模型助手 GPT2API 账号记录的 Codex 已用百分比", shared: true });
+          metrics.push({ id: `gpt:${m.codexWin.id}:${w.kind || w.windowMin}`, kind: "pct", value: w.used, display: w.used, group: `w${w.windowMin || w.kind}`, windowMin: w.windowMin, label: `${quotaWindowLabel(w.windowMin) || w.label || "用量"}窗口`, account: "", resetAt: w.resetAt, at: m.codexWin.at, source: "模型助手 GPT2API 账号记录的 Codex 已用百分比", shared: true });
         }
-      });
-    }
-    // 计量型号池（WorkBuddy 积分、灵犀积分、Qoder 额度…）：剩余的减少量就是消耗；账号数 / 模型数这类号池没有可比的消耗量
-    if (sp && (sp.type === "meter" || (!sp.type && quotaClamp01(sp.ratio) !== null)) && Number.isFinite(Number(sp.remain))) {
-      metrics.push({ id: `pool:${sp.kind || sp.id || "pool"}`, kind: "units", value: -Number(sp.remain), display: Number(sp.remain), unit: String(sp.unit || "额度"), label: `${sp.label || q.arenaKindLabel || "号池"}剩余`, at: Number(sp.updatedAt) || Number(q.fetchedAt) || 0, source: `模型助手号池余额差（${sp.label || q.arenaKindLabel || "号池"}）`, shared: true });
-    }
-    const cb = q.callerBudget;
-    if (cb) {
-      for (const [l, us, name] of [["dailyLimit", "dailyUsed", "每日"], ["weeklyLimit", "weeklyUsed", "每周"], ["monthlyLimit", "monthlyUsed", "每月"]]) {
-        const lim = Number(cb[l]);
-        if (!(lim > 0)) continue;
-        const used = Number(cb[us]) || 0;
-        metrics.push({ id: `budget:${l}`, kind: "budget", value: used / lim * 100, display: used, limit: lim, label: `调用方${name}预算`, at: Number(q.fetchedAt) || 0, source: `模型助手调用方预算（${cb.name || "调用方密钥"}）` });
       }
     }
     return { providerName: providerName || String(q.arenaKindLabel || "模型助手"), metrics };
@@ -3960,7 +4567,8 @@ function diffCostMetrics(base, now, opts = {}) {
     let chosen = null;
     for (const list of ordered) {
       const moved = list.filter((pr) => comparable(pr) && pr[1].value - pr[0].value > 0);
-      if (moved.length) { chosen = { moved, sum: moved.reduce((acc, [b, m]) => acc + (m.value - b.value), 0), pick: moved[0][1] }; break; }
+      // 严禁在无单轮归属时将多个同时变动的账号相加
+      if (moved.length === 1) { chosen = { moved, sum: moved[0][1].value - moved[0][0].value, pick: moved[0][1] }; break; }
     }
     if (chosen) {
       const m = chosen.pick;
@@ -4017,6 +4625,8 @@ export {
   recordAllDeRateLimits,
   buildUsageViewForSignature,
   readArenaGatewayStats,
+  readArenaTurnReceipt,
+  readArenaTurnSummary,
   fetchArenaOverview,
   sanitizeArenaOverviewForUi,
   fetchProviderQuota,

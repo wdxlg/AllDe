@@ -916,11 +916,11 @@ function buildAllDeUsagePanel(usage) {
     const titleLabel = append(title, $54("span.allde-usage-panel-title-label"));
     append(titleLabel, $54("span.codicon.codicon-database"));
     append(titleLabel, $54("span", void 0, "\u672C\u8F6E\u7528\u91CF"));
-    append(title, $54("span.allde-usage-panel-title-value", void 0, formatAllDeExactTokens(usage.total)));
+    append(title, $54("span.allde-usage-panel-title-value", void 0, `${usage.estimatedTokens ? "\u2248" : ""}${formatAllDeExactTokens(usage.total)}`));
     append(panel, $54(".allde-usage-panel-rule"));
     allDeUsageRows(append(panel, $54("dl.allde-usage-panel-details")), [
       ["\u63D0\u4F9B\u65B9 / \u6A21\u578B", route],
-      ["Token 回报", usage.steps > usage.reportedSteps ? `${usage.reportedSteps} / ${usage.steps} 步` : usage.partial ? "仅包含已回报的分项" : void 0],
+      ["Token 回报", usage.estimatedTokens ? "网关估算（上游未返回官方计数）" : usage.steps > usage.reportedSteps ? `${usage.reportedSteps} / ${usage.steps} 步` : usage.partial ? "仅包含已回报的分项" : void 0],
       ["\u7F13\u5B58\u547D\u4E2D", allDeCacheHit(usage)],
       ["\u672A\u7F13\u5B58\u8F93\u5165", allDeUsageNumber(usage.input) > 0 ? formatAllDeExactTokens(usage.input) : void 0],
       ["\u7F13\u5B58\u8BFB\u53D6", allDeUsageNumber(usage.cacheRead) > 0 ? formatAllDeExactTokens(usage.cacheRead) : void 0],
@@ -975,7 +975,7 @@ function renderAllDeTurnUsage(container3, usage, hoverRef, hoverService) {
   }
   const pill = append(container3, $54("span.allde-usage-pill", { tabindex: "0", role: "button" }));
   append(pill, $54("span.codicon.codicon-database"));
-  append(pill, $54("span.allde-usage-pill-label", void 0, `${usage.partial ? "已回报" : "用量"} ${formatAllDeCompactTokens(usage.total)} tok`));
+  append(pill, $54("span.allde-usage-pill-label", void 0, `${usage.partial ? "已回报" : "用量"} ${usage.estimatedTokens ? "\u2248" : ""}${formatAllDeCompactTokens(usage.total)} tok`));
   const meta = [];
   if (allDeUsageNumber(usage.tps) > 0) meta.push(`${usage.tps >= 10 ? Math.round(usage.tps) : usage.tps} tok/s`);
   if (allDeUsageNumber(usage.durationMs) > 0 && !hasElapsed) meta.push(formatAllDeDuration(usage.durationMs));

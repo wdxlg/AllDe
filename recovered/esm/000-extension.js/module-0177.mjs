@@ -24,7 +24,7 @@ import { expandChatMentions } from "./chat-mentions.mjs";
 import { GOAL_USAGE, goalMaxRounds, goalRoundPrompt, goalSelfVerdict, parseGoalRequest, runGoalCheck } from "./goal-loop.mjs";
 import { installChatGoals } from './chat-goal-mode.mjs';
 import { recordUsage } from "./usage-ledger.mjs";
-import { diffCostMetrics, reportedCostView, costAwaitsQuotaRefresh, quotaTurnKey, arenaSessionRoute } from "./provider-insights.mjs";
+import { diffCostMetrics, reportedCostView, costAwaitsQuotaRefresh, quotaTurnKey, arenaSessionRoute, readArenaTurnSummary } from "./provider-insights.mjs";
 import { AI_PEER_VAR_PREFIX, extractAiPeerMetaFromTurn, formatAiExchangeMarkdownCard, formatAiExchangeReplyMarkdown, formatAiExchangeSentMarkdown, formatAiPeerPromptEnvelope } from "./allde-ai-bus.mjs";
 globalThis.__ocSenderExchangeHandlers ??= new Map();
 globalThis.__ocNotifySenderAiExchange = (payload) => {
@@ -2945,13 +2945,77 @@ function ocDutyUsageOnly(usage) {
   const durationMs = usageCount(usage?.durationMs);
   return { version: 2, duty: true, ...(usage?.live ? { live: true } : {}), ...(durationMs > 0 ? { durationMs } : {}) };
 }
+function ocMergeArenaSummaryIntoStats(stats, summary) {
+  if (!summary || !summary.calls) return stats;
+  const out = stats ? { ...stats, models: Array.isArray(stats.models) ? [...stats.models] : [] } : {
+    steps: summary.calls, reportedSteps: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0, reasoning: 0, total: 0,
+    llmMs: summary.llmMs || 0, toolMs: 0, ttftMsTotal: summary.ttfbMsTotal || 0, ttftCount: summary.ttfbCount || 0, speedTokens: 0, speedMs: 0, models: []
+  };
+  if (!(out.steps > 0)) out.steps = summary.calls;
+  if (!(out.llmMs > 0) && summary.llmMs > 0) out.llmMs = summary.llmMs;
+  if (!(out.ttftCount > 0) && summary.ttfbCount > 0) { out.ttftMsTotal = summary.ttfbMsTotal; out.ttftCount = summary.ttfbCount; }
+  for (const m of summary.models || []) if (m && !out.models.includes(m) && out.models.length < 8) out.models.push(m);
+  if (!(out.reportedSteps > 0) || (out.estimatedTokens && summary.officialSteps > 0 && summary.total > 0)) {
+    if (summary.officialSteps > 0 && summary.total > 0) {
+      out.reportedSteps = summary.officialSteps;
+      out.input = summary.input;
+      out.cacheRead = summary.cacheRead;
+      out.cacheWrite = summary.cacheWrite;
+      out.output = summary.output;
+      out.reasoning = summary.reasoning;
+      out.total = summary.total;
+      out.estimatedTokens = false;
+      out.partial = summary.officialSteps < out.steps;
+    } else if (summary.estTotal > 0) {
+      out.reportedSteps = summary.calls;
+      out.input = summary.estInput;
+      out.cacheRead = summary.estCacheRead;
+      out.cacheWrite = summary.estCacheWrite;
+      out.output = summary.estOutput;
+      out.reasoning = summary.estReasoning;
+      out.total = summary.estTotal;
+      out.estimatedTokens = true;
+      out.partial = false;
+    }
+  }
+  if (!(out.creditSteps > 0) && summary.creditSteps > 0 && Number.isFinite(summary.credits)) {
+    out.credits = summary.credits;
+    out.creditSteps = summary.creditSteps;
+  }
+  if (!(out.costSteps > 0) && summary.costSteps > 0 && Number.isFinite(summary.costUsd)) {
+    out.costUsd = summary.costUsd;
+    out.costSteps = summary.costSteps;
+  }
+  return out;
+}
+async function ocEnrichArenaTurnUsage(stats, runtime, requestId, effectiveModel, startedAt) {
+  try {
+    let summary = readArenaTurnSummary(runtime, requestId, { effectiveModel, startedAt });
+    const wantSteps = Math.max(1, stats?.steps || 1);
+    const missing = !(stats?.reportedSteps > 0) || (summary && summary.calls < wantSteps);
+    if (missing) {
+      await new Promise((r) => setTimeout(r, 80));
+      const retry = readArenaTurnSummary(runtime, requestId, { effectiveModel, startedAt });
+      if (retry && (!summary || retry.calls >= summary.calls)) summary = retry;
+    }
+    return ocMergeArenaSummaryIntoStats(stats, summary);
+  } catch {
+    return stats;
+  }
+}
 function ocLiveTurnSnapshot(live) {
-  const stats = collectTurnUsageStats(live.items) ?? { steps: 0, reportedSteps: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0, reasoning: 0, total: 0, llmMs: 0, toolMs: 0, ttftMsTotal: 0, ttftCount: 0, speedTokens: 0, speedMs: 0, models: [] };
+  let stats = collectTurnUsageStats(live.items) ?? { steps: 0, reportedSteps: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0, reasoning: 0, total: 0, llmMs: 0, toolMs: 0, ttftMsTotal: 0, ttftCount: 0, speedTokens: 0, speedMs: 0, models: [] };
   for (const item of live.items) if (item.type === "tool_result" && stats.steps === 0) stats.toolMs += usageCount(item.data?.duration_ms);
   let meta = {};
   try {
     meta = live.meta?.() ?? {};
   } catch {
+  }
+  if (!live.duty && !meta.duty && meta.runtime) {
+    try {
+      const summary = readArenaTurnSummary(meta.runtime, live.key, { effectiveModel: meta.effectiveModel, startedAt: live.startedAt });
+      if (summary) stats = ocMergeArenaSummaryIntoStats(stats, summary);
+    } catch {}
   }
   const previous = meta.previous ?? { turns: 0, steps: 0, reportedSteps: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0, total: 0, speedTokens: 0, speedMs: 0, ttftMsTotal: 0, ttftCount: 0, llmMs: 0, toolMs: 0 };
   const usage = turnUsageMetadata(stats, previous, meta.provider, (Number(live.priorElapsedMs) || 0) + Math.max(0, Date.now() - live.startedAt));
@@ -3007,16 +3071,24 @@ function ocCostView(entry, stats) {
   if (stats) entry.stats = stats;
   let view = null;
   try {
-    const reported = reportedCostView(entry.stats, entry.providerName);
+    let effStats = entry.stats;
+    if (entry.now && ((entry.now.turnCreditSteps > 0 && !(effStats?.creditSteps > 0)) || (entry.now.turnCostSteps > 0 && !(effStats?.costSteps > 0)))) {
+      effStats = {
+        ...(effStats || { steps: entry.now.calls || 1 }),
+        ...(entry.now.turnCreditSteps > 0 && !(effStats?.creditSteps > 0) ? { credits: entry.now.turnCredits, creditSteps: entry.now.turnCreditSteps } : {}),
+        ...(entry.now.turnCostSteps > 0 && !(effStats?.costSteps > 0) ? { costUsd: entry.now.turnCostUsd, costSteps: entry.now.turnCostSteps } : {})
+      };
+    }
+    const reported = reportedCostView(effStats, entry.providerName);
     const delta = entry.base && entry.now ? diffCostMetrics(entry.base, entry.now, { startedAt: entry.startedAt, final: !!entry.final }) : null;
-    view = reported && delta ? { ...reported, text: `${reported.text} · ≈${delta.text}`, rows: [...reported.rows, ["读数对照", delta.text, delta.source], ...delta.rows], shared: delta.shared } : reported || delta;
+    view = reported && delta ? { ...reported, text: `${reported.text} · ${delta.shared ? "≈" : ""}${delta.text}`, rows: [...reported.rows, ["读数对照", delta.text, delta.source], ...delta.rows], shared: delta.shared } : reported || delta;
   } catch {
     view = null;
   }
   if (!view) return null;
-  const approx = view.kind !== "reported" && (entry.overlap || view.shared);
+  const approx = view.kind !== "reported" && (view.shared || (!entry.now?.verifiedTail && entry.overlap));
   const notes = [];
-  if (view.shared) notes.push("读数差可能包含同一实例的其他请求，不与回报费用相加");
+  if (view.shared) notes.push("读数差涉及同实例并发请求（已按本轮请求/用量占比折算），不与回报费用相加");
   if (entry.overlap && view.shared) notes.push("检测到同一 API 有并行对话");
   if (entry.groupNote) notes.push(entry.groupNote);
   if (!entry.final && view.kind !== "reported") notes.push(entry.done ? "正在读取最终余额" : "运行中，随读数更新");
@@ -3031,7 +3103,7 @@ function ocCostStart(key, runtime, context, sessionResource) {
   entry.sessionResource = sessionResource;
   ocTurnCosts.set(key, entry);
   if (typeof probe !== "function" || !runtime) return entry;
-  const read = (force) => Promise.resolve(probe(runtime, { force, requestId: key, sessionResource })).catch(() => null);
+  const read = (force) => Promise.resolve(probe(runtime, { force, requestId: key, sessionResource, startedAt: entry.startedAt })).catch(() => null);
   read(true).then((base) => {
     if (!base || entry.final || ocTurnCosts.get(key) !== entry) return;
     entry.base = base;
@@ -3103,7 +3175,7 @@ function ocCostFinish(key, stats) {
   const probe = globalThis.__alldeCostProbe;
   // 等待模型助手统计落盘以及 WorkBuddy / 反重力等延迟刷新。没有可比读数则仅展示响应回报。
   const finalRead = () => {
-    Promise.resolve(probe(entry.runtime, { force: true, requestId: key, sessionResource: entry.sessionResource, final: true })).catch(() => null).then((snap) => {
+    Promise.resolve(probe(entry.runtime, { force: true, requestId: key, sessionResource: entry.sessionResource, startedAt: entry.startedAt, final: true })).catch(() => null).then((snap) => {
       if (snap && snap.accountKey === entry.accountKey && (!entry.base?.arenaTurn || snap.arenaTurn === entry.base.arenaTurn)) {
         // 同一实例的可信回执可能晚于余额落盘。一次缓存未命中不能抹掉已知回执。
         if (snap.arenaTurn && entry.now?.arenaTurn === snap.arenaTurn) {
@@ -3505,6 +3577,7 @@ function collectTurnUsageStats(trace) {
   const ocLastRound = /* @__PURE__ */ new Map();
   items.forEach((item, index) => { if (item?.type === "usage" && Number.isFinite(item?.step)) ocLastRound.set(ocRoundKey(item), index); });
   const ocItems = items.filter((item, index) => item?.type !== "usage" || !Number.isFinite(item?.step) || ocLastRound.get(ocRoundKey(item)) === index);  const stats = { steps: 0, reportedSteps: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0, reasoning: 0, total: 0, llmMs: 0, toolMs: 0, ttftMsTotal: 0, ttftCount: 0, speedTokens: 0, speedMs: 0, models: [] };
+  let estSteps = 0, estInput = 0, estCacheRead = 0, estCacheWrite = 0, estOutput = 0, estReasoning = 0, estTotal = 0, estSpeedTokens = 0, estSpeedMs = 0;
   for (const item of ocItems) {
     const data = item && typeof item.data === "object" && item.data !== null ? item.data : void 0;
     if (!data) continue;
@@ -3521,6 +3594,20 @@ function collectTurnUsageStats(trace) {
     }
     if (typeof data.model === "string" && data.model && !stats.models.includes(data.model)) stats.models.push(data.model);
     const usage = data.usage && typeof data.usage === "object" ? data.usage : void 0;
+    const est = data.estimatedUsage && typeof data.estimatedUsage === "object" ? data.estimatedUsage : void 0;
+    if (est && usageCount(est.total) > 0) {
+      estSteps += 1;
+      estInput += usageCount(est.input);
+      estCacheRead += usageCount(est.cacheRead);
+      estCacheWrite += usageCount(est.cacheWrite);
+      estOutput += usageCount(est.output);
+      estReasoning += usageCount(est.reasoning);
+      estTotal += usageCount(est.total);
+      if (typeof data.generationMs === "number" && data.generationMs >= 0 && usageCount(est.output) > 0) {
+        estSpeedTokens += usageCount(est.output);
+        estSpeedMs += data.generationMs;
+      }
+    }
     if (!usage) continue;
     const buckets = usageCount(usage.input) + usageCount(usage.cacheRead) + usageCount(usage.cacheWrite) + usageCount(usage.output);
     const total = usageCount(usage.total) || buckets;
@@ -3528,6 +3615,15 @@ function collectTurnUsageStats(trace) {
       stats.reportedSteps += 1;
       stats.total += total;
       if (usage.partial) stats.partial = true;
+      if (!est) {
+        estSteps += 1;
+        estInput += usageCount(usage.input);
+        estCacheRead += usageCount(usage.cacheRead);
+        estCacheWrite += usageCount(usage.cacheWrite);
+        estOutput += usageCount(usage.output);
+        estReasoning += usageCount(usage.reasoning);
+        estTotal += total;
+      }
     }
     stats.input += usageCount(usage.input);
     stats.cacheRead += usageCount(usage.cacheRead);
@@ -3541,6 +3637,20 @@ function collectTurnUsageStats(trace) {
     if (!usage.outputMissing && typeof data.generationMs === "number" && data.generationMs >= 0 && typeof usage.output === "number" && usage.output >= 0) {
       stats.speedTokens += usage.output;
       stats.speedMs += data.generationMs;
+    }
+  }
+  if (stats.reportedSteps === 0 && estSteps > 0 && estTotal > 0) {
+    stats.reportedSteps = estSteps;
+    stats.input = estInput;
+    stats.cacheRead = estCacheRead;
+    stats.cacheWrite = estCacheWrite;
+    stats.output = estOutput;
+    stats.reasoning = estReasoning;
+    stats.total = estTotal;
+    stats.estimatedTokens = true;
+    if (stats.speedMs === 0 && estSpeedMs > 0) {
+      stats.speedTokens = estSpeedTokens;
+      stats.speedMs = estSpeedMs;
     }
   }
   if (stats.reportedSteps && stats.reportedSteps < stats.steps) stats.partial = true;
@@ -3565,6 +3675,7 @@ function turnUsageMetadata(stats, previous, providerLabel, durationMs) {
     steps: stats.steps,
     reportedSteps: stats.reportedSteps,
     partial: !!stats.partial,
+    ...(stats.estimatedTokens ? { estimatedTokens: true } : {}),
     costSteps: stats.costSteps || 0,
     costUsd: stats.costUsd,
     input: stats.input,
@@ -4364,10 +4475,10 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     }
     const startedAt = Date.now();
     const ocPriorElapsedMs = Math.max(0, Number(resumedCheckpoint?.checkpoint?.elapsedMs) || 0);
-    const ocLive = ocLiveTurnStart(typeof request?.id === "string" && request.id ? request.id : `turn-${startedAt}-${Math.random()}`, () => ({ provider: usageProviderLabel(effectiveRuntimeModel, selectedVendor), previous: sessionUsageFromHistory(chatContext?.history), duty: ocDutyTurn })); // duty-live-20261127
+    const ocLive = ocLiveTurnStart(typeof request?.id === "string" && request.id ? request.id : `turn-${startedAt}-${Math.random()}`, () => ({ provider: usageProviderLabel(effectiveRuntimeModel, selectedVendor), previous: sessionUsageFromHistory(chatContext?.history), duty: ocDutyTurn, runtime: effectiveRuntimeModel, effectiveModel })); // duty-live-20261127
     ocLive.priorElapsedMs = ocPriorElapsedMs;
     if (ocDutyTurn) ocLive.duty = true; // watch-no-tok-20261128
-    else ocCostStart(ocLive.key, effectiveRuntimeModel, context, ocThisSessionRes); // hark-turn-cost-20261214
+    else ocCostStart(ocLive.key, effectiveModel && effectiveModel !== effectiveRuntimeModel.model ? { ...effectiveRuntimeModel, model: effectiveModel } : effectiveRuntimeModel, context, ocThisSessionRes); // hark-turn-cost-20261214
     output2.appendLine(`[native-chat] model=${selectedModel} thinking=${runtimeModel.thinking ?? "provider-default"} reasoningEffort=${runtimeModel.reasoningEffort ?? "provider-default"} pastedImages=${pastedImages.length}${ocIsFloatBallTemp ? " floatball=1" : ""}`);
     // On-demand task card: never eagerly create an empty placeholder card on every chat message.
     // The AI creates a real card via set_todos only when actually executing a task; noteChatRequest binds this turn's requestId automatically.
@@ -4992,8 +5103,8 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         model: effectiveModel,
         providerKey: effectiveRuntimeModel.providerKey,
         providerName: effectiveRuntimeModel.providerName,
-        quotaTurn: ocDutyModelTurn ? void 0 : quotaTurnKey(ocLive.key, effectiveRuntimeModel.model),
-        quotaRoute: ocDutyModelTurn ? void 0 : arenaSessionRoute(effectiveRuntimeModel, ocLive.key, ocThisSessionRes),
+        quotaTurn: ocDutyModelTurn ? void 0 : quotaTurnKey(ocLive.key, effectiveModel || effectiveRuntimeModel.model),
+        quotaRoute: ocDutyModelTurn ? void 0 : arenaSessionRoute(effectiveModel && effectiveModel !== effectiveRuntimeModel.model ? { ...effectiveRuntimeModel, model: effectiveModel } : effectiveRuntimeModel, ocLive.key, ocThisSessionRes),
         dutyModel: ocDutyModelTurn,
         firstTokenTimeoutMs: effectiveRuntimeModel.firstTokenTimeoutMs,
         idleTimeoutMs: effectiveRuntimeModel.idleTimeoutMs,
@@ -5559,7 +5670,10 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           stream.markdown(`\n\n> \u6536\u96C6\u5206\u652F\u6539\u52A8\u5931\u8D25\uFF1A${error2 instanceof Error ? error2.message : String(error2)}`);
         }
       }
-      const turnUsage = collectTurnUsageStats(result?.trace);
+      let turnUsage = collectTurnUsageStats(result?.trace);
+      if (!ocDutyTurn) {
+        turnUsage = await ocEnrichArenaTurnUsage(turnUsage, effectiveRuntimeModel, ocLive.key, effectiveModel, startedAt);
+      }
       ocLiveTurnUsage.delete(ocLive.key);
       if (!ocDutyTurn) ocCostFinish(ocLive.key, turnUsage); // hark-turn-cost-20261214
       if (ocHookConfig.events.includes("stop") && !result?.ocStopHookRan /* loop-hardening-20261204:extstopskip */) void runHooks(ocHookConfig, "stop", { status: token.isCancellationRequested ? "cancelled" : String(result?.status ?? "completed"), workspace: workspaceRoot3 }, workspaceRoot3, (line) => output2.appendLine(line)).catch(() => void 0);
