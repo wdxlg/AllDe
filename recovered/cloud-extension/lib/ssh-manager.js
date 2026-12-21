@@ -237,7 +237,415 @@ function normalizeSshTarget(cfg) {
 	return { host, user, port };
 }
 
-function buildSshArgs(cfg, extra = []) {
+function isPrivateOrBypassedHost(rawHost, extraBypass = '') {
+	const host = String(rawHost || '').trim().replace(/^\[|\]$/g, '').toLowerCase();
+	if (!host || host === 'localhost' || host === '0.0.0.0' || host === '::1' || host === '::' || host.endsWith('.local') || host.endsWith('.localhost')) {
+		return true;
+	}
+	const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+	if (ipv4) {
+		const a = Number(ipv4[1]);
+		const b = Number(ipv4[2]);
+		if (a === 127 || a === 10 || a === 0) return true;
+		if (a === 192 && b === 168) return true;
+		if (a === 169 && b === 254) return true;
+		if (a === 172 && b >= 16 && b <= 31) return true;
+		if (a === 100 && b >= 64 && b <= 127) return true; // Tailscale / CGNAT
+	}
+	if (host.includes(':')) {
+		if (host === '::1' || host.startsWith('fe80:') || host.startsWith('fc') || host.startsWith('fd')) {
+			return true;
+		}
+	}
+	if (extraBypass) {
+		const rules = String(extraBypass).split(/[,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+		for (const rawRule of rules) {
+			if (rawRule === '*') return true;
+			if (rawRule === '<local>') {
+				if (!host.includes('.') && !host.includes(':')) return true;
+				continue;
+			}
+			const rule = !rawRule.startsWith('[') && (rawRule.match(/:/g) || []).length === 1
+				? rawRule.replace(/:\d+$/, '')
+				: rawRule.replace(/^\[|\]$/g, '');
+			if (!rule) continue;
+			if (rule.startsWith('.') && !rule.includes('*')) {
+				if (host === rule.slice(1) || host.endsWith(rule)) return true;
+				continue;
+			}
+			if (rule.includes('*')) {
+				const reStr = '^' + rule.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$';
+				try {
+					if (new RegExp(reStr, 'i').test(host)) return true;
+				} catch { }
+				continue;
+			}
+			if (host === rule || host.endsWith('.' + rule)) return true;
+		}
+	}
+	return false;
+}
+
+function parseProxySpec(raw, defaultProtocol = 'http') {
+	let spec = String(raw || '').trim();
+	if (!spec) return null;
+	let protoHint = defaultProtocol;
+	if (spec.includes('=') && !/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(spec)) {
+		const map = {};
+		for (const part of spec.split(';')) {
+			const eq = part.indexOf('=');
+			if (eq > 0) {
+				const k = part.slice(0, eq).trim().toLowerCase();
+				const v = part.slice(eq + 1).trim();
+				if (k && v) map[k] = v;
+			}
+		}
+		if (map.https) { spec = map.https; protoHint = 'http'; }
+		else if (map.http) { spec = map.http; protoHint = 'http'; }
+		else if (map.socks5) { spec = map.socks5; protoHint = 'socks5'; }
+		else if (map.socks) { spec = map.socks; protoHint = 'socks5'; }
+		else return null;
+	}
+	if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(spec)) {
+		spec = `${protoHint}://${spec}`;
+	}
+	let u;
+	try {
+		u = new URL(spec);
+	} catch {
+		return null;
+	}
+	const scheme = String(u.protocol || '').replace(/:$/, '').toLowerCase();
+	let protocol = '';
+	if (scheme === 'http' || scheme === 'https') protocol = 'http';
+	else if (scheme === 'socks5' || scheme === 'socks5h' || scheme === 'socks') protocol = 'socks5';
+	else return null;
+
+	const host = String(u.hostname || '').replace(/^\[|\]$/g, '').trim();
+	const port = Number(u.port);
+	if (!host || !Number.isInteger(port) || port < 1 || port > 65535) return null;
+	const username = u.username ? decodeURIComponent(u.username) : '';
+	const password = u.password ? decodeURIComponent(u.password) : '';
+	return {
+		protocol,
+		host,
+		port,
+		username,
+		password,
+		label: `${protocol}://${host}:${port}`
+	};
+}
+
+let cachedWinRegProxy = { ts: 0, value: null };
+function readWindowsRegistryProxy() {
+	if (process.platform !== 'win32') return null;
+	const now = Date.now();
+	if (now - cachedWinRegProxy.ts < 15000) {
+		return cachedWinRegProxy.value;
+	}
+	let value = null;
+	try {
+		const res = cp.spawnSync('reg.exe', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'], {
+			encoding: 'utf8',
+			timeout: 2500,
+			windowsHide: true
+		});
+		if (res && res.status === 0 && res.stdout) {
+			const out = res.stdout;
+			const enabled = /^\s*ProxyEnable\s+REG_DWORD\s+(?:0x0*1|1)\s*$/im.test(out);
+			const srvMatch = /^\s*ProxyServer\s+REG_SZ\s+([^\r\n]+)/im.exec(out);
+			const ovrMatch = /^\s*ProxyOverride\s+REG_SZ\s+([^\r\n]+)/im.exec(out);
+			if (enabled && srvMatch && srvMatch[1].trim()) {
+				value = {
+					enabled: true,
+					server: srvMatch[1].trim(),
+					override: ovrMatch ? ovrMatch[1].trim() : ''
+				};
+			}
+		}
+	} catch { }
+	cachedWinRegProxy = { ts: now, value };
+	return value;
+}
+
+function detectSystemProxyForHost(rawTargetHost, { env = process.env, platform = process.platform, winRegReader = null } = {}) {
+	const targetHost = String(rawTargetHost || '').trim().replace(/^\[|\]$/g, '');
+	if (!targetHost) return null;
+	const noProxy = [env.NO_PROXY, env.no_proxy].filter(Boolean).join(',');
+	if (isPrivateOrBypassedHost(targetHost, noProxy)) return null;
+
+	const envRaw = env.ALLDE_SSH_PROXY || env.ALL_PROXY || env.all_proxy || env.HTTPS_PROXY || env.https_proxy || env.HTTP_PROXY || env.http_proxy || '';
+	if (envRaw) {
+		const lowered = String(envRaw).trim().toLowerCase();
+		if (lowered === 'direct' || lowered === 'none' || lowered === 'off' || lowered === '0') return null;
+		const parsed = parseProxySpec(envRaw, 'http');
+		if (parsed && parsed.host.toLowerCase() !== targetHost.toLowerCase()) {
+			return { ...parsed, source: 'env' };
+		}
+	}
+
+	if (platform === 'win32') {
+		const reg = winRegReader ? winRegReader() : readWindowsRegistryProxy();
+		if (reg && reg.enabled && reg.server) {
+			const combinedBypass = [noProxy, reg.override || ''].filter(Boolean).join(';');
+			if (isPrivateOrBypassedHost(targetHost, combinedBypass)) return null;
+			const parsed = parseProxySpec(reg.server, 'http');
+			if (parsed && parsed.host.toLowerCase() !== targetHost.toLowerCase()) {
+				return { ...parsed, source: 'win-registry' };
+			}
+		}
+	}
+	return null;
+}
+
+function buildProxyBridgeSource(cfgObj) {
+	return [
+		"'use strict';",
+		"const net = require('node:net');",
+		`const CFG = ${JSON.stringify(cfgObj)};`,
+		"const targetHost = String(process.argv[2] || '').trim();",
+		"const targetPort = Number(process.argv[3]) || 22;",
+		"if (!targetHost) process.exit(1);",
+	"const rawAuth = String(process.env.ALLDE_PROXY_AUTH || '');",
+	"let authUser = '', authPass = '';",
+	"if (rawAuth) { const idx = rawAuth.indexOf(':'); if (idx >= 0) { authUser = rawAuth.slice(0, idx); authPass = rawAuth.slice(idx + 1); } else { authUser = rawAuth; } }",
+	"let committedSock = null;",
+	"let activeTrySock = null;",
+	"let stdinEnded = false;",
+	"const clientInitChunks = [];",
+	"process.stdin.on('data', (chunk) => {",
+	"  if (committedSock) {",
+	"    if (!committedSock.write(chunk)) process.stdin.pause();",
+	"  } else {",
+	"    if (clientInitChunks.length < 64) clientInitChunks.push(chunk);",
+	"    if (activeTrySock && activeTrySock.tunnelHandshakeDone && !activeTrySock.destroyed) {",
+	"      activeTrySock.write(chunk);",
+	"    }",
+	"  }",
+	"});",
+	"process.stdin.on('end', () => { stdinEnded = true; if (committedSock) { try { committedSock.end(); } catch {} } });",
+	"process.stdin.on('error', () => process.exit(0));",
+	"process.stdout.on('error', () => process.exit(0));",
+	"",
+	"function commitSocket(sock, initialServerData) {",
+	"  committedSock = sock;",
+	"  activeTrySock = null;",
+	"  sock.setTimeout(0);",
+	"  try { sock.setNoDelay(true); sock.setKeepAlive(true, 15000); } catch {}",
+	"  sock.on('drain', () => process.stdin.resume());",
+	"  process.stdout.on('drain', () => sock.resume());",
+	"  if (initialServerData && initialServerData.length) {",
+	"    if (!process.stdout.write(initialServerData)) sock.pause();",
+	"  }",
+	"  sock.on('data', (chunk) => {",
+	"    if (!process.stdout.write(chunk)) sock.pause();",
+	"  });",
+	"  sock.on('end', () => { try { process.stdout.end(); } catch {} });",
+	"  sock.on('close', () => process.exit(0));",
+	"  sock.on('error', () => process.exit(1));",
+	"  if (stdinEnded) { try { sock.end(); } catch {} }",
+	"}",
+	"",
+	"function tryHttpProxy() {",
+	"  return new Promise((resolve, reject) => {",
+	"    const sock = net.connect({ host: CFG.host, port: CFG.port });",
+	"    activeTrySock = sock;",
+	"    let done = false, stage = 'hdr', buf = Buffer.alloc(0);",
+	"    const fail = (err) => { if (done) return; done = true; clearTimeout(timer); sock.removeAllListeners(); try { sock.destroy(); } catch {} reject(err); };",
+	"    const timer = setTimeout(() => fail(new Error('Proxy timeout')), CFG.timeoutMs || 6000);",
+	"    sock.once('connect', () => {",
+	"      const fmtHost = targetHost.includes(':') && !targetHost.startsWith('[') ? `[${targetHost}]` : targetHost;",
+	"      const authHdr = authUser ? ('Proxy-Authorization: Basic ' + Buffer.from(`${authUser}:${authPass}`).toString('base64') + '\\r\\n') : '';",
+	"      sock.write(`CONNECT ${fmtHost}:${targetPort} HTTP/1.1\\r\\nHost: ${fmtHost}:${targetPort}\\r\\nProxy-Connection: keep-alive\\r\\n${authHdr}\\r\\n`);",
+	"    });",
+	"    sock.on('data', (c) => {",
+	"      if (done) return;",
+	"      if (stage === 'hdr') {",
+	"        buf = buf.length ? Buffer.concat([buf, c]) : c;",
+	"        const idx = buf.indexOf('\\r\\n\\r\\n');",
+	"        if (idx === -1) { if (buf.length > 16384) fail(new Error('Proxy header overflow')); return; }",
+	"        const head = buf.subarray(0, idx).toString('utf8');",
+	"        const rest = buf.subarray(idx + 4);",
+	"        buf = Buffer.alloc(0);",
+	"        const statusLine = head.split('\\r\\n')[0] || '';",
+	"        if (!/^HTTP\\/1\\.[01]\\s+200\\b/i.test(statusLine)) return fail(new Error('Proxy rejected: ' + statusLine));",
+	"        sock.tunnelHandshakeDone = true;",
+	"        if (clientInitChunks.length) sock.write(Buffer.concat(clientInitChunks));",
+	"        if (rest.length > 0) {",
+	"          done = true; clearTimeout(timer); sock.removeAllListeners(); resolve({ sock, initialServerData: rest });",
+	"        } else {",
+	"          stage = 'banner';",
+	"        }",
+	"      } else {",
+	"        if (c.length > 0) {",
+	"          done = true; clearTimeout(timer); sock.removeAllListeners(); resolve({ sock, initialServerData: c });",
+	"        }",
+	"      }",
+	"    });",
+	"    sock.once('error', fail);",
+	"    sock.once('end', () => fail(new Error('Proxy closed before banner')));",
+	"    sock.once('close', () => fail(new Error('Proxy closed')));",
+	"  });",
+	"}",
+	"",
+	"function trySocks5Proxy() {",
+	"  return new Promise((resolve, reject) => {",
+	"    const sock = net.connect({ host: CFG.host, port: CFG.port });",
+	"    activeTrySock = sock;",
+	"    let done = false, stage = 'greet', buf = Buffer.alloc(0);",
+	"    const fail = (err) => { if (done) return; done = true; clearTimeout(timer); sock.removeAllListeners(); try { sock.destroy(); } catch {} reject(err); };",
+	"    const timer = setTimeout(() => fail(new Error('SOCKS5 timeout')), CFG.timeoutMs || 6000);",
+	"    const sendConnect = () => {",
+	"      const ipKind = net.isIP(targetHost);",
+	"      let addrBuf;",
+	"      if (ipKind === 4) {",
+	"        addrBuf = Buffer.from([0x01, ...targetHost.split('.').map((x) => Number(x))]);",
+	"      } else {",
+	"        const db = Buffer.from(targetHost, 'utf8');",
+	"        addrBuf = Buffer.concat([Buffer.from([0x03, db.length]), db]);",
+	"      }",
+	"      const portBuf = Buffer.from([(targetPort >> 8) & 0xff, targetPort & 0xff]);",
+	"      stage = 'req';",
+	"      sock.write(Buffer.concat([Buffer.from([0x05, 0x01, 0x00]), addrBuf, portBuf]));",
+	"    };",
+	"    sock.once('connect', () => {",
+	"      sock.write(authUser ? Buffer.from([0x05, 0x02, 0x00, 0x02]) : Buffer.from([0x05, 0x01, 0x00]));",
+	"    });",
+	"    sock.on('data', (c) => {",
+	"      if (done) return;",
+	"      if (stage === 'banner') {",
+	"        if (c.length > 0) { done = true; clearTimeout(timer); sock.removeAllListeners(); resolve({ sock, initialServerData: c }); }",
+	"        return;",
+	"      }",
+	"      buf = buf.length ? Buffer.concat([buf, c]) : c;",
+	"      while (!done) {",
+	"        if (stage === 'greet') {",
+	"          if (buf.length < 2) return;",
+	"          if (buf[0] !== 0x05) return fail(new Error('Bad SOCKS5 version'));",
+	"          const m = buf[1]; buf = buf.subarray(2);",
+	"          if (m === 0x00) { sendConnect(); }",
+	"          else if (m === 0x02 && authUser) {",
+	"            const ub = Buffer.from(authUser, 'utf8'), pb = Buffer.from(authPass, 'utf8');",
+	"            stage = 'auth';",
+	"            sock.write(Buffer.concat([Buffer.from([0x01, ub.length]), ub, Buffer.from([pb.length]), pb]));",
+	"          } else return fail(new Error('SOCKS5 auth unsupported'));",
+	"        } else if (stage === 'auth') {",
+	"          if (buf.length < 2) return;",
+	"          const ok = buf[1] === 0x00; buf = buf.subarray(2);",
+	"          if (!ok) return fail(new Error('SOCKS5 auth rejected'));",
+	"          sendConnect();",
+	"        } else if (stage === 'req') {",
+	"          if (buf.length < 5) return;",
+	"          if (buf[1] !== 0x00) return fail(new Error('SOCKS5 connect rejected: ' + buf[1]));",
+	"          const atyp = buf[3];",
+	"          const need = atyp === 1 ? 10 : atyp === 4 ? 22 : atyp === 3 ? (7 + buf[4]) : -1;",
+	"          if (need < 0) return fail(new Error('SOCKS5 bad atyp'));",
+	"          if (buf.length < need) return;",
+	"          const rest = buf.subarray(need); buf = Buffer.alloc(0);",
+	"          sock.tunnelHandshakeDone = true;",
+	"          if (clientInitChunks.length) sock.write(Buffer.concat(clientInitChunks));",
+	"          if (rest.length > 0) {",
+	"            done = true; clearTimeout(timer); sock.removeAllListeners(); resolve({ sock, initialServerData: rest });",
+	"            return;",
+	"          }",
+	"          stage = 'banner';",
+	"          return;",
+	"        } else return;",
+	"      }",
+	"    });",
+	"    sock.once('error', fail);",
+	"    sock.once('end', () => fail(new Error('SOCKS5 closed before banner')));",
+	"    sock.once('close', () => fail(new Error('SOCKS5 closed')));",
+	"  });",
+	"}",
+	"",
+	"function connectDirect() {",
+	"  return new Promise((resolve, reject) => {",
+	"    const sock = net.connect({ host: targetHost, port: targetPort });",
+	"    activeTrySock = sock;",
+	"    let done = false;",
+	"    const fail = (err) => { if (done) return; done = true; clearTimeout(timer); sock.removeAllListeners(); try { sock.destroy(); } catch {} reject(err); };",
+	"    const timer = setTimeout(() => fail(new Error('Direct connect timeout')), 28000);",
+	"    sock.once('connect', () => {",
+	"      done = true; clearTimeout(timer); sock.removeAllListeners();",
+	"      if (clientInitChunks.length) sock.write(Buffer.concat(clientInitChunks));",
+	"      clientInitChunks.length = 0;",
+	"      resolve({ sock, initialServerData: null });",
+	"    });",
+	"    sock.once('error', fail);",
+	"    sock.once('close', () => fail(new Error('Direct socket closed')));",
+	"  });",
+	"}",
+	"",
+	"(async () => {",
+	"  try {",
+	"    const res = CFG.protocol === 'socks5' ? await trySocks5Proxy() : await tryHttpProxy();",
+	"    clientInitChunks.length = 0;",
+	"    commitSocket(res.sock, res.initialServerData);",
+	"  } catch (proxyErr) {",
+	"    if (CFG.allowDirectFallback === false) {",
+	"      process.stderr.write((proxyErr && proxyErr.message ? proxyErr.message : String(proxyErr)) + '\\n');",
+	"      process.exit(1);",
+	"      return;",
+	"    }",
+	"    try {",
+	"      const direct = await connectDirect();",
+	"      commitSocket(direct.sock, direct.initialServerData);",
+	"    } catch (directErr) {",
+		"      process.stderr.write((directErr && directErr.message ? directErr.message : String(directErr)) + '\\n');",
+		"      process.exit(1);",
+		"    }",
+		"  }",
+		"})();"
+	].join('\n');
+}
+
+function createProxyBridgeHelper(proxyInfo, { nodeExe = process.execPath, allowDirectFallback = true, timeoutMs = 6000 } = {}) {
+	if (!proxyInfo || !proxyInfo.host || !proxyInfo.port) return null;
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-ssh-proxy-'));
+	const scriptFile = path.join(dir, 'bridge.js');
+	const cfgObj = {
+		protocol: proxyInfo.protocol || 'http',
+		host: proxyInfo.host,
+		port: Number(proxyInfo.port),
+		allowDirectFallback: allowDirectFallback !== false,
+		timeoutMs: Number(timeoutMs) || 6000
+	};
+	fs.writeFileSync(scriptFile, buildProxyBridgeSource(cfgObj), { mode: 0o700 });
+	const exeFwd = String(nodeExe).replace(/\\/g, '/');
+	const scriptFwd = scriptFile.replace(/\\/g, '/');
+	const proxyCommand = `"${exeFwd}" "${scriptFwd}" %h %p`;
+	const proxyAuth = proxyInfo.username ? `${proxyInfo.username}:${proxyInfo.password || ''}` : '';
+	return {
+		file: scriptFile,
+		proxyCommand,
+		proxyAuth,
+		proxyInfo,
+		cleanup() {
+			try { fs.rmSync(dir, { recursive: true, force: true }); } catch { }
+		}
+	};
+}
+
+function prepareSshProxyHelper(cfg, opts = {}) {
+	if (!cfg || cfg.useSystemProxy === false || opts.disableProxy === true) return null;
+	let host = '';
+	try {
+		host = normalizeSshTarget(cfg).host;
+	} catch {
+		return null;
+	}
+	if (!host) return null;
+	const proxyInfo = opts.proxyOverride || detectSystemProxyForHost(host);
+	if (!proxyInfo) return null;
+	return createProxyBridgeHelper(proxyInfo, {
+		nodeExe: opts.nodeExe || process.execPath,
+		allowDirectFallback: opts.allowDirectFallback !== false,
+		timeoutMs: opts.proxyTimeoutMs || 6000
+	});
+}
+
+function buildSshArgs(cfg, extra = [], { proxyCommand = '' } = {}) {
 	const { host, user, port } = normalizeSshTarget(cfg);
 	if (!host) throw new Error('请填写云服务器 IP 或域名');
 	const args = [
@@ -247,8 +655,13 @@ function buildSshArgs(cfg, extra = []) {
 		'-o', 'ServerAliveCountMax=10',
 		'-o', 'ConnectTimeout=30',
 		'-o', 'ConnectionAttempts=2',
-		'-o', 'TCPKeepAlive=yes'
+		'-o', 'TCPKeepAlive=yes',
+		'-o', 'IPQoS=none',
+		'-o', 'Compression=no'
 	];
+	if (proxyCommand) {
+		args.push('-o', `ProxyCommand=${proxyCommand}`);
+	}
 	if (cfg.sshAuthType === 'key') {
 		args.push('-o', 'BatchMode=yes');
 		if (cfg.sshKeyPath) {
@@ -264,10 +677,13 @@ function buildSshArgs(cfg, extra = []) {
 	return args;
 }
 
-function buildSshEnv(cfg, password, askpassFile) {
+function buildSshEnv(cfg, password, askpassFile, proxyAuth = '') {
 	const env = { ...process.env };
-	if (process.versions && process.versions.electron) {
-		env.ELECTRON_RUN_AS_NODE = '1';
+	env.ELECTRON_RUN_AS_NODE = '1';
+	if (proxyAuth) {
+		env.ALLDE_PROXY_AUTH = proxyAuth;
+	} else {
+		delete env.ALLDE_PROXY_AUTH;
 	}
 	if (cfg.sshAuthType !== 'key' && password && askpassFile) {
 		env.SSH_ASKPASS = askpassFile;
@@ -497,20 +913,22 @@ function openWindowsRdpSession({ host, rdpPort = 3389, user = 'Administrator', p
 	return { target, user: loginUser };
 }
 
-function runSshCommandOnce(cfg, password, remoteCommand, { stdinStream = null, onStdout = null, onStderr = null, timeoutMs = 180000 } = {}) {
+function runSshCommandOnce(cfg, password, remoteCommand, { stdinStream = null, onStdout = null, onStderr = null, timeoutMs = 180000, disableProxy = false } = {}) {
 	return new Promise((resolve, reject) => {
 		const sshExe = findSshBinary();
 		const useAskpass = cfg.sshAuthType !== 'key' && !!password;
 		const askpass = useAskpass ? createAskpassHelper() : null;
+		const proxyHelper = prepareSshProxyHelper(cfg, { disableProxy });
 		let args;
 		try {
-			args = buildSshArgs(cfg, ['-T']);
+			args = buildSshArgs(cfg, ['-T'], { proxyCommand: proxyHelper ? proxyHelper.proxyCommand : '' });
 		} catch (e) {
 			if (askpass) askpass.cleanup();
+			if (proxyHelper) proxyHelper.cleanup();
 			return reject(e);
 		}
 		args.push(remoteCommand);
-		const env = buildSshEnv(cfg, password, askpass ? askpass.file : '');
+		const env = buildSshEnv(cfg, password, askpass ? askpass.file : '', proxyHelper ? proxyHelper.proxyAuth : '');
 
 		const child = cp.spawn(sshExe, args, {
 			env,
@@ -526,6 +944,7 @@ function runSshCommandOnce(cfg, password, remoteCommand, { stdinStream = null, o
 			done = true;
 			clearTimeout(timer);
 			if (askpass) askpass.cleanup();
+			if (proxyHelper) proxyHelper.cleanup();
 			if (err) reject(err);
 			else resolve(res);
 		};
@@ -746,7 +1165,16 @@ const REMOTE_CHUNK_RECEIVER_B64 = Buffer.from([
 	"process.stdin.on('end',()=>{if(!finished){try{fs.closeSync(fd);}catch{}process.exit(44);}});"
 ].join('\n'), 'utf8').toString('base64');
 
-function runSingleFramedUploadAttempt({ archivePath, archiveSize, archiveSha256, spawnReceiver, chunkBytes = 1024 * 1024, chunkTimeoutMs = 75000, onProgressOffset = () => {} }) {
+function runSingleFramedUploadAttempt({
+	archivePath,
+	archiveSize,
+	archiveSha256,
+	spawnReceiver,
+	chunkBytes = 1024 * 1024,
+	initialChunkBytes = 0,
+	chunkTimeoutMs = 120000,
+	onProgressOffset = () => {}
+}) {
 	return new Promise((resolve, reject) => {
 		const session = spawnReceiver();
 		const { child, cleanup } = session;
@@ -760,7 +1188,9 @@ function runSingleFramedUploadAttempt({ archivePath, archiveSize, archiveSha256,
 			if (stepTimer) clearTimeout(stepTimer);
 			stepTimer = setTimeout(() => {
 				try { child.kill(); } catch { }
-				finish(new Error(`上传分块响应超时（${label}，${Math.round(ms / 1000)} 秒）`));
+				const err = new Error(`上传分块响应超时（${label}，${Math.round(ms / 1000)} 秒）`);
+				err.isChunkTimeout = true;
+				finish(err);
 			}, ms);
 			stepTimer.unref?.();
 		};
@@ -835,14 +1265,22 @@ function runSingleFramedUploadAttempt({ archivePath, archiveSize, archiveSha256,
 		(async () => {
 			let rfd = -1;
 			try {
-				const readyMatch = await awaitLine(/^OC_READY (\d+)$/, 45000, '握手就绪');
+				const readyMatch = await awaitLine(/^OC_READY (\d+)$/, 60000, '握手就绪');
 				let offset = Math.min(archiveSize, Math.max(0, Number(readyMatch[1]) || 0));
 				onProgressOffset(offset, true);
 
+				const maxChunk = Math.max(16 * 1024, Number(chunkBytes) || (1024 * 1024));
+				const minChunk = Math.min(maxChunk, 64 * 1024);
+				let curChunk = initialChunkBytes > 0
+					? Math.min(maxChunk, Math.max(minChunk, initialChunkBytes))
+					: Math.min(maxChunk, 128 * 1024);
+				const chunkSizesUsed = [];
+
 				rfd = fs.openSync(archivePath, 'r');
-				const readBuf = Buffer.allocUnsafe(chunkBytes);
+				const readBuf = Buffer.allocUnsafe(maxChunk);
 				while (offset < archiveSize) {
-					const len = Math.min(chunkBytes, archiveSize - offset);
+					const len = Math.min(curChunk, archiveSize - offset);
+					chunkSizesUsed.push(len);
 					let got = 0;
 					while (got < len) {
 						const n = fs.readSync(rfd, readBuf, got, len - got, offset + got);
@@ -851,22 +1289,30 @@ function runSingleFramedUploadAttempt({ archivePath, archiveSize, archiveSha256,
 					}
 					const slice = Buffer.from(readBuf.subarray(0, got));
 					const sha = crypto.createHash('sha256').update(slice).digest('hex');
+					const chunkStartedAt = Date.now();
 					await writeBuffer(Buffer.from(`CHUNK ${offset} ${got} ${sha}\n`, 'utf8'));
 					await writeBuffer(slice);
-					const ackMatch = await awaitLine(/^OC_ACK (\d+)$/, chunkTimeoutMs, `分块 ${Math.round(offset / 1048576)}MB`);
+					const ackMatch = await awaitLine(/^OC_ACK (\d+)$/, chunkTimeoutMs, `偏移 ${(offset / 1048576).toFixed(1)}MB 分块 ${Math.round(got / 1024)}KB`);
+					const chunkElapsedMs = Date.now() - chunkStartedAt;
 					const nextOffset = Number(ackMatch[1]);
 					if (nextOffset !== offset + got) {
 						throw new Error(`分块确认偏移异常：期望 ${offset + got}，实际 ${nextOffset}`);
 					}
 					offset = nextOffset;
 					onProgressOffset(offset, false);
+					// Adaptive congestion window: ramp up to 1 MiB on fast/proxied links, step down to 64 KiB on throttled WAN
+					if (chunkElapsedMs < 2000 && curChunk < maxChunk) {
+						curChunk = Math.min(maxChunk, curChunk * 2);
+					} else if (chunkElapsedMs > 12000 && curChunk > minChunk) {
+						curChunk = Math.max(minChunk, Math.floor(curChunk / 2));
+					}
 				}
 				fs.closeSync(rfd);
 				rfd = -1;
 				await writeBuffer(Buffer.from('DONE\n', 'utf8'));
 				child.stdin.end();
-				await awaitLine(/^OC_FILE_VERIFIED$/, 45000, '完整性校验');
-				finish(null, { ok: true, offset });
+				await awaitLine(/^OC_FILE_VERIFIED$/, 60000, '完整性校验');
+				finish(null, { ok: true, offset, chunkSizesUsed });
 			} catch (err) {
 				try { child.kill(); } catch { }
 				finish(err);
@@ -875,6 +1321,522 @@ function runSingleFramedUploadAttempt({ archivePath, archiveSize, archiveSha256,
 			}
 		})();
 	});
+}
+
+function buildCachedTgzArchive(sourceDir, cacheTag, keepNamesSet = null) {
+	const tarExe = findTarBinary();
+	const contentDigest = computeDirectoryContentDigest(sourceDir);
+	const cachePrefix = 'oc-cloud-pkgcache-';
+	const cachedArchiveName = `${cachePrefix}${cacheTag}-${contentDigest.slice(0, 24)}.tgz`;
+	const archivePath = path.join(os.tmpdir(), cachedArchiveName);
+	if (keepNamesSet) keepNamesSet.add(cachedArchiveName);
+	if (!fs.existsSync(archivePath) || fs.statSync(archivePath).size < 128) {
+		const tmpTgz = `${archivePath}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`;
+		try {
+			cp.execFileSync(tarExe, ['-czf', tmpTgz, '-C', sourceDir, '.'], { stdio: 'pipe', windowsHide: true });
+			fs.renameSync(tmpTgz, archivePath);
+		} finally {
+			try { fs.rmSync(tmpTgz, { force: true }); } catch { }
+		}
+	}
+	const archiveSize = fs.statSync(archivePath).size;
+	if (archiveSize < 128) throw new Error(`本地生成的云端部署压缩包异常为空 (${cacheTag})`);
+	const archiveSha256 = sha256FileSync(archivePath);
+	return { contentDigest, cachedArchiveName, archivePath, archiveSize, archiveSha256 };
+}
+
+function pruneLocalArchiveCache(keepNamesSet) {
+	const cachePrefix = 'oc-cloud-pkgcache-';
+	try {
+		for (const name of fs.readdirSync(os.tmpdir())) {
+			if (name.startsWith(cachePrefix) && (!keepNamesSet || !keepNamesSet.has(name))) {
+				try { fs.rmSync(path.join(os.tmpdir(), name), { force: true }); } catch { }
+			}
+		}
+	} catch { }
+}
+
+function makeDefaultSshReceiverSpawner({ cfg, password, targetKind, remoteDir, winDir, partName, archiveSize, archiveSha256, disableProxy = false }) {
+	const sshExe = findSshBinary();
+	const useAskpass = cfg.sshAuthType !== 'key' && !!password;
+	const askpass = useAskpass ? createAskpassHelper() : null;
+	const proxyHelper = prepareSshProxyHelper(cfg, { disableProxy });
+	let remoteCmd;
+	if (targetKind === 'windows') {
+		const recvPs = [
+			`$dir = ${psQuote(winDir)}`,
+			`$part = Join-Path $dir ${psQuote(partName)}`,
+			'$nodeBin = @((Join-Path $dir "node-runtime\\node.exe"), (Get-Command node.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue), "C:\\Program Files\\nodejs\\node.exe") | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1',
+			'if (-not $nodeBin) { throw "远端缺少 node.exe 接收组件" }',
+			`& $nodeBin -e "eval(Buffer.from('${REMOTE_CHUNK_RECEIVER_B64}','base64').toString('utf8'))" $part '${archiveSize}' '${archiveSha256}'`,
+			'exit $LASTEXITCODE'
+		].join('\n');
+		remoteCmd = encodePowerShellCommand(recvPs);
+	} else {
+		remoteCmd = [
+			'set -e',
+			'export PATH="/opt/allde-cloud/node-runtime/bin:$HOME/.allde-cloud/node-runtime/bin:$HOME/allde-cloud/node-runtime/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"',
+			`DIR=${shQuote(remoteDir)}`,
+			'NODE_BIN=$( [ -x "$DIR/node-runtime/bin/node" ] && echo "$DIR/node-runtime/bin/node" || command -v node )',
+			`exec "$NODE_BIN" -e "eval(Buffer.from('${REMOTE_CHUNK_RECEIVER_B64}','base64').toString('utf8'))" "$DIR/${partName}" '${archiveSize}' '${archiveSha256}'`
+		].join('\n');
+	}
+	let args;
+	try {
+		args = buildSshArgs(cfg, ['-T'], { proxyCommand: proxyHelper ? proxyHelper.proxyCommand : '' });
+	} catch (err) {
+		if (askpass) askpass.cleanup();
+		if (proxyHelper) proxyHelper.cleanup();
+		throw err;
+	}
+	args.push(remoteCmd);
+	const env = buildSshEnv(cfg, password, askpass ? askpass.file : '', proxyHelper ? proxyHelper.proxyAuth : '');
+	const child = cp.spawn(sshExe, args, { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+	return {
+		child,
+		cleanup: () => {
+			if (askpass) askpass.cleanup();
+			if (proxyHelper) proxyHelper.cleanup();
+		}
+	};
+}
+
+async function transferArchiveWithReconnects({
+	archivePath,
+	archiveSize,
+	archiveSha256,
+	partName,
+	labelPrefix = '',
+	cfg,
+	password,
+	targetKind,
+	remoteDir,
+	winDir,
+	chunkBytes = 1024 * 1024,
+	chunkTimeoutMs = 120000,
+	maxReconnects = 8,
+	onProgress = () => {},
+	customTransport = null
+}) {
+	const totalMb = (archiveSize / (1024 * 1024)).toFixed(1);
+	let lastKnownOffset = 0;
+	let reconnects = 0;
+	let nextInitialChunk = 0;
+	let lastAttemptResult = null;
+	let lastProgressEmitAt = 0;
+
+	while (true) {
+		const forceDirectRetry = !customTransport && reconnects >= 6 && lastKnownOffset === 0;
+		const spawnReceiver = () => {
+			if (customTransport && customTransport.spawnReceiver) {
+				return customTransport.spawnReceiver({ partName, archiveSize, archiveSha256, receiverB64: REMOTE_CHUNK_RECEIVER_B64 });
+			}
+			return makeDefaultSshReceiverSpawner({
+				cfg,
+				password,
+				targetKind,
+				remoteDir,
+				winDir,
+				partName,
+				archiveSize,
+				archiveSha256,
+				disableProxy: forceDirectRetry
+			});
+		};
+		try {
+			lastAttemptResult = await runSingleFramedUploadAttempt({
+				archivePath,
+				archiveSize,
+				archiveSha256,
+				spawnReceiver,
+				chunkBytes,
+				initialChunkBytes: nextInitialChunk,
+				chunkTimeoutMs,
+				onProgressOffset: (off, isInitial) => {
+					lastKnownOffset = off;
+					const pct = Math.min(100, Math.round((off / archiveSize) * 100));
+					const doneMb = (off / (1024 * 1024)).toFixed(1);
+					if (isInitial) {
+						if (off > 0 && off < archiveSize) {
+							onProgress(`  已定位远端${labelPrefix}断点：${doneMb} / ${totalMb} MB (${pct}%)，继续传输剩余分块...`);
+						}
+					} else {
+						const now = Date.now();
+						if (off >= archiveSize || now - lastProgressEmitAt >= 180) {
+							lastProgressEmitAt = now;
+							const prefix = labelPrefix ? `${labelPrefix} ` : '';
+							onProgress(`  [上传进度] ${prefix}${pct}% (${doneMb} / ${totalMb} MB)`);
+						}
+					}
+				}
+			});
+			return { reconnects, chunkSizesUsed: lastAttemptResult ? lastAttemptResult.chunkSizesUsed : [] };
+		} catch (err) {
+			const detail = String((err && err.stderr) || (err && err.message) || '');
+			if (/Permission denied|HOST IDENTIFICATION HAS CHANGED|Host key verification failed/i.test(detail)) {
+				throw new Error(formatSshFailure(err.exitCode || 255, detail, '', cfg));
+			}
+			if (err && err.isChunkTimeout) {
+				nextInitialChunk = 64 * 1024;
+			}
+			reconnects++;
+			if (reconnects > maxReconnects) {
+				throw err;
+			}
+			const savedMb = (lastKnownOffset / (1024 * 1024)).toFixed(1);
+			const rawReason = String((err && err.message) || detail || '').replace(/\s+/g, ' ').trim();
+			const shortReason = rawReason.length > 96 ? `${rawReason.slice(0, 96)}...` : rawReason;
+			onProgress(`  检测到网络抖动中断（已保存 ${savedMb} / ${totalMb} MB${shortReason ? '；' + shortReason : ''}），正在自动重连续传 (${reconnects}/${maxReconnects})...`);
+			await new Promise((r) => setTimeout(r, Math.min(5000, 1200 * reconnects)));
+		}
+	}
+}
+
+const WINDOWS_UNTAR_INLINE_JS = "const fs=require('fs'),p=require('path'),z=require('zlib');const b=z.gunzipSync(fs.readFileSync(process.argv[1]));const out=process.argv[2];let o=0,longName='';while(o+512<=b.length){const h=b.subarray(o,o+512);if(h.every(x=>x===0))break;const read=(s,l)=>h.subarray(s,s+l).toString('utf8').replace(/\\0.*$/,'');const rawName=read(0,100),pfx=read(345,155),type=String.fromCharCode(h[156]);const sz=parseInt(read(124,12).trim(),8)||0;o+=512;const data=b.subarray(o,o+sz);o+=Math.ceil(sz/512)*512;if(type==='L'){longName=data.toString('utf8').replace(/\\0.*$/,'');continue;}if(type==='x'||type==='g'){const m=/path=([^\\n]+)/.exec(data.toString('utf8'));if(m)longName=m[1];continue;}let name=(longName||(pfx?pfx+'/'+rawName:rawName)).replace(/^\\.\\//,'');longName='';if(!name||name.includes('..'))continue;const dst=p.resolve(out,name);if(!dst.toLowerCase().startsWith(p.resolve(out).toLowerCase()+p.sep))continue;if(type==='5'){fs.mkdirSync(dst,{recursive:true});}else if(type==='0'||type==='\\0'){fs.mkdirSync(p.dirname(dst),{recursive:true});fs.writeFileSync(dst,data);}}";
+
+async function uploadSplitLayersOverSsh({
+	stageDir,
+	reaSubDir,
+	cfg,
+	password,
+	targetKind,
+	remoteDir,
+	remoteDataDir,
+	winDir = '',
+	winData = '',
+	onProgress = () => {},
+	beforeUpload = null,
+	chunkBytes = 1024 * 1024,
+	chunkTimeoutMs = 120000,
+	maxReconnects = 8,
+	customTransport = null
+}) {
+	const reaTempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-cloud-rea-'));
+	const reaStageTarget = path.join(reaTempDir, 'rea-backend');
+	fs.renameSync(reaSubDir, reaStageTarget);
+
+	const keepCacheNames = new Set();
+	let corePkg = null;
+	let reaPkg = null;
+	let coreDone = false;
+	let reaDone = false;
+
+	try {
+		corePkg = buildCachedTgzArchive(stageDir, 'core', keepCacheNames);
+		reaPkg = buildCachedTgzArchive(reaStageTarget, 'rea', keepCacheNames);
+		pruneLocalArchiveCache(keepCacheNames);
+
+		const corePart = `.allde-upload-core-${corePkg.archiveSha256.slice(0, 16)}.tgz.part`;
+		const reaPart = `.allde-upload-rea-${reaPkg.archiveSha256.slice(0, 16)}.tgz.part`;
+		const coreMb = (corePkg.archiveSize / (1024 * 1024)).toFixed(1);
+		const reaMb = (reaPkg.archiveSize / (1024 * 1024)).toFixed(1);
+
+		if (beforeUpload) await beforeUpload();
+
+		const execRemote = customTransport
+			? customTransport.runCommand
+			: (cmd, opts) => runSshCommand(cfg, password, cmd, opts);
+
+		// 1. Single SSH round-trip checks both core & rea-backend digests and cleans unrelated .part files
+		let coreUpToDate = false;
+		let reaUpToDate = false;
+		if (targetKind === 'windows') {
+			const prePs = [
+				`$dir = ${psQuote(winDir)}; $data = ${psQuote(winData)}`,
+				'New-Item -ItemType Directory -Force -Path $dir, $data | Out-Null',
+				`Get-ChildItem -LiteralPath $dir -Filter ".allde-upload-*.tgz.part" -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne ${psQuote(corePart)} -and $_.Name -ne ${psQuote(reaPart)} } | Remove-Item -Force -ErrorAction SilentlyContinue`,
+				'$coreOk = 0; $reaOk = 0',
+				'$coreShaFile = Join-Path $dir ".allde-core-sha256"',
+				'if ((Test-Path -LiteralPath $coreShaFile) -and (Test-Path -LiteralPath (Join-Path $dir "server.cjs")) -and (Test-Path -LiteralPath (Join-Path $dir "lib\\env-sync.cjs")) -and (Test-Path -LiteralPath (Join-Path $dir "extensions\\allde\\dist\\extension.js"))) {',
+				`  if ((Get-Content -LiteralPath $coreShaFile -Raw).Trim().ToLower() -eq '${corePkg.contentDigest}') { $coreOk = 1 }`,
+				'}',
+				'$reaShaFile = Join-Path $dir ".allde-rea-sha256"',
+				'if ((Test-Path -LiteralPath $reaShaFile) -and (Test-Path -LiteralPath (Join-Path $dir "extensions\\allde\\defaults\\rea-backend\\catalog.json"))) {',
+				`  if ((Get-Content -LiteralPath $reaShaFile -Raw).Trim().ToLower() -eq '${reaPkg.contentDigest}') { $reaOk = 1 }`,
+				'}',
+				'Write-Output ("OC_LAYER_STATUS CORE=" + $coreOk + " REA=" + $reaOk)'
+			].join('\n');
+			const pre = await execRemote(encodePowerShellCommand(prePs), { timeoutMs: 45000, retries: 1 });
+			const m = /OC_LAYER_STATUS CORE=(\d) REA=(\d)/.exec(pre.stdout);
+			if (m) { coreUpToDate = m[1] === '1'; reaUpToDate = m[2] === '1'; }
+		} else {
+			const preSh = [
+				'set -e',
+				`dir=${shQuote(remoteDir)}; data=${shQuote(remoteDataDir)}`,
+				'mkdir -p "$dir" "$data"',
+				'cd "$dir"',
+				`for f in .allde-upload-*.tgz.part; do [ -e "$f" ] && [ "$f" != ${shQuote(corePart)} ] && [ "$f" != ${shQuote(reaPart)} ] && rm -f "$f" || true; done`,
+				'CORE_OK=0; REA_OK=0',
+				`if [ -f .allde-core-sha256 ] && [ "$(tr -d ' \\r\\n' <.allde-core-sha256)" = ${shQuote(corePkg.contentDigest)} ] && [ -s server.cjs ] && [ -s lib/env-sync.cjs ] && [ -s extensions/allde/dist/extension.js ]; then CORE_OK=1; fi`,
+				`if [ -f .allde-rea-sha256 ] && [ "$(tr -d ' \\r\\n' <.allde-rea-sha256)" = ${shQuote(reaPkg.contentDigest)} ] && [ -s extensions/allde/defaults/rea-backend/catalog.json ]; then REA_OK=1; fi`,
+				'echo "OC_LAYER_STATUS CORE=$CORE_OK REA=$REA_OK"'
+			].join('\n');
+			const pre = await execRemote(preSh, { timeoutMs: 45000, retries: 1 });
+			const m = /OC_LAYER_STATUS CORE=(\d) REA=(\d)/.exec(pre.stdout);
+			if (m) { coreUpToDate = m[1] === '1'; reaUpToDate = m[2] === '1'; }
+		}
+
+		if (coreUpToDate && reaUpToDate) {
+			coreDone = true;
+			reaDone = true;
+			onProgress('  远端核心服务包与 AI 运行库均已是最新版本（内容哈希一致），跳过重复上传。');
+			return {
+				skipped: true,
+				coreSkipped: true,
+				reaSkipped: true,
+				coreDigest: corePkg.contentDigest,
+				reaDigest: reaPkg.contentDigest,
+				reconnects: 0
+			};
+		}
+
+		let totalReconnects = 0;
+
+		// 2. Upload & swap Core layer (~3.8 MB) if changed, preserving existing rea-backend in-place
+		if (coreUpToDate) {
+			coreDone = true;
+		} else {
+			if (reaUpToDate) {
+				onProgress(`  远端 AI 运行库层（${reaMb} MB）已命中缓存免重传，仅增量上传核心服务包（约 ${coreMb} MB）...`);
+			} else {
+				onProgress(`  正在分层上传 [1/2] 核心服务包（约 ${coreMb} MB，128 KB 起步自适应断点续传）...`);
+			}
+			const coreTransfer = await transferArchiveWithReconnects({
+				archivePath: corePkg.archivePath,
+				archiveSize: corePkg.archiveSize,
+				archiveSha256: corePkg.archiveSha256,
+				partName: corePart,
+				labelPrefix: '核心服务包',
+				cfg,
+				password,
+				targetKind,
+				remoteDir,
+				winDir,
+				chunkBytes,
+				chunkTimeoutMs,
+				maxReconnects,
+				onProgress,
+				customTransport
+			});
+			totalReconnects += coreTransfer.reconnects;
+
+			if (targetKind === 'windows') {
+				const swapCorePs = [
+					`$dir = ${psQuote(winDir)}; $data = ${psQuote(winData)}`,
+					`$tgz = Join-Path $dir ${psQuote(corePart)}`,
+					'$stamp = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds().ToString() + "-" + $PID',
+					'$stage = Join-Path $dir (".allde-stage-" + $stamp)',
+					'$old = Join-Path $dir (".allde-previous-" + $stamp)',
+					'try {',
+					'  if (-not (Test-Path -LiteralPath $tgz) -or (Get-Item -LiteralPath $tgz).Length -lt 128) { throw "远端核心服务包文件缺失" }',
+					'  New-Item -ItemType Directory -Force -Path $stage | Out-Null',
+					'  if (Get-Command tar.exe -ErrorAction SilentlyContinue) {',
+					'    & tar.exe -xzf $tgz -C $stage',
+					'    if ($LASTEXITCODE -ne 0) { throw "tar 解压核心包失败 ($LASTEXITCODE)" }',
+					'  } else {',
+					'    $nodeEx = @((Join-Path $dir "node-runtime\\node.exe"), (Get-Command node.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue), "C:\\Program Files\\nodejs\\node.exe") | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1',
+					'    if (-not $nodeEx) { throw "缺少 tar.exe 且未找到 node.exe" }',
+					`    $untarJs = "${WINDOWS_UNTAR_INLINE_JS.replace(/"/g, '`"')}"`,
+					'    & $nodeEx -e $untarJs $tgz $stage',
+					'    if ($LASTEXITCODE -ne 0) { throw "Node 解压核心包失败 ($LASTEXITCODE)" }',
+					'  }',
+					'  foreach ($req in @("server.cjs", "lib\\env-sync.cjs", "extensions\\allde\\dist\\extension.js")) {',
+					'    if (-not (Test-Path -LiteralPath (Join-Path $stage $req))) { throw ("核心包缺少关键文件: " + $req) }',
+					'  }',
+					'  foreach ($pf in @((Join-Path $data "vscode-server.pid"), (Join-Path $data "cloud-server.pid"))) {',
+					'    if (Test-Path -LiteralPath $pf) { try { $kpid = [int](Get-Content -LiteralPath $pf -Raw).Trim(); if ($kpid -gt 0) { & taskkill.exe /F /T /PID $kpid 2>$null | Out-Null }; Remove-Item -LiteralPath $pf -Force -ErrorAction SilentlyContinue } catch {} }',
+					'  }',
+					'  $existingRea = Join-Path $dir "extensions\\allde\\defaults\\rea-backend"',
+					'  if (Test-Path -LiteralPath $existingRea) {',
+					'    $stageDefaults = Join-Path $stage "extensions\\allde\\defaults"',
+					'    New-Item -ItemType Directory -Force -Path $stageDefaults | Out-Null',
+					'    $stageRea = Join-Path $stageDefaults "rea-backend"',
+					'    Remove-Item -LiteralPath $stageRea -Recurse -Force -ErrorAction SilentlyContinue',
+					'    Move-Item -LiteralPath $existingRea -Destination $stageRea -Force',
+					'  }',
+					'  Get-ChildItem -LiteralPath $dir -Directory -Filter ".allde-previous-*" -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue',
+					'  New-Item -ItemType Directory -Force -Path (Join-Path $dir "extensions"), (Join-Path $old "extensions") | Out-Null',
+					'  foreach ($part in @("lib", "extensions\\allde", "desktop-build.txt", "desktop-built-at.txt", "server.cjs")) {',
+					'    $cur = Join-Path $dir $part; $st = Join-Path $stage $part; $bk = Join-Path $old $part',
+					'    if (Test-Path -LiteralPath $cur) { Move-Item -LiteralPath $cur -Destination $bk -Force }',
+					'    if (Test-Path -LiteralPath $st) { Move-Item -LiteralPath $st -Destination $cur -Force }',
+					'  }',
+					'  Get-ChildItem -LiteralPath $stage -File | ForEach-Object { Move-Item -LiteralPath $_.FullName -Destination (Join-Path $dir $_.Name) -Force }',
+					`  [IO.File]::WriteAllText((Join-Path $dir ".allde-core-sha256"), "${corePkg.contentDigest}", [Text.UTF8Encoding]::new($false))`,
+					'  Remove-Item -LiteralPath (Join-Path $dir ".allde-bundle-sha256") -Force -ErrorAction SilentlyContinue',
+					'  Write-Output "OC_CORE_SWAP_OK"',
+					'} finally {',
+					'  Remove-Item -LiteralPath $tgz -Force -ErrorAction SilentlyContinue',
+					'  Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue',
+					'}'
+				].join('\n');
+				const extRes = await execRemote(encodePowerShellCommand(swapCorePs), { timeoutMs: 180000, retries: 1 });
+				if (!extRes.stdout.includes('OC_CORE_SWAP_OK')) {
+					throw new Error(`Windows 核心服务包解压未确认成功：${extRes.stderr}`);
+				}
+			} else {
+				const swapCoreSh = [
+					'set -eu',
+					`dir=${shQuote(remoteDir)}`,
+					`mkdir -p "$dir" ${shQuote(remoteDataDir)}`,
+					'cd "$dir"',
+					'rmdir .allde-install-lock 2>/dev/null || true; mkdir .allde-install-lock',
+					`trap 'rmdir .allde-install-lock 2>/dev/null || :' EXIT`,
+					`tgz=${shQuote(corePart)}`,
+					'test -s "$tgz" || exit 39',
+					'stage=$(mktemp -d ./.allde-stage.XXXXXX)',
+					'chmod 755 "$stage" 2>/dev/null || true',
+					'tar -xzf "$tgz" -C "$stage"',
+					'test -s "$stage/server.cjs" && test -s "$stage/lib/env-sync.cjs" && test -s "$stage/extensions/allde/dist/extension.js" || { rm -rf "$stage"; exit 40; }',
+					'if [ -d extensions/allde/defaults/rea-backend ]; then',
+					'  mkdir -p "$stage/extensions/allde/defaults"',
+					'  rm -rf "$stage/extensions/allde/defaults/rea-backend" 2>/dev/null || true',
+					'  mv extensions/allde/defaults/rea-backend "$stage/extensions/allde/defaults/rea-backend"',
+					'fi',
+					'rm -rf ./.allde-previous.* 2>/dev/null || true',
+					'old=$(mktemp -d ./.allde-previous.XXXXXX)',
+					'mkdir -p extensions "$old/extensions"',
+					'for part in lib extensions/allde desktop-build.txt desktop-built-at.txt server.cjs; do',
+					'  if [ -e "$part" ]; then mv "$part" "$old/$part"; fi',
+					'  if [ -e "$stage/$part" ]; then mv "$stage/$part" "$part"; fi',
+					'done',
+					'for item in "$stage"/*; do if [ -f "$item" ]; then mv "$item" ./; fi; done',
+					`printf '%s\\n' ${shQuote(corePkg.contentDigest)} >.allde-core-sha256`,
+					'rm -f "$tgz" .allde-bundle-sha256',
+					'rm -rf "$stage" 2>/dev/null || :',
+					'echo OC_CORE_SWAP_OK'
+				].join('\n');
+				const extRes = await execRemote(swapCoreSh, { timeoutMs: 180000, retries: 1 });
+				if (!extRes.stdout.includes('OC_CORE_SWAP_OK')) {
+					throw new Error(`核心服务包解压未确认成功：${extRes.stderr}`);
+				}
+			}
+			coreDone = true;
+		}
+
+		// 3. Upload & swap Rea-backend layer (~16.7 MB) ONLY on first install or when rea-backend changes
+		if (reaUpToDate) {
+			reaDone = true;
+		} else {
+			if (coreUpToDate) {
+				onProgress(`  远端核心服务包已命中缓存，正在续传 [2/2] AI 运行库层（约 ${reaMb} MB）...`);
+			} else {
+				onProgress(`  核心服务包已部署，正在上传 [2/2] AI 运行库层（约 ${reaMb} MB，首次完成后后续更新免重传）...`);
+			}
+			const reaTransfer = await transferArchiveWithReconnects({
+				archivePath: reaPkg.archivePath,
+				archiveSize: reaPkg.archiveSize,
+				archiveSha256: reaPkg.archiveSha256,
+				partName: reaPart,
+				labelPrefix: 'AI 运行库',
+				cfg,
+				password,
+				targetKind,
+				remoteDir,
+				winDir,
+				chunkBytes,
+				chunkTimeoutMs,
+				maxReconnects,
+				onProgress,
+				customTransport
+			});
+			totalReconnects += reaTransfer.reconnects;
+
+			if (targetKind === 'windows') {
+				const swapReaPs = [
+					`$dir = ${psQuote(winDir)}; $data = ${psQuote(winData)}`,
+					`$tgz = Join-Path $dir ${psQuote(reaPart)}`,
+					'$stamp = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds().ToString() + "-" + $PID',
+					'$stage = Join-Path $dir (".allde-rea-stage-" + $stamp)',
+					'try {',
+					'  if (-not (Test-Path -LiteralPath $tgz) -or (Get-Item -LiteralPath $tgz).Length -lt 128) { throw "远端 AI 运行库包缺失" }',
+					'  New-Item -ItemType Directory -Force -Path $stage | Out-Null',
+					'  if (Get-Command tar.exe -ErrorAction SilentlyContinue) {',
+					'    & tar.exe -xzf $tgz -C $stage',
+					'    if ($LASTEXITCODE -ne 0) { throw "tar 解压运行库失败 ($LASTEXITCODE)" }',
+					'  } else {',
+					'    $nodeEx = @((Join-Path $dir "node-runtime\\node.exe"), (Get-Command node.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue), "C:\\Program Files\\nodejs\\node.exe") | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1',
+					'    if (-not $nodeEx) { throw "缺少 tar.exe 且未找到 node.exe" }',
+					`    $untarJs = "${WINDOWS_UNTAR_INLINE_JS.replace(/"/g, '`"')}"`,
+					'    & $nodeEx -e $untarJs $tgz $stage',
+					'    if ($LASTEXITCODE -ne 0) { throw "Node 解压运行库失败 ($LASTEXITCODE)" }',
+					'  }',
+					'  if (-not (Test-Path -LiteralPath (Join-Path $stage "catalog.json"))) { throw "AI 运行库缺少 catalog.json" }',
+					'  foreach ($pf in @((Join-Path $data "vscode-server.pid"), (Join-Path $data "cloud-server.pid"))) {',
+					'    if (Test-Path -LiteralPath $pf) { try { $kpid = [int](Get-Content -LiteralPath $pf -Raw).Trim(); if ($kpid -gt 0) { & taskkill.exe /F /T /PID $kpid 2>$null | Out-Null }; Remove-Item -LiteralPath $pf -Force -ErrorAction SilentlyContinue } catch {} }',
+					'  }',
+					'  $defaultsDir = Join-Path $dir "extensions\\allde\\defaults"',
+					'  New-Item -ItemType Directory -Force -Path $defaultsDir | Out-Null',
+					'  $dstRea = Join-Path $defaultsDir "rea-backend"',
+					'  if (Test-Path -LiteralPath $dstRea) { Remove-Item -LiteralPath $dstRea -Recurse -Force }',
+					'  Move-Item -LiteralPath $stage -Destination $dstRea -Force',
+					`  [IO.File]::WriteAllText((Join-Path $dir ".allde-rea-sha256"), "${reaPkg.contentDigest}", [Text.UTF8Encoding]::new($false))`,
+					'  Write-Output "OC_REA_SWAP_OK"',
+					'} finally {',
+					'  Remove-Item -LiteralPath $tgz -Force -ErrorAction SilentlyContinue',
+					'  if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }',
+					'}'
+				].join('\n');
+				const extRes = await execRemote(encodePowerShellCommand(swapReaPs), { timeoutMs: 180000, retries: 1 });
+				if (!extRes.stdout.includes('OC_REA_SWAP_OK')) {
+					throw new Error(`Windows AI 运行库解压未确认成功：${extRes.stderr}`);
+				}
+			} else {
+				const swapReaSh = [
+					'set -eu',
+					`dir=${shQuote(remoteDir)}`,
+					'cd "$dir"',
+					'rmdir .allde-install-lock 2>/dev/null || true; mkdir .allde-install-lock',
+					`trap 'rmdir .allde-install-lock 2>/dev/null || :' EXIT`,
+					`tgz=${shQuote(reaPart)}`,
+					'test -s "$tgz" || exit 39',
+					'stage=$(mktemp -d ./.allde-rea-stage.XXXXXX)',
+					'chmod 755 "$stage" 2>/dev/null || true',
+					'tar -xzf "$tgz" -C "$stage"',
+					'test -s "$stage/catalog.json" || { rm -rf "$stage"; exit 40; }',
+					'mkdir -p extensions/allde/defaults',
+					'if [ -e extensions/allde/defaults/rea-backend ]; then',
+					'  prev=$(mktemp -d ./.allde-rea-prev.XXXXXX)',
+					'  mv extensions/allde/defaults/rea-backend "$prev/rea-backend"',
+					'  rm -rf "$prev" 2>/dev/null || true',
+					'fi',
+					'mv "$stage" extensions/allde/defaults/rea-backend',
+					`printf '%s\\n' ${shQuote(reaPkg.contentDigest)} >.allde-rea-sha256`,
+					'rm -f "$tgz"',
+					'echo OC_REA_SWAP_OK'
+				].join('\n');
+				const extRes = await execRemote(swapReaSh, { timeoutMs: 180000, retries: 1 });
+				if (!extRes.stdout.includes('OC_REA_SWAP_OK')) {
+					throw new Error(`AI 运行库解压未确认成功：${extRes.stderr}`);
+				}
+			}
+			reaDone = true;
+		}
+
+		onProgress('上传与原子解压完成。');
+		return {
+			skipped: false,
+			coreSkipped: coreUpToDate,
+			reaSkipped: reaUpToDate,
+			coreDigest: corePkg.contentDigest,
+			reaDigest: reaPkg.contentDigest,
+			reconnects: totalReconnects
+		};
+	} finally {
+		// Restore reaSubDir back into stageDir if stageDir still exists so callers inspecting stageDir stay consistent
+		try {
+			if (fs.existsSync(reaStageTarget) && fs.existsSync(path.dirname(reaSubDir)) && !fs.existsSync(reaSubDir)) {
+				fs.renameSync(reaStageTarget, reaSubDir);
+			}
+		} catch { }
+		try { fs.rmSync(reaTempDir, { recursive: true, force: true }); } catch { }
+		if (corePkg && (coreDone || customTransport)) {
+			try { fs.rmSync(corePkg.archivePath, { force: true }); } catch { }
+		}
+		if (reaPkg && (reaDone || customTransport)) {
+			try { fs.rmSync(reaPkg.archivePath, { force: true }); } catch { }
+		}
+	}
 }
 
 async function uploadBundleResumableOverSsh({
@@ -889,36 +1851,41 @@ async function uploadBundleResumableOverSsh({
 	onProgress = () => {},
 	beforeUpload = null,
 	chunkBytes = 1024 * 1024,
+	chunkTimeoutMs = 120000,
 	maxReconnects = 8,
+	splitLayers = undefined,
 	customTransport = null
 }) {
-	const tarExe = findTarBinary();
-	const contentDigest = computeDirectoryContentDigest(stageDir);
-	const cachePrefix = 'oc-cloud-pkgcache-';
-	const cachedArchiveName = `${cachePrefix}${contentDigest.slice(0, 24)}.tgz`;
-	const archivePath = path.join(os.tmpdir(), cachedArchiveName);
+	const reaSubDir = path.join(stageDir, 'extensions', 'allde', 'defaults', 'rea-backend');
+	const useSplitLayers = splitLayers !== undefined
+		? Boolean(splitLayers)
+		: (!customTransport && fs.existsSync(path.join(reaSubDir, 'catalog.json')));
+	if (useSplitLayers && fs.existsSync(reaSubDir)) {
+		return uploadSplitLayersOverSsh({
+			stageDir,
+			reaSubDir,
+			cfg,
+			password,
+			targetKind,
+			remoteDir,
+			remoteDataDir,
+			winDir,
+			winData,
+			onProgress,
+			beforeUpload,
+			chunkBytes,
+			chunkTimeoutMs,
+			maxReconnects,
+			customTransport
+		});
+	}
+
+	const keepCache = new Set();
+	const pkg = buildCachedTgzArchive(stageDir, 'full', keepCache);
+	pruneLocalArchiveCache(keepCache);
+	const { contentDigest, archivePath, archiveSize, archiveSha256 } = pkg;
 	let uploadCompleted = false;
 	try {
-		// Prune stale local cached archives so %TEMP% stays clean while preserving identical-content resume across retries
-		try {
-			for (const name of fs.readdirSync(os.tmpdir())) {
-				if (name.startsWith(cachePrefix) && name !== cachedArchiveName) {
-					try { fs.rmSync(path.join(os.tmpdir(), name), { force: true }); } catch { }
-				}
-			}
-		} catch { }
-		if (!fs.existsSync(archivePath) || fs.statSync(archivePath).size < 256) {
-			const tmpTgz = `${archivePath}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`;
-			try {
-				cp.execFileSync(tarExe, ['-czf', tmpTgz, '-C', stageDir, '.'], { stdio: 'pipe', windowsHide: true });
-				fs.renameSync(tmpTgz, archivePath);
-			} finally {
-				try { fs.rmSync(tmpTgz, { force: true }); } catch { }
-			}
-		}
-		const archiveSize = fs.statSync(archivePath).size;
-		if (archiveSize < 256) throw new Error('本地生成的云端部署压缩包异常为空');
-		const archiveSha256 = sha256FileSync(archivePath);
 		const totalMb = (archiveSize / (1024 * 1024)).toFixed(1);
 		const partName = `.allde-upload-${archiveSha256.slice(0, 16)}.tgz.part`;
 
@@ -944,7 +1911,7 @@ async function uploadBundleResumableOverSsh({
 			if (pre.stdout.includes('OC_BUNDLE_UP_TO_DATE')) {
 				uploadCompleted = true;
 				onProgress('  远端部署包已是最新版本（内容哈希一致），跳过重复上传。');
-				return { skipped: true, contentDigest, archiveSha256, archiveSize };
+				return { skipped: true, contentDigest, archiveSha256, archiveSize, reconnects: 0 };
 			}
 		} else {
 			const preSh = [
@@ -962,85 +1929,30 @@ async function uploadBundleResumableOverSsh({
 			if (pre.stdout.includes('OC_BUNDLE_UP_TO_DATE')) {
 				uploadCompleted = true;
 				onProgress('  远端部署包已是最新版本（内容哈希一致），跳过重复上传。');
-				return { skipped: true, contentDigest, archiveSha256, archiveSize };
+				return { skipped: true, contentDigest, archiveSha256, archiveSize, reconnects: 0 };
 			}
 		}
 
-		onProgress(`  压缩后传输大小约 ${totalMb} MB（启用 1 MB 分块校验与断点续传）...`);
+		onProgress(`  压缩后传输大小约 ${totalMb} MB（启用 128 KB 起步自适应分块校验与断点续传）...`);
 
-		// 2. Windowed 1 MiB ACK-paced upload with automatic resume on transient WAN drops
-		const spawnReceiver = () => {
-			if (customTransport && customTransport.spawnReceiver) {
-				return customTransport.spawnReceiver({ partName, archiveSize, archiveSha256, receiverB64: REMOTE_CHUNK_RECEIVER_B64 });
-			}
-			const sshExe = findSshBinary();
-			const useAskpass = cfg.sshAuthType !== 'key' && !!password;
-			const askpass = useAskpass ? createAskpassHelper() : null;
-			let remoteCmd;
-			if (targetKind === 'windows') {
-				const recvPs = [
-					`$dir = ${psQuote(winDir)}`,
-					`$part = Join-Path $dir ${psQuote(partName)}`,
-					'$nodeBin = @((Join-Path $dir "node-runtime\\node.exe"), (Get-Command node.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue), "C:\\Program Files\\nodejs\\node.exe") | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1',
-					'if (-not $nodeBin) { throw "远端缺少 node.exe 接收组件" }',
-					`& $nodeBin -e "eval(Buffer.from('${REMOTE_CHUNK_RECEIVER_B64}','base64').toString('utf8'))" $part '${archiveSize}' '${archiveSha256}'`,
-					'exit $LASTEXITCODE'
-				].join('\n');
-				remoteCmd = encodePowerShellCommand(recvPs);
-			} else {
-				remoteCmd = [
-					'set -e',
-					'export PATH="/opt/allde-cloud/node-runtime/bin:$HOME/.allde-cloud/node-runtime/bin:$HOME/allde-cloud/node-runtime/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"',
-					`DIR=${shQuote(remoteDir)}`,
-					'NODE_BIN=$( [ -x "$DIR/node-runtime/bin/node" ] && echo "$DIR/node-runtime/bin/node" || command -v node )',
-					`exec "$NODE_BIN" -e "eval(Buffer.from('${REMOTE_CHUNK_RECEIVER_B64}','base64').toString('utf8'))" "$DIR/${partName}" '${archiveSize}' '${archiveSha256}'`
-				].join('\n');
-			}
-			const args = buildSshArgs(cfg, ['-T']);
-			args.push(remoteCmd);
-			const env = buildSshEnv(cfg, password, askpass ? askpass.file : '');
-			const child = cp.spawn(sshExe, args, { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
-			return { child, cleanup: () => { if (askpass) askpass.cleanup(); } };
-		};
-
-		let lastKnownOffset = 0;
-		let reconnects = 0;
-		while (true) {
-			try {
-				await runSingleFramedUploadAttempt({
-					archivePath,
-					archiveSize,
-					archiveSha256,
-					spawnReceiver,
-					chunkBytes,
-					onProgressOffset: (off, isInitial) => {
-						lastKnownOffset = off;
-						const pct = Math.min(100, Math.round((off / archiveSize) * 100));
-						const doneMb = (off / (1024 * 1024)).toFixed(1);
-						if (isInitial) {
-							if (off > 0 && off < archiveSize) {
-								onProgress(`  已定位远端断点：${doneMb} / ${totalMb} MB (${pct}%)，继续传输剩余分块...`);
-							}
-						} else {
-							onProgress(`  [上传进度] ${pct}% (${doneMb} / ${totalMb} MB)`);
-						}
-					}
-				});
-				break;
-			} catch (err) {
-				const detail = String((err && err.stderr) || (err && err.message) || '');
-				if (/Permission denied|HOST IDENTIFICATION HAS CHANGED|Host key verification failed/i.test(detail)) {
-					throw new Error(formatSshFailure(err.exitCode || 255, detail, '', cfg));
-				}
-				reconnects++;
-				if (reconnects > maxReconnects) {
-					throw err;
-				}
-				const savedMb = (lastKnownOffset / (1024 * 1024)).toFixed(1);
-				onProgress(`  检测到网络抖动中断（已保存 ${savedMb} / ${totalMb} MB），正在自动重连续传 (${reconnects}/${maxReconnects})...`);
-				await new Promise((r) => setTimeout(r, Math.min(5000, 1200 * reconnects)));
-			}
-		}
+		// 2. Adaptive ACK-paced upload with automatic resume on transient WAN drops
+		const { reconnects, chunkSizesUsed } = await transferArchiveWithReconnects({
+			archivePath,
+			archiveSize,
+			archiveSha256,
+			partName,
+			labelPrefix: '',
+			cfg,
+			password,
+			targetKind,
+			remoteDir,
+			winDir,
+			chunkBytes,
+			chunkTimeoutMs,
+			maxReconnects,
+			onProgress,
+			customTransport
+		});
 
 		// 3. Atomic remote extraction, verification & previous-backup rotation
 		if (targetKind === 'windows') {
@@ -1051,7 +1963,7 @@ async function uploadBundleResumableOverSsh({
 				'$stage = Join-Path $dir (".allde-stage-" + $stamp)',
 				'$old = Join-Path $dir (".allde-previous-" + $stamp)',
 				'try {',
-				'  if (-not (Test-Path -LiteralPath $tgz) -or (Get-Item -LiteralPath $tgz).Length -lt 256) { throw "远端部署包文件缺失" }',
+				'  if (-not (Test-Path -LiteralPath $tgz) -or (Get-Item -LiteralPath $tgz).Length -lt 128) { throw "远端部署包文件缺失" }',
 				'  New-Item -ItemType Directory -Force -Path $stage | Out-Null',
 				'  if (Get-Command tar.exe -ErrorAction SilentlyContinue) {',
 				'    & tar.exe -xzf $tgz -C $stage',
@@ -1059,7 +1971,7 @@ async function uploadBundleResumableOverSsh({
 				'  } else {',
 				'    $nodeEx = @((Join-Path $dir "node-runtime\\node.exe"), (Get-Command node.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue), "C:\\Program Files\\nodejs\\node.exe") | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1',
 				'    if (-not $nodeEx) { throw "缺少 tar.exe 且未找到 node.exe 解压部署包" }',
-				'    $untarJs = "const fs=require(\'fs\'),p=require(\'path\'),z=require(\'zlib\');const b=z.gunzipSync(fs.readFileSync(process.argv[1]));const out=process.argv[2];let o=0,longName=\'\';while(o+512<=b.length){const h=b.subarray(o,o+512);if(h.every(x=>x===0))break;const read=(s,l)=>h.subarray(s,s+l).toString(\'utf8\').replace(/\\0.*$/,\'\');const rawName=read(0,100),pfx=read(345,155),type=String.fromCharCode(h[156]);const sz=parseInt(read(124,12).trim(),8)||0;o+=512;const data=b.subarray(o,o+sz);o+=Math.ceil(sz/512)*512;if(type===\'L\'){longName=data.toString(\'utf8\').replace(/\\0.*$/,\'\');continue;}if(type===\'x\'||type===\'g\'){const m=/path=([^\\n]+)/.exec(data.toString(\'utf8\'));if(m)longName=m[1];continue;}let name=(longName||(pfx?pfx+\'/\'+rawName:rawName)).replace(/^\\.\\//,\'\');longName=\'\';if(!name||name.includes(\'..\'))continue;const dst=p.resolve(out,name);if(!dst.toLowerCase().startsWith(p.resolve(out).toLowerCase()+p.sep))continue;if(type===\'5\'){fs.mkdirSync(dst,{recursive:true});}else if(type===\'0\'||type===\'\\0\'){fs.mkdirSync(p.dirname(dst),{recursive:true});fs.writeFileSync(dst,data);}}"',
+				`    $untarJs = "${WINDOWS_UNTAR_INLINE_JS.replace(/"/g, '`"')}"`,
 				'    & $nodeEx -e $untarJs $tgz $stage',
 				'    if ($LASTEXITCODE -ne 0) { throw "Node 解压部署包失败 ($LASTEXITCODE)" }',
 				'  }',
@@ -1101,6 +2013,7 @@ async function uploadBundleResumableOverSsh({
 				`tgz=${shQuote(partName)}`,
 				'test -s "$tgz" || exit 39',
 				'stage=$(mktemp -d ./.allde-stage.XXXXXX)',
+				'chmod 755 "$stage" 2>/dev/null || true',
 				'tar -xzf "$tgz" -C "$stage"',
 				'test -s "$stage/server.cjs" && test -s "$stage/lib/env-sync.cjs" && test -s "$stage/extensions/allde/dist/extension.js" || { rm -rf "$stage"; exit 40; }',
 				'rm -rf ./.allde-previous.* 2>/dev/null || true',
@@ -1123,9 +2036,8 @@ async function uploadBundleResumableOverSsh({
 		}
 		uploadCompleted = true;
 		onProgress('上传与原子解压完成。');
-		return { skipped: false, contentDigest, archiveSha256, archiveSize, reconnects };
+		return { skipped: false, contentDigest, archiveSha256, archiveSize, reconnects, chunkSizesUsed };
 	} finally {
-		// Retain cachedArchiveName in %TEMP% only when interrupted mid-upload so manual retry resumes .tgz.part
 		if (uploadCompleted || customTransport) {
 			try { fs.rmSync(archivePath, { force: true }); } catch { }
 		}
@@ -1509,7 +2421,12 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 	const remotePort = Math.max(1024, Math.min(65530, Number(cfg.remotePort) || 8760));
 	const bindHost = cfg.transport === 'ssh-tunnel' ? '127.0.0.1' : '0.0.0.0';
 
-	onProgress('[1/5] 正在连接云服务器并自动识别系统环境...');
+	const detectedProxy = cfg && cfg.useSystemProxy !== false ? detectSystemProxyForHost(normalizeSshTarget(cfg).host) : null;
+	if (detectedProxy) {
+		onProgress(`[1/5] 正在连接云服务器并自动识别系统环境（已复用本机系统代理 ${detectedProxy.host}:${detectedProxy.port} 加速跨境连接）...`);
+	} else {
+		onProgress('[1/5] 正在连接云服务器并自动识别系统环境...');
+	}
 	const envInfo = await detectRemoteEnvironment(cfg, password, onProgress);
 	const effectiveCfg = envInfo.resolvedSshUser && envInfo.resolvedSshUser !== normalizeSshTarget(cfg).user
 		? { ...cfg, sshUser: envInfo.resolvedSshUser }
@@ -1969,18 +2886,20 @@ function createSshTunnelManager({ log = () => {} } = {}) {
 		const sshExe = findSshBinary();
 		const useAskpass = rec.cfg.sshAuthType !== 'key' && !!rec.password;
 		const askpass = useAskpass ? createAskpassHelper() : null;
+		const proxyHelper = prepareSshProxyHelper(rec.cfg);
 		const args = buildSshArgs(rec.cfg, [
 			'-N',
 			'-T',
 			'-o', 'ExitOnForwardFailure=yes',
 			'-L', `127.0.0.1:${rec.localPort}:127.0.0.1:${remotePort}`
-		]);
-		const env = buildSshEnv(rec.cfg, rec.password, askpass ? askpass.file : '');
+		], { proxyCommand: proxyHelper ? proxyHelper.proxyCommand : '' });
+		const env = buildSshEnv(rec.cfg, rec.password, askpass ? askpass.file : '', proxyHelper ? proxyHelper.proxyAuth : '');
 
-		log(`[ssh-tunnel] starting 127.0.0.1:${rec.localPort} -> ${rec.cfg.sshHost}:${remotePort}`);
+		log(`[ssh-tunnel] starting 127.0.0.1:${rec.localPort} -> ${rec.cfg.sshHost}:${remotePort}${proxyHelper ? ` (via proxy ${proxyHelper.proxyInfo.host}:${proxyHelper.proxyInfo.port})` : ''}`);
 		const child = cp.spawn(sshExe, args, { env, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
 		rec.child = child;
 		rec.askpass = askpass;
+		rec.proxyHelper = proxyHelper;
 		rec.stderr = '';
 
 		child.stderr.on('data', (c) => {
@@ -1989,6 +2908,7 @@ function createSshTunnelManager({ log = () => {} } = {}) {
 		child.on('exit', (code, signal) => {
 			log(`[ssh-tunnel] exited code=${code} signal=${signal || ''} ${rec.stderr.trim()}`);
 			if (rec.askpass) { rec.askpass.cleanup(); rec.askpass = null; }
+			if (rec.proxyHelper) { rec.proxyHelper.cleanup(); rec.proxyHelper = null; }
 			if (active !== rec || rec.stopped) return;
 			// Do not loop infinitely on hard auth/host-key errors
 			if (/Permission denied|HOST IDENTIFICATION HAS CHANGED|Host key verification failed/i.test(rec.stderr)) {
@@ -2065,6 +2985,7 @@ function createSshTunnelManager({ log = () => {} } = {}) {
 		if (rec.reconnectTimer) { clearTimeout(rec.reconnectTimer); rec.reconnectTimer = null; }
 		try { rec.child?.kill(); } catch { }
 		if (rec.askpass) { rec.askpass.cleanup(); rec.askpass = null; }
+		if (rec.proxyHelper) { rec.proxyHelper.cleanup(); rec.proxyHelper = null; }
 	}
 
 	function getStatus() {
@@ -2087,6 +3008,11 @@ module.exports = {
 	extractCloudInitRedirectUser,
 	validatePosixPreflight,
 	isCnMirrorPreferred,
+	isPrivateOrBypassedHost,
+	parseProxySpec,
+	detectSystemProxyForHost,
+	createProxyBridgeHelper,
+	prepareSshProxyHelper,
 	createAskpassHelper,
 	buildSshArgs,
 	clearKnownHostEntry,
