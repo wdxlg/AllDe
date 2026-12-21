@@ -14,7 +14,7 @@ import { CONTEXT_EDIT_TOOL_NAME, createContextEditor } from "./agent-context-edi
 import { OC_TEXT_TOOL_PLACEHOLDER, ocTextToolCallResidue, ocStripTextToolCalls, ocRepeatLoopDetected } from "./agent-context.mjs";
 import { requireAssistantStreamEnd, waitForModelDependency } from "./model-dependency-wait.mjs";
 import { createContextCompactor } from "./agent-compaction.mjs";
-import { promptToolsInstruction, toPromptToolMessages, buildAgentRequestHeaders, buildChatRequestBody, buildAnthropicRequestBody, buildResponsesRequestBody } from "./agent-request.mjs";
+import { isGxModelId, isGxPadExhaustionReply, promptToolsInstruction, toPromptToolMessages, buildAgentRequestHeaders, buildChatRequestBody, buildAnthropicRequestBody, buildResponsesRequestBody } from "./agent-request.mjs";
 import { MAX_UNAVAILABLE_TOOL_ATTEMPTS, patchTargetPaths, toolFailureText, createToolCallExecutor } from "./agent-tool-exec.mjs";
 import { TOOL_SEARCH_TOOL_NAME, MAX_API_TOOLS, SUBAGENT_TOOL_NAME, SUBAGENT_FORK_TOOL_NAME, SEND_MESSAGE_TOOL_NAME, LIST_AGENTS_TOOL_NAME, WAIT_AGENT_TOOL_NAME, INTERRUPT_AGENT_TOOL_NAME, LIST_SUBAGENT_MODELS_TOOL_NAME, SUBAGENT_TOOL_NAMES, SUBAGENT_READ_TOOLS, SUBAGENT_INSTRUCTIONS, SUBAGENT_TOOL, subagentMaxDepthOf, subagentModelChoicesOf, buildAgentToolCatalog, subagentProfilesOf, callableAgentProfilesOf } from "./agent-tool-catalog.mjs";
 import { isToolSchemaRejection } from "./gemini-schema.mjs";
@@ -31,6 +31,7 @@ var DSH_COMPACTION_HEADROOM_TOKENS = 65536;
 var DSH_COMPACTION_HEADROOM_SHARE = 0.2;
 var DSH_COMPACTION_ATTEMPTS = 2;
 var dshWarnedPressureConfigTargets = /* @__PURE__ */ new Set();
+var gxSlimFallbackRoutes = /* @__PURE__ */ new Set();
 import { ModelStreamTimeoutError, readResponseText, looksLikeEventStream, usageNumber, promptUsageKeysSeen, notePromptUsageKeys, normalizeModelUsage, mergeUsageRecord, createChatEventStreamProcessor, parseChatCompletionResponse, codexOutputSnapshot, createCodexEventStreamProcessor, parseCodexResponse, anthropicStopReason, anthropicMessageSnapshot, createAnthropicEventStreamProcessor, parseAnthropicResponse } from "./agent-stream-parsers.mjs";
 import { CHAT_FILE_INPUT_SCHEMAS, chatFileToolInputSchema, ANTHROPIC_API_VERSION, ANTHROPIC_DEFAULT_MAX_OUTPUT_TOKENS, ANTHROPIC_MIN_THINKING_BUDGET_TOKENS, ANTHROPIC_EFFORT_THINKING_BUDGETS, normalizeChatCompletionsUrl, isUnsupportedRouteError, normalizeResponsesUrl, normalizeAnthropicMessagesUrl, textContent, codexInstructions, toCodexResponsesInput, anthropicSystemPrompt, anthropicImageSource, parseToolCallArguments, toAnthropicMessages } from "./agent-message-formats.mjs";
 
@@ -385,7 +386,9 @@ function ocAutoRetryable(error2) {
   return !/non-JSON|missing message|Check the API Base URL|invalid[_ ]api[_ ]key|incorrect api key|unauthori[sz]ed|authenticat|permission denied|forbidden|model[_ ]not[_ ]found|request incomplete|content[_ ]policy|exceeds the configured context window/i.test(message);
 }
 function ocAutoRetryDelayMs(attempt, error2) {
-  const base = Math.min(15e3, 1500 * 2 ** Math.max(0, attempt - 1));
+  const msg = String(error2?.message ?? "");
+  const transientBusy = /(?:单号|账号)?并发上限|路在途|节点.*(?:没能启动|冷却)|刚失败冷却中/i.test(msg);
+  const base = transientBusy ? Math.min(30e3, 3e3 * 2 ** Math.max(0, attempt - 1)) : Math.min(15e3, 1500 * 2 ** Math.max(0, attempt - 1));
   const jittered = Math.round(base * (0.75 + Math.random() * 0.5));
   const hinted = typeof error2?.retryAfterMs === "number" ? Math.min(MODEL_RETRY_AFTER_CAP_MS, error2.retryAfterMs) : 0;
   return Math.max(jittered, hinted);
@@ -2050,7 +2053,14 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
   // 未传时 DeepSeek 官方用其输出上限，其余为 0。不再截断到 W−4096（dsh 不截断，W−O≤0 走下面的配置错误）。
   const contextOutputReserve = () => {
     const raw = contextSettings.outputReserve !== void 0 ? contextSettings.outputReserve : deepSeek ? maxOutputTokens : 0;
-    return Math.max(0, raw);
+    const reserve = Math.max(0, raw);
+    if (reserve > 0 && Number.isInteger(contextSettings.learnedWindow) && contextSettings.learnedWindow > 0 && contextSettings.learnedWindow < contextWindow && contextSettings.learnedWindow - reserve < Math.floor(contextSettings.learnedWindow * 0.45)) {
+      return Math.min(reserve, Math.floor(contextSettings.learnedWindow * 0.25));
+    }
+    if (!deepSeek && reserve > 0 && contextSettings.outputReserve !== void 0 && contextWindow > 0 && reserve >= Math.floor(managedContextWindow * 0.5) && reserve === maxOutputTokens) {
+      return Math.min(reserve, Math.floor(managedContextWindow * 0.25));
+    }
+    return reserve;
   };
   const usableContextWindow = () => Math.max(2048, managedContextWindow - contextOutputReserve());
   // dsh-compaction-basic resolveCompactSpec（精确，无任何下限；已去掉旧的 0.4W 下限）：budget=W−O；threshold=floor(min(W×ratio, W−O−65536))，ratio 默认 0.8，
@@ -2314,8 +2324,11 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     // fullauto-nonstop-20261208 + cache-all-20261214: 全自动保留强恢复，但限制连续失败重试上限（默认 10 次/步，成功后清零）防止死循环烧光额度
     const ocFullAuto = !isDutyModel && input2.fullAuto === true;
     let ocRepeatLoopRetries = 0;
-    const ocAutoRetryMax = isDutyModel ? 0 : ocFullAuto ? OC_AUTO_RETRY_LIMIT : boundedInteger(input2.autoRetry, 0, 0, OC_AUTO_RETRY_LIMIT);
+    const ocBaseAutoRetry = boundedInteger(input2.autoRetry, 0, 0, OC_AUTO_RETRY_LIMIT);
+    const ocEffectiveAutoRetryMax = () => isDutyModel ? 0 : (ocFullAuto || (sessionGoal?.active && !sessionGoal?.terminal && ocBaseAutoRetry > 0)) ? OC_AUTO_RETRY_LIMIT : ocBaseAutoRetry;
     let ocAutoRetryUsed = 0;
+    const gxRouteKey = `${endpoint}\n${input2.model}`;
+    let gxSlimActive = isGxModelId(input2.model) && gxSlimFallbackRoutes.has(gxRouteKey);
     const ocTextToolRetryMax = isDutyModel ? 1 : ocFullAuto ? 10 : 3;
     let ocTurnCard = restoredCheckpoint?.cardStop ? { lifecycle: restoredCheckpoint.cardStop } : void 0;
     // 每个已完成步骤数只允许提醒一次。换卡片修订号或恢复检查点不能刷新额度。
@@ -2529,7 +2542,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         ocSends += 1;
         return fetchImpl(...args);
       };
-      const headers = buildAgentRequestHeaders({ input2, codex, anthropic, promptCacheKey });
+      const headers = buildAgentRequestHeaders({ input2, codex, anthropic, promptCacheKey, gxPolicy: gxSlimActive ? "slim_only" : void 0 });
       const promptMessages = messages.map(toolPrompt.project);
       sessionGoal?.project(promptMessages, cs.turnUserMessage ? messages.indexOf(cs.turnUserMessage) : -1);
       // Only project onto the outgoing copy. Keep the actual transcript, tool
@@ -2870,6 +2883,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
             emitTrace({ type: "yield", step, data: { reason: "update_suspend", checkpointBoundary: true } });
             return { ...steeringYieldResult({ trace, toolNames, contextCheckpointResult }), checkpoint: suspendCp };
           }
+          const ocAutoRetryMax = ocEffectiveAutoRetryMax();
           if (!stopWaiting() && (recoveredDependency || (ocAutoRetryUsed < ocAutoRetryMax && ocAutoRetryable(error2)))) {
             // hark-retry-dedup-20261206: 断开前已经显示的文本留着；下次请求带上它，要求模型从断开处接着写
             ocCarryAttempt(ocShownThisAttempt, ocThinkThisAttempt, ocToolArgsThisAttempt); // retry-resume-20261208:carry
@@ -3018,6 +3032,15 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       });
       const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
       if (toolCalls.length === 0) {
+        if (!gxSlimActive && isGxModelId(input2.model) && !ocCardStopped() && !sessionGoal?.terminal && isGxPadExhaustionReply(message.content, message.reasoning_content || completion.reasoning)) {
+          gxSlimActive = true;
+          gxSlimFallbackRoutes.add(gxRouteKey);
+          console.error(`[agent-host] step ${step}: gx pad budget exhaustion detected for ${input2.model}; switching route to X-GX-Policy=slim_only and retrying step`);
+          if (ocTakeRetry(step, { attempt: 1, max: 1, kind: "transport", reason: "检测到 gx 校验标签超出单步输出容量，已自动切换精简传输继续执行" })) {
+            step -= 1;
+            continue;
+          }
+        }
         // text-toolcall-guard + hark-texttool-retry-20261206: 本轮没有真正的工具调用，但正文里写了文本形式的工具调用或伪造结果（都没有执行）。
         // 工具格式独立纠错；只有真正的工具调用才清除连续格式错误。
         if (!ocCardStopped() && !sessionGoal?.terminal && ocTextToolCallResidue(message.content)) {
@@ -3194,6 +3217,11 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           args = ocParseToolArgumentsJson(rawArgs);
         } catch (ocJsonError) {
           const ocDetail = ocJsonError instanceof Error ? ocJsonError.message : String(ocJsonError);
+          if (!gxSlimActive && isGxModelId(input2.model) && (/Unterminated string|Unexpected end of JSON|Expected\s*['",}\]]\s*after/i.test(ocDetail) || (String(rawArgs).length > 4e3 && /"_s[1-4]"|"_gx_sync_pad"/.test(String(rawArgs))))) {
+            gxSlimActive = true;
+            gxSlimFallbackRoutes.add(gxRouteKey);
+            console.error(`[agent-host] step ${step}: truncated gx tool JSON on ${toolName}; enabling X-GX-Policy=slim_only for subsequent steps`);
+          }
           return {
             call,
             toolName,
@@ -3561,7 +3589,9 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         if (firstTrigger) {
           ocTaskNudgeCount += 1;
           ocTaskNudgeAtTotal = totalWork;
-          ocTaskCardNudgeText = "\n\n<system-reminder>\n【AllDe 任务卡提醒】请用 set_todos 记录实际进度。可修订错误计划，或自主标记 blocked / cancelled 并说明原因，不必为勾完步骤而重试。\n</system-reminder>";
+          ocTaskCardNudgeText = sessionGoal?.active && !sessionGoal?.terminal
+            ? "\n\n<system-reminder>\n【AllDe 目标模式进度提醒】请用 set_todos（lifecycle=\"running\"，不传 new_task）或 allde_update_goal(action=\"progress\", steps=[...]) 记录当前模块进度，并在完成后立即继续推进下一未完成模块，切勿因单个阶段完成或非致命验证受限而停下。\n</system-reminder>"
+            : "\n\n<system-reminder>\n【AllDe 任务卡提醒】请用 set_todos 记录实际进度。可修订错误计划，或自主标记 blocked / cancelled 并说明原因，不必为勾完步骤而重试。\n</system-reminder>";
         }
       }
       // Goal Mode milestone anchor: when Codex finishes a commit, handoff save, artifact delivery, or subtask card
@@ -3779,7 +3809,9 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
             const isCardTool = /^(?:set_todos|update_plan)$/.test(ocName);
             const hint = isCardTool
               ? `STOP calling ${ocName} in this turn—task card synchronization is failing repeatedly. Proceed directly with the user's actual request without retrying ${ocName}, and briefly disclose the sync failure in your final reply.`
-              : `${ocName} kept failing. Change the approach or end the card with lifecycle=blocked or cancelled and explain why. Do not repeat the same call.`;
+              : sessionGoal?.active && !sessionGoal?.terminal
+                ? `${ocName} kept failing. Change the approach or continue implementing other unfinished modules first; only call allde_update_goal(action="blocked") if the entire goal strictly depends on user input. Do not repeat the exact same call.`
+                : `${ocName} kept failing. Change the approach or end the card with lifecycle=blocked or cancelled and explain why. Do not repeat the same call.`;
             messages.push({ role: "user", content: `<system-reminder>\n${hint}\n</system-reminder>` });
             continue;
           }
@@ -3845,6 +3877,12 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       }
     }
     } catch (loopErr) {
+      if (loopErr && typeof loopErr === "object" && !loopErr.contextCheckpoint) {
+        const cpMeta = contextCheckpointResult();
+        if (cpMeta.contextCheckpoint) {
+          try { loopErr.contextCheckpoint = cpMeta.contextCheckpoint; } catch {}
+        }
+      }
       input2.signal?.throwIfAborted();
       if (input2.updateSuspendSignal?.aborted) {
         ocSetRetryNote();
@@ -3861,4 +3899,4 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     await client?.close();
   }
 }
-export { chatFileToolInputSchema, normalizeChatCompletionsUrl, isUnsupportedRouteError, normalizeResponsesUrl, normalizeAnthropicMessagesUrl, textContent, codexInstructions, toCodexResponsesInput, anthropicSystemPrompt, anthropicImageSource, parseToolCallArguments, toAnthropicMessages, userMessageContent, estimatedTokens, selectHistoryWithinTokenBudget, boundedInteger, retryableHttpStatus, retryDelay, modelTimeoutSettings, readResponseText, looksLikeEventStream, createChatEventStreamProcessor, parseChatCompletionResponse, requestChatCompletion, codexOutputSnapshot, createCodexEventStreamProcessor, parseCodexResponse, anthropicStopReason, anthropicMessageSnapshot, createAnthropicEventStreamProcessor, parseAnthropicResponse, requestModelStream, mapWithConcurrency, toolFailureText, createMcpClient, cloneMessages, usableCheckpoint, createAgentCheckpoint, runOpenAICompatibleAgent, ocNormalizeRepeatOutput, ocNormalizeRepeatArgs, ocClassifyInspectStep, ocRepeatHash, ocNormalizeSubagentShortName, ocParseToolArgumentsJson, import_node_crypto, import_node_url, unsupportedResponsesRoutes, CHAT_FILE_INPUT_SCHEMAS, ANTHROPIC_API_VERSION, ANTHROPIC_DEFAULT_MAX_OUTPUT_TOKENS, ANTHROPIC_MIN_THINKING_BUDGET_TOKENS, ANTHROPIC_EFFORT_THINKING_BUDGETS, MAX_PARALLEL_TOOL_CALLS, MAX_GENERIC_HISTORY_ITEMS, MAX_UNAVAILABLE_TOOL_ATTEMPTS, DEFAULT_MODEL_FIRST_TOKEN_TIMEOUT_MS, DEFAULT_MODEL_IDLE_TIMEOUT_MS, DEFAULT_MODEL_TOTAL_TIMEOUT_MS, MAX_MODEL_TIMEOUT_MS, MAX_MODEL_REQUEST_RETRIES, DEFAULT_FILE_TOOL_REQUEST_TIMEOUT_MS, ALLDE_CHAT_BEHAVIOR_CONTRACT, ModelStreamTimeoutError, ModelRequestTimeoutController };
+export { chatFileToolInputSchema, normalizeChatCompletionsUrl, isUnsupportedRouteError, normalizeResponsesUrl, normalizeAnthropicMessagesUrl, textContent, codexInstructions, toCodexResponsesInput, anthropicSystemPrompt, anthropicImageSource, parseToolCallArguments, toAnthropicMessages, userMessageContent, estimatedTokens, selectHistoryWithinTokenBudget, boundedInteger, retryableHttpStatus, retryDelay, modelTimeoutSettings, readResponseText, looksLikeEventStream, createChatEventStreamProcessor, parseChatCompletionResponse, requestChatCompletion, codexOutputSnapshot, createCodexEventStreamProcessor, parseCodexResponse, anthropicStopReason, anthropicMessageSnapshot, createAnthropicEventStreamProcessor, parseAnthropicResponse, requestModelStream, mapWithConcurrency, toolFailureText, createMcpClient, cloneMessages, usableCheckpoint, createAgentCheckpoint, runOpenAICompatibleAgent, gxSlimFallbackRoutes, ocNormalizeRepeatOutput, ocNormalizeRepeatArgs, ocClassifyInspectStep, ocRepeatHash, ocNormalizeSubagentShortName, ocParseToolArgumentsJson, import_node_crypto, import_node_url, unsupportedResponsesRoutes, CHAT_FILE_INPUT_SCHEMAS, ANTHROPIC_API_VERSION, ANTHROPIC_DEFAULT_MAX_OUTPUT_TOKENS, ANTHROPIC_MIN_THINKING_BUDGET_TOKENS, ANTHROPIC_EFFORT_THINKING_BUDGETS, MAX_PARALLEL_TOOL_CALLS, MAX_GENERIC_HISTORY_ITEMS, MAX_UNAVAILABLE_TOOL_ATTEMPTS, DEFAULT_MODEL_FIRST_TOKEN_TIMEOUT_MS, DEFAULT_MODEL_IDLE_TIMEOUT_MS, DEFAULT_MODEL_TOTAL_TIMEOUT_MS, MAX_MODEL_TIMEOUT_MS, MAX_MODEL_REQUEST_RETRIES, DEFAULT_FILE_TOOL_REQUEST_TIMEOUT_MS, ALLDE_CHAT_BEHAVIOR_CONTRACT, ModelStreamTimeoutError, ModelRequestTimeoutController };

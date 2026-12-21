@@ -155,6 +155,9 @@ test('BridgeToolDispatcher normalizes handoff.note/content, update_plan.mode=rep
           isError: false
         };
       }
+      if (name === 'desktop_inspect') {
+        return { text: `inspect max_chars=${args.max_chars}`, isError: false };
+      }
       return { text: 'ok', isError: false };
     },
     automation: {
@@ -233,6 +236,13 @@ test('BridgeToolDispatcher normalizes handoff.note/content, update_plan.mode=rep
   assert.equal(batchRes.structuredContent.succeeded, 2);
   assert.match(batchRes.content[0].text, /bridge_checkpoints/);
   assert.match(batchRes.content[0].text, /sample\.txt/);
+
+  // 5. desktop_inspect max_chars < 200 (e.g. 180) is clamped to 200 instead of failing schema validation
+  const diRes = await dispatcher.dispatch('desktop_inspect', {
+    view: 'status',
+    max_chars: 180
+  }, { commandOwnerId: 'native-chat:s1', taskOwnerId: 'native-chat:s1' });
+  assert.doesNotMatch(String(diRes.content?.[0]?.text ?? ''), /INVALID_ARGUMENT: desktop_inspect\.max_chars/);
 });
 
 test('Subagent shortName normalization, JSON arg repair, and mixed host/Bridge bridge_batch interception in Agent Host', async () => {

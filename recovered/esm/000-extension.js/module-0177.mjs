@@ -798,9 +798,10 @@ function checkpointIdFromHistory(context) {
 function isRetryableTurnError(error, message) {
   const status = Number(error?.status ?? error?.statusCode ?? error?.response?.status);
   if ([408, 429, 502, 503, 504, 529].includes(status)) return true;
+  if (status === 400 && /(?:号池|账号池)中没有可用|没有可用账号|并发上限|路在途/.test(String(message ?? ""))) return true;
   const code = String(error?.code ?? error?.cause?.code ?? "");
   if (/^(?:ECONNRESET|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|EPIPE|EAI_AGAIN|ENOTFOUND|ENETUNREACH|EHOSTUNREACH|UND_ERR_[A-Z_]+)$/.test(code)) return true;
-  return /\b(?:429|502|503|504|529)\b|rate[\s_-]?limit|too many requests|overloaded|server is busy|temporarily unavailable|service unavailable|bad gateway|gateway time-?out|socket hang up|fetch failed|network error|ECONNRESET|ETIMEDOUT|EAI_AGAIN|限流|请求过于频繁|频率限制|服务繁忙|网络(?:错误|异常|中断|连接)/i.test(String(message ?? ""));
+  return /\b(?:429|502|503|504|529)\b|rate[\s_-]?limit|too many requests|overloaded|server is busy|temporarily unavailable|service unavailable|bad gateway|gateway time-?out|socket hang up|fetch failed|network error|ECONNRESET|ETIMEDOUT|EAI_AGAIN|限流|请求过于频繁|频率限制|服务繁忙|并发上限|路在途|(?:号池|账号池)中没有可用|节点.*(?:没能启动|冷却)|刚失败冷却中|流式传输完成前被中断|网络(?:错误|异常|中断|连接)/i.test(String(message ?? ""));
 }
 
 function timeoutKindLabel(value) {
@@ -4015,10 +4016,30 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     // AllDe: 未打开文件夹时以用户主目录为默认根（原先是扩展安装目录），工具集合不再因“无文件夹”降级为仅记忆工具
     // AllDe: 对话自己的工作区优先（面板「对话」标题行的工作区选择，按对话持久化），其次打开的文件夹，最后用户主目录
     const ocSessionWorkspace = await resolveConversationWorkspace(request?.sessionResource);
-    const ocOpenRoot = folder?.uri.fsPath ?? import_node_os_mm.default.homedir();
+    const ocHomeDir = import_node_os_mm.default.homedir();
+    const ocNormDir = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+    const ocIsHomeDir = (p) => Boolean(p && ocNormDir(p) === ocNormDir(ocHomeDir));
+    const ocIsFallbackRoot = (p) => Boolean(p && (ocIsHomeDir(p) || /^[a-z]:$/i.test(String(p).replace(/[\\/]+$/, ""))));
+    const ocOpenRoot = folder?.uri.fsPath ?? ocHomeDir;
     const windowRoot = ocSessionWorkspace ?? ocOpenRoot;
-    const retainedFolder = await retainedFolderTarget(Array.isArray(chatContext?.history) ? chatContext.history : [], chatTaskOwnerId);
+    const historyEntries = Array.isArray(chatContext?.history) ? chatContext.history : [];
+    const rawRetainedFolder = await retainedFolderTarget(historyEntries, chatTaskOwnerId);
+    const hasPendingResume = Boolean(parallelScope?.updateTicket?.checkpointId || (isCheckpointResumePrompt(prompt) && checkpointIdFromHistory(chatContext)));
+    let retainedFolder = (!hasPendingResume && rawRetainedFolder && ocIsHomeDir(rawRetainedFolder)) ? void 0 : rawRetainedFolder;
     const namedFolders = await explicitFolderTargets(branchPlan?.prompt ?? prompt, ocSessionWorkspace ?? retainedFolder ?? windowRoot);
+    if (!hasPendingResume && !ocSessionWorkspace && !retainedFolder && !namedFolders.length && rawRetainedFolder && ocIsHomeDir(rawRetainedFolder)) {
+      for (let hi = historyEntries.length - 1; hi >= Math.max(0, historyEntries.length - 60); hi -= 1) {
+        const hEntry = historyEntries[hi];
+        if (typeof hEntry?.prompt === "string" && hEntry.prompt.trim()) {
+          const recoveredFromPrompt = await explicitFolderTargets(hEntry.prompt, windowRoot);
+          const validTarget = recoveredFromPrompt.find((cand) => !ocIsFallbackRoot(cand));
+          if (validTarget) {
+            retainedFolder = validTarget;
+            break;
+          }
+        }
+      }
+    }
     const selectedFolder = namedFolders[0] ?? (requestsOpenWorkspace(prompt) ? ocOpenRoot : ocSessionWorkspace ?? retainedFolder ?? windowRoot);
     const openedFolders = vscode19.workspace.workspaceFolders?.map((item) => item.uri.fsPath) ?? [];
     const scope = folder ? chatWorkspaceScope(selectedFolder, openedFolders, namedFolders) : {
@@ -4042,7 +4063,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       }
     } catch {}
     let activeFolderRoot = externalFolder ?? workspaceRoot3;
-    let ocRootIsFallbackHome = Boolean(!folder && !ocSessionWorkspace && !retainedFolder && !namedFolders.length);
+    let ocRootIsFallbackHome = Boolean(!ocSessionWorkspace && !namedFolders.length && ocIsFallbackRoot(activeFolderRoot));
     let folderInstructions = externalFolder ? `The active user-selected target is ${JSON.stringify(externalFolder)}, outside the opened workspace folders. File tools may access only this turn's allowed roots: ${JSON.stringify(workspaceRoots)}. Use absolute file paths for external targets and an explicit absolute run_command.cwd. Relative paths and the default terminal directory still belong to the opened workspace. If a file tool denies a path, do not bypass its scope; ask the user to name that target or add it to the workspace.` : "";
     if (bpTurn?.root) {
       const bpEffectiveRoot = bpTurn.effectiveRoot || bpTurn.root;
@@ -5120,7 +5141,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         totalTimeoutMs: effectiveRuntimeModel.totalTimeoutMs,
         retries: effectiveRuntimeModel.retries,
         // hark-auto-retry-20261206: 值守模型是外部 AI，不自动重试
-        autoRetry: ocDutyModelTurn ? 0 : ocChatAutoRetryMax(),
+        autoRetry: ocDutyModelTurn ? 0 : (goalRun?.engaged ? Math.max(10, ocChatAutoRetryMax()) : ocChatAutoRetryMax()),
         retryReasoningChars: ocChatRetryReasoningChars(), // aws-allde-retry-fix-20261212
         // fullauto-nonstop-20261208: 全自动——出错一直重试、输出循环与重复调用保护都不结束本轮（只有手动停止、关闭软件或任务完成才停）
         ...!ocDutyModelTurn && ocPermission.mode === "fullAuto" ? { fullAuto: true } : {},
@@ -5463,6 +5484,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
             if (safe || resumable) stream.progress(stop.pendingQuestionCount ? '已保存待答问题，更新后在本对话继续提问。若更新取消，请发送“继续”。' : '已保存执行进度，正在切换新版并自动续接。');
             return { ...(!safe && !resumable ? { errorDetails: { message: '无法验证最新检查点。已暂停，请先核对最后一次操作。' } } : {}),
               metadata: { allde: true, [CHAT_TASK_OWNER_METADATA_KEY]: chatTaskOwnerId, ...branchMetadata(), ...serializedToolHistory(),
+                ...result?.contextCheckpoint ? { alldeContextCheckpoint: result.contextCheckpoint } : {},
                 ...(safe || resumable ? { alldeUpdateCheckpoint: checkpointId, [ALLDE_CHECKPOINT_ID_METADATA_KEY]: checkpointId,
                   [ALLDE_CHECKPOINT_RECOVERABLE_METADATA_KEY]: true, [ALLDE_CHECKPOINT_REASON_METADATA_KEY]: 'update_restart' } : {}) } };
           }
@@ -5590,6 +5612,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
                 [ALLDE_CHECKPOINT_RECOVERABLE_METADATA_KEY]: true,
                 [ALLDE_CHECKPOINT_REASON_METADATA_KEY]: "update_restart"
               } : {},
+              ...result?.contextCheckpoint ? { alldeContextCheckpoint: result.contextCheckpoint } : {},
               ...serializedToolHistory()
             }
           };
@@ -5605,6 +5628,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
             canceled: true,
             ...branchMetadata(),
             ...autoBranchMetadata(),
+            ...result?.contextCheckpoint ? { alldeContextCheckpoint: result.contextCheckpoint } : {},
             ...serializedToolHistory()
           }
         };
@@ -5754,6 +5778,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
                 [ALLDE_CHECKPOINT_RECOVERABLE_METADATA_KEY]: true,
                 [ALLDE_CHECKPOINT_REASON_METADATA_KEY]: "update_restart"
               } : {},
+              ...(result?.contextCheckpoint || error2?.contextCheckpoint) ? { alldeContextCheckpoint: result?.contextCheckpoint ?? error2.contextCheckpoint } : {},
               ...serializedToolHistory()
             }
           };
@@ -5770,6 +5795,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
             canceled: true,
             ...branchMetadata(),
             ...autoBranchMetadata(),
+            ...(result?.contextCheckpoint || error2?.contextCheckpoint) ? { alldeContextCheckpoint: result?.contextCheckpoint ?? error2.contextCheckpoint } : {},
             ...serializedToolHistory()
           }
         };
@@ -5800,6 +5826,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
             [ALLDE_CHECKPOINT_RECOVERABLE_METADATA_KEY]: true,
             [ALLDE_CHECKPOINT_REASON_METADATA_KEY]: "retryable_error"
           } : {},
+          ...(result?.contextCheckpoint || error2?.contextCheckpoint) ? { alldeContextCheckpoint: result?.contextCheckpoint ?? error2.contextCheckpoint } : {},
           ...serializedToolHistory()
         }
       };

@@ -106,7 +106,7 @@ function createContextCompactor(env, deps) {
     const withTools = options.tools === true;
     const requestStartedAt = Date.now();
     const promptCacheKey = env.promptCacheKey;
-    const headers2 = buildAgentRequestHeaders({ input2, codex, anthropic, promptCacheKey });
+    const headers2 = buildAgentRequestHeaders({ input2, codex, anthropic, promptCacheKey, gxPolicy: "slim_only" });
     const cachePolicy = resolveProviderCachePolicy({
       baseUrl: input2?.baseUrl,
       apiKey: input2?.apiKey,

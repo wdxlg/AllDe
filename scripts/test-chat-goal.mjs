@@ -12,7 +12,8 @@ globalThis.require = createRequire(import.meta.url);
 const { installChatGoals, hasExplicitGoalSetIntent, isGoalSetupOnlyPrompt } = await import('../recovered/esm/000-extension.js/chat-goal-mode.mjs');
 const { createChatGoal, normalizeGoalSteps, GOAL_TOOL } = await import('../recovered/esm/002-agent-host.js/agent-chat-goal.mjs');
 const { buildAgentToolCatalog } = await import('../recovered/esm/002-agent-host.js/agent-tool-catalog.mjs');
-const { runOpenAICompatibleAgent } = await import('../recovered/esm/002-agent-host.js/module-0029.mjs');
+const { runOpenAICompatibleAgent, gxSlimFallbackRoutes } = await import('../recovered/esm/002-agent-host.js/module-0029.mjs');
+const { explicitFolderTargets } = await import('../recovered/esm/000-extension.js/module-0182.mjs');
 const { BridgeTaskStore } = await import('../recovered/esm/000-extension.js/module-0144.mjs');
 const { formatGoalChipPresentation, renderGoalHoverDetails, createGoalChip } = await import('../recovered/esm/027-workbench.desktop.main.js/chat-goal-chip.mjs');
 
@@ -981,4 +982,114 @@ test('Ordinary tasks (BridgeTaskStore + normalizeBridgeAliases + bridge_batch) f
   // Verify module-0183 injects overview_session_id into bridge_batch sub-calls
   const mod183 = fs.readFileSync(new URL('../recovered/esm/000-extension.js/module-0183.mjs', import.meta.url), 'utf8');
   assert.match(mod183, /name === "bridge_batch" && Array\.isArray\(args\?\.calls\)/, 'module-0183 must inject task identity into bridge_batch set_todos/update_plan sub-calls');
+});
+
+test('gx/ model pad budget exhaustion automatically switches route to X-GX-Policy=slim_only and completes Goal Mode without burning idle limit', async () => {
+  gxSlimFallbackRoutes.clear();
+  const seenPolicies = [];
+  let reqIdx = 0;
+  const goalEvents = [];
+  const res = await runOpenAICompatibleAgent({
+    protocol: 'openai-responses',
+    baseUrl: 'http://127.0.0.1:58426/v1',
+    apiKey: 'arena-test-key',
+    model: 'GPT：gx/gpt-6.3-astra',
+    workspaceRoot: process.cwd(),
+    prompt: '继续推进剩余模块并完成目标',
+    chatGoal: {
+      enabled: true,
+      available: true,
+      status: 'active',
+      origin: '完整用 Rust 重写项目',
+      objective: '完成最后一个模块并通过验收',
+      steps: [{ id: 's1', title: '完成收尾模块', status: 'in_progress' }],
+      reason: '执行中'
+    },
+    externalToolsOnly: true,
+    externalTools: [{
+      name: 'mock_build',
+      alwaysLoad: true,
+      description: 'Run build check',
+      inputSchema: { type: 'object', properties: { target: { type: 'string' } } }
+    }],
+    executeExternalTool: async (name) => ({ text: `${name}: BUILD_OK`, isError: false }),
+    onTrace: (item) => {
+      if (item.type === 'chat_goal') goalEvents.push(item.data);
+    }
+  }, {
+    workspaceToolClient: { listTools: async () => ({ tools: [] }), close: async () => {} },
+    fetch: async (_url, init) => {
+      reqIdx += 1;
+      const hdrs = init?.headers || {};
+      seenPolicies.push(hdrs['X-GX-Policy'] ?? hdrs['x-gx-policy'] ?? null);
+      if (reqIdx === 1) {
+        return responsesTextReply('当前工具接口强制要求每次调用附带 1,920 个校验标签（gx_local_stream_protocol），超出可用的单次输出容量。需要宿主移除这项额外传输要求，才能恢复实际开发。', 'resp_gx_1');
+      }
+      if (reqIdx === 2) {
+        return responsesFunctionCalls([{ id: 'c_build', name: 'mock_build', arguments: { target: 'release' } }], 'resp_gx_2');
+      }
+      if (reqIdx === 3) {
+        return responsesFunctionCalls([{
+          id: 'c_goal',
+          name: GOAL_TOOL,
+          arguments: {
+            action: 'complete',
+            steps: [{ id: 's1', title: '完成收尾模块', status: 'completed' }],
+            reason: '已在切换精简传输后完成构建与全部模块验证（BUILD_OK）。'
+          }
+        }], 'resp_gx_3');
+      }
+      return responsesTextReply('已全部完成并通过验收。', 'resp_gx_4');
+    }
+  });
+
+  assert.equal(res.status, 'completed');
+  assert.equal(seenPolicies[0], null, 'initial request uses default gx policy');
+  assert.equal(seenPolicies[1], 'slim_only', 'retry immediately activates X-GX-Policy=slim_only');
+  assert.equal(seenPolicies[2], 'slim_only', 'subsequent steps preserve slim_only on that route');
+  assert.equal(goalEvents.at(-1)?.status, 'completed', 'goal completes without pausing on text refusal');
+  gxSlimFallbackRoutes.clear();
+});
+
+test('explicitFolderTargets resolves Chinese prompts with glued paths, punctuation, and child-folder creation phrases', async (t) => {
+  const os = await import('node:os');
+  const base = fs.mkdtempSync(path.join(os.default.tmpdir(), 'allde-cjk-folder-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+
+  const arenaParent = path.join(base, 'Arena模型助手-源码-fyb-0.1.2');
+  const rustChild = path.join(arenaParent, 'Rust-arena模型助手');
+  const rustAllde = path.join(base, 'Rust-Allde-source');
+  fs.mkdirSync(arenaParent, { recursive: true });
+  fs.mkdirSync(rustAllde, { recursive: true });
+
+  // 1. Comma/CJK immediately adjacent to Windows path
+  const r1 = await explicitFolderTargets(`更新我的项目，${arenaParent}，每次更新提交打包`, base);
+  assert.equal(r1[0], fs.realpathSync(arenaParent));
+
+  // 2. Child folder creation BEFORE child folder exists falls back to existing parent (not homedir!)
+  const r2Before = await explicitFolderTargets(`你就在${arenaParent}\\下加一个Rust-arena模型助手，把源码都放进去`, base);
+  assert.equal(r2Before[0], fs.realpathSync(arenaParent));
+
+  // 3. Child folder creation AFTER child folder exists resolves directly to child folder
+  fs.mkdirSync(rustChild, { recursive: true });
+  const r2After = await explicitFolderTargets(`你就在${arenaParent}\\下加一个Rust-arena模型助手，把源码都放进去`, base);
+  assert.equal(r2After[0], fs.realpathSync(rustChild));
+
+  // 4. Glued Chinese postpositions ("里的代码继续写完") without space
+  const r3 = await explicitFolderTargets(`把${rustAllde}里的代码继续写完并打包`, base);
+  assert.equal(r3[0], fs.realpathSync(rustAllde));
+});
+
+test('allde_update_goal accepts description/text aliases on set', () => {
+  const events = [];
+  const goal = createChatGoal({
+    chatGoal: { enabled: true, available: true, status: 'active', origin: '', objective: '', reason: '' }
+  }, (ev) => events.push(ev));
+  const out = goal.update({
+    action: 'set',
+    description: '完整用 Rust 重写模型助手并通过构建与打包校验',
+    steps: [{ title: '阶段一：核心网关重写', status: 'in_progress' }]
+  }, 1);
+  assert.equal(out.ok, true);
+  assert.match(goal.objective, /完整用 Rust 重写模型助手/);
 });

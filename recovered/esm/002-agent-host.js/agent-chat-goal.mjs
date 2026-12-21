@@ -60,7 +60,7 @@ const protocol = `AllDe Goal Mode is ACTIVE for this chat (carries system-level 
    - After committing/packaging a milestone, DO NOT output a long stage-delivery summary and stop. At most write 1–2 sentences noting the checkpoint, update \`allde_update_goal(action="progress", steps=[...])\` / \`set_todos\` (\`lifecycle:"running"\`, without \`new_task\`) for the next unfinished module, and IMMEDIATELY invoke the next tool in the same turn.
 4. Strict Terminal Actions:
    - \`complete\`: Call \`allde_update_goal\` with \`action:"complete"\` (with all \`steps\` completed and concrete evidence in \`reason\`) ONLY when 100% of \`objective\` and every acceptance criterion are genuinely implemented and verified (never for an Alpha/preview build or partial feature parity).
-   - \`blocked\`: Call \`action:"blocked"\` ONLY when an external blocker cannot be resolved with any available tool and strictly requires user decision, credentials, or permission (finish all other implementable modules first, then ask the exact question). Unwritten modules or optional IDE diagnostics outside workspace are NEVER blockers.
+   - \`blocked\`: Call \`action:"blocked"\` ONLY when an external blocker cannot be resolved with any available tool and strictly requires user decision, credentials, or permission (finish ALL other implementable code modules, builds, and offline checks first, then ask the exact question). Unwritten modules, \`get_diagnostics\` outside-workspace notices (use CLI compiler/linter instead), or general rules deferring live/GUI tests NEVER block implementing the remaining codebase first.
    - \`pause\`: Call \`action:"pause"\` ONLY when the user's message is a pure progress/status question or an explicit instruction to pause without executing changes. After a terminal action, give a concise final reply.`;
 
 function firstText(...values) {
@@ -304,7 +304,7 @@ export function createChatGoal(input, emit) {
       const stepStatusLine = steps.length
         ? `\n${formatStepBrief(steps, 10)}\n（提示：可通过 \`allde_update_goal(action="progress", steps=[...])\` 勾选已完成里程碑，或随时增删步数、重写有误的步骤文字。）`
         : `\n（提示：建议通过 \`allde_update_goal(action="progress", task_title="...", steps=[...])\` 建立并维护本目标的整体任务步骤，悬停目标时将在下方实时展示。）`;
-      return `<system-reminder>\n【AllDe 目标模式 · 阶段检查点已记录（第 ${milestoneNudges} 批：${kind}）】\n当前总目标仍在进行中，尚未调用 \`allde_update_goal(action="complete")\` 验收完成：\n${clipGoalText(objective, 900)}${stepStatusLine}\n请遵守目标模式铁律：单次提交/打包、交接保存或阶段任务卡结束只是中间里程碑，绝不是本轮回复终点！如果总目标仍有未实现的模块/功能/验收项，请勿输出长篇阶段交付总结或停下等用户说“继续”——最多用 1–2 句话简述刚交付的批次，同步更新整体任务 \`allde_update_goal(action="progress", steps=[...])\` 或 \`set_todos\`，并立即调用工具继续开发下一模块！只有当总目标全部标准 100% 达成并验证后才可调用 \`allde_update_goal(action="complete")\`；若仅剩必须由用户授权/提供的真实外部阻塞，才可调用 \`allde_update_goal(action="blocked")\`。\n</system-reminder>`;
+      return `<system-reminder>\n【AllDe 目标模式 · 阶段检查点已记录（第 ${milestoneNudges} 批：${kind}）】\n当前总目标仍在进行中，尚未调用 \`allde_update_goal(action="complete")\` 验收完成：\n${clipGoalText(objective, 900)}${stepStatusLine}\n请遵守目标模式铁律：单次提交/打包、交接保存或阶段任务卡结束只是中间里程碑，绝不是本轮回复终点！如果总目标仍有未实现的模块/功能/验收项，请勿输出长篇阶段交付总结，也不要因为某项联调/界面实测暂未授权就提前停下等用户说“继续”——请先把所有可离线编写与编译验证的模块全部做完！最多用 1–2 句话简述刚交付的批次，同步更新整体任务 \`allde_update_goal(action="progress", steps=[...])\` 或 \`set_todos\`，并立即调用工具继续开发下一模块！只有当总目标全部标准 100% 达成并验证后才可调用 \`allde_update_goal(action="complete")\`；若所有可实现代码均已完成、仅剩必须由用户授权/提供的真实外部阻塞，才可调用 \`allde_update_goal(action="blocked")\`。\n</system-reminder>`;
     },
     continueReminder() {
       if (!objective) {
@@ -361,7 +361,7 @@ export function createChatGoal(input, emit) {
       if (childrenRunning && action !== 'set' && action !== 'revise' && action !== 'progress') {
         return { error: '请先等待当前运行中的子任务返回结果，或停止不再需要的子任务后再执行目标收尾操作。' };
       }
-      const next = firstText(args.objective, args.goal, args.target, args.criteria).slice(0, 8000);
+      const next = firstText(args.objective, args.goal, args.target, args.criteria, action === 'set' ? firstText(args.description, args.content, args.text) : '').slice(0, 8000);
       let why = firstText(args.reason, args.why, args.evidence, args.summary).slice(0, 4000);
       const nextTitleRaw = firstText(args.task_title, args.taskTitle, args.plan_title);
       const nextTaskTitle = nextTitleRaw ? nextTitleRaw.slice(0, 160) : '';

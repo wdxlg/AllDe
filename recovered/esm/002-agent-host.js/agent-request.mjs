@@ -87,7 +87,15 @@ function toPromptToolMessages(messages, instruction) {
   if (!injected) out.unshift({ role: "system", content: instruction });
   return out;
 }
-function buildAgentRequestHeaders({ input2, codex, anthropic, promptCacheKey }) {
+function isGxModelId(model) {
+  return /(?:^|[/:：\s])gx[/:：-]/i.test(String(model ?? ""));
+}
+function isGxPadExhaustionReply(content, reasoning = "") {
+  const combined = `${typeof content === "string" ? content : ""}\n${typeof reasoning === "string" ? reasoning : ""}`;
+  if (!combined.trim()) return false;
+  return /gx_local_stream_protocol|_gx_sync_pad|gx_response_envelope|Unable to fit pads|Cannot add exhaustion pads|exhaustion pads|(?:1,?920|480)\s*个?(?:不重复|连字符)?(?:校验|填充)?(?:标签|序列|词|tags?)|(?:_s1[\s,、/]*_s2|强制(?:附加|附带|填充)|校验(?:标签|序列)|填充(?:字段|标签|要求))[^。\n]{0,80}(?:超出|容量|预算|上限|截断|阻止|无法|移除)/i.test(combined);
+}
+function buildAgentRequestHeaders({ input2, codex, anthropic, promptCacheKey, gxPolicy }) {
   const headers = { "content-type": "application/json", accept: "text/event-stream" };
   const cachePolicy = resolveProviderCachePolicy({
     baseUrl: input2?.baseUrl,
@@ -137,6 +145,10 @@ function buildAgentRequestHeaders({ input2, codex, anthropic, promptCacheKey }) 
     if (cachePolicy.sendXaiConvHeader) {
       headers["x-grok-conv-id"] = promptCacheKey;
     }
+  }
+  const effectiveGxPolicy = gxPolicy || input2?.gxPolicy;
+  if (effectiveGxPolicy && !codex && !anthropic && isGxModelId(input2?.model)) {
+    headers["X-GX-Policy"] = String(effectiveGxPolicy);
   }
   // model-param-config-20261208: 参数配置的请求头
   if (input2.extraHeaders && typeof input2.extraHeaders === "object") for (const [k, v] of Object.entries(input2.extraHeaders)) if (!/^(content-type|content-length|accept|host|connection|transfer-encoding|x-allde-route|x-allde-quota-turn)$/i.test(k)) headers[k] = String(v);
@@ -226,4 +238,4 @@ function buildResponsesRequestBody(r, includeCacheKey = true) {
   };
 }
 
-export { resolveProviderCachePolicy, promptToolsInstruction, toPromptToolMessages, buildAgentRequestHeaders, buildChatRequestBody, buildAnthropicRequestBody, buildResponsesRequestBody };
+export { resolveProviderCachePolicy, isGxModelId, isGxPadExhaustionReply, promptToolsInstruction, toPromptToolMessages, buildAgentRequestHeaders, buildChatRequestBody, buildAnthropicRequestBody, buildResponsesRequestBody };

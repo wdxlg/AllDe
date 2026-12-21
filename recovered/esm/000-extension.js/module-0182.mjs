@@ -69,25 +69,68 @@ function requestsOpenWorkspace(prompt) {
   return /(?:回到|返回|切回|改回|退回)(?:当前|原来|打开的)?工作区|(?:back|switch|return)\s+to\s+(?:the\s+)?(?:open\s+)?workspace/i.test(prompt);
 }
 var quotedPath = /[`"“‘]([^`"”’\r\n]{1,1024})[`"”’]/g;
-var barePath = /(?:^|[\s(（:：])((?:[A-Za-z]:[\\/]|\/(?!\/)|~[\\/]|\.{1,2}[\\/]|\\\\[^\\\s]+\\[^\\\s]+\\)[^\s,，。;；)）`"“’]{0,1024})/gm;
+var barePath = /(?:^|[\s(（:：,，;；!！?？、=【\[<《])((?:[A-Za-z]:[\\/]|\/(?!\/)|~[\\/]|\.{1,2}[\\/]|\\\\[^\\\s]+\\[^\\\s]+\\)[^\s,，。;；!！?？)）\]】>》`"“’]{0,1024})/gm;
+var cjkDrivePath = /(?<=[\u3400-\u9fff])([A-Za-z]:[\\/][^\s,，。;；!！?？:：)）\]】>》`"“’]{0,1024})/gm;
+var cjkChildFolderPattern = /(?<![A-Za-z0-9_.-])([A-Za-z]:[\\/][^\s,，。;；!！?？:：)）`"“’]*?)[\\/]?[下里内中]?(?:面|边)?(?:再)?(?:新?建|创建|加|建)(?:一个|个)?(?:目录|文件夹|项目|工程|仓库)?[\s`"“‘]*([A-Za-z0-9_.\u3400-\u9fff-]{2,120})/g;
 function localPath(value, workspaceRoot3) {
-  const raw = value.trim().replace(/[,.，。;；:：)）]+$/, "");
+  const raw = value.trim().replace(/[,.，。;；:：!！?？)）\]】>》]+$/, "");
   if (raw.startsWith("~/") || raw.startsWith("~\\")) return import_node_path31.default.resolve((0, import_node_os10.homedir)(), raw.slice(2));
   if (import_node_path31.default.isAbsolute(raw)) return import_node_path31.default.resolve(raw);
   if (/^\.{1,2}[\\/]/.test(raw)) return import_node_path31.default.resolve(workspaceRoot3, raw);
   return void 0;
 }
+function expandCjkGluedPathPrefixes(rawCandidate) {
+  const out = [];
+  const push = (v) => {
+    const t = typeof v === "string" ? v.trim() : "";
+    if (t && !out.includes(t)) out.push(t);
+  };
+  push(rawCandidate);
+  const trimmedSlash = rawCandidate.replace(/(?<![A-Za-z]:)[\\/]+$/, "");
+  push(trimmedSlash);
+  const sepIdx = Math.max(trimmedSlash.lastIndexOf("\\"), trimmedSlash.lastIndexOf("/"));
+  if (sepIdx >= 0) {
+    const dirPart = trimmedSlash.slice(0, sepIdx + 1);
+    const basePart = trimmedSlash.slice(sepIdx + 1);
+    const asciiHead = /^([A-Za-z0-9_.-]{2,})[\u3400-\u9fff]/.exec(basePart);
+    if (asciiHead) push(`${dirPart}${asciiHead[1]}`);
+    const postRe = /[下里内中上的处到去从把将与和及]/g;
+    const cuts = [];
+    for (const m of basePart.matchAll(postRe)) {
+      if (typeof m.index === "number" && m.index >= 0) cuts.push(m.index);
+    }
+    for (let i = cuts.length - 1; i >= 0; i -= 1) {
+      const idx = cuts[i];
+      if (idx === 0) push(dirPart);
+      else push(`${dirPart}${basePart.slice(0, idx)}`);
+    }
+  }
+  return out;
+}
 async function explicitFolderTargets(prompt, workspaceRoot3) {
   const text2 = prompt.replace(/```[\s\S]*?```/g, "");
+  const childCandidates = [];
+  for (const m of text2.matchAll(cjkChildFolderPattern)) {
+    const parentRaw = m[1]?.trim();
+    const childRaw = m[2]?.trim().replace(/(?:[，,。；;！!？?]|(?:把|将|并|且|里|下|的)(?:源码|代码|文件|项目|工程|内容|放进).*)$/, "");
+    if (parentRaw && childRaw) {
+      const joined = import_node_path31.default.join(parentRaw, childRaw);
+      childCandidates.push([joined, ...expandCjkGluedPathPrefixes(parentRaw)]);
+    }
+  }
+  const toWordAlternatives = (textRef, match) => {
+    const tail = textRef.slice((match.index ?? 0) + match[0].length).match(/^(?:[ \t]+[^\s,，。;；!！?？)）`"“’]{1,120}){1,4}/)?.[0] ?? "";
+    const words = `${match[1]}${tail}`.trim().split(/[ \t]+/);
+    const prefixes = words.map((_, index) => words.slice(0, words.length - index).join(" "));
+    return prefixes.flatMap(expandCjkGluedPathPrefixes);
+  };
   const candidates = [
-    ...Array.from(text2.matchAll(quotedPath), (match) => [match[1]]),
-    // Bare paths can contain spaces. Try the longest existing prefix first;
+    ...childCandidates,
+    ...Array.from(text2.matchAll(quotedPath), (match) => expandCjkGluedPathPrefixes(match[1])),
+    // Bare paths can contain spaces or glued Chinese suffixes. Try the longest existing prefix first;
     // trailing prose must not become part of a selected folder.
-    ...Array.from(text2.matchAll(barePath), (match) => {
-      const tail = text2.slice((match.index ?? 0) + match[0].length).match(/^(?:[ \t]+[^\s,，。;；)）`"“’]{1,120}){1,4}/)?.[0] ?? "";
-      const words = `${match[1]}${tail}`.trim().split(/[ \t]+/);
-      return words.map((_, index) => words.slice(0, words.length - index).join(" "));
-    })
+    ...Array.from(text2.matchAll(barePath), (match) => toWordAlternatives(text2, match)),
+    ...Array.from(text2.matchAll(cjkDrivePath), (match) => toWordAlternatives(text2, match))
   ];
   const roots2 = [];
   for (const alternatives of candidates.slice(0, 12)) {

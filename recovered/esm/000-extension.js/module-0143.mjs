@@ -232,7 +232,7 @@ function normalizeBridgeAliases(rawToolName, input) {
     }
     return { args: args2, notes };
   }
-  if (tool === "run_command" || tool === "get_command_output" || tool === "cancel_command" || tool === "list_directory" || tool === "get_diagnostics" || tool === "lsp") {
+  if (tool === "run_command" || tool === "get_command_output" || tool === "cancel_command" || tool === "list_directory" || tool === "get_diagnostics" || tool === "lsp" || tool === "desktop_inspect") {
     const args2 = { ...input };
     if (tool === "run_command") {
       for (const cwdAlias of ["workdir", "working_directory"]) {
@@ -257,6 +257,11 @@ function normalizeBridgeAliases(rawToolName, input) {
       if (typeof args2.depth === "number" && Number.isFinite(args2.depth)) args2.depth = clampBridgeInt(args2.depth, 1, 2, "depth", notes);
     } else if (tool === "get_diagnostics" || tool === "lsp") {
       if (typeof args2.max_results === "number" && Number.isFinite(args2.max_results)) args2.max_results = clampBridgeInt(args2.max_results, 1, 500, "max_results", notes);
+    } else if (tool === "desktop_inspect") {
+      if (typeof args2.max_chars === "number" && Number.isFinite(args2.max_chars)) args2.max_chars = clampBridgeInt(args2.max_chars, 200, 2e4, "max_chars", notes);
+      if (typeof args2.max_controls === "number" && Number.isFinite(args2.max_controls)) args2.max_controls = clampBridgeInt(args2.max_controls, 1, 1e3, "max_controls", notes);
+      if (typeof args2.max_nodes === "number" && Number.isFinite(args2.max_nodes)) args2.max_nodes = clampBridgeInt(args2.max_nodes, 10, 5e3, "max_nodes", notes);
+      if (typeof args2.depth === "number" && Number.isFinite(args2.depth)) args2.depth = clampBridgeInt(args2.depth, 1, 60, "depth", notes);
     }
     return { args: args2, notes };
   }
