@@ -1022,6 +1022,7 @@
     const rafSched = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : fn => { fn(); return 0; };
     const rafCancel = typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : () => {};
     let titleClick = { id: null, at: 0 };
+    let bodyClick = { id: null, at: 0 };
     let menuEl = null;
     let searchEl = null;
     let searchState = null;
@@ -3339,9 +3340,10 @@
         const fromNode = nodeById.get(edge.from);
         const toNode = nodeById.get(edge.to);
         const passed = edge.type === 'manage' && fromNode?.tone === 'done';
+        const isPendingEdge = Boolean(fromNode?.pending || toNode?.pending);
         const pathEl = svg('path', {
           d,
-          class: 'tc-edge tc-edge-' + edge.type + (sel ? ' selected' : '') + (passed ? ' passed' : '') + (wire?.lift === `${edge.from}>${edge.to}` ? ' lifted' : '')
+          class: 'tc-edge tc-edge-' + edge.type + (sel ? ' selected' : '') + (passed ? ' passed' : '') + (isPendingEdge ? ' pending' : '') + (wire?.lift === `${edge.from}>${edge.to}` ? ' lifted' : '')
         });
         const onPickEdge = ev => {
           ev.stopPropagation();
@@ -3404,6 +3406,7 @@
           height: p.h,
           collapsed: p.c,
           selected: selection.has(n.id),
+          pending: Boolean(n.pending),
           disabled: !n.enabled,
           dimmed: !matchesNodeFilter(n),
           tone: n.tone || 'idle',
@@ -3541,14 +3544,27 @@
           const now = Date.now();
           if (d.onTitle && adapter.canRenameNode?.(n) && titleClick.id === n.id && now - titleClick.at < 450) {
             titleClick = { id: null, at: 0 };
+            bodyClick = { id: null, at: 0 };
             startNodeRename(n.id);
             return;
           }
           titleClick = d.onTitle ? { id: n.id, at: now } : { id: null, at: 0 };
           const multi = ev.ctrlKey || ev.metaKey;
+          if (!d.onTitle && !multi && bodyClick.id === n.id && now - bodyClick.at < 450) {
+            bodyClick = { id: null, at: 0 };
+            selection = new Set([n.id]);
+            selectedEdge = null;
+            selectedFeed = null;
+            draw();
+            adapter.onNodeDoubleClick?.(n.id, ev);
+            return;
+          }
+          bodyClick = !d.onTitle && !multi ? { id: n.id, at: now } : { id: null, at: 0 };
           if (multi) {
             if (selection.has(n.id)) selection.delete(n.id);
             else selection.add(n.id);
+          } else if (adapter.keepSelectedOnClick) {
+            selection = new Set([n.id]);
           } else {
             selection = selection.size === 1 && selection.has(n.id) ? new Set() : new Set([n.id]);
           }

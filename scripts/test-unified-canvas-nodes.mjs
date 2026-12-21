@@ -476,7 +476,7 @@ test('Blueprint E2E: unified node customization, subagents, peer edges, provider
   }
 });
 
-test('Frontend separation: Collaboration uses unified-canvas while Blueprint uses dedicated clean Blueprint 2.0 tree canvas', () => {
+test('Unified frontend parity: both Collaboration and Blueprint load unified-canvas and render identical SVG node anatomy', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'recovered/workbench-assets.json'), 'utf8'));
   assert.ok(manifest.static.includes('resources/app/extensions/allde/media/task-workbench/unified-canvas.css'));
   assert.ok(manifest.scripts.includes('resources/app/extensions/allde/media/task-workbench/unified-canvas.js'));
@@ -487,13 +487,14 @@ test('Frontend separation: Collaboration uses unified-canvas while Blueprint use
   const blueprintJs = fs.readFileSync(path.join(ROOT, 'recovered/standalone/resources/app/extensions/allde/media/task-workbench/blueprint.js'), 'utf8');
 
   assert.ok(collabHtml.includes('href="unified-canvas.css"') && collabHtml.includes('src="unified-canvas.js"'));
-  assert.ok(!workflowsHtml.includes('unified-canvas.js') && !workflowsHtml.includes('unified-canvas.css'), 'Blueprint must NOT load ComfyUI unified-canvas bloat');
-  assert.ok(workflowsHtml.includes('id="bp-proj-tools"') && workflowsHtml.includes('id="bp-inbox"') && workflowsHtml.includes('id="bp-proposal-bar"'));
+  assert.ok(workflowsHtml.includes('href="unified-canvas.css"') && workflowsHtml.includes('src="unified-canvas.js"'), 'Blueprint must share unified-canvas.css and unified-canvas.js with Collaboration');
+  assert.ok(workflowsHtml.includes('id="bp-proj-tools"') && workflowsHtml.includes('id="bp-inbox-pop"') && workflowsHtml.includes('id="bp-ver-pop"'));
   assert.ok(collabJs.includes('UC.renderNode('), 'collaboration.js must continue rendering nodes via AllDeUnifiedCanvas.renderNode');
   assert.ok(collabJs.includes('tc-note-node') && collabJs.includes('tc-note-area') && collabJs.includes('tc-note-resize') && collabJs.includes('新建便签'), 'collaboration.js must support sticky note nodes');
-  assert.ok(!blueprintJs.includes('AllDeUnifiedCanvas'), 'blueprint.js must use dedicated Blueprint 2.0 tree canvas without ComfyUI ports/providers');
+  assert.ok(blueprintJs.includes('UC.createGraphStage(') && blueprintJs.includes("primaryWidgetLabel: '岗位'") && blueprintJs.includes('keepSelectedOnClick: true'), 'blueprint.js must mount shared AllDeUnifiedCanvas.createGraphStage');
   const ucCss = fs.readFileSync(path.join(ROOT, 'assets/resources/app/extensions/allde/media/task-workbench/unified-canvas.css'), 'utf8');
   assert.ok(ucCss.includes('.tc-note-node') && ucCss.includes('.tc-note-area') && ucCss.includes('.tc-note-resize'), 'unified-canvas.css must style sticky note nodes');
+  assert.ok(ucCss.includes('.tc-node.pending .tc-node-box') && ucCss.includes('.tc-edge.pending'), 'unified-canvas.css must style pending proposal nodes/edges');
 
   // Execute unified-canvas.js in a minimal DOM mock and verify rendered SVG node anatomy
   class MockNode {
@@ -600,4 +601,6 @@ test('Frontend separation: Collaboration uses unified-canvas while Blueprint use
   assert.equal(rendered.findAll(n => n.tagName === 'g' && /\btc-oport\b/.test(n.className)).length, 2, 'must render 产物 and 结论 diamond outputs');
   assert.equal(rendered.findAll(n => n.tagName === 'g' && /\btc-prow\b/.test(n.className)).length, 2, 'must render connected dynamic input port rows');
   assert.equal(rendered.findAll(n => n.tagName === 'g' && /\btc-pill-node\b/.test(n.className)).length, 1, 'must render subagent pill');
+  const pendingRendered = UC.renderNode({ ...sampleSpec, pending: true });
+  assert.ok(/\bpending\b/.test(pendingRendered.className), 'UC.renderNode({ pending: true }) must apply .pending class');
 });

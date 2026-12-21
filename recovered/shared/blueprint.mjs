@@ -675,10 +675,15 @@ function buildNodeInstructions(p, n, { readOnly, promptLayer = '', effectiveRoot
   const rootDir = effectiveRoot || p.root;
   const relBpDir = bpInfoDir && inside(rootDir, bpInfoDir) ? '.blueprint' : bpInfoDir;
 
+  const peerIds = new Set(
+    (p.peers || [])
+      .map(e => (e.from === n.id ? e.to : e.to === n.id ? e.from : ''))
+      .filter(Boolean)
+  );
   const peerRows = p.nodes.map(x => {
     const pNode = x.parent ? p.nodes.find(k => k.id === x.parent) : null;
-    const here = x.id === n.id ? ' 👈 当前是你' : '';
-    return `  - ${x.number}「${x.name}」[${nodeTypeDisplay(x)} | ${nodeStateCn(x)} | ${pNode ? `接在 ${pNode.number} 后` : '根节点'}]：${text(x.task, 90) || '—'}${here}`;
+    const here = x.id === n.id ? ' 👈 当前是你' : (peerIds.has(x.id) ? ' ⇄ 同级协作连线' : '');
+    return `  - ${x.number}「${x.name}」[${nodeTypeDisplay(x)} | ${nodeStateCn(x)} | ${pNode ? `接在 ${pNode.number} 后` : '顶层节点'}]：${text(x.task, 90) || '—'}${here}`;
   });
 
   const lines = [

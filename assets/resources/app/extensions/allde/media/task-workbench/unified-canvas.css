@@ -115,6 +115,19 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   opacity: .52;
 }
 
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node.pending {
+  opacity: .84;
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node.pending .tc-node-box {
+  stroke-dasharray: 5 4;
+}
+
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-edge.pending {
+  stroke-dasharray: 5 4;
+  opacity: .56;
+}
+
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-node.uc-dimmed,
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-pnode.uc-dimmed {
   opacity: .2;

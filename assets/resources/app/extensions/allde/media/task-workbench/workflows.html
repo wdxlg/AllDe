@@ -5,12 +5,13 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>蓝图</title>
 <script defer src="rich-content.js"></script>
+<script defer src="unified-canvas.js"></script>
 <script defer src="blueprint.js"></script>
 <script defer src="workflows.js"></script>
 <link rel="stylesheet" href="work.css">
 <link rel="stylesheet" href="rich-content.css">
 <style>
-/* 蓝图 · 对话与协作 AI 的只读过程回放 */
+/* 蓝图 · 对话与协作 AI 的只读过程回放（仅在外部触发 runGraph 时使用） */
 :root{
   --rg-bg:var(--wk-bg);
   --rg-panel:var(--wk-surface);
@@ -32,7 +33,7 @@
 .codicon-edit:before{content:"\ea73"}.codicon-symbol-text:before{content:"\ea93"}.codicon-arrow-right:before{content:"\ea9c"}.codicon-arrow-left:before{content:"\ea9b"}.codicon-lock:before{content:"\ea75"}.codicon-search:before{content:"\ea6d"}
 .codicon-refresh:before{content:"\eb37"}.codicon-remove:before{content:"\eb3b"}.codicon-add:before{content:"\ea60"}.codicon-symbol-structure:before{content:"\ea91"}.codicon-debug-pause:before{content:"\ead1"}
 .codicon-globe:before{content:"\eb01"}.codicon-pin:before{content:"\eb2b"}.codicon-circle-slash:before{content:"\eabd"}.codicon-link-external:before{content:"\ea99"}.codicon-organization:before{content:"\ea7e"}.codicon-discussion:before{content:"\ea6b"}
-.codicon-chevron-down:before{content:"\eab4"}.codicon-chevron-right:before{content:"\eab6"}.codicon-debug-stop:before{content:"\ead7"}.codicon-debug-restart:before{content:"\ead2"}.codicon-trash:before{content:"\ea81"}.codicon-file:before{content:"\ea7b"}.codicon-folder-opened:before{content:"\eaf7"}
+.codicon-chevron-down:before{content:"\eab4"}.codicon-debug-stop:before{content:"\ead7"}.codicon-debug-restart:before{content:"\ead2"}.codicon-trash:before{content:"\ea81"}.codicon-file:before{content:"\ea7b"}.codicon-folder-opened:before{content:"\eaf7"}
 
 .rg-vp{overflow:hidden;cursor:grab;touch-action:none;background-color:var(--rg-bg);background-image:radial-gradient(color-mix(in srgb,var(--rg-fg) 6.5%,transparent) 1px,transparent 1px);background-size:22px 22px}
 .rg-vp.panning,.rg-vp.panning .rg-node{cursor:grabbing}.rg-vp.pan-ready,.rg-vp.pan-ready .rg-node{cursor:grab}.rg-vp:focus{outline:none}
@@ -282,35 +283,36 @@ mark{background:color-mix(in srgb,#f5c518 40%,transparent);color:inherit;border-
 @container (max-width:620px){.rg-line{padding:7px 9px;gap:6px}.rg-line:not(:last-child)::after{left:20px}.rg-line-label{width:64px}.rg-line .rg-time,.rg-line .rg-lane-name{display:none}.rg-t-detail{padding:2px 10px 10px 14px}.rg-nav{gap:5px;padding:6px 8px}.rg-nav .wk-seg{order:2}.rg-nav .rg-q{max-width:none}.rg-nav #rg-count{order:3;margin-left:auto}.rg-turn-title{gap:6px;padding:9px}.rg-index{display:none}}
 @media(max-width:760px){#bp-history .rg-action-text,#bp-source .wk-ellipsis,#rg-replay .rg-title .tag:not(.live){display:none}#bp-source{max-width:none}#rg-replay .rg-top .rg-title{flex-basis:50%}#rg-replay .rg-top .rg-stats{order:1}}
 </style>
+<link rel="stylesheet" href="unified-canvas.css">
 <link rel="stylesheet" href="blueprint.css">
 </head>
 <body class="wk-app rg" data-bp-opening>
 <header class="wk-toolbar bp-bar">
-  <h1 class="wk-title" id="bp-brand" title="回到蓝图起点"><span class="codicon codicon-type-hierarchy" aria-hidden="true"></span>蓝图</h1>
-  <div class="wk-tabs-inline bp-hidden-tabs" role="tablist" aria-label="蓝图视图" hidden>
+  <h1 class="wk-title"><span class="codicon codicon-type-hierarchy" aria-hidden="true"></span>蓝图</h1>
+  <div class="wk-tabs-inline" role="tablist" aria-label="蓝图视图" hidden>
     <button class="wk-tab" role="tab" id="bp-tab" aria-controls="bp-app" aria-selected="true">画布</button>
     <button class="wk-tab" role="tab" id="bp-replay" aria-controls="rg-replay" aria-selected="false" tabindex="-1">过程回放</button>
   </div>
   <div class="wk-row bp-bar-group" id="bp-actions">
-    <button type="button" class="wk-btn ghost bp-picker" id="bp-recent" aria-controls="bp-switcher" aria-haspopup="dialog" aria-expanded="false" title="切换或管理蓝图">
-      <span class="bp-live-dot" id="bp-recent-dot"></span><span class="wk-ellipsis" id="bp-recent-label">自由蓝图</span><span class="codicon codicon-chevron-down" aria-hidden="true"></span>
+    <button type="button" class="wk-btn ghost bp-picker" id="bp-recent" aria-controls="bp-switcher" aria-haspopup="dialog" aria-expanded="false" title="切换或管理蓝图" hidden>
+      <span class="codicon codicon-organization" aria-hidden="true"></span><span class="wk-ellipsis" id="bp-recent-label">最近的蓝图</span><span class="codicon codicon-chevron-down" aria-hidden="true"></span>
     </button>
-    <button type="button" class="wk-icon-btn" id="bp-new" title="新建蓝图" aria-label="新建蓝图"><span class="codicon codicon-add" aria-hidden="true"></span></button>
-    <button type="button" class="wk-icon-btn" id="bp-open-folder" title="打开本地文件夹作为蓝图" aria-label="打开文件夹"><span class="codicon codicon-folder-opened" aria-hidden="true"></span></button>
+    <button class="wk-icon-btn" id="bp-new" title="新建蓝图" aria-label="新建蓝图" hidden><span class="codicon codicon-add" aria-hidden="true"></span></button>
+    <button class="wk-icon-btn" id="bp-open-folder" title="打开本地文件夹作为蓝图" aria-label="打开本地文件夹"><span class="codicon codicon-folder-opened" aria-hidden="true"></span></button>
     <span class="wk-spacer"></span>
-    <button type="button" id="bp-live" class="wk-btn ghost sm bp-live-pill" aria-controls="bp-live-pop" aria-haspopup="dialog" hidden></button>
-    <button type="button" id="bp-alert" class="wk-btn ghost sm bp-alert-pill" hidden></button>
+    <button id="bp-alert" class="wk-btn ghost sm" aria-controls="bp-inbox-pop" aria-haspopup="dialog" hidden></button>
     <div class="wk-row bp-proj-tools" id="bp-proj-tools" hidden>
       <h2 class="wk-hidden" id="bp-title"></h2>
       <div class="wk-ellipsis wk-muted wk-xs" id="bp-info"></div>
       <button type="button" class="wk-btn ghost sm" id="bp-proj-model" title="切换蓝图默认模型"></button>
-      <button type="button" class="wk-btn ghost sm" id="bp-dir" title="切换竖排 / 横排布局">竖排</button>
-      <button type="button" class="wk-btn ghost sm" id="bp-stop-all" title="停止所有正在运行的节点" hidden><span class="codicon codicon-debug-stop" aria-hidden="true"></span>全部停止</button>
-      <button type="button" class="wk-btn primary sm" id="bp-run" title="启动或继续就绪节点"><span class="codicon codicon-play" aria-hidden="true"></span><span id="bp-run-label">全部启动</span></button>
+      <button type="button" class="wk-btn ghost sm" id="bp-prop-reject" title="放弃当前画布上的待确认节点方案" hidden>放弃方案</button>
+      <button type="button" class="wk-btn ghost sm" id="bp-add"><span class="codicon codicon-add" aria-hidden="true"></span>添加节点</button>
+      <button type="button" class="wk-btn ghost sm" id="bp-stop-all" title="暂停所有正在运行的节点" hidden><span class="codicon codicon-debug-stop" aria-hidden="true"></span>暂停全部</button>
+      <button type="button" class="wk-btn primary sm" id="bp-run"></button>
     </div>
   </div>
   <div class="wk-row bp-bar-group" id="bp-history" hidden>
-    <button type="button" class="wk-btn ghost sm" id="bp-back-canvas" title="返回自由蓝图画布"><span class="codicon codicon-arrow-left" aria-hidden="true"></span>返回蓝图</button>
+    <button type="button" class="wk-btn ghost sm" id="bp-back-canvas" title="返回蓝图画布"><span class="codicon codicon-arrow-left" aria-hidden="true"></span>返回蓝图</button>
     <button type="button" class="wk-btn ghost bp-picker" id="bp-source" aria-controls="rg-picker" aria-haspopup="dialog" aria-expanded="false" title="切换记录">
       <span class="codicon codicon-history" aria-hidden="true"></span><span class="wk-ellipsis" id="bp-source-label">切换记录</span><span class="codicon codicon-chevron-down" aria-hidden="true"></span>
     </button>
@@ -321,27 +323,25 @@ mark{background:color-mix(in srgb,#f5c518 40%,transparent);color:inherit;border-
 </header>
 
 <section id="bp-switcher" class="bp-pop" popover="auto" role="dialog" aria-label="切换或管理蓝图">
-  <div class="bp-pop-head">
-    <label class="wk-search wk-flex1"><span class="codicon codicon-search" aria-hidden="true"></span><input type="search" id="bp-switch-q" class="wk-input" placeholder="搜索蓝图名称或目录…" aria-label="搜索蓝图"></label>
-  </div>
+  <label class="wk-search"><span class="codicon codicon-search" aria-hidden="true"></span><input type="search" id="bp-switch-q" class="wk-input" placeholder="搜索蓝图或目录…" aria-label="搜索蓝图"></label>
   <div id="bp-switch-list" class="bp-pop-list"></div>
   <div class="bp-pop-foot">
-    <button type="button" class="wk-btn ghost sm" id="bp-pop-new"><span class="codicon codicon-add" aria-hidden="true"></span>新建目标蓝图</button>
-    <button type="button" class="wk-btn ghost sm" id="bp-pop-blank">＋ 空白蓝图</button>
-    <button type="button" class="wk-btn ghost sm" id="bp-pop-folder"><span class="codicon codicon-folder-opened" aria-hidden="true"></span>打开文件夹</button>
+    <button type="button" class="wk-btn ghost sm" id="bp-pop-new"><span class="codicon codicon-add" aria-hidden="true"></span>新建蓝图</button>
+    <button type="button" class="wk-btn ghost sm" id="bp-pop-blank">空白画布</button>
+    <button type="button" class="wk-btn ghost sm" id="bp-pop-folder"><span class="codicon codicon-folder-opened" aria-hidden="true"></span>打开文件夹…</button>
   </div>
 </section>
 
-<section id="bp-live-pop" class="bp-pop bp-pop-sm" popover="auto" role="dialog" aria-label="正在运行的节点">
-  <div class="bp-pop-title">正在运行的节点</div>
-  <div id="bp-live-list" class="bp-pop-list"></div>
+<section id="bp-inbox-pop" class="bp-pop" popover="auto" role="dialog" aria-label="收件箱待处理事项">
+  <div class="bp-pop-title">待你处理（点击直接定位节点对话）</div>
+  <div id="bp-inbox-list" class="bp-pop-list"></div>
 </section>
 
-<section id="bp-ver-pop" class="bp-pop bp-pop-sm" popover="auto" role="dialog" aria-label="节点版本与重开">
-  <div class="bp-pop-title" id="bp-ver-title">节点版本</div>
+<section id="bp-ver-pop" class="bp-pop bp-pop-sm" popover="auto" role="dialog" aria-label="节点会话版本与重置">
+  <div class="bp-pop-title" id="bp-ver-title">节点会话版本</div>
   <div id="bp-ver-list" class="bp-pop-list"></div>
   <div class="bp-pop-foot">
-    <button type="button" class="wk-btn primary sm wk-flex1" id="bp-ver-reset"><span class="codicon codicon-debug-restart" aria-hidden="true"></span>归档当前会话并重开新版</button>
+    <button type="button" class="wk-btn primary sm wk-flex1" id="bp-ver-reset"><span class="codicon codicon-debug-restart" aria-hidden="true"></span>归档当前会话并重新开始</button>
   </div>
 </section>
 
@@ -360,112 +360,60 @@ mark{background:color-mix(in srgb,#f5c518 40%,transparent);color:inherit;border-
       </svg>
     </div>
     <form id="bp-create" class="wk-section" aria-labelledby="bp-heading-new" novalidate>
-      <div class="bp-home-head">
-        <button type="button" class="wk-btn ghost sm" id="bp-back" title="返回当前蓝图" hidden><span class="codicon codicon-arrow-left" aria-hidden="true"></span>返回蓝图</button>
-        <h2 id="bp-heading-new">自由蓝图</h2>
-        <p class="bp-home-sub">先聊清楚或摆出分工树——每个节点都是真实独立的对话，随时单击插话、互相递纸条唤醒</p>
+      <div class="wk-row">
+        <button type="button" class="wk-icon-btn" id="bp-back" title="返回当前蓝图" aria-label="返回当前蓝图" hidden><span class="codicon codicon-arrow-left" aria-hidden="true"></span></button>
+        <h2 id="bp-heading-new">新建蓝图</h2>
       </div>
-      <div class="wk-row bp-modes-row">
-        <div id="bp-modes" class="wk-seg" role="group" aria-label="起点节点角色">
-          <button type="button" data-mode="plan" aria-pressed="true" title="N0 作为规划节点阅读项目并调用 propose_nodes 摆出灰节点方案"><span class="codicon codicon-organization" aria-hidden="true"></span>规划分工</button>
-          <button type="button" data-mode="think" aria-pressed="false" title="N0 作为 Spark 构思节点只读探讨方案与边界，随时可派生实施节点"><span class="codicon codicon-sparkle" aria-hidden="true"></span>想清楚</button>
-          <button type="button" data-mode="direct" aria-pressed="false" title="N0 作为通用 Agent 直接动手推进，随时可在下方挂新节点"><span class="codicon codicon-play" aria-hidden="true"></span>直接执行</button>
+      <div class="wk-row">
+        <div id="bp-modes" class="wk-seg" role="group" aria-label="开始方式">
+          <button type="button" data-mode="think" aria-pressed="false" title="只读梳理需求与方案"><span class="codicon codicon-comment" aria-hidden="true"></span>梳理需求</button>
+          <button type="button" data-mode="plan" aria-pressed="true" title="规划节点分工并摆上画布确认"><span class="codicon codicon-organization" aria-hidden="true"></span>规划分工</button>
+          <button type="button" data-mode="direct" aria-pressed="false" title="单节点立即动手，随时可扩展下游节点"><span class="codicon codicon-play" aria-hidden="true"></span>直接执行</button>
         </div>
       </div>
       <div id="bp-goal-slot" class="bp-chat-slot" role="status" aria-label="蓝图目标" aria-busy="true"></div>
-      <div class="bp-home-starters" id="bp-home-starters">
-        <button type="button" class="wk-btn ghost sm" data-tpl="blank"><span class="codicon codicon-add" aria-hidden="true"></span>空白蓝图</button>
+      <div class="wk-row bp-home-quick">
+        <button type="button" class="wk-btn ghost sm" id="bp-home-blank"><span class="codicon codicon-add" aria-hidden="true"></span>空白画布</button>
         <button type="button" class="wk-btn ghost sm" id="bp-home-folder"><span class="codicon codicon-folder-opened" aria-hidden="true"></span>打开本地文件夹…</button>
-        <button type="button" class="wk-btn ghost sm" data-tpl="webapp">模板：Web 全栈分工</button>
-        <button type="button" class="wk-btn ghost sm" data-tpl="refactor">模板：重构与回归验证</button>
       </div>
-      <div id="bp-home-recent" class="bp-home-recent" hidden></div>
     </form>
   </section>
-
   <section id="bp-project" class="wk-content" hidden>
     <div id="bp-hint" role="status" hidden></div>
-    <div id="bp-pane" class="bp-split-pane">
-      <section id="bp-canvas" tabindex="0" aria-label="自由蓝图节点树，单击节点立即打开右侧对话，拖拽节点调整上下层关系，滚轮缩放">
-        <div id="bp-viewport" class="bp-viewport">
-          <div id="bp-world" class="bp-world">
-            <svg id="bp-edges" class="bp-edges"></svg>
-            <div id="bp-nodes" class="bp-nodes"></div>
-          </div>
-        </div>
-        <aside id="bp-inbox" class="bp-inbox" aria-label="蓝图收件箱" hidden></aside>
-        <div id="bp-proposal-bar" class="bp-proposal-bar" role="region" aria-label="待确认分工方案" hidden></div>
-        <div id="bp-canvas-bar" class="bp-canvas-bar" role="toolbar" aria-label="画布控制">
-          <button type="button" class="wk-btn ghost sm" id="bp-add" title="在画布添加节点"><span class="codicon codicon-add" aria-hidden="true"></span>加节点</button>
-          <span class="bp-cbar-sep"></span>
-          <button type="button" class="wk-icon-btn" id="bp-zoom-out" title="缩小" aria-label="缩小"><span class="codicon codicon-remove" aria-hidden="true"></span></button>
-          <button type="button" class="wk-btn ghost sm bp-zoom-pct" id="bp-zoom-pct" title="点击恢复 100%">100%</button>
-          <button type="button" class="wk-icon-btn" id="bp-zoom-in" title="放大" aria-label="放大"><span class="codicon codicon-add" aria-hidden="true"></span></button>
-          <button type="button" class="wk-btn ghost sm" id="bp-fit" title="适应视图 (.)">适应</button>
-        </div>
-      </section>
-
-      <div id="bp-resizer" class="bp-resizer" role="separator" aria-orientation="vertical" title="拖动调整对话工作区宽度" hidden></div>
-
-      <aside id="bp-detail" class="wk-detail-pane bp-detail" data-mobile-open="true" aria-label="节点工作区" hidden>
-        <div class="wk-pane-head bp-detail-head">
-          <span id="bp-node-badge" class="bp-node-badge"></span>
+    <div id="bp-pane" class="wk-split">
+      <section id="bp-canvas" tabindex="0" aria-label="蓝图节点画布，单击或双击节点打开对话，右键更多操作，按住 Ctrl 框选，滚轮缩放，句点适应视图"></section>
+      <div id="bp-resizer" class="bp-resizer" role="separator" aria-orientation="vertical" title="拖动调整对话面板宽度" hidden></div>
+      <aside id="bp-detail" class="wk-detail-pane" data-mobile-open="true" aria-label="节点详情" hidden>
+        <div class="wk-pane-head">
           <h2 class="wk-ellipsis wk-flex1" id="bp-name"></h2>
-          <button type="button" class="wk-btn ghost sm" id="bp-node-toggle" title="启动或停止此节点"></button>
-          <button type="button" class="wk-icon-btn" id="bp-edit" title="编辑节点信息" aria-label="编辑节点"><span class="codicon codicon-edit" aria-hidden="true"></span></button>
-          <button type="button" class="wk-icon-btn" id="bp-reset" title="历史版本与重新开始" aria-label="版本与重新开始"><span class="codicon codicon-debug-restart" aria-hidden="true"></span></button>
-          <button type="button" class="wk-icon-btn" id="bp-close" aria-label="收起节点工作区" title="收起 (Esc)"><span class="codicon codicon-close" aria-hidden="true"></span></button>
+          <button type="button" class="wk-btn ghost sm" id="bp-node-run" title="单独启动或停止此节点"></button>
+          <button type="button" class="wk-icon-btn" id="bp-edit" title="编辑分工" aria-label="编辑分工"><span class="codicon codicon-edit" aria-hidden="true"></span></button>
+          <button type="button" class="wk-icon-btn" id="bp-reset" title="会话版本与重新开始" aria-label="版本与重置"><span class="codicon codicon-debug-restart" aria-hidden="true"></span></button>
+          <button class="wk-icon-btn" id="bp-close" aria-label="关闭节点详情" title="关闭 (Esc)"><span class="codicon codicon-close" aria-hidden="true"></span></button>
         </div>
-        <div class="wk-tabs-inline bp-detail-tabs" role="tablist" aria-label="节点工作区标签">
+        <div class="wk-tabs-inline" role="tablist" aria-label="节点内容">
           <button class="wk-tab" id="bp-chat-tab" role="tab" aria-controls="bp-chat-slot" data-tab="chat" aria-selected="true">对话</button>
-          <button class="wk-tab" id="bp-info-tab" role="tab" aria-controls="bp-log" data-tab="info" aria-selected="false" tabindex="-1">节点信息</button>
-          <button class="wk-tab" id="bp-files-tab" role="tab" aria-controls="bp-log" data-tab="files" aria-selected="false" tabindex="-1">文件廊<span class="wk-count" id="bp-file-count" hidden></span></button>
-          <button class="wk-tab" id="bp-tools-tab" role="tab" aria-controls="bp-log" data-tab="tools" aria-selected="false" tabindex="-1">轨迹<span class="wk-count" id="bp-note-count" hidden></span></button>
+          <button class="wk-tab" id="bp-files-tab" role="tab" aria-controls="bp-log" data-tab="files" aria-selected="false" tabindex="-1">文件<span class="wk-count" id="bp-file-count" hidden></span></button>
+          <button class="wk-tab" id="bp-tools-tab" role="tab" aria-controls="bp-log" data-tab="tools" aria-selected="false" tabindex="-1">活动<span class="wk-count" id="bp-note-count" hidden></span></button>
         </div>
         <div id="bp-task-bar" class="bp-task-bar" hidden></div>
         <div id="bp-chat-slot" class="bp-chat-slot bp-node-chat-slot" role="tabpanel" aria-labelledby="bp-chat-tab"></div>
-        <div id="bp-log" class="wk-scroll" role="tabpanel" tabindex="0" aria-labelledby="bp-info-tab" hidden></div>
+        <div id="bp-log" class="wk-scroll" role="tabpanel" tabindex="0" aria-labelledby="bp-files-tab" hidden></div>
       </aside>
     </div>
   </section>
-
-  <dialog id="bp-dialog" aria-labelledby="bp-heading" aria-describedby="bp-desc">
-    <form id="bp-form" class="wk-section" novalidate>
-      <header class="wk-pane-head">
-        <h2 id="bp-heading" class="wk-flex1">添加节点</h2>
-        <button type="button" class="wk-icon-btn" id="bp-dialog-close" aria-label="关闭" title="关闭 (Esc)"><span class="codicon codicon-close" aria-hidden="true"></span></button>
-      </header>
-      <p id="bp-desc" class="wk-wrap-any wk-small" role="status"></p>
-      <div id="bp-fields" class="wk-section">
-        <div class="wk-field">
-          <span>节点类型</span>
-          <div id="bp-modal-types" class="wk-seg bp-type-seg" role="group" aria-label="节点类型">
-            <button type="button" data-ntype="agent" aria-pressed="true">Agent · 通用实施</button>
-            <button type="button" data-ntype="plan" aria-pressed="false">Plan · 规划分工</button>
-            <button type="button" data-ntype="spark" aria-pressed="false">Spark · 想清楚</button>
-            <button type="button" data-ntype="expert" aria-pressed="false">自定义专家</button>
-          </div>
-        </div>
-        <label class="wk-field" id="bp-master-wrap" hidden>专家头衔<input class="wk-input" id="bp-master" maxlength="24" placeholder="例如：安全审计 / 交互评审"></label>
-        <label class="wk-field">节点名称<input class="wk-input" id="bp-role" maxlength="36" placeholder="例如：前端画布实现 / 接口联调"></label>
-        <label class="wk-field">卡片简述（显示在画布卡片上）<input class="wk-input" id="bp-task" maxlength="240" placeholder="一句话说明这个节点要交付什么"></label>
-        <label class="wk-field">重点交代（同步写入 .blueprint/节点/N#.md）<textarea class="wk-textarea" id="bp-brief" rows="4" maxlength="6000" placeholder="可补充涉及目录、接口契约、约束条件或验收方式（留空则同卡片简述）"></textarea></label>
-        <div class="wk-row bp-modal-opts">
-          <button type="button" class="wk-btn ghost sm" id="bp-modal-model" title="选择节点专用模型或跟随蓝图">模型：跟随蓝图</button>
-          <span class="wk-spacer"></span>
-          <label class="wk-switch-label" id="bp-inherit-wrap" title="把上一层节点的最新结论附入本节点重点交代"><input type="checkbox" class="wk-switch" id="bp-inherit" checked>继承上层摘要</label>
-          <label class="wk-switch-label" title="只读节点仅阅读分析、提问、提方案或递纸条，不修改文件"><input type="checkbox" role="switch" class="wk-switch" id="bp-ro" aria-label="节点只读"><span class="codicon codicon-lock" aria-hidden="true"></span>只读</label>
-        </div>
-      </div>
-      <footer class="wk-pane-foot">
-        <span class="wk-spacer"></span>
-        <button class="wk-btn" type="button" id="bp-dismiss">取消</button>
-        <button id="bp-ok" class="wk-btn primary" type="submit">确认</button>
-      </footer>
-    </form>
-  </dialog>
+  <dialog id="bp-dialog" aria-labelledby="bp-heading" aria-describedby="bp-desc"><form id="bp-form" class="wk-section" novalidate>
+    <header class="wk-pane-head"><h2 id="bp-heading" class="wk-flex1">添加节点</h2><button type="button" class="wk-icon-btn" id="bp-dialog-close" aria-label="关闭" title="关闭 (Esc)"><span class="codicon codicon-close" aria-hidden="true"></span></button></header>
+    <p id="bp-desc" class="wk-wrap-any wk-small" role="status"></p>
+    <div id="bp-fields" class="wk-section"><label class="wk-field"><span id="bp-role-label">岗位名称</span><input class="wk-input" id="bp-role" maxlength="36"></label>
+    <label class="wk-field" id="bp-task-wrap">任务与重点交代（同步写入 .blueprint/节点/N#.md）<textarea class="wk-textarea" id="bp-task" rows="5" maxlength="6000"></textarea></label>
+    <div class="wk-row" id="bp-switches-wrap">
+      <label class="wk-switch-label" id="bp-inherit-wrap" title="继承上游节点的结论摘要"><input type="checkbox" role="switch" class="wk-switch" id="bp-inherit" checked>继承上游摘要</label>
+      <label class="wk-switch-label" title="节点只读"><input type="checkbox" role="switch" class="wk-switch" id="bp-ro" aria-label="节点只读"><span class="codicon codicon-lock" aria-hidden="true"></span>只读</label>
+    </div></div>
+    <footer class="wk-pane-foot"><span class="wk-spacer"></span><button class="wk-btn" type="button" id="bp-dismiss">取消</button><button id="bp-ok" class="wk-btn primary" type="submit">确认</button></footer>
+  </form></dialog>
 </main>
-
 <section class="wk-content" id="rg-replay" role="tabpanel" aria-labelledby="bp-replay" hidden>
 <section id="rg-picker" popover="auto" role="dialog" aria-label="选择回放记录">
   <label class="wk-search"><span class="codicon codicon-search" aria-hidden="true"></span><input type="search" id="rg-source-query" class="wk-input" placeholder="搜索记录、工作区或成员" aria-label="搜索回放记录"></label>

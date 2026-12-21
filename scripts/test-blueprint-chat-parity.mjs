@@ -43,7 +43,7 @@ const {
   BLUEPRINT_STATUS_COMPLETED
 } = await import(pathToFileURL(path.join(ROOT, 'recovered/shared/blueprint.mjs')).href);
 
-test('static verification: Blueprint 2.0 uses native ChatWidget, injects propose_nodes/pass_note, and strips ComfyUI bloat', () => {
+test('static verification: Blueprint shares AllDeUnifiedCanvas with Collaboration, uses native ChatWidget, and injects propose_nodes/pass_note', () => {
   const html = fs.readFileSync(path.join(ROOT, 'assets/resources/app/extensions/allde/media/task-workbench/workflows.html'), 'utf8');
   const bpJs = fs.readFileSync(path.join(ROOT, 'recovered/standalone/resources/app/extensions/allde/media/task-workbench/blueprint.js'), 'utf8');
   const mod2565 = fs.readFileSync(path.join(ROOT, 'recovered/esm/027-workbench.desktop.main.js/module-2565.mjs'), 'utf8');
@@ -51,17 +51,19 @@ test('static verification: Blueprint 2.0 uses native ChatWidget, injects propose
   const mod2204 = fs.readFileSync(path.join(ROOT, 'recovered/esm/027-workbench.desktop.main.js/module-2204.mjs'), 'utf8');
   const mod0177 = fs.readFileSync(path.join(ROOT, 'recovered/esm/000-extension.js/module-0177.mjs'), 'utf8');
 
-  // 1. Webview provides full-pane #bp-chat-slot and pure Blueprint 2.0 elements without legacy/ComfyUI clutter
+  // 1. Webview shares AllDeUnifiedCanvas with Collaboration and provides full-pane #bp-chat-slot without legacy clutter
   assert.ok(html.includes('id="bp-chat-slot"'), 'workflows.html must provide full-pane #bp-chat-slot for ChatWidget');
-  assert.ok(!html.includes('unified-canvas.js') && !html.includes('unified-canvas.css'), 'workflows.html must not load ComfyUI unified-canvas');
+  assert.ok(html.includes('href="unified-canvas.css"') && html.includes('src="unified-canvas.js"'), 'workflows.html must share unified-canvas.css and unified-canvas.js with Collaboration');
   assert.ok(!html.includes('id="bp-send"'), 'legacy #bp-send button must be absent');
   assert.ok(!html.includes('id="bp-interact"'), 'custom webview #bp-interact card must be absent');
   assert.ok(!html.includes('id="bp-queue"'), 'custom webview #bp-queue bar must be absent');
+  assert.ok(!html.includes('id="bp-watch"') && !html.includes('id="bp-watch-node"'), 'clutter replay buttons must be absent');
   assert.ok(!html.includes('执行节点') && !html.includes('暂停节点'), 'legacy 执行节点 / 暂停节点 buttons must be absent');
   assert.ok(!bpJs.includes('执行节点') && !bpJs.includes('暂停节点'), 'blueprint.js must not reference 执行节点 / 暂停节点');
   assert.ok(!bpJs.includes('function chatHistory('), 'blueprint.js must not render custom fake chat bubbles');
+  assert.ok(bpJs.includes('UC.createGraphStage(') && bpJs.includes('keepSelectedOnClick: true'), 'blueprint.js must mount shared AllDeUnifiedCanvas stage');
   assert.ok(bpJs.includes("const slot = ui(home ? 'goal-slot' : 'chat-slot');"), 'blueprint.js must mount ChatWidget into full #bp-chat-slot');
-  assert.ok(bpJs.includes("inspect(n.id, 'chat')"), 'single-clicking a card must immediately open its Chat');
+  assert.ok(bpJs.includes("inspect(nodeId, selected ? tab : 'chat')"), 'single-clicking a .tc-node must immediately open its Chat');
 
   // 2. Workbench mounts full ChatWidget and preserves serializedData on switchVersion reset
   assert.ok(mod2565.includes('setListVisible(isNode)'), 'module-2565 must show ChatWidget listContainer when slot === "node"');
@@ -408,7 +410,7 @@ test('legacy Blueprint projects (with assistant-only or user+partial messages an
   }
 });
 
-test('UI VM interaction: single-clicking any .bp-card or Inbox item immediately opens right-hand ChatWidget workspace', async () => {
+test('UI VM interaction: single-clicking or double-clicking any .tc-node on shared AllDeUnifiedCanvas immediately opens right-hand ChatWidget workspace', async () => {
   class MockElem {
     constructor(tag, id = '') {
       this.tagName = tag.toUpperCase();
@@ -456,7 +458,10 @@ test('UI VM interaction: single-clicking any .bp-card or Inbox item immediately 
         }
       };
     }
-    setAttribute(k, v) { this.attrs[k] = String(v); }
+    setAttribute(k, v) {
+      this.attrs[k] = String(v);
+      if (k === 'class') this.className = String(v);
+    }
     getAttribute(k) { return this.attrs[k]; }
     removeAttribute(k) { delete this.attrs[k]; }
     append(...kids) {
@@ -480,6 +485,8 @@ test('UI VM interaction: single-clicking any .bp-card or Inbox item immediately 
         this.parentElement.children = this.parentElement.children.filter(c => c !== this);
       }
     }
+    setPointerCapture() {}
+    releasePointerCapture() {}
     addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
     removeEventListener(type, fn) {
       if (this.listeners[type]) this.listeners[type] = this.listeners[type].filter(f => f !== fn);
@@ -488,6 +495,7 @@ test('UI VM interaction: single-clicking any .bp-card or Inbox item immediately 
       const e = {
         type,
         button: 0,
+        pointerId: 1,
         clientX: 120,
         clientY: 80,
         target: ev.target || this,
@@ -498,19 +506,34 @@ test('UI VM interaction: single-clicking any .bp-card or Inbox item immediately 
       for (const fn of [...(this.listeners[type] || [])]) fn(e);
       if (type === 'click' && typeof this.onclick === 'function') this.onclick(e);
     }
+    matchesSelectorSingle(sel) {
+      const s = sel.trim();
+      if (!s) return false;
+      if (s === 'button') return this.tagName === 'BUTTON';
+      const dataMatch = s.match(/^\[data-([a-z-]+)="([^"]+)"\]$/i);
+      if (dataMatch) return (this.attrs[`data-${dataMatch[1]}`] || this.dataset[dataMatch[1]]) === dataMatch[2];
+      if (s.startsWith('.')) {
+        const req = s.split('.').filter(Boolean);
+        const cur = new Set(this.className.split(/\s+/).filter(Boolean));
+        return req.every(c => cur.has(c));
+      }
+      return false;
+    }
+    matches(sel) {
+      return String(sel || '').split(',').some(part => this.matchesSelectorSingle(part));
+    }
     closest(sel) {
-      if (sel === 'button' && this.tagName === 'BUTTON') return this;
-      if (sel === '.wk-field' && this.className.includes('wk-field')) return this;
-      if (sel.includes('.bp-card') && this.className.includes('bp-card')) return this;
+      if (this.matches(sel)) return this;
       return this.parentElement?.closest ? this.parentElement.closest(sel) : null;
     }
-    matches() { return false; }
     focus() {}
     select() {}
     showModal() { this.open = true; }
     close() { this.open = false; }
     showPopover() {}
     hidePopover() {}
+    getTotalLength() { return 100; }
+    getPointAtLength() { return { x: 50, y: 50 }; }
     getBoundingClientRect() { return { left: 100, top: 60, right: 520, bottom: 660, width: 420, height: 600 }; }
     findAll(pred, out = []) {
       if (pred(this)) out.push(this);
@@ -520,8 +543,7 @@ test('UI VM interaction: single-clicking any .bp-card or Inbox item immediately 
     querySelectorAll(sel) {
       if (sel === '[data-tab]') return this.findAll(el => el.dataset && el.dataset.tab);
       if (sel === 'button') return this.findAll(el => el.tagName === 'BUTTON');
-      if (sel === '[data-tpl]') return this.findAll(el => el.dataset && el.dataset.tpl);
-      return [];
+      return this.findAll(el => el.matches?.(sel));
     }
     querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
   }
@@ -532,24 +554,25 @@ test('UI VM interaction: single-clicking any .bp-card or Inbox item immediately 
     return byId.get(id);
   };
   for (const id of [
-    'bp-app', 'bp-home', 'bp-project', 'bp-canvas', 'bp-viewport', 'bp-world', 'bp-edges', 'bp-nodes',
-    'bp-inbox', 'bp-proposal-bar', 'bp-canvas-bar', 'bp-resizer', 'bp-detail', 'bp-node-badge', 'bp-name',
-    'bp-node-toggle', 'bp-edit', 'bp-reset', 'bp-close', 'bp-chat-tab', 'bp-info-tab', 'bp-files-tab',
-    'bp-tools-tab', 'bp-file-count', 'bp-note-count', 'bp-task-bar', 'bp-chat-slot', 'bp-log', 'bp-goal-slot',
-    'bp-create', 'bp-modes', 'bp-back', 'bp-home-starters', 'bp-home-folder', 'bp-home-recent', 'bp-brand',
-    'bp-tab', 'bp-recent', 'bp-recent-dot', 'bp-recent-label', 'bp-new', 'bp-open-folder', 'bp-live',
-    'bp-alert', 'bp-proj-tools', 'bp-title', 'bp-info', 'bp-proj-model', 'bp-dir', 'bp-stop-all', 'bp-run',
-    'bp-run-label', 'bp-hint', 'bp-add', 'bp-zoom-in', 'bp-zoom-out', 'bp-zoom-pct', 'bp-fit', 'bp-dialog',
-    'bp-heading', 'bp-desc', 'bp-fields', 'bp-modal-types', 'bp-master-wrap', 'bp-master', 'bp-role',
-    'bp-task', 'bp-brief', 'bp-modal-model', 'bp-inherit-wrap', 'bp-inherit', 'bp-ro', 'bp-form',
-    'bp-dialog-close', 'bp-dismiss', 'bp-ok', 'bp-switcher', 'bp-switch-q', 'bp-switch-list', 'bp-pop-new',
-    'bp-pop-blank', 'bp-pop-folder', 'bp-live-pop', 'bp-live-list', 'bp-ver-pop', 'bp-ver-title',
-    'bp-ver-list', 'bp-ver-reset'
+    'bp-app', 'bp-home', 'bp-project', 'bp-pane', 'bp-canvas', 'bp-resizer', 'bp-detail',
+    'bp-name', 'bp-node-run', 'bp-edit', 'bp-reset', 'bp-close',
+    'bp-chat-tab', 'bp-files-tab', 'bp-tools-tab', 'bp-file-count', 'bp-note-count',
+    'bp-task-bar', 'bp-chat-slot', 'bp-log', 'bp-goal-slot',
+    'bp-create', 'bp-modes', 'bp-back', 'bp-home-blank', 'bp-home-folder',
+    'bp-tab', 'bp-replay', 'bp-actions', 'bp-recent', 'bp-recent-label', 'bp-new', 'bp-open-folder',
+    'bp-alert', 'bp-proj-tools', 'bp-title', 'bp-info', 'bp-proj-model', 'bp-prop-reject',
+    'bp-add', 'bp-stop-all', 'bp-run', 'bp-hint',
+    'bp-dialog', 'bp-heading', 'bp-desc', 'bp-fields', 'bp-role-label', 'bp-role',
+    'bp-task-wrap', 'bp-task', 'bp-switches-wrap', 'bp-inherit-wrap', 'bp-inherit', 'bp-ro',
+    'bp-form', 'bp-dialog-close', 'bp-dismiss', 'bp-ok',
+    'bp-switcher', 'bp-switch-q', 'bp-switch-list', 'bp-pop-new', 'bp-pop-blank', 'bp-pop-folder',
+    'bp-inbox-pop', 'bp-inbox-list', 'bp-ver-pop', 'bp-ver-title', 'bp-ver-list', 'bp-ver-reset'
   ]) {
-    ensureId(id, id.endsWith('slot') ? 'div' : 'div');
+    ensureId(id, 'div');
   }
+  ensureId('bp-ro').parentElement = new MockElem('label');
   byId.get('bp-detail').hidden = true;
-  for (const t of ['chat', 'info', 'files', 'tools']) {
+  for (const t of ['chat', 'files', 'tools']) {
     const tabBtn = byId.get(`bp-${t}-tab`);
     tabBtn.dataset.tab = t;
     byId.get('bp-detail').append(tabBtn);
@@ -568,10 +591,13 @@ test('UI VM interaction: single-clicking any .bp-card or Inbox item immediately 
       title: '测试蓝图',
       goal: '测试蓝图',
       root: '/workspace/demo',
-      direction: 'vertical',
       nextSeq: 3,
       model: { vendor: 'allde', id: 'gpt-main', name: 'GPT Main' },
       collapsed: [],
+      positions: {},
+      groups: [],
+      peers: [],
+      ports: null,
       proposals: [
         {
           id: 'F1',
@@ -596,9 +622,13 @@ test('UI VM interaction: single-clicking any .bp-card or Inbox item immediately 
     window: null,
     innerWidth: 1280,
     innerHeight: 800,
+    Option: class {
+      constructor(text, value) { this.text = text; this.value = value; }
+    },
     CSS: { escape: s => String(s) },
     ResizeObserver: class { observe() {} disconnect() {} },
     MutationObserver: class { observe() {} disconnect() {} },
+    matchMedia: () => ({ matches: false }),
     requestAnimationFrame: (fn) => setTimeout(fn, 0),
     cancelAnimationFrame: (id) => clearTimeout(id),
     setTimeout,
@@ -626,7 +656,9 @@ test('UI VM interaction: single-clicking any .bp-card or Inbox item immediately 
   };
   sandbox.window = sandbox;
 
+  const ucSrc = fs.readFileSync(path.join(ROOT, 'recovered/standalone/resources/app/extensions/allde/media/task-workbench/unified-canvas.js'), 'utf8');
   const bpSrc = fs.readFileSync(path.join(ROOT, 'recovered/standalone/resources/app/extensions/allde/media/task-workbench/blueprint.js'), 'utf8');
+  vm.runInNewContext(ucSrc, sandbox, { filename: 'unified-canvas.js' });
   vm.runInNewContext(bpSrc, sandbox, { filename: 'blueprint.js' });
 
   const mounted = sandbox.window.mountBlueprint({
@@ -654,39 +686,51 @@ test('UI VM interaction: single-clicking any .bp-card or Inbox item immediately 
     dur: () => '10ms',
     showCanvas: () => {},
     selectTab: () => {},
+    taskProgress: () => ({ box: new MockElem('div') }),
     onProjectChange: () => {},
     showReplay: () => {},
     canvasViews: {},
     persist: () => {}
   });
 
-  await new Promise(r => setTimeout(r, 20));
+  await new Promise(r => setTimeout(r, 25));
 
-  // Verify initial render created 3 cards (N0, N1, and dashed gray proposal N2), Inbox, and Proposal Bar
-  const renderedCards = byId.get('bp-nodes').children.filter(c => c.className?.includes('bp-card'));
-  assert.equal(renderedCards.length, 3, 'must render N0, N1, and gray proposal card N2');
-  assert.equal(renderedCards.filter(c => c.className.includes('is-proposal')).length, 1, 'N2 must render as dashed gray proposal card');
-  assert.equal(byId.get('bp-inbox').hidden, false, 'Inbox must be visible when items exist');
-  assert.equal(byId.get('bp-proposal-bar').hidden, false, 'Proposal action bar must be visible');
+  // Verify shared AllDeUnifiedCanvas rendered 3 .tc-node SVG cards (N0, N1, and pending proposal propnode_N2)
+  const canvasEl = byId.get('bp-canvas');
+  const renderedNodes = canvasEl.findAll(el => el.tagName === 'G' && /\btc-node\b/.test(el.className));
+  assert.equal(renderedNodes.length, 3, 'AllDeUnifiedCanvas must render N0, N1, and pending proposal node N2');
+  assert.equal(renderedNodes.filter(el => /\bpending\b/.test(el.className)).length, 1, 'N2 must render as .tc-node.pending dashed card');
+  assert.equal(canvasEl.findAll(el => el.tagName === 'PATH' && /\btc-edge\b/.test(el.className) && /\bpending\b/.test(el.className)).length, 1, 'proposal edge must render as .tc-edge.pending');
+  assert.equal(byId.get('bp-alert').hidden, false, 'Inbox alert button must be visible when items exist');
+  assert.equal(byId.get('bp-prop-reject').hidden, false, 'Proposal reject button must be visible');
+  assert.equal(byId.get('bp-run').textContent, '确认分工并执行');
   assert.equal(byId.get('bp-detail').hidden, true, 'Initially no node is selected');
 
-  // Single-click N1 card -> must immediately open right-hand ChatWidget workspace!
-  const n1Card = renderedCards.find(c => c.dataset.id === 'id_n1');
-  assert.ok(n1Card, 'N1 card must exist');
+  // 1st click on N1 .tc-node -> must immediately open right-hand ChatWidget workspace!
+  const n1Card = renderedNodes.find(c => c.attrs['data-id'] === 'id_n1');
+  assert.ok(n1Card, 'N1 .tc-node must exist');
   n1Card.dispatch('pointerdown', { button: 0, clientX: 200, clientY: 200 });
-  for (const fn of [...(winListeners.pointerup || [])]) fn({ clientX: 200, clientY: 200 });
+  n1Card.dispatch('pointerup', { button: 0, clientX: 200, clientY: 200 });
 
-  await new Promise(r => setTimeout(r, 15));
+  await new Promise(r => setTimeout(r, 20));
   assert.equal(byId.get('bp-detail').hidden, false, 'Single-clicking N1 must immediately open #bp-detail');
-  assert.equal(byId.get('bp-node-badge').textContent, 'AGENT · N1');
+  assert.equal(byId.get('bp-name').textContent, 'N1 · 核心实现 · 待执行');
   assert.ok(rpcCalls.some(c => c.action === 'blueprint' && c.input?.op === 'openChat' && c.input?.nodeId === 'id_n1'), 'must ensure node Chat session on click');
   assert.ok(rpcCalls.some(c => c.action === 'blueprint' && c.input?.op === 'input' && c.input?.nodeId === 'id_n1'), 'must mount native ChatWidget onto #bp-chat-slot');
 
-  // Click Inbox item for N0 -> must immediately switch right-hand ChatWidget to N0!
-  const inboxRows = byId.get('bp-inbox').findAll(x => x.className === 'bp-inbox-item');
-  assert.equal(inboxRows.length, 1);
-  inboxRows[0].dispatch('click');
-  await new Promise(r => setTimeout(r, 15));
-  assert.equal(byId.get('bp-node-badge').textContent, 'PLAN · N0', 'Clicking Inbox row must jump straight to N0 Chat');
+  // 2nd click within 450ms on re-rendered N1 .tc-node (double-click!) -> must NOT deselect N1 and must focus ChatWidget!
+  const n1CardAfterDraw = canvasEl.findAll(el => el.tagName === 'G' && el.attrs['data-id'] === 'id_n1')[0];
+  assert.ok(n1CardAfterDraw && /\bselected\b/.test(n1CardAfterDraw.className), 'N1 must stay selected after draw()');
+  rpcCalls.length = 0;
+  n1CardAfterDraw.dispatch('pointerdown', { button: 0, clientX: 200, clientY: 200 });
+  n1CardAfterDraw.dispatch('pointerup', { button: 0, clientX: 200, clientY: 200 });
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(byId.get('bp-detail').hidden, false, 'Double-clicking N1 must keep #bp-detail open (never toggle off)');
+  assert.ok(rpcCalls.some(c => c.action === 'blueprint' && c.input?.op === 'input' && c.input?.nodeId === 'id_n1' && c.input?.focus === true), 'Double-clicking N1 must focus native ChatWidget');
+
+  // Click Inbox alert button -> single inbox item jumps straight to N0 Chat!
+  byId.get('bp-alert').dispatch('click');
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(byId.get('bp-name').textContent, 'N0 · 规划分工 · 待确认分工', 'Clicking Inbox must jump straight to N0 Chat');
   mounted.hide();
 });
