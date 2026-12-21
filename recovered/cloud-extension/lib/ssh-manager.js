@@ -1017,6 +1017,32 @@ function locateLocalCloudAssets(appRoot) {
  * tailored to the target platform (excluding Windows-only binaries when deploying to Linux/macOS,
  * plus source maps, bundled Windows git/proxy-core, and tests) ready to stream as .tar.gz over SSH.
  */
+function shouldIncludeCloudBaseEntry(b) {
+	return !/^(node_modules|\.git|data)$/.test(b) && !/\.(log|bak|orig|tmp)$/i.test(b);
+}
+
+function shouldIncludeExtEntry(rel, b, isPosixTarget) {
+	if (/^(\.git|node_modules\.cache)$/.test(b)) return false;
+	// Always strip desktop-only git/proxy bundles, source maps, raw TS sources and test fixtures
+	if (rel.startsWith('runtime/git/') || rel === 'runtime/git') return false;
+	if (rel.startsWith('proxy-core/') || rel === 'proxy-core') return false;
+	if (rel === 'src' || rel.startsWith('src/') || rel === 'test' || rel.startsWith('test/') || rel === 'tests' || rel.startsWith('tests/')) return false;
+	if (/\.(?:js|cjs|mjs|ts|css)\.map$/i.test(b) || /\.d\.[cm]?ts$/i.test(b) || /\.pdb$/i.test(b)) return false;
+	if (isPosixTarget) {
+		// Exclude Windows-only binaries & native addons that cannot run on Linux/macOS
+		if (
+			rel === 'runtime/bin' || rel.startsWith('runtime/bin/') ||
+			rel === 'runtime/brush' || rel.startsWith('runtime/brush/') ||
+			rel === 'runtime/winctl' || rel.startsWith('runtime/winctl/') ||
+			rel === 'runtime/hark-asr' || rel.startsWith('runtime/hark-asr/') ||
+			rel === 'defaults/rea-backend/vendor/native/windows' || rel.startsWith('defaults/rea-backend/vendor/native/windows/') ||
+			rel.startsWith('defaults/rea-backend/node_modules/@lydell/node-pty-win32-')
+		) return false;
+		if (/\.(exe|dll|pdb|cmd|bat|vbs|ps1)$/i.test(b)) return false;
+	}
+	return true;
+}
+
 function buildTempDeployBundle({ appRoot, targetKind = 'all', onLog = () => {} }) {
 	const { cloudDir, extDir } = locateLocalCloudAssets(appRoot);
 	if (!cloudDir) throw new Error('未找到内置 cloud-server 组件，请先重新打包 AllDe');
@@ -1026,7 +1052,7 @@ function buildTempDeployBundle({ appRoot, targetKind = 'all', onLog = () => {} }
 	const isPosixTarget = targetKind === 'posix';
 	const filterBase = (s) => {
 		const b = path.basename(s);
-		const keep = !/^(node_modules|\.git|data)$/.test(b) && !/\.(log|bak|orig|tmp)$/i.test(b) && !fs.lstatSync(s).isSymbolicLink();
+		const keep = shouldIncludeCloudBaseEntry(b) && !fs.lstatSync(s).isSymbolicLink();
 		if (keep && fs.statSync(s).isFile()) { count++; totalBytes += fs.statSync(s).size; }
 		return keep;
 	};
@@ -1040,24 +1066,7 @@ function buildTempDeployBundle({ appRoot, targetKind = 'all', onLog = () => {} }
 			filter: (s) => {
 				const rel = path.relative(extDir, s).replace(/\\/g, '/');
 				const b = path.basename(s);
-				if (/^(\.git|node_modules\.cache)$/.test(b) || fs.lstatSync(s).isSymbolicLink()) return false;
-				// Always strip desktop-only git/proxy bundles, source maps, raw TS sources and test fixtures
-				if (rel.startsWith('runtime/git/') || rel === 'runtime/git') return false;
-				if (rel.startsWith('proxy-core/') || rel === 'proxy-core') return false;
-				if (rel === 'src' || rel.startsWith('src/') || rel === 'test' || rel.startsWith('test/') || rel === 'tests' || rel.startsWith('tests/')) return false;
-				if (/\.(?:js|cjs|mjs|ts|css)\.map$/i.test(b) || /\.d\.[cm]?ts$/i.test(b) || /\.pdb$/i.test(b)) return false;
-				if (isPosixTarget) {
-					// Exclude Windows-only binaries & native addons that cannot run on Linux/macOS
-					if (
-						rel === 'runtime/bin' || rel.startsWith('runtime/bin/') ||
-						rel === 'runtime/brush' || rel.startsWith('runtime/brush/') ||
-						rel === 'runtime/winctl' || rel.startsWith('runtime/winctl/') ||
-						rel === 'runtime/hark-asr' || rel.startsWith('runtime/hark-asr/') ||
-						rel === 'defaults/rea-backend/vendor/native/windows' || rel.startsWith('defaults/rea-backend/vendor/native/windows/') ||
-						rel.startsWith('defaults/rea-backend/node_modules/@lydell/node-pty-win32-')
-					) return false;
-					if (/\.(exe|dll|pdb|cmd|bat|vbs|ps1)$/i.test(b)) return false;
-				}
+				if (fs.lstatSync(s).isSymbolicLink() || !shouldIncludeExtEntry(rel, b, isPosixTarget)) return false;
 				const st = fs.statSync(s);
 				if (st.isFile()) { count++; totalBytes += st.size; }
 				return true;
@@ -1072,6 +1081,71 @@ function buildTempDeployBundle({ appRoot, targetKind = 'all', onLog = () => {} }
 		totalBytes,
 		cleanup() {
 			try { fs.rmSync(stageDir, { recursive: true, force: true }); } catch { }
+		}
+	};
+}
+
+/**
+ * Non-blocking async variant of buildTempDeployBundle so large (~95 MB / 6,000+ file) deployments
+ * never freeze the VS Code Extension Host main thread or starve UI commands / save participants.
+ */
+async function buildTempDeployBundleAsync({ appRoot, targetKind = 'all', onLog = () => {} }) {
+	const { cloudDir, extDir } = locateLocalCloudAssets(appRoot);
+	if (!cloudDir) throw new Error('未找到内置 cloud-server 组件，请先重新打包 AllDe');
+	const stageDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'oc-cloud-stage-'));
+	let count = 0;
+	let totalBytes = 0;
+	const isPosixTarget = targetKind === 'posix';
+	let lastYield = Date.now();
+	const maybeYield = async () => {
+		const now = Date.now();
+		if (now - lastYield >= 10) {
+			await new Promise((r) => setImmediate(r));
+			lastYield = Date.now();
+		}
+	};
+	const copyTreeAsync = async (srcRoot, dstRoot, shouldKeep) => {
+		await fs.promises.mkdir(dstRoot, { recursive: true });
+		const entries = await fs.promises.readdir(srcRoot, { withFileTypes: true });
+		for (const entry of entries) {
+			await maybeYield();
+			if (entry.isSymbolicLink()) continue;
+			const srcPath = path.join(srcRoot, entry.name);
+			const dstPath = path.join(dstRoot, entry.name);
+			if (!shouldKeep(srcPath, entry.name)) continue;
+			if (entry.isDirectory()) {
+				await copyTreeAsync(srcPath, dstPath, shouldKeep);
+			} else if (entry.isFile()) {
+				const st = await fs.promises.stat(srcPath);
+				await fs.promises.copyFile(srcPath, dstPath);
+				count++;
+				totalBytes += st.size;
+			}
+		}
+	};
+	try {
+		await copyTreeAsync(cloudDir, stageDir, (_srcPath, b) => shouldIncludeCloudBaseEntry(b));
+		const release = require('./releases.js').desktopRelease(appRoot);
+		if (release.id) await fs.promises.writeFile(path.join(stageDir, 'desktop-build.txt'), release.id, 'utf8');
+		await fs.promises.writeFile(path.join(stageDir, 'desktop-built-at.txt'), String(release.builtAt), 'utf8');
+		if (extDir) {
+			await copyTreeAsync(extDir, path.join(stageDir, 'extensions', 'allde'), (srcPath, b) => {
+				const rel = path.relative(extDir, srcPath).replace(/\\/g, '/');
+				return shouldIncludeExtEntry(rel, b, isPosixTarget);
+			});
+		}
+	} catch (err) {
+		try { await fs.promises.rm(stageDir, { recursive: true, force: true }); } catch { }
+		throw err;
+	}
+	const mb = (totalBytes / (1024 * 1024)).toFixed(1);
+	onLog(`已准备好${isPosixTarget ? '精简' : ''}云端部署包（共 ${count} 个文件，约 ${mb} MB）`);
+	return {
+		stageDir,
+		count,
+		totalBytes,
+		cleanup() {
+			fs.promises.rm(stageDir, { recursive: true, force: true }).catch(() => { });
 		}
 	};
 }
@@ -1323,25 +1397,84 @@ function runSingleFramedUploadAttempt({
 	});
 }
 
-function buildCachedTgzArchive(sourceDir, cacheTag, keepNamesSet = null) {
+function sha256FileAsync(filePath) {
+	return new Promise((resolve, reject) => {
+		const h = crypto.createHash('sha256');
+		const rs = fs.createReadStream(filePath, { highWaterMark: 256 * 1024 });
+		rs.on('data', (chunk) => h.update(chunk));
+		rs.on('error', reject);
+		rs.on('end', () => resolve(h.digest('hex')));
+	});
+}
+
+async function computeDirectoryContentDigestAsync(rootDir) {
+	const entries = [];
+	let lastYield = Date.now();
+	const maybeYield = async () => {
+		const now = Date.now();
+		if (now - lastYield >= 10) {
+			await new Promise((r) => setImmediate(r));
+			lastYield = Date.now();
+		}
+	};
+	async function walk(dir, prefix) {
+		for (const e of await fs.promises.readdir(dir, { withFileTypes: true })) {
+			await maybeYield();
+			if (e.isSymbolicLink()) continue;
+			const rel = prefix ? `${prefix}/${e.name}` : e.name;
+			const full = path.join(dir, e.name);
+			if (e.isDirectory()) await walk(full, rel);
+			else if (e.isFile()) entries.push({ rel, full });
+		}
+	}
+	await walk(rootDir, '');
+	entries.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+	const overall = crypto.createHash('sha256');
+	for (const item of entries) {
+		await maybeYield();
+		const st = await fs.promises.stat(item.full);
+		const fileSha = st.size <= 64 * 1024
+			? crypto.createHash('sha256').update(await fs.promises.readFile(item.full)).digest('hex')
+			: await sha256FileAsync(item.full);
+		overall.update(`${item.rel}\0${st.size}\0${fileSha}\n`);
+	}
+	return overall.digest('hex');
+}
+
+function execFileAsync(bin, args, opts) {
+	return new Promise((resolve, reject) => {
+		cp.execFile(bin, args, opts, (err, stdout, stderr) => {
+			if (err) {
+				err.stdout = stdout;
+				err.stderr = stderr;
+				return reject(err);
+			}
+			resolve({ stdout, stderr });
+		});
+	});
+}
+
+async function buildCachedTgzArchive(sourceDir, cacheTag, keepNamesSet = null) {
 	const tarExe = findTarBinary();
-	const contentDigest = computeDirectoryContentDigest(sourceDir);
+	const contentDigest = await computeDirectoryContentDigestAsync(sourceDir);
 	const cachePrefix = 'oc-cloud-pkgcache-';
 	const cachedArchiveName = `${cachePrefix}${cacheTag}-${contentDigest.slice(0, 24)}.tgz`;
 	const archivePath = path.join(os.tmpdir(), cachedArchiveName);
 	if (keepNamesSet) keepNamesSet.add(cachedArchiveName);
-	if (!fs.existsSync(archivePath) || fs.statSync(archivePath).size < 128) {
+	let existingSize = 0;
+	try { existingSize = (await fs.promises.stat(archivePath)).size; } catch { existingSize = 0; }
+	if (existingSize < 128) {
 		const tmpTgz = `${archivePath}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`;
 		try {
-			cp.execFileSync(tarExe, ['-czf', tmpTgz, '-C', sourceDir, '.'], { stdio: 'pipe', windowsHide: true });
-			fs.renameSync(tmpTgz, archivePath);
+			await execFileAsync(tarExe, ['-czf', tmpTgz, '-C', sourceDir, '.'], { windowsHide: true, maxBuffer: 8 * 1024 * 1024 });
+			await fs.promises.rename(tmpTgz, archivePath);
 		} finally {
-			try { fs.rmSync(tmpTgz, { force: true }); } catch { }
+			try { await fs.promises.rm(tmpTgz, { force: true }); } catch { }
 		}
 	}
-	const archiveSize = fs.statSync(archivePath).size;
+	const archiveSize = (await fs.promises.stat(archivePath)).size;
 	if (archiveSize < 128) throw new Error(`本地生成的云端部署压缩包异常为空 (${cacheTag})`);
-	const archiveSha256 = sha256FileSync(archivePath);
+	const archiveSha256 = await sha256FileAsync(archivePath);
 	return { contentDigest, cachedArchiveName, archivePath, archiveSize, archiveSha256 };
 }
 
@@ -1522,8 +1655,8 @@ async function uploadSplitLayersOverSsh({
 	let reaDone = false;
 
 	try {
-		corePkg = buildCachedTgzArchive(stageDir, 'core', keepCacheNames);
-		reaPkg = buildCachedTgzArchive(reaStageTarget, 'rea', keepCacheNames);
+		corePkg = await buildCachedTgzArchive(stageDir, 'core', keepCacheNames);
+		reaPkg = await buildCachedTgzArchive(reaStageTarget, 'rea', keepCacheNames);
 		pruneLocalArchiveCache(keepCacheNames);
 
 		const corePart = `.allde-upload-core-${corePkg.archiveSha256.slice(0, 16)}.tgz.part`;
@@ -1881,7 +2014,7 @@ async function uploadBundleResumableOverSsh({
 	}
 
 	const keepCache = new Set();
-	const pkg = buildCachedTgzArchive(stageDir, 'full', keepCache);
+	const pkg = await buildCachedTgzArchive(stageDir, 'full', keepCache);
 	pruneLocalArchiveCache(keepCache);
 	const { contentDigest, archivePath, archiveSize, archiveSha256 } = pkg;
 	let uploadCompleted = false;
@@ -2298,7 +2431,7 @@ async function deployWindowsCloudServer({ appRoot, cfg, password, envInfo, remot
 	}
 
 	onProgress('[2/5] 正在打包本机最新版云端服务与 AllDe 扩展...');
-	const bundle = buildTempDeployBundle({ appRoot, targetKind: 'windows', onLog: (msg) => onProgress(`  ${msg}`) });
+	const bundle = await buildTempDeployBundleAsync({ appRoot, targetKind: 'windows', onLog: (msg) => onProgress(`  ${msg}`) });
 
 	try {
 		onProgress(`[3/5] 正在通过 SSH 加密流上传并原子更新到 ${winDir} ...`);
@@ -2571,7 +2704,7 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 	}
 
 	onProgress('[2/5] 正在打包精简版云端服务与 AllDe 扩展...');
-	const bundle = buildTempDeployBundle({ appRoot, targetKind: 'posix', onLog: (msg) => onProgress(`  ${msg}`) });
+	const bundle = await buildTempDeployBundleAsync({ appRoot, targetKind: 'posix', onLog: (msg) => onProgress(`  ${msg}`) });
 
 	try {
 		onProgress(`[3/5] 正在通过 SSH 上传并解压到 ${remoteDir} ...`);
@@ -3089,6 +3222,7 @@ module.exports = {
 	openWindowsRdpSession,
 	locateLocalCloudAssets,
 	buildTempDeployBundle,
+	buildTempDeployBundleAsync,
 	uploadBundleResumableOverSsh,
 	deployCloudServerOverSsh,
 	controlRemoteService,

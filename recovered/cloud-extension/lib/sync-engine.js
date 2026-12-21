@@ -47,6 +47,16 @@ function sha256File(filePath) {
 	return hash.digest('hex');
 }
 
+function sha256FileAsync(filePath) {
+	return new Promise((resolve, reject) => {
+		const hash = crypto.createHash('sha256');
+		const rs = fs.createReadStream(filePath, { highWaterMark: 256 * 1024 });
+		rs.on('data', (chunk) => hash.update(chunk));
+		rs.on('error', reject);
+		rs.on('end', () => resolve(hash.digest('hex')));
+	});
+}
+
 function globToRegExp(glob) {
 	let re = '';
 	for (let i = 0; i < glob.length; i++) {
@@ -245,30 +255,42 @@ function createSyncEngine({
 		writeJsonAtomic(baselineFile, { projectId, updatedAt: Date.now(), files: filesMap });
 	}
 
-	function scanLocal() {
+	async function scanLocal() {
 		refreshGitignore();
 		const files = Object.create(null);
 		if (!fs.existsSync(rootAbs)) return files;
-		function walk(dir, prefix) {
+		let lastYield = Date.now();
+		const maybeYield = async () => {
+			const now = Date.now();
+			if (now - lastYield >= 12) {
+				await new Promise((r) => setImmediate(r));
+				lastYield = Date.now();
+			}
+		};
+		async function walk(dir, prefix) {
 			let entries;
-			try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+			try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return; }
 			for (const e of entries) {
+				await maybeYield();
 				if (e.isSymbolicLink()) continue;
 				const rel = prefix ? `${prefix}/${e.name}` : e.name;
 				if (shouldIgnore(rel, ignoreSet, gitignoreMatcher, e.isDirectory())) continue;
 				const full = path.join(dir, e.name);
 				if (e.isDirectory()) {
-					walk(full, rel);
+					await walk(full, rel);
 				} else if (e.isFile()) {
 					try {
-						const st = fs.statSync(full);
+						const st = await fs.promises.stat(full);
 						if (st.size > maxFileBytes) continue;
-						files[rel] = { size: st.size, mtimeMs: Math.round(st.mtimeMs), sha256: sha256File(full) };
+						const sha256 = st.size <= 64 * 1024
+							? sha256Buffer(await fs.promises.readFile(full))
+							: await sha256FileAsync(full);
+						files[rel] = { size: st.size, mtimeMs: Math.round(st.mtimeMs), sha256 };
 					} catch { }
 				}
 			}
 		}
-		walk(rootAbs, '');
+		await walk(rootAbs, '');
 		return files;
 	}
 
@@ -585,7 +607,7 @@ function createSyncEngine({
 				allowInsecureTls
 			});
 			const cloudFiles = remoteManifest.files || {};
-			const localFiles = scanLocal();
+			const localFiles = await scanLocal();
 			const baseline = loadBaseline();
 			const allPaths = new Set([...Object.keys(localFiles), ...Object.keys(cloudFiles), ...Object.keys(baseline)]);
 

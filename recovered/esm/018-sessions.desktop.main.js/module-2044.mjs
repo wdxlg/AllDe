@@ -328,26 +328,34 @@ var ChatInputModelSelectionController = class extends Disposable {
       }, "info");
     }
     const allModels = this._runtime.getAllModels();
+    const liveDesired = allModels.find((m) => m.identifier === desiredModel.identifier);
+    const effectiveDesired = liveDesired ?? desiredModel;
     const currentModel = this._currentModel.get();
-    const syncResult = resolveModelFromSyncState(desiredModel, currentModel, allModels, sessionType, this._runtime.isModelSupportedHere);
+    const syncResult = resolveModelFromSyncState(effectiveDesired, currentModel, allModels, sessionType, this._runtime.isModelSupportedHere);
     this._diagnostics.report("conversation-restore", {
-      desiredModel: desiredModel.identifier,
+      desiredModel: effectiveDesired.identifier,
       currentModel: currentModel?.identifier,
       sessionType,
       action: syncResult.action
     }, syncResult.action === "keep" ? "debug" : "info");
     if (syncResult.action === "apply" || syncResult.action === "keep") {
-      this._applySessionRestore(desiredModel, syncResult.action === "apply", modelConfiguration, restoredAs, keepsAwaitedModel);
+      if (syncResult.action === "keep" && liveDesired && currentModel !== liveDesired) {
+        this._currentModel.set(liveDesired, void 0);
+      }
+      this._applySessionRestore(effectiveDesired, syncResult.action === "apply", modelConfiguration, restoredAs, keepsAwaitedModel);
       return;
     }
     if (!keepsAwaitedModel) {
-      this._rememberOnBoundConversation(desiredModel, modelConfiguration, conversationKey, restoredAs);
+      this._rememberOnBoundConversation(effectiveDesired, modelConfiguration, conversationKey, restoredAs);
     }
     this._clearPendingProgrammaticSelection();
     const pool = this._pool(sessionType);
-    const wrongTarget = Boolean(desiredModel?.metadata?.targetChatSessionType && desiredModel.metadata.targetChatSessionType !== sessionType);
-    if (desiredModel && !wrongTarget) {
-      this._applySessionRestore(desiredModel, currentModel?.identifier !== desiredModel.identifier, modelConfiguration, restoredAs, keepsAwaitedModel);
+    const wrongTarget = Boolean(effectiveDesired?.metadata?.targetChatSessionType && effectiveDesired.metadata.targetChatSessionType !== sessionType);
+    if (effectiveDesired && !wrongTarget) {
+      if (currentModel?.identifier === effectiveDesired.identifier && liveDesired && currentModel !== liveDesired) {
+        this._currentModel.set(liveDesired, void 0);
+      }
+      this._applySessionRestore(effectiveDesired, currentModel?.identifier !== effectiveDesired.identifier, modelConfiguration, restoredAs, keepsAwaitedModel);
       return;
     }
     if (currentModel && !Boolean(currentModel.metadata?.targetChatSessionType && currentModel.metadata.targetChatSessionType !== sessionType)) {

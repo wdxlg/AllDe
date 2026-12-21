@@ -154,6 +154,11 @@ var ActionWidgetService = class extends Disposable {
       throw new Error("List has no value");
     }
     const renderDisposables = new DisposableStore();
+    renderDisposables.add(addDisposableGenericMouseDownListener(widget, (e) => {
+      if (e.target === widget) {
+        e.preventDefault();
+      }
+    }));
     const headerContainer = this._list.value.headerContainer;
     if (headerContainer) {
       renderDisposables.add(addDisposableGenericMouseDownListener(headerContainer, (e) => e.preventDefault()));

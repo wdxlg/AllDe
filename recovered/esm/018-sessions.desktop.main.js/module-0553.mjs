@@ -73,8 +73,8 @@ var ActionWidgetService = class extends Disposable {
   acceptSelected(preview) {
     this._list.value?.acceptSelected(preview);
   }
-  updateItems(items, focusItemId) {
-    this._list.value?.updateItems(items, focusItemId);
+  updateItems(items, focusItemId, relayout) {
+    this._list.value?.updateItems(items, focusItemId, relayout);
   }
   focusItemById(itemId) {
     this._list.value?.focusItemById(itemId);
@@ -154,6 +154,11 @@ var ActionWidgetService = class extends Disposable {
       throw new Error("List has no value");
     }
     const renderDisposables = new DisposableStore();
+    renderDisposables.add(addDisposableGenericMouseDownListener(widget, (e4) => {
+      if (e4.target === widget) {
+        e4.preventDefault();
+      }
+    }));
     const headerContainer = this._list.value.headerContainer;
     if (headerContainer) {
       renderDisposables.add(addDisposableGenericMouseDownListener(headerContainer, (e4) => e4.preventDefault()));

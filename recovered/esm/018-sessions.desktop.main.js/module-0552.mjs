@@ -802,9 +802,9 @@ var ActionListWidget = class extends Disposable {
    * provided, that item ({@link IActionListItem.item}'s `id`) is focused;
    * otherwise the previously focused item is preserved (matched by id).
    */
-  updateItems(items, focusItemId) {
+  updateItems(items, focusItemId, relayout = false) {
     this._allMenuItems = [...items];
-    this._applyFilter(false, false);
+    this._applyFilter(false, !!relayout);
     if (focusItemId !== void 0) {
       this.focusItemById(focusItemId);
     }

@@ -7,6 +7,7 @@ import { renderIcon } from "./module-0467.mjs";
 import { Codicon } from "./module-0085.mjs";
 import { $, getActiveElement, isHTMLElement, reset } from "./module-0075.mjs";
 import { withChatInputPickerMotion } from "./module-2090.mjs";
+import { createKeepOpenPickerDelegate } from "./module-2052.mjs";
 import { ThemeIcon } from "./module-0086.mjs";
 import { TelemetryTrustedValue } from "./module-0887.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
@@ -73,7 +74,15 @@ var ModelPickerConfiguration = class {
       ariaParts.push(fallbackLabel);
     }
     const ocEffortText = effortConfig && effortConfig.value !== void 0 ? labelParts[0] : labelParts.join(" ");
-    reset(button, $("span.chat-input-picker-label", void 0, ocEffortText || "额外配置"));
+    const nextLabelText = ocEffortText || "额外配置";
+    const firstChild = button.firstElementChild;
+    if (firstChild && button.childNodes.length === 1 && firstChild.classList?.contains("chat-input-picker-label")) {
+      if (firstChild.textContent !== nextLabelText) {
+        firstChild.textContent = nextLabelText;
+      }
+    } else {
+      reset(button, $("span.chat-input-picker-label", void 0, nextLabelText));
+    }
     button.style.width = "auto";
     button.style.minWidth = "0";
     button.style.padding = "0 6px";
@@ -85,18 +94,20 @@ var ModelPickerConfiguration = class {
     if (this._host.isDisabled() || !button || !this._host.getSelectedModel()) {
       return;
     }
+    if (!focusGroup && button.getAttribute("aria-expanded") === "true" && this._actionWidgetService.isVisible) {
+      this._actionWidgetService.hide(true);
+      return;
+    }
     const items = this._buildItems();
     if (!items.length) {
       return;
     }
     const previouslyFocusedElement = getActiveElement();
     let open = true;
-    const delegate = {
-      onSelect: async (action) => {
-        this._actionWidgetService.focusItemById(action.id);
-        await action.run();
-        if (open) this._actionWidgetService.updateItems(this._buildItems(), action.id);
-      },
+    const delegate = createKeepOpenPickerDelegate(this._actionWidgetService, {
+      rebuild: () => this._buildItems(),
+      isOpen: () => open,
+      keepOpen: () => true,
       onHide: () => {
         open = false;
         button.setAttribute("aria-expanded", "false");
@@ -104,7 +115,7 @@ var ModelPickerConfiguration = class {
           previouslyFocusedElement.focus();
         }
       }
-    };
+    });
     button.setAttribute("aria-expanded", "true");
     const showCacheBreakHint = this._host.shouldShowCacheBreakHint();
     this._actionWidgetService.show(
@@ -366,7 +377,7 @@ var ModelPickerConfiguration = class {
           hover: t.schema.description ? { content: t.schema.description } : void 0,
           group: { title: "", icon: ThemeIcon.fromId(Codicon.blank.id) },
           hideIcon: true,
-          standaloneToggle: { label, checked: isOn, onChange: async (checked) => { await flip(checked); this._actionWidgetService.updateItems?.(this._buildItems(), `ocToggle.${t.key}`); } }
+          standaloneToggle: { label, checked: isOn, onChange: async (checked) => { try { const p = flip(checked); if (p && typeof p.then === "function") { this._actionWidgetService.updateItems?.(this._buildItems(), `ocToggle.${t.key}`, true); await p; } } finally { this._actionWidgetService.updateItems?.(this._buildItems(), `ocToggle.${t.key}`, true); } } }
         });
       }
     }
@@ -394,7 +405,7 @@ var ModelPickerConfiguration = class {
         hover,
         group: { title: "", icon: ThemeIcon.fromId(Codicon.blank.id) },
         hideIcon: true,
-        standaloneToggle: { label, checked, onChange: async (on) => { await onChange(on); this._actionWidgetService.updateItems?.(this._buildItems(), `ocParam.${p.key}.${id}`); } }
+        standaloneToggle: { label, checked, onChange: async (on) => { try { const p = onChange(on); if (p && typeof p.then === "function") { this._actionWidgetService.updateItems?.(this._buildItems(), `ocParam.${p.key}.${id}`, true); await p; } } finally { this._actionWidgetService.updateItems?.(this._buildItems(), `ocParam.${p.key}.${id}`, true); } } }
       });
       if (items.length) items.push({ kind: "separator" /* Separator */ });
       if (ctl === "switch") {

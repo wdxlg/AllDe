@@ -182,18 +182,29 @@ var LanguageModelsConfigurationService = class extends Disposable {
     const ref = await this.textModelService.createModelReference(this.modelsConfigurationFile);
     const model = ref.object.textEditorModel;
     try {
-      const languageModelsProviderGroups = parseLanguageModelsProviderGroups(model);
-      if (!update) {
-        return languageModelsProviderGroups;
+      const applyAndSave = async () => {
+        const languageModelsProviderGroups = parseLanguageModelsProviderGroups(model);
+        if (!update) {
+          return languageModelsProviderGroups;
+        }
+        const updatedLanguageModelsProviderGroups = await update(languageModelsProviderGroups);
+        for (const group2 of updatedLanguageModelsProviderGroups) {
+          delete group2.range;
+          delete group2.modelsRange;
+        }
+        model.setValue(JSON.stringify(updatedLanguageModelsProviderGroups, void 0, "	"));
+        await this.textFileService.save(this.modelsConfigurationFile, { skipSaveParticipants: true, ignoreErrorHandler: true });
+        return updatedLanguageModelsProviderGroups;
+      };
+      try {
+        return await applyAndSave();
+      } catch (err) {
+        if (update && err?.fileOperationResult === 3 /* FILE_MODIFIED_SINCE */) {
+          await this.textFileService.revert(this.modelsConfigurationFile, { soft: false });
+          return await applyAndSave();
+        }
+        throw err;
       }
-      const updatedLanguageModelsProviderGroups = await update(languageModelsProviderGroups);
-      for (const group2 of updatedLanguageModelsProviderGroups) {
-        delete group2.range;
-        delete group2.modelsRange;
-      }
-      model.setValue(JSON.stringify(updatedLanguageModelsProviderGroups, void 0, "	"));
-      await this.textFileService.save(this.modelsConfigurationFile);
-      return updatedLanguageModelsProviderGroups;
     } finally {
       ref.dispose();
     }

@@ -6,6 +6,7 @@ import { BaseDropdown } from "./module-0501.mjs";
 import { ThemeIcon } from "./module-0086.mjs";
 import { Codicon } from "./module-0085.mjs";
 import { getActiveElement, isHTMLElement } from "./module-0075.mjs";
+import { Separator, SubmenuAction } from "./module-0082.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { IActionWidgetService } from "./module-0553.mjs";
 import { IKeybindingService } from "./module-0352.mjs";
@@ -40,6 +41,210 @@ function withActionWidgetDropdownMotion(listOptions) {
   };
 }
 
+// AllDe dropdown-unify-20261210: 所有下拉统一成聊天输入栏「思考强度」那样——选择 / 开关之后菜单不关，原位刷新勾选
+function isKeepOpenPickerAction(action) {
+  return !!action && (action.checked !== void 0 || action.ocKeepOpen === true || action.ocSwitch === true);
+}
+function createKeepOpenPickerDelegate(actionWidgetService, { rebuild, isOpen, keepOpen = isKeepOpenPickerAction, onHide, onWillRun }) {
+  const syncItems = (actionId) => {
+    if (isOpen && !isOpen()) return;
+    const items = rebuild?.();
+    if (items) actionWidgetService.updateItems(items, actionId, true);
+  };
+  return {
+    onSelect: async (action, preview) => {
+      onWillRun?.(action);
+      if (!keepOpen(action)) {
+        actionWidgetService.hide();
+        await action.run();
+        return;
+      }
+      actionWidgetService.focusItemById(action.id);
+      let pending;
+      try {
+        pending = action.run();
+        if (pending && typeof pending.then === "function") {
+          syncItems(action.id);
+          await pending;
+        }
+      } finally {
+        syncItems(action.id);
+      }
+    },
+    onHide: (didCancel) => onHide?.(didCancel)
+  };
+}
+var KEEP_OPEN_BACK_ID = "allde.keepOpenMenu.back";
+var KEEP_OPEN_STYLE_ID = "allde-keep-open-menu-style";
+function ensureKeepOpenMenuStyles(doc) {
+  if (!doc || doc.getElementById(KEEP_OPEN_STYLE_ID)) return;
+  const style = doc.createElement("style");
+  style.id = KEEP_OPEN_STYLE_ID;
+  style.textContent = `.action-widget .monaco-list-row.action.oc-km-drill::after,
+.action-widget .monaco-list-row.action.oc-km-select::after { content: "\\eab6"; font-family: codicon; font-size: 14px; line-height: inherit; margin-left: auto; padding-left: 8px; opacity: .8; }
+.action-widget .monaco-list-row.action.oc-km-back .title { color: var(--vscode-descriptionForeground); }
+.action-widget .oc-subagent-menu .monaco-list-row.action .title { min-width:0; white-space:nowrap; }
+.action-widget .oc-subagent-menu .monaco-list-row.action .description {
+  min-width:0; max-width:50%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right; font-variant-numeric:tabular-nums;
+}
+.action-widget .oc-subagent-menu .monaco-list-row.action:is(.focused,:hover) .description { color:inherit; }
+.action-widget .oc-subagent-menu .monaco-list-row.action:is(.oc-km-drill,.oc-km-select)::after { flex:none; padding-left:0; }`;
+  (doc.head || doc.documentElement).appendChild(style);
+}
+function showKeepOpenActionMenu(actionWidgetService, options3) {
+  const { user = "AllDeKeepOpenMenu", anchor, getActions, onHide, listOptions } = options3;
+  if (anchor?.getAttribute?.("aria-expanded") === "true" && actionWidgetService.isVisible) {
+    actionWidgetService.hide(true);
+    return { refresh: () => {}, hide: () => {}, isOpen: () => false };
+  }
+  const doc = anchor?.ownerDocument;
+  ensureKeepOpenMenuStyles(doc);
+  const previouslyFocusedElement = getActiveElement();
+  const path = [];
+  let open = true;
+  const isSeparator = (a) => a instanceof Separator || a?.id === Separator.ID;
+  const isSubmenu = (a) => a instanceof SubmenuAction || Array.isArray(a?.actions) && !isSeparator(a);
+  const resolve = () => {
+    let list = getActions() ?? [];
+    let title;
+    for (let i = 0; i < path.length; i++) {
+      const sub = list.find((a) => isSubmenu(a) && a.id === path[i]);
+      if (!sub) { path.length = i; break; }
+      list = sub.actions ?? [];
+      title = sub.label;
+    }
+    return { list, title };
+  };
+  const blank = ThemeIcon.fromId(Codicon.blank.id);
+  const buildItems = () => {
+    const { list, title } = resolve();
+    const items = [];
+    if (path.length) {
+      items.push({
+        item: { id: KEEP_OPEN_BACK_ID, label: "返回", tooltip: "", enabled: true, ocKeepOpen: true, ocDrill: true, run: () => { path.pop(); } },
+        kind: "action" /* Action */,
+        label: "返回",
+        className: "oc-km-back",
+        group: { title: "", icon: ThemeIcon.fromId(Codicon.arrowLeft.id) },
+        hideIcon: false
+      });
+      if (title) items.push({ kind: "header" /* Header */, label: String(title).replace(/&&/g, "&") });
+    }
+    for (const a of list) {
+      if (isSeparator(a)) {
+        if (items.length && items[items.length - 1].kind !== "separator" /* Separator */) items.push({ kind: "separator" /* Separator */, label: "" });
+        continue;
+      }
+      if (isSubmenu(a)) {
+        const id2 = a.id;
+        items.push({
+          item: { id: id2, label: a.label, tooltip: a.tooltip ?? "", enabled: a.enabled !== false, ocKeepOpen: true, ocDrill: true, run: () => { path.push(id2); } },
+          kind: "action" /* Action */,
+          label: a.label,
+          description: a.ocValue,
+          tooltip: a.tooltip || void 0,
+          className: "oc-km-drill",
+          disabled: a.enabled === false,
+          group: { title: "", icon: blank },
+          hideIcon: false
+        });
+        continue;
+      }
+      if (a.enabled === false && a.checked === void 0) {
+        items.push({ kind: "header" /* Header */, label: a.label });
+        continue;
+      }
+      if (a.ocSwitch) {
+        const on = !!a.checked;
+        items.push({
+          item: { id: a.id, label: a.label, tooltip: a.tooltip ?? "", enabled: a.enabled !== false, ocSwitch: true, run: () => a.run() },
+          kind: "action" /* Action */,
+          label: a.label,
+          tooltip: a.tooltip || void 0,
+          disabled: a.enabled === false,
+          group: { title: "", icon: blank },
+          hideIcon: true,
+          standaloneToggle: {
+            label: a.label,
+            checked: on,
+            disabled: a.enabled === false,
+            onChange: async (checked) => {
+              try {
+                if (checked !== on) {
+                  const p = a.run();
+                  if (p && typeof p.then === "function") {
+                    refresh(a.id);
+                    await p;
+                  }
+                }
+              } finally {
+                refresh(a.id);
+              }
+            }
+          }
+        });
+        continue;
+      }
+      items.push({
+        item: a,
+        kind: "action" /* Action */,
+        ...(a.ocSelect ? { className: "oc-km-select", description: a.ocValue, openPicker: (row) => { if (open) a.ocSelect(row); } } : {}),
+        label: a.label,
+        tooltip: a.tooltip || void 0,
+        disabled: a.enabled === false,
+        group: { title: "", icon: a.checked ? ThemeIcon.fromId(Codicon.check.id) : blank },
+        hideIcon: false
+      });
+    }
+    while (items.length && items[items.length - 1].kind === "separator" /* Separator */) items.pop();
+    return items;
+  };
+  const refresh = (focusId) => {
+    if (!open) return;
+    actionWidgetService.updateItems(buildItems(), focusId, true);
+  };
+  const delegate = createKeepOpenPickerDelegate(actionWidgetService, {
+    rebuild: buildItems,
+    isOpen: () => open,
+    onHide: (didCancel) => {
+      if (!open) return;
+      open = false;
+      anchor?.setAttribute?.("aria-expanded", "false");
+      onHide?.(didCancel);
+      if (isHTMLElement(previouslyFocusedElement) && previouslyFocusedElement.isConnected) previouslyFocusedElement.focus();
+    }
+  });
+  const baseSelect = delegate.onSelect;
+  delegate.onSelect = async (action, preview) => {
+    if (action.ocDrill === true || action.id === KEEP_OPEN_BACK_ID) {
+      const leaving = action.id === KEEP_OPEN_BACK_ID ? path[path.length - 1] : void 0;
+      action.run();
+      const items = buildItems();
+      const first = items.find((i) => i.kind === "action" /* Action */ && i.item?.id !== KEEP_OPEN_BACK_ID)?.item?.id;
+      actionWidgetService.updateItems(items, leaving ?? first, true);
+      return;
+    }
+    return baseSelect(action, preview);
+  };
+  anchor?.setAttribute?.("aria-expanded", "true");
+  actionWidgetService.show(
+    user,
+    false,
+    buildItems(),
+    delegate,
+    anchor,
+    void 0,
+    [],
+    {
+      isChecked: (element) => element.kind === "action" /* Action */ ? element.standaloneToggle ? !!element.standaloneToggle.checked : element.item?.checked : void 0,
+      getRole: (element) => element.kind !== "action" /* Action */ ? "separator" : element.standaloneToggle ? "menuitemcheckbox" : element.item?.checked !== void 0 ? "menuitemradio" : "menuitem",
+      getWidgetRole: () => "menu"
+    },
+    withActionWidgetDropdownMotion({ minWidth: 200, reserveSubmenuSpace: false, ...listOptions })
+  );
+  return { refresh, hide: () => { if (open) actionWidgetService.hide(true); }, isOpen: () => open };
+}
+
 var ActionWidgetDropdown = class extends BaseDropdown {
   constructor(container2, _options, actionWidgetService, keybindingService, telemetryService) {
     super(container2, _options);
@@ -53,10 +258,9 @@ var ActionWidgetDropdown = class extends BaseDropdown {
     if (!this._enabled) {
       return;
     }
+    const buildItems = () => {
     const actionBarActions = this._options.actionBarActions ?? this._options.actionBarActionProvider?.getActions() ?? [];
     const actions = this._options.actions ?? this._options.actionProvider?.getActions() ?? [];
-    const optionBeforeOpen = actions.find((a) => a.checked);
-    let selectedOption = optionBeforeOpen;
     const actionWidgetItems = [];
     const actionsByCategory = /* @__PURE__ */ new Map();
     for (const action of actions) {
@@ -118,24 +322,6 @@ var ActionWidgetDropdown = class extends BaseDropdown {
         });
       }
     }
-    const previouslyFocusedElement = getActiveElement();
-    const auxiliaryActionIds = new Set(actionBarActions.map((action) => action.id));
-    const actionWidgetDelegate = {
-      onSelect: (action, preview) => {
-        if (!auxiliaryActionIds.has(action.id)) {
-          selectedOption = action;
-        }
-        this.actionWidgetService.hide();
-        action.run();
-      },
-      onHide: () => {
-        this.hide();
-        if (isHTMLElement(previouslyFocusedElement)) {
-          previouslyFocusedElement.focus();
-        }
-        this._emitCloseEvent(optionBeforeOpen, selectedOption);
-      }
-    };
     if (actionBarActions.length) {
       if (actionWidgetItems.length) {
         actionWidgetItems.push({
@@ -159,6 +345,35 @@ var ActionWidgetDropdown = class extends BaseDropdown {
         });
       }
     }
+    return { actions, actionBarActions, actionWidgetItems };
+    };
+    const { actions, actionBarActions, actionWidgetItems } = buildItems();
+    const optionBeforeOpen = actions.find((a) => a.checked);
+    let selectedOption = optionBeforeOpen;
+    const previouslyFocusedElement = getActiveElement();
+    const auxiliaryActionIds = new Set(actionBarActions.map((action) => action.id));
+    let open = true;
+    const keepOpenOnSelect = !!this._options.keepOpenOnSelect;
+    const actionWidgetDelegate = {
+      ...createKeepOpenPickerDelegate(this.actionWidgetService, {
+        rebuild: () => buildItems().actionWidgetItems,
+        isOpen: () => open && this.isVisible(),
+        keepOpen: (action) => keepOpenOnSelect && !auxiliaryActionIds.has(action.id) && isKeepOpenPickerAction(action),
+        onWillRun: (action) => {
+          if (!auxiliaryActionIds.has(action.id)) {
+            selectedOption = action;
+          }
+        }
+      }),
+      onHide: () => {
+        open = false;
+        this.hide();
+        if (isHTMLElement(previouslyFocusedElement)) {
+          previouslyFocusedElement.focus();
+        }
+        this._emitCloseEvent(optionBeforeOpen, selectedOption);
+      }
+    };
     const nonSeparatorItems = actionWidgetItems.filter((i2) => i2.kind === "action" /* Action */);
     const accessibilityProvider = {
       isChecked(element) {
@@ -238,4 +453,4 @@ ActionWidgetDropdown = __decorateClass([
   __decorateParam(3, IKeybindingService),
   __decorateParam(4, ITelemetryService)
 ], ActionWidgetDropdown);
-export { withActionWidgetDropdownMotion, ACTION_WIDGET_DROPDOWN_MOTION_CLASS, ACTION_WIDGET_DROPDOWN_MOTION_CLOSING_CLASS, actionWidgetDropdownCloseAnimation, ActionWidgetDropdown };
+export { isKeepOpenPickerAction, createKeepOpenPickerDelegate, showKeepOpenActionMenu, withActionWidgetDropdownMotion, ACTION_WIDGET_DROPDOWN_MOTION_CLASS, ACTION_WIDGET_DROPDOWN_MOTION_CLOSING_CLASS, actionWidgetDropdownCloseAnimation, ActionWidgetDropdown };

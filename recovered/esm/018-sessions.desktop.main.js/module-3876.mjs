@@ -89,8 +89,11 @@ var ConfigurationEditing = class {
           break;
       }
     }
-    const edit3 = this.getEdits(operation, model.getValue(), formattingOptions)[0];
-    if (edit3) {
+    const applyAndSave = async () => {
+      const edit3 = this.getEdits(operation, model.getValue(), formattingOptions)[0];
+      if (!edit3) {
+        return;
+      }
       let disposable;
       try {
         disposable = this.filesConfigurationService.enableAutoSaveAfterShortDelay(model.uri);
@@ -100,11 +103,21 @@ var ConfigurationEditing = class {
       } finally {
         disposable?.dispose();
       }
+    };
+    try {
+      await applyAndSave();
+    } catch (err) {
+      if (err?.code === 10 /* ERROR_CONFIGURATION_FILE_MODIFIED_SINCE */) {
+        await this.textFileService.revert(model.uri, { soft: false });
+        await applyAndSave();
+      } else {
+        throw err;
+      }
     }
   }
   async save(model, operation) {
     try {
-      await this.textFileService.save(model.uri, { ignoreErrorHandler: true });
+      await this.textFileService.save(model.uri, { ignoreErrorHandler: true, skipSaveParticipants: true });
     } catch (error) {
       if (error.fileOperationResult === 3 /* FILE_MODIFIED_SINCE */) {
         throw this.toConfigurationEditingError(10 /* ERROR_CONFIGURATION_FILE_MODIFIED_SINCE */, operation.target, operation);

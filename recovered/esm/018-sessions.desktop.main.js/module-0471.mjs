@@ -136,15 +136,23 @@ function ocPassThroughPopup(container, block, getAnchor, hide) {
   const win = container?.ownerDocument?.defaultView;
   if (!win) return { dispose() {} };
   const swallow = (ev) => { ev.preventDefault(); ev.stopImmediatePropagation(); };
+  const POPUP_EXEMPT_SELECTOR = ".action-widget-hover, .action-list-submenu-panel, .monaco-submenu, .monaco-hover, .workbench-hover-container";
   const onDown = (e) => {
-    const t = e.target;
+    const path = typeof e.composedPath === "function" ? e.composedPath() : null;
+    const t = path && path.length ? path[0] : e.target;
     if (!t || typeof t.nodeType !== "number") return;
-    if (container.contains(t)) return;
-    const el = t.nodeType === 1 ? t : t.parentElement;
-    if (el && el.closest && el.closest(".action-widget-hover, .action-list-submenu-panel, .monaco-submenu, .monaco-hover, .workbench-hover-container")) return;
+    if (path ? path.includes(container) : container.contains(t)) return;
+    if (path) {
+      for (const node of path) {
+        if (node && node.nodeType === 1 && typeof node.matches === "function" && node.matches(POPUP_EXEMPT_SELECTOR)) return;
+      }
+    } else {
+      const el = t.nodeType === 1 ? t : t.parentElement;
+      if (el && el.closest && el.closest(POPUP_EXEMPT_SELECTOR)) return;
+    }
     let anchor;
     try { anchor = typeof getAnchor === "function" ? getAnchor() : getAnchor; } catch {}
-    const onAnchor = !!(anchor && anchor.nodeType === 1 && anchor.contains(t));
+    const onAnchor = !!(anchor && anchor.nodeType === 1 && ((path && path.includes(anchor)) || anchor.contains(t) || (e.target && e.target.nodeType === 1 && anchor.contains(e.target))));
     if (onAnchor) {
       swallow(e);
       const types = ["mousedown", "mouseup", "click", "auxclick", "dblclick"];

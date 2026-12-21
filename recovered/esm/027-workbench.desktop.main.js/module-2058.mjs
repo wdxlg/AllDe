@@ -48,8 +48,13 @@ function withActionWidgetDropdownMotion(listOptions) {
 function isKeepOpenPickerAction(action) {
   return !!action && (action.checked !== void 0 || action.ocKeepOpen === true || action.ocSwitch === true);
 }
-// 选完不关的委托（与「思考强度」相同的行为）：先运行，再用 rebuild() 的新条目原位刷新；isOpen() 为假（期间已关闭或换成别的下拉）时不刷新
+// 选完不关的委托（与「思考强度」相同的行为）：同步状态立即原位刷新，异步完成或异常后再兜底刷新；isOpen() 为假时不刷新
 function createKeepOpenPickerDelegate(actionWidgetService, { rebuild, isOpen, keepOpen = isKeepOpenPickerAction, onHide, onWillRun }) {
+  const syncItems = (actionId) => {
+    if (isOpen && !isOpen()) return;
+    const items = rebuild?.();
+    if (items) actionWidgetService.updateItems(items, actionId, true);
+  };
   return {
     onSelect: async (action, preview) => {
       onWillRun?.(action);
@@ -59,10 +64,16 @@ function createKeepOpenPickerDelegate(actionWidgetService, { rebuild, isOpen, ke
         return;
       }
       actionWidgetService.focusItemById(action.id);
-      await action.run();
-      if (isOpen && !isOpen()) return;
-      const items = rebuild?.();
-      if (items) actionWidgetService.updateItems(items, action.id, true);
+      let pending;
+      try {
+        pending = action.run();
+        if (pending && typeof pending.then === "function") {
+          syncItems(action.id);
+          await pending;
+        }
+      } finally {
+        syncItems(action.id);
+      }
     },
     onHide: (didCancel) => onHide?.(didCancel)
   };
@@ -90,6 +101,10 @@ function ensureKeepOpenMenuStyles(doc) {
 // 返回 { refresh, hide, isOpen }：外部设置变化时可调用 refresh() 原位刷新。
 function showKeepOpenActionMenu(actionWidgetService, options3) {
   const { user = "AllDeKeepOpenMenu", anchor, getActions, onHide, listOptions } = options3;
+  if (anchor?.getAttribute?.("aria-expanded") === "true" && actionWidgetService.isVisible) {
+    actionWidgetService.hide(true);
+    return { refresh: () => {}, hide: () => {}, isOpen: () => false };
+  }
   const doc = anchor?.ownerDocument;
   ensureKeepOpenMenuStyles(doc);
   const previouslyFocusedElement = getActiveElement();
@@ -163,8 +178,17 @@ function showKeepOpenActionMenu(actionWidgetService, options3) {
             checked: on,
             disabled: a.enabled === false,
             onChange: async (checked) => {
-              if (checked !== on) await a.run();
-              refresh(a.id);
+              try {
+                if (checked !== on) {
+                  const p = a.run();
+                  if (p && typeof p.then === "function") {
+                    refresh(a.id);
+                    await p;
+                  }
+                }
+              } finally {
+                refresh(a.id);
+              }
             }
           }
         });

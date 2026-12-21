@@ -76,7 +76,15 @@ var ModelPickerConfiguration = class {
       ariaParts.push(fallbackLabel);
     }
     const ocEffortText = effortConfig && effortConfig.value !== void 0 ? labelParts[0] : labelParts.join(" ");
-    reset(button, $("span.chat-input-picker-label", void 0, ocEffortText || "额外配置"));
+    const nextLabelText = ocEffortText || "额外配置";
+    const firstChild = button.firstElementChild;
+    if (firstChild && button.childNodes.length === 1 && firstChild.classList?.contains("chat-input-picker-label")) {
+      if (firstChild.textContent !== nextLabelText) {
+        firstChild.textContent = nextLabelText;
+      }
+    } else {
+      reset(button, $("span.chat-input-picker-label", void 0, nextLabelText));
+    }
     button.style.width = "auto";
     button.style.minWidth = "0";
     button.style.padding = "0 6px";
@@ -86,6 +94,10 @@ var ModelPickerConfiguration = class {
   }
   show(button, focusGroup) {
     if (this._host.isDisabled() || !button || !this._host.getSelectedModel()) {
+      return;
+    }
+    if (!focusGroup && button.getAttribute("aria-expanded") === "true" && this._actionWidgetService.isVisible) {
+      this._actionWidgetService.hide(true);
       return;
     }
     const items = this._buildItems();
@@ -371,7 +383,7 @@ var ModelPickerConfiguration = class {
           hover: t.schema.description ? { content: t.schema.description } : void 0,
           group: { title: "", icon: ThemeIcon.fromId(Codicon.blank.id) },
           hideIcon: true,
-          standaloneToggle: { label, checked: isOn, onChange: async (checked) => { await flip(checked); this._actionWidgetService.updateItems?.(this._buildItems(), `ocToggle.${t.key}`); } }
+          standaloneToggle: { label, checked: isOn, onChange: async (checked) => { try { const p = flip(checked); if (p && typeof p.then === "function") { this._actionWidgetService.updateItems?.(this._buildItems(), `ocToggle.${t.key}`, true); await p; } } finally { this._actionWidgetService.updateItems?.(this._buildItems(), `ocToggle.${t.key}`, true); } } }
         });
       }
     }
@@ -400,7 +412,7 @@ var ModelPickerConfiguration = class {
         hover,
         group: { title: "", icon: ThemeIcon.fromId(Codicon.blank.id) },
         hideIcon: true,
-        standaloneToggle: { label, checked, onChange: async (on) => { await onChange(on); this._actionWidgetService.updateItems?.(this._buildItems(), `ocParam.${p.key}.${id}`); } }
+        standaloneToggle: { label, checked, onChange: async (on) => { try { const p = onChange(on); if (p && typeof p.then === "function") { this._actionWidgetService.updateItems?.(this._buildItems(), `ocParam.${p.key}.${id}`, true); await p; } } finally { this._actionWidgetService.updateItems?.(this._buildItems(), `ocParam.${p.key}.${id}`, true); } } }
       });
       if (items.length) items.push({ kind: "separator" /* Separator */ });
       if (ctl === "switch") {

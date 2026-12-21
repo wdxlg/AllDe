@@ -96,7 +96,14 @@ var ModelPickerWidget = class extends Disposable {
     this._activatingAfterTrust = false;
     this._activatingTimer = this._register(new MutableDisposable());
     this._configuration = instantiationService.createInstance(ModelPickerConfiguration, {
-      getSelectedModel: () => this._selectedModel,
+      getSelectedModel: () => {
+        const m = this._selectedModel;
+        if (!m || m.metadata?.configurationSchema) {
+          return m;
+        }
+        const liveMeta = this._languageModelsService.lookupLanguageModel(m.identifier);
+        return liveMeta?.configurationSchema ? { ...m, metadata: { ...liveMeta, ...m.metadata, configurationSchema: liveMeta.configurationSchema } } : m;
+      },
       getConfigurationAccess: () => this._delegate.modelConfiguration ?? this._languageModelsService,
       isDisabled: () => !!this._domNode?.classList.contains("disabled"),
       shouldShowCacheBreakHint: () => this.shouldShowCacheBreakHint(
@@ -289,10 +296,11 @@ var ModelPickerWidget = class extends Disposable {
       }));
     }
     this._register(addDisposableGenericMouseDownListener(element, (e4) => {
-      if (openOnClick) {
+      if (e4.button !== 0) {
         return;
       }
-      if (e4.button !== 0) {
+      if (openOnClick) {
+        e4.preventDefault();
         return;
       }
       EventHelper.stop(e4, true);
