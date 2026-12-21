@@ -3998,6 +3998,15 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     try {
       const imageReferences = branchPlan?.kind === "branch" ? branchPlan.references : request.references;
       pastedImages = await collectPastedImages(imageReferences);
+      if (ocIsFloatBallTemp && pastedImages.length > 1) {
+        let lastLiveIdx = -1;
+        for (let idx = pastedImages.length - 1; idx >= 0; idx--) {
+          if (String(pastedImages[idx]?.name || "").startsWith("实时画面")) { lastLiveIdx = idx; break; }
+        }
+        if (lastLiveIdx >= 0) {
+          pastedImages = pastedImages.filter((im, idx) => idx === lastLiveIdx || !String(im?.name || "").startsWith("实时画面"));
+        }
+      }
     } catch (error2) {
       const message2 = error2 instanceof Error ? error2.message : String(error2);
       // AllDe: 失败只通过 errorDetails 显示一次，不再额外输出“AllDe failed”文字

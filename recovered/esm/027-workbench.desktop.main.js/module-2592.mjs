@@ -950,7 +950,7 @@ CommandsRegistry.registerCommand("allde.chat.desktopTemporary", async (accessor,
     }
     return bridge({ op: "setting", sessionResource: resourceStr, body });
   }
-  if (["prompts", "promptResolve", "controlApprove", "voiceMode", "voiceHold", "asrStatus", "asr", "tts", "dictation", "subagents", "subagentOpen", "openSession", "manageProviders"].includes(action)) {
+  if (["prompts", "promptResolve", "controlApprove", "voiceMode", "voiceWarm", "voiceHold", "asrStatus", "asr", "tts", "dictation", "subagents", "subagentOpen", "openSession", "manageProviders"].includes(action)) {
     return bridge({ ...input, op: action, sessionResource: resourceStr });
   }
   if (action !== "send") throw new Error("未知对话操作。");
@@ -985,7 +985,7 @@ CommandsRegistry.registerCommand("allde.chat.desktopTemporary", async (accessor,
     opts.attachedContext.push({kind:'image',id:`viewer-ink-${Date.now()}-${index}`,name:`附图${index+1}.${ext}`,value:bytes,mimeType,isPasted:true,references:[]});
   }
   if (input.hotFrame) {
-    const hfRes = await bridge({ op: "prepareHotFrame", sessionResource: resourceStr, voiceTurn: input.voiceTurn === true, wantImage: opts.attachedContext.length === 0 }).catch(() => null);
+    const hfRes = await bridge({ op: "prepareHotFrame", sessionResource: resourceStr, voiceTurn: input.voiceTurn === true, wantImage: opts.attachedContext.length === 0, text }).catch(() => null);
     if (hfRes?.image?.data && opts.attachedContext.length === 0) {
       const hfBytes = ocFbBytes(hfRes.image.data);
       opts.attachedContext.push({ kind: "image", id: `ocfb-voice-ctx-${Date.now()}`, name: hfRes.image.name || "实时画面.jpg", value: hfBytes, mimeType: hfRes.image.mime || "image/jpeg", isPasted: true, references: [] });

@@ -4,7 +4,7 @@
 // 请求、流式回复与审批来自工作台的同一个临时模型，不读写共享历史。
 // 与主进程只通过 <userData>/floatball/ 下的小文件交换（config.json / endpoint.json / command.json / status.json）。
 import { ocWrNormalizeChat } from "./web-remote.mjs";
-import { DESKTOP_TOOL_NAMES, getActiveDesktopPrompts, resolveDesktopPrompt, setDesktopHotWatch, peekDesktopHotFrame, setDesktopVoiceHold, ocPingLocalAsr, ocEnsureLocalAsr } from "./desktop-control.mjs";
+import { DESKTOP_TOOL_NAMES, getActiveDesktopPrompts, resolveDesktopPrompt, setDesktopHotWatch, peekDesktopHotFrame, setDesktopVoiceHold, ocPingLocalAsr, ocEnsureLocalAsr, ocWarmLocalVoice } from "./desktop-control.mjs";
 
 var OC_FB_IMAGE_TYPES = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp" };
 var OC_FB_STATIC = { "panel.js": "text/javascript; charset=utf-8", "panel.css": "text/css; charset=utf-8", "oc-model-picker.js": "text/javascript; charset=utf-8" };
@@ -47,6 +47,16 @@ function ocRegisterFloatBall(context, output2) {
   const extRoot = context.extensionPath || context.extensionUri.fsPath;
   const fbTempResources = globalThis.__ocFloatBallTemporaryResources instanceof Set ? globalThis.__ocFloatBallTemporaryResources : (globalThis.__ocFloatBallTemporaryResources = new Set());
   const fbHotContexts = globalThis.__ocFloatBallHotContext instanceof Map ? globalThis.__ocFloatBallHotContext : (globalThis.__ocFloatBallHotContext = new Map());
+  const fbDesktopActiveSessions = new Set();
+  const OC_VOICE_SCREEN_INTENT_RE = /(电脑|桌面|屏幕|画面|窗口|软件|程序|应用|浏览器|网页|页面|标签页|按钮|图标|菜单|输入框|搜索框|地址栏|任务栏|加号|首页|历史|设置|弹窗|浮窗|报错|截图|看一?下|看看|看眼|瞅瞅|瞧瞧|画面里|屏幕上|点一?下|点击|双击|右击|右键|左键|打开|关闭|关掉|最小化|最大化|切换|切到|切回|滚动|往下|往上|拖动|拖拽|输入|打字|粘贴|复制|发送|选中|全选|这里|这儿|那里|那儿|这个|那个|上面|下面|左边|右边|中间|顶上|底部|右上|左上|右下|左下|第[一二三四五六七八九十\d]+个|哔哩|B站|微信|企微|钉钉|飞书|QQ|Chrome|Edge|VS\s*Code|终端|命令行|文件夹|资源管理器|模拟器|\b(?:click|open|close|switch|scroll|type|window|screen|desktop|browser|tab|button|here|this)\b)/i;
+  const ocVoiceNeedsScreenImage = (text, resource) => {
+    const t = String(text || "").trim();
+    if (OC_VOICE_SCREEN_INTENT_RE.test(t)) {
+      if (resource) fbDesktopActiveSessions.add(resource);
+      return true;
+    }
+    return Boolean(resource && fbDesktopActiveSessions.has(resource));
+  };
   let liveThemeSnap = null;
   const nonTransparentHex = (v) => {
     const s = typeof v === "string" ? v.trim() : "";
@@ -346,7 +356,7 @@ function ocRegisterFloatBall(context, output2) {
     }
     return null;
   };
-  const fbTranscribeBuffer = async (audio, ctypeRaw, langRaw) => {
+  const fbTranscribeBuffer = async (audio, ctypeRaw, langRaw, extraOpts = {}) => {
     if (!audio || !audio.length) throw new OcFbHttpError(400, "没有收到录音。");
     const env = process.env;
     const base = String(env.ALLDE_SEE_NOW_ASR_BASE_URL || "http://127.0.0.1:8765/v1").replace(/\/+$/, "");
@@ -358,6 +368,8 @@ function ocRegisterFloatBall(context, output2) {
     const form = Buffer.concat([
       field("model", env.ALLDE_SEE_NOW_ASR_MODEL || "sensevoice-small"),
       field("language", /^(zh|auto|en|ja|ko)$/.test(String(langRaw || "")) ? String(langRaw) : (env.ALLDE_SEE_NOW_ASR_LANGUAGE || "zh")),
+      ...(extraOpts.skipVad ? [field("skip_vad", "1")] : []),
+      ...(extraOpts.prewarmTts === false ? [field("prewarm_tts", "0")] : []),
       Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="speech.${ext}"\r\nContent-Type: ${ctype}\r\n\r\n`, "utf8"),
       audio,
       Buffer.from(`\r\n--${boundary}--\r\n`, "utf8")
@@ -422,7 +434,18 @@ function ocRegisterFloatBall(context, output2) {
       rq.end(payload);
     });
   };
-  const fbPrepareHotFrame = async (resource, voiceTurn, wantImage) => {
+  const fbPrepareHotFrame = async (resource, voiceTurn, wantImage, text = "") => {
+    const needScreen = wantImage && (!voiceTurn || ocVoiceNeedsScreenImage(text, resource));
+    if (!needScreen) {
+      const prompt = voiceTurn
+        ? "【实时语音对话】请直接用简明自然的口语回答（开门见山先说核心结论，控制在 1～3 句内，适合直接朗读，避免 Markdown 标题、表格、代码块或列表符号）；若后续需要看屏或操控电脑，可直接调用 desktop_see / desktop_act。"
+        : "";
+      if (resource) {
+        if (prompt) fbHotContexts.set(resource, prompt);
+        else fbHotContexts.delete(resource);
+      }
+      return { prompt, image: null };
+    }
     const hf = await peekDesktopHotFrame({ maxAgeMs: 4500 }).catch(() => null);
     let prompt = "", image = null;
     if (hf?.ok && typeof hf.image_base64 === "string" && hf.image_base64) {
@@ -442,7 +465,9 @@ function ocRegisterFloatBall(context, output2) {
       if (wantImage) {
         image = { name: `实时画面${cur ? ` (${cur})` : ""}.jpg`, mime: hf.mime_type || "image/jpeg", data: hf.image_base64 };
       }
-      prompt = `【Skydive 实时画面直达定位】已附带当前桌面截图${coordHint ? `（${coordHint}）` : ""}${cur ? `；当前光标物理坐标=(${cur})` : ""}${hov ? `，指向控件=${hov}` : ""}${fgTitle ? `；前台窗口=${fgId ? fgId + " " : ""}"${fgTitle.slice(0, 80)}"` : ""}。若用户要求点击/输入/操作且目标在附图中清晰可见，请直接按上述比例换算真实物理屏幕坐标，在第 1 步立即调用 desktop_act 执行（无需重复调 desktop_see 截图，除非目标看不清或被遮挡）；若涉及付款/删除/外发不可逆消息等高风险操作或多目标歧义，调用 desktop_prompt 弹出确认浮窗。${voiceTurn ? "当前为实时语音对话，回复请简明自然、适合直接朗读。" : ""}`;
+      prompt = `【Skydive 实时画面直达定位】已附带当前桌面截图${coordHint ? `（${coordHint}）` : ""}${cur ? `；当前光标物理坐标=(${cur})` : ""}${hov ? `，指向控件=${hov}` : ""}${fgTitle ? `；前台窗口=${fgId ? fgId + " " : ""}"${fgTitle.slice(0, 80)}"` : ""}。若用户要求点击/输入/操作且目标在附图中清晰可见，请直接按上述比例换算真实物理屏幕坐标，在第 1 步立即调用 desktop_act 执行（无需重复调 desktop_see 截图，除非目标看不清或被遮挡）；若涉及付款/删除/外发不可逆消息等高风险操作或多目标歧义，调用 desktop_prompt 弹出确认浮窗。${voiceTurn ? "当前为实时语音对话，回复请简明自然（1～2 句口语）、适合直接朗读。" : ""}`;
+    } else if (voiceTurn) {
+      prompt = "【实时语音对话】回复请简明自然（1～2 句口语）、适合直接朗读；需要看屏或操控电脑时直接调用 desktop_see / desktop_act。";
     }
     if (resource) {
       if (prompt) fbHotContexts.set(resource, prompt);
@@ -464,6 +489,7 @@ function ocRegisterFloatBall(context, output2) {
       } else {
         fbTempResources.delete(resource);
         fbHotContexts.delete(resource);
+        fbDesktopActiveSessions.delete(resource);
       }
       return { ok: true };
     }
@@ -495,11 +521,15 @@ function ocRegisterFloatBall(context, output2) {
     if (op === "voiceMode") {
       const enabled = a.enabled === true;
       const [r, asr] = await Promise.all([
-        setDesktopHotWatch({ enabled }),
-        enabled ? ocEnsureLocalAsr({ extensionPath: extRoot, background: true }).catch((e) => ({ state: "error", error: String(e?.message || e) })) : Promise.resolve(null)
+        setDesktopHotWatch({ enabled, intervalMs: 360, maxWidth: 896, quality: 58 }),
+        enabled ? ocWarmLocalVoice({ extensionPath: extRoot, background: true }).catch((e) => ({ state: "error", error: String(e?.message || e) })) : Promise.resolve(null)
       ]);
       if (!enabled) await setDesktopVoiceHold(false).catch(() => {});
       return { ok: r?.ok !== false, enabled, asr };
+    }
+    if (op === "voiceWarm") {
+      void ocWarmLocalVoice({ extensionPath: extRoot, background: true });
+      return { ok: true };
     }
     if (op === "voiceHold") {
       const hold = a.hold !== false;
@@ -512,7 +542,7 @@ function ocRegisterFloatBall(context, output2) {
     }
     if (op === "asr") {
       const buf = Buffer.from(String(a.audioBase64 || ""), "base64");
-      const text = await fbTranscribeBuffer(buf, a.mimeType, a.lang);
+      const text = await fbTranscribeBuffer(buf, a.mimeType, a.lang, { skipVad: a.skipVad === true, prewarmTts: a.prewarmTts !== false });
       return { text };
     }
     if (op === "tts") {
@@ -542,7 +572,7 @@ function ocRegisterFloatBall(context, output2) {
       return { ok: true };
     }
     if (op === "prepareHotFrame") {
-      return fbPrepareHotFrame(resource, a.voiceTurn === true, a.wantImage === true);
+      return fbPrepareHotFrame(resource, a.voiceTurn === true, a.wantImage === true, typeof a.text === "string" ? a.text : "");
     }
     throw new Error("未知的悬浮球桥接操作。");
   });
@@ -624,6 +654,8 @@ function ocRegisterFloatBall(context, output2) {
   void syncLiveThemeFromWorkbench();
   setTimeout(() => void syncLiveThemeFromWorkbench(), 900);
   setTimeout(() => void syncLiveThemeFromWorkbench(), 2800);
+  // 若本机语音模型已就绪，启动后静默预热本地语音进程与 Edge TTS 热连接池，消除首次语音冷启动
+  setTimeout(() => void ocWarmLocalVoice({ extensionPath: extRoot, onlyIfModelsPresent: true, background: true }), 1800);
   disposables.push(vscode.workspace.onDidChangeConfiguration((e) => {
     const themeRelated = e.affectsConfiguration("workbench.colorTheme") || e.affectsConfiguration("workbench.colorCustomizations") || e.affectsConfiguration("workbench.preferredLightColorTheme") || e.affectsConfiguration("workbench.preferredDarkColorTheme") || e.affectsConfiguration("window.autoDetectColorScheme");
     const fbRelated = e.affectsConfiguration("allde.floatBall");
@@ -695,6 +727,7 @@ function ocRegisterFloatBall(context, output2) {
     stateCache = { at: 0, p: null };
     fbTempResources.delete(sessionResource);
     fbHotContexts.delete(sessionResource);
+    fbDesktopActiveSessions.delete(sessionResource);
     await exec("allde.chat.floatBall", { action: "releaseTemporary", sessionResource });
   }
   const fbState = (model, resource) => {
@@ -910,9 +943,14 @@ function ocRegisterFloatBall(context, output2) {
       const ext = ctype.includes("ogg") ? "ogg" : ctype.includes("mp4") || ctype.includes("aac") ? "m4a" : ctype.includes("wav") ? "wav" : "webm";
       const boundary = "----ocfbasr" + crypto.randomBytes(12).toString("hex");
       const field = (name, value) => Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`, "utf8");
+      const skipVad = url.searchParams.get("skip_vad") === "1";
+      const prewarmTts = url.searchParams.get("prewarm_tts") !== "0";
+      const isPartial = url.searchParams.get("partial") === "1";
       const form = Buffer.concat([
         field("model", env.ALLDE_SEE_NOW_ASR_MODEL || "sensevoice-small"),
         field("language", /^(zh|auto|en|ja|ko)$/.test(url.searchParams.get("lang") || "") ? url.searchParams.get("lang") : (env.ALLDE_SEE_NOW_ASR_LANGUAGE || "zh")),
+        ...(skipVad ? [field("skip_vad", "1")] : []),
+        ...(!prewarmTts ? [field("prewarm_tts", "0")] : []),
         ...(hasLoop ? [field("source", source), field("loopback_id", loop)] : []),
         ...(audio.length ? [Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="speech.${ext}"\r\nContent-Type: ${ctype}\r\n\r\n`, "utf8"), audio, Buffer.from("\r\n")] : []),
         Buffer.from(`--${boundary}--\r\n`, "utf8")
@@ -950,7 +988,7 @@ function ocRegisterFloatBall(context, output2) {
       } finally {
         if (hasLoop) void releasePanelLoop(loop).catch(() => {});
       }
-      log(`asr ${audio.length} bytes -> ${text.length} chars`);
+      if (!isPartial) log(`asr ${audio.length} bytes -> ${text.length} chars`);
       return sendJson(res, 200, { text: text.trim() });
     }
     const body = await readBody(req, 64 * 1024 * 1024);
@@ -998,28 +1036,16 @@ function ocRegisterFloatBall(context, output2) {
       const steer = body.steer === true;
       const voiceTurn = body.voiceTurn === true;
       const hotFrame = body.hotFrame === true;
+      const existingSessionRes = (key && temporary?.key === key ? temporary.sessionResource : (!key && voiceTurn && temporary?.sessionResource ? temporary.sessionResource : "")) || "";
       let liveHotPrompt = "";
       if (hotFrame) {
-        const hf = await peekDesktopHotFrame({ maxAgeMs: 4500 }).catch(() => null);
-        if (hf?.ok && typeof hf.image_base64 === "string" && hf.image_base64) {
-          const cur = Array.isArray(hf.cursor) && hf.cursor.length >= 2 ? `${hf.cursor[0]},${hf.cursor[1]}` : "";
-          const hov = typeof hf.hovered === "string" && hf.hovered ? hf.hovered : "";
-          const fgTitle = hf.foreground && typeof hf.foreground.title === "string" ? hf.foreground.title : "";
-          const fgId = hf.foreground && hf.foreground.id != null ? `hwnd:${hf.foreground.id}` : "";
-          const ox = Array.isArray(hf.origin) ? Number(hf.origin[0]) || 0 : 0;
-          const oy = Array.isArray(hf.origin) ? Number(hf.origin[1]) || 0 : 0;
-          const rw = Array.isArray(hf.raw_size) && hf.raw_size[0] > 0 ? Number(hf.raw_size[0]) : 0;
-          const rh = Array.isArray(hf.raw_size) && hf.raw_size[1] > 0 ? Number(hf.raw_size[1]) : 0;
-          const iw = Array.isArray(hf.image_size) && hf.image_size[0] > 0 ? Number(hf.image_size[0]) : rw;
-          const ih = Array.isArray(hf.image_size) && hf.image_size[1] > 0 ? Number(hf.image_size[1]) : rh;
-          const coordHint = rw > 0 && iw > 0
-            ? `附图尺寸=${iw}x${ih}，对应物理屏幕原点=(${ox},${oy})、真实物理像素=${rw}x${rh}（换算公式：物理X = ${ox} + round(图X * ${(rw / iw).toFixed(4)})，物理Y = ${oy} + round(图Y * ${(rh / ih).toFixed(4)})）`
-            : "";
-          if (images.length === 0) {
-            images.push({ name: `实时画面${cur ? ` (${cur})` : ""}.jpg`, mime: hf.mime_type || "image/jpeg", data: hf.image_base64 });
-          }
-          liveHotPrompt = `【Skydive 实时画面直达定位】已附带当前桌面截图${coordHint ? `（${coordHint}）` : ""}${cur ? `；当前光标物理坐标=(${cur})` : ""}${hov ? `，指向控件=${hov}` : ""}${fgTitle ? `；前台窗口=${fgId ? fgId + " " : ""}"${fgTitle.slice(0, 80)}"` : ""}。若用户要求点击/输入/操作且目标在附图中清晰可见，请直接按上述比例换算真实物理屏幕坐标，在第 1 步立即调用 desktop_act 执行（无需重复调 desktop_see 截图，除非目标看不清或被遮挡）；若涉及付款/删除/外发不可逆消息等高风险操作或多目标歧义，调用 desktop_prompt 弹出确认浮窗。${voiceTurn ? "当前为实时语音对话，回复请简明自然、适合直接朗读。" : ""}`;
+        const prepared = await fbPrepareHotFrame("", voiceTurn, images.length === 0 && (!voiceTurn || ocVoiceNeedsScreenImage(text, existingSessionRes)), text);
+        liveHotPrompt = prepared.prompt;
+        if (prepared.image && images.length === 0) {
+          images.push(prepared.image);
         }
+      } else if (voiceTurn) {
+        liveHotPrompt = "【实时语音对话】请直接用简明自然的口语回答（先说核心结论，控制在 1～3 句内，适合直接朗读）。";
       }
       let actual = key || body.draftKey;
       const r = await serial(async () => {
@@ -1058,6 +1084,7 @@ function ocRegisterFloatBall(context, output2) {
           fbTempResources.add(temporary.sessionResource);
         }
         const targetRes = fbResource(actual);
+        if (images.some((im) => String(im?.name || "").startsWith("实时画面"))) fbDesktopActiveSessions.add(targetRes);
         if (liveHotPrompt) fbHotContexts.set(targetRes, liveHotPrompt);
         else fbHotContexts.delete(targetRes);
         try {
@@ -1072,24 +1099,33 @@ function ocRegisterFloatBall(context, output2) {
     if (p === "/fb/api/voice-mode") {
       const enabled = body.enabled === true;
       const [r, asr] = await Promise.all([
-        setDesktopHotWatch({ enabled }),
-        enabled ? ocEnsureLocalAsr({ extensionPath: extRoot, background: true }).catch((e) => ({ state: "error", error: String(e?.message || e) })) : Promise.resolve(null)
+        setDesktopHotWatch({ enabled, intervalMs: 360, maxWidth: 896, quality: 58 }),
+        enabled ? ocWarmLocalVoice({ extensionPath: extRoot, background: true }).catch((e) => ({ state: "error", error: String(e?.message || e) })) : Promise.resolve(null)
       ]);
       if (!enabled) await setDesktopVoiceHold(false).catch(() => {});
       return sendJson(res, 200, { ok: r?.ok !== false, enabled, asr });
+    }
+    if (p === "/fb/api/voice-warm") {
+      void ocWarmLocalVoice({ extensionPath: extRoot, background: true });
+      return sendJson(res, 200, { ok: true });
     }
     if (p === "/fb/api/tts") {
       const text = String(body.text || body.input || "").trim().slice(0, 1200);
       if (!text) throw new OcFbHttpError(400, "播报文本为空。");
       const base = String(process.env.ALLDE_SEE_NOW_ASR_BASE_URL || "http://127.0.0.1:8765/v1").replace(/\/+$/, "");
       await ocEnsureLocalAsr({ baseUrl: base, extensionPath: extRoot }).catch((e) => { throw new OcFbHttpError(502, e instanceof Error ? e.message : String(e)); });
+      const wantPcm = body.format === "pcm" || body.response_format === "pcm";
       const payload = Buffer.from(JSON.stringify({
         input: text,
         voice: typeof body.voice === "string" ? body.voice.slice(0, 80) : "",
-        rate: typeof body.rate === "string" ? body.rate.slice(0, 16) : ""
+        rate: typeof body.rate === "string" ? body.rate.slice(0, 16) : "",
+        ...(wantPcm ? { response_format: "pcm" } : {})
       }), "utf8");
       const target = new URL(base + "/audio/speech");
+      req.socket?.setNoDelay?.(true);
+      res.socket?.setNoDelay?.(true);
       await new Promise((resolve, reject) => {
+        let clientClosed = false;
         const mod = target.protocol === "https:" ? require("node:https") : http;
         const rq = mod.request(target, {
           method: "POST",
@@ -1107,17 +1143,22 @@ function ocRegisterFloatBall(context, output2) {
             return;
           }
           res.writeHead(200, {
-            "content-type": String(up.headers["content-type"] || "audio/mpeg"),
+            "content-type": String(up.headers["content-type"] || (wantPcm ? "audio/pcm;rate=24000" : "audio/mpeg")),
             "cache-control": "no-store",
-            "x-content-type-options": "nosniff"
+            "x-content-type-options": "nosniff",
+            ...(up.headers["x-sample-rate"] ? { "x-sample-rate": String(up.headers["x-sample-rate"]) } : {})
           });
+          res.flushHeaders?.();
           up.pipe(res);
           up.on("end", resolve);
-          up.on("error", reject);
+          up.on("error", (err) => { if (clientClosed || res.destroyed) resolve(); else reject(err); });
         });
         rq.on("timeout", () => rq.destroy(new Error("语音合成超时")));
-        rq.on("error", (e) => reject(new OcFbHttpError(502, "语音合成连接失败：" + (e && e.message || e))));
-        res.once("close", () => { if (!res.writableFinished) rq.destroy(); });
+        rq.on("error", (e) => {
+          if (clientClosed || res.destroyed || res.writableEnded) return resolve();
+          reject(new OcFbHttpError(502, "语音合成连接失败：" + (e && e.message || e)));
+        });
+        res.once("close", () => { if (!res.writableFinished) { clientClosed = true; rq.destroy(); resolve(); } });
         rq.end(payload);
       });
       return;

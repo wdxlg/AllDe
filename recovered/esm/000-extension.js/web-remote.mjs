@@ -1115,12 +1115,12 @@ function ocCreateWebRemoteCore(deps) {
     const item = viewerChats.get(body.handle);
     if (!item || item.sid !== session.sid) throw new OcWrHttpError(404, "对话已结束，请新建对话。");
     if (action === "release") { releaseViewer(body.handle); return sendJson(response, 200, { ok: true }); }
-    const allowedActions = ["read", "send", "stop", "answer", "models", "state", "modelConfig", "setting", "prompts", "promptResolve", "controlApprove", "voiceMode", "voiceHold", "asrStatus", "asr", "tts", "dictation", "subagents", "subagentOpen", "openSession", "manageProviders"];
+    const allowedActions = ["read", "send", "stop", "answer", "models", "state", "modelConfig", "setting", "prompts", "promptResolve", "controlApprove", "voiceMode", "voiceHold", "asrStatus", "asr", "tts", "voiceWarm", "dictation", "subagents", "subagentOpen", "openSession", "manageProviders"];
     if (!allowedActions.includes(action)) throw new OcWrHttpError(400, "未知对话操作。");
     const args = { action, handle: item.handle };
     if (action === "models" || action === "modelConfig" || action === "subagents" || action === "subagentOpen" || action === "send" && body.modelId) requireModelSelection(current);
     if (action === "manageProviders" && !canManageProviders(current)) throw new OcWrHttpError(403, "没有模型提供商管理权限。");
-    if (["voiceMode", "voiceHold", "asrStatus", "asr", "tts", "dictation"].includes(action)) {
+    if (["voiceMode", "voiceHold", "asrStatus", "asr", "tts", "voiceWarm", "dictation"].includes(action)) {
       if (!ocWrHasPerm(deps, current, "voice")) throw new OcWrHttpError(403, "没有语音权限。");
     }
     if (action === "state") {

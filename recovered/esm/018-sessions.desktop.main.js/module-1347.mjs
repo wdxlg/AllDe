@@ -940,7 +940,7 @@ var ChatSpeechToTextService = class extends Disposable {
       this._sessionErrorCode = this._sessionErrorCode || "transcribe";
       this._logService.error("[chat-stt] final transcription failed", err);
     }
-    const cleanupEnabled = this._configurationService.getValue(LLM_CLEANUP_SETTING) === true;
+    const cleanupEnabled = this._activeBackend === "mai" && this._configurationService.getValue(LLM_CLEANUP_SETTING) === true;
     if (!text2) {
       if (cleanupEnabled) {
         this._logService.info("[chat-stt] skipped language model cleanup (reason=noTranscript)");

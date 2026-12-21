@@ -34,7 +34,20 @@ if (!isUtilityProcess(process)) {
     } catch {}
     return (cachedAsrDir = bundledDir());
   };
-  const asrHome = () => process.env.HARK_ASR_HOME || ((process.env.LOCALAPPDATA || "") + "/AllDe/hark-asr");
+  let cachedAsrHome;
+  const asrHome = () => {
+    if (cachedAsrHome) return cachedAsrHome;
+    if (process.env.HARK_ASR_HOME) return (cachedAsrHome = process.env.HARK_ASR_HOME);
+    try {
+      const fsSync = process.getBuiltinModule ? process.getBuiltinModule("node:fs") : null;
+      const ptr = (process.env.APPDATA || "") + "/AllDe/data-location.json";
+      if (fsSync && fsSync.existsSync(ptr)) {
+        const dr = String((JSON.parse(fsSync.readFileSync(ptr, "utf8")) || {}).dataRoot || "").trim();
+        if (dr && fsSync.existsSync(dr)) return (cachedAsrHome = dr + "/hark-asr");
+      }
+    } catch {}
+    return (cachedAsrHome = (process.env.LOCALAPPDATA || "") + "/AllDe/hark-asr");
+  };
   const asrLog = () => asrHome() + "/asr.log";
   let downloadInfo;
   let spawnedAt = 0;
@@ -64,13 +77,13 @@ if (!isUtilityProcess(process)) {
         spawnedAt = Date.now();
         try {
           const cp = await import("node:child_process");
-          const c = cp.spawn("wscript.exe", ["//B", "//Nologo", asrDir() + "/hark-asr.vbs"], { detached: true, stdio: "ignore", windowsHide: true });
+          const c = cp.spawn("wscript.exe", ["//B", "//Nologo", asrDir() + "/hark-asr.vbs"], { detached: true, stdio: "ignore", windowsHide: true, env: { ...process.env, HARK_ASR_HOME: asrHome() } });
           c.on("error", () => { });
           c.unref();
         } catch { }
       }
-      for (let i = 0; i < 180; i++) {
-        await new Promise((r) => setTimeout(r, 500));
+      for (let i = 0; i < 300; i++) {
+        await new Promise((r) => setTimeout(r, 220));
         st = await ping();
         if (st === "ready") { spawnedAt = 0; return; }
         if (st === "failed") throw new Error("\u8bed\u97f3\u6a21\u578b\u4e0b\u8f7d\u5931\u8d25\uff1a" + ((downloadInfo && downloadInfo.error) || "") + "\u3002\u8bf7\u68c0\u67e5\u7f51\u7edc\u540e\u91cd\u542f AllDe\uff1b\u65e5\u5fd7\uff1a" + asrLog());
@@ -127,7 +140,7 @@ if (!isUtilityProcess(process)) {
     this._harkPending = [];
     this._harkId = undefined;
     const source = ["mic", "mix", "system"].includes(options && options.harkSource) ? options.harkSource : "mic";
-    const startBody = Buffer.from(JSON.stringify({ language: pickLang(options), source, partials: false }));
+    const startBody = Buffer.from(JSON.stringify({ language: pickLang(options), source, partials: true }));
     this._harkStart = ensureServer().then(() => call("POST", "/stream/start", startBody, "application/json")).then((r) => {
       if (gen !== this._generation) { call("POST", "/stream/" + r.id + "/cancel").catch(() => { }); return; }
       this._harkId = r.id;
@@ -137,10 +150,11 @@ if (!isUtilityProcess(process)) {
   };
   P._harkEmit = function (r, gen) {
     if (!r || gen !== this._generation || !this._sessionActive) return;
-    const text = String(r.committed || "");
+    const text = String(r.text || r.committed || "");
+    const finalizedText = String(r.committed || "");
     if (!text || text === this._harkLastText) return;
     this._harkLastText = text;
-    this._onDidTranscribe.fire({ text, isFinal: false, finalizedText: text });
+    this._onDidTranscribe.fire({ text, isFinal: false, finalizedText });
   };
   P.pushAudio = async function (chunk) {
     if (!this._sessionActive) return;

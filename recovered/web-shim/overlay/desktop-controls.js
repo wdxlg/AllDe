@@ -1091,6 +1091,9 @@
 				case '/fb/api/voice-mode':
 					if (!canVoice()) throw Error('没有语音权限。');
 					return request(s, 'voiceMode', { enabled: body.enabled === true });
+				case '/fb/api/voice-warm':
+					if (!canVoice()) return { ok: false };
+					return request(s, 'voiceWarm', {});
 				case '/fb/api/voice-hold':
 					if (!canVoice()) return { ok: false };
 					return request(s, 'voiceHold', { hold: body.hold !== false, maxMs: body.maxMs });
@@ -1190,12 +1193,18 @@
 			pushVoiceCaption: payload => updateVoiceCaption(payload),
 			setLiveVoice(on) { liveVoiceOn = !!on; sync(); },
 			getLiveVoice: () => Promise.resolve({ enabled: liveVoiceOn }),
-			async asr(blob, mimeType, lang, signal) {
+			async asr(blob, mimeType, lang, signal, opts) {
 				if (!canVoice()) throw Error('没有语音权限。');
 				if (signal?.aborted) throw Error('已取消');
 				const audioBase64 = await blobToBase64(blob);
 				if (signal?.aborted) throw Error('已取消');
-				return request(session, 'asr', { audioBase64, mimeType: mimeType || blob.type || 'audio/wav', lang: lang || 'zh' });
+				return request(session, 'asr', {
+					audioBase64,
+					mimeType: mimeType || blob.type || 'audio/wav',
+					lang: lang || 'zh',
+					skipVad: opts?.skipVad === true,
+					prewarmTts: opts?.prewarmTts !== false
+				});
 			},
 			async tts(text, voice, signal) {
 				if (!canVoice() || signal?.aborted) return null;

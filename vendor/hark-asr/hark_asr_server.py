@@ -2,10 +2,10 @@
 # ALLDE_VOICE_ENGINE_V2
 - ASR : Alibaba FunAudioLLM SenseVoiceSmall (int8 ONNX via sherpa-onnx, ~35ms/utterance, zh/en/ja/ko/yue + ITN)
 - VAD : Silero Neural VAD (ONNX via sherpa-onnx, rejects keyboard/mouse/fan noise in <1ms)
-- TTS : Microsoft Edge Neural Streaming TTS (Xiaoxiao / Yunxi / Xiaoyi / Yunjian / Ava, MP3 streaming + LRU cache)
+- TTS : Microsoft Edge Neural Streaming TTS (warm multi-turn WSS pool + 24kHz PCM/MP3 streaming + LRU cache)
 Endpoints (100% OpenAI & Hark compatible):
   GET  /health, /v1/models, /v1/voices, /v1/tts
-  POST /v1/audio/transcriptions, /v1/audio/speech
+  POST /v1/warm, /v1/audio/transcriptions, /v1/audio/speech
   POST /v1/stream/start, /v1/stream/{sid}/audio, /v1/stream/{sid}/stop, /v1/stream/{sid}/cancel
   GET  /v1/stream/{sid}
   POST /v1/loopback/start, /v1/loopback/start-cancellable, /v1/loopback/{lid}/stop, /v1/loopback/{lid}/cancel
@@ -17,17 +17,17 @@ import io
 import logging
 import os
 import re
-import struct
 import sys
 import threading
 import time
 import urllib.request
 import uuid
 import wave
+from xml.sax.saxutils import escape
 
 import numpy as np
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import JSONResponse, PlainTextResponse, Response, StreamingResponse
+from fastapi.responses import PlainTextResponse, StreamingResponse
 import uvicorn
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -36,7 +36,9 @@ log = logging.getLogger("allde-voice")
 ENGINE_VERSION = 2
 PORT = int(os.environ.get("HARK_ASR_PORT", "8765"))
 SR = 16000
-IDLE_EXIT_SEC = int(os.environ.get("HARK_ASR_IDLE_TIMEOUT_SEC", "900"))
+TTS_PCM_SR = 24000
+IDLE_EXIT_SEC = int(os.environ.get("HARK_ASR_IDLE_TIMEOUT_SEC", "3600"))
+
 
 def _resolve_default_home():
     if os.environ.get("HARK_ASR_HOME"):
@@ -89,13 +91,15 @@ _infer_lock = threading.Lock()
 _model_info = {}
 _download = {}
 _last_active = time.monotonic()
+_main_loop = None
 
-# Short-phrase TTS MP3 cache (OrderedDict LRU, max 48 clips)
+# Phrase TTS cache: key -> {"mp3": bytes, "pcm": bytes | None} (LRU, max 128 clips)
 _tts_cache = collections.OrderedDict()
 _tts_cache_lock = threading.Lock()
-TTS_CACHE_MAX = 48
+TTS_CACHE_MAX = 128
 
 TAG_RE = re.compile(r"<\|[^|>]+\|>")
+PURE_KANA_HANGUL_RE = re.compile(r"^[\u3040-\u30ff\u31f0-\u31ff\uac00-\ud7af\s。，、.,!?！？…~～\-]+$")
 
 
 def _touch_active():
@@ -221,6 +225,15 @@ def _ensure_models():
         raise
 
 
+def _warm_aux_modules():
+    try:
+        import av  # noqa: F401
+        import edge_tts  # noqa: F401
+    except Exception:
+        pass
+    _schedule_tts_warm()
+
+
 def _load():
     global _asr, _shared_vad
     _touch_active()
@@ -231,14 +244,9 @@ def _load():
             return _asr
         _ensure_models()
         import sherpa_onnx
-        try:
-            import av  # pre-warm PyAV FFmpeg DLLs
-            import edge_tts  # pre-warm TTS module
-        except Exception:
-            pass
 
         t0 = time.time()
-        threads = max(2, min(6, (os.cpu_count() or 4) // 2))
+        threads = max(2, min(8, (os.cpu_count() or 4) // 2))
         rec = sherpa_onnx.OfflineRecognizer.from_sense_voice(
             model=os.path.join(SV_DIR, "model.int8.onnx"),
             tokens=os.path.join(SV_DIR, "tokens.txt"),
@@ -248,7 +256,7 @@ def _load():
             language="",
         )
         # Pre-load reusable Silero VAD session so per-utterance VAD takes <1ms instead of reloading ONNX
-        _shared_vad = _new_vad(min_silence=0.30, min_speech=0.14, threshold=0.38)
+        _shared_vad = _new_vad(min_silence=0.26, min_speech=0.11, threshold=0.35)
         # Warm up 0.2s silence so first real call is <35ms
         st = rec.create_stream()
         st.accept_waveform(SR, np.zeros(3200, dtype=np.float32))
@@ -263,10 +271,11 @@ def _load():
         )
         log.info("voice engine v2 ready: %s", _model_info)
         _asr = rec
+        threading.Thread(target=_warm_aux_modules, daemon=True).start()
         return _asr
 
 
-def _new_vad(min_silence=0.35, min_speech=0.16, threshold=0.42):
+def _new_vad(min_silence=0.26, min_speech=0.13, threshold=0.38):
     import sherpa_onnx
 
     silero = sherpa_onnx.SileroVadModelConfig(
@@ -330,24 +339,31 @@ def _decode_audio_16k(data: bytes, filename: str = "") -> np.ndarray:
     return np.concatenate(out_chunks)
 
 
-def _clean_sensevoice_text(raw: str) -> str:
+def _clean_sensevoice_text(raw: str, lang: str = "") -> str:
     if not raw:
         return ""
     if "<|nospeech|>" in raw.lower():
         return ""
     txt = TAG_RE.sub("", raw).strip()
-    # Filter pure non-verbal sounds if empty or single stray punctuation
     if not txt or txt in ("。", "，", ".", ",", "?", "？", "!", "！", "、"):
+        return ""
+    norm_lang = (lang or "").strip().lower()
+    if norm_lang == "zh" and PURE_KANA_HANGUL_RE.match(txt):
         return ""
     return txt
 
 
-def _recognize_16k(samples: np.ndarray, use_vad_gate: bool = True) -> str:
-    if len(samples) < int(SR * 0.15):
+def _recognize_16k(samples: np.ndarray, use_vad_gate: bool = True, lang: str = "") -> str:
+    if len(samples) < int(SR * 0.12):
         return ""
     rec = _load()
     speech_audio = samples
-    if use_vad_gate and _shared_vad is not None:
+    if not use_vad_gate:
+        # Fast energy check when frontend VAD already segmented the speech clip
+        rms = float(np.sqrt(np.mean(np.square(samples)))) if len(samples) else 0.0
+        if rms < 0.0045:
+            return ""
+    elif _shared_vad is not None:
         try:
             with _vad_lock:
                 _shared_vad.reset()
@@ -373,7 +389,7 @@ def _recognize_16k(samples: np.ndarray, use_vad_gate: bool = True) -> str:
         st.accept_waveform(SR, speech_audio)
         rec.decode_stream(st)
         raw = st.result.text
-    return _clean_sensevoice_text(raw)
+    return _clean_sensevoice_text(raw, lang)
 
 
 def _join(a, b):
@@ -384,6 +400,275 @@ def _join(a, b):
     if a[-1].isascii() and a[-1].isalnum() and b[0].isascii() and b[0].isalnum():
         return a + " " + b
     return a + b
+
+
+# ---------------- Persistent Multi-Turn Edge Neural TTS Warm Pool ----------------
+
+class _Mp3ToPcm24kDecoder:
+    """Incremental MP3-to-24kHz-PCM16 decoder (<0.2ms per frame via PyAV C codec)."""
+
+    def __init__(self):
+        import av
+
+        self._codec = av.CodecContext.create("mp3", "r")
+        self._resampler = av.AudioResampler(format="s16", layout="mono", rate=TTS_PCM_SR)
+
+    def push(self, mp3_chunk: bytes) -> bytes:
+        if not mp3_chunk:
+            return b""
+        out = bytearray()
+        for pkt in self._codec.parse(mp3_chunk):
+            for frame in self._codec.decode(pkt):
+                for rf in self._resampler.resample(frame):
+                    out.extend(np.ascontiguousarray(rf.to_ndarray()).tobytes())
+        return bytes(out)
+
+    def flush(self) -> bytes:
+        out = bytearray()
+        try:
+            for frame in self._codec.decode(None):
+                for rf in self._resampler.resample(frame):
+                    out.extend(np.ascontiguousarray(rf.to_ndarray()).tobytes())
+            for rf in self._resampler.resample(None):
+                out.extend(np.ascontiguousarray(rf.to_ndarray()).tobytes())
+        except Exception:
+            pass
+        return bytes(out)
+
+
+class _EdgeTtsConn:
+    """Single reusable Edge Speech WebSocket connection supporting multiple SSML turns."""
+
+    MAX_IDLE_SEC = 95.0
+    MAX_TURNS = 24
+
+    def __init__(self, session, ws):
+        self.session = session
+        self.ws = ws
+        self.last_used = time.monotonic()
+        self.turns = 0
+
+    def usable(self) -> bool:
+        if self.ws is None or self.ws.closed:
+            return False
+        if self.turns >= self.MAX_TURNS:
+            return False
+        if time.monotonic() - self.last_used > self.MAX_IDLE_SEC:
+            return False
+        return True
+
+    async def close(self):
+        ws, self.ws = self.ws, None
+        if ws is not None and not ws.closed:
+            try:
+                await ws.close()
+            except Exception:
+                pass
+
+
+class _EdgeTtsWarmPool:
+    """Maintains 1-2 pre-connected Edge TTS WebSockets so synthesis skips ~800-1200ms TLS+WSS handshake."""
+
+    POOL_TARGET = 2
+
+    def __init__(self):
+        self._session = None
+        self._idle = collections.deque()
+        self._lock = None
+        self._dialing = 0
+
+    def _ensure_lock(self):
+        if self._lock is None:
+            self._lock = asyncio.Lock()
+        return self._lock
+
+    async def _get_session(self):
+        import aiohttp
+
+        if self._session is None or self._session.closed:
+            timeout = aiohttp.ClientTimeout(total=None, sock_connect=8, sock_read=25)
+            self._session = aiohttp.ClientSession(trust_env=True, timeout=timeout)
+        return self._session
+
+    async def _dial_one(self) -> _EdgeTtsConn:
+        from edge_tts.constants import SEC_MS_GEC_VERSION, WSS_HEADERS, WSS_URL
+        from edge_tts.drm import DRM
+        from edge_tts.network import SSL_CTX
+        from edge_tts.protocol import connect_id, date_to_string
+
+        session = await self._get_session()
+        url = (
+            f"{WSS_URL}&ConnectionId={connect_id()}"
+            f"&Sec-MS-GEC={DRM.generate_sec_ms_gec()}"
+            f"&Sec-MS-GEC-Version={SEC_MS_GEC_VERSION}"
+        )
+        try:
+            ws = await session.ws_connect(
+                url,
+                compress=15,
+                headers=DRM.headers_with_muid(WSS_HEADERS),
+                ssl=SSL_CTX,
+                heartbeat=22.0,
+            )
+        except Exception as e:
+            if getattr(e, "status", None) == 403:
+                DRM.handle_client_response_error(e)
+                url2 = (
+                    f"{WSS_URL}&ConnectionId={connect_id()}"
+                    f"&Sec-MS-GEC={DRM.generate_sec_ms_gec()}"
+                    f"&Sec-MS-GEC-Version={SEC_MS_GEC_VERSION}"
+                )
+                ws = await session.ws_connect(
+                    url2,
+                    compress=15,
+                    headers=DRM.headers_with_muid(WSS_HEADERS),
+                    ssl=SSL_CTX,
+                    heartbeat=22.0,
+                )
+            else:
+                raise
+        await ws.send_str(
+            f"X-Timestamp:{date_to_string()}\r\n"
+            "Content-Type:application/json; charset=utf-8\r\n"
+            "Path:speech.config\r\n\r\n"
+            '{"context":{"synthesis":{"audio":{"metadataoptions":{'
+            '"sentenceBoundaryEnabled":"true","wordBoundaryEnabled":"false"'
+            '},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}\r\n'
+        )
+        return _EdgeTtsConn(session, ws)
+
+    async def warm(self, target: int = 1):
+        want = max(1, min(self.POOL_TARGET, target))
+        async with self._ensure_lock():
+            fresh = collections.deque()
+            while self._idle:
+                c = self._idle.popleft()
+                if c.usable():
+                    fresh.append(c)
+                else:
+                    asyncio.create_task(c.close())
+            self._idle = fresh
+            deficit = want - (len(self._idle) + self._dialing)
+            if deficit <= 0:
+                return
+            self._dialing += deficit
+
+        async def _fill():
+            try:
+                conn = await self._dial_one()
+                async with self._ensure_lock():
+                    if len(self._idle) < self.POOL_TARGET:
+                        self._idle.append(conn)
+                    else:
+                        await conn.close()
+            except Exception as e:
+                log.debug("tts warm dial skipped: %s", e)
+            finally:
+                async with self._ensure_lock():
+                    self._dialing = max(0, self._dialing - 1)
+
+        for _ in range(deficit):
+            asyncio.create_task(_fill())
+
+    async def acquire(self) -> tuple[_EdgeTtsConn, bool]:
+        async with self._ensure_lock():
+            while self._idle:
+                c = self._idle.popleft()
+                if c.usable():
+                    # Keep 1 spare warm socket ready for next clause prefetch
+                    if len(self._idle) + self._dialing == 0:
+                        asyncio.create_task(self.warm(1))
+                    return c, True
+                asyncio.create_task(c.close())
+        conn = await self._dial_one()
+        asyncio.create_task(self.warm(1))
+        return conn, False
+
+    async def release(self, conn: _EdgeTtsConn, ok: bool):
+        if not ok or not conn.usable():
+            await conn.close()
+            asyncio.create_task(self.warm(1))
+            return
+        conn.last_used = time.monotonic()
+        async with self._ensure_lock():
+            if len(self._idle) < self.POOL_TARGET:
+                self._idle.append(conn)
+            else:
+                await conn.close()
+
+
+_tts_pool = _EdgeTtsWarmPool()
+
+
+def _schedule_tts_warm(target: int = 1):
+    loop = _main_loop
+    if loop is not None and loop.is_running():
+        try:
+            loop.call_soon_threadsafe(lambda: asyncio.create_task(_tts_pool.warm(target)))
+        except Exception:
+            pass
+
+
+async def _stream_mp3_via_pool(text: str, voice: str, rate: str):
+    import aiohttp
+    import edge_tts
+    from edge_tts.config import TTSConfig
+    from edge_tts.protocol import connect_id, date_to_string, get_headers_and_data, mkssml, ssml_headers_plus_data
+    from edge_tts.text import remove_incompatible_characters, split_text_by_byte_length
+
+    cfg = TTSConfig(voice, rate, "+0%", "+0Hz", "SentenceBoundary")
+    segments = list(split_text_by_byte_length(escape(remove_incompatible_characters(text)), 4096))
+    if not segments:
+        return
+
+    for seg in segments:
+        for attempt in range(2):
+            conn = None
+            from_pool = False
+            got_audio = False
+            turn_done = False
+            try:
+                conn, from_pool = await _tts_pool.acquire()
+                conn.turns += 1
+                await conn.ws.send_str(ssml_headers_plus_data(connect_id(), date_to_string(), mkssml(cfg, seg)))
+                async for msg in conn.ws:
+                    if msg.type == aiohttp.WSMsgType.TEXT:
+                        raw = msg.data.encode("utf-8")
+                        params, _ = get_headers_and_data(raw, raw.find(b"\r\n\r\n"))
+                        if params.get(b"Path") == b"turn.end":
+                            turn_done = True
+                            break
+                    elif msg.type == aiohttp.WSMsgType.BINARY and len(msg.data) >= 2:
+                        hlen = int.from_bytes(msg.data[:2], "big")
+                        if hlen <= len(msg.data):
+                            params, data = get_headers_and_data(msg.data, hlen)
+                            if params.get(b"Path") == b"audio" and data:
+                                got_audio = True
+                                yield data
+                    elif msg.type in (aiohttp.WSMsgType.ERROR, aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.CLOSE):
+                        break
+                await _tts_pool.release(conn, ok=(turn_done and got_audio))
+                conn = None
+                if got_audio and turn_done:
+                    break
+                if got_audio:
+                    return
+                if not from_pool:
+                    break
+            except Exception as e:
+                if conn is not None:
+                    await _tts_pool.release(conn, ok=False)
+                if got_audio or attempt == 1:
+                    log.warning("pooled edge-tts attempt %d error: %s", attempt + 1, e)
+                    break
+        else:
+            got_audio = False
+
+        if not got_audio:
+            comm = edge_tts.Communicate(seg.decode("utf-8", "ignore"), voice, rate=rate)
+            async for item in comm.stream():
+                if item.get("type") == "audio" and item.get("data"):
+                    yield item["data"]
 
 
 class Loopback:
@@ -470,7 +755,7 @@ class Stream:
 
     def __init__(self, lang, source, partials=True):
         self.id = uuid.uuid4().hex
-        self.lang = lang
+        self.lang = lang or ""
         self.source = source if source in ("mic", "mix", "system") else "mic"
         self.partials = partials
         self.mic = np.zeros(0, dtype=np.float32)
@@ -482,7 +767,7 @@ class Stream:
         self.lock = threading.Lock()
         self.alive = True
         self.touched = time.monotonic()
-        self.vad = _new_vad(min_silence=0.38, min_speech=0.18, threshold=0.42)
+        self.vad = _new_vad(min_silence=0.26, min_speech=0.14, threshold=0.38)
         self.vad_rem = np.zeros(0, dtype=np.float32)
         self.loop = Loopback() if self.source != "mic" else None
         self.worker = threading.Thread(target=self._run, daemon=True)
@@ -528,7 +813,7 @@ class Stream:
         while not self.vad.empty():
             samples = np.array(self.vad.front.samples, dtype=np.float32)
             self.vad.pop()
-            text = _recognize_16k(samples, use_vad_gate=False)
+            text = _recognize_16k(samples, use_vad_gate=False, lang=self.lang)
             if text:
                 with self.lock:
                     self.committed = _join(self.committed, text)
@@ -536,11 +821,11 @@ class Stream:
                 changed = True
         if not final and self.partials and self.vad.is_speech_detected():
             now = time.monotonic()
-            if now - self.last_partial_at >= 0.32:
+            if now - self.last_partial_at >= 0.18:
                 self.last_partial_at = now
                 cur_samples = np.array(self.vad.current_segment.samples, dtype=np.float32)
-                if len(cur_samples) >= int(SR * 0.28):
-                    ptext = _recognize_16k(cur_samples, use_vad_gate=False)
+                if len(cur_samples) >= int(SR * 0.20):
+                    ptext = _recognize_16k(cur_samples, use_vad_gate=False, lang=self.lang)
                     with self.lock:
                         self.partial = ptext
                     changed = True
@@ -550,10 +835,10 @@ class Stream:
         while self.alive:
             try:
                 if not self._step(final=False):
-                    time.sleep(0.04)
+                    time.sleep(0.025)
             except Exception as e:
                 log.warning("stream step error: %s", e)
-                time.sleep(0.2)
+                time.sleep(0.15)
             if time.monotonic() - self.touched > 120:
                 self.close()
 
@@ -587,8 +872,17 @@ LOOPS = {}
 app = FastAPI(title="allde-voice-v2")
 
 
+@app.on_event("startup")
+async def _on_startup():
+    global _main_loop
+    _main_loop = asyncio.get_running_loop()
+    asyncio.create_task(_tts_pool.warm(1))
+
+
 @app.get("/health")
-def health():
+def health(touch: int = Query(0)):
+    if touch:
+        _touch_active()
     info = {
         "ok": True,
         "version": ENGINE_VERSION,
@@ -606,6 +900,20 @@ def health():
             "error": _download.get("error"),
         }
     return info
+
+
+@app.post("/v1/warm")
+async def warm_voice(req: Request):
+    _touch_active()
+    try:
+        body = await req.json()
+    except Exception:
+        body = {}
+    if _asr is None:
+        threading.Thread(target=lambda: _load(), daemon=True).start()
+    if body.get("tts", True) is not False:
+        await _tts_pool.warm(2)
+    return {"ok": True, "loaded": _asr is not None}
 
 
 @app.get("/v1/models")
@@ -634,8 +942,12 @@ async def transcriptions(
     temperature: float = Form(0.0),
     source: str = Form(None),
     loopback_id: str = Form(None),
+    skip_vad: str = Form(None),
+    prewarm_tts: str = Form(None),
 ):
     _touch_active()
+    if prewarm_tts != "0":
+        asyncio.create_task(_tts_pool.warm(2))
     lb = LOOPS.pop(loopback_id, None) if loopback_id else None
     if loopback_id and lb is None:
         raise HTTPException(410, "system recording expired or cancelled")
@@ -655,7 +967,8 @@ async def transcriptions(
         if lb is not None and len(samples) > 0:
             samples = np.clip(samples + lb.timeline(lb.t_open, len(samples)), -1.0, 1.0)
 
-    text = await asyncio.to_thread(_recognize_16k, samples, True)
+    use_vad = str(skip_vad or "").strip().lower() not in ("1", "true", "yes")
+    text = await asyncio.to_thread(_recognize_16k, samples, use_vad, language or "")
     dur_audio = round(len(samples) / SR, 2)
     dur_infer = round(time.time() - t0, 3)
     log.info("asr %.2fs audio -> %.3fs: %s", dur_audio, dur_infer, text[:80])
@@ -670,7 +983,6 @@ async def transcriptions(
 def _pick_voice_and_rate(text: str, voice: str = None, speed: float = None, rate_str: str = None):
     v = (voice or "").strip()
     if v not in VALID_VOICE_IDS:
-        # Auto-pick Ava for pure English sentences, otherwise natural Chinese Xiaoxiao (which also speaks embedded English well)
         has_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in text)
         ascii_alpha = sum(1 for ch in text if ch.isascii() and ch.isalpha())
         if not has_cjk and ascii_alpha >= 6:
@@ -683,34 +995,59 @@ def _pick_voice_and_rate(text: str, voice: str = None, speed: float = None, rate
         pct = int(round((max(0.6, min(1.8, float(speed))) - 1.0) * 100))
         r = f"{pct:+d}%"
     else:
-        r = "+6%"
+        r = "+10%"
     return v, r
 
 
-async def _synthesize_tts_stream(text: str, voice: str, rate: str):
-    import edge_tts
-
-    cache_key = f"{voice}|{rate}|{text}" if len(text) <= 90 else None
+async def _synthesize_tts_stream(text: str, voice: str, rate: str, want_pcm: bool = False):
+    cache_key = f"{voice}|{rate}|{text}" if len(text) <= 140 else None
     if cache_key:
         with _tts_cache_lock:
             cached = _tts_cache.get(cache_key)
             if cached:
                 _tts_cache.move_to_end(cache_key)
-                yield cached
-                return
+                if want_pcm:
+                    pcm_bytes = cached.get("pcm")
+                    if pcm_bytes is None:
+                        dec = _Mp3ToPcm24kDecoder()
+                        pcm_bytes = dec.push(cached["mp3"]) + dec.flush()
+                        cached["pcm"] = pcm_bytes
+                    if pcm_bytes:
+                        yield pcm_bytes
+                        return
+                else:
+                    yield cached["mp3"]
+                    return
 
-    buf = bytearray() if cache_key else None
-    comm = edge_tts.Communicate(text, voice, rate=rate)
-    async for item in comm.stream():
-        if item.get("type") == "audio" and item.get("data"):
-            chunk = item["data"]
-            if buf is not None:
-                buf.extend(chunk)
+    mp3_buf = bytearray() if cache_key else None
+    pcm_buf = bytearray() if (cache_key and want_pcm) else None
+    decoder = _Mp3ToPcm24kDecoder() if want_pcm else None
+
+    async for chunk in _stream_mp3_via_pool(text, voice, rate):
+        if mp3_buf is not None:
+            mp3_buf.extend(chunk)
+        if decoder is not None:
+            pcm_chunk = decoder.push(chunk)
+            if pcm_chunk:
+                if pcm_buf is not None:
+                    pcm_buf.extend(pcm_chunk)
+                yield pcm_chunk
+        else:
             yield chunk
 
-    if cache_key and buf:
+    if decoder is not None:
+        tail_pcm = decoder.flush()
+        if tail_pcm:
+            if pcm_buf is not None:
+                pcm_buf.extend(tail_pcm)
+            yield tail_pcm
+
+    if cache_key and mp3_buf:
         with _tts_cache_lock:
-            _tts_cache[cache_key] = bytes(buf)
+            _tts_cache[cache_key] = {
+                "mp3": bytes(mp3_buf),
+                "pcm": bytes(pcm_buf) if pcm_buf is not None else None,
+            }
             while len(_tts_cache) > TTS_CACHE_MAX:
                 _tts_cache.popitem(last=False)
 
@@ -726,10 +1063,12 @@ async def audio_speech(req: Request):
     if not text:
         raise HTTPException(400, "empty input")
     text = text[:1200]
+    fmt = str(body.get("response_format") or body.get("format") or "mp3").strip().lower()
+    want_pcm = fmt == "pcm"
     voice, rate = _pick_voice_and_rate(text, body.get("voice"), body.get("speed"), body.get("rate"))
 
-    # Prime the first chunk before returning 200 so network errors return clean HTTP 502 allowing client fallback
-    gen = _synthesize_tts_stream(text, voice, rate)
+    t0 = time.time()
+    gen = _synthesize_tts_stream(text, voice, rate, want_pcm=want_pcm)
     try:
         first = await gen.__anext__()
     except StopAsyncIteration:
@@ -738,22 +1077,31 @@ async def audio_speech(req: Request):
         log.warning("edge-tts failed: %s", e)
         raise HTTPException(502, f"tts failed: {e}")
 
+    ttfb_ms = round((time.time() - t0) * 1000)
+    log.info("tts %s ttfb=%dms (%d chars): %s", "pcm24k" if want_pcm else "mp3", ttfb_ms, len(text), text[:48])
+
     async def chained():
         yield first
         async for chunk in gen:
             yield chunk
 
-    return StreamingResponse(chained(), media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
+    media = f"audio/pcm;rate={TTS_PCM_SR}" if want_pcm else "audio/mpeg"
+    return StreamingResponse(
+        chained(),
+        media_type=media,
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no", "X-Sample-Rate": str(TTS_PCM_SR)},
+    )
 
 
 @app.get("/v1/tts")
-async def get_tts(text: str = Query(...), voice: str = Query(""), rate: str = Query("")):
+async def get_tts(text: str = Query(...), voice: str = Query(""), rate: str = Query(""), format: str = Query("mp3")):
     _touch_active()
     clean = text.strip()[:1200]
     if not clean:
         raise HTTPException(400, "empty text")
+    want_pcm = format.strip().lower() == "pcm"
     v, r = _pick_voice_and_rate(clean, voice, None, rate)
-    gen = _synthesize_tts_stream(clean, v, r)
+    gen = _synthesize_tts_stream(clean, v, r, want_pcm=want_pcm)
     try:
         first = await gen.__anext__()
     except Exception as e:
@@ -764,7 +1112,8 @@ async def get_tts(text: str = Query(...), voice: str = Query(""), rate: str = Qu
         async for chunk in gen:
             yield chunk
 
-    return StreamingResponse(chained(), media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
+    media = f"audio/pcm;rate={TTS_PCM_SR}" if want_pcm else "audio/mpeg"
+    return StreamingResponse(chained(), media_type=media, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/v1/stream/start")

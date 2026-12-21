@@ -2013,7 +2013,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     endpoint = ocExtraQueryUrl(anthropic ? normalizeAnthropicMessagesUrl(nextBaseUrl) : responses ? normalizeResponsesUrl(nextBaseUrl) : normalizeChatCompletionsUrl(deepSeekBaseUrl), input2.extraQuery);
     console.error(`[agent-host] local assistant relocated: ${prevBaseUrl} -> ${nextBaseUrl} (${input2.model ?? "model"})`);
   };
-  const thinking = deepSeek ? input2.thinking ?? "enabled" : void 0;
+  const thinking = deepSeek ? (input2.reasoningEffort === "none" ? "disabled" : (input2.thinking ?? "enabled")) : void 0;
   const deepSeekThinking = deepSeek && thinking === "enabled";
   const deepSeekReasoningEffort = deepSeekThinking ? input2.reasoningEffort ?? DEEPSEEK_DEFAULT_REASONING_EFFORT : void 0;
   const responsesReasoningEffort = codex ? input2.reasoningEffort ?? "medium" : openaiResponses && input2.thinking !== "disabled" ? input2.reasoningEffort ?? "medium" : void 0;

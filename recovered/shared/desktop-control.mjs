@@ -615,6 +615,18 @@ function isV2VoiceDir(dir) {
   }
 }
 
+function resolveDefaultHarkHome() {
+  if (process.env.HARK_ASR_HOME) return process.env.HARK_ASR_HOME;
+  try {
+    const ptr = path.join(process.env.APPDATA || os.homedir(), 'AllDe', 'data-location.json');
+    if (fs.existsSync(ptr)) {
+      const dr = String(JSON.parse(fs.readFileSync(ptr, 'utf8'))?.dataRoot || '').trim();
+      if (dr && fs.existsSync(dr)) return path.join(dr, 'hark-asr');
+    }
+  } catch {}
+  return path.join(process.env.LOCALAPPDATA || os.homedir(), 'AllDe', 'hark-asr');
+}
+
 function resolveHarkAsrPaths(extensionPath) {
   const envDir = process.env.HARK_ASR_DIR || '';
   const bundledCandidates = [
@@ -634,10 +646,12 @@ function resolveHarkAsrPaths(extensionPath) {
       }
     } catch {}
   }
-  const home = process.env.HARK_ASR_HOME || path.join(process.env.LOCALAPPDATA || os.homedir(), 'AllDe', 'hark-asr');
+  const home = resolveDefaultHarkHome();
   const logFile = path.join(home, 'asr.log');
   return {
     dir,
+    home,
+    hasModels: fs.existsSync(path.join(home, 'models', 'sense-voice-zh-en-ja-ko-yue', 'model.int8.onnx')),
     isV2: isV2VoiceDir(dir),
     vbs: dir ? path.join(dir, 'hark-asr.vbs') : '',
     cmd: dir ? path.join(dir, 'start-asr.cmd') : '',
@@ -721,25 +735,26 @@ export async function ocEnsureLocalAsr(opts = {}) {
           cur = await ocPingLocalAsr(base);
         } catch {}
       }
-      if (cur.state === 'down' && Date.now() - ocLocalAsrBoot.spawnedAt > 45000) {
+      if (cur.state === 'down' && Date.now() - ocLocalAsrBoot.spawnedAt > 30000) {
+        const spawnEnv = { ...process.env, HARK_ASR_HOME: paths.home };
         if (paths.vbs && fs.existsSync(paths.vbs)) {
           ocLocalAsrBoot.spawnedAt = Date.now();
           try {
-            const c = spawn('wscript.exe', ['//B', '//Nologo', paths.vbs], { detached: true, stdio: 'ignore', windowsHide: true });
+            const c = spawn('wscript.exe', ['//B', '//Nologo', paths.vbs], { detached: true, stdio: 'ignore', windowsHide: true, env: spawnEnv });
             c.on('error', () => {});
             c.unref();
           } catch {}
         } else if (paths.cmd && fs.existsSync(paths.cmd)) {
           ocLocalAsrBoot.spawnedAt = Date.now();
           try {
-            const c = spawn('cmd.exe', ['/d', '/s', '/c', paths.cmd], { detached: true, stdio: 'ignore', windowsHide: true });
+            const c = spawn('cmd.exe', ['/d', '/s', '/c', paths.cmd], { detached: true, stdio: 'ignore', windowsHide: true, env: spawnEnv });
             c.on('error', () => {});
             c.unref();
           } catch {}
         }
       }
-      for (let i = 0; i < 140; i++) {
-        await new Promise((r) => setTimeout(r, 350));
+      for (let i = 0; i < 240; i++) {
+        await new Promise((r) => setTimeout(r, 180));
         cur = await ocPingLocalAsr(base);
         if ((cur.state === 'ready' || cur.state === 'loading') && (!paths.isV2 || (cur.version || 1) >= 2)) {
           ocLocalAsrBoot.spawnedAt = 0;
@@ -749,7 +764,7 @@ export async function ocEnsureLocalAsr(opts = {}) {
           ocLocalAsrBoot.spawnedAt = 0;
           throw new Error('本地语音模型准备失败：' + (cur.error || '未知错误') + '。日志：' + paths.logFile);
         }
-        if (cur.state === 'downloading' && i >= 8) {
+        if (cur.state === 'downloading' && i >= 16) {
           throw new Error('首次使用正在下载轻量级 SenseVoice 语音模型（约 230MB，已完成 ' + (cur.percent || 0) + '%），请稍候再试。');
         }
       }
@@ -765,11 +780,41 @@ export async function ocEnsureLocalAsr(opts = {}) {
   }
   st = await ocLocalAsrBoot.ensuring;
   if (opts.waitLoaded && st.state === 'loading') {
-    for (let i = 0; i < 60; i++) {
-      await new Promise((r) => setTimeout(r, 400));
+    for (let i = 0; i < 100; i++) {
+      await new Promise((r) => setTimeout(r, 200));
       st = await ocPingLocalAsr(base);
       if (st.state === 'ready') break;
     }
   }
   return st;
+}
+
+/** 后台预热本地 SenseVoice 模型与 Edge Neural TTS 热连接池，消除首次开口与首句播报冷启动等待。 */
+export async function ocWarmLocalVoice(opts = {}) {
+  const base = String(opts.baseUrl || process.env.ALLDE_SEE_NOW_ASR_BASE_URL || 'http://127.0.0.1:8765/v1').replace(/\/+$/, '');
+  const paths = resolveHarkAsrPaths(opts.extensionPath);
+  if (opts.onlyIfModelsPresent && !paths.hasModels) return { ok: false, skipped: true };
+  try {
+    const st = await ocEnsureLocalAsr({ baseUrl: base, extensionPath: opts.extensionPath, background: Boolean(opts.background) });
+    if (st.state === 'ready' || st.state === 'loading') {
+      const u = new URL(base + '/warm');
+      const mod = u.protocol === 'https:' ? https : http;
+      const body = Buffer.from(JSON.stringify({ tts: opts.tts !== false }), 'utf8');
+      const req = mod.request({
+        hostname: u.hostname,
+        port: u.port || (u.protocol === 'https:' ? 443 : 80),
+        path: u.pathname,
+        method: 'POST',
+        timeout: 2500,
+        headers: { 'content-type': 'application/json', 'content-length': String(body.length) },
+        agent: false
+      }, (res) => res.resume());
+      req.on('error', () => {});
+      req.on('timeout', () => req.destroy());
+      req.end(body);
+    }
+    return { ok: true, state: st.state };
+  } catch {
+    return { ok: false };
+  }
 }
