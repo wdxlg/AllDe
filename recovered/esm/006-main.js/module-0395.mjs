@@ -8,7 +8,8 @@ import { pkg, product } from "./module-0396.mjs";
 // src/bootstrap-esm.ts
 import * as fs2 from "node:fs";
 
-import { createRequire as createRequire3, isBuiltin, registerHooks } from "node:module";
+import * as ocNodeModule395 from "node:module";
+const { createRequire: createRequire3, isBuiltin, registerHooks } = ocNodeModule395;
 
 import { dirname as dirname2, join as join2 } from "node:path";
 
@@ -84,6 +85,9 @@ function enableASARSupport2() {
   trace?.(`tracing enabled (node ${process.versions.node}); resourcesPath=${resourcesPath}`);
   let commonJSConditions;
   let captureCommonJSConditions = true;
+  if (typeof registerHooks !== "function") {
+    return;
+  }
   registerHooks({
     resolve(specifier, context, nextResolve) {
       if (captureCommonJSConditions) {

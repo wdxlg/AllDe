@@ -666,7 +666,7 @@ function activate(context) {
 		getInitialState: () => buildSyncUiState(),
 		continuity: async (msg) => {
 			const { action, profileId, projectDir, httpsOrigin } = msg || {};
-			if (['residentDeploy', 'residentEnable', 'residentRestart', 'residentStop', 'residentStatus', 'residentCopyKey', 'residentOpen', 'residentKit'].includes(action)) {
+			if (['residentDeploy', 'residentToggle', 'residentEnable', 'residentRestart', 'residentStop', 'residentStatus', 'residentCopyKey', 'residentResetKey', 'residentOpen', 'residentKit'].includes(action)) {
 				const id = activeProfileId();
 				if (profileId && profileId !== id) throw Error('服务器配置已切换，请刷新后重试');
 				const res = await require('./lib/resident-deploy.js').manage(vscode, store, id, action, {
@@ -686,6 +686,7 @@ function activate(context) {
 						port: res.port || 17891,
 						folder: res.folder || projectDir || '',
 						origin: res.origin || httpsOrigin || '',
+						webUrl: res.webUrl || '',
 						account: res.account || '',
 						hasKey: Boolean(res.hasKey)
 					};

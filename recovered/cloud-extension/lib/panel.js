@@ -509,7 +509,7 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
   </div>
 
   <!-- ======================================================================
-       TAB 3: 常驻工作台（极简无废话单卡控制台：一键部署启动 + 自愈打开页面）
+       TAB 3: 常驻工作台（启动/关闭开关 + 一键配置 + 口令复制/重置/打开）
        ====================================================================== -->
   <div id="pane-resident" class="pane pane-col" role="tabpanel">
     <div class="cw-pane-head">
@@ -518,10 +518,8 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
       <span id="resTargetNode" class="muted mono"></span>
       <span class="cw-spacer"></span>
       <div class="row">
-        <button id="btnResOpen" class="sm" type="button" data-cloud-action="residentOpen">${ICONS.external}<span>打开页面</span></button>
-        <button id="btnResDeploy" class="primary sm" type="button" data-cloud-action="residentDeploy">${ICONS.bolt}<span>一键部署并启动</span></button>
-        <button id="btnResRestart" class="sm ghost" type="button" data-cloud-action="residentRestart" title="重启常驻服务">${ICONS.refresh}<span>重启</span></button>
-        <button id="btnResStop" class="sm ghost" type="button" data-cloud-action="residentStop" title="停止常驻服务">${ICONS.stop}<span>停止</span></button>
+        <button id="btnResToggle" class="primary sm" type="button" data-cloud-action="residentToggle">${ICONS.play}<span id="btnResToggleText">启动</span></button>
+        <button id="btnResDeploy" class="sm" type="button" data-cloud-action="residentDeploy">${ICONS.bolt}<span>一键配置</span></button>
         <button id="btnResCheck" class="icon-btn sm" type="button" data-cloud-action="residentStatus" title="刷新状态" aria-label="刷新状态">${ICONS.refresh}</button>
       </div>
     </div>
@@ -535,10 +533,12 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
               <input id="resProjectDir" type="text" value="/home/allde/workspace" placeholder="/home/allde/workspace">
             </div>
             <div class="field">
-              <label for="resAccessKeyHint">访问口令（打开页面时自动复制到剪贴板）</label>
+              <label for="resAccessKeyHint">访问口令与网站入口（启动后关掉电脑也可直接在浏览器访问）</label>
               <div class="input-row">
-                <input id="resAccessKeyHint" type="text" readonly value="点击「打开页面」自动复制，或手动复制">
-                <button id="btnResCopyKey" class="sm" type="button" data-cloud-action="residentCopyKey">${ICONS.key}<span>复制口令</span></button>
+                <input id="resAccessKeyHint" type="text" readonly value="启动后生成访问地址与 48 位口令">
+                <button id="btnResCopyKey" class="sm" type="button" data-cloud-action="residentCopyKey">复制</button>
+                <button id="btnResResetKey" class="sm" type="button" data-cloud-action="residentResetKey">重置</button>
+                <button id="btnResOpen" class="primary sm" type="button" data-cloud-action="residentOpen">打开</button>
               </div>
             </div>
           </div>
@@ -548,7 +548,7 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
             <div class="cw-details-body">
               <div class="grid2">
                 <div class="field">
-                  <label for="resHttpsOrigin">独立 HTTPS 域名（可选，留空默认走 SSH 加密隧道）</label>
+                  <label for="resHttpsOrigin">独立 HTTPS 域名（可选，留空默认使用服务器 IP 网站直连）</label>
                   <input id="resHttpsOrigin" type="text" placeholder="https://ide.example.com">
                 </div>
                 <div class="field">
@@ -567,7 +567,7 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
           <div class="cw-section-head">
             <span class="cw-sec-label">${ICONS.terminal}<span>执行输出</span></span>
           </div>
-          <div id="jobSummary" class="logbox" role="status" aria-live="polite">就绪。首次使用点「一键部署并启动」；若服务器已部署，直接点「打开页面」即可自愈唤醒并在浏览器打开。</div>
+          <div id="jobSummary" class="logbox" role="status" aria-live="polite">就绪。点「一键配置」部署或更新；日常使用点「启动 / 关闭」开关，点下方「打开」直接在浏览器访问（电脑关机不断连）。</div>
         </div>
       </div>
     </div>
@@ -1097,7 +1097,7 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
     lastState = state;
     if ($('jobSummary').dataset.profile !== state.profileId) {
       $('jobSummary').dataset.profile = state.profileId;
-      $('jobSummary').textContent = '就绪。首次使用点「一键部署并启动」；若服务器已部署，直接点「打开页面」即可自愈唤醒并在浏览器打开。';
+      $('jobSummary').textContent = '就绪。点「一键配置」部署或更新；日常使用点「启动 / 关闭」开关，点下方「打开」直接在浏览器访问（电脑关机不断连）。';
       $('syncLedger').textContent = '';
       const defUser = (state.sshUser || 'root') === 'root' ? 'allde' : state.sshUser;
       if (document.activeElement !== $('resProjectDir')) {
@@ -1106,23 +1106,36 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
     }
     $('resTargetNode').textContent = state.sshHost ? ((state.sshUser || 'root') + '@' + state.sshHost + ':' + (state.sshPort || 22)) : '未配置服务器';
     const rs = state.resident;
+    const defaultWebUrl = state.sshHost ? ('http://' + state.sshHost + ':17891/web/?lite=1') : '';
     if (rs && rs.profileId === state.profileId) {
       if (rs.running) {
         $('resStatusTag').textContent = '运行中 · :' + (rs.port || 17891);
         $('resStatusTag').className = 'tag ok';
-      } else if (rs.installed) {
-        $('resStatusTag').textContent = '已部署 · 待唤醒';
-        $('resStatusTag').className = 'tag warn';
+        $('btnResToggle').className = 'danger-btn sm';
+        $('btnResToggle').innerHTML = '${ICONS.stop}<span id="btnResToggleText">关闭</span>';
+        $('btnResToggle').dataset.cloudAction = 'residentStop';
       } else {
-        $('resStatusTag').textContent = '未部署';
-        $('resStatusTag').className = 'tag';
+        $('resStatusTag').textContent = rs.installed ? '已关闭' : '未配置';
+        $('resStatusTag').className = rs.installed ? 'tag warn' : 'tag';
+        $('btnResToggle').className = 'primary sm';
+        $('btnResToggle').innerHTML = '${ICONS.play}<span id="btnResToggleText">启动</span>';
+        $('btnResToggle').dataset.cloudAction = rs.installed ? 'residentEnable' : 'residentToggle';
       }
       if (rs.folder && document.activeElement !== $('resProjectDir')) $('resProjectDir').value = rs.folder;
       if (rs.origin && document.activeElement !== $('resHttpsOrigin')) $('resHttpsOrigin').value = rs.origin;
-      if (rs.hasKey) $('resAccessKeyHint').value = '48 位私有口令已就绪（点「打开页面」或右侧按钮自动复制）';
+      const showUrl = rs.webUrl || defaultWebUrl;
+      if (rs.hasKey) {
+        $('resAccessKeyHint').value = showUrl ? (showUrl + ' （48 位口令已就绪）') : '48 位口令已就绪';
+      } else if (showUrl) {
+        $('resAccessKeyHint').value = showUrl;
+      }
     } else {
       $('resStatusTag').textContent = state.sshHost ? '待检测' : '未配置';
       $('resStatusTag').className = 'tag';
+      $('btnResToggle').className = 'primary sm';
+      $('btnResToggle').innerHTML = '${ICONS.play}<span id="btnResToggleText">启动</span>';
+      $('btnResToggle').dataset.cloudAction = 'residentToggle';
+      if (defaultWebUrl) $('resAccessKeyHint').value = defaultWebUrl;
     }
     $('releasePair').textContent = (state.profileName || '当前节点') + '  ·  桌面 ' + (state.localBuild || '未标记') + '  /  云端 ' + (String(state.health?.desktopBuild || '').slice(0, 10) || '未识别');
     $('followBuild').textContent = state.followBuild ? '已开启 · 关闭' : '开启';

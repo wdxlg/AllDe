@@ -345,12 +345,14 @@ function createCloudNodeSelector({ vscode, context, isCloudMode = () => false, l
 				try {
 					const tables = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name));
 					const hasEx = tables.has('ProfileExItem');
+					const exCols = hasEx ? new Set(db.prepare('PRAGMA table_info(ProfileExItem)').all().map((r) => r.name)) : new Set();
+					const hasSpeed = hasEx && exCols.has('Speed');
 					const hasSub = tables.has('SubItem');
 					return db.prepare(
-						`SELECT p.*, ${hasEx ? 'ex."Delay" AS "_ExDelay"' : 'NULL AS "_ExDelay"'} FROM ProfileItem p` +
+						`SELECT p.*, ${hasEx ? `ex."Delay" AS "_ExDelay"${hasSpeed ? ', ex."Speed" AS "_ExSpeed"' : ''}` : 'NULL AS "_ExDelay"'} FROM ProfileItem p` +
 						`${hasEx ? ' LEFT JOIN ProfileExItem ex ON p."IndexId" = ex."IndexId"' : ''}` +
 						`${hasSub ? ' LEFT JOIN SubItem s ON p."Subid" = s."Id" WHERE (s."Enabled" IS NULL OR s."Enabled" != 0)' : ''}` +
-						`${hasEx ? ' ORDER BY CASE WHEN ex."Delay" > 0 AND ex."Delay" < 5000 THEN 0 ELSE 1 END ASC, CASE WHEN ex."Delay" > 0 THEN ex."Delay" ELSE 999999 END ASC' : ''}`
+						`${hasEx ? ` ORDER BY ${hasSpeed ? 'CASE WHEN ex."Speed" > 0 THEN 0 ELSE 1 END ASC, COALESCE(ex."Speed", 0) DESC, ' : ''}CASE WHEN ex."Delay" > 0 AND ex."Delay" < 5000 THEN 0 ELSE 1 END ASC, CASE WHEN ex."Delay" > 0 THEN ex."Delay" ELSE 999999 END ASC` : ''}`
 					).all();
 				} finally { db.close(); }
 			};
@@ -514,17 +516,20 @@ function createCloudNodeSelector({ vscode, context, isCloudMode = () => false, l
 		const pool = nonDummy.length ? nonDummy : allNodes.filter((n) => !excludeSet.has(n.name));
 		if (!pool.length) return { hasImportedNodes: true, importedNodeCount: allNodes.length, active: false };
 
+		const diskDelaysFresh = Boolean(st.testedAt && Number.isFinite(Date.parse(st.testedAt)) && Date.now() - Date.parse(st.testedAt) < 600000);
 		const getRtt = (name) => {
 			const f = httpRtt.get(name);
-			if (f && Date.now() - f.at < 600000 && f.ms > 0) return f.ms;
-			const d = st.delays && st.delays[name];
-			if (d && typeof d === 'object') {
-				const vals = Object.values(d).map(Number).filter((v) => v > 0);
-				if (vals.length) return Math.min(...vals);
+			if (f && Date.now() - f.at < 600000) return f.ms > 0 ? f.ms : 0;
+			if (diskDelaysFresh) {
+				const d = st.delays && st.delays[name];
+				if (d && typeof d === 'object') {
+					const vals = Object.values(d).map(Number).filter((v) => v > 0);
+					if (vals.length) return Math.min(...vals);
+				}
 			}
 			return 0;
 		};
-		if ((forceRetest || !pool.some((n) => getRtt(n.name) > 0)) && pool.length > CLOUD_PROBE_SLOTS) {
+		const runStageA = async () => {
 			const preSorted = [...pool].sort((a, b) => {
 				const ra = getRtt(a.name), rb = getRtt(b.name);
 				if (ra > 0 && rb > 0) return ra - rb;
@@ -536,7 +541,7 @@ function createCloudNodeSelector({ vscode, context, isCloudMode = () => false, l
 			let idx = 0, fastFound = 0, aliveFound = 0;
 			const worker = async () => {
 				while (idx < preSorted.length) {
-					if (fastFound >= 10 || (idx >= 72 && aliveFound >= 6)) break;
+					if (fastFound >= 12 || (idx >= 96 && aliveFound >= 8)) break;
 					const node = preSorted[idx++];
 					try {
 						const r = await controllerCall(st, 'GET', `/providers/proxies/${encodeURIComponent(node.provider)}/${encodeURIComponent(node.name)}/healthcheck?timeout=1400&url=${testUrl}`, undefined, 1900);
@@ -549,9 +554,8 @@ function createCloudNodeSelector({ vscode, context, isCloudMode = () => false, l
 				}
 			};
 			await Promise.all(Array.from({ length: Math.min(40, preSorted.length) }, worker));
-		}
-
-		const ranked = [...pool].sort((a, b) => {
+		};
+		const rankNodes = () => [...pool].sort((a, b) => {
 			const ra = getRtt(a.name), rb = getRtt(b.name);
 			const aa = ra > 0 ? 0 : (httpRtt.get(a.name)?.ms === -1 ? 2 : 1);
 			const ba = rb > 0 ? 0 : (httpRtt.get(b.name)?.ms === -1 ? 2 : 1);
@@ -559,6 +563,13 @@ function createCloudNodeSelector({ vscode, context, isCloudMode = () => false, l
 			if (aa === 0) return (ra - (NEARBY_REGION_RE.test(a.name) ? 15 : 0)) - (rb - (NEARBY_REGION_RE.test(b.name) ? 15 : 0));
 			return (NEARBY_REGION_RE.test(a.name) ? 0 : 1) - (NEARBY_REGION_RE.test(b.name) ? 0 : 1);
 		});
+
+		let ranStageA = false;
+		if ((forceRetest || !pool.some((n) => getRtt(n.name) > 0)) && pool.length > CLOUD_PROBE_SLOTS) {
+			await runStageA();
+			ranStageA = true;
+		}
+		let ranked = rankNodes();
 
 		const probePorts = st.probePorts || [];
 		const slots = Math.min(CLOUD_PROBE_SLOTS, probePorts.length);
@@ -577,7 +588,7 @@ function createCloudNodeSelector({ vscode, context, isCloudMode = () => false, l
 						doneCount++;
 						if (res.ok) {
 							okList.push({ name: n.name, type: n.type, latencyMs: res.latencyMs });
-							if (!timer) { timer = setTimeout(finishBatch, 220); timer.unref?.(); }
+							if (!timer) { timer = setTimeout(finishBatch, 260); timer.unref?.(); }
 						}
 						if (doneCount >= slice.length) finishBatch();
 					});
@@ -587,7 +598,55 @@ function createCloudNodeSelector({ vscode, context, isCloudMode = () => false, l
 
 		let okList = await raceSlice(ranked.slice(0, slots));
 		if (!okList.length && ranked.length > slots) okList = await raceSlice(ranked.slice(slots, slots * 2));
+		if (!okList.length && !ranStageA && pool.length > CLOUD_PROBE_SLOTS) {
+			httpRtt.clear();
+			await runStageA();
+			ranked = rankNodes();
+			okList = await raceSlice(ranked.slice(0, slots));
+			if (!okList.length && ranked.length > slots) okList = await raceSlice(ranked.slice(slots, slots * 2));
+		}
 		okList.sort((a, b) => a.latencyMs - b.latencyMs);
+		if (okList.length >= 2) {
+			const finalists = okList.slice(0, Math.min(3, slots));
+			await Promise.all(finalists.map((w, i) => controllerCall(st, 'PUT', `/proxies/${encodeURIComponent(`${CLOUD_PROXY_GROUP}-PROBE-${i}`)}`, { name: w.name }).catch(() => {})));
+			await Promise.all(finalists.map((w, i) => new Promise((doneBurst) => {
+				const started = Date.now();
+				let bytes = 0, finished = false;
+				const finishBurst = () => {
+					if (finished) return;
+					finished = true;
+					clearTimeout(tm);
+					try { req.destroy(); } catch {}
+					const sec = Math.max(0.05, (Date.now() - started) / 1000);
+					w.bps = bytes >= 16384 ? Math.round(bytes / sec) : 0;
+					doneBurst();
+				};
+				const tm = setTimeout(finishBurst, 650);
+				tm.unref?.();
+				const req = http.get({
+					host: '127.0.0.1',
+					port: probePorts[i],
+					path: 'http://speed.cloudflare.com/__down?bytes=262144',
+					headers: { Host: 'speed.cloudflare.com' },
+					timeout: 650,
+					agent: false
+				}, (res) => {
+					if (res.statusCode !== 200) { res.resume(); finishBurst(); return; }
+					res.on('data', (c) => { bytes += c.length; if (bytes >= 262144) finishBurst(); });
+					res.on('end', finishBurst);
+					res.on('error', finishBurst);
+				});
+				req.on('error', finishBurst);
+				req.on('timeout', finishBurst);
+			})));
+			if (finalists.some((f) => (f.bps || 0) > 0)) {
+				okList.sort((a, b) => {
+					const ba = a.bps || 0, bb = b.bps || 0;
+					if ((ba > 0 || bb > 0) && Math.abs(ba - bb) > Math.max(ba, bb) * 0.25) return bb - ba;
+					return a.latencyMs - b.latencyMs;
+				});
+			}
+		}
 		const best = okList[0] || null;
 		const directRes = await directPromise;
 

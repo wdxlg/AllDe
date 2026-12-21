@@ -24,7 +24,8 @@ import { ILogService, init_log } from "./module-0075.mjs";
 
 
 // src/vs/platform/browserView/electron-main/browserViewMainService.ts
-import { ClipboardItem as ClipboardItem2, clipboard as clipboard2, Menu as Menu3, MenuItem as MenuItem2 } from "electron";
+import ocElectron157 from "electron";
+const { ClipboardItem: ClipboardItem2, clipboard: clipboard2, Menu: Menu3, MenuItem: MenuItem2 } = ocElectron157;
 
 var IBrowserViewMainService, BrowserViewMainService;
 

@@ -32,21 +32,85 @@ function check(c) {
     const u = new URL(c.origin);
     if (u.protocol !== 'https:' || u.origin !== c.origin || u.username || u.password) throw Error('请输入独立的 HTTPS 来源，如 https://ide.example.com，不含路径或尾部斜线');
   }
+  if (c.publicHost !== undefined && c.publicHost !== '') {
+    const ph = String(c.publicHost).trim().replace(/^\[|\]$/g, '');
+    if (!/^[a-zA-Z0-9.:-]+$/.test(ph)) throw Error('无效的公网主机地址');
+  }
 }
 function readConfig() {
   const c = JSON.parse(fs.readFileSync(configFile, 'utf8'));
   check(c);
   return c;
 }
-function init(folder, port, origin) {
-  if (!folder) throw Error('用法：node host.cjs init <服务器项目目录> [端口] [HTTPS 来源]');
-  const c = { format: 1, folder: fs.realpathSync(folder), port: Number(port || 17891), origin: origin || '' };
+function init(folder, port, origin, publicHost) {
+  if (!folder) throw Error('用法：node host.cjs init <服务器项目目录> [端口] [HTTPS 来源] [公网主机]');
+  const cleanPub = publicHost ? String(publicHost).trim().replace(/^\[|\]$/g, '') : '';
+  const c = {
+    format: 1,
+    folder: fs.realpathSync(folder),
+    port: Number(port || 17891),
+    origin: origin || '',
+    ...(cleanPub ? { publicHost: cleanPub, publicAccess: true } : {})
+  };
   check(c);
   if (fs.existsSync(configFile) || fs.existsSync(secretFile)) throw Error('已初始化，不覆盖原配置或访问口令。配置文件：' + configFile);
   const opts = { flag: 'wx', mode: 0o600 };
   fs.writeFileSync(secretFile, randomBytes(24).toString('hex') + '\n', opts);
   fs.writeFileSync(configFile, JSON.stringify(c, null, 2) + '\n', opts);
-  console.log('常驻目录：' + home + '\n访问口令文件：' + secretFile + '（仅在服务器上私下查看）\n尚未启动。请在服务器桌面打开并确认工作区信任、模型与权限。');
+  console.log('常驻目录：' + home + '\n访问口令文件：' + secretFile + '（仅在服务器上私下查看）\n尚未启动。');
+}
+function resetKey() {
+  const nextKey = randomBytes(24).toString('hex');
+  const tmpFile = secretFile + '.tmp.' + process.pid;
+  fs.writeFileSync(tmpFile, nextKey + '\n', { mode: 0o600 });
+  fs.renameSync(tmpFile, secretFile);
+  fs.chmodSync(secretFile, 0o600);
+  console.log('OC_RES_NEW_KEY=' + nextKey);
+}
+function ensureLinuxEsmCompat() {
+  if (process.platform !== 'linux') return;
+  const targets = [
+    path.join(root, 'resources/app/out/main.js'),
+    path.join(root, 'resources/app/out/bootstrap-fork.js'),
+    path.join(root, 'resources/app/out/cli.js'),
+    path.join(root, 'resources/app/out/vs/code/electron-utility/sharedProcess/sharedProcessMain.js')
+  ];
+  const mapClause = (raw) => raw.split(',').map((s) => s.trim()).filter(Boolean).map((item) => {
+    const m = /^([A-Za-z0-9_$]+)\s+as\s+([A-Za-z0-9_$]+)$/.exec(item);
+    return m ? `${m[1]}: ${m[2]}` : item;
+  }).join(', ');
+  for (const file of targets) {
+    try {
+      if (!fs.existsSync(file)) continue;
+      const src = fs.readFileSync(file, 'utf8');
+      if (src.startsWith('/*__oc_linux_esm_v1__*/')) continue;
+      let needsEl = false;
+      let needsNm = false;
+      const hoisted = [];
+      let patched = src.replace(/^[ \t]*import\s+(?:([A-Za-z0-9_$]+)\s*,\s*)?\{([^}]+)\}\s*from\s*["']electron["'];?[ \t]*$/gm, (_all, defIdent, named) => {
+        needsEl = true;
+        if (defIdent) hoisted.push(`const ${defIdent} = __ocElCompat;`);
+        hoisted.push(`const { ${mapClause(named)} } = __ocElCompat;`);
+        return '// [oc-linux-esm] hoisted electron named import';
+      });
+      patched = patched.replace(/^[ \t]*import\s+\{([^}]*\bregisterHooks\b[^}]*)\}\s*from\s*["']node:module["'];?[ \t]*$/gm, (_all, named) => {
+        needsNm = true;
+        hoisted.push(`const { ${mapClause(named)} } = __ocNodeModCompat;`);
+        return '// [oc-linux-esm] hoisted node:module import';
+      });
+      patched = patched.replace(/^([ \t]*)registerHooks\(\{/gm, '$1if (typeof registerHooks === "function") registerHooks({');
+      if (needsEl || needsNm) {
+        const header = [
+          '/*__oc_linux_esm_v1__*/',
+          ...(needsEl ? ['import __ocElCompat from "electron";'] : []),
+          ...(needsNm ? ['import * as __ocNodeModCompat from "node:module";'] : []),
+          ...hoisted,
+          ''
+        ].join('\n');
+        fs.writeFileSync(file, header + patched, 'utf8');
+      }
+    } catch {}
+  }
 }
 function run(c, supervise = false) {
   const [major,minor] = process.versions.node.split('.').map(Number);
@@ -57,6 +121,7 @@ function run(c, supervise = false) {
   for (const file of [exe, path.join(root,'resources/app/out/main.js'), path.join(root,'resources/app/extensions/allde/dist/extension.js')]) {
     if (!fs.statSync(file).isFile()) throw Error('缺少原生工作台：' + file);
   }
+  ensureLinuxEsmCompat();
   const keyStat = fs.lstatSync(secretFile);
   if (!keyStat.isFile() || (!win && (keyStat.uid !== process.getuid() || (keyStat.mode & 0o077))) || !/^[a-f0-9]{48}$/.test(fs.readFileSync(secretFile,'utf8').trim())) throw Error('访问口令文件无效或权限过宽');
   const env = { ...process.env };
@@ -66,6 +131,7 @@ function run(c, supervise = false) {
   env.VSCODE_PORTABLE = data;
   env.ALLDE_AUTOMATION_HOME = path.join(home, 'automation');
   env.ALLDE_RESIDENT_HOME = home;
+  env.ALLDE_NO_FLOATBALL = '1';
   for (const p of [data, path.join(data,'extensions'), path.join(data,'user-data'), env.ALLDE_AUTOMATION_HOME]) fs.mkdirSync(p, { recursive:true, mode:0o700 });
   // Ensure headless profile never blocks on invisible Workspace Trust / update modals under Xvfb
   try {
@@ -149,9 +215,10 @@ function status(c) {
 }
 try {
   const [, , action, ...args] = process.argv;
-  if (!['init', 'run', 'watch', 'status'].includes(action)) throw Error('用法：node host.cjs init <目录> [端口] [HTTPS 来源] | run | watch | status');
+  if (!['init', 'run', 'watch', 'status', 'reset-key'].includes(action)) throw Error('用法：node host.cjs init <目录> [端口] [HTTPS 来源] [公网主机] | run | watch | status | reset-key');
   privateHome();
   if (action === 'init') init(...args);
+  else if (action === 'reset-key') resetKey();
   else if (action === 'run' || action === 'watch') run(readConfig(), action === 'watch');
   else status(readConfig());
 } catch (e) { console.error(e.message); process.exitCode = 1; }

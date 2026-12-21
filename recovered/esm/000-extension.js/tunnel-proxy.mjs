@@ -259,12 +259,16 @@ export async function readV2rayNDirectory(dir) {
       const present = new Set(database.prepare("PRAGMA table_info(ProfileItem)").all().map((r) => r.name));
       if (!present.size) throw new Error("v2rayN 节点库里没有 ProfileItem 表。");
       const hasEx = present.has("IndexId") && tables.has("ProfileExItem");
+      const exCols = hasEx ? new Set(database.prepare("PRAGMA table_info(ProfileExItem)").all().map((r) => r.name)) : new Set();
+      const hasSpeed = hasEx && exCols.has("Speed");
       const hasSub = present.has("Subid") && tables.has("SubItem");
       const selectCols = columns.map((c) => (present.has(c) ? `p."${c}" AS "${c}"` : `NULL AS "${c}"`)).join(", ");
-      const delayCol = hasEx ? ", ex.\"Delay\" AS \"_ExDelay\"" : ", NULL AS \"_ExDelay\"";
+      const delayCol = hasEx ? `, ex."Delay" AS "_ExDelay"${hasSpeed ? ', ex."Speed" AS "_ExSpeed"' : ', NULL AS "_ExSpeed"'}` : ", NULL AS \"_ExDelay\", NULL AS \"_ExSpeed\"";
       const joins = `${hasEx ? " LEFT JOIN ProfileExItem ex ON p.\"IndexId\" = ex.\"IndexId\"" : ""}${hasSub ? " LEFT JOIN SubItem s ON p.\"Subid\" = s.\"Id\"" : ""}`;
       const where = hasSub ? " WHERE (s.\"Enabled\" IS NULL OR s.\"Enabled\" != 0)" : "";
-      const orderBy = hasEx ? " ORDER BY CASE WHEN ex.\"Delay\" > 0 AND ex.\"Delay\" < 5000 THEN 0 ELSE 1 END ASC, CASE WHEN ex.\"Delay\" > 0 THEN ex.\"Delay\" ELSE 999999 END ASC" : "";
+      const orderBy = hasEx
+        ? ` ORDER BY ${hasSpeed ? 'CASE WHEN ex."Speed" > 0 THEN 0 ELSE 1 END ASC, COALESCE(ex."Speed", 0) DESC, ' : ''}CASE WHEN ex."Delay" > 0 AND ex."Delay" < 5000 THEN 0 ELSE 1 END ASC, CASE WHEN ex."Delay" > 0 THEN ex."Delay" ELSE 999999 END ASC`
+        : "";
       return database.prepare(`SELECT ${selectCols}${delayCol} FROM ProfileItem p${joins}${where}${orderBy}`).all();
     } finally { database.close(); }
   };
@@ -282,6 +286,7 @@ export async function readV2rayNDirectory(dir) {
   const used = new Map();
   const entries = [];
   const seededDelays = {};
+  const seededSpeeds = {};
   let skipped = 0;
   for (const row of rows) {
     const base = String(row.Remarks ?? "").trim() || `${row.Address}:${row.Port}`;
@@ -293,12 +298,14 @@ export async function readV2rayNDirectory(dir) {
       entries.push(entry);
       const exDelay = Number(row._ExDelay);
       if (exDelay > 0 && exDelay < 5000) seededDelays[finalName] = { cloudflare: exDelay };
+      const exSpeed = Number(row._ExSpeed);
+      if (exSpeed > 0) seededSpeeds[finalName] = exSpeed;
     } else {
       skipped++;
     }
   }
   if (!entries.length) throw new Error(`v2rayN 节点库里没有可转换的节点${skipped ? `（${skipped} 个协议 / 传输暂不支持，可改用订阅导入）` : ""}。`);
-  return { content: "proxies:\n" + entries.map((e) => `  - ${JSON.stringify(e)}`).join("\n") + "\n", skipped, seededDelays };
+  return { content: "proxies:\n" + entries.map((e) => `  - ${JSON.stringify(e)}`).join("\n") + "\n", skipped, seededDelays, seededSpeeds };
 }
 
 /** 自动探测本机正在运行的 v2rayN / Clash 客户端节点库目录（处理中文目录 UTF-8 编码，只读不修改外部客户端）。 */
@@ -378,6 +385,7 @@ export class TunnelProxyManager {
     this.cloudWinners = new Map();
     this.cloudResolving = new Map();
     this.cloudHttpRtt = new Map();
+    this.cloudKnownSpeed = new Map();
     this.cloudActiveNode = "";
     this.cloudUsedRecently = 0;
   }
@@ -764,6 +772,11 @@ export class TunnelProxyManager {
         if (!this.state.delays[k]) this.state.delays[k] = v;
       }
     }
+    if (result.seededSpeeds) {
+      for (const [k, v] of Object.entries(result.seededSpeeds)) {
+        if (Number(v) > 0) this.cloudKnownSpeed.set(k, Number(v));
+      }
+    }
     source.note = result.skipped ? `另有 ${result.skipped} 个节点的协议 / 传输暂不支持，未导入` : "";
     return [result.content];
   }
@@ -1031,21 +1044,30 @@ export class TunnelProxyManager {
     }
 
     // Stage A: Fast parallel HTTP RTT pre-ranking via Mihomo when pool > CLOUD_PROBE_SLOTS
+    const stateDelaysFresh = Boolean(
+      this.state.testedAt &&
+      Number.isFinite(Date.parse(this.state.testedAt)) &&
+      Date.now() - Date.parse(this.state.testedAt) < 10 * 60 * 1000
+    );
     const getKnownRtt = (nodeName) => {
       const fast = this.cloudHttpRtt.get(nodeName);
-      if (fast && Date.now() - fast.at < 10 * 60 * 1000 && fast.ms > 0) return fast.ms;
-      const d = this.state.delays[nodeName];
-      if (d && typeof d === "object") {
-        const vals = Object.values(d).map(Number).filter((v) => v > 0);
-        if (vals.length) return Math.min(...vals);
+      if (fast && Date.now() - fast.at < 10 * 60 * 1000) return fast.ms > 0 ? fast.ms : 0;
+      if (stateDelaysFresh) {
+        const d = this.state.delays[nodeName];
+        if (d && typeof d === "object") {
+          const vals = Object.values(d).map(Number).filter((v) => v > 0);
+          if (vals.length) return Math.min(...vals);
+        }
       }
       return 0;
     };
 
-    const hasAnyKnownPositive = !forceRetest && pool.some((n) => getKnownRtt(n.name) > 0);
-    if (!hasAnyKnownPositive && pool.length > CLOUD_PROBE_SLOTS) {
-      // Pre-prioritize nearby Asian regions & already-cached low-RTT nodes so 800+ node pools settle in ~1.2s instead of 40s!
+    const runStageAHealthcheck = async () => {
       const preSorted = [...pool].sort((a, b) => {
+        const sa = this.cloudKnownSpeed.get(a.name) || 0;
+        const sb = this.cloudKnownSpeed.get(b.name) || 0;
+        if (sa > 0 && sb > 0 && Math.abs(sa - sb) >= 0.5) return sb - sa;
+        if (sa > 0 !== sb > 0) return sa > 0 ? -1 : 1;
         const ra = getKnownRtt(a.name), rb = getKnownRtt(b.name);
         if (ra > 0 && rb > 0) return ra - rb;
         if (ra > 0) return -1;
@@ -1058,7 +1080,7 @@ export class TunnelProxyManager {
       let aliveFound = 0;
       const worker = async () => {
         while (idx < preSorted.length) {
-          if (fastFound >= 10 || (idx >= 72 && aliveFound >= 6)) break;
+          if (fastFound >= 12 || (idx >= 96 && aliveFound >= 8)) break;
           const node = preSorted[idx++];
           const route = `/providers/proxies/${encodeURIComponent(node.provider)}/${encodeURIComponent(node.name)}/healthcheck?timeout=1400&url=${testUrl}`;
           try {
@@ -1075,23 +1097,36 @@ export class TunnelProxyManager {
         }
       };
       await Promise.all(Array.from({ length: Math.min(40, preSorted.length) }, worker));
-    }
+    };
 
-    const ranked = [...pool].sort((a, b) => {
+    const rankPool = () => [...pool].sort((a, b) => {
       const ra = getKnownRtt(a.name);
       const rb = getKnownRtt(b.name);
       const aAlive = ra > 0 ? 0 : (this.cloudHttpRtt.get(a.name)?.ms === -1 ? 2 : 1);
       const bAlive = rb > 0 ? 0 : (this.cloudHttpRtt.get(b.name)?.ms === -1 ? 2 : 1);
       if (aAlive !== bAlive) return aAlive - bAlive;
+      const spdA = this.cloudKnownSpeed.get(a.name) || 0;
+      const spdB = this.cloudKnownSpeed.get(b.name) || 0;
       if (aAlive === 0) {
-        const sa = ra - (NEARBY_REGION_RE.test(a.name) ? 15 : 0);
-        const sb = rb - (NEARBY_REGION_RE.test(b.name) ? 15 : 0);
+        const sa = ra - (NEARBY_REGION_RE.test(a.name) ? 20 : 0) - Math.min(120, spdA * 25);
+        const sb = rb - (NEARBY_REGION_RE.test(b.name) ? 20 : 0) - Math.min(120, spdB * 25);
         return sa - sb;
       }
+      if (spdA > 0 !== spdB > 0) return spdA > 0 ? -1 : 1;
+      if (spdA !== spdB) return spdB - spdA;
       const na = NEARBY_REGION_RE.test(a.name) ? 0 : 1;
       const nb = NEARBY_REGION_RE.test(b.name) ? 0 : 1;
       return na - nb;
     });
+
+    const hasAnyKnownPositive = !forceRetest && pool.some((n) => getKnownRtt(n.name) > 0);
+    let ranStageA = false;
+    if (!hasAnyKnownPositive && pool.length > CLOUD_PROBE_SLOTS) {
+      await runStageAHealthcheck();
+      ranStageA = true;
+    }
+
+    let ranked = rankPool();
 
     // Stage B: Parallel Real SSH-Banner Race against targetHost:targetPort across probe slots
     const probePorts = this.state.probePorts || [];
@@ -1120,10 +1155,9 @@ export class TunnelProxyManager {
             if (resolved) return;
             completed++;
             if (res.ok) {
-              winners.push({ name: node.name, type: node.type, latencyMs: res.latencyMs });
+              winners.push({ name: node.name, type: node.type, latencyMs: res.latencyMs, probePort: probePorts[i] });
               if (!settleTimer) {
-                // Once fastest node responds with real SSH-2.0 banner, allow 220ms grace for near-ties then abort slow/blocked nodes!
-                settleTimer = setTimeout(finishBatch, 220);
+                settleTimer = setTimeout(finishBatch, 260);
                 settleTimer.unref?.();
               }
             }
@@ -1135,10 +1169,71 @@ export class TunnelProxyManager {
 
     let winners = await raceBatch(ranked.slice(0, slotCount));
     if (!winners.length && ranked.length > slotCount) {
-      // Round 2 fallback (e.g. if top HTTP-RTT nodes were CF Workers that block port 22 SSH!)
       winners = await raceBatch(ranked.slice(slotCount, slotCount * 2));
     }
+    // Recovery if cached RTTs were stale and yielded 0 SSH-capable nodes: force live Stage A healthcheck & re-race!
+    if (!winners.length && !ranStageA && pool.length > CLOUD_PROBE_SLOTS) {
+      this.cloudHttpRtt.clear();
+      await runStageAHealthcheck();
+      ranked = rankPool();
+      winners = await raceBatch(ranked.slice(0, slotCount));
+      if (!winners.length && ranked.length > slotCount) {
+        winners = await raceBatch(ranked.slice(slotCount, slotCount * 2));
+      }
+    }
+
+    // Stage C: Fast 650ms parallel bandwidth burst tie-breaker among top 3 SSH finalists so high-MB/s nodes beat throttled nodes!
     winners.sort((a, b) => a.latencyMs - b.latencyMs);
+    if (winners.length >= 2) {
+      const finalists = winners.slice(0, Math.min(3, slotCount));
+      await Promise.all(finalists.map((w, i) =>
+        this.controller("PUT", `/proxies/${encodeURIComponent(`${CLOUD_PROXY_GROUP}-PROBE-${i}`)}`, { name: w.name }).catch(() => void 0)
+      ));
+      await Promise.all(finalists.map((w, i) => new Promise((doneBurst) => {
+        const started = Date.now();
+        let bytes = 0;
+        let finished = false;
+        const finishBurst = () => {
+          if (finished) return;
+          finished = true;
+          clearTimeout(tm);
+          try { req.destroy(); } catch {}
+          const sec = Math.max(0.05, (Date.now() - started) / 1000);
+          w.bps = bytes >= 16384 ? Math.round(bytes / sec) : 0;
+          doneBurst();
+        };
+        const tm = setTimeout(finishBurst, 650);
+        tm.unref?.();
+        const req = http.get({
+          host: "127.0.0.1",
+          port: probePorts[i],
+          path: "http://speed.cloudflare.com/__down?bytes=262144",
+          headers: { Host: "speed.cloudflare.com" },
+          timeout: 650,
+          agent: false
+        }, (res) => {
+          if (res.statusCode !== 200) { res.resume(); finishBurst(); return; }
+          res.on("data", (c) => {
+            bytes += c.length;
+            if (bytes >= 262144) finishBurst();
+          });
+          res.on("end", finishBurst);
+          res.on("error", finishBurst);
+        });
+        req.on("error", finishBurst);
+        req.on("timeout", finishBurst);
+      })));
+      if (finalists.some((f) => (f.bps || 0) > 0)) {
+        winners.sort((a, b) => {
+          const ba = a.bps || 0;
+          const bb = b.bps || 0;
+          if (ba > 0 || bb > 0) {
+            if (Math.abs(ba - bb) > Math.max(ba, bb) * 0.25) return bb - ba;
+          }
+          return a.latencyMs - b.latencyMs;
+        });
+      }
+    }
     const bestNode = winners[0] || null;
     const directRes = await directPromise;
 

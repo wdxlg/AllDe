@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 const fssync = require('node:fs');
 const net = require('node:net');
 const http = require('node:http');
+const zlib = require('node:zlib');
 const cp = require('node:child_process');
 const { execFile } = cp;
 const exec = require('node:util').promisify(execFile);
@@ -32,9 +33,28 @@ let residentTunnel = null;
 
 const quote = (s) => "'" + String(s || '').replace(/'/g, "'\\''") + "'";
 
-function probeLocalResidentHttpReady(port, timeoutMs = 2500) {
+function formatHostForUrl(rawHost) {
+	const h = String(rawHost || '').trim().replace(/^\[|\]$/g, '');
+	return h.includes(':') ? `[${h}]` : h;
+}
+
+function isPubliclyRoutableHost(rawHost) {
+	const h = String(rawHost || '').trim().replace(/^\[|\]$/g, '').toLowerCase();
+	if (!h || h === 'localhost' || h === '0.0.0.0' || h === '::1' || h === '127.0.0.1' || h.startsWith('127.')) return false;
+	return true;
+}
+
+function probeResidentHttpReady(host, port, timeoutMs = 2500) {
 	return new Promise((resolve) => {
-		const req = http.get({ host: '127.0.0.1', port, path: '/ready', timeout: timeoutMs, agent: false }, (res) => {
+		const fmt = formatHostForUrl(host);
+		const req = http.get({
+			host: String(host || '').replace(/^\[|\]$/g, ''),
+			port,
+			path: '/ready',
+			headers: { Host: `${fmt}:${port}` },
+			timeout: timeoutMs,
+			agent: false
+		}, (res) => {
 			let body = '';
 			res.on('data', (c) => { if (body.length < 512) body += c.toString('utf8'); });
 			res.on('end', () => resolve(res.statusCode === 200 && body.trim() === 'allde-resident-v1'));
@@ -42,6 +62,25 @@ function probeLocalResidentHttpReady(port, timeoutMs = 2500) {
 		req.on('timeout', () => { req.destroy(); resolve(false); });
 		req.on('error', () => resolve(false));
 	});
+}
+
+function probeLocalResidentHttpReady(port, timeoutMs = 2500) {
+	return probeResidentHttpReady('127.0.0.1', port, timeoutMs);
+}
+
+function buildOpenResidentPortFirewallSnippet(port = 17891) {
+	const p = Math.max(1024, Math.min(65535, Number(port) || 17891));
+	return [
+		'if [ "$(id -u)" -eq 0 ] || [ -n "$SUDO" ]; then',
+		'  if command -v ufw >/dev/null 2>&1 && $SUDO ufw status 2>/dev/null | grep -q "Status: active"; then',
+		`    $SUDO ufw allow ${p}/tcp >/dev/null 2>&1 || true`,
+		'  fi',
+		'  if command -v firewall-cmd >/dev/null 2>&1 && $SUDO firewall-cmd --state >/dev/null 2>&1; then',
+		`    $SUDO firewall-cmd --add-port=${p}/tcp --permanent >/dev/null 2>&1 || true`,
+		'    $SUDO firewall-cmd --reload >/dev/null 2>&1 || true',
+		'  fi',
+		'fi'
+	].join('\n');
 }
 
 function sha256File(filePath) {
@@ -223,6 +262,7 @@ function buildProvisionBaseAndProjectScript(base, project, preferCn = false) {
 		'  run_as_resident mkdir -p "$PROJ_DIR" 2>/dev/null || { $SUDO mkdir -p "$PROJ_DIR" && $SUDO chown "$R_USER:$R_GID" "$PROJ_DIR"; }',
 		'fi',
 		'HAS_REA=0; [ -s /opt/allde-cloud/extensions/allde/defaults/rea-backend/catalog.json ] && HAS_REA=1',
+		'run_as_resident /usr/bin/node -e \'const fs=require("fs"),path=require("path"),crypto=require("crypto"),zlib=require("zlib"),root=process.env.HOME+"/allde-resident"; if(!fs.existsSync(root+"/resident-kit.json"))process.exit(0); const map={}; function walk(rel){const full=path.join(root,rel); let st; try{st=fs.lstatSync(full);}catch{return;} if(st.isSymbolicLink())return; if(st.isDirectory()){for(const e of fs.readdirSync(full))walk(rel?rel+"/"+e:e);}else if(st.isFile()){map[rel]=crypto.createHash("sha256").update(fs.readFileSync(full)).digest("hex");}} for(const p of ["resident-kit.json","cloud-server/resident","web-shim/lib/data-root.cjs","resources/app/product.json","resources/app/package.json","resources/app/out","resources/app/extensions/allde","resources/app/extensions/allde-cloud"])walk(p); console.log("OC_RES_MANIFEST_GZ="+zlib.gzipSync(Buffer.from(JSON.stringify(map))).toString("base64"));\' 2>/dev/null || true',
 		'echo "OC_RESIDENT_PREFLIGHT_OK R_USER=$R_USER R_HOME=$R_HOME HAS_REA=$HAS_REA"'
 	].join('\n');
 }
@@ -268,56 +308,83 @@ function buildStartAndVerifyResidentSnippet() {
 		'  if command -v ldd >/dev/null 2>&1; then ldd "$HOME/allde-resident/allde" 2>&1 | grep "not found" >&2 || true; fi',
 		'  exit 9',
 		'fi',
-		'/usr/bin/node -e \'const fs=require("fs"),h=process.env.HOME+"/.allde-resident"; const c=JSON.parse(fs.readFileSync(h+"/host.json","utf8")); const k=fs.readFileSync(h+"/web.key","utf8").trim(); console.log("OC_RES_LIVE="+JSON.stringify({port:c.port||17891,folder:c.folder||"",origin:c.origin||"",key:k,user:process.env.USER||""}));\'',
+		'/usr/bin/node -e \'const fs=require("fs"),h=process.env.HOME+"/.allde-resident"; const c=JSON.parse(fs.readFileSync(h+"/host.json","utf8")); const k=fs.readFileSync(h+"/web.key","utf8").trim(); console.log("OC_RES_LIVE="+JSON.stringify({port:c.port||17891,folder:c.folder||"",origin:c.origin||"",publicHost:c.publicHost||"",key:k,user:process.env.USER||""}));\'',
 		'EOF_START_RES',
 		')',
 		'run_as_resident /bin/sh -c "$START_USER_SH"'
 	].join('\n');
 }
 
-function buildAssembleAndInstallScript({ base, project, digest, origin, uploadedPartPath, autoStart = true }) {
-	const innerUserScript = [
-		'set -eu',
-		'umask 077',
-		'cd "$HOME"',
-		'test ! -L .allde-resident.deploy.lock && test ! -L .allde-resident || { echo "配置目录或锁不能是符号链接" >&2; exit 3; }',
-		'exec 9>> .allde-resident.deploy.lock',
-		'flock -n 9 || { echo "另一个部署正在进行" >&2; exit 3; }',
-		'stage="$(mktemp -d "$HOME/.allde-kit.XXXXXXXX")"',
-		'trap \'rm -rf -- "$stage"\' EXIT',
-		'cp -f "$1" "$stage/kit.tgz"',
-		`echo '${digest}  kit.tgz' | (cd "$stage" && sha256sum -c -)`,
-		'mkdir "$stage/source"',
-		'tar --no-same-owner -xzf "$stage/kit.tgz" -C "$stage/source"',
-		'if [ ! -d "$stage/source/resources/app/extensions/allde/defaults/rea-backend" ] && [ -d /opt/allde-cloud/extensions/allde/defaults/rea-backend ]; then',
-		'  mkdir -p "$stage/source/resources/app/extensions/allde/defaults"',
-		'  cp -R /opt/allde-cloud/extensions/allde/defaults/rea-backend "$stage/source/resources/app/extensions/allde/defaults/rea-backend"',
-		'fi',
-		'/usr/bin/node "$stage/source/cloud-server/resident/assemble-linux.cjs" "$2" "$stage/new"',
-		'test -x "$stage/new/allde" && test -s "$stage/new/cloud-server/resident/host.cjs" || exit 4',
-		'target="$HOME/allde-resident"',
-		'if test -L "$target" || { test -e "$target" && ! test -f "$target/resident-kit.json"; }; then echo "目标并非受管部署目录" >&2; exit 5; fi',
-		`if systemctl --user is-active ${service} >/dev/null 2>&1; then systemctl --user stop ${service} || true; fi`,
-		'pkill -u "$(id -u)" -f "cloud-server/resident/host.cjs" 2>/dev/null || true',
-		'sleep 0.5',
-		'if test -e "$HOME/.allde-resident/host.json"; then',
-		'  /usr/bin/node -e \'const fs=require("fs"),p=".allde-resident/host.json"; const c=JSON.parse(fs.readFileSync(p,"utf8")); const nf=fs.realpathSync(process.argv[1]); const no=process.argv[2]||""; if(c.folder!==nf || (process.argv[3]==="1" && c.origin!==no)){ c.folder=nf; if(process.argv[3]==="1") c.origin=no; fs.writeFileSync(p,JSON.stringify(c,null,2)+"\\n",{mode:0o600}); }\' "$3" "$4" "1"',
-		'else',
-		'  /usr/bin/node "$stage/new/cloud-server/resident/host.cjs" init "$3" 17891 "$4"',
-		'fi',
-		'/usr/bin/node "$stage/new/cloud-server/resident/install.cjs" "$stage/new"'
-	].join('\n');
+function buildAssembleAndInstallScript({ base, project, digest, origin, publicHost = '', uploadedPartPath, isDelta = false, skipKitInstall = false, autoStart = true }) {
+	const innerUserScript = skipKitInstall
+		? [
+			'set -eu',
+			'umask 077',
+			'cd "$HOME"',
+			`if systemctl --user is-active ${service} >/dev/null 2>&1; then systemctl --user stop ${service} || true; fi`,
+			'pkill -u "$(id -u)" -f "cloud-server/resident/host.cjs" 2>/dev/null || true',
+			'sleep 0.3',
+			'if test -e "$HOME/.allde-resident/host.json"; then',
+			'  /usr/bin/node -e \'const fs=require("fs"),p=".allde-resident/host.json"; const c=JSON.parse(fs.readFileSync(p,"utf8")); const nf=fs.realpathSync(process.argv[1]); const no=process.argv[2]||""; const np=process.argv[3]||""; c.folder=nf; if(no)c.origin=no; if(np){c.publicHost=np;c.publicAccess=true;} fs.writeFileSync(p,JSON.stringify(c,null,2)+"\\n",{mode:0o600});\' "$3" "$4" "$5"',
+			'else',
+			'  /usr/bin/node "$HOME/allde-resident/cloud-server/resident/host.cjs" init "$3" 17891 "$4" "$5"',
+			'fi'
+		].join('\n')
+		: [
+			'set -eu',
+			'umask 077',
+			'cd "$HOME"',
+			'test ! -L .allde-resident.deploy.lock && test ! -L .allde-resident || { echo "配置目录或锁不能是符号链接" >&2; exit 3; }',
+			'exec 9>> .allde-resident.deploy.lock',
+			'flock -n 9 || { echo "另一个部署正在进行" >&2; exit 3; }',
+			'stage="$(mktemp -d "$HOME/.allde-kit.XXXXXXXX")"',
+			'trap \'rm -rf -- "$stage"\' EXIT',
+			'cp -f "$1" "$stage/kit.tgz"',
+			`echo '${digest}  kit.tgz' | (cd "$stage" && sha256sum -c -)`,
+			...(isDelta
+				? [
+					'cp -al "$HOME/allde-resident" "$stage/new"',
+					'tar --no-same-owner --unlink-first -xzf "$stage/kit.tgz" -C "$stage/new"',
+					'/usr/bin/node -e \'const fs=require("fs"),path=require("path"),d=process.argv[1],mf=path.join(d,"_oc_delta.json"); if(fs.existsSync(mf)){const m=JSON.parse(fs.readFileSync(mf,"utf8")); for(const rel of (m.deleted||[])){if(!rel||rel.includes(".."))continue; try{fs.rmSync(path.join(d,rel),{force:true});}catch{}} fs.rmSync(mf,{force:true});}\' "$stage/new"'
+				]
+				: [
+					'mkdir "$stage/source"',
+					'tar --no-same-owner -xzf "$stage/kit.tgz" -C "$stage/source"',
+					'if [ ! -d "$stage/source/resources/app/extensions/allde/defaults/rea-backend" ] && [ -d /opt/allde-cloud/extensions/allde/defaults/rea-backend ]; then',
+					'  mkdir -p "$stage/source/resources/app/extensions/allde/defaults"',
+					'  cp -R /opt/allde-cloud/extensions/allde/defaults/rea-backend "$stage/source/resources/app/extensions/allde/defaults/rea-backend"',
+					'fi',
+					'/usr/bin/node "$stage/source/cloud-server/resident/assemble-linux.cjs" "$2" "$stage/new"'
+				]),
+			'test -x "$stage/new/allde" && test -s "$stage/new/cloud-server/resident/host.cjs" || exit 4',
+			'target="$HOME/allde-resident"',
+			'if test -L "$target" || { test -e "$target" && ! test -f "$target/resident-kit.json"; }; then echo "目标并非受管部署目录" >&2; exit 5; fi',
+			`if systemctl --user is-active ${service} >/dev/null 2>&1; then systemctl --user stop ${service} || true; fi`,
+			'pkill -u "$(id -u)" -f "cloud-server/resident/host.cjs" 2>/dev/null || true',
+			'sleep 0.5',
+			'if test -e "$HOME/.allde-resident/host.json"; then',
+			'  /usr/bin/node -e \'const fs=require("fs"),p=".allde-resident/host.json"; const c=JSON.parse(fs.readFileSync(p,"utf8")); const nf=fs.realpathSync(process.argv[1]); const no=process.argv[2]||""; const np=process.argv[3]||""; c.folder=nf; c.origin=no; if(np){c.publicHost=np;c.publicAccess=true;} fs.writeFileSync(p,JSON.stringify(c,null,2)+"\\n",{mode:0o600});\' "$3" "$4" "$5"',
+			'else',
+			'  /usr/bin/node "$stage/new/cloud-server/resident/host.cjs" init "$3" 17891 "$4" "$5"',
+			'fi',
+			'/usr/bin/node "$stage/new/cloud-server/resident/install.cjs" "$stage/new"'
+		].join('\n');
 
 	const steps = [
-		`PART_FILE=${quote(uploadedPartPath)}`,
-		'chmod 644 "$PART_FILE" 2>/dev/null || true',
-		`run_as_resident /bin/sh -c ${quote(innerUserScript)} -- "$PART_FILE" ${quote(base)} ${quote(project)} ${quote(origin)}`,
-		'rm -f "$PART_FILE" 2>/dev/null || true',
+		...(skipKitInstall
+			? [`run_as_resident /bin/sh -c ${quote(innerUserScript)} -- "" ${quote(base)} ${quote(project)} ${quote(origin)} ${quote(publicHost)}`]
+			: [
+				`PART_FILE=${quote(uploadedPartPath)}`,
+				'chmod 644 "$PART_FILE" 2>/dev/null || true',
+				`run_as_resident /bin/sh -c ${quote(innerUserScript)} -- "$PART_FILE" ${quote(base)} ${quote(project)} ${quote(origin)} ${quote(publicHost)}`,
+				'rm -f "$PART_FILE" 2>/dev/null || true'
+			]),
 		'if [ "$(id -u)" -eq 0 ] || [ -n "$SUDO" ]; then',
 		'  if [ -f "$R_HOME/allde-resident/chrome-sandbox" ]; then',
 		'    $SUDO chown root:root "$R_HOME/allde-resident/chrome-sandbox" && $SUDO chmod 4755 "$R_HOME/allde-resident/chrome-sandbox" || true',
 		'  fi',
-		'fi'
+		'fi',
+		buildOpenResidentPortFirewallSnippet(17891)
 	];
 	if (autoStart) {
 		steps.push(buildStartAndVerifyResidentSnippet());
@@ -435,12 +502,18 @@ async function queryResidentStatus(v, store, id, { resolveFastestNodeCfg = null 
 
 	const script = [
 		buildResidentUserEnvSetup({ ensureDeps: false }),
-		'run_as_resident /usr/bin/node -e \'const fs=require("fs"),http=require("http"),home=process.env.HOME; const installed=fs.existsSync(home+"/allde-resident/cloud-server/resident/host.cjs"); let cfg={port:17891,folder:home+"/workspace",origin:""}; try{cfg=Object.assign(cfg,JSON.parse(fs.readFileSync(home+"/.allde-resident/host.json","utf8")));}catch{} let key=""; try{key=fs.readFileSync(home+"/.allde-resident/web.key","utf8").trim();}catch{} if(!installed){console.log("OC_RES_SNAP="+JSON.stringify({installed:false,running:false,account:process.env.USER||"",folder:cfg.folder,origin:cfg.origin,port:cfg.port,hasKey:false}));process.exit(0);} const req=http.get({host:"127.0.0.1",port:cfg.port||17891,path:"/ready",timeout:2200},res=>{let b="";res.on("data",c=>b+=c);res.on("end",()=>{console.log("OC_RES_SNAP="+JSON.stringify({installed:true,running:res.statusCode===200&&b.trim()==="allde-resident-v1",account:process.env.USER||"",folder:cfg.folder,origin:cfg.origin,port:cfg.port||17891,hasKey:/^[a-f0-9]{48}$/.test(key)}));});}); req.on("timeout",()=>req.destroy(new Error("timeout"))); req.on("error",()=>{console.log("OC_RES_SNAP="+JSON.stringify({installed:true,running:false,account:process.env.USER||"",folder:cfg.folder,origin:cfg.origin,port:cfg.port||17891,hasKey:/^[a-f0-9]{48}$/.test(key)}));});\''
+		'run_as_resident /usr/bin/node -e \'const fs=require("fs"),http=require("http"),home=process.env.HOME; const installed=fs.existsSync(home+"/allde-resident/cloud-server/resident/host.cjs"); let cfg={port:17891,folder:home+"/workspace",origin:"",publicHost:""}; try{cfg=Object.assign(cfg,JSON.parse(fs.readFileSync(home+"/.allde-resident/host.json","utf8")));}catch{} let key=""; try{key=fs.readFileSync(home+"/.allde-resident/web.key","utf8").trim();}catch{} if(!installed){console.log("OC_RES_SNAP="+JSON.stringify({installed:false,running:false,account:process.env.USER||"",folder:cfg.folder,origin:cfg.origin,publicHost:cfg.publicHost||"",port:cfg.port,hasKey:false}));process.exit(0);} const req=http.get({host:"127.0.0.1",port:cfg.port||17891,path:"/ready",timeout:2200},res=>{let b="";res.on("data",c=>b+=c);res.on("end",()=>{console.log("OC_RES_SNAP="+JSON.stringify({installed:true,running:res.statusCode===200&&b.trim()==="allde-resident-v1",account:process.env.USER||"",folder:cfg.folder,origin:cfg.origin,publicHost:cfg.publicHost||"",port:cfg.port||17891,hasKey:/^[a-f0-9]{48}$/.test(key)}));});}); req.on("timeout",()=>req.destroy(new Error("timeout"))); req.on("error",()=>{console.log("OC_RES_SNAP="+JSON.stringify({installed:true,running:false,account:process.env.USER||"",folder:cfg.folder,origin:cfg.origin,publicHost:cfg.publicHost||"",port:cfg.port||17891,hasKey:/^[a-f0-9]{48}$/.test(key)}));});\''
 	].join('\n');
 	const r = await runSshCommand(sshCfg, password, script, { timeoutMs: 30000, retries: 2, successMarker: 'OC_RES_SNAP=' });
 	const m = /OC_RES_SNAP=(\{[^\r\n]+\})/.exec(r.stdout);
 	if (!m) throw Error('未能解析常驻工作台状态');
-	return JSON.parse(m[1]);
+	const snap = JSON.parse(m[1]);
+	const pubUrl = snap.origin
+		? `${snap.origin}/web/?lite=1`
+		: isPubliclyRoutableHost(parsed.host)
+			? `http://${formatHostForUrl(parsed.host)}:${snap.port || 17891}/web/?lite=1`
+			: `http://127.0.0.1:${snap.port || 17891}/web/?lite=1`;
+	return { ...snap, webUrl: pubUrl };
 }
 
 async function manage(v, store, id, action, { resolveFastestNodeCfg = null, projectDir = '', httpsOrigin = '', onLog = () => {} } = {}) {
@@ -473,16 +546,31 @@ async function manage(v, store, id, action, { resolveFastestNodeCfg = null, proj
 		const ssh = (cmd, timeoutMs = 600000, marker = '') =>
 			runSshCommand(sshCfg, password, cmd, { timeoutMs, retries: 3, successMarker: marker });
 
-		if (action === 'residentStatus') {
+		const publicHost = isPubliclyRoutableHost(parsed.host) ? parsed.host : '';
+		const makeWebUrl = (port = 17891, extOrigin = '') => {
+			if (extOrigin) return `${extOrigin}/web/?lite=1`;
+			if (publicHost) return `http://${formatHostForUrl(publicHost)}:${port}/web/?lite=1`;
+			return `http://127.0.0.1:${port}/web/?lite=1`;
+		};
+
+		let effectiveAction = action;
+		if (effectiveAction === 'residentToggle') {
+			const cur = await queryResidentStatus(v, store, id, { resolveFastestNodeCfg });
+			if (cur.running) effectiveAction = 'residentStop';
+			else if (!cur.installed) effectiveAction = 'residentDeploy';
+			else effectiveAction = 'residentEnable';
+		}
+
+		if (effectiveAction === 'residentStatus') {
 			const snap = await queryResidentStatus(v, store, id, { resolveFastestNodeCfg });
-			const stateTxt = snap.running ? `运行中（127.0.0.1:${snap.port}）` : snap.installed ? '已部署但未运行（点「打开工作台」或「重启」即可拉起）' : '尚未部署';
+			const stateTxt = snap.running ? `运行中（${snap.webUrl}）` : snap.installed ? '已关闭（点「启动」即可开启）' : '尚未配置';
 			return { ...snap, summary: `状态：${stateTxt} · 账号：${snap.account || (isRootLogin ? 'allde' : parsed.user)} · 目录：${snap.folder}` };
 		}
 
-		if (action === 'residentCopyKey') {
+		if (effectiveAction === 'residentCopyKey') {
 			const keyRes = await ssh([
 				buildResidentUserEnvSetup({ ensureDeps: false }),
-				'run_as_resident /usr/bin/node -e \'const fs=require("fs"),f=process.env.HOME+"/.allde-resident/web.key"; if(!fs.existsSync(f)) throw Error("尚未生成访问口令，请先部署常驻工作台"); console.log("OC_RES_KEY="+fs.readFileSync(f,"utf8").trim());\''
+				'run_as_resident /usr/bin/node -e \'const fs=require("fs"),f=process.env.HOME+"/.allde-resident/web.key"; if(!fs.existsSync(f)) throw Error("尚未生成访问口令，请先点击「一键配置」或「启动」"); console.log("OC_RES_KEY="+fs.readFileSync(f,"utf8").trim());\''
 			].join('\n'), 25000, 'OC_RES_KEY=');
 			const km = /OC_RES_KEY=([a-f0-9]{48})/.exec(keyRes.stdout);
 			if (!km) throw Error('未能读取常驻访问口令');
@@ -490,17 +578,53 @@ async function manage(v, store, id, action, { resolveFastestNodeCfg = null, proj
 			return '已复制 48 位常驻访问口令到剪贴板';
 		}
 
-		if (action === 'residentStop') {
+		if (effectiveAction === 'residentResetKey') {
+			onLog('正在重置常驻工作台访问口令...');
+			const resetRes = await ssh([
+				buildResidentUserEnvSetup({ ensureDeps: false }),
+				'run_as_resident /usr/bin/node -e \'const fs=require("fs"),crypto=require("crypto"),h=process.env.HOME+"/.allde-resident"; fs.mkdirSync(h,{recursive:true,mode:0o700}); fs.chmodSync(h,0o700); const f=h+"/web.key",t=f+".tmp."+process.pid,k=crypto.randomBytes(24).toString("hex"); fs.writeFileSync(t,k+"\\n",{mode:0o600}); fs.renameSync(t,f); fs.chmodSync(f,0o600); console.log("OC_RES_NEW_KEY="+k);\''
+			].join('\n'), 25000, 'OC_RES_NEW_KEY=');
+			const km = /OC_RES_NEW_KEY=([a-f0-9]{48})/.exec(resetRes.stdout);
+			if (!km) throw Error('重置常驻访问口令失败');
+			await v.env.clipboard.writeText(km[1]);
+			const snap = await queryResidentStatus(v, store, id, { resolveFastestNodeCfg }).catch(() => ({
+				installed: true,
+				running: false,
+				port: 17891,
+				folder: String(projectDir || '').trim() || defaultProj,
+				origin: String(httpsOrigin || '').trim(),
+				account: isRootLogin ? 'allde' : parsed.user,
+				webUrl: makeWebUrl(17891, String(httpsOrigin || '').trim())
+			}));
+			return {
+				...snap,
+				hasKey: true,
+				summary: '已重置 48 位访问口令并复制到剪贴板（旧网页会话已自动失效）'
+			};
+		}
+
+		if (effectiveAction === 'residentStop') {
+			onLog('正在关闭服务器常驻工作台...');
 			stopResidentTunnel();
 			await ssh([
 				buildResidentUserEnvSetup({ ensureDeps: false }),
 				`run_as_resident /bin/sh -c ${quote(`systemctl --user stop ${service} 2>/dev/null || true; pkill -u "$(id -u)" -f "cloud-server/resident/host.cjs" 2>/dev/null || true`)}`,
 				'echo "OC_RESIDENT_STOPPED=1"'
 			].join('\n'), 30000, 'OC_RESIDENT_STOPPED=1');
-			return { installed: true, running: false, summary: '常驻工作台已停止' };
+			return {
+				installed: true,
+				running: false,
+				port: 17891,
+				folder: String(projectDir || '').trim() || defaultProj,
+				origin: String(httpsOrigin || '').trim(),
+				webUrl: makeWebUrl(17891, String(httpsOrigin || '').trim()),
+				hasKey: true,
+				summary: '常驻工作台已关闭'
+			};
 		}
 
-		if (action === 'residentEnable' || action === 'residentRestart' || action === 'residentOpen') {
+		let shouldOpenBrowserAfterDeploy = false;
+		if (effectiveAction === 'residentEnable' || effectiveAction === 'residentRestart' || effectiveAction === 'residentOpen') {
 			const cleanOriginInput = String(httpsOrigin || '').trim();
 			let desiredExternalOrigin = '';
 			if (cleanOriginInput) {
@@ -512,67 +636,135 @@ async function manage(v, store, id, action, { resolveFastestNodeCfg = null, proj
 				desiredExternalOrigin = u.origin;
 			}
 
-			// Self-healing start/verify: sync latest host.cjs & service unit onto server, ensure missing .so deps, start & verify /ready === 200!
-			const { hostB64, serviceB64 } = loadBundledResidentRuntimeSources(v.env.appRoot);
-			onLog('正在检查并唤醒服务器常驻工作台...');
-			const syncRuntimeSnippet = [
-				'run_as_resident test -d "$R_HOME/allde-resident/cloud-server/resident" || { echo "尚未部署常驻工作台，请先点击「一键部署并启动」" >&2; exit 4; }',
-				...(hostB64 ? [`run_as_resident /usr/bin/node -e 'require("fs").writeFileSync(process.env.HOME+"/allde-resident/cloud-server/resident/host.cjs", Buffer.from("${hostB64}","base64"))'`] : []),
-				...(serviceB64 ? [`run_as_resident /usr/bin/node -e 'require("fs").writeFileSync(process.env.HOME+"/allde-resident/cloud-server/resident/${service}", Buffer.from("${serviceB64}","base64"))'`] : []),
-				buildStartAndVerifyResidentSnippet()
-			].join('\n');
+			// Probe whether server already has resident installed & whether extension.js has public-access listener support
+			const probeInstallRes = await ssh([
+				buildResidentUserEnvSetup({ ensureDeps: false }),
+				'INST=0; PUB_READY=0',
+				'if run_as_resident test -f "$R_HOME/allde-resident/cloud-server/resident/host.cjs"; then INST=1; fi',
+				'if [ "$INST" = "1" ] && run_as_resident grep -q "常驻公网主机格式无效" "$R_HOME/allde-resident/resources/app/extensions/allde/dist/extension.js" 2>/dev/null; then PUB_READY=1; fi',
+				'echo "OC_RES_CHECK INST=$INST PUB_READY=$PUB_READY"'
+			].join('\n'), 30000, 'OC_RES_CHECK');
+			const cm = /OC_RES_CHECK INST=(\d) PUB_READY=(\d)/.exec(probeInstallRes.stdout);
+			const isInstalled = cm && cm[1] === '1';
+			const hasPubListenerCode = cm && cm[2] === '1';
 
-			const liveRes = await ssh(
-				buildResidentUserEnvSetup({ ensureDeps: true, preferCn }) + syncRuntimeSnippet,
-				240000,
-				'OC_RES_LIVE='
-			);
-			const lm = /OC_RES_LIVE=(\{[^\r\n]+\})/.exec(liveRes.stdout);
-			if (!lm) throw Error('常驻工作台未返回就绪信息');
-			const live = JSON.parse(lm[1]);
-			if (live.key && /^[a-f0-9]{48}$/.test(live.key)) {
-				await v.env.clipboard.writeText(live.key);
-			}
+			if (!isInstalled) {
+				onLog('检测到服务器尚未配置常驻工作台，正在自动执行一键配置并启动...');
+				shouldOpenBrowserAfterDeploy = effectiveAction === 'residentOpen';
+				effectiveAction = 'residentDeploy';
+			} else {
+				// If server has an older extension.js without public website listener, hot-sync just extension.js (~1.2 MB gzipped)
+				const localExtJs = path.join(v.env.appRoot, 'extensions', 'allde', 'dist', 'extension.js');
+				if (!hasPubListenerCode && fssync.existsSync(localExtJs)) {
+					onLog('正在同步最新网页直连组件到服务器...');
+					const tmpExt = await fs.mkdtemp(path.join(os.tmpdir(), 'allde-resext-'));
+					try {
+						const gzFile = path.join(tmpExt, 'ext.js.gz');
+						await fs.writeFile(gzFile, zlib.gzipSync(await fs.readFile(localExtJs)));
+						const gzStat = await fs.stat(gzFile);
+						const gzSha = await sha256File(gzFile);
+						const partName = `.allde-resext-${gzSha.slice(0, 12)}.gz.part`;
+						const remoteTmpDir = '/tmp/allde-resident-upload';
+						await transferArchiveWithReconnects({
+							archivePath: gzFile,
+							archiveSize: gzStat.size,
+							archiveSha256: gzSha,
+							partName,
+							labelPrefix: '网页组件',
+							cfg: sshCfg,
+							password,
+							targetKind: 'posix',
+							remoteDir: remoteTmpDir,
+							chunkBytes: 512 * 1024,
+							onProgress: (l) => onLog(l.trim())
+						});
+						await ssh([
+							buildResidentUserEnvSetup({ ensureDeps: false }),
+							`chmod 644 ${quote(`${remoteTmpDir}/${partName}`)} 2>/dev/null || true`,
+							`run_as_resident /bin/sh -c ${quote('gzip -dc "$1" > "$HOME/allde-resident/resources/app/extensions/allde/dist/extension.js.tmp" && mv -f "$HOME/allde-resident/resources/app/extensions/allde/dist/extension.js.tmp" "$HOME/allde-resident/resources/app/extensions/allde/dist/extension.js"')} -- ${quote(`${remoteTmpDir}/${partName}`)}`,
+							`rm -f ${quote(`${remoteTmpDir}/${partName}`)} 2>/dev/null || true`,
+							'echo "OC_RES_EXT_SYNCED=1"'
+						].join('\n'), 60000, 'OC_RES_EXT_SYNCED=1');
+					} finally {
+						await fs.rm(tmpExt, { recursive: true, force: true }).catch(() => {});
+					}
+				}
 
-			if (action !== 'residentOpen') {
+				const { hostB64, serviceB64 } = loadBundledResidentRuntimeSources(v.env.appRoot);
+				const desiredProj = String(projectDir || '').trim();
+				onLog('正在启动服务器常驻工作台并开启网站直连...');
+				const syncRuntimeSnippet = [
+					...(desiredProj && /^\/[^\x00-\x1f]+$/.test(desiredProj)
+						? [`run_as_resident mkdir -p ${quote(desiredProj)} 2>/dev/null || { $SUDO mkdir -p ${quote(desiredProj)} && $SUDO chown "$R_USER:$R_GID" ${quote(desiredProj)}; }`]
+						: []),
+					...(hostB64 ? [`run_as_resident /usr/bin/node -e 'require("fs").writeFileSync(process.env.HOME+"/allde-resident/cloud-server/resident/host.cjs", Buffer.from("${hostB64}","base64"))'`] : []),
+					...(serviceB64 ? [`run_as_resident /usr/bin/node -e 'require("fs").writeFileSync(process.env.HOME+"/allde-resident/cloud-server/resident/${service}", Buffer.from("${serviceB64}","base64"))'`] : []),
+					`run_as_resident /usr/bin/node -e 'const fs=require("fs"),p=process.env.HOME+"/.allde-resident/host.json"; if(fs.existsSync(p)){const c=JSON.parse(fs.readFileSync(p,"utf8")); const nf=process.argv[1]; const no=process.argv[2]; const np=process.argv[3]; if(nf&&fs.existsSync(nf))c.folder=fs.realpathSync(nf); if(no)c.origin=no; if(np){c.publicHost=np;c.publicAccess=true;} fs.writeFileSync(p,JSON.stringify(c,null,2)+"\\n",{mode:0o600});}' ${quote(desiredProj)} ${quote(desiredExternalOrigin)} ${quote(publicHost)}`,
+					buildOpenResidentPortFirewallSnippet(17891),
+					buildStartAndVerifyResidentSnippet()
+				].join('\n');
+
+				const liveRes = await ssh(
+					buildResidentUserEnvSetup({ ensureDeps: true, preferCn }) + syncRuntimeSnippet,
+					240000,
+					'OC_RES_LIVE='
+				);
+				const lm = /OC_RES_LIVE=(\{[^\r\n]+\})/.exec(liveRes.stdout);
+				if (!lm) throw Error('常驻工作台未返回就绪信息');
+				const live = JSON.parse(lm[1]);
+				if (live.key && /^[a-f0-9]{48}$/.test(live.key)) {
+					await v.env.clipboard.writeText(live.key);
+				}
+
+				const port = live.port || 17891;
+				const extOrigin = desiredExternalOrigin || live.origin || '';
+				const directWebUrl = makeWebUrl(port, extOrigin);
+
+				if (effectiveAction !== 'residentOpen') {
+					return {
+						installed: true,
+						running: true,
+						port,
+						folder: live.folder,
+						origin: extOrigin,
+						webUrl: directWebUrl,
+						account: live.user,
+						hasKey: true,
+						summary: `常驻工作台已启动！网站直连地址：${directWebUrl}（电脑关机后仍可直接访问，访问口令已复制到剪贴板）`
+					};
+				}
+
+				let openUrl = directWebUrl;
+				let fallbackNote = '';
+				if (!extOrigin && publicHost) {
+					const pubReachable = await probeResidentHttpReady(publicHost, port, 3200);
+					if (pubReachable) {
+						stopResidentTunnel();
+					} else {
+						onLog(`公网端口 ${port} 被云厂商安全组拦截，正在自动建立本机隧道打开页面...`);
+						await openVerifiedLocalResidentTunnel({ sshCfg, password, localPort: port, remotePort: port });
+						openUrl = `http://127.0.0.1:${port}/web/?lite=1`;
+						fallbackNote = `（提示：在云厂商控制台安全组放行 TCP ${port} 后，电脑关机也可直连 ${directWebUrl}）`;
+					}
+				} else if (openUrl.startsWith('http://127.0.0.1:')) {
+					await openVerifiedLocalResidentTunnel({ sshCfg, password, localPort: port, remotePort: port });
+				}
+				await v.env.openExternal(v.Uri.parse(openUrl));
 				return {
 					installed: true,
 					running: true,
-					port: live.port,
+					port,
 					folder: live.folder,
-					origin: live.origin,
+					origin: extOrigin,
+					webUrl: directWebUrl,
 					account: live.user,
 					hasKey: true,
-					summary: `常驻工作台已就绪（127.0.0.1:${live.port}）！访问口令已复制到剪贴板，点击「打开工作台」即可使用。`
+					summary: `已打开 ${openUrl}（访问口令已复制到剪贴板，直接粘贴登录）${fallbackNote}`
 				};
 			}
-
-			const openOrigin = desiredExternalOrigin || live.origin || `http://127.0.0.1:${live.port || 17891}`;
-			if (openOrigin.startsWith('http://127.0.0.1:')) {
-				const localPort = Number(new URL(openOrigin).port) || 17891;
-				onLog(`正在建立并校验本机 127.0.0.1:${localPort} 加密隧道...`);
-				await openVerifiedLocalResidentTunnel({
-					sshCfg,
-					password,
-					localPort,
-					remotePort: live.port || 17891
-				});
-			}
-			const targetWebUrl = `${openOrigin}/web/?lite=1`;
-			await v.env.openExternal(v.Uri.parse(targetWebUrl));
-			return {
-				installed: true,
-				running: true,
-				port: live.port,
-				folder: live.folder,
-				origin: live.origin,
-				account: live.user,
-				hasKey: true,
-				summary: `已打开 ${targetWebUrl}（访问口令已复制到剪贴板，直接粘贴即可登录）`
-			};
 		}
 
-		// residentDeploy: One-click Deploy + Start + Tunnel Verify!
+		// residentDeploy: One-click Configure & Start (with smart incremental delta sync!)
 		const project = String(projectDir || '').trim() || defaultProj;
 		if (!/^\/[^\x00-\x1f]+$/.test(project)) {
 			throw Error('远端项目目录必须是 Linux 绝对路径（例如 /home/allde/workspace）');
@@ -583,20 +775,20 @@ async function manage(v, store, id, action, { resolveFastestNodeCfg = null, proj
 			let u;
 			try { u = new URL(rawOrigin); } catch { throw Error('独立 HTTPS 域名格式无效（示例：https://ide.example.com）'); }
 			if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash) {
-				throw Error('独立 HTTPS 域名必须是纯 https:// 站点根地址，或留空使用默认 SSH 隧道');
+				throw Error('独立 HTTPS 域名必须是纯 https:// 站点根地址，或留空直接使用服务器 IP 访问');
 			}
 			origin = u.origin;
 		}
 		const base = '/opt/allde-linux-base';
 
 		return await v.window.withProgress(
-			{ location: v.ProgressLocation.Notification, title: `正在部署并启动常驻工作台 (${parsed.host})...`, cancellable: false },
+			{ location: v.ProgressLocation.Notification, title: `正在一键配置常驻工作台 (${parsed.host})...`, cancellable: false },
 			async (progress) => {
 				const step = (msg) => {
 					progress.report({ message: msg });
 					onLog(msg);
 				};
-				step('[1/3] 正在检查隔离账号、Node 22.14+、Xvfb 与 Linux 运行库...');
+				step('[1/3] 正在检查隔离账号、Node 22.14+、Xvfb 与服务器已装版本...');
 				const preRes = await ssh(
 					buildResidentUserEnvSetup({ ensureDeps: true, preferCn }) + buildProvisionBaseAndProjectScript(base, project, preferCn),
 					600000,
@@ -605,35 +797,97 @@ async function manage(v, store, id, action, { resolveFastestNodeCfg = null, proj
 				const hm = /OC_RESIDENT_PREFLIGHT_OK R_USER=(\S+) R_HOME=(\S+)(?: HAS_REA=(\d))?/.exec(preRes.stdout);
 				const remoteUser = hm ? hm[1] : (isRootLogin ? 'allde' : parsed.user);
 				const hasRemoteRea = Boolean(hm && hm[3] === '1');
+				let remoteManifest = null;
+				const mm = /OC_RES_MANIFEST_GZ=([A-Za-z0-9+/=]+)/.exec(preRes.stdout);
+				if (mm) {
+					try { remoteManifest = JSON.parse(zlib.gunzipSync(Buffer.from(mm[1], 'base64')).toString('utf8')); } catch { remoteManifest = null; }
+				}
 
-				step('[2/3] 正在打包精简常驻套件...');
+				step('[2/3] 正在比对并打包常驻套件...');
 				const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'allde-resident-'));
 				try {
 					const kit = path.join(tmp, 'kit');
-					const archive = path.join(tmp, 'kit.tgz');
 					await exportKit(root, 'linux', kit, { omitRea: hasRemoteRea });
-					await exec(findTarBinary(), ['-czf', 'kit.tgz', '-C', 'kit', '.'], { cwd: tmp, windowsHide: true, timeout: 600000 });
-					const archiveStat = await fs.stat(archive);
-					const digest = await sha256File(archive);
-					const partName = `.allde-resident-kit-${digest.slice(0, 16)}.tgz.part`;
+
+					// Compute local file hashes & diff against remoteManifest for instant incremental updates!
+					let skipKitInstall = false;
+					let isDelta = false;
+					let archive = path.join(tmp, 'kit.tgz');
 					const remoteTmpDir = '/tmp/allde-resident-upload';
 
-					step(`[2/3] 正在断点续传常驻套件 (${(archiveStat.size / 1048576).toFixed(1)} MB)...`);
-					await transferArchiveWithReconnects({
-						archivePath: archive,
-						archiveSize: archiveStat.size,
-						archiveSha256: digest,
-						partName,
-						labelPrefix: '常驻套件',
-						cfg: sshCfg,
-						password,
-						targetKind: 'posix',
-						remoteDir: remoteTmpDir,
-						chunkBytes: 1024 * 1024,
-						onProgress: (line) => step(line.trim())
-					});
+					if (remoteManifest && typeof remoteManifest === 'object' && remoteManifest['resident-kit.json']) {
+						const localFiles = [];
+						const walkLocal = (rel) => {
+							const full = path.join(kit, rel);
+							if (!fssync.existsSync(full)) return;
+							const st = fssync.lstatSync(full);
+							if (st.isSymbolicLink()) return;
+							if (st.isDirectory()) {
+								for (const e of fssync.readdirSync(full)) walkLocal(rel ? `${rel}/${e}` : e);
+							} else if (st.isFile()) {
+								const sha = createHash('sha256').update(fssync.readFileSync(full)).digest('hex');
+								localFiles.push({ rel, full, size: st.size, sha });
+							}
+						};
+						walkLocal('');
+						const changed = localFiles.filter((f) => remoteManifest[f.rel] !== f.sha);
+						const localSet = new Set(localFiles.map((f) => f.rel));
+						const deleted = Object.keys(remoteManifest).filter((k) => !localSet.has(k) && !k.startsWith('resources/app/extensions/allde/defaults/rea-backend/'));
+						const changedBytes = changed.reduce((s, f) => s + f.size, 0);
+						const totalBytes = localFiles.reduce((s, f) => s + f.size, 0);
 
-					step(`[3/3] 正在组装并启动常驻服务（账号 ${remoteUser}），等待 /ready 就绪...`);
+						if (changed.length === 0 && deleted.length === 0) {
+							skipKitInstall = true;
+							step('[2/3] 服务器常驻套件已是最新版本，无需重复上传！');
+						} else if (changedBytes < totalBytes * 0.75) {
+							isDelta = true;
+							const deltaDir = path.join(tmp, 'delta');
+							await fs.mkdir(deltaDir, { recursive: true });
+							for (const f of changed) {
+								const dst = path.join(deltaDir, f.rel);
+								await fs.mkdir(path.dirname(dst), { recursive: true });
+								await fs.copyFile(f.full, dst);
+							}
+							// Ensure resident-kit.json is always included with a unique packageId when delta files changed
+							const kitMetaPath = path.join(deltaDir, 'resident-kit.json');
+							const origMeta = JSON.parse(await fs.readFile(path.join(kit, 'resident-kit.json'), 'utf8'));
+							const deltaHash = createHash('sha256').update(changed.map((c) => `${c.rel}:${c.sha}`).join('\n') + '|' + deleted.join(',')).digest('hex').slice(0, 10);
+							if (remoteManifest['resident-kit.json'] === createHash('sha256').update(await fs.readFile(path.join(kit, 'resident-kit.json'))).digest('hex')) {
+								origMeta.packageId = `${origMeta.packageId}-${deltaHash}`;
+							}
+							await fs.writeFile(kitMetaPath, JSON.stringify(origMeta, null, 2));
+							await fs.writeFile(path.join(deltaDir, '_oc_delta.json'), JSON.stringify({ deleted }));
+							archive = path.join(tmp, 'delta.tgz');
+							await exec(findTarBinary(), ['-czf', 'delta.tgz', '-C', 'delta', '.'], { cwd: tmp, windowsHide: true, timeout: 600000 });
+						}
+					}
+
+					let digest = '';
+					let partName = '';
+					if (!skipKitInstall) {
+						if (!isDelta) {
+							await exec(findTarBinary(), ['-czf', 'kit.tgz', '-C', 'kit', '.'], { cwd: tmp, windowsHide: true, timeout: 600000 });
+						}
+						const archiveStat = await fs.stat(archive);
+						digest = await sha256File(archive);
+						partName = `.allde-resident-${isDelta ? 'delta' : 'kit'}-${digest.slice(0, 16)}.tgz.part`;
+						step(`[2/3] 正在高速上传${isDelta ? '增量更新包' : '常驻套件'} (${(archiveStat.size / 1048576).toFixed(1)} MB)...`);
+						await transferArchiveWithReconnects({
+							archivePath: archive,
+							archiveSize: archiveStat.size,
+							archiveSha256: digest,
+							partName,
+							labelPrefix: isDelta ? '增量包' : '常驻套件',
+							cfg: sshCfg,
+							password,
+							targetKind: 'posix',
+							remoteDir: remoteTmpDir,
+							chunkBytes: 1024 * 1024,
+							onProgress: (line) => step(line.trim())
+						});
+					}
+
+					step(`[3/3] 正在配置并启动常驻服务（账号 ${remoteUser}），开启公网网站直连...`);
 					const instRes = await ssh(
 						buildResidentUserEnvSetup({ ensureDeps: false }) +
 							buildAssembleAndInstallScript({
@@ -641,7 +895,10 @@ async function manage(v, store, id, action, { resolveFastestNodeCfg = null, proj
 								project,
 								digest,
 								origin,
-								uploadedPartPath: `${remoteTmpDir}/${partName}`,
+								publicHost,
+								uploadedPartPath: partName ? `${remoteTmpDir}/${partName}` : '',
+								isDelta,
+								skipKitInstall,
 								autoStart: true
 							}),
 						300000,
@@ -652,28 +909,31 @@ async function manage(v, store, id, action, { resolveFastestNodeCfg = null, proj
 					if (live.key && /^[a-f0-9]{48}$/.test(live.key)) {
 						await v.env.clipboard.writeText(live.key);
 					}
-					const openOrigin = origin || live.origin || `http://127.0.0.1:${live.port || 17891}`;
-					if (openOrigin.startsWith('http://127.0.0.1:')) {
-						const localPort = Number(new URL(openOrigin).port) || 17891;
-						step(`[3/3] 正在建立本机 127.0.0.1:${localPort} 加密隧道并打开工作台...`);
-						await openVerifiedLocalResidentTunnel({
-							sshCfg,
-							password,
-							localPort,
-							remotePort: live.port || 17891
-						});
+					const port = live.port || 17891;
+					const extOrigin = origin || live.origin || '';
+					const directWebUrl = makeWebUrl(port, extOrigin);
+
+					if (shouldOpenBrowserAfterDeploy) {
+						let openUrl = directWebUrl;
+						if (!extOrigin && publicHost && !(await probeResidentHttpReady(publicHost, port, 3200))) {
+							await openVerifiedLocalResidentTunnel({ sshCfg, password, localPort: port, remotePort: port });
+							openUrl = `http://127.0.0.1:${port}/web/?lite=1`;
+						} else if (openUrl.startsWith('http://127.0.0.1:')) {
+							await openVerifiedLocalResidentTunnel({ sshCfg, password, localPort: port, remotePort: port });
+						}
+						await v.env.openExternal(v.Uri.parse(openUrl));
 					}
-					const targetWebUrl = `${openOrigin}/web/?lite=1`;
-					await v.env.openExternal(v.Uri.parse(targetWebUrl));
+
 					return {
 						installed: true,
 						running: true,
-						port: live.port || 17891,
+						port,
 						folder: live.folder || project,
-						origin: live.origin || origin,
+						origin: extOrigin,
+						webUrl: directWebUrl,
 						account: remoteUser,
 						hasKey: true,
-						summary: `部署并启动成功！已自动打开 ${targetWebUrl}，访问口令已复制到剪贴板，粘贴即可登录。`
+						summary: `一键配置完成，常驻工作台已启动！直连网站：${directWebUrl}（关闭电脑后依然可直接访问，口令已复制到剪贴板，点「打开」即可进入）`
 					};
 				} finally {
 					await fs.rm(tmp, { recursive: true, force: true, maxRetries: 3 });

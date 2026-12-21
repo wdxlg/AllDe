@@ -45,7 +45,8 @@ import * as fs9 from "fs";
 
 import { exec, spawn as ocSpawnIconReader } from "child_process";
 
-import { app as app5, BrowserWindow as BrowserWindow3, clipboard, ClipboardItem, contentTracing, dialog as ocProgramDialog, Menu as Menu2, nativeImage, Notification, powerMonitor, powerSaveBlocker, screen as screen2, shell, systemPreferences, webContents as webContents2 } from "electron";
+import ocElectron156 from "electron";
+const { app: app5, BrowserWindow: BrowserWindow3, clipboard, ClipboardItem, contentTracing, dialog: ocProgramDialog, Menu: Menu2, nativeImage, Notification, powerMonitor, powerSaveBlocker, screen: screen2, shell, systemPreferences, webContents: webContents2 } = ocElectron156;
 
 import { arch as arch2, cpus, freemem, loadavg, platform as platform3, release as release3, totalmem, type } from "os";
 

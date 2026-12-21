@@ -2963,7 +2963,8 @@ function ocCreateWebRemoteCore(deps) {
       sessions.set(sid, { created: t, last: t, pwVersion: deps.passwordVersion(), ip, acct: acct ? acct.id : "", apv: acct ? Number(acct.pv) || 0 : 0, tunnel: deps.tunnel ? deps.tunnel() : "" });
       while (sessions.size > OC_WR_MAX_SESSIONS) sessions.delete(sessions.keys().next().value);
       log(`login ok from ${ip}${acct ? ` (account ${acct.name})` : ""}`);
-      const secure = ocWrIsLocalHost(request) ? "" : "; Secure";
+      const isHttpsReq = Boolean(request.socket?.encrypted) || String(request.headers["x-forwarded-proto"] || "").toLowerCase() === "https";
+      const secure = (ocWrIsLocalHost(request) || !isHttpsReq) ? "" : "; Secure";
       return sendJson(response, 200, { ok: true }, { "Set-Cookie": `${OC_WR_COOKIE}=${sid}; Path=/web/; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(OC_WR_ABSOLUTE_MS / 1e3)}${secure}` });
     }
     let session = sessionOf(request);
@@ -4075,7 +4076,7 @@ function ocRegisterWebRemote(context, bridge, output2, apiModelProvider) {
     webviews: OC_WR_WV,
     isEnabled: () => enabledFor(ocWrCur()),
     getPassword: () => passwordFor(ocWrCur()),
-    passwordVersion: () => ocWrPv.get(ocWrCur()) || passwordVersion,
+    passwordVersion: () => ocWrCur() === 'resident' ? (resident?.passwordVersion?.() || 1) : (ocWrPv.get(ocWrCur()) || passwordVersion),
     tunnel: () => ocWrCur(),
     inTunnel: (t, fn) => ocWrAls.run(t, fn), // hark-web-tunnel-fix-20261129
     tunnelEnabled: (t) => enabledFor(t), // hark-web-r3-20261129: 关掉某条隧道的网页端后，它已打开的流在下次巡检时结束

@@ -750,7 +750,12 @@ function formatSshFailure(code, stderr, stdout, cfg) {
 	if (/not responding|kex_exchange_identification|Connection reset|Broken pipe|client_loop|send disconnect/i.test(combined)) {
 		return `SSH 网络连接闪断（${cfg?.sshHost || ''}:${cfg?.sshPort || 22}）：跨境或代理链路瞬时中断（${combined.slice(-240)}）`;
 	}
-	return `SSH 执行失败（退出码 ${code}）：${combined.slice(-500)}`;
+	if (combined.length > 900) {
+		const keyLine = combined.split(/\r?\n/).find((l) => /\b(SyntaxError|TypeError|ReferenceError|RangeError|ERR_[A-Z0-9_]+|Error):/.test(l)) || '';
+		const tail = combined.slice(-700);
+		return `SSH 执行失败（退出码 ${code}）：${keyLine && !tail.includes(keyLine) ? keyLine.trim() + ' | ' : ''}${tail}`;
+	}
+	return `SSH 执行失败（退出码 ${code}）：${combined}`;
 }
 
 function isTransientSshError(err) {
@@ -1239,11 +1244,11 @@ function computeDirectoryContentDigest(rootDir) {
 
 const REMOTE_CHUNK_RECEIVER_B64 = Buffer.from([
 	"const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');",
-	"const partPath=process.argv[1],totalBytes=Number(process.argv[2]),fullExpected=String(process.argv[3]||'').toLowerCase();",
+	"const partPath=process.argv[1],totalBytes=Number(process.argv[2]),fullExpected=String(process.argv[3]||'').toLowerCase(),isStripe=process.argv[4]==='stripe';",
 	"fs.mkdirSync(path.dirname(partPath),{recursive:true});",
 	"let curSize=0;try{const st=fs.statSync(partPath);if(st.isFile())curSize=st.size;}catch{}",
-	"if(curSize>totalBytes){fs.truncateSync(partPath,0);curSize=0;}",
-	"const fd=fs.openSync(partPath,curSize>0?'r+':'w+');",
+	"if(!isStripe&&curSize>totalBytes){fs.truncateSync(partPath,0);curSize=0;}",
+	"const fd=fs.openSync(partPath,(isStripe||curSize>0)?'r+':'w+');",
 	"process.stdout.write('OC_READY '+curSize+'\\n');",
 	"let buf=Buffer.alloc(0),mode='line',hdr=null,finished=false;",
 	"function verifyAndExit(){",
@@ -1261,6 +1266,7 @@ const REMOTE_CHUNK_RECEIVER_B64 = Buffer.from([
 	"      const nl=buf.indexOf(10);",
 	"      if(nl===-1){if(buf.length>4096){process.stderr.write('Header overflow\\n');process.exit(41);}return;}",
 	"      const line=buf.subarray(0,nl).toString('utf8').replace(/\\r$/,'');buf=buf.subarray(nl+1);",
+	"      if(line==='STRIPE_DONE'){finished=true;try{fs.fsyncSync(fd);}catch{}try{fs.closeSync(fd);}catch{}process.stdout.write('OC_STRIPE_DONE\\n');process.exit(0);return;}",
 	"      if(line==='DONE'){finished=true;verifyAndExit();return;}",
 	"      const m=/^CHUNK (\\d+) (\\d+) ([0-9a-f]{64})$/i.exec(line);",
 	"      if(!m){process.stderr.write('Bad frame '+line+'\\n');process.exit(41);}",
@@ -1270,9 +1276,8 @@ const REMOTE_CHUNK_RECEIVER_B64 = Buffer.from([
 	"      const chunk=buf.subarray(0,hdr.len);buf=buf.subarray(hdr.len);",
 	"      const sha=crypto.createHash('sha256').update(chunk).digest('hex');",
 	"      if(sha!==hdr.sha){process.stderr.write('Chunk sha mismatch\\n');process.exit(43);}",
-	"      const stSz=fs.fstatSync(fd).size;if(stSz>hdr.offset)fs.ftruncateSync(fd,hdr.offset);",
+	"      if(!isStripe){const stSz=fs.fstatSync(fd).size;if(stSz>hdr.offset)fs.ftruncateSync(fd,hdr.offset);}",
 	"      let w=0;while(w<chunk.length)w+=fs.writeSync(fd,chunk,w,chunk.length-w,hdr.offset+w);",
-	"      try{fs.fsyncSync(fd);}catch{}",
 	"      const nextOff=hdr.offset+hdr.len;hdr=null;mode='line';",
 	"      process.stdout.write('OC_ACK '+nextOff+'\\n');",
 	"    }",
@@ -1290,6 +1295,10 @@ function runSingleFramedUploadAttempt({
 	chunkBytes = 1024 * 1024,
 	initialChunkBytes = 0,
 	chunkTimeoutMs = 120000,
+	maxInflight = 4,
+	rangeStart = null,
+	rangeEnd = null,
+	isStripe = false,
 	onProgressOffset = () => {}
 }) {
 	return new Promise((resolve, reject) => {
@@ -1300,6 +1309,16 @@ function runSingleFramedUploadAttempt({
 		let settled = false;
 		let stepTimer = null;
 		let waitMatcher = null;
+		const inflight = [];
+		let ackedOffset = 0;
+		let pipelineErr = null;
+		let wakeSender = null;
+		const chunkSizesUsed = [];
+		const maxChunk = Math.max(16 * 1024, Number(chunkBytes) || (1024 * 1024));
+		const minChunk = Math.min(maxChunk, 64 * 1024);
+		let curChunk = initialChunkBytes > 0
+			? Math.min(maxChunk, Math.max(minChunk, initialChunkBytes))
+			: Math.min(maxChunk, 128 * 1024);
 
 		const armTimer = (ms, label) => {
 			if (stepTimer) clearTimeout(stepTimer);
@@ -1307,6 +1326,7 @@ function runSingleFramedUploadAttempt({
 				try { child.kill(); } catch { }
 				const err = new Error(`上传分块响应超时（${label}，${Math.round(ms / 1000)} 秒）`);
 				err.isChunkTimeout = true;
+				if (wakeSender) { const w = wakeSender; wakeSender = null; w(); }
 				finish(err);
 			}, ms);
 			stepTimer.unref?.();
@@ -1332,6 +1352,32 @@ function runSingleFramedUploadAttempt({
 			while ((nl = lineBuf.indexOf('\n')) !== -1) {
 				const line = lineBuf.slice(0, nl).replace(/\r$/, '').trim();
 				lineBuf = lineBuf.slice(nl + 1);
+				if (inflight.length > 0) {
+					const am = /^OC_ACK (\d+)$/.exec(line);
+					if (am) {
+						const gotOff = Number(am[1]);
+						const head = inflight.shift();
+						if (gotOff !== head.expectedEnd) {
+							pipelineErr = new Error(`分块确认偏移异常：期望 ${head.expectedEnd}，实际 ${gotOff}`);
+							if (wakeSender) { const w = wakeSender; wakeSender = null; w(); }
+							finish(pipelineErr);
+							return;
+						}
+						ackedOffset = gotOff;
+						const elapsed = Date.now() - head.startedAt;
+						if (elapsed < 2200 && curChunk < maxChunk) curChunk = Math.min(maxChunk, curChunk * 2);
+						else if (elapsed > 12000 && curChunk > minChunk) curChunk = Math.max(minChunk, Math.floor(curChunk / 2));
+						onProgressOffset(ackedOffset, false);
+						if (inflight.length > 0) {
+							armTimer(chunkTimeoutMs, `偏移 ${(inflight[0].offset / 1048576).toFixed(1)}MB 分块`);
+						} else if (stepTimer) {
+							clearTimeout(stepTimer);
+							stepTimer = null;
+						}
+						if (wakeSender) { const w = wakeSender; wakeSender = null; w(); }
+						continue;
+					}
+				}
 				if (waitMatcher) {
 					const m = waitMatcher.re.exec(line);
 					if (m) {
@@ -1353,17 +1399,21 @@ function runSingleFramedUploadAttempt({
 		});
 		child.on('error', (e) => {
 			const err = new Error(`无法启动上传会话：${e.message}`);
+			pipelineErr = err;
+			if (wakeSender) { const w = wakeSender; wakeSender = null; w(); }
 			if (waitMatcher) { const w = waitMatcher; waitMatcher = null; w.rej(err); }
 			finish(err);
 		});
 		child.on('close', (code) => {
 			if (settled) return;
 			if (code === 0) {
-				finish(null, { ok: true });
+				finish(null, { ok: true, offset: ackedOffset, chunkSizesUsed });
 			} else {
 				const err = new Error(`SSH 上传通道中断（退出码 ${code}）：${stderr.trim()}`);
 				err.exitCode = code;
 				err.stderr = stderr;
+				pipelineErr = err;
+				if (wakeSender) { const w = wakeSender; wakeSender = null; w(); }
 				if (waitMatcher) { const w = waitMatcher; waitMatcher = null; w.rej(err); }
 				finish(err);
 			}
@@ -1371,7 +1421,7 @@ function runSingleFramedUploadAttempt({
 		child.stdin.on('error', () => { });
 
 		const writeBuffer = (buf) => new Promise((res, rej) => {
-			if (settled || child.stdin.destroyed) return rej(new Error('SSH stdin closed'));
+			if (settled || child.stdin.destroyed) return rej(pipelineErr || new Error('SSH stdin closed'));
 			if (child.stdin.write(buf)) return res();
 			const onDrain = () => { child.stdin.removeListener('error', onErr); res(); };
 			const onErr = (e) => { child.stdin.removeListener('drain', onDrain); rej(e); };
@@ -1379,57 +1429,59 @@ function runSingleFramedUploadAttempt({
 			child.stdin.once('error', onErr);
 		});
 
+		const waitInflightBelow = (limit) => new Promise((res) => {
+			if (settled || pipelineErr || inflight.length <= limit) return res();
+			wakeSender = res;
+		});
+
 		(async () => {
 			let rfd = -1;
 			try {
 				const readyMatch = await awaitLine(/^OC_READY (\d+)$/, 60000, '握手就绪');
-				let offset = Math.min(archiveSize, Math.max(0, Number(readyMatch[1]) || 0));
-				onProgressOffset(offset, true);
+				const targetEnd = rangeEnd !== null ? Math.min(archiveSize, rangeEnd) : archiveSize;
+				let sendOffset = rangeStart !== null
+					? Math.min(targetEnd, Math.max(0, rangeStart))
+					: Math.min(targetEnd, Math.max(0, Number(readyMatch[1]) || 0));
+				ackedOffset = sendOffset;
+				onProgressOffset(ackedOffset, true);
 
-				const maxChunk = Math.max(16 * 1024, Number(chunkBytes) || (1024 * 1024));
-				const minChunk = Math.min(maxChunk, 64 * 1024);
-				let curChunk = initialChunkBytes > 0
-					? Math.min(maxChunk, Math.max(minChunk, initialChunkBytes))
-					: Math.min(maxChunk, 128 * 1024);
-				const chunkSizesUsed = [];
-
+				const effInflight = Math.max(1, Number(maxInflight) || 4);
 				rfd = fs.openSync(archivePath, 'r');
 				const readBuf = Buffer.allocUnsafe(maxChunk);
-				while (offset < archiveSize) {
-					const len = Math.min(curChunk, archiveSize - offset);
+				while (sendOffset < targetEnd) {
+					if (pipelineErr) throw pipelineErr;
+					const curInflightLimit = isStripe || curChunk >= maxChunk ? effInflight : 1;
+					if (inflight.length >= curInflightLimit) {
+						await waitInflightBelow(curInflightLimit - 1);
+						if (pipelineErr || settled) throw (pipelineErr || new Error('Upload aborted'));
+					}
+					const len = Math.min(curChunk, targetEnd - sendOffset);
 					chunkSizesUsed.push(len);
 					let got = 0;
 					while (got < len) {
-						const n = fs.readSync(rfd, readBuf, got, len - got, offset + got);
+						const n = fs.readSync(rfd, readBuf, got, len - got, sendOffset + got);
 						if (n <= 0) break;
 						got += n;
 					}
 					const slice = Buffer.from(readBuf.subarray(0, got));
 					const sha = crypto.createHash('sha256').update(slice).digest('hex');
-					const chunkStartedAt = Date.now();
-					await writeBuffer(Buffer.from(`CHUNK ${offset} ${got} ${sha}\n`, 'utf8'));
+					const item = { offset: sendOffset, len: got, expectedEnd: sendOffset + got, startedAt: Date.now() };
+					inflight.push(item);
+					if (inflight.length === 1) {
+						armTimer(chunkTimeoutMs, `偏移 ${(sendOffset / 1048576).toFixed(1)}MB 分块 ${Math.round(got / 1024)}KB`);
+					}
+					sendOffset += got;
+					await writeBuffer(Buffer.from(`CHUNK ${item.offset} ${got} ${sha}\n`, 'utf8'));
 					await writeBuffer(slice);
-					const ackMatch = await awaitLine(/^OC_ACK (\d+)$/, chunkTimeoutMs, `偏移 ${(offset / 1048576).toFixed(1)}MB 分块 ${Math.round(got / 1024)}KB`);
-					const chunkElapsedMs = Date.now() - chunkStartedAt;
-					const nextOffset = Number(ackMatch[1]);
-					if (nextOffset !== offset + got) {
-						throw new Error(`分块确认偏移异常：期望 ${offset + got}，实际 ${nextOffset}`);
-					}
-					offset = nextOffset;
-					onProgressOffset(offset, false);
-					// Adaptive congestion window: ramp up to 1 MiB on fast/proxied links, step down to 64 KiB on throttled WAN
-					if (chunkElapsedMs < 2000 && curChunk < maxChunk) {
-						curChunk = Math.min(maxChunk, curChunk * 2);
-					} else if (chunkElapsedMs > 12000 && curChunk > minChunk) {
-						curChunk = Math.max(minChunk, Math.floor(curChunk / 2));
-					}
 				}
 				fs.closeSync(rfd);
 				rfd = -1;
-				await writeBuffer(Buffer.from('DONE\n', 'utf8'));
+				await waitInflightBelow(0);
+				if (pipelineErr) throw pipelineErr;
+				await writeBuffer(Buffer.from(isStripe ? 'STRIPE_DONE\n' : 'DONE\n', 'utf8'));
 				child.stdin.end();
-				await awaitLine(/^OC_FILE_VERIFIED$/, 60000, '完整性校验');
-				finish(null, { ok: true, offset, chunkSizesUsed });
+				await awaitLine(isStripe ? /^OC_STRIPE_DONE$/ : /^OC_FILE_VERIFIED$/, 60000, '完整性校验');
+				finish(null, { ok: true, offset: ackedOffset, chunkSizesUsed });
 			} catch (err) {
 				try { child.kill(); } catch { }
 				finish(err);
@@ -1532,7 +1584,7 @@ function pruneLocalArchiveCache(keepNamesSet) {
 	} catch { }
 }
 
-function makeDefaultSshReceiverSpawner({ cfg, password, targetKind, remoteDir, winDir, partName, archiveSize, archiveSha256, disableProxy = false }) {
+function makeDefaultSshReceiverSpawner({ cfg, password, targetKind, remoteDir, winDir, partName, archiveSize, archiveSha256, disableProxy = false, isStripe = false }) {
 	const sshExe = findSshBinary();
 	const useAskpass = cfg.sshAuthType !== 'key' && !!password;
 	const askpass = useAskpass ? createAskpassHelper() : null;
@@ -1544,7 +1596,7 @@ function makeDefaultSshReceiverSpawner({ cfg, password, targetKind, remoteDir, w
 			`$part = Join-Path $dir ${psQuote(partName)}`,
 			'$nodeBin = @((Join-Path $dir "node-runtime\\node.exe"), (Get-Command node.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue), "C:\\Program Files\\nodejs\\node.exe") | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1',
 			'if (-not $nodeBin) { throw "远端缺少 node.exe 接收组件" }',
-			`& $nodeBin -e "eval(Buffer.from('${REMOTE_CHUNK_RECEIVER_B64}','base64').toString('utf8'))" $part '${archiveSize}' '${archiveSha256}'`,
+			`& $nodeBin -e "eval(Buffer.from('${REMOTE_CHUNK_RECEIVER_B64}','base64').toString('utf8'))" $part '${archiveSize}' '${archiveSha256}'${isStripe ? " 'stripe'" : ''}`,
 			'exit $LASTEXITCODE'
 		].join('\n');
 		remoteCmd = encodePowerShellCommand(recvPs);
@@ -1554,7 +1606,7 @@ function makeDefaultSshReceiverSpawner({ cfg, password, targetKind, remoteDir, w
 			'export PATH="/opt/allde-cloud/node-runtime/bin:$HOME/.allde-cloud/node-runtime/bin:$HOME/allde-cloud/node-runtime/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"',
 			`DIR=${shQuote(remoteDir)}`,
 			'NODE_BIN=$( [ -x "$DIR/node-runtime/bin/node" ] && echo "$DIR/node-runtime/bin/node" || command -v node )',
-			`exec "$NODE_BIN" -e "eval(Buffer.from('${REMOTE_CHUNK_RECEIVER_B64}','base64').toString('utf8'))" "$DIR/${partName}" '${archiveSize}' '${archiveSha256}'`
+			`exec "$NODE_BIN" -e "eval(Buffer.from('${REMOTE_CHUNK_RECEIVER_B64}','base64').toString('utf8'))" "$DIR/${partName}" '${archiveSize}' '${archiveSha256}'${isStripe ? " 'stripe'" : ''}`
 		].join('\n');
 	}
 	let args;
@@ -1602,6 +1654,100 @@ async function transferArchiveWithReconnects({
 	let lastAttemptResult = null;
 	let lastProgressEmitAt = 0;
 
+	// Parallel 3-stream striped upload for >= 3 MB POSIX archives to saturate cross-border BDP (1.5-3+ MB/s)!
+	if (!customTransport && targetKind === 'posix' && archiveSize >= 3 * 1024 * 1024) {
+		try {
+			const stripeCount = 3;
+			const stripeSize = Math.ceil(archiveSize / stripeCount);
+			const initCmd = [
+				'set -e',
+				'export PATH="/opt/allde-cloud/node-runtime/bin:$HOME/.allde-cloud/node-runtime/bin:$HOME/allde-cloud/node-runtime/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"',
+				`DIR=${shQuote(remoteDir)}; PART="$DIR/${partName}"`,
+				'mkdir -p "$DIR"',
+				'NODE_BIN=$( [ -x "$DIR/node-runtime/bin/node" ] && echo "$DIR/node-runtime/bin/node" || command -v node )',
+				`"$NODE_BIN" -e 'const fs=require("fs"),f=process.argv[1],sz=Number(process.argv[2]); if(!fs.existsSync(f)){const fd=fs.openSync(f,"w+");fs.ftruncateSync(fd,sz);fs.closeSync(fd);}else{const st=fs.statSync(f);if(st.size!==sz){const fd=fs.openSync(f,"w+");fs.ftruncateSync(fd,sz);fs.closeSync(fd);}} console.log("OC_STRIPE_INIT_OK");' "$PART" '${archiveSize}'`
+			].join('\n');
+			await runSshCommand(cfg, password, initCmd, { timeoutMs: 30000, retries: 2, successMarker: 'OC_STRIPE_INIT_OK' });
+
+			const stripeDoneBytes = new Array(stripeCount).fill(0);
+			const uploadStartedAt = Date.now();
+			let lastParallelEmit = 0;
+
+			await Promise.all(Array.from({ length: stripeCount }, async (_, idx) => {
+				const sStart = idx * stripeSize;
+				const sEnd = Math.min(archiveSize, sStart + stripeSize);
+				if (sStart >= sEnd) return;
+				let curOffset = sStart;
+				let tries = 0;
+				while (curOffset < sEnd) {
+					const beforeOff = curOffset;
+					try {
+						await runSingleFramedUploadAttempt({
+							archivePath,
+							archiveSize,
+							archiveSha256,
+							chunkBytes,
+							initialChunkBytes: 256 * 1024,
+							chunkTimeoutMs,
+							maxInflight: 4,
+							rangeStart: curOffset,
+							rangeEnd: sEnd,
+							isStripe: true,
+							spawnReceiver: () => makeDefaultSshReceiverSpawner({
+								cfg,
+								password,
+								targetKind,
+								remoteDir,
+								winDir,
+								partName,
+								archiveSize,
+								archiveSha256,
+								isStripe: true
+							}),
+							onProgressOffset: (off, isInitial) => {
+								curOffset = Math.max(curOffset, off);
+								stripeDoneBytes[idx] = Math.max(0, curOffset - sStart);
+								if (!isInitial) {
+									const totalDone = stripeDoneBytes.reduce((a, b) => a + b, 0);
+									const now = Date.now();
+									if (totalDone >= archiveSize || now - lastParallelEmit >= 200) {
+										lastParallelEmit = now;
+										const pct = Math.min(100, Math.round((totalDone / archiveSize) * 100));
+										const doneMb = (totalDone / 1048576).toFixed(1);
+										const elapsedSec = Math.max(0.2, (now - uploadStartedAt) / 1000);
+										const speedMb = (totalDone / 1048576 / elapsedSec).toFixed(2);
+										const prefix = labelPrefix ? `${labelPrefix} ` : '';
+										onProgress(`  [上传进度] ${prefix}${pct}% (${doneMb} / ${totalMb} MB · ${speedMb} MB/s)`);
+									}
+								}
+							}
+						});
+						break;
+					} catch (stripeErr) {
+						if (curOffset > beforeOff) tries = 0;
+						else tries++;
+						if (tries > 4) throw stripeErr;
+						await new Promise((r) => setTimeout(r, 500 * tries));
+					}
+				}
+			}));
+
+			const verifyCmd = [
+				'set -e',
+				'export PATH="/opt/allde-cloud/node-runtime/bin:$HOME/.allde-cloud/node-runtime/bin:$HOME/allde-cloud/node-runtime/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"',
+				`DIR=${shQuote(remoteDir)}; PART="$DIR/${partName}"`,
+				'NODE_BIN=$( [ -x "$DIR/node-runtime/bin/node" ] && echo "$DIR/node-runtime/bin/node" || command -v node )',
+				`"$NODE_BIN" -e 'const fs=require("fs"),crypto=require("crypto"),f=process.argv[1],sz=Number(process.argv[2]),exp=process.argv[3]; const h=crypto.createHash("sha256"),fd=fs.openSync(f,"r"),b=Buffer.allocUnsafe(262144); let n=0,t=0; while((n=fs.readSync(fd,b,0,b.length,null))>0){t+=n;h.update(n===b.length?b:b.subarray(0,n));} fs.closeSync(fd); const act=h.digest("hex"); if(t!==sz||act!==exp){try{fs.unlinkSync(f);}catch{} throw Error("SHA256 mismatch");} console.log("OC_PARALLEL_VERIFIED=1");' "$PART" '${archiveSize}' '${archiveSha256}'`
+			].join('\n');
+			await runSshCommand(cfg, password, verifyCmd, { timeoutMs: 45000, retries: 2, successMarker: 'OC_PARALLEL_VERIFIED=1' });
+			return { reconnects: 0, chunkSizesUsed: [chunkBytes], activeCfg: cfg, parallel: true };
+		} catch {
+			// Clean incomplete pre-allocated stripe file before falling back to sequential resumable stream
+			await runSshCommand(cfg, password, `rm -f ${shQuote(`${remoteDir}/${partName}`)} 2>/dev/null || true`, { timeoutMs: 15000, retries: 1 }).catch(() => {});
+		}
+	}
+
+	const seqStartedAt = Date.now();
 	while (true) {
 		const attemptStartOffset = lastKnownOffset;
 		const forceDirectRetry = !customTransport && stalledReconnects >= 6 && lastKnownOffset === 0;
@@ -1643,7 +1789,9 @@ async function transferArchiveWithReconnects({
 						if (off >= archiveSize || now - lastProgressEmitAt >= 180) {
 							lastProgressEmitAt = now;
 							const prefix = labelPrefix ? `${labelPrefix} ` : '';
-							onProgress(`  [上传进度] ${prefix}${pct}% (${doneMb} / ${totalMb} MB)`);
+							const sec = Math.max(0.2, (now - seqStartedAt) / 1000);
+							const spd = off > 0 ? ` · ${(off / 1048576 / sec).toFixed(2)} MB/s` : '';
+							onProgress(`  [上传进度] ${prefix}${pct}% (${doneMb} / ${totalMb} MB${spd})`);
 						}
 					}
 				}

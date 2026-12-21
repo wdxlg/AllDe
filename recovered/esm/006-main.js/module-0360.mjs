@@ -142,7 +142,8 @@ import { ErrorTelemetry, init_errorTelemetry2 } from "./module-0359.mjs";
 
 
 // src/vs/code/electron-main/app.ts
-import { app as app13, BrowserWindow as BrowserWindow9, desktopCapturer, globalShortcut, powerMonitor as powerMonitor2, protocol as protocol2, screen as electronScreen, session as session2, systemPreferences as systemPreferences2 } from "electron";
+import ocElectron360 from "electron";
+const { app: app13, BrowserWindow: BrowserWindow9, desktopCapturer, globalShortcut, powerMonitor: powerMonitor2, protocol: protocol2, screen: electronScreen, session: session2, systemPreferences: systemPreferences2 } = ocElectron360;
 
 import { hostname as hostname2, release as release8 } from "os";
 import { execFile as ocExecFile } from "child_process";
