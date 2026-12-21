@@ -4223,6 +4223,20 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         output2.appendLine(`[skills] ${error2 instanceof Error ? error2.message : String(error2)}`);
       }
     }
+    // blueprint-2.0: 蓝图节点原生协作工具（propose_nodes 摆灰节点方案、pass_note 节点间递纸条唤醒），不受节点只读限制
+    if (bpTurn?.customTools?.length && !(codeWorktree || textMerge)) {
+      for (const bpTool of bpTurn.customTools) {
+        const bpToolName = bpTool?.definition?.name;
+        if (!bpToolName || typeof bpTool.execute !== "function") continue;
+        if (bpTurn.allowTool && !bpTurn.allowTool(bpToolName)) continue;
+        const bpDef = { ...bpTool.definition, alwaysLoad: true };
+        const existingDefIdx = ocCustomTools.definitions.findIndex((d) => d.name === bpToolName);
+        if (existingDefIdx >= 0) ocCustomTools.definitions[existingDefIdx] = bpDef;
+        else ocCustomTools.definitions.push(bpDef);
+        ocCustomTools.executors.set(bpToolName, (args, cancellationToken) => bpTool.execute(args, { token: cancellationToken, stream, rawStream }));
+        if (!allowedTools.includes(bpToolName)) allowedTools.push(bpToolName);
+      }
+    }
     const ocPermissionNote = (ocPermission.mode === "fullAuto" ? "\n\nPermission mode (set by the user in the chat panel): FULL-AUTO. The user is not watching and will review the work later. Tool calls are pre-approved except tools the user set to ask/deny individually. Questions are NOT shown for input: every question you ask (vscode_askQuestions or bridge_ask_user) is answered automatically with your recommended option. Therefore every question MUST include exactly one recommended option (recommended: true / recommended_option_id) that you would genuinely choose, with a short reason, and free-text questions should include your recommended answer. Prefer making reasonable decisions yourself instead of asking; continue working after the automatic answer." : "") + (ocPermission.mode === "readonly" ? "\n\nPermission mode (set by the user in the chat panel): READ-ONLY. Only read-only tools and tools the user explicitly allowed are available in this turn. Do not try to modify files, run terminal commands or call write tools unless such a tool is listed; describe the changes you would make instead." : "") + (ocDeniedTools.length ? `\n\nTools disabled by the user's permission settings for this turn: ${ocDeniedTools.slice(0, 30).join(", ")}${ocDeniedTools.length > 30 ? ` and ${ocDeniedTools.length - 30} more` : ""}. Do not try to work around them (for example through bridge_batch, terminal commands or another tool); say what you would have done instead.` : "");
     const ocHasSkydiveRef = Array.isArray(request?.references) && request.references.some((r) => {
       const nm = String(r?.name || r?.id || "");

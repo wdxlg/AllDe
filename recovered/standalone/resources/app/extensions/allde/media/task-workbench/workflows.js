@@ -90,9 +90,8 @@ function applyPage(page, initial = false) {
   const f = page?.focus, fresh = f && f.at > lastFocusAt;
   if (!initial && !fresh) return;
   if (fresh) lastFocusAt = f.at;
-  // Never load a saved conversation (including its terminal cards) only to
-  // discard it on receipt of a newer, explicit canvas command.
-  if (fresh ? f.kind !== 'blueprint' : saved.replay) switchPage(true, fresh && f.key ? f : null);
+  // Always open Blueprint canvas unless an explicit non-blueprint runGraph focus was requested.
+  if (fresh && f.kind !== 'blueprint') switchPage(true, f.key ? f : null);
   else if ($('bp-app').hidden) switchPage(false);
   else persist();
 }
@@ -1653,6 +1652,7 @@ function switchPage(replay, focus) {
   else board?.show();
 }
 $('bp-tab').onclick = () => switchPage(false);
+if ($('bp-back-canvas')) $('bp-back-canvas').onclick = () => switchPage(false);
 $('bp-replay').onclick = () => {
   if (!$('rg-replay').hidden) { sourceButton.click(); return; }
   const key = board?.activeProject(); switchPage(true, key ? { kind: 'blueprint', key } : null);

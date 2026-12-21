@@ -624,7 +624,7 @@ CommandsRegistry.registerCommand("allde.chat.blueprintNodeSession", async (acces
     }
     disposeBlueprintNodeSession(spec.key);
     if (spec.recreate && spec.root) {
-      const fresh = await ensureBlueprintNodeSession(accessor, { ...spec, serializedData: void 0 });
+      const fresh = await ensureBlueprintNodeSession(accessor, { ...spec, serializedData: spec.serializedData });
       for (const host of blueprintEditors.values()) host.rebindResetNode(spec.key, fresh);
       return { resource: fresh.resource };
     }
