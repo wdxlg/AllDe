@@ -10,19 +10,29 @@
 		<link rel="modulepreload" href="__WB_JS_URL__" fetchpriority="high">
 		<link rel="stylesheet" href="__WB_CSS_URL__">
 		<!-- __OC_PRELOAD__ -->
-		<style>html, body { background: #1f1f1f; margin: 0; height: 100%; overflow: hidden; }
-#oc-boot-splash { position: fixed; inset: 0; z-index: 99999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #1f1f1f; color: #b8bcc4; font: 13px system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; transition: opacity .15s ease; }
+		<style>html, body { background: #090d16; margin: 0; height: 100%; overflow: hidden; }
+#oc-boot-splash {
+	position: fixed; inset: 0; z-index: 99999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+	background: radial-gradient(620px 380px at 20% 18%, rgba(56,189,248,.11), transparent 65%), radial-gradient(560px 380px at 82% 84%, rgba(37,99,235,.13), transparent 68%), #090d16;
+	color: #cbd5e1; font: 13.5px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; transition: opacity .2s ease;
+}
 #oc-boot-splash.done { opacity: 0; pointer-events: none; }
-#oc-boot-splash .message { max-width: 85vw; overflow-wrap: anywhere; }
-#oc-boot-splash a, #oc-boot-splash button { font: inherit; color: #6cbaff; background: none; border: none; cursor: pointer; text-decoration: underline; }
+#oc-boot-splash .brand-mark { display: flex; align-items: center; gap: 10px; margin-bottom: 2px; }
+#oc-boot-splash .brand-mark img { width: 28px; height: 28px; border-radius: 7px; }
+#oc-boot-splash .brand-mark span { font-size: 16px; font-weight: 600; color: #f8fafc; letter-spacing: -.01em; }
+#oc-boot-splash .message { max-width: 85vw; overflow-wrap: anywhere; color: #94a3b8; }
+#oc-boot-splash a, #oc-boot-splash button { font: inherit; color: #7dd3fc; background: rgba(56,189,248,.1); border: 1px solid rgba(56,189,248,.25); border-radius: 8px; padding: 6px 14px; cursor: pointer; text-decoration: none; }
+#oc-boot-splash a:hover, #oc-boot-splash button:hover { background: rgba(56,189,248,.18); }
 #oc-boot-splash.failed .sp, #oc-boot-splash:not(.failed):not(.slow) .recovery { display: none; }
-#oc-boot-splash .sp { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #35373d; border-top-color: #3794ff; animation: ocspin .75s linear infinite; }
+#oc-boot-splash .recovery { display: flex; gap: 10px; margin-top: 4px; }
+#oc-boot-splash .sp { width: 26px; height: 26px; border-radius: 50%; border: 2px solid rgba(148,163,184,.2); border-top-color: #38bdf8; animation: ocspin .75s linear infinite; }
 @keyframes ocspin { to { transform: rotate(360deg); } }</style>
 		<!-- __OC_BOOT_CONFIG__ -->
 	</head>
 	<body aria-label="">
 		<div id="oc-boot-splash" aria-live="polite">
-			<div class="sp"></div><div class="message">正在加载 AllDe…</div>
+			<div class="brand-mark"><img src="/favicon.ico" alt="" onerror="this.style.display='none'"><span>AllDe 云端工作台</span></div>
+			<div class="sp"></div><div class="message">正在加载工作台…</div>
 			<div class="recovery"><button type="button">重新加载</button> <a hidden href="/web/?lite=1">打开简化网页端</a></div>
 		</div>
 		<script>
@@ -30,12 +40,12 @@
 			(() => {
 				const splash = document.getElementById('oc-boot-splash');
 				splash.querySelector('button').onclick = () => location.reload();
-				if (window.__OC_BOOT_CONFIG__?._shim?.sameOriginWebviews) splash.querySelector('a').hidden = false;
+				if (window.__OC_BOOT_CONFIG__?._shim?.hasLiteWeb) splash.querySelector('a').hidden = false;
 				setTimeout(() => {
 					if (!splash.isConnected || splash.classList.contains('failed')) return;
 					splash.classList.add('slow');
 					const message = splash.querySelector('.message');
-					if (message.textContent === '正在加载 AllDe…') message.textContent = '加载时间较长，可以继续等待或重新加载。';
+					if (message.textContent === '正在加载工作台…') message.textContent = '首次加载资源较多，可以继续等待或点击重新加载。';
 				}, 15000);
 			})();
 		</script>

@@ -102,6 +102,7 @@ function activate(context) {
 					sourcesCount: Number(res.sourcesCount) || lastProxyAccel.sourcesCount || 1,
 					selectedNode: res.nodeName || lastProxyAccel.selectedNode || '',
 					selectedLatencyMs: Number(res.latencyMs) || 0,
+					selectedUploadBps: Number(res.uploadBps) || 0,
 					direct: Boolean(res.direct)
 				};
 			}

@@ -305,7 +305,7 @@ function windowConfig(query, proxied) {
 			remoteState,
 			platform: process.platform, arch: process.arch, node: process.versions.node,
 			commit: product.commit || '', serverCommit: sp.commit || '', serverToken: SERVER_TOKEN,
-			webviewPort: WVPORT, sameOriginWebviews: !!proxied || SAME_ORIGIN_WEBVIEWS, sigs: monitor.sigs(), folder,
+			webviewPort: WVPORT, sameOriginWebviews: !!proxied || SAME_ORIGIN_WEBVIEWS, hasLiteWeb: !!proxied, sigs: monitor.sigs(), folder,
 			customize: customize.load(),
 			assetUrls: assetUrls()
 		}
@@ -734,7 +734,7 @@ const preIndex = new Map(); // remote flag -> { key, html }
 function webviewIndexHtml(file, remote) {
 	const st = fs.statSync(file);
 	const cz = customize.load();
-	const key = st.size + ':' + st.mtimeMs + ':' + cz.hash;
+	const key = st.size + ':' + st.mtimeMs + ':' + cz.hash + ':httpwv2';
 	const c = preIndex.get(remote);
 	if (c && c.key === key) { return c.html; }
 	let html = fs.readFileSync(file, 'utf8');
@@ -743,7 +743,40 @@ function webviewIndexHtml(file, remote) {
 	const sc = remote && scripts.find((x) => x[1].includes(CHECK));
 	if (sc) {
 		const hash = (t) => "'sha256-" + require('crypto').createHash('sha256').update(t, 'utf8').digest('base64') + "'";
-		const body = sc[1].replace(CHECK, "hostname.startsWith(parentOriginHash + '.') || location.pathname.startsWith('/__webview/' + parentOriginHash + '/'))");
+		let body = sc[1].replace(CHECK, "hostname.startsWith(parentOriginHash + '.') || location.pathname.startsWith('/__webview/' + parentOriginHash + '/'))");
+		// Plain-HTTP non-localhost fallback (when serving directly over VPS IP without HTTPS):
+		// browsers disable navigator.serviceWorker and crypto.subtle outside secure contexts.
+		// In same-origin /__webview/ mode, bypass SW/crypto.subtle and route vscode-resource URLs
+		// through authenticated same-origin /__wv-res/<scheme>/<authority><path>.
+		if (SAME_ORIGIN_WEBVIEWS) {
+			body = body.replace(
+				"const disableServiceWorker = searchParams.has('disableServiceWorker');",
+				"const disableServiceWorker = searchParams.has('disableServiceWorker') || !navigator.serviceWorker;"
+			);
+			body = body.replace(
+				'if (!crypto.subtle) {',
+				"if (!crypto.subtle) { if (location.origin === parentOrigin && location.pathname.startsWith('/__webview/')) { return start(parentOrigin); }"
+			);
+			body = body.replace(
+				'const text = data.contents;',
+				[
+					'const __ocNoSw = !navigator.serviceWorker;',
+					'const __ocRba = searchParams.get(\'vscode-resource-base-authority\') || \'vscode-resource.vscode-cdn.net\';',
+					'const __ocEscRe = (s) => String(s || \'\').replace(/[.*+?^${}()|[\\]\\\\]/g, \'\\\\$&\');',
+					'const __ocResRe = __ocNoSw ? new RegExp(\'https://([a-z0-9-]+)\\\\+([^./\\\\s"\\\'<>)]*)\\\\.\' + __ocEscRe(__ocRba) + \'(/[^\\\\s"\\\'<>)]*)\', \'gi\') : null;',
+					'const __ocRwRes = (str) => __ocResRe ? String(str || \'\').replace(__ocResRe, (_, sch, auth, p) => location.origin + \'/__wv-res/\' + encodeURIComponent(sch) + \'/\' + encodeURIComponent(auth || \'_\') + p) : str;',
+					'const text = __ocNoSw ? __ocRwRes(data.contents) : data.contents;'
+				].join('\n\t\t\t')
+			);
+			body = body.replace(
+				'defaultScript.textContent = getVsCodeApiScript(options.allowMultipleAPIAcquire, data.state);',
+				'defaultScript.textContent = getVsCodeApiScript(options.allowMultipleAPIAcquire, data.state); if (__ocNoSw) { defaultScript.textContent += \'\\n;(function(){const rba=\'+JSON.stringify(__ocRba)+\',orig=location.origin;const re=new RegExp("https://([a-z0-9-]+)\\\\+([^./\\\\s\\\\"\\\'<>)]*)\\\\."+rba.replace(/[.*+?^${}()|[\\\\]\\\\\\\\]/g,"\\\\\\\\$&")+"(/[^\\\\s\\\\"\\\'<>)]*)","gi");const rw=v=>typeof v==="string"&&v.includes(rba)?v.replace(re,(_,s,a,p)=>orig+"/__wv-res/"+encodeURIComponent(s)+"/"+encodeURIComponent(a||"_")+p):v;const nf=window.fetch&&window.fetch.bind(window);if(nf)window.fetch=(i,o)=>nf(typeof i==="string"?rw(i):(i instanceof URL?rw(i.href):i),o);const sa=Element.prototype.setAttribute;Element.prototype.setAttribute=function(n,v){if(n==="src"||n==="href")v=rw(v);return sa.call(this,n,v);};for(const [C,p] of [[HTMLScriptElement,"src"],[HTMLImageElement,"src"],[HTMLLinkElement,"href"],[HTMLSourceElement,"src"],[HTMLMediaElement,"src"],[HTMLIFrameElement,"src"]]){const d=Object.getOwnPropertyDescriptor(C.prototype,p);if(d&&d.set)Object.defineProperty(C.prototype,p,{...d,set(v){d.set.call(this,rw(v));}});}})();\'; }'
+			);
+			body = body.replace(
+				"csp.setAttribute('content', newCsp);",
+				"let __ocCsp = newCsp; if (__ocNoSw) { const __ocWild = 'https://*.' + __ocRba; if (__ocCsp.includes(__ocWild)) { __ocCsp = __ocCsp.split(__ocWild).join(__ocWild + ' ' + location.origin); } else if (data.cspSource && __ocCsp.includes(data.cspSource)) { __ocCsp = __ocCsp.split(data.cspSource).join(data.cspSource + ' ' + location.origin); } else { __ocCsp = __ocCsp.replace(/((?:default|script|style|img|font|connect|media)-src\\s+)/gi, '$1' + location.origin + ' '); } } csp.setAttribute('content', __ocCsp);"
+			);
+		}
 		if (html.includes(hash(sc[1]))) { html = html.replace(sc[0], sc[0].replace(sc[1], () => body)).replace(hash(sc[1]), hash(body)); }
 	}
 	const before = html;
@@ -751,6 +784,32 @@ function webviewIndexHtml(file, remote) {
 	if (html === before && Object.keys(cz.webviews).length) { log('webview: customisation not applied to pre/index.html (script not recognised)'); }
 	preIndex.set(remote, { key, html });
 	return html;
+}
+function serveWebviewResource(req, res, rel) {
+	const parts = String(rel || '').split('/');
+	if (parts.length < 3) { res.writeHead(400); return res.end('bad resource'); }
+	const rawPath = '/' + parts.slice(2).join('/');
+	let dec = safeDecodeUri(rawPath);
+	if (dec === null || dec.includes('\0')) { res.writeHead(400); return res.end('bad path'); }
+	if (process.platform === 'win32' && /^\/[a-zA-Z]:/.test(dec)) { dec = dec.slice(1).replace(/\//g, '\\'); }
+	const filePath = path.resolve(dec);
+	const allowedRoots = [
+		APP,
+		path.join(HOME, 'extensions'),
+		path.join(HOME, 'local-ext'),
+		path.join(HOME, 'server'),
+		folderDefault(),
+		...(FOLDER_FIXED ? [FOLDER_FIXED] : []),
+		...(lastConfig && lastConfig._shim && lastConfig._shim.folder ? [lastConfig._shim.folder] : [])
+	].filter(Boolean);
+	const baseName = path.basename(filePath).toLowerCase();
+	if (baseName === 'web.key' || baseName === 'host.json' || baseName === 'sessions.json' || baseName === 'web-shim.json' || baseName === 'server-token') {
+		res.writeHead(403); return res.end('forbidden');
+	}
+	if (!allowedRoots.some((r) => within(r, filePath))) {
+		res.writeHead(403); return res.end('forbidden');
+	}
+	return sendFile(req, res, filePath, { 'Cross-Origin-Resource-Policy': 'cross-origin' });
 }
 function serveWebview(req, res, rel, remote) {
 	const dec = safeDecodeUri(rel);
@@ -767,34 +826,300 @@ function serveWebview(req, res, rel, remote) {
 
 // ---------- sign-in page ----------
 function loginPage(res, msg, status = 200) {
-	const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AllDe 登录</title><link rel="icon" href="/favicon.ico" type="image/x-icon">
-<style>html,body{height:100%;margin:0;background:#1f1f1f;color:#ccc;font:14px system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
-form{max-width:320px;margin:18vh auto 0;padding:24px;background:#252526;border:1px solid #333;border-radius:8px}
-h1{font-size:16px;font-weight:600;margin:0 0 16px;color:#eee}input{box-sizing:border-box;width:100%;padding:8px 10px;margin:0 0 12px;background:#1f1f1f;color:#eee;border:1px solid #3c3c3c;border-radius:4px;font-size:14px}
-button{width:100%;padding:8px;background:#0e639c;color:#fff;border:0;border-radius:4px;font-size:14px;cursor:pointer}p{color:#f48771;margin:0 0 12px;min-height:1em}</style></head>
-<body><form method="post" action="/__login"><h1>AllDe</h1><p>${msg || ''}</p><input type="password" name="password" autocomplete="current-password" placeholder="访问密码" autofocus><button type="submit">登录</button></form>
+	const safeMsg = String(msg || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+	const html = `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AllDe · 云端工作台登录</title>
+<link rel="icon" href="/favicon.ico" type="image/x-icon">
+<style>
+:root{
+  --bg:#090d16;
+  --card:rgba(16,22,35,.82);
+  --card-border:rgba(148,163,184,.16);
+  --text:#f1f5f9;
+  --muted:#94a3b8;
+  --subtle:#64748b;
+  --input-bg:rgba(9,13,22,.72);
+  --input-border:rgba(148,163,184,.2);
+  --accent:#38bdf8;
+  --accent-2:#2563eb;
+  --err:#fb7185;
+  --ok:#34d399;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+body{
+  display:flex;align-items:center;justify-content:center;padding:24px;overflow:hidden;position:relative;
+  background:
+    radial-gradient(640px 420px at 18% 15%, rgba(56,189,248,.13), transparent 65%),
+    radial-gradient(580px 420px at 84% 85%, rgba(37,99,235,.15), transparent 68%),
+    var(--bg);
+}
+body::before{
+  content:"";position:fixed;inset:0;pointer-events:none;
+  background-image:radial-gradient(rgba(148,163,184,.11) 1px, transparent 1px);
+  background-size:24px 24px;
+  mask-image:radial-gradient(circle at 50% 45%, rgba(0,0,0,.7), transparent 82%);
+  -webkit-mask-image:radial-gradient(circle at 50% 45%, rgba(0,0,0,.7), transparent 82%);
+}
+.shell{width:100%;max-width:410px;position:relative;z-index:1;animation:rise .36s cubic-bezier(.16,1,.3,1)}
+@keyframes rise{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+@keyframes shake{0%,100%{transform:translateX(0)}20%,60%{transform:translateX(-6px)}40%,80%{transform:translateX(6px)}}
+.card{
+  position:relative;padding:30px 28px 24px;border-radius:18px;
+  background:var(--card);
+  border:1px solid var(--card-border);
+  backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);
+  box-shadow:0 24px 64px rgba(0,0,0,.55),0 1px 0 rgba(255,255,255,.06) inset;
+}
+.card::before{
+  content:"";position:absolute;top:-1px;left:28px;right:28px;height:1px;
+  background:linear-gradient(90deg,transparent,rgba(56,189,248,.65),rgba(37,99,235,.65),transparent);
+}
+.brand{display:flex;align-items:center;gap:14px;margin-bottom:20px}
+.logo{
+  width:46px;height:46px;border-radius:13px;flex:0 0 46px;
+  display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(145deg,rgba(56,189,248,.18),rgba(37,99,235,.22));
+  border:1px solid rgba(56,189,248,.28);
+  box-shadow:0 8px 24px rgba(37,99,235,.22);
+  overflow:hidden;
+}
+.logo img{width:28px;height:28px;object-fit:contain;display:block}
+.brand-text{min-width:0;flex:1}
+.title-row{display:flex;align-items:center;gap:8px}
+h1{margin:0;font-size:20px;font-weight:700;letter-spacing:-.01em;color:#f8fafc}
+.badge{
+  font-size:11px;font-weight:600;letter-spacing:.04em;padding:2px 8px;border-radius:999px;
+  color:#7dd3fc;background:rgba(56,189,248,.12);border:1px solid rgba(56,189,248,.24);
+}
+.sub{margin:3px 0 0;font-size:12.5px;color:var(--muted)}
+.endpoint{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:8px 12px;margin-bottom:20px;border-radius:10px;
+  background:rgba(15,23,42,.58);border:1px solid rgba(148,163,184,.12);
+  font-size:12px;color:var(--muted);
+}
+.ep-left{display:flex;align-items:center;gap:8px;min-width:0}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px rgba(52,211,153,.18);flex:0 0 8px}
+.ep-host{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#cbd5e1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ep-tag{color:#34d399;font-weight:500;flex:0 0 auto}
+.field-label{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-size:12.5px;font-weight:500;color:#cbd5e1}
+.field-hint{font-size:11.5px;color:var(--subtle);font-weight:400}
+.input-wrap{
+  position:relative;display:flex;align-items:center;
+  background:var(--input-bg);border:1px solid var(--input-border);border-radius:11px;
+  transition:border-color .18s ease,box-shadow .18s ease,background .18s ease;
+}
+.input-wrap:focus-within{
+  border-color:rgba(56,189,248,.68);
+  box-shadow:0 0 0 3px rgba(56,189,248,.16);
+  background:rgba(9,13,22,.92);
+}
+.input-icon{
+  width:38px;display:flex;align-items:center;justify-content:center;color:var(--subtle);flex:0 0 38px;
+}
+input{
+  flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--text);
+  padding:12px 4px 12px 0;font-size:14px;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+input::placeholder{color:#475569;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.input-tools{display:flex;align-items:center;gap:2px;padding-right:6px;flex:0 0 auto}
+.tool-btn{
+  border:0;background:transparent;color:var(--muted);cursor:pointer;
+  height:30px;padding:0 8px;border-radius:7px;font-size:12px;
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;
+  transition:background .15s ease,color .15s ease;
+}
+.tool-btn:hover{background:rgba(148,163,184,.12);color:#f8fafc}
+.msg{
+  min-height:20px;margin:12px 0 14px;font-size:12.5px;display:flex;align-items:center;gap:6px;
+  color:var(--muted);transition:color .15s ease;
+}
+.msg:empty{margin:8px 0 10px;min-height:6px}
+.msg.is-err{
+  color:#fda4af;background:rgba(244,63,94,.11);border:1px solid rgba(244,63,94,.24);
+  padding:8px 11px;border-radius:9px;
+}
+.msg.is-info{color:#7dd3fc}
+.submit-btn{
+  width:100%;height:44px;border:0;border-radius:11px;cursor:pointer;
+  font-size:14.5px;font-weight:600;letter-spacing:.01em;color:#fff;
+  background:linear-gradient(135deg,var(--accent-2),#0284c7 60%,#0ea5e9);
+  box-shadow:0 10px 24px rgba(37,99,235,.32),0 1px 0 rgba(255,255,255,.18) inset;
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  transition:transform .14s ease,box-shadow .18s ease,filter .18s ease,opacity .18s ease;
+}
+.submit-btn:hover:not(:disabled){filter:brightness(1.07);box-shadow:0 14px 30px rgba(14,165,233,.36)}
+.submit-btn:active:not(:disabled){transform:translateY(1px)}
+.submit-btn:disabled{opacity:.72;cursor:wait}
+.spin{
+  width:15px;height:15px;border-radius:50%;
+  border:2px solid rgba(255,255,255,.32);border-top-color:#fff;
+  animation:sp .7s linear infinite;display:none;
+}
+.submit-btn.loading .spin{display:inline-block}
+@keyframes sp{to{transform:rotate(360deg)}}
+.foot{
+  margin-top:18px;padding-top:14px;border-top:1px solid rgba(148,163,184,.1);
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  font-size:11.5px;color:var(--subtle);
+}
+.foot-item{display:inline-flex;align-items:center;gap:5px}
+.shake{animation:shake .34s ease}
+@media (max-width:440px){.card{padding:24px 20px 20px}.foot{flex-direction:column;align-items:flex-start}}
+@media (prefers-reduced-motion:reduce){.shell,.shake,.spin{animation:none}}
+</style>
+</head>
+<body>
+<main class="shell">
+  <form class="card" id="loginForm" method="post" action="/__login" autocomplete="on">
+    <div class="brand">
+      <div class="logo">
+        <img src="/favicon.ico" alt="AllDe" onerror="this.style.display='none';this.nextElementSibling.style.display='block'">
+        <svg style="display:none" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#7dd3fc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+      </div>
+      <div class="brand-text">
+        <div class="title-row">
+          <h1>AllDe</h1>
+          <span class="badge">云端工作台</span>
+        </div>
+        <p class="sub">安全验证后进入完整桌面级云端 IDE</p>
+      </div>
+    </div>
+
+    <div class="endpoint">
+      <div class="ep-left">
+        <span class="dot"></span>
+        <span class="ep-host" id="epHost"></span>
+      </div>
+      <span class="ep-tag">在线就绪</span>
+    </div>
+
+    <label class="field-label" for="pwInput">
+      <span>访问口令</span>
+      <span class="field-hint">支持 48 位常驻口令</span>
+    </label>
+    <div class="input-wrap" id="inputWrap">
+      <span class="input-icon" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      </span>
+      <input id="pwInput" type="password" name="password" autocomplete="current-password" placeholder="粘贴访问口令或密码" autofocus required>
+      <div class="input-tools">
+        <button class="tool-btn" id="pasteBtn" type="button" title="粘贴剪贴板口令">粘贴</button>
+        <button class="tool-btn" id="eyeBtn" type="button" title="显示或隐藏口令" aria-label="显示或隐藏口令">
+          <svg id="eyeIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="msg${safeMsg ? ' is-err' : ''}" id="msgBox" role="alert">${safeMsg}</div>
+
+    <button class="submit-btn" id="submitBtn" type="submit">
+      <span class="spin" aria-hidden="true"></span>
+      <span id="btnLabel">进入工作台</span>
+    </button>
+
+    <div class="foot">
+      <span class="foot-item">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        <span>独立私密会话</span>
+      </span>
+      <span class="foot-item">服务器 24×7 常驻 · 关机不断连</span>
+    </div>
+  </form>
+</main>
 <script>/* hark-webacl */
-const form = document.querySelector('form'), message = form.querySelector('p'), button = form.querySelector('button');
+const form = document.getElementById('loginForm');
+const pw = document.getElementById('pwInput');
+const wrap = document.getElementById('inputWrap');
+const msg = document.getElementById('msgBox');
+const btn = document.getElementById('submitBtn');
+const btnLabel = document.getElementById('btnLabel');
+const eyeBtn = document.getElementById('eyeBtn');
+const pasteBtn = document.getElementById('pasteBtn');
+document.getElementById('epHost').textContent = location.host || location.hostname;
+
+function setMsg(text, kind) {
+  msg.textContent = text || '';
+  msg.className = 'msg' + (kind === 'err' ? ' is-err' : kind === 'info' ? ' is-info' : '');
+  if (kind === 'err') {
+    wrap.classList.remove('shake');
+    void wrap.offsetWidth;
+    wrap.classList.add('shake');
+  }
+}
+
+eyeBtn.addEventListener('click', () => {
+  const show = pw.type === 'password';
+  pw.type = show ? 'text' : 'password';
+  eyeBtn.style.color = show ? '#7dd3fc' : '';
+  pw.focus();
+});
+
+pasteBtn.addEventListener('click', async () => {
+  if (navigator.clipboard && navigator.clipboard.readText) {
+    try {
+      const txt = (await navigator.clipboard.readText()).trim();
+      if (txt) {
+        pw.value = txt;
+        setMsg('已粘贴口令，正在验证…', 'info');
+        form.requestSubmit ? form.requestSubmit() : btn.click();
+        return;
+      }
+    } catch {}
+  }
+  pw.focus();
+  setMsg('请直接按 Ctrl+V 粘贴口令', 'info');
+});
+
 form.addEventListener('submit', async e => {
   e.preventDefault();
-  if (button.disabled) return;
-  button.disabled = true; message.textContent = '正在登录…';
+  if (btn.disabled) return;
+  const val = pw.value.trim();
+  if (!val) { setMsg('请输入访问口令', 'err'); pw.focus(); return; }
+  btn.disabled = true;
+  btn.classList.add('loading');
+  btnLabel.textContent = '正在验证…';
+  setMsg('', '');
   const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 20000);
-  const init = { method: 'POST', credentials: 'same-origin', signal: controller.signal,
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({password:form.password.value}) };
+  const init = {
+    method: 'POST', credentials: 'same-origin', signal: controller.signal,
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ password: val })
+  };
   try {
     const result = await (await fetch('/__login', init)).json();
-    if (result.ok) { location.href = '/'; return; }
+    if (result.ok) {
+      btnLabel.textContent = '验证通过，正在进入…';
+      location.href = '/';
+      return;
+    }
     if (result.lite) {
       init.headers['X-OC-Web'] = '1';
       const lite = await fetch('/web/api/login', init);
       if (lite.ok) { location.href = '/web/?lite=1'; return; }
-      message.textContent = '登录简化网页端失败。'; return;
+      setMsg('登录简化网页端失败。', 'err');
+      return;
     }
-    message.textContent = result.error || '登录失败。';
-  } catch { message.textContent = controller.signal.aborted ? '登录超时，请重试。' : '连不上电脑，请检查连接后重试。'; }
-  finally { clearTimeout(timer); button.disabled = false; }
-});</script></body></html>`;
+    setMsg(result.error || '访问口令不正确，请核对后重试。', 'err');
+    pw.select();
+  } catch {
+    setMsg(controller.signal.aborted ? '连接超时，请稍后重试。' : '无法连接到服务器，请检查网络或服务状态。', 'err');
+  } finally {
+    clearTimeout(timer);
+    btn.disabled = false;
+    btn.classList.remove('loading');
+    if (btnLabel.textContent === '正在验证…') btnLabel.textContent = '进入工作台';
+  }
+});
+</script>
+</body>
+</html>`;
 	res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY' });
 	res.end(html);
 }
@@ -999,6 +1324,7 @@ function handle(req, res) {
 	}
 	if (p.startsWith('/__overlay/')) { const f = path.join(SHIM, 'overlay', p.slice(11)); return within(path.join(SHIM, 'overlay'), f) ? sendFile(req, res, f) : (res.writeHead(403), res.end()); }
 	if (p.startsWith('/__app/')) { return serveApp(req, res, p.slice(7)); }
+	if (p.startsWith('/__wv-res/')) { return serveWebviewResource(req, res, p.slice(10)); }
 	if (p.startsWith('/__webview/')) { return serveWebview(req, res, p.slice(11)); }
 	if (p.startsWith('/__vscode-file/')) {
 		// rewritten vscode-file://vscode-app/<abs path> (only files of the app build)

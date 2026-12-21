@@ -603,7 +603,7 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
     cloudActions.forEach((b) => { b.disabled = true; });
     if (action === 'envPush' || action === 'envPull' || action === 'backup' || action === 'restore') {
       $('syncLedger').textContent = '处理中…';
-    } else if (action && action.startsWith('resident')) {
+    } else if (action && action.startsWith('resident') && action !== 'residentOpen' && action !== 'residentCopyKey') {
       $('jobSummary').textContent = '正在执行…';
     }
     vscode.postMessage({
@@ -620,11 +620,12 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
     if (!event.data.profileId || event.data.profileId === lastState?.profileId) {
       const act = event.data.action || '';
       const txt = event.data.summary || '';
+      const errTxt = event.data.error || '';
       if (act === 'envPush' || act === 'envPull' || act === 'backup' || act === 'restore') {
-        $('syncLedger').textContent = txt;
+        $('syncLedger').textContent = errTxt || txt;
       } else if (act.startsWith('resident')) {
         if (txt) {
-          $('jobSummary').textContent = txt;
+          if (act !== 'residentOpen' && act !== 'residentCopyKey') $('jobSummary').textContent = txt;
           showNotice('ok', txt);
         }
       } else if (txt) {
@@ -1124,10 +1125,11 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
       if (rs.folder && document.activeElement !== $('resProjectDir')) $('resProjectDir').value = rs.folder;
       if (rs.origin && document.activeElement !== $('resHttpsOrigin')) $('resHttpsOrigin').value = rs.origin;
       const showUrl = rs.webUrl || defaultWebUrl;
-      if (rs.hasKey) {
-        $('resAccessKeyHint').value = showUrl ? (showUrl + ' （48 位口令已就绪）') : '48 位口令已就绪';
-      } else if (showUrl) {
+      if (showUrl) {
         $('resAccessKeyHint').value = showUrl;
+        $('resAccessKeyHint').title = rs.hasKey ? (showUrl + '（48 位口令已就绪）') : showUrl;
+      } else if (rs.hasKey) {
+        $('resAccessKeyHint').value = '48 位口令已就绪';
       }
     } else {
       $('resStatusTag').textContent = state.sshHost ? '待检测' : '未配置';
@@ -1493,14 +1495,18 @@ function createPanelController(vscode, handlers) {
 				if (msg.type === 'ready') await handlers.pushState();
 				else if (msg.type === 'continuity') {
 					let summary = '';
+					let errorText = '';
 					try {
 						summary = await handlers.continuity(msg);
 					} catch (cErr) {
-						const errTxt = '✖ ' + (cErr && cErr.message ? cErr.message : String(cErr));
-						post({ type: 'residentLog', line: errTxt });
-						post({ type: 'notice', kind: 'err', text: cErr && cErr.message ? cErr.message : String(cErr) });
+						const rawErr = cErr && cErr.message ? cErr.message : String(cErr);
+						errorText = '✖ ' + rawErr;
+						if (String(msg.action || '').startsWith('resident')) {
+							post({ type: 'residentLog', line: errorText });
+						}
+						post({ type: 'notice', kind: 'err', text: rawErr });
 					} finally {
-						post({ type: 'continuityDone', action: msg.action, summary, profileId: msg.profileId });
+						post({ type: 'continuityDone', action: msg.action, summary, error: errorText, profileId: msg.profileId });
 					}
 				}
 				else if (msg.type === 'selectProfile') await handlers.selectProfile(msg);
