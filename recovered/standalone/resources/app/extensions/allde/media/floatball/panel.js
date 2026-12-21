@@ -3255,9 +3255,14 @@
   // ---------- 展开 / 收起动画（球 ⇄ 面板双向锚点形变，无闪烁预置帧） ----------
   const app = $("app");
   panelViz = installPanelPerimeterViz(app);
-  let phase = "closed", epoch = 0, closeFallback = 0;
+  let phase = "closed", epoch = 0, closeFallback = 0, expandRaf1 = 0, expandRaf2 = 0;
+  function cancelExpandRaf() {
+    if (expandRaf1) { cancelAnimationFrame(expandRaf1); expandRaf1 = 0; }
+    if (expandRaf2) { cancelAnimationFrame(expandRaf2); expandRaf2 = 0; }
+  }
   function resetClosed() {
     cancelVoice();
+    cancelExpandRaf();
     epoch++; phase = "closed"; clearTimeout(closeFallback);
     app.inert = true; app.style.transition = "none"; app.classList.add("closed");
     void app.offsetWidth; app.style.transition = "";
@@ -3273,6 +3278,7 @@
   function collapse() {
     if (viewer) return viewer.hidePanel();
     if (phase === "closing" || phase === "closed") return;
+    cancelExpandRaf();
     const ticket = ++epoch; phase = "closing";
     fb?.panelClosing?.(); closeCtxm(); closeCx(); closeModelPicker();
     cancelVoice();
@@ -3280,8 +3286,10 @@
     closeFallback = setTimeout(() => endCollapse(ticket), reduceMotion() ? 0 : 210);
   }
   function expand(o, sendAck) {
-    if (phase === "open" || phase === "opening") { if (sendAck) fb?.openStaged?.(); return; }
+    const ackSeq = o && typeof o.seq === "number" ? o.seq : undefined;
+    if (phase === "open") { if (sendAck) fb?.openStaged?.(ackSeq); return; }
     const reverse = phase === "closing", ticket = ++epoch;
+    cancelExpandRaf();
     clearTimeout(closeFallback); phase = "opening"; app.inert = false;
     if (o) {
       app.style.setProperty("--ox", o.ox + "px"); app.style.setProperty("--oy", o.oy + "px");
@@ -3294,11 +3302,18 @@
       if (!app.contains(document.activeElement)) $("input").focus({ preventScroll: true });
       poll(true); loadState();
     };
-    if (reverse || reduceMotion()) { if (sendAck) fb?.openStaged?.(); app.style.transition = ""; reveal(); return; }
+    if (reverse || reduceMotion()) { if (sendAck) fb?.openStaged?.(ackSeq); app.style.transition = ""; reveal(); return; }
     app.style.transition = "none"; app.classList.add("closed"); void app.offsetWidth;
-    requestAnimationFrame(() => {
+    expandRaf1 = requestAnimationFrame(() => {
+      expandRaf1 = 0;
       if (ticket !== epoch) return;
-      app.style.transition = ""; if (sendAck) fb?.openStaged?.(); requestAnimationFrame(reveal);
+      app.style.transition = "";
+      expandRaf2 = requestAnimationFrame(() => {
+        expandRaf2 = 0;
+        if (ticket !== epoch) return;
+        if (sendAck) fb?.openStaged?.(ackSeq);
+        reveal();
+      });
     });
   }
   if (fb && !viewer) {

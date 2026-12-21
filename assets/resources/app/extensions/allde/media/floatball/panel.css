@@ -140,7 +140,8 @@ svg {
   --cx: clamp(var(--r), var(--ox, 50%), calc(100% - var(--r)));
   --cy: clamp(var(--r), var(--oy, 50%), calc(100% - var(--r)));
   transform-origin: var(--cx) var(--cy);
-  transform: none;
+  will-change: transform, opacity;
+  transform: translate3d(0, 0, 0) scale(1);
   opacity: 1;
   /* Negative inset retains the native-window shadow in the fully open state. */
   clip-path: inset(-14px round 12px);
@@ -149,7 +150,7 @@ svg {
 #app:hover { border-color: var(--border-hover); }
 #app.closed {
   clip-path: inset(calc(var(--cy) - var(--r)) calc(100% - var(--cx) - var(--r)) calc(100% - var(--cy) - var(--r)) calc(var(--cx) - var(--r)) round var(--r));
-  transform: scale(.985);
+  transform: translate3d(0, 0, 0) scale(.985);
   opacity: 0;
   pointer-events: none;
   transition: clip-path 180ms cubic-bezier(.34,0,.55,1), opacity 150ms ease-in, transform 180ms ease-in;

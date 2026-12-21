@@ -381,3 +381,61 @@ test("Layout Density is configured as a Settings option rather than a gear menu 
   assert.ok(wbContribZh["windowDensityLayout.default"], "zh-hans language pack must translate windowDensityLayout.default");
   assert.ok(wbContribZh["windowDensityLayout.compact"], "zh-hans language pack must translate windowDensityLayout.compact");
 });
+
+test("FloatBall animations eliminate hidden-window rAF stalls, double-appear races, blur-reopen menu bounce, and opacity clobbering", () => {
+  const mainFb = read("recovered/esm/006-main.js/allde-floatball.mjs");
+  const panelJs = read("recovered/standalone/resources/app/extensions/allde/media/floatball/panel.js");
+  const panelCss = read("assets/resources/app/extensions/allde/media/floatball/panel.css");
+
+  // 1. Validate all generated inline <script> blocks in ocfbBallHtml, ocfbMenuHtml, ocfbTipHtml, ocfbWaitHtml parse cleanly
+  const startIdx = mainFb.indexOf("var OCFB_PAD =");
+  const endIdx = mainFb.indexOf("var ocfbStarted = false;");
+  assert.ok(startIdx >= 0 && endIdx > startIdx, "failed to slice floatball HTML generators");
+  const snippet = mainFb.slice(startIdx, endIdx);
+  const sandbox = {
+    installRichEditor: function () { return { reset() {}, save() {} }; },
+    Buffer
+  };
+  vm.runInNewContext(
+    snippet +
+      "\nthis.ballHtml = ocfbBallHtml(2, null);" +
+      "\nthis.menuHtml = ocfbMenuHtml(2, null);" +
+      "\nthis.tipHtml = ocfbTipHtml(2, null);" +
+      "\nthis.waitHtml = ocfbWaitHtml(2, 'loading', null);",
+    sandbox
+  );
+  for (const [label, html] of [
+    ["ocfbBallHtml", sandbox.ballHtml],
+    ["ocfbMenuHtml", sandbox.menuHtml],
+    ["ocfbTipHtml", sandbox.tipHtml],
+    ["ocfbWaitHtml", sandbox.waitHtml]
+  ]) {
+    const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
+    assert.ok(scripts.length >= 1, `${label} must emit inline <script>`);
+    scripts.forEach((m, i) => {
+      assert.doesNotThrow(() => new vm.Script(m[1], { filename: `${label}#script${i + 1}` }), `${label} script #${i + 1} syntax error`);
+    });
+  }
+
+  // 2. Ball renderer uses ticket-guarded cancellable 2-rAF staging and ocfb:ensure-visible
+  assert.match(mainFb, /let motionTicket=0,appearTimer=0,appearRaf1=0,appearRaf2=0;/, "ball renderer must track cancellable motionTicket and rAF/timer handles");
+  assert.match(mainFb, /window\.ocfb\.on\("ocfb:ensure-visible"/, "ball renderer must handle ocfb:ensure-visible without re-staging .stage");
+  assert.match(mainFb, /ballStaged:\s*\(seq\)\s*=>\s*ipcRenderer\.send\("ocfb:ball-staged",\s*seq\)/, "preload must forward seq in ballStaged(seq)");
+  assert.match(mainFb, /openStaged:\s*\(seq\)\s*=>\s*ipcRenderer\.send\("ocfb:open-staged",\s*seq\)/, "preload must forward seq in openStaged(seq)");
+
+  // 3. Main-process state machine invariants
+  assert.doesNotMatch(mainFb, /if\s*\(!panelVisible\(\)\)\s*\{\s*panelOpening = false;\s*panelClosing = false;\s*\}/, "showBall must never clear panelClosing mid-collapse");
+  assert.match(mainFb, /const ballPendingShow = \(\) => !!\(ballShowTimer \|\| ballStageTimer \|\| ballOpening\);/, "main process must track ballPendingShow across staging");
+  assert.match(mainFb, /if\s*\(!st\.hidden && !ballPendingShow\(\) && !ballVisible\(\)\)\s*showBall\(\);/, "hidePanelNow must not double-trigger showBall while ball is already staging");
+  assert.match(mainFb, /if\s*\(b\.isVisible\(\) && !wasHiding && !wasOpening\)\s*\{[\s\S]*?ocfb:ensure-visible/, "showBall must not flash an already visible healthy ball with ocfb:appear");
+  assert.match(mainFb, /if\s*\(!ball\.isAlwaysOnTop\(\) \|\| why === "window"\)/, "healBall('window') must raise z-order without hide/reshow flicker");
+  assert.doesNotMatch(mainFb, /if\s*\(why === "window"\)\s*reshowBall\(\);/, "healBall('window') must not call reshowBall()");
+  assert.match(mainFb, /if\s*\(ballVisible\(\) && !capturing && Math\.abs\(ball\.getOpacity\(\) - cfg\.opacity\) > 0\.005\)\s*ball\.setOpacity\(cfg\.opacity\);/, "applyCfg must not override staging/hidden ball opacity");
+  assert.match(mainFb, /if\s*\(panelVisible\(\) && !capturing && Math\.abs\(panel\.getOpacity\(\) - cfg\.panelOpacity\) > 0\.005\)\s*panel\.setOpacity\(cfg\.panelOpacity\);/, "applyCfg must not override staging/hidden panel opacity");
+  assert.match(mainFb, /if\s*\(menuClosing \|\| Date\.now\(\) - menuBlurCloseAt < 260\)\s*return;/, "showMenu must suppress blur-then-reopen bounce when right-clicking ball to dismiss menu");
+
+  // 4. Panel renderer & CSS layer stability
+  assert.match(panelJs, /function cancelExpandRaf\(\)/, "panel.js must cancel pending expand rAFs on collapse/reset/re-expand");
+  assert.match(panelJs, /fb\?\.openStaged\?\.\(ackSeq\)/, "panel.js must pass ackSeq to openStaged");
+  assert.match(panelCss, /#app\s*\{[\s\S]*?will-change:\s*transform,\s*opacity;[\s\S]*?transform:\s*translate3d\(0,\s*0,\s*0\)\s*scale\(1\);/, "panel.css #app must maintain consistent 3D GPU compositing layer");
+});
