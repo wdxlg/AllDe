@@ -1344,7 +1344,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
         {label:'管理子代理…',run:()=>act('teamMoreCmd',{cmd:'manageSubagents'}).catch(()=>{})}
       ];
     };
-    tcMenu(anchor,buildItems(),{above:anchor.id==='tc-chip-sub'});
+    tcMenu(anchor,buildItems(),{above:false});
   }
 
   // ---------- 成员编辑（右侧常驻极简详情区） ----------
@@ -1682,7 +1682,6 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   /* session-cfg-20261127: 对话已开始（有消息）→ 它自己的配置；新对话 → 团队的外部配置（只影响之后的新对话） */
   const convStarted=ch=>{if(isSubCh(ch))return true;return (team().startedChannels||[]).includes(ch)||(team().chat||[]).some(m=>(m.channel||'group')===ch);};
   const sandboxOf=ch=>{const m=team().chatSandbox||{};if(convStarted(ch)){if(typeof m[ch]==='boolean')return m[ch];if(isSubCh(ch)){const s=subOfCh(ch);if(s?.channel&&typeof m[s.channel]==='boolean')return m[s.channel];}}return !!team().draft?.sandbox;};
-  const personaOf=ch=>{const lib=team().personas?.library||[];let id;const m=team().chatPersona||{};if(convStarted(ch)){id=m[ch];if(typeof id!=='string'&&isSubCh(ch)){const s=subOfCh(ch);if(s?.channel)id=m[s.channel];}}if(typeof id!=='string')id=team().personas?.draft||'';if(id==='__none__')id='';const hit=id?lib.find(x=>x.id===id):null;return {id:hit?id:'',name:hit?hit.name:'无'};};
   const baseName=p=>{const parts=String(p||'').split(/[\\/]/).filter(Boolean);return parts.length?parts[parts.length-1]:String(p||'');};
   const relTime=t=>{const d=Date.parse(t);if(!d)return '';const now=new Date(),x=new Date(d);if(x.toDateString()===now.toDateString())return x.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});const y=new Date(now);y.setDate(now.getDate()-1);if(x.toDateString()===y.toDateString())return '昨天';return (x.getMonth()+1)+'/'+x.getDate();};
   let convEdit=null,dmOpen=null,freshCh=null;
@@ -1805,14 +1804,6 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     pill.title=`当前对话上下文用量：${used.toLocaleString()} tokens${u.window?` / 窗口 ${u.window.toLocaleString()} (${pct}%)`:''}\n输入 ${fmtTok(u.input||0)} · 输出 ${fmtTok(u.output||0)}${u.cacheRead?` · 缓存命中 ${fmtTok(u.cacheRead)}`:''}\n点击立即压缩当前对话上下文 (/compact)`;
     pill.onclick=()=>act('teamMoreCmd',{cmd:'compactNow',channel},pill).catch(()=>{});
   }
-  function convSubagentsOf(ch){
-    const map=team().chatSubagents||{};
-    if(convStarted(ch)){
-      if(map[ch])return normalizeSubOptsFront(map[ch],true);
-      if(isSubCh(ch)){const s=subOfCh(ch);if(s?.channel&&map[s.channel])return normalizeSubOptsFront(map[s.channel],true);}
-    }
-    return normalizeSubOptsFront(team().draft?.subagents||{},true);
-  }
   function chipsHost(){let h=$('tc-sess-chips');if(h)return h;const bar=document.querySelector('#page-chat .tc-composer-bar');if(!bar)return null;h=el('span',null,'tc-sess-chips');h.id='tc-sess-chips';const grow=bar.querySelector(':scope > .tc-grow');if(grow)bar.insertBefore(h,grow);else bar.insertBefore(h,$('tc-send-group')||$('tc-send')||null);
     const ws=el('button',null,'tc-chip tc-chip-ws');ws.id='tc-chip-ws';ws.type='button';ws.setAttribute('aria-haspopup','menu');ws.onclick=e=>{e.stopPropagation();if(tcMenuRoot){tcMenuClose();return;}wsMenu(ws);};
     const pm=el('button',null,'tc-chip tc-chip-perm');pm.id='tc-chip-perm';pm.type='button';pm.setAttribute('aria-haspopup','menu');pm.onclick=e=>{e.stopPropagation();if(tcMenuRoot){tcMenuClose();return;}permMenu(pm);};
@@ -1894,9 +1885,6 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     try{const r=await act('teamTools',{channel});groups=r?.groups||[];paint();}catch(err){body.replaceChildren(el('div','读取工具失败：'+err.message,'tc-sys'));}
     sInp.focus();
   }
-  function personaMenu(anchor){const ch=channel,started=convStarted(ch),cur=personaOf(ch),lib=team().personas?.library||[];
-    const items=[{label:started?'只改这个对话':'新对话配置：不影响已有对话',disabled:true},'-',{label:'无（不加人设）',title:'不注入额外人设提示词',checked:!cur.id,run:()=>act('teamChatPersona',{channel:ch,id:''}).catch(()=>{})},...lib.map(x=>({label:x.name,checked:cur.id===x.id,run:()=>act('teamChatPersona',{channel:ch,id:x.id}).catch(()=>{})})),'-',{label:'管理人设…',run:()=>act('teamChatPersona',{channel:ch,manage:true,id:cur.id}).catch(()=>{})}];
-    tcMenu(anchor,items);}
   /* 页头的团队下拉：不用系统下拉框，改成同样的 VS Code 菜单 */
   {const sel=$('workspace');if(sel){sel.addEventListener('mousedown',e=>{if(e.button!==0)return;e.preventDefault();sel.focus();if(tcMenuRoot){tcMenuClose();return;}
       const items=[...sel.options].filter(o=>o.value!=='__tc_set').map(o=>{if(o.disabled)return'-';const isTeam=!o.value.startsWith('__');const it={label:o.textContent.replace(/^[＋⚙]\s*/,''),checked:isTeam?o.value===sel.value:undefined,title:o.title||'',run:()=>{sel.value=o.value;sel.dispatchEvent(new Event('change'));}};

@@ -43,7 +43,7 @@ export function registerAutomationWorkbench(context,bridge,output){
   const selected={rules:service.currentWorkspaceId(),collaboration:service.currentWorkspaceId(),persona:service.currentWorkspaceId()};
   const screens={rules:{viewType:'allde.rules',title:'规则中心',html:'rules.html',script:'rules.js'},collaboration:{viewType:'allde.collaboration',title:'团队协作',html:'collaboration.html',script:'collaboration.js'},persona:{viewType:'allde.personas',title:'人设库',html:'persona.html',script:'persona.js'}};
   const sharedActions=new Set(['refresh','selectWorkspace','addWorkspace']);
-  const pageActions={rules:new Set(['selectGlobal','selectChat','savePreset','deletePreset','bindWorkspace','clearWorkspaceRules','exportRules','saveLibraryRule','deleteLibraryRule','savePersonaPreset','deletePersonaPreset','previewRules']),persona:new Set(['savePersonaPreset','deletePersonaPreset','setSurfacePersona']),collaboration:new Set(['pickModelShared','modelConfigShared','teamOpenPeerSession','teamInteractionRespond','teamChatPermRule','teamChatSubagents','teamSlashList','teamReadImage','teamOpenDiff','teamSteer','teamContinueTurn','teamMsgAction','teamMoreCmd','teamChatPersona','teamThreadNew','teamThreadRename','teamThreadDelete','teamCreate','teamRename','teamRemove','teamSetRoot','teamChatRoot','teamChatPerm','teamSandbox','teamRevealRoot','teamPermScope','teamSubView','teamSubSend','teamSubStop','teamOpenChat','teamVoice','teamVoiceMenu','teamTools','teamToolsSet','teamAttachContext','teamCtxState','teamCtxSearch','teamCtxPick','teamCtxRead','saveEmployee','setNativeTaskReviewRequired','resumeNative','openTaskDiff','previewLocalMerge','confirmLocalMerge','mergeTaskFiles','cleanupWorktrees','refreshCatalog','saveRole','startNative','confirmTask','cancelTask','teamLayout','teamEdge','teamDeleteMember','teamSend','teamStop','teamClearChat','teamMemberSettings','teamMemberAvatar','teamDeleteSubagent','teamEdges','teamRules','teamMode','portProvider','portProviderMove','portProviderDelete','portFeed','portUnfeed','portFeedMode','portBoardClear','portBoardAdd','teamGroups','teamCollapse','portProviderFlags','portFeedVia'])};
+  const pageActions={rules:new Set(['selectGlobal','selectChat','savePreset','deletePreset','bindWorkspace','clearWorkspaceRules','exportRules','saveLibraryRule','deleteLibraryRule','savePersonaPreset','deletePersonaPreset','previewRules']),persona:new Set(['savePersonaPreset','deletePersonaPreset','setSurfacePersona']),collaboration:new Set(['pickModelShared','modelConfigShared','teamOpenPeerSession','teamInteractionRespond','teamChatPermRule','teamChatSubagents','teamSlashList','teamReadImage','teamOpenDiff','teamSteer','teamContinueTurn','teamMsgAction','teamMoreCmd','teamChatPersona','teamThreadNew','teamThreadRename','teamThreadDelete','teamCreate','teamRename','teamRemove','teamSetRoot','teamChatRoot','teamChatPerm','teamSandbox','teamRevealRoot','teamPermScope','teamSubView','teamSubSend','teamSubStop','teamOpenChat','teamVoice','teamVoiceMenu','teamTools','teamToolsSet','teamAttachContext','teamCtxState','teamCtxSearch','teamCtxPick','teamCtxRead','saveEmployee','setNativeTaskReviewRequired','resumeNative','openTaskDiff','previewLocalMerge','confirmLocalMerge','mergeTaskFiles','cleanupWorktrees','refreshCatalog','saveRole','startNative','confirmTask','cancelTask','teamLayout','teamEdge','teamDeleteMember','teamSend','teamStop','teamClearChat','teamMemberSettings','teamMemberAvatar','teamDeleteSubagent','teamEdges','teamRules','portProvider','portProviderMove','portProviderDelete','portFeed','portUnfeed','portFeedMode','portBoardClear','portBoardAdd','teamGroups','teamCollapse','portProviderFlags','portFeedVia'])};
   // member-custom: what the 成员 page / canvas 「更多」 panel offers (tool categories, MCP servers the host knows, confirm kinds, efforts).
   function memberCatalog(){let servers=[];try{servers=(bridge.externalMcpHealth?.()||[]).map(h=>({id:String(h.id),state:h.state||''})).filter(h=>/^[a-z0-9_-]{1,64}$/i.test(h.id));}catch{}return buildMemberCatalog(servers);}
   const snapshot=page=>{const base=service.snapshot(selected[page]);if(Array.isArray(base?.workspaces))base.workspaces=base.workspaces.filter(w=>!teamIsHome(w?.root));if(page==='rules'&&rulesRecentRoots&&Array.isArray(base?.workspaces))base.workspaces=base.workspaces.filter(w=>{try{return rulesRecentRoots.has(path.resolve(w.root).toLowerCase())||!!base.bindings?.[w.id];}catch{return false;}});const people=page==='collaboration'?staff.snapshot(selected[page]):null;if(people&&!people.error)people.employees=[...(people.employees||[]).map(normalizeLegacyChatMember),...tempMembers(people.employees)];if(people&&!people.error)for(const agent of base.agents){const employee=people.employees.find(item=>item.agentId===agent.id);if(employee){agent.employeeId=employee.id;agent.roleId=employee.roleId;}}const modelGroups=page==='rules'?(()=>{try{const list=context.globalState.get('allde.modelGroups.v1');return Array.isArray(list)?list.filter(g=>g&&typeof g.id==='string').map(g=>({id:g.id,name:String(g.alias||g.name||g.id)})):[];}catch{return [];}})():undefined;return {...base,nativeWorkers:workers.snapshot(),routingCatalog:workers.catalog,staff:people,team:people&&!people.error?teamSnapshot(selected[page]):null,page,...(page==='collaboration'?{teamCaps:ocTeamCaps,memberCatalog:memberCatalog(),teams:teamsList(),teamId:selected[page]}:{}),...(modelGroups?{modelGroups}:{})};}; // AllDe p31: 把语音/MCP 可用状态带给协作页面
@@ -1027,58 +1027,8 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
     }}finally{rt.wake=[];rt.tick=null;let ocStopped=true;try{ocStopped=cts.token.isCancellationRequested;}catch{}/* hark-r4-20261129: 收尾保存失败（文件被占用等）也必须解除忙碌、释放租约，否则团队一直卡在「回复中」 */try{const v=teamLoad(id);let fix=false;for(const s of v.subagents)if(s.status==='running'||s.status==='queued'){s.status='idle';s.finishedAt=Date.now();subScheduleCleanup(id,s.id);fix=true;}if(fix)teamSave(id,v);}catch(error){try{output.appendLine('[team] 结束时保存失败：'+error.message);}catch{}}finally{teamBusy.delete(id);teamCancel.delete(id);teamLeaseDrop(id);try{cts.dispose();}catch{}try{postAll();}catch{}if(!ocStopped&&!globalThis.__ocUpdatingShutdown)void ocOsNotify('团队协作回复已完成','「'+ocTeamName(id)+'」这一轮回复已结束。','info');}}
   }
 
-  // ===== 多员竞优 / 全员发言模式（群聊里不 @ 人时） =====
-  function teamChair(team,ids){const F=e=>ids.includes(teamEndKey(e,'from'))?teamEndKey(e,'from'):e.from,T=e=>ids.includes(teamEndKey(e,'to'))?teamEndKey(e,'to'):e.to;const mg=team.edges.filter(e=>e.type==='manage'&&F(e)!==T(e)),managed=new Set(mg.map(T));const top=ids.filter(x=>!managed.has(x)&&mg.some(e=>F(e)===x));if(top.length)return top[0];const pos=Object.fromEntries(ids.map(x=>[x,teamMemberPos(team,x)]));return ids.slice().sort((a,b)=>(pos[a]?.y??0)-(pos[b]?.y??0)||(pos[a]?.x??0)-(pos[b]?.x??0))[0];}
-  // 同一份聊天快照，所有人同时独立回答；每个回答一到就交给 onReply
-  async function teamParallel(id,channel,ids,cts,label,extra,snap,members,onReply,stat){const list=ids.map(x=>members.find(m=>m.id===x)).filter(Boolean);let left=list.length;const busy=()=>{teamBusy.set(id,{memberId:null,name:label+'（还剩 '+left+' 人）',channel});postAll();};busy();
-    const out=await Promise.all(list.map(async m=>{let reply='';if(stat)stat.calls++;try{reply=await teamAsk(m,members,snap,channel,cts,false,extra)||'';}catch(error){if(!cts.token.isCancellationRequested)(sysMsg(id,channel,m.name+' 回复失败：'+error.message),void ocOsNotify('团队协作：'+m.name+' 回复失败',error.message,'error'));}left--;if(reply&&!cts.token.isCancellationRequested)onReply(m,reply);if(!cts.token.isCancellationRequested)busy();return {member:m,reply};}));
-    return out.filter(x=>x.reply);}
-  async function teamAfterReply(id,member,reply,channel,members,anyTarget,limit){const rel=teamAgentRelations(teamLoad(id),member);let n=0;
-    for(const line of reply.split(/\r?\n/)){const b=line.match(/^\s*#受阻\s*(.+)$/);if(b){const why=b[1].trim().slice(0,300);sysMsg(id,channel,'⚠ '+member.name+' 卡住了，需要你处理：'+why);void ocOsNotify('团队协作：'+member.name+' 卡住了',String(why),'warning');continue;}
-      const m=line.match(TASK_LINE);if(!m)continue;const target=teamAgentByName(members,m[1]);if(!target)continue;
-      if(!anyTarget&&target.id!==member.id&&!rel.down.includes(target.id)){sysMsg(id,channel,member.name+' 不是 '+target.name+' 的上级，不能派任务。');continue;}
-      if(n++>=limit){sysMsg(id,channel,'竞优合成只派一个执行者，多余的任务「'+m[2].trim()+'」已忽略。');continue;}
-      await teamCreateTask(id,target,m[2].trim(),m[3].trim(),member.id,channel);}}
   function teamStart(id,channel){if(teamBusy.get(id))throw Error('团队还在回复上一条消息，请稍等或点「停止」。');teamLeaseTake(id,channel);const cts=new vscode.CancellationTokenSource();teamCancel.set(id,cts);return cts;}
   function teamEnd(id,cts){teamBusy.delete(id);teamCancel.delete(id);teamLeaseDrop(id);try{cts.dispose();}catch{}try{postAll();}catch{}}
-  const ocNorm=s=>String(s||'').replace(/\s+/g,' ').trim(),ocAllSame=list=>list.length>1&&list.every(a=>ocNorm(a.reply)===ocNorm(list[0].reply));
-  // 多员竞优（2 步极速合成）：全体并行独立提案 → 组长单轮取长补短输出最终结论（省去 N×N 匿名互评与无限轮次死循环）
-  async function teamBest(id,channel,ids){const cts=teamStart(id,channel),F={fold:'best:'+Date.now(),foldLabel:'竞优提案'},L=i=>String.fromCharCode(65+i),stat={calls:0};
-    try{const snap=teamLoad(id),members=teamAgents(id,snap).filter(m=>m.onBoard);
-      const s1='【多员竞优 · 第一步 · 独立提案】全体成员同时、各自独立给出完整方案、答案或实现思路（这一步你看不到别人的回答）。\n请直接输出你的最佳方案，并简要点明核心优势与潜在风险。不要 @ 别人，不要派异步任务。';
-      const answers=await teamParallel(id,channel,ids,cts,'竞优·并行提案',s1,snap,members,(m,r)=>teamPush(id,{from:m.id,kind:'chat',text:'【独立提案】\n'+r,channel,to:[],...F}),stat);
-      if(cts.token.isCancellationRequested||!answers.length)return;
-      if(answers.length===1){const a=answers[0];teamPush(id,{from:a.member.id,kind:'chat',text:a.reply,channel,to:[],verdict:true});await teamAfterReply(id,a.member,a.reply,channel,members,true,1);return;}
-      const synth=members.find(m=>m.id===teamChair(snap,ids))||answers[0].member;
-      if(ocAllSame(answers)){stat.note='（全体 '+answers.length+' 份提案一致，已跳过合成）';const a=answers.find(x=>x.member.id===synth.id)||answers[0];teamPush(id,{from:a.member.id,kind:'chat',text:a.reply.trim(),channel,to:[],verdict:true});await teamAfterReply(id,a.member,a.reply,channel,members,true,1);return;}
-      teamBusy.set(id,{memberId:synth.id,name:synth.name+'（综合定稿）',channel});postAll();
-      const s2='【多员竞优 · 第二步 · 综合定稿】你负责综合所有成员的独立提案，取各方案长处、修正漏洞，输出一份完整、可直接使用的最终版本（不要按票数盲从，独到且正确的见解必须采纳）。\n若需落地修改项目代码，可直接调用工具或调用 `team_assign` 派给唯一执行者。\n\n'+answers.map((a,i)=>`${a.member.name}（提案 ${L(i)}）：\n${a.reply}`).join('\n\n');
-      let final='';stat.calls++;try{final=await teamAsk(synth,members,snap,channel,cts,false,s2)||'';}catch(error){if(!cts.token.isCancellationRequested)sysMsg(id,channel,synth.name+' 综合定稿失败：'+error.message);return;}
-      if(!final||cts.token.isCancellationRequested)return;
-      teamPush(id,{from:synth.id,kind:'chat',text:final,channel,to:[],verdict:true});
-      await teamAfterReply(id,synth,final,channel,members,true,1);
-    }catch(error){if(!cts.token.isCancellationRequested)sysMsg(id,channel,'竞优中断：'+error.message);}finally{try{if(stat.calls)sysMsg(id,channel,'本轮调用模型 '+stat.calls+' 次'+(stat.note||'')+(cts.token.isCancellationRequested?'（已停止）':''));}catch{}teamEnd(id,cts);}}
-  async function teamAll(id,channel,ids){const cts=teamStart(id,channel);
-    try{const snap=teamLoad(id),members=teamAgents(id,snap).filter(m=>m.onBoard),skip=r=>/^\s*#跳过\s*$/.test(r);
-      const extra='【全员发言】用户这条消息没有 @ 任何人，全体成员同时各自从自身岗位视角简要发言；没有要补充的，只回复「#跳过」。';
-      const res=await teamParallel(id,channel,ids,cts,'全员发言',extra,snap,members,(m,r)=>{if(!skip(r))teamPush(id,{from:m.id,kind:'chat',text:r,channel,to:[]});});
-      for(const r of res)if(!skip(r.reply)&&!cts.token.isCancellationRequested)await teamAfterReply(id,r.member,r.reply,channel,members,false,99);
-    }finally{teamEnd(id,cts);}}
-  // 兼容旧配置 mode==='council'：收敛为单轮并行观点 + 主席定稿（不再无限轮次互评死循环）
-  async function teamCouncil(id,channel,ids){const cts=teamStart(id,channel),F={fold:'council:'+Date.now(),foldLabel:'合议观点'},L=i=>String.fromCharCode(65+i),stat={calls:0};
-    try{const snap=teamLoad(id),members=teamAgents(id,snap).filter(m=>m.onBoard),chair=members.find(m=>m.id===teamChair(snap,ids))||members[0];
-      const s1='【合议 · 并行陈述】全体成员同时从各自专业视角独立陈述结论、依据与潜在风险（这一步看不到别人发言）。不要 @ 别人，不要派任务。';
-      const answers=await teamParallel(id,channel,ids,cts,'合议·并行陈述',s1,snap,members,(m,r)=>teamPush(id,{from:m.id,kind:'chat',text:'【独立观点】\n'+r,channel,to:[],...F}),stat);
-      if(cts.token.isCancellationRequested||!answers.length)return;
-      if(answers.length===1||ocAllSame(answers)){const a=(chair&&answers.find(x=>x.member.id===chair.id))||answers[0];teamPush(id,{from:a.member.id,kind:'chat',text:a.reply.trim(),channel,to:[],verdict:true});await teamAfterReply(id,a.member,a.reply,channel,members,true,1);return;}
-      if(!chair)return;
-      teamBusy.set(id,{memberId:chair.id,name:chair.name+'（主席定稿）',channel});postAll();
-      const s2='【合议 · 主席定稿】你是本次合议主席。请综合全体成员观点，归纳共识、裁决分歧、采纳正确的独到见解，直接给出最终结论与行动方案。\n\n'+answers.map((a,i)=>`${a.member.name}（观点 ${L(i)}）：\n${a.reply}`).join('\n\n');
-      let final='';stat.calls++;try{final=await teamAsk(chair,members,snap,channel,cts,false,s2)||'';}catch(error){if(!cts.token.isCancellationRequested)sysMsg(id,channel,'主席 '+chair.name+' 定稿失败：'+error.message);return;}
-      if(!final||cts.token.isCancellationRequested)return;
-      teamPush(id,{from:chair.id,kind:'chat',text:final,channel,to:[],verdict:true});
-      await teamAfterReply(id,chair,final,channel,members,true,1);
-    }finally{try{if(stat.calls)sysMsg(id,channel,'本轮调用模型 '+stat.calls+' 次'+(cts.token.isCancellationRequested?'（已停止）':''));}catch{}teamEnd(id,cts);}}
 
   // ===== @team：在原生 Chat 里和团队对话，复用 Chat 的输入框、附件、MCP 工具、语音、Markdown 渲染、停止 =====
   // ===== 审批放进对应的聊天：用一个内部工具触发原生 Chat 的行内确认（没有聊天上下文时才回退到弹窗） =====
@@ -1510,7 +1460,6 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
           if(!targets.length){const pos=Object.fromEntries(talk.map(m=>[m.id,teamMemberPos(team,m.id)]));const lead=talk.slice().sort((a,b)=>(pos[a.id]?.y??0)-(pos[b.id]?.y??0)||(pos[a.id]?.x??0)-(pos[b.id]?.x??0))[0];if(lead){leaders=[lead.id];targets=[lead.id];}}
           if(!targets.length)sysMsg(id,channel,members.length?'画布上没有可以对话的成员（外部 MCP 成员不能直接聊天）。':'画布上还没有成员。先在左侧画布双击添加成员，或切到「成员」页新建成员。');}
         if(targets.length)teamRun(id,channel,targets,!dmTarget&&mentionedByUser,!dmTarget&&mentionedByUser?targets.slice():leaders).catch(error=>sysMsg(id,channel,'对话中断：'+error.message));return {ok:true};}
-      case 'teamMode':{if(!['leader','all','council','best'].includes(input.mode))throw Error('未知模式。');const value=teamLoad(id);value.mode=input.mode;teamSave(id,value);postAll();return {ok:true};}
       case 'teamRules':{const value=teamLoad(id);value.rules=String(input.rules||'').slice(0,4000);teamSave(id,value);postAll();return {ok:true};}
       case 'teamStop':collabInteractions.cancelChannel(id,'');teamCancel.get(id)?.cancel();for(const c of subUserCts.get(id)||[])c.cancel();return {ok:true};
       case 'teamClearChat':{const value=teamLoad(id),channel=typeof input.channel==='string'?input.channel:'group';collabInteractions.cancelChannel(id,channel);const gone=new Set(value.chat.filter(m=>(m.channel||'group')===channel&&m.taskId).map(m=>m.taskId));value.chat=value.chat.filter(m=>(m.channel||'group')!==channel);for(const k of ['chatUsage','chatContextCheckpoints','chatCheckpoints'])if(value[k])delete value[k][channel];addTeamTombstone(value,'channels',channel);for(const t of gone)delete value.taskSeen[t];teamSave(id,value);return {ok:true};}
@@ -1709,7 +1658,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
             case 'setSurfacePersona':value=await service.setSurfacePersona(input.surface,input.personaId,input.expected_version);break;
             case 'previewRules':value=service.previewEffective(selected[page],input);break;
             case 'setNativeTaskReviewRequired':value=await service.setNativeTaskReviewRequired(input.required,input.expected_version);break;
-            case 'teamOpenPeerSession':case 'teamInteractionRespond':case 'teamChatPermRule':case 'teamChatSubagents':case 'teamSlashList':case 'teamReadImage':case 'teamOpenDiff':case 'teamSteer':case 'teamContinueTurn':case 'teamMsgAction':case 'teamMoreCmd':case 'teamLayout':case 'teamEdge':case 'teamEdges':case 'teamDeleteMember':case 'teamMode':case 'teamOpenChat':case 'teamVoice':case 'teamVoiceMenu':case 'teamTools':case 'teamToolsSet':case 'teamAttachContext':case 'teamCtxState':case 'teamCtxSearch':case 'teamCtxPick':case 'teamCtxRead':case 'teamChatRoot':case 'teamChatPerm':case 'teamChatPersona':case 'teamSandbox':case 'teamRevealRoot':case 'teamPermScope':case 'teamSend':case 'teamStop':case 'teamSubView':case 'teamSubSend':case 'teamSubStop':case 'teamClearChat':case 'teamThreadNew':case 'teamThreadRename':case 'teamThreadDelete':case 'teamMemberSettings':case 'teamMemberAvatar':case 'teamDeleteSubagent':case 'teamRules':case 'portProvider':case 'portProviderMove':case 'portProviderDelete':case 'portFeed':case 'portUnfeed':case 'portFeedMode':case 'portBoardClear':case 'portBoardAdd':case 'teamGroups':case 'teamCollapse':case 'portProviderFlags':case 'portFeedVia':value=await teamAction(message.action,input);break;
+            case 'teamOpenPeerSession':case 'teamInteractionRespond':case 'teamChatPermRule':case 'teamChatSubagents':case 'teamSlashList':case 'teamReadImage':case 'teamOpenDiff':case 'teamSteer':case 'teamContinueTurn':case 'teamMsgAction':case 'teamMoreCmd':case 'teamLayout':case 'teamEdge':case 'teamEdges':case 'teamDeleteMember':case 'teamOpenChat':case 'teamVoice':case 'teamVoiceMenu':case 'teamTools':case 'teamToolsSet':case 'teamAttachContext':case 'teamCtxState':case 'teamCtxSearch':case 'teamCtxPick':case 'teamCtxRead':case 'teamChatRoot':case 'teamChatPerm':case 'teamChatPersona':case 'teamSandbox':case 'teamRevealRoot':case 'teamPermScope':case 'teamSend':case 'teamStop':case 'teamSubView':case 'teamSubSend':case 'teamSubStop':case 'teamClearChat':case 'teamThreadNew':case 'teamThreadRename':case 'teamThreadDelete':case 'teamMemberSettings':case 'teamMemberAvatar':case 'teamDeleteSubagent':case 'teamRules':case 'portProvider':case 'portProviderMove':case 'portProviderDelete':case 'portFeed':case 'portUnfeed':case 'portFeedMode':case 'portBoardClear':case 'portBoardAdd':case 'teamGroups':case 'teamCollapse':case 'portProviderFlags':case 'portFeedVia':value=await teamAction(message.action,input);break;
             /* model-picker-unify-20261218: 协作页的模型选择改用工作台共享模型选择器（与 Chat 输入框同一个组件） */
             case 'pickModelShared':value=(await vscode.commands.executeCommand('allde.chat.pickModel',{
               webviewAnchor:input.webviewAnchor,current:input.current&&typeof input.current==='object'?input.current:undefined,
@@ -1986,25 +1935,16 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         if (mentioned.length) {
           runPromise = teamRun(id, ch, mentioned, false, mentioned.slice());
         } else if (talkOnBoard.length) {
-          const mode = teamLoad(id).mode;
-          if (mode !== 'leader') {
-            const apiIds = talkOnBoard.filter(m => m.kind === 'api').map(m => m.id);
-            if (apiIds.length) {
-              runPromise = (mode === 'council' ? teamCouncil : mode === 'best' ? teamBest : teamAll)(id, ch, apiIds);
-            }
+          const curTeam = teamLoad(id);
+          const EF = e => teamEndKey(e, 'from'), ET = e => teamEndKey(e, 'to');
+          const managed = new Set(curTeam.edges.filter(e => e.type === 'manage' && EF(e) !== ET(e)).map(ET));
+          let leaders = talkOnBoard.filter(m => !managed.has(m.id) && curTeam.edges.some(e => e.type === 'manage' && EF(e) === m.id && ET(e) !== m.id)).map(m => m.id);
+          if (!leaders.length) {
+            const pos = Object.fromEntries(talkOnBoard.map(m => [m.id, teamMemberPos(curTeam, m.id)]));
+            const lead = talkOnBoard.slice().sort((a, b) => (pos[a.id]?.y ?? 0) - (pos[b.id]?.y ?? 0) || (pos[a.id]?.x ?? 0) - (pos[b.id]?.x ?? 0))[0];
+            if (lead) leaders = [lead.id];
           }
-          if (!runPromise) {
-            const curTeam = teamLoad(id);
-            const EF = e => teamEndKey(e, 'from'), ET = e => teamEndKey(e, 'to');
-            const managed = new Set(curTeam.edges.filter(e => e.type === 'manage' && EF(e) !== ET(e)).map(ET));
-            let leaders = talkOnBoard.filter(m => !managed.has(m.id) && curTeam.edges.some(e => e.type === 'manage' && EF(e) === m.id && ET(e) !== m.id)).map(m => m.id);
-            if (!leaders.length) {
-              const pos = Object.fromEntries(talkOnBoard.map(m => [m.id, teamMemberPos(curTeam, m.id)]));
-              const lead = talkOnBoard.slice().sort((a, b) => (pos[a.id]?.y ?? 0) - (pos[b.id]?.y ?? 0) || (pos[a.id]?.x ?? 0) - (pos[b.id]?.x ?? 0))[0];
-              if (lead) leaders = [lead.id];
-            }
-            if (leaders.length) runPromise = teamRun(id, ch, leaders, false, leaders);
-          }
+          if (leaders.length) runPromise = teamRun(id, ch, leaders, false, leaders);
         } else {
           const fallbackMember = allMembers.find(m => m.enabled && m.kind === 'api' && m.model);
           if (fallbackMember) {

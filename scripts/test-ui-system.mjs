@@ -639,10 +639,17 @@ test("AllDe tooltips use Top-Layer popover and suppress behind open selects/menu
 test("collaboration chat removes redundant mode/review/popout/session-persona/session-subagent controls while preserving member-level settings", () => {
   const collabHtml = read("assets/resources/app/extensions/allde/media/task-workbench/collaboration.html");
   const collabJs = read("recovered/standalone/resources/app/extensions/allde/media/task-workbench/collaboration.js");
+  const collabCss = read("assets/resources/app/extensions/allde/media/task-workbench/collaboration-native.css");
+  const autoCss = read("assets/resources/app/extensions/allde/media/task-workbench/automation.css");
+  const workbenchMjs = read("recovered/shared/automation-workbench.mjs");
   const portsMjs = read("recovered/shared/collab-ports.mjs");
 
   assert.doesNotMatch(collabHtml, /id="tc-popout"/, "collaboration.html must remove the #tc-popout button (keeping @team backend intact)");
   assert.doesNotMatch(collabJs, /sel\.id='tc-mode'|cb\.id='tc-review-req'|sb\.id='tc-chip-sub'|pe\.id='tc-chip-persona'/, "collaboration.js must not inject removed mode, review-req, or session-level subagent/persona buttons");
+  assert.doesNotMatch(collabJs, /function personaMenu\b|function convSubagentsOf\b|function personaOf\b/, "collaboration.js must not keep dead session-level persona/subagent helper functions");
+  assert.doesNotMatch(workbenchMjs, /async function teamBest\b|async function teamAll\b|async function teamCouncil\b|case 'teamMode':/, "automation-workbench.mjs must completely delete dead reply-mode handlers and teamMode action");
+  assert.doesNotMatch(collabCss, /#tc-mode\b|#tc-popout::before|\.tc-chip-sub\.is-off/, "collaboration-native.css must not keep dead CSS selectors for removed controls");
+  assert.doesNotMatch(autoCss, /\.tc-mode-sel\b|\.tc-review-sw\b/, "automation.css must not keep dead CSS selectors for removed controls");
   const drawHeadFn = collabJs.slice(collabJs.indexOf("function drawChatHead()"), collabJs.indexOf("const PERM_MODES="));
   assert.doesNotMatch(drawHeadFn, /位成员/, "collaboration.js drawChatHead must not render the 'X 位成员' subtitle");
   assert.match(collabJs, /ws\.id='tc-chip-ws'[\s\S]*?pm\.id='tc-chip-perm'/, "collaboration.js must retain workspace and permission chips");
@@ -660,6 +667,11 @@ test("all AllDe voice surfaces unify onto local Voice Engine v2 with v2 upgrade,
   for (const [name, src] of [["workbench", wbStt], ["sessions", ssStt]]) {
     assert.match(src, /_getBackend\(\)\s*\{\s*return "nemo";\s*\}/, `${name} ChatSpeechToTextService must always route to AllDe local Voice Engine v2`);
     assert.match(src, /if \(harkSource !== "system"\)/, `${name} ChatSpeechToTextService must allow system-audio mode without a microphone`);
+    assert.doesNotMatch(src, /_startMaiSession|_cleanupWithLanguageModel|_getGitHubToken|_awaitVoiceConnected/, `${name} ChatSpeechToTextService must not retain dead MAI cloud voice or Copilot LLM cleanup code`);
+  }
+  assert.doesNotMatch(localMain, /module-0040\.mjs/, "localTranscriptionMain must not import unused Foundry Local ONNX LocalTranscriptionService");
+  for (const deadMod of ["module-0035.mjs", "module-0036.mjs", "module-0037.mjs", "module-0038.mjs", "module-0039.mjs", "module-0040.mjs"]) {
+    assert.ok(!fs.existsSync(path.join(ROOT, "recovered/esm/014-localTranscriptionMain.js", deadMod)), `dead Foundry Local module ${deadMod} must be deleted`);
   }
   assert.match(localMain, /stopLegacyOnPort/, "localTranscriptionMain must auto-upgrade legacy v1 ASR processes to v2");
   assert.match(localMain, /start-asr\.cmd/, "localTranscriptionMain must support start-asr.cmd fallback matching FloatBall");

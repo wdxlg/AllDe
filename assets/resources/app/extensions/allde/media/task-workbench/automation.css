@@ -2165,7 +2165,6 @@ body.tc-body .cv-actpage .ca-file:hover { text-decoration: underline; background
 .tc-rules-box { padding: 10px 14px; border-bottom: 1px solid var(--vscode-panel-border, var(--tc-line)); background: var(--vscode-sideBar-background, transparent); }
 .tc-rules-textarea { margin-top: 6px; width: 100%; box-sizing: border-box; }
 .tc-rules-actions { margin-top: 6px; display: flex; gap: 6px; justify-content: flex-end; }
-.tc-mode-sel { max-width: 150px; margin-right: 6px; background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); border: 1px solid var(--vscode-dropdown-border, transparent); border-radius: 4px; padding: 2px 4px; }
 
 .tc-md-hr { border: 0; border-top: 1px solid var(--vscode-widget-border, rgba(128,128,128,.35)); margin: 8px 0; }
 .tc-md-quote { margin: 6px 0; padding: 4px 10px; border-left: 3px solid var(--vscode-textBlockQuote-border, var(--vscode-focusBorder, #007fd4)); background: var(--vscode-textBlockQuote-background, color-mix(in srgb, var(--vscode-foreground) 5%, transparent)); color: var(--vscode-foreground); border-radius: 0 4px 4px 0; white-space: pre-wrap; }
@@ -2186,4 +2185,3 @@ body.tc-body .cv-actpage .ca-file:hover { text-decoration: underline; background
 .tc-md-img { display: block; max-width: min(420px, 100%); max-height: 280px; border-radius: 6px; border: 1px solid var(--vscode-widget-border, rgba(128,128,128,.3)); cursor: zoom-in; object-fit: contain; background: var(--vscode-editorWidget-background); }
 
 /* review-switch-20261210 */
-.tc-review-sw { display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; font-size: 12px; white-space: nowrap; cursor: pointer; }

@@ -182,7 +182,7 @@ html body.tc-body #page-chat .tc-chat-head .tc-ghost {
   height: 22px; min-height: 22px; padding: 0 6px; border: 0; border-radius: 5px; background: transparent; color: var(--nc-fg); font-size: 12px;
 }
 html body.tc-body #page-chat .tc-chat-head .tc-ghost:hover { background: var(--nc-tbhover); }
-html body.tc-body #page-chat .tc-chat-head select, html body.tc-body #page-chat #tc-mode {
+html body.tc-body #page-chat .tc-chat-head select {
   height: 22px !important; min-height: 22px; padding: 0 2px 0 6px !important; margin-right: 2px !important; box-sizing: border-box; border-radius: var(--nc-r-s) !important;
   font: 12px var(--vscode-font-family); background: var(--vscode-dropdown-background) !important; color: var(--vscode-dropdown-foreground) !important;
   border: 1px solid var(--vscode-dropdown-border, var(--nc-wline)) !important;
@@ -764,11 +764,7 @@ html body.tc-body.oc-rd #page-chat .tc-chat-head .tc-schip.s-speaking { border-c
 html body.tc-body.oc-rd #page-chat .tc-chat-head .tc-schip.s-blocked { border-color: color-mix(in srgb, var(--vscode-errorForeground) 60%, transparent); }
 html body.tc-body.oc-rd #page-chat .tc-chat-head .tc-schip.s-blocked .tc-schip-state { color: var(--vscode-errorForeground); }
 html body.tc-body.oc-rd #page-chat .tc-chat-head .tc-typing { font-size: var(--rd-meta); color: var(--rd-dim); white-space: nowrap; }
-/* 标题栏右侧：组长分派下拉 + 规则 / 清空 = 图标按钮 */
-html body.tc-body.oc-rd #page-chat .tc-chat-head #tc-mode {
-  height: 22px !important; max-width: 120px !important; margin: 0 2px 0 0 !important; padding: 0 6px !important; border-radius: 4px !important; font-size: 12px !important;
-  background: var(--vscode-dropdown-background) !important; color: var(--vscode-dropdown-foreground) !important; border: 1px solid var(--vscode-dropdown-border, var(--rd-line)) !important;
-}
+/* 标题栏右侧：规则 / 清空 = 图标按钮 */
 html body.tc-body.oc-rd #page-chat .tc-chat-head .tc-ghost {
   height: 22px; min-height: 22px; padding: 0 6px 0 4px; gap: 4px; border: 0; border-radius: 5px; background: transparent; color: var(--vscode-foreground); font-size: 12px;
 }
@@ -961,7 +957,6 @@ html body.tc-body.oc-rd #page-chat .tc-composer .tc-ibtn {
 html body.tc-body.oc-rd #page-chat .tc-composer .tc-ibtn > svg { display: none; }
 html body.tc-body.oc-rd #page-chat .tc-composer .tc-ibtn:hover { background: var(--rd-tbhover); color: var(--vscode-foreground); }
 html body.tc-body.oc-rd #page-chat #tc-attach::before { --ci: var(--ci-attach); }
-html body.tc-body.oc-rd #page-chat #tc-popout::before { --ci: var(--ci-link-external); }
 html body.tc-body.oc-rd #page-chat #tc-voice::before { --ci: var(--ci-mic); }
 html body.tc-body.oc-rd #page-chat .tc-sendbtn {
   width: 24px; height: 24px; min-width: 24px; padding: 0; margin-left: 2px; border: 0; border-radius: 5px; cursor: pointer;
@@ -2266,7 +2261,6 @@ html body.tc-body {
 }
 html body.tc-body .ci-subagent { --ci: var(--ci-subagent); }
 html body.tc-body .ci-tools { --ci: var(--ci-tools); }
-html body.tc-body .tc-chip-sub.is-off { opacity: .65; }
 html body.tc-body .tc-chip-tools.is-filtered { color: var(--vscode-textLink-foreground, #3794ff); }
 
 /* 顶栏 Token / 上下文用量胶囊 */
