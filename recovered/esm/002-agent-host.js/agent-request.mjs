@@ -100,15 +100,6 @@ function isGxPadExhaustionReply(content, reasoning = "") {
   const hasLimitTerm = /(?:超出|容量|预算|上限|截断|阻止|受阻|限制|无法|未能)/i.test(combined);
   return hasPadTerm && hasLimitTerm;
 }
-function normalizeGxReasoningEffort(model, rawEffort) {
-  if (!isGxModelId(model)) return rawEffort;
-  const trimmed = typeof rawEffort === "string" ? rawEffort.trim() : "";
-  const lower = trimmed.toLowerCase();
-  if ((lower === "t:persistent" || lower === "persistent" || lower === "disabled" || lower === "none") && /(?:astra|sol|gpt-6)/i.test(String(model ?? ""))) {
-    return "high";
-  }
-  return rawEffort;
-}
 function shouldProactivelySlimGxTools(_input2) {
   return false;
 }
@@ -255,4 +246,4 @@ function buildResponsesRequestBody(r, includeCacheKey = true) {
   };
 }
 
-export { resolveProviderCachePolicy, isGxModelId, isGxPadExhaustionReply, normalizeGxReasoningEffort, shouldProactivelySlimGxTools, promptToolsInstruction, toPromptToolMessages, buildAgentRequestHeaders, buildChatRequestBody, buildAnthropicRequestBody, buildResponsesRequestBody };
+export { resolveProviderCachePolicy, isGxModelId, isGxPadExhaustionReply, shouldProactivelySlimGxTools, promptToolsInstruction, toPromptToolMessages, buildAgentRequestHeaders, buildChatRequestBody, buildAnthropicRequestBody, buildResponsesRequestBody };

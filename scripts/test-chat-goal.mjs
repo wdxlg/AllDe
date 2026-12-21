@@ -1100,7 +1100,7 @@ test('gx/ model pad-capacity refusal recovers via focused step nudge while keepi
   });
   assert.equal(resProactive.status, 'completed');
   assert.equal(proactivePolicies[0], null, 't:persistent on gx/gpt-6.3-astra NEVER sends X-GX-Policy=slim_only');
-  assert.equal(JSON.parse(proactiveBodies[0])?.reasoning?.effort, 'high', 't:persistent on gx/gpt-6.3-astra promotes reasoning.effort to high to prevent zero-thinking degradation and pad refusal');
+  assert.equal(JSON.parse(proactiveBodies[0])?.reasoning?.effort, 't:persistent', 'preserves caller reasoningEffort untouched without overriding');
   assert.match(proactiveBodies[0], /GX early-abort protection remains enabled/, 'injects GX-preserving unblock reminder when history had prior pad-capacity refusal');
   gxSlimFallbackRoutes.clear();
 });

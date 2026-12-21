@@ -14,7 +14,7 @@ import { CONTEXT_EDIT_TOOL_NAME, createContextEditor } from "./agent-context-edi
 import { OC_TEXT_TOOL_PLACEHOLDER, ocTextToolCallResidue, ocStripTextToolCalls, ocRepeatLoopDetected } from "./agent-context.mjs";
 import { requireAssistantStreamEnd, waitForModelDependency } from "./model-dependency-wait.mjs";
 import { createContextCompactor } from "./agent-compaction.mjs";
-import { isGxModelId, isGxPadExhaustionReply, normalizeGxReasoningEffort, promptToolsInstruction, toPromptToolMessages, buildAgentRequestHeaders, buildChatRequestBody, buildAnthropicRequestBody, buildResponsesRequestBody } from "./agent-request.mjs";
+import { isGxModelId, isGxPadExhaustionReply, promptToolsInstruction, toPromptToolMessages, buildAgentRequestHeaders, buildChatRequestBody, buildAnthropicRequestBody, buildResponsesRequestBody } from "./agent-request.mjs";
 import { MAX_UNAVAILABLE_TOOL_ATTEMPTS, patchTargetPaths, toolFailureText, createToolCallExecutor } from "./agent-tool-exec.mjs";
 import { TOOL_SEARCH_TOOL_NAME, MAX_API_TOOLS, SUBAGENT_TOOL_NAME, SUBAGENT_FORK_TOOL_NAME, SEND_MESSAGE_TOOL_NAME, LIST_AGENTS_TOOL_NAME, WAIT_AGENT_TOOL_NAME, INTERRUPT_AGENT_TOOL_NAME, LIST_SUBAGENT_MODELS_TOOL_NAME, SUBAGENT_TOOL_NAMES, SUBAGENT_READ_TOOLS, SUBAGENT_INSTRUCTIONS, SUBAGENT_TOOL, subagentMaxDepthOf, subagentModelChoicesOf, buildAgentToolCatalog, subagentProfilesOf, callableAgentProfilesOf } from "./agent-tool-catalog.mjs";
 import { isToolSchemaRejection } from "./gemini-schema.mjs";
@@ -2019,9 +2019,8 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
   const thinking = deepSeek ? (input2.reasoningEffort === "none" ? "disabled" : (input2.thinking ?? "enabled")) : void 0;
   const deepSeekThinking = deepSeek && thinking === "enabled";
   const deepSeekReasoningEffort = deepSeekThinking ? input2.reasoningEffort ?? DEEPSEEK_DEFAULT_REASONING_EFFORT : void 0;
-  const effectiveInputEffort = normalizeGxReasoningEffort(input2.model, input2.reasoningEffort);
-  const responsesReasoningEffort = codex ? effectiveInputEffort ?? "medium" : openaiResponses && input2.thinking !== "disabled" ? effectiveInputEffort ?? "medium" : void 0;
-  const genericReasoningEffort = (!responses || autoProtocol) && !anthropic && !deepSeek && input2.thinking !== "disabled" ? effectiveInputEffort : void 0;
+  const responsesReasoningEffort = codex ? input2.reasoningEffort ?? "medium" : openaiResponses && input2.thinking !== "disabled" ? input2.reasoningEffort ?? "medium" : void 0;
+  const genericReasoningEffort = (!responses || autoProtocol) && !anthropic && !deepSeek && input2.thinking !== "disabled" ? input2.reasoningEffort : void 0;
   const codexServiceTier = codex && input2.serviceTier !== "default" ? input2.serviceTier : void 0;
   const anthropicMaxOutputTokens = boundedInteger(input2.maxOutputTokens, ANTHROPIC_DEFAULT_MAX_OUTPUT_TOKENS, 1, Number.MAX_SAFE_INTEGER);
   const anthropicReasoningEffort = anthropic && input2.thinking !== "disabled" && input2.reasoningEffort && input2.reasoningEffort !== "none" && input2.reasoningEffort !== "minimal" ? input2.reasoningEffort : void 0;
