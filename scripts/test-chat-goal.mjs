@@ -984,7 +984,7 @@ test('Ordinary tasks (BridgeTaskStore + normalizeBridgeAliases + bridge_batch) f
   assert.match(mod183, /name === "bridge_batch" && Array\.isArray\(args\?\.calls\)/, 'module-0183 must inject task identity into bridge_batch set_todos/update_plan sub-calls');
 });
 
-test('gx/ model pad budget exhaustion automatically switches route to X-GX-Policy=slim_only and completes Goal Mode without burning idle limit', async () => {
+test('gx/ model pad-capacity refusal recovers via focused step nudge while keeping GX early-abort protection intact', async () => {
   gxSlimFallbackRoutes.clear();
   const seenPolicies = [];
   let reqIdx = 0;
@@ -1045,13 +1045,13 @@ test('gx/ model pad budget exhaustion automatically switches route to X-GX-Polic
 
   assert.equal(res.status, 'completed');
   assert.equal(seenPolicies[0], null, 'initial request uses default gx policy');
-  assert.equal(seenPolicies[1], 'slim_only', 'retry immediately activates X-GX-Policy=slim_only');
-  assert.equal(seenPolicies[2], 'slim_only', 'subsequent steps preserve slim_only on that route');
+  assert.equal(seenPolicies[1], null, 'retry NEVER disables GX quota protection with slim_only');
+  assert.equal(seenPolicies[2], null, 'subsequent steps keep GX early-abort protection intact');
   assert.equal(goalEvents.at(-1)?.status, 'completed', 'goal completes without pausing on text refusal');
   gxSlimFallbackRoutes.clear();
 
-  // Also verify ea6defb3 exact phrasing ("无法在本轮输出容量内完成工具要求的强制传输填充" + thinking "**Can't fit pads**")
-  // AND proactive Step-1 slim_only when reasoningEffort="t:persistent" on astra or prior pad refusal in history!
+  // Verify t:persistent on gx/gpt-6.3-astra promotes reasoning.effort to 'high' (avoiding disabled zero-thinking & pad refusal)
+  // while keeping GX quota protection active (no X-GX-Policy=slim_only) and injecting unblock reminder when history had pad refusal!
   const proactivePolicies = [];
   let proactiveBodies = [];
   const resProactive = await runOpenAICompatibleAgent({
@@ -1099,8 +1099,9 @@ test('gx/ model pad budget exhaustion automatically switches route to X-GX-Polic
     }
   });
   assert.equal(resProactive.status, 'completed');
-  assert.equal(proactivePolicies[0], 'slim_only', 't:persistent on gx/gpt-6.3-astra sends X-GX-Policy=slim_only from Step 1 without wasting a refusal turn');
-  assert.match(proactiveBodies[0], /X-GX-Policy=slim_only/, 'injects unblock reminder when history had prior pad-capacity refusal');
+  assert.equal(proactivePolicies[0], null, 't:persistent on gx/gpt-6.3-astra NEVER sends X-GX-Policy=slim_only');
+  assert.equal(JSON.parse(proactiveBodies[0])?.reasoning?.effort, 'high', 't:persistent on gx/gpt-6.3-astra promotes reasoning.effort to high to prevent zero-thinking degradation and pad refusal');
+  assert.match(proactiveBodies[0], /GX early-abort protection remains enabled/, 'injects GX-preserving unblock reminder when history had prior pad-capacity refusal');
   gxSlimFallbackRoutes.clear();
 });
 

@@ -100,17 +100,16 @@ function isGxPadExhaustionReply(content, reasoning = "") {
   const hasLimitTerm = /(?:超出|容量|预算|上限|截断|阻止|受阻|限制|无法|未能)/i.test(combined);
   return hasPadTerm && hasLimitTerm;
 }
-function shouldProactivelySlimGxTools(input2) {
-  if (!isGxModelId(input2?.model)) return false;
-  const effort = String(input2?.reasoningEffort ?? "").trim().toLowerCase();
-  if ((effort === "t:persistent" || effort === "disabled" || effort === "none") && /(?:astra|gpt-6)/i.test(String(input2?.model ?? ""))) {
-    return true;
+function normalizeGxReasoningEffort(model, rawEffort) {
+  if (!isGxModelId(model)) return rawEffort;
+  const trimmed = typeof rawEffort === "string" ? rawEffort.trim() : "";
+  const lower = trimmed.toLowerCase();
+  if ((lower === "t:persistent" || lower === "persistent" || lower === "disabled" || lower === "none") && /(?:astra|sol|gpt-6)/i.test(String(model ?? ""))) {
+    return "high";
   }
-  const hist = Array.isArray(input2?.history) ? input2.history : [];
-  for (let i = hist.length - 1; i >= Math.max(0, hist.length - 10); i -= 1) {
-    const item = hist[i];
-    if (item?.role === "assistant" && isGxPadExhaustionReply(item.content, item.reasoning_content)) return true;
-  }
+  return rawEffort;
+}
+function shouldProactivelySlimGxTools(_input2) {
   return false;
 }
 function buildAgentRequestHeaders({ input2, codex, anthropic, promptCacheKey, gxPolicy }) {
@@ -164,9 +163,9 @@ function buildAgentRequestHeaders({ input2, codex, anthropic, promptCacheKey, gx
       headers["x-grok-conv-id"] = promptCacheKey;
     }
   }
-  const effectiveGxPolicy = gxPolicy || input2?.gxPolicy;
-  if (effectiveGxPolicy && !codex && !anthropic && isGxModelId(input2?.model)) {
-    headers["X-GX-Policy"] = String(effectiveGxPolicy);
+  const effectiveGxPolicy = String(gxPolicy || input2?.gxPolicy || "").trim().toLowerCase();
+  if ((effectiveGxPolicy === "shield_smart" || effectiveGxPolicy === "shield_tools_only") && !codex && !anthropic && isGxModelId(input2?.model)) {
+    headers["X-GX-Policy"] = effectiveGxPolicy;
   }
   // model-param-config-20261208: 参数配置的请求头
   if (input2.extraHeaders && typeof input2.extraHeaders === "object") for (const [k, v] of Object.entries(input2.extraHeaders)) if (!/^(content-type|content-length|accept|host|connection|transfer-encoding|x-allde-route|x-allde-quota-turn)$/i.test(k)) headers[k] = String(v);
@@ -256,4 +255,4 @@ function buildResponsesRequestBody(r, includeCacheKey = true) {
   };
 }
 
-export { resolveProviderCachePolicy, isGxModelId, isGxPadExhaustionReply, shouldProactivelySlimGxTools, promptToolsInstruction, toPromptToolMessages, buildAgentRequestHeaders, buildChatRequestBody, buildAnthropicRequestBody, buildResponsesRequestBody };
+export { resolveProviderCachePolicy, isGxModelId, isGxPadExhaustionReply, normalizeGxReasoningEffort, shouldProactivelySlimGxTools, promptToolsInstruction, toPromptToolMessages, buildAgentRequestHeaders, buildChatRequestBody, buildAnthropicRequestBody, buildResponsesRequestBody };
