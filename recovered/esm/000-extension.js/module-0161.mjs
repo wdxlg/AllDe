@@ -840,9 +840,9 @@ function ocDpapiBatch(items) {
 }
 // Fix 38: Arena 模型助手导入只镜像助手当前显示的内容——设置 → API 里的分类密钥卡片（按分类 API 分开，不含全局 API / 地区整体旧密钥）+ 设置 → 模型里启用的第三方提供商；
 // 模型列表取运行中助手的 /v1/models（按各分类密钥，限并发防排队超时），助手未运行时才用它保存的列表；不再把旧路径 / 内置镜像 / 空分类都列出来。
-var OC_ARENA_KINDS = ["client", "conversation", "pool", "external", "chatgpt2api", "antigravity", "gemini", "infinall", "official", "kiro", "workbuddy-cn", "workbuddy-intl", "qoder-cn", "qoder-global", "doubao", "duck", "aws", "lingxi", "cursor", "devin", "sesame", "sesamelite", "hark", "runninghub", "dia", "plugin"];
-var OC_ARENA_LABELS = { client: "客户端", conversation: "对话", pool: "模型池", external: "导入的模型", chatgpt2api: "GPT2API", antigravity: "反重力", gemini: "Gemini", infinall: "infinall", official: "官方", kiro: "Kiro", "workbuddy-cn": "WorkBuddy 国内版", "workbuddy-intl": "WorkBuddy 国外", "qoder-cn": "Qoder 国内版", "qoder-global": "Qoder 国外", doubao: "豆包", duck: "Duck", aws: "AWS", lingxi: "灵犀", cursor: "Cursor", devin: "Devin", sesame: "Sesame", sesamelite: "Sesame Lite", hark: "Hark", runninghub: "RunningHub", plugin: "插件", dia: "Dia" /* arena-autodetect-20261206-label */ };
-var OC_ARENA_LEGACY_SKIP = /* @__PURE__ */ new Set(["all", "workbuddy", "qoder"]);
+var OC_ARENA_KINDS = ["conversation", "pool", "external", "chatgpt2api", "antigravity", "gemini", "infinall", "official", "kiro", "workbuddy-cn", "workbuddy-intl", "qoder-cn", "qoder-global", "doubao", "duck", "aws", "lingxi", "cursor", "devin", "sesame", "sesamelite", "hark", "runninghub", "dia", "plugin"];
+var OC_ARENA_LABELS = { conversation: "对话", pool: "模型池", external: "导入的模型", chatgpt2api: "GPT2API", antigravity: "反重力", gemini: "Gemini", infinall: "infinall", official: "官方", kiro: "Kiro", "workbuddy-cn": "WorkBuddy 国内版", "workbuddy-intl": "WorkBuddy 国外", "qoder-cn": "Qoder 国内版", "qoder-global": "Qoder 国外", doubao: "豆包", duck: "Duck", aws: "AWS", lingxi: "灵犀", cursor: "Cursor", devin: "Devin", sesame: "Sesame", sesamelite: "Sesame Lite", hark: "Hark", runninghub: "RunningHub", plugin: "插件", dia: "Dia" /* arena-autodetect-20261206-label */ };
+var OC_ARENA_LEGACY_SKIP = /* @__PURE__ */ new Set(["all", "client", "workbuddy", "qoder"]);
 function ocArenaEnabledModels(p) {
   return [...new Set((Array.isArray(p?.Models) ? p.Models : []).filter((m) => m && m.Enabled !== false).map((m) => String(m.ModelId || m.Id || "").trim()).filter(Boolean))];
 }
