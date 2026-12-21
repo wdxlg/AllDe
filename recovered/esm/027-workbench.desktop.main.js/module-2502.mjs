@@ -180,6 +180,10 @@ var AllDeSharedChat = class extends Disposable {
     this._register(configuration2.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration(ALLDE_SHARED_CHAT_SETTING)) this.scheduler.schedule();
     }));
+    this.hubWindowIdPromise = Promise.resolve(this.commands.executeCommand("allde.workspaceHub.windowId")).then((wid) => {
+      if (typeof wid === "string" && wid) globalThis.__ocLocalHubWindowId = wid;
+      return wid;
+    }).catch(() => "");
     void this.importHistory().catch((e) => this.warn(e));
   }
   get enabled() {
@@ -215,20 +219,36 @@ var AllDeSharedChat = class extends Disposable {
     }
     return value2;
   }
-  markLocalHubWrite(item, sessionId) {
+  markLocalHubWrite(item, sessionId, active = Boolean(item?.model?._ocLocalGenerating)) {
     try {
+      const now = Date.now();
+      if (sessionId) {
+        const ownedSessions = globalThis.__ocLocalOwnedSessionIds ??= /* @__PURE__ */ new Map();
+        ownedSessions.set(sessionId, { at: now, active });
+      }
       const map = globalThis.__ocLocalOwnedHubFiles ??= /* @__PURE__ */ new Map();
       if (item.hubFileName) {
-        map.set(item.hubFileName, { sessionId, at: Date.now() });
+        map.set(item.hubFileName, { sessionId, at: now, active });
       } else if (!item.hubKeyPromise) {
         const resStr = item.model.sessionResource.toString();
         item.hubKeyPromise = Promise.resolve(this.commands.executeCommand("allde.workspaceHub.chatKey", resStr)).then((k) => {
           if (typeof k === "string" && k) {
             item.hubFileName = `${k}.json`;
-            map.set(item.hubFileName, { sessionId, at: Date.now() });
+            map.set(item.hubFileName, { sessionId, at: Date.now(), active: Boolean(item.model?._ocLocalGenerating) });
           }
           return k;
         }).catch(() => "");
+      }
+    } catch {}
+  }
+  async ensureLocalHubOwnership(item, sessionId, active) {
+    this.markLocalHubWrite(item, sessionId, active);
+    try {
+      if (!globalThis.__ocLocalHubWindowId && this.hubWindowIdPromise) await this.hubWindowIdPromise;
+      if (!item.hubFileName && item.hubKeyPromise) await item.hubKeyPromise;
+      if (item.hubFileName) {
+        const map = globalThis.__ocLocalOwnedHubFiles ??= /* @__PURE__ */ new Map();
+        map.set(item.hubFileName, { sessionId, at: Date.now(), active });
       }
     } catch {}
   }
@@ -327,6 +347,7 @@ var AllDeSharedChat = class extends Disposable {
           this.flushCost = Date.now() - t0;
           if (frame.serialized.length > maxFrameChars) maxFrameChars = frame.serialized.length;
           if (frame.serialized.length > OC_HUB_HARD_MAX_BYTES) continue;
+          await this.ensureLocalHubOwnership(item, frame.sessionId, Boolean(item.model?._ocLocalGenerating));
           await this.commands.executeCommand("allde.workspaceHub.publishChat", frame);
         } catch (e) {
           const msg = String(e?.message || e || "");
@@ -359,6 +380,7 @@ var AllDeSharedChat = class extends Disposable {
       const item = this.item(model);
       const frame = this.frame(item);
       if (frame.serialized.length > OC_HUB_HARD_MAX_BYTES) return void 0;
+      await this.ensureLocalHubOwnership(item, frame.sessionId, true);
       const generation = await this.commands.executeCommand("allde.workspaceHub.beginChat", frame);
       if (typeof generation !== "string" || !generation) return void 0;
       item.generation = generation;
@@ -379,12 +401,19 @@ var AllDeSharedChat = class extends Disposable {
     try {
       const item = this.item(model);
       const frame = this.frame(item, generation);
+      await this.ensureLocalHubOwnership(item, frame.sessionId, false);
       if (frame.serialized.length <= OC_HUB_HARD_MAX_BYTES) {
         await this.commands.executeCommand("allde.workspaceHub.finishChat", frame);
       }
     } finally {
       model._ocLocalGenerating = false;
-      if (localId) this.sessionStore._ocMarkLocalGenerating?.(localId, false);
+      if (localId) {
+        this.sessionStore._ocMarkLocalGenerating?.(localId, false);
+        try {
+          const item = this.tracked.get(model.sessionResource.toString());
+          if (item) this.markLocalHubWrite(item, localId, false);
+        } catch {}
+      }
     }
   }
   async remove(resource) {

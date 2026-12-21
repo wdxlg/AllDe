@@ -531,6 +531,10 @@ var ModelRequestTimeoutController = class {
       }
     };
     this.firstTokenTimer = setTimeout(() => abortForTimeout("first_token", settings.firstTokenMs), settings.firstTokenMs);
+    if (Number.isFinite(settings.totalMs) && settings.totalMs > 0) {
+      this.totalTimer = setTimeout(() => abortForTimeout("total", settings.totalMs), settings.totalMs);
+      this.totalTimer.unref?.();
+    }
     if (externalSignal) {
       this.onExternalAbort = () => {
         if (!this.controller.signal.aborted) {
@@ -546,6 +550,7 @@ var ModelRequestTimeoutController = class {
   controller = new AbortController();
   firstTokenTimer;
   idleTimer;
+  totalTimer;
   onExternalAbort;
   _hasFirstToken = false;
   get signal() {
@@ -588,6 +593,7 @@ var ModelRequestTimeoutController = class {
   dispose(externalSignal) {
     if (this.firstTokenTimer) clearTimeout(this.firstTokenTimer);
     if (this.idleTimer) clearTimeout(this.idleTimer);
+    if (this.totalTimer) clearTimeout(this.totalTimer);
     if (externalSignal && this.onExternalAbort) externalSignal.removeEventListener("abort", this.onExternalAbort);
   }
 };
@@ -1119,6 +1125,7 @@ function ocSubagentNotice(node, status, answer, error) {
 function ocSubagentModelOverride(input2, m) {
   const childIsDuty = isDutyModelInput(m);
   const parentIsDuty = isDutyModelInput(input2);
+  const sameArenaTurn = !childIsDuty && !parentIsDuty && String(m.baseUrl || "").trim() === String(input2.baseUrl || "").trim() && String(m.model || "").trim() === String(input2.model || "").trim();
   return {
     protocol: m.protocol,
     baseUrl: m.baseUrl,
@@ -1126,6 +1133,7 @@ function ocSubagentModelOverride(input2, m) {
     providerKey: m.providerKey,
     providerName: m.providerName,
     dutyModel: childIsDuty,
+    ...(!sameArenaTurn ? { subagentModelOverridden: true, quotaTurn: void 0, quotaRoute: void 0 } : {}),
     extraBody: m.extraBody,
     extraHeaders: m.extraHeaders,
     extraQuery: m.extraQuery,
@@ -2938,6 +2946,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           model: input2.model,
           protocol: anthropic ? "anthropic-messages" : responses ? codex ? "codex-responses" : "openai-responses" : "chat-completions",
           ...completion.usage ? { usage: completion.usage } : {},
+          ...completion.estimatedUsage ? { estimatedUsage: completion.estimatedUsage } : {},
           // dsh-context-align item6: 工具占比只算真正发给模型的工具定义（延迟加载未发出的不算）
           contextBreakdown: contextBreakdownOf(promptMessages, ocCardStopped() ? [] : advertisedTools),
           ...tokenRatioSamples || tokenRatio !== 1 ? { tokenRatio } : {},

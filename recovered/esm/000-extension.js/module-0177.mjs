@@ -4607,6 +4607,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       let ocDutyLastPollPrefix = "";
       let ocDutyStreamAccum = "";
       let ocDutyPrefixResolved = false;
+      let ocEmittedTurnMarkdown = false;
       const ocDutyDirectTools = /* @__PURE__ */ new Map();
       const ocDutyProgressWidgets = /* @__PURE__ */ new Map();
       const closeOpenThinking = () => {
@@ -5122,15 +5123,16 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
               ocDutyPrefixResolved = true;
               if (midTrim && accTrim.startsWith(midTrim)) {
                 const rem = accTrim.slice(midTrim.length).replace(/^\r?\n+/, "");
-                if (rem) stream.markdown(rem);
+                if (rem) { stream.markdown(rem); ocEmittedTurnMarkdown = true; }
                 markNextThinkingStart();
                 return;
               }
               stream.markdown(ocDutyStreamAccum);
+              if (ocDutyStreamAccum.trim()) ocEmittedTurnMarkdown = true;
               markNextThinkingStart();
               return;
             }
-            { const ocShown = ocTextToolFilter.push(text2); if (ocShown) stream.markdown(ocShown); } // leak-guard
+            { const ocShown = ocTextToolFilter.push(text2); if (ocShown) { stream.markdown(ocShown); if (ocShown.trim()) ocEmittedTurnMarkdown = true; } } // leak-guard
             markNextThinkingStart();
           }
           return;
@@ -5406,12 +5408,12 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       }
       } finally {
         try { ocDutyLiveEntry?.flushStream?.(); } catch {}
-        try { const ocRest = ocTextToolFilter.flush(); if (ocRest) stream.markdown(ocRest); } catch {} // leak-guard
+        try { const ocRest = ocTextToolFilter.flush(); if (ocRest) { stream.markdown(ocRest); if (ocRest.trim()) ocEmittedTurnMarkdown = true; } } catch {} // leak-guard
         if (ocDutyMidText && !ocDutyPrefixResolved && ocDutyStreamAccum.trim()) {
           const midTrimEnd = ocDutyMidText.trim();
           const accTrimEnd = ocDutyStreamAccum.trimStart();
           if (!midTrimEnd.startsWith(accTrimEnd)) {
-            try { closeOpenThinking(); stream.markdown(ocDutyStreamAccum); } catch {}
+            try { closeOpenThinking(); stream.markdown(ocDutyStreamAccum); ocEmittedTurnMarkdown = true; } catch {}
           }
           ocDutyPrefixResolved = true;
         }
@@ -5523,10 +5525,21 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         };
       }
       if (!result?.answerStreamed) {
-        if (result?.answer) { const ocF = ocCreateTextToolFilter(); const ocS = ocF.push(result.answer) + ocF.flush(); if (ocS) stream.markdown(ocS); } // leak-guard
-        else if (!ocDutyMidText.trim() && toolCalls.length === 0) stream.markdown("(AllDe returned an empty response.)");
-      } else if (!result?.answer && !ocDutyMidText.trim() && toolCalls.length === 0) {
-        stream.markdown("(AllDe returned an empty response.)");
+        if (result?.answer) { const ocF = ocCreateTextToolFilter(); const ocS = ocF.push(result.answer) + ocF.flush(); if (ocS) { stream.markdown(ocS); if (ocS.trim()) ocEmittedTurnMarkdown = true; } } // leak-guard
+      }
+      if (!ocEmittedTurnMarkdown && !ocDutyMidText.trim() && !token.isCancellationRequested && result?.status === "completed") {
+        if (toolCalls.length === 0) {
+          stream.markdown("(AllDe returned an empty response.)");
+        } else if (!toolCalls.includes("present_files") && !codeWorktree && !bpTurn) {
+          const ocFinishedCard = chatTaskBridge?.dispatcher?.taskStore?.chatTurnCard?.(chatTaskOwnerId) ?? (chatTask?.id ? chatTaskBridge?.dispatcher?.taskStore?.tasks?.get?.(chatTask.id) : void 0);
+          const ocCardTodos = Array.isArray(ocFinishedCard?.todos) ? ocFinishedCard.todos : [];
+          const ocDoneCount = ocCardTodos.filter((t) => t?.status === "completed").length;
+          if (ocCardTodos.length > 0 && ocDoneCount === ocCardTodos.length) {
+            stream.markdown(`已完成任务「${ocFinishedCard.title || "当前任务"}」（${ocDoneCount}/${ocCardTodos.length} 步）。`);
+          } else {
+            stream.markdown(`已完成本轮 ${toolCalls.length} 步操作。`);
+          }
+        }
       }
       await checkpointStore.delete(checkpointId);
       if (codeWorktree) {

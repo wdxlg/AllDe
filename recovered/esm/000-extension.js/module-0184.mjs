@@ -88,7 +88,7 @@ var WorkspaceHubController = class {
       await this.ready;
       await this.store.finishGeneration(frame(value));
       try { globalThis.__ocWebRemoteChatPublished?.(hubChatKey(this.store.workspace.id, value.sessionResource)); } catch {}
-      await this.publishWindow();
+      await this.publishWindow().catch((e) => this.output.appendLine(`[workspace-hub] heartbeat: ${String(e)}`));
     });
     register3("deleteChat", async (resource) => {
       await this.ensure();
@@ -107,6 +107,7 @@ var WorkspaceHubController = class {
       return (await this.store.listChats()).filter((c) => c.workspace.id === this.store.workspace.id).map((c) => c.key);
     });
     register3("chatKey", (resource) => hubChatKey(this.store.workspace.id, resource));
+    register3("windowId", () => this.store.windowId);
     register3("readChat", async (key) => {
       await this.ensure();
       return this.store.readChat(key);

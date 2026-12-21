@@ -464,20 +464,35 @@ var ChatService = class extends Disposable {
       for (const updId of updatedIds) {
         const res = LocalChatSessionUri.forSession(updId);
         const openModel = this._sessionModels.get(res);
-        if (openModel && !openModel._ocLocalGenerating) {
+        if (openModel && !openModel._ocLocalGenerating && !this._pendingRequests.has(res)) {
+          const ownedLocally = Boolean(
+            this._chatSessionStore._ocLocalGeneratingIds?.has?.(updId) ||
+            globalThis.__ocLocalOwnedSessionIds?.has?.(updId)
+          );
+          const canApplyExternal = (payload, remoteFlag) => {
+            const incomingLastId = payload?.requests?.at?.(-1)?.requestId;
+            const localLast = openModel.lastRequest;
+            const localDoneSameReq = Boolean(incomingLastId && localLast?.id === incomingLastId && localLast.response?.isComplete);
+            const streamMode = Boolean(remoteFlag && !ownedLocally && !localDoneSameReq);
+            if (localDoneSameReq && !streamMode && (payload?.requests?.length || 0) <= openModel.getRequests().length) {
+              if (openModel._ocRemoteStreaming) openModel._ocRemoteStreaming = false;
+              return;
+            }
+            openModel.ocApplyExternalSnapshot?.(payload, streamMode);
+          };
           const snap = this._chatSessionStore.ocGetLatestExternalSnapshot?.(updId);
           if (snap?.data) {
-            openModel.ocApplyExternalSnapshot?.(snap.data, Boolean(snap.isRemoteStreaming));
+            canApplyExternal(snap.data, snap.isRemoteStreaming);
           } else if (snap?.hubResource && typeof this._chatSessionStore.ocLoadExternalSnapshotData === "function") {
             void this._chatSessionStore.ocLoadExternalSnapshotData(updId).then((loaded) => {
-              if (loaded?.data && this._sessionModels.get(res) === openModel && !openModel._ocLocalGenerating) {
-                openModel.ocApplyExternalSnapshot?.(loaded.data, Boolean(loaded.isRemoteStreaming));
+              if (loaded?.data && this._sessionModels.get(res) === openModel && !openModel._ocLocalGenerating && !this._pendingRequests.has(res)) {
+                canApplyExternal(loaded.data, loaded.isRemoteStreaming);
               }
             }).catch(() => {});
           } else {
             void this._chatSessionStore.readSession(updId).then((diskRes) => {
               const raw = diskRes?.value || diskRes;
-              if (raw && this._sessionModels.get(res) === openModel && !openModel._ocLocalGenerating && !this._chatSessionStore.ocGetLatestExternalSnapshot?.(updId)) {
+              if (raw && this._sessionModels.get(res) === openModel && !openModel._ocLocalGenerating && !this._pendingRequests.has(res) && !this._chatSessionStore.ocGetLatestExternalSnapshot?.(updId)) {
                 openModel.ocApplyExternalSnapshot?.(typeof raw.toJSON === "function" ? raw.toJSON() : raw, false);
               }
             }).catch(() => {});
@@ -745,13 +760,31 @@ var ChatService = class extends Disposable {
     }, debugOwner ?? "ChatService#acquireOrRestoreLocalSession");
     const restoredLocalId = LocalChatSessionUri.parseLocalSessionId(sessionResource);
     if (restoredLocalId) {
-      const liveSnap = this._chatSessionStore.ocGetLatestExternalSnapshot?.(restoredLocalId);
+      const restoredModel = sessionRef.object;
+      const ownedLocally = Boolean(
+        this._pendingRequests.has(sessionResource) ||
+        restoredModel?._ocLocalGenerating ||
+        this._chatSessionStore._ocLocalGeneratingIds?.has?.(restoredLocalId) ||
+        globalThis.__ocLocalOwnedSessionIds?.has?.(restoredLocalId)
+      );
+      const liveSnap = !ownedLocally ? this._chatSessionStore.ocGetLatestExternalSnapshot?.(restoredLocalId) : void 0;
       if (liveSnap?.isRemoteStreaming) {
+        const applyIfActiveRemote = (payload) => {
+          if (!payload) return;
+          const incLastId = payload?.requests?.at?.(-1)?.requestId;
+          const curLast = restoredModel?.lastRequest;
+          if (incLastId && curLast?.id === incLastId && curLast.response?.isComplete) return;
+          restoredModel?.ocApplyExternalSnapshot?.(payload, true);
+        };
         if (liveSnap.data) {
-          sessionRef.object?.ocApplyExternalSnapshot?.(liveSnap.data, true);
+          applyIfActiveRemote(liveSnap.data);
         } else if (liveSnap.hubResource && typeof this._chatSessionStore.ocLoadExternalSnapshotData === "function") {
           const loaded = await this._chatSessionStore.ocLoadExternalSnapshotData(restoredLocalId).catch(() => void 0);
-          if (loaded?.data) sessionRef.object?.ocApplyExternalSnapshot?.(loaded.data, true);
+          if (loaded?.data && loaded.isRemoteStreaming) applyIfActiveRemote(loaded.data);
+        }
+      } else if (restoredModel && !this._pendingRequests.has(sessionResource) && !restoredModel._ocRemoteStreaming && restoredModel.requestInProgress.get()) {
+        for (const req of restoredModel.getRequests()) {
+          if (req.response && !req.response.isComplete) req.response.cancel();
         }
       }
     }
@@ -2075,6 +2108,26 @@ var ChatService = class extends Disposable {
       }
       if (source !== "archive") {
         const model = this._sessionModels.get(sessionResource);
+        if (model && (model.requestInProgress.get() || model._ocRemoteStreaming || model.getRequests().some((r) => r.response && !r.response.isComplete))) {
+          model._ocRemoteStreaming = false;
+          model._ocLocalGenerating = false;
+          const orphanSid = LocalChatSessionUri.parseLocalSessionId(sessionResource);
+          if (orphanSid) {
+            this._chatSessionStore?._ocMarkLocalGenerating?.(orphanSid, false);
+            const ghostSnap = this._chatSessionStore?.ocGetLatestExternalSnapshot?.(orphanSid);
+            if (ghostSnap?.isRemoteStreaming) ghostSnap.isRemoteStreaming = false;
+          }
+          for (const req of model.getRequests()) {
+            if (req.response && !req.response.isComplete) {
+              req.response.cancel();
+            }
+          }
+          if (orphanSid && this.shouldWriteLocalModel(model)) {
+            void this._chatSessionStore.storeSessions([model]);
+          }
+          this.info("cancelCurrentRequestForSession", `Settled orphaned in-progress model state for session ${sessionResource}`);
+          return;
+        }
         const requestInProgress = model?.requestInProgress.get();
         const pendingRequestsCount = model?.getPendingRequests().length ?? 0;
         const lastRequest2 = model?.lastRequest;

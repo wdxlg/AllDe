@@ -1949,6 +1949,15 @@ var ChatService = class extends Disposable {
     if (!pendingRequest) {
       if (source !== "archive") {
         const model = this._sessionModels.get(sessionResource);
+        if (model && (model.requestInProgress.get() || model.getRequests().some((r) => r.response && !r.response.isComplete))) {
+          for (const req of model.getRequests()) {
+            if (req.response && !req.response.isComplete) {
+              req.response.cancel();
+            }
+          }
+          this.info("cancelCurrentRequestForSession", `Settled orphaned in-progress model state for session ${sessionResource}`);
+          return;
+        }
         const requestInProgress = model?.requestInProgress.get();
         const pendingRequestsCount = model?.getPendingRequests().length ?? 0;
         const lastRequest2 = model?.lastRequest;

@@ -753,8 +753,7 @@ var BridgeTaskStore = class {
     if (sameNativeFollowupReopen) {
       const activeReqId = this.activeChatTurns?.get(owner)?.requestId;
       if (activeReqId) {
-        previous.chatRequestIds = Array.isArray(previous.chatRequestIds) ? previous.chatRequestIds : [];
-        if (!previous.chatRequestIds.includes(activeReqId)) previous.chatRequestIds.push(activeReqId);
+        previous.chatRequestIds = [activeReqId];
       }
       this.addNote(owner, "同一原生对话续写已完成任务卡：已重新打开该卡继续更新");
     }
@@ -843,8 +842,8 @@ var BridgeTaskStore = class {
     const activeChatTurn = this.activeChatTurns?.get?.(owner);
     const inheritedChatReqIds = previous && Array.isArray(previous.chatRequestIds) ? previous.chatRequestIds.filter((id) => typeof id === "string" && id) : [];
     const nextChatReqIds = activeChatTurn?.requestId && (todos.length > 0 || (input.new_task && !todos.length))
-      ? [...new Set([...inheritedChatReqIds, String(activeChatTurn.requestId)])].slice(-64)
-      : inheritedChatReqIds;
+      ? [String(activeChatTurn.requestId)]
+      : (inheritedChatReqIds.length ? [inheritedChatReqIds[inheritedChatReqIds.length - 1]] : []);
     const nextChatSessionKey = activeChatTurn?.sessionKey || previous?.chatSessionKey || "";
     const nextDutyChatSessionKey = previous?.dutyChatSessionKey || "";
     const task = {
@@ -1248,7 +1247,26 @@ var BridgeTaskStore = class {
     try { if (globalThis.process?.env?.ALLDE_SHOW_UNTRACKED === "1") live = this.liveDialogueEntries(); } catch { live = []; }
     // taskcard-dedupe-20261215: chat replies keep showing cards hidden by a newer task with their real final state
     // (the renderer cache alone could hold a stale "running 0/N" snapshot forever).
-    const replyArchive = [...this.tasks.values()].filter((t) => t.displayDeleted && t.displayDeletedReason === "superseded" && Array.isArray(t.chatRequestIds) && t.chatRequestIds.length && t.todos?.length).slice(-48).map((t) => this.publicTask(t));
+    const normArchiveTitle = (s) => {
+      const clean = String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
+      return clean === "当前任务" ? "" : clean;
+    };
+    const activeTasks = [...this.tasks.values()].filter((t) => !t.displayDeleted);
+    const replyArchive = [...this.tasks.values()].filter((t) => {
+      if (!(t.displayDeleted && t.displayDeletedReason === "superseded" && Array.isArray(t.chatRequestIds) && t.chatRequestIds.length && t.todos?.length)) return false;
+      const tTitle = normArchiveTitle(summarizeTaskTitle(void 0, t.title, t.todos));
+      const tSess = t.dutyChatSessionKey || t.chatSessionKey || this.ownerChatSessions?.get?.(t.owner) || "";
+      const replacedBySameTask = activeTasks.some((newer) => {
+        if (newer.id === t.id || (newer.creationSequence ?? 0) <= (t.creationSequence ?? 0)) return false;
+        const nSess = newer.dutyChatSessionKey || newer.chatSessionKey || this.ownerChatSessions?.get?.(newer.owner) || "";
+        const sameConv = Boolean((tSess && nSess && tSess === nSess) || (String(t.owner || "").startsWith("native-chat:") && newer.owner === t.owner));
+        if (!sameConv) return false;
+        if (newer.forkedFrom?.taskId === t.id) return true;
+        const nTitle = normArchiveTitle(summarizeTaskTitle(void 0, newer.title, newer.todos));
+        return Boolean(tTitle && nTitle && tTitle === nTitle);
+      });
+      return !replacedBySameTask;
+    }).slice(-48).map((t) => this.publicTask(t));
     return { taskId: this.selectedId, tasks: [...live, ...[...this.tasks.values()].filter(t => !t.displayDeleted).reverse().map((t) => this.publicTask(t))], ...replyArchive.length ? { replyArchive } : {} };
   }
   /**
@@ -1434,8 +1452,8 @@ var BridgeTaskStore = class {
     if (!activeTurn?.requestId) return false;
     let changed = false;
     const ids = Array.isArray(task.chatRequestIds) ? task.chatRequestIds.filter((id) => typeof id === "string" && id) : [];
-    if (!ids.includes(activeTurn.requestId)) {
-      task.chatRequestIds = [...ids, activeTurn.requestId].slice(-64);
+    if (ids.length !== 1 || ids[0] !== activeTurn.requestId) {
+      task.chatRequestIds = [activeTurn.requestId];
       changed = true;
     }
     if (activeTurn.sessionKey && !task.chatSessionKey) {
@@ -1514,13 +1532,8 @@ var BridgeTaskStore = class {
     const reqId = typeof liveChat.requestId === "string" ? liveChat.requestId.trim() : "";
     if (reqId) {
       const ids = Array.isArray(task.chatRequestIds) ? task.chatRequestIds.filter((id) => typeof id === "string" && id) : [];
-      if (task.state === "waiting_plan" && !task.todos.length) {
-        if (ids.length !== 1 || ids[0] !== reqId) {
-          task.chatRequestIds = [reqId];
-          changed = true;
-        }
-      } else if (!ids.includes(reqId)) {
-        task.chatRequestIds = [...ids, reqId].slice(-64);
+      if (ids.length !== 1 || ids[0] !== reqId) {
+        task.chatRequestIds = [reqId];
         changed = true;
       }
     }
@@ -1577,7 +1590,7 @@ var BridgeTaskStore = class {
   }
   chatRequestIdsFor(task) {
     const ids = Array.isArray(task?.chatRequestIds) ? task.chatRequestIds.filter((id) => typeof id === "string" && id) : [];
-    return ids.length ? [...new Set(ids)].slice(-128) : void 0;
+    return ids.length ? [ids[ids.length - 1]] : void 0;
   }
   settleChatRequestTasks(requestId, options = {}) {
     const reqId = typeof requestId === "string" ? requestId.trim() : "";

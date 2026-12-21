@@ -607,9 +607,171 @@ var LIST_TINT_CSS = `
   flex-shrink: 0;
 }
 `;
-const REPLY_TASK_CACHE_KEY = "allde.chat.replyTaskCache.v2";
-const LEGACY_REPLY_TASK_CACHE_KEY = "allde.chat.replyTaskCache.v1";
+const REPLY_TASK_CACHE_KEY = "allde.chat.replyTaskCache.v3";
+const LEGACY_REPLY_TASK_CACHE_KEYS = ["allde.chat.replyTaskCache.v1", "allde.chat.replyTaskCache.v2"];
 const REPLY_TASK_CACHE_MAX = 300;
+
+function normalizeReplyTaskTitle(title) {
+  const s = String(title || "").replace(/\s+/g, " ").trim().toLowerCase();
+  return s === "当前任务" ? "" : s;
+}
+
+function ownerRequestIdForTask(task, requestOrder) {
+  const ids = Array.isArray(task?.chatRequestIds) ? task.chatRequestIds.filter((id) => typeof id === "string" && id) : [];
+  if (!ids.length) return "";
+  if (requestOrder instanceof Map && requestOrder.size > 0) {
+    let bestId = "";
+    let bestRank = -1;
+    for (const id of ids) {
+      const rank = requestOrder.get(id);
+      if (rank !== void 0 && rank >= bestRank) {
+        bestRank = rank;
+        bestId = id;
+      }
+    }
+    if (bestId) return bestId;
+  }
+  return ids[ids.length - 1];
+}
+
+function selectReplyTasksForTurn({ sessKey, requestId, snapTasks, replyArchive, cache, requestOrder }) {
+  if (!requestId) return { list: [], cacheMutated: false };
+  const cleanSessKey = typeof sessKey === "string" ? sessKey : "";
+  const reqMap = requestOrder instanceof Map ? requestOrder : new Map();
+  const liveAll = (Array.isArray(snapTasks) ? snapTasks : []).filter((t) => t && !String(t.id || "").startsWith("live:") && Array.isArray(t.todos) && t.todos.length > 0 && Array.isArray(t.chatRequestIds) && t.chatRequestIds.length > 0);
+  const archAll = (Array.isArray(replyArchive) ? replyArchive : []).filter((t) => t && Array.isArray(t.todos) && t.todos.length > 0 && Array.isArray(t.chatRequestIds) && t.chatRequestIds.length > 0);
+
+  // Authoritative owner map across live + archive tasks: each card id (and same-conversation card title / supersededBy / forkedFrom)
+  // belongs to at most ONE latest request in the conversation.
+  const allAuth = [...archAll, ...liveAll];
+  const byIdWinner = /* @__PURE__ */ new Map();
+  for (const t of allAuth) {
+    const ownerReq = ownerRequestIdForTask(t, reqMap);
+    if (!ownerReq) continue;
+    byIdWinner.set(t.id, { task: t, ownerReq, isLive: liveAll.includes(t) });
+  }
+
+  const isSameConv = (t) => {
+    if (!t) return false;
+    if (cleanSessKey && t.chatSessionKey) return t.chatSessionKey === cleanSessKey;
+    const ownerReq = ownerRequestIdForTask(t, reqMap);
+    return Boolean(ownerReq && (ownerReq === requestId || reqMap.has(ownerReq)));
+  };
+
+  const rankOfReq = (rId, fallbackAt = 0) => {
+    if (reqMap.has(rId)) return 1e9 + reqMap.get(rId);
+    const cAt = Number(cache?.[rId]?.at ?? fallbackAt ?? 0);
+    return cAt > 0 ? cAt : 0;
+  };
+
+  const convCandidates = [];
+  for (const { task, ownerReq, isLive } of byIdWinner.values()) {
+    if (isSameConv(task)) {
+      convCandidates.push({ task, ownerReq, rank: rankOfReq(ownerReq, task.updatedAt ?? task.createdAt), isAuth: true, isLive });
+    }
+  }
+  if (cache && typeof cache === "object") {
+    for (const [cReqId, entry] of Object.entries(cache)) {
+      const cTasks = Array.isArray(entry?.tasks) ? entry.tasks : entry?.task ? [entry.task] : [];
+      for (const ct of cTasks) {
+        if (!ct?.id || byIdWinner.has(ct.id)) continue;
+        const sameSess = cleanSessKey ? (ct.chatSessionKey ? ct.chatSessionKey === cleanSessKey : reqMap.has(cReqId)) : cReqId === requestId;
+        if (!sameSess) continue;
+        convCandidates.push({ task: ct, ownerReq: cReqId, rank: rankOfReq(cReqId, entry?.at), isAuth: false, isLive: false });
+      }
+    }
+  }
+
+  const supersededIds = /* @__PURE__ */ new Set();
+  const titleWinner = /* @__PURE__ */ new Map();
+  const betterCandidate = (cand, cur) => {
+    if (!cur) return true;
+    if (cand.rank !== cur.rank) return cand.rank > cur.rank;
+    if (cand.isAuth !== cur.isAuth) return cand.isAuth;
+    const cSeq = Number(cand.task.revision ?? 0) - Number(cur.task.revision ?? 0);
+    if (cSeq !== 0 && cand.task.id === cur.task.id) return cSeq > 0;
+    const tDiff = Number(cand.task.createdAt ?? 0) - Number(cur.task.createdAt ?? 0);
+    if (tDiff !== 0) return tDiff > 0;
+    return Number(cand.task.updatedAt ?? 0) >= Number(cur.task.updatedAt ?? 0);
+  };
+
+  for (const cand of convCandidates) {
+    const forkedId = cand.task.forkedFrom?.taskId;
+    if (forkedId && forkedId !== cand.task.id) supersededIds.add(forkedId);
+    if (cand.task.supersededBy && byIdWinner.has(cand.task.supersededBy)) {
+      const sup = byIdWinner.get(cand.task.supersededBy);
+      if (sup && isSameConv(sup.task)) supersededIds.add(cand.task.id);
+    }
+    const normT = normalizeReplyTaskTitle(cand.task.title);
+    if (normT) {
+      const prev = titleWinner.get(normT);
+      if (betterCandidate(cand, prev)) {
+        if (prev && prev.task.id !== cand.task.id) supersededIds.add(prev.task.id);
+        titleWinner.set(normT, cand);
+      } else if (prev && prev.task.id !== cand.task.id) {
+        supersededIds.add(cand.task.id);
+      }
+    }
+  }
+
+  let cacheMutated = false;
+  if (cache && typeof cache === "object") {
+    for (const [cReqId, entry] of Object.entries(cache)) {
+      const cTasks = Array.isArray(entry?.tasks) ? entry.tasks : entry?.task ? [entry.task] : [];
+      if (!cTasks.length) continue;
+      const kept = cTasks.filter((ct) => {
+        if (!ct?.id) return false;
+        const authWin = byIdWinner.get(ct.id);
+        if (authWin && authWin.ownerReq !== cReqId) return false;
+        const sameSess = cleanSessKey ? (ct.chatSessionKey ? ct.chatSessionKey === cleanSessKey : reqMap.has(cReqId)) : false;
+        if (sameSess) {
+          if (supersededIds.has(ct.id)) return false;
+          const normT = normalizeReplyTaskTitle(ct.title);
+          const tWin = normT ? titleWinner.get(normT) : void 0;
+          if (tWin && (tWin.ownerReq !== cReqId || tWin.task.id !== ct.id)) return false;
+        }
+        return ownerRequestIdForTask(ct, reqMap) === cReqId || (!Array.isArray(ct.chatRequestIds) || ct.chatRequestIds.includes(cReqId));
+      });
+      if (kept.length !== cTasks.length) {
+        cacheMutated = true;
+        if (kept.length) {
+          cache[cReqId] = { tasks: kept, sig: JSON.stringify(kept), at: entry?.at ?? Date.now() };
+        } else {
+          delete cache[cReqId];
+        }
+      }
+    }
+  }
+
+  const byId = /* @__PURE__ */ new Map();
+  const cachedEntry = cache?.[requestId];
+  const cachedList = Array.isArray(cachedEntry?.tasks) ? cachedEntry.tasks : cachedEntry?.task ? [cachedEntry.task] : [];
+  for (const t of cachedList) {
+    if (!t?.id || supersededIds.has(t.id)) continue;
+    const authWin = byIdWinner.get(t.id);
+    if (authWin && authWin.ownerReq !== requestId) continue;
+    const normT = normalizeReplyTaskTitle(t.title);
+    const tWin = normT ? titleWinner.get(normT) : void 0;
+    if (tWin && (tWin.ownerReq !== requestId || tWin.task.id !== t.id)) continue;
+    byId.set(t.id, t);
+  }
+  const seenAuthIds = /* @__PURE__ */ new Set();
+  for (const t of [...archAll, ...liveAll]) {
+    if (!t?.id || supersededIds.has(t.id)) continue;
+    const authWin = byIdWinner.get(t.id);
+    if (!authWin || authWin.ownerReq !== requestId) continue;
+    const normT = normalizeReplyTaskTitle(t.title);
+    const tWin = normT ? titleWinner.get(normT) : void 0;
+    if (tWin && isSameConv(t) && (tWin.ownerReq !== requestId || tWin.task.id !== t.id)) continue;
+    byId.set(t.id, { ...t, chatRequestIds: [requestId] });
+    seenAuthIds.add(t.id);
+  }
+  const ordered = [...byId.values()].sort((a, b) => Number(a.createdAt ?? 0) - Number(b.createdAt ?? 0));
+  const list = !Array.isArray(snapTasks)
+    ? ordered
+    : ordered.map((t) => seenAuthIds.has(t.id) || ["completed", "cancelled", "cleared", "blocked", "interrupted"].includes(t.state) ? t : { ...t, state: "interrupted" });
+  return { list, seenAuthCount: seenAuthIds.size, cacheMutated };
+}
 
 function installListTintStyle(doc = mainWindow.document) {
   safeCall(() => {
@@ -1058,16 +1220,17 @@ var AllDeChatTaskbarBadge = class extends Disposable {
       if (!active) return false;
       if (task.chatSessionKey && task.chatSessionKey === key) return true;
       if (Array.isArray(task.chatRequestIds) && task.chatRequestIds.length && lastReq?.id) {
-        return task.chatRequestIds.includes(lastReq.id);
+        const reqOrder = new Map(reqs.map((r, i) => [r?.id, i]));
+        return ownerRequestIdForTask(task, reqOrder) === lastReq.id;
       }
       return false;
     }
     if (task.chatSessionKey && task.chatSessionKey === key) return true;
     if (Array.isArray(task.chatRequestIds) && task.chatRequestIds.length && chatModel) {
       const reqs = safeCall(() => chatModel.getRequests?.(), []) ?? [];
-      for (const req of reqs) {
-        if (req?.id && task.chatRequestIds.includes(req.id)) return true;
-      }
+      const reqOrder = new Map(reqs.map((r, i) => [r?.id, i]));
+      const ownerReq = ownerRequestIdForTask(task, reqOrder);
+      if (ownerReq && reqOrder.has(ownerReq)) return true;
     }
     return false;
   }
@@ -1096,30 +1259,33 @@ var AllDeChatTaskbarBadge = class extends Disposable {
   _matchBridgeTaskListForTurn(sessKey, requestId) {
     if (!requestId) return [];
     const snapTasks = this._bridgeSnapshot?.tasks;
-    const live = (Array.isArray(snapTasks) ? snapTasks : [])
-      .filter((t) => t && !String(t.id || "").startsWith("live:") && Array.isArray(t.todos) && t.todos.length > 0 && Array.isArray(t.chatRequestIds) && t.chatRequestIds.includes(requestId))
-      .sort((a, b) => Number(a.createdAt ?? 0) - Number(b.createdAt ?? 0));
-    const entry = this._loadReplyTaskCache()[requestId];
-    const cachedList = Array.isArray(entry?.tasks) ? entry.tasks : entry?.task ? [entry.task] : [];
-    const byId = /* @__PURE__ */ new Map();
-    for (const t of cachedList) if (t?.id && Array.isArray(t.chatRequestIds) && t.chatRequestIds.includes(requestId)) byId.set(t.id, t);
-    // taskcard-dedupe-20261215: cards hidden by a newer task come back from the extension's replyArchive with their real state.
-    const archived = (Array.isArray(this._bridgeSnapshot?.replyArchive) ? this._bridgeSnapshot.replyArchive : [])
-      .filter((t) => t && Array.isArray(t.todos) && t.todos.length > 0 && Array.isArray(t.chatRequestIds) && t.chatRequestIds.includes(requestId));
-    for (const t of archived) byId.set(t.id, t);
-    for (const t of live) byId.set(t.id, t);
-    const list = [...byId.values()];
-    if (live.length || archived.length) this._rememberReplyTasks(requestId, sessKey, list);
-    // A cached card the extension no longer reports cannot still be running: show it as unfinished, never as a spinner.
-    if (!Array.isArray(snapTasks)) return list;
-    const seen = new Set([...live, ...archived].map((t) => t.id));
-    return list.map((t) => seen.has(t.id) || ["completed", "cancelled", "cleared", "blocked", "interrupted"].includes(t.state) ? t : { ...t, state: "interrupted" });
+    const replyArchive = this._bridgeSnapshot?.replyArchive;
+    const cache = this._loadReplyTaskCache();
+    const chatModel = sessKey ? safeCall(() => RESOLVE_CHAT_MODEL?.(sessKey), void 0) : void 0;
+    const reqs = safeCall(() => chatModel?.getRequests?.(), []) ?? [];
+    const requestOrder = new Map((Array.isArray(reqs) ? reqs : []).map((r, idx) => [r?.id, idx]));
+    const { list, seenAuthCount, cacheMutated } = selectReplyTasksForTurn({
+      sessKey,
+      requestId,
+      snapTasks,
+      replyArchive,
+      cache,
+      requestOrder
+    });
+    if (seenAuthCount > 0) {
+      this._rememberReplyTasks(requestId, sessKey, list);
+    } else if (cacheMutated) {
+      safeCall(() => mainWindow.localStorage.setItem(REPLY_TASK_CACHE_KEY, JSON.stringify(cache)), void 0);
+    }
+    return list;
   }
   _loadReplyTaskCache() {
     if (this._replyTaskCache) return this._replyTaskCache;
     let parsed = {};
     safeCall(() => {
-      mainWindow.localStorage.removeItem(LEGACY_REPLY_TASK_CACHE_KEY);
+      for (const legacyKey of LEGACY_REPLY_TASK_CACHE_KEYS) {
+        mainWindow.localStorage.removeItem(legacyKey);
+      }
       const raw = mainWindow.localStorage.getItem(REPLY_TASK_CACHE_KEY);
       const obj = raw ? JSON.parse(raw) : void 0;
       if (obj && typeof obj === "object") parsed = obj;
@@ -1129,25 +1295,56 @@ var AllDeChatTaskbarBadge = class extends Disposable {
   }
   _rememberReplyTasks(requestId, sessKey, tasks) {
     if (!requestId || !Array.isArray(tasks)) return;
-    const slims = tasks.filter((task) => task?.id && Array.isArray(task.chatRequestIds) && task.chatRequestIds.includes(requestId)).map((task) => ({
+    const slims = tasks.filter((task) => task?.id).map((task) => ({
       id: task.id,
       title: task.title,
       state: task.state,
       revision: task.revision,
       createdAt: task.createdAt,
+      updatedAt: task.updatedAt,
       chatSessionKey: task.chatSessionKey ?? sessKey,
-      chatRequestIds: [...task.chatRequestIds],
+      chatRequestIds: [requestId],
+      ...(task.forkedFrom?.taskId ? { forkedFrom: { taskId: task.forkedFrom.taskId } } : {}),
+      ...(task.supersededBy ? { supersededBy: task.supersededBy } : {}),
       todos: (task.todos ?? []).map((td) => ({
         id: td?.id, title: td?.title, status: td?.status,
         startedAt: td?.startedAt, completedAt: td?.completedAt
       })),
       questions: (task.questions ?? []).filter((q) => q?.status === "pending").map((q) => ({ status: q.status, question: q.question }))
     }));
-    if (!slims.length) return;
     const cache = this._loadReplyTaskCache();
+    let changed = false;
+    const claimedIds = new Set(slims.map((s) => s.id));
+    const claimedTitles = new Set(slims.map((s) => normalizeReplyTaskTitle(s.title)).filter(Boolean));
+    for (const [otherReqId, entry] of Object.entries(cache)) {
+      if (otherReqId === requestId) continue;
+      const otherTasks = Array.isArray(entry?.tasks) ? entry.tasks : entry?.task ? [entry.task] : [];
+      const kept = otherTasks.filter((ot) => {
+        if (!ot?.id) return false;
+        if (claimedIds.has(ot.id)) return false;
+        if (sessKey && ot.chatSessionKey === sessKey) {
+          const otTitle = normalizeReplyTaskTitle(ot.title);
+          if (otTitle && claimedTitles.has(otTitle)) return false;
+        }
+        return true;
+      });
+      if (kept.length !== otherTasks.length) {
+        changed = true;
+        if (kept.length) cache[otherReqId] = { tasks: kept, sig: JSON.stringify(kept), at: entry?.at ?? Date.now() };
+        else delete cache[otherReqId];
+      }
+    }
+    if (!slims.length) {
+      if (cache[requestId]) {
+        delete cache[requestId];
+        changed = true;
+      }
+      if (changed) safeCall(() => mainWindow.localStorage.setItem(REPLY_TASK_CACHE_KEY, JSON.stringify(cache)), void 0);
+      return;
+    }
     const prev = cache[requestId];
     const sig = JSON.stringify(slims);
-    if (prev && prev.sig === sig) return;
+    if (!changed && prev && prev.sig === sig) return;
     cache[requestId] = { tasks: slims, sig, at: Date.now() };
     const keys = Object.keys(cache);
     if (keys.length > REPLY_TASK_CACHE_MAX) {
@@ -1174,8 +1371,8 @@ var AllDeChatTaskbarBadge = class extends Disposable {
       if (snap && typeof snap === "object" && Array.isArray(snap.tasks)) {
         this._bridgeSnapshot = snap;
         globalThis.__ocBridgeStatusSnapshot = snap;
-        const digest = snap.tasks.map((t) => `${t.id}:${t.revision ?? 0}:${t.state}:${t.chatSessionKey ?? ""}:${t.executionUnverified ? 1 : 0}:${(t.chatRequestIds ?? []).join(",")}:${(t.todos ?? []).map((td) => `${td.id}:${td.status}`).join(",")}:${(t.questions ?? []).map((q) => `${q.id ?? ""}:${q.status ?? ""}`).join(",")}`).join("|");
-        const ocArchDigest = digest + "#" + (Array.isArray(snap.replyArchive) ? snap.replyArchive.map((t) => `${t.id}:${t.revision ?? 0}:${t.state}`).join("|") : "");
+        const digest = snap.tasks.map((t) => `${t.id}:${t.revision ?? 0}:${t.state}:${t.title ?? ""}:${t.chatSessionKey ?? ""}:${t.executionUnverified ? 1 : 0}:${(t.chatRequestIds ?? []).join(",")}:${(t.todos ?? []).map((td) => `${td.id}:${td.status}`).join(",")}:${(t.questions ?? []).map((q) => `${q.id ?? ""}:${q.status ?? ""}`).join(",")}`).join("|");
+        const ocArchDigest = digest + "#" + (Array.isArray(snap.replyArchive) ? snap.replyArchive.map((t) => `${t.id}:${t.revision ?? 0}:${t.state}:${t.title ?? ""}:${(t.chatRequestIds ?? []).join(",")}`).join("|") : "");
         if (ocArchDigest !== this._lastBridgeDigest) {
           this._lastBridgeDigest = ocArchDigest;
           for (const fn of [...BRIDGE_TASK_LISTENERS]) safeCall(() => fn(), void 0);
@@ -1344,4 +1541,4 @@ AllDeChatTaskbarBadge = __decorateClass([
 
 registerWorkbenchContribution2(AllDeChatTaskbarBadge.ID, AllDeChatTaskbarBadge, WorkbenchPhase.AfterRestored ?? WorkbenchPhase.Eventually);
 
-export { AllDeChatTaskbarBadge, countChatSessionStates, sessionStateColor, selectBadge, describeBadge, renderOverlayPixels, setBlueprintStatus };
+export { AllDeChatTaskbarBadge, countChatSessionStates, sessionStateColor, selectBadge, describeBadge, renderOverlayPixels, setBlueprintStatus, selectReplyTasksForTurn, ownerRequestIdForTask };
