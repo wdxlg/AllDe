@@ -180,32 +180,18 @@ function buildResidentUserEnvSetup({ ensureDeps = false, preferCn = false } = {}
 			'node_ge_2214 /usr/bin/node || { echo "服务器缺少 /usr/bin/node 22.14+" >&2; exit 2; }',
 			'',
 			'NEED_SYS_DEPS=0',
-			'for cmd in tar sha256sum mktemp flock systemctl xauth Xvfb xvfb-run curl dbus-run-session; do command -v "$cmd" >/dev/null 2>&1 || NEED_SYS_DEPS=1; done',
-			'if command -v ldconfig >/dev/null 2>&1; then',
-			'  for lib_re in "libnss3\\.so" "libgbm\\.so" "libgtk-3\\.so" "libxkbfile\\.so" "libsecret-1\\.so" "libXss\\.so" "libXtst\\.so" "libasound\\.so"; do',
-			'    ldconfig -p 2>/dev/null | grep -q "$lib_re" || NEED_SYS_DEPS=1',
-			'  done',
-			'fi',
-			'if [ -x "$R_HOME/allde-resident/allde" ] && command -v ldd >/dev/null 2>&1; then',
-			'  ldd "$R_HOME/allde-resident/allde" 2>/dev/null | grep -q "not found" && NEED_SYS_DEPS=1 || true',
-			'fi',
+			'for cmd in tar sha256sum mktemp flock curl; do command -v "$cmd" >/dev/null 2>&1 || NEED_SYS_DEPS=1; done',
 			'if [ "$NEED_SYS_DEPS" = "1" ] && { [ "$(id -u)" -eq 0 ] || [ -n "$SUDO" ]; }; then',
 			'  if command -v apt-get >/dev/null 2>&1; then',
 			'    $SUDO env DEBIAN_FRONTEND=noninteractive apt-get update -y >/dev/null',
-			'    GTK_P=$(apt-cache show libgtk-3-0t64 >/dev/null 2>&1 && echo libgtk-3-0t64 || echo libgtk-3-0)',
-			'    ASOUND_P=$(apt-cache show libasound2t64 >/dev/null 2>&1 && echo libasound2t64 || echo libasound2)',
-			'    ATK_P=$(apt-cache show libatk1.0-0t64 >/dev/null 2>&1 && echo libatk1.0-0t64 || echo libatk1.0-0)',
-			'    ATKB_P=$(apt-cache show libatk-bridge2.0-0t64 >/dev/null 2>&1 && echo libatk-bridge2.0-0t64 || echo libatk-bridge2.0-0)',
-			'    CUPS_P=$(apt-cache show libcups2t64 >/dev/null 2>&1 && echo libcups2t64 || echo libcups2)',
-			'    $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl tar util-linux xvfb xauth dbus-x11 dbus-user-session libnss3 libgbm1 libxkbcommon0 libxkbfile1 libsecret-1-0 libxss1 libxtst6 libx11-xcb1 libxcb-dri3-0 libnotify4 libdrm2 libxcomposite1 libxdamage1 libxrandr2 libxfixes3 libxshmfence1 libpango-1.0-0 libcairo2 "$GTK_P" "$ASOUND_P" "$ATK_P" "$ATKB_P" "$CUPS_P" >/dev/null',
+			'    $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl tar util-linux >/dev/null',
 			'  elif command -v dnf >/dev/null 2>&1; then',
-			'    $SUDO dnf install -y ca-certificates curl tar util-linux xorg-x11-server-Xvfb xorg-x11-xauth dbus-x11 dbus-daemon gtk3 nss mesa-libgbm alsa-lib libXScrnSaver libXtst libxkbfile libsecret at-spi2-atk cups-libs libdrm libxkbcommon >/dev/null',
+			'    $SUDO dnf install -y ca-certificates curl tar util-linux >/dev/null',
 			'  elif command -v yum >/dev/null 2>&1; then',
-			'    $SUDO yum install -y ca-certificates curl tar util-linux xorg-x11-server-Xvfb xorg-x11-xauth dbus-x11 gtk3 nss mesa-libgbm alsa-lib libXScrnSaver libXtst libxkbfile libsecret at-spi2-atk cups-libs libdrm libxkbcommon >/dev/null',
+			'    $SUDO yum install -y ca-certificates curl tar util-linux >/dev/null',
 			'  fi',
 			'fi',
-			'for cmd in tar sha256sum mktemp flock xauth Xvfb; do command -v "$cmd" >/dev/null || { echo "服务器缺少命令: $cmd" >&2; exit 2; }; done',
-			'test -x /usr/bin/xvfb-run || command -v xvfb-run >/dev/null || { echo "服务器缺少 xvfb-run" >&2; exit 2; }'
+			'for cmd in tar sha256sum mktemp flock curl; do command -v "$cmd" >/dev/null || { echo "服务器缺少命令: $cmd" >&2; exit 2; }; done'
 		);
 	}
 
@@ -262,7 +248,7 @@ function buildProvisionBaseAndProjectScript(base, project, preferCn = false) {
 		'  run_as_resident mkdir -p "$PROJ_DIR" 2>/dev/null || { $SUDO mkdir -p "$PROJ_DIR" && $SUDO chown "$R_USER:$R_GID" "$PROJ_DIR"; }',
 		'fi',
 		'HAS_REA=0; [ -s /opt/allde-cloud/extensions/allde/defaults/rea-backend/catalog.json ] && HAS_REA=1',
-		'run_as_resident /usr/bin/node -e \'const fs=require("fs"),path=require("path"),crypto=require("crypto"),zlib=require("zlib"),root=process.env.HOME+"/allde-resident"; if(!fs.existsSync(root+"/resident-kit.json"))process.exit(0); const map={}; function walk(rel){const full=path.join(root,rel); let st; try{st=fs.lstatSync(full);}catch{return;} if(st.isSymbolicLink())return; if(st.isDirectory()){for(const e of fs.readdirSync(full))walk(rel?rel+"/"+e:e);}else if(st.isFile()){map[rel]=crypto.createHash("sha256").update(fs.readFileSync(full)).digest("hex");}} for(const p of ["resident-kit.json","cloud-server/resident","web-shim/lib/data-root.cjs","resources/app/product.json","resources/app/package.json","resources/app/out","resources/app/extensions/allde","resources/app/extensions/allde-cloud"])walk(p); console.log("OC_RES_MANIFEST_GZ="+zlib.gzipSync(Buffer.from(JSON.stringify(map))).toString("base64"));\' 2>/dev/null || true',
+		'run_as_resident /usr/bin/node -e \'const fs=require("fs"),path=require("path"),crypto=require("crypto"),zlib=require("zlib"),root=process.env.HOME+"/allde-resident"; if(!fs.existsSync(root+"/resident-kit.json"))process.exit(0); const map={}; function walk(rel){const full=path.join(root,rel); let st; try{st=fs.lstatSync(full);}catch{return;} if(st.isSymbolicLink())return; if(st.isDirectory()){for(const e of fs.readdirSync(full))walk(rel?rel+"/"+e:e);}else if(st.isFile()){map[rel]=crypto.createHash("sha256").update(fs.readFileSync(full)).digest("hex");}} for(const p of ["resident-kit.json","cloud-server/resident","web-shim","resources/app/product.json","resources/app/package.json","resources/app/resources","resources/app/out","resources/app/extensions/allde","resources/app/extensions/allde-cloud","resources/app/extensions/vscode-language-pack-zh-hans"])walk(p); console.log("OC_RES_MANIFEST_GZ="+zlib.gzipSync(Buffer.from(JSON.stringify(map))).toString("base64"));\' 2>/dev/null || true',
 		'echo "OC_RESIDENT_PREFLIGHT_OK R_USER=$R_USER R_HOME=$R_HOME HAS_REA=$HAS_REA"'
 	].join('\n');
 }
@@ -290,18 +276,16 @@ function buildStartAndVerifyResidentSnippet({ restart = true, waitIterations = 6
 		'if [ "$ALREADY_READY" != "1" ]; then',
 		'  if systemctl --user show-environment >/dev/null 2>&1; then',
 		'    systemctl --user daemon-reload',
+		'    systemctl --user reset-failed allde-resident.service >/dev/null 2>&1 || true',
 		`    systemctl --user enable ${service} >/dev/null 2>&1 || true`,
 		`    systemctl --user ${sysAction} ${service}`,
 		'    USED_SYSTEMD=1',
 		'  else',
 		'    pkill -u "$(id -u)" -f "cloud-server/resident/host.cjs" 2>/dev/null || true',
+		'    pkill -u "$(id -u)" -f "web-shim/server.cjs" 2>/dev/null || true',
 		'    sleep 1',
 		'    cd "$HOME/allde-resident"',
-		'    if command -v dbus-run-session >/dev/null 2>&1; then',
-		'      nohup env ELECTRON_OZONE_PLATFORM_HINT=x11 NO_AT_BRIDGE=1 dbus-run-session -- /usr/bin/xvfb-run -a -s "-screen 0 1600x1000x24 -nolisten tcp" /usr/bin/node cloud-server/resident/host.cjs watch >"$HOME/.allde-resident/resident.log" 2>&1 </dev/null &',
-		'    else',
-		'      nohup env ELECTRON_OZONE_PLATFORM_HINT=x11 NO_AT_BRIDGE=1 /usr/bin/xvfb-run -a -s "-screen 0 1600x1000x24 -nolisten tcp" /usr/bin/node cloud-server/resident/host.cjs watch >"$HOME/.allde-resident/resident.log" 2>&1 </dev/null &',
-		'    fi',
+		'    nohup /usr/bin/node cloud-server/resident/host.cjs watch >"$HOME/.allde-resident/resident.log" 2>&1 </dev/null &',
 		'  fi',
 		'fi',
 		'READY_OK="$ALREADY_READY"',
@@ -316,8 +300,8 @@ function buildStartAndVerifyResidentSnippet({ restart = true, waitIterations = 6
 		'  if [ "$USED_SYSTEMD" = "1" ]; then',
 		`    journalctl --user -u ${service} --since "-105 seconds" -n 35 --no-pager >&2 2>/dev/null || systemctl --user status ${service} --no-pager >&2 2>/dev/null || true`,
 		'  fi',
+		'  [ -f "$HOME/.allde-resident/web-shim/web-shim.log" ] && tail -n 35 "$HOME/.allde-resident/web-shim/web-shim.log" >&2 || true',
 		'  [ -f "$HOME/.allde-resident/resident.log" ] && tail -n 35 "$HOME/.allde-resident/resident.log" >&2 || true',
-		'  if command -v ldd >/dev/null 2>&1; then ldd "$HOME/allde-resident/allde" 2>&1 | grep "not found" >&2 || true; fi',
 		'  exit 9',
 		'fi',
 		'/usr/bin/node -e \'const fs=require("fs"),h=process.env.HOME+"/.allde-resident"; const c=JSON.parse(fs.readFileSync(h+"/host.json","utf8")); const k=fs.readFileSync(h+"/web.key","utf8").trim(); console.log("OC_RES_LIVE="+JSON.stringify({port:c.port||17891,folder:c.folder||"",origin:c.origin||"",publicHost:c.publicHost||"",key:k,user:process.env.USER||""}));\'',
@@ -368,18 +352,28 @@ function buildAssembleAndInstallScript({ base, project, digest, origin, publicHo
 					'fi',
 					'/usr/bin/node "$stage/source/cloud-server/resident/assemble-linux.cjs" "$2" "$stage/new"'
 				]),
-			'test -x "$stage/new/allde" && test -s "$stage/new/cloud-server/resident/host.cjs" || exit 4',
+			'test -x "$stage/new/allde" && test -s "$stage/new/cloud-server/resident/host.cjs" && test -s "$stage/new/web-shim/server.cjs" || exit 4',
 			'target="$HOME/allde-resident"',
 			'if test -L "$target" || { test -e "$target" && ! test -f "$target/resident-kit.json"; }; then echo "目标并非受管部署目录" >&2; exit 5; fi',
-			`if systemctl --user is-active ${service} >/dev/null 2>&1; then systemctl --user stop ${service} || true; fi`,
+			`systemctl --user stop ${service} >/dev/null 2>&1 || true`,
 			'pkill -u "$(id -u)" -f "cloud-server/resident/host.cjs" 2>/dev/null || true',
-			'sleep 0.5',
+			'pkill -u "$(id -u)" -f "web-shim/server.cjs" 2>/dev/null || true',
+			'pkill -u "$(id -u)" -f "allde-resident/allde" 2>/dev/null || true',
+			'pkill -u "$(id -u)" -f "Xvfb" 2>/dev/null || true',
+			'for _w in 1 2 3 4 5 6 7 8 9 10; do',
+			'  if ! pgrep -u "$(id -u)" -f "cloud-server/resident/host.cjs|web-shim/server.cjs|allde-resident/allde" >/dev/null 2>&1; then break; fi',
+			'  sleep 0.5',
+			'done',
+			'pkill -9 -u "$(id -u)" -f "cloud-server/resident/host.cjs|web-shim/server.cjs|allde-resident/allde" 2>/dev/null || true',
+			'sleep 0.3',
+			'rm -rf "$HOME"/allde-resident.backup-* 2>/dev/null || true',
 			'if test -e "$HOME/.allde-resident/host.json"; then',
-			'  /usr/bin/node -e \'const fs=require("fs"),p=".allde-resident/host.json"; const c=JSON.parse(fs.readFileSync(p,"utf8")); const nf=fs.realpathSync(process.argv[1]); const no=process.argv[2]||""; const np=process.argv[3]||""; c.folder=nf; c.origin=no; if(np){c.publicHost=np;c.publicAccess=true;} fs.writeFileSync(p,JSON.stringify(c,null,2)+"\\n",{mode:0o600});\' "$3" "$4" "$5"',
+			'  /usr/bin/node -e \'const fs=require("fs"),p=".allde-resident/host.json"; const c=JSON.parse(fs.readFileSync(p,"utf8")); const nf=fs.realpathSync(process.argv[1]); const no=process.argv[2]||""; const np=process.argv[3]||""; c.folder=nf; c.origin=no; if(np){c.publicHost=np;c.publicAccess=true;} delete c.mode; fs.writeFileSync(p,JSON.stringify(c,null,2)+"\\n",{mode:0o600});\' "$3" "$4" "$5"',
 			'else',
 			'  /usr/bin/node "$stage/new/cloud-server/resident/host.cjs" init "$3" 17891 "$4" "$5"',
 			'fi',
-			'/usr/bin/node "$stage/new/cloud-server/resident/install.cjs" "$stage/new"'
+			'/usr/bin/node "$stage/new/cloud-server/resident/install.cjs" "$stage/new"',
+			'rm -rf "$HOME"/allde-resident.backup-* 2>/dev/null || true'
 		].join('\n');
 
 	const steps = [
@@ -388,10 +382,16 @@ function buildAssembleAndInstallScript({ base, project, digest, origin, publicHo
 			: [
 				`PART_FILE=${quote(uploadedPartPath)}`,
 				'chmod 644 "$PART_FILE" 2>/dev/null || true',
+				'if [ "$(id -u)" -eq 0 ] && [ -f "$R_HOME/allde-resident/chrome-sandbox" ]; then $SUDO chown "$R_USER:$R_GID" "$R_HOME/allde-resident/chrome-sandbox" 2>/dev/null || true; fi',
 				`run_as_resident /bin/sh -c ${quote(innerUserScript)} -- "$PART_FILE" ${quote(base)} ${quote(project)} ${quote(origin)} ${quote(publicHost)}`,
 				'rm -f "$PART_FILE" 2>/dev/null || true'
 			]),
 		'if [ "$(id -u)" -eq 0 ] || [ -n "$SUDO" ]; then',
+		'  if [ -d /opt/allde-cloud/data/server ] && [ ! -d "$R_HOME/.allde-resident/web-shim/server" ]; then',
+		'    $SUDO mkdir -p "$R_HOME/.allde-resident/web-shim/server"',
+		'    $SUDO cp -R /opt/allde-cloud/data/server/. "$R_HOME/.allde-resident/web-shim/server/" 2>/dev/null || true',
+		'    $SUDO chown -R "$R_USER:$R_GID" "$R_HOME/.allde-resident/web-shim"',
+		'  fi',
 		'  if [ -f "$R_HOME/allde-resident/chrome-sandbox" ]; then',
 		'    $SUDO chown root:root "$R_HOME/allde-resident/chrome-sandbox" && $SUDO chmod 4755 "$R_HOME/allde-resident/chrome-sandbox" || true',
 		'  fi',
@@ -525,10 +525,10 @@ async function queryResidentStatus(v, store, id, { resolveFastestNodeCfg = null 
 	}
 	delete snap.key;
 	const pubUrl = snap.origin
-		? `${snap.origin}/web/?lite=1`
+		? `${snap.origin}/`
 		: isPubliclyRoutableHost(parsed.host)
-			? `http://${formatHostForUrl(parsed.host)}:${snap.port || 17891}/web/?lite=1`
-			: `http://127.0.0.1:${snap.port || 17891}/web/?lite=1`;
+			? `http://${formatHostForUrl(parsed.host)}:${snap.port || 17891}/`
+			: `http://127.0.0.1:${snap.port || 17891}/`;
 	return { ...snap, webUrl: pubUrl };
 }
 
@@ -557,9 +557,9 @@ async function manage(v, store, id, action, { resolveFastestNodeCfg = null, proj
 		const defaultProj = isRootLogin ? '/home/allde/workspace' : `/home/${parsed.user}/workspace`;
 		const publicHost = isPubliclyRoutableHost(parsed.host) ? parsed.host : '';
 		const makeWebUrl = (port = 17891, extOrigin = '') => {
-			if (extOrigin) return `${extOrigin}/web/?lite=1`;
-			if (publicHost) return `http://${formatHostForUrl(publicHost)}:${port}/web/?lite=1`;
-			return `http://127.0.0.1:${port}/web/?lite=1`;
+			if (extOrigin) return `${extOrigin}/`;
+			if (publicHost) return `http://${formatHostForUrl(publicHost)}:${port}/`;
+			return `http://127.0.0.1:${port}/`;
 		};
 		const parseOptionalHttpsOrigin = (rawInput) => {
 			const cleaned = String(rawInput || '').trim();
@@ -662,7 +662,7 @@ async function manage(v, store, id, action, { resolveFastestNodeCfg = null, proj
 			stopResidentTunnel();
 			await ssh([
 				buildResidentUserEnvSetup({ ensureDeps: false }),
-				`run_as_resident /bin/sh -c ${quote(`systemctl --user stop ${service} 2>/dev/null || true; pkill -u "$(id -u)" -f "cloud-server/resident/host.cjs" 2>/dev/null || true`)}`,
+				`run_as_resident /bin/sh -c ${quote(`systemctl --user stop ${service} 2>/dev/null || true; pkill -u "$(id -u)" -f "cloud-server/resident/host.cjs|web-shim/server.cjs|allde-resident/allde" 2>/dev/null || true`)}`,
 				'echo "OC_RESIDENT_STOPPED=1"'
 			].join('\n'), 30000, 'OC_RESIDENT_STOPPED=1');
 			const extOrigin = parseOptionalHttpsOrigin(httpsOrigin);
@@ -738,7 +738,7 @@ async function manage(v, store, id, action, { resolveFastestNodeCfg = null, proj
 					progress.report({ message: msg });
 					onLog(msg);
 				};
-				step('[1/3] 正在检查隔离账号、Node 22.14+、Xvfb 与服务器已装版本...');
+				step('[1/3] 正在检查隔离账号、Node 22.14+ 与服务器已装版本...');
 				const preRes = await ssh(
 					buildResidentUserEnvSetup({ ensureDeps: true, preferCn }) + buildProvisionBaseAndProjectScript(base, project, preferCn),
 					600000,
@@ -786,9 +786,9 @@ async function manage(v, store, id, action, { resolveFastestNodeCfg = null, proj
 						const changedBytes = changed.reduce((s, f) => s + f.size, 0);
 						const totalBytes = localFiles.reduce((s, f) => s + f.size, 0);
 
-						if (changed.length === 0 && deleted.length === 0) {
+						if (changed.length === 0 && deleted.length === 0 && remoteManifest['web-shim/server.cjs']) {
 							skipKitInstall = true;
-							step('[2/3] 服务器常驻套件已是最新版本，无需重复上传！');
+							step('[2/3] 服务器常驻工作台已是最新版本，无需重复上传！');
 						} else if (changedBytes < totalBytes * 0.75) {
 							isDelta = true;
 							const deltaDir = path.join(tmp, 'delta');
@@ -798,13 +798,11 @@ async function manage(v, store, id, action, { resolveFastestNodeCfg = null, proj
 								await fs.mkdir(path.dirname(dst), { recursive: true });
 								await fs.copyFile(f.full, dst);
 							}
-							// Ensure resident-kit.json is always included with a unique packageId when delta files changed
+							// Always include resident-kit.json with a unique packageId so install.cjs never skips directory swap!
 							const kitMetaPath = path.join(deltaDir, 'resident-kit.json');
 							const origMeta = JSON.parse(await fs.readFile(path.join(kit, 'resident-kit.json'), 'utf8'));
 							const deltaHash = createHash('sha256').update(changed.map((c) => `${c.rel}:${c.sha}`).join('\n') + '|' + deleted.join(',')).digest('hex').slice(0, 10);
-							if (remoteManifest['resident-kit.json'] === createHash('sha256').update(await fs.readFile(path.join(kit, 'resident-kit.json'))).digest('hex')) {
-								origMeta.packageId = `${origMeta.packageId}-${deltaHash}`;
-							}
+							origMeta.packageId = `${origMeta.packageId}-${deltaHash}`;
 							await fs.writeFile(kitMetaPath, JSON.stringify(origMeta, null, 2));
 							await fs.writeFile(path.join(deltaDir, '_oc_delta.json'), JSON.stringify({ deleted }));
 							archive = path.join(tmp, 'delta.tgz');

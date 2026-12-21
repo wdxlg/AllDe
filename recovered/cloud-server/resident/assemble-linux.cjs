@@ -39,7 +39,14 @@ function assemble(shellDir, dest) {
     });
   }
   for (const name of ['out','package.json','product.json','extensions/allde','extensions/allde-cloud']) copy(path.join(src,name),path.join(out,name));
-  for (const name of ['cloud-server/resident','web-shim/lib/data-root.cjs','resident-kit.json']) {
+  for (const opt of ['resources','extensions/vscode-language-pack-zh-hans']) {
+    const sOpt = path.join(src, opt), dOpt = path.join(out, opt);
+    if (fs.existsSync(sOpt)) {
+      fs.rmSync(dOpt, { recursive: true, force: true });
+      copy(sOpt, dOpt);
+    }
+  }
+  for (const name of ['cloud-server/resident','web-shim','resident-kit.json']) {
     const file = path.join(target,name);
     fs.mkdirSync(path.dirname(file),{recursive:true});
     copy(path.join(kit,name),file);

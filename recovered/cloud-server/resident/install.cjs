@@ -30,7 +30,8 @@ lock.listen('\0allde-resident-'+createHash('sha256').update(home).digest('hex').
     if (fs.existsSync(current)) {
       if (!fs.lstatSync(current).isDirectory() || tag(current).platform!=='linux') throw Error('不能替换非受管目录');
       const ctl = require('node:child_process').spawnSync('systemctl',['--user','is-active','allde-resident.service'],{encoding:'utf8'});
-      if (!['inactive','failed','unknown'].includes(ctl.stdout?.trim())) throw Error('服务尚未停止或无法确定状态');
+      const stTxt = String(ctl.stdout || '').trim();
+      if (ctl.status === 0 && stTxt === 'active') throw Error('服务尚未停止，请先关闭常驻工作台再更新');
       if (tag(current).packageId === tag(stage).packageId) return;
       fs.renameSync(current,previous);
       moved = true;

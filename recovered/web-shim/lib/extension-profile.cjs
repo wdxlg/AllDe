@@ -44,7 +44,7 @@ function ensureJunction(link, target) {
 		if (fs.existsSync(link) && path.relative(fs.realpathSync(link), fs.realpathSync(target)) === '') { return; }
 		fs.unlinkSync(link); // dangling junction or another installation, never its target
 	}
-	fs.symlinkSync(target, link, 'junction');
+	fs.symlinkSync(target, link, process.platform === 'win32' ? 'junction' : 'dir');
 }
 
 // Only call while the managed server is stopped: it owns the profile while running.

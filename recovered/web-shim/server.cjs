@@ -92,7 +92,32 @@ if (process.env.ALLDE_WEB_GRACE) { cfg.reconnectionGraceSeconds = Number(process
 if (arg('reconnection-grace-time')) { cfg.reconnectionGraceSeconds = Number(arg('reconnection-grace-time')); }
 const GRACE_SECONDS = (() => { const n = Math.round(Number(cfg.reconnectionGraceSeconds)); return Number.isFinite(n) && n > 0 ? n : defaults.reconnectionGraceSeconds; })();
 const PORT = cfg.port, SPORT = PORT + 1, WVPORT = PORT + 2;
-const SERVER = path.resolve(cfg.server || path.join(HOME, 'server', 'vscode-server-win32-x64-web'));
+const SAME_ORIGIN_WEBVIEWS = has('same-origin-webviews') || cfg.sameOriginWebviews === true;
+const TOKEN_FILE = arg('token-file', cfg.tokenFile || '');
+const READY_MARKER = arg('ready-marker', cfg.readyMarker || '');
+function resolveServerTarget() {
+	if (process.platform === 'linux') {
+		const isAlpine = fs.existsSync('/etc/alpine-release');
+		if (process.arch === 'arm64') {
+			return isAlpine
+				? { slug: 'server-alpine-arm64-web', folder: 'vscode-server-linux-arm64-web', archive: 'tar.gz' }
+				: { slug: 'server-linux-arm64-web', folder: 'vscode-server-linux-arm64-web', archive: 'tar.gz' };
+		}
+		return isAlpine
+			? { slug: 'server-linux-alpine-web', folder: 'vscode-server-linux-x64-web', archive: 'tar.gz' }
+			: { slug: 'server-linux-x64-web', folder: 'vscode-server-linux-x64-web', archive: 'tar.gz' };
+	}
+	if (process.platform === 'darwin') {
+		return process.arch === 'arm64'
+			? { slug: 'server-darwin-arm64-web', folder: 'vscode-server-darwin-arm64-web', archive: 'tar.gz' }
+			: { slug: 'server-darwin-x64-web', folder: 'vscode-server-darwin-x64-web', archive: 'tar.gz' };
+	}
+	return process.arch === 'arm64'
+		? { slug: 'server-win32-arm64-web', folder: 'vscode-server-win32-arm64-web', archive: 'zip' }
+		: { slug: 'server-win32-x64-web', folder: 'vscode-server-win32-x64-web', archive: 'zip' };
+}
+const SERVER_TARGET = resolveServerTarget();
+const SERVER = path.resolve(cfg.server || path.join(HOME, 'server', SERVER_TARGET.folder));
 // hark-webfix2: with no folder configured, open the folder the desktop app had open last (its storage.json), not the
 // whole user profile: opening C:/Users/<name> made git, the file watcher and search crawl everything (CPU at 100%).
 function desktopFolder() {
@@ -185,7 +210,7 @@ if (!/^[A-Za-z0-9]{20}$/.test(SERVER_TOKEN)) {
 	SERVER_TOKEN = [...crypto.randomBytes(20)].map(b => abc[b % abc.length]).join('');
 	fs.writeFileSync(SERVER_TOKEN_FILE, SERVER_TOKEN, { mode: 0o600 });
 }
-const auth = createAuth({ home: HOME, token: cfg.token, alldeRoot: OC_ROOT, loopbackAutoLogin: cfg.loopbackAutoLogin !== false, log });
+const auth = createAuth({ home: HOME, token: cfg.token, tokenFile: TOKEN_FILE, alldeRoot: OC_ROOT, loopbackAutoLogin: cfg.loopbackAutoLogin !== false, log });
 const desktop = createDesktop({ app: APP, alldeRoot: OC_ROOT, log });
 process.on('exit', () => { try { desktop.close(); } catch { } });
 const nls = createNls({ app: APP, alldeRoot: OC_ROOT, cacheDir: path.join(HOME, 'clp'), locale: cfg.locale, log });
@@ -280,7 +305,7 @@ function windowConfig(query, proxied) {
 			remoteState,
 			platform: process.platform, arch: process.arch, node: process.versions.node,
 			commit: product.commit || '', serverCommit: sp.commit || '', serverToken: SERVER_TOKEN,
-			webviewPort: WVPORT, sameOriginWebviews: !!proxied, sigs: monitor.sigs(), folder,
+			webviewPort: WVPORT, sameOriginWebviews: !!proxied || SAME_ORIGIN_WEBVIEWS, sigs: monitor.sigs(), folder,
 			customize: customize.load(),
 			assetUrls: assetUrls()
 		}
@@ -789,6 +814,14 @@ function handle(req, res) {
 		res.writeHead(404); return res.end();
 	}
 	res.setHeader('X-Content-Type-Options', 'nosniff');
+	if (p === '/ready' && req.method === 'GET') {
+		res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+		return res.end(READY_MARKER || 'allde-web-v1');
+	}
+	if (p === '/web' || p === '/web/') {
+		res.writeHead(302, { Location: '/', 'Cache-Control': 'no-store' });
+		return res.end();
+	}
 	if (p === '/__login') {
 		if (req.method === 'POST') {
 			if (!auth.sameOrigin(req)) { res.writeHead(403); return res.end(); }
@@ -816,7 +849,11 @@ function handle(req, res) {
 	}
 	// browser tab icon: AllDe's own product icon from the desktop build (resources/win32/code.ico, the icon of
 	// AllDe.exe); no session needed, so the sign-in page has it too
-	if (p === '/favicon.ico') { return sendFile(req, res, path.join(APP, 'resources', 'win32', 'code.ico'), { 'Cache-Control': 'no-cache' }); }
+	if (p === '/favicon.ico') {
+		const ico = [path.join(APP, 'resources', 'win32', 'code.ico'), path.join(APP, 'resources', 'linux', 'code.png')].find(f => fs.existsSync(f));
+		if (!ico) { res.writeHead(204); return res.end(); }
+		return sendFile(req, res, ico, { 'Cache-Control': 'no-cache' });
+	}
 	if (p === '/__logout') { auth.logout(req); res.writeHead(303, { Location: '/__login', 'Set-Cookie': `${auth.COOKIE}=; Path=/; Max-Age=0` }); return res.end(); }
 	const tkn = u.searchParams.get('tkn');
 	if (tkn && req.method === 'GET' && (p === '/' || p === '/index.html')) {
@@ -826,9 +863,9 @@ function handle(req, res) {
 			res.writeHead(303, { Location: '/' + (u.searchParams.toString() ? '?' + u.searchParams : '') }); return res.end();
 		}
 	}
-	// through the web remote proxy (one origin, no webview port): /__webview/<id>/... exactly like the webview port, which
-	// serves these static pre/ files without a session too (the service worker script request carries no cookie)
-	const wm = p.startsWith('/__webview/') && auth.isTrustedProxy(req) && /^\/__webview\/[a-z0-9]+\/(.*)$/.exec(p);
+	// through the web remote proxy or same-origin single-port mode: /__webview/<id>/... serves static pre/ files
+	// without a session (the service worker script request carries no cookie)
+	const wm = p.startsWith('/__webview/') && (auth.isTrustedProxy(req) || SAME_ORIGIN_WEBVIEWS) && /^\/__webview\/[a-z0-9]+\/(.*)$/.exec(p);
 	if (wm) { return serveWebview(req, res, wm[1], true); }
 	// loopback sessions are only issued with the page itself, not for every cookie-less asset request
 	if (!auth.check(req, p === '/' || p === '/index.html' ? res : null)) {
@@ -1156,21 +1193,97 @@ function tlsOptions() {
 
 // ---------- VS Code server ----------
 let child = null, stopping = false, restarts = [], activeManifest = '';
+function patchServerForAllDe(serverDir, ocExtDir) {
+	// 1. Neutralize proprietary vsda so Code-OSS web client handshake succeeds cleanly
+	for (const rel of [['node_modules', 'vsda'], ['node_modules.asar.unpacked', 'vsda']]) {
+		const t = path.join(serverDir, ...rel);
+		if (!fs.existsSync(t)) { continue; }
+		const b = t + '.oss-disabled';
+		try {
+			if (fs.existsSync(b)) { fs.rmSync(t, { recursive: true, force: true }); }
+			else { fs.renameSync(t, b); }
+		} catch { }
+	}
+	// 2. Whitelist allde.allde proposed APIs inside server product.json
+	try {
+		const pf = path.join(serverDir, 'product.json');
+		if (!fs.existsSync(pf)) { return; }
+		const prod = JSON.parse(fs.readFileSync(pf, 'utf8'));
+		let desired = ['defaultChatParticipant', 'chatParticipantAdditions', 'chatParticipantPrivate', 'chatReferenceBinaryData', 'chatPromptFiles', 'chatProvider', 'languageModelThinkingPart', 'browser'];
+		try {
+			const pkg = JSON.parse(fs.readFileSync(path.join(ocExtDir, 'package.json'), 'utf8'));
+			if (Array.isArray(pkg.enabledApiProposals) && pkg.enabledApiProposals.length) { desired = pkg.enabledApiProposals; }
+		} catch { }
+		const map = prod.extensionEnabledApiProposals && typeof prod.extensionEnabledApiProposals === 'object' ? { ...prod.extensionEnabledApiProposals } : {};
+		const prev = Array.isArray(map['allde.allde']) ? map['allde.allde'] : [];
+		const merged = [...new Set([...prev, ...desired])];
+		if (merged.length !== prev.length || merged.some((v, i) => prev[i] !== v)) {
+			map['allde.allde'] = merged;
+			prod.extensionEnabledApiProposals = map;
+			fs.writeFileSync(pf, JSON.stringify(prod, null, 2) + '\n');
+		}
+	} catch (e) { log('patch server product.json warning: ' + e.message); }
+}
+
 async function ensureServer() {
-	if (fs.existsSync(path.join(SERVER, 'out', 'server-main.js'))) { return true; }
+	if (fs.existsSync(path.join(SERVER, 'out', 'server-main.js'))) {
+		patchServerForAllDe(SERVER, OC_EXT);
+		return true;
+	}
+	// Reuse existing Cloud Server's downloaded vscode-server on Linux if present (instant zero-download boot!)
+	if (!cfg.server && process.platform === 'linux') {
+		const sharedServer = path.join('/opt/allde-cloud/data/server', SERVER_TARGET.folder);
+		if (fs.existsSync(path.join(sharedServer, 'out', 'server-main.js'))) {
+			fs.mkdirSync(path.dirname(SERVER), { recursive: true });
+			try {
+				fs.cpSync(sharedServer, SERVER, { recursive: true });
+				patchServerForAllDe(SERVER, OC_EXT);
+				log('reused pre-installed VS Code server from ' + sharedServer);
+				return true;
+			} catch (e) { log('reuse shared VS Code server skipped: ' + e.message); }
+		}
+	}
 	if (cfg.server || !cfg.autoDownloadServer) { log('VS Code server not found at ' + SERVER); return false; }
-	const url = `https://update.code.visualstudio.com/commit:${cfg.serverCommit}/server-win32-x64-web/stable`;
+	const urls = [
+		`https://update.code.visualstudio.com/commit:${cfg.serverCommit}/${SERVER_TARGET.slug}/stable`,
+		`https://vscode.cdn.azure.cn/stable/${cfg.serverCommit}/${SERVER_TARGET.folder}.${SERVER_TARGET.archive}`
+	];
 	const dir = path.dirname(SERVER);
 	fs.mkdirSync(dir, { recursive: true });
-	const zip = path.join(dir, 'download-' + cfg.serverCommit.slice(0, 8) + '.zip');
-	log('downloading the official VS Code server (' + cfg.serverCommit.slice(0, 8) + ') from ' + url);
-	const signal = AbortSignal.timeout(90000);
-	const r = await fetch(url, { redirect: 'follow', signal });
-	if (!r.ok || !r.body) { throw new Error('server download failed: HTTP ' + r.status); }
-	try {
-		await pipeline(r.body, fs.createWriteStream(zip), { signal });
-		await new Promise((resolve, reject) => cp.execFile('tar', ['-xf', zip, '-C', dir], { windowsHide: true, timeout: 25000 }, err => err ? reject(err) : resolve()));
-	} finally { fs.rmSync(zip, { force: true }); }
+	const ext = SERVER_TARGET.archive === 'zip' ? '.zip' : '.tar.gz';
+	const archive = path.join(dir, 'download-' + cfg.serverCommit.slice(0, 8) + ext);
+	let lastErr = null;
+	for (const url of urls) {
+		log('downloading the official VS Code server (' + cfg.serverCommit.slice(0, 8) + ') from ' + url);
+		const signal = AbortSignal.timeout(180000);
+		try {
+			const r = await fetch(url, { redirect: 'follow', signal });
+			if (!r.ok || !r.body) { throw new Error('server download failed: HTTP ' + r.status); }
+			await pipeline(r.body, fs.createWriteStream(archive), { signal });
+			if (SERVER_TARGET.archive === 'tar.gz') {
+				const extractTmp = path.join(dir, 'extract-' + process.pid);
+				fs.rmSync(extractTmp, { recursive: true, force: true });
+				fs.mkdirSync(extractTmp, { recursive: true });
+				await new Promise((resolve, reject) => cp.execFile('tar', ['-xzf', archive, '-C', extractTmp], { windowsHide: true, timeout: 60000 }, err => err ? reject(err) : resolve()));
+				const inner = fs.readdirSync(extractTmp).map(n => path.join(extractTmp, n)).find(p => fs.existsSync(path.join(p, 'out', 'server-main.js')));
+				if (!inner) { throw new Error('extracted archive missing out/server-main.js'); }
+				fs.rmSync(SERVER, { recursive: true, force: true });
+				fs.renameSync(inner, SERVER);
+				fs.rmSync(extractTmp, { recursive: true, force: true });
+			} else {
+				await new Promise((resolve, reject) => cp.execFile('tar', ['-xf', archive, '-C', dir], { windowsHide: true, timeout: 45000 }, err => err ? reject(err) : resolve()));
+			}
+			lastErr = null;
+			break;
+		} catch (e) {
+			lastErr = e;
+			log('server download attempt failed: ' + e.message);
+		} finally {
+			fs.rmSync(archive, { force: true });
+		}
+	}
+	if (lastErr) { throw lastErr; }
+	patchServerForAllDe(SERVER, OC_EXT);
 	const sp = serverProduct();
 	log(`VS Code server ${sp.version} (${String(sp.commit).slice(0, 8)}) installed in ${SERVER}`);
 	return fs.existsSync(path.join(SERVER, 'out', 'server-main.js'));
@@ -1199,12 +1312,17 @@ function launchServer() {
 	// Only this authenticated full-workbench server launches the model client.
 	// No provider, credential or session token goes into windowConfig or the environment.
 	env.ALLDE_FULL_WEB_MODEL_HOME = HOME;
-	env.ALLDE_SHARED_LOCALAPPDATA = env.ALLDE_SHARED_LOCALAPPDATA || env.LOCALAPPDATA || '';
-	env.ALLDE_AUTOMATION_HOME = env.ALLDE_AUTOMATION_HOME || path.join(env.ALLDE_SHARED_LOCALAPPDATA, 'AllDe', 'shared-automation');
-	env.USERPROFILE = path.join(prof, 'home'); env.HOME = env.USERPROFILE;
-	env.APPDATA = path.join(prof, 'roaming'); env.LOCALAPPDATA = path.join(prof, 'local');
-	for (const d of [env.USERPROFILE, env.APPDATA, env.LOCALAPPDATA]) { fs.mkdirSync(d, { recursive: true }); }
-	const nodeExe = fs.existsSync(path.join(SERVER, 'node.exe')) ? path.join(SERVER, 'node.exe') : path.join(SERVER, 'node');
+	if (process.platform === 'win32') {
+		env.ALLDE_SHARED_LOCALAPPDATA = env.ALLDE_SHARED_LOCALAPPDATA || env.LOCALAPPDATA || '';
+		env.ALLDE_AUTOMATION_HOME = env.ALLDE_AUTOMATION_HOME || path.join(env.ALLDE_SHARED_LOCALAPPDATA, 'AllDe', 'shared-automation');
+		env.USERPROFILE = path.join(prof, 'home'); env.HOME = env.USERPROFILE;
+		env.APPDATA = path.join(prof, 'roaming'); env.LOCALAPPDATA = path.join(prof, 'local');
+		for (const d of [env.USERPROFILE, env.APPDATA, env.LOCALAPPDATA]) { fs.mkdirSync(d, { recursive: true }); }
+	} else {
+		env.ALLDE_AUTOMATION_HOME = env.ALLDE_AUTOMATION_HOME || path.join(HOME, 'automation');
+		fs.mkdirSync(env.ALLDE_AUTOMATION_HOME, { recursive: true });
+	}
+	const nodeExe = [path.join(SERVER, 'node.exe'), path.join(SERVER, 'node'), process.execPath].find(p => fs.existsSync(p));
 	const args = [path.join(SERVER, 'out', 'server-main.js'), '--host', '127.0.0.1', '--port', String(SPORT),
 		'--connection-token-file', SERVER_TOKEN_FILE, '--accept-server-license-terms', '--telemetry-level', 'off',
 		'--server-data-dir', path.join(HOME, 'server-data'), '--extensions-dir', extDir,
@@ -1282,9 +1400,9 @@ function alreadyRunning() {
 	const mk = (h) => tls ? https.createServer(tls, h) : http.createServer(h);
 	const main = mk(handle);
 	main.on('upgrade', onUpgrade);
-	const wv = mk(handleWebviewPort);
+	const wv = SAME_ORIGIN_WEBVIEWS ? null : mk(handleWebviewPort);
 	main.on('error', (e) => { console.error('cannot listen on ' + cfg.host + ':' + PORT + ': ' + e.message); stop(); });
-	wv.on('error', (e) => log('webview port ' + WVPORT + ' unavailable (' + e.message + '); webviews only work through localhost'));
+	if (wv) { wv.on('error', (e) => log('webview port ' + WVPORT + ' unavailable (' + e.message + '); webviews only work through localhost')); }
 	main.listen(PORT, cfg.host, () => {
 		fs.writeFileSync(PID_FILE, String(process.pid));
 		// Serve the signed-in shell and begin transferring assets while the official
@@ -1301,5 +1419,5 @@ function alreadyRunning() {
 		if (has('open')) { openBrowser(pageUrl()); }
 		if (!isLoopbackBind(cfg.host)) { log(`sign in with the access token (node "${__filename}" --print-token) or the desktop web-remote password; or open ${proto}://${shown}:${PORT}/?tkn=<token>`); }
 	});
-	wv.listen(WVPORT, cfg.host);
+	if (wv) { wv.listen(WVPORT, cfg.host); }
 })();

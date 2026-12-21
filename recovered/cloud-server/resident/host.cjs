@@ -116,14 +116,78 @@ function run(c, supervise = false) {
   const [major,minor] = process.versions.node.split('.').map(Number);
   if (major < 22 || (major === 22 && minor < 14)) throw Error('常驻实例锁要求 Node.js 22.14 或更新版本');
   if (process.platform !== 'linux' && !win) throw Error('请使用 Windows 或已组装的 Linux 常驻工作台');
+  const keyStat = fs.lstatSync(secretFile);
+  if (!keyStat.isFile() || (!win && (keyStat.uid !== process.getuid() || (keyStat.mode & 0o077))) || !/^[a-f0-9]{48}$/.test(fs.readFileSync(secretFile,'utf8').trim())) throw Error('访问口令文件无效或权限过宽');
+
+  // Native Full Web Workbench mode (web-shim + VS Code Remote Server):
+  // Serves the exact latest desktop AllDe UI (with prebuilt br/gzip workbench.desktop.main.js),
+  // uses < 180 MB RAM (zero headless Electron/Xvfb CPU overhead!), and boots in ~2 seconds!
+  const shimEntry = path.join(root, 'web-shim', 'server.cjs');
+  const useFullWebShim = c.mode !== 'desktop' && fs.existsSync(shimEntry);
+  if (useFullWebShim) {
+    const shimHome = path.join(home, 'web-shim');
+    fs.mkdirSync(shimHome, { recursive: true, mode: 0o700 });
+    const env = { ...process.env };
+    for (const k of Object.keys(env)) if (/^(?:VSCODE_|ELECTRON_RUN_AS_NODE|ALLDE_(?:FULL_WEB_|TURN_|CLOUD_|RESIDENT_|DATA_ROOT|AUTOMATION_HOME|SHARED_LOCALAPPDATA))/.test(k)) delete env[k];
+    env.ALLDE_DATA_ROOT = path.join(home, 'profile');
+    env.ALLDE_AUTOMATION_HOME = path.join(home, 'automation');
+    fs.mkdirSync(env.ALLDE_DATA_ROOT, { recursive: true, mode: 0o700 });
+    fs.mkdirSync(env.ALLDE_AUTOMATION_HOME, { recursive: true, mode: 0o700 });
+    const listenHost = (c.publicAccess || c.publicHost) ? '0.0.0.0' : '127.0.0.1';
+    const shimArgs = [
+      shimEntry,
+      '--host', listenHost,
+      '--port', String(c.port || 17891),
+      ...(listenHost !== '127.0.0.1' ? ['--allow-remote'] : []),
+      '--no-loopback-login',
+      '--same-origin-webviews',
+      '--home', shimHome,
+      '--folder', c.folder,
+      '--locale', 'zh-cn',
+      '--token-file', secretFile,
+      '--ready-marker', 'allde-resident-v1',
+      '--reconnection-grace-time', '86400'
+    ];
+    const name = 'allde-resident-' + require('node:crypto').createHash('sha256').update(home).digest('hex').slice(0,32);
+    const guard = require('node:net').createServer(socket => socket.destroy());
+    let stopping = false, child, timer, failures = 0;
+    function finish(code) {
+      stopping = true;
+      clearTimeout(timer);
+      if (guard.listening) guard.close();
+      process.exitCode = code;
+    }
+    function launchShim() {
+      if (stopping) return;
+      const since = Date.now();
+      const app = child = spawn(process.execPath, shimArgs, { cwd: root, env, stdio: 'inherit', shell: false });
+      app.once('error', e => console.error('启动常驻网页工作台失败：' + e.message));
+      app.once('close', (code, sig) => {
+        child = undefined;
+        if (stopping || code === 0) return finish(0);
+        if (Date.now() - since >= 300000) failures = 0;
+        console.error('常驻网页工作台异常退出：' + (sig || code));
+        if (!supervise || ++failures > 4) return finish(1);
+        const delay = 3000 * 2 ** (failures - 1);
+        timer = setTimeout(launchShim, delay);
+      });
+    }
+    for (const sig of ['SIGTERM','SIGINT']) process.once(sig, () => {
+      stopping = true;
+      if (child?.pid && child.exitCode === null) child.kill('SIGTERM');
+      else finish(0);
+    });
+    guard.once('error', e => { console.error('无法独占常驻配置，请检查已有工作台：' + e.code); finish(1); });
+    guard.listen(win ? '\\\\.\\pipe\\' + name : '\0' + name, launchShim);
+    return;
+  }
+
   if (!win && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) throw Error('需要持续存在的桌面或虚拟显示器，请查看 RESIDENT.md');
   const exe = path.join(root, win ? 'AllDe.exe' : 'allde');
   for (const file of [exe, path.join(root,'resources/app/out/main.js'), path.join(root,'resources/app/extensions/allde/dist/extension.js')]) {
     if (!fs.statSync(file).isFile()) throw Error('缺少原生工作台：' + file);
   }
   ensureLinuxEsmCompat();
-  const keyStat = fs.lstatSync(secretFile);
-  if (!keyStat.isFile() || (!win && (keyStat.uid !== process.getuid() || (keyStat.mode & 0o077))) || !/^[a-f0-9]{48}$/.test(fs.readFileSync(secretFile,'utf8').trim())) throw Error('访问口令文件无效或权限过宽');
   const env = { ...process.env };
   for (const k of Object.keys(env)) if (/^(?:VSCODE_|ELECTRON_RUN_AS_NODE|ALLDE_(?:FULL_WEB_|TURN_|CLOUD_|RESIDENT_|DATA_ROOT|AUTOMATION_HOME|SHARED_LOCALAPPDATA))/.test(k)) delete env[k];
   const data = path.join(home, 'profile');

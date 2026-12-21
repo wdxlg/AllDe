@@ -292,7 +292,11 @@ function createChannels(ctx) {
 		switch (m) {
 			case 'getInstalled': return [];
 			case 'getExtensionsControlManifest': return { malicious: [], deprecated: {}, search: [] };
-			case 'getTargetPlatform': return 'win32-x64';
+			case 'getTargetPlatform': return process.platform === 'win32'
+				? (process.arch === 'arm64' ? 'win32-arm64' : 'win32-x64')
+				: process.platform === 'darwin'
+					? (process.arch === 'arm64' ? 'darwin-arm64' : 'darwin-x64')
+					: (process.arch === 'arm64' ? 'linux-arm64' : 'linux-x64');
 		}
 		note('extensions', m);
 	};
@@ -339,7 +343,7 @@ function createChannels(ctx) {
 	H.localPty = H.ptyHost = async (m) => {
 		switch (m) {
 			case 'getProfiles': case 'listProcesses': case 'getLatency': case 'getRevivedPtyNewId': case 'getPerformanceMarks': return [];
-			case 'getDefaultSystemShell': return process.env.ComSpec || 'C:\\Windows\\System32\\cmd.exe';
+			case 'getDefaultSystemShell': return process.platform === 'win32' ? (process.env.ComSpec || 'C:\\Windows\\System32\\cmd.exe') : (process.env.SHELL || '/bin/bash');
 			case 'getEnvironment': return {};
 			case 'getShellEnvironment': return {};
 		}

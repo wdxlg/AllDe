@@ -1106,7 +1106,7 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
     }
     $('resTargetNode').textContent = state.sshHost ? ((state.sshUser || 'root') + '@' + state.sshHost + ':' + (state.sshPort || 22)) : '未配置服务器';
     const rs = state.resident;
-    const defaultWebUrl = state.sshHost ? ('http://' + state.sshHost + ':17891/web/?lite=1') : '';
+    const defaultWebUrl = state.sshHost ? ('http://' + state.sshHost + ':17891/') : '';
     if (rs && rs.profileId === state.profileId) {
       if (rs.running) {
         $('resStatusTag').textContent = '运行中 · :' + (rs.port || 17891);

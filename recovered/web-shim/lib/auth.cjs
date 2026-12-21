@@ -27,12 +27,22 @@ const LOOP_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 function hostName(h) { h = String(h || '').toLowerCase(); if (h.startsWith('[')) { return h.slice(0, h.indexOf(']') + 1); } return h.split(':')[0]; }
 function isLoopbackAddr(a) { a = String(a || ''); return a === '::1' || a.startsWith('127.') || a.startsWith('::ffff:127.'); }
 
-function createAuth({ home, token, alldeRoot, loopbackAutoLogin, log }) {
+function createAuth({ home, token, tokenFile, alldeRoot, loopbackAutoLogin, log }) {
 	const file = path.join(home, 'sessions.json');
 	let sessions = new Map();
 	try { for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(file, 'utf8')))) { sessions.set(k, v); } } catch { }
 	let saveT = null;
 	const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { fs.writeFileSync(file, JSON.stringify(Object.fromEntries(sessions)), { mode: 0o600 }); } catch { } }, 500); };
+	let tfCache = { at: 0, v: '' };
+	function fileToken() {
+		if (!tokenFile) { return ''; }
+		const t = Date.now();
+		if (t - tfCache.at < 800) { return tfCache.v; }
+		let v = '';
+		try { v = norm(fs.readFileSync(tokenFile, 'utf8').trim()); } catch { }
+		tfCache = { at: t, v };
+		return v;
+	}
 	const failures = new Map(); // tunnel|ip -> [times]
 	// hark-r5-web-20261129: failed sign-in records are bounded — entries expire after the 10-minute window and the map keeps at
 	// most FAIL_KEYS keys (oldest dropped first), so a flood of attempts from many addresses cannot grow memory without limit.
@@ -113,12 +123,25 @@ function createAuth({ home, token, alldeRoot, loopbackAutoLogin, log }) {
 	// unreadable). hark-r5-web-20261129: null no longer ends or refuses an existing session — a momentary read failure (database
 	// busy / being rewritten) used to send every open desktop web page of that tunnel to the sign-in page. Only a definite change
 	// or removal ends a session; while the password cannot be read, NEW sign-ins are refused (503) instead.
-	function passwordStillOk(s) { if (s.kind === 'loopback' || s.kind === 'account') { return true; } if (!s.pwh) { return false; } if (s.pwh === 'token') { return true; } const d = currentPw(s.tunnel || ''); if (!d.ok) { return null; } return !!d.v && sha(d.v) === s.pwh; }
+	function passwordStillOk(s) {
+		if (s.kind === 'loopback' || s.kind === 'account') { return true; }
+		if (!s.pwh) { return false; }
+		if (s.pwh === 'token') { return true; }
+		if (tokenFile && s.kind === 'keyfile') {
+			const cur = fileToken();
+			return !!cur && sha(cur) === s.pwh;
+		}
+		const d = currentPw(s.tunnel || '');
+		if (!d.ok) { return null; }
+		return !!d.v && sha(d.v) === s.pwh;
+	}
 	function accountOk(s) { if (!s.acct) { return true; } const a = accounts(s.tunnel || '').find((x) => x.id === s.acct); return !!a && isFull(a) && (Number(a.pv) || 0) === (Number(s.apv) || 0); }
 	function passwordOk(given, tunnel) {
 		const g = norm(given);
 		if (!g) { return false; }
-		if (safeEqual(g, norm(token))) { return true; }
+		const fk = fileToken();
+		if (fk && safeEqual(g, fk)) { return true; }
+		if (token && safeEqual(g, norm(token))) { return true; }
 		const d = desktopPassword(tunnel || '');
 		return !!d && safeEqual(g, d);
 	}
@@ -215,7 +238,12 @@ function createAuth({ home, token, alldeRoot, loopbackAutoLogin, log }) {
 		failures.delete(fk);
 		pwCache.delete(pwTunnel(tunnelOf(req)));
 		const g = norm(given);
-		issue(res, req, acct ? 'account' : 'password', acct, acct ? '' : (safeEqual(g, norm(token)) ? 'token' : sha(g)));
+		const fileKey = fileToken();
+		if (!acct && fileKey && safeEqual(g, fileKey)) {
+			issue(res, req, 'keyfile', null, sha(fileKey));
+			return { status: 200 };
+		}
+		issue(res, req, acct ? 'account' : 'password', acct, acct ? '' : (token && safeEqual(g, norm(token)) ? 'token' : sha(g)));
 		return { status: 200 };
 	}
 	return { check, login, logout, sessionKey, validKey, touchKey, failureKeys: () => failures.size, sameOrigin, isDirectLoopback, isTrustedProxy, passwordOk, desktopPasswordAvailable: (req) => !!desktopPassword(tunnelOf(req)), tunnelOf, desktopPerms, COOKIE };
