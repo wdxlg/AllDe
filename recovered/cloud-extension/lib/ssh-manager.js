@@ -1654,11 +1654,21 @@ async function transferArchiveWithReconnects({
 	let lastAttemptResult = null;
 	let lastProgressEmitAt = 0;
 
-	// Parallel 3-stream striped upload for >= 3 MB POSIX archives to saturate cross-border BDP (1.5-3+ MB/s)!
-	if (!customTransport && targetKind === 'posix' && archiveSize >= 3 * 1024 * 1024) {
+	// Dynamic work-stealing multi-node parallel upload for >= 1 MB POSIX archives to saturate cross-border upload bandwidth!
+	if (!customTransport && targetKind === 'posix' && archiveSize >= 1024 * 1024) {
+		let fh = null;
 		try {
-			const stripeCount = 3;
-			const stripeSize = Math.ceil(archiveSize / stripeCount);
+			const blockSize = Math.min(
+				Math.max(128 * 1024, Number(chunkBytes) || 512 * 1024),
+				archiveSize < 4 * 1024 * 1024 ? 256 * 1024 : 512 * 1024
+			);
+			const pendingChunks = [];
+			for (let off = 0; off < archiveSize; off += blockSize) {
+				pendingChunks.push({ offset: off, len: Math.min(blockSize, archiveSize - off) });
+			}
+			const stripeProxies = Array.isArray(cfg?.stripeProxies) && cfg.stripeProxies.length > 0 ? cfg.stripeProxies : null;
+			const workerCount = Math.min(pendingChunks.length, stripeProxies ? Math.max(2, Math.min(4, stripeProxies.length)) : 3);
+
 			const initCmd = [
 				'set -e',
 				'export PATH="/opt/allde-cloud/node-runtime/bin:$HOME/.allde-cloud/node-runtime/bin:$HOME/allde-cloud/node-runtime/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"',
@@ -1669,68 +1679,167 @@ async function transferArchiveWithReconnects({
 			].join('\n');
 			await runSshCommand(cfg, password, initCmd, { timeoutMs: 30000, retries: 2, successMarker: 'OC_STRIPE_INIT_OK' });
 
-			const stripeDoneBytes = new Array(stripeCount).fill(0);
+			fh = await fs.promises.open(archivePath, 'r');
+			let completedBytes = 0;
+			let aliveWorkers = workerCount;
+			let fatalErr = null;
 			const uploadStartedAt = Date.now();
 			let lastParallelEmit = 0;
 
-			await Promise.all(Array.from({ length: stripeCount }, async (_, idx) => {
-				const sStart = idx * stripeSize;
-				const sEnd = Math.min(archiveSize, sStart + stripeSize);
-				if (sStart >= sEnd) return;
-				let curOffset = sStart;
-				let tries = 0;
-				while (curOffset < sEnd) {
-					const beforeOff = curOffset;
-					try {
-						await runSingleFramedUploadAttempt({
-							archivePath,
-							archiveSize,
-							archiveSha256,
-							chunkBytes,
-							initialChunkBytes: 256 * 1024,
-							chunkTimeoutMs,
-							maxInflight: 4,
-							rangeStart: curOffset,
-							rangeEnd: sEnd,
-							isStripe: true,
-							spawnReceiver: () => makeDefaultSshReceiverSpawner({
-								cfg,
-								password,
-								targetKind,
-								remoteDir,
-								winDir,
-								partName,
-								archiveSize,
-								archiveSha256,
-								isStripe: true
-							}),
-							onProgressOffset: (off, isInitial) => {
-								curOffset = Math.max(curOffset, off);
-								stripeDoneBytes[idx] = Math.max(0, curOffset - sStart);
-								if (!isInitial) {
-									const totalDone = stripeDoneBytes.reduce((a, b) => a + b, 0);
-									const now = Date.now();
-									if (totalDone >= archiveSize || now - lastParallelEmit >= 200) {
-										lastParallelEmit = now;
-										const pct = Math.min(100, Math.round((totalDone / archiveSize) * 100));
-										const doneMb = (totalDone / 1048576).toFixed(1);
-										const elapsedSec = Math.max(0.2, (now - uploadStartedAt) / 1000);
-										const speedMb = (totalDone / 1048576 / elapsedSec).toFixed(2);
-										const prefix = labelPrefix ? `${labelPrefix} ` : '';
-										onProgress(`  [上传进度] ${prefix}${pct}% (${doneMb} / ${totalMb} MB · ${speedMb} MB/s)`);
-									}
-								}
-							}
-						});
-						break;
-					} catch (stripeErr) {
-						if (curOffset > beforeOff) tries = 0;
-						else tries++;
-						if (tries > 4) throw stripeErr;
-						await new Promise((r) => setTimeout(r, 500 * tries));
+			const emitProgress = () => {
+				const now = Date.now();
+				if (completedBytes >= archiveSize || now - lastParallelEmit >= 180) {
+					lastParallelEmit = now;
+					const pct = Math.min(100, Math.round((completedBytes / archiveSize) * 100));
+					const doneMb = (completedBytes / 1048576).toFixed(1);
+					const elapsedSec = Math.max(0.2, (now - uploadStartedAt) / 1000);
+					const speedMb = (completedBytes / 1048576 / elapsedSec).toFixed(2);
+					const prefix = labelPrefix ? `${labelPrefix} ` : '';
+					onProgress(`  [上传进度] ${prefix}${pct}% (${doneMb} / ${totalMb} MB · ${speedMb} MB/s)`);
+				}
+			};
+
+			const runWorkStealingClient = async (workerCfg, readBuf) => {
+				const session = makeDefaultSshReceiverSpawner({
+					cfg: workerCfg,
+					password,
+					targetKind,
+					remoteDir,
+					winDir,
+					partName,
+					archiveSize,
+					archiveSha256,
+					isStripe: true
+				});
+				const { child, cleanup } = session;
+				let lineBuf = '';
+				let stderr = '';
+				let closedErr = null;
+				let waiter = null;
+
+				const pumpLines = () => {
+					if (!waiter) return;
+					let nl;
+					while ((nl = lineBuf.indexOf('\n')) !== -1) {
+						const line = lineBuf.slice(0, nl).replace(/\r$/, '').trim();
+						lineBuf = lineBuf.slice(nl + 1);
+						if (waiter && waiter.re.test(line)) {
+							const cur = waiter;
+							waiter = null;
+							clearTimeout(cur.timer);
+							cur.resolve(line);
+							return;
+						}
 					}
+				};
+				child.stdout.on('data', (c) => { lineBuf += c.toString('utf8'); pumpLines(); });
+				child.stderr.on('data', (c) => { stderr = (stderr + c.toString('utf8')).slice(-800); });
+				child.stdin.on('error', () => {});
+				const onChildDead = (err) => {
+					if (closedErr) return;
+					closedErr = err;
+					if (waiter) {
+						const cur = waiter;
+						waiter = null;
+						clearTimeout(cur.timer);
+						cur.reject(err);
+					}
+				};
+				child.on('error', (e) => onChildDead(e));
+				child.on('close', (code) => {
+					if (code !== 0) onChildDead(new Error(`stripe exit ${code}: ${stderr.trim()}`));
+					else onChildDead(new Error('stripe closed'));
+				});
+
+				const waitLine = (re, ms) => new Promise((resolve, reject) => {
+					if (closedErr) return reject(closedErr);
+					const timer = setTimeout(() => {
+						waiter = null;
+						try { child.kill(); } catch {}
+						reject(new Error(`stripe timeout (${Math.round(ms / 1000)}s)`));
+					}, ms);
+					timer.unref?.();
+					waiter = { re, timer, resolve, reject };
+					pumpLines();
+				});
+
+				const writeBuf = (b) => new Promise((resolve, reject) => {
+					if (closedErr || child.stdin.destroyed) return reject(closedErr || new Error('stdin destroyed'));
+					if (child.stdin.write(b)) return resolve();
+					const onDrain = () => { child.stdin.removeListener('error', onErr); resolve(); };
+					const onErr = (e) => { child.stdin.removeListener('drain', onDrain); reject(e); };
+					child.stdin.once('drain', onDrain);
+					child.stdin.once('error', onErr);
+				});
+
+				try {
+					await waitLine(/^OC_READY \d+$/, 25000);
+					while (!fatalErr && pendingChunks.length > 0) {
+						const job = pendingChunks.shift();
+						let got = 0;
+						while (got < job.len) {
+							const { bytesRead } = await fh.read(readBuf, got, job.len - got, job.offset + got);
+							if (bytesRead <= 0) break;
+							got += bytesRead;
+						}
+						const slice = Buffer.from(readBuf.subarray(0, got));
+						const sha = crypto.createHash('sha256').update(slice).digest('hex');
+						try {
+							await writeBuf(Buffer.from(`CHUNK ${job.offset} ${got} ${sha}\n`, 'utf8'));
+							await writeBuf(slice);
+							await waitLine(new RegExp(`^OC_ACK ${job.offset + got}$`), 25000);
+							completedBytes += got;
+							emitProgress();
+						} catch (chunkErr) {
+							pendingChunks.unshift(job);
+							throw chunkErr;
+						}
+					}
+					if (!fatalErr) {
+						await writeBuf(Buffer.from('STRIPE_DONE\n', 'utf8'));
+						child.stdin.end();
+						await waitLine(/^OC_STRIPE_DONE$/, 20000);
+					}
+				} finally {
+					try { child.kill(); } catch {}
+					if (cleanup) cleanup();
+				}
+			};
+
+			await Promise.all(Array.from({ length: workerCount }, async (_, idx) => {
+				let workerCfg = stripeProxies ? { ...cfg, proxyOverride: stripeProxies[idx % stripeProxies.length] } : cfg;
+				let drops = 0;
+				const readBuf = Buffer.allocUnsafe(blockSize);
+				try {
+					while (!fatalErr && pendingChunks.length > 0) {
+						const beforeRemaining = pendingChunks.length;
+						try {
+							await runWorkStealingClient(workerCfg, readBuf);
+							if (pendingChunks.length === 0) break;
+						} catch (wErr) {
+							if (pendingChunks.length < beforeRemaining) drops = 0;
+							else drops++;
+							if (drops >= 2 && stripeProxies && stripeProxies[0]) {
+								workerCfg = { ...cfg, proxyOverride: stripeProxies[0] };
+							}
+							if (drops >= 4) {
+								if (aliveWorkers > 1) break;
+								fatalErr = wErr;
+								break;
+							}
+							await new Promise((r) => setTimeout(r, 350 * drops));
+						}
+					}
+				} finally {
+					aliveWorkers--;
 				}
 			}));
+
+			await fh.close();
+			fh = null;
+			if (fatalErr || pendingChunks.length > 0) {
+				throw fatalErr || new Error('Parallel work-stealing upload incomplete');
+			}
 
 			const verifyCmd = [
 				'set -e',
@@ -1740,8 +1849,9 @@ async function transferArchiveWithReconnects({
 				`"$NODE_BIN" -e 'const fs=require("fs"),crypto=require("crypto"),f=process.argv[1],sz=Number(process.argv[2]),exp=process.argv[3]; const h=crypto.createHash("sha256"),fd=fs.openSync(f,"r"),b=Buffer.allocUnsafe(262144); let n=0,t=0; while((n=fs.readSync(fd,b,0,b.length,null))>0){t+=n;h.update(n===b.length?b:b.subarray(0,n));} fs.closeSync(fd); const act=h.digest("hex"); if(t!==sz||act!==exp){try{fs.unlinkSync(f);}catch{} throw Error("SHA256 mismatch");} console.log("OC_PARALLEL_VERIFIED=1");' "$PART" '${archiveSize}' '${archiveSha256}'`
 			].join('\n');
 			await runSshCommand(cfg, password, verifyCmd, { timeoutMs: 45000, retries: 2, successMarker: 'OC_PARALLEL_VERIFIED=1' });
-			return { reconnects: 0, chunkSizesUsed: [chunkBytes], activeCfg: cfg, parallel: true };
+			return { reconnects: 0, chunkSizesUsed: [blockSize], activeCfg: cfg, parallel: true };
 		} catch {
+			if (fh) { try { await fh.close(); } catch {} fh = null; }
 			// Clean incomplete pre-allocated stripe file before falling back to sequential resumable stream
 			await runSshCommand(cfg, password, `rm -f ${shQuote(`${remoteDir}/${partName}`)} 2>/dev/null || true`, { timeoutMs: 15000, retries: 1 }).catch(() => {});
 		}

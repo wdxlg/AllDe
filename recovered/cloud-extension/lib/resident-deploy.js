@@ -267,44 +267,56 @@ function buildProvisionBaseAndProjectScript(base, project, preferCn = false) {
 	].join('\n');
 }
 
-function buildStartAndVerifyResidentSnippet() {
+function buildStartAndVerifyResidentSnippet({ restart = true, waitIterations = 60 } = {}) {
+	const sysAction = restart ? 'restart' : 'start';
+	const maxIter = Math.max(20, Number(waitIterations) || 60);
 	return [
 		'START_USER_SH=$(cat <<\'EOF_START_RES\'',
 		'set -eu',
 		'cd "$HOME"',
-		`test -f ${host} || { echo "尚未部署常驻工作台" >&2; exit 4; }`,
+		`test -f ${host} || { echo "服务器尚未配置常驻工作台，请先点击「一键配置」" >&2; exit 4; }`,
 		'mkdir -p "$HOME/.allde-resident" "$HOME/.config/systemd/user"',
 		'chmod 700 "$HOME/.allde-resident"',
-		`cp -f "allde-resident/cloud-server/resident/${service}" "${unit}"`,
+		`[ -f "allde-resident/cloud-server/resident/${service}" ] && cp -f "allde-resident/cloud-server/resident/${service}" "${unit}" || true`,
+		'ALREADY_READY=0',
+		...(restart
+			? []
+			: [
+				'if /usr/bin/node "$HOME/allde-resident/cloud-server/resident/host.cjs" status >/dev/null 2>&1; then',
+				'  ALREADY_READY=1',
+				'fi'
+			]),
 		'USED_SYSTEMD=0',
-		'if systemctl --user show-environment >/dev/null 2>&1; then',
-		'  systemctl --user daemon-reload',
-		`  systemctl --user enable ${service} >/dev/null 2>&1 || true`,
-		`  systemctl --user restart ${service}`,
-		'  USED_SYSTEMD=1',
-		'else',
-		'  pkill -u "$(id -u)" -f "cloud-server/resident/host.cjs" 2>/dev/null || true',
-		'  sleep 1',
-		'  cd "$HOME/allde-resident"',
-		'  if command -v dbus-run-session >/dev/null 2>&1; then',
-		'    nohup env ELECTRON_OZONE_PLATFORM_HINT=x11 NO_AT_BRIDGE=1 dbus-run-session -- /usr/bin/xvfb-run -a -s "-screen 0 1600x1000x24 -nolisten tcp" /usr/bin/node cloud-server/resident/host.cjs watch >"$HOME/.allde-resident/resident.log" 2>&1 </dev/null &',
+		'if [ "$ALREADY_READY" != "1" ]; then',
+		'  if systemctl --user show-environment >/dev/null 2>&1; then',
+		'    systemctl --user daemon-reload',
+		`    systemctl --user enable ${service} >/dev/null 2>&1 || true`,
+		`    systemctl --user ${sysAction} ${service}`,
+		'    USED_SYSTEMD=1',
 		'  else',
-		'    nohup env ELECTRON_OZONE_PLATFORM_HINT=x11 NO_AT_BRIDGE=1 /usr/bin/xvfb-run -a -s "-screen 0 1600x1000x24 -nolisten tcp" /usr/bin/node cloud-server/resident/host.cjs watch >"$HOME/.allde-resident/resident.log" 2>&1 </dev/null &',
+		'    pkill -u "$(id -u)" -f "cloud-server/resident/host.cjs" 2>/dev/null || true',
+		'    sleep 1',
+		'    cd "$HOME/allde-resident"',
+		'    if command -v dbus-run-session >/dev/null 2>&1; then',
+		'      nohup env ELECTRON_OZONE_PLATFORM_HINT=x11 NO_AT_BRIDGE=1 dbus-run-session -- /usr/bin/xvfb-run -a -s "-screen 0 1600x1000x24 -nolisten tcp" /usr/bin/node cloud-server/resident/host.cjs watch >"$HOME/.allde-resident/resident.log" 2>&1 </dev/null &',
+		'    else',
+		'      nohup env ELECTRON_OZONE_PLATFORM_HINT=x11 NO_AT_BRIDGE=1 /usr/bin/xvfb-run -a -s "-screen 0 1600x1000x24 -nolisten tcp" /usr/bin/node cloud-server/resident/host.cjs watch >"$HOME/.allde-resident/resident.log" 2>&1 </dev/null &',
+		'    fi',
 		'  fi',
 		'fi',
-		'READY_OK=0',
-		'for _i in $(seq 1 28); do',
+		'READY_OK="$ALREADY_READY"',
+		`if [ "$READY_OK" != "1" ]; then for _i in $(seq 1 ${maxIter}); do`,
 		'  if /usr/bin/node "$HOME/allde-resident/cloud-server/resident/host.cjs" status >/dev/null 2>&1; then',
 		'    READY_OK=1; break',
 		'  fi',
 		'  sleep 1.5',
-		'done',
+		'done; fi',
 		'if [ "$READY_OK" != "1" ]; then',
-		'  echo "=== 常驻工作台启动诊断日志 ===" >&2',
+		'  echo "=== 常驻工作台本次启动诊断日志 ===" >&2',
 		'  if [ "$USED_SYSTEMD" = "1" ]; then',
-		`    journalctl --user -u ${service} -n 45 --no-pager >&2 2>/dev/null || systemctl --user status ${service} --no-pager >&2 2>/dev/null || true`,
+		`    journalctl --user -u ${service} --since "-105 seconds" -n 35 --no-pager >&2 2>/dev/null || systemctl --user status ${service} --no-pager >&2 2>/dev/null || true`,
 		'  fi',
-		'  [ -f "$HOME/.allde-resident/resident.log" ] && tail -n 45 "$HOME/.allde-resident/resident.log" >&2 || true',
+		'  [ -f "$HOME/.allde-resident/resident.log" ] && tail -n 35 "$HOME/.allde-resident/resident.log" >&2 || true',
 		'  if command -v ldd >/dev/null 2>&1; then ldd "$HOME/allde-resident/allde" 2>&1 | grep "not found" >&2 || true; fi',
 		'  exit 9',
 		'fi',
@@ -502,12 +514,16 @@ async function queryResidentStatus(v, store, id, { resolveFastestNodeCfg = null 
 
 	const script = [
 		buildResidentUserEnvSetup({ ensureDeps: false }),
-		'run_as_resident /usr/bin/node -e \'const fs=require("fs"),http=require("http"),home=process.env.HOME; const installed=fs.existsSync(home+"/allde-resident/cloud-server/resident/host.cjs"); let cfg={port:17891,folder:home+"/workspace",origin:"",publicHost:""}; try{cfg=Object.assign(cfg,JSON.parse(fs.readFileSync(home+"/.allde-resident/host.json","utf8")));}catch{} let key=""; try{key=fs.readFileSync(home+"/.allde-resident/web.key","utf8").trim();}catch{} if(!installed){console.log("OC_RES_SNAP="+JSON.stringify({installed:false,running:false,account:process.env.USER||"",folder:cfg.folder,origin:cfg.origin,publicHost:cfg.publicHost||"",port:cfg.port,hasKey:false}));process.exit(0);} const req=http.get({host:"127.0.0.1",port:cfg.port||17891,path:"/ready",timeout:2200},res=>{let b="";res.on("data",c=>b+=c);res.on("end",()=>{console.log("OC_RES_SNAP="+JSON.stringify({installed:true,running:res.statusCode===200&&b.trim()==="allde-resident-v1",account:process.env.USER||"",folder:cfg.folder,origin:cfg.origin,publicHost:cfg.publicHost||"",port:cfg.port||17891,hasKey:/^[a-f0-9]{48}$/.test(key)}));});}); req.on("timeout",()=>req.destroy(new Error("timeout"))); req.on("error",()=>{console.log("OC_RES_SNAP="+JSON.stringify({installed:true,running:false,account:process.env.USER||"",folder:cfg.folder,origin:cfg.origin,publicHost:cfg.publicHost||"",port:cfg.port||17891,hasKey:/^[a-f0-9]{48}$/.test(key)}));});\''
+		'run_as_resident /usr/bin/node -e \'const fs=require("fs"),http=require("http"),home=process.env.HOME; const installed=fs.existsSync(home+"/allde-resident/cloud-server/resident/host.cjs"); let cfg={port:17891,folder:home+"/workspace",origin:"",publicHost:""}; try{cfg=Object.assign(cfg,JSON.parse(fs.readFileSync(home+"/.allde-resident/host.json","utf8")));}catch{} let key=""; try{key=fs.readFileSync(home+"/.allde-resident/web.key","utf8").trim();}catch{} const validKey=/^[a-f0-9]{48}$/.test(key)?key:""; if(!installed){console.log("OC_RES_SNAP="+JSON.stringify({installed:false,running:false,account:process.env.USER||"",folder:cfg.folder,origin:cfg.origin,publicHost:cfg.publicHost||"",port:cfg.port,hasKey:false}));process.exit(0);} const req=http.get({host:"127.0.0.1",port:cfg.port||17891,path:"/ready",timeout:2200},res=>{let b="";res.on("data",c=>b+=c);res.on("end",()=>{console.log("OC_RES_SNAP="+JSON.stringify({installed:true,running:res.statusCode===200&&b.trim()==="allde-resident-v1",account:process.env.USER||"",folder:cfg.folder,origin:cfg.origin,publicHost:cfg.publicHost||"",port:cfg.port||17891,hasKey:Boolean(validKey),key:validKey}));});}); req.on("timeout",()=>req.destroy(new Error("timeout"))); req.on("error",()=>{console.log("OC_RES_SNAP="+JSON.stringify({installed:true,running:false,account:process.env.USER||"",folder:cfg.folder,origin:cfg.origin,publicHost:cfg.publicHost||"",port:cfg.port||17891,hasKey:Boolean(validKey),key:validKey}));});\''
 	].join('\n');
 	const r = await runSshCommand(sshCfg, password, script, { timeoutMs: 30000, retries: 2, successMarker: 'OC_RES_SNAP=' });
 	const m = /OC_RES_SNAP=(\{[^\r\n]+\})/.exec(r.stdout);
 	if (!m) throw Error('未能解析常驻工作台状态');
 	const snap = JSON.parse(m[1]);
+	if (snap.key && /^[a-f0-9]{48}$/.test(snap.key) && typeof store.setResidentKey === 'function') {
+		await store.setResidentKey(id, snap.key).catch(() => {});
+	}
+	delete snap.key;
 	const pubUrl = snap.origin
 		? `${snap.origin}/web/?lite=1`
 		: isPubliclyRoutableHost(parsed.host)
@@ -539,6 +555,48 @@ async function manage(v, store, id, action, { resolveFastestNodeCfg = null, proj
 		const { profile: p, parsed } = validateResidentProfile(store, id);
 		const isRootLogin = parsed.user === 'root';
 		const defaultProj = isRootLogin ? '/home/allde/workspace' : `/home/${parsed.user}/workspace`;
+		const publicHost = isPubliclyRoutableHost(parsed.host) ? parsed.host : '';
+		const makeWebUrl = (port = 17891, extOrigin = '') => {
+			if (extOrigin) return `${extOrigin}/web/?lite=1`;
+			if (publicHost) return `http://${formatHostForUrl(publicHost)}:${port}/web/?lite=1`;
+			return `http://127.0.0.1:${port}/web/?lite=1`;
+		};
+		const parseOptionalHttpsOrigin = (rawInput) => {
+			const cleaned = String(rawInput || '').trim();
+			if (!cleaned) return '';
+			let u;
+			try { u = new URL(cleaned); } catch { throw Error('独立 HTTPS 域名格式无效（示例：https://ide.example.com）'); }
+			if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash) {
+				throw Error('独立 HTTPS 域名必须是纯 https:// 站点根地址，或留空直接使用服务器 IP 访问');
+			}
+			return u.origin;
+		};
+
+		// 「打开」：纯本地秒开网页，不连 SSH、不下载任何东西、不重启服务器！
+		if (action === 'residentOpen') {
+			const extOrigin = parseOptionalHttpsOrigin(httpsOrigin);
+			const port = Number(p.residentPort) || 17891;
+			const webUrl = makeWebUrl(port, extOrigin);
+			const cachedKey = typeof store.getResidentKey === 'function' ? await store.getResidentKey(id) : '';
+			const hasCachedKey = Boolean(cachedKey && /^[a-f0-9]{48}$/.test(cachedKey));
+			if (hasCachedKey) {
+				await v.env.clipboard.writeText(cachedKey);
+			}
+			await v.env.openExternal(v.Uri.parse(webUrl));
+			return hasCachedKey
+				? `已在浏览器打开 ${webUrl}（48 位访问口令已自动复制，直接粘贴登录）`
+				: `已在浏览器打开 ${webUrl}`;
+		}
+
+		// 「复制」：若本机已有缓存口令则 0ms 直接复制，无需发起 SSH
+		if (action === 'residentCopyKey' && typeof store.getResidentKey === 'function') {
+			const cachedKey = await store.getResidentKey(id);
+			if (cachedKey && /^[a-f0-9]{48}$/.test(cachedKey)) {
+				await v.env.clipboard.writeText(cachedKey);
+				return '已复制 48 位常驻访问口令到剪贴板';
+			}
+		}
+
 		const preferCn = isCnMirrorPreferred(p);
 		const password = await store.getSshPassword(id);
 		const baseCfg = { ...p, sshHost: parsed.host, sshUser: parsed.user, sshPort: parsed.port || 22 };
@@ -546,34 +604,28 @@ async function manage(v, store, id, action, { resolveFastestNodeCfg = null, proj
 		const ssh = (cmd, timeoutMs = 600000, marker = '') =>
 			runSshCommand(sshCfg, password, cmd, { timeoutMs, retries: 3, successMarker: marker });
 
-		const publicHost = isPubliclyRoutableHost(parsed.host) ? parsed.host : '';
-		const makeWebUrl = (port = 17891, extOrigin = '') => {
-			if (extOrigin) return `${extOrigin}/web/?lite=1`;
-			if (publicHost) return `http://${formatHostForUrl(publicHost)}:${port}/web/?lite=1`;
-			return `http://127.0.0.1:${port}/web/?lite=1`;
-		};
-
 		let effectiveAction = action;
 		if (effectiveAction === 'residentToggle') {
-			const cur = await queryResidentStatus(v, store, id, { resolveFastestNodeCfg });
+			const cur = await queryResidentStatus(v, store, id, { resolveFastestNodeCfg: () => Promise.resolve(sshCfg) });
 			if (cur.running) effectiveAction = 'residentStop';
-			else if (!cur.installed) effectiveAction = 'residentDeploy';
+			else if (!cur.installed) throw Error('服务器尚未配置常驻工作台，请先点击「一键配置」');
 			else effectiveAction = 'residentEnable';
 		}
 
 		if (effectiveAction === 'residentStatus') {
-			const snap = await queryResidentStatus(v, store, id, { resolveFastestNodeCfg });
-			const stateTxt = snap.running ? `运行中（${snap.webUrl}）` : snap.installed ? '已关闭（点「启动」即可开启）' : '尚未配置';
+			const snap = await queryResidentStatus(v, store, id, { resolveFastestNodeCfg: () => Promise.resolve(sshCfg) });
+			const stateTxt = snap.running ? `运行中（${snap.webUrl}）` : snap.installed ? '已关闭（点「启动」即可开启）' : '尚未配置（请先点「一键配置」）';
 			return { ...snap, summary: `状态：${stateTxt} · 账号：${snap.account || (isRootLogin ? 'allde' : parsed.user)} · 目录：${snap.folder}` };
 		}
 
 		if (effectiveAction === 'residentCopyKey') {
 			const keyRes = await ssh([
 				buildResidentUserEnvSetup({ ensureDeps: false }),
-				'run_as_resident /usr/bin/node -e \'const fs=require("fs"),f=process.env.HOME+"/.allde-resident/web.key"; if(!fs.existsSync(f)) throw Error("尚未生成访问口令，请先点击「一键配置」或「启动」"); console.log("OC_RES_KEY="+fs.readFileSync(f,"utf8").trim());\''
+				'run_as_resident /usr/bin/node -e \'const fs=require("fs"),f=process.env.HOME+"/.allde-resident/web.key"; if(!fs.existsSync(f)) throw Error("尚未生成访问口令，请先点击「一键配置」"); console.log("OC_RES_KEY="+fs.readFileSync(f,"utf8").trim());\''
 			].join('\n'), 25000, 'OC_RES_KEY=');
 			const km = /OC_RES_KEY=([a-f0-9]{48})/.exec(keyRes.stdout);
 			if (!km) throw Error('未能读取常驻访问口令');
+			if (typeof store.setResidentKey === 'function') await store.setResidentKey(id, km[1]);
 			await v.env.clipboard.writeText(km[1]);
 			return '已复制 48 位常驻访问口令到剪贴板';
 		}
@@ -582,27 +634,29 @@ async function manage(v, store, id, action, { resolveFastestNodeCfg = null, proj
 			onLog('正在重置常驻工作台访问口令...');
 			const resetRes = await ssh([
 				buildResidentUserEnvSetup({ ensureDeps: false }),
-				'run_as_resident /usr/bin/node -e \'const fs=require("fs"),crypto=require("crypto"),h=process.env.HOME+"/.allde-resident"; fs.mkdirSync(h,{recursive:true,mode:0o700}); fs.chmodSync(h,0o700); const f=h+"/web.key",t=f+".tmp."+process.pid,k=crypto.randomBytes(24).toString("hex"); fs.writeFileSync(t,k+"\\n",{mode:0o600}); fs.renameSync(t,f); fs.chmodSync(f,0o600); console.log("OC_RES_NEW_KEY="+k);\''
+				'run_as_resident /usr/bin/node -e \'const fs=require("fs"),http=require("http"),crypto=require("crypto"),h=process.env.HOME+"/.allde-resident"; fs.mkdirSync(h,{recursive:true,mode:0o700}); fs.chmodSync(h,0o700); const f=h+"/web.key",t=f+".tmp."+process.pid,k=crypto.randomBytes(24).toString("hex"); fs.writeFileSync(t,k+"\\n",{mode:0o600}); fs.renameSync(t,f); fs.chmodSync(f,0o600); let cfg={port:17891,folder:process.env.HOME+"/workspace",origin:""}; try{cfg=Object.assign(cfg,JSON.parse(fs.readFileSync(h+"/host.json","utf8")));}catch{} const inst=fs.existsSync(process.env.HOME+"/allde-resident/cloud-server/resident/host.cjs"); const done=(run)=>console.log("OC_RES_NEW_KEY="+JSON.stringify({key:k,installed:inst,running:run,port:cfg.port||17891,folder:cfg.folder,origin:cfg.origin||"",account:process.env.USER||""})); if(!inst)return done(false); const req=http.get({host:"127.0.0.1",port:cfg.port||17891,path:"/ready",timeout:1800},res=>{let b="";res.on("data",c=>b+=c);res.on("end",()=>done(res.statusCode===200&&b.trim()==="allde-resident-v1"));}); req.on("timeout",()=>req.destroy()); req.on("error",()=>done(false));\''
 			].join('\n'), 25000, 'OC_RES_NEW_KEY=');
-			const km = /OC_RES_NEW_KEY=([a-f0-9]{48})/.exec(resetRes.stdout);
+			const km = /OC_RES_NEW_KEY=(\{[^\r\n]+\})/.exec(resetRes.stdout);
 			if (!km) throw Error('重置常驻访问口令失败');
-			await v.env.clipboard.writeText(km[1]);
-			const snap = await queryResidentStatus(v, store, id, { resolveFastestNodeCfg }).catch(() => ({
-				installed: true,
-				running: false,
-				port: 17891,
-				folder: String(projectDir || '').trim() || defaultProj,
-				origin: String(httpsOrigin || '').trim(),
-				account: isRootLogin ? 'allde' : parsed.user,
-				webUrl: makeWebUrl(17891, String(httpsOrigin || '').trim())
-			}));
+			const info = JSON.parse(km[1]);
+			if (!info.key || !/^[a-f0-9]{48}$/.test(info.key)) throw Error('生成的访问口令格式异常');
+			if (typeof store.setResidentKey === 'function') await store.setResidentKey(id, info.key);
+			await v.env.clipboard.writeText(info.key);
+			const extOrigin = info.origin || parseOptionalHttpsOrigin(httpsOrigin);
 			return {
-				...snap,
+				installed: Boolean(info.installed),
+				running: Boolean(info.running),
+				port: info.port || 17891,
+				folder: info.folder || String(projectDir || '').trim() || defaultProj,
+				origin: extOrigin,
+				account: info.account || (isRootLogin ? 'allde' : parsed.user),
+				webUrl: makeWebUrl(info.port || 17891, extOrigin),
 				hasKey: true,
 				summary: '已重置 48 位访问口令并复制到剪贴板（旧网页会话已自动失效）'
 			};
 		}
 
+		// 「关闭」：纯服务器开关（只通知服务器停止常驻服务，不下载、不上传任何内容）
 		if (effectiveAction === 'residentStop') {
 			onLog('正在关闭服务器常驻工作台...');
 			stopResidentTunnel();
@@ -611,174 +665,70 @@ async function manage(v, store, id, action, { resolveFastestNodeCfg = null, proj
 				`run_as_resident /bin/sh -c ${quote(`systemctl --user stop ${service} 2>/dev/null || true; pkill -u "$(id -u)" -f "cloud-server/resident/host.cjs" 2>/dev/null || true`)}`,
 				'echo "OC_RESIDENT_STOPPED=1"'
 			].join('\n'), 30000, 'OC_RESIDENT_STOPPED=1');
+			const extOrigin = parseOptionalHttpsOrigin(httpsOrigin);
 			return {
 				installed: true,
 				running: false,
 				port: 17891,
 				folder: String(projectDir || '').trim() || defaultProj,
-				origin: String(httpsOrigin || '').trim(),
-				webUrl: makeWebUrl(17891, String(httpsOrigin || '').trim()),
+				origin: extOrigin,
+				webUrl: makeWebUrl(17891, extOrigin),
 				hasKey: true,
-				summary: '常驻工作台已关闭'
+				summary: '服务器常驻工作台已关闭'
 			};
 		}
 
-		let shouldOpenBrowserAfterDeploy = false;
-		if (effectiveAction === 'residentEnable' || effectiveAction === 'residentRestart' || effectiveAction === 'residentOpen') {
-			const cleanOriginInput = String(httpsOrigin || '').trim();
-			let desiredExternalOrigin = '';
-			if (cleanOriginInput) {
-				let u;
-				try { u = new URL(cleanOriginInput); } catch { throw Error('独立 HTTPS 域名格式无效（示例：https://ide.example.com）'); }
-				if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash) {
-					throw Error('独立 HTTPS 域名必须是纯 https:// 站点地址');
-				}
-				desiredExternalOrigin = u.origin;
+		// 「启动」：纯服务器开关（不下载任何依赖、不重新上传套件；启动后服务器独立运行，关掉电脑无影响）
+		if (effectiveAction === 'residentEnable' || effectiveAction === 'residentRestart') {
+			const desiredExternalOrigin = parseOptionalHttpsOrigin(httpsOrigin);
+			const desiredProj = String(projectDir || '').trim();
+			const forceRestart = effectiveAction === 'residentRestart';
+			onLog(forceRestart ? '正在重启服务器常驻工作台...' : '正在启动服务器常驻工作台...');
+			const startSnippet = [
+				'if ! run_as_resident test -f "$R_HOME/allde-resident/cloud-server/resident/host.cjs"; then',
+				'  echo "服务器尚未配置常驻工作台，请先点击「一键配置」" >&2; exit 4',
+				'fi',
+				...(desiredProj && /^\/[^\x00-\x1f]+$/.test(desiredProj)
+					? [`run_as_resident mkdir -p ${quote(desiredProj)} 2>/dev/null || { $SUDO mkdir -p ${quote(desiredProj)} && $SUDO chown "$R_USER:$R_GID" ${quote(desiredProj)}; }`]
+					: []),
+				`run_as_resident /usr/bin/node -e 'const fs=require("fs"),p=process.env.HOME+"/.allde-resident/host.json"; if(fs.existsSync(p)){const c=JSON.parse(fs.readFileSync(p,"utf8")); const nf=process.argv[1]; const no=process.argv[2]; const np=process.argv[3]; if(nf&&fs.existsSync(nf))c.folder=fs.realpathSync(nf); if(no)c.origin=no; if(np){c.publicHost=np;c.publicAccess=true;} fs.writeFileSync(p,JSON.stringify(c,null,2)+"\\n",{mode:0o600});}' ${quote(desiredProj)} ${quote(desiredExternalOrigin)} ${quote(publicHost)}`,
+				buildStartAndVerifyResidentSnippet({ restart: forceRestart, waitIterations: 60 })
+			].join('\n');
+
+			const liveRes = await ssh(
+				buildResidentUserEnvSetup({ ensureDeps: false }) + startSnippet,
+				150000,
+				'OC_RES_LIVE='
+			);
+			const lm = /OC_RES_LIVE=(\{[^\r\n]+\})/.exec(liveRes.stdout);
+			if (!lm) throw Error('常驻工作台未返回就绪信息');
+			const live = JSON.parse(lm[1]);
+			if (live.key && /^[a-f0-9]{48}$/.test(live.key)) {
+				if (typeof store.setResidentKey === 'function') await store.setResidentKey(id, live.key);
+				await v.env.clipboard.writeText(live.key);
 			}
-
-			// Probe whether server already has resident installed & whether extension.js has public-access listener support
-			const probeInstallRes = await ssh([
-				buildResidentUserEnvSetup({ ensureDeps: false }),
-				'INST=0; PUB_READY=0',
-				'if run_as_resident test -f "$R_HOME/allde-resident/cloud-server/resident/host.cjs"; then INST=1; fi',
-				'if [ "$INST" = "1" ] && run_as_resident grep -q "常驻公网主机格式无效" "$R_HOME/allde-resident/resources/app/extensions/allde/dist/extension.js" 2>/dev/null; then PUB_READY=1; fi',
-				'echo "OC_RES_CHECK INST=$INST PUB_READY=$PUB_READY"'
-			].join('\n'), 30000, 'OC_RES_CHECK');
-			const cm = /OC_RES_CHECK INST=(\d) PUB_READY=(\d)/.exec(probeInstallRes.stdout);
-			const isInstalled = cm && cm[1] === '1';
-			const hasPubListenerCode = cm && cm[2] === '1';
-
-			if (!isInstalled) {
-				onLog('检测到服务器尚未配置常驻工作台，正在自动执行一键配置并启动...');
-				shouldOpenBrowserAfterDeploy = effectiveAction === 'residentOpen';
-				effectiveAction = 'residentDeploy';
-			} else {
-				// If server has an older extension.js without public website listener, hot-sync just extension.js (~1.2 MB gzipped)
-				const localExtJs = path.join(v.env.appRoot, 'extensions', 'allde', 'dist', 'extension.js');
-				if (!hasPubListenerCode && fssync.existsSync(localExtJs)) {
-					onLog('正在同步最新网页直连组件到服务器...');
-					const tmpExt = await fs.mkdtemp(path.join(os.tmpdir(), 'allde-resext-'));
-					try {
-						const gzFile = path.join(tmpExt, 'ext.js.gz');
-						await fs.writeFile(gzFile, zlib.gzipSync(await fs.readFile(localExtJs)));
-						const gzStat = await fs.stat(gzFile);
-						const gzSha = await sha256File(gzFile);
-						const partName = `.allde-resext-${gzSha.slice(0, 12)}.gz.part`;
-						const remoteTmpDir = '/tmp/allde-resident-upload';
-						await transferArchiveWithReconnects({
-							archivePath: gzFile,
-							archiveSize: gzStat.size,
-							archiveSha256: gzSha,
-							partName,
-							labelPrefix: '网页组件',
-							cfg: sshCfg,
-							password,
-							targetKind: 'posix',
-							remoteDir: remoteTmpDir,
-							chunkBytes: 512 * 1024,
-							onProgress: (l) => onLog(l.trim())
-						});
-						await ssh([
-							buildResidentUserEnvSetup({ ensureDeps: false }),
-							`chmod 644 ${quote(`${remoteTmpDir}/${partName}`)} 2>/dev/null || true`,
-							`run_as_resident /bin/sh -c ${quote('gzip -dc "$1" > "$HOME/allde-resident/resources/app/extensions/allde/dist/extension.js.tmp" && mv -f "$HOME/allde-resident/resources/app/extensions/allde/dist/extension.js.tmp" "$HOME/allde-resident/resources/app/extensions/allde/dist/extension.js"')} -- ${quote(`${remoteTmpDir}/${partName}`)}`,
-							`rm -f ${quote(`${remoteTmpDir}/${partName}`)} 2>/dev/null || true`,
-							'echo "OC_RES_EXT_SYNCED=1"'
-						].join('\n'), 60000, 'OC_RES_EXT_SYNCED=1');
-					} finally {
-						await fs.rm(tmpExt, { recursive: true, force: true }).catch(() => {});
-					}
-				}
-
-				const { hostB64, serviceB64 } = loadBundledResidentRuntimeSources(v.env.appRoot);
-				const desiredProj = String(projectDir || '').trim();
-				onLog('正在启动服务器常驻工作台并开启网站直连...');
-				const syncRuntimeSnippet = [
-					...(desiredProj && /^\/[^\x00-\x1f]+$/.test(desiredProj)
-						? [`run_as_resident mkdir -p ${quote(desiredProj)} 2>/dev/null || { $SUDO mkdir -p ${quote(desiredProj)} && $SUDO chown "$R_USER:$R_GID" ${quote(desiredProj)}; }`]
-						: []),
-					...(hostB64 ? [`run_as_resident /usr/bin/node -e 'require("fs").writeFileSync(process.env.HOME+"/allde-resident/cloud-server/resident/host.cjs", Buffer.from("${hostB64}","base64"))'`] : []),
-					...(serviceB64 ? [`run_as_resident /usr/bin/node -e 'require("fs").writeFileSync(process.env.HOME+"/allde-resident/cloud-server/resident/${service}", Buffer.from("${serviceB64}","base64"))'`] : []),
-					`run_as_resident /usr/bin/node -e 'const fs=require("fs"),p=process.env.HOME+"/.allde-resident/host.json"; if(fs.existsSync(p)){const c=JSON.parse(fs.readFileSync(p,"utf8")); const nf=process.argv[1]; const no=process.argv[2]; const np=process.argv[3]; if(nf&&fs.existsSync(nf))c.folder=fs.realpathSync(nf); if(no)c.origin=no; if(np){c.publicHost=np;c.publicAccess=true;} fs.writeFileSync(p,JSON.stringify(c,null,2)+"\\n",{mode:0o600});}' ${quote(desiredProj)} ${quote(desiredExternalOrigin)} ${quote(publicHost)}`,
-					buildOpenResidentPortFirewallSnippet(17891),
-					buildStartAndVerifyResidentSnippet()
-				].join('\n');
-
-				const liveRes = await ssh(
-					buildResidentUserEnvSetup({ ensureDeps: true, preferCn }) + syncRuntimeSnippet,
-					240000,
-					'OC_RES_LIVE='
-				);
-				const lm = /OC_RES_LIVE=(\{[^\r\n]+\})/.exec(liveRes.stdout);
-				if (!lm) throw Error('常驻工作台未返回就绪信息');
-				const live = JSON.parse(lm[1]);
-				if (live.key && /^[a-f0-9]{48}$/.test(live.key)) {
-					await v.env.clipboard.writeText(live.key);
-				}
-
-				const port = live.port || 17891;
-				const extOrigin = desiredExternalOrigin || live.origin || '';
-				const directWebUrl = makeWebUrl(port, extOrigin);
-
-				if (effectiveAction !== 'residentOpen') {
-					return {
-						installed: true,
-						running: true,
-						port,
-						folder: live.folder,
-						origin: extOrigin,
-						webUrl: directWebUrl,
-						account: live.user,
-						hasKey: true,
-						summary: `常驻工作台已启动！网站直连地址：${directWebUrl}（电脑关机后仍可直接访问，访问口令已复制到剪贴板）`
-					};
-				}
-
-				let openUrl = directWebUrl;
-				let fallbackNote = '';
-				if (!extOrigin && publicHost) {
-					const pubReachable = await probeResidentHttpReady(publicHost, port, 3200);
-					if (pubReachable) {
-						stopResidentTunnel();
-					} else {
-						onLog(`公网端口 ${port} 被云厂商安全组拦截，正在自动建立本机隧道打开页面...`);
-						await openVerifiedLocalResidentTunnel({ sshCfg, password, localPort: port, remotePort: port });
-						openUrl = `http://127.0.0.1:${port}/web/?lite=1`;
-						fallbackNote = `（提示：在云厂商控制台安全组放行 TCP ${port} 后，电脑关机也可直连 ${directWebUrl}）`;
-					}
-				} else if (openUrl.startsWith('http://127.0.0.1:')) {
-					await openVerifiedLocalResidentTunnel({ sshCfg, password, localPort: port, remotePort: port });
-				}
-				await v.env.openExternal(v.Uri.parse(openUrl));
-				return {
-					installed: true,
-					running: true,
-					port,
-					folder: live.folder,
-					origin: extOrigin,
-					webUrl: directWebUrl,
-					account: live.user,
-					hasKey: true,
-					summary: `已打开 ${openUrl}（访问口令已复制到剪贴板，直接粘贴登录）${fallbackNote}`
-				};
-			}
+			const port = live.port || 17891;
+			const extOrigin = desiredExternalOrigin || live.origin || '';
+			const directWebUrl = makeWebUrl(port, extOrigin);
+			return {
+				installed: true,
+				running: true,
+				port,
+				folder: live.folder || desiredProj || defaultProj,
+				origin: extOrigin,
+				webUrl: directWebUrl,
+				account: live.user,
+				hasKey: true,
+				summary: `服务器常驻工作台已启动！网站入口：${directWebUrl}（关闭电脑后依然可在浏览器直接打开，访问口令已复制）`
+			};
 		}
 
-		// residentDeploy: One-click Configure & Start (with smart incremental delta sync!)
+		// residentDeploy: 「一键配置」（配置所有依赖、防火墙、增量同步套件并启动常驻服务）
 		const project = String(projectDir || '').trim() || defaultProj;
 		if (!/^\/[^\x00-\x1f]+$/.test(project)) {
 			throw Error('远端项目目录必须是 Linux 绝对路径（例如 /home/allde/workspace）');
 		}
-		let origin = '';
-		const rawOrigin = String(httpsOrigin || '').trim();
-		if (rawOrigin) {
-			let u;
-			try { u = new URL(rawOrigin); } catch { throw Error('独立 HTTPS 域名格式无效（示例：https://ide.example.com）'); }
-			if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash) {
-				throw Error('独立 HTTPS 域名必须是纯 https:// 站点根地址，或留空直接使用服务器 IP 访问');
-			}
-			origin = u.origin;
-		}
+		const origin = parseOptionalHttpsOrigin(httpsOrigin);
 		const base = '/opt/allde-linux-base';
 
 		return await v.window.withProgress(
@@ -907,22 +857,12 @@ async function manage(v, store, id, action, { resolveFastestNodeCfg = null, proj
 					const lm = /OC_RES_LIVE=(\{[^\r\n]+\})/.exec(instRes.stdout);
 					const live = lm ? JSON.parse(lm[1]) : { port: 17891, folder: project, origin, key: '', user: remoteUser };
 					if (live.key && /^[a-f0-9]{48}$/.test(live.key)) {
+						if (typeof store.setResidentKey === 'function') await store.setResidentKey(id, live.key);
 						await v.env.clipboard.writeText(live.key);
 					}
 					const port = live.port || 17891;
 					const extOrigin = origin || live.origin || '';
 					const directWebUrl = makeWebUrl(port, extOrigin);
-
-					if (shouldOpenBrowserAfterDeploy) {
-						let openUrl = directWebUrl;
-						if (!extOrigin && publicHost && !(await probeResidentHttpReady(publicHost, port, 3200))) {
-							await openVerifiedLocalResidentTunnel({ sshCfg, password, localPort: port, remotePort: port });
-							openUrl = `http://127.0.0.1:${port}/web/?lite=1`;
-						} else if (openUrl.startsWith('http://127.0.0.1:')) {
-							await openVerifiedLocalResidentTunnel({ sshCfg, password, localPort: port, remotePort: port });
-						}
-						await v.env.openExternal(v.Uri.parse(openUrl));
-					}
 
 					return {
 						installed: true,
@@ -933,7 +873,7 @@ async function manage(v, store, id, action, { resolveFastestNodeCfg = null, proj
 						webUrl: directWebUrl,
 						account: remoteUser,
 						hasKey: true,
-						summary: `一键配置完成，常驻工作台已启动！直连网站：${directWebUrl}（关闭电脑后依然可直接访问，口令已复制到剪贴板，点「打开」即可进入）`
+						summary: `一键配置完成，常驻工作台已在服务器启动！直连网站：${directWebUrl}（关闭电脑后依然可直接访问，口令已复制，点「打开」即可进入）`
 					};
 				} finally {
 					await fs.rm(tmp, { recursive: true, force: true, maxRetries: 3 });

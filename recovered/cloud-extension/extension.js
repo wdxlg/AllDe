@@ -933,7 +933,8 @@ function activate(context) {
 				} else {
 					await pushPanelState();
 				}
-				panel.notify('ok', `已自动测速并切换至最快节点：「${resolved.resolvedProxyNode}」(${resolved.resolvedProxyLatencyMs} ms)`);
+				const upInfo = resolved.resolvedProxyUploadBps > 0 ? ` · 实测上传 ${(resolved.resolvedProxyUploadBps / 1048576).toFixed(2)} MB/s` : '';
+				panel.notify('ok', `已全量扫描节点池并切换至最快节点：「${resolved.resolvedProxyNode}」(${resolved.resolvedProxyLatencyMs} ms${upInfo})`);
 			} else {
 				await pushPanelState();
 				const st = await cloudNodeSelector.getCloudProxyStatus(profile).catch(() => null);
@@ -1002,7 +1003,8 @@ function activate(context) {
 					await pushPanelState();
 				}
 				if (resolved && resolved.resolvedProxyNode) {
-					panel.notify('ok', `节点导入完成（共 ${nodeCount} 个可用节点），已自动选用最快节点：「${resolved.resolvedProxyNode}」(${resolved.resolvedProxyLatencyMs} ms)！`);
+					const upInfo = resolved.resolvedProxyUploadBps > 0 ? ` · 实测上传 ${(resolved.resolvedProxyUploadBps / 1048576).toFixed(2)} MB/s` : '';
+					panel.notify('ok', `节点导入完成（共 ${nodeCount} 个可用节点），已自动选用最快节点：「${resolved.resolvedProxyNode}」(${resolved.resolvedProxyLatencyMs} ms${upInfo})！`);
 					return;
 				}
 			}

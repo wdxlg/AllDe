@@ -1225,12 +1225,14 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
     if (pa && pa.hasImportedNodes) {
       $('btnRetestFastNode').classList.remove('hidden');
       if (pa.selectedNode) {
-        const latTxt = pa.selectedLatencyMs ? (' (' + pa.selectedLatencyMs + ' ms)') : '';
-        $('nodeAccelTitle').textContent = '最快节点已就绪 · 「' + pa.selectedNode + '」' + latTxt;
-        $('nodeAccelDesc').textContent = '已同步 ' + (pa.importedNodeCount || 0) + ' 个节点 · 自动走最快线路，抖动自动切换。';
+        const latTxt = pa.selectedLatencyMs ? (pa.selectedLatencyMs + ' ms') : '';
+        const upTxt = pa.selectedUploadBps > 0 ? ('上传 ' + (pa.selectedUploadBps / 1048576).toFixed(2) + ' MB/s') : '';
+        const metricTxt = [latTxt, upTxt].filter(Boolean).join(' · ');
+        $('nodeAccelTitle').textContent = '最快节点已就绪 · 「' + pa.selectedNode + '」' + (metricTxt ? (' (' + metricTxt + ')') : '');
+        $('nodeAccelDesc').textContent = '已全量扫描 ' + (pa.importedNodeCount || 0) + ' 个节点 · 自动多路加速，抖动自动切换。';
       } else {
         $('nodeAccelTitle').textContent = '已就绪 ' + (pa.importedNodeCount || 0) + ' 个节点 · 连接自动择优';
-        $('nodeAccelDesc').textContent = '部署或连接时自动实测 SSH 延迟并锁定最快节点。';
+        $('nodeAccelDesc').textContent = '部署或连接时自动全量扫描 SSH 延迟与真实上传带宽并锁定最快节点。';
       }
     } else {
       $('btnRetestFastNode').classList.add('hidden');

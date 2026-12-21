@@ -562,6 +562,14 @@ function createProfileStore({ stateDir = defaultStateDir(), secrets = null } = {
 		return getSecret(profileId, 'sshpass');
 	}
 
+	async function setResidentKey(profileId, key) {
+		return setSecret(profileId, 'residentKey', key);
+	}
+
+	async function getResidentKey(profileId) {
+		return getSecret(profileId, 'residentKey');
+	}
+
 	function setMapping({ localPath, profileId, projectId, remotePath }) {
 		const st = load();
 		const key = normalizeLocalKey(localPath);
@@ -620,6 +628,8 @@ function createProfileStore({ stateDir = defaultStateDir(), secrets = null } = {
 		getToken,
 		setSshPassword,
 		getSshPassword,
+		setResidentKey,
+		getResidentKey,
 		setMapping,
 		findMappingByLocal,
 		findMappingByRemote,

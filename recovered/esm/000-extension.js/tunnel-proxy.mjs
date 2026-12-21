@@ -7,6 +7,7 @@ import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as path from "node:path";
 import * as net from "node:net";
+import * as tls from "node:tls";
 import * as http from "node:http";
 import * as https from "node:https";
 import * as crypto from "node:crypto";
@@ -19,6 +20,14 @@ export const TUNNEL_PROXY_SYSTEM = "系统代理";
 export const TUNNEL_PROXY_DIRECT = "DIRECT";
 const CLOUD_PROBE_SLOTS = 6;
 const CLOUD_WINNER_TTL_MS = 5 * 60 * 1000;
+const V2RAYN_SCHEMA_VER = 2;
+const UPLOAD_PROBE_BYTES = 262144;
+const UPLOAD_PROBE_BUF = crypto.randomBytes(UPLOAD_PROBE_BYTES);
+const UPLOAD_PROBE_HEAD = Buffer.from(
+  `POST /__up HTTP/1.1\r\nHost: speed.cloudflare.com\r\nContent-Length: ${UPLOAD_PROBE_BYTES}\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n`,
+  "utf8"
+);
+const SS_CIPHER_RE = /^(aes-(128|192|256)-(gcm|cfb|ctr)|chacha20-ietf-poly1305|xchacha20-ietf-poly1305|2022-blake3-(aes-128-gcm|aes-256-gcm|chacha20-poly1305)|rc4-md5|none)$/i;
 const DUMMY_NODE_RE = /剩余流量|套餐到期|到期时间|距离下次重置|流量重置|官网|网址|过期|expire|traffic\s*left/i;
 const NEARBY_REGION_RE = /香港|台湾|台灣|台北|日本|东京|東京|大阪|新加坡|狮城|獅城|韩国|韓國|首尔|首爾|\b(HK|TW|JP|SG|KR|Hong[\s-]?Kong|Taiwan|Tokyo|Osaka|Singapore|Seoul)\b/i;
 // tunnel-proxy-import-step01: 列出隧道代理实际影响的全部连接（ngrok 不走隧道代理，不列）。
@@ -157,6 +166,132 @@ function probeDirectSshBanner(targetHost, targetPort, timeoutMs = 1200) {
   });
 }
 
+const isVlessNode = (node) => String(node?.type ?? "").toLowerCase() === "vless";
+
+function probeProxyUploadBps(localProxyPort, timeoutMs = 2400) {
+  return new Promise((resolve) => {
+    const sock = net.connect({ host: "127.0.0.1", port: localProxyPort });
+    let tlsSock = null;
+    let done = false;
+    let buf = Buffer.alloc(0);
+    const finish = (bps) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (tlsSock) {
+        tlsSock.removeAllListeners();
+        tlsSock.on("error", () => {});
+        try { tlsSock.destroy(); } catch { }
+      }
+      sock.removeAllListeners();
+      sock.on("error", () => {});
+      try { sock.destroy(); } catch { }
+      resolve(bps);
+    };
+    const timer = setTimeout(() => finish(0), timeoutMs);
+    timer.unref?.();
+    sock.once("connect", () => {
+      sock.write("CONNECT speed.cloudflare.com:443 HTTP/1.1\r\nHost: speed.cloudflare.com:443\r\nProxy-Connection: keep-alive\r\n\r\n");
+    });
+    const onProxyData = (chunk) => {
+      if (done) return;
+      buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
+      const idx = buf.indexOf("\r\n\r\n");
+      if (idx === -1) {
+        if (buf.length > 16384) finish(0);
+        return;
+      }
+      sock.removeListener("data", onProxyData);
+      const statusLine = buf.subarray(0, idx).toString("utf8").split("\r\n")[0] || "";
+      const rest = buf.subarray(idx + 4);
+      buf = Buffer.alloc(0);
+      if (!/^HTTP\/1\.[01]\s+200\b/i.test(statusLine)) {
+        finish(0);
+        return;
+      }
+      if (rest.length) sock.unshift(rest);
+      let uploadStarted = 0;
+      let respBuf = "";
+      tlsSock = tls.connect({
+        socket: sock,
+        servername: "speed.cloudflare.com",
+        ALPNProtocols: ["http/1.1"]
+      });
+      tlsSock.on("error", () => finish(0));
+      tlsSock.once("secureConnect", () => {
+        if (done) return;
+        uploadStarted = Date.now();
+        tlsSock.write(UPLOAD_PROBE_HEAD);
+        tlsSock.write(UPLOAD_PROBE_BUF);
+      });
+      tlsSock.on("data", (d) => {
+        if (done) return;
+        respBuf += d.toString("utf8");
+        const nl = respBuf.indexOf("\r\n");
+        if (nl !== -1) {
+          const ok = /^HTTP\/1\.[01]\s+20\d\b/i.test(respBuf.slice(0, nl));
+          if (ok && uploadStarted > 0) {
+            const sec = Math.max(0.05, (Date.now() - uploadStarted) / 1000);
+            finish(Math.round(UPLOAD_PROBE_BYTES / sec));
+          } else {
+            finish(0);
+          }
+        } else if (respBuf.length > 512) {
+          finish(0);
+        }
+      });
+      tlsSock.once("close", () => finish(0));
+    };
+    sock.on("data", onProxyData);
+    sock.once("error", () => finish(0));
+    sock.once("end", () => finish(0));
+    sock.once("close", () => { if (!tlsSock) finish(0); });
+  });
+}
+
+function canonicalSourceKey(source) {
+  if (!source || typeof source !== "object") return "";
+  const kind = String(source.kind ?? "").trim();
+  if ((kind === "v2rayn" || kind === "clash") && source.directory) {
+    return `${kind}:${path.resolve(String(source.directory)).toLowerCase()}`;
+  }
+  if (kind === "subscription" && source.url) {
+    return `subscription:${String(source.url).trim()}`;
+  }
+  if ((kind === "http" || kind === "https" || kind === "socks5") && source.endpoint) {
+    return `${kind}:${String(source.endpoint).trim().toLowerCase()}`;
+  }
+  return "";
+}
+
+function latestDirectoryMtimeMs(source) {
+  if (!source || !source.directory) return 0;
+  let maxMs = 0;
+  const bump = (p) => {
+    try {
+      const ms = fs.statSync(p).mtimeMs;
+      if (ms > maxMs) maxMs = ms;
+    } catch { }
+  };
+  if (source.kind === "v2rayn") {
+    for (const rel of ["guiConfigs/guiNDB.db", "guiConfigs/guiNDB.db-wal", "guiNDB.db", "guiNDB.db-wal"]) {
+      bump(path.join(source.directory, rel));
+    }
+    return maxMs;
+  }
+  if (source.kind === "clash") {
+    for (const sub of [source.directory, path.join(source.directory, "profiles")]) {
+      bump(sub);
+      try {
+        for (const f of fs.readdirSync(sub)) {
+          if (/\.(ya?ml|json)$/i.test(f)) bump(path.join(sub, f));
+        }
+      } catch { }
+    }
+  }
+  return maxMs;
+}
+
 /** 把 http(s)/socks 代理地址转成 mihomo 的出站节点定义；不支持的形式返回 undefined。 */
 export function systemProxyToMihomo(proxyUrl) {
   if (!proxyUrl) return void 0;
@@ -211,25 +346,45 @@ export function readClashDirectory(dir) {
 
 function v2rayNProtocol(configType) {
   const value = String(configType ?? "").trim();
-  const map = { 1: "vmess", 2: "ss", 3: "socks5", 5: "vless", 6: "trojan", 7: "hysteria2", 8: "tuic", 9: "wireguard", 10: "http" };
+  // v2rayN EConfigType: 1=VMess, 2=Custom(compat SS), 3=Shadowsocks, 4=SOCKS, 5=VLESS, 6=Trojan, 7=Hysteria2, 8=TUIC, 9=WireGuard, 10=HTTP
+  const map = { 1: "vmess", 2: "ss", 3: "ss", 4: "socks5", 5: "vless", 6: "trojan", 7: "hysteria2", 8: "tuic", 9: "wireguard", 10: "http" };
   if (map[value]) return map[value];
   const s = value.toLowerCase();
-  return s === "shadowsocks" ? "ss" : s === "socks" ? "socks5" : ["vmess", "vless", "trojan", "ss", "http", "hysteria2"].includes(s) ? s : void 0;
+  return s === "shadowsocks" ? "ss" : s === "socks" ? "socks5" : ["vmess", "vless", "trojan", "ss", "http", "socks5", "hysteria2"].includes(s) ? s : void 0;
 }
 
 /** v2rayN 节点（ProfileItem 行）转 mihomo 节点；不支持的协议 / 传输返回 undefined。与 Arena 模型助手 ToClash 同口径。 */
 export function v2rayNToMihomo(row, name) {
   const type = v2rayNProtocol(row.ConfigType);
   const port = Number(row.Port);
-  const str = (key) => (row[key] === null || row[key] === void 0 ? "" : String(row[key]));
+  const str = (key) => (row[key] === null || row[key] === void 0 ? "" : String(row[key]).trim());
   if (!type || !["ss", "vmess", "vless", "trojan", "http", "socks5", "hysteria2"].includes(type) || !str("Address") || !(port > 0 && port < 65536)) return void 0;
   const entry = { name, type, server: str("Address"), port, udp: false };
-  if (type === "http" || type === "socks5") { if (str("Id")) entry.username = str("Id"); if (str("Security")) entry.password = str("Security"); }
-  else if (type === "ss") { entry.cipher = str("Security"); entry.password = str("Id"); }
-  else if (type === "trojan" || type === "hysteria2") entry.password = str("Id");
-  else { entry.uuid = str("Id"); if (type === "vmess") { entry.alterId = Number(row.AlterId) || 0; entry.cipher = str("Security") || "auto"; } if (str("Flow")) entry.flow = str("Flow"); }
+  if (type === "http" || type === "socks5") {
+    if (str("Id")) entry.username = str("Id");
+    if (str("Security")) entry.password = str("Security");
+  } else if (type === "ss") {
+    const cipher = str("Security");
+    const pwd = str("Id");
+    if (!pwd || !SS_CIPHER_RE.test(cipher)) return void 0;
+    entry.cipher = cipher.toLowerCase();
+    entry.password = pwd;
+  } else if (type === "trojan" || type === "hysteria2") {
+    if (!str("Id")) return void 0;
+    entry.password = str("Id");
+  } else {
+    if (!str("Id")) return void 0;
+    entry.uuid = str("Id");
+    if (type === "vmess") {
+      entry.alterId = Number(row.AlterId) || 0;
+      const c = str("Security").toLowerCase();
+      entry.cipher = ["auto", "aes-128-gcm", "chacha20-poly1305", "none", "zero"].includes(c) ? c : "auto";
+    }
+    if (str("Flow")) entry.flow = str("Flow");
+  }
   const security = str("StreamSecurity");
   if (security === "tls" || security === "reality") {
+    if (security === "reality" && !str("PublicKey")) return void 0;
     entry.tls = true;
     entry["skip-cert-verify"] = /^(true|1)$/i.test(str("AllowInsecure"));
     if (str("Sni")) entry[type === "vmess" || type === "vless" ? "servername" : "sni"] = str("Sni");
@@ -267,7 +422,7 @@ export async function readV2rayNDirectory(dir) {
       const joins = `${hasEx ? " LEFT JOIN ProfileExItem ex ON p.\"IndexId\" = ex.\"IndexId\"" : ""}${hasSub ? " LEFT JOIN SubItem s ON p.\"Subid\" = s.\"Id\"" : ""}`;
       const where = hasSub ? " WHERE (s.\"Enabled\" IS NULL OR s.\"Enabled\" != 0)" : "";
       const orderBy = hasEx
-        ? ` ORDER BY ${hasSpeed ? 'CASE WHEN ex."Speed" > 0 THEN 0 ELSE 1 END ASC, COALESCE(ex."Speed", 0) DESC, ' : ''}CASE WHEN ex."Delay" > 0 AND ex."Delay" < 5000 THEN 0 ELSE 1 END ASC, CASE WHEN ex."Delay" > 0 THEN ex."Delay" ELSE 999999 END ASC`
+        ? " ORDER BY CASE WHEN ex.\"Delay\" > 0 AND ex.\"Delay\" < 5000 THEN 0 ELSE 1 END ASC, CASE WHEN ex.\"Delay\" > 0 THEN ex.\"Delay\" ELSE 999999 END ASC"
         : "";
       return database.prepare(`SELECT ${selectCols}${delayCol} FROM ProfileItem p${joins}${where}${orderBy}`).all();
     } finally { database.close(); }
@@ -394,10 +549,34 @@ export class TunnelProxyManager {
   loadState() {
     let value = {};
     try { value = JSON.parse(fs.readFileSync(this.stateFile, "utf8")); } catch { }
+    const rawSources = Array.isArray(value.sources) ? value.sources.filter((s) => s && typeof s.id === "string") : [];
+    const byKey = new Map();
+    const dedupedSources = [];
+    for (const s of rawSources) {
+      const k = canonicalSourceKey(s);
+      if (!k) {
+        dedupedSources.push(s);
+        continue;
+      }
+      if (byKey.has(k)) {
+        const prevIdx = byKey.get(k);
+        const prev = dedupedSources[prevIdx];
+        const prevTs = Date.parse(prev.updatedAt || "") || 0;
+        const curTs = Date.parse(s.updatedAt || "") || 0;
+        const drop = curTs >= prevTs ? prev : s;
+        if (curTs >= prevTs) dedupedSources[prevIdx] = s;
+        for (let p = 0; p < Math.max(1, Number(drop.parts) || 1); p++) {
+          try { fs.rmSync(path.join(this.providerDir, p ? `${drop.id}-${p}.txt` : `${drop.id}.txt`), { force: true }); } catch { }
+        }
+      } else {
+        byKey.set(k, dedupedSources.length);
+        dedupedSources.push(s);
+      }
+    }
     return {
       mode: MODES.has(value.mode) ? value.mode : "system",
       node: typeof value.node === "string" ? value.node : "",
-      sources: Array.isArray(value.sources) ? value.sources.filter((s) => s && typeof s.id === "string") : [],
+      sources: dedupedSources,
       mixedPort: Number(value.mixedPort) || 0,
       cloudMixedPort: Number(value.cloudMixedPort) || 0,
       probePorts: Array.isArray(value.probePorts) ? value.probePorts.map((p) => Number(p) || 0).filter((p) => p > 0) : [],
@@ -720,6 +899,13 @@ export class TunnelProxyManager {
 
   async importSource(text, name) {
     const parsed = classifyImport(text);
+    if (parsed.kind === "subscription") {
+      const existing = this.state.sources.find((s) => s.kind === "subscription" && String(s.url ?? "").trim() === parsed.url);
+      if (existing) {
+        if (name && String(name).trim()) existing.name = String(name).trim();
+        return await this.updateSource(existing.id);
+      }
+    }
     const id = crypto.randomBytes(6).toString("hex");
     let content;
     let label = String(name ?? "").trim();
@@ -760,14 +946,21 @@ export class TunnelProxyManager {
       return await this.addSource({ id, name: label, kind: type, endpoint: `${host}:${String(spec?.port ?? "").trim()}`, updatedAt: new Date().toISOString() }, [content]);
     }
     const directory = resolveSourceDirectory(spec?.directory);
-    const source = { id, name: name || `${type === "clash" ? "Clash" : "v2rayN"} · ${path.basename(directory)}`, kind: type, directory, updatedAt: new Date().toISOString() };
+    const candKey = canonicalSourceKey({ kind: type, directory });
+    const existing = candKey ? this.state.sources.find((s) => canonicalSourceKey(s) === candKey) : void 0;
+    if (existing) {
+      if (name) existing.name = name;
+      return await this.updateSource(existing.id);
+    }
+    const source = { id, name: name || `${type === "clash" ? "Clash" : "v2rayN"} · ${path.basename(directory)}`, kind: type, directory, schemaVer: V2RAYN_SCHEMA_VER, updatedAt: new Date().toISOString() };
     const parts = await this.readDirectorySource(source);
     return await this.addSource(source, parts);
   }
 
   async readDirectorySource(source) {
-    if (source.kind === "clash") { source.note = ""; return readClashDirectory(source.directory); }
+    if (source.kind === "clash") { source.note = ""; source.schemaVer = V2RAYN_SCHEMA_VER; return readClashDirectory(source.directory); }
     const result = await readV2rayNDirectory(source.directory);
+    source.schemaVer = V2RAYN_SCHEMA_VER;
     if (result.seededDelays) {
       for (const [k, v] of Object.entries(result.seededDelays)) {
         if (!this.state.delays[k]) this.state.delays[k] = v;
@@ -957,14 +1150,43 @@ export class TunnelProxyManager {
     return await this.getState();
   }
 
+  async refreshModifiedDirectorySources(force = false) {
+    if (!this.state.sources.length) return false;
+    let updatedAny = false;
+    for (const source of this.state.sources) {
+      if ((source.kind !== "v2rayn" && source.kind !== "clash") || !source.directory) continue;
+      const diskMs = latestDirectoryMtimeMs(source);
+      if (!diskMs) continue;
+      const savedMs = Date.parse(source.updatedAt || "") || 0;
+      const needUpgrade = Number(source.schemaVer) !== V2RAYN_SCHEMA_VER;
+      if (!force && !needUpgrade && diskMs <= savedMs + 1000) continue;
+      try {
+        const parts = await this.readDirectorySource(source);
+        await this.writeParts(source, parts);
+        source.updatedAt = new Date(Math.max(Date.now(), Math.ceil(diskMs))).toISOString();
+        updatedAny = true;
+      } catch { }
+    }
+    if (updatedAny) {
+      this.invalidateCloudWinners();
+      await this.saveState();
+      if (await this.coreAlive()) {
+        await this.reloadCore().catch(() => void 0);
+      }
+    }
+    return updatedAny;
+  }
+
   /** 云服务器面板状态快照：不触发全量网络测速，若本机运行着 v2rayN / Clash 且尚未导入则自动同步节点池。 */
   async getCloudProxyStatus(input = {}) {
     if (!this.state.sources.length && !this.state.userClearedSources) {
       await this.ensureAutoDiscoveredLocalSource();
+    } else {
+      await this.refreshModifiedDirectorySources(false);
     }
     const sourcesCount = this.state.sources.length;
     if (!sourcesCount || !this.coreAvailable()) {
-      return { hasImportedNodes: false, sourcesCount: 0, importedNodeCount: 0, selectedNode: "", selectedLatencyMs: 0, direct: false };
+      return { hasImportedNodes: false, sourcesCount: 0, importedNodeCount: 0, selectedNode: "", selectedLatencyMs: 0, selectedUploadBps: 0, direct: false };
     }
     let importedNodeCount = 0;
     if (await this.coreAlive()) {
@@ -984,18 +1206,22 @@ export class TunnelProxyManager {
       importedNodeCount,
       selectedNode: hit?.nodeName || "",
       selectedLatencyMs: hit?.latencyMs || 0,
+      selectedUploadBps: hit?.uploadBps || 0,
       direct: Boolean(hit?.direct)
     };
   }
 
   /**
    * 云服务器专用智能最快节点选择器：
-   * 只要用户已导入节点源（无论 MCP Bridge 当前处于何种模式），自动利用 Mihomo 并发筛选 + 真实目标 SSH 端口握手竞速，
-   * 选出到目标云服务器 `<host>:<port>` 实际 SSH 响应最快的可用节点并挂载在独立 `cloudMixedPort` 上。
+   * 全量并发扫描所有导入节点 + 目标 SSH 握手竞速 + 真实 TLS 上传带宽实测，
+   * 选出上传带宽最高且延迟最低的节点，并挂载最多 4 路高速上传通道供并行分块上传加速。
    */
   async resolveCloudProxy(input = {}) {
+    const forceRetest = Boolean(input?.forceRetest);
     if (!this.state.sources.length && !this.state.userClearedSources) {
       await this.ensureAutoDiscoveredLocalSource();
+    } else {
+      await this.refreshModifiedDirectorySources(forceRetest);
     }
     if (!this.state.sources.length || !this.coreAvailable()) {
       return { hasImportedNodes: false, importedNodeCount: 0, active: false };
@@ -1011,7 +1237,6 @@ export class TunnelProxyManager {
     if (!targetHost) {
       return { hasImportedNodes: true, importedNodeCount: allNodes.length, active: false };
     }
-    const forceRetest = Boolean(input?.forceRetest);
     const excludeList = Array.isArray(input?.excludeNodes) ? input.excludeNodes.filter((x) => typeof x === "string" && x) : [];
     const excludeSet = new Set(excludeList);
     const cacheKey = `${targetHost}:${targetPort}`;
@@ -1024,6 +1249,13 @@ export class TunnelProxyManager {
           cached.port = this.state.cloudMixedPort;
           cached.proxyUrl = `http://127.0.0.1:${this.state.cloudMixedPort}`;
           await this.controller("PUT", `/proxies/${encodeURIComponent(CLOUD_PROXY_GROUP)}`, { name: cached.nodeName }).catch(() => void 0);
+          const probePorts = this.state.probePorts || [];
+          if (Array.isArray(cached.stripeProxies) && probePorts.length >= cached.stripeProxies.length) {
+            cached.stripeProxies = cached.stripeProxies.map((sp, i) => ({ ...sp, port: probePorts[i] }));
+            await Promise.all(cached.stripeProxies.map((sp, i) =>
+              this.controller("PUT", `/proxies/${encodeURIComponent(`${CLOUD_PROXY_GROUP}-PROBE-${i}`)}`, { name: sp.nodeName }).catch(() => void 0)
+            ));
+          }
         }
         return { ...cached, hasImportedNodes: true, importedNodeCount: allNodes.length, cached: true };
       }
@@ -1046,90 +1278,85 @@ export class TunnelProxyManager {
       return { hasImportedNodes: true, importedNodeCount: allNodes.length, active: false, fallbackReason: "all_excluded" };
     }
 
-    // Stage A: Fast parallel HTTP RTT pre-ranking via Mihomo when pool > CLOUD_PROBE_SLOTS
-    const stateDelaysFresh = Boolean(
-      this.state.testedAt &&
-      Number.isFinite(Date.parse(this.state.testedAt)) &&
-      Date.now() - Date.parse(this.state.testedAt) < 10 * 60 * 1000
-    );
-    const getKnownRtt = (nodeName) => {
+    const getLiveRtt = (nodeName) => {
       const fast = this.cloudHttpRtt.get(nodeName);
-      if (fast && Date.now() - fast.at < 10 * 60 * 1000) return fast.ms > 0 ? fast.ms : 0;
-      if (stateDelaysFresh) {
-        const d = this.state.delays[nodeName];
-        if (d && typeof d === "object") {
-          const vals = Object.values(d).map(Number).filter((v) => v > 0);
-          if (vals.length) return Math.min(...vals);
-        }
-      }
+      if (fast && Date.now() - fast.at < 8 * 60 * 1000) return fast.ms;
       return 0;
     };
 
+    // Stage A: Two-phase high-concurrency Mihomo healthcheck:
+    //   Phase 1 scans ALL non-VLESS dedicated nodes (VMess/SS/Hysteria2/Trojan/Socks5/HTTP) to completion first;
+    //   Phase 2 sweeps VLESS nodes within remaining budget (64 concurrent workers).
     const runStageAHealthcheck = async () => {
-      const preSorted = [...pool].sort((a, b) => {
-        const sa = this.cloudKnownSpeed.get(a.name) || 0;
-        const sb = this.cloudKnownSpeed.get(b.name) || 0;
-        if (sa > 0 && sb > 0 && Math.abs(sa - sb) >= 0.5) return sb - sa;
-        if (sa > 0 !== sb > 0) return sa > 0 ? -1 : 1;
-        const ra = getKnownRtt(a.name), rb = getKnownRtt(b.name);
-        if (ra > 0 && rb > 0) return ra - rb;
-        if (ra > 0) return -1;
-        if (rb > 0) return 1;
-        return (NEARBY_REGION_RE.test(a.name) ? 0 : 1) - (NEARBY_REGION_RE.test(b.name) ? 0 : 1);
-      });
       const testUrl = encodeURIComponent("http://connectivitycheck.gstatic.com/generate_204");
-      let idx = 0;
-      let fastFound = 0;
-      let aliveFound = 0;
-      const worker = async () => {
-        while (idx < preSorted.length) {
-          if (fastFound >= 12 || (idx >= 96 && aliveFound >= 8)) break;
-          const node = preSorted[idx++];
-          const route = `/providers/proxies/${encodeURIComponent(node.provider)}/${encodeURIComponent(node.name)}/healthcheck?timeout=1400&url=${testUrl}`;
-          try {
-            const r = await this.controller("GET", route, void 0, 1900);
-            const ms = r.status === 200 && Number(r.data?.delay) > 0 ? Number(r.data.delay) : -1;
-            this.cloudHttpRtt.set(node.name, { ms, at: Date.now() });
-            if (ms > 0) {
-              aliveFound++;
-              if (ms < 450) fastFound++;
+      const sortByNearby = (arr) => [...arr].sort((a, b) => (NEARBY_REGION_RE.test(a.name) ? 0 : 1) - (NEARBY_REGION_RE.test(b.name) ? 0 : 1));
+      const dedicated = sortByNearby(pool.filter((n) => !isVlessNode(n)));
+      const vlessNodes = sortByNearby(pool.filter((n) => isVlessNode(n)));
+      const sweepList = async (list, deadlineMs) => {
+        if (!list.length) return;
+        const scanCap = Math.min(list.length, 1600);
+        let idx = 0;
+        const worker = async () => {
+          while (idx < scanCap && Date.now() < deadlineMs) {
+            const node = list[idx++];
+            const route = `/providers/proxies/${encodeURIComponent(node.provider)}/${encodeURIComponent(node.name)}/healthcheck?timeout=1150&url=${testUrl}`;
+            try {
+              const r = await this.controller("GET", route, void 0, 1600);
+              const ms = r.status === 200 && Number(r.data?.delay) > 0 ? Number(r.data.delay) : -1;
+              this.cloudHttpRtt.set(node.name, { ms, at: Date.now() });
+            } catch {
+              this.cloudHttpRtt.set(node.name, { ms: -1, at: Date.now() });
             }
-          } catch {
-            this.cloudHttpRtt.set(node.name, { ms: -1, at: Date.now() });
           }
-        }
+        };
+        await Promise.all(Array.from({ length: Math.min(64, scanCap) }, worker));
       };
-      await Promise.all(Array.from({ length: Math.min(40, preSorted.length) }, worker));
+      if (dedicated.length) {
+        await sweepList(dedicated, Date.now() + 2600);
+      }
+      if (vlessNodes.length) {
+        await sweepList(vlessNodes, Date.now() + 2400);
+      }
     };
 
-    const rankPool = () => [...pool].sort((a, b) => {
-      const ra = getKnownRtt(a.name);
-      const rb = getKnownRtt(b.name);
-      const aAlive = ra > 0 ? 0 : (this.cloudHttpRtt.get(a.name)?.ms === -1 ? 2 : 1);
-      const bAlive = rb > 0 ? 0 : (this.cloudHttpRtt.get(b.name)?.ms === -1 ? 2 : 1);
-      if (aAlive !== bAlive) return aAlive - bAlive;
-      const spdA = this.cloudKnownSpeed.get(a.name) || 0;
-      const spdB = this.cloudKnownSpeed.get(b.name) || 0;
-      if (aAlive === 0) {
-        const sa = ra - (NEARBY_REGION_RE.test(a.name) ? 20 : 0) - Math.min(120, spdA * 25);
-        const sb = rb - (NEARBY_REGION_RE.test(b.name) ? 20 : 0) - Math.min(120, spdB * 25);
+    const buildShortlist = () => {
+      if (pool.length <= CLOUD_PROBE_SLOTS) return [...pool];
+      const alive = pool.filter((n) => getLiveRtt(n.name) > 0);
+      const sortByRtt = (arr) => [...arr].sort((a, b) => {
+        const ra = getLiveRtt(a.name);
+        const rb = getLiveRtt(b.name);
+        const sa = (ra > 0 ? ra : 9999) - (NEARBY_REGION_RE.test(a.name) ? 20 : 0);
+        const sb = (rb > 0 ? rb : 9999) - (NEARBY_REGION_RE.test(b.name) ? 20 : 0);
         return sa - sb;
+      });
+      if (!alive.length) return sortByRtt(pool).slice(0, CLOUD_PROBE_SLOTS * 2);
+      // Protocol-diverse shortlist: ensure top non-VLESS dedicated nodes (VMess/SS/Hysteria2/Trojan/Socks5) AND top VLESS nodes both enter SSH + upload race!
+      const dedAlive = sortByRtt(alive.filter((n) => !isVlessNode(n)));
+      const allAlive = sortByRtt(alive);
+      const picked = [];
+      const seen = new Set();
+      for (const n of dedAlive.slice(0, CLOUD_PROBE_SLOTS)) {
+        picked.push(n);
+        seen.add(n.name);
       }
-      if (spdA > 0 !== spdB > 0) return spdA > 0 ? -1 : 1;
-      if (spdA !== spdB) return spdB - spdA;
-      const na = NEARBY_REGION_RE.test(a.name) ? 0 : 1;
-      const nb = NEARBY_REGION_RE.test(b.name) ? 0 : 1;
-      return na - nb;
-    });
+      for (const n of allAlive) {
+        if (picked.length >= CLOUD_PROBE_SLOTS * 2) break;
+        if (!seen.has(n.name)) {
+          picked.push(n);
+          seen.add(n.name);
+        }
+      }
+      return picked;
+    };
 
-    const hasAnyKnownPositive = !forceRetest && pool.some((n) => getKnownRtt(n.name) > 0);
+    const hasFreshScan = !forceRetest && pool.filter((n) => getLiveRtt(n.name) !== 0).length >= Math.min(pool.length, 64);
     let ranStageA = false;
-    if (!hasAnyKnownPositive && pool.length > CLOUD_PROBE_SLOTS) {
+    if (!hasFreshScan && pool.length > CLOUD_PROBE_SLOTS) {
       await runStageAHealthcheck();
       ranStageA = true;
     }
 
-    let ranked = rankPool();
+    let shortlist = buildShortlist();
 
     // Stage B: Parallel Real SSH-Banner Race against targetHost:targetPort across probe slots
     const probePorts = this.state.probePorts || [];
@@ -1143,7 +1370,7 @@ export class TunnelProxyManager {
         this.controller("PUT", `/proxies/${encodeURIComponent(`${CLOUD_PROXY_GROUP}-PROBE-${i}`)}`, { name: node.name }).catch(() => void 0)
       ));
       return await new Promise((resolveBatch) => {
-        const winners = [];
+        const batchWinners = [];
         let completed = 0;
         let resolved = false;
         let settleTimer = null;
@@ -1151,16 +1378,16 @@ export class TunnelProxyManager {
           if (resolved) return;
           resolved = true;
           if (settleTimer) clearTimeout(settleTimer);
-          resolveBatch(winners);
+          resolveBatch(batchWinners);
         };
         slice.forEach((node, i) => {
-          probeSshBannerViaMixedPort(probePorts[i], targetHost, targetPort, 2800).then((res) => {
+          probeSshBannerViaMixedPort(probePorts[i], targetHost, targetPort, 2400).then((res) => {
             if (resolved) return;
             completed++;
             if (res.ok) {
-              winners.push({ name: node.name, type: node.type, latencyMs: res.latencyMs, probePort: probePorts[i] });
+              batchWinners.push({ name: node.name, type: node.type, latencyMs: res.latencyMs, probePort: probePorts[i], uploadBps: 0 });
               if (!settleTimer) {
-                settleTimer = setTimeout(finishBatch, 260);
+                settleTimer = setTimeout(finishBatch, 380);
                 settleTimer.unref?.();
               }
             }
@@ -1170,69 +1397,39 @@ export class TunnelProxyManager {
       });
     };
 
-    let winners = await raceBatch(ranked.slice(0, slotCount));
-    if (!winners.length && ranked.length > slotCount) {
-      winners = await raceBatch(ranked.slice(slotCount, slotCount * 2));
+    let winners = await raceBatch(shortlist.slice(0, slotCount));
+    if (shortlist.length > slotCount && (winners.length < 4 || shortlist.slice(slotCount, slotCount * 2).some((n) => !isVlessNode(n)))) {
+      const more = await raceBatch(shortlist.slice(slotCount, slotCount * 2));
+      const seenW = new Set(winners.map((w) => w.name));
+      for (const m of more) if (!seenW.has(m.name)) winners.push(m);
     }
-    // Recovery if cached RTTs were stale and yielded 0 SSH-capable nodes: force live Stage A healthcheck & re-race!
     if (!winners.length && !ranStageA && pool.length > CLOUD_PROBE_SLOTS) {
       this.cloudHttpRtt.clear();
       await runStageAHealthcheck();
-      ranked = rankPool();
-      winners = await raceBatch(ranked.slice(0, slotCount));
-      if (!winners.length && ranked.length > slotCount) {
-        winners = await raceBatch(ranked.slice(slotCount, slotCount * 2));
+      shortlist = buildShortlist();
+      winners = await raceBatch(shortlist.slice(0, slotCount));
+      if (!winners.length && shortlist.length > slotCount) {
+        winners = await raceBatch(shortlist.slice(slotCount, slotCount * 2));
       }
     }
 
-    // Stage C: Fast 650ms parallel bandwidth burst tie-breaker among top 3 SSH finalists so high-MB/s nodes beat throttled nodes!
+    // Stage C: Parallel 256 KB incompressible TLS POST upload benchmark so high-upload nodes always beat throttled CF-Worker nodes!
     winners.sort((a, b) => a.latencyMs - b.latencyMs);
-    if (winners.length >= 2) {
-      const finalists = winners.slice(0, Math.min(3, slotCount));
+    const isLoopbackTarget = targetHost === "127.0.0.1" || targetHost === "::1" || targetHost.toLowerCase() === "localhost";
+    if (!isLoopbackTarget && winners.length >= 1 && slotCount > 0) {
+      const finalists = winners.slice(0, Math.min(slotCount, winners.length));
       await Promise.all(finalists.map((w, i) =>
         this.controller("PUT", `/proxies/${encodeURIComponent(`${CLOUD_PROXY_GROUP}-PROBE-${i}`)}`, { name: w.name }).catch(() => void 0)
       ));
-      await Promise.all(finalists.map((w, i) => new Promise((doneBurst) => {
-        const started = Date.now();
-        let bytes = 0;
-        let finished = false;
-        const finishBurst = () => {
-          if (finished) return;
-          finished = true;
-          clearTimeout(tm);
-          try { req.destroy(); } catch {}
-          const sec = Math.max(0.05, (Date.now() - started) / 1000);
-          w.bps = bytes >= 16384 ? Math.round(bytes / sec) : 0;
-          doneBurst();
-        };
-        const tm = setTimeout(finishBurst, 650);
-        tm.unref?.();
-        const req = http.get({
-          host: "127.0.0.1",
-          port: probePorts[i],
-          path: "http://speed.cloudflare.com/__down?bytes=262144",
-          headers: { Host: "speed.cloudflare.com" },
-          timeout: 650,
-          agent: false
-        }, (res) => {
-          if (res.statusCode !== 200) { res.resume(); finishBurst(); return; }
-          res.on("data", (c) => {
-            bytes += c.length;
-            if (bytes >= 262144) finishBurst();
-          });
-          res.on("end", finishBurst);
-          res.on("error", finishBurst);
-        });
-        req.on("error", finishBurst);
-        req.on("timeout", finishBurst);
-      })));
-      if (finalists.some((f) => (f.bps || 0) > 0)) {
+      await Promise.all(finalists.map(async (w, i) => {
+        w.uploadBps = await probeProxyUploadBps(probePorts[i], 2400);
+      }));
+      if (finalists.some((f) => (f.uploadBps || 0) > 0)) {
         winners.sort((a, b) => {
-          const ba = a.bps || 0;
-          const bb = b.bps || 0;
-          if (ba > 0 || bb > 0) {
-            if (Math.abs(ba - bb) > Math.max(ba, bb) * 0.25) return bb - ba;
-          }
+          const ua = a.uploadBps || 0;
+          const ub = b.uploadBps || 0;
+          if ((ua > 0) !== (ub > 0)) return ua > 0 ? -1 : 1;
+          if (ua > 0 && ub > 0 && Math.abs(ua - ub) > Math.max(ua, ub) * 0.15) return ub - ua;
           return a.latencyMs - b.latencyMs;
         });
       }
@@ -1240,7 +1437,6 @@ export class TunnelProxyManager {
     const bestNode = winners[0] || null;
     const directRes = await directPromise;
 
-    // Prefer direct ONLY for ultra-low-latency domestic/LAN servers (< 90ms and faster than proxy); otherwise use fastest imported node!
     if (directRes.ok && directRes.latencyMs < 90 && (!bestNode || directRes.latencyMs < bestNode.latencyMs)) {
       const record = {
         active: true,
@@ -1248,6 +1444,7 @@ export class TunnelProxyManager {
         nodeName: "直连",
         nodeType: "direct",
         latencyMs: directRes.latencyMs,
+        uploadBps: 0,
         selectedAt: Date.now()
       };
       this.cloudWinners.set(cacheKey, record);
@@ -1258,6 +1455,34 @@ export class TunnelProxyManager {
     if (bestNode) {
       this.cloudActiveNode = bestNode.name;
       await this.controller("PUT", `/proxies/${encodeURIComponent(CLOUD_PROXY_GROUP)}`, { name: bestNode.name });
+
+      // Pin up to 4 verified high-upload nodes onto ALLDE-CLOUD-PROBE-0..3 for multi-node work-stealing parallel upload!
+      const maxStripes = Math.min(4, slotCount);
+      const fastPeers = (bestNode.uploadBps || 0) > 0
+        ? winners.filter((w) => (w.uploadBps || 0) >= Math.max(180 * 1024, bestNode.uploadBps * 0.30))
+        : winners.filter((w) => w.latencyMs <= bestNode.latencyMs * 2.2);
+      const bondPool = (fastPeers.length ? fastPeers : [bestNode]).slice(0, maxStripes);
+      const stripeProxies = [];
+      if (maxStripes > 0) {
+        const assignPromises = [];
+        for (let i = 0; i < maxStripes; i++) {
+          const peer = bondPool[i % bondPool.length];
+          assignPromises.push(
+            this.controller("PUT", `/proxies/${encodeURIComponent(`${CLOUD_PROXY_GROUP}-PROBE-${i}`)}`, { name: peer.name }).catch(() => void 0)
+          );
+          stripeProxies.push({
+            protocol: "http",
+            host: "127.0.0.1",
+            port: probePorts[i],
+            nodeName: peer.name,
+            nodeType: peer.type,
+            latencyMs: peer.latencyMs,
+            uploadBps: peer.uploadBps || 0
+          });
+        }
+        await Promise.all(assignPromises);
+      }
+
       const record = {
         active: true,
         direct: false,
@@ -1268,10 +1493,13 @@ export class TunnelProxyManager {
         nodeName: bestNode.name,
         nodeType: bestNode.type,
         latencyMs: bestNode.latencyMs,
+        uploadBps: bestNode.uploadBps || 0,
+        stripeProxies,
         selectedAt: Date.now()
       };
       this.cloudWinners.set(cacheKey, record);
-      this.log(`[cloud-proxy] ${cacheKey} 已自动选用最快导入节点「${bestNode.name}」(${bestNode.latencyMs}ms，候选池 ${allNodes.length} 个)`);
+      const upLabel = bestNode.uploadBps ? `，实测上传 ${(bestNode.uploadBps / 1048576).toFixed(2)} MB/s` : "";
+      this.log(`[cloud-proxy] ${cacheKey} 已全量扫描 ${pool.length} 个节点，选用最快节点「${bestNode.name}」(${bestNode.latencyMs}ms${upLabel}，多节点加速池 ${bondPool.length} 个)`);
       return { ...record, hasImportedNodes: true, importedNodeCount: allNodes.length };
     }
 
