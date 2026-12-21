@@ -1,16 +1,15 @@
-// Blueprint canvas & detail view — uses AllDeUnifiedCanvas (the exact same node & graph UI/ports/customizer as Team Collaboration)
-// while keeping native ChatWidget conversation sessions (#bp-goal-slot / #bp-chat-slot), N# node numbering,
-// pass_note inter-node wakeup, propose_nodes pending gray nodes, per-node start/stop, and version history.
+// 蓝图（Blueprint）前端视图 — 与「团队协作」共用 AllDeUnifiedCanvas 底层画布组件（紧凑卡片模式），
+// 每个节点挂载独立原生 ChatWidget（#bp-goal-slot / #bp-chat-slot），并串联团队协作成员、工作看板与 Skill 导出。
 window.mountBlueprint = function (api) {
   'use strict';
-  const { $, el, icon, call, toast, openFile, dur, showCanvas, selectTab, taskProgress } = api;
+  const { $, el, icon, call, toast, openFile, selectTab } = api;
   const UC = window.AllDeUnifiedCanvas;
   const ui = id => $('bp-' + id);
   const canvas = ui('canvas');
   const MAX_NODES = 48;
   const status = {
     ready: '待执行', running: '进行中', stopping: '暂停中', done: '已完成', paused: '已暂停', error: '失败',
-    wait: '等待依赖', ask: '待回答', confirm: '待审批', review: '待确认分工', skipped: '已跳过',
+    wait: '等待前置', ask: '待回答', confirm: '待审批', review: '待确认分工', skipped: '已跳过',
     storage: '存储异常', unavailable: '目录不可用'
   };
   const summaryState = el('span', 'bp-run-state'), summaryInfo = el('span');
@@ -18,7 +17,7 @@ window.mountBlueprint = function (api) {
   ui('info').replaceChildren(summaryState, summaryInfo);
 
   let state, project, selected = null, mode = 'plan', tab = 'chat', creating = false, sending = false;
-  let modalAction = null, lastRequest = '', lastLog = null, picking = false, clip = null;
+  let modalAction = null, lastRequest = '', lastLog = null, clip = null;
   let persistTimer, fitFrame;
   let nodeMap = new Map();
   let proposalMap = new Map();
@@ -30,10 +29,6 @@ window.mountBlueprint = function (api) {
   const running = () => nodes().some(busy);
   const pending = n => state?.pending?.find(q => q.channel === n.id);
   const ready = n => (n.deps || []).every(id => find(id)?.skipped ? ready(find(id)) : find(id)?.state === 'done');
-  const readOnly = n => state?.permission === 'readonly' || project?.readOnly || n.readOnly || n.permission === 'readonly';
-  const permissionLabel = n => readOnly(n)
-    ? '只读'
-    : ({ auto: '自动允许', fullAuto: '全自动', ask: '每次询问' })[n.permission || state?.permission] || '';
   const fmt = s => String(s || '').replace(/\s+/g, ' ').trim();
   const baseName = p => {
     const s = String(p || '').replace(/[\\/]+$/, '');
@@ -45,7 +40,7 @@ window.mountBlueprint = function (api) {
     if (n.skipped) return 'skipped';
     const request = pending(n);
     if (request) return request.kind === 'confirm' ? 'confirm' : 'ask';
-    if ((project?.proposals?.some(pr => pr.fromNodeId === n.id) || (project?.review && n.kind === 'plan')) && n.state === 'done') {
+    if (project?.proposals?.some(pr => pr.fromNodeId === n.id) && n.state === 'done') {
       return 'review';
     }
     return n.state === 'ready' && !ready(n) ? 'wait' : n.state;
@@ -59,11 +54,10 @@ window.mountBlueprint = function (api) {
     return 'idle';
   }
 
-  // Match computeBlueprintSessionState in blueprint.mjs: waiting input > review > active run > error > idle > done.
   function projectState() {
     if (state.pending.length) return state.pending.some(q => q.kind === 'question') ? 'ask' : 'confirm';
     const phases = new Set(nodes().map(visual));
-    if (project?.proposals?.length || phases.has('review')) return 'review';
+    if (project?.proposals?.length || project?.review || phases.has('review')) return 'review';
     if (phases.has('running')) return 'running';
     if (phases.has('stopping')) return 'stopping';
     if (state.storageError) return 'storage';
@@ -72,13 +66,6 @@ window.mountBlueprint = function (api) {
       if (phases.has(phase)) return phase;
     }
     return 'skipped';
-  }
-
-  function updateTab(phase) {
-    const button = ui('tab');
-    if (!button || button.dataset.state === phase) return;
-    button.dataset.state = phase;
-    button.title = phase ? `画布 · ${status[phase]}` : '画布';
   }
 
   const button = (label, fn, cls = 'wk-btn') => {
@@ -209,8 +196,7 @@ window.mountBlueprint = function (api) {
         data,
         n && visible ? [
           n.id, n.currentVersion || 1, busy(n), ready(n), n.state, n.requestCount || 0, !!n.skipped,
-          !!project?.review, effModel?.vendor || '', effModel?.id || '',
-          n.permission || '', project?.model?.vendor || '', project?.model?.id || ''
+          !!project?.review, effModel?.vendor || '', effModel?.id || '', n.collabMemberId || '', n.readOnly
         ] : null
       ]);
       if (!visible && lastInput === undefined) return;
@@ -282,15 +268,15 @@ window.mountBlueprint = function (api) {
     syncInput();
   }
 
-  function readOnlyLockedReason(n) {
+  function readOnlyLockedReason() {
     if (project?.readOnly) return '蓝图已设为只读';
     if (state?.permission === 'readonly') return '当前目录只读';
     return '';
   }
 
-  function syncReadOnly(n) {
+  function syncReadOnly() {
     const input = ui('ro');
-    const reason = readOnlyLockedReason(n);
+    const reason = readOnlyLockedReason();
     input.disabled = !!reason;
     if (reason) input.checked = true;
     input.parentElement.title = reason || '仅此节点只读';
@@ -307,7 +293,6 @@ window.mountBlueprint = function (api) {
       receive(value);
       if (op === 'select' || op === 'createBlank' || op === 'openFolderProject') {
         creating = false;
-        showCanvas();
       }
       return value;
     } catch (err) {
@@ -319,7 +304,6 @@ window.mountBlueprint = function (api) {
     }
   }
 
-  // Quiet background mutations (positions, collapse, groups, provider drags, feeds) do not lock UI buttons
   async function sendGraphOp(op, data = {}) {
     const pid = project?.id || '';
     const value = await call('blueprint', { op, id: pid, projectId: pid, ...data });
@@ -327,34 +311,11 @@ window.mountBlueprint = function (api) {
     return value;
   }
 
-  function webviewAnchorOf(anchor) {
-    const b = anchor?.getBoundingClientRect?.();
-    return b && innerWidth && innerHeight
-      ? { left: b.left / innerWidth, right: b.right / innerWidth, top: b.top / innerHeight, bottom: b.bottom / innerHeight }
-      : undefined;
-  }
-
-  function pickModelAt(anchor, options = {}) {
-    return call('pickModel', {
-      ...options,
-      webviewAnchor: webviewAnchorOf(anchor)
-    });
-  }
-
-  function modelConfigAt(anchor, model, config, cfgMode = 'inspect') {
-    return call('modelConfig', {
-      model,
-      config: config || {},
-      mode: cfgMode,
-      webviewAnchor: webviewAnchorOf(anchor)
-    });
-  }
-
   async function openLocalFolderAsBlueprint() {
     try {
       const folder = await call('pickFolder', { title: '选择本地文件夹打开蓝图' });
       if (!folder) return;
-      await send('openFolderProject', { root: folder, template: 'blank' });
+      await send('openFolderProject', { root: folder });
     } catch (err) {
       toast(err.message, true);
     }
@@ -373,15 +334,10 @@ window.mountBlueprint = function (api) {
   }
 
   // ---------------- Graph Helpers ----------------
-  const KIND_ROLE_LABEL = {
-    think: '需求梳理',
-    plan: '规划 / 协调',
-    direct: '直接执行',
-    integrate: '集成 / 验收'
-  };
   const roleDisplayOf = n => {
-    const t = fmt(n.summary || n.task || n.brief);
-    return t || KIND_ROLE_LABEL[n.kind] || '未设职责';
+    const prefix = n.collabMemberName ? `@${n.collabMemberName} · ` : '';
+    const t = fmt(n.summary || n.task);
+    return prefix + (t || '点击对话推进');
   };
   const nodeHeaderState = s => {
     if (s === 'running') return '工作中';
@@ -396,7 +352,6 @@ window.mountBlueprint = function (api) {
 
   const editable = n => Boolean(n && !busy(n));
   const canEditTask = n => Boolean(n && !busy(n));
-  const modelOf = n => n.effectiveModel || n.model || project.model || {};
   const canCopy = ids => ids.length > 0 && ids.every(id => find(id)) && nodes().length + ids.length <= MAX_NODES;
   const canToggle = ids => ids.length > 0 && ids.every(id => find(id) && !busy(find(id)));
   const canRemove = ids => ids.length > 0 && ids.every(id => find(id));
@@ -406,7 +361,7 @@ window.mountBlueprint = function (api) {
     const ids = Object.keys(deps).filter(id => find(id) && JSON.stringify(deps[id]) !== JSON.stringify(find(id).deps));
     if (!ids.length || sending) return false;
     if (ids.some(id => busy(find(id)))) {
-      toast('请先停止正在运行的节点再调整其前置依赖。', true);
+      toast('请先停止正在运行的节点再调整前置关系。', true);
       return false;
     }
     return Boolean(await send('dependencies', { ids, deps }));
@@ -429,41 +384,13 @@ window.mountBlueprint = function (api) {
     const valid = ids.filter(id => find(id));
     if (!canRemove(valid)) return;
     dialog(
-      '移出画布？',
-      `将删除选中的 ${valid.length} 个节点及其会话记录，不会删除本地代码文件。`,
+      '删除节点？',
+      `将移除选中的 ${valid.length} 个节点及其会话记录，不会删除本地代码文件。`,
       () => {
         if (valid.includes(selected)) selected = null;
         return send('remove', { ids: valid, cascade: false });
       }
     );
-  }
-
-  function copySelection(ids) {
-    const valid = ids.filter(id => find(id));
-    if (!valid.length) return;
-    clip = [...valid];
-    toast(`已复制 ${valid.length} 个节点`);
-  }
-
-  async function duplicate(ids, at, detached = false) {
-    const valid = (ids || []).filter(id => find(id));
-    if (!canCopy(valid)) return;
-    const existing = new Set(nodes().map(n => n.id));
-    const curPos = project?.positions || {};
-    const origPts = valid.map(id => curPos[id]).filter(Boolean);
-    const dx = at && origPts.length ? at.x - Math.min(...origPts.map(p => p.x)) : 28;
-    const dy = at && origPts.length ? at.y - Math.min(...origPts.map(p => p.y)) : 28;
-    if (!await send('duplicate', { ids: valid, detached })) return;
-    const copies = nodes().filter(n => !existing.has(n.id));
-    if (!copies.length) return;
-    if (origPts.length === copies.length) {
-      const posPatch = {};
-      copies.forEach((n, idx) => {
-        posPatch[n.id] = { x: Math.round(origPts[idx].x + dx), y: Math.round(origPts[idx].y + dy) };
-      });
-      await sendGraphOp('layout', { nodes: posPatch }).catch(() => {});
-    }
-    stage.setSelection(copies.map(n => n.id));
   }
 
   function openParentsMenu(id, anchorOrEv) {
@@ -473,8 +400,9 @@ window.mountBlueprint = function (api) {
     const cx = r ? r.left : (anchorOrEv?.clientX ?? innerWidth / 2);
     const cy = r ? r.bottom + 4 : (anchorOrEv?.clientY ?? innerHeight / 2);
     const choices = nodes().filter(x => x.id !== id);
+    if (!choices.length) return;
     stage.showMenu(cx, cy, [
-      { head: `前置依赖 · ${displayNameOf(n)}` },
+      { head: `前置节点 · ${displayNameOf(n)}` },
       ...choices.map(x => {
         const linked = (n.deps || []).includes(x.id);
         return {
@@ -497,7 +425,7 @@ window.mountBlueprint = function (api) {
     const frag = document.createDocumentFragment();
     const vers = n.versions || [];
     if (!vers.length) {
-      frag.append(el('div', 'bp-pop-empty', '尚无归档旧版。点下方按钮可将当前会话存为第 1 版并开启干净的新会话。'));
+      frag.append(el('div', 'bp-pop-empty', '尚无归档旧版。点下方按钮可将当前会话归档并重新开始。'));
     } else {
       for (const v of [...vers].reverse()) {
         const isCur = v.version === n.currentVersion;
@@ -552,79 +480,51 @@ window.mountBlueprint = function (api) {
   const stage = UC.createGraphStage({
     stageEl: canvas,
     ariaLabel: '蓝图节点画布',
-    searchPlaceholder: '找 AI 或任务  /',
+    searchPlaceholder: '找节点  /',
     primaryCategoryLabel: '蓝图节点',
     primaryWidgetLabel: '岗位',
     runningChipLabel: '工作中',
-    defaultPersonaLabel: '跟随蓝图默认人设',
     compactNode: true,
     liteStage: true,
-    showReadOnlyInMore: true,
     keepSelectedOnClick: true,
-    getReadOnlyLockedReason: rawNode => readOnlyLockedReason(rawNode),
-    pickModelAt,
-    modelConfigAt,
     toast: (msg, isErr) => toast(msg, isErr),
 
     getNodes() {
       const out = [];
       proposalMap.clear();
-      const projModelLabel = project?.model?.name || project?.model?.id || '';
 
       for (const n of nodes()) {
         const s = visual(n);
-        const effModel = modelOf(n);
-        const modelLabel = (effModel?.name || effModel?.id || '') + (n.modelConfigSummary ? ' · ' + n.modelConfigSummary : '');
-        const canEditThis = !busy(n);
-        const roleVal = roleDisplayOf(n);
         out.push({
           id: n.id,
           baseId: n.id,
           name: displayNameOf(n),
-          avatarUrl: typeof n.avatar === 'string' && n.avatar.startsWith('data:image/') ? n.avatar : '',
           enabled: !n.skipped,
-          canToggleEnabled: !busy(n),
-          enabledTip: n.skipped
-            ? '已停用（跳过执行）：点一下启用'
-            : '已启用：点一下停用（跳过此节点）',
-          onToggleEnabled: () => void toggleSkip([n.id]),
-          allowSubagents: Boolean(n.allowSubagents),
-          showSubagentToggle: true,
-          canToggleSubagents: !busy(n),
-          subagentTip: n.allowSubagents ? '可以创建子代理：点一下关闭' : '不能创建子代理：点一下允许',
-          onToggleSubagents: () => void sendGraphOp('nodeSubagents', { nodeId: n.id, allowSubagents: !n.allowSubagents }).catch(err => toast(err.message, true)),
           primaryLabel: '岗位',
-          primaryValue: roleVal,
-          primaryEditable: canEditThis,
-          primaryTitle: [n.error, n.task, canEditThis ? '点一下编辑岗位与重点交代' : ''].filter(Boolean).join('\n'),
-          onPrimaryClick: () => editNode(n.id),
-          modelValue: modelLabel,
-          modelEditable: false,
+          primaryValue: roleDisplayOf(n),
           tone: toneOf(s),
           statusText: nodeHeaderState(s),
           statusTip: [
             `${displayNameOf(n)} · ${status[s] || ''}`,
-            permissionLabel(n),
-            n.effectiveRoot && n.effectiveRoot !== project.root ? `工作目录：${n.effectiveRoot}` : ''
+            n.collabMemberName ? `协作成员：${n.collabMemberName}` : '',
+            n.readOnly ? '只读' : ''
           ].filter(Boolean).join(' · '),
           cardTip: [
-            `${displayNameOf(n)}${status[s] ? ' · ' + status[s] : ''}`,
+            `${displayNameOf(n)}${status[s] ? ' · ' + status[s] : ''}${n.collabMemberName ? ' · @' + n.collabMemberName : ''}`,
             n.task || '',
-            '单击打开对话 · 右侧圆点添加下游节点 · 右键更多操作'
+            '单击对话 · 点右侧圆点分叉下游节点 · 右键更多操作'
           ].filter(Boolean).join('\n'),
           inDisabled: busy(n),
           outDisabled: false,
-          peerDisabled: false,
+          peerDisabled: true,
           onPortClick: (side, portEl) => {
             if (side === 'out') addNode(n.id);
             else if (side === 'in') openParentsMenu(n.id, portEl);
           },
-          raw: n,
-          effectiveModel: effModel
+          raw: n
         });
       }
 
-      // Render pending gray proposal nodes (propose_nodes) right on UnifiedCanvas!
       for (const prop of project?.proposals || []) {
         for (const it of prop.nodes || []) {
           if (it.delete || it.editId) continue;
@@ -636,19 +536,11 @@ window.mountBlueprint = function (api) {
             name: `${it.number} · ${it.name}`,
             pending: true,
             enabled: true,
-            canToggleEnabled: false,
-            onToggleEnabled: false,
-            showSubagentToggle: false,
             primaryLabel: '岗位',
-            primaryValue: fmt(it.task || it.brief) || '待确认节点',
-            primaryEditable: true,
-            primaryTitle: `${it.brief || it.task || ''}\n点一下修改这个待确认方案节点`,
-            onPrimaryClick: () => editProposalNode(pid),
-            modelValue: projModelLabel,
-            modelEditable: false,
+            primaryValue: fmt(it.task) || '待确认节点',
             tone: 'ask',
             statusText: '待确认',
-            cardTip: `待确认方案节点 · ${it.number} ${it.name}\n${it.task || ''}\n点击修改此节点 · 右上角「确认分工并执行」生效`,
+            cardTip: `待确认节点 · ${it.number} ${it.name}\n${it.task || ''}\n点击调整任务 · 右上角「确认分工并执行」生效`,
             inDisabled: true,
             outDisabled: true,
             peerDisabled: true,
@@ -667,9 +559,6 @@ window.mountBlueprint = function (api) {
         if (n.number) numToId.set(n.number, n.id);
         for (const dep of n.deps || []) out.push({ from: dep, to: n.id, type: 'manage' });
       }
-      for (const p of project?.peers || []) {
-        out.push({ from: p.from, to: p.to, type: 'peer' });
-      }
       for (const prop of project?.proposals || []) {
         for (const it of prop.nodes || []) {
           if (!it.delete && !it.editId && it.number) {
@@ -685,22 +574,15 @@ window.mountBlueprint = function (api) {
       return out;
     },
 
-    getPorts: () => project?.ports || null,
+    getPorts: () => null,
     getGroups: () => project?.groups || [],
     getCollapsed: () => project?.collapsed || [],
     getPositions: () => project?.positions || {},
-    getMemberCatalog: () => state?.memberCatalog || null,
-    getPersonaLibrary: () => state?.personaLibrary || [],
 
-    portAction: async (op, payload) => {
-      const value = await sendGraphOp(op, payload);
-      return value?.portResult || value;
-    },
     onSavePositions: nodesMap => sendGraphOp('layout', { nodes: nodesMap }),
     onSaveGroups: nextGroups => sendGraphOp('groups', { groups: nextGroups }),
     onSetCollapsed: (ids, isCol) => sendGraphOp('collapse', { ids, collapsed: isCol }),
     onToggleNodesEnabled: ids => toggleSkip(ids),
-    onSaveNodeCustom: (nodeId, patch) => sendGraphOp('nodeCustom', { nodeId, patch }),
 
     canRenameNode: n => !sending && !n.pending && !busy(n.raw || n),
     onRenameNode: (nodeId, name) => void send('rename', { nodeId, name }),
@@ -728,16 +610,8 @@ window.mountBlueprint = function (api) {
       });
     },
 
-    async onConnectPeers(fromId, toIds) {
-      await sendGraphOp('peerEdges', { from: fromId, to: toIds });
-    },
-
     async onDisconnectEdge(edge) {
-      if (edge.type === 'peer') {
-        await sendGraphOp('peerEdge', { from: edge.from, to: edge.to, connected: false });
-      } else {
-        await disconnectManage(edge);
-      }
+      await disconnectManage(edge);
     },
 
     onNodeClick(nodeId, selIds) {
@@ -772,12 +646,12 @@ window.mountBlueprint = function (api) {
       if (proposalMap.has(nodeId)) {
         const pItem = proposalMap.get(nodeId);
         stage.showMenu(ev.clientX, ev.clientY, [
-          { head: `待确认方案节点 · ${pItem.number} ${pItem.name}` },
-          { label: '修改此方案节点…', run: () => editProposalNode(nodeId) },
-          { label: '确认整套方案并启动', run: () => void send('proposalConfirm', { proposalId: pItem.proposalId, autoStart: true }) },
+          { head: `待确认节点 · ${pItem.number} ${pItem.name}` },
+          { label: '调整任务与承接成员…', run: () => editProposalNode(nodeId) },
+          { label: '确认方案并启动', run: () => void send('proposalConfirm', { proposalId: pItem.proposalId, autoStart: true }) },
           { label: '仅确认摆上画布', run: () => void send('proposalConfirm', { proposalId: pItem.proposalId, autoStart: false }) },
           '-',
-          { label: '从方案中移除此项', danger: true, run: () => void send('proposalUpdate', { proposalId: pItem.proposalId, action: 'removeItem', itemNumber: pItem.number }) }
+          { label: '从方案中移除', danger: true, run: () => void send('proposalUpdate', { proposalId: pItem.proposalId, action: 'removeItem', itemNumber: pItem.number }) }
         ]);
         return;
       }
@@ -793,8 +667,19 @@ window.mountBlueprint = function (api) {
             label: isBusy ? '停止此节点' : '启动此节点',
             run: () => isBusy ? void send('pause', { nodeId }) : void send('startNode', { nodeId })
           },
-          { label: '编辑分工…', disabled: !canEditTask(n), run: () => editNode(nodeId) },
-          { label: '添加下游节点…', disabled: ui('add').disabled, run: () => addNode(nodeId) },
+          { label: '从此处分叉下游节点…', disabled: ui('add').disabled, run: () => addNode(nodeId) },
+          { label: '编辑任务与承接成员…', disabled: !canEditTask(n), run: () => editNode(nodeId) },
+          {
+            label: n.workItemNumber ? `查看关联工作项 #${n.workItemNumber}` : '转为「工作」待办事项',
+            run: async () => {
+              if (n.workItemId) {
+                await call('openWorkItem', { id: n.workItemId });
+                return;
+              }
+              const res = await send('nodeToWorkItem', { nodeId });
+              if (res?.createdWorkItem) toast(`已创建工作项 #${res.createdWorkItem.number}「${res.createdWorkItem.title}」`);
+            }
+          },
           '-',
           { label: '重命名', key: 'F2', disabled: isBusy, run: () => stage.startNodeRename(nodeId) },
           { label: n.skipped ? '恢复启用' : '跳过此节点', key: 'Ctrl+B', disabled: !canToggle([nodeId]), run: () => void toggleSkip([nodeId]) },
@@ -802,14 +687,12 @@ window.mountBlueprint = function (api) {
         );
       } else {
         const internalManage = selIds.filter(k => editable(find(k)) && (find(k)?.deps || []).some(dep => selIds.includes(dep)));
-        const internalPeers = (project?.peers || []).filter(p => selIds.includes(p.from) && selIds.includes(p.to));
         items.push(
           { head: `已选 ${selIds.length} 个节点` },
           {
             label: '断开所选节点之间的连线',
-            disabled: !internalManage.length && !internalPeers.length,
+            disabled: !internalManage.length,
             run: async () => {
-              for (const p of internalPeers) await sendGraphOp('peerEdge', { from: p.from, to: p.to, connected: false });
               if (internalManage.length) {
                 await dependencies(Object.fromEntries(internalManage.map(k => [k, (find(k).deps || []).filter(dep => !selIds.includes(dep))])));
               }
@@ -827,108 +710,74 @@ window.mountBlueprint = function (api) {
     onEdgeContextMenu(edge, ev, clearSel) {
       const a = find(edge.from), b = find(edge.to);
       if (!a || !b) return;
-      const items = [
-        { head: edge.type === 'manage' ? `${displayNameOf(a)} → ${displayNameOf(b)}（上下级依赖）` : `${displayNameOf(a)} ⇄ ${displayNameOf(b)}（协作）` },
-        { label: '查看上游节点对话', run: () => inspect(edge.from, 'chat') },
-        { label: '查看下游节点对话', run: () => inspect(edge.to, 'chat') }
-      ];
-      if (edge.type === 'manage') {
-        items.push({
-          label: '反转上下级依赖',
-          disabled: !editable(a) || !editable(b),
-          run: () => void dependencies({ [edge.from]: [...(a.deps || []), edge.to], [edge.to]: (b.deps || []).filter(d => d !== edge.from) })
-        });
-      }
-      items.push(
+      stage.showMenu(ev.clientX, ev.clientY, [
+        { head: `${displayNameOf(a)} → ${displayNameOf(b)}` },
+        { label: '查看前置节点对话', run: () => inspect(edge.from, 'chat') },
+        { label: '查看后续节点对话', run: () => inspect(edge.to, 'chat') },
         '-',
         {
           label: '断开连线',
           key: 'Del',
           danger: true,
-          disabled: edge.type === 'manage' ? !editable(b) : false,
+          disabled: !editable(b),
           run: () => {
             clearSel?.();
-            if (edge.type === 'peer') void sendGraphOp('peerEdge', { from: edge.from, to: edge.to, connected: false });
-            else void disconnectManage(edge);
+            void disconnectManage(edge);
           }
         }
-      );
-      stage.showMenu(ev.clientX, ev.clientY, items);
+      ]);
     },
 
-    getExtraCanvasMenuItems(at) {
-      const extra = [];
-      if (project?.proposals?.length) {
-        const fp = project.proposals[0];
-        extra.push(
-          { label: '确认画布上的节点方案并执行', run: () => void send('proposalConfirm', { proposalId: fp.id, autoStart: true }) },
-          { label: '放弃待确认方案', danger: true, run: () => void send('proposalReject', { proposalId: fp.id }) },
-          '-'
-        );
+    onKeyDown(ev, selIds) {
+      const mod = ev.ctrlKey || ev.metaKey;
+      const k = ev.key?.toLowerCase?.() || '';
+      if (mod && k === 'c' && selIds.length) {
+        ev.preventDefault();
+        clip = selIds.filter(id => find(id));
+        if (clip.length) toast(`已复制 ${clip.length} 个节点`);
+        return true;
       }
-      if (clip?.length) {
-        extra.push(
-          { label: `粘贴 ${clip.length} 个节点`, key: 'Ctrl+V', disabled: !canCopy(clip), run: () => void duplicate(clip, at, true) },
-          { label: '粘贴（含连线）', key: 'Ctrl+Shift+V', disabled: !canCopy(clip), run: () => void duplicate(clip, at, false) }
-        );
+      if (mod && k === 'v' && clip?.length) {
+        ev.preventDefault();
+        if (canCopy(clip)) void send('duplicate', { ids: clip, detached: true });
+        return true;
       }
-      return extra;
+      if (mod && k === 'd' && selIds.length) {
+        ev.preventDefault();
+        if (canCopy(selIds)) void send('duplicate', { ids: selIds, detached: false });
+        return true;
+      }
+      return false;
     },
 
-    onCopyNodes: ids => copySelection(ids),
-    onPasteNodes: (at, withLinks) => { if (clip?.length) void duplicate(clip, at, !withLinks); },
-    onDuplicateNodes: ids => void duplicate(ids),
-    onDeleteNodes: ids => removeNodes(ids),
-    onEscapeEmpty: () => inspect(null),
-    onViewChange: v => rememberView(v)
+    onDeleteSelection(selIds) {
+      removeNodes(selIds);
+    },
+
+    onViewChange(v) {
+      rememberView(v);
+    }
   });
 
-  // ---------------- Project Switcher & Inbox Popovers ----------------
-  function collectInboxItems() {
-    const out = [];
-    const seen = new Set();
-    for (const q of state?.pending || []) {
-      const n = find(q.channel);
-      if (!n) continue;
-      seen.add(`${n.id}:ask`);
-      out.push({
-        id: q.id,
-        nodeId: n.id,
-        title: `${displayNameOf(n)} · ${q.kind === 'confirm' ? '待审批' : '待回答'}`,
-        sub: q.kind === 'confirm' ? '等待批准工具或写操作权限' : '节点提出了问题等你确认'
-      });
-    }
-    for (const it of project?.inbox || []) {
-      if (it.kind === 'ask' && seen.has(`${it.nodeId}:ask`)) continue;
-      out.push({
-        id: it.id,
-        nodeId: it.nodeId,
-        title: `${it.number ? it.number + ' · ' : ''}${it.nodeName} · ${it.kind === 'proposal' ? '待确认方案' : '等你拍板'}`,
-        sub: it.text || ''
-      });
-    }
-    return out;
-  }
-
+  // ---------------- Project Switcher Popover ----------------
   function renderSwitcherList() {
-    const q = (ui('switch-q').value || '').trim().toLowerCase();
-    const list = (state?.recent || []).filter(r => !q || `${r.title} ${r.goal} ${r.root}`.toLowerCase().includes(q));
+    const q = fmt(ui('switch-q').value).toLowerCase();
+    const list = (state?.recent || []).filter(r => !q || (r.title + ' ' + r.goal + ' ' + r.root).toLowerCase().includes(q));
     const frag = document.createDocumentFragment();
     if (!list.length) {
       frag.append(el('div', 'bp-pop-empty', q ? '没有匹配的蓝图' : '暂无蓝图记录'));
-      ui('switch-list').replaceChildren(frag);
-      return;
     }
     for (const r of list) {
-      const row = el('div', 'bp-pop-row' + (!creating && project?.id === r.id ? ' is-current' : ''));
+      const isCur = project?.id === r.id && !creating;
+      const row = el('div', 'bp-pop-row' + (isCur ? ' is-current' : ''));
       const main = el('div', 'bp-pop-row-main');
       main.append(
         el('div', 'bp-pop-row-title', r.title || r.goal || '未命名蓝图'),
         el('div', 'bp-pop-row-sub', [
           baseName(r.root),
           `${r.nodeCount || 0} 节点`,
-          r.runningCount ? `进行中 ${r.runningCount}` : '',
-          r.inboxCount ? `待处理 ${r.inboxCount}` : ''
+          r.runningCount ? `${r.runningCount} 运行中` : '',
+          r.pendingCount ? `待处理 ${r.pendingCount}` : ''
         ].filter(Boolean).join(' · '))
       );
       const acts = el('div', 'bp-pop-row-acts');
@@ -967,6 +816,7 @@ window.mountBlueprint = function (api) {
     set('desc', '');
     ui('fields').hidden = false;
     set('role-label', '蓝图名称');
+    if (ui('member-wrap')) ui('member-wrap').hidden = true;
     ui('task-wrap').hidden = true;
     ui('switches-wrap').hidden = true;
     ui('role').value = rec.title || rec.goal || '';
@@ -991,11 +841,16 @@ window.mountBlueprint = function (api) {
     stage.closeOverlays();
     creating = true;
     focusInput = true;
-    showCanvas();
     show(true);
   };
-  ui('home-blank').onclick = () => void send('createBlank', { template: 'blank' });
+  ui('home-blank').onclick = () => void send('createBlank');
   ui('back').onclick = () => { creating = false; show(true); };
+
+  if (ui('work-chip')) {
+    ui('work-chip').onclick = () => {
+      if (project?.workItem?.id) void call('openWorkItem', { id: project.workItem.id });
+    };
+  }
 
   ui('recent').onclick = () => {
     ui('switch-q').value = '';
@@ -1012,7 +867,7 @@ window.mountBlueprint = function (api) {
   };
   ui('pop-blank').onclick = () => {
     ui('switcher').hidePopover();
-    void send('createBlank', { template: 'blank' });
+    void send('createBlank');
   };
   ui('pop-folder').onclick = () => {
     ui('switcher').hidePopover();
@@ -1021,36 +876,31 @@ window.mountBlueprint = function (api) {
 
   ui('alert').onclick = () => {
     creating = false;
-    showCanvas();
-    const items = collectInboxItems();
-    if (items.length === 1 && items[0].nodeId && find(items[0].nodeId)) {
+    const pend = state?.pending?.[0];
+    if (pend?.channel && find(pend.channel)) {
       focusInput = true;
-      inspect(items[0].nodeId, 'chat');
+      inspect(pend.channel, 'chat');
       return;
     }
-    const frag = document.createDocumentFragment();
-    for (const it of items) {
-      const row = el('div', 'bp-pop-row');
-      const main = el('div', 'bp-pop-row-main');
-      main.append(el('div', 'bp-pop-row-title', it.title), el('div', 'bp-pop-row-sub', it.sub));
-      row.append(main);
-      row.onclick = () => {
-        ui('inbox-pop').hidePopover();
-        if (it.nodeId && find(it.nodeId)) {
-          focusInput = true;
-          inspect(it.nodeId, 'chat');
-        }
-      };
-      frag.append(row);
+    const prop = project?.proposals?.[0];
+    if (prop?.fromNodeId && find(prop.fromNodeId)) {
+      focusInput = true;
+      inspect(prop.fromNodeId, 'chat');
     }
-    ui('inbox-list').replaceChildren(frag);
-    openPopoverBelow(ui('inbox-pop'), ui('alert'));
   };
 
   ui('prop-reject').onclick = () => {
     const fp = project?.proposals?.[0];
     void send('proposalReject', fp ? { proposalId: fp.id } : {});
   };
+  if (ui('save-skill')) {
+    ui('save-skill').onclick = async () => {
+      const res = await send('exportSkill');
+      if (res?.exportedSkill?.slug) {
+        toast(`已保存为可复用 Skill：${res.exportedSkill.slug}`);
+      }
+    };
+  }
   ui('stop-all').onclick = () => void send('pause');
   ui('run').onclick = () => {
     if (project?.proposals?.length) {
@@ -1105,7 +955,8 @@ window.mountBlueprint = function (api) {
     set('name', displayNameOf(n));
     ui('name').title = [
       `${displayNameOf(n)} · ${status[vState] || n.state}`,
-      n.task ? `分工：${fmt(n.task)}` : ''
+      n.collabMemberName ? `承接成员：${n.collabMemberName}` : '',
+      n.task ? `任务：${fmt(n.task)}` : ''
     ].filter(Boolean).join('\n');
 
     const isBusy = busy(n);
@@ -1174,24 +1025,51 @@ window.mountBlueprint = function (api) {
 
     ui('edit').hidden = !canEditTask(n);
     ui('edit').disabled = isBusy;
-    ui('edit').title = n.task ? `编辑分工：${fmt(n.task)}` : '编辑分工';
+    ui('edit').title = n.task ? `编辑节点：${fmt(n.task)}` : '编辑节点';
     syncInput();
+  }
+
+  function populateMemberSelect(currentMemberId) {
+    const wrap = ui('member-wrap');
+    const sel = ui('member');
+    if (!wrap || !sel) return;
+    const members = state?.collabMembers || [];
+    if (!members.length) {
+      wrap.hidden = true;
+      sel.replaceChildren();
+      return;
+    }
+    wrap.hidden = false;
+    const defOpt = el('option', '', '默认（普通对话 AI）');
+    defOpt.value = '';
+    const opts = [defOpt];
+    for (const m of members) {
+      const label = [m.name, m.roleName, m.modelName].filter(Boolean).join(' · ');
+      const o = el('option', '', label);
+      o.value = m.id;
+      if (m.id === currentMemberId) o.selected = true;
+      opts.push(o);
+    }
+    if (!currentMemberId) defOpt.selected = true;
+    sel.replaceChildren(...opts);
   }
 
   function dialog(title, description, action, edit, showInherit = false) {
     set('heading', title);
     set('desc', description);
-    set('role-label', '岗位名称');
+    set('role-label', '节点名称');
     ui('task-wrap').hidden = false;
     ui('switches-wrap').hidden = false;
     ui('inherit-wrap').hidden = !showInherit;
     ui('inherit').checked = Boolean(showInherit);
     modalAction = action;
     ui('fields').hidden = !edit;
+    if (edit) populateMemberSelect(edit.collabMemberId || '');
+    else if (ui('member-wrap')) ui('member-wrap').hidden = true;
     ui('role').value = edit?.name || '';
-    ui('task').value = edit?.brief || edit?.task || '';
+    ui('task').value = edit?.task || '';
     ui('ro').checked = edit ? Boolean(edit.readOnly) : false;
-    syncReadOnly(edit);
+    syncReadOnly();
     for (const id of ['role', 'task']) ui(id).removeAttribute('aria-invalid');
     ui('desc').classList.remove('bp-error');
     ui('dialog').showModal();
@@ -1205,7 +1083,7 @@ window.mountBlueprint = function (api) {
       const missing = (needTask ? ['role', 'task'] : ['role']).map(ui).filter(input => !input.value.trim());
       if (missing.length) {
         for (const input of missing) input.setAttribute('aria-invalid', 'true');
-        set('desc', needTask ? '请填写岗位名称和任务内容。' : '请填写名称。');
+        set('desc', needTask ? '请填写节点名称和任务交代。' : '请填写名称。');
         ui('desc').classList.add('bp-error');
         missing[0].focus();
         return;
@@ -1213,10 +1091,11 @@ window.mountBlueprint = function (api) {
     }
     ui('dialog').close();
     const taskVal = ui('task').value.trim();
+    const memberVal = ui('member') && !ui('member-wrap')?.hidden ? (ui('member').value || '') : '';
     await modalAction({
       name: ui('role').value.trim(),
-      task: fmt(taskVal).slice(0, 300),
-      brief: taskVal,
+      task: taskVal,
+      collabMemberId: memberVal,
       readOnly: ui('ro').checked,
       inheritContext: !ui('inherit-wrap').hidden && ui('inherit').checked
     });
@@ -1231,8 +1110,8 @@ window.mountBlueprint = function (api) {
     const existing = new Set(nodes().map(x => x.id));
     const nextNum = 'N' + (Number(project.nextSeq) || nodes().length);
     const desc = !hasParent
-      ? `在画布中添加一个新的工作节点（${nextNum}）。`
-      : `在「${displayNameOf(n)}」完成后执行（${nextNum}）。`;
+      ? `在画布中添加新节点（${nextNum}）。`
+      : `从「${displayNameOf(n)}」分叉出下游节点（${nextNum}）。`;
     dialog('添加节点', desc, async fields => {
       const posArgs = at ? { x: Math.round(at.x - UC.NODE_W / 2), y: Math.round(at.y - UC.TITLE_H / 2) } : {};
       if (!await send('add', { ...fields, nodeId: n?.id, parent: n?.id || null, noParent: !hasParent, ...posArgs })) return;
@@ -1251,19 +1130,19 @@ window.mountBlueprint = function (api) {
   function editNode(id) {
     const n = find(id);
     if (!canEditTask(n)) return inspect(id);
-    dialog(`编辑分工 · ${n.number || ''}`, '', fields => send('edit', { ...fields, nodeId: id }), n, false);
+    dialog(`编辑节点 · ${n.number || ''}`, '', fields => send('edit', { ...fields, nodeId: id }), n, false);
   }
 
   function editProposalNode(propNodeId) {
     const pItem = proposalMap.get(propNodeId);
     if (!pItem) return;
-    dialog(`修改待确认节点 · ${pItem.number}`, '确认方案前可自由调整岗位或任务交代：', fields => send('proposalUpdate', {
+    dialog(`调整待确认节点 · ${pItem.number}`, '', fields => send('proposalUpdate', {
       proposalId: pItem.proposalId,
       action: 'editItem',
       itemNumber: pItem.number,
       name: fields.name,
       task: fields.task,
-      brief: fields.brief,
+      collabMemberId: fields.collabMemberId,
       readOnly: fields.readOnly
     }), pItem, false);
   }
@@ -1274,11 +1153,11 @@ window.mountBlueprint = function (api) {
   // ---------------- Show / Receive / Hide ----------------
   function show(immediateInput = false) {
     const home = !project || creating;
-    if (state) updateTab(home ? '' : projectState());
     ui('home').hidden = !home;
     ui('project').hidden = home;
     ui('new').hidden = home;
     if (ui('proj-tools')) ui('proj-tools').hidden = home;
+    if (ui('work-chip')) ui('work-chip').hidden = home || !project?.workItem;
     ui('back').hidden = !project;
     const hasAny = Boolean(project || state?.recent?.length);
     ui('recent').hidden = !hasAny;
@@ -1310,7 +1189,6 @@ window.mountBlueprint = function (api) {
     state = data;
     project = data.current;
     nodeMap = new Map((project?.nodes || []).map(n => [n.id, n]));
-    api.onProjectChange();
 
     if (switched) {
       ui('dialog').close();
@@ -1325,17 +1203,25 @@ window.mountBlueprint = function (api) {
 
     ui('recent').hidden = !project && !(data.recent?.length);
     const phase = project ? projectState() : '';
-    updateTab(creating ? '' : phase);
 
-    const inboxItems = collectInboxItems();
-    ui('alert').hidden = !inboxItems.length;
-    if (inboxItems.length) set('alert', `待处理 ${inboxItems.length}`);
-    syncReadOnly(find(selected));
+    const pendingCount = (data.pending?.length || 0) + (project?.proposals?.length || 0);
+    ui('alert').hidden = !pendingCount || creating || !project;
+    if (pendingCount) set('alert', `待处理 ${pendingCount}`);
+    syncReadOnly();
 
     if (!project) {
       show(true);
       updateCreate();
       return;
+    }
+
+    if (ui('work-chip')) {
+      const wi = project.workItem;
+      ui('work-chip').hidden = creating || !wi;
+      if (wi) {
+        set('work-chip', `工作 #${wi.number}`);
+        ui('work-chip').title = `关联工作项 #${wi.number}「${wi.title}」（点击跳转「工作」看板）`;
+      }
     }
 
     if (!find(selected)) { selected = null; tab = 'chat'; }
@@ -1400,19 +1286,19 @@ window.mountBlueprint = function (api) {
     if (summaryInfo.textContent !== info) summaryInfo.textContent = info;
     ui('info').title = [
       project.title || project.goal,
-      `${project.model?.name || project.model?.id || ''} · ${project.root}`,
-      project.personaName,
-      ...(project.attachments || []).map(a => a.name)
+      project.root,
+      project.personaName
     ].filter(Boolean).join('\n');
 
     ui('prop-reject').hidden = !hasProposals;
     ui('stop-all').hidden = !isRun;
+    if (ui('save-skill')) ui('save-skill').hidden = nodes().length === 0;
 
     const blocked = nodes().find(n => n.state === 'error');
     const hint = data.storageError || (!data.rootAvailable
       ? '当前绑定的本地文件夹不存在或无法访问。'
       : hasProposals || project.review
-        ? '请核对画布上的虚线待定节点、连线与岗位说明，点击右上角「确认分工并执行」。'
+        ? '请核对画布上的虚线待定节点，点击右上角「确认分工并执行」。'
         : blocked ? `${displayNameOf(blocked)} 失败，可单击该节点在对话中重试或补充说明。` : '');
     set('hint', hint);
     ui('hint').hidden = !hint;
@@ -1490,7 +1376,7 @@ window.mountBlueprint = function (api) {
   function returnToNode(projectId, id) {
     if (project?.id !== projectId || !find(id)) return;
     creating = false;
-    showCanvas();
+    show();
     focusInput = true;
     inspect(id, 'chat');
   }
@@ -1500,7 +1386,6 @@ window.mountBlueprint = function (api) {
     hide,
     receive,
     returnToNode,
-    replayState: () => state,
     activeProject: () => !creating && project?.id
   };
 };

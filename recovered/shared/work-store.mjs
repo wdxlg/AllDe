@@ -273,7 +273,7 @@ export class WorkStore {
         id: newId('work'), number: (state.items.reduce((m, i) => Math.max(m, i.number || 0), 0) + 1), title, description: text(input.description, Infinity),
         projectId: project?.id || null, status, blockedReason: status === 'blocked' ? text(input.blockedReason, Infinity) : '', priority,
         assignee: this.normalizeAssignee(input.assignee), createdBy: { kind: actor.kind, id: actor.id, name: actor.name },
-        taskId: text(input.taskId, 200) || null, automationId: text(input.automationId, 200) || null, runId: text(input.runId, 200) || null,
+        taskId: text(input.taskId, 200) || null, blueprintId: text(input.blueprintId, 200) || null, automationId: text(input.automationId, 200) || null, runId: text(input.runId, 200) || null,
         folder: text(input.folder || project?.folder, 1000) || null, git: null, delivery: null,
         comments: [], activity: [], revision: 1, createdAt: at, updatedAt: at, startedAt: status === 'in_progress' ? at : null, completedAt: null
       };
@@ -309,6 +309,7 @@ export class WorkStore {
       }
       if (input.folder !== undefined) { const f = text(input.folder, 1000); if (f && !path.isAbsolute(f)) fail('WORK_FOLDER_INVALID', '文件夹必须是绝对路径。'); if ((f || null) !== item.folder) { item.folder = f || null; changed = true; } }
       if (input.taskId !== undefined && (text(input.taskId, 200) || null) !== item.taskId) { item.taskId = text(input.taskId, 200) || null; this.pushActivity(item, actor, 'linked_task', item.taskId || '解除关联'); changed = true; }
+      if (input.blueprintId !== undefined && (text(input.blueprintId, 200) || null) !== item.blueprintId) { item.blueprintId = text(input.blueprintId, 200) || null; this.pushActivity(item, actor, 'linked_blueprint', item.blueprintId || '解除关联蓝图'); changed = true; }
       if (input.assignee !== undefined) {
         const next = this.normalizeAssignee(input.assignee);
         if (JSON.stringify(next) !== JSON.stringify(item.assignee)) { this.pushActivity(item, actor, 'assigned', next ? `${next.name}（${next.kind}）` : '取消指派'); item.assignee = next; changed = true; }
@@ -383,7 +384,7 @@ export const WORK_BRIDGE_RULE = '「工作」看板：work_list/work_get/work_cr
 
 function compactItem(item, projects) {
   const p = projects.find(x => x.id === item.projectId);
-  return { id: item.id, number: item.number, title: item.title, status: item.status, priority: item.priority, project: p?.name || null, assignee: item.assignee ? `${item.assignee.name}（${item.assignee.kind}）` : null, revision: item.revision, updated_at: item.updatedAt, ...(item.blockedReason ? { blocked_reason: item.blockedReason } : {}), ...(item.taskId ? { task_id: item.taskId } : {}) };
+  return { id: item.id, number: item.number, title: item.title, status: item.status, priority: item.priority, project: p?.name || null, assignee: item.assignee ? `${item.assignee.name}（${item.assignee.kind}）` : null, revision: item.revision, updated_at: item.updatedAt, ...(item.blockedReason ? { blocked_reason: item.blockedReason } : {}), ...(item.taskId ? { task_id: item.taskId } : {}), ...(item.blueprintId ? { blueprint_id: item.blueprintId } : {}) };
 }
 
 /**

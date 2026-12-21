@@ -36,7 +36,9 @@ function installVscodeMock() {
 const vscodeMock = installVscodeMock();
 
 const graphCore = await import(pathToFileURL(path.join(ROOT, 'recovered/shared/node-graph-core.mjs')).href);
-const { createBlueprint } = await import(pathToFileURL(path.join(ROOT, 'recovered/shared/blueprint.mjs')).href);
+const { createBlueprint, PROPOSE_NODES_TOOL_NAME } = await import(pathToFileURL(path.join(ROOT, 'recovered/shared/blueprint.mjs')).href);
+const { WorkStore } = await import(pathToFileURL(path.join(ROOT, 'recovered/shared/work-store.mjs')).href);
+const { skillGraph } = await import(pathToFileURL(path.join(ROOT, 'recovered/shared/skill-graph.mjs')).href);
 
 test('node-graph-core: shared groups, layout, peer edges, ports, feeds, workspace locks, and prompt layer', () => {
   const nodes = [
@@ -184,7 +186,7 @@ test('node-graph-core: shared groups, layout, peer edges, ports, feeds, workspac
   assert.equal(reloadedPorts.providers[pNote.id].config.w, 960);
 });
 
-test('Blueprint E2E: unified node customization, subagents, peer edges, providers, feeds, groups, collapse, and turn execution', async () => {
+test('Blueprint E2E: lean prompt context, Collaboration member binding, Chat fork, Work board sync, and Skill export', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'allde-unified-bp-'));
   const projectRoot = path.join(tmpDir, 'workspace');
   fs.mkdirSync(path.join(projectRoot, 'packages', 'ui'), { recursive: true });
@@ -201,28 +203,45 @@ test('Blueprint E2E: unified node customization, subagents, peer edges, provider
   };
 
   let turnHooks = {};
-  let latestGoalSubmit = null;
   const bridge = {
     blueprintChat: {
       setNodeTurnHooks(hooks) { turnHooks = hooks || {}; },
-      async layout(spec, submit) {
-        if (!spec.root) latestGoalSubmit = submit;
-        return true;
-      },
+      async layout() { return true; },
       async nodeSession(spec) {
         return { ok: true, resource: `vscode-chat-session://local/${encodeURIComponent(spec.key)}` };
       }
     }
   };
   const service = {
-    read: () => ({ personaLibrary: [{ id: 'p_strict', name: '严谨工程师', prompt: '保持高标准' }], personaSelection: {} }),
+    read: () => ({
+      personaLibrary: [{ id: 'p_strict', name: '严谨工程师', prompt: '保持高标准' }],
+      personaSelection: {}
+    }),
+    staff: {
+      snapshot: () => ({
+        employees: [
+          {
+            id: 'staff_fe',
+            name: '前端架构师',
+            roleId: 'r_fe',
+            prompt: '交付零闪烁、高帧率的节点画布',
+            personaId: 'p_strict',
+            allowSubagents: true,
+            model: { vendor: 'allde', id: 'gpt-fast', name: 'GPT Fast' },
+            modelConfig: { reasoningEffort: 'high' }
+          }
+        ]
+      })
+    },
     requireCollaboration: () => true
   };
+  const workStore = new WorkStore({ directory: path.join(tmpDir, 'automation') });
 
   const bp = createBlueprint({
     context,
     bridge,
     service,
+    workStore,
     output: { appendLine: () => {} },
     workspaceRootPath: () => projectRoot,
     modelOptions: async () => [
@@ -235,241 +254,117 @@ test('Blueprint E2E: unified node customization, subagents, peer edges, provider
   });
 
   try {
-    await bp.handle({
-      op: 'input',
-      id: '',
-      mode: 'plan',
-      box: { left: 0.2, top: 0.2, width: 0.6, height: 0.2, clipTop: 0, clipBottom: 0 }
+    // 1. Main Chat -> Blueprint forkFromChat creates completed root N0 with persisted session
+    const chatSerialized = JSON.stringify({
+      version: 3,
+      sessionId: 'chat-main-1',
+      requests: [{ requestId: 'r1', message: '帮我调研并设计蓝图重构方案', response: [{ value: '核心结论：保留共享画布底座，精简提示词与节点协议。' }] }]
     });
-    await latestGoalSubmit({
+    let snap = await bp.handle({
+      op: 'forkFromChat',
+      title: '蓝图架构重构',
+      goal: '帮我调研并设计蓝图重构方案',
       root: projectRoot,
-      prompt: '构建统一节点系统',
-      goalResource: 'vscode-chat-session://local/goal-u1',
-      model: { vendor: 'allde', id: 'gpt-main', name: 'GPT Main' },
-      config: { perm: { mode: 'auto', sandbox: false }, persona: '' },
-      permissions: { mode: 'auto', categories: {} },
-      subagents: { enabled: false },
-      mcp: ['github'],
-      modeInstructions: '',
-      modelConfig: {},
-      payload: { images: [], promptBlock: '', names: [] }
-    }, () => true);
-
-    let snap = await bp.handle({ op: 'state' });
-    const projId = snap.current.id;
-    const planNode = snap.current.nodes[0];
-
-    // Finish plan node with 2 expert tasks
-    const planTurn = turnHooks.beginTurn(`${projId}:${planNode.id}`, {
-      request: { prompt: '构建统一节点系统', model: { vendor: 'allde', id: 'gpt-main' } }
+      serializedData: chatSerialized,
+      lastAnswer: '核心结论：保留共享画布底座，精简提示词与节点协议。',
+      requestCount: 1,
+      model: { vendor: 'allde', id: 'gpt-main', name: 'GPT Main' }
     });
-    const transformed = planTurn.transformPlanOutput(JSON.stringify({
-      summary: '拆分为前端与后端两个协作节点。',
-      tasks: [
-        { name: '前端节点', task: '实现画布 UI', after: [], readOnly: false },
-        { name: '后端节点', task: '实现共享接口', after: [], readOnly: false }
+    assert.equal(snap.current.nodes.length, 1);
+    assert.equal(snap.current.nodes[0].number, 'N0');
+    assert.equal(snap.current.nodes[0].state, 'done', 'forked Chat session must land as completed root node N0');
+    assert.ok(snap.current.nodes[0].summary.includes('核心结论'), 'forked N0 must retain concise conclusion summary');
+    assert.equal(snap.collabMembers.length, 1, 'state snapshot must expose existing Collaboration staff members');
+
+    // 2. Work Board <-> Blueprint bidirectional linkage + Collaboration member binding
+    const workItem = workStore.create({
+      title: '重构精简版蓝图并打通四方联动',
+      description: '去掉重复配置，打通对话、协作、工作与 Skill 沉淀。',
+      status: 'todo',
+      folder: projectRoot
+    });
+    snap = await bp.handle({ op: 'fromWorkItem', workItemId: workItem.id });
+    const projId = snap.current.id;
+    assert.equal(snap.current.workItemId, workItem.id);
+    assert.equal(snap.current.workItem?.number, workItem.number);
+    const linkedWork = workStore.get(workItem.id);
+    assert.equal(linkedWork.blueprintId, projId, 'Work item must record blueprintId');
+    assert.equal(linkedWork.status, 'in_progress', 'Opening todo Work item in Blueprint must advance status to in_progress');
+
+    const planNode = snap.current.nodes[0];
+    const planTurn = turnHooks.beginTurn(`${projId}:${planNode.id}`, {
+      request: { prompt: snap.current.goal, model: { vendor: 'allde', id: 'gpt-main' } }
+    });
+    assert.ok(planTurn.instructions.includes('<blueprint_context>') && !planTurn.instructions.includes('#看板'), 'Blueprint prompt must be lean <blueprint_context> without legacy bloat');
+    assert.ok(planTurn.instructions.length < 900, 'Lean Blueprint prompt must stay compact (<900 chars)');
+
+    // Propose 2 downstream nodes, binding N1 directly to Collaboration member "前端架构师" by name
+    const proposeTool = planTurn.customTools.find(t => t.definition.name === PROPOSE_NODES_TOOL_NAME);
+    const propRes = await proposeTool.execute({
+      summary: '拆分为前端与后端两个节点。',
+      nodes: [
+        { key: 'fe', name: '画布精简', task: '实现 62px 紧凑卡片', after: 'N0', member: '前端架构师' },
+        { key: 'be', name: '引擎联动', task: '实现 Work 与 Skill 互通', after: 'N0' }
       ]
-    }), { canceled: false, hasError: false });
-    await planTurn.onFinish({ canceled: false, error: '', answer: transformed.markdown });
+    }, {});
+    assert.equal(propRes.isError, false);
+    await planTurn.onFinish({ canceled: false, error: '', answer: '已提出 N1、N2 分工。' });
 
     snap = await bp.handle({ op: 'state' });
-    assert.equal(snap.current.nodes.length, 3, 'Blueprint 2.0 creates N0 + 2 peer nodes without forced integrate bloat');
+    await bp.handle({ op: 'proposalConfirm', id: projId, proposalId: snap.current.proposals[0].id, autoStart: false });
+    snap = await bp.handle({ op: 'state' });
+    assert.equal(snap.current.nodes.length, 3);
     const [, feNode, beNode] = snap.current.nodes;
+    assert.equal(feNode.collabMemberId, 'staff_fe', 'propose_nodes member name must bind Collaboration staff member');
+    assert.equal(feNode.collabMemberName, '前端架构师');
 
-    // 1. Test unified nodeCustom, nodeSubagents, nodeEnabled
-    snap = await bp.handle({
-      op: 'nodeCustom',
-      id: projId,
-      nodeId: feNode.id,
-      patch: {
-        personaId: 'p_strict',
-        goal: '交付零闪烁 SVG 节点',
-        backstory: '精通 SVG 与图形编辑器',
-        tools: ['read', 'write'],
-        writeScope: ['packages/ui'],
-        confirm: ['delete'],
-        modelConfig: { reasoningEffort: 'high' },
-        modelConfigSummary: '高'
-      }
-    });
-    const updatedFe = snap.current.nodes.find(n => n.id === feNode.id);
-    assert.equal(updatedFe.goal, '交付零闪烁 SVG 节点');
-    assert.equal(updatedFe.modelConfigSummary, '高');
-    assert.deepEqual(updatedFe.allowedTools, ['read', 'write']);
-    assert.deepEqual(updatedFe.tools, [], 'runtime tool trace array must stay intact and separate from allowedTools');
+    // Convert a Blueprint node into a standalone Work todo item
+    const subWorkRes = await bp.handle({ op: 'nodeToWorkItem', id: projId, nodeId: beNode.id });
+    assert.ok(subWorkRes.createdWorkItem?.id && subWorkRes.createdWorkItem.title.includes('N2'), 'nodeToWorkItem must create a Work item from Blueprint node');
 
-    snap = await bp.handle({
-      op: 'nodeSubagents',
-      id: projId,
-      nodeId: feNode.id,
-      allowSubagents: true,
-      maxSubagents: 4
-    });
-    assert.equal(snap.current.nodes.find(n => n.id === feNode.id).allowSubagents, true);
-
-    snap = await bp.handle({
-      op: 'nodeEnabled',
-      id: projId,
-      ids: [beNode.id],
-      enabled: false
-    });
-    assert.equal(snap.current.nodes.find(n => n.id === beNode.id).skipped, true);
-    assert.equal(snap.current.nodes.find(n => n.id === beNode.id).enabled, false);
-    snap = await bp.handle({
-      op: 'nodeEnabled',
-      id: projId,
-      ids: [beNode.id],
-      enabled: true
-    });
-    assert.equal(snap.current.nodes.find(n => n.id === beNode.id).skipped, false);
-
-    // 2. Test peer collaboration edges, layout positions, groups, collapse
-    snap = await bp.handle({
-      op: 'peerEdges',
-      id: projId,
-      from: feNode.id,
-      to: [beNode.id]
-    });
-    assert.equal(snap.current.peers.length, 1);
-
+    // Canvas layout, groups, collapse, and nodeEnabled still work seamlessly on shared graph
     snap = await bp.handle({
       op: 'layout',
       id: projId,
-      nodes: { [feNode.id]: { x: 420, y: 120 }, [beNode.id]: { x: 420, y: 320 } }
+      nodes: { [feNode.id]: { x: 420, y: 120 }, [beNode.id]: { x: 420, y: 240 } }
     });
     assert.deepEqual(snap.current.positions[feNode.id], { x: 420, y: 120 });
-
     snap = await bp.handle({
       op: 'groups',
       id: projId,
-      groups: [{ id: 'g1', title: '核心研发组', color: '#4a7fc4', x: 390, y: 60, w: 280, h: 440 }]
+      groups: [{ id: 'g1', title: '核心组', color: '#4a7fc4', x: 390, y: 80, w: 280, h: 280 }]
     });
     assert.equal(snap.current.groups.length, 1);
-    assert.equal(snap.current.groups[0].title, '核心研发组');
-
-    snap = await bp.handle({
-      op: 'collapse',
-      id: projId,
-      ids: [beNode.id],
-      collapsed: true
-    });
+    snap = await bp.handle({ op: 'collapse', id: projId, ids: [beNode.id], collapsed: true });
     assert.deepEqual(snap.current.collapsed, [beNode.id]);
 
-    // 3. Test Provider nodes & Feeds in Blueprint (workspace + board + model + upstream conclusion)
-    await bp.handle({
-      op: 'portProvider',
-      id: projId,
-      type: 'workspace',
-      name: 'UI 子目录',
-      x: 100,
-      y: 120,
-      config: { dir: 'packages/ui' }
-    });
-    snap = await bp.handle({ op: 'state' });
-    const wsProvId = Object.keys(snap.current.ports.providers)[0];
-    await bp.handle({
-      op: 'portFeed',
-      id: projId,
-      from: wsProvId,
-      to: feNode.id,
-      port: 'workspace'
-    });
-
-    await bp.handle({
-      op: 'portProvider',
-      id: projId,
-      type: 'board',
-      name: '研发共享看板',
-      x: 100,
-      y: 260,
-      config: { topic: '联调进度' }
-    });
-    snap = await bp.handle({ op: 'state' });
-    const boardProvId = Object.keys(snap.current.ports.providers).find(k => snap.current.ports.providers[k].type === 'board');
-    await bp.handle({
-      op: 'portFeed',
-      id: projId,
-      from: boardProvId,
-      to: feNode.id,
-      port: 'board'
-    });
-
-    await bp.handle({
-      op: 'portFeed',
-      id: projId,
-      from: planNode.id,
-      to: feNode.id,
-      port: 'knowledge',
-      out: 'conclusion'
-    });
-
-    snap = await bp.handle({
-      op: 'portProvider',
-      id: projId,
-      type: 'note',
-      name: '发布检查清单',
-      x: 520,
-      y: 80,
-      config: { text: '- 检查暗/亮色主题\n- 验证打包产物', color: '#4f8cff', w: 300, h: 200 }
-    });
-    const noteProvId = Object.keys(snap.current.ports.providers).find(k => snap.current.ports.providers[k].type === 'note');
-    assert.ok(noteProvId, 'Blueprint must persist note provider node');
-    assert.equal(snap.current.ports.providers[noteProvId].name, '发布检查清单');
-    assert.equal(snap.current.ports.providers[noteProvId].config.color, '#4f8cff');
-    assert.equal(snap.current.ports.providers[noteProvId].config.w, 300);
-    assert.equal(snap.current.ports.providers[noteProvId].config.h, 200);
-
-    // 4. Confirm review & verify beginTurn applies unified effective settings
-    await bp.handle({ op: 'run', id: projId, confirm: true });
+    // 3. Verify bound Collaboration member injects persona, modelConfig, subagents, and role prompt on beginTurn
     const feTurn = turnHooks.beginTurn(`${projId}:${feNode.id}`, {
-      request: { prompt: '实现画布 UI', model: { vendor: 'allde', id: 'gpt-main' } }
+      request: { prompt: feNode.task, model: { vendor: 'allde', id: 'gpt-fast' } }
     });
+    assert.equal(feTurn.personaId, 'p_strict', 'bound Collaboration member personaId must apply to Blueprint turn');
+    assert.equal(feTurn.modelConfig?.reasoningEffort, 'high', 'bound Collaboration member modelConfig must apply');
+    assert.equal(feTurn.subagentOpts?.enabled, true, 'bound Collaboration member allowSubagents must apply');
+    assert.ok(feTurn.instructions.includes('前端架构师') && feTurn.instructions.includes('交付零闪烁'), 'bound Collaboration member role instructions must apply');
+    await feTurn.onFinish({ canceled: false, error: '', answer: '已完成 62px 紧凑卡片渲染。' });
 
-    assert.equal(feTurn.effectiveRoot, path.join(projectRoot, 'packages', 'ui'), 'workspace provider must set effectiveRoot');
-    assert.equal(feTurn.personaId, 'p_strict', 'nodeCustom personaId must propagate to turn');
-    assert.equal(feTurn.modelConfig?.reasoningEffort, 'high', 'nodeCustom modelConfig must propagate to turn');
-    assert.equal(feTurn.subagentOpts?.enabled, true, 'nodeSubagents must enable subagentOpts on turn');
-    assert.equal(feTurn.allowTool('read_files'), true, 'allowed tool category must pass');
-    assert.equal(feTurn.allowTool('run_command'), false, 'excluded command tool category must be blocked');
-    assert.ok(feTurn.instructions.includes('交付零闪烁 SVG 节点'), 'goal must be injected into blueprint node instructions');
-    assert.ok(feTurn.instructions.includes('后端节点'), 'peer collaboration node must be injected into instructions');
-    assert.ok(feTurn.instructions.includes('#看板'), 'board instructions must be injected');
+    const beTurn = turnHooks.beginTurn(`${projId}:${beNode.id}`, {
+      request: { prompt: beNode.task, model: { vendor: 'allde', id: 'gpt-main' } }
+    });
+    await beTurn.onFinish({ canceled: false, error: '', answer: '已完成 Work 看板与 Skill 导出联动。' });
 
-    await feTurn.onFinish({
-      canceled: false,
-      error: '',
-      answer: '画布节点已统一。\n#看板 前端节点已完成组件对齐'
-    });
+    // Completing all active Blueprint nodes must auto-transition linked Work item to in_review with delivery summary!
+    const completedWork = workStore.get(workItem.id);
+    assert.equal(completedWork.status, 'in_review', 'Finishing all Blueprint nodes must transition linked Work item to in_review');
+    assert.ok(completedWork.comments.some(c => c.body.includes('已完成全部') && c.body.includes('N1')), 'Work item must receive Blueprint delivery summary comment');
 
-    snap = await bp.handle({ op: 'state' });
-    assert.equal(snap.current.ports.board[boardProvId].length, 1, 'Blueprint node reply #看板 must write to shared board');
-    assert.equal(snap.current.ports.board[boardProvId][0].text, '前端节点已完成组件对齐');
-
-    // 5. Verify Collaboration-aligned edit & nodeEnabled work on completed/root nodes too
-    await bp.handle({ op: 'pause', id: projId });
-    snap = await bp.handle({
-      op: 'edit',
-      id: projId,
-      nodeId: feNode.id,
-      name: '前端主程',
-      task: '画布节点与协作保持完全一致',
-      readOnly: false
-    });
-    assert.equal(snap.current.nodes.find(n => n.id === feNode.id).name, '前端主程');
-    snap = await bp.handle({
-      op: 'nodeEnabled',
-      id: projId,
-      ids: [planNode.id],
-      enabled: false
-    });
-    assert.equal(snap.current.nodes.find(n => n.id === planNode.id).skipped, true);
-    snap = await bp.handle({
-      op: 'nodeEnabled',
-      id: projId,
-      ids: [planNode.id],
-      enabled: true
-    });
-    assert.equal(snap.current.nodes.find(n => n.id === planNode.id).skipped, false);
+    // 4. Export Blueprint as reusable SKILL.md with explicit ```flow JSON graph
+    const exported = await bp.handle({ op: 'exportSkill', id: projId, name: 'blueprint-refactor-flow' });
+    assert.ok(exported.exportedSkill?.file && fs.existsSync(exported.exportedSkill.file), 'exportSkill must write SKILL.md on disk');
+    const skillMd = fs.readFileSync(exported.exportedSkill.file, 'utf8');
+    const parsedSkill = skillGraph(skillMd);
+    assert.equal(parsedSkill.explicit, true, 'exported SKILL.md must contain explicit ```flow graph');
+    assert.equal(parsedSkill.steps.length, 3, 'exported flow graph must preserve all 3 Blueprint nodes');
   } finally {
     bp.dispose();
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -488,10 +383,10 @@ test('Unified frontend parity: both Collaboration and Blueprint load unified-can
 
   assert.ok(collabHtml.includes('href="unified-canvas.css"') && collabHtml.includes('src="unified-canvas.js"'));
   assert.ok(workflowsHtml.includes('href="unified-canvas.css"') && workflowsHtml.includes('src="unified-canvas.js"'), 'Blueprint must share unified-canvas.css and unified-canvas.js with Collaboration');
-  assert.ok(workflowsHtml.includes('id="bp-proj-tools"') && workflowsHtml.includes('id="bp-inbox-pop"') && workflowsHtml.includes('id="bp-ver-pop"'));
+  assert.ok(workflowsHtml.includes('id="bp-proj-tools"') && workflowsHtml.includes('id="bp-save-skill"') && workflowsHtml.includes('id="bp-work-chip"') && workflowsHtml.includes('id="bp-ver-pop"'));
   assert.ok(collabJs.includes('UC.renderNode('), 'collaboration.js must continue rendering nodes via AllDeUnifiedCanvas.renderNode');
   assert.ok(collabJs.includes('tc-note-node') && collabJs.includes('tc-note-area') && collabJs.includes('tc-note-resize') && collabJs.includes('新建便签'), 'collaboration.js must support sticky note nodes');
-  assert.ok(blueprintJs.includes('UC.createGraphStage(') && blueprintJs.includes("primaryWidgetLabel: '岗位'") && blueprintJs.includes('compactNode: true') && blueprintJs.includes('liteStage: true') && blueprintJs.includes('keepSelectedOnClick: true'), 'blueprint.js must mount shared AllDeUnifiedCanvas.createGraphStage in compact lite mode');
+  assert.ok(blueprintJs.includes('UC.createGraphStage(') && blueprintJs.includes('compactNode: true') && blueprintJs.includes('liteStage: true') && blueprintJs.includes('keepSelectedOnClick: true'), 'blueprint.js must mount shared AllDeUnifiedCanvas.createGraphStage in compact lite mode');
   const ucCss = fs.readFileSync(path.join(ROOT, 'assets/resources/app/extensions/allde/media/task-workbench/unified-canvas.css'), 'utf8');
   assert.ok(ucCss.includes('.tc-note-node') && ucCss.includes('.tc-note-area') && ucCss.includes('.tc-note-resize'), 'unified-canvas.css must style sticky note nodes');
   assert.ok(ucCss.includes('.tc-node.pending .tc-node-box') && ucCss.includes('.tc-edge.pending'), 'unified-canvas.css must style pending proposal nodes/edges');

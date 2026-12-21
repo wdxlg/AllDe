@@ -51,7 +51,8 @@ const SVG = {
   'prio-high': '<path d="M4.2 10.2L8 6.2l3.8 4"/>',
   'prio-medium': '<path d="M4 6.5h8M4 9.5h8"/>',
   'prio-low': '<path d="M4.2 5.8L8 9.8l3.8-4"/>',
-  'prio-none': '<path d="M5 8h6"/>'
+  'prio-none': '<path d="M5 8h6"/>',
+  blueprint: '<circle cx="4.2" cy="4.2" r="1.7"/><circle cx="11.8" cy="4.2" r="1.7"/><circle cx="11.8" cy="11.8" r="1.7"/><path d="M5.9 4.2h4.2M5.4 5.4l5.2 5.2"/>'
 };
 
 function el(tag, text, className) {
@@ -491,6 +492,12 @@ function renderItemDrawer(box) {
   if (creating) {
     headActions.push(button('取消', { cls: 'wk-btn sm ghost', onClick: leaveSpecialMode }));
   } else {
+    headActions.push(button(item.blueprintId ? '打开蓝图' : '用蓝图拆解', {
+      cls: 'wk-btn sm ghost',
+      ic: 'blueprint',
+      title: item.blueprintId ? '打开关联的蓝图画布查看分叉节点进度' : '将此工作项转入蓝图画布拆解推进（完成后自动回填待验收）',
+      onClick: e => act('openInBlueprint', { id: item.id }, e.currentTarget, '已在蓝图中打开')
+    }));
     headActions.push(iconButton('trash', '删除工作项', async e => {
       const r = await act('deleteItem', { id: item.id }, e.currentTarget, null);
       if (r) { selectedId = null; draftDirty = false; delete $('detail').dataset.mobileOpen; notice('已删除'); render(true); }
@@ -743,6 +750,7 @@ function applyState(next) {
 window.addEventListener('message', event => {
   const m = event.data; if (!m || typeof m !== 'object') return;
   if (m.type === 'state') applyState(m.value);
+  else if (m.type === 'selectWorkItem' && m.id && data?.items?.some(i => i.id === m.id)) openItem(m.id);
   else if (m.type === 'error') notice(m.message, true);
   else if (m.type === 'result') {
     const r = pending.get(m.id); if (!r) return; pending.delete(m.id);

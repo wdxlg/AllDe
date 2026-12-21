@@ -49,6 +49,7 @@ test('static verification: Blueprint shares AllDeUnifiedCanvas with Collaboratio
   const mod2565 = fs.readFileSync(path.join(ROOT, 'recovered/esm/027-workbench.desktop.main.js/module-2565.mjs'), 'utf8');
   const mod2372 = fs.readFileSync(path.join(ROOT, 'recovered/esm/027-workbench.desktop.main.js/module-2372.mjs'), 'utf8');
   const mod2204 = fs.readFileSync(path.join(ROOT, 'recovered/esm/027-workbench.desktop.main.js/module-2204.mjs'), 'utf8');
+  const mod2212 = fs.readFileSync(path.join(ROOT, 'recovered/esm/027-workbench.desktop.main.js/module-2212.mjs'), 'utf8');
   const mod0177 = fs.readFileSync(path.join(ROOT, 'recovered/esm/000-extension.js/module-0177.mjs'), 'utf8');
 
   // 1. Webview shares AllDeUnifiedCanvas with Collaboration and provides full-pane #bp-chat-slot without legacy clutter
@@ -74,6 +75,8 @@ test('static verification: Blueprint shares AllDeUnifiedCanvas with Collaboratio
   assert.ok(!mod2565.includes('ensureBlueprintNodeSession(accessor'), 'ensureBlueprintNodeSession must NEVER receive a transient ServicesAccessor across async or cached editor calls');
   assert.ok(mod2565.includes('ensureBlueprintNodeSession(nodeServices'), 'ensureBlueprintNodeSession must use pre-resolved nodeServices');
   assert.ok(mod2565.includes('function buildBlueprintSlotClipPath(') && mod2565.includes('function findBlueprintWebview('), 'module-2565 must keep Blueprint ChatWidget visible across overlays and tab switches');
+  assert.ok(mod2565.includes('scope.createKey("alldeInBlueprintChat", true)'), 'module-2565 must mark Blueprint ChatWidget context so forkToBlueprint hides inside Blueprint');
+  assert.ok(mod2212.includes('workbench.action.chat.allde.forkToBlueprint') && mod2212.includes('allde.blueprint.forkFromChat'), 'module-2212 must contribute Main Chat -> Blueprint fork action');
   assert.ok(!mod2565.includes('host.style.visibility = "hidden"'), 'module-2565 must not hide host via visibility:hidden waiting for async bind');
 
   // 3. Process suppression, native customTools registration, and outer result declaration in handleTurn
@@ -176,7 +179,8 @@ test('E2E: Blueprint 2.0 propose_nodes, .blueprint/ file system, pass_note wakeu
     const projId = snap1.current.id;
     const n0 = snap1.current.nodes[0];
     assert.equal(n0.number, 'N0', 'first node must be numbered N0');
-    assert.equal(n0.master, 'plan');
+    assert.equal(n0.readOnly, true);
+    assert.equal(n0.name, '帮我分工');
     const n0Key = `${projId}:${n0.id}`;
 
     // Verify .blueprint/分工表.md and .blueprint/节点/N0.md were generated on disk
@@ -196,7 +200,7 @@ test('E2E: Blueprint 2.0 propose_nodes, .blueprint/ file system, pass_note wakeu
     turn1.onTrace({ type: 'tool_call', data: { id: 'tc1', name: 'bridge_ask_user', arguments: {} } });
     turnHooks.onStateChange({ key: n0Key, inProgress: true, needsInput: true, requestCount: 1 });
     assert.equal(bp.getStatusSnapshot().session.status, BLUEPRINT_STATUS_NEEDS_INPUT);
-    assert.ok((await bp.handle({ op: 'state' })).current.inbox.some(i => i.nodeId === n0.id));
+    assert.ok((await bp.handle({ op: 'state' })).pending.some(i => i.channel === n0.id));
 
     // N0 calls propose_nodes tool to propose N1 (API) and N2 (UI)
     const proposeTool = turn1.customTools.find(t => t.definition.name === PROPOSE_NODES_TOOL_NAME);
@@ -204,8 +208,8 @@ test('E2E: Blueprint 2.0 propose_nodes, .blueprint/ file system, pass_note wakeu
     const propRes = await proposeTool.execute({
       summary: '拆分为 N1 后端接口与 N2 前端看板两个节点并行协同。',
       nodes: [
-        { key: 'api', name: '后端接口', type: 'agent', description: '实现 /api/todos 接口', brief: '在 server.js 实现 CRUD 接口', after: 'N0' },
-        { key: 'ui', name: '前端看板', type: 'agent', description: '实现看板前端页面', brief: '在 app.js 对接 /api/todos', after: 'N0' }
+        { key: 'api', name: '后端接口', task: '在 server.js 实现 CRUD 接口', after: 'N0' },
+        { key: 'ui', name: '前端看板', description: '实现看板前端页面', brief: '在 app.js 对接 /api/todos', after: 'N0' }
       ]
     }, { stream: { markdown: chunk => propStreamChunks.push(chunk) } });
     assert.equal(propRes.isError, false);
@@ -217,7 +221,7 @@ test('E2E: Blueprint 2.0 propose_nodes, .blueprint/ file system, pass_note wakeu
     const snapProp = await bp.handle({ op: 'state' });
     assert.equal(snapProp.current.proposals.length, 1, 'pending gray proposal must be stored on project');
     assert.equal(snapProp.current.proposals[0].nodes.length, 2);
-    assert.equal(snapProp.current.inbox.some(i => i.kind === 'proposal'), true, 'proposal must appear in Inbox');
+    assert.equal(snapProp.current.proposals[0].fromNodeId, n0.id);
 
     // 3. Confirm proposal & auto-start -> creates N1 & N2 WITHOUT forced integrate bloat and launches BOTH in parallel!
     await bp.handle({ op: 'proposalConfirm', id: projId, proposalId: snapProp.current.proposals[0].id, autoStart: true });
@@ -297,9 +301,9 @@ test('E2E: Blueprint 2.0 propose_nodes, .blueprint/ file system, pass_note wakeu
     assert.ok(n2StructTurn.instructions.includes('【结构变了】'), 'reparenting tree must notify existing node with 【结构变了】');
     await n2StructTurn.onFinish({ canceled: false, error: '', answer: '结构已确认。' });
 
-    // Mark flag cycle
-    snapMoved = await bp.handle({ op: 'mark', id: projId, nodeId: n1.id });
-    assert.equal(snapMoved.current.nodes.find(x => x.id === n1.id).mark, 'yellow');
+    // Export as SKILL.md
+    const expSkill = await bp.handle({ op: 'exportSkill', id: projId, name: 'todo-kanban-bp' });
+    assert.ok(expSkill.exportedSkill?.file && fs.existsSync(expSkill.exportedSkill.file));
 
     // Reset N1 -> archives v1 and increments currentVersion to 2, then switchVersion back to v1!
     let snapReset = await bp.handle({ op: 'reset', id: projId, nodeId: n1.id });
@@ -565,14 +569,14 @@ test('UI VM interaction: single-clicking or double-clicking any .tc-node on shar
     'bp-chat-tab', 'bp-files-tab', 'bp-file-count',
     'bp-chat-slot', 'bp-log', 'bp-goal-slot',
     'bp-create', 'bp-modes', 'bp-back', 'bp-home-blank',
-    'bp-tab', 'bp-replay', 'bp-actions', 'bp-recent', 'bp-recent-label', 'bp-new',
+    'bp-actions', 'bp-recent', 'bp-recent-label', 'bp-new', 'bp-work-chip',
     'bp-alert', 'bp-proj-tools', 'bp-title', 'bp-info', 'bp-prop-reject',
-    'bp-add', 'bp-stop-all', 'bp-run', 'bp-hint',
+    'bp-add', 'bp-save-skill', 'bp-stop-all', 'bp-run', 'bp-hint',
     'bp-dialog', 'bp-heading', 'bp-desc', 'bp-fields', 'bp-role-label', 'bp-role',
-    'bp-task-wrap', 'bp-task', 'bp-switches-wrap', 'bp-inherit-wrap', 'bp-inherit', 'bp-ro',
+    'bp-task-wrap', 'bp-task', 'bp-member-wrap', 'bp-member', 'bp-switches-wrap', 'bp-inherit-wrap', 'bp-inherit', 'bp-ro',
     'bp-form', 'bp-dialog-close', 'bp-dismiss', 'bp-ok',
     'bp-switcher', 'bp-switch-q', 'bp-switch-list', 'bp-pop-new', 'bp-pop-blank', 'bp-pop-folder',
-    'bp-inbox-pop', 'bp-inbox-list', 'bp-ver-pop', 'bp-ver-title', 'bp-ver-list', 'bp-ver-reset'
+    'bp-ver-pop', 'bp-ver-title', 'bp-ver-list', 'bp-ver-reset'
   ]) {
     ensureId(id, 'div');
   }
@@ -591,34 +595,32 @@ test('UI VM interaction: single-clicking or double-clicking any .tc-node on shar
     rootAvailable: true,
     storageError: '',
     pending: [],
+    collabMembers: [{ id: 'm_arch', name: '系统架构师', roleName: '架构设计' }],
     recent: [{ id: 'bp_1', title: '测试蓝图', goal: '测试蓝图', root: '/workspace/demo', nodeCount: 2 }],
     current: {
       id: 'bp_1',
       title: '测试蓝图',
       goal: '测试蓝图',
       root: '/workspace/demo',
+      workItemId: 'w_1',
+      workItemNumber: 12,
       nextSeq: 3,
       model: { vendor: 'allde', id: 'gpt-main', name: 'GPT Main' },
       collapsed: [],
       positions: {},
       groups: [],
-      peers: [],
-      ports: null,
       proposals: [
         {
           id: 'F1',
           fromNodeId: 'id_n0',
           fromNumber: 'N0',
           summary: '建议增加联调节点',
-          nodes: [{ key: 'e2e', number: 'N2', name: '端到端联调', type: 'agent', task: '验证全链路', afterNumber: 'N1', readOnly: false }]
+          nodes: [{ key: 'e2e', number: 'N2', name: '端到端联调', task: '验证全链路', afterNumber: 'N1', readOnly: false }]
         }
       ],
-      inbox: [
-        { id: 'reply:id_n0', nodeId: 'id_n0', number: 'N0', nodeName: '规划分工', kind: 'question', text: '请确认端口是否用 3000？' }
-      ],
       nodes: [
-        { id: 'id_n0', number: 'N0', kind: 'plan', type: 'expert', master: 'plan', name: '规划分工', task: '规划结构', parent: null, order: 0, deps: [], state: 'done', files: [], tools: [], notes: [], versions: [] },
-        { id: 'id_n1', number: 'N1', kind: 'expert', type: 'agent', master: '', name: '核心实现', task: '编写核心代码', parent: 'id_n0', order: 0, deps: ['id_n0'], state: 'ready', files: [], tools: [], notes: [], versions: [] }
+        { id: 'id_n0', number: 'N0', name: '规划分工', task: '规划结构', readOnly: true, parent: null, order: 0, deps: [], state: 'done', files: [], tools: [], notes: [], versions: [] },
+        { id: 'id_n1', number: 'N1', name: '核心实现', task: '编写核心代码', collabMemberId: 'm_arch', collabMemberName: '系统架构师', parent: 'id_n0', order: 0, deps: ['id_n0'], state: 'ready', files: [], tools: [], notes: [], versions: [] }
       ]
     }
   };

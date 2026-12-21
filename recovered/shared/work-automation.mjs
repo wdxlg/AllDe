@@ -754,218 +754,6 @@ export function registerWorkAndAutomations(context, bridge, output) {
     setTimeout(() => { void vscode.commands.executeCommand('workbench.action.quit'); }, 1500);
   }
 
-  // ---------------- 蓝图 · 过程回放 ----------------
-  // 只读、自动生成：对话 = 共享对话记录（allde.workspaceHub.readChat，和网页端 / 悬浮球同一份）里每一轮的工具调用；
-  // 协作 AI = canvasConsole 记下的真实 Bridge 工具调用。没有记录就不显示，不编造。
-  let rgFocus = null; // { kind: 'chat' | 'ai', key, at }
-  const rgChatCache = new Map();
-  const RG_KEY_RE = /^[a-f0-9]{64}$/;
-  const rgClip = (s, n) => { const t = str(s); return t.length > n ? t.slice(0, n) + `…（共 ${t.length} 字）` : t; };
-  const rgText = v => typeof v === 'string' ? v : v && typeof v === 'object' ? (typeof v.value === 'string' ? v.value : typeof v.text === 'string' ? v.text : '') : '';
-  const rgExec = (cmd, ...args) => Promise.resolve(vscode.commands.executeCommand(cmd, ...args));
-  function rgToolKind(tool, title) {
-    const t = str(tool).toLowerCase().split('__').pop(), s = t + ' ' + str(title).toLowerCase();
-    if (/subagent|runsubagent|^task$|delegate|agent_/.test(t)) return 'agent';
-    if (/apply_patch|write_file|edit|create_file|delete_file|move_file|replace|insert|notebook/.test(t)) return 'edit';
-    if (/run_command|terminal|runinterminal|shell|exec|get_command_output|send_command_input|cancel_command|task_run|runtask/.test(t)) return 'command';
-    if (/web_?search|search_?web|websearch|fetch_?web|webpage|fetch_?url|browser|tavily|exa_|serp|bing|google|brave|duckduck/.test(t)) return 'web'; // rungraph v3：网页搜索 / 打开网页先于代码搜索
-    if (/search|grep|find|codebase|list_dir|list_directory|glob|usages/.test(t)) return 'search';
-    if (/read|fetch_?file|get_file|open_file|view/.test(t)) return 'read';
-    if (/web|fetch|browser|http/.test(t)) return 'web';
-    if (/todo|plan|set_todos|update_plan|report_progress|memory|handoff|checkpoint/.test(t)) return 'plan';
-    if (/chat_|message|wait|team|ask_user/.test(t)) return 'talk';
-    if (/mcp|__/.test(str(tool)) || /mcp/.test(s)) return 'mcp';
-    return 'tool';
-  }
-  function rgAttach(r) { const out = []; for (const v of Array.isArray(r?.variableData?.variables) ? r.variableData.variables : []) { if (!v || typeof v !== 'object') continue; const val = v.value; const fp = val?.fsPath || val?.path || val?.uri?.fsPath || val?.uri?.path || ''; out.push({ name: str(v.name || v.fullName || (fp ? path.basename(fp) : '附件')), path: str(fp), kind: str(v.kind || (v.isImage ? 'image' : '')) }); if (out.length >= 30) break; } return out; }
-  function rgEditText(edits) { const lines = []; for (const group of Array.isArray(edits) ? edits : []) for (const e of Array.isArray(group) ? group : [group]) { const t = typeof e?.text === 'string' ? e.text : ''; if (!t) continue; const ln = e.range?.startLineNumber ?? (typeof e.range?.start?.line === 'number' ? e.range.start.line + 1 : null); lines.push('@@ -' + (ln || 1) + ' +' + (ln || 1) + ' @@'); for (const l of t.replace(/\r/g, '').split('\n')) lines.push('+' + l); if (lines.length > 3000) break; } return lines.join('\n'); }
-  function rgChatTurns(record) {
-    const data = record?.data && typeof record.data === 'object' ? record.data : {};
-    const requests = Array.isArray(data.requests) ? data.requests : [];
-    const turns = [];
-    for (const r of requests) {
-      if (!r || typeof r !== 'object') continue;
-      const steps = [];
-      let md = ''; const refs = [];
-      const push = (s) => { s.id = `${turns.length}.${steps.length}`; steps.push(s); };
-      const flush = () => { const t = md.trim(); if (t) push({ type: 'reply', label: '回复', detail: rgClip(t.replace(/\s+/g, ' '), 140), output: rgClip(t, 200000), status: 'ok', refs: refs.splice(0) }); md = ''; }; // rungraph v3.3：回复 / 思考完整保留
-      for (const p of Array.isArray(r.response) ? r.response : []) {
-        if (!p || typeof p !== 'object') continue;
-        const kind = p.kind;
-        if (!kind || kind === 'markdownContent' || kind === 'markdownVuln') { md += kind ? rgText(p.content) : rgText(p); continue; }
-        if (kind === 'progressMessage' || kind === 'progressTask' || kind === 'progressTaskSerialized') { const t = rgText(p.content).trim(); if (!t) continue; flush(); const last = steps.at(-1); if (last && last.type === 'progress') { if (!last.lines.includes(t)) last.lines.push(t); last.output = last.lines.join('\n'); last.detail = t; continue; } push({ type: 'progress', label: '进度', detail: t, output: t, lines: [t], status: 'ok' }); continue; }
-        if (kind === 'reference' || kind === 'references' || kind === 'contentReference' || kind === 'codeCitation') { for (const x of [].concat(p.references || p.reference || p.value || p)) { const ref = x?.reference || x; const u = typeof ref === 'string' ? ref : ref?.uri?.fsPath || ref?.uri?.path || ref?.fsPath || ref?.path || ref?.external || ''; if (u && refs.length < 40) refs.push({ name: str(x?.title || x?.name || ''), path: str(u) }); } if (p.url) refs.push({ name: str(p.license || ''), path: str(p.url) }); continue; }
-        if (kind === 'codeblockUri' || kind === 'undoStop' || kind === 'command' || kind === 'prepareToolInvocation') continue;
-        if (kind === 'inlineReference') { const ref = p.inlineReference; md += '`' + str(p.name || ref?.name || ref?.path?.split?.('/').pop() || ref?.uri?.path?.split?.('/').pop() || '引用') + '`'; continue; }
-        if (kind === 'thinking') {
-          const t = rgText(p.value) || (Array.isArray(p.value) ? p.value.map(rgText).join('') : '');
-          if (!t.trim()) continue;
-          flush();
-          const last = steps.at(-1);
-          if (last && last.type === 'think') { last.output = rgClip(last.output + '\n' + t, 200000); last.detail = rgClip(last.output.replace(/\s+/g, ' '), 140); }
-          else push({ type: 'think', label: '思考', detail: rgClip(t.replace(/\s+/g, ' '), 140), output: rgClip(t, 200000), status: 'ok' });
-          if (Number.isFinite(p.reasoningDurationMs)) {
-            const thought = steps.at(-1);
-            thought.durationMs = (thought.durationMs ?? 0) + Math.max(0, p.reasoningDurationMs);
-          }
-          continue;
-        }
-        if (kind === 'toolInvocationSerialized' || kind === 'toolInvocation') {
-          flush();
-          const sd = p.toolSpecificData && typeof p.toolSpecificData === 'object' ? p.toolSpecificData : {};
-          let input = '', out = '';
-          if (sd.kind === 'terminal') { input = rgText(sd.commandLine?.toolEdited) || rgText(sd.commandLine?.original) || rgText(sd.commandLine); out = rgText(sd.terminalCommandOutput?.text) || rgText(sd.output); }
-          else { input = typeof sd.input === 'string' ? sd.input : sd.input !== undefined ? JSON.stringify(sd.input, null, 2) : ''; out = typeof sd.output === 'string' ? sd.output : sd.output !== undefined ? JSON.stringify(sd.output, null, 2) : ''; }
-          const done = p.isComplete === true, failed = p.isConfirmed?.type === 0 || p.resultDetails?.isError === true;
-          const title = rgText(done ? p.pastTenseMessage || p.invocationMessage : p.invocationMessage) || str(p.toolId || '工具');
-          const tool = str(p.toolId || '');
-          const paths = [];
-          for (const u of [...(Array.isArray(p.resultDetails?.input?.uris) ? p.resultDetails.input.uris : []), ...(Array.isArray(p.resultDetails) ? p.resultDetails : [])]) { const fp = u?.fsPath || u?.path || (typeof u === 'string' ? u : ''); if (fp && paths.length < 20) paths.push(str(fp).replace(/^\/([a-zA-Z]:)/, '$1')); }
-          push({ type: sd.kind === 'terminal' ? 'command' : rgToolKind(tool, title), tool, label: rgClip(title.replace(/\s+/g, ' '), 120), status: failed ? 'error' : done ? 'ok' : 'running', input: rgClip(input, 40000), output: rgClip(out, 60000), paths, lane: typeof p.subAgentInvocationId === 'string' && p.subAgentInvocationId ? p.subAgentInvocationId : '' });
-          continue;
-        }
-        if (kind === 'textEditGroup' || kind === 'notebookEditGroup') {
-          flush();
-          const fp = typeof p.uri?.fsPath === 'string' ? p.uri.fsPath : typeof p.uri?.path === 'string' ? decodeURIComponent(p.uri.path).replace(/^\/([a-zA-Z]:)/, '$1') : '';
-          if (!fp) continue;
-          const last = steps.at(-1);
-          if (last && last.type === 'edit' && last.tool === '' && !last.paths.includes(fp)) { last.paths.push(fp); last.label = `改了 ${last.paths.length} 个文件`; continue; }
-          if (last && last.type === 'edit' && last.paths?.includes(fp)) continue;
-          push({ type: 'edit', tool: '', label: '改文件 ' + path.basename(fp), status: 'ok', paths: [fp], output: rgEditText(p.edits) });
-          continue;
-        }
-        if (kind === 'confirmation' || kind === 'elicitation') { flush(); push({ type: 'approval', label: rgClip(rgText(p.title) || '等你确认', 80), detail: rgClip(rgText(p.message), 300), status: p.isUsed ? 'ok' : 'waiting' }); continue; }
-        if (kind === 'warning') { flush(); const t = rgText(p.content); if (t.trim()) push({ type: 'warn', label: '警告', detail: rgClip(t, 300), status: 'error' }); continue; }
-      }
-      flush();
-      const ms = r.modelState && typeof r.modelState === 'object' ? r.modelState.value : undefined;
-      const err = r.result?.errorDetails?.message;
-      const state = ms === 0 ? 'running' : ms === 2 ? 'cancelled' : ms === 3 || err ? 'error' : ms === 4 ? 'waiting' : 'ok';
-      const u = r.result?.metadata?.alldeTurnUsage;
-      const hasTok = !!(u && typeof u === 'object' && !u.duty && u.reportedSteps > 0 && u.total > 0);
-      const usageEntries = u && typeof u === 'object' ? (hasTok ? ['input', 'output', 'cacheRead', 'reasoning', 'total', 'llmMs', 'toolMs', 'steps'] : ['llmMs', 'toolMs', 'steps']).filter(k => typeof u[k] === 'number' && Number.isFinite(u[k]) && u[k] > 0).map(k => [k, u[k]]) : [];
-      const usage = usageEntries.length ? Object.fromEntries(usageEntries) : null;
-      if (err) steps.push({ id: `${turns.length}.${steps.length}`, type: 'warn', label: '出错', detail: rgClip(err, 400), status: 'error' });
-      turns.push({ id: str(r.requestId || turns.length), user: rgClip(rgText(r.message), 40000), attachments: rgAttach(r), time: typeof r.timestamp === 'number' ? r.timestamp : null, durationMs: typeof r.elapsedMs === 'number' && (r.elapsedMs > 0 || !(typeof r.timeSpentWaiting === 'number' && r.timeSpentWaiting >= 31536e6)) ? r.elapsedMs : typeof r.result?.metadata?.alldeTurnUsage?.durationMs === 'number' ? r.result.metadata.alldeTurnUsage.durationMs : typeof r.result?.metadata?.durationMs === 'number' ? r.result.metadata.durationMs : typeof r.result?.timings?.totalElapsed === 'number' ? r.result.timings.totalElapsed : null, model: typeof r.modelId === 'string' ? r.modelId : '', state, usage, steps });
-    }
-    const last = turns.at(-1);
-    if (record?.active === true && last && last.state === 'cancelled') last.state = 'running';
-    return turns;
-  }
-  async function rgChatGraph(key) {
-    if (!RG_KEY_RE.test(str(key))) fail2('RUNGRAPH_BAD_KEY', '不是有效的对话。');
-    const rec = await rgExec('allde.workspaceHub.readChat', key);
-    if (!rec || rec.deleted) fail2('RUNGRAPH_CHAT_GONE', '这个对话已经不存在。');
-    const sig = str(rec.revision) + ':' + str(rec.lastMessageAt) + ':' + (rec.active ? 1 : 0);
-    const hit = rgChatCache.get(key);
-    if (hit && hit.sig === sig) return hit.value;
-    const turns = rgChatTurns(rec);
-    const value = { kind: 'chat', key, title: str(rec.title || '新对话'), workspace: str(rec.workspace?.name || ''), active: rec.active === true || turns.at(-1)?.state === 'running', sig, turns };
-    rgChatCache.set(key, { sig, value });
-    while (rgChatCache.size > 8) rgChatCache.delete(rgChatCache.keys().next().value);
-    return value;
-  }
-  function rgCanvas() { try { return globalThis.__ocCanvasConsole || null; } catch { return null; } }
-  // 协作页的 API 成员：工具调用不走 Bridge 分发器，过程记在团队聊天消息的 trace 里（automation-workbench 提供读取）
-  function rgMemberGraph(k, m) {
-    const turns = [];
-    for (const msg of Array.isArray(m.messages) ? m.messages : []) {
-      const steps = [];
-      const push = (x) => { x.id = `${turns.length}.${steps.length}`; steps.push(x); };
-      for (const it of Array.isArray(msg.trace) ? msg.trace : []) {
-        if (!it || typeof it !== 'object') continue;
-        if (it.k === 'think') { const t = str(it.text); if (t.trim()) push({ type: 'think', label: '思考', detail: rgClip(t.replace(/\s+/g, ' '), 140), output: rgClip(t, 200000), status: it.live ? 'running' : 'ok', at: Number(it.start) || null, durationMs: Number.isFinite(it.ms) ? it.ms : null }); continue; }
-        if (it.k === 'tool') push({ type: rgToolKind(it.name, ''), tool: str(it.name), label: str(it.name), status: it.error ? 'error' : it.running && !it.ms ? 'running' : 'ok', input: rgClip(it.input, 40000), output: rgClip(it.output, 60000), at: Number(it.start) || null, durationMs: Number(it.ms) || null, paths: [] });
-      }
-      const text = str(msg.text).trim();
-      if (text) push({ type: 'reply', label: '回复', detail: rgClip(text.replace(/\s+/g, ' '), 140), output: rgClip(text, 200000), status: 'ok' });
-      turns.push({ id: str(msg.id || turns.length), user: rgClip(str(msg.prompt || ''), 40000), title: (msg.channel && msg.channel !== 'group' ? '私聊' : '群聊') + '回复', time: Number(msg.time) || null, durationMs: Number(msg.replyMs) || null, state: steps.some(x => x.status === 'error') ? 'error' : 'ok', steps });
-    }
-    if (m.live && (m.live.text || (Array.isArray(m.live.trace) && m.live.trace.length))) {
-      const r = rgMemberGraph(k, { messages: [{ id: 'live', time: m.live.at, text: m.live.text, trace: m.live.trace, prompt: m.live.prompt || '', channel: m.live.channel }] }).turns[0];
-      if (r) { r.state = 'running'; r.title = '正在回复'; r.steps.forEach(x => { if (x.type === 'reply') x.status = 'running'; }); turns.push(r); }
-    }
-    return { kind: 'ai', key: k, title: str(m.title || k), client: str(m.client || ''), active: !!m.live, sig: 'm:' + turns.length + ':' + str(turns.at(-1)?.id) + ':' + (m.live ? str(m.live.text).length + ':' + (m.live.trace || []).length : ''), turns: turns.slice(-60) };
-  }
-  function rgAiGraph(key) {
-    const cc = rgCanvas(); if (!cc) fail2('RUNGRAPH_NO_CANVAS', '协作记录还没有加载。');
-    const k = str(key), idn = cc.ids?.get?.(k);
-    if (k.startsWith('member:') && typeof globalThis.__ocRunGraphMember === 'function') { let m = null; try { m = globalThis.__ocRunGraphMember(k); } catch {} if (m) return rgMemberGraph(k, m); }
-    const kids = new Map(); // 子代理 key → 名字
-    for (const i of cc.ids?.values?.() || []) { try { if (i.key !== k && cc.parentKeyOf?.(i) === k) kids.set(i.key, i.name); } catch {} }
-    const entries = (cc.log || []).filter(e => e && (e.ai === k || kids.has(e.ai)));
-    if (!idn && !entries.length) fail2('RUNGRAPH_AI_GONE', '没有这个 AI 的工具调用记录。');
-    const turns = [];
-    let cur = null;
-    for (const e of entries) {
-      const group = e.task ? 'task:' + e.task : null;
-      const gap = cur && e.at - cur.endAt > 10 * 60e3;
-      if (!cur || (group && cur.group !== group && !kids.has(e.ai)) || (!group && cur.group && !kids.has(e.ai)) || gap) {
-        cur = { id: 'g' + e.id, group, title: e.taskTitle || '', time: e.at, endAt: e.at, state: 'ok', steps: [] };
-        turns.push(cur);
-      }
-      if (e.taskTitle) cur.title = e.taskTitle;
-      if (e.kind === 'wait' && (e.got === 0 || e.status === 'running')) {
-        const last = cur.steps.at(-1);
-        if (last && last.type === 'wait' && last.lane === (kids.has(e.ai) ? e.ai : '')) { last.count = (last.count || 1) + 1; last.label = `等消息 ×${last.count}`; last.durationMs = (e.at + (e.durationMs || 0)) - last.at; last.status = e.status === 'running' ? 'running' : 'ok'; cur.endAt = Math.max(cur.endAt, e.at + (e.durationMs || 0)); continue; }
-      }
-      const status = e.status === 'error' ? 'error' : e.status === 'running' ? 'running' : e.status === 'unknown' ? 'cancelled' : 'ok';
-      const io = cc.io?.get?.(e.id) || null; // rungraph v3：最近调用的输入 / 输出（只在内存）
-      cur.steps.push({ input: io ? str(io.input) : '', output: io ? str(io.output) : '', id: String(e.id), type: e.kind === 'wait' ? 'wait' : rgToolKind(e.tool, e.detail), tool: str(e.tool), label: rgClip(str(e.detail || e.tool).replace(/\s+/g, ' '), 120), status, at: e.at, durationMs: typeof e.durationMs === 'number' ? e.durationMs : status === 'running' ? Date.now() - e.at : null, error: e.error ? rgClip(e.error, 400) : '', paths: Array.isArray(e.paths) ? e.paths.slice(0, 20) : [], lane: kids.has(e.ai) ? e.ai : '', laneName: kids.get(e.ai) || '', project: e.project || null });
-      cur.endAt = Math.max(cur.endAt, e.at + (e.durationMs || 0));
-    }
-    for (const t of turns) {
-      t.durationMs = Math.max(0, t.endAt - t.time);
-      t.state = t.steps.some(s => s.status === 'running') ? 'running' : t.steps.some(s => s.status === 'error') ? 'error' : 'ok';
-      if (!t.title) t.title = new Date(t.time).toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) + ' 起';
-      delete t.endAt;
-    }
-    const running = entries.some(e => e.status === 'running');
-    return { kind: 'ai', key: k, title: str(idn?.name || k), client: str(idn?.client || ''), active: running, sig: (cc.revision ?? 0) + ':' + entries.length + ':' + (entries.at(-1)?.status || ''), turns: turns.slice(-60) };
-  }
-  async function rgSources() {
-    let snap = null;
-    try { snap = await rgExec('allde.workspaceHub.snapshot'); } catch {}
-    const own = snap?.workspaceId;
-    const chats = (Array.isArray(snap?.chats) ? snap.chats : []).filter(c => c && !c.deleted && RG_KEY_RE.test(str(c.key)))
-      .map(c => ({ key: c.key, title: rgClip(str(c.title || '新对话'), 120), running: c.status === 'running', at: Number(c.lastMessageAt || c.updatedAt) || 0, own: !!own && c.workspace?.id === own, workspace: str(c.workspace?.name || '') }))
-      .sort((a, b) => (b.running - a.running) || (b.own - a.own) || b.at - a.at).slice(0, 300);
-    let ais = [];
-    const cc = rgCanvas();
-    if (cc) {
-      const now = Date.now(), busy = new Set([...(cc.inflight?.values?.() || [])].map(e => e.ai));
-      for (const i of cc.ids?.values?.() || []) {
-        if (!i || i.key === 'local' || !i.calls) continue;
-        if (!i.explicit && !i.subagent && !String(i.key).startsWith('local:')) continue; // hark-duty-20261127: 只连了 MCP 的不列
-        let parent = null; try { parent = cc.parentKeyOf?.(i) || null; } catch {}
-        if (parent) continue; // 子代理画在父 AI 的图里
-        ais.push({ key: i.key, title: str(i.name || i.key), client: str(i.client || ''), running: busy.has(i.key), at: i.lastAt || 0, calls: i.calls || 0, recent: now - (i.lastAt || 0) < 15 * 60e3 });
-      }
-      ais.sort((a, b) => (b.running - a.running) || b.at - a.at); ais = ais.slice(0, 200);
-    }
-    try { for (const m of (typeof globalThis.__ocRunGraphMembers === 'function' ? globalThis.__ocRunGraphMembers() : []) || []) if (m && m.key && !ais.some(x => x.key === m.key)) ais.push({ key: str(m.key), title: str(m.title || m.key), client: str(m.client || ''), running: !!m.running, at: Number(m.at) || 0, calls: Number(m.count) || 0, member: true }); } catch {}
-    ais.sort((a, b) => (b.running - a.running) || b.at - a.at);
-    let current = null;
-    try { current = await rgCurrentChatKey(); } catch {}
-    return { chats, ais, current };
-  }
-  async function rgCurrentChatKey() {
-    const st = await rgExec('allde.chat.webChatControl', { action: 'state' });
-    const res = str(st?.branch?.sessionResource);
-    if (!res) return null;
-    const k = await rgExec('allde.workspaceHub.chatKey', res);
-    return typeof k === 'string' && RG_KEY_RE.test(k) ? k : null;
-  }
-  async function rgOpen(target, replay = false) {
-    let t = target && typeof target === 'object' ? target : null;
-    // A Chat title action can carry an incidental session. Only replay resolves it.
-    if (replay && t?.sessionResource && !t.key) { try { const k = await rgExec('allde.workspaceHub.chatKey', str(t.sessionResource)); if (typeof k === 'string' && RG_KEY_RE.test(k)) t = { kind: 'chat', key: k }; } catch {} }
-    if (replay && !t?.key) { const k = await rgCurrentChatKey().catch(() => null); t = k ? { kind: 'chat', key: k } : null; }
-    rgFocus = t?.key ? { kind: t.kind === 'ai' ? 'ai' : 'chat', key: str(t.key), at: Date.now() }
-      : { kind: replay ? 'replay' : 'blueprint', at: Date.now() };
-    await open('workflows');
-  }
-
   // ---------------- webview panels ----------------
   const screens = {
     work: { viewType: 'allde.work', title: '工作', html: 'work.html', script: 'work.js' },
@@ -981,7 +769,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
   function blueprintHost() {
     if (!blueprint) {
       blueprint = createBlueprint({
-        context, bridge, service, output, workspaceRootPath, modelOptions,
+        context, bridge, service, workStore: work, output, workspaceRootPath, modelOptions,
         panelOpen: panels.has('workflows'),
         notify: value => safePost(panels.get('workflows'), { type: 'blueprint', value }),
         onStatusChange: pushBlueprintStatus
@@ -996,7 +784,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
   let modelCache = [];
   function snapshot(page) {
     if (page === 'work') return { ...work.snapshot(), assignees: assigneeOptions(), automations: store.list().map(a => ({ id: a.id, name: a.name })) };
-    if (page === 'workflows') return { runGraph: 1, focus: rgFocus, approvals: approvalList(), flowRuns: [...activeFlows.keys()] };
+    if (page === 'workflows') return { approvals: approvalList(), flowRuns: [...activeFlows.keys()] };
     const now = Date.now(), runs = store.runs({ limit: 150 });
     const automations = store.list().map(a => { const next = store.nextRunFor(a, now); return { ...a, scheduleText: describeSchedule(a.schedule), next: next ? nowIso(next) : null, nextText: next ? shanghai(next) : null, lastRun: runs.find(r => r.automationId === a.id) || null, running: [...activeRuns.values()].some(r => r.automationId === a.id) }; });
     const pointer = scheduler.readPointer(), lock = store.readLock(), sched = store.readSchedule();
@@ -1037,6 +825,20 @@ export function registerWorkAndAutomations(context, bridge, output) {
       case 'markDone': { const cur = work.get(input.id); return work.update(input.id, { expected_revision: input.expected_revision ?? cur.revision, status: 'done', ...(input.comment ? { comment: input.comment } : {}) }, userActor); }
       case 'deleteItem': { const ok = await vscode.window.showWarningMessage('永久删除这个工作项及其评论？', { modal: true }, '删除'); return ok === '删除' ? work.remove(input.id) : null; }
       case 'openTask': { try { await vscode.commands.executeCommand('allde.bridge.getStatus'); } catch {} return null; }
+      case 'openInBlueprint': {
+        const cur = work.get(input.id);
+        const projFolder = cur.projectId ? (work.projects().find(p => p.id === cur.projectId)?.folder || '') : '';
+        const folder = cur.folder || projFolder || workspaceRootPath();
+        const res = await blueprintHost().handle({
+          op: 'fromWorkItem',
+          workItem: { id: cur.id, number: cur.number, title: cur.title, description: cur.description, folder }
+        });
+        const patch = { expected_revision: cur.revision, blueprintId: res.targetProjectId };
+        if (cur.status === 'backlog' || cur.status === 'todo') patch.status = 'in_progress';
+        try { work.update(cur.id, patch, { kind: 'agent', id: 'blueprint', name: '蓝图' }, { baselineFor }); } catch {}
+        await focusBlueprintNodeInUi(res.targetProjectId, res.targetNodeId, res);
+        return { ok: true, blueprintId: res.targetProjectId };
+      }
     }
     if (page === 'automations') switch (action) {
       case 'save': { if (input?.mode === 'run_workflow' && input.workflowId) { let wf = null; try { wf = flows.get(String(input.workflowId)); } catch {} const missing = wf ? missingWorkflowInputs(wf, automationWorkflowInputs(input)) : []; if (missing.length) fail2('AUTOMATION_WORKFLOW_INPUTS_REQUIRED', `工作流「${wf.name}」有必填输入：${missing.map(i => i.label || i.name).join('、')}。在「工作流输入」里按「名称=值」每行一个填写后再保存。`); } const saved = store.save(input); await ensureTask(); return saved; }
@@ -1049,7 +851,6 @@ export function registerWorkAndAutomations(context, bridge, output) {
       case 'reregister': return ensureTask(true);
     }
     if (page === 'workflows') switch (action) {
-      // Route, approvals and canvas travel together; no user data in the HTML.
       case 'blueprintOpen': {
         const openNode = pendingBlueprintNodeOpen && (Date.now() - pendingBlueprintNodeOpen.at < 15000) ? pendingBlueprintNodeOpen : null;
         pendingBlueprintNodeOpen = null;
@@ -1059,47 +860,24 @@ export function registerWorkAndAutomations(context, bridge, output) {
         if (input?.target) await vscode.commands.executeCommand('allde.aiBus.openSession', input.target);
         return { ok: true };
       }
-      case 'blueprint': return blueprintHost().handle(input);
-      case 'pickHistory': {
-        // Resolve the records here: a Webview can choose a scope, not inject picker items.
-        const recent = input.scope === 'recent';
-        const items = [];
-        const title = value => str(value).replace(/\s+/g, ' ').trim().replace(/\$\(/g, '\\$(');
-        if (recent) {
-          const snapshot = await blueprintHost().handle({ op: 'state' });
-          for (const p of snapshot.recent) items.push({
-            label: title(p.goal) || '未命名蓝图', description: title(p.root),
-            detail: input.current === p.id ? '当前蓝图' : undefined, value: p.id
-          });
-        } else {
-          const { chats, ais } = await rgSources();
-          for (const [kind, label, rows] of [['chat', '对话', chats], ['ai', '协作成员', ais]]) {
-            if (!rows.length) continue;
-            items.push({ kind: vscode.QuickPickItemKind.Separator, label });
-            for (const row of rows) {
-              const current = input.current?.kind === kind && input.current.key === row.key;
-              items.push({ label: title(row.title) || label,
-                description: [current && '当前', row.running && '运行中', title(row.workspace || row.client)].filter(Boolean).join(' · '),
-                value: { kind, key: row.key, title: row.title } });
-            }
-          }
+      case 'blueprint': {
+        const res = await blueprintHost().handle(input);
+        if (input?.op === 'exportSkill' && res?.exportedSkill?.file) {
+          try { await vscode.window.showTextDocument(vscode.Uri.file(res.exportedSkill.file), { preview: true, viewColumn: vscode.ViewColumn.Beside }); } catch {}
         }
-        if (!items.length) throw new Error(recent ? '暂无蓝图' : '暂无可回放的对话或协作成员');
-        const selected = await vscode.window.showQuickPick(items, {
-          title: recent ? '最近的蓝图' : '回放来源', matchOnDescription: true,
-          placeHolder: recent ? '搜索蓝图或工作区' : '搜索对话或协作成员'
-        });
-        return selected?.value ?? null;
+        return res;
       }
-      case 'sources': return rgSources();
-      // allde-media-20261210：节点里的图片 / 音视频 / PDF / 文档 / 网页预览（共享渲染器 rich-content.js）
+      case 'openWorkItem': {
+        await open('work');
+        if (input?.id) {
+          setTimeout(() => { safePost(panels.get('work'), { type: 'selectWorkItem', id: String(input.id) }); }, 80);
+        }
+        return { ok: true };
+      }
+      case 'openCollab': { await Promise.resolve(vscode.commands.executeCommand('allde.collaboration.open')); return { ok: true }; }
       case 'rich': { const pnl = panels.get('workflows'); if (!pnl) fail2('RUNGRAPH_GONE', '蓝图已关闭。'); return richAction(context, pnl.webview, input); }
       case 'approvalDecide': { const r = decideApproval(str(input.runId), ['approve', 'reject', 'cancel'].includes(input.decision) ? input.decision : 'reject', str(input.comment || '')); if (!r.ok) fail2('WORKFLOW_APPROVAL_GONE', r.error); return r; }
       case 'cancelFlow': { const r = decideApproval(str(input.runId), 'cancel'); if (!r.ok) fail2('WORKFLOW_RUN_GONE', r.error); return r; }
-      case 'graph': { const g = input.kind === 'ai' ? rgAiGraph(input.key) : await rgChatGraph(str(input.key)); if (input.sig && g?.sig === input.sig) return { sig: g.sig, same: true }; return g; }
-      case 'current': return { key: await rgCurrentChatKey().catch(() => null) };
-      case 'openChat': { if (!RG_KEY_RE.test(str(input.key))) fail2('RUNGRAPH_BAD_KEY', '不是有效的对话。'); await rgExec('allde.chat.openSharedSession', str(input.key)); return { ok: true }; }
-      case 'openCollab': { await rgExec('allde.collaboration.open'); return { ok: true }; }
       case 'openFile': { const fp = str(input.path); if (!fp || !path.isAbsolute(fp)) fail2('RUNGRAPH_BAD_PATH', '只能打开绝对路径的文件。'); if (!fs.existsSync(fp)) fail2('RUNGRAPH_NO_FILE', '文件不存在：' + fp); await vscode.window.showTextDocument(vscode.Uri.file(fp), { preview: true, viewColumn: vscode.ViewColumn.Beside }); return { ok: true }; }
       case 'copy': { await vscode.env.clipboard.writeText(str(input.text)); return { ok: true }; }
       case 'openUrl': { const u = str(input.url); if (!/^https?:\/\/[^\s]+$/i.test(u)) fail2('RUNGRAPH_BAD_URL', '只能打开 http(s) 链接。'); await vscode.env.openExternal(vscode.Uri.parse(u)); return { ok: true }; }
@@ -1209,7 +987,6 @@ export function registerWorkAndAutomations(context, bridge, output) {
 
   let pendingBlueprintNodeOpen = null;
   const focusBlueprintNodeInUi = async (projectId, nodeId, boardSnap) => {
-    rgFocus = { kind: 'blueprint', at: Date.now() };
     pendingBlueprintNodeOpen = projectId && nodeId ? { projectId, nodeId, at: Date.now() } : null;
     try { await open('workflows'); } catch {}
     if (projectId && nodeId) {
@@ -1243,7 +1020,6 @@ export function registerWorkAndAutomations(context, bridge, output) {
         const [pId, nId] = String(opts.nodeKey).split(':');
         await focusBlueprintNodeInUi(pId, nId);
       } else if (opts.openInUi) {
-        rgFocus = { kind: 'blueprint', at: Date.now() };
         try { await open('workflows'); } catch {}
       }
       const res = await blueprintHost().busApi.sendToNode(opts);
@@ -1302,8 +1078,13 @@ export function registerWorkAndAutomations(context, bridge, output) {
   context.subscriptions.push(
     vscode.commands.registerCommand('allde.work.open', () => open('work')),
     vscode.commands.registerCommand('allde.automations.open', () => open('automations')),
-    vscode.commands.registerCommand('allde.workflows.open', (arg) => rgOpen(arg)),
-    vscode.commands.registerCommand('allde.runGraph.open', (arg) => rgOpen(arg, true)),
+    vscode.commands.registerCommand('allde.workflows.open', () => open('workflows')),
+    vscode.commands.registerCommand('allde.runGraph.open', () => open('workflows')),
+    vscode.commands.registerCommand('allde.blueprint.forkFromChat', async (payload = {}) => {
+      const res = await blueprintHost().handle({ op: 'forkFromChat', ...(payload && typeof payload === 'object' ? payload : {}) });
+      await focusBlueprintNodeInUi(res.forkedProjectId, res.forkedNodeId, res);
+      return { ok: true, projectId: res.forkedProjectId, nodeId: res.forkedNodeId };
+    }),
     vscode.commands.registerCommand('allde.workflows.approvals', () => pickApproval()),
     vscode.commands.registerCommand('allde.workflows.resume', () => pickResume(false)),
     vscode.commands.registerCommand('allde.blueprint.getStatus', () => blueprint ? blueprint.getStatusSnapshot() : { panelOpen: false, session: null }),

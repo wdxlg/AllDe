@@ -43,6 +43,9 @@ import { buildAiPeerAttachment, recordAiPeerTurnMeta, extractResponseMarkdown } 
 function createEditorChat(owner, parent, options) {
   parent.classList.add("chat-editor-relative");
   const scope = owner._register(owner.contextKeyService.createScoped(parent));
+  if (options?.inBlueprintSlot) {
+    scope.createKey("alldeInBlueprintChat", true);
+  }
   const services = owner._register(owner.instantiationService.createChild(new ServiceCollection([IContextKeyService, scope])));
   ChatContextKeys.inChatEditor.bindTo(scope).set(true);
   const widget = owner._register(services.createInstance(ChatWidget, "panel", void 0, {
@@ -363,6 +366,7 @@ function mountBlueprintEditor(accessor, webview) {
   let lastFitW = 0, lastFitH = 0, lastFitDraft = null, lastFitSlot = "";
   try {
     const { widget } = createEditorChat(owner, host, {
+      inBlueprintSlot: true,
       isolateDraft: true,
       clear: () => { widget.setInput(""); widget.attachmentModel.clear(); },
       // Goal slot creates the blueprint project; node slot runs natively on ChatWidget!

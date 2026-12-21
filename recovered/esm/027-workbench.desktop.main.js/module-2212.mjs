@@ -17,6 +17,10 @@ import { revive } from "./module-0265.mjs";
 import { generateUuid } from "./module-0190.mjs";
 import { isChatTreeItem, isRequestVM, isResponseVM } from "./module-0978.mjs";
 import { CancellationToken, CancellationTokenSource } from "./module-0025.mjs";
+import { ICommandService } from "./module-0087.mjs";
+import { ILanguageModelsService } from "./module-0967.mjs";
+import { stringifyEntryWithFallback } from "./module-2499.mjs";
+import { extractResponseMarkdown } from "./allde-workbench-bridge.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/actions/chatForkActions.ts
@@ -257,4 +261,130 @@ var ForkConversationAction = class extends Action2 {
     }
   }
 };
-export { ForkConversationActionId, ForkConversationAction };
+
+var ForkToBlueprintActionId = "workbench.action.chat.allde.forkToBlueprint";
+
+var ForkToBlueprintAction = class extends Action2 {
+  constructor() {
+    super({
+      id: ForkToBlueprintActionId,
+      title: { value: "\u8F6C\u5165\u84DD\u56FE\u5206\u53C9\u63A8\u8FDB", original: "Fork Conversation to Blueprint" },
+      f1: false,
+      category: CHAT_CATEGORY,
+      icon: Codicon.typeHierarchy,
+      tooltip: "\u8F6C\u5165\u84DD\u56FE\u5206\u53C9\u63A8\u8FDB",
+      precondition: ContextKeyExpr.and(ChatContextKeys.enabled, ChatContextKeys.readOnly.negate()),
+      menu: [
+        {
+          id: MenuId.ChatMessageFooter,
+          group: "navigation",
+          order: 1.15,
+          when: ContextKeyExpr.and(
+            ChatContextKeys.isResponse,
+            ContextKeyExpr.has("alldeInBlueprintChat").negate(),
+            ContextKeyExpr.or(
+              ContextKeyExpr.or(ChatContextKeys.lockedToCodingAgent.negate(), ChatContextKeyExprs.isAgentHostSession),
+              ChatContextKeys.chatSessionSupportsFork
+            ),
+            ChatContextKeys.readOnly.negate()
+          )
+        }
+      ]
+    });
+  }
+  async run(accessor, ...args2) {
+    const chatWidgetService = accessor.get(IChatWidgetService);
+    const chatService = accessor.get(IChatService);
+    const commandService = accessor.get(ICommandService);
+    const modelsService = accessor.get(ILanguageModelsService);
+    let sessionResource;
+    let targetIndex = -1;
+    if (URI.isUri(args2[0])) {
+      sessionResource = args2[0];
+    } else {
+      const arg = args2[0];
+      let item = isChatTreeItem(arg) ? arg : isChatTreeItem(arg?.element) ? arg.element : isChatTreeItem(arg?.context) ? arg.context : isChatTreeItem(arg?.item) ? arg.item : void 0;
+      const widget = item && chatWidgetService.getWidgetBySessionResource(item.sessionResource) || chatWidgetService.lastFocusedWidget;
+      if (!isResponseVM(item) && !isRequestVM(item)) {
+        item = widget?.getFocus();
+      }
+      if (!item) {
+        return;
+      }
+      sessionResource = widget?.viewModel?.sessionResource ?? (isChatTreeItem(item) ? item.sessionResource : void 0);
+      const targetRequestId = isRequestVM(item) ? item.id : isResponseVM(item) ? item.requestId : void 0;
+      if (!sessionResource || !targetRequestId) {
+        return;
+      }
+      const chatModel0 = chatService.getSession(sessionResource);
+      if (widget?.viewModel) {
+        let requestIndex = -1;
+        for (const entry of widget.viewModel.getItems()) {
+          if (isRequestVM(entry)) {
+            requestIndex += 1;
+          }
+          if (entry.id === item?.id) {
+            targetIndex = isRequestVM(entry) ? Math.max(0, requestIndex - 1) : requestIndex;
+            break;
+          }
+        }
+      }
+      if (targetIndex < 0 && chatModel0) {
+        const requestIndex = chatModel0.getRequests().findIndex((r2) => r2.id === targetRequestId);
+        targetIndex = isRequestVM(item) ? Math.max(0, requestIndex - 1) : requestIndex;
+      }
+    }
+    if (!sessionResource) {
+      return;
+    }
+    const chatModel = chatService.getSession(sessionResource);
+    if (!chatModel) {
+      return;
+    }
+    const serializedData = chatModel.toJSON();
+    if (!Array.isArray(serializedData?.requests) || serializedData.requests.length === 0) {
+      return;
+    }
+    if (targetIndex < 0 || targetIndex >= serializedData.requests.length) {
+      targetIndex = serializedData.requests.length - 1;
+    }
+    const forkedData = revive(JSON.parse(JSON.stringify({
+      ...serializedData,
+      requests: serializedData.requests.slice(0, targetIndex + 1)
+    })));
+    forkedData.sessionId = generateUuid();
+    const forkTimestamp = Date.now();
+    forkedData.creationDate = forkTimestamp;
+    for (const [index2, req] of forkedData.requests.entries()) {
+      req.shouldBeRemovedOnSend = void 0;
+      req.isHidden = void 0;
+      req.requestId = generateUuid();
+      req.responseId = req.responseId ? generateUuid() : void 0;
+      req.timestamp = forkTimestamp + index2;
+      if (req.response) {
+        req.modelState = { value: 1 /* Complete */, completedAt: forkTimestamp + index2 };
+      }
+    }
+    const reqModels = chatModel.getRequests();
+    const firstReq = reqModels[0];
+    const firstPrompt = typeof firstReq?.message === "string" ? firstReq.message : (firstReq?.message?.text || "");
+    const targetReqModel = reqModels[targetIndex] || reqModels.at(-1);
+    const lastAnswer = extractResponseMarkdown(targetReqModel);
+    const wsInfo = await commandService.executeCommand("allde.chat.webWorkspace", {
+      sessionResource: sessionResource.toString()
+    }).catch(() => null);
+    const selModel = chatModel.inputModel?.state?.get?.()?.selectedModel;
+    const meta = selModel?.metadata || (selModel?.identifier ? modelsService.lookupLanguageModel(selModel.identifier) : void 0);
+    const model = meta?.vendor && meta?.id ? { vendor: meta.vendor, id: meta.id, name: meta.name || meta.id } : null;
+    await commandService.executeCommand("allde.blueprint.forkFromChat", {
+      title: chatModel.customTitle || chatModel.title || firstPrompt || "\u5BF9\u8BDD\u5206\u53C9",
+      goal: firstPrompt || chatModel.title || "\u4ECE\u5BF9\u8BDD\u8F6C\u5165\u84DD\u56FE",
+      root: wsInfo?.current?.path || "",
+      serializedData: stringifyEntryWithFallback(forkedData),
+      lastAnswer,
+      requestCount: forkedData.requests.length,
+      model
+    });
+  }
+};
+export { ForkConversationActionId, ForkConversationAction, ForkToBlueprintActionId, ForkToBlueprintAction };
