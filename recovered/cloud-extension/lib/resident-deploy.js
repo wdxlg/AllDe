@@ -340,8 +340,9 @@ function buildAssembleAndInstallScript({ base, project, digest, origin, publicHo
 			...(isDelta
 				? [
 					'cp -al "$HOME/allde-resident" "$stage/new"',
-					'tar --no-same-owner --unlink-first -xzf "$stage/kit.tgz" -C "$stage/new"',
-					'/usr/bin/node -e \'const fs=require("fs"),path=require("path"),d=process.argv[1],mf=path.join(d,"_oc_delta.json"); if(fs.existsSync(mf)){const m=JSON.parse(fs.readFileSync(mf,"utf8")); for(const rel of (m.deleted||[])){if(!rel||rel.includes(".."))continue; try{fs.rmSync(path.join(d,rel),{force:true});}catch{}} fs.rmSync(mf,{force:true});}\' "$stage/new"'
+					'mkdir "$stage/delta"',
+					'tar --no-same-owner -xzf "$stage/kit.tgz" -C "$stage/delta"',
+					'/usr/bin/node -e \'const fs=require("fs"),path=require("path"),srcRoot=process.argv[1],dstRoot=process.argv[2]; function overlay(rel){const s=path.join(srcRoot,rel),d=path.join(dstRoot,rel),st=fs.lstatSync(s); if(st.isDirectory()){fs.mkdirSync(d,{recursive:true}); for(const e of fs.readdirSync(s))overlay(rel?rel+"/"+e:e);}else if(rel!=="_oc_delta.json"){fs.mkdirSync(path.dirname(d),{recursive:true}); try{fs.unlinkSync(d);}catch{} fs.renameSync(s,d);}} overlay(""); const mf=path.join(srcRoot,"_oc_delta.json"); if(fs.existsSync(mf)){const m=JSON.parse(fs.readFileSync(mf,"utf8")); for(const rel of (m.deleted||[])){if(!rel||rel.includes(".."))continue; try{fs.rmSync(path.join(dstRoot,rel),{force:true});}catch{}}}\' "$stage/delta" "$stage/new"'
 				]
 				: [
 					'mkdir "$stage/source"',
