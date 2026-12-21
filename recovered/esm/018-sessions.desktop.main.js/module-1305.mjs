@@ -132,6 +132,9 @@ var MainThreadWebviewPanels = class extends Disposable {
       contentOptions: reviveWebviewContentOptions(initData.webviewOptions),
       extension
     }, this.webviewPanelViewType.fromExternal(viewType), initData.title, void 0, mainThreadShowOptions);
+    if (viewType === "allde.attachContext" && webview && typeof webview.getModalEditorOptions !== "function") {
+      webview.getModalEditorOptions = () => ({ preferredSize: { width: 680, height: 560 } });
+    }
     this.addWebviewInput(handle2, webview, { serializeBuffersForPostMessage: initData.serializeBuffersForPostMessage });
   }
   $disposeWebview(handle2) {
@@ -156,7 +159,7 @@ var MainThreadWebviewPanels = class extends Disposable {
       return;
     }
     const extViewType = this.webviewPanelViewType.toExternal(webview.viewType) ?? "";
-    const targetGroup = /^allde\.(tools|commands|attachContext|providers|skills|plugins|themes|subagents)$/.test(extViewType) ? -4 /* MODAL_GROUP */ : this.getTargetGroupFromShowOptions(showOptions);
+    const targetGroup = /^allde\.(tools|commands|attachContext|providers|skills|plugins|themes|subagents|software)$/.test(extViewType) ? -4 /* MODAL_GROUP */ : this.getTargetGroupFromShowOptions(showOptions);
     this._webviewWorkbenchService.revealWebview(webview, targetGroup, !!showOptions.preserveFocus);
   }
   getTargetGroupFromShowOptions(showOptions) {

@@ -232,7 +232,8 @@ const BRIDGE_CSS = `
 }
 .monaco-workbench div.oc-ai-quote-card:hover,
 .monaco-workbench div.oc-ai-exchange-quote:hover {
-  background: var(--vscode-chat-requestBubbleHoverBackground, color-mix(in srgb, var(--vscode-foreground, #ffffff) 12%, transparent));
+  background: color-mix(in srgb, var(--vscode-chat-requestBubbleBackground, rgba(128, 128, 128, 0.14)) 84%, var(--vscode-foreground, #ffffff) 9%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--vscode-textLink-foreground, #52B2DC) 26%, transparent);
   color: var(--vscode-foreground, #e6e6e6);
 }
 .monaco-workbench div.oc-ai-quote-card {
@@ -457,14 +458,211 @@ const BRIDGE_CSS = `
 .oc-ax-reply-body > :last-child {
   margin-bottom: 0 !important;
 }
+
+/* ===== 全局 Fluent Acrylic 圆角悬浮提示（接管原生 Win32 0px 白框 [title] 提示） ===== */
+.ad-fluent-tooltip {
+  position: fixed;
+  z-index: 2147483600;
+  max-width: min(340px, calc(100vw - 16px));
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-family: var(--vscode-font-family, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: 0.01em;
+  white-space: pre-line;
+  word-break: break-word;
+  pointer-events: none;
+  user-select: none;
+  color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground, #E6EDF6));
+  background: color-mix(in srgb, var(--vscode-editorHoverWidget-background, #1E2330) 90%, transparent);
+  backdrop-filter: blur(20px) saturate(145%);
+  -webkit-backdrop-filter: blur(20px) saturate(145%);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42), 0 2px 6px rgba(0, 0, 0, 0.22);
+  opacity: 0;
+  transform: translateY(2px) scale(0.985);
+  transition: opacity 125ms cubic-bezier(0.16, 1, 0.3, 1), transform 125ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.monaco-workbench.vs ~ .ad-fluent-tooltip,
+.monaco-workbench.hc-light ~ .ad-fluent-tooltip,
+body:has(.monaco-workbench.vs, .monaco-workbench.hc-light) > .ad-fluent-tooltip {
+  border-color: rgba(0, 0, 0, 0.09);
+  box-shadow: 0 8px 24px rgba(15, 28, 52, 0.14), 0 2px 6px rgba(15, 28, 52, 0.06);
+}
+.ad-fluent-tooltip.is-visible {
+  opacity: 1;
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ad-fluent-tooltip {
+    transition: none !important;
+    transform: none !important;
+  }
+}
 `;
 
+const installedTooltipDocs = new WeakSet();
+
+export function installAllDeFluentTooltips(doc = globalThis.document) {
+  if (!doc || installedTooltipDocs.has(doc)) return;
+  const win = doc.defaultView || globalThis;
+  if (!win) return;
+  installedTooltipDocs.add(doc);
+  let activeEl = null;
+  let tipNode = null;
+  let showTimer = 0;
+  let lastX = 0;
+  let lastY = 0;
+  let mutObs = null;
+
+  const restoreTitle = (elNode) => {
+    if (!elNode) return;
+    try {
+      if (elNode.hasAttribute && !elNode.hasAttribute("title") && elNode.hasAttribute("data-ad-tip")) {
+        elNode.setAttribute("title", elNode.getAttribute("data-ad-tip") || "");
+      }
+    } catch {}
+  };
+
+  const hideTip = () => {
+    if (showTimer) { win.clearTimeout(showTimer); showTimer = 0; }
+    if (mutObs) { try { mutObs.disconnect(); } catch {} mutObs = null; }
+    if (activeEl) {
+      restoreTitle(activeEl);
+      activeEl = null;
+    }
+    if (tipNode) {
+      tipNode.classList.remove("is-visible");
+    }
+  };
+
+  const hasCustomHoverVisible = () => {
+    try {
+      for (const n of doc.querySelectorAll(".monaco-hover, .context-view")) {
+        if (n.offsetWidth > 2 && n.offsetHeight > 2) {
+          const cs = win.getComputedStyle(n);
+          if (cs.display !== "none" && cs.visibility !== "hidden" && Number(cs.opacity) > 0.05) return true;
+        }
+      }
+    } catch {}
+    return false;
+  };
+
+  const placeTip = (targetEl, text) => {
+    if (!doc.body || !targetEl?.isConnected || !text) return;
+    if (hasCustomHoverVisible()) return;
+    ensureAllDeBridgeStyles(doc);
+    if (!tipNode || !tipNode.isConnected) {
+      tipNode = doc.createElement("div");
+      tipNode.className = "ad-fluent-tooltip";
+      tipNode.setAttribute("role", "tooltip");
+      doc.body.appendChild(tipNode);
+    }
+    tipNode.textContent = text;
+    tipNode.style.left = "0px";
+    tipNode.style.top = "0px";
+    const rect = targetEl.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return;
+    const tw = tipNode.offsetWidth || 160;
+    const th = tipNode.offsetHeight || 28;
+    const vw = win.innerWidth || 1280;
+    const vh = win.innerHeight || 800;
+    const anchorX = rect.width > 260 && lastX >= rect.left && lastX <= rect.right ? lastX : rect.left + rect.width / 2;
+    let left = Math.round(anchorX - tw / 2);
+    left = Math.max(8, Math.min(left, vw - tw - 8));
+    let top = Math.round(rect.bottom + 7);
+    if (top + th + 8 > vh && rect.top - th - 7 >= 6) {
+      top = Math.round(rect.top - th - 7);
+    } else {
+      top = Math.max(8, Math.min(top, vh - th - 8));
+    }
+    tipNode.style.left = `${left}px`;
+    tipNode.style.top = `${top}px`;
+    tipNode.classList.add("is-visible");
+  };
+
+  doc.addEventListener("pointermove", (ev) => {
+    lastX = ev.clientX;
+    lastY = ev.clientY;
+  }, { capture: true, passive: true });
+
+  doc.addEventListener("pointerover", (ev) => {
+    if (ev.buttons !== 0) { hideTip(); return; }
+    const rawTarget = ev.target;
+    if (!rawTarget || typeof rawTarget.closest !== "function") return;
+    const hit = rawTarget.closest("[title], [data-ad-tip]");
+    if (!hit || hit === doc.documentElement || hit === doc.body) {
+      if (activeEl) hideTip();
+      return;
+    }
+    const tag = String(hit.tagName || "").toLowerCase();
+    if (tag === "iframe" || tag === "webview" || tag === "title") return;
+    if (hit === activeEl) return;
+    hideTip();
+    let text = "";
+    if (hit.hasAttribute("title")) {
+      text = String(hit.getAttribute("title") || "").trim();
+      if (!text) return;
+      hit.setAttribute("data-ad-tip", text);
+      if (!hit.hasAttribute("aria-label") && !String(hit.textContent || "").trim()) {
+        hit.setAttribute("aria-label", text);
+      }
+      hit.removeAttribute("title");
+    } else {
+      text = String(hit.getAttribute("data-ad-tip") || "").trim();
+      if (!text) return;
+    }
+    activeEl = hit;
+    lastX = ev.clientX;
+    lastY = ev.clientY;
+    if (typeof win.MutationObserver === "function") {
+      mutObs = new win.MutationObserver(() => {
+        if (!activeEl || !activeEl.hasAttribute("title")) return;
+        const next = String(activeEl.getAttribute("title") || "").trim();
+        activeEl.removeAttribute("title");
+        if (next) {
+          activeEl.setAttribute("data-ad-tip", next);
+          if (tipNode?.classList.contains("is-visible")) tipNode.textContent = next;
+        } else {
+          activeEl.removeAttribute("data-ad-tip");
+          hideTip();
+        }
+      });
+      try { mutObs.observe(hit, { attributes: true, attributeFilter: ["title"] }); } catch {}
+    }
+    showTimer = win.setTimeout(() => {
+      showTimer = 0;
+      if (activeEl === hit) placeTip(hit, String(hit.getAttribute("data-ad-tip") || text));
+    }, 260);
+  }, { capture: true, passive: true });
+
+  doc.addEventListener("pointerout", (ev) => {
+    if (!activeEl) return;
+    const rel = ev.relatedTarget;
+    if (rel && typeof activeEl.contains === "function" && activeEl.contains(rel)) return;
+    hideTip();
+  }, { capture: true, passive: true });
+
+  for (const evt of ["pointerdown", "keydown", "wheel", "scroll", "contextmenu"]) {
+    doc.addEventListener(evt, hideTip, { capture: true, passive: true });
+  }
+  win.addEventListener("blur", hideTip, { passive: true });
+}
+
 export function ensureAllDeBridgeStyles(doc = globalThis.document) {
-  if (!doc || doc.getElementById(MODAL_STYLE_ID)) return;
+  if (!doc) return;
+  installAllDeFluentTooltips(doc);
+  if (doc.getElementById(MODAL_STYLE_ID)) return;
   const style = doc.createElement("style");
   style.id = MODAL_STYLE_ID;
   style.textContent = BRIDGE_CSS;
   (doc.head || doc.documentElement).appendChild(style);
+}
+
+if (globalThis.document) {
+  try { ensureAllDeBridgeStyles(globalThis.document); } catch {}
 }
 
 function el(doc, tag, className, text) {

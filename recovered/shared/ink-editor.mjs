@@ -20,12 +20,13 @@
   };
   const css = `
     :host{all:initial;display:flex;width:100%;height:100%;overflow:hidden;container:ink / inline-size;-webkit-app-region:no-drag;
-      --paper:var(--vscode-editor-background,var(--dc-bg,var(--bg,#1e1e1e)));
-      --bar:var(--vscode-editorWidget-background,var(--dc-panel,var(--surface,#252526)));
-      --rule:var(--vscode-widget-border,var(--dc-border,var(--border,#80808042)));
-      --over:var(--vscode-toolbar-hoverBackground,var(--dc-hover,var(--hover,#80808032)));
-      --ring:var(--vscode-focusBorder,var(--dc-focus,var(--focus,#0078d4)));
-      font:12px var(--vscode-font-family,'Segoe UI',system-ui,sans-serif);color:var(--vscode-foreground,var(--dc-fg,var(--fg,#ccc)));background:var(--paper)}
+      --paper:var(--vscode-editor-background,var(--dc-bg,var(--bg,#0b0d12)));
+      --bar:var(--vscode-editorWidget-background,var(--dc-panel,var(--surface,#161a24)));
+      --rule:var(--vscode-widget-border,var(--dc-border,var(--border,color-mix(in srgb,currentColor 10%,transparent))));
+      --over:var(--vscode-toolbar-hoverBackground,var(--dc-hover,var(--hover,color-mix(in srgb,currentColor 8%,transparent))));
+      --ring:var(--ad-line-hover,color-mix(in srgb,currentColor 22%,transparent));
+      --accent:var(--vscode-button-background,var(--dc-blue,var(--focus,#2f81f7)));
+      font:12px var(--vscode-font-family,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif);color:var(--vscode-foreground,var(--dc-fg,var(--fg,#e6eaf2)));background:var(--paper)}
     *{box-sizing:border-box} [hidden]{display:none!important}
     main{display:flex;flex-direction:column;width:100%;min-width:0;min-height:0;user-select:none}
     header,footer,nav,section{display:flex;align-items:center;gap:3px;min-width:0}
@@ -36,11 +37,11 @@
     footer{flex-wrap:nowrap}
     nav{flex:1 1 0;gap:2px;justify-content:safe center;overflow-x:auto;overscroll-behavior:contain;scrollbar-width:none}
     nav button:nth-child(7){margin-inline-start:6px}
-    button,input{flex:none;font:inherit;color:inherit;border:0;border-radius:4px;min-height:26px;background:transparent;padding:4px 6px}
+    button,input{flex:none;font:inherit;color:inherit;border:0;border-radius:6px;min-height:26px;background:transparent;padding:4px 7px;transition:background-color 90ms ease,border-color 90ms ease}
     button{display:grid;place-items:center;cursor:pointer;white-space:nowrap}button:not(:disabled):hover{background:var(--over)}button:disabled{opacity:.38;cursor:default}
-    button[aria-pressed=true]{background:var(--vscode-inputOption-activeBackground,#0078d435);color:var(--vscode-inputOption-activeForeground,inherit);box-shadow:inset 0 0 0 1px var(--vscode-inputOption-activeBorder,var(--ring))}
+    button[aria-pressed=true]{background:var(--vscode-inputOption-activeBackground,color-mix(in srgb,var(--accent) 16%,transparent));color:var(--vscode-inputOption-activeForeground,inherit);box-shadow:inset 0 0 0 1px var(--vscode-inputOption-activeBorder,color-mix(in srgb,var(--accent) 38%,transparent))}
     button:focus-visible,input:focus-visible{outline:1px solid var(--ring);outline-offset:-1px}
-    svg{width:16px;height:16px;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;fill:none}
+    svg{width:16px;height:16px;stroke:currentColor;stroke-width:1.45;stroke-linecap:round;stroke-linejoin:round;fill:none}
     :host{color-scheme:light dark;min-width:0;min-height:0;isolation:isolate}
     article{flex:1 1 0;min-width:0;min-height:0;display:flex;overflow:auto;overscroll-behavior:contain;contain:strict;background:color-mix(in srgb,var(--paper) 92%,#777)}
     article,output{scrollbar-width:thin;scrollbar-color:var(--vscode-scrollbarSlider-background,#8887) transparent}
@@ -52,11 +53,11 @@
     article.panning canvas{cursor:grab!important}article.panning:active canvas{cursor:grabbing!important}
     figure{flex:none;position:relative;margin:auto;box-shadow:0 0 0 1px var(--rule);background:repeating-conic-gradient(var(--paper) 0 25%,var(--bar) 0 50%) 0 0/16px 16px}
     canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair;user-select:none}
-    input[type=range]{width:76px;accent-color:var(--ring);padding:0}input[type=color]{width:28px;min-height:24px;height:24px;padding:1px;cursor:pointer}
-    input[type=text],input[type=number]{background:var(--vscode-input-background,var(--input-bg,#80808022));border:1px solid var(--rule);min-width:0}input[type=text]{flex:1;max-width:480px;user-select:text}input[type=number]{width:78px}
+    input[type=range]{width:76px;accent-color:var(--accent);padding:0}input[type=color]{width:28px;min-height:24px;height:24px;padding:1px;cursor:pointer}
+    input[type=text],input[type=number]{background:var(--vscode-input-background,var(--input-bg,color-mix(in srgb,currentColor 5%,transparent)));border:1px solid var(--rule);min-width:0}input[type=text]{flex:1;max-width:480px;user-select:text}input[type=number]{width:78px}
     .dot{min-height:16px;width:16px;height:16px;padding:0;border:1px solid #80808088;border-radius:50%;margin:4px 2px}.dot[aria-pressed=true]{outline:1px solid currentColor;outline-offset:2px;box-shadow:none}
     .palette:before{content:'';width:14px;height:14px;background:var(--ink);border:1px solid #8889;border-radius:50%}
-    .primary{margin-left:6px;padding:4px 15px;color:var(--vscode-button-foreground,#fff);background:var(--vscode-button-background,#0078d4)}.primary:not(:disabled):hover{background:var(--vscode-button-hoverBackground,#106ebe)}
+    .primary{margin-left:6px;padding:4px 15px;border-radius:6px;color:var(--vscode-button-foreground,#fff);background:var(--accent)}.primary:not(:disabled):hover{background:var(--vscode-button-hoverBackground,color-mix(in srgb,var(--accent) 88%,#fff))}
     output{flex:1;min-width:0;color:var(--vscode-descriptionForeground,var(--muted,inherit));font-size:11px;overflow-wrap:anywhere;max-height:3.5em;overflow:auto;font-variant-numeric:tabular-nums}output.error{color:var(--vscode-errorForeground,#f48771)}
     @container ink (max-width:570px){
       header,footer{gap:1px;padding:5px 6px}header span{display:none}button{padding:4px 5px}
@@ -66,14 +67,14 @@
     }
     @media(pointer:coarse){button{min-height:32px;padding-inline:7px}.dot{min-height:20px;width:20px}}
     :host(.in-place),.placed{background:transparent;position:relative;overflow:hidden;cursor:default}
-    .placed article{position:absolute;overflow:hidden;outline:1px solid var(--ring);background:var(--paper)}
+    .placed article{position:absolute;overflow:hidden;outline:1px solid var(--accent);background:var(--paper)}
     .placed figure{width:100%;height:100%;margin:0}
     .placed.live article,.placed.live figure{background:transparent;outline:0;box-shadow:none}
     .placed.live figure canvas:first-child{visibility:hidden}
     header.panel-title{cursor:grab;touch-action:none}
     header.panel-title.dragging{cursor:grabbing}
     header.panel-title:before{content:'';flex:none;width:9px;height:15px;margin-inline:3px 6px;opacity:.65;background:radial-gradient(circle,currentColor 1px,transparent 1.2px) 0 0/4.5px 5px}
-    .ribbon{position:absolute;width:min(510px,calc(100% - 8px));max-height:calc(100% - 8px);overflow:auto;scrollbar-width:none;border:1px solid var(--rule);border-radius:5px;background:var(--bar);box-shadow:0 3px 14px #0005;cursor:default}
+    .ribbon{position:absolute;width:min(510px,calc(100% - 8px));max-height:calc(100% - 8px);overflow:auto;scrollbar-width:none;border:1px solid var(--rule);border-radius:10px;background:var(--bar);box-shadow:0 8px 28px rgba(0,0,0,.35);cursor:default}
     .ribbon footer{border:0;gap:2px;padding:4px}
     .ribbon nav{gap:1px}.ribbon button:not(.primary){padding-inline:5px}
     footer nav button{flex:0 1 28px;min-width:20px;padding-inline:2px}
@@ -122,7 +123,7 @@
     dlg.setAttribute('aria-label', title || (source ? '预览标注' : '绘制'));
     dlg.style.cssText = 'padding:0;overflow:hidden;outline:0;-webkit-app-region:no-drag;' + (mount
       ? 'position:absolute;inset:0;z-index:100;display:block;pointer-events:auto;'
-      : 'position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(1320px,94vw);height:min(940px,92dvh);max-width:100vw;max-height:100dvh;border:1px solid var(--vscode-widget-border,var(--border,#80808066));border-radius:6px;box-shadow:0 10px 38px #0005;background:transparent;');
+      : 'position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(1320px,94vw);height:min(940px,92dvh);max-width:100vw;max-height:100dvh;border:1px solid var(--vscode-widget-border,var(--border,#80808044));border-radius:12px;box-shadow:0 16px 44px rgba(0,0,0,.42);background:transparent;');
     if (!mount && (bindTitle || win.innerWidth < 600)) {
       // The floatball already owns a positioned native window. Cover its client
       // area exactly, including when it is resized past the compact breakpoint.

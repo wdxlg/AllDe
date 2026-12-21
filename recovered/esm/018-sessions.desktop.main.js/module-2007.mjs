@@ -1713,7 +1713,7 @@ registerThemingParticipant((theme, collector) => {
   const tabHoverBackground = theme.getColor(TAB_HOVER_BACKGROUND);
   if (tabHoverBackground) {
     collector.addRule(`
-			.monaco-workbench .part.editor > .content .editor-group-container.active > .title .tabs-container > .tab:not(.selected):hover {
+			.monaco-workbench:not(.modern-ui-tabs) .part.editor > .content .editor-group-container.active > .title .tabs-container > .tab:not(.selected):hover {
 				background-color: ${tabHoverBackground} !important;
 			}
 		`);
@@ -1721,7 +1721,7 @@ registerThemingParticipant((theme, collector) => {
   const tabUnfocusedHoverBackground = theme.getColor(TAB_UNFOCUSED_HOVER_BACKGROUND);
   if (tabUnfocusedHoverBackground) {
     collector.addRule(`
-			.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab:not(.selected):hover  {
+			.monaco-workbench:not(.modern-ui-tabs) .part.editor > .content .editor-group-container > .title .tabs-container > .tab:not(.selected):hover  {
 				background-color: ${tabUnfocusedHoverBackground} !important;
 			}
 		`);

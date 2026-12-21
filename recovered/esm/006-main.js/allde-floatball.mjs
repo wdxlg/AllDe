@@ -441,13 +441,13 @@ transition:transform .21s cubic-bezier(.16,1,.3,1),opacity .14s cubic-bezier(.2,
 ::-webkit-scrollbar-thumb{min-height:24px;min-width:24px;border:2px solid transparent;border-radius:999px;background-clip:padding-box;background-image:none;box-shadow:none;background-color:var(--vscode-scrollbarSlider-background,rgba(121,121,121,.4))}
 ::-webkit-scrollbar-thumb:hover{border-width:1px;background-color:var(--vscode-scrollbarSlider-hoverBackground,rgba(100,100,100,.7))}
 ::-webkit-scrollbar-thumb:active{border-width:1px;background-color:var(--vscode-scrollbarSlider-activeBackground,rgba(191,191,191,.4))}
-.af{display:inline-flex;align-items:center;gap:5px;max-width:100%;height:26px;padding:0 5px 0 6px;border:1px solid var(--bd);background:color-mix(in srgb,var(--hv) 60%,var(--bg));border-radius:4px;font-size:11px;color:var(--fg)}
+.af{display:inline-flex;align-items:center;gap:5px;max-width:100%;height:26px;padding:0 5px 0 6px;border:1px solid var(--bd);background:color-mix(in srgb,var(--hv) 60%,var(--bg));border-radius:6px;font-size:11px;color:var(--fg)}
 .af span{max-width:116px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:var(--fg)}
 .af button{background:transparent;color:var(--mu);border:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0}
 .af-open{min-width:18px;max-width:44px;height:20px;font-size:10px;font-weight:600;color:var(--ac);letter-spacing:.02em}
-.af-open img{display:block;width:28px;height:20px;border-radius:2px;object-fit:cover}
+.af-open img{display:block;width:28px;height:20px;border-radius:4px;object-fit:cover}
 .af-open:disabled{opacity:.85;cursor:default}
-.af-remove{width:18px;height:18px;border-radius:3px;font-size:14px;line-height:1;transition:background-color .1s ease,color .1s ease}
+.af-remove{width:18px;height:18px;border-radius:5px;font-size:14px;line-height:1;transition:background-color .1s ease,color .1s ease}
 .af-remove:hover{background:color-mix(in srgb,var(--fg) 10%,transparent);color:#f14c4c}
 #pTargets{display:none}#m.convert-mode #pTitle,#m.convert-mode #bSave{display:none}
 #m.convert-mode .ef-hint{display:none}
@@ -456,11 +456,11 @@ transition:transform .21s cubic-bezier(.16,1,.3,1),opacity .14s cubic-bezier(.2,
 #m.convert-mode .ef-label{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--mu)}
 .ef-label{display:none}
 #m.convert-mode #pTargets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-#m.convert-mode #pTargets button{justify-content:center;min-width:0;height:30px;padding:0 8px;gap:5px;border:1px solid var(--bd);background:color-mix(in srgb,var(--hv) 45%,var(--bg));border-radius:5px;font-size:11.5px;font-weight:500}
+#m.convert-mode #pTargets button{justify-content:center;min-width:0;height:30px;padding:0 8px;gap:5px;border:1px solid var(--bd);background:color-mix(in srgb,var(--hv) 45%,var(--bg));border-radius:6px;font-size:11.5px;font-weight:500}
 #m.convert-mode #pTargets button svg{width:13.5px;height:13.5px;fill:none;stroke:var(--mu);stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round;flex:none;transition:stroke .12s ease}
-#m.convert-mode #pTargets button:hover{border-color:var(--ac);background:color-mix(in srgb,var(--ac) 12%,var(--bg));color:var(--fg)}
+#m.convert-mode #pTargets button:hover{border-color:color-mix(in srgb,var(--ac) 45%,var(--bd));background:color-mix(in srgb,var(--ac) 12%,var(--bg));color:var(--fg)}
 #m.convert-mode #pTargets button:hover svg{stroke:var(--ac)}
-#pLight{padding:5px;max-width:92%;max-height:88%;border:1px solid var(--bd);background:var(--bg);border-radius:5px}#pLight::backdrop{background:rgba(20,27,31,.55)}#pZoom{display:block;max-width:100%;max-height:265px;object-fit:contain}
+#pLight{padding:6px;max-width:92%;max-height:88%;border:1px solid var(--bd);background:var(--bg);border-radius:8px}#pLight::backdrop{background:rgba(20,27,31,.55)}#pZoom{display:block;max-width:100%;max-height:265px;object-fit:contain}
 #lvMsg:not(:empty){padding:3px 8px;color:var(--fg);font-size:11px}#ed button:disabled{opacity:.55}
 #m.stage{transform:translate3d(var(--mdx),var(--mdy),0) scale(.9)!important;opacity:0!important;transition:none!important}
 #m.closing{transform:translate3d(var(--mdx),var(--mdy),0) scale(.92)!important;opacity:0!important;pointer-events:none!important;transition:transform .14s cubic-bezier(.32,0,.67,0),opacity .12s ease-in!important}
@@ -479,10 +479,10 @@ transition:transform .21s cubic-bezier(.16,1,.3,1),opacity .14s cubic-bezier(.2,
 .i.sw-item.on svg{stroke:var(--ac)}
 .i.sw-item.on .oc-sw{background:var(--ac);border-color:var(--ac)}
 .i.sw-item.on .oc-sw::before{transform:translateX(12px);background:#ffffff}
-.i .tag{flex:none;font-size:10px;line-height:14px;padding:0 4px;border-radius:2px;border:1px solid var(--bd);color:var(--mu)}
+.i .tag{flex:none;font-size:10px;line-height:15px;padding:0 5px;border-radius:6px;border:1px solid var(--bd);color:var(--mu)}
 .i.copied{color:var(--ac);background:color-mix(in srgb,var(--ac) 10%,transparent)}
 .i.copied svg{stroke:var(--ac)}
-.i .del{width:20px;height:20px;border:0;background:none;color:var(--mu);border-radius:3px;display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:pointer;flex:none;opacity:0;pointer-events:none;transition:opacity .1s ease,background-color .1s ease,color .1s ease}
+.i .del{width:20px;height:20px;border:0;background:none;color:var(--mu);border-radius:5px;display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:pointer;flex:none;opacity:0;pointer-events:none;transition:opacity .1s ease,background-color .1s ease,color .1s ease}
 .i .del svg{width:13px;height:13px;stroke:currentColor}
 .i:hover .del{opacity:1;pointer-events:auto}
 .i .del:hover{background:color-mix(in srgb,var(--fg) 12%,transparent);color:#f14c4c}
@@ -504,27 +504,27 @@ transition:transform .21s cubic-bezier(.16,1,.3,1),opacity .14s cubic-bezier(.2,
 .eh{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid color-mix(in srgb,var(--bd) 80%,transparent);background:color-mix(in srgb,var(--hv) 42%,var(--bg))}
 .eh .et{flex:1;min-width:0;font-size:12.5px;font-weight:600;letter-spacing:.01em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .eb{display:flex;flex-direction:column;gap:8px;padding:10px 12px}
-.ic-btn{width:24px;height:24px;border:0;background:none;color:var(--mu);border-radius:4px;display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:pointer;flex:none;transition:background-color .1s ease,color .1s ease}
+.ic-btn{width:24px;height:24px;border:0;background:none;color:var(--mu);border-radius:6px;display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:pointer;flex:none;transition:background-color .1s ease,color .1s ease}
 .ic-btn:hover{background:var(--hv);color:var(--fg)}
 .ic-btn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round}
-.eh .paste-btn{display:inline-flex;align-items:center;gap:4px;height:24px;border:1px solid transparent;background:transparent;color:var(--mu);border-radius:4px;padding:0 7px;font:11.5px inherit;cursor:pointer;transition:background-color .1s ease,border-color .1s ease,color .1s ease,transform .08s ease}
+.eh .paste-btn{display:inline-flex;align-items:center;gap:4px;height:24px;border:1px solid transparent;background:transparent;color:var(--mu);border-radius:6px;padding:0 7px;font:11.5px inherit;cursor:pointer;transition:background-color .1s ease,border-color .1s ease,color .1s ease,transform .08s ease}
 .eh .paste-btn svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .eh .paste-btn:hover{background:color-mix(in srgb,var(--fg) 8%,transparent);border-color:color-mix(in srgb,var(--bd) 80%,transparent);color:var(--fg)}
-.ef button{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:28px;border:1px solid var(--inpBd);background:transparent;color:var(--fg);border-radius:5px;padding:0 12px;font:12px inherit;cursor:pointer;transition:background-color .12s ease,border-color .12s ease,color .12s ease,transform .08s ease}
+.ef button{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:28px;border:1px solid var(--inpBd);background:transparent;color:var(--fg);border-radius:6px;padding:0 12px;font:12px inherit;cursor:pointer;transition:background-color .12s ease,border-color .12s ease,color .12s ease,transform .08s ease}
 .ef button svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.45;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .ef button:hover{background:var(--hv)}
 .eh .paste-btn:active,.ef button:active{transform:scale(.97)}
 .ef button.pri{background:var(--ac);border-color:var(--ac);color:#ffffff;font-weight:500}
 .ef button.pri:hover{filter:brightness(1.08)}
-#pTitle,#pBody{width:100%;border:1px solid var(--inpBd);background:var(--inp);color:var(--fg);border-radius:5px;font:12px/1.5 inherit;outline:none;user-select:text;-webkit-user-select:text;transition:border-color .12s ease,box-shadow .12s ease}
+#pTitle,#pBody{width:100%;border:1px solid var(--inpBd);background:var(--inp);color:var(--fg);border-radius:6px;font:12px/1.5 inherit;outline:none;user-select:text;-webkit-user-select:text;transition:border-color .12s ease,background-color .12s ease}
 #pTitle{height:30px;padding:0 10px}
 #pBody{height:122px;padding:8px 10px;resize:none}
-#pTitle:focus,#pBody:focus{border-color:var(--ac);box-shadow:0 0 0 1px color-mix(in srgb,var(--ac) 35%,transparent)}
+#pTitle:focus,#pBody:focus{border-color:color-mix(in srgb,var(--fg) 22%,var(--inpBd));box-shadow:none}
 #pTitle::placeholder,#pBody::placeholder{color:var(--mu);opacity:.72}
 .ef{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-top:1px solid color-mix(in srgb,var(--bd) 75%,transparent);background:color-mix(in srgb,var(--hv) 26%,var(--bg))}
 .ef-hint{font-size:11px;color:var(--mu);opacity:.82;white-space:nowrap}
 .ef-acts{display:flex;align-items:center;gap:6px;margin-left:auto}
-#lv .i:focus-visible,.ic-btn:focus-visible,.ef button:focus-visible{outline:1px solid var(--ac);outline-offset:-1px;background:var(--hv)}
+#lv .i:focus-visible,.ic-btn:focus-visible,.ef button:focus-visible{outline:1px solid color-mix(in srgb,var(--fg) 22%,transparent);outline-offset:-1px;background:var(--hv)}
 .i:focus-within .del{opacity:1;pointer-events:auto}
 #pMsg{font-size:11px;line-height:1.4;color:#f14c4c;word-break:break-word}
 #pMsg:empty{display:none}

@@ -161,7 +161,7 @@ var MainThreadWebviewPanels = class extends Disposable {
       return;
     }
     const extViewType = this.webviewPanelViewType.toExternal(webview.viewType) ?? "";
-    const targetGroup = /^allde\.(tools|commands|attachContext|providers|skills|plugins|themes|subagents)$/.test(extViewType) ? -4 /* MODAL_GROUP */ : this.getTargetGroupFromShowOptions(showOptions);
+    const targetGroup = /^allde\.(tools|commands|attachContext|providers|skills|plugins|themes|subagents|software)$/.test(extViewType) ? -4 /* MODAL_GROUP */ : this.getTargetGroupFromShowOptions(showOptions);
     this._webviewWorkbenchService.revealWebview(webview, targetGroup, !!showOptions.preserveFocus);
   }
   getTargetGroupFromShowOptions(showOptions) {

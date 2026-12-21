@@ -1,14 +1,14 @@
 /* Web-only remote viewer, shared between the workbench and lite shell. */
 .allde-dc {
-	--dc-bg: var(--vscode-editor-background, #181818);
-	--dc-panel: var(--vscode-editorWidget-background, #252526);
-	--dc-fg: var(--vscode-foreground, #ccc);
-	--dc-muted: var(--vscode-descriptionForeground, #a4a4a4);
-	--dc-border: var(--vscode-panel-border, rgba(128,128,128,.26));
-	--dc-hover: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,.18));
+	--dc-bg: var(--vscode-editor-background, #0b0d12);
+	--dc-panel: var(--vscode-editorWidget-background, #161a24);
+	--dc-fg: var(--vscode-foreground, #e6eaf2);
+	--dc-muted: var(--vscode-descriptionForeground, #9aa3b5);
+	--dc-border: var(--vscode-panel-border, rgba(128,128,128,.22));
+	--dc-hover: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,.16));
 	--dc-blue: var(--vscode-textLink-foreground, #4daafc);
-	--dc-focus: var(--vscode-focusBorder, #0078d4);
-	--dc-bar-height: 40px;
+	--dc-focus: var(--vscode-focusBorder, #2f81f7);
+	--dc-bar-height: 38px;
 	container: desk / inline-size;
 	min-inline-size: 0;
 	isolation: isolate;
@@ -19,8 +19,8 @@
 	inset: var(--dc-y) auto auto var(--dc-x); width: var(--dc-w); height: var(--dc-h); box-sizing: border-box;
 }
 .allde-dc.dc-placed:not(:fullscreen) {
-	position: fixed; z-index: 980; border: 1px solid var(--dc-border); border-radius: 6px;
-	box-shadow: 0 6px 24px var(--vscode-widget-shadow, #0006);
+	position: fixed; z-index: 980; border: 1px solid var(--dc-border); border-radius: 12px;
+	box-shadow: 0 12px 34px var(--vscode-widget-shadow, rgba(0,0,0,.38));
 }
 .allde-dc:fullscreen { width: 100%; height: 100%; }
 .allde-dc .dc-info, .allde-dc .dc-chat-title { cursor: move; touch-action: none; user-select: none; }
@@ -67,9 +67,9 @@
 .allde-dc .dc-input-tools { border-inline: 1px solid var(--dc-border); padding: 0 7px; margin: 0 4px; }
 .allde-dc :is(.dc-bar,.dc-popup,.dc-dock) button {
 	box-sizing: border-box; appearance: none; display: inline-flex; align-items: center; justify-content: center;
-	gap: 5px; height: 28px; min-width: 28px; flex: none; margin: 0; padding: 0 6px; font: inherit;
+	gap: 5px; height: 26px; min-width: 26px; flex: none; margin: 0; padding: 0 6px; font: inherit;
 	white-space: nowrap; color: var(--dc-fg); cursor: pointer; background: transparent;
-	border: 1px solid transparent; border-radius: 4px; box-shadow: none;
+	border: 1px solid transparent; border-radius: 6px; box-shadow: none; transition: background-color 90ms ease, color 90ms ease;
 }
 .allde-dc :is(.dc-bar,.dc-dock,.dc-popup) button:is([aria-pressed=true],[aria-expanded=true],.dc-special) {
 	color: var(--dc-blue); background: color-mix(in srgb, var(--dc-blue) 13%, transparent);
@@ -77,21 +77,21 @@
 .allde-dc :is(.dc-bar,.dc-dock,.dc-popup) button:not(:disabled):hover { background: var(--dc-hover); }
 .allde-dc :is(.dc-bar,.dc-dock,.dc-popup) button:disabled { opacity: .4; cursor: default; }
 .allde-dc :is(.dc-bar,.dc-dock,.dc-popup) :is(button,select,input):focus-visible,
-.allde-dc :is(.oc-ws-desk-stage,.oc-desk-stage):focus-visible { outline: 1px solid var(--dc-focus); outline-offset: -1px; }
+.allde-dc :is(.oc-ws-desk-stage,.oc-desk-stage):focus-visible { outline: 1px solid color-mix(in srgb, var(--dc-fg) 22%, transparent); outline-offset: -1px; }
 .allde-dc .dc-backdrop { position: absolute; inset: var(--dc-bar-height) 0 0; z-index: 2; }
 .allde-dc .dc-popup {
 	position: absolute; right: 8px; top: calc(var(--dc-bar-height) + 4px); z-index: 3;
 	width: min(300px, 100% - 16px); max-height: calc(100% - var(--dc-bar-height) - 12px);
 	overflow: auto; padding: 12px; background: var(--dc-panel); border: 1px solid var(--dc-border);
-	border-radius: 6px; box-shadow: 0 4px 16px var(--vscode-widget-shadow, #0004);
+	border-radius: 10px; box-shadow: 0 12px 32px var(--vscode-widget-shadow, rgba(0,0,0,.35));
 }
 .allde-dc .dc-heading { display: block; margin-bottom: 8px; color: var(--dc-muted); font-size: 11px; font-weight: 500; }
 .allde-dc .dc-field { position: relative; display: grid; grid-template-columns: 66px minmax(0,1fr); align-items: center; margin-top: 8px; }
 .allde-dc .dc-field svg { position: absolute; right: 5px; width: 14px; }
 .allde-dc .dc-select, .allde-dc .dc-input {
 	box-sizing: border-box; min-width: 0; width: 100%; height: 29px; margin: 0; padding: 0 8px;
-	font: inherit; background: var(--vscode-input-background, #313131); color: var(--vscode-input-foreground, var(--dc-fg));
-	border-radius: 3px; border: 1px solid var(--vscode-input-border, var(--dc-border));
+	font: inherit; background: var(--vscode-input-background, color-mix(in srgb, var(--dc-fg) 5%, var(--dc-bg))); color: var(--vscode-input-foreground, var(--dc-fg));
+	border-radius: 6px; border: 1px solid var(--vscode-input-border, var(--dc-border));
 }
 .allde-dc .dc-select { appearance: none; padding-right: 23px; cursor: pointer; text-overflow: ellipsis; }
 .allde-dc .dc-settings .dc-tools { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--dc-border); justify-content: space-around; }
@@ -109,7 +109,7 @@
 .allde-dc .dc-row button:has(.dc-caption):not([aria-pressed]) { color: var(--dc-blue); }
 .allde-dc .dc-feedback:not(:empty) {
 	position: absolute; bottom: calc(100% + 13px); right: 0; padding: 5px 10px; max-width: 100%;
-	color: var(--dc-fg); background: var(--dc-panel); border-radius: 4px; border: 1px solid var(--dc-border);
+	color: var(--dc-fg); background: var(--dc-panel); border-radius: 6px; border: 1px solid var(--dc-border);
 }
 @container desk (max-width: 740px) {
 	.allde-dc .dc-meta, .allde-dc .dc-bar .dc-caption, .allde-dc .dc-title { display: none; }
@@ -135,7 +135,7 @@
 .allde-dc .dc-region > canvas { position: absolute; cursor: crosshair; touch-action: none; }
 .allde-dc .dc-region-box { pointer-events: none; position: absolute; outline: 1px solid var(--dc-focus); box-shadow: 0 0 0 100vmax #0007; }
 .allde-dc .dc-region-tip, .allde-dc .dc-region-cancel, .allde-dc .dc-region-box:before {
-	position: absolute; padding: 5px 9px; color: var(--dc-fg); background: var(--dc-panel); border: 1px solid var(--dc-border); border-radius: 4px; font: 12px/1.45 system-ui;
+	position: absolute; padding: 5px 9px; color: var(--dc-fg); background: var(--dc-panel); border: 1px solid var(--dc-border); border-radius: 6px; font: 12px/1.45 system-ui;
 }
 .allde-dc .dc-region-tip { left: 50%; top: 10px; transform: translateX(-50%); pointer-events: none; }
 .allde-dc .dc-region-cancel { right: 10px; bottom: 10px; cursor: pointer; }
@@ -220,13 +220,13 @@
 .allde-dc .dc-cap-tx { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 
 .allde-dc .dc-ball-menu {
-	position: absolute; z-index: 44; width: 224px; padding: 4px; border-radius: 6px;
+	position: absolute; z-index: 44; width: 224px; padding: 4px; border-radius: 10px;
 	background: var(--dc-panel); color: var(--dc-fg); border: 1px solid var(--dc-border);
-	box-shadow: 0 8px 24px rgba(0,0,0,.44); user-select: none;
+	box-shadow: 0 10px 28px rgba(0,0,0,.44); user-select: none;
 	font: 12.5px/1.4 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
 }
 .allde-dc .dc-bm-item {
-	display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: 4px;
+	display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: 6px;
 	cursor: pointer; min-width: 0; transition: background-color .1s ease, color .1s ease;
 }
 .allde-dc .dc-bm-item:hover { background: var(--dc-hover); }
@@ -286,8 +286,8 @@
 .allde-dc .dc-detail { white-space: pre-wrap; margin: 4px 0; color: var(--dc-muted); }
 .allde-dc .dc-choices { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .allde-dc .dc-choices button { width: auto; height: auto; min-height: 26px; white-space: normal; }
-.allde-dc .dc-composer { flex: none; margin: 8px 12px 14px; padding: 5px 6px; background: var(--vscode-input-background, var(--dc-panel)); border: 1px solid var(--vscode-input-border, var(--dc-border)); border-radius: 8px; }
-.allde-dc .dc-composer:focus-within { border-color: var(--dc-focus); }
+.allde-dc .dc-composer { flex: none; margin: 8px 12px 14px; padding: 5px 6px; background: var(--vscode-input-background, var(--dc-panel)); border: 1px solid var(--vscode-input-border, var(--dc-border)); border-radius: 8px; transition: border-color 110ms ease; }
+.allde-dc .dc-composer:focus-within { border-color: color-mix(in srgb, var(--dc-fg) 22%, var(--dc-border)); }
 .allde-dc .dc-chat-footer { gap: 1px; padding-top: 2px; }
 .allde-dc .dc-chat-footer button { padding: 0 4px; }
 .allde-dc .dc-chat-footer .dc-submit { margin-left: auto; border-radius: 6px; }
@@ -297,8 +297,8 @@
 .allde-dc .dc-attachment img { width: 50px; height: 34px; object-fit: contain; }
 .allde-dc .dc-config { max-height: 36%; overflow: auto; margin: 0 12px; }
 .allde-dc .dc-config .dc-field { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 5px; overflow-wrap: anywhere; }
-.allde-dc .dc-model, .allde-dc .dc-free, .allde-dc .dc-prompt {
-	font: inherit; color: var(--vscode-input-foreground, var(--dc-fg)); padding: 5px 7px; border-radius: 4px;
+.allde-dc .dc-model, .allde-dc .dc-free, .dc-prompt {
+	font: inherit; color: var(--vscode-input-foreground, var(--dc-fg)); padding: 5px 7px; border-radius: 6px;
 	background: var(--vscode-input-background, var(--dc-bg)); border: 1px solid var(--dc-border); box-sizing: border-box;
 }
 .allde-dc .dc-model { min-width: 0; max-width: 52%; text-overflow: ellipsis; padding: 4px; background: transparent; border: 0; cursor: pointer; }

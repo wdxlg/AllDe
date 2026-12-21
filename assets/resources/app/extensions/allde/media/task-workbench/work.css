@@ -70,8 +70,8 @@ h3 { font-size: 12px; font-weight: 600; line-height: 18px; color: var(--wk-fg-he
 .wk-section-title {
   font-size: var(--wk-fs-xs);
   font-weight: 600;
-  letter-spacing: .04em;
-  text-transform: uppercase;
+  letter-spacing: .02em;
+  text-transform: none;
   color: var(--wk-muted);
   line-height: 16px;
   display: flex;

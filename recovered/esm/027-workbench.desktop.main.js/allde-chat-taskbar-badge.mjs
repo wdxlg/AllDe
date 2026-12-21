@@ -23,6 +23,7 @@ import { IChatWidgetService } from "./module-0981.mjs";
 import { IChatService } from "./module-0972.mjs";
 import { CommandsRegistry, ICommandService } from "./module-0087.mjs";
 import { IHostService } from "./module-1117.mjs";
+import { ensureAllDeBridgeStyles } from "./allde-workbench-bridge.mjs";
 import { IEditorService } from "./module-0934.mjs";
 
 // ChatSessionStatus: 0 Failed, 1 Completed, 2 InProgress, 3 NeedsInput
@@ -495,50 +496,62 @@ var LIST_TINT_CSS = `
 .monaco-workbench .part.editor > .content .editor-group-container > .title.single-tab .title-label:has(.single-tab.oc-session-state-yellow) { --oc-tab-state-color: #e2b93d; }
 .monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab:has(> .tab-label.oc-session-state-green),
 .monaco-workbench .part.editor > .content .editor-group-container > .title.single-tab .title-label:has(.single-tab.oc-session-state-green) { --oc-tab-state-color: #3fb950; }
-.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab:not(.active):not(.selected):has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green, > .tab-label.oc-session-running) {
+.monaco-workbench:not(.modern-ui-tabs) .part.editor > .content .editor-group-container > .title .tabs-container > .tab:not(.active):not(.selected):has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green, > .tab-label.oc-session-running) {
   background-image: linear-gradient(180deg, color-mix(in srgb, var(--oc-tab-state-color) 8%, transparent) 0%, color-mix(in srgb, var(--oc-tab-state-color) 15%, transparent) 100%) !important;
   box-shadow: inset 0 -2px 0 0 color-mix(in srgb, var(--oc-tab-state-color) 65%, transparent) !important;
 }
-.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab:not(.active):not(.selected):hover:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green, > .tab-label.oc-session-running) {
+.monaco-workbench:not(.modern-ui-tabs) .part.editor > .content .editor-group-container > .title .tabs-container > .tab:not(.active):not(.selected):hover:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green, > .tab-label.oc-session-running) {
   background-image: linear-gradient(180deg, color-mix(in srgb, var(--oc-tab-state-color) 13%, transparent) 0%, color-mix(in srgb, var(--oc-tab-state-color) 22%, transparent) 100%) !important;
   box-shadow: inset 0 -2px 0 0 color-mix(in srgb, var(--oc-tab-state-color) 80%, transparent) !important;
 }
-.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab.selected:not(.active):has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green, > .tab-label.oc-session-running) {
+.monaco-workbench:not(.modern-ui-tabs) .part.editor > .content .editor-group-container > .title .tabs-container > .tab.selected:not(.active):has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green, > .tab-label.oc-session-running) {
   --tab-border-top-color: var(--oc-tab-state-color) !important;
   background-image: linear-gradient(180deg, color-mix(in srgb, var(--oc-tab-state-color) 14%, transparent) 0%, color-mix(in srgb, var(--oc-tab-state-color) 10%, transparent) 100%) !important;
   box-shadow: inset 0 -2px 0 0 color-mix(in srgb, var(--oc-tab-state-color) 85%, transparent) !important;
 }
-.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab.active:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green, > .tab-label.oc-session-running) {
+.monaco-workbench:not(.modern-ui-tabs) .part.editor > .content .editor-group-container > .title .tabs-container > .tab.active:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green, > .tab-label.oc-session-running) {
   --tab-border-top-color: var(--oc-tab-state-color) !important;
   --tab-border-bottom-color: transparent !important;
   background-image: linear-gradient(180deg, color-mix(in srgb, var(--oc-tab-state-color) 20%, transparent) 0%, color-mix(in srgb, var(--oc-tab-state-color) 8%, transparent) 100%) !important;
   box-shadow: inset 0 2px 0 0 var(--oc-tab-state-color) !important;
 }
-.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab.active:hover:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green, > .tab-label.oc-session-running) {
+.monaco-workbench:not(.modern-ui-tabs) .part.editor > .content .editor-group-container > .title .tabs-container > .tab.active:hover:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green, > .tab-label.oc-session-running) {
   background-image: linear-gradient(180deg, color-mix(in srgb, var(--oc-tab-state-color) 24%, transparent) 0%, color-mix(in srgb, var(--oc-tab-state-color) 11%, transparent) 100%) !important;
 }
-.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab.active.tab-border-top:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green, > .tab-label.oc-session-running) > .tab-border-top-container {
+.monaco-workbench:not(.modern-ui-tabs) .part.editor > .content .editor-group-container > .title .tabs-container > .tab.active.tab-border-top:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green, > .tab-label.oc-session-running) > .tab-border-top-container {
   background-color: var(--oc-tab-state-color) !important;
   height: 2px !important;
 }
-.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab.active.tab-border-bottom:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green, > .tab-label.oc-session-running) > .tab-border-bottom-container {
+.monaco-workbench:not(.modern-ui-tabs) .part.editor > .content .editor-group-container > .title .tabs-container > .tab.active.tab-border-bottom:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green, > .tab-label.oc-session-running) > .tab-border-bottom-container {
   display: none !important;
 }
 .modern-ui-tabs.monaco-workbench:not(:is(.hc-black, .hc-light)) .part.editor .tabs-container > .tab:not(.active):not(.selected):has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green, > .tab-label.oc-session-running) > .tab-fill {
-  background-image: linear-gradient(180deg, color-mix(in srgb, var(--oc-tab-state-color) 10%, transparent) 0%, color-mix(in srgb, var(--oc-tab-state-color) 16%, transparent) 100%) !important;
-  border-bottom: 2px solid color-mix(in srgb, var(--oc-tab-state-color) 70%, transparent) !important;
+  background-image: linear-gradient(180deg, color-mix(in srgb, var(--oc-tab-state-color) 9%, transparent) 0%, color-mix(in srgb, var(--oc-tab-state-color) 15%, transparent) 100%) !important;
+  box-shadow: inset 0 -1.5px 0 0 color-mix(in srgb, var(--oc-tab-state-color) 65%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--oc-tab-state-color) 22%, transparent) !important;
 }
 .modern-ui-tabs.monaco-workbench:not(:is(.hc-black, .hc-light)) .part.editor .tabs-container > .tab:not(.active):not(.selected):hover:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green, > .tab-label.oc-session-running) > .tab-fill {
-  background-image: linear-gradient(180deg, color-mix(in srgb, var(--oc-tab-state-color) 14%, transparent) 0%, color-mix(in srgb, var(--oc-tab-state-color) 22%, transparent) 100%) !important;
-  border-bottom: 2px solid color-mix(in srgb, var(--oc-tab-state-color) 85%, transparent) !important;
+  background-image: linear-gradient(180deg, color-mix(in srgb, var(--oc-tab-state-color) 13%, transparent) 0%, color-mix(in srgb, var(--oc-tab-state-color) 21%, transparent) 100%) !important;
+  box-shadow: inset 0 -1.5px 0 0 color-mix(in srgb, var(--oc-tab-state-color) 82%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--oc-tab-state-color) 32%, transparent) !important;
 }
 .modern-ui-tabs.monaco-workbench:not(:is(.hc-black, .hc-light)) .part.editor .tabs-container > .tab.selected:not(.active):has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green, > .tab-label.oc-session-running) > .tab-fill {
   background-image: linear-gradient(180deg, color-mix(in srgb, var(--oc-tab-state-color) 14%, transparent) 0%, color-mix(in srgb, var(--oc-tab-state-color) 10%, transparent) 100%) !important;
-  border-bottom: 2px solid color-mix(in srgb, var(--oc-tab-state-color) 85%, transparent) !important;
+  box-shadow: inset 0 -1.5px 0 0 color-mix(in srgb, var(--oc-tab-state-color) 82%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--oc-tab-state-color) 28%, transparent) !important;
 }
 .modern-ui-tabs.monaco-workbench:not(:is(.hc-black, .hc-light)) .part.editor .tabs-container > .tab.active:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green, > .tab-label.oc-session-running) > .tab-fill {
-  background-image: linear-gradient(180deg, color-mix(in srgb, var(--oc-tab-state-color) 20%, transparent) 0%, color-mix(in srgb, var(--oc-tab-state-color) 9%, transparent) 100%) !important;
-  border-top: 2px solid var(--oc-tab-state-color) !important;
+  background-image: linear-gradient(180deg, color-mix(in srgb, var(--oc-tab-state-color) 19%, transparent) 0%, color-mix(in srgb, var(--oc-tab-state-color) 8%, transparent) 100%) !important;
+  box-shadow: inset 0 1.5px 0 0 var(--oc-tab-state-color), inset 0 0 0 1px color-mix(in srgb, var(--oc-tab-state-color) 28%, transparent), 0 2px 6px rgba(0, 0, 0, 0.2) !important;
+}
+.modern-ui-tabs.monaco-workbench:not(:is(.hc-black, .hc-light)) .part.editor .tabs-container > .tab.active:hover:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green, > .tab-label.oc-session-running) > .tab-fill {
+  background-image: linear-gradient(180deg, color-mix(in srgb, var(--oc-tab-state-color) 23%, transparent) 0%, color-mix(in srgb, var(--oc-tab-state-color) 11%, transparent) 100%) !important;
+}
+.modern-ui-tabs.monaco-workbench:not(:is(.hc-black, .hc-light)) .part.editor > .content .editor-group-container > .title .tabs-container > .tab:is(.sizing-fit:not(.sticky-compact):not(.sticky-shrink), :has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green, > .tab-label.oc-session-running)):hover > .tab-actions,
+.modern-ui-tabs.monaco-workbench:not(:is(.hc-black, .hc-light)) .part.editor > .content .editor-group-container > .title .tabs-container > .tab:is(.sizing-fit:not(.sticky-compact):not(.sticky-shrink), :has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green, > .tab-label.oc-session-running)) > .tab-actions:focus-within {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+.modern-ui-tabs.monaco-workbench:not(:is(.hc-black, .hc-light)) .part.editor > .content .editor-group-container > .title .tabs-container > .tab:is(.sizing-fit:not(.sticky-compact):not(.sticky-shrink), :has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green, > .tab-label.oc-session-running)):hover > .tab-actions::before,
+.modern-ui-tabs.monaco-workbench:not(:is(.hc-black, .hc-light)) .part.editor > .content .editor-group-container > .title .tabs-container > .tab:is(.sizing-fit:not(.sticky-compact):not(.sticky-shrink), :has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green, > .tab-label.oc-session-running)) > .tab-actions:focus-within::before {
+  display: none !important;
 }
 .monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green) > .tab-label::before {
   color: var(--oc-tab-state-color) !important;
@@ -775,7 +788,9 @@ function selectReplyTasksForTurn({ sessKey, requestId, snapTasks, replyArchive, 
 
 function installListTintStyle(doc = mainWindow.document) {
   safeCall(() => {
-    if (!doc || doc.getElementById("oc-session-state-tint")) return;
+    if (!doc) return;
+    ensureAllDeBridgeStyles(doc);
+    if (doc.getElementById("oc-session-state-tint")) return;
     const style = doc.createElement("style");
     style.id = "oc-session-state-tint";
     style.textContent = LIST_TINT_CSS;

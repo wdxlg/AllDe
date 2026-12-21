@@ -138,8 +138,8 @@ html body.tc-body #page-chat .tc-convs {
   border-right: 1px solid var(--vscode-sideBar-border, var(--nc-pline));
 }
 html body.tc-body #page-chat :is(.tc-convs-head, .tc-conv-sep) {
-  display: block; height: 22px; line-height: 22px; margin: 0; padding: 0 12px; font-size: 11px; font-weight: 700; letter-spacing: 0;
-  text-transform: uppercase; color: var(--vscode-sideBarSectionHeader-foreground, var(--nc-fg)); background: transparent;
+  display: block; height: 22px; line-height: 22px; margin: 0; padding: 0 12px; font-size: 11px; font-weight: 600; letter-spacing: .01em;
+  text-transform: none; color: var(--vscode-sideBarSectionHeader-foreground, var(--nc-fg)); background: transparent;
 }
 html body.tc-body #page-chat .tc-convs-head { margin-top: 4px; }
 html body.tc-body #page-chat .tc-conv-sep { margin-top: 8px; padding: 0 6px; }
@@ -637,44 +637,52 @@ html body.tc-body.oc-rd .tc-mpanel-empty .tc-off-icon::before {
    页头：一行视图标题栏
    ===================================================================== */
 html body.tc-body.oc-rd .tc-head {
-  height: 35px; min-height: 35px; padding: 0 8px 0 12px; gap: 8px; display: flex; align-items: center;
-  background: var(--vscode-editor-background); border-bottom: 1px solid var(--rd-pline);
+  height: 38px; min-height: 38px; padding: 0 12px 0 16px; gap: 10px; display: flex; align-items: center;
+  background: var(--vscode-editor-background); border-bottom: 1px solid var(--ad-line-subtle, color-mix(in srgb, var(--vscode-foreground) 7%, transparent));
 }
 html body.tc-body.oc-rd .tc-head h1 {
-  display: inline-flex; align-items: center; gap: 6px; margin: 0 4px 0 0; font-size: 11px; font-weight: 700; text-transform: uppercase;
-  color: var(--vscode-sideBarTitle-foreground, var(--vscode-foreground)); white-space: nowrap; letter-spacing: .02em;
+  display: inline-flex; align-items: center; gap: 7px; margin: 0; padding-right: 10px;
+  border-right: 1px solid var(--ad-line-subtle, color-mix(in srgb, var(--vscode-foreground) 7%, transparent));
+  font-size: 13px; font-weight: 600; text-transform: none;
+  color: var(--vscode-sideBarTitle-foreground, var(--vscode-foreground)); white-space: nowrap; letter-spacing: .01em;
 }
-html body.tc-body.oc-rd .tc-head h1::before { --ci: var(--ci-organization); color: var(--rd-icon); }
-/* 分段标签（同原生任务栏 进行中 / 未完成 / 已完成） */
+html body.tc-body.oc-rd .tc-head h1::before { --ci: var(--ci-organization); color: var(--rd-icon); width: 14px; height: 14px; -webkit-mask-size: 14px 14px; mask-size: 14px 14px; }
+/* 内联圆头下划线标签（与工作/自动化/蓝图统一 38px 顶栏） */
 html body.tc-body.oc-rd .tc-head .tc-tabs {
-  display: flex; align-items: stretch; align-self: center; height: 24px; margin: 0; padding: 0; gap: 0; flex: none;
-  border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, rgba(128,128,128,.35))); border-radius: 4px; overflow: hidden; background: transparent;
+  display: inline-flex; align-items: stretch; align-self: stretch; height: 38px; margin: 0; padding: 0; gap: 2px; flex: none;
+  border: 0; border-radius: 0; overflow: visible; background: transparent;
 }
 html body.tc-body.oc-rd .tc-head .tc-tabs button {
-  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 22px; line-height: 22px; margin: 0; padding: 0 10px;
-  border: 0; border-left: 1px solid var(--vscode-input-border, var(--vscode-widget-border, rgba(128,128,128,.35))); border-radius: 0;
-  background: transparent !important; color: var(--vscode-foreground); font: 12px var(--vscode-font-family); text-transform: none; letter-spacing: 0; cursor: pointer;
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 38px; line-height: 38px; margin: 0; padding: 0 10px;
+  border: 0; border-radius: 0;
+  background: transparent !important; color: var(--rd-dim); font: 12px var(--vscode-font-family); font-weight: 500; text-transform: none; letter-spacing: 0; cursor: pointer;
+  transition: color 120ms ease;
 }
-html body.tc-body.oc-rd .tc-head .tc-tabs button:first-child { border-left: 0; }
-html body.tc-body.oc-rd .tc-head .tc-tabs button::after { display: none !important; }
-html body.tc-body.oc-rd .tc-head .tc-tabs button:hover { background: var(--rd-tbhover) !important; }
-html body.tc-body.oc-rd .tc-head .tc-tabs button[aria-selected=true] { background: var(--vscode-button-background) !important; color: var(--vscode-button-foreground); }
-html body.tc-body.oc-rd .tc-head .tc-tabs button::before { width: 14px; height: 14px; -webkit-mask-size: 14px 14px; mask-size: 14px 14px; opacity: .9; }
+html body.tc-body.oc-rd .tc-head .tc-tabs button::after {
+  display: block !important; content: ""; position: absolute; left: 8px; right: 8px; bottom: 0; height: 2px; border-radius: 999px;
+  background: var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder));
+  opacity: 0; transform: scaleX(.75);
+  transition: opacity 120ms ease, transform 150ms cubic-bezier(.16, 1, .3, 1);
+}
+html body.tc-body.oc-rd .tc-head .tc-tabs button:hover { background: transparent !important; color: var(--vscode-foreground) !important; }
+html body.tc-body.oc-rd .tc-head .tc-tabs button[aria-selected=true] { background: transparent !important; color: var(--vscode-foreground) !important; font-weight: 600; }
+html body.tc-body.oc-rd .tc-head .tc-tabs button[aria-selected=true]::after { opacity: 1; transform: scaleX(1); }
+html body.tc-body.oc-rd .tc-head .tc-tabs button::before { width: 13px; height: 13px; -webkit-mask-size: 13px 13px; mask-size: 13px 13px; opacity: .8; }
 html body.tc-body.oc-rd #tab-canvas::before { --ci: var(--ci-type-hierarchy-sub); }
 html body.tc-body.oc-rd #tab-members::before { --ci: var(--ci-account); }
 html body.tc-body.oc-rd #tab-chat::before { --ci: var(--ci-comment-discussion); }
 html body.tc-body.oc-rd #tab-activity::before { --ci: var(--ci-history); }
-html body.tc-body.oc-rd .tc-head .tc-tabs button[aria-selected=true] .tc-tab-badge { background: var(--vscode-button-foreground); color: var(--vscode-button-background); }
-html body.tc-body.oc-rd .tc-head .tc-tabs button[aria-selected=true] .tc-tab-dot { background: var(--vscode-button-foreground); }
+html body.tc-body.oc-rd .tc-head .tc-tabs button[aria-selected=true] .tc-tab-badge { background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+html body.tc-body.oc-rd .tc-head .tc-tabs button[aria-selected=true] .tc-tab-dot { background: var(--vscode-activityBarBadge-background, var(--vscode-focusBorder)); }
 /* 项目下拉：文件夹图标 + 名称（完整路径在悬停提示里） */
 html body.tc-body.oc-rd .tc-head .cv-proj {
-  position: relative; display: inline-flex; align-items: center; gap: 0; height: 24px; min-width: 0; margin-left: 4px; padding-left: 6px;
-  border-radius: 4px; color: var(--rd-icon);
+  position: relative; display: inline-flex; align-items: center; gap: 0; height: 26px; min-width: 0; margin-left: 4px; padding-left: 6px;
+  border-radius: 6px; color: var(--rd-icon);
 }
 html body.tc-body.oc-rd .tc-head .cv-proj::before { --ci: var(--ci-folder); width: 14px; height: 14px; -webkit-mask-size: 14px 14px; mask-size: 14px 14px; position: absolute; left: 6px; pointer-events: none; }
 html body.tc-body.oc-rd .tc-head .cv-proj-path { display: none !important; }
 html body.tc-body.oc-rd .tc-head select#workspace {
-  height: 24px; min-height: 24px; max-width: 180px; margin: 0 0 0 -6px; padding: 0 22px 0 24px; border-radius: 4px; cursor: pointer;
+  height: 26px; min-height: 26px; max-width: 180px; margin: 0 0 0 -6px; padding: 0 22px 0 24px; border-radius: 6px; cursor: pointer;
   font: 12px var(--vscode-font-family); color: var(--vscode-foreground);
   background: transparent; border: 1px solid transparent; -webkit-appearance: none; appearance: none;
 }
@@ -687,7 +695,7 @@ html body.tc-body.oc-rd .tc-head .cv-proj::after {
   -webkit-mask: var(--ci-chevron-down) center / 14px 14px no-repeat; mask: var(--ci-chevron-down) center / 14px 14px no-repeat;
 }
 html body.tc-body.oc-rd .tc-head select#workspace:hover { background-color: var(--rd-tbhover); }
-html body.tc-body.oc-rd .tc-head select#workspace:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+html body.tc-body.oc-rd .tc-head select#workspace:focus { outline: 1px solid var(--ad-line-hover, rgba(255,255,255,.18)); outline-offset: -1px; }
 html body.tc-body.oc-rd .tc-head select#workspace option { background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); }
 /* 图标按钮 */
 html body.tc-body.oc-rd .tc-head .tc-icon-btn {
@@ -724,7 +732,7 @@ html body.tc-body.oc-rd #page-chat .tc-convs {
 }
 html body.tc-body.oc-rd #page-chat :is(.tc-convs-head, .tc-conv-sep) {
   display: flex; align-items: center; height: 22px; min-height: 22px; margin: 0; padding: 0 12px; box-sizing: border-box;
-  font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .02em; color: var(--vscode-sideBarSectionHeader-foreground, var(--vscode-sideBarTitle-foreground, var(--vscode-foreground)));
+  font-size: 11px; font-weight: 600; text-transform: none; letter-spacing: .01em; color: var(--vscode-sideBarSectionHeader-foreground, var(--vscode-sideBarTitle-foreground, var(--vscode-foreground)));
   background: transparent; border: 0; justify-content: flex-start; text-align: left;
 }
 html body.tc-body.oc-rd #page-chat .tc-convs-head { height: 35px; min-height: 35px; }
@@ -1283,12 +1291,12 @@ html body.tc-body.oc-rd #page-canvas #cv-toolbar .cv-tsearch { flex: 0 1 150px; 
 @container (max-width: 900px) { html body.tc-body.oc-rd #page-canvas #cv-toolbar { left: auto; right: 16px; transform: none; max-width: calc(100% - 228px); } }
 @container (max-width: 460px) { html body.tc-body.oc-rd #page-canvas #cv-toolbar { max-width: calc(100% - 32px); } }
 
-/* hark-cvhead: 精简协作顶栏 */
-.tc-head>h1,.tc-head #refresh,.tc-head #add-workspace,.tc-head #tc-team-gear,.tc-head #cv-online{display:none!important}
+/* hark-cvhead: 统一 38px 协作顶栏（保留标题与右侧刷新/在线状态，隐藏冗余文件夹与齿轮） */
+.tc-head #add-workspace,.tc-head #tc-team-gear{display:none!important}
 .tc-head .cv-proj-path{max-width:22em}
 /* hark-cvhead-narrow: 窄屏顶栏能放一行就一行，放不下再折行，顶栏随之变高，不压画布 */
-html body.tc-body .tc-app>.tc-head{height:auto!important;min-height:35px!important;flex-wrap:wrap!important;row-gap:0!important}
-@media (max-width:600px){html body.tc-body .tc-app>.tc-head>.tc-tabs{order:0!important;flex:0 1 auto!important;flex-wrap:nowrap!important}}
+html body.tc-body .tc-app>.tc-head{height:auto!important;min-height:38px!important;flex-wrap:wrap!important;row-gap:0!important}
+@media (max-width:600px){html body.tc-body .tc-app>.tc-head>h1{display:none!important}html body.tc-body .tc-app>.tc-head>.tc-tabs{order:0!important;flex:0 1 auto!important;flex-wrap:nowrap!important}}
 
 /* =====================================================================
    collab-perm-20261126：输入框下方「工作区 / 权限」按钮（同原生 Chat 的 oc-input-session-chips），
@@ -1303,11 +1311,11 @@ html body.tc-body {
   --ci-folder-opened: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><path d="M38 84V171L55 141Q62 128 75.0 120.5Q88 113 104 113L223 112Q220 104 213.0 99.0Q206 94 197 94H131Q127 94 125 91L93 59Q90 56 86 56H66Q54 56 46.0 64.5Q38 73 38 84ZM133 262Q132 262 131 263H66Q46 262 32.5 248.5Q19 235 19 216V84Q19 65 32.5 51.5Q46 38 66 38H86Q98 37 106 46L135 75H197Q214 75 227.0 86.0Q240 97 243 113Q258 116 268.5 127.0Q279 138 281.0 153.5Q283 169 275 183L245 234Q238 247 225.0 254.5Q212 262 196 262ZM104 131Q93 131 84.5 136.0Q76 141 71 150L41 201Q36 211 38.0 220.5Q40 230 47.5 237.0Q55 244 66 244H196Q207 244 215.5 239.0Q224 234 229 225L259 173Q264 164 262.0 154.0Q260 144 252.5 137.5Q245 131 234 131Z"/></svg>');
 }
 html body.tc-body .tc-sess-chips { display: inline-flex; align-items: center; gap: 2px; flex: 0 1 auto; min-width: 0; overflow: hidden; margin-left: 2px; }
-html body.tc-body .tc-chip { display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; font: inherit; font-size: 12px; line-height: 22px; cursor: pointer; color: var(--vscode-descriptionForeground, #9d9d9d); white-space: nowrap; }
+html body.tc-body .tc-chip { display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; font: inherit; font-size: 12px; line-height: 22px; cursor: pointer; color: var(--vscode-descriptionForeground, #9d9d9d); white-space: nowrap; }
 html body.tc-body .tc-chip-ws { flex: 0 1 auto; max-width: 200px; overflow: hidden; }
 html body.tc-body .tc-chip-perm { flex: none; }
 html body.tc-body .tc-chip:hover, html body.tc-body .tc-chip.open { background: var(--vscode-toolbar-hoverBackground, rgba(90,93,94,.31)); color: var(--vscode-foreground, #cccccc); }
-html body.tc-body .tc-chip:focus-visible { outline: 1px solid var(--vscode-focusBorder, #007fd4); outline-offset: -1px; }
+html body.tc-body .tc-chip:focus-visible { outline: 1px solid var(--ad-line-hover, rgba(255,255,255,.18)); outline-offset: -1px; }
 html body.tc-body .tc-chip-label { overflow: hidden; text-overflow: ellipsis; }
 html body.tc-body .tc-chip-ico { flex: none; display: inline-block; width: 12px; height: 12px; background-color: currentColor; -webkit-mask: var(--ci) center / 12px 12px no-repeat; mask: var(--ci) center / 12px 12px no-repeat; }
 html body.tc-body .tc-chip-ico.sm { width: 11px; height: 11px; -webkit-mask-size: 11px 11px; mask-size: 11px 11px; }
@@ -1324,8 +1332,8 @@ html body.tc-body .ci-unlock { --ci: var(--ci-unlock); }
 html body.tc-body .ci-rocket { --ci: var(--ci-rocket); }
 html body.tc-body .ci-eye { --ci: var(--ci-eye); }
 /* 菜单：同 VS Code 自绘右键菜单 */
-html body.tc-body .tc-menu { position: fixed; z-index: 3000; min-width: 160px; max-width: 360px; max-height: calc(100vh - 8px); overflow-y: auto; padding: 4px 0; box-sizing: border-box; background: var(--vscode-menu-background, var(--vscode-editorWidget-background, #252526)); color: var(--vscode-menu-foreground, var(--vscode-foreground, #cccccc)); border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border, rgba(128,128,128,.35))); border-radius: 6px; box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0,0,0,.36)); font-family: var(--vscode-font-family, inherit); font-size: 13px; line-height: normal; outline: none; user-select: none; }
-html body.tc-body .tc-menu-item { display: flex; align-items: center; height: 24px; margin: 0 4px; padding: 0 8px 0 0; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+html body.tc-body .tc-menu { position: fixed; z-index: 3000; min-width: 160px; max-width: 360px; max-height: calc(100vh - 8px); overflow-y: auto; padding: 4px 0; box-sizing: border-box; background: var(--vscode-menu-background, var(--vscode-editorWidget-background, #191d27)); color: var(--vscode-menu-foreground, var(--vscode-foreground, #e6eaf2)); border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border, rgba(128,128,128,.22))); border-radius: 10px; box-shadow: 0 12px 32px var(--vscode-widget-shadow, rgba(0,0,0,.34)); font-family: var(--vscode-font-family, inherit); font-size: 13px; line-height: normal; outline: none; user-select: none; }
+html body.tc-body .tc-menu-item { display: flex; align-items: center; height: 26px; margin: 1px 5px; padding: 0 8px 0 0; border-radius: 6px; cursor: pointer; white-space: nowrap; }
 html body.tc-body .tc-menu-item.disabled { cursor: default; opacity: .55; }
 html body.tc-body .tc-menu-item:not(.disabled).focused, html body.tc-body .tc-menu-item.open { background: var(--vscode-menu-selectionBackground, var(--vscode-list-activeSelectionBackground, #04395e)); color: var(--vscode-menu-selectionForeground, var(--vscode-list-activeSelectionForeground, #ffffff)); }
 html body.tc-body .tc-menu-check { flex: none; width: 26px; height: 16px; }
@@ -1345,7 +1353,7 @@ html body.tc-body .tc-menu-act:disabled { opacity: .4; cursor: default; backgrou
 html body.tc-body .tc-menu-act.danger:not(:disabled):hover, html body.tc-body .tc-menu-act.armed { color: var(--vscode-errorForeground, #f48771); }
 html body.tc-body .tc-menu-act.armed { background: var(--vscode-inputValidation-errorBackground, rgba(90,29,29,.6)); }
 html body.tc-body .tc-menu-item .tc-menu-label { flex: 1 1 auto; }
-html body.tc-body .tc-menu-rename { flex: 1 1 auto; min-width: 120px; height: 20px; box-sizing: border-box; padding: 0 6px; font: inherit; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-focusBorder, #007fd4); border-radius: 3px; outline: none; }
+html body.tc-body .tc-menu-rename { flex: 1 1 auto; min-width: 120px; height: 22px; box-sizing: border-box; padding: 0 6px; font: inherit; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--ad-line-hover, rgba(255,255,255,.22)); border-radius: 5px; outline: none; }
 html body.tc-body .tc-team-gear { display: none !important; }
 
 /* collab-noteamroot-20261126: 页头不再有团队工作区 / 新建按钮（新建团队在下拉里） */

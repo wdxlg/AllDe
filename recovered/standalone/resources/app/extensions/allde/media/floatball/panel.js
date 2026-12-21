@@ -3390,6 +3390,63 @@
     S.visible = viewer.visible();
     viewer.mount(window.__ocfbPanel, { toast, cancelVoice, syncMic, closeModelPicker, closeCx, closeCtxm, autosize, syncDockBtn, titleEl: $("title") });
   }
+  (function installFbTooltips() {
+    let tipEl = null, curTarget = null, showTimer = 0;
+    const hideTip = () => {
+      clearTimeout(showTimer);
+      showTimer = 0;
+      curTarget = null;
+      if (tipEl) tipEl.classList.remove("is-open");
+    };
+    const showFor = (node) => {
+      const txt = (node.getAttribute("data-fb-tip") || "").trim();
+      if (!txt) { hideTip(); return; }
+      if (!tipEl) {
+        tipEl = el("div", "fb-tip");
+        tipEl.setAttribute("role", "tooltip");
+        document.body.appendChild(tipEl);
+      }
+      tipEl.textContent = txt;
+      tipEl.classList.add("is-open");
+      const r = node.getBoundingClientRect();
+      const tw = tipEl.offsetWidth || 120;
+      const th = tipEl.offsetHeight || 26;
+      const vw = document.documentElement.clientWidth || window.innerWidth;
+      const vh = document.documentElement.clientHeight || window.innerHeight;
+      let left = Math.round(r.left + r.width / 2 - tw / 2);
+      left = Math.max(8, Math.min(vw - tw - 8, left));
+      let top = Math.round(r.bottom + 6);
+      if (top + th + 8 > vh && r.top - th - 6 >= 6) top = Math.round(r.top - th - 6);
+      tipEl.style.left = left + "px";
+      tipEl.style.top = top + "px";
+    };
+    document.addEventListener("pointerover", (ev) => {
+      const t = ev.target && ev.target.closest ? ev.target.closest("[title],[data-fb-tip]") : null;
+      if (!t) { if (curTarget) hideTip(); return; }
+      const raw = t.getAttribute("title");
+      if (raw !== null) {
+        const trimmed = raw.trim();
+        if (trimmed) {
+          t.setAttribute("data-fb-tip", trimmed);
+          if (!t.getAttribute("aria-label")) t.setAttribute("aria-label", trimmed);
+        }
+        t.removeAttribute("title");
+      }
+      if (t === curTarget) return;
+      clearTimeout(showTimer);
+      curTarget = t;
+      showTimer = setTimeout(() => { if (curTarget === t && t.isConnected) showFor(t); }, 320);
+    }, true);
+    document.addEventListener("pointerout", (ev) => {
+      if (!curTarget) return;
+      const rel = ev.relatedTarget;
+      if (rel && curTarget.contains && curTarget.contains(rel)) return;
+      hideTip();
+    }, true);
+    document.addEventListener("pointerdown", hideTip, true);
+    document.addEventListener("keydown", hideTip, true);
+    window.addEventListener("blur", hideTip);
+  })();
   openChat(S.key);
   autosize();
   if (fb) fb.panelReady();

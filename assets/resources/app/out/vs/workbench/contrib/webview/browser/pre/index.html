@@ -5,7 +5,7 @@
 	<meta charset="UTF-8">
 
 	<meta http-equiv="Content-Security-Policy"
-		content="default-src 'none'; script-src 'sha256-TlTaCOrvYPaFb2OlGaNVJtRQHTvNpJWB7pu6V6lxTeg=' 'self'; frame-src 'self'; style-src 'unsafe-inline';">
+		content="default-src 'none'; script-src 'sha256-W/vKnRcuSu5/owB4lIoBrr1GoKReYFtE60rKHWkbePE=' 'self'; frame-src 'self'; style-src 'unsafe-inline';">
 
 	<!-- Disable pinch zooming -->
 	<meta name="viewport"
@@ -267,6 +267,35 @@
 		}
 
 		/* 统一消除点击/聚焦的原生蓝色外框残留；键盘 :focus-visible 改为中性淡白线 */
+		:root[data-allde-ui="1"] .ad-wv-tip {
+			position: fixed;
+			z-index: 2147483600;
+			max-width: min(340px, calc(100vw - 16px));
+			padding: 5px 10px;
+			border-radius: 8px;
+			font-family: var(--vscode-font-family, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif);
+			font-size: 12px;
+			font-weight: 400;
+			line-height: 1.45;
+			letter-spacing: 0.01em;
+			white-space: pre-line;
+			word-break: break-word;
+			pointer-events: none;
+			user-select: none;
+			color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground, #E6EDF6));
+			background: color-mix(in srgb, var(--vscode-editorHoverWidget-background, var(--ad-bg-menu)) 90%, transparent);
+			backdrop-filter: blur(18px) saturate(145%);
+			-webkit-backdrop-filter: blur(18px) saturate(145%);
+			border: 1px solid var(--ad-line-hover, rgba(255, 255, 255, 0.12));
+			box-shadow: var(--ad-shadow-menu);
+			opacity: 0;
+			transform: translateY(2px) scale(0.985);
+			transition: opacity 125ms cubic-bezier(0.16, 1, 0.3, 1), transform 125ms cubic-bezier(0.16, 1, 0.3, 1);
+		}
+		:root[data-allde-ui="1"] .ad-wv-tip.is-visible {
+			opacity: 1;
+			transform: none;
+		}
 		:root[data-allde-ui="1"] :is(a, button, summary, input, select, textarea, [tabindex]):focus:not(:focus-visible):not(#allde-ui-wv) {
 			outline: none !important;
 		}
@@ -1410,6 +1439,86 @@
 								contentWindow.requestAnimationFrame(() => contentWindow.requestAnimationFrame(clearBoot));
 							} else {
 								setTimeout(clearBoot, 32);
+							}
+							if (!(/** @type {any} */ (contentDocument)).__alldeTipReady) {
+								(/** @type {any} */ (contentDocument)).__alldeTipReady = true;
+								let tipEl = null, activeEl = null, showTimer = 0, lx = 0, mut = null;
+								const restore = (n) => { try { if (n && !n.hasAttribute('title') && n.hasAttribute('data-ad-tip')) n.setAttribute('title', n.getAttribute('data-ad-tip') || ''); } catch {} };
+								const hide = () => {
+									if (showTimer) { contentWindow.clearTimeout(showTimer); showTimer = 0; }
+									if (mut) { try { mut.disconnect(); } catch {} mut = null; }
+									if (activeEl) { restore(activeEl); activeEl = null; }
+									if (tipEl) tipEl.classList.remove('is-visible');
+								};
+								contentDocument.addEventListener('pointermove', (ev) => { lx = ev.clientX; }, { capture: true, passive: true });
+								contentDocument.addEventListener('pointerover', (ev) => {
+									if (ev.buttons !== 0) { hide(); return; }
+									const t = /** @type {HTMLElement | null} */ (ev.target);
+									if (!t || typeof t.closest !== 'function') return;
+									const hit = /** @type {HTMLElement | null} */ (t.closest('[title], [data-ad-tip]'));
+									if (!hit || hit === contentDocument.documentElement || hit === contentDocument.body) { if (activeEl) hide(); return; }
+									const tg = String(hit.tagName || '').toLowerCase();
+									if (tg === 'iframe' || tg === 'title') return;
+									if (hit === activeEl) return;
+									hide();
+									let txt = '';
+									if (hit.hasAttribute('title')) {
+										txt = String(hit.getAttribute('title') || '').trim();
+										if (!txt) return;
+										hit.setAttribute('data-ad-tip', txt);
+										if (!hit.hasAttribute('aria-label') && !String(hit.textContent || '').trim()) hit.setAttribute('aria-label', txt);
+										hit.removeAttribute('title');
+									} else {
+										txt = String(hit.getAttribute('data-ad-tip') || '').trim();
+										if (!txt) return;
+									}
+									activeEl = hit; lx = ev.clientX;
+									if (typeof (/** @type {any} */ (contentWindow)).MutationObserver === 'function') {
+										mut = new (/** @type {any} */ (contentWindow)).MutationObserver(() => {
+											if (!activeEl || !activeEl.hasAttribute('title')) return;
+											const nx = String(activeEl.getAttribute('title') || '').trim();
+											activeEl.removeAttribute('title');
+											if (nx) { activeEl.setAttribute('data-ad-tip', nx); if (tipEl?.classList.contains('is-visible')) tipEl.textContent = nx; }
+											else { activeEl.removeAttribute('data-ad-tip'); hide(); }
+										});
+										try { mut.observe(hit, { attributes: true, attributeFilter: ['title'] }); } catch {}
+									}
+									showTimer = contentWindow.setTimeout(() => {
+										showTimer = 0;
+										if (activeEl !== hit || !contentDocument.body || !hit.isConnected) return;
+										const s = String(hit.getAttribute('data-ad-tip') || txt).trim();
+										if (!s) return;
+										if (!tipEl || !tipEl.isConnected) {
+											tipEl = contentDocument.createElement('div');
+											tipEl.className = 'ad-wv-tip';
+											tipEl.setAttribute('role', 'tooltip');
+											contentDocument.body.appendChild(tipEl);
+										}
+										tipEl.textContent = s;
+										tipEl.style.left = '0px'; tipEl.style.top = '0px';
+										const r = hit.getBoundingClientRect();
+										if (!r.width && !r.height) return;
+										const tw = tipEl.offsetWidth || 150, th = tipEl.offsetHeight || 26;
+										const vw = contentWindow.innerWidth || 800, vh = contentWindow.innerHeight || 600;
+										const ax = r.width > 240 && lx >= r.left && lx <= r.right ? lx : r.left + r.width / 2;
+										const left = Math.max(8, Math.min(Math.round(ax - tw / 2), vw - tw - 8));
+										let top = Math.round(r.bottom + 6);
+										if (top + th + 8 > vh && r.top - th - 6 >= 6) top = Math.round(r.top - th - 6);
+										else top = Math.max(8, Math.min(top, vh - th - 8));
+										tipEl.style.left = left + 'px'; tipEl.style.top = top + 'px';
+										tipEl.classList.add('is-visible');
+									}, 260);
+								}, { capture: true, passive: true });
+								contentDocument.addEventListener('pointerout', (ev) => {
+									if (!activeEl) return;
+									const rel = /** @type {Node | null} */ (ev.relatedTarget);
+									if (rel && typeof activeEl.contains === 'function' && activeEl.contains(rel)) return;
+									hide();
+								}, { capture: true, passive: true });
+								for (const evt of ['pointerdown', 'keydown', 'wheel', 'scroll', 'contextmenu']) {
+									contentDocument.addEventListener(evt, hide, { capture: true, passive: true });
+								}
+								contentWindow.addEventListener('blur', hide, { passive: true });
 							}
 						}
 

@@ -439,3 +439,69 @@ test("FloatBall animations eliminate hidden-window rAF stalls, double-appear rac
   assert.match(panelJs, /fb\?\.openStaged\?\.\(ackSeq\)/, "panel.js must pass ackSeq to openStaged");
   assert.match(panelCss, /#app\s*\{[\s\S]*?will-change:\s*transform,\s*opacity;[\s\S]*?transform:\s*translate3d\(0,\s*0,\s*0\)\s*scale\(1\);/, "panel.css #app must maintain consistent 3D GPU compositing layer");
 });
+
+test("full-stack 38px toolbar unification, 5-way oc-mp model picker parity, tab hover pill cleanups, and Fluent [title] tooltips hold", () => {
+  // 1. Settings & Management modals unified 38px .oc-topbar + full-width attachContext
+  const mod161 = read("recovered/esm/000-extension.js/module-0161.mjs");
+  assert.match(mod161, /\.oc-topbar\{[^}]*height:38px;/, "module-0161.mjs must define canonical 38px .oc-topbar");
+  assert.doesNotMatch(mod161, /max-width:640px/, "attachContext must fill its modal cleanly without legacy 640px narrow wrapper");
+  for (const rel of [
+    "recovered/esm/027-workbench.desktop.main.js/module-1306.mjs",
+    "recovered/esm/018-sessions.desktop.main.js/module-1305.mjs"
+  ]) {
+    const src = read(rel);
+    assert.match(src, /allde\.attachContext/, `${rel} must configure modal editor dimensions for allde.attachContext`);
+    assert.match(src, /subagents\|software\)\$/, `${rel} MODAL_GROUP regex must include software in both $createWebviewPanel and $reveal`);
+  }
+
+  // 2. 5-way .oc-mp Model Picker synchronization (v8, 11px outer, 6px search & pill rows)
+  const fbMp = read("recovered/standalone/resources/app/extensions/allde/media/floatball/oc-model-picker.js");
+  const wrMp = read("recovered/web-remote-ui/oc-model-picker.js");
+  assert.equal(fbMp, wrMp, "floatball/oc-model-picker.js and web-remote-ui/oc-model-picker.js must stay byte-identical");
+  for (const rel of [
+    "recovered/esm/027-workbench.desktop.main.js/module-2192.mjs",
+    "recovered/esm/018-sessions.desktop.main.js/module-2167.mjs",
+    "recovered/standalone/resources/app/extensions/allde/media/floatball/oc-model-picker.js",
+    "recovered/web-remote-ui/oc-model-picker.js"
+  ]) {
+    const src = read(rel);
+    assert.match(src, /oc-model-picker-style-v8/, `${rel} must use oc-model-picker-style-v8`);
+    assert.match(src, /border-radius:11px/, `${rel} .oc-mp must use 11px outer radius`);
+    assert.match(src, /\.oc-mp-row\{[^}]*border-radius:6px/, `${rel} .oc-mp-row must use 6px inset pill rows`);
+  }
+  const wrAppCss = read("recovered/web-remote-ui/app.css");
+  assert.match(wrAppCss, /\.oc-mp\{[\s\S]*?border-radius:11px/, "web-remote-ui/app.css .oc-mp must match 11px outer radius");
+  assert.match(wrAppCss, /\.oc-mp-row\{[^}]*border-radius:6px/, "web-remote-ui/app.css .oc-mp-row must match 6px inset pill rows");
+
+  const ctxDrop = read("recovered/esm/027-workbench.desktop.main.js/module-2554.mjs");
+  assert.match(ctxDrop, /oc-ctx-dropdown-style-v2/, "module-2554.mjs .oc-cx attach context dropdown must use oc-ctx-dropdown-style-v2");
+  assert.doesNotMatch(ctxDrop, /--vscode-button-border/, "module-2554.mjs .oc-cx must not use --vscode-button-border");
+
+  // 3. Modern pill tabs: outer .tab must not paint square hover/session-tint backgrounds or opaque .tab-actions cutout
+  const badgeMjs = read("recovered/esm/027-workbench.desktop.main.js/allde-chat-taskbar-badge.mjs");
+  assert.match(badgeMjs, /:not\(\.modern-ui-tabs\)/, "allde-chat-taskbar-badge.mjs must scope outer .tab session tints away from .modern-ui-tabs");
+  for (const rel of [
+    "recovered/esm/027-workbench.desktop.main.js/module-1572.mjs",
+    "recovered/esm/018-sessions.desktop.main.js/module-2007.mjs"
+  ]) {
+    assert.match(read(rel), /\.monaco-workbench:not\(\.modern-ui-tabs\)/, `${rel} must scope outer .tab hover background away from .modern-ui-tabs`);
+  }
+
+  // 4. Fluent Acrylic [title] tooltip upgrader in Workbench/Sessions, Webview pre/index.html, and FloatBall
+  const bridgeMjs = read("recovered/shared/allde-workbench-bridge.mjs");
+  assert.match(bridgeMjs, /function installAllDeFluentTooltips\(/, "allde-workbench-bridge.mjs must provide installAllDeFluentTooltips");
+  assert.match(bridgeMjs, /\.ad-fluent-tooltip/, "allde-workbench-bridge.mjs must style .ad-fluent-tooltip");
+  assert.match(read("assets/resources/app/out/vs/workbench/contrib/webview/browser/pre/index.html"), /\.ad-wv-tip/, "pre/index.html must upgrade [title] tooltips via .ad-wv-tip");
+  assert.match(read("assets/resources/app/extensions/allde/media/floatball/panel.css"), /\.fb-tip/, "floatball/panel.css must style .fb-tip");
+  assert.match(read("recovered/standalone/resources/app/extensions/allde/media/floatball/panel.js"), /installFbTooltips/, "floatball/panel.js must upgrade [title] tooltips via installFbTooltips");
+
+  // 5. Canonical 38px headers across Blueprint, Collaboration, Rules, Test Station, and Desktop Controls
+  assert.match(read("assets/resources/app/extensions/allde/media/task-workbench/blueprint.css"), /\.bp-bar\s*\{\s*height:38px;/, "blueprint.css .bp-bar must be 38px");
+  assert.match(read("assets/resources/app/extensions/allde/media/task-workbench/collaboration-native.css"), /html body\.tc-body\.oc-rd \.tc-head\s*\{\s*height:\s*38px;/, "collaboration-native.css .tc-head must be 38px");
+  assert.match(read("assets/resources/app/extensions/allde/media/task-workbench/automation.css"), /body\.rv \.rv-bar\s*\{[^}]*height:\s*38px;/, "automation.css .rv-bar must be 38px");
+  const tsSrc = read("recovered/esm/000-extension.js/test-station.mjs");
+  assert.match(tsSrc, /header\{[^}]*height:38px;/, "test-station.mjs header must be 38px");
+  assert.match(tsSrc, /@media \(prefers-color-scheme:light\)/, "test-station.mjs must support light color-scheme");
+  assert.match(read("recovered/esm/000-extension.js/web-remote.mjs"), /@media \(prefers-color-scheme:light\)/, "web-remote.mjs status pages must support light color-scheme");
+  assert.match(read("recovered/web-shim/overlay/desktop-controls.css"), /--dc-bar-height:\s*38px;/, "desktop-controls.css must use 38px bar height");
+});
