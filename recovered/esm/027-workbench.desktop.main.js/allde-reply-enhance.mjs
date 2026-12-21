@@ -1,5 +1,6 @@
 // AllDe Reply Enhancement: Antigravity-style Callouts (default + custom) & Seamless Inline Interactive Widgets.
 // Shared across workbench.desktop.main.js and sessions.desktop.main.js via sync-shared.cjs.
+import { ensureAllDeBridgeStyles } from './allde-workbench-bridge.mjs';
 
 const OC_REPLY_ENHANCE_STYLE_ID = "oc-reply-enhance-style";
 
@@ -1241,3 +1242,10 @@ function ocInstallSpinPhaseSync() {
   else start();
 }
 try { ocInstallSpinPhaseSync(); } catch {}
+try {
+  if (typeof document !== "undefined" && document) {
+    const bootFluentTips = () => { try { ensureAllDeBridgeStyles(document); } catch {} };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootFluentTips, { once: true });
+    else bootFluentTips();
+  }
+} catch {}

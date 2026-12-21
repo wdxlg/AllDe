@@ -137,6 +137,7 @@ test("task workbench, collaboration, floatball, and web-remote-ui have no legacy
     "assets/resources/app/extensions/allde/media/task-workbench/collaboration-native.css",
     "assets/resources/app/extensions/allde/media/floatball/panel.css",
     "recovered/standalone/resources/app/extensions/allde/media/task-workbench/collaboration.js",
+    "recovered/esm/027-workbench.desktop.main.js/allde-tunnel-proxy-section.mjs",
     "recovered/web-remote-ui/app.css"
   ]) {
     const css = read(rel);
@@ -145,7 +146,7 @@ test("task workbench, collaboration, floatball, and web-remote-ui have no legacy
 
   const workCss = read("assets/resources/app/extensions/allde/media/task-workbench/work.css");
   assert.doesNotMatch(workCss, /2px 锐利几何/, "work.css must not carry stale 2px design comments");
-  assert.match(workCss, /\.wk-divider\s*\{[^}]*background:\s*var\(--wk-border-subtle\)/, "work.css .wk-divider must use visible --wk-border-subtle (not transparent --wk-border)");
+  assert.match(workCss, /\.wk-divider\s*\{[^}]*14%,\s*transparent/, "work.css .wk-divider must use visible 14% foreground contrast");
   assert.match(workCss, /\.work-page\s+\.wk-detail-pane\s*\{[^}]*border-left:\s*1px solid var\(--wk-border-subtle\)/, "work.css .work-page .wk-detail-pane must use visible --wk-border-subtle");
 
   const autoCss = read("assets/resources/app/extensions/allde/media/task-workbench/automation.css");
@@ -504,4 +505,27 @@ test("full-stack 38px toolbar unification, 5-way oc-mp model picker parity, tab 
   assert.match(tsSrc, /@media \(prefers-color-scheme:light\)/, "test-station.mjs must support light color-scheme");
   assert.match(read("recovered/esm/000-extension.js/web-remote.mjs"), /@media \(prefers-color-scheme:light\)/, "web-remote.mjs status pages must support light color-scheme");
   assert.match(read("recovered/web-shim/overlay/desktop-controls.css"), /--dc-bar-height:\s*38px;/, "desktop-controls.css must use 38px bar height");
+
+  // 6. Deep audit regressions: Light Mica 91% tint, action-widget 6px pills, tooltip anti-ghosting, inline tabs, rules pill switch, and 12px file preview
+  for (const rel of [
+    "assets/resources/app/out/vs/workbench/workbench.desktop.main.css",
+    "assets/resources/app/out/vs/sessions/sessions.desktop.main.css"
+  ]) {
+    const css = read(rel);
+    assert.match(css, /var\(--ad-zone-side-solid\)\s*91%,\s*transparent/, `${rel} must use >=91% solid tint on Light themes so Mica never turns muddy gray`);
+    assert.match(css, /\.monaco-workbench\s+\.action-widget\s+\.monaco-list\s+\.monaco-list-row[\s\S]*?border-radius:\s*6px\s*!important/, `${rel} must style .action-widget .monaco-list-row as 6px inset pills`);
+    assert.match(css, /\.session-chat-tabs-bar\s+\.chat-composite-bar-tab\s*>\s*\.chat-composite-bar-tab-actions[\s\S]*?background:\s*transparent\s*!important/, `${rel} must keep .chat-composite-bar-tab-actions transparent on hover`);
+  }
+  assert.match(read("recovered/shared/allde-reply-enhance.mjs"), /ensureAllDeBridgeStyles/, "allde-reply-enhance.mjs must bootstrap ensureAllDeBridgeStyles so 018-sessions gets Fluent tooltips too");
+  assert.match(bridgeMjs, /let watchTimer = 0;/, "installAllDeFluentTooltips must watch detached/hidden targets so tooltips never stick");
+  assert.match(bridgeMjs, /let lastMoveAt = 0;/, "installAllDeFluentTooltips must ignore synthetic stationary-cursor pointerover after modal close");
+  assert.match(read("assets/resources/app/extensions/allde/media/task-workbench/work.html"), /id="view-mode"\s+class="wk-tabs-inline"/, "work.html #view-mode must use inline 2px underline tabs");
+  assert.match(mod161, /\.mem-seg\{[^}]*height:38px;padding:0;border:0;border-radius:0;background:transparent/, "Memory panel #memFilt must use 38px inline underline tabs");
+  assert.match(read("assets/resources/app/extensions/allde/media/task-workbench/automation.css"), /body\.rv\s+\.rule-entry-header\s+\.checkbox-label\s+input\[type="checkbox"\][\s\S]*?width:\s*28px\s*!important/, "Rules entry toggle must render as a 28x16px pill switch");
+  for (const rel of [
+    "recovered/esm/027-workbench.desktop.main.js/allde-file-preview.mjs",
+    "recovered/esm/018-sessions.desktop.main.js/allde-file-preview.mjs"
+  ]) {
+    assert.doesNotMatch(read(rel), /\.oc-fp-panel\{border-radius:6px/, `${rel} .oc-fp-panel must preserve 12px modal border-radius`);
+  }
 });

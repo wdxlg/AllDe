@@ -777,13 +777,13 @@ function ocFpEnsureStyle(doc) {
 .oc-fp-panel.oc-fp-audio{width:min(520px,86vw);height:auto}
 .oc-fp-panel.oc-fp-wvmedia{width:auto;height:auto;max-width:86vw;max-height:86vh}
 .oc-fp-panel.oc-fp-wvmedia .oc-fp-body,.oc-fp-panel.oc-fp-audio .oc-fp-body{flex:none;overflow:hidden}
-.oc-fp-head{flex:none;display:flex;align-items:center;gap:8px;height:38px;padding:0 8px 0 12px;font-size:12px;color:var(--vscode-foreground);background:var(--vscode-editorGroupHeader-tabsBackground,var(--vscode-sideBar-background,#252526));border-bottom:1px solid var(--vscode-widget-border,rgba(128,128,128,.22));user-select:none}
-.oc-fp-ext-pill{flex:none;font-size:10.5px;font-weight:700;letter-spacing:.3px;padding:1px 6px;border-radius:4px;text-transform:uppercase;background:color-mix(in srgb,var(--vscode-focusBorder,#0078d4) 22%,transparent);color:var(--vscode-focusBorder,#4daafc)}
+.oc-fp-head{flex:none;display:flex;align-items:center;gap:8px;height:38px;padding:0 8px 0 12px;font-size:12px;color:var(--vscode-foreground);background:var(--vscode-editorGroupHeader-tabsBackground,var(--vscode-sideBar-background,#252526));border-bottom:1px solid var(--ad-line-subtle,var(--vscode-widget-border,rgba(128,128,128,.18)));user-select:none}
+.oc-fp-ext-pill{flex:none;font-size:10.5px;font-weight:700;letter-spacing:.3px;padding:1px 6px;border-radius:6px;text-transform:uppercase;background:color-mix(in srgb,var(--vscode-focusBorder,#0078d4) 22%,transparent);color:var(--vscode-focusBorder,#4daafc)}
 .oc-fp-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:12.5px}
 .oc-fp-meta{flex:none;color:var(--vscode-descriptionForeground);font-size:11.5px;font-variant-numeric:tabular-nums}
 .oc-fp-nav-group{flex:none;display:inline-flex;align-items:center;gap:3px;padding:2px 4px;border-radius:6px;background:rgba(128,128,128,.12);border:1px solid rgba(128,128,128,.18)}
 .oc-fp-nav-group.hidden{display:none}
-.oc-fp-nav-btn,.oc-fp-icon-btn,.oc-fp-close{flex:none;width:26px;height:26px;border:0;border-radius:5px;background:transparent;color:var(--vscode-foreground);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-size:14px;padding:0}
+.oc-fp-nav-btn,.oc-fp-icon-btn,.oc-fp-close{flex:none;width:26px;height:26px;border:0;border-radius:6px;background:transparent;color:var(--vscode-foreground);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-size:14px;padding:0}
 .oc-fp-nav-btn:hover,.oc-fp-icon-btn:hover,.oc-fp-close:hover{background:var(--vscode-toolbar-hoverBackground,rgba(90,93,94,.35))}
 .oc-fp-counter{font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums;padding:0 6px;color:var(--vscode-foreground)}
 .oc-fp-hint{flex:none;color:var(--vscode-descriptionForeground);font-size:11px}
@@ -793,12 +793,12 @@ function ocFpEnsureStyle(doc) {
 .oc-fp-side-nav.next{right:18px}
 .oc-fp-side-nav.hidden{display:none}
 .oc-fp-icon-btn.hidden{display:none}
-.oc-fp-panel{border-radius:6px;box-shadow:0 8px 32px var(--vscode-widget-shadow,#0006)}
+.oc-fp-panel{border-radius:12px;box-shadow:var(--ad-shadow-modal,0 22px 64px rgba(0,0,0,.48))}
 .oc-fp-head{gap:4px;padding-inline:10px 6px}
 .oc-fp-name{margin-inline:4px}.oc-fp-meta{margin-right:8px}
 .oc-fp-hint{display:none}.oc-fp-nav-group{background:none;border:0;padding:0}
 .oc-fp-ext-pill{color:var(--vscode-descriptionForeground);background:var(--vscode-toolbar-hoverBackground);font-weight:500}
-.oc-fp-head button{border-radius:4px}.oc-fp-head button:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:-1px}
+.oc-fp-head button{border-radius:6px}.oc-fp-head button:focus-visible{outline:1px solid var(--ad-line-hover,rgba(255,255,255,.18));outline-offset:-1px}
 .oc-fp-annotate{gap:5px;width:auto;padding:0 7px;font:inherit;margin-inline:4px}.oc-fp-annotate .codicon{font-size:15px}
 .oc-fp-backdrop .oc-fp-panel.oc-inking{position:relative;box-sizing:border-box;width:min(1420px,94vw)!important;height:min(960px,92dvh)!important;min-width:0;min-height:0;max-width:96vw;max-height:96dvh;overflow:hidden}
 .oc-fp-panel.oc-inking>:not([data-allde-ink]){visibility:hidden;pointer-events:none}

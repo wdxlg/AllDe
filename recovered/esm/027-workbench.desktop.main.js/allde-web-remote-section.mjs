@@ -22,11 +22,12 @@ var OC_WEB_REMOTE_CSS = `
 .allde-bridge .ocwr-rows { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center; column-gap: 12px; row-gap: 6px; }
 .allde-bridge .ocwr-rows[hidden], .allde-bridge .ocwr-hint[hidden], .allde-bridge .ocwr-icon[hidden] { display: none !important; }
 .allde-bridge .ocwr-label { font-size: 12px; color: var(--vscode-descriptionForeground); white-space: nowrap; }
-.allde-bridge .ocwr-value { box-sizing: border-box; min-width: 0; height: 26px; line-height: 24px; padding: 0 8px; border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, rgba(128,128,128,.35))); border-radius: 4px; background: var(--vscode-input-background); color: var(--vscode-input-foreground, var(--vscode-foreground)); font-family: var(--monaco-monospace-font, monospace); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; cursor: text; }
+.allde-bridge .ocwr-value { box-sizing: border-box; min-width: 0; height: 26px; line-height: 24px; padding: 0 8px; border: 1px solid var(--ad-surface-stroke, color-mix(in srgb, var(--vscode-foreground) 8%, transparent)); border-radius: 6px; background: var(--ad-bg-input, var(--vscode-input-background)); color: var(--vscode-input-foreground, var(--vscode-foreground)); font-family: var(--monaco-monospace-font, monospace); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; cursor: text; }
 .allde-bridge .ocwr-value.ocwr-empty { font-family: inherit; color: var(--vscode-disabledForeground, var(--vscode-descriptionForeground)); user-select: none; cursor: default; }
 .allde-bridge .ocwr-actions { display: flex; align-items: center; gap: 2px; }
-.allde-bridge button.ocwr-icon { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--vscode-icon-foreground, var(--vscode-foreground)); cursor: pointer; }
-.allde-bridge button.ocwr-icon:hover:not(:disabled) { background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,.15)); }
+.allde-bridge button.ocwr-icon { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--vscode-icon-foreground, var(--vscode-foreground)); cursor: pointer; }
+.allde-bridge button.ocwr-icon:hover:not(:disabled) { background: var(--ad-bg-hover, var(--vscode-toolbar-hoverBackground, rgba(128,128,128,.15))); }
+.allde-bridge button.ocwr-icon:focus-visible { outline: 1px solid var(--ad-line-hover, rgba(255,255,255,.16)); outline-offset: -1px; }
 .allde-bridge button.ocwr-icon:disabled { opacity: .4; cursor: default; }
 .allde-bridge button.ocwr-icon .codicon { font-size: 16px; }
 .allde-bridge button.ocwr-icon.ocwr-done .codicon { color: var(--vscode-testing-iconPassed, #3fb950); }

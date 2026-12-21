@@ -164,6 +164,7 @@ function syncViewButtons() {
   for (const b of $('view-mode').querySelectorAll('button[data-view]')) {
     const on = b.dataset.view === viewMode;
     b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', String(on));
     b.setAttribute('aria-pressed', String(on));
   }
   $('new-project')?.setAttribute('aria-pressed', String(drawer === 'projects'));

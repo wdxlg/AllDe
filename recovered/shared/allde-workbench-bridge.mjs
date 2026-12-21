@@ -511,10 +511,13 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
   if (!win) return;
   installedTooltipDocs.add(doc);
   let activeEl = null;
+  let pendingIdleHit = null;
   let tipNode = null;
   let showTimer = 0;
+  let watchTimer = 0;
   let lastX = 0;
   let lastY = 0;
+  let lastMoveAt = 0;
   let mutObs = null;
 
   const restoreTitle = (elNode) => {
@@ -528,7 +531,9 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
 
   const hideTip = () => {
     if (showTimer) { win.clearTimeout(showTimer); showTimer = 0; }
+    if (watchTimer) { win.clearInterval(watchTimer); watchTimer = 0; }
     if (mutObs) { try { mutObs.disconnect(); } catch {} mutObs = null; }
+    pendingIdleHit = null;
     if (activeEl) {
       restoreTitle(activeEl);
       activeEl = null;
@@ -536,6 +541,11 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
     if (tipNode) {
       tipNode.classList.remove("is-visible");
     }
+  };
+
+  const dismissAndResetMove = () => {
+    lastMoveAt = 0;
+    hideTip();
   };
 
   const hasCustomHoverVisible = () => {
@@ -550,21 +560,39 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
     return false;
   };
 
+  const stripNativeTitle = (hit) => {
+    if (!hit || typeof hit.hasAttribute !== "function") return "";
+    if (hit.hasAttribute("title")) {
+      const text = String(hit.getAttribute("title") || "").trim();
+      hit.removeAttribute("title");
+      if (!text) return "";
+      hit.setAttribute("data-ad-tip", text);
+      if (!hit.hasAttribute("aria-label") && !String(hit.textContent || "").trim()) {
+        hit.setAttribute("aria-label", text);
+      }
+      return text;
+    }
+    return String(hit.getAttribute("data-ad-tip") || "").trim();
+  };
+
   const placeTip = (targetEl, text) => {
-    if (!doc.body || !targetEl?.isConnected || !text) return;
+    if (!doc.body || !targetEl?.isConnected || !text || doc.visibilityState === "hidden") return;
     if (hasCustomHoverVisible()) return;
     ensureAllDeBridgeStyles(doc);
-    if (!tipNode || !tipNode.isConnected) {
+    const rect = targetEl.getBoundingClientRect();
+    if (rect.width <= 0 && rect.height <= 0) return;
+    const host = (typeof targetEl.closest === "function" && targetEl.closest("dialog[open]")) || doc.body;
+    if (!tipNode) {
       tipNode = doc.createElement("div");
       tipNode.className = "ad-fluent-tooltip";
       tipNode.setAttribute("role", "tooltip");
-      doc.body.appendChild(tipNode);
+    }
+    if (tipNode.parentNode !== host) {
+      host.appendChild(tipNode);
     }
     tipNode.textContent = text;
     tipNode.style.left = "0px";
     tipNode.style.top = "0px";
-    const rect = targetEl.getBoundingClientRect();
-    if (rect.width === 0 && rect.height === 0) return;
     const tw = tipNode.offsetWidth || 160;
     const th = tipNode.offsetHeight || 28;
     const vw = win.innerWidth || 1280;
@@ -581,42 +609,22 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
     tipNode.style.left = `${left}px`;
     tipNode.style.top = `${top}px`;
     tipNode.classList.add("is-visible");
+    if (!watchTimer) {
+      watchTimer = win.setInterval(() => {
+        if (!activeEl || !activeEl.isConnected || doc.visibilityState === "hidden" || hasCustomHoverVisible()) {
+          hideTip();
+          return;
+        }
+        const r = activeEl.getBoundingClientRect();
+        if (r.width <= 0 && r.height <= 0) hideTip();
+      }, 220);
+    }
   };
 
-  doc.addEventListener("pointermove", (ev) => {
-    lastX = ev.clientX;
-    lastY = ev.clientY;
-  }, { capture: true, passive: true });
-
-  doc.addEventListener("pointerover", (ev) => {
-    if (ev.buttons !== 0) { hideTip(); return; }
-    const rawTarget = ev.target;
-    if (!rawTarget || typeof rawTarget.closest !== "function") return;
-    const hit = rawTarget.closest("[title], [data-ad-tip]");
-    if (!hit || hit === doc.documentElement || hit === doc.body) {
-      if (activeEl) hideTip();
-      return;
-    }
-    const tag = String(hit.tagName || "").toLowerCase();
-    if (tag === "iframe" || tag === "webview" || tag === "title") return;
-    if (hit === activeEl) return;
-    hideTip();
-    let text = "";
-    if (hit.hasAttribute("title")) {
-      text = String(hit.getAttribute("title") || "").trim();
-      if (!text) return;
-      hit.setAttribute("data-ad-tip", text);
-      if (!hit.hasAttribute("aria-label") && !String(hit.textContent || "").trim()) {
-        hit.setAttribute("aria-label", text);
-      }
-      hit.removeAttribute("title");
-    } else {
-      text = String(hit.getAttribute("data-ad-tip") || "").trim();
-      if (!text) return;
-    }
+  const armTarget = (hit) => {
+    const text = stripNativeTitle(hit);
+    if (!text) return;
     activeEl = hit;
-    lastX = ev.clientX;
-    lastY = ev.clientY;
     if (typeof win.MutationObserver === "function") {
       mutObs = new win.MutationObserver(() => {
         if (!activeEl || !activeEl.hasAttribute("title")) return;
@@ -636,19 +644,77 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
       showTimer = 0;
       if (activeEl === hit) placeTip(hit, String(hit.getAttribute("data-ad-tip") || text));
     }, 260);
+  };
+
+  const findTipHit = (ev) => {
+    const path = typeof ev.composedPath === "function" ? ev.composedPath() : null;
+    if (path) {
+      for (const n of path) {
+        if (!n || n === doc || n === win || n === doc.documentElement || n === doc.body) break;
+        if (n.nodeType === 1 && typeof n.hasAttribute === "function" && (n.hasAttribute("title") || n.hasAttribute("data-ad-tip"))) {
+          return n;
+        }
+      }
+      return null;
+    }
+    const rawTarget = ev.target;
+    if (!rawTarget || typeof rawTarget.closest !== "function") return null;
+    const hit = rawTarget.closest("[title], [data-ad-tip]");
+    return hit && hit !== doc.documentElement && hit !== doc.body ? hit : null;
+  };
+
+  doc.addEventListener("pointermove", (ev) => {
+    lastX = ev.clientX;
+    lastY = ev.clientY;
+    lastMoveAt = Date.now();
+    if (pendingIdleHit && ev.buttons === 0) {
+      const hit = pendingIdleHit;
+      pendingIdleHit = null;
+      if (hit.isConnected && !activeEl) armTarget(hit);
+    }
+  }, { capture: true, passive: true });
+
+  doc.addEventListener("pointerover", (ev) => {
+    if (ev.buttons !== 0) { hideTip(); return; }
+    const hit = findTipHit(ev);
+    if (!hit) {
+      if (activeEl || pendingIdleHit) hideTip();
+      return;
+    }
+    const tag = String(hit.tagName || "").toLowerCase();
+    if (tag === "iframe" || tag === "webview" || tag === "title") return;
+    if (hit === activeEl) return;
+    hideTip();
+    const text = stripNativeTitle(hit);
+    if (!text) return;
+    lastX = ev.clientX;
+    lastY = ev.clientY;
+    if (!lastMoveAt || Date.now() - lastMoveAt > 800) {
+      pendingIdleHit = hit;
+      return;
+    }
+    armTarget(hit);
   }, { capture: true, passive: true });
 
   doc.addEventListener("pointerout", (ev) => {
-    if (!activeEl) return;
     const rel = ev.relatedTarget;
+    if (pendingIdleHit) {
+      if (!rel || typeof pendingIdleHit.contains !== "function" || !pendingIdleHit.contains(rel)) pendingIdleHit = null;
+    }
+    if (!activeEl) return;
     if (rel && typeof activeEl.contains === "function" && activeEl.contains(rel)) return;
     hideTip();
   }, { capture: true, passive: true });
 
-  for (const evt of ["pointerdown", "keydown", "wheel", "scroll", "contextmenu"]) {
+  for (const evt of ["pointerdown", "pointerup", "click", "keydown", "contextmenu"]) {
+    doc.addEventListener(evt, dismissAndResetMove, { capture: true, passive: true });
+  }
+  for (const evt of ["wheel", "scroll"]) {
     doc.addEventListener(evt, hideTip, { capture: true, passive: true });
   }
-  win.addEventListener("blur", hideTip, { passive: true });
+  doc.addEventListener("visibilitychange", dismissAndResetMove, { passive: true });
+  win.addEventListener("blur", dismissAndResetMove, { passive: true });
+  win.addEventListener("resize", hideTip, { passive: true });
 }
 
 export function ensureAllDeBridgeStyles(doc = globalThis.document) {

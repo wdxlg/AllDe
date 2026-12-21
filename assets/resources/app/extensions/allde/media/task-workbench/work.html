@@ -14,10 +14,10 @@
     <span id="summary" class="wk-sub"></span>
   </div>
   <span class="wk-divider"></span>
-  <div id="view-mode" class="wk-seg" role="group" aria-label="视图模式">
-    <button type="button" data-view="list" class="on" title="按状态分组列表视图"><span class="wk-vi sm" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M5.5 4.5h7.5M5.5 8h7.5M5.5 11.5h7.5M3 4.5h.01M3 8h.01M3 11.5h.01"/></svg></span><span>列表</span></button>
-    <button type="button" data-view="board" title="线性看板列视图"><span class="wk-vi sm" aria-hidden="true"><svg viewBox="0 0 16 16"><rect x="2.3" y="3" width="3.2" height="10" rx=".6"/><rect x="6.4" y="3" width="3.2" height="7" rx=".6"/><rect x="10.5" y="3" width="3.2" height="8.8" rx=".6"/></svg></span><span>看板</span></button>
-  </div>
+  <nav id="view-mode" class="wk-tabs-inline" role="tablist" aria-label="视图模式">
+    <button type="button" class="wk-tab on" role="tab" data-view="list" aria-selected="true" aria-pressed="true" title="按状态分组列表视图"><span class="wk-vi sm" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M5.5 4.5h7.5M5.5 8h7.5M5.5 11.5h7.5M3 4.5h.01M3 8h.01M3 11.5h.01"/></svg></span><span>列表</span></button>
+    <button type="button" class="wk-tab" role="tab" data-view="board" aria-selected="false" aria-pressed="false" title="线性看板列视图"><span class="wk-vi sm" aria-hidden="true"><svg viewBox="0 0 16 16"><rect x="2.3" y="3" width="3.2" height="10" rx=".6"/><rect x="6.4" y="3" width="3.2" height="7" rx=".6"/><rect x="10.5" y="3" width="3.2" height="8.8" rx=".6"/></svg></span><span>看板</span></button>
+  </nav>
   <div class="wk-search">
     <span class="wk-vi" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2l3 3"/></svg></span>
     <input id="search" class="wk-input" type="search" placeholder="筛选标题、描述或 #编号（/）" aria-label="搜索工作项">

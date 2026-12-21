@@ -773,16 +773,17 @@ function ocFpEnsureStyle(doc) {
 .oc-fp-panel.oc-fp-audio{width:min(520px,86vw);height:auto}
 .oc-fp-panel.oc-fp-wvmedia{width:auto;height:auto;max-width:86vw;max-height:86vh}
 .oc-fp-panel.oc-fp-wvmedia .oc-fp-body,.oc-fp-panel.oc-fp-audio .oc-fp-body{flex:none;overflow:hidden}
-.oc-fp-head{flex:none;display:flex;align-items:center;gap:8px;height:38px;padding:0 8px 0 12px;font-size:12px;color:var(--vscode-foreground);background:var(--vscode-editorGroupHeader-tabsBackground,var(--vscode-sideBar-background,#252526));border-bottom:1px solid var(--vscode-widget-border,rgba(128,128,128,.22));user-select:none}
-.oc-fp-ext-pill{flex:none;font-size:10.5px;font-weight:700;letter-spacing:.3px;padding:1px 6px;border-radius:4px;text-transform:uppercase;background:color-mix(in srgb,var(--vscode-focusBorder,#0078d4) 22%,transparent);color:var(--vscode-focusBorder,#4daafc)}
-.oc-fp-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:12.5px}
-.oc-fp-meta{flex:none;color:var(--vscode-descriptionForeground);font-size:11.5px;font-variant-numeric:tabular-nums}
-.oc-fp-nav-group{flex:none;display:inline-flex;align-items:center;gap:3px;padding:2px 4px;border-radius:6px;background:rgba(128,128,128,.12);border:1px solid rgba(128,128,128,.18)}
+.oc-fp-head{flex:none;display:flex;align-items:center;gap:4px;height:38px;padding:0 6px 0 10px;font-size:12px;color:var(--vscode-foreground);background:var(--vscode-editorGroupHeader-tabsBackground,var(--vscode-sideBar-background,#252526));border-bottom:1px solid var(--ad-line-subtle,var(--vscode-widget-border,rgba(128,128,128,.18)));user-select:none}
+.oc-fp-ext-pill{flex:none;font-size:10.5px;font-weight:500;letter-spacing:.3px;padding:1px 6px;border-radius:6px;text-transform:uppercase;background:var(--vscode-toolbar-hoverBackground,rgba(128,128,128,.14));color:var(--vscode-descriptionForeground)}
+.oc-fp-name{flex:1 1 auto;min-width:0;margin-inline:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:12.5px}
+.oc-fp-meta{flex:none;margin-right:8px;color:var(--vscode-descriptionForeground);font-size:11.5px;font-variant-numeric:tabular-nums}
+.oc-fp-nav-group{flex:none;display:inline-flex;align-items:center;gap:3px;padding:0;border-radius:6px;background:none;border:0}
 .oc-fp-nav-group.hidden{display:none}
-.oc-fp-nav-btn,.oc-fp-icon-btn,.oc-fp-close{flex:none;width:26px;height:26px;border:0;border-radius:5px;background:transparent;color:var(--vscode-foreground);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-size:14px;padding:0}
+.oc-fp-nav-btn,.oc-fp-icon-btn,.oc-fp-close{flex:none;width:26px;height:26px;border:0;border-radius:6px;background:transparent;color:var(--vscode-foreground);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-size:14px;padding:0}
 .oc-fp-nav-btn:hover,.oc-fp-icon-btn:hover,.oc-fp-close:hover{background:var(--vscode-toolbar-hoverBackground,rgba(90,93,94,.35))}
+.oc-fp-head button:focus-visible{outline:1px solid var(--ad-line-hover,rgba(255,255,255,.18));outline-offset:-1px}
 .oc-fp-counter{font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums;padding:0 6px;color:var(--vscode-foreground)}
-.oc-fp-hint{flex:none;color:var(--vscode-descriptionForeground);font-size:11px}
+.oc-fp-hint{display:none}
 .oc-fp-side-nav{position:fixed;top:50%;transform:translateY(-50%);z-index:2542;width:44px;height:44px;border-radius:50%;border:1px solid rgba(255,255,255,.18);background:rgba(24,24,28,.76);color:#fff;font-size:22px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 4px 18px rgba(0,0,0,.45);backdrop-filter:blur(8px);transition:background .12s ease,transform .12s ease}
 .oc-fp-side-nav:hover{background:var(--vscode-focusBorder,#0078d4);border-color:transparent;transform:translateY(-50%) scale(1.06)}
 .oc-fp-side-nav.prev{left:18px}

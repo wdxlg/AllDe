@@ -63866,7 +63866,7 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   background-color: color-mix(in srgb, var(--ad-zone-side-solid) 52%, transparent) !important;
 }
 .monaco-workbench.windows.vs:not(.hc-light) {
-  background-color: color-mix(in srgb, var(--ad-zone-side-solid) 56%, transparent) !important;
+  background-color: color-mix(in srgb, var(--ad-zone-side-solid) 91%, transparent) !important;
 }
 .monaco-workbench.windows.floating-panels:not(.hc-black):not(.hc-light) > .monaco-grid-view {
   background-color: transparent !important;
@@ -64045,11 +64045,23 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   outline-color: var(--ad-line-hover) !important;
   border-color: var(--ad-line-hover) !important;
 }
-.monaco-workbench .quick-input-list .monaco-list-row {
-  left: 6px !important;
-  right: 6px !important;
+.monaco-workbench .quick-input-list .monaco-list-row,
+.monaco-workbench .action-widget .monaco-list .monaco-list-row {
+  left: 5px !important;
+  right: 5px !important;
   width: auto !important;
-  border-radius: 6px;
+  border-radius: 6px !important;
+  outline: none !important;
+}
+.monaco-workbench:not(.hc-black):not(.hc-light) :is(
+  .oc-subagent-chip,
+  .oc-sessions-permission,
+  .oc-session-workspace-chip,
+  .interactive-input-part .chat-input-picker-item .action-label,
+  .interactive-input-part .monaco-action-bar .action-label
+):focus:not(:focus-visible) {
+  outline: none !important;
+  border-color: transparent !important;
 }
 .monaco-workbench:not(.hc-black):not(.hc-light) .monaco-hover {
   border-radius: 10px !important;
@@ -64121,13 +64133,25 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   outline: none !important;
   border-color: transparent !important;
 }
-.monaco-workbench:not(.hc-black):not(.hc-light) .part.editor .tabs-container > .tab > .tab-actions .action-label {
+.modern-ui-tabs.monaco-workbench:not(.hc-black):not(.hc-light) .part.editor > .content .editor-group-container > .title .tabs-container > .tab > .tab-actions,
+.monaco-workbench:not(.hc-black):not(.hc-light) .session-chat-tabs-bar .chat-composite-bar-tab > .chat-composite-bar-tab-actions {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+.modern-ui-tabs.monaco-workbench:not(.hc-black):not(.hc-light) .part.editor > .content .editor-group-container > .title .tabs-container > .tab > .tab-actions::before,
+.monaco-workbench:not(.hc-black):not(.hc-light) .session-chat-tabs-bar .chat-composite-bar-tab > .chat-composite-bar-tab-actions::before {
+  display: none !important;
+  background: none !important;
+}
+.monaco-workbench:not(.hc-black):not(.hc-light) .part.editor .tabs-container > .tab > .tab-actions .action-label,
+.monaco-workbench:not(.hc-black):not(.hc-light) .session-chat-tabs-bar .chat-composite-bar-tab > .chat-composite-bar-tab-actions .action-label {
   border-radius: 5px !important;
   border: 0 !important;
   outline: none !important;
   transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1), color 120ms cubic-bezier(0.2, 0, 0, 1) !important;
 }
-.monaco-workbench:not(.hc-black):not(.hc-light) .part.editor .tabs-container > .tab > .tab-actions .action-label:hover {
+.monaco-workbench:not(.hc-black):not(.hc-light) .part.editor .tabs-container > .tab > .tab-actions .action-label:hover,
+.monaco-workbench:not(.hc-black):not(.hc-light) .session-chat-tabs-bar .chat-composite-bar-tab > .chat-composite-bar-tab-actions .action-label:hover {
   background-color: color-mix(in srgb, var(--vscode-foreground) 13%, transparent) !important;
   border-color: transparent !important;
   outline: none !important;

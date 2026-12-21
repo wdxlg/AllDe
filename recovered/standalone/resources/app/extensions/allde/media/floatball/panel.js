@@ -3391,16 +3391,36 @@
     viewer.mount(window.__ocfbPanel, { toast, cancelVoice, syncMic, closeModelPicker, closeCx, closeCtxm, autosize, syncDockBtn, titleEl: $("title") });
   }
   (function installFbTooltips() {
-    let tipEl = null, curTarget = null, showTimer = 0;
+    let tipEl = null, curTarget = null, pendingTarget = null, showTimer = 0, watchTimer = 0, lastMoveAt = 0;
     const hideTip = () => {
       clearTimeout(showTimer);
       showTimer = 0;
+      if (watchTimer) { clearInterval(watchTimer); watchTimer = 0; }
       curTarget = null;
+      pendingTarget = null;
       if (tipEl) tipEl.classList.remove("is-open");
+    };
+    const dismissTip = () => {
+      lastMoveAt = 0;
+      hideTip();
+    };
+    const stripTitle = (t) => {
+      const raw = t.getAttribute("title");
+      if (raw !== null) {
+        const trimmed = raw.trim();
+        if (trimmed) {
+          t.setAttribute("data-fb-tip", trimmed);
+          if (!t.getAttribute("aria-label")) t.setAttribute("aria-label", trimmed);
+        }
+        t.removeAttribute("title");
+      }
+      return (t.getAttribute("data-fb-tip") || "").trim();
     };
     const showFor = (node) => {
       const txt = (node.getAttribute("data-fb-tip") || "").trim();
-      if (!txt) { hideTip(); return; }
+      if (!txt || document.visibilityState === "hidden") { hideTip(); return; }
+      const r = node.getBoundingClientRect();
+      if (r.width <= 0 && r.height <= 0) { hideTip(); return; }
       if (!tipEl) {
         tipEl = el("div", "fb-tip");
         tipEl.setAttribute("role", "tooltip");
@@ -3408,7 +3428,6 @@
       }
       tipEl.textContent = txt;
       tipEl.classList.add("is-open");
-      const r = node.getBoundingClientRect();
       const tw = tipEl.offsetWidth || 120;
       const th = tipEl.offsetHeight || 26;
       const vw = document.documentElement.clientWidth || window.innerWidth;
@@ -3419,33 +3438,52 @@
       if (top + th + 8 > vh && r.top - th - 6 >= 6) top = Math.round(r.top - th - 6);
       tipEl.style.left = left + "px";
       tipEl.style.top = top + "px";
-    };
-    document.addEventListener("pointerover", (ev) => {
-      const t = ev.target && ev.target.closest ? ev.target.closest("[title],[data-fb-tip]") : null;
-      if (!t) { if (curTarget) hideTip(); return; }
-      const raw = t.getAttribute("title");
-      if (raw !== null) {
-        const trimmed = raw.trim();
-        if (trimmed) {
-          t.setAttribute("data-fb-tip", trimmed);
-          if (!t.getAttribute("aria-label")) t.setAttribute("aria-label", trimmed);
-        }
-        t.removeAttribute("title");
+      if (!watchTimer) {
+        watchTimer = setInterval(() => {
+          if (!curTarget || !curTarget.isConnected || document.visibilityState === "hidden") { hideTip(); return; }
+          const cr = curTarget.getBoundingClientRect();
+          if (cr.width <= 0 && cr.height <= 0) hideTip();
+        }, 220);
       }
-      if (t === curTarget) return;
-      clearTimeout(showTimer);
+    };
+    const armFor = (t) => {
       curTarget = t;
-      showTimer = setTimeout(() => { if (curTarget === t && t.isConnected) showFor(t); }, 320);
+      showTimer = setTimeout(() => { if (curTarget === t && t.isConnected) showFor(t); }, 280);
+    };
+    document.addEventListener("pointermove", (ev) => {
+      lastMoveAt = Date.now();
+      if (pendingTarget && ev.buttons === 0) {
+        const t = pendingTarget;
+        pendingTarget = null;
+        if (t.isConnected && !curTarget) armFor(t);
+      }
+    }, true);
+    document.addEventListener("pointerover", (ev) => {
+      if (ev.buttons !== 0) { hideTip(); return; }
+      const t = ev.target && ev.target.closest ? ev.target.closest("[title],[data-fb-tip]") : null;
+      if (!t) { if (curTarget || pendingTarget) hideTip(); return; }
+      const txt = stripTitle(t);
+      if (!txt) { if (curTarget) hideTip(); return; }
+      if (t === curTarget) return;
+      hideTip();
+      if (!lastMoveAt || Date.now() - lastMoveAt > 800) { pendingTarget = t; return; }
+      armFor(t);
     }, true);
     document.addEventListener("pointerout", (ev) => {
-      if (!curTarget) return;
       const rel = ev.relatedTarget;
+      if (pendingTarget && (!rel || !pendingTarget.contains || !pendingTarget.contains(rel))) pendingTarget = null;
+      if (!curTarget) return;
       if (rel && curTarget.contains && curTarget.contains(rel)) return;
       hideTip();
     }, true);
-    document.addEventListener("pointerdown", hideTip, true);
-    document.addEventListener("keydown", hideTip, true);
-    window.addEventListener("blur", hideTip);
+    for (const evt of ["pointerdown", "pointerup", "click", "keydown", "contextmenu"]) {
+      document.addEventListener(evt, dismissTip, true);
+    }
+    document.addEventListener("wheel", hideTip, true);
+    document.addEventListener("scroll", hideTip, true);
+    document.addEventListener("visibilitychange", dismissTip);
+    window.addEventListener("blur", dismissTip);
+    window.addEventListener("resize", hideTip);
   })();
   openChat(S.key);
   autosize();

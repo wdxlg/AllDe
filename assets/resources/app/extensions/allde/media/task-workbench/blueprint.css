@@ -13,9 +13,13 @@
   border-bottom:1px solid var(--ad-line-subtle, color-mix(in srgb, var(--vscode-foreground) 7%, transparent));
 }
 .bp-bar > .wk-title {
-  display:inline-flex !important; align-items:center; gap:7px; margin:0; padding-right:10px;
-  border-right:1px solid var(--ad-line-subtle, color-mix(in srgb, var(--vscode-foreground) 7%, transparent));
+  position:relative; display:inline-flex !important; align-items:center; gap:7px; margin:0; padding-right:10px;
+  border-right:0;
   font-size:13px; font-weight:600; letter-spacing:.01em; color:var(--wk-fg-header, var(--vscode-foreground)); white-space:nowrap;
+}
+.bp-bar > .wk-title::after {
+  content:""; position:absolute; right:0; top:50%; transform:translateY(-50%); width:1px; height:14px;
+  background:color-mix(in srgb, var(--vscode-foreground) 14%, transparent);
 }
 .bp-bar > .wk-title .codicon { color:var(--wk-muted); font-size:14px; }
 .bp-bar > .wk-tabs-inline {

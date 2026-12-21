@@ -54,8 +54,13 @@ html body.tc-body .tc-head {
   background: var(--vscode-editor-background); border-bottom: 1px solid var(--ad-line-subtle, var(--nc-pline)); box-shadow: none;
 }
 html body.tc-body .tc-head h1 {
-  margin: 0 10px 0 0; font-size: 13px; font-weight: 600; letter-spacing: .01em; text-transform: none;
-  color: var(--vscode-sideBarTitle-foreground, var(--nc-fg)); opacity: 1; white-space: nowrap;
+  position: relative; display: inline-flex; align-items: center; gap: 7px; height: 38px; padding-right: 10px;
+  margin: 0 2px 0 0; font-size: 13px; font-weight: 600; letter-spacing: .01em; text-transform: none;
+  color: var(--vscode-sideBarTitle-foreground, var(--nc-fg)); opacity: 1; white-space: nowrap; flex: none;
+}
+html body.tc-body .tc-head h1::after {
+  content: ""; position: absolute; right: 0; top: 50%; transform: translateY(-50%); width: 1px; height: 14px;
+  background: color-mix(in srgb, var(--vscode-foreground) 14%, transparent);
 }
 html body.tc-body .tc-head .tc-tabs { align-self: stretch; height: 38px; gap: 2px; margin: 0 6px 0 0; padding: 0; background: transparent; }
 html body.tc-body .tc-head .tc-tabs button {
