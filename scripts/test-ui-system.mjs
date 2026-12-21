@@ -562,3 +562,22 @@ test("full-stack 38px toolbar unification, 5-way oc-mp model picker parity, tab 
     assert.doesNotMatch(fnBlock, /targetElement\.setAttribute\("title"/, `${rel} setupNativeHover must use data-ad-tip instead of native title attribute`);
   }
 });
+
+test("collaboration members view uses Master-Detail Bento split, sticky form footer, unified permissions, and gated subagent controls", () => {
+  const collabHtml = read("assets/resources/app/extensions/allde/media/task-workbench/collaboration.html");
+  const collabCss = read("assets/resources/app/extensions/allde/media/task-workbench/collaboration-native.css");
+  const collabJs = read("recovered/standalone/resources/app/extensions/allde/media/task-workbench/collaboration.js");
+
+  assert.match(collabHtml, /class="tc-mfilter"/, "collaboration.html must render dedicated search & filter strip in member master sidebar");
+  assert.match(collabHtml, /class="tc-form-body"/, "collaboration.html #tc-form must separate scrollable .tc-form-body from sticky header & footer");
+  assert.match(collabHtml, /class="tc-mcard tc-identity-card"/, "collaboration.html must group avatar, enable switch, name, role, and model into .tc-identity-card");
+  assert.doesNotMatch(collabHtml, /<details[^>]*>\s*<summary>\s*权限\s*<\/summary>/, "collaboration.html must not render a duplicate standalone <details><summary>权限</summary> alongside 工具与权限");
+
+  assert.match(collabCss, /#page-members\s+\.tc-mmain\s*\{[\s\S]*?flex:\s*0\s+0\s+clamp\(296px,\s*32%,\s*384px\)/, "collaboration-native.css must size .tc-mmain as a responsive Master-Detail sidebar");
+  assert.match(collabCss, /#page-members\s+#tc-avatar-pick\s*\{[\s\S]*?white-space:\s*nowrap/, "collaboration-native.css #tc-avatar-pick must never truncate its label");
+  assert.match(collabCss, /#page-members\s+\.tc-drawer-actions\s*\{[\s\S]*?flex:\s*none/, "collaboration-native.css .tc-drawer-actions must stay pinned at the bottom of .tc-mpanel");
+
+  assert.match(collabJs, /const noParams=curKind==='mcp'\|\|\(parHidden&&cfgHidden\);\s*s3\.hidden=noParams;/, "collaboration.js must hide empty 模型参数 section when model exposes neither concurrency nor extra config");
+  assert.match(collabJs, /const setSubOpen=open=>\{if\(subExtra\)subExtra\.hidden=!open;/, "collaboration.js must hide subagent depth/model fields when allowSubagents switch is off");
+  assert.match(collabJs, /function memberModelInfo\(m\)/, "collaboration.js member list must display full model names and availability status without 22-char hard truncation");
+});

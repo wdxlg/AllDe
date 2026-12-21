@@ -457,40 +457,8 @@ html body.tc-body #page-chat .tc-at-item:hover, html body.tc-body #page-chat .tc
 }
 
 /* =====================================================================
-   成员页：列表行 = 原生列表；标签 = 细边框标签；数量 = 原生徽标
+   成员页：统一归口至下方 Master-Detail Bento 主从双栏样式
    ===================================================================== */
-html body.tc-body #page-members .tc-mhead {
-  height: 35px; min-height: 35px; box-sizing: border-box; padding: 0 8px 0 16px; gap: 8px; border-bottom: 1px solid var(--nc-pline); background: transparent;
-}
-html body.tc-body #page-members .tc-mhead h2 { margin: 0; font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--vscode-sideBarSectionHeader-foreground, var(--nc-fg)); display: inline-flex; align-items: center; gap: 6px; }
-html body.tc-body #page-members .tc-mcount {
-  display: inline-block; min-width: 18px; height: 18px; line-height: 18px; padding: 0 6px; box-sizing: border-box; border-radius: 9px;
-  font-size: 11px; font-weight: 400; text-transform: none; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground);
-}
-html body.tc-body #page-members .tc-msearch { height: 24px; min-height: 24px; width: 220px; }
-html body.tc-body #page-members .tc-mlist { padding: 4px 6px; gap: 1px; }
-html body.tc-body #page-members .tc-mrow { gap: 10px; padding: 6px 8px; margin: 0; border: 0; border-radius: var(--nc-r-m); background: transparent; align-items: center; }
-html body.tc-body #page-members .tc-mrow:hover { background: var(--nc-hover); }
-html body.tc-body #page-members .tc-mrow.active { background: var(--nc-sel); color: var(--nc-selfg); }
-html body.tc-body #page-members .tc-mrow::before { display: none; }
-html body.tc-body #page-members .tc-mrow .tc-avatar-chip { width: 24px; height: 24px; font-size: 11px; }
-html body.tc-body #page-members .tc-mrow-name { font-size: 13px; font-weight: 600; }
-html body.tc-body #page-members .tc-mrow-top { gap: 6px; align-items: center; }
-html body.tc-body #page-members .tc-mrow .tc-pill { --pc: var(--nc-dim); background: transparent; border: 1px solid var(--nc-line); border-radius: var(--nc-r-s); color: var(--nc-dim); }
-html body.tc-body #page-members .tc-mrow-meta { gap: 10px; font-size: 12px; color: var(--nc-dim); }
-html body.tc-body #page-members .tc-mrow-acts { gap: 4px; }
-html body.tc-body #page-members .tc-mrow-acts .tc-ghost { border-color: transparent; background: transparent; height: 22px; min-height: 22px; padding: 0 6px; }
-html body.tc-body #page-members .tc-mrow-acts .tc-ghost:hover { background: var(--nc-tbhover); }
-html body.tc-body #page-members .tc-mpanel { background: var(--vscode-sideBar-background, var(--vscode-editor-background)); border-left: 1px solid var(--vscode-sideBar-border, var(--nc-pline)); }
-html body.tc-body #page-members .tc-mpanel-empty { color: var(--nc-dim); font-size: 12px; }
-html body.tc-body #page-members .tc-drawer-head h2 { font-size: 11px; font-weight: 700; text-transform: uppercase; }
-html body.tc-body #page-members .tc-field > span, html body.tc-body #page-members .tc-check > span { font-size: 12px; color: var(--nc-fg); }
-html body.tc-body #page-members .tc-subcard { border: 1px solid var(--nc-wline); border-radius: var(--nc-r-m); background: transparent; }
-html body.tc-body #page-members .tc-note { font-size: 12px; color: var(--nc-dim); }
-html body.tc-body #page-members .tc-mpick-btn {
-  height: 26px; min-height: 26px; box-sizing: border-box; padding: 0 6px; border-radius: var(--nc-r-s);
-  background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); border: 1px solid var(--vscode-dropdown-border, var(--nc-wline)); font-size: 13px;
-}
 
 /* =====================================================================
    活动页：分段切换 = 原生任务栏分段；统计卡 = 细边框；列表行 = 原生列表
@@ -1059,48 +1027,969 @@ html body.tc-body.oc-rd #page-canvas .cv-card { border-radius: 6px; border: 1px 
 html body.tc-body.oc-rd #page-canvas .cv-card:hover { border-color: color-mix(in srgb, var(--vscode-focusBorder) 60%, transparent); }
 
 /* =====================================================================
-   成员：扩展列表式条目 + 设置面板
+   成员：Master-Detail 常驻主从双栏 + Bento 分组详情编辑器
    ===================================================================== */
-html body.tc-body.oc-rd #page-members { background: var(--vscode-editor-background); }
-html body.tc-body.oc-rd #page-members .tc-mmain { background: var(--rd-side); border-right: 1px solid var(--rd-pline); }
+html body.tc-body.oc-rd #page-members:not([hidden]) {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  background: var(--ad-bg-canvas, var(--vscode-editor-background));
+}
+
+/* 左侧主列表栏 */
+html body.tc-body.oc-rd #page-members .tc-mmain {
+  flex: 0 0 clamp(296px, 32%, 384px);
+  width: auto;
+  max-width: none;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--rd-side, var(--ad-bg-0, var(--vscode-sideBar-background, var(--vscode-editor-background))));
+  border-right: 1px solid var(--ad-line-subtle, var(--rd-pline));
+}
 html body.tc-body.oc-rd #page-members .tc-mhead {
-  display: flex; align-items: center; gap: 8px; height: 35px; min-height: 35px; padding: 0 8px 0 12px; box-sizing: border-box; border-bottom: 0; background: transparent;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+  min-height: 42px;
+  padding: 0 12px 0 14px;
+  box-sizing: border-box;
+  border-bottom: 0;
+  background: transparent;
 }
-html body.tc-body.oc-rd #page-members .tc-mhead h2 { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .02em; color: var(--vscode-sideBarTitle-foreground, var(--vscode-foreground)); }
+html body.tc-body.oc-rd #page-members .tc-mhead h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0.01em;
+  color: var(--vscode-sideBarTitle-foreground, var(--vscode-foreground));
+}
 html body.tc-body.oc-rd #page-members .tc-mhead h2::before { display: none; }
-html body.tc-body.oc-rd #page-members .tc-mcount { margin-left: 2px; padding: 0 6px; height: 16px; line-height: 16px; border-radius: 8px; font-size: 10px; font-weight: 400; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); text-transform: none; }
-html body.tc-body.oc-rd #page-members .tc-msearch { flex: 1; max-width: 360px; height: 26px; min-height: 26px; font-size: 12px !important; border-radius: var(--ad-radius-s, 6px) !important; }
-html body.tc-body.oc-rd #page-members .tc-mlist { padding: 0; gap: 0; display: flex; flex-direction: column; }
-html body.tc-body.oc-rd #page-members .tc-mrow {
-  position: relative; display: flex; align-items: center; gap: 12px; min-height: 62px; margin: 0; padding: 8px 12px 8px 14px; box-sizing: border-box;
-  border: 0; border-radius: 0; background: transparent; cursor: pointer; outline-offset: -1px;
+html body.tc-body.oc-rd #page-members .tc-mcount {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  line-height: 18px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  background: var(--ad-bg-2, color-mix(in srgb, var(--vscode-foreground) 8%, transparent));
+  color: var(--vscode-descriptionForeground);
+  text-transform: none;
 }
-html body.tc-body.oc-rd #page-members .tc-mrow:hover { background: var(--rd-hover); }
-html body.tc-body.oc-rd #page-members .tc-mrow.active { background: var(--rd-isel); }
-html body.tc-body.oc-rd #page-members .tc-mlist:focus-within .tc-mrow.active { background: var(--rd-sel); color: var(--rd-selfg); }
-html body.tc-body.oc-rd #page-members .tc-mrow > .tc-avatar-chip { width: 40px; height: 40px; min-width: 40px; font-size: 17px; line-height: 40px; border-radius: 8px; }
-html body.tc-body.oc-rd #page-members .tc-mrow-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-html body.tc-body.oc-rd #page-members .tc-mrow-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
-html body.tc-body.oc-rd #page-members .tc-mrow-name { font-size: 13px; font-weight: 700; }
-html body.tc-body.oc-rd #page-members .tc-mrow-top .tc-pill { height: 16px; line-height: 16px; padding: 0 6px; border-radius: 8px; font-size: 10px; border: 0; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
-html body.tc-body.oc-rd #page-members .tc-mrow-top .tc-pill.s-running { background: color-mix(in srgb, var(--vscode-testing-iconPassed, #73c991) 25%, transparent); color: var(--vscode-foreground); }
-html body.tc-body.oc-rd #page-members .tc-mrow-top .tc-pill.s-completed { background: color-mix(in srgb, var(--vscode-charts-blue, #3794ff) 25%, transparent); color: var(--vscode-foreground); }
-html body.tc-body.oc-rd #page-members .tc-mrow-meta { display: flex; flex-wrap: wrap; gap: 0; font-size: 12px; color: var(--rd-dim); }
-html body.tc-body.oc-rd #page-members .tc-mrow-meta > span + span::before { content: "·"; margin: 0 6px; opacity: .7; }
-html body.tc-body.oc-rd #page-members .tc-mrow-acts { display: flex; gap: 2px; opacity: 0; transition: opacity .1s; }
-html body.tc-body.oc-rd #page-members .tc-mrow:is(:hover, :focus-within, .active) .tc-mrow-acts { opacity: 1; }
-html body.tc-body.oc-rd #page-members .tc-mrow-acts .tc-ghost { height: 22px; min-height: 22px; padding: 0 6px; border: 0; border-radius: 5px; background: transparent; color: var(--vscode-foreground); }
-html body.tc-body.oc-rd #page-members .tc-mrow-acts .tc-ghost:hover { background: var(--rd-tbhover); }
-html body.tc-body.oc-rd #page-members .tc-mrow-acts .tc-ghost::before { display: none; }
+html body.tc-body.oc-rd #page-members .tc-mcount:empty { display: none; }
+html body.tc-body.oc-rd #page-members #tc-add {
+  height: 26px;
+  min-height: 26px;
+  padding: 0 10px 0 8px;
+  gap: 4px;
+  border-radius: var(--ad-radius-s, 6px);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex: none;
+}
+html body.tc-body.oc-rd #page-members #tc-add .tc-ic { width: 13px; height: 13px; }
+
+/* 搜索与快速状态筛选条 */
+html body.tc-body.oc-rd #page-members .tc-mfilter {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 0 12px 10px;
+  border-bottom: 1px solid var(--ad-line-subtle, var(--rd-pline));
+}
+html body.tc-body.oc-rd #page-members .tc-msearch-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+html body.tc-body.oc-rd #page-members .tc-msearch-ico {
+  position: absolute;
+  left: 9px;
+  width: 13px;
+  height: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--vscode-descriptionForeground);
+  opacity: 0.78;
+  pointer-events: none;
+}
+html body.tc-body.oc-rd #page-members .tc-msearch-ico svg { width: 100%; height: 100%; display: block; }
+html body.tc-body.oc-rd #page-members .tc-msearch {
+  width: 100%;
+  max-width: none;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 8px 0 28px !important;
+  font-size: 12px !important;
+  border-radius: var(--ad-radius-s, 6px) !important;
+  background: var(--ad-bg-input, var(--vscode-input-background));
+  border: 1px solid var(--ad-surface-stroke, transparent);
+}
+html body.tc-body.oc-rd #page-members .tc-msearch:is(:hover, :focus) {
+  border-color: var(--ad-line-hover, rgba(255, 255, 255, 0.16));
+}
+html body.tc-body.oc-rd #page-members .tc-mchips {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+html body.tc-body.oc-rd #page-members .tc-mchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0 8px;
+  border-radius: var(--ad-radius-s, 6px);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+  font-size: 11.5px;
+  font-weight: 400;
+  cursor: pointer;
+}
+html body.tc-body.oc-rd #page-members .tc-mchip:hover {
+  color: var(--vscode-foreground);
+  background: var(--ad-bg-hover, var(--rd-hover));
+}
+html body.tc-body.oc-rd #page-members .tc-mchip.on {
+  color: var(--vscode-foreground);
+  font-weight: 600;
+  background: var(--ad-bg-2, color-mix(in srgb, var(--vscode-foreground) 7.5%, transparent));
+  border-color: var(--ad-surface-stroke, transparent);
+}
+html body.tc-body.oc-rd #page-members .tc-mchip-n {
+  font-size: 10.5px;
+  opacity: 0.78;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 成员卡片列表 */
+html body.tc-body.oc-rd #page-members .tc-mlist {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+html body.tc-body.oc-rd #page-members .tc-mrow {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  min-height: 0;
+  margin: 0;
+  padding: 10px 11px;
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-radius: var(--ad-radius-m, 8px);
+  background: transparent;
+  cursor: pointer;
+  transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1), border-color 120ms cubic-bezier(0.2, 0, 0, 1);
+}
+html body.tc-body.oc-rd #page-members .tc-mrow::before { display: none; }
+html body.tc-body.oc-rd #page-members .tc-mrow:hover {
+  background: var(--ad-bg-hover, var(--rd-hover));
+}
+html body.tc-body.oc-rd #page-members .tc-mrow.active {
+  background: var(--ad-bg-selected, var(--rd-isel));
+  border-color: var(--ad-surface-stroke, transparent);
+  box-shadow: inset 2.5px 0 0 var(--ad-accent, var(--vscode-focusBorder));
+  color: var(--vscode-foreground);
+}
+html body.tc-body.oc-rd #page-members .tc-mrow.disabled { opacity: 0.62; }
+
+html body.tc-body.oc-rd #page-members .tc-mrow-av {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  margin-top: 1px;
+}
+html body.tc-body.oc-rd #page-members .tc-mrow-av > .tc-avatar-chip {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  font-size: 14px;
+  line-height: 36px;
+  border-radius: 50% !important;
+  box-shadow: 0 0 0 1px var(--ad-surface-stroke, rgba(255, 255, 255, 0.06));
+}
+html body.tc-body.oc-rd #page-members .tc-mrow-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  box-sizing: border-box;
+  border: 2px solid var(--rd-side, var(--vscode-sideBar-background, var(--vscode-editor-background)));
+  background: color-mix(in srgb, var(--vscode-descriptionForeground) 55%, transparent);
+}
+html body.tc-body.oc-rd #page-members .tc-mrow-dot:is(.s-speaking, .s-working) {
+  background: var(--ad-ok, var(--vscode-testing-iconPassed, #73c991));
+}
+html body.tc-body.oc-rd #page-members .tc-mrow-dot.s-blocked {
+  background: var(--ad-danger, var(--vscode-errorForeground, #f14c4c));
+}
+html body.tc-body.oc-rd #page-members .tc-mrow-dot.s-off {
+  background: color-mix(in srgb, var(--vscode-descriptionForeground) 32%, transparent);
+}
+
+html body.tc-body.oc-rd #page-members .tc-mrow-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+html body.tc-body.oc-rd #page-members .tc-mrow-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+html body.tc-body.oc-rd #page-members .tc-mrow:is(:hover, :focus-within, .active) .tc-mrow-top {
+  padding-right: 84px;
+}
+html body.tc-body.oc-rd #page-members .tc-mrow-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--vscode-foreground);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 成员状态与画布胶囊（列表与详情头共用） */
+html body.tc-body.oc-rd #page-members .tc-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  line-height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex: none;
+  border: 1px solid transparent;
+  background: var(--ad-bg-2, color-mix(in srgb, var(--vscode-foreground) 7.5%, transparent));
+  color: var(--vscode-descriptionForeground);
+}
+html body.tc-body.oc-rd #page-members .tc-pill.s-canvas,
+html body.tc-body.oc-rd #page-members .tc-pill.s-new {
+  color: var(--ad-accent, var(--vscode-textLink-foreground, #3794ff));
+  background: color-mix(in srgb, var(--ad-accent, var(--vscode-textLink-foreground, #3794ff)) 13%, transparent);
+}
+html body.tc-body.oc-rd #page-members .tc-pill.s-running {
+  color: var(--ad-ok, var(--vscode-testing-iconPassed, #73c991));
+  background: color-mix(in srgb, var(--ad-ok, var(--vscode-testing-iconPassed, #73c991)) 15%, transparent);
+}
+html body.tc-body.oc-rd #page-members .tc-pill.s-blocked {
+  color: var(--ad-danger, var(--vscode-errorForeground, #f14c4c));
+  background: color-mix(in srgb, var(--ad-danger, var(--vscode-errorForeground, #f14c4c)) 15%, transparent);
+}
+html body.tc-body.oc-rd #page-members .tc-pill:is(.tc-pill-off, .s-off) {
+  background: transparent;
+  border-color: var(--ad-line-subtle, color-mix(in srgb, var(--vscode-foreground) 9%, transparent));
+  color: var(--vscode-descriptionForeground);
+  opacity: 0.85;
+}
+
+html body.tc-body.oc-rd #page-members .tc-mrow-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 0;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--rd-dim, var(--vscode-descriptionForeground));
+  overflow: hidden;
+  white-space: nowrap;
+}
+html body.tc-body.oc-rd #page-members .tc-mrow-role {
+  flex: none;
+  max-width: 44%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html body.tc-body.oc-rd #page-members .tc-mrow-model {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html body.tc-body.oc-rd #page-members .tc-mrow-model::before {
+  content: "·";
+  margin: 0 5px;
+  opacity: 0.65;
+}
+html body.tc-body.oc-rd #page-members .tc-mrow-model.is-warn {
+  color: var(--ad-warn, var(--vscode-editorWarning-foreground, #cca700));
+}
+html body.tc-body.oc-rd #page-members .tc-mrow-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0;
+  font-size: 11px;
+  color: color-mix(in srgb, var(--vscode-descriptionForeground) 82%, transparent);
+}
+html body.tc-body.oc-rd #page-members .tc-mrow-sub > span + span::before {
+  content: "·";
+  margin: 0 5px;
+  opacity: 0.6;
+}
+
+/* 悬停快捷操作浮标（右上角浮动，绝不挤压底部模型名称） */
+html body.tc-body.oc-rd #page-members .tc-mrow-acts {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border-radius: var(--ad-radius-s, 6px);
+  background: color-mix(in srgb, var(--rd-side, var(--vscode-sideBar-background)) 92%, var(--vscode-foreground) 4%);
+  border: 1px solid var(--ad-surface-stroke, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 110ms ease;
+}
+html body.tc-body.oc-rd #page-members .tc-mrow:is(:hover, :focus-within, .active) .tc-mrow-acts {
+  opacity: 1;
+  pointer-events: auto;
+}
+html body.tc-body.oc-rd #page-members .tc-mrow-acts .tc-ghost {
+  height: 20px;
+  min-height: 20px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  font-size: 11px;
+  background: transparent;
+  color: var(--vscode-foreground);
+  white-space: nowrap;
+}
+html body.tc-body.oc-rd #page-members .tc-mrow-acts .tc-ghost:hover {
+  background: var(--rd-tbhover, var(--ad-bg-hover));
+}
+html body.tc-body.oc-rd #page-members .tc-mrow-acts .tc-ghost::before,
 html body.tc-body.oc-rd #page-members .tc-mrow-acts .tc-ghost .tc-ic { display: none; }
-html body.tc-body.oc-rd #page-members .tc-mpanel { background: var(--vscode-editor-background); }
-html body.tc-body.oc-rd #page-members .tc-mpanel-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--rd-dim); font-size: 12.5px; text-align: center; }
-html body.tc-body.oc-rd #page-members .tc-mpanel-empty .tc-off-icon { font-size: 0 !important; color: var(--rd-icon); }
+
+html body.tc-body.oc-rd #page-members .tc-mempty,
+html body.tc-body.oc-rd #page-members .tc-mnone {
+  padding: 36px 18px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+html body.tc-body.oc-rd #page-members .tc-mnone-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--vscode-foreground);
+}
+html body.tc-body.oc-rd #page-members .tc-mempty .tc-primary { margin-top: 6px; }
+
+/* 右侧常驻详情编辑面板 */
+html body.tc-body.oc-rd #page-members .tc-mpanel {
+  flex: 1 1 auto;
+  width: auto;
+  max-width: none;
+  min-width: 0;
+  min-height: 0;
+  border-left: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--ad-bg-canvas, var(--vscode-editor-background));
+}
+html body.tc-body.oc-rd #page-members .tc-mpanel-empty {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 32px 24px;
+  color: var(--rd-dim, var(--vscode-descriptionForeground));
+  font-size: 12.5px;
+  text-align: center;
+}
+html body.tc-body.oc-rd #page-members .tc-mpanel-empty .tc-off-icon { font-size: 0 !important; color: var(--rd-icon); margin-bottom: 2px; }
 html body.tc-body.oc-rd #page-members .tc-mpanel-empty .tc-off-icon > * { display: none; }
-html body.tc-body.oc-rd #page-members .tc-mpanel-empty .tc-off-icon::before { --ci: var(--ci-person); width: 32px; height: 32px; -webkit-mask-size: 32px 32px; mask-size: 32px 32px; opacity: .7; }
-html body.tc-body.oc-rd #page-members .tc-drawer-head { height: 35px; min-height: 35px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--rd-pline); }
-html body.tc-body.oc-rd #page-members .tc-drawer-head h2 { font-size: 11px; font-weight: 700; text-transform: uppercase; }
-html body.tc-body.oc-rd #page-members .tc-field > span:first-child { font-size: 12px; font-weight: 600; color: var(--vscode-foreground); }
+html body.tc-body.oc-rd #page-members .tc-mpanel-empty .tc-off-icon::before { --ci: var(--ci-person); width: 34px; height: 34px; -webkit-mask-size: 34px 34px; mask-size: 34px 34px; opacity: 0.65; }
+html body.tc-body.oc-rd #page-members .tc-mpanel-empty-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--vscode-foreground);
+}
+html body.tc-body.oc-rd #page-members .tc-mpanel-empty p {
+  max-width: 340px;
+  margin: 0 0 6px;
+  line-height: 1.55;
+}
+
+/* 详情表单三段式骨架：固定顶栏 + 独立滚动内容区 + 固定底栏 */
+html body.tc-body.oc-rd #page-members #tc-form:not([hidden]) {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+}
+html body.tc-body.oc-rd #page-members .tc-drawer-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+  min-height: 42px;
+  padding: 0 16px 0 24px;
+  border-bottom: 1px solid var(--ad-line-subtle, var(--rd-pline));
+  background: var(--ad-bg-canvas, var(--vscode-editor-background));
+}
+html body.tc-body.oc-rd #page-members .tc-drawer-titlewrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+html body.tc-body.oc-rd #page-members .tc-drawer-head h2 {
+  flex: none;
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0.01em;
+  color: var(--vscode-foreground);
+}
+html body.tc-body.oc-rd #page-members .tc-mobile-back { display: none; }
+html body.tc-body.oc-rd #page-members .tc-drawer-head .tc-icon-btn {
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--ad-radius-s, 6px);
+}
+
+html body.tc-body.oc-rd #page-members .tc-form-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 26px 28px;
+}
+html body.tc-body.oc-rd #page-members .tc-form-max {
+  width: 100%;
+  max-width: 680px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* Bento 卡片分组 */
+html body.tc-body.oc-rd #page-members .tc-mcard,
+html body.tc-body.oc-rd #page-members .tc-cust.is-member-form .tc-cust-sec {
+  border-radius: var(--ad-radius-l, 12px);
+  background: var(--ad-bg-1, color-mix(in srgb, var(--vscode-foreground) 3.6%, var(--vscode-editor-background)));
+  border: 1px solid var(--ad-surface-stroke, color-mix(in srgb, var(--vscode-foreground) 6.5%, transparent));
+  box-shadow: none;
+}
+html body.tc-body.oc-rd #page-members .tc-mcard {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+html body.tc-body.oc-rd #page-members .tc-custom-host,
+html body.tc-body.oc-rd #page-members .tc-cust.is-member-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* 身份与头像顶栏 */
+html body.tc-body.oc-rd #page-members .tc-identity-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--ad-line-subtle, color-mix(in srgb, var(--vscode-foreground) 7%, transparent));
+}
+html body.tc-body.oc-rd #page-members .tc-avatar-edit {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+html body.tc-body.oc-rd #page-members .tc-avatar-chip.tc-avatar-big {
+  width: 52px;
+  height: 52px;
+  min-width: 52px;
+  font-size: 20px;
+  border-radius: 50% !important;
+  cursor: pointer;
+  flex: none;
+  outline: 0;
+  box-shadow: 0 0 0 1px var(--ad-surface-stroke, rgba(255, 255, 255, 0.08));
+  transition: box-shadow 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+html body.tc-body.oc-rd #page-members .tc-avatar-chip.tc-avatar-big:hover {
+  box-shadow: 0 0 0 2px var(--ad-accent, var(--vscode-focusBorder));
+}
+html body.tc-body.oc-rd #page-members .tc-avatar-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+html body.tc-body.oc-rd #page-members .tc-avatar-btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+html body.tc-body.oc-rd #page-members #tc-avatar-pick {
+  flex: none;
+  white-space: nowrap;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 11px;
+}
+html body.tc-body.oc-rd #page-members .tc-avatar-hint {
+  font-size: 11.5px;
+  color: var(--vscode-descriptionForeground);
+  line-height: 1.35;
+}
+html body.tc-body.oc-rd #page-members .tc-enable-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 32px;
+  padding: 0 12px;
+  margin: 0;
+  border-radius: 999px;
+  background: var(--ad-bg-input, color-mix(in srgb, var(--vscode-foreground) 4.5%, transparent));
+  border: 1px solid var(--ad-surface-stroke, transparent);
+  cursor: pointer;
+  user-select: none;
+}
+html body.tc-body.oc-rd #page-members .tc-enable-pill:hover {
+  border-color: var(--ad-line-hover, rgba(255, 255, 255, 0.16));
+}
+html body.tc-body.oc-rd #page-members .tc-enable-text {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--vscode-foreground);
+  white-space: nowrap;
+}
+
+/* 响应式双列表单网格 */
+html body.tc-body.oc-rd #page-members .tc-mgrid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 14px;
+  align-items: end;
+}
+html body.tc-body.oc-rd #page-members .tc-mgrid2.is-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+html body.tc-body.oc-rd #page-members .tc-newrole-card {
+  padding: 12px 14px;
+  border-radius: var(--ad-radius-m, 8px);
+  background: var(--ad-bg-input, color-mix(in srgb, var(--vscode-foreground) 4%, transparent));
+  border: 1px solid var(--ad-surface-stroke, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* 表单字段与模型选择器 */
+html body.tc-body.oc-rd #page-members .tc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+html body.tc-body.oc-rd #page-members .tc-field > span:first-child,
+html body.tc-body.oc-rd #page-members .tc-field-head > span:first-child {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--vscode-foreground);
+}
+html body.tc-body.oc-rd #page-members .tc-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+html body.tc-body.oc-rd #page-members .tc-link-btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  height: auto;
+  min-height: 0;
+  font-size: 11.5px;
+  color: var(--ad-accent, var(--vscode-textLink-foreground, #3794ff));
+  cursor: pointer;
+}
+html body.tc-body.oc-rd #page-members .tc-link-btn:hover { text-decoration: underline; }
+
+html body.tc-body.oc-rd #page-members :is(input[type=text], input:not([type]), input[type=number], select):not(.tc-msearch) {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: var(--ad-radius-m, 8px);
+  background: var(--ad-bg-input, var(--vscode-input-background));
+  border: 1px solid var(--ad-surface-stroke, transparent);
+}
+html body.tc-body.oc-rd #page-members textarea {
+  padding: 8px 10px;
+  border-radius: var(--ad-radius-m, 8px);
+  background: var(--ad-bg-input, var(--vscode-input-background));
+  border: 1px solid var(--ad-surface-stroke, transparent);
+  line-height: 1.5;
+}
+html body.tc-body.oc-rd #page-members :is(input[type=text], input:not([type]), input[type=number], select, textarea):not(.tc-msearch):is(:hover, :focus) {
+  border-color: var(--ad-line-hover, rgba(255, 255, 255, 0.16));
+}
+
+html body.tc-body.oc-rd #page-members .tc-mpick-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  min-height: 32px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border-radius: var(--ad-radius-m, 8px);
+  background: var(--ad-bg-input, var(--vscode-dropdown-background));
+  color: var(--vscode-foreground);
+  border: 1px solid var(--ad-surface-stroke, transparent);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+html body.tc-body.oc-rd #page-members .tc-mpick-btn:hover {
+  border-color: var(--ad-line-hover, rgba(255, 255, 255, 0.16));
+  background: var(--ad-bg-input-focus, var(--ad-bg-2));
+}
+html body.tc-body.oc-rd #page-members .tc-mpick-btn.is-missing {
+  border-color: color-mix(in srgb, var(--ad-warn, #cca700) 46%, transparent);
+  color: var(--ad-warn, var(--vscode-editorWarning-foreground, #cca700));
+  background: color-mix(in srgb, var(--ad-warn, #cca700) 7%, var(--ad-bg-input, var(--vscode-input-background)));
+}
+html body.tc-body.oc-rd #page-members .tc-mpick-group {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--ad-bg-2, color-mix(in srgb, var(--vscode-foreground) 8%, transparent));
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+}
+html body.tc-body.oc-rd #page-members .tc-mpick-group:empty { display: none; }
+
+/* 模型参数与子代理协同卡片 */
+html body.tc-body.oc-rd #page-members .tc-mcard-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--vscode-descriptionForeground);
+  margin-bottom: 10px;
+  letter-spacing: 0.01em;
+}
+html body.tc-body.oc-rd #page-members .tc-runtime-card.has-both .tc-runtime-sub {
+  padding-top: 14px;
+  border-top: 1px solid var(--ad-line-subtle, color-mix(in srgb, var(--vscode-foreground) 7%, transparent));
+}
+html body.tc-body.oc-rd #page-members .tc-subhost {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+html body.tc-body.oc-rd #page-members .tc-sub-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  margin: 0;
+  cursor: pointer;
+  user-select: none;
+}
+html body.tc-body.oc-rd #page-members .tc-sub-toggle-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+html body.tc-body.oc-rd #page-members .tc-sub-toggle-copy strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--vscode-foreground);
+}
+html body.tc-body.oc-rd #page-members .tc-sub-toggle-copy small {
+  font-size: 11.5px;
+  color: var(--vscode-descriptionForeground);
+  line-height: 1.4;
+}
+html body.tc-body.oc-rd #page-members .tc-sub-extra:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--ad-line-subtle, color-mix(in srgb, var(--vscode-foreground) 9%, transparent));
+}
+html body.tc-body.oc-rd #page-members .tc-sub-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+html body.tc-body.oc-rd #page-members .tc-sub-empty {
+  font-size: 11.5px;
+  color: var(--vscode-descriptionForeground);
+  opacity: 0.82;
+}
+html body.tc-body.oc-rd #page-members .tc-sub-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--ad-radius-s, 6px);
+  background: var(--ad-bg-input, color-mix(in srgb, var(--vscode-foreground) 4.5%, transparent));
+}
+html body.tc-body.oc-rd #page-members .tc-sub-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* 可折叠进阶卡片：个人设定 & 工具与权限 */
+html body.tc-body.oc-rd #page-members .tc-cust.is-member-form .tc-cust-sec {
+  padding: 0;
+  border-top: 1px solid var(--ad-surface-stroke, color-mix(in srgb, var(--vscode-foreground) 6.5%, transparent));
+  overflow: hidden;
+  gap: 0;
+}
+html body.tc-body.oc-rd #page-members .tc-cust.is-member-form .tc-cust-sec > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--vscode-foreground);
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 120ms ease;
+}
+html body.tc-body.oc-rd #page-members .tc-cust.is-member-form .tc-cust-sec > summary::-webkit-details-marker {
+  display: none;
+}
+html body.tc-body.oc-rd #page-members .tc-cust.is-member-form .tc-cust-sec > summary:hover {
+  background: var(--ad-bg-hover, var(--rd-hover));
+}
+html body.tc-body.oc-rd #page-members .tc-cust.is-member-form .tc-cust-sec > summary::after {
+  content: "";
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-left: 2px;
+  background-color: var(--vscode-descriptionForeground);
+  -webkit-mask: var(--ci-chev-r) center / 14px 14px no-repeat;
+  mask: var(--ci-chev-r) center / 14px 14px no-repeat;
+  transition: transform 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+html body.tc-body.oc-rd #page-members .tc-cust.is-member-form .tc-cust-sec[open] > summary {
+  border-bottom: 1px solid var(--ad-line-subtle, color-mix(in srgb, var(--vscode-foreground) 7%, transparent));
+}
+html body.tc-body.oc-rd #page-members .tc-cust.is-member-form .tc-cust-sec[open] > summary::after {
+  transform: rotate(90deg);
+}
+html body.tc-body.oc-rd #page-members .tc-sec-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+html body.tc-body.oc-rd #page-members .tc-sec-badge {
+  flex: none;
+  height: 18px;
+  line-height: 18px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--vscode-descriptionForeground);
+  background: var(--ad-bg-2, color-mix(in srgb, var(--vscode-foreground) 7.5%, transparent));
+}
+html body.tc-body.oc-rd #page-members .tc-sec-badge.is-set {
+  color: var(--ad-accent, var(--vscode-textLink-foreground, #3794ff));
+  background: color-mix(in srgb, var(--ad-accent, var(--vscode-textLink-foreground, #3794ff)) 14%, transparent);
+}
+html body.tc-body.oc-rd #page-members .tc-sec-body {
+  padding: 14px 18px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+html body.tc-body.oc-rd #page-members .tc-cust.is-member-form .tc-cust-h {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--vscode-foreground);
+  margin: 0 0 -4px;
+}
+html body.tc-body.oc-rd #page-members .tc-cust.is-member-form .tc-cust-checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(154px, 1fr));
+  gap: 6px 8px;
+}
+html body.tc-body.oc-rd #page-members .tc-cust.is-member-form .tc-cust-checks .tc-check {
+  padding: 6px 9px;
+  border-radius: var(--ad-radius-s, 6px);
+  background: var(--ad-bg-input, color-mix(in srgb, var(--vscode-foreground) 4.5%, transparent));
+  border: 1px solid transparent;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+html body.tc-body.oc-rd #page-members .tc-cust.is-member-form .tc-cust-checks .tc-check:hover {
+  border-color: var(--ad-line-hover, rgba(255, 255, 255, 0.16));
+}
+html body.tc-body.oc-rd #page-members .tc-perm-extra:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--ad-line-subtle, color-mix(in srgb, var(--vscode-foreground) 9%, transparent));
+}
+html body.tc-body.oc-rd #page-members .tc-switch-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 28px;
+  margin: 0;
+  cursor: pointer;
+  user-select: none;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--vscode-foreground);
+}
+
+/* 底部常驻操作栏 */
+html body.tc-body.oc-rd #page-members .tc-drawer-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 26px;
+  border-top: 1px solid var(--ad-line-subtle, var(--rd-pline));
+  background: var(--ad-bg-canvas, var(--vscode-editor-background));
+}
+html body.tc-body.oc-rd #page-members .tc-danger-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 11px;
+  border-radius: var(--ad-radius-s, 6px);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ad-danger, var(--vscode-errorForeground, #f14c4c));
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+html body.tc-body.oc-rd #page-members .tc-danger-btn:hover {
+  background: color-mix(in srgb, var(--ad-danger, var(--vscode-errorForeground, #f14c4c)) 12%, transparent);
+}
+html body.tc-body.oc-rd #page-members .tc-danger-btn.armed {
+  background: color-mix(in srgb, var(--ad-danger, var(--vscode-errorForeground, #f14c4c)) 18%, transparent);
+  border-color: color-mix(in srgb, var(--ad-danger, var(--vscode-errorForeground, #f14c4c)) 45%, transparent);
+  font-weight: 600;
+}
+html body.tc-body.oc-rd #page-members .tc-drawer-actions :is(.tc-primary, .tc-ghost, button#tc-save) {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 14px;
+}
+
+/* 窄窗口响应式切换：窄屏下列表全宽，选中成员时滑入详情页 */
+@media (max-width: 780px) {
+  html body.tc-body.oc-rd #page-members .tc-mmain {
+    flex: 1 1 100%;
+    border-right: 0;
+  }
+  html body.tc-body.oc-rd #page-members .tc-mpanel {
+    display: none;
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+  }
+  html body.tc-body.oc-rd #page-members .tc-mpanel[data-mobile-open="true"] {
+    display: flex;
+  }
+  html body.tc-body.oc-rd #page-members .tc-mobile-back {
+    display: inline-flex;
+  }
+  html body.tc-body.oc-rd #page-members .tc-drawer-head {
+    padding: 0 12px;
+  }
+  html body.tc-body.oc-rd #page-members .tc-form-body {
+    padding: 14px 16px 22px;
+  }
+  html body.tc-body.oc-rd #page-members .tc-drawer-actions {
+    padding: 10px 16px;
+  }
+}
+@media (max-width: 560px) {
+  html body.tc-body.oc-rd #page-members .tc-mgrid2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 
 /* =====================================================================
    活动：原生时间线视图
@@ -1375,21 +2264,14 @@ html body.tc-body #page-chat .tc-conv.tc-conv-noav { padding-left: 10px; }
 html body.tc-body #page-chat .tc-conv-busy { flex: none; width: 6px; height: 6px; border-radius: 50%; margin-left: 6px; background: var(--vscode-textLink-foreground, #3794ff); align-self: center; }
 @media (max-width: 760px) { html body.tc-body #page-chat .tc-conv.tc-conv-noav > .tc-av-wrap { display: inline-flex; } html body.tc-body #page-chat .tc-conv.tc-conv-noav { padding-left: 0; } }
 
-/* collab-modelcfg-20261126: 成员编辑 —— 头像圆形、去掉执行方式、模型参数里的强度 / 额外配置开关 / 子代理 */
-html body.tc-body.oc-rd #page-members .tc-mrow > .tc-avatar-chip, html body.tc-body #page-members .tc-avatar-chip { border-radius: 50% !important; }
+/* collab-modelcfg-20261126: 成员编辑辅助开关与圆形头像（主样式已收口至 #page-members Master-Detail 块） */
+html body.tc-body #page-members .tc-avatar-chip { border-radius: 50% !important; }
 html body.tc-body .tc-field:has(> #tc-kind) { display: none !important; }
 html body.tc-body .tc-subhost:empty { display: none; }
-html body.tc-body .tc-subhost #tc-sub-box { margin: 6px 0 0; }
 html body.tc-body .tc-mtoggles { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 8px; }
 html body.tc-body .tc-mtoggles-h { font-size: 12px; color: var(--vscode-descriptionForeground); }
 html body.tc-body .tc-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 24px; cursor: pointer; }
 html body.tc-body .tc-switch-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* collab-subopt-20261126: 允许创建子代理 = 普通开关选项；打开后才在下面显示它自己的选项 */
-html body.tc-body #tc-sub-box { border: 0 !important; background: transparent !important; padding: 0 !important; margin: 4px 0 0 !important; box-shadow: none !important; }
-html body.tc-body #tc-sub-box > .tc-check:first-child { display: flex; flex-direction: row-reverse; align-items: center; justify-content: space-between; gap: 10px; min-height: 24px; margin: 0; cursor: pointer; }
-html body.tc-body #tc-sub-box:not(:has(#tc-allow-sub:checked)) > :not(.tc-check:first-child) { display: none !important; }
-html body.tc-body #tc-sub-box:has(#tc-allow-sub:checked) > :not(.tc-check:first-child) { margin-left: 12px; padding-left: 10px; border-left: 1px solid var(--vscode-widget-border, rgba(128,128,128,.35)); }
-html body.tc-body #tc-sub-box .tc-note { font-size: 12px; color: var(--vscode-descriptionForeground); margin: 4px 0 0; }
 /* collab-voice-20261127：语音听写中 / 识别中（与 Chat 麦克风录音态一致的红色） */
 html body.tc-body.oc-rd #page-chat #tc-voice.on { color: var(--vscode-errorForeground, #f14c4c); background: var(--vscode-inputOption-activeBackground, var(--rd-tbhover)); }
 html body.tc-body.oc-rd #page-chat #tc-voice.busy { opacity: .6; cursor: progress; }
