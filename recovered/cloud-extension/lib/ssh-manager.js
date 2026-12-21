@@ -183,7 +183,7 @@ function pickFreePort() {
 	});
 }
 
-function waitPortOpen(port, timeoutMs = 15000, isAlive = () => true) {
+function waitPortOpen(port, timeoutMs = 35000, isAlive = () => true) {
 	const started = Date.now();
 	return new Promise((resolve, reject) => {
 		const probe = () => {
@@ -243,9 +243,11 @@ function buildSshArgs(cfg, extra = []) {
 	const args = [
 		'-p', String(port),
 		'-o', cfg.requireKnownHost === true ? 'StrictHostKeyChecking=yes' : 'StrictHostKeyChecking=accept-new',
-		'-o', 'ServerAliveInterval=15',
-		'-o', 'ServerAliveCountMax=3',
-		'-o', 'ConnectTimeout=15'
+		'-o', 'ServerAliveInterval=30',
+		'-o', 'ServerAliveCountMax=10',
+		'-o', 'ConnectTimeout=30',
+		'-o', 'ConnectionAttempts=2',
+		'-o', 'TCPKeepAlive=yes'
 	];
 	if (cfg.sshAuthType === 'key') {
 		args.push('-o', 'BatchMode=yes');
@@ -307,7 +309,16 @@ function formatSshFailure(code, stderr, stdout, cfg) {
 	if (/Operation timed out|Connection timed out/i.test(combined)) {
 		return `连接云服务器超时（${cfg?.sshHost || ''}:${cfg?.sshPort || 22}）：请检查公网 IP 是否正确、机器是否已开机及防火墙/安全组`;
 	}
+	if (/not responding|kex_exchange_identification|Connection reset|Broken pipe/i.test(combined)) {
+		return `SSH 网络连接中断（${cfg?.sshHost || ''}:${cfg?.sshPort || 22}）：跨境或远端链路发生丢包超时（${combined.slice(-240)}）`;
+	}
 	return `SSH 执行失败（退出码 ${code}）：${combined.slice(-500)}`;
+}
+
+function isTransientSshError(err) {
+	const msg = String((err && err.message) || err || '');
+	if (/SSH 认证被拒绝|主机指纹发生变化|私钥|该镜像禁止以|端口未开启|连接被拒绝/.test(msg)) return false;
+	return /not responding|kex_exchange_identification|Connection reset|Broken pipe|Connection closed by|SSH 命令超时|连接云服务器超时|SSH 网络连接中断|Operation timed out|Connection timed out/i.test(msg);
 }
 
 /**
@@ -486,7 +497,7 @@ function openWindowsRdpSession({ host, rdpPort = 3389, user = 'Administrator', p
 	return { target, user: loginUser };
 }
 
-function runSshCommand(cfg, password, remoteCommand, { stdinStream = null, onStdout = null, onStderr = null, timeoutMs = 180000 } = {}) {
+function runSshCommandOnce(cfg, password, remoteCommand, { stdinStream = null, onStdout = null, onStderr = null, timeoutMs = 180000 } = {}) {
 	return new Promise((resolve, reject) => {
 		const sshExe = findSshBinary();
 		const useAskpass = cfg.sshAuthType !== 'key' && !!password;
@@ -552,6 +563,22 @@ function runSshCommand(cfg, password, remoteCommand, { stdinStream = null, onStd
 	});
 }
 
+async function runSshCommand(cfg, password, remoteCommand, opts = {}) {
+	const retries = !opts.stdinStream && Number(opts.retries) > 0 ? Math.min(4, Math.trunc(Number(opts.retries))) : 0;
+	const retryDelayMs = Number(opts.retryDelayMs) > 0 ? Number(opts.retryDelayMs) : 1500;
+	let lastErr;
+	for (let attempt = 0; attempt <= retries; attempt++) {
+		try {
+			return await runSshCommandOnce(cfg, password, remoteCommand, opts);
+		} catch (err) {
+			lastErr = err;
+			if (attempt >= retries || !isTransientSshError(err)) throw err;
+			await new Promise((r) => setTimeout(r, retryDelayMs * (attempt + 1)));
+		}
+	}
+	throw lastErr;
+}
+
 function locateLocalCloudAssets(appRoot) {
 	const installRoot = path.resolve(appRoot, '..', '..');
 	const cloudCandidates = [
@@ -599,7 +626,7 @@ function buildTempDeployBundle({ appRoot, targetKind = 'all', onLog = () => {} }
 				if (rel.startsWith('runtime/git/') || rel === 'runtime/git') return false;
 				if (rel.startsWith('proxy-core/') || rel === 'proxy-core') return false;
 				if (rel === 'src' || rel.startsWith('src/') || rel === 'test' || rel.startsWith('test/') || rel === 'tests' || rel.startsWith('tests/')) return false;
-				if (/\.js\.map$/i.test(b)) return false;
+				if (/\.(?:js|cjs|mjs|ts|css)\.map$/i.test(b) || /\.d\.[cm]?ts$/i.test(b) || /\.pdb$/i.test(b)) return false;
 				if (isPosixTarget) {
 					// Exclude Windows-only binaries & native addons that cannot run on Linux/macOS
 					if (
@@ -638,6 +665,473 @@ function psQuote(s) {
 	return "'" + String(s || '').replace(/'/g, "''") + "'";
 }
 
+function sha256FileSync(filePath) {
+	const h = crypto.createHash('sha256');
+	const fd = fs.openSync(filePath, 'r');
+	try {
+		const buf = Buffer.allocUnsafe(256 * 1024);
+		let n = 0;
+		while ((n = fs.readSync(fd, buf, 0, buf.length, null)) > 0) {
+			h.update(n === buf.length ? buf : buf.subarray(0, n));
+		}
+	} finally {
+		fs.closeSync(fd);
+	}
+	return h.digest('hex');
+}
+
+function computeDirectoryContentDigest(rootDir) {
+	const entries = [];
+	function walk(dir, prefix) {
+		for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+			if (e.isSymbolicLink()) continue;
+			const rel = prefix ? `${prefix}/${e.name}` : e.name;
+			const full = path.join(dir, e.name);
+			if (e.isDirectory()) walk(full, rel);
+			else if (e.isFile()) entries.push({ rel, full });
+		}
+	}
+	walk(rootDir, '');
+	entries.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+	const overall = crypto.createHash('sha256');
+	for (const item of entries) {
+		const st = fs.statSync(item.full);
+		overall.update(`${item.rel}\0${st.size}\0${sha256FileSync(item.full)}\n`);
+	}
+	return overall.digest('hex');
+}
+
+const REMOTE_CHUNK_RECEIVER_B64 = Buffer.from([
+	"const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');",
+	"const partPath=process.argv[1],totalBytes=Number(process.argv[2]),fullExpected=String(process.argv[3]||'').toLowerCase();",
+	"fs.mkdirSync(path.dirname(partPath),{recursive:true});",
+	"let curSize=0;try{const st=fs.statSync(partPath);if(st.isFile())curSize=st.size;}catch{}",
+	"if(curSize>totalBytes){fs.truncateSync(partPath,0);curSize=0;}",
+	"const fd=fs.openSync(partPath,curSize>0?'r+':'w+');",
+	"process.stdout.write('OC_READY '+curSize+'\\n');",
+	"let buf=Buffer.alloc(0),mode='line',hdr=null,finished=false;",
+	"function verifyAndExit(){",
+	"  try{fs.fsyncSync(fd);}catch{}try{fs.closeSync(fd);}catch{}",
+	"  const h=crypto.createHash('sha256'),rfd=fs.openSync(partPath,'r');",
+	"  try{const tmp=Buffer.allocUnsafe(262144);let n=0,tot=0;while((n=fs.readSync(rfd,tmp,0,tmp.length,null))>0){tot+=n;h.update(n===tmp.length?tmp:tmp.subarray(0,n));}",
+	"    const actual=h.digest('hex');",
+	"    if(tot!==totalBytes||actual!==fullExpected){try{fs.closeSync(rfd);}catch{}try{fs.unlinkSync(partPath);}catch{}process.stderr.write('SHA256 mismatch '+actual+' vs '+fullExpected+'\\n');process.exit(42);}",
+	"  }finally{try{fs.closeSync(rfd);}catch{}}",
+	"  process.stdout.write('OC_FILE_VERIFIED\\n');process.exit(0);",
+	"}",
+	"function pump(){",
+	"  while(!finished){",
+	"    if(mode==='line'){",
+	"      const nl=buf.indexOf(10);",
+	"      if(nl===-1){if(buf.length>4096){process.stderr.write('Header overflow\\n');process.exit(41);}return;}",
+	"      const line=buf.subarray(0,nl).toString('utf8').replace(/\\r$/,'');buf=buf.subarray(nl+1);",
+	"      if(line==='DONE'){finished=true;verifyAndExit();return;}",
+	"      const m=/^CHUNK (\\d+) (\\d+) ([0-9a-f]{64})$/i.exec(line);",
+	"      if(!m){process.stderr.write('Bad frame '+line+'\\n');process.exit(41);}",
+	"      hdr={offset:Number(m[1]),len:Number(m[2]),sha:m[3].toLowerCase()};mode='body';",
+	"    }else{",
+	"      if(buf.length<hdr.len)return;",
+	"      const chunk=buf.subarray(0,hdr.len);buf=buf.subarray(hdr.len);",
+	"      const sha=crypto.createHash('sha256').update(chunk).digest('hex');",
+	"      if(sha!==hdr.sha){process.stderr.write('Chunk sha mismatch\\n');process.exit(43);}",
+	"      const stSz=fs.fstatSync(fd).size;if(stSz>hdr.offset)fs.ftruncateSync(fd,hdr.offset);",
+	"      let w=0;while(w<chunk.length)w+=fs.writeSync(fd,chunk,w,chunk.length-w,hdr.offset+w);",
+	"      try{fs.fsyncSync(fd);}catch{}",
+	"      const nextOff=hdr.offset+hdr.len;hdr=null;mode='line';",
+	"      process.stdout.write('OC_ACK '+nextOff+'\\n');",
+	"    }",
+	"  }",
+	"}",
+	"process.stdin.on('data',c=>{buf=buf.length?Buffer.concat([buf,c]):c;pump();});",
+	"process.stdin.on('end',()=>{if(!finished){try{fs.closeSync(fd);}catch{}process.exit(44);}});"
+].join('\n'), 'utf8').toString('base64');
+
+function runSingleFramedUploadAttempt({ archivePath, archiveSize, archiveSha256, spawnReceiver, chunkBytes = 1024 * 1024, chunkTimeoutMs = 75000, onProgressOffset = () => {} }) {
+	return new Promise((resolve, reject) => {
+		const session = spawnReceiver();
+		const { child, cleanup } = session;
+		let lineBuf = '';
+		let stderr = '';
+		let settled = false;
+		let stepTimer = null;
+		let waitMatcher = null;
+
+		const armTimer = (ms, label) => {
+			if (stepTimer) clearTimeout(stepTimer);
+			stepTimer = setTimeout(() => {
+				try { child.kill(); } catch { }
+				finish(new Error(`上传分块响应超时（${label}，${Math.round(ms / 1000)} 秒）`));
+			}, ms);
+			stepTimer.unref?.();
+		};
+
+		const finish = (err, val) => {
+			if (settled) return;
+			settled = true;
+			if (stepTimer) clearTimeout(stepTimer);
+			if (cleanup) cleanup();
+			if (err) reject(err);
+			else resolve(val);
+		};
+
+		const awaitLine = (re, ms, label) => new Promise((res, rej) => {
+			armTimer(ms, label);
+			waitMatcher = { re, res, rej };
+			checkLines();
+		});
+
+		const checkLines = () => {
+			let nl;
+			while ((nl = lineBuf.indexOf('\n')) !== -1) {
+				const line = lineBuf.slice(0, nl).replace(/\r$/, '').trim();
+				lineBuf = lineBuf.slice(nl + 1);
+				if (waitMatcher) {
+					const m = waitMatcher.re.exec(line);
+					if (m) {
+						const cur = waitMatcher;
+						waitMatcher = null;
+						if (stepTimer) { clearTimeout(stepTimer); stepTimer = null; }
+						cur.res(m);
+					}
+				}
+			}
+		};
+
+		child.stdout.on('data', (c) => {
+			lineBuf += c.toString('utf8');
+			checkLines();
+		});
+		child.stderr.on('data', (c) => {
+			stderr = (stderr + c.toString('utf8')).slice(-1500);
+		});
+		child.on('error', (e) => {
+			const err = new Error(`无法启动上传会话：${e.message}`);
+			if (waitMatcher) { const w = waitMatcher; waitMatcher = null; w.rej(err); }
+			finish(err);
+		});
+		child.on('close', (code) => {
+			if (settled) return;
+			if (code === 0) {
+				finish(null, { ok: true });
+			} else {
+				const err = new Error(`SSH 上传通道中断（退出码 ${code}）：${stderr.trim()}`);
+				err.exitCode = code;
+				err.stderr = stderr;
+				if (waitMatcher) { const w = waitMatcher; waitMatcher = null; w.rej(err); }
+				finish(err);
+			}
+		});
+		child.stdin.on('error', () => { });
+
+		const writeBuffer = (buf) => new Promise((res, rej) => {
+			if (settled || child.stdin.destroyed) return rej(new Error('SSH stdin closed'));
+			if (child.stdin.write(buf)) return res();
+			const onDrain = () => { child.stdin.removeListener('error', onErr); res(); };
+			const onErr = (e) => { child.stdin.removeListener('drain', onDrain); rej(e); };
+			child.stdin.once('drain', onDrain);
+			child.stdin.once('error', onErr);
+		});
+
+		(async () => {
+			let rfd = -1;
+			try {
+				const readyMatch = await awaitLine(/^OC_READY (\d+)$/, 45000, '握手就绪');
+				let offset = Math.min(archiveSize, Math.max(0, Number(readyMatch[1]) || 0));
+				onProgressOffset(offset, true);
+
+				rfd = fs.openSync(archivePath, 'r');
+				const readBuf = Buffer.allocUnsafe(chunkBytes);
+				while (offset < archiveSize) {
+					const len = Math.min(chunkBytes, archiveSize - offset);
+					let got = 0;
+					while (got < len) {
+						const n = fs.readSync(rfd, readBuf, got, len - got, offset + got);
+						if (n <= 0) break;
+						got += n;
+					}
+					const slice = Buffer.from(readBuf.subarray(0, got));
+					const sha = crypto.createHash('sha256').update(slice).digest('hex');
+					await writeBuffer(Buffer.from(`CHUNK ${offset} ${got} ${sha}\n`, 'utf8'));
+					await writeBuffer(slice);
+					const ackMatch = await awaitLine(/^OC_ACK (\d+)$/, chunkTimeoutMs, `分块 ${Math.round(offset / 1048576)}MB`);
+					const nextOffset = Number(ackMatch[1]);
+					if (nextOffset !== offset + got) {
+						throw new Error(`分块确认偏移异常：期望 ${offset + got}，实际 ${nextOffset}`);
+					}
+					offset = nextOffset;
+					onProgressOffset(offset, false);
+				}
+				fs.closeSync(rfd);
+				rfd = -1;
+				await writeBuffer(Buffer.from('DONE\n', 'utf8'));
+				child.stdin.end();
+				await awaitLine(/^OC_FILE_VERIFIED$/, 45000, '完整性校验');
+				finish(null, { ok: true, offset });
+			} catch (err) {
+				try { child.kill(); } catch { }
+				finish(err);
+			} finally {
+				if (rfd >= 0) { try { fs.closeSync(rfd); } catch { } }
+			}
+		})();
+	});
+}
+
+async function uploadBundleResumableOverSsh({
+	stageDir,
+	cfg,
+	password,
+	targetKind,
+	remoteDir,
+	remoteDataDir,
+	winDir = '',
+	winData = '',
+	onProgress = () => {},
+	beforeUpload = null,
+	chunkBytes = 1024 * 1024,
+	maxReconnects = 8,
+	customTransport = null
+}) {
+	const tarExe = findTarBinary();
+	const contentDigest = computeDirectoryContentDigest(stageDir);
+	const cachePrefix = 'oc-cloud-pkgcache-';
+	const cachedArchiveName = `${cachePrefix}${contentDigest.slice(0, 24)}.tgz`;
+	const archivePath = path.join(os.tmpdir(), cachedArchiveName);
+	let uploadCompleted = false;
+	try {
+		// Prune stale local cached archives so %TEMP% stays clean while preserving identical-content resume across retries
+		try {
+			for (const name of fs.readdirSync(os.tmpdir())) {
+				if (name.startsWith(cachePrefix) && name !== cachedArchiveName) {
+					try { fs.rmSync(path.join(os.tmpdir(), name), { force: true }); } catch { }
+				}
+			}
+		} catch { }
+		if (!fs.existsSync(archivePath) || fs.statSync(archivePath).size < 256) {
+			const tmpTgz = `${archivePath}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`;
+			try {
+				cp.execFileSync(tarExe, ['-czf', tmpTgz, '-C', stageDir, '.'], { stdio: 'pipe', windowsHide: true });
+				fs.renameSync(tmpTgz, archivePath);
+			} finally {
+				try { fs.rmSync(tmpTgz, { force: true }); } catch { }
+			}
+		}
+		const archiveSize = fs.statSync(archivePath).size;
+		if (archiveSize < 256) throw new Error('本地生成的云端部署压缩包异常为空');
+		const archiveSha256 = sha256FileSync(archivePath);
+		const totalMb = (archiveSize / (1024 * 1024)).toFixed(1);
+		const partName = `.allde-upload-${archiveSha256.slice(0, 16)}.tgz.part`;
+
+		if (beforeUpload) await beforeUpload();
+
+		const execRemote = customTransport
+			? customTransport.runCommand
+			: (cmd, opts) => runSshCommand(cfg, password, cmd, opts);
+
+		// 1. Fast remote content-digest deduplication check & stale partial cleanup
+		if (targetKind === 'windows') {
+			const prePs = [
+				`$dir = ${psQuote(winDir)}; $data = ${psQuote(winData)}`,
+				'New-Item -ItemType Directory -Force -Path $dir, $data | Out-Null',
+				`Get-ChildItem -LiteralPath $dir -Filter ".allde-upload-*.tgz.part" -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne ${psQuote(partName)} } | Remove-Item -Force -ErrorAction SilentlyContinue`,
+				'$shaFile = Join-Path $dir ".allde-bundle-sha256"',
+				'if ((Test-Path -LiteralPath $shaFile) -and (Test-Path -LiteralPath (Join-Path $dir "server.cjs")) -and (Test-Path -LiteralPath (Join-Path $dir "lib\\env-sync.cjs")) -and (Test-Path -LiteralPath (Join-Path $dir "extensions\\allde\\dist\\extension.js"))) {',
+				`  if ((Get-Content -LiteralPath $shaFile -Raw).Trim().ToLower() -eq '${contentDigest}') { Write-Output "OC_BUNDLE_UP_TO_DATE"; exit 0 }`,
+				'}',
+				'Write-Output "OC_BUNDLE_NEED_UPLOAD"'
+			].join('\n');
+			const pre = await execRemote(encodePowerShellCommand(prePs), { timeoutMs: 45000, retries: 1 });
+			if (pre.stdout.includes('OC_BUNDLE_UP_TO_DATE')) {
+				uploadCompleted = true;
+				onProgress('  远端部署包已是最新版本（内容哈希一致），跳过重复上传。');
+				return { skipped: true, contentDigest, archiveSha256, archiveSize };
+			}
+		} else {
+			const preSh = [
+				'set -e',
+				`dir=${shQuote(remoteDir)}; data=${shQuote(remoteDataDir)}`,
+				'mkdir -p "$dir" "$data"',
+				'cd "$dir"',
+				`for f in .allde-upload-*.tgz.part; do [ -e "$f" ] && [ "$f" != ${shQuote(partName)} ] && rm -f "$f" || true; done`,
+				`if [ -f .allde-bundle-sha256 ] && [ "$(tr -d ' \\r\\n' <.allde-bundle-sha256)" = ${shQuote(contentDigest)} ] && [ -s server.cjs ] && [ -s lib/env-sync.cjs ] && [ -s extensions/allde/dist/extension.js ]; then`,
+				'  echo OC_BUNDLE_UP_TO_DATE; exit 0;',
+				'fi',
+				'echo OC_BUNDLE_NEED_UPLOAD'
+			].join('\n');
+			const pre = await execRemote(preSh, { timeoutMs: 45000, retries: 1 });
+			if (pre.stdout.includes('OC_BUNDLE_UP_TO_DATE')) {
+				uploadCompleted = true;
+				onProgress('  远端部署包已是最新版本（内容哈希一致），跳过重复上传。');
+				return { skipped: true, contentDigest, archiveSha256, archiveSize };
+			}
+		}
+
+		onProgress(`  压缩后传输大小约 ${totalMb} MB（启用 1 MB 分块校验与断点续传）...`);
+
+		// 2. Windowed 1 MiB ACK-paced upload with automatic resume on transient WAN drops
+		const spawnReceiver = () => {
+			if (customTransport && customTransport.spawnReceiver) {
+				return customTransport.spawnReceiver({ partName, archiveSize, archiveSha256, receiverB64: REMOTE_CHUNK_RECEIVER_B64 });
+			}
+			const sshExe = findSshBinary();
+			const useAskpass = cfg.sshAuthType !== 'key' && !!password;
+			const askpass = useAskpass ? createAskpassHelper() : null;
+			let remoteCmd;
+			if (targetKind === 'windows') {
+				const recvPs = [
+					`$dir = ${psQuote(winDir)}`,
+					`$part = Join-Path $dir ${psQuote(partName)}`,
+					'$nodeBin = @((Join-Path $dir "node-runtime\\node.exe"), (Get-Command node.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue), "C:\\Program Files\\nodejs\\node.exe") | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1',
+					'if (-not $nodeBin) { throw "远端缺少 node.exe 接收组件" }',
+					`& $nodeBin -e "eval(Buffer.from('${REMOTE_CHUNK_RECEIVER_B64}','base64').toString('utf8'))" $part '${archiveSize}' '${archiveSha256}'`,
+					'exit $LASTEXITCODE'
+				].join('\n');
+				remoteCmd = encodePowerShellCommand(recvPs);
+			} else {
+				remoteCmd = [
+					'set -e',
+					'export PATH="/opt/allde-cloud/node-runtime/bin:$HOME/.allde-cloud/node-runtime/bin:$HOME/allde-cloud/node-runtime/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"',
+					`DIR=${shQuote(remoteDir)}`,
+					'NODE_BIN=$( [ -x "$DIR/node-runtime/bin/node" ] && echo "$DIR/node-runtime/bin/node" || command -v node )',
+					`exec "$NODE_BIN" -e "eval(Buffer.from('${REMOTE_CHUNK_RECEIVER_B64}','base64').toString('utf8'))" "$DIR/${partName}" '${archiveSize}' '${archiveSha256}'`
+				].join('\n');
+			}
+			const args = buildSshArgs(cfg, ['-T']);
+			args.push(remoteCmd);
+			const env = buildSshEnv(cfg, password, askpass ? askpass.file : '');
+			const child = cp.spawn(sshExe, args, { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+			return { child, cleanup: () => { if (askpass) askpass.cleanup(); } };
+		};
+
+		let lastKnownOffset = 0;
+		let reconnects = 0;
+		while (true) {
+			try {
+				await runSingleFramedUploadAttempt({
+					archivePath,
+					archiveSize,
+					archiveSha256,
+					spawnReceiver,
+					chunkBytes,
+					onProgressOffset: (off, isInitial) => {
+						lastKnownOffset = off;
+						const pct = Math.min(100, Math.round((off / archiveSize) * 100));
+						const doneMb = (off / (1024 * 1024)).toFixed(1);
+						if (isInitial) {
+							if (off > 0 && off < archiveSize) {
+								onProgress(`  已定位远端断点：${doneMb} / ${totalMb} MB (${pct}%)，继续传输剩余分块...`);
+							}
+						} else {
+							onProgress(`  [上传进度] ${pct}% (${doneMb} / ${totalMb} MB)`);
+						}
+					}
+				});
+				break;
+			} catch (err) {
+				const detail = String((err && err.stderr) || (err && err.message) || '');
+				if (/Permission denied|HOST IDENTIFICATION HAS CHANGED|Host key verification failed/i.test(detail)) {
+					throw new Error(formatSshFailure(err.exitCode || 255, detail, '', cfg));
+				}
+				reconnects++;
+				if (reconnects > maxReconnects) {
+					throw err;
+				}
+				const savedMb = (lastKnownOffset / (1024 * 1024)).toFixed(1);
+				onProgress(`  检测到网络抖动中断（已保存 ${savedMb} / ${totalMb} MB），正在自动重连续传 (${reconnects}/${maxReconnects})...`);
+				await new Promise((r) => setTimeout(r, Math.min(5000, 1200 * reconnects)));
+			}
+		}
+
+		// 3. Atomic remote extraction, verification & previous-backup rotation
+		if (targetKind === 'windows') {
+			const extractPs = [
+				`$dir = ${psQuote(winDir)}; $data = ${psQuote(winData)}`,
+				`$tgz = Join-Path $dir ${psQuote(partName)}`,
+				'$stamp = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds().ToString() + "-" + $PID',
+				'$stage = Join-Path $dir (".allde-stage-" + $stamp)',
+				'$old = Join-Path $dir (".allde-previous-" + $stamp)',
+				'try {',
+				'  if (-not (Test-Path -LiteralPath $tgz) -or (Get-Item -LiteralPath $tgz).Length -lt 256) { throw "远端部署包文件缺失" }',
+				'  New-Item -ItemType Directory -Force -Path $stage | Out-Null',
+				'  if (Get-Command tar.exe -ErrorAction SilentlyContinue) {',
+				'    & tar.exe -xzf $tgz -C $stage',
+				'    if ($LASTEXITCODE -ne 0) { throw "tar 解压失败 ($LASTEXITCODE)" }',
+				'  } else {',
+				'    $nodeEx = @((Join-Path $dir "node-runtime\\node.exe"), (Get-Command node.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue), "C:\\Program Files\\nodejs\\node.exe") | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1',
+				'    if (-not $nodeEx) { throw "缺少 tar.exe 且未找到 node.exe 解压部署包" }',
+				'    $untarJs = "const fs=require(\'fs\'),p=require(\'path\'),z=require(\'zlib\');const b=z.gunzipSync(fs.readFileSync(process.argv[1]));const out=process.argv[2];let o=0,longName=\'\';while(o+512<=b.length){const h=b.subarray(o,o+512);if(h.every(x=>x===0))break;const read=(s,l)=>h.subarray(s,s+l).toString(\'utf8\').replace(/\\0.*$/,\'\');const rawName=read(0,100),pfx=read(345,155),type=String.fromCharCode(h[156]);const sz=parseInt(read(124,12).trim(),8)||0;o+=512;const data=b.subarray(o,o+sz);o+=Math.ceil(sz/512)*512;if(type===\'L\'){longName=data.toString(\'utf8\').replace(/\\0.*$/,\'\');continue;}if(type===\'x\'||type===\'g\'){const m=/path=([^\\n]+)/.exec(data.toString(\'utf8\'));if(m)longName=m[1];continue;}let name=(longName||(pfx?pfx+\'/\'+rawName:rawName)).replace(/^\\.\\//,\'\');longName=\'\';if(!name||name.includes(\'..\'))continue;const dst=p.resolve(out,name);if(!dst.toLowerCase().startsWith(p.resolve(out).toLowerCase()+p.sep))continue;if(type===\'5\'){fs.mkdirSync(dst,{recursive:true});}else if(type===\'0\'||type===\'\\0\'){fs.mkdirSync(p.dirname(dst),{recursive:true});fs.writeFileSync(dst,data);}}"',
+				'    & $nodeEx -e $untarJs $tgz $stage',
+				'    if ($LASTEXITCODE -ne 0) { throw "Node 解压部署包失败 ($LASTEXITCODE)" }',
+				'  }',
+				'  foreach ($req in @("server.cjs", "lib\\env-sync.cjs", "extensions\\allde\\dist\\extension.js")) {',
+				'    if (-not (Test-Path -LiteralPath (Join-Path $stage $req))) { throw ("部署包缺少关键文件: " + $req) }',
+				'  }',
+				'  foreach ($pf in @((Join-Path $data "vscode-server.pid"), (Join-Path $data "cloud-server.pid"))) {',
+				'    if (Test-Path -LiteralPath $pf) {',
+				'      try { $kpid = [int](Get-Content -LiteralPath $pf -Raw).Trim(); if ($kpid -gt 0) { & taskkill.exe /F /T /PID $kpid 2>$null | Out-Null }; Remove-Item -LiteralPath $pf -Force -ErrorAction SilentlyContinue } catch {}',
+				'    }',
+				'  }',
+				'  Get-ChildItem -LiteralPath $dir -Directory -Filter ".allde-previous-*" -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue',
+				'  New-Item -ItemType Directory -Force -Path (Join-Path $dir "extensions"), (Join-Path $old "extensions") | Out-Null',
+				'  foreach ($part in @("lib", "extensions\\allde", "desktop-build.txt", "desktop-built-at.txt", "server.cjs")) {',
+				'    $cur = Join-Path $dir $part; $st = Join-Path $stage $part; $bk = Join-Path $old $part',
+				'    if (Test-Path -LiteralPath $cur) { Move-Item -LiteralPath $cur -Destination $bk -Force }',
+				'    if (Test-Path -LiteralPath $st) { Move-Item -LiteralPath $st -Destination $cur -Force }',
+				'  }',
+				'  Get-ChildItem -LiteralPath $stage -File | ForEach-Object { Move-Item -LiteralPath $_.FullName -Destination (Join-Path $dir $_.Name) -Force }',
+				`  [IO.File]::WriteAllText((Join-Path $dir ".allde-bundle-sha256"), "${contentDigest}", [Text.UTF8Encoding]::new($false))`,
+				'  Write-Output "OC_UPLOAD_OK"',
+				'} finally {',
+				'  Remove-Item -LiteralPath $tgz -Force -ErrorAction SilentlyContinue',
+				'  Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue',
+				'}'
+			].join('\n');
+			const extRes = await execRemote(encodePowerShellCommand(extractPs), { timeoutMs: 180000, retries: 1 });
+			if (!extRes.stdout.includes('OC_UPLOAD_OK')) {
+				throw new Error(`Windows 云端解压替换未确认成功：${extRes.stderr}`);
+			}
+		} else {
+			const extractSh = [
+				'set -eu',
+				`dir=${shQuote(remoteDir)}`,
+				`mkdir -p "$dir" ${shQuote(remoteDataDir)}`,
+				'cd "$dir"',
+				'rmdir .allde-install-lock 2>/dev/null || true; mkdir .allde-install-lock',
+				`trap 'rmdir .allde-install-lock 2>/dev/null || :' EXIT`,
+				`tgz=${shQuote(partName)}`,
+				'test -s "$tgz" || exit 39',
+				'stage=$(mktemp -d ./.allde-stage.XXXXXX)',
+				'tar -xzf "$tgz" -C "$stage"',
+				'test -s "$stage/server.cjs" && test -s "$stage/lib/env-sync.cjs" && test -s "$stage/extensions/allde/dist/extension.js" || { rm -rf "$stage"; exit 40; }',
+				'rm -rf ./.allde-previous.* 2>/dev/null || true',
+				'old=$(mktemp -d ./.allde-previous.XXXXXX)',
+				'mkdir -p extensions "$old/extensions"',
+				'for part in lib extensions/allde desktop-build.txt desktop-built-at.txt server.cjs; do',
+				'  if [ -e "$part" ]; then mv "$part" "$old/$part"; fi',
+				'  if [ -e "$stage/$part" ]; then mv "$stage/$part" "$part"; fi',
+				'done',
+				'for item in "$stage"/*; do if [ -f "$item" ]; then mv "$item" ./; fi; done',
+				`printf '%s\\n' ${shQuote(contentDigest)} >.allde-bundle-sha256`,
+				'rm -f "$tgz"',
+				'rm -rf "$stage" 2>/dev/null || :',
+				'echo OC_UPLOAD_OK'
+			].join('\n');
+			const extRes = await execRemote(extractSh, { timeoutMs: 180000, retries: 1 });
+			if (!extRes.stdout.includes('OC_UPLOAD_OK')) {
+				throw new Error(`上传解压未确认成功：${extRes.stderr}`);
+			}
+		}
+		uploadCompleted = true;
+		onProgress('上传与原子解压完成。');
+		return { skipped: false, contentDigest, archiveSha256, archiveSize, reconnects };
+	} finally {
+		// Retain cachedArchiveName in %TEMP% only when interrupted mid-upload so manual retry resumes .tgz.part
+		if (uploadCompleted || customTransport) {
+			try { fs.rmSync(archivePath, { force: true }); } catch { }
+		}
+	}
+}
+
 async function probePosixRemote(cfg, password) {
 	const probeScript = [
 		'export PATH="/opt/allde-cloud/node-runtime/bin:$HOME/.allde-cloud/node-runtime/bin:$HOME/allde-cloud/node-runtime/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"',
@@ -660,7 +1154,7 @@ async function probePosixRemote(cfg, password) {
 		'echo "OC_PROBE OS=$OS ARCH=$ARCH ALPINE=$ALPINE GLIBC=${GLIBC:-none} SUDO=$SUDO GIT=$GIT_OK DOCKER=$DOCKER_OK MEM=${MEM_MB:-0} SWAP=${SWAP_MB:-0} DISK=${DISK_MB:-0} TZ=${TZ_OFF:-none} NODE=$NODE_BIN VER=$NODE_VER UID=$(id -u 2>/dev/null || echo 1000) HOME_DIR=$HOME"',
 		'echo "OC_DISTRO=$DISTRO"'
 	].join('; ');
-	const probe = await runSshCommand(cfg, password, probeScript, { timeoutMs: 25000 });
+	const probe = await runSshCommand(cfg, password, probeScript, { timeoutMs: 45000, retries: 1 });
 	const redirectUser = extractCloudInitRedirectUser(`${probe.stdout}\n${probe.stderr}`);
 	if (redirectUser && redirectUser !== normalizeSshTarget(cfg).user) {
 		return { kind: 'redirect', redirectUser };
@@ -703,7 +1197,7 @@ async function probeWindowsRemote(cfg, password) {
 		'$localApp = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $HOME "AppData\\Local" }',
 		'Write-Output ("OC_WIN_PROBE ARCH=" + $arch + " ADMIN=" + $isAdmin + " VER=" + $nodeVer + " LOCALAPP=" + $localApp)'
 	].join('\n');
-	const probe = await runSshCommand(cfg, password, encodePowerShellCommand(ps), { timeoutMs: 30000 });
+	const probe = await runSshCommand(cfg, password, encodePowerShellCommand(ps), { timeoutMs: 45000, retries: 1 });
 	const m = /OC_WIN_PROBE ARCH=(\S+) ADMIN=(\d) VER=(\S*) LOCALAPP=(.+)/.exec(probe.stdout);
 	if (!m) return null;
 	return {
@@ -885,6 +1379,7 @@ async function deployWindowsCloudServer({ appRoot, cfg, password, envInfo, remot
 		].join('\n');
 		const ni = await runSshCommand(cfg, password, encodePowerShellCommand(nodePs), {
 			timeoutMs: 300000,
+			retries: 1,
 			onStdout: (s) => { const t = s.trim(); if (t) onProgress(`  ${t}`); }
 		});
 		onProgress(`云端 Node.js 已就绪：${ni.stdout.trim().split(/\r?\n/).pop()}`);
@@ -895,73 +1390,18 @@ async function deployWindowsCloudServer({ appRoot, cfg, password, envInfo, remot
 
 	try {
 		onProgress(`[3/5] 正在通过 SSH 加密流上传并原子更新到 ${winDir} ...`);
-		const tarExe = findTarBinary();
-		if (beforeUpload) await beforeUpload();
-		const tarProc = cp.spawn(tarExe, ['-czf', '-', '-C', bundle.stageDir, '.'], {
-			stdio: ['ignore', 'pipe', 'pipe'],
-			windowsHide: true
+		await uploadBundleResumableOverSsh({
+			stageDir: bundle.stageDir,
+			cfg,
+			password,
+			targetKind: 'windows',
+			remoteDir,
+			remoteDataDir,
+			winDir,
+			winData,
+			onProgress,
+			beforeUpload
 		});
-		let tarErr = '';
-		tarProc.stderr.on('data', (c) => { tarErr += c.toString('utf8'); });
-
-		const uploadPs = [
-			`$dir = ${psQuote(winDir)}`,
-			`$data = ${psQuote(winData)}`,
-			'New-Item -ItemType Directory -Force -Path $dir, $data | Out-Null',
-			'$stamp = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds().ToString() + "-" + $PID',
-			'$tgz = Join-Path $dir (".allde-upload-" + $stamp + ".tgz")',
-			'$stage = Join-Path $dir (".allde-stage-" + $stamp)',
-			'$old = Join-Path $dir (".allde-previous-" + $stamp)',
-			'try {',
-			'  $inStream = [Console]::OpenStandardInput()',
-			'  $fs = [IO.File]::Open($tgz, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::None)',
-			'  try { $inStream.CopyTo($fs) } finally { $fs.Dispose() }',
-			'  if ((Get-Item -LiteralPath $tgz).Length -lt 512) { throw "接收到的部署压缩包为空" }',
-			'  New-Item -ItemType Directory -Force -Path $stage | Out-Null',
-			'  if (Get-Command tar.exe -ErrorAction SilentlyContinue) {',
-			'    & tar.exe -xzf $tgz -C $stage',
-			'    if ($LASTEXITCODE -ne 0) { throw "tar 解压失败 ($LASTEXITCODE)" }',
-			'  } else {',
-			'    # Windows Server 2016 fallback: extract tar.gz using Node.js built-in zlib (zero external deps)',
-			'    $nodeEx = @((Join-Path $dir "node-runtime\\node.exe"), (Get-Command node.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue), "C:\\Program Files\\nodejs\\node.exe") | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1',
-			'    if (-not $nodeEx) { throw "缺少 tar.exe 且未找到 node.exe 解压部署包" }',
-			'    $untarJs = "const fs=require(\'fs\'),p=require(\'path\'),z=require(\'zlib\');const b=z.gunzipSync(fs.readFileSync(process.argv[1]));const out=process.argv[2];let o=0,longName=\'\';while(o+512<=b.length){const h=b.subarray(o,o+512);if(h.every(x=>x===0))break;const read=(s,l)=>h.subarray(s,s+l).toString(\'utf8\').replace(/\\0.*$/,\'\');const rawName=read(0,100),pfx=read(345,155),type=String.fromCharCode(h[156]);const sz=parseInt(read(124,12).trim(),8)||0;o+=512;const data=b.subarray(o,o+sz);o+=Math.ceil(sz/512)*512;if(type===\'L\'){longName=data.toString(\'utf8\').replace(/\\0.*$/,\'\');continue;}if(type===\'x\'||type===\'g\'){const m=/path=([^\\n]+)/.exec(data.toString(\'utf8\'));if(m)longName=m[1];continue;}let name=(longName||(pfx?pfx+\'/\'+rawName:rawName)).replace(/^\\.\\//,\'\');longName=\'\';if(!name||name.includes(\'..\'))continue;const dst=p.resolve(out,name);if(!dst.toLowerCase().startsWith(p.resolve(out).toLowerCase()+p.sep))continue;if(type===\'5\'){fs.mkdirSync(dst,{recursive:true});}else if(type===\'0\'||type===\'\\0\'){fs.mkdirSync(p.dirname(dst),{recursive:true});fs.writeFileSync(dst,data);}}"',
-			'    & $nodeEx -e $untarJs $tgz $stage',
-			'    if ($LASTEXITCODE -ne 0) { throw "Node 解压部署包失败 ($LASTEXITCODE)" }',
-			'  }',
-			'  foreach ($req in @("server.cjs", "lib\\env-sync.cjs", "extensions\\allde\\dist\\extension.js")) {',
-			'    $p = Join-Path $stage $req',
-			'    if (-not (Test-Path -LiteralPath $p)) { throw ("部署包缺少关键文件: " + $req) }',
-			'  }',
-			'  # Stop running daemon before replacing files on Windows so open handles do not lock files',
-			'  $pidFiles = @((Join-Path $data "vscode-server.pid"), (Join-Path $data "cloud-server.pid"))',
-			'  foreach ($pf in $pidFiles) {',
-			'    if (Test-Path -LiteralPath $pf) {',
-			'      try { $kpid = [int](Get-Content -LiteralPath $pf -Raw).Trim(); if ($kpid -gt 0) { & taskkill.exe /F /T /PID $kpid 2>$null | Out-Null }; Remove-Item -LiteralPath $pf -Force -ErrorAction SilentlyContinue } catch {}',
-			'    }',
-			'  }',
-			'  New-Item -ItemType Directory -Force -Path (Join-Path $dir "extensions"), (Join-Path $old "extensions") | Out-Null',
-			'  foreach ($part in @("lib", "extensions\\allde", "desktop-build.txt", "desktop-built-at.txt", "server.cjs")) {',
-			'    $cur = Join-Path $dir $part; $st = Join-Path $stage $part; $bk = Join-Path $old $part',
-			'    if (Test-Path -LiteralPath $cur) { Move-Item -LiteralPath $cur -Destination $bk -Force }',
-			'    if (Test-Path -LiteralPath $st) { Move-Item -LiteralPath $st -Destination $cur -Force }',
-			'  }',
-			'  Get-ChildItem -LiteralPath $stage -File | ForEach-Object { Move-Item -LiteralPath $_.FullName -Destination (Join-Path $dir $_.Name) -Force }',
-			'  Write-Output "OC_UPLOAD_OK"',
-			'} finally {',
-			'  Remove-Item -LiteralPath $tgz -Force -ErrorAction SilentlyContinue',
-			'  Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue',
-			'}'
-		].join('\n');
-
-		const uploadRes = await runSshCommand(cfg, password, encodePowerShellCommand(uploadPs), {
-			stdinStream: tarProc.stdout,
-			timeoutMs: 300000
-		});
-		if (!uploadRes.stdout.includes('OC_UPLOAD_OK')) {
-			throw new Error(`Windows 云端上传解压未确认成功：${tarErr || uploadRes.stderr}`);
-		}
-		onProgress('上传与解压完成。');
 	} finally {
 		bundle.cleanup();
 	}
@@ -980,7 +1420,7 @@ async function deployWindowsCloudServer({ appRoot, cfg, password, envInfo, remot
 		'if (-not $nodeBin) { throw "未找到可用的 Node.js 20+ 运行时" }',
 		'$srv = Join-Path $dir "server.cjs"',
 		'$runner = Join-Path $dir "run-daemon.cmd"',
-		'$lines = @("@echo off", "chcp 65001 >nul", "setlocal", ("set `"ALLDE_CLOUD_HOME=" + $data + "`""), ("set `"ALLDE_CLOUD_PROJECTS=" + $proj + "`""), ("set `"ALLDE_CLOUD_HOST=" + $bind + "`""), ("set `"ALLDE_CLOUD_PORT=" + $port + "`""), ("`"" + $nodeBin + "`" `"" + $srv + "`" >> `"" + $data + "\\stdout.log`" 2>&1"))',
+		'$lines = @("@echo off", "chcp 65001 >nul", "setlocal", "set `"PATH=%~dp0node-runtime;%PATH%`"", ("set `"ALLDE_CLOUD_HOME=" + $data + "`""), ("set `"ALLDE_CLOUD_PROJECTS=" + $proj + "`""), ("set `"ALLDE_CLOUD_HOST=" + $bind + "`""), ("set `"ALLDE_CLOUD_PORT=" + $port + "`""), ("`"" + $nodeBin + "`" `"" + $srv + "`" >> `"" + $data + "\\stdout.log`" 2>&1"))',
 		'[IO.File]::WriteAllLines($runner, $lines, [Text.UTF8Encoding]::new($false))',
 		'$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)',
 		'$mode = "wmi"',
@@ -1034,7 +1474,7 @@ async function deployWindowsCloudServer({ appRoot, cfg, password, envInfo, remot
 		'Write-Output ("OC_DEPLOY_RESULT MODE=" + $mode + " PORT=" + $port + " TOKEN=" + $tok)'
 	].join('\n');
 
-	const started = await runSshCommand(cfg, password, encodePowerShellCommand(startPs), { timeoutMs: 120000 });
+	const started = await runSshCommand(cfg, password, encodePowerShellCommand(startPs), { timeoutMs: 120000, retries: 1 });
 	const resMatch = /OC_DEPLOY_RESULT MODE=(\S+) PORT=(\d+) TOKEN=(\S+)/.exec(started.stdout);
 	if (!resMatch) {
 		throw new Error('Windows 云端服务启动未返回有效回执，请检查服务器日志');
@@ -1153,7 +1593,7 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 			'fi'
 		] : [])
 	].join('\n');
-	const prepRes = await runSshCommand(effectiveCfg, password, prepDirCmd, { timeoutMs: 180000 });
+	const prepRes = await runSshCommand(effectiveCfg, password, prepDirCmd, { timeoutMs: 210000, retries: 1 });
 	if (prepRes.stdout.includes('OC_SWAP_OK')) {
 		onProgress('  已自动开启 2 GB Swap 并写入开机挂载。');
 	} else if (prepRes.stdout.includes('OC_SWAP_SKIP')) {
@@ -1206,6 +1646,7 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 		].join('\n');
 		const ni = await runSshCommand(effectiveCfg, password, nodeInstallCmd, {
 			timeoutMs: 300000,
+			retries: 1,
 			onStdout: (s) => { const t = s.trim(); if (t) onProgress(`  ${t}`); }
 		});
 		onProgress(`云端 Node.js 已就绪：${ni.stdout.trim().split(/\r?\n/).pop()}`);
@@ -1217,40 +1658,16 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 
 	try {
 		onProgress(`[3/5] 正在通过 SSH 上传并解压到 ${remoteDir} ...`);
-		const tarExe = findTarBinary();
-		if (beforeUpload) await beforeUpload();
-		const tarProc = cp.spawn(tarExe, ['-czf', '-', '-C', bundle.stageDir, '.'], {
-			stdio: ['ignore', 'pipe', 'pipe'],
-			windowsHide: true
+		await uploadBundleResumableOverSsh({
+			stageDir: bundle.stageDir,
+			cfg: effectiveCfg,
+			password,
+			targetKind: 'posix',
+			remoteDir,
+			remoteDataDir,
+			onProgress,
+			beforeUpload
 		});
-		let tarErr = '';
-		tarProc.stderr.on('data', (c) => { tarErr += c.toString('utf8'); });
-
-		const extractCmd = [
-			'set -eu', `dir=${shQuote(remoteDir)}`, `mkdir -p "$dir" ${shQuote(remoteDataDir)}`,
-			'cd "$dir"', 'rmdir .allde-install-lock 2>/dev/null || true; mkdir .allde-install-lock',
-			`trap 'rmdir .allde-install-lock 2>/dev/null || :' EXIT`,
-			'stage=$(mktemp -d ./.allde-stage.XXXXXX)',
-			'tar -xzf - -C "$stage"',
-			'test -s "$stage/server.cjs" && test -s "$stage/lib/env-sync.cjs" && test -s "$stage/extensions/allde/dist/extension.js" || exit 40',
-			'old=$(mktemp -d ./.allde-previous.XXXXXX)',
-			'mkdir -p extensions "$old/extensions"',
-			'for part in lib extensions/allde desktop-build.txt desktop-built-at.txt server.cjs; do',
-			'  if [ -e "$part" ]; then mv "$part" "$old/$part"; fi',
-			'  if [ -e "$stage/$part" ]; then mv "$stage/$part" "$part"; fi',
-			'done',
-			'for item in "$stage"/*; do if [ -f "$item" ]; then mv "$item" ./; fi; done',
-			'rmdir "$stage/extensions" "$stage" 2>/dev/null || :',
-			'echo OC_UPLOAD_OK'
-		].join('\n');
-		const uploadRes = await runSshCommand(effectiveCfg, password, extractCmd, {
-			stdinStream: tarProc.stdout,
-			timeoutMs: 300000
-		});
-		if (!uploadRes.stdout.includes('OC_UPLOAD_OK')) {
-			throw new Error(`上传解压未确认成功：${tarErr || uploadRes.stderr}`);
-		}
-		onProgress('上传与解压完成。');
 	} finally {
 		bundle.cleanup();
 	}
@@ -1265,6 +1682,8 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 		`PORT=${remotePort}`,
 		`BIND=${shQuote(bindHost)}`,
 		`NODE_BIN=$(${nodeBinExpr === 'node' ? 'command -v node' : nodeBinExpr})`,
+		'NODE_DIR=$(dirname "$NODE_BIN")',
+		'SVC_PATH="$DIR/node-runtime/bin:$NODE_DIR:/opt/homebrew/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"',
 		'RUN_USER=$(id -un)',
 		'mkdir -p "$DATA" "$PROJ"',
 		'SUDO=""',
@@ -1280,7 +1699,7 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 		'  <key>ProgramArguments</key><array><string>$NODE_BIN</string><string>$DIR/server.cjs</string></array>',
 		'  <key>WorkingDirectory</key><string>$DIR</string>',
 		'  <key>EnvironmentVariables</key><dict>',
-		'    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>',
+		'    <key>PATH</key><string>$SVC_PATH</string>',
 		'    <key>ALLDE_CLOUD_HOME</key><string>$DATA</string>',
 		'    <key>ALLDE_CLOUD_PROJECTS</key><string>$PROJ</string>',
 		'    <key>ALLDE_CLOUD_HOST</key><string>$BIND</string>',
@@ -1296,6 +1715,7 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 		'  launchctl bootstrap "gui/$(id -u)" "$PLIST" >/dev/null 2>&1 || launchctl load -w "$PLIST"',
 		'  MODE=launchd',
 		'elif command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ] && { [ "$(id -u)" -eq 0 ] || [ -n "$SUDO" ]; }; then',
+		'  if ! $SUDO systemctl is-active --quiet allde-cloud.service 2>/dev/null; then ALLDE_CLOUD_HOME="$DATA" "$NODE_BIN" "$DIR/server.cjs" --stop >/dev/null 2>&1 || true; fi',
 		'  $SUDO tee /etc/systemd/system/allde-cloud.service >/dev/null <<EOF',
 		'[Unit]',
 		'Description=AllDe Cloud Server',
@@ -1305,11 +1725,12 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 		'Type=simple',
 		'User=$RUN_USER',
 		'WorkingDirectory=$DIR',
+		'Environment="PATH=$SVC_PATH"',
 		'Environment=ALLDE_CLOUD_HOME=$DATA',
 		'Environment=ALLDE_CLOUD_PROJECTS=$PROJ',
 		'Environment=ALLDE_CLOUD_HOST=$BIND',
 		'Environment=ALLDE_CLOUD_PORT=$PORT',
-		'ExecStart=$NODE_BIN $DIR/server.cjs',
+		'ExecStart="$NODE_BIN" "$DIR/server.cjs"',
 		'Restart=always',
 		'RestartSec=3',
 		'[Install]',
@@ -1328,7 +1749,7 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 		'command_background=true',
 		'pidfile="/run/allde-cloud.pid"',
 		'directory="$DIR"',
-		'export ALLDE_CLOUD_HOME="$DATA" ALLDE_CLOUD_PROJECTS="$PROJ" ALLDE_CLOUD_HOST="$BIND" ALLDE_CLOUD_PORT="$PORT"',
+		'export PATH="$SVC_PATH" ALLDE_CLOUD_HOME="$DATA" ALLDE_CLOUD_PROJECTS="$PROJ" ALLDE_CLOUD_HOST="$BIND" ALLDE_CLOUD_PORT="$PORT"',
 		'EOF',
 		'  $SUDO chmod +x /etc/init.d/allde-cloud',
 		'  $SUDO rc-update add allde-cloud default >/dev/null 2>&1 || true',
@@ -1343,11 +1764,12 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 		'[Service]',
 		'Type=simple',
 		'WorkingDirectory=$DIR',
+		'Environment="PATH=$SVC_PATH"',
 		'Environment=ALLDE_CLOUD_HOME=$DATA',
 		'Environment=ALLDE_CLOUD_PROJECTS=$PROJ',
 		'Environment=ALLDE_CLOUD_HOST=$BIND',
 		'Environment=ALLDE_CLOUD_PORT=$PORT',
-		'ExecStart=$NODE_BIN $DIR/server.cjs',
+		'ExecStart="$NODE_BIN" "$DIR/server.cjs"',
 		'Restart=always',
 		'RestartSec=3',
 		'[Install]',
@@ -1361,10 +1783,10 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 		'else',
 		'  ALLDE_CLOUD_HOME="$DATA" "$NODE_BIN" "$DIR/server.cjs" --stop >/dev/null 2>&1 || true',
 		'  sleep 1',
-		'  nohup env ALLDE_CLOUD_HOME="$DATA" ALLDE_CLOUD_PROJECTS="$PROJ" ALLDE_CLOUD_HOST="$BIND" ALLDE_CLOUD_PORT="$PORT" "$NODE_BIN" "$DIR/server.cjs" >"$DATA/stdout.log" 2>&1 </dev/null &',
+		'  nohup env PATH="$SVC_PATH" ALLDE_CLOUD_HOME="$DATA" ALLDE_CLOUD_PROJECTS="$PROJ" ALLDE_CLOUD_HOST="$BIND" ALLDE_CLOUD_PORT="$PORT" "$NODE_BIN" "$DIR/server.cjs" >"$DATA/stdout.log" 2>&1 </dev/null &',
 		'  MODE=nohup',
 		'  if command -v crontab >/dev/null 2>&1; then',
-		'    CRON_LINE="@reboot ALLDE_CLOUD_HOME=$DATA ALLDE_CLOUD_PROJECTS=$PROJ ALLDE_CLOUD_HOST=$BIND ALLDE_CLOUD_PORT=$PORT $NODE_BIN $DIR/server.cjs >>$DATA/stdout.log 2>&1 # allde-cloud-autostart"',
+		'    CRON_LINE="@reboot PATH=$SVC_PATH ALLDE_CLOUD_HOME=$DATA ALLDE_CLOUD_PROJECTS=$PROJ ALLDE_CLOUD_HOST=$BIND ALLDE_CLOUD_PORT=$PORT $NODE_BIN $DIR/server.cjs >>$DATA/stdout.log 2>&1 # allde-cloud-autostart"',
 		'    ( crontab -l 2>/dev/null | grep -v "# allde-cloud-autostart" || true; echo "$CRON_LINE" ) | crontab - >/dev/null 2>&1 && MODE=nohup-cron || true',
 		'  fi',
 		'fi',
@@ -1377,15 +1799,22 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 		'    $SUDO ufw allow "${PORT}/tcp" >/dev/null 2>&1 || true',
 		'  fi',
 		'fi',
-		'for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18; do',
-		'  if "$NODE_BIN" -e "fetch(\'http://127.0.0.1:\'+process.argv[1]+\'/healthz\').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" "$PORT"; then break; fi',
+		'READY=0',
+		'for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do',
+		'  if "$NODE_BIN" -e "fetch(\'http://127.0.0.1:\'+process.argv[1]+\'/healthz\').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" "$PORT"; then READY=1; break; fi',
 		'  sleep 1',
 		'done',
+		'if [ "$READY" -ne 1 ]; then',
+		'  echo "ERROR: cloud-server failed healthz on port $PORT" >&2',
+		'  [ -f "$DATA/cloud-server.log" ] && tail -n 30 "$DATA/cloud-server.log" >&2 || true',
+		'  [ -f "$DATA/stdout.log" ] && tail -n 30 "$DATA/stdout.log" >&2 || true',
+		'  exit 45',
+		'fi',
 		'TOKEN=$(ALLDE_CLOUD_HOME="$DATA" "$NODE_BIN" "$DIR/server.cjs" --print-token)',
 		'echo "OC_DEPLOY_RESULT MODE=$MODE PORT=$PORT TOKEN=$TOKEN"'
 	].join('\n');
 
-	const started = await runSshCommand(effectiveCfg, password, startScript, { timeoutMs: 90000 });
+	const started = await runSshCommand(effectiveCfg, password, startScript, { timeoutMs: 120000, retries: 1 });
 	const resMatch = /OC_DEPLOY_RESULT MODE=(\S+) PORT=(\d+) TOKEN=(\S+)/.exec(started.stdout);
 	if (!resMatch) {
 		throw new Error('云端服务启动未返回有效回执，请检查服务器日志');
@@ -1588,6 +2017,8 @@ function createSshTunnelManager({ log = () => {} } = {}) {
 	}
 
 	async function ensureTunnel(cfg, password) {
+		const { host } = normalizeSshTarget(cfg);
+		if (!host) throw new Error('请先填写有效的云服务器 IP 或域名');
 		const key = tunnelKey(cfg);
 		if (active && active.key === key && !active.stopped) {
 			if (active.child && active.child.exitCode === null) {
@@ -1596,24 +2027,34 @@ function createSshTunnelManager({ log = () => {} } = {}) {
 		}
 		stopTunnel();
 
-		const localPort = await pickFreePort();
-		const rec = { key, cfg: { ...cfg }, password, localPort, child: null, askpass: null, stopped: false, reconnectTimer: null, attempts: 0, stderr: '' };
-		active = rec;
-		spawnForwardProcess(rec);
+		let lastErr = null;
+		for (let attempt = 0; attempt < 2; attempt++) {
+			const localPort = await pickFreePort();
+			const rec = { key, cfg: { ...cfg }, password, localPort, child: null, askpass: null, stopped: false, reconnectTimer: null, attempts: 0, stderr: '' };
+			active = rec;
+			spawnForwardProcess(rec);
 
-		try {
-			await waitPortOpen(localPort, 18000, () => !rec.stopped && rec.child && rec.child.exitCode === null);
-			if (rec.askpass) { rec.askpass.cleanup(); rec.askpass = null; }
-			log(`[ssh-tunnel] ready on http://127.0.0.1:${localPort}`);
-			return `http://127.0.0.1:${localPort}`;
-		} catch (err) {
-			const detail = rec.stderr.trim();
-			stopTunnel();
-			if (/REMOTE HOST IDENTIFICATION HAS CHANGED|Host key verification failed/i.test(detail)) {
-				throw new Error(`SSH 主机指纹发生变化（常见于重装系统后），请点击「重置主机指纹」后重试`);
+			try {
+				await waitPortOpen(localPort, 35000, () => !rec.stopped && rec.child && rec.child.exitCode === null);
+				if (rec.askpass) { rec.askpass.cleanup(); rec.askpass = null; }
+				log(`[ssh-tunnel] ready on http://127.0.0.1:${localPort}`);
+				return `http://127.0.0.1:${localPort}`;
+			} catch (err) {
+				const detail = rec.stderr.trim();
+				stopTunnel();
+				if (/REMOTE HOST IDENTIFICATION HAS CHANGED|Host key verification failed/i.test(detail)) {
+					throw new Error(`SSH 主机指纹发生变化（常见于重装系统后），请点击「重置主机指纹」后重试`);
+				}
+				lastErr = new Error(detail ? `${err.message}（${detail.slice(-300)}）` : err.message);
+				if (attempt === 0 && !/Permission denied/i.test(detail)) {
+					log(`[ssh-tunnel] initial open failed (${lastErr.message}), retrying once...`);
+					await new Promise((r) => setTimeout(r, 1200));
+					continue;
+				}
+				throw lastErr;
 			}
-			throw new Error(detail ? `${err.message}（${detail.slice(-300)}）` : err.message);
 		}
+		throw lastErr;
 	}
 
 	function stopTunnel() {
@@ -1654,6 +2095,7 @@ module.exports = {
 	openWindowsRdpSession,
 	locateLocalCloudAssets,
 	buildTempDeployBundle,
+	uploadBundleResumableOverSsh,
 	deployCloudServerOverSsh,
 	controlRemoteService,
 	createSshTunnelManager

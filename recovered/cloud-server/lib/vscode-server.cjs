@@ -104,6 +104,32 @@ function patchServerProductProposals(serverDir, ocExtDir, log = () => {}) {
 	return { ok: true, count: merged.length, proposals: merged, changed };
 }
 
+/**
+ * Official Microsoft VS Code Server bundles proprietary `node_modules/vsda` handshake validation,
+ * whereas AllDe Desktop is a Code-OSS build without `vsda`. Neutralizing `vsda` in the server
+ * makes `AbstractSignService` fall back cleanly to standard Code-OSS token validation (`id: ""`).
+ */
+function disableServerVsda(serverDir, log = () => {}) {
+	let disabled = false;
+	for (const rel of [['node_modules', 'vsda'], ['node_modules.asar.unpacked', 'vsda']]) {
+		const target = path.join(serverDir, ...rel);
+		if (!fs.existsSync(target)) continue;
+		const backup = target + '.oss-disabled';
+		try {
+			if (fs.existsSync(backup)) {
+				fs.rmSync(target, { recursive: true, force: true });
+			} else {
+				fs.renameSync(target, backup);
+			}
+			disabled = true;
+			log(`[vscode-server] neutralized ${rel.join('/')} for AllDe Code-OSS client compatibility`);
+		} catch (e) {
+			log(`[vscode-server] warning: could not neutralize ${target}: ${e.message}`);
+		}
+	}
+	return disabled;
+}
+
 function linkExtension(srcDir, extDir) {
 	const pkg = readJsonSafe(path.join(srcDir, 'package.json'), null);
 	if (!pkg || !pkg.publisher || !pkg.name || !pkg.version) return false;
@@ -178,6 +204,7 @@ function createVscodeServerManager({ baseDir, home, cfg, serverToken, serverToke
 	}
 
 	function linkBundledExtensions() {
+		disableServerVsda(serverDir, log);
 		fs.mkdirSync(extDir, { recursive: true });
 		const ocExt = findBundledAllDeExtension(baseDir);
 		if (ocExt) {
@@ -303,9 +330,13 @@ function createVscodeServerManager({ baseDir, home, cfg, serverToken, serverToke
 			return false;
 		}
 		const commit = cfg.vscodeServerCommit;
+		const preferCnCdn = /^(CST|Asia\/Shanghai|Asia\/Chongqing|Asia\/Beijing)$/i.test(String(process.env.TZ || '').trim());
+		const cnMirror = target.filename ? [`https://vscode.cdn.azure.cn/stable/${commit}/${target.filename}`] : [];
 		const candidateUrls = [
+			...(preferCnCdn ? cnMirror : []),
 			`https://update.code.visualstudio.com/commit:${commit}/${target.slug}/stable`,
 			...(target.filename ? [`https://vscode.download.prss.microsoft.com/dbazure/download/stable/${commit}/${target.filename}`] : []),
+			...(!preferCnCdn ? cnMirror : []),
 			...(target.fallbackSlug ? [`https://update.code.visualstudio.com/commit:${commit}/${target.fallbackSlug}/stable`] : [])
 		];
 		const parentDir = path.dirname(serverDir);
@@ -365,6 +396,38 @@ function createVscodeServerManager({ baseDir, home, cfg, serverToken, serverToke
 		});
 	}
 
+	function isPortAvailable(p) {
+		if (!p || p <= 0) return Promise.resolve(false);
+		return new Promise((resolve) => {
+			const s = net.createServer();
+			s.unref();
+			s.once('error', () => resolve(false));
+			s.listen(p, '127.0.0.1', () => {
+				s.close(() => resolve(true));
+			});
+		});
+	}
+
+	async function cleanupStaleServerPid() {
+		try {
+			if (!fs.existsSync(pidFile)) return;
+			const oldPid = Number(fs.readFileSync(pidFile, 'utf8').trim());
+			fs.rmSync(pidFile, { force: true });
+			if (!oldPid || !Number.isInteger(oldPid) || oldPid <= 0 || oldPid === process.pid) return;
+			try {
+				if (process.platform === 'win32') {
+					cp.spawnSync('taskkill', ['/F', '/T', '/PID', String(oldPid)], { stdio: 'ignore', windowsHide: true });
+				} else {
+					process.kill(oldPid, 'SIGTERM');
+					for (let i = 0; i < 12; i++) {
+						try { process.kill(oldPid, 0); } catch { break; }
+						await new Promise((r) => setTimeout(r, 100));
+					}
+				}
+			} catch { }
+		} catch { }
+	}
+
 	function probeListening(me) {
 		const started = Date.now();
 		const tick = () => {
@@ -411,7 +474,8 @@ function createVscodeServerManager({ baseDir, home, cfg, serverToken, serverToke
 		}
 		phase = 'starting';
 		linkBundledExtensions();
-		actualPort = port || await pickFreePort();
+		await cleanupStaleServerPid();
+		actualPort = (port && await isPortAvailable(port)) ? port : await pickFreePort();
 		fs.mkdirSync(serverDataDir, { recursive: true });
 
 		const env = { ...process.env };
@@ -427,6 +491,17 @@ function createVscodeServerManager({ baseDir, home, cfg, serverToken, serverToke
 			: fs.existsSync(path.join(serverDir, 'node'))
 				? path.join(serverDir, 'node')
 				: process.execPath;
+
+		const extraPathDirs = [
+			path.join(baseDir, 'node-runtime', 'bin'),
+			path.join(baseDir, 'node-runtime'),
+			path.dirname(process.execPath),
+			path.dirname(bundledNode)
+		].filter((d, idx, arr) => d && arr.indexOf(d) === idx && fs.existsSync(d));
+		if (extraPathDirs.length) {
+			const pathKey = Object.keys(env).find((k) => k.toLowerCase() === 'path') || 'PATH';
+			env[pathKey] = [...extraPathDirs, env[pathKey] || ''].filter(Boolean).join(path.delimiter);
+		}
 
 		const args = [
 			path.join(serverDir, 'out', 'server-main.js'),
@@ -516,4 +591,4 @@ function createVscodeServerManager({ baseDir, home, cfg, serverToken, serverToke
 	};
 }
 
-module.exports = { resolveServerTarget, findBundledAllDeExtension, patchServerProductProposals, createVscodeServerManager };
+module.exports = { resolveServerTarget, findBundledAllDeExtension, patchServerProductProposals, disableServerVsda, createVscodeServerManager };

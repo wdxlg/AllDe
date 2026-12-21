@@ -183,6 +183,7 @@ function createSyncEngine({
 	allowInsecureTls = false,
 	onStatus = () => {},
 	onEvent = () => {},
+	onProgress = () => {},
 	log = () => {}
 }) {
 	const rootAbs = path.resolve(localDir);
@@ -279,6 +280,21 @@ function createSyncEngine({
 		return abs;
 	}
 
+	function writePulledBufferToLocal(rel, bodyBuf, sha, mtimeMs, baseline) {
+		const abs = localPathOf(rel);
+		fs.mkdirSync(path.dirname(abs), { recursive: true });
+		recentPulls.set(rel, { sha256: sha, at: Date.now() });
+		const tmp = path.join(path.dirname(abs), `.oc-sync-${process.pid}-${crypto.randomBytes(4).toString('hex')}.tmp`);
+		fs.writeFileSync(tmp, bodyBuf);
+		if (mtimeMs > 0) {
+			const d = new Date(mtimeMs);
+			try { fs.utimesSync(tmp, d, d); } catch { }
+		}
+		fs.renameSync(tmp, abs);
+		baseline[rel] = sha;
+		pushHistory({ action: 'pull', rel, bytes: bodyBuf.length });
+	}
+
 	async function pullFile(rel, baseline) {
 		const q = new URLSearchParams({ project: projectId, path: rel });
 		const resp = await cloudRequest(serverUrl, `/__oc_cloud/sync/file?${q.toString()}`, {
@@ -295,18 +311,7 @@ function createSyncEngine({
 		}
 		const sha = String(resp.headers['x-file-sha256'] || sha256Buffer(resp.body));
 		const mtimeMs = Number(resp.headers['x-file-mtime'] || 0);
-		const abs = localPathOf(rel);
-		fs.mkdirSync(path.dirname(abs), { recursive: true });
-		recentPulls.set(rel, { sha256: sha, at: Date.now() });
-		const tmp = path.join(path.dirname(abs), `.oc-sync-${process.pid}-${crypto.randomBytes(4).toString('hex')}.tmp`);
-		fs.writeFileSync(tmp, resp.body);
-		if (mtimeMs > 0) {
-			const d = new Date(mtimeMs);
-			try { fs.utimesSync(tmp, d, d); } catch { }
-		}
-		fs.renameSync(tmp, abs);
-		baseline[rel] = sha;
-		pushHistory({ action: 'pull', rel, bytes: resp.body.length });
+		writePulledBufferToLocal(rel, resp.body, sha, mtimeMs, baseline);
 	}
 
 	function deleteLocalFile(rel, baseline) {
@@ -387,6 +392,185 @@ function createSyncEngine({
 		}
 	}
 
+	async function executeBatchUploads(writePlan, deleteCloudPlan, baseline, stats, reportTick) {
+		const MAX_BATCH_ITEMS = 160;
+		const MAX_BATCH_RAW_BYTES = 4 * 1024 * 1024;
+		let batchUnsupported = false;
+
+		let wIdx = 0;
+		let dIdx = 0;
+		while (wIdx < writePlan.length || dIdx < deleteCloudPlan.length) {
+			if (batchUnsupported || (writePlan.length + deleteCloudPlan.length <= 1)) {
+				while (wIdx < writePlan.length) {
+					const item = writePlan[wIdx++];
+					const r = await pushFile(item.rel, baseline, { force: item.force });
+					if (r === 'conflict') stats.conflicts++;
+					else stats.pushed++;
+					reportTick(1);
+				}
+				while (dIdx < deleteCloudPlan.length) {
+					const item = deleteCloudPlan[dIdx++];
+					await deleteCloudFile(item.rel, baseline, { force: item.force });
+					stats.deletedCloud++;
+					reportTick(1);
+				}
+				break;
+			}
+
+			const batchWrites = [];
+			const batchDeletes = [];
+			let rawBytes = 0;
+			const startWIdx = wIdx;
+			const startDIdx = dIdx;
+
+			while (wIdx < writePlan.length && batchWrites.length < MAX_BATCH_ITEMS) {
+				const item = writePlan[wIdx];
+				const abs = localPathOf(item.rel);
+				if (!fs.existsSync(abs)) { wIdx++; reportTick(1); continue; }
+				const st = fs.statSync(abs);
+				if (!st.isFile() || st.size > maxFileBytes) { wIdx++; reportTick(1); continue; }
+				if (batchWrites.length > 0 && rawBytes + st.size > MAX_BATCH_RAW_BYTES) break;
+				const data = fs.readFileSync(abs);
+				rawBytes += data.length;
+				const expectedSha256 = item.force ? '*' : (baseline[item.rel] !== undefined ? baseline[item.rel] : '');
+				batchWrites.push({
+					rel: item.rel,
+					dataBase64: data.toString('base64'),
+					localSha: sha256Buffer(data),
+					bytes: data.length,
+					expectedSha256,
+					mtimeMs: Math.round(st.mtimeMs)
+				});
+				wIdx++;
+			}
+
+			while (dIdx < deleteCloudPlan.length && (batchWrites.length + batchDeletes.length) < MAX_BATCH_ITEMS) {
+				const item = deleteCloudPlan[dIdx++];
+				const expectedSha256 = item.force ? '*' : (baseline[item.rel] || '*');
+				batchDeletes.push({ rel: item.rel, expectedSha256 });
+			}
+
+			if (!batchWrites.length && !batchDeletes.length) break;
+
+			try {
+				const q = new URLSearchParams({ project: projectId });
+				const resp = await cloudJson(serverUrl, `/__oc_cloud/sync/batch-push?${q.toString()}`, {
+					method: 'POST',
+					token,
+					allowInsecureTls,
+					gzip: true,
+					timeoutMs: 90000,
+					body: {
+						clientId,
+						writes: batchWrites.map((x) => ({
+							rel: x.rel,
+							dataBase64: x.dataBase64,
+							expectedSha256: x.expectedSha256,
+							mtimeMs: x.mtimeMs
+						})),
+						deletes: batchDeletes
+					}
+				});
+
+				const byRel = new Map(batchWrites.map((x) => [x.rel, x]));
+				for (const r of Array.isArray(resp.results) ? resp.results : []) {
+					const sent = byRel.get(r.rel);
+					if (r.status === 'conflict') {
+						const abs = localPathOf(r.rel);
+						if (fs.existsSync(abs)) {
+							const backup = conflictBackupName(abs);
+							fs.copyFileSync(abs, backup);
+							log(`[sync] conflict on ${r.rel}: local copy saved to ${path.basename(backup)}, pulling cloud version`);
+							pushHistory({ action: 'conflict', rel: r.rel, backup: path.relative(rootAbs, backup).replace(/\\/g, '/') });
+						}
+						await pullFile(r.rel, baseline);
+						stats.conflicts++;
+					} else if (r.status === 'ok') {
+						baseline[r.rel] = r.sha256 || (sent ? sent.localSha : '');
+						pushHistory({ action: 'push', rel: r.rel, bytes: sent ? sent.bytes : (r.size || 0) });
+						stats.pushed++;
+					}
+				}
+				for (const d of Array.isArray(resp.deleteResults) ? resp.deleteResults : []) {
+					if (d.status === 'conflict') {
+						await pullFile(d.rel, baseline);
+					} else {
+						delete baseline[d.rel];
+						if (d.status === 'deleted') {
+							pushHistory({ action: 'delete-cloud', rel: d.rel });
+							stats.deletedCloud++;
+						}
+					}
+				}
+				reportTick(batchWrites.length + batchDeletes.length);
+			} catch (err) {
+				if (err && err.status === 404) {
+					batchUnsupported = true;
+					wIdx = startWIdx;
+					dIdx = startDIdx;
+					continue;
+				}
+				throw err;
+			}
+		}
+	}
+
+	async function executeBatchPulls(pullRels, baseline, stats, reportTick) {
+		if (!pullRels.length) return;
+		if (pullRels.length <= 1) {
+			for (const rel of pullRels) {
+				await pullFile(rel, baseline);
+				stats.pulled++;
+				reportTick(1);
+			}
+			return;
+		}
+		const queue = [...pullRels];
+		let batchUnsupported = false;
+		while (queue.length > 0) {
+			if (batchUnsupported) {
+				const rel = queue.shift();
+				await pullFile(rel, baseline);
+				stats.pulled++;
+				reportTick(1);
+				continue;
+			}
+			const chunk = queue.splice(0, 160);
+			try {
+				const q = new URLSearchParams({ project: projectId });
+				const resp = await cloudJson(serverUrl, `/__oc_cloud/sync/batch-pull?${q.toString()}`, {
+					method: 'POST',
+					token,
+					allowInsecureTls,
+					gzip: true,
+					timeoutMs: 90000,
+					body: { paths: chunk }
+				});
+				for (const item of Array.isArray(resp.files) ? resp.files : []) {
+					if (item.status === 'missing') {
+						deleteLocalFile(item.rel, baseline);
+					} else if (item.status === 'ok' && typeof item.dataBase64 === 'string') {
+						const bodyBuf = Buffer.from(item.dataBase64, 'base64');
+						const sha = item.sha256 || sha256Buffer(bodyBuf);
+						writePulledBufferToLocal(item.rel, bodyBuf, sha, Number(item.mtimeMs || 0), baseline);
+						stats.pulled++;
+					}
+					reportTick(1);
+				}
+				if (Array.isArray(resp.remaining) && resp.remaining.length) {
+					queue.unshift(...resp.remaining);
+				}
+			} catch (err) {
+				if (err && err.status === 404) {
+					batchUnsupported = true;
+					queue.unshift(...chunk);
+					continue;
+				}
+				throw err;
+			}
+		}
+	}
+
 	async function reconcile({ strategy = 'auto' } = {}) {
 		if (syncing) return { skipped: true };
 		syncing = true;
@@ -406,6 +590,10 @@ function createSyncEngine({
 			const allPaths = new Set([...Object.keys(localFiles), ...Object.keys(cloudFiles), ...Object.keys(baseline)]);
 
 			const effectiveMode = strategy === 'auto' ? mode : strategy;
+			const writePlan = [];
+			const deleteCloudPlan = [];
+			const pullPlan = [];
+			const conflictPullPlan = [];
 
 			for (const rel of [...allPaths].sort()) {
 				if (shouldIgnore(rel, ignoreSet, gitignoreMatcher, false)) continue;
@@ -415,11 +603,9 @@ function createSyncEngine({
 
 				if (effectiveMode === 'push-all') {
 					if (l && (!c || c.sha256 !== l.sha256)) {
-						await pushFile(rel, baseline, { force: true });
-						stats.pushed++;
+						writePlan.push({ rel, force: true });
 					} else if (!l && c) {
-						await deleteCloudFile(rel, baseline, { force: true });
-						stats.deletedCloud++;
+						deleteCloudPlan.push({ rel, force: true });
 					} else if (l && c && l.sha256 === c.sha256) {
 						baseline[rel] = l.sha256;
 					} else {
@@ -430,8 +616,7 @@ function createSyncEngine({
 
 				if (effectiveMode === 'pull-all' || effectiveMode === 'pull-only') {
 					if (c && (!l || l.sha256 !== c.sha256)) {
-						await pullFile(rel, baseline);
-						stats.pulled++;
+						pullPlan.push(rel);
 					} else if (!c && l && (effectiveMode === 'pull-all' || (b && b === l.sha256))) {
 						deleteLocalFile(rel, baseline);
 						stats.deletedLocal++;
@@ -448,45 +633,57 @@ function createSyncEngine({
 					if (l.sha256 === c.sha256) {
 						baseline[rel] = l.sha256;
 					} else if (b && l.sha256 === b && c.sha256 !== b) {
-						await pullFile(rel, baseline);
-						stats.pulled++;
+						pullPlan.push(rel);
 					} else if (b && c.sha256 === b && l.sha256 !== b) {
-						const r = await pushFile(rel, baseline);
-						if (r === 'conflict') stats.conflicts++;
-						else stats.pushed++;
+						writePlan.push({ rel, force: false });
 					} else {
-						// Both sides changed or initial divergent files -> backup local & pull cloud
-						const abs = localPathOf(rel);
-						const backup = conflictBackupName(abs);
-						fs.copyFileSync(abs, backup);
-						log(`[sync] 3-way conflict on ${rel}: local backed up to ${path.basename(backup)}, pulling cloud version`);
-						pushHistory({ action: 'conflict', rel, backup: path.relative(rootAbs, backup).replace(/\\/g, '/') });
-						await pullFile(rel, baseline);
-						stats.conflicts++;
+						conflictPullPlan.push(rel);
 					}
 				} else if (l && !c) {
 					if (b && b === l.sha256) {
-						// Deleted on cloud while unchanged locally
 						deleteLocalFile(rel, baseline);
 						stats.deletedLocal++;
 					} else {
-						// New or modified locally
-						const r = await pushFile(rel, baseline, { force: !b });
-						if (r === 'conflict') stats.conflicts++;
-						else stats.pushed++;
+						writePlan.push({ rel, force: !b });
 					}
 				} else if (!l && c) {
 					if (b && b === c.sha256) {
-						// Deleted locally while unchanged on cloud
-						await deleteCloudFile(rel, baseline);
-						stats.deletedCloud++;
+						deleteCloudPlan.push({ rel, force: false });
 					} else {
-						// New or modified on cloud
-						await pullFile(rel, baseline);
-						stats.pulled++;
+						pullPlan.push(rel);
 					}
 				} else {
 					delete baseline[rel];
+				}
+			}
+
+			for (const rel of conflictPullPlan) {
+				const abs = localPathOf(rel);
+				if (fs.existsSync(abs)) {
+					const backup = conflictBackupName(abs);
+					fs.copyFileSync(abs, backup);
+					log(`[sync] 3-way conflict on ${rel}: local backed up to ${path.basename(backup)}, pulling cloud version`);
+					pushHistory({ action: 'conflict', rel, backup: path.relative(rootAbs, backup).replace(/\\/g, '/') });
+					stats.conflicts++;
+				}
+				pullPlan.push(rel);
+			}
+
+			const totalOps = writePlan.length + deleteCloudPlan.length + pullPlan.length;
+			let doneOps = 0;
+			const reportTick = (delta) => {
+				doneOps = Math.min(totalOps, doneOps + delta);
+				try { onProgress({ done: doneOps, total: totalOps }); } catch { }
+			};
+			if (totalOps > 0) reportTick(0);
+
+			await executeBatchUploads(writePlan, deleteCloudPlan, baseline, stats, reportTick);
+			if (pullPlan.length > 0) {
+				const pullBefore = stats.pulled;
+				await executeBatchPulls(pullPlan, baseline, stats, reportTick);
+				// Conflict pulls were counted in stats.conflicts above rather than stats.pulled
+				if (conflictPullPlan.length > 0 && stats.pulled >= pullBefore + conflictPullPlan.length) {
+					stats.pulled -= conflictPullPlan.length;
 				}
 			}
 

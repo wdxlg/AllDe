@@ -73,7 +73,7 @@ fs.cpSync(extSrc, path.join(outDir, 'extensions', 'allde'), {
 		if (rel === 'runtime/git' || rel.startsWith('runtime/git/')) return false;
 		if (rel === 'proxy-core' || rel.startsWith('proxy-core/')) return false;
 		if (rel === 'src' || rel.startsWith('src/') || rel === 'test' || rel.startsWith('test/') || rel === 'tests' || rel.startsWith('tests/')) return false;
-		if (/\.js\.map$/i.test(b)) return false;
+		if (/\.(?:js|cjs|mjs|ts|css)\.map$/i.test(b) || /\.d\.[cm]?ts$/i.test(b) || /\.pdb$/i.test(b)) return false;
 		if (isPosixOnly) {
 			if (
 				rel === 'runtime/bin' || rel.startsWith('runtime/bin/') ||

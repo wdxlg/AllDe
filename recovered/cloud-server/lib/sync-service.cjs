@@ -388,6 +388,89 @@ function createSyncService({ home, cfg, log }) {
 		return { rel, deleted: true };
 	}
 
+	function applyBatchPush(projectId, body = {}) {
+		const clientId = String(body.clientId || '');
+		const writes = Array.isArray(body.writes) ? body.writes.slice(0, 500) : [];
+		const deletes = Array.isArray(body.deletes) ? body.deletes.slice(0, 500) : [];
+		const results = [];
+		const deleteResults = [];
+
+		for (const item of writes) {
+			if (!item || typeof item.rel !== 'string' || typeof item.dataBase64 !== 'string') continue;
+			const buf = Buffer.from(item.dataBase64, 'base64');
+			try {
+				const res = writeFile(projectId, item.rel, buf, {
+					expectedSha256: item.expectedSha256,
+					clientId,
+					mtimeMs: item.mtimeMs
+				});
+				results.push({ rel: res.rel, status: 'ok', sha256: res.sha256, size: res.size, mtimeMs: res.mtimeMs });
+			} catch (err) {
+				if (err && err.status === 409) {
+					results.push({ rel: item.rel, status: 'conflict', current: err.current || null });
+				} else {
+					throw err;
+				}
+			}
+		}
+
+		for (const item of deletes) {
+			if (!item || typeof item.rel !== 'string') continue;
+			try {
+				const res = deleteFile(projectId, item.rel, {
+					expectedSha256: item.expectedSha256,
+					clientId
+				});
+				deleteResults.push({ rel: item.rel, status: res.deleted ? 'deleted' : 'missing' });
+			} catch (err) {
+				if (err && err.status === 409) {
+					deleteResults.push({ rel: item.rel, status: 'conflict', current: err.current || null });
+				} else {
+					throw err;
+				}
+			}
+		}
+
+		return { results, deleteResults };
+	}
+
+	function readBatchFiles(projectId, paths = [], maxBatchBytes = 12 * 1024 * 1024) {
+		const list = Array.isArray(paths) ? paths.slice(0, 500) : [];
+		const budget = Math.max(256 * 1024, Math.min(24 * 1024 * 1024, Number(maxBatchBytes) || (12 * 1024 * 1024)));
+		const files = [];
+		let remaining = [];
+		let usedBytes = 0;
+
+		for (let i = 0; i < list.length; i++) {
+			const rel = list[i];
+			if (typeof rel !== 'string' || !rel) continue;
+			try {
+				const file = readFile(projectId, rel);
+				if (files.length > 0 && usedBytes + file.size > budget) {
+					remaining = list.slice(i);
+					break;
+				}
+				usedBytes += file.size;
+				files.push({
+					rel: file.rel,
+					status: 'ok',
+					size: file.size,
+					mtimeMs: file.mtimeMs,
+					sha256: file.sha256,
+					dataBase64: file.data.toString('base64')
+				});
+			} catch (err) {
+				if (err && err.status === 404) {
+					files.push({ rel, status: 'missing' });
+				} else {
+					throw err;
+				}
+			}
+		}
+
+		return { files, remaining };
+	}
+
 	function recordAndBroadcast(projectId, type, payload, originClientId) {
 		const room = watchRooms.get(projectId);
 		if (!room) return;
@@ -564,6 +647,8 @@ function createSyncService({ home, cfg, log }) {
 		readFile,
 		writeFile,
 		deleteFile,
+		applyBatchPush,
+		readBatchFiles,
 		subscribeEvents,
 		stopAllWatchers,
 		toVscodeRemotePath

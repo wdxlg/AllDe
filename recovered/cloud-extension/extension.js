@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const cp = require('node:child_process');
 const vscode = require('vscode');
-const { createProfileStore, normalizeServerUrl, deriveProjectId, SERVER_PRESETS } = require('./lib/profiles.js');
+const { createProfileStore, normalizeServerUrl, deriveProjectId, isPlaceholderHost, SERVER_PRESETS } = require('./lib/profiles.js');
 const { cloudJson, createLocalTunnelBridge } = require('./lib/tunnel-client.js');
 const { createSyncEngine } = require('./lib/sync-engine.js');
 const { createPanelController } = require('./lib/panel.js');
@@ -106,7 +106,10 @@ function activate(context) {
 		const token = await store.getToken(pid);
 		const sshPassword = await store.getSshPassword(pid);
 
-		if (profile && profile.transport === 'ssh-tunnel' && profile.sshHost) {
+		if (profile && profile.transport === 'ssh-tunnel') {
+			if (isPlaceholderHost(profile.sshHost)) {
+				return { profileId: pid, profile, serverUrl: '', token, sshPassword, allowInsecureTls: false };
+			}
 			let serverUrl = '';
 			if (ensureTunnel) {
 				serverUrl = await sshTunnel.ensureTunnel(profile, sshPassword);
@@ -275,14 +278,15 @@ function activate(context) {
 			const conn = overrideConn || await resolveEndpoint(activeProfileId(), { ensureTunnel: true });
 			if (!conn.serverUrl) {
 				lastHealth = null;
-				lastHealthError = '尚未配置云服务器';
+				const unconfiguredSsh = conn.profile && conn.profile.transport === 'ssh-tunnel' && isPlaceholderHost(conn.profile.sshHost);
+				lastHealthError = unconfiguredSsh ? '' : '尚未配置云服务器';
 				await pushPanelState();
 				return null;
 			}
 			lastHealth = await cloudJson(conn.serverUrl, '/__oc_cloud/health', {
 				token: conn.token,
 				allowInsecureTls: conn.allowInsecureTls,
-				timeoutMs: 10000
+				timeoutMs: 20000
 			});
 			lastHealthError = '';
 			await pushPanelState();
@@ -347,7 +351,7 @@ function activate(context) {
 				session = await cloudJson(conn.serverUrl, '/__oc_cloud/session', {
 					token: conn.token,
 					allowInsecureTls: conn.allowInsecureTls,
-					timeoutMs: 15000
+					timeoutMs: 30000
 				});
 			} catch (err) {
 				throw vscode.RemoteAuthorityResolverError.TemporarilyNotAvailable(`无法连接云服务器：${err.message}`);
@@ -408,7 +412,7 @@ function activate(context) {
 			let health = await cloudJson(conn.serverUrl, '/__oc_cloud/health', {
 				token: conn.token,
 				allowInsecureTls: conn.allowInsecureTls,
-				timeoutMs: 12000
+				timeoutMs: 25000
 			});
 			if (!health.vscodeServer || !health.vscodeServer.enabled) {
 				throw new Error('云服务器的 VS Code Remote 宿主未启用');
@@ -426,7 +430,7 @@ function activate(context) {
 					health = await cloudJson(conn.serverUrl, '/__oc_cloud/health', {
 						token: conn.token,
 						allowInsecureTls: conn.allowInsecureTls,
-						timeoutMs: 12000
+						timeoutMs: 25000
 					});
 				}
 				if (!health.vscodeServer || !health.vscodeServer.ready) {
@@ -465,7 +469,12 @@ function activate(context) {
 				ignoreDirs: cfg.ignoreDirs,
 				respectGitignore: cfg.respectGitignore,
 				allowInsecureTls: conn.allowInsecureTls,
-				log
+				log,
+				onProgress: (info) => {
+					if (info && info.total > 0) {
+						progress.report({ message: `正在同步项目更改到云服务器 (${info.done}/${info.total})...` });
+					}
+				}
 			});
 			await preSync.syncNow();
 
@@ -634,7 +643,7 @@ function activate(context) {
 			const pid = activeProfileId();
 			const profile = store.getProfile(pid);
 			const token = await store.getToken(pid);
-			if (profile && token && (profile.serverUrl || profile.sshHost)) {
+			if (profile && token && (profile.serverUrl || !isPlaceholderHost(profile.sshHost))) {
 				void refreshHealth();
 			}
 			void refreshGithub();
@@ -646,7 +655,11 @@ function activate(context) {
 			lastHealth = null;
 			lastHealthError = '';
 			await pushPanelState();
-			void refreshHealth();
+			const profile = store.getProfile(msg.profileId);
+			const token = await store.getToken(msg.profileId);
+			if (profile && token && (profile.serverUrl || !isPlaceholderHost(profile.sshHost))) {
+				void refreshHealth();
+			}
 		},
 		createProfile: async (msg) => {
 			const id = 'srv-' + Date.now().toString(36);
@@ -656,9 +669,10 @@ function activate(context) {
 				id,
 				name,
 				transport: 'ssh-tunnel',
-				sshHost: String(msg.sshHost || '0.0.0.0').trim() || '0.0.0.0',
+				sshHost: String(msg.sshHost || '').trim(),
 				sshUser: 'root',
-				sshPort: 22
+				sshPort: 22,
+				allowEmptyHost: true
 			});
 			store.setActiveProfile(id);
 			lastHealth = null;
@@ -673,7 +687,11 @@ function activate(context) {
 		},
 		deployCloud: async (msg) => {
 			try {
+				sshTunnel.stopTunnel();
+				lastHealth = null;
+				lastHealthError = '';
 				const { pid, profile, password } = await persistSshFromMsg(msg);
+				await pushPanelState();
 				const result = await deployCloudServerOverSsh({
 					appRoot: vscode.env.appRoot,
 					cfg: profile,
@@ -691,6 +709,7 @@ function activate(context) {
 					...(result.resolvedSshUser && result.resolvedSshUser !== profile.sshUser ? { sshUser: result.resolvedSshUser } : {}),
 					...(profile.transport === 'direct' ? { serverUrl: `http://${profile.sshHost}:${result.remotePort}` } : {})
 				});
+				await pushPanelState();
 				let health = await refreshHealth();
 				if (health && health.ok && health.vscodeServer && health.vscodeServer.enabled && !health.vscodeServer.ready) {
 					panel.deployLog('  云端网关已在线，正在等待远程宿主就绪（首次会自动下载 VS Code Server 并启用 AllDe 完整扩展能力）...');
@@ -740,12 +759,15 @@ function activate(context) {
 					panel.notify('err', `云端服务已启动，但连接检查失败：${lastHealthError}`);
 				}
 			} catch (err) {
+				await pushPanelState().catch(() => {});
 				panel.deployLog('✖ 部署失败：' + (err && err.message ? err.message : String(err)));
 				panel.deployDone();
 				throw err;
 			}
 		},
 		saveSshConfig: async (msg) => {
+			sshTunnel.stopTunnel();
+			lastHealthError = '';
 			await persistSshFromMsg(msg);
 			panel.notify('ok', 'SSH 云服务器配置已保存。');
 			await pushPanelState();

@@ -833,8 +833,19 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
   function appendDeployLog(line, clear) {
     $('deployLogWrap').classList.remove('hidden');
     const el = $('deployLog');
-    if (clear) el.textContent = '';
-    el.textContent += (el.textContent ? '\\n' : '') + line;
+    if (clear) {
+      el.textContent = line;
+    } else if (String(line || '').startsWith('  [上传进度]') && el.textContent) {
+      const lines = el.textContent.split('\\n');
+      if (lines.length && lines[lines.length - 1].startsWith('  [上传进度]')) {
+        lines[lines.length - 1] = line;
+        el.textContent = lines.join('\\n');
+      } else {
+        el.textContent += '\\n' + line;
+      }
+    } else {
+      el.textContent += (el.textContent ? '\\n' : '') + line;
+    }
     el.scrollTop = el.scrollHeight;
   }
   $('btnClearDeployLog').addEventListener('click', () => {

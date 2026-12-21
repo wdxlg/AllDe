@@ -294,11 +294,16 @@ const SERVER_PRESETS = {
  *   "http://1.2.3.4:8760/"
  *   "[2001:db8::1]:22"
  */
+function isPlaceholderHost(raw) {
+	const s = String(raw || '').trim();
+	return !s || s === '0.0.0.0' || s === '::' || s === '[::]';
+}
+
 function parseSshEndpointInput(rawHost, fallbackUser = '', fallbackPort = 0) {
 	let s = String(rawHost || '').trim();
 	let parsedUser = '';
 	let parsedPort = 0;
-	if (!s) {
+	if (isPlaceholderHost(s)) {
 		return { host: '', user: fallbackUser, port: fallbackPort };
 	}
 	if (/^ssh\s+/i.test(s)) {
@@ -345,7 +350,7 @@ function parseSshEndpointInput(rawHost, fallbackUser = '', fallbackPort = 0) {
 		}
 	}
 	return {
-		host: s.trim(),
+		host: isPlaceholderHost(s) ? '' : s.trim(),
 		user: parsedUser || fallbackUser,
 		port: parsedPort || fallbackPort
 	};
@@ -390,15 +395,24 @@ function createProfileStore({ stateDir = defaultStateDir(), secrets = null } = {
 		writeJsonAtomic(stateFile, data);
 	}
 
+	function sanitizeLoadedProfile(p) {
+		if (!p || typeof p !== 'object') return null;
+		if (isPlaceholderHost(p.sshHost)) {
+			return { ...p, sshHost: '' };
+		}
+		return p;
+	}
+
 	function getProfile(id = 'default') {
 		const st = load();
 		const key = String(id || st.activeProfileId || 'default');
-		return st.profiles[key] || null;
+		return sanitizeLoadedProfile(st.profiles[key] || null);
 	}
 
 	function listProfiles() {
 		const st = load();
 		return Object.values(st.profiles || {})
+			.map(sanitizeLoadedProfile)
 			.filter(Boolean)
 			.sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
 	}
@@ -464,10 +478,10 @@ function createProfileStore({ stateDir = defaultStateDir(), secrets = null } = {
 			const bracketHost = sshHost.includes(':') && !sshHost.startsWith('[') ? `[${sshHost}]` : sshHost;
 			serverUrl = normalizeServerUrl(`http://${bracketHost}:${remotePort}`);
 		}
-		if (transport === 'direct' && !serverUrl) {
+		if (transport === 'direct' && !serverUrl && !input.allowEmptyHost) {
 			throw new Error('直连模式需要有效的云服务器地址（http:// 或 https:// 开头）');
 		}
-		if (transport === 'ssh-tunnel' && !sshHost) {
+		if (transport === 'ssh-tunnel' && !sshHost && !input.allowEmptyHost) {
 			throw new Error('SSH 隧道模式需要填写云服务器 IP 或域名');
 		}
 
@@ -618,6 +632,7 @@ module.exports = {
 	PROVIDER_GROUPS,
 	SERVER_PRESETS,
 	defaultStateDir,
+	isPlaceholderHost,
 	normalizeServerUrl,
 	parseSshEndpointInput,
 	normalizeServerPlatform,

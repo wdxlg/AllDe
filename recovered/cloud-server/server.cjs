@@ -17,6 +17,7 @@ const path = require('node:path');
 const os = require('node:os');
 const http = require('node:http');
 const https = require('node:https');
+const zlib = require('node:zlib');
 const { loadConfig, createAuthGuard } = require('./lib/config.cjs');
 const { createVscodeServerManager } = require('./lib/vscode-server.cjs');
 const { createVscodeTunnel } = require('./lib/vscode-tunnel.cjs');
@@ -38,18 +39,35 @@ function readRequestBody(req, maxBytes) {
 			}
 			chunks.push(chunk);
 		});
-		req.on('end', () => resolve(Buffer.concat(chunks)));
+		req.on('end', () => {
+			let buf = Buffer.concat(chunks);
+			if ((req.headers['content-encoding'] || '').toLowerCase() === 'gzip' && buf.length > 0) {
+				try {
+					buf = zlib.gunzipSync(buf, { maxOutputLength: maxBytes });
+				} catch (e) {
+					const err = new Error('Invalid gzip request body: ' + e.message);
+					err.status = 400;
+					return reject(err);
+				}
+			}
+			resolve(buf);
+		});
 		req.on('error', reject);
 	});
 }
 
-function sendJson(res, status, data) {
-	const body = Buffer.from(JSON.stringify(data), 'utf8');
-	res.writeHead(status, {
+function sendJson(res, status, data, req = null) {
+	let body = Buffer.from(JSON.stringify(data), 'utf8');
+	const headers = {
 		'Content-Type': 'application/json; charset=utf-8',
-		'Content-Length': body.length,
 		'Cache-Control': 'no-store'
-	});
+	};
+	if (req && body.length >= 2048 && /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''))) {
+		body = zlib.gzipSync(body);
+		headers['Content-Encoding'] = 'gzip';
+	}
+	headers['Content-Length'] = body.length;
+	res.writeHead(status, headers);
 	res.end(body);
 }
 
@@ -178,7 +196,23 @@ function createCloudServer(options = {}) {
 				const extraIgnore = (urlObj.searchParams.get('ignore') || '').split(',').map((s) => s.trim()).filter(Boolean);
 				const respectGitignore = urlObj.searchParams.get('gitignore') !== '0';
 				const manifest = sync.scanManifest(projectId, extraIgnore, { respectGitignore });
-				return sendJson(res, 200, manifest);
+				return sendJson(res, 200, manifest, req);
+			}
+
+			if (p === '/__oc_cloud/sync/batch-push' && req.method === 'POST') {
+				const projectId = urlObj.searchParams.get('project') || '';
+				const raw = await readRequestBody(req, 64 * 1024 * 1024);
+				const body = raw.length ? JSON.parse(raw.toString('utf8')) : {};
+				const out = sync.applyBatchPush(projectId, body);
+				return sendJson(res, 200, { ok: true, ...out }, req);
+			}
+
+			if (p === '/__oc_cloud/sync/batch-pull' && req.method === 'POST') {
+				const projectId = urlObj.searchParams.get('project') || '';
+				const raw = await readRequestBody(req, 4 * 1024 * 1024);
+				const body = raw.length ? JSON.parse(raw.toString('utf8')) : {};
+				const out = sync.readBatchFiles(projectId, body.paths, body.maxBatchBytes);
+				return sendJson(res, 200, { ok: true, ...out }, req);
 			}
 
 			if (p === '/__oc_cloud/sync/file') {

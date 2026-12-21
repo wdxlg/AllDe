@@ -160,7 +160,7 @@ class ClientWebSocket {
 	}
 }
 
-function connectWebSocket(urlStr, { headers = {}, allowInsecureTls = false, timeoutMs = 15000 } = {}) {
+function connectWebSocket(urlStr, { headers = {}, allowInsecureTls = false, timeoutMs = 35000 } = {}) {
 	return new Promise((resolve, reject) => {
 		const u = new URL(urlStr);
 		const isTls = u.protocol === 'https:' || u.protocol === 'wss:';

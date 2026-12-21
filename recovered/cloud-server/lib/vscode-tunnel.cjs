@@ -5,7 +5,7 @@ const net = require('node:net');
 const crypto = require('node:crypto');
 const { acceptWebSocket } = require('./ws.cjs');
 
-const ROOT_PREFIX_RE = /^\/[a-z]+-[0-9a-f]{40}(?=\/|$|\?)/;
+const ROOT_PREFIX_RE = /^\/[A-Za-z0-9_-]*-[0-9a-f]{40}(?=\/|$|\?)/;
 
 function rewriteRootPath(rawPath, quality, serverCommit) {
 	const prefix = `/${quality || 'stable'}-${serverCommit}`;
@@ -38,11 +38,43 @@ function patchHandshakeBuffer(buf, { clientCommit, serverCommit, serverToken }) 
 			pos = idx + to.length;
 		}
 	};
-	if (clientCommit && serverCommit && clientCommit.length === 40 && serverCommit.length === 40) {
-		replaceSameLen(`"commit":"${clientCommit}"`, `"commit":"${serverCommit}"`);
+	if (serverCommit && serverCommit.length === 40) {
+		if (clientCommit && clientCommit.length === 40) {
+			replaceSameLen(`"commit":"${clientCommit}"`, `"commit":"${serverCommit}"`);
+		}
+		const commitKey = Buffer.from('"commit":"', 'utf8');
+		const scanTarget = out || buf;
+		let pos = 0;
+		while (true) {
+			const idx = scanTarget.indexOf(commitKey, pos);
+			if (idx === -1 || idx + commitKey.length + 41 > scanTarget.length) break;
+			if (scanTarget[idx + commitKey.length + 40] === 0x22) {
+				const hexCand = scanTarget.subarray(idx + commitKey.length, idx + commitKey.length + 40).toString('ascii');
+				if (/^[0-9a-f]{40}$/i.test(hexCand) && hexCand !== serverCommit) {
+					if (!out) out = Buffer.from(buf);
+					Buffer.from(serverCommit, 'utf8').copy(out, idx + commitKey.length);
+				}
+			}
+			pos = idx + commitKey.length;
+		}
 	}
 	if (serverToken && serverToken.length === 20) {
 		replaceSameLen('"auth":"00000000000000000000"', `"auth":"${serverToken}"`);
+		const authKey = Buffer.from('"auth":"', 'utf8');
+		const scanTarget = out || buf;
+		let pos = 0;
+		while (true) {
+			const idx = scanTarget.indexOf(authKey, pos);
+			if (idx === -1 || idx + authKey.length + 21 > scanTarget.length) break;
+			if (scanTarget[idx + authKey.length + 20] === 0x22) {
+				const tokCand = scanTarget.subarray(idx + authKey.length, idx + authKey.length + 20).toString('ascii');
+				if (/^[A-Za-z0-9]{20}$/.test(tokCand) && tokCand !== serverToken) {
+					if (!out) out = Buffer.from(buf);
+					Buffer.from(serverToken, 'utf8').copy(out, idx + authKey.length);
+				}
+			}
+			pos = idx + authKey.length;
+		}
 	}
 	return out || buf;
 }
@@ -71,7 +103,15 @@ function createVscodeTunnel({ vscodeServer, log, overrideTargetPort }) {
 			}
 		}
 		const info = targetInfo();
-		const targetPath = rewriteRootPath(subPath || '/', info.quality, info.commit) + (queryString ? `?${queryString}` : '');
+		let effectiveQs = queryString || '';
+		if (effectiveQs && info.token) {
+			const qp = new URLSearchParams(effectiveQs);
+			if (qp.has('tkn')) {
+				qp.set('tkn', info.token);
+				effectiveQs = qp.toString();
+			}
+		}
+		const targetPath = rewriteRootPath(subPath || '/', info.quality, info.commit) + (effectiveQs ? `?${effectiveQs}` : '');
 		const headers = { ...req.headers };
 		delete headers.authorization;
 		delete headers['x-oc-cloud-token'];
@@ -116,7 +156,7 @@ function createVscodeTunnel({ vscodeServer, log, overrideTargetPort }) {
 		const origQuery = String(urlObj.searchParams.get('query') || '');
 		const qp = new URLSearchParams(origQuery);
 		qp.set('skipWebSocketFrames', 'true');
-		if (!qp.has('tkn') && info.token) qp.set('tkn', info.token);
+		if (info.token) qp.set('tkn', info.token);
 
 		const targetPath = rewriteRootPath(origPath, info.quality, info.commit) + '?' + qp.toString();
 		const upstream = net.connect(info.port, '127.0.0.1');
