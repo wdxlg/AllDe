@@ -562,11 +562,11 @@ test('UI VM interaction: single-clicking or double-clicking any .tc-node on shar
   for (const id of [
     'bp-app', 'bp-home', 'bp-project', 'bp-pane', 'bp-canvas', 'bp-resizer', 'bp-detail',
     'bp-name', 'bp-node-run', 'bp-edit', 'bp-reset', 'bp-close',
-    'bp-chat-tab', 'bp-files-tab', 'bp-tools-tab', 'bp-file-count', 'bp-note-count',
-    'bp-task-bar', 'bp-chat-slot', 'bp-log', 'bp-goal-slot',
-    'bp-create', 'bp-modes', 'bp-back', 'bp-home-blank', 'bp-home-folder',
-    'bp-tab', 'bp-replay', 'bp-actions', 'bp-recent', 'bp-recent-label', 'bp-new', 'bp-open-folder',
-    'bp-alert', 'bp-proj-tools', 'bp-title', 'bp-info', 'bp-proj-model', 'bp-prop-reject',
+    'bp-chat-tab', 'bp-files-tab', 'bp-file-count',
+    'bp-chat-slot', 'bp-log', 'bp-goal-slot',
+    'bp-create', 'bp-modes', 'bp-back', 'bp-home-blank',
+    'bp-tab', 'bp-replay', 'bp-actions', 'bp-recent', 'bp-recent-label', 'bp-new',
+    'bp-alert', 'bp-proj-tools', 'bp-title', 'bp-info', 'bp-prop-reject',
     'bp-add', 'bp-stop-all', 'bp-run', 'bp-hint',
     'bp-dialog', 'bp-heading', 'bp-desc', 'bp-fields', 'bp-role-label', 'bp-role',
     'bp-task-wrap', 'bp-task', 'bp-switches-wrap', 'bp-inherit-wrap', 'bp-inherit', 'bp-ro',
@@ -578,7 +578,7 @@ test('UI VM interaction: single-clicking or double-clicking any .tc-node on shar
   }
   ensureId('bp-ro').parentElement = new MockElem('label');
   byId.get('bp-detail').hidden = true;
-  for (const t of ['chat', 'files', 'tools']) {
+  for (const t of ['chat', 'files']) {
     const tabBtn = byId.get(`bp-${t}-tab`);
     tabBtn.dataset.tab = t;
     byId.get('bp-detail').append(tabBtn);
@@ -708,6 +708,11 @@ test('UI VM interaction: single-clicking or double-clicking any .tc-node on shar
   const canvasEl = byId.get('bp-canvas');
   const renderedNodes = canvasEl.findAll(el => el.tagName === 'G' && /\btc-node\b/.test(el.className));
   assert.equal(renderedNodes.length, 3, 'AllDeUnifiedCanvas must render N0, N1, and pending proposal node N2');
+  assert.ok(renderedNodes.every(el => /\bcompact\b/.test(el.className)), 'All Blueprint canvas nodes must render in slim compact mode');
+  const chipsOverlay = canvasEl.findAll(el => /\bcv-chips\b/.test(el.className))[0];
+  assert.equal(chipsOverlay?.hidden, true, 'Filter chips overlay must stay hidden on small (<6 node) Blueprint canvases');
+  const minimapOverlay = canvasEl.findAll(el => /\btc-minimap\b/.test(el.className))[0];
+  assert.equal(minimapOverlay?.hidden, true, 'Minimap overlay must stay hidden on small (<6 node) Blueprint canvases');
   assert.equal(renderedNodes.filter(el => /\bpending\b/.test(el.className)).length, 1, 'N2 must render as .tc-node.pending dashed card');
   assert.equal(canvasEl.findAll(el => el.tagName === 'PATH' && /\btc-edge\b/.test(el.className) && /\bpending\b/.test(el.className)).length, 1, 'proposal edge must render as .tc-edge.pending');
   assert.equal(byId.get('bp-alert').hidden, false, 'Inbox alert button must be visible when items exist');
@@ -723,7 +728,8 @@ test('UI VM interaction: single-clicking or double-clicking any .tc-node on shar
 
   await new Promise(r => setTimeout(r, 20));
   assert.equal(byId.get('bp-detail').hidden, false, 'Single-clicking N1 must immediately open #bp-detail');
-  assert.equal(byId.get('bp-name').textContent, 'N1 · 核心实现 · 待执行');
+  assert.equal(byId.get('bp-name').textContent, 'N1 · 核心实现');
+  assert.equal(byId.get('bp-name').dataset.state, 'ready');
   assert.ok(rpcCalls.some(c => c.action === 'blueprint' && c.input?.op === 'openChat' && c.input?.nodeId === 'id_n1'), 'must ensure node Chat session on click');
   assert.ok(rpcCalls.some(c => c.action === 'blueprint' && c.input?.op === 'input' && c.input?.nodeId === 'id_n1'), 'must mount native ChatWidget onto #bp-chat-slot');
 
@@ -740,7 +746,8 @@ test('UI VM interaction: single-clicking or double-clicking any .tc-node on shar
   // Click Inbox alert button -> single inbox item jumps straight to N0 Chat!
   byId.get('bp-alert').dispatch('click');
   await new Promise(r => setTimeout(r, 20));
-  assert.equal(byId.get('bp-name').textContent, 'N0 · 规划分工 · 待确认分工', 'Clicking Inbox must jump straight to N0 Chat');
+  assert.equal(byId.get('bp-name').textContent, 'N0 · 规划分工', 'Clicking Inbox must jump straight to N0 Chat');
+  assert.equal(byId.get('bp-name').dataset.state, 'review');
 
   // Switch to + 新建蓝图 (#bp-home) and then receive a newly created 1-node Blueprint -> must atomically hide #bp-home and mount #bp-chat-slot on N0!
   rpcCalls.length = 0;
@@ -778,7 +785,8 @@ test('UI VM interaction: single-clicking or double-clicking any .tc-node on shar
   await new Promise(r => setTimeout(r, 20));
   assert.equal(byId.get('bp-home').hidden, true, 'Receiving newly created blueprint must hide #bp-home');
   assert.equal(byId.get('bp-detail').hidden, false, 'Receiving newly created blueprint must immediately open #bp-detail for N0');
-  assert.equal(byId.get('bp-name').textContent, 'N0 · 想清楚 · 进行中');
+  assert.equal(byId.get('bp-name').textContent, 'N0 · 想清楚');
+  assert.equal(byId.get('bp-name').dataset.state, 'running');
   const inputCallsAfterCreate = rpcCalls.filter(c => c.action === 'blueprint' && c.input?.op === 'input');
   assert.ok(inputCallsAfterCreate.length >= 1 && inputCallsAfterCreate.every(c => c.input?.nodeId === 'id_new_n0'), 'All input layout calls after creating bp_2 must bind directly to N0 without empty/goal flicker');
 

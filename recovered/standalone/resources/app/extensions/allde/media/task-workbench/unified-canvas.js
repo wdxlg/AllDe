@@ -4,6 +4,7 @@
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const NODE_W = 224;
   const NODE_H = 146;
+  const COMPACT_NODE_H = 62;
   const TITLE_H = 28;
   const NODE_R = 4;
   const SLOT1 = 43;
@@ -171,8 +172,9 @@
     }
     if (side === 'out') return { x: pos.x + NODE_W, y: pos.y + SLOT1 };
     if (side === 'in') return { x: pos.x, y: pos.y + SLOT1 };
-    if (side === 'left') return { x: pos.x, y: pos.y + SLOT2 };
-    return { x: pos.x + NODE_W, y: pos.y + SLOT2 };
+    const s2 = pos.h && pos.h < 90 ? 53 : SLOT2;
+    if (side === 'left') return { x: pos.x, y: pos.y + s2 };
+    return { x: pos.x + NODE_W, y: pos.y + s2 };
   }
 
   function edgePath(a, b, type) {
@@ -215,7 +217,8 @@
       avatarUrl = '',
       x = 0,
       y = 0,
-      height = NODE_H,
+      height = spec?.compact ? COMPACT_NODE_H : NODE_H,
+      compact = false,
       collapsed = false,
       selected = false,
       linking = false,
@@ -253,6 +256,7 @@
 
     const cls = [
       'tc-node',
+      compact && 'compact',
       linking && 'linking',
       selected && 'selected',
       pending && 'pending',
@@ -355,144 +359,153 @@
     titleHit.append(thTip);
     g.append(titleHit);
 
-    const addSlotLabel = (sx, sy, txt, anchor) => {
-      const s = svg('text', { x: sx, y: sy + 4, class: 'tc-slot-label', 'text-anchor': anchor });
-      s.textContent = txt;
-      g.append(s);
-    };
-    addSlotLabel(14, SLOT1, '上级', 'start');
-    addSlotLabel(NODE_W - 14, SLOT1, '下级', 'end');
-    addSlotLabel(14, SLOT2, '协作', 'start');
-    addSlotLabel(NODE_W - 14, SLOT2, '协作', 'end');
-
-    const addToggle = (ty, kind, label, on, canToggle, tipText, handler) => {
-      const tw = 64;
-      const tg = svg('g', {
-        class: 'tc-wtoggle' + (on ? ' on' : '') + (canToggle ? '' : ' disabled'),
-        transform: `translate(${(NODE_W - tw) / 2},${ty - 8})`,
-        'data-w': kind,
-        role: 'switch',
-        'aria-checked': String(!!on)
-      });
-      tg.append(
-        svg('rect', { width: tw, height: 16, rx: 8, class: 'tc-wtoggle-box' }),
-        svg('circle', { cx: on ? tw - 9 : 9, cy: 8, r: 4.5, class: 'tc-wtoggle-knob' })
-      );
-      const tx = svg('text', {
-        x: on ? tw / 2 - 4 : tw / 2 + 4,
-        y: 11.5,
-        'text-anchor': 'middle',
-        class: 'tc-wtoggle-text'
-      });
-      tx.textContent = label;
-      tg.append(tx);
-      if (tipText) {
-        const tt = svg('title');
-        tt.textContent = tipText;
-        tg.append(tt);
+    if (compact) {
+      if (!collapsed) {
+        const desc = svg('text', { x: 14, y: TITLE_H + 21, class: 'tc-node-desc' });
+        desc.textContent = fitText(primaryWidget?.value || '', NODE_W - 28, 11.5);
+        g.append(desc);
       }
-      if (canToggle && handler) {
-        tg.addEventListener('pointerdown', ev => { if (ev.button === 0 && !spaceDown()) ev.stopPropagation(); });
-        tg.addEventListener('click', ev => { ev.stopPropagation(); handler(); });
-        tg.addEventListener('dblclick', ev => ev.stopPropagation());
-      }
-      g.append(tg);
-    };
+    } else {
+      const addSlotLabel = (sx, sy, txt, anchor) => {
+        const s = svg('text', { x: sx, y: sy + 4, class: 'tc-slot-label', 'text-anchor': anchor });
+        s.textContent = txt;
+        g.append(s);
+      };
+      addSlotLabel(14, SLOT1, '上级', 'start');
+      addSlotLabel(NODE_W - 14, SLOT1, '下级', 'end');
+      addSlotLabel(14, SLOT2, '协作', 'start');
+      addSlotLabel(NODE_W - 14, SLOT2, '协作', 'end');
 
-    if (onToggleEnabled !== false) {
-      addToggle(
-        SLOT1,
-        'enabled',
-        enabled ? '启用' : '停用',
-        enabled,
-        canToggleEnabled && typeof onToggleEnabled === 'function',
-        enabledTip || (enabled ? '已启用：点击停用/跳过' : '已停用：点击恢复启用'),
-        onToggleEnabled
-      );
+      const addToggle = (ty, kind, label, on, canToggle, tipText, handler) => {
+        const tw = 64;
+        const tg = svg('g', {
+          class: 'tc-wtoggle' + (on ? ' on' : '') + (canToggle ? '' : ' disabled'),
+          transform: `translate(${(NODE_W - tw) / 2},${ty - 8})`,
+          'data-w': kind,
+          role: 'switch',
+          'aria-checked': String(!!on)
+        });
+        tg.append(
+          svg('rect', { width: tw, height: 16, rx: 8, class: 'tc-wtoggle-box' }),
+          svg('circle', { cx: on ? tw - 9 : 9, cy: 8, r: 4.5, class: 'tc-wtoggle-knob' })
+        );
+        const tx = svg('text', {
+          x: on ? tw / 2 - 4 : tw / 2 + 4,
+          y: 11.5,
+          'text-anchor': 'middle',
+          class: 'tc-wtoggle-text'
+        });
+        tx.textContent = label;
+        tg.append(tx);
+        if (tipText) {
+          const tt = svg('title');
+          tt.textContent = tipText;
+          tg.append(tt);
+        }
+        if (canToggle && handler) {
+          tg.addEventListener('pointerdown', ev => { if (ev.button === 0 && !spaceDown()) ev.stopPropagation(); });
+          tg.addEventListener('click', ev => { ev.stopPropagation(); handler(); });
+          tg.addEventListener('dblclick', ev => ev.stopPropagation());
+        }
+        g.append(tg);
+      };
+
+      if (onToggleEnabled !== false) {
+        addToggle(
+          SLOT1,
+          'enabled',
+          enabled ? '启用' : '停用',
+          enabled,
+          canToggleEnabled && typeof onToggleEnabled === 'function',
+          enabledTip || (enabled ? '已启用：点击停用/跳过' : '已停用：点击恢复启用'),
+          onToggleEnabled
+        );
+      }
+      if (showSubagentToggle) {
+        addToggle(
+          SLOT2,
+          'sub',
+          '子代理',
+          allowSubagents,
+          canToggleSubagents && typeof onToggleSubagents === 'function',
+          subagentTip || (allowSubagents ? '允许创建子代理：点击关闭' : '未开启子代理：点击允许'),
+          onToggleSubagents
+        );
+      }
+
+      const addWidget = (wy, wSpec, wKind) => {
+        if (!wSpec) return;
+        const editable = !!wSpec.editable && typeof wSpec.onClick === 'function';
+        const w = svg('g', {
+          class: 'tc-widget' + (editable ? ' editable' : ''),
+          transform: `translate(10,${wy})`,
+          'data-w': wKind
+        });
+        w.append(svg('rect', { width: NODE_W - 20, height: 18, rx: 4, class: 'tc-widget-box' }));
+        const l = svg('text', { x: 10, y: 12.5, class: 'tc-widget-label' });
+        l.textContent = wSpec.label || '';
+        const v = svg('text', {
+          x: NODE_W - (editable ? 42 : 30),
+          y: 12.5,
+          class: 'tc-widget-value',
+          'text-anchor': 'end'
+        });
+        v.textContent = fitText(wSpec.value || '', NODE_W - 20 - (editable ? 70 : 58), 11);
+        w.append(l, v);
+        if (editable) {
+          w.append(svg('path', {
+            d: `M${NODE_W - 36},7.5 l3.5,3.5 l3.5,-3.5`,
+            class: 'tc-widget-chev'
+          }));
+        }
+        if (wSpec.title) {
+          const t = svg('title');
+          t.textContent = wSpec.title;
+          w.append(t);
+        }
+        if (editable) {
+          w.addEventListener('pointerdown', ev => { if (ev.button === 0 && !spaceDown()) ev.stopPropagation(); });
+          w.addEventListener('click', ev => { ev.stopPropagation(); wSpec.onClick(w, ev); });
+          w.addEventListener('dblclick', ev => ev.stopPropagation());
+        }
+        g.append(w);
+      };
+
+      addWidget(WID1, primaryWidget, 'role');
+      addWidget(WID2, modelWidget, 'model');
+
+      if (showMore && typeof onOpenMore === 'function') {
+        const mw = 64;
+        const mg = svg('g', {
+          class: 'tc-wmore' + (customized ? ' set' : '') + (moreOpen ? ' open' : ''),
+          transform: `translate(${(NODE_W - mw) / 2},${MORE_Y})`,
+          'data-w': 'more',
+          role: 'button',
+          'aria-label': '更多设置'
+        });
+        mg.append(svg('rect', { width: mw, height: 16, rx: 8, class: 'tc-wmore-box' }));
+        const mtx = svg('text', { x: mw / 2, y: 11.5, 'text-anchor': 'middle', class: 'tc-wmore-text' });
+        mtx.textContent = (customized ? '● ' : '') + '更多 ▾';
+        const mtt = svg('title');
+        mtt.textContent = moreTip;
+        mg.append(mtx, mtt);
+        mg.addEventListener('pointerdown', ev => { if (ev.button === 0 && !spaceDown()) ev.stopPropagation(); });
+        mg.addEventListener('click', ev => { ev.stopPropagation(); onOpenMore(mg, ev); });
+        mg.addEventListener('dblclick', ev => ev.stopPropagation());
+        g.append(mg);
+      }
     }
-    if (showSubagentToggle) {
-      addToggle(
-        SLOT2,
-        'sub',
-        '子代理',
-        allowSubagents,
-        canToggleSubagents && typeof onToggleSubagents === 'function',
-        subagentTip || (allowSubagents ? '允许创建子代理：点击关闭' : '未开启子代理：点击允许'),
-        onToggleSubagents
-      );
-    }
 
-    const addWidget = (wy, wSpec, wKind) => {
-      if (!wSpec) return;
-      const editable = !!wSpec.editable && typeof wSpec.onClick === 'function';
-      const w = svg('g', {
-        class: 'tc-widget' + (editable ? ' editable' : ''),
-        transform: `translate(10,${wy})`,
-        'data-w': wKind
-      });
-      w.append(svg('rect', { width: NODE_W - 20, height: 18, rx: 4, class: 'tc-widget-box' }));
-      const l = svg('text', { x: 10, y: 12.5, class: 'tc-widget-label' });
-      l.textContent = wSpec.label || '';
-      const v = svg('text', {
-        x: NODE_W - (editable ? 42 : 30),
-        y: 12.5,
-        class: 'tc-widget-value',
-        'text-anchor': 'end'
-      });
-      v.textContent = fitText(wSpec.value || '', NODE_W - 20 - (editable ? 70 : 58), 11);
-      w.append(l, v);
-      if (editable) {
-        w.append(svg('path', {
-          d: `M${NODE_W - 36},7.5 l3.5,3.5 l3.5,-3.5`,
-          class: 'tc-widget-chev'
-        }));
-      }
-      if (wSpec.title) {
-        const t = svg('title');
-        t.textContent = wSpec.title;
-        w.append(t);
-      }
-      if (editable) {
-        w.addEventListener('pointerdown', ev => { if (ev.button === 0 && !spaceDown()) ev.stopPropagation(); });
-        w.addEventListener('click', ev => { ev.stopPropagation(); wSpec.onClick(w, ev); });
-        w.addEventListener('dblclick', ev => ev.stopPropagation());
-      }
-      g.append(w);
-    };
-
-    addWidget(WID1, primaryWidget, 'role');
-    addWidget(WID2, modelWidget, 'model');
-
-    if (showMore && typeof onOpenMore === 'function') {
-      const mw = 64;
-      const mg = svg('g', {
-        class: 'tc-wmore' + (customized ? ' set' : '') + (moreOpen ? ' open' : ''),
-        transform: `translate(${(NODE_W - mw) / 2},${MORE_Y})`,
-        'data-w': 'more',
-        role: 'button',
-        'aria-label': '更多设置'
-      });
-      mg.append(svg('rect', { width: mw, height: 16, rx: 8, class: 'tc-wmore-box' }));
-      const mtx = svg('text', { x: mw / 2, y: 11.5, 'text-anchor': 'middle', class: 'tc-wmore-text' });
-      mtx.textContent = (customized ? '● ' : '') + '更多 ▾';
-      const mtt = svg('title');
-      mtt.textContent = moreTip;
-      mg.append(mtx, mtt);
-      mg.addEventListener('pointerdown', ev => { if (ev.button === 0 && !spaceDown()) ev.stopPropagation(); });
-      mg.addEventListener('click', ev => { ev.stopPropagation(); onOpenMore(mg, ev); });
-      mg.addEventListener('dblclick', ev => ev.stopPropagation());
-      g.append(mg);
-    }
-
-    // 4 个主关系端口（上级 / 下级 / 左右协作）
+    // 主关系端口（紧凑模式下仅保留左入 / 右出依赖口，去掉冗余协作口与菱形口）
     if (ports) {
       const tips = ports.tips || {
-        in: '上级：拖到上游节点建立依赖/管理连线；已有连线时拖起可改接或拖到空白断开',
-        out: '下级：拖到下游节点建立依赖/管理连线；拖到空白处可搜索或新建节点',
+        in: '前置依赖：拖到上游节点建立依赖；已有连线时拖起可改接或拖到空白断开',
+        out: compact ? '后续节点：点击直接添加下游节点，或拖到目标节点连线' : '下级：拖到下游节点建立依赖/管理连线；拖到空白处可搜索或新建节点',
         left: '协作：拖到另一节点建立双向协作连线',
         right: '协作：拖到另一节点建立双向协作连线'
       };
-      for (const side of ['in', 'out', 'left', 'right']) {
+      const sides = compact && !ports.showPeers ? ['in', 'out'] : ['in', 'out', 'left', 'right'];
+      for (const side of sides) {
         const at = portXY({ x: 0, y: 0, h: height, c: collapsed }, side);
         const isDisabled = Boolean(ports[side + 'Disabled']);
         const isLinked = Boolean(ports[side + 'Linked']);
@@ -562,7 +575,7 @@
     }
 
     // 右侧两个绿色菱形输出口（产物 / 结论）
-    if (outPorts && outPorts.show !== false) {
+    if (!compact && outPorts && outPorts.show !== false) {
       for (const o of OUT_PORTS) {
         const linked = o.out === 'artifact' ? !!outPorts.artifactLinked : !!outPorts.conclusionLinked;
         const active = outPorts.activeOut === o.out;
@@ -592,12 +605,13 @@
 
     // 子代理胶囊
     if (Array.isArray(subagents) && subagents.length) {
-      const pRowsLen = portRows?.rows?.length || 0;
+      const baseH = compact ? COMPACT_NODE_H : NODE_H;
+      const pRowsLen = compact ? 0 : (portRows?.rows?.length || 0);
       const pRowsH = pRowsLen ? pRowsLen * PROW + 6 : 0;
       subagents.forEach((s, i) => {
         const pw = (NODE_W - 24 - PILL_GAP) / 2;
         const px = 12 + (i % 2) * (pw + PILL_GAP);
-        const py = NODE_H + 4 + pRowsH + Math.floor(i / 2) * (PILL_H + PILL_GAP);
+        const py = baseH + 4 + pRowsH + Math.floor(i / 2) * (PILL_H + PILL_GAP);
         const pg = svg('g', {
           class: 'tc-pill-node s-' + (s.active ? 'running' : (s.status || 'idle')),
           transform: `translate(${px},${py})`
@@ -985,7 +999,7 @@
     miniSvg.append(miniNodesG, miniViewRect);
     minimapEl.append(miniSvg);
 
-    const toolbarEl = el('div', null, 'cv-zoombar');
+    const toolbarEl = el('div', null, 'cv-zoombar' + (adapter.liteStage ? ' is-lite' : ''));
     const tb = buildToolbarDom(toolbarEl, {
       searchPlaceholder: adapter.searchPlaceholder || '找节点或任务  /'
     });
@@ -1092,8 +1106,9 @@
     };
     function nodeHeight(id) {
       if (isCollapsed(id)) return TITLE_H;
+      const baseH = adapter.compactNode ? COMPACT_NODE_H : NODE_H;
       const subs = adapter.getNodeSubagents?.(id) || [];
-      return (subs.length ? NODE_H + 10 + Math.ceil(subs.length / 2) * (PILL_H + PILL_GAP) : NODE_H) + portRowsH(id);
+      return (subs.length ? baseH + 10 + Math.ceil(subs.length / 2) * (PILL_H + PILL_GAP) : baseH) + (adapter.compactNode ? 0 : portRowsH(id));
     }
     const rowY = (id, port) => {
       const i = portRowsFor(id).indexOf(port);
@@ -1404,7 +1419,8 @@
       const ppos = providerPosOf();
       const items = Object.entries(pos);
       const provs = Object.entries(ppos);
-      minimapEl.hidden = !items.length && !provs.length;
+      const minForMini = adapter.liteStage ? 6 : 1;
+      minimapEl.hidden = (items.length + provs.length) < minForMini;
       if (minimapEl.hidden) return;
       const r = getSvgRect();
       const vw = {
@@ -3295,6 +3311,12 @@
     }
 
     function renderChipsBar(nodes) {
+      if (adapter.liteStage && nodes.length < 6) {
+        if (statusFilter !== 'all') statusFilter = 'all';
+        chipsEl.hidden = true;
+        chipsEl.replaceChildren();
+        return;
+      }
       const counts = {
         all: nodes.length,
         running: nodes.filter(n => n.tone === 'running').length,
@@ -3404,6 +3426,7 @@
           x: p.x,
           y: p.y,
           height: p.h,
+          compact: Boolean(adapter.compactNode),
           collapsed: p.c,
           selected: selection.has(n.id),
           pending: Boolean(n.pending),
@@ -3446,6 +3469,7 @@
             outLinked: edges.some(e => e.type === 'manage' && e.from === n.id),
             leftLinked: edges.some(e => e.type === 'peer' && (e.from === n.id || e.to === n.id)),
             rightLinked: edges.some(e => e.type === 'peer' && (e.from === n.id || e.to === n.id)),
+            showPeers: !adapter.compactNode || edges.some(e => e.type === 'peer' && (e.from === n.id || e.to === n.id)),
             activeSide: wire && wire.id === n.id ? wire.side : null,
             inDisabled: Boolean(n.inDisabled),
             outDisabled: Boolean(n.outDisabled),
@@ -3799,6 +3823,10 @@
     svgEl.addEventListener('dblclick', ev => {
       if (ev.target.closest?.('.tc-node,.tc-pnode,.tc-edge-hit,.tc-edge-dot,.tc-reroute,.tc-wedit,.tc-group-head')) return;
       ev.preventDefault();
+      if (adapter.liteStage && adapter.canAddNode?.() && adapter.onAddNode) {
+        adapter.onAddNode(null, toWorld(ev.clientX, ev.clientY));
+        return;
+      }
       openAddPop(ev.clientX, ev.clientY);
     });
 
@@ -3808,7 +3836,7 @@
       const at = toWorld(ev.clientX, ev.clientY);
       const cx = ev.clientX;
       const cy = ev.clientY;
-      const provItems = Object.entries(pcat().providers || {}).map(([type, p]) => {
+      const provItems = adapter.liteStage ? [] : Object.entries(pcat().providers || {}).map(([type, p]) => {
         const isStandalone = !p.port || p.standalone;
         const dw = type === 'note' ? NOTE_DEFAULT_W : PW;
         const dh = type === 'note' ? NOTE_DEFAULT_H : PH;
@@ -3820,16 +3848,18 @@
         };
       });
       showMenu(cx, cy, [
-        ...(adapter.onAddNode ? [{ label: '添加工作节点…', disabled: !adapter.canAddNode?.(), run: () => adapter.onAddNode(null, at) }] : []),
+        ...(adapter.onAddNode ? [{ label: '添加节点…', disabled: !adapter.canAddNode?.(), run: () => adapter.onAddNode(null, at) }] : []),
         ...(provItems.length ? [{ label: '添加接口节点', sub: () => provItems }] : []),
-        { label: '搜索或添加节点…', key: '双击', run: () => openAddPop(cx, cy, at) },
-        { label: selection.size ? `为选中的 ${selection.size} 个节点建分组` : '新建分组', key: 'Ctrl+G', run: () => createGroup(at) },
-        { label: '新建便签', run: () => void addProvider('note', { x: Math.round(at.x - NOTE_DEFAULT_W / 2), y: Math.round(at.y - NOTE_DEFAULT_H / 2) }) },
+        ...(!adapter.liteStage ? [
+          { label: '搜索或添加节点…', key: '双击', run: () => openAddPop(cx, cy, at) },
+          { label: selection.size ? `为选中的 ${selection.size} 个节点建分组` : '新建分组', key: 'Ctrl+G', run: () => createGroup(at) },
+          { label: '新建便签', run: () => void addProvider('note', { x: Math.round(at.x - NOTE_DEFAULT_W / 2), y: Math.round(at.y - NOTE_DEFAULT_H / 2) }) }
+        ] : []),
         ...(adapter.getExtraCanvasMenuItems ? adapter.getExtraCanvasMenuItems(at) : []),
         '-',
         { label: '自动排列', run: () => tb.autoBtn.click(), disabled: !(adapter.getNodes()?.length) },
         { label: '适应画布', key: '.', run: () => animView(fitView) },
-        { label: '全选', key: 'Ctrl+A', run: () => { selection = new Set([...(adapter.getNodes() || []).map(n => n.id), ...Object.keys(providersOf())]); adapter.onSelectionChange?.([...selection].filter(id => !providersOf()[id])); draw(); } },
+        ...(!adapter.liteStage ? [{ label: '全选', key: 'Ctrl+A', run: () => { selection = new Set([...(adapter.getNodes() || []).map(n => n.id), ...Object.keys(providersOf())]); adapter.onSelectionChange?.([...selection].filter(id => !providersOf()[id])); draw(); } }] : []),
         '-',
         { label: '撤销' + (hist.undo.length ? '：' + hist.undo[hist.undo.length - 1].label : ''), key: 'Ctrl+Z', disabled: !hist.undo.length, run: () => void undoStep(true) },
         { label: '重做' + (hist.redo.length ? '：' + hist.redo[hist.redo.length - 1].label : ''), key: 'Ctrl+Y', disabled: !hist.redo.length, run: () => void undoStep(false) }
@@ -4130,6 +4160,7 @@
   window.AllDeUnifiedCanvas = {
     NODE_W,
     NODE_H,
+    COMPACT_NODE_H,
     TITLE_H,
     NODE_R,
     SLOT1,

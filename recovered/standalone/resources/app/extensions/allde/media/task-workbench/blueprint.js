@@ -241,7 +241,7 @@ window.mountBlueprint = function (api) {
   }
 
   const slots = new ResizeObserver(() => syncInput());
-  for (const id of ['goal-slot', 'chat-slot', 'task-bar', 'app', 'detail', 'home', 'create', 'modes']) {
+  for (const id of ['goal-slot', 'chat-slot', 'app', 'detail', 'home', 'create', 'modes']) {
     if (ui(id)) slots.observe(ui(id));
   }
   document.fonts.ready.then(() => syncInput());
@@ -348,49 +348,6 @@ window.mountBlueprint = function (api) {
       mode: cfgMode,
       webviewAnchor: webviewAnchorOf(anchor)
     });
-  }
-
-  async function pickProjectModel(anchor) {
-    if (!project || picking || sending) return;
-    picking = true;
-    try {
-      const ref = await pickModelAt(anchor, {
-        current: project.model || undefined,
-        title: `蓝图默认模型 · ${project.title || fmt(project.goal)}`
-      });
-      if (!ref?.vendor || !ref?.id) return;
-      await send('projectModel', { model: { vendor: ref.vendor, id: ref.id, name: ref.name || ref.id } });
-    } catch (err) {
-      toast(err.message, true);
-    } finally {
-      picking = false;
-    }
-  }
-
-  async function pickNodeModel(id, anchor) {
-    const owner = project?.id, n = find(id);
-    if (!n || busy(n) || picking || sending) return;
-    picking = true;
-    anchor?.setAttribute?.('aria-expanded', 'true');
-    updateCreate();
-    try {
-      const fallback = { key: 'blueprint', label: '跟随蓝图', description: project.model?.name || project.model?.id || '' };
-      const ref = await pickModelAt(anchor, {
-        current: n.model || undefined,
-        title: `节点模型 · ${displayNameOf(n)}`,
-        extras: [fallback],
-        extraSelected: n.model ? undefined : fallback.key
-      });
-      if (!ref || owner !== project?.id || !find(id) || ui('app').hidden || creating) return;
-      if (ref.extra === fallback.key) await send('model', { nodeId: id, model: null });
-      else if (ref.vendor && ref.id) await send('model', { nodeId: id, model: { vendor: ref.vendor, id: ref.id, name: ref.name || ref.id } });
-    } catch (err) {
-      toast(err.message, true);
-    } finally {
-      picking = false;
-      anchor?.setAttribute?.('aria-expanded', 'false');
-      updateCreate();
-    }
   }
 
   async function openLocalFolderAsBlueprint() {
@@ -591,7 +548,7 @@ window.mountBlueprint = function (api) {
     fitFrame = requestAnimationFrame(() => stage.fitView());
   }
 
-  // ---------------- Mount Shared Unified Graph Stage (100% Collaboration Parity) ----------------
+  // ---------------- Mount Shared Unified Graph Stage (Compact Blueprint Mode) ----------------
   const stage = UC.createGraphStage({
     stageEl: canvas,
     ariaLabel: '蓝图节点画布',
@@ -600,6 +557,8 @@ window.mountBlueprint = function (api) {
     primaryWidgetLabel: '岗位',
     runningChipLabel: '工作中',
     defaultPersonaLabel: '跟随蓝图默认人设',
+    compactNode: true,
+    liteStage: true,
     showReadOnlyInMore: true,
     keepSelectedOnClick: true,
     getReadOnlyLockedReason: rawNode => readOnlyLockedReason(rawNode),
@@ -640,9 +599,7 @@ window.mountBlueprint = function (api) {
           primaryTitle: [n.error, n.task, canEditThis ? '点一下编辑岗位与重点交代' : ''].filter(Boolean).join('\n'),
           onPrimaryClick: () => editNode(n.id),
           modelValue: modelLabel,
-          modelEditable: !busy(n),
-          modelTitle: `${n.model ? '节点模型：' : '当前生效模型：'}${modelLabel}${busy(n) ? '' : '\n点一下换模型'}`,
-          onModelClick: anchor => void pickNodeModel(n.id, anchor),
+          modelEditable: false,
           tone: toneOf(s),
           statusText: nodeHeaderState(s),
           statusTip: [
@@ -650,7 +607,11 @@ window.mountBlueprint = function (api) {
             permissionLabel(n),
             n.effectiveRoot && n.effectiveRoot !== project.root ? `工作目录：${n.effectiveRoot}` : ''
           ].filter(Boolean).join(' · '),
-          cardTip: `${displayNameOf(n)} · ${status[s] || ''}\n${n.task || ''}\n单击或双击打开节点对话 · 点「岗位」编辑分工 · 右键启动/停止或更多操作`,
+          cardTip: [
+            `${displayNameOf(n)}${status[s] ? ' · ' + status[s] : ''}`,
+            n.task || '',
+            '单击打开对话 · 右侧圆点添加下游节点 · 右键更多操作'
+          ].filter(Boolean).join('\n'),
           inDisabled: busy(n),
           outDisabled: false,
           peerDisabled: false,
@@ -822,27 +783,22 @@ window.mountBlueprint = function (api) {
       }
       const n = find(nodeId);
       if (!n) return;
-      const collapsedSet = new Set(project?.collapsed || []);
       const items = [];
       if (selIds.length === 1) {
         const isBusy = busy(n);
         items.push(
           { head: displayNameOf(n) },
-          { label: '打开节点对话', key: '单击', run: () => { focusInput = true; inspect(nodeId, 'chat'); } },
+          { label: '打开对话', key: '单击', run: () => { focusInput = true; inspect(nodeId, 'chat'); } },
           {
-            label: isBusy ? '停止此节点' : '单独启动 / 继续此节点',
+            label: isBusy ? '停止此节点' : '启动此节点',
             run: () => isBusy ? void send('pause', { nodeId }) : void send('startNode', { nodeId })
           },
-          { label: '查看文件', key: n.files.length ? String(n.files.length) : '', run: () => inspect(nodeId, 'files') },
-          { label: '查看活动与纸条', key: n.notes?.length ? `📨 ${n.notes.length}` : '', run: () => inspect(nodeId, 'tools') },
+          { label: '编辑分工…', disabled: !canEditTask(n), run: () => editNode(nodeId) },
+          { label: '添加下游节点…', disabled: ui('add').disabled, run: () => addNode(nodeId) },
           '-',
           { label: '重命名', key: 'F2', disabled: isBusy, run: () => stage.startNodeRename(nodeId) },
-          { label: '编辑分工…', disabled: !canEditTask(n), run: () => editNode(nodeId) },
-          { label: '更多设置（人设 / 权限 / 参数）…', disabled: isBusy, run: () => stage.openNodeMorePanel(nodeId) },
-          { label: '选择模型…', disabled: isBusy, run: () => void pickNodeModel(nodeId, canvas) },
-          { label: '添加下游节点…', disabled: ui('add').disabled, run: () => addNode(nodeId) },
-          { label: '管理前置依赖…', disabled: !editable(n), run: () => openParentsMenu(nodeId, ev) },
-          { label: `会话版本与重置（v${n.currentVersion || 1}）…`, run: () => openVersionPopover(nodeId, canvas) }
+          { label: n.skipped ? '恢复启用' : '跳过此节点', key: 'Ctrl+B', disabled: !canToggle([nodeId]), run: () => void toggleSkip([nodeId]) },
+          { label: '删除节点…', key: 'Del', danger: true, disabled: !canRemove([nodeId]), run: () => removeNodes([nodeId]) }
         );
       } else {
         const internalManage = selIds.filter(k => editable(find(k)) && (find(k)?.deps || []).some(dep => selIds.includes(dep)));
@@ -859,17 +815,12 @@ window.mountBlueprint = function (api) {
               }
             }
           },
-          { label: '为所选节点建分组', key: 'Ctrl+G', run: () => stage.createGroup() }
+          { label: '建分组', key: 'Ctrl+G', run: () => stage.createGroup() },
+          '-',
+          { label: selIds.every(k => find(k)?.skipped) ? '恢复启用' : '跳过所选节点', key: 'Ctrl+B', disabled: !canToggle(selIds), run: () => void toggleSkip(selIds) },
+          { label: '删除所选节点…', key: 'Del', danger: true, disabled: !canRemove(selIds), run: () => removeNodes(selIds) }
         );
       }
-      items.push(
-        '-',
-        { label: selIds.every(k => collapsedSet.has(k)) ? '展开' : '折叠', key: 'Alt+C', run: () => stage.toggleCollapse(selIds) },
-        { label: selIds.every(k => find(k)?.skipped) ? '恢复启用' : '跳过（停用）', key: 'Ctrl+B', disabled: !canToggle(selIds), run: () => void toggleSkip(selIds) },
-        { label: '复制', key: 'Ctrl+C', disabled: !selIds.every(k => find(k)), run: () => copySelection(selIds) },
-        { label: '创建副本', key: 'Ctrl+D', disabled: !canCopy(selIds), run: () => void duplicate(selIds) },
-        { label: '移出画布…', key: 'Del', danger: true, disabled: !canRemove(selIds), run: () => removeNodes(selIds) }
-      );
       stage.showMenu(ev.clientX, ev.clientY, items);
     },
 
@@ -1043,8 +994,6 @@ window.mountBlueprint = function (api) {
     showCanvas();
     show(true);
   };
-  ui('open-folder').onclick = () => void openLocalFolderAsBlueprint();
-  ui('home-folder').onclick = () => void openLocalFolderAsBlueprint();
   ui('home-blank').onclick = () => void send('createBlank', { template: 'blank' });
   ui('back').onclick = () => { creating = false; show(true); };
 
@@ -1098,7 +1047,6 @@ window.mountBlueprint = function (api) {
     openPopoverBelow(ui('inbox-pop'), ui('alert'));
   };
 
-  ui('proj-model').onclick = () => void pickProjectModel(ui('proj-model'));
   ui('prop-reject').onclick = () => {
     const fp = project?.proposals?.[0];
     void send('proposalReject', fp ? { proposalId: fp.id } : {});
@@ -1142,19 +1090,23 @@ window.mountBlueprint = function (api) {
   }
 
   const detailLog = ui('log');
-  const taskBar = ui('task-bar');
   const chatSlot = ui('chat-slot');
-  let lastTaskSig = '';
 
   function detail() {
     const n = find(selected);
     ui('detail').hidden = !n;
     if (ui('resizer')) ui('resizer').hidden = !n;
-    if (!n) { lastTaskSig = ''; syncInput(); return; }
+    if (!n) { syncInput(); return; }
+
+    if (tab !== 'chat' && tab !== 'files') tab = 'files';
 
     const vState = visual(n);
     ui('name').dataset.state = vState;
-    set('name', `${displayNameOf(n)} · ${status[vState] || n.state}`);
+    set('name', displayNameOf(n));
+    ui('name').title = [
+      `${displayNameOf(n)} · ${status[vState] || n.state}`,
+      n.task ? `分工：${fmt(n.task)}` : ''
+    ].filter(Boolean).join('\n');
 
     const isBusy = busy(n);
     const nodeRunBtn = ui('node-run');
@@ -1163,101 +1115,58 @@ window.mountBlueprint = function (api) {
 
     const activeTab = ui(tab + '-tab') || ui('chat-tab');
     selectTab(activeTab);
-    ui('file-count').hidden = !n.files.length;
-    set('file-count', String(n.files.length));
-    if (ui('note-count')) {
-      ui('note-count').hidden = !(n.notes?.length);
-      set('note-count', String(n.notes?.length || 0));
-    }
+    const totalCount = n.files.length + (n.notes?.length || 0);
+    ui('file-count').hidden = !totalCount;
+    set('file-count', String(totalCount));
 
     const isChatTab = tab === 'chat';
     chatSlot.hidden = !isChatTab;
     detailLog.hidden = isChatTab;
-
-    const showTaskStrip = isChatTab && Boolean(n.task || n.brief);
-    taskBar.hidden = !showTaskStrip;
-    if (showTaskStrip) {
-      const briefTxt = fmt(n.task || n.brief);
-      const sig = `${n.id}:${briefTxt}`;
-      if (sig !== lastTaskSig) {
-        lastTaskSig = sig;
-        taskBar.title = `${n.brief || n.task}\n点击编辑分工与重点交代`;
-        taskBar.replaceChildren(el('b', '', '分工：'), el('span', 'wk-ellipsis wk-flex1', briefTxt));
-        taskBar.onclick = () => editNode(n.id);
-      }
-    } else {
-      lastTaskSig = '';
-    }
 
     if (!isChatTab) {
       const log = detailLog, key = n.id + tab;
       const scroll = key === lastLog ? log.scrollTop : 0;
       log.setAttribute('aria-labelledby', activeTab.id);
       const content = document.createDocumentFragment();
-      if (tab === 'files') {
-        if (project.root) {
-          const bpBar = el('div', 'wk-row');
-          bpBar.append(
-            button('打开 分工表.md', () => openFile(`${project.root.replace(/[\\/]+$/, '')}/.blueprint/分工表.md`), 'wk-btn ghost sm'),
-            button(`打开 ${n.number || '节点'}.md`, () => openFile(`${project.root.replace(/[\\/]+$/, '')}/.blueprint/节点/${n.number}.md`), 'wk-btn ghost sm')
-          );
-          content.append(bpBar);
-        }
-        for (const f of n.files) {
-          const file = button('', () => openFile(f.path), 'fr');
-          file.title = f.path;
-          file.append(icon('file'), el('span', 'wk-ellipsis wk-flex1', f.relPath), el('span', 'wk-muted wk-xs', f.action));
-          content.append(file);
-        }
-        if (!n.files.length) content.append(el('p', 'wk-muted', '暂无改动或交付文件'));
-      } else {
-        // 1. Meta & Version Bar
-        const metaSec = el('section', 'bp-sec');
-        const metaHd = el('div', 'bp-sec-hd');
-        metaHd.append(
-          el('span', '', `${modelOf(n).name || modelOf(n).id} · ${permissionLabel(n)} · 第 ${n.currentVersion || 1} 版`),
-          button('会话版本…', () => openVersionPopover(n.id, ui('reset')), 'wk-btn ghost sm')
+      if (project.root) {
+        const bpBar = el('div', 'wk-row');
+        bpBar.append(
+          button('打开 分工表.md', () => openFile(`${project.root.replace(/[\\/]+$/, '')}/.blueprint/分工表.md`), 'wk-btn ghost sm'),
+          button(`打开 ${n.number || '节点'}.md`, () => openFile(`${project.root.replace(/[\\/]+$/, '')}/.blueprint/节点/${n.number}.md`), 'wk-btn ghost sm')
         );
-        metaSec.append(metaHd);
-        if (n.usage) metaSec.append(el('div', 'wk-muted wk-xs', `输入 ${n.usage.input ?? '—'} · 输出 ${n.usage.output ?? '—'} tokens`));
-        content.append(metaSec);
-
-        // 2. Inter-node Notes (pass_note)
-        if (n.notes?.length) {
-          const noteSec = el('section', 'bp-sec');
-          noteSec.append(el('div', 'bp-sec-hd', `节点间纸条记录 (${n.notes.length})`));
-          for (const nt of [...n.notes].reverse()) {
-            const card = el('div', 'bp-note-card');
-            const meta = el('div', 'bp-note-meta');
-            const label = nt.direction === 'out'
-              ? `发出 → ${nt.peerNumber} ${nt.peerName}${nt.replyWanted ? '（需回话）' : ''}`
-              : nt.direction === 'reply'
-                ? `纸条回话 ⇄ ${nt.peerNumber} ${nt.peerName}`
-                : `收到 ← ${nt.peerNumber} ${nt.peerName}`;
-            const jumpBtn = button(label, () => {
-              const peer = find(nt.peerId) || nodes().find(x => x.number === nt.peerNumber);
-              if (peer) inspect(peer.id, 'chat');
-            }, 'wk-btn ghost sm');
-            const timeStr = nt.at ? new Date(nt.at).toLocaleTimeString('zh-CN', { hour12: false }) : '';
-            meta.append(jumpBtn, el('span', '', timeStr));
-            card.append(meta, el('div', 'bp-text', nt.text));
-            noteSec.append(card);
-          }
-          content.append(noteSec);
-        }
-
-        // 3. Tool Calls
-        for (const t of n.tools) {
-          content.append(el('p', t.error ? 'bp-error' : 'bp-tool', `${t.error ? '异常' : t.running ? '执行中' : '已返回'} · ${t.name}  ${dur(t.ms)}`));
-        }
-        if (n.card) {
-          content.append(el('b', '', n.card.title || '任务进度'));
-          if (n.card.todos?.length) content.append(taskProgress(n.card.todos).box);
-        }
-        if (!n.tools.length && !n.notes?.length && !n.card) {
-          content.append(el('p', 'wk-muted', '暂无活动记录'));
-        }
+        content.append(bpBar);
       }
+      for (const f of n.files) {
+        const file = button('', () => openFile(f.path), 'fr');
+        file.title = f.path;
+        file.append(icon('file'), el('span', 'wk-ellipsis wk-flex1', f.relPath), el('span', 'wk-muted wk-xs', f.action));
+        content.append(file);
+      }
+      if (!n.files.length) content.append(el('p', 'wk-muted', '暂无改动或交付文件'));
+
+      if (n.notes?.length) {
+        const noteSec = el('section', 'bp-sec');
+        noteSec.append(el('div', 'bp-sec-hd', `节点间纸条 (${n.notes.length})`));
+        for (const nt of [...n.notes].reverse()) {
+          const card = el('div', 'bp-note-card');
+          const meta = el('div', 'bp-note-meta');
+          const label = nt.direction === 'out'
+            ? `发出 → ${nt.peerNumber} ${nt.peerName}${nt.replyWanted ? '（需回话）' : ''}`
+            : nt.direction === 'reply'
+              ? `纸条回话 ⇄ ${nt.peerNumber} ${nt.peerName}`
+              : `收到 ← ${nt.peerNumber} ${nt.peerName}`;
+          const jumpBtn = button(label, () => {
+            const peer = find(nt.peerId) || nodes().find(x => x.number === nt.peerNumber);
+            if (peer) inspect(peer.id, 'chat');
+          }, 'wk-btn ghost sm');
+          const timeStr = nt.at ? new Date(nt.at).toLocaleTimeString('zh-CN', { hour12: false }) : '';
+          meta.append(jumpBtn, el('span', '', timeStr));
+          card.append(meta, el('div', 'bp-text', nt.text));
+          noteSec.append(card);
+        }
+        content.append(noteSec);
+      }
+
       log.replaceChildren(content);
       lastLog = key;
       log.scrollTop = scroll;
@@ -1265,6 +1174,7 @@ window.mountBlueprint = function (api) {
 
     ui('edit').hidden = !canEditTask(n);
     ui('edit').disabled = isBusy;
+    ui('edit').title = n.task ? `编辑分工：${fmt(n.task)}` : '编辑分工';
     syncInput();
   }
 
@@ -1495,7 +1405,6 @@ window.mountBlueprint = function (api) {
       ...(project.attachments || []).map(a => a.name)
     ].filter(Boolean).join('\n');
 
-    set('proj-model', project.model?.name || project.model?.id || '选择模型');
     ui('prop-reject').hidden = !hasProposals;
     ui('stop-all').hidden = !isRun;
 

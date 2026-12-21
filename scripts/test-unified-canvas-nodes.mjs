@@ -491,7 +491,7 @@ test('Unified frontend parity: both Collaboration and Blueprint load unified-can
   assert.ok(workflowsHtml.includes('id="bp-proj-tools"') && workflowsHtml.includes('id="bp-inbox-pop"') && workflowsHtml.includes('id="bp-ver-pop"'));
   assert.ok(collabJs.includes('UC.renderNode('), 'collaboration.js must continue rendering nodes via AllDeUnifiedCanvas.renderNode');
   assert.ok(collabJs.includes('tc-note-node') && collabJs.includes('tc-note-area') && collabJs.includes('tc-note-resize') && collabJs.includes('新建便签'), 'collaboration.js must support sticky note nodes');
-  assert.ok(blueprintJs.includes('UC.createGraphStage(') && blueprintJs.includes("primaryWidgetLabel: '岗位'") && blueprintJs.includes('keepSelectedOnClick: true'), 'blueprint.js must mount shared AllDeUnifiedCanvas.createGraphStage');
+  assert.ok(blueprintJs.includes('UC.createGraphStage(') && blueprintJs.includes("primaryWidgetLabel: '岗位'") && blueprintJs.includes('compactNode: true') && blueprintJs.includes('liteStage: true') && blueprintJs.includes('keepSelectedOnClick: true'), 'blueprint.js must mount shared AllDeUnifiedCanvas.createGraphStage in compact lite mode');
   const ucCss = fs.readFileSync(path.join(ROOT, 'assets/resources/app/extensions/allde/media/task-workbench/unified-canvas.css'), 'utf8');
   assert.ok(ucCss.includes('.tc-note-node') && ucCss.includes('.tc-note-area') && ucCss.includes('.tc-note-resize'), 'unified-canvas.css must style sticky note nodes');
   assert.ok(ucCss.includes('.tc-node.pending .tc-node-box') && ucCss.includes('.tc-edge.pending'), 'unified-canvas.css must style pending proposal nodes/edges');
@@ -553,6 +553,7 @@ test('Unified frontend parity: both Collaboration and Blueprint load unified-can
   assert.ok(UC, 'window.AllDeUnifiedCanvas must be exported');
   assert.equal(UC.NODE_W, 224);
   assert.equal(UC.NODE_H, 146);
+  assert.equal(UC.COMPACT_NODE_H, 62);
   assert.equal(UC.NOTE_DEFAULT_W, 240);
   assert.equal(UC.NOTE_DEFAULT_H, 168);
   assert.equal(UC.NOTE_COLORS.length, 8);
@@ -603,4 +604,14 @@ test('Unified frontend parity: both Collaboration and Blueprint load unified-can
   assert.equal(rendered.findAll(n => n.tagName === 'g' && /\btc-pill-node\b/.test(n.className)).length, 1, 'must render subagent pill');
   const pendingRendered = UC.renderNode({ ...sampleSpec, pending: true });
   assert.ok(/\bpending\b/.test(pendingRendered.className), 'UC.renderNode({ pending: true }) must apply .pending class');
+
+  const compactRendered = UC.renderNode({ ...sampleSpec, compact: true });
+  assert.ok(/\bcompact\b/.test(compactRendered.className), 'UC.renderNode({ compact: true }) must apply .compact class');
+  const compactBox = compactRendered.findAll(n => n.tagName === 'rect' && /\btc-node-box\b/.test(n.className))[0];
+  assert.equal(compactBox?.attrs.height, '62', 'compact Blueprint node must render 62px card height');
+  assert.equal(compactRendered.findAll(n => n.tagName === 'text' && /\btc-node-desc\b/.test(n.className)).length, 1, 'compact Blueprint node must render 1-line summary .tc-node-desc');
+  assert.equal(compactRendered.findAll(n => n.tagName === 'g' && /\btc-wtoggle\b/.test(n.className)).length, 0, 'compact Blueprint node must omit switch clutter');
+  assert.equal(compactRendered.findAll(n => n.tagName === 'g' && /\btc-widget\b/.test(n.className)).length, 0, 'compact Blueprint node must omit duplicate dropdown widget clutter');
+  assert.equal(compactRendered.findAll(n => n.tagName === 'g' && /\btc-oport\b/.test(n.className)).length, 0, 'compact Blueprint node must omit diamond output port clutter');
+  assert.equal(compactRendered.findAll(n => n.tagName === 'g' && /\btc-port-(in|out|left|right)\b/.test(n.className)).length, 2, 'compact Blueprint node must render only in/out dependency ports by default');
 });

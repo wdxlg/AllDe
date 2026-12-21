@@ -1628,6 +1628,18 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   color: var(--uc-muted);
 }
 
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-desc {
+  fill: var(--uc-muted);
+  font-size: 11.5px;
+  pointer-events: none;
+  user-select: none;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .cv-zoombar.is-lite > .cv-findwrap,
+:is(html body.tc-body #page-canvas, #bp-canvas) .cv-zoombar.is-lite > .cv-findwrap + .cv-sep,
+:is(html body.tc-body #page-canvas, #bp-canvas) .cv-zoombar.is-lite button[data-tb="focus"] {
+  display: none;
+}
+
 /* ===== allde-canvas-drag-perf-20261221 ===== */
 :is(html body.tc-body #page-canvas, #bp-canvas):is(.tc-panning, .tc-node-dragging) :is(.tc-world, .tc-wlayer) {
   will-change: transform;
