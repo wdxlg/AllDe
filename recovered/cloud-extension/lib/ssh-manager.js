@@ -1597,12 +1597,14 @@ async function transferArchiveWithReconnects({
 	const totalMb = (archiveSize / (1024 * 1024)).toFixed(1);
 	let lastKnownOffset = 0;
 	let reconnects = 0;
+	let stalledReconnects = 0;
 	let nextInitialChunk = 0;
 	let lastAttemptResult = null;
 	let lastProgressEmitAt = 0;
 
 	while (true) {
-		const forceDirectRetry = !customTransport && reconnects >= 6 && lastKnownOffset === 0;
+		const attemptStartOffset = lastKnownOffset;
+		const forceDirectRetry = !customTransport && stalledReconnects >= 6 && lastKnownOffset === 0;
 		const spawnReceiver = () => {
 			if (customTransport && customTransport.spawnReceiver) {
 				return customTransport.spawnReceiver({ partName, archiveSize, archiveSha256, receiverB64: REMOTE_CHUNK_RECEIVER_B64 });
@@ -1656,20 +1658,26 @@ async function transferArchiveWithReconnects({
 				nextInitialChunk = 64 * 1024;
 			}
 			reconnects++;
-			if (reconnects > maxReconnects) {
+			const advancedThisAttempt = lastKnownOffset > attemptStartOffset;
+			if (advancedThisAttempt) {
+				stalledReconnects = 0;
+			} else {
+				stalledReconnects++;
+			}
+			if (stalledReconnects > maxReconnects) {
 				throw err;
 			}
 			const savedMb = (lastKnownOffset / (1024 * 1024)).toFixed(1);
 			const rawReason = String((err && err.message) || detail || '').replace(/\s+/g, ' ').trim();
 			const shortReason = rawReason.length > 96 ? `${rawReason.slice(0, 96)}...` : rawReason;
-			onProgress(`  检测到网络抖动中断（已保存 ${savedMb} / ${totalMb} MB${shortReason ? '；' + shortReason : ''}），正在自动重连续传 (${reconnects}/${maxReconnects})...`);
-			if (!customTransport && cfg && typeof cfg.onProxyFailure === 'function') {
+			onProgress(`  检测到网络抖动中断（已保存 ${savedMb} / ${totalMb} MB${shortReason ? '；' + shortReason : ''}），正在自动重连续传 (${advancedThisAttempt ? `已推进 +${((lastKnownOffset - attemptStartOffset) / 1048576).toFixed(1)} MB` : `${stalledReconnects}/${maxReconnects}`})...`);
+			if (!customTransport && cfg && typeof cfg.onProxyFailure === 'function' && (!advancedThisAttempt || reconnects % 2 === 0)) {
 				try {
 					const nextCfg = await cfg.onProxyFailure(cfg, onProgress);
 					if (nextCfg) cfg = nextCfg;
 				} catch { }
 			}
-			await new Promise((r) => setTimeout(r, Math.min(5000, 1200 * reconnects)));
+			await new Promise((r) => setTimeout(r, advancedThisAttempt ? 400 : Math.min(4000, 1000 * stalledReconnects)));
 		}
 	}
 }

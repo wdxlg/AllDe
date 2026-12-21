@@ -11,7 +11,7 @@ import * as http from "node:http";
 import * as https from "node:https";
 import * as crypto from "node:crypto";
 import * as os from "node:os";
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 
 export const TUNNEL_PROXY_GROUP = "ALLDE-TUNNEL";
 export const CLOUD_PROXY_GROUP = "ALLDE-CLOUD";
@@ -244,20 +244,28 @@ export function v2rayNToMihomo(row, name) {
   return entry;
 }
 
-/** v2rayN 目录：只读 guiConfigs/guiNDB.db（SQLite）的 ProfileItem，转成一份 mihomo proxies。 */
+/** v2rayN 目录：只读 guiConfigs/guiNDB.db（SQLite）的 ProfileItem + ProfileExItem 测速缓存，过滤停用订阅并按实测低延迟优先排序。 */
 export async function readV2rayNDirectory(dir) {
   let db = path.join(dir, "guiConfigs", "guiNDB.db");
   if (!fs.existsSync(db)) db = path.join(dir, "guiNDB.db");
   if (!fs.existsSync(db)) throw new Error(`没找到 v2rayN 节点库：${path.join(dir, "guiConfigs", "guiNDB.db")}（请选 v2rayN 程序目录）`);
   let sqlite;
   try { sqlite = await import("node:sqlite"); } catch (error) { throw new Error(`当前运行环境不能读取 SQLite：${error instanceof Error ? error.message : String(error)}`); }
-  const columns = ["Remarks", "ConfigType", "Address", "Port", "Security", "Network", "StreamSecurity", "AllowInsecure", "Path", "RequestHost", "Sni", "Alpn", "Flow", "Fingerprint", "PublicKey", "ShortId", "Id", "AlterId"];
+  const columns = ["IndexId", "Subid", "Remarks", "ConfigType", "Address", "Port", "Security", "Network", "StreamSecurity", "AllowInsecure", "Path", "RequestHost", "Sni", "Alpn", "Flow", "Fingerprint", "PublicKey", "ShortId", "Id", "AlterId"];
   const query = (file) => {
     const database = new sqlite.DatabaseSync(file, { readOnly: true });
     try {
+      const tables = new Set(database.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name));
       const present = new Set(database.prepare("PRAGMA table_info(ProfileItem)").all().map((r) => r.name));
       if (!present.size) throw new Error("v2rayN 节点库里没有 ProfileItem 表。");
-      return database.prepare(`select ${columns.map((c) => (present.has(c) ? `"${c}"` : `NULL AS "${c}"`)).join(", ")} from ProfileItem`).all();
+      const hasEx = present.has("IndexId") && tables.has("ProfileExItem");
+      const hasSub = present.has("Subid") && tables.has("SubItem");
+      const selectCols = columns.map((c) => (present.has(c) ? `p."${c}" AS "${c}"` : `NULL AS "${c}"`)).join(", ");
+      const delayCol = hasEx ? ", ex.\"Delay\" AS \"_ExDelay\"" : ", NULL AS \"_ExDelay\"";
+      const joins = `${hasEx ? " LEFT JOIN ProfileExItem ex ON p.\"IndexId\" = ex.\"IndexId\"" : ""}${hasSub ? " LEFT JOIN SubItem s ON p.\"Subid\" = s.\"Id\"" : ""}`;
+      const where = hasSub ? " WHERE (s.\"Enabled\" IS NULL OR s.\"Enabled\" != 0)" : "";
+      const orderBy = hasEx ? " ORDER BY CASE WHEN ex.\"Delay\" > 0 AND ex.\"Delay\" < 5000 THEN 0 ELSE 1 END ASC, CASE WHEN ex.\"Delay\" > 0 THEN ex.\"Delay\" ELSE 999999 END ASC" : "";
+      return database.prepare(`SELECT ${selectCols}${delayCol} FROM ProfileItem p${joins}${where}${orderBy}`).all();
     } finally { database.close(); }
   };
   let rows;
@@ -273,16 +281,65 @@ export async function readV2rayNDirectory(dir) {
   }
   const used = new Map();
   const entries = [];
+  const seededDelays = {};
   let skipped = 0;
   for (const row of rows) {
     const base = String(row.Remarks ?? "").trim() || `${row.Address}:${row.Port}`;
     const n = (used.get(base) ?? 0) + 1;
     used.set(base, n);
-    const entry = v2rayNToMihomo(row, n > 1 ? `${base} (${n})` : base);
-    if (entry) entries.push(entry); else skipped++;
+    const finalName = n > 1 ? `${base} (${n})` : base;
+    const entry = v2rayNToMihomo(row, finalName);
+    if (entry) {
+      entries.push(entry);
+      const exDelay = Number(row._ExDelay);
+      if (exDelay > 0 && exDelay < 5000) seededDelays[finalName] = { cloudflare: exDelay };
+    } else {
+      skipped++;
+    }
   }
   if (!entries.length) throw new Error(`v2rayN 节点库里没有可转换的节点${skipped ? `（${skipped} 个协议 / 传输暂不支持，可改用订阅导入）` : ""}。`);
-  return { content: "proxies:\n" + entries.map((e) => `  - ${JSON.stringify(e)}`).join("\n") + "\n", skipped };
+  return { content: "proxies:\n" + entries.map((e) => `  - ${JSON.stringify(e)}`).join("\n") + "\n", skipped, seededDelays };
+}
+
+/** 自动探测本机正在运行的 v2rayN / Clash 客户端节点库目录（处理中文目录 UTF-8 编码，只读不修改外部客户端）。 */
+export function discoverRunningLocalProxyClient(excludeDir = "") {
+  if (process.platform === "win32") {
+    try {
+      const out = execFileSync("powershell.exe", [
+        "-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
+        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(v2rayN|xray|sing-box|clash|verge|mihomo)' } | ForEach-Object { try { $_.Path } catch {} } | Where-Object { $_ } | Select-Object -Unique; exit 0"
+      ], { encoding: "utf8", timeout: 4000, windowsHide: true });
+      const excl = excludeDir ? path.resolve(excludeDir).toLowerCase() : "";
+      for (const raw of out.split(/\r?\n/)) {
+        let cur = raw.trim();
+        if (!cur) continue;
+        cur = path.dirname(cur);
+        for (let depth = 0; depth < 4 && cur; depth++) {
+          const norm = path.resolve(cur).toLowerCase();
+          if (excl && norm.startsWith(excl)) break;
+          if (fs.existsSync(path.join(cur, "guiConfigs", "guiNDB.db")) || fs.existsSync(path.join(cur, "guiNDB.db"))) {
+            return { kind: "v2rayn", directory: cur, name: `v2rayN · ${path.basename(cur)}` };
+          }
+          if (fs.existsSync(path.join(cur, "profiles")) && !fs.existsSync(path.join(cur, "state.json"))) {
+            try { if (readClashDirectory(cur).length > 0) return { kind: "clash", directory: cur, name: `Clash · ${path.basename(cur)}` }; } catch { }
+          }
+          const parent = path.dirname(cur);
+          if (parent === cur) break;
+          cur = parent;
+        }
+      }
+    } catch { }
+  }
+  const home = os.homedir();
+  for (const cand of [
+    path.join(home, ".config", "clash"),
+    path.join(home, ".config", "mihomo"),
+    process.env.APPDATA ? path.join(process.env.APPDATA, "io.github.clash-verge-rev.clash-verge-rev") : ""
+  ]) {
+    if (!cand || !fs.existsSync(cand)) continue;
+    try { if (readClashDirectory(cand).length > 0) return { kind: "clash", directory: cand, name: `Clash · ${path.basename(cand)}` }; } catch { }
+  }
+  return null;
 }
 
 /** HTTP / HTTPS / SOCKS5 单个代理转 mihomo 节点。 */
@@ -343,7 +400,8 @@ export class TunnelProxyManager {
       hiddenNodes: Array.isArray(value.hiddenNodes) ? value.hiddenNodes.filter((n) => typeof n === "string") : [],
       // hark-proxy-per-mode: 每种隧道模式各自的「系统代理 / 直连 / 节点」选择
       perProvider: value.perProvider && typeof value.perProvider === "object" ? value.perProvider : {},
-      activeProvider: typeof value.activeProvider === "string" ? value.activeProvider : ""
+      activeProvider: typeof value.activeProvider === "string" ? value.activeProvider : "",
+      autoDiscoveredOnce: Boolean(value.autoDiscoveredOnce)
     };
   }
 
@@ -701,8 +759,31 @@ export class TunnelProxyManager {
   async readDirectorySource(source) {
     if (source.kind === "clash") { source.note = ""; return readClashDirectory(source.directory); }
     const result = await readV2rayNDirectory(source.directory);
+    if (result.seededDelays) {
+      for (const [k, v] of Object.entries(result.seededDelays)) {
+        if (!this.state.delays[k]) this.state.delays[k] = v;
+      }
+    }
     source.note = result.skipped ? `另有 ${result.skipped} 个节点的协议 / 传输暂不支持，未导入` : "";
     return [result.content];
+  }
+
+  async ensureAutoDiscoveredLocalSource() {
+    if (this.state.sources.length > 0 || this.state.autoDiscoveredOnce || !this.coreAvailable()) return;
+    if (this._autoDiscovering) return await this._autoDiscovering;
+    this._autoDiscovering = (async () => {
+      const found = discoverRunningLocalProxyClient(this.root);
+      if (!found) return;
+      this.state.autoDiscoveredOnce = true;
+      try {
+        await this.importSpec({ type: found.kind, directory: found.directory, name: found.name });
+        this.log(`[cloud-proxy] 已自动同步本机代理客户端节点池：${found.name}`);
+      } catch (err) {
+        this.log(`[cloud-proxy] 自动同步本机节点池跳过：${err instanceof Error ? err.message : String(err)}`);
+        await this.saveState().catch(() => void 0);
+      }
+    })().finally(() => { this._autoDiscovering = void 0; });
+    await this._autoDiscovering;
   }
 
   async writeParts(source, parts) {
@@ -860,8 +941,11 @@ export class TunnelProxyManager {
     return await this.getState();
   }
 
-  /** 云服务器面板状态快照：不触发网络测速，立即返回当前导入节点数与已选最快节点。 */
+  /** 云服务器面板状态快照：不触发全量网络测速，若本机运行着 v2rayN / Clash 且尚未导入则自动同步节点池。 */
   async getCloudProxyStatus(input = {}) {
+    if (!this.state.sources.length && !this.state.autoDiscoveredOnce) {
+      await this.ensureAutoDiscoveredLocalSource();
+    }
     const sourcesCount = this.state.sources.length;
     if (!sourcesCount || !this.coreAvailable()) {
       return { hasImportedNodes: false, sourcesCount: 0, importedNodeCount: 0, selectedNode: "", selectedLatencyMs: 0, direct: false };
@@ -894,6 +978,9 @@ export class TunnelProxyManager {
    * 选出到目标云服务器 `<host>:<port>` 实际 SSH 响应最快的可用节点并挂载在独立 `cloudMixedPort` 上。
    */
   async resolveCloudProxy(input = {}) {
+    if (!this.state.sources.length && !this.state.autoDiscoveredOnce) {
+      await this.ensureAutoDiscoveredLocalSource();
+    }
     if (!this.state.sources.length || !this.coreAvailable()) {
       return { hasImportedNodes: false, importedNodeCount: 0, active: false };
     }
@@ -957,22 +1044,37 @@ export class TunnelProxyManager {
 
     const hasAnyKnownPositive = !forceRetest && pool.some((n) => getKnownRtt(n.name) > 0);
     if (!hasAnyKnownPositive && pool.length > CLOUD_PROBE_SLOTS) {
+      // Pre-prioritize nearby Asian regions & already-cached low-RTT nodes so 800+ node pools settle in ~1.2s instead of 40s!
+      const preSorted = [...pool].sort((a, b) => {
+        const ra = getKnownRtt(a.name), rb = getKnownRtt(b.name);
+        if (ra > 0 && rb > 0) return ra - rb;
+        if (ra > 0) return -1;
+        if (rb > 0) return 1;
+        return (NEARBY_REGION_RE.test(a.name) ? 0 : 1) - (NEARBY_REGION_RE.test(b.name) ? 0 : 1);
+      });
       const testUrl = encodeURIComponent("http://connectivitycheck.gstatic.com/generate_204");
       let idx = 0;
+      let fastFound = 0;
+      let aliveFound = 0;
       const worker = async () => {
-        while (idx < pool.length) {
-          const node = pool[idx++];
-          const route = `/providers/proxies/${encodeURIComponent(node.provider)}/${encodeURIComponent(node.name)}/healthcheck?timeout=2000&url=${testUrl}`;
+        while (idx < preSorted.length) {
+          if (fastFound >= 10 || (idx >= 72 && aliveFound >= 6)) break;
+          const node = preSorted[idx++];
+          const route = `/providers/proxies/${encodeURIComponent(node.provider)}/${encodeURIComponent(node.name)}/healthcheck?timeout=1400&url=${testUrl}`;
           try {
-            const r = await this.controller("GET", route, void 0, 2600);
+            const r = await this.controller("GET", route, void 0, 1900);
             const ms = r.status === 200 && Number(r.data?.delay) > 0 ? Number(r.data.delay) : -1;
             this.cloudHttpRtt.set(node.name, { ms, at: Date.now() });
+            if (ms > 0) {
+              aliveFound++;
+              if (ms < 450) fastFound++;
+            }
           } catch {
             this.cloudHttpRtt.set(node.name, { ms: -1, at: Date.now() });
           }
         }
       };
-      await Promise.all(Array.from({ length: Math.min(DELAY_CONCURRENCY, pool.length) }, worker));
+      await Promise.all(Array.from({ length: Math.min(40, preSorted.length) }, worker));
     }
 
     const ranked = [...pool].sort((a, b) => {

@@ -5,6 +5,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const net = require('node:net');
 const http = require('node:http');
+const os = require('node:os');
 const crypto = require('node:crypto');
 const cp = require('node:child_process');
 const { parseSshEndpointInput, isPlaceholderHost } = require('./profiles.js');
@@ -305,7 +306,112 @@ function createCloudNodeSelector({ vscode, context, isCloudMode = () => false, l
 		return lines.join('\n');
 	}
 
+	async function ensureAutoDiscoveredOnDisk() {
+		if (!tunnelProxyDir || !mihomoBin || !fs.existsSync(mihomoBin)) return;
+		let st = readDiskState();
+		if (st && ((Array.isArray(st.sources) && st.sources.length > 0) || st.autoDiscoveredOnce)) return;
+		if (process.platform !== 'win32') return;
+		let v2Dir = '';
+		try {
+			const out = cp.execFileSync('powershell.exe', [
+				'-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
+				"[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(v2rayN|xray|sing-box|clash|verge|mihomo)' } | ForEach-Object { try { $_.Path } catch {} } | Where-Object { $_ } | Select-Object -Unique; exit 0"
+			], { encoding: 'utf8', timeout: 4000, windowsHide: true });
+			const excl = path.resolve(tunnelProxyDir).toLowerCase();
+			for (const raw of out.split(/\r?\n/)) {
+				let cur = raw.trim();
+				if (!cur) continue;
+				cur = path.dirname(cur);
+				for (let d = 0; d < 4 && cur; d++) {
+					if (path.resolve(cur).toLowerCase().startsWith(excl)) break;
+					if (fs.existsSync(path.join(cur, 'guiConfigs', 'guiNDB.db')) || fs.existsSync(path.join(cur, 'guiNDB.db'))) {
+						v2Dir = cur;
+						break;
+					}
+					const p = path.dirname(cur);
+					if (p === cur) break;
+					cur = p;
+				}
+				if (v2Dir) break;
+			}
+		} catch {}
+		if (!v2Dir) return;
+		try {
+			const sqlite = require('node:sqlite');
+			let dbPath = path.join(v2Dir, 'guiConfigs', 'guiNDB.db');
+			if (!fs.existsSync(dbPath)) dbPath = path.join(v2Dir, 'guiNDB.db');
+			const runQuery = (f) => {
+				const db = new sqlite.DatabaseSync(f, { readOnly: true });
+				try {
+					const tables = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name));
+					const hasEx = tables.has('ProfileExItem');
+					const hasSub = tables.has('SubItem');
+					return db.prepare(
+						`SELECT p.*, ${hasEx ? 'ex."Delay" AS "_ExDelay"' : 'NULL AS "_ExDelay"'} FROM ProfileItem p` +
+						`${hasEx ? ' LEFT JOIN ProfileExItem ex ON p."IndexId" = ex."IndexId"' : ''}` +
+						`${hasSub ? ' LEFT JOIN SubItem s ON p."Subid" = s."Id" WHERE (s."Enabled" IS NULL OR s."Enabled" != 0)' : ''}` +
+						`${hasEx ? ' ORDER BY CASE WHEN ex."Delay" > 0 AND ex."Delay" < 5000 THEN 0 ELSE 1 END ASC, CASE WHEN ex."Delay" > 0 THEN ex."Delay" ELSE 999999 END ASC' : ''}`
+					).all();
+				} finally { db.close(); }
+			};
+			let rows;
+			try { rows = runQuery(dbPath); } catch {
+				const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-v2-'));
+				try {
+					const cpDb = path.join(tmp, 'guiNDB.db');
+					fs.copyFileSync(dbPath, cpDb);
+					if (fs.existsSync(dbPath + '-wal')) fs.copyFileSync(dbPath + '-wal', cpDb + '-wal');
+					rows = runQuery(cpDb);
+				} finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+			}
+			const protoMap = { 1: 'vmess', 2: 'ss', 3: 'socks5', 5: 'vless', 6: 'trojan', 7: 'hysteria2', 10: 'http' };
+			const usedNames = new Map();
+			const entries = [];
+			const delays = {};
+			for (const row of rows) {
+				const type = protoMap[String(row.ConfigType || '').trim()];
+				const port = Number(row.Port);
+				const addr = String(row.Address || '').trim();
+				const netType = String(row.Network || '').trim();
+				if (!type || !addr || !(port > 0 && port < 65536) || (netType && !['tcp', 'ws', 'grpc'].includes(netType))) continue;
+				const base = String(row.Remarks || '').trim() || `${addr}:${port}`;
+				const c = (usedNames.get(base) || 0) + 1;
+				usedNames.set(base, c);
+				const name = c > 1 ? `${base} (${c})` : base;
+				const entry = { name, type, server: addr, port, udp: false };
+				const id = String(row.Id || ''), sec = String(row.Security || ''), sSec = String(row.StreamSecurity || '');
+				if (type === 'http' || type === 'socks5') { if (id) entry.username = id; if (sec) entry.password = sec; }
+				else if (type === 'ss') { entry.cipher = sec; entry.password = id; }
+				else if (type === 'trojan' || type === 'hysteria2') { entry.password = id; }
+				else { entry.uuid = id; if (type === 'vmess') { entry.alterId = Number(row.AlterId) || 0; entry.cipher = sec || 'auto'; } if (row.Flow) entry.flow = String(row.Flow); }
+				if (sSec === 'tls' || sSec === 'reality') {
+					entry.tls = true;
+					entry['skip-cert-verify'] = /^(true|1)$/i.test(String(row.AllowInsecure || ''));
+					if (row.Sni) entry[type === 'vmess' || type === 'vless' ? 'servername' : 'sni'] = String(row.Sni);
+					if (row.Fingerprint) entry['client-fingerprint'] = String(row.Fingerprint);
+				}
+				if (sSec === 'reality') entry['reality-opts'] = { 'public-key': String(row.PublicKey || ''), 'short-id': String(row.ShortId || '') };
+				if (netType === 'ws') { entry.network = 'ws'; entry['ws-opts'] = { path: String(row.Path || '/'), ...(row.RequestHost ? { headers: { Host: String(row.RequestHost) } } : {}) }; }
+				else if (netType === 'grpc') { entry.network = 'grpc'; entry['grpc-opts'] = { 'grpc-service-name': String(row.Path || '') }; }
+				entries.push(entry);
+				const dMs = Number(row._ExDelay);
+				if (dMs > 0 && dMs < 5000) delays[name] = { cloudflare: dMs };
+			}
+			if (!entries.length) return;
+			const srcId = crypto.randomBytes(6).toString('hex');
+			await fsp.mkdir(providerDir, { recursive: true });
+			await fsp.writeFile(sourceFile(srcId, 0), 'proxies:\n' + entries.map((e) => `  - ${JSON.stringify(e)}`).join('\n') + '\n', 'utf8');
+			st = st || { mode: 'system', node: '', sources: [], delays: {}, hiddenNodes: [], perProvider: {}, activeProvider: '', secret: crypto.randomBytes(16).toString('hex') };
+			st.sources = [{ id: srcId, name: `v2rayN · ${path.basename(v2Dir)}`, kind: 'v2rayn', directory: v2Dir, parts: 1, updatedAt: new Date().toISOString() }];
+			st.delays = { ...(st.delays || {}), ...delays };
+			st.autoDiscoveredOnce = true;
+			await saveDiskState(st);
+			log(`[cloud-proxy] auto-imported ${entries.length} local v2rayN nodes`);
+		} catch {}
+	}
+
 	async function ensureLocalCloudCore() {
+		await ensureAutoDiscoveredOnDisk();
 		const st = readDiskState();
 		if (!st || !Array.isArray(st.sources) || !st.sources.length || !mihomoBin || !fs.existsSync(mihomoBin)) return null;
 		if (!st.secret) st.secret = crypto.randomBytes(18).toString('hex');
@@ -419,20 +525,30 @@ function createCloudNodeSelector({ vscode, context, isCloudMode = () => false, l
 			return 0;
 		};
 		if ((forceRetest || !pool.some((n) => getRtt(n.name) > 0)) && pool.length > CLOUD_PROBE_SLOTS) {
+			const preSorted = [...pool].sort((a, b) => {
+				const ra = getRtt(a.name), rb = getRtt(b.name);
+				if (ra > 0 && rb > 0) return ra - rb;
+				if (ra > 0) return -1;
+				if (rb > 0) return 1;
+				return (NEARBY_REGION_RE.test(a.name) ? 0 : 1) - (NEARBY_REGION_RE.test(b.name) ? 0 : 1);
+			});
 			const testUrl = encodeURIComponent('http://connectivitycheck.gstatic.com/generate_204');
-			let idx = 0;
+			let idx = 0, fastFound = 0, aliveFound = 0;
 			const worker = async () => {
-				while (idx < pool.length) {
-					const node = pool[idx++];
+				while (idx < preSorted.length) {
+					if (fastFound >= 10 || (idx >= 72 && aliveFound >= 6)) break;
+					const node = preSorted[idx++];
 					try {
-						const r = await controllerCall(st, 'GET', `/providers/proxies/${encodeURIComponent(node.provider)}/${encodeURIComponent(node.name)}/healthcheck?timeout=2000&url=${testUrl}`, undefined, 2600);
-						httpRtt.set(node.name, { ms: r.status === 200 && Number(r.data?.delay) > 0 ? Number(r.data.delay) : -1, at: Date.now() });
+						const r = await controllerCall(st, 'GET', `/providers/proxies/${encodeURIComponent(node.provider)}/${encodeURIComponent(node.name)}/healthcheck?timeout=1400&url=${testUrl}`, undefined, 1900);
+						const ms = r.status === 200 && Number(r.data?.delay) > 0 ? Number(r.data.delay) : -1;
+						httpRtt.set(node.name, { ms, at: Date.now() });
+						if (ms > 0) { aliveFound++; if (ms < 450) fastFound++; }
 					} catch {
 						httpRtt.set(node.name, { ms: -1, at: Date.now() });
 					}
 				}
 			};
-			await Promise.all(Array.from({ length: Math.min(24, pool.length) }, worker));
+			await Promise.all(Array.from({ length: Math.min(40, preSorted.length) }, worker));
 		}
 
 		const ranked = [...pool].sort((a, b) => {
@@ -507,6 +623,7 @@ function createCloudNodeSelector({ vscode, context, isCloudMode = () => false, l
 				if (res && typeof res === 'object') return res;
 			} catch {}
 		}
+		await ensureAutoDiscoveredOnDisk();
 		const st = readDiskState();
 		if (!st || !Array.isArray(st.sources) || !st.sources.length) {
 			return { hasImportedNodes: false, sourcesCount: 0, importedNodeCount: 0, selectedNode: '', selectedLatencyMs: 0, direct: false };

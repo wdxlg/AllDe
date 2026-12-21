@@ -69,7 +69,11 @@ function getConfig() {
 
 function activate(context) {
 	const out = vscode.window.createOutputChannel('AllDe Cloud');
-	const log = (msg) => out.appendLine(`${new Date().toISOString()} ${msg}`);
+	let isDisposed = false;
+	const log = (msg) => {
+		if (isDisposed) return;
+		try { out.appendLine(`${new Date().toISOString()} ${msg}`); } catch { }
+	};
 
 	const store = createProfileStore({ secrets: context.secrets });
 	let isDeploying = false;
@@ -1234,6 +1238,7 @@ function activate(context) {
 
 	context.subscriptions.push({
 		dispose() {
+			isDisposed = true;
 			if (activeSync) { activeSync.stop(); activeSync = null; }
 			if (activeBridge) { void activeBridge.close(); activeBridge = null; }
 			sshTunnel.stopTunnel();

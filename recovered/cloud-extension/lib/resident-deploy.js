@@ -213,7 +213,8 @@ function buildProvisionBaseAndProjectScript(base, project, preferCn = false) {
 		'  run_as_resident mkdir -p "$PROJ_DIR" 2>/dev/null || { $SUDO mkdir -p "$PROJ_DIR" && $SUDO chown "$R_USER:$R_GID" "$PROJ_DIR"; }',
 		'fi',
 		'run_as_resident systemctl --user show-environment >/dev/null',
-		'echo "OC_RESIDENT_PREFLIGHT_OK R_USER=$R_USER R_HOME=$R_HOME"'
+		'HAS_REA=0; [ -s /opt/allde-cloud/extensions/allde/defaults/rea-backend/catalog.json ] && HAS_REA=1',
+		'echo "OC_RESIDENT_PREFLIGHT_OK R_USER=$R_USER R_HOME=$R_HOME HAS_REA=$HAS_REA"'
 	].join('\n');
 }
 
@@ -231,6 +232,10 @@ function buildAssembleAndInstallScript({ base, project, digest, origin, uploaded
 		`echo '${digest}  kit.tgz' | (cd "$stage" && sha256sum -c -)`,
 		'mkdir "$stage/source"',
 		'tar --no-same-owner -xzf "$stage/kit.tgz" -C "$stage/source"',
+		'if [ ! -d "$stage/source/resources/app/extensions/allde/defaults/rea-backend" ] && [ -d /opt/allde-cloud/extensions/allde/defaults/rea-backend ]; then',
+		'  mkdir -p "$stage/source/resources/app/extensions/allde/defaults"',
+		'  cp -R /opt/allde-cloud/extensions/allde/defaults/rea-backend "$stage/source/resources/app/extensions/allde/defaults/rea-backend"',
+		'fi',
 		'/usr/bin/node "$stage/source/cloud-server/resident/assemble-linux.cjs" "$2" "$stage/new"',
 		'test -x "$stage/new/allde" && test -s "$stage/new/cloud-server/resident/host.cjs" || exit 4',
 		'target="$HOME/allde-resident"',
@@ -240,13 +245,17 @@ function buildAssembleAndInstallScript({ base, project, digest, origin, uploaded
 		'else',
 		'  /usr/bin/node "$stage/new/cloud-server/resident/host.cjs" init "$3" 17891 "$4"',
 		'fi',
-		'/usr/bin/node "$stage/new/cloud-server/resident/install.cjs" "$stage/new"'
+		'WAS_ACTIVE=0',
+		`if [ "$(systemctl --user is-active ${service} 2>/dev/null || true)" = "active" ]; then WAS_ACTIVE=1; systemctl --user stop ${service}; fi`,
+		'/usr/bin/node "$stage/new/cloud-server/resident/install.cjs" "$stage/new"',
+		'echo "OC_WAS_ACTIVE=$WAS_ACTIVE"'
 	].join('\n');
 
 	return [
 		`PART_FILE=${quote(uploadedPartPath)}`,
 		'chmod 644 "$PART_FILE" 2>/dev/null || true',
-		`run_as_resident /bin/sh -c ${quote(innerUserScript)} -- "$PART_FILE" ${quote(base)} ${quote(project)} ${quote(origin)}`,
+		`OUT_ASM="$(run_as_resident /bin/sh -c ${quote(innerUserScript)} -- "$PART_FILE" ${quote(base)} ${quote(project)} ${quote(origin)})"`,
+		'printf "%s\\n" "$OUT_ASM"',
 		'rm -f "$PART_FILE" 2>/dev/null || true',
 		'if [ "$(id -u)" -eq 0 ] || [ -n "$SUDO" ]; then',
 		'  if [ -f "$R_HOME/allde-resident/chrome-sandbox" ]; then',
@@ -263,13 +272,15 @@ function buildAssembleAndInstallScript({ base, project, digest, origin, uploaded
 		'    $SUDO apparmor_parser -r /etc/apparmor.d/allde-resident >/dev/null 2>&1 || true',
 		'  fi',
 		'fi',
+		`case "$OUT_ASM" in *OC_WAS_ACTIVE=1*) run_as_resident systemctl --user start ${service} || true ;; esac`,
 		'echo "OC_RESIDENT_INSTALL_OK R_USER=$R_USER R_HOME=$R_HOME"'
 	].join('\n');
 }
 
-async function exportKit(root, platform, dest) {
+async function exportKit(root, platform, dest, { omitRea = false } = {}) {
 	const file = path.join(root, 'cloud-server/resident/export.cjs');
-	await exec(process.execPath, [file, platform, dest], {
+	const args = [file, platform, dest, ...(omitRea ? ['--omit-rea'] : [])];
+	await exec(process.execPath, args, {
 		cwd: root,
 		windowsHide: true,
 		env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
@@ -452,15 +463,16 @@ async function manage(v, store, id, action, { resolveFastestNodeCfg = null } = {
 					600000,
 					'OC_RESIDENT_PREFLIGHT_OK'
 				);
-				const hm = /OC_RESIDENT_PREFLIGHT_OK R_USER=(\S+) R_HOME=(\S+)/.exec(preRes.stdout);
+				const hm = /OC_RESIDENT_PREFLIGHT_OK R_USER=(\S+) R_HOME=(\S+)(?: HAS_REA=(\d))?/.exec(preRes.stdout);
 				const remoteUser = hm ? hm[1] : (isRootLogin ? 'allde' : parsed.user);
+				const hasRemoteRea = Boolean(hm && hm[3] === '1');
 
-				progress.report({ message: '[2/3] 正在打包本机纯净常驻套件并校验 SHA-256...' });
+				progress.report({ message: '[2/3] 正在打包精简 Linux 常驻套件并校验 SHA-256...' });
 				const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'allde-resident-'));
 				try {
 					const kit = path.join(tmp, 'kit');
 					const archive = path.join(tmp, 'kit.tgz');
-					await exportKit(root, 'linux', kit);
+					await exportKit(root, 'linux', kit, { omitRea: hasRemoteRea });
 					await exec(findTarBinary(), ['-czf', 'kit.tgz', '-C', 'kit', '.'], { cwd: tmp, windowsHide: true, timeout: 600000 });
 					const archiveStat = await fs.stat(archive);
 					const digest = await sha256File(archive);
