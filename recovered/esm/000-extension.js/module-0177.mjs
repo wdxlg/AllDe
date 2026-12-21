@@ -6111,7 +6111,8 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         bpFinalResult = { metadata: { allde: true, error: "CUSTOM_COMMAND_FAILED" } };
         return bpFinalResult;
       }
-      const ocIsTempTurn = Boolean(sr && globalThis.__ocFloatBallTemporaryResources?.has?.(sr));
+      const ocTurnSr = ocSessionResourceString(request?.sessionResource);
+      const ocIsTempTurn = Boolean(ocTurnSr && globalThis.__ocFloatBallTemporaryResources?.has?.(ocTurnSr));
       if (request?.model && !bpTurn && !ocIsTempTurn) ocLastChatModel = request.model;
       // antigravity-acp-20261213: 选了反重力模型时，整轮交给官方 agy（它自己调用工具），不进 AllDe 的智能体循环
       if (request?.model?.vendor === ANTIGRAVITY_VENDOR) {
