@@ -1368,22 +1368,34 @@ process.on('SIGINT', stop); process.on('SIGTERM', stop); process.on('SIGHUP', st
 // ---------- start ----------
 function isOurServer(pid) {
 	try { process.kill(pid, 0); } catch { return false; }
+	if (process.platform === 'linux') {
+		try {
+			const cl = fs.readFileSync(`/proc/${Number(pid)}/cmdline`, 'utf8').replace(/\0/g, ' ');
+			return cl.includes('server-main.js') && cl.includes(HOME);
+		} catch { return false; }
+	}
 	if (process.platform !== 'win32') { return true; }
 	try {
 		const cl = cp.execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${Number(pid)}").CommandLine`], { encoding: 'utf8', windowsHide: true, timeout: 15000 });
 		return cl.includes('server-main.js') && cl.toLowerCase().includes(HOME.toLowerCase());
 	} catch { return false; }
 }
-// hark-webfix: a pid file left by a killed server (e.g. the updater closing it) can name a pid Windows has since
+// hark-webfix: a pid file left by a killed server (e.g. the updater closing it) can name a pid the OS has since
 // given to another process; that must not block the start ("already running", exit 3) forever.
 function isShimProcess(pid) {
+	if (process.platform === 'linux') {
+		try {
+			const cl = fs.readFileSync(`/proc/${Number(pid)}/cmdline`, 'utf8').replace(/\0/g, ' ');
+			return /server\.cjs/i.test(cl);
+		} catch { return false; }
+	}
 	try {
 		const cl = cp.execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${Number(pid)}").CommandLine`], { encoding: 'utf8', windowsHide: true, timeout: 15000 });
 		return /server.cjs/i.test(cl);
 	} catch { return true; }
 }
 function alreadyRunning() {
-	try { const pid = Number(fs.readFileSync(PID_FILE, 'utf8')); if (pid && pid !== process.pid) { process.kill(pid, 0); if (process.platform === 'win32' && !isShimProcess(pid)) { return 0; } return pid; } } catch { }
+	try { const pid = Number(fs.readFileSync(PID_FILE, 'utf8')); if (pid && pid !== process.pid) { process.kill(pid, 0); if ((process.platform === 'win32' || process.platform === 'linux') && !isShimProcess(pid)) { return 0; } return pid; } } catch { }
 	return 0;
 }
 (async () => {

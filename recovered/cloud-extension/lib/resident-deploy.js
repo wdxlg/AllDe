@@ -33,6 +33,26 @@ let residentTunnel = null;
 
 const quote = (s) => "'" + String(s || '').replace(/'/g, "'\\''") + "'";
 
+function buildSafeKillResidentNodeCmd({ waitMs = 5000 } = {}) {
+	const ms = Math.max(0, Number(waitMs) || 0);
+	// Never use `pkill -f` inside `sh -c "..."`: the shell's own cmdline contains the script text
+	// and kills itself with SIGTERM (exit 143). Walk /proc in Node and exclude self + all ancestors.
+	const js = [
+		'const fs=require("fs");',
+		'const uid=process.getuid();',
+		'const anc=new Set();',
+		'let cur=process.pid;',
+		'while(cur>1&&!anc.has(cur)){anc.add(cur);try{const s=fs.readFileSync("/proc/"+cur+"/stat","utf8");cur=Number(s.slice(s.lastIndexOf(")")+2).split(" ")[1])||0;}catch{break;}}',
+		'const match=(args)=>{if(!args.length)return false;const exe=(args[0]||"").split("/").pop();if(exe==="sh"||exe==="dash"||exe==="bash"||exe==="su"||exe==="sudo"||exe==="sshd"||exe==="runuser")return false;if(args[1]==="-e")return false;const joined=args.join(" ");return /(?:cloud-server\\/resident\\/host\\.cjs|web-shim\\/server\\.cjs|allde-resident\\/allde|Xvfb|vscode-server-linux-.*-web\\/out\\/server-main\\.js)/.test(joined);};',
+		'const scan=()=>{const out=[];for(const name of fs.readdirSync("/proc")){if(!/^\\d+$/.test(name))continue;const pid=Number(name);if(anc.has(pid))continue;try{if(fs.statSync("/proc/"+name).uid!==uid)continue;const raw=fs.readFileSync("/proc/"+name+"/cmdline","utf8");if(!raw)continue;const args=raw.split("\\0").filter(Boolean);if(match(args))out.push(pid);}catch{}}return out;};',
+		'for(const pid of scan()){try{process.kill(pid,"SIGTERM");}catch{}}',
+		`const end=Date.now()+${ms};`,
+		'const wait=()=>new Promise(r=>setTimeout(r,250));',
+		'(async()=>{while(Date.now()<end&&scan().length)await wait();for(const pid of scan()){try{process.kill(pid,"SIGKILL");}catch{}}})().catch(()=>{});'
+	].join('');
+	return `/usr/bin/node -e ${quote(js)}`;
+}
+
 function formatHostForUrl(rawHost) {
 	const h = String(rawHost || '').trim().replace(/^\[|\]$/g, '');
 	return h.includes(':') ? `[${h}]` : h;
@@ -281,9 +301,8 @@ function buildStartAndVerifyResidentSnippet({ restart = true, waitIterations = 6
 		`    systemctl --user ${sysAction} ${service}`,
 		'    USED_SYSTEMD=1',
 		'  else',
-		'    pkill -u "$(id -u)" -f "cloud-server/resident/host.cjs" 2>/dev/null || true',
-		'    pkill -u "$(id -u)" -f "web-shim/server.cjs" 2>/dev/null || true',
-		'    sleep 1',
+		`    ${buildSafeKillResidentNodeCmd({ waitMs: 3000 })} || true`,
+		'    sleep 0.5',
 		'    cd "$HOME/allde-resident"',
 		'    nohup /usr/bin/node cloud-server/resident/host.cjs watch >"$HOME/.allde-resident/resident.log" 2>&1 </dev/null &',
 		'  fi',
@@ -318,7 +337,7 @@ function buildAssembleAndInstallScript({ base, project, digest, origin, publicHo
 			'umask 077',
 			'cd "$HOME"',
 			`if systemctl --user is-active ${service} >/dev/null 2>&1; then systemctl --user stop ${service} || true; fi`,
-			'pkill -u "$(id -u)" -f "cloud-server/resident/host.cjs" 2>/dev/null || true',
+			`${buildSafeKillResidentNodeCmd({ waitMs: 4000 })} || true`,
 			'sleep 0.3',
 			'if test -e "$HOME/.allde-resident/host.json"; then',
 			'  /usr/bin/node -e \'const fs=require("fs"),p=".allde-resident/host.json"; const c=JSON.parse(fs.readFileSync(p,"utf8")); const nf=fs.realpathSync(process.argv[1]); const no=process.argv[2]||""; const np=process.argv[3]||""; c.folder=nf; if(no)c.origin=no; if(np){c.publicHost=np;c.publicAccess=true;} fs.writeFileSync(p,JSON.stringify(c,null,2)+"\\n",{mode:0o600});\' "$3" "$4" "$5"',
@@ -357,15 +376,7 @@ function buildAssembleAndInstallScript({ base, project, digest, origin, publicHo
 			'target="$HOME/allde-resident"',
 			'if test -L "$target" || { test -e "$target" && ! test -f "$target/resident-kit.json"; }; then echo "目标并非受管部署目录" >&2; exit 5; fi',
 			`systemctl --user stop ${service} >/dev/null 2>&1 || true`,
-			'pkill -u "$(id -u)" -f "cloud-server/resident/host.cjs" 2>/dev/null || true',
-			'pkill -u "$(id -u)" -f "web-shim/server.cjs" 2>/dev/null || true',
-			'pkill -u "$(id -u)" -f "allde-resident/allde" 2>/dev/null || true',
-			'pkill -u "$(id -u)" -f "Xvfb" 2>/dev/null || true',
-			'for _w in 1 2 3 4 5 6 7 8 9 10; do',
-			'  if ! pgrep -u "$(id -u)" -f "cloud-server/resident/host.cjs|web-shim/server.cjs|allde-resident/allde" >/dev/null 2>&1; then break; fi',
-			'  sleep 0.5',
-			'done',
-			'pkill -9 -u "$(id -u)" -f "cloud-server/resident/host.cjs|web-shim/server.cjs|allde-resident/allde" 2>/dev/null || true',
+			`${buildSafeKillResidentNodeCmd({ waitMs: 5000 })} || true`,
 			'sleep 0.3',
 			'rm -rf "$HOME"/allde-resident.backup-* 2>/dev/null || true',
 			'if test -e "$HOME/.allde-resident/host.json"; then',
@@ -663,7 +674,7 @@ async function manage(v, store, id, action, { resolveFastestNodeCfg = null, proj
 			stopResidentTunnel();
 			await ssh([
 				buildResidentUserEnvSetup({ ensureDeps: false }),
-				`run_as_resident /bin/sh -c ${quote(`systemctl --user stop ${service} 2>/dev/null || true; pkill -u "$(id -u)" -f "cloud-server/resident/host.cjs|web-shim/server.cjs|allde-resident/allde" 2>/dev/null || true`)}`,
+				`run_as_resident /bin/sh -c ${quote(`systemctl --user stop ${service} 2>/dev/null || true; ${buildSafeKillResidentNodeCmd({ waitMs: 4000 })} || true`)}`,
 				'echo "OC_RESIDENT_STOPPED=1"'
 			].join('\n'), 30000, 'OC_RESIDENT_STOPPED=1');
 			const extOrigin = parseOptionalHttpsOrigin(httpsOrigin);
