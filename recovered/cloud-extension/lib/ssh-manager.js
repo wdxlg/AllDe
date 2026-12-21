@@ -431,7 +431,7 @@ function buildProxyBridgeSource(cfgObj) {
 	"  committedSock = sock;",
 	"  activeTrySock = null;",
 	"  sock.setTimeout(0);",
-	"  try { sock.setNoDelay(true); sock.setKeepAlive(true, 15000); } catch {}",
+	"  try { sock.setNoDelay(true); sock.setKeepAlive(true, 10000); } catch {}",
 	"  sock.on('drain', () => process.stdin.resume());",
 	"  process.stdout.on('drain', () => sock.resume());",
 	"  if (initialServerData && initialServerData.length) {",
@@ -651,8 +651,8 @@ function buildSshArgs(cfg, extra = [], { proxyCommand = '' } = {}) {
 	const args = [
 		'-p', String(port),
 		'-o', cfg.requireKnownHost === true ? 'StrictHostKeyChecking=yes' : 'StrictHostKeyChecking=accept-new',
-		'-o', 'ServerAliveInterval=30',
-		'-o', 'ServerAliveCountMax=10',
+		'-o', 'ServerAliveInterval=15',
+		'-o', 'ServerAliveCountMax=12',
 		'-o', 'ConnectTimeout=30',
 		'-o', 'ConnectionAttempts=2',
 		'-o', 'TCPKeepAlive=yes',
@@ -2873,20 +2873,52 @@ async function controlRemoteService({ cfg, password, action }) {
  * Zero extra cloud firewall ports required! Auto-reconnects on the SAME localPort on transient drops
  * so open VS Code Remote & sync connections recover seamlessly without reloading the window.
  */
-function createSshTunnelManager({ log = () => {} } = {}) {
-	let active = null; // { key, cfg, password, localPort, child, askpass, stopped, reconnectTimer, attempts, stderr }
+function createSshTunnelManager({ log = () => {}, onReconnected = null, spawnSshOverride = null, waitPortTimeoutMs = 35000 } = {}) {
+	let active = null; // { key, cfg, password, localPort, child, askpass, proxyHelper, ready, everReady, readyPromise, stopped, reconnectTimer, attempts, stderr }
 
 	function tunnelKey(cfg) {
 		const { host, user, port } = normalizeSshTarget(cfg);
 		return JSON.stringify([host, port, user, cfg.sshAuthType, cfg.sshKeyPath || '', cfg.remotePort || 8760]);
 	}
 
+	function startBackgroundReconnect(rec) {
+		if (active !== rec || rec.stopped) return Promise.reject(new Error('SSH 隧道已停止'));
+		if (rec.reconnectTimer) {
+			clearTimeout(rec.reconnectTimer);
+			rec.reconnectTimer = null;
+		}
+		if (rec.readyPromise) return rec.readyPromise;
+		try {
+			spawnForwardProcess(rec);
+		} catch (err) {
+			return Promise.reject(err);
+		}
+		const p = waitPortOpen(rec.localPort, Math.min(25000, waitPortTimeoutMs), () => !rec.stopped && rec.child && rec.child.exitCode === null)
+			.then(() => {
+				if (active !== rec || rec.stopped) throw new Error('SSH 隧道已停止');
+				rec.ready = true;
+				rec.attempts = 0;
+				if (rec.askpass) { rec.askpass.cleanup(); rec.askpass = null; }
+				log(`[ssh-tunnel] auto-reconnected on http://127.0.0.1:${rec.localPort}`);
+				if (typeof onReconnected === 'function') {
+					try { onReconnected({ localPort: rec.localPort, serverUrl: `http://127.0.0.1:${rec.localPort}` }); } catch { }
+				}
+				return `http://127.0.0.1:${rec.localPort}`;
+			})
+			.finally(() => {
+				if (rec.readyPromise === p) rec.readyPromise = null;
+			});
+		rec.readyPromise = p;
+		p.catch(() => { });
+		return p;
+	}
+
 	function spawnForwardProcess(rec) {
 		const remotePort = Math.max(1, Math.min(65535, Number(rec.cfg.remotePort) || 8760));
 		const sshExe = findSshBinary();
-		const useAskpass = rec.cfg.sshAuthType !== 'key' && !!rec.password;
+		const useAskpass = !spawnSshOverride && rec.cfg.sshAuthType !== 'key' && !!rec.password;
 		const askpass = useAskpass ? createAskpassHelper() : null;
-		const proxyHelper = prepareSshProxyHelper(rec.cfg);
+		const proxyHelper = spawnSshOverride ? null : prepareSshProxyHelper(rec.cfg);
 		const args = buildSshArgs(rec.cfg, [
 			'-N',
 			'-T',
@@ -2896,8 +2928,11 @@ function createSshTunnelManager({ log = () => {} } = {}) {
 		const env = buildSshEnv(rec.cfg, rec.password, askpass ? askpass.file : '', proxyHelper ? proxyHelper.proxyAuth : '');
 
 		log(`[ssh-tunnel] starting 127.0.0.1:${rec.localPort} -> ${rec.cfg.sshHost}:${remotePort}${proxyHelper ? ` (via proxy ${proxyHelper.proxyInfo.host}:${proxyHelper.proxyInfo.port})` : ''}`);
-		const child = cp.spawn(sshExe, args, { env, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+		const child = spawnSshOverride
+			? spawnSshOverride(args, { env, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true })
+			: cp.spawn(sshExe, args, { env, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
 		rec.child = child;
+		rec.ready = false;
 		rec.askpass = askpass;
 		rec.proxyHelper = proxyHelper;
 		rec.stderr = '';
@@ -2906,31 +2941,23 @@ function createSshTunnelManager({ log = () => {} } = {}) {
 			rec.stderr = (rec.stderr + c.toString('utf8')).slice(-1000);
 		});
 		child.on('exit', (code, signal) => {
+			if (rec.child === child) rec.ready = false;
 			log(`[ssh-tunnel] exited code=${code} signal=${signal || ''} ${rec.stderr.trim()}`);
 			if (rec.askpass) { rec.askpass.cleanup(); rec.askpass = null; }
 			if (rec.proxyHelper) { rec.proxyHelper.cleanup(); rec.proxyHelper = null; }
 			if (active !== rec || rec.stopped) return;
-			// Do not loop infinitely on hard auth/host-key errors
+			if (!rec.everReady) return;
 			if (/Permission denied|HOST IDENTIFICATION HAS CHANGED|Host key verification failed/i.test(rec.stderr)) {
 				rec.stopped = true;
 				return;
 			}
 			rec.attempts = (rec.attempts || 0) + 1;
-			const delay = Math.min(12000, 1200 * Math.pow(1.6, Math.min(rec.attempts, 5)));
+			const delay = rec.attempts === 1 ? 350 : Math.min(10000, Math.round(700 * Math.pow(1.6, Math.min(rec.attempts - 1, 5))));
 			log(`[ssh-tunnel] transient drop detected; auto-reconnecting on 127.0.0.1:${rec.localPort} in ${Math.round(delay)}ms`);
 			rec.reconnectTimer = setTimeout(() => {
 				rec.reconnectTimer = null;
 				if (active !== rec || rec.stopped) return;
-				try {
-					spawnForwardProcess(rec);
-					waitPortOpen(rec.localPort, 15000, () => !rec.stopped && rec.child && rec.child.exitCode === null)
-						.then(() => {
-							rec.attempts = 0;
-							if (rec.askpass) { rec.askpass.cleanup(); rec.askpass = null; }
-							log(`[ssh-tunnel] auto-reconnected on http://127.0.0.1:${rec.localPort}`);
-						})
-						.catch(() => { });
-				} catch { }
+				void startBackgroundReconnect(rec);
 			}, delay);
 			rec.reconnectTimer.unref?.();
 		});
@@ -2941,8 +2968,20 @@ function createSshTunnelManager({ log = () => {} } = {}) {
 		if (!host) throw new Error('请先填写有效的云服务器 IP 或域名');
 		const key = tunnelKey(cfg);
 		if (active && active.key === key && !active.stopped) {
-			if (active.child && active.child.exitCode === null) {
+			if (active.ready && active.child && active.child.exitCode === null) {
 				return `http://127.0.0.1:${active.localPort}`;
+			}
+			if (active.reconnectTimer) {
+				try {
+					return await startBackgroundReconnect(active);
+				} catch { /* fall through */ }
+			} else if (active.readyPromise) {
+				try {
+					await active.readyPromise;
+					if (active && active.key === key && !active.stopped && active.ready && active.child && active.child.exitCode === null) {
+						return `http://127.0.0.1:${active.localPort}`;
+					}
+				} catch { /* fall through */ }
 			}
 		}
 		stopTunnel();
@@ -2950,16 +2989,39 @@ function createSshTunnelManager({ log = () => {} } = {}) {
 		let lastErr = null;
 		for (let attempt = 0; attempt < 2; attempt++) {
 			const localPort = await pickFreePort();
-			const rec = { key, cfg: { ...cfg }, password, localPort, child: null, askpass: null, stopped: false, reconnectTimer: null, attempts: 0, stderr: '' };
+			const rec = {
+				key,
+				cfg: { ...cfg },
+				password,
+				localPort,
+				child: null,
+				ready: false,
+				everReady: false,
+				readyPromise: null,
+				askpass: null,
+				proxyHelper: null,
+				stopped: false,
+				reconnectTimer: null,
+				attempts: 0,
+				stderr: ''
+			};
 			active = rec;
 			spawnForwardProcess(rec);
 
+			const initPromise = waitPortOpen(localPort, waitPortTimeoutMs, () => !rec.stopped && rec.child && rec.child.exitCode === null);
+			rec.readyPromise = initPromise;
+			initPromise.catch(() => { });
+
 			try {
-				await waitPortOpen(localPort, 35000, () => !rec.stopped && rec.child && rec.child.exitCode === null);
+				await initPromise;
+				if (rec.readyPromise === initPromise) rec.readyPromise = null;
+				rec.ready = true;
+				rec.everReady = true;
 				if (rec.askpass) { rec.askpass.cleanup(); rec.askpass = null; }
 				log(`[ssh-tunnel] ready on http://127.0.0.1:${localPort}`);
 				return `http://127.0.0.1:${localPort}`;
 			} catch (err) {
+				if (rec.readyPromise === initPromise) rec.readyPromise = null;
 				const detail = rec.stderr.trim();
 				stopTunnel();
 				if (/REMOTE HOST IDENTIFICATION HAS CHANGED|Host key verification failed/i.test(detail)) {
@@ -2982,6 +3044,8 @@ function createSshTunnelManager({ log = () => {} } = {}) {
 		const rec = active;
 		active = null;
 		rec.stopped = true;
+		rec.ready = false;
+		rec.readyPromise = null;
 		if (rec.reconnectTimer) { clearTimeout(rec.reconnectTimer); rec.reconnectTimer = null; }
 		try { rec.child?.kill(); } catch { }
 		if (rec.askpass) { rec.askpass.cleanup(); rec.askpass = null; }
@@ -2992,8 +3056,12 @@ function createSshTunnelManager({ log = () => {} } = {}) {
 		if (!active || active.stopped) {
 			return { active: false, localPort: 0 };
 		}
-		const alive = !!(active.child && active.child.exitCode === null);
-		return { active: alive || !!active.reconnectTimer, localPort: active.localPort, reconnecting: !alive && !!active.reconnectTimer };
+		const alive = !!(active.ready && active.child && active.child.exitCode === null);
+		return {
+			active: alive || !!active.reconnectTimer || !!active.readyPromise,
+			localPort: active.localPort,
+			reconnecting: !alive && (!!active.reconnectTimer || !!active.readyPromise)
+		};
 	}
 
 	return { ensureTunnel, stopTunnel, getStatus };

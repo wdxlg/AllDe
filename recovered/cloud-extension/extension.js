@@ -70,7 +70,16 @@ function activate(context) {
 	const log = (msg) => out.appendLine(`${new Date().toISOString()} ${msg}`);
 
 	const store = createProfileStore({ secrets: context.secrets });
-	const sshTunnel = createSshTunnelManager({ log });
+	let isDeploying = false;
+	let hostWatchTimer = null;
+	const sshTunnel = createSshTunnelManager({
+		log,
+		onReconnected: () => {
+			if (!isDeploying) {
+				void refreshHealth();
+			}
+		}
+	});
 	const githubClient = createGitHubCloudClient({ vscode, secrets: context.secrets, log });
 	const clientCommit = readClientCommit();
 	const releases = require('./lib/releases.js').createReleases({ vscode, context, store, deployCloudServerOverSsh, log });
@@ -286,10 +295,12 @@ function activate(context) {
 			lastHealth = await cloudJson(conn.serverUrl, '/__oc_cloud/health', {
 				token: conn.token,
 				allowInsecureTls: conn.allowInsecureTls,
-				timeoutMs: 20000
+				timeoutMs: 20000,
+				resolveServerUrl: async () => (await resolveEndpoint(conn.profileId || activeProfileId(), { ensureTunnel: true })).serverUrl
 			});
 			lastHealthError = '';
 			await pushPanelState();
+			scheduleHostPrepareWatch();
 			return lastHealth;
 		} catch (err) {
 			lastHealth = null;
@@ -297,6 +308,20 @@ function activate(context) {
 			await pushPanelState();
 			return null;
 		}
+	}
+
+	function scheduleHostPrepareWatch() {
+		if (hostWatchTimer || isDeploying) return;
+		const vs = lastHealth && lastHealth.vscodeServer;
+		const preparing = !!(panel && panel.isOpen && panel.isOpen() && vs && vs.enabled && !vs.ready && vs.phase !== 'error' && vs.phase !== 'disabled');
+		if (!preparing) return;
+		hostWatchTimer = setTimeout(() => {
+			hostWatchTimer = null;
+			if (!isDeploying && panel && panel.isOpen && panel.isOpen()) {
+				void refreshHealth();
+			}
+		}, 3500);
+		hostWatchTimer.unref?.();
 	}
 
 	async function startSyncForMapping(mapping) {
@@ -363,6 +388,7 @@ function activate(context) {
 			}
 			activeBridge = createLocalTunnelBridge({
 				serverUrl: conn.serverUrl,
+				resolveServerUrl: async () => (await resolveEndpoint(profileId, { ensureTunnel: true })).serverUrl,
 				token: conn.token,
 				clientCommit,
 				allowInsecureTls: conn.allowInsecureTls,
@@ -408,32 +434,47 @@ function activate(context) {
 			cancellable: false
 		}, async (progress) => {
 			progress.report({ message: '建立云端连接并检查宿主状态...' });
-			const conn = await resolveEndpoint(pid, { ensureTunnel: true });
+			let conn = await resolveEndpoint(pid, { ensureTunnel: true });
 			let health = await cloudJson(conn.serverUrl, '/__oc_cloud/health', {
 				token: conn.token,
 				allowInsecureTls: conn.allowInsecureTls,
-				timeoutMs: 25000
+				timeoutMs: 25000,
+				resolveServerUrl: async () => (await resolveEndpoint(pid, { ensureTunnel: true })).serverUrl
 			});
 			if (!health.vscodeServer || !health.vscodeServer.enabled) {
 				throw new Error('云服务器的 VS Code Remote 宿主未启用');
 			}
 			if (!health.vscodeServer.ready) {
-				const waitUntil = Date.now() + 90000;
-				while (Date.now() < waitUntil && health.vscodeServer && !health.vscodeServer.ready) {
-					const ph = health.vscodeServer.phase || 'starting';
-					const label = ph === 'downloading' ? '云端正在首次下载 VS Code 远程宿主...' : ph === 'extracting' ? '云端正在解压远程宿主...' : '等待云端远程宿主就绪...';
+				const waitUntil = Date.now() + 240000;
+				let transientErrs = 0;
+				while (Date.now() < waitUntil && health && health.vscodeServer && !health.vscodeServer.ready) {
+					const vs = health.vscodeServer;
+					const ph = vs.phase || 'starting';
+					const pct = Number(vs.downloadPct) || 0;
+					const label = ph === 'downloading'
+						? `云端正在首次下载 VS Code 远程宿主${pct > 0 ? ` (${pct}%)` : ''}...`
+						: ph === 'extracting'
+							? '云端正在解压远程宿主...'
+							: '等待云端远程宿主就绪...';
 					progress.report({ message: label });
-					if (ph === 'error' && health.vscodeServer.lastError) {
-						throw new Error(`云端远程宿主启动失败：${health.vscodeServer.lastError}`);
+					if (ph === 'error' && vs.lastError) {
+						throw new Error(`云端远程宿主启动失败：${vs.lastError}`);
 					}
-					await new Promise((r) => setTimeout(r, 1500));
-					health = await cloudJson(conn.serverUrl, '/__oc_cloud/health', {
-						token: conn.token,
-						allowInsecureTls: conn.allowInsecureTls,
-						timeoutMs: 25000
-					});
+					await new Promise((r) => setTimeout(r, 1800));
+					try {
+						conn = await resolveEndpoint(pid, { ensureTunnel: true });
+						health = await cloudJson(conn.serverUrl, '/__oc_cloud/health', {
+							token: conn.token,
+							allowInsecureTls: conn.allowInsecureTls,
+							timeoutMs: 25000
+						});
+						transientErrs = 0;
+					} catch (pollErr) {
+						transientErrs++;
+						if (transientErrs >= 6) throw pollErr;
+					}
 				}
-				if (!health.vscodeServer || !health.vscodeServer.ready) {
+				if (!health || !health.vscodeServer || !health.vscodeServer.ready) {
 					throw new Error('云端远程宿主尚未就绪，请稍候片刻查看远端日志后再切换');
 				}
 			}
@@ -686,6 +727,8 @@ function activate(context) {
 			await pushPanelState();
 		},
 		deployCloud: async (msg) => {
+			isDeploying = true;
+			if (hostWatchTimer) { clearTimeout(hostWatchTimer); hostWatchTimer = null; }
 			try {
 				sshTunnel.stopTunnel();
 				lastHealth = null;
@@ -713,14 +756,15 @@ function activate(context) {
 				let health = await refreshHealth();
 				if (health && health.ok && health.vscodeServer && health.vscodeServer.enabled && !health.vscodeServer.ready) {
 					panel.deployLog('  云端网关已在线，正在等待远程宿主就绪（首次会自动下载 VS Code Server 并启用 AllDe 完整扩展能力）...');
-					const deadline = Date.now() + 180000;
+					const deadline = Date.now() + 300000;
 					let lastPhase = '';
 					let lastPctBucket = -1;
+					let transientMisses = 0;
 					while (Date.now() < deadline && health && health.vscodeServer && !health.vscodeServer.ready) {
 						const vs = health.vscodeServer;
 						const ph = vs.phase || 'starting';
 						const pct = Number(vs.downloadPct) || 0;
-						const pctBucket = Math.floor(pct / 20);
+						const pctBucket = Math.floor(pct / 10);
 						if (ph !== lastPhase || (ph === 'downloading' && pct > 0 && pctBucket > lastPctBucket)) {
 							lastPhase = ph;
 							if (ph === 'downloading') lastPctBucket = pctBucket;
@@ -732,8 +776,23 @@ function activate(context) {
 						}
 						if (ph === 'error') break;
 						await new Promise((r) => setTimeout(r, 2000));
-						health = await refreshHealth();
+						const nextHealth = await refreshHealth();
+						if (nextHealth && nextHealth.ok) {
+							transientMisses = 0;
+							health = nextHealth;
+						} else {
+							transientMisses++;
+							log(`[deploy] transient health poll miss (${transientMisses}/8): ${lastHealthError}`);
+							if (transientMisses >= 8) {
+								health = null;
+								break;
+							}
+						}
 					}
+				}
+				if (!health || !health.ok) {
+					await new Promise((r) => setTimeout(r, 1200));
+					health = await refreshHealth();
 				}
 				let envNote = '';
 				if (health && health.ok && getConfig().autoSyncEnvOnDeploy && !currentRemoteInfo().isCloud) {
@@ -743,7 +802,7 @@ function activate(context) {
 						const envRes = await pushLocalEnvToCloud({ context, conn, includeVscodeConfig: true });
 						panel.deployLog(`  [环境同步] ${envRes.message}`);
 						if (!envRes.empty) envNote = '，并已同步本机规则/人设/Skills';
-						health = await refreshHealth(conn);
+						health = (await refreshHealth(conn)) || health;
 					} catch (envErr) {
 						panel.deployLog(`  [环境同步跳过] ${envErr && envErr.message ? envErr.message : String(envErr)}`);
 					}
@@ -763,6 +822,9 @@ function activate(context) {
 				panel.deployLog('✖ 部署失败：' + (err && err.message ? err.message : String(err)));
 				panel.deployDone();
 				throw err;
+			} finally {
+				isDeploying = false;
+				scheduleHostPrepareWatch();
 			}
 		},
 		saveSshConfig: async (msg) => {

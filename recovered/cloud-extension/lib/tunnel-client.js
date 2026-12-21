@@ -140,7 +140,20 @@ class LocalLoopbackServerWs {
 	}
 }
 
-function cloudRequest(serverUrl, reqPath, { method = 'GET', token = '', headers = {}, body = null, allowInsecureTls = false, timeoutMs = 45000 } = {}) {
+function isLoopbackHost(hostname) {
+	const h = String(hostname || '').trim().replace(/^\[|\]$/g, '').toLowerCase();
+	return h === '127.0.0.1' || h === 'localhost' || h === '::1';
+}
+
+function isTransientTunnelError(err) {
+	if (!err) return false;
+	const code = String(err.code || '');
+	if (code === 'ECONNREFUSED' || code === 'ECONNRESET' || code === 'EPIPE' || code === 'ECONNABORTED') return true;
+	const msg = String(err.message || err);
+	return /ECONNREFUSED|ECONNRESET|EPIPE|socket hang up| premature close/i.test(msg);
+}
+
+function cloudRequestOnce(serverUrl, reqPath, { method = 'GET', token = '', headers = {}, body = null, allowInsecureTls = false, timeoutMs = 45000 } = {}) {
 	return new Promise((resolve, reject) => {
 		const base = new URL(serverUrl);
 		const fullUrl = new URL(reqPath.replace(/^\/+/, ''), base.href.endsWith('/') ? base.href : base.href + '/');
@@ -187,6 +200,33 @@ function cloudRequest(serverUrl, reqPath, { method = 'GET', token = '', headers 
 		if (body !== null && body !== undefined) req.write(body);
 		req.end();
 	});
+}
+
+async function cloudRequest(serverUrl, reqPath, opts = {}) {
+	let parsedHost = '';
+	try { parsedHost = new URL(serverUrl).hostname; } catch { }
+	const defaultRetries = isLoopbackHost(parsedHost) ? 5 : 1;
+	const maxRetries = opts.retries !== undefined ? Math.max(0, Math.trunc(Number(opts.retries) || 0)) : defaultRetries;
+	const retryDelays = [350, 700, 1200, 2000, 3000];
+	let preparedBody = opts.body;
+	if (preparedBody !== null && preparedBody !== undefined && !Buffer.isBuffer(preparedBody)) {
+		preparedBody = Buffer.from(preparedBody);
+	}
+	let lastErr;
+	for (let attempt = 0; attempt <= maxRetries; attempt++) {
+		try {
+			const activeUrl = attempt > 0 && typeof opts.resolveServerUrl === 'function'
+				? (await opts.resolveServerUrl()) || serverUrl
+				: serverUrl;
+			return await cloudRequestOnce(activeUrl, reqPath, { ...opts, body: preparedBody });
+		} catch (err) {
+			lastErr = err;
+			if (attempt >= maxRetries || !isTransientTunnelError(err)) throw err;
+			const waitMs = retryDelays[Math.min(attempt, retryDelays.length - 1)];
+			await new Promise((r) => setTimeout(r, waitMs));
+		}
+	}
+	throw lastErr;
 }
 
 async function cloudJson(serverUrl, reqPath, opts = {}) {
@@ -248,8 +288,19 @@ function parseRawHttpHead(headerText) {
  * Local loopback TCP bridge (`127.0.0.1:0`) that forwards desktop AllDe's
  * VS Code Remote connections over authenticated HTTPS/WSS to the cloud server.
  */
-function createLocalTunnelBridge({ serverUrl, token, clientCommit, allowInsecureTls = false, log = () => {} }) {
+function createLocalTunnelBridge({ serverUrl, resolveServerUrl = null, token, clientCommit, allowInsecureTls = false, log = () => {} }) {
 	const sockets = new Set();
+	let currentServerUrl = serverUrl;
+
+	async function effectiveServerUrl(refresh = false) {
+		if (refresh && typeof resolveServerUrl === 'function') {
+			try {
+				const fresh = await resolveServerUrl();
+				if (fresh) currentServerUrl = fresh;
+			} catch { }
+		}
+		return currentServerUrl;
+	}
 
 	function handleTcpSocket(sock) {
 		sockets.add(sock);
@@ -286,23 +337,37 @@ function createLocalTunnelBridge({ serverUrl, token, clientCommit, allowInsecure
 
 	async function bridgeWebSocketTunnel(sock, parsed, initialRest) {
 		const wsKey = parsed.headers['sec-websocket-key'] || '';
-		const base = new URL(serverUrl);
-		const wsUrl = new URL('__oc_cloud/vscode-tunnel', base.href.endsWith('/') ? base.href : base.href + '/');
-		wsUrl.protocol = base.protocol === 'https:' ? 'wss:' : 'ws:';
-		if (clientCommit) wsUrl.searchParams.set('clientCommit', clientCommit);
-		wsUrl.searchParams.set('path', parsed.pathname);
-		wsUrl.searchParams.set('query', parsed.query);
-
 		const earlyChunks = initialRest && initialRest.length ? [initialRest] : [];
 		const onEarlyData = (c) => earlyChunks.push(c);
 		sock.on('data', onEarlyData);
 
 		let ws;
 		try {
-			ws = await connectWebSocket(wsUrl.href, {
-				headers: token ? { Authorization: `Bearer ${token}` } : {},
-				allowInsecureTls
-			});
+			const retryWaits = [350, 800, 1500, 2500];
+			let lastWsErr;
+			for (let attempt = 0; attempt <= retryWaits.length; attempt++) {
+				const base = new URL(await effectiveServerUrl(attempt > 0));
+				const wsUrl = new URL('__oc_cloud/vscode-tunnel', base.href.endsWith('/') ? base.href : base.href + '/');
+				wsUrl.protocol = base.protocol === 'https:' ? 'wss:' : 'ws:';
+				if (clientCommit) wsUrl.searchParams.set('clientCommit', clientCommit);
+				wsUrl.searchParams.set('path', parsed.pathname);
+				wsUrl.searchParams.set('query', parsed.query);
+				try {
+					ws = await connectWebSocket(wsUrl.href, {
+						headers: token ? { Authorization: `Bearer ${token}` } : {},
+						allowInsecureTls
+					});
+					lastWsErr = null;
+					break;
+				} catch (err) {
+					lastWsErr = err;
+					if (attempt >= retryWaits.length || !isTransientTunnelError(err) || sock.destroyed) {
+						throw err;
+					}
+					await new Promise((r) => setTimeout(r, retryWaits[attempt]));
+				}
+			}
+			if (lastWsErr) throw lastWsErr;
 		} catch (err) {
 			sock.removeListener('data', onEarlyData);
 			log(`[cloud-tunnel] failed to open WSS tunnel: ${err.message}`);
@@ -360,60 +425,88 @@ function createLocalTunnelBridge({ serverUrl, token, clientCommit, allowInsecure
 
 	async function bridgeHttpRequest(sock, parsed, initialRest) {
 		try {
-			const base = new URL(serverUrl);
-			const sub = parsed.pathname.replace(/^\/+/, '');
-			const target = new URL(`__oc_cloud/vscode-http/${sub}`, base.href.endsWith('/') ? base.href : base.href + '/');
-			if (parsed.query) target.search = '?' + parsed.query;
-			const isTls = target.protocol === 'https:';
-			const mod = isTls ? https : http;
+			const contentLen = Number(parsed.headers['content-length'] || 0);
+			const bodyChunks = initialRest && initialRest.length ? [initialRest] : [];
+			let received = initialRest ? initialRest.length : 0;
+			if (contentLen > received) {
+				await new Promise((resolve, reject) => {
+					const onChunk = (c) => {
+						bodyChunks.push(c);
+						received += c.length;
+						if (received >= contentLen) {
+							sock.removeListener('data', onChunk);
+							sock.removeListener('error', onErr);
+							sock.removeListener('close', onClose);
+							resolve();
+						}
+					};
+					const onErr = (e) => { sock.removeListener('data', onChunk); sock.removeListener('close', onClose); reject(e); };
+					const onClose = () => { sock.removeListener('data', onChunk); sock.removeListener('error', onErr); resolve(); };
+					sock.on('data', onChunk);
+					sock.once('error', onErr);
+					sock.once('close', onClose);
+				});
+			}
+			const fullReqBody = bodyChunks.length ? Buffer.concat(bodyChunks) : null;
 			const outHeaders = { ...parsed.headers };
 			delete outHeaders.host;
 			delete outHeaders.connection;
 			if (token) outHeaders.authorization = `Bearer ${token}`;
 			outHeaders.connection = 'close';
 
-			const req = mod.request({
-				hostname: target.hostname,
-				port: target.port || (isTls ? 443 : 80),
-				path: target.pathname + target.search,
-				method: parsed.method,
-				headers: outHeaders,
-				...(isTls ? { rejectUnauthorized: !allowInsecureTls } : {})
-			}, (res) => {
+			const retryWaits = [350, 800, 1500];
+			let lastHttpErr = null;
+			for (let attempt = 0; attempt <= retryWaits.length; attempt++) {
 				if (sock.destroyed) return;
-				let head = `HTTP/1.1 ${res.statusCode || 200} ${res.statusMessage || 'OK'}\r\n`;
-				for (let i = 0; i < res.rawHeaders.length; i += 2) {
-					const k = res.rawHeaders[i], v = res.rawHeaders[i + 1];
-					if (/^transfer-encoding$/i.test(k) && /chunked/i.test(v)) continue;
-					if (/^connection$/i.test(k)) continue;
-					head += `${k}: ${v}\r\n`;
-				}
-				const chunks = [];
-				res.on('data', (c) => chunks.push(c));
-				res.on('end', () => {
+				const base = new URL(await effectiveServerUrl(attempt > 0));
+				const sub = parsed.pathname.replace(/^\/+/, '');
+				const target = new URL(`__oc_cloud/vscode-http/${sub}`, base.href.endsWith('/') ? base.href : base.href + '/');
+				if (parsed.query) target.search = '?' + parsed.query;
+				const isTls = target.protocol === 'https:';
+				const mod = isTls ? https : http;
+				try {
+					const upstream = await new Promise((resolve, reject) => {
+						const req = mod.request({
+							hostname: target.hostname,
+							port: target.port || (isTls ? 443 : 80),
+							path: target.pathname + target.search,
+							method: parsed.method,
+							headers: outHeaders,
+							...(isTls ? { rejectUnauthorized: !allowInsecureTls } : {})
+						}, (res) => {
+							const chunks = [];
+							res.on('data', (c) => chunks.push(c));
+							res.on('end', () => resolve({ res, body: Buffer.concat(chunks) }));
+							res.on('error', reject);
+						});
+						req.on('error', reject);
+						if (fullReqBody && fullReqBody.length) req.write(fullReqBody);
+						req.end();
+					});
 					if (sock.destroyed) return;
-					const body = Buffer.concat(chunks);
+					const { res, body } = upstream;
+					let head = `HTTP/1.1 ${res.statusCode || 200} ${res.statusMessage || 'OK'}\r\n`;
+					for (let i = 0; i < res.rawHeaders.length; i += 2) {
+						const k = res.rawHeaders[i], v = res.rawHeaders[i + 1];
+						if (/^transfer-encoding$/i.test(k) && /chunked/i.test(v)) continue;
+						if (/^connection$/i.test(k)) continue;
+						head += `${k}: ${v}\r\n`;
+					}
 					if (!/^content-length:/im.test(head)) head += `Content-Length: ${body.length}\r\n`;
 					head += 'Connection: close\r\n\r\n';
 					sock.write(head);
 					sock.end(body);
-				});
-			});
-			req.on('error', (err) => {
-				log(`[cloud-tunnel] HTTP proxy error: ${err.message}`);
+					lastHttpErr = null;
+					break;
+				} catch (err) {
+					lastHttpErr = err;
+					if (attempt >= retryWaits.length || !isTransientTunnelError(err)) break;
+					await new Promise((r) => setTimeout(r, retryWaits[attempt]));
+				}
+			}
+			if (lastHttpErr) {
+				log(`[cloud-tunnel] HTTP proxy error: ${lastHttpErr.message}`);
 				try { sock.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n'); } catch { }
-			});
-			if (initialRest && initialRest.length) req.write(initialRest);
-			const contentLen = Number(parsed.headers['content-length'] || 0);
-			if (contentLen > (initialRest ? initialRest.length : 0)) {
-				let received = initialRest ? initialRest.length : 0;
-				sock.on('data', (c) => {
-					req.write(c);
-					received += c.length;
-					if (received >= contentLen) req.end();
-				});
-			} else {
-				req.end();
 			}
 		} catch (err) {
 			log(`[cloud-tunnel] HTTP bridge error: ${err.message}`);

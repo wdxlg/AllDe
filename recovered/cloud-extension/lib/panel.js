@@ -1431,6 +1431,7 @@ function createPanelController(vscode, handlers) {
 
 	return {
 		show,
+		isOpen: () => !!panel,
 		post,
 		updateState: (payload) => post({ type: 'state', payload }),
 		notify: (kind, text) => post({ type: 'notice', kind, text }),
