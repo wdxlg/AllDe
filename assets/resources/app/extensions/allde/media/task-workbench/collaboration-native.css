@@ -1030,13 +1030,20 @@ html body.tc-body.oc-rd #page-canvas .cv-card:hover { border-color: color-mix(in
    成员：Master-Detail 常驻主从双栏 + Bento 分组详情编辑器
    ===================================================================== */
 html body.tc-body.oc-rd #page-members:not([hidden]) {
+  position: fixed;
+  top: 38px;
+  right: 0;
+  bottom: 0;
+  width: min(960px, calc(100vw - 48px));
+  z-index: 90;
   display: flex;
-  flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-  position: relative;
   overflow: hidden;
   background: var(--ad-bg-canvas, var(--vscode-editor-background));
+  border-left: 1px solid var(--ad-line-hover, var(--vscode-editorWidget-border, rgba(128, 128, 128, .35)));
+  box-shadow: -8px 0 28px rgba(0, 0, 0, .32);
+  animation: tc-sheet-in 150ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 /* 左侧主列表栏 */
@@ -2226,10 +2233,15 @@ html body.tc-body .tc-menu-act.danger:not(:disabled):hover, html body.tc-body .t
 html body.tc-body .tc-menu-act.armed { background: var(--vscode-inputValidation-errorBackground, rgba(90,29,29,.6)); }
 html body.tc-body .tc-menu-item .tc-menu-label { flex: 1 1 auto; }
 html body.tc-body .tc-menu-rename { flex: 1 1 auto; min-width: 120px; height: 22px; box-sizing: border-box; padding: 0 6px; font: inherit; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--ad-line-hover, rgba(255,255,255,.22)); border-radius: 5px; outline: none; }
-html body.tc-body .tc-team-gear { display: none !important; }
-
-/* collab-noteamroot-20261126: 页头不再有团队工作区 / 新建按钮（新建团队在下拉里） */
-html body.tc-body .tc-head #cv-proj-path, html body.tc-body.oc-rd .tc-head .cv-proj-path, html body.tc-body .tc-head #add-workspace, html body.tc-body.oc-rd .tc-head #add-workspace, html body.tc-body .tc-head #tc-team-gear { display: none !important; }
+html body.tc-body .tc-head #cv-proj-path, html body.tc-body.oc-rd .tc-head .cv-proj-path { display: none !important; }
+html body.tc-body .tc-head #add-workspace, html body.tc-body.oc-rd .tc-head #add-workspace, html body.tc-body .tc-head #tc-team-gear, html body.tc-body.oc-rd .tc-head #tc-team-gear {
+  display: inline-flex !important; align-items: center; justify-content: center;
+  width: 26px; height: 26px; min-width: 26px; padding: 0; border: 0; border-radius: var(--ad-radius-s, 6px);
+  background: transparent; color: var(--vscode-icon-foreground, var(--vscode-foreground)); cursor: pointer;
+}
+html body.tc-body .tc-head #add-workspace:hover, html body.tc-body .tc-head #tc-team-gear:hover {
+  background: var(--ad-bg-hover, var(--vscode-toolbar-hoverBackground));
+}
 
 /* collab-norulesclear-20261126: 聊天标题栏去掉「规则」「清空」 */
 html body.tc-body #tc-rules, html body.tc-body #tc-clear, html body.tc-body #tc-rules-box { display: none !important; }
@@ -2669,5 +2681,237 @@ html body.tc-body #page-chat .tc-ax-body > :first-child { margin-top: 0; }
 html body.tc-body #page-chat .tc-ax-body > :last-child { margin-bottom: 0; }
 
 /* allde-canvas-drag-perf-20261221 */
-html body.tc-body.oc-rd #page-canvas :is(.tc-panning, .tc-node-dragging) :is(#cv-world, .tc-wlayer) { will-change: transform; }
-html body.tc-body.oc-rd #page-canvas :is(.tc-panning, .tc-node-dragging) :is(.cv-card, .cv-browser) { transition: none !important; box-shadow: none !important; }
+html body.tc-body.oc-rd #page-canvas :is(.tc-panning, .tc-node-dragging) :is(.tc-wlayer) { will-change: transform; }
+
+/* =====================================================================
+   split-workbench-20261221: 同屏协同工作台 + 可拖拽分割条 + 成员库滑出抽屉
+   + 迁入原 JS 内联 <style> 样式（零内联样式注入、零 2 像素小圆角）
+   ===================================================================== */
+html body.tc-body .tc-layout-seg {
+  display: inline-flex; align-items: center; gap: 2px; padding: 2px; margin-left: 4px;
+  border-radius: var(--ad-radius-s, 6px);
+  background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent);
+  border: 1px solid var(--ad-line-subtle, rgba(128, 128, 128, .22));
+  flex: none;
+}
+html body.tc-body .tc-layout-seg[hidden] { display: none !important; }
+html body.tc-body .tc-layout-seg > button {
+  position: relative; display: inline-flex; align-items: center; gap: 4px;
+  height: 22px; padding: 0 9px; border: 0; border-radius: 4px;
+  background: transparent; color: var(--vscode-descriptionForeground);
+  font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap;
+  transition: background 120ms ease, color 120ms ease;
+}
+html body.tc-body .tc-layout-seg > button:hover {
+  color: var(--vscode-foreground);
+  background: var(--ad-bg-hover, var(--vscode-toolbar-hoverBackground));
+}
+html body.tc-body .tc-layout-seg > button[aria-pressed="true"] {
+  color: var(--vscode-foreground);
+  background: var(--ad-bg-selected, var(--vscode-editorWidget-background, rgba(128, 128, 128, .22)));
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .18);
+  font-weight: 500;
+}
+html body.tc-body .tc-head-members {
+  display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px;
+  border-radius: var(--ad-radius-s, 6px); font-size: 12px; flex: none; white-space: nowrap;
+}
+html body.tc-body .tc-head-mcount {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 16px; height: 15px; padding: 0 4px; border-radius: 999px;
+  font-size: 10.5px; font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--vscode-foreground) 12%, transparent);
+  color: var(--vscode-foreground);
+}
+html body.tc-body .tc-head-mcount[hidden] { display: none !important; }
+
+html body.tc-body .tc-workbench {
+  display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; width: 100%; height: 100%;
+  overflow: hidden; position: relative;
+}
+html body.tc-body .tc-workbench[hidden] { display: none !important; }
+html body.tc-body .tc-workbench > #page-canvas {
+  display: flex; flex: 1 1 56%; min-width: 240px; min-height: 0; position: relative; overflow: hidden;
+}
+html body.tc-body .tc-workbench > #page-canvas > .cv-center,
+html body.tc-body .tc-workbench > #page-canvas .tc-stage,
+html body.tc-body .tc-workbench > #page-canvas .tc-scroll {
+  display: flex; flex: 1 1 auto; width: 100%; height: 100%; min-width: 0; min-height: 0; position: relative;
+}
+html body.tc-body.oc-rd .tc-workbench > #page-chat {
+  display: flex; flex: 0 0 var(--tc-chat-w, 44%); min-width: 300px; max-width: calc(100% - 240px);
+  min-height: 0; position: relative; overflow: hidden;
+  background: var(--vscode-editor-background);
+}
+html body.tc-body.oc-rd .tc-workbench[data-layout="canvas"] > #page-canvas { flex: 1 1 100%; min-width: 0; }
+html body.tc-body.oc-rd .tc-workbench[data-layout="canvas"] > #page-chat,
+html body.tc-body.oc-rd .tc-workbench[data-layout="canvas"] > #tc-split-sash { display: none !important; }
+html body.tc-body.oc-rd .tc-workbench[data-layout="chat"] > #page-canvas,
+html body.tc-body.oc-rd .tc-workbench[data-layout="chat"] > #tc-split-sash { display: none !important; }
+html body.tc-body.oc-rd .tc-workbench[data-layout="chat"] > #page-chat {
+  flex: 1 1 100% !important; max-width: none !important; min-width: 0;
+}
+html body.tc-body .tc-split-sash {
+  flex: 0 0 5px; position: relative; cursor: col-resize; z-index: 12;
+  background: var(--ad-line-subtle, var(--vscode-panel-border, rgba(128, 128, 128, .22)));
+  background-clip: content-box; padding: 0 2px;
+  transition: background-color 120ms ease;
+}
+html body.tc-body .tc-split-sash::before {
+  content: ''; position: absolute; inset: 0 -2px;
+}
+html body.tc-body .tc-split-sash:hover,
+html body.tc-body .tc-split-sash.dragging {
+  background-color: var(--ad-accent, var(--vscode-focusBorder, #0078d4));
+}
+html body.tc-body.tc-resizing { cursor: col-resize !important; user-select: none !important; }
+html body.tc-body.tc-resizing * { pointer-events: none !important; }
+html body.tc-body.tc-resizing #tc-split-sash { pointer-events: auto !important; }
+
+/* 同屏模式下右侧聊天较窄时，会话侧栏自动收成紧凑条，保证消息列宽敞 */
+html body.tc-body .tc-workbench[data-layout="split"] #page-chat.is-narrow .tc-convs {
+  width: 44px; flex: 0 0 44px;
+}
+html body.tc-body .tc-workbench[data-layout="split"] #page-chat.is-narrow :is(.tc-conv-text, .tc-conv-sep, .tc-convs-head) {
+  display: none;
+}
+html body.tc-body .tc-workbench[data-layout="split"] #page-chat.is-narrow .tc-conv-list {
+  padding: 6px 4px; align-items: center;
+}
+html body.tc-body .tc-workbench[data-layout="split"] #page-chat.is-narrow .tc-conv {
+  width: 36px; height: 32px; padding: 0; justify-content: center;
+}
+html body.tc-body .tc-workbench[data-layout="split"] #page-chat.is-narrow .tc-conv.tc-conv-noav > .tc-av-wrap {
+  display: inline-flex;
+}
+html body.tc-body .tc-workbench[data-layout="split"] #page-chat.is-narrow .tc-conv.tc-conv-noav {
+  padding-left: 0;
+}
+
+/* 成员库滑出抽屉（保留内部 Master-Detail Bento 双栏布局） */
+html body.tc-body .tc-members-backdrop {
+  position: fixed; inset: 38px 0 0 0; z-index: 88;
+  background: rgba(0, 0, 0, .38);
+  animation: tc-fade-in 120ms ease-out;
+}
+html body.tc-body .tc-members-backdrop[hidden] { display: none !important; }
+@keyframes tc-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes tc-sheet-in { from { transform: translateX(20px); opacity: .7; } to { transform: translateX(0); opacity: 1; } }
+
+/* UnifiedCanvas 浮动工具栏主操作按钮（＋ 成员） */
+html body.tc-body #page-canvas .cv-zoombar .cv-tbtn-primary {
+  display: inline-flex; align-items: center; gap: 4px;
+  height: 24px; padding: 0 10px; border: 0; border-radius: var(--ad-radius-s, 6px);
+  background: var(--vscode-button-background); color: var(--vscode-button-foreground);
+  font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap;
+}
+html body.tc-body #page-canvas .cv-zoombar .cv-tbtn-primary:hover {
+  background: var(--vscode-button-hoverBackground);
+}
+
+/* 迁入：子代理会话树 */
+html body.tc-body .tc-conv.tc-conv-sub { padding-left: 30px; position: relative; }
+html body.tc-body .tc-conv.tc-conv-sub::before {
+  content: ""; position: absolute; left: 18px; top: 0; bottom: 50%; width: 8px;
+  border-left: 1px solid var(--vscode-panel-border, #5556);
+  border-bottom: 1px solid var(--vscode-panel-border, #5556);
+  border-bottom-left-radius: 4px;
+}
+html body.tc-body .tc-conv.tc-conv-sub .tc-av-wrap { transform: scale(.8); }
+html body.tc-body .tc-conv-sub .tc-conv-title { font-size: 12px; }
+html body.tc-body .tc-sub-tag { font-size: 11px; opacity: .7; margin-left: 6px; }
+html body.tc-body .tc-msg-head strong.tc-sub-link { cursor: pointer; text-decoration: underline dotted; }
+html body.tc-body .tc-pill-node { cursor: pointer; }
+
+/* 迁入：回复顶部任务卡 (.tc-rt) */
+html body.tc-body .tc-rt { margin: 2px 0 6px; border: 1px solid var(--vscode-widget-border, rgba(128,128,128,.28)); border-radius: var(--ad-radius-s, 6px); background: var(--vscode-editorWidget-background, #252526); overflow: hidden; max-width: 100%; }
+html body.tc-body .tc-rt.is-awaiting { border-color: color-mix(in srgb, #e68214 50%, var(--vscode-widget-border, rgba(128,128,128,.28))); }
+html body.tc-body .tc-rt-head { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; cursor: pointer; user-select: none; font-size: 12px; color: var(--vscode-foreground); }
+html body.tc-body .tc-rt-head:hover { background: var(--vscode-list-hoverBackground, rgba(90,93,94,.18)); }
+html body.tc-body .tc-rt-head:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+html body.tc-body .tc-rt-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #e2b93d; }
+html body.tc-body .tc-rt.is-running .tc-rt-dot { animation: tc-rt-pulse 1.2s ease-in-out infinite; }
+html body.tc-body .tc-rt.is-awaiting .tc-rt-dot { background: #e68214; }
+html body.tc-body .tc-rt.is-done .tc-rt-dot { background: #3fb950; }
+@keyframes tc-rt-pulse { 50% { opacity: .35; } }
+html body.tc-body .tc-rt-tag { flex: none; font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 4px; font-weight: 600; color: #e2b93d; background: color-mix(in srgb, #e2b93d 14%, transparent); }
+html body.tc-body .tc-rt.is-awaiting .tc-rt-tag { color: #e68214; background: color-mix(in srgb, #e68214 16%, transparent); }
+html body.tc-body .tc-rt.is-done .tc-rt-tag { color: #3fb950; background: color-mix(in srgb, #3fb950 14%, transparent); }
+html body.tc-body .tc-rt-cur { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html body.tc-body .tc-rt-track { flex: none; width: 40px; height: 3px; border-radius: 999px; background: color-mix(in srgb, var(--vscode-foreground) 16%, transparent); overflow: hidden; }
+html body.tc-body .tc-rt-fill { display: block; height: 100%; background: #e2b93d; }
+html body.tc-body .tc-rt.is-awaiting .tc-rt-fill { background: #e68214; }
+html body.tc-body .tc-rt.is-done .tc-rt-fill { background: #3fb950; }
+html body.tc-body .tc-rt-count { flex: none; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--vscode-descriptionForeground); }
+html body.tc-body .tc-rt-chev { flex: none; width: 10px; height: 10px; color: var(--vscode-descriptionForeground); transition: transform .14s; }
+html body.tc-body .tc-rt.open .tc-rt-chev { transform: rotate(180deg); }
+html body.tc-body .tc-rt-body { display: none; max-height: 240px; overflow-x: hidden; overflow-y: auto; padding: 4px 6px 6px; border-top: 1px solid var(--vscode-widget-border, rgba(128,128,128,.22)); }
+html body.tc-body .tc-rt.open .tc-rt-body { display: block; }
+html body.tc-body .tc-rt-title { display: flex; justify-content: space-between; gap: 8px; padding: 2px 4px 4px; font-size: 11px; font-weight: 600; color: var(--vscode-descriptionForeground); }
+html body.tc-body .tc-rt-title span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html body.tc-body .tc-rt-item { display: flex; align-items: flex-start; gap: 7px; padding: 3px 4px; border-radius: 4px; font-size: 12px; line-height: 17px; color: var(--vscode-foreground); }
+html body.tc-body .tc-rt-item.s-in_progress { background: color-mix(in srgb, #e2b93d 10%, transparent); }
+html body.tc-body .tc-rt-item.s-completed { color: var(--vscode-descriptionForeground); }
+html body.tc-body .tc-rt-ic { flex: none; width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; border: 1.5px solid var(--vscode-descriptionForeground); }
+html body.tc-body .tc-rt-item.s-completed .tc-rt-ic { background: #3fb950; border-color: #3fb950; }
+html body.tc-body .tc-rt-item.s-in_progress .tc-rt-ic { border-color: #e2b93d; background: color-mix(in srgb, #e2b93d 45%, transparent); }
+html body.tc-body .tc-rt-item.s-blocked .tc-rt-ic { border-color: #e68214; background: #e68214; }
+html body.tc-body .tc-rt-label { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+
+/* 迁入：文件附件胶囊 (.tc-file-chip) */
+html body.tc-body .tc-file-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 260px; height: 22px; padding: 0 7px 0 4px; margin: 2px 4px 2px 0; border-radius: 4px; border: 1px solid var(--vscode-chat-requestBorder, var(--vscode-widget-border, rgba(128,128,128,.28))); background: transparent; font-family: inherit; font-size: 12px; line-height: 20px; cursor: pointer; vertical-align: middle; box-sizing: border-box; overflow: hidden; text-decoration: none !important; color: var(--vscode-foreground) !important; white-space: nowrap; transition: border-color .11s ease, background .11s ease; }
+html body.tc-body .tc-file-chip:hover { background: var(--vscode-toolbar-hoverBackground, rgba(90,93,94,.31)); }
+html body.tc-body .tc-file-chip:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+html body.tc-body .tc-file-chip.is-pasted { color: var(--vscode-charts-yellow, #d6ae54) !important; }
+html body.tc-body .tc-file-ic { flex: none; display: inline-flex; color: var(--vscode-symbolIcon-fileForeground, var(--vscode-descriptionForeground)); }
+html body.tc-body .tc-file-ic.img { color: #a074c4; }
+html body.tc-body .tc-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vscode-foreground); }
+html body.tc-body #tc-attach-list .tc-attach-chip.tc-file-chip { width: auto; max-width: 240px; padding: 0 6px 0 2px; background: transparent; }
+html body.tc-body #tc-attach-list .tc-file-chip .tc-attach-x { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--vscode-foreground); opacity: .8; cursor: pointer; }
+html body.tc-body #tc-attach-list .tc-file-chip .tc-attach-x:hover { opacity: 1; background: var(--vscode-toolbar-hoverBackground, rgba(90,93,94,.31)); }
+html body.tc-body details.tc-att-body { margin: 2px 0 6px; }
+html body.tc-body details.tc-att-body > summary { cursor: pointer; font-size: 11px; color: var(--vscode-descriptionForeground); list-style: none; padding: 1px 2px; }
+html body.tc-body details.tc-att-body > summary::-webkit-details-marker { display: none; }
+html body.tc-body details.tc-att-body > summary::before { content: '▸ '; }
+html body.tc-body details.tc-att-body[open] > summary::before { content: '▾ '; }
+
+/* 迁入：添加上下文弹窗 (.tcx) */
+html body.tc-body .tcx { position: absolute; left: 8px; bottom: calc(100% + 4px); width: min(440px, calc(100% - 16px)); max-height: min(420px, 70vh); display: flex; flex-direction: column; z-index: 60; font-size: 13px; color: var(--vscode-quickInput-foreground, var(--vscode-foreground)); background: var(--ad-bg-menu, var(--vscode-quickInput-background, var(--vscode-editorWidget-background))); border: 1px solid var(--ad-line-hover, rgba(255,255,255,.18)); border-radius: var(--ad-radius-m, 8px); box-shadow: var(--ad-shadow-menu, 0 8px 24px rgba(0,0,0,.4)); overflow: hidden; }
+html body.tc-body .tcx .ci { flex: none; width: 16px; height: 16px; }
+html body.tc-body .tcx .top { padding: 8px 8px 6px; flex: none; }
+html body.tc-body .tcx .sb { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px; background: var(--ad-bg-input, var(--vscode-input-background)); color: var(--vscode-input-foreground); border: 1px solid var(--ad-line-rest, transparent); border-radius: var(--ad-radius-s, 6px); transition: border-color 80ms ease-out; }
+html body.tc-body .tcx .sb:hover, html body.tc-body .tcx .sb:focus-within { border-color: var(--ad-line-hover, rgba(255,255,255,.18)); }
+html body.tc-body .tcx .sb .ci { opacity: .75; }
+html body.tc-body .tcx .sb input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; padding: 0; }
+html body.tc-body .tcx .sb input::placeholder { color: var(--vscode-input-placeholderForeground); }
+html body.tc-body .tcx .list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 4px 4px; outline: none; }
+html body.tc-body .tcx .gh { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; margin-top: 4px; color: var(--vscode-pickerGroup-foreground, var(--vscode-descriptionForeground)); font-size: 11px; font-weight: 600; border-top: 1px solid var(--vscode-pickerGroup-border, transparent); }
+html body.tc-body .tcx .gh:first-child { border-top: 0; margin-top: 0; }
+html body.tc-body .tcx .gh .ci { width: 14px; height: 14px; }
+html body.tc-body .tcx .gh .cnt { margin-left: auto; font-weight: 400; opacity: .8; }
+html body.tc-body .tcx .row { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 8px; border-radius: var(--ad-radius-s, 6px); cursor: pointer; white-space: nowrap; }
+html body.tc-body .tcx .row:hover { background: var(--ad-bg-hover, var(--vscode-list-hoverBackground)); }
+html body.tc-body .tcx .row.act { background: var(--ad-bg-selected, var(--vscode-list-activeSelectionBackground)); color: var(--vscode-foreground); }
+html body.tc-body .tcx .row .nm { overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
+html body.tc-body .tcx .row .ds { overflow: hidden; text-overflow: ellipsis; flex: 1 1 0; min-width: 0; opacity: .7; font-size: 12px; }
+html body.tc-body .tcx .row .tg { flex: none; font-size: 11px; opacity: .7; }
+html body.tc-body .tcx .ck { width: 16px; height: 16px; flex: none; border-radius: 4px; border: 1px solid var(--ad-line-hover, rgba(128,128,128,.5)); background: var(--vscode-checkbox-background, transparent); display: inline-flex; align-items: center; justify-content: center; }
+html body.tc-body .tcx .ck .ci { width: 14px; height: 14px; visibility: hidden; }
+html body.tc-body .tcx .row.on .ck .ci { visibility: visible; }
+html body.tc-body .tcx .row.on .ck { border-color: var(--vscode-button-background); }
+html body.tc-body .tcx .ck.none { border-color: transparent; background: transparent; }
+html body.tc-body .tcx .err { color: var(--vscode-problemsErrorIcon-foreground, var(--vscode-editorError-foreground)); }
+html body.tc-body .tcx .wrn { color: var(--vscode-problemsWarningIcon-foreground, var(--vscode-editorWarning-foreground)); }
+html body.tc-body .tcx .row.act .err, html body.tc-body .tcx .row.act .wrn { color: inherit; }
+html body.tc-body .tcx .hint { padding: 2px 10px 4px 32px; font-size: 12px; opacity: .6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html body.tc-body .tcx .empty { padding: 14px 10px; opacity: .7; text-align: center; }
+html body.tc-body .tcx .ft { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-top: 1px solid var(--ad-line-subtle, rgba(128,128,128,.25)); font-size: 12px; }
+html body.tc-body .tcx .ft .c { flex: 1; opacity: .75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html body.tc-body .tcx button { font: inherit; font-size: 12px; height: 26px; padding: 0 12px; border-radius: var(--ad-radius-s, 6px); cursor: pointer; border: 1px solid transparent; background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+html body.tc-body .tcx button:hover { background: var(--vscode-button-hoverBackground); }
+html body.tc-body .tcx button:disabled { opacity: .5; cursor: default; }
+
+/* 成员抽屉内「＋ 成员」和团队设置弹层补充 */
+html body.tc-body .tc-teampop { z-index: 2500; }
+html body.tc-body .tc-voice-btn.oc-unavailable { opacity: .45; cursor: not-allowed; }
+html body.tc-body #tc-voice.oc-unavailable { opacity: .45; cursor: not-allowed; }

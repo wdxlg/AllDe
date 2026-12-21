@@ -648,7 +648,7 @@
   /**
    * 渲染与团队协作完全一致的底部居中工具栏内部结构。
    */
-  function buildToolbarDom(toolbarEl, { searchPlaceholder = '找节点或任务  /', searchTitle = '搜索节点或任务（快捷键 /）：不匹配的节点变淡，回车定位下一个，Esc 清空' } = {}) {
+  function buildToolbarDom(toolbarEl, { searchPlaceholder = '找节点或任务  /', searchTitle = '搜索节点或任务（快捷键 /）：不匹配的节点变淡，回车定位下一个，Esc 清空', primaryButton = null } = {}) {
     toolbarEl.classList.add('cv-zoombar');
     toolbarEl.setAttribute('role', 'toolbar');
     toolbarEl.replaceChildren();
@@ -697,7 +697,17 @@
     arrangeGroup.append(autoBtn, focusBtn);
 
     toolbarEl.append(findWrap, el('span', null, 'cv-sep'), zoomGroup, el('span', null, 'cv-sep'), arrangeGroup);
-    return { searchInput, zoomOut, zoomPct, zoomIn, fitBtn, autoBtn, focusBtn };
+    let actionBtn = null;
+    if (primaryButton && primaryButton.label) {
+      const actGroup = el('div', null, 'cv-tgroup');
+      actionBtn = el('button', primaryButton.label, 'cv-tbtn-primary');
+      actionBtn.type = 'button';
+      if (primaryButton.title) actionBtn.title = primaryButton.title;
+      actionBtn.onclick = ev => primaryButton.onClick?.(actionBtn, ev);
+      actGroup.append(actionBtn);
+      toolbarEl.append(el('span', null, 'cv-sep'), actGroup);
+    }
+    return { searchInput, zoomOut, zoomPct, zoomIn, fitBtn, autoBtn, focusBtn, actionBtn };
   }
 
   /**
@@ -1001,7 +1011,8 @@
 
     const toolbarEl = el('div', null, 'cv-zoombar' + (adapter.liteStage ? ' is-lite' : ''));
     const tb = buildToolbarDom(toolbarEl, {
-      searchPlaceholder: adapter.searchPlaceholder || '找节点或任务  /'
+      searchPlaceholder: adapter.searchPlaceholder || '找节点或任务  /',
+      primaryButton: adapter.primaryToolbarButton || null
     });
 
     stageEl.append(chipsEl, svgEl, wLayer, toolbarEl, minimapEl);
@@ -1095,9 +1106,22 @@
       return Number.isFinite(w) ? Math.max(NOTE_MIN_W, Math.min(NOTE_MAX_W, Math.round(w))) : NOTE_DEFAULT_W;
     };
 
+    const baseKeyOf = k => String(k || '').split('~')[0];
+    const resolveFeedNodeKey = (rawKey, posMap) => {
+      if (!rawKey) return null;
+      if (posMap[rawKey]) return rawKey;
+      const bk = baseKeyOf(rawKey);
+      return Object.keys(posMap).find(k => baseKeyOf(k) === bk) || null;
+    };
+    const feedMatchesTarget = (f, id, posMap) => f.to === id || (!posMap[f.to] && resolveFeedNodeKey(f.to, posMap) === id);
+
     function portRowsFor(id) {
       const order = pcat().order || [];
-      const have = new Set(feedsOf().filter(f => f.to === id).map(f => f.port));
+      const saved = adapter.getPositions?.() || {};
+      const nodeIds = new Set((adapter.getNodes() || []).map(n => n.id));
+      const hasExact = k => Boolean(localPos[k] || saved[k] || nodeIds.has(k));
+      const firstMatch = bk => (adapter.getNodes() || []).find(n => (n.baseId || baseKeyOf(n.id)) === bk)?.id;
+      const have = new Set(feedsOf().filter(f => f.to === id || (!hasExact(f.to) && firstMatch(baseKeyOf(f.to)) === id)).map(f => f.port));
       return order.filter(p => have.has(p));
     }
     const portRowsH = id => {
@@ -1736,7 +1760,7 @@
         effectiveModel: node.effectiveModel || rawNode.model || null,
         showReadOnly: Boolean(adapter.showReadOnlyInMore),
         readOnlyLockedReason: adapter.getReadOnlyLockedReason?.(rawNode) || '',
-        showMaxParallel: false,
+        showMaxParallel: Boolean(adapter.showMaxParallelInMore),
         onPickModel: adapter.pickModelAt,
         onModelConfig: adapter.modelConfigAt,
         onError: msg => adapter.toast?.(msg, true)
@@ -2042,14 +2066,16 @@
     function feedLabel(f) {
       const prov = providersOf()[f.from];
       if (prov) return prov.name;
-      const src = (adapter.getNodes() || []).find(n => n.id === f.from);
+      const nodes = adapter.getNodes() || [];
+      const src = nodes.find(n => n.id === f.from) || nodes.find(n => (n.baseId || baseKeyOf(n.id)) === baseKeyOf(f.from));
       return (src?.name || '节点') + '的' + (f.out === 'conclusion' ? '结论' : '产物');
     }
 
     function feedEnds(f, pos, ppos) {
-      const to = pos[f.to];
+      const toKey = resolveFeedNodeKey(f.to, pos);
+      const to = toKey ? pos[toKey] : null;
       if (!to) return null;
-      const ry = rowY(f.to, f.port);
+      const ry = rowY(toKey, f.port);
       if (ry == null) return null;
       const b = { x: to.x, y: to.y + ry };
       if (providersOf()[f.from]) {
@@ -2057,7 +2083,8 @@
         if (!p) return null;
         return { a: { x: p.x + PW, y: p.y + (isCollapsed(f.from) ? 12 : P_OUT_Y) }, b };
       }
-      const src = pos[f.from];
+      const fromKey = resolveFeedNodeKey(f.from, pos);
+      const src = fromKey ? pos[fromKey] : null;
       if (!src) return null;
       const op = OUT_PORTS.find(o => o.out === f.out) || OUT_PORTS[0];
       return { a: { x: src.x + NODE_W, y: src.y + (src.c ? TITLE_H / 2 : op.y) }, b };
@@ -2569,7 +2596,7 @@
           const pts = el('div', null, 'tc-nprev-ports');
           pts.append(el('span', '● 上级　● 协作'), el('span', '下级 ●　协作 ●'));
           card.append(pts);
-          prev.append(card, el('div', pendingWire ? '选中后立即与该节点建立连线。' : '回车定位并选中画布上的该节点。', 'tc-nprev-note'));
+          prev.append(card, el('div', x.noteText || (pendingWire ? '选中后立即与该节点建立连线。' : '回车定位并选中画布上的该节点。'), 'tc-nprev-note'));
         } else if (x.kind === 'node') {
           const h = el('div', null, 'tc-nprev-head tc-nprev-nodehead');
           h.style.setProperty('--tag', x.color);
@@ -2627,6 +2654,26 @@
               adapter.onSelectionChange?.([n.id]);
               animView(centerSelection);
               draw();
+            }
+          });
+        }
+        const extraPlaceable = adapter.getPlaceableEntries?.(pendingWire, searchState.at) || [];
+        for (const item of extraPlaceable) {
+          entries.push({
+            kind: 'member',
+            key: item.key || item.name,
+            name: item.name,
+            color: item.color,
+            roleText: item.roleText || '',
+            modelText: item.modelText || '',
+            sub: item.sub || '',
+            tag: item.tag || primaryTabLabel,
+            noteText: item.noteText || '',
+            hint: item.hint || '',
+            run: () => {
+              const s = searchState;
+              closeMenus();
+              if (s) void item.onPick?.(s.at, s.wire || null);
             }
           });
         }
@@ -2690,12 +2737,12 @@
           list.append(el('div', q ? `没有匹配「${q}」的节点` : '暂无可匹配节点', 'tc-search-empty'));
         }
         if (searchState.cat !== 'node' && adapter.canAddNode?.() && adapter.onAddNode) {
-          const newRow = el('div', '＋ 新建工作节点…', 'tc-search-item tc-search-new tc-nsearch-item');
+          const newRow = el('div', adapter.newNodeLabel || '＋ 新建工作节点…', 'tc-search-item tc-search-new tc-nsearch-item');
           const idx = searchState.rows.length;
           const run = () => {
             const s = searchState;
             closeMenus();
-            if (s) adapter.onAddNode(s.wire?.id || null, s.at);
+            if (s) adapter.onAddNode(s.wire?.id || null, s.at, s.wire || null);
           };
           newRow.addEventListener('mousedown', ev => ev.preventDefault());
           newRow.addEventListener('mouseenter', () => { searchState.index = idx; syncActive(); });
@@ -2758,7 +2805,9 @@
         arr.push(ch);
       }
       for (const f of feeds) {
-        if (movedSet && !movedSet.has(f.from) && !movedSet.has(f.to)) continue;
+        const fk = resolveFeedNodeKey(f.from, pos) || f.from;
+        const tk = resolveFeedNodeKey(f.to, pos) || f.to;
+        if (movedSet && !movedSet.has(f.from) && !movedSet.has(f.to) && !movedSet.has(fk) && !movedSet.has(tk)) continue;
         const els = byFid.get(f.id);
         if (!els || !els.length) continue;
         const ends = feedEnds(f, pos, ppos);
@@ -3480,15 +3529,15 @@
           },
           outPorts: {
             show: true,
-            artifactLinked: feedsOf().some(f => f.from === n.id && f.out === 'artifact'),
-            conclusionLinked: feedsOf().some(f => f.from === n.id && f.out === 'conclusion'),
+            artifactLinked: feedsOf().some(f => (f.from === n.id || (!pos[f.from] && resolveFeedNodeKey(f.from, pos) === n.id)) && f.out === 'artifact'),
+            conclusionLinked: feedsOf().some(f => (f.from === n.id || (!pos[f.from] && resolveFeedNodeKey(f.from, pos) === n.id)) && f.out === 'conclusion'),
             activeOut: fwire && fwire.from === n.id ? fwire.out : null,
             onOutPortDown: (o, ev) => fwireStart({ from: n.id, out: o.out, port: 'knowledge', a: { x: NODE_W, y: o.y }, owner: n.id }, ev)
           },
           portRows: {
             rows,
             catalogPorts: pcat().ports || {},
-            feeds: feedsOf().filter(f => f.to === n.id),
+            feeds: feedsOf().filter(f => feedMatchesTarget(f, n.id, pos)),
             selectedFeedId: selectedFeed,
             feedLabel,
             onSelectFeed: fid => { selectedFeed = selectedFeed === fid ? null : fid; selectedEdge = null; selection.clear(); draw(); },
@@ -3848,7 +3897,7 @@
         };
       });
       showMenu(cx, cy, [
-        ...(adapter.onAddNode ? [{ label: '添加节点…', disabled: !adapter.canAddNode?.(), run: () => adapter.onAddNode(null, at) }] : []),
+        ...(adapter.onAddNode ? [{ label: adapter.addNodeMenuLabel || '添加节点…', disabled: !adapter.canAddNode?.(), run: () => adapter.onAddNode(null, at, null) }] : []),
         ...(provItems.length ? [{ label: '添加接口节点', sub: () => provItems }] : []),
         ...(!adapter.liteStage ? [
           { label: '搜索或添加节点…', key: '双击', run: () => openAddPop(cx, cy, at) },

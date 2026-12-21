@@ -384,8 +384,7 @@ test('Unified frontend parity: both Collaboration and Blueprint load unified-can
   assert.ok(collabHtml.includes('href="unified-canvas.css"') && collabHtml.includes('src="unified-canvas.js"'));
   assert.ok(workflowsHtml.includes('href="unified-canvas.css"') && workflowsHtml.includes('src="unified-canvas.js"'), 'Blueprint must share unified-canvas.css and unified-canvas.js with Collaboration');
   assert.ok(workflowsHtml.includes('id="bp-proj-tools"') && workflowsHtml.includes('id="bp-save-skill"') && workflowsHtml.includes('id="bp-work-chip"') && workflowsHtml.includes('id="bp-ver-pop"'));
-  assert.ok(collabJs.includes('UC.renderNode('), 'collaboration.js must continue rendering nodes via AllDeUnifiedCanvas.renderNode');
-  assert.ok(collabJs.includes('tc-note-node') && collabJs.includes('tc-note-area') && collabJs.includes('tc-note-resize') && collabJs.includes('新建便签'), 'collaboration.js must support sticky note nodes');
+  assert.ok(collabJs.includes('UC.createGraphStage('), 'collaboration.js must mount the unified graph canvas via AllDeUnifiedCanvas.createGraphStage');
   assert.ok(blueprintJs.includes('UC.createGraphStage(') && blueprintJs.includes('compactNode: true') && blueprintJs.includes('liteStage: true') && blueprintJs.includes('keepSelectedOnClick: true'), 'blueprint.js must mount shared AllDeUnifiedCanvas.createGraphStage in compact lite mode');
   const ucCss = fs.readFileSync(path.join(ROOT, 'assets/resources/app/extensions/allde/media/task-workbench/unified-canvas.css'), 'utf8');
   assert.ok(ucCss.includes('.tc-note-node') && ucCss.includes('.tc-note-area') && ucCss.includes('.tc-note-resize'), 'unified-canvas.css must style sticky note nodes');
