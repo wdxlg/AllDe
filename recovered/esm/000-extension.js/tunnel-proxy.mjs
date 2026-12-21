@@ -388,6 +388,7 @@ export class TunnelProxyManager {
     this.cloudKnownSpeed = new Map();
     this.cloudActiveNode = "";
     this.cloudUsedRecently = 0;
+    this._lastAutoDiscoverAt = 0;
   }
 
   loadState() {
@@ -409,7 +410,7 @@ export class TunnelProxyManager {
       // hark-proxy-per-mode: 每种隧道模式各自的「系统代理 / 直连 / 节点」选择
       perProvider: value.perProvider && typeof value.perProvider === "object" ? value.perProvider : {},
       activeProvider: typeof value.activeProvider === "string" ? value.activeProvider : "",
-      autoDiscoveredOnce: Boolean(value.autoDiscoveredOnce)
+      userClearedSources: Boolean(value.userClearedSources)
     };
   }
 
@@ -782,18 +783,18 @@ export class TunnelProxyManager {
   }
 
   async ensureAutoDiscoveredLocalSource() {
-    if (this.state.sources.length > 0 || this.state.autoDiscoveredOnce || !this.coreAvailable()) return;
+    if (this.state.sources.length > 0 || this.state.userClearedSources || !this.coreAvailable()) return;
+    if (Date.now() - this._lastAutoDiscoverAt < 30000) return;
     if (this._autoDiscovering) return await this._autoDiscovering;
     this._autoDiscovering = (async () => {
+      this._lastAutoDiscoverAt = Date.now();
       const found = discoverRunningLocalProxyClient(this.root);
       if (!found) return;
-      this.state.autoDiscoveredOnce = true;
       try {
         await this.importSpec({ type: found.kind, directory: found.directory, name: found.name });
         this.log(`[cloud-proxy] 已自动同步本机代理客户端节点池：${found.name}`);
       } catch (err) {
         this.log(`[cloud-proxy] 自动同步本机节点池跳过：${err instanceof Error ? err.message : String(err)}`);
-        await this.saveState().catch(() => void 0);
       }
     })().finally(() => { this._autoDiscovering = void 0; });
     await this._autoDiscovering;
@@ -815,6 +816,7 @@ export class TunnelProxyManager {
     const id = source.id;
     await this.writeParts(source, parts);
     this.state.sources.push(source);
+    this.state.userClearedSources = false;
     this.invalidateCloudWinners();
     await this.saveState();
     try {
@@ -853,6 +855,7 @@ export class TunnelProxyManager {
     const source = this.state.sources.find((s) => s.id === id);
     this.state.sources = this.state.sources.filter((s) => s.id !== id);
     if (this.state.sources.length === before) throw new Error("没有这个节点来源。");
+    if (!this.state.sources.length) this.state.userClearedSources = true;
     await this.removeParts(source);
     this.invalidateCloudWinners();
     const remaining = new Set();
@@ -956,7 +959,7 @@ export class TunnelProxyManager {
 
   /** 云服务器面板状态快照：不触发全量网络测速，若本机运行着 v2rayN / Clash 且尚未导入则自动同步节点池。 */
   async getCloudProxyStatus(input = {}) {
-    if (!this.state.sources.length && !this.state.autoDiscoveredOnce) {
+    if (!this.state.sources.length && !this.state.userClearedSources) {
       await this.ensureAutoDiscoveredLocalSource();
     }
     const sourcesCount = this.state.sources.length;
@@ -991,7 +994,7 @@ export class TunnelProxyManager {
    * 选出到目标云服务器 `<host>:<port>` 实际 SSH 响应最快的可用节点并挂载在独立 `cloudMixedPort` 上。
    */
   async resolveCloudProxy(input = {}) {
-    if (!this.state.sources.length && !this.state.autoDiscoveredOnce) {
+    if (!this.state.sources.length && !this.state.userClearedSources) {
       await this.ensureAutoDiscoveredLocalSource();
     }
     if (!this.state.sources.length || !this.coreAvailable()) {

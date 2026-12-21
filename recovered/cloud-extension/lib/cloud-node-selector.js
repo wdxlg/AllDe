@@ -159,6 +159,7 @@ function createCloudNodeSelector({ vscode, context, isCloudMode = () => false, l
 
 	let localChild = null;
 	let startingPromise = null;
+	let lastAutoDiscoverAt = 0;
 	const winners = new Map();
 	const httpRtt = new Map();
 
@@ -309,7 +310,9 @@ function createCloudNodeSelector({ vscode, context, isCloudMode = () => false, l
 	async function ensureAutoDiscoveredOnDisk() {
 		if (!tunnelProxyDir || !mihomoBin || !fs.existsSync(mihomoBin)) return;
 		let st = readDiskState();
-		if (st && ((Array.isArray(st.sources) && st.sources.length > 0) || st.autoDiscoveredOnce)) return;
+		if (st && ((Array.isArray(st.sources) && st.sources.length > 0) || st.userClearedSources)) return;
+		if (Date.now() - lastAutoDiscoverAt < 30000) return;
+		lastAutoDiscoverAt = Date.now();
 		if (process.platform !== 'win32') return;
 		let v2Dir = '';
 		try {
@@ -406,7 +409,7 @@ function createCloudNodeSelector({ vscode, context, isCloudMode = () => false, l
 			st = st || { mode: 'system', node: '', sources: [], delays: {}, hiddenNodes: [], perProvider: {}, activeProvider: '', secret: crypto.randomBytes(16).toString('hex') };
 			st.sources = [{ id: srcId, name: `v2rayN · ${path.basename(v2Dir)}`, kind: 'v2rayn', directory: v2Dir, parts: 1, updatedAt: new Date().toISOString() }];
 			st.delays = { ...(st.delays || {}), ...delays };
-			st.autoDiscoveredOnce = true;
+			delete st.autoDiscoveredOnce;
 			await saveDiskState(st);
 			log(`[cloud-proxy] auto-imported ${entries.length} local v2rayN nodes`);
 		} catch {}
