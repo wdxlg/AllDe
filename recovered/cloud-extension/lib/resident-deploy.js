@@ -63,9 +63,9 @@ function loadBundledResidentRuntimeSources(appRoot) {
 	const dir = candidates.find((d) => fssync.existsSync(path.join(d, 'host.cjs'))) || '';
 	if (!dir) return { hostB64: '', serviceB64: '' };
 	return {
-		hostB64: fssync.readFileSync(path.join(dir, 'host.cjs')).toString('base64'),
+		hostB64: Buffer.from(fssync.readFileSync(path.join(dir, 'host.cjs'), 'utf8').replace(/\r\n/g, '\n'), 'utf8').toString('base64'),
 		serviceB64: fssync.existsSync(path.join(dir, service))
-			? fssync.readFileSync(path.join(dir, service)).toString('base64')
+			? Buffer.from(fssync.readFileSync(path.join(dir, service), 'utf8').replace(/\r\n/g, '\n'), 'utf8').toString('base64')
 			: ''
 	};
 }
