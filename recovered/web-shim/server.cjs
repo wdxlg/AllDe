@@ -362,6 +362,11 @@ const monitor = (() => {
 // ---------- channels ----------
 let kbd = { layoutInfo: null, mapping: {} };
 try { kbd = readJson(path.join(SHIM, 'web', 'kbd-win-us.json')); } catch { }
+if (process.platform === 'linux') {
+	kbd = { ...kbd, layoutInfo: { model: 'pc105', group: 0, layout: 'us', variant: '', options: '', rules: 'evdev' } };
+} else if (process.platform === 'darwin') {
+	kbd = { ...kbd, layoutInfo: { id: 'com.apple.keylayout.US', lang: 'en' } };
+}
 let lastConfig = null;
 const channels = createChannels({ home: HOME, userDataDir: USER_DATA, kbd, logFile: LOG_FILE, secrets, serverToken: SERVER_TOKEN, get windowConfig() { return lastConfig || (lastConfig = windowConfig(new URLSearchParams())); } });
 process.on('exit', () => dumpStubs());
@@ -832,211 +837,160 @@ function loginPage(res, msg, status = 200) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AllDe · 云端工作台登录</title>
+<title>AllDe · 常驻工作台</title>
 <link rel="icon" href="/favicon.ico" type="image/x-icon">
 <style>
 :root{
-  --bg:#090d16;
-  --card:rgba(16,22,35,.82);
-  --card-border:rgba(148,163,184,.16);
-  --text:#f1f5f9;
-  --muted:#94a3b8;
-  --subtle:#64748b;
-  --input-bg:rgba(9,13,22,.72);
-  --input-border:rgba(148,163,184,.2);
-  --accent:#38bdf8;
-  --accent-2:#2563eb;
-  --err:#fb7185;
-  --ok:#34d399;
+  --bg:#1f1f1f;
+  --surface:#252526;
+  --input-bg:#1b1b1c;
+  --input-focus:#181819;
+  --fg:#cccccc;
+  --fg-strong:#e5e5e5;
+  --muted:#8c8c8c;
+  --faint:#6b6b6b;
+  --line:rgba(255,255,255,.08);
+  --line-hover:rgba(255,255,255,.16);
+  --accent:#48a0c7;
+  --btn-bg:#297aa0;
+  --btn-hover:#2f87b0;
+  --ok:#73c991;
+  --err:#f14c4c;
+  --font:"Segoe UI Variable Text","Segoe UI","HarmonyOS Sans SC","PingFang SC","Microsoft YaHei UI",system-ui,sans-serif;
+  --mono:"Cascadia Code","Cascadia Mono",Consolas,"Courier New",monospace;
 }
-*{box-sizing:border-box}
-html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
-body{
-  display:flex;align-items:center;justify-content:center;padding:24px;overflow:hidden;position:relative;
-  background:
-    radial-gradient(640px 420px at 18% 15%, rgba(56,189,248,.13), transparent 65%),
-    radial-gradient(580px 420px at 84% 85%, rgba(37,99,235,.15), transparent 68%),
-    var(--bg);
-}
-body::before{
-  content:"";position:fixed;inset:0;pointer-events:none;
-  background-image:radial-gradient(rgba(148,163,184,.11) 1px, transparent 1px);
-  background-size:24px 24px;
-  mask-image:radial-gradient(circle at 50% 45%, rgba(0,0,0,.7), transparent 82%);
-  -webkit-mask-image:radial-gradient(circle at 50% 45%, rgba(0,0,0,.7), transparent 82%);
-}
-.shell{width:100%;max-width:410px;position:relative;z-index:1;animation:rise .36s cubic-bezier(.16,1,.3,1)}
-@keyframes rise{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
-@keyframes shake{0%,100%{transform:translateX(0)}20%,60%{transform:translateX(-6px)}40%,80%{transform:translateX(6px)}}
+*,*::before,*::after{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font:13px/1.45 var(--font);-webkit-font-smoothing:antialiased}
+body{display:flex;align-items:center;justify-content:center;padding:24px}
+.shell{width:100%;max-width:380px}
 .card{
-  position:relative;padding:30px 28px 24px;border-radius:18px;
-  background:var(--card);
-  border:1px solid var(--card-border);
-  backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);
-  box-shadow:0 24px 64px rgba(0,0,0,.55),0 1px 0 rgba(255,255,255,.06) inset;
-}
-.card::before{
-  content:"";position:absolute;top:-1px;left:28px;right:28px;height:1px;
-  background:linear-gradient(90deg,transparent,rgba(56,189,248,.65),rgba(37,99,235,.65),transparent);
-}
-.brand{display:flex;align-items:center;gap:14px;margin-bottom:20px}
-.logo{
-  width:46px;height:46px;border-radius:13px;flex:0 0 46px;
-  display:flex;align-items:center;justify-content:center;
-  background:linear-gradient(145deg,rgba(56,189,248,.18),rgba(37,99,235,.22));
-  border:1px solid rgba(56,189,248,.28);
-  box-shadow:0 8px 24px rgba(37,99,235,.22);
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:10px;
+  box-shadow:0 8px 28px rgba(0,0,0,.35);
   overflow:hidden;
 }
-.logo img{width:28px;height:28px;object-fit:contain;display:block}
-.brand-text{min-width:0;flex:1}
-.title-row{display:flex;align-items:center;gap:8px}
-h1{margin:0;font-size:20px;font-weight:700;letter-spacing:-.01em;color:#f8fafc}
-.badge{
-  font-size:11px;font-weight:600;letter-spacing:.04em;padding:2px 8px;border-radius:999px;
-  color:#7dd3fc;background:rgba(56,189,248,.12);border:1px solid rgba(56,189,248,.24);
-}
-.sub{margin:3px 0 0;font-size:12.5px;color:var(--muted)}
-.endpoint{
+.head{
   display:flex;align-items:center;justify-content:space-between;gap:10px;
-  padding:8px 12px;margin-bottom:20px;border-radius:10px;
-  background:rgba(15,23,42,.58);border:1px solid rgba(148,163,184,.12);
-  font-size:12px;color:var(--muted);
+  padding:16px 20px;
+  border-bottom:1px solid var(--line);
 }
-.ep-left{display:flex;align-items:center;gap:8px;min-width:0}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px rgba(52,211,153,.18);flex:0 0 8px}
-.ep-host{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#cbd5e1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ep-tag{color:#34d399;font-weight:500;flex:0 0 auto}
-.field-label{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-size:12.5px;font-weight:500;color:#cbd5e1}
-.field-hint{font-size:11.5px;color:var(--subtle);font-weight:400}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.brand img{width:22px;height:22px;border-radius:5px;flex:none;display:block}
+.brand-name{font-size:14px;font-weight:600;color:var(--fg-strong);letter-spacing:-.01em}
+.brand-tag{
+  font-size:11px;color:var(--muted);padding:1px 7px;border-radius:4px;
+  background:rgba(255,255,255,.045);border:1px solid var(--line);
+}
+.host-pill{
+  display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:165px;
+  font:11.5px/1 var(--mono);color:var(--muted);
+}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--ok);flex:none}
+.host-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.body{padding:20px}
+.label-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.label-row label{font-size:12.5px;color:var(--fg-strong);font-weight:500}
+.label-hint{font-size:11.5px;color:var(--muted)}
 .input-wrap{
-  position:relative;display:flex;align-items:center;
-  background:var(--input-bg);border:1px solid var(--input-border);border-radius:11px;
-  transition:border-color .18s ease,box-shadow .18s ease,background .18s ease;
+  display:flex;align-items:center;gap:2px;
+  background:var(--input-bg);
+  border:1px solid var(--line);
+  border-radius:6px;
+  padding:0 6px 0 10px;
+  transition:border-color 140ms cubic-bezier(.2,0,0,1),background 140ms cubic-bezier(.2,0,0,1);
 }
-.input-wrap:focus-within{
-  border-color:rgba(56,189,248,.68);
-  box-shadow:0 0 0 3px rgba(56,189,248,.16);
-  background:rgba(9,13,22,.92);
-}
-.input-icon{
-  width:38px;display:flex;align-items:center;justify-content:center;color:var(--subtle);flex:0 0 38px;
-}
+.input-wrap:hover{border-color:var(--line-hover)}
+.input-wrap:focus-within{border-color:var(--accent);background:var(--input-focus)}
+.ico{width:14px;height:14px;stroke:currentColor;stroke-width:1.3;fill:none;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.lock-ico{color:var(--muted);margin-right:6px}
 input{
-  flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--text);
-  padding:12px 4px 12px 0;font-size:14px;
-  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  flex:1;min-width:0;height:36px;border:0;outline:0;background:transparent;
+  color:var(--fg-strong);font:13px var(--mono);
 }
-input::placeholder{color:#475569;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
-.input-tools{display:flex;align-items:center;gap:2px;padding-right:6px;flex:0 0 auto}
+input::placeholder{color:var(--faint);font-family:var(--font)}
 .tool-btn{
   border:0;background:transparent;color:var(--muted);cursor:pointer;
-  height:30px;padding:0 8px;border-radius:7px;font-size:12px;
-  display:inline-flex;align-items:center;justify-content:center;gap:4px;
-  transition:background .15s ease,color .15s ease;
+  height:26px;padding:0 7px;border-radius:4px;font:12px var(--font);
+  display:inline-flex;align-items:center;justify-content:center;
+  transition:background 120ms ease,color 120ms ease;
 }
-.tool-btn:hover{background:rgba(148,163,184,.12);color:#f8fafc}
-.msg{
-  min-height:20px;margin:12px 0 14px;font-size:12.5px;display:flex;align-items:center;gap:6px;
-  color:var(--muted);transition:color .15s ease;
-}
-.msg:empty{margin:8px 0 10px;min-height:6px}
-.msg.is-err{
-  color:#fda4af;background:rgba(244,63,94,.11);border:1px solid rgba(244,63,94,.24);
-  padding:8px 11px;border-radius:9px;
-}
-.msg.is-info{color:#7dd3fc}
+.tool-btn:hover{background:rgba(255,255,255,.07);color:var(--fg-strong)}
+.msg{min-height:18px;margin:10px 0 12px;font-size:12px;color:var(--muted)}
+.msg:empty{margin:6px 0 10px;min-height:4px}
+.msg.is-err{color:var(--err)}
+.msg.is-info{color:var(--accent)}
 .submit-btn{
-  width:100%;height:44px;border:0;border-radius:11px;cursor:pointer;
-  font-size:14.5px;font-weight:600;letter-spacing:.01em;color:#fff;
-  background:linear-gradient(135deg,var(--accent-2),#0284c7 60%,#0ea5e9);
-  box-shadow:0 10px 24px rgba(37,99,235,.32),0 1px 0 rgba(255,255,255,.18) inset;
+  width:100%;height:36px;border:0;border-radius:6px;cursor:pointer;
+  background:var(--btn-bg);color:#fff;font:500 13px var(--font);
   display:inline-flex;align-items:center;justify-content:center;gap:8px;
-  transition:transform .14s ease,box-shadow .18s ease,filter .18s ease,opacity .18s ease;
+  transition:background 140ms cubic-bezier(.2,0,0,1),opacity 140ms ease;
 }
-.submit-btn:hover:not(:disabled){filter:brightness(1.07);box-shadow:0 14px 30px rgba(14,165,233,.36)}
-.submit-btn:active:not(:disabled){transform:translateY(1px)}
-.submit-btn:disabled{opacity:.72;cursor:wait}
+.submit-btn:hover:not(:disabled){background:var(--btn-hover)}
+.submit-btn:disabled{opacity:.65;cursor:wait}
 .spin{
-  width:15px;height:15px;border-radius:50%;
-  border:2px solid rgba(255,255,255,.32);border-top-color:#fff;
+  width:13px;height:13px;border-radius:50%;
+  border:1.8px solid rgba(255,255,255,.32);border-top-color:#fff;
   animation:sp .7s linear infinite;display:none;
 }
 .submit-btn.loading .spin{display:inline-block}
 @keyframes sp{to{transform:rotate(360deg)}}
 .foot{
-  margin-top:18px;padding-top:14px;border-top:1px solid rgba(148,163,184,.1);
   display:flex;align-items:center;justify-content:space-between;gap:8px;
-  font-size:11.5px;color:var(--subtle);
+  padding:11px 20px;
+  border-top:1px solid var(--line);
+  background:rgba(255,255,255,.018);
+  font-size:11.5px;color:var(--muted);
 }
-.foot-item{display:inline-flex;align-items:center;gap:5px}
-.shake{animation:shake .34s ease}
-@media (max-width:440px){.card{padding:24px 20px 20px}.foot{flex-direction:column;align-items:flex-start}}
-@media (prefers-reduced-motion:reduce){.shell,.shake,.spin{animation:none}}
+@media (max-width:420px){.head,.body,.foot{padding-left:16px;padding-right:16px}.host-pill{max-width:130px}}
 </style>
 </head>
 <body>
 <main class="shell">
   <form class="card" id="loginForm" method="post" action="/__login" autocomplete="on">
-    <div class="brand">
-      <div class="logo">
-        <img src="/favicon.ico" alt="AllDe" onerror="this.style.display='none';this.nextElementSibling.style.display='block'">
-        <svg style="display:none" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#7dd3fc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+    <div class="head">
+      <div class="brand">
+        <img src="/favicon.ico" alt="AllDe" onerror="this.style.display='none'">
+        <span class="brand-name">AllDe</span>
+        <span class="brand-tag">常驻工作台</span>
       </div>
-      <div class="brand-text">
-        <div class="title-row">
-          <h1>AllDe</h1>
-          <span class="badge">云端工作台</span>
-        </div>
-        <p class="sub">安全验证后进入完整桌面级云端 IDE</p>
-      </div>
-    </div>
-
-    <div class="endpoint">
-      <div class="ep-left">
+      <div class="host-pill" title="服务器在线">
         <span class="dot"></span>
-        <span class="ep-host" id="epHost"></span>
+        <span class="host-text" id="epHost"></span>
       </div>
-      <span class="ep-tag">在线就绪</span>
     </div>
 
-    <label class="field-label" for="pwInput">
-      <span>访问口令</span>
-      <span class="field-hint">支持 48 位常驻口令</span>
-    </label>
-    <div class="input-wrap" id="inputWrap">
-      <span class="input-icon" aria-hidden="true">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-      </span>
-      <input id="pwInput" type="password" name="password" autocomplete="current-password" placeholder="粘贴访问口令或密码" autofocus required>
-      <div class="input-tools">
+    <div class="body">
+      <div class="label-row">
+        <label for="pwInput">访问口令</label>
+        <span class="label-hint">48 位私有口令</span>
+      </div>
+      <div class="input-wrap" id="inputWrap">
+        <svg class="ico lock-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+        <input id="pwInput" type="password" name="password" autocomplete="current-password" placeholder="粘贴访问口令或密码" autofocus required>
         <button class="tool-btn" id="pasteBtn" type="button" title="粘贴剪贴板口令">粘贴</button>
         <button class="tool-btn" id="eyeBtn" type="button" title="显示或隐藏口令" aria-label="显示或隐藏口令">
-          <svg id="eyeIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>
+          <svg class="ico" viewBox="0 0 24 24"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></svg>
         </button>
       </div>
+
+      <div class="msg${safeMsg ? ' is-err' : ''}" id="msgBox" role="alert">${safeMsg}</div>
+
+      <button class="submit-btn" id="submitBtn" type="submit">
+        <span class="spin" aria-hidden="true"></span>
+        <span id="btnLabel">进入工作台</span>
+      </button>
     </div>
 
-    <div class="msg${safeMsg ? ' is-err' : ''}" id="msgBox" role="alert">${safeMsg}</div>
-
-    <button class="submit-btn" id="submitBtn" type="submit">
-      <span class="spin" aria-hidden="true"></span>
-      <span id="btnLabel">进入工作台</span>
-    </button>
-
     <div class="foot">
-      <span class="foot-item">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-        <span>独立私密会话</span>
-      </span>
-      <span class="foot-item">服务器 24×7 常驻 · 关机不断连</span>
+      <span>私有会话隔离</span>
+      <span>服务器常驻 · 关机可访问</span>
     </div>
   </form>
 </main>
 <script>/* hark-webacl */
 const form = document.getElementById('loginForm');
 const pw = document.getElementById('pwInput');
-const wrap = document.getElementById('inputWrap');
 const msg = document.getElementById('msgBox');
 const btn = document.getElementById('submitBtn');
 const btnLabel = document.getElementById('btnLabel');
@@ -1047,17 +1001,12 @@ document.getElementById('epHost').textContent = location.host || location.hostna
 function setMsg(text, kind) {
   msg.textContent = text || '';
   msg.className = 'msg' + (kind === 'err' ? ' is-err' : kind === 'info' ? ' is-info' : '');
-  if (kind === 'err') {
-    wrap.classList.remove('shake');
-    void wrap.offsetWidth;
-    wrap.classList.add('shake');
-  }
 }
 
 eyeBtn.addEventListener('click', () => {
   const show = pw.type === 'password';
   pw.type = show ? 'text' : 'password';
-  eyeBtn.style.color = show ? '#7dd3fc' : '';
+  eyeBtn.style.color = show ? 'var(--accent)' : '';
   pw.focus();
 });
 
@@ -1095,7 +1044,7 @@ form.addEventListener('submit', async e => {
   try {
     const result = await (await fetch('/__login', init)).json();
     if (result.ok) {
-      btnLabel.textContent = '验证通过，正在进入…';
+      btnLabel.textContent = '正在进入…';
       location.href = '/';
       return;
     }
