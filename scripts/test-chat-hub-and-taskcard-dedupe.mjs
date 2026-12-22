@@ -142,7 +142,7 @@ const mockStubs = {
   './module-2500.mjs': `
     export class ChatSessionOperationLog {
       read(buf) { return JSON.parse(Buffer.isBuffer(buf) ? buf.toString('utf8') : String(buf?.toString?.() ?? buf)); }
-      createInitialFromSerialized(s) { return { value: Buffer.from(JSON.stringify(s)), byteLength: 1 }; }
+      createInitialFromSerialized(s) { const str = JSON.stringify(s); return { value: Buffer.from(str), byteLength: Buffer.byteLength(str), toString: () => str }; }
     }
   `,
   './module-2591.mjs': `export const INativeHostService = Symbol('INativeHostService');`,
@@ -250,6 +250,7 @@ function makeChatSessionStore(fsMock) {
   store._ocSelfWriteAt = new Map();
   store._ocLocalGeneratingIds = new Set();
   store._ocLatestHubSnapshots = new Map();
+  store._ocHubResourceBySessionId = new Map();
   store._ocHubFileState = new Map();
   store._ocWinFileState = new Map();
   store._ocSessionFileState = new Map();
@@ -477,4 +478,177 @@ test('AllDeChatTaskbarBadge clears legacy v1/v2 replyTaskCache keys and keeps di
   assert.deepEqual(loaded, {});
   assert.equal(localStorageMap.has('allde.chat.replyTaskCache.v1'), false);
   assert.equal(localStorageMap.has('allde.chat.replyTaskCache.v2'), false);
+});
+
+test('ChatSessionStore recovers empty disk session from Hub even when cached/owned by same window and self-heals disk', async () => {
+  const fsMock = createInMemoryFileService();
+  const store = makeChatSessionStore(fsMock);
+  const sessionId = '7f3df6e5-0a84-4954-8e82-4a2a57855d5d';
+  const sessionRes = `vscode-chat-session://local/${Buffer.from(sessionId).toString('base64url')}`;
+  const hubKey = '33a9c90448b0f5ad2a98153cc2bfb74ce24137640f69276af530686c5eac3e49';
+  const localWinId = '31ce992d-8de8-4a14-b0d2-ca0827a35974';
+
+  globalThis.__ocLocalHubWindowId = localWinId;
+  globalThis.__ocLocalOwnedHubFiles = new Map();
+  globalThis.__ocLocalOwnedSessionIds = new Map([[sessionId, { at: 1_797_959_923_965, active: false }]]);
+
+  const hubPath = `/app/shared-data/workspace-hub/chats/${hubKey}.json`;
+  const hubRecord = {
+    version: 1,
+    sessionId,
+    sessionResource: sessionRes,
+    ownerWindowId: localWinId,
+    revision: 4,
+    active: false,
+    deleted: false,
+    updatedAt: 1_797_959_923_965,
+    lastMessageAt: 1_797_959_923_964,
+    title: 'hi',
+    data: {
+      version: 3,
+      sessionId,
+      creationDate: 1_797_959_908_830,
+      initialLocation: 'panel',
+      requests: [{
+        requestId: 'request_86f0844a',
+        timestamp: 1_797_959_915_324,
+        message: { text: 'hi', parts: [{ kind: 'text', text: 'hi' }] },
+        response: [{ value: 'Hi！有什么可以帮你的吗？' }],
+        modelState: { value: 1, completedAt: 1_797_959_923_964 },
+        modelId: 'allde/test-model'
+      }]
+    }
+  };
+  fsMock.write(hubPath, hubRecord, 1_797_959_923_967);
+
+  // Simulate _hub-meta-cache.v2.json already matching hub mtime/size (post-restart state where poll skips unchanged files)
+  const hubFileEntry = fsMock.files.get(hubPath);
+  fsMock.write('/app/user-data/User/globalStorage/emptyWindowChatSessions/_hub-meta-cache.v2.json', {
+    version: 2,
+    files: {
+      [`${hubKey}.json`]: {
+        mtime: hubFileEntry.mtime,
+        size: hubFileEntry.size,
+        meta: {
+          sessionId,
+          ownerWindowId: localWinId,
+          deleted: false,
+          hasData: true,
+          empty: false,
+          updatedMs: 1_797_959_923_965,
+          lastMsgMs: 1_797_959_923_964,
+          recSeq: 4,
+          active: false,
+          generating: false,
+          rawTitle: 'hi'
+        }
+      }
+    }
+  });
+
+  // Corrupted disk .jsonl has requests: [] and a NEWER mtime than the Hub file, plus customTitle & inputState
+  const diskPath = `/app/user-data/User/globalStorage/emptyWindowChatSessions/${sessionId}.jsonl`;
+  fsMock.write(diskPath, {
+    version: 3,
+    creationDate: 1_797_959_908_830,
+    customTitle: '简单问候',
+    initialLocation: 'panel',
+    sessionId,
+    requests: [],
+    inputState: { inputText: '', selectedModel: { identifier: 'allde/test-model' } }
+  }, 1_797_959_957_289);
+
+  store.indexCache.entries[sessionId] = {
+    sessionId,
+    title: 'hi',
+    lastMessageDate: 1_797_959_923_964,
+    isEmpty: false,
+    isExternal: false
+  };
+
+  await store.ocPollExternalSessions();
+  // Even though poll skipped the unchanged cached file AND it belonged to localWinId, readSession must recover it!
+  const restored = await store.readSession(sessionId);
+  assert.ok(restored?.value, 'readSession must return recovered session data');
+  assert.equal(restored.value.requests.length, 1, 'readSession must recover the 1 request from Hub');
+  assert.equal(restored.value.requests[0].requestId, 'request_86f0844a');
+  assert.equal(restored.value.customTitle, '简单问候', 'recovery must preserve customTitle from disk');
+  assert.equal(restored.value.inputState?.selectedModel?.identifier, 'allde/test-model', 'recovery must preserve inputState from disk');
+
+  // Verify disk .jsonl was immediately self-healed!
+  const healedRaw = JSON.parse(fsMock.files.get(diskPath).content);
+  assert.equal(healedRaw.requests.length, 1, 'disk .jsonl must be self-healed with recovered request');
+  assert.equal(healedRaw.requests[0].requestId, 'request_86f0844a');
+  assert.equal(await store.ocHasStoredRequests(sessionId), true);
+});
+
+test('ChatSessionStore ignores disposed models in writeSession/updateAndFlushIndexSync and never overwrites non-empty disk sessions with empty requests', async () => {
+  const fsMock = createInMemoryFileService();
+  const store = makeChatSessionStore(fsMock);
+  const sessionId = '3635c504-b5b8-4daa-a17a-f53616047b93';
+  const diskPath = `/app/user-data/User/globalStorage/emptyWindowChatSessions/${sessionId}.jsonl`;
+  const goodPayload = {
+    version: 3,
+    sessionId,
+    requests: [{ requestId: 'request_33608fe4', message: { text: 'hi' } }]
+  };
+  fsMock.write(diskPath, goodPayload, 1_797_959_915_500);
+  store.indexCache.entries[sessionId] = {
+    sessionId,
+    title: 'hi',
+    lastMessageDate: 1_797_959_915_288,
+    isEmpty: false,
+    isExternal: false
+  };
+
+  // 1. Disposed model queued behind disposal must be completely ignored
+  const disposedModel = {
+    sessionId,
+    sessionResource: { toString: () => `vscode-chat-session://local/${Buffer.from(sessionId).toString('base64url')}` },
+    _isDisposed: true,
+    _store: { isDisposed: true },
+    getRequests: () => [],
+    inputModel: { state: { get: () => ({}) }, toJSON: () => ({}) },
+    lastMessageDate: 1_797_959_877_987,
+    timing: { created: 1_797_959_877_987, updated: 1_797_959_877_987 },
+    initialLocation: 'panel',
+    title: ''
+  };
+  await store.writeSession(disposedModel);
+  store.updateAndFlushIndexSync([disposedModel], []);
+  assert.equal(JSON.parse(fsMock.files.get(diskPath).content).requests.length, 1, 'disposed model must NOT overwrite disk .jsonl');
+  assert.equal(store.indexCache.entries[sessionId].isEmpty, false, 'disposed model must NOT overwrite index isEmpty');
+
+  // 2. Non-disposed but empty session object must NOT overwrite non-empty disk file
+  const emptySnapshot = {
+    sessionId,
+    requests: [],
+    creationDate: 1_797_959_877_987,
+    initialLocation: 'panel'
+  };
+  await store.writeSession(emptySnapshot);
+  assert.equal(JSON.parse(fsMock.files.get(diskPath).content).requests.length, 1, 'empty snapshot must NOT clobber non-empty disk .jsonl');
+
+  // 3. Truly empty ghost session (no disk requests and no Hub requests, even with stale index isEmpty:false) must return false from ocHasStoredRequests
+  const ghostId = '11111111-1111-4111-8111-111111111111';
+  fsMock.write(`/app/user-data/User/globalStorage/emptyWindowChatSessions/${ghostId}.jsonl`, { version: 3, sessionId: ghostId, requests: [] });
+  store.indexCache.entries[ghostId] = { sessionId: ghostId, title: 'ghost', lastMessageDate: 1_797_959_900_000, isEmpty: false, isExternal: false };
+  assert.equal(await store.ocHasStoredRequests(ghostId), false, 'ghost session with neither disk nor Hub requests must return false so it does not loop disappear/reappear');
+});
+
+test('Static guardrails: ChatModel.dispose marks _isDisposed and ChatService auto-persist drops disposed models in both workbench and sessions bundles', () => {
+  for (const [bundle, modelFile, svcFile, storeFile] of [
+    ['027-workbench.desktop.main.js', 'module-1193.mjs', 'module-2506.mjs', 'module-2501.mjs'],
+    ['018-sessions.desktop.main.js', 'module-1193.mjs', 'module-2480.mjs', 'module-2475.mjs']
+  ]) {
+    const dir = path.join(root, 'recovered', 'esm', bundle);
+    const modelSrc = fs.readFileSync(path.join(dir, modelFile), 'utf8');
+    const svcSrc = fs.readFileSync(path.join(dir, svcFile), 'utf8');
+    const storeSrc = fs.readFileSync(path.join(dir, storeFile), 'utf8');
+    assert.ok(modelSrc.includes('dispose() {\n    this._isDisposed = true;'), `${bundle}/${modelFile} must mark _isDisposed at start of ChatModel.dispose()`);
+    assert.ok(svcSrc.includes('this._ocDirtyLocal?.delete(model)'), `${bundle}/${svcFile} must evict disposed model from _ocDirtyLocal`);
+    assert.ok(svcSrc.includes('session._isDisposed || session._store?.isDisposed'), `${bundle}/${svcFile} must reject disposed models in shouldStoreSession`);
+    assert.ok(storeSrc.includes('session._isDisposed || session._store?.isDisposed || session.isDeleted'), `${bundle}/${storeFile} must reject disposed models in writeSession and updateAndFlushIndexSync`);
+    assert.ok(storeSrc.includes('skip overwriting non-empty chat session'), `${bundle}/${storeFile} must refuse overwriting non-empty disk session with empty requests`);
+  }
 });

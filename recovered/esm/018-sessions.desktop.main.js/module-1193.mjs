@@ -1883,6 +1883,9 @@ var ChatModel = class extends Disposable {
   get isDeleted() {
     return this._isDeleted;
   }
+  get isDisposed() {
+    return Boolean(this._isDisposed || this._store?.isDisposed);
+  }
   markDeleted() {
     this._isDeleted = true;
   }
@@ -2314,6 +2317,7 @@ var ChatModel = class extends Disposable {
     };
   }
   dispose() {
+    this._isDisposed = true;
     this._requests.forEach((r2) => r2.response?.dispose());
     this._onDidDispose.fire();
     super.dispose();

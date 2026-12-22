@@ -278,8 +278,26 @@ var ChatSessionStore = class extends Disposable {
       }
     }
   }
+  async ocDiskHasRequests(sessionId) {
+    let loc;
+    try { loc = this.getStorageLocation(sessionId); } catch { return false; }
+    for (const uri of [loc.log, loc.flat]) {
+      if (!uri) continue;
+      try {
+        const raw = await this.fileService.readFile(uri);
+        if (raw.value.toString().includes('"requestId"')) return true;
+      } catch {}
+    }
+    return false;
+  }
   async writeSession(session) {
     try {
+      if (!session || session._isDisposed || session._store?.isDisposed || session.isDeleted) return;
+      const reqCount = session instanceof ChatModel ? session.getRequests().length : (Array.isArray(session.requests) ? session.requests.length : 0);
+      if (reqCount === 0 && await this.ocDiskHasRequests(session.sessionId)) {
+        this.logService?.warn?.(`[AllDe] skip overwriting non-empty chat session ${session.sessionId} with empty requests`);
+        return;
+      }
       const index2 = this.internalGetIndex();
       const storageLocation = this.getStorageLocation(session.sessionId);
       if (storageLocation.log) {
@@ -662,9 +680,14 @@ var ChatSessionStore = class extends Disposable {
   updateAndFlushIndexSync(localSessions, externalSessions) {
     const index2 = this.internalGetIndex();
     for (const session of localSessions) {
-      index2.entries[session.sessionId] = getSessionMetadataSync(session);
+      if (!session || session._isDisposed || session._store?.isDisposed || session.isDeleted) continue;
+      const nextMeta = getSessionMetadataSync(session);
+      const prevMeta = index2.entries[session.sessionId];
+      if (nextMeta.isEmpty && prevMeta && prevMeta.isEmpty === false) continue;
+      index2.entries[session.sessionId] = nextMeta;
     }
     for (const session of externalSessions) {
+      if (!session || session._isDisposed || session._store?.isDisposed || session.isDeleted) continue;
       const externalSessionId = session.sessionResource.toString();
       index2.entries[externalSessionId] = getSessionMetadataSync(session);
     }

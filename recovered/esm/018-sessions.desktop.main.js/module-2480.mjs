@@ -208,6 +208,8 @@ var ChatService = class extends Disposable {
       }
     }));
     this._register(this._sessionModels.onDidDisposeModel((model) => {
+      this._ocDirtyLocal?.delete(model);
+      this._ocDirtyExternal?.delete(model);
       clearChatMarks(model.sessionResource);
       this.chatDebugService.endSession(model.sessionResource);
       this._sessionFollowupCancelTokens.get(model.sessionResource)?.cancel();
@@ -309,7 +311,7 @@ var ChatService = class extends Disposable {
     const tracked = /* @__PURE__ */ new Map();
     this._chatSessionStore.ocBeforeShutdownFlush = () => this.ocFlushAutoPersist(true);
     const markDirty = (model, urgent) => {
-      if (!this._saveModelsEnabled || model.isDeleted) return;
+      if (!this._saveModelsEnabled || model.isDeleted || model._isDisposed || model._store?.isDisposed) return;
       if (this.shouldStoreSession(model)) {
         if (model.getRequests().length === 0 && !model.customTitle) return;
         this._ocDirtyLocal.add(model);
@@ -353,6 +355,8 @@ var ChatService = class extends Disposable {
       const liveKeys = new Set(live.map((m) => m.sessionResource.toString()));
       for (const [k, entry] of tracked) {
         if (!liveKeys.has(k)) {
+          this._ocDirtyLocal?.delete(entry.model);
+          this._ocDirtyExternal?.delete(entry.model);
           entry.store.dispose();
           tracked.delete(k);
         }
@@ -408,11 +412,11 @@ var ChatService = class extends Disposable {
       this._ocStreamSaveTimer = null;
     }
     const localBatch = forceAll
-      ? Array.from(this._sessionModels.values()).filter((s) => this.shouldStoreSession(s) && (s.getRequests().length > 0 || s.customTitle))
-      : Array.from(this._ocDirtyLocal).filter((s) => !s.isDeleted && this.shouldStoreSession(s) && (s.getRequests().length > 0 || s.customTitle));
+      ? Array.from(this._sessionModels.values()).filter((s) => !s._isDisposed && !s._store?.isDisposed && this.shouldStoreSession(s) && (s.getRequests().length > 0 || s.customTitle))
+      : Array.from(this._ocDirtyLocal).filter((s) => this._sessionModels.get(s.sessionResource) === s && !s.isDeleted && !s._isDisposed && !s._store?.isDisposed && this.shouldStoreSession(s) && (s.getRequests().length > 0 || s.customTitle));
     const extBatch = forceAll
-      ? Array.from(this._sessionModels.values()).filter((s) => this.shouldStoreExternalSession(s) && s.getRequests().length > 0)
-      : Array.from(this._ocDirtyExternal).filter((s) => !s.isDeleted && this.shouldStoreExternalSession(s) && s.getRequests().length > 0);
+      ? Array.from(this._sessionModels.values()).filter((s) => !s._isDisposed && !s._store?.isDisposed && this.shouldStoreExternalSession(s) && s.getRequests().length > 0)
+      : Array.from(this._ocDirtyExternal).filter((s) => this._sessionModels.get(s.sessionResource) === s && !s.isDeleted && !s._isDisposed && !s._store?.isDisposed && this.shouldStoreExternalSession(s) && s.getRequests().length > 0);
     this._ocDirtyLocal.clear();
     this._ocDirtyExternal.clear();
     const shouldFlushDb = forceAll || this._ocNeedStorageFlush || (Date.now() - this._ocLastStorageFlushAt > 8e3);
@@ -448,7 +452,7 @@ var ChatService = class extends Disposable {
    * Only persist local sessions from chat that are not imported.
    */
   shouldStoreSession(session) {
-    if (session.isDeleted) {
+    if (session.isDeleted || session._isDisposed || session._store?.isDisposed) {
       return false;
     }
     if (!LocalChatSessionUri.parseLocalSessionId(session.sessionResource)) {
@@ -462,6 +466,9 @@ var ChatService = class extends Disposable {
    * sessions that must never show up in chat history.
    */
   shouldStoreExternalSession(session) {
+    if (session.isDeleted || session._isDisposed || session._store?.isDisposed) {
+      return false;
+    }
     if (LocalChatSessionUri.parseLocalSessionId(session.sessionResource)) {
       return false;
     }
