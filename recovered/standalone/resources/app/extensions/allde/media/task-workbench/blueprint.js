@@ -3,6 +3,16 @@
 window.mountBlueprint = function (api) {
   'use strict';
   const { $, el, icon, call, toast, openFile, selectTab } = api;
+  const boot = api.boot || (typeof window !== 'undefined' && window.__ALLDE_BOOT_BP__) || {};
+  const standalone = boot.standalone && typeof boot.standalone === 'object' ? boot.standalone : null;
+  const panelKey = typeof boot.panelKey === 'string' && boot.panelKey ? boot.panelKey : 'allde.workflows';
+  const isStandaloneNode = standalone?.mode === 'node';
+  const isStandaloneProject = standalone?.mode === 'project';
+  if (standalone && typeof document !== 'undefined' && document.body?.classList) {
+    document.body.classList.add('bp-standalone');
+    if (isStandaloneNode) document.body.classList.add('bp-standalone-node');
+    else if (isStandaloneProject) document.body.classList.add('bp-standalone-project');
+  }
   const UC = window.AllDeUnifiedCanvas;
   const ui = id => $('bp-' + id);
   const canvas = ui('canvas');
@@ -16,7 +26,8 @@ window.mountBlueprint = function (api) {
   summaryState.setAttribute('role', 'status');
   ui('info').replaceChildren(summaryState, summaryInfo);
 
-  let state, project, selected = null, mode = 'plan', tab = 'chat', creating = false, sending = false;
+  let state, project, selected = isStandaloneNode ? (standalone.nodeId || null) : null, mode = 'plan', tab = 'chat', creating = false, sending = false;
+  let panelVisible = true;
   let modalAction = null, lastRequest = '', lastLog = null, clip = null;
   let persistTimer, fitFrame;
   let nodeMap = new Map();
@@ -170,7 +181,7 @@ window.mountBlueprint = function (api) {
       const r = slot.getBoundingClientRect();
       const pane = ui(home ? 'home' : 'detail').getBoundingClientRect();
       const visible = Boolean(
-        state && !ui('app').hidden && innerWidth && innerHeight &&
+        panelVisible && state && !ui('app').hidden && innerWidth && innerHeight &&
         pane.width && pane.height && r.width && r.height &&
         (home || (n && tab === 'chat'))
       );
@@ -205,7 +216,7 @@ window.mountBlueprint = function (api) {
       retryKey = undefined;
       if (lastInput !== key || focusInput) retries = 0;
       lastInput = key;
-      call('blueprint', { op: 'input', ...data, focus: focusInput }).then(ok => {
+      call('blueprint', { op: 'input', panelKey, ...data, focus: focusInput }).then(ok => {
         if (lastInput !== key || !visible) return;
         if (!ok && retries < 3) {
           retryTimer = setTimeout(() => {
@@ -624,6 +635,14 @@ window.mountBlueprint = function (api) {
       }
     },
 
+    onNodeMiddleClick(nodeId) {
+      if (proposalMap.has(nodeId)) return;
+      const n = find(nodeId);
+      if (n && project?.id) {
+        openStandaloneBlueprint({ mode: 'node', projectId: project.id, nodeId: n.id, title: displayNameOf(n) });
+      }
+    },
+
     onNodeDoubleClick(nodeId) {
       if (proposalMap.has(nodeId)) {
         editProposalNode(nodeId);
@@ -663,6 +682,7 @@ window.mountBlueprint = function (api) {
         items.push(
           { head: displayNameOf(n) },
           { label: '打开对话', key: '单击', run: () => { focusInput = true; inspect(nodeId, 'chat'); } },
+          { label: '在新页面打开对话', key: '中键', run: () => openStandaloneBlueprint({ mode: 'node', projectId: project.id, nodeId, title: displayNameOf(n) }) },
           {
             label: isBusy ? '停止此节点' : '启动此节点',
             run: () => isBusy ? void send('pause', { nodeId }) : void send('startNode', { nodeId })
@@ -801,6 +821,15 @@ window.mountBlueprint = function (api) {
       };
       acts.append(renBtn, delBtn);
       row.append(main, acts);
+      row.title = '单击切换 · 中键在新页面打开';
+      row.onmousedown = ev => { if (ev.button === 1) ev.preventDefault(); };
+      row.onauxclick = ev => {
+        if (ev.button !== 1 || ev.target?.closest?.('.bp-pop-row-acts')) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        ui('switcher').hidePopover();
+        openStandaloneBlueprint({ mode: 'project', projectId: r.id, title: r.title || r.goal || '未命名蓝图' });
+      };
       row.onclick = () => {
         ui('switcher').hidePopover();
         if (project?.id === r.id) { creating = false; show(); }
@@ -852,7 +881,20 @@ window.mountBlueprint = function (api) {
     };
   }
 
+  function openStandaloneBlueprint(opts) {
+    if (!opts?.projectId) return;
+    void call('blueprintOpenStandalone', opts).catch(err => toast(err.message, true));
+  }
+
+  ui('recent').onmousedown = ev => { if (ev.button === 1 && !standalone && project?.id) ev.preventDefault(); };
+  ui('recent').onauxclick = ev => {
+    if (ev.button !== 1 || standalone || !project?.id) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    openStandaloneBlueprint({ mode: 'project', projectId: project.id, title: project.title || fmt(project.goal) });
+  };
   ui('recent').onclick = () => {
+    if (standalone) return;
     ui('switch-q').value = '';
     renderSwitcherList();
     openPopoverBelow(ui('switcher'), ui('recent'));
@@ -910,14 +952,26 @@ window.mountBlueprint = function (api) {
     }
   };
   ui('close').onclick = () => {
+    if (isStandaloneNode) return;
     inspect(null);
     canvas.focus({ preventScroll: true });
   };
   ui('detail').onkeydown = e => {
-    if (e.key === 'Escape' && !e.isComposing && !e.defaultPrevented) {
+    if (e.key === 'Escape' && !e.isComposing && !e.defaultPrevented && !isStandaloneNode) {
       ui('close').click();
     }
   };
+  if (ui('name') && !isStandaloneNode) {
+    ui('name').onmousedown = ev => { if (ev.button === 1) ev.preventDefault(); };
+    ui('name').onauxclick = ev => {
+      if (ev.button !== 1) return;
+      const n = find(selected);
+      if (!n || !project?.id) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      openStandaloneBlueprint({ mode: 'node', projectId: project.id, nodeId: n.id, title: displayNameOf(n) });
+    };
+  }
 
   // ---------------- Detail Drawer & Dialog ----------------
   function inspect(id, page = 'chat') {
@@ -948,7 +1002,7 @@ window.mountBlueprint = function (api) {
     if (ui('resizer')) ui('resizer').hidden = !n;
     if (!n) { syncInput(); return; }
 
-    if (tab !== 'chat' && tab !== 'files') tab = 'files';
+    if (tab !== 'chat' && tab !== 'files' && tab !== 'tools') tab = 'chat';
 
     const vState = visual(n);
     ui('name').dataset.state = vState;
@@ -960,15 +1014,16 @@ window.mountBlueprint = function (api) {
     ].filter(Boolean).join('\n');
 
     const isBusy = busy(n);
-    const nodeRunBtn = ui('node-run');
-    nodeRunBtn.textContent = isBusy ? '停止' : '启动';
-    nodeRunBtn.onclick = () => isBusy ? void send('pause', { nodeId: n.id }) : void send('startNode', { nodeId: n.id });
 
     const activeTab = ui(tab + '-tab') || ui('chat-tab');
     selectTab(activeTab);
-    const totalCount = n.files.length + (n.notes?.length || 0);
-    ui('file-count').hidden = !totalCount;
-    set('file-count', String(totalCount));
+    ui('file-count').hidden = !n.files.length;
+    set('file-count', String(n.files.length));
+    const activityCount = (n.tools?.length || 0) + (n.notes?.length || 0);
+    if (ui('note-count')) {
+      ui('note-count').hidden = !activityCount;
+      set('note-count', String(activityCount));
+    }
 
     const isChatTab = tab === 'chat';
     chatSlot.hidden = !isChatTab;
@@ -979,43 +1034,56 @@ window.mountBlueprint = function (api) {
       const scroll = key === lastLog ? log.scrollTop : 0;
       log.setAttribute('aria-labelledby', activeTab.id);
       const content = document.createDocumentFragment();
-      if (project.root) {
-        const bpBar = el('div', 'wk-row');
-        bpBar.append(
-          button('打开 分工表.md', () => openFile(`${project.root.replace(/[\\/]+$/, '')}/.blueprint/分工表.md`), 'wk-btn ghost sm'),
-          button(`打开 ${n.number || '节点'}.md`, () => openFile(`${project.root.replace(/[\\/]+$/, '')}/.blueprint/节点/${n.number}.md`), 'wk-btn ghost sm')
-        );
-        content.append(bpBar);
-      }
-      for (const f of n.files) {
-        const file = button('', () => openFile(f.path), 'fr');
-        file.title = f.path;
-        file.append(icon('file'), el('span', 'wk-ellipsis wk-flex1', f.relPath), el('span', 'wk-muted wk-xs', f.action));
-        content.append(file);
-      }
-      if (!n.files.length) content.append(el('p', 'wk-muted', '暂无改动或交付文件'));
-
-      if (n.notes?.length) {
-        const noteSec = el('section', 'bp-sec');
-        noteSec.append(el('div', 'bp-sec-hd', `节点间纸条 (${n.notes.length})`));
-        for (const nt of [...n.notes].reverse()) {
-          const card = el('div', 'bp-note-card');
-          const meta = el('div', 'bp-note-meta');
-          const label = nt.direction === 'out'
-            ? `发出 → ${nt.peerNumber} ${nt.peerName}${nt.replyWanted ? '（需回话）' : ''}`
-            : nt.direction === 'reply'
-              ? `纸条回话 ⇄ ${nt.peerNumber} ${nt.peerName}`
-              : `收到 ← ${nt.peerNumber} ${nt.peerName}`;
-          const jumpBtn = button(label, () => {
-            const peer = find(nt.peerId) || nodes().find(x => x.number === nt.peerNumber);
-            if (peer) inspect(peer.id, 'chat');
-          }, 'wk-btn ghost sm');
-          const timeStr = nt.at ? new Date(nt.at).toLocaleTimeString('zh-CN', { hour12: false }) : '';
-          meta.append(jumpBtn, el('span', '', timeStr));
-          card.append(meta, el('div', 'bp-text', nt.text));
-          noteSec.append(card);
+      if (tab === 'files') {
+        if (project.root) {
+          const bpBar = el('div', 'wk-row');
+          bpBar.append(
+            button('打开 分工表.md', () => openFile(`${project.root.replace(/[\\/]+$/, '')}/.blueprint/分工表.md`), 'wk-btn ghost sm'),
+            button(`打开 ${n.number || '节点'}.md`, () => openFile(`${project.root.replace(/[\\/]+$/, '')}/.blueprint/节点/${n.number}.md`), 'wk-btn ghost sm')
+          );
+          content.append(bpBar);
         }
-        content.append(noteSec);
+        for (const f of n.files) {
+          const file = button('', () => openFile(f.path), 'fr');
+          file.title = f.path;
+          file.append(icon('file'), el('span', 'wk-ellipsis wk-flex1', f.relPath), el('span', 'wk-muted wk-xs', f.action));
+          content.append(file);
+        }
+        if (!n.files.length) content.append(el('p', 'wk-muted', '暂无改动或交付文件'));
+      } else {
+        if (n.notes?.length) {
+          const noteSec = el('section', 'bp-sec');
+          noteSec.append(el('div', 'bp-sec-hd', `节点间纸条 (${n.notes.length})`));
+          for (const nt of [...n.notes].reverse()) {
+            const card = el('div', 'bp-note-card');
+            const meta = el('div', 'bp-note-meta');
+            const label = nt.direction === 'out'
+              ? `发出 → ${nt.peerNumber} ${nt.peerName}${nt.replyWanted ? '（需回话）' : ''}`
+              : nt.direction === 'reply'
+                ? `纸条回话 ⇄ ${nt.peerNumber} ${nt.peerName}`
+                : `收到 ← ${nt.peerNumber} ${nt.peerName}`;
+            const jumpBtn = button(label, () => {
+              const peer = find(nt.peerId) || nodes().find(x => x.number === nt.peerNumber);
+              if (peer) inspect(peer.id, 'chat');
+            }, 'wk-btn ghost sm');
+            const timeStr = nt.at ? new Date(nt.at).toLocaleTimeString('zh-CN', { hour12: false }) : '';
+            meta.append(jumpBtn, el('span', '', timeStr));
+            card.append(meta, el('div', 'bp-text', nt.text));
+            noteSec.append(card);
+          }
+          content.append(noteSec);
+        }
+        const fmtDur = api.dur || (ms => (ms ? `${ms}ms` : ''));
+        for (const t of n.tools || []) {
+          content.append(el('p', t.error ? 'bp-error' : 'bp-tool', `${t.error ? '异常' : t.running ? '执行中' : '已返回'} · ${t.name}  ${fmtDur(t.ms)}`));
+        }
+        if (n.card && api.taskProgress) {
+          content.append(el('b', '', n.card.title || '任务进度'));
+          if (n.card.todos?.length) content.append(api.taskProgress(n.card.todos).box);
+        }
+        if (!(n.tools?.length) && !(n.notes?.length) && !n.card) {
+          content.append(el('p', 'wk-muted', '暂无活动记录'));
+        }
       }
 
       log.replaceChildren(content);
@@ -1224,6 +1292,9 @@ window.mountBlueprint = function (api) {
       }
     }
 
+    if (isStandaloneNode && standalone?.nodeId && find(standalone.nodeId)) {
+      selected = standalone.nodeId;
+    }
     if (!find(selected)) { selected = null; tab = 'chat'; }
     if (firstRun && !selected && !creating && nodes().length === 1) {
       selected = nodes()[0].id;
@@ -1338,6 +1409,7 @@ window.mountBlueprint = function (api) {
   }
 
   function hide() {
+    panelVisible = false;
     if (persistTimer) {
       clearTimeout(persistTimer);
       persistTimer = undefined;
@@ -1358,15 +1430,22 @@ window.mountBlueprint = function (api) {
     inputFrame = undefined;
     if (lastInput !== undefined) {
       lastInput = undefined;
-      void call('blueprint', { op: 'input' }).catch(() => {});
+      void call('blueprint', { op: 'input', panelKey }).catch(() => {});
     }
   }
 
+  function onPanelVisible() {
+    panelVisible = true;
+    lastInput = undefined;
+    syncInput(true);
+    void refresh();
+  }
+
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && !ui('app').hidden) {
-      lastInput = undefined;
-      syncInput(true);
-      void refresh();
+    if (document.hidden) {
+      hide();
+    } else if (!ui('app').hidden) {
+      onPanelVisible();
     }
   });
 
@@ -1384,6 +1463,7 @@ window.mountBlueprint = function (api) {
   return {
     show,
     hide,
+    onPanelVisible,
     receive,
     returnToNode,
     activeProject: () => !creating && project?.id

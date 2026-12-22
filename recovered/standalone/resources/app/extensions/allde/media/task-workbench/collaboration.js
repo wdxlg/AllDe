@@ -3075,7 +3075,7 @@ details.tc-att-body>summary::before{content:'▸ ';}details.tc-att-body[open]>su
       const top = el('div', 'cv-card-top'); const pill = el('span', 'cv-pill ' + st.cls);
       if (spin) pill.append(el('i', 'cv-spin'));
       pill.append(document.createTextNode(st.text));
-      top.append(av(a), el('span', 'cv-card-name', a.name), pill);
+      top.append(av(a), el('span', 'cv-card-name', a.name), pill, rgButton(() => n.dataset.ai));
       n.replaceChildren(top, el('div', 'cv-card-line' + (a.stuck ? ' err' : ''), line || ' '), el('div', 'cv-card-sub', sub));
       if (a.duty) { /* duty-takeover-20261128: 值守座位可以接班：复制一行接班提示，发给新的 AI */ const ho = el('button', 'cv-ho', '接班'); ho.title = '生成接班提示并复制：新的 AI 照着调用后，接替这个值守座位（名字、模型、排队请求、没做完的单）'; ho.style.cssText = 'position:absolute;right:8px;bottom:7px;padding:0 7px;height:20px;line-height:18px;font-size:11px;border-radius:var(--ad-radius-s,6px);border:1px solid transparent;background:var(--ad-bg-2,var(--vscode-button-secondaryBackground));color:var(--vscode-foreground);cursor:pointer'; ho.addEventListener('pointerdown', (e) => e.stopPropagation()); ho.onclick = async (e) => { e.stopPropagation(); try { await call('dutyHandoff', { ai: n.dataset.ai }); } catch {} }; n.append(ho); }
     }
@@ -3365,6 +3365,14 @@ details.tc-att-body>summary::before{content:'▸ ';}details.tc-att-body[open]>su
   }
   const evSig = (v, inGroup) => JSON.stringify([inGroup, v.st, sentenceText(v.P), v.err, actOpen.has('x:' + v.key), rel(v.at), v.ai.name, (v.paths || []).length]);
 
+  // 从协作直接进入蓝图的过程回放，保留当前成员定位。
+  function rgButton(keyOf) {
+    const b = el('button', 'cv-rg', '蓝图'); b.type = 'button'; b.title = '在蓝图中回放这个 AI 的执行过程';
+    b.style.cssText = 'margin-left:4px;flex:none;border:1px solid var(--vscode-widget-border,#8884);background:transparent;color:var(--vscode-descriptionForeground,#999);font:inherit;font-size:11px;line-height:16px;padding:0 6px;border-radius:4px;cursor:pointer';
+    b.addEventListener('pointerdown', (e) => e.stopPropagation());
+    b.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); const k = keyOf(); if (k) call('openRunGraph', { ai: k }).catch(() => {}); });
+    return b;
+  }
   function groupHead(g, open) {
     const last = g.items[0], fails = g.items.filter((v) => v.st === 'error').length, running = g.items.some((v) => v.st === 'running');
     const h = el('div', 'ca-ev ca-group' + (open ? ' open' : '') + (fails ? ' fail' : '')); h.setAttribute('role', 'listitem');

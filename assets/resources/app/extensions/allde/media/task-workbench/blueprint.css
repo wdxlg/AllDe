@@ -93,6 +93,8 @@ body:is(.vscode-light,.vscode-high-contrast-light) {
 .bp-bar { border-bottom-color:var(--ad-line-subtle, var(--bp-border-subtle)); }
 #bp-alert { --status:var(--bp-ask); }
 #bp-work-chip { color:var(--wk-info); }
+#rg-body { display:flex; flex-direction:column; flex:1; min-height:0; position:relative; overflow:hidden; }
+#rg-body .rg-vp { position:relative; flex:1; min-height:0; width:100%; }
 
 /* Popovers (Project Switcher, Inbox, Version History) */
 .bp-pop {
@@ -144,6 +146,7 @@ body:is(.vscode-light,.vscode-high-contrast-light) {
 .wk-switch-label .codicon-lock { color:var(--wk-muted); }
 
 body[data-bp-opening] .bp-bar,
+body[data-bp-opening] #rg-replay,
 #bp-app[aria-busy=true] :is(#bp-create,.bp-trace) { visibility:hidden; }
 #bp-app[aria-busy=true] .bp-backdrop::after {
   content:''; position:absolute; inset:0 0 auto; height:2px;
@@ -283,7 +286,21 @@ body:is(.vscode-light,.vscode-high-contrast-light) :is(.bp-run-state,#bp-alert) 
 @media (max-width:340px) {
   #bp-modes .codicon { display:none; }
 }
+#rg-replay :is(.rg-flag,.st,.rg-node).running { --rg-accent:var(--bp-run); --wk-info:var(--bp-run); }
+#rg-replay :is(.rg-flag,.st,.rg-node).waiting { --rg-warn:var(--bp-ask); }
+#rg-replay :is(.rg-flag,.st,.rg-node).error { --rg-bad:var(--bp-fail); --wk-err:var(--bp-fail); }
+#rg-replay .rg-flag.ok { --rg-ok:var(--bp-ok); }
+#rg-replay .rg-node.rg-complete { border-color:color-mix(in srgb,var(--bp-ok) 62%,var(--rg-border)); }
+#rg-replay .rg-node.rg-complete .ic { color:var(--bp-ok); }
+#rg-replay .rg-node.waiting .ic { color:var(--bp-ask); }
+#rg-replay .rg-node.running .ic { color:var(--bp-run); }
+body.vscode-light #rg-replay :is(.rg-flag,.st):is(.ok,.error,.running,.waiting) {
+  --rg-ok:#217331; --rg-bad:#b32929; --wk-err:#b32929; --rg-accent:#846300; --wk-info:#846300; --rg-warn:#9a5000;
+}
+#rg-replay .rg-edge.live { stroke:var(--bp-run); animation-duration:1.8s; }
+#rg-replay .rg-node.running .ic { animation:none; }
 @media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  .rg-node { transition:outline-color 110ms, border-color 140ms; }
   .bp-run-state, #bp-name::before, .bp-run-state::before { transition:color 130ms, background-color 150ms; }
   #bp-dialog { transition:opacity 135ms var(--wk-ease); }
   @starting-style {
@@ -291,3 +308,31 @@ body:is(.vscode-light,.vscode-high-contrast-light) :is(.bp-run-state,#bp-alert) 
   }
 }
 @media (forced-colors:active) { .bp-run-state::before, #bp-name::before { border:1px solid CanvasText; } }
+@media (prefers-reduced-motion:reduce), (forced-colors:active) {
+  .rg-edge.live, .rg-node.running .ic, .td.run .codicon, .dot { animation:none; }
+}
+
+/* allde-blueprint-standalone: 独立蓝图/节点对话页（无模式切换、无蓝图切换器） */
+body.bp-standalone-node .bp-bar,
+body.bp-standalone-node #bp-home,
+body.bp-standalone-node #bp-canvas,
+body.bp-standalone-node #bp-resizer,
+body.bp-standalone-node #bp-close {
+  display: none !important;
+}
+body.bp-standalone-node #bp-detail {
+  flex: 1 1 100% !important;
+  width: 100% !important;
+  max-width: none !important;
+  border-right: 0 !important;
+  box-shadow: none !important;
+}
+body.bp-standalone-project #bp-new,
+body.bp-standalone-project #bp-home,
+body.bp-standalone-project #bp-recent .codicon-chevron-down {
+  display: none !important;
+}
+body.bp-standalone-project #bp-recent {
+  pointer-events: none;
+  cursor: default;
+}
