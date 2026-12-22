@@ -1865,6 +1865,22 @@ var AllDeAeDockGuide = class extends Disposable {
     const check = () => {
       pending = false;
       if (OC_DOCK_STATE.closing) return;
+      if (globalThis.__ocSashDragging > 0) {
+        setTimeout(schedule, 240);
+        return;
+      }
+      if (typeof this.layoutService.isRestored === "function" && !this.layoutService.isRestored()) {
+        if (!this.ocAe6WaitRestored) {
+          this.ocAe6WaitRestored = true;
+          Promise.resolve(this.layoutService.whenRestored).then(() => {
+            this.ocAe6WaitRestored = false;
+            setTimeout(schedule, 300);
+          }, () => {
+            this.ocAe6WaitRestored = false;
+          });
+        }
+        return;
+      }
       if (Date.now() - OC_AE6_BOOT < OC_AE6_BOOT_GRACE) {
         setTimeout(schedule, OC_AE6_BOOT_GRACE - (Date.now() - OC_AE6_BOOT) + 200);
         return;
@@ -2742,6 +2758,27 @@ var AllDeAeDockGuide = class extends Disposable {
   }
   hideEmptyParts() {
     if (OC_DOCK_STATE.closing) return;
+    if (globalThis.__ocSashDragging > 0) {
+      this.ocCheckEmptyParts?.();
+      return;
+    }
+    if (typeof this.layoutService.isRestored === "function" && !this.layoutService.isRestored()) {
+      if (!this.ocAe6BootRestoredHook) {
+        this.ocAe6BootRestoredHook = true;
+        Promise.resolve(this.layoutService.whenRestored).then(() => {
+          this.ocAe6BootRestoredHook = false;
+          setTimeout(() => {
+            try {
+              this.hideEmptyParts();
+            } catch {
+            }
+          }, 300);
+        }, () => {
+          this.ocAe6BootRestoredHook = false;
+        });
+      }
+      return;
+    }
     if (Date.now() - OC_AE6_BOOT < OC_AE6_BOOT_GRACE) {
       if (!this.ocAe6BootRecheck) {
         this.ocAe6BootRecheck = true;

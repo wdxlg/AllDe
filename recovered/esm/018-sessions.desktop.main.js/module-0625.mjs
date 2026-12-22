@@ -896,6 +896,13 @@ var SplitView = class extends Disposable {
     }
   }
   updateSashEnablement() {
+    const syncEdgeClass = (sash, position) => {
+      const el = sash?.el;
+      if (!el?.classList) return;
+      const hasContent = this._contentSize > 0;
+      el.classList.toggle("oc-edge-start", hasContent && position <= 0 && sash.state === 1 /* AtMinimum */);
+      el.classList.toggle("oc-edge-end", hasContent && position >= this._contentSize && sash.state === 2 /* AtMaximum */);
+    };
     let previous = false;
     const collapsesDown = this.viewItems.map((i2) => previous = i2.size - i2.minimumSize > 0 || previous);
     previous = false;
@@ -933,6 +940,7 @@ var SplitView = class extends Disposable {
       } else {
         sash.state = 3 /* Enabled */;
       }
+      syncEdgeClass(sash, position2);
     }
   }
   getSashPosition(sash) {

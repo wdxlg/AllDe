@@ -72,7 +72,7 @@ var BranchNode = class _BranchNode {
     this.splitviewSashResetDisposable = Disposable.None;
     this.childrenSashResetDisposable = Disposable.None;
     this._boundarySashes = {};
-    this._edgeSnapping = false;
+    this._edgeSnapping = !!edgeSnapping;
     this._styles = styles;
     this._size = size3;
     this._orthogonalSize = orthogonalSize;
@@ -108,6 +108,7 @@ var BranchNode = class _BranchNode {
     const onDidSashReset = Event2.map(this.splitview.onDidSashReset, (i2) => [i2]);
     this.splitviewSashResetDisposable = onDidSashReset(this._onDidSashReset.fire, this._onDidSashReset);
     this.updateChildrenEvents();
+    this.updateSplitviewEdgeSnappingEnablement();
   }
   get size() {
     return this._size;
@@ -204,13 +205,10 @@ var BranchNode = class _BranchNode {
     return this._edgeSnapping;
   }
   set edgeSnapping(edgeSnapping) {
-    if (this._edgeSnapping === edgeSnapping) {
-      return;
-    }
-    this._edgeSnapping = edgeSnapping;
+    this._edgeSnapping = !!edgeSnapping;
     for (const child of this.children) {
       if (child instanceof _BranchNode) {
-        child.edgeSnapping = edgeSnapping;
+        child.edgeSnapping = this._edgeSnapping;
       }
     }
     this.updateSplitviewEdgeSnappingEnablement();
@@ -254,6 +252,9 @@ var BranchNode = class _BranchNode {
     index2 = validateIndex(index2, this.children.length);
     this.splitview.addView(node, size3, index2, skipLayout);
     this.children.splice(index2, 0, node);
+    if (node instanceof _BranchNode && this._edgeSnapping) {
+      node.edgeSnapping = this._edgeSnapping;
+    }
     this.updateBoundarySashes();
     this.onDidChildrenChange();
   }

@@ -489,6 +489,11 @@ var Layout = class extends Disposable {
     }
   }
   initLayoutState(lifecycleService, fileService) {
+    if (typeof lifecycleService?.onWillShutdown === "function") {
+      this._register(lifecycleService.onWillShutdown(() => {
+        (globalThis.__ocDockState ??= {}).closing = true;
+      }));
+    }
     this._mainContainerDimension = getClientArea(this.parent, this.contextService.getWorkbenchState() === 1 /* EMPTY */ ? DEFAULT_EMPTY_WINDOW_DIMENSIONS : DEFAULT_WORKSPACE_WINDOW_DIMENSIONS);
     this.stateModel = new LayoutStateModel(this.storageService, this.configurationService, this.contextService, this.environmentService);
     this.stateModel.load({

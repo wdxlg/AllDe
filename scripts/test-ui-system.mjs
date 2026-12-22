@@ -683,6 +683,46 @@ test("all AllDe voice surfaces unify onto local Voice Engine v2 with v2 upgrade,
   assert.match(seeNowAsr, /ALLDE_VOICE_ENGINE_V2/, "see-now/asr.js must verify v2 engine and HARK_ASR_HOME matching FloatBall");
 });
 
+test("collapsed right/left/bottom edge sashes remain inside viewport, preserve edgeSnapping, and resist boot/shutdown auto-hide races", () => {
+  for (const rel of [
+    "recovered/esm/027-workbench.desktop.main.js/module-0625.mjs",
+    "recovered/esm/018-sessions.desktop.main.js/module-0625.mjs"
+  ]) {
+    const src = read(rel);
+    assert.match(src, /el\.classList\.toggle\("oc-edge-start"/, `${rel} must mark collapsed start-edge sashes with oc-edge-start`);
+    assert.match(src, /el\.classList\.toggle\("oc-edge-end"/, `${rel} must mark collapsed end-edge sashes with oc-edge-end`);
+  }
+
+  for (const rel of [
+    "recovered/esm/027-workbench.desktop.main.js/module-1515.mjs",
+    "recovered/esm/018-sessions.desktop.main.js/module-1507.mjs"
+  ]) {
+    const src = read(rel);
+    assert.match(src, /this\._edgeSnapping = !!edgeSnapping;/, `${rel} BranchNode constructor must honor edgeSnapping argument`);
+    assert.match(src, /this\.updateChildrenEvents\(\);\s*this\.updateSplitviewEdgeSnappingEnablement\(\);/, `${rel} BranchNode constructor must sync splitview edge snapping immediately`);
+    assert.match(src, /if \(node instanceof _BranchNode && this\._edgeSnapping\)/, `${rel} BranchNode.addChild must propagate edgeSnapping to newly added child branches`);
+    assert.doesNotMatch(src, /set edgeSnapping\(edgeSnapping\)\s*\{\s*if \(this\._edgeSnapping === edgeSnapping\)/, `${rel} BranchNode.set edgeSnapping must not short-circuit propagation to nested child branches`);
+  }
+
+  for (const rel of [
+    "assets/resources/app/out/vs/workbench/workbench.desktop.main.css",
+    "assets/resources/app/out/vs/sessions/sessions.desktop.main.css"
+  ]) {
+    const css = read(rel);
+    assert.match(css, /\.monaco-sash\.vertical\.oc-edge-end:not\(\.part \.monaco-sash\)\s*\{[\s\S]*?width:\s*max\(var\(--vscode-sash-size,\s*4px\),\s*8px\)\s*!important;[\s\S]*?transform:\s*translateX\(calc\(var\(--vscode-sash-size,\s*4px\)\s*\/\s*2\s*-\s*100%\)\)\s*!important;/, `${rel} must keep collapsed right-edge vertical sash inside the viewport`);
+    assert.match(css, /\.monaco-sash\.vertical\.oc-edge-start:not\(\.part \.monaco-sash\)\s*\{[\s\S]*?transform:\s*translateX\(calc\(var\(--vscode-sash-size,\s*4px\)\s*\/\s*2\)\)\s*!important;/, `${rel} must keep collapsed left-edge vertical sash inside the viewport`);
+    assert.match(css, /\.monaco-sash\.horizontal\.oc-edge-end:not\(\.part \.monaco-sash\)\s*\{[\s\S]*?transform:\s*translateY\(calc\(var\(--vscode-sash-size,\s*4px\)\s*\/\s*2\s*-\s*100%\)\)\s*!important;/, `${rel} must keep collapsed bottom-edge horizontal sash inside the viewport`);
+  }
+
+  const mod3720 = read("recovered/esm/027-workbench.desktop.main.js/module-3720.mjs");
+  assert.match(mod3720, /lifecycleService\?\.onWillShutdown[\s\S]*?\(globalThis\.__ocDockState \?\?= \{\}\)\.closing = true;/, "module-3720 must mark __ocDockState.closing on lifecycleService.onWillShutdown");
+  const mod1602 = read("recovered/esm/027-workbench.desktop.main.js/module-1602.mjs");
+  assert.match(mod1602, /else if \(!globalThis\.__ocDockState\?\.closing\)\s*\{\s*this\.layoutService\.setPartHidden\(true,\s*this\.partId\);/, "module-1602 must not hide parts during shutdown view deregistration");
+  const mod1476 = read("recovered/esm/027-workbench.desktop.main.js/module-1476.mjs");
+  assert.match(mod1476, /if \(globalThis\.__ocSashDragging > 0\)/, "module-1476 must defer empty-part auto-hide while user is dragging a sash");
+  assert.match(mod1476, /typeof this\.layoutService\.isRestored === "function" && !this\.layoutService\.isRestored\(\)/, "module-1476 must wait for layoutService.whenRestored before auto-hiding empty parts on cold post-update boot");
+});
+
 test("Arena notifications, web-remote toasts, file preview, floatball, collaboration, and web-shim follow active light/dark themes", () => {
   for (const rel of [
     "assets/resources/app/out/vs/workbench/workbench.desktop.main.css",

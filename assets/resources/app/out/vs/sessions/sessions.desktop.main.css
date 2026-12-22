@@ -64250,6 +64250,43 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   right: 14px !important;
   border-radius: 999px;
 }
+/* 折叠侧栏/右侧栏/底栏贴边拖拽手柄：确保命中区 100% 落在窗口可视区域内，避免 Bento floating-panels 的 +2px 偏移把右侧手柄推出视口外 */
+.monaco-workbench .monaco-sash.vertical.oc-edge-end:not(.part .monaco-sash),
+.monaco-workbench.floating-panels .monaco-sash.vertical.oc-edge-end:not(.part .monaco-sash) {
+  width: max(var(--vscode-sash-size, 4px), 8px) !important;
+  transform: translateX(calc(var(--vscode-sash-size, 4px) / 2 - 100%)) !important;
+}
+.monaco-workbench .monaco-sash.vertical.oc-edge-start:not(.part .monaco-sash),
+.monaco-workbench.floating-panels .monaco-sash.vertical.oc-edge-start:not(.part .monaco-sash) {
+  width: max(var(--vscode-sash-size, 4px), 8px) !important;
+  transform: translateX(calc(var(--vscode-sash-size, 4px) / 2)) !important;
+}
+.monaco-workbench .monaco-sash.horizontal.oc-edge-end:not(.part .monaco-sash),
+.monaco-workbench.floating-panels .monaco-sash.horizontal.oc-edge-end:not(.part .monaco-sash) {
+  height: max(var(--vscode-sash-size, 4px), 8px) !important;
+  transform: translateY(calc(var(--vscode-sash-size, 4px) / 2 - 100%)) !important;
+}
+.monaco-workbench .monaco-sash.horizontal.oc-edge-start:not(.part .monaco-sash),
+.monaco-workbench.floating-panels .monaco-sash.horizontal.oc-edge-start:not(.part .monaco-sash) {
+  height: max(var(--vscode-sash-size, 4px), 8px) !important;
+  transform: translateY(calc(var(--vscode-sash-size, 4px) / 2)) !important;
+}
+.monaco-workbench.floating-panels:not(.modern-ui-compact) .monaco-sash.vertical.oc-edge-end:not(.part .monaco-sash)::before {
+  left: auto !important;
+  right: 1px !important;
+}
+.monaco-workbench.floating-panels:not(.modern-ui-compact) .monaco-sash.vertical.oc-edge-start:not(.part .monaco-sash)::before {
+  left: 1px !important;
+  right: auto !important;
+}
+.monaco-workbench.floating-panels:not(.modern-ui-compact) .monaco-sash.horizontal.oc-edge-end:not(.part .monaco-sash)::before {
+  top: auto !important;
+  bottom: 1px !important;
+}
+.monaco-workbench.floating-panels:not(.modern-ui-compact) .monaco-sash.horizontal.oc-edge-start:not(.part .monaco-sash)::before {
+  top: 1px !important;
+  bottom: auto !important;
+}
 
 /* 右上角 Fluent 自定义窗口控制按钮（最小化 / 最大化还原 / 关闭）与正常标题栏层级（不压过弹窗与浮层） */
 .monaco-workbench .part.titlebar {

@@ -1001,6 +1001,13 @@ var SplitView = class extends Disposable {
     }
   }
   updateSashEnablement() {
+    const syncEdgeClass = (sash, position) => {
+      const el = sash?.el;
+      if (!el?.classList) return;
+      const hasContent = this._contentSize > 0;
+      el.classList.toggle("oc-edge-start", hasContent && position <= 0 && sash.state === 1 /* AtMinimum */);
+      el.classList.toggle("oc-edge-end", hasContent && position >= this._contentSize && sash.state === 2 /* AtMaximum */);
+    };
     const centerIdx = this.ocFindCenterIndex();
     if (centerIdx >= 0) {
       const center = this.viewItems[centerIdx];
@@ -1011,6 +1018,7 @@ var SplitView = class extends Disposable {
         const rel = this.ocResolveSidebarSash(index2, centerIdx);
         if (rel.disabled) {
           sash.state = 0 /* Disabled */;
+          syncEdgeClass(sash, position2);
           continue;
         }
         const target = this.viewItems[rel.targetIdx];
@@ -1031,6 +1039,7 @@ var SplitView = class extends Disposable {
             sash.state = canShrink && canGrow ? 3 /* Enabled */ : canGrow && !canShrink ? 2 /* AtMaximum */ : canShrink && !canGrow ? 1 /* AtMinimum */ : 0 /* Disabled */;
           }
         }
+        syncEdgeClass(sash, position2);
       }
       try {
         globalThis.__ocScheduleCollapsedSeamSync?.();
@@ -1075,6 +1084,7 @@ var SplitView = class extends Disposable {
       } else {
         sash.state = 3 /* Enabled */;
       }
+      syncEdgeClass(sash, position2);
     }
   }
   getSashPosition(sash) {

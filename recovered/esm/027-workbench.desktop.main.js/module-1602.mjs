@@ -94,7 +94,7 @@ var AbstractPaneCompositePart = class extends CompositePart {
           const containerToOpen = activeContainers.filter((c) => c.id === defaultViewletId)[0] || activeContainers[0];
           this.doOpenPaneComposite(containerToOpen.id);
         }
-      } else {
+      } else if (!globalThis.__ocDockState?.closing) {
         this.layoutService.setPartHidden(true, this.partId);
       }
       this.removeComposite(viewletDescriptor.id);
