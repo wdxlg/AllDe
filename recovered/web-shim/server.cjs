@@ -93,6 +93,7 @@ if (arg('reconnection-grace-time')) { cfg.reconnectionGraceSeconds = Number(arg(
 const GRACE_SECONDS = (() => { const n = Math.round(Number(cfg.reconnectionGraceSeconds)); return Number.isFinite(n) && n > 0 ? n : defaults.reconnectionGraceSeconds; })();
 const PORT = cfg.port, SPORT = PORT + 1, WVPORT = PORT + 2;
 const SAME_ORIGIN_WEBVIEWS = has('same-origin-webviews') || cfg.sameOriginWebviews === true;
+const FULL_FEATURES = has('full-features') || cfg.fullFeatures === true;
 const TOKEN_FILE = arg('token-file', cfg.tokenFile || '');
 const READY_MARKER = arg('ready-marker', cfg.readyMarker || '');
 function resolveServerTarget() {
@@ -189,8 +190,8 @@ function prepareSettings() {
 	const desk = path.join(OC_DATA_ROOT, 'user-data', 'User');
 	let cur = null;
 	if (!fs.existsSync(file)) {
-		cur = { 'security.workspace.trust.enabled': false, 'allde.bridge.persistentMode': false };
-		try { cur = { ...readJsonc(path.join(desk, 'settings.json')), ...cur }; log('web settings seeded from the desktop user settings'); } catch { }
+		cur = { 'security.workspace.trust.enabled': false, 'workbench.colorTheme': 'Default Dark Modern', 'allde.bridge.persistentMode': false };
+		try { cur = { ...cur, ...readJsonc(path.join(desk, 'settings.json')), 'security.workspace.trust.enabled': false, 'allde.bridge.persistentMode': false }; log('web settings seeded from the desktop user settings'); } catch { }
 		for (const f of ['keybindings.json']) { try { if (!fs.existsSync(path.join(userDir, f))) { fs.copyFileSync(path.join(desk, f), path.join(userDir, f)); } } catch { } }
 	} else { try { cur = readJsonc(file); } catch { log('web settings.json is not valid JSON; required web keys not enforced'); return; } }
 	let changed = !fs.existsSync(file);
@@ -215,7 +216,11 @@ const desktop = createDesktop({ app: APP, alldeRoot: OC_ROOT, log });
 process.on('exit', () => { try { desktop.close(); } catch { } });
 const nls = createNls({ app: APP, alldeRoot: OC_ROOT, cacheDir: path.join(HOME, 'clp'), locale: cfg.locale, log });
 // web-only customisation point (what the web hides): overlay/customize.json
-const customize = createCustomize({ file: path.join(SHIM, 'overlay', 'customize.json'), log });
+// Standalone resident servers pass --full-features so MCP, Bridge, Theme Studio & all top-bar pages stay enabled.
+const emptyCustomize = { commands: [], commandTitles: [], menus: [], statusbar: [], views: [], settings: [], sections: [], css: [], editors: [], webviews: {}, editorNames: {}, redirects: {}, renames: {}, hash: 'full-features' };
+const customize = FULL_FEATURES
+	? { load: () => emptyCustomize }
+	: createCustomize({ file: path.join(SHIM, 'overlay', 'customize.json'), log });
 
 // ---------- product / window configuration ----------
 const jsonCache = new Map();

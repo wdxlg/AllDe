@@ -3,7 +3,8 @@
  * app never sees it. Keep rules small and selector-based; the bundle itself stays untouched. */
 
 /* No native window in a browser tab: hide the Electron window-control area of the custom title bar. */
-.oc-web .monaco-workbench .part.titlebar .window-controls-container { display: none !important; }
+html.oc-web body.oc-web .monaco-workbench .part.titlebar .window-controls-container,
+html.oc-web body.oc-web .monaco-workbench:not(.web):not(.mac) .part.titlebar .titlebar-container .window-controls-container { display: none !important; width: 0 !important; }
 
 /* Visible marker that the overlay is active (prototype): a thin accent line on the status bar. */
 .oc-web .monaco-workbench .part.statusbar { box-shadow: inset 0 2px 0 0 #3fb950; }

@@ -141,6 +141,7 @@ function run(c, supervise = false) {
       ...(listenHost !== '127.0.0.1' ? ['--allow-remote'] : []),
       '--no-loopback-login',
       '--same-origin-webviews',
+      '--full-features',
       '--home', shimHome,
       '--folder', c.folder,
       '--locale', 'zh-cn',
