@@ -504,6 +504,7 @@ const acceptsBr = req => acceptsEncoding(req, 'br');
 const isCompressible = (ct) => /^(text\/|application\/json|image\/svg|application\/wasm)/.test(String(ct || ''));
 const isLongCacheExt = (ext) => ext === '.ttf' || ext === '.woff' || ext === '.woff2' || ext === '.ico';
 const shimCompCache = new Map();
+const overlayCache = new Map();
 // Bound each of the file and asar caches by bytes as well as entry count. A single
 // source map or extension bundle must not crowd out the small assets used on every load.
 const cacheSizes = new WeakMap();
@@ -558,7 +559,7 @@ async function sendCompressedBuffer(req, res, status, buf, headers, cache) {
 				pending = new Promise((resolve, reject) => {
 					const done = (err, out) => err ? reject(err) : resolve(out);
 					if (enc === 'br') { zlib.brotliCompress(buf, BR_TEXT_OPTS, done); }
-					else { zlib.gzip(buf, { level: 4 }, done); }
+					else { zlib.gzip(buf, { level: 7 }, done); }
 				});
 				cache?.set(enc, pending);
 			}
@@ -610,6 +611,7 @@ function sendFile(req, res, file, extra = {}) {
 // until answered, so explorer/search stay empty. Here the remote is the same server the signed-in page came
 // from, so the question is skipped by serving the workbench with that check turned off.
 const WB_MAIN = /^out\/vs\/(workbench\/workbench|sessions\/sessions)\.desktop\.main\.js$/;
+const WB_CSS = /^out\/vs\/workbench\/workbench\.desktop\.main\.css$/;
 // Keep only the requested representation on disk. Large buffers are shared by concurrent requests,
 // not retained for the lifetime of the server. A cache miss must not block login, IPC or heartbeats.
 const WB_CACHE_DIR = path.join(HOME, 'cache', 'workbench');
@@ -622,21 +624,49 @@ const md5 = (b) => crypto.createHash('md5').update(b).digest('hex');
 // A different --app or a rolling update must never get an older bundle. Check
 // the desktop file once per version, sharing the read across encoding variants.
 let checkedSource;
+let checkedCssSource;
+const verifiedPrebuilt = new Map(); // key -> { file, size }
 async function sourceDigest(file) {
 	const hash = crypto.createHash('sha256');
 	for await (const chunk of fs.createReadStream(file)) { hash.update(chunk); }
 	return hash.digest('hex');
 }
-async function packagedWorkbench(file, version, encoding) {
+async function packagedWorkbenchFile(file, version, encoding) {
 	if (!encoding || path.basename(file) !== 'workbench.desktop.main.js') { return null; }
+	const ck = `js|${version}|${encoding}`;
+	if (verifiedPrebuilt.has(ck)) { return verifiedPrebuilt.get(ck); }
 	const dir = path.join(SHIM, 'prebuilt');
 	try {
 		const manifest = readJsonCached(path.join(dir, 'workbench.json'));
 		if (manifest.compiler !== WB_PATCH_V || !manifest[encoding]) { return null; }
 		if (checkedSource?.version !== version) { checkedSource = { version, digest: sourceDigest(file) }; }
 		if (await checkedSource.digest !== manifest.source) { return null; }
-		const bytes = await fs.promises.readFile(path.join(dir, 'workbench.js.' + encoding));
-		return sha256(bytes) === manifest[encoding] ? bytes : null;
+		const pbFile = path.join(dir, 'workbench.js.' + encoding);
+		const bytes = await fs.promises.readFile(pbFile);
+		if (sha256(bytes) !== manifest[encoding]) { return null; }
+		const entry = { file: pbFile, size: bytes.length };
+		verifiedPrebuilt.set(ck, entry);
+		return entry;
+	} catch { return null; }
+}
+async function packagedWorkbenchCssFile(file, st, encoding) {
+	if (!encoding) { return null; }
+	const sig = `${st.size}:${st.mtimeMs}`;
+	const ck = `css|${sig}|${encoding}`;
+	if (verifiedPrebuilt.has(ck)) { return verifiedPrebuilt.get(ck); }
+	const dir = path.join(SHIM, 'prebuilt');
+	try {
+		const manifest = readJsonCached(path.join(dir, 'workbench.json'));
+		const expected = encoding === 'br' ? manifest.cssBr : manifest.cssGzip;
+		if (!manifest.cssSource || !expected) { return null; }
+		if (checkedCssSource?.sig !== sig) { checkedCssSource = { sig, digest: sourceDigest(file) }; }
+		if (await checkedCssSource.digest !== manifest.cssSource) { return null; }
+		const pbFile = path.join(dir, 'workbench.css.' + encoding);
+		const bytes = await fs.promises.readFile(pbFile);
+		if (sha256(bytes) !== expected) { return null; }
+		const entry = { file: pbFile, size: bytes.length };
+		verifiedPrebuilt.set(ck, entry);
+		return entry;
 	} catch { return null; }
 }
 function workbenchVersion(file, st) {
@@ -647,9 +677,6 @@ function prepareWorkbench(file, version, encoding) {
 	const target = path.join(WB_CACHE_DIR, `${name}-${version}.js${encoding ? '.' + encoding : ''}`);
 	if (wbPending.has(target)) { return wbPending.get(target); }
 	const job = fs.promises.readFile(target).catch(async () => {
-		const packaged = await packagedWorkbench(file, version, encoding);
-		if (packaged) { return packaged; }
-		// A mix of gzip, Brotli and raw clients should not start several large workers at once.
 		const build = wbQueue.then(() => new Promise((resolve, reject) => {
 			const worker = new Worker(wbCompiler, {
 				workerData: { file, encoding, name, version, target }
@@ -678,6 +705,16 @@ function sendWorkbench(req, res, file) {
 		const cc = new URL(req.url, 'http://x').searchParams.get('v') === version ? 'private, max-age=31536000, immutable' : 'no-cache';
 		const headers = { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': cc, ETag: etag, Vary: 'Accept-Encoding' };
 		if (req.headers['if-none-match'] === etag) { res.writeHead(304, headers); return res.end(); }
+		// Fast path: stream verified prebuilt gzip/br directly with zero per-request hashing or RAM copy
+		const prebuilt = await packagedWorkbenchFile(file, version, enc);
+		if (prebuilt) {
+			if (res.destroyed) { return; }
+			headers['Content-Encoding'] = enc;
+			headers['Content-Length'] = prebuilt.size;
+			res.writeHead(200, headers);
+			if (req.method === 'HEAD') { return res.end(); }
+			return fs.createReadStream(prebuilt.file).pipe(res);
+		}
 		let body;
 		try { body = await prepareWorkbench(file, version, enc); }
 		catch (e) { log('workbench load failed: ' + e.message); res.writeHead(503, { 'Cache-Control': 'no-store' }); return res.end('workbench unavailable'); }
@@ -685,6 +722,22 @@ function sendWorkbench(req, res, file) {
 		if (enc) { headers['Content-Encoding'] = enc; }
 		res.writeHead(200, { ...headers, 'Content-Length': body.length });
 		res.end(req.method === 'HEAD' ? undefined : body);
+	});
+}
+function sendWorkbenchCss(req, res, file) {
+	fs.stat(file, async (err, st) => {
+		if (err || !st.isFile()) { res.writeHead(404); return res.end('not found'); }
+		const enc = acceptsBr(req) ? 'br' : acceptsGzip(req) ? 'gzip' : '';
+		const prebuilt = await packagedWorkbenchCssFile(file, st, enc);
+		if (!prebuilt) { return sendFile(req, res, file); }
+		const etag = '"' + st.size.toString(36) + '-' + Math.round(st.mtimeMs).toString(36) + '-' + enc + '"';
+		const cc = versionMatches(req, etag) ? 'private, max-age=31536000, immutable' : 'private, max-age=3600';
+		const headers = { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': cc, ETag: etag, Vary: 'Accept-Encoding', 'Content-Encoding': enc, 'Content-Length': prebuilt.size };
+		if (req.headers['if-none-match'] === etag) { res.writeHead(304, headers); return res.end(); }
+		if (res.destroyed) { return; }
+		res.writeHead(200, headers);
+		if (req.method === 'HEAD') { return res.end(); }
+		return fs.createReadStream(prebuilt.file).pipe(res);
 	});
 }
 const asarCompCache = new Map();
@@ -732,8 +785,10 @@ function serveApp(req, res, rel) {
 	}
 	const f = path.join(APP, rel);
 	if (!within(APP, f)) { res.writeHead(403); return res.end(); }
-	if (WB_MAIN.test(path.posix.normalize(rel))) { return sendWorkbench(req, res, f); }
-	sendFile(req, res, f);
+	const normRel = path.posix.normalize(rel);
+	if (WB_MAIN.test(normRel)) { return sendWorkbench(req, res, f); }
+	if (WB_CSS.test(normRel)) { return sendWorkbenchCss(req, res, f); }
+	sendFile(req, res, f, versionMatches(req, '') ? {} : { 'Cache-Control': 'private, max-age=3600' });
 }
 const WEBVIEW_PRE = path.join(APP, 'out', 'vs', 'workbench', 'contrib', 'webview', 'browser', 'pre');
 // Remote webview port: every webview shares one origin (<host>:<port+2>), so pre/index.html's check that the hostname is the
@@ -1269,12 +1324,25 @@ function handle(req, res) {
 	}
 	if (p === '/__overlay/web.js' || p === '/__overlay/web.css') {
 		const ext = path.extname(p);
-		const load = name => fs.promises.readFile(path.join(SHIM, 'overlay', name + ext));
-		const inkScript = ext === '.js' && fs.promises.readFile(path.join(APP, 'extensions', 'allde', 'media', 'floatball', 'ink-editor.js'));
-		return Promise.all([load('web'), load('desktop-controls'), inkScript]).then(([page, controls, ink]) => {
-			const parts = ext === '.js' ? [ink, Buffer.from('\n;\n'), controls, Buffer.from('\n;\n'), page] : [page, Buffer.from('\n'), controls];
-			return sendCompressedBuffer(req, res, 200, Buffer.concat(parts), { 'Content-Type': MIME[ext] + '; charset=utf-8', 'Cache-Control': 'no-cache' });
-		}).catch(() => { if (!res.headersSent) res.writeHead(500); res.end(); });
+		const sig = monitor.sigs().overlay;
+		const cc = versionMatches(req, `"${sig}"`) ? 'private, max-age=31536000, immutable' : 'no-cache';
+		const etag = `"overlay-${sig}${ext}"`;
+		if (req.headers['if-none-match'] === etag) { res.writeHead(304, { ETag: etag, 'Cache-Control': cc }); return res.end(); }
+		const ck = `${ext}|${sig}`;
+		let entry = overlayCache.get(ck);
+		if (!entry) {
+			overlayCache.clear();
+			const load = name => fs.promises.readFile(path.join(SHIM, 'overlay', name + ext));
+			const inkScript = ext === '.js' && fs.promises.readFile(path.join(APP, 'extensions', 'allde', 'media', 'floatball', 'ink-editor.js'));
+			entry = {
+				bufPromise: Promise.all([load('web'), load('desktop-controls'), inkScript]).then(([page, controls, ink]) =>
+					Buffer.concat(ext === '.js' ? [ink, Buffer.from('\n;\n'), controls, Buffer.from('\n;\n'), page] : [page, Buffer.from('\n'), controls])
+				),
+				compressed: new Map()
+			};
+			overlayCache.set(ck, entry);
+		}
+		return entry.bufPromise.then(buf => sendCompressedBuffer(req, res, 200, buf, { 'Content-Type': MIME[ext] + '; charset=utf-8', 'Cache-Control': cc, ETag: etag }, entry.compressed)).catch(() => { overlayCache.delete(ck); if (!res.headersSent) res.writeHead(500); res.end(); });
 	}
 	if (p.startsWith('/__overlay/')) { const f = path.join(SHIM, 'overlay', p.slice(11)); return within(path.join(SHIM, 'overlay'), f) ? sendFile(req, res, f) : (res.writeHead(403), res.end()); }
 	if (p.startsWith('/__app/')) { return serveApp(req, res, p.slice(7)); }
@@ -1691,12 +1759,33 @@ function alreadyRunning() {
 	try { const old = Number(fs.readFileSync(path.join(HOME, 'vscode-server.pid'), 'utf8')); if (old && isOurServer(old)) { log('stopping a leftover VS Code server (pid ' + old + ')'); if (process.platform === 'win32') { cp.spawnSync('taskkill', ['/F', '/T', '/PID', String(old)], { stdio: 'ignore', windowsHide: true }); } else { process.kill(old); } } } catch { }
 	const mk = (h) => tls ? https.createServer(tls, h) : http.createServer(h);
 	const main = mk(handle);
+	// Keep browser HTTP/1.1 connections warm across login -> assets -> WS on high-latency WAN links
+	main.keepAliveTimeout = 65000;
+	main.headersTimeout = 70000;
 	main.on('upgrade', onUpgrade);
 	const wv = SAME_ORIGIN_WEBVIEWS ? null : mk(handleWebviewPort);
 	main.on('error', (e) => { console.error('cannot listen on ' + cfg.host + ':' + PORT + ': ' + e.message); stop(); });
 	if (wv) { wv.on('error', (e) => log('webview port ' + WVPORT + ' unavailable (' + e.message + '); webviews only work through localhost')); }
 	main.listen(PORT, cfg.host, () => {
 		fs.writeFileSync(PID_FILE, String(process.pid));
+		// Pre-warm NLS table and prebuilt workbench verification so the first browser load has ~0ms server TTFB
+		setImmediate(() => {
+			try {
+				const n = nlsPayload();
+				for (const enc of ['gzip', 'br']) {
+					if (!n.compressed.has(enc)) {
+						n.compressed.set(enc, new Promise((resolve, reject) => {
+							const done = (e, out) => e ? reject(e) : resolve(out);
+							if (enc === 'br') { zlib.brotliCompress(n.body, BR_TEXT_OPTS, done); } else { zlib.gzip(n.body, { level: 7 }, done); }
+						}));
+					}
+				}
+				const wbJs = path.join(APP, 'out', 'vs', 'workbench', 'workbench.desktop.main.js');
+				const wbCss = path.join(APP, 'out', 'vs', 'workbench', 'workbench.desktop.main.css');
+				try { const st = fs.statSync(wbJs); const v = workbenchVersion(wbJs, st); void packagedWorkbenchFile(wbJs, v, 'gzip'); void packagedWorkbenchFile(wbJs, v, 'br'); } catch { }
+				try { const st = fs.statSync(wbCss); void packagedWorkbenchCssFile(wbCss, st, 'gzip'); void packagedWorkbenchCssFile(wbCss, st, 'br'); } catch { }
+			} catch { }
+		});
 		// Serve the signed-in shell and begin transferring assets while the official
 		// server is being prepared. The workbench handshake still waits for readiness.
 		if (!NO_SERVER) {
