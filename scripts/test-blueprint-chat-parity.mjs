@@ -69,6 +69,7 @@ test('static verification: Blueprint shares AllDeUnifiedCanvas with Collaboratio
   assert.ok(!html.includes('id="bp-interact"'), 'custom webview #bp-interact card must be absent');
   assert.ok(!html.includes('id="bp-queue"'), 'custom webview #bp-queue bar must be absent');
   assert.ok(!html.includes('id="bp-watch"') && !html.includes('id="bp-watch-node"'), 'clutter replay buttons must be absent');
+  assert.ok(!html.includes('id="bp-back-canvas"'), 'redundant 返回蓝图 button must be absent from replay header');
   assert.ok(!html.includes('执行节点') && !html.includes('暂停节点'), 'legacy 执行节点 / 暂停节点 buttons must be absent');
   assert.ok(!bpJs.includes('执行节点') && !bpJs.includes('暂停节点'), 'blueprint.js must not reference 执行节点 / 暂停节点');
   assert.ok(!bpJs.includes('function chatHistory('), 'blueprint.js must not render custom fake chat bubbles');
@@ -212,14 +213,14 @@ test('E2E: Blueprint 2.0 propose_nodes, .blueprint/ file system, pass_note wakeu
     assert.equal(bp.getStatusSnapshot().session.status, BLUEPRINT_STATUS_NEEDS_INPUT);
     assert.ok((await bp.handle({ op: 'state' })).pending.some(i => i.channel === n0.id));
 
-    // N0 calls propose_nodes tool to propose N1 (API) and N2 (UI)
+    // N0 calls propose_nodes tool with common LLM quirks (new node with node:"N1", sibling after:"N1", array after:["N0"], title/prompt aliases)
     const proposeTool = turn1.customTools.find(t => t.definition.name === PROPOSE_NODES_TOOL_NAME);
     const propStreamChunks = [];
     const propRes = await proposeTool.execute({
       summary: '拆分为 N1 后端接口与 N2 前端看板两个节点并行协同。',
       nodes: [
-        { key: 'api', name: '后端接口', task: '在 server.js 实现 CRUD 接口', after: 'N0' },
-        { key: 'ui', name: '前端看板', description: '实现看板前端页面', brief: '在 app.js 对接 /api/todos', after: 'N0' }
+        { key: 'api', node: 'N1', title: '后端接口', prompt: '在 server.js 实现 CRUD 接口', after: ['N0'] },
+        { key: 'ui', name: '前端看板', description: '实现看板前端页面', brief: '在 app.js 对接 /api/todos', after: 'N0 · 帮我分工' }
       ]
     }, { stream: { markdown: chunk => propStreamChunks.push(chunk) } });
     assert.equal(propRes.isError, false);
@@ -838,5 +839,15 @@ test('UI VM interaction: single-clicking or double-clicking any .tc-node on shar
   assert.equal(byId.get('bp-detail').hidden, false, '#bp-detail must stay open when #bp-dialog opens');
   const dialogInputCalls = rpcCalls.filter(c => c.action === 'blueprint' && c.input?.op === 'input');
   assert.ok(dialogInputCalls.length >= 1 && dialogInputCalls.every(c => c.input?.box && c.input?.nodeId === 'id_new_n0' && c.input?.modalBlocked === true && Array.isArray(c.input?.box?.cutouts)), 'Opening #bp-dialog must keep ChatWidget box alive with cutouts & modalBlocked instead of hiding it');
+
+  // Switching to 过程回放 (hide()) and back to 画布 (show()) MUST expose replayState() AND restore ChatWidget box (never stuck blank)!
+  assert.equal(mounted.replayState()?.current?.id, 'bp_2', 'mounted.replayState() must return live Blueprint state for 过程回放');
+  byId.get('bp-dialog').close();
+  mounted.hide();
+  rpcCalls.length = 0;
+  mounted.show(true);
+  await new Promise(r => setTimeout(r, 20));
+  const afterReplayReturnCalls = rpcCalls.filter(c => c.action === 'blueprint' && c.input?.op === 'input' && c.input?.box && c.input?.nodeId === 'id_new_n0');
+  assert.ok(afterReplayReturnCalls.length >= 1, 'Returning from 过程回放 via show() must immediately re-mount ChatWidget instead of staying blank');
   mounted.hide();
 });

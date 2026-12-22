@@ -170,6 +170,7 @@ window.mountBlueprint = function (api) {
     return out;
   }
 
+  let emptyBoxFrames = 0;
   function syncInput(immediate) {
     if (!state || ui('app').hidden || (immediate !== true && inputFrame != null)) return;
     cancelAnimationFrame(inputFrame);
@@ -180,11 +181,19 @@ window.mountBlueprint = function (api) {
       const n = home ? null : find(selected);
       const r = slot.getBoundingClientRect();
       const pane = ui(home ? 'home' : 'detail').getBoundingClientRect();
-      const visible = Boolean(
-        panelVisible && state && !ui('app').hidden && innerWidth && innerHeight &&
-        pane.width && pane.height && r.width && r.height &&
-        (home || (n && tab === 'chat'))
-      );
+      const wantSlot = Boolean(panelVisible && state && !ui('app').hidden && (home || (n && tab === 'chat')));
+      const hasBox = Boolean(innerWidth && innerHeight && pane.width && pane.height && r.width && r.height);
+      // Transient 0x0 frame right after unhiding #bp-detail or #bp-chat-slot: wait for layout instead of hiding ChatWidget!
+      if (wantSlot && !hasBox) {
+        if (emptyBoxFrames < 6) {
+          emptyBoxFrames++;
+          inputFrame = requestAnimationFrame(measure);
+          return;
+        }
+      } else {
+        emptyBoxFrames = 0;
+      }
+      const visible = Boolean(wantSlot && hasBox);
       const cutouts = visible ? collectOverlayCutouts(r) : [];
       const modalBlocked = visible && Boolean(ui('dialog').open);
       const data = visible ? {
@@ -251,10 +260,19 @@ window.mountBlueprint = function (api) {
         void refresh();
         return;
       }
+      if (!document.hidden && !ui('app').hidden) panelVisible = true;
+      lastInput = undefined;
       focusInput = true;
       syncInput(true);
     };
   }
+  window.addEventListener('focus', () => {
+    if (!document.hidden && !ui('app').hidden) {
+      panelVisible = true;
+      lastInput = undefined;
+      syncInput(true);
+    }
+  });
   for (const id of ['home', 'detail']) ui(id).addEventListener('scroll', syncInput, { passive: true });
   document.addEventListener('toggle', () => syncInput(true), true);
   new MutationObserver(() => syncInput(true)).observe(ui('dialog'), { attributes: true, attributeFilter: ['open'] });
@@ -977,19 +995,32 @@ window.mountBlueprint = function (api) {
   function inspect(id, page = 'chat') {
     if (selected !== id) { selected = id; tab = page || 'chat'; lastLog = null; }
     else if (page) { tab = page; }
+    if (!document.hidden && !ui('app').hidden) panelVisible = true;
     if (id && project && find(id)) {
       void call('blueprint', { op: 'openChat', id: project.id, projectId: project.id, nodeId: id }).catch(() => {});
     }
     stage.setSelection(id ? [id] : []);
     detail();
+    if (tab === 'chat' && id) {
+      syncInput(true);
+      requestAnimationFrame(() => syncInput());
+    }
     if (id && matchMedia('(max-width: 780px)').matches) ui('close').focus({ preventScroll: true });
   }
 
   for (const b of ui('detail').querySelectorAll('[data-tab]')) {
     b.onclick = () => {
       tab = b.dataset.tab;
-      if (tab === 'chat') focusInput = true;
+      if (tab === 'chat') {
+        if (!document.hidden && !ui('app').hidden) panelVisible = true;
+        lastInput = undefined;
+        focusInput = true;
+      }
       detail();
+      if (tab === 'chat') {
+        syncInput(true);
+        requestAnimationFrame(() => syncInput());
+      }
     };
   }
 
@@ -1075,7 +1106,8 @@ window.mountBlueprint = function (api) {
         }
         const fmtDur = api.dur || (ms => (ms ? `${ms}ms` : ''));
         for (const t of n.tools || []) {
-          content.append(el('p', t.error ? 'bp-error' : 'bp-tool', `${t.error ? '异常' : t.running ? '执行中' : '已返回'} · ${t.name}  ${fmtDur(t.ms)}`));
+          const suffix = t.error && t.errorMessage ? ` — ${t.errorMessage}` : '';
+          content.append(el('p', t.error ? 'bp-error' : 'bp-tool', `${t.error ? '异常' : t.running ? '执行中' : '已返回'} · ${t.name}  ${fmtDur(t.ms)}${suffix}`));
         }
         if (n.card && api.taskProgress) {
           content.append(el('b', '', n.card.title || '任务进度'));
@@ -1220,6 +1252,8 @@ window.mountBlueprint = function (api) {
 
   // ---------------- Show / Receive / Hide ----------------
   function show(immediateInput = false) {
+    panelVisible = true;
+    lastInput = undefined;
     const home = !project || creating;
     ui('home').hidden = !home;
     ui('project').hidden = home;
@@ -1234,6 +1268,7 @@ window.mountBlueprint = function (api) {
     ui('recent').title = label;
     ui('recent').setAttribute('aria-label', home ? label : `切换蓝图：${label}`);
     syncInput(immediateInput);
+    requestAnimationFrame(() => syncInput());
     if (!home) {
       stage.draw();
       if (!api.canvasViews[project.id]?.view) fitSoon();
@@ -1437,7 +1472,10 @@ window.mountBlueprint = function (api) {
   function onPanelVisible() {
     panelVisible = true;
     lastInput = undefined;
-    syncInput(true);
+    if (!ui('app').hidden) {
+      syncInput(true);
+      requestAnimationFrame(() => syncInput());
+    }
     void refresh();
   }
 
@@ -1466,6 +1504,7 @@ window.mountBlueprint = function (api) {
     onPanelVisible,
     receive,
     returnToNode,
+    replayState: () => state,
     activeProject: () => !creating && project?.id
   };
 };

@@ -601,6 +601,9 @@ function mountBlueprintEditor(accessor, webview) {
       }
       if (host.clientWidth && host.clientHeight) fitInput();
       else scheduleFit();
+      if (wantVisible && !paneVisible) {
+        win.requestAnimationFrame(syncHostVisibility);
+      }
       return draft.resource;
     };
     const entry = {

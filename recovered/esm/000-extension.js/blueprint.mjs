@@ -959,8 +959,16 @@ export function createBlueprint({
   const findIn = (p, idOrNum) => {
     if (!p || !idOrNum) return undefined;
     const raw = String(idOrNum).trim();
+    if (!raw) return undefined;
     const upper = raw.toUpperCase();
-    return p.nodes.find(n => n.id === raw || n.number === upper || n.name === raw);
+    const numPrefix = /^N(\d+)\b/i.exec(raw)?.[1] ?? (/^\d+$/.test(raw) ? raw : null);
+    const numKey = numPrefix !== null ? `N${numPrefix}` : '';
+    return p.nodes.find(n =>
+      n.id === raw ||
+      n.number === upper ||
+      (numKey && n.number === numKey) ||
+      n.name === raw
+    );
   };
   const find = id => findIn(current, id);
   const readyIn = (p, n) => !n.skipped && (n.deps || []).every(id => findIn(p, id)) && prerequisites(p, n).every(x => x.state === 'done');
@@ -1279,23 +1287,45 @@ export function createBlueprint({
   function buildBlueprintCustomTools(p, n, { currentHop = 0, onProposalCreated }) {
     const executeProposeNodes = async (args = {}, ctx = {}) => {
       try {
-        const rawList = Array.isArray(args?.nodes) ? args.nodes : [];
+        let parsedArgs = args;
+        if (typeof parsedArgs === 'string') {
+          try { parsedArgs = JSON.parse(parsedArgs); } catch { parsedArgs = {}; }
+        }
+        let rawNodes = parsedArgs?.nodes ?? parsedArgs?.tasks ?? parsedArgs?.items ?? parsedArgs?.plan;
+        if (typeof rawNodes === 'string') {
+          try { rawNodes = JSON.parse(rawNodes); } catch { rawNodes = []; }
+        }
+        const rawList = Array.isArray(rawNodes) ? rawNodes : [];
         if (!rawList.length || rawList.length > 16) {
           return { text: 'propose_nodes 参数错误：nodes 必须包含 1 到 16 项。', isError: true };
         }
-        const summary = text(args?.summary || '', 400);
+        const summary = text(parsedArgs?.summary || '', 400);
         const existingIdx = (p.proposals || []).findIndex(pr => pr.fromNodeId === n.id);
         const propId = existingIdx >= 0 ? p.proposals[existingIdx].id : ('F' + (p.nextProposalSeq++));
 
         const keyToAssignedNum = new Map();
+        const registerAlias = (alias, assigned) => {
+          const clean = String(alias || '').trim();
+          if (!clean) return;
+          keyToAssignedNum.set(clean, assigned);
+          keyToAssignedNum.set(clean.toUpperCase(), assigned);
+        };
+        const normalizeAfterRaw = val => {
+          if (Array.isArray(val)) {
+            const first = val.find(v => typeof v === 'string' && v.trim());
+            return first ? first.trim() : '';
+          }
+          if (typeof val === 'number' && Number.isFinite(val)) return `N${val}`;
+          return typeof val === 'string' ? val.trim() : '';
+        };
         const items = [];
         let addedCount = 0;
 
         for (let i = 0; i < rawList.length; i++) {
           const raw = rawList[i] || {};
           if (raw.delete === true) {
-            const target = findIn(p, raw.node);
-            if (!target) return { text: `propose_nodes 找不到要删除的节点：${raw.node}`, isError: true };
+            const target = findIn(p, raw.node || raw.id || raw.name);
+            if (!target) return { text: `propose_nodes 找不到要删除的节点：${raw.node || raw.id || raw.name}`, isError: true };
             if (target.id === n.id) return { text: '节点不能提议删除自己。', isError: true };
             items.push({
               delete: true,
@@ -1307,21 +1337,24 @@ export function createBlueprint({
           }
 
           const matchedMember = raw.member ? resolveCollabMember(raw.member) : null;
+          const existingTarget = raw.node ? findIn(p, raw.node) : undefined;
 
-          if (raw.node) {
-            const target = findIn(p, raw.node);
-            if (!target) return { text: `propose_nodes 找不到要修改的节点：${raw.node}`, isError: true };
+          if (existingTarget) {
+            const nextName = text(raw.name || raw.title || raw.label || existingTarget.name, 36);
+            const nextTask = text(raw.task || raw.brief || raw.description || raw.prompt || raw.goal || raw.details || raw.content || raw.instructions || existingTarget.task, 6000);
             items.push({
-              key: text(raw.key, 32) || target.number,
-              editId: target.id,
-              number: target.number,
-              name: text(raw.name || target.name, 36),
-              task: text(raw.task || raw.brief || raw.description || target.task, 6000),
-              afterRaw: typeof raw.after === 'string' ? raw.after.trim() : '',
-              readOnly: typeof raw.readOnly === 'boolean' ? raw.readOnly : Boolean(target.readOnly),
-              collabMemberId: matchedMember ? matchedMember.id : (target.collabMemberId || '')
+              key: text(raw.key, 32) || existingTarget.number,
+              editId: existingTarget.id,
+              number: existingTarget.number,
+              name: nextName,
+              task: nextTask,
+              afterRaw: normalizeAfterRaw(raw.after ?? raw.deps ?? raw.parent),
+              readOnly: typeof raw.readOnly === 'boolean' ? raw.readOnly : Boolean(existingTarget.readOnly),
+              collabMemberId: matchedMember ? matchedMember.id : (existingTarget.collabMemberId || '')
             });
-            if (raw.key) keyToAssignedNum.set(String(raw.key).trim(), target.number);
+            registerAlias(raw.key, existingTarget.number);
+            registerAlias(existingTarget.number, existingTarget.number);
+            registerAlias(nextName, existingTarget.number);
             continue;
           }
 
@@ -1330,19 +1363,24 @@ export function createBlueprint({
             return { text: `超出单张蓝图节点上限（最多 ${LIMIT} 个节点）。`, isError: true };
           }
           const assignedNumber = allocateNodeNumber(p);
-          const itemKey = text(raw.key, 32) || assignedNumber;
-          keyToAssignedNum.set(itemKey, assignedNumber);
-          const name = text(raw.name, 36);
-          const taskDesc = text(raw.task || raw.brief || raw.description, 6000);
+          const rawNodeAlias = typeof raw.node === 'string' ? raw.node.trim() : '';
+          const itemKey = text(raw.key || rawNodeAlias, 32) || assignedNumber;
+          const name = text(raw.name || raw.title || raw.label || rawNodeAlias || itemKey, 36);
+          const taskDesc = text(raw.task || raw.brief || raw.description || raw.prompt || raw.goal || raw.details || raw.content || raw.instructions || name, 6000);
           if (!name || !taskDesc) {
             return { text: `第 ${i + 1} 个新节点缺少 name 或 task。`, isError: true };
           }
+          registerAlias(itemKey, assignedNumber);
+          registerAlias(rawNodeAlias, assignedNumber);
+          registerAlias(assignedNumber, assignedNumber);
+          registerAlias(name, assignedNumber);
+          const explicitAfter = normalizeAfterRaw(raw.after ?? raw.deps ?? raw.parent);
           items.push({
             key: itemKey,
             number: assignedNumber,
             name,
             task: taskDesc,
-            afterRaw: typeof raw.after === 'string' ? raw.after.trim() : n.number,
+            afterRaw: explicitAfter || n.number,
             readOnly: Boolean(raw.readOnly || raw.type === 'expert'),
             collabMemberId: matchedMember ? matchedMember.id : ''
           });
@@ -1351,21 +1389,23 @@ export function createBlueprint({
         for (const it of items) {
           if (it.delete) continue;
           const ar = it.afterRaw;
+          const arPrefix = /^N(\d+)\b/i.exec(ar)?.[0]?.toUpperCase() || '';
           if (!ar) {
             it.afterNumber = it.editId ? '' : n.number;
           } else if (/^(root|none|null|顶层|根)$/i.test(ar)) {
             it.afterNumber = 'ROOT';
           } else if (keyToAssignedNum.has(ar)) {
             it.afterNumber = keyToAssignedNum.get(ar);
+          } else if (keyToAssignedNum.has(ar.toUpperCase())) {
+            it.afterNumber = keyToAssignedNum.get(ar.toUpperCase());
+          } else if (arPrefix && keyToAssignedNum.has(arPrefix)) {
+            it.afterNumber = keyToAssignedNum.get(arPrefix);
           } else {
             const target = findIn(p, ar);
-            if (!target) {
-              return { text: `无效的 after 引用「${ar}」：既不是已有节点编号，也不是同批节点的 key。`, isError: true };
-            }
-            it.afterNumber = target.number;
+            it.afterNumber = target ? target.number : (it.editId ? '' : n.number);
           }
           if (it.afterNumber === it.number) {
-            return { text: `节点 ${it.number} 不能挂在自己后面。`, isError: true };
+            it.afterNumber = n.number === it.number ? 'ROOT' : n.number;
           }
         }
 
@@ -1731,15 +1771,17 @@ export function createBlueprint({
           const id = String(d.id || d.call_id || '');
           const prev = liveTools.get(id);
           const isErr = Boolean(d.isError ?? d.is_error);
+          const errMsg = isErr ? text(d.error || d.errorMessage || d.text || d.output || '', 200) : '';
           const ms = typeof d.duration_ms === 'number' ? d.duration_ms : (prev ? Date.now() - prev.startedAt : undefined);
           if (prev) {
             prev.running = false;
             prev.error = isErr;
+            prev.errorMessage = errMsg;
             prev.ms = ms;
           } else if (d.name) {
-            liveTools.set(id || randomUUID(), { id, name: text(d.name, 90), running: false, error: isErr, ms });
+            liveTools.set(id || randomUUID(), { id, name: text(d.name, 90), running: false, error: isErr, errorMessage: errMsg, ms });
           }
-          n.tools = [...liveTools.values()].slice(-24).map(({ name: nm, running, error, ms: durMs }) => ({ name: nm, running, error, ms: durMs }));
+          n.tools = [...liveTools.values()].slice(-24).map(({ name: nm, running, error, errorMessage, ms: durMs }) => ({ name: nm, running, error, ...(errorMessage ? { errorMessage } : {}), ms: durMs }));
           publish();
         }
       },
@@ -1920,7 +1962,7 @@ export function createBlueprint({
     publish();
   }
 
-  function layoutInput({ id, nodeId, mode, box, focus, panelKey }) {
+  function layoutInput({ id, nodeId, mode, box, focus, panelKey, modalBlocked }) {
     const input = bridge.blueprintChat;
     must(input, 'Chat 尚未就绪。');
     const pk = typeof panelKey === 'string' && panelKey ? panelKey : 'allde.workflows';
@@ -1939,6 +1981,7 @@ export function createBlueprint({
         key,
         keep,
         box,
+        modalBlocked: modalBlocked === true,
         action: nodeId || mode,
         focus: focus === true,
         root: n ? proj.root : undefined,
