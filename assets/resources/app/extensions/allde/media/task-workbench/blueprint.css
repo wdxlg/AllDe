@@ -114,10 +114,26 @@ body:is(.vscode-light,.vscode-high-contrast-light) {
   padding-top:6px; border-top:1px solid var(--bp-border-subtle);
 }
 .bp-pop-row {
-  display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:6px;
+  position:relative; display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:6px;
   cursor:pointer; min-width:0;
 }
 .bp-pop-row:hover, .bp-pop-row.is-current { background:var(--wk-hover); }
+.bp-pop-row.oc-state-red { --oc-row-color:var(--bp-fail); }
+.bp-pop-row.oc-state-amber { --oc-row-color:var(--bp-ask); }
+.bp-pop-row.oc-state-yellow { --oc-row-color:var(--bp-run); }
+.bp-pop-row.oc-state-green { --oc-row-color:var(--bp-ok); }
+.bp-pop-row:is(.oc-state-red,.oc-state-green):not(.is-current)::before {
+  content:""; position:absolute; left:1px; top:22%; bottom:22%; width:2px; border-radius:999px;
+  background:var(--oc-row-color); pointer-events:none;
+}
+.bp-pop-row.oc-state-green .bp-pop-row-title { font-weight:600; }
+.bp-row-state {
+  flex:none; width:14px; height:14px; display:inline-grid; place-items:center;
+  color:var(--oc-row-color, var(--wk-muted));
+}
+.bp-row-state-dot {
+  width:7px; height:7px; border-radius:50%; background:var(--oc-row-color, var(--wk-muted));
+}
 .bp-pop-row-main { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
 .bp-pop-row-title { font-size:12px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .bp-pop-row-sub { font-size:11px; color:var(--wk-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -201,14 +217,25 @@ body[data-bp-opening] #rg-replay,
 .bp-run-state, #bp-alert { color:color-mix(in srgb,var(--status,var(--wk-muted)) 76%,var(--wk-fg)); }
 body:is(.vscode-light,.vscode-high-contrast-light) :is(.bp-run-state,#bp-alert) { color:color-mix(in srgb,var(--status,var(--wk-muted)) 42%,#161616); }
 
-/* Resizable split sash + detail pane */
+/* Resizable split sash + detail pane (matches canonical .monaco-sash in workbench.desktop.main.css) */
 .bp-resizer {
-  width:5px; flex:none; cursor:col-resize; position:relative; z-index:4; background:transparent;
+  width:5px; margin:0 -2px; flex:none; cursor:col-resize; position:relative; z-index:4; background:transparent;
 }
 .bp-resizer::after {
-  content:""; position:absolute; top:0; bottom:0; left:2px; width:1px; background:var(--bp-border);
+  content:""; position:absolute; top:0; bottom:0; left:2px; width:1px;
+  background:var(--ad-line-subtle, var(--bp-border-subtle));
+  transition:background-color 120ms ease;
 }
-.bp-resizer:hover, .bp-resizer.is-dragging { background:color-mix(in srgb,var(--wk-focus) 42%,transparent); }
+.bp-resizer:hover:not(.is-dragging)::after {
+  background:var(--ad-line-hover, rgba(255,255,255,0.20));
+}
+body:is(.vscode-light,.vscode-high-contrast-light) .bp-resizer:hover:not(.is-dragging)::after {
+  background:var(--ad-line-hover, rgba(0,0,0,0.18));
+}
+.bp-resizer.is-dragging::after {
+  left:1.5px; width:2px;
+  background:var(--vscode-sash-hoverBorder, var(--wk-focus));
+}
 
 @media (min-width:781px) {
   #bp-detail {
@@ -312,7 +339,7 @@ body.vscode-light #rg-replay :is(.rg-flag,.st):is(.ok,.error,.running,.waiting) 
   .rg-edge.live, .rg-node.running .ic, .td.run .codicon, .dot { animation:none; }
 }
 
-/* allde-blueprint-standalone: 独立蓝图/节点对话页（无模式切换、无蓝图切换器） */
+/* allde-blueprint-standalone: 独立蓝图/节点对话页（100% 复用原生顶栏与面板，禁止重复模式切换器） */
 body.bp-standalone-node .bp-bar,
 body.bp-standalone-node #bp-home,
 body.bp-standalone-node #bp-canvas,
@@ -327,13 +354,6 @@ body.bp-standalone-node #bp-detail {
   border-right: 0 !important;
   box-shadow: none !important;
 }
-body.bp-standalone-project .bp-bar > .wk-tabs-inline,
-body.bp-standalone-project #bp-new,
-body.bp-standalone-project #bp-home,
-body.bp-standalone-project #bp-recent .codicon-chevron-down {
+body.bp-standalone-project :is(#bp-recent, #bp-new, #bp-home, #bp-source, #rg-current, #rg-native) {
   display: none !important;
-}
-body.bp-standalone-project #bp-recent {
-  pointer-events: none;
-  cursor: default;
 }

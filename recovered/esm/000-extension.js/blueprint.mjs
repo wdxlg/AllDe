@@ -636,6 +636,45 @@ export function computeBlueprintSessionState({ current, pending = [], storageErr
   };
 }
 
+export function computeBlueprintNodeSessionState({ project, node, pending = [], liveReviewIds = null } = {}) {
+  if (!project?.id || !node?.id || node.skipped) return null;
+  const nodePend = pending.find(q => q?.channel === node.id);
+  const nodeProposal = Array.isArray(project.proposals) && project.proposals.some(pr => pr?.fromNodeId === node.id) && node.state === 'done';
+  let phase = node.state || 'ready';
+  let status;
+  if (nodePend) {
+    phase = nodePend.kind === 'confirm' ? 'confirm' : 'ask';
+    status = BLUEPRINT_STATUS_NEEDS_INPUT;
+  } else if (nodeProposal) {
+    phase = 'review';
+    status = liveReviewIds?.has?.(project.id) ? BLUEPRINT_STATUS_NEEDS_INPUT : undefined;
+  } else if (node.state === 'running' || node.state === 'stopping') {
+    phase = node.state;
+    status = BLUEPRINT_STATUS_IN_PROGRESS;
+  } else if (node.state === 'error') {
+    phase = 'error';
+    status = BLUEPRINT_STATUS_FAILED;
+  } else if (node.state === 'done') {
+    phase = 'done';
+    status = BLUEPRINT_STATUS_COMPLETED;
+  }
+  const runSeq = Number(node.runSeq) || Number(node.requestCount) || 0;
+  return {
+    resource: `allde-blueprint://node/${project.id}/${node.id}`,
+    id: `${project.id}:${node.id}`,
+    label: text(node.number ? `${node.number} · ${node.name}` : node.name, 80) || '节点对话',
+    phase,
+    status,
+    countInTaskbar: false,
+    timing: {
+      created: Number(project.created) || 0,
+      lastRequestStarted: Number(node.lastRequestStarted ?? node.started) || 0,
+      lastRequestEnded: Number(node.lastRequestEnded) || 0
+    },
+    lastRequestId: `${project.id}:${node.id}:${runSeq}:${phase}:${status ?? ''}`
+  };
+}
+
 export function createBlueprint({
   context,
   bridge,
@@ -646,6 +685,7 @@ export function createBlueprint({
   modelOptions,
   notify,
   onStatusChange,
+  getStandalonePanels = null,
   panelOpen: initialPanelOpen = true
 }) {
   const projects = context.workspaceState.get(STORE, []).filter(p => p?.id && Array.isArray(p.nodes));
@@ -653,6 +693,9 @@ export function createBlueprint({
   const pendingPeerByNodeKey = new Map();
   const queuedNotesByNodeKey = new Map();
   const liveReviewIds = new Set();
+  const launchAt = Date.now();
+  const seenByResource = new Map();
+  const panelViews = new Map();
   const attachmentStore = createCollabAttachmentStore(path.join((context.storageUri || context.globalStorageUri).fsPath, 'blueprint'));
   const picked = new Set(projects.map(p => p.root).filter(Boolean));
   let current = projects[0] || null, auto = false, revision = 0, timer, disposed = false, storageError = '';
@@ -1024,19 +1067,115 @@ export function createBlueprint({
     return `和 ${n.number}「${n.name}」对话、@引用文件或调整方向…`;
   }
 
+  function sessionColorLocal(st) {
+    if (!st) return '';
+    const live = st.status === BLUEPRINT_STATUS_IN_PROGRESS
+      || st.status === BLUEPRINT_STATUS_NEEDS_INPUT
+      || [st.timing?.created, st.timing?.lastRequestStarted, st.timing?.lastRequestEnded].some(t => typeof t === 'number' && t >= launchAt);
+    if (!live) return '';
+    if (st.status === BLUEPRINT_STATUS_NEEDS_INPUT) {
+      seenByResource.delete(st.resource);
+      return 'amber';
+    }
+    if (st.status === BLUEPRINT_STATUS_IN_PROGRESS) {
+      seenByResource.delete(st.resource);
+      return 'yellow';
+    }
+    if (st.status === BLUEPRINT_STATUS_FAILED || st.status === BLUEPRINT_STATUS_COMPLETED) {
+      if (seenByResource.get(st.resource) === st.lastRequestId) return '';
+      return st.status === BLUEPRINT_STATUS_FAILED ? 'red' : 'green';
+    }
+    return '';
+  }
+
+  function markResourceSeenIfTerminal(st) {
+    if (!st || (st.status !== BLUEPRINT_STATUS_FAILED && st.status !== BLUEPRINT_STATUS_COMPLETED)) return false;
+    if (seenByResource.get(st.resource) === st.lastRequestId) return false;
+    seenByResource.set(st.resource, st.lastRequestId);
+    return true;
+  }
+
   function getStatusSnapshot() {
-    if (disposed) return { panelOpen: false, session: null };
-    if (!panelOpen && !active.size) return { panelOpen: false, session: null };
-    return {
-      panelOpen,
-      session: computeBlueprintSessionState({
-        current,
-        pending: pending(),
-        storageError,
-        rootAvailable: !current || !!hasRoot(current.root),
+    if (disposed) return { panelOpen: false, session: null, sessions: [], bindings: {} };
+    const standaloneEntries = typeof getStandalonePanels === 'function' ? (getStandalonePanels() || []) : [];
+    const anyPanelOpen = panelOpen || standaloneEntries.length > 0;
+    if (!anyPanelOpen && !active.size) return { panelOpen: false, session: null, sessions: [], bindings: {} };
+    const sessions = [];
+    const byRes = new Map();
+    for (const p of projects) {
+      const pPend = pendingForProject(p);
+      const pSt = computeBlueprintSessionState({
+        current: p,
+        pending: pPend,
+        storageError: current?.id === p.id ? storageError : '',
+        rootAvailable: !!hasRoot(p.root),
         liveReviewIds
-      })
+      });
+      if (pSt) {
+        sessions.push(pSt);
+        byRes.set(pSt.resource, pSt);
+      }
+      for (const n of p.nodes || []) {
+        const nSt = computeBlueprintNodeSessionState({ project: p, node: n, pending: pPend, liveReviewIds });
+        if (nSt) {
+          sessions.push(nSt);
+          byRes.set(nSt.resource, nSt);
+        }
+      }
+    }
+    const primarySession = current ? byRes.get(`allde-blueprint://project/${current.id}`) || null : null;
+    const mainView = panelViews.get('allde.workflows');
+    const mainProjId = mainView ? (mainView.projectId || '') : (current?.id || '');
+    const bindings = {
+      'allde.workflows': {
+        resources: projects.map(p => `allde-blueprint://project/${p.id}`),
+        activeResources: mainProjId ? [
+          `allde-blueprint://project/${mainProjId}`,
+          ...(mainView?.nodeId ? [`allde-blueprint://node/${mainProjId}/${mainView.nodeId}`] : [])
+        ] : []
+      }
     };
+    for (const entry of standaloneEntries) {
+      if (!entry?.panelKey || !entry?.projectId) continue;
+      if (entry.mode === 'node' && entry.nodeId) {
+        const proj = projects.find(x => x.id === entry.projectId);
+        const singleNode = (proj?.nodes || []).filter(x => !x.skipped).length <= 1;
+        const nRes = `allde-blueprint://node/${entry.projectId}/${entry.nodeId}`;
+        bindings[entry.panelKey] = {
+          resources: [nRes],
+          activeResources: [nRes, ...(singleNode ? [`allde-blueprint://project/${entry.projectId}`] : [])]
+        };
+      } else {
+        const pRes = `allde-blueprint://project/${entry.projectId}`;
+        const v = panelViews.get(entry.panelKey);
+        bindings[entry.panelKey] = {
+          resources: [pRes],
+          activeResources: [pRes, ...(v?.nodeId ? [`allde-blueprint://node/${entry.projectId}/${v.nodeId}`] : [])]
+        };
+      }
+    }
+    return {
+      panelOpen: anyPanelOpen,
+      session: primarySession,
+      sessions,
+      bindings
+    };
+  }
+
+  function markSeen(items = []) {
+    if (!Array.isArray(items) || !items.length) return false;
+    let changed = false;
+    for (const it of items) {
+      const res = typeof it?.resource === 'string' ? it.resource : '';
+      if (!res.startsWith('allde-blueprint://')) continue;
+      const reqId = typeof it.lastRequestId === 'string' ? it.lastRequestId : '';
+      if (reqId && seenByResource.get(res) !== reqId) {
+        seenByResource.set(res, reqId);
+        changed = true;
+      }
+    }
+    if (changed) publish();
+    return changed;
   }
 
   function syncStatus(force = false) {
@@ -1107,6 +1246,7 @@ export function createBlueprint({
       root: p.root,
       updated: p.updated || p.created || 0,
       phase: st?.phase || 'ready',
+      stateColor: sessionColorLocal(st),
       nodeCount: (p.nodes || []).length,
       runningCount,
       pendingCount: pPending.length + (p.proposals?.length || 0)
@@ -1123,7 +1263,7 @@ export function createBlueprint({
         attachments: (target.attachments || []).filter(a => !a.nodeId).map(({ name }) => ({ name }))
       },
       auto,
-      pending: projectId ? pending().filter(q => q.projectId === projectId) : pending(),
+      pending: pendingForProject(target),
       permission: directoryPolicy(target?.root || rootNow()).readOnly ? 'readonly' : target?.chat?.permissions?.mode || 'ask',
       root: rootNow(),
       storageError,
@@ -1137,9 +1277,11 @@ export function createBlueprint({
   function publish(save = false) {
     if (disposed) return;
     revision++;
-    if (save && current) {
-      current.updated = Date.now();
-      syncBlueprintDiskFiles(current, attachmentStore, resolveCollabMember);
+    if (save && projects.length) {
+      if (current) {
+        current.updated = Date.now();
+        syncBlueprintDiskFiles(current, attachmentStore, resolveCollabMember);
+      }
       const data = projects.map(p => ({
         ...p,
         nodes: p.nodes.map(({ stream, needsInput, pendingKind, ...n }) => n)
@@ -1669,6 +1811,9 @@ export function createBlueprint({
 
     n.state = 'running';
     n.started = now;
+    n.runSeq = (Number(n.runSeq) || 0) + 1;
+    n.lastRequestStarted = now;
+    n.lastRequestEnded = 0;
     n.error = '';
     n.stream = '';
     n.tools = [];
@@ -1827,6 +1972,7 @@ export function createBlueprint({
         n.needsInput = false;
         n.pendingKind = '';
         n.elapsed = Math.max(0, Date.now() - (n.started || Date.now()));
+        n.lastRequestEnded = Date.now();
         const finishedJob = active.get(n.id);
         active.delete(n.id);
 
@@ -1881,7 +2027,8 @@ export function createBlueprint({
           }
         }
 
-        if (!active.size) {
+        const anyActiveInProj = [...active.values()].some(j => j?.projectId === p.id);
+        if (!anyActiveInProj) {
           p.lastRequestEnded = Date.now();
           if (p.proposals?.length || p.review) {
             p.lastOutcome = 'review';
@@ -2239,6 +2386,36 @@ export function createBlueprint({
   }
 
   async function handle(input, native) {
+    if (input?.op === 'viewState') {
+      const pk = typeof input.panelKey === 'string' && input.panelKey ? input.panelKey : 'allde.workflows';
+      const pId = typeof input.projectId === 'string' ? input.projectId : '';
+      const nId = typeof input.nodeId === 'string' ? input.nodeId : '';
+      const vis = Boolean(input.visible);
+      const foc = Boolean(input.focused);
+      if (!vis) panelViews.set(pk, { projectId: pId, nodeId: nId, visible: false, focused: false });
+      else panelViews.set(pk, { projectId: pId, nodeId: nId, visible: true, focused: foc });
+      let seenChanged = false;
+      if (vis && (foc || vscode.window?.state?.focused) && pId) {
+        const proj = projects.find(x => x.id === pId);
+        if (proj) {
+          const pPend = pendingForProject(proj);
+          if (!input.standaloneProjectId || pk === 'allde.workflows' || !nId || (proj.nodes || []).filter(x => !x.skipped).length <= 1) {
+            const pSt = computeBlueprintSessionState({ current: proj, pending: pPend, rootAvailable: !!hasRoot(proj.root), liveReviewIds });
+            if (markResourceSeenIfTerminal(pSt)) seenChanged = true;
+          }
+          if (nId) {
+            const nd = findIn(proj, nId);
+            if (nd) {
+              const nSt = computeBlueprintNodeSessionState({ project: proj, node: nd, pending: pPend, liveReviewIds });
+              if (markResourceSeenIfTerminal(nSt)) seenChanged = true;
+            }
+          }
+        }
+      }
+      syncStatus();
+      if (seenChanged) publish();
+      return { ok: true };
+    }
     const spId = typeof input?.standaloneProjectId === 'string' && input.standaloneProjectId ? input.standaloneProjectId : '';
     if (!spId) return handleCore(input, native);
     const { op } = input;
@@ -3084,6 +3261,8 @@ export function createBlueprint({
     snapshotFor,
     pause,
     setPanelOpen,
+    syncStatus: () => syncStatus(true),
+    markSeen,
     getStatusSnapshot,
     busApi,
     dispose() {

@@ -807,7 +807,18 @@ window.mountBlueprint = function (api) {
     }
     for (const r of list) {
       const isCur = project?.id === r.id && !creating;
-      const row = el('div', 'bp-pop-row' + (isCur ? ' is-current' : ''));
+      const stColor = typeof r.stateColor === 'string' && r.stateColor ? r.stateColor : '';
+      const row = el('div', 'bp-pop-row' + (isCur ? ' is-current' : '') + (stColor ? ` oc-state-${stColor}` : ''));
+      if (stColor) {
+        const badge = el('span', 'bp-row-state');
+        if (stColor === 'yellow') badge.append(icon('loading codicon-modifier-spin'));
+        else badge.append(el('span', 'bp-row-state-dot'));
+        row.append(badge);
+      } else {
+        const badge = el('span', 'bp-row-state');
+        badge.append(icon('type-hierarchy'));
+        row.append(badge);
+      }
       const main = el('div', 'bp-pop-row-main');
       main.append(
         el('div', 'bp-pop-row-title', r.title || r.goal || '未命名蓝图'),
@@ -1126,6 +1137,7 @@ window.mountBlueprint = function (api) {
     ui('edit').hidden = !canEditTask(n);
     ui('edit').disabled = isBusy;
     ui('edit').title = n.task ? `编辑节点：${fmt(n.task)}` : '编辑节点';
+    syncViewState();
     syncInput();
   }
 
@@ -1250,26 +1262,61 @@ window.mountBlueprint = function (api) {
   ui('edit').onclick = () => editNode(selected);
   ui('reset').onclick = () => openVersionPopover(selected, ui('reset'));
 
+  let lastViewSig = '';
+  function syncViewState() {
+    const visible = Boolean(panelVisible && !document.hidden && !ui('app').hidden);
+    const focused = Boolean(visible && (typeof document.hasFocus === 'function' ? document.hasFocus() : true));
+    const activeProjId = !creating && project?.id ? project.id : '';
+    const activeNodeId = isStandaloneNode
+      ? (standalone?.nodeId || selected || '')
+      : (activeProjId && !ui('detail').hidden && selected ? selected : '');
+    const sig = JSON.stringify([panelKey, activeProjId, activeNodeId, visible, focused]);
+    if (sig === lastViewSig) return;
+    lastViewSig = sig;
+    void call('blueprint', {
+      op: 'viewState',
+      panelKey,
+      projectId: activeProjId,
+      nodeId: activeNodeId,
+      visible,
+      focused
+    }).catch(() => {});
+  }
+  window.addEventListener('focus', () => syncViewState());
+  window.addEventListener('blur', () => syncViewState());
+
+  function syncStandaloneHeaderTitle() {
+    if (!isStandaloneProject) return;
+    const h1 = document.querySelector('.bp-bar > .wk-title');
+    if (!h1) return;
+    const label = (project?.title || fmt(project?.goal) || standalone?.title || '蓝图').trim() || '蓝图';
+    const ic = h1.querySelector('.codicon') || icon('type-hierarchy');
+    h1.replaceChildren(ic, document.createTextNode(label));
+    h1.title = label;
+  }
+
   // ---------------- Show / Receive / Hide ----------------
   function show(immediateInput = false) {
     panelVisible = true;
     lastInput = undefined;
-    const home = !project || creating;
+    const home = !isStandaloneProject && !isStandaloneNode && (!project || creating);
     ui('home').hidden = !home;
     ui('project').hidden = home;
-    ui('new').hidden = home;
+    ui('new').hidden = home || Boolean(standalone);
     if (ui('proj-tools')) ui('proj-tools').hidden = home;
     if (ui('work-chip')) ui('work-chip').hidden = home || !project?.workItem;
     ui('back').hidden = !project;
-    const hasAny = Boolean(project || state?.recent?.length);
+    const hasAny = Boolean(!standalone && (project || state?.recent?.length));
     ui('recent').hidden = !hasAny;
-    const label = home ? `最近的蓝图 (${state?.recent?.length || 0})` : (project.title || fmt(project.goal));
+    const label = home ? `最近的蓝图 (${state?.recent?.length || 0})` : (project?.title || fmt(project?.goal) || '蓝图');
     set('recent-label', label);
     ui('recent').title = label;
     ui('recent').setAttribute('aria-label', home ? label : `切换蓝图：${label}`);
+    syncStandaloneHeaderTitle();
+    syncViewState();
     syncInput(immediateInput);
     requestAnimationFrame(() => syncInput());
-    if (!home) {
+    if (!home && project) {
       stage.draw();
       if (!api.canvasViews[project.id]?.view) fitSoon();
     }
@@ -1416,6 +1463,10 @@ window.mountBlueprint = function (api) {
     set('run', hasProposals || project.review ? '确认分工并执行' : '全部启动');
 
     detail();
+    syncStandaloneHeaderTitle();
+    syncViewState();
+    if (ui('switcher').matches(':popover-open')) renderSwitcherList();
+    api.onProjectChange?.();
     ui('back').disabled = sending;
     ui('recent').disabled = sending;
     if (switched) syncInput(true);
@@ -1445,6 +1496,7 @@ window.mountBlueprint = function (api) {
 
   function hide() {
     panelVisible = false;
+    syncViewState();
     if (persistTimer) {
       clearTimeout(persistTimer);
       persistTimer = undefined;

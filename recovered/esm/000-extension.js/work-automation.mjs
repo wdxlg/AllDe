@@ -998,6 +998,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
       blueprint = createBlueprint({
         context, bridge, service, workStore: work, output, workspaceRootPath, modelOptions,
         panelOpen: panels.has('workflows') || standaloneWorkflowPanels.size > 0,
+        getStandalonePanels: () => [...standaloneWorkflowPanels.values()],
         notify: value => {
           safePost(panels.get('workflows'), { type: 'blueprint', value });
           for (const entry of standaloneWorkflowPanels.values()) {
@@ -1196,10 +1197,11 @@ export function registerWorkAndAutomations(context, bridge, output) {
       vscode.ViewColumn.Active,
       { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [directory, ...(codicons ? [codicons] : []), pdfjsDir(context), ...richLocalRoots(context)] }
     );
-    panel.iconPath = { light: vscode.Uri.joinPath(directory, 'icons', 'workflows-light.svg'), dark: vscode.Uri.joinPath(directory, 'icons', 'workflows-dark.svg') };
+    panel.iconPath = new vscode.ThemeIcon(mode === 'node' ? 'comment-discussion' : 'allde-workflows');
     const entry = { key, mode, projectId, nodeId, panelKey, title: tabTitle, panel };
     standaloneWorkflowPanels.set(key, entry);
-    blueprint?.setPanelOpen(true);
+    blueprintHost().setPanelOpen(true);
+    blueprintHost().syncStatus?.();
     mountWorkbenchPanel(panel, 'workflows', {
       panelKey,
       standalone: { mode, projectId, nodeId },
@@ -1208,6 +1210,8 @@ export function registerWorkAndAutomations(context, bridge, output) {
         void Promise.resolve(vscode.commands.executeCommand('allde.chat.blueprintInput', { panelKey })).catch(() => {});
         if (!panels.has('workflows') && standaloneWorkflowPanels.size === 0) {
           blueprint?.setPanelOpen(false);
+        } else {
+          blueprint?.syncStatus?.();
         }
       }
     });
@@ -1219,9 +1223,14 @@ export function registerWorkAndAutomations(context, bridge, output) {
     const directory = vscode.Uri.joinPath(context.extensionUri, 'media', 'task-workbench');
     const codicons = codiconDirectory();
     const panel = vscode.window.createWebviewPanel(screen.viewType, screen.title, opts.beside ? { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true } : vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [directory, ...(codicons ? [codicons] : []), ...(page === 'workflows' ? [pdfjsDir(context), ...richLocalRoots(context)] : [])] });
-    panel.iconPath = { light: vscode.Uri.joinPath(directory, 'icons', page + '-light.svg'), dark: vscode.Uri.joinPath(directory, 'icons', page + '-dark.svg') };
+    panel.iconPath = page === 'workflows'
+      ? new vscode.ThemeIcon('allde-workflows')
+      : { light: vscode.Uri.joinPath(directory, 'icons', page + '-light.svg'), dark: vscode.Uri.joinPath(directory, 'icons', page + '-dark.svg') };
     panels.set(page, panel);
-    if (page === 'workflows') blueprint?.setPanelOpen(true);
+    if (page === 'workflows') {
+      blueprintHost().setPanelOpen(true);
+      blueprintHost().syncStatus?.();
+    }
     mountWorkbenchPanel(panel, page, {
       panelKey: page === 'workflows' ? 'allde.workflows' : undefined,
       onDispose() {
@@ -1277,6 +1286,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
       panel.onDidChangeViewState(e => {
         const isVis = !!e.webviewPanel.visible;
         safePost(panel, { type: 'panelVisibility', visible: isVis });
+        blueprint?.syncStatus?.();
         if (!isVis) {
           void Promise.resolve(vscode.commands.executeCommand('allde.chat.blueprintInput', { panelKey: opts.panelKey || 'allde.workflows' })).catch(() => {});
         }
@@ -1440,7 +1450,14 @@ export function registerWorkAndAutomations(context, bridge, output) {
     }),
     vscode.commands.registerCommand('allde.workflows.approvals', () => pickApproval()),
     vscode.commands.registerCommand('allde.workflows.resume', () => pickResume(false)),
-    vscode.commands.registerCommand('allde.blueprint.getStatus', () => blueprint ? blueprint.getStatusSnapshot() : { panelOpen: false, session: null }),
+    vscode.commands.registerCommand('allde.blueprint.getStatus', () => blueprint ? blueprint.getStatusSnapshot() : { panelOpen: false, session: null, sessions: [], bindings: {} }),
+    vscode.commands.registerCommand('allde.extension.markSurfaceSeen', payload => {
+      const items = Array.isArray(payload?.items) ? payload.items : [];
+      if (!items.length) return { ok: true };
+      try { blueprint?.markSeen?.(items); } catch {}
+      try { globalThis.__ocMarkCollabSurfaceSeen?.(items); } catch {}
+      return { ok: true };
+    }),
     statusWork, statusAuto,
     { dispose() { disposed = true; clearInterval(timer); clearInterval(uiTimer); clearInterval(statusTimer); for (const u of unsubscribe) u(); for (const r of activeRuns.values()) { r.controller.abort(); r.cts.cancel(); } for (const r of activeFlows.values()) r.controller.abort(); if (pendingScheduled.size) log(`窗口关闭：${pendingScheduled.size} 个排队中的定时运行未开始，已保留在排队记录里，下次启动（或其他窗口接手调度时）继续执行。`); pendingScheduled.clear(); store.releaseLock(instanceId); try { fs.rmSync(path.join(instancesDir, instanceId + '.json'), { force: true }); } catch {} for (const p of panels.values()) p.dispose(); panels.clear(); for (const entry of standaloneWorkflowPanels.values()) entry.panel.dispose(); standaloneWorkflowPanels.clear(); if (service.workBoard) service.workBoard = null; if (globalThis.__ocBlueprintBusApi === blueprintBusProxy) delete globalThis.__ocBlueprintBusApi; if (globalThis.__ocWorkAutoControlApi === workAutoControlApi) delete globalThis.__ocWorkAutoControlApi; } }
   );

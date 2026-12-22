@@ -514,7 +514,7 @@ var WebviewElement = class extends Disposable {
     this._content = newContent;
     const allowScripts = !!this._content.options.allowScripts;
     const alldeViewType = typeof this.providedViewType === "string" ? this.providedViewType : "";
-    const alldeUi = /^(?:alldeCloudPanel|allde\.(?:providers|tools|commands|attachContext|skills|plugins|market|memory|themes|subagents|work|automations|workflows|rules|collaboration|personas|usage|software|webPreview))$/.test(alldeViewType);
+    const alldeUi = /^(?:alldeCloudPanel|allde\.(?:providers|tools|commands|attachContext|skills|plugins|market|memory|themes|subagents|work|automations|workflows|rules|collaboration|personas|usage|software|webPreview)(?:\.[a-zA-Z0-9_.-]+)?)$/.test(alldeViewType);
     this.perfMark("set-content");
     this._send("content", {
       contents: this._content.html,

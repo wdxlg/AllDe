@@ -13,6 +13,15 @@ import { IThemeService } from "./module-0287.mjs";
 
 
 // src/vs/workbench/contrib/webviewPanel/browser/webviewEditorInput.ts
+function isSurfaceStatusViewType(viewType) {
+  return typeof viewType === "string" && (
+    viewType === "mainThreadWebview-allde.workflows" ||
+    viewType.startsWith("mainThreadWebview-allde.workflows.") ||
+    viewType === "mainThreadWebview-allde.collaboration" ||
+    viewType.startsWith("mainThreadWebview-allde.collaboration.")
+  );
+}
+
 var WebviewInput = class extends EditorInput {
   constructor(init, webview, _themeService) {
     super();
@@ -26,13 +35,14 @@ var WebviewInput = class extends EditorInput {
     this._webview = webview;
     this._ocStateColor = void 0;
     this._ocIsRunning = false;
-    if (this.viewType === "mainThreadWebview-allde.workflows") this.bindBlueprintStatus();
+    if (isSurfaceStatusViewType(this.viewType)) this.bindBlueprintStatus();
     this._register(_themeService.onDidColorThemeChange(() => {
       this._onDidChangeLabel.fire();
     }));
   }
   // Share Chat's exact session state engine (allde-chat-taskbar-badge.mjs) so Blueprint
-  // tabs have identical 4-color tints, running spinner, launch filtering and seen-clearing.
+  // and Collaboration tabs (main + standalone) have identical 4-color tints, running spinner,
+  // launch filtering and foreground seen-clearing.
   bindBlueprintStatus() {
     this._blueprintListener?.dispose();
     const ocStateListeners = globalThis.__ocSessionStateListeners ??= new Set();
@@ -51,25 +61,37 @@ var WebviewInput = class extends EditorInput {
     this._ocIsRunning = this.ocBlueprintIsRunning();
   }
   ocBlueprintStateColor() {
-    if (this.viewType !== "mainThreadWebview-allde.workflows") return void 0;
+    if (!isSurfaceStatusViewType(this.viewType)) return void 0;
     try {
-      return globalThis.__ocBlueprintStateColor?.();
+      if (typeof globalThis.__ocSurfaceStateColor === "function") {
+        return globalThis.__ocSurfaceStateColor(this.viewType);
+      }
+      if (this.viewType === "mainThreadWebview-allde.workflows") {
+        return globalThis.__ocBlueprintStateColor?.();
+      }
+      return void 0;
     } catch {
       return void 0;
     }
   }
   ocBlueprintIsRunning() {
-    if (this.viewType !== "mainThreadWebview-allde.workflows") return false;
+    if (!isSurfaceStatusViewType(this.viewType)) return false;
     try {
       if (this.ocBlueprintStateColor() === "amber") return false;
-      return Boolean(globalThis.__ocBlueprintIsRunning?.());
+      if (typeof globalThis.__ocSurfaceIsRunning === "function") {
+        return Boolean(globalThis.__ocSurfaceIsRunning(this.viewType));
+      }
+      if (this.viewType === "mainThreadWebview-allde.workflows") {
+        return Boolean(globalThis.__ocBlueprintIsRunning?.());
+      }
+      return false;
     } catch {
       return false;
     }
   }
   getLabelExtraClasses() {
     const classes = super.getLabelExtraClasses?.() ?? [];
-    if (this.viewType !== "mainThreadWebview-allde.workflows") return classes;
+    if (!isSurfaceStatusViewType(this.viewType)) return classes;
     const color = this.ocBlueprintStateColor();
     const running = this.ocBlueprintIsRunning();
     this._ocStateColor = color;
@@ -133,6 +155,11 @@ var WebviewInput = class extends EditorInput {
       return Codicon.loading;
     }
     if (!this._iconPath) {
+      if (this.viewType === "mainThreadWebview-allde.collaboration") return Codicon.organization;
+      if (typeof this.viewType === "string" && this.viewType.startsWith("mainThreadWebview-allde.collaboration.")) return Codicon.commentDiscussion;
+      if (typeof this.viewType === "string" && (this.viewType === "mainThreadWebview-allde.workflows" || this.viewType.startsWith("mainThreadWebview-allde.workflows."))) {
+        return ThemeIcon.fromId("allde-workflows");
+      }
       return;
     }
     if (ThemeIcon.isThemeIcon(this._iconPath)) {

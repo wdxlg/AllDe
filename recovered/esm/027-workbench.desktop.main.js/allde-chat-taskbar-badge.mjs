@@ -41,7 +41,7 @@ var LAUNCH_TIME = Date.now();
 
 function toSessionUri(resource) {
   if (!resource || typeof resource !== "string") return resource;
-  if (resource.startsWith("allde-blueprint://")) return resource;
+  if (isSurfaceSessionKey(resource)) return resource;
   return typeof URI?.parse === "function" ? safeCall(() => URI.parse(resource), resource) : resource;
 }
 
@@ -77,39 +77,49 @@ var FOREGROUND_CHECKER = void 0;
 var BRIDGE_AWAITING_FOR_SESSION = void 0;
 var WIDGET_AWAITING_FOR_SESSION = void 0;
 var BLUEPRINT_VIEW_TYPE = "mainThreadWebview-allde.workflows";
+var COLLABORATION_VIEW_TYPE = "mainThreadWebview-allde.collaboration";
 var BLUEPRINT_SESSION = void 0;
 var BLUEPRINT_SYNC_HOOKS = new Set();
+var SURFACE_SOURCES = new Map();
+var SURFACE_COLOR_PRIO = { red: 4, amber: 3, yellow: 2, green: 1 };
 
 function isBlueprintSessionKey(key) {
   return typeof key === "string" && key.startsWith("allde-blueprint://");
 }
 
+function isSurfaceSessionKey(key) {
+  return typeof key === "string" && (key.startsWith("allde-blueprint://") || key.startsWith("allde-collab://"));
+}
+
+function normalizeMainThreadViewType(viewType) {
+  if (typeof viewType !== "string" || !viewType) return "";
+  return viewType.startsWith("mainThreadWebview-") ? viewType : `mainThreadWebview-${viewType}`;
+}
+
 function isSubagentSessionKey(key, session) {
   if (session?.isSubagentSession === true) return true;
-  if (typeof key !== "string" || !key) return false;
+  if (typeof key !== "string" || !key || isSurfaceSessionKey(key)) return false;
   const pathPart = key.split(/[?#]/, 1)[0];
   const queryPart = key.includes("?") ? key.slice(key.indexOf("?") + 1) : "";
   return /(?:^|\/)subagent(?:\/|$)/i.test(pathPart) || /(?:^|&)subagentChatResource=/i.test(queryPart);
 }
 
 function canMarkSessionSeen(key) {
-  return isBlueprintSessionKey(key) || roundVisible(key);
+  return isSurfaceSessionKey(key) || roundVisible(key);
 }
 
-function normalizeBlueprintSession(payload) {
-  if (!payload || typeof payload !== "object") return void 0;
-  const raw = payload.session;
-  if (!raw || typeof raw !== "object" || typeof raw.resource !== "string" || !raw.resource.startsWith("allde-blueprint://")) {
+function normalizeSurfaceSession(raw, panelOpen = true) {
+  if (!raw || typeof raw !== "object" || typeof raw.resource !== "string" || !isSurfaceSessionKey(raw.resource)) {
     return void 0;
   }
-  if (payload.panelOpen === false && raw.status !== STATUS_IN_PROGRESS && raw.status !== STATUS_NEEDS_INPUT) {
+  if (panelOpen === false && raw.status !== STATUS_IN_PROGRESS && raw.status !== STATUS_NEEDS_INPUT) {
     return void 0;
   }
   const t = raw.timing && typeof raw.timing === "object" ? raw.timing : {};
   return {
     resource: raw.resource,
     id: String(raw.id ?? raw.resource),
-    label: typeof raw.label === "string" ? raw.label : "蓝图",
+    label: typeof raw.label === "string" ? raw.label : (raw.resource.startsWith("allde-collab://") ? "团队协作" : "蓝图"),
     phase: typeof raw.phase === "string" ? raw.phase : "",
     status: typeof raw.status === "number" ? raw.status : void 0,
     timing: {
@@ -118,26 +128,106 @@ function normalizeBlueprintSession(payload) {
       lastRequestEnded: Number(t.lastRequestEnded) || 0
     },
     lastRequestId: typeof raw.lastRequestId === "string" ? raw.lastRequestId : "",
-    isBlueprint: true,
+    countInTaskbar: raw.countInTaskbar !== false,
+    isSurface: true,
+    isBlueprint: raw.resource.startsWith("allde-blueprint://"),
+    isCollaboration: raw.resource.startsWith("allde-collab://"),
     isArchived: () => false,
     isRead: () => false,
     setRead: () => {}
   };
 }
 
-function setBlueprintStatus(payload) {
-  BLUEPRINT_SESSION = normalizeBlueprintSession(payload);
-  if (BLUEPRINT_SESSION) {
-    const k = sessionKey(BLUEPRINT_SESSION);
-    if (k) SESSIONS_BY_KEY.set(k, BLUEPRINT_SESSION);
+function normalizeBlueprintSession(payload) {
+  if (!payload || typeof payload !== "object") return void 0;
+  return normalizeSurfaceSession(payload.session, payload.panelOpen);
+}
+
+function getSurfaceSession(resource) {
+  if (!resource || typeof resource !== "string") return void 0;
+  for (const src of SURFACE_SOURCES.values()) {
+    const hit = src.sessions.get(resource);
+    if (hit) return hit;
+  }
+  if (BLUEPRINT_SESSION && sessionKey(BLUEPRINT_SESSION) === resource) return BLUEPRINT_SESSION;
+  return void 0;
+}
+
+function resolveBindingForViewType(viewType) {
+  const vt = normalizeMainThreadViewType(viewType);
+  if (!vt) return void 0;
+  for (const src of SURFACE_SOURCES.values()) {
+    const hit = src.bindings.get(vt);
+    if (hit) return hit;
+  }
+  if (vt === BLUEPRINT_VIEW_TYPE && BLUEPRINT_SESSION) {
+    const r = BLUEPRINT_SESSION.resource;
+    return { resources: [r], activeResources: [r] };
+  }
+  return void 0;
+}
+
+function setSurfaceStatus(payload) {
+  if (!payload || typeof payload !== "object") return;
+  const source = typeof payload.source === "string" && payload.source ? payload.source : "blueprint";
+  const panelOpen = payload.panelOpen !== false;
+  const sessions = new Map();
+  for (const raw of Array.isArray(payload.sessions) ? payload.sessions : []) {
+    const norm = normalizeSurfaceSession(raw, panelOpen);
+    if (!norm) continue;
+    sessions.set(norm.resource, norm);
+    SESSIONS_BY_KEY.set(norm.resource, norm);
+  }
+  const bindings = new Map();
+  if (payload.bindings && typeof payload.bindings === "object") {
+    for (const [rawVt, b] of Object.entries(payload.bindings)) {
+      const vt = normalizeMainThreadViewType(rawVt);
+      if (!vt || !b || typeof b !== "object") continue;
+      const resources = Array.isArray(b.resources) ? b.resources.filter((r) => typeof r === "string" && isSurfaceSessionKey(r)) : [];
+      const activeResources = Array.isArray(b.activeResources) ? b.activeResources.filter((r) => typeof r === "string" && isSurfaceSessionKey(r)) : [];
+      bindings.set(vt, { resources, activeResources });
+    }
+  }
+  SURFACE_SOURCES.set(source, { sessions, bindings });
+  if (source === "blueprint") {
+    const mainBind = bindings.get(BLUEPRINT_VIEW_TYPE);
+    const primaryRes = mainBind?.activeResources?.[0] || mainBind?.resources?.[0];
+    BLUEPRINT_SESSION = primaryRes ? sessions.get(primaryRes) : normalizeBlueprintSession(payload);
+    if (BLUEPRINT_SESSION) {
+      const k = sessionKey(BLUEPRINT_SESSION);
+      if (k) SESSIONS_BY_KEY.set(k, BLUEPRINT_SESSION);
+    }
   }
   if (BLUEPRINT_SYNC_HOOKS.size === 0) notifyStateListeners();
   for (const fn of [...BLUEPRINT_SYNC_HOOKS]) safeCall(() => fn(), void 0);
+}
+
+function setBlueprintStatus(payload) {
+  if (payload && typeof payload === "object" && (Array.isArray(payload.sessions) || (payload.bindings && typeof payload.bindings === "object"))) {
+    setSurfaceStatus({ source: "blueprint", ...payload });
+    return BLUEPRINT_SESSION;
+  }
+  const single = normalizeBlueprintSession(payload);
+  BLUEPRINT_SESSION = single;
+  setSurfaceStatus({
+    source: "blueprint",
+    panelOpen: payload?.panelOpen !== false,
+    sessions: single ? [single] : [],
+    bindings: {
+      [BLUEPRINT_VIEW_TYPE]: {
+        resources: single ? [single.resource] : [],
+        activeResources: single ? [single.resource] : []
+      }
+    }
+  });
   return BLUEPRINT_SESSION;
 }
 
 safeCall(() => CommandsRegistry.registerCommand("allde.blueprint.syncStatus", (_accessor, payload) => {
   setBlueprintStatus(payload);
+}), void 0);
+safeCall(() => CommandsRegistry.registerCommand("allde.workbench.syncSurfaceStatus", (_accessor, payload) => {
+  setSurfaceStatus(payload);
 }), void 0);
 
 function sessionActivityStamp(session, chatModel) {
@@ -401,7 +491,8 @@ var resolveSessionByResource = void 0;
 function sessionOrLiveFallback(resource) {
   if (!resource) return void 0;
   const resKey = safeCall(() => String(resource?.toString?.() ?? resource), "");
-  if (BLUEPRINT_SESSION && resKey && sessionKey(BLUEPRINT_SESSION) === resKey) return BLUEPRINT_SESSION;
+  const surf = resKey ? getSurfaceSession(resKey) : void 0;
+  if (surf) return surf;
   const existing = resolveSessionByResource?.(resource);
   if (existing) return existing;
   const chatModel = safeCall(() => RESOLVE_CHAT_MODEL?.(resource), void 0);
@@ -424,14 +515,35 @@ globalThis.__ocSessionIsRunningForResource = (resource) => safeCall(() => {
   const chatModel = safeCall(() => RESOLVE_CHAT_MODEL?.(resource), void 0);
   return resolveEffectiveSessionStatus(session, chatModel) === STATUS_IN_PROGRESS;
 }, false);
-globalThis.__ocBlueprintStateColor = () => safeCall(() => {
-  return BLUEPRINT_SESSION ? sessionStateColor(BLUEPRINT_SESSION) : void 0;
+globalThis.__ocSurfaceStateColor = (viewType) => safeCall(() => {
+  const b = resolveBindingForViewType(viewType);
+  if (!b || !Array.isArray(b.resources)) return void 0;
+  let bestColor = void 0, bestRank = 0;
+  for (const res of b.resources) {
+    const sess = getSurfaceSession(res);
+    if (!sess) continue;
+    const c = sessionStateColor(sess);
+    const rank = c ? (SURFACE_COLOR_PRIO[c] || 0) : 0;
+    if (rank > bestRank) {
+      bestRank = rank;
+      bestColor = c;
+    }
+  }
+  return bestColor;
 }, void 0);
-globalThis.__ocBlueprintIsRunning = () => safeCall(() => {
-  if (!BLUEPRINT_SESSION || safeCall(() => BLUEPRINT_SESSION.isArchived(), false)) return false;
-  if (sessionStateColor(BLUEPRINT_SESSION) === "amber") return false;
-  return resolveEffectiveSessionStatus(BLUEPRINT_SESSION, void 0) === STATUS_IN_PROGRESS;
+globalThis.__ocSurfaceIsRunning = (viewType) => safeCall(() => {
+  const b = resolveBindingForViewType(viewType);
+  if (!b || !Array.isArray(b.resources)) return false;
+  if (globalThis.__ocSurfaceStateColor(viewType) === "amber") return false;
+  for (const res of b.resources) {
+    const sess = getSurfaceSession(res);
+    if (!sess || safeCall(() => sess.isArchived(), false)) continue;
+    if (resolveEffectiveSessionStatus(sess, void 0) === STATUS_IN_PROGRESS) return true;
+  }
+  return false;
 }, false);
+globalThis.__ocBlueprintStateColor = () => globalThis.__ocSurfaceStateColor(BLUEPRINT_VIEW_TYPE);
+globalThis.__ocBlueprintIsRunning = () => globalThis.__ocSurfaceIsRunning(BLUEPRINT_VIEW_TYPE);
 function forEachDocument(fn) {
   safeCall(() => {
     for (const { window: win } of getWindows()) safeCall(() => fn(win.document), void 0);
@@ -973,12 +1085,13 @@ var AllDeChatTaskbarBadge = class extends Disposable {
     if (!model) return;
     resolveSessionByResource = (resource) => {
       const k = resource ? sessionKey({ resource }) : void 0;
-      if (k && BLUEPRINT_SESSION && sessionKey(BLUEPRINT_SESSION) === k) return BLUEPRINT_SESSION;
+      const surf = k ? getSurfaceSession(k) : void 0;
+      if (surf) return surf;
       return safeCall(() => agentSessionsService.getSession(toSessionUri(resource)), void 0);
     };
     RESOLVE_CHAT_MODEL = (resource) => {
       if (!resource) return void 0;
-      if (typeof resource === "string" && resource.startsWith("allde-blueprint://")) return void 0;
+      if (typeof resource === "string" && isSurfaceSessionKey(resource)) return void 0;
       return safeCall(() => this._chatService?.getSession(toSessionUri(resource)), void 0);
     };
     FOREGROUND_CHECKER = (key) => this._isConversationVisibleInForeground(key);
@@ -1095,6 +1208,9 @@ var AllDeChatTaskbarBadge = class extends Disposable {
     void Promise.resolve(this._commandService?.executeCommand?.("allde.blueprint.getStatus"))
       .then((snap) => { if (snap && typeof snap === "object") setBlueprintStatus(snap); })
       .catch(() => {});
+    void Promise.resolve(this._commandService?.executeCommand?.("allde.collaboration.getStatus"))
+      .then((snap) => { if (snap && typeof snap === "object") setSurfaceStatus({ source: "collaboration", ...snap }); })
+      .catch(() => {});
     this._schedule(true);
   }
   static {
@@ -1195,9 +1311,13 @@ var AllDeChatTaskbarBadge = class extends Disposable {
     }
     return false;
   }
-  _isBlueprintPaneVisibleInForeground() {
+  _isSurfaceSessionVisibleInForeground(key) {
+    if (!key) return false;
     for (const pane of safeCall(() => this._editorService?.visibleEditorPanes, []) ?? []) {
-      if (safeCall(() => pane?.input?.viewType, void 0) !== BLUEPRINT_VIEW_TYPE) continue;
+      const vt = safeCall(() => pane?.input?.viewType, void 0);
+      if (!vt) continue;
+      const binding = resolveBindingForViewType(vt);
+      if (!binding || !Array.isArray(binding.activeResources) || !binding.activeResources.includes(key)) continue;
       const container = safeCall(() => pane?.getContainer?.(), void 0);
       if (!this._isElementActuallyVisible(container)) continue;
       if (this._isWindowInForeground(container?.ownerDocument)) return true;
@@ -1206,8 +1326,8 @@ var AllDeChatTaskbarBadge = class extends Disposable {
   }
   _isConversationVisibleInForeground(key) {
     if (!key) return false;
-    if (isBlueprintSessionKey(key)) {
-      return Boolean(BLUEPRINT_SESSION && sessionKey(BLUEPRINT_SESSION) === key && this._isBlueprintPaneVisibleInForeground());
+    if (isSurfaceSessionKey(key)) {
+      return this._isSurfaceSessionVisibleInForeground(key);
     }
     for (const widget of safeCall(() => this._chatWidgetService.getAllWidgets(), []) ?? []) {
       if (!this._isWidgetActuallyVisible(widget)) continue;
@@ -1459,23 +1579,37 @@ var AllDeChatTaskbarBadge = class extends Disposable {
         }
       }
     }
-    if (BLUEPRINT_SESSION && this._isBlueprintPaneVisibleInForeground()) {
+    const newlySeenSurface = [];
+    const surfaceCandidates = new Map();
+    for (const src of SURFACE_SOURCES.values()) {
+      for (const [res, sess] of src.sessions) surfaceCandidates.set(res, sess);
+    }
+    if (BLUEPRINT_SESSION) {
       const bpKey = sessionKey(BLUEPRINT_SESSION);
-      if (bpKey) {
-        const effectiveStatus = resolveEffectiveSessionStatus(BLUEPRINT_SESSION, void 0);
-        const color = sessionStateColor(BLUEPRINT_SESSION, this._tracker);
-        if (color === "red" || color === "green" || effectiveStatus === STATUS_FAILED || effectiveStatus === STATUS_COMPLETED) {
-          if (recordSessionSeen(bpKey, BLUEPRINT_SESSION, void 0)) {
-            changed = true;
-          }
+      if (bpKey && !surfaceCandidates.has(bpKey)) surfaceCandidates.set(bpKey, BLUEPRINT_SESSION);
+    }
+    for (const [sKey, sess] of surfaceCandidates) {
+      if (!this._isSurfaceSessionVisibleInForeground(sKey)) continue;
+      const effectiveStatus = resolveEffectiveSessionStatus(sess, void 0);
+      const color = sessionStateColor(sess, this._tracker);
+      if (color === "red" || color === "green" || effectiveStatus === STATUS_FAILED || effectiveStatus === STATUS_COMPLETED) {
+        if (recordSessionSeen(sKey, sess, void 0)) {
+          changed = true;
+          newlySeenSurface.push({ resource: sKey, lastRequestId: sess.lastRequestId || "" });
         }
       }
+    }
+    if (newlySeenSurface.length) {
+      queueMicrotask(() => {
+        safeCall(() => this._commandService?.executeCommand?.("allde.extension.markSurfaceSeen", { items: newlySeenSurface }), void 0);
+      });
     }
     return changed;
   }
   _update() {
     const mergedSessions = [];
     const seenKeys = new Set();
+    const extraSurfaceColorKeys = [];
     safeCall(() => {
       for (const s of this._agentSessionsService.model.sessions) {
         const k = sessionKey(s);
@@ -1497,9 +1631,28 @@ var AllDeChatTaskbarBadge = class extends Disposable {
           if (fallback) mergedSessions.push(fallback);
         }
       }
+      for (const src of SURFACE_SOURCES.values()) {
+        for (const [res, sess] of src.sessions) {
+          SESSIONS_BY_KEY.set(res, sess);
+          if (sess.countInTaskbar !== false) {
+            if (!seenKeys.has(res)) {
+              seenKeys.add(res);
+              mergedSessions.push(sess);
+            }
+          } else {
+            const c = sessionStateColor(sess, this._tracker);
+            extraSurfaceColorKeys.push(`${res}=${c ?? ""}:${sess.status ?? ""}`);
+          }
+        }
+        for (const [vt] of src.bindings) {
+          const vc = globalThis.__ocSurfaceStateColor(vt);
+          const vr = globalThis.__ocSurfaceIsRunning(vt);
+          extraSurfaceColorKeys.push(`vt:${vt}=${vc ?? ""}:${vr ? 1 : 0}`);
+        }
+      }
       if (BLUEPRINT_SESSION) {
         const bk = sessionKey(BLUEPRINT_SESSION);
-        if (bk && !seenKeys.has(bk)) {
+        if (bk && !seenKeys.has(bk) && BLUEPRINT_SESSION.countInTaskbar !== false) {
           seenKeys.add(bk);
           SESSIONS_BY_KEY.set(bk, BLUEPRINT_SESSION);
           mergedSessions.push(BLUEPRINT_SESSION);
@@ -1510,6 +1663,7 @@ var AllDeChatTaskbarBadge = class extends Disposable {
     const colorKeys = [];
     const counts = safeCall(() => countChatSessionStates(mergedSessions, this._tracker, colorKeys), void 0);
     if (!counts) return;
+    if (extraSurfaceColorKeys.length) colorKeys.push(...extraSurfaceColorKeys);
     const colorsKey = colorKeys.join(";");
     if (colorsKey !== lastColorsKey) {
       lastColorsKey = colorsKey;
@@ -1556,4 +1710,4 @@ AllDeChatTaskbarBadge = __decorateClass([
 
 registerWorkbenchContribution2(AllDeChatTaskbarBadge.ID, AllDeChatTaskbarBadge, WorkbenchPhase.AfterRestored ?? WorkbenchPhase.Eventually);
 
-export { AllDeChatTaskbarBadge, countChatSessionStates, sessionStateColor, selectBadge, describeBadge, renderOverlayPixels, setBlueprintStatus, selectReplyTasksForTurn, ownerRequestIdForTask };
+export { AllDeChatTaskbarBadge, countChatSessionStates, sessionStateColor, selectBadge, describeBadge, renderOverlayPixels, setBlueprintStatus, setSurfaceStatus, selectReplyTasksForTurn, ownerRequestIdForTask };

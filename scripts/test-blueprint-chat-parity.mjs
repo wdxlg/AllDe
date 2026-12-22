@@ -63,9 +63,23 @@ test('static verification: Blueprint shares AllDeUnifiedCanvas with Collaboratio
   assert.ok(mod0177.includes('const parallelScope = { updateTicket: ticket, bpTurn, rawStream };'), 'module-0177 must pass rawStream in parallelScope so propose_nodes/pass_note never throw ReferenceError');
   assert.ok(bpJs.includes('onNodeMiddleClick') && bpJs.includes('blueprintOpenStandalone'), 'blueprint.js must open standalone conversation tabs on middle-click');
   const collabJs = fs.readFileSync(path.join(ROOT, 'recovered/standalone/resources/app/extensions/allde/media/task-workbench/collaboration.js'), 'utf8');
+  const collabCss = fs.readFileSync(path.join(ROOT, 'assets/resources/app/extensions/allde/media/task-workbench/collaboration-native.css'), 'utf8');
+  const bpCss = fs.readFileSync(path.join(ROOT, 'assets/resources/app/extensions/allde/media/task-workbench/blueprint.css'), 'utf8');
+  const wfJs = fs.readFileSync(path.join(ROOT, 'recovered/standalone/resources/app/extensions/allde/media/task-workbench/workflows.js'), 'utf8');
   const autoWb = fs.readFileSync(path.join(ROOT, 'recovered/shared/automation-workbench.mjs'), 'utf8');
-  assert.ok(collabJs.includes('teamOpenStandaloneChat') && collabJs.includes('tc-standalone-nodes-btn'), 'collaboration.js must support middle-click standalone conversation tabs with optional Nodes canvas and without Members tab');
-  assert.ok(autoWb.includes('standaloneCollabPanels') && autoWb.includes('resolveCollabConvTitle'), 'automation-workbench.mjs must host standalone collaboration conversation panels titled by conversation name');
+  const mod4041 = fs.readFileSync(path.join(ROOT, 'recovered/esm/027-workbench.desktop.main.js/module-4041.mjs'), 'utf8');
+  const mod4152 = fs.readFileSync(path.join(ROOT, 'recovered/esm/018-sessions.desktop.main.js/module-4152.mjs'), 'utf8');
+  const mod1116 = fs.readFileSync(path.join(ROOT, 'recovered/esm/027-workbench.desktop.main.js/module-1116.mjs'), 'utf8');
+  const badgeMjs = fs.readFileSync(path.join(ROOT, 'recovered/esm/027-workbench.desktop.main.js/allde-chat-taskbar-badge.mjs'), 'utf8');
+  assert.ok(collabJs.includes('teamOpenStandaloneChat') && !collabJs.includes('tc-standalone-nodes-btn') && !collabJs.includes('tc-standalone-resizer'), 'collaboration.js must reuse native .tc-head tabs without bespoke standalone split hacks');
+  assert.ok(!collabCss.includes('.tc-standalone-resizer') && !collabCss.includes('.tc-standalone .tc-head { display: none'), 'collaboration-native.css must keep native 38px .tc-head in standalone mode and remove custom resizer');
+  assert.ok(!collabCss.includes('var(--ci, none)') && !collabCss.includes('var(--nci, none)'), 'collaboration-native.css must never use mask: none fallback (renders solid square)');
+  assert.ok(!bpCss.includes('body.bp-standalone-project .bp-bar > .wk-tabs-inline') && wfJs.includes('isStandaloneBpProject'), 'standalone Blueprint project pages must keep Process Replay tab scoped to the current blueprint');
+  assert.ok(bpCss.includes('.bp-resizer:hover:not(.is-dragging)::after') && bpCss.includes('.bp-resizer.is-dragging::after'), 'blueprint.css .bp-resizer must use 1px --ad-line-hover on hover and accent only while dragging');
+  assert.ok(html.includes('.codicon-extensions:before{content:"\\eae6"}') && html.includes('.codicon-loading:before{content:"\\eb19"}'), 'workflows.html must define all used codicon glyphs');
+  assert.ok(mod4041.includes('(?:\\.[a-zA-Z0-9_.-]+)?)$/.test(alldeViewType)') && mod4152.includes('(?:\\.[a-zA-Z0-9_.-]+)?)$/.test(alldeViewType)'), 'both workbench and sessions webview hosts must whitelist standalone sub-viewTypes for _alldeUiStyles and Fluent tooltips');
+  assert.ok(mod1116.includes('isSurfaceStatusViewType') && badgeMjs.includes('allde.workbench.syncSurfaceStatus') && badgeMjs.includes('__ocSurfaceStateColor'), 'WebviewInput and taskbar badge engine must share 4-color Chat status across main and standalone Blueprint & Collaboration tabs');
+  assert.ok(autoWb.includes('standaloneCollabPanels') && autoWb.includes('resolveCollabConvTitle') && autoWb.includes('buildCollabConvStatesForTeam') && autoWb.includes('allde.collaboration.conv.'), 'automation-workbench.mjs must host per-tab standalone collaboration panels with 4-color conversation status');
   assert.ok(!html.includes('id="bp-interact"'), 'custom webview #bp-interact card must be absent');
   assert.ok(!html.includes('id="bp-queue"'), 'custom webview #bp-queue bar must be absent');
   assert.ok(!html.includes('id="bp-watch"') && !html.includes('id="bp-watch-node"'), 'clutter replay buttons must be absent');
@@ -302,7 +316,13 @@ test('E2E: Blueprint 2.0 propose_nodes, .blueprint/ file system, pass_note wakeu
       request: { prompt: replySendToN2.prompt, model: { vendor: 'allde', id: 'deepseek-v4' } }
     });
     await n2ReplyTurn.onFinish({ canceled: false, error: '', answer: '已按 { items, total } 完成前端看板联调。' });
-    assert.equal(bp.getStatusSnapshot().session.status, BLUEPRINT_STATUS_COMPLETED);
+    const doneSnap = bp.getStatusSnapshot();
+    assert.equal(doneSnap.session.status, BLUEPRINT_STATUS_COMPLETED);
+    assert.ok(doneSnap.sessions.some(s => s.resource === `allde-blueprint://project/${projId}` && s.status === BLUEPRINT_STATUS_COMPLETED), 'project surface session must report COMPLETED');
+    assert.ok(doneSnap.sessions.some(s => s.resource === `allde-blueprint://node/${projId}/${n2.id}` && s.status === BLUEPRINT_STATUS_COMPLETED), 'node surface session must report COMPLETED for standalone node tabs');
+    assert.equal((await bp.handle({ op: 'state' })).recent.find(r => r.id === projId)?.stateColor, 'green', 'unread completed blueprint must show green in switcher');
+    bp.markSeen([{ resource: `allde-blueprint://project/${projId}`, lastRequestId: doneSnap.session.lastRequestId }]);
+    assert.equal((await bp.handle({ op: 'state' })).recent.find(r => r.id === projId)?.stateColor, '', 'viewing completed blueprint must clear green unread state');
 
     // 5. Test tree move (reparent N2 under N1), mark, and version archive/switch!
     let snapMoved = await bp.handle({ op: 'move', id: projId, nodeId: n2.id, parent: n1.id, order: 0 });

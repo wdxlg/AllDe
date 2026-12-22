@@ -43,7 +43,7 @@ html body.tc-body #page-chat .tc-chat-empty-icon::before,
 html body.tc-body #page-chat .tc-cmd::before,
 html body.tc-body #page-chat .tc-sys::before {
   content: ""; display: inline-block; flex: none; width: 16px; height: 16px; background-color: currentColor;
-  -webkit-mask: var(--nci, none) center / 16px 16px no-repeat; mask: var(--nci, none) center / 16px 16px no-repeat;
+  -webkit-mask: var(--nci, linear-gradient(transparent, transparent)) center / 16px 16px no-repeat; mask: var(--nci, linear-gradient(transparent, transparent)) center / 16px 16px no-repeat;
 }
 
 /* =====================================================================
@@ -603,7 +603,7 @@ html body.tc-body.oc-rd #cv-toolbar .cv-ic::before,
 html body.tc-body.oc-rd .tc-off-icon::before,
 html body.tc-body.oc-rd .tc-mpanel-empty .tc-off-icon::before {
   content: ""; display: inline-block; flex: none; width: 16px; height: 16px; background-color: currentColor;
-  -webkit-mask: var(--ci, none) center / 16px 16px no-repeat; mask: var(--ci, none) center / 16px 16px no-repeat;
+  -webkit-mask: var(--ci, linear-gradient(transparent, transparent)) center / 16px 16px no-repeat; mask: var(--ci, linear-gradient(transparent, transparent)) center / 16px 16px no-repeat;
 }
 
 /* =====================================================================
@@ -2062,7 +2062,7 @@ html body.tc-body.oc-rd #page-chat .tc-conv-newbtn:focus-visible { outline: 1px 
 html body.tc-body.oc-rd #page-chat .tc-conv-newico,
 html body.tc-body.oc-rd #page-chat .tc-conv-act,
 html body.tc-body.oc-rd #page-chat .tc-fold-caret,
-html body.tc-body.oc-rd #page-chat .tc-conv-root-ico { display: inline-block; flex: none; width: 16px; height: 16px; background-color: currentColor; -webkit-mask: var(--ci, none) center / 16px 16px no-repeat; mask: var(--ci, none) center / 16px 16px no-repeat; }
+html body.tc-body.oc-rd #page-chat .tc-conv-root-ico { display: inline-block; flex: none; width: 16px; height: 16px; background-color: currentColor; -webkit-mask: var(--ci, linear-gradient(transparent, transparent)) center / 16px 16px no-repeat; mask: var(--ci, linear-gradient(transparent, transparent)) center / 16px 16px no-repeat; }
 html body.tc-body.oc-rd #page-chat .tc-conv-newico { --ci: var(--ci-add); }
 
 /* 对话条目：一行标题 + 一行最近消息；悬停出现「重命名 / 删除」 */
@@ -2697,55 +2697,40 @@ html body.tc-body #page-chat .tc-ax-body > :last-child { margin-bottom: 0; }
 html body.tc-body.oc-rd #page-canvas :is(.tc-panning, .tc-node-dragging) :is(#cv-world, .tc-wlayer) { will-change: transform; }
 html body.tc-body.oc-rd #page-canvas :is(.tc-panning, .tc-node-dragging) :is(.cv-card, .cv-browser) { transition: none !important; box-shadow: none !important; }
 
-/* allde-collab-standalone: 独立对话页（无模式切换栏、无会话侧栏、无成员页；可选并排展开团队节点画布） */
-html body.tc-body.tc-standalone .tc-head { display: none !important; }
-html body.tc-body.tc-standalone #page-chat .tc-convs { display: none !important; }
-html body.tc-body.tc-standalone #page-members,
-html body.tc-body.tc-standalone #page-activity { display: none !important; }
-html body.tc-body.tc-standalone #collaboration-content {
-  display: flex !important;
-  flex-direction: row !important;
-  flex: 1 1 auto !important;
-  min-height: 0 !important;
-  height: 100% !important;
-  overflow: hidden !important;
+/* allde-collab-standalone: 独立对话页（100% 复用原生顶栏与画布/聊天/活动视图，隐藏成员页与会话切换侧栏） */
+html body.tc-body.tc-standalone :is(#tab-members, .tc-head .cv-proj, #add-workspace, #page-members, #page-chat .tc-convs) {
+  display: none !important;
 }
-html body.tc-body.tc-standalone #page-chat {
-  display: flex !important;
-  flex: 1 1 auto !important;
-  min-width: 320px !important;
-  height: 100% !important;
+html body.tc-body.oc-rd.tc-standalone .tc-head h1::before {
+  --ci: var(--ci-comment-discussion);
 }
-html body.tc-body.tc-standalone #page-chat .tc-chat {
-  flex: 1 1 auto !important;
-  min-width: 0 !important;
-  width: 100% !important;
+
+/* allde-collab-conv-status: 与原生 Chat 会话列表 1:1 对齐的四色会话状态指示 */
+html body.tc-body.oc-rd #page-chat .tc-conv.oc-conv-state-red { --oc-conv-color: #f14c4c; }
+html body.tc-body.oc-rd #page-chat .tc-conv.oc-conv-state-amber { --oc-conv-color: #e68214; }
+html body.tc-body.oc-rd #page-chat .tc-conv.oc-conv-state-yellow { --oc-conv-color: #e2b93d; }
+html body.tc-body.oc-rd #page-chat .tc-conv.oc-conv-state-green { --oc-conv-color: #3fb950; }
+html body.tc-body.oc-rd #page-chat .tc-conv:is(.oc-conv-state-red, .oc-conv-state-green):not(.active)::before {
+  display: block; content: ""; position: absolute; left: 1px; top: 22%; bottom: 22%; width: 2px; border-radius: 999px;
+  background: var(--oc-conv-color); border: 0; pointer-events: none;
 }
-html body.tc-body.tc-standalone #page-canvas[hidden] { display: none !important; }
-html body.tc-body.tc-standalone.tc-standalone-nodes-open #page-canvas {
-  display: flex !important;
-  flex: 0 0 var(--tc-standalone-canvas-w, 46%) !important;
-  width: var(--tc-standalone-canvas-w, 46%) !important;
-  min-width: 260px !important;
-  max-width: 72vw !important;
-  height: 100% !important;
-  border-right: 1px solid var(--nc-pline);
+html body.tc-body.oc-rd #page-chat .tc-conv.oc-conv-state-green .tc-conv-title { font-weight: 600; }
+html body.tc-body.oc-rd #page-chat .tc-conv-state {
+  flex: none; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center;
+  color: var(--oc-conv-color); margin-left: 2px;
 }
-html body.tc-body.tc-standalone .tc-standalone-resizer {
-  flex: none;
-  width: 5px;
-  margin: 0 -2px;
-  cursor: col-resize;
-  position: relative;
-  z-index: 5;
-  background: transparent;
+html body.tc-body.oc-rd #page-chat .tc-conv-state::before {
+  content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--oc-conv-color);
 }
-html body.tc-body.tc-standalone .tc-standalone-resizer[hidden] { display: none !important; }
-html body.tc-body.tc-standalone .tc-standalone-resizer:hover,
-html body.tc-body.tc-standalone .tc-standalone-resizer.is-dragging {
-  background: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 55%, transparent);
+html body.tc-body.oc-rd #page-chat .tc-conv-state.is-running::before {
+  width: 14px; height: 14px; border-radius: 0; background-color: currentColor;
+  -webkit-mask: var(--ci-loading) center / 14px 14px no-repeat; mask: var(--ci-loading) center / 14px 14px no-repeat;
+  animation: rd-spin 1.2s linear infinite;
 }
-html body.tc-body #page-chat .tc-chat-head .tc-standalone-nodes-btn.active {
-  background: var(--nc-sel);
-  color: var(--nc-selfg);
+html body.tc-body.oc-rd .tc-head .tc-tabs button .tc-tab-dot[data-state] {
+  background: var(--tc-dot-color, var(--vscode-activityBarBadge-background, var(--vscode-focusBorder))) !important;
 }
+html body.tc-body.oc-rd .tc-head .tc-tabs button .tc-tab-dot[data-state=red] { --tc-dot-color: #f14c4c; }
+html body.tc-body.oc-rd .tc-head .tc-tabs button .tc-tab-dot[data-state=amber] { --tc-dot-color: #e68214; }
+html body.tc-body.oc-rd .tc-head .tc-tabs button .tc-tab-dot[data-state=yellow] { --tc-dot-color: #e2b93d; }
+html body.tc-body.oc-rd .tc-head .tc-tabs button .tc-tab-dot[data-state=green] { --tc-dot-color: #3fb950; }

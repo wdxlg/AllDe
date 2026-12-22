@@ -10,6 +10,9 @@
 //   · 内容多时卡片里有「展开」，在画布上原地展开；顶部有统计、按类型筛选、查找、全部展开、跟随最新。
 // 画布操作和原来一样：滚轮缩放（以光标为中心）、Shift+滚轮横移、拖空白处平移（中键 / 空格+拖也行）、拖节点挪位置、「.」适应画布、右下角缩放条和小地图、Esc 关详情。
 const vscode = acquireVsCodeApi(), $ = (id) => document.getElementById(id), pending = new Map();
+const bpBoot = (typeof window !== 'undefined' && window.__ALLDE_BOOT_BP__) || {};
+const bpStandalone = bpBoot.standalone && typeof bpBoot.standalone === 'object' ? bpBoot.standalone : null;
+const isStandaloneBpProject = bpStandalone?.mode === 'project' && Boolean(bpStandalone.projectId);
 const saved = vscode.getState() || {};
 let opening = true, queuedPage, queuedBoard, queuedOpenNode;
 let seq = 0, src = saved.src && saved.src.key ? saved.src : null, lastFocusAt = saved.lastFocusAt || 0;
@@ -1630,7 +1633,7 @@ $('rg-native').onclick = async () => {
   ++sourceSeq;
   pickSource(next); sourceLabel(next.title);
 };
-$('bp-refresh').onclick = () => { if (src) void load(true); void sources(); };
+$('bp-refresh').onclick = () => { if (src) void load(true); if (!isStandaloneBpProject) void sources(); };
 function selectTab(active) {
   for (const button of active.parentElement.querySelectorAll('[role="tab"]')) {
     button.setAttribute('aria-selected', String(button === active));
@@ -1648,17 +1651,24 @@ for (const list of document.querySelectorAll('[role="tablist"]')) {
 }
 function switchPage(replay, focus) {
   picker.hidePopover(); ++sourceSeq;
+  if (isStandaloneBpProject && replay) {
+    focus = { kind: 'blueprint', key: bpStandalone.projectId, nodeId: focus?.nodeId };
+  }
   $('bp-app').hidden = replay; $('rg-replay').hidden = !replay;
   $('bp-actions').hidden = replay; $('bp-history').hidden = !replay;
   selectTab($(replay ? 'bp-replay' : 'bp-tab'));
   persist();
   clearTimeout(gTimer); graphRequest++; busy = false;
-  if (replay) { board?.hide(); pickSource(focus, focus?.nodeId); void sources(true); }
+  if (replay) { board?.hide(); pickSource(focus, focus?.nodeId); if (!isStandaloneBpProject) void sources(true); }
   else board?.show();
 }
 $('bp-tab').onclick = () => switchPage(false);
 if ($('bp-back-canvas')) $('bp-back-canvas').onclick = () => switchPage(false);
 $('bp-replay').onclick = () => {
+  if (isStandaloneBpProject) {
+    if ($('rg-replay').hidden) switchPage(true, { kind: 'blueprint', key: bpStandalone.projectId });
+    return;
+  }
   if (!$('rg-replay').hidden) { sourceButton.click(); return; }
   const key = board?.activeProject(); switchPage(true, key ? { kind: 'blueprint', key } : null);
 };
