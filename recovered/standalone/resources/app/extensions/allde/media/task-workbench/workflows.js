@@ -94,7 +94,7 @@ window.addEventListener('message', (ev) => {
 });
 
 function applyPage(page, initial = false) {
-  renderApprovals(page?.approvals);
+  renderApprovals(bpStandalone ? [] : page?.approvals);
   const f = page?.focus, fresh = f && f.at > lastFocusAt;
   if (!initial && !fresh) return;
   if (fresh) lastFocusAt = f.at;

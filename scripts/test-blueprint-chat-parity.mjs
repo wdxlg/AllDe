@@ -11,17 +11,85 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const realRequire = createRequire(import.meta.url);
 
 function installVscodeMock() {
+  const commandHandlers = new Map();
+  const makeUri = (fsPath) => {
+    const norm = String(fsPath || '');
+    return {
+      scheme: 'file',
+      authority: '',
+      fsPath: norm,
+      path: norm.replace(/\\/g, '/'),
+      toString: () => 'file:///' + norm.replace(/\\/g, '/').replace(/^\/+/, '')
+    };
+  };
   const vscodeMock = {
+    Uri: {
+      file: makeUri,
+      joinPath: (base, ...segs) => makeUri(path.join(base?.fsPath || base?.path || '', ...segs)),
+      parse: (raw) => makeUri(String(raw || '').replace(/^file:\/\/\/?/i, ''))
+    },
+    ThemeIcon: class ThemeIcon {
+      constructor(id) { this.id = id; }
+    },
+    ViewColumn: { Active: 1, Beside: 2 },
+    StatusBarAlignment: { Left: 1, Right: 2 },
+    ConfigurationTarget: { Global: 1, Workspace: 2 },
+    QuickPickItemKind: { Separator: -1 },
+    MarkdownString: class MarkdownString {
+      constructor(value = '') { this.value = value; }
+    },
+    LanguageModelToolResult: class LanguageModelToolResult {
+      constructor(content = []) { this.content = content; }
+    },
+    LanguageModelTextPart: class LanguageModelTextPart {
+      constructor(value = '') { this.value = value; }
+    },
+    CancellationTokenSource: class CancellationTokenSource {
+      constructor() {
+        this.token = {
+          isCancellationRequested: false,
+          onCancellationRequested: () => ({ dispose() {} })
+        };
+      }
+      cancel() { this.token.isCancellationRequested = true; }
+      dispose() {}
+    },
+    env: { appRoot: ROOT },
+    commands: {
+      _handlers: commandHandlers,
+      registerCommand: (id, fn) => {
+        commandHandlers.set(id, fn);
+        return { dispose: () => { if (commandHandlers.get(id) === fn) commandHandlers.delete(id); } };
+      },
+      executeCommand: async (id, ...args) => commandHandlers.get(id)?.(...args)
+    },
     workspace: {
       isTrusted: true,
       workspaceFolders: [],
       getConfiguration: () => ({
-        get: (_k, def) => def
-      })
+        get: (_k, def) => def,
+        update: async () => {}
+      }),
+      onDidChangeConfiguration: () => ({ dispose() {} }),
+      onDidChangeWorkspaceFolders: () => ({ dispose() {} })
     },
     window: {
+      state: { focused: true },
+      browserTabs: null,
+      onDidChangeWindowState: () => ({ dispose() {} }),
+      createStatusBarItem: () => ({ text: '', tooltip: '', show() {}, hide() {}, dispose() {} }),
+      createWebviewPanel: () => { throw new Error('createWebviewPanel not configured'); },
       showWarningMessage: async () => '重新规划',
-      showErrorMessage: async () => undefined
+      showErrorMessage: async () => undefined,
+      showInformationMessage: async () => undefined
+    },
+    lm: {
+      tools: [],
+      registerTool: () => ({ dispose() {} }),
+      selectChatModels: async () => []
+    },
+    chat: {
+      createChatParticipant: () => ({ dispose() {} })
     }
   };
   const origLoad = Module._load;
@@ -596,8 +664,8 @@ test('UI VM interaction: single-clicking or double-clicking any .tc-node on shar
   };
   for (const id of [
     'bp-app', 'bp-home', 'bp-project', 'bp-pane', 'bp-canvas', 'bp-resizer', 'bp-detail',
-    'bp-name', 'bp-node-run', 'bp-edit', 'bp-reset', 'bp-close',
-    'bp-chat-tab', 'bp-files-tab', 'bp-file-count',
+    'bp-name', 'bp-ro-badge', 'bp-node-run', 'bp-edit', 'bp-reset', 'bp-close',
+    'bp-chat-tab', 'bp-files-tab', 'bp-tools-tab', 'bp-file-count', 'bp-note-count',
     'bp-chat-slot', 'bp-log', 'bp-goal-slot',
     'bp-create', 'bp-modes', 'bp-back', 'bp-home-blank',
     'bp-actions', 'bp-recent', 'bp-recent-label', 'bp-new', 'bp-work-chip',
@@ -613,7 +681,7 @@ test('UI VM interaction: single-clicking or double-clicking any .tc-node on shar
   }
   ensureId('bp-ro').parentElement = new MockElem('label');
   byId.get('bp-detail').hidden = true;
-  for (const t of ['chat', 'files']) {
+  for (const t of ['chat', 'files', 'tools']) {
     const tabBtn = byId.get(`bp-${t}-tab`);
     tabBtn.dataset.tab = t;
     byId.get('bp-detail').append(tabBtn);
@@ -870,4 +938,581 @@ test('UI VM interaction: single-clicking or double-clicking any .tc-node on shar
   const afterReplayReturnCalls = rpcCalls.filter(c => c.action === 'blueprint' && c.input?.op === 'input' && c.input?.box && c.input?.nodeId === 'id_new_n0');
   assert.ok(afterReplayReturnCalls.length >= 1, 'Returning from 过程回放 via show() must immediately re-mount ChatWidget instead of staying blank');
   mounted.hide();
+});
+
+test('collab-ports: pushEvent preserves channel and portsSnapshot strictly isolates events per standalone conversation', async () => {
+  const { loadPortsState, pushEvent, portsSnapshot } = await import(pathToFileURL(path.join(ROOT, 'recovered/shared/collab-ports.mjs')).href);
+  const state = loadPortsState({});
+  pushEvent(state, { kind: 'message', from: 'm1', to: 'm2', channel: 'group', text: '群聊讨论' }, '2026-12-22T10:00:00Z', 'ev_grp');
+  pushEvent(state, { kind: 'dispatch', from: 'user', to: 'm1', taskId: 'tk_dm', channel: 'dm:m1', text: '私聊任务' }, '2026-12-22T10:01:00Z', 'ev_dm');
+  pushEvent(state, { kind: 'deliver', from: 'm1', taskId: 'tk_dm', text: '历史无 channel 但绑定私聊 taskId' }, '2026-12-22T10:02:00Z', 'ev_dm_task');
+  pushEvent(state, { kind: 'message', from: 'm2', to: 'm1', channel: 't:thread123', text: '子话题消息' }, '2026-12-22T10:03:00Z', 'ev_th');
+  pushEvent(state, { kind: 'board', from: 'm1', to: 'p_board1', text: '历史无 channel 默认归属 group' }, '2026-12-22T10:04:00Z', 'ev_legacy_grp');
+
+  const allSnap = portsSnapshot(state, [], [], []);
+  assert.equal(allSnap.events.length, 5);
+
+  const dmSnap = portsSnapshot(state, [], [], [], { channelFilter: 'dm:m1', channelTaskIds: new Set(['tk_dm']) });
+  assert.deepEqual(dmSnap.events.map(e => e.id), ['ev_dm', 'ev_dm_task'], 'dm:m1 portsSnapshot must only contain dm:m1 and its own task events');
+
+  const threadSnap = portsSnapshot(state, [], [], [], { channelFilter: 't:thread123', channelTaskIds: new Set() });
+  assert.deepEqual(threadSnap.events.map(e => e.id), ['ev_th'], 't:thread123 portsSnapshot must not leak group or dm events');
+
+  const groupSnap = portsSnapshot(state, [], [], [], { channelFilter: 'group', channelTaskIds: new Set() });
+  assert.deepEqual(groupSnap.events.map(e => e.id), ['ev_grp', 'ev_legacy_grp'], 'group portsSnapshot must only contain group events');
+});
+
+test('standalone Collaboration conversation panels strictly isolate chat, canvas nodes, subagents, activity, file changes, and failure counts', async () => {
+  const { registerAutomationWorkbench } = await import(pathToFileURL(path.join(ROOT, 'recovered/shared/automation-workbench.mjs')).href);
+  const { canvasConsole } = await import(pathToFileURL(path.join(ROOT, 'recovered/shared/canvas-console.mjs')).href);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'allde-collab-standalone-'));
+  const globalStoragePath = path.join(tmpDir, 'global-storage');
+  const teamDir = path.join(globalStoragePath, 'collab-team');
+  const projRoot = path.join(tmpDir, 'proj');
+  fs.mkdirSync(teamDir, { recursive: true });
+  fs.mkdirSync(projRoot, { recursive: true });
+
+  const teamId = 'ws_iso';
+  fs.writeFileSync(path.join(teamDir, 'teams.json'), JSON.stringify({
+    v: 2,
+    current: teamId,
+    list: [
+      { id: teamId, name: '隔离测试团队', root: projRoot, createdAt: '2026-12-22T09:00:00Z' },
+      { id: 'ws_other', name: '其他无关团队', root: tmpDir, createdAt: '2026-12-22T09:00:00Z' }
+    ]
+  }), 'utf8');
+
+  const dmFile = path.join(projRoot, 'dm-only.js');
+  const grpFile = path.join(projRoot, 'group-only.js');
+  const thFile = path.join(projRoot, 'thread-only.js');
+  const subFile = path.join(projRoot, 'sub-only.js');
+  const globalLeakFile = path.join(tmpDir, 'global-chat-leak.js');
+
+  fs.writeFileSync(path.join(teamDir, `${teamId}.json`), JSON.stringify({
+    mode: 'leader',
+    groupTitle: '默认群聊',
+    nodes: {
+      m1: { x: 100, y: 100, memberId: 'm1' },
+      m2: { x: 380, y: 100, memberId: 'm2' }
+    },
+    edges: [{ from: 'm1', to: 'm2', fromNode: 'm1', toNode: 'm2', type: 'manage' }],
+    providers: {
+      p_doc1: { type: 'doc', name: '成员1资料', x: 20, y: 100, config: { text: 'doc1', paths: [] } },
+      p_doc2: { type: 'doc', name: '成员2资料', x: 500, y: 100, config: { text: 'doc2', paths: [] } }
+    },
+    feeds: [
+      { id: 'f1', from: 'p_doc1', to: 'm1', port: 'knowledge', mode: 'merge' },
+      { id: 'f2', from: 'p_doc2', to: 'm2', port: 'knowledge', mode: 'merge' }
+    ],
+    threads: [{ id: 'threadabc', title: '独立话题A', createdAt: '2026-12-22T09:10:00Z' }],
+    events: [
+      { id: 'ev_g', at: '2026-12-22T09:11:00Z', kind: 'message', from: 'm2', to: 'm1', channel: 'group', text: '群聊协作事件' },
+      { id: 'ev_d', at: '2026-12-22T09:12:00Z', kind: 'adhoc', from: 'm1', to: 'user', channel: 'dm:m1', text: '私聊协作事件' }
+    ],
+    subagents: [
+      {
+        id: 'sub1',
+        parentId: 'm1',
+        name: '私聊助手',
+        task: '检查私聊文件',
+        channel: 'dm:m1',
+        status: 'idle',
+        createdAt: new Date().toISOString(),
+        history: [
+          { role: 'parent', text: '请写入 sub-only.js' },
+          {
+            role: 'sub',
+            text: '已完成 sub-only.js',
+            at: new Date().toISOString(),
+            trace: [{ k: 'tool', name: 'write_file', input: JSON.stringify({ path: subFile }), ms: 12 }]
+          }
+        ]
+      },
+      {
+        id: 'sub2',
+        parentId: 'm1',
+        name: '群聊助手',
+        task: '检查群聊文件',
+        channel: 'group',
+        status: 'idle',
+        createdAt: new Date().toISOString(),
+        history: [{ role: 'sub', text: '群聊子代理汇报', at: new Date().toISOString() }]
+      }
+    ],
+    chat: [
+      {
+        id: 'msg_g1',
+        time: '2026-12-22T09:20:00Z',
+        channel: 'group',
+        from: 'm2',
+        kind: 'chat',
+        text: '群聊里改了 group-only.js',
+        changedFiles: [{ path: grpFile, status: 'modified' }],
+        trace: [{ k: 'tool', name: 'edit_file', input: JSON.stringify({ path: grpFile }), ms: 20 }]
+      },
+      {
+        id: 'msg_g_err',
+        time: '2026-12-22T09:21:00Z',
+        channel: 'group',
+        from: 'system',
+        kind: 'system',
+        text: '2 回复失败：群聊模型超时'
+      },
+      {
+        id: 'msg_t1',
+        time: '2026-12-22T09:22:00Z',
+        channel: 't:threadabc',
+        from: 'm2',
+        kind: 'chat',
+        text: '话题A里改了 thread-only.js',
+        changedFiles: [{ path: thFile, status: 'added' }]
+      },
+      {
+        id: 'msg_dm_u',
+        time: '2026-12-22T09:25:00Z',
+        channel: 'dm:m1',
+        from: 'user',
+        kind: 'chat',
+        text: '你会改 dm-only.js 吗？'
+      },
+      {
+        id: 'msg_dm_a',
+        time: '2026-12-22T09:25:05Z',
+        channel: 'dm:m1',
+        from: 'm1',
+        kind: 'chat',
+        text: '已在私聊改好 dm-only.js',
+        replyMs: 800,
+        trace: [
+          { k: 'tool', name: 'read_files', input: JSON.stringify({ paths: [dmFile] }), ms: 8 },
+          { k: 'tool', name: 'edit_file', input: JSON.stringify({ path: dmFile }), ms: 18 }
+        ],
+        changedFiles: [{ path: dmFile, status: 'modified' }]
+      },
+      {
+        id: 'msg_dm_err',
+        time: '2026-12-22T09:26:00Z',
+        channel: 'dm:m1',
+        from: 'system',
+        kind: 'system',
+        text: '1 回复失败：模型不可用: opencode/oc-duty:arena-agent-030a'
+      }
+    ]
+  }), 'utf8');
+
+  const createdPanels = [];
+  vscodeMock.window.createWebviewPanel = (viewType, title) => {
+    const posted = [];
+    let onMessage = null;
+    const panel = {
+      viewType,
+      title,
+      visible: true,
+      iconPath: null,
+      posted,
+      webview: {
+        cspSource: 'vscode-webview:',
+        html: '',
+        asWebviewUri: (u) => u.toString(),
+        postMessage: async (msg) => { posted.push(msg); return true; },
+        onDidReceiveMessage: (fn) => { onMessage = fn; return { dispose() {} }; }
+      },
+      sendToExt: async (msg) => onMessage?.(msg),
+      reveal() { this.visible = true; },
+      onDidChangeViewState: () => ({ dispose() {} }),
+      onDidDispose: () => ({ dispose() {} }),
+      dispose() {}
+    };
+    createdPanels.push(panel);
+    return panel;
+  };
+
+  const employees = [
+    { id: 'm1', name: '1', roleId: 'role_plan', roleName: '规划 / 协调', kind: 'api', enabled: true, model: { vendor: 'opencode', id: 'arena-agent-030a', name: 'arena-agent-030a' } },
+    { id: 'm2', name: '2', roleId: 'role_dev', roleName: '研发工程师', kind: 'api', enabled: true, model: { vendor: 'allde', id: 'gpt-main', name: 'GPT Main' } }
+  ];
+  const baseServiceState = {
+    format: 'allde-automation-v1',
+    schemaVersion: 1,
+    globalPresetId: 'p_default',
+    presets: [],
+    ruleLibrary: [],
+    ruleLibraryVersion: 1,
+    personaLibrary: [],
+    personaSelection: {},
+    personaSelectionVersion: 1,
+    bindings: {},
+    workspaces: { [teamId]: { id: teamId, name: '隔离测试团队', root: projRoot } },
+    tasks: [],
+    roles: [
+      { id: 'role_plan', name: '规划 / 协调' },
+      { id: 'role_dev', name: '研发工程师' }
+    ]
+  };
+  const mockBridge = {
+    externalMcpHealth: () => [],
+    dispatcher: { taskStore: { snapshot: () => ({ tasks: [] }) } },
+    automation: {
+      file: path.join(tmpDir, 'auto.json'),
+      options: {},
+      currentWorkspaceId: () => teamId,
+      workspaces: () => [{ id: teamId, name: '隔离测试团队', root: projRoot }],
+      workspace: (id) => ({ id: id || teamId, name: '隔离测试团队', root: projRoot }),
+      read: () => baseServiceState,
+      snapshot: (id) => ({
+        workspaceId: id || teamId,
+        workspaces: [{ id: teamId, name: '隔离测试团队', root: projRoot }],
+        agents: [],
+        tasks: [],
+        roles: baseServiceState.roles,
+        bindings: {}
+      }),
+      mcpTunnel: () => 'cloudflare',
+      currentMcpConnections: () => [],
+      personaFor: () => ({ text: '', from: '' }),
+      requireCollaboration: () => true,
+      onDidChange: () => () => {},
+      staff: {
+        store: { file: path.join(tmpDir, 'staff.json'), read: () => ({ employees, tasks: [] }) },
+        facade: { read: () => ({ tasks: [] }) },
+        snapshot: () => ({ employees, roles: baseServiceState.roles })
+      }
+    }
+  };
+  const context = {
+    subscriptions: [],
+    extensionUri: vscodeMock.Uri.file(path.join(ROOT, 'assets/resources/app/extensions/allde')),
+    globalStorageUri: vscodeMock.Uri.file(globalStoragePath)
+  };
+
+  registerAutomationWorkbench(context, mockBridge, { appendLine() {} });
+
+  try {
+    // Pollute global canvasConsole with Main Chat ('local') errors + file changes AND another MCP client's errors!
+    const idLocalErr = canvasConsole.begin('native-chat:main', { client: 'AllDe Chat' }, 'edit_file', { path: globalLeakFile });
+    canvasConsole.end(idLocalErr, { isError: true, content: [{ type: 'text', text: 'Main Chat 写入失败（绝不能漏进协作独立会话）' }] });
+    const idLocalOk = canvasConsole.begin('native-chat:main', { client: 'AllDe Chat' }, 'write_file', { path: globalLeakFile });
+    canvasConsole.end(idLocalOk, { isError: false, content: [{ type: 'text', text: 'ok' }] });
+    const idOtherMcp = canvasConsole.begin('sse:ext-cursor', { client: 'Cursor External' }, 'run_command', { ai_name: '外部Cursor', project: 'ws_other', command: 'npm test' });
+    canvasConsole.end(idOtherMcp, { isError: true, content: [{ type: 'text', text: '外部团队命令报错（绝不能漏进私聊独立页）' }] });
+
+    const parseBoot = (panel) => {
+      const m = panel.webview.html.match(/window\.__ALLDE_BOOT__=(\{[\s\S]*?\});<\/script>/);
+      assert.ok(m, `panel ${panel.viewType} must contain __ALLDE_BOOT__`);
+      return JSON.parse(m[1]);
+    };
+
+    // Open main Collaboration panel first, then request standalone panels for dm:m1, sub:sub1, and t:threadabc
+    await vscodeMock.commands.executeCommand('allde.collaboration.open');
+    const mainPanel = createdPanels.find(p => p.viewType === 'allde.collaboration');
+    assert.ok(mainPanel, 'main collaboration panel must open');
+
+    // 1. Open standalone DM panel ('dm:m1')
+    await mainPanel.sendToExt({ type: 'action', id: 'open_dm', action: 'teamOpenStandaloneChat', input: { teamId, channel: 'dm:m1', title: '1' } });
+    const dmPanel = createdPanels.find(p => p.viewType.startsWith('allde.collaboration.conv.') && p.title === '1');
+    assert.ok(dmPanel, 'standalone dm:m1 panel must open with member title "1"');
+    const dmBoot = parseBoot(dmPanel);
+
+    assert.equal(dmBoot.standalone?.channel, 'dm:m1');
+    assert.equal(dmBoot.state.teams.length, 1, 'standalone panel must only expose its own team');
+    assert.ok(dmBoot.state.team.chat.every(m => (m.channel || 'group') === 'dm:m1'), 'dm:m1 state.team.chat must ONLY contain dm:m1 messages');
+    assert.deepEqual(Object.keys(dmBoot.state.team.nodes), ['m1'], 'dm:m1 canvas nodes must ONLY contain member 1 (no unrelated member 2)');
+    assert.deepEqual(dmBoot.state.team.edges, [], 'dm:m1 canvas must not include inter-member edges');
+    assert.deepEqual(Object.keys(dmBoot.state.team.ports.providers), ['p_doc1'], 'dm:m1 ports.providers must ONLY include providers wired to m1');
+    assert.deepEqual(dmBoot.state.team.ports.feeds.map(f => f.id), ['f1'], 'dm:m1 ports.feeds must ONLY include feeds wired to m1');
+    assert.deepEqual(dmBoot.state.team.subagents.map(s => s.id), ['sub1'], 'dm:m1 subagents must ONLY include subagents spawned in dm:m1');
+    assert.deepEqual(dmBoot.state.team.ports.events.map(e => e.id), ['ev_d'], 'dm:m1 ports.events must ONLY include dm:m1 events');
+
+    // Check scopedCanvasSnapshot via both boot.canvas AND live canvasAction('snapshot')
+    await dmPanel.sendToExt({ type: 'canvas', id: 'cv_dm', action: 'snapshot', input: { browser: false } });
+    const dmCvMsg = dmPanel.posted.find(m => m.type === 'canvasResult' && m.id === 'cv_dm');
+    assert.ok(dmCvMsg && !dmCvMsg.error, 'standalone canvas snapshot RPC must succeed');
+    for (const cv of [dmBoot.canvas, dmCvMsg.value]) {
+      assert.deepEqual(cv.ais.map(a => a.key).sort(), ['member:m1', 'sub:sub1'], 'dm:m1 activity AIs must ONLY be member:m1 and its dm subagent sub:sub1 (zero local / external / m2)');
+      assert.ok(!cv.activity.some(e => e.ai === 'local' || e.ai === 'member:m2' || String(e.ai).includes('外部cursor')), 'dm:m1 activity must exclude Main Chat, other members, and external MCP');
+      assert.ok(cv.activity.some(e => e.tool === 'read_files' && e.ai === 'member:m1'), 'dm:m1 activity must synthesize m1 read_files tool trace');
+      assert.ok(cv.activity.some(e => e.tool === 'edit_file' && e.ai === 'member:m1'), 'dm:m1 activity must synthesize m1 edit_file tool trace');
+      assert.ok(cv.activity.some(e => e.tool === '模型回复' && e.status === 'error' && e.detail.includes('arena-agent-030a')), 'dm:m1 activity must include its own reply failure');
+      assert.equal(cv.failed, 1, 'dm:m1 failed badge count must equal ONLY dm:m1 failures (1), never leaking global/group errors');
+      const changedPaths = cv.changes.map(c => path.resolve(c.path));
+      assert.ok(changedPaths.includes(path.resolve(dmFile)) && changedPaths.includes(path.resolve(subFile)), 'dm:m1 file changes must include dm-only.js and sub-only.js');
+      assert.ok(!changedPaths.includes(path.resolve(globalLeakFile)), 'dm:m1 file changes must NOT leak Main Chat global-chat-leak.js');
+      assert.ok(!changedPaths.includes(path.resolve(grpFile)), 'dm:m1 file changes must NOT leak group-only.js');
+      assert.ok(!changedPaths.includes(path.resolve(thFile)), 'dm:m1 file changes must NOT leak thread-only.js');
+    }
+
+    // 2. Open standalone Thread panel ('t:threadabc')
+    await mainPanel.sendToExt({ type: 'action', id: 'open_th', action: 'teamOpenStandaloneChat', input: { teamId, channel: 't:threadabc', title: '独立话题A' } });
+    const thPanel = createdPanels.find(p => p.viewType.startsWith('allde.collaboration.conv.') && p.title === '独立话题A');
+    assert.ok(thPanel, 'standalone t:threadabc panel must open');
+    const thBoot = parseBoot(thPanel);
+    assert.ok(thBoot.state.team.chat.every(m => m.channel === 't:threadabc'), 't:threadabc chat must ONLY contain t:threadabc messages');
+    assert.equal(thBoot.canvas.failed, 0, 't:threadabc failed count must be 0 (no leakage from dm:m1 or group failures)');
+    assert.deepEqual(thBoot.canvas.changes.map(c => path.resolve(c.path)), [path.resolve(thFile)], 't:threadabc file changes must ONLY contain thread-only.js');
+
+    // 3. Open standalone Subagent panel ('sub:sub1')
+    await mainPanel.sendToExt({ type: 'action', id: 'open_sub', action: 'teamOpenStandaloneChat', input: { teamId, channel: 'sub:sub1', title: '私聊助手' } });
+    const subPanel = createdPanels.find(p => p.viewType.startsWith('allde.collaboration.conv.') && p.title === '私聊助手');
+    assert.ok(subPanel, 'standalone sub:sub1 panel must open');
+    const subBoot = parseBoot(subPanel);
+    assert.deepEqual(subBoot.state.team.nodes, {}, 'sub:sub1 standalone page must empty canvas nodes so #tab-canvas hides');
+    assert.deepEqual(subBoot.canvas.ais.map(a => a.key), ['sub:sub1'], 'sub:sub1 activity AIs must ONLY contain sub:sub1');
+    assert.deepEqual(subBoot.canvas.changes.map(c => path.resolve(c.path)), [path.resolve(subFile)], 'sub:sub1 file changes must ONLY contain sub-only.js');
+  } finally {
+    for (const sub of context.subscriptions.splice(0)) {
+      try { sub?.dispose?.(); } catch {}
+    }
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('standalone Blueprint project & node pages strictly isolate recent list, selection lock, banners, and node files', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'allde-bp-standalone-iso-'));
+  const projectRoot = path.join(tmpDir, 'ws');
+  fs.mkdirSync(projectRoot, { recursive: true });
+  vscodeMock.workspace.workspaceFolders = [{ uri: { fsPath: projectRoot } }];
+
+  const savedProjects = [
+    {
+      id: 'bp_target',
+      root: projectRoot,
+      title: '目标蓝图',
+      goal: '目标蓝图',
+      created: 1797900000000,
+      nodes: [{ id: 'n_0', number: 'N0', name: '规划', task: '规划', state: 'done', messages: [], files: [], tools: [] }]
+    },
+    {
+      id: 'bp_other',
+      root: projectRoot,
+      title: '无关蓝图',
+      goal: '无关蓝图',
+      created: 1797900005000,
+      nodes: [{ id: 'n_x', number: 'N0', name: '其他', task: '其他', state: 'done', messages: [], files: [], tools: [] }]
+    }
+  ];
+  const stateStore = new Map([['allde.blueprint.projects.v1', savedProjects]]);
+  const bp = createBlueprint({
+    context: {
+      storageUri: { fsPath: path.join(tmpDir, 'storage') },
+      globalStorageUri: { fsPath: path.join(tmpDir, 'global-storage') },
+      workspaceState: {
+        get: (k, def) => (stateStore.has(k) ? stateStore.get(k) : def),
+        update: async (k, v) => { stateStore.set(k, v); }
+      }
+    },
+    bridge: { blueprintChat: { setNodeTurnHooks() {}, async layout() { return true; }, async nodeSession() { return { ok: true }; } } },
+    service: { read: () => ({ personaLibrary: [], personaSelection: {} }), requireCollaboration: () => true },
+    output: { appendLine() {} },
+    workspaceRootPath: () => projectRoot,
+    modelOptions: async () => [],
+    notify: () => {},
+    onStatusChange: () => {},
+    panelOpen: true
+  });
+
+  try {
+    const scopedSnap = bp.snapshotFor('bp_target');
+    assert.equal(scopedSnap.current?.id, 'bp_target');
+    assert.deepEqual(scopedSnap.recent.map(r => r.id), ['bp_target'], 'snapshotFor(projectId) must scope recent strictly to the target project');
+
+    // Now test standalone node VM isolation when sibling node N0 has error + pending interaction + pending proposal
+    class LiteElem {
+      constructor(tag, id = '') {
+        this.tagName = tag.toUpperCase();
+        this.id = id;
+        this.className = '';
+        this.textContent = '';
+        this.hidden = false;
+        this.open = false;
+        this.disabled = false;
+        this.value = '';
+        this.dataset = {};
+        this.attrs = {};
+        this.children = [];
+        this.parentElement = null;
+        this.listeners = {};
+        this.onclick = null;
+        this.style = { setProperty: (k, v) => { this.style[k] = v; }, removeProperty: (k) => { delete this.style[k]; } };
+        this.classList = {
+          add: (...cls) => { const s = new Set(this.className.split(/\s+/).filter(Boolean)); cls.forEach(c => s.add(c)); this.className = [...s].join(' '); },
+          remove: (...cls) => { const rm = new Set(cls); this.className = this.className.split(/\s+/).filter(c => c && !rm.has(c)).join(' '); },
+          contains: (c) => this.className.split(/\s+/).includes(c),
+          toggle: (c, f) => { const next = f === undefined ? !this.classList.contains(c) : Boolean(f); if (next) this.classList.add(c); else this.classList.remove(c); return next; }
+        };
+      }
+      setAttribute(k, v) { this.attrs[k] = String(v); if (k === 'class') this.className = String(v); }
+      getAttribute(k) { return this.attrs[k]; }
+      removeAttribute(k) { delete this.attrs[k]; }
+      append(...kids) {
+        for (const k of kids) {
+          if (k == null) continue;
+          const node = typeof k === 'string' ? { textContent: k } : k;
+          if (Array.isArray(node.__fragKids)) this.append(...node.__fragKids);
+          else { node.parentElement = this; this.children.push(node); }
+        }
+      }
+      replaceChildren(...kids) { this.children = []; this.append(...kids); }
+      addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+      removeEventListener() {}
+      dispatch(type, ev = {}) {
+        const e = { type, button: 0, target: ev.target || this, stopPropagation() {}, preventDefault() {}, ...ev };
+        for (const fn of [...(this.listeners[type] || [])]) fn(e);
+        if (type === 'click' && typeof this.onclick === 'function') this.onclick(e);
+      }
+      findAll(pred, out = []) {
+        if (pred(this)) out.push(this);
+        for (const c of this.children) if (c?.findAll) c.findAll(pred, out);
+        return out;
+      }
+      querySelectorAll(sel) {
+        if (sel === '[data-tab]') return this.findAll(el => el.dataset && el.dataset.tab);
+        if (sel === 'button') return this.findAll(el => el.tagName === 'BUTTON');
+        return [];
+      }
+      querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+      getBoundingClientRect() { return { left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600 }; }
+      showModal() { this.open = true; }
+      close() { this.open = false; }
+      focus() {}
+    }
+
+    const byId = new Map();
+    const ensureId = (id, tag = 'div') => { if (!byId.has(id)) byId.set(id, new LiteElem(tag, id)); return byId.get(id); };
+    for (const id of [
+      'bp-app', 'bp-home', 'bp-project', 'bp-pane', 'bp-canvas', 'bp-resizer', 'bp-detail',
+      'bp-name', 'bp-ro-badge', 'bp-edit', 'bp-reset', 'bp-close',
+      'bp-chat-tab', 'bp-files-tab', 'bp-tools-tab', 'bp-file-count', 'bp-note-count',
+      'bp-chat-slot', 'bp-log', 'bp-goal-slot',
+      'bp-create', 'bp-modes', 'bp-back', 'bp-home-blank',
+      'bp-actions', 'bp-recent', 'bp-recent-label', 'bp-new', 'bp-work-chip',
+      'bp-alert', 'bp-proj-tools', 'bp-title', 'bp-info', 'bp-prop-reject',
+      'bp-add', 'bp-save-skill', 'bp-stop-all', 'bp-run', 'bp-hint',
+      'bp-dialog', 'bp-heading', 'bp-desc', 'bp-fields', 'bp-role-label', 'bp-role',
+      'bp-task-wrap', 'bp-task', 'bp-member-wrap', 'bp-member', 'bp-switches-wrap', 'bp-inherit-wrap', 'bp-inherit', 'bp-ro',
+      'bp-form', 'bp-dialog-close', 'bp-dismiss', 'bp-ok',
+      'bp-switcher', 'bp-switch-q', 'bp-switch-list', 'bp-pop-new', 'bp-pop-blank', 'bp-pop-folder',
+      'bp-ver-pop', 'bp-ver-title', 'bp-ver-list', 'bp-ver-reset'
+    ]) ensureId(id);
+    ensureId('bp-ro').parentElement = new LiteElem('label');
+    for (const t of ['chat', 'files', 'tools']) {
+      const tabBtn = byId.get(`bp-${t}-tab`);
+      tabBtn.dataset.tab = t;
+      byId.get('bp-detail').append(tabBtn);
+    }
+
+    const rpcCalls = [];
+    const boardWithSiblingNoise = {
+      revision: 1,
+      root: '/workspace/demo',
+      rootAvailable: true,
+      storageError: '',
+      pending: [{ id: 'pend_n0', channel: 'id_n0', title: 'N0 等待输入' }],
+      collabMembers: [],
+      recent: [{ id: 'bp_1', title: '测试蓝图', goal: '测试蓝图', root: '/workspace/demo', nodeCount: 2 }],
+      current: {
+        id: 'bp_1',
+        title: '测试蓝图',
+        goal: '测试蓝图',
+        root: '/workspace/demo',
+        review: true,
+        proposals: [{ id: 'F1', fromNodeId: 'id_n0', fromNumber: 'N0', summary: '待确认方案', nodes: [{ key: 'k', number: 'N2', name: '附加', task: '附加' }] }],
+        nodes: [
+          { id: 'id_n0', number: 'N0', name: '规划分工', task: '规划', state: 'error', error: 'N0 报错', files: [], tools: [], notes: [], versions: [] },
+          {
+            id: 'id_n1',
+            number: 'N1',
+            name: '独立节点',
+            task: '实现功能',
+            state: 'done',
+            files: [{ path: '/workspace/demo/index.js', action: '修改' }],
+            tools: [],
+            notes: [{ id: 'nt1', direction: 'in', peerId: 'id_n0', peerNumber: 'N0', peerName: '规划分工', text: '接口约定', at: Date.now() }],
+            versions: []
+          }
+        ]
+      }
+    };
+
+    const sandbox = {
+      window: null,
+      innerWidth: 1280,
+      innerHeight: 800,
+      Option: class { constructor(t, v) { this.text = t; this.value = v; } },
+      CSS: { escape: s => String(s) },
+      ResizeObserver: class { observe() {} disconnect() {} },
+      MutationObserver: class { observe() {} disconnect() {} },
+      matchMedia: () => ({ matches: false }),
+      requestAnimationFrame: (fn) => setTimeout(fn, 0),
+      cancelAnimationFrame: (id) => clearTimeout(id),
+      setTimeout,
+      clearTimeout,
+      addEventListener() {},
+      removeEventListener() {},
+      document: {
+        hidden: false,
+        body: new LiteElem('body'),
+        fonts: { ready: Promise.resolve(), addEventListener() {} },
+        getElementById: id => ensureId(id),
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        createElement: tag => new LiteElem(tag),
+        createElementNS: (_ns, tag) => new LiteElem(tag),
+        createTextNode: t => ({ textContent: String(t) }),
+        createDocumentFragment: () => ({ __fragKids: [], append(...k) { this.__fragKids.push(...k); } }),
+        addEventListener() {}
+      }
+    };
+    sandbox.window = sandbox;
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'recovered/standalone/resources/app/extensions/allde/media/task-workbench/unified-canvas.js'), 'utf8'), sandbox);
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'recovered/standalone/resources/app/extensions/allde/media/task-workbench/blueprint.js'), 'utf8'), sandbox);
+
+    const mountedNode = sandbox.window.mountBlueprint({
+      $: id => ensureId(id),
+      el: (tag, cls, txt) => { const n = new LiteElem(tag); if (cls) n.className = cls; if (txt != null) n.textContent = String(txt); return n; },
+      svg: (tag, attrs) => { const n = new LiteElem(tag); for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v); return n; },
+      icon: nm => new LiteElem('span', 'ic_' + nm),
+      call: async (action, input) => { rpcCalls.push({ action, input }); return boardWithSiblingNoise; },
+      openBlueprint: async () => boardWithSiblingNoise,
+      boot: { standalone: { mode: 'node', projectId: 'bp_1', nodeId: 'id_n1', title: 'N1 · 独立节点' } },
+      toast: () => {},
+      openFile: () => {},
+      dur: () => '5ms',
+      showCanvas: () => {},
+      selectTab: () => {},
+      taskProgress: () => ({ box: new LiteElem('div') }),
+      onProjectChange: () => {},
+      showReplay: () => {},
+      canvasViews: {},
+      persist: () => {}
+    });
+
+    await new Promise(r => setTimeout(r, 30));
+
+    assert.equal(byId.get('bp-name').textContent, 'N1 · 独立节点', 'standalone node page must stay locked to id_n1 despite pending interaction on id_n0');
+    assert.equal(byId.get('bp-recent').hidden, true, 'standalone node page must hide project switcher #bp-recent');
+    assert.equal(byId.get('bp-new').hidden, true, 'standalone node page must hide #bp-new');
+    assert.equal(byId.get('bp-alert').hidden, true, 'standalone node page must hide project proposal/sibling pending #bp-alert');
+    assert.equal(byId.get('bp-hint').hidden, true, 'standalone node page must NOT leak sibling N0 error or project proposal hint banner');
+
+    // Switch to 文件 tab -> must show 打开 N1.md and omit project-wide 打开 分工表.md
+    byId.get('bp-files-tab').dispatch('click');
+    const fileButtons = byId.get('bp-log').findAll(el => el.tagName === 'BUTTON').map(b => b.textContent);
+    assert.ok(fileButtons.includes('打开 N1.md'), 'standalone node 文件 tab must include 打开 N1.md');
+    assert.ok(!fileButtons.includes('打开 分工表.md'), 'standalone node 文件 tab must omit project-wide 打开 分工表.md');
+
+    // Switch to 活动 tab and click peer note link from N0 -> must open N0 in a separate standalone tab instead of switching selected node!
+    rpcCalls.length = 0;
+    byId.get('bp-tools-tab').dispatch('click');
+    const peerBtn = byId.get('bp-log').findAll(el => el.tagName === 'BUTTON' && el.textContent.includes('N0'))[0];
+    assert.ok(peerBtn, 'peer note button for N0 must render in N1 活动 tab');
+    peerBtn.dispatch('click');
+    assert.equal(byId.get('bp-name').textContent, 'N1 · 独立节点', 'clicking peer note in standalone node page must keep current tab locked to N1');
+    assert.ok(rpcCalls.some(c => c.action === 'blueprintOpenStandalone' && c.input?.mode === 'node' && c.input?.nodeId === 'id_n0'), 'clicking peer note must open peer node in its own standalone tab');
+
+    mountedNode.hide();
+  } finally {
+    bp.dispose();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

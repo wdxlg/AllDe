@@ -206,7 +206,7 @@ export function boardAppend(state, boardId, by, entries, now = new Date().toISOS
 // ---------------------------------------------------------------- 协作事件
 export function pushEvent(state, ev, now = new Date().toISOString(), id = Math.random().toString(36).slice(2, 10)) {
   if (!EVENT_KINDS.includes(ev?.kind)) return null;
-  const e = { id, at: now, kind: ev.kind, from: ev.from || null, to: ev.to || null, ...(ev.taskId ? { taskId: ev.taskId } : {}), text: text(ev.text, 300) };
+  const e = { id, at: now, kind: ev.kind, from: ev.from || null, to: ev.to || null, ...(ev.taskId ? { taskId: ev.taskId } : {}), ...(typeof ev.channel === 'string' && ev.channel ? { channel: ev.channel.slice(0, 120) } : {}), text: text(ev.text, 300) };
   state.events.push(e); if (state.events.length > MAX_EVENTS) state.events.splice(0, state.events.length - MAX_EVENTS);
   return e;
 }
@@ -239,5 +239,10 @@ export function reviewVerdicts(reply) {
 export function portsSnapshot(state, members, chat, tasks, extraCtx = {}) {
   const view = {};
   for (const m of members) { const e = effectiveMember(m, state, { members, chat, tasks, ...extraCtx }); if (e !== m) view[m.id] = e.ports; }
-  return { providers: state.providers, feeds: state.feeds, board: state.board, events: state.events.slice(-200), ports: view, catalog: { ports: PORTS, order: PORT_ORDER, providers: PROVIDER_TYPES, addableProviders: ADDABLE_PROVIDER_TYPES, outputs: MEMBER_OUTPUTS } };
+  const chFilter = typeof extraCtx.channelFilter === 'string' && extraCtx.channelFilter ? extraCtx.channelFilter : '';
+  const chTasks = extraCtx.channelTaskIds instanceof Set ? extraCtx.channelTaskIds : null;
+  const events = chFilter
+    ? state.events.filter(e => e.channel ? e.channel === chFilter : (e.taskId ? Boolean(chTasks?.has(e.taskId)) : chFilter === 'group')).slice(-200)
+    : state.events.slice(-200);
+  return { providers: state.providers, feeds: state.feeds, board: state.board, events, ports: view, catalog: { ports: PORTS, order: PORT_ORDER, providers: PROVIDER_TYPES, addableProviders: ADDABLE_PROVIDER_TYPES, outputs: MEMBER_OUTPUTS } };
 }

@@ -1097,7 +1097,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
           const { mode, projectId, nodeId } = ctx.standalone;
           return {
             board: blueprintHost().snapshotFor(projectId),
-            page: snapshot(page),
+            page: { runGraph: 1, focus: { kind: 'blueprint', at: 0 }, approvals: [], flowRuns: [] },
             openNode: mode === 'node' && projectId && nodeId ? { projectId, nodeId } : null
           };
         }
