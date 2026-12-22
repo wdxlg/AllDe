@@ -3757,13 +3757,15 @@
     }, { passive: false });
 
     svgEl.addEventListener('mousedown', ev => { if (ev.button === 1) ev.preventDefault(); });
+    svgEl.addEventListener('auxclick', ev => { if (ev.button === 1) ev.preventDefault(); });
     svgEl.addEventListener('pointerdown', ev => {
       if (ev.button === 1 || (ev.button === 0 && spaceDown)) {
         ev.preventDefault();
         ev.stopPropagation();
-        pan = { sx: ev.clientX, sy: ev.clientY, ox: view.x, oy: view.y, moved: true };
+        const midNodeId = ev.button === 1 ? (ev.target.closest?.('.tc-node')?.dataset?.id || '') : '';
+        pan = { sx: ev.clientX, sy: ev.clientY, ox: view.x, oy: view.y, moved: !midNodeId, midNodeId };
         try { svgEl.setPointerCapture(ev.pointerId); } catch {}
-        stageEl.classList.add('tc-panning');
+        if (!midNodeId) stageEl.classList.add('tc-panning');
       }
     }, true);
 
@@ -3844,6 +3846,10 @@
         stageEl.classList.remove('tc-panning');
         renderMinimap();
         adapter.onViewChange?.({ ...view });
+        if (pn.midNodeId && !pn.moved) {
+          adapter.onNodeMiddleClick?.(pn.midNodeId);
+          return;
+        }
         if (pn.click && !pn.moved && (selectedEdge || selectedFeed || selection.size)) {
           selectedEdge = null;
           selectedFeed = null;

@@ -56,6 +56,16 @@ test('static verification: Blueprint shares AllDeUnifiedCanvas with Collaboratio
   assert.ok(html.includes('id="bp-chat-slot"'), 'workflows.html must provide full-pane #bp-chat-slot for ChatWidget');
   assert.ok(html.includes('href="unified-canvas.css"') && html.includes('src="unified-canvas.js"'), 'workflows.html must share unified-canvas.css and unified-canvas.js with Collaboration');
   assert.ok(!html.includes('id="bp-send"'), 'legacy #bp-send button must be absent');
+  assert.ok(!html.includes('id="bp-node-run"'), 'node detail #bp-node-run start button must be removed');
+  assert.ok(!bpJs.includes("ui('node-run')"), 'blueprint.js must not bind removed #bp-node-run button');
+  assert.ok(!mod2565.includes('visibility: visible !important'), 'module-2565 must not set visibility: visible !important on .interactive-list (leaks across hidden webview tabs)');
+  assert.ok(mod2565.includes('isWebviewVisible') && mod2565.includes('syncHostVisibility'), 'module-2565 must hide Blueprint ChatWidget host when tab switches away');
+  assert.ok(mod0177.includes('const parallelScope = { updateTicket: ticket, bpTurn, rawStream };'), 'module-0177 must pass rawStream in parallelScope so propose_nodes/pass_note never throw ReferenceError');
+  assert.ok(bpJs.includes('onNodeMiddleClick') && bpJs.includes('blueprintOpenStandalone'), 'blueprint.js must open standalone conversation tabs on middle-click');
+  const collabJs = fs.readFileSync(path.join(ROOT, 'recovered/standalone/resources/app/extensions/allde/media/task-workbench/collaboration.js'), 'utf8');
+  const autoWb = fs.readFileSync(path.join(ROOT, 'recovered/shared/automation-workbench.mjs'), 'utf8');
+  assert.ok(collabJs.includes('teamOpenStandaloneChat') && collabJs.includes('tc-standalone-nodes-btn'), 'collaboration.js must support middle-click standalone conversation tabs with optional Nodes canvas and without Members tab');
+  assert.ok(autoWb.includes('standaloneCollabPanels') && autoWb.includes('resolveCollabConvTitle'), 'automation-workbench.mjs must host standalone collaboration conversation panels titled by conversation name');
   assert.ok(!html.includes('id="bp-interact"'), 'custom webview #bp-interact card must be absent');
   assert.ok(!html.includes('id="bp-queue"'), 'custom webview #bp-queue bar must be absent');
   assert.ok(!html.includes('id="bp-watch"') && !html.includes('id="bp-watch-node"'), 'clutter replay buttons must be absent');

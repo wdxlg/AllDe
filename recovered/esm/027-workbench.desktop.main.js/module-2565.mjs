@@ -112,7 +112,6 @@ function ensureBlueprintChatStyles(doc) {
   flex: 1 1 auto !important;
   min-height: 0 !important;
   position: relative !important;
-  visibility: visible !important;
 }
 .monaco-workbench .allde-blueprint-input[data-slot="node"] .interactive-session > .interactive-input-part {
   flex: none !important;
@@ -333,17 +332,20 @@ function buildBlueprintSlotClipPath(box) {
   return `polygon(evenodd, ${pts.join(", ")})`;
 }
 
-function findBlueprintWebview(accessor) {
+function findBlueprintWebview(accessor, panelKey) {
   const editorService = accessor.get(IEditorService);
-  const visiblePane = editorService.visibleEditorPanes.find(p => p.input?.viewType === "mainThreadWebview-allde.workflows");
+  const targetViewType = "mainThreadWebview-" + (typeof panelKey === "string" && panelKey ? panelKey : "allde.workflows");
+  const visiblePane = editorService.visibleEditorPanes.find(p => p.input?.viewType === targetViewType);
   if (visiblePane?.input?.webview && !visiblePane.input.webview.isDisposed) return visiblePane.input.webview;
   for (const ed of editorService.editors || []) {
-    if (ed?.viewType === "mainThreadWebview-allde.workflows" && ed.webview && !ed.webview.isDisposed) {
+    if (ed?.viewType === targetViewType && ed.webview && !ed.webview.isDisposed) {
       return ed.webview;
     }
   }
-  for (const wv of blueprintEditors.keys()) {
-    if (wv && !wv.isDisposed) return wv;
+  if (!panelKey || panelKey === "allde.workflows") {
+    for (const wv of blueprintEditors.keys()) {
+      if (wv && !wv.isDisposed) return wv;
+    }
   }
   return undefined;
 }
@@ -362,8 +364,10 @@ function mountBlueprintEditor(accessor, webview) {
   store.add(toDisposable(() => { host.remove(); blueprintEditors.delete(webview); }));
   store.add(webview.onDidDispose(() => store.dispose()));
   const goalDrafts = new Map();
-  let active, visible = false, focusAfterBind = false, layoutSeq = 0;
+  const nodeDrafts = new Map();
+  let active, visible = false, wantVisible = false, lastModalBlocked = false, focusAfterBind = false, layoutSeq = 0;
   let lastFitW = 0, lastFitH = 0, lastFitDraft = null, lastFitSlot = "";
+  const isWebviewVisible = () => !webview.isDisposed && editorService.visibleEditorPanes.some(p => p.input?.webview === webview);
   try {
     const { widget } = createEditorChat(owner, host, {
       inBlueprintSlot: true,
@@ -458,17 +462,30 @@ function mountBlueprintEditor(accessor, webview) {
     const resize = new ResizeObserver(scheduleFit);
     resize.observe(host);
     if (webview.container) resize.observe(webview.container);
-    store.add(editorService.onDidVisibleEditorsChange(() => {
-      if (visible) {
+    const syncHostVisibility = () => {
+      if (store.isDisposed) return;
+      const show = wantVisible && isWebviewVisible();
+      visible = show;
+      if (show) {
+        host.style.display = "block";
+        host.style.pointerEvents = lastModalBlocked ? "none" : "auto";
+        widget.setVisible(true);
         lastFitW = lastFitH = 0;
         scheduleFit();
+      } else {
+        host.style.display = "none";
+        host.style.pointerEvents = "none";
+        widget.setVisible(false);
       }
-    }));
+    };
+    store.add(editorService.onDidVisibleEditorsChange(syncHostVisibility));
+    store.add(editorService.onDidActiveEditorChange(syncHostVisibility));
     store.add(toDisposable(() => {
       resize.disconnect();
       if (fitFrame !== undefined) win.cancelAnimationFrame(fitFrame);
     }));
     const hide = () => {
+      wantVisible = false;
       visible = false;
       focusAfterBind = false;
       lastFitW = lastFitH = 0;
@@ -477,6 +494,7 @@ function mountBlueprintEditor(accessor, webview) {
       if (active) active.bound = false;
       widget.setVisible(false);
       host.style.display = "none";
+      host.style.pointerEvents = "none";
     };
     const layout = async spec => {
       const mySeq = ++layoutSeq;
@@ -492,9 +510,11 @@ function mountBlueprintEditor(accessor, webview) {
       if (isNode) {
         const nodeEntry = await ensureBlueprintNodeSession(nodeServices, spec);
         if (store.isDisposed || mySeq !== layoutSeq) return;
-        draft = nodeEntry.viewDraft && nodeEntry.viewDraft.ref === nodeEntry.ref
-          ? nodeEntry.viewDraft
-          : (nodeEntry.viewDraft = { slot: "node", key, ref: nodeEntry.ref, resource: nodeEntry.resource, nodeEntry, bound: true, placeholder: "" });
+        const cached = nodeDrafts.get(key);
+        draft = cached && cached.ref === nodeEntry.ref
+          ? cached
+          : { slot: "node", key, ref: nodeEntry.ref, resource: nodeEntry.resource, nodeEntry, bound: true, placeholder: "" };
+        nodeDrafts.set(key, draft);
       } else {
         draft = goalDrafts.get(key);
         if (!draft) {
@@ -508,19 +528,22 @@ function mountBlueprintEditor(accessor, webview) {
       }
       if (store.isDisposed || mySeq !== layoutSeq) return;
       draft.bound = true;
+      wantVisible = true;
+      lastModalBlocked = !!spec.modalBlocked;
+      const paneVisible = isWebviewVisible();
       const needsGoalClip = !isNode && (
         (Array.isArray(box.cutouts) && box.cutouts.length > 0) ||
         Number(box.clipTop) > 0 ||
         Number(box.clipBottom) > 0
       );
       Object.assign(host.style, {
-        display: "block",
+        display: paneVisible ? "block" : "none",
         left: box.left * 100 + "%",
         top: box.top * 100 + "%",
         width: box.width * 100 + "%",
         height: box.height * 100 + "%",
         overflow: isNode ? "hidden" : "visible",
-        pointerEvents: spec.modalBlocked ? "none" : "auto",
+        pointerEvents: (paneVisible && !lastModalBlocked) ? "auto" : "none",
         background: isNode ? "var(--vscode-editor-background)" : "transparent",
         clipPath: (isNode || needsGoalClip) ? buildBlueprintSlotClipPath(box) : "none"
       });
@@ -536,9 +559,9 @@ function mountBlueprintEditor(accessor, webview) {
         widget.inputPart.element.style.setProperty("margin-top", "0", "important");
         widget.inputPart.element.style.setProperty("margin-bottom", "0", "important");
       }
-      visible = true;
+      visible = paneVisible;
       focusAfterBind ||= !!spec.focus;
-      widget.setVisible(true);
+      widget.setVisible(paneVisible);
       const nextPlaceholder = typeof spec.placeholder === "string" && spec.placeholder
         ? spec.placeholder
         : (isNode ? "输入消息、@引用上下文，或直接回车…" : "描述蓝图目标，或添加上下文…");
@@ -585,13 +608,15 @@ function mountBlueprintEditor(accessor, webview) {
       widget,
       getActive() { return active; },
       rebindResetNode(key, newEntry) {
+        nodeDrafts.delete(key);
         if (!active || active.slot !== "node" || active.key !== key) return;
-        const nextDraft = newEntry.viewDraft = { slot: "node", key, ref: newEntry.ref, resource: newEntry.resource, nodeEntry: newEntry, bound: true, placeholder: active.placeholder };
+        const nextDraft = { slot: "node", key, ref: newEntry.ref, resource: newEntry.resource, nodeEntry: newEntry, bound: true, placeholder: active.placeholder };
+        nodeDrafts.set(key, nextDraft);
         active = nextDraft;
         widget.setModel(newEntry.ref.object);
         controls.ocMountInputChips();
         controls.ocRefreshWorkspaceUi(true);
-        fitInput();
+        if (visible) fitInput();
       },
       restore(resource) {
         if (active?.resource !== resource || !active?.submitted || widget.viewModel?.model !== active.ref.object) return;
@@ -603,9 +628,9 @@ function mountBlueprintEditor(accessor, webview) {
         if (attachments.length) widget.attachmentModel.clearAndSetContext(...attachments);
       },
       bind(resource) {
-        if (!visible || active?.resource !== resource) return false;
+        if (!wantVisible || active?.resource !== resource) return false;
         active.bound = true;
-        if (host.style.visibility === "hidden" || focusAfterBind) fitInput();
+        if (visible && (host.style.visibility === "hidden" || focusAfterBind)) fitInput();
         return true;
       },
       async submit(resource) {
@@ -735,8 +760,16 @@ CommandsRegistry.registerCommand("allde.chat.blueprintNodeSession", async (acces
   return null;
 });
 CommandsRegistry.registerCommand("allde.chat.blueprintInput", (accessor, spec) => {
-  if (!spec?.box && !spec?.bind && !spec?.submit && !spec?.restore) { for (const host of blueprintEditors.values()) host.hide(); return; }
-  const webview = findBlueprintWebview(accessor);
+  if (!spec?.box && !spec?.bind && !spec?.submit && !spec?.restore) {
+    if (spec?.panelKey) {
+      const targetWv = findBlueprintWebview(accessor, spec.panelKey);
+      if (targetWv) blueprintEditors.get(targetWv)?.hide();
+      return;
+    }
+    for (const host of blueprintEditors.values()) host.hide();
+    return;
+  }
+  const webview = findBlueprintWebview(accessor, spec.panelKey);
   if (!webview) return;
   if (spec.bind) return blueprintEditors.get(webview)?.bind(spec.bind);
   if (spec.restore) return blueprintEditors.get(webview)?.restore(spec.restore);

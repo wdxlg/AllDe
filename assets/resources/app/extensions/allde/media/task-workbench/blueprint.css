@@ -327,6 +327,7 @@ body.bp-standalone-node #bp-detail {
   border-right: 0 !important;
   box-shadow: none !important;
 }
+body.bp-standalone-project .bp-bar > .wk-tabs-inline,
 body.bp-standalone-project #bp-new,
 body.bp-standalone-project #bp-home,
 body.bp-standalone-project #bp-recent .codicon-chevron-down {

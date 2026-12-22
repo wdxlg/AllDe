@@ -974,6 +974,21 @@ export function registerWorkAndAutomations(context, bridge, output) {
   };
   // Opening the canvas is passive. Only explicit actions can start a turn.
   let blueprint;
+  const standaloneWorkflowPanels = new Map();
+  function resolveBlueprintStandaloneTitle(mode, projectId, nodeId, fallback = '') {
+    try {
+      const snap = blueprintHost().snapshotFor(projectId);
+      const proj = snap?.current;
+      if (!proj) return String(fallback || '蓝图').trim() || '蓝图';
+      if (mode === 'node') {
+        const n = (proj.nodes || []).find(x => x.id === nodeId);
+        if (n) return (n.number ? `${n.number} · ${n.name}` : n.name) || String(fallback || '节点对话');
+      }
+      return String(proj.title || proj.goal || fallback || '蓝图').trim() || '蓝图';
+    } catch {
+      return String(fallback || '蓝图').trim() || '蓝图';
+    }
+  }
   function pushBlueprintStatus(payload) {
     Promise.resolve(vscode.commands.executeCommand('allde.blueprint.syncStatus', payload)).catch(() => {});
   }
@@ -982,8 +997,21 @@ export function registerWorkAndAutomations(context, bridge, output) {
     if (!blueprint) {
       blueprint = createBlueprint({
         context, bridge, service, workStore: work, output, workspaceRootPath, modelOptions,
-        panelOpen: panels.has('workflows'),
-        notify: value => safePost(panels.get('workflows'), { type: 'blueprint', value }),
+        panelOpen: panels.has('workflows') || standaloneWorkflowPanels.size > 0,
+        notify: value => {
+          safePost(panels.get('workflows'), { type: 'blueprint', value });
+          for (const entry of standaloneWorkflowPanels.values()) {
+            try {
+              const snap = blueprint.snapshotFor(entry.projectId);
+              const nextTitle = resolveBlueprintStandaloneTitle(entry.mode, entry.projectId, entry.nodeId, entry.title);
+              if (nextTitle && entry.panel.title !== nextTitle) {
+                entry.title = nextTitle;
+                entry.panel.title = nextTitle;
+              }
+              safePost(entry.panel, { type: 'blueprint', value: snap });
+            } catch {}
+          }
+        },
         onStatusChange: pushBlueprintStatus
       });
       context.subscriptions.push(blueprint);
@@ -1006,7 +1034,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
   function post(page) { const panel = panels.get(page); if (!panel) return; try { safePost(panel, { type: 'state', value: snapshot(page) }); } catch (error) { safePost(panel, { type: 'error', message: error.message }); } }
   function postAll() { for (const page of panels.keys()) post(page); }
   async function pickFolder(title) { const choice = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false, title }); return choice?.[0]?.fsPath || null; }
-  async function handle(page, action, input) {
+  async function handle(page, action, input, ctx = {}) {
     if (action === 'refresh') { if (page === 'automations') modelCache = await modelOptions(); return null; }
     if (action === 'pickFolder') return pickFolder(input.title || '选择文件夹');
     // model-picker-unify-20261218: 页面里选模型一律打开 Chat 的模型选择器
@@ -1064,16 +1092,35 @@ export function registerWorkAndAutomations(context, bridge, output) {
     }
     if (page === 'workflows') switch (action) {
       case 'blueprintOpen': {
+        if (ctx.standalone) {
+          const { mode, projectId, nodeId } = ctx.standalone;
+          return {
+            board: blueprintHost().snapshotFor(projectId),
+            page: snapshot(page),
+            openNode: mode === 'node' && projectId && nodeId ? { projectId, nodeId } : null
+          };
+        }
         const openNode = pendingBlueprintNodeOpen && (Date.now() - pendingBlueprintNodeOpen.at < 15000) ? pendingBlueprintNodeOpen : null;
         pendingBlueprintNodeOpen = null;
         return { board: await blueprintHost().handle({ op: 'state' }), page: snapshot(page), openNode };
+      }
+      case 'blueprintOpenStandalone': {
+        const mode = input?.mode === 'node' ? 'node' : 'project';
+        const projectId = str(input?.projectId || '');
+        const nodeId = str(input?.nodeId || '');
+        if (!projectId) fail2('BLUEPRINT_NO_PROJECT', '缺少蓝图项目 ID。');
+        if (mode === 'node' && !nodeId) fail2('BLUEPRINT_NO_NODE', '缺少蓝图节点 ID。');
+        return openStandaloneBlueprint({ mode, projectId, nodeId, title: str(input?.title || '') });
       }
       case 'blueprintOpenSession': {
         if (input?.target) await vscode.commands.executeCommand('allde.aiBus.openSession', input.target);
         return { ok: true };
       }
       case 'blueprint': {
-        const res = await blueprintHost().handle(input);
+        const payload = ctx.standalone
+          ? { ...input, standaloneProjectId: ctx.standalone.projectId, panelKey: ctx.panelKey || input?.panelKey }
+          : { ...input, panelKey: ctx.panelKey || input?.panelKey || 'allde.workflows' };
+        const res = await blueprintHost().handle(payload);
         if (input?.op === 'exportSkill' && res?.exportedSkill?.file) {
           try { await vscode.window.showTextDocument(vscode.Uri.file(res.exportedSkill.file), { preview: true, viewColumn: vscode.ViewColumn.Beside }); } catch {}
         }
@@ -1119,7 +1166,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
       }
       case 'sources': return rgSources();
       case 'openCollab': { await rgExec('allde.collaboration.open'); return { ok: true }; }
-      case 'rich': { const pnl = panels.get('workflows'); if (!pnl) fail2('RUNGRAPH_GONE', '蓝图已关闭。'); return richAction(context, pnl.webview, input); }
+      case 'rich': { const pnl = ctx.panel || panels.get('workflows'); if (!pnl) fail2('RUNGRAPH_GONE', '蓝图已关闭。'); return richAction(context, pnl.webview, input); }
       case 'approvalDecide': { const r = decideApproval(str(input.runId), ['approve', 'reject', 'cancel'].includes(input.decision) ? input.decision : 'reject', str(input.comment || '')); if (!r.ok) fail2('WORKFLOW_APPROVAL_GONE', r.error); return r; }
       case 'cancelFlow': { const r = decideApproval(str(input.runId), 'cancel'); if (!r.ok) fail2('WORKFLOW_RUN_GONE', r.error); return r; }
       case 'graph': { const g = input.kind === 'ai' ? rgAiGraph(input.key) : await rgChatGraph(str(input.key)); if (input.sig && g?.sig === input.sig) return { sig: g.sig, same: true }; return g; }
@@ -1131,9 +1178,67 @@ export function registerWorkAndAutomations(context, bridge, output) {
     }
     throw new Error('此页面不支持该操作。');
   }
+  function openStandaloneBlueprint({ mode, projectId, nodeId, title }) {
+    const key = mode === 'node' ? `node:${projectId}:${nodeId}` : `project:${projectId}`;
+    const existing = standaloneWorkflowPanels.get(key);
+    if (existing?.panel) {
+      existing.panel.reveal();
+      try { safePost(existing.panel, { type: 'blueprint', value: blueprintHost().snapshotFor(projectId) }); } catch {}
+      return { ok: true, reused: true };
+    }
+    const directory = vscode.Uri.joinPath(context.extensionUri, 'media', 'task-workbench');
+    const codicons = codiconDirectory();
+    const panelKey = 'allde.workflows.conv.' + crypto.randomBytes(6).toString('hex');
+    const tabTitle = resolveBlueprintStandaloneTitle(mode, projectId, nodeId, title);
+    const panel = vscode.window.createWebviewPanel(
+      panelKey,
+      tabTitle,
+      vscode.ViewColumn.Active,
+      { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [directory, ...(codicons ? [codicons] : []), pdfjsDir(context), ...richLocalRoots(context)] }
+    );
+    panel.iconPath = { light: vscode.Uri.joinPath(directory, 'icons', 'workflows-light.svg'), dark: vscode.Uri.joinPath(directory, 'icons', 'workflows-dark.svg') };
+    const entry = { key, mode, projectId, nodeId, panelKey, title: tabTitle, panel };
+    standaloneWorkflowPanels.set(key, entry);
+    blueprint?.setPanelOpen(true);
+    mountWorkbenchPanel(panel, 'workflows', {
+      panelKey,
+      standalone: { mode, projectId, nodeId },
+      onDispose() {
+        if (standaloneWorkflowPanels.get(key) === entry) standaloneWorkflowPanels.delete(key);
+        void Promise.resolve(vscode.commands.executeCommand('allde.chat.blueprintInput', { panelKey })).catch(() => {});
+        if (!panels.has('workflows') && standaloneWorkflowPanels.size === 0) {
+          blueprint?.setPanelOpen(false);
+        }
+      }
+    });
+    return { ok: true, reused: false };
+  }
   async function open(page, opts = {}) {
     const screen = screens[page]; if (!screen) return;
     const existing = panels.get(page); if (existing) { if (opts.beside) existing.reveal(undefined, true); else existing.reveal(); if (page === 'workflows') blueprint?.setPanelOpen(true); post(page); return; }
+    const directory = vscode.Uri.joinPath(context.extensionUri, 'media', 'task-workbench');
+    const codicons = codiconDirectory();
+    const panel = vscode.window.createWebviewPanel(screen.viewType, screen.title, opts.beside ? { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true } : vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [directory, ...(codicons ? [codicons] : []), ...(page === 'workflows' ? [pdfjsDir(context), ...richLocalRoots(context)] : [])] });
+    panel.iconPath = { light: vscode.Uri.joinPath(directory, 'icons', page + '-light.svg'), dark: vscode.Uri.joinPath(directory, 'icons', page + '-dark.svg') };
+    panels.set(page, panel);
+    if (page === 'workflows') blueprint?.setPanelOpen(true);
+    mountWorkbenchPanel(panel, page, {
+      panelKey: page === 'workflows' ? 'allde.workflows' : undefined,
+      onDispose() {
+        if (panels.get(page) !== panel) return;
+        panels.delete(page);
+        if (page === 'workflows') {
+          void Promise.resolve(vscode.commands.executeCommand('allde.chat.blueprintInput', { panelKey: 'allde.workflows' })).catch(() => {});
+          if (standaloneWorkflowPanels.size === 0) {
+            blueprint?.setPanelOpen(false);
+            blueprint?.pause();
+          }
+        }
+      }
+    });
+  }
+  function mountWorkbenchPanel(panel, page, opts = {}) {
+    const screen = screens[page];
     const directory = vscode.Uri.joinPath(context.extensionUri, 'media', 'task-workbench');
     const readAsset = name => fs.readFileSync(path.join(directory.fsPath, name), 'utf8');
     let html = readAsset(screen.html);
@@ -1149,10 +1254,6 @@ export function registerWorkAndAutomations(context, bridge, output) {
     }
     // 界面图标使用 VS Code 自带的 codicon 字体（应用目录 out/media/codicon.ttf），不复制进扩展；找不到时页面退回纯文字按钮。
     const codicons = codiconDirectory();
-    const panel = vscode.window.createWebviewPanel(screen.viewType, screen.title, opts.beside ? { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true } : vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [directory, ...(codicons ? [codicons] : []), ...(page === 'workflows' ? [pdfjsDir(context), ...richLocalRoots(context)] : [])] });
-    panel.iconPath = { light: vscode.Uri.joinPath(directory, 'icons', page + '-light.svg'), dark: vscode.Uri.joinPath(directory, 'icons', page + '-dark.svg') };
-    panels.set(page, panel);
-    if (page === 'workflows') blueprint?.setPanelOpen(true);
     const nonce = crypto.randomBytes(18).toString('base64');
     const style = panel.webview.asWebviewUri(vscode.Uri.joinPath(directory, 'automation.css')), own = panel.webview.asWebviewUri(vscode.Uri.joinPath(directory, 'work.css')), script = panel.webview.asWebviewUri(vscode.Uri.joinPath(directory, screen.script));
     const font = codicons ? panel.webview.asWebviewUri(vscode.Uri.joinPath(codicons, 'codicon.ttf')) : null;
@@ -1162,35 +1263,38 @@ export function registerWorkAndAutomations(context, bridge, output) {
       ? `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${rc.img}; ${rc.media}; style-src ${panel.webview.cspSource} 'nonce-${nonce}'; font-src ${panel.webview.cspSource}; script-src 'nonce-${nonce}' ${rc.script}; ${rc.worker}; ${rc.frame}; ${rc.connect}; object-src 'none'; base-uri 'none'">`
       : `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${panel.webview.cspSource} data:; style-src ${panel.webview.cspSource} 'nonce-${nonce}'; font-src ${panel.webview.cspSource}; script-src 'nonce-${nonce}'; connect-src 'none'; object-src 'none'; base-uri 'none'">`;
     const fontFace = font ? `<style nonce="${nonce}">@font-face{font-family:"codicon";font-display:block;src:url("${font}") format("truetype")}</style>` : '';
+    const bpBootPayload = page === 'workflows' ? { panelKey: opts.panelKey || 'allde.workflows', ...(opts.standalone ? { standalone: opts.standalone } : {}) } : null;
     const bootScript = (page === 'work' || page === 'automations')
       ? `<script nonce="${nonce}">window.__ALLDE_BOOT__=${safeBootJson(snapshot(page))};</script>`
-      : '';
+      : bpBootPayload
+        ? `<script nonce="${nonce}">window.__ALLDE_BOOT_BP__=${safeBootJson(bpBootPayload)};</script>`
+        : '';
     if (page === 'workflows') {
       const resource = name => panel.webview.asWebviewUri(vscode.Uri.joinPath(directory, name));
       html = richInjectAssets(html, panel.webview, directory, nonce)
         .replace('src="unified-canvas.js"', `nonce="${nonce}" src="${resource('unified-canvas.js')}"`)
         .replace('src="blueprint.js"', `nonce="${nonce}" src="${resource('blueprint.js')}"`);
+      panel.onDidChangeViewState(e => {
+        const isVis = !!e.webviewPanel.visible;
+        safePost(panel, { type: 'panelVisibility', visible: isVis });
+        if (!isVis) {
+          void Promise.resolve(vscode.commands.executeCommand('allde.chat.blueprintInput', { panelKey: opts.panelKey || 'allde.workflows' })).catch(() => {});
+        }
+      });
     }
-    panel.onDidDispose(() => {
-      if (panels.get(page) !== panel) return;
-      panels.delete(page);
-      if (page === 'workflows') {
-        blueprint?.setPanelOpen(false);
-        blueprint?.pause();
-      }
-    });
+    panel.onDidDispose(() => { opts.onDispose?.(); });
     panel.webview.onDidReceiveMessage(async message => {
       if (!message || typeof message !== 'object') return;
       if (message.type === 'ready') {
         // 先把页面数据发过去，模型和工具列表（外部 MCP 可能较慢）随后补上，避免页面一直空白。
-        post(page);
+        if (!opts.standalone) post(page);
         if (page === 'automations') void (async () => { try { modelCache = await modelOptions(); } catch {} post(page); })();
         return;
       }
       if (message.type !== 'action' || typeof message.action !== 'string' || typeof message.id !== 'string') return;
-      try { const value = await handle(page, message.action, message.input && typeof message.input === 'object' ? message.input : {}); safePost(panel, { type: 'result', id: message.id, value: value ?? null }); }
+      try { const value = await handle(page, message.action, message.input && typeof message.input === 'object' ? message.input : {}, { panel, panelKey: opts.panelKey, standalone: opts.standalone }); safePost(panel, { type: 'result', id: message.id, value: value ?? null }); }
       catch (error) { safePost(panel, { type: 'result', id: message.id, error: String(error?.reason || error?.message || error).replace(/^[A-Z][A-Z0-9_]+: /, ''), code: error?.code, details: error?.details }); }
-      if (message.action !== 'rich' && message.action !== 'blueprint' && message.action !== 'blueprintOpen') post(page);
+      if (!opts.standalone && message.action !== 'rich' && message.action !== 'blueprint' && message.action !== 'blueprintOpen' && message.action !== 'blueprintOpenStandalone') post(page);
     });
     panel.webview.html = html.replace(/<style>/g, '<style nonce="' + nonce + '">').replace('<head>', '<head>' + csp + fontFace + bootScript).replace('href="automation.css"', 'href="' + style + '"').replace('href="work.css"', 'href="' + own + '"').replace('src="' + screen.script + '"', 'nonce="' + nonce + '" src="' + script + '"').replace('<body class="wk-app', font ? '<body class="oc-codicons wk-app' : '<body class="wk-app');
   }
@@ -1338,7 +1442,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
     vscode.commands.registerCommand('allde.workflows.resume', () => pickResume(false)),
     vscode.commands.registerCommand('allde.blueprint.getStatus', () => blueprint ? blueprint.getStatusSnapshot() : { panelOpen: false, session: null }),
     statusWork, statusAuto,
-    { dispose() { disposed = true; clearInterval(timer); clearInterval(uiTimer); clearInterval(statusTimer); for (const u of unsubscribe) u(); for (const r of activeRuns.values()) { r.controller.abort(); r.cts.cancel(); } for (const r of activeFlows.values()) r.controller.abort(); if (pendingScheduled.size) log(`窗口关闭：${pendingScheduled.size} 个排队中的定时运行未开始，已保留在排队记录里，下次启动（或其他窗口接手调度时）继续执行。`); pendingScheduled.clear(); store.releaseLock(instanceId); try { fs.rmSync(path.join(instancesDir, instanceId + '.json'), { force: true }); } catch {} for (const p of panels.values()) p.dispose(); panels.clear(); if (service.workBoard) service.workBoard = null; if (globalThis.__ocBlueprintBusApi === blueprintBusProxy) delete globalThis.__ocBlueprintBusApi; if (globalThis.__ocWorkAutoControlApi === workAutoControlApi) delete globalThis.__ocWorkAutoControlApi; } }
+    { dispose() { disposed = true; clearInterval(timer); clearInterval(uiTimer); clearInterval(statusTimer); for (const u of unsubscribe) u(); for (const r of activeRuns.values()) { r.controller.abort(); r.cts.cancel(); } for (const r of activeFlows.values()) r.controller.abort(); if (pendingScheduled.size) log(`窗口关闭：${pendingScheduled.size} 个排队中的定时运行未开始，已保留在排队记录里，下次启动（或其他窗口接手调度时）继续执行。`); pendingScheduled.clear(); store.releaseLock(instanceId); try { fs.rmSync(path.join(instancesDir, instanceId + '.json'), { force: true }); } catch {} for (const p of panels.values()) p.dispose(); panels.clear(); for (const entry of standaloneWorkflowPanels.values()) entry.panel.dispose(); standaloneWorkflowPanels.clear(); if (service.workBoard) service.workBoard = null; if (globalThis.__ocBlueprintBusApi === blueprintBusProxy) delete globalThis.__ocBlueprintBusApi; if (globalThis.__ocWorkAutoControlApi === workAutoControlApi) delete globalThis.__ocWorkAutoControlApi; } }
   );
   return { work, store, flows, scheduler, open };
 }

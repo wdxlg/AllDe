@@ -1105,22 +1105,26 @@ export function createBlueprint({
     };
   }
 
-  const snapshot = () => ({
-    revision,
-    current: current && {
-      ...displayProject(current),
-      nodes: current.nodes.map(displayNodeFor(current)),
-      attachments: (current.attachments || []).filter(a => !a.nodeId).map(({ name }) => ({ name }))
-    },
-    auto,
-    pending: pending(),
-    permission: directoryPolicy(current?.root || rootNow()).readOnly ? 'readonly' : current?.chat?.permissions?.mode || 'ask',
-    root: rootNow(),
-    storageError,
-    rootAvailable: !current || !!hasRoot(current.root),
-    collabMembers: listCollabMembers().map(({ id, name, roleName, modelName }) => ({ id, name, roleName, modelName })),
-    recent: projects.map(summarizeRecentProject)
-  });
+  const snapshotFor = (projectId) => {
+    const target = projectId ? projects.find(p => p.id === projectId) || null : current;
+    return {
+      revision,
+      current: target && {
+        ...displayProject(target),
+        nodes: target.nodes.map(displayNodeFor(target)),
+        attachments: (target.attachments || []).filter(a => !a.nodeId).map(({ name }) => ({ name }))
+      },
+      auto,
+      pending: projectId ? pending().filter(q => q.projectId === projectId) : pending(),
+      permission: directoryPolicy(target?.root || rootNow()).readOnly ? 'readonly' : target?.chat?.permissions?.mode || 'ask',
+      root: rootNow(),
+      storageError,
+      rootAvailable: !target || !!hasRoot(target.root),
+      collabMembers: listCollabMembers().map(({ id, name, roleName, modelName }) => ({ id, name, roleName, modelName })),
+      recent: projects.map(summarizeRecentProject)
+    };
+  };
+  const snapshot = () => snapshotFor(null);
 
   function publish(save = false) {
     if (disposed) return;
@@ -1916,31 +1920,34 @@ export function createBlueprint({
     publish();
   }
 
-  function layoutInput({ id, nodeId, mode, box, focus }) {
+  function layoutInput({ id, nodeId, mode, box, focus, panelKey }) {
     const input = bridge.blueprintChat;
     must(input, 'Chat 尚未就绪。');
-    if (disposed || !box) return input.layout({});
-    if (nodeId && (current?.id || '') !== id) return input.layout({});
-    const n = nodeId ? find(nodeId) : null;
-    if (nodeId && !n) return input.layout({});
-    if (!nodeId && !['plan', 'direct', 'think', 'spark', 'agent'].includes(mode)) return input.layout({});
-    const key = n ? nodeKey(current, n) : 'new:' + (id || 'home');
+    const pk = typeof panelKey === 'string' && panelKey ? panelKey : 'allde.workflows';
+    if (disposed || !box) return input.layout({ panelKey: pk });
+    const proj = (id && projects.find(p => p.id === id)) || current;
+    if (nodeId && (!proj || (id && proj.id !== id))) return input.layout({ panelKey: pk });
+    const n = nodeId && proj ? findIn(proj, nodeId) : null;
+    if (nodeId && !n) return input.layout({ panelKey: pk });
+    if (!nodeId && !['plan', 'direct', 'think', 'spark', 'agent'].includes(mode)) return input.layout({ panelKey: pk });
+    const key = n ? nodeKey(proj, n) : 'new:' + (id || 'home');
     const keep = projects.flatMap(p => p.nodes.map(item => nodeKey(p, item)));
     keep.push('new:' + (id || 'home'));
     return input.layout(
       {
+        panelKey: pk,
         key,
         keep,
         box,
         action: nodeId || mode,
         focus: focus === true,
-        root: n ? current.root : undefined,
-        config: n ? nodeSessionConfig(current, n) : undefined,
-        model: n ? effectiveModelForNode(current, n) : undefined,
-        canStartEmpty: n ? canStartEmptyForNode(current, n) : false,
-        emptyPrompt: n ? emptyPromptForNode(current, n) : '',
-        serializedData: n ? readNodeSessionData(current, n) : undefined,
-        placeholder: composerPlaceholder(current, n)
+        root: n ? proj.root : undefined,
+        config: n ? nodeSessionConfig(proj, n) : undefined,
+        model: n ? effectiveModelForNode(proj, n) : undefined,
+        canStartEmpty: n ? canStartEmptyForNode(proj, n) : false,
+        emptyPrompt: n ? emptyPromptForNode(proj, n) : '',
+        serializedData: n ? readNodeSessionData(proj, n) : undefined,
+        placeholder: composerPlaceholder(proj, n)
       },
       async (data, bound) => {
         const valid = () => !disposed && bound() && !n;
@@ -2189,6 +2196,29 @@ export function createBlueprint({
   }
 
   async function handle(input, native) {
+    const spId = typeof input?.standaloneProjectId === 'string' && input.standaloneProjectId ? input.standaloneProjectId : '';
+    if (!spId) return handleCore(input, native);
+    const { op } = input;
+    if (op === 'open' || op === 'state') return snapshotFor(spId);
+    if (op === 'input') return layoutInput({ ...input, id: input.id || spId });
+    const forced = projects.find(p => p.id === spId);
+    if (!forced || ['select', 'create', 'createBlank', 'openFolderProject', 'forkFromChat', 'deleteProject'].includes(op)) {
+      return handleCore(input, native);
+    }
+    const prevCurrent = current;
+    current = forced;
+    try {
+      const res = await handleCore({ ...input, id: spId, projectId: spId }, native);
+      if (res && typeof res === 'object' && 'revision' in res) {
+        return { ...res, ...snapshotFor(spId) };
+      }
+      return res;
+    } finally {
+      if (current === forced) current = prevCurrent;
+    }
+  }
+
+  async function handleCore(input, native) {
     const { op, id, nodeId } = input;
     if (op === 'open' || op === 'state') return snapshot();
     if (op === 'input') return layoutInput(input);
@@ -3008,6 +3038,7 @@ export function createBlueprint({
   syncStatus(true);
   return {
     handle: input => handle(input),
+    snapshotFor,
     pause,
     setPanelOpen,
     getStatusSnapshot,

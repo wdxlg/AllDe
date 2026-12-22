@@ -2693,3 +2693,56 @@ html body.tc-body #page-chat .tc-ax-body > :last-child { margin-bottom: 0; }
 /* allde-canvas-drag-perf-20261221 */
 html body.tc-body.oc-rd #page-canvas :is(.tc-panning, .tc-node-dragging) :is(#cv-world, .tc-wlayer) { will-change: transform; }
 html body.tc-body.oc-rd #page-canvas :is(.tc-panning, .tc-node-dragging) :is(.cv-card, .cv-browser) { transition: none !important; box-shadow: none !important; }
+
+/* allde-collab-standalone: 独立对话页（无模式切换栏、无会话侧栏、无成员页；可选并排展开团队节点画布） */
+html body.tc-body.tc-standalone .tc-head { display: none !important; }
+html body.tc-body.tc-standalone #page-chat .tc-convs { display: none !important; }
+html body.tc-body.tc-standalone #page-members,
+html body.tc-body.tc-standalone #page-activity { display: none !important; }
+html body.tc-body.tc-standalone #collaboration-content {
+  display: flex !important;
+  flex-direction: row !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  height: 100% !important;
+  overflow: hidden !important;
+}
+html body.tc-body.tc-standalone #page-chat {
+  display: flex !important;
+  flex: 1 1 auto !important;
+  min-width: 320px !important;
+  height: 100% !important;
+}
+html body.tc-body.tc-standalone #page-chat .tc-chat {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  width: 100% !important;
+}
+html body.tc-body.tc-standalone #page-canvas[hidden] { display: none !important; }
+html body.tc-body.tc-standalone.tc-standalone-nodes-open #page-canvas {
+  display: flex !important;
+  flex: 0 0 var(--tc-standalone-canvas-w, 46%) !important;
+  width: var(--tc-standalone-canvas-w, 46%) !important;
+  min-width: 260px !important;
+  max-width: 72vw !important;
+  height: 100% !important;
+  border-right: 1px solid var(--nc-pline);
+}
+html body.tc-body.tc-standalone .tc-standalone-resizer {
+  flex: none;
+  width: 5px;
+  margin: 0 -2px;
+  cursor: col-resize;
+  position: relative;
+  z-index: 5;
+  background: transparent;
+}
+html body.tc-body.tc-standalone .tc-standalone-resizer[hidden] { display: none !important; }
+html body.tc-body.tc-standalone .tc-standalone-resizer:hover,
+html body.tc-body.tc-standalone .tc-standalone-resizer.is-dragging {
+  background: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 55%, transparent);
+}
+html body.tc-body #page-chat .tc-chat-head .tc-standalone-nodes-btn.active {
+  background: var(--nc-sel);
+  color: var(--nc-selfg);
+}

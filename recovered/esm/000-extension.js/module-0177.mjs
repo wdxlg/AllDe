@@ -4233,7 +4233,8 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         const existingDefIdx = ocCustomTools.definitions.findIndex((d) => d.name === bpToolName);
         if (existingDefIdx >= 0) ocCustomTools.definitions[existingDefIdx] = bpDef;
         else ocCustomTools.definitions.push(bpDef);
-        ocCustomTools.executors.set(bpToolName, (args, cancellationToken) => bpTool.execute(args, { token: cancellationToken, stream, rawStream }));
+        const bpRawStream = parallelScope?.rawStream ?? stream;
+        ocCustomTools.executors.set(bpToolName, (args, cancellationToken) => bpTool.execute(args, { token: cancellationToken, stream, rawStream: bpRawStream }));
         if (!allowedTools.includes(bpToolName)) allowedTools.push(bpToolName);
       }
     }
@@ -5875,42 +5876,43 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
   nativeTools.add('wait');
   const inputCommand = spec => vscode19.commands.executeCommand('allde.chat.blueprintInput', spec);
   const nodeSessionCommand = spec => vscode19.commands.executeCommand('allde.chat.blueprintNodeSession', spec);
-  let inputGeneration = 0, inputQueue = Promise.resolve(), activeInput;
+  const activeInputs = new Map(), panelQueues = new Map(), pendingBatches = new Map();
   // Keep stale goal resources routed here (with no submit callback) until disposal:
   // an in-flight send from a closed goal pane must never start an ordinary Chat turn.
   if (chatTaskBridge) chatTaskBridge.blueprintChat = {
     layout: (() => {
-      let pendingBatch = null;
-      const drainLayoutQueue = async () => {
-        while (pendingBatch) {
-          const batch = pendingBatch;
-          pendingBatch = null;
+      const drainLayoutQueue = async (panelKey) => {
+        while (pendingBatches.has(panelKey)) {
+          const batch = pendingBatches.get(panelKey);
+          pendingBatches.delete(panelKey);
           const { spec: curSpec, submit: curSubmit, resolvers } = batch;
           let ok = false;
           try {
-            const resource = await inputCommand(curSpec);
+            const cmdSpec = curSpec && typeof curSpec === 'object' ? { ...curSpec, panelKey } : { panelKey };
+            const resource = await inputCommand(cmdSpec);
+            const curActive = activeInputs.get(panelKey);
             if (!resource || !curSpec?.box) {
-              if (activeInput) {
-                if (!activeInput.isNode) blueprintInputs.set(activeInput.resource, null);
-                activeInput = undefined;
+              if (curActive) {
+                if (!curActive.isNode) blueprintInputs.set(curActive.resource, null);
+                activeInputs.delete(panelKey);
               }
               ok = !curSpec?.box;
             } else {
               const isNode = !!curSpec.root;
-              const binding = { key: curSpec.key, resource, action: curSpec.action, isNode };
-              activeInput = binding;
+              const binding = { key: curSpec.key, resource, action: curSpec.action, isNode, panelKey };
+              activeInputs.set(panelKey, binding);
               if (isNode) {
                 blueprintNodeResources.set(String(resource), String(curSpec.key));
                 blueprintInputs.delete(resource);
               } else if (typeof curSubmit === 'function') {
-                blueprintInputs.set(resource, data => curSubmit(data, () => activeInput?.resource === resource && activeInput.action === binding.action && !data.token.isCancellationRequested));
+                blueprintInputs.set(resource, data => curSubmit(data, () => activeInputs.get(panelKey)?.resource === resource && activeInputs.get(panelKey)?.action === binding.action && !data.token.isCancellationRequested));
               }
-              const bound = await inputCommand({ bind: resource });
-              if (!bound && activeInput === binding && !pendingBatch) {
-                activeInput = undefined;
+              const bound = await inputCommand({ bind: resource, panelKey });
+              if (!bound && activeInputs.get(panelKey) === binding && !pendingBatches.has(panelKey)) {
+                activeInputs.delete(panelKey);
                 if (!isNode) blueprintInputs.set(resource, null);
               }
-              ok = !!bound || Boolean(pendingBatch);
+              ok = !!bound || pendingBatches.has(panelKey);
             }
           } catch {
             ok = false;
@@ -5919,19 +5921,24 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         }
       };
       return function layout(spec, submit) {
-        const sameKey = !!(spec?.box && activeInput && activeInput.key === spec.key);
-        if (activeInput && !sameKey && !spec?.box) {
-          if (!activeInput.isNode) blueprintInputs.set(activeInput.resource, null);
-          activeInput = undefined;
+        const panelKey = String(spec?.panelKey || 'allde.workflows');
+        const curActive = activeInputs.get(panelKey);
+        const sameKey = !!(spec?.box && curActive && curActive.key === spec.key);
+        if (curActive && !sameKey && !spec?.box) {
+          if (!curActive.isNode) blueprintInputs.set(curActive.resource, null);
+          activeInputs.delete(panelKey);
         }
         return new Promise(resolve => {
-          if (pendingBatch) {
-            pendingBatch.spec = spec;
-            pendingBatch.submit = submit;
-            pendingBatch.resolvers.push(resolve);
+          const existing = pendingBatches.get(panelKey);
+          if (existing) {
+            existing.spec = spec;
+            existing.submit = submit;
+            existing.resolvers.push(resolve);
           } else {
-            pendingBatch = { spec, submit, resolvers: [resolve] };
-            inputQueue = inputQueue.then(drainLayoutQueue, drainLayoutQueue);
+            pendingBatches.set(panelKey, { spec, submit, resolvers: [resolve] });
+            const prevQ = panelQueues.get(panelKey) || Promise.resolve();
+            const nextQ = prevQ.then(() => drainLayoutQueue(panelKey), () => drainLayoutQueue(panelKey));
+            panelQueues.set(panelKey, nextQ);
           }
         });
       };
@@ -5970,8 +5977,12 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       return blueprintNodeTurnFactory ? blueprintNodeTurnFactory(nodeKey, ctx) : null;
     },
     async submitNode(key) {
-      await inputQueue;
-      if (!activeInput || activeInput.key !== key || !await inputCommand({ submit: activeInput.resource })) throw new Error('节点输入框未就绪，请重新打开节点。');
+      await Promise.all([...panelQueues.values()]);
+      let matched = null;
+      for (const binding of activeInputs.values()) {
+        if (binding.key === key) { matched = binding; break; }
+      }
+      if (!matched || !await inputCommand({ submit: matched.resource, panelKey: matched.panelKey })) throw new Error('节点输入框未就绪，请重新打开节点。');
     },
     // Use the same resolver at discovery and dispatch. A graph's hard read-only
     // boundary wins even over a per-tool allow from the parent Chat session.
@@ -6162,7 +6173,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         });
       }
     }
-    const parallelScope = { updateTicket: ticket, bpTurn };
+    const parallelScope = { updateTicket: ticket, bpTurn, rawStream };
     const child = runtime.agentChats?.forResource(ocSessionResourceString(request?.sessionResource));
     if (ticket && child) return { errorDetails: { message: '无法将主对话检查点交给子代理。' } };
     if (child && (child.runId || child.team)) {

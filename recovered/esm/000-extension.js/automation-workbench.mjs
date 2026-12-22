@@ -35,7 +35,9 @@ import {
 import { formatAiPeerPromptEnvelope } from './allde-ai-bus.mjs';
 
 export function registerAutomationWorkbench(context,bridge,output){
-  const service=bridge.automation,workers=new NativeTaskWorkers(service,bridge,output),staff=service.staff,panels=new Map();
+  const service=bridge.automation,workers=new NativeTaskWorkers(service,bridge,output),staff=service.staff,panels=new Map(),standaloneCollabPanels=new Map();
+  const allCollabPanels=()=>[panels.get('collaboration'),...[...standaloneCollabPanels.values()].map(x=>x.panel)].filter(Boolean);
+  const allActivePanels=()=>[...panels.values(),...[...standaloneCollabPanels.values()].map(x=>x.panel)].filter(Boolean);
   /* rules-ws-v3: MCP 人设按当前隧道模式取 */
   service.tunnelProviderReader=()=>vscode.workspace.getConfiguration('allde').get('bridge.tunnelProvider','cloudflare');
   const taskService=id=>typeof id==='string'&&id.startsWith('staffjob_')?staff.facade:service;
@@ -43,15 +45,31 @@ export function registerAutomationWorkbench(context,bridge,output){
   const selected={rules:service.currentWorkspaceId(),collaboration:service.currentWorkspaceId(),persona:service.currentWorkspaceId()};
   const screens={rules:{viewType:'allde.rules',title:'规则中心',html:'rules.html',script:'rules.js'},collaboration:{viewType:'allde.collaboration',title:'团队协作',html:'collaboration.html',script:'collaboration.js'},persona:{viewType:'allde.personas',title:'人设库',html:'persona.html',script:'persona.js'}};
   const sharedActions=new Set(['refresh','selectWorkspace','addWorkspace']);
-  const pageActions={rules:new Set(['selectGlobal','selectChat','savePreset','deletePreset','bindWorkspace','clearWorkspaceRules','exportRules','saveLibraryRule','deleteLibraryRule','savePersonaPreset','deletePersonaPreset','previewRules']),persona:new Set(['savePersonaPreset','deletePersonaPreset','setSurfacePersona']),collaboration:new Set(['pickModelShared','modelConfigShared','teamOpenPeerSession','teamInteractionRespond','teamChatPermRule','teamChatSubagents','teamSlashList','teamReadImage','teamOpenDiff','teamSteer','teamContinueTurn','teamMsgAction','teamMoreCmd','teamChatPersona','teamThreadNew','teamThreadRename','teamThreadDelete','teamCreate','teamRename','teamRemove','teamSetRoot','teamChatRoot','teamChatPerm','teamSandbox','teamRevealRoot','teamPermScope','teamSubView','teamSubSend','teamSubStop','teamOpenChat','teamVoice','teamVoiceMenu','teamTools','teamToolsSet','teamAttachContext','teamCtxState','teamCtxSearch','teamCtxPick','teamCtxRead','saveEmployee','setNativeTaskReviewRequired','resumeNative','openTaskDiff','previewLocalMerge','confirmLocalMerge','mergeTaskFiles','cleanupWorktrees','refreshCatalog','saveRole','startNative','confirmTask','cancelTask','teamLayout','teamEdge','teamDeleteMember','teamSend','teamStop','teamClearChat','teamMemberSettings','teamMemberAvatar','teamDeleteSubagent','teamEdges','teamRules','portProvider','portProviderMove','portProviderDelete','portFeed','portUnfeed','portFeedMode','portBoardClear','portBoardAdd','teamGroups','teamCollapse','portProviderFlags','portFeedVia'])};
+  const pageActions={rules:new Set(['selectGlobal','selectChat','savePreset','deletePreset','bindWorkspace','clearWorkspaceRules','exportRules','saveLibraryRule','deleteLibraryRule','savePersonaPreset','deletePersonaPreset','previewRules']),persona:new Set(['savePersonaPreset','deletePersonaPreset','setSurfacePersona']),collaboration:new Set(['pickModelShared','modelConfigShared','teamOpenStandaloneChat','teamOpenPeerSession','teamInteractionRespond','teamChatPermRule','teamChatSubagents','teamSlashList','teamReadImage','teamOpenDiff','teamSteer','teamContinueTurn','teamMsgAction','teamMoreCmd','teamChatPersona','teamThreadNew','teamThreadRename','teamThreadDelete','teamCreate','teamRename','teamRemove','teamSetRoot','teamChatRoot','teamChatPerm','teamSandbox','teamRevealRoot','teamPermScope','teamSubView','teamSubSend','teamSubStop','teamOpenChat','teamVoice','teamVoiceMenu','teamTools','teamToolsSet','teamAttachContext','teamCtxState','teamCtxSearch','teamCtxPick','teamCtxRead','saveEmployee','setNativeTaskReviewRequired','resumeNative','openTaskDiff','previewLocalMerge','confirmLocalMerge','mergeTaskFiles','cleanupWorktrees','refreshCatalog','saveRole','startNative','confirmTask','cancelTask','teamLayout','teamEdge','teamDeleteMember','teamSend','teamStop','teamClearChat','teamMemberSettings','teamMemberAvatar','teamDeleteSubagent','teamEdges','teamRules','portProvider','portProviderMove','portProviderDelete','portFeed','portUnfeed','portFeedMode','portBoardClear','portBoardAdd','teamGroups','teamCollapse','portProviderFlags','portFeedVia'])};
   // member-custom: what the 成员 page / canvas 「更多」 panel offers (tool categories, MCP servers the host knows, confirm kinds, efforts).
   function memberCatalog(){let servers=[];try{servers=(bridge.externalMcpHealth?.()||[]).map(h=>({id:String(h.id),state:h.state||''})).filter(h=>/^[a-z0-9_-]{1,64}$/i.test(h.id));}catch{}return buildMemberCatalog(servers);}
-  const snapshot=page=>{const base=service.snapshot(selected[page]);if(Array.isArray(base?.workspaces))base.workspaces=base.workspaces.filter(w=>!teamIsHome(w?.root));if(page==='rules'&&rulesRecentRoots&&Array.isArray(base?.workspaces))base.workspaces=base.workspaces.filter(w=>{try{return rulesRecentRoots.has(path.resolve(w.root).toLowerCase())||!!base.bindings?.[w.id];}catch{return false;}});const people=page==='collaboration'?staff.snapshot(selected[page]):null;if(people&&!people.error)people.employees=[...(people.employees||[]).map(normalizeLegacyChatMember),...tempMembers(people.employees)];if(people&&!people.error)for(const agent of base.agents){const employee=people.employees.find(item=>item.agentId===agent.id);if(employee){agent.employeeId=employee.id;agent.roleId=employee.roleId;}}const modelGroups=page==='rules'?(()=>{try{const list=context.globalState.get('allde.modelGroups.v1');return Array.isArray(list)?list.filter(g=>g&&typeof g.id==='string').map(g=>({id:g.id,name:String(g.alias||g.name||g.id)})):[];}catch{return [];}})():undefined;return {...base,nativeWorkers:workers.snapshot(),routingCatalog:workers.catalog,staff:people,team:people&&!people.error?teamSnapshot(selected[page]):null,page,...(page==='collaboration'?{teamCaps:ocTeamCaps,memberCatalog:memberCatalog(),teams:teamsList(),teamId:selected[page]}:{}),...(modelGroups?{modelGroups}:{})};}; // AllDe p31: 把语音/MCP 可用状态带给协作页面
+  function resolveCollabConvTitle(tid,ch,fallback=''){
+    try{
+      const c=String(ch||'group'),t=teamLoad(tid);
+      if(c==='group')return String(t.groupTitle||'默认对话').trim()||'默认对话';
+      if(c.startsWith('t:')){const th=(t.threads||[]).find(x=>'t:'+x.id===c);return String(th?.title||fallback||'新对话').trim()||'新对话';}
+      if(c.startsWith('sub:')){const sa=(t.subagents||[]).find(x=>'sub:'+x.id===c);return String(sa?.name||fallback||'子代理').trim()||'子代理';}
+      if(c.startsWith('dm:')){
+        const raw=c.slice(3),ag=teamAgents(tid,t).find(x=>x.id===raw||x.memberId===raw);
+        if(ag?.name)return String(ag.name).trim();
+        const mem=(staff.snapshot(tid)?.employees||[]).find(x=>x.id===raw||x.id===raw.split('~')[0]);
+        if(mem?.name)return String(mem.name).trim();
+      }
+    }catch{}
+    return String(fallback||'对话').trim()||'对话';
+  }
+  const snapshot=(page,wsOverride)=>{const wsId=(page==='collaboration'&&wsOverride)?wsOverride:selected[page];const base=service.snapshot(wsId);if(Array.isArray(base?.workspaces))base.workspaces=base.workspaces.filter(w=>!teamIsHome(w?.root));if(page==='rules'&&rulesRecentRoots&&Array.isArray(base?.workspaces))base.workspaces=base.workspaces.filter(w=>{try{return rulesRecentRoots.has(path.resolve(w.root).toLowerCase())||!!base.bindings?.[w.id];}catch{return false;}});const people=page==='collaboration'?staff.snapshot(wsId):null;if(people&&!people.error)people.employees=[...(people.employees||[]).map(normalizeLegacyChatMember),...tempMembers(people.employees)];if(people&&!people.error)for(const agent of base.agents){const employee=people.employees.find(item=>item.agentId===agent.id);if(employee){agent.employeeId=employee.id;agent.roleId=employee.roleId;}}const modelGroups=page==='rules'?(()=>{try{const list=context.globalState.get('allde.modelGroups.v1');return Array.isArray(list)?list.filter(g=>g&&typeof g.id==='string').map(g=>({id:g.id,name:String(g.alias||g.name||g.id)})):[];}catch{return [];}})():undefined;return {...base,nativeWorkers:workers.snapshot(),routingCatalog:workers.catalog,staff:people,team:people&&!people.error?teamSnapshot(wsId):null,page,...(page==='collaboration'?{teamCaps:ocTeamCaps,memberCatalog:memberCatalog(),teams:teamsList(),teamId:wsId}:{}),...(modelGroups?{modelGroups}:{})};}; // AllDe p31: 把语音/MCP 可用状态带给协作页面
   const safePost=(p,m)=>{if(!p)return false;try{void Promise.resolve(p.webview.postMessage(m)).catch(()=>{});return true;}catch{return false;}};
-  const post=page=>{const panel=panels.get(page);if(!panel)return;try{safePost(panel,{type:'state',value:snapshot(page)});if(page==='collaboration')safePost(panel,{type:'canvasState',value:canvasSnapshot(false)});}catch(error){safePost(panel,{type:'error',message:error.message});}};
+  const postStandaloneCollab=entry=>{if(!entry?.panel)return;try{const nextTitle=resolveCollabConvTitle(entry.teamId,entry.channel,entry.title);if(nextTitle&&entry.panel.title!==nextTitle){entry.title=nextTitle;entry.panel.title=nextTitle;}safePost(entry.panel,{type:'state',value:snapshot('collaboration',entry.teamId)});safePost(entry.panel,{type:'canvasState',value:canvasSnapshot(false)});}catch(error){safePost(entry.panel,{type:'error',message:error.message});}};
+  const post=page=>{const panel=panels.get(page);if(panel){try{safePost(panel,{type:'state',value:snapshot(page)});if(page==='collaboration')safePost(panel,{type:'canvasState',value:canvasSnapshot(false)});}catch(error){safePost(panel,{type:'error',message:error.message});}}if(page==='collaboration'){for(const entry of standaloneCollabPanels.values())postStandaloneCollab(entry);}};
   let postAllTimer=null;
-  const postAll=()=>{if(postAllTimer){clearTimeout(postAllTimer);postAllTimer=null;}for(const page of panels.keys())post(page);};
-  const schedulePostAll=(delay=60)=>{if(!panels.size||postAllTimer)return;postAllTimer=setTimeout(()=>{postAllTimer=null;for(const page of panels.keys())post(page);},delay);postAllTimer.unref?.();};
+  const postAll=()=>{if(postAllTimer){clearTimeout(postAllTimer);postAllTimer=null;}const pages=new Set(panels.keys());if(standaloneCollabPanels.size)pages.add('collaboration');for(const page of pages)post(page);};
+  const schedulePostAll=(delay=60)=>{if((!panels.size&&!standaloneCollabPanels.size)||postAllTimer)return;postAllTimer=setTimeout(()=>{postAllTimer=null;postAll();},delay);postAllTimer.unref?.();};
   let ocTeamCaps={voice:true,voiceTip:'',checked:true};
   const mergeTickets=new Map();
   // Team canvas + group chat + private chats + temporary subagents. Stored per workspace under globalStorage.
@@ -324,7 +342,7 @@ export function registerAutomationWorkbench(context,bridge,output){
   function collabPersonaBlock(member){try{const p=service.personaFor('collab',member?.personaId);
       return p.text&&p.text!=='<<allde:no-persona>>'?'===== 人设（'+p.from+'）=====\n'+p.text+'\n===== 人设结束 =====\n\n':'';}catch{return '';}}
   // 协作聊天流式输出：成员回复过程中按 50ms 合并推给协作页面（子代理在自己的对话里另有 subLive 实时输出）
-  function ocTeamStreamer(memberId,channel,quiet){let last=0,timer=null,latest='',latestTrace=[],latestCard=null;/* dsh-timing-ui: 带上回复开始时间，协作页面显示实时用时；一开始就推一条空的，状态行立即出现 */const startedAt=Date.now();const L=globalThis.__ocTeamStreamListeners||(globalThis.__ocTeamStreamListeners=new Set());const send=(done)=>{try{const LM=globalThis.__ocTeamLive||(globalThis.__ocTeamLive=new Map());if(done)LM.delete(memberId);else LM.set(memberId,{text:latest,trace:latestTrace,taskCard:latestCard,at:startedAt,channel});}catch{}for(const fn of L){try{fn({memberId,channel,text:latest,done:!!done,quiet:!!quiet});}catch{}}for(const p of (typeof panels!=='undefined'?panels.values():[])){try{p.webview.postMessage({type:'stream',memberId,channel,startedAt,text:done?'':latest,trace:done?[]:latestTrace,taskCard:done?null:latestCard,done:!!done});}catch{}}};for(const p of (typeof panels!=='undefined'?panels.values():[])){try{p.webview.postMessage({type:'stream',memberId,channel,startedAt,text:'',trace:[],taskCard:null,done:false});}catch{}}return {part(t,tr,card){latest=t;latestTrace=Array.isArray(tr)?tr:[];if(card!==undefined)latestCard=card;/* collab-stream: 50ms 合并一次（原 120ms），和 Chat 的逐段渲染一样跟手 */const now=Date.now();if(now-last>=50){last=now;send(false);}else if(!timer){timer=setTimeout(()=>{timer=null;last=Date.now();send(false);},50-(now-last));}},done(){if(timer){clearTimeout(timer);timer=null;}send(true);}};}
+  function ocTeamStreamer(memberId,channel,quiet){let last=0,timer=null,latest='',latestTrace=[],latestCard=null;/* dsh-timing-ui: 带上回复开始时间，协作页面显示实时用时；一开始就推一条空的，状态行立即出现 */const startedAt=Date.now();const L=globalThis.__ocTeamStreamListeners||(globalThis.__ocTeamStreamListeners=new Set());const send=(done)=>{try{const LM=globalThis.__ocTeamLive||(globalThis.__ocTeamLive=new Map());if(done)LM.delete(memberId);else LM.set(memberId,{text:latest,trace:latestTrace,taskCard:latestCard,at:startedAt,channel});}catch{}for(const fn of L){try{fn({memberId,channel,text:latest,done:!!done,quiet:!!quiet});}catch{}}for(const p of allActivePanels()){try{p.webview.postMessage({type:'stream',memberId,channel,startedAt,text:done?'':latest,trace:done?[]:latestTrace,taskCard:done?null:latestCard,done:!!done});}catch{}}};for(const p of allActivePanels()){try{p.webview.postMessage({type:'stream',memberId,channel,startedAt,text:'',trace:[],taskCard:null,done:false});}catch{}}return {part(t,tr,card){latest=t;latestTrace=Array.isArray(tr)?tr:[];if(card!==undefined)latestCard=card;/* collab-stream: 50ms 合并一次（原 120ms），和 Chat 的逐段渲染一样跟手 */const now=Date.now();if(now-last>=50){last=now;send(false);}else if(!timer){timer=setTimeout(()=>{timer=null;last=Date.now();send(false);},50-(now-last));}},done(){if(timer){clearTimeout(timer);timer=null;}send(true);}};}
   // What one member is allowed to see: its private chat, or the group minus other people's private @ messages.
   function visibleTo(team,memberId,channel){return team.chat.filter(m=>(m.channel||'group')===channel&&(!m.to?.length||m.from===memberId||m.to.includes(memberId)));}
   function speaker(m,name,team){if(m.aiPeerIncoming&&m.aiSender)return `来自 AI（非用户本人）· ${m.aiSender.surfaceLabel||'AI'} · ${m.aiSender.name||'AllDe AI'}`;if(m.from==='user')return '用户';if(m.from==='system')return '系统';if(String(m.from).startsWith('ai:'))return `外部 AI ${m.aiName||String(m.from).slice(3)}`;if(String(m.from).startsWith('sub:')){const s=team.subagents.find(x=>'sub:'+x.id===m.from);return `子代理 ${s?.name||'已删除'}`;}return name(m.from);}
@@ -370,7 +388,7 @@ export function registerAutomationWorkbench(context,bridge,output){
         if(r?.data){c.shot='data:image/jpeg;base64,'+r.data;c.at=Date.now();c.error='';changed=true;}}
       catch(error){const c=canvasShots.get(t.id)||{};c.error=String(error?.message||error).slice(0,160);c.at=Date.now();canvasShots.set(t.id,c);}}
     const live=new Set(br.list().map(t=>t.id));for(const [id,c] of canvasShots)if(!live.has(id)){try{c.session?.close();}catch{}canvasShots.delete(id);changed=true;}}finally{canvasShotBusy=false;}
-    if(changed&&panels.has('collaboration'))safePost(panels.get('collaboration'),{type:'canvasState',value:canvasSnapshot(false)});}
+    if(changed){for(const p of allCollabPanels())safePost(p,{type:'canvasState',value:canvasSnapshot(false)});}}
   const canvasShotTimer=setInterval(()=>{void canvasShootAll();},2500);context.subscriptions.push({dispose:()=>{clearInterval(canvasShotTimer);for(const c of canvasShots.values()){try{c.session?.close();}catch{}}}});
   function canvasBrowserView(){const br=canvasConsole.backend?.browser;if(!br)return {available:false,tabs:[]};if(!br.available())return {available:false,reason:br.reason(),tabs:[]};
     return {available:true,tabs:br.list().map(t=>{const c=canvasShots.get(t.id)||{};return {id:t.id,title:t.title,url:t.url,ai:canvasConsole.tabOwner(t.id),shot:c.shot||null,shotAt:c.shot?c.at:null,shotError:c.shot?'':c.error||''};})};}
@@ -416,7 +434,7 @@ export function registerAutomationWorkbench(context,bridge,output){
   try{context.subscriptions.push(vscode.commands.registerCommand('allde.duty.stop',async name=>{const n=String(name||'').trim();if(!n)return false;const ok=await vscode.window.showWarningMessage(`断开值守「${n}」？它手上没做完的单和排队的请求会退回给请求方，原来的 AI 会收到停止通知。`,{modal:true},'断开');if(ok!=='断开')return false;try{const r=canvasConsole.dutyStop('ai:'+n.toLowerCase());vscode.window.showInformationMessage(`已断开值守「${r.name}」。`);return true;}catch(e){vscode.window.showWarningMessage(String(e?.message||e));return false;}}));}catch{}
   try{context.subscriptions.push(vscode.commands.registerCommand('allde.duty.handoff',async name=>{const n=String(name||'').trim();if(!n)return;return canvasAction('dutyHandoff',{ai:'ai:'+n.toLowerCase()});}));}catch{}
   try{context.subscriptions.push(vscode.commands.registerCommand('allde.duty.setSeatModel',async payload=>{try{return canvasConsole.dutySetSeatModel(payload||{});}catch{return {ok:false};}}));}catch{}
-  async function canvasAction(action,input){
+  async function canvasAction(action,input,targetPanel){
     switch(action){
       case 'snapshot':return canvasSnapshot(!!input?.wantBrowser);
       case 'seen':canvasConsole.markSeen(Array.isArray(input.ids)?input.ids.filter(x=>typeof x==='string').slice(0,2000):[]);return canvasSnapshot(false);
@@ -438,7 +456,7 @@ export function registerAutomationWorkbench(context,bridge,output){
       case 'openChat':{if(typeof input.project==='string'&&input.project!==selected.collaboration)teamSelect(input.project);post('collaboration');return {ok:true};}
       case 'dutyHandoff':{let url='';try{const st=bridge.getStatus?.();if(st?.state==='running'&&st?.publicUrl)url=String(st.publicUrl).trim();}catch{}let r;try{r=canvasConsole.dutyHandoffCreate(String(input.ai||''),url);}catch(e){vscode.window.showWarningMessage(String(e?.message||e));throw e;}try{await vscode.env.clipboard.writeText(r.prompt);}catch{}vscode.window.showInformationMessage(`「${r.name}」的接班提示已复制（${r.minutes} 分钟内有效${r.task?'，有 1 单没做完':''}${r.queued?'，排队 '+r.queued+' 条':''}）。${r.online?'已通知原值守写交班记录，':''}发给接班的 AI 即可。`);return {ok:true,prompt:r.prompt};} // duty-takeover-20261128
       // allde-media-20261210：消息与浏览器预览里的图片 / 音视频 / PDF / 文档 / 网页实时预览（共享渲染器 rich-content.js）
-      case 'rich':{const pnl=panels.get('collaboration');if(!pnl)throw Error('协作页已关闭。');
+      case 'rich':{const pnl=targetPanel||panels.get('collaboration');if(!pnl)throw Error('协作页已关闭。');
         /* allde-browser-20261210：画布上的浏览器标签「在内置浏览器中操作」= 切到同一个标签；标签不在了再按网址新开 */
         if(input?.op==='browserTab'){const br=canvasConsole.backend?.browser;try{if(br?.available()&&br.find(String(input.id||'')))return await br.show(String(input.id||''),{beside:!!input.beside});}catch(error){if(!/^https?:\/\//i.test(String(input.url||'')))throw error;}return await richAction(context,pnl.webview,{op:'browser',url:String(input.url||'')});}
         return await richAction(context,pnl.webview,input);}
@@ -646,7 +664,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         contextCheckpoint:(team.chatContextCheckpoints||{})[channel]||null,
         onStream:(t,tr,card)=>ocStream.part(t,tr,card),
         onUsage:u=>{
-          for(const p of panels.values()){try{p.webview.postMessage({type:'usage',channel,usage:u});}catch{}}
+          for(const p of allActivePanels()){try{p.webview.postMessage({type:'usage',channel,usage:u});}catch{}}
         }
       });
       // Also make sure multi-party context wasn't lost when rawUserText was short:
@@ -821,7 +839,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
   const taskLiveOf=tid=>workers.live?.get(tid)||workers.lastLive?.get(tid)||null;
   const slimTaskLive=l=>{if(!l)return null;const items=(l.items||[]).slice(-80).map(x=>x.k==='tool'?{k:'tool',name:x.name,input:clip(x.input||'',800),running:!!x.running,start:x.start,...(typeof x.ms==='number'?{ms:x.ms}:{}),...(x.output!==undefined?{output:clip(x.output,1500)}:{}),...(x.error?{error:true}:{})}:{k:x.k,text:String(x.text||'').length>8000?'…'+String(x.text).slice(-8000):String(x.text||''),...(x.k==='think'?{start:x.start,...(x.done?{done:true,ms:x.ms}:{})}:{})});return {startedAt:l.startedAt,at:l.at,done:!!l.done,...(l.done?{ok:!!l.ok,doneAt:l.doneAt,...(l.note?{note:l.note}:{})}:{}),items};};
   const taskLiveTimers=new Map(),taskLiveLast=new Map();
-  function taskLivePost(tid){taskLiveLast.set(tid,Date.now());const value=slimTaskLive(taskLiveOf(tid));if(!value)return;for(const p of panels.values()){try{p.webview.postMessage({type:'taskLive',taskId:tid,live:value});}catch{}}}
+  function taskLivePost(tid){taskLiveLast.set(tid,Date.now());const value=slimTaskLive(taskLiveOf(tid));if(!value)return;for(const p of allActivePanels()){try{p.webview.postMessage({type:'taskLive',taskId:tid,live:value});}catch{}}}
   function taskLivePush(tid,live){const now=Date.now(),last=taskLiveLast.get(tid)||0;if(live?.done||now-last>=80){const t=taskLiveTimers.get(tid);if(t){clearTimeout(t);taskLiveTimers.delete(tid);}taskLivePost(tid);if(taskLiveLast.size>200)for(const k of [...taskLiveLast.keys()].slice(0,100))taskLiveLast.delete(k);return;}if(!taskLiveTimers.has(tid))taskLiveTimers.set(tid,setTimeout(()=>{taskLiveTimers.delete(tid);taskLivePost(tid);},80-(now-last)));}
   workers.onLive=taskLivePush;
   /* collab-sandbox-20261127: 协作对话里派出的任务按那个对话的「隔离沙箱」运行成员的终端命令；
@@ -1092,8 +1110,8 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
   };
   globalThis.__ocTeamChats=teamChats;
   context.subscriptions.push({dispose(){if(globalThis.__ocTeamChats===teamChats)delete globalThis.__ocTeamChats;}});
-  async function teamAction(action,input){
-    const id=selected.collaboration;
+  async function teamAction(action,input,teamIdOverride){
+    const id=(typeof teamIdOverride==='string'&&teamIdOverride)||(typeof input?.teamId==='string'&&input.teamId)||selected.collaboration;
     switch(action){
       case 'teamThreadNew':{let value=teamLoad(id);const tid=crypto.randomUUID().replace(/-/g,'').slice(0,12),ch='t:'+tid;let root=typeof input?.root==='string'&&input.root?input.root:'';
         if(input?.pick){const pick=await vscode.window.showOpenDialog({canSelectFolders:true,canSelectFiles:false,canSelectMany:false,title:'新对话在哪个文件夹里工作？',openLabel:'在这里开对话',...(teamRoot(id)?{defaultUri:vscode.Uri.file(teamRoot(id))}:{})});if(!pick?.[0])return {cancelled:true};root=pick[0].fsPath;/* hark-modal-reload-20261129 */value=teamLoad(id);}
@@ -1573,11 +1591,36 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
     return personaState();}
   /* rules-ws-v4: 规则中心的工作区 = 添加过（打开过）的工作区记录 */
   async function syncRecentWorkspaces(){try{const r=await vscode.commands.executeCommand('_workbench.getRecentlyOpened');const roots=[];for(const w of r?.workspaces||[]){const u=w?.folderUri;if(u&&u.scheme==='file')roots.push(u.fsPath);}for(const f of vscode.workspace.workspaceFolders||[])if(f.uri.scheme==='file')roots.push(f.uri.fsPath);const known=new Set(Object.values(service.read().workspaces||{}).map(w=>{try{return path.resolve(w.root).toLowerCase();}catch{return '';}}));for(const root of roots){const k=path.resolve(root).toLowerCase();if(!known.has(k)&&!teamIsHome(root)&&fs.existsSync(root)){await service.registerWorkspace(root);known.add(k);}}rulesRecentRoots=new Set(roots.map(x=>path.resolve(x).toLowerCase()));post('rules');}catch(error){output?.appendLine?.('[rules] recent workspaces: '+(error?.message||error));}}
+  function openStandaloneCollab(spec={}){
+    const tid=typeof spec.teamId==='string'&&spec.teamId?spec.teamId:selected.collaboration;
+    const ch=String(spec.channel||'group');
+    const key=`${tid}::${ch}`;
+    const existing=standaloneCollabPanels.get(key);
+    if(existing&&existing.panel){existing.panel.reveal();postStandaloneCollab(existing);return {ok:true,reused:true};}
+    const title=resolveCollabConvTitle(tid,ch,spec.title||'');
+    const screen=screens.collaboration;
+    const directory=vscode.Uri.joinPath(context.extensionUri,'media','task-workbench');
+    const codicons=richCodiconDir();
+    const panel=vscode.window.createWebviewPanel('allde.collaboration.chat',title,vscode.ViewColumn.Active,{enableScripts:true,retainContextWhenHidden:true,localResourceRoots:[directory,context.globalStorageUri,...(codicons?[codicons]:[]),pdfjsDir(context),...richLocalRoots(context)]});
+    const entry={key,panel,teamId:tid,channel:ch,title};
+    standaloneCollabPanels.set(key,entry);
+    panel.onDidDispose(()=>{if(standaloneCollabPanels.get(key)===entry)standaloneCollabPanels.delete(key);});
+    mountPagePanel(panel,'collaboration',{standalone:{teamId:tid,channel:ch,title},teamIdOverride:tid,standaloneEntry:entry});
+    return {ok:true,reused:false};
+  }
   async function open(page){
     if(page==='rules')void syncRecentWorkspaces();
     const screen=screens[page];if(!screen)return;const existing=panels.get(page);if(existing){existing.reveal();post(page);return;}
     const directory=vscode.Uri.joinPath(context.extensionUri,'media','task-workbench');
     const codicons=page==='collaboration'?richCodiconDir():null;const panel=vscode.window.createWebviewPanel(screen.viewType,screen.title,vscode.ViewColumn.Active,{enableScripts:true,retainContextWhenHidden:true,localResourceRoots:page==='collaboration'?[directory,context.globalStorageUri,...(codicons?[codicons]:[]),pdfjsDir(context),...richLocalRoots(context)]:[directory,context.globalStorageUri]});panels.set(page,panel);
+    panel.onDidDispose(()=>{if(panels.get(page)===panel)panels.delete(page);});
+    mountPagePanel(panel,page,{});
+  }
+  function mountPagePanel(panel,page,opts={}){
+    const screen=screens[page];
+    const directory=vscode.Uri.joinPath(context.extensionUri,'media','task-workbench');
+    const teamIdOverride=typeof opts.teamIdOverride==='string'&&opts.teamIdOverride?opts.teamIdOverride:null;
+    const standaloneEntry=opts.standaloneEntry||null;
     const readAsset=name=>fs.readFileSync(path.join(directory.fsPath,name),'utf8');
     const safeBootJson=v=>JSON.stringify(v).replace(/[<>&\u2028\u2029]/g,ch=>({'<':'\\u003c','>':'\\u003e','&':'\\u0026','\u2028':'\\u2028','\u2029':'\\u2029'})[ch]);
     let html=readAsset(screen.html);const nonce=crypto.randomBytes(18).toString('base64');
@@ -1585,7 +1628,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
     const script=panel.webview.asWebviewUri(vscode.Uri.joinPath(directory,screen.script));
     const rc=richCsp(panel.webview);const csp=page==='collaboration'?`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${rc.img}; ${rc.media}; style-src ${panel.webview.cspSource} 'nonce-${nonce}'; font-src ${panel.webview.cspSource}; script-src 'nonce-${nonce}' ${rc.script}; ${rc.worker}; ${rc.frame}; ${rc.connect}; object-src 'none'; base-uri 'none'">`:`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${panel.webview.cspSource} data: blob:; style-src ${panel.webview.cspSource} 'nonce-${nonce}'; script-src 'nonce-${nonce}'; connect-src 'none'; object-src 'none'; base-uri 'none'">`;
     /* 样式表与首帧数据全部同步随 HTML 直出：无网络往返等待，仅锁住初始过渡动画 2 帧后自动解锁 */
-    const bootPayload=page==='collaboration'?{state:snapshot('collaboration'),canvas:canvasSnapshot(false)}:{state:snapshot(page)};
+    const bootPayload=page==='collaboration'?{state:snapshot('collaboration',teamIdOverride),canvas:canvasSnapshot(false),...(opts.standalone?{standalone:opts.standalone}:{})}:{state:snapshot(page)};
     const bootStyle=`<style nonce="${nonce}">html,body{background:var(--vscode-editor-background);color:var(--vscode-foreground)}html.oc-notrans *,html.oc-notrans *::before,html.oc-notrans *::after{transition:none!important;animation:none!important}</style><script nonce="${nonce}">window.__ALLDE_BOOT__=${safeBootJson(bootPayload)};</script>`;
     const inlineAutoCss=`<style nonce="${nonce}">${autoCss}</style>`+(page==='collaboration'?`<style id="oc-native-css" nonce="${nonce}">${readAsset('collaboration-native.css')}</style>`:'');
     html=html.replace('<html','<html class="oc-notrans"').replace('<link rel="stylesheet" href="automation.css">',()=>inlineAutoCss).replace('</body>',`<script nonce="${nonce}">(()=>{const clear=()=>document.documentElement.classList.remove('oc-notrans');addEventListener('DOMContentLoaded',()=>requestAnimationFrame(()=>requestAnimationFrame(clear)));setTimeout(clear,350);})();</script></body>`);
@@ -1599,7 +1642,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
       html=richInjectAssets(html,panel.webview,directory,nonce);
     }
     panel.webview.html=html.replace('<head>','<head>'+csp+bootStyle+(page==='collaboration'?richCodiconFace(panel.webview,nonce):'')).replace('src="'+screen.script+'"','nonce="'+nonce+'" src="'+script+'"');
-    panel.onDidDispose(()=>{if(panels.get(page)===panel)panels.delete(page);});
+    const postSelf=()=>standaloneEntry?postStandaloneCollab(standaloneEntry):post(page);
     panel.webview.onDidReceiveMessage(async message=>{
       if(message?.type==="allde.notice"){
         const text=typeof message.text==="string"?message.text.trim().slice(0,3000):"";
@@ -1608,17 +1651,18 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
       }
       if(!message||typeof message!=='object')return;
       try{
-        if(message.type==='ready'){post(page);if(page==='collaboration')void workers.refreshCatalog().then(()=>post('collaboration'),()=>{});return;}
-        if(message.type==='canvas'&&page==='collaboration'&&typeof message.id==='string'){let value,error;try{value=await canvasAction(String(message.action||''),message.input&&typeof message.input==='object'?message.input:{});}catch(e){error=String(e?.message||e);}try{panel.webview.postMessage({type:'canvasResult',id:message.id,value,error});}catch{}return;}
+        if(message.type==='ready'){postSelf();if(page==='collaboration')void workers.refreshCatalog().then(()=>post('collaboration'),()=>{});return;}
+        if(message.type==='canvas'&&page==='collaboration'&&typeof message.id==='string'){let value,error;try{value=await canvasAction(String(message.action||''),message.input&&typeof message.input==='object'?message.input:{},panel);}catch(e){error=String(e?.message||e);}try{panel.webview.postMessage({type:'canvasResult',id:message.id,value,error});}catch{}return;}
         if(message.type!=='action'||typeof message.action!=='string'||typeof message.id!=='string')return;
         if(!sharedActions.has(message.action)&&!pageActions[page].has(message.action))throw Error('此页面不支持该操作。');
         const input=message.input&&typeof message.input==='object'?message.input:{};let value;
-        if(page==='collaboration'&&!['refresh','selectWorkspace','pickModelShared','modelConfigShared'].includes(message.action))service.requireCollaboration();
-        if(message.action==='selectWorkspace'){if(page==='collaboration')teamSelect(input.workspaceId);else{service.workspace(input.workspaceId);selected[page]=input.workspaceId;}}
+        if(page==='collaboration'&&!['refresh','selectWorkspace','pickModelShared','modelConfigShared','teamOpenStandaloneChat'].includes(message.action))service.requireCollaboration();
+        if(message.action==='selectWorkspace'){if(page==='collaboration'&&!teamIdOverride)teamSelect(input.workspaceId);else if(page!=='collaboration'){service.workspace(input.workspaceId);selected[page]=input.workspaceId;}}
         else if(message.action==='refresh'){if(page==='collaboration')await workers.refreshCatalog();}
         else{
           /* Workspace trust check removed - all workspaces trusted by default */
           switch(message.action){
+            case 'teamOpenStandaloneChat':{value=openStandaloneCollab({teamId:teamIdOverride||input.teamId||selected.collaboration,channel:input.channel,title:input.title});break;}
             case 'teamCreate':{let name=typeof input.name==='string'?input.name.trim():'';if(!name)name=(await vscode.window.showInputBox({title:'新建团队',prompt:'团队名称',value:'新团队',validateInput:v=>String(v||'').trim()?null:'名称不能为空'}))?.trim()||'';if(!name)break;
               let root=typeof input.root==='string'?input.root:'';if(input.pick){const pick=await vscode.window.showOpenDialog({canSelectFolders:true,canSelectFiles:false,canSelectMany:false,title:`「${name}」的工作区（可以取消，之后再设）`,openLabel:'选这个文件夹'});root=pick?.[0]?.fsPath||'';}
               const home=path.join(homesDir,crypto.randomUUID().replace(/-/g,'').slice(0,12));fs.mkdirSync(home,{recursive:true});const entry=await service.registerWorkspace(home,name);
@@ -1658,7 +1702,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
             case 'setSurfacePersona':value=await service.setSurfacePersona(input.surface,input.personaId,input.expected_version);break;
             case 'previewRules':value=service.previewEffective(selected[page],input);break;
             case 'setNativeTaskReviewRequired':value=await service.setNativeTaskReviewRequired(input.required,input.expected_version);break;
-            case 'teamOpenPeerSession':case 'teamInteractionRespond':case 'teamChatPermRule':case 'teamChatSubagents':case 'teamSlashList':case 'teamReadImage':case 'teamOpenDiff':case 'teamSteer':case 'teamContinueTurn':case 'teamMsgAction':case 'teamMoreCmd':case 'teamLayout':case 'teamEdge':case 'teamEdges':case 'teamDeleteMember':case 'teamOpenChat':case 'teamVoice':case 'teamVoiceMenu':case 'teamTools':case 'teamToolsSet':case 'teamAttachContext':case 'teamCtxState':case 'teamCtxSearch':case 'teamCtxPick':case 'teamCtxRead':case 'teamChatRoot':case 'teamChatPerm':case 'teamChatPersona':case 'teamSandbox':case 'teamRevealRoot':case 'teamPermScope':case 'teamSend':case 'teamStop':case 'teamSubView':case 'teamSubSend':case 'teamSubStop':case 'teamClearChat':case 'teamThreadNew':case 'teamThreadRename':case 'teamThreadDelete':case 'teamMemberSettings':case 'teamMemberAvatar':case 'teamDeleteSubagent':case 'teamRules':case 'portProvider':case 'portProviderMove':case 'portProviderDelete':case 'portFeed':case 'portUnfeed':case 'portFeedMode':case 'portBoardClear':case 'portBoardAdd':case 'teamGroups':case 'teamCollapse':case 'portProviderFlags':case 'portFeedVia':value=await teamAction(message.action,input);break;
+            case 'teamOpenPeerSession':case 'teamInteractionRespond':case 'teamChatPermRule':case 'teamChatSubagents':case 'teamSlashList':case 'teamReadImage':case 'teamOpenDiff':case 'teamSteer':case 'teamContinueTurn':case 'teamMsgAction':case 'teamMoreCmd':case 'teamLayout':case 'teamEdge':case 'teamEdges':case 'teamDeleteMember':case 'teamOpenChat':case 'teamVoice':case 'teamVoiceMenu':case 'teamTools':case 'teamToolsSet':case 'teamAttachContext':case 'teamCtxState':case 'teamCtxSearch':case 'teamCtxPick':case 'teamCtxRead':case 'teamChatRoot':case 'teamChatPerm':case 'teamChatPersona':case 'teamSandbox':case 'teamRevealRoot':case 'teamPermScope':case 'teamSend':case 'teamStop':case 'teamSubView':case 'teamSubSend':case 'teamSubStop':case 'teamClearChat':case 'teamThreadNew':case 'teamThreadRename':case 'teamThreadDelete':case 'teamMemberSettings':case 'teamMemberAvatar':case 'teamDeleteSubagent':case 'teamRules':case 'portProvider':case 'portProviderMove':case 'portProviderDelete':case 'portFeed':case 'portUnfeed':case 'portFeedMode':case 'portBoardClear':case 'portBoardAdd':case 'teamGroups':case 'teamCollapse':case 'portProviderFlags':case 'portFeedVia':value=await teamAction(message.action,input,teamIdOverride);break;
             /* model-picker-unify-20261218: 协作页的模型选择改用工作台共享模型选择器（与 Chat 输入框同一个组件） */
             case 'pickModelShared':value=(await vscode.commands.executeCommand('allde.chat.pickModel',{
               webviewAnchor:input.webviewAnchor,current:input.current&&typeof input.current==='object'?input.current:undefined,
@@ -1694,7 +1738,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
           }
         }
         safePost(panel,{type:'result',id:message.id,value});post(page);
-      }catch(error){safePost(panel,{type:'result',id:message.id,error:error.message});post(page);}
+      }catch(error){safePost(panel,{type:'result',id:message.id,error:error.message});postSelf();}
     },null,context.subscriptions);
   }
     const memoryScopeStatus=vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left,6);memoryScopeStatus.name='MCP 权限与记忆模式';memoryScopeStatus.command='allde.bridge.workspace.manage';
@@ -1985,7 +2029,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
   };
   globalThis.__ocCollabBusApi = collabBusApi;
   context.subscriptions.push({ dispose() { if (globalThis.__ocCollabBusApi === collabBusApi) delete globalThis.__ocCollabBusApi; } });
-  context.subscriptions.push(memoryScopeStatus,toggleScopeCmd,scopeConfigListener,scopeFolderListener,vscode.commands.registerCommand('allde.collaboration.mergeTaskFiles',arg=>mergeTaskFilesCommand(arg)),vscode.commands.registerCommand('allde.collaboration.cleanupWorktrees',()=>cleanupCollaborationWorktreesCommand()),vscode.commands.registerCommand('allde.rules.open',()=>open('rules')),vscode.commands.registerCommand('allde.persona.manage',id=>showPersonaManager(typeof id==='string'?id:'')),vscode.workspace.onDidChangeConfiguration(e=>{if(e.affectsConfiguration('allde.bridge.tunnelProvider'))postAll();}),vscode.commands.registerCommand('allde.persona.state',()=>personaState()),vscode.commands.registerCommand('allde.persona.pick',surface=>pickPersona(surface)),vscode.commands.registerCommand('allde.persona.select',async(surface,id)=>{/* session-cfg-20261127: 直接设外部（新对话）人设，不弹选择框 */const key=['chat','mcp','collab'].includes(surface)?surface:'chat',state=personaState(),pid=typeof id==='string'?id:'';if(pid&&!state.library.some(x=>x.id===pid))throw Error('人设不存在。');if(pid!==state[key].id){await service.setSurfacePersona(key,pid,state.version,key==='mcp'?state.tunnel:undefined);postAll();}return personaState();}),vscode.commands.registerCommand('allde.collaboration.open',()=>open('collaboration')),{dispose(){if(postAllTimer){clearTimeout(postAllTimer);postAllTimer=null;}if(globalThis.__ocOnCanvasTouch)globalThis.__ocOnCanvasTouch=prevCanvasTouchHook;try{unsubDuty?.();}catch{}unsubscribe();workers.dispose();for(const panel of panels.values())panel.dispose();panels.clear();}});
+  context.subscriptions.push(memoryScopeStatus,toggleScopeCmd,scopeConfigListener,scopeFolderListener,vscode.commands.registerCommand('allde.collaboration.mergeTaskFiles',arg=>mergeTaskFilesCommand(arg)),vscode.commands.registerCommand('allde.collaboration.cleanupWorktrees',()=>cleanupCollaborationWorktreesCommand()),vscode.commands.registerCommand('allde.rules.open',()=>open('rules')),vscode.commands.registerCommand('allde.persona.manage',id=>showPersonaManager(typeof id==='string'?id:'')),vscode.workspace.onDidChangeConfiguration(e=>{if(e.affectsConfiguration('allde.bridge.tunnelProvider'))postAll();}),vscode.commands.registerCommand('allde.persona.state',()=>personaState()),vscode.commands.registerCommand('allde.persona.pick',surface=>pickPersona(surface)),vscode.commands.registerCommand('allde.persona.select',async(surface,id)=>{/* session-cfg-20261127: 直接设外部（新对话）人设，不弹选择框 */const key=['chat','mcp','collab'].includes(surface)?surface:'chat',state=personaState(),pid=typeof id==='string'?id:'';if(pid&&!state.library.some(x=>x.id===pid))throw Error('人设不存在。');if(pid!==state[key].id){await service.setSurfacePersona(key,pid,state.version,key==='mcp'?state.tunnel:undefined);postAll();}return personaState();}),vscode.commands.registerCommand('allde.collaboration.open',()=>open('collaboration')),{dispose(){if(postAllTimer){clearTimeout(postAllTimer);postAllTimer=null;}if(globalThis.__ocOnCanvasTouch)globalThis.__ocOnCanvasTouch=prevCanvasTouchHook;try{unsubDuty?.();}catch{}unsubscribe();workers.dispose();for(const panel of panels.values())panel.dispose();panels.clear();for(const entry of standaloneCollabPanels.values())entry.panel.dispose();standaloneCollabPanels.clear();}});
 }
 
 // 通用 GitHub 工具 allde_github：用已登录的 GitHub 账号调用 REST / GraphQL（Issue、PR、评论、审查、Actions、Release、搜索等）

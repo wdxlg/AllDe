@@ -73,6 +73,11 @@ window.addEventListener('message', (ev) => {
     if (opening) queuedBoard = m.value;
     else board?.receive(m.value);
   }
+  if (m.type === 'panelVisibility') {
+    if (m.visible) board?.onPanelVisible?.();
+    else board?.hide?.();
+    return;
+  }
   if (m.type === 'openBlueprintNode' && m.projectId && m.nodeId) {
     if (opening) {
       if (m.board) queuedBoard = m.board;
@@ -91,7 +96,7 @@ function applyPage(page, initial = false) {
   if (!initial && !fresh) return;
   if (fresh) lastFocusAt = f.at;
   // Always open Blueprint canvas unless an explicit non-blueprint runGraph focus was requested.
-  if (fresh && f.kind !== 'blueprint') switchPage(true, f.key ? f : null);
+  if (!window.__ALLDE_BOOT_BP__?.standalone && fresh && f.kind !== 'blueprint') switchPage(true, f.key ? f : null);
   else if ($('bp-app').hidden) switchPage(false);
   else persist();
 }
@@ -1659,6 +1664,7 @@ $('bp-replay').onclick = () => {
 };
 const board = window.mountBlueprint?.({
   openBlueprint, enterMotion,
+  boot: window.__ALLDE_BOOT_BP__ || {},
   $, el, svg, icon, call, toast, openFile, copy, dur, selectTab, zoomControls, taskProgress, pickHistory, canvasViews, persist,
   // Reading a reply must not fetch model-supplied image URLs or local files.
   markdown: text => RX?.markdown(text, { host: rxHost, inlineImages: false }) || el('p', 'bp-text', text),
