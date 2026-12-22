@@ -134,8 +134,46 @@ function desktopFolder() {
 	} catch { }
 	return '';
 }
-const FOLDER_FIXED = cfg.folder || '';
-const folderDefault = () => FOLDER_FIXED || desktopFolder() || os.homedir();
+const LAST_FOLDER_FILE = path.join(HOME, 'last-folder.json');
+function normalizeFolderInput(raw) {
+	let s = String(raw || '').trim();
+	if (!s) { return ''; }
+	if (s === '~') { s = os.homedir(); }
+	else if (s.startsWith('~/') || s.startsWith('~\\')) { s = path.join(os.homedir(), s.slice(2)); }
+	if (process.platform === 'win32') {
+		s = s.replace(/^\/+([A-Za-z]:)/, '$1');
+		return path.resolve(s);
+	}
+	s = s.replace(/\\/g, '/').replace(/^\/+/, '/');
+	return path.resolve(s);
+}
+function toRemotePath(folder) {
+	const norm = String(folder || '').replace(/\\/g, '/').replace(/^\/+/, '').replace(/^([A-Za-z]):/, (_, d) => d.toLowerCase() + ':');
+	return '/' + norm;
+}
+const FOLDER_FIXED = normalizeFolderInput(cfg.folder || '');
+if (FOLDER_FIXED && !fs.existsSync(FOLDER_FIXED)) {
+	try { fs.mkdirSync(FOLDER_FIXED, { recursive: true }); } catch { }
+}
+function readLastFolder() {
+	try {
+		const j = JSON.parse(fs.readFileSync(LAST_FOLDER_FILE, 'utf8'));
+		if (j && typeof j.folder === 'string' && (j.base || '') === FOLDER_FIXED) {
+			const saved = normalizeFolderInput(j.folder);
+			if (saved && fs.statSync(saved).isDirectory()) { return saved; }
+		}
+	} catch { }
+	return '';
+}
+function persistLastFolder(folder) {
+	try {
+		const norm = normalizeFolderInput(folder);
+		if (norm && fs.statSync(norm).isDirectory()) {
+			fs.writeFileSync(LAST_FOLDER_FILE, JSON.stringify({ base: FOLDER_FIXED, folder: norm }) + '\n', { mode: 0o600 });
+		}
+	} catch { }
+}
+const folderDefault = () => readLastFolder() || (FOLDER_FIXED && fs.existsSync(FOLDER_FIXED) ? FOLDER_FIXED : '') || desktopFolder() || os.homedir();
 const NO_SERVER = has('no-server');
 let remoteState = NO_SERVER ? 'disabled' : 'installing';
 const PID_FILE = path.join(HOME, 'web-shim.pid');
@@ -195,6 +233,8 @@ function prepareSettings() {
 		for (const f of ['keybindings.json']) { try { if (!fs.existsSync(path.join(userDir, f))) { fs.copyFileSync(path.join(desk, f), path.join(userDir, f)); } } catch { } }
 	} else { try { cur = readJsonc(file); } catch { log('web settings.json is not valid JSON; required web keys not enforced'); return; } }
 	let changed = !fs.existsSync(file);
+	if (!cur['workbench.colorTheme']) { cur['workbench.colorTheme'] = 'Default Dark Modern'; changed = true; }
+	if (cur['security.workspace.trust.enabled'] !== false) { cur['security.workspace.trust.enabled'] = false; changed = true; }
 	for (const [k, v] of Object.entries(WEB_REQUIRED)) { if (cur[k] !== v) { cur[k] = v; changed = true; } }
 	if (changed) { fs.writeFileSync(file, JSON.stringify(cur, null, '\t')); }
 }
@@ -272,9 +312,18 @@ function windowConfig(query, proxied) {
 		cacheHome: fileUri(path.join(USER_DATA, 'CachedProfilesData', '__default__profile__')),
 		isTransient: false
 	};
-	const folder = (query.get('folder') || folderDefault());
-	const wsId = crypto.createHash('md5').update(folder.toLowerCase()).digest('hex');
-	const remotePath = '/' + folder.replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, d) => d.toLowerCase() + ':');
+	const requestedFolder = normalizeFolderInput(query.get('folder') || '');
+	let folder = folderDefault();
+	if (requestedFolder) {
+		try {
+			if (fs.statSync(requestedFolder).isDirectory()) {
+				folder = requestedFolder;
+				persistLastFolder(requestedFolder);
+			}
+		} catch { }
+	}
+	const wsId = crypto.createHash('md5').update(process.platform === 'win32' ? folder.toLowerCase() : folder).digest('hex');
+	const remotePath = toRemotePath(folder);
 	return {
 		windowId: 1,
 		appRoot: APP,

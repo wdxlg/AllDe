@@ -290,11 +290,11 @@
 	async function clipRead() { try { return await navigator.clipboard.readText(); } catch { return mem.text; } }
 	function uriToFolderParam(u) {
 		if (!u) { return ''; }
-		let p = decodeURIComponent(u.path || '');
+		let p = decodeURIComponent(u.path || '').replace(/^\/+/, '/');
 		if (/^\/[a-zA-Z]:/.test(p)) { p = p.slice(1); }
 		return p;
 	}
-	const openTab = (url) => { const w = window.open(url, '_blank', 'noopener'); return !!w || true; };
+	const openTab = (url) => { const w = window.open(url, '_blank', 'noopener'); return !!w; };
 	const LOCAL_HOST = {
 		writeClipboardText: (a) => clipWrite(String(a[1] ?? '')),
 		readClipboardText: () => clipRead(),
@@ -320,12 +320,25 @@
 		showItemInFolder: () => undefined,
 		openWindow: (a) => {
 			const toOpen = Array.isArray(a[1]) ? a[1] : [];
-			let opened = false;
+			const opts = a[2] || {};
+			const forceNew = !!opts.forceNewWindow && !opts.forceReuseWindow;
+			const urls = [];
 			for (const o of toOpen) {
-				const f = uriToFolderParam(o.folderUri || o.workspaceUri);
-				if (f) { openTab('/?folder=' + encodeURIComponent(f)); opened = true; }
+				const f = uriToFolderParam(o && (o.folderUri || o.workspaceUri));
+				if (f) { urls.push('/?folder=' + encodeURIComponent(f)); }
 			}
-			if (!opened) { openTab('/'); }
+			if (!urls.length) {
+				if (forceNew) { if (!openTab('/')) { location.assign('/'); } }
+				else { location.assign('/'); }
+				return;
+			}
+			if (!forceNew && urls.length === 1) {
+				location.assign(urls[0]);
+				return;
+			}
+			for (let i = 0; i < urls.length; i++) {
+				if (!openTab(urls[i]) && i === 0) { location.assign(urls[i]); }
+			}
 		},
 		newWindowTab: () => { openTab('/'); },
 		reload: () => { location.reload(); },

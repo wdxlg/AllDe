@@ -152,9 +152,30 @@ function ocRecentWorkspaces(storage) {
   const recent = ocReadJson(storage, OC_RECENT_WS_KEY, []);
   return Array.isArray(recent) ? recent.filter((r) => r && typeof r.path === "string" && r.path) : [];
 }
+function ocIsFolderUri(uri) {
+  return !!uri && (uri.scheme === "file" || uri.scheme === "vscode-remote");
+}
+function ocFolderUriPath(uri) {
+  if (!uri) return "";
+  if (uri.scheme === "vscode-remote" && uri.path && !/^\/[A-Za-z]:/.test(uri.path)) {
+    return uri.path.replace(/^\/+/, "/");
+  }
+  return uri.fsPath;
+}
+function ocFolderPathToUri(fsPath, contextService) {
+  const rem = contextService?.getWorkspace?.().folders?.find((f) => f?.uri?.scheme === "vscode-remote")?.uri;
+  if (rem?.authority) {
+    const norm = String(fsPath || "").replace(/\\/g, "/").replace(/^\/+/, "").replace(/^([A-Za-z]):/, (_, d) => d.toLowerCase() + ":");
+    return URI.from({ scheme: "vscode-remote", authority: rem.authority, path: "/" + norm });
+  }
+  return URI.file(fsPath);
+}
 function ocDefaultWorkspace(storage, contextService) {
   const folder = contextService?.getWorkspace?.().folders?.[0];
-  if (folder?.uri?.scheme === "file") return { kind: "folder", path: folder.uri.fsPath, name: folder.name || ocWsBasename(folder.uri.fsPath) };
+  if (ocIsFolderUri(folder?.uri)) {
+    const p = ocFolderUriPath(folder.uri);
+    if (p) return { kind: "folder", path: p, name: folder.name || ocWsBasename(p) };
+  }
   return ocRecentWorkspaces(storage)[0];
 }
 function ocSetSessionWorkspace(storage, resource, entry) {
@@ -393,14 +414,14 @@ async function ocPickSessionWorkspace(accessor, arg) {
     const isCurrent = current?.kind !== "home" && current?.path?.toLowerCase() === k;
     items.push({ label: `$(folder) ${entry.name || ocWsBasename(entry.path)}`, description: entry.path, detail: [isCurrent ? "\u2713 \u5f53\u524d" : "", detail || ""].filter(Boolean).join(" \u00b7 ") || void 0, entry });
   };
-  for (const f of contextService.getWorkspace().folders) if (f.uri.scheme === "file") push({ kind: "folder", path: f.uri.fsPath, name: f.name }, "\u5f53\u524d\u6253\u5f00\u7684\u6587\u4ef6\u5939");
+  for (const f of contextService.getWorkspace().folders) if (ocIsFolderUri(f.uri)) push({ kind: "folder", path: ocFolderUriPath(f.uri), name: f.name }, "\u5f53\u524d\u6253\u5f00\u7684\u6587\u4ef6\u5939");
   for (const r of ocRecentWorkspaces(storage)) push(r);
   try {
     const recent = await workspacesService?.getRecentlyOpened();
     for (const w of recent?.workspaces ?? []) {
       if (items.length >= 20) break;
       const uri = w.folderUri;
-      if (uri?.scheme === "file") push({ kind: "folder", path: uri.fsPath, name: ocWsBasename(uri.fsPath) });
+      if (ocIsFolderUri(uri)) { const p = ocFolderUriPath(uri); push({ kind: "folder", path: p, name: ocWsBasename(p) }); }
     }
   } catch {}
   const picks = [
@@ -417,10 +438,12 @@ async function ocPickSessionWorkspace(accessor, arg) {
   if (!choice) return void 0;
   let entry;
   if (choice.ocAction === "browse") {
-    const uris = await fileDialog.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false, title: "\u9009\u62e9\u5bf9\u8bdd\u5de5\u4f5c\u533a", openLabel: "\u9009\u62e9" });
+    const defUri = current?.path ? ocFolderPathToUri(current.path, contextService) : contextService.getWorkspace().folders[0]?.uri;
+    const uris = await fileDialog.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false, ...(defUri ? { defaultUri: defUri } : {}), title: "\u9009\u62e9\u5bf9\u8bdd\u5de5\u4f5c\u533a", openLabel: "\u9009\u62e9" });
     const uri = uris?.[0];
     if (!uri) return void 0;
-    entry = { kind: "folder", path: uri.fsPath, name: ocWsBasename(uri.fsPath) };
+    const pickedPath = ocFolderUriPath(uri);
+    entry = { kind: "folder", path: pickedPath, name: ocWsBasename(pickedPath) };
   } else if (choice.ocAction === "home") {
     entry = { kind: "home", path: "", name: "\u7528\u6237\u76ee\u5f55" };
   } else {
@@ -474,14 +497,14 @@ async function ocPickMultipleSessionsWorkspace(accessor, resources, labelHint) {
     seen.add(k);
     items.push({ label: `$(folder) ${entry2.name || ocWsBasename(entry2.path)}`, description: entry2.path, detail: detail || void 0, entry: entry2 });
   };
-  for (const f of contextService.getWorkspace().folders) if (f.uri.scheme === "file") push({ kind: "folder", path: f.uri.fsPath, name: f.name }, "当前打开的文件夹");
+  for (const f of contextService.getWorkspace().folders) if (ocIsFolderUri(f.uri)) push({ kind: "folder", path: ocFolderUriPath(f.uri), name: f.name }, "当前打开的文件夹");
   for (const r of ocRecentWorkspaces(storage)) push(r);
   try {
     const recent = await workspacesService?.getRecentlyOpened();
     for (const w of recent?.workspaces ?? []) {
       if (items.length >= 20) break;
       const uri = w.folderUri;
-      if (uri?.scheme === "file") push({ kind: "folder", path: uri.fsPath, name: ocWsBasename(uri.fsPath) });
+      if (ocIsFolderUri(uri)) { const p = ocFolderUriPath(uri); push({ kind: "folder", path: p, name: ocWsBasename(p) }); }
     }
   } catch {}
   const picks = [
@@ -504,10 +527,12 @@ async function ocPickMultipleSessionsWorkspace(accessor, resources, labelHint) {
   }
   let entry;
   if (choice.ocAction === "browse") {
-    const uris = await fileDialog.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false, title: "选择对话工作区", openLabel: "选择" });
+    const defUri = contextService.getWorkspace().folders[0]?.uri;
+    const uris = await fileDialog.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false, ...(defUri ? { defaultUri: defUri } : {}), title: "选择对话工作区", openLabel: "选择" });
     const uri = uris?.[0];
     if (!uri) return void 0;
-    entry = { kind: "folder", path: uri.fsPath, name: ocWsBasename(uri.fsPath) };
+    const pickedPath = ocFolderUriPath(uri);
+    entry = { kind: "folder", path: pickedPath, name: ocWsBasename(pickedPath) };
   } else if (choice.ocAction === "home") {
     entry = { kind: "home", path: "", name: "用户目录" };
   } else {
@@ -737,9 +762,9 @@ CommandsRegistry.registerCommand("allde.chat.webWorkspace", async (accessor, arg
   const current = stored ?? (hasVirtualWs ? ocDefaultWorkspace(storage, contextService) : ocDraftWorkspace(storage, contextService));
   const entries = [], seen = new Set(), open = new Set(), saved = new Set(ocRecentWorkspaces(storage).map((r) => r.path.toLowerCase()));
   const push = (entry, tag) => { if (!entry?.path) return; const k = entry.path.toLowerCase(); if (seen.has(k)) return; seen.add(k); entries.push({ kind: "folder", path: entry.path, name: entry.name || ocWsBasename(entry.path), open: open.has(k), saved: saved.has(k), tag: tag || "" }); };
-  for (const f of contextService.getWorkspace().folders) if (f.uri.scheme === "file") { open.add(f.uri.fsPath.toLowerCase()); push({ path: f.uri.fsPath, name: f.name }, "\u5f53\u524d\u6253\u5f00"); }
+  for (const f of contextService.getWorkspace().folders) if (ocIsFolderUri(f.uri)) { const p = ocFolderUriPath(f.uri); open.add(p.toLowerCase()); push({ path: p, name: f.name }, "\u5f53\u524d\u6253\u5f00"); }
   for (const r of ocRecentWorkspaces(storage)) push(r);
-  try { const recent = await workspacesService?.getRecentlyOpened(); for (const w of recent?.workspaces ?? []) { if (entries.length >= 20) break; const uri = w.folderUri; if (uri?.scheme === "file") push({ path: uri.fsPath, name: ocWsBasename(uri.fsPath) }); } } catch {}
+  try { const recent = await workspacesService?.getRecentlyOpened(); for (const w of recent?.workspaces ?? []) { if (entries.length >= 20) break; const uri = w.folderUri; if (ocIsFolderUri(uri)) { const p = ocFolderUriPath(uri); push({ path: p, name: ocWsBasename(p) }); } } } catch {}
   return { sessionResource: resource ? ocSessionKey(resource) : "", current: current ? { kind: current.kind, path: current.path || "", name: ocWsLabel(current) } : null, isDefault: !stored, entries };
 });
 // AllDe: 「权限」按钮的模式与 MCP 决策（工作台工具审批与扩展按同一设置执行）
@@ -1890,12 +1915,12 @@ var ChatViewPane = class extends ViewPane {
       seen.add(k);
       entries.push(entry);
     };
-    for (const f of contextService.getWorkspace().folders) if (f.uri.scheme === "file") { openFolders.add(f.uri.fsPath.toLowerCase()); push({ kind: "folder", path: f.uri.fsPath, name: f.name }); }
+    for (const f of contextService.getWorkspace().folders) if (ocIsFolderUri(f.uri)) { const p = ocFolderUriPath(f.uri); openFolders.add(p.toLowerCase()); push({ kind: "folder", path: p, name: f.name }); }
     for (const r of ocRecentWorkspaces(storage)) push(r);
     for (const w of osRecent) {
       if (entries.length >= 12) break;
       const uri = w.folderUri;
-      if (uri?.scheme === "file") push({ kind: "folder", path: uri.fsPath, name: ocWsBasename(uri.fsPath) });
+      if (ocIsFolderUri(uri)) { const p = ocFolderUriPath(uri); push({ kind: "folder", path: p, name: ocWsBasename(p) }); }
     }
     const apply = (entry) => {
       // session-cfg-20261127: 新对话改的是外部工作区；有消息的对话只改它自己
@@ -1917,13 +1942,14 @@ var ChatViewPane = class extends ViewPane {
     }
     actions.push(new Separator());
     actions.push(toAction({ id: "allde.ws.browse", label: "打开文件夹…", run: async () => {
-      const uris = await fileDialog.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false, title: "选择对话工作区", openLabel: "选择" });
+      const defUri = current?.path ? ocFolderPathToUri(current.path, contextService) : contextService.getWorkspace().folders[0]?.uri;
+      const uris = await fileDialog.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false, ...(defUri ? { defaultUri: defUri } : {}), title: "选择对话工作区", openLabel: "选择" });
       const uri = uris?.[0];
-      if (uri) apply({ kind: "folder", path: uri.fsPath, name: ocWsBasename(uri.fsPath) });
+      if (uri) { const p = ocFolderUriPath(uri); apply({ kind: "folder", path: p, name: ocWsBasename(p) }); }
     } }));
     actions.push(toAction({ id: "allde.ws.home", label: "无工作区 / 用户目录", checked: current?.kind === "home", run: () => apply({ kind: "home", path: "", name: "用户目录" }) }));
     if (current?.path) {
-      const uri = URI.file(current.path);
+      const uri = ocFolderPathToUri(current.path, contextService);
       const more = [
         toAction({ id: "allde.ws.reveal", label: isWindows ? "在文件资源管理器中显示" : "在系统文件管理器中显示", run: () => this.commandService.executeCommand("revealFileInOS", uri) }),
         toAction({ id: "allde.ws.copyPath", label: "复制路径", run: () => anchor.ownerDocument?.defaultView?.navigator?.clipboard?.writeText(current.path) }),

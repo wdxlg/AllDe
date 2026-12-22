@@ -58,10 +58,15 @@ function prepareExtensionProfile(extDir, app, languagePack, fileUri, log) {
 		throw new Error(`Invalid extension profile in ${extDir}`);
 	}
 	const managed = [];
+	let newestManifestMtime = 0;
 	function include(extension) {
 		const { dir, id, folder, version } = extension;
 		const link = path.join(extDir, folder);
 		ensureJunction(link, dir);
+		try {
+			const mt = fs.statSync(path.join(dir, 'package.json')).mtimeMs;
+			if (mt > newestManifestMtime) { newestManifestMtime = mt; }
+		} catch { }
 		managed.push({ identifier: { id }, version, location: fileUri(link), relativeLocation: folder });
 	}
 	include(app);
@@ -78,7 +83,14 @@ function prepareExtensionProfile(extDir, app, languagePack, fileUri, log) {
 			&& !fs.existsSync(path.join(extDir, entry.relativeLocation, 'package.json')));
 	});
 	next.push(...managed);
-	if (JSON.stringify(next) !== JSON.stringify(profile)) { writeIndex(profileFile, next); }
+	let profileStale = JSON.stringify(next) !== JSON.stringify(profile);
+	if (!profileStale && newestManifestMtime > 0) {
+		try {
+			const profMtime = fs.statSync(profileFile).mtimeMs;
+			if (profMtime < newestManifestMtime) { profileStale = true; }
+		} catch { profileStale = true; }
+	}
+	if (profileStale) { writeIndex(profileFile, next); }
 	const current = new Set(managed.map(entry => entry.relativeLocation.toLowerCase()));
 	let repaired = false;
 	for (const key of Object.keys(obsolete)) {
