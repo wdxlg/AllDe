@@ -779,7 +779,160 @@ export function createBlueprint({
     }
   }
 
+  function extractProposalRowsFromMarkdown(rawText) {
+    if (typeof rawText !== 'string' || !rawText.trim()) return [];
+    const fenceRe = /```(?:json)?\s*([\s\S]*?)```/gi;
+    let fm;
+    while ((fm = fenceRe.exec(rawText)) !== null) {
+      try {
+        const parsed = JSON.parse(fm[1].trim());
+        const arr = Array.isArray(parsed) ? parsed : (parsed?.nodes ?? parsed?.tasks ?? parsed?.items ?? parsed?.plan);
+        if (Array.isArray(arr) && arr.length >= 1 && arr.length <= 16) {
+          const rows = arr.map((it, idx) => {
+            const name = text(it?.name || it?.title || it?.label || '', 36);
+            const task = text(it?.task || it?.brief || it?.description || it?.prompt || '', 6000);
+            if (!name || !task) return null;
+            return {
+              rawNode: typeof it?.node === 'string' ? it.node.trim() : (typeof it?.key === 'string' ? it.key.trim() : `N${idx + 1}`),
+              name,
+              task,
+              afterRaw: typeof it?.after === 'string' ? it.after.trim() : '',
+              readOnly: Boolean(it?.readOnly)
+            };
+          }).filter(Boolean);
+          if (rows.length >= 1) return rows;
+        }
+      } catch {}
+    }
+
+    const lines = rawText.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      if (!lines[i].trim().startsWith('|')) continue;
+      const block = [];
+      while (i < lines.length && lines[i].trim().startsWith('|')) {
+        block.push(lines[i].trim());
+        i++;
+      }
+      if (block.length < 3) continue;
+      const splitRow = row => row.replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+      const header = splitRow(block[0]);
+      const isSep = row => /^\s*\|?[\s:-]+(\|[\s:-]+)+\|?\s*$/.test(row);
+      const dataStart = isSep(block[1]) ? 2 : 1;
+      let numCol = header.findIndex(h => /^(?:节点|编号|node|id|#)$/i.test(h));
+      if (numCol < 0) numCol = 0;
+      let nameCol = header.findIndex((h, idx) => idx !== numCol && /名称|岗位|标题|name|title|role/i.test(h));
+      if (nameCol < 0) nameCol = numCol === 0 ? 1 : 0;
+      const roCol = header.findIndex(h => /只读|readonly|权限/i.test(h));
+      const afterCol = header.findIndex(h => /前置|依赖|接在|after|deps|parent/i.test(h));
+      let taskCol = header.findIndex((h, idx) => idx !== numCol && idx !== nameCol && idx !== roCol && idx !== afterCol && /任务|交代|说明|验收|内容|职责|task|brief|desc/i.test(h));
+      if (taskCol < 0) {
+        for (let c = header.length - 1; c >= 0; c--) {
+          if (c !== numCol && c !== nameCol && c !== roCol && c !== afterCol) { taskCol = c; break; }
+        }
+      }
+      const cleanToken = s => String(s || '').replace(/^[`*\s]+|[`*\s]+$/g, '').trim();
+      const rows = [];
+      for (let r = dataStart; r < block.length; r++) {
+        if (isSep(block[r])) continue;
+        const cells = splitRow(block[r]);
+        const nodeToken = cleanToken(cells[numCol]);
+        if (!/^N[1-9]\d*$/i.test(nodeToken)) continue;
+        const name = text(cleanToken(cells[nameCol]), 36);
+        const task = text((taskCol >= 0 ? cells[taskCol] : '') || name, 6000);
+        if (!name || !task) continue;
+        const roRaw = roCol >= 0 ? cleanToken(cells[roCol]) : '';
+        const readOnly = /^(?:是|只读|true|yes|y|1)$/i.test(roRaw);
+        const afterRaw = afterCol >= 0 ? cleanToken(cells[afterCol]) : '';
+        rows.push({ rawNode: nodeToken.toUpperCase(), name, task, afterRaw, readOnly });
+      }
+      if (rows.length >= 2 && rows.length <= 16) return rows;
+    }
+    return [];
+  }
+
+  function recoverProposalFromNodeMessages(p, n) {
+    if (!p || !n || p.nodes.length !== 1 || (p.proposals && p.proposals.length > 0)) return false;
+    const candidates = [
+      ...[...(n.messages || [])].reverse().filter(m => m?.role === 'assistant' && typeof m.content === 'string').map(m => m.content),
+      typeof n.lastAnswer === 'string' ? n.lastAnswer : ''
+    ].filter(Boolean);
+    let rows = [];
+    for (const content of candidates) {
+      rows = extractProposalRowsFromMarkdown(content);
+      if (rows.length) break;
+    }
+    if (!rows.length || p.nodes.length + rows.length > LIMIT) return false;
+
+    const aliasToAssigned = new Map();
+    const items = rows.map(row => {
+      const assignedNumber = allocateNodeNumber(p);
+      if (row.rawNode) aliasToAssigned.set(row.rawNode.toUpperCase(), assignedNumber);
+      aliasToAssigned.set(assignedNumber.toUpperCase(), assignedNumber);
+      return {
+        key: row.rawNode || assignedNumber,
+        number: assignedNumber,
+        name: row.name,
+        task: row.task,
+        rawAfter: row.afterRaw,
+        readOnly: Boolean(row.readOnly),
+        collabMemberId: ''
+      };
+    });
+
+    for (let idx = 0; idx < items.length; idx++) {
+      const it = items[idx];
+      const explicit = it.rawAfter ? /^N\d+\b/i.exec(it.rawAfter)?.[0]?.toUpperCase() || it.rawAfter.toUpperCase() : '';
+      let afterNumber = '';
+      if (explicit && aliasToAssigned.has(explicit) && aliasToAssigned.get(explicit) !== it.number) {
+        afterNumber = aliasToAssigned.get(explicit);
+      } else {
+        const refs = [...String(it.task || '').matchAll(/\b(N[1-9]\d*)\b/gi)]
+          .map(m => aliasToAssigned.get(m[1].toUpperCase()))
+          .filter(num => num && num !== it.number && items.slice(0, idx).some(prev => prev.number === num));
+        if (refs.length) {
+          afterNumber = refs[refs.length - 1];
+        } else if (idx > 0 && /校验|验收|测试|联调|审查|review|交付/i.test(it.name)) {
+          afterNumber = items[idx - 1].number;
+        } else {
+          afterNumber = n.number;
+        }
+      }
+      delete it.rawAfter;
+      it.afterNumber = afterNumber || n.number;
+    }
+
+    p.proposals = [{
+      id: 'F' + (p.nextProposalSeq++),
+      fromNodeId: n.id,
+      fromNumber: n.number,
+      fromName: n.name,
+      summary: `${n.number}「${n.name}」提出的分工方案`,
+      createdAt: Date.now(),
+      nodes: items
+    }];
+    p.review = true;
+    n.tools = (n.tools || []).filter(t => !(t.name === PROPOSE_NODES_TOOL_NAME && t.error && !t.errorMessage));
+    return true;
+  }
+
+  const DIRECT_EXEC_PROMPT_RE = /^(?:好[的呀吧]?[,，\s]*)?(?:那就|现在|请|麻烦|帮我)?(?:直接|开始|立即|马上)?(?:做吧|动手吧?|开干|开始做|直接做|直接写|开始写|直接实现|开始实现|写代码吧?|直接落盘|落盘吧|改吧|直接改)[\s!！。.,，~～]*$/i;
+
+  function unlockNodeReadOnly(p, n) {
+    if (!p || !n || directoryPolicy(p.root).readOnly) return false;
+    let unlocked = false;
+    if (n.readOnly) { n.readOnly = false; unlocked = true; }
+    if (n.chat?.permissions?.mode === 'readonly') { n.chat.permissions.mode = 'ask'; unlocked = true; }
+    if (n.chat?.config?.perm?.mode === 'readonly') { n.chat.config.perm.mode = 'ask'; unlocked = true; }
+    if (p.nodes.length === 1 && p.nodes[0]?.id === n.id) {
+      if (p.readOnly) { p.readOnly = false; unlocked = true; }
+      if (p.chat?.permissions?.mode === 'readonly') { p.chat.permissions.mode = 'ask'; unlocked = true; }
+      if (p.chat?.config?.perm?.mode === 'readonly') { p.chat.config.perm.mode = 'ask'; unlocked = true; }
+    }
+    return unlocked;
+  }
+
   // Normalize & migrate saved Blueprint projects without re-running interrupted turns
+  let recoveredOnBoot = false;
   for (const p of projects) {
     const validIds = new Set((p.nodes || []).map(x => x.id));
     p.positions = cleanNodePositions(p.positions || {}, validIds);
@@ -799,6 +952,19 @@ export function createBlueprint({
       if (['running', 'stopping'].includes(n.state)) { n.state = 'paused'; n.error = ''; }
     }
     normalizeProjectTree(p);
+    if (p.nodes.length === 1 && !(p.proposals?.length) && p.nodes[0].tools?.some(t => t.name === PROPOSE_NODES_TOOL_NAME && t.error)) {
+      if (recoverProposalFromNodeMessages(p, p.nodes[0])) {
+        syncBlueprintDiskFiles(p, attachmentStore, resolveCollabMember);
+        recoveredOnBoot = true;
+      }
+    }
+  }
+  if (recoveredOnBoot) {
+    const bootData = projects.map(p => ({
+      ...p,
+      nodes: p.nodes.map(({ stream, needsInput, pendingKind, ...n }) => n)
+    }));
+    Promise.resolve(context.workspaceState.update(STORE, bootData)).catch(() => {});
   }
 
   const nodeKey = (p, n) => `${p.id}:${n.id}`;
@@ -1269,7 +1435,7 @@ export function createBlueprint({
       storageError,
       rootAvailable: !target || !!hasRoot(target.root),
       collabMembers: listCollabMembers().map(({ id, name, roleName, modelName }) => ({ id, name, roleName, modelName })),
-      recent: projects.map(summarizeRecentProject)
+      recent: projectId ? (target ? [summarizeRecentProject(target)] : []) : projects.map(summarizeRecentProject)
     };
   };
   const snapshot = () => snapshotFor(null);
@@ -1798,10 +1964,24 @@ export function createBlueprint({
     invalidateDownstreamFor(p, n);
 
     const collabMember = n.collabMemberId ? resolveCollabMember(n.collabMemberId) : null;
-    const readOnly = readsIn(p, n);
     const now = Date.now();
     const peerFromPending = pendingPeerByNodeKey.get(key) || null;
     if (peerFromPending) pendingPeerByNodeKey.delete(key);
+
+    const hasPriorTurns = (Number(n.requestCount) || 0) >= 1 || Boolean(n.messages?.length);
+    if (!peerFromPending && hasPriorTurns && readsIn(p, n) && DIRECT_EXEC_PROMPT_RE.test(String(request?.prompt || '').trim())) {
+      if (unlockNodeReadOnly(p, n)) {
+        void bridge.blueprintChat?.nodeSession?.({
+          op: 'ensure',
+          key,
+          root: p.root,
+          config: nodeSessionConfig(p, n),
+          model: effectiveModelForNode(p, n)
+        });
+      }
+    }
+    const readOnly = readsIn(p, n);
+    const permissionMode = nodeSessionConfig(p, n).perm?.mode || (readOnly ? 'readonly' : 'ask');
 
     active.set(n.id, { projectId: p.id, readOnly, started: now, peerMeta: peerFromPending });
     p.runSeq = (Number(p.runSeq) || 0) + 1;
@@ -1868,6 +2048,7 @@ export function createBlueprint({
       root: p.root,
       effectiveRoot: p.root,
       readOnly,
+      permissionMode,
       expectPlanJson: false,
       customTools,
       personaId: resolvedPersonaId,
@@ -1908,7 +2089,7 @@ export function createBlueprint({
             for (const f of args.files) recordFile(typeof f === 'string' ? f : f?.path, '交付');
           }
           liveTools.set(id, { id, name, running: true, error: false, startedAt: Date.now() });
-          n.tools = [...liveTools.values()].slice(-24).map(({ name: nm, running, error, ms }) => ({ name: nm, running, error, ms }));
+          n.tools = [...liveTools.values()].slice(-24).map(({ name: nm, running, error, errorMessage, ms }) => ({ name: nm, running, error, ...(errorMessage ? { errorMessage } : {}), ms }));
           publish();
           return;
         }
@@ -1951,7 +2132,7 @@ export function createBlueprint({
           else delete n.model;
         }
         for (const t of liveTools.values()) t.running = false;
-        n.tools = [...liveTools.values()].slice(-24).map(({ name: nm, running, error: errFlag, ms }) => ({ name: nm, running, error: errFlag, ms }));
+        n.tools = [...liveTools.values()].slice(-24).map(({ name: nm, running, error: errFlag, errorMessage, ms }) => ({ name: nm, running, error: errFlag, ...(errorMessage ? { errorMessage } : {}), ms }));
 
         if (roundFiles.size) {
           const mergedFiles = new Map((n.files || []).map(f => [f.path, f]));
@@ -2024,6 +2205,13 @@ export function createBlueprint({
               hopDepth: (Number(finishedJob.peerMeta.hopDepth) || 1) + 1,
               isReplyBack: true
             });
+          }
+        }
+
+        if (!disposed && !canceled && !error && !proposalCreatedInTurn && p.nodes.length === 1 && !(p.proposals?.length) && p.nodes[0]?.id === n.id) {
+          const hadFailedPropose = n.tools?.some(t => t.name === PROPOSE_NODES_TOOL_NAME && t.error);
+          if ((finishedJob?.readOnly || hadFailedPropose) && recoverProposalFromNodeMessages(p, n)) {
+            liveReviewIds.add(p.id);
           }
         }
 
@@ -3027,7 +3215,10 @@ export function createBlueprint({
       must(name && taskVal, '节点名称和任务说明不能为空。');
       n.name = name;
       n.task = taskVal;
-      if (typeof input.readOnly === 'boolean') n.readOnly = input.readOnly;
+      if (typeof input.readOnly === 'boolean') {
+        if (input.readOnly === false) unlockNodeReadOnly(current, n);
+        else n.readOnly = true;
+      }
       if (input.collabMemberId !== undefined) n.collabMemberId = text(input.collabMemberId, 120);
       bumpStruct(current);
       void bridge.blueprintChat?.nodeSession?.({

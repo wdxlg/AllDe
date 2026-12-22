@@ -1004,6 +1004,14 @@ window.mountBlueprint = function (api) {
 
   // ---------------- Detail Drawer & Dialog ----------------
   function inspect(id, page = 'chat') {
+    if (isStandaloneNode && standalone?.nodeId) {
+      if (!id) return;
+      if (id !== standalone.nodeId) {
+        const peer = find(id);
+        if (peer && project?.id) openStandaloneBlueprint({ mode: 'node', projectId: project.id, nodeId: peer.id, title: displayNameOf(peer) });
+        return;
+      }
+    }
     if (selected !== id) { selected = id; tab = page || 'chat'; lastLog = null; }
     else if (page) { tab = page; }
     if (!document.hidden && !ui('app').hidden) panelVisible = true;
@@ -1079,10 +1087,10 @@ window.mountBlueprint = function (api) {
       if (tab === 'files') {
         if (project.root) {
           const bpBar = el('div', 'wk-row');
-          bpBar.append(
-            button('打开 分工表.md', () => openFile(`${project.root.replace(/[\\/]+$/, '')}/.blueprint/分工表.md`), 'wk-btn ghost sm'),
-            button(`打开 ${n.number || '节点'}.md`, () => openFile(`${project.root.replace(/[\\/]+$/, '')}/.blueprint/节点/${n.number}.md`), 'wk-btn ghost sm')
-          );
+          if (!isStandaloneNode) {
+            bpBar.append(button('打开 分工表.md', () => openFile(`${project.root.replace(/[\\/]+$/, '')}/.blueprint/分工表.md`), 'wk-btn ghost sm'));
+          }
+          bpBar.append(button(`打开 ${n.number || '节点'}.md`, () => openFile(`${project.root.replace(/[\\/]+$/, '')}/.blueprint/节点/${n.number}.md`), 'wk-btn ghost sm'));
           content.append(bpBar);
         }
         for (const f of n.files) {
@@ -1117,8 +1125,23 @@ window.mountBlueprint = function (api) {
         }
         const fmtDur = api.dur || (ms => (ms ? `${ms}ms` : ''));
         for (const t of n.tools || []) {
-          const suffix = t.error && t.errorMessage ? ` — ${t.errorMessage}` : '';
-          content.append(el('p', t.error ? 'bp-error' : 'bp-tool', `${t.error ? '异常' : t.running ? '执行中' : '已返回'} · ${t.name}  ${fmtDur(t.ms)}${suffix}`));
+          const suffix = t.error
+            ? (t.errorMessage ? ` — ${t.errorMessage}` : '（历史会话调用中断）')
+            : '';
+          const line = el('p', t.error ? 'bp-error bp-tool' : 'bp-tool', `${t.error ? '异常' : t.running ? '执行中' : '已返回'} · ${t.name}  ${fmtDur(t.ms)}${suffix}`);
+          if (t.error && !isBusy && t.name === 'propose_nodes') {
+            const row = el('div', 'bp-tool-row');
+            const retryBtn = button('重新生成分工', () => {
+              tab = 'chat';
+              detail();
+              syncInput(true);
+              void send('startNode', { nodeId: n.id, prompt: '请调用 propose_nodes 工具将节点分工方案摆到画布上。' });
+            }, 'wk-btn ghost sm');
+            row.append(line, retryBtn);
+            content.append(row);
+          } else {
+            content.append(line);
+          }
         }
         if (n.card && api.taskProgress) {
           content.append(el('b', '', n.card.title || '任务进度'));
@@ -1134,6 +1157,13 @@ window.mountBlueprint = function (api) {
       log.scrollTop = scroll;
     }
 
+    if (ui('ro-badge')) {
+      const roLocked = readOnlyLockedReason();
+      const isRo = Boolean(n.readOnly || roLocked);
+      ui('ro-badge').hidden = !isRo;
+      ui('ro-badge').disabled = isBusy || Boolean(roLocked);
+      ui('ro-badge').title = roLocked || '当前节点为只读（点击切换为可写，允许直接改文件）';
+    }
     ui('edit').hidden = !canEditTask(n);
     ui('edit').disabled = isBusy;
     ui('edit').title = n.task ? `编辑节点：${fmt(n.task)}` : '编辑节点';
@@ -1259,6 +1289,15 @@ window.mountBlueprint = function (api) {
     }), pItem, false);
   }
 
+  if (ui('ro-badge')) {
+    ui('ro-badge').onclick = async () => {
+      const n = find(selected);
+      if (!n || busy(n) || readOnlyLockedReason() || !n.readOnly) return;
+      if (await send('edit', { nodeId: n.id, name: n.name, task: n.task, collabMemberId: n.collabMemberId || '', readOnly: false })) {
+        toast('已解除节点只读限制，可直接修改文件');
+      }
+    };
+  }
   ui('edit').onclick = () => editNode(selected);
   ui('reset').onclick = () => openVersionPopover(selected, ui('reset'));
 
@@ -1351,11 +1390,14 @@ window.mountBlueprint = function (api) {
       prevGraphShape = '';
     }
 
-    ui('recent').hidden = !project && !(data.recent?.length);
+    ui('recent').hidden = Boolean(standalone) || (!project && !(data.recent?.length));
     const phase = project ? projectState() : '';
 
-    const pendingCount = (data.pending?.length || 0) + (project?.proposals?.length || 0);
-    ui('alert').hidden = !pendingCount || creating || !project;
+    const scopedPending = isStandaloneNode && standalone?.nodeId
+      ? (data.pending || []).filter(p => p.channel === standalone.nodeId)
+      : (data.pending || []);
+    const pendingCount = scopedPending.length + (isStandaloneNode ? 0 : (project?.proposals?.length || 0));
+    ui('alert').hidden = Boolean(isStandaloneNode) || !pendingCount || creating || !project;
     if (pendingCount) set('alert', `待处理 ${pendingCount}`);
     syncReadOnly();
 
@@ -1374,30 +1416,31 @@ window.mountBlueprint = function (api) {
       }
     }
 
-    if (isStandaloneNode && standalone?.nodeId && find(standalone.nodeId)) {
-      selected = standalone.nodeId;
-    }
-    if (!find(selected)) { selected = null; tab = 'chat'; }
-    if (firstRun && !selected && !creating && nodes().length === 1) {
-      selected = nodes()[0].id;
-      tab = 'chat';
-    }
-    if (data.pending.length && !selected && !creating && data.pending[0].id !== lastRequest) {
-      lastRequest = data.pending[0].id;
-      selected = data.pending[0].channel;
-      tab = 'chat';
-    } else if (!data.pending.length) {
-      lastRequest = '';
+    if (isStandaloneNode && standalone?.nodeId) {
+      selected = find(standalone.nodeId) ? standalone.nodeId : null;
+    } else {
+      if (!find(selected)) { selected = null; tab = 'chat'; }
+      if (firstRun && !selected && !creating && nodes().length === 1) {
+        selected = nodes()[0].id;
+        tab = 'chat';
+      }
+      if (data.pending.length && !selected && !creating && data.pending[0].id !== lastRequest) {
+        lastRequest = data.pending[0].id;
+        selected = data.pending[0].channel;
+        tab = 'chat';
+      } else if (!data.pending.length) {
+        lastRequest = '';
+      }
     }
 
     if (switched) {
-      const home = creating;
+      const home = !standalone && creating;
       ui('home').hidden = !home;
       ui('project').hidden = home;
-      ui('new').hidden = home;
+      ui('new').hidden = Boolean(standalone) || home;
       if (ui('proj-tools')) ui('proj-tools').hidden = home;
       ui('back').hidden = false;
-      ui('recent').hidden = false;
+      ui('recent').hidden = Boolean(standalone);
       const label = home ? `最近的蓝图 (${state?.recent?.length || 0})` : (project.title || fmt(project.goal));
       set('recent-label', label);
       ui('recent').title = label;
@@ -1447,12 +1490,15 @@ window.mountBlueprint = function (api) {
     ui('stop-all').hidden = !isRun;
     if (ui('save-skill')) ui('save-skill').hidden = nodes().length === 0;
 
-    const blocked = nodes().find(n => n.state === 'error');
+    const selfNode = isStandaloneNode && standalone?.nodeId ? find(standalone.nodeId) : null;
+    const blocked = isStandaloneNode ? (selfNode?.state === 'error' ? selfNode : null) : nodes().find(n => n.state === 'error');
     const hint = data.storageError || (!data.rootAvailable
       ? '当前绑定的本地文件夹不存在或无法访问。'
-      : hasProposals || project.review
-        ? '请核对画布上的虚线待定节点，点击右上角「确认分工并执行」。'
-        : blocked ? `${displayNameOf(blocked)} 失败，可单击该节点在对话中重试或补充说明。` : '');
+      : isStandaloneNode
+        ? (blocked ? `${displayNameOf(blocked)} 执行失败，可在下方对话中重试或补充说明。` : '')
+        : (hasProposals || project.review
+          ? '请核对画布上的虚线待定节点，点击右上角「确认分工并执行」。'
+          : blocked ? `${displayNameOf(blocked)} 失败，可单击该节点在对话中重试或补充说明。` : ''));
     set('hint', hint);
     ui('hint').hidden = !hint;
 

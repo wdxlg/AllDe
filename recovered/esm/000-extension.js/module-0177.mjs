@@ -4174,7 +4174,9 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     // AllDe: 「权限」按钮——只读模式把本轮工具收窄为只读工具（与 Plan 模式相同的任务卡/只读记忆工具保留）；
     // MCP 工具按服务器/工具设置为禁止的不下发，只读模式下未单独设为允许/询问的 MCP 工具也不下发。工作台调用时仍会再按设置审批一次。
     const rawOcPermission = ocChatPermissionSettings(chatTaskOwnerId);
-    const ocPermission = bpTurn?.readOnly ? { ...rawOcPermission, mode: "readonly" } : rawOcPermission;
+    const ocPermission = bpTurn
+      ? (bpTurn.readOnly ? { ...rawOcPermission, mode: "readonly" } : (rawOcPermission.mode === "readonly" ? { ...rawOcPermission, mode: bpTurn.permissionMode || "ask" } : rawOcPermission))
+      : rawOcPermission;
     const ocFbStripToolRe = ocIsFloatBallTemp
       ? /^(?:set_todos|update_plan|report_progress|progress_widget|allde_update_goal|handoff|start|edit_context|bridge_(?:memory_\w+|search_sessions|get_effective_rules|acknowledge_rules|get_tool_gates|\w*collaboration|\w*team|\w*employees?|create_task|claim_task|update_task|checkpoint_task|resume_task|review_task|integrate_task|read_task_result|get_execution|send_message|list_messages|wait_messages|ack_message|delegate_task|read_artifact)|work_\w+|(?:workflow|automation)_\w+)$/
       : null;

@@ -286,6 +286,10 @@ body:is(.vscode-light,.vscode-high-contrast-light) .bp-resizer:hover:not(.is-dra
 .bp-note-meta { display:flex; align-items:center; justify-content:space-between; font-size:11px; color:var(--wk-muted); }
 .bp-text { white-space:pre-wrap; line-height:1.55; }
 .bp-tool { font-family:var(--vscode-editor-font-family,monospace); font-size:var(--wk-fs-sm); }
+.bp-tool-row { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:2px 0; }
+.bp-tool-row > p { margin:0; min-width:0; flex:1; }
+#bp-ro-badge { color:var(--wk-muted); gap:3px; }
+#bp-ro-badge:hover:not(:disabled) { color:var(--wk-fg); }
 #bp-dialog { width:min(460px,94vw); max-height:90vh; overflow:auto; padding:0; color:var(--wk-fg); background:var(--wk-raised); border:1px solid var(--vscode-contrastBorder,var(--wk-border-strong)); border-radius:12px; box-shadow:0 14px 36px var(--vscode-widget-shadow, rgba(0,0,0,.32)); }
 @media (min-width:960px) {
   body:has(#bp-project:not([hidden]) #bp-detail:not([hidden])) #bp-dialog[open] {
