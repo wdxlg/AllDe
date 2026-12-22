@@ -70,7 +70,7 @@ html.oc-web body.oc-web .monaco-workbench:not(.web):not(.mac) .part.titlebar .ti
 }
 .oc-ws-desk-btn:hover:not(:disabled) { background: var(--vscode-button-secondaryHoverBackground, #3c3c3c); }
 .oc-ws-desk-btn:disabled { opacity: .45; cursor: default; }
-.oc-ws-desk-btn.on { background: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 24%, var(--vscode-button-secondaryBackground, #313131)); border-color: var(--vscode-focusBorder, #0078d4); color: #fff; }
+.oc-ws-desk-btn.on { background: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 24%, var(--vscode-button-secondaryBackground, #313131)); border-color: var(--vscode-focusBorder, #0078d4); color: var(--vscode-foreground, #fff); }
 .oc-ws-desk-btn.primary { background: var(--vscode-button-background, #0078d4); border-color: var(--vscode-button-background, #0078d4); color: var(--vscode-button-foreground, #fff); }
 .oc-ws-desk-btn.primary:hover:not(:disabled) { background: var(--vscode-button-hoverBackground, #026ec1); }
 .oc-ws-desk-keys {
@@ -86,7 +86,7 @@ html.oc-web body.oc-web .monaco-workbench:not(.web):not(.mac) .part.titlebar .ti
 	background: var(--vscode-button-secondaryBackground, #313131); color: var(--vscode-foreground, #ccc);
 }
 .oc-ws-desk-chip:hover { border-color: var(--vscode-focusBorder, #0078d4); }
-.oc-ws-desk-chip.on { background: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 28%, #313131); border-color: var(--vscode-focusBorder, #0078d4); color: #fff; }
+.oc-ws-desk-chip.on { background: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 28%, var(--vscode-button-secondaryBackground, #313131)); border-color: var(--vscode-focusBorder, #0078d4); color: var(--vscode-foreground, #fff); }
 .oc-ws-desk-stage {
 	flex: 1 1 auto; min-height: 0; position: relative; overflow: auto; display: flex; align-items: center; justify-content: center;
 	background: #0c0d0f; outline: none; user-select: none;
@@ -106,7 +106,7 @@ html.oc-web body.oc-web .monaco-workbench:not(.web):not(.mac) .part.titlebar .ti
 @keyframes oc-ws-desk-rip { 0% { transform: scale(.45); opacity: 1; } 100% { transform: scale(1.65); opacity: 0; } }
 .oc-ws-desk-ov {
 	position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
-	padding: 20px; text-align: center; background: rgba(12, 13, 15, .78); color: var(--vscode-foreground, #ccc);
+	padding: 20px; text-align: center; background: color-mix(in srgb, var(--vscode-editor-background, #0c0d0f) 86%, transparent); color: var(--vscode-foreground, #ccc);
 }
 .oc-ws-desk-ov.hidden { display: none !important; }
 .oc-ws-desk-dock {

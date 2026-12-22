@@ -56,8 +56,8 @@ function createArenaViewerIcon(notification, ownerDoc) {
     const hasPct = typeof st.total === "number" && st.total > 0 && typeof st.worked === "number";
     const circ = 2 * Math.PI * 6.5;
     if (!hasPct) svg.classList.add("is-spinning");
-    add("circle", { cx: 8, cy: 8, r: 6.5, fill: "none", stroke: "#40424a", "stroke-width": 2 });
-    const arcAttrs = { cx: 8, cy: 8, r: 6.5, fill: "none", stroke: "#60aaff", "stroke-width": 2, "stroke-linecap": "round", class: "arena-nc-ring-arc" };
+    add("circle", { cx: 8, cy: 8, r: 6.5, fill: "none", "stroke-width": 2, class: "arena-nc-ring-track" });
+    const arcAttrs = { cx: 8, cy: 8, r: 6.5, fill: "none", "stroke-width": 2, "stroke-linecap": "round", class: "arena-nc-ring-arc" };
     if (hasPct) {
       const pct = Math.max(0.02, Math.min(1, st.worked / st.total));
       arcAttrs["stroke-dasharray"] = `${(circ * pct).toFixed(2)} ${circ.toFixed(2)}`;
@@ -80,19 +80,19 @@ function createArenaViewerIcon(notification, ownerDoc) {
     else if (!hasActs && ARENA_NC_WARN_RE.test(clean)) kind = "warning";
   }
   if (kind === "success") {
-    add("circle", { cx: 8, cy: 8, r: 8, fill: "#54d686" });
-    add("path", { d: "M4.5 8.3L7.0 10.85L11.65 5.45", fill: "none", stroke: "#242529", "stroke-width": 1.85, "stroke-linecap": "round", "stroke-linejoin": "round" });
+    add("circle", { cx: 8, cy: 8, r: 8, class: "arena-icon-badge-bg kind-success" });
+    add("path", { d: "M4.5 8.3L7.0 10.85L11.65 5.45", fill: "none", "stroke-width": 1.85, "stroke-linecap": "round", "stroke-linejoin": "round", class: "arena-icon-badge-glyph-stroke" });
   } else if (kind === "error") {
-    add("circle", { cx: 8, cy: 8, r: 8, fill: "#ff636e" });
-    add("path", { d: "M5.35 5.35L10.65 10.65M10.65 5.35L5.35 10.65", fill: "none", stroke: "#242529", "stroke-width": 1.85, "stroke-linecap": "round" });
+    add("circle", { cx: 8, cy: 8, r: 8, class: "arena-icon-badge-bg kind-error" });
+    add("path", { d: "M5.35 5.35L10.65 10.65M10.65 5.35L5.35 10.65", fill: "none", "stroke-width": 1.85, "stroke-linecap": "round", class: "arena-icon-badge-glyph-stroke" });
   } else if (kind === "warning") {
-    add("circle", { cx: 8, cy: 8, r: 8, fill: "#ffbe3c" });
-    add("path", { d: "M8 4.35L8 8.75", fill: "none", stroke: "#242529", "stroke-width": 1.9, "stroke-linecap": "round" });
-    add("circle", { cx: 8, cy: 11.55, r: 1.08, fill: "#242529" });
+    add("circle", { cx: 8, cy: 8, r: 8, class: "arena-icon-badge-bg kind-warning" });
+    add("path", { d: "M8 4.35L8 8.75", fill: "none", "stroke-width": 1.9, "stroke-linecap": "round", class: "arena-icon-badge-glyph-stroke" });
+    add("circle", { cx: 8, cy: 11.55, r: 1.08, class: "arena-icon-badge-glyph-fill" });
   } else {
-    add("circle", { cx: 8, cy: 8, r: 8, fill: "#60aaff" });
-    add("circle", { cx: 8, cy: 4.65, r: 1.08, fill: "#242529" });
-    add("path", { d: "M8 7.45L8 11.65", fill: "none", stroke: "#242529", "stroke-width": 1.85, "stroke-linecap": "round" });
+    add("circle", { cx: 8, cy: 8, r: 8, class: "arena-icon-badge-bg kind-info" });
+    add("circle", { cx: 8, cy: 4.65, r: 1.08, class: "arena-icon-badge-glyph-fill" });
+    add("path", { d: "M8 7.45L8 11.65", fill: "none", "stroke-width": 1.85, "stroke-linecap": "round", class: "arena-icon-badge-glyph-stroke" });
   }
   return svg;
 }

@@ -904,7 +904,7 @@ function installOcRichArtifactStyle(doc) {
     ".oc-art-html-card.is-collapsed .oc-art-html-head { border-bottom-color: transparent; }",
     ".oc-art-html-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 6px rgba(34,197,94,0.6); }",
     ".oc-art-html-actions { flex: none; display: inline-flex; align-items: center; gap: 2px; opacity: 1; }",
-    ".oc-art-html-stage { position: relative; width: 100%; height: 320px; background: #141417; overflow: hidden; }",
+    ".oc-art-html-stage { position: relative; width: 100%; height: 320px; background: var(--vscode-editor-background, #141417); overflow: hidden; }",
     ".oc-art-html-card.is-collapsed .oc-art-html-stage { display: none !important; }",
     ".oc-art-html-stage iframe, .oc-art-html-stage .webview { position: relative !important; z-index: 1 !important; display: block !important; width: 100% !important; height: 100% !important; border: 0 !important; }",
     ".oc-art-html-placeholder { position: absolute; inset: 0; z-index: 2; background: var(--vscode-editor-background, #141417); display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 12px; color: var(--vscode-descriptionForeground); pointer-events: none; }",

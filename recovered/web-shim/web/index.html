@@ -10,22 +10,24 @@
 		<link rel="modulepreload" href="__WB_JS_URL__" fetchpriority="high">
 		<link rel="stylesheet" href="__WB_CSS_URL__">
 		<!-- __OC_PRELOAD__ -->
-		<style>html, body { background: #1f1f1f; margin: 0; height: 100%; overflow: hidden; }
+		<style>:root { color-scheme: dark light; --oc-sp-bg: #191d27; --oc-sp-fg: #e4e8ef; --oc-sp-strong: #f2f5fa; --oc-sp-muted: #959eae; --oc-sp-btn-bg: #202532; --oc-sp-btn-hover: #272d3d; --oc-sp-line: rgba(255,255,255,.12); --oc-sp-line-hover: rgba(255,255,255,.2); --oc-sp-accent: #52b2dc; }
+@media (prefers-color-scheme: light) { :root { --oc-sp-bg: #f6f8fc; --oc-sp-fg: #191d24; --oc-sp-strong: #11141a; --oc-sp-muted: #5e6675; --oc-sp-btn-bg: #ffffff; --oc-sp-btn-hover: #eef2f8; --oc-sp-line: rgba(0,0,0,.12); --oc-sp-line-hover: rgba(0,0,0,.22); --oc-sp-accent: #0067c0; } }
+html, body { background: var(--oc-sp-bg); margin: 0; height: 100%; overflow: hidden; }
 #oc-boot-splash {
 	position: fixed; inset: 0; z-index: 99999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
-	background: #1f1f1f;
-	color: #cccccc; font: 13px/1.45 "Segoe UI Variable Text", "Segoe UI", "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif; transition: opacity .15s ease;
+	background: var(--oc-sp-bg);
+	color: var(--oc-sp-fg); font: 13px/1.45 "Segoe UI Variable Text", "Segoe UI", "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif; transition: opacity .15s ease;
 }
 #oc-boot-splash.done { opacity: 0; pointer-events: none; }
 #oc-boot-splash .brand-mark { display: flex; align-items: center; gap: 8px; }
 #oc-boot-splash .brand-mark img { width: 20px; height: 20px; border-radius: 4px; }
-#oc-boot-splash .brand-mark span { font-size: 14px; font-weight: 600; color: #e5e5e5; }
-#oc-boot-splash .message { max-width: 85vw; overflow-wrap: anywhere; color: #8c8c8c; font-size: 12.5px; }
-#oc-boot-splash a, #oc-boot-splash button { font: inherit; color: #e5e5e5; background: #252526; border: 1px solid rgba(255,255,255,.12); border-radius: 6px; padding: 5px 12px; cursor: pointer; text-decoration: none; }
-#oc-boot-splash a:hover, #oc-boot-splash button:hover { background: #2d2d30; border-color: rgba(255,255,255,.2); }
+#oc-boot-splash .brand-mark span { font-size: 14px; font-weight: 600; color: var(--oc-sp-strong); }
+#oc-boot-splash .message { max-width: 85vw; overflow-wrap: anywhere; color: var(--oc-sp-muted); font-size: 12.5px; }
+#oc-boot-splash a, #oc-boot-splash button { font: inherit; color: var(--oc-sp-strong); background: var(--oc-sp-btn-bg); border: 1px solid var(--oc-sp-line); border-radius: 6px; padding: 5px 12px; cursor: pointer; text-decoration: none; }
+#oc-boot-splash a:hover, #oc-boot-splash button:hover { background: var(--oc-sp-btn-hover); border-color: var(--oc-sp-line-hover); }
 #oc-boot-splash.failed .sp, #oc-boot-splash:not(.failed):not(.slow) .recovery { display: none; }
 #oc-boot-splash .recovery { display: flex; gap: 8px; margin-top: 2px; }
-#oc-boot-splash .sp { width: 22px; height: 22px; border-radius: 50%; border: 2px solid rgba(255,255,255,.12); border-top-color: #48a0c7; animation: ocspin .75s linear infinite; }
+#oc-boot-splash .sp { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--oc-sp-line); border-top-color: var(--oc-sp-accent); animation: ocspin .75s linear infinite; }
 @keyframes ocspin { to { transform: rotate(360deg); } }</style>
 		<!-- __OC_BOOT_CONFIG__ -->
 	</head>

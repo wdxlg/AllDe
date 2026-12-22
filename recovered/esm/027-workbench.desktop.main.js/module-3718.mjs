@@ -164,15 +164,14 @@ function renderArenaIcon(iconHost, kind, fraction) {
       cy: "8",
       r: String(RING_RADIUS),
       fill: "none",
-      stroke: "#40424a",
-      "stroke-width": "2"
+      "stroke-width": "2",
+      class: "arena-toast-ring-track"
     }));
     const arcAttrs = {
       cx: "8",
       cy: "8",
       r: String(RING_RADIUS),
       fill: "none",
-      stroke: "#60aaff",
       "stroke-width": "2",
       "stroke-linecap": "round",
       class: "arena-toast-ring-arc"
@@ -188,66 +187,59 @@ function renderArenaIcon(iconHost, kind, fraction) {
     return;
   }
 
-  let badgeColor = "#60aaff";
-  if (kind === "success") {
-    badgeColor = "#54d686";
-  } else if (kind === "warning") {
-    badgeColor = "#ffbe3c";
-  } else if (kind === "error") {
-    badgeColor = "#ff636e";
-  }
+  const badgeKind = kind === "success" || kind === "warning" || kind === "error" ? kind : "info";
 
   svg.appendChild(createSvgNode("circle", {
     cx: "8",
     cy: "8",
     r: "8",
-    fill: badgeColor
+    class: `arena-icon-badge-bg kind-${badgeKind}`
   }));
 
   if (kind === "success") {
     svg.appendChild(createSvgNode("path", {
       d: "M4.5 8.3L7.0 10.85L11.65 5.45",
       fill: "none",
-      stroke: "#242529",
       "stroke-width": "1.85",
       "stroke-linecap": "round",
-      "stroke-linejoin": "round"
+      "stroke-linejoin": "round",
+      class: "arena-icon-badge-glyph-stroke"
     }));
   } else if (kind === "error") {
     svg.appendChild(createSvgNode("path", {
       d: "M5.35 5.35L10.65 10.65M10.65 5.35L5.35 10.65",
       fill: "none",
-      stroke: "#242529",
       "stroke-width": "1.85",
-      "stroke-linecap": "round"
+      "stroke-linecap": "round",
+      class: "arena-icon-badge-glyph-stroke"
     }));
   } else if (kind === "warning") {
     svg.appendChild(createSvgNode("path", {
       d: "M8 4.35L8 8.75",
       fill: "none",
-      stroke: "#242529",
       "stroke-width": "1.9",
-      "stroke-linecap": "round"
+      "stroke-linecap": "round",
+      class: "arena-icon-badge-glyph-stroke"
     }));
     svg.appendChild(createSvgNode("circle", {
       cx: "8",
       cy: "11.55",
       r: "1.08",
-      fill: "#242529"
+      class: "arena-icon-badge-glyph-fill"
     }));
   } else {
     svg.appendChild(createSvgNode("circle", {
       cx: "8",
       cy: "4.65",
       r: "1.08",
-      fill: "#242529"
+      class: "arena-icon-badge-glyph-fill"
     }));
     svg.appendChild(createSvgNode("path", {
       d: "M8 7.45L8 11.65",
       fill: "none",
-      stroke: "#242529",
       "stroke-width": "1.85",
-      "stroke-linecap": "round"
+      "stroke-linecap": "round",
+      class: "arena-icon-badge-glyph-stroke"
     }));
   }
 

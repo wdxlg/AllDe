@@ -901,23 +901,47 @@ function loginPage(res, msg, status = 200) {
 <link rel="icon" href="/favicon.ico" type="image/x-icon">
 <style>
 :root{
-  --bg:#1f1f1f;
-  --surface:#252526;
-  --input-bg:#1b1b1c;
-  --input-focus:#181819;
-  --fg:#cccccc;
-  --fg-strong:#e5e5e5;
-  --muted:#8c8c8c;
-  --faint:#6b6b6b;
+  color-scheme:dark light;
+  --bg:#191d27;
+  --surface:#141720;
+  --input-bg:#1e222e;
+  --input-focus:#191d27;
+  --fg:#e4e8ef;
+  --fg-strong:#f2f5fa;
+  --muted:#959eae;
+  --faint:#6e7787;
   --line:rgba(255,255,255,.08);
   --line-hover:rgba(255,255,255,.16);
-  --accent:#48a0c7;
+  --accent:#52b2dc;
   --btn-bg:#297aa0;
-  --btn-hover:#2f87b0;
+  --btn-hover:#318cb6;
   --ok:#73c991;
-  --err:#f14c4c;
+  --err:#f48771;
+  --card-shadow:0 8px 28px rgba(0,0,0,.35);
+  --tag-bg:rgba(255,255,255,.045);
   --font:"Segoe UI Variable Text","Segoe UI","HarmonyOS Sans SC","PingFang SC","Microsoft YaHei UI",system-ui,sans-serif;
   --mono:"Cascadia Code","Cascadia Mono",Consolas,"Courier New",monospace;
+}
+@media (prefers-color-scheme: light){
+  :root{
+    --bg:#e6ecf5;
+    --surface:#ffffff;
+    --input-bg:#f6f8fc;
+    --input-focus:#ffffff;
+    --fg:#191d24;
+    --fg-strong:#11141a;
+    --muted:#5e6675;
+    --faint:#858d9d;
+    --line:rgba(0,0,0,.09);
+    --line-hover:rgba(0,0,0,.18);
+    --accent:#0067c0;
+    --btn-bg:#0067c0;
+    --btn-hover:#005ba8;
+    --ok:#2e8b57;
+    --err:#c42b1c;
+    --card-shadow:0 10px 30px rgba(15,28,52,.10);
+    --tag-bg:rgba(0,0,0,.04);
+  }
 }
 *,*::before,*::after{box-sizing:border-box}
 html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font:13px/1.45 var(--font);-webkit-font-smoothing:antialiased}
@@ -927,7 +951,7 @@ body{display:flex;align-items:center;justify-content:center;padding:24px}
   background:var(--surface);
   border:1px solid var(--line);
   border-radius:10px;
-  box-shadow:0 8px 28px rgba(0,0,0,.35);
+  box-shadow:var(--card-shadow);
   overflow:hidden;
 }
 .head{
@@ -940,7 +964,7 @@ body{display:flex;align-items:center;justify-content:center;padding:24px}
 .brand-name{font-size:14px;font-weight:600;color:var(--fg-strong);letter-spacing:-.01em}
 .brand-tag{
   font-size:11px;color:var(--muted);padding:1px 7px;border-radius:4px;
-  background:rgba(255,255,255,.045);border:1px solid var(--line);
+  background:var(--tag-bg);border:1px solid var(--line);
 }
 .host-pill{
   display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:165px;

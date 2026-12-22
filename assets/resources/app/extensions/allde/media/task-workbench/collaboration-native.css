@@ -1588,8 +1588,11 @@ html body.tc-body.oc-rd #page-members .tc-avatar-chip.tc-avatar-big::after {
   border-radius: 50%;
   background: var(--ad-bg-2, var(--vscode-editorWidget-background, #252526)) url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="%23cccccc" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5.2h2l1.1-1.6h4.8l1.1 1.6h2a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z"/><circle cx="8" cy="8.9" r="2.2"/></svg>') center / 12px 12px no-repeat;
   border: 1px solid var(--ad-surface-stroke, rgba(255, 255, 255, 0.14));
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 1px 4px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.28));
   pointer-events: none;
+}
+html body.tc-body.oc-rd:is(.vscode-light, .vscode-high-contrast-light) #page-members .tc-avatar-chip.tc-avatar-big::after {
+  background-image: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="%23575f6e" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5.2h2l1.1-1.6h4.8l1.1 1.6h2a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z"/><circle cx="8" cy="8.9" r="2.2"/></svg>');
 }
 html body.tc-body.oc-rd #page-members .tc-avatar-chip.tc-avatar-big:hover {
   box-shadow: 0 0 0 2px var(--ad-accent, var(--vscode-focusBorder));

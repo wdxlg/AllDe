@@ -561,7 +561,7 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
           const raw = await this.fileService.readFile(uri);
           let text = raw.value.toString();
           if (/\.svg$/i.test(uri.path)) {
-            text = `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:#141417}svg{width:100%;height:100%;max-width:100%;max-height:100%}</style></head><body>${text}</body></html>`;
+            text = `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:var(--vscode-editor-background,transparent)}svg{width:100%;height:100%;max-width:100%;max-height:100%}</style></head><body>${text}</body></html>`;
           }
           return { html: ocInjectHtmlBase(text, asWebviewUri(dirUri).toString(true)) };
         },

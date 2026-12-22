@@ -682,3 +682,76 @@ test("all AllDe voice surfaces unify onto local Voice Engine v2 with v2 upgrade,
   assert.match(webRemote, /qSource === "system" && hasLoop/, "web-remote ASR must allow empty audio payload in system-only mode");
   assert.match(seeNowAsr, /ALLDE_VOICE_ENGINE_V2/, "see-now/asr.js must verify v2 engine and HARK_ASR_HOME matching FloatBall");
 });
+
+test("Arena notifications, web-remote toasts, file preview, floatball, collaboration, and web-shim follow active light/dark themes", () => {
+  for (const rel of [
+    "assets/resources/app/out/vs/workbench/workbench.desktop.main.css",
+    "assets/resources/app/out/vs/sessions/sessions.desktop.main.css"
+  ]) {
+    const css = read(rel);
+    const m = css.match(/\/\* allde-arena-notifications-begin \*\/[\s\S]*?\/\* allde-arena-notifications-end \*\//);
+    assert.ok(m, `${rel} must contain allde-arena-notifications block`);
+    const block = m[0];
+    assert.match(block, /--vscode-notifications-background/, `${rel} Arena notifications must use --vscode-notifications-background`);
+    assert.match(block, /--vscode-notifications-foreground/, `${rel} Arena notifications must use --vscode-notifications-foreground`);
+    assert.match(block, /--vscode-notificationCenterHeader-background/, `${rel} Arena notification center header must use --vscode-notificationCenterHeader-background`);
+    assert.match(block, /--vscode-progressBar-background/, `${rel} Arena notification progress must use --vscode-progressBar-background`);
+    assert.doesNotMatch(block, /rgba\(\s*(?:30,\s*31,\s*35|36,\s*37,\s*41|45,\s*47,\s*53)/, `${rel} Arena notifications must not hardcode dark slate backgrounds`);
+    assert.doesNotMatch(block, /#(?:f2f2f4|a8aab2|40424a|dcebff)\b/i, `${rel} Arena notifications must not hardcode dark-only text/track hex colors`);
+  }
+
+  for (const rel of [
+    "recovered/esm/027-workbench.desktop.main.js/module-3460.mjs",
+    "recovered/esm/027-workbench.desktop.main.js/module-3718.mjs",
+    "recovered/esm/018-sessions.desktop.main.js/module-3454.mjs",
+    "recovered/esm/018-sessions.desktop.main.js/module-3460.mjs"
+  ]) {
+    const src = read(rel);
+    assert.doesNotMatch(src, /#(?:40424a|242529)\b/i, `${rel} notification SVG icons must use theme CSS classes instead of hardcoded dark hex`);
+    assert.match(src, /arena-icon-badge-bg/, `${rel} must apply theme-aware arena-icon-badge-bg class`);
+  }
+
+  const wrCss = read("recovered/web-remote-ui/app.css");
+  assert.doesNotMatch(wrCss, /\.oc-at-pill\{[^}]*rgba\(36,37,41/, "web-remote .oc-at-pill must not hardcode dark background");
+  assert.doesNotMatch(wrCss, /\.oc-at-tx\{[^}]*#f2f2f4/i, "web-remote .oc-at-tx must not hardcode light-on-dark text color");
+  assert.match(wrCss, /\.oc-at-pill\{[^}]*--vscode-notifications-background/, "web-remote .oc-at-pill must derive background from --vscode-notifications-background");
+
+  for (const rel of [
+    "recovered/web-remote-ui/app.js",
+    "recovered/standalone/resources/app/extensions/allde/media/floatball/panel.js"
+  ]) {
+    const src = read(rel);
+    assert.doesNotMatch(src, /stroke:"#40424a"|stroke:"#242529"|fill:"#242529"/, `${rel} __ocArenaToast SVG must use theme CSS variables`);
+  }
+
+  for (const rel of [
+    "recovered/esm/027-workbench.desktop.main.js/allde-file-preview.mjs",
+    "recovered/esm/018-sessions.desktop.main.js/allde-file-preview.mjs"
+  ]) {
+    const src = read(rel);
+    assert.match(src, /body:has\(\.monaco-workbench\.vs,\s*\.monaco-workbench\.hc-light\)\s*\.oc-hl-kw/, `${rel} code preview must provide light-theme syntax colors`);
+    assert.doesNotMatch(src, /background-color:#161618;/, `${rel} media preview backdrop must use --vscode-editor-background`);
+    assert.doesNotMatch(src, /html,body\{margin:0;background:#323639;/, `${rel} PDF preview must follow --vscode-editor-background`);
+  }
+
+  for (const rel of [
+    "recovered/esm/027-workbench.desktop.main.js/module-2259.mjs",
+    "recovered/esm/018-sessions.desktop.main.js/module-2234.mjs"
+  ]) {
+    assert.doesNotMatch(read(rel), /\.oc-art-html-stage\s*\{[^}]*background:\s*#141417;/, `${rel} .oc-art-html-stage must use --vscode-editor-background`);
+  }
+
+  const fbCss = read("assets/resources/app/extensions/allde/media/floatball/panel.css");
+  assert.doesNotMatch(fbCss, /\.fb-tip\s*\{[\s\S]*?#0b0d12/, "floatball .fb-tip must not mix hardcoded dark #0b0d12");
+  assert.match(fbCss, /body\.light \.lv-pill\.hearing/, "floatball .lv-pill must provide readable light-theme status colors");
+
+  const collabCss = read("assets/resources/app/extensions/allde/media/task-workbench/collaboration-native.css");
+  assert.match(collabCss, /body\.tc-body\.oc-rd:is\(\.vscode-light,\s*\.vscode-high-contrast-light\)\s*#page-members \.tc-avatar-chip\.tc-avatar-big::after/, "collaboration avatar camera badge must adapt stroke in light theme");
+
+  const webShimCss = read("recovered/web-shim/overlay/web.css");
+  assert.doesNotMatch(webShimCss, /\.oc-ws-desk-ov\s*\{[\s\S]*?background:\s*rgba\(12,\s*13,\s*15/, "web-shim .oc-ws-desk-ov must not render dark foreground on hardcoded dark overlay");
+  assert.match(webShimCss, /\.oc-ws-desk-chip\.on\s*\{[^}]*--vscode-button-secondaryBackground/, "web-shim .oc-ws-desk-chip.on must use theme secondary background");
+  assert.doesNotMatch(webShimCss, /\.oc-ws-desk-chip\.on\s*\{[^}]*28%,\s*#313131/, "web-shim .oc-ws-desk-chip.on must not mix directly with hardcoded #313131");
+  assert.match(read("recovered/web-shim/web/index.html"), /@media\s*\(prefers-color-scheme:\s*light\)/, "web-shim boot splash must adapt to light color scheme");
+  assert.match(read("recovered/web-shim/server.cjs"), /@media\s*\(prefers-color-scheme:\s*light\)/, "web-shim login page must adapt to light color scheme");
+});

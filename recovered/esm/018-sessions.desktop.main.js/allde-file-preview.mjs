@@ -784,22 +784,23 @@ function ocFpEnsureStyle(doc) {
 .oc-fp-head button:focus-visible{outline:1px solid var(--ad-line-hover,rgba(255,255,255,.18));outline-offset:-1px}
 .oc-fp-counter{font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums;padding:0 6px;color:var(--vscode-foreground)}
 .oc-fp-hint{display:none}
-.oc-fp-side-nav{position:fixed;top:50%;transform:translateY(-50%);z-index:2542;width:44px;height:44px;border-radius:50%;border:1px solid rgba(255,255,255,.18);background:rgba(24,24,28,.76);color:#fff;font-size:22px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 4px 18px rgba(0,0,0,.45);backdrop-filter:blur(8px);transition:background .12s ease,transform .12s ease}
-.oc-fp-side-nav:hover{background:var(--vscode-focusBorder,#0078d4);border-color:transparent;transform:translateY(-50%) scale(1.06)}
+.oc-fp-side-nav{position:fixed;top:50%;transform:translateY(-50%);z-index:2542;width:44px;height:44px;border-radius:50%;border:1px solid var(--vscode-widget-border,color-mix(in srgb,var(--vscode-foreground) 18%,transparent));background:color-mix(in srgb,var(--vscode-editorWidget-background,#18181c) 84%,transparent);color:var(--vscode-foreground,#fff);font-size:22px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 4px 18px var(--vscode-widget-shadow,rgba(0,0,0,.35));backdrop-filter:blur(10px);transition:background .12s ease,color .12s ease,transform .12s ease}
+.oc-fp-side-nav:hover{background:var(--vscode-button-background,#0078d4);color:var(--vscode-button-foreground,#fff);border-color:transparent;transform:translateY(-50%) scale(1.06)}
 .oc-fp-side-nav.prev{left:18px}
 .oc-fp-side-nav.next{right:18px}
 .oc-fp-side-nav.hidden{display:none}
 .oc-fp-icon-btn.hidden{display:none}
 .oc-fp-body{position:relative;flex:1 1 auto;min-height:0;overflow:auto}
 .oc-fp-body iframe,.oc-fp-body webview{width:100%;height:100%;border:0;display:block}
-.oc-fp-panel.oc-fp-media .oc-fp-body{display:flex;align-items:center;justify-content:center;overflow:hidden;background-color:#161618;background-image:linear-gradient(45deg,rgba(255,255,255,.03) 25%,transparent 25%),linear-gradient(-45deg,rgba(255,255,255,.03) 25%,transparent 25%),linear-gradient(45deg,transparent 75%,rgba(255,255,255,.03) 75%),linear-gradient(-45deg,transparent 75%,rgba(255,255,255,.03) 75%);background-size:20px 20px;background-position:0 0,0 10px,10px -10px,-10px 0;cursor:grab}
+.oc-fp-panel.oc-fp-media .oc-fp-body{display:flex;align-items:center;justify-content:center;overflow:hidden;background-color:var(--vscode-editor-background,#161618);background-image:linear-gradient(45deg,color-mix(in srgb,var(--vscode-foreground) 4.5%,transparent) 25%,transparent 25%),linear-gradient(-45deg,color-mix(in srgb,var(--vscode-foreground) 4.5%,transparent) 25%,transparent 25%),linear-gradient(45deg,transparent 75%,color-mix(in srgb,var(--vscode-foreground) 4.5%,transparent) 75%),linear-gradient(-45deg,transparent 75%,color-mix(in srgb,var(--vscode-foreground) 4.5%,transparent) 75%);background-size:20px 20px;background-position:0 0,0 10px,10px -10px,-10px 0;cursor:grab}
 .oc-fp-panel.oc-fp-media .oc-fp-body.dragging{cursor:grabbing}
 .oc-fp-body img.oc-fp-img{display:block;max-width:100%;max-height:100%;object-fit:contain;transform-origin:center center;transition:transform 60ms ease-out;user-select:none;-webkit-user-drag:none}
-.oc-fp-zoom-pill{position:absolute;bottom:12px;right:14px;padding:3px 9px;border-radius:99px;font-size:11px;font-variant-numeric:tabular-nums;background:rgba(20,20,24,.82);color:#ddd;border:1px solid rgba(255,255,255,.15);pointer-events:none}
+.oc-fp-zoom-pill{position:absolute;bottom:12px;right:14px;padding:3px 9px;border-radius:99px;font-size:11px;font-variant-numeric:tabular-nums;background:color-mix(in srgb,var(--vscode-editorWidget-background,#141418) 88%,transparent);color:var(--vscode-foreground,#ddd);border:1px solid var(--vscode-widget-border,color-mix(in srgb,var(--vscode-foreground) 15%,transparent));pointer-events:none}
 .oc-fp-code-wrap{display:grid;grid-template-columns:auto 1fr;margin:0;padding:12px 0;font-family:var(--vscode-editor-font-family,Consolas,monospace);font-size:12.5px;line-height:1.55}
 .oc-fp-gutter{padding:0 12px 0 14px;text-align:right;color:var(--vscode-editorLineNumber-foreground,#6e7681);user-select:none;border-right:1px solid rgba(128,128,128,.16);white-space:pre}
 .oc-fp-code{margin:0;padding:0 16px;white-space:pre;overflow-x:auto;tab-size:4;color:var(--vscode-editor-foreground,#d4d4d4)}
 .oc-hl-kw{color:#569cd6;font-weight:500}.oc-hl-str{color:#ce9178}.oc-hl-cmt{color:#6a9955;font-style:italic}.oc-hl-num{color:#b5cea8}
+body:has(.monaco-workbench.vs, .monaco-workbench.hc-light) .oc-hl-kw{color:#0000ff}body:has(.monaco-workbench.vs, .monaco-workbench.hc-light) .oc-hl-str{color:#a31515}body:has(.monaco-workbench.vs, .monaco-workbench.hc-light) .oc-hl-cmt{color:#008000}body:has(.monaco-workbench.vs, .monaco-workbench.hc-light) .oc-hl-num{color:#098658}
 .oc-fp-table-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 14px;border-bottom:1px solid rgba(128,128,128,.2);background:var(--vscode-sideBar-background,#1f1f22);position:sticky;top:0;z-index:2}
 .oc-fp-table-filter{width:240px;padding:4px 9px;border-radius:6px;border:1px solid var(--vscode-widget-border,rgba(128,128,128,.35));background:var(--vscode-input-background,#2a2a2d);color:var(--vscode-input-foreground,#ccc);font-size:12px;outline:none}
 .oc-fp-table-filter:focus{border-color:var(--vscode-focusBorder,#0078d4)}
@@ -849,7 +850,7 @@ function ocFpWebviewHtml(uri, kind) {
   if (kind === "pdf") {
     const lib = asWebviewUri(URI.joinPath(ocFpPdfjsDir(), "pdf.lib.txt")).toString(true);
     const worker = asWebviewUri(URI.joinPath(ocFpPdfjsDir(), "pdf.worker.txt")).toString(true);
-    return `<!doctype html><html><head><style>html,body{margin:0;background:#323639;color:#ddd;font:13px system-ui,sans-serif}#pages{display:flex;flex-direction:column;align-items:center;gap:12px;padding:14px 0}canvas{background:#fff;box-shadow:0 3px 12px rgba(0,0,0,.45);border-radius:2px}#msg{padding:24px;text-align:center}</style></head><body><div id="msg">正在加载 PDF…</div><div id="pages"></div>${OC_FP_WV_NAV_SCRIPT}<script type="module">
+    return `<!doctype html><html><head><style>html,body{margin:0;background:var(--vscode-editor-background,#323639);color:var(--vscode-foreground,#ddd);font:13px system-ui,sans-serif}#pages{display:flex;flex-direction:column;align-items:center;gap:12px;padding:14px 0}canvas{background:#fff;box-shadow:0 3px 12px rgba(0,0,0,.28);border-radius:4px}#msg{padding:24px;text-align:center}</style></head><body><div id="msg">正在加载 PDF…</div><div id="pages"></div>${OC_FP_WV_NAV_SCRIPT}<script type="module">
 const msg=document.getElementById("msg"),pages=document.getElementById("pages");
 try{
   const blobOf=async(u)=>URL.createObjectURL(new Blob([await (await fetch(u)).text()],{type:"text/javascript"}));

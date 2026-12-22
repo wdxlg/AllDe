@@ -56970,7 +56970,7 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 
 
 /* allde-arena-notifications-begin */
-/* AllDe Arena BrowserToast bottom-left notification system */
+/* AllDe Arena BrowserToast bottom-left notification system (theme-aware) */
 .monaco-workbench > .notifications-toasts.arena-notifications-toasts,
 .modern-ui-notifications-dialogs.monaco-workbench > .notifications-toasts.arena-notifications-toasts {
   position: absolute;
@@ -57028,7 +57028,7 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   visibility: hidden;
   pointer-events: none;
   white-space: nowrap;
-  font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-family: var(--vscode-font-family, "Segoe UI Variable Text", "Segoe WPC", "Segoe UI", "HarmonyOS Sans SC", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif);
   font-size: 12px;
   font-weight: 400;
   line-height: 16px;
@@ -57046,11 +57046,14 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   min-height: 32px;
   height: 32px;
   padding: 0 12px 0 36px;
-  background: rgba(36, 37, 41, 0.96);
-  color: #f2f2f4;
-  border-radius: 4px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(255, 255, 255, 0.07);
-  font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, -apple-system, sans-serif;
+  background: color-mix(in srgb, var(--vscode-notifications-background, var(--vscode-editorWidget-background, #1f2432)) 92%, transparent);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  color: var(--vscode-notifications-foreground, var(--vscode-foreground));
+  border: 1px solid var(--vscode-notificationToast-border, var(--vscode-notifications-border, var(--ad-card-border, color-mix(in srgb, var(--vscode-foreground) 12%, transparent))));
+  border-radius: 10px;
+  box-shadow: var(--ad-shadow-flyout, 0 8px 24px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.28)));
+  font-family: var(--vscode-font-family, "Segoe UI Variable Text", "Segoe WPC", "Segoe UI", "HarmonyOS Sans SC", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif);
   font-size: 12px;
   font-weight: 400;
   line-height: 16px;
@@ -57063,8 +57066,15 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
     width 190ms cubic-bezier(0.215, 0.61, 0.355, 1),
     opacity 180ms ease-out,
     transform 180ms cubic-bezier(0.215, 0.61, 0.355, 1),
-    box-shadow 150ms ease;
+    box-shadow 150ms ease,
+    border-color 140ms ease;
   outline: none;
+}
+.monaco-workbench.hc-black > .notifications-toasts.arena-notifications-toasts .arena-toast-pill,
+.monaco-workbench.hc-light > .notifications-toasts.arena-notifications-toasts .arena-toast-pill {
+  background: var(--vscode-notifications-background, var(--vscode-editorWidget-background));
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 .monaco-workbench > .notifications-toasts.arena-notifications-toasts.top-right .arena-toast-pill {
   transform: translate3d(0, -6px, 0);
@@ -57087,8 +57097,11 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 .monaco-workbench > .notifications-toasts.arena-notifications-toasts .arena-toast-pill.mode-action {
   cursor: default;
 }
+.monaco-workbench > .notifications-toasts.arena-notifications-toasts .arena-toast-pill:hover {
+  border-color: var(--ad-line-hover, color-mix(in srgb, var(--vscode-foreground) 18%, transparent));
+}
 .monaco-workbench > .notifications-toasts.arena-notifications-toasts .arena-toast-pill:focus-visible {
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.34), 0 0 0 1.5px rgba(96, 170, 255, 0.72);
+  box-shadow: var(--ad-shadow-flyout, 0 8px 24px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.28))), 0 0 0 1.5px var(--vscode-focusBorder, var(--ad-line-hover));
 }
 .monaco-workbench > .notifications-toasts.arena-notifications-toasts .arena-toast-pill.mode-progress {
   align-items: stretch;
@@ -57165,14 +57178,14 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   mask-image: none;
 }
 .monaco-workbench > .notifications-toasts.arena-notifications-toasts .arena-toast-text {
-  color: #f2f2f4;
+  color: var(--vscode-notifications-foreground, var(--vscode-foreground));
   line-height: 16px;
 }
 .monaco-workbench > .notifications-toasts.arena-notifications-toasts .arena-toast-source {
-  color: #a8aab2;
+  color: var(--vscode-descriptionForeground);
 }
 .monaco-workbench > .notifications-toasts.arena-notifications-toasts .arena-toast-text a {
-  color: #60aaff;
+  color: var(--vscode-notificationLink-foreground, var(--vscode-textLink-foreground));
   text-decoration: none;
   cursor: pointer;
 }
@@ -57189,7 +57202,7 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   display: none;
 }
 .monaco-workbench > .notifications-toasts.arena-notifications-toasts .arena-toast-pct {
-  color: #f2f2f4;
+  color: var(--vscode-notifications-foreground, var(--vscode-foreground));
   font-size: 12px;
   line-height: 16px;
   font-variant-numeric: tabular-nums;
@@ -57203,10 +57216,10 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 }
 .monaco-workbench > .notifications-toasts.arena-notifications-toasts .arena-toast-btn {
   appearance: none;
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  background: rgba(255, 255, 255, 0.08);
-  color: #f2f2f4;
-  border-radius: 4px;
+  border: 1px solid var(--ad-surface-stroke, color-mix(in srgb, var(--vscode-foreground) 12%, transparent));
+  background: var(--vscode-button-secondaryBackground, color-mix(in srgb, var(--vscode-foreground) 8%, transparent));
+  color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
+  border-radius: 6px;
   height: 21px;
   padding: 0 8px;
   font-family: inherit;
@@ -57214,20 +57227,20 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   line-height: 19px;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 120ms ease, border-color 120ms ease;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 .monaco-workbench > .notifications-toasts.arena-notifications-toasts .arena-toast-btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.15);
-  border-color: rgba(255, 255, 255, 0.18);
+  background: var(--vscode-button-secondaryHoverBackground, color-mix(in srgb, var(--vscode-foreground) 14%, transparent));
+  border-color: var(--ad-line-hover, color-mix(in srgb, var(--vscode-foreground) 18%, transparent));
 }
 .monaco-workbench > .notifications-toasts.arena-notifications-toasts .arena-toast-btn.is-primary {
-  background: rgba(96, 170, 255, 0.20);
-  border-color: rgba(96, 170, 255, 0.36);
-  color: #dcebff;
+  background: var(--vscode-button-background);
+  border-color: transparent;
+  color: var(--vscode-button-foreground);
 }
 .monaco-workbench > .notifications-toasts.arena-notifications-toasts .arena-toast-btn.is-primary:hover:not(:disabled) {
-  background: rgba(96, 170, 255, 0.32);
-  border-color: rgba(96, 170, 255, 0.52);
+  background: var(--vscode-button-hoverBackground, var(--vscode-button-background));
+  border-color: transparent;
 }
 .monaco-workbench > .notifications-toasts.arena-notifications-toasts .arena-toast-btn.is-dropdown {
   padding: 0 5px;
@@ -57240,11 +57253,11 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   appearance: none;
   border: none;
   background: transparent;
-  color: #a8aab2;
+  color: var(--vscode-descriptionForeground);
   width: 18px;
   height: 18px;
   padding: 0;
-  border-radius: 4px;
+  border-radius: 5px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -57253,16 +57266,16 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   transition: background 120ms ease, color 120ms ease;
 }
 .monaco-workbench > .notifications-toasts.arena-notifications-toasts .arena-toast-close:hover {
-  background: rgba(255, 255, 255, 0.12);
-  color: #f2f2f4;
+  background: var(--vscode-toolbar-hoverBackground, color-mix(in srgb, var(--vscode-foreground) 10%, transparent));
+  color: var(--vscode-notifications-foreground, var(--vscode-foreground));
 }
 .monaco-workbench > .notifications-toasts.arena-notifications-toasts .arena-toast-progress-track {
   position: relative;
   width: 100%;
   height: 4px;
   margin-top: auto;
-  background: #40424a;
-  border-radius: 2px;
+  background: color-mix(in srgb, var(--vscode-foreground) 14%, transparent);
+  border-radius: 999px;
   overflow: hidden;
 }
 .monaco-workbench > .notifications-toasts.arena-notifications-toasts .arena-toast-pill.is-multiline .arena-toast-progress-track {
@@ -57270,8 +57283,8 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 }
 .monaco-workbench > .notifications-toasts.arena-notifications-toasts .arena-toast-progress-fill {
   height: 100%;
-  background: #60aaff;
-  border-radius: 2px;
+  background: var(--vscode-progressBar-background, var(--vscode-textLink-foreground, var(--vscode-focusBorder)));
+  border-radius: 999px;
   transition: width 140ms linear;
 }
 .monaco-workbench > .notifications-toasts.arena-notifications-toasts .arena-toast-progress-fill.is-indeterminate {
@@ -57290,7 +57303,7 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   text-overflow: clip;
 }
 .monaco-workbench > .notifications-toasts.arena-notifications-toasts .arena-toast-detail {
-  color: #a8aab2;
+  color: var(--vscode-descriptionForeground);
   font-size: 11px;
   line-height: 15px;
 }
@@ -57301,6 +57314,32 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 .monaco-workbench > .notifications-toasts.arena-notifications-toasts .arena-toast-ring-svg.is-spinning .arena-toast-ring-arc {
   stroke-dasharray: 9.8 40.84;
   animation: arena-toast-ring-sweep 1550ms ease-in-out infinite;
+}
+.monaco-workbench .arena-toast-ring-track,
+.monaco-workbench .arena-nc-ring-track {
+  stroke: color-mix(in srgb, var(--vscode-foreground) 18%, transparent);
+}
+.monaco-workbench .arena-toast-ring-arc,
+.monaco-workbench .arena-nc-ring-arc {
+  stroke: var(--vscode-progressBar-background, var(--vscode-notificationsInfoIcon-foreground, var(--vscode-textLink-foreground)));
+}
+.monaco-workbench .arena-icon-badge-bg.kind-info {
+  fill: var(--vscode-notificationsInfoIcon-foreground, var(--vscode-textLink-foreground));
+}
+.monaco-workbench .arena-icon-badge-bg.kind-success {
+  fill: var(--vscode-testing-iconPassed, #3fb950);
+}
+.monaco-workbench .arena-icon-badge-bg.kind-warning {
+  fill: var(--vscode-notificationsWarningIcon-foreground, var(--vscode-editorWarning-foreground, #cca700));
+}
+.monaco-workbench .arena-icon-badge-bg.kind-error {
+  fill: var(--vscode-notificationsErrorIcon-foreground, var(--vscode-errorForeground, #f14c4c));
+}
+.monaco-workbench .arena-icon-badge-glyph-stroke {
+  stroke: var(--vscode-notifications-background, var(--vscode-editorWidget-background, #ffffff));
+}
+.monaco-workbench .arena-icon-badge-glyph-fill {
+  fill: var(--vscode-notifications-background, var(--vscode-editorWidget-background, #ffffff));
 }
 .monaco-workbench.monaco-reduce-motion > .notifications-toasts.arena-notifications-toasts .arena-toast-pill {
   transition: none !important;
@@ -57324,13 +57363,23 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 }
 .monaco-workbench > .notifications-center.arena-notifications-center,
 .modern-ui-notifications-dialogs.monaco-workbench > .notifications-center.arena-notifications-center {
-  background: rgba(30, 31, 35, 0.98) !important;
-  border: 1px solid rgba(255, 255, 255, 0.08) !important;
-  border-radius: 8px !important;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(0, 0, 0, 0.25) !important;
-  color: #f2f2f4;
-  font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, -apple-system, sans-serif;
+  background: color-mix(in srgb, var(--vscode-notifications-background, var(--vscode-editorWidget-background, #1f2432)) 92%, transparent) !important;
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  border: 1px solid var(--vscode-notificationCenter-border, var(--vscode-notifications-border, var(--ad-card-border, color-mix(in srgb, var(--vscode-foreground) 12%, transparent)))) !important;
+  border-radius: 10px !important;
+  box-shadow: var(--ad-shadow-flyout, 0 12px 32px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.28))) !important;
+  color: var(--vscode-notifications-foreground, var(--vscode-foreground));
+  font-family: var(--vscode-font-family, "Segoe UI Variable Text", "Segoe WPC", "Segoe UI", "HarmonyOS Sans SC", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif);
   overflow: hidden;
+}
+.monaco-workbench.hc-black > .notifications-center.arena-notifications-center,
+.monaco-workbench.hc-light > .notifications-center.arena-notifications-center,
+.modern-ui-notifications-dialogs.monaco-workbench.hc-black > .notifications-center.arena-notifications-center,
+.modern-ui-notifications-dialogs.monaco-workbench.hc-light > .notifications-center.arena-notifications-center {
+  background: var(--vscode-notifications-background, var(--vscode-editorWidget-background)) !important;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 .monaco-workbench > .notifications-center.arena-notifications-center.bottom-left {
   left: 14px !important;
@@ -57343,24 +57392,24 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 .monaco-workbench > .notifications-center.arena-notifications-center > .notifications-center-header {
   height: 32px;
   padding: 0 8px 0 12px;
-  background: transparent !important;
-  color: #a8aab2 !important;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  background: color-mix(in srgb, var(--vscode-notificationCenterHeader-background, var(--vscode-notifications-background, var(--vscode-editorWidget-background))) 88%, transparent) !important;
+  color: var(--vscode-notificationCenterHeader-foreground, var(--vscode-descriptionForeground)) !important;
+  border-bottom: 1px solid var(--vscode-notifications-border, color-mix(in srgb, var(--vscode-foreground) 8%, transparent));
 }
 .monaco-workbench > .notifications-center.arena-notifications-center > .notifications-center-header > .notifications-center-header-title {
   font-size: 11.5px;
   font-weight: 600;
   letter-spacing: 0.02em;
   text-transform: none;
-  color: #a8aab2;
+  color: var(--vscode-notificationCenterHeader-foreground, var(--vscode-descriptionForeground));
 }
 .monaco-workbench > .notifications-center.arena-notifications-center .notifications-center-header-toolbar .action-label {
-  color: #a8aab2 !important;
-  border-radius: 4px;
+  color: var(--vscode-icon-foreground, var(--vscode-descriptionForeground)) !important;
+  border-radius: 5px;
 }
 .monaco-workbench > .notifications-center.arena-notifications-center .notifications-center-header-toolbar .action-label:hover {
-  background: rgba(255, 255, 255, 0.10) !important;
-  color: #f2f2f4 !important;
+  background: var(--vscode-toolbar-hoverBackground, color-mix(in srgb, var(--vscode-foreground) 10%, transparent)) !important;
+  color: var(--vscode-notifications-foreground, var(--vscode-foreground)) !important;
 }
 .monaco-workbench > .notifications-center.arena-notifications-center .notifications-list-container {
   background: transparent !important;
@@ -57370,15 +57419,15 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   border: none !important;
 }
 .monaco-workbench > .notifications-center.arena-notifications-center .notification-list-item {
-  background: rgba(36, 37, 41, 0.96);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06) !important;
-  color: #f2f2f4;
+  background: transparent;
+  border-bottom: 1px solid var(--vscode-notifications-border, color-mix(in srgb, var(--vscode-foreground) 8%, transparent)) !important;
+  color: var(--vscode-notifications-foreground, var(--vscode-foreground));
   padding: 6px 10px 6px 12px;
   transition: background 120ms ease;
 }
 .monaco-workbench > .notifications-center.arena-notifications-center .monaco-list-row:hover .notification-list-item,
 .monaco-workbench > .notifications-center.arena-notifications-center .monaco-list-row.focused .notification-list-item {
-  background: rgba(45, 47, 53, 0.98) !important;
+  background: var(--vscode-list-hoverBackground, color-mix(in srgb, var(--vscode-foreground) 6%, transparent)) !important;
 }
 .monaco-workbench > .notifications-center.arena-notifications-center .notification-list-item-icon.arena-nc-icon {
   display: inline-flex !important;
@@ -57397,37 +57446,43 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   animation: arena-toast-ring-sweep 1550ms ease-in-out infinite;
 }
 .monaco-workbench > .notifications-center.arena-notifications-center .notification-list-item-message {
-  color: #f2f2f4 !important;
+  color: var(--vscode-notifications-foreground, var(--vscode-foreground)) !important;
   font-size: 12px;
 }
 .monaco-workbench > .notifications-center.arena-notifications-center .notification-list-item-message a {
-  color: #60aaff !important;
+  color: var(--vscode-notificationLink-foreground, var(--vscode-textLink-foreground)) !important;
 }
 .monaco-workbench > .notifications-center.arena-notifications-center .notification-list-item-source {
-  color: #a8aab2 !important;
+  color: var(--vscode-descriptionForeground) !important;
   font-size: 11px;
 }
 .monaco-workbench > .notifications-center.arena-notifications-center .notification-list-item-buttons-container .monaco-button {
-  border-radius: 4px !important;
+  border-radius: 6px !important;
   font-size: 11px !important;
   padding: 2px 9px !important;
-  background: rgba(96, 170, 255, 0.22) !important;
-  border: 1px solid rgba(96, 170, 255, 0.38) !important;
-  color: #dcebff !important;
+  background: var(--vscode-button-background) !important;
+  border: 1px solid transparent !important;
+  color: var(--vscode-button-foreground) !important;
+}
+.monaco-workbench > .notifications-center.arena-notifications-center .notification-list-item-buttons-container .monaco-button:hover:not(.disabled) {
+  background: var(--vscode-button-hoverBackground, var(--vscode-button-background)) !important;
 }
 .monaco-workbench > .notifications-center.arena-notifications-center .notification-list-item-buttons-container .monaco-button.secondary {
-  background: rgba(255, 255, 255, 0.08) !important;
-  border-color: rgba(255, 255, 255, 0.12) !important;
-  color: #f2f2f4 !important;
+  background: var(--vscode-button-secondaryBackground, color-mix(in srgb, var(--vscode-foreground) 8%, transparent)) !important;
+  border-color: var(--ad-surface-stroke, color-mix(in srgb, var(--vscode-foreground) 12%, transparent)) !important;
+  color: var(--vscode-button-secondaryForeground, var(--vscode-foreground)) !important;
+}
+.monaco-workbench > .notifications-center.arena-notifications-center .notification-list-item-buttons-container .monaco-button.secondary:hover:not(.disabled) {
+  background: var(--vscode-button-secondaryHoverBackground, color-mix(in srgb, var(--vscode-foreground) 14%, transparent)) !important;
 }
 .monaco-workbench > .notifications-center.arena-notifications-center .monaco-progress-container {
   height: 3px !important;
-  background: #40424a !important;
+  background: color-mix(in srgb, var(--vscode-foreground) 14%, transparent) !important;
 }
 .monaco-workbench > .notifications-center.arena-notifications-center .monaco-progress-container .progress-bit {
   height: 3px !important;
-  background-color: #60aaff !important;
-  border-radius: 2px;
+  background-color: var(--vscode-progressBar-background, var(--vscode-textLink-foreground, var(--vscode-focusBorder))) !important;
+  border-radius: 999px;
 }
 /* allde-arena-notifications-end */
 

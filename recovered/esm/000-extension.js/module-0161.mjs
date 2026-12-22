@@ -3448,7 +3448,7 @@ OC_UI_CSS += `.thm-hd{display:flex;align-items:center;gap:10px;margin:0 0 12px;f
 .thm-card{position:relative;display:flex;flex-direction:column;justify-content:flex-start;gap:8px;text-align:left;padding:10px;border:1px solid var(--ad-line-rest,transparent);border-radius:var(--ad-radius-l,12px);background:var(--bg2);color:var(--vscode-foreground);cursor:pointer;white-space:normal;transition:border-color 80ms ease-out,background-color 80ms ease-out,box-shadow 80ms ease-out}
 .thm-card:hover{border-color:var(--ad-line-hover,rgba(255,255,255,.18));background:var(--hv);transform:none}
 .thm-card.on{border-color:var(--vscode-button-background,var(--vscode-focusBorder));box-shadow:0 0 0 1px color-mix(in srgb,var(--vscode-button-background,var(--vscode-focusBorder)) 45%,transparent);background:color-mix(in srgb,var(--vscode-button-background,var(--vscode-focusBorder)) 10%,var(--bg2))}
-.thm-svg-wrap{width:100%;aspect-ratio:220/92;border-radius:var(--ad-radius-s,6px);overflow:hidden;border:1px solid rgba(128,128,128,.22);flex:none;background:#18181b}
+.thm-svg-wrap{width:100%;aspect-ratio:220/92;border-radius:var(--ad-radius-s,6px);overflow:hidden;border:1px solid rgba(128,128,128,.22);flex:none;background:var(--vscode-editor-background)}
 .thm-svg{display:block;width:100%;height:100%}
 .thm-meta{display:flex;align-items:center;gap:6px;padding-right:22px;min-width:0}
 .thm-name{font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
