@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { withResourceLocks } from './concurrency-runtime.mjs';
-import { CollaborationRuntime, validateCollaborationState, capCollaborationState, COLLAB_HARD_MESSAGES } from './collaboration-runtime.mjs';
+import { CollaborationRuntime, validateCollaborationState, capCollaborationState, COLLAB_HARD_MESSAGES, isActiveSingleWriter } from './collaboration-runtime.mjs';
 import { now, fail, publicAgentId } from './collaboration-contracts.mjs';
 import { STAFF_FORMAT, STAFF_SCHEMA, STAFF_TASK_PREFIX } from './collaboration-staff-contracts.mjs';
 
@@ -125,7 +125,7 @@ export function createStaffFacade(parent, staff) {
   facade.beforeNativeRun = (owner, task, entry) => staff.bindNative(owner, task, entry);
   facade.afterNativeRun = owner => staff.unbindNative(owner);
   facade.isManagerTask = task => task.staff?.manager === true;
-  facade.queueBlocked = (task, entry, state) => { const others=[...state.tasks,...parent.read().tasks];if(state.tasks.some(other=>other.id!==task.id&&other.owner&&other.staff.employeeId===task.staff.employeeId))return true;if(task.dependencies.some(id=>state.tasks.find(other=>other.id===id)?.staff.review?.decision!=='accept'))return true;if(entry.waitingWriter){const root=parent.workspace(task.workspaceId).root;return others.some(other=>other.owner&&other.attempts?.find(attempt=>attempt.id===other.activeAttemptId)?.workspace?.mode==='single-writer'&&other.workspaceId===task.workspaceId);}return false; };
+  facade.queueBlocked = (task, entry, state) => { const others=[...state.tasks,...parent.read().tasks];if(state.tasks.some(other=>other.id!==task.id&&other.owner&&other.staff.employeeId===task.staff.employeeId))return true;if(task.dependencies.some(id=>state.tasks.find(other=>other.id===id)?.staff.review?.decision!=='accept'))return true;if(entry.waitingWriter){return others.some(other=>other.id!==task.id&&other.workspaceId===task.workspaceId&&isActiveSingleWriter(other));}return false; };
   facade.authorizeWorkerEntries = (entries, resume) => staff.authorizeEntries(entries, resume);
   facade.workerInstructions = (task, owner) => staff.instructions(task, owner);
   // member-custom: the employee record behind a team job (personal prompt, tool/write limits, model params, fallback model).

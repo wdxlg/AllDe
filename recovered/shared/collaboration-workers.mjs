@@ -6,6 +6,7 @@ import { nativeMcpResultParts } from './external-mcp-content.mjs';
 import { digest, fail, RESULT_INSTRUCTIONS, parseWorkerResult } from './collaboration-contracts.mjs';
 import { STAFF_TOOL_NAMES } from './collaboration-staff-contracts.mjs';
 import { collaborationLimits } from './collaboration-policy.mjs';
+import { isActiveSingleWriter } from './collaboration-runtime.mjs';
 import { claimFiles } from './collab-ports.mjs';
 import { collabToolSummary } from './collab-agent-engine.mjs';
 import { memberPromptLayer, memberAllowsTool, memberWantsMcp, memberWriteViolation, memberConfirmKind, memberRequestOptions, withFallbackModel, toolError, patchTargets, MEMBER_CONFIRM_KINDS } from './member-custom.mjs';
@@ -187,7 +188,7 @@ export class NativeTaskWorkers {
         const task = state.tasks.find(item => item.id === id);
         if (!task || task.revision !== entry.taskRevision || !entry.resume && (task.status !== 'queued' || task.owner)) { this.queued.delete(id); continue; }
         if (task.dependencies.some(dep => state.tasks.find(item => item.id === dep)?.status !== 'completed')) continue;
-        if (entry.waitingWriter && state.tasks.some(other => other.id !== task.id && other.owner && other.workspaceId === task.workspaceId && other.attempts.find(attempt => attempt.id === other.activeAttemptId)?.workspace?.mode === 'single-writer')) continue;
+        if (entry.waitingWriter && state.tasks.some(other => other.id !== task.id && other.workspaceId === task.workspaceId && isActiveSingleWriter(other))) continue;
         if (entry.retryNotBefore && Date.now() < entry.retryNotBefore) continue;
         const manager = this.service.isManagerTask?.(task) === true;
         const activeCount = [...this.active.values()].filter(item => item.manager === manager).length;
@@ -196,7 +197,7 @@ export class NativeTaskWorkers {
         if (activeCount >= (manager ? slotLimits.managerSlots : slotLimits.nativeExecutorSlots)) continue;
         if (this.service.queueBlocked?.(task, entry, state)) continue;
         this.queued.delete(id); const cts = new vscode.CancellationTokenSource(); this.active.set(id, { cts, manager });
-        void this.run(id, entry, cts).catch(error => { this.output.appendLine('[automation] ' + error.message); /* hark-os-toast-20261129 */ Promise.resolve(vscode.commands.executeCommand('allde.notify.os', { title: '协作任务受阻', body: String(error.message || ''), kind: 'warning', open: 'allde.collaboration.open' })).catch(() => vscode.window.showWarningMessage('协作任务受阻：' + error.message)); }).finally(() => { this.active.delete(id); cts.dispose(); this.sync(); });
+        void this.run(id, entry, cts).catch(error => { this.output.appendLine('[automation] ' + error.message); try { const latest = this.service.read().tasks.find(item => item.id === id); if (latest && latest.status === 'queued') this.service.onNativeRunPreClaimError?.(id, error); } catch {} /* hark-os-toast-20261129 */ Promise.resolve(vscode.commands.executeCommand('allde.notify.os', { title: '协作任务受阻', body: String(error.message || ''), kind: 'warning', open: 'allde.collaboration.open' })).catch(() => vscode.window.showWarningMessage('协作任务受阻：' + error.message)); }).finally(() => { this.active.delete(id); cts.dispose(); this.sync(); });
       }
     } catch (error) { this.output.appendLine('[automation] 队列：' + error.message); } finally { this.pumping = false; }
   }
@@ -249,7 +250,7 @@ export class NativeTaskWorkers {
       service.beforeNativeRun?.(owner, initial, entry);
       const manager = service.isManagerTask?.(initial) === true;
       release = await (manager ? this.managerGate : this.gate).acquire(controller.signal, owner); releaseSlot = await this.slot(controller.signal, manager); service.requireCollaboration();
-      const task = service.task(service.read(), id), workspace = service.workspace(task.workspaceId), rules = await service.prepareNative(owner, workspace.root, 'code', task.roleId);
+      const task = service.task(service.read(), id), workspace = service.workspace(task.workspaceId), wsRoot = service.taskWorkspaceRoot?.(task) || workspace.root, rules = await service.prepareNative(owner, wsRoot, 'code', task.roleId);
       const model = (await this.models()).find(item => item.vendor === entry.route.model.vendor && item.id === entry.route.model.id);
       const member = (() => { try { return service.memberForTask?.(task) || null; } catch { return null; } })(), memberLayer = memberPromptLayer(member);
       if (!model) fail('TASK_MODEL_UNAVAILABLE', '模型在等待期间已不可用；没有静默降级。');
@@ -261,7 +262,11 @@ export class NativeTaskWorkers {
       runtime.assertRoute(task, entry.route);
       const scopedRules = globalRules.preset_id === rules.preset_id && globalRules.preset_version === rules.preset_version ? rules.instructions + '\n外部路径使用同一规则组，已载入的全局规则哈希：' + globalRules.rules_hash : rules.instructions + '\n\n仅作用于工作区外路径的全局规则：\n' + service.instructions(globalRules, owner);
       let claimed;
-      if (entry.resume) { claimed = await runtime.resumeNativeTask(id, entry.taskRevision, owner, entry.route, controller.signal); releaseAttempt = claimed.release; payload = claimed.payload; }
+      if (entry.resume) {
+        try { claimed = await runtime.resumeNativeTask(id, entry.taskRevision, owner, entry.route, controller.signal); }
+        catch (error) { if (['TASK_WRITER_BUSY','STAFF_EMPLOYEE_BUSY'].includes(error.code)) { this.queued.set(id, { ...entry, waitingWriter: true, retryNotBefore: Date.now()+1000 }); return; } throw error; }
+        releaseAttempt = claimed.release; payload = claimed.payload;
+      }
       else {
         try { claimed = await service.claimTask(id, entry.taskRevision, owner); }
         catch (error) { if (['TASK_WRITER_BUSY','STAFF_EMPLOYEE_BUSY'].includes(error.code)) { this.queued.set(id, { ...entry, waitingWriter: true, retryNotBefore: Date.now()+1000 }); return; } throw error; }
@@ -278,7 +283,7 @@ export class NativeTaskWorkers {
       let useEngine = !payload && Boolean(engine?.available?.()) && chatEngineEnabled();
       if (!payload) {
         const skills = await this.skillInstructions(entry.route, owner, lease, task);
-        const taskBrief = `协作任务：${task.title}\n目标：${task.goal}\n执行目录：${claimed.attempt.workspace.root}（源工作区：${workspace.root}｜隔离：${claimed.attempt.workspace.mode} · ${claimed.attempt.workspace.reason}）\n边界：仅在执行目录内写入，严禁修改源目录或借 cd/绝对路径/子进程逃逸范围（Shell 非 OS 沙箱）。\n前置交接：${task.output || '无'}\n执行规则：维护本会话任务卡（ID ${chatTask.id}，修订 ${chatTask.revision}）；收到成员消息真正处理后再 bridge_ack_message；工具失败或副作用未知时立即阻塞，勿盲目重放。${skills}${service.workerInstructions?.(task, owner) || ''}\n\n${RESULT_INSTRUCTIONS}`;
+        const taskBrief = `协作任务：${task.title}\n目标：${task.goal}\n执行目录：${claimed.attempt.workspace.root}（源工作区：${wsRoot}｜隔离：${claimed.attempt.workspace.mode} · ${claimed.attempt.workspace.reason}）\n边界：仅在执行目录内写入，严禁修改源目录或借 cd/绝对路径/子进程逃逸范围（Shell 非 OS 沙箱）。\n前置交接：${task.output || '无'}\n执行规则：维护本会话任务卡（ID ${chatTask.id}，修订 ${chatTask.revision}）；收到成员消息真正处理后再 bridge_ack_message；工具失败或副作用未知时立即阻塞，勿盲目重放。${skills}${service.workerInstructions?.(task, owner) || ''}\n\n${RESULT_INSTRUCTIONS}`;
         payload = useEngine ? { format: ENGINE_FORMAT, prompt: taskBrief, calls: [], callSeq: 0, turns: 0, inboxSequence: 0, resumeNotes: [] } : { format: 'native-worker-v1', messages: [userText(`${scopedRules}${memberLayer}\n\n` + taskBrief)], pendingCalls: [], nextCall: 0, turns: 0, inboxSequence: 0 };
         await runtime.saveCheckpoint(id, owner, lease, payload);
       } else {

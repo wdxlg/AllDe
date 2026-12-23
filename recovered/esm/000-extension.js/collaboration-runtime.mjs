@@ -19,6 +19,15 @@ const currentAttempt = task => task.attempts?.find(attempt => attempt.id === tas
 const taskRulesHash = rules => rules?.task_rules_hash || rules?.rules_hash;
 export const sameTaskRules = (claimed, rules) => !!claimed && (claimed === taskRulesHash(rules) || claimed === rules?.rules_hash);
 const alive = pid => { if (!Number.isSafeInteger(pid) || pid < 1) return false; try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
+// Only a genuinely running single-writer task (with a live host process for native workers) blocks another writer.
+// Blocked/paused or dead-process tasks retain owner for resume/handoff, so they must not deadlock subsequent tasks.
+export function isActiveSingleWriter(task) {
+  if (!task || !task.owner || task.status !== 'running') return false;
+  const attempt = currentAttempt(task);
+  if (attempt?.workspace?.mode !== 'single-writer') return false;
+  if (attempt.kind === 'native' && !alive(attempt.hostPid)) return false;
+  return true;
+}
 // External (MCP) executions have no host PID to probe. Their liveness is the persisted activity on the
 // attempt: every tool receipt and checkpoint updates attempt.updatedAt across all windows/processes.
 export const EXTERNAL_LEASE_TTL_MS = 15 * 60 * 1000;
@@ -330,7 +339,8 @@ export class CollaborationRuntime {
     if (task.revision !== revision || task.owner || !['queued', 'blocked'].includes(task.status)) fail('TASK_VERSION_CONFLICT', '任务不可领取或已被其他执行者修改。');
     this.service.beforeClaimTask?.(task, owner, state);
     const attemptId = 'attempt_' + crypto.randomUUID();
-    let plan = await planWorkspace(this.service.workspace(task.workspaceId, state).root, task.isolation, role.readOnly, this.worktreeHome, task.id, attemptId, this.service.options.gitExecutable, true, this.contextRoot);
+    const wsRoot = this.service.taskWorkspaceRoot?.(task, state) || this.service.workspace(task.workspaceId, state).root;
+    let plan = await planWorkspace(wsRoot, task.isolation, role.readOnly, this.worktreeHome, task.id, attemptId, this.service.options.gitExecutable, true, this.contextRoot);
     plan = this.service.adjustWorkspacePlan?.(task, plan) || plan;
     const claimed = await this.service.mutate('tasks', latest => {
       const current = this.task(latest, id), currentRules = this.assertRules(current, owner, latest), currentRole = this.service.role(owner, latest);
@@ -340,7 +350,7 @@ export class CollaborationRuntime {
       const allTasks = [...latest.tasks, ...(this.service.supplementalWriterTasks?.() || [])];
       if (allTasks.some(other => other.owner === publicAgentId(owner))) fail('TASK_EXECUTION_ALREADY_BOUND', '同一调用者一次只绑定一个协作任务，避免工具进入错误工作副本。');
       if (current.dependencies.some(dep => this.task(latest, dep).status !== 'completed')) fail('TASK_DEPENDENCIES_PENDING', '等待依赖完成。');
-      if (plan.mode === 'single-writer' && allTasks.some(other => other.owner && currentAttempt(other)?.workspace?.mode === 'single-writer' && (withinRoot(currentAttempt(other).workspace.root, plan.root) || withinRoot(plan.root, currentAttempt(other).workspace.root)))) fail('TASK_WRITER_BUSY', '同一源工作区已有协作写入者；等待完成或明确核对交接，不超时抢占。');
+      if (plan.mode === 'single-writer' && allTasks.some(other => other.id !== current.id && isActiveSingleWriter(other) && (withinRoot(currentAttempt(other).workspace.root, plan.root) || withinRoot(plan.root, currentAttempt(other).workspace.root)))) fail('TASK_WRITER_BUSY', '同一源工作区已有协作写入者；等待完成或明确核对交接，不超时抢占。');
       current.owner = publicAgentId(owner); current.lease = crypto.randomUUID(); current.claimRulesHash = taskRulesHash(rules); current.status = 'running'; current.executionState = 'running'; current.validationState = 'unverified'; current.validationScope = []; current.testsRun = false; current.testsPassed = false; current.acceptanceState = 'not_required'; delete current.result; delete current.blockReason; current.artifacts = []; current.revision++; current.updatedAt = now();
       const attempt = { id: attemptId, taskId: id, ownerAgentId: current.owner, privateOwner: owner.startsWith('native-chat:automation:') ? owner : undefined, kind: owner.startsWith('native-chat:automation:') ? 'native' : 'mcp', hostPid: process.pid, state: 'preparing', phase: 'workspace-intent', rulesHash: rules.rules_hash, workspace: plan, workspaceOutcome: 'pending', operations: [], privateBytes: 0, requests: 0, checkpointSequence: 0, createdAt: now(), updatedAt: now() };
       current.attempts.push(attempt); current.activeAttemptId = attemptId;
@@ -507,7 +517,7 @@ export class CollaborationRuntime {
     if (attempt.workspaceOutcome !== 'completed' || attempt.operations.some(unknown)) fail('TASK_OUTCOME_UNKNOWN', '仍有未知副作用或运行中命令，不能提交完成。');
     this.service.beforeTaskCompletion?.(task, owner, state);
     const report = validateReportShape(input.result), assessment = evidenceAssessment(report, attempt.operations);
-    if (input.status === 'completed') this.service.policy?.completionGate(this.service.workspace(task.workspaceId, state).root, report);
+    if (input.status === 'completed') this.service.policy?.completionGate(this.service.taskWorkspaceRoot?.(task, state) || this.service.workspace(task.workspaceId, state).root, report);
     const artifacts = await artifactManifest(attempt.workspace.root, [...task.requiredArtifacts, ...report.artifacts]);
     if (!artifacts.length && !attempt.operations.some(operation => operation.state === 'completed' && !operation.toolError) && task.roleId !== 'planner' && !this.service.allowEmptyDelivery?.(task, owner)) fail('TASK_DELIVERY_EVIDENCE_REQUIRED', '没有实际产物或成功工具回执；纯规划任务可交付结构化文本，其余不能只用一段回复完成。');
     let diff = await workspaceDiff(attempt.workspace, this.service.options.gitExecutable);
@@ -542,6 +552,8 @@ export class CollaborationRuntime {
         const task = this.task(state, id), attempt = this.attempt(task); const rules = this.assertRules(task, owner, state);
         if (task.revision !== revision || attempt.id !== old.id || attempt.operations.some(unknown)) fail('TASK_VERSION_CONFLICT', '恢复期间任务已变化。');
         if (!sameTaskRules(task.claimRulesHash, rules)) fail('TASK_RULES_STALE', '规则已变化，旧模型上下文不能直接续跑。');
+        const allTasks = [...state.tasks, ...(this.service.supplementalWriterTasks?.() || [])];
+        if (attempt.workspace?.mode === 'single-writer' && allTasks.some(other => other.id !== task.id && isActiveSingleWriter(other) && (withinRoot(currentAttempt(other).workspace.root, attempt.workspace.root) || withinRoot(attempt.workspace.root, currentAttempt(other).workspace.root)))) fail('TASK_WRITER_BUSY', '同一源工作区已有协作写入者；等待完成或明确核对交接，不超时抢占。');
         task.owner = publicAgentId(owner); task.lease = crypto.randomUUID(); task.status = 'running'; task.executionState = 'running'; task.revision++; task.updatedAt = now(); attempt.ownerAgentId = task.owner; attempt.privateOwner = owner; attempt.hostPid = process.pid; attempt.state = 'running'; attempt.phase = 'resumed'; attempt.resumes = (attempt.resumes || 0) + 1;
         return { task: this.service.publicTask(task), lease: task.lease, attempt: safeAttempt(attempt) };
       });

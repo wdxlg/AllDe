@@ -456,16 +456,16 @@ export function registerAutomationWorkbench(context,bridge,output){
   const portsReviewing=new Set();
   async function portsReviewKick(id,tries=0){if(portsReviewing.has(id))return;if(teamBusy.get(id)){if(tries<40)setTimeout(()=>{void portsReviewKick(id,tries+1);},15000);return;}
     const value=teamLoad(id),pend=Object.entries(value.reviews||{}).filter(([,r])=>r.state==='pending');if(!pend.length)return;
-    const members=teamMembers(id),groups=new Map(),name=x=>members.find(m=>m.id===x)?.name||x;portsReviewing.add(id);
-    try{for(const [taskId,r] of pend){const rev=members.find(x=>x.id===r.reviewer);
-        if(!rev||!rev.enabled||rev.kind!=='api'||!rev.model||!teamOnCanvas(value,rev.id)){r.state='skipped';continue;}/* 审查人不能自己说话（外部 MCP / 不在画布上）：保持原来的人工验收 */
+    const agents=teamAgents(id,value),groups=new Map(),name=x=>agents.find(m=>m.id===x||m.memberId===x)?.name||x;portsReviewing.add(id);
+    try{for(const [taskId,r] of pend){const rev=agents.find(x=>x.id===r.reviewer)||agents.find(x=>x.memberId===r.reviewer&&x.onBoard);
+        if(!rev||!rev.enabled||rev.kind!=='api'||!rev.model||!rev.onBoard){r.state='skipped';continue;}/* 审查人不能自己说话（外部 MCP / 不在画布上）：保持原来的人工验收 */
         r.state='asked';pushEvent(value,{kind:'review',from:rev.id,to:r.assignee,taskId,channel:r.channel||'group',text:r.title});if(!groups.has(rev.id))groups.set(rev.id,[]);groups.get(rev.id).push([taskId,r]);}
       teamSave(id,value);postAll();const tasks=service.snapshot(id).tasks||[];
       for(const [rid,list] of groups){const channel=list[0][1].channel||'group';
         const body=list.map(([taskId,r])=>{const t=tasks.find(x=>x.id===taskId);return `任务 \`${taskId}\`「${r.title}」由 ${name(r.assignee)} 交付${r.round?`（第 ${r.round} 次返工）`:''}：\n${String(t?.output||'（没有写交付说明）').slice(0,3000)}`;}).join('\n\n');
         sysMsg(id,channel,`请 ${name(rid)} 审查下面的交付，对照派活时的要求判断：\n\n${body}\n\n请优先直接调用 \`team_review\` 工具提交结构化审查结论（\`verdict: "pass"\` 验收通过，或 \`verdict: "reject"\` 附具体修改要求 \`note\` 自动返工）；若无法调用工具，也可单独一行写「#通过 任务标题」或「#打回 任务标题：具体要改什么」。`,{to:[rid]});
         try{await teamRun(id,channel,[rid]);}catch(error){output.appendLine('[ports] review run '+error.message);const v=teamLoad(id);for(const [taskId] of list)if(v.reviews[taskId]?.state==='asked')v.reviews[taskId].state='pending';teamSave(id,v);setTimeout(()=>{void portsReviewKick(id,tries+1);},15000);}}}
-    catch(error){output.appendLine('[ports] review '+error.message);}finally{portsReviewing.delete(id);}}
+    catch(error){output.appendLine('[ports] review '+error.message);}finally{portsReviewing.delete(id);try{if(Object.values(teamLoad(id).reviews||{}).some(r=>r.state==='pending'))setTimeout(()=>{void portsReviewKick(id);},1000);}catch{}}}
   const portsBase=t=>String(t||'').replace(/（返工 \d+）$/,'').trim();
   async function portsVerdict(id,member,v,channel,members){const value=teamLoad(id);
     const hit=Object.entries(value.reviews||{}).filter(([,r])=>r.reviewer===member.id&&r.state==='asked'&&(r.title===v.title||portsBase(r.title)===portsBase(v.title))).at(-1);
@@ -496,12 +496,17 @@ export function registerAutomationWorkbench(context,bridge,output){
   /** 节点级关系（给画布 / 调试用）：这个节点的上级、下级、同级节点，可以是同一成员的其他节点 */
   function teamNodeRelations(team,nodeId){const up=[],down=[],peers=[];for(const e of team.edges){const f=teamEndKey(e,'from'),t=teamEndKey(e,'to');if(e.type==='manage'){if(t===nodeId)up.push(f);if(f===nodeId)down.push(t);}else if(f===nodeId)peers.push(t);else if(t===nodeId)peers.push(f);}return {up,down,peers};}
   function subSettings(team,memberId){const s=team.settings[memberId]||team.settings[team.nodes?.[memberId]?.memberId]||{};const rawMax=s.subagentOptions&&Number.isSafeInteger(s.subagentOptions.maxActive)&&s.subagentOptions.maxActive>=0?s.subagentOptions.maxActive:s.maxSubagents;return {subagentOptions:s.subagentOptions||null,allowSubagents:s.allowSubagents===true,maxSubagents:Number.isSafeInteger(rawMax)&&rawMax>=0?Math.min(64,rawMax):0};}
+  function syncTeamTaskTransitions(id,loadedValue=null){
+    // Report finished chat tasks once in the conversation that created them and wake the reviewer even if no panel is open.
+    try{if(!id||!fs.existsSync(teamFile(id)))return false;const value=loadedValue||teamLoad(id);if(!value||value.__unreadable)return false;const tasks=service.snapshot(id).tasks||[];let changed=false;for(const m of [...(value.chat||[])])if(m.kind==='task'&&m.taskId){const t=tasks.find(x=>x.id===m.taskId);if(!t)continue;const seen=value.taskSeen[m.taskId];if(['completed','blocked','cancelled','review'].includes(t.status)&&seen!==t.status){value.taskSeen[m.taskId]=t.status;changed=true;try{portsOnTask(id,value,m,t,seen);}catch(error){output.appendLine('[ports] '+error.message);}const label={completed:'已完成',blocked:'⚠ 受阻，需要你处理',cancelled:'已取消',review:'待验收（点「验收通过」才算完成）'}[t.status];value.chat.push({id:crypto.randomUUID(),time:new Date().toISOString(),from:'system',text:`任务「${t.title}」${label}${t.output?'：'+String(t.output).slice(0,600):''}`,kind:'system',taskId:t.id,channel:m.channel||'group',to:[]});}}if(changed)teamSave(id,value);if(Object.values(value.reviews||{}).some(r=>r.state==='pending'))setTimeout(()=>{void portsReviewKick(id);},50);return changed;}catch{return false;}
+  }
+  let taskTransitionTimer=null;
+  function scheduleTeamTaskSync(){if(taskTransitionTimer)return;taskTransitionTimer=setTimeout(()=>{taskTransitionTimer=null;try{const ids=new Set((service.read().tasks||[]).filter(t=>t?.workspaceId&&['completed','blocked','cancelled','review'].includes(t.status)).map(t=>t.workspaceId));let any=false;for(const tid of ids)if(syncTeamTaskTransitions(tid))any=true;if(any)schedulePostAll();}catch{}},80);taskTransitionTimer.unref?.();}
   function teamSnapshot(id,standaloneChannel=''){
     // collab-v4: 预设已去掉，新团队从空画布开始
     const value=subSweepOrSchedule(id,teamLoad(id));
     try{if(teamFreezeOld(id,value))teamSave(id,value);}catch(error){output.appendLine('[team-cfg] '+error.message);}
-    // Report finished chat tasks once, in the conversation that created them.
-    try{const tasks=service.snapshot(id).tasks||[];let changed=false;for(const m of [...value.chat])if(m.kind==='task'&&m.taskId){const t=tasks.find(x=>x.id===m.taskId);if(!t)continue;const seen=value.taskSeen[m.taskId];if(['completed','blocked','cancelled','review'].includes(t.status)&&seen!==t.status){value.taskSeen[m.taskId]=t.status;changed=true;try{portsOnTask(id,value,m,t,seen);}catch(error){output.appendLine('[ports] '+error.message);}const label={completed:'已完成',blocked:'⚠ 受阻，需要你处理',cancelled:'已取消',review:'待验收（点「验收通过」才算完成）'}[t.status];value.chat.push({id:crypto.randomUUID(),time:new Date().toISOString(),from:'system',text:`任务「${t.title}」${label}${t.output?'：'+String(t.output).slice(0,600):''}`,kind:'system',taskId:t.id,channel:m.channel||'group',to:[]});}}if(changed)teamSave(id,value);}catch{}
+    syncTeamTaskTransitions(id,value);
     const chFilter=typeof standaloneChannel==='string'&&standaloneChannel?standaloneChannel:'';
     const isSubStandalone=chFilter.startsWith('sub:');
     const isDmStandalone=chFilter.startsWith('dm:');
@@ -510,7 +515,6 @@ export function registerAutomationWorkbench(context,bridge,output){
     const subagents=!chFilter?allSubagents:isSubStandalone?allSubagents.filter(s=>'sub:'+s.id===chFilter):allSubagents.filter(s=>(s.channel||'group')===chFilter);
     const chatList=!chFilter?value.chat:isSubStandalone?value.chat.filter(m=>(m.channel||'group')===chFilter||m.from===chFilter):value.chat.filter(m=>(m.channel||'group')===chFilter);
     const channelTaskIds=chFilter?new Set(chatList.filter(m=>m.kind==='task'&&m.taskId).map(m=>m.taskId)):null;
-    if(Object.values(value.reviews||{}).some(r=>r.state==='pending'))setTimeout(()=>{void portsReviewKick(id);},50);
     let nodesOut=value.nodes,edgesOut=value.edges,groupsOut=value.groups||[],portsState=value;
     if(isSubStandalone){
       nodesOut={};edgesOut=[];groupsOut=[];
@@ -1988,10 +1992,10 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
       for(const n of depRefs){const hit=all.find(t=>t.id===n&&t.status!=='cancelled')||all.filter(t=>mine.has(t.id)&&t.title===n&&t.status!=='cancelled').at(-1);if(hit)dependencies.push(hit.id);else miss.push(n);}
       if(miss.length)sysMsg(id,channel,`任务「${title}」要等的「${miss.join('、')}」没找到（要写任务 ID 或完整任务标题），这几项已忽略。`);}
     const state=service.read(),category=(state.taskCategories||[]).find(c=>c.id==='implementation')||(state.taskCategories||[])[0];
-    const task=await service.createTask({workspace_id:id,title:title.slice(0,200),goal,role_id:member.roleId,...(category?{category_id:category.id}:{}),...(member.model?{model:member.model}:{}),isolation:'auto',...(dependencies.length?{dependencies:[...new Set(dependencies)]}:{}),client_request_id:'team_'+crypto.randomUUID()});
+    const task=await service.createTask({workspace_id:id,title:title.slice(0,200),goal,role_id:member.roleId,...(category?{category_id:category.id}:{}),...(member.model?{model:member.model}:{}),isolation:extra.isolation||'single-writer',...(dependencies.length?{dependencies:[...new Set(dependencies)]}:{}),client_request_id:'team_'+crypto.randomUUID()});
     if(extra.review){const v=teamLoad(id);v.reviews[task.id]={state:'waiting',...extra.review};teamSave(id,v);}
     teamPush(id,{from:by,kind:'task',taskId:task.id,assignee:member.memberId||member.id,...(member.nodeId?{assigneeNode:member.nodeId}:{}),text:`派给 ${member.name}：${title}\n${goal}${dependencies.length?'\n（等前置任务验收后自动开始）':''}`,channel});
-    if(member.kind==='api'){try{await workers.authorize([task.id]);}catch(error){sysMsg(id,channel,`任务「${title}」未启动：${error.message}`);}}
+    if(member.kind==='api'){try{const res=await workers.authorize([task.id]);if(!res?.confirmed&&!res?.queued)sysMsg(id,channel,`任务「${title}」尚未启动（未确认或未入队），可在任务卡点击「开始协作」。`);}catch(error){sysMsg(id,channel,`任务「${title}」未启动：${error.message}`);}}
     else sysMsg(id,channel,`${member.name} 是外部 MCP 成员，需要它的客户端主动领取任务。`);
     return task;
   }
@@ -1999,6 +2003,8 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
   // member-custom: the member a team-chat task was assigned to (its #任务 line), so the native run honours that member's settings.
   service.memberForTask=task=>{try{const msg=teamLoad(task.workspaceId).chat.find(m=>m.kind==='task'&&m.taskId===task.id&&m.assignee);if(!msg)return null;const e=staff.store.read().employees.find(e=>e.id===msg.assignee)||null;return e?portsEffective(task.workspaceId,msg.assigneeNode?{...e,id:msg.assigneeNode,nodeId:msg.assigneeNode,memberId:e.id}:{...e,id:e.id}):null;}catch{return null;}};
   service.teamTaskNeedsReview=task=>{try{return teamLoad(task.workspaceId).chat.some(m=>m.kind==='task'&&m.taskId===task.id);}catch{return false;}};
+  service.taskWorkspaceRoot=task=>{try{if(!task?.id||!task.workspaceId||!fs.existsSync(teamFile(task.workspaceId)))return null;const team=teamLoad(task.workspaceId),msg=(team.chat||[]).find(m=>m&&m.kind==='task'&&m.taskId===task.id);if(!msg)return null;const r=chatRoot(task.workspaceId,msg.channel||'group',team);return r&&path.isAbsolute(r)&&fs.existsSync(r)&&fs.statSync(r).isDirectory()?r:null;}catch{return null;}};
+  service.onNativeRunPreClaimError=(tid,error)=>{try{const t=service.read().tasks.find(x=>x.id===tid);if(!t||!fs.existsSync(teamFile(t.workspaceId)))return;const v=teamLoad(t.workspaceId),msg=v.chat.find(m=>m.kind==='task'&&m.taskId===tid);if(!msg)return;sysMsg(t.workspaceId,msg.channel||'group',`任务「${t.title}」启动失败：${error?.message||error}`);postAll();}catch{}};
   const TASK_LINE=/^\s*#任务\s*@(\S+?)\s+(.+?)[：:](.+)$/,SUB_LINE=/^\s*#子代理\s*(.+?)\s*[：:](.+)$/;
   // Handles #子代理 lines in a member reply: create or continue a temporary helper, queue it, return queued steps.
   function teamSpawnSubs(id,member,reply,channel,cts,audience){/* 兼容旧的「#子代理 名称：说明」写法：同 subagent 工具，不限数量 */
@@ -2738,7 +2744,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
   const toggleScopeCmd=vscode.commands.registerCommand('allde.bridge.toggleWorkspaceScope',async()=>{/* bridge-temp-20261122: toggle */if(!vscode.workspace.workspaceFolders?.length){updateMemoryScopeStatus();vscode.window.showInformationMessage('未打开工作区：MCP 固定为「临时模式」。打开项目文件夹后才能切换为「项目模式」。');return;}try{const cfg=vscode.workspace.getConfiguration('allde'),current=cfg.get('bridge.workspaceScope','device'),next=current==='workspace'?'device':'workspace';await cfg.update('bridge.workspaceScope',next,vscode.ConfigurationTarget.Global);updateMemoryScopeStatus();if(next==='device'){vscode.window.showInformationMessage('已切换为「临时 MCP 模式」：默认拥有整机设备所有权限，需求与随手记写入专属临时记忆目录，不污染项目。');}else{const ws=vscode.workspace.name;if(!ws){vscode.window.showWarningMessage('已切换为「项目 MCP 模式」：当前窗口未打开文件夹，打开项目文件夹可完整启用项目隔离与专属记忆。');}else{vscode.window.showInformationMessage(`已切换为「项目 MCP 模式」：工具权限受限于「${ws}」，使用项目根目录下的专属档案袋记忆。`);}}}catch(e){vscode.window.showErrorMessage('切换 MCP 模式失败：'+(e?.message||String(e)));}});
   const scopeConfigListener=vscode.workspace.onDidChangeConfiguration(e=>{if(e.affectsConfiguration('allde.bridge.workspaceScope')){updateMemoryScopeStatus();try{postAll();}catch{}}});
   const scopeFolderListener=vscode.workspace.onDidChangeWorkspaceFolders(()=>updateMemoryScopeStatus());
-  const unsubscribe=service.onDidChange(()=>schedulePostAll());
+  const unsubscribe=service.onDidChange(()=>{scheduleTeamTaskSync();schedulePostAll();});
   let unsubDuty=null;try{unsubDuty=canvasConsole.dutyOnChange?.(()=>schedulePostAll())||null;}catch{}
   const prevCanvasTouchHook=globalThis.__ocOnCanvasTouch;
   globalThis.__ocOnCanvasTouch=()=>{try{prevCanvasTouchHook?.();}catch{}schedulePostAll();};
