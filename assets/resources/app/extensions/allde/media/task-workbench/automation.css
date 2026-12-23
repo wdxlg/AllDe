@@ -381,7 +381,8 @@ body.tc-body { padding: 0; overflow: hidden; --tc-line: var(--oc-border-subtle);
 .tc-msg.grouped { margin-top: 3px; }
 .tc-msg.mine { flex-direction: row-reverse; }
 .tc-msg-side { width: 30px; flex: none; }
-.tc-avatar-chip { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: var(--vscode-button-foreground,#fff); font-size:13px; font-weight: 600; }
+/* avatar-shape-20261224: 头像放在横排里（旁边文字换行、弹层变窄）时不许被压扁或拉长 */
+.tc-avatar-chip { flex: none; flex-shrink: 0; aspect-ratio: 1 / 1; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: var(--vscode-button-foreground,#fff); font-size:13px; font-weight: 600; }
 .tc-msg-col { min-width: 0; max-width: calc(100% - 80px); display: flex; flex-direction: column; gap: 3px; }
 .tc-msg.mine .tc-msg-col { align-items: flex-end; }
 .tc-msg-head { display: flex; gap: 6px; align-items: baseline; font-size: 12px; }
