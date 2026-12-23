@@ -1751,6 +1751,8 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   const baseName=p=>{const parts=String(p||'').split(/[\\/]/).filter(Boolean);return parts.length?parts[parts.length-1]:String(p||'');};
   const relTime=t=>{const d=Date.parse(t);if(!d)return '';const now=new Date(),x=new Date(d);if(x.toDateString()===now.toDateString())return x.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});const y=new Date(now);y.setDate(now.getDate()-1);if(x.toDateString()===y.toDateString())return '昨天';return (x.getMonth()+1)+'/'+x.getDate();};
   let convEdit=null,dmOpen=null,freshCh=null;
+  // collab-noconv-20261224: 对话全删光后不再自动冒出「默认对话」：聊天区显示空状态，点「新对话」再开
+  const noConvNow=()=>!standalone&&!!data&&!!team().groupHidden&&!threads().length&&!String(channel).startsWith('dm:')&&!String(channel).startsWith('sub:');
   function avatar(id,small){const isAi=String(id).startsWith('ai:'),sub=String(id).startsWith('sub:'),s=sub?subs().find(x=>'sub:'+x.id===id):null;const node=el('span',id==='user'?'我':id==='group'?'#':isAi?'AI':initial(sub?(s?.name||'?'):memberName(id)),'tc-avatar-chip'+(sub?' sub':'')+(isAi?' ai-peer':'')+(small?' small':''));node.style.background=id==='user'?'var(--vscode-button-background)':id==='group'?'var(--oc-muted)':isAi?'color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 18%, transparent)':sub?'transparent':colorOf(id);if(isAi)node.style.color='var(--vscode-textLink-foreground, #3794ff)';if(sub)node.style.borderColor=s?colorOf(s.parentId):'var(--oc-muted)';if(sub&&s)node.style.color=colorOf(s.parentId);const av=!sub&&!isAi&&id!=='user'&&id!=='group'?avatarUrl(id):'';if(av){node.textContent='';node.classList.add('has-img');node.style.background=`center / cover no-repeat url("${av}")`;}return node;}
   const convNodes=new Map();let convSep=null;
   function drawConvs(){
@@ -1977,7 +1979,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       slotFrame=undefined;
       const slot=$('tc-chat-slot');
       const chatPane=document.querySelector('#page-chat .tc-chat');
-      const wantSlot=Boolean(data&&page==='chat'&&!document.hidden&&slot&&chatPane&&!$('page-chat').hidden);
+      const wantSlot=Boolean(data&&page==='chat'&&!document.hidden&&slot&&chatPane&&!$('page-chat').hidden&&!noConvNow());
       const r=slot?.getBoundingClientRect();
       const pane=chatPane?.getBoundingClientRect();
       const hasBox=Boolean(r&&pane&&innerWidth&&innerHeight&&pane.width&&pane.height&&r.width>10&&r.height>10);
@@ -2062,6 +2064,13 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     });
     if(document.body)bodyOverlayObs.observe(document.body,{childList:true});
   }
+  function drawNoConv(){
+    const pane=document.querySelector('#page-chat .tc-chat');if(!pane)return;
+    let em=$('tc-chat-empty');const on=page==='chat'&&noConvNow();
+    if(!on){if(em)em.style.display='none';return;}
+    if(!em){em=el('div',null,'tc-chat-empty');em.id='tc-chat-empty';em.style.cssText='position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;z-index:5;background:var(--vscode-editor-background);color:var(--vscode-descriptionForeground)';const t=el('div','还没有对话');t.style.fontSize='14px';const b=el('button','新对话','tc-ghost');b.type='button';b.onclick=()=>newConv(b);em.append(t,b);if(getComputedStyle(pane).position==='static')pane.style.position='relative';pane.append(em);}
+    em.style.display='flex';
+  }
   function drawChatPage(){
     if(!data||page!=='chat'){syncChatSlot(true);return;}
     if(!standalone){
@@ -2073,6 +2082,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     drawChatHead();
     drawStatus();
     syncChatSlot();
+    drawNoConv();
   }
   $('tc-rules').onclick=()=>{const box=$('tc-rules-box');box.hidden=!box.hidden;if(!box.hidden){$('tc-rules-text').value=team().rules||'';$('tc-rules-text').focus();}syncChatSlot(true);};
   $('tc-rules-cancel').onclick=()=>{$('tc-rules-box').hidden=true;syncChatSlot(true);};

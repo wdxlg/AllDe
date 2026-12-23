@@ -3120,7 +3120,7 @@ function installAllDeChatSessionControls(owner, widget, container, options) {
     cfgBtn.tabIndex = 0;
     let cfgState = { aiTitle: false, judgeModel: "", judgeConfig: {}, configLabel: "" }, cfgMenu = null;
     const isModel = (v) => v && typeof v === "object" && v.vendor && v.id;
-    const judgeLabel = () => cfgState.judgeModel === "follow" ? "跟随" : isModel(cfgState.judgeModel) ? (cfgState.judgeModel.name || cfgState.judgeModel.id) : "无";
+    const judgeLabel = () => cfgState.judgeModel === "follow" ? "跟随" : cfgState.judgeModel === "all" ? "无" : isModel(cfgState.judgeModel) ? (cfgState.judgeModel.name || cfgState.judgeModel.id) : "上级回复";
     const paint = () => {
       cfgBtn.replaceChildren();
       append(cfgBtn, $("span.codicon.codicon-settings-gear"));
@@ -3163,14 +3163,14 @@ function installAllDeChatSessionControls(owner, widget, container, options) {
         title: "判断回复模型",
         current: isModel(cur) ? { vendor: cur.vendor, id: cur.id } : void 0,
         extras: [
-          { key: "none", label: "无", description: "不判断，没点名的消息交给上级" },
+          { key: "all", label: "无", description: "不判断，全员依次回复" },
+          { key: "leader", label: "上级回复", description: "没点名的消息交给上级" },
           { key: "follow", label: "跟随", description: "每位成员用自己的模型判断要不要回" }
         ],
-        extraSelected: isModel(cur) ? void 0 : cur === "follow" ? "follow" : "none"
+        extraSelected: isModel(cur) ? void 0 : cur === "follow" || cur === "all" ? cur : "leader"
       });
       if (!res) return;
-      if (res.extra === "none") { await setOpt("judgeConfig", {}); await setOpt("judgeModel", ""); return; }
-      if (res.extra === "follow") { await setOpt("judgeConfig", {}); await setOpt("judgeModel", "follow"); return; }
+      if (res.extra === "all" || res.extra === "leader" || res.extra === "follow") { await setOpt("judgeConfig", {}); await setOpt("judgeModel", res.extra); return; }
       if (res.vendor && res.id) {
         const changed = !isModel(cur) || cur.vendor !== res.vendor || cur.id !== res.id;
         if (changed) await setOpt("judgeConfig", {});
@@ -3186,7 +3186,7 @@ function installAllDeChatSessionControls(owner, widget, container, options) {
     const cfgActions = () => {
       const items = [
         toAction({ id: "allde.collab.cfg.aiTitle", label: "AI 自动改对话名", tooltip: "开：第一条消息后让 AI 给对话起名；关：用第一句话当名字", checked: cfgState.aiTitle, run: () => void setOpt("aiTitle", !cfgState.aiTitle) }),
-        toAction({ id: "allde.collab.cfg.judge", label: "判断回复模型：" + judgeLabel(), tooltip: "无 = 关闭（没点名交给上级）；跟随 = 成员自己判断；选模型 = 用它快速判断谁该回", run: () => void pickJudgeModel() })
+        toAction({ id: "allde.collab.cfg.judge", label: "判断回复模型：" + judgeLabel(), tooltip: "无 = 全员依次回复；上级回复 = 交给上级；跟随 = 成员自己判断；选模型 = 用它快速判断谁该回", run: () => void pickJudgeModel() })
       ];
       if (isModel(cfgState.judgeModel)) items.push(toAction({ id: "allde.collab.cfg.judgeConfig", label: "判断思考强度：" + (cfgState.configLabel || "默认"), run: () => void pickJudgeConfig() }));
       return items;

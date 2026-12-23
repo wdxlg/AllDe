@@ -1281,7 +1281,9 @@ var ChatOcArtifactsContentPart = class extends Disposable {
         }
       }
     }
-    const artifacts = found.length ? found : this._ocBaseArtifacts;
+    // collab-avatar-20261224: 协作成员发言头部的小头像（collab-team/avatars-md/*.svg）不是产物，不出大图卡
+    const ocIsAvatarMd = (u) => /[\\/]collab-team[\\/]avatars-md[\\/]/i.test(String(u?.fsPath || u?.path || ""));
+    const artifacts = (found.length ? found : this._ocBaseArtifacts).filter((a) => !ocIsAvatarMd(a.uri));
     const excluded = /* @__PURE__ */ new Set([
       ...this._edits.map((e) => ocUriKey(e.uri)),
       ...artifacts.map((a) => ocUriKey(a.uri))
@@ -1289,7 +1291,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     const relatedLists = [
       ...this._relatedUris.map((u) => [u]),
       ...this._candidates.map((c) => this._candidateToUris(c))
-    ].map((uris) => uris.filter((u) => u && u.scheme === "file"));
+    ].map((uris) => uris.filter((u) => u && u.scheme === "file" && !ocIsAvatarMd(u)));
     const relatedCount = this._relatedUris.length;
     await Promise.all(relatedLists.flat().filter((u) => !excluded.has(ocUriKey(u))).map((u) => stat(u)));
     if (this._store.isDisposed) return null;
