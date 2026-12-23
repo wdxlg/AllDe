@@ -1968,6 +1968,8 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       slot.append(retry);
     }
   }
+  // slot-coalesce-20261224: 原生 ChatWidget 槽位同时只发一个请求，回来后只补发最新位置（扩展进程忙时不再排队回放旧位置）
+  let slotInflight=false,slotPending=false;
   function syncChatSlot(immediate){
     if(immediate!==true&&slotFrame!=null)return;
     cancelAnimationFrame(slotFrame);
@@ -2005,13 +2007,15 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       const key=JSON.stringify([data?.workspaceId||'',payload,pinnedSig]);
       if(!visible&&lastSlotKey===undefined)return;
       if(lastSlotKey===key&&!focusSlot&&slotRetryKey!==key)return;
+      if(slotInflight&&!focusSlot){slotPending=true;return;}
       clearTimeout(slotRetryTimer);
       slotRetryKey=undefined;
       if(lastSlotKey!==key||focusSlot)slotRetries=0;
       lastSlotKey=key;
       const wantFocus=focusSlot;
       focusSlot=false;
-      api('teamChatSlot',{...payload,focus:wantFocus}).then(res=>{
+      slotInflight=true;
+      api('teamChatSlot',{...payload,focus:wantFocus}).finally(()=>{slotInflight=false;if(slotPending){slotPending=false;syncChatSlot(true);}}).then(res=>{
         if(lastSlotKey!==key||!visible)return;
         const ok=!!res?.ok;
         if(!ok&&slotRetries<3){
