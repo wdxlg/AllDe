@@ -2260,7 +2260,8 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   // collab-refresh: 子代理 / 子会话不上 AI 画布（扩展端带 subagent / parentId 等标记时生效）
   const cvStandalone = window.__ALLDE_BOOT__?.standalone && typeof window.__ALLDE_BOOT__.standalone === 'object' ? window.__ALLDE_BOOT__.standalone : null;
   const isSubAi = (a) => !!a && !(cvStandalone && a.key === cvStandalone.channel) && (a.subagent === true || a.isSubagent === true || !!a.parentId || !!a.parentID || !!a.parent || !!a.parentSessionId || a.kind === 'subagent');
-  const ais = () => (snap?.ais || []).filter((a) => !isSubAi(a) && !a.duty);
+  // local-agent-20261224: 本机 AllDe 智能体（右侧 Chat 调协作工具时出现）只在它真的在干活/等你/卡住/有任务卡时才显示
+  const ais = () => (snap?.ais || []).filter((a) => !isSubAi(a) && !a.duty && (a.kind !== 'local' || a.status === 'working' || a.needs > 0 || a.stuck || !!a.card));
   const aiByKey = (k) => ais().find((a) => a.key === k);
   const projName = (id) => snap?.projects?.find((p) => p.id === id)?.name || '没在项目里';
   const statusOf = (a) => a.needs > 0 ? { cls: 'needs', text: '等你 ' + a.needs } : a.stuck ? { cls: 'stuck', text: '可能卡住' } : a.duty && a.status !== 'working' ? { cls: 'waiting', text: '值守中' } : { cls: a.status, text: ST[a.status] || a.status }; // hark-duty-20261127

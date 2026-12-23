@@ -325,14 +325,24 @@ var WorkspaceHubStore = class {
   }
   async listWindows() {
     const entries = await fs3.readdir(import_node_path33.default.join(this.root, "windows"));
+    // prune-hub-windows-20261224: 窗口关掉/崩溃/测试实例留下的过期登记（已不会显示）超过一天就删掉，免得越堆越多
+    const prune = async (n) => {
+      if (n.slice(0, -5) === this.windowId) return void 0;
+      try {
+        const p = import_node_path33.default.join(this.root, "windows", n), st = await fs3.stat(p);
+        if (this.now() - st.mtimeMs > 864e5) await fs3.unlink(p);
+      } catch {
+      }
+      return void 0;
+    };
     const values = await Promise.all(entries.filter((n) => /^[a-f0-9-]{36}\.json$/.test(n)).map(async (n) => {
       try {
         const v = await this.readJson(import_node_path33.default.join(this.root, "windows", n));
-        if (!record3(v) || v.version !== 1 || v.windowId !== n.slice(0, -5) || !validHubWorkspace(v.workspace) || !record3(v.bridge) || !["running", "stopped", "starting", "error"].includes(String(v.bridge.state)) || typeof v.bridge.domain !== "string" || v.bridge.domain.length > 253 || !Array.isArray(v.bridge.todos) || !Array.isArray(v.activeChats) || v.activeChats.some((k) => typeof k !== "string" || !safeKey(k)) || typeof v.updatedAt !== "number" || this.now() - v.updatedAt > HUB_WINDOW_TTL_MS || v.updatedAt > this.now() + 5e3) return void 0;
-        if (v.instanceId !== void 0 && typeof v.instanceId !== "string" || v.userDataDir !== void 0 && typeof v.userDataDir !== "string" || v.pid !== void 0 && !Number.isSafeInteger(v.pid)) return void 0;
+        if (!record3(v) || v.version !== 1 || v.windowId !== n.slice(0, -5) || !validHubWorkspace(v.workspace) || !record3(v.bridge) || !["running", "stopped", "starting", "error"].includes(String(v.bridge.state)) || typeof v.bridge.domain !== "string" || v.bridge.domain.length > 253 || !Array.isArray(v.bridge.todos) || !Array.isArray(v.activeChats) || v.activeChats.some((k) => typeof k !== "string" || !safeKey(k)) || typeof v.updatedAt !== "number" || this.now() - v.updatedAt > HUB_WINDOW_TTL_MS || v.updatedAt > this.now() + 5e3) return prune(n);
+        if (v.instanceId !== void 0 && typeof v.instanceId !== "string" || v.userDataDir !== void 0 && typeof v.userDataDir !== "string" || v.pid !== void 0 && !Number.isSafeInteger(v.pid)) return prune(n);
         return v;
       } catch {
-        return void 0;
+        return prune(n);
       }
     }));
     return values.filter((v) => !!v);
