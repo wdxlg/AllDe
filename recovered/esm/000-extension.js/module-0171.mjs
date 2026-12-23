@@ -9,7 +9,7 @@ import { arenaCategoryLabel, recognizeProvider } from "./provider-catalog.mjs";
 import { recordAllDeModelUsage, recordAllDeRateLimits } from "./provider-insights.mjs";
 import { DEFAULT_REASONING_EFFORTS, REASONING_EFFORTS, THINKING_MODES, codexReasoningEfforts, codexReasoningFallback, genericReasoningPickerValues, resolveGenericReasoningOverride } from "./module-0176.mjs";
 import { DEEPSEEK_CONTEXT_WINDOW_TOKENS, DEEPSEEK_DEFAULT_REASONING_EFFORT, DEEPSEEK_MAX_OUTPUT_TOKENS, DEEPSEEK_REASONING_EFFORTS, isOfficialDeepSeekApiBaseUrl, normalizeOfficialDeepSeekApiBaseUrl, resolveDeepSeekThinkingEffort } from "./module-0173.mjs";
-import { getAllDeModelConfig, ocTriggerProviderAutoRefresh } from "./module-0161.mjs";
+import { getAllDeModelConfig, ocTriggerProviderAutoRefresh, ocNormalizeRateBadge, ocExtractRateFromDescription, ocResolveModelRate } from "./module-0161.mjs";
 import { ocDeepMerge, ocNormalizeParamGroups, ocParamGroupSchemaProps, ocParamRunFields, ocResolveParamRequest, ocWithParamQuery } from "./model-param-config.mjs";
 import { DEFAULT_API_CONTEXT_WINDOW, DEFAULT_API_MAX_OUTPUT_TOKENS, DEFAULT_CODEX_CONTEXT_WINDOW, DSH_FALLBACK_CONTEXT_WINDOW, dshDefaultContextWindow, dshCatalogMaxContextWindow, dshCatalogMaxOutputTokens } from "./module-0174.mjs";
 import { MODEL_ID_SEPARATOR, deleteRuntimeModelsForNamespace, encodedModelId, normalizeProviderModelId } from "./module-0175.mjs";
@@ -329,6 +329,7 @@ function parseDiscoveredModels(payload, codex = false) {
       }
     }
     const defaultServiceTier = serviceTiers.length ? enumValue(item.default_service_tier, ["default", ...serviceTiers.map((tier) => tier.id)]) ?? "default" : void 0;
+    const cardRate = ocNormalizeRateBadge(item.credits ?? item.credit_multiplier ?? item.rate_multiplier ?? item.RateMultiplier ?? item.multiplier ?? item.arena_multiplier ?? item.arena_credits ?? pricingObj?.multiplier ?? pricingObj?.credits) || ocExtractRateFromDescription(stringValue(item.arena_description) || stringValue(item.description));
     models.push({
       id,
       name: stringValue(item.display_name) || id,
@@ -345,6 +346,8 @@ function parseDiscoveredModels(payload, codex = false) {
       arenaReady: typeof item.arena_ready === "boolean" ? item.arena_ready : void 0,
       upstreamModel: stringValue(item.upstream_model) || void 0,
       upstreamProtocol: stringValue(item.upstream_protocol) || void 0,
+      rateBadge: cardRate?.badge,
+      rateFree: cardRate?.free,
       pricing
     });
   }
@@ -2679,13 +2682,16 @@ var AllDeLanguageModelProvider = class {
         const config2 = ocApplyManagedModelMeta({ ...base, model: rawModelId, providerKey: namespace, providerName: groupName, arenaKind: mOff?.arenaKind || rec.arenaKind, upstreamModel: mOff?.upstreamModel, imageInput: true, contextWindow: dshDefaultContextWindow(rawModelId, base.baseUrl), maxContextWindow: mOff?.maxContextWindow ?? dshCatalogMaxContextWindow(rawModelId, base.baseUrl), ...ocDshOutputFields(base, rawModelId) }, mMeta);
         this.runtimeModels.set(id, config2);
         if (defaultIndex < 0 && sameBase && rawModelId === curModel) defaultIndex = out.length;
+        const rate = ocResolveModelRate({ modelId: rawModelId, upstreamModel: mOff?.upstreamModel, arenaKind: mOff?.arenaKind || rec.arenaKind, providerName: groupName, providerId: p.id, official: mOff, pricing: mOff?.pricing, description: mOff?.arenaDesc });
         const tipParts = [`${rawModelId} \xB7 ${groupName}`];
         if (rec.badge) tipParts.push(rec.badge);
         if (mOff?.arenaKind) tipParts.push(`来源分类：${arenaCategoryLabel(mOff.arenaKind)}${mOff.arenaReady === false ? "（未就绪）" : ""}`);
         if (mOff?.upstreamModel && mOff.upstreamModel !== rawModelId) tipParts.push(`上游模型：${mOff.upstreamModel}`);
+        if (rate) tipParts.push(rate.free ? "计费：免费" : `倍率：${rate.badge}`);
         if (mOff?.pricing) {
-          tipParts.push(mOff.pricing.isFree ? "计费：免费模型 ($0)" : `计费：输入 $${mOff.pricing.inputPerM ?? "?"}/M · 输出 $${mOff.pricing.outputPerM ?? "?"}/M`);
-        } else if (/:free$/i.test(rawModelId)) {
+          if (!mOff.pricing.isFree) tipParts.push(`计费：输入 $${mOff.pricing.inputPerM ?? "?"}/M · 输出 $${mOff.pricing.outputPerM ?? "?"}/M`);
+          else if (!rate) tipParts.push("计费：免费模型 ($0)");
+        } else if (/:free$/i.test(rawModelId) && !rate) {
           tipParts.push("计费：免费模型 (:free)");
         }
         out.push({
@@ -2695,6 +2701,7 @@ var AllDeLanguageModelProvider = class {
           version: "configured",
           tooltip: tipParts.join(" | "),
           detail: groupName,
+          ...(rate ? { infoText: { rateBadge: rate.badge, rateFree: rate.free }, ...(Number.isFinite(rate.numeric) ? { multiplierNumeric: rate.numeric } : {}) } : {}),
           maxInputTokens: config2.contextWindow,
           maxOutputTokens: config2.maxOutputTokens ?? Math.max(4096, Math.floor(config2.contextWindow / 4)),
           capabilities: { toolCalling: true, imageInput: config2.imageInput !== false },
@@ -2818,14 +2825,17 @@ var AllDeLanguageModelProvider = class {
       const visibleText = (text2) => (text2 ?? "").replace(/(?:https?:\/\/|data:)[^\s<>）)]+/gi, "").replace(/\s*·\s*·/g, " \xB7 ").replace(/^[\s·,;：:-]+|[\s·,;：:-]+$/g, "").trim().slice(0, 160);
       const visibleName = visibleText(discoveredModel.name) || "API \u6A21\u578B";
       const sourceLabel = base.codex ? "Codex" : "API \u6A21\u578B";
-      const priceNote = discoveredModel.pricing ? (discoveredModel.pricing.isFree ? " \xB7 \u514D\u8D39" : ` \xB7 $${discoveredModel.pricing.inputPerM ?? "?"}/$${discoveredModel.pricing.outputPerM ?? "?"}`) : "";
+      const rate = ocResolveModelRate({ modelId: rawModelId, upstreamModel: discoveredModel.upstreamModel, arenaKind: discoveredModel.arenaKind, providerName: sourceLabel, official: discoveredModel.rateBadge ? { rateBadge: discoveredModel.rateBadge, rateFree: discoveredModel.rateFree } : null, pricing: discoveredModel.pricing, description: discoveredModel.description });
+      const rateNote = rate ? (rate.free ? " \xB7 \u514D\u8D39" : ` \xB7 \u500D\u7387 ${rate.badge}`) : "";
+      const priceNote = discoveredModel.pricing ? (discoveredModel.pricing.isFree ? (rate ? "" : " \xB7 \u514D\u8D39") : ` \xB7 $${discoveredModel.pricing.inputPerM ?? "?"}/$${discoveredModel.pricing.outputPerM ?? "?"}`) : "";
       return {
         id,
         name: visibleName,
         family: rawModelId,
         version: "configured",
-        tooltip: (visibleText(discoveredModel.description) || visibleText(base.description) || `${visibleText(rawModelId) || "API \u6A21\u578B"} \xB7 ${sourceLabel}`) + priceNote,
+        tooltip: (visibleText(discoveredModel.description) || visibleText(base.description) || `${visibleText(rawModelId) || "API \u6A21\u578B"} \xB7 ${sourceLabel}`) + rateNote + priceNote,
         detail: sourceLabel,
+        ...(rate ? { infoText: { rateBadge: rate.badge, rateFree: rate.free }, ...(Number.isFinite(rate.numeric) ? { multiplierNumeric: rate.numeric } : {}) } : {}),
         maxInputTokens: config2.contextWindow,
         // Generic API providers always carry an explicit output budget from
         // DEFAULT_API_MAX_OUTPUT_TOKENS; this fallback only covers Codex models.

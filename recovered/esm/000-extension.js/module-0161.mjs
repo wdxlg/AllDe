@@ -347,6 +347,8 @@ function ocCapFromCard(m, source) {
   if (typeof m.arena_ready === "boolean") { cap.arenaReady = m.arena_ready; has = true; }
   if (typeof m.arena_description === "string" && m.arena_description) { cap.arenaDesc = m.arena_description.slice(0, 160); has = true; }
   if (typeof m.upstream_model === "string" && m.upstream_model) { cap.upstreamModel = m.upstream_model.slice(0, 120); has = true; }
+  const cardRate = (typeof ocNormalizeRateBadge === "function" ? ocNormalizeRateBadge(m.credits ?? m.credit_multiplier ?? m.rate_multiplier ?? m.RateMultiplier ?? m.multiplier ?? m.arena_multiplier ?? m.arena_credits ?? m.pricing?.multiplier ?? m.pricing?.credits) : null) || (typeof ocExtractRateFromDescription === "function" ? ocExtractRateFromDescription(m.arena_description || m.description) : null);
+  if (cardRate) { cap.rateBadge = cardRate.badge; cap.rateFree = cardRate.free; has = true; }
   // AllDe model-param-config-20261208: 端点声明的参数（arena_params / parameters 数组或 JSON Schema / OpenRouter supported_parameters）自动生成配置项
   const ocDeclared = ocParamItemsFromDeclared(m);
   if (ocDeclared.length) { cap.params = ocDeclared; has = true; }
@@ -450,7 +452,7 @@ function ocFastOption(protocol) {
   return { label: "Fast", body: protocol === "anthropic-messages" ? { speed: "fast" } : { service_tier: "priority" } };
 }
 function ocCapSnap(c) {
-  return { params: Array.isArray(c.params) && c.params.length ? c.params.map((x) => ({ ...x, ...(Array.isArray(x.options) ? { options: [...x.options] } : {}) })) : void 0, source: c.source, tiers: (c.tiers || []).map((x) => ({ label: x.label, value: x.value })), off: !!c.off, reasoning: c.reasoning === true ? true : c.reasoning === false ? false : void 0, mandatory: c.mandatory === true, defaultTier: c.defaultTier || void 0, contextWindow: c.contextWindow || void 0, maxTokens: c.maxTokens || void 0, image: typeof c.image === "boolean" ? c.image : void 0, arenaKind: c.arenaKind || void 0, arenaReady: typeof c.arenaReady === "boolean" ? c.arenaReady : void 0, arenaDesc: c.arenaDesc || void 0, upstreamModel: c.upstreamModel || void 0, pricing: c.pricing || void 0, fast: c.fast === true ? true : c.fast === false ? false : null, at: Date.now() };
+  return { params: Array.isArray(c.params) && c.params.length ? c.params.map((x) => ({ ...x, ...(Array.isArray(x.options) ? { options: [...x.options] } : {}) })) : void 0, source: c.source, tiers: (c.tiers || []).map((x) => ({ label: x.label, value: x.value })), off: !!c.off, reasoning: c.reasoning === true ? true : c.reasoning === false ? false : void 0, mandatory: c.mandatory === true, defaultTier: c.defaultTier || void 0, contextWindow: c.contextWindow || void 0, maxTokens: c.maxTokens || void 0, image: typeof c.image === "boolean" ? c.image : void 0, arenaKind: c.arenaKind || void 0, arenaReady: typeof c.arenaReady === "boolean" ? c.arenaReady : void 0, arenaDesc: c.arenaDesc || void 0, upstreamModel: c.upstreamModel || void 0, rateBadge: typeof c.rateBadge === "string" && c.rateBadge ? c.rateBadge.slice(0, 24) : void 0, rateFree: c.rateFree === true ? true : void 0, pricing: c.pricing || void 0, fast: c.fast === true ? true : c.fast === false ? false : null, at: Date.now() };
 }
 function ocApplyCapsMeta(meta, c, protocol) {
   const m = JSON.parse(JSON.stringify(meta || {}));
@@ -664,7 +666,7 @@ function ocCleanModelMeta(raw, models) {
     if (m.official && typeof m.official === "object" && typeof m.official.source === "string") {
       const oNum = (v) => { const n = Math.floor(Number(v)); return Number.isFinite(n) && n > 0 ? n : void 0; };
       const pr = m.official.pricing && typeof m.official.pricing === "object" ? { inputPerM: Number.isFinite(Number(m.official.pricing.inputPerM)) ? Number(m.official.pricing.inputPerM) : void 0, outputPerM: Number.isFinite(Number(m.official.pricing.outputPerM)) ? Number(m.official.pricing.outputPerM) : void 0, isFree: m.official.pricing.isFree === true } : void 0;
-      meta.official = { source: m.official.source.slice(0, 80), tiers: ocCleanOfficialTiers(m.official.tiers), off: m.official.off === true, reasoning: m.official.reasoning === true ? true : m.official.reasoning === false ? false : void 0, mandatory: m.official.mandatory === true, defaultTier: typeof m.official.defaultTier === "string" ? m.official.defaultTier.slice(0, 40) : void 0, contextWindow: oNum(m.official.contextWindow), maxContextWindow: oNum(m.official.maxContextWindow), maxTokens: oNum(m.official.maxTokens), image: typeof m.official.image === "boolean" ? m.official.image : void 0, arenaKind: typeof m.official.arenaKind === "string" ? m.official.arenaKind.slice(0, 40) : void 0, arenaReady: typeof m.official.arenaReady === "boolean" ? m.official.arenaReady : void 0, arenaDesc: typeof m.official.arenaDesc === "string" ? m.official.arenaDesc.slice(0, 160) : void 0, upstreamModel: typeof m.official.upstreamModel === "string" ? m.official.upstreamModel.slice(0, 120) : void 0, pricing: pr, fast: m.official.fast === true ? true : m.official.fast === false ? false : null, at: Number(m.official.at) || void 0 };
+      meta.official = { source: m.official.source.slice(0, 80), tiers: ocCleanOfficialTiers(m.official.tiers), off: m.official.off === true, reasoning: m.official.reasoning === true ? true : m.official.reasoning === false ? false : void 0, mandatory: m.official.mandatory === true, defaultTier: typeof m.official.defaultTier === "string" ? m.official.defaultTier.slice(0, 40) : void 0, contextWindow: oNum(m.official.contextWindow), maxContextWindow: oNum(m.official.maxContextWindow), maxTokens: oNum(m.official.maxTokens), image: typeof m.official.image === "boolean" ? m.official.image : void 0, arenaKind: typeof m.official.arenaKind === "string" ? m.official.arenaKind.slice(0, 40) : void 0, arenaReady: typeof m.official.arenaReady === "boolean" ? m.official.arenaReady : void 0, arenaDesc: typeof m.official.arenaDesc === "string" ? m.official.arenaDesc.slice(0, 160) : void 0, upstreamModel: typeof m.official.upstreamModel === "string" ? m.official.upstreamModel.slice(0, 120) : void 0, rateBadge: typeof m.official.rateBadge === "string" && m.official.rateBadge ? m.official.rateBadge.slice(0, 24) : void 0, rateFree: m.official.rateFree === true ? true : void 0, pricing: pr, fast: m.official.fast === true ? true : m.official.fast === false ? false : null, at: Number(m.official.at) || void 0 };
       if (Array.isArray(m.official.params)) meta.official.params = m.official.params.filter((x) => x && typeof x === "object" && x.key && x.label).slice(0, 16); // AllDe model-params
     }
     if (Object.keys(meta).length) out[id] = meta;
@@ -713,10 +715,239 @@ async function ocEditProvider(context, existing) {
   return ocUpsertProvider(context, { id: existing?.id, name: name.trim(), baseUrl, models, source: existing?.source }, apiKey);
 }
 function ocReadJson(file) {
-  try { return JSON.parse(ocFs.readFileSync(file, "utf8")); } catch { return void 0; }
+  try { return JSON.parse(ocFs.readFileSync(file, "utf8").replace(/^\uFEFF/, "")); } catch { return void 0; }
 }
 function ocReadText(file) {
-  try { return ocFs.readFileSync(file, "utf8"); } catch { return void 0; }
+  try { return ocFs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""); } catch { return void 0; }
+}
+// AllDe arena-rate-badge-20261224: 统一解析官方积分倍率与免费标识（WorkBuddy / 灵犀 / Kiro / /v1/models 通用字段）
+function ocNormalizeRateBadge(raw) {
+  if (raw === null || raw === void 0 || raw === "") return null;
+  if (typeof raw === "number") {
+    if (!Number.isFinite(raw) || raw < 0) return null;
+    if (raw === 0) return { badge: "\u514D\u8D39", free: true, numeric: 0 };
+    const n = Math.round(raw * 1000) / 1000;
+    return { badge: "x" + String(n), free: false, numeric: n };
+  }
+  const s = String(raw).trim();
+  if (!s) return null;
+  if (/^(?:free|\u514D\u8D39(?:\u6A21\u578B)?|0+(?:\.0+)?\s*x|x\s*0+(?:\.0+)?)$/i.test(s.replace(/\s*(?:credits?|credit|\u79EF\u5206|\u70B9\u6570|\u500D\u7387)\s*$/i, ""))) {
+    return { badge: "\u514D\u8D39", free: true, numeric: 0 };
+  }
+  const cleaned = s.replace(/\s*(?:credits?|credit|\u79EF\u5206|\u70B9\u6570|\u500D\u7387)\s*$/i, "").trim();
+  const m = /^([~～≈])?\s*(?:[xX×]\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*[xX×]|(\d+(?:\.\d+)?))$/.exec(cleaned);
+  if (!m) return null;
+  const approx = m[1] ? "~" : "";
+  const numStr = m[2] || m[3] || m[4] || "";
+  const n = Number(numStr);
+  if (!Number.isFinite(n) || n < 0) return null;
+  if (n === 0) return { badge: "\u514D\u8D39", free: true, numeric: 0 };
+  const pretty = /^\d+\.0+$/.test(numStr) ? String(Math.round(n)) : numStr;
+  return { badge: approx + "x" + pretty, free: false, numeric: n };
+}
+function ocExtractRateFromDescription(desc) {
+  if (typeof desc !== "string" || !desc.trim()) return null;
+  const m = /(?:\u500D\u7387|multiplier|credits?)\s*[:：]?\s*([~～≈]?\s*(?:[xX×]\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*[xX×]|\u514D\u8D39|free))/i.exec(desc);
+  return m ? ocNormalizeRateBadge(m[1]) : null;
+}
+function ocParseClockMinutes(hhmm) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || "").trim());
+  if (!m) return -1;
+  const h = Number(m[1]), min = Number(m[2]);
+  return Number.isFinite(h) && Number.isFinite(min) && h >= 0 && h <= 24 && min >= 0 && min < 60 ? h * 60 + min : -1;
+}
+function ocCurrentMinutesInTz(now, tz) {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", { timeZone: tz || "Asia/Shanghai", hour12: false, hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(now));
+    const h = Number(parts.find((p) => p.type === "hour")?.value);
+    const m = Number(parts.find((p) => p.type === "minute")?.value);
+    if (Number.isFinite(h) && Number.isFinite(m)) return (h % 24) * 60 + m;
+  } catch {}
+  const d = new Date(now + 8 * 3600e3);
+  return d.getUTCHours() * 60 + d.getUTCMinutes();
+}
+function ocIsWorkBuddyPromoActive(promo, now) {
+  if (!promo || typeof promo !== "object" || promo.enabled === false || promo.kind !== "discount" || !promo.discount) return false;
+  const sched = promo.schedule && typeof promo.schedule === "object" ? promo.schedule : null;
+  if (sched) {
+    if (sched.validFrom) {
+      const from = Date.parse(sched.validFrom);
+      if (Number.isFinite(from) && now < from) return false;
+    }
+    if (sched.validUntil) {
+      const until = Date.parse(sched.validUntil);
+      if (Number.isFinite(until) && now > until) return false;
+    }
+    if (Array.isArray(sched.daily) && sched.daily.length) {
+      const cur = ocCurrentMinutesInTz(now, sched.timezone || "Asia/Shanghai");
+      const hit = sched.daily.some((win) => {
+        const s = ocParseClockMinutes(win?.start), e = ocParseClockMinutes(win?.end);
+        if (s < 0 || e < 0) return false;
+        return s <= e ? (cur >= s && cur <= e) : (cur >= s || cur <= e);
+      });
+      if (!hit) return false;
+    }
+  }
+  return true;
+}
+function ocLoadArenaRateCatalogFromDir(rootDir) {
+  const catalog = { wbIntl: { models: new Map(), promotions: [] }, wbCn: { models: new Map(), promotions: [] }, lingxi: new Map(), kiro: new Map(), devin: new Map() };
+  if (!rootDir) return catalog;
+  const pickJson = (...rels) => {
+    for (const rel of rels) {
+      for (const prefix of [ocPath.join(rootDir, "\u6570\u636E", "\u7B2C\u4E09\u65B9"), ocPath.join(rootDir, "\u7B2C\u4E09\u65B9")]) {
+        const j = ocReadJson(ocPath.join(prefix, ...rel));
+        if (j !== void 0) return j;
+      }
+    }
+    return void 0;
+  };
+  const ingestWb = (json, target) => {
+    const models = Array.isArray(json?.data?.models) ? json.data.models : Array.isArray(json?.models) ? json.models : [];
+    for (const m of models) {
+      const id = String(m?.id || m?.Id || "").trim().toLowerCase();
+      if (!id) continue;
+      const rate = ocNormalizeRateBadge(m?.credits ?? m?.Credits);
+      if (rate && !target.models.has(id)) target.models.set(id, rate);
+    }
+    const promos = Array.isArray(json?.data?.modelPromotions) ? json.data.modelPromotions : Array.isArray(json?.modelPromotions) ? json.modelPromotions : [];
+    for (const p of promos) if (p && typeof p === "object") target.promotions.push(p);
+  };
+  // rate-badges-20261224: 模型助手 v2238 起实时目录缓存（models-cache-{intl,cn}.json）带 Credits，比内置快照新，先读
+  const ingestWbCache = (arr, target) => {
+    for (const m of Array.isArray(arr) ? arr : []) {
+      const id = String(m?.Id || m?.id || "").trim().toLowerCase();
+      if (!id) continue;
+      const rate = ocNormalizeRateBadge(m?.Credits ?? m?.credits);
+      if (rate && !target.models.has(id)) target.models.set(id, rate);
+    }
+  };
+  ingestWbCache(pickJson(["workbuddy", "models-cache-intl.json"]), catalog.wbIntl);
+  ingestWbCache(pickJson(["workbuddy", "models-cache-cn.json"]), catalog.wbCn);
+  ingestWb(pickJson(["workbuddy", "catalog", "product-config-intl.json"]), catalog.wbIntl);
+  ingestWb(pickJson(["workbuddy", "catalog", "product-config-cn.json"]), catalog.wbCn);
+  const lx = pickJson(["lingxi", "models-cache.json"]);
+  for (const m of Array.isArray(lx?.models) ? lx.models : Array.isArray(lx) ? lx : []) {
+    const id = String(m?.key || m?.id || "").trim().toLowerCase();
+    if (!id) continue;
+    const rate = ocNormalizeRateBadge(m?.multiplier);
+    if (rate && !catalog.lingxi.has(id)) catalog.lingxi.set(id, rate);
+  }
+  const kiro = pickJson(["kiro", "models-cache.json"]);
+  for (const m of Array.isArray(kiro) ? kiro : Array.isArray(kiro?.models) ? kiro.models : []) {
+    const id = String(m?.Id || m?.id || "").trim().toLowerCase();
+    if (!id) continue;
+    const rate = ocNormalizeRateBadge(m?.RateMultiplier ?? m?.rateMultiplier ?? m?.rate_multiplier);
+    if (rate && !catalog.kiro.has(id)) catalog.kiro.set(id, rate);
+  }
+  // rate-badges-20261224: Devin（Windsurf）上游 credit_multiplier，模型助手 v2238 起写入 devin/models-cache.json
+  const dv = pickJson(["devin", "models-cache.json"]);
+  for (const m of Array.isArray(dv?.models) ? dv.models : []) {
+    const id = String(m?.uid || m?.id || "").trim().toLowerCase();
+    if (!id || m?.creditMultiplier === null || m?.creditMultiplier === void 0 || m?.creditMultiplier === "") continue;
+    const rate = ocNormalizeRateBadge(Number(m.creditMultiplier));
+    if (rate && !catalog.devin.has(id)) catalog.devin.set(id, rate);
+  }
+  return catalog;
+}
+var OC_ARENA_RATE_CACHE = { at: 0, sig: "", catalog: null };
+function ocGetArenaRateCatalog(now = Date.now()) {
+  if (OC_ARENA_RATE_CACHE.catalog && now - OC_ARENA_RATE_CACHE.at < 15e3) return OC_ARENA_RATE_CACHE.catalog;
+  const merged = { wbIntl: { models: new Map(), promotions: [] }, wbCn: { models: new Map(), promotions: [] }, lingxi: new Map(), kiro: new Map(), devin: new Map() };
+  try {
+    for (const r of ocArenaRoots()) {
+      const c = ocLoadArenaRateCatalogFromDir(r.root);
+      for (const [k, v] of c.wbIntl.models) if (!merged.wbIntl.models.has(k)) merged.wbIntl.models.set(k, v);
+      merged.wbIntl.promotions.push(...c.wbIntl.promotions);
+      for (const [k, v] of c.wbCn.models) if (!merged.wbCn.models.has(k)) merged.wbCn.models.set(k, v);
+      merged.wbCn.promotions.push(...c.wbCn.promotions);
+      for (const [k, v] of c.lingxi) if (!merged.lingxi.has(k)) merged.lingxi.set(k, v);
+      for (const [k, v] of c.kiro) if (!merged.kiro.has(k)) merged.kiro.set(k, v);
+      for (const [k, v] of c.devin || []) if (!merged.devin.has(k)) merged.devin.set(k, v);
+    }
+  } catch {}
+  OC_ARENA_RATE_CACHE = { at: now, sig: "", catalog: merged };
+  return merged;
+}
+function ocLookupWorkBuddyRealmRate(realmBucket, modelKey, now) {
+  if (!realmBucket || !modelKey) return null;
+  const base = realmBucket.models.get(modelKey) || null;
+  const promos = (realmBucket.promotions || [])
+    .filter((p) => Array.isArray(p?.modelIds) && p.modelIds.some((x) => String(x || "").trim().toLowerCase() === modelKey) && ocIsWorkBuddyPromoActive(p, now))
+    .sort((a, b) => (Number(b?.priority) || 0) - (Number(a?.priority) || 0));
+  for (const promo of promos) {
+    const disc = promo.discount;
+    if (disc?.factor === 0) return { badge: "\u514D\u8D39", free: true, numeric: 0, promo: true };
+    if (disc?.discountedCredits !== void 0) {
+      const r = ocNormalizeRateBadge(disc.discountedCredits);
+      if (r) return { ...r, promo: true };
+    }
+    if (Number.isFinite(Number(disc?.factor)) && base && Number.isFinite(base.numeric)) {
+      const r = ocNormalizeRateBadge(Math.round(base.numeric * Number(disc.factor) * 100) / 100);
+      if (r) return { ...r, promo: true };
+    }
+  }
+  return base;
+}
+function ocResolveModelRate(opts = {}) {
+  const now = Number.isFinite(opts.now) ? opts.now : Date.now();
+  const modelId = String(opts.modelId || "").trim();
+  const upstreamModel = String(opts.upstreamModel || "").trim();
+  const arenaKind = String(opts.arenaKind || "").trim().toLowerCase();
+  const provHint = String(opts.providerName || "") + " " + String(opts.providerId || "");
+  const official = opts.official && typeof opts.official === "object" ? opts.official : null;
+  const pricing = opts.pricing || official?.pricing || null;
+  if (official?.rateBadge) {
+    const direct = ocNormalizeRateBadge(official.rateBadge);
+    if (direct) return direct;
+  }
+  const cat = opts.catalog || ocGetArenaRateCatalog(now);
+  const stripVariant = (raw, prefixRe) => String(raw || "").trim().replace(prefixRe, "").replace(/^(?:gx|cowork)\//i, "").trim().toLowerCase();
+  const isWorkBuddy = arenaKind.startsWith("workbuddy") || /^workbuddy[：:]/i.test(modelId) || /workbuddy/i.test(provHint);
+  if (isWorkBuddy) {
+    const candidates = [...new Set([stripVariant(modelId, /^workbuddy[：:]\s*/i), upstreamModel ? stripVariant(upstreamModel, /^workbuddy[：:]\s*/i) : ""].filter(Boolean))];
+    const isCn = arenaKind === "workbuddy-cn" || /(?:国内|workbuddy[-_ ]?cn)/i.test(provHint);
+    const isIntl = arenaKind === "workbuddy-intl" || /(?:国外|国际|海外|workbuddy[-_ ]?intl)/i.test(provHint);
+    const buckets = isCn && !isIntl ? [cat.wbCn] : isIntl && !isCn ? [cat.wbIntl] : [cat.wbIntl, cat.wbCn];
+    for (const key of candidates) {
+      for (const bucket of buckets) {
+        const hit = ocLookupWorkBuddyRealmRate(bucket, key, now);
+        if (hit) return hit;
+      }
+      if (/-free$/i.test(key)) return { badge: "\u514D\u8D39", free: true, numeric: 0 };
+    }
+  }
+  const isLingxi = arenaKind === "lingxi" || /^(?:\u7075\u7280|lingxi)[：:]/i.test(modelId) || /(?:\u7075\u7280|lingxi)/i.test(provHint);
+  if (isLingxi) {
+    const candidates = [...new Set([stripVariant(modelId, /^(?:\u7075\u7280|lingxi)[：:]\s*/i), upstreamModel ? stripVariant(upstreamModel, /^(?:\u7075\u7280|lingxi)[：:]\s*/i) : ""].filter(Boolean))];
+    for (const key of candidates) {
+      const hit = cat.lingxi?.get(key);
+      if (hit) return hit;
+    }
+  }
+  const isKiro = arenaKind === "kiro" || /^kiro[：:]/i.test(modelId) || /\bkiro\b/i.test(provHint);
+  if (isKiro) {
+    const candidates = [...new Set([stripVariant(modelId, /^kiro[：:]\s*/i), upstreamModel ? stripVariant(upstreamModel, /^kiro[：:]\s*/i) : ""].filter(Boolean))];
+    for (const key of candidates) {
+      const hit = cat.kiro?.get(key);
+      if (hit) return hit;
+    }
+  }
+  const isDevin = arenaKind === "devin" || /^devin[：:]/i.test(modelId) || /\bdevin\b/i.test(provHint);
+  if (isDevin && cat.devin?.size) {
+    const candidates = [...new Set([stripVariant(modelId, /^devin[：:]\s*/i), upstreamModel ? stripVariant(upstreamModel, /^devin[：:]\s*/i) : ""].filter(Boolean))];
+    for (const key of candidates) {
+      const hit = cat.devin.get(key);
+      if (hit) return hit;
+      // 网关把思考档位变体（-low/-high…）合成一个模型时：各档位倍率一致才显示
+      const fam = [...cat.devin].filter(([k]) => k.startsWith(key + "-")).map(([, v]) => v);
+      if (fam.length && fam.every((v) => v.badge === fam[0].badge)) return fam[0];
+    }
+  }
+  const fromDesc = ocExtractRateFromDescription(opts.description || official?.arenaDesc || "");
+  if (fromDesc) return fromDesc;
+  if (pricing?.isFree === true || /:free$/i.test(modelId)) return { badge: "\u514D\u8D39", free: true, numeric: 0 };
+  return null;
 }
 function ocReadCcSwitchDb(file) {
   // CC-Switch 3.x 把提供商存在 SQLite（providers 表：app_type, name, settings_config JSON）
@@ -5758,4 +5989,4 @@ vs.postMessage({type:"ready"});`,
   );
 }
 
-export { getAllDeModelConfig, configureAllDeModel, setAllDeApiKey, manageAllDeProviders, getAllDeProvidersInsightsSummary, getAllDeModelQuotaChip, getAllDeModelCostProbe, manageAllDeTools, manageAllDeCommands, manageAllDeSkills, manageAllDePlugins, manageAllDeThemes, manageAllDeMarket, manageAllDeMemory, manageAllDeSubagents, manageAllDeSoftware, ocListSubagentProfiles, ocSetSubagentProfileEnabled, ocPickModelViaShared, allDeAttachContext, initAllDeToolFilter, ocTriggerProviderAutoRefresh, vscode10, API_KEY_SECRET };
+export { getAllDeModelConfig, configureAllDeModel, setAllDeApiKey, manageAllDeProviders, getAllDeProvidersInsightsSummary, getAllDeModelQuotaChip, getAllDeModelCostProbe, manageAllDeTools, manageAllDeCommands, manageAllDeSkills, manageAllDePlugins, manageAllDeThemes, manageAllDeMarket, manageAllDeMemory, manageAllDeSubagents, manageAllDeSoftware, ocListSubagentProfiles, ocSetSubagentProfileEnabled, ocPickModelViaShared, allDeAttachContext, initAllDeToolFilter, ocTriggerProviderAutoRefresh, ocNormalizeRateBadge, ocExtractRateFromDescription, ocLoadArenaRateCatalogFromDir, ocResolveModelRate, vscode10, API_KEY_SECRET };

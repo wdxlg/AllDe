@@ -65,10 +65,13 @@ function ocPickerModelEntries(languageModelsService, models) {
     const meta = model.metadata;
     const duty = String(meta.id || "").startsWith("oc-duty:") || meta.version === "duty";
     const dutyStatus = duty ? String(meta.infoText?.dutyStatus || (String(meta.detail || "").includes("\u65ad\u7ebf") ? "\u65ad\u7ebf\u7b49\u5f85\u4e2d" : "\u503c\u5b88\u4e2d")).trim() : "";
+    const rateBadge = !duty ? String(meta.infoText?.rateBadge || "").trim() : "";
+    const rateFree = !duty && meta.infoText?.rateFree === true;
     return {
       identifier: String(model.identifier || ""), vendor: String(meta.vendor || ""), id: meta.id, name: String(meta.name || meta.id), family: String(meta.family || ""),
       version: String(meta.version || ""), detail: String(meta.detail || ""), tooltip: typeof meta.tooltip === "string" ? meta.tooltip : "", vision: meta.capabilities?.vision === true,
-      group: ocPickerGroupLabel(model, groupMap, vendorNames), duty, dutyStatus, dutyInUse: duty && (dutyStatus.startsWith("\u4f7f\u7528\u4e2d") || dutyStatus.startsWith("\u65ad\u7ebf \u00b7 \u4f7f\u7528\u4e2d"))
+      group: ocPickerGroupLabel(model, groupMap, vendorNames), duty, dutyStatus, dutyInUse: duty && (dutyStatus.startsWith("\u4f7f\u7528\u4e2d") || dutyStatus.startsWith("\u65ad\u7ebf \u00b7 \u4f7f\u7528\u4e2d")),
+      rateBadge, rateFree
     };
   });
 }
@@ -533,9 +536,10 @@ var ModelPickerWidget = class extends Disposable {
     doc.getElementById("oc-model-picker-style-v5")?.remove();
     doc.getElementById("oc-model-picker-style-v6")?.remove();
     doc.getElementById("oc-model-picker-style-v7")?.remove();
-    if (!doc.getElementById("oc-model-picker-style-v8")) {
+    doc.getElementById("oc-model-picker-style-v8")?.remove();
+    if (!doc.getElementById("oc-model-picker-style-v9")) {
       const style = doc.createElement("style");
-      style.id = "oc-model-picker-style-v8";
+      style.id = "oc-model-picker-style-v9";
       style.textContent = `
 .oc-mp{
   --oc-bg:var(--vscode-quickInput-background,var(--vscode-menu-background,var(--vscode-editorWidget-background,#191d27)));
@@ -582,6 +586,10 @@ var ModelPickerWidget = class extends Disposable {
 .oc-mp-row .codicon{width:14px}
 .oc-mp-duty,.oc-mp-badge,.oc-mp-gone-tag{font-size:11.5px;color:var(--oc-muted);margin-left:auto;flex:none;max-width:44%}
 .oc-mp-badge{max-width:24%}
+.oc-mp-rate{flex:none;font-size:10.5px;line-height:16px;padding:0 5px;border-radius:4px;font-variant-numeric:tabular-nums;font-weight:500;white-space:nowrap;color:var(--oc-muted);background:color-mix(in srgb,var(--oc-fg) 7%,transparent);border:1px solid color-mix(in srgb,var(--oc-fg) 10%,transparent)}
+.oc-mp-rate.is-free{color:var(--vscode-charts-green,#4ec990);background:color-mix(in srgb,var(--vscode-charts-green,#4ec990) 14%,transparent);border-color:color-mix(in srgb,var(--vscode-charts-green,#4ec990) 28%,transparent)}
+.oc-mp-row.focused .oc-mp-rate{color:inherit;background:color-mix(in srgb,currentColor 12%,transparent);border-color:color-mix(in srgb,currentColor 22%,transparent);opacity:.95}
+.oc-mp-row.focused .oc-mp-rate.is-free{color:var(--vscode-charts-green,#72cc9c)}
 .oc-mp-row.selected{background:color-mix(in srgb,var(--oc-accent) 13%,transparent);color:var(--vscode-list-inactiveSelectionForeground,inherit);box-shadow:inset 2.5px 0 0 var(--oc-accent)}
 .oc-mp-row.selected .oc-mp-name{font-weight:600}
 .oc-mp-row.oc-mp-in-use .oc-mp-duty{color:var(--vscode-editorWarning-foreground,var(--oc-muted))}
@@ -769,15 +777,23 @@ var ModelPickerWidget = class extends Disposable {
         const prefix = raw.match(/^(?:[^：:]+[：:]\s*)?(text|image|video|audio|voice|speech|music|embedding|rerank|chat|vision|code|tts|stt|search|multimodal)\//i)?.[1]?.toLowerCase();
         row._type = ({text:"文本",chat:"文本",search:"搜索",image:"图片",video:"视频",audio:"音频",voice:"语音",speech:"语音",music:"音乐",embedding:"向量",rerank:"重排",vision:"视觉",code:"代码",tts:"语音合成",stt:"语音识别",multimodal:"多模态"})[prefix] || raw.match(/^([^：:/]{1,32})[：:/]/)?.[1] || "通用";
         row._provider = label3;
+        const rateBadge = !isGoneRow && !isDutyModel ? String(model.metadata?.infoText?.rateBadge || "").trim() : "";
+        const rateFree = !isGoneRow && !isDutyModel && model.metadata?.infoText?.rateFree === true;
         if (row._kind === "models") {
           if (!prefix && /^(aws|模型池|官方|反重力|workbuddy|kiro|qoder|豆包|dia|hark|gpt2api)[：:]/i.test(raw)) row._type = "文本";
+          if (rateBadge) {
+            const rateTag = doc.createElement("span");
+            rateTag.className = "oc-mp-rate" + (rateFree ? " is-free" : "");
+            rateTag.textContent = rateBadge;
+            row.append(rateTag);
+          }
           const typeLabel = doc.createElement("small");
           typeLabel.className = "oc-mp-badge";
           typeLabel.textContent = row._type;
           row.append(typeLabel);
           name.textContent = String(model.metadata.name).replace(/^(text|image|video|audio|music|embedding|rerank|voice|speech|chat|code|vision|tts|stt|search|multimodal)\//i,"");
         }
-        row._ocSearch = [label3, row._type, raw, model.metadata.name, model.metadata.id, model.identifier, rawDutyStatus].filter(Boolean).join("\n").toLowerCase();
+        row._ocSearch = [label3, row._type, raw, model.metadata.name, model.metadata.id, model.identifier, rawDutyStatus, rateBadge, rateFree ? "\u514D\u8D39 free" : ""].filter(Boolean).join("\n").toLowerCase();
         if (selected) selectedRow = row;
       }
     }
@@ -1100,7 +1116,8 @@ var ModelPickerWidget = class extends Disposable {
         labelEl.style.overflow = "hidden";
         labelEl.style.textOverflow = "ellipsis";
         labelEl.style.whiteSpace = "nowrap";
-        labelEl.title = this._selectedModel ? (isSelectedGone ? `${modelLabel} \xB7 该模型已不存在或已下线（点击可切换到其他模型）` : `${modelLabel}${this._selectedModel.metadata.detail ? " \xB7 " + this._selectedModel.metadata.detail : ""}`) : modelLabel;
+        const selectedRate = String(this._selectedModel?.metadata?.infoText?.rateBadge || "").trim();
+        labelEl.title = this._selectedModel ? (isSelectedGone ? `${modelLabel} \xB7 该模型已不存在或已下线（点击可切换到其他模型）` : `${modelLabel}${selectedRate ? " \xB7 " + selectedRate : ""}${this._selectedModel.metadata.detail ? " \xB7 " + this._selectedModel.metadata.detail : ""}`) : modelLabel;
       }
       nameChildren.push(labelEl);
     }

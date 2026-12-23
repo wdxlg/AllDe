@@ -3109,7 +3109,7 @@ function ocCreateWebRemoteCore(deps) {
       try { models = (await deps.models?.()) || []; } catch (e) { log(`models failed: ${e instanceof Error ? e.message : String(e)}`); }
       // model-picker-unify-20261218：条目与 Chat 模型列表同一数据源、同一分组规则（工作台 allde.chat.listModels），网页用同一份列表实现 oc-model-picker.js 渲染
       const str = (v, n = 200) => typeof v === "string" ? v.slice(0, n) : "";
-      return sendJson(response, 200, { supported: !!deps.models, models: models.map((m) => ({ identifier: str(m.identifier, 400), vendor: str(m.vendor), id: str(m.id, 300), family: str(m.family), name: str(m.name || m.id), group: str(m.group), version: str(m.version, 40), detail: str(m.detail), tooltip: str(m.tooltip, 400), duty: m.duty === true, dutyStatus: str(m.dutyStatus), dutyInUse: m.dutyInUse === true })).filter((m) => m.vendor && m.id) });
+      return sendJson(response, 200, { supported: !!deps.models, models: models.map((m) => ({ identifier: str(m.identifier, 400), vendor: str(m.vendor), id: str(m.id, 300), family: str(m.family), name: str(m.name || m.id), group: str(m.group), version: str(m.version, 40), detail: str(m.detail), tooltip: str(m.tooltip, 400), duty: m.duty === true, dutyStatus: str(m.dutyStatus), dutyInUse: m.dutyInUse === true, rateBadge: str(m.rateBadge, 32), rateFree: m.rateFree === true })).filter((m) => m.vendor && m.id) });
     }
     // webui-live-fix-20261123：电脑上工作台的实时状态（打开的编辑器标签、Bridge 任务、状态栏项、当前对话模型），网页端据此对齐界面
     if (p === "/web/api/workbench" && method === "GET") {

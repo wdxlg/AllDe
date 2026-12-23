@@ -14,7 +14,7 @@
 (function () {
   "use strict";
   if (window.OcModelPicker) return;
-  const STYLE_ID = "oc-model-picker-style-v8";
+  const STYLE_ID = "oc-model-picker-style-v9";
   const CSS = `
 .oc-mp{
   --oc-bg:var(--ocmp-bg,var(--vscode-quickInput-background,var(--vscode-menu-background,var(--vscode-editorWidget-background,#191d27))));
@@ -56,6 +56,10 @@
 .oc-mp-row:hover{background:var(--oc-hover)}
 .oc-mp-duty,.oc-mp-badge,.oc-mp-gone-tag{font-size:11.5px;color:var(--oc-muted);margin-left:auto;flex:none;max-width:44%}
 .oc-mp-badge{max-width:24%}
+.oc-mp-rate{flex:none;font-size:10.5px;line-height:16px;padding:0 5px;border-radius:4px;font-variant-numeric:tabular-nums;font-weight:500;white-space:nowrap;color:var(--oc-muted);background:color-mix(in srgb,var(--oc-fg) 7%,transparent);border:1px solid color-mix(in srgb,var(--oc-fg) 10%,transparent)}
+.oc-mp-rate.is-free{color:var(--ocmp-ok,var(--vscode-charts-green,#4ec990));background:color-mix(in srgb,var(--ocmp-ok,var(--vscode-charts-green,#4ec990)) 14%,transparent);border-color:color-mix(in srgb,var(--ocmp-ok,var(--vscode-charts-green,#4ec990)) 28%,transparent)}
+.oc-mp-row.focused .oc-mp-rate{color:inherit;background:color-mix(in srgb,currentColor 12%,transparent);border-color:color-mix(in srgb,currentColor 22%,transparent);opacity:.95}
+.oc-mp-row.focused .oc-mp-rate.is-free{color:var(--ocmp-ok,var(--vscode-charts-green,#72cc9c))}
 .oc-mp-row.selected{background:var(--ocmp-selected-bg,color-mix(in srgb,var(--oc-accent) 13%,transparent));color:var(--ocmp-selected-fg,var(--vscode-list-inactiveSelectionForeground,inherit));box-shadow:inset 2.5px 0 0 var(--oc-accent)}
 .oc-mp-row.selected .oc-mp-name{font-weight:600}
 .oc-mp-row.oc-mp-in-use .oc-mp-duty{color:var(--ocmp-warn,var(--vscode-editorWarning-foreground,var(--oc-muted)))}
@@ -241,12 +245,20 @@
         const prefix = raw.match(/^(?:[^：:]+[：:]\s*)?(text|image|video|audio|voice|speech|music|embedding|rerank|chat|vision|code|tts|stt|search|multimodal)\//i)?.[1]?.toLowerCase();
         row._type = ({ text: "文本", chat: "文本", search: "搜索", image: "图片", video: "视频", audio: "音频", voice: "语音", speech: "语音", music: "音乐", embedding: "向量", rerank: "重排", vision: "视觉", code: "代码", tts: "语音合成", stt: "语音识别", multimodal: "多模态" })[prefix] || raw.match(/^([^：:/]{1,32})[：:/]/)?.[1] || "通用";
         row._provider = label3;
+        const rateBadge = !isGoneRow && !isDutyModel ? String(model.rateBadge || "").trim() : "";
+        const rateFree = !isGoneRow && !isDutyModel && model.rateFree === true;
         if (row._kind === "models") {
           if (!prefix && /^(aws|模型池|官方|反重力|workbuddy|kiro|qoder|豆包|dia|hark|gpt2api)[：:]/i.test(raw)) row._type = "文本";
+          if (rateBadge) {
+            const rateTag = doc.createElement("span");
+            rateTag.className = "oc-mp-rate" + (rateFree ? " is-free" : "");
+            rateTag.textContent = rateBadge;
+            row.append(rateTag);
+          }
           const typeLabel = doc.createElement("small"); typeLabel.className = "oc-mp-badge"; typeLabel.textContent = row._type; row.append(typeLabel);
           name.textContent = String(model.name).replace(/^(text|image|video|audio|music|embedding|rerank|voice|speech|chat|code|vision|tts|stt|search|multimodal)\//i, "");
         }
-        row._ocSearch = [label3, row._type, raw, model.name, model.id, model.identifier, rawDutyStatus].filter(Boolean).join("\n").toLowerCase();
+        row._ocSearch = [label3, row._type, raw, model.name, model.id, model.identifier, rawDutyStatus, rateBadge, rateFree ? "免费 free" : ""].filter(Boolean).join("\n").toLowerCase();
         if (selected) selectedRow = row;
       }
     }
