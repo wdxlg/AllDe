@@ -1618,6 +1618,23 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     }catch(error){notice(error.message,true);}finally{button.disabled=false;}});
   $('tc-delete').onclick=async()=>{if(!editing)return;if(!deleteArmed){deleteArmed=true;$('tc-delete').textContent='再点一次确认删除';$('tc-delete').classList.add('armed');return;}try{await act('teamDeleteMember',{employeeId:editing.id},$('tc-delete'));notice('成员已删除');if(channel==='dm:'+editing.id||agents().some(a=>a.memberId===editing.id&&channel==='dm:'+a.id))channel='group';closeEditor(false);ensureMemberEditorDefault();drawMembers();}catch{deleteArmed=false;$('tc-delete').textContent='删除成员';$('tc-delete').classList.remove('armed');}};
 
+  // member-dup-20261224: 复制成员（成员行「复制」、成员页 Ctrl+D）：名字加「副本」，岗位/模型/提示词/权限/子代理设置/头像照抄；不复制画布节点和聊天记录
+  let dupBusy=false;
+  async function duplicateMember(id){id=baseOf(id);const m=members().find(x=>x.id===id);if(!m||dupBusy)return;dupBusy=true;
+    try{const names=new Set(members().map(x=>String(x.name||'')));const base=String(m.name||'成员').replace(/ 副本( \d+)?$/,'');let name=base+' 副本';for(let i=2;names.has(name);i++)name=`${base} 副本 ${i}`;
+      const saved=await api('saveEmployee',{name,kind:m.kind,roleId:m.roleId,model:m.kind==='api'?m.model||null:null,allowedPaths:Array.isArray(m.allowedPaths)&&m.allowedPaths.length?m.allowedPaths:['.'],allowShell:m.allowShell===true,canManage:m.canManage===true,enabled:true,...customOf(m)});
+      const nid=saved?.id;if(!nid)throw Error('复制失败。');
+      const st=team().settings?.[id];if(st&&m.kind==='api'){try{await api('teamMemberSettings',{memberId:nid,allowSubagents:st.allowSubagents===true,maxSubagents:st.maxSubagents,subagentOptions:st.subagentOptions});}catch{}}
+      const av=avatarUrl(id);if(av){try{await api('teamMemberAvatar',{memberId:nid,avatar:av});}catch{}}
+      notice('已复制为「'+name+'」');await api('refresh');
+      let fresh=null;for(let i=0;i<20&&!(fresh=members().find(x=>x.id===nid));i++)await new Promise(r=>setTimeout(r,100));
+      if(fresh&&page==='members'){openEditor(fresh,{focus:false});drawMembers();}
+    }catch(error){notice(error.message,true);}finally{dupBusy=false;}}
+  document.addEventListener('keydown',event=>{if(page!=='members'||!(event.ctrlKey||event.metaKey)||event.shiftKey||event.altKey||String(event.key).toLowerCase()!=='d')return;
+    const t=event.target;if(t?.closest?.('textarea,[contenteditable="true"],#tc-msearch'))return;
+    const id=t?.closest?.('.tc-mrow')?.dataset.mid||(!$('tc-form').hidden&&editing?.id);if(!id)return;
+    event.preventDefault();event.stopPropagation();duplicateMember(id);},true);
+
   // ---------- collab-employee：成员头像（选图片 → 拖动/缩放选区域 → 存成 128px 小图；按成员存，画布节点、成员列表、聊天都用它） ----------
   var pendingAvatar; // 新成员还没保存时先记着，保存成员后再存
   function setAvatarLocal(id,url){if(!data?.team)return;const a={...(data.team.avatars||{})};if(url)a[id]=url;else delete a[id];data.team.avatars=a;lastChatKey='';lastConvKey='';drawCanvas();drawMembers();syncEditorAvatar();}
@@ -1706,7 +1723,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     for(const m of list){
       const stInfo=memberState(m),st=team().settings?.[m.id]||{},nsub=subsOf(m.id).length;
       const isSel=editing?.id===m.id&&!$('tc-form').hidden;
-      const row=el('div',null,'tc-mrow'+(isSel?' active':'')+(m.enabled?'':' disabled'));row.setAttribute('role','listitem');row.tabIndex=0;
+      const row=el('div',null,'tc-mrow'+(isSel?' active':'')+(m.enabled?'':' disabled'));row.setAttribute('role','listitem');row.tabIndex=0;row.dataset.mid=m.id;
       const avWrap=el('span',null,'tc-mrow-av');avWrap.append(avatar(m.id));
       const dot=el('i',null,'tc-mrow-dot s-'+stInfo.k);dot.title=stInfo.t;avWrap.append(dot);
       row.append(avWrap);
@@ -1732,6 +1749,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       row.append(main);
       const acts=el('div',null,'tc-mrow-acts');
       if(m.kind==='api'){const b=el('button','私聊','tc-ghost');b.type='button';b.title='打开与该成员的私聊';b.onclick=event=>{event.stopPropagation();openChat(dmFor(m.id));};acts.append(b);}
+      {const dp=el('button','复制','tc-ghost');dp.type='button';dp.title='复制这位成员（Ctrl+D）';dp.onclick=event=>{event.stopPropagation();duplicateMember(m.id);};acts.append(dp);}
       const cv=el('button',onCanvas(m.id)?'移出':'上画布','tc-ghost');cv.type='button';cv.title=onCanvas(m.id)?'从当前团队画布移出':'添加到当前团队画布';cv.onclick=event=>{event.stopPropagation();if(onCanvas(m.id))removeFromCanvas(nodeKeysOf(m.id));else addToCanvas(m.id);};acts.append(cv);
       if(String(m.model?.id||'').startsWith('oc-duty:')&&catalogModels().some(x=>x.id===m.model.id)){/* 只有这个值守模型确实在值守（出现在模型目录里）时才显示 */const hb=el('button','接班','tc-ghost');hb.type='button';hb.title='这个员工用的是值守 AI：生成接班提示并复制，发给新的 AI 后由它接替这个值守座位';hb.onclick=event=>{event.stopPropagation();dutyHandoff(m.model);};acts.append(hb);} // duty-takeover-20261128
       row.append(acts);
@@ -2005,6 +2023,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
           height:round4(r.height/innerHeight),
           clipTop:round4(Math.max(0,pane.top-r.top)/r.height),
           clipBottom:round4(Math.max(0,r.bottom-pane.bottom)/r.height),
+          px:{l:Math.round(r.left*2)/2,t:Math.round(r.top*2)/2,r:Math.round((innerWidth-r.right)*2)/2,b:Math.round((innerHeight-r.bottom)*2)/2},
           ...(cutouts.length?{cutouts}:{})
         }
       }:{panelKey};

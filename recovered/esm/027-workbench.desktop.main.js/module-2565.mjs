@@ -316,6 +316,16 @@ function disposeBlueprintNodeSession(key) {
   return true;
 }
 
+// slot-anchor-20261224: 槽位带像素边距时按「左/上像素 + 到右/下边的像素」定位：网页视图被拉宽拉窄（拖编辑器分栏、窗口缩放）时
+// 原生对话跟网页里的布局同一帧变化，不用等网页把新位置发回来；没带像素时仍按比例
+function blueprintSlotRect(box) {
+  const px = box && box.px;
+  if (px && [px.l, px.t, px.r, px.b].every(Number.isFinite)) {
+    return { left: px.l + "px", top: px.t + "px", width: `calc(100% - ${px.l + px.r}px)`, height: `calc(100% - ${px.t + px.b}px)` };
+  }
+  return { left: box.left * 100 + "%", top: box.top * 100 + "%", width: box.width * 100 + "%", height: box.height * 100 + "%" };
+}
+
 function buildBlueprintSlotClipPath(box) {
   const ct = Math.max(0, Math.min(1, Number(box.clipTop) || 0)) * 100;
   const cb = Math.max(0, Math.min(1, Number(box.clipBottom) || 0)) * 100;
@@ -541,10 +551,7 @@ function mountBlueprintEditor(accessor, webview, mountOpts) {
         const paneVisible = isWebviewVisible();
         Object.assign(host.style, {
           display: paneVisible ? "block" : "none",
-          left: box.left * 100 + "%",
-          top: box.top * 100 + "%",
-          width: box.width * 100 + "%",
-          height: box.height * 100 + "%",
+          ...blueprintSlotRect(box),
           overflow: "hidden",
           pointerEvents: (paneVisible && !lastModalBlocked) ? "auto" : "none",
           background: "var(--vscode-editor-background)",
@@ -596,10 +603,7 @@ function mountBlueprintEditor(accessor, webview, mountOpts) {
       );
       Object.assign(host.style, {
         display: paneVisible ? "block" : "none",
-        left: box.left * 100 + "%",
-        top: box.top * 100 + "%",
-        width: box.width * 100 + "%",
-        height: box.height * 100 + "%",
+        ...blueprintSlotRect(box),
         overflow: isNode ? "hidden" : "visible",
         pointerEvents: (paneVisible && !lastModalBlocked) ? "auto" : "none",
         background: isNode ? "var(--vscode-editor-background)" : "transparent",
