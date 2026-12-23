@@ -5150,7 +5150,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       if (ocDutyLiveEntry && chatTask?.id) {
         try { chatTaskBridge.dispatcher?.taskStore?.bindDutyChat?.(chatTask.id, ocDutyLiveEntry); } catch {}
       }
-      if (!ocGoal && !ocIsFloatBallTemp && !textMerge && !ocCompactOnly && !codeWorktree && !branchPlan && !backgroundRun && !ocDutyModelTurn && !request.command && !/^\s*\//.test(prompt)) {
+      if (!collabTurn && !ocGoal && !ocIsFloatBallTemp && !textMerge && !ocCompactOnly && !codeWorktree && !branchPlan && !backgroundRun && !ocDutyModelTurn && !request.command && !/^\s*\//.test(prompt)) {
         goalRun = chatGoals.begin(ocThisSessionRes, request.prompt ?? prompt, token);
       }
       const ocIncomingAiPeerMeta = extractAiPeerMetaFromTurn(request) || (ocThisSessionRes ? await vscode19.commands.executeCommand("allde.chat.aiBus", { op: "getPeerMeta", sessionResource: ocThisSessionRes, requestId: request?.id, text: prompt }).catch(() => null) : null);
@@ -6362,7 +6362,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
               } else {
                 res = await runRequest(rq, chatContext, s, token, { updateTicket: ticket, collabTurn: b, rawStream: s });
               }
-              if (res?.errorDetails?.message) err = String(res.errorDetails.message);
+              if (res?.errorDetails?.message) { err = String(res.errorDetails.message); emit(i, "markdown", [`\n\n> **${b.memberName || "成员"} 回复失败**：${err}\n`]); }
             } catch (e) {
               err = e instanceof Error ? e.message : String(e);
               emit(i, "markdown", [`\n\n> **${b.memberName || "成员"} 回复失败**：${err}\n`]);
