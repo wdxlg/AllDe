@@ -2796,3 +2796,6 @@ html body.tc-body.oc-rd.vscode-high-contrast #page-chat .tc-schip.is-pinned {
   html body.tc-body.oc-rd #page-chat.tc-convs-sized .tc-convs { width: var(--tc-convs-w); min-width: var(--tc-convs-w); }
 }
 html body.tc-body.tc-standalone #tc-convs-resizer { display: none !important; }
+/* 拖动时宽度直接跟手：关掉列表的宽度过渡，整页不选字、统一调宽光标 */
+html body.tc-body.tc-convs-dragging #page-chat .tc-convs { transition: none !important; }
+html body.tc-body.tc-convs-dragging, html body.tc-body.tc-convs-dragging * { cursor: col-resize !important; user-select: none !important; }

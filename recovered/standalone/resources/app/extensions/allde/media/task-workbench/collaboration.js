@@ -2146,10 +2146,11 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       // 拖动期间让右侧原生 ChatWidget 不接指针（走 modalBlocked），指针越过它时仍由分隔条收到事件
       bar.classList.add('is-dragging');document.body.classList.add('tc-convs-dragging');if(typeof syncChatSlot==='function')syncChatSlot(true);bar.setPointerCapture?.(ev.pointerId);
       // 在页面外松开鼠标时收不到 pointerup：回到页面时按键已松开就当拖完
-      const onMove=me=>{if(me.buttons===0)return onUp();convsW=apply(startW+(me.clientX-startX))??convsW;};
+      let raf=0,lastX=startX;const flush=()=>{raf=0;convsW=apply(startW+(lastX-startX))??convsW;};
+      const onMove=me=>{if(me.buttons===0)return onUp();lastX=me.clientX;if(!raf)raf=requestAnimationFrame(flush);};
       // 指针捕获后事件直达分隔条本身；窗口上也挂一份兜底（重复调用无副作用）
       const evs=[['pointermove',onMove],['pointerup',()=>onUp()],['pointercancel',()=>onUp()],['lostpointercapture',()=>onUp()]];
-      let done=false;const onUp=()=>{if(done)return;done=true;endDrag=null;removeEventListener('blur',onUp);bar.classList.remove('is-dragging');document.body.classList.remove('tc-convs-dragging');if(typeof syncChatSlot==='function')syncChatSlot(true);for(const [t,h] of evs){bar.removeEventListener(t,h);removeEventListener(t,h);}try{if(convsW)localStorage.setItem(KEY,String(convsW));}catch{}};
+      let done=false;const onUp=()=>{if(done)return;done=true;endDrag=null;if(raf){cancelAnimationFrame(raf);flush();}removeEventListener('blur',onUp);bar.classList.remove('is-dragging');document.body.classList.remove('tc-convs-dragging');if(typeof syncChatSlot==='function')syncChatSlot(true);for(const [t,h] of evs){bar.removeEventListener(t,h);removeEventListener(t,h);}try{if(convsW)localStorage.setItem(KEY,String(convsW));}catch{}};
       for(const [t,h] of evs){bar.addEventListener(t,h);if(t!=='lostpointercapture')addEventListener(t,h);}
       addEventListener('blur',onUp);endDrag=onUp;});
   }}
