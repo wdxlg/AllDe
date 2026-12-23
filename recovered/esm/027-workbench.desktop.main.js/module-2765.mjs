@@ -3112,29 +3112,40 @@ function installAllDeChatSessionControls(owner, widget, container, options) {
     owner._register(addDisposableListener(ocPersona, EventType.KEY_DOWN, (e) => { if (e.key === "Enter" || e.key === " ") ocPersonaOpen(e); }));
     owner._register(addDisposableListener(ocPersona, EventType.MOUSE_ENTER, () => ctrl.ocRefreshPersonaUi()));
   }
-  // collab-config-20261224: 团队协作聊天的「配置」下拉：AI 自动改对话名、判断回复模型（无 / 跟随 / 指定模型）、判断思考强度
+  // collab-config-20261224: 团队协作聊天的「配置」下拉：AI 自动改对话名、判断回复模型（与 Chat 同一个模型选择器：无 / 跟随 / 指定模型）、判断思考强度（与 Chat 同一个强度选择器）
   if (options?.collabConfig && typeof options.collabConfig.getKey === "function") {
     const cfgBtn = ctrl.ocCollabCfgButton = $("a.oc-sessions-permission.oc-sessions-collabcfg");
     cfgBtn.setAttribute("role", "button");
     cfgBtn.setAttribute("aria-haspopup", "menu");
     cfgBtn.tabIndex = 0;
-    let cfgState = { aiTitle: false, judgeModel: "", judgeEffort: "", models: [] }, cfgMenu = null;
-    const efforts = [["", "默认"], ["minimal", "最低"], ["low", "低"], ["medium", "中"], ["high", "高"], ["xhigh", "超高"]];
-    const judgeLabel = () => cfgState.judgeModel === "follow" ? "跟随" : cfgState.judgeModel && cfgState.judgeModel.id ? (cfgState.judgeModel.name || cfgState.judgeModel.id) : "无";
+    let cfgState = { aiTitle: false, judgeModel: "", judgeConfig: {}, configLabel: "" }, cfgMenu = null;
+    const isModel = (v) => v && typeof v === "object" && v.vendor && v.id;
+    const judgeLabel = () => cfgState.judgeModel === "follow" ? "跟随" : isModel(cfgState.judgeModel) ? (cfgState.judgeModel.name || cfgState.judgeModel.id) : "无";
     const paint = () => {
       cfgBtn.replaceChildren();
       append(cfgBtn, $("span.codicon.codicon-settings-gear"));
       append(cfgBtn, $("span")).textContent = "配置";
       append(cfgBtn, $("span.codicon.codicon-chevron-down"));
-      cfgBtn.title = "AI 自动改对话名：" + (cfgState.aiTitle ? "开" : "关") + "\n判断回复模型：" + judgeLabel() + "\n判断思考强度：" + (efforts.find((e) => e[0] === (cfgState.judgeEffort || ""))?.[1] || "默认");
+      cfgBtn.title = "AI 自动改对话名：" + (cfgState.aiTitle ? "开" : "关") + "\n判断回复模型：" + judgeLabel() + (isModel(cfgState.judgeModel) && cfgState.configLabel ? " · " + cfgState.configLabel : "");
     };
     const refreshMenu = () => { try { cfgMenu?.refresh?.(); } catch {} };
+    const inspect = async () => {
+      if (!isModel(cfgState.judgeModel)) { cfgState.configLabel = ""; return; }
+      try {
+        const info = await services.commandService.executeCommand("allde.chat.modelConfig", { action: "inspect", model: { vendor: cfgState.judgeModel.vendor, id: cfgState.judgeModel.id }, config: cfgState.judgeConfig || {} });
+        cfgState.configLabel = info?.visible ? String(info.label || info.summary || "") : "";
+      } catch { cfgState.configLabel = ""; }
+    };
     const load = async () => {
       try {
         const key = options.collabConfig.getKey();
         if (!key) return;
         const st = await services.commandService.executeCommand("allde.collab.config", { op: "get", key });
-        if (st && typeof st === "object") { cfgState = { aiTitle: st.aiTitle === true, judgeModel: st.judgeModel || "", judgeEffort: st.judgeEffort || "", models: Array.isArray(st.models) ? st.models : [] }; paint(); refreshMenu(); }
+        if (st && typeof st === "object") {
+          cfgState = { ...cfgState, aiTitle: st.aiTitle === true, judgeModel: st.judgeModel || "", judgeConfig: st.judgeConfig && typeof st.judgeConfig === "object" ? st.judgeConfig : {} };
+          await inspect();
+          paint(); refreshMenu();
+        }
       } catch {}
     };
     const setOpt = async (name, value) => {
@@ -3145,21 +3156,40 @@ function installAllDeChatSessionControls(owner, widget, container, options) {
       try { await services.commandService.executeCommand("allde.collab.config", { op: "set", key, name, value }); } catch {}
       void load();
     };
+    const pickJudgeModel = async () => {
+      try { cfgBtn.focus(); } catch {}
+      const cur = cfgState.judgeModel;
+      const res = await services.commandService.executeCommand("allde.chat.pickModel", {
+        title: "判断回复模型",
+        current: isModel(cur) ? { vendor: cur.vendor, id: cur.id } : void 0,
+        extras: [
+          { key: "none", label: "无", description: "不判断，没点名的消息交给上级" },
+          { key: "follow", label: "跟随", description: "每位成员用自己的模型判断要不要回" }
+        ],
+        extraSelected: isModel(cur) ? void 0 : cur === "follow" ? "follow" : "none"
+      });
+      if (!res) return;
+      if (res.extra === "none") { await setOpt("judgeConfig", {}); await setOpt("judgeModel", ""); return; }
+      if (res.extra === "follow") { await setOpt("judgeConfig", {}); await setOpt("judgeModel", "follow"); return; }
+      if (res.vendor && res.id) {
+        const changed = !isModel(cur) || cur.vendor !== res.vendor || cur.id !== res.id;
+        if (changed) await setOpt("judgeConfig", {});
+        await setOpt("judgeModel", { vendor: res.vendor, id: res.id, name: res.name || res.id });
+      }
+    };
+    const pickJudgeConfig = async () => {
+      if (!isModel(cfgState.judgeModel)) return;
+      try { cfgBtn.focus(); } catch {}
+      const info = await services.commandService.executeCommand("allde.chat.modelConfig", { action: "pick", model: { vendor: cfgState.judgeModel.vendor, id: cfgState.judgeModel.id }, config: cfgState.judgeConfig || {} });
+      if (info && info.config && typeof info.config === "object") await setOpt("judgeConfig", info.config);
+    };
     const cfgActions = () => {
-      const sel = (m) => cfgState.judgeModel && typeof cfgState.judgeModel === "object" && cfgState.judgeModel.vendor === m.vendor && cfgState.judgeModel.id === m.id;
-      const groups = new Map();
-      for (const m of cfgState.models) { const g = String(m.name || m.id).match(/^([^：:]{1,32})[：:]/)?.[1] || m.vendor || "其他"; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(m); }
-      const modelItems = [
-        toAction({ id: "allde.collab.cfg.judge.none", label: "无（不判断，交给上级）", checked: !cfgState.judgeModel, run: () => void setOpt("judgeModel", "") }),
-        toAction({ id: "allde.collab.cfg.judge.follow", label: "跟随（成员用自己的模型判断）", checked: cfgState.judgeModel === "follow", run: () => void setOpt("judgeModel", "follow") }),
-        new Separator(),
-        ...[...groups].map(([g, list]) => new SubmenuAction("allde.collab.cfg.judge.g." + g, g + (list.some(sel) ? " ✓" : ""), list.map((m) => toAction({ id: "allde.collab.cfg.judge.m." + m.vendor + "/" + m.id, label: m.name || m.id, checked: sel(m), run: () => void setOpt("judgeModel", { vendor: m.vendor, id: m.id, name: m.name || m.id }) }))))
-      ];
-      return [
+      const items = [
         toAction({ id: "allde.collab.cfg.aiTitle", label: "AI 自动改对话名", tooltip: "开：第一条消息后让 AI 给对话起名；关：用第一句话当名字", checked: cfgState.aiTitle, run: () => void setOpt("aiTitle", !cfgState.aiTitle) }),
-        new SubmenuAction("allde.collab.cfg.judge", "判断回复模型：" + judgeLabel(), modelItems),
-        new SubmenuAction("allde.collab.cfg.effort", "判断思考强度：" + (efforts.find((e) => e[0] === (cfgState.judgeEffort || ""))?.[1] || "默认"), efforts.map(([v, l]) => toAction({ id: "allde.collab.cfg.effort." + (v || "default"), label: l, checked: (cfgState.judgeEffort || "") === v, run: () => void setOpt("judgeEffort", v) })))
+        toAction({ id: "allde.collab.cfg.judge", label: "判断回复模型：" + judgeLabel(), tooltip: "无 = 关闭（没点名交给上级）；跟随 = 成员自己判断；选模型 = 用它快速判断谁该回", run: () => void pickJudgeModel() })
       ];
+      if (isModel(cfgState.judgeModel)) items.push(toAction({ id: "allde.collab.cfg.judgeConfig", label: "判断思考强度：" + (cfgState.configLabel || "默认"), run: () => void pickJudgeConfig() }));
+      return items;
     };
     const cfgOpen = (e) => { EventHelper.stop(e, true); void load(); cfgMenu = ctrl.ocShowKeepOpenMenu(cfgBtn, cfgActions, "AllDeCollabConfigMenu"); };
     owner._register(addDisposableListener(cfgBtn, EventType.CLICK, cfgOpen));

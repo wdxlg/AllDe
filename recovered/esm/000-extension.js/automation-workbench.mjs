@@ -781,7 +781,7 @@ export function registerAutomationWorkbench(context,bridge,output){
   async function collabLmShort(lm,prompt,effort,token,maxMs=20000){
     const cts=new vscode.CancellationTokenSource();const t=setTimeout(()=>cts.cancel(),maxMs);const d=token?.onCancellationRequested?.(()=>cts.cancel());
     try{
-      const r=await lm.sendRequest([vscode.LanguageModelChatMessage.User(prompt)],{justification:'判断协作成员是否需要回复',...(effort?{configuration:{reasoningEffort:effort}}:{})},cts.token);
+      const r=await lm.sendRequest([vscode.LanguageModelChatMessage.User(prompt)],{justification:'判断协作成员是否需要回复',...(effort&&typeof effort==='object'&&Object.keys(effort).length?{configuration:effort}:typeof effort==='string'&&effort?{configuration:{reasoningEffort:effort}}:{})},cts.token);
       let out='';for await(const c of r.text){out+=c;if(out.length>400)break;}
       return out.replace(/<think>[\s\S]*?<\/think>/gi,'').trim();
     }finally{clearTimeout(t);try{d?.dispose?.();}catch{}cts.dispose();}
@@ -793,7 +793,7 @@ export function registerAutomationWorkbench(context,bridge,output){
         try{
           const eff=portsEffective(tid,x,team,members);
           const lm=await collabPickLm(eff.model);if(!lm)return true;
-          const out=await collabLmShort(lm,'你是「'+eff.name+'」（'+(eff.roleName||'成员')+'）。用户在团队群里说：「'+msg+'」。这条需要你回复吗？只回答：是 或 否。',effort,token);
+          const out=await collabLmShort(lm,'你是「'+eff.name+'」（'+(eff.roleName||'成员')+'）。用户在团队群里说：「'+msg+'」。这条需要你回复吗？只回答：是 或 否。',memberRequestOptions(eff).configuration||'',token);
           return !/^\s*(否|不|no\b)/i.test(out);
         }catch{return true;}
       }));
@@ -1006,7 +1006,7 @@ export function registerAutomationWorkbench(context,bridge,output){
         if(!targets.length&&judgeCfg){
           const ord=collabTalkOrder(curTeam,talk,managed,EF,ET);
           try{ctx?.stream?.progress?.('成员正在判断要不要回复…');}catch{}
-          targets=await collabJudgeTargets(tid,ch,ord,members,curTeam,text,judgeCfg,String(curTeam.settings?.judgeEffort||''),ctx?.token);
+          targets=await collabJudgeTargets(tid,ch,ord,members,curTeam,text,judgeCfg,curTeam.settings?.judgeConfig&&typeof curTeam.settings.judgeConfig==='object'?curTeam.settings.judgeConfig:String(curTeam.settings?.judgeEffort||''),ctx?.token);
           judged=true;
           if(!targets.length)return {directMessage:'> 成员都看过了，判断这条不需要自己回复。'};
         }}
@@ -1086,17 +1086,18 @@ export function registerAutomationWorkbench(context,bridge,output){
     const km=String(arg?.key||'').match(/^collab:([^:]+):/);const tid=km?.[1]||selected.collaboration;if(!tid)return null;
     if(arg?.op==='set'){
       if(arg.name==='aiTitle'){if(isAiTitleEnabled()!==!!arg.value)await toggleAiTitleSetting();}
-      else if(arg.name==='judgeModel'||arg.name==='judgeEffort'){
+      else if(arg.name==='judgeModel'||arg.name==='judgeEffort'||arg.name==='judgeConfig'){
         const v=teamLoad(tid);v.settings={...(v.settings&&typeof v.settings==='object'?v.settings:{})};
         v.settings[arg.name]=arg.name==='judgeModel'
           ?(arg.value==='follow'?'follow':arg.value&&typeof arg.value==='object'&&arg.value.vendor&&arg.value.id?{vendor:String(arg.value.vendor),id:String(arg.value.id),name:String(arg.value.name||arg.value.id)}:'')
+          :arg.name==='judgeConfig'?(arg.value&&typeof arg.value==='object'&&!Array.isArray(arg.value)?Object.fromEntries(Object.entries(arg.value).filter(([k,x])=>typeof k==='string'&&k.length<80&&(typeof x==='string'||typeof x==='number'||typeof x==='boolean'))):{})
           :String(arg.value||'');
         teamSave(tid,v);postAll();
       }
     }
     const s=teamLoad(tid).settings||{};
-    let models=[];try{models=(await vscode.lm.selectChatModels()).map(x=>({vendor:x.vendor,id:x.id,name:x.name||x.id}));}catch{}
-    return {aiTitle:isAiTitleEnabled(),judgeModel:s.judgeModel||'',judgeEffort:s.judgeEffort||'',models};
+    if(s.judgeModel&&typeof s.judgeModel==='object'){try{await vscode.lm.selectChatModels({vendor:s.judgeModel.vendor});}catch{}}
+    return {aiTitle:isAiTitleEnabled(),judgeModel:s.judgeModel||'',judgeConfig:s.judgeConfig&&typeof s.judgeConfig==='object'?s.judgeConfig:(s.judgeEffort?{reasoningEffort:s.judgeEffort}:{})};
   }));
   function speaker(m,name,team){if(m.aiPeerIncoming&&m.aiSender)return `来自 AI（非用户本人）· ${m.aiSender.surfaceLabel||'AI'} · ${m.aiSender.name||'AllDe AI'}`;if(m.from==='user')return '用户';if(m.from==='system')return '系统';if(String(m.from).startsWith('ai:'))return `外部 AI ${m.aiName||String(m.from).slice(3)}`;if(String(m.from).startsWith('sub:')){const s=team.subagents.find(x=>'sub:'+x.id===m.from);return `子代理 ${s?.name||'已删除'}`;}return name(m.from);}
   // ---------- canvas-console: 画布控制台（AI 身份/状态/活动/等你），数据只来自真实记录 ----------
