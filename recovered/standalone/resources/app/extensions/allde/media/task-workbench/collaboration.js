@@ -2448,7 +2448,8 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     const g = $('cv-links-g');
     const pos = new Map(); for (const gr of L.groups) for (const c of gr.cards) pos.set(c.ai.key, { x: c.x, y: c.y, w: CARD_W, h: CARD_H });
     for (const l of snap?.links || []) for (const k of [l.from, l.to]) if (!pos.has(k) && String(k).startsWith('member:')) { const b = CV.memberBox(String(k).slice(7)); if (b) pos.set(k, b); }
-    const links = (snap?.links || []).filter((l) => l.kind !== 'manage' && pos.has(l.from) && pos.has(l.to));
+    // 团队画布成员节点之间已有可编辑的实线/协作线和派工动画，不在只读覆盖层 cv-links-g 叠加不可删除的 dispatch 虚线
+    const links = (snap?.links || []).filter((l) => l.kind !== 'manage' && !(l.kind === 'dispatch' && String(l.from).startsWith('member:') && String(l.to).startsWith('member:')) && pos.has(l.from) && pos.has(l.to));
     const lsig = JSON.stringify([showLinks, selected, showLinks ? links.map((l) => [l.from, l.to, l.kind, l.label, pos.get(l.from).x, pos.get(l.from).y, pos.get(l.to).x, pos.get(l.to).y, aiByKey(l.from)?.name, aiByKey(l.to)?.name]) : 0]);
     if (lsig === linksSig) return; linksSig = lsig; g.replaceChildren(); if (!showLinks) return;
     for (const l of links) {

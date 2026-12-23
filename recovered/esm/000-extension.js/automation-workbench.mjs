@@ -1327,7 +1327,7 @@ export function registerAutomationWorkbench(context,bridge,output){
     return {members:out,chat,extraChanges,links:canvasMemberLinks(order)};}
   function canvasMemberLinks(order){const links=[];for(const pid of order){let team;try{team=teamLoad(pid);}catch{continue;}if(!Object.keys(team.nodes||{}).length)continue;
     for(const e of team.edges||[])if(e.type==='manage'&&e.from!==e.to&&teamOnCanvas(team,e.from)&&teamOnCanvas(team,e.to)&&!links.some(l=>l.from==='member:'+e.from&&l.to==='member:'+e.to))links.push({from:'member:'+e.from,to:'member:'+e.to,kind:'manage',count:1,at:0});
-    for(const m of team.chat.slice(-300))if(m.kind==='task'&&m.assignee&&m.from&&m.from!==m.assignee&&m.from!=='user'&&m.from!=='system')links.push({from:'member:'+m.from,to:'member:'+m.assignee,kind:'dispatch',count:1,at:Date.parse(m.time)||0});}
+    for(const m of team.chat.slice(-300))if(m.kind==='task'&&(m.assigneeNode||m.assignee)&&m.from&&m.from!==(m.assigneeNode||m.assignee)&&m.from!=='user'&&m.from!=='system')links.push({from:'member:'+m.from,to:'member:'+(m.assigneeNode||m.assignee),kind:'dispatch',count:1,at:Date.parse(m.time)||0});}
     return links;}
   function mergeChangeRecords(baseList,extraList){
     const map=new Map();
