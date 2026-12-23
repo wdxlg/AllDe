@@ -1,6 +1,7 @@
 // Native workers are adapters, not a second permission system. No requests on constructor/open.
 const vscode = require('vscode');
 import crypto from 'node:crypto';
+import path from 'node:path';
 import { FairSemaphore, acquireResources } from './concurrency-runtime.mjs';
 import { nativeMcpResultParts } from './external-mcp-content.mjs';
 import { digest, fail, RESULT_INSTRUCTIONS, parseWorkerResult } from './collaboration-contracts.mjs';
@@ -250,7 +251,15 @@ export class NativeTaskWorkers {
       service.beforeNativeRun?.(owner, initial, entry);
       const manager = service.isManagerTask?.(initial) === true;
       release = await (manager ? this.managerGate : this.gate).acquire(controller.signal, owner); releaseSlot = await this.slot(controller.signal, manager); service.requireCollaboration();
-      const task = service.task(service.read(), id), workspace = service.workspace(task.workspaceId), wsRoot = service.taskWorkspaceRoot?.(task) || workspace.root, rules = await service.prepareNative(owner, wsRoot, 'code', task.roleId);
+      const task = service.task(service.read(), id), workspace = service.workspace(task.workspaceId), wsRoot = service.taskWorkspaceRoot?.(task) || workspace.root, rules = await service.prepareNative(owner, workspace.root, 'code', task.roleId);
+      if (wsRoot && path.resolve(wsRoot).toLowerCase() !== path.resolve(workspace.root).toLowerCase()) {
+        const norm = p => path.resolve(p).toLowerCase();
+        const execWs = service.workspaces?.().find(w => w?.root && norm(w.root) === norm(wsRoot)) || await service.registerWorkspace?.(wsRoot);
+        if (execWs?.id && execWs.id !== task.workspaceId) {
+          const execRules = service.getRules(owner, execWs.id);
+          service.acknowledge(owner, execWs.id, execRules.rules_hash);
+        }
+      }
       const model = (await this.models()).find(item => item.vendor === entry.route.model.vendor && item.id === entry.route.model.id);
       const member = (() => { try { return service.memberForTask?.(task) || null; } catch { return null; } })(), memberLayer = memberPromptLayer(member);
       if (!model) fail('TASK_MODEL_UNAVAILABLE', '模型在等待期间已不可用；没有静默降级。');
