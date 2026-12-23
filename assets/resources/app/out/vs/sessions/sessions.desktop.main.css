@@ -63028,11 +63028,16 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   border: 0 !important;
   border-radius: var(--ad-radius-m) !important;
 }
-.monaco-workbench .allde-bridge.allde-bridge .allde-bridge-provider-choices,
-.monaco-workbench .allde-bridge.allde-bridge .allde-bridge-tunnel-proxy-table {
+.monaco-workbench .allde-bridge.allde-bridge .allde-bridge-provider-choices {
   border-color: var(--ad-border) !important;
   border-radius: var(--ad-radius-m) !important;
   overflow: hidden;
+}
+.monaco-workbench .allde-bridge.allde-bridge .allde-bridge-tunnel-proxy-table {
+  border-color: var(--ad-border) !important;
+  border-radius: var(--ad-radius-m) !important;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 .monaco-workbench .allde-bridge.allde-bridge .allde-bridge-provider-choice-stack { background: var(--ad-bg-hover) !important; }
 .monaco-workbench .allde-bridge.allde-bridge .allde-bridge-tunnel-proxy-table th { background: var(--ad-bg-1) !important; }

@@ -846,3 +846,28 @@ test("Chat, Blueprint, and Collaboration share one native ChatWidget host and tu
   assert.match(collabCss, /#page-chat \.tc-schip\.is-pinned\s*\{/, "collaboration-native.css must style pinned @ member chips");
   assert.doesNotMatch(collabCss, /\.tc-steps-disclosure\s*\{|\.tc-msg-footer\s*\{|\.tc-usage-popover\s*\{/, "collaboration-native.css must delete obsolete fake-chat CSS");
 });
+
+test("MCP tunnel proxy node table keeps vertical scrolling enabled in both workbench and sessions CSS", () => {
+  for (const rel of [
+    "assets/resources/app/out/vs/workbench/workbench.desktop.main.css",
+    "assets/resources/app/out/vs/sessions/sessions.desktop.main.css"
+  ]) {
+    const css = read(rel);
+    assert.doesNotMatch(
+      css,
+      /\.allde-bridge-tunnel-proxy-table\s*\{[^}]*overflow\s*:\s*hidden\s*;/,
+      `${rel} must not set overflow: hidden on .allde-bridge-tunnel-proxy-table (blocks vertical scrolling)`
+    );
+    assert.match(
+      css,
+      /\.monaco-workbench\s+\.allde-bridge\.allde-bridge\s+\.allde-bridge-tunnel-proxy-table\s*\{[^}]*overflow-x\s*:\s*hidden\s*;[^}]*overflow-y\s*:\s*auto\s*;/,
+      `${rel} must keep overflow-x: hidden and overflow-y: auto on .allde-bridge-tunnel-proxy-table`
+    );
+  }
+  const proxySection = read("recovered/esm/027-workbench.desktop.main.js/allde-tunnel-proxy-section.mjs");
+  assert.match(
+    proxySection,
+    /\$\{T\}\s*\{[^\n]*overflow-x:\s*hidden;\s*overflow-y:\s*auto;\s*max-height:/,
+    "allde-tunnel-proxy-section.mjs must keep fixed-height vertical scroll on .allde-bridge-tunnel-proxy-table"
+  );
+});
