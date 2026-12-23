@@ -66,9 +66,9 @@ export function collabToolSummary(result, max = 400) {
 }
 
 const COLLAB_MODE_INSTRUCTIONS = [
-  'You are executing one collaboration task on behalf of the local user. Your member profile and role rules are in the system message; follow them over generic defaults.',
-  'Work only inside the task\'s actual execution directory. Every tool call is checked by the collaboration executor (lease, role, write scope, confirmations); a rejected call means nothing ran.',
-  'Finish with the result format the task asks for. Do not claim tests passed or work is done unless a tool result in this run shows it.'
+  'Collaboration task execution: follow your member profile and role rules in the system prompt over generic defaults.',
+  'Operate strictly inside your assigned execution directory and write scope; every tool call is enforced by the collaboration executor (lease, role, write scope, confirmations)—a rejected call did not run.',
+  'Deliver the exact output format requested by the task, backed by real tool evidence; never claim tests or checks passed unless a tool result in this run shows it.'
 ].join('\n');
 
 /**
@@ -79,7 +79,7 @@ export function createCollabAgentEngine(deps) {
   const log = line => { try { deps.output?.appendLine('[collab-engine] ' + line); } catch {} };
   return {
     available() { return Boolean(deps.runtime && typeof deps.runtime.runAgent === 'function' && typeof deps.resolveModel === 'function'); },
-    async resolveModel(ref) { return deps.resolveModel(ref); },
+    async resolveModel(ref, modelConfig) { return deps.resolveModel(ref, modelConfig); },
     async runBeforeSubmitHook(root, prompt) {
       if (!root || typeof deps.loadHookConfig !== 'function' || typeof deps.runHook !== 'function') return { decision: 'allow' };
       try {
@@ -109,15 +109,34 @@ export function createCollabAgentEngine(deps) {
      *   forwardImages, isYieldRequested, cancellationToken, requestConfiguration, onTrace(item) }
      */
     async run(options) {
-      const { label, ...runtimeModel } = await deps.resolveModel(options.model);
       const configuration = options.requestConfiguration || {};
-      if (configuration.reasoningEffort) runtimeModel.reasoningEffort = configuration.reasoningEffort;
+      const { label, ...runtimeModel } = await deps.resolveModel(options.model, configuration);
+      if (configuration.reasoningEffort && !runtimeModel.reasoningEffort && runtimeModel.thinking !== 'disabled') {
+        const rawEff = String(configuration.reasoningEffort).trim();
+        if (rawEff === 'disabled' || rawEff === 'off' || rawEff === 't:off') {
+          runtimeModel.thinking = 'disabled';
+          runtimeModel.reasoningEffort = void 0;
+        } else if (rawEff && !rawEff.startsWith('t:')) {
+          runtimeModel.reasoningEffort = rawEff;
+        }
+      }
       if (Number.isInteger(configuration.maxOutputTokens) && configuration.maxOutputTokens > 0) runtimeModel.maxOutputTokens = configuration.maxOutputTokens;
       // Only the project root may supply local skills, AGENTS.md or hooks.
       // A runtime-only target satisfies runAgent's directory contract, not trust.
       const root = options.workspaceRoot;
       const runtimeRoot = root ?? options.runtimeRoot;
-      const roots = Array.isArray(options.workspaceRoots) && options.workspaceRoots.length ? options.workspaceRoots : (runtimeRoot ? [runtimeRoot] : []);
+      const sameRootPath = (a, b) => process.platform === 'win32'
+        ? String(a).replace(/[\\/]+$/, '').toLowerCase() === String(b).replace(/[\\/]+$/, '').toLowerCase()
+        : String(a).replace(/[\\/]+$/, '') === String(b).replace(/[\\/]+$/, '');
+      const rawRoots = Array.isArray(options.workspaceRoots) && options.workspaceRoots.length ? options.workspaceRoots : (runtimeRoot ? [runtimeRoot] : []);
+      const roots = [];
+      const pushRoot = (candidate) => {
+        if (typeof candidate !== 'string' || !candidate.trim()) return;
+        if (!roots.some((existing) => sameRootPath(existing, candidate))) roots.push(candidate);
+      };
+      if (runtimeRoot) pushRoot(runtimeRoot);
+      for (const candidate of rawRoots) pushRoot(candidate);
+      if (roots.length > 40) roots.length = 40;
       const forwardImages = options.forwardImages === true;
       const definitions = [];
       const executors = new Map();

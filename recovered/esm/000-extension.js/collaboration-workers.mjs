@@ -87,7 +87,7 @@ function liveRecorder(onChange) {
 }
 
 /* collab-modelcfg-20261126: 把模型的 configurationSchema（对话框模型下拉用的同一份）缩成成员编辑器要的：强度选项 + 额外配置开关 */
-const EFFORT_ZH = { 'provider default': '默认', 'account default': '默认', enabled: '开启', disabled: '关闭思考', minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高' };
+const EFFORT_ZH = { 'provider default': '默认', 'account default': '默认', enabled: '开启', disabled: '关闭思考', off: '关闭思考', none: '关闭思考', minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高', ultra: '极限' };
 function compactModelSchema(schema) {
   const props = schema && typeof schema === 'object' ? schema.properties || {} : {};
   let effort = null; const toggles = [];
@@ -211,7 +211,7 @@ export class NativeTaskWorkers {
     const files = result.structuredContent?.files;
     if (result.isError || !Array.isArray(files) || files.length !== selected.length || files.some(file => file.status !== 'success' || file.truncated || file.has_more)) fail('TASK_SKILL_READ_INCOMPLETE', 'Skill 正文未完整读取，任务已停止，不把清单 loaded 当作实际读取。');
     await this.service.collaboration.editAttempt(task.id, owner, lease, attempt => { const actual = selected.map((skill, index) => ({ id: skill.name, version: files[index].version })); if (attempt.loadedSkills && digest(attempt.loadedSkills) !== digest(actual)) fail('TASK_SKILL_CHANGED', '所选 Skill 正文版本已变化，不把旧上下文当作新配置继续；请核对后交接。'); attempt.loadedSkills = actual; });
-    return '\n\n本次实际读取的 Skills（不是额外授权，脚本必须先审阅）：\n' + files.map((file, index) => `### ${selected[index].name}\n${file.content}`).join('\n\n');
+    return '\n\n已加载任务 Skills（非额外权限授权，执行外部脚本前须先审阅）：\n' + files.map((file, index) => `### ${selected[index].name}\n${file.content}`).join('\n\n');
   }
   // member-custom: write-scope rejection and per-member confirmation, before the call reaches the dispatcher.
   // A rejection is returned to the model as a tool error (nothing ran), so it does not block the task.
@@ -278,7 +278,7 @@ export class NativeTaskWorkers {
       let useEngine = !payload && Boolean(engine?.available?.()) && chatEngineEnabled();
       if (!payload) {
         const skills = await this.skillInstructions(entry.route, owner, lease, task);
-        const taskBrief = `协作任务：${task.title}\n目标：${task.goal}\n实际执行目录：${claimed.attempt.workspace.root}\n原始工作区：${workspace.root}\n隔离方式：${claimed.attempt.workspace.mode}；${claimed.attempt.workspace.reason}\n只在实际执行目录写入，不修改源目录或其他任务。Shell 不构成 OS 沙箱，不允许用 cd、绝对路径或子进程逃逸任务范围。依赖结果和交接记录：${task.output || '无'}\n普通任务卡由你自行维护；ID ${chatTask.id}，修订 ${chatTask.revision}，工具回执不是用户验收。成员消息需真正处理后再 bridge_ack_message，送达不等于处理。工具失败或结果未知时先阻塞，不盲目重放。${skills}${service.workerInstructions?.(task, owner) || ''}\n\n${RESULT_INSTRUCTIONS}`;
+        const taskBrief = `协作任务：${task.title}\n目标：${task.goal}\n执行目录：${claimed.attempt.workspace.root}（源工作区：${workspace.root}｜隔离：${claimed.attempt.workspace.mode} · ${claimed.attempt.workspace.reason}）\n边界：仅在执行目录内写入，严禁修改源目录或借 cd/绝对路径/子进程逃逸范围（Shell 非 OS 沙箱）。\n前置交接：${task.output || '无'}\n执行规则：维护本会话任务卡（ID ${chatTask.id}，修订 ${chatTask.revision}）；收到成员消息真正处理后再 bridge_ack_message；工具失败或副作用未知时立即阻塞，勿盲目重放。${skills}${service.workerInstructions?.(task, owner) || ''}\n\n${RESULT_INSTRUCTIONS}`;
         payload = useEngine ? { format: ENGINE_FORMAT, prompt: taskBrief, calls: [], callSeq: 0, turns: 0, inboxSequence: 0, resumeNotes: [] } : { format: 'native-worker-v1', messages: [userText(`${scopedRules}${memberLayer}\n\n` + taskBrief)], pendingCalls: [], nextCall: 0, turns: 0, inboxSequence: 0 };
         await runtime.saveCheckpoint(id, owner, lease, payload);
       } else {
@@ -286,7 +286,7 @@ export class NativeTaskWorkers {
         else if (payload.format !== 'native-worker-v1' || !Array.isArray(payload.messages)) fail('TASK_CHECKPOINT_UNSUPPORTED', '检查点格式不是可恢复的原生执行上下文。');
         await this.skillInstructions(entry.route, owner, lease, task);
         const pushNote = value => payload.format === ENGINE_FORMAT ? (payload.resumeNotes ??= []).push(value) : payload.messages.push(userText(value));
-        pushNote((`已由本地用户明确授权恢复同一执行尝试。原副作用不会重放，轮次预算不重置。本次普通会话卡为 ${chatTask.id}，修订 ${chatTask.revision}，不要复用其他卡 ID。当前完整规则：\n${scopedRules}${memberLayer}`));
+        pushNote((`用户已授权恢复同一执行尝试（既有副作用不重放，轮次预算不重置）。当前任务卡：${chatTask.id}（修订 ${chatTask.revision}，勿复用其他卡 ID）。当前生效规则：\n${scopedRules}${memberLayer}`));
         await runtime.saveCheckpoint(id, owner, lease, payload);
       }
       /* collab-stream2: 从这里开始记录实时过程（领取成功、真正开始跑模型前） */

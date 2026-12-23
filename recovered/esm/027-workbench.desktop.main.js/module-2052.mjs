@@ -15,6 +15,7 @@ var ChatModelConfigurationStore = class extends Disposable {
     this.sessionModel = sessionModel;
     this.isSessionScoped = isSessionScoped;
     this.sessionOnly = new WeakMap();
+    this._fallbackSessionHolder = {};
     this.getStorageKey = getStorageKey;
     this.languageModelsService = languageModelsService;
     this.storageService = storageService;
@@ -42,8 +43,10 @@ var ChatModelConfigurationStore = class extends Disposable {
       }
       const bucket = this._readBucket();
       for (const [modelId, override] of [...this._overrides]) {
+        const metadata = this.languageModelsService.lookupLanguageModel(modelId);
         const schemaDefaults = this._schemaDefaults(modelId);
-        const nextOverride = Object.keys(override).length === 0 ? resolveModelConfiguration(bucket[modelId], schemaDefaults, this.languageModelsService.getModelConfiguration(modelId)) : { ...schemaDefaults, ...override };
+        const filteredOverride = metadata?.configurationSchema ? filterConfigurationToSchema(override, metadata.configurationSchema) : override;
+        const nextOverride = Object.keys(filteredOverride).length === 0 ? resolveModelConfiguration(bucket[modelId], schemaDefaults, this.languageModelsService.getModelConfiguration(modelId)) : { ...schemaDefaults, ...filteredOverride };
         if (!equals4(override, nextOverride)) {
           this._overrides.set(modelId, nextOverride);
           if (!this.isSessionScoped()) {
@@ -54,9 +57,13 @@ var ChatModelConfigurationStore = class extends Disposable {
     }));
   }
   _seedExternalSnapshot(modelId) {
-    const bucketEntry = this._readBucket()[modelId];
+    const metadata = this.languageModelsService.lookupLanguageModel(modelId);
+    const schema = metadata?.configurationSchema;
+    const rawBucket = this._readBucket()[modelId];
+    const bucketEntry = rawBucket ? (schema ? filterConfigurationToSchema(rawBucket, schema) : rawBucket) : void 0;
     const schemaDefaults = this._schemaDefaults(modelId);
-    const globalConfig = this.languageModelsService.getModelConfiguration(modelId);
+    const rawGlobal = this.languageModelsService.getModelConfiguration(modelId);
+    const globalConfig = rawGlobal ? (schema ? filterConfigurationToSchema(rawGlobal, schema) : rawGlobal) : void 0;
     return resolveModelConfiguration(bucketEntry, schemaDefaults, globalConfig);
   }
   snapshotSessionModel(modelId) {
@@ -70,7 +77,7 @@ var ChatModelConfigurationStore = class extends Disposable {
     }
   }
   getModelConfiguration(modelId) {
-    const holder = this.sessionModel();
+    const holder = this.sessionModel() ?? (this.isSessionScoped?.() ? this._fallbackSessionHolder : void 0);
     if (holder) {
       const existing = this.sessionOnly.get(holder)?.get(modelId);
       if (existing) {
@@ -106,8 +113,7 @@ var ChatModelConfigurationStore = class extends Disposable {
   }
   async setModelConfiguration(modelId, values) {
     if (this.isSessionScoped()) {
-      const holder = this.sessionModel();
-      if (!holder) return;
+      const holder = this.sessionModel() ?? this._fallbackSessionHolder;
       const schemaDefaults = this._schemaDefaults(modelId);
       const current = this.getModelConfiguration(modelId) ?? {};
       const stored = computeStoredConfiguration(current, values, schemaDefaults);
@@ -121,15 +127,25 @@ var ChatModelConfigurationStore = class extends Disposable {
       this._onDidChange.fire(modelId);
       return;
     }
-    const changed = this._applyLocalModelConfiguration(modelId, values);
+    const holder = this.sessionModel();
+    const sessionMap = holder ? this.sessionOnly.get(holder) : void 0;
+    const hadSessionEntry = Boolean(sessionMap?.has(modelId));
+    const baseCurrent = hadSessionEntry ? sessionMap.get(modelId) : void 0;
+    if (hadSessionEntry) {
+      sessionMap.delete(modelId);
+    }
+    const changed = this._applyLocalModelConfiguration(modelId, values, baseCurrent);
     if (!changed) {
+      if (hadSessionEntry) {
+        this._onDidChange.fire(modelId);
+      }
       return;
     }
     await this.languageModelsService.setModelConfiguration(modelId, values);
   }
-  _applyLocalModelConfiguration(modelId, values) {
+  _applyLocalModelConfiguration(modelId, values, baseCurrent) {
     const schemaDefaults = this._schemaDefaults(modelId);
-    const current = this._overrides.get(modelId) ?? this._seedExternalSnapshot(modelId);
+    const current = baseCurrent ?? this._overrides.get(modelId) ?? this._seedExternalSnapshot(modelId);
     const stored = computeStoredConfiguration(current, values, schemaDefaults);
     const nextOverride = { ...schemaDefaults, ...stored };
     const bucket = this._readBucket();

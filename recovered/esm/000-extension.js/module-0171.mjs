@@ -164,6 +164,8 @@ function reasoningEffortLabel(value) {
       return "Max";
     case "ultra":
       return "Ultra";
+    default:
+      return String(value ?? "");
   }
 }
 
@@ -185,6 +187,8 @@ function reasoningEffortDescription(value) {
       return "Maximum reasoning effort for models that support it.";
     case "ultra":
       return "Maximum reasoning with automatic task delegation where supported.";
+    default:
+      return value ? `API reasoning effort: ${value}` : "";
   }
 }
 
@@ -274,9 +278,12 @@ function parseDiscoveredModels(payload, codex = false) {
     seen.add(id);
     const permittedReasoning = codex ? DEFAULT_REASONING_EFFORTS : REASONING_EFFORTS;
     const rBlock = item.reasoning && typeof item.reasoning === "object" && !Array.isArray(item.reasoning) ? item.reasoning : null;
-    const rawReasoningList = Array.isArray(item.supported_reasoning_levels) ? item.supported_reasoning_levels : Array.isArray(rBlock?.supported_efforts) ? rBlock.supported_efforts : Array.isArray(item.arena_efforts) ? item.arena_efforts : item.capabilities?.effort?.supported === true ? REASONING_EFFORTS.filter((e) => item.capabilities.effort[e]?.supported === true) : [];
-    const supportedReasoning = [...new Set(rawReasoningList.map((level) => typeof level === "string" ? level.trim().toLowerCase() : level && typeof level === "object" ? stringValue(level.effort).toLowerCase() : "").filter((level) => permittedReasoning.includes(level)))];
-    const defaultReasoningEffort = enumValue(item.default_reasoning_level ?? rBlock?.default_effort ?? item.arena_default_effort, permittedReasoning);
+    const rBlockList = Array.isArray(rBlock?.supported_efforts) ? rBlock.supported_efforts : Array.isArray(rBlock?.efforts) ? rBlock.efforts : Array.isArray(rBlock?.levels) ? rBlock.levels : Array.isArray(rBlock?.supported_levels) ? rBlock.supported_levels : null;
+    const optEfforts = Array.isArray(item.reasoning_options) ? item.reasoning_options.flatMap((o) => o && typeof o === "object" && o.type === "effort" && Array.isArray(o.values) ? o.values : []) : [];
+    const rawReasoningList = Array.isArray(item.supported_reasoning_levels) ? item.supported_reasoning_levels : Array.isArray(item.supported_reasoning_efforts) ? item.supported_reasoning_efforts : Array.isArray(item.reasoning_efforts) ? item.reasoning_efforts : rBlockList?.length ? rBlockList : Array.isArray(item.arena_efforts) ? item.arena_efforts : item.capabilities?.effort?.supported === true ? REASONING_EFFORTS.filter((e) => item.capabilities.effort[e]?.supported === true) : optEfforts;
+    const supportedReasoning = [...new Set(rawReasoningList.map((level) => typeof level === "string" ? level.trim().toLowerCase() : level && typeof level === "object" ? stringValue(level.effort ?? level.level ?? level.value ?? level.id).toLowerCase() : "").filter((level) => codex ? permittedReasoning.includes(level) : (permittedReasoning.includes(level) || /^[a-z0-9._:+-]{1,64}$/.test(level))))];
+    const rawDefaultEffort = stringValue(item.default_reasoning_level ?? item.default_reasoning_effort ?? rBlock?.default_effort ?? rBlock?.default_level ?? item.arena_default_effort).toLowerCase();
+    const defaultReasoningEffort = rawDefaultEffort && (codex ? permittedReasoning.includes(rawDefaultEffort) : (permittedReasoning.includes(rawDefaultEffort) || supportedReasoning.includes(rawDefaultEffort))) ? rawDefaultEffort : void 0;
     if (defaultReasoningEffort && !supportedReasoning.includes(defaultReasoningEffort)) supportedReasoning.push(defaultReasoningEffort);
     const rawModalities = Array.isArray(item.input_modalities) ? item.input_modalities : Array.isArray(item.architecture?.input_modalities) ? item.architecture.input_modalities : Array.isArray(item.modalities?.input) ? item.modalities.input : void 0;
     const inputModalities = rawModalities ? rawModalities.map((modality) => stringValue(modality).toLowerCase()).filter(Boolean) : void 0;
@@ -1573,9 +1580,20 @@ function ocApplyManagedModelMeta(config2, meta) {
   const ocParamGroups = ocNormalizeParamGroups(m).filter((g) => g.items.length);
   if (ocParamGroups.length) next.ocParamGroups = ocParamGroups;
   // AllDe model-tiers: 自定义推理档位（显示名 + API 参数值；参数值留空 = 关闭思考），可设默认档位
-  const tiers = m.reasoning === true ? ocCleanTiers(m.tiers) : [];
+  let tiers = m.reasoning === true ? ocCleanTiers(m.tiers) : [];
+  if (m.auto !== false && m.official?.reasoning === true && !tiers.some((t) => t.value && t.value !== "none")) {
+    const inferred = [...tiers];
+    if (!inferred.some((t) => !t.value || t.value === "none" || t.label.toLowerCase() === "off") && m.official.mandatory !== true) {
+      inferred.unshift({ label: "off", value: m.official.off ? "none" : "" });
+    }
+    for (const e of ["low", "medium", "high"]) {
+      if (!inferred.some((t) => t.label === e || t.value === e)) inferred.push({ label: e, value: e });
+    }
+    tiers = inferred;
+  }
   if (tiers.length) {
-    const def = tiers.find((t) => !t.value) ?? tiers[0];
+    const wantDef = stringValue(m.defaultTier) || stringValue(m.official?.defaultTier);
+    const def = (wantDef ? tiers.find((t) => t.label === wantDef || t.value === wantDef) : void 0) ?? tiers.find((t) => !t.value) ?? tiers[0];
     next.reasoningTiers = tiers;
     next.reasoningDefaultTier = def.label;
     next.reasoningEfforts = [...new Set(tiers.filter((t) => t.value).map((t) => t.value))];
@@ -1753,7 +1771,20 @@ function ocApplyTierSelection(base, modelConfiguration, resolved) {
   const tiers = base.reasoningTiers;
   if (!tiers?.length) return resolved;
   const sel = stringValue(modelConfiguration?.reasoningEffort);
-  const tier = tiers.find((t) => OC_TIER_PREFIX + t.label === sel) ?? tiers.find((t) => t.label === base.reasoningDefaultTier) ?? tiers[0];
+  let tier = sel ? tiers.find((t) => OC_TIER_PREFIX + t.label === sel) : void 0;
+  if (!tier && sel) {
+    const bare = sel.startsWith(OC_TIER_PREFIX) ? sel.slice(OC_TIER_PREFIX.length) : sel;
+    const lower = bare.toLowerCase();
+    tier = tiers.find((t) => t.label === bare || t.value === bare)
+      ?? tiers.find((t) => t.label.toLowerCase() === lower || t.value.toLowerCase() === lower);
+    if (!tier && (lower === "disabled" || lower === "off" || lower === "none")) {
+      tier = tiers.find((t) => !t.value || t.value.toLowerCase() === "none" || t.label.toLowerCase() === "off");
+      if (!tier && lower === "disabled") {
+        return { ...resolved, thinking: "disabled", reasoningEffort: void 0, reasoningTierLabel: "off" };
+      }
+    }
+  }
+  tier ??= tiers.find((t) => t.label === base.reasoningDefaultTier) ?? tiers[0];
   return { ...resolved, thinking: tier.value ? "enabled" : "disabled", reasoningEffort: tier.value || void 0, reasoningTierLabel: tier.label };
 }
 function ocApplyExtraSelection(base, modelConfiguration, resolved) {
@@ -2011,7 +2042,8 @@ function ocGroupSortLevels(levels) {
 }
 // 成员自己的推理档位（换算旧分组用）
 function ocGroupBaseTiers(config2) {
-  if (!config2 || config2.codex || config2.reasoningOff) return [];
+  if (!config2 || config2.reasoningOff) return [];
+  if (config2.codex) return codexReasoningEfforts(config2.reasoningEfforts ?? []).map((e) => ({ label: e, value: e }));
   if (config2.reasoningTiers?.length) return config2.reasoningTiers.map((t) => ({ label: t.label, value: t.value }));
   if (config2.deepSeek) return [...(config2.reasoningEfforts ?? []).map((e) => ({ label: e, value: e })), { label: "off", value: "" }];
   if (config2.exactReasoningEfforts && config2.reasoningEfforts?.length) return config2.reasoningEfforts.map((e) => ({ label: e, value: e }));
@@ -2099,8 +2131,12 @@ function ocGroupMemberConfig(config2, group, member) {
 function ocGroupMemberProfile(group, member, config2) {
   const levels = /* @__PURE__ */ new Map();
   const labels = /* @__PURE__ */ new Map();
-  if (config2 && !config2.codex && !config2.reasoningOff) {
-    if (config2.reasoningTiers?.length) {
+  if (config2 && !config2.reasoningOff) {
+    if (config2.codex) {
+      for (const e of codexReasoningEfforts(config2.reasoningEfforts ?? [])) {
+        if (!levels.has(ocGroupLevelOf(e))) levels.set(ocGroupLevelOf(e), { effort: e });
+      }
+    } else if (config2.reasoningTiers?.length) {
       // 参数值留空的档位优先作为「关闭思考」
       const tiers = [...config2.reasoningTiers].sort((a, b) => (a.value ? 1 : 0) - (b.value ? 1 : 0));
       for (const t of tiers) {
@@ -3290,9 +3326,11 @@ function ocDutyPrompt(name, messages, tools, threadId = "", forceFull = false) {
   const delivery = { committed: null };
   ocDutyLastThread.delete(name); ocDutyLastThread.set(name, delivery);
   while (ocDutyLastThread.size > 200) ocDutyLastThread.delete(ocDutyLastThread.keys().next().value);
-  const seen = prefixOk ? st.seen : { lines: new Set(), tools: new Map() };
+  const seen = prefixOk ? st.seen : { lines: new Set(), blocks: new Set(), tools: new Map() };
+  if (!(seen.blocks instanceof Set)) seen.blocks = new Set();
   const sysHash = ocDutyHash(sys);
-  const sysLines = sys.split("\n");
+  const sysBlocks = sys ? sys.split(/\n{2,}/).map((b) => b.trim()).filter(Boolean) : [];
+  const blockKey = (b) => ocDutyHash(b);
   const lineKey = (l) => ocDutyHash(l.trim());
   const bound = (text, max) => text.length <= max ? text : text.slice(0, Math.floor(max / 2) - 35) + `\n（中间省略，原文共 ${text.length} 字符）\n` + text.slice(-Math.floor(max / 2));
   const userText = (text) => text.length <= 100000 ? text : bound(text.replace(/<runtime_context>[\s\S]*?<\/runtime_context>/g, (block) => bound(block, 8000)), 100000);
@@ -3304,15 +3342,14 @@ function ocDutyPrompt(name, messages, tools, threadId = "", forceFull = false) {
     if (same) out += "\n\n（另外 " + same + " 个工具和之前发给你的完全一样，不再重发。）";
     return out;
   };
-  // 规则按行去重：这个值守 AI 已经收过的行不再重发，只发新的行（比如本轮的文件夹、时间）
+  // 规则按语义段落去重：保留完整标题与段落结构，避免逐行过滤切碎上下文
   const sysPart = (title) => {
     if (!sys) return "";
-    const longs = sysLines.filter((l) => l.trim().length >= 20);
-    const fresh = longs.filter((l) => !seen.lines.has(lineKey(l)));
-    const same = longs.length - fresh.length;
-    if (!same) return "[" + title + "]\n" + sys.slice(0, 60000) + "\n\n"; // 第一次见：完整发（含短行、标题）
+    const fresh = sysBlocks.filter((b) => !seen.blocks.has(blockKey(b)));
+    const same = sysBlocks.length - fresh.length;
+    if (!same) return "[" + title + "]\n" + sys.slice(0, 60000) + "\n\n";
     if (!fresh.length) return "[" + title + "]（规则和之前发给你的一样，不再重发。）\n\n";
-    return "[" + title + "]" + (same ? "（只列新的部分，另外 " + same + " 段和之前一样）" : "") + "\n" + fresh.join("\n").slice(0, 60000) + "\n\n";
+    return "[" + title + "]（仅列新增或变更段落，其余 " + same + " 段与之前相同）\n" + fresh.join("\n\n").slice(0, 60000) + "\n\n";
   };
   let text;
   if (!prefixOk) {
@@ -3367,7 +3404,8 @@ function ocDutyPrompt(name, messages, tools, threadId = "", forceFull = false) {
     ocDutySessions.delete(key);
     ocDutySessions.set(key, { since, sent: conv.length, prefix: ocDutyHash(conv.map((x) => x.role + ":" + x.t)), sys: sysHash, tools: toolSig, seen });
     while (ocDutySessions.size > 200) ocDutySessions.delete(ocDutySessions.keys().next().value);
-    for (const l of sysLines) if (l.trim().length >= 20) seen.lines.add(lineKey(l));
+    for (const b of sysBlocks) seen.blocks.add(blockKey(b));
+    if (seen.blocks.size > 4000) seen.blocks = new Set([...seen.blocks].slice(-2400));
     for (const [n, sig] of toolSig) seen.tools.set(n, sig);
     for (const x of conv) if (x.role === "user") {
       const rc = x.t.match(/<runtime_context>[\s\S]*?<\/runtime_context>/g)?.at(-1);

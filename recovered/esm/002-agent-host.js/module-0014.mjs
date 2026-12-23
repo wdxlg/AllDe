@@ -109,6 +109,14 @@ function parseExternalTools(value) {
   });
 }
 
+function sameWorkspaceRootPath(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || !a || !b) return false;
+  if (a === b) return true;
+  const ra = import_node_path.default.resolve(a);
+  const rb = import_node_path.default.resolve(b);
+  return process.platform === "win32" ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
+}
+
 function parseAgentCheckpoint(value) {
   if (value === void 0) return void 0;
   const row = asRecord(value);
@@ -116,9 +124,12 @@ function parseAgentCheckpoint(value) {
   if (typeof row.model !== "string" || !row.model) throw new Error("checkpoint.model must be a non-empty string");
   if (typeof row.workspaceRoot !== "string" || !row.workspaceRoot) throw new Error("checkpoint.workspaceRoot must be a non-empty string");
   // chat-file-scope: 「文件访问范围」= 整机时允许根包含本机所有盘符，上限从 8 放宽到 40。
-  if (row.workspaceRoots !== void 0 && (!Array.isArray(row.workspaceRoots) || row.workspaceRoots.length < 1 || row.workspaceRoots.length > 40 || row.workspaceRoots[0] !== row.workspaceRoot || row.workspaceRoots.some((root) => typeof root !== "string" || !import_node_path.default.isAbsolute(root)))) {
+  if (row.workspaceRoots !== void 0 && (!Array.isArray(row.workspaceRoots) || row.workspaceRoots.length < 1 || row.workspaceRoots.length > 40 || !sameWorkspaceRootPath(row.workspaceRoots[0], row.workspaceRoot) || row.workspaceRoots.some((root) => typeof root !== "string" || !import_node_path.default.isAbsolute(root)))) {
     throw new Error("checkpoint.workspaceRoots must match its workspaceRoot");
   }
+  const normalizedCheckpointRoots = Array.isArray(row.workspaceRoots)
+    ? [row.workspaceRoot, ...row.workspaceRoots.slice(1)]
+    : void 0;
   if (!Number.isInteger(row.nextStep) || Number(row.nextStep) < 1) throw new Error("checkpoint.nextStep must be a positive integer");
   if (!Array.isArray(row.toolNames) || row.toolNames.some((name) => typeof name !== "string")) {
     throw new Error("checkpoint.toolNames must be an array of strings");
@@ -140,7 +151,7 @@ function parseAgentCheckpoint(value) {
     version: 1,
     model: row.model,
     workspaceRoot: row.workspaceRoot,
-    workspaceRoots: Array.isArray(row.workspaceRoots) ? row.workspaceRoots : void 0,
+    workspaceRoots: normalizedCheckpointRoots,
     nextStep: Number(row.nextStep),
     ...Number.isSafeInteger(row.retryTotal) && row.retryTotal >= 0 ? { retryTotal: row.retryTotal } : {},
     ...Number.isSafeInteger(row.cardNudges) && row.cardNudges >= 0 ? { cardNudges: row.cardNudges } : {},
@@ -245,7 +256,7 @@ function parseSubagentProfiles(value) {
       canCall: kind === "agent" ? strList(row.canCall) : [],
       maxActive: Number.isSafeInteger(row.maxActive) && row.maxActive > 0 ? Math.min(64, row.maxActive) : 0,
       timeoutSec: Number.isFinite(row.timeoutSec) && row.timeoutSec >= 10 ? Math.min(1800, Math.round(row.timeoutSec)) : 300,
-      reasoningEffort: SUBAGENT_PROFILE_EFFORTS.includes(row.reasoningEffort) ? row.reasoningEffort : void 0,
+      reasoningEffort: typeof row.reasoningEffort === "string" && OC_EFFORT_VALUE_RE.test(row.reasoningEffort.replace(/^t:/, "")) ? row.reasoningEffort.replace(/^t:/, "") : void 0,
       modelRef: typeof row.modelRef?.vendor === "string" && typeof row.modelRef?.id === "string" ? { provider: row.modelRef.vendor, model: row.modelRef.id, name: typeof row.modelRef.name === "string" ? row.modelRef.name : "" } : void 0,
       runtime
     });
@@ -261,9 +272,12 @@ function parseAgentRunInput(params) {
     }
   }
   if (typeof row.prompt !== "string") throw new Error("prompt must be a string");
-  if (row.workspaceRoots !== void 0 && (!Array.isArray(row.workspaceRoots) || row.workspaceRoots.length < 1 || row.workspaceRoots.length > 40 || row.workspaceRoots[0] !== row.workspaceRoot || row.workspaceRoots.some((root) => typeof root !== "string" || !import_node_path.default.isAbsolute(root)))) {
+  if (row.workspaceRoots !== void 0 && (!Array.isArray(row.workspaceRoots) || row.workspaceRoots.length < 1 || row.workspaceRoots.length > 40 || !sameWorkspaceRootPath(row.workspaceRoots[0], row.workspaceRoot) || row.workspaceRoots.some((root) => typeof root !== "string" || !import_node_path.default.isAbsolute(root)))) {
     throw new Error("workspaceRoots must start with workspaceRoot and contain 1-40 absolute folders");
   }
+  const normalizedRunRoots = Array.isArray(row.workspaceRoots)
+    ? [String(row.workspaceRoot), ...row.workspaceRoots.slice(1)]
+    : void 0;
   // scope-unify-20261208: 原生 Chat 的写入范围（工作区档 = 对话目录，只读档 = 空）；不传 = 与读取范围相同
   if (row.writeRoots !== void 0 && (!Array.isArray(row.writeRoots) || row.writeRoots.length > 40 || row.writeRoots.some((root) => typeof root !== "string" || !import_node_path.default.isAbsolute(root)))) {
     throw new Error("writeRoots must contain 0-40 absolute folders when provided");
@@ -347,7 +361,7 @@ function parseAgentRunInput(params) {
     prompt: String(row.prompt),
     images,
     workspaceRoot: String(row.workspaceRoot),
-    workspaceRoots: Array.isArray(row.workspaceRoots) ? row.workspaceRoots : void 0,
+    workspaceRoots: normalizedRunRoots,
     skipProjectHandoff: row.skipProjectHandoff === true || row.floatBallTemp === true || row.lightweightSession === true,
     floatBallTemp: row.floatBallTemp === true ? true : void 0,
     lightweightSession: row.lightweightSession === true ? true : void 0,

@@ -321,8 +321,18 @@ function ocRemoteOption(lms, id, key, value) {
   const s = props && Object.hasOwn(props, key) ? props[key] : undefined;
   if (s?.group === "ocToggle" && [true, false, "on", "off"].includes(value)) return value === true || value === "on" ? "on" : "off";
   if (s && ["navigation", "speed", "tokens"].includes(s.group) && Array.isArray(s.enum)) {
-    const item = s.enum.find((v) => String(v) === String(value));
+    const raw = String(value);
+    const item = s.enum.find((v) => String(v) === raw);
     if (item !== undefined) return item;
+    const bare = raw.startsWith("t:") ? raw.slice(2) : raw;
+    const lower = bare.toLowerCase();
+    const byTier = s.enum.find((v, idx) => {
+      const sv = String(v);
+      const lbl = String(s.enumItemLabels?.[idx] ?? "");
+      const tv = String(s.ocTierValues?.[idx] ?? "");
+      return sv === "t:" + bare || sv.toLowerCase() === "t:" + lower || lbl === bare || lbl.toLowerCase() === lower || (tv && (tv === bare || tv.toLowerCase() === lower));
+    });
+    if (byTier !== undefined) return byTier;
   }
   if (s?.group === "ocParam") {
     const ctl = s.ocControl;

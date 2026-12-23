@@ -98,11 +98,11 @@ var ModelPickerWidget = class extends Disposable {
     this._configuration = instantiationService.createInstance(ModelPickerConfiguration, {
       getSelectedModel: () => {
         const m = this._selectedModel;
-        if (!m || m.metadata?.configurationSchema) {
+        if (!m) {
           return m;
         }
         const liveMeta = this._languageModelsService.lookupLanguageModel(m.identifier);
-        return liveMeta?.configurationSchema ? { ...m, metadata: { ...liveMeta, ...m.metadata, configurationSchema: liveMeta.configurationSchema } } : m;
+        return liveMeta?.configurationSchema ? { ...m, metadata: { ...m.metadata, ...liveMeta, configurationSchema: liveMeta.configurationSchema } } : m;
       },
       getConfigurationAccess: () => this._delegate.modelConfiguration ?? this._languageModelsService,
       isDisabled: () => !!this._domNode?.classList.contains("disabled"),
