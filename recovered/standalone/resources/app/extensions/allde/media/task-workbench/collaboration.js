@@ -1972,6 +1972,8 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   }
   // slot-coalesce-20261224: 原生 ChatWidget 槽位同时只发一个请求，回来后只补发最新位置（扩展进程忙时不再排队回放旧位置）
   let slotInflight=false,slotPending=false;
+  // convs-lockstep-20261224: 拖动对话列表时按「预计」的新槽位先发给原生对话，等它排好版再改列表宽度，两边同一时刻变化
+  let slotShift=0,slotSentCb=null;
   function syncChatSlot(immediate){
     if(immediate!==true&&slotFrame!=null)return;
     cancelAnimationFrame(slotFrame);
@@ -1980,7 +1982,8 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       const slot=$('tc-chat-slot');
       const chatPane=document.querySelector('#page-chat .tc-chat');
       const wantSlot=Boolean(data&&page==='chat'&&!document.hidden&&slot&&chatPane&&!$('page-chat').hidden&&!noConvNow());
-      const r=slot?.getBoundingClientRect();
+      const r0=slot?.getBoundingClientRect();
+      const r=r0&&slotShift?new DOMRect(r0.left+slotShift,r0.top,r0.width-slotShift,r0.height):r0;
       const pane=chatPane?.getBoundingClientRect();
       const hasBox=Boolean(r&&pane&&innerWidth&&innerHeight&&pane.width&&pane.height&&r.width>10&&r.height>10);
       if(wantSlot&&!hasBox){
@@ -2017,7 +2020,8 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       const wantFocus=focusSlot;
       focusSlot=false;
       slotInflight=true;
-      api('teamChatSlot',{...payload,focus:wantFocus}).finally(()=>{slotInflight=false;if(slotPending){slotPending=false;syncChatSlot(true);}}).then(res=>{
+      const sentCb=slotSentCb;slotSentCb=null;
+      api('teamChatSlot',{...payload,focus:wantFocus}).finally(()=>{slotInflight=false;sentCb?.();if(slotPending){slotPending=false;syncChatSlot(true);}}).then(res=>{
         if(lastSlotKey!==key||!visible)return;
         const ok=!!res?.ok;
         if(!ok&&slotRetries<3){
@@ -2160,11 +2164,20 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       // 拖动期间让右侧原生 ChatWidget 不接指针（走 modalBlocked），指针越过它时仍由分隔条收到事件
       bar.classList.add('is-dragging');document.body.classList.add('tc-convs-dragging');if(typeof syncChatSlot==='function')syncChatSlot(true);bar.setPointerCapture?.(ev.pointerId);
       // 在页面外松开鼠标时收不到 pointerup：回到页面时按键已松开就当拖完
-      let raf=0,lastX=startX;const flush=()=>{raf=0;convsW=apply(startW+(lastX-startX))??convsW;};
+      let raf=0,lastX=startX,cur=Math.round(startW),busy=false,want=null;
+      const clampW=w=>Math.max(160,Math.min(Math.round((innerWidth||1200)*0.5),Math.round(w)));
+      // 每一步：先把预计的新位置发给原生对话（它排好版才回来），回来再改列表宽度；未回来前的新位置只记最新一个
+      const step=()=>{if(busy||want==null||done)return;const w=clampW(want);want=null;if(w===cur)return;
+        if(slotInflight){want=w;setTimeout(step,8);return;}
+        busy=true;let fired=false;const fin=()=>{if(fired)return;fired=true;clearTimeout(guard);busy=false;if(done)return;convsW=apply(w)??convsW;cur=w;if(want!=null)step();};
+        const guard=setTimeout(fin,250);
+        slotShift=w-cur;slotSentCb=fin;try{syncChatSlot(true);}finally{slotShift=0;}
+        if(slotSentCb===fin){slotSentCb=null;fin();}};
+      const flush=()=>{raf=0;want=startW+(lastX-startX);step();};
       const onMove=me=>{if(me.buttons===0)return onUp();lastX=me.clientX;if(!raf)raf=requestAnimationFrame(flush);};
       // 指针捕获后事件直达分隔条本身；窗口上也挂一份兜底（重复调用无副作用）
       const evs=[['pointermove',onMove],['pointerup',()=>onUp()],['pointercancel',()=>onUp()],['lostpointercapture',()=>onUp()]];
-      let done=false;const onUp=()=>{if(done)return;done=true;endDrag=null;if(raf){cancelAnimationFrame(raf);flush();}removeEventListener('blur',onUp);bar.classList.remove('is-dragging');document.body.classList.remove('tc-convs-dragging');if(typeof syncChatSlot==='function')syncChatSlot(true);for(const [t,h] of evs){bar.removeEventListener(t,h);removeEventListener(t,h);}try{if(convsW)localStorage.setItem(KEY,String(convsW));}catch{}};
+      let done=false;const onUp=()=>{if(done)return;done=true;endDrag=null;if(raf)cancelAnimationFrame(raf);slotSentCb=null;convsW=apply(startW+(lastX-startX))??convsW;void side.getBoundingClientRect();/* 先在无过渡状态下落定最终宽度，再去掉拖动类，免得松手后最后一段还要动画补过去 */removeEventListener('blur',onUp);bar.classList.remove('is-dragging');document.body.classList.remove('tc-convs-dragging');if(typeof syncChatSlot==='function')syncChatSlot(true);for(const [t,h] of evs){bar.removeEventListener(t,h);removeEventListener(t,h);}try{if(convsW)localStorage.setItem(KEY,String(convsW));}catch{}};
       for(const [t,h] of evs){bar.addEventListener(t,h);if(t!=='lostpointercapture')addEventListener(t,h);}
       addEventListener('blur',onUp);endDrag=onUp;});
   }}
