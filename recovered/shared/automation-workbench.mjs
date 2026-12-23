@@ -742,6 +742,8 @@ export function registerAutomationWorkbench(context,bridge,output){
     }
     return '发给团队（全员可见，点击上方头像可固定 @ 指定成员回复）…';
   }
+  // collab-owner-20261224: 与旧引擎 deterministicOwnerUuid 相同的算法与种子（团队|频道|成员），规则中心只认 native-chat: 身份
+  function collabNativeOwner(seed){const h=crypto.createHash('sha256').update(String(seed||'')).digest('hex');return `native-chat:${h.slice(0,8)}-${h.slice(8,12)}-4${h.slice(13,16)}-a${h.slice(17,20)}-${h.slice(20,32)}`;}
   // collab-relay-20261224: 协调者点名的成员还没回报完的集合（tid|频道|协调者 → 成员 id）
   const collabRelayPending=new Map();
   function buildCollabSpeakerSpec(tid,ch,member,allMembers,team,isLeader,dm,opts={}){
@@ -790,7 +792,7 @@ export function registerAutomationWorkbench(context,bridge,output){
       memberId:eff.id,
       memberName:eff.name,
       roleName:eff.roleName||'',
-      ownerId:`collab:${tid}:${ch}:${eff.id}`,
+      ownerId:collabNativeOwner(`${tid}|${ch}|${eff.id}`),
       root:wsRoot||void 0,
       readOnly:eff.writeScope==='readonly',
       permissionMode:permMode,
@@ -869,7 +871,7 @@ export function registerAutomationWorkbench(context,bridge,output){
             memberId:sub.id,
             memberName:sub.name,
             roleName:`${parent.name} 的子代理`,
-            ownerId:`collab:${tid}:sub:${sub.id}`,
+            ownerId:collabNativeOwner(`${tid}|${ch}|sub`),
             root:chatRoot(tid,ch,team)||void 0,
             readOnly:eff.writeScope==='readonly',
             permissionMode:chatPerm(tid,ch,team),
