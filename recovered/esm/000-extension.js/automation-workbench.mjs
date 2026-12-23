@@ -841,7 +841,7 @@ export function registerAutomationWorkbench(context,bridge,output){
       }
     };
   }
-  bridge.collabChat?.setTurnHooks?.({
+  const collabTurnHooks=({
     planTurn:async(collabKey,ctx)=>{
       const m=String(collabKey||'').match(/^collab:([^:]+):(.+)$/);
       if(!m)return null;
@@ -988,6 +988,14 @@ export function registerAutomationWorkbench(context,bridge,output){
       schedulePostAll(80);
     }
   });
+  // collab-hooks-20261224: 原生聊天（registerAllDeNativeChat）比本模块晚注册，bridge.collabChat 就绪后再装钩子
+  {
+    let hookedTo=null;
+    const installCollabHooks=()=>{const cc=bridge.collabChat;if(!cc?.setTurnHooks)return false;if(hookedTo!==cc){cc.setTurnHooks(collabTurnHooks);hookedTo=cc;try{output.appendLine('[collab] turn hooks installed');}catch{}}return true;};
+    installCollabHooks();
+    const hookTimer=setInterval(installCollabHooks,1000);
+    context.subscriptions.push({dispose(){clearInterval(hookTimer);}});
+  }
   function speaker(m,name,team){if(m.aiPeerIncoming&&m.aiSender)return `来自 AI（非用户本人）· ${m.aiSender.surfaceLabel||'AI'} · ${m.aiSender.name||'AllDe AI'}`;if(m.from==='user')return '用户';if(m.from==='system')return '系统';if(String(m.from).startsWith('ai:'))return `外部 AI ${m.aiName||String(m.from).slice(3)}`;if(String(m.from).startsWith('sub:')){const s=team.subagents.find(x=>'sub:'+x.id===m.from);return `子代理 ${s?.name||'已删除'}`;}return name(m.from);}
   // ---------- canvas-console: 画布控制台（AI 身份/状态/活动/等你），数据只来自真实记录 ----------
   const canvasProjects=()=>{try{return teamsList().map(t=>({id:t.id,name:t.name,root:teamRoot(t.id)}));}catch{return [];}};
