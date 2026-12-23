@@ -636,6 +636,9 @@ var ModelPickerWidget = class extends Disposable {
       if (!groups.has(label3)) groups.set(label3, []);
       groups.get(label3).push(model);
     }
+    // AllDe prefix-group-20261224: 同一提供商里带变体前缀（gx/ 等）的模型单独成组，组名加「 · 前缀」
+    const ocVariantPrefix = (raw) => { const vm = /^(?:[^：:/]{1,32}[：:]\s*)?([a-z0-9._-]{1,24})\//i.exec(String(raw || "")); return vm && !/^(?:text|image|video|audio|voice|speech|music|embedding|rerank|chat|vision|code|tts|stt|search|multimodal)$/i.test(vm[1]) ? vm[1] : ""; };
+    { const vpOf = (m) => ocVariantPrefix(m?.metadata?.family || m?.family || m?.metadata?.name || m?.name || ""); const regrouped = new Map(); for (const [gk, arr] of groups) { const byP = new Map(); for (const m of arr) { const p = vpOf(m); if (!byP.has(p)) byP.set(p, []); byP.get(p).push(m); } if (byP.size < 2 && !byP.has("") === false) { regrouped.set(gk, arr); continue; } for (const [p, list] of [...byP].sort((a, b) => (a[0] ? 1 : 0) - (b[0] ? 1 : 0))) regrouped.set(p ? gk + " · " + p : gk, list); } groups.clear(); for (const [gk, arr] of regrouped) groups.set(gk, arr); }
     const root = doc.createElement("div");
     root.className = "oc-mp";
     root.tabIndex = -1;
@@ -805,7 +808,7 @@ var ModelPickerWidget = class extends Disposable {
           }
           const typeLabel = doc.createElement("small");
           typeLabel.className = "oc-mp-badge";
-          typeLabel.textContent = row._type;
+          typeLabel.textContent = ocVariantPrefix(raw) || row._type;
           row.append(typeLabel);
           name.textContent = String(model.metadata.name).replace(/^(text|image|video|audio|music|embedding|rerank|voice|speech|chat|code|vision|tts|stt|search|multimodal)\//i,"");
         }
