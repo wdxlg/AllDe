@@ -322,7 +322,7 @@ send("boot",1)})();</script>`;
   out = head ? out.slice(0, head.index + head[0].length) + style + shim + out.slice(head.index + head[0].length) : style + shim + out;
   const bodyAttrs = ` data-vscode-theme-kind="${kind}" data-vscode-theme-name="${String(opts.themeName || "").replace(/["<>&]/g, "")}"`;
   if (/<body\b[^>]*\bclass\s*=\s*"/i.test(out)) out = out.replace(/<body\b([^>]*?)\bclass\s*=\s*"/i, (_m, a) => `<body${a}${bodyAttrs} class="${kind} `);
-  else if (/<body\b/i.test(out)) out = out.replace(/<body\b/i, `<body class="${kind}"${bodyAttrs}`);
+  else if (/<body\b/i.test(out)) out = out.replace(/<body\b/i, () => `<body class="${kind}"${bodyAttrs}`);
   return { html: out, nonce };
 }
 
@@ -3508,7 +3508,7 @@ function ocWrMakeIde(vscode, ctx) {
     else if (ex instanceof vscode.ProcessExecution) { command = [ex.process, ...(ex.args || [])].map(quoteArg).join(" "); cwd = ex.options && ex.options.cwd || ""; }
     else return null;
     const folder = typeof t.scope === "object" && t.scope && t.scope.uri ? t.scope : (vscode.workspace.workspaceFolders || [])[0];
-    const sub = (s) => String(s || "").replace(/\$\{workspaceFolder\}/g, folder ? folder.uri.fsPath : "").replace(/\$\{workspaceFolderBasename\}/g, folder ? folder.name : "").replace(/\$\{cwd\}/g, folder ? folder.uri.fsPath : "").replace(/\$\{pathSeparator\}/g, require("node:path").sep).replace(/\$\{env:([A-Za-z0-9_]+)\}/g, (_, n) => process.env[n] || "");
+    const sub = (s) => String(s || "").replace(/\$\{workspaceFolder\}/g, () => folder ? folder.uri.fsPath : "").replace(/\$\{workspaceFolderBasename\}/g, () => folder ? folder.name : "").replace(/\$\{cwd\}/g, () => folder ? folder.uri.fsPath : "").replace(/\$\{pathSeparator\}/g, require("node:path").sep).replace(/\$\{env:([A-Za-z0-9_]+)\}/g, (_, n) => process.env[n] || "");
     command = sub(command); cwd = sub(cwd) || (folder ? folder.uri.fsPath : "");
     if (/\$\{/.test(command) || /\$\{/.test(cwd)) return null; // 用到编辑器相关变量（${file} 等）：交给电脑上执行
     return { name: t.name, command, cwd };

@@ -164,7 +164,7 @@ export function openWebPreview(context, url, opts = {}) {
   const panel = vscode.window.createWebviewPanel('allde.webPreview', '网页 · ' + host, opts.beside ? { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true } : vscode.ViewColumn.Active, { enableScripts: true, enableFindWidget: true, retainContextWhenHidden: true, localResourceRoots: codicons ? [richMediaDir(context), codicons] : [richMediaDir(context)] });
   const nonce = crypto.randomBytes(18).toString('base64');
   let html = webPreviewHtml(panel.webview, context, url, nonce);
-  if (codicons) html = html.replace('</head>', `<style nonce="${nonce}">@font-face{font-family:"codicon";font-display:block;src:url("${panel.webview.asWebviewUri(vscode.Uri.joinPath(codicons, 'codicon.ttf'))}") format("truetype")}.codicon{font:normal normal normal 16px/1 codicon;display:inline-block;text-rendering:auto;-webkit-font-smoothing:antialiased}</style></head>`);
+  if (codicons) html = html.replace('</head>', () => `<style nonce="${nonce}">@font-face{font-family:"codicon";font-display:block;src:url("${panel.webview.asWebviewUri(vscode.Uri.joinPath(codicons, 'codicon.ttf'))}") format("truetype")}.codicon{font:normal normal normal 16px/1 codicon;display:inline-block;text-rendering:auto;-webkit-font-smoothing:antialiased}</style></head>`);
   panel.webview.html = html;
   panel.onDidDispose(() => previews.delete(panel));
   previews.add(panel);

@@ -1281,8 +1281,8 @@ export function registerWorkAndAutomations(context, bridge, output) {
     if (page === 'workflows') {
       const resource = name => panel.webview.asWebviewUri(vscode.Uri.joinPath(directory, name));
       html = richInjectAssets(html, panel.webview, directory, nonce)
-        .replace('src="unified-canvas.js"', `nonce="${nonce}" src="${resource('unified-canvas.js')}"`)
-        .replace('src="blueprint.js"', `nonce="${nonce}" src="${resource('blueprint.js')}"`);
+        .replace('src="unified-canvas.js"', () => `nonce="${nonce}" src="${resource('unified-canvas.js')}"`)
+        .replace('src="blueprint.js"', () => `nonce="${nonce}" src="${resource('blueprint.js')}"`);
       panel.onDidChangeViewState(e => {
         const isVis = !!e.webviewPanel.visible;
         safePost(panel, { type: 'panelVisibility', visible: isVis });
@@ -1306,7 +1306,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
       catch (error) { safePost(panel, { type: 'result', id: message.id, error: String(error?.reason || error?.message || error).replace(/^[A-Z][A-Z0-9_]+: /, ''), code: error?.code, details: error?.details }); }
       if (!opts.standalone && message.action !== 'rich' && message.action !== 'blueprint' && message.action !== 'blueprintOpen' && message.action !== 'blueprintOpenStandalone') post(page);
     });
-    panel.webview.html = html.replace(/<style>/g, '<style nonce="' + nonce + '">').replace('<head>', '<head>' + csp + fontFace + bootScript).replace('href="automation.css"', 'href="' + style + '"').replace('href="work.css"', 'href="' + own + '"').replace('src="' + screen.script + '"', 'nonce="' + nonce + '" src="' + script + '"').replace('<body class="wk-app', font ? '<body class="oc-codicons wk-app' : '<body class="wk-app');
+    panel.webview.html = html.replace(/<style>/g, '<style nonce="' + nonce + '">').replace('<head>', () => '<head>' + csp + fontFace + bootScript).replace('href="automation.css"', () => 'href="' + style + '"').replace('href="work.css"', () => 'href="' + own + '"').replace('src="' + screen.script + '"', () => 'nonce="' + nonce + '" src="' + script + '"').replace('<body class="wk-app', font ? '<body class="oc-codicons wk-app' : '<body class="wk-app');
   }
 
   // ---------------- status bar entries ----------------

@@ -2393,11 +2393,11 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
       html=html
         .replace('<link rel="stylesheet" href="unified-canvas.css">',()=>`<style id="oc-unified-canvas-css" nonce="${nonce}">${readAsset('unified-canvas.css')}</style>`)
         .replace('<link rel="stylesheet" href="rich-content.css">',()=>`<style nonce="${nonce}">${readAsset('rich-content.css')}</style>`)
-        .replace('src="unified-canvas.js"',`nonce="${nonce}" src="${unifiedCanvasScript}"`)
+        .replace('src="unified-canvas.js"',()=>`nonce="${nonce}" src="${unifiedCanvasScript}"`)
         .replace('<body class="tc-body">','<body class="tc-body oc-rd">');
       html=richInjectAssets(html,panel.webview,directory,nonce);
     }
-    panel.webview.html=html.replace('<head>','<head>'+csp+bootStyle+(page==='collaboration'?richCodiconFace(panel.webview,nonce):'')).replace('src="'+screen.script+'"','nonce="'+nonce+'" src="'+script+'"');
+    panel.webview.html=html.replace('<head>',()=>'<head>'+csp+bootStyle+(page==='collaboration'?richCodiconFace(panel.webview,nonce):'')).replace('src="'+screen.script+'"',()=>'nonce="'+nonce+'" src="'+script+'"');
     const postSelf=()=>standaloneEntry?postStandaloneCollab(standaloneEntry):post(page);
     panel.webview.onDidReceiveMessage(async message=>{
       if(message?.type==="allde.notice"){

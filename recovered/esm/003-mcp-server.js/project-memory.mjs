@@ -2191,7 +2191,7 @@ export function updateRequirementStatus(memoryDir, keyword, nextStatus = '已完
   const nextLines = lines.map(line => {
     if (!line.startsWith('- [') || !line.toLowerCase().includes(needle.toLowerCase())) return line;
     updatedCount += 1;
-    return line.replace(/^- \[[^\]]+\]/, `- [${singleLine(nextStatus, 24)}]`);
+    return line.replace(/^- \[[^\]]+\]/, () => `- [${singleLine(nextStatus, 24)}]`);
   });
   if (updatedCount > 0) {
     writeAtomic(reqPath, nextLines.join('\n') + '\n');
@@ -2204,7 +2204,7 @@ export function updateRequirementStatus(memoryDir, keyword, nextStatus = '已完
         const rootNext = splitLines(readUtf8Safe(rootReqPath)).map(line => {
           if (!line.startsWith('- [') || !line.toLowerCase().includes(needle.toLowerCase())) return line;
           rootChanged += 1;
-          return line.replace(/^- \[[^\]]+\]/, `- [${singleLine(nextStatus, 24)}]`);
+          return line.replace(/^- \[[^\]]+\]/, () => `- [${singleLine(nextStatus, 24)}]`);
         });
         if (rootChanged) { writeAtomic(rootReqPath, rootNext.join('\n') + '\n'); bumpState(root, 'req-status', `${needle} -> [${nextStatus}] (${rootChanged})`, owner, { slot: actor.slot, mirroredFrom: resolved }); }
       }

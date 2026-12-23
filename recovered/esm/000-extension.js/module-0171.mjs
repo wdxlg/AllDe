@@ -3348,7 +3348,7 @@ function ocDutyPrompt(name, messages, tools, threadId = "", forceFull = false) {
   const toolsPart = (list, title) => {
     const fresh = list.filter((f) => seen.tools.get(f.name) !== toolSig.get(f.name));
     const same = list.length - fresh.length;
-    let out = fresh.length ? ocDutyToolsText(fresh).replace(/^\n*\[[^\]]*\]/, "\n\n[" + title + "]") : "";
+    let out = fresh.length ? ocDutyToolsText(fresh).replace(/^\n*\[[^\]]*\]/, () => "\n\n[" + title + "]") : "";
     if (same) out += "\n\n（另外 " + same + " 个工具和之前发给你的完全一样，不再重发。）";
     return out;
   };

@@ -2090,7 +2090,7 @@ var TerminalCommandManager = class {
     const ready = await this.ocWaitReady(state, { pattern, maxMs: waitMs, anyOutput: !pattern, from, signal });
     const text = this.getOutput(input, ownerId);
     const lines = [`returned_because: ${ready.reason}`, `waited_ms: ${ready.waited}`, ...(pattern ? [`wait_for: ${JSON.stringify(input.wait_for)}`, `matched_text: ${JSON.stringify(ready.match)}`] : [])];
-    return text.replace("=== COMMAND_OUTPUT BEGIN ===\n", `=== COMMAND_OUTPUT BEGIN ===\n${lines.join("\n")}\n`);
+    return text.replace("=== COMMAND_OUTPUT BEGIN ===\n", () => `=== COMMAND_OUTPUT BEGIN ===\n${lines.join("\n")}\n`);
   }
   /** wait with command_id: block until the job exits (or prints, until="output"; or its output matches wait_for; or it stops at a prompt). */
   async waitJob(input, ownerId = NATIVE_MANAGED_COMMAND_OWNER_ID, signal) {
@@ -2238,7 +2238,7 @@ var TerminalCommandManager = class {
     const finalStatus = /(?:^|\n)status: (\S+)/.exec(text)?.[1];
     const outcome = failure ? `still failing with a transient network error (${failure.reason}) after ${attempts.length} automatic retr${attempts.length === 1 ? "y" : "ies"}; retry budget used up` : finalStatus === "running" ? "the last attempt is still running as a job" : finalExit === "0" ? `succeeded on automatic retry ${attempts.length}` : `last attempt exited ${finalExit ?? "null"} without a recognised network error`;
     const lines = [`network_retries: ${attempts.length}`, `network_retry_limit: ${allowed}`, `network_retry_outcome: ${JSON.stringify(outcome)}`, `network_retry_attempts: ${JSON.stringify(attempts)}`];
-    return text.replace("=== RUN_COMMAND BEGIN ===\n", `=== RUN_COMMAND BEGIN ===\n${lines.join("\n")}\n`);
+    return text.replace("=== RUN_COMMAND BEGIN ===\n", () => `=== RUN_COMMAND BEGIN ===\n${lines.join("\n")}\n`);
   }
   async ocRunOnce(input, ownerId = NATIVE_MANAGED_COMMAND_OWNER_ID, signal) {
     // No global process-slot quota and no WORKSPACE_BUSY rejection. Keep terminal ownership.
@@ -2256,7 +2256,7 @@ var TerminalCommandManager = class {
     try {
       signal?.throwIfAborted();
       const text = await this.runLeased(input, ownerId, soft.release, () => { attached = true; }, signal);
-      return warning && typeof text === "string" ? text.replace("=== RUN_COMMAND BEGIN ===\n", `=== RUN_COMMAND BEGIN ===\nconcurrency_warning: ${JSON.stringify(warning)}\n`) : text;
+      return warning && typeof text === "string" ? text.replace("=== RUN_COMMAND BEGIN ===\n", () => `=== RUN_COMMAND BEGIN ===\nconcurrency_warning: ${JSON.stringify(warning)}\n`) : text;
     } finally {
       if (!attached) soft.release?.();
     }

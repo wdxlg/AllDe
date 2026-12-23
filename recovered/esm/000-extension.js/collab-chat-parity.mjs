@@ -594,7 +594,7 @@ export function expandCustomSlashCommand(text, workspaceRoot) {
       const raw = fs.readFileSync(file, 'utf8');
       const { meta, body } = parseFrontmatter(raw);
       const parts = rawArgs ? (rawArgs.match(/"[^"]*"|'[^']*'|\S+/g) || []).map(s => s.replace(/^["']|["']$/g, '')) : [];
-      let expanded = body.replace(/\$ARGUMENTS\b/g, rawArgs);
+      let expanded = body.replace(/\$ARGUMENTS\b/g, () => rawArgs);
       expanded = expanded.replace(/\$([1-9])/g, (_, idx) => parts[Number(idx) - 1] ?? '');
       // Expand !`shell command` snippets inside custom command markdown (bounded 8s)
       expanded = expanded.replace(/!`([^`\r\n]{1,300})`/g, (_, shCmd) => {

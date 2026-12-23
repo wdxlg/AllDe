@@ -1448,7 +1448,7 @@ async function ocConfirm(message2, detail, okLabel) {
 }
 async function expandOcCustomCommand(command, argsText, workspaceRoot, stream) {
   const args = ocSplitArgs(argsText);
-  let text = command.body.replace(/\$ARGUMENTS\b/g, argsText).replace(/\$(\d)\b/g, (_m, index) => args[Number(index) - 1] ?? "");
+  let text = command.body.replace(/\$ARGUMENTS\b/g, () => argsText).replace(/\$(\d)\b/g, (_m, index) => args[Number(index) - 1] ?? "");
   // @文件：插入文件内容（相对路径按工作区解析，不截断）
   text = text.replace(/(^|\s)@([^\s`'"]+\.[A-Za-z0-9]{1,8})(?=\s|$)/g, (whole, lead, rel) => {
     const abs = import_node_path_mm.default.isAbsolute(rel) ? rel : workspaceRoot ? import_node_path_mm.default.join(workspaceRoot, rel) : void 0;
@@ -1471,7 +1471,7 @@ async function expandOcCustomCommand(command, argsText, workspaceRoot, stream) {
         const res = (0, import_node_child_process_mm.spawnSync)(part[1], { shell: true, cwd: workspaceRoot || void 0, encoding: "utf8", timeout: 6e4, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, GIT_PAGER: "cat", PAGER: "cat" } });
         output3 = `${res.stdout ?? ""}${res.stderr ? `\n${res.stderr}` : ""}`.trim() || `（无输出，退出码 ${res.status}）`;
       }
-      text = text.replace(part[0], `\n\`\`\`\n$ ${part[1]}\n${output3}\n\`\`\`\n`);
+      text = text.replace(part[0], () => `\n\`\`\`\n$ ${part[1]}\n${output3}\n\`\`\`\n`);
     }
   }
   stream.progress(`执行自定义指令 /${command.name}${argsText ? ` ${argsText}` : ""}`);
@@ -1648,7 +1648,7 @@ async function ocFillTemplate(value, args, defaults) {
     let out = value;
     for (const m of [...value.matchAll(/\$\{(secret|env):([\w.-]+)\}/g)]) {
       const resolved = m[1] === "secret" ? await ocResolveSecret(m[2]) : process.env[m[2]] ?? "";
-      out = out.replace(m[0], resolved);
+      out = out.replace(m[0], () => resolved);
     }
     return out.replace(/\$\{([A-Za-z_][\w]*)\}/g, (_m, key) => {
       const v = args[key] !== void 0 ? args[key] : defaults?.[key];
