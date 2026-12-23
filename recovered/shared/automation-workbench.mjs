@@ -534,6 +534,7 @@ export function registerAutomationWorkbench(context,bridge,output){
           ...msg,
           ...(e.changedFiles?.length?{changedFiles:e.changedFiles}:{}),
           ...(e.artifacts?.length?{artifacts:e.artifacts}:{}),
+          ...(e.relatedFiles?.length?{relatedFiles:e.relatedFiles}:{}),
           ...(e.taskCard?{taskCard:e.taskCard}:{}),
           ...(e.usage?{usage:e.usage}:{}),
           ...(e.interrupted?{interrupted:true,interruption:e.interruption}:{})
@@ -1182,7 +1183,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         contextCheckpoint:(team.chatContextCheckpoints||{})[channel]||null,
         onStream:(t,tr,card)=>ocStream.part(t,tr,card),
         onUsage:u=>{
-          postCollabScoped(tid,channel,{type:'usage',teamId:tid,channel,usage:u});
+          postCollabScoped(tid,channel,{type:'usage',teamId:tid,channel,memberId:member.id,usage:u});
         }
       });
       // Also make sure multi-party context wasn't lost when rawUserText was short:
@@ -1206,6 +1207,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
           text:out,
           changedFiles:turnRes.changedFiles,
           artifacts:turnRes.artifacts,
+          relatedFiles:turnRes.relatedFiles,
           diffs:turnRes.diffs,
           taskCard:turnRes.taskCard,
           usage:turnRes.usage,
@@ -1724,6 +1726,31 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
       }
       case 'teamMsgAction':{
         const op=String(input?.op||''),ch=String(input?.channel||'group'),mid=String(input?.messageId||'');
+        if(op==='vote'){
+          const value=teamLoad(id);
+          const hit=value.chat.find(m=>m.id===mid);
+          if(!hit)throw Error('消息不存在。');
+          const v=input?.vote==='up'||input?.vote==='down'?input.vote:'';
+          if(v)hit.vote=v;else delete hit.vote;
+          teamSave(id,value);postAll();return {ok:true,vote:hit.vote||null};
+        }
+        if(op==='fork'){
+          const value=teamLoad(id);
+          const chMsgs=value.chat.filter(m=>(m.channel||'group')===ch);
+          const idx=chMsgs.findIndex(m=>m.id===mid);
+          if(idx<0)throw Error('未找到要分支的消息。');
+          const thId=crypto.randomUUID().replace(/-/g,'').slice(0,12);
+          const newCh='t:'+thId;
+          const baseTitle=ch==='group'?(value.groupTitle||'默认对话'):((value.threads||[]).find(t=>'t:'+t.id===ch)?.title||'对话');
+          value.threads=[{id:thId,title:(baseTitle+' · 分支').slice(0,80),createdAt:new Date().toISOString()},...(value.threads||[])];
+          const slice=chMsgs.slice(0,idx+1).map(m=>({...JSON.parse(JSON.stringify(m)),id:crypto.randomUUID(),channel:newCh}));
+          value.chat.push(...slice);
+          if(value.chatRoots?.[ch]){value.chatRoots=value.chatRoots||{};value.chatRoots[newCh]=value.chatRoots[ch];}
+          if(value.chatPerms?.[ch]){value.chatPerms=value.chatPerms||{};value.chatPerms[newCh]=value.chatPerms[ch];}
+          if(value.chatFileScope?.[ch]){value.chatFileScope=value.chatFileScope||{};value.chatFileScope[newCh]=value.chatFileScope[ch];}
+          if(typeof value.chatSandbox?.[ch]==='boolean'){value.chatSandbox=value.chatSandbox||{};value.chatSandbox[newCh]=value.chatSandbox[ch];}
+          teamSave(id,value);postAll();return {ok:true,channel:newCh};
+        }
         if(teamBusyAny(id))throw Error('当前正在回复，请先停止再编辑或重试消息。');
         const value=teamLoad(id);
         if(op==='delete'){
@@ -1752,8 +1779,10 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
           return await teamAction('teamSend',{channel:ch,text:newText,_savedAttachments:oldAtt});
         }
         if(op==='regen'){
+          let targetIdx=mid?value.chat.findIndex(m=>(m.channel||'group')===ch&&m.id===mid):-1;
           let lastUserIdx=-1,lastUserMsg=null;
-          for(let i=value.chat.length-1;i>=0;i--){
+          const scanFrom=targetIdx>=0?targetIdx:value.chat.length-1;
+          for(let i=scanFrom;i>=0;i--){
             const m=value.chat[i];
             if((m.channel||'group')===ch&&m.from==='user'){lastUserIdx=i;lastUserMsg=m;break;}
           }

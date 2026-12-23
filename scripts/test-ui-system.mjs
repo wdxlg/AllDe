@@ -795,3 +795,42 @@ test("Arena notifications, web-remote toasts, file preview, floatball, collabora
   assert.match(read("recovered/web-shim/web/index.html"), /@media\s*\(prefers-color-scheme:\s*light\)/, "web-shim boot splash must adapt to light color scheme");
   assert.match(read("recovered/web-shim/server.cjs"), /@media\s*\(prefers-color-scheme:\s*light\)/, "web-shim login page must adapt to light color scheme");
 });
+
+test("collaboration chat matches main Chat UX (collapsible steps, related files, icon footer, turn token usage)", () => {
+  const collabJs = read("recovered/standalone/resources/app/extensions/allde/media/task-workbench/collaboration.js");
+  const collabCss = read("assets/resources/app/extensions/allde/media/task-workbench/collaboration-native.css");
+  const parityMjs = read("recovered/shared/collab-chat-parity.mjs");
+  const autoWb = read("recovered/shared/automation-workbench.mjs");
+
+  // 1. Steps disclosure folds thinking/tool/subagent items instead of spilling them flat outside
+  assert.match(collabJs, /function traceStepsGroup\(/, "collaboration.js must fold tool/thinking traces into traceStepsGroup");
+  assert.match(collabJs, /tc-steps-disclosure/, "collaboration.js must render .tc-steps-disclosure");
+  assert.match(collabJs, /已完成 \$\{stepCount\} 个步骤/, "collaboration.js must format completed step count like Chat");
+  assert.match(collabCss, /\.tc-steps-disclosure\s*\{/, "collaboration-native.css must style .tc-steps-disclosure");
+
+  // 2. Related files card mirrors main Chat "相关文件 N"
+  assert.match(collabJs, /function renderRelatedFiles\(/, "collaboration.js must render Chat-style related files card");
+  assert.match(collabJs, /tc-related-card/, "collaboration.js must use .tc-related-card");
+  assert.match(collabCss, /\.tc-related-card\s*\{/, "collaboration-native.css must style .tc-related-card");
+
+  // 3. Footer icon buttons (retry, copy, thumbsup, thumbsdown, more) + right-aligned duration/token usage/speed + popover
+  assert.match(collabJs, /function renderMsgFooter\(/, "collaboration.js must render Chat-style message footer");
+  assert.match(collabJs, /mkIcon\('refresh'/, "footer must include refresh/retry icon button");
+  assert.match(collabJs, /mkIcon\('copy'/, "footer must include copy icon button");
+  assert.match(collabJs, /mkIcon\('thumbsup'/, "footer must include thumbsup icon button");
+  assert.match(collabJs, /mkIcon\('thumbsdown'/, "footer must include thumbsdown icon button");
+  assert.match(collabJs, /mkIcon\('ellipsis'/, "footer must include more-actions ellipsis button");
+  assert.match(collabJs, /function buildUsagePanel\(/, "collaboration.js must render Chat-style usage hover breakdown panel");
+  assert.match(collabJs, /tc-turn-usage-pill/, "collaboration.js must show per-turn token usage pill in message footer");
+  assert.match(collabCss, /\.tc-msg-footer\s*\{/, "collaboration-native.css must style .tc-msg-footer");
+  assert.match(collabCss, /\.tc-usage-popover\s*\{/, "collaboration-native.css must style .tc-usage-popover");
+  assert.match(collabCss, /\.tc-stream-footer\s*\{/, "collaboration-native.css must style .tc-stream-footer");
+
+  // 4. Backend parses nested agent-host usage/estimatedUsage/tps/cost and supports vote/fork actions
+  assert.match(parityMjs, /const recordUsageEvent =/, "collab-chat-parity.mjs must parse agent-host usage/estimatedUsage events");
+  assert.match(parityMjs, /const buildTurnUsage =/, "collab-chat-parity.mjs must build full turn usage metadata");
+  assert.match(parityMjs, /relatedFiles/, "collab-chat-parity.mjs must collect relatedFiles");
+  assert.match(autoWb, /if\(op==='vote'\)/, "automation-workbench.mjs must persist message vote actions");
+  assert.match(autoWb, /if\(op==='fork'\)/, "automation-workbench.mjs must support branching conversation from a message");
+  assert.match(autoWb, /relatedFiles:turnRes\.relatedFiles/, "automation-workbench.mjs must propagate relatedFiles to message metadata");
+});

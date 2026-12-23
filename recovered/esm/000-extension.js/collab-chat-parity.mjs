@@ -197,18 +197,18 @@ const EXCLUDED_COLLAB_CHAT_TOOLS = new Set([
 
 const PRESENT_FILES_DEFINITION = {
   name: 'present_files',
-  description: '向用户突出展示本轮生成或修改的关键交付文件（如文档、图片、脚本、报告等），对话气泡下方会渲染可直接预览/打开的产物卡片。',
+  description: '在对话产物栏展示本轮生成或修改的关键交付文件（文档、图片、脚本、报告等），供用户直接预览或打开。',
   inputSchema: {
     type: 'object',
     properties: {
       files: {
         type: 'array',
-        description: '要展示给用户的文件路径列表（绝对路径或相对当前工作区路径）',
+        description: '文件路径列表（绝对路径或工作区相对路径）',
         items: {
           type: 'object',
           properties: {
             path: { type: 'string', description: '文件路径' },
-            title: { type: 'string', description: '简短展示标题（可选）' }
+            title: { type: 'string', description: '展示标题（可选）' }
           },
           required: ['path']
         }
@@ -220,12 +220,12 @@ const PRESENT_FILES_DEFINITION = {
 
 const WAIT_FOR_EVENT_DEFINITION = {
   name: 'wait_for_event',
-  description: '暂停等待指定事件发生后再继续（不消耗模型 token）：支持定时等待（timer）或等待文件变更（file_change）。',
+  description: '挂起等待定时（timer）或文件变更（file_change）事件后再继续（挂起期间零 token 消耗）。',
   inputSchema: {
     type: 'object',
     properties: {
-      kind: { type: 'string', enum: ['timer', 'file_change'], description: '事件类型：timer（定时）或 file_change（文件修改）' },
-      seconds: { type: 'number', description: '等待秒数（timer 必填，file_change 作为超时上限，最大 300）' },
+      kind: { type: 'string', enum: ['timer', 'file_change'], description: 'timer（定时）或 file_change（文件修改）' },
+      seconds: { type: 'number', description: '等待秒数（timer 必填；file_change 超时上限，最大 300）' },
       path: { type: 'string', description: 'file_change 监听的文件或目录路径' }
     },
     required: ['kind']
@@ -234,7 +234,7 @@ const WAIT_FOR_EVENT_DEFINITION = {
 
 const BRIDGE_ASK_USER_DEFINITION = {
   name: 'bridge_ask_user',
-  description: '在当前协作对话中向用户展示交互式提问卡片（支持单选/多选推荐项与自定义输入），等待用户拍板后继续。',
+  description: '在协作对话中展示交互式提问卡片（支持推荐项与自定义回答），等待用户确认后同轮继续。',
   inputSchema: {
     type: 'object',
     properties: {
@@ -1169,12 +1169,24 @@ export function createTurnDiffTracker(workspaceRoot) {
   // absPath -> { existed: boolean, before: string|null, action: Set<string> }
   const snapshots = new Map();
   const presented = new Map(); // absPath -> { path, title }
+  const related = new Set();   // absPath of inspected/read files
   const diffStore = new Map();
 
   function resolveTarget(rawPath) {
     if (!rawPath || typeof rawPath !== 'string') return '';
     const trimmed = rawPath.trim().replace(/^file:\/\//i, '');
     return path.isAbsolute(trimmed) ? path.resolve(trimmed) : (workspaceRoot ? path.resolve(workspaceRoot, trimmed) : '');
+  }
+
+  function noteRelated(rawPath) {
+    if (Array.isArray(rawPath)) {
+      for (const item of rawPath) noteRelated(typeof item === 'string' ? item : item?.path || item?.filePath || item?.file_path);
+      return;
+    }
+    if (typeof rawPath !== 'string' || !rawPath.trim() || rawPath.length > 500) return;
+    const abs = resolveTarget(rawPath);
+    if (!abs || related.size >= 40) return;
+    related.add(abs);
   }
 
   function snapshotBeforePatch(patchText) {
@@ -1251,7 +1263,7 @@ export function createTurnDiffTracker(workspaceRoot) {
         ? path.relative(workspaceRoot, abs).replace(/\\/g, '/')
         : abs;
       const action = !snap.existed && afterExists ? 'added' : (snap.existed && !afterExists ? 'deleted' : 'modified');
-      changedFiles.push({ path: abs, relPath, add, del, action, size });
+      changedFiles.push({ path: abs, relPath, add, del, added: add, removed: del, action, status: action, size });
       diffStore.set(abs, { path: abs, relPath, before: snap.before ?? '', after: after ?? '', action, add, del });
     }
 
@@ -1290,10 +1302,24 @@ export function createTurnDiffTracker(workspaceRoot) {
       }
     }
 
-    return { changedFiles, artifacts, diffs: diffStore };
+    const excludeRelated = new Set([...changedFiles.map(f => f.path.toLowerCase()), ...artifacts.map(a => a.path.toLowerCase())]);
+    const relatedFiles = [];
+    for (const abs of related) {
+      if (relatedFiles.length >= 24) break;
+      if (excludeRelated.has(abs.toLowerCase())) continue;
+      let st = null;
+      try { st = fs.statSync(abs); } catch {}
+      if (!st || !st.isFile()) continue;
+      const relPath = workspaceRoot && isInsideRoot(workspaceRoot, abs)
+        ? path.relative(workspaceRoot, abs).replace(/\\/g, '/')
+        : path.basename(abs);
+      relatedFiles.push({ path: abs, relPath, name: path.basename(abs) });
+    }
+
+    return { changedFiles, artifacts, relatedFiles, diffs: diffStore };
   }
 
-  return { snapshotBeforePatch, noteArtifact, finalize };
+  return { snapshotBeforePatch, noteArtifact, noteRelated, finalize };
 }
 
 // Keep recent in-memory diffs so clicking "Review / 审查改动" opens rich unified or side-by-side diffs
@@ -1757,12 +1783,12 @@ export async function runCollabMemberTurn({
     }
   } catch {}
   if (!compactOnly) {
-    extraContext += `\n\n<task_card>\n任务卡按需创建规则：闲聊、问候、纯问答或 1–2 次简单只读查看不要调用 set_todos；实际执行任务（修改/新建文件、运行命令/构建/测试/桌面操作，或 ≥3 步排查/分析/规划/开发工作）必须在开始时调用 set_todos(new_task=true, task_title="...", todos=[...]) 建立简体中文任务卡并随进度更新，结束前如实提交 completed / blocked / cancelled。\n</task_card>`;
+    extraContext += `\n\n<task_card>\nOn-demand task card: Skip set_todos for greetings/Q&A/1-2 quick reads. For real tasks (edits, commands, desktop, or 3+ steps), call set_todos(new_task=true, task_title="...", todos=[...]) in Simplified Chinese alongside your first work tool and close with completed / blocked / cancelled.\n</task_card>`;
   }
   if (permMode === 'fullAuto') {
-    extraContext += `\n\n<permission_mode>\n当前对话权限模式为「全自动（FULL-AUTO）」：常规工具调用已预授权；bridge_ask_user 提问会自动采用你标记的推荐项（recommended: true / recommended_option_id），请优先自主推进并在提问时提供明确推荐项。\n</permission_mode>`;
+    extraContext += `\n\n<permission_mode>\nFULL-AUTO mode: routine tools are pre-approved; bridge_ask_user auto-selects your recommended option (recommended: true / recommended_option_id), so always include a clear recommendation and drive work to completion.\n</permission_mode>`;
   } else if (permMode === 'readonly') {
-    extraContext += `\n\n<permission_mode>\n当前对话权限模式为「只读（READ-ONLY）」：本轮仅提供只读查看与分析工具，请勿尝试修改文件或运行写操作命令，直接给出分析或改动方案即可。\n</permission_mode>`;
+    extraContext += `\n\n<permission_mode>\nREAD-ONLY mode: only read/analysis tools are available; do not attempt file edits or write commands.\n</permission_mode>`;
   }
 
   // 4. Run beforeSubmitPrompt hook if configured in .allde/hooks.json
@@ -1792,7 +1818,155 @@ export async function runCollabMemberTurn({
   let latestTaskCard = null;
   let latestContextCheckpoint = null;
   let latestRunCheckpoint = null;
-  let usageState = { input: 0, output: 0, cacheRead: 0, used: 0, window: 0, steps: 0 };
+  const usageNum = v => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+  const usageTracker = {
+    stepsByKey: new Map(),
+    seq: 0,
+    used: 0,
+    window: 0,
+    toolMs: 0,
+    duty: false,
+    provider: String(modelRef?.vendor || '').trim(),
+    modelId: String(modelRef?.id || '').trim()
+  };
+  const recordUsageEvent = (item, useRef, isDuty) => {
+    const d = item?.data && typeof item.data === 'object' ? item.data : {};
+    if (isDuty) {
+      usageTracker.duty = true;
+      return;
+    }
+    if (useRef?.vendor) usageTracker.provider = String(useRef.vendor);
+    if (useRef?.id) usageTracker.modelId = String(useRef.id);
+    const used = usageNum(d.contextTokens ?? d.totalTokens ?? d.promptTokens ?? d.input);
+    const win = usageNum(d.contextWindow ?? d.window);
+    if (used > 0) usageTracker.used = used;
+    if (win > 0) usageTracker.window = win;
+    if (item?.type !== 'usage') return;
+    const stepKey = Number.isFinite(item?.step)
+      ? `${d.subagent?.id ?? d.subagent ?? ''}|${d.compaction ? 'c' : ''}|${item.step}`
+      : `seq:${++usageTracker.seq}`;
+    const u = d.usage && typeof d.usage === 'object' ? d.usage : null;
+    const est = d.estimatedUsage && typeof d.estimatedUsage === 'object' ? d.estimatedUsage : null;
+    const flatInput = !u ? usageNum(d.input ?? d.promptTokens) : 0;
+    const flatOutput = !u ? usageNum(d.output ?? d.completionTokens) : 0;
+    const flatCache = !u ? usageNum(d.cacheRead ?? d.cachedTokens) : 0;
+    const flatTotal = !u ? usageNum(d.total ?? d.totalTokens) || (flatInput + flatOutput + flatCache) : 0;
+    const effUsage = u || (flatTotal > 0 ? { input: flatInput, output: flatOutput, cacheRead: flatCache, total: flatTotal } : null);
+    if (effUsage) {
+      const promptSum = usageNum(effUsage.input) + usageNum(effUsage.cacheRead) + usageNum(effUsage.cacheWrite);
+      if (promptSum > 0) usageTracker.used = promptSum;
+    }
+    usageTracker.stepsByKey.set(stepKey, {
+      model: String(d.model || useRef?.id || ''),
+      usage: effUsage,
+      est,
+      llmMs: usageNum(d.llmMs),
+      ttftMs: typeof d.ttftMs === 'number' && Number.isFinite(d.ttftMs) && d.ttftMs >= 0 ? d.ttftMs : null,
+      generationMs: typeof d.generationMs === 'number' && Number.isFinite(d.generationMs) && d.generationMs >= 0 ? d.generationMs : null
+    });
+  };
+  const buildTurnUsage = (live = false) => {
+    const durationMs = Math.max(0, Date.now() - startedAt);
+    if (usageTracker.duty) {
+      return { version: 2, duty: true, durationMs, ...(live ? { live: true } : {}), updatedAt: Date.now(), model: usageTracker.modelId };
+    }
+    let steps = 0, reportedSteps = 0, input = 0, cacheRead = 0, cacheWrite = 0, output = 0, reasoning = 0, total = 0;
+    let llmMs = 0, ttftMsTotal = 0, ttftCount = 0, speedTokens = 0, speedMs = 0;
+    let partial = false, costUsd = 0, costSteps = 0, credits = 0, creditSteps = 0;
+    let estSteps = 0, estInput = 0, estCacheRead = 0, estCacheWrite = 0, estOutput = 0, estReasoning = 0, estTotal = 0, estSpeedTokens = 0, estSpeedMs = 0;
+    const models = [];
+    for (const rec of usageTracker.stepsByKey.values()) {
+      steps += 1;
+      llmMs += rec.llmMs;
+      if (rec.ttftMs !== null) { ttftMsTotal += rec.ttftMs; ttftCount += 1; }
+      if (rec.model && !models.includes(rec.model) && models.length < 8) models.push(rec.model);
+      if (rec.est && usageNum(rec.est.total) > 0) {
+        estSteps += 1;
+        estInput += usageNum(rec.est.input);
+        estCacheRead += usageNum(rec.est.cacheRead);
+        estCacheWrite += usageNum(rec.est.cacheWrite);
+        estOutput += usageNum(rec.est.output);
+        estReasoning += usageNum(rec.est.reasoning);
+        estTotal += usageNum(rec.est.total);
+        if (rec.generationMs !== null && usageNum(rec.est.output) > 0) {
+          estSpeedTokens += usageNum(rec.est.output);
+          estSpeedMs += rec.generationMs;
+        }
+      }
+      const u = rec.usage;
+      if (!u) continue;
+      const buckets = usageNum(u.input) + usageNum(u.cacheRead) + usageNum(u.cacheWrite) + usageNum(u.output);
+      const uTotal = usageNum(u.total) || buckets;
+      if (!u.costOnly && uTotal > 0) {
+        reportedSteps += 1;
+        total += uTotal;
+        if (u.partial) partial = true;
+        if (!rec.est) {
+          estSteps += 1;
+          estInput += usageNum(u.input);
+          estCacheRead += usageNum(u.cacheRead);
+          estCacheWrite += usageNum(u.cacheWrite);
+          estOutput += usageNum(u.output);
+          estReasoning += usageNum(u.reasoning);
+          estTotal += uTotal;
+        }
+      }
+      input += usageNum(u.input);
+      cacheRead += usageNum(u.cacheRead);
+      cacheWrite += usageNum(u.cacheWrite);
+      output += usageNum(u.output);
+      reasoning += usageNum(u.reasoning);
+      if (typeof u.costUsd === 'number' && Number.isFinite(u.costUsd) && u.costUsd >= 0) { costUsd += u.costUsd; costSteps += 1; }
+      if (typeof u.credits === 'number' && Number.isFinite(u.credits) && u.credits >= 0) { credits += u.credits; creditSteps += 1; }
+      if (!u.outputMissing && rec.generationMs !== null && typeof u.output === 'number' && u.output >= 0) {
+        speedTokens += u.output;
+        speedMs += rec.generationMs;
+      }
+    }
+    let estimatedTokens = false;
+    if (reportedSteps === 0 && estSteps > 0 && estTotal > 0) {
+      reportedSteps = estSteps;
+      input = estInput;
+      cacheRead = estCacheRead;
+      cacheWrite = estCacheWrite;
+      output = estOutput;
+      reasoning = estReasoning;
+      total = estTotal;
+      estimatedTokens = true;
+      if (speedMs === 0 && estSpeedMs > 0) { speedTokens = estSpeedTokens; speedMs = estSpeedMs; }
+    }
+    if (!total && !usageTracker.used && !input && !output && !steps) return null;
+    return {
+      version: 2,
+      ...(live ? { live: true } : {}),
+      steps,
+      reportedSteps,
+      partial,
+      ...(estimatedTokens ? { estimatedTokens: true } : {}),
+      input,
+      cacheRead,
+      cacheWrite,
+      output,
+      reasoning,
+      total: total || (input + cacheRead + cacheWrite + output),
+      used: usageTracker.used || (input + cacheRead + cacheWrite),
+      window: usageTracker.window,
+      llmMs,
+      toolMs: usageTracker.toolMs,
+      durationMs,
+      ttftMs: ttftCount > 0 ? Math.round(ttftMsTotal / ttftCount) : undefined,
+      ttftCount,
+      tps: speedMs > 0 && speedTokens > 0 ? speedTokens / (speedMs / 1000) : undefined,
+      speedTokens,
+      speedMs,
+      ...(costSteps > 0 ? { costUsd, costSteps } : {}),
+      ...(creditSteps > 0 ? { credits, creditSteps } : {}),
+      provider: usageTracker.provider || undefined,
+      models,
+      model: models[0] || usageTracker.modelId || '',
+      updatedAt: Date.now()
+    };
+  };
 
   // Unified tool gate & executor shared by both collabAgentEngine and fallback lmText!
   const executeSingleTool = async (name, rawArgs, callToken) => {
@@ -1915,6 +2089,12 @@ export async function runCollabMemberTurn({
     }
 
     if (waitEvent) return await executeWaitForEvent(args, callToken || cts?.token, workspaceRoot);
+    // Track inspected/read file paths for the Chat-parity "相关文件" card
+    if (args && typeof args === 'object') {
+      for (const k of ['path', 'filePath', 'file_path', 'file', 'target_file', 'paths', 'files']) {
+        if (args[k]) diffTracker.noteRelated(args[k]);
+      }
+    }
     // Snapshot files before apply_patch so we can compute exact +/- lines & Review diff!
     if (name === 'apply_patch' && typeof args.patch === 'string') {
       diffTracker.snapshotBeforePatch(args.patch);
@@ -2371,6 +2551,9 @@ export async function runCollabMemberTurn({
                 emitLive();
               } else if (item?.type === 'tool_result') {
                 lastOtherAt = Date.now();
+                if (typeof d.duration_ms === 'number' && Number.isFinite(d.duration_ms) && d.duration_ms > 0) {
+                  usageTracker.toolMs += d.duration_ms;
+                }
                 const openTools = traceItems.filter(x => x.k === 'tool' && x.running);
                 const hit = (d.id && openTools.find(x => x.id === String(d.id)))
                   || openTools.find(x => x.name === String(d.name || ''))
@@ -2402,19 +2585,9 @@ export async function runCollabMemberTurn({
                 }
                 emitLive();
               } else if (item?.type === 'usage' || item?.type === 'context_live') {
-                if (isDutyUseRef) return;
-                const used = Number(d.contextTokens ?? d.totalTokens ?? d.promptTokens ?? d.input ?? 0) || usageState.used;
-                const win = Number(d.contextWindow ?? d.window ?? 0) || usageState.window;
-                const inp = Number(d.input ?? d.promptTokens ?? 0);
-                const outp = Number(d.output ?? d.completionTokens ?? 0);
-                const cache = Number(d.cacheRead ?? d.cachedTokens ?? 0);
-                if (inp > 0) usageState.input += inp;
-                if (outp > 0) usageState.output += outp;
-                if (cache > 0) usageState.cacheRead += cache;
-                if (used > 0) usageState.used = used;
-                if (win > 0) usageState.window = win;
-                usageState.steps += item.type === 'usage' ? 1 : 0;
-                onUsage?.({ ...usageState, updatedAt: Date.now(), model: String(useRef.id || '') });
+                recordUsageEvent(item, useRef, isDutyUseRef);
+                const snap = buildTurnUsage(true);
+                if (snap) onUsage?.(snap);
               } else if (item?.type === 'context_compaction') {
                 if (d.phase === 'end') {
                   traceItems.push({
@@ -2585,7 +2758,8 @@ export async function runCollabMemberTurn({
     finalAnswer = finalAnswer ? `${cardsMd.trim()}\n\n${finalAnswer}` : cardsMd.trim();
   }
 
-  const { changedFiles, artifacts, diffs } = diffTracker.finalize();
+  const { changedFiles, artifacts, relatedFiles, diffs } = diffTracker.finalize();
+  const finalUsage = buildTurnUsage(false);
   return {
     answer: finalAnswer,
     aiExchanges,
@@ -2597,9 +2771,10 @@ export async function runCollabMemberTurn({
     replyMs: Date.now() - startedAt,
     changedFiles,
     artifacts,
+    relatedFiles,
     diffs,
     taskCard: latestTaskCard,
-    usage: usageState.used || usageState.input || usageState.output ? { ...usageState, updatedAt: Date.now(), model: String(modelRef?.id || '') } : null,
+    usage: finalUsage,
     contextCheckpoint: latestContextCheckpoint,
     runCheckpoint: latestRunCheckpoint
   };
