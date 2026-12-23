@@ -559,6 +559,8 @@ function mountBlueprintEditor(accessor, webview, mountOpts) {
         if (wantVisible && !paneVisible) win.requestAnimationFrame(syncHostVisibility);
         return active.resource;
       }
+      // slot-geometry-20261224: 只带位置的轻量请求走不了快速路径时直接退回，由扩展补发完整请求（不在这里用缺数据的 spec 建会话）
+      if (spec.geometryOnly) return void 0;
       if (host.dataset.slot && host.dataset.slot !== targetSlot) {
         host.style.display = "none";
       }

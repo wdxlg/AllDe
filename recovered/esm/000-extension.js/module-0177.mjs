@@ -6081,6 +6081,15 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         return false;
       }
     },
+    // slot-geometry-20261224: 已绑定的同一会话只改位置/遮挡：一次往返、不带会话数据、不重新 bind
+    async geometry(spec) {
+      const panelKey = String(spec?.panelKey || 'allde.collaboration');
+      try {
+        return !!(await inputCommand({ ...spec, surface: 'collab', panelKey, geometryOnly: true }));
+      } catch {
+        return false;
+      }
+    },
     async session(spec) {
       const cmdSpec = { ...(spec && typeof spec === 'object' ? spec : {}), surface: 'collab' };
       if (cmdSpec.op === 'send' && cmdSpec.key) {

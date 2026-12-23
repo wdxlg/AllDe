@@ -719,6 +719,7 @@ export function registerAutomationWorkbench(context,bridge,output){
       requests
     });
   }
+  const collabSlotMemo=new Map();
   function readCollabSessionDataOrSeed(id,ch){
     const saved=readCollabNativeSessions(id)[ch];
     if(typeof saved==='string'&&saved.trim())return saved;
@@ -2131,11 +2132,18 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         const pk=typeof input?.panelKey==='string'&&input.panelKey?input.panelKey:'allde.collaboration';
         if(!bridge.collabChat)return {ok:false,reason:'Chat 尚未就绪'};
         if(!input?.box){
+          collabSlotMemo.delete(pk);
           await bridge.collabChat.layout({panelKey:pk});
           return {ok:true};
         }
-        const team=teamLoad(id);
         const key=`collab:${id}:${ch}`;
+        // slot-geometry-20261224: 拖动/缩放时同一会话只改位置，不再每帧读整份会话文件、整包传给界面
+        const memo=collabSlotMemo.get(pk);
+        if(memo&&memo.key===key&&!input.focus&&Date.now()-memo.at<5000&&bridge.collabChat.geometry){
+          const fast=await bridge.collabChat.geometry({panelKey:pk,key,box:input.box,modalBlocked:input.modalBlocked===true,placeholder:memo.placeholder});
+          if(fast)return {ok:true};
+        }
+        const team=teamLoad(id);
         const keep=[`collab:${id}:group`,...(team.threads||[]).map(t=>`collab:${id}:t:${t.id}`),...teamAgents(id,team).map(a=>`collab:${id}:dm:${a.id}`),...(team.subagents||[]).map(s=>`collab:${id}:sub:${s.id}`)];
         const dm=ch.startsWith('dm:');
         let dmModel=void 0,dmModelConfig=void 0;
@@ -2148,6 +2156,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
           }
         }
         const wsRoot=chatRoot(id,ch,team)||teamRoot(id)||'';
+        const slotPlaceholder=collabSessionPlaceholder(id,ch);
         const ok=await bridge.collabChat.layout({
           panelKey:pk,
           key,
@@ -2159,8 +2168,9 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
           model:dmModel,
           modelConfig:dmModelConfig,
           serializedData:readCollabSessionDataOrSeed(id,ch),
-          placeholder:collabSessionPlaceholder(id,ch)
+          placeholder:slotPlaceholder
         });
+        if(ok)collabSlotMemo.set(pk,{key,placeholder:slotPlaceholder,at:Date.now()});else collabSlotMemo.delete(pk);
         return {ok:!!ok};
       }
       case 'teamPinTargets':{
