@@ -1986,7 +1986,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       }
       const visible=Boolean(wantSlot&&hasBox);
       const cutouts=visible?collectSlotCutouts(r):[];
-      const modalBlocked=visible&&Boolean(document.querySelector('.tc-modal-backdrop:not([hidden])'));
+      const modalBlocked=visible&&Boolean(document.querySelector('.tc-modal-backdrop:not([hidden])')||document.body.classList.contains('tc-convs-dragging'));
       const payload=visible?{
         channel,
         panelKey,
@@ -2141,12 +2141,17 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   {const page=$('page-chat'),bar=$('tc-convs-resizer'),side=page?.querySelector('.tc-convs');if(page&&bar&&side){
     const KEY='oc.tc.convsW';
     const apply=w=>{if(!w||!Number.isFinite(w))return null;const v=Math.max(160,Math.min(Math.round((innerWidth||1200)*0.5),Math.round(w)));page.style.setProperty('--tc-convs-w',v+'px');page.classList.add('tc-convs-sized');return v;};
-    let convsW=null;try{convsW=apply(Number(localStorage.getItem(KEY)));}catch{}
-    bar.addEventListener('pointerdown',ev=>{if(ev.button!==0)return;ev.preventDefault();const startX=ev.clientX,startW=side.getBoundingClientRect().width||convsW||232;
-      bar.classList.add('is-dragging');bar.setPointerCapture?.(ev.pointerId);
-      const onMove=me=>{convsW=apply(startW+(me.clientX-startX))??convsW;};
-      const onUp=()=>{bar.classList.remove('is-dragging');removeEventListener('pointermove',onMove);removeEventListener('pointerup',onUp);removeEventListener('pointercancel',onUp);try{if(convsW)localStorage.setItem(KEY,String(convsW));}catch{}};
-      addEventListener('pointermove',onMove);addEventListener('pointerup',onUp);addEventListener('pointercancel',onUp);});
+    let convsW=null,endDrag=null;try{convsW=apply(Number(localStorage.getItem(KEY)));}catch{}
+    bar.addEventListener('pointerdown',ev=>{if(ev.button!==0)return;ev.preventDefault();endDrag?.();const startX=ev.clientX,startW=side.getBoundingClientRect().width||convsW||232;
+      // 拖动期间让右侧原生 ChatWidget 不接指针（走 modalBlocked），指针越过它时仍由分隔条收到事件
+      bar.classList.add('is-dragging');document.body.classList.add('tc-convs-dragging');if(typeof syncChatSlot==='function')syncChatSlot(true);bar.setPointerCapture?.(ev.pointerId);
+      // 在页面外松开鼠标时收不到 pointerup：回到页面时按键已松开就当拖完
+      const onMove=me=>{if(me.buttons===0)return onUp();convsW=apply(startW+(me.clientX-startX))??convsW;};
+      // 指针捕获后事件直达分隔条本身；窗口上也挂一份兜底（重复调用无副作用）
+      const evs=[['pointermove',onMove],['pointerup',()=>onUp()],['pointercancel',()=>onUp()],['lostpointercapture',()=>onUp()]];
+      let done=false;const onUp=()=>{if(done)return;done=true;endDrag=null;removeEventListener('blur',onUp);bar.classList.remove('is-dragging');document.body.classList.remove('tc-convs-dragging');if(typeof syncChatSlot==='function')syncChatSlot(true);for(const [t,h] of evs){bar.removeEventListener(t,h);removeEventListener(t,h);}try{if(convsW)localStorage.setItem(KEY,String(convsW));}catch{}};
+      for(const [t,h] of evs){bar.addEventListener(t,h);if(t!=='lostpointercapture')addEventListener(t,h);}
+      addEventListener('blur',onUp);endDrag=onUp;});
   }}
   {const titleWrap=document.querySelector('#page-chat .tc-chat-title');if(titleWrap&&!standalone){titleWrap.title='中键在新页面打开此对话';titleWrap.addEventListener('mousedown',e=>{if(e.button===1)e.preventDefault();});titleWrap.addEventListener('auxclick',e=>{if(e.button!==1)return;e.preventDefault();e.stopPropagation();openStandaloneConv(channel);});}}
   $('refresh').onclick=()=>act('refresh',{},$('refresh')).catch(()=>{});
