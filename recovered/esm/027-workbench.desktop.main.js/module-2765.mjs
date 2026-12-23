@@ -2119,7 +2119,8 @@ var ChatViewPane = class extends ViewPane {
     const box = this.ocInputChipsBox ??= $(".oc-input-session-chips");
     if (box.parentElement !== host) host.insertBefore(box, host.firstChild);
     const persona = this.ocPersonaButton;
-    if (chip.parentElement !== box || perm.parentElement !== box || persona && persona.parentElement !== box) box.append(chip, perm, ...persona ? [persona] : []);
+    const cfgB = this.ocCollabCfgButton;
+    if (chip.parentElement !== box || perm.parentElement !== box || persona && persona.parentElement !== box || cfgB && cfgB.parentElement !== box) box.append(chip, perm, ...persona ? [persona] : [], ...cfgB ? [cfgB] : []);
     return true;
   }
   ocRefreshWorkspaceUi(fromSync = false) {
@@ -3110,6 +3111,62 @@ function installAllDeChatSessionControls(owner, widget, container, options) {
     owner._register(addDisposableListener(ocPersona, EventType.CLICK, ocPersonaOpen));
     owner._register(addDisposableListener(ocPersona, EventType.KEY_DOWN, (e) => { if (e.key === "Enter" || e.key === " ") ocPersonaOpen(e); }));
     owner._register(addDisposableListener(ocPersona, EventType.MOUSE_ENTER, () => ctrl.ocRefreshPersonaUi()));
+  }
+  // collab-config-20261224: 团队协作聊天的「配置」下拉：AI 自动改对话名、判断回复模型（无 / 跟随 / 指定模型）、判断思考强度
+  if (options?.collabConfig && typeof options.collabConfig.getKey === "function") {
+    const cfgBtn = ctrl.ocCollabCfgButton = $("a.oc-sessions-permission.oc-sessions-collabcfg");
+    cfgBtn.setAttribute("role", "button");
+    cfgBtn.setAttribute("aria-haspopup", "menu");
+    cfgBtn.tabIndex = 0;
+    let cfgState = { aiTitle: false, judgeModel: "", judgeEffort: "", models: [] }, cfgMenu = null;
+    const efforts = [["", "默认"], ["minimal", "最低"], ["low", "低"], ["medium", "中"], ["high", "高"], ["xhigh", "超高"]];
+    const judgeLabel = () => cfgState.judgeModel === "follow" ? "跟随" : cfgState.judgeModel && cfgState.judgeModel.id ? (cfgState.judgeModel.name || cfgState.judgeModel.id) : "无";
+    const paint = () => {
+      cfgBtn.replaceChildren();
+      append(cfgBtn, $("span.codicon.codicon-settings-gear"));
+      append(cfgBtn, $("span")).textContent = "配置";
+      append(cfgBtn, $("span.codicon.codicon-chevron-down"));
+      cfgBtn.title = "AI 自动改对话名：" + (cfgState.aiTitle ? "开" : "关") + "\n判断回复模型：" + judgeLabel() + "\n判断思考强度：" + (efforts.find((e) => e[0] === (cfgState.judgeEffort || ""))?.[1] || "默认");
+    };
+    const refreshMenu = () => { try { cfgMenu?.refresh?.(); } catch {} };
+    const load = async () => {
+      try {
+        const key = options.collabConfig.getKey();
+        if (!key) return;
+        const st = await services.commandService.executeCommand("allde.collab.config", { op: "get", key });
+        if (st && typeof st === "object") { cfgState = { aiTitle: st.aiTitle === true, judgeModel: st.judgeModel || "", judgeEffort: st.judgeEffort || "", models: Array.isArray(st.models) ? st.models : [] }; paint(); refreshMenu(); }
+      } catch {}
+    };
+    const setOpt = async (name, value) => {
+      const key = options.collabConfig.getKey();
+      if (!key) return;
+      cfgState = { ...cfgState, [name]: value };
+      paint(); refreshMenu();
+      try { await services.commandService.executeCommand("allde.collab.config", { op: "set", key, name, value }); } catch {}
+      void load();
+    };
+    const cfgActions = () => {
+      const sel = (m) => cfgState.judgeModel && typeof cfgState.judgeModel === "object" && cfgState.judgeModel.vendor === m.vendor && cfgState.judgeModel.id === m.id;
+      const groups = new Map();
+      for (const m of cfgState.models) { const g = String(m.name || m.id).match(/^([^：:]{1,32})[：:]/)?.[1] || m.vendor || "其他"; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(m); }
+      const modelItems = [
+        toAction({ id: "allde.collab.cfg.judge.none", label: "无（不判断，交给上级）", checked: !cfgState.judgeModel, run: () => void setOpt("judgeModel", "") }),
+        toAction({ id: "allde.collab.cfg.judge.follow", label: "跟随（成员用自己的模型判断）", checked: cfgState.judgeModel === "follow", run: () => void setOpt("judgeModel", "follow") }),
+        new Separator(),
+        ...[...groups].map(([g, list]) => new SubmenuAction("allde.collab.cfg.judge.g." + g, g + (list.some(sel) ? " ✓" : ""), list.map((m) => toAction({ id: "allde.collab.cfg.judge.m." + m.vendor + "/" + m.id, label: m.name || m.id, checked: sel(m), run: () => void setOpt("judgeModel", { vendor: m.vendor, id: m.id, name: m.name || m.id }) }))))
+      ];
+      return [
+        toAction({ id: "allde.collab.cfg.aiTitle", label: "AI 自动改对话名", tooltip: "开：第一条消息后让 AI 给对话起名；关：用第一句话当名字", checked: cfgState.aiTitle, run: () => void setOpt("aiTitle", !cfgState.aiTitle) }),
+        new SubmenuAction("allde.collab.cfg.judge", "判断回复模型：" + judgeLabel(), modelItems),
+        new SubmenuAction("allde.collab.cfg.effort", "判断思考强度：" + (efforts.find((e) => e[0] === (cfgState.judgeEffort || ""))?.[1] || "默认"), efforts.map(([v, l]) => toAction({ id: "allde.collab.cfg.effort." + (v || "default"), label: l, checked: (cfgState.judgeEffort || "") === v, run: () => void setOpt("judgeEffort", v) })))
+      ];
+    };
+    const cfgOpen = (e) => { EventHelper.stop(e, true); void load(); cfgMenu = ctrl.ocShowKeepOpenMenu(cfgBtn, cfgActions, "AllDeCollabConfigMenu"); };
+    owner._register(addDisposableListener(cfgBtn, EventType.CLICK, cfgOpen));
+    owner._register(addDisposableListener(cfgBtn, EventType.KEY_DOWN, (e) => { if (e.key === "Enter" || e.key === " ") cfgOpen(e); }));
+    paint();
+    void load();
+    owner._register(widget.onDidChangeViewModel(() => void load()));
   }
   const ocChip = ctrl.ocWorkspaceChip = $("a.oc-session-workspace-chip");
   ocChip.setAttribute("role", "button");

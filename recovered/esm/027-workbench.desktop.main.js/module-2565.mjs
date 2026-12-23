@@ -422,7 +422,7 @@ function mountBlueprintEditor(accessor, webview, mountOpts) {
     widget.welcomeMessageContainer.style.setProperty("position", "absolute", "important");
     widget.welcomeMessageContainer.style.setProperty("visibility", "hidden", "important");
     widget.input.options.suppressModelPersistence = true;
-    const controls = installAllDeChatSessionControls(owner, widget, host, { hidePersona: isCollabPanel });
+    const controls = installAllDeChatSessionControls(owner, widget, host, { hidePersona: isCollabPanel, collabConfig: isCollabPanel ? { getKey: () => active?.key } : void 0 });
     controls.ocSessionStarted = resource => !!(resource ?? widget.viewModel?.sessionResource);
     const setListVisible = (showList) => {
       if (showList) {

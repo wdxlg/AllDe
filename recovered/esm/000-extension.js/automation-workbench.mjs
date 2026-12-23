@@ -742,6 +742,72 @@ export function registerAutomationWorkbench(context,bridge,output){
     }
     return '发给团队（全员可见，点击上方头像可固定 @ 指定成员回复）…';
   }
+  // collab-avatar-20261224: 原生聊天里成员发言头部的小头像（自定义头像裁成圆形，没设的用与画布一致的颜色 + 首字），写成 svg 文件引用
+  const COLLAB_AV_PALETTE=['#4f8cff','#22b8a6','#f0a030','#e0607e','#9b7bf2','#4cbb5e','#e07a3c','#3fa7d6'];
+  function collabAvatarMd(member){
+    try{
+      const base=String(member?.memberId||member?.id||'').split('~')[0];
+      if(!base)return '';
+      const url=String((teamAvatars()||{})[base]||'');
+      let h=0;for(const c of base)h=(h*31+c.charCodeAt(0))>>>0;
+      const color=COLLAB_AV_PALETTE[h%COLLAB_AV_PALETTE.length];
+      const ch=[...String(member?.baseName||member?.name||'?').trim()][0]||'?';
+      const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+      const svg=/^data:image\//.test(url)
+        ?'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="20" height="20" viewBox="0 0 20 20"><defs><clipPath id="c"><circle cx="10" cy="10" r="10"/></clipPath></defs><image width="20" height="20" preserveAspectRatio="xMidYMid slice" clip-path="url(#c)" href="'+esc(url)+'" xlink:href="'+esc(url)+'"/></svg>'
+        :'<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="10" fill="'+color+'"/><text x="10" y="14" text-anchor="middle" font-size="11" font-family="Segoe UI, Microsoft YaHei, sans-serif" fill="#fff">'+esc(ch)+'</text></svg>';
+      const dir=path.join(teamDir,'avatars-md');
+      fs.mkdirSync(dir,{recursive:true});
+      const file=path.join(dir,crypto.createHash('sha1').update(svg).digest('hex').slice(0,16)+'.svg');
+      if(!fs.existsSync(file))fs.writeFileSync(file,svg);
+      return '!['+ch.replace(/[\[\]]/g,'')+']('+vscode.Uri.file(file).toString()+')';
+    }catch{return '';}
+  }
+  // collab-judge-20261224: 「判断回复模型」——没点名的群聊消息先判断谁需要回（无 = 关闭；follow = 每位成员用自己的模型判断；{vendor,id} = 指定模型一次判断全员）
+  function collabTalkOrder(team,talk,managed,EF,ET){
+    const pos=Object.fromEntries(talk.map(x=>[x.id,teamMemberPos(team,x.id)]));
+    const byPos=(a,b)=>(pos[a.id]?.y??0)-(pos[b.id]?.y??0)||(pos[a.id]?.x??0)-(pos[b.id]?.x??0);
+    const top=talk.filter(x=>!managed.has(x.id)&&team.edges.some(e=>e.type==='manage'&&EF(e)===x.id&&ET(e)!==x.id)).sort(byPos);
+    return [...top,...talk.filter(x=>!top.includes(x)).sort(byPos)];
+  }
+  async function collabPickLm(ref){
+    try{
+      if(ref?.vendor==='allde-follow-chat'){const v=globalThis.__ocLastChatModel;ref=v&&v.vendor&&v.id?{vendor:v.vendor,id:v.id}:null;}
+      if(!ref?.vendor||!ref?.id)return null;
+      const list=await vscode.lm.selectChatModels({vendor:ref.vendor});
+      return list.find(m=>m.id===ref.id)||null;
+    }catch{return null;}
+  }
+  async function collabLmShort(lm,prompt,effort,token,maxMs=20000){
+    const cts=new vscode.CancellationTokenSource();const t=setTimeout(()=>cts.cancel(),maxMs);const d=token?.onCancellationRequested?.(()=>cts.cancel());
+    try{
+      const r=await lm.sendRequest([vscode.LanguageModelChatMessage.User(prompt)],{justification:'判断协作成员是否需要回复',...(effort?{configuration:{reasoningEffort:effort}}:{})},cts.token);
+      let out='';for await(const c of r.text){out+=c;if(out.length>400)break;}
+      return out.replace(/<think>[\s\S]*?<\/think>/gi,'').trim();
+    }finally{clearTimeout(t);try{d?.dispose?.();}catch{}cts.dispose();}
+  }
+  async function collabJudgeTargets(tid,ch,ord,members,team,text,judgeCfg,effort,token){
+    const msg=String(text||'').slice(0,1200);
+    if(judgeCfg==='follow'){
+      const flags=await Promise.all(ord.map(async x=>{
+        try{
+          const eff=portsEffective(tid,x,team,members);
+          const lm=await collabPickLm(eff.model);if(!lm)return true;
+          const out=await collabLmShort(lm,'你是「'+eff.name+'」（'+(eff.roleName||'成员')+'）。用户在团队群里说：「'+msg+'」。这条需要你回复吗？只回答：是 或 否。',effort,token);
+          return !/^\s*(否|不|no\b)/i.test(out);
+        }catch{return true;}
+      }));
+      return ord.filter((x,i)=>flags[i]).map(x=>x.id);
+    }
+    const lm=await collabPickLm(judgeCfg);
+    if(!lm)return ord.map(x=>x.id);
+    try{
+      const out=await collabLmShort(lm,'团队成员：'+ord.map(x=>x.name+'（'+(x.roleName||'成员')+'）').join('、')+'。\n用户在群里说：「'+msg+'」。\n哪些成员需要回复？只输出成员名，用顿号分隔；都不需要就输出「无」。',effort,token);
+      if(/^\s*无\s*$/.test(out))return [];
+      const hit=ord.filter(x=>out.includes(x.name));
+      return hit.length?hit.map(x=>x.id):ord.map(x=>x.id);
+    }catch{return ord.map(x=>x.id);}
+  }
   // collab-owner-20261224: 与旧引擎 deterministicOwnerUuid 相同的算法与种子（团队|频道|成员），规则中心只认 native-chat: 身份
   function collabNativeOwner(seed){const h=crypto.createHash('sha256').update(String(seed||'')).digest('hex');return `native-chat:${h.slice(0,8)}-${h.slice(8,12)}-4${h.slice(13,16)}-a${h.slice(17,20)}-${h.slice(20,32)}`;}
   // collab-relay-20261224: 协调者点名的成员还没回报完的集合（tid|频道|协调者 → 成员 id）
@@ -767,6 +833,7 @@ export function registerAutomationWorkbench(context,bridge,output){
       `你的上级：${rel.up.map(name).join('、')||'无（直接对用户负责）'} | 下级：${rel.down.map(name).join('、')||'无'} | 伙伴：${rel.peers.map(name).join('、')||'无'}`,
       `团队成员：\n${roster}`,
       rules,
+      opts.judged?'这条群聊消息没有点名任何人，判断下来需要你回复：只说和你岗位相关的部分，前面成员说过的不要重复，简短直接。':'',
       isLeader&&team.rules?`团队规则：\n${team.rules}`:'',
       !dm&&recentHist?`群聊近期记录（全员可见）：\n${recentHist}`:''
     ].filter(Boolean).join('\n\n');
@@ -792,6 +859,7 @@ export function registerAutomationWorkbench(context,bridge,output){
       memberId:eff.id,
       memberName:eff.name,
       roleName:eff.roleName||'',
+      avatarMd:collabAvatarMd(eff),
       ownerId:collabNativeOwner(`${tid}|${ch}|${eff.id}`),
       root:wsRoot||void 0,
       readOnly:eff.writeScope==='readonly',
@@ -805,7 +873,10 @@ export function registerAutomationWorkbench(context,bridge,output){
       onFinish:async({answer,canceled,error})=>{
         // collab-parity-20261224: 回复失败写进团队记录并发系统通知（原群聊引擎的行为）
         if(!canceled&&error){sysMsg(tid,ch,`${eff.name} 回复失败：${error}`);void ocOsNotify('团队协作：'+eff.name+' 回复失败',String(error),'error');}
-        if(canceled||!answer)return [];
+        // collab-judge-20261224: 判断后需要回复的成员依次发言（轮到时再生成，能看到前面成员的回复）
+        const chainNext=()=>{const rest=opts.chainRest||[];if(canceled||!rest.length)return [];const nx=allMembers.find(x=>x.id===rest[0]);if(!nx)return [];const sp=buildCollabSpeakerSpec(tid,ch,nx,allMembers,teamLoad(tid),false,false,{judged:true,chainRest:rest.slice(1)});setTeamBusyState(tid,{memberId:sp.memberId,name:sp.memberName,channel:ch});return [sp];};
+        if(canceled)return [];
+        if(!answer)return chainNext();
         const tNow=teamLoad(tid);
         const body=answer.replace(/^\s*#任务.*$/gm,'').replace(/^\s*#子代理.*$/gm,'');
         const mentioned=dm?[]:teamMentions(body,allMembers).filter(x=>x.id!==eff.id);
@@ -826,9 +897,9 @@ export function registerAutomationWorkbench(context,bridge,output){
         const coord=opts.coordinatorId||(isLeader?eff.id:'');
         const pk=tid+'|'+ch+'|'+coord;
         const latest=teamLoad(tid);
-        const next=mentioned.filter(x=>x.enabled&&x.kind==='api'&&x.id!==coord).map(x=>buildCollabSpeakerSpec(tid,ch,x,allMembers,latest,false,false,{coordinatorId:coord,relayDepth:opts.relayDepth||0}));
+        const next=mentioned.filter(x=>x.enabled&&x.kind==='api'&&x.id!==coord&&!(opts.chainRest||[]).includes(x.id)).map(x=>buildCollabSpeakerSpec(tid,ch,x,allMembers,latest,false,false,{coordinatorId:coord,relayDepth:opts.relayDepth||0}));
         if(next[0])setTeamBusyState(tid,{memberId:next[0].memberId,name:next[0].memberName,channel:ch});
-        if(!coord)return next;
+        if(!coord)return [...next,...chainNext()];
         const pend=collabRelayPending.get(pk)||new Set();
         if(!isLeader)pend.delete(eff.id);
         for(const s of next)pend.add(s.memberId);
@@ -911,25 +982,36 @@ export function registerAutomationWorkbench(context,bridge,output){
       }
       if(text){
         teamPush(tid,{from:'user',kind:'chat',text,channel:ch,to:dm?[]:targets,native:true});
+        if(ch==='group'&&isAiTitleEnabled()){try{const v0=teamLoad(tid);if(!v0.groupTitle&&(v0.chat||[]).filter(x=>(x.channel||'group')==='group'&&x.from==='user').length===1){const pickM=members.find(x=>x.enabled&&x.kind==='api'&&x.model);void generateCollabAiTitle(pickM?.model,body).then(aiT=>{if(!aiT)return;const v2=teamLoad(tid);if(!v2.groupTitle){v2.groupTitle=aiT;teamSave(tid,v2);postAll();}}).catch(()=>{});}}catch{}}
         if(ch.startsWith('t:')){
           try{
             const v=teamLoad(tid),th=(v.threads||[]).find(x=>'t:'+x.id===ch);
             if(th&&!th.title){
               th.title=body.replace(/(^|\s)@\S+/g,' ').replace(/\s+/g,' ').trim().slice(0,28)||'新对话';
+              /* collab-config-20261224: 开了「AI 自动改对话名」就让 AI 起名 */const quickT=th.title;if(isAiTitleEnabled()){const pickM=members.find(x=>x.enabled&&x.kind==='api'&&x.model);void generateCollabAiTitle(pickM?.model,body).then(aiT=>{if(!aiT)return;const v2=teamLoad(tid),t2=(v2.threads||[]).find(x=>'t:'+x.id===ch);if(t2&&(!t2.title||t2.title===quickT)){t2.title=aiT;teamSave(tid,v2);postAll();}}).catch(()=>{});}
               teamSave(tid,v);
             }
           }catch{}
         }
       }
-      let leaders=[];
+      let leaders=[],judged=false;
       if(!targets.length&&!dm){
         const curTeam=teamLoad(tid),EF=e=>teamEndKey(e,'from'),ET=e=>teamEndKey(e,'to');
         const managed=new Set(curTeam.edges.filter(e=>e.type==='manage'&&EF(e)!==ET(e)).map(ET));
         const talk=members.filter(x=>x.enabled&&x.kind==='api'&&teamOnCanvas(curTeam,x.id));
         // collab-parity-20261224: 受阻恢复——上一条成员发言标了 #受阻，用户直接回复（没 @ 人）时交回那位成员继续
         {const prior=(curTeam.chat||[]).filter(m=>(m.channel||'group')===ch&&m.from!=='user'&&m.from!=='system').slice(-3).reverse();const hit=prior.find(m=>/^\s*#受阻\b/m.test(String(m.text||''))&&talk.some(x=>x.id===m.from));if(hit)targets=[hit.from];}
+        // collab-judge-20261224: 设了「判断回复模型」时，没点名的群聊消息先判断谁需要回，不需要的不回
+        {const judgeCfg=curTeam.settings?.judgeModel;
+        if(!targets.length&&judgeCfg){
+          const ord=collabTalkOrder(curTeam,talk,managed,EF,ET);
+          try{ctx?.stream?.progress?.('成员正在判断要不要回复…');}catch{}
+          targets=await collabJudgeTargets(tid,ch,ord,members,curTeam,text,judgeCfg,String(curTeam.settings?.judgeEffort||''),ctx?.token);
+          judged=true;
+          if(!targets.length)return {directMessage:'> 成员都看过了，判断这条不需要自己回复。'};
+        }}
         if(!targets.length)targets=talk.filter(x=>!managed.has(x.id)&&curTeam.edges.some(e=>e.type==='manage'&&EF(e)===x.id&&ET(e)!==x.id)).map(x=>x.id);
-        if(targets.length)leaders=targets.slice();
+        if(targets.length)leaders=judged?[]:targets.slice();
         if(!targets.length){
           const pos=Object.fromEntries(talk.map(x=>[x.id,teamMemberPos(curTeam,x.id)]));
           const lead=talk.slice().sort((a,b)=>(pos[a.id]?.y??0)-(pos[b.id]?.y??0)||(pos[a.id]?.x??0)-(pos[b.id]?.x??0))[0];
@@ -946,13 +1028,14 @@ export function registerAutomationWorkbench(context,bridge,output){
       try{teamLeaseTake(tid,ch);}catch(errLease){return {directMessage:String(errLease?.message||errLease)};}
       const latestTeam=teamLoad(tid);
       const leaderSet=new Set(leaders);
-      const speakers=[];
+      const speakers=[],chainRest=[];let chainStarted=false;
       for(const targetId of targets){
         const mem=members.find(x=>x.id===targetId);
         if(!mem)continue;
         if(!mem.enabled){speakers.push({memberId:mem.id,noteMessage:`> ${mem.name} 已停用，未回复。`});continue;}
         if(mem.kind!=='api'){speakers.push({memberId:mem.id,noteMessage:`> ${mem.name} 是外部 MCP 成员，不能直接聊天；可派任务给它。`});continue;}
-        speakers.push(buildCollabSpeakerSpec(tid,ch,mem,members,latestTeam,!dm&&leaderSet.has(mem.id),dm));
+        if(judged&&chainStarted){chainRest.push(mem.id);continue;}
+        speakers.push(buildCollabSpeakerSpec(tid,ch,mem,members,latestTeam,!dm&&leaderSet.has(mem.id),dm,judged?{judged:true,chainRest}:{}));chainStarted=true;
       }
       if(!speakers.length){teamLeaseDrop(tid);return {directMessage:'当前没有可回复的成员。'};}
       const firstSp=speakers.find(s=>!s.noteMessage);
@@ -998,6 +1081,23 @@ export function registerAutomationWorkbench(context,bridge,output){
     const hookTimer=setInterval(installCollabHooks,1000);
     context.subscriptions.push({dispose(){clearInterval(hookTimer);}});
   }
+  // collab-config-20261224: 协作聊天输入框下的「配置」下拉（AI 自动改对话名 / 判断回复模型 / 判断思考强度）
+  context.subscriptions.push(vscode.commands.registerCommand('allde.collab.config',async(arg)=>{
+    const km=String(arg?.key||'').match(/^collab:([^:]+):/);const tid=km?.[1]||selected.collaboration;if(!tid)return null;
+    if(arg?.op==='set'){
+      if(arg.name==='aiTitle'){if(isAiTitleEnabled()!==!!arg.value)await toggleAiTitleSetting();}
+      else if(arg.name==='judgeModel'||arg.name==='judgeEffort'){
+        const v=teamLoad(tid);v.settings={...(v.settings&&typeof v.settings==='object'?v.settings:{})};
+        v.settings[arg.name]=arg.name==='judgeModel'
+          ?(arg.value==='follow'?'follow':arg.value&&typeof arg.value==='object'&&arg.value.vendor&&arg.value.id?{vendor:String(arg.value.vendor),id:String(arg.value.id),name:String(arg.value.name||arg.value.id)}:'')
+          :String(arg.value||'');
+        teamSave(tid,v);postAll();
+      }
+    }
+    const s=teamLoad(tid).settings||{};
+    let models=[];try{models=(await vscode.lm.selectChatModels()).map(x=>({vendor:x.vendor,id:x.id,name:x.name||x.id}));}catch{}
+    return {aiTitle:isAiTitleEnabled(),judgeModel:s.judgeModel||'',judgeEffort:s.judgeEffort||'',models};
+  }));
   function speaker(m,name,team){if(m.aiPeerIncoming&&m.aiSender)return `来自 AI（非用户本人）· ${m.aiSender.surfaceLabel||'AI'} · ${m.aiSender.name||'AllDe AI'}`;if(m.from==='user')return '用户';if(m.from==='system')return '系统';if(String(m.from).startsWith('ai:'))return `外部 AI ${m.aiName||String(m.from).slice(3)}`;if(String(m.from).startsWith('sub:')){const s=team.subagents.find(x=>'sub:'+x.id===m.from);return `子代理 ${s?.name||'已删除'}`;}return name(m.from);}
   // ---------- canvas-console: 画布控制台（AI 身份/状态/活动/等你），数据只来自真实记录 ----------
   const canvasProjects=()=>{try{return teamsList().map(t=>({id:t.id,name:t.name,root:teamRoot(t.id)}));}catch{return [];}};

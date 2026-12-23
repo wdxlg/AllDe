@@ -6312,7 +6312,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         if (ran > 0) baseStream.markdown("\n\n---\n\n");
         if (!plan.isDm && sp.memberName) {
           const roleTag = sp.roleName ? ` · ${sp.roleName}` : "";
-          baseStream.markdown(`**${sp.memberName}**${roleTag}\n\n`);
+          baseStream.markdown(`${sp.avatarMd ? sp.avatarMd + " " : ""}**${sp.memberName}**${roleTag}\n\n`);
         }
         let speakerAnswer = "";
         const captureStream = new Proxy({}, {
