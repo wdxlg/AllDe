@@ -685,8 +685,11 @@ export function registerAutomationWorkbench(context,bridge,output){
     }
     return '发给团队（全员可见，点击上方头像可固定 @ 指定成员回复）…';
   }
-  function buildCollabSpeakerSpec(tid,ch,member,allMembers,team,isLeader,dm){
+  // collab-relay-20261224: 协调者点名的成员还没回报完的集合（tid|频道|协调者 → 成员 id）
+  const collabRelayPending=new Map();
+  function buildCollabSpeakerSpec(tid,ch,member,allMembers,team,isLeader,dm,opts={}){
     const eff=portsEffective(tid,member,team,allMembers);
+    if(isLeader&&!dm&&!opts.callback)collabRelayPending.delete(tid+'|'+ch+'|'+eff.id);
     const wsRoot=chatRoot(tid,ch,team);
     const permMode=chatPerm(tid,ch,team);
     const rel=teamAgentRelations(team,eff);
@@ -699,7 +702,7 @@ export function registerAutomationWorkbench(context,bridge,output){
     }).join('\n');
     const rules=dm
       ? `这是用户和你的私聊。规则：\n1. 只以「${eff.name}」的身份回复，简洁直接。\n2. 直接使用可用工具完成工作；需要派发异步任务卡时调用 \`team_assign\`。`
-      : `这是一个团队群聊。规则：\n1. 只以「${eff.name}」的身份发言，简洁直接，不要替别人说话。\n2. 群聊默认全员可见；用 @名字 点名表示由被点名的人回复（其他成员同样可以看到上下文）。\n3. 可直接调用工具（读写代码、运行命令、MCP/技能工具、\`team_inspect\` / \`team_assign\` / \`team_task\` / \`team_review\` / \`team_board\` / \`bridge_ask_user\` / \`present_files\`）把事情做完。${isLeader?`\n\n这次由你负责协调：能自己直接搞定的就直接完成；需要配合时 @同级/下级（可点名：${[...rel.peers,...rel.down].map(x=>allMembers.find(m=>m.id===x)).filter(m=>m&&m.enabled&&m.kind==='api').map(m=>'@'+m.name+'（'+m.roleName+'）').join('、')||'无'}）或用 \`team_assign\` 派任务。`:''}`;
+      : `这是一个团队群聊。规则：\n1. 只以「${eff.name}」的身份发言，简洁直接，不要替别人说话。\n2. 群聊默认全员可见；用 @名字 点名表示由被点名的人回复（其他成员同样可以看到上下文）。\n3. 可直接调用工具（读写代码、运行命令、MCP/技能工具、\`team_inspect\` / \`team_assign\` / \`team_task\` / \`team_review\` / \`team_board\` / \`bridge_ask_user\` / \`present_files\`）把事情做完。${isLeader?`\n\n这次由你负责协调：${opts.callback?'你点名的成员已经在群里回报（见上面的群聊记录）：目标达成就用一两句话向用户汇总结果；还需要下一步就继续 @ 点名。':'除了打招呼、一句话就能答的简单问题，要把工作交给最合适的同级/下级去做：在回复里用 @名字 点名并一句话交代清楚（可同时点多人），他们会在群里接着回复，全部回报后会再叫你汇总；不要自己把活全干了。'}（可点名：${[...rel.peers,...rel.down].map(x=>allMembers.find(m=>m.id===x)).filter(m=>m&&m.enabled&&m.kind==='api').map(m=>'@'+m.name+'（'+m.roleName+'）').join('、')||'无'}）或用 \`team_assign\` 派任务。`:''}`;
     const instructions=[
       `你是团队成员「${eff.name}」，岗位：${eff.roleName}。${eff.roleInstructions?'\n岗位职责：'+eff.roleInstructions:''}`,
       `你的上级：${rel.up.map(name).join('、')||'无（直接对用户负责）'} | 下级：${rel.down.map(name).join('、')||'无'} | 伙伴：${rel.peers.map(name).join('、')||'无'}`,
@@ -754,9 +757,23 @@ export function registerAutomationWorkbench(context,bridge,output){
           if(target.id!==eff.id&&!relNow.down.includes(target.id))continue;
           try{await teamCreateTask(tid,target,tm[2].trim(),tm[3].trim(),eff.id,ch);}catch{}
         }
-        if(dm||!mentioned.length)return [];
+        if(dm)return [];
+        // collab-relay-20261224: 被点名的成员接着在群里回复；都回报完后再叫协调者汇总（原群聊引擎的行为，迁到原生引擎时丢了）
+        const coord=opts.coordinatorId||(isLeader?eff.id:'');
+        const pk=tid+'|'+ch+'|'+coord;
         const latest=teamLoad(tid);
-        return mentioned.filter(x=>x.enabled&&x.kind==='api').map(x=>buildCollabSpeakerSpec(tid,ch,x,allMembers,latest,false,false));
+        const next=mentioned.filter(x=>x.enabled&&x.kind==='api'&&x.id!==coord).map(x=>buildCollabSpeakerSpec(tid,ch,x,allMembers,latest,false,false,{coordinatorId:coord,relayDepth:opts.relayDepth||0}));
+        if(!coord)return next;
+        const pend=collabRelayPending.get(pk)||new Set();
+        if(!isLeader)pend.delete(eff.id);
+        for(const s of next)pend.add(s.memberId);
+        if(pend.size){collabRelayPending.set(pk,pend);return next;}
+        collabRelayPending.delete(pk);
+        if(!isLeader&&(opts.relayDepth||0)<2){
+          const lead=allMembers.find(x=>x.id===coord);
+          if(lead&&lead.enabled&&lead.kind==='api')next.push(buildCollabSpeakerSpec(tid,ch,lead,allMembers,latest,true,false,{coordinatorId:coord,callback:true,relayDepth:(opts.relayDepth||0)+1}));
+        }
+        return next;
       }
     };
   }
