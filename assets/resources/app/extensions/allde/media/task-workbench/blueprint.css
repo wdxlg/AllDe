@@ -217,25 +217,7 @@ body[data-bp-opening] #rg-replay,
 .bp-run-state, #bp-alert { color:color-mix(in srgb,var(--status,var(--wk-muted)) 76%,var(--wk-fg)); }
 body:is(.vscode-light,.vscode-high-contrast-light) :is(.bp-run-state,#bp-alert) { color:color-mix(in srgb,var(--status,var(--wk-muted)) 42%,#161616); }
 
-/* Resizable split sash + detail pane (matches canonical .monaco-sash in workbench.desktop.main.css) */
-.bp-resizer {
-  width:5px; margin:0 -2px; flex:none; cursor:col-resize; position:relative; z-index:4; background:transparent;
-}
-.bp-resizer::after {
-  content:""; position:absolute; top:0; bottom:0; left:2px; width:1px;
-  background:var(--ad-line-subtle, var(--bp-border-subtle));
-  transition:background-color 120ms ease;
-}
-.bp-resizer:hover:not(.is-dragging)::after {
-  background:var(--ad-line-hover, rgba(255,255,255,0.20));
-}
-body:is(.vscode-light,.vscode-high-contrast-light) .bp-resizer:hover:not(.is-dragging)::after {
-  background:var(--ad-line-hover, rgba(0,0,0,0.18));
-}
-.bp-resizer.is-dragging::after {
-  left:1.5px; width:2px;
-  background:var(--vscode-sash-hoverBorder, var(--wk-focus));
-}
+/* 分隔条 .bp-resizer 已移到 controls.css，蓝图与团队协作共用 */
 
 @media (min-width:781px) {
   #bp-detail {
@@ -246,7 +228,6 @@ body:is(.vscode-light,.vscode-high-contrast-light) .bp-resizer:hover:not(.is-dra
     box-shadow:var(--bp-detail-shadow);
   }
 }
-@media (max-width:780px) { .bp-resizer { display:none !important; } }
 
 #bp-detail { overflow:hidden; background:var(--bp-detail-bg); }
 #bp-detail .bp-detail-head {

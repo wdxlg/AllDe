@@ -2789,3 +2789,10 @@ html body.tc-body.oc-rd #page-chat .tc-schip.is-pinned .tc-schip-name {
 html body.tc-body.oc-rd.vscode-high-contrast #page-chat .tc-schip.is-pinned {
   border-color: var(--vscode-contrastActiveBorder, var(--vscode-contrastBorder)) !important;
 }
+
+/* convs-resize-20261224: 对话列表宽度可拖动（共用 .bp-resizer），窄窗口仍收成头像栏 */
+@media (min-width: 781px) {
+  html body.tc-body #page-chat.tc-convs-sized .tc-convs,
+  html body.tc-body.oc-rd #page-chat.tc-convs-sized .tc-convs { width: var(--tc-convs-w); min-width: var(--tc-convs-w); }
+}
+html body.tc-body.tc-standalone #tc-convs-resizer { display: none !important; }

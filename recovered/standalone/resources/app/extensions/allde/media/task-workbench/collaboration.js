@@ -2137,6 +2137,17 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&teamPop){closeTeamPop();e.stopPropagation();}},true);
    /* 预设已去掉 */const pw=document.querySelector('.cv-presetwrap');if(pw){const sep=pw.previousElementSibling;if(sep?.classList.contains('cv-sep'))sep.remove();pw.hidden=true;pw.style.display='none';}}
   {const head=document.querySelector('#page-chat .tc-convs-head');if(head&&!$('tc-conv-new')){head.replaceChildren(el('span','对话','tc-convs-title'));const nb=el('button',null,'tc-conv-newbtn');nb.id='tc-conv-new';nb.type='button';nb.title='新对话';nb.setAttribute('aria-label','新对话');nb.append(el('span',null,'tc-conv-newico'),el('span','新对话'));nb.onclick=()=>newConv(nb);head.append(nb);}}
+  /* convs-resize-20261224: 对话列表与右侧之间可拖动，复用蓝图详情分栏的 .bp-resizer 与同一套拖动逻辑；宽度记在本机 */
+  {const page=$('page-chat'),bar=$('tc-convs-resizer'),side=page?.querySelector('.tc-convs');if(page&&bar&&side){
+    const KEY='oc.tc.convsW';
+    const apply=w=>{if(!w||!Number.isFinite(w))return null;const v=Math.max(160,Math.min(Math.round((innerWidth||1200)*0.5),Math.round(w)));page.style.setProperty('--tc-convs-w',v+'px');page.classList.add('tc-convs-sized');return v;};
+    let convsW=null;try{convsW=apply(Number(localStorage.getItem(KEY)));}catch{}
+    bar.addEventListener('pointerdown',ev=>{if(ev.button!==0)return;ev.preventDefault();const startX=ev.clientX,startW=side.getBoundingClientRect().width||convsW||232;
+      bar.classList.add('is-dragging');bar.setPointerCapture?.(ev.pointerId);
+      const onMove=me=>{convsW=apply(startW+(me.clientX-startX))??convsW;};
+      const onUp=()=>{bar.classList.remove('is-dragging');removeEventListener('pointermove',onMove);removeEventListener('pointerup',onUp);removeEventListener('pointercancel',onUp);try{if(convsW)localStorage.setItem(KEY,String(convsW));}catch{}};
+      addEventListener('pointermove',onMove);addEventListener('pointerup',onUp);addEventListener('pointercancel',onUp);});
+  }}
   {const titleWrap=document.querySelector('#page-chat .tc-chat-title');if(titleWrap&&!standalone){titleWrap.title='中键在新页面打开此对话';titleWrap.addEventListener('mousedown',e=>{if(e.button===1)e.preventDefault();});titleWrap.addEventListener('auxclick',e=>{if(e.button!==1)return;e.preventDefault();e.stopPropagation();openStandaloneConv(channel);});}}
   $('refresh').onclick=()=>act('refresh',{},$('refresh')).catch(()=>{});
   let lastStateSig='';
