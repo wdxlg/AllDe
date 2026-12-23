@@ -33,6 +33,7 @@ import {
   runCollabMemberTurn
 } from './collab-chat-parity.mjs';
 import { formatAiPeerPromptEnvelope } from './allde-ai-bus.mjs';
+import { TEAM_TOOL_DEFINITIONS } from './team-tools.mjs';
 
 export function registerAutomationWorkbench(context,bridge,output){
   const service=bridge.automation,workers=new NativeTaskWorkers(service,bridge,output),staff=service.staff,panels=new Map(),standaloneCollabPanels=new Map();
@@ -45,7 +46,7 @@ export function registerAutomationWorkbench(context,bridge,output){
   const selected={rules:service.currentWorkspaceId(),collaboration:service.currentWorkspaceId(),persona:service.currentWorkspaceId()};
   const screens={rules:{viewType:'allde.rules',title:'规则中心',html:'rules.html',script:'rules.js'},collaboration:{viewType:'allde.collaboration',title:'团队协作',html:'collaboration.html',script:'collaboration.js'},persona:{viewType:'allde.personas',title:'人设库',html:'persona.html',script:'persona.js'}};
   const sharedActions=new Set(['refresh','selectWorkspace','addWorkspace']);
-  const pageActions={rules:new Set(['selectGlobal','selectChat','savePreset','deletePreset','bindWorkspace','clearWorkspaceRules','exportRules','saveLibraryRule','deleteLibraryRule','savePersonaPreset','deletePersonaPreset','previewRules']),persona:new Set(['savePersonaPreset','deletePersonaPreset','setSurfacePersona']),collaboration:new Set(['pickModelShared','modelConfigShared','teamOpenStandaloneChat','teamOpenPeerSession','teamInteractionRespond','teamChatPermRule','teamChatSubagents','teamSlashList','teamReadImage','teamOpenDiff','teamSteer','teamContinueTurn','teamMsgAction','teamMoreCmd','teamChatPersona','teamThreadNew','teamThreadRename','teamThreadDelete','teamCreate','teamRename','teamRemove','teamSetRoot','teamChatRoot','teamChatPerm','teamSandbox','teamRevealRoot','teamPermScope','teamSubView','teamSubSend','teamSubStop','teamOpenChat','teamVoice','teamVoiceMenu','teamTools','teamToolsSet','teamAttachContext','teamCtxState','teamCtxSearch','teamCtxPick','teamCtxRead','saveEmployee','setNativeTaskReviewRequired','resumeNative','openTaskDiff','previewLocalMerge','confirmLocalMerge','mergeTaskFiles','cleanupWorktrees','refreshCatalog','saveRole','startNative','confirmTask','cancelTask','teamLayout','teamEdge','teamDeleteMember','teamSend','teamStop','teamClearChat','teamMemberSettings','teamMemberAvatar','teamDeleteSubagent','teamEdges','teamRules','portProvider','portProviderMove','portProviderDelete','portFeed','portUnfeed','portFeedMode','portBoardClear','portBoardAdd','teamGroups','teamCollapse','portProviderFlags','portFeedVia'])};
+  const pageActions={rules:new Set(['selectGlobal','selectChat','savePreset','deletePreset','bindWorkspace','clearWorkspaceRules','exportRules','saveLibraryRule','deleteLibraryRule','savePersonaPreset','deletePersonaPreset','previewRules']),persona:new Set(['savePersonaPreset','deletePersonaPreset','setSurfacePersona']),collaboration:new Set(['pickModelShared','modelConfigShared','teamOpenStandaloneChat','teamOpenPeerSession','teamChatSlot','teamPinTargets','teamMoreCmd','teamChatPersona','teamThreadNew','teamThreadRename','teamThreadDelete','teamCreate','teamRename','teamRemove','teamSetRoot','teamChatRoot','teamChatPerm','teamSandbox','teamRevealRoot','teamPermScope','teamSubView','teamSubSend','teamSubStop','teamOpenChat','saveEmployee','setNativeTaskReviewRequired','resumeNative','openTaskDiff','previewLocalMerge','confirmLocalMerge','mergeTaskFiles','cleanupWorktrees','refreshCatalog','saveRole','startNative','confirmTask','cancelTask','teamLayout','teamEdge','teamDeleteMember','teamSend','teamStop','teamClearChat','teamMemberSettings','teamMemberAvatar','teamDeleteSubagent','teamEdges','teamRules','portProvider','portProviderMove','portProviderDelete','portFeed','portUnfeed','portFeedMode','portBoardClear','portBoardAdd','teamGroups','teamCollapse','portProviderFlags','portFeedVia'])};
   // member-custom: what the 成员 page / canvas 「更多」 panel offers (tool categories, MCP servers the host knows, confirm kinds, efforts).
   function memberCatalog(){let servers=[];try{servers=(bridge.externalMcpHealth?.()||[]).map(h=>({id:String(h.id),state:h.state||''})).filter(h=>/^[a-z0-9_-]{1,64}$/i.test(h.id));}catch{}return buildMemberCatalog(servers);}
   function resolveCollabConvTitle(tid,ch,fallback=''){
@@ -485,7 +486,9 @@ export function registerAutomationWorkbench(context,bridge,output){
     const allPend=collabInteractions.listForTeam(id);
     const pendingInteractions=!chFilter?allPend:allPend.filter(p=>p.channel===chFilter||(isSubStandalone&&subTarget?.channel&&p.channel===subTarget.channel));
     const threadsOut=!chFilter?(value.threads||[]):(chFilter.startsWith('t:')?(value.threads||[]).filter(t=>'t:'+t.id===chFilter):[]);
-    return {agents,limits,limitInfo,ports,taskLive,convStates,threads:threadsOut,groupTitle:value.groupTitle||'',groupHidden:!chFilter&&!!value.groupHidden&&(value.threads||[]).length>0,groups:groupsOut,collapsed:value.collapsed||[],nodes:nodesOut,avatars:teamAvatars(),edges:edgesOut,chat:chatList,settings:value.settings,rules:value.rules||'',chatRoots:value.chatRoots||{},chatPerms:value.chatPerms||{},chatFileScope:value.chatFileScope||{},chatPermRules:value.chatPermRules||{},chatSubagents:value.chatSubagents||{},chatToolsOff:value.chatToolsOff||[],chatUsage:value.chatUsage||{},hasCheckpoints:Object.keys(value.chatCheckpoints||{}),pendingInteractions,slashCommands,aiTitle:isAiTitleEnabled(),permGlobal:chatPermGlobal(),chatSandbox:value.chatSandbox||{},chatPersona:value.chatPersona||{},draft:{root:value.draft?.root||'',perm:value.draft?.perm||'',permEffective:teamDraftPerm(value),sandbox:teamDraftSandbox(value),sandboxCustom:typeof value.draft?.sandbox==='boolean',fileScope:teamDraftFileScope(value),persona:teamDraftPersona(value),subagents:normalizeCollabSubagentOptions(value.draft?.subagents)},startedChannels:[...new Set([...Object.keys(value.chatCfgAt||{}),...(value.chat||[]).map(m=>m.channel||'group')])].filter(ch=>!String(ch).startsWith('sub:')),personas:(()=>{try{const st=service.read(),lib=Array.isArray(st.personaLibrary)?st.personaLibrary:[];return {library:lib.map(x=>({id:x.id,name:x.name})),draft:teamDraftPersona(value)};}catch{return {library:[],draft:''};}})(),sandbox:teamDraftSandbox(value),recentRoots:recentRoots(id,value),rootDefault:teamDraftRoot(id,value),rootOpen:teamRoot(id),permScope:teamDraftFileScope(value),mode:value.mode,subagents,busy:scopedBusy,presets:[]};}
+    const pinnedTargets={};
+    for(const [pk,list] of pinnedTargetsByKey){if(pk.startsWith(id+'|'))pinnedTargets[pk.slice(id.length+1)]=[...list];}
+    return {agents,limits,limitInfo,ports,taskLive,convStates,pinnedTargets,threads:threadsOut,groupTitle:value.groupTitle||'',groupHidden:!chFilter&&!!value.groupHidden&&(value.threads||[]).length>0,groups:groupsOut,collapsed:value.collapsed||[],nodes:nodesOut,avatars:teamAvatars(),edges:edgesOut,chat:chatList,settings:value.settings,rules:value.rules||'',chatRoots:value.chatRoots||{},chatPerms:value.chatPerms||{},chatFileScope:value.chatFileScope||{},chatPermRules:value.chatPermRules||{},chatSubagents:value.chatSubagents||{},chatToolsOff:value.chatToolsOff||[],chatUsage:value.chatUsage||{},hasCheckpoints:Object.keys(value.chatCheckpoints||{}),pendingInteractions,slashCommands,aiTitle:isAiTitleEnabled(),permGlobal:chatPermGlobal(),chatSandbox:value.chatSandbox||{},chatPersona:value.chatPersona||{},draft:{root:value.draft?.root||'',perm:value.draft?.perm||'',permEffective:teamDraftPerm(value),sandbox:teamDraftSandbox(value),sandboxCustom:typeof value.draft?.sandbox==='boolean',fileScope:teamDraftFileScope(value),persona:teamDraftPersona(value),subagents:normalizeCollabSubagentOptions(value.draft?.subagents)},startedChannels:[...new Set([...Object.keys(value.chatCfgAt||{}),...(value.chat||[]).map(m=>m.channel||'group')])].filter(ch=>!String(ch).startsWith('sub:')),personas:(()=>{try{const st=service.read(),lib=Array.isArray(st.personaLibrary)?st.personaLibrary:[];return {library:lib.map(x=>({id:x.id,name:x.name})),draft:teamDraftPersona(value)};}catch{return {library:[],draft:''};}})(),sandbox:teamDraftSandbox(value),recentRoots:recentRoots(id,value),rootDefault:teamDraftRoot(id,value),rootOpen:teamRoot(id),permScope:teamDraftFileScope(value),mode:value.mode,subagents,busy:scopedBusy,presets:[]};}
   /* collab-instances: 每个画布节点是一个独立的人（实例）。同一成员有多个节点时叫「名字#n」（n 按节点创建顺序）；
      实例 id = 节点 ID，memberId 指回成员模板（模型 / 提示词 / 工具 / 设置都从成员来）。不在画布上的成员仍以成员 ID 出现，只能私聊。 */
   function teamAgents(id,team){team=team||teamLoad(id);const out=[];for(const m of teamMembers(id)){const ks=teamMemberNodes(team,m.id);if(!ks.length){out.push({...m,memberId:m.id,nodeId:null,onBoard:false,baseName:m.name,nodeIndex:0,nodeCount:0});continue;}ks.forEach((k,i)=>out.push({...m,id:k,memberId:m.id,nodeId:k,onBoard:true,baseName:m.name,nodeIndex:i+1,nodeCount:ks.length,name:ks.length>1?m.name+'#'+(i+1):m.name}));}return out;}
@@ -548,8 +551,355 @@ export function registerAutomationWorkbench(context,bridge,output){
       return p.text&&p.text!=='<<allde:no-persona>>'?'===== 人设（'+p.from+'）=====\n'+p.text+'\n===== 人设结束 =====\n\n':'';}catch{return '';}}
   // 协作聊天流式输出：成员回复过程中按 50ms 合并推给协作页面（子代理在自己的对话里另有 subLive 实时输出）
   function ocTeamStreamer(teamId,memberId,channel,quiet){let last=0,timer=null,latest='',latestTrace=[],latestCard=null;/* dsh-timing-ui: 带上回复开始时间，协作页面显示实时用时；一开始就推一条空的，状态行立即出现 */const startedAt=Date.now(),liveKey=`${teamId||''}|${memberId}`;const L=globalThis.__ocTeamStreamListeners||(globalThis.__ocTeamStreamListeners=new Set());const send=(done)=>{try{const LM=globalThis.__ocTeamLive||(globalThis.__ocTeamLive=new Map());if(done){LM.delete(liveKey);LM.delete(memberId);}else LM.set(liveKey,{teamId,memberId,text:latest,trace:latestTrace,taskCard:latestCard,at:startedAt,channel});}catch{}for(const fn of L){try{fn({teamId,memberId,channel,text:latest,done:!!done,quiet:!!quiet});}catch{}}postCollabScoped(teamId,channel,{type:'stream',teamId,memberId,channel,startedAt,text:done?'':latest,trace:done?[]:latestTrace,taskCard:done?null:latestCard,done:!!done});};postCollabScoped(teamId,channel,{type:'stream',teamId,memberId,channel,startedAt,text:'',trace:[],taskCard:null,done:false});return {part(t,tr,card){latest=t;latestTrace=Array.isArray(tr)?tr:[];if(card!==undefined)latestCard=card;/* collab-stream: 50ms 合并一次（原 120ms），和 Chat 的逐段渲染一样跟手 */const now=Date.now();if(now-last>=50){last=now;send(false);}else if(!timer){timer=setTimeout(()=>{timer=null;last=Date.now();send(false);},50-(now-last));}},done(){if(timer){clearTimeout(timer);timer=null;}send(true);}};}
-  // What one member is allowed to see: its private chat, or the group minus other people's private @ messages.
-  function visibleTo(team,memberId,channel){return team.chat.filter(m=>(m.channel||'group')===channel&&(!m.to?.length||m.from===memberId||m.to.includes(memberId)));}
+  // Group chat is visible to ALL employees by default; @mention targets who replies, never hiding messages unless explicitly privateTo.
+  function visibleTo(team,memberId,channel){
+    return team.chat.filter(m=>(m.channel||'group')===channel&&(!m.privateTo||m.from===memberId||m.privateTo===memberId));
+  }
+  const pinnedTargetsByKey=new Map();
+  const teamSessionsFile=id=>path.join(teamDir,String(id||'global').replace(/[^a-z0-9._-]/gi,'_')+'.native-sessions.json');
+  function readCollabNativeSessions(id){
+    const got=readJsonGuardedSync(teamSessionsFile(id));
+    return got.state==='ok'&&got.value&&typeof got.value==='object'&&!Array.isArray(got.value)?got.value:{};
+  }
+  function writeCollabNativeSession(id,ch,serializedData){
+    if(!id||!ch||typeof serializedData!=='string'||!serializedData.trim())return;
+    try{
+      fs.mkdirSync(teamDir,{recursive:true});
+      const file=teamSessionsFile(id);
+      withFileLockSync(file,()=>{
+        const map=readCollabNativeSessions(id);
+        map[ch]=serializedData;
+        const keys=Object.keys(map);
+        if(keys.length>120)for(const k of keys.slice(0,keys.length-120))delete map[k];
+        const tmp=file+'.'+process.pid+'.'+crypto.randomUUID().slice(0,8)+'.tmp';
+        fs.writeFileSync(tmp,JSON.stringify(map));
+        fs.renameSync(tmp,file);
+      });
+    }catch(err){try{output.appendLine('[collab-session] save failed: '+(err?.message||err));}catch{}}
+  }
+  function deleteCollabNativeSession(id,ch){
+    if(!id||!ch)return;
+    try{
+      const file=teamSessionsFile(id);
+      if(!fs.existsSync(file))return;
+      withFileLockSync(file,()=>{
+        const map=readCollabNativeSessions(id);
+        if(!(ch in map))return;
+        delete map[ch];
+        const tmp=file+'.'+process.pid+'.'+crypto.randomUUID().slice(0,8)+'.tmp';
+        fs.writeFileSync(tmp,JSON.stringify(map));
+        fs.renameSync(tmp,file);
+      });
+    }catch{}
+  }
+  function buildSeedCollabSession(id,team,ch){
+    const requests=[];
+    let cur=null;
+    const flush=()=>{if(cur){requests.push(cur);cur=null;}};
+    if(String(ch).startsWith('sub:')){
+      const sub=(team.subagents||[]).find(s=>'sub:'+s.id===ch);
+      const hist=Array.isArray(sub?.history)?sub.history:[];
+      if(!hist.length)return void 0;
+      for(const h of hist.slice(-80)){
+        const ts=Date.parse(h.at||sub.createdAt||'')||Date.now();
+        if(h.role!=='sub'){
+          flush();
+          cur={requestId:'seed_'+crypto.randomUUID(),responseId:'seedr_'+crypto.randomUUID(),timestamp:ts,message:{text:String(h.text||''),parts:[]},variableData:{variables:[]},response:[],modelState:{value:1,completedAt:ts},result:{metadata:{allde:true,collab:true}}};
+        }else{
+          if(!cur)cur={requestId:'seed_'+crypto.randomUUID(),responseId:'seedr_'+crypto.randomUUID(),timestamp:ts,message:{text:'（任务交代）',parts:[]},variableData:{variables:[]},response:[],modelState:{value:1,completedAt:ts},result:{metadata:{allde:true,collab:true}}};
+          cur.response.push({value:String(h.text||'')});
+          cur.modelState={value:1,completedAt:ts};
+        }
+      }
+      flush();
+      if(!requests.length)return void 0;
+      return JSON.stringify({version:3,sessionId:crypto.randomUUID(),creationDate:requests[0].timestamp,responderUsername:'AllDe',initialLocation:'panel',requests});
+    }
+    const msgs=(team.chat||[]).filter(m=>(m.channel||'group')===ch&&m.kind!=='task'&&m.from!=='system'&&String(m.text||'').trim());
+    if(!msgs.length)return void 0;
+    const agents=teamAgents(id,team),dm=String(ch).startsWith('dm:');
+    const nm=x=>agents.find(a=>a.id===x||a.memberId===x)?.name||x;
+    for(const m of msgs.slice(-80)){
+      const ts=Date.parse(m.time)||Date.now();
+      if(m.from==='user'){
+        flush();
+        cur={
+          requestId:'seed_'+crypto.randomUUID(),
+          responseId:'seedr_'+crypto.randomUUID(),
+          timestamp:ts,
+          message:{text:String(m.text||''),parts:[]},
+          variableData:{variables:[]},
+          response:[],
+          modelState:{value:1,completedAt:ts},
+          result:{metadata:{allde:true,collab:true}}
+        };
+      }else{
+        if(!cur){
+          cur={
+            requestId:'seed_'+crypto.randomUUID(),
+            responseId:'seedr_'+crypto.randomUUID(),
+            timestamp:ts,
+            message:{text:'（历史记录）',parts:[]},
+            variableData:{variables:[]},
+            response:[],
+            modelState:{value:1,completedAt:ts},
+            result:{metadata:{allde:true,collab:true}}
+          };
+        }
+        const prefix=!dm&&m.from?`**${nm(m.from)}**\n\n`:'';
+        cur.response.push({value:prefix+String(m.text||'')});
+        cur.modelState={value:1,completedAt:ts};
+      }
+    }
+    flush();
+    if(!requests.length)return void 0;
+    return JSON.stringify({
+      version:3,
+      sessionId:crypto.randomUUID(),
+      creationDate:requests[0].timestamp,
+      responderUsername:'AllDe',
+      initialLocation:'panel',
+      requests
+    });
+  }
+  function readCollabSessionDataOrSeed(id,ch){
+    const saved=readCollabNativeSessions(id)[ch];
+    if(typeof saved==='string'&&saved.trim())return saved;
+    try{return buildSeedCollabSession(id,teamLoad(id),ch);}catch{return void 0;}
+  }
+  function collabSessionPlaceholder(id,ch){
+    if(String(ch).startsWith('sub:')){
+      const sub=(teamLoad(id).subagents||[]).find(s=>'sub:'+s.id===ch);
+      return sub?`发给子代理 ${sub.name}…`:'发给子代理…';
+    }
+    const dm=String(ch).startsWith('dm:');
+    if(dm){
+      const raw=String(ch).slice(3),ag=teamAgents(id).find(a=>a.id===raw||a.memberId===raw);
+      return ag?`私聊 ${ag.name}（输入消息、/ 斜杠命令或 @ 引用上下文）…`:'输入消息…';
+    }
+    const pinned=pinnedTargetsByKey.get(id+'|'+ch)||[];
+    if(pinned.length){
+      const ags=teamAgents(id);
+      const names=pinned.map(pid=>ags.find(a=>a.id===pid||a.memberId===pid)?.name).filter(Boolean);
+      if(names.length)return `已固定 ${names.map(n=>'@'+n).join(' ')} 回复（全员可见，再点上方头像取消）…`;
+    }
+    return '发给团队（全员可见，点击上方头像可固定 @ 指定成员回复）…';
+  }
+  function buildCollabSpeakerSpec(tid,ch,member,allMembers,team,isLeader,dm){
+    const eff=portsEffective(tid,member,team,allMembers);
+    const wsRoot=chatRoot(tid,ch,team);
+    const permMode=chatPerm(tid,ch,team);
+    const rel=teamAgentRelations(team,eff);
+    const name=x=>allMembers.find(m=>m.id===x)?.name||x;
+    const roster=allMembers.filter(m=>m.enabled).map(m=>`- @${m.name}（${m.roleName}）${m.id===eff.id?' 【你自己】':rel.up.includes(m.id)?' 【你的上级】':rel.down.includes(m.id)?' 【你的下级】':rel.peers.includes(m.id)?' 【同级】':''}${m.roleInstructions?'：'+String(m.roleInstructions).replace(/\s+/g,' ').slice(0,80):''}`).join('\n');
+    const vis=visibleTo(team,eff.id,ch);
+    const recentHist=vis.slice(-24).map(m=>{
+      const toNote=m.to?.length?`（@ ${m.to.map(x=>x==='user'?'用户':name(x)).join('、')}）`:'';
+      return `[${speaker(m,name,team)}]${toNote} ${String(m.text||'').slice(0,1200)}`;
+    }).join('\n');
+    const rules=dm
+      ? `这是用户和你的私聊。规则：\n1. 只以「${eff.name}」的身份回复，简洁直接。\n2. 直接使用可用工具完成工作；需要派发异步任务卡时调用 \`team_assign\`。`
+      : `这是一个团队群聊。规则：\n1. 只以「${eff.name}」的身份发言，简洁直接，不要替别人说话。\n2. 群聊默认全员可见；用 @名字 点名表示由被点名的人回复（其他成员同样可以看到上下文）。\n3. 可直接调用工具（读写代码、运行命令、MCP/技能工具、\`team_inspect\` / \`team_assign\` / \`team_task\` / \`team_review\` / \`team_board\` / \`bridge_ask_user\` / \`present_files\`）把事情做完。${isLeader?`\n\n这次由你负责协调：能自己直接搞定的就直接完成；需要配合时 @同级/下级（可点名：${[...rel.peers,...rel.down].map(x=>allMembers.find(m=>m.id===x)).filter(m=>m&&m.enabled&&m.kind==='api').map(m=>'@'+m.name+'（'+m.roleName+'）').join('、')||'无'}）或用 \`team_assign\` 派任务。`:''}`;
+    const instructions=[
+      `你是团队成员「${eff.name}」，岗位：${eff.roleName}。${eff.roleInstructions?'\n岗位职责：'+eff.roleInstructions:''}`,
+      `你的上级：${rel.up.map(name).join('、')||'无（直接对用户负责）'} | 下级：${rel.down.map(name).join('、')||'无'} | 伙伴：${rel.peers.map(name).join('、')||'无'}`,
+      `团队成员：\n${roster}`,
+      rules,
+      isLeader&&team.rules?`团队规则：\n${team.rules}`:'',
+      !dm&&recentHist?`群聊近期记录（全员可见）：\n${recentHist}`:''
+    ].filter(Boolean).join('\n\n');
+    const personaParts=[collabPersonaBlock(eff).trim(),memberPromptLayer(eff).trim()].filter(Boolean);
+    const personaOverride=personaParts.join('\n\n');
+    const directCaller={kind:'member',teamId:tid,memberId:eff.id,channel:ch};
+    const customTools=TEAM_TOOL_DEFINITIONS.map(def=>({
+      definition:def,
+      execute:async(args)=>teamToolCall(def.name,args,{owner:`collab:${tid}:${eff.id}`,directCaller})
+    }));
+    const restrictedTools=Array.isArray(eff.tools)?new Set(eff.tools):null;
+    const allowTool=(tName)=>{
+      if(eff.writeScope==='readonly'&&['apply_patch','run_command','send_command_input','desktop_act','desktop_uia'].includes(tName))return false;
+      if(!restrictedTools)return true;
+      if(TEAM_TOOL_DEFINITIONS.some(d=>d.name===tName))return true;
+      const srv=mcpServerOf(tName);
+      if(srv)return restrictedTools.has('mcp:'+srv)||restrictedTools.has(tName);
+      return restrictedTools.has(toolCategory(tName))||restrictedTools.has(tName);
+    };
+    const mRef=eff.model&&eff.model.vendor&&eff.model.vendor!=='allde-follow-chat'?eff.model:null;
+    return {
+      member:eff,
+      memberId:eff.id,
+      memberName:eff.name,
+      roleName:eff.roleName||'',
+      ownerId:`collab:${tid}:${ch}:${eff.id}`,
+      root:wsRoot||void 0,
+      readOnly:eff.writeScope==='readonly',
+      permissionMode:permMode,
+      modelRef:mRef,
+      modelConfig:eff.modelConfig||void 0,
+      personaOverride,
+      instructions,
+      customTools,
+      allowTool,
+      onFinish:async({answer,canceled})=>{
+        if(canceled||!answer)return [];
+        const tNow=teamLoad(tid);
+        const body=answer.replace(/^\s*#任务.*$/gm,'').replace(/^\s*#子代理.*$/gm,'');
+        const mentioned=dm?[]:teamMentions(body,allMembers).filter(x=>x.id!==eff.id);
+        teamPush(tid,{from:eff.id,kind:'chat',text:answer,channel:ch,to:dm?[]:mentioned.map(x=>x.id)});
+        for(const rv of reviewVerdicts(answer))try{await portsVerdict(tid,eff,rv,ch,allMembers);}catch{}
+        const relNow=teamAgentRelations(tNow,eff);
+        for(const line of answer.split(/\r?\n/)){
+          const tm=line.match(TASK_LINE);if(!tm)continue;
+          const target=teamAgentByName(allMembers,tm[1]);if(!target)continue;
+          if(target.id!==eff.id&&!relNow.down.includes(target.id))continue;
+          try{await teamCreateTask(tid,target,tm[2].trim(),tm[3].trim(),eff.id,ch);}catch{}
+        }
+        if(dm||!mentioned.length)return [];
+        const latest=teamLoad(tid);
+        return mentioned.filter(x=>x.enabled&&x.kind==='api').map(x=>buildCollabSpeakerSpec(tid,ch,x,allMembers,latest,false,false));
+      }
+    };
+  }
+  bridge.collabChat?.setTurnHooks?.({
+    planTurn:async(collabKey,ctx)=>{
+      const m=String(collabKey||'').match(/^collab:([^:]+):(.+)$/);
+      if(!m)return null;
+      const tid=m[1],ch=m[2];
+      const text=String(ctx?.request?.prompt||'').trim();
+      const team=teamLoad(tid);
+      const allAgents=teamAgents(tid,team);
+      if(ch.startsWith('sub:')){
+        const subId=ch.slice(4);
+        const sub=(team.subagents||[]).find(s=>s.id===subId);
+        const parent=sub?allAgents.find(a=>a.id===sub.parentId||a.memberId===sub.parentId):null;
+        if(!sub||!parent)return {error:'子代理或父成员已不存在。'};
+        subCancelCleanup(tid,sub.id);delete sub.finishedAt;
+        if(text)sub.history=[...(sub.history||[]),{role:'user',text,at:new Date().toISOString()}];
+        sub.status='running';
+        teamSave(tid,team);
+        setTeamBusyState(tid,{memberId:parent.id,subId:sub.id,name:`${parent.name} 的子代理 ${sub.name}`,channel:ch});
+        postAll();
+        const eff=portsEffective(tid,parent,team,allAgents);
+        const mRef=eff.model&&eff.model.vendor&&eff.model.vendor!=='allde-follow-chat'?eff.model:null;
+        return {
+          isDm:true,
+          speakers:[{
+            member:eff,
+            memberId:sub.id,
+            memberName:sub.name,
+            roleName:`${parent.name} 的子代理`,
+            ownerId:`collab:${tid}:sub:${sub.id}`,
+            root:chatRoot(tid,ch,team)||void 0,
+            readOnly:eff.writeScope==='readonly',
+            permissionMode:chatPerm(tid,ch,team),
+            modelRef:mRef,
+            modelConfig:eff.modelConfig||void 0,
+            instructions:`你是 ${parent.name}（${parent.roleName}）创建的临时子代理「${sub.name}」。直接完成用户/父成员交代的任务，给出准确简洁的结果。`,
+            onFinish:async({answer,canceled})=>{
+              const v=teamLoad(tid),s=(v.subagents||[]).find(x=>x.id===subId);
+              if(s){
+                if(!canceled&&answer)s.history=[...(s.history||[]),{role:'sub',text:answer,at:new Date().toISOString()}];
+                s.status='idle';s.finishedAt=Date.now();
+                teamSave(tid,v);subScheduleCleanup(tid,s.id);
+              }
+              return [];
+            }
+          }],
+          onTurnComplete:async({canceled})=>{
+            clearTeamBusyState(tid,!!canceled);
+            postAll();
+          }
+        };
+      }
+      const dm=ch.startsWith('dm:');
+      const members=dm?allAgents:allAgents.filter(a=>a.onBoard);
+      const body=text.replace(/^\s*#任务.*$/gm,'');
+      let targets=[];
+      let dmTarget=null;
+      if(dm){
+        const raw=ch.slice(3);
+        dmTarget=allAgents.find(a=>a.id===raw||a.memberId===raw)||null;
+        if(!dmTarget)return {error:'私聊对象不存在。'};
+        targets=[dmTarget.id];
+      }else{
+        const typed=teamMentions(body,members).map(x=>x.id);
+        const pinned=(pinnedTargetsByKey.get(tid+'|'+ch)||[]).filter(pid=>members.some(x=>x.id===pid));
+        targets=[...new Set([...pinned,...typed])];
+      }
+      if(text){
+        teamPush(tid,{from:'user',kind:'chat',text,channel:ch,to:dm?[]:targets});
+        if(ch.startsWith('t:')){
+          try{
+            const v=teamLoad(tid),th=(v.threads||[]).find(x=>'t:'+x.id===ch);
+            if(th&&!th.title){
+              th.title=body.replace(/(^|\s)@\S+/g,' ').replace(/\s+/g,' ').trim().slice(0,28)||'新对话';
+              teamSave(tid,v);
+            }
+          }catch{}
+        }
+      }
+      let leaders=[];
+      if(!targets.length&&!dm){
+        const curTeam=teamLoad(tid),EF=e=>teamEndKey(e,'from'),ET=e=>teamEndKey(e,'to');
+        const managed=new Set(curTeam.edges.filter(e=>e.type==='manage'&&EF(e)!==ET(e)).map(ET));
+        const talk=members.filter(x=>x.enabled&&x.kind==='api'&&teamOnCanvas(curTeam,x.id));
+        targets=talk.filter(x=>!managed.has(x.id)&&curTeam.edges.some(e=>e.type==='manage'&&EF(e)===x.id&&ET(e)!==x.id)).map(x=>x.id);
+        if(targets.length)leaders=targets.slice();
+        if(!targets.length){
+          const pos=Object.fromEntries(talk.map(x=>[x.id,teamMemberPos(curTeam,x.id)]));
+          const lead=talk.slice().sort((a,b)=>(pos[a.id]?.y??0)-(pos[b.id]?.y??0)||(pos[a.id]?.x??0)-(pos[b.id]?.x??0))[0];
+          if(lead){targets=[lead.id];leaders=[lead.id];}
+        }
+        if(!targets.length){
+          return {directMessage:members.length?'画布上没有可对话的 API 成员（外部 MCP 成员仅接收任务）。':'画布上还没有成员。先在「画布」添加成员，或切到「成员」页新建成员。'};
+        }
+      }else if(!dm){
+        leaders=targets.slice();
+      }
+      const latestTeam=teamLoad(tid);
+      const leaderSet=new Set(leaders);
+      const speakers=[];
+      for(const targetId of targets){
+        const mem=members.find(x=>x.id===targetId);
+        if(!mem)continue;
+        if(!mem.enabled){speakers.push({memberId:mem.id,noteMessage:`> ${mem.name} 已停用，未回复。`});continue;}
+        if(mem.kind!=='api'){speakers.push({memberId:mem.id,noteMessage:`> ${mem.name} 是外部 MCP 成员，不能直接聊天；可派任务给它。`});continue;}
+        speakers.push(buildCollabSpeakerSpec(tid,ch,mem,members,latestTeam,!dm&&leaderSet.has(mem.id),dm));
+      }
+      if(!speakers.length)return {directMessage:'当前没有可回复的成员。'};
+      const firstSp=speakers.find(s=>!s.noteMessage);
+      if(firstSp)setTeamBusyState(tid,{memberId:firstSp.memberId,name:firstSp.memberName,channel:ch});
+      postAll();
+      return {
+        isDm:dm,
+        speakers,
+        onTurnComplete:async({canceled})=>{
+          clearTeamBusyState(tid,!!canceled);
+          postAll();
+        }
+      };
+    },
+    onStateChange:(info)=>{
+      const m=String(info?.key||'').match(/^collab:([^:]+):(.+)$/);
+      if(!m)return;
+      const tid=m[1],ch=m[2];
+      if(typeof info.serializedData==='string'&&info.serializedData.trim()){
+        writeCollabNativeSession(tid,ch,info.serializedData);
+      }
+      const rec=ensureCollabConvAct(tid,ch);
+      if(info.inProgress){
+        if(info.needsInput){
+          rec.status=COLLAB_ST_NEEDS_INPUT;rec.seenReqId='';
+        }else if(rec.status!==COLLAB_ST_IN_PROGRESS){
+          touchCollabConvStart(tid,ch);
+        }
+      }else if(rec.status===COLLAB_ST_IN_PROGRESS||rec.status===COLLAB_ST_NEEDS_INPUT){
+        finishCollabConvTurn(tid,ch,false);
+      }
+      syncCollabSurfaceStatus();
+      schedulePostAll(80);
+    }
+  });
   function speaker(m,name,team){if(m.aiPeerIncoming&&m.aiSender)return `来自 AI（非用户本人）· ${m.aiSender.surfaceLabel||'AI'} · ${m.aiSender.name||'AllDe AI'}`;if(m.from==='user')return '用户';if(m.from==='system')return '系统';if(String(m.from).startsWith('ai:'))return `外部 AI ${m.aiName||String(m.from).slice(3)}`;if(String(m.from).startsWith('sub:')){const s=team.subagents.find(x=>'sub:'+x.id===m.from);return `子代理 ${s?.name||'已删除'}`;}return name(m.from);}
   // ---------- canvas-console: 画布控制台（AI 身份/状态/活动/等你），数据只来自真实记录 ----------
   const canvasProjects=()=>{try{return teamsList().map(t=>({id:t.id,name:t.name,root:teamRoot(t.id)}));}catch{return [];}};
@@ -982,62 +1332,6 @@ export function registerAutomationWorkbench(context,bridge,output){
       default:throw Error('不支持此操作。');
     }
   }
-  /* collab-chatui: 「添加上下文」同 Chat：选区 / 打开的编辑器 / 文件（多选）/ 文件夹结构 / 问题 */
-  /* collab-chatui v4: 附件 = 和 Chat 一样的顶部搜索框：直接输入就能搜工作区文件和文件夹，上面是选区/问题/打开的编辑器 */
-  async function chatPickContext(){const ed=vscode.window.activeTextEditor,rel=u=>vscode.workspace.asRelativePath(u),base=[];
-    if(ed&&!ed.selection.isEmpty)base.push({label:'$(selection) 当前选区',description:rel(ed.document.uri)+`:${ed.selection.start.line+1}-${ed.selection.end.line+1}`,k:'sel'});
-    base.push({label:'$(warning) 问题',description:'当前所有错误和警告',k:'problems'});
-    const tabs=[];for(const g of vscode.window.tabGroups.all)for(const t of g.tabs){const u=t.input?.uri;if(u&&u.scheme==='file'&&!tabs.some(x=>x.toString()===u.toString()))tabs.push(u);}
-    if(tabs.length){base.push({label:'打开的编辑器',kind:vscode.QuickPickItemKind.Separator});for(const u of tabs.slice(0,40))base.push({label:'$(file) '+path.basename(u.fsPath),description:rel(u),k:'uri',uri:u});}
-    const qp=vscode.window.createQuickPick();qp.placeholder='搜索文件和文件夹，或选择选区、问题';qp.matchOnDescription=true;qp.items=base;qp.busy=true;
-    let files=[];const excl='{**/node_modules/**,**/.git/**,**/dist/**,**/out/**}';
-    vscode.workspace.findFiles('**/*',excl,8000).then(list=>{files=list;const dirs=new Map();for(const u of list){let d=path.dirname(u.fsPath);for(let i=0;i<6&&d&&!dirs.has(d);i++){const du=vscode.Uri.file(d);if(!vscode.workspace.getWorkspaceFolder(du)||vscode.workspace.workspaceFolders?.some(w=>w.uri.fsPath===d))break;dirs.set(d,du);d=path.dirname(d);}if(dirs.size>3000)break;}
-      const open=new Set(tabs.map(u=>u.toString()));qp.items=[...base,{label:'文件',kind:vscode.QuickPickItemKind.Separator},...list.filter(u=>!open.has(u.toString())).map(u=>({label:'$(file) '+path.basename(u.fsPath),description:rel(u),k:'uri',uri:u})),{label:'文件夹',kind:vscode.QuickPickItemKind.Separator},...[...dirs.values()].map(u=>({label:'$(folder) '+path.basename(u.fsPath),description:rel(u),k:'dir',uri:u}))];qp.busy=false;},()=>{qp.busy=false;});
-    const pick=await new Promise(res=>{qp.onDidAccept(()=>res(qp.selectedItems[0]));qp.onDidHide(()=>res(undefined));qp.show();});qp.dispose();if(!pick)return [];
-    const read=async u=>{try{const doc=await vscode.workspace.openTextDocument(u);return {name:rel(u),text:doc.getText().slice(0,200000)};}catch(error){return {name:path.basename(u.fsPath),text:'（无法读取：'+error.message+'）'};}};
-    if(pick.k==='sel')return [{name:pick.description,text:ed.document.getText(ed.selection).slice(0,200000)}];
-    if(pick.k==='uri')return [await read(pick.uri)];
-    if(pick.k==='dir'){const root=pick.uri.fsPath+path.sep;const list=files.filter(u=>u.fsPath.startsWith(root));return [{name:rel(pick.uri)+'/',text:list.map(u=>path.relative(pick.uri.fsPath,u.fsPath).replace(/\\/g,'/')).sort().slice(0,800).join('\n')||'（空文件夹）'}];}
-    if(pick.k==='problems'){const lines=[];for(const [u,ds] of vscode.languages.getDiagnostics())for(const d of ds)if(d.severity<=1)lines.push(`${rel(u)}:${d.range.start.line+1} ${d.severity===0?'错误':'警告'} ${d.message}`);return [{name:`问题（${lines.length}）`,text:lines.slice(0,400).join('\n')||'没有错误或警告。'}];}
-    return [];}
-  /* collab-chatui v6: 「添加上下文」弹窗的扩展端（和原生 Chat 的下拉同一套数据：当前文件/选区/已打开/工作区文件夹/文件搜索/符号/问题/终端） */
-  const ctxRel=u=>{try{return vscode.workspace.asRelativePath(u,true).replace(/\\/g,'/');}catch{return u.fsPath||u.toString();}};
-  const ctxBase=u=>{const p=(u.path||'').replace(/\/+$/,'');return p.slice(p.lastIndexOf('/')+1)||u.fsPath||u.toString();};
-  const ctxGlob=q=>q.replace(/[\\*?\[\]{}!]/g,'').split('').map(c=>{const lo=c.toLowerCase(),up=c.toUpperCase();return lo!==up?'['+lo+up+']':c;}).join('');
-  const ctxRange=r=>[r.start.line+1,r.start.character+1,r.end.line+1,r.end.character+1];
-  const ctxFileLike=u=>u&&(u.scheme==='file'||u.scheme==='vscode-remote'||u.scheme==='untitled');
-  const ctxT=globalThis.__tcCtxTrack||(globalThis.__tcCtxTrack={ed:undefined,sel:undefined,on:false});
-  if(!ctxT.on){ctxT.on=true;try{const ed=vscode.window.activeTextEditor;if(ed){ctxT.ed=ed.document.uri;if(!ed.selection.isEmpty)ctxT.sel={uri:ed.document.uri,range:ed.selection};}
-    vscode.window.onDidChangeActiveTextEditor(e=>{if(e){ctxT.ed=e.document.uri;ctxT.sel=e.selection.isEmpty?undefined:{uri:e.document.uri,range:e.selection};}});
-    vscode.window.onDidChangeTextEditorSelection(e=>{if(e.textEditor===vscode.window.activeTextEditor){const s=e.selections[0];ctxT.sel=s&&!s.isEmpty?{uri:e.textEditor.document.uri,range:s}:undefined;}});}catch{}}
-  async function ctxState(){const seen=new Set(),tabs=[];for(const g of vscode.window.tabGroups.all)for(const t of g.tabs){const u=t.input?.uri;if(u&&(u.scheme==='file'||u.scheme==='vscode-remote')&&!seen.has(u.toString())){seen.add(u.toString());tabs.push({uri:u.toString(),name:t.label,path:ctxRel(u)});}}
-    const diags=[];for(const [uri,list] of vscode.languages.getDiagnostics()){if(!ctxFileLike(uri))continue;for(const d of list){if(d.severity!==vscode.DiagnosticSeverity.Error&&d.severity!==vscode.DiagnosticSeverity.Warning)continue;diags.push({uri:uri.toString(),path:ctxRel(uri),line:d.range.start.line+1,range:ctxRange(d.range),err:d.severity===vscode.DiagnosticSeverity.Error,msg:String(d.message||'').split(/\r?\n/)[0].slice(0,240),src:d.source?String(d.source):''});}}
-    diags.sort((a,b)=>(a.err===b.err?0:a.err?-1:1)||a.path.localeCompare(b.path)||a.line-b.line);
-    let terminals=null;try{const r=await vscode.commands.executeCommand('allde.chat.listChatTerminals');terminals=Array.isArray(r)?r:null;}catch{}
-    if(!terminals)terminals=vscode.window.terminals.map((t,i)=>({id:'w'+i,title:t.name,lastCommand:''}));
-    const cur=ctxT.ed&&ctxFileLike(ctxT.ed)?{uri:ctxT.ed.toString(),name:ctxBase(ctxT.ed),path:ctxRel(ctxT.ed)}:null;
-    const sel=ctxT.sel&&ctxFileLike(ctxT.sel.uri)?{uri:ctxT.sel.uri.toString(),name:ctxBase(ctxT.sel.uri),path:ctxRel(ctxT.sel.uri),range:ctxRange(ctxT.sel.range)}:null;
-    const roots=(vscode.workspace.workspaceFolders??[]).map(f=>({uri:f.uri.toString(),name:f.name,path:f.uri.fsPath}));
-    return {current:cur,selection:sel,tabs,roots,diags:diags.slice(0,300),terminals};}
-  async function ctxSearch(q){const query=String(q||'').trim(),res={files:[],folders:[],symbols:[]};if(!query||!vscode.workspace.workspaceFolders?.length)return res;const g=ctxGlob(query);
-    const [files,symbols]=await Promise.all([g?Promise.resolve(vscode.workspace.findFiles('**/*'+g+'*','**/{node_modules,.git}/**',60)).catch(()=>[]):[],query.length>=2?Promise.resolve(vscode.commands.executeCommand('vscode.executeWorkspaceSymbolProvider',query)).catch(()=>[]):[]]);
-    const lq=query.toLowerCase(),dirs=new Map();
-    for(const u of files??[]){res.files.push({uri:u.toString(),name:ctxBase(u),path:ctxRel(u)});let d=vscode.Uri.joinPath(u,'..');for(let i=0;i<6&&d&&!dirs.has(d.toString());i++){if(!vscode.workspace.getWorkspaceFolder(d)||vscode.workspace.workspaceFolders.some(f=>f.uri.toString()===d.toString()))break;if(ctxBase(d).toLowerCase().includes(lq))dirs.set(d.toString(),{uri:d.toString(),name:ctxBase(d),path:ctxRel(d)});d=vscode.Uri.joinPath(d,'..');}}
-    res.folders=[...dirs.values()].slice(0,10);
-    for(const s of (symbols??[]).slice(0,40)){const loc=s.location;if(!loc?.uri||!ctxFileLike(loc.uri))continue;res.symbols.push({uri:loc.uri.toString(),name:String(s.name),kind:Number(s.kind)||0,container:s.containerName?String(s.containerName):'',path:ctxRel(loc.uri),line:loc.range?loc.range.start.line+1:1,range:loc.range?ctxRange(loc.range):null});}
-    return res;}
-  async function ctxPick(kind){const folder=kind==='folder';const picked=await vscode.window.showOpenDialog({canSelectMany:true,canSelectFiles:!folder,canSelectFolders:folder,defaultUri:(globalThis.__ocActiveFolder?.() ?? vscode.workspace.workspaceFolders?.[0])?.uri,openLabel:'添加'});return (picked||[]).map(u=>({type:folder?'folder':'file',uri:u.toString()}));}
-  /* 终端附件：和 Chat 一样附上终端最近的输出（全选→复制→读剪贴板，再还原剪贴板和选区） */
-  async function ctxTermText(it){const name=String(it?.name||'');const list=vscode.window.terminals;const t=list.find(x=>x.name===name)||(/^w\d+$/.test(String(it?.id))?list[Number(String(it.id).slice(1))]:undefined);
-    if(!t)return '（找不到终端「'+name+'」，可能已关闭）';let old='';try{old=await vscode.env.clipboard.readText();}catch{}let text='';
-    try{t.show(false);await new Promise(r=>setTimeout(r,120));await vscode.commands.executeCommand('workbench.action.terminal.selectAll');await vscode.commands.executeCommand('workbench.action.terminal.copySelection');await vscode.commands.executeCommand('workbench.action.terminal.clearSelection');text=await vscode.env.clipboard.readText();}catch{}
-    try{await vscode.env.clipboard.writeText(old);}catch{}
-    if(!text||text===old)return '（终端「'+name+'」没有可读取的输出）';const lines=text.replace(/\s+$/,'').split(/\r?\n/);return lines.slice(-300).join('\n').slice(-60000);}
-  async function ctxRead(items){const out=[];for(const it of (Array.isArray(items)?items:[]).slice(0,30)){try{
-      if(it?.type==='file'){const u=vscode.Uri.parse(String(it.uri));/* hark-collab-files: 附件带上文件路径；图片等二进制文件不再丢掉，只附路径 */const fileRef={uri:u.toString(),path:u.scheme==='file'?u.fsPath:undefined,base:path.basename(u.fsPath||u.path)};let doc;try{doc=await vscode.workspace.openTextDocument(u);}catch{out.push({name:ctxRel(u),...fileRef,binary:true,text:''});continue;}if(Array.isArray(it.range)){const a0=Math.max(0,it.range[0]-1),b0=Math.min(doc.lineCount-1,Math.max(a0,it.range[2]-1));out.push({name:(it.name?it.name+' · ':'')+ctxRel(u)+':'+(a0+1)+(b0>a0?'-'+(b0+1):''),...fileRef,text:doc.getText(new vscode.Range(a0,0,b0,doc.lineAt(b0).text.length)).slice(0,60000)});}else out.push({name:ctxRel(u),...fileRef,text:doc.getText().slice(0,200000)});}
-      else if(it?.type==='folder'){const u=vscode.Uri.parse(String(it.uri));const list=await vscode.workspace.findFiles(new vscode.RelativePattern(u,'**/*'),'**/{node_modules,.git}/**',800);out.push({name:ctxRel(u)+'/',text:list.map(x=>path.relative(u.fsPath,x.fsPath).replace(/\\/g,'/')).sort().join('\n')||'（空文件夹）'});}
-      else if(it?.type==='terminal'){out.push({name:'终端：'+String(it.name||it.id),text:await ctxTermText(it)});}
-    }catch(error){out.push({name:String(it?.name||it?.uri||'上下文'),text:'（无法读取：'+(error?.message||error)+'）'});}}return out;}
   /* dsh-subagent：和 dsh 一样，子代理是成员能直接调用的工具。subagent 启动后立刻返回 id，子代理在后台用父成员同一套工具干活，
      完成后结果自动送回父成员并叫醒它；send_message 继续交代（运行中也行，做完接着做）；list_agents 查看。
      不限数量；成员设置里的数字是「同时运行」上限，超出的排队等空位，不报错。子代理不能再建子代理（深度 1）。 */
@@ -1118,7 +1412,7 @@ export function registerAutomationWorkbench(context,bridge,output){
 3. 私聊里点名别人不会转达；需要跨面联系主对话或其他 AI 可调用 \`allde_ai_chat\`，需要多人协作时建议去群聊安排。${subRule}`
 :`这是一个群聊。规则：
 1. 只以「${member.name}」的身份发言，简洁直接，不要替别人说话。
-2. 用 @名字 点名团队成员。带 @ 的消息是私密的，只有被点名的人和用户能看到；不带 @ 的消息全员可见。
+2. 群聊默认全员可见；用 @名字 点名表示由被点名的人回复，其他成员同样可以看到上下文。
 3. 你可以直接在当前对话中调用可用工具（读取/搜索代码、编辑/补丁修改文件、运行命令、调用技能与 MCP 工具、用 \`bridge_ask_user\` 结构化提问、用 \`present_files\` 展示交付文件）；需要把独立任务异步派给下级（或自己）执行时，优先调用 \`team_assign\` 工具（支持 \`depends_on\` 前置任务），并用 \`team_task\` / \`team_review\` 跟进验收，用 \`team_board\` 读写共享看板，用 \`allde_ai_chat\` 联系主对话或其他 AI。
 4. 做好自己岗位的事，不确定时优先用 \`bridge_ask_user\` 提问。${subRule}${leader?`
 
@@ -1372,7 +1666,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
   workers.sandboxFor=teamTaskSandbox;
   const slimTrace=tr=>(Array.isArray(tr)?tr:[]).slice(-40).map(x=>({...x,text:x.text?clip(x.text,1500):x.text,input:x.input?clip(x.input,800):x.input,output:x.output?clip(x.output,1500):x.output}));
   /* team-tools-20261210: team_inspect / team_assign / team_task / team_review / team_board 的实现（定义在 team-tools.mjs） */
-  function teamToolCaller(owner){const m=globalThis.__ocCollabOwnerMembers instanceof Map?globalThis.__ocCollabOwnerMembers.get(owner):null;if(m)return {kind:'member',...m};const o=String(owner||'');return {kind:o.startsWith('native-chat:')&&!o.startsWith('native-chat:automation:')?'chat':'external'};}
+  function teamToolCaller(owner,directCaller){if(directCaller&&typeof directCaller==='object')return directCaller;const m=globalThis.__ocCollabOwnerMembers instanceof Map?globalThis.__ocCollabOwnerMembers.get(owner):null;if(m)return {kind:'member',...m};const o=String(owner||'');return {kind:o.startsWith('native-chat:')&&!o.startsWith('native-chat:automation:')?'chat':'external'};}
   function teamToolWs(args,caller){if(caller.teamId)return caller.teamId;if(args.project){const p=canvasConsole.resolveProject(args.project);if(!p)throw Error('找不到项目：'+args.project);return p.id;}return selected.collaboration||service.currentWorkspaceId();}
   function teamToolTask(id,tid){return (service.snapshot(id).tasks||[]).find(t=>t.id===tid)||null;}
   function teamToolTaskView(id,tid,withLive){const t=teamToolTask(id,tid);if(!t)return null;const v=teamLoad(id),msg=v.chat.find(m=>m.kind==='task'&&m.taskId===tid),agents=teamAgents(id,v),nm=x=>x==='user'?'用户':String(x||'').startsWith('ai:')?String(x).slice(3):(agents.find(a=>a.id===x||a.memberId===x)?.name||x);
@@ -1381,7 +1675,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
     if(withLive){try{const l=slimTaskLive(taskLiveOf(tid));if(l)out.live=JSON.parse(clip(JSON.stringify(l),12000).replace(/…$/,'')||'null');}catch{try{out.live_text=clip(JSON.stringify(slimTaskLive(taskLiveOf(tid))),12000);}catch{}}}
     return out;}
   function teamToolLeader(team,agent){try{return teamAgentRelations(team,agent).down.length>0;}catch{return false;}}
-  async function teamToolCall(name,args,ctx){args=args||{};const caller=teamToolCaller(ctx?.owner),id=teamToolWs(args,caller);if(!fs.existsSync(teamFile(id))&&name!=='team_inspect')throw Error('这个项目还没有团队。');
+  async function teamToolCall(name,args,ctx){args=args||{};const caller=teamToolCaller(ctx?.owner,ctx?.directCaller),id=teamToolWs(args,caller);if(!fs.existsSync(teamFile(id))&&name!=='team_inspect')throw Error('这个项目还没有团队。');
     const team=teamLoad(id),agents=teamAgents(id,team),me=caller.kind==='member'?agents.find(a=>a.id===caller.memberId||a.memberId===caller.memberId)||null:null,nm=x=>x==='user'?'用户':String(x||'').startsWith('ai:')?String(x).slice(3):(agents.find(a=>a.id===x||a.memberId===x)?.name||x);
     const privileged=caller.kind==='chat'||(me&&teamToolLeader(team,me));
     const json=v=>({content:[{type:'text',text:JSON.stringify(v,null,1)}],structuredContent:v});
@@ -1633,6 +1927,53 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
   async function teamAction(action,input,teamIdOverride){
     const id=(typeof teamIdOverride==='string'&&teamIdOverride)||(typeof input?.teamId==='string'&&input.teamId)||selected.collaboration;
     switch(action){
+      case 'teamChatSlot':{
+        const ch=String(input?.channel||'group');
+        const pk=typeof input?.panelKey==='string'&&input.panelKey?input.panelKey:'allde.collaboration';
+        if(!bridge.collabChat)return {ok:false,reason:'Chat 尚未就绪'};
+        if(!input?.box){
+          await bridge.collabChat.layout({panelKey:pk});
+          return {ok:true};
+        }
+        const team=teamLoad(id);
+        const key=`collab:${id}:${ch}`;
+        const keep=[`collab:${id}:group`,...(team.threads||[]).map(t=>`collab:${id}:t:${t.id}`),...teamAgents(id,team).map(a=>`collab:${id}:dm:${a.id}`),...(team.subagents||[]).map(s=>`collab:${id}:sub:${s.id}`)];
+        const dm=ch.startsWith('dm:');
+        let dmModel=void 0,dmModelConfig=void 0;
+        if(dm){
+          const raw=ch.slice(3),ag=teamAgents(id,team).find(a=>a.id===raw||a.memberId===raw);
+          const eff=ag?portsEffective(id,ag,team):null;
+          if(eff?.model&&eff.model.vendor&&eff.model.vendor!=='allde-follow-chat'){
+            dmModel=eff.model;
+            dmModelConfig=eff.modelConfig||void 0;
+          }
+        }
+        const wsRoot=chatRoot(id,ch,team)||teamRoot(id)||'';
+        const ok=await bridge.collabChat.layout({
+          panelKey:pk,
+          key,
+          keep,
+          box:input.box,
+          modalBlocked:input.modalBlocked===true,
+          focus:input.focus===true,
+          root:wsRoot||void 0,
+          model:dmModel,
+          modelConfig:dmModelConfig,
+          serializedData:readCollabSessionDataOrSeed(id,ch),
+          placeholder:collabSessionPlaceholder(id,ch)
+        });
+        return {ok:!!ok};
+      }
+      case 'teamPinTargets':{
+        const ch=String(input?.channel||'group');
+        const raw=Array.isArray(input?.targets)?input.targets:[];
+        const clean=[...new Set(raw.map(x=>String(x||'').trim()).filter(Boolean))].slice(0,24);
+        const pk=id+'|'+ch;
+        if(clean.length)pinnedTargetsByKey.set(pk,clean);
+        else pinnedTargetsByKey.delete(pk);
+        postAll();
+        return {ok:true,targets:clean};
+      }
       case 'teamThreadNew':{let value=teamLoad(id);const tid=crypto.randomUUID().replace(/-/g,'').slice(0,12),ch='t:'+tid;let root=typeof input?.root==='string'&&input.root?input.root:'';
         if(input?.pick){const pick=await vscode.window.showOpenDialog({canSelectFolders:true,canSelectFiles:false,canSelectMany:false,title:'新对话在哪个文件夹里工作？',openLabel:'在这里开对话',...(teamRoot(id)?{defaultUri:vscode.Uri.file(teamRoot(id))}:{})});if(!pick?.[0])return {cancelled:true};root=pick[0].fsPath;/* hark-modal-reload-20261129 */value=teamLoad(id);}
         value.threads=[{id:tid,title:String(input?.title||'').trim().slice(0,80),createdAt:new Date().toISOString()},...(value.threads||[])];
@@ -1642,158 +1983,11 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
       case 'teamThreadDelete':{let value=teamLoad(id);const ch=String(input?.channel||'');
         /* collab-delgroup-20261126: 默认对话（group）也能删：清掉记录、名字、工作区、权限并从列表隐藏；没有别的对话时它就变回一个空的新对话 */
         if(ch==='group'){const busyG=()=>{const b=teamBusyAny(id);return b&&(b.channel==='group'||b.remote&&!b.channel);};if(busyG())throw Error('这个对话正在回复，先停止。');const n=value.chat.filter(m=>(m.channel||'group')==='group').length;if(n){const ok=await vscode.window.showWarningMessage(`删除对话「${value.groupTitle||'默认对话'}」？里面的 ${n} 条记录会一起删除（不影响项目文件和已派出的任务）。`,{modal:true},'删除对话');if(ok!=='删除对话')return {cancelled:true};/* hark-modal-reload-20261129: 弹窗期间可能有新消息写入，确认后重新读取再删，避免用旧快照覆盖 */value=teamLoad(id);/* hark-r4-20261129: 弹窗期间可能开始回复了，重查忙碌 */if(busyG())throw Error('这个对话正在回复，先停止。');}
-          value.chat=value.chat.filter(m=>(m.channel||'group')!=='group');collabInteractions.cancelChannel(id,'group');addTeamTombstone(value,'channels','group');value.groupTitle='';delete value.chatRoots.group;if(value.chatPerms)delete value.chatPerms.group;for(const k of ['chatSandbox','chatPersona','chatCfgAt','chatPermRules','chatSubagents','chatUsage','chatContextCheckpoints','chatCheckpoints'])if(value[k])delete value[k].group;value.groupHidden=(value.threads||[]).length>0;teamSave(id,value);postAll();return {ok:true,next:value.groupHidden?'t:'+value.threads[0].id:'group'};}
+          value.chat=value.chat.filter(m=>(m.channel||'group')!=='group');collabInteractions.cancelChannel(id,'group');addTeamTombstone(value,'channels','group');value.groupTitle='';delete value.chatRoots.group;if(value.chatPerms)delete value.chatPerms.group;for(const k of ['chatSandbox','chatPersona','chatCfgAt','chatPermRules','chatSubagents','chatUsage','chatContextCheckpoints','chatCheckpoints'])if(value[k])delete value[k].group;value.groupHidden=(value.threads||[]).length>0;teamSave(id,value);deleteCollabNativeSession(id,'group');pinnedTargetsByKey.delete(id+'|group');void bridge.collabChat?.session?.({op:'reset',key:`collab:${id}:group`,recreate:!value.groupHidden,root:teamRoot(id)||void 0}).catch(()=>{});postAll();return {ok:true,next:value.groupHidden?'t:'+value.threads[0].id:'group'};}
         let t=(value.threads||[]).find(x=>'t:'+x.id===ch);if(!t)throw Error('对话不存在。');const busyT=()=>{const b=teamBusyAny(id);return b&&(b.channel===ch||b.remote&&!b.channel);};if(busyT())throw Error('这个对话正在回复，先停止。');
         const n=value.chat.filter(m=>m.channel===ch).length;if(n){const ok=await vscode.window.showWarningMessage(`删除对话「${t.title||'新对话'}」？里面的 ${n} 条记录会一起删除（不影响项目文件和已派出的任务）。`,{modal:true},'删除对话');if(ok!=='删除对话')return {cancelled:true};value=teamLoad(id);t=(value.threads||[]).find(x=>'t:'+x.id===ch);if(!t)return {ok:true,next:'group'};if(busyT())throw Error('这个对话正在回复，先停止。');}
-        value.threads=value.threads.filter(x=>x!==t);value.chat=value.chat.filter(m=>m.channel!==ch);collabInteractions.cancelChannel(id,ch);addTeamTombstone(value,'threads',t.id);delete value.chatRoots[ch];if(value.chatPerms)delete value.chatPerms[ch];for(const k of ['chatSandbox','chatPersona','chatCfgAt','chatPermRules','chatSubagents','chatUsage','chatContextCheckpoints','chatCheckpoints'])if(value[k])delete value[k][ch];if(!value.threads.length)value.groupHidden=false;teamSave(id,value);postAll();return {ok:true,next:value.groupHidden?'t:'+value.threads[0].id:'group'};}
+        value.threads=value.threads.filter(x=>x!==t);value.chat=value.chat.filter(m=>m.channel!==ch);collabInteractions.cancelChannel(id,ch);addTeamTombstone(value,'threads',t.id);delete value.chatRoots[ch];if(value.chatPerms)delete value.chatPerms[ch];for(const k of ['chatSandbox','chatPersona','chatCfgAt','chatPermRules','chatSubagents','chatUsage','chatContextCheckpoints','chatCheckpoints'])if(value[k])delete value[k][ch];if(!value.threads.length)value.groupHidden=false;teamSave(id,value);deleteCollabNativeSession(id,ch);pinnedTargetsByKey.delete(id+'|'+ch);void bridge.collabChat?.session?.({op:'dispose',key:`collab:${id}:${ch}`}).catch(()=>{});postAll();return {ok:true,next:value.groupHidden?'t:'+value.threads[0].id:'group'};}
       case 'teamOpenChat':{await openTeamChat(input?.text||'');return {ok:true};}
-      // AllDe p31: 按钮置灰时仍可点，点了弹提示说明原因（没装 Speech 扩展可一键打开扩展页），不再静默无反应
-      case 'teamVoice':{const op=String(input?.op||'start');if(op==='stop'){const r=await vscode.commands.executeCommand('allde.chat.dictation',{action:'stop'});return {ok:true,text:String(r?.text||'')};}if(op==='cancel'){await vscode.commands.executeCommand('allde.chat.dictation',{action:'cancel'});return {ok:true};}const r=await vscode.commands.executeCommand('allde.chat.dictation',{action:'start'});return {ok:!!r?.recording,recording:!!r?.recording,state:String(r?.state||'')};}
-      case 'teamVoiceMenu':{await vscode.commands.executeCommand('allde.chat.dictation',{action:'menu',x:Number(input?.x)||0,y:Number(input?.y)||0});return {ok:true};}
-      case 'teamInteractionRespond':{const ok=collabInteractions.respond(String(input?.id||''),input?.payload||{});postAll();return {ok};}
-      case 'teamChatPermRule':{
-        if(input?.manage){try{await vscode.commands.executeCommand('allde.approvals.manage');}catch{}return {ok:true};}
-        const value=teamLoad(id),ch=String(input?.channel||'group').slice(0,120),key=String(input?.key||'').slice(0,160),rule=String(input?.rule||'');
-        if(!key)throw Error('缺少规则项。');
-        value.chatPermRules=value.chatPermRules||{};
-        value.chatPermRules[ch]={...(value.chatPermRules[ch]||{})};
-        if(['allow','ask','deny'].includes(rule))value.chatPermRules[ch][key]=rule;
-        else delete value.chatPermRules[ch][key];
-        teamSave(id,value);postAll();return {rules:value.chatPermRules[ch]};
-      }
-      case 'teamChatSubagents':{
-        const value=teamLoad(id),ch=String(input?.channel||'group').slice(0,120);
-        const cur=chatSubagentsOf(id,ch,value);
-        const next=normalizeCollabSubagentOptions({...cur,...(input?.options||{})});
-        if(!String(ch).startsWith('sub:')&&!teamChannelStarted(value,ch)){
-          value.draft={...(value.draft||{}),subagents:next};
-          if(value.chatSubagents)delete value.chatSubagents[ch];
-          teamSave(id,value);postAll();return {subagents:next,draft:true};
-        }
-        const tgt=teamParentCh(value,ch)||ch;
-        if(!String(tgt).startsWith('sub:'))teamFreezeChannel(id,value,tgt);
-        value.chatSubagents=value.chatSubagents||{};
-        value.chatSubagents[tgt]=next;
-        teamSave(id,value);postAll();return {subagents:next};
-      }
-      case 'teamSlashList':{
-        const ch=String(input?.channel||'group');
-        return {commands:listCollabSlashCommands(chatRoot(id,ch))};
-      }
-      case 'teamReadImage':{
-        const ch=String(input?.channel||'group');
-        const img=collabAttStore.readImageDataUrl(String(input?.path||''),chatRoot(id,ch));
-        return img||{error:'图片不存在或超出预览大小限制'};
-      }
-      case 'teamOpenDiff':{
-        const ch=String(input?.channel||'group');
-        return await openCollabTurnDiff(String(input?.messageId||''),String(input?.path||''),chatRoot(id,ch));
-      }
-      case 'teamSteer':{
-        const mode=String(input?.steerMode||'steer');
-        if(mode==='stop'){
-          teamCancel.get(id)?.cancel();
-          const t0=Date.now();while(teamBusyAny(id)&&Date.now()-t0<5000)await new Promise(r=>setTimeout(r,80));
-          return await teamAction('teamSend',{...input,steerMode:''});
-        }
-        if(mode==='steer'&&teamBusy.get(id)){
-          yieldStateOf(id).yieldRequested=true;
-        }
-        return await teamAction('teamSend',{...input,steerMode:'queue'});
-      }
-      case 'teamContinueTurn':{
-        const ch=String(input?.channel||'group');
-        if(teamBusyAny(id))throw Error('当前正在回复，请稍候。');
-        const value=teamLoad(id),cp=(value.chatCheckpoints||{})[ch];
-        if(cp?.checkpoint&&cp?.memberId){
-          const dm=ch.startsWith('dm:');
-          const allMembers=teamAgents(id),members=dm?allMembers:allMembers.filter(m=>m.onBoard);
-          const member=members.find(m=>m.id===cp.memberId)||allMembers.find(m=>m.id===cp.memberId);
-          if(member){
-            const cts=teamStart(id,ch);
-            (async()=>{
-              try{
-                setTeamBusyState(id,{memberId:member.id,nodeId:member.nodeId||null,templateId:member.memberId||member.id,name:member.name,channel:ch});postAll();
-                const reply=await teamAsk(member,members,teamLoad(id),ch,cts,false,'',null,{resumeCheckpoint:cp.checkpoint,overridePrompt:'请从上次中断处继续完成剩余步骤。'});
-                if(reply)teamPush(id,{from:member.id,kind:'chat',text:reply,channel:ch,to:[]});
-              }catch(err){if(!cts.token.isCancellationRequested)sysMsg(id,ch,`${member.name} 继续执行失败：${err.message}`);}
-              finally{teamEnd(id,cts);}
-            })();
-            return {ok:true,resumed:true};
-          }
-        }
-        return await teamAction('teamSend',{channel:ch,text:'继续完成上一轮未完成的任务。'});
-      }
-      case 'teamMsgAction':{
-        const op=String(input?.op||''),ch=String(input?.channel||'group'),mid=String(input?.messageId||'');
-        if(op==='vote'){
-          const value=teamLoad(id);
-          const hit=value.chat.find(m=>m.id===mid);
-          if(!hit)throw Error('消息不存在。');
-          const v=input?.vote==='up'||input?.vote==='down'?input.vote:'';
-          if(v)hit.vote=v;else delete hit.vote;
-          teamSave(id,value);postAll();return {ok:true,vote:hit.vote||null};
-        }
-        if(op==='fork'){
-          const value=teamLoad(id);
-          const chMsgs=value.chat.filter(m=>(m.channel||'group')===ch);
-          const idx=chMsgs.findIndex(m=>m.id===mid);
-          if(idx<0)throw Error('未找到要分支的消息。');
-          const thId=crypto.randomUUID().replace(/-/g,'').slice(0,12);
-          const newCh='t:'+thId;
-          const baseTitle=ch==='group'?(value.groupTitle||'默认对话'):((value.threads||[]).find(t=>'t:'+t.id===ch)?.title||'对话');
-          value.threads=[{id:thId,title:(baseTitle+' · 分支').slice(0,80),createdAt:new Date().toISOString()},...(value.threads||[])];
-          const slice=chMsgs.slice(0,idx+1).map(m=>({...JSON.parse(JSON.stringify(m)),id:crypto.randomUUID(),channel:newCh}));
-          value.chat.push(...slice);
-          if(value.chatRoots?.[ch]){value.chatRoots=value.chatRoots||{};value.chatRoots[newCh]=value.chatRoots[ch];}
-          if(value.chatPerms?.[ch]){value.chatPerms=value.chatPerms||{};value.chatPerms[newCh]=value.chatPerms[ch];}
-          if(value.chatFileScope?.[ch]){value.chatFileScope=value.chatFileScope||{};value.chatFileScope[newCh]=value.chatFileScope[ch];}
-          if(typeof value.chatSandbox?.[ch]==='boolean'){value.chatSandbox=value.chatSandbox||{};value.chatSandbox[newCh]=value.chatSandbox[ch];}
-          teamSave(id,value);postAll();return {ok:true,channel:newCh};
-        }
-        if(teamBusyAny(id))throw Error('当前正在回复，请先停止再编辑或重试消息。');
-        const value=teamLoad(id);
-        if(op==='delete'){
-          const before=value.chat.length;
-          value.chat=value.chat.filter(m=>m.id!==mid);
-          if(value.chat.length===before)throw Error('消息不存在。');
-          teamSave(id,value);postAll();return {ok:true};
-        }
-        if(op==='edit'){
-          const newText=String(input?.text||'').trim();
-          if(!newText)throw Error('编辑内容不能为空。');
-          let cutIdx=-1,oldAtt=[];
-          for(let i=value.chat.length-1;i>=0;i--){
-            const m=value.chat[i];
-            if((m.channel||'group')===ch&&m.id===mid&&m.from==='user'){cutIdx=i;oldAtt=Array.isArray(m.attachments)?m.attachments:[];break;}
-          }
-          if(cutIdx<0)throw Error('未找到要编辑的用户消息。');
-          let pastTarget=false;
-          value.chat=value.chat.filter((m,idx)=>{
-            if(idx===cutIdx){pastTarget=true;return false;}
-            if(pastTarget&&(m.channel||'group')===ch)return false;
-            return true;
-          });
-          if(value.chatCheckpoints)delete value.chatCheckpoints[ch];
-          teamSave(id,value);postAll();
-          return await teamAction('teamSend',{channel:ch,text:newText,_savedAttachments:oldAtt});
-        }
-        if(op==='regen'){
-          let targetIdx=mid?value.chat.findIndex(m=>(m.channel||'group')===ch&&m.id===mid):-1;
-          let lastUserIdx=-1,lastUserMsg=null;
-          const scanFrom=targetIdx>=0?targetIdx:value.chat.length-1;
-          for(let i=scanFrom;i>=0;i--){
-            const m=value.chat[i];
-            if((m.channel||'group')===ch&&m.from==='user'){lastUserIdx=i;lastUserMsg=m;break;}
-          }
-          if(lastUserIdx<0||!lastUserMsg)throw Error('当前对话没有可重新生成的用户消息。');
-          value.chat=value.chat.filter((m,idx)=>idx<=lastUserIdx||(m.channel||'group')!==ch);
-          if(value.chatCheckpoints)delete value.chatCheckpoints[ch];
-          teamSave(id,value);postAll();
-          return await teamAction('teamSend',{channel:ch,text:lastUserMsg.text,_pushed:true,_savedAttachments:lastUserMsg.attachments||[]});
-        }
-        throw Error('未知消息操作。');
-      }
       case 'teamMoreCmd':{
         const cmd=String(input?.cmd||input?.op||''),ch=String(input?.channel||'group');
         const tryExec=async(...ids)=>{for(const c of ids){try{await vscode.commands.executeCommand(c);return true;}catch{}}return false;};
@@ -1816,21 +2010,6 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
       case 'teamOpenPeerSession':{
         if(input?.target)await vscode.commands.executeCommand('allde.aiBus.openSession',input.target);
         return {ok:true};
-      }
-      case 'teamTools':{
-        const value=teamLoad(id),ch=String(input?.channel||'group');
-        const allMcp=await mcpToolsAll();
-        return {groups:buildCollabToolGroups(bridge,chatRoot(id,ch,value),allMcp,value.chatToolsOff||[])};
-      }
-      case 'teamToolsSet':{
-        const value=teamLoad(id),ch=String(input?.channel||'group');
-        const names=(Array.isArray(input.names)?input.names:[]).filter(x=>typeof x==='string').slice(0,1200);
-        const off=new Set(value.chatToolsOff||[]);
-        for(const n of names){if(input.enabled===true)off.delete(n);else off.add(n);}
-        value.chatToolsOff=[...off];
-        teamSave(id,value);postAll();
-        const allMcp=chatMcpToolsCache.list||await mcpToolsAll();
-        return {groups:buildCollabToolGroups(bridge,chatRoot(id,ch,value),allMcp,value.chatToolsOff)};
       }
       case 'teamChatRoot':{/* chat-wsroot: 只改当前这个对话的工作区；root 为空 = 恢复跟随外部 */let value=teamLoad(id);const ch=String(input?.channel||'group').slice(0,120);let root=input?.root;
         /* session-cfg-20261127: 还没有消息的对话改的是团队的外部工作区（只影响之后的新对话）；root 为空 = 外部跟随 AllDe 当前打开的文件夹 */
@@ -1859,11 +2038,6 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
       case 'teamPermScope':{let value=teamLoad(id),ch=String(input?.channel||'group').slice(0,120);const next=input?.scope==='workspace'||input?.scope==='readonly'?input.scope:'device';const tgt=teamParentCh(value,ch)||ch;
         if(teamChannelStarted(value,tgt)){teamFreezeChannel(id,value,tgt);value.chatFileScope=value.chatFileScope||{};value.chatFileScope[tgt]=next;teamSave(id,value);postAll();return {scope:next};}
         value.draft={...(value.draft||{}),fileScope:next};if(value.chatFileScope&&tgt in value.chatFileScope)delete value.chatFileScope[tgt];teamSave(id,value);postAll();return {scope:next,draft:true};}
-      case 'teamAttachContext':{return {items:await chatPickContext()};}
-      case 'teamCtxState':return await ctxState();
-      case 'teamCtxSearch':return await ctxSearch(input?.q);
-      case 'teamCtxPick':return {items:await ctxPick(input?.kind)};
-      case 'teamCtxRead':return {items:await ctxRead(input?.items)};
       case 'teamLayout':{const value=teamLoad(id);if(input.nodes&&typeof input.nodes==='object'){const roster=teamMembers(id),known=new Set(roster.map(m=>m.id));for(const [k,v] of Object.entries(input.nodes)){if(!teamNodeKeyOk(k))continue;if(v===null){/* 删除节点：只删这一个节点和接在它上面的线（同一成员的其他节点不动，没有主/副之分） */teamDropNode(value,k);}else if(v&&Number.isFinite(v.x)&&Number.isFinite(v.y)){const p={x:Math.round(v.x),y:Math.round(v.y)};if(value.nodes[k]){value.nodes[k]={...value.nodes[k],...p};continue;}const mid=typeof v.memberId==='string'&&v.memberId?v.memberId:teamBaseId(k);if(teamCopyKey(k)&&!known.has(mid))throw Error('成员不存在。');{/* collab-instances: 每位成员的节点数（同时独立工作的实例）不超过它的「并行上限」 */const who=roster.find(m=>m.id===mid);if(who){const info=memberParallelInfo(who),cap=info.effective,have=teamMemberNodes(value,mid).length;if(cap!=null&&have>=cap)throw Error(info.explicit!=null&&info.explicit<=cap?`${who.name} 已有 ${have}/${cap} 个节点，达到你设的并行上限。到成员设置里调高或清空「并行上限」（清空 = 不限）后再加。`:`${who.name} 已有 ${have}/${cap} 个节点：它的模型 ${info.model} 实测只接受 ${cap} 个并发请求（${info.detectedAt||''} 被拒绝过），再加节点也只会排队。`);}}value.nodes[k]={...p,memberId:mid};}}}teamSave(id,value);postAll();return {ok:true};}
       // collab-ports: 提供节点与接口线（与蓝图共享 node-graph-core.mjs 的 mutateGraphPorts）
       case 'portProvider':
@@ -2027,7 +2201,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         if(targets.length)teamRun(id,channel,targets,!dmTarget&&mentionedByUser,!dmTarget&&mentionedByUser?targets.slice():leaders).catch(error=>sysMsg(id,channel,'对话中断：'+error.message));return {ok:true};}
       case 'teamRules':{const value=teamLoad(id);value.rules=String(input.rules||'').slice(0,4000);teamSave(id,value);postAll();return {ok:true};}
       case 'teamStop':{const reqCh=typeof input?.channel==='string'?input.channel:'';collabInteractions.cancelChannel(id,reqCh);if(!reqCh||!teamBusy.get(id)?.channel||teamBusy.get(id)?.channel===reqCh)teamCancel.get(id)?.cancel();if(!reqCh||reqCh.startsWith('sub:'))for(const c of subUserCts.get(id)||[])c.cancel();return {ok:true};}
-      case 'teamClearChat':{const value=teamLoad(id),channel=typeof input.channel==='string'?input.channel:'group';collabInteractions.cancelChannel(id,channel);const gone=new Set(value.chat.filter(m=>(m.channel||'group')===channel&&m.taskId).map(m=>m.taskId));value.chat=value.chat.filter(m=>(m.channel||'group')!==channel);for(const k of ['chatUsage','chatContextCheckpoints','chatCheckpoints'])if(value[k])delete value[k][channel];addTeamTombstone(value,'channels',channel);for(const t of gone)delete value.taskSeen[t];teamSave(id,value);return {ok:true};}
+      case 'teamClearChat':{const value=teamLoad(id),channel=typeof input.channel==='string'?input.channel:'group';collabInteractions.cancelChannel(id,channel);const gone=new Set(value.chat.filter(m=>(m.channel||'group')===channel&&m.taskId).map(m=>m.taskId));value.chat=value.chat.filter(m=>(m.channel||'group')!==channel);for(const k of ['chatUsage','chatContextCheckpoints','chatCheckpoints'])if(value[k])delete value[k][channel];addTeamTombstone(value,'channels',channel);for(const t of gone)delete value.taskSeen[t];teamSave(id,value);deleteCollabNativeSession(id,channel);await bridge.collabChat?.session?.({op:'reset',key:`collab:${id}:${channel}`,recreate:true,root:chatRoot(id,channel,value)||teamRoot(id)||void 0}).catch(()=>{});postAll();return {ok:true};}
     }
     throw Error('不支持此操作。');
   }
@@ -2156,10 +2330,12 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
     panel.onDidChangeViewState(e=>{
       const prev=collabPanelViews.get(viewType)||{teamId:tid,page:'chat',channel:ch};
       collabPanelViews.set(viewType,{...prev,visible:!!e.webviewPanel.visible});
+      if(!e.webviewPanel.visible)void bridge.collabChat?.layout?.({panelKey:viewType}).catch(()=>{});
       syncCollabSurfaceStatus();
     });
     panel.onDidDispose(()=>{
       collabPanelViews.delete(viewType);
+      void bridge.collabChat?.layout?.({panelKey:viewType}).catch(()=>{});
       if(standaloneCollabPanels.get(key)===entry)standaloneCollabPanels.delete(key);
       if(ch.startsWith('sub:'))subScheduleCleanup(tid,ch.slice(4),SUB_CLEANUP_DELAY_MS);
       syncCollabSurfaceStatus();
@@ -2179,11 +2355,15 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
       panel.onDidChangeViewState(e=>{
         const prev=collabPanelViews.get('allde.collaboration')||{teamId:selected.collaboration,page:'canvas',channel:'group'};
         collabPanelViews.set('allde.collaboration',{...prev,visible:!!e.webviewPanel.visible});
+        if(!e.webviewPanel.visible)void bridge.collabChat?.layout?.({panelKey:'allde.collaboration'}).catch(()=>{});
         syncCollabSurfaceStatus();
       });
     }
     panel.onDidDispose(()=>{
-      if(page==='collaboration')collabPanelViews.delete('allde.collaboration');
+      if(page==='collaboration'){
+        collabPanelViews.delete('allde.collaboration');
+        void bridge.collabChat?.layout?.({panelKey:'allde.collaboration'}).catch(()=>{});
+      }
       if(panels.get(page)===panel)panels.delete(page);
       if(page==='collaboration')syncCollabSurfaceStatus();
     });
@@ -2203,7 +2383,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
     const rc=richCsp(panel.webview);const csp=page==='collaboration'?`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${rc.img}; ${rc.media}; style-src ${panel.webview.cspSource} 'nonce-${nonce}'; font-src ${panel.webview.cspSource}; script-src 'nonce-${nonce}' ${rc.script}; ${rc.worker}; ${rc.frame}; ${rc.connect}; object-src 'none'; base-uri 'none'">`:`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${panel.webview.cspSource} data: blob:; style-src ${panel.webview.cspSource} 'nonce-${nonce}'; script-src 'nonce-${nonce}'; connect-src 'none'; object-src 'none'; base-uri 'none'">`;
     /* 样式表与首帧数据全部同步随 HTML 直出：无网络往返等待，仅锁住初始过渡动画 2 帧后自动解锁 */
     const bootPayload=page==='collaboration'
-      ?{state:snapshot('collaboration',teamIdOverride,standaloneEntry?.channel),canvas:standaloneEntry?scopedCanvasSnapshot(standaloneEntry.teamId,standaloneEntry.channel,false):canvasSnapshot(false),...(opts.standalone?{standalone:opts.standalone}:{})}
+      ?{panelKey:opts.viewType||(standaloneEntry?.viewType||'allde.collaboration'),state:snapshot('collaboration',teamIdOverride,standaloneEntry?.channel),canvas:standaloneEntry?scopedCanvasSnapshot(standaloneEntry.teamId,standaloneEntry.channel,false):canvasSnapshot(false),...(opts.standalone?{standalone:opts.standalone}:{})}
       :{state:snapshot(page)};
     const bootStyle=`<style nonce="${nonce}">html,body{background:var(--vscode-editor-background);color:var(--vscode-foreground)}html.oc-notrans *,html.oc-notrans *::before,html.oc-notrans *::after{transition:none!important;animation:none!important}</style><script nonce="${nonce}">window.__ALLDE_BOOT__=${safeBootJson(bootPayload)};</script>`;
     const inlineAutoCss=`<style nonce="${nonce}">${autoCss}</style>`+(page==='collaboration'?`<style id="oc-native-css" nonce="${nonce}">${readAsset('collaboration-native.css')}</style>`:'');
@@ -2296,7 +2476,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
             case 'setSurfacePersona':value=await service.setSurfacePersona(input.surface,input.personaId,input.expected_version);break;
             case 'previewRules':value=service.previewEffective(selected[page],input);break;
             case 'setNativeTaskReviewRequired':value=await service.setNativeTaskReviewRequired(input.required,input.expected_version);break;
-            case 'teamOpenPeerSession':case 'teamInteractionRespond':case 'teamChatPermRule':case 'teamChatSubagents':case 'teamSlashList':case 'teamReadImage':case 'teamOpenDiff':case 'teamSteer':case 'teamContinueTurn':case 'teamMsgAction':case 'teamMoreCmd':case 'teamLayout':case 'teamEdge':case 'teamEdges':case 'teamDeleteMember':case 'teamOpenChat':case 'teamVoice':case 'teamVoiceMenu':case 'teamTools':case 'teamToolsSet':case 'teamAttachContext':case 'teamCtxState':case 'teamCtxSearch':case 'teamCtxPick':case 'teamCtxRead':case 'teamChatRoot':case 'teamChatPerm':case 'teamChatPersona':case 'teamSandbox':case 'teamRevealRoot':case 'teamPermScope':case 'teamSend':case 'teamStop':case 'teamSubView':case 'teamSubSend':case 'teamSubStop':case 'teamClearChat':case 'teamThreadNew':case 'teamThreadRename':case 'teamThreadDelete':case 'teamMemberSettings':case 'teamMemberAvatar':case 'teamDeleteSubagent':case 'teamRules':case 'portProvider':case 'portProviderMove':case 'portProviderDelete':case 'portFeed':case 'portUnfeed':case 'portFeedMode':case 'portBoardClear':case 'portBoardAdd':case 'teamGroups':case 'teamCollapse':case 'portProviderFlags':case 'portFeedVia':value=await teamAction(message.action,input,teamIdOverride);break;
+            case 'teamChatSlot':case 'teamPinTargets':case 'teamOpenPeerSession':case 'teamMoreCmd':case 'teamLayout':case 'teamEdge':case 'teamEdges':case 'teamDeleteMember':case 'teamOpenChat':case 'teamChatRoot':case 'teamChatPerm':case 'teamChatPersona':case 'teamSandbox':case 'teamRevealRoot':case 'teamPermScope':case 'teamSend':case 'teamStop':case 'teamSubView':case 'teamSubSend':case 'teamSubStop':case 'teamClearChat':case 'teamThreadNew':case 'teamThreadRename':case 'teamThreadDelete':case 'teamMemberSettings':case 'teamMemberAvatar':case 'teamDeleteSubagent':case 'teamRules':case 'portProvider':case 'portProviderMove':case 'portProviderDelete':case 'portFeed':case 'portUnfeed':case 'portFeedMode':case 'portBoardClear':case 'portBoardAdd':case 'teamGroups':case 'teamCollapse':case 'portProviderFlags':case 'portFeedVia':value=await teamAction(message.action,input,teamIdOverride);break;
             /* model-picker-unify-20261218: 协作页的模型选择改用工作台共享模型选择器（与 Chat 输入框同一个组件） */
             case 'pickModelShared':value=(await vscode.commands.executeCommand('allde.chat.pickModel',{
               webviewAnchor:input.webviewAnchor,current:input.current&&typeof input.current==='object'?input.current:undefined,

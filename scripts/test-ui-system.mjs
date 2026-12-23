@@ -650,9 +650,13 @@ test("collaboration chat removes redundant mode/review/popout/session-persona/se
   assert.doesNotMatch(workbenchMjs, /async function teamBest\b|async function teamAll\b|async function teamCouncil\b|case 'teamMode':/, "automation-workbench.mjs must completely delete dead reply-mode handlers and teamMode action");
   assert.doesNotMatch(collabCss, /#tc-mode\b|#tc-popout::before|\.tc-chip-sub\.is-off/, "collaboration-native.css must not keep dead CSS selectors for removed controls");
   assert.doesNotMatch(autoCss, /\.tc-mode-sel\b|\.tc-review-sw\b/, "automation.css must not keep dead CSS selectors for removed controls");
-  const drawHeadFn = collabJs.slice(collabJs.indexOf("function drawChatHead()"), collabJs.indexOf("const PERM_MODES="));
+  const drawHeadIdx = collabJs.indexOf("function drawChatHead()");
+  const drawHeadEnd = collabJs.indexOf("let tcMenuRoot=", drawHeadIdx);
+  const drawHeadFn = drawHeadIdx >= 0 && drawHeadEnd > drawHeadIdx ? collabJs.slice(drawHeadIdx, drawHeadEnd) : "";
+  assert.ok(drawHeadFn.length > 0, "collaboration.js must define drawChatHead");
   assert.doesNotMatch(drawHeadFn, /位成员/, "collaboration.js drawChatHead must not render the 'X 位成员' subtitle");
-  assert.match(collabJs, /ws\.id='tc-chip-ws'[\s\S]*?pm\.id='tc-chip-perm'/, "collaboration.js must retain workspace and permission chips");
+  assert.match(collabHtml, /id="tc-chat-slot"/, "collaboration.html must mount the unified native ChatWidget slot");
+  assert.match(collabJs, /api\('teamChatSlot'/, "collaboration.js must delegate chat UI/workspace/permission controls to native ChatWidget via teamChatSlot");
   assert.match(portsMjs, /ADDABLE_PROVIDER_TYPES\s*=\s*\[\s*'doc',\s*'board',\s*'note'\s*\]/, "collab-ports.mjs must expose streamlined addable provider types (共享资料, 共享看板, 便签)");
 });
 
@@ -796,41 +800,49 @@ test("Arena notifications, web-remote toasts, file preview, floatball, collabora
   assert.match(read("recovered/web-shim/server.cjs"), /@media\s*\(prefers-color-scheme:\s*light\)/, "web-shim login page must adapt to light color scheme");
 });
 
-test("collaboration chat matches main Chat UX (collapsible steps, related files, icon footer, turn token usage)", () => {
+test("Chat, Blueprint, and Collaboration share one native ChatWidget host and turn engine, decode model labels, keep group chat all-visible, and support multi-select pinned @ chips", () => {
+  const wbHost = read("recovered/esm/027-workbench.desktop.main.js/module-2565.mjs");
+  const wbUsage = read("recovered/esm/027-workbench.desktop.main.js/module-2372.mjs");
+  const ssUsage = read("recovered/esm/018-sessions.desktop.main.js/module-2347.mjs");
+  const extTurn = read("recovered/esm/000-extension.js/module-0177.mjs");
+  const autoWb = read("recovered/shared/automation-workbench.mjs");
+  const collabHtml = read("assets/resources/app/extensions/allde/media/task-workbench/collaboration.html");
   const collabJs = read("recovered/standalone/resources/app/extensions/allde/media/task-workbench/collaboration.js");
   const collabCss = read("assets/resources/app/extensions/allde/media/task-workbench/collaboration-native.css");
-  const parityMjs = read("recovered/shared/collab-chat-parity.mjs");
-  const autoWb = read("recovered/shared/automation-workbench.mjs");
 
-  // 1. Steps disclosure folds thinking/tool/subagent items instead of spilling them flat outside
-  assert.match(collabJs, /function traceStepsGroup\(/, "collaboration.js must fold tool/thinking traces into traceStepsGroup");
-  assert.match(collabJs, /tc-steps-disclosure/, "collaboration.js must render .tc-steps-disclosure");
-  assert.match(collabJs, /已完成 \$\{stepCount\} 个步骤/, "collaboration.js must format completed step count like Chat");
-  assert.match(collabCss, /\.tc-steps-disclosure\s*\{/, "collaboration-native.css must style .tc-steps-disclosure");
+  // 1. Unified native ChatWidget host for Blueprint & Collaboration
+  assert.match(wbHost, /alldeInCollabChat/, "module-2565 must bind alldeInCollabChat context key for collaboration slots");
+  assert.match(wbHost, /allde\.collab\.bindSessionResource/, "module-2565 must bind collaboration session resources");
+  assert.match(wbHost, /allde\.collab\.sessionState/, "module-2565 must emit collaboration session state updates");
+  assert.match(wbHost, /spec\.surface === "collab"/, "module-2565 must unify collab surface onto mountBlueprintEditor");
 
-  // 2. Related files card mirrors main Chat "相关文件 N"
-  assert.match(collabJs, /function renderRelatedFiles\(/, "collaboration.js must render Chat-style related files card");
-  assert.match(collabJs, /tc-related-card/, "collaboration.js must use .tc-related-card");
-  assert.match(collabCss, /\.tc-related-card\s*\{/, "collaboration-native.css must style .tc-related-card");
+  // 2. Clean decoded model labels in usage panels (no managed-<id>: or URL-encoded mojibake)
+  for (const [name, src] of [["workbench", wbUsage], ["sessions", ssUsage]]) {
+    assert.match(src, /function cleanAllDeModelLabel\(/, `${name} usage panel must define cleanAllDeModelLabel`);
+    assert.match(src, /decodeURIComponent/, `${name} usage panel must URL-decode encoded model labels`);
+  }
 
-  // 3. Footer icon buttons (retry, copy, thumbsup, thumbsdown, more) + right-aligned duration/token usage/speed + popover
-  assert.match(collabJs, /function renderMsgFooter\(/, "collaboration.js must render Chat-style message footer");
-  assert.match(collabJs, /mkIcon\('refresh'/, "footer must include refresh/retry icon button");
-  assert.match(collabJs, /mkIcon\('copy'/, "footer must include copy icon button");
-  assert.match(collabJs, /mkIcon\('thumbsup'/, "footer must include thumbsup icon button");
-  assert.match(collabJs, /mkIcon\('thumbsdown'/, "footer must include thumbsdown icon button");
-  assert.match(collabJs, /mkIcon\('ellipsis'/, "footer must include more-actions ellipsis button");
-  assert.match(collabJs, /function buildUsagePanel\(/, "collaboration.js must render Chat-style usage hover breakdown panel");
-  assert.match(collabJs, /tc-turn-usage-pill/, "collaboration.js must show per-turn token usage pill in message footer");
-  assert.match(collabCss, /\.tc-msg-footer\s*\{/, "collaboration-native.css must style .tc-msg-footer");
-  assert.match(collabCss, /\.tc-usage-popover\s*\{/, "collaboration-native.css must style .tc-usage-popover");
-  assert.match(collabCss, /\.tc-stream-footer\s*\{/, "collaboration-native.css must style .tc-stream-footer");
+  // 3. Native allde chat participant handles Collaboration turns through the shared runRequest engine
+  assert.match(extTurn, /chatTaskBridge\.collabChat\s*=/, "module-0177 must expose collabChat bridge");
+  assert.match(extTurn, /const handleCollabTurn\s*=/, "module-0177 must route collaboration sessions through handleCollabTurn");
+  assert.match(extTurn, /const surfaceTurn\s*=\s*bpTurn\s*\?\?\s*collabTurn/, "module-0177 must unify bpTurn and collabTurn hooks inside runRequest");
+  assert.match(extTurn, /const mergeCollabTurnUsages\s*=/, "module-0177 must aggregate multi-speaker turn usage metadata");
 
-  // 4. Backend parses nested agent-host usage/estimatedUsage/tps/cost and supports vote/fork actions
-  assert.match(parityMjs, /const recordUsageEvent =/, "collab-chat-parity.mjs must parse agent-host usage/estimatedUsage events");
-  assert.match(parityMjs, /const buildTurnUsage =/, "collab-chat-parity.mjs must build full turn usage metadata");
-  assert.match(parityMjs, /relatedFiles/, "collab-chat-parity.mjs must collect relatedFiles");
-  assert.match(autoWb, /if\(op==='vote'\)/, "automation-workbench.mjs must persist message vote actions");
-  assert.match(autoWb, /if\(op==='fork'\)/, "automation-workbench.mjs must support branching conversation from a message");
-  assert.match(autoWb, /relatedFiles:turnRes\.relatedFiles/, "automation-workbench.mjs must propagate relatedFiles to message metadata");
+  // 4. Backend: all-visible group chat, pinned @ targets, direct TEAM_TOOL_DEFINITIONS, dead fake-chat branches deleted
+  assert.match(autoWb, /case 'teamChatSlot':/, "automation-workbench must serve teamChatSlot");
+  assert.match(autoWb, /case 'teamPinTargets':/, "automation-workbench must serve teamPinTargets");
+  assert.match(autoWb, /function visibleTo\(team,memberId,channel\)\{\s*return team\.chat\.filter\(m=>\(m\.channel\|\|'group'\)===channel&&\(!m\.privateTo\|\|m\.from===memberId\|\|m\.privateTo===memberId\)\);/, "group chat messages must be visible to all employees by default");
+  assert.match(autoWb, /directCaller=\{kind:'member',teamId:tid,memberId:eff\.id,channel:ch\}/, "buildCollabSpeakerSpec must bind directCaller for team_* tools");
+  assert.doesNotMatch(autoWb, /case 'teamMsgAction':|case 'teamVoice':|case 'teamReadImage':|case 'teamOpenDiff':|case 'teamAttachContext':/, "automation-workbench must delete obsolete fake-chat UI action branches");
+
+  // 5. Frontend: native #tc-chat-slot + multi-select pinned @ chips, all duplicate fake-chat UI branches deleted
+  assert.match(collabHtml, /<div id="tc-chat-slot" class="tc-chat-slot"/, "collaboration.html must contain #tc-chat-slot");
+  assert.doesNotMatch(collabHtml, /id="tc-messages"|id="tc-input"|id="tc-usage-pill"|class="tc-composer/, "collaboration.html must delete legacy hand-rolled fake chat DOM");
+  assert.match(collabJs, /function syncChatSlot\(/, "collaboration.js must synchronize #tc-chat-slot bounds to native ChatWidget");
+  assert.match(collabJs, /function togglePinTarget\(/, "collaboration.js must support toggling multi-select pinned @ members");
+  assert.match(collabJs, /chip\.onclick=e=>\{e\.stopPropagation\(\);togglePinTarget\(m\.id\);\};/, "clicking top member chip must toggle pinned @ instead of jumping to DM");
+  assert.doesNotMatch(collabJs, /function traceStepsGroup\(|function renderMsgFooter\(|function buildUsagePanel\(|function drawStreams\(|function drawSubChat\(|__tcCtxOpen/, "collaboration.js must delete all duplicate fake-chat UI code");
+  assert.match(collabCss, /#page-chat \.tc-chat-slot\s*\{/, "collaboration-native.css must style .tc-chat-slot");
+  assert.match(collabCss, /#page-chat \.tc-schip\.is-pinned\s*\{/, "collaboration-native.css must style pinned @ member chips");
+  assert.doesNotMatch(collabCss, /\.tc-steps-disclosure\s*\{|\.tc-msg-footer\s*\{|\.tc-usage-popover\s*\{/, "collaboration-native.css must delete obsolete fake-chat CSS");
 });

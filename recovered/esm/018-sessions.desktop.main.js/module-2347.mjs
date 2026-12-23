@@ -906,11 +906,21 @@ function ocWatchFooterUsage(element, usage) {
   const ms = allDeUsageNumber(usage?.durationMs);
   return { duty: true, ...(ms > 0 ? { durationMs: ms } : {}) };
 }
+function cleanAllDeModelLabel(raw) {
+  let s = String(raw || "").trim();
+  if (!s) return "";
+  s = s.replace(/^(?:managed|group|custom)-[a-z0-9_-]+:/i, "").replace(/^[a-z0-9_-]+::/i, "");
+  if (/%[0-9a-f]{2}/i.test(s)) {
+    try { s = decodeURIComponent(s); } catch {}
+  }
+  return s.replace(/^[^/：:]+[：:]/, (m) => m.replace(/[：:]$/, " / "));
+}
 function buildAllDeUsagePanel(usage) {
   const panel = $54(".allde-usage-panel");
   const reported = allDeHasReportedTokens(usage);
-  const models = Array.isArray(usage.models) ? usage.models.filter((model) => typeof model === "string" && model).join(", ") : "";
-  const route = models ? usage.provider ? `${usage.provider} / ${models}` : models : usage.provider;
+  const models = Array.isArray(usage.models) ? usage.models.filter((model) => typeof model === "string" && model).map(cleanAllDeModelLabel).filter(Boolean).join(", ") : "";
+  const prov = usage.provider && !/^managed-[a-z0-9_-]+$/i.test(String(usage.provider)) ? String(usage.provider) : "";
+  const route = models ? (prov && !models.startsWith(prov + " /") ? `${prov} / ${models}` : models) : prov;
   if (reported) {
     const title = append(panel, $54(".allde-usage-panel-title"));
     const titleLabel = append(title, $54("span.allde-usage-panel-title-label"));

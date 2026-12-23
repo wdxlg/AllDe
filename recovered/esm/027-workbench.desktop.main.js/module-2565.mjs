@@ -46,6 +46,9 @@ function createEditorChat(owner, parent, options) {
   if (options?.inBlueprintSlot) {
     scope.createKey("alldeInBlueprintChat", true);
   }
+  if (options?.inCollabSlot) {
+    scope.createKey("alldeInCollabChat", true);
+  }
   const services = owner._register(owner.instantiationService.createChild(new ServiceCollection([IContextKeyService, scope])));
   ChatContextKeys.inChatEditor.bindTo(scope).set(true);
   const widget = owner._register(services.createInstance(ChatWidget, "panel", void 0, {
@@ -177,6 +180,11 @@ function describeBlueprintNodeModel(entry, modelsService) {
 async function ensureBlueprintNodeSession(services, spec) {
   const { chat, commands, modelsService } = services;
   const { key, root, config, model, serializedData } = spec;
+  const isCollab = spec?.surface === "collab";
+  const surface = isCollab ? "collab" : "blueprint";
+  const bindCmd = isCollab ? "allde.collab.bindSessionResource" : "allde.blueprint.bindNodeResource";
+  const stateCmd = isCollab ? "allde.collab.sessionState" : "allde.blueprint.nodeSessionState";
+  const debugOwner = isCollab ? "AllDe#collab" : "AllDe#blueprint";
   let entry = blueprintNodeSessions.get(key);
   let parsedSerialized = null;
   if (typeof serializedData === "string" && serializedData.trim()) {
@@ -200,18 +208,19 @@ async function ensureBlueprintNodeSession(services, spec) {
     let ref;
     if (parsedSerialized) {
       try {
-        ref = chat.loadSessionFromData(parsedSerialized, "AllDe#blueprint", void 0, { temporary: true });
+        ref = chat.loadSessionFromData(parsedSerialized, debugOwner, void 0, { temporary: true });
       } catch {}
     }
     if (!ref) {
-      ref = chat.startNewLocalSession("panel", { canUseTools: true, temporary: true, debugOwner: "AllDe#blueprint" });
+      ref = chat.startNewLocalSession("panel", { canUseTools: true, temporary: true, debugOwner });
     }
-    ref.object._ocTemporaryState = Object.assign(ref.object._ocTemporaryState || {}, { blueprint: true, key });
+    ref.object._ocTemporaryState = Object.assign(ref.object._ocTemporaryState || {}, isCollab ? { collab: true, key } : { blueprint: true, key });
     const resource = ref.object.sessionResource.toString();
     const subStore = new DisposableStore();
     subStore.add(ref);
     entry = {
       key,
+      surface,
       ref,
       resource,
       store: subStore,
@@ -224,7 +233,7 @@ async function ensureBlueprintNodeSession(services, spec) {
       wasInProgress: false
     };
     blueprintNodeSessions.set(key, entry);
-    await commands.executeCommand("allde.blueprint.bindNodeResource", { key, resource }).catch(() => {});
+    await commands.executeCommand(bindCmd, { key, resource }).catch(() => {});
     const emitState = (forceExport = false) => {
       if (subStore.isDisposed || blueprintNodeSessions.get(key) !== entry) return;
       const m = entry.ref.object;
@@ -243,7 +252,7 @@ async function ensureBlueprintNodeSession(services, spec) {
           exportedData = stringifyEntryWithFallback(m.toJSON());
         } catch {}
       }
-      void commands.executeCommand("allde.blueprint.nodeSessionState", {
+      void commands.executeCommand(stateCmd, {
         key,
         resource,
         inProgress,
@@ -264,7 +273,7 @@ async function ensureBlueprintNodeSession(services, spec) {
       for (const host of blueprintEditors.values()) host.rebindResetNode?.(key, entry);
     }
   } else {
-    await commands.executeCommand("allde.blueprint.bindNodeResource", { key, resource: entry.resource }).catch(() => {});
+    await commands.executeCommand(bindCmd, { key, resource: entry.resource }).catch(() => {});
   }
   if (root && entry.root !== root) {
     entry.root = root;
@@ -350,7 +359,8 @@ function findBlueprintWebview(accessor, panelKey) {
   return undefined;
 }
 
-function mountBlueprintEditor(accessor, webview) {
+function mountBlueprintEditor(accessor, webview, mountOpts) {
+  const isCollabPanel = mountOpts?.surface === "collab";
   const store = new DisposableStore();
   const owner = {
     instantiationService: accessor.get(IInstantiationService),
@@ -360,6 +370,7 @@ function mountBlueprintEditor(accessor, webview) {
   const chat = accessor.get(IChatService), commands = accessor.get(ICommandService), modelsService = accessor.get(ILanguageModelsService), editorService = accessor.get(IEditorService);
   const nodeServices = { chat, commands, modelsService };
   const host = append(webview.container, $(".allde-blueprint-input"));
+  if (isCollabPanel) host.classList.add("allde-collab-chat-host");
   host.style.cssText = "position:absolute;z-index:2;display:none;overflow:hidden;pointer-events:auto;background:transparent";
   store.add(toDisposable(() => { host.remove(); blueprintEditors.delete(webview); }));
   store.add(webview.onDidDispose(() => store.dispose()));
@@ -370,7 +381,8 @@ function mountBlueprintEditor(accessor, webview) {
   const isWebviewVisible = () => !webview.isDisposed && editorService.visibleEditorPanes.some(p => p.input?.webview === webview);
   try {
     const { widget } = createEditorChat(owner, host, {
-      inBlueprintSlot: true,
+      inBlueprintSlot: !isCollabPanel,
+      inCollabSlot: isCollabPanel,
       isolateDraft: true,
       clear: () => { widget.setInput(""); widget.attachmentModel.clear(); },
       // Goal slot creates the blueprint project; node slot runs natively on ChatWidget!
@@ -501,7 +513,7 @@ function mountBlueprintEditor(accessor, webview) {
       if (!spec?.box) { hide(); return; }
       const { key, box, root, model, config } = spec;
       if (![box.left, box.top, box.width, box.height, box.clipTop, box.clipBottom].every(Number.isFinite) || box.width <= 0 || box.height <= 0) { hide(); return; }
-      const isNode = !!root;
+      const isNode = spec.surface === "collab" || !!root;
       const targetSlot = isNode ? "node" : "goal";
       if (host.dataset.slot && host.dataset.slot !== targetSlot) {
         host.style.display = "none";
@@ -578,7 +590,8 @@ function mountBlueprintEditor(accessor, webview) {
             goalSubmissions.delete(old.resource);
             store.delete(old.ref);
           }
-          for (const [oldKey, oldEntry] of blueprintNodeSessions) if (oldEntry !== draft.nodeEntry && !spec.keep.includes(oldKey) && !oldEntry.ref.object.requestInProgress.get()) {
+          const keepSurface = spec.surface === "collab" ? "collab" : "blueprint";
+          for (const [oldKey, oldEntry] of blueprintNodeSessions) if (oldEntry !== draft.nodeEntry && oldEntry.surface === keepSurface && !spec.keep.includes(oldKey) && !oldEntry.ref.object.requestInProgress.get()) {
             disposeBlueprintNodeSession(oldKey);
           }
         }
@@ -728,7 +741,7 @@ CommandsRegistry.registerCommand("allde.chat.blueprintNodeSession", async (acces
       await chat.cancelCurrentRequestForSession(oldEntry.ref.object.sessionResource, "blueprintReset").catch(() => {});
     }
     disposeBlueprintNodeSession(spec.key);
-    if (spec.recreate && spec.root) {
+    if (spec.recreate && (spec.root || spec.surface === "collab")) {
       const fresh = await ensureBlueprintNodeSession(nodeServices, { ...spec, serializedData: spec.serializedData });
       for (const host of blueprintEditors.values()) host.rebindResetNode(spec.key, fresh);
       return { resource: fresh.resource };
@@ -777,7 +790,7 @@ CommandsRegistry.registerCommand("allde.chat.blueprintInput", (accessor, spec) =
   if (spec.bind) return blueprintEditors.get(webview)?.bind(spec.bind);
   if (spec.restore) return blueprintEditors.get(webview)?.restore(spec.restore);
   if (spec.submit) return blueprintEditors.get(webview)?.submit(spec.submit);
-  return (blueprintEditors.get(webview) ?? mountBlueprintEditor(accessor, webview)).layout(spec);
+  return (blueprintEditors.get(webview) ?? mountBlueprintEditor(accessor, webview, { surface: spec.surface })).layout(spec);
 });
 
 
