@@ -792,12 +792,16 @@ export function registerAutomationWorkbench(context,bridge,output){
   }
   async function collabJudgeTargets(tid,ch,ord,members,team,text,judgeCfg,effort,token){
     const msg=String(text||'').slice(0,1200);
+    const nmOf=x=>members.find(m=>m.id===x)?.name||x;
+    const recent=(team.chat||[]).filter(m=>(m.channel||'group')===ch&&m.kind!=='task'&&String(m.text||'').trim()).slice(-8);
+    if(!recent.length||String(recent.at(-1).text||'').trim()!==String(text||'').trim())recent.push({from:'user',text:msg});
+    const hist=recent.map(m=>'['+(m.from==='user'?'用户':m.from==='system'?'系统':speaker(m,nmOf,team))+'] '+String(m.text||'').replace(/\s+/g,' ').slice(0,300)).join('\n');
     if(judgeCfg==='follow'){
       const flags=await Promise.all(ord.map(async x=>{
         try{
           const eff=portsEffective(tid,x,team,members);
           const lm=await collabPickLm(eff.model);if(!lm)return true;
-          const out=await collabLmShort(lm,'你是团队成员「'+eff.name+'」（'+(eff.roleName||'成员')+'）。用户在团队群里对大家说（没有点名）：「'+msg+'」\n群里的打招呼、问候、提问、布置任务，相关成员都应该回复；只有明显和你无关、或者只需要别人回答的事才不回。你要回复吗？只回答：是 或 否。',memberRequestOptions(eff).configuration||'',token);
+          const out=await collabLmShort(lm,'你是团队成员「'+eff.name+'」（'+(eff.roleName||'成员')+'）。下面是团队群聊最近的记录，最后一条是用户刚发的（没有点名）：\n'+hist+'\n\n你自己判断要不要回复这条。只回答：是 或 否。',memberRequestOptions(eff).configuration||'',token);
           return !/^\s*(否|不|no\b)/i.test(out);
         }catch{return true;}
       }));
@@ -806,7 +810,7 @@ export function registerAutomationWorkbench(context,bridge,output){
     const lm=await collabPickLm(judgeCfg);
     if(!lm)return ord.map(x=>x.id);
     try{
-      const out=await collabLmShort(lm,'团队成员：'+ord.map(x=>x.name+'（'+(x.roleName||'成员')+'）').join('、')+'。\n用户在团队群里对大家说（没有点名）：「'+msg+'」\n判断哪些成员应该回复：对全体的打招呼、问候、宣布，所有成员都回复；提问或任务，由职责相关的成员回复；拿不准时包含负责人。只输出成员名，用顿号分隔，不要解释。',effort,token);
+      const out=await collabLmShort(lm,'团队成员：'+ord.map(x=>x.name+'（'+(x.roleName||'成员')+'）').join('、')+'。\n下面是团队群聊最近的记录，最后一条是用户刚发的（没有点名）：\n'+hist+'\n\n你来分析哪些成员需要回复这条。只输出成员名，用顿号分隔；都不需要就输出「无」。',effort,token);
       if(/^\s*无\s*$/.test(out))return [];
       const hit=ord.filter(x=>out.includes(x.name));
       return hit.length?hit.map(x=>x.id):ord.map(x=>x.id);
@@ -1015,7 +1019,7 @@ export function registerAutomationWorkbench(context,bridge,output){
           try{ctx?.stream?.progress?.('成员正在判断要不要回复…');}catch{}
           targets=await collabJudgeTargets(tid,ch,ord,members,curTeam,text,judgeCfg,curTeam.settings?.judgeConfig&&typeof curTeam.settings.judgeConfig==='object'?curTeam.settings.judgeConfig:String(curTeam.settings?.judgeEffort||''),ctx?.token);
           judged=true;
-          if(!targets.length&&ord[0])targets=[ord[0].id];/* 没人被判中时至少让负责人回 */
+          if(!targets.length)return {directMessage:'> 成员都判断这条不需要自己回复。'};
         }}
         if(!targets.length)targets=talk.filter(x=>!managed.has(x.id)&&curTeam.edges.some(e=>e.type==='manage'&&EF(e)===x.id&&ET(e)!==x.id)).map(x=>x.id);
         if(targets.length)leaders=judged?[]:targets.slice();
