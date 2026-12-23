@@ -592,6 +592,12 @@ function mountBlueprintEditor(accessor, webview, mountOpts) {
         }
       }
       if (store.isDisposed || mySeq !== layoutSeq) return;
+      if (isNode) {
+        const holders = [...blueprintEditors.values()].filter(o => o !== entry && o.getActive?.()?.key === key);
+        if (!spec.focus && holders.some(o => o.isShown?.())) { hide(); return void 0; }
+        for (const o of holders) o.release?.(key);
+        if (active === draft && widget.viewModel?.model !== draft.ref.object) active = undefined;
+      }
       draft.bound = true;
       wantVisible = true;
       lastModalBlocked = !!spec.modalBlocked;
@@ -670,6 +676,15 @@ function mountBlueprintEditor(accessor, webview, mountOpts) {
       layout, hide,
       widget,
       getActive() { return active; },
+      isShown() { return visible && wantVisible; },
+      release(key) {
+        if (!active || active.key !== key) return;
+        try { widget.inputPart.flushInputStateToModel(); } catch {}
+        active.bound = false;
+        active = undefined;
+        widget.setModel(void 0);
+        hide();
+      },
       rebindResetNode(key, newEntry) {
         nodeDrafts.delete(key);
         if (!active || active.slot !== "node" || active.key !== key) return;
