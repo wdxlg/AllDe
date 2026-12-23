@@ -841,7 +841,7 @@ export function registerAutomationWorkbench(context,bridge,output){
       `你的上级：${rel.up.map(name).join('、')||'无（直接对用户负责）'} | 下级：${rel.down.map(name).join('、')||'无'} | 伙伴：${rel.peers.map(name).join('、')||'无'}`,
       `团队成员：\n${roster}`,
       rules,
-      opts.judged?'这条群聊消息没有点名任何人，大家会同时各自回复：只说和你岗位相关的部分，简短直接。':'',
+      opts.judged?'这条群聊消息没有点名任何人，大家会同时各自回复：只说和你岗位相关的部分，简短直接；别的成员也在回，不要 @ 他们，除非确实要他接手做事。':'',
       isLeader&&team.rules?`团队规则：\n${team.rules}`:'',
       !dm&&recentHist?`群聊近期记录（全员可见）：\n${recentHist}`:''
     ].filter(Boolean).join('\n\n');
@@ -906,7 +906,8 @@ export function registerAutomationWorkbench(context,bridge,output){
         const coord=opts.coordinatorId||(isLeader?eff.id:'');
         const pk=tid+'|'+ch+'|'+coord;
         const latest=teamLoad(tid);
-        const next=mentioned.filter(x=>x.enabled&&x.kind==='api'&&x.id!==coord&&!(opts.chainRest||[]).includes(x.id)).map(x=>buildCollabSpeakerSpec(tid,ch,x,allMembers,latest,false,false,{coordinatorId:coord,relayDepth:opts.relayDepth||0}));
+        const next=mentioned.filter(x=>x.enabled&&x.kind==='api'&&x.id!==coord&&!(opts.chainRest||[]).includes(x.id)&&!(opts.turnSeen&&opts.turnSeen.has(x.id))).map(x=>buildCollabSpeakerSpec(tid,ch,x,allMembers,latest,false,false,{coordinatorId:coord,relayDepth:opts.relayDepth||0,turnSeen:opts.turnSeen}));
+        if(opts.turnSeen)for(const s of next)opts.turnSeen.add(s.memberId);
         if(next[0])setTeamBusyState(tid,{memberId:next[0].memberId,name:next[0].memberName,channel:ch});
         if(next.length>1)for(const s of next)s.parallel=true;/* collab-parallel-20261224: 同时点名的几位成员并行回复 */
         if(!coord)return [...next,...chainNext()];
@@ -918,7 +919,7 @@ export function registerAutomationWorkbench(context,bridge,output){
         if(!isLeader&&(opts.relayDepth||0)<2){
           const lead=allMembers.find(x=>x.id===coord);
           if(lead&&lead.enabled&&lead.kind==='api')setTeamBusyState(tid,{memberId:lead.id,name:lead.name,channel:ch});
-          if(lead&&lead.enabled&&lead.kind==='api')next.push(buildCollabSpeakerSpec(tid,ch,lead,allMembers,latest,true,false,{coordinatorId:coord,callback:true,relayDepth:(opts.relayDepth||0)+1}));
+          if(lead&&lead.enabled&&lead.kind==='api')next.push(buildCollabSpeakerSpec(tid,ch,lead,allMembers,latest,true,false,{coordinatorId:coord,callback:true,relayDepth:(opts.relayDepth||0)+1,turnSeen:opts.turnSeen}));
         }
         return next;
       }
@@ -1039,13 +1040,13 @@ export function registerAutomationWorkbench(context,bridge,output){
       try{teamLeaseTake(tid,ch);}catch(errLease){return {directMessage:String(errLease?.message||errLease)};}
       const latestTeam=teamLoad(tid);
       const leaderSet=new Set(leaders);
-      const speakers=[],chainRest=[];let chainStarted=false;
+      const speakers=[],chainRest=[],turnSeen=new Set(targets);let chainStarted=false;
       for(const targetId of targets){
         const mem=members.find(x=>x.id===targetId);
         if(!mem)continue;
         if(!mem.enabled){speakers.push({memberId:mem.id,noteMessage:`> ${mem.name} 已停用，未回复。`});continue;}
         if(mem.kind!=='api'){speakers.push({memberId:mem.id,noteMessage:`> ${mem.name} 是外部 MCP 成员，不能直接聊天；可派任务给它。`});continue;}
-        speakers.push(buildCollabSpeakerSpec(tid,ch,mem,members,latestTeam,!dm&&leaderSet.has(mem.id),dm,judged?{judged:true,parallel:true}:{}));
+        speakers.push(buildCollabSpeakerSpec(tid,ch,mem,members,latestTeam,!dm&&leaderSet.has(mem.id),dm,judged?{judged:true,parallel:true,turnSeen}:{turnSeen}));
       }
       if(!speakers.length){teamLeaseDrop(tid);return {directMessage:'当前没有可回复的成员。'};}
       const firstSp=speakers.find(s=>!s.noteMessage);
