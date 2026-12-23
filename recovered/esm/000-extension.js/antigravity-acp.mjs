@@ -152,6 +152,7 @@ export async function refreshAntigravityModels(force = false) {
 class AntigravityModelProvider {
   onDidChangeLanguageModelChatInformation = changeEmitter.event;
   async provideLanguageModelChatInformation() {
+    if (vscodeA.env.remoteName && !findAgy()) return [];
     void refreshAntigravityModels();
     const base = { family: "antigravity", version: "agy", maxInputTokens: 1000000, maxOutputTokens: 65536, capabilities: { toolCalling: true, imageInput: false }, isBYOK: true, isDefault: false, isUserSelectable: true, _alldeProviderGroup: "反重力" };
     const cached = ctxA?.globalState.get(MODELS_KEY)?.models || [];

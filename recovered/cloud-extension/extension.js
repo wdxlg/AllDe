@@ -671,6 +671,7 @@ function activate(context) {
 				const id = activeProfileId();
 				if (profileId && profileId !== id) throw Error('服务器配置已切换，请刷新后重试');
 				const res = await require('./lib/resident-deploy.js').manage(vscode, store, id, action, {
+					context,
 					resolveFastestNodeCfg: (c) => cloudNodeSelector.resolveFastestNodeCfg(c),
 					projectDir,
 					httpsOrigin,

@@ -228,12 +228,12 @@ function prepareSettings() {
 	const desk = path.join(OC_DATA_ROOT, 'user-data', 'User');
 	let cur = null;
 	if (!fs.existsSync(file)) {
-		cur = { 'security.workspace.trust.enabled': false, 'workbench.colorTheme': 'Default Dark Modern', 'allde.bridge.persistentMode': false };
+		cur = { 'security.workspace.trust.enabled': false, 'workbench.colorTheme': 'Dark 2026', 'allde.bridge.persistentMode': false };
 		try { cur = { ...cur, ...readJsonc(path.join(desk, 'settings.json')), 'security.workspace.trust.enabled': false, 'allde.bridge.persistentMode': false }; log('web settings seeded from the desktop user settings'); } catch { }
 		for (const f of ['keybindings.json']) { try { if (!fs.existsSync(path.join(userDir, f))) { fs.copyFileSync(path.join(desk, f), path.join(userDir, f)); } } catch { } }
 	} else { try { cur = readJsonc(file); } catch { log('web settings.json is not valid JSON; required web keys not enforced'); return; } }
 	let changed = !fs.existsSync(file);
-	if (!cur['workbench.colorTheme']) { cur['workbench.colorTheme'] = 'Default Dark Modern'; changed = true; }
+	if (!cur['workbench.colorTheme']) { cur['workbench.colorTheme'] = 'Dark 2026'; changed = true; }
 	if (cur['security.workspace.trust.enabled'] !== false) { cur['security.workspace.trust.enabled'] = false; changed = true; }
 	for (const [k, v] of Object.entries(WEB_REQUIRED)) { if (cur[k] !== v) { cur[k] = v; changed = true; } }
 	if (changed) { fs.writeFileSync(file, JSON.stringify(cur, null, '\t')); }
@@ -848,7 +848,7 @@ const preIndex = new Map(); // remote flag -> { key, html }
 function webviewIndexHtml(file, remote) {
 	const st = fs.statSync(file);
 	const cz = customize.load();
-	const key = st.size + ':' + st.mtimeMs + ':' + cz.hash + ':httpwv2';
+	const key = st.size + ':' + st.mtimeMs + ':' + cz.hash + ':httpwv9';
 	const c = preIndex.get(remote);
 	if (c && c.key === key) { return c.html; }
 	let html = fs.readFileSync(file, 'utf8');
@@ -862,36 +862,66 @@ function webviewIndexHtml(file, remote) {
 		// browsers disable navigator.serviceWorker and crypto.subtle outside secure contexts.
 		// In same-origin /__webview/ mode, bypass SW/crypto.subtle and route vscode-resource URLs
 		// through authenticated same-origin /__wv-res/<scheme>/<authority><path>.
+		// Note: vscode.Uri.toString() encodes '+' in the host as '%2B', so match both '+' and '%2B'.
 		if (SAME_ORIGIN_WEBVIEWS) {
+			const rewriteHelperFn = function __ocRewriteVscodeRes(str, rba) {
+				const s = String(str || '');
+				if (!rba || !s.includes(rba)) return s;
+				const orig = location.origin;
+				const esc = String(rba).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+				const re = new RegExp('https://([a-z0-9-]+)(?:\\+|%2b)([^/\\s"\'<>)]*?)\\.' + esc + '(/[^\\s"\'<>)]*)', 'gi');
+				return s.replace(re, (_, sch, auth, p) => orig + '/__wv-res/' + encodeURIComponent(sch) + '/' + encodeURIComponent(auth || '_') + p);
+			}.toString();
+			const innerRwFn = function __ocInstallWvResHook(rba) {
+				const orig = location.origin;
+				const esc = String(rba || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+				const re = new RegExp('https://([a-z0-9-]+)(?:\\+|%2b)([^/\\s"\'<>)]*?)\\.' + esc + '(/[^\\s"\'<>)]*)', 'gi');
+				const rw = (v) => typeof v === 'string' && v.includes(rba)
+					? v.replace(re, (_, s, a, p) => orig + '/__wv-res/' + encodeURIComponent(s) + '/' + encodeURIComponent(a || '_') + p)
+					: v;
+				const nf = window.fetch && window.fetch.bind(window);
+				if (nf) {
+					window.fetch = (i, o) => nf(typeof i === 'string' ? rw(i) : (i instanceof URL ? rw(i.href) : i), o);
+				}
+				const sa = Element.prototype.setAttribute;
+				Element.prototype.setAttribute = function (n, v) {
+					if (n === 'src' || n === 'href') { v = rw(v); }
+					return sa.call(this, n, v);
+				};
+				for (const [C, p] of [[HTMLScriptElement, 'src'], [HTMLImageElement, 'src'], [HTMLLinkElement, 'href'], [HTMLSourceElement, 'src'], [HTMLMediaElement, 'src'], [HTMLIFrameElement, 'src']]) {
+					const d = Object.getOwnPropertyDescriptor(C.prototype, p);
+					if (d && d.set) {
+						Object.defineProperty(C.prototype, p, { ...d, set(v) { d.set.call(this, rw(v)); } });
+					}
+				}
+			}.toString();
 			body = body.replace(
 				"const disableServiceWorker = searchParams.has('disableServiceWorker');",
-				"const disableServiceWorker = searchParams.has('disableServiceWorker') || !navigator.serviceWorker;"
+				() => "const disableServiceWorker = searchParams.has('disableServiceWorker') || !navigator.serviceWorker;"
 			);
 			body = body.replace(
 				'if (!crypto.subtle) {',
-				"if (!crypto.subtle) { if (location.origin === parentOrigin && location.pathname.startsWith('/__webview/')) { return start(parentOrigin); }"
+				() => "if (!crypto.subtle) { if (location.origin === parentOrigin && location.pathname.startsWith('/__webview/')) { return start(parentOrigin); }"
 			);
 			body = body.replace(
 				'const text = data.contents;',
-				[
+				() => [
 					'const __ocNoSw = !navigator.serviceWorker;',
-					'const __ocRba = searchParams.get(\'vscode-resource-base-authority\') || \'vscode-resource.vscode-cdn.net\';',
-					'const __ocEscRe = (s) => String(s || \'\').replace(/[.*+?^${}()|[\\]\\\\]/g, \'\\\\$&\');',
-					'const __ocResRe = __ocNoSw ? new RegExp(\'https://([a-z0-9-]+)\\\\+([^./\\\\s"\\\'<>)]*)\\\\.\' + __ocEscRe(__ocRba) + \'(/[^\\\\s"\\\'<>)]*)\', \'gi\') : null;',
-					'const __ocRwRes = (str) => __ocResRe ? String(str || \'\').replace(__ocResRe, (_, sch, auth, p) => location.origin + \'/__wv-res/\' + encodeURIComponent(sch) + \'/\' + encodeURIComponent(auth || \'_\') + p) : str;',
-					'const text = __ocNoSw ? __ocRwRes(data.contents) : data.contents;'
+					"const __ocRba = searchParams.get('vscode-resource-base-authority') || 'vscode-resource.vscode-cdn.net';",
+					rewriteHelperFn,
+					'const text = __ocNoSw ? __ocRewriteVscodeRes(data.contents, __ocRba) : data.contents;'
 				].join('\n\t\t\t')
 			);
 			body = body.replace(
 				'defaultScript.textContent = getVsCodeApiScript(options.allowMultipleAPIAcquire, data.state);',
-				'defaultScript.textContent = getVsCodeApiScript(options.allowMultipleAPIAcquire, data.state); if (__ocNoSw) { defaultScript.textContent += \'\\n;(function(){const rba=\'+JSON.stringify(__ocRba)+\',orig=location.origin;const re=new RegExp("https://([a-z0-9-]+)\\\\+([^./\\\\s\\\\"\\\'<>)]*)\\\\."+rba.replace(/[.*+?^${}()|[\\\\]\\\\\\\\]/g,"\\\\\\\\$&")+"(/[^\\\\s\\\\"\\\'<>)]*)","gi");const rw=v=>typeof v==="string"&&v.includes(rba)?v.replace(re,(_,s,a,p)=>orig+"/__wv-res/"+encodeURIComponent(s)+"/"+encodeURIComponent(a||"_")+p):v;const nf=window.fetch&&window.fetch.bind(window);if(nf)window.fetch=(i,o)=>nf(typeof i==="string"?rw(i):(i instanceof URL?rw(i.href):i),o);const sa=Element.prototype.setAttribute;Element.prototype.setAttribute=function(n,v){if(n==="src"||n==="href")v=rw(v);return sa.call(this,n,v);};for(const [C,p] of [[HTMLScriptElement,"src"],[HTMLImageElement,"src"],[HTMLLinkElement,"href"],[HTMLSourceElement,"src"],[HTMLMediaElement,"src"],[HTMLIFrameElement,"src"]]){const d=Object.getOwnPropertyDescriptor(C.prototype,p);if(d&&d.set)Object.defineProperty(C.prototype,p,{...d,set(v){d.set.call(this,rw(v));}});}})();\'; }'
+				() => `defaultScript.textContent = getVsCodeApiScript(options.allowMultipleAPIAcquire, data.state); if (__ocNoSw) { defaultScript.textContent += '\\n;(' + ${JSON.stringify(innerRwFn)} + ')(' + JSON.stringify(__ocRba) + ');'; if (data.cspSource) { const m = /\\bnonce\\s*=\\s*["']([^"']+)["']/i.exec(text); if (m) { defaultScript.setAttribute('nonce', m[1]); } } }`
 			);
 			body = body.replace(
 				"csp.setAttribute('content', newCsp);",
-				"let __ocCsp = newCsp; if (__ocNoSw) { const __ocWild = 'https://*.' + __ocRba; if (__ocCsp.includes(__ocWild)) { __ocCsp = __ocCsp.split(__ocWild).join(__ocWild + ' ' + location.origin); } else if (data.cspSource && __ocCsp.includes(data.cspSource)) { __ocCsp = __ocCsp.split(data.cspSource).join(data.cspSource + ' ' + location.origin); } else { __ocCsp = __ocCsp.replace(/((?:default|script|style|img|font|connect|media)-src\\s+)/gi, '$1' + location.origin + ' '); } } csp.setAttribute('content', __ocCsp);"
+				() => "let __ocCsp = newCsp; if (__ocNoSw) { __ocCsp = __ocCsp.replace(/((?:default|script|style|img|font|connect|media|frame|child|worker)-src\\s+)(?!'none')/gi, '$1' + location.origin + ' '); } csp.setAttribute('content', __ocCsp);"
 			);
 		}
-		if (html.includes(hash(sc[1]))) { html = html.replace(sc[0], sc[0].replace(sc[1], () => body)).replace(hash(sc[1]), hash(body)); }
+		if (html.includes(hash(sc[1]))) { html = html.replace(sc[0], () => sc[0].replace(sc[1], () => body)).replace(hash(sc[1]), () => hash(body)); }
 	}
 	const before = html;
 	html = webviewIndex(html, cz.webviews);
@@ -906,18 +936,27 @@ function serveWebviewResource(req, res, rel) {
 	let dec = safeDecodeUri(rawPath);
 	if (dec === null || dec.includes('\0')) { res.writeHead(400); return res.end('bad path'); }
 	if (process.platform === 'win32' && /^\/[a-zA-Z]:/.test(dec)) { dec = dec.slice(1).replace(/\//g, '\\'); }
-	const filePath = path.resolve(dec);
+	let filePath = path.resolve(dec);
+	try { filePath = fs.realpathSync(filePath); } catch { }
+	const realOrAbs = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
 	const allowedRoots = [
 		APP,
+		SERVER,
 		path.join(HOME, 'extensions'),
 		path.join(HOME, 'local-ext'),
+		path.join(HOME, 'server-ext'),
 		path.join(HOME, 'server'),
+		path.join(HOME, 'server-data', 'data', 'User', 'globalStorage'),
+		path.join(USER_DATA, 'User', 'globalStorage'),
+		path.join(os.homedir(), '.allde', 'media'),
+		path.join(os.homedir(), '.allde', 'images'),
+		os.tmpdir(),
 		folderDefault(),
 		...(FOLDER_FIXED ? [FOLDER_FIXED] : []),
 		...(lastConfig && lastConfig._shim && lastConfig._shim.folder ? [lastConfig._shim.folder] : [])
-	].filter(Boolean);
+	].filter(Boolean).map(realOrAbs);
 	const baseName = path.basename(filePath).toLowerCase();
-	if (baseName === 'web.key' || baseName === 'host.json' || baseName === 'sessions.json' || baseName === 'web-shim.json' || baseName === 'server-token') {
+	if (baseName === 'web.key' || baseName === 'secret.key' || baseName === 'host.json' || baseName === 'sessions.json' || baseName === 'web-shim.json' || baseName === 'server-token' || baseName === 'application.json') {
 		res.writeHead(403); return res.end('forbidden');
 	}
 	if (!allowedRoots.some((r) => within(r, filePath))) {

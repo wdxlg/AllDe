@@ -21,6 +21,7 @@ const {
 	isCnMirrorPreferred
 } = require('./ssh-manager.js');
 const { parseSshEndpointInput, isPlaceholderHost } = require('./profiles.js');
+const { buildResidentEnvSeedDir, buildApplyResidentEnvRemoteUserScript } = require('./resident-sync.js');
 
 const OFFICIAL_DESKTOP_COMMIT = 'a44adf7f53e00964ab890f9f8758a334f1fc15bc'; // VS Code 1.136.1
 const NODE_LTS_VERSION = 'v22.14.0';
@@ -330,7 +331,7 @@ function buildStartAndVerifyResidentSnippet({ restart = true, waitIterations = 6
 	].join('\n');
 }
 
-function buildAssembleAndInstallScript({ base, project, digest, origin, publicHost = '', uploadedPartPath, isDelta = false, skipKitInstall = false, autoStart = true }) {
+function buildAssembleAndInstallScript({ base, project, digest, origin, publicHost = '', uploadedPartPath, uploadedSeedPath = '', seedDigest = '', isDelta = false, skipKitInstall = false, autoStart = true }) {
 	const innerUserScript = skipKitInstall
 		? [
 			'set -eu',
@@ -398,6 +399,14 @@ function buildAssembleAndInstallScript({ base, project, digest, origin, publicHo
 				`run_as_resident /bin/sh -c ${quote(innerUserScript)} -- "$PART_FILE" ${quote(base)} ${quote(project)} ${quote(origin)} ${quote(publicHost)}`,
 				'rm -f "$PART_FILE" 2>/dev/null || true'
 			]),
+		...(uploadedSeedPath && seedDigest
+			? [
+				`SEED_PART=${quote(uploadedSeedPath)}`,
+				'chmod 644 "$SEED_PART" 2>/dev/null || true',
+				`run_as_resident /bin/sh -c ${quote('set -eu\numask 077\n' + buildApplyResidentEnvRemoteUserScript(seedDigest))} -- "$SEED_PART"`,
+				'rm -f "$SEED_PART" 2>/dev/null || true'
+			]
+			: []),
 		'if [ "$(id -u)" -eq 0 ] || [ -n "$SUDO" ]; then',
 		'  if [ -d /opt/allde-cloud/data/server ] && [ ! -d "$R_HOME/.allde-resident/web-shim/server" ]; then',
 		'    $SUDO mkdir -p "$R_HOME/.allde-resident/web-shim/server"',
@@ -544,7 +553,7 @@ async function queryResidentStatus(v, store, id, { resolveFastestNodeCfg = null 
 	return { ...snap, webUrl: pubUrl };
 }
 
-async function manage(v, store, id, action, { resolveFastestNodeCfg = null, projectDir = '', httpsOrigin = '', onLog = () => {} } = {}) {
+async function manage(v, store, id, action, { context = null, resolveFastestNodeCfg = null, projectDir = '', httpsOrigin = '', onLog = () => {} } = {}) {
 	const root = path.resolve(v.env.appRoot, '../..');
 	if (busy.has(id)) throw Error('当前节点正在处理，请稍候');
 	busy.add(id);
@@ -847,6 +856,36 @@ async function manage(v, store, id, action, { resolveFastestNodeCfg = null, proj
 						});
 					}
 
+					let seedDigest = '';
+					let seedPartName = '';
+					try {
+						const seedDir = path.join(tmp, 'env-seed');
+						const seedInfo = await buildResidentEnvSeedDir(seedDir, { vscode: v, context });
+						if (seedInfo.files > 0) {
+							const seedArchive = path.join(tmp, 'env-seed.tgz');
+							await exec(findTarBinary(), ['-czf', 'env-seed.tgz', '-C', 'env-seed', '.'], { cwd: tmp, windowsHide: true, timeout: 120000 });
+							const seedStat = await fs.stat(seedArchive);
+							seedDigest = await sha256File(seedArchive);
+							seedPartName = `.allde-resident-seed-${seedDigest.slice(0, 16)}.tgz.part`;
+							step(`[2/3] 正在同步本机 AllDe 配置、规则、协作、Skills 与主题 (${Math.max(1, Math.round(seedStat.size / 1024))} KB)...`);
+							await transferArchiveWithReconnects({
+								archivePath: seedArchive,
+								archiveSize: seedStat.size,
+								archiveSha256: seedDigest,
+								partName: seedPartName,
+								labelPrefix: '桌面环境配置',
+								cfg: sshCfg,
+								password,
+								targetKind: 'posix',
+								remoteDir: remoteTmpDir,
+								chunkBytes: 1024 * 1024,
+								onProgress: (line) => step(line.trim())
+							});
+						}
+					} catch (seedErr) {
+						onLog(`[提示] 同步桌面端附加配置时跳过部分项：${seedErr && seedErr.message ? seedErr.message : seedErr}`);
+					}
+
 					step(`[3/3] 正在配置并启动常驻服务（账号 ${remoteUser}），开启公网网站直连...`);
 					const instRes = await ssh(
 						buildResidentUserEnvSetup({ ensureDeps: false }) +
@@ -857,6 +896,8 @@ async function manage(v, store, id, action, { resolveFastestNodeCfg = null, proj
 								origin,
 								publicHost,
 								uploadedPartPath: partName ? `${remoteTmpDir}/${partName}` : '',
+								uploadedSeedPath: seedPartName ? `${remoteTmpDir}/${seedPartName}` : '',
+								seedDigest,
 								isDelta,
 								skipKitInstall,
 								autoStart: true

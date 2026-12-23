@@ -1504,6 +1504,40 @@ async function activate(context) {
     vscode22.commands.registerCommand("allde.checkpoints.manage", async () => {
       await bridgeReady;
       return bridge.manageStepCheckpoints?.();
+    }),
+    vscode22.commands.registerCommand("_allde.internal.exportResidentState", async () => {
+      if (vscode22.env.remoteName || process.env.ALLDE_FULL_WEB_MODEL_HOME) return null;
+      const stateKeys = [
+        "allde.providers.v1",
+        "allde.providers.active",
+        "allde.modelGroups.v1",
+        "allde.tools.disabled.v1",
+        "allde.lastChatModel",
+        "allde.arena.autosync.skip.v1"
+      ];
+      const globalState = {};
+      for (const k of stateKeys) {
+        const v = context.globalState.get(k);
+        if (v !== void 0) globalState[k] = v;
+      }
+      const secrets = {};
+      for (const sk of ["allde.apiKey", "allde.providerFingerprintSalt"]) {
+        try {
+          const sv = await context.secrets.get(sk);
+          if (typeof sv === "string" && sv.trim()) secrets[sk] = sv;
+        } catch {}
+      }
+      const providers = Array.isArray(globalState["allde.providers.v1"]) ? globalState["allde.providers.v1"] : [];
+      for (const p of providers) {
+        if (!p || typeof p.id !== "string" || !p.id.trim()) continue;
+        const pk = `allde.provider.${p.id}.apiKey`;
+        try {
+          const pv = await context.secrets.get(pk);
+          if (typeof pv === "string" && pv.trim()) secrets[pk] = pv;
+        } catch {}
+      }
+      const colorTheme = String(vscode22.workspace.getConfiguration("workbench").get("colorTheme") || "").trim();
+      return { globalState, secrets, colorTheme };
     })
   );
   output2.appendLine("[extension] native Chat participant registered: allde.agent");
