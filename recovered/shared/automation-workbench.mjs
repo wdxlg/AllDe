@@ -764,6 +764,9 @@ export function registerAutomationWorkbench(context,bridge,output){
       return '!['+ch.replace(/[\[\]]/g,'')+']('+vscode.Uri.file(file).toString()+')';
     }catch{return '';}
   }
+  // collab-config-20261224: 「AI 自动改对话名」按团队存（settings.aiTitle），没设过时沿用全局设置；起名直接调模型，不受全局开关影响
+  function collabAiTitleOn(team){const v=team?.settings?.aiTitle;return typeof v==='boolean'?v:isAiTitleEnabled();}
+  async function collabGenTitle(modelRef,text){try{const lm=await collabPickLm(modelRef);const clean=String(text||'').replace(/<[^>]+>[\s\S]*?<\/[^>]+>/g,'').trim();if(!lm||!clean)return '';let out=await collabLmShort(lm,'给下面这段团队协作对话起一个简短中文标题（不超过 14 个字，概括核心事项）。只输出标题本身，不要引号、句号或任何解释：\n\n'+clean.slice(0,1600),'',null,18000);out=out.split(/\r?\n/).map(l=>l.trim()).filter(Boolean)[0]||'';return out.replace(/^标题\s*[:：]\s*/,'').replace(/^["'“”‘’《「【*#\s]+|["'“”‘’》」】。．.!！*\s]+$/g,'').trim().slice(0,28);}catch{return '';}}
   // collab-judge-20261224: 「判断回复模型」——没点名的群聊消息先判断谁需要回（无 = 关闭；follow = 每位成员用自己的模型判断；{vendor,id} = 指定模型一次判断全员）
   function collabTalkOrder(team,talk,managed,EF,ET){
     const pos=Object.fromEntries(talk.map(x=>[x.id,teamMemberPos(team,x.id)]));
@@ -794,7 +797,7 @@ export function registerAutomationWorkbench(context,bridge,output){
         try{
           const eff=portsEffective(tid,x,team,members);
           const lm=await collabPickLm(eff.model);if(!lm)return true;
-          const out=await collabLmShort(lm,'你是「'+eff.name+'」（'+(eff.roleName||'成员')+'）。用户在团队群里说：「'+msg+'」。这条需要你回复吗？只回答：是 或 否。',memberRequestOptions(eff).configuration||'',token);
+          const out=await collabLmShort(lm,'你是团队成员「'+eff.name+'」（'+(eff.roleName||'成员')+'）。用户在团队群里对大家说（没有点名）：「'+msg+'」\n群里的打招呼、问候、提问、布置任务，相关成员都应该回复；只有明显和你无关、或者只需要别人回答的事才不回。你要回复吗？只回答：是 或 否。',memberRequestOptions(eff).configuration||'',token);
           return !/^\s*(否|不|no\b)/i.test(out);
         }catch{return true;}
       }));
@@ -803,7 +806,7 @@ export function registerAutomationWorkbench(context,bridge,output){
     const lm=await collabPickLm(judgeCfg);
     if(!lm)return ord.map(x=>x.id);
     try{
-      const out=await collabLmShort(lm,'团队成员：'+ord.map(x=>x.name+'（'+(x.roleName||'成员')+'）').join('、')+'。\n用户在群里说：「'+msg+'」。\n哪些成员需要回复？只输出成员名，用顿号分隔；都不需要就输出「无」。',effort,token);
+      const out=await collabLmShort(lm,'团队成员：'+ord.map(x=>x.name+'（'+(x.roleName||'成员')+'）').join('、')+'。\n用户在团队群里对大家说（没有点名）：「'+msg+'」\n判断哪些成员应该回复：对全体的打招呼、问候、宣布，所有成员都回复；提问或任务，由职责相关的成员回复；拿不准时包含负责人。只输出成员名，用顿号分隔，不要解释。',effort,token);
       if(/^\s*无\s*$/.test(out))return [];
       const hit=ord.filter(x=>out.includes(x.name));
       return hit.length?hit.map(x=>x.id):ord.map(x=>x.id);
@@ -834,7 +837,7 @@ export function registerAutomationWorkbench(context,bridge,output){
       `你的上级：${rel.up.map(name).join('、')||'无（直接对用户负责）'} | 下级：${rel.down.map(name).join('、')||'无'} | 伙伴：${rel.peers.map(name).join('、')||'无'}`,
       `团队成员：\n${roster}`,
       rules,
-      opts.judged?'这条群聊消息没有点名任何人，大家会依次回复：只说和你岗位相关的部分，前面成员说过的不要重复，简短直接。':'',
+      opts.judged?'这条群聊消息没有点名任何人，大家会同时各自回复：只说和你岗位相关的部分，简短直接。':'',
       isLeader&&team.rules?`团队规则：\n${team.rules}`:'',
       !dm&&recentHist?`群聊近期记录（全员可见）：\n${recentHist}`:''
     ].filter(Boolean).join('\n\n');
@@ -861,6 +864,7 @@ export function registerAutomationWorkbench(context,bridge,output){
       memberName:eff.name,
       roleName:eff.roleName||'',
       avatarMd:collabAvatarMd(eff),
+      parallel:!!opts.parallel,
       ownerId:collabNativeOwner(`${tid}|${ch}|${eff.id}`),
       root:wsRoot||void 0,
       readOnly:eff.writeScope==='readonly',
@@ -900,6 +904,7 @@ export function registerAutomationWorkbench(context,bridge,output){
         const latest=teamLoad(tid);
         const next=mentioned.filter(x=>x.enabled&&x.kind==='api'&&x.id!==coord&&!(opts.chainRest||[]).includes(x.id)).map(x=>buildCollabSpeakerSpec(tid,ch,x,allMembers,latest,false,false,{coordinatorId:coord,relayDepth:opts.relayDepth||0}));
         if(next[0])setTeamBusyState(tid,{memberId:next[0].memberId,name:next[0].memberName,channel:ch});
+        if(next.length>1)for(const s of next)s.parallel=true;/* collab-parallel-20261224: 同时点名的几位成员并行回复 */
         if(!coord)return [...next,...chainNext()];
         const pend=collabRelayPending.get(pk)||new Set();
         if(!isLeader)pend.delete(eff.id);
@@ -983,13 +988,13 @@ export function registerAutomationWorkbench(context,bridge,output){
       }
       if(text){
         teamPush(tid,{from:'user',kind:'chat',text,channel:ch,to:dm?[]:targets,native:true});
-        if(ch==='group'&&isAiTitleEnabled()){try{const v0=teamLoad(tid);if(!v0.groupTitle&&(v0.chat||[]).filter(x=>(x.channel||'group')==='group'&&x.from==='user').length===1){const pickM=members.find(x=>x.enabled&&x.kind==='api'&&x.model);void generateCollabAiTitle(pickM?.model,body).then(aiT=>{if(!aiT)return;const v2=teamLoad(tid);if(!v2.groupTitle){v2.groupTitle=aiT;teamSave(tid,v2);postAll();}}).catch(()=>{});}}catch{}}
+        if(ch==='group'&&collabAiTitleOn(teamLoad(tid))){try{const v0=teamLoad(tid);if(!v0.groupTitle&&(v0.chat||[]).filter(x=>(x.channel||'group')==='group'&&x.from==='user').length===1){const pickM=members.find(x=>x.enabled&&x.kind==='api'&&x.model);void collabGenTitle(pickM?.model,body).then(aiT=>{if(!aiT)return;const v2=teamLoad(tid);if(!v2.groupTitle){v2.groupTitle=aiT;teamSave(tid,v2);postAll();}}).catch(()=>{});}}catch{}}
         if(ch.startsWith('t:')){
           try{
             const v=teamLoad(tid),th=(v.threads||[]).find(x=>'t:'+x.id===ch);
             if(th&&!th.title){
               th.title=body.replace(/(^|\s)@\S+/g,' ').replace(/\s+/g,' ').trim().slice(0,28)||'新对话';
-              /* collab-config-20261224: 开了「AI 自动改对话名」就让 AI 起名 */const quickT=th.title;if(isAiTitleEnabled()){const pickM=members.find(x=>x.enabled&&x.kind==='api'&&x.model);void generateCollabAiTitle(pickM?.model,body).then(aiT=>{if(!aiT)return;const v2=teamLoad(tid),t2=(v2.threads||[]).find(x=>'t:'+x.id===ch);if(t2&&(!t2.title||t2.title===quickT)){t2.title=aiT;teamSave(tid,v2);postAll();}}).catch(()=>{});}
+              /* collab-config-20261224: 开了「AI 自动改对话名」就让 AI 起名 */const quickT=th.title;if(collabAiTitleOn(v)){const pickM=members.find(x=>x.enabled&&x.kind==='api'&&x.model);void collabGenTitle(pickM?.model,body).then(aiT=>{if(!aiT)return;const v2=teamLoad(tid),t2=(v2.threads||[]).find(x=>'t:'+x.id===ch);if(t2&&(!t2.title||t2.title===quickT)){t2.title=aiT;teamSave(tid,v2);postAll();}}).catch(()=>{});}
               teamSave(tid,v);
             }
           }catch{}
@@ -1010,7 +1015,7 @@ export function registerAutomationWorkbench(context,bridge,output){
           try{ctx?.stream?.progress?.('成员正在判断要不要回复…');}catch{}
           targets=await collabJudgeTargets(tid,ch,ord,members,curTeam,text,judgeCfg,curTeam.settings?.judgeConfig&&typeof curTeam.settings.judgeConfig==='object'?curTeam.settings.judgeConfig:String(curTeam.settings?.judgeEffort||''),ctx?.token);
           judged=true;
-          if(!targets.length)return {directMessage:'> 成员都看过了，判断这条不需要自己回复。'};
+          if(!targets.length&&ord[0])targets=[ord[0].id];/* 没人被判中时至少让负责人回 */
         }}
         if(!targets.length)targets=talk.filter(x=>!managed.has(x.id)&&curTeam.edges.some(e=>e.type==='manage'&&EF(e)===x.id&&ET(e)!==x.id)).map(x=>x.id);
         if(targets.length)leaders=judged?[]:targets.slice();
@@ -1036,8 +1041,7 @@ export function registerAutomationWorkbench(context,bridge,output){
         if(!mem)continue;
         if(!mem.enabled){speakers.push({memberId:mem.id,noteMessage:`> ${mem.name} 已停用，未回复。`});continue;}
         if(mem.kind!=='api'){speakers.push({memberId:mem.id,noteMessage:`> ${mem.name} 是外部 MCP 成员，不能直接聊天；可派任务给它。`});continue;}
-        if(judged&&chainStarted){chainRest.push(mem.id);continue;}
-        speakers.push(buildCollabSpeakerSpec(tid,ch,mem,members,latestTeam,!dm&&leaderSet.has(mem.id),dm,judged?{judged:true,chainRest}:{}));chainStarted=true;
+        speakers.push(buildCollabSpeakerSpec(tid,ch,mem,members,latestTeam,!dm&&leaderSet.has(mem.id),dm,judged?{judged:true,parallel:true}:{}));
       }
       if(!speakers.length){teamLeaseDrop(tid);return {directMessage:'当前没有可回复的成员。'};}
       const firstSp=speakers.find(s=>!s.noteMessage);
@@ -1087,7 +1091,7 @@ export function registerAutomationWorkbench(context,bridge,output){
   context.subscriptions.push(vscode.commands.registerCommand('allde.collab.config',async(arg)=>{
     const km=String(arg?.key||'').match(/^collab:([^:]+):/);const tid=km?.[1]||selected.collaboration;if(!tid)return null;
     if(arg?.op==='set'){
-      if(arg.name==='aiTitle'){if(isAiTitleEnabled()!==!!arg.value)await toggleAiTitleSetting();}
+      if(arg.name==='aiTitle'){const v=teamLoad(tid);v.settings={...(v.settings&&typeof v.settings==='object'?v.settings:{}),aiTitle:!!arg.value};teamSave(tid,v);postAll();}
       else if(arg.name==='judgeModel'||arg.name==='judgeEffort'||arg.name==='judgeConfig'){
         const v=teamLoad(tid);v.settings={...(v.settings&&typeof v.settings==='object'?v.settings:{})};
         v.settings[arg.name]=arg.name==='judgeModel'
@@ -1099,7 +1103,7 @@ export function registerAutomationWorkbench(context,bridge,output){
     }
     const s=teamLoad(tid).settings||{};
     if(s.judgeModel&&typeof s.judgeModel==='object'){try{await vscode.lm.selectChatModels({vendor:s.judgeModel.vendor});}catch{}}
-    return {aiTitle:isAiTitleEnabled(),judgeModel:s.judgeModel||'',judgeConfig:s.judgeConfig&&typeof s.judgeConfig==='object'?s.judgeConfig:(s.judgeEffort?{reasoningEffort:s.judgeEffort}:{})};
+    return {aiTitle:collabAiTitleOn(teamLoad(tid)),judgeModel:s.judgeModel||'',judgeConfig:s.judgeConfig&&typeof s.judgeConfig==='object'?s.judgeConfig:(s.judgeEffort?{reasoningEffort:s.judgeEffort}:{})};
   }));
   function speaker(m,name,team){if(m.aiPeerIncoming&&m.aiSender)return `来自 AI（非用户本人）· ${m.aiSender.surfaceLabel||'AI'} · ${m.aiSender.name||'AllDe AI'}`;if(m.from==='user')return '用户';if(m.from==='system')return '系统';if(String(m.from).startsWith('ai:'))return `外部 AI ${m.aiName||String(m.from).slice(3)}`;if(String(m.from).startsWith('sub:')){const s=team.subagents.find(x=>'sub:'+x.id===m.from);return `子代理 ${s?.name||'已删除'}`;}return name(m.from);}
   // ---------- canvas-console: 画布控制台（AI 身份/状态/活动/等你），数据只来自真实记录 ----------

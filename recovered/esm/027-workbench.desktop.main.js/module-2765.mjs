@@ -3185,7 +3185,7 @@ function installAllDeChatSessionControls(owner, widget, container, options) {
     };
     const cfgActions = () => {
       const items = [
-        toAction({ id: "allde.collab.cfg.aiTitle", label: "AI 自动改对话名", tooltip: "开：第一条消息后让 AI 给对话起名；关：用第一句话当名字", checked: cfgState.aiTitle, run: () => void setOpt("aiTitle", !cfgState.aiTitle) }),
+        ocMarkAction(toAction({ id: "allde.collab.cfg.aiTitle", label: "AI 自动改对话名", tooltip: "开：第一条消息后让 AI 给对话起名；关：用第一句话当名字", checked: cfgState.aiTitle, run: () => void setOpt("aiTitle", !cfgState.aiTitle) }), { ocSwitch: true }),
         toAction({ id: "allde.collab.cfg.judge", label: "判断回复模型：" + judgeLabel(), tooltip: "无 = 全员依次回复；上级回复 = 交给上级；跟随 = 成员自己判断；选模型 = 用它快速判断谁该回", run: () => void pickJudgeModel() })
       ];
       if (isModel(cfgState.judgeModel)) items.push(toAction({ id: "allde.collab.cfg.judgeConfig", label: "判断思考强度：" + (cfgState.configLabel || "默认"), run: () => void pickJudgeConfig() }));

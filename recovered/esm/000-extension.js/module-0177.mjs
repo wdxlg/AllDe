@@ -6316,6 +6316,76 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           baseStream.markdown((ran > 0 ? "\n\n" : "") + String(sp.noteMessage) + "\n\n");
           continue;
         }
+        // collab-parallel-20261224: 标了 parallel 的相邻成员同时生成；界面按顺序显示（第一位实时流式，其余先缓冲，前一位说完立刻接上）
+        if (sp.parallel) {
+          const batch = [sp];
+          while (queue.length && queue[0]?.parallel && !queue[0].noteMessage && ran + batch.length < maxSpeakers) batch.push(queue.shift());
+          const recs = batch.map(() => ({ live: false, ops: [], answer: "" }));
+          const emit = (i, k, args) => {
+            const rec = recs[i];
+            if (rec.live) { const fn = baseStream[k]; return typeof fn === "function" ? fn.apply(baseStream, args) : void 0; }
+            rec.ops.push([k, args]);
+            return void 0;
+          };
+          const activate = (i) => {
+            const rec = recs[i];
+            if (rec.live) return;
+            rec.live = true;
+            for (const [k, a] of rec.ops) { try { baseStream[k](...a); } catch {} }
+            rec.ops = [];
+          };
+          const mkStream = (i) => new Proxy({}, {
+            get(_, k) {
+              const fn = baseStream[k];
+              if (typeof fn !== "function") return fn;
+              return (...args) => {
+                if (k === "markdown") { const v = args[0]; recs[i].answer += typeof v === "string" ? v : (v?.value ?? ""); }
+                return emit(i, k, args);
+              };
+            },
+            has(_, k) { return k in baseStream; }
+          });
+          batch.forEach((b, i) => {
+            if (ran + i > 0) emit(i, "markdown", ["\n\n---\n\n"]);
+            if (!plan.isDm && b.memberName) emit(i, "markdown", [`${b.avatarMd ? b.avatarMd + " " : ""}**${b.memberName}**${b.roleName ? ` · ${b.roleName}` : ""}\n\n`]);
+          });
+          activate(0);
+          const runs = batch.map(async (b, i) => {
+            const s = mkStream(i);
+            let res, err = "";
+            try {
+              const m = await resolveCollabSpeakerModel(b.modelRef, request.model);
+              const rq = m === request.model ? request : { ...request, model: m };
+              if (rq?.model?.vendor === ANTIGRAVITY_VENDOR) {
+                const cwd = b.effectiveRoot || b.root || await resolveConversationWorkspace(request?.sessionResource) || (globalThis.__ocActiveFolder?.() ?? vscode19.workspace.workspaceFolders?.[0])?.uri.fsPath || process.cwd();
+                res = await runAntigravityTurn({ request: rq, stream: s, token, cwd, persona: typeof b.personaOverride === "string" ? b.personaOverride : "" });
+              } else {
+                res = await runRequest(rq, chatContext, s, token, { updateTicket: ticket, collabTurn: b, rawStream: s });
+              }
+              if (res?.errorDetails?.message) err = String(res.errorDetails.message);
+            } catch (e) {
+              err = e instanceof Error ? e.message : String(e);
+              emit(i, "markdown", [`\n\n> **${b.memberName || "成员"} 回复失败**：${err}\n`]);
+            }
+            return { res, err };
+          });
+          for (let i = 0; i < batch.length; i++) { activate(i); try { await runs[i]; } catch {} }
+          const outs = await Promise.all(runs.map((p) => p.catch((e) => ({ err: String(e) }))));
+          for (let i = 0; i < batch.length; i++) {
+            const b = batch[i], o = outs[i] || {};
+            if (o.err) lastError = o.err;
+            if (o.res?.metadata?.[ALLDE_TURN_USAGE_METADATA_KEY]) usages.push(o.res.metadata[ALLDE_TURN_USAGE_METADATA_KEY]);
+            if (o.res) lastResult = o.res;
+            ran += 1;
+            try {
+              const nextSpeakers = await b.onFinish?.({ answer: recs[i].answer.trim(), error: o.err || "", canceled: token.isCancellationRequested, result: o.res });
+              if (Array.isArray(nextSpeakers)) for (const nxt of nextSpeakers) if (nxt && !queue.some((q) => q.memberId === nxt.memberId)) queue.push(nxt);
+            } catch (errFin) {
+              output2.appendLine(`[collab] speaker onFinish failed: ${errFin instanceof Error ? errFin.message : String(errFin)}`);
+            }
+          }
+          continue;
+        }
         const speakerModel = await resolveCollabSpeakerModel(sp.modelRef, request.model);
         const speakerRequest = speakerModel === request.model ? request : { ...request, model: speakerModel };
         if (ran > 0) baseStream.markdown("\n\n---\n\n");
