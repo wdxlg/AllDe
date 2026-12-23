@@ -1885,7 +1885,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     if(busy&&busy.memberId===m.id&&busy.subId)return{k:'working',t:'子代理工作中'};
     const task=(data.tasks||[]).find(t=>t.status==='running'&&taskOwnedBy(t.id,m));if(task)return{k:'working',t:'执行：'+(task.title||'任务')};
     if(subsOf(m.id).some(x=>x.status==='running'||x.status==='queued'))return{k:'working',t:'子代理工作中'};
-    if((data.tasks||[]).some(t=>t.status==='blocked'&&taskOwnedBy(t.id,m)))return{k:'blocked',t:'受阻，等你处理'};
+    {const bt=(data.tasks||[]).find(t=>t.status==='blocked'&&taskOwnedBy(t.id,m));if(bt)return{k:'blocked',t:'任务「'+String(bt.title||'任务').slice(0,16)+'」受阻'};}
     return{k:'idle',t:'空闲'};}
   function withDot(av,ch){const w=el('span',null,'tc-av-wrap');w.append(av);if(ch.startsWith('dm:')){const m=dmMembers().find(x=>'dm:'+x.id===ch)||members().find(x=>'dm:'+x.id===ch);if(m){const st=memberState(m);const d=el('i',null,'tc-sdot s-'+st.k);d.title=st.t;w.append(d);}}else{const b=data?.team?.busy;if(b&&!b.subId&&b.channel===ch)w.append(el('i',null,'tc-sdot s-speaking'));}return w;}
   // 群聊顶部成员头像：点击固定 @谁（支持多选，再点取消）；右键菜单可打开私聊

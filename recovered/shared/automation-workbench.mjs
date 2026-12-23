@@ -386,13 +386,8 @@ export function registerAutomationWorkbench(context,bridge,output){
     clearTimeout(collabMirrorTimers.get(k));
     collabMirrorTimers.set(k,setTimeout(()=>{collabMirrorTimers.delete(k);void collabMirrorFlush(id,ch);},ms));
   }
-  function collabMirrorBusy(id,ch){
-    const b=teamBusy.get(id);
-    if(b&&String(b.channel||'group')===ch)return true;
-    if(teamCancel.get(id))return true;
-    try{const st=ensureCollabConvAct(id,ch).status;if(st===COLLAB_ST_IN_PROGRESS||st===COLLAB_ST_NEEDS_INPUT)return true;}catch{}
-    return false;
-  }
+  const collabNativeActive=new Set();
+  function collabMirrorBusy(id,ch){return collabNativeActive.has(id+'|'+ch);}
   async function collabMirrorFlush(id,ch){
     const k=id+'|'+ch;
     if(!collabMirrorQ.get(k)?.length)return;
@@ -1052,10 +1047,12 @@ export function registerAutomationWorkbench(context,bridge,output){
       const firstSp=speakers.find(s=>!s.noteMessage);
       if(firstSp)setTeamBusyState(tid,{memberId:firstSp.memberId,name:firstSp.memberName,channel:ch});
       postAll();
+      collabNativeActive.add(tid+'|'+ch);
       return {
         isDm:dm,
         speakers,
         onTurnComplete:async({canceled})=>{
+          collabNativeActive.delete(tid+'|'+ch);collabMirrorSchedule(tid,ch,300);
           teamLeaseDrop(tid);
           clearTeamBusyState(tid,!!canceled);
           collabMirrorSchedule(tid,ch,300);
