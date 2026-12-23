@@ -451,10 +451,13 @@ function mountBlueprintEditor(accessor, webview, mountOpts) {
       }
       const slot = host.dataset.slot || "";
       if (width !== lastFitW || height !== lastFitH || active !== lastFitDraft || slot !== lastFitSlot) {
+        // slot-resize-fast-20261224: 同一会话只是宽度变了（拖动分隔条）只重新 layout，不再整表重渲染，拖动才能跟手；
+        // 换会话/换槽位、高度变化或从 0 尺寸恢复时仍按 86bdd782 整表重渲染，避免列表折叠、输入框置顶
+        const sizeOnly = active === lastFitDraft && slot === lastFitSlot && lastFitW > 0 && lastFitH > 0 && height === lastFitH;
         lastFitW = width; lastFitH = height; lastFitDraft = active; lastFitSlot = slot;
         widget.setInputPartMaxHeightOverride(slot === "node" ? void 0 : Math.max(height, 260) + MIN_LIST_HEIGHT);
         widget.layout(height, width);
-        if (slot === "node") {
+        if (slot === "node" && !sizeOnly) {
           widget.onDidChangeItems?.(true);
           widget.layout(height, width);
         }
