@@ -845,6 +845,32 @@ test("Chat, Blueprint, and Collaboration share one native ChatWidget host and tu
   assert.match(collabCss, /#page-chat \.tc-chat-slot\s*\{/, "collaboration-native.css must style .tc-chat-slot");
   assert.match(collabCss, /#page-chat \.tc-schip\.is-pinned\s*\{/, "collaboration-native.css must style pinned @ member chips");
   assert.doesNotMatch(collabCss, /\.tc-steps-disclosure\s*\{|\.tc-msg-footer\s*\{|\.tc-usage-popover\s*\{/, "collaboration-native.css must delete obsolete fake-chat CSS");
+
+  // 6. Surface differentiation: Collaboration hides employee-owned ChatWidget controls (model picker, subagent picker, persona chip, single-model quota badge, fork-to-blueprint)
+  const wbModelAct = read("recovered/esm/027-workbench.desktop.main.js/module-2062.mjs");
+  const wbSubAct = read("recovered/esm/027-workbench.desktop.main.js/module-2203.mjs");
+  const wbForkAct = read("recovered/esm/027-workbench.desktop.main.js/module-2212.mjs");
+  const wbSessCtrl = read("recovered/esm/027-workbench.desktop.main.js/module-2765.mjs");
+  const bpJs = read("recovered/standalone/resources/app/extensions/allde/media/task-workbench/blueprint.js");
+  assert.match(wbModelAct, /ContextKeyExpr\.has\("alldeInCollabChat"\)\.negate\(\)/, "OpenModelPickerAction must hide model picker & config inside alldeInCollabChat");
+  assert.match(wbSubAct, /ContextKeyExpr\.has\("alldeInCollabChat"\)\.negate\(\)/, "OcSubagentOptionsAction must hide subagent picker inside alldeInCollabChat");
+  assert.match(wbForkAct, /ContextKeyExpr\.has\("alldeInCollabChat"\)\.negate\(\)/, "ForkToBlueprintAction must hide inside alldeInCollabChat");
+  assert.match(wbSessCtrl, /const hidePersona = !!options\?\.hidePersona;/, "installAllDeChatSessionControls must support options.hidePersona");
+  assert.match(wbHost, /installAllDeChatSessionControls\(owner, widget, host, \{ hidePersona: isCollabPanel \}\)/, "module-2565 must hide persona chip in collaboration ChatWidget");
+  assert.match(wbHost, /\.allde-collab-chat-host \.allde-quota-chip\s*\{\s*display:\s*none !important;/, "module-2565 must hide single-model quota badge in collaboration ChatWidget");
+  assert.match(extTurn, /const last = globalThis\.__ocLastChatModel;/, "resolveCollabSpeakerModel must resolve allde-follow-chat from Main Chat's last active model");
+
+  // 7. Layering: webview hover tooltips (.ad-wv-tip) & popups cut out cleanly over native ChatWidget in both Collaboration & Blueprint
+  assert.match(collabJs, /\.ad-wv-tip\.is-visible/, "collaboration.js collectSlotCutouts must include .ad-wv-tip.is-visible");
+  assert.match(collabJs, /const tipAttrObs=new MutationObserver\(/, "collaboration.js must observe .ad-wv-tip visibility & position mutations");
+  assert.match(bpJs, /\.ad-wv-tip\.is-visible/, "blueprint.js collectOverlayCutouts must include .ad-wv-tip.is-visible");
+  assert.match(bpJs, /const tipAttrObs = new MutationObserver\(/, "blueprint.js must observe .ad-wv-tip visibility & position mutations");
+
+  // 8. Concise DM header: hide #tc-status pill in DM/subagent and show status dot on DM avatar + concise role/state subtitle
+  assert.match(collabJs, /if\(!isGroupCh\(channel\)\)\{\s*const key=channel\+'#hidden';/, "drawStatus must hide #tc-status bar in DM and subagent channels");
+  assert.match(collabJs, /\$\('tc-chat-avatar'\)\.replaceChildren\(dmId\?withDot\(headAv,channel\):headAv\);/, "drawChatHead must attach live status dot to DM avatar");
+  assert.match(collabJs, /\$\('tc-chat-sub'\)\.textContent=`\$\{roleName\(m\.roleId\)\} · \$\{st\.t\}`;/, "drawChatHead must render concise DM subtitle without verbose model path");
+  assert.match(collabCss, /#page-chat \.tc-chat-head #tc-chat-avatar \.tc-av-wrap\s*\{/, "collaboration-native.css must position status dot on DM header avatar");
 });
 
 test("MCP tunnel proxy node table keeps vertical scrolling enabled in both workbench and sessions CSS", () => {

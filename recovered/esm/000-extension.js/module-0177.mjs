@@ -5196,7 +5196,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         deepSeek: effectiveRuntimeModel.deepSeek,
         imageInput: effectiveRuntimeModel.imageInput,
         thinking: effectiveRuntimeModel.thinking,
-        reasoningEffort: surfaceTurn?.modelConfig?.reasoningEffort || effectiveRuntimeModel.reasoningEffort,
+        reasoningEffort: effectiveRuntimeModel.reasoningEffort,
         serviceTier: effectiveRuntimeModel.codex ? effectiveRuntimeModel.serviceTier : effectiveRuntimeModel.ocExtraServiceTier,
         ...ocParamRunFields(effectiveRuntimeModel), // model-param-config-20261208
         ...(ocDutyLiveEntry && effectiveRuntimeModel.providerKey === "oc-duty" && /^http:\/\/127\.0\.0\.1:\d+\/v1\/?$/.test(effectiveRuntimeModel.baseUrl) ? {
@@ -5551,7 +5551,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           const ocMarked = globalThis.__alldeModelGroupMark?.failed(ocKey, ocReason, error2);
           ocTried.add(ocKey);
           if (!ocMarked || ocGroupOutputStarted || branchPlan?.kind === "merge") throw error2;
-          const ocNext = await (selectedProvider ?? modelProviders.allde)?.resolveRuntimeModel(selectedProviderModelId, request?.modelConfiguration, { exclude: ocTried });
+          const ocNext = await (selectedProvider ?? modelProviders.allde)?.resolveRuntimeModel(selectedProviderModelId, effectiveModelConfiguration, { exclude: ocTried });
           if (ocNext?.groupAllCooling && ocNext.groupExhaustedMessage) throw Object.assign(new Error(ocNext.groupExhaustedMessage), { cause: error2 });
           if (!ocNext?.groupMemberKey || ocTried.has(ocNext.groupMemberKey)) throw error2;
           output2.appendLine(`[native-chat] model group member ${ocKey} exhausted (${ocMarked.kind}: ${ocReason.slice(0, 200)}); switching to ${ocNext.groupMemberKey}`);
@@ -6255,6 +6255,14 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
   };
   const resolveCollabSpeakerModel = async (modelRef, fallbackModel) => {
     if (!modelRef || typeof modelRef !== "object" || !modelRef.vendor || modelRef.vendor === "allde-follow-chat") {
+      const last = globalThis.__ocLastChatModel;
+      if (last && typeof last.vendor === "string" && last.vendor && last.vendor !== "allde-follow-chat" && typeof last.id === "string" && last.id) {
+        try {
+          const list = await vscode19.lm.selectChatModels({ vendor: last.vendor });
+          const hit = list.find((m) => m.id === last.id);
+          if (hit) return hit;
+        } catch {}
+      }
       return fallbackModel;
     }
     try {

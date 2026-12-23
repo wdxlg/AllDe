@@ -308,7 +308,7 @@ var OpenModelPickerAction = class _OpenModelPickerAction extends Action2 {
       keybinding: {
         primary: 2048 /* CtrlCmd */ | 512 /* Alt */ | 89 /* Period */,
         weight: 200 /* WorkbenchContrib */,
-        when: ChatContextKeys.inChatInput
+        when: ContextKeyExpr.and(ChatContextKeys.inChatInput, ContextKeyExpr.has("alldeInCollabChat").negate())
       },
       precondition: ChatContextKeys.enabled,
       menu: {
@@ -316,6 +316,8 @@ var OpenModelPickerAction = class _OpenModelPickerAction extends Action2 {
         order: 3,
         group: "navigation",
         when: ContextKeyExpr.and(
+          // Collaboration employees define their own model & model config on the member card.
+          ContextKeyExpr.has("alldeInCollabChat").negate(),
           // Hide the model picker while a delegation (continue in) target is pending
           ChatContextKeys.hasPendingDelegationTarget.negate(),
           ContextKeyExpr.or(

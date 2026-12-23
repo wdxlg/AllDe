@@ -3051,8 +3051,9 @@ function createOpenCodeEditorOverflowDomNode(owner, parent) {
     return void 0;
   }
 }
-function installAllDeChatSessionControls(owner, widget, container) {
+function installAllDeChatSessionControls(owner, widget, container, options) {
   if (!owner || !widget || !container) return void 0;
+  const hidePersona = !!options?.hidePersona;
   const services = owner.instantiationService.invokeFunction((accessor) => {
     let agentSessionsService, chatWidgetService, logService;
     try { agentSessionsService = accessor.get(IAgentSessionsService); } catch {}
@@ -3100,14 +3101,16 @@ function installAllDeChatSessionControls(owner, widget, container) {
   const ocOpenPerm = (e) => { EventHelper.stop(e, true); ctrl.ocShowPermissionMenu(ocPerm); };
   owner._register(addDisposableListener(ocPerm, EventType.CLICK, ocOpenPerm));
   owner._register(addDisposableListener(ocPerm, EventType.KEY_DOWN, (e) => { if (e.key === "Enter" || e.key === " ") ocOpenPerm(e); }));
-  const ocPersona = ctrl.ocPersonaButton = $("a.oc-sessions-permission.oc-sessions-persona");
-  ocPersona.setAttribute("role", "button");
-  ocPersona.setAttribute("aria-haspopup", "menu");
-  ocPersona.tabIndex = 0;
-  const ocPersonaOpen = (e) => { EventHelper.stop(e, true); void ctrl.ocShowPersonaMenu(ocPersona); };
-  owner._register(addDisposableListener(ocPersona, EventType.CLICK, ocPersonaOpen));
-  owner._register(addDisposableListener(ocPersona, EventType.KEY_DOWN, (e) => { if (e.key === "Enter" || e.key === " ") ocPersonaOpen(e); }));
-  owner._register(addDisposableListener(ocPersona, EventType.MOUSE_ENTER, () => ctrl.ocRefreshPersonaUi()));
+  if (!hidePersona) {
+    const ocPersona = ctrl.ocPersonaButton = $("a.oc-sessions-permission.oc-sessions-persona");
+    ocPersona.setAttribute("role", "button");
+    ocPersona.setAttribute("aria-haspopup", "menu");
+    ocPersona.tabIndex = 0;
+    const ocPersonaOpen = (e) => { EventHelper.stop(e, true); void ctrl.ocShowPersonaMenu(ocPersona); };
+    owner._register(addDisposableListener(ocPersona, EventType.CLICK, ocPersonaOpen));
+    owner._register(addDisposableListener(ocPersona, EventType.KEY_DOWN, (e) => { if (e.key === "Enter" || e.key === " ") ocPersonaOpen(e); }));
+    owner._register(addDisposableListener(ocPersona, EventType.MOUSE_ENTER, () => ctrl.ocRefreshPersonaUi()));
+  }
   const ocChip = ctrl.ocWorkspaceChip = $("a.oc-session-workspace-chip");
   ocChip.setAttribute("role", "button");
   ocChip.setAttribute("aria-haspopup", "menu");
@@ -3116,7 +3119,7 @@ function installAllDeChatSessionControls(owner, widget, container) {
   owner._register(addDisposableListener(ocChip, EventType.CLICK, ocPick));
   owner._register(addDisposableListener(ocChip, EventType.KEY_DOWN, (e) => { if (e.key === "Enter" || e.key === " ") ocPick(e); }));
   ctrl.ocRefreshWorkspaceUi(true);
-  void ctrl.ocLoadPersonaState(10);
+  if (!hidePersona) void ctrl.ocLoadPersonaState(10);
   ctrl.ocScheduleSessionCfgMigration(0);
   owner._register(services.configurationService.onDidChangeConfiguration((e) => {
     if (e.affectsConfiguration(OC_PERMISSION_MODE_SETTING) || e.affectsConfiguration(OC_MCP_PERMISSIONS_SETTING) || e.affectsConfiguration(OC_CATEGORY_PERMISSIONS_SETTING) || e.affectsConfiguration(OC_TOOL_PERMISSIONS_SETTING) || e.affectsConfiguration(OC_SANDBOX_SETTING) || e.affectsConfiguration(OC_FILE_SCOPE_SETTING) || e.affectsConfiguration(OC_CTXEDIT_SETTING)) {

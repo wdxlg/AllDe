@@ -1323,11 +1323,12 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       const err=el('div','','tc-morepanel-err');
       const acts=el('div',null,'tc-num-modal-acts'),cancel=el('button','取消','tc-ghost'),ok=el('button','确定','tc-primary');cancel.type='button';ok.type='button';
       acts.append(cancel,ok);card.append(head,dEl,inp,err,acts);host.append(card);
-      const finish=v=>{host.hidden=true;host.replaceChildren();host.onclick=null;resolve(v);};
+      const finish=v=>{host.hidden=true;host.replaceChildren();host.onclick=null;syncChatSlot(true);resolve(v);};
       const submit=()=>{const raw=inp.value.trim();if(!raw){finish(emptyValue);return;}const n=Number(raw);if(!Number.isSafeInteger(n)||n<min||n>max){err.textContent=`请输入 ${min}–${max} 之间的整数`;return;}finish(n);};
       cancel.onclick=()=>finish(undefined);ok.onclick=submit;
       host.onclick=e=>{if(e.target===host)finish(undefined);};
       inp.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter'){e.preventDefault();submit();}else if(e.key==='Escape'){e.preventDefault();finish(undefined);}};
+      syncChatSlot(true);
       setTimeout(()=>{inp.focus();inp.select();},0);
     });
   }
@@ -1791,10 +1792,19 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     const dmId=channel.startsWith('dm:')?channel.slice(3):null,m=dmId?(dmMembers().find(x=>x.id===dmId)||members().find(x=>x.id===baseOf(dmId))):null;
     if(!standalone&&dmId&&!m){channel='group';remember();}
     const dmName=dmId?(m?.name||agentOf(dmId)?.name||memberName(dmId)):null;
-    $('tc-chat-avatar').replaceChildren(avatar(dmId?(m?.id||dmId):'group'));
+    const headAv=avatar(dmId?(m?.id||dmId):'group');
+    $('tc-chat-avatar').replaceChildren(dmId?withDot(headAv,channel):headAv);
     $('tc-chat-name').textContent=dmId?dmName:(channel.startsWith('t:')&&!threadOf(channel)&&standalone?(standalone.title||'对话'):convTitle(channel));
-    if(m){$('tc-chat-sub').hidden=false;$('tc-chat-sub').textContent=`私聊 · ${roleName(m.roleId)} · ${shortModel(m)}`;$('tc-chat-sub').title='私聊对话';}
-    else{$('tc-chat-sub').hidden=true;$('tc-chat-sub').textContent='';$('tc-chat-sub').removeAttribute('title');}
+    if(m){
+      const st=memberState(m);
+      $('tc-chat-sub').hidden=false;
+      $('tc-chat-sub').textContent=`${roleName(m.roleId)} · ${st.t}`;
+      $('tc-chat-sub').title=`私聊 · ${roleName(m.roleId)} · ${shortModel(m)}\n状态：${st.t}`;
+    } else {
+      $('tc-chat-sub').hidden=true;
+      $('tc-chat-sub').textContent='';
+      $('tc-chat-sub').removeAttribute('title');
+    }
   }
   let tcMenuRoot=null;
   function tcMenuClose(){if(!tcMenuRoot)return;const r=tcMenuRoot;tcMenuRoot=null;r.close();}
@@ -1890,35 +1900,38 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   }
   let lastStatusKey='';
   function drawStatus(){let bar=$('tc-status');if(!bar){bar=el('div',null,'tc-status');bar.id='tc-status';const head=document.querySelector('#page-chat .tc-chat-head');if(head)head.insertBefore(bar,$('tc-rules')||$('tc-clear')||null);}
-    const dm=channel.startsWith('dm:'),sub=isSubCh(channel),list=sub?[]:dm?dmMembers().filter(m=>'dm:'+m.id===channel):agents().filter(a=>a.nodeId).map(a=>({...members().find(m=>m.id===a.memberId),id:a.id,memberId:a.memberId,name:a.name})).filter(m=>m.kind);
-    const pinnedSet=!dm&&!sub?getPinnedSet(channel):new Set();
+    // 顶部成员状态条仅用于群聊多选固定 @ 成员；私聊和子代理对话头部本身已展示头像与状态，不再重复堆叠胶囊
+    if(!isGroupCh(channel)){
+      const key=channel+'#hidden';
+      if(key===lastStatusKey)return;
+      lastStatusKey=key;
+      bar.replaceChildren();
+      bar.hidden=true;
+      return;
+    }
+    const list=agents().filter(a=>a.nodeId).map(a=>({...members().find(m=>m.id===a.memberId),id:a.id,memberId:a.memberId,name:a.name})).filter(m=>m.kind);
+    const pinnedSet=getPinnedSet(channel);
     const key=channel+'#'+[...pinnedSet].sort().join(',')+'#'+list.map(m=>{const st=memberState(m);return m.id+m.name+st.k+st.t;}).join('|');
     if(key===lastStatusKey)return;lastStatusKey=key;bar.replaceChildren();bar.hidden=!list.length;
     for(const m of list){
-      const st=memberState(m),pinned=!dm&&!sub&&pinnedSet.has(m.id);
+      const st=memberState(m),pinned=pinnedSet.has(m.id);
       const chip=el('button',null,'tc-schip s-'+st.k+(pinned?' is-pinned':''));
       chip.type='button';
-      if(!dm&&!sub){
-        chip.setAttribute('aria-pressed',String(pinned));
-        chip.title=(pinned?`已固定 @${m.name} 回复（再点取消）`:`点击固定 @${m.name} 回复（可多选；全员可见）`)+`\n状态：${st.t} · 右键可打开私聊`;
-      }else{
-        chip.title=m.name+'：'+st.t;
-      }
+      chip.setAttribute('aria-pressed',String(pinned));
+      chip.title=(pinned?`已固定 @${m.name} 回复（再点取消）`:`点击固定 @${m.name} 回复（可多选；全员可见）`)+`\n状态：${st.t} · 右键可打开私聊`;
       const w=el('span',null,'tc-av-wrap');w.append(avatar(m.id));w.append(el('i',null,'tc-sdot s-'+st.k));
       chip.append(w);
       if(pinned)chip.append(el('span','@','tc-schip-at'));
       chip.append(el('span',m.name,'tc-schip-name'),el('span',st.t,'tc-schip-state'));
-      if(!dm&&!sub){
-        chip.onclick=e=>{e.stopPropagation();togglePinTarget(m.id);};
-        chip.oncontextmenu=e=>{
-          e.preventDefault();e.stopPropagation();
-          tcMenu(chip,[
-            {label:pinned?`取消固定 @${m.name}`:`固定 @${m.name} 回复`,run:()=>togglePinTarget(m.id)},
-            '-',
-            {label:`打开与 ${m.name} 的私聊`,disabled:m.kind!=='api',run:()=>openChat('dm:'+m.id)}
-          ],{above:false,x:e.clientX,y:e.clientY});
-        };
-      }
+      chip.onclick=e=>{e.stopPropagation();togglePinTarget(m.id);};
+      chip.oncontextmenu=e=>{
+        e.preventDefault();e.stopPropagation();
+        tcMenu(chip,[
+          {label:pinned?`取消固定 @${m.name}`:`固定 @${m.name} 回复`,run:()=>togglePinTarget(m.id)},
+          '-',
+          {label:`打开与 ${m.name} 的私聊`,disabled:m.kind!=='api',run:()=>openChat('dm:'+m.id)}
+        ],{above:false,x:e.clientX,y:e.clientY});
+      };
       bar.append(chip);
     }
   }
@@ -1931,11 +1944,11 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   function collectSlotCutouts(slotRect){
     const out=[];
     if(!slotRect.width||!slotRect.height)return out;
-    const overlays=document.querySelectorAll('.tc-menu,.tc-teampop,.tc-modal-backdrop:not([hidden]),#tc-rules-box:not([hidden]),dialog[open],:popover-open,.tc-cmenu,.tc-wpop');
+    const overlays=document.querySelectorAll('.tc-menu,.tc-teampop,.tc-modal-backdrop:not([hidden]),#tc-rules-box:not([hidden]),dialog[open],:popover-open:not(.ad-wv-tip),.ad-wv-tip.is-visible,.tc-cmenu,.tc-wpop');
     for(const ov of overlays){
       const b=ov.getBoundingClientRect?.();
       if(!b||!b.width||!b.height)continue;
-      const pad=2;
+      const pad=ov.classList?.contains('ad-wv-tip')?8:2;
       const x1=Math.max(slotRect.left,b.left-pad),y1=Math.max(slotRect.top,b.top-pad);
       const x2=Math.min(slotRect.right,b.right+pad),y2=Math.min(slotRect.bottom,b.bottom+pad);
       if(x2>x1&&y2>y1){
@@ -2017,6 +2030,34 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   const slotObserver=new ResizeObserver(()=>syncChatSlot());
   for(const node of [$('tc-chat-slot'),$('page-chat'),document.querySelector('#page-chat .tc-chat')])if(node)slotObserver.observe(node);
   window.addEventListener('resize',()=>syncChatSlot());
+  // 监听 webview 悬停提示 (.ad-wv-tip) 与弹出层变化，实时为原生 ChatWidget 槽位抠洞，避免遮挡提示和菜单
+  {
+    const watchedTips=new WeakSet();
+    const tipAttrObs=new MutationObserver(()=>{if(page==='chat')syncChatSlot(true);});
+    const watchTip=node=>{
+      if(!node||node.nodeType!==1||!node.classList?.contains('ad-wv-tip')||watchedTips.has(node))return;
+      watchedTips.add(node);
+      tipAttrObs.observe(node,{attributes:true,attributeFilter:['class','style']});
+      if(page==='chat'&&node.classList.contains('is-visible'))syncChatSlot(true);
+    };
+    for(const existing of document.querySelectorAll('.ad-wv-tip'))watchTip(existing);
+    const bodyOverlayObs=new MutationObserver(records=>{
+      let dirty=false;
+      for(const rec of records){
+        for(const n of rec.addedNodes){
+          if(n?.nodeType!==1)continue;
+          if(n.classList?.contains('ad-wv-tip')){watchTip(n);dirty=true;}
+          else if(n.matches?.('.tc-menu,.tc-teampop,.tc-cmenu,.tc-wpop,.tc-crop,dialog'))dirty=true;
+        }
+        for(const n of rec.removedNodes){
+          if(n?.nodeType!==1)continue;
+          if(n.matches?.('.ad-wv-tip,.tc-menu,.tc-teampop,.tc-cmenu,.tc-wpop,.tc-crop,dialog'))dirty=true;
+        }
+      }
+      if(dirty&&page==='chat')syncChatSlot(true);
+    });
+    if(document.body)bodyOverlayObs.observe(document.body,{childList:true});
+  }
   function drawChatPage(){
     if(!data||page!=='chat'){syncChatSlot(true);return;}
     if(!standalone){
@@ -2072,7 +2113,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   $('workspace').onchange=()=>{const v=$('workspace').value;if(v==='__tc_new'||v==='__tc_set'){$('workspace').value=data.workspaceId;closeTeamPop();if(v==='__tc_new')act('teamCreate',{},$('workspace')).catch(()=>{});else{drawTeamPop();teamPop?.querySelector('input')?.focus();}return;}if(v&&v!==data.workspaceId){closeTeamPop();act('selectWorkspace',{workspaceId:v}).catch(()=>{$('workspace').value=data.workspaceId;});}};
   $('add-workspace').onclick=()=>{closeTeamPop();act('teamCreate',{},$('add-workspace')).catch(()=>{});};
   var teamPop=null,teamDelArm=false;
-  function closeTeamPop(){if(teamPop){teamPop.remove();teamPop=null;}teamDelArm=false;$('tc-team-gear')?.setAttribute('aria-expanded','false');}
+  function closeTeamPop(){if(teamPop){teamPop.remove();teamPop=null;syncChatSlot(true);}teamDelArm=false;$('tc-team-gear')?.setAttribute('aria-expanded','false');}
   function drawTeamPop(){const cur=curTeam();if(!cur){closeTeamPop();return;}const old=teamPop?.querySelector('input'),keep=old&&document.activeElement===old?old.value:null;
     const pop=teamPop||el('div',null,'tc-teampop');pop.replaceChildren();pop.setAttribute('role','dialog');pop.setAttribute('aria-label','团队设置');
     pop.append(el('div','团队设置','tc-teampop-head'));
@@ -2085,7 +2126,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     pop.append(rootRow);}pop.append(el('div','工作区在每个对话的输入框下方单独选。','tc-teampop-note'));
     const foot=el('div',null,'tc-teampop-foot');const del=el('button',teamList().length<2?'删除团队（至少留一个）':'删除团队','tc-ghost tc-danger');del.type='button';del.disabled=teamList().length<2;del.onclick=()=>{closeTeamPop();act('teamRemove',{teamId:cur.id}).catch(()=>{});};
     const nb=el('button','＋ 新建团队','tc-ghost');nb.type='button';nb.onclick=()=>{closeTeamPop();act('teamCreate',{},nb).catch(()=>{});};foot.append(nb,el('span',null,'tc-grow'),del);pop.append(foot);
-    if(!teamPop){teamPop=pop;document.body.append(pop);const g=($('workspace')||$('tc-team-gear')).getBoundingClientRect();pop.style.top=Math.round(g.bottom+6)+'px';pop.style.left=Math.max(8,Math.round(Math.min(g.left-8,window.innerWidth-pop.offsetWidth-8)))+'px';}
+    if(!teamPop){teamPop=pop;document.body.append(pop);const g=($('workspace')||$('tc-team-gear')).getBoundingClientRect();pop.style.top=Math.round(g.bottom+6)+'px';pop.style.left=Math.max(8,Math.round(Math.min(g.left-8,window.innerWidth-pop.offsetWidth-8)))+'px';syncChatSlot(true);}
     if(keep!==null){inp.focus();}}
   {const add=$('add-workspace');if(add){add.title='新建团队';add.setAttribute('aria-label','新建团队');
      if(false&&!$('tc-team-gear')){const g=el('button',null,'tc-icon-btn tc-team-gear');g.id='tc-team-gear';g.type='button';g.title='团队设置：名称、删除';g.setAttribute('aria-label','团队设置');g.setAttribute('aria-haspopup','dialog');g.setAttribute('aria-expanded','false');

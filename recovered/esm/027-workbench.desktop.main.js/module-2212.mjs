@@ -282,6 +282,7 @@ var ForkToBlueprintAction = class extends Action2 {
           when: ContextKeyExpr.and(
             ChatContextKeys.isResponse,
             ContextKeyExpr.has("alldeInBlueprintChat").negate(),
+            ContextKeyExpr.has("alldeInCollabChat").negate(),
             ContextKeyExpr.or(
               ContextKeyExpr.or(ChatContextKeys.lockedToCodingAgent.negate(), ChatContextKeyExprs.isAgentHostSession),
               ChatContextKeys.chatSessionSupportsFork

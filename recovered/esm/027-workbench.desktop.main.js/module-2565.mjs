@@ -121,6 +121,9 @@ function ensureBlueprintChatStyles(doc) {
   margin: auto 10px 0 !important;
   padding: 4px 0 8px !important;
 }
+.monaco-workbench .allde-collab-chat-host .allde-quota-chip {
+  display: none !important;
+}
 `;
   doc.head?.appendChild(style);
 }
@@ -419,7 +422,7 @@ function mountBlueprintEditor(accessor, webview, mountOpts) {
     widget.welcomeMessageContainer.style.setProperty("position", "absolute", "important");
     widget.welcomeMessageContainer.style.setProperty("visibility", "hidden", "important");
     widget.input.options.suppressModelPersistence = true;
-    const controls = installAllDeChatSessionControls(owner, widget, host);
+    const controls = installAllDeChatSessionControls(owner, widget, host, { hidePersona: isCollabPanel });
     controls.ocSessionStarted = resource => !!(resource ?? widget.viewModel?.sessionResource);
     const setListVisible = (showList) => {
       if (showList) {
@@ -515,6 +518,44 @@ function mountBlueprintEditor(accessor, webview, mountOpts) {
       if (![box.left, box.top, box.width, box.height, box.clipTop, box.clipBottom].every(Number.isFinite) || box.width <= 0 || box.height <= 0) { hide(); return; }
       const isNode = spec.surface === "collab" || !!root;
       const targetSlot = isNode ? "node" : "goal";
+      const nextPlaceholder = typeof spec.placeholder === "string" && spec.placeholder
+        ? spec.placeholder
+        : (isNode ? "输入消息、@引用上下文，或直接回车…" : "描述蓝图目标，或添加上下文…");
+      // Fast synchronous path for pure geometry / cutout / modalBlocked updates on the already-active session.
+      // Avoids an async executeCommand round-trip so webview hover tooltips and menus never clip or lag.
+      if (isNode && active && active.slot === "node" && active.key === key && active.bound
+        && active.ref === blueprintNodeSessions.get(key)?.ref
+        && widget.viewModel?.model === active.ref.object
+        && !spec.focus
+        && active.placeholder === nextPlaceholder
+        && (!root || active.nodeEntry?.root === root)
+        && (!config || active.nodeEntry?.configSig === JSON.stringify(config))
+        && (!model?.vendor || !model?.id || active.nodeEntry?.modelKey === model.vendor + ":" + model.id)
+        && (spec.emptyPrompt === void 0 || active.nodeEntry?.emptyPrompt === spec.emptyPrompt)
+        && (spec.canStartEmpty === void 0 || active.nodeEntry?.canStartEmpty === !!spec.canStartEmpty)) {
+        wantVisible = true;
+        lastModalBlocked = !!spec.modalBlocked;
+        const paneVisible = isWebviewVisible();
+        Object.assign(host.style, {
+          display: paneVisible ? "block" : "none",
+          left: box.left * 100 + "%",
+          top: box.top * 100 + "%",
+          width: box.width * 100 + "%",
+          height: box.height * 100 + "%",
+          overflow: "hidden",
+          pointerEvents: (paneVisible && !lastModalBlocked) ? "auto" : "none",
+          background: "var(--vscode-editor-background)",
+          clipPath: buildBlueprintSlotClipPath(box)
+        });
+        host.style.removeProperty("visibility");
+        host.dataset.slot = "node";
+        visible = paneVisible;
+        widget.setVisible(paneVisible);
+        if (host.clientWidth && host.clientHeight) fitInput();
+        else scheduleFit();
+        if (wantVisible && !paneVisible) win.requestAnimationFrame(syncHostVisibility);
+        return active.resource;
+      }
       if (host.dataset.slot && host.dataset.slot !== targetSlot) {
         host.style.display = "none";
       }
@@ -574,9 +615,6 @@ function mountBlueprintEditor(accessor, webview, mountOpts) {
       visible = paneVisible;
       focusAfterBind ||= !!spec.focus;
       widget.setVisible(paneVisible);
-      const nextPlaceholder = typeof spec.placeholder === "string" && spec.placeholder
-        ? spec.placeholder
-        : (isNode ? "输入消息、@引用上下文，或直接回车…" : "描述蓝图目标，或添加上下文…");
       if (active !== draft) {
         if (active) {
           widget.inputPart.flushInputStateToModel();

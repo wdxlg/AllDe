@@ -149,11 +149,11 @@ window.mountBlueprint = function (api) {
   function collectOverlayCutouts(slotRect) {
     const out = [];
     if (!slotRect.width || !slotRect.height) return out;
-    const overlays = document.querySelectorAll('dialog[open],:popover-open,.tc-morepanel,.tc-nsearch,.tc-cmenu');
+    const overlays = document.querySelectorAll('dialog[open],:popover-open:not(.ad-wv-tip),.ad-wv-tip.is-visible,.tc-morepanel,.tc-nsearch,.tc-cmenu');
     for (const ov of overlays) {
       const b = ov.getBoundingClientRect?.();
       if (!b || !b.width || !b.height) continue;
-      const pad = 2;
+      const pad = ov.classList?.contains('ad-wv-tip') ? 8 : 2;
       const x1 = Math.max(slotRect.left, b.left - pad);
       const y1 = Math.max(slotRect.top, b.top - pad);
       const x2 = Math.min(slotRect.right, b.right + pad);
@@ -168,6 +168,35 @@ window.mountBlueprint = function (api) {
       }
     }
     return out;
+  }
+
+  // Watch Fluent webview tooltips (.ad-wv-tip) and body popups so the mounted ChatWidget slot never clips them.
+  {
+    const watchedTips = new WeakSet();
+    const tipAttrObs = new MutationObserver(() => syncInput(true));
+    const watchTip = node => {
+      if (!node || node.nodeType !== 1 || !node.classList?.contains('ad-wv-tip') || watchedTips.has(node)) return;
+      watchedTips.add(node);
+      tipAttrObs.observe(node, { attributes: true, attributeFilter: ['class', 'style'] });
+      if (node.classList.contains('is-visible')) syncInput(true);
+    };
+    for (const existing of document.querySelectorAll('.ad-wv-tip')) watchTip(existing);
+    const bodyOverlayObs = new MutationObserver(records => {
+      let dirty = false;
+      for (const rec of records) {
+        for (const n of rec.addedNodes) {
+          if (n?.nodeType !== 1) continue;
+          if (n.classList?.contains('ad-wv-tip')) { watchTip(n); dirty = true; }
+          else if (n.matches?.('.tc-morepanel,.tc-nsearch,.tc-cmenu,dialog')) dirty = true;
+        }
+        for (const n of rec.removedNodes) {
+          if (n?.nodeType !== 1) continue;
+          if (n.matches?.('.ad-wv-tip,.tc-morepanel,.tc-nsearch,.tc-cmenu,dialog')) dirty = true;
+        }
+      }
+      if (dirty) syncInput(true);
+    });
+    if (document.body) bodyOverlayObs.observe(document.body, { childList: true });
   }
 
   let emptyBoxFrames = 0;

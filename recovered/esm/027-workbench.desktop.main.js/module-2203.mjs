@@ -1326,7 +1326,11 @@ var OcSubagentOptionsAction = class _OcSubagentOptionsAction extends Action2 {
       f1: false,
       category: CHAT_CATEGORY,
       menu: [{
-        when: ContextKeyExpr.and(ChatContextKeys.lockedToCodingAgent.negate(), ContextKeyExpr.equals(ChatContextKeys.location.key, "panel" /* Chat */)),
+        when: ContextKeyExpr.and(
+          ChatContextKeys.lockedToCodingAgent.negate(),
+          ContextKeyExpr.has("alldeInCollabChat").negate(),
+          ContextKeyExpr.equals(ChatContextKeys.location.key, "panel" /* Chat */)
+        ),
         id: MenuId.ChatInput,
         group: "navigation",
         order: 4
