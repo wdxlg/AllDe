@@ -785,6 +785,7 @@ var ModelPickerWidget = class extends Disposable {
             const rateTag = doc.createElement("span");
             rateTag.className = "oc-mp-rate" + (rateFree ? " is-free" : "");
             rateTag.textContent = rateBadge;
+            { const rm = /(\d+(?:\.\d+)?)/.exec(rateBadge); const rn = rateFree ? 0 : (rm ? Number(rm[1]) : NaN); if (Number.isFinite(rn)) { const rh = rn <= 1 ? 120 - 60 * rn : Math.max(0, 60 - 60 * Math.log10(Math.min(rn, 10))); const rc = "hsl(" + Math.round(rh) + " 78% 56%)"; rateTag.style.setProperty("color", rc, "important"); rateTag.style.setProperty("border-color", "color-mix(in srgb, " + rc + " 45%, transparent)", "important"); rateTag.style.setProperty("background", "color-mix(in srgb, " + rc + " 14%, transparent)", "important"); } }
             row.append(rateTag);
           }
           const typeLabel = doc.createElement("small");
