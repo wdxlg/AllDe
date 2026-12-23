@@ -791,7 +791,7 @@ function ocIsWorkBuddyPromoActive(promo, now) {
   return true;
 }
 function ocLoadArenaRateCatalogFromDir(rootDir) {
-  const catalog = { wbIntl: { models: new Map(), promotions: [] }, wbCn: { models: new Map(), promotions: [] }, lingxi: new Map(), kiro: new Map(), devin: new Map() };
+  const catalog = { wbIntl: { models: new Map(), promotions: [] }, wbCn: { models: new Map(), promotions: [] }, lingxi: new Map(), kiro: new Map(), devin: new Map(), infinallFree: false };
   if (!rootDir) return catalog;
   const pickJson = (...rels) => {
     for (const rel of rels) {
@@ -840,6 +840,12 @@ function ocLoadArenaRateCatalogFromDir(rootDir) {
     const rate = ocNormalizeRateBadge(m?.RateMultiplier ?? m?.rateMultiplier ?? m?.rate_multiplier);
     if (rate && !catalog.kiro.has(id)) catalog.kiro.set(id, rate);
   }
+  // rate-official-only-20261224: infinall 限时活动（promo.json unlimited=true，如年终不限量）期间所有官方模型标「免费」；3 天没刷新视为过期
+  const ip = pickJson(["infinall", "promo.json"]);
+  if (ip && ip.unlimited === true) {
+    const at = Number(ip.checkedAt) || 0;
+    catalog.infinallFree = !at || Date.now() / 1e3 - at < 3 * 86400;
+  }
   // rate-badges-20261224: Devin（Windsurf）上游 credit_multiplier，模型助手 v2238 起写入 devin/models-cache.json
   const dv = pickJson(["devin", "models-cache.json"]);
   for (const m of Array.isArray(dv?.models) ? dv.models : []) {
@@ -853,7 +859,7 @@ function ocLoadArenaRateCatalogFromDir(rootDir) {
 var OC_ARENA_RATE_CACHE = { at: 0, sig: "", catalog: null };
 function ocGetArenaRateCatalog(now = Date.now()) {
   if (OC_ARENA_RATE_CACHE.catalog && now - OC_ARENA_RATE_CACHE.at < 15e3) return OC_ARENA_RATE_CACHE.catalog;
-  const merged = { wbIntl: { models: new Map(), promotions: [] }, wbCn: { models: new Map(), promotions: [] }, lingxi: new Map(), kiro: new Map(), devin: new Map() };
+  const merged = { wbIntl: { models: new Map(), promotions: [] }, wbCn: { models: new Map(), promotions: [] }, lingxi: new Map(), kiro: new Map(), devin: new Map(), infinallFree: false };
   try {
     for (const r of ocArenaRoots()) {
       const c = ocLoadArenaRateCatalogFromDir(r.root);
@@ -864,6 +870,7 @@ function ocGetArenaRateCatalog(now = Date.now()) {
       for (const [k, v] of c.lingxi) if (!merged.lingxi.has(k)) merged.lingxi.set(k, v);
       for (const [k, v] of c.kiro) if (!merged.kiro.has(k)) merged.kiro.set(k, v);
       for (const [k, v] of c.devin || []) if (!merged.devin.has(k)) merged.devin.set(k, v);
+      if (c.infinallFree) merged.infinallFree = true;
     }
   } catch {}
   OC_ARENA_RATE_CACHE = { at: now, sig: "", catalog: merged };
@@ -897,6 +904,8 @@ function ocResolveModelRate(opts = {}) {
   const provHint = String(opts.providerName || "") + " " + String(opts.providerId || "");
   const official = opts.official && typeof opts.official === "object" ? opts.official : null;
   const pricing = opts.pricing || official?.pricing || null;
+  // rate-official-only-20261224: 只给官方模型显示倍率；gx/、cowork/、codex/ 等带变体前缀的不显示
+  if (/^[a-z0-9._-]{1,24}\//i.test(modelId.replace(/^[^：:/]{1,32}[：:]\s*/, ""))) return null;
   if (official?.rateBadge) {
     const direct = ocNormalizeRateBadge(official.rateBadge);
     if (direct) return direct;
@@ -944,6 +953,8 @@ function ocResolveModelRate(opts = {}) {
       if (fam.length && fam.every((v) => v.badge === fam[0].badge)) return fam[0];
     }
   }
+  const isInfinall = arenaKind === "infinall" || /^infinall[：:]/i.test(modelId) || /infinall/i.test(provHint);
+  if (isInfinall && cat.infinallFree) return { badge: "\u514D\u8D39", free: true, numeric: 0, promo: true };
   const fromDesc = ocExtractRateFromDescription(opts.description || official?.arenaDesc || "");
   if (fromDesc) return fromDesc;
   if (pricing?.isFree === true || /:free$/i.test(modelId)) return { badge: "\u514D\u8D39", free: true, numeric: 0 };
