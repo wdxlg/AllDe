@@ -369,6 +369,62 @@ export function registerAutomationWorkbench(context,bridge,output){
     let unreadAfter=null,held=new Set();try{unreadAfter=canvasConsole.oldestReaderCursorTime?.(id)??null;}catch{}try{held=new Set(canvasConsole.protectedMessageIds?.(id)||[]);}catch{}
     const isGroup=m=>(m.channel||'group')==='group'&&!(m.to||[]).length&&!m.fold&&m.kind!=='stream';
     value.chat=capTeamChat(chat,{soft:1500,hard:3000,keep:m=>held.has(m.id),unread:m=>unreadAfter!==null&&isGroup(m)&&Date.parse(m.time)>unreadAfter});}
+  /* collab-parity-20261224: 原生聊天之外写进团队记录的消息（外部 AI / AI 总线发言、它们叫醒的成员回复、系统提示、任务回执、子代理结果）
+     追加到该对话的原生会话里显示；对话正在回复时先排队，空闲后再追加（打开着的聊天面板原地刷新） */
+  const collabMirrorQ=new Map(),collabMirrorTimers=new Map();
+  function collabMirrorEnqueue(id,msg){
+    const ch=String(msg?.channel||'group');
+    if(!bridge.collabChat||!msg||msg.native||ch.startsWith('sub:')||msg.kind==='stream'||msg.fold)return;
+    if(!String(msg.text||'').trim())return;
+    const k=id+'|'+ch,q=collabMirrorQ.get(k)||[];
+    q.push(msg);collabMirrorQ.set(k,q);
+    collabMirrorSchedule(id,ch,300);
+  }
+  function collabMirrorSchedule(id,ch,ms){
+    const k=id+'|'+ch;
+    if(!collabMirrorQ.get(k)?.length)return;
+    clearTimeout(collabMirrorTimers.get(k));
+    collabMirrorTimers.set(k,setTimeout(()=>{collabMirrorTimers.delete(k);void collabMirrorFlush(id,ch);},ms));
+  }
+  function collabMirrorBusy(id,ch){
+    const b=teamBusy.get(id);
+    if(b&&String(b.channel||'group')===ch)return true;
+    if(teamCancel.get(id))return true;
+    try{const st=ensureCollabConvAct(id,ch).status;if(st===COLLAB_ST_IN_PROGRESS||st===COLLAB_ST_NEEDS_INPUT)return true;}catch{}
+    return false;
+  }
+  async function collabMirrorFlush(id,ch){
+    const k=id+'|'+ch;
+    if(!collabMirrorQ.get(k)?.length)return;
+    if(collabMirrorBusy(id,ch)){collabMirrorSchedule(id,ch,2000);return;}
+    const key=`collab:${id}:${ch}`;
+    try{
+      let data=null,live=false;
+      try{const got=await bridge.collabChat.session({op:'export',key});if(typeof got==='string'&&got.trim()){data=got;live=true;}}catch{}
+      if(!live)data=readCollabNativeSessions(id)[ch];
+      const q=collabMirrorQ.get(k)||[];collabMirrorQ.delete(k);
+      if(typeof data!=='string'||!data.trim())return;/* 还没有原生会话：第一次打开时会从团队记录导入 */
+      const obj=JSON.parse(data);if(!Array.isArray(obj.requests))obj.requests=[];
+      const team=teamLoad(id),agents=teamAgents(id,team),dm=ch.startsWith('dm:');
+      const nm=x=>agents.find(a=>a.id===x||a.memberId===x)?.name||x;
+      const mk=(text,ts)=>({requestId:'mirror_'+crypto.randomUUID(),responseId:'mirrorr_'+crypto.randomUUID(),timestamp:ts,message:{text,parts:[]},variableData:{variables:[]},response:[],modelState:{value:1,completedAt:ts},result:{metadata:{allde:true,collab:true}}});
+      for(const m of q){
+        const ts=Date.parse(m.time)||Date.now(),text=String(m.text||'');
+        if(m.from==='user'&&!m.aiPeerIncoming){obj.requests.push(mk(text,ts));continue;}
+        let last=obj.requests.at(-1);
+        if(!last){last=mk('（团队消息）',ts);obj.requests.push(last);}
+        if(!Array.isArray(last.response))last.response=[];
+        const who=dm&&m.from!=='system'?'':speaker(m,nm,team);
+        last.response.push({value:(last.response.length?'\n\n---\n\n':'')+(who?`**${who}**\n\n`:'')+text});
+      }
+      const out=JSON.stringify(obj);
+      if(live){
+        if(collabMirrorBusy(id,ch)){for(const m of q.reverse())(collabMirrorQ.get(k)||collabMirrorQ.set(k,[]).get(k)).unshift(m);collabMirrorSchedule(id,ch,2000);return;}
+        await bridge.collabChat.session({op:'reset',key,recreate:true,serializedData:out,root:chatRoot(id,ch,team)||teamRoot(id)||void 0});
+      }
+      writeCollabNativeSession(id,ch,out);
+    }catch(err){try{output.appendLine('[collab-mirror] '+(err?.message||err));}catch{}}
+  }
   function teamPush(id,message){
     const msgId=message?.id||crypto.randomUUID();
     message=parityMetaClaim(replyClaim(traceClaim({...message,id:msgId})));
@@ -378,6 +434,7 @@ export function registerAutomationWorkbench(context,bridge,output){
     const pushedMsg={id:msgId,time:new Date().toISOString(),channel:'group',to:[],...message};
     value.chat.push(pushedMsg);
     try{noteCollabConvMessage(id,pushedMsg);}catch{}
+    try{collabMirrorEnqueue(id,pushedMsg);}catch{}
     try{portsOnMessage(id,value,value.chat.at(-1));}catch(error){output.appendLine('[ports] '+error.message);}teamSave(id,value);postAll();return value;}
   // collab-ports: 每条消息顺手记协作事件（派活 / 点名 / AI 临时协作 / 受阻上报），成员写的 #看板 行进共享看板
   function portsOnMessage(id,value,m){const from=m.from,ch=m.channel||'group';if(!from||from==='user'||from==='system'||from==='chat'||String(from).startsWith('sub:')||String(from).startsWith('ai:'))return;
@@ -743,13 +800,18 @@ export function registerAutomationWorkbench(context,bridge,output){
       instructions,
       customTools,
       allowTool,
-      onFinish:async({answer,canceled})=>{
+      onFinish:async({answer,canceled,error})=>{
+        // collab-parity-20261224: 回复失败写进团队记录并发系统通知（原群聊引擎的行为）
+        if(!canceled&&error){sysMsg(tid,ch,`${eff.name} 回复失败：${error}`);void ocOsNotify('团队协作：'+eff.name+' 回复失败',String(error),'error');}
         if(canceled||!answer)return [];
         const tNow=teamLoad(tid);
         const body=answer.replace(/^\s*#任务.*$/gm,'').replace(/^\s*#子代理.*$/gm,'');
         const mentioned=dm?[]:teamMentions(body,allMembers).filter(x=>x.id!==eff.id);
-        teamPush(tid,{from:eff.id,kind:'chat',text:answer,channel:ch,to:dm?[]:mentioned.map(x=>x.id)});
+        teamPush(tid,{from:eff.id,kind:'chat',text:answer,channel:ch,to:dm?[]:mentioned.map(x=>x.id),native:true});
         for(const rv of reviewVerdicts(answer))try{await portsVerdict(tid,eff,rv,ch,allMembers);}catch{}
+        // collab-parity-20261224: #受阻 提醒用户、#子代理 行创建子代理（原群聊引擎的约定）
+        for(const line of answer.split(/\r?\n/)){const bl=line.match(/^\s*#受阻\s*(.+)$/);if(!bl)continue;const why=bl[1].trim().slice(0,300);sysMsg(tid,ch,`⚠ ${eff.name} 卡住了，需要你处理：${why}`);void ocOsNotify('团队协作：'+eff.name+' 卡住了',why,'warning');}
+        try{teamSpawnSubs(tid,eff,answer,ch,new vscode.CancellationTokenSource(),dm?null:(mentioned.length?mentioned.map(x=>x.id):null));}catch(errSub){output.appendLine('[collab] #子代理 '+(errSub?.message||errSub));}
         const relNow=teamAgentRelations(tNow,eff);
         for(const line of answer.split(/\r?\n/)){
           const tm=line.match(TASK_LINE);if(!tm)continue;
@@ -763,6 +825,7 @@ export function registerAutomationWorkbench(context,bridge,output){
         const pk=tid+'|'+ch+'|'+coord;
         const latest=teamLoad(tid);
         const next=mentioned.filter(x=>x.enabled&&x.kind==='api'&&x.id!==coord).map(x=>buildCollabSpeakerSpec(tid,ch,x,allMembers,latest,false,false,{coordinatorId:coord,relayDepth:opts.relayDepth||0}));
+        if(next[0])setTeamBusyState(tid,{memberId:next[0].memberId,name:next[0].memberName,channel:ch});
         if(!coord)return next;
         const pend=collabRelayPending.get(pk)||new Set();
         if(!isLeader)pend.delete(eff.id);
@@ -771,6 +834,7 @@ export function registerAutomationWorkbench(context,bridge,output){
         collabRelayPending.delete(pk);
         if(!isLeader&&(opts.relayDepth||0)<2){
           const lead=allMembers.find(x=>x.id===coord);
+          if(lead&&lead.enabled&&lead.kind==='api')setTeamBusyState(tid,{memberId:lead.id,name:lead.name,channel:ch});
           if(lead&&lead.enabled&&lead.kind==='api')next.push(buildCollabSpeakerSpec(tid,ch,lead,allMembers,latest,true,false,{coordinatorId:coord,callback:true,relayDepth:(opts.relayDepth||0)+1}));
         }
         return next;
@@ -844,7 +908,7 @@ export function registerAutomationWorkbench(context,bridge,output){
         targets=[...new Set([...pinned,...typed])];
       }
       if(text){
-        teamPush(tid,{from:'user',kind:'chat',text,channel:ch,to:dm?[]:targets});
+        teamPush(tid,{from:'user',kind:'chat',text,channel:ch,to:dm?[]:targets,native:true});
         if(ch.startsWith('t:')){
           try{
             const v=teamLoad(tid),th=(v.threads||[]).find(x=>'t:'+x.id===ch);
@@ -860,7 +924,9 @@ export function registerAutomationWorkbench(context,bridge,output){
         const curTeam=teamLoad(tid),EF=e=>teamEndKey(e,'from'),ET=e=>teamEndKey(e,'to');
         const managed=new Set(curTeam.edges.filter(e=>e.type==='manage'&&EF(e)!==ET(e)).map(ET));
         const talk=members.filter(x=>x.enabled&&x.kind==='api'&&teamOnCanvas(curTeam,x.id));
-        targets=talk.filter(x=>!managed.has(x.id)&&curTeam.edges.some(e=>e.type==='manage'&&EF(e)===x.id&&ET(e)!==x.id)).map(x=>x.id);
+        // collab-parity-20261224: 受阻恢复——上一条成员发言标了 #受阻，用户直接回复（没 @ 人）时交回那位成员继续
+        {const prior=(curTeam.chat||[]).filter(m=>(m.channel||'group')===ch&&m.from!=='user'&&m.from!=='system').slice(-3).reverse();const hit=prior.find(m=>/^\s*#受阻\b/m.test(String(m.text||''))&&talk.some(x=>x.id===m.from));if(hit)targets=[hit.from];}
+        if(!targets.length)targets=talk.filter(x=>!managed.has(x.id)&&curTeam.edges.some(e=>e.type==='manage'&&EF(e)===x.id&&ET(e)!==x.id)).map(x=>x.id);
         if(targets.length)leaders=targets.slice();
         if(!targets.length){
           const pos=Object.fromEntries(talk.map(x=>[x.id,teamMemberPos(curTeam,x.id)]));
@@ -873,6 +939,9 @@ export function registerAutomationWorkbench(context,bridge,output){
       }else if(!dm){
         leaders=targets.slice();
       }
+      // collab-parity-20261224: 原生回合也拿团队运行租约（同一团队同时只跑一轮，跨窗口同样互斥），回合结束释放
+      if(teamCancel.get(tid))return {directMessage:'团队还在回复上一条消息，请稍等或点「停止」。'};
+      try{teamLeaseTake(tid,ch);}catch(errLease){return {directMessage:String(errLease?.message||errLease)};}
       const latestTeam=teamLoad(tid);
       const leaderSet=new Set(leaders);
       const speakers=[];
@@ -883,7 +952,7 @@ export function registerAutomationWorkbench(context,bridge,output){
         if(mem.kind!=='api'){speakers.push({memberId:mem.id,noteMessage:`> ${mem.name} 是外部 MCP 成员，不能直接聊天；可派任务给它。`});continue;}
         speakers.push(buildCollabSpeakerSpec(tid,ch,mem,members,latestTeam,!dm&&leaderSet.has(mem.id),dm));
       }
-      if(!speakers.length)return {directMessage:'当前没有可回复的成员。'};
+      if(!speakers.length){teamLeaseDrop(tid);return {directMessage:'当前没有可回复的成员。'};}
       const firstSp=speakers.find(s=>!s.noteMessage);
       if(firstSp)setTeamBusyState(tid,{memberId:firstSp.memberId,name:firstSp.memberName,channel:ch});
       postAll();
@@ -891,7 +960,9 @@ export function registerAutomationWorkbench(context,bridge,output){
         isDm:dm,
         speakers,
         onTurnComplete:async({canceled})=>{
+          teamLeaseDrop(tid);
           clearTeamBusyState(tid,!!canceled);
+          collabMirrorSchedule(tid,ch,300);
           postAll();
         }
       };
