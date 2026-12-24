@@ -4042,7 +4042,6 @@
     SLOT2,
     WID1,
     WID2,
-    MORE_Y,
     PORT_R,
     GRID,
     PW,

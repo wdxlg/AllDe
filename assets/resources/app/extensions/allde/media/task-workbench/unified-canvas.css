@@ -330,6 +330,11 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   stroke: none !important;
   pointer-events: none;
 }
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wmore-ico {
+  fill: var(--uc-muted);
+  stroke: none;
+  pointer-events: none;
+}
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-wmore-dot {
   fill: var(--uc-accent);
   stroke: none;
@@ -339,7 +344,7 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   fill: color-mix(in srgb, var(--uc-fg) 10%, transparent);
   stroke: color-mix(in srgb, var(--uc-accent) 65%, transparent);
 }
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wmore:is(.set, :hover, .open) .tc-wmore-text {
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wmore:is(.set, :hover, .open) :is(.tc-wmore-text, .tc-wmore-ico) {
   fill: var(--uc-fg);
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-subbadge {
