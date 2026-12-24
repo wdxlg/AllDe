@@ -763,7 +763,7 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     this.ensureCollabMemberStepStyle(win.document);
     const callId = String(toolInvocation.toolCallId || "");
     const details = $("details.allde-chat-activity.oc-collab-member-step");
-    details.classList.add(`state-${state}`, "kind-generic");
+    details.classList.add("kind-generic");
     details.open = AllDeChatToolProgressPart.expandedState.get(callId) ?? false;
     const header = append(details, $("summary.oc-cm-header"));
     const avWrap = append(header, $("span.oc-cm-avatar"));
@@ -777,29 +777,12 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       badge.style.background = (payload.avatar && payload.avatar.color) || "#4f8cff";
       badge.textContent = (payload.avatar && payload.avatar.initial) || ([...String(payload.memberName || "?").trim()][0] || "?");
     }
-    if (state === "running") append(avWrap, $("span.oc-cm-avatar-ring"));
     const labels = append(header, $(".oc-cm-labels"));
-    append(labels, $("span.oc-cm-name", void 0, payload.memberName || "成员"));
-    append(labels, $("span.oc-cm-doing", void 0, payload.doing || (state === "running" ? "正在执行…" : state === "error" ? "执行失败" : "已完成")));
-    const subText = [payload.roleName || "", payload.stepCount > 0 ? `${payload.stepCount} 步` : ""].filter(Boolean).join(" · ");
-    if (subText) append(labels, $("span.oc-cm-sub", void 0, subText));
+    const nameEl = append(labels, $("span.oc-cm-name", void 0, payload.memberName || "成员"));
+    const doingEl = append(labels, $("span.oc-cm-doing", void 0, ""));
+    const subEl = append(labels, $("span.oc-cm-sub", void 0, ""));
     const meta = append(header, $("span.oc-cm-meta"));
     const timeEl = append(meta, $("span"));
-    const fmtLive = (ms) => {
-      const s = Math.max(0, ms) / 1e3;
-      return s < 60 ? (s < 10 ? `${s.toFixed(1)}s` : `${Math.floor(s)}s`) : `${Math.floor(s / 60)}m${Math.floor(s % 60)}s`;
-    };
-    if (state === "running") {
-      const startedAt = typeof payload.startedAt === "number" && payload.startedAt > 0 ? payload.startedAt : Date.now();
-      const syncTime = () => { timeEl.textContent = fmtLive(Date.now() - startedAt); };
-      syncTime();
-      const tid = win.setInterval(() => { if (details.isConnected) syncTime(); }, 500);
-      this._register(toDisposable(() => win.clearInterval(tid)));
-    } else if (state === "error") {
-      timeEl.textContent = localize(12320, null);
-    } else {
-      timeEl.textContent = formatDuration(payload.durationMs) || localize(12319, null);
-    }
     const chev = append(meta, $("span.oc-cm-chev"));
     chev.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronRight));
     const syncOuter = () => {
@@ -832,26 +815,106 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       this._register(addDisposableListener(subDet, "toggle", syncSub));
       syncSub();
     };
+    const st = this._collabStep = {
+      callId, win, details, avWrap, ringEl: null, nameEl, doingEl, subEl, timeEl, body, bindSubDetails,
+      state: "", timerId: null, taskNode: null, taskSig: "", segNodes: [], emptyEl: null, lastHeight: 0, heightChanged: false
+    };
+    this._register(toDisposable(() => {
+      if (st.timerId != null) { win.clearInterval(st.timerId); st.timerId = null; }
+    }));
+    this.syncCollabMemberStep(payload, state);
+    st.heightChanged = false;
+    return details;
+  }
+  tryUpdateInPlace(toolInvocation, _message, _subtitle, data) {
+    const st = this._collabStep;
+    if (!st || !toolInvocation || String(toolInvocation.toolCallId || "") !== st.callId) return false;
+    if (typeof data?.output !== "string" || !data.output.startsWith('{"__alldeCollabMember":1')) return false;
+    try {
+      const payload = JSON.parse(data.output);
+      if (!payload || payload.__alldeCollabMember !== 1) return false;
+      const isComplete = IChatToolInvocation.isComplete(toolInvocation);
+      const isError = data.isError === true;
+      const nextState = isError ? "error" : isComplete ? "completed" : "running";
+      this.syncCollabMemberStep(payload, nextState);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  consumeHeightChanged() {
+    const st = this._collabStep;
+    if (!st || !st.heightChanged) return false;
+    st.heightChanged = false;
+    return true;
+  }
+  syncCollabMemberStep(payload, state) {
+    const st = this._collabStep;
+    if (!st) return;
+    const { win, details, avWrap, nameEl, doingEl, subEl, timeEl, body, bindSubDetails } = st;
+    const prevHeight = details.offsetHeight;
+    if (st.state !== state) {
+      details.classList.remove("state-running", "state-completed", "state-error");
+      details.classList.add(`state-${state}`);
+      if (state === "running") {
+        if (!st.ringEl) st.ringEl = append(avWrap, $("span.oc-cm-avatar-ring"));
+      } else if (st.ringEl) {
+        st.ringEl.remove();
+        st.ringEl = null;
+      }
+      st.state = state;
+    }
+    const nextName = payload.memberName || "成员";
+    if (nameEl.textContent !== nextName) nameEl.textContent = nextName;
+    const nextDoing = payload.doing || (state === "running" ? "正在执行…" : state === "error" ? "执行失败" : "已完成");
+    if (doingEl.textContent !== nextDoing) doingEl.textContent = nextDoing;
+    const subText = [payload.roleName || "", payload.stepCount > 0 ? `${payload.stepCount} 步` : ""].filter(Boolean).join(" · ");
+    if (subEl.textContent !== subText) subEl.textContent = subText;
+    subEl.style.display = subText ? "" : "none";
+    const fmtLive = (ms) => {
+      const s = Math.max(0, ms) / 1e3;
+      return s < 60 ? (s < 10 ? `${s.toFixed(1)}s` : `${Math.floor(s)}s`) : `${Math.floor(s / 60)}m${Math.floor(s % 60)}s`;
+    };
+    if (state === "running") {
+      const startedAt = typeof payload.startedAt === "number" && payload.startedAt > 0 ? payload.startedAt : Date.now();
+      if (st.timerId == null) {
+        const syncTime = () => { timeEl.textContent = fmtLive(Date.now() - startedAt); };
+        syncTime();
+        st.timerId = win.setInterval(() => { if (details.isConnected) syncTime(); }, 500);
+      }
+    } else {
+      if (st.timerId != null) { win.clearInterval(st.timerId); st.timerId = null; }
+      const nextTime = state === "error" ? localize(12320, null) : (formatDuration(payload.durationMs) || localize(12319, null));
+      if (timeEl.textContent !== nextTime) timeEl.textContent = nextTime;
+    }
 
-    if (payload.taskTitle || payload.taskGoal) {
-      const tDet = append(body, $("details.oc-cm-substep.kind-task"));
-      const tSum = append(tDet, $("summary.oc-cm-substep-hdr"));
-      const tIco = append(tSum, $("span.oc-cm-substep-ico"));
-      tIco.classList.add(...ThemeIcon.asClassNameArray(Codicon.tasklist));
-      append(tSum, $("span.oc-cm-substep-title", void 0, payload.taskTitle ? `指派任务：${payload.taskTitle}` : "指派任务"));
-      const tChev = append(tSum, $("span.oc-cm-sub-chev"));
-      tChev.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronRight));
-      const tBody = append(tDet, $(".oc-cm-substep-body"));
-      append(tBody, $(".oc-cm-task-goal", void 0, payload.taskGoal || payload.taskTitle));
-      bindSubDetails(tDet, tSum, "task", false);
+    const taskSig = (payload.taskTitle || payload.taskGoal) ? `${payload.taskTitle || ""}\0${payload.taskGoal || ""}` : "";
+    if (taskSig !== st.taskSig) {
+      st.taskSig = taskSig;
+      if (st.taskNode) { st.taskNode.remove(); st.taskNode = null; }
+      if (taskSig) {
+        const tDet = $("details.oc-cm-substep.kind-task");
+        const tSum = append(tDet, $("summary.oc-cm-substep-hdr"));
+        const tIco = append(tSum, $("span.oc-cm-substep-ico"));
+        tIco.classList.add(...ThemeIcon.asClassNameArray(Codicon.tasklist));
+        append(tSum, $("span.oc-cm-substep-title", void 0, payload.taskTitle ? `指派任务：${payload.taskTitle}` : "指派任务"));
+        const tChev = append(tSum, $("span.oc-cm-sub-chev"));
+        tChev.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronRight));
+        const tBody = append(tDet, $(".oc-cm-substep-body"));
+        append(tBody, $(".oc-cm-task-goal", void 0, payload.taskGoal || payload.taskTitle));
+        bindSubDetails(tDet, tSum, "task", false);
+        body.insertBefore(tDet, body.firstChild);
+        st.taskNode = tDet;
+      }
     }
 
     const timeline = Array.isArray(payload.timeline) ? payload.timeline : [];
+    const segs = [];
     let segIdx = 0;
     let idx = 0;
     while (idx < timeline.length) {
       if (timeline[idx].kind === "markdown") {
-        this.renderCollabMarkdown(body, timeline[idx].text);
+        segs.push({ kind: "markdown", text: String(timeline[idx].text || "") });
         idx++;
         continue;
       }
@@ -860,58 +923,166 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
         groupItems.push(timeline[idx]);
         idx++;
       }
-      const curSeg = segIdx++;
-      const grp = append(body, $("details.oc-cm-substeps-group"));
-      const gSum = append(grp, $("summary.oc-cm-substeps-sum"));
-      const gChev = append(gSum, $("span.oc-cm-sub-chev"));
-      gChev.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronRight));
-      const hasRunningSub = groupItems.some((it) => (it.kind === "thinking" && !it.done) || (it.kind === "tool" && it.status === "running"));
-      append(gSum, $("span", void 0, hasRunningSub ? `执行中 · ${groupItems.length} 步` : `已完成 ${groupItems.length} 步`));
-      bindSubDetails(grp, gSum, `grp_${curSeg}`, true);
-      const list = append(grp, $(".oc-cm-substeps-list"));
-      for (const item of groupItems) {
-        const subDet = append(list, $("details.oc-cm-substep"));
+      segs.push({ kind: "group", segIdx: segIdx++, items: groupItems });
+    }
+
+    for (let i = 0; i < segs.length; i++) {
+      const seg = segs[i];
+      let slot = st.segNodes[i];
+      if (seg.kind === "markdown") {
+        if (slot && slot.kind === "markdown") {
+          if (slot.text !== seg.text) {
+            slot.text = seg.text;
+            slot.el.replaceChildren();
+            this.renderCollabMarkdown(slot.el, seg.text);
+          }
+        } else {
+          const wrap = $("div.oc-cm-md-slot");
+          this.renderCollabMarkdown(wrap, seg.text);
+          if (slot?.el) slot.el.replaceWith(wrap);
+          else body.appendChild(wrap);
+          st.segNodes[i] = { kind: "markdown", el: wrap, text: seg.text };
+        }
+        continue;
+      }
+      const hasRunningSub = seg.items.some((it) => (it.kind === "thinking" && !it.done) || (it.kind === "tool" && it.status === "running"));
+      const gLabel = hasRunningSub ? `执行中 · ${seg.items.length} 步` : `已完成 ${seg.items.length} 步`;
+      if (!slot || slot.kind !== "group") {
+        const grp = $("details.oc-cm-substeps-group");
+        const gSum = append(grp, $("summary.oc-cm-substeps-sum"));
+        const gChev = append(gSum, $("span.oc-cm-sub-chev"));
+        gChev.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronRight));
+        const gLabelEl = append(gSum, $("span", void 0, gLabel));
+        bindSubDetails(grp, gSum, `grp_${seg.segIdx}`, true);
+        const list = append(grp, $(".oc-cm-substeps-list"));
+        if (slot?.el) slot.el.replaceWith(grp);
+        else body.appendChild(grp);
+        slot = st.segNodes[i] = { kind: "group", el: grp, gLabelEl, list, items: new Map() };
+      } else if (slot.gLabelEl.textContent !== gLabel) {
+        slot.gLabelEl.textContent = gLabel;
+      }
+      const seenKeys = new Set();
+      for (let j = 0; j < seg.items.length; j++) {
+        const item = seg.items[j];
+        const itemKey = String(item.id || `${item.kind}_${seg.segIdx}_${j}`);
+        seenKeys.add(itemKey);
+        let entry = slot.items.get(itemKey);
         if (item.kind === "thinking") {
-          subDet.classList.add("kind-thinking", item.done ? "state-completed" : "state-running");
-          const sHdr = append(subDet, $("summary.oc-cm-substep-hdr"));
-          const sIco = append(sHdr, $("span.oc-cm-substep-ico"));
-          sIco.classList.add(...ThemeIcon.asClassNameArray(item.done ? Codicon.lightbulb : ThemeIcon.modify(Codicon.loading, "spin")));
-          append(sHdr, $("span.oc-cm-substep-title", void 0, item.done ? "思考过程" : "思考中…"));
-          if (item.durationMs) append(sHdr, $("span.oc-cm-substep-meta", void 0, formatDuration(item.durationMs)));
-          const sChev = append(sHdr, $("span.oc-cm-sub-chev"));
-          sChev.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronRight));
-          const sBody = append(subDet, $(".oc-cm-substep-body"));
-          append(sBody, $(".oc-cm-thinking-text", void 0, item.text || ""));
-          bindSubDetails(subDet, sHdr, item.id || `th_${curSeg}`, false);
+          const nextDone = !!item.done;
+          const nextDur = item.durationMs ? formatDuration(item.durationMs) : "";
+          const nextText = item.text || "";
+          if (!entry || entry.kind !== "thinking") {
+            const subDet = $("details.oc-cm-substep.kind-thinking");
+            subDet.classList.add(nextDone ? "state-completed" : "state-running");
+            const sHdr = append(subDet, $("summary.oc-cm-substep-hdr"));
+            const sIco = append(sHdr, $("span.oc-cm-substep-ico"));
+            sIco.classList.add(...ThemeIcon.asClassNameArray(nextDone ? Codicon.lightbulb : ThemeIcon.modify(Codicon.loading, "spin")));
+            const sTitle = append(sHdr, $("span.oc-cm-substep-title", void 0, nextDone ? "思考过程" : "思考中…"));
+            const sMeta = append(sHdr, $("span.oc-cm-substep-meta", void 0, nextDur));
+            sMeta.style.display = nextDur ? "" : "none";
+            const sChev = append(sHdr, $("span.oc-cm-sub-chev"));
+            sChev.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronRight));
+            const sBody = append(subDet, $(".oc-cm-substep-body"));
+            const sText = append(sBody, $(".oc-cm-thinking-text", void 0, nextText));
+            bindSubDetails(subDet, sHdr, itemKey, false);
+            if (entry?.el) entry.el.replaceWith(subDet);
+            else slot.list.appendChild(subDet);
+            slot.items.set(itemKey, { kind: "thinking", el: subDet, sIco, sTitle, sMeta, sText, done: nextDone, dur: nextDur, text: nextText });
+          } else {
+            if (entry.done !== nextDone) {
+              entry.done = nextDone;
+              entry.el.classList.toggle("state-completed", nextDone);
+              entry.el.classList.toggle("state-running", !nextDone);
+              entry.sIco.className = "oc-cm-substep-ico " + ThemeIcon.asClassNameArray(nextDone ? Codicon.lightbulb : ThemeIcon.modify(Codicon.loading, "spin")).join(" ");
+              entry.sTitle.textContent = nextDone ? "思考过程" : "思考中…";
+            }
+            if (entry.dur !== nextDur) {
+              entry.dur = nextDur;
+              entry.sMeta.textContent = nextDur;
+              entry.sMeta.style.display = nextDur ? "" : "none";
+            }
+            if (entry.text !== nextText) {
+              entry.text = nextText;
+              entry.sText.textContent = nextText;
+            }
+          }
         } else {
           const tState = item.status || "completed";
           const tKind = item.presentationKind || "generic";
-          subDet.classList.add("kind-tool", `state-${tState}`);
-          const sHdr = append(subDet, $("summary.oc-cm-substep-hdr"));
-          const sIco = append(sHdr, $("span.oc-cm-substep-ico"));
-          const icoVal = tState === "running" ? ThemeIcon.modify(Codicon.loading, "spin") : tState === "error" ? Codicon.error : presentationIcon(tKind);
-          sIco.classList.add(...ThemeIcon.asClassNameArray(icoVal));
-          append(sHdr, $("span.oc-cm-substep-title", void 0, item.title || item.toolName || "工具调用"));
-          if (item.summary && item.summary !== item.title) append(sHdr, $("span.oc-cm-substep-sum", void 0, item.summary));
+          const tTitle = item.title || item.toolName || "工具调用";
+          const tSum = item.summary && item.summary !== item.title ? item.summary : "";
           const tMeta = tState === "running" ? localize(12328, null) : tState === "error" ? localize(12320, null) : (formatDuration(item.durationMs) || "");
-          if (tMeta) append(sHdr, $("span.oc-cm-substep-meta", void 0, tMeta));
-          const sChev = append(sHdr, $("span.oc-cm-sub-chev"));
-          sChev.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronRight));
-          const sBody = append(subDet, $(".oc-cm-substep-body"));
-          if (tKind !== "edit") this.renderItems(sBody, item, tKind);
-          this.renderMiniDiff(sBody, item);
-          this.renderMetrics(sBody, item);
-          this.renderCodeSection(sBody, localize(12321, null), item.input);
-          this.renderCodeSection(sBody, localize(12327, null), item.output);
-          if (sBody.childElementCount === 0) append(sBody, $(".oc-cm-empty", void 0, item.summary || item.title || ""));
-          bindSubDetails(subDet, sHdr, item.id || `tl_${curSeg}`, false);
+          const bodySig = JSON.stringify([tKind, tSum, tTitle, item.input, item.output, item.items, item.diffPreview, item.metrics]);
+          if (!entry || entry.kind !== "tool") {
+            const subDet = $("details.oc-cm-substep.kind-tool");
+            subDet.classList.add(`state-${tState}`);
+            const sHdr = append(subDet, $("summary.oc-cm-substep-hdr"));
+            const sIco = append(sHdr, $("span.oc-cm-substep-ico"));
+            const icoVal = tState === "running" ? ThemeIcon.modify(Codicon.loading, "spin") : tState === "error" ? Codicon.error : presentationIcon(tKind);
+            sIco.classList.add(...ThemeIcon.asClassNameArray(icoVal));
+            const sTitle = append(sHdr, $("span.oc-cm-substep-title", void 0, tTitle));
+            const sSum = append(sHdr, $("span.oc-cm-substep-sum", void 0, tSum));
+            sSum.style.display = tSum ? "" : "none";
+            const sMeta = append(sHdr, $("span.oc-cm-substep-meta", void 0, tMeta));
+            sMeta.style.display = tMeta ? "" : "none";
+            const sChev = append(sHdr, $("span.oc-cm-sub-chev"));
+            sChev.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronRight));
+            const sBody = append(subDet, $(".oc-cm-substep-body"));
+            if (tKind !== "edit") this.renderItems(sBody, item, tKind);
+            this.renderMiniDiff(sBody, item);
+            this.renderMetrics(sBody, item);
+            this.renderCodeSection(sBody, localize(12321, null), item.input);
+            this.renderCodeSection(sBody, localize(12327, null), item.output);
+            if (sBody.childElementCount === 0) append(sBody, $(".oc-cm-empty", void 0, item.summary || item.title || ""));
+            bindSubDetails(subDet, sHdr, itemKey, false);
+            if (entry?.el) entry.el.replaceWith(subDet);
+            else slot.list.appendChild(subDet);
+            slot.items.set(itemKey, { kind: "tool", el: subDet, sIco, sTitle, sSum, sMeta, sBody, tState, tKind, tTitle, tSum, tMeta, bodySig });
+          } else {
+            if (entry.tState !== tState || entry.tKind !== tKind) {
+              entry.tState = tState;
+              entry.tKind = tKind;
+              entry.el.classList.remove("state-running", "state-completed", "state-error");
+              entry.el.classList.add(`state-${tState}`);
+              const icoVal = tState === "running" ? ThemeIcon.modify(Codicon.loading, "spin") : tState === "error" ? Codicon.error : presentationIcon(tKind);
+              entry.sIco.className = "oc-cm-substep-ico " + ThemeIcon.asClassNameArray(icoVal).join(" ");
+            }
+            if (entry.tTitle !== tTitle) { entry.tTitle = tTitle; entry.sTitle.textContent = tTitle; }
+            if (entry.tSum !== tSum) { entry.tSum = tSum; entry.sSum.textContent = tSum; entry.sSum.style.display = tSum ? "" : "none"; }
+            if (entry.tMeta !== tMeta) { entry.tMeta = tMeta; entry.sMeta.textContent = tMeta; entry.sMeta.style.display = tMeta ? "" : "none"; }
+            if (entry.bodySig !== bodySig) {
+              entry.bodySig = bodySig;
+              entry.sBody.replaceChildren();
+              if (tKind !== "edit") this.renderItems(entry.sBody, item, tKind);
+              this.renderMiniDiff(entry.sBody, item);
+              this.renderMetrics(entry.sBody, item);
+              this.renderCodeSection(entry.sBody, localize(12321, null), item.input);
+              this.renderCodeSection(entry.sBody, localize(12327, null), item.output);
+              if (entry.sBody.childElementCount === 0) append(entry.sBody, $(".oc-cm-empty", void 0, item.summary || item.title || ""));
+            }
+          }
         }
       }
+      for (const [k, v] of slot.items) {
+        if (!seenKeys.has(k)) { v.el.remove(); slot.items.delete(k); }
+      }
+    }
+    while (st.segNodes.length > segs.length) {
+      st.segNodes.pop()?.el?.remove();
     }
     if (timeline.length === 0) {
-      append(body, $(".oc-cm-empty", void 0, payload.doing || "正在准备执行…"));
+      const emptyTxt = payload.doing || "正在准备执行…";
+      if (!st.emptyEl) st.emptyEl = append(body, $(".oc-cm-empty", void 0, emptyTxt));
+      else if (st.emptyEl.textContent !== emptyTxt) st.emptyEl.textContent = emptyTxt;
+    } else if (st.emptyEl) {
+      st.emptyEl.remove();
+      st.emptyEl = null;
     }
-    return details;
+    const nextHeight = details.offsetHeight;
+    if (nextHeight !== prevHeight || nextHeight !== st.lastHeight) {
+      st.lastHeight = nextHeight;
+      st.heightChanged = true;
+    }
   }
 };
 
