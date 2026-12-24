@@ -834,12 +834,14 @@ export function registerAutomationWorkbench(context,bridge,output){
     }).join('\n');
     const rules=dm
       ? `这是用户和你的私聊。规则：\n1. 只以「${eff.name}」的身份回复，简洁直接。\n2. 直接使用可用工具完成工作；需要派发异步任务卡时调用 \`team_assign\`。`
-      : `这是一个团队群聊。规则：\n1. 只以「${eff.name}」的身份发言，简洁直接，不要替别人说话。\n2. 群聊默认全员可见；用 @名字 点名表示由被点名的人回复（其他成员同样可以看到上下文）。\n3. 可直接调用工具（读写代码、运行命令、MCP/技能工具、\`team_inspect\` / \`team_assign\` / \`team_task\` / \`team_review\` / \`team_board\` / \`bridge_ask_user\` / \`present_files\`）把事情做完。${isLeader?`\n\n这次由你负责协调：${opts.callback?'你点名的成员已经在群里回报（见上面的群聊记录）：目标达成就用一两句话向用户汇总结果；还需要下一步就继续 @ 点名。':'除了打招呼、一句话就能答的简单问题，要把工作交给最合适的同级/下级去做：在回复里用 @名字 点名并一句话交代清楚（可同时点多人），他们会在群里接着回复，全部回报后会再叫你汇总；不要自己把活全干了。'}（可点名：${[...rel.peers,...rel.down].map(x=>allMembers.find(m=>m.id===x)).filter(m=>m&&m.enabled&&m.kind==='api').map(m=>'@'+m.name+'（'+m.roleName+'）').join('、')||'无'}）或用 \`team_assign\` 派任务。`:''}`;
+      : `这是一个团队群聊。规则：\n1. 只以「${eff.name}」的身份发言，简洁直接，不要替别人说话。\n2. 群聊默认全员可见；用 @名字 点名或调用 \`team_assign\` 派给画布上的 API 成员，都会在**当前同一轮对话内并行执行并实时展示过程**，全部完成后自动唤回负责人收尾。\n3. 可直接调用工具（读写代码、运行命令、MCP/技能工具、\`team_inspect\` / \`team_assign\` / \`team_task\` / \`team_review\` / \`team_board\` / \`bridge_ask_user\` / \`present_files\`）把事情做完。${isLeader?`\n\n这次由你负责端到端协调与最终交付（用户看到的一次回复应覆盖“派工→并行执行→核对整合→彻底完成”全过程）：${opts.callback?'你指派的成员已经在本轮完成工作并汇报（见上面的群聊记录）：请直接检查他们的真实产物并完成必要整合/验证；若全部达标就向用户给出简洁明确的最终交付结果；若有缺漏或问题就继续点名或派工返工。':'除了打招呼、一句话就能答的简单问题，请把工作拆分交给合适的同级/下级并行去做：直接用 @名字 点名并写清分工，或调用 \`team_assign\` 逐个指派（可同时派多人）。你这段派工只是过程，说完后被指派成员会立刻在当前对话内并行开工，全部做完会自动再次唤回你核对收口；不要说“等以后验收再整合”。'}（可指派：${[...rel.peers,...rel.down].map(x=>allMembers.find(m=>m.id===x)).filter(m=>m&&m.enabled&&m.kind==='api').map(m=>'@'+m.name+'（'+m.roleName+'）').join('、')||'无'}）`:''}`;
+    const assignedBlock=opts.assignedTask?`【本轮指派给你的任务】\n派发人：${opts.assignedTask.by||'负责人'}\n任务：${opts.assignedTask.title}\n具体要求：${opts.assignedTask.goal}\n请直接调用工具完成上述开发/修改与必要检查，并在回复里简明汇报实际改了哪些文件、结果如何。`:'';
     const instructions=[
       `你是团队成员「${eff.name}」，岗位：${eff.roleName}。${eff.roleInstructions?'\n岗位职责：'+eff.roleInstructions:''}`,
       `你的上级：${rel.up.map(name).join('、')||'无（直接对用户负责）'} | 下级：${rel.down.map(name).join('、')||'无'} | 伙伴：${rel.peers.map(name).join('、')||'无'}`,
       `团队成员：\n${roster}`,
       rules,
+      assignedBlock,
       opts.judged?'这条群聊消息没有点名任何人，大家会同时各自回复：只说和你岗位相关的部分，简短直接；别的成员也在回，不要 @ 他们，除非确实要他接手做事。':'',
       isLeader&&team.rules?`团队规则：\n${team.rules}`:'',
       !dm&&recentHist?`群聊近期记录（全员可见）：\n${recentHist}`:''
@@ -847,13 +849,34 @@ export function registerAutomationWorkbench(context,bridge,output){
     const personaParts=[collabPersonaBlock(eff).trim(),memberPromptLayer(eff).trim()].filter(Boolean);
     const personaOverride=personaParts.join('\n\n');
     const directCaller={kind:'member',teamId:tid,memberId:eff.id,channel:ch};
+    const turnDelegations=[];
     const customTools=TEAM_TOOL_DEFINITIONS.map(def=>({
       definition:def,
-      execute:async(args)=>teamToolCall(def.name,args,{owner:`collab:${tid}:${eff.id}`,directCaller})
+      execute:async(args)=>{
+        if(!dm&&def.name==='team_assign'){
+          const tCur=teamLoad(tid),curAgents=teamAgents(tid,tCur);
+          const target=teamAgentByName(curAgents.filter(a=>a.onBoard||a.kind==='mcp'),String(args?.member||'').replace(/^@/,''));
+          if(target&&target.enabled&&target.kind==='api'){
+            if(target.id!==eff.id&&!teamToolLeader(tCur,eff)){
+              const rNow=teamAgentRelations(tCur,eff);
+              if(!rNow.down.includes(target.id))throw Error(`${eff.name} 不是 ${target.name} 的上级，不能派任务。`);
+            }
+            const title=String(args?.title||'协作任务').trim().slice(0,200);
+            const goal=String(args?.goal||title).trim();
+            const existing=turnDelegations.find(d=>d.target.id===target.id);
+            if(existing){existing.title+=' / '+title;existing.goal+='\n\n补充任务「'+title+'」：'+goal;}
+            else turnDelegations.push({target,title,goal});
+            try{pushEvent(tCur,{kind:'dispatch',from:eff.id,to:target.id,channel:ch,text:`${title}`});teamSave(tid,tCur);}catch{}
+            const payload={ok:true,mode:'in_turn_parallel',assignee:target.name,title,note:'已加入本轮同对话并行执行队列：你结束本段派工说明后，被指派成员会立即在当前对话内并行开工并实时展示完整过程；全部完成后会自动在同一轮内唤回你核对产物并给出最终答复。'};
+            return {content:[{type:'text',text:JSON.stringify(payload,null,1)}],structuredContent:payload};
+          }
+        }
+        return teamToolCall(def.name,args,{owner:`collab:${tid}:${eff.id}`,directCaller});
+      }
     }));
     const restrictedTools=Array.isArray(eff.tools)?new Set(eff.tools):null;
     const allowTool=(tName)=>{
-      if(eff.writeScope==='readonly'&&['apply_patch','run_command','send_command_input','desktop_act','desktop_uia'].includes(tName))return false;
+      if(eff.writeScope==='readonly'&&['apply_patch','write_files','run_command','send_command_input','desktop_act','desktop_uia'].includes(tName))return false;
       if(!restrictedTools)return true;
       if(TEAM_TOOL_DEFINITIONS.some(d=>d.name===tName))return true;
       const srv=mcpServerOf(tName);
@@ -884,12 +907,14 @@ export function registerAutomationWorkbench(context,bridge,output){
         // collab-judge-20261224: 判断后需要回复的成员依次发言（轮到时再生成，能看到前面成员的回复）
         const chainNext=()=>{const rest=opts.chainRest||[];if(canceled||!rest.length)return [];const nx=allMembers.find(x=>x.id===rest[0]);if(!nx)return [];const sp=buildCollabSpeakerSpec(tid,ch,nx,allMembers,teamLoad(tid),false,false,{judged:true,chainRest:rest.slice(1)});setTeamBusyState(tid,{memberId:sp.memberId,name:sp.memberName,channel:ch});return [sp];};
         if(canceled)return [];
-        if(!answer)return chainNext();
+        if(!answer&&!turnDelegations.length)return chainNext();
         const tNow=teamLoad(tid);
-        const body=answer.replace(/^\s*#任务.*$/gm,'').replace(/^\s*#子代理.*$/gm,'');
+        const body=String(answer||'').replace(/^\s*#任务.*$/gm,'').replace(/^\s*#子代理.*$/gm,'');
         const mentioned=dm?[]:teamMentions(body,allMembers).filter(x=>x.id!==eff.id);
-        teamPush(tid,{from:eff.id,kind:'chat',text:answer,channel:ch,to:dm?[]:mentioned.map(x=>x.id),native:true});
-        for(const rv of reviewVerdicts(answer))try{await portsVerdict(tid,eff,rv,ch,allMembers);}catch{}
+        if(answer){
+          teamPush(tid,{from:eff.id,kind:'chat',text:answer,channel:ch,to:dm?[]:mentioned.map(x=>x.id),native:true});
+          for(const rv of reviewVerdicts(answer))try{await portsVerdict(tid,eff,rv,ch,allMembers);}catch{}
+        }
         // collab-parity-20261224: #受阻 提醒用户、#子代理 行创建子代理（原群聊引擎的约定）
         for(const line of answer.split(/\r?\n/)){const bl=line.match(/^\s*#受阻\s*(.+)$/);if(!bl)continue;const why=bl[1].trim().slice(0,300);sysMsg(tid,ch,`⚠ ${eff.name} 卡住了，需要你处理：${why}`);void ocOsNotify('团队协作：'+eff.name+' 卡住了',why,'warning');}
         try{teamSpawnSubs(tid,eff,answer,ch,new vscode.CancellationTokenSource(),dm?null:(mentioned.length?mentioned.map(x=>x.id):null));}catch(errSub){output.appendLine('[collab] #子代理 '+(errSub?.message||errSub));}
@@ -898,14 +923,35 @@ export function registerAutomationWorkbench(context,bridge,output){
           const tm=line.match(TASK_LINE);if(!tm)continue;
           const target=teamAgentByName(allMembers,tm[1]);if(!target)continue;
           if(target.id!==eff.id&&!relNow.down.includes(target.id))continue;
-          try{await teamCreateTask(tid,target,tm[2].trim(),tm[3].trim(),eff.id,ch);}catch{}
+          if(!dm&&target.enabled&&target.kind==='api'){
+            const title=tm[2].trim(),goal=tm[3].trim();
+            const existing=turnDelegations.find(d=>d.target.id===target.id);
+            if(existing){existing.title+=' / '+title;existing.goal+='\n\n补充任务「'+title+'」：'+goal;}
+            else turnDelegations.push({target,title,goal});
+          }else{
+            try{await teamCreateTask(tid,target,tm[2].trim(),tm[3].trim(),eff.id,ch);}catch{}
+          }
         }
         if(dm)return [];
         // collab-relay-20261224: 被点名的成员接着在群里回复；都回报完后再叫协调者汇总（原群聊引擎的行为，迁到原生引擎时丢了）
-        const coord=opts.coordinatorId||(isLeader?eff.id:'');
+        const coord=opts.coordinatorId||((isLeader||turnDelegations.length)?eff.id:'');
         const pk=tid+'|'+ch+'|'+coord;
         const latest=teamLoad(tid);
-        const next=mentioned.filter(x=>x.enabled&&x.kind==='api'&&x.id!==coord&&!(opts.chainRest||[]).includes(x.id)&&!(opts.turnSeen&&opts.turnSeen.has(x.id))).map(x=>buildCollabSpeakerSpec(tid,ch,x,allMembers,latest,false,false,{coordinatorId:coord,relayDepth:opts.relayDepth||0,turnSeen:opts.turnSeen}));
+        const delegatedById=new Map(turnDelegations.map(d=>[d.target.id,d]));
+        const nextCandidates=[];
+        const seenNext=new Set();
+        for(const d of turnDelegations){
+          if(!d.target.enabled||d.target.kind!=='api'||d.target.id===eff.id||seenNext.has(d.target.id))continue;
+          seenNext.add(d.target.id);
+          nextCandidates.push({member:d.target,assignedTask:{title:d.title,goal:d.goal,by:eff.name}});
+        }
+        for(const x of mentioned){
+          if(!x.enabled||x.kind!=='api'||x.id===coord||seenNext.has(x.id)||(opts.chainRest||[]).includes(x.id)||(opts.turnSeen&&opts.turnSeen.has(x.id)))continue;
+          seenNext.add(x.id);
+          const d=delegatedById.get(x.id);
+          nextCandidates.push({member:x,assignedTask:d?{title:d.title,goal:d.goal,by:eff.name}:null});
+        }
+        const next=nextCandidates.map(item=>buildCollabSpeakerSpec(tid,ch,item.member,allMembers,latest,false,false,{coordinatorId:coord,relayDepth:opts.relayDepth||0,turnSeen:opts.turnSeen,assignedTask:item.assignedTask}));
         if(opts.turnSeen)for(const s of next)opts.turnSeen.add(s.memberId);
         if(next[0])setTeamBusyState(tid,{memberId:next[0].memberId,name:next[0].memberName,channel:ch});
         if(next.length>1)for(const s of next)s.parallel=true;/* collab-parallel-20261224: 同时点名的几位成员并行回复 */
@@ -915,7 +961,7 @@ export function registerAutomationWorkbench(context,bridge,output){
         for(const s of next)pend.add(s.memberId);
         if(pend.size){collabRelayPending.set(pk,pend);return next;}
         collabRelayPending.delete(pk);
-        if(!isLeader&&(opts.relayDepth||0)<2){
+        if(!isLeader&&(opts.relayDepth||0)<4){
           const lead=allMembers.find(x=>x.id===coord);
           if(lead&&lead.enabled&&lead.kind==='api')setTeamBusyState(tid,{memberId:lead.id,name:lead.name,channel:ch});
           if(lead&&lead.enabled&&lead.kind==='api')next.push(buildCollabSpeakerSpec(tid,ch,lead,allMembers,latest,true,false,{coordinatorId:coord,callback:true,relayDepth:(opts.relayDepth||0)+1,turnSeen:opts.turnSeen}));

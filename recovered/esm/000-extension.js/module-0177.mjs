@@ -6305,7 +6305,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     let lastResult = { metadata: { allde: true, collab: true } };
     let lastError = "";
     let ran = 0;
-    const maxSpeakers = 8;
+    const maxSpeakers = 24;
     const ocImg = ocLocalizeRemoteImages(stream);
     const baseStream = ocImg.stream;
     try {
@@ -6320,6 +6320,19 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         if (sp.parallel) {
           const batch = [sp];
           while (queue.length && queue[0]?.parallel && !queue[0].noteMessage && ran + batch.length < maxSpeakers) batch.push(queue.shift());
+          const batchNames = batch.map((b) => b.memberName || "成员");
+          let doneCount = 0;
+          const reportBatchProgress = (lastDone) => {
+            try {
+              if (typeof baseStream.progress === "function") {
+                const msg = lastDone
+                  ? `并行执行中（已完成 ${doneCount}/${batch.length}，刚完成：${lastDone}）：${batchNames.join("、")}`
+                  : `并行执行中（${batch.length} 位成员同时工作）：${batchNames.join("、")}`;
+                baseStream.progress(msg);
+              }
+            } catch {}
+          };
+          reportBatchProgress("");
           const recs = batch.map(() => ({ live: false, ops: [], answer: "" }));
           const emit = (i, k, args) => {
             const rec = recs[i];
@@ -6367,6 +6380,8 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
               err = e instanceof Error ? e.message : String(e);
               emit(i, "markdown", [`\n\n> **${b.memberName || "成员"} 回复失败**：${err}\n`]);
             }
+            doneCount += 1;
+            reportBatchProgress(b.memberName || "成员");
             return { res, err };
           });
           for (let i = 0; i < batch.length; i++) { activate(i); try { await runs[i]; } catch {} }
