@@ -2702,6 +2702,20 @@ window.OC_MP_EXTERNAL_CSS = true;
     return p === null ? void 0 : p + "%";
   }
   const uHasTokens = (u) => !!u && typeof u === "object" && !u.duty && uNum(u.reportedSteps) > 0 && uNum(u.total) > 0;
+  const uValidTps = (u) => {
+    if (!u || typeof u !== "object") return void 0;
+    const tps = u.tps;
+    if (typeof tps !== "number" || !Number.isFinite(tps) || tps <= 0 || tps > 5e3) return void 0;
+    if (typeof u.speedMs === "number" && Number.isFinite(u.speedMs) && u.speedMs < 100) return void 0;
+    return tps;
+  };
+  const uSessionTps = (ss) => {
+    if (!ss || typeof ss !== "object") return void 0;
+    const tok = uNum(ss.speedTokens), ms = uNum(ss.speedMs);
+    if (tok <= 0 || ms < 100) return void 0;
+    const tps = tok / (ms / 1e3);
+    return Number.isFinite(tps) && tps > 0 && tps <= 5e3 ? tps : void 0;
+  };
   function usagePanel(u) {
     const panel = el("div", "allde-usage-panel"), reported = uHasTokens(u);
     const rows = (list) => { const dl = el("dl", "allde-usage-panel-details"); for (const [k, v, x] of list) { if (v === void 0 || v === "") continue; dl.appendChild(el("dt", "", k)); const dd = el("dd", "", v); if (x) dd.appendChild(el("span", "allde-usage-panel-sub", x)); dl.appendChild(dd); } return dl; };
@@ -2714,7 +2728,8 @@ window.OC_MP_EXTERNAL_CSS = true;
       panel.appendChild(el("div", "allde-usage-panel-rule"));
       panel.appendChild(rows([["提供方 / 模型", route], ["Token 回报", u.estimatedTokens ? "网关估算（上游未返回官方计数）" : u.steps > u.reportedSteps ? u.reportedSteps + " / " + u.steps + " 步" : u.partial ? "仅包含已回报的分项" : void 0], ["缓存命中", uCacheHit(u, 1)], ["未缓存输入", uNum(u.input) ? uExact(u.input) : void 0], ["缓存读取", uNum(u.cacheRead) ? uExact(u.cacheRead) : void 0], ["缓存写入", uNum(u.cacheWrite) ? uExact(u.cacheWrite) : void 0], ["输出", uNum(u.output) ? uExact(u.output) : void 0, uNum(u.reasoning) ? "（其中推理 " + uExact(u.reasoning) + "）" : void 0]]));
     }
-    const perfRows = [["输出速度", reported && typeof u.tps === "number" && u.tps > 0 ? uTps(u.tps) + " tok/s" : void 0], ["首 token", u.ttftMs != null && uNum(u.ttftMs) ? dshStats(u.ttftMs) + (uNum(u.ttftCount) > 1 ? "（平均）" : "") : void 0], ["模型用时", uNum(u.llmMs) ? dshStats(u.llmMs) : void 0], ["工具调用用时", uNum(u.toolMs) ? dshStats(u.toolMs) : void 0], ["本轮用时", uNum(u.durationMs) ? dshTurn(u.durationMs) : void 0], ["步数", uNum(u.steps) ? String(u.steps) : void 0]];
+    const validTps = reported ? uValidTps(u) : void 0;
+    const perfRows = [["输出速度", validTps !== void 0 ? uTps(validTps) + " tok/s" : void 0], ["首 token", u.ttftMs != null && uNum(u.ttftMs) ? dshStats(u.ttftMs) + (uNum(u.ttftCount) > 1 ? "（平均）" : "") : void 0], ["模型用时", uNum(u.llmMs) ? dshStats(u.llmMs) : void 0], ["工具调用用时", uNum(u.toolMs) ? dshStats(u.toolMs) : void 0], ["本轮用时", uNum(u.durationMs) ? dshTurn(u.durationMs) : void 0], ["步数", uNum(u.steps) ? String(u.steps) : void 0]];
     if (perfRows.some(([, v]) => v !== void 0 && v !== "")) {
       panel.appendChild(el("div", "allde-usage-panel-section", "性能"));
       panel.appendChild(rows(perfRows));
@@ -2722,8 +2737,9 @@ window.OC_MP_EXTERNAL_CSS = true;
     const ss = !u.duty ? u.session : null;
     if (ss && uNum(ss.turns)) {
       const rep = uNum(ss.reportedSteps) > 0 && uNum(ss.total) > 0;
+      const ssTps = rep ? uSessionTps(ss) : void 0;
       panel.appendChild(el("div", "allde-usage-panel-section", "会话统计"));
-      panel.appendChild(rows([["轮次", uNum(ss.steps) ? ss.turns + " 轮 · " + uNum(ss.steps) + " 步" : ss.turns + " 轮"], ["Token 用量", rep ? uExact(ss.total) : void 0], ["缓存命中", rep ? uCacheHit(ss, 0) : void 0], ["输出", rep && uNum(ss.output) ? uExact(ss.output) : void 0], ["输出速度", rep && uNum(ss.speedMs) && uNum(ss.speedTokens) ? uTps(uNum(ss.speedTokens) / (ss.speedMs / 1e3)) + " tok/s" : void 0], ["首 token", uNum(ss.ttftCount) && uNum(ss.ttftMsTotal) ? dshStats(uNum(ss.ttftMsTotal) / ss.ttftCount) + "（平均）" : void 0], ["模型用时", uNum(ss.llmMs) ? dshStats(ss.llmMs) : void 0], ["工具调用用时", uNum(ss.toolMs) ? dshStats(ss.toolMs) : void 0]]));
+      panel.appendChild(rows([["轮次", uNum(ss.steps) ? ss.turns + " 轮 · " + uNum(ss.steps) + " 步" : ss.turns + " 轮"], ["Token 用量", rep ? uExact(ss.total) : void 0], ["缓存命中", rep ? uCacheHit(ss, 0) : void 0], ["输出", rep && uNum(ss.output) ? uExact(ss.output) : void 0], ["输出速度", ssTps !== void 0 ? uTps(ssTps) + " tok/s" : void 0], ["首 token", uNum(ss.ttftCount) && uNum(ss.ttftMsTotal) ? dshStats(uNum(ss.ttftMsTotal) / ss.ttftCount) + "（平均）" : void 0], ["模型用时", uNum(ss.llmMs) ? dshStats(ss.llmMs) : void 0], ["工具调用用时", uNum(ss.toolMs) ? dshStats(ss.toolMs) : void 0]]));
     }
     return panel;
   }
@@ -2764,7 +2780,7 @@ window.OC_MP_EXTERNAL_CSS = true;
     fd.appendChild(pill);
     if (!u.duty && u.cost && u.cost.text) { const cp = el("span", "allde-usage-pill allde-turn-cost", "\u00b7 " + (u.cost.approx ? "\u2248" : "") + u.cost.text); if (u.cost.source) cp.title = (u.cost.title || "实际消耗") + "\n" + u.cost.source; fd.appendChild(cp); }
     const meta = [];
-    if (typeof u.tps === "number" && u.tps > 0) meta.push(uTps(u.tps) + " tok/s");
+    if (typeof u.tps === "number" && Number.isFinite(u.tps) && u.tps > 0 && u.tps <= 5e3 && !(typeof u.speedMs === "number" && Number.isFinite(u.speedMs) && u.speedMs < 100)) meta.push(uTps(u.tps) + " tok/s");
     if (uNum(u.durationMs) && !fd.querySelector?.(".chat-response-elapsed")) meta.push(dshTurn(u.durationMs)); // allde-footer-duration-20261215：用时已在最前面就不重复
     if (meta.length) fd.appendChild(el("span", "allde-usage-meta", meta.join(" \u00b7 ")));
     attachUsageHover(pill, () => u);

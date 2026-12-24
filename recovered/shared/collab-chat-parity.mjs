@@ -1888,8 +1888,9 @@ export async function runCollabMemberTurn({
         estOutput += usageNum(rec.est.output);
         estReasoning += usageNum(rec.est.reasoning);
         estTotal += usageNum(rec.est.total);
-        if (rec.generationMs !== null && usageNum(rec.est.output) > 0) {
-          estSpeedTokens += usageNum(rec.est.output);
+        const estOut = usageNum(rec.est.output);
+        if (rec.generationMs !== null && rec.generationMs >= 100 && estOut > 0 && estOut / (rec.generationMs / 1000) <= 5000) {
+          estSpeedTokens += estOut;
           estSpeedMs += rec.generationMs;
         }
       }
@@ -1918,7 +1919,7 @@ export async function runCollabMemberTurn({
       reasoning += usageNum(u.reasoning);
       if (typeof u.costUsd === 'number' && Number.isFinite(u.costUsd) && u.costUsd >= 0) { costUsd += u.costUsd; costSteps += 1; }
       if (typeof u.credits === 'number' && Number.isFinite(u.credits) && u.credits >= 0) { credits += u.credits; creditSteps += 1; }
-      if (!u.outputMissing && rec.generationMs !== null && typeof u.output === 'number' && u.output >= 0) {
+      if (!u.outputMissing && rec.generationMs !== null && rec.generationMs >= 100 && typeof u.output === 'number' && u.output > 0 && u.output / (rec.generationMs / 1000) <= 5000) {
         speedTokens += u.output;
         speedMs += rec.generationMs;
       }
@@ -1956,7 +1957,7 @@ export async function runCollabMemberTurn({
       durationMs,
       ttftMs: ttftCount > 0 ? Math.round(ttftMsTotal / ttftCount) : undefined,
       ttftCount,
-      tps: speedMs > 0 && speedTokens > 0 ? speedTokens / (speedMs / 1000) : undefined,
+      tps: speedMs >= 100 && speedTokens > 0 && speedTokens / (speedMs / 1000) <= 5000 ? speedTokens / (speedMs / 1000) : undefined,
       speedTokens,
       speedMs,
       ...(costSteps > 0 ? { costUsd, costSteps } : {}),

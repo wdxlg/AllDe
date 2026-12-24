@@ -890,6 +890,16 @@ function allDeUsageRows(dl, rows) {
 function allDeHasReportedTokens(usage) {
   return !!usage && typeof usage === "object" && !usage.duty && allDeUsageNumber(usage.reportedSteps) > 0 && allDeUsageNumber(usage.total) > 0;
 }
+function formatAllDeTps(tps) {
+  return tps >= 10 ? String(Math.round(tps)) : String(Math.round(tps * 10) / 10);
+}
+function allDeValidTps(usage) {
+  if (!usage || typeof usage !== "object") return void 0;
+  const tps = usage.tps;
+  if (typeof tps !== "number" || !Number.isFinite(tps) || tps <= 0 || tps > 5e3) return void 0;
+  if (typeof usage.speedMs === "number" && Number.isFinite(usage.speedMs) && usage.speedMs < 100) return void 0;
+  return tps;
+}
 function ocWatchIsDutyResponse(element) {
   try {
     if (element?.requestId && globalThis.__ocWatchDutyRequests?.has(element.requestId)) return true;
@@ -938,8 +948,9 @@ function buildAllDeUsagePanel(usage) {
       ["\u8F93\u51FA", allDeUsageNumber(usage.output) > 0 ? formatAllDeExactTokens(usage.output) : void 0, allDeUsageNumber(usage.reasoning) > 0 ? `\uFF08\u5176\u4E2D\u63A8\u7406 ${formatAllDeExactTokens(usage.reasoning)}\uFF09` : void 0]
     ]);
   }
+  const validTps = reported ? allDeValidTps(usage) : void 0;
   const perfRows = [
-    ["\u8F93\u51FA\u901F\u5EA6", reported && allDeUsageNumber(usage.tps) > 0 ? `${usage.tps >= 10 ? Math.round(usage.tps) : usage.tps} tok/s` : void 0],
+    ["\u8F93\u51FA\u901F\u5EA6", validTps !== void 0 ? `${formatAllDeTps(validTps)} tok/s` : void 0],
     ["\u9996 token", usage.ttftMs !== void 0 && usage.ttftMs !== null && allDeUsageNumber(usage.ttftMs) > 0 ? `${formatAllDeShortDuration(usage.ttftMs)}${allDeUsageNumber(usage.ttftCount) > 1 ? "\uFF08\u5E73\u5747\uFF09" : ""}` : void 0],
     ["\u6A21\u578B\u7528\u65F6", allDeUsageNumber(usage.llmMs) > 0 ? formatAllDeShortDuration(usage.llmMs) : void 0],
     ["\u5DE5\u5177\u8C03\u7528\u7528\u65F6", allDeUsageNumber(usage.toolMs) > 0 ? formatAllDeShortDuration(usage.toolMs) : void 0],
@@ -987,7 +998,8 @@ function renderAllDeTurnUsage(container3, usage, hoverRef, hoverService) {
   append(pill, $54("span.codicon.codicon-database"));
   append(pill, $54("span.allde-usage-pill-label", void 0, `${usage.partial ? "已回报" : "用量"} ${usage.estimatedTokens ? "\u2248" : ""}${formatAllDeCompactTokens(usage.total)} tok`));
   const meta = [];
-  if (allDeUsageNumber(usage.tps) > 0) meta.push(`${usage.tps >= 10 ? Math.round(usage.tps) : usage.tps} tok/s`);
+  const validTps = allDeValidTps(usage);
+  if (validTps !== void 0) meta.push(`${formatAllDeTps(validTps)} tok/s`);
   if (allDeUsageNumber(usage.durationMs) > 0 && !hasElapsed) meta.push(formatAllDeDuration(usage.durationMs));
   if (meta.length) append(container3, $54("span.allde-usage-meta", void 0, meta.join(" \xB7 ")));
   pill.ariaLabel = `\u672C\u8F6E\u7528\u91CF ${formatAllDeExactTokens(usage.total)}`;

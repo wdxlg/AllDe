@@ -917,6 +917,21 @@ function ocFormatCacheHitPercent(cacheReadTokens, promptTokens, decimalPlaces = 
   }
   return `99.${"9".repeat(distinguishingPlaces - 1)}${10 - roundedLoss}`;
 }
+function allDeValidTps(usage) {
+  if (!usage || typeof usage !== "object") return void 0;
+  const tps = usage.tps;
+  if (typeof tps !== "number" || !Number.isFinite(tps) || tps <= 0 || tps > 5e3) return void 0;
+  if (typeof usage.speedMs === "number" && Number.isFinite(usage.speedMs) && usage.speedMs < 100) return void 0;
+  return tps;
+}
+function allDeSessionTps(session) {
+  if (!session || typeof session !== "object") return void 0;
+  const tok = allDeUsageNumber(session.speedTokens);
+  const ms = allDeUsageNumber(session.speedMs);
+  if (tok <= 0 || ms < 100) return void 0;
+  const tps = tok / (ms / 1e3);
+  return Number.isFinite(tps) && tps > 0 && tps <= 5e3 ? tps : void 0;
+}
 function allDeCacheHit(usage, places = 1) {
   const prompt = allDeUsageNumber(usage?.input) + allDeUsageNumber(usage?.cacheRead) + allDeUsageNumber(usage?.cacheWrite);
   const p = ocFormatCacheHitPercent(Math.round(allDeUsageNumber(usage?.cacheRead)), Math.round(prompt), places);
@@ -965,8 +980,9 @@ function buildAllDeUsagePanel(usage) {
       ["\u8F93\u51FA", allDeUsageNumber(usage.output) > 0 ? formatAllDeExactTokens(usage.output) : void 0, allDeUsageNumber(usage.reasoning) > 0 ? `\uFF08\u5176\u4E2D\u63A8\u7406 ${formatAllDeExactTokens(usage.reasoning)}\uFF09` : void 0]
     ]);
   }
+  const validTps = reported ? allDeValidTps(usage) : void 0;
   const perfRows = [
-    ["\u8F93\u51FA\u901F\u5EA6", reported && typeof usage.tps === "number" && usage.tps > 0 ? `${formatAllDeTps(usage.tps)} tok/s` : void 0],
+    ["\u8F93\u51FA\u901F\u5EA6", validTps !== void 0 ? `${formatAllDeTps(validTps)} tok/s` : void 0],
     ["\u9996 token", usage.ttftMs !== void 0 && usage.ttftMs !== null && allDeUsageNumber(usage.ttftMs) > 0 ? `${formatAllDeShortDuration(usage.ttftMs)}${allDeUsageNumber(usage.ttftCount) > 1 ? "\uFF08\u5E73\u5747\uFF09" : ""}` : void 0],
     ["\u6A21\u578B\u7528\u65F6", allDeUsageNumber(usage.llmMs) > 0 ? formatAllDeShortDuration(usage.llmMs) : void 0],
     ["\u5DE5\u5177\u8C03\u7528\u7528\u65F6", allDeUsageNumber(usage.toolMs) > 0 ? formatAllDeShortDuration(usage.toolMs) : void 0],
@@ -980,6 +996,7 @@ function buildAllDeUsagePanel(usage) {
   const session = !usage.duty && usage.session && typeof usage.session === "object" ? usage.session : void 0;
   if (session && allDeUsageNumber(session.turns) > 0) {
     const sessionReported = allDeUsageNumber(session.reportedSteps) > 0 && allDeUsageNumber(session.total) > 0;
+    const sessionTps = sessionReported ? allDeSessionTps(session) : void 0;
     append(panel, $55(".allde-usage-panel-section", void 0, "\u4F1A\u8BDD\u7EDF\u8BA1"));
     allDeUsageRows(append(panel, $55("dl.allde-usage-panel-details")), [
       ["\u8F6E\u6B21", allDeUsageNumber(session.steps) > 0 ? `${session.turns} \u8F6E \xB7 ${allDeUsageNumber(session.steps)} \u6B65` : `${session.turns} \u8F6E`],
@@ -991,7 +1008,7 @@ function buildAllDeUsagePanel(usage) {
       ["已回报费用", session.costSteps > 0 ? `$${Number(session.costUsd).toLocaleString("en-US", { maximumSignificantDigits: 6 })}` : void 0, `（${session.costSteps} / ${session.steps} 步）`],
       ["\u7F13\u5B58\u547D\u4E2D", sessionReported ? allDeCacheHit(session, 0) : void 0],
       ["\u8F93\u51FA", sessionReported && allDeUsageNumber(session.output) > 0 ? formatAllDeExactTokens(session.output) : void 0],
-      ["\u8F93\u51FA\u901F\u5EA6", sessionReported && allDeUsageNumber(session.speedMs) > 0 && allDeUsageNumber(session.speedTokens) > 0 ? `${formatAllDeTps(allDeUsageNumber(session.speedTokens) / (session.speedMs / 1e3))} tok/s` : void 0],
+      ["\u8F93\u51FA\u901F\u5EA6", sessionTps !== void 0 ? `${formatAllDeTps(sessionTps)} tok/s` : void 0],
       ["\u9996 token", allDeUsageNumber(session.ttftCount) > 0 && allDeUsageNumber(session.ttftMsTotal) > 0 ? `${formatAllDeShortDuration(allDeUsageNumber(session.ttftMsTotal) / session.ttftCount)}\uFF08\u5E73\u5747\uFF09` : void 0],
       ["\u6A21\u578B\u7528\u65F6", allDeUsageNumber(session.llmMs) > 0 ? formatAllDeShortDuration(session.llmMs) : void 0],
       ["\u5DE5\u5177\u8C03\u7528\u7528\u65F6", allDeUsageNumber(session.toolMs) > 0 ? formatAllDeShortDuration(session.toolMs) : void 0]
@@ -1124,7 +1141,8 @@ function renderAllDeTurnUsage(container3, usage, hoverRef, hoverService, costOpt
   append(pill, $55("span.allde-usage-pill-label", void 0, `${usage.partial ? "已回报" : "用量"} ${usage.estimatedTokens ? "\u2248" : ""}${formatAllDeCompactTokens(usage.total)} tok`));
   try { allDeRenderTurnCost(container3, usage, hoverService, costOpts); } catch {} // hark-turn-cost-20261214
   const meta = [];
-  if (typeof usage.tps === "number" && usage.tps > 0) meta.push(`${formatAllDeTps(usage.tps)} tok/s`);
+  const validTps = allDeValidTps(usage);
+  if (validTps !== void 0) meta.push(`${formatAllDeTps(validTps)} tok/s`);
   if (allDeUsageNumber(usage.durationMs) > 0 && !hasElapsed) meta.push(formatAllDeDuration(usage.durationMs));
   if (meta.length) append(container3, $55("span.allde-usage-meta", void 0, meta.join(" \xB7 ")));
   pill.ariaLabel = `\u672C\u8F6E\u7528\u91CF ${formatAllDeExactTokens(usage.total)}`;

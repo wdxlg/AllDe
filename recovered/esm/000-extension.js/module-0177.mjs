@@ -3608,7 +3608,7 @@ function collectTurnUsageStats(trace) {
       estOutput += usageCount(est.output);
       estReasoning += usageCount(est.reasoning);
       estTotal += usageCount(est.total);
-      if (typeof data.generationMs === "number" && data.generationMs >= 0 && usageCount(est.output) > 0) {
+      if (isValidSpeedSample(usageCount(est.output), data.generationMs)) {
         estSpeedTokens += usageCount(est.output);
         estSpeedMs += data.generationMs;
       }
@@ -3638,8 +3638,8 @@ function collectTurnUsageStats(trace) {
     // hark-turn-cost-20261214: 提供商在响应用量里直接回报的花费（美元）/ 积分，逐步累加
     if (typeof usage.costUsd === "number" && Number.isFinite(usage.costUsd) && usage.costUsd >= 0) { stats.costUsd = (stats.costUsd || 0) + usage.costUsd; stats.costSteps = (stats.costSteps || 0) + 1; }
     if (typeof usage.credits === "number" && Number.isFinite(usage.credits) && usage.credits >= 0) { stats.credits = (stats.credits || 0) + usage.credits; stats.creditSteps = (stats.creditSteps || 0) + 1; }
-    // AllDe dsh-metrics: like dsh, every step with a first token and a numeric output counts (output 0 included)
-    if (!usage.outputMissing && typeof data.generationMs === "number" && data.generationMs >= 0 && typeof usage.output === "number" && usage.output >= 0) {
+    // Only count genuine multi-chunk streaming decode windows (>= 100ms, output > 0, <= 5000 tok/s) to avoid buffered-burst spikes
+    if (!usage.outputMissing && isValidSpeedSample(usage.output, data.generationMs)) {
       stats.speedTokens += usage.output;
       stats.speedMs += data.generationMs;
     }
@@ -3661,6 +3661,11 @@ function collectTurnUsageStats(trace) {
   if (stats.reportedSteps && stats.reportedSteps < stats.steps) stats.partial = true;
   return stats.steps > 0 ? stats : void 0;
 }
+function isValidSpeedSample(tokens, ms) {
+  if (typeof tokens !== "number" || !Number.isFinite(tokens) || tokens <= 0) return false;
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 100) return false;
+  return tokens / (ms / 1e3) <= 5e3;
+}
 function sessionUsageFromHistory(history) {
   const session = { turns: 0, steps: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0, total: 0, reportedSteps: 0, speedTokens: 0, speedMs: 0, ttftMsTotal: 0, ttftCount: 0, llmMs: 0, toolMs: 0 };
   for (const turn of Array.isArray(history) ? history : []) {
@@ -3668,7 +3673,12 @@ function sessionUsageFromHistory(history) {
     if (!usage || typeof usage !== "object") continue;
     if (usage.duty) continue; // watch-no-tok-20261128
     session.turns += 1;
-    for (const key of ["steps", "input", "cacheRead", "cacheWrite", "output", "reasoning", "total", "reportedSteps", "speedTokens", "speedMs", "ttftMsTotal", "ttftCount", "llmMs", "toolMs", "costUsd", "costSteps"]) session[key] = (session[key] || 0) + usageCount(usage[key]);
+    for (const key of ["steps", "input", "cacheRead", "cacheWrite", "output", "reasoning", "total", "reportedSteps", "ttftMsTotal", "ttftCount", "llmMs", "toolMs", "costUsd", "costSteps"]) session[key] = (session[key] || 0) + usageCount(usage[key]);
+    const turnSpeedTokens = usageCount(usage.speedTokens), turnSpeedMs = usageCount(usage.speedMs);
+    if (isValidSpeedSample(turnSpeedTokens, turnSpeedMs)) {
+      session.speedTokens += turnSpeedTokens;
+      session.speedMs += turnSpeedMs;
+    }
   }
   return session;
 }
@@ -3694,7 +3704,7 @@ function turnUsageMetadata(stats, previous, providerLabel, durationMs) {
     durationMs: usageCount(durationMs),
     ttftMs: stats.ttftCount > 0 ? Math.round(stats.ttftMsTotal / stats.ttftCount) : void 0,
     ttftCount: stats.ttftCount,
-    tps: stats.speedMs > 0 ? stats.speedTokens / (stats.speedMs / 1e3) : void 0,
+    tps: isValidSpeedSample(stats.speedTokens, stats.speedMs) ? stats.speedTokens / (stats.speedMs / 1e3) : void 0,
     speedTokens: stats.speedTokens,
     speedMs: stats.speedMs,
     ttftMsTotal: stats.ttftMsTotal,
@@ -6233,7 +6243,15 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     if (valid.length === 1) return valid[0];
     const sum = (k) => valid.reduce((a, u) => a + (typeof u[k] === "number" && Number.isFinite(u[k]) && u[k] > 0 ? u[k] : 0), 0);
     const models = [...new Set(valid.flatMap((u) => Array.isArray(u.models) ? u.models : []).filter(Boolean))].slice(0, 8);
-    const speedTokens = sum("speedTokens"), speedMs = sum("speedMs"), ttftCount = sum("ttftCount"), ttftMsTotal = sum("ttftMsTotal");
+    let speedTokens = 0, speedMs = 0;
+    for (const u of valid) {
+      const st = usageCount(u.speedTokens), sm = usageCount(u.speedMs);
+      if (isValidSpeedSample(st, sm)) {
+        speedTokens += st;
+        speedMs += sm;
+      }
+    }
+    const ttftCount = sum("ttftCount"), ttftMsTotal = sum("ttftMsTotal");
     const costSteps = sum("costSteps"), creditSteps = sum("creditSteps");
     return {
       ...valid.at(-1),
@@ -6256,7 +6274,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       ttftMs: ttftCount > 0 ? Math.round(ttftMsTotal / ttftCount) : void 0,
       speedTokens,
       speedMs,
-      tps: speedMs > 0 && speedTokens > 0 ? speedTokens / (speedMs / 1e3) : void 0,
+      tps: isValidSpeedSample(speedTokens, speedMs) ? speedTokens / (speedMs / 1e3) : void 0,
       ...(costSteps > 0 ? { costSteps, costUsd: sum("costUsd") } : {}),
       ...(creditSteps > 0 ? { creditSteps, credits: sum("credits") } : {}),
       models

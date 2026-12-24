@@ -623,7 +623,7 @@ async function parseChatCompletionResponse(response, endpoint, timers, onContent
         const processor2 = createChatEventStreamProcessor(timers, onContentDelta, onReasoningDelta);
         processor2.append(raw);
         processor2.flush();
-        return processor2.result();
+        return { ...processor2.result(), nonStreaming: true };
       }
       const redirect = response.url && response.url !== endpoint ? ` redirected=${redactModelEndpointForLog(response.url)}` : "";
       console.warn(`[model-endpoint] Chat Completions non-JSON endpoint=${redactModelEndpointForLog(endpoint)}${redirect} status=${response.status} content-type=${contentType.slice(0, 120) || "(none)"}`);
@@ -651,7 +651,7 @@ async function parseChatCompletionResponse(response, endpoint, timers, onContent
     const rawUsage = responseUsage(payload);
     const usage = normalizeModelUsage(rawUsage, "openai");
     const est = normalizeEstimatedModelUsage(rawUsage, "openai", usage);
-    return { message: normalizedMessage, finishReason: choice?.finish_reason, emittedContent: Boolean(content), ...usage ? { usage } : {}, ...est ? { estimatedUsage: est } : {} };
+    return { message: normalizedMessage, finishReason: choice?.finish_reason, emittedContent: Boolean(content), nonStreaming: true, ...usage ? { usage } : {}, ...est ? { estimatedUsage: est } : {} };
   }
   if (!response.body) throw new Error("Model endpoint returned an empty event stream.");
   const reader = response.body.getReader();
@@ -907,7 +907,7 @@ async function parseCodexResponse(response, timers, onContentDelta, onReasoningD
         const processor2 = createCodexEventStreamProcessor(timers, onContentDelta, onReasoningDelta, requireCompletedEvent);
         processor2.append(raw);
         processor2.flush();
-        return processor2.result();
+        return { ...processor2.result(), nonStreaming: true };
       }
       throw new Error(`Codex Responses endpoint returned non-JSON (${response.status}). Check the API Base URL and protocol in provider settings; the response body was not displayed.`);
     }
@@ -932,6 +932,7 @@ async function parseCodexResponse(response, timers, onContentDelta, onReasoningD
       },
       finishReason: payload?.status,
       emittedContent: Boolean(snapshot.content),
+      nonStreaming: true,
       ...usage ? { usage } : {},
       ...est ? { estimatedUsage: est } : {}
     };
@@ -1161,7 +1162,7 @@ async function parseAnthropicResponse(response, timers, onContentDelta, onReason
         const processor2 = createAnthropicEventStreamProcessor(timers, onContentDelta, onReasoningDelta);
         processor2.append(raw);
         processor2.flush();
-        return processor2.result();
+        return { ...processor2.result(), nonStreaming: true };
       }
       throw new Error(`Anthropic Messages endpoint returned non-JSON (${response.status}). Check the API Base URL and protocol in provider settings; the response body was not displayed.`);
     }
@@ -1184,6 +1185,7 @@ async function parseAnthropicResponse(response, timers, onContentDelta, onReason
       },
       finishReason: snapshot.stopReason ? anthropicStopReason(snapshot.stopReason) : snapshot.toolCalls.length ? "tool_calls" : "stop",
       emittedContent: Boolean(snapshot.content),
+      nonStreaming: true,
       ...usage ? { usage } : {},
       ...est ? { estimatedUsage: est } : {}
     };
