@@ -21,6 +21,7 @@ import { getActiveWindow, getWindow } from "./module-0075.mjs";
 import { mainWindow } from "./module-0002.mjs";
 import { DisposableStore, toDisposable } from "./module-0012.mjs";
 import { MarkdownString } from "./module-0462.mjs";
+import { ChatThinkingContentPart } from "./module-2288.mjs";
 import { ocCanPreviewFile, ocPreviewFile, ocInjectHtmlBase, ocCreateInlineHtmlPreview } from "./allde-file-preview.mjs";
 
 
@@ -626,8 +627,8 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     const st = doc.createElement("style");
     st.id = "oc-collab-member-step-style";
     st.textContent = [
-      "details.oc-collab-member-step { margin: 2px 0 !important; border-radius: 6px; }",
-      "details.oc-collab-member-step > summary.oc-cm-header { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 3px 6px; border-radius: 6px; cursor: pointer; list-style: none; user-select: none; transition: background 100ms ease; }",
+      "details.oc-collab-member-step { margin: 2px 0 !important; border: none !important; background: transparent !important; }",
+      "details.oc-collab-member-step > summary.oc-cm-header { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 3px 6px; margin-left: -6px; border-radius: 6px; cursor: pointer; list-style: none; user-select: none; transition: background 100ms ease; }",
       "details.oc-collab-member-step > summary.oc-cm-header::-webkit-details-marker { display: none; }",
       "details.oc-collab-member-step > summary.oc-cm-header:hover { background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent); }",
       ".oc-cm-avatar { position: relative; flex: none; width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }",
@@ -643,95 +644,220 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       ".oc-cm-meta { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }",
       ".oc-cm-chev { font-size: 11px !important; opacity: 0.65; transition: transform 120ms ease, opacity 120ms ease; }",
       "details.oc-collab-member-step[open] > summary .oc-cm-chev { transform: rotate(90deg); opacity: 0.95; }",
-      ".oc-cm-body { margin: 4px 0 8px 15px; padding: 2px 0 2px 12px; border-left: 2px solid color-mix(in srgb, var(--vscode-foreground) 14%, transparent); display: flex; flex-direction: column; gap: 6px; }",
+      ".oc-cm-body { margin: 4px 0 6px 10px; padding: 2px 0 2px 12px; border-left: 1px solid color-mix(in srgb, var(--vscode-foreground) 14%, transparent); display: flex; flex-direction: column; gap: 4px; }",
       ".oc-cm-body > .chat-markdown-part .rendered-markdown > :first-child { margin-top: 0; }",
-      ".oc-cm-body > .chat-markdown-part .rendered-markdown > :last-child { margin-bottom: 0; }"
+      ".oc-cm-body > .chat-markdown-part .rendered-markdown > :last-child { margin-bottom: 0; }",
+      ".oc-cm-body details.oc-tool-batch-group { margin: 2px 0; }",
+      ".oc-cm-body details.oc-tool-batch-group > summary.oc-tool-batch-summary { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px; border-radius: 5px; font-size: 12px; color: var(--vscode-descriptionForeground); cursor: pointer; list-style: none; user-select: none; transition: background 100ms ease, color 100ms ease; }",
+      ".oc-cm-body details.oc-tool-batch-group > summary.oc-tool-batch-summary::-webkit-details-marker { display: none; }",
+      ".oc-cm-body details.oc-tool-batch-group > summary.oc-tool-batch-summary:hover { color: var(--vscode-foreground); background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent); }",
+      ".oc-cm-body details.oc-tool-batch-group > summary .oc-batch-chev { font-size: 11px; transition: transform 120ms ease; }",
+      ".oc-cm-body details.oc-tool-batch-group[open] > summary .oc-batch-chev { transform: rotate(90deg); }",
+      ".oc-cm-body details.oc-tool-batch-group > .oc-tool-batch-items { padding-left: 14px; margin-top: 2px; border-left: 1px solid rgba(128,128,128,0.18); display: flex; flex-direction: column; gap: 2px; }"
     ].join("\n");
     (doc.head || doc.documentElement).appendChild(st);
   }
-  createNestedActivityCard(stateKey, item, onHeightNotify) {
-    const activity = $("details.allde-chat-activity");
-    activity.open = AllDeChatToolProgressPart.expandedState.get(stateKey) ?? false;
-    const header2 = append(activity, $("summary.allde-chat-activity-header"));
-    const icon2 = append(header2, $("span.allde-chat-activity-icon"));
-    const labels2 = append(header2, $(".allde-chat-activity-labels"));
-    const titleEl = append(labels2, $("span.allde-chat-activity-title"));
-    const subEl = append(labels2, $("span.allde-chat-activity-subtitle"));
-    const metaEl = append(header2, $("span.allde-chat-activity-meta"));
-    const body = append(activity, $(".allde-chat-activity-body"));
-    const syncExpandedState = () => {
-      header2.setAttribute("aria-expanded", String(activity.open));
-      AllDeChatToolProgressPart.expandedState.set(stateKey, activity.open);
-    };
-    const store = this._register(new DisposableStore());
-    store.add(addDisposableListener(header2, EventType.CLICK, (event) => {
-      event.preventDefault(); event.stopPropagation();
-      activity.open = !activity.open;
-      syncExpandedState();
-      onHeightNotify();
-    }));
-    store.add(addDisposableListener(activity, "toggle", syncExpandedState));
-    syncExpandedState();
-    const card = {
-      el: activity,
-      store,
-      sig: "",
-      bodySig: "",
-      update: (nextItem) => {
-        const isThinking = nextItem.kind === "thinking";
-        const tState = isThinking ? (nextItem.done ? "completed" : "running") : (nextItem.status || "completed");
-        const tKind = isThinking ? "generic" : (nextItem.presentationKind || "generic");
-        const nextTitle = isThinking ? (nextItem.done ? "思考过程" : "思考中…") : (nextItem.title || nextItem.toolName || localize(12329, null));
-        const nextSub = isThinking ? "" : (nextItem.summary && nextItem.summary !== nextTitle ? nextItem.summary : "");
-        const nextMeta = isThinking
-          ? (nextItem.durationMs ? formatDuration(nextItem.durationMs) : (nextItem.done ? "" : localize(12328, null)))
-          : (tState === "running" ? localize(12328, null) : tState === "error" ? localize(12320, null) : formatDuration(nextItem.durationMs) || localize(12319, null));
-        const nextSig = `${isThinking ? 1 : 0}|${tState}|${tKind}|${nextTitle}|${nextSub}|${nextMeta}`;
-        const nextBodySig = isThinking
-          ? `th|${String(nextItem.text || "").length}|${String(nextItem.text || "").slice(-48)}`
-          : `tl|${tKind}|${String(nextItem.input || "").length}|${String(nextItem.output || "").length}|${String(nextItem.output || "").slice(-48)}|${(nextItem.items || []).length}|${(nextItem.diffPreview || []).length}|${(nextItem.metrics || []).length}`;
-        if (card.sig !== nextSig) {
-          card.sig = nextSig;
-          activity.className = `allde-chat-activity state-${tState} kind-${tKind}`;
-          const icoVal = tState === "running"
-            ? ThemeIcon.modify(Codicon.loading, "spin")
-            : tState === "error"
-              ? Codicon.error
-              : (isThinking ? Codicon.lightbulb : presentationIcon(tKind));
-          icon2.className = `allde-chat-activity-icon ${ThemeIcon.asClassNameArray(icoVal).join(" ")}`;
-          if (titleEl.textContent !== nextTitle) titleEl.textContent = nextTitle;
-          if (nextSub) {
-            subEl.style.display = "";
-            if (subEl.textContent !== nextSub) subEl.textContent = nextSub;
-          } else {
-            subEl.style.display = "none";
-            if (subEl.textContent) subEl.textContent = "";
-          }
-          if (metaEl.textContent !== nextMeta) metaEl.textContent = nextMeta;
-        }
-        if (card.bodySig !== nextBodySig) {
-          card.bodySig = nextBodySig;
-          clearNode(body);
-          if (isThinking) {
-            const m = append(body, $(".allde-chat-activity-metrics"));
-            m.style.whiteSpace = "pre-wrap";
-            m.textContent = nextItem.text || "";
-          } else {
-            if (tKind !== "edit") this.renderItems(body, nextItem, tKind);
-            this.renderMiniDiff(body, nextItem);
-            this.renderMetrics(body, nextItem);
-            this.renderCodeSection(body, localize(12321, null), nextItem.input);
-            this.renderCodeSection(body, localize(12327, null), nextItem.output);
-            if (body.childElementCount === 0) {
-              const hint = nextSub || (tState === "running" ? localize(12328, null) : nextTitle);
-              if (hint) append(body, $(".allde-chat-activity-metrics", void 0, hint));
-            }
-          }
-        }
+  createNativeCollabStepPart(fullItemKey, item, parentState, onHeightNotify) {
+    const inst = this._previewEvents?.instantiationService;
+    const ctx = this._previewEvents?.context;
+    const mdRenderer = this._previewEvents?.markdownRenderer;
+    const store = new DisposableStore();
+
+    if (item.kind === "thinking" && inst && ctx && mdRenderer) {
+      const isDone = Boolean(item.done || parentState !== "running");
+      const makeContent = (it) => ({ kind: "thinking", id: fullItemKey, value: String(it.text || "") });
+      const part = store.add(inst.createInstance(ChatThinkingContentPart, makeContent(item), ctx, mdRenderer, isDone));
+      if (typeof part.onDidChangeHeight === "function") {
+        store.add(part.onDidChangeHeight(() => onHeightNotify()));
       }
+      if (isDone) {
+        try { part.markAsInactive?.(); part.finalizeTitleIfDefault?.(); } catch {}
+      }
+      let lastText = String(item.text || "");
+      let lastDone = isDone;
+      return {
+        el: part.domNode,
+        store,
+        update: (nextItem, nextParentState) => {
+          const nextText = String(nextItem.text || "");
+          const nextDone = Boolean(nextItem.done || nextParentState !== "running");
+          if (nextText !== lastText) {
+            lastText = nextText;
+            try { part.updateThinking(makeContent(nextItem)); } catch {}
+          }
+          if (nextDone && !lastDone) {
+            lastDone = true;
+            try { part.markAsInactive?.(); part.finalizeTitleIfDefault?.(); } catch {}
+          }
+        }
+      };
+    }
+
+    const host = $(".chat-tool-invocation-part.allde-chat-card-tool");
+    let subStore = store.add(new DisposableStore());
+    let lastSig = "";
+    const buildTool = (it) => {
+      const isRunning = it.status === "running";
+      const isErr = it.status === "error";
+      const tKind = it.presentationKind || "generic";
+      const title = it.title || it.toolName || localize(12329, null);
+      const sig = [
+        isRunning ? 1 : 0, isErr ? 1 : 0, tKind, title, it.summary || "", it.durationMs ?? "",
+        String(it.input || "").length, String(it.output || "").length, String(it.output || "").slice(-48),
+        (it.items || []).length, (it.diffPreview || []).length, (it.metrics || []).length,
+        (it.actions || []).length, it.inlineVisual ? 1 : 0
+      ].join("|");
+      if (sig === lastSig && host.childElementCount > 0) return;
+      lastSig = sig;
+      subStore.clear();
+      clearNode(host);
+      const fakeInv = {
+        kind: isRunning ? "toolInvocation" : "toolInvocationSerialized",
+        toolCallId: fullItemKey,
+        toolId: it.toolName || "tool",
+        isComplete: !isRunning,
+        state: { read: () => ({ type: isRunning ? 3 : 4 }), get: () => ({ type: isRunning ? 3 : 4 }) },
+        invocationMessage: title,
+        pastTenseMessage: title,
+        originMessage: void 0,
+        toolSpecificData: {
+          kind: "simpleToolInvocation",
+          presentationKind: tKind,
+          presentationStyle: "allde",
+          isError: isErr,
+          durationMs: it.durationMs,
+          summary: it.summary || "",
+          input: it.input || "",
+          output: it.output || "",
+          items: Array.isArray(it.items) ? it.items : [],
+          diff: it.diff,
+          diffPreview: it.diffPreview,
+          metrics: Array.isArray(it.metrics) ? it.metrics : [],
+          actions: Array.isArray(it.actions) ? it.actions : [],
+          inlineVisual: it.inlineVisual
+        }
+      };
+      const subPart = inst
+        ? subStore.add(inst.createInstance(AllDeChatToolProgressPart, fakeInv, title, void 0, fakeInv.toolSpecificData, this._previewEvents))
+        : subStore.add(new AllDeChatToolProgressPart(fakeInv, title, void 0, fakeInv.toolSpecificData, this._previewEvents, this.openerService, this.commandService, this.fileService, this.webviewService));
+      host.appendChild(subPart.domNode);
     };
-    card.update(item);
-    return card;
+    buildTool(item);
+    return {
+      el: host,
+      store,
+      update: (nextItem) => buildTool(nextItem)
+    };
+  }
+  layoutDisclosureWithNativeBatching(det, orderedNodes, groupKeyPrefix, onHeightNotify) {
+    const doc = det.ownerDocument;
+    const getActivity = (el) => {
+      if (!el?.classList?.contains("allde-chat-card-tool")) return null;
+      if (el.querySelector(".oc-collab-member-step, .oc-activity-inline-visual, .oc-progress-inline-host.has-progress, .chat-confirmation-widget")) return null;
+      return el.querySelector(":scope > details.allde-chat-activity, :scope > .allde-chat-activity-wrap > details.allde-chat-activity");
+    };
+    const classify = (el) => {
+      const d = getActivity(el);
+      if (!d || d.open || d.classList.contains("state-running") || d.classList.contains("state-error")) return "";
+      if (d.classList.contains("kind-terminal")) return "terminal";
+      if (d.classList.contains("kind-files") || d.classList.contains("kind-search") || d.classList.contains("kind-lsp") || d.classList.contains("kind-diagnostics")) return "explore";
+      return "";
+    };
+    const layoutSig = orderedNodes.map((n, idx) => {
+      const d = getActivity(n);
+      const k = classify(n);
+      return idx + ":" + (k || (d ? (d.open ? "o" : "x") : "n"));
+    }).join(",");
+    if (det._ocCollabLayoutSig === layoutSig && det._ocCollabLastNodes && det._ocCollabLastNodes.length === orderedNodes.length && det._ocCollabLastNodes.every((n, i) => n === orderedNodes[i])) {
+      return;
+    }
+    det._ocCollabLayoutSig = layoutSig;
+    det._ocCollabLastNodes = orderedNodes.slice();
+    for (const grp of Array.from(det.querySelectorAll(":scope > details.oc-tool-batch-group"))) {
+      if (grp.dataset.ocBatchKey) AllDeChatToolProgressPart.expandedState.set(grp.dataset.ocBatchKey, grp.open);
+      const itemsBox = grp.querySelector(":scope > .oc-tool-batch-items");
+      if (itemsBox) {
+        while (itemsBox.firstChild) det.insertBefore(itemsBox.firstChild, grp);
+      }
+      grp.remove();
+    }
+    const exploreSummary = (batchNodes) => {
+      let nFiles = 0, nSearch = 0, nLsp = 0, nDiag = 0;
+      for (const n of batchNodes) {
+        const d = getActivity(n);
+        if (!d) continue;
+        if (d.classList.contains("kind-search")) nSearch++;
+        else if (d.classList.contains("kind-lsp")) nLsp++;
+        else if (d.classList.contains("kind-diagnostics")) nDiag++;
+        else nFiles++;
+      }
+      const count = batchNodes.length;
+      const kinds = (nFiles > 0 ? 1 : 0) + (nSearch > 0 ? 1 : 0) + (nLsp > 0 ? 1 : 0) + (nDiag > 0 ? 1 : 0);
+      if (kinds <= 1) {
+        if (nSearch > 0) return { icon: "codicon-search", text: `已搜索 ${count} 次` };
+        if (nLsp > 0) return { icon: "codicon-symbol-class", text: `已分析 ${count} 次代码符号` };
+        if (nDiag > 0) return { icon: "codicon-check", text: `已检查 ${count} 次诊断` };
+        return { icon: "codicon-eye", text: `已探索 ${count} 个文件` };
+      }
+      const parts = [];
+      if (nFiles > 0) parts.push(`文件 ${nFiles}`);
+      if (nSearch > 0) parts.push(`搜索 ${nSearch}`);
+      if (nLsp > 0) parts.push(`代码分析 ${nLsp}`);
+      if (nDiag > 0) parts.push(`诊断 ${nDiag}`);
+      return { icon: "codicon-eye", text: `已探索 ${count} 步（${parts.join(" · ")}）` };
+    };
+    const finalChildren = [];
+    let i = 0, grpSeq = 0;
+    while (i < orderedNodes.length) {
+      const k = classify(orderedNodes[i]);
+      if (!k) { finalChildren.push(orderedNodes[i]); i++; continue; }
+      let j = i + 1;
+      while (j < orderedNodes.length && classify(orderedNodes[j]) === k) j++;
+      const count = j - i;
+      if (count >= 2) {
+        const batchNodes = orderedNodes.slice(i, j);
+        const grpKey = `${groupKeyPrefix}:batch:${k}:${grpSeq++}`;
+        const grpDet = doc.createElement("details");
+        grpDet.className = "oc-tool-batch-group";
+        grpDet.dataset.ocBatchKey = grpKey;
+        grpDet.open = AllDeChatToolProgressPart.expandedState.get(grpKey) === true;
+        grpDet.addEventListener("toggle", () => AllDeChatToolProgressPart.expandedState.set(grpKey, grpDet.open));
+        const sum = doc.createElement("summary");
+        sum.className = "oc-tool-batch-summary";
+        sum.addEventListener("click", (ev) => {
+          ev.preventDefault(); ev.stopPropagation();
+          grpDet.open = !grpDet.open;
+          AllDeChatToolProgressPart.expandedState.set(grpKey, grpDet.open);
+          onHeightNotify();
+        });
+        const chev = doc.createElement("span");
+        chev.className = "oc-batch-chev codicon codicon-chevron-right";
+        const meta = k === "terminal" ? { icon: "codicon-terminal", text: `已运行 ${count} 条命令` } : exploreSummary(batchNodes);
+        const ico = doc.createElement("span");
+        ico.className = "codicon " + meta.icon;
+        const lbl = doc.createElement("span");
+        lbl.textContent = meta.text;
+        sum.append(chev, ico, lbl);
+        const itemsWrap = doc.createElement("div");
+        itemsWrap.className = "oc-tool-batch-items";
+        for (const n of batchNodes) itemsWrap.appendChild(n);
+        grpDet.append(sum, itemsWrap);
+        finalChildren.push(grpDet);
+      } else {
+        finalChildren.push(orderedNodes[i]);
+      }
+      i = j;
+    }
+    let cursor = det.firstElementChild?.nextSibling ?? null;
+    for (const el of finalChildren) {
+      if (el !== cursor) det.insertBefore(el, cursor);
+      else cursor = el.nextSibling;
+    }
+    while (cursor) {
+      const nxt = cursor.nextSibling;
+      cursor.remove();
+      cursor = nxt;
+    }
   }
   renderChatMarkdownInto(wrapper, text, prevDisposable) {
     if (prevDisposable) {
@@ -740,7 +866,7 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     clearNode(wrapper);
     const mdRenderer = this._previewEvents?.markdownRenderer;
     if (mdRenderer && typeof mdRenderer.render === "function") {
-      const res = mdRenderer.render(new MarkdownString(text, { supportThemeIcons: true }));
+      const res = mdRenderer.render(new MarkdownString(text, { supportThemeIcons: true }), { fillInIncompleteTokens: true });
       wrapper.appendChild(res.element);
       return res;
     }
@@ -754,7 +880,7 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     const win = (() => { try { return getActiveWindow() || mainWindow; } catch { return mainWindow; } })();
     this.ensureCollabMemberStepStyle(win.document);
     const callId = String(toolInvocation.toolCallId || "");
-    const details = $("details.allde-chat-activity.oc-collab-member-step");
+    const details = $("details.oc-collab-member-step");
     details.open = AllDeChatToolProgressPart.expandedState.get(callId) ?? false;
     const header = append(details, $("summary.oc-cm-header"));
     const avWrap = append(header, $("span.oc-cm-avatar"));
@@ -797,6 +923,10 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       if (this._collab?.segMap) {
         for (const seg of this._collab.segMap.values()) {
           if (seg.mdDisp) { try { seg.mdDisp.dispose(); } catch {} }
+          if (seg.itemMap) {
+            for (const card of seg.itemMap.values()) { try { card.store.dispose(); } catch {} }
+            seg.itemMap.clear();
+          }
           if (seg.store) { try { seg.store.dispose(); } catch {} }
         }
         this._collab.segMap.clear();
@@ -811,7 +941,7 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     if (c.state !== state) {
       c.state = state;
       c.details.classList.remove("state-running", "state-completed", "state-error");
-      c.details.classList.add(`state-${state}`, "kind-generic");
+      c.details.classList.add(`state-${state}`);
       c.ringEl.style.display = state === "running" ? "" : "none";
     }
     const avUrl = payload.avatar && typeof payload.avatar.url === "string" && payload.avatar.url.startsWith("data:image/") ? payload.avatar.url : "";
@@ -844,16 +974,34 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       c.subEl.style.display = "none";
       if (c.subEl.textContent) c.subEl.textContent = "";
     }
-    const fmtLive = (ms) => {
+    const fmtElapsed = (ms) => {
+      if (typeof ms !== "number" || !Number.isFinite(ms) || ms <= 0) return "";
       const s = Math.max(0, ms) / 1e3;
-      return s < 60 ? (s < 10 ? `${s.toFixed(1)}s` : `${Math.floor(s)}s`) : `${Math.floor(s / 60)}m${Math.floor(s % 60)}s`;
+      if (s < 60) return s < 10 ? `${s.toFixed(1)}s` : `${Math.floor(s)}s`;
+      return `${Math.floor(s / 60)}分${Math.floor(s % 60)}秒`;
+    };
+    const fmtDiscLabel = (count, isLive, ms) => {
+      const el = fmtElapsed(ms);
+      if (isLive) {
+        if (count === 1) return el ? `Running 1 step in ${el}` : "Running 1 step";
+        return el ? `Running ${count} steps in ${el}` : `Running ${count} steps`;
+      }
+      if (count === 1) return el ? localize(12376, null, el) : localize(12375, null);
+      return el ? localize(12378, null, count, el) : localize(12377, null, count);
     };
     if (state === "running") {
       const startedAt = typeof payload.startedAt === "number" && payload.startedAt > 0 ? payload.startedAt : (c.startedAt || Date.now());
       c.startedAt = startedAt;
       const syncTime = () => {
-        const txt = fmtLive(Date.now() - c.startedAt);
+        const ms = Date.now() - c.startedAt;
+        const txt = fmtElapsed(ms) || "0.0s";
         if (c.timeEl.textContent !== txt) c.timeEl.textContent = txt;
+        for (const seg of c.segMap.values()) {
+          if (seg.type === "steps" && !seg.segDone && seg.lbl) {
+            const nextL = fmtDiscLabel(seg.stepCount, true, ms);
+            if (seg.lbl.textContent !== nextL) seg.lbl.textContent = nextL;
+          }
+        }
       };
       syncTime();
       if (!c.timerId) {
@@ -895,6 +1043,10 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       if (!keepKeys.has(k)) {
         existing.el.remove();
         if (existing.mdDisp) { try { existing.mdDisp.dispose(); } catch {} }
+        if (existing.itemMap) {
+          for (const card of existing.itemMap.values()) { try { card.store.dispose(); } catch {} }
+          existing.itemMap.clear();
+        }
         if (existing.store) { try { existing.store.dispose(); } catch {} }
         c.segMap.delete(k);
       }
@@ -910,6 +1062,7 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       c.emptyEl = null;
     }
     const orderedEls = [];
+    const curElapsed = state === "running" ? Math.max(0, Date.now() - (c.startedAt || Date.now())) : payload.durationMs;
     for (let sIdx = 0; sIdx < segments.length; sIdx++) {
       const seg = segments[sIdx];
       if (seg.type === "markdown") {
@@ -952,7 +1105,7 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
             notifyHeight();
           }));
           store.add(addDisposableListener(det, "toggle", syncGrp));
-          entry = { type: "steps", el: det, lbl, syncGrp, store, segDone, itemMap: /* @__PURE__ */ new Map() };
+          entry = { type: "steps", el: det, lbl, syncGrp, store, segDone, stepCount: seg.items.length, itemMap: /* @__PURE__ */ new Map() };
           c.segMap.set(seg.key, entry);
         } else if (entry.segDone !== segDone) {
           entry.segDone = segDone;
@@ -964,7 +1117,8 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
             }
           }
         }
-        const nextLbl = hasRunningSub ? `执行中 · ${seg.items.length} 步` : `已完成 ${seg.items.length} 步`;
+        entry.stepCount = seg.items.length;
+        const nextLbl = fmtDiscLabel(seg.items.length, !segDone, segDone ? (sIdx === segments.length - 1 ? curElapsed : void 0) : curElapsed);
         if (entry.lbl.textContent !== nextLbl) entry.lbl.textContent = nextLbl;
         const keepItemKeys = /* @__PURE__ */ new Set();
         const orderedCards = [];
@@ -974,10 +1128,10 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
           keepItemKeys.add(iKey);
           let card = entry.itemMap.get(iKey);
           if (!card) {
-            card = this.createNestedActivityCard(`${c.callId}::${iKey}`, it, notifyHeight);
+            card = this.createNativeCollabStepPart(`${c.callId}::${iKey}`, it, state, notifyHeight);
             entry.itemMap.set(iKey, card);
           } else {
-            card.update(it);
+            card.update(it, state);
           }
           orderedCards.push(card.el);
         }
@@ -988,11 +1142,7 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
             entry.itemMap.delete(ik);
           }
         }
-        let iCursor = entry.el.firstElementChild?.nextSibling ?? null;
-        for (const el of orderedCards) {
-          if (el !== iCursor) entry.el.insertBefore(el, iCursor);
-          else iCursor = el.nextSibling;
-        }
+        this.layoutDisclosureWithNativeBatching(entry.el, orderedCards, fullKey, notifyHeight);
         orderedEls.push(entry.el);
       }
     }

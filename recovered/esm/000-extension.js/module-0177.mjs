@@ -6417,6 +6417,8 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
                     diff: item.diff,
                     diffPreview: item.diffPreview,
                     metrics: item.metrics,
+                    actions: item.actions,
+                    inlineVisual: item.inlineVisual,
                     durationMs: item.durationMs
                   };
                 })
@@ -6518,6 +6520,8 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
                       diff: typeof tsd.diff === "string" ? tsd.diff : void 0,
                       diffPreview: Array.isArray(tsd.diffPreview) ? tsd.diffPreview : void 0,
                       metrics: Array.isArray(tsd.metrics) ? tsd.metrics.filter((m) => m && !String(m.label || "").startsWith("__tp_")) : [],
+                      actions: Array.isArray(tsd.actions) ? tsd.actions : void 0,
+                      inlineVisual: tsd.inlineVisual && typeof tsd.inlineVisual === "object" ? tsd.inlineVisual : void 0,
                       durationMs: typeof tsd.durationMs === "number" ? tsd.durationMs : void 0
                     };
                     const existing = run.toolEntryById.get(callKey);

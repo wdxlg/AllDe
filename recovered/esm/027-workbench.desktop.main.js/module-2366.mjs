@@ -279,7 +279,7 @@ var ChatToolInvocationPart3 = class extends Disposable {
           this.toolInvocation.pastTenseMessage ?? this.toolInvocation.invocationMessage,
           this.toolInvocation.originMessage,
           this.toolInvocation.toolSpecificData,
-          { onRemount: this._onDidRemount.event, onVisibility: this.context.onDidChangeVisibility, markdownRenderer: this.renderer }
+          { onRemount: this._onDidRemount.event, onVisibility: this.context.onDidChangeVisibility, markdownRenderer: this.renderer, instantiationService: this.instantiationService, context: this.context }
         );
       }
       return this.instantiationService.createInstance(
