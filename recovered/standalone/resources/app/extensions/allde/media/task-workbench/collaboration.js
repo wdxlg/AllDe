@@ -244,13 +244,13 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
         if(activeIds.has(edge.from)||activeIds.has(edge.to))flows.append(svg('path',{d,class:'tc-flow tc-flow-'+edge.type,'data-from':edge.from,'data-to':edge.to,'data-type':edge.type}));}}
     fxEdges=fxNext;
     const busy=data.team?.busy,UC=window.AllDeUnifiedCanvas;
-    for(const m of list){const p=pos[m.id],speaking=busyIs(busy,m),working=(data.tasks||[]).some(t=>t.status==='running'&&taskOwnedBy(t.id,m)),color=colorOf(m.id),allow=team().settings?.[m.memberId]?.allowSubagents===true,av=avatarUrl(m.memberId);
+    for(const m of list){const p=pos[m.id],speaking=busyIs(busy,m),working=(data.tasks||[]).some(t=>t.status==='running'&&taskOwnedBy(t.id,m)),queued=!working&&(data.tasks||[]).some(t=>t.status==='queued'&&taskOwnedBy(t.id,m)),color=colorOf(m.id),allow=team().settings?.[m.memberId]?.allowSubagents===true,av=avatarUrl(m.memberId);
       const editable=!m.temporary;
       const modelText=m.kind==='chat'?'AllDe Chat（跟随 Chat 的模型和记忆）':m.kind==='mcp'?(m.temporary?'临时 · 外部 MCP':'外部 MCP'):m.model?(modelName(m.model)+(m.modelConfigSummary?' · '+m.modelConfigSummary:'')):'未选模型';
       const nInst=nodeKeysOf(m.memberId).length;
       const cardTip=`${m.name}\n${roleName(m.roleId)} · ${modelText}`+(nInst>1?`\n画布上有 ${nInst} 个「${m.name}」节点：各自独立连线；改名字/岗位/模型/启用会同步到每一个，删除只删这一个`:'');
-      const stTxt=m.enabled&&(speaking||working)?(speaking?'发言中':'执行任务'):'';
-      const tone=!m.enabled?'idle':speaking?'done':working?'running':'idle';
+      const stTxt=m.enabled&&(speaking||working||queued)?(speaking?'发言中':working?'执行任务':'排队中'):'';
+      const tone=!m.enabled?'idle':speaking?'done':working?'running':queued?'queued':'idle';
       const rows=portRows(m.id);
       const g=UC.renderNode({
         id:m.id,
@@ -266,12 +266,12 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
         linking:linkFrom===m.id,
         pending:pendingLinks.has(m.id),
         disabled:!m.enabled,
-        dimmed:!memberMatchesCanvasFilter(m,speaking||working),
+        dimmed:!memberMatchesCanvasFilter(m,speaking||working||queued),
         speaking,
         working,
         tone,
         statusText:stTxt,
-        statusTip:speaking?'正在发言':working?'正在执行任务':m.enabled?'空闲':'已停用',
+        statusTip:speaking?'正在发言':working?'正在执行任务':queued?'任务排队中':m.enabled?'空闲':'已停用',
         cardTip,
         spaceDown:()=>spaceDown,
         enabled:!!m.enabled,
@@ -1886,6 +1886,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     const task=(data.tasks||[]).find(t=>t.status==='running'&&taskOwnedBy(t.id,m));if(task)return{k:'working',t:'执行：'+(task.title||'任务')};
     if(subsOf(m.id).some(x=>x.status==='running'||x.status==='queued'))return{k:'working',t:'子代理工作中'};
     {const bt=(data.tasks||[]).find(t=>t.status==='blocked'&&taskOwnedBy(t.id,m));if(bt)return{k:'blocked',t:'任务「'+String(bt.title||'任务').slice(0,16)+'」受阻'};}
+    {const qt=(data.tasks||[]).find(t=>t.status==='queued'&&taskOwnedBy(t.id,m));if(qt)return{k:'queued',t:'排队：'+(qt.title||'任务')};}
     return{k:'idle',t:'空闲'};}
   function withDot(av,ch){const w=el('span',null,'tc-av-wrap');w.append(av);if(ch.startsWith('dm:')){const m=dmMembers().find(x=>'dm:'+x.id===ch)||members().find(x=>'dm:'+x.id===ch);if(m){const st=memberState(m);const d=el('i',null,'tc-sdot s-'+st.k);d.title=st.t;w.append(d);}}else{const b=data?.team?.busy;if(b&&!b.subId&&b.channel===ch)w.append(el('i',null,'tc-sdot s-speaking'));}return w;}
   // 群聊顶部成员头像：点击固定 @谁（支持多选，再点取消）；右键菜单可打开私聊

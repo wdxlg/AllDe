@@ -48,7 +48,7 @@ export async function planWorkspace(root, isolation, readOnly, worktreeHome, tas
   if (!root) fail('TASK_WORKSPACE_REQUIRED', '执行任务需要实际工作区，不能在通用规则目录写入。');
   if (!fs.statSync(root).isDirectory()) fail('TASK_WORKSPACE_INVALID', '工作区不是目录。');
   if (readOnly) return { mode: 'read-only', root, sourceRoot: root, baseRef: null, reason: '职位或规则为只读。' };
-  if (!allowGit) return { mode: 'single-writer', root, sourceRoot: root, baseRef: null, reason: '规则不允许命令，使用协作单写者，不调用 Git 或生成 Git diff。' };
+  if (!allowGit) return { mode: isolation === 'parallel' ? 'parallel' : 'single-writer', root, sourceRoot: root, baseRef: null, reason: isolation === 'parallel' ? '团队并行共享目录执行；按文件级锁自动避让同文件冲突。' : '规则不允许命令，使用协作单写者，不调用 Git 或生成 Git diff。' };
   const hooksPath = path.join(protectedHome, attemptId, 'disabled-hooks'), options = { executable, hooksPath };
   let repository, baseRef, dirty;
   try {
@@ -57,8 +57,10 @@ export async function planWorkspace(root, isolation, readOnly, worktreeHome, tas
     dirty = (await git(root, ['status', '--porcelain=v1', '--untracked-files=normal', '--', '.'], options)).trim();
   } catch (error) {
     if (isolation === 'worktree') fail('TASK_WORKTREE_UNAVAILABLE', '无法确认 Git/HEAD；未安装依赖，也未静默降低隔离。' + (error.gitMessage || error.message));
+    if (isolation === 'parallel') return { mode: 'parallel', root, sourceRoot: root, baseRef: null, reason: 'Git/HEAD 不可用，团队并行共享目录执行（文件级避让）。' };
     return { mode: 'single-writer', root, sourceRoot: root, baseRef: null, reason: 'Git/HEAD 不可用，auto 使用协作单写者；不提供 OS 沙箱。' };
   }
+  if (isolation === 'parallel') return { mode: 'parallel', root, sourceRoot: root, baseRef, hooksPath, reason: '团队并行共享目录执行；同一文件自动加锁避让，不同文件同时推进。' };
   if (isolation === 'single-writer') return { mode: 'single-writer', root, sourceRoot: root, baseRef, hooksPath, reason: '本地明确选择协作单写者；开始时的已有差异单独保留。Git hooks/filters 不执行。' };
   if (canonicalPath(repository) !== canonicalPath(root)) {
     if (isolation === 'worktree') fail('TASK_WORKTREE_ROOT_REQUIRED', '请把 Git 仓库根目录登记为任务工作区。');

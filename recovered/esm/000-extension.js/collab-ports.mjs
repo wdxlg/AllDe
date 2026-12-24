@@ -216,13 +216,20 @@ export function linked(edges, a, b) { return (edges || []).some(e => (e.from ===
 // ---------------------------------------------------------------- 共享工作区文件锁（内存，按工作区节点）
 const locks = new Map(); // `${wsId}|${rel}` -> {memberId, name, at}
 /** 成员要写这些文件：被同一工作区里别的成员在 10 分钟内写过的，返回冲突；否则记下锁。 */
-export function claimFiles(member, args, root, now = Date.now()) {
-  const ws = member?.sharedWorkspace; if (!ws || !ws.mates?.length) return null;
+export function claimFiles(member, args, root, now = Date.now(), fallbackScope = null) {
+  const ws = (member?.sharedWorkspace && member.sharedWorkspace.mates?.length) ? member.sharedWorkspace : fallbackScope;
+  if (!ws?.id) return null;
+  const rawPaths = [
+    ...patchTargets(args?.patch).map(t => t.path),
+    ...(Array.isArray(args?.files) ? args.files.map(f => f?.path).filter(p => typeof p === 'string' && p.trim()) : [])
+  ];
+  if (!rawPaths.length) return null;
   const busy = [];
-  const targets = patchTargets(args?.patch).map(t => path.relative(path.resolve(root || '.'), path.resolve(root || '.', t.path)).replaceAll('\\', '/').toLowerCase());
-  for (const rel of targets) { const k = ws.id + '|' + rel, l = locks.get(k); if (l && l.memberId !== member.id && now - l.at < LOCK_MS) busy.push({ path: rel, by: l.name, memberId: l.memberId }); }
+  const holderId = member.nodeId || member.id;
+  const targets = [...new Set(rawPaths.map(p => path.relative(path.resolve(root || '.'), path.resolve(root || '.', p)).replaceAll('\\', '/').toLowerCase()))];
+  for (const rel of targets) { const k = ws.id + '|' + rel, l = locks.get(k); if (l && l.memberId !== holderId && now - l.at < LOCK_MS) busy.push({ path: rel, by: l.name, memberId: l.memberId }); }
   if (busy.length) return busy;
-  for (const rel of targets) locks.set(ws.id + '|' + rel, { memberId: member.id, name: member.name || member.id, at: now });
+  for (const rel of targets) locks.set(ws.id + '|' + rel, { memberId: holderId, name: member.name || holderId, at: now });
   return null;
 }
 export function releaseFiles(memberId) { for (const [k, l] of locks) if (l.memberId === memberId) locks.delete(k); }

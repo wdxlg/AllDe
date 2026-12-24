@@ -65,9 +65,9 @@ export function waitForChange({ subscribe, files = [], timeoutMs = 25000, fallba
 
 // ---------------------------------------------------------------- limits
 // no-limits: request cap is no longer enforced.
-// no-caps-20261210 (impl-collab): 协作限额一律不封顶。并发执行槽没配置时默认 2 名执行者 / 1 名经理，配置了（设置 allde.collaboration.limits、
+// no-caps-20261210 (impl-collab): 协作限额一律不封顶。并发执行槽没配置时默认 6 名执行者 / 2 名经理，配置了（设置 allde.collaboration.limits、
 // 限额文件或环境变量）就按配置，任意正整数都接受；整合文件数 / 单文件 / 总量默认不限（Infinity），配置了才按配置。
-export const LIMIT_DEFAULTS = Object.freeze({ modelRequestsPerAttempt: 1000000, nativeExecutorSlots: 2, managerSlots: 1, integrationMaxFiles: Infinity, integrationMaxFileKiB: Infinity, integrationMaxTotalKiB: Infinity });
+export const LIMIT_DEFAULTS = Object.freeze({ modelRequestsPerAttempt: 1000000, nativeExecutorSlots: 6, managerSlots: 2, integrationMaxFiles: Infinity, integrationMaxFileKiB: Infinity, integrationMaxTotalKiB: Infinity });
 export const LIMIT_MAXIMA = Object.freeze({ modelRequestsPerAttempt: Infinity, nativeExecutorSlots: Infinity, managerSlots: Infinity, integrationMaxFiles: Infinity, integrationMaxFileKiB: Infinity, integrationMaxTotalKiB: Infinity });
 export const LIMIT_ENV = Object.freeze({ modelRequestsPerAttempt: 'ALLDE_COLLAB_MAX_MODEL_REQUESTS', nativeExecutorSlots: 'ALLDE_COLLAB_NATIVE_SLOTS', managerSlots: 'ALLDE_COLLAB_MANAGER_SLOTS', integrationMaxFiles: 'ALLDE_COLLAB_INTEGRATION_MAX_FILES', integrationMaxFileKiB: 'ALLDE_COLLAB_INTEGRATION_MAX_FILE_KIB', integrationMaxTotalKiB: 'ALLDE_COLLAB_INTEGRATION_MAX_TOTAL_KIB' });
 const clampLimit = (key, value) => { const n = typeof value === 'string' && value.trim() ? Number(value) : value; return Number.isSafeInteger(n) && n >= 1 ? n : undefined; };

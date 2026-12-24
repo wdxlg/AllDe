@@ -87,7 +87,7 @@ export function validateCollaborationState(state) {
   if (!Array.isArray(state.taskCategories) || !state.taskCategories.length || new Set(state.taskCategories.map(item => item.id)).size !== state.taskCategories.length || !Array.isArray(state.messages) || state.messages.length > COLLAB_HARD_MESSAGES || !Number.isSafeInteger(state.messageSequence)) fail('COLLABORATION_DATA_INVALID', '协作执行数据无效，拒绝覆盖。');
   for (const category of state.taskCategories) { requiredText(category.id, 100); requiredText(category.name, 200); modelReference(category.model); skillNames(category.skills); turnBudget(category.maxTurns); if (!Number.isSafeInteger(category.version)) fail('COLLABORATION_DATA_INVALID', '类别版本无效。'); }
   for (const task of state.tasks) {
-    if (!Array.isArray(task.attempts) || task.attempts.length > 24 || !Array.isArray(task.requiredArtifacts) || !['auto', 'worktree', 'single-writer'].includes(task.isolation)) fail('COLLABORATION_DATA_INVALID', '任务执行记录无效。');
+    if (!Array.isArray(task.attempts) || task.attempts.length > 24 || !Array.isArray(task.requiredArtifacts) || !['auto', 'worktree', 'single-writer', 'parallel'].includes(task.isolation)) fail('COLLABORATION_DATA_INVALID', '任务执行记录无效。');
     for (const attempt of task.attempts) if (typeof attempt.id !== 'string' || !Array.isArray(attempt.operations) || attempt.operations.length > 512) fail('COLLABORATION_DATA_INVALID', '执行尝试或回执记录无效。');
     if (task.activeAttemptId && !currentAttempt(task)) fail('COLLABORATION_DATA_INVALID', '当前执行尝试引用丢失。');
   }

@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 export const now = () => new Date().toISOString();
 export const digest = value => crypto.createHash('sha256').update(typeof value === 'string' ? value : JSON.stringify(value)).digest('hex');
 export const publicAgentId = owner => 'agent_' + digest(owner).slice(0, 24);
-export const EXECUTION_SCOPED_TOOLS = new Set(['read_files', 'read_image', 'find_files', 'search_files', 'list_directory', 'get_diagnostics', 'lsp', 'apply_patch', 'run_command', 'get_command_output', 'send_command_input', 'cancel_command']);
+export const EXECUTION_SCOPED_TOOLS = new Set(['read_files', 'read_image', 'find_files', 'search_files', 'list_directory', 'get_diagnostics', 'lsp', 'apply_patch', 'write_files', 'run_command', 'get_command_output', 'send_command_input', 'cancel_command']);
 export function fail(code, message, details) { throw Object.assign(new Error(`${code}: ${message}`), { code, details }); }
 export function cleanText(value, max = 32000) {
   if (typeof value !== 'string' || value.length > max || value.includes('\0')) fail('INVALID_TEXT', '文字无效或过长。');
@@ -37,7 +37,7 @@ export function taskOptions(input, state, roleId) {
   const categoryId = input.category_id || (roleId === 'reviewer' ? 'review' : roleId === 'documentation' ? 'writing' : ['observer', 'planner', 'tester'].includes(roleId) ? 'explore' : 'implementation');
   if (!state.taskCategories.some(category => category.id === categoryId)) fail('TASK_CATEGORY_UNKNOWN', '类别必须来自协作页面或任务清单。');
   const isolation = input.isolation || 'auto';
-  if (!['auto', 'worktree', 'single-writer'].includes(isolation)) fail('TASK_ISOLATION_INVALID', '隔离方式必须是 auto、worktree 或 single-writer。');
+  if (!['auto', 'worktree', 'single-writer', 'parallel'].includes(isolation)) fail('TASK_ISOLATION_INVALID', '隔离方式必须是 auto、worktree、single-writer 或 parallel。');
   const artifacts = input.required_artifacts || [];
   if (!Array.isArray(artifacts) || artifacts.length > 30) fail('TASK_ARTIFACTS_INVALID', '必须交付的文件最多 30 项。');
   return { categoryId, model: modelReference(input.model), skills: input.skills === undefined ? null : skillNames(input.skills), maxTurns: input.max_turns === undefined ? null : turnBudget(input.max_turns), isolation, requiredArtifacts: artifacts.map(file => requiredText(file, 4096)) };
@@ -50,12 +50,12 @@ export function resolveTaskRoute(task, state) {
 }
 export const MODEL_SCHEMA = { type: 'object', properties: { vendor: { type: 'string', minLength: 1, maxLength: 100 }, id: { type: 'string', minLength: 1, maxLength: 300 } }, required: ['vendor', 'id'], additionalProperties: false };
 export const TASK_OPTION_FIELDS = {
-  category_id: { type: 'string', minLength: 1, maxLength: 100, description: '来自清单的任务类别；类别不改变职位或权限。' },
+  category_id: { type: 'string', minLength: 1, maxLength: 100, description: 'Task category ID (never alters role/permissions).' },
   model: MODEL_SCHEMA,
-  skills: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 160 }, maxItems: 12, description: '覆盖类别的 Skills；空数组表示本任务不加载。仅可使用实际安装且启用的 Skill。' },
+  skills: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 160 }, maxItems: 12, description: 'Override installed/enabled skills ([] = none).' },
   max_turns: { type: 'integer', minimum: 1 },
-  isolation: { type: 'string', enum: ['auto', 'worktree', 'single-writer'], description: 'auto 在 Git 仓库根目录使用 worktree（有未提交改动也一样，副本从 HEAD 开始），非 Git 或非仓库根才用协作单写者；不是 OS 沙箱。' },
-  required_artifacts: { type: 'array', maxItems: 30, items: { type: 'string', minLength: 1, maxLength: 4096 }, description: '必须存在的工作副本内文件。不会自动执行测试。' }
+  isolation: { type: 'string', enum: ['auto', 'worktree', 'single-writer', 'parallel'], description: 'auto uses git worktree at repo root, parallel shares workspace with file-level locks, else single-writer (not an OS sandbox).' },
+  required_artifacts: { type: 'array', maxItems: 30, items: { type: 'string', minLength: 1, maxLength: 4096 }, description: 'Required files inside the task workspace.' }
 };
 const referenceList = { type: 'array', items: { type: 'string', minLength: 1, maxLength: 100 } };
 // unlimit-2: no length/count caps on AI-written result text (summary, claims, checks, unverified, artifacts).
@@ -70,9 +70,9 @@ export const RESULT_SCHEMA = {
     needs_user: { type: 'array', items: { type: 'string', minLength: 1 } }
   }, required: ['summary', 'artifacts', 'claims', 'checks', 'unverified']
 };
-export const RESULT_INSTRUCTIONS = `最终结果必须是一个 JSON 对象，不要用普通非空回复代替完成判定：
-{"outcome":"completed 或 blocked","summary":"实际完成的内容","artifacts":["实际文件路径"],"claims":[{"text":"关键事实","critical":true,"evidence":["工具返回的 receipt_id"]}],"checks":[{"name":"检查范围","kind":"inspection 或 build 或 test","status":"passed 或 failed 或 not_run","evidence":["receipt_id"]}],"unverified":["未验证项"],"needs_user":["需要用户决定或处理的事项"]}。
-没有执行的检查写 not_run，evidence 为空；共识不能代替证据。关键事实必须引用本次或已恢复执行的真实回执。文件存在不等于功能通过；构建不等于测试。默认不运行测试，不安装依赖，不启停已有实例，不提交或发送。只根据本次授权目标判断执行完成，验证和用户验收另行记录。`;
+export const RESULT_INSTRUCTIONS = `最终回复必须仅为单个 JSON 对象（严禁用普通文本代替完成判定）：
+{"outcome":"completed|blocked","summary":"实际完成摘要","artifacts":["实际文件路径"],"claims":[{"text":"关键事实","critical":true,"evidence":["receipt_id"]}],"checks":[{"name":"检查范围","kind":"inspection|build|test","status":"passed|failed|not_run","evidence":["receipt_id"]}],"unverified":["未验证项"],"needs_user":["需用户拍板事项"]}
+规则：未跑检查填 not_run 且 evidence=[]；关键事实必须引用本次/恢复执行的真实成功回执（共识不代替证据；文件存在≠功能通过；构建≠测试）；未获授权不自动跑测试/装依赖/启停实例/git commit。`;
 export function parseWorkerResult(text) {
   const stripped = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
   let result;

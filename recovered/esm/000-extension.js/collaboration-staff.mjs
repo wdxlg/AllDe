@@ -56,7 +56,7 @@ export class StaffService {
     this.parent.requireCollaboration();
     const manager = kind === 'manager', review = kind === 'reviewer';
     if (!manager && !review) fail('STAFF_ROLE_TEMPLATE', '只提供经理与团队审查模板，不改写已有自定义职位。');
-    return this.parent.saveRole({ name: manager ? '经理 / 团队派工与整合' : '团队审查 / 只读', readOnly: review, instructions: manager ? MANAGER_INSTRUCTIONS : '只读核对团队真实产物和执行回执；没有运行的检查不得宣称通过。', allowedTools: [...new Set([...baseReadTools, ...baseTaskTools, ...STAFF_READ_TOOLS, ...(manager ? [...STAFF_MANAGER_TOOLS, 'apply_patch'] : ['lsp'])])] });
+    return this.parent.saveRole({ name: manager ? '经理 / 团队派工与整合' : '团队审查 / 只读', readOnly: review, instructions: manager ? MANAGER_INSTRUCTIONS : '只读核对团队真实产物和执行回执；没有运行的检查不得宣称通过。', allowedTools: [...new Set([...baseReadTools, ...baseTaskTools, ...STAFF_READ_TOOLS, ...(manager ? [...STAFF_MANAGER_TOOLS, 'apply_patch', 'write_files'] : ['lsp'])])] });
   }
   async issuePairing(id, version) {
     this.parent.requireCollaboration(); const token = crypto.randomBytes(24).toString('base64url');
@@ -96,7 +96,7 @@ export class StaffService {
   }
   async saveTeam(input) {
     this.parent.requireCollaboration(); const workspace = this.parent.workspace(input.workspace_id); if (!workspace.root) fail('STAFF_WORKSPACE_REQUIRED', '团队必须指定实际项目目录。');
-    if (!['auto', 'worktree', 'single-writer'].includes(input.isolation)) fail('TASK_ISOLATION_INVALID', '请选择明确的隔离方式。');
+    if (!['auto', 'worktree', 'single-writer', 'parallel'].includes(input.isolation)) fail('TASK_ISOLATION_INVALID', '请选择明确的隔离方式。');
     const members = [...new Set(input.memberIds || [])]; if (!members.length || members.length > 20 || members.includes(input.managerId)) fail('STAFF_MEMBERS_INVALID', '团队需 1–20 名员工，经理不能同时占员工席位。');
     const value = { name: requiredText(input.name), goal: requiredText(input.goal, 16000), workspaceId: workspace.id, managerId: requiredText(input.managerId, 100), memberIds: members, maxTasks: integer(input.maxTasks, 2, 40, '任务总数'), maxNativeRequests: integer(input.maxNativeRequests, 1, 120, '原生模型请求总数'), isolation: input.isolation, requireIntegration: input.requireIntegration === true, publishToSource: input.publishToSource === true };
     if (value.publishToSource && !value.requireIntegration) fail('STAFF_INTEGRATION_REQUIRED', '应用回原项目须先启用结果整合。');
@@ -259,7 +259,7 @@ export class StaffService {
   nativeToolInput(name, input, task, lease, callId) { if (STAFF_MANAGER_TOOLS.has(name) || name === 'bridge_wait_team') return { ...input, manager_task_id: task.id, lease, ...(STAFF_MANAGER_TOOLS.has(name) ? { client_request_id: 'staff-' + attemptOf(task).id + '-' + callId } : {}) }; return input; }
   instructions(task) {
     const data = this.store.read(), run = this.run(data, task.staff.runId), employee = this.employee(data, task.staff.employeeId);
-    return `\n员工：${employee.name} (${employee.id})；后端：${employee.kind}；团队：${run.id}；工作区任务：${task.id}\n写入目录前缀：${employee.allowedPaths.join('、')}；通用Shell：${employee.allowShell ? '明确启用，但仍非OS沙箱' : '未启用'}。不读取其他项目或内部账本；同团队交付物用 bridge_read_task_result / bridge_read_artifact。\n${task.staff.manager ? MANAGER_INSTRUCTIONS + '\n当前团队状态：' + JSON.stringify(this.publicRun(run, data)) : '只完成分配给自己的任务。依赖任务：' + JSON.stringify(task.dependencies) + '。不要自行创建团队、派工、换职位或切换模型。'}\n`;
+    return `\n员工：${employee.name} (${employee.id})｜后端：${employee.kind}｜团队：${run.id}｜任务：${task.id}\n允许写入前缀：${employee.allowedPaths.join('、')}｜Shell：${employee.allowShell ? '已启用（非 OS 沙箱）' : '未启用'}（同团队产物用 bridge_read_task_result / bridge_read_artifact 读取，禁止访问跨项目或内部账本）。\n${task.staff.manager ? MANAGER_INSTRUCTIONS + '\n当前团队状态：' + JSON.stringify(this.publicRun(run, data)) : '仅完成本职分配任务（依赖：' + JSON.stringify(task.dependencies) + '）；严禁自行建队、派工、改职位或切模型。'}\n`;
   }
   deliveryState(state,runId) { const children=state.tasks.filter(item=>item.staff.runId===runId&&!item.staff.manager&&!item.staff.publication);const successor=(item,seen=new Set())=>{if(seen.has(item.id))return false;seen.add(item.id);return children.some(next=>next.staff.reworkOf===item.id&&(next.status==='completed'&&next.staff.review?.decision==='accept'||successor(next,seen)));};const accepted=children.filter(item=>item.status==='completed'&&item.staff.review?.decision==='accept'&&!successor(item));return {children,accepted,settled:children.length>0&&children.every(item=>item.status==='completed'&&item.staff.review?.decision==='accept'||successor(item)),fingerprint:digest(children.map(item=>({id:item.id,revision:item.revision,attempt:item.activeAttemptId,status:item.status,review:item.staff.review?.key,integration:item.staff.integrationId,rework:item.staff.reworkOf}))) }; }
   beforeComplete(task, owner, state) {

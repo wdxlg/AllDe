@@ -8,11 +8,12 @@ import { digest, fail, RESULT_INSTRUCTIONS, parseWorkerResult } from './collabor
 import { STAFF_TOOL_NAMES } from './collaboration-staff-contracts.mjs';
 import { collaborationLimits } from './collaboration-policy.mjs';
 import { isActiveSingleWriter } from './collaboration-runtime.mjs';
-import { claimFiles } from './collab-ports.mjs';
+import { claimFiles, releaseFiles } from './collab-ports.mjs';
 import { collabToolSummary } from './collab-agent-engine.mjs';
 import { memberPromptLayer, memberAllowsTool, memberWantsMcp, memberWriteViolation, memberConfirmKind, memberRequestOptions, withFallbackModel, toolError, patchTargets, MEMBER_CONFIRM_KINDS } from './member-custom.mjs';
 
-const MUTATING_TOOLS = new Set(['apply_patch', 'run_command', 'send_command_input']);
+const MUTATING_TOOLS = new Set(['apply_patch', 'write_files', 'run_command', 'send_command_input']);
+const FATAL_TOOL_ERROR_RE = /RULES_|ROLE_|POLICY_|COLLABORATION_|TASK_OUTCOME_UNKNOWN|STAFF_AUTHORIZATION|STAFF_OUTCOME_UNKNOWN|STAFF_CONFIG_CHANGED|STAFF_SCHEMA|STAFF_DATA/;
 const CONTROL_TOOLS = new Set(['set_todos', 'update_plan', 'report_progress', 'list_skills']);
 const commandPending = operation => operation.commandState === 'running' || operation.mutating && ['issued', 'unknown'].includes(operation.state);
 function sdkMessages(messages) {
@@ -217,12 +218,20 @@ export class NativeTaskWorkers {
   }
   // member-custom: write-scope rejection and per-member confirmation, before the call reaches the dispatcher.
   // A rejection is returned to the model as a tool error (nothing ran), so it does not block the task.
-  async memberGate(member, name, args, root, owner, workspaceId) {
+  async memberGate(member, name, args, root, owner, workspaceId, parallelRoot = false) {
     if (!member) return null;
     const violation = memberWriteViolation(member, name, args, root);
     if (violation) return toolError(violation.code, violation.message);
-    // collab-ports: 共享工作区里别的成员 10 分钟内写过的文件先让给对方，记一条冲突事件
-    if (name === 'apply_patch' && member.sharedWorkspace) { const busy = claimFiles(member, args, root); if (busy?.length) { try { this.service.teamEvent?.(workspaceId, { kind: 'conflict', from: member.id, to: busy[0].memberId, text: busy.map(b => b.path + '（' + b.by + ' 正在改）').join('、') }); } catch {} return toolError('SHARED_FILE_BUSY', `SHARED_FILE_BUSY: 共享工作区「${member.sharedWorkspace.name}」里这些文件正被别的成员修改：${busy.map(b => b.path + '（' + b.by + '）').join('、')}。补丁未执行。先做别的文件，或在群里 @ 对方协调后再改。`); } }
+    // collab-ports: 共享工作区或并行团队目录里，别的成员正在写的文件自动文件级避让，不同文件可并发推进
+    if ((name === 'apply_patch' || name === 'write_files') && (member.sharedWorkspace || parallelRoot)) {
+      const fallbackScope = parallelRoot ? { id: 'parallel:' + path.resolve(root || '.').toLowerCase(), name: '共享项目目录' } : null;
+      const busy = claimFiles(member, args, root, Date.now(), fallbackScope);
+      if (busy?.length) {
+        const scopeName = member.sharedWorkspace?.name || '共享项目目录';
+        try { this.service.teamEvent?.(workspaceId, { kind: 'conflict', from: member.nodeId || member.id, to: busy[0].memberId, text: busy.map(b => b.path + '（' + b.by + ' 正在改）').join('、') }); } catch {}
+        return toolError('SHARED_FILE_BUSY', `SHARED_FILE_BUSY: 「${scopeName}」里这些文件正被别的成员修改：${busy.map(b => b.path + '（' + b.by + '）').join('、')}。本次写入未执行，先做别的文件，或等对方完成后再改。`);
+      }
+    }
     const kind = memberConfirmKind(member, name, args); if (!kind) return null;
     const policy = this.service.policy; let fingerprint = null; try { fingerprint = policy?.fingerprint?.(owner, name, args) || null; } catch {}
     if (fingerprint && policy.approved?.(owner, fingerprint)) return null;
@@ -246,7 +255,7 @@ export class NativeTaskWorkers {
     if (ownerSandbox) { let at = 0, value; const resolve = () => { if (at && Date.now() - at < 1500) return value; at = Date.now(); try { const t = service.task(service.read(), id), a = t?.attempts?.find(item => item.id === t.activeAttemptId); value = this.sandboxFor(t, a?.workspace?.root) || undefined; } catch {} return value; };
       ownerSandbox.set(owner, { taskId: id, get sandbox() { return resolve()?.sandbox; }, get roots() { return resolve()?.roots || []; } }); }
     const subscription = cts.token.onCancellationRequested(() => controller.abort()); if (cts.token.isCancellationRequested) controller.abort();
-    let release, releaseSlot, releaseAttempt, lease, chatTask, heartbeat, payload, fullOutput = '', requests = 0, liveRec = null, liveOk = false, liveNote = '', dutyUse = null;
+    let release, releaseSlot, releaseAttempt, lease, chatTask, heartbeat, payload, fullOutput = '', requests = 0, liveRec = null, liveOk = false, liveNote = '', dutyUse = null, member = null;
     try {
       service.beforeNativeRun?.(owner, initial, entry);
       const manager = service.isManagerTask?.(initial) === true;
@@ -261,7 +270,8 @@ export class NativeTaskWorkers {
         }
       }
       const model = (await this.models()).find(item => item.vendor === entry.route.model.vendor && item.id === entry.route.model.id);
-      const member = (() => { try { return service.memberForTask?.(task) || null; } catch { return null; } })(), memberLayer = memberPromptLayer(member);
+      member = (() => { try { return service.memberForTask?.(task) || null; } catch { return null; } })();
+      const memberLayer = memberPromptLayer(member);
       if (!model) fail('TASK_MODEL_UNAVAILABLE', '模型在等待期间已不可用；没有静默降级。');
       if (String(model.id || '').startsWith('oc-duty:')) {
         const collabLabel = (member?.name ? '协作 · ' + member.name : '协作') + (task?.title ? ' · ' + task.title : '');
@@ -292,7 +302,7 @@ export class NativeTaskWorkers {
       let useEngine = !payload && Boolean(engine?.available?.()) && chatEngineEnabled();
       if (!payload) {
         const skills = await this.skillInstructions(entry.route, owner, lease, task);
-        const taskBrief = `协作任务：${task.title}\n目标：${task.goal}\n执行目录：${claimed.attempt.workspace.root}（源工作区：${wsRoot}｜隔离：${claimed.attempt.workspace.mode} · ${claimed.attempt.workspace.reason}）\n边界：仅在执行目录内写入，严禁修改源目录或借 cd/绝对路径/子进程逃逸范围（Shell 非 OS 沙箱）。\n前置交接：${task.output || '无'}\n执行规则：维护本会话任务卡（ID ${chatTask.id}，修订 ${chatTask.revision}）；收到成员消息真正处理后再 bridge_ack_message；工具失败或副作用未知时立即阻塞，勿盲目重放。${skills}${service.workerInstructions?.(task, owner) || ''}\n\n${RESULT_INSTRUCTIONS}`;
+        const taskBrief = `协作任务：${task.title}\n目标：${task.goal}\n执行目录：${claimed.attempt.workspace.root}（源工作区：${wsRoot}｜隔离：${claimed.attempt.workspace.mode} · ${claimed.attempt.workspace.reason}）\n边界：仅在执行目录内写入，严禁修改源目录或借 cd/绝对路径/子进程逃逸范围（Shell 非 OS 沙箱）。\n前置交接：${task.output || '无'}\n执行规则：维护本会话任务卡（ID ${chatTask.id}，修订 ${chatTask.revision}）；收到成员消息真正处理后再 bridge_ack_message；普通补丁或命令报错可根据错误信息修正后重试，但副作用未知时须先核实，勿盲目重放。${skills}${service.workerInstructions?.(task, owner) || ''}\n\n${RESULT_INSTRUCTIONS}`;
         payload = useEngine ? { format: ENGINE_FORMAT, prompt: taskBrief, calls: [], callSeq: 0, turns: 0, inboxSequence: 0, resumeNotes: [] } : { format: 'native-worker-v1', messages: [userText(`${scopedRules}${memberLayer}\n\n` + taskBrief)], pendingCalls: [], nextCall: 0, turns: 0, inboxSequence: 0 };
         await runtime.saveCheckpoint(id, owner, lease, payload);
       } else {
@@ -333,7 +343,7 @@ export class NativeTaskWorkers {
           let result;
           try {
             result = await runtime.recoveredToolResult(service.task(service.read(), id), callId, args);
-            if (!result) result = await this.memberGate(member, name, args, root, owner, task.workspaceId);
+            if (!result) result = await this.memberGate(member, name, args, root, owner, task.workspaceId, claimed.attempt.workspace.mode === 'parallel');
             if (!result) if (name === 'bridge_wait_team' && service.waitForTeam) {
               result = await this.bridge.dispatcher.handleExecutionToolCall(name, args, { commandOwnerId: owner, taskOwnerId: owner, executionLease: lease, workerCallId: callId, signal: controller.signal });
               if (!result.isError) { const value = await service.waitForTeam(current, owner, lease, controller.signal); result = { content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value }; }
@@ -342,7 +352,7 @@ export class NativeTaskWorkers {
           if (!result.isError && ['set_todos', 'update_plan'].includes(name) && result.structuredContent?.task_id === chatTask.id && Number.isSafeInteger(result.structuredContent?.task_revision)) chatTask.revision = result.structuredContent.task_revision;
           payload.calls = [...(payload.calls || []), { callId, name, isError: result.isError === true, summary: collabToolSummary(result) }].slice(-200);
           await runtime.saveCheckpoint(id, owner, lease, payload);
-          if (result.isError && !result.memberGuard && (MUTATING_TOOLS.has(name) || ['get_command_output', 'cancel_command'].includes(name) || /RULES_|ROLE_|POLICY_|COLLABORATION_|TASK_OUTCOME_UNKNOWN|STAFF_AUTHORIZATION|STAFF_OUTCOME_UNKNOWN|STAFF_CONFIG_CHANGED|STAFF_SCHEMA|STAFF_DATA/.test(JSON.stringify(result)))) stop(Error(`工具 ${name} 被拒绝、失败或结果未知，未自动重试。`));
+          if (result.isError && !result.memberGuard && (result.structuredContent?.state === 'unknown' || FATAL_TOOL_ERROR_RE.test(JSON.stringify(result)))) stop(Error(`工具 ${name} 触发安全/权限限制或结果未知，已停止执行。`));
           return result;
         };
         const nextInbox = async () => {
@@ -402,7 +412,7 @@ export class NativeTaskWorkers {
             const args = service.collaboration.executionArguments(call.name, input, owner, lease);
             if (['bridge_create_task', 'bridge_send_message'].includes(call.name) && !args.client_request_id) args.client_request_id = 'native-' + claimed.attempt.id + '-' + call.callId;
             let result = await runtime.recoveredToolResult(service.task(service.read(), id), call.callId, args);
-            if (!result) result = await this.memberGate(member, call.name, args, claimed.attempt.workspace.root, owner, task.workspaceId);
+            if (!result) result = await this.memberGate(member, call.name, args, claimed.attempt.workspace.root, owner, task.workspaceId, claimed.attempt.workspace.mode === 'parallel');
             if (!result) if (call.name === 'bridge_wait_team' && service.waitForTeam) {
                 result = await this.bridge.dispatcher.handleExecutionToolCall(call.name, args, { commandOwnerId: owner, taskOwnerId: owner, executionLease: lease, workerCallId: call.callId, signal: controller.signal });
                 if (!result.isError) { const value = await service.waitForTeam(current, owner, lease, controller.signal); result = { content: [{type:'text',text:JSON.stringify(value)}], structuredContent:value }; }
@@ -411,7 +421,7 @@ export class NativeTaskWorkers {
             liveRec?.toolResult(call.callId, call.name, liveResultText(result), result.isError === true);
             payload.messages.push({ role: 'user', parts: [{ kind: 'result', callId: call.callId, result }] });
             const savedIndex = payload.nextCall; payload.nextCall = savedIndex + 1; await runtime.saveCheckpoint(id, owner, lease, payload); payload.nextCall = savedIndex;
-            if (result.isError && !result.memberGuard && (MUTATING_TOOLS.has(call.name) || ['get_command_output', 'cancel_command'].includes(call.name) || /RULES_|ROLE_|POLICY_|COLLABORATION_|TASK_OUTCOME_UNKNOWN|STAFF_AUTHORIZATION|STAFF_OUTCOME_UNKNOWN|STAFF_CONFIG_CHANGED|STAFF_SCHEMA|STAFF_DATA/.test(JSON.stringify(result)))) throw Error(`工具 ${call.name} 被拒绝、失败或结果未知，未自动重试。`);
+            if (result.isError && !result.memberGuard && (result.structuredContent?.state === 'unknown' || FATAL_TOOL_ERROR_RE.test(JSON.stringify(result)))) throw Error(`工具 ${call.name} 触发安全/权限限制或结果未知，已停止执行。`);
           }
           payload.pendingCalls = []; payload.nextCall = 0;
           await runtime.saveCheckpoint(id, owner, lease, payload);
@@ -449,7 +459,7 @@ export class NativeTaskWorkers {
       }
       if (chatTask) this.bridge.finishNativeChatTask(owner, chatTask.id, chatTask.revision, false);
       throw error;
-    } finally { try { dutyUse?.dispose?.(); } catch {} if (liveRec) { try { const l = liveRec.live; this.live.delete(id); this.lastLive.delete(id); this.lastLive.set(id, l); while (this.lastLive.size > LIVE_KEEP) this.lastLive.delete(this.lastLive.keys().next().value); liveRec.finish(liveOk, liveOk ? '' : liveNote); } catch {} } clearInterval(heartbeat); subscription.dispose(); releaseAttempt?.(); releaseSlot?.(); release?.(); service.connections.delete(owner); service.nativeAssignments.delete(owner); service.afterNativeRun?.(owner, id); if (ownerSandbox?.get(owner)?.taskId === id) ownerSandbox.delete(owner); }
+    } finally { try { if (member) releaseFiles(member.nodeId || member.id); } catch {} try { dutyUse?.dispose?.(); } catch {} if (liveRec) { try { const l = liveRec.live; this.live.delete(id); this.lastLive.delete(id); this.lastLive.set(id, l); while (this.lastLive.size > LIVE_KEEP) this.lastLive.delete(this.lastLive.keys().next().value); liveRec.finish(liveOk, liveOk ? '' : liveNote); } catch {} } clearInterval(heartbeat); subscription.dispose(); releaseAttempt?.(); releaseSlot?.(); release?.(); service.connections.delete(owner); service.nativeAssignments.delete(owner); service.afterNativeRun?.(owner, id); if (ownerSandbox?.get(owner)?.taskId === id) ownerSandbox.delete(owner); }
   }
   dispose() { this.stopAll(); this.unsubscribe(); this.gate.dispose(); this.managerGate.dispose(); }
 }
