@@ -4793,12 +4793,15 @@ var ChatListItemRenderer = class extends Disposable {
       return cur;
     };
     const outsideRoots = /* @__PURE__ */ new Set();
+    const collabParallelRoots = /* @__PURE__ */ new Set();
     for (let idx = 0; idx < content2.length; idx++) {
       const part = content2[idx];
+      const isCollabParallelCard = (part.kind === "toolInvocation" || part.kind === "toolInvocationSerialized") && (String(part.toolCallId || "").startsWith("allde-card:collab-parallel:") || part.toolSpecificData?.alwaysVisible === true);
       // 只有真正需要外露的条目（正文 markdown、反问/确认卡片、产物/改动/相关文件、报错、MCP App、结果工具）留在外面；
       // 不再因为 idx >= finalResponseStartIndex 把最后一段文字之后的工具步骤（Read/Edit/Terminal 等）错误甩到步骤折叠外。
       const isOutsideKind =
         isResponseOutcomeTool(part) ||
+        isCollabParallelCard ||
         part.kind === "questionCarousel" ||
         part.kind === "confirmation" ||
         part.kind === "elicitation" ||
@@ -4817,6 +4820,7 @@ var ChatListItemRenderer = class extends Disposable {
         const rootNode = domNode ? findRootInValue(domNode) : void 0;
         if (rootNode) {
           outsideRoots.add(rootNode);
+          if (isCollabParallelCard) collabParallelRoots.add(rootNode);
         }
       }
     }
@@ -4863,7 +4867,7 @@ var ChatListItemRenderer = class extends Disposable {
     });
     const layout = allTopNodes.map((node) => {
       const tool = ocBatchActivity(node);
-      const running = ocIsRunningTaskNode(node);
+      const running = !collabParallelRoots.has(node) && ocIsRunningTaskNode(node);
       const group = tool && !tool.open && !tool.classList.contains("state-running") && !tool.classList.contains("state-error")
         ? (tool.classList.contains("kind-terminal") ? "terminal" : (tool.classList.contains("kind-files") || tool.classList.contains("kind-search") || tool.classList.contains("kind-lsp") || tool.classList.contains("kind-diagnostics")) ? "explore" : "") : "";
       return { node, outside: outsideRoots.has(node), running, group, error: !!tool?.classList.contains("state-error"), inv: outsideRoots.has(node) && ocIsInvisibleChronoNode(node) };
@@ -4899,6 +4903,12 @@ var ChatListItemRenderer = class extends Disposable {
       runningRun = [];
     };
     for (const node of allTopNodes) {
+      if (collabParallelRoots.has(node)) {
+        flushRun();
+        flushRunning();
+        segments.push({ type: "outside", node });
+        continue;
+      }
       if (ocIsRunningTaskNode(node) && run.length && ocIsInvisibleChronoNode(node)) {
         invisibleTail.push(node);
       } else if (ocIsRunningTaskNode(node)) {

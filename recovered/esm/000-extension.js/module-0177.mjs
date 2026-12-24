@@ -6348,7 +6348,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
                 : run.status === "completed"
                   ? `${who} 已完成${taskSuffix}`
                   : `${who} 执行失败${taskSuffix}`;
-              const statusText = run.status === "running" ? "并行执行中" : run.status === "completed" ? "已完成" : "失败";
+              const statusText = run.status === "running" ? "执行中" : run.status === "completed" ? "已完成" : "失败";
               const summary = [
                 run.memberName,
                 statusText,
@@ -6375,6 +6375,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
                 output: parts.join("\n\n"),
                 presentationKind: "generic",
                 presentationStyle: useAllDeStyleCollab ? "allde" : void 0,
+                alwaysVisible: true,
                 isError: run.status === "error",
                 durationMs: run.status === "running" ? void 0 : run.durationMs,
                 summary,
