@@ -2227,7 +2227,6 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   let filter = 'all', selected = null, search = '', rtab = saved.rtab === 'changes' ? 'changes' : 'timeline', afilter = ['fail', 'running'].includes(saved.afilter) ? saved.afilter : null, aiFilter = null, asearch = ''; let collabSub = null;
   // 连线、网页预览一直显示（不再有开关）
   const showLinks = true, showPreviews = true; let needOpen = false;
-  const localGroups = {}; let dragging = null;
   const pending = new Map();
   const persistUi = () => { try { localStorage.setItem('oc.cv.ui', JSON.stringify({ rtab: rtab.startsWith('br:') ? 'timeline' : rtab, afilter })); } catch {} };
 
@@ -2242,7 +2241,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     const m = event.data; if (!m || typeof m !== 'object') return;
     if (m.type === 'canvasResult') { const p = pending.get(m.id); if (!p) return; pending.delete(m.id); if (m.error) p.reject(new Error(m.error)); else p.resolve(m.value); return; }
     if (m.type === 'canvasState' && m.value) { snap = m.value; window.__ocCvSnap = m.value; renderAll(); try { window.__ocCollabRedrawChat?.(); } catch {} return; }
-    if (m.type === 'state') { state = m.value; renderHeaderProject(); }
+    if (m.type === 'state') { state = m.value; renderHeaderProject(); if (snap) renderRight(); }
   });
   async function refresh(force) {
     if (inflight && !force) return; inflight = true;
@@ -2260,29 +2259,15 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   // collab-refresh: 子代理 / 子会话不上 AI 画布（扩展端带 subagent / parentId 等标记时生效）
   const cvStandalone = window.__ALLDE_BOOT__?.standalone && typeof window.__ALLDE_BOOT__.standalone === 'object' ? window.__ALLDE_BOOT__.standalone : null;
   const isSubAi = (a) => !!a && !(cvStandalone && a.key === cvStandalone.channel) && (a.subagent === true || a.isSubagent === true || !!a.parentId || !!a.parentID || !!a.parent || !!a.parentSessionId || a.kind === 'subagent');
-  // local-agent-20261224: 本机 AllDe 智能体（右侧 Chat 调协作工具时出现）只在它真的在干活/等你/卡住/有任务卡时才显示
-  const ais = () => (snap?.ais || []).filter((a) => !isSubAi(a) && !a.duty && (a.kind !== 'local' || a.status === 'working' || a.needs > 0 || a.stuck || !!a.card));
+  // 本机 AllDe 智能体与值守座位不计入团队协作员工
+  const ais = () => (snap?.ais || []).filter((a) => !isSubAi(a) && !a.duty && a.kind !== 'local');
   const aiByKey = (k) => ais().find((a) => a.key === k);
   const projName = (id) => snap?.projects?.find((p) => p.id === id)?.name || '没在项目里';
   const statusOf = (a) => a.needs > 0 ? { cls: 'needs', text: '等你 ' + a.needs } : a.stuck ? { cls: 'stuck', text: '可能卡住' } : a.duty && a.status !== 'working' ? { cls: 'waiting', text: '值守中' } : { cls: a.status, text: ST[a.status] || a.status }; // hark-duty-20261127
   const matchFilter = (a) => filter === 'all' || (filter === 'working' && a.status === 'working') || (filter === 'needs' && a.needs > 0) || (filter === 'stuck' && a.stuck) || (filter === 'offline' && a.status === 'offline');
   const matchSearch = (a) => { if (!search) return true; const q = search.toLowerCase(); return [a.name, a.client, a.card?.title, projName(a.project), a.lastTool].some((x) => String(x || '').toLowerCase().includes(q)); };
 
-  // groups: projects with AIs, the current project, and projects the user placed on the canvas; "没在项目里" last
-  function groups() {
-    const list = [], cur = snap?.current, placed = snap?.layout?.groups || {};
-    const ids = new Set(ais().map((a) => a.project).filter(Boolean));
-    for (const p of snap?.projects || []) if (ids.has(p.id) || p.id === cur || placed[p.id]) list.push({ id: p.id, name: p.name, root: p.root, items: ais().filter((a) => a.project === p.id) });
-    list.sort((a, b) => (b.id === cur) - (a.id === cur) || score(b) - score(a) || a.name.localeCompare(b.name));
-    const loose = ais().filter((a) => !a.project);
-    if (loose.length) list.push({ id: '__none', name: '没在项目里', none: true, items: loose });
-    return list;
-  }
-  const score = (g) => g.items.reduce((s, a) => s + (a.needs ? 100 : 0) + (a.status === 'working' ? 10 : a.status === 'offline' ? 0 : 3), 0);
-  function groupSize(g) { const n = g.items.length, cols = Math.max(1, Math.min(3, n)), rows = Math.max(1, Math.ceil(n / cols)); return { w: Math.max(240, PAD * 2 + cols * CARD_W + (cols - 1) * GAP), h: n ? HEAD + rows * (CARD_H + GAP) - GAP + PAD : HEAD + 8, cols }; }
   const memberId = (a) => String(a?.key || '').startsWith('member:') ? String(a.key).slice(7) : null;
-  const asNode = (a) => { const id = memberId(a); return !!id && (a.kind === 'api' || a.kind === 'chat') && !!CV.memberBox(id); };
-  let autoPlaced = {}, autoWs = null;
   function layout() {
     // The editable member graph is drawn from team.nodes. A connected AI is not a membership record.
     // Keep the runtime snapshot available to activity and model pickers, without synthesizing a second graph here.
@@ -2369,11 +2354,10 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   // collab-style: 新出现的 AI 卡片 / 分组 / 网页预览、侧栏新行才播入场
   const enterCards = CV.makeEnter();
   function renderCanvas() {
-    if (!snap || dragging) return;
+    if (!snap) return;
     const L = layout(); lastLayout = L;
     const items = $('cv-items'), want = [];
     for (const b of L.browsers) want.push(['b:' + b.tab.id, (old) => browserCard(b, old)]);
-    for (const g of L.groups) { want.push(['g:' + g.id, (old) => groupBox(g, old)]); for (const c of g.cards) want.push(['c:' + c.ai.key, (old) => { const n = card(c, old); n.dataset.g = g.id; return n; }]); }
     const keep = new Set(want.map((w) => w[0]));
     for (const [k, n] of nodeCache) if (!keep.has(k)) { n.remove(); nodeCache.delete(k); }
     let i = 0;
@@ -2382,50 +2366,6 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     while (items.children.length > i) items.lastElementChild.remove();
     renderLinks(L);
     CV.aiChanged();
-  }
-  function groupBox(g, old) {
-    const needs = g.items.reduce((s, a) => s + a.needs, 0);
-    const box = old || el('div');
-    box.className = 'cv-group' + (g.id === snap.current ? ' current' : '') + (g.none ? ' nogroup' : '') + (needs ? ' has-needs' : ''); box.dataset.g = g.id; box._g = g;
-    box.style.left = g.x + 'px'; box.style.top = g.y + 'px'; box.style.width = g.w + 'px'; box.style.height = g.h + 'px'; box.style.transform = '';
-    const sig = JSON.stringify([g.name, g.none, g.items.length, needs, g.root]);
-    if (box._sig !== sig) {
-      box._sig = sig;
-      const head = el('div', 'cv-group-head'); head.append(el('span', '', g.none ? '◌' : '▣'), el('span', '', g.name), el('span', 'cv-gcount', String(g.items.length)));
-      if (needs) head.append(el('span', 'cv-badge', '等你 ' + needs));
-      head.title = (g.root || g.name) + '\n拖动移动分组';
-      head.addEventListener('pointerdown', (e) => startGroupDrag(e, box._g));
-      box.replaceChildren(head);
-    }
-    return box;
-  }
-  function card(c, old) {
-    const a = c.ai, st = statusOf(a);
-    const dim = !(matchFilter(a) && matchSearch(a));
-    const n = old || el('div');
-    n.className = 'cv-card' + (selected === a.key ? ' sel' : '') + (dim ? ' dim' : '') + (a.status === 'offline' ? ' offline' : '') + (a.needs ? ' needs' : a.stuck ? ' stuck' : '');
-    n.style.left = c.x + 'px'; n.style.top = c.y + 'px'; n.style.transform = ''; n.dataset.ai = a.key;
-    const running = a.running?.find((r) => r.tool && !/wait/.test(r.tool));
-    const line = a.stuck ? a.stuckReason : running ? `正在 ${TOOL_CN[running.tool] || running.tool}` : a.detail ? a.detail : a.card ? `${a.card.title}（${a.card.done}/${a.card.total}）` : a.lastAt ? `${a.lastTool ? (TOOL_CN[a.lastTool] || a.lastTool) + ' · ' : ''}${ago(a.lastAt)}` : '';
-    const sub = a.kind === 'api' ? 'API · ' + (a.client || '') : a.kind === 'local' ? '本机 AllDe' : (a.client || '外部 MCP') + (a.duty?.task ? ' · 在做：' + a.duty.task.text : '');
-    const spin = a.status === 'waiting' && !a.needs && !a.stuck;
-    const sig = JSON.stringify([a.key, a.name, st.cls, st.text, spin, line, !!a.stuck, sub, !!a.duty]);
-    if (n._sig !== sig) {
-      n._sig = sig;
-      const top = el('div', 'cv-card-top'); const pill = el('span', 'cv-pill ' + st.cls);
-      if (spin) pill.append(el('i', 'cv-spin'));
-      pill.append(document.createTextNode(st.text));
-      top.append(av(a), el('span', 'cv-card-name', a.name), pill, rgButton(() => n.dataset.ai));
-      n.replaceChildren(top, el('div', 'cv-card-line' + (a.stuck ? ' err' : ''), line || ' '), el('div', 'cv-card-sub', sub));
-      if (a.duty) { /* duty-takeover-20261128: 值守座位可以接班：复制一行接班提示，发给新的 AI */ const ho = el('button', 'cv-ho', '接班'); ho.title = '生成接班提示并复制：新的 AI 照着调用后，接替这个值守座位（名字、模型、排队请求、没做完的单）'; ho.style.cssText = 'position:absolute;right:8px;bottom:7px;padding:0 7px;height:20px;line-height:18px;font-size:11px;border-radius:var(--ad-radius-s,6px);border:1px solid transparent;background:var(--ad-bg-2,var(--vscode-button-secondaryBackground));color:var(--vscode-foreground);cursor:pointer'; ho.addEventListener('pointerdown', (e) => e.stopPropagation()); ho.onclick = async (e) => { e.stopPropagation(); try { await call('dutyHandoff', { ai: n.dataset.ai }); } catch {} }; n.append(ho); }
-    }
-    n.title = tipOf(a);
-    if (!old) {
-      n.addEventListener('pointerdown', (e) => e.stopPropagation());
-      n.onclick = () => select(n.dataset.ai, false);
-      n.ondblclick = async () => { const cur = aiByKey(n.dataset.ai); if (cur?.project) { try { await call('openChat', { project: cur.project }); } catch {} } $('tab-chat')?.click(); };
-    }
-    return n;
   }
   function browserCard(b, old) {
     const t = b.tab, n = old || el('div', 'cv-browser'); n.style.left = b.x + 'px'; n.style.top = b.y + 'px'; n.style.transform = ''; n._tid = t.id;
@@ -2471,28 +2411,17 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     return Number.isFinite(x1) ? { x1, y1, x2, y2 } : null;
   }
   const centerOn = (x, y) => CV.centerOn(x, y);
-  function focusGroup(id) { const g = lastLayout?.groups.find((x) => x.id === id); if (g) centerOn(g.x + g.w / 2, g.y + g.h / 2); }
   function select(key, focus) {
     selected = selected === key && !focus ? null : key; // collab-layout: 活动页不在旁边了，画布上选 AI 不再悄悄筛选活动页
-    if (focus && selected) { const c = lastLayout?.groups.flatMap((g) => g.cards).find((c) => c.ai.key === key); if (c) centerOn(c.x + CARD_W / 2, c.y + CARD_H / 2); else if (memberId({ key })) CV.selectMember(memberId({ key })); }
+    if (focus && selected && memberId({ key })) CV.selectMember(memberId({ key }));
     renderCanvas();
   }
-  function startGroupDrag(e, g) {
-    if (e.button !== 0) return; e.stopPropagation();
-    const head = e.currentTarget; head.setPointerCapture(e.pointerId);
-    const els = [...document.querySelectorAll('#cv-items [data-g]')].filter((n) => n.dataset.g === g.id);
-    dragging = { id: g.id, sx: e.clientX, sy: e.clientY, x: g.x, y: g.y, moved: false, dx: 0, dy: 0, raf: 0 };
-    const applyGrpTf = () => { if (!dragging) return; dragging.raf = 0; for (const n of els) n.style.transform = `translate3d(${dragging.dx}px, ${dragging.dy}px, 0)`; };
-    const move = (ev) => { const k = CV.view().k, dx = (ev.clientX - dragging.sx) / k, dy = (ev.clientY - dragging.sy) / k; if (Math.abs(dx) + Math.abs(dy) > 2) dragging.moved = true; dragging.dx = dx; dragging.dy = dy; if (!dragging.raf) dragging.raf = requestAnimationFrame(applyGrpTf); };
-    const up = () => { head.removeEventListener('pointermove', move); head.removeEventListener('pointerup', up); head.removeEventListener('pointercancel', up); if (dragging?.raf) { cancelAnimationFrame(dragging.raf); applyGrpTf(); } const d = dragging; dragging = null; if (d?.moved) { localGroups[g.id] = { x: Math.round(d.x + d.dx), y: Math.round(d.y + d.dy) }; renderCanvas(); call('layout', { groups: { [g.id]: localGroups[g.id] } }).catch(() => {}); } };
-    head.addEventListener('pointermove', move); head.addEventListener('pointerup', up); head.addEventListener('pointercancel', up);
-  }
   // canvas-toolbar-edit: 自动排列＝成员按上下级排好 + AI 分组回默认位置；居中＝选中的 AI / 成员，没选时当前项目
-  $('cv-autolayout').onclick = async () => { const placed = snap?.layout?.groups || {}, drop = Object.fromEntries([...Object.keys(placed), ...Object.keys(localGroups)].map((k) => [k, null])); for (const k of Object.keys(localGroups)) delete localGroups[k]; if (snap?.layout) snap.layout.groups = {}; autoPlaced = {}; try { await CV.autoArrange(); } catch {} if (Object.keys(drop).length) { try { await call('layout', { groups: drop }); } catch {} } renderCanvas(); CV.animView(() => CV.fit()); refresh(true); };
+  $('cv-autolayout').onclick = async () => { const placed = snap?.layout?.groups || {}, drop = Object.fromEntries(Object.keys(placed).map((k) => [k, null])); if (snap?.layout) snap.layout.groups = {}; try { await CV.autoArrange(); } catch {} if (Object.keys(drop).length) { try { await call('layout', { groups: drop }); } catch {} } renderCanvas(); CV.animView(() => CV.fit()); refresh(true); };
   $('cv-focus').onclick = () => CV.animView(() => focusNow());
-  const focusNow = () => { if (selected) { select(selected, true); return; } if (CV.focusMember()) return; const g = lastLayout?.groups.find((x) => x.id === snap?.current) || lastLayout?.groups[0]; if (g) focusGroup(g.id); else CV.fit(); };
+  const focusNow = () => { if (selected) { select(selected, true); return; } if (CV.focusMember()) return; CV.fit(); };
   // fit / minimap / free-spot search on the shared canvas see the live-AI groups and previews
-  CV.setAiRects(() => { const L = lastLayout; if (!L) return []; return [...L.groups.map((g) => ({ x: g.x, y: g.y, w: g.w, h: g.h, kind: 'grp' })), ...L.browsers.map((b) => ({ x: b.x, y: b.y, w: BR_W, h: BR_H, kind: 'br' }))]; });
+  CV.setAiRects(() => { const L = lastLayout; if (!L) return []; return L.browsers.map((b) => ({ x: b.x, y: b.y, w: BR_W, h: BR_H, kind: 'br' })); });
 
   // ---------- 活动页（顶栏「活动」） ----------
   // activity-redesign（2026-11-23）：顶部 时间线 | 变更（网页预览排在后面，次要）；三张汇总卡（改动文件 / 失败 / 进行中）兼作筛选，
@@ -2660,12 +2589,12 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       card('fail', '失败', n.fail, '只看失败的步骤（再点一次取消）', n.fail ? 'bad' : '', rtab === 'timeline' && afilter === 'fail');
       card('running', '进行中', n.running, '只看正在执行的工具调用（不含等消息；再点一次取消）', n.running ? 'live' : '', rtab === 'timeline' && afilter === 'running');
     }
-    // AI 下拉：有活动或改过文件的 AI
-    const sel = $('ca-aisel'), keys = new Set([...list.map((v) => v.aiKey).filter(Boolean), ...(snap?.changes || []).flatMap((c) => c.ais)]);
+    // AI 下拉：只显示当前团队实际员工（不混入历史/无关会话或本机智能体）
+    const sel = $('ca-aisel');
     const nameByKey = new Map(ais().map((a) => [a.key, a.name]));
-    for (const v of list) if (v.aiKey && v.aiKey !== 'user' && v.aiKey !== 'system' && !nameByKey.has(v.aiKey) && v.ai?.name) nameByKey.set(v.aiKey, v.ai.name);
-    const opts = [...keys].filter((k) => nameByKey.has(k)).map((k) => [k, nameByKey.get(k)]);
-    if (aiFilter && !opts.some((o) => o[0] === aiFilter)) opts.push([aiFilter, aiByKey(aiFilter)?.name || aiFilter]);
+    for (const e of state?.staff?.employees || []) if (e?.id && e.name && !nameByKey.has('member:' + e.id)) nameByKey.set('member:' + e.id, e.name);
+    const opts = [...nameByKey.entries()];
+    if (aiFilter && !nameByKey.has(aiFilter)) aiFilter = null;
     const osig = JSON.stringify([opts, aiFilter]);
     if (sel._sig !== osig) { sel._sig = osig; sel.replaceChildren(); const o0 = el('option', '', '所有 AI'); o0.value = ''; sel.append(o0); for (const [k, name] of opts) { const o = el('option', '', name); o.value = k; sel.append(o); } sel.value = aiFilter || ''; }
   }

@@ -146,9 +146,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
       run.steps[g.steps[0].id] = { id: g.steps[0].id, status: 'running', startedAt: run.startedAt, events: [] };
       skillRuns.set(run.id, run); revealFlow(run.workflowId, run.id, 'skill'); postFlows();
       return { runId: run.id, text: [
-        `【可视化】这个 Skill 已画成节点图，正在「工作流」页面实时显示你做到哪一步（运行 ${run.id}）。`,
-        `每开始一步、做完一步都调用一次 skill 工具汇报（很轻，不会重新加载）：skill({"name":"${skill.name}","step":"<步骤ID>","status":"start"|"done"|"failed"|"skip","note":"一句话说明做了什么 / 结果"})。`,
-        `遇到「按情况选一种」时，只汇报你选的那个子步骤，其余会自动显示为未选。全部做完调用 skill({"name":"${skill.name}","status":"finish","note":"一句话总结"})；做不下去调用 status "failed"。`,
+        `【可视化节点图】运行 ${run.id} 已在「工作流」页实时追踪。每步开始/结束调 skill({"name":"${skill.name}","step":"<步骤ID>","status":"start"|"done"|"failed"|"skip","note":"一句话结果"})（轻量不重载）；分支仅汇报所选子步骤；全部完成调 status="finish"（受阻调 "failed"）。`,
         '步骤：', stepOutline(g.steps)
       ].join('\n') };
     },
@@ -217,7 +215,8 @@ export function registerWorkAndAutomations(context, bridge, output) {
   const baselineFor = item => { try { return item.taskId ? service.taskGitBaselines?.get(item.taskId) || null : null; } catch { return null; } };
   const assigneeOptions = () => {
     const out = [{ kind: 'user', id: 'user', name: '我（用户）' }];
-    try { for (const t of [...(taskStore()?.tasks?.values() || [])].slice(-40).reverse()) if (t?.owner && !t.displayDeleted) out.push({ kind: String(t.owner).startsWith('native-chat:') ? 'session' : 'agent', id: t.owner, name: str(t.title || t.owner).slice(0, 40) + (String(t.owner).startsWith('native-chat:') ? '（对话）' : '（Bridge）') }); } catch {}
+    const activeStates = new Set(['running', 'awaiting_user', 'awaiting_sync']);
+    try { for (const t of [...(taskStore()?.tasks?.values() || [])].slice(-40).reverse()) if (t?.owner && !t.displayDeleted && activeStates.has(t.state)) out.push({ kind: String(t.owner).startsWith('native-chat:') ? 'session' : 'agent', id: t.owner, name: str(t.title || t.owner).slice(0, 40) + (String(t.owner).startsWith('native-chat:') ? '（对话）' : '（Bridge）') }); } catch {}
     for (const a of store.list()) out.push({ kind: 'automation', id: a.id, name: '自动化 · ' + a.name });
     const seen = new Set(); return out.filter(o => { const k = o.kind + o.id; if (seen.has(k)) return false; seen.add(k); return true; });
   };
@@ -315,15 +314,13 @@ export function registerWorkAndAutomations(context, bridge, output) {
   function buildPrompt(a, run, rules, chatTask, item) {
     return [
       '【AllDe 自动化运行（无人值守）】',
-      `自动化：${a.name}（ID ${a.id}）；计划时间：${shanghai(Date.parse(run.plannedAt))}（${DEFAULT_TIMEZONE}）；触发方式：${run.trigger}。`,
-      `目标工作区：${a.folder}`,
+      `自动化：${a.name}（${a.id}）｜计划：${shanghai(Date.parse(run.plannedAt))}（${DEFAULT_TIMEZONE}）｜触发：${run.trigger}｜工作区：${a.folder}`,
       rules?.instructions ? '\n' + rules.instructions + '\n' : '',
-      `本次运行已建立任务卡 ID ${chatTask.id}（修订 ${chatTask.revision}），用 set_todos 维护它；结束前如实收尾。`,
-      item ? `关联「工作」项 #${item.number}（ID ${item.id}）已由系统置为 in_progress；系统会根据你的最终答复把它交付到 in_review。不要把它设为 done；需要补充过程记录时用 work_update 加 comment。` : '',
-      `约束：无人值守，不能向用户提问；遇到需要授权、歧义或缺少条件时停止，最终答复以「受阻：」开头说明原因。不要启动常驻或后台进程。时间预算 ${a.timeoutMinutes} 分钟。`,
-      '\n任务：',
-      a.prompt,
-      '\n最后用简体中文给出结果摘要：做了什么、产出在哪里、如何验证、遗留问题。'
+      `任务卡：${chatTask.id}（修订 ${chatTask.revision}），用 set_todos 随进度维护并在结束前如实闭合。`,
+      item ? `关联工作项 #${item.number}（${item.id}）已置 in_progress，系统将按最终答复自动转交 in_review（勿设 done；补充记录用 work_update.comment）。` : '',
+      `硬约束：无人值守禁止提问；遇需授权/歧义/缺前置条件时立即停止，最终答复必须以「受阻：」开头写明原因；严禁启动常驻后台进程；预算 ${a.timeoutMinutes} 分钟。`,
+      '\n任务：\n' + a.prompt,
+      '\n最后用简体中文输出精简摘要：已完成内容、产物路径、验证结果、遗留问题。'
     ].filter(Boolean).join('\n');
   }
   async function executeRun(automation, plannedMs, { trigger = 'scheduled' } = {}) {
@@ -414,14 +411,12 @@ export function registerWorkAndAutomations(context, bridge, output) {
   function workflowRunPrompt(w, step, prompt, rules, chatTask, run) {
     return [
       '【AllDe 工作流步骤】',
-      `工作流：${w.name}（ID ${w.id}）；运行 ${run.id}；当前步骤：${step.name}（${step.id}）。`,
-      `目标工作区：${w.folder}`,
+      `工作流：${w.name}（${w.id}）｜运行：${run.id}｜步骤：${step.name}（${step.id}）｜工作区：${w.folder}`,
       rules?.instructions ? '\n' + rules.instructions + '\n' : '',
-      `本次运行已建立任务卡 ID ${chatTask.id}（修订 ${chatTask.revision}），用 set_todos 维护它。`,
-      `约束：工作流步骤自动执行，不能向用户提问；需要授权、歧义或缺少条件时停止，最终答复以「受阻：」开头说明原因。不要启动常驻或后台进程。时间预算 ${step.timeoutMinutes} 分钟。`,
-      '\n本步骤任务：',
-      prompt,
-      '\n最后用简体中文给出本步骤的结果。你的最终答复会原样作为 {{steps.' + step.id + '.output}} 传给后续步骤，只写后续步骤需要的内容。'
+      `任务卡：${chatTask.id}（修订 ${chatTask.revision}），用 set_todos 维护。`,
+      `硬约束：自动执行禁止提问；遇需授权/歧义/缺条件立即停止，最终答复以「受阻：」开头说明原因；严禁启动常驻后台进程；预算 ${step.timeoutMinutes} 分钟。`,
+      '\n本步任务：\n' + prompt,
+      '\n最终答复将原样作为 {{steps.' + step.id + '.output}} 传给下游步骤，请用简体中文只输出下游所需结果。'
     ].filter(Boolean).join('\n');
   }
   /** 准备一次工作流运行并立即开始执行；返回 { run, done }。 */
@@ -934,9 +929,11 @@ export function registerWorkAndAutomations(context, bridge, output) {
     const cc = rgCanvas();
     if (cc) {
       const now = Date.now(), busy = new Set([...(cc.inflight?.values?.() || [])].map(e => e.ai));
+      const logAiKeys = new Set((cc.log || []).map(e => e.ai).filter(Boolean));
       for (const i of cc.ids?.values?.() || []) {
         if (!i || i.key === 'local' || !i.calls) continue;
         if (!i.explicit && !i.subagent && !String(i.key).startsWith('local:')) continue; // hark-duty-20261127: 只连了 MCP 的不列
+        if (!busy.has(i.key) && !logAiKeys.has(i.key)) continue;
         let parent = null; try { parent = cc.parentKeyOf?.(i) || null; } catch {}
         if (parent) continue; // 子代理画在父 AI 的图里
         ais.push({ key: i.key, title: str(i.name || i.key), client: str(i.client || ''), running: busy.has(i.key), at: i.lastAt || 0, calls: i.calls || 0, recent: now - (i.lastAt || 0) < 15 * 60e3 });

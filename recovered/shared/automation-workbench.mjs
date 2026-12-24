@@ -1304,9 +1304,12 @@ export function registerAutomationWorkbench(context,bridge,output){
     return {activity,changes:[...changes.values()]};
   }
   /** 内部 API 成员：在哪个项目画布上、是否在发言/执行任务（来自 teamBusy 与原生协作 worker）。 */
-  function canvasMembers(){const out=[],seen=new Set(),projects=canvasProjects(),order=[selected.collaboration,...projects.map(p=>p.id)].filter((x,i,a)=>x&&a.indexOf(x)===i);const chat=[],extraChanges=[];
+  function canvasMembers(onlyPid=null){const out=[],seen=new Set(),projects=canvasProjects(),order=(onlyPid?[onlyPid]:[selected.collaboration,...projects.map(p=>p.id)]).filter((x,i,a)=>x&&a.indexOf(x)===i);const chat=[],extraChanges=[],teamKeys=new Set();
     const activeTasks=new Set([...(workers.active?.keys?.()||[])]);
     for(const pid of order){let team,members,agents;try{team=teamLoad(pid);members=teamMembers(pid);agents=teamAgents(pid,team);}catch{continue;}
+      for(const m of members)if(m?.id)teamKeys.add('member:'+m.id);
+      for(const a of agents)if(a?.id)teamKeys.add('member:'+a.id);
+      for(const sa of team.subagents||[])if(sa?.id){teamKeys.add('member:sub:'+sa.id);teamKeys.add('sub:'+sa.id);}
       if(Object.keys(team.nodes||{}).length){
         const busy=teamBusy.get(pid);
         for(const m of members){if(m.kind!=='api'||!teamOnCanvas(team,m.id)||seen.has(m.id))continue;seen.add(m.id);
@@ -1324,7 +1327,7 @@ export function registerAutomationWorkbench(context,bridge,output){
         extraChanges.push(...ext.changes);
       }
     }
-    return {members:out,chat,extraChanges,links:canvasMemberLinks(order)};}
+    return {members:out,chat,extraChanges,links:canvasMemberLinks(order),teamKeys};}
   function canvasMemberLinks(order){const links=[];for(const pid of order){let team;try{team=teamLoad(pid);}catch{continue;}if(!Object.keys(team.nodes||{}).length)continue;
     for(const e of team.edges||[])if(e.type==='manage'&&e.from!==e.to&&teamOnCanvas(team,e.from)&&teamOnCanvas(team,e.to)&&!links.some(l=>l.from==='member:'+e.from&&l.to==='member:'+e.to))links.push({from:'member:'+e.from,to:'member:'+e.to,kind:'manage',count:1,at:0});
     for(const m of team.chat.slice(-300))if(m.kind==='task'&&(m.assigneeNode||m.assignee)&&m.from&&m.from!==(m.assigneeNode||m.assignee)&&m.from!=='user'&&m.from!=='system')links.push({from:'member:'+m.from,to:'member:'+(m.assigneeNode||m.assignee),kind:'dispatch',count:1,at:Date.parse(m.time)||0});}
@@ -1343,12 +1346,37 @@ export function registerAutomationWorkbench(context,bridge,output){
   }
   function canvasSnapshot(wantBrowser=false){
     let tasks=[];try{tasks=bridge.dispatcher?.taskStore?.snapshot?.().tasks||[];}catch{}
-    const {members,chat,extraChanges,links}=canvasMembers();
+    const curPid=selected.collaboration||null;
+    const {members,chat,extraChanges,links,teamKeys}=canvasMembers(curPid);
     const view=canvasConsole.view({tasks,members,chat,links});
-    if(extraChanges?.length)view.changes=mergeChangeRecords(view.changes,extraChanges);
+    const allowedKeys=new Set(teamKeys||[]);
+    for(const a of view.ais||[]){
+      if(!a||!a.key||a.kind==='local'||a.duty)continue;
+      if(a.kind==='api'||allowedKeys.has(a.key)){allowedKeys.add(a.key);continue;}
+      if(a.kind==='mcp'&&a.explicit&&(!curPid||a.project===curPid))allowedKeys.add(a.key);
+    }
+    let expanded=true;
+    while(expanded){
+      expanded=false;
+      for(const a of view.ais||[]){
+        if(!a||!a.key||a.kind==='local'||a.duty||allowedKeys.has(a.key))continue;
+        if(a.parentId&&allowedKeys.has(a.parentId)){allowedKeys.add(a.key);expanded=true;}
+      }
+    }
+    view.ais=(view.ais||[]).filter(a=>a&&a.kind!=='local'&&!a.duty&&allowedKeys.has(a.key));
+    view.activity=(view.activity||[]).filter(e=>e&&(e.ai==='user'||e.ai==='system'||allowedKeys.has(e.ai))&&(!curPid||!e.project||e.project===curPid));
+    const scopedBaseChanges=(view.changes||[]).map(c=>{
+      const ais=(c.ais||[]).filter(k=>allowedKeys.has(k));
+      return ais.length&&(!curPid||!c.project||c.project===curPid)?{...c,ais}:null;
+    }).filter(Boolean);
+    view.changes=extraChanges?.length?mergeChangeRecords(scopedBaseChanges,extraChanges):scopedBaseChanges;
+    view.needs=(view.needs||[]).filter(n=>n&&allowedKeys.has(n.ai));
+    view.links=(view.links||[]).filter(l=>l&&allowedKeys.has(l.from)&&allowedKeys.has(l.to));
     view.failed=(view.activity||[]).filter(e=>e.status==='error').length;
     if(wantBrowser)canvasWanted=Date.now();
-    return {...view,current:selected.collaboration,layout:canvasLayoutLoad(),browser:canvasBrowserView(),teamBusy:[...teamBusy.keys()]};
+    const browser=canvasBrowserView();
+    if(browser&&Array.isArray(browser.tabs))browser.tabs=browser.tabs.filter(t=>!t.ai||allowedKeys.has(t.ai));
+    return {...view,current:selected.collaboration,layout:canvasLayoutLoad(),browser,teamBusy:[...teamBusy.keys()]};
   }
   /** 独立协作对话页专用画布/活动快照：100% 仅包含 (teamId, channel) 自身的参与者、活动、文件变更、待处理与网页标签，杜绝全局/其他会话串扰。 */
   function scopedCanvasSnapshot(teamId,channel,wantBrowser=false){
