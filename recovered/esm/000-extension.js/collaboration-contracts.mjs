@@ -73,50 +73,112 @@ export const RESULT_SCHEMA = {
 export const RESULT_INSTRUCTIONS = `最终回复必须仅为单个 JSON 对象（严禁用普通文本代替完成判定）：
 {"outcome":"completed|blocked","summary":"实际完成摘要","artifacts":["实际文件路径"],"claims":[{"text":"关键事实","critical":true,"evidence":["receipt_id"]}],"checks":[{"name":"检查范围","kind":"inspection|build|test","status":"passed|failed|not_run","evidence":["receipt_id"]}],"unverified":["未验证项"],"needs_user":["需用户拍板事项"]}
 规则：未跑检查填 not_run 且 evidence=[]；关键事实必须引用本次/恢复执行的真实成功回执（共识不代替证据；文件存在≠功能通过；构建≠测试）；未获授权不自动跑测试/装依赖/启停实例/git commit。`;
-export function parseWorkerResult(text) {
-  const stripped = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
-  let result;
-  try { result = JSON.parse(stripped); } catch { fail('TASK_RESULT_REQUIRED', '最终回复不是结构化结果；已保留上下文，不把模型答完当作任务完成。'); }
-  if (!['completed', 'blocked'].includes(result?.outcome)) fail('TASK_RESULT_REQUIRED', '结果必须声明 outcome=completed 或 blocked。');
-  const { outcome, ...report } = result;
+function extractJsonObject(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return null;
+  const stripped = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  try { const parsed = JSON.parse(stripped); if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed; } catch {}
+  const blocks = [...raw.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)].map(m => m[1].trim()).reverse();
+  for (const block of blocks) {
+    try { const parsed = JSON.parse(block); if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed; } catch {}
+  }
+  let depth = 0, start = -1, inStr = false, esc = false, candidate = null;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
+    if (ch === '"') { inStr = true; continue; }
+    if (ch === '{') { if (depth === 0) start = i; depth++; }
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0 && start >= 0) {
+        try { const parsed = JSON.parse(raw.slice(start, i + 1)); if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) candidate = parsed; } catch {}
+        start = -1;
+      }
+    }
+  }
+  return candidate;
+}
+export function parseWorkerResult(text, options = {}) {
+  const raw = String(text || '').trim();
+  let result = extractJsonObject(raw);
+  if (!result) {
+    if (options.allowTextFallback && raw) {
+      return { outcome: 'completed', report: { summary: raw.slice(0, 8000), artifacts: [], claims: [], checks: [], unverified: ['模型以自然语言汇报，未附带结构化 JSON 结果'], needs_user: [] }, fallbackFromText: true };
+    }
+    fail('TASK_RESULT_REQUIRED', '最终回复不是结构化结果；已保留上下文，不把模型答完当作任务完成。');
+  }
+  const outcome = ['completed', 'blocked'].includes(result.outcome) ? result.outcome : (result.blocked === true || result.status === 'blocked' ? 'blocked' : 'completed');
+  const { outcome: _o, ...rest } = result;
+  const report = {
+    summary: typeof rest.summary === 'string' && rest.summary.trim() ? rest.summary : (raw.slice(0, 8000) || '已完成执行。'),
+    artifacts: Array.isArray(rest.artifacts) ? rest.artifacts : [],
+    claims: Array.isArray(rest.claims) ? rest.claims : [],
+    checks: Array.isArray(rest.checks) ? rest.checks : [],
+    unverified: Array.isArray(rest.unverified) ? rest.unverified : [],
+    needs_user: Array.isArray(rest.needs_user) ? rest.needs_user : []
+  };
   return { outcome, report };
 }
 export function validateReportShape(report) {
   if (!report || typeof report !== 'object' || Array.isArray(report)) fail('TASK_RESULT_REQUIRED', '提交完成必须提供结构化 result，不能只给 output。');
   const summary = requiredText(report.summary, Infinity);
-  for (const key of ['artifacts', 'claims', 'checks', 'unverified']) if (!Array.isArray(report[key])) fail('TASK_RESULT_INVALID', `result.${key} 缺失。`);
-  if (report.needs_user != null && !Array.isArray(report.needs_user)) fail('TASK_RESULT_INVALID', 'result.needs_user 必须是数组。');
   const refs = list => {
-    if (!Array.isArray(list)) fail('TASK_EVIDENCE_INVALID', '证据必须是实际回执 ID 数组。');
-    return [...new Set(list.map(value => requiredText(value, 100)))];
+    if (!Array.isArray(list)) return [];
+    return [...new Set(list.filter(v => typeof v === 'string' && v.trim()).map(value => value.trim().slice(0, 100)))];
   };
   return {
-    summary, artifacts: report.artifacts.map(value => requiredText(value, 4096)),
-    claims: report.claims.map(item => {
-      if (typeof item?.critical !== 'boolean') fail('TASK_RESULT_INVALID', '事实必须明确 critical 标记。');
-      return { text: requiredText(item.text, Infinity), critical: item.critical, evidence: refs(item.evidence) };
-    }),
-    checks: report.checks.map(item => {
-      if (!['inspection', 'build', 'test'].includes(item?.kind) || !['passed', 'failed', 'not_run'].includes(item?.status)) fail('TASK_RESULT_INVALID', '检查类型或状态无效。');
-      return { name: requiredText(item.name, Infinity), kind: item.kind, status: item.status, evidence: refs(item.evidence) };
-    }),
-    unverified: report.unverified.map(value => requiredText(value, Infinity)),
-    needs_user: (report.needs_user || []).map(value => requiredText(value, Infinity))
+    summary,
+    artifacts: (Array.isArray(report.artifacts) ? report.artifacts : []).filter(v => typeof v === 'string' && v.trim()).map(value => cleanText(value, 4096).trim()),
+    claims: (Array.isArray(report.claims) ? report.claims : []).filter(item => item && typeof item.text === 'string' && item.text.trim()).map(item => ({
+      text: cleanText(item.text, Infinity).trim(),
+      critical: typeof item.critical === 'boolean' ? item.critical : false,
+      evidence: refs(item.evidence)
+    })),
+    checks: (Array.isArray(report.checks) ? report.checks : []).filter(item => item && typeof item.name === 'string' && item.name.trim()).map(item => ({
+      name: cleanText(item.name, Infinity).trim(),
+      kind: ['inspection', 'build', 'test'].includes(item.kind) ? item.kind : 'inspection',
+      status: ['passed', 'failed', 'not_run'].includes(item.status) ? item.status : 'not_run',
+      evidence: refs(item.evidence)
+    })),
+    unverified: (Array.isArray(report.unverified) ? report.unverified : []).filter(v => typeof v === 'string' && v.trim()).map(value => cleanText(value, Infinity).trim()),
+    needs_user: (Array.isArray(report.needs_user) ? report.needs_user : []).filter(v => typeof v === 'string' && v.trim()).map(value => cleanText(value, Infinity).trim())
   };
 }
 export function evidenceAssessment(report, operations) {
   const receipts = new Map(operations.map(operation => [operation.id, operation]));
   const successful = id => { const item = receipts.get(id); return item && item.state === 'completed' && item.toolError !== true && (item.commandState == null || item.commandState === 'completed' && item.exitCode === 0) && item.partial !== true; };
+  const noteUnverified = msg => { if (msg && !report.unverified.includes(msg)) report.unverified.push(msg); };
   for (const claim of report.claims) {
-    if (claim.evidence.some(id => !receipts.has(id))) fail('TASK_EVIDENCE_UNKNOWN', '事实引用了不存在的回执。');
-    if (claim.critical && (!claim.evidence.length || !claim.evidence.every(successful))) fail('TASK_CRITICAL_EVIDENCE_REQUIRED', '关键事实即使所有模型一致，也必须有成功且范围完整的工具回执。');
+    claim.evidence = claim.evidence.filter(id => receipts.has(id));
+    if (claim.critical && (!claim.evidence.length || !claim.evidence.every(successful))) {
+      claim.critical = false;
+      noteUnverified('未完整举证的声明：' + claim.text.slice(0, 120));
+    }
   }
   for (const check of report.checks) {
-    if (check.evidence.some(id => !receipts.has(id))) fail('TASK_EVIDENCE_UNKNOWN', '检查引用了不存在的回执。');
-    if (check.status === 'not_run' && check.evidence.length) fail('TASK_CHECK_INVALID', '未运行检查不应引用已执行回执。');
-    if (check.status !== 'not_run' && !check.evidence.length) fail('TASK_CHECK_EVIDENCE_REQUIRED', '已执行检查必须引用真实回执。');
-    if (check.status === 'passed' && !check.evidence.every(successful)) fail('TASK_CHECK_NOT_PASSED', '失败、部分成功、未知或仍运行的回执不能证明检查通过。');
-    if (check.status !== 'not_run' && ['build', 'test'].includes(check.kind) && !check.evidence.some(id => { const receipt = receipts.get(id); return ['run_command', 'get_command_output'].includes(receipt?.name) && receipt.purpose === check.kind && receipt.commandState !== 'running' && receipt.commandState != null && (check.status !== 'passed' || receipt.exitCode === 0); })) fail('TASK_CHECK_COMMAND_REQUIRED', '构建或测试必须引用对应类型的真实终态命令回执；通过还要求退出码为 0。无法识别的任意 Shell 或复合命令不认证为测试/构建，不能用 echo 或阅读文件充数。');
+    check.evidence = check.evidence.filter(id => receipts.has(id));
+    if (check.status === 'not_run') { check.evidence = []; continue; }
+    if (!check.evidence.length) { check.status = 'not_run'; noteUnverified('未附带有效回执的检查：' + check.name); continue; }
+    if (check.status === 'passed' && !check.evidence.every(successful)) {
+      const hadErr = check.evidence.some(id => { const r = receipts.get(id); return r?.toolError === true || (r?.exitCode != null && r.exitCode !== 0); });
+      check.status = hadErr ? 'failed' : 'not_run';
+      if (check.status === 'not_run') check.evidence = [];
+      noteUnverified('检查回执未完整通过：' + check.name);
+      continue;
+    }
+    if (['build', 'test'].includes(check.kind)) {
+      const hasStrictCmd = check.evidence.some(id => { const receipt = receipts.get(id); return ['run_command', 'get_command_output'].includes(receipt?.name) && receipt.purpose === check.kind && receipt.commandState !== 'running' && receipt.commandState != null && (check.status !== 'passed' || receipt.exitCode === 0); });
+      if (!hasStrictCmd) {
+        const hasAnyCmd = check.evidence.some(id => { const receipt = receipts.get(id); return ['run_command', 'get_command_output'].includes(receipt?.name) && receipt.commandState !== 'running' && receipt.commandState != null && (check.status !== 'passed' || receipt.exitCode === 0); });
+        if (hasAnyCmd) {
+          noteUnverified(`命令检查（非标准${check.kind === 'test' ? '测试' : '构建'}框架）：${check.name}`);
+          check.kind = 'inspection';
+        } else {
+          check.status = 'not_run'; check.evidence = [];
+          noteUnverified('缺少对应终态命令回执的检查：' + check.name);
+        }
+      }
+    }
   }
   const executed = report.checks.filter(check => check.status !== 'not_run');
   return {

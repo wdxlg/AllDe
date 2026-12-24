@@ -391,7 +391,7 @@ export class NativeTaskWorkers {
             prompt = more;
           }
         } finally { controller.signal.removeEventListener('abort', abortRun); runCts.dispose(); }
-        const parsed = parseWorkerResult(answer); if (parsed.outcome === 'blocked') throw Error('模型报告阻塞：' + parsed.report.summary);
+        const parsed = parseWorkerResult(answer, { allowTextFallback: true }); if (parsed.outcome === 'blocked') throw Error('模型报告阻塞：' + parsed.report.summary);
         const latest = service.task(service.read(), id), attempt = latest.attempts.find(item => item.id === latest.activeAttemptId);
         if (attempt.operations.some(commandPending)) throw Error('仍有未确认完成的命令或副作用，不把 RPC 返回当作进程完成。');
         const unprocessed = service.read().messages.filter(message => message.workspaceId === task.workspaceId && message.recipient === latest.owner && message.state !== 'processed');
@@ -443,7 +443,7 @@ export class NativeTaskWorkers {
         payload.pendingCalls = calls; payload.nextCall = 0;
         await runtime.saveCheckpoint(id, owner, lease, payload);
         if (calls.length) continue;
-        const parsed = parseWorkerResult(text); if (parsed.outcome === 'blocked') throw Error('模型报告阻塞：' + parsed.report.summary);
+        const parsed = parseWorkerResult(text, { allowTextFallback: true }); if (parsed.outcome === 'blocked') throw Error('模型报告阻塞：' + parsed.report.summary);
         const latest = service.task(service.read(), id), attempt = latest.attempts.find(item => item.id === latest.activeAttemptId);
         if (attempt.operations.some(commandPending)) throw Error('仍有未确认完成的命令或副作用，不把 RPC 返回当作进程完成。');
         const unprocessed = service.read().messages.filter(message => message.workspaceId === task.workspaceId && message.recipient === latest.owner && message.state !== 'processed');

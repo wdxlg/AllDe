@@ -64,8 +64,8 @@ function safeAttempt(attempt, includeOperations = false, own = false) {
 function commandPurpose(command) {
   // Conservative metadata, not shell interpretation or proof of test quality.
   if (typeof command !== 'string' || /[\n\r;&|<>`$]/.test(command) || /(?:^|\s)(?:--(?:help|version|listTests|list-tests|showConfig|show-config|collect-only|dry-run|passWithNoTests|allow-no-tests)|-[hV])(?:\s|=|$)/i.test(command)) return 'command';
-  if (/^\s*(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:test(?::[\w-]+)?|vitest|jest)(?:\s+[\w./:=@,\-]+)*\s*$/.test(command) || /^\s*(?:pytest|python(?:3)?\s+-m\s+pytest|node\s+--test)(?:\s+[\w./:=@,\-]+)*\s*$/.test(command)) return 'test';
-  if (/^\s*(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:build(?::[\w-]+)?|compile|typecheck)(?:\s+[\w./:=@,\-]+)*\s*$/.test(command) || /^\s*(?:tsc|dotnet\s+build)(?:\s+[\w./:=@,\-]+)*\s*$/.test(command)) return 'build';
+  if (/^\s*(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:test(?::[\w-]+)?|vitest|jest|mocha|ava)(?:\s+[\w./:=@,\-]+)*\s*$/.test(command) || /^\s*(?:pytest|python(?:3)?\s+-m\s+pytest|node\s+--test|cargo\s+test|go\s+test|dotnet\s+test)(?:\s+[\w./:=@,\-]+)*\s*$/.test(command)) return 'test';
+  if (/^\s*(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:build(?::[\w-]+)?|compile|typecheck)(?:\s+[\w./:=@,\-]+)*\s*$/.test(command) || /^\s*(?:tsc|dotnet\s+build|cargo\s+(?:build|check)|go\s+build|node\s+(?:--check|-c)|python(?:3)?\s+-m\s+py_compile)(?:\s+[\w./:=@,\-]+)*\s*$/.test(command)) return 'build';
   return 'command';
 }
 export function initializeCollaborationState(state) {
