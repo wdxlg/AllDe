@@ -136,15 +136,67 @@ function ocWsMap(storage) {
   return ocWsMapCache;
 }
 // 临时会话也要冻结权限、人设和工作区，但快照只随模型存活，不能写入共享元数据。
+const OC_COLLAB_SESSION_WS_KEY = "allde.collab.sessionWorkspaces.v1";
+const OC_COLLAB_SESSION_CFG_KEY = "allde.collab.sessionConfig.v1";
+let ocCollabWsMapCache;
+let ocCollabWsMapRawCache;
+let ocCollabCfgMapCache;
+let ocCollabCfgMapRawCache;
+function ocCollabWsMap(storage) {
+  const raw = storage?.get?.(OC_COLLAB_SESSION_WS_KEY, -1 /* APPLICATION */);
+  if (!ocCollabWsMapCache || raw !== ocCollabWsMapRawCache) {
+    ocCollabWsMapRawCache = raw;
+    ocCollabWsMapCache = ocReadJson(storage, OC_COLLAB_SESSION_WS_KEY, {});
+  }
+  return ocCollabWsMapCache;
+}
+function ocCollabCfgMap(storage) {
+  const raw = storage?.get?.(OC_COLLAB_SESSION_CFG_KEY, -1 /* APPLICATION */);
+  if (!ocCollabCfgMapCache || raw !== ocCollabCfgMapRawCache) {
+    ocCollabCfgMapRawCache = raw;
+    ocCollabCfgMapCache = ocReadJson(storage, OC_COLLAB_SESSION_CFG_KEY, {});
+  }
+  return ocCollabCfgMapCache;
+}
 function ocTemporaryState(resource) {
   return resource && ocCfgEnv.chatService?.getSession(ocToResource(resource))?._ocTemporaryState;
 }
 globalThis.__ocChatTemporaryState = (resource) => {
   try { return ocTemporaryState(resource); } catch { return void 0; }
 };
+globalThis.__ocHasCollabSessionWorkspace = (key) => {
+  try { return Boolean(key && ocCfgEnv.storage && ocCollabWsMap(ocCfgEnv.storage)[key]); } catch { return false; }
+};
+globalThis.__ocClearCollabSessionState = (key) => {
+  try {
+    const k = typeof key === "string" ? key : "";
+    const storage = ocCfgEnv.storage;
+    if (!k || !storage) return;
+    const wsMap = { ...ocCollabWsMap(storage) };
+    if (k in wsMap) {
+      delete wsMap[k];
+      ocCollabWsMapCache = wsMap;
+      const rawWs = JSON.stringify(wsMap);
+      ocCollabWsMapRawCache = rawWs;
+      storage.store(OC_COLLAB_SESSION_WS_KEY, rawWs, -1 /* APPLICATION */, 1 /* MACHINE */);
+    }
+    const cfgMap = { ...ocCollabCfgMap(storage) };
+    if (k in cfgMap) {
+      delete cfgMap[k];
+      ocCollabCfgMapCache = cfgMap;
+      const rawCfg = JSON.stringify(cfgMap);
+      ocCollabCfgMapRawCache = rawCfg;
+      storage.store(OC_COLLAB_SESSION_CFG_KEY, rawCfg, -1 /* APPLICATION */, 1 /* MACHINE */);
+    }
+    ocScheduleRefreshAllControls();
+  } catch {}
+};
 function ocGetSessionWorkspace(storage, resource) {
   const temp = ocTemporaryState(resource);
-  if (temp) return temp.workspace;
+  if (temp) {
+    if (temp.collab && temp.key) return storage ? ocCollabWsMap(storage)[temp.key] : temp.workspace;
+    return temp.workspace;
+  }
   const key = ocSessionKey(resource);
   return key ? ocWsMap(storage)[key] : void 0;
 }
@@ -180,7 +232,30 @@ function ocDefaultWorkspace(storage, contextService) {
 }
 function ocSetSessionWorkspace(storage, resource, entry) {
   const temp = ocTemporaryState(resource);
-  if (temp) { temp.workspace = entry; return; }
+  if (temp) {
+    if (temp.collab && temp.key) {
+      const stored = entry ? { kind: entry.kind, path: entry.path || "", name: entry.name || "", snap: 1, updated: Date.now() } : void 0;
+      temp.workspace = stored;
+      if (storage) {
+        const map = { ...ocCollabWsMap(storage) };
+        if (stored) map[temp.key] = stored;
+        else delete map[temp.key];
+        const keys = Object.keys(map);
+        if (keys.length > 2e3) keys.sort((a, b) => (map[a].updated || 0) - (map[b].updated || 0)).slice(0, keys.length - 2e3).forEach((k) => delete map[k]);
+        ocCollabWsMapCache = map;
+        const serialized = JSON.stringify(map);
+        ocCollabWsMapRawCache = serialized;
+        storage.store(OC_COLLAB_SESSION_WS_KEY, serialized, -1 /* APPLICATION */, 1 /* MACHINE */);
+        if (entry?.kind === "folder" && entry.path) {
+          const recent = [entry, ...ocRecentWorkspaces(storage).filter((r) => r.path.toLowerCase() !== entry.path.toLowerCase())].slice(0, 12).map((r) => ({ kind: "folder", path: r.path, name: r.name || ocWsBasename(r.path) }));
+          storage.store(OC_RECENT_WS_KEY, JSON.stringify(recent), -1 /* APPLICATION */, 1 /* MACHINE */);
+        }
+      }
+      return;
+    }
+    temp.workspace = entry;
+    return;
+  }
   const key = ocSessionKey(resource);
   if (!key) return;
   const map = { ...ocWsMap(storage) };
@@ -241,13 +316,36 @@ function ocCfgMap(storage) {
 }
 function ocGetSessionCfg(storage, resource) {
   const temp = ocTemporaryState(resource);
-  if (temp) return temp.config;
+  if (temp) {
+    if (temp.collab && temp.key) return storage ? ocCollabCfgMap(storage)[temp.key] : temp.config;
+    return temp.config;
+  }
   const key = ocSessionKey(resource);
   return key && storage ? ocCfgMap(storage)[key] : void 0;
 }
 function ocStoreSessionCfg(storage, resource, cfg) {
   const temp = ocTemporaryState(resource);
-  if (temp) { temp.config = cfg; return; }
+  if (temp) {
+    if (temp.collab && temp.key) {
+      const stored = cfg ? { ...cfg, updated: Date.now() } : void 0;
+      temp.config = stored;
+      if (storage) {
+        const map = { ...ocCollabCfgMap(storage) };
+        if (stored) map[temp.key] = stored;
+        else delete map[temp.key];
+        const keys = Object.keys(map);
+        if (keys.length > 3e3) keys.sort((a, b) => (map[a].updated || 0) - (map[b].updated || 0)).slice(0, keys.length - 3e3).forEach((k) => delete map[k]);
+        ocCollabCfgMapCache = map;
+        const serializedCfg = JSON.stringify(map);
+        ocCollabCfgMapRawCache = serializedCfg;
+        storage.store(OC_COLLAB_SESSION_CFG_KEY, serializedCfg, -1 /* APPLICATION */, 1 /* MACHINE */);
+        ocScheduleRefreshAllControls();
+      }
+      return;
+    }
+    temp.config = cfg;
+    return;
+  }
   const key = ocSessionKey(resource);
   if (!key || !storage) return;
   const map = { ...ocCfgMap(storage) };
@@ -2140,7 +2238,7 @@ var ChatViewPane = class extends ViewPane {
       append(chip, $("span.codicon.codicon-chevron-down"));
       chip.title = `\u5f53\u524d\u5bf9\u8bdd\u7684\u5de5\u4f5c\u533a\uff1a${entry?.path || "\u7528\u6237\u76ee\u5f55"}\n\u70b9\u51fb\u5207\u6362\uff1a\u6700\u8fd1\u4f7f\u7528 / \u9009\u62e9\u6587\u4ef6\u5939\u2026 / \u65e0\u5de5\u4f5c\u533a`;
     }
-    try { this.ocRefreshPermissionUi(); this.ocRefreshPersonaUi(); } catch {}
+    try { this.ocRefreshPermissionUi(); this.ocRefreshPersonaUi(); this.ocRefreshCollabCfgUi?.(); } catch {}
     try { this.sessionsControl?.refresh(); } catch {}
     if (!fromSync) ocScheduleRefreshAllControls(this);
   }
@@ -3121,12 +3219,13 @@ function installAllDeChatSessionControls(owner, widget, container, options) {
     let cfgState = { aiTitle: false, judgeModel: "", judgeConfig: {}, configLabel: "" }, cfgMenu = null;
     const isModel = (v) => v && typeof v === "object" && v.vendor && v.id;
     const judgeLabel = () => cfgState.judgeModel === "follow" ? "跟随" : cfgState.judgeModel === "all" ? "无" : isModel(cfgState.judgeModel) ? (cfgState.judgeModel.name || cfgState.judgeModel.id) : "上级回复";
+    const isStarted = () => ctrl.ocSessionStarted();
     const paint = () => {
       cfgBtn.replaceChildren();
       append(cfgBtn, $("span.codicon.codicon-settings-gear"));
       append(cfgBtn, $("span")).textContent = "配置";
       append(cfgBtn, $("span.codicon.codicon-chevron-down"));
-      cfgBtn.title = "AI 自动改对话名：" + (cfgState.aiTitle ? "开" : "关") + "\n判断回复模型：" + judgeLabel() + (isModel(cfgState.judgeModel) && cfgState.configLabel ? " · " + cfgState.configLabel : "");
+      cfgBtn.title = "AI 自动改对话名：" + (cfgState.aiTitle ? "开" : "关") + "\n判断回复模型：" + judgeLabel() + (isModel(cfgState.judgeModel) && cfgState.configLabel ? " · " + cfgState.configLabel : "") + (isStarted() ? "\n（只属于这个对话：在这里改只影响本对话）" : "\n（新对话配置：只影响之后新建的对话，不影响已有对话）");
     };
     const refreshMenu = () => { try { cfgMenu?.refresh?.(); } catch {} };
     const inspect = async () => {
@@ -3140,7 +3239,7 @@ function installAllDeChatSessionControls(owner, widget, container, options) {
       try {
         const key = options.collabConfig.getKey();
         if (!key) return;
-        const st = await services.commandService.executeCommand("allde.collab.config", { op: "get", key });
+        const st = await services.commandService.executeCommand("allde.collab.config", { op: "get", key, started: isStarted() });
         if (st && typeof st === "object") {
           cfgState = { ...cfgState, aiTitle: st.aiTitle === true, judgeModel: st.judgeModel || "", judgeConfig: st.judgeConfig && typeof st.judgeConfig === "object" ? st.judgeConfig : {} };
           await inspect();
@@ -3153,7 +3252,7 @@ function installAllDeChatSessionControls(owner, widget, container, options) {
       if (!key) return;
       cfgState = { ...cfgState, [name]: value };
       paint(); refreshMenu();
-      try { await services.commandService.executeCommand("allde.collab.config", { op: "set", key, name, value }); } catch {}
+      try { await services.commandService.executeCommand("allde.collab.config", { op: "set", key, name, value, started: isStarted() }); } catch {}
       void load();
     };
     const pickJudgeModel = async () => {
@@ -3185,6 +3284,8 @@ function installAllDeChatSessionControls(owner, widget, container, options) {
     };
     const cfgActions = () => {
       const items = [
+        toAction({ id: "allde.collab.cfg.scope", label: isStarted() ? "只改这个对话" : "新对话配置：不影响已有对话", enabled: false, run: () => {} }),
+        new Separator(),
         ocMarkAction(toAction({ id: "allde.collab.cfg.aiTitle", label: "AI 自动改对话名", tooltip: "开：第一条消息后让 AI 给对话起名；关：用第一句话当名字", checked: cfgState.aiTitle, run: () => void setOpt("aiTitle", !cfgState.aiTitle) }), { ocSwitch: true }),
         toAction({ id: "allde.collab.cfg.judge", label: "判断回复模型：" + judgeLabel(), tooltip: "无 = 全员依次回复；上级回复 = 交给上级；跟随 = 成员自己判断；选模型 = 用它快速判断谁该回", run: () => void pickJudgeModel() })
       ];
@@ -3194,6 +3295,7 @@ function installAllDeChatSessionControls(owner, widget, container, options) {
     const cfgOpen = (e) => { EventHelper.stop(e, true); void load(); cfgMenu = ctrl.ocShowKeepOpenMenu(cfgBtn, cfgActions, "AllDeCollabConfigMenu"); };
     owner._register(addDisposableListener(cfgBtn, EventType.CLICK, cfgOpen));
     owner._register(addDisposableListener(cfgBtn, EventType.KEY_DOWN, (e) => { if (e.key === "Enter" || e.key === " ") cfgOpen(e); }));
+    ctrl.ocRefreshCollabCfgUi = () => { paint(); void load(); };
     paint();
     void load();
     owner._register(widget.onDidChangeViewModel(() => void load()));

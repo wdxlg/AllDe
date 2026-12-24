@@ -207,7 +207,7 @@ export function applyTeamTombstones(state,now=Date.now()){
   const deadCh=new Set(Object.keys(threads).map(id=>'t:'+id));
   if(Array.isArray(state.threads))state.threads=state.threads.filter(x=>!(x&&x.id in threads));
   if(Array.isArray(state.chat))state.chat=state.chat.filter(m=>{if(!m||typeof m!=='object')return true;const ch=m.channel||'group';if(deadCh.has(ch))return false;const cut=channels[ch];if(cut!==undefined){const at=Date.parse(m.time);if(!Number.isFinite(at)||at<=cut)return false;}return true;});
-  for(const k of ['chatRoots','chatPerms','chatSandbox','chatPersona','chatCfgAt'])if(plainObject(state[k]))for(const ch of deadCh)delete state[k][ch];
+  for(const k of ['chatRoots','chatPerms','chatSandbox','chatPersona','chatFileScope','chatCollabCfg','chatCfgAt'])if(plainObject(state[k]))for(const ch of deadCh)delete state[k][ch];
   if(Array.isArray(state.subagents))state.subagents=state.subagents.filter(s=>!(s&&typeof s==='object'&&(s.id in subs||deadCh.has(s.channel))));
   return state;
 }

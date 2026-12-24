@@ -339,6 +339,7 @@ export function registerAutomationWorkbench(context,bridge,output){
       chatUsage:Object.fromEntries(Object.entries(obj(v.chatUsage)).filter(([k,u])=>typeof k==='string'&&k.length<120&&u&&typeof u==='object'&&!Array.isArray(u)).slice(0,400)),
       chatContextCheckpoints:Object.fromEntries(Object.entries(obj(v.chatContextCheckpoints)).filter(([k,c])=>typeof k==='string'&&k.length<120&&c&&typeof c==='object').slice(0,200)),
       chatCheckpoints:Object.fromEntries(Object.entries(obj(v.chatCheckpoints)).filter(([k,c])=>typeof k==='string'&&k.length<120&&c&&typeof c==='object').slice(0,120)),
+      chatCollabCfg:Object.fromEntries(Object.entries(obj(v.chatCollabCfg)).filter(([k,c])=>typeof k==='string'&&k.length<120&&c&&typeof c==='object'&&!Array.isArray(c)).slice(0,400)),
       chatCfgAt:Object.fromEntries(Object.entries(obj(v.chatCfgAt)).filter(([k,t])=>typeof k==='string'&&k.length<120&&Number.isFinite(t)).slice(0,600)),
       draft:(d=>({root:typeof d.root==='string'&&d.root.length<1000?d.root:'',perm:CHAT_PERM_MODES.includes(d.perm)?d.perm:'',...(typeof d.sandbox==='boolean'?{sandbox:d.sandbox}:{}),...(d.subagents&&typeof d.subagents==='object'?{subagents:normalizeCollabSubagentOptions(d.subagents)}:{})}))(obj(v.draft)),
       cfgFrozenV1:v.cfgFrozenV1===1?1:0,
@@ -764,7 +765,29 @@ export function registerAutomationWorkbench(context,bridge,output){
     }catch{return '';}
   }
   // collab-config-20261224: 「AI 自动改对话名」按团队存（settings.aiTitle），没设过时沿用全局设置；起名直接调模型，不受全局开关影响
-  function collabAiTitleOn(team){const v=team?.settings?.aiTitle;return typeof v==='boolean'?v:isAiTitleEnabled();}
+  function collabTeamDefaultCfg(team){
+    const s=team?.settings&&typeof team.settings==='object'?team.settings:{};
+    const jc=s.judgeConfig&&typeof s.judgeConfig==='object'&&!Array.isArray(s.judgeConfig)?{...s.judgeConfig}:(s.judgeEffort?{reasoningEffort:String(s.judgeEffort)}:{});
+    return {aiTitle:typeof s.aiTitle==='boolean'?s.aiTitle:isAiTitleEnabled(),judgeModel:s.judgeModel||'',judgeConfig:jc};
+  }
+  function collabChannelCfg(team,ch){
+    const raw=ch&&team?.chatCollabCfg&&typeof team.chatCollabCfg==='object'?team.chatCollabCfg[ch]:null;
+    if(!raw||typeof raw!=='object')return collabTeamDefaultCfg(team);
+    const def=collabTeamDefaultCfg(team);
+    const jc=raw.judgeConfig&&typeof raw.judgeConfig==='object'&&!Array.isArray(raw.judgeConfig)?{...raw.judgeConfig}:(raw.judgeEffort?{reasoningEffort:String(raw.judgeEffort)}:{});
+    return {aiTitle:typeof raw.aiTitle==='boolean'?raw.aiTitle:def.aiTitle,judgeModel:raw.judgeModel!==void 0?raw.judgeModel:def.judgeModel,judgeConfig:raw.judgeConfig!==void 0||raw.judgeEffort!==void 0?jc:def.judgeConfig};
+  }
+  function collabFreezeChannelCfg(team,ch){
+    if(!ch||String(ch).startsWith('sub:'))return false;
+    if(!team.chatCollabCfg||typeof team.chatCollabCfg!=='object')team.chatCollabCfg={};
+    if(team.chatCollabCfg[ch]&&typeof team.chatCollabCfg[ch]==='object')return false;
+    team.chatCollabCfg[ch]=collabTeamDefaultCfg(team);
+    return true;
+  }
+  function collabAiTitleOn(team,ch){
+    if(ch&&team?.chatCollabCfg&&typeof team.chatCollabCfg[ch]?.aiTitle==='boolean')return team.chatCollabCfg[ch].aiTitle;
+    const v=team?.settings?.aiTitle;return typeof v==='boolean'?v:isAiTitleEnabled();
+  }
   async function collabGenTitle(modelRef,text){try{const lm=await collabPickLm(modelRef);const clean=String(text||'').replace(/<[^>]+>[\s\S]*?<\/[^>]+>/g,'').trim();if(!lm||!clean)return '';let out=await collabLmShort(lm,'给下面这段团队协作对话起一个简短中文标题（不超过 14 个字，概括核心事项）。只输出标题本身，不要引号、句号或任何解释：\n\n'+clean.slice(0,1600),'',null,18000);out=out.split(/\r?\n/).map(l=>l.trim()).filter(Boolean)[0]||'';return out.replace(/^标题\s*[:：]\s*/,'').replace(/^["'“”‘’《「【*#\s]+|["'“”‘’》」】。．.!！*\s]+$/g,'').trim().slice(0,28);}catch{return '';}}
   // collab-judge-20261224: 「判断回复模型」——没点名的群聊消息先判断谁需要回（无 = 关闭；follow = 每位成员用自己的模型判断；{vendor,id} = 指定模型一次判断全员）
   function collabTalkOrder(team,talk,managed,EF,ET){
@@ -822,7 +845,7 @@ export function registerAutomationWorkbench(context,bridge,output){
   function buildCollabSpeakerSpec(tid,ch,member,allMembers,team,isLeader,dm,opts={}){
     const eff=portsEffective(tid,member,team,allMembers);
     if(isLeader&&!dm&&!opts.callback)collabRelayPending.delete(tid+'|'+ch+'|'+eff.id);
-    const wsRoot=chatRoot(tid,ch,team);
+    const wsRoot=team.chatRoots?.[ch]||'';
     const permMode=chatPerm(tid,ch,team);
     const rel=teamAgentRelations(team,eff);
     const name=x=>allMembers.find(m=>m.id===x)?.name||x;
@@ -1024,7 +1047,7 @@ export function registerAutomationWorkbench(context,bridge,output){
             memberName:sub.name,
             roleName:`${parent.name} 的子代理`,
             ownerId:collabNativeOwner(`${tid}|${ch}|sub`),
-            root:chatRoot(tid,ch,team)||void 0,
+            root:team.chatRoots?.[ch]||void 0,
             readOnly:eff.writeScope==='readonly',
             permissionMode:chatPerm(tid,ch,team),
             modelRef:mRef,
@@ -1062,14 +1085,15 @@ export function registerAutomationWorkbench(context,bridge,output){
         targets=[...new Set([...pinned,...typed])];
       }
       if(text){
+        if(!ch.startsWith('sub:')){const vf=teamLoad(tid);if(collabFreezeChannelCfg(vf,ch))teamSave(tid,vf);}
         teamPush(tid,{from:'user',kind:'chat',text,channel:ch,to:dm?[]:targets,native:true});
-        if(ch==='group'&&collabAiTitleOn(teamLoad(tid))){try{const v0=teamLoad(tid);if(!v0.groupTitle&&(v0.chat||[]).filter(x=>(x.channel||'group')==='group'&&x.from==='user').length===1){const pickM=members.find(x=>x.enabled&&x.kind==='api'&&x.model);void collabGenTitle(pickM?.model,body).then(aiT=>{if(!aiT)return;const v2=teamLoad(tid);if(!v2.groupTitle){v2.groupTitle=aiT;teamSave(tid,v2);postAll();}}).catch(()=>{});}}catch{}}
+        if(ch==='group'&&collabAiTitleOn(teamLoad(tid),ch)){try{const v0=teamLoad(tid);if(!v0.groupTitle&&(v0.chat||[]).filter(x=>(x.channel||'group')==='group'&&x.from==='user').length===1){const pickM=members.find(x=>x.enabled&&x.kind==='api'&&x.model);void collabGenTitle(pickM?.model,body).then(aiT=>{if(!aiT)return;const v2=teamLoad(tid);if(!v2.groupTitle){v2.groupTitle=aiT;teamSave(tid,v2);postAll();}}).catch(()=>{});}}catch{}}
         if(ch.startsWith('t:')){
           try{
             const v=teamLoad(tid),th=(v.threads||[]).find(x=>'t:'+x.id===ch);
             if(th&&!th.title){
               th.title=body.replace(/(^|\s)@\S+/g,' ').replace(/\s+/g,' ').trim().slice(0,28)||'新对话';
-              /* collab-config-20261224: 开了「AI 自动改对话名」就让 AI 起名 */const quickT=th.title;if(collabAiTitleOn(v)){const pickM=members.find(x=>x.enabled&&x.kind==='api'&&x.model);void collabGenTitle(pickM?.model,body).then(aiT=>{if(!aiT)return;const v2=teamLoad(tid),t2=(v2.threads||[]).find(x=>'t:'+x.id===ch);if(t2&&(!t2.title||t2.title===quickT)){t2.title=aiT;teamSave(tid,v2);postAll();}}).catch(()=>{});}
+              /* collab-config-20261224: 开了「AI 自动改对话名」就让 AI 起名 */const quickT=th.title;if(collabAiTitleOn(v,ch)){const pickM=members.find(x=>x.enabled&&x.kind==='api'&&x.model);void collabGenTitle(pickM?.model,body).then(aiT=>{if(!aiT)return;const v2=teamLoad(tid),t2=(v2.threads||[]).find(x=>'t:'+x.id===ch);if(t2&&(!t2.title||t2.title===quickT)){t2.title=aiT;teamSave(tid,v2);postAll();}}).catch(()=>{});}
               teamSave(tid,v);
             }
           }catch{}
@@ -1083,12 +1107,12 @@ export function registerAutomationWorkbench(context,bridge,output){
         // collab-parity-20261224: 受阻恢复——上一条成员发言标了 #受阻，用户直接回复（没 @ 人）时交回那位成员继续
         {const prior=(curTeam.chat||[]).filter(m=>(m.channel||'group')===ch&&m.from!=='user'&&m.from!=='system').slice(-3).reverse();const hit=prior.find(m=>/^\s*#受阻\b/m.test(String(m.text||''))&&talk.some(x=>x.id===m.from));if(hit)targets=[hit.from];}
         // collab-judge-20261224: 设了「判断回复模型」时，没点名的群聊消息先判断谁需要回，不需要的不回
-        {const judgeCfg=curTeam.settings?.judgeModel;
+        {const chCfg=collabChannelCfg(curTeam,ch),judgeCfg=chCfg.judgeModel;
         if(!targets.length&&judgeCfg==='all'){targets=collabTalkOrder(curTeam,talk,managed,EF,ET).map(x=>x.id);judged=true;}
         else if(!targets.length&&judgeCfg&&judgeCfg!=='leader'){
           const ord=collabTalkOrder(curTeam,talk,managed,EF,ET);
           try{ctx?.stream?.progress?.('成员正在判断要不要回复…');}catch{}
-          targets=await collabJudgeTargets(tid,ch,ord,members,curTeam,text,judgeCfg,curTeam.settings?.judgeConfig&&typeof curTeam.settings.judgeConfig==='object'?curTeam.settings.judgeConfig:String(curTeam.settings?.judgeEffort||''),ctx?.token);
+          targets=await collabJudgeTargets(tid,ch,ord,members,curTeam,text,judgeCfg,chCfg.judgeConfig,ctx?.token);
           judged=true;
           if(!targets.length)return {directMessage:'> 成员都判断这条不需要自己回复。'};
         }}
@@ -1175,21 +1199,33 @@ export function registerAutomationWorkbench(context,bridge,output){
   }
   // collab-config-20261224: 协作聊天输入框下的「配置」下拉（AI 自动改对话名 / 判断回复模型 / 判断思考强度）
   context.subscriptions.push(vscode.commands.registerCommand('allde.collab.config',async(arg)=>{
-    const km=String(arg?.key||'').match(/^collab:([^:]+):/);const tid=km?.[1]||selected.collaboration;if(!tid)return null;
+    const km=String(arg?.key||'').match(/^collab:([^:]+):(.+)$/);const tid=km?.[1]||selected.collaboration;const ch=km?.[2]||'';if(!tid)return null;
+    const v0=teamLoad(tid);
+    const started=typeof arg?.started==='boolean'?arg.started:(ch?teamChannelStarted(v0,ch):false);
     if(arg?.op==='set'){
-      if(arg.name==='aiTitle'){const v=teamLoad(tid);v.settings={...(v.settings&&typeof v.settings==='object'?v.settings:{}),aiTitle:!!arg.value};teamSave(tid,v);postAll();}
-      else if(arg.name==='judgeModel'||arg.name==='judgeEffort'||arg.name==='judgeConfig'){
-        const v=teamLoad(tid);v.settings={...(v.settings&&typeof v.settings==='object'?v.settings:{})};
-        v.settings[arg.name]=arg.name==='judgeModel'
-          ?(['follow','all','leader'].includes(arg.value)?arg.value:arg.value&&typeof arg.value==='object'&&arg.value.vendor&&arg.value.id?{vendor:String(arg.value.vendor),id:String(arg.value.id),name:String(arg.value.name||arg.value.id)}:'')
-          :arg.name==='judgeConfig'?(arg.value&&typeof arg.value==='object'&&!Array.isArray(arg.value)?Object.fromEntries(Object.entries(arg.value).filter(([k,x])=>typeof k==='string'&&k.length<80&&(typeof x==='string'||typeof x==='number'||typeof x==='boolean'))):{})
-          :String(arg.value||'');
+      if(arg.name==='aiTitle'||arg.name==='judgeModel'||arg.name==='judgeEffort'||arg.name==='judgeConfig'){
+        const v=teamLoad(tid);
+        const normVal=arg.name==='aiTitle'
+          ?!!arg.value
+          :arg.name==='judgeModel'
+            ?(['follow','all','leader'].includes(arg.value)?arg.value:arg.value&&typeof arg.value==='object'&&arg.value.vendor&&arg.value.id?{vendor:String(arg.value.vendor),id:String(arg.value.id),name:String(arg.value.name||arg.value.id)}:'')
+            :arg.name==='judgeConfig'
+              ?(arg.value&&typeof arg.value==='object'&&!Array.isArray(arg.value)?Object.fromEntries(Object.entries(arg.value).filter(([k,x])=>typeof k==='string'&&k.length<80&&(typeof x==='string'||typeof x==='number'||typeof x==='boolean'))):{})
+              :String(arg.value||'');
+        if(started&&ch&&!ch.startsWith('sub:')){
+          collabFreezeChannelCfg(v,ch);
+          v.chatCollabCfg[ch]={...v.chatCollabCfg[ch],[arg.name]:normVal};
+        }else{
+          v.settings={...(v.settings&&typeof v.settings==='object'?v.settings:{}),[arg.name]:normVal};
+          if(ch&&v.chatCollabCfg)delete v.chatCollabCfg[ch];
+        }
         teamSave(tid,v);postAll();
       }
     }
-    const s=teamLoad(tid).settings||{};
-    if(s.judgeModel&&typeof s.judgeModel==='object'){try{await vscode.lm.selectChatModels({vendor:s.judgeModel.vendor});}catch{}}
-    return {aiTitle:collabAiTitleOn(teamLoad(tid)),judgeModel:s.judgeModel||'',judgeConfig:s.judgeConfig&&typeof s.judgeConfig==='object'?s.judgeConfig:(s.judgeEffort?{reasoningEffort:s.judgeEffort}:{})};
+    const vNow=teamLoad(tid);
+    const out=started&&ch&&!ch.startsWith('sub:')?collabChannelCfg(vNow,ch):collabTeamDefaultCfg(vNow);
+    if(out.judgeModel&&typeof out.judgeModel==='object'){try{await vscode.lm.selectChatModels({vendor:out.judgeModel.vendor});}catch{}}
+    return out;
   }));
   function speaker(m,name,team){if(m.aiPeerIncoming&&m.aiSender)return `来自 AI（非用户本人）· ${m.aiSender.surfaceLabel||'AI'} · ${m.aiSender.name||'AllDe AI'}`;if(m.from==='user')return '用户';if(m.from==='system')return '系统';if(String(m.from).startsWith('ai:'))return `外部 AI ${m.aiName||String(m.from).slice(3)}`;if(String(m.from).startsWith('sub:')){const s=team.subagents.find(x=>'sub:'+x.id===m.from);return `子代理 ${s?.name||'已删除'}`;}return name(m.from);}
   // ---------- canvas-console: 画布控制台（AI 身份/状态/活动/等你），数据只来自真实记录 ----------
@@ -2276,7 +2312,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
             dmModelConfig=eff.modelConfig||void 0;
           }
         }
-        const wsRoot=chatRoot(id,ch,team)||teamRoot(id)||'';
+        const legacyRoot=team.chatRoots?.[ch]||void 0;
         const slotPlaceholder=collabSessionPlaceholder(id,ch);
         const ok=await bridge.collabChat.layout({
           panelKey:pk,
@@ -2285,7 +2321,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
           box:input.box,
           modalBlocked:input.modalBlocked===true,
           focus:input.focus===true,
-          root:wsRoot||void 0,
+          legacyRoot,
           model:dmModel,
           modelConfig:dmModelConfig,
           serializedData:readCollabSessionDataOrSeed(id,ch),
@@ -2307,16 +2343,16 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
       case 'teamThreadNew':{let value=teamLoad(id);const tid=crypto.randomUUID().replace(/-/g,'').slice(0,12),ch='t:'+tid;let root=typeof input?.root==='string'&&input.root?input.root:'';
         if(input?.pick){const pick=await vscode.window.showOpenDialog({canSelectFolders:true,canSelectFiles:false,canSelectMany:false,title:'新对话在哪个文件夹里工作？',openLabel:'在这里开对话',...(teamRoot(id)?{defaultUri:vscode.Uri.file(teamRoot(id))}:{})});if(!pick?.[0])return {cancelled:true};root=pick[0].fsPath;/* hark-modal-reload-20261129 */value=teamLoad(id);}
         value.threads=[{id:tid,title:String(input?.title||'').trim().slice(0,80),createdAt:new Date().toISOString()},...(value.threads||[])];
-        if(root){if(!path.isAbsolute(root)||!fs.existsSync(root)||!fs.statSync(root).isDirectory())throw Error('目录不存在：'+root);value.chatRoots[ch]=root;}else if(value.chatRoots.group)value.chatRoots[ch]=value.chatRoots.group;
+        if(root){if(!path.isAbsolute(root)||!fs.existsSync(root)||!fs.statSync(root).isDirectory())throw Error('目录不存在：'+root);value.chatRoots[ch]=root;}
         teamSave(id,value);postAll();return {channel:ch};}
       case 'teamThreadRename':{const value=teamLoad(id),ch=String(input?.channel||'');const title=String(input?.title||'').trim().slice(0,80);if(ch==='group'){value.groupTitle=title;teamSave(id,value);postAll();return {ok:true};}const t=(value.threads||[]).find(x=>'t:'+x.id===ch);if(!t)throw Error('对话不存在。');t.title=title;teamSave(id,value);postAll();return {ok:true};}
       case 'teamThreadDelete':{let value=teamLoad(id);const ch=String(input?.channel||'');
         /* collab-delgroup-20261126: 默认对话（group）也能删：清掉记录、名字、工作区、权限并从列表隐藏；没有别的对话时它就变回一个空的新对话 */
         if(ch==='group'){const busyG=()=>{const b=teamBusyAny(id);return b&&(b.channel==='group'||b.remote&&!b.channel);};if(busyG())throw Error('这个对话正在回复，先停止。');const n=value.chat.filter(m=>(m.channel||'group')==='group').length;if(n){const ok=await vscode.window.showWarningMessage(`删除对话「${value.groupTitle||'默认对话'}」？里面的 ${n} 条记录会一起删除（不影响项目文件和已派出的任务）。`,{modal:true},'删除对话');if(ok!=='删除对话')return {cancelled:true};/* hark-modal-reload-20261129: 弹窗期间可能有新消息写入，确认后重新读取再删，避免用旧快照覆盖 */value=teamLoad(id);/* hark-r4-20261129: 弹窗期间可能开始回复了，重查忙碌 */if(busyG())throw Error('这个对话正在回复，先停止。');}
-          value.chat=value.chat.filter(m=>(m.channel||'group')!=='group');collabInteractions.cancelChannel(id,'group');addTeamTombstone(value,'channels','group');value.groupTitle='';delete value.chatRoots.group;if(value.chatPerms)delete value.chatPerms.group;for(const k of ['chatSandbox','chatPersona','chatCfgAt','chatPermRules','chatSubagents','chatUsage','chatContextCheckpoints','chatCheckpoints'])if(value[k])delete value[k].group;value.groupHidden=true;teamSave(id,value);deleteCollabNativeSession(id,'group');pinnedTargetsByKey.delete(id+'|group');void bridge.collabChat?.session?.({op:'reset',key:`collab:${id}:group`,recreate:!value.groupHidden,root:teamRoot(id)||void 0}).catch(()=>{});postAll();return {ok:true,next:value.groupHidden?(value.threads.length?'t:'+value.threads[0].id:'group'):'group'};}
+          value.chat=value.chat.filter(m=>(m.channel||'group')!=='group');collabInteractions.cancelChannel(id,'group');addTeamTombstone(value,'channels','group');value.groupTitle='';delete value.chatRoots.group;if(value.chatPerms)delete value.chatPerms.group;for(const k of ['chatSandbox','chatPersona','chatFileScope','chatCollabCfg','chatCfgAt','chatPermRules','chatSubagents','chatUsage','chatContextCheckpoints','chatCheckpoints'])if(value[k])delete value[k].group;value.groupHidden=true;teamSave(id,value);deleteCollabNativeSession(id,'group');pinnedTargetsByKey.delete(id+'|group');void bridge.collabChat?.session?.({op:'reset',key:`collab:${id}:group`,recreate:!value.groupHidden,clearConfig:true}).catch(()=>{});postAll();return {ok:true,next:value.groupHidden?(value.threads.length?'t:'+value.threads[0].id:'group'):'group'};}
         let t=(value.threads||[]).find(x=>'t:'+x.id===ch);if(!t)throw Error('对话不存在。');const busyT=()=>{const b=teamBusyAny(id);return b&&(b.channel===ch||b.remote&&!b.channel);};if(busyT())throw Error('这个对话正在回复，先停止。');
         const n=value.chat.filter(m=>m.channel===ch).length;if(n){const ok=await vscode.window.showWarningMessage(`删除对话「${t.title||'新对话'}」？里面的 ${n} 条记录会一起删除（不影响项目文件和已派出的任务）。`,{modal:true},'删除对话');if(ok!=='删除对话')return {cancelled:true};value=teamLoad(id);t=(value.threads||[]).find(x=>'t:'+x.id===ch);if(!t)return {ok:true,next:'group'};if(busyT())throw Error('这个对话正在回复，先停止。');}
-        value.threads=value.threads.filter(x=>x!==t);value.chat=value.chat.filter(m=>m.channel!==ch);collabInteractions.cancelChannel(id,ch);addTeamTombstone(value,'threads',t.id);delete value.chatRoots[ch];if(value.chatPerms)delete value.chatPerms[ch];for(const k of ['chatSandbox','chatPersona','chatCfgAt','chatPermRules','chatSubagents','chatUsage','chatContextCheckpoints','chatCheckpoints'])if(value[k])delete value[k][ch];teamSave(id,value);deleteCollabNativeSession(id,ch);pinnedTargetsByKey.delete(id+'|'+ch);void bridge.collabChat?.session?.({op:'dispose',key:`collab:${id}:${ch}`}).catch(()=>{});postAll();return {ok:true,next:value.groupHidden?(value.threads.length?'t:'+value.threads[0].id:'group'):'group'};}
+        value.threads=value.threads.filter(x=>x!==t);value.chat=value.chat.filter(m=>m.channel!==ch);collabInteractions.cancelChannel(id,ch);addTeamTombstone(value,'threads',t.id);delete value.chatRoots[ch];if(value.chatPerms)delete value.chatPerms[ch];for(const k of ['chatSandbox','chatPersona','chatFileScope','chatCollabCfg','chatCfgAt','chatPermRules','chatSubagents','chatUsage','chatContextCheckpoints','chatCheckpoints'])if(value[k])delete value[k][ch];teamSave(id,value);deleteCollabNativeSession(id,ch);pinnedTargetsByKey.delete(id+'|'+ch);void bridge.collabChat?.session?.({op:'dispose',key:`collab:${id}:${ch}`,clearConfig:true}).catch(()=>{});postAll();return {ok:true,next:value.groupHidden?(value.threads.length?'t:'+value.threads[0].id:'group'):'group'};}
       case 'teamOpenChat':{await openTeamChat(input?.text||'');return {ok:true};}
       case 'teamMoreCmd':{
         const cmd=String(input?.cmd||input?.op||''),ch=String(input?.channel||'group');
@@ -2531,7 +2567,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         if(targets.length)teamRun(id,channel,targets,!dmTarget&&mentionedByUser,!dmTarget&&mentionedByUser?targets.slice():leaders).catch(error=>sysMsg(id,channel,'对话中断：'+error.message));return {ok:true};}
       case 'teamRules':{const value=teamLoad(id);value.rules=String(input.rules||'').slice(0,4000);teamSave(id,value);postAll();return {ok:true};}
       case 'teamStop':{const reqCh=typeof input?.channel==='string'?input.channel:'';collabInteractions.cancelChannel(id,reqCh);if(!reqCh||!teamBusy.get(id)?.channel||teamBusy.get(id)?.channel===reqCh)teamCancel.get(id)?.cancel();if(!reqCh||reqCh.startsWith('sub:'))for(const c of subUserCts.get(id)||[])c.cancel();return {ok:true};}
-      case 'teamClearChat':{const value=teamLoad(id),channel=typeof input.channel==='string'?input.channel:'group';collabInteractions.cancelChannel(id,channel);const gone=new Set(value.chat.filter(m=>(m.channel||'group')===channel&&m.taskId).map(m=>m.taskId));value.chat=value.chat.filter(m=>(m.channel||'group')!==channel);for(const k of ['chatUsage','chatContextCheckpoints','chatCheckpoints'])if(value[k])delete value[k][channel];addTeamTombstone(value,'channels',channel);for(const t of gone)delete value.taskSeen[t];teamSave(id,value);deleteCollabNativeSession(id,channel);await bridge.collabChat?.session?.({op:'reset',key:`collab:${id}:${channel}`,recreate:true,root:chatRoot(id,channel,value)||teamRoot(id)||void 0}).catch(()=>{});postAll();return {ok:true};}
+      case 'teamClearChat':{const value=teamLoad(id),channel=typeof input.channel==='string'?input.channel:'group';collabInteractions.cancelChannel(id,channel);const gone=new Set(value.chat.filter(m=>(m.channel||'group')===channel&&m.taskId).map(m=>m.taskId));value.chat=value.chat.filter(m=>(m.channel||'group')!==channel);for(const k of ['chatRoots','chatPerms','chatSandbox','chatPersona','chatFileScope','chatCollabCfg','chatCfgAt','chatPermRules','chatSubagents','chatUsage','chatContextCheckpoints','chatCheckpoints'])if(value[k])delete value[k][channel];addTeamTombstone(value,'channels',channel);for(const t of gone)delete value.taskSeen[t];teamSave(id,value);deleteCollabNativeSession(id,channel);await bridge.collabChat?.session?.({op:'reset',key:`collab:${id}:${channel}`,recreate:true,clearConfig:true}).catch(()=>{});postAll();return {ok:true};}
     }
     throw Error('不支持此操作。');
   }

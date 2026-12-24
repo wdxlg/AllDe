@@ -4081,7 +4081,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     let activeFolderRoot = externalFolder ?? workspaceRoot3;
     let ocRootIsFallbackHome = Boolean(!ocSessionWorkspace && !namedFolders.length && ocIsFallbackRoot(activeFolderRoot));
     let folderInstructions = externalFolder ? `Active external target: ${JSON.stringify(externalFolder)} (allowed roots: ${JSON.stringify(workspaceRoots)}). Use absolute paths and explicit absolute run_command.cwd for external targets; relative paths and default cwd stay in the opened workspace. Never bypass denied paths—ask the user to grant or open the target.` : "";
-    const surfaceRoot = bpTurn?.root || (!ocSessionWorkspace ? collabTurn?.root : void 0);
+    const surfaceRoot = bpTurn?.root || (!rawSessionWorkspace ? collabTurn?.root : void 0);
     if (surfaceRoot) {
       const bpEffectiveRoot = (bpTurn ? bpTurn.effectiveRoot : collabTurn?.effectiveRoot) || surfaceRoot;
       workspaceRoot3 = bpEffectiveRoot;
@@ -6438,7 +6438,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
               const m = await resolveCollabSpeakerModel(b.modelRef, request.model);
               const rq = m === request.model ? request : { ...request, model: m };
               if (rq?.model?.vendor === ANTIGRAVITY_VENDOR) {
-                const cwd = b.effectiveRoot || b.root || await resolveConversationWorkspace(request?.sessionResource) || (globalThis.__ocActiveFolder?.() ?? vscode19.workspace.workspaceFolders?.[0])?.uri.fsPath || process.cwd();
+                const cwd = b.effectiveRoot || await resolveConversationWorkspace(request?.sessionResource) || b.root || (globalThis.__ocActiveFolder?.() ?? vscode19.workspace.workspaceFolders?.[0])?.uri.fsPath || process.cwd();
                 res = await runAntigravityTurn({ request: rq, stream: s, token, cwd, persona: typeof b.personaOverride === "string" ? b.personaOverride : "" });
               } else {
                 res = await runRequest(rq, chatContext, s, token, { updateTicket: ticket, collabTurn: b, rawStream: s });
@@ -6500,7 +6500,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         let spErr = "";
         try {
           if (speakerRequest?.model?.vendor === ANTIGRAVITY_VENDOR) {
-            const agyCwd = sp.effectiveRoot || sp.root || await resolveConversationWorkspace(request?.sessionResource) || (globalThis.__ocActiveFolder?.() ?? vscode19.workspace.workspaceFolders?.[0])?.uri.fsPath || require("node:os").homedir();
+            const agyCwd = sp.effectiveRoot || await resolveConversationWorkspace(request?.sessionResource) || sp.root || (globalThis.__ocActiveFolder?.() ?? vscode19.workspace.workspaceFolders?.[0])?.uri.fsPath || require("node:os").homedir();
             spRes = await runAntigravityTurn({ request: speakerRequest, stream: captureStream, token, cwd: agyCwd, persona: typeof sp.personaOverride === "string" ? sp.personaOverride : "" });
           } else {
             spRes = await runRequest(speakerRequest, chatContext, captureStream, token, { updateTicket: ticket, collabTurn: sp, rawStream: baseStream });

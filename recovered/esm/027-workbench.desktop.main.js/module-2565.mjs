@@ -278,9 +278,12 @@ async function ensureBlueprintNodeSession(services, spec) {
   } else {
     await commands.executeCommand(bindCmd, { key, resource: entry.resource }).catch(() => {});
   }
-  if (root && entry.root !== root) {
+  if (!isCollab && root && entry.root !== root) {
     entry.root = root;
     await commands.executeCommand("allde.chat.webWorkspace", { action: "set", sessionResource: entry.resource, entry: { kind: "folder", path: root } }).catch(() => {});
+  } else if (isCollab && spec.legacyRoot && entry.ref.object.getRequests().length > 0 && !globalThis.__ocHasCollabSessionWorkspace?.(key) && entry.root !== spec.legacyRoot) {
+    entry.root = spec.legacyRoot;
+    await commands.executeCommand("allde.chat.webWorkspace", { action: "set", sessionResource: entry.resource, entry: { kind: "folder", path: spec.legacyRoot } }).catch(() => {});
   }
   if (config) {
     const cfgSig = JSON.stringify(config);
@@ -433,7 +436,7 @@ function mountBlueprintEditor(accessor, webview, mountOpts) {
     widget.welcomeMessageContainer.style.setProperty("visibility", "hidden", "important");
     widget.input.options.suppressModelPersistence = true;
     const controls = installAllDeChatSessionControls(owner, widget, host, { hidePersona: isCollabPanel, collabConfig: isCollabPanel ? { getKey: () => active?.key } : void 0 });
-    controls.ocSessionStarted = resource => !!(resource ?? widget.viewModel?.sessionResource);
+    if (!isCollabPanel) controls.ocSessionStarted = resource => !!(resource ?? widget.viewModel?.sessionResource);
     const setListVisible = (showList) => {
       if (showList) {
         widget.listContainer.style.setProperty("display", "block", "important");
@@ -802,6 +805,9 @@ CommandsRegistry.registerCommand("allde.chat.blueprintNodeSession", async (acces
     if (oldEntry && oldEntry.ref.object.requestInProgress.get()) {
       await chat.cancelCurrentRequestForSession(oldEntry.ref.object.sessionResource, "blueprintReset").catch(() => {});
     }
+    if (spec.clearConfig && typeof spec.key === "string" && spec.key.startsWith("collab:")) {
+      globalThis.__ocClearCollabSessionState?.(spec.key);
+    }
     disposeBlueprintNodeSession(spec.key);
     if (spec.recreate && (spec.root || spec.surface === "collab")) {
       const fresh = await ensureBlueprintNodeSession(nodeServices, { ...spec, serializedData: spec.serializedData });
@@ -816,6 +822,9 @@ CommandsRegistry.registerCommand("allde.chat.blueprintNodeSession", async (acces
       const e = blueprintNodeSessions.get(k);
       if (e && e.ref.object.requestInProgress.get()) {
         await chat.cancelCurrentRequestForSession(e.ref.object.sessionResource, "blueprintDispose").catch(() => {});
+      }
+      if (spec.clearConfig && typeof k === "string" && k.startsWith("collab:")) {
+        globalThis.__ocClearCollabSessionState?.(k);
       }
       disposeBlueprintNodeSession(k);
     }
