@@ -1092,6 +1092,7 @@ export function registerAutomationWorkbench(context,bridge,output){
           judged=true;
           if(!targets.length)return {directMessage:'> 成员都判断这条不需要自己回复。'};
         }}
+        if(judged&&targets.length<=1)judged=false;
         if(!targets.length)targets=talk.filter(x=>!managed.has(x.id)&&curTeam.edges.some(e=>e.type==='manage'&&EF(e)===x.id&&ET(e)!==x.id)).map(x=>x.id);
         if(targets.length)leaders=judged?[]:targets.slice();
         if(!targets.length){
@@ -1116,11 +1117,19 @@ export function registerAutomationWorkbench(context,bridge,output){
         if(!mem)continue;
         if(!mem.enabled){speakers.push({memberId:mem.id,noteMessage:`> ${mem.name} 已停用，未回复。`});continue;}
         if(mem.kind!=='api'){speakers.push({memberId:mem.id,noteMessage:`> ${mem.name} 是外部 MCP 成员，不能直接聊天；可派任务给它。`});continue;}
-        speakers.push(buildCollabSpeakerSpec(tid,ch,mem,members,latestTeam,!dm&&leaderSet.has(mem.id),dm,judged?{judged:true,parallel:true,turnSeen}:{turnSeen}));
+        speakers.push(buildCollabSpeakerSpec(tid,ch,mem,members,latestTeam,!dm&&leaderSet.has(mem.id),dm,judged&&targets.length>1?{judged:true,parallel:true,turnSeen}:{turnSeen}));
       }
       if(!speakers.length){teamLeaseDrop(tid);return {directMessage:'当前没有可回复的成员。'};}
-      const firstSp=speakers.find(s=>!s.noteMessage);
-      if(firstSp)setTeamBusyState(tid,{memberId:firstSp.memberId,name:firstSp.memberName,channel:ch});
+      const activeSps=speakers.filter(s=>!s.noteMessage);
+      if(activeSps.length>1&&activeSps.every(s=>s.parallel)){
+        const activeList=activeSps.map(s=>({id:s.memberId,name:s.memberName,task:s.assignedTask?.title||''}));
+        setTeamBusyState(tid,{memberId:activeSps[0].memberId,nodeId:activeSps[0].memberId,memberIds:activeList.map(x=>x.id),members:activeList,name:activeList.map(x=>x.name).join('、'),channel:ch});
+        for(const s of activeSps){
+          s.onParallelDone=()=>{const cur=teamBusy.get(tid);if(!cur||!Array.isArray(cur.members))return;const rem=cur.members.filter(x=>x.id!==s.memberId);if(rem.length){setTeamBusyState(tid,{...cur,memberId:rem[0].id,nodeId:rem[0].id,memberIds:rem.map(x=>x.id),members:rem,name:rem.map(x=>x.name).join('、')});postAll();}};
+        }
+      }else if(activeSps[0]){
+        setTeamBusyState(tid,{memberId:activeSps[0].memberId,nodeId:activeSps[0].memberId,memberIds:[activeSps[0].memberId],members:[{id:activeSps[0].memberId,name:activeSps[0].memberName,task:activeSps[0].assignedTask?.title||''}],name:activeSps[0].memberName,channel:ch});
+      }
       postAll();
       collabNativeActive.add(tid+'|'+ch);
       return {

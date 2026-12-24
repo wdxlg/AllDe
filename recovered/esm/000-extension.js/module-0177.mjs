@@ -6316,57 +6316,120 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           baseStream.markdown((ran > 0 ? "\n\n" : "") + String(sp.noteMessage) + "\n\n");
           continue;
         }
-        // collab-parallel-20261224: 标了 parallel 的相邻成员同时生成；界面按顺序显示（第一位实时流式，其余先缓冲，前一位说完立刻接上）
-        if (sp.parallel) {
+        // collab-parallel-20261224: 仅当相邻 parallel 成员数 > 1 时并发执行，并用独立实时卡片在对话内同时展示每位成员进度与输出
+        if (sp.parallel && queue.length && queue[0]?.parallel && !queue[0].noteMessage) {
           const batch = [sp];
           while (queue.length && queue[0]?.parallel && !queue[0].noteMessage && ran + batch.length < maxSpeakers) batch.push(queue.shift());
-          const batchNames = batch.map((b) => b.memberName || "成员");
-          const batchSummary = batch.map((b) => `**${b.memberName || "成员"}**${b.assignedTask?.title ? `（${b.assignedTask.title}）` : ""}`).join("、");
-          baseStream.markdown(`${ran > 0 ? "\n\n---\n\n" : ""}> ⚡ **并行执行中（${batch.length} 位成员同时开工）**：${batchSummary}\n\n`);
-          let doneCount = 0;
-          const doneFlags = batch.map(() => false);
-          const reportBatchProgress = (lastDone) => {
+          const useAllDeStyleCollab = vscode19.workspace.getConfiguration("allde").get("chat.bridgeStyleUI", true);
+          const batchTs = Date.now();
+          const memberRuns = batch.map((b, i) => ({
+            cardId: `allde-card:collab-parallel:${String(b.memberId || i)}:${batchTs}:${i}`,
+            memberName: b.memberName || "成员",
+            roleName: b.roleName || "",
+            taskTitle: b.assignedTask?.title || "",
+            taskGoal: b.assignedTask?.goal || "",
+            status: "running",
+            thinking: "",
+            text: "",
+            answer: "",
+            toolLogs: [],
+            lastTool: "",
+            err: "",
+            startedAt: batchTs,
+            durationMs: 0,
+            timer: void 0
+          }));
+          const pushMemberCard = (run) => {
             try {
-              if (typeof baseStream.progress === "function") {
-                const runningNames = batch.filter((_, idx) => !doneFlags[idx]).map((b) => b.memberName || "成员");
-                const msg = lastDone
-                  ? `并行执行中（已完成 ${doneCount}/${batch.length}，刚完成：${lastDone}${runningNames.length ? `；进行中：${runningNames.join("、")}` : ""}）`
-                  : `并行执行中（${batch.length} 位成员同时工作）：${batchNames.join("、")}`;
-                baseStream.progress(msg);
-              }
+              const who = run.memberName + (run.roleName ? ` · ${run.roleName}` : "");
+              const taskSuffix = run.taskTitle ? ` · ${run.taskTitle}` : "";
+              const title = run.status === "running"
+                ? `${who} 执行中${taskSuffix}`
+                : run.status === "completed"
+                  ? `${who} 已完成${taskSuffix}`
+                  : `${who} 执行失败${taskSuffix}`;
+              const statusText = run.status === "running" ? "并行执行中" : run.status === "completed" ? "已完成" : "失败";
+              const summary = [
+                run.memberName,
+                statusText,
+                run.status === "running" && run.lastTool ? run.lastTool : "",
+                run.status === "error" && run.err ? run.err : ""
+              ].filter(Boolean).join(" · ");
+              const input = [
+                who,
+                run.taskTitle ? `任务：${run.taskTitle}` : "",
+                run.taskGoal ? `要求：${run.taskGoal.slice(0, 1200)}` : ""
+              ].filter(Boolean).join("\n");
+              const parts = [];
+              if (run.toolLogs.length) parts.push(run.toolLogs.slice(-12).join("\n"));
+              if (run.thinking && !run.text) parts.push(`[思考中]\n${run.thinking.slice(-1500)}`);
+              if (run.text) parts.push(run.text);
+              const part = new vscode19.ChatToolInvocationPart("subagent", run.cardId, run.status === "error" ? (run.err || summary) : void 0);
+              part.enablePartialUpdate = true;
+              part.isComplete = run.status !== "running";
+              part.isError = run.status === "error";
+              part.invocationMessage = title;
+              if (part.isComplete) part.pastTenseMessage = title;
+              part.toolSpecificData = {
+                input,
+                output: parts.join("\n\n"),
+                presentationKind: "generic",
+                presentationStyle: useAllDeStyleCollab ? "allde" : void 0,
+                isError: run.status === "error",
+                durationMs: run.status === "running" ? void 0 : run.durationMs,
+                summary,
+                detailsLabel: `${run.memberName} 过程与结果`,
+                items: []
+              };
+              baseStream.push(part);
             } catch {}
           };
-          reportBatchProgress("");
-          const recs = batch.map(() => ({ live: false, ops: [], answer: "" }));
-          const emit = (i, k, args) => {
-            const rec = recs[i];
-            if (rec.live) { const fn = baseStream[k]; return typeof fn === "function" ? fn.apply(baseStream, args) : void 0; }
-            rec.ops.push([k, args]);
-            return void 0;
+          const flushMemberCard = (i) => {
+            const run = memberRuns[i];
+            if (!run) return;
+            if (run.timer) { clearTimeout(run.timer); run.timer = void 0; }
+            pushMemberCard(run);
           };
-          const activate = (i) => {
-            const rec = recs[i];
-            if (rec.live) return;
-            rec.live = true;
-            for (const [k, a] of rec.ops) { try { baseStream[k](...a); } catch {} }
-            rec.ops = [];
+          const scheduleMemberCard = (i) => {
+            const run = memberRuns[i];
+            if (!run || run.timer) return;
+            run.timer = setTimeout(() => flushMemberCard(i), 120);
           };
+          for (let i = 0; i < memberRuns.length; i++) flushMemberCard(i);
           const mkStream = (i) => new Proxy({}, {
             get(_, k) {
               const fn = baseStream[k];
-              if (typeof fn !== "function") return fn;
-              return (...args) => {
-                if (k === "markdown") { const v = args[0]; recs[i].answer += typeof v === "string" ? v : (v?.value ?? ""); }
-                return emit(i, k, args);
+              if (k === "markdown") return (val) => {
+                const chunk = typeof val === "string" ? val : (val?.value ?? "");
+                if (chunk) { memberRuns[i].text += chunk; memberRuns[i].answer += chunk; scheduleMemberCard(i); }
               };
+              if (k === "progress") return (val) => {
+                const msg = typeof val === "string" ? val : (val?.value ?? "");
+                if (msg) { memberRuns[i].lastTool = msg.slice(0, 120); scheduleMemberCard(i); }
+              };
+              if (k === "push") return (part) => {
+                if (!part) return;
+                if (part instanceof vscode19.ChatResponseThinkingProgressPart || part.kind === "thinking") {
+                  const tv = typeof part.value === "string" ? part.value : (part.value?.value ?? "");
+                  if (tv) { memberRuns[i].thinking += tv; scheduleMemberCard(i); }
+                  return;
+                }
+                if (part instanceof vscode19.ChatToolInvocationPart) {
+                  const rawMsg = typeof part.invocationMessage === "string" ? part.invocationMessage : (part.invocationMessage?.value ?? part.toolName ?? "");
+                  const label = String(rawMsg || part.toolName || "工具调用").trim().slice(0, 120);
+                  if (label) {
+                    memberRuns[i].lastTool = label;
+                    if (part.isComplete) memberRuns[i].toolLogs.push(`• ${label}`);
+                    scheduleMemberCard(i);
+                  }
+                  return;
+                }
+              };
+              if (typeof fn !== "function") return fn;
+              return () => void 0;
             },
             has(_, k) { return k in baseStream; }
           });
-          batch.forEach((b, i) => {
-            if (ran + i > 0) emit(i, "markdown", ["\n\n---\n\n"]);
-            if (!plan.isDm && b.memberName) emit(i, "markdown", [`${b.avatarMd ? b.avatarMd + " " : ""}**${b.memberName}**${b.roleName ? ` · ${b.roleName}` : ""}\n\n`]);
-          });
-          activate(0);
           const runs = batch.map(async (b, i) => {
             const s = mkStream(i);
             let res, err = "";
@@ -6379,18 +6442,18 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
               } else {
                 res = await runRequest(rq, chatContext, s, token, { updateTicket: ticket, collabTurn: b, rawStream: s });
               }
-              if (res?.errorDetails?.message) { err = String(res.errorDetails.message); emit(i, "markdown", [`\n\n> **${b.memberName || "成员"} 回复失败**：${err}\n`]); }
+              if (res?.errorDetails?.message) { err = String(res.errorDetails.message); }
             } catch (e) {
               err = e instanceof Error ? e.message : String(e);
-              emit(i, "markdown", [`\n\n> **${b.memberName || "成员"} 回复失败**：${err}\n`]);
             }
-            doneCount += 1;
-            doneFlags[i] = true;
+            memberRuns[i].status = err ? "error" : "completed";
+            memberRuns[i].err = err;
+            memberRuns[i].durationMs = Date.now() - memberRuns[i].startedAt;
+            if (err && !memberRuns[i].text) memberRuns[i].text = `回复失败：${err}`;
+            flushMemberCard(i);
             try { b.onParallelDone?.(); } catch {}
-            reportBatchProgress(b.memberName || "成员");
             return { res, err };
           });
-          for (let i = 0; i < batch.length; i++) { activate(i); try { await runs[i]; } catch {} }
           const outs = await Promise.all(runs.map((p) => p.catch((e) => ({ err: String(e) }))));
           for (let i = 0; i < batch.length; i++) {
             const b = batch[i], o = outs[i] || {};
@@ -6399,7 +6462,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
             if (o.res) lastResult = o.res;
             ran += 1;
             try {
-              const nextSpeakers = await b.onFinish?.({ answer: recs[i].answer.trim(), error: o.err || "", canceled: token.isCancellationRequested, result: o.res });
+              const nextSpeakers = await b.onFinish?.({ answer: memberRuns[i].answer.trim(), error: o.err || "", canceled: token.isCancellationRequested, result: o.res });
               if (Array.isArray(nextSpeakers)) for (const nxt of nextSpeakers) if (nxt && !queue.some((q) => q.memberId === nxt.memberId)) queue.push(nxt);
             } catch (errFin) {
               output2.appendLine(`[collab] speaker onFinish failed: ${errFin instanceof Error ? errFin.message : String(errFin)}`);
