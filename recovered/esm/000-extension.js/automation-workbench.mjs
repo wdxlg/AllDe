@@ -919,6 +919,8 @@ export function registerAutomationWorkbench(context,bridge,output){
       memberName:eff.name,
       roleName:eff.roleName||'',
       assignedTask:opts.assignedTask||null,
+      isLeader:Boolean(isLeader),
+      isDelegatedWorker:Boolean(!dm&&!isLeader&&(opts.assignedTask||opts.coordinatorId)),
       avatarMd:collabAvatarMd(eff),
       parallel:!!opts.parallel,
       ownerId:collabNativeOwner(`${tid}|${ch}|${eff.id}`),

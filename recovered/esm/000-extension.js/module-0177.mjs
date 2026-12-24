@@ -6308,18 +6308,32 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     const maxSpeakers = 24;
     const ocImg = ocLocalizeRemoteImages(stream);
     const baseStream = ocImg.stream;
+    let hasExternalOutput = false;
+    const lastDelegatedReplies = [];
+    const emitExternalHeader = (speaker) => {
+      if (hasExternalOutput) baseStream.markdown("\n\n---\n\n");
+      if (!plan.isDm && speaker?.memberName) {
+        const roleTag = speaker.roleName ? ` · ${speaker.roleName}` : "";
+        baseStream.markdown(`${speaker.avatarMd ? speaker.avatarMd + " " : ""}**${speaker.memberName}**${roleTag}\n\n`);
+      }
+      hasExternalOutput = true;
+    };
     try {
       while (queue.length && ran < maxSpeakers && !token.isCancellationRequested) {
         const sp = queue.shift();
         if (!sp) continue;
         if (sp.noteMessage) {
-          baseStream.markdown((ran > 0 ? "\n\n" : "") + String(sp.noteMessage) + "\n\n");
+          baseStream.markdown((hasExternalOutput ? "\n\n" : "") + String(sp.noteMessage) + "\n\n");
+          hasExternalOutput = true;
           continue;
         }
-        // collab-parallel-20261224: 仅当相邻 parallel 成员数 > 1 时并发执行，并用独立实时卡片在对话内同时展示每位成员进度与输出
-        if (sp.parallel && queue.length && queue[0]?.parallel && !queue[0].noteMessage) {
+        // collab-step-20261224: 协作员工执行过程（并行成员与被派工员工）折叠为可下拉查看完整内容的 step，仅在实际对外回复时显示在外部
+        const isParallelBatch = Boolean(sp.parallel && queue.length && queue[0]?.parallel && !queue[0].noteMessage);
+        if (isParallelBatch || sp.isDelegatedWorker) {
           const batch = [sp];
-          while (queue.length && queue[0]?.parallel && !queue[0].noteMessage && ran + batch.length < maxSpeakers) batch.push(queue.shift());
+          if (isParallelBatch) {
+            while (queue.length && queue[0]?.parallel && !queue[0].noteMessage && ran + batch.length < maxSpeakers) batch.push(queue.shift());
+          }
           const useAllDeStyleCollab = vscode19.workspace.getConfiguration("allde").get("chat.bridgeStyleUI", true);
           const batchTs = Date.now();
           const memberRuns = batch.map((b, i) => ({
@@ -6333,6 +6347,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
             text: "",
             answer: "",
             toolLogs: [],
+            toolLogIndexById: /* @__PURE__ */ new Map(),
             lastTool: "",
             err: "",
             startedAt: batchTs,
@@ -6358,12 +6373,12 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
               const input = [
                 who,
                 run.taskTitle ? `任务：${run.taskTitle}` : "",
-                run.taskGoal ? `要求：${run.taskGoal.slice(0, 1200)}` : ""
+                run.taskGoal ? `要求：${run.taskGoal}` : ""
               ].filter(Boolean).join("\n");
               const parts = [];
-              if (run.toolLogs.length) parts.push(run.toolLogs.slice(-12).join("\n"));
-              if (run.thinking && !run.text) parts.push(`[思考中]\n${run.thinking.slice(-1500)}`);
-              if (run.text) parts.push(run.text);
+              if (run.thinking) parts.push(`${run.status === "running" && !run.text ? "[思考中]" : "[思考过程]"}\n${run.thinking}`);
+              if (run.toolLogs.length) parts.push(`[执行步骤]\n${run.toolLogs.join("\n")}`);
+              if (run.text) parts.push(parts.length ? `[回复内容]\n${run.text}` : run.text);
               const part = new vscode19.ChatToolInvocationPart("subagent", run.cardId, run.status === "error" ? (run.err || summary) : void 0);
               part.enablePartialUpdate = true;
               part.isComplete = run.status !== "running";
@@ -6375,7 +6390,6 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
                 output: parts.join("\n\n"),
                 presentationKind: "generic",
                 presentationStyle: useAllDeStyleCollab ? "allde" : void 0,
-                alwaysVisible: true,
                 isError: run.status === "error",
                 durationMs: run.status === "running" ? void 0 : run.durationMs,
                 summary,
@@ -6416,11 +6430,25 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
                   return;
                 }
                 if (part instanceof vscode19.ChatToolInvocationPart) {
-                  const rawMsg = typeof part.invocationMessage === "string" ? part.invocationMessage : (part.invocationMessage?.value ?? part.toolName ?? "");
-                  const label = String(rawMsg || part.toolName || "工具调用").trim().slice(0, 120);
+                  const rawMsg = part.isComplete
+                    ? (typeof part.pastTenseMessage === "string" ? part.pastTenseMessage : (part.pastTenseMessage?.value ?? (typeof part.invocationMessage === "string" ? part.invocationMessage : (part.invocationMessage?.value ?? part.toolName ?? ""))))
+                    : (typeof part.invocationMessage === "string" ? part.invocationMessage : (part.invocationMessage?.value ?? part.toolName ?? ""));
+                  const label = String(rawMsg || part.toolName || "工具调用").trim();
                   if (label) {
-                    memberRuns[i].lastTool = label;
-                    if (part.isComplete) memberRuns[i].toolLogs.push(`• ${label}`);
+                    memberRuns[i].lastTool = label.slice(0, 120);
+                    if (part.isComplete) {
+                      const detail = typeof part.toolSpecificData?.summary === "string" && part.toolSpecificData.summary.trim() && part.toolSpecificData.summary.trim() !== label
+                        ? `（${part.toolSpecificData.summary.trim()}）`
+                        : "";
+                      const line = `• ${label}${detail}`;
+                      const callKey = part.toolCallId ? String(part.toolCallId) : "";
+                      if (callKey && memberRuns[i].toolLogIndexById.has(callKey)) {
+                        memberRuns[i].toolLogs[memberRuns[i].toolLogIndexById.get(callKey)] = line;
+                      } else {
+                        if (callKey) memberRuns[i].toolLogIndexById.set(callKey, memberRuns[i].toolLogs.length);
+                        memberRuns[i].toolLogs.push(line);
+                      }
+                    }
                     scheduleMemberCard(i);
                   }
                   return;
@@ -6462,8 +6490,20 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
             if (o.res?.metadata?.[ALLDE_TURN_USAGE_METADATA_KEY]) usages.push(o.res.metadata[ALLDE_TURN_USAGE_METADATA_KEY]);
             if (o.res) lastResult = o.res;
             ran += 1;
+            const trimmedAnswer = memberRuns[i].answer.trim();
+            if (!b.isDelegatedWorker) {
+              if (trimmedAnswer) {
+                emitExternalHeader(b);
+                baseStream.markdown(trimmedAnswer);
+              } else if (o.err) {
+                emitExternalHeader(b);
+                baseStream.markdown(`> **${b.memberName || "成员"} 回复失败**：${o.err}\n`);
+              }
+            } else if (trimmedAnswer) {
+              lastDelegatedReplies.push({ sp: b, answer: trimmedAnswer });
+            }
             try {
-              const nextSpeakers = await b.onFinish?.({ answer: memberRuns[i].answer.trim(), error: o.err || "", canceled: token.isCancellationRequested, result: o.res });
+              const nextSpeakers = await b.onFinish?.({ answer: trimmedAnswer, error: o.err || "", canceled: token.isCancellationRequested, result: o.res });
               if (Array.isArray(nextSpeakers)) for (const nxt of nextSpeakers) if (nxt && !queue.some((q) => q.memberId === nxt.memberId)) queue.push(nxt);
             } catch (errFin) {
               output2.appendLine(`[collab] speaker onFinish failed: ${errFin instanceof Error ? errFin.message : String(errFin)}`);
@@ -6473,18 +6513,19 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         }
         const speakerModel = await resolveCollabSpeakerModel(sp.modelRef, request.model);
         const speakerRequest = speakerModel === request.model ? request : { ...request, model: speakerModel };
-        if (ran > 0) baseStream.markdown("\n\n---\n\n");
-        if (!plan.isDm && sp.memberName) {
-          const roleTag = sp.roleName ? ` · ${sp.roleName}` : "";
-          baseStream.markdown(`${sp.avatarMd ? sp.avatarMd + " " : ""}**${sp.memberName}**${roleTag}\n\n`);
-        }
         let speakerAnswer = "";
+        let headerEmitted = false;
         const captureStream = new Proxy({}, {
           get(_, k) {
             if (k === "markdown") return (val) => {
               const chunk = typeof val === "string" ? val : (val?.value ?? "");
               speakerAnswer += chunk;
-              return baseStream.markdown(val);
+              if (!headerEmitted && chunk.trim().length > 0) {
+                headerEmitted = true;
+                emitExternalHeader(sp);
+              }
+              if (headerEmitted) return baseStream.markdown(val);
+              return baseStream;
             };
             const fn = baseStream[k];
             return typeof fn === "function" ? fn.bind(baseStream) : fn;
@@ -6511,6 +6552,10 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         } catch (err) {
           spErr = err instanceof Error ? err.message : String(err);
           lastError = spErr;
+          if (!headerEmitted) {
+            headerEmitted = true;
+            emitExternalHeader(sp);
+          }
           baseStream.markdown(`\n\n> **${sp.memberName || "成员"} 回复失败**：${spErr}\n`);
         }
         ran += 1;
@@ -6528,6 +6573,12 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           }
         } catch (errFin) {
           output2.appendLine(`[collab] speaker onFinish failed: ${errFin instanceof Error ? errFin.message : String(errFin)}`);
+        }
+      }
+      if (!hasExternalOutput && !token.isCancellationRequested && lastDelegatedReplies.length) {
+        for (const item of lastDelegatedReplies) {
+          emitExternalHeader(item.sp);
+          baseStream.markdown(item.answer);
         }
       }
       try { await ocImg.drain(); } catch {}
