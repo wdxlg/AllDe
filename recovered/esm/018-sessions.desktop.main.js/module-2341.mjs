@@ -158,11 +158,20 @@ var ChatToolInvocationPart3 = class extends Disposable {
     let subPartDomNode = document.createElement("div");
     this.domNode.appendChild(subPartDomNode);
     const render = () => {
-      partStore.clear();
       if (toolInvocation.presentation === "hidden" /* Hidden */ || toolInvocation.presentation === "hiddenAfterComplete" /* HiddenAfterComplete */ && IChatToolInvocation.isComplete(toolInvocation)) {
+        partStore.clear();
         hide(this.domNode);
         return;
       }
+      if (
+        this.subPart instanceof AllDeChatToolProgressPart &&
+        typeof this.subPart.tryUpdateInPlace === "function" &&
+        this.subPart.tryUpdateInPlace(this.toolInvocation, this.toolInvocation.pastTenseMessage ?? this.toolInvocation.invocationMessage, this.toolInvocation.originMessage, this.toolInvocation.toolSpecificData)
+      ) {
+        if (this.subPart.consumeHeightChanged?.()) this._onDidChangeHeight.fire();
+        return;
+      }
+      partStore.clear();
       show(this.domNode);
       this.subPart = partStore.add(this.createToolInvocationSubPart());
       subPartDomNode.replaceWith(this.subPart.domNode);
@@ -266,7 +275,7 @@ var ChatToolInvocationPart3 = class extends Disposable {
           this.toolInvocation.pastTenseMessage ?? this.toolInvocation.invocationMessage,
           this.toolInvocation.originMessage,
           this.toolInvocation.toolSpecificData,
-          { onRemount: this._onDidRemount.event, onVisibility: this.context.onDidChangeVisibility }
+          { onRemount: this._onDidRemount.event, onVisibility: this.context.onDidChangeVisibility, markdownRenderer: this.renderer }
         );
       }
       return this.instantiationService.createInstance(

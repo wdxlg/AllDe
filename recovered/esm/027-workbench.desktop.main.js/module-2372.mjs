@@ -6763,7 +6763,7 @@ function findLastMeaningfulPart(parts) {
 var ocToolBatchGroupOpenState = /* @__PURE__ */ new Map();
 // 终端卡多一层进度容器；只合并无可见进度、预览和确认控件的卡片。
 function ocBatchActivity(node) {
-  if (!node.classList?.contains("allde-chat-card-tool") || node.querySelector(".oc-activity-inline-visual, .oc-progress-inline-host.has-progress, .chat-confirmation-widget")) return null;
+  if (!node.classList?.contains("allde-chat-card-tool") || node.querySelector(".oc-collab-member-step, .oc-activity-inline-visual, .oc-progress-inline-host.has-progress, .chat-confirmation-widget")) return null;
   return node.querySelector(":scope > details.allde-chat-activity, :scope > .allde-chat-activity-wrap > details.allde-chat-activity");
 }
 var ocRunningTasksOpenState = /* @__PURE__ */ new Map();

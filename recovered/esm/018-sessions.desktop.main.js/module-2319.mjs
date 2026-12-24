@@ -4,7 +4,7 @@
 import { Codicon } from "./module-0085.mjs";
 import { BaseChatToolInvocationSubPart } from "./module-2298.mjs";
 import { IChatToolInvocation } from "./module-0973.mjs";
-import { $, EventType, addDisposableListener, append } from "./module-0075.mjs";
+import { $, EventType, addDisposableListener, append, clearNode } from "./module-0075.mjs";
 import { ThemeIcon } from "./module-0086.mjs";
 import { localize } from "./module-0001.mjs";
 import { ChatCollapsibleContentPart } from "./module-2116.mjs";
@@ -18,7 +18,8 @@ import { asWebviewUri } from "./module-1888.mjs";
 import { FileAccess } from "./module-0033.mjs";
 import { getActiveWindow, getWindow } from "./module-0075.mjs";
 import { mainWindow } from "./module-0002.mjs";
-import { toDisposable } from "./module-0012.mjs";
+import { DisposableStore, toDisposable } from "./module-0012.mjs";
+import { MarkdownString } from "./module-0462.mjs";
 import { ocCanPreviewFile, ocPreviewFile, ocInjectHtmlBase, ocCreateInlineHtmlPreview } from "./allde-file-preview.mjs";
 
 
@@ -617,7 +618,7 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     const st = doc.createElement("style");
     st.id = "oc-collab-member-step-style";
     st.textContent = [
-      "details.oc-collab-member-step { margin: 2px 0; border-radius: 6px; }",
+      "details.oc-collab-member-step { margin: 2px 0 !important; border-radius: 6px; }",
       "details.oc-collab-member-step > summary.oc-cm-header { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 3px 6px; border-radius: 6px; cursor: pointer; list-style: none; user-select: none; transition: background 100ms ease; }",
       "details.oc-collab-member-step > summary.oc-cm-header::-webkit-details-marker { display: none; }",
       "details.oc-collab-member-step > summary.oc-cm-header:hover { background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent); }",
@@ -635,163 +636,129 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       ".oc-cm-chev { font-size: 11px !important; opacity: 0.65; transition: transform 120ms ease, opacity 120ms ease; }",
       "details.oc-collab-member-step[open] > summary .oc-cm-chev { transform: rotate(90deg); opacity: 0.95; }",
       ".oc-cm-body { margin: 4px 0 8px 15px; padding: 2px 0 2px 12px; border-left: 2px solid color-mix(in srgb, var(--vscode-foreground) 14%, transparent); display: flex; flex-direction: column; gap: 6px; }",
-      "details.oc-cm-substeps-group { margin: 0; }",
-      "details.oc-cm-substeps-group > summary.oc-cm-substeps-sum { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 6px; margin-left: -6px; border-radius: 5px; font-size: 12px; color: var(--vscode-descriptionForeground); cursor: pointer; list-style: none; user-select: none; }",
-      "details.oc-cm-substeps-group > summary.oc-cm-substeps-sum::-webkit-details-marker { display: none; }",
-      "details.oc-cm-substeps-group > summary.oc-cm-substeps-sum:hover { color: var(--vscode-foreground); background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent); }",
-      "details.oc-cm-substeps-group[open] > summary .oc-cm-sub-chev { transform: rotate(90deg); }",
-      ".oc-cm-substeps-list { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; }",
-      "details.oc-cm-substep { margin: 0; border-radius: 5px; }",
-      "details.oc-cm-substep > summary.oc-cm-substep-hdr { display: flex; align-items: center; gap: 6px; min-height: 22px; padding: 2px 6px; border-radius: 5px; font-size: 12px; color: var(--vscode-descriptionForeground); cursor: pointer; list-style: none; user-select: none; }",
-      "details.oc-cm-substep > summary.oc-cm-substep-hdr::-webkit-details-marker { display: none; }",
-      "details.oc-cm-substep > summary.oc-cm-substep-hdr:hover { color: var(--vscode-foreground); background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent); }",
-      "details.oc-cm-substep[open] > summary .oc-cm-sub-chev { transform: rotate(90deg); }",
-      ".oc-cm-substep-ico { flex: none; font-size: 12px !important; opacity: 0.85; }",
-      "details.oc-cm-substep.state-error > summary .oc-cm-substep-ico { color: var(--vscode-errorForeground, #f85149); }",
-      ".oc-cm-substep-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vscode-foreground); opacity: 0.9; }",
-      ".oc-cm-substep-sum { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.72; }",
-      ".oc-cm-substep-meta { flex: none; font-size: 11px; opacity: 0.72; font-variant-numeric: tabular-nums; }",
-      ".oc-cm-sub-chev { flex: none; font-size: 11px !important; opacity: 0.55; transition: transform 120ms ease; }",
-      ".oc-cm-substep-body { margin: 2px 0 4px 10px; padding: 4px 8px 6px 10px; border-left: 1px solid color-mix(in srgb, var(--vscode-foreground) 12%, transparent); display: flex; flex-direction: column; gap: 6px; }",
-      ".oc-cm-thinking-text, .oc-cm-task-goal { font-size: 12px; line-height: 1.55; color: var(--vscode-descriptionForeground); white-space: pre-wrap; word-break: break-word; }",
-      ".oc-cm-markdown { font-size: 13px; line-height: 1.6; color: var(--vscode-foreground); word-break: break-word; }",
-      ".oc-cm-markdown p { margin: 0 0 8px 0; }",
-      ".oc-cm-markdown p:last-child, .oc-cm-markdown ul:last-child, .oc-cm-markdown ol:last-child, .oc-cm-markdown pre:last-child, .oc-cm-markdown blockquote:last-child { margin-bottom: 0; }",
-      ".oc-cm-markdown h1, .oc-cm-markdown h2, .oc-cm-markdown h3, .oc-cm-markdown h4 { margin: 10px 0 6px 0; font-weight: 600; line-height: 1.35; }",
-      ".oc-cm-markdown h1 { font-size: 15px; } .oc-cm-markdown h2 { font-size: 14px; } .oc-cm-markdown h3, .oc-cm-markdown h4 { font-size: 13px; }",
-      ".oc-cm-markdown ul, .oc-cm-markdown ol { margin: 0 0 8px 0; padding-left: 20px; }",
-      ".oc-cm-markdown li { margin: 2px 0; }",
-      ".oc-cm-markdown blockquote { margin: 0 0 8px 0; padding: 4px 10px; border-left: 3px solid color-mix(in srgb, var(--vscode-foreground) 25%, transparent); color: var(--vscode-descriptionForeground); }",
-      ".oc-cm-markdown code { font-family: var(--monaco-monospace-font); font-size: 12px; padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent); }",
-      ".oc-cm-markdown pre { margin: 0 0 8px 0; padding: 8px 10px; border-radius: 6px; background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 70%, var(--vscode-foreground, #fff) 4%); overflow-x: auto; }",
-      ".oc-cm-markdown pre code { padding: 0; background: transparent; white-space: pre; }",
-      ".oc-cm-empty { font-size: 12px; color: var(--vscode-descriptionForeground); opacity: 0.8; }"
+      ".oc-cm-body > .chat-markdown-part .rendered-markdown > :first-child { margin-top: 0; }",
+      ".oc-cm-body > .chat-markdown-part .rendered-markdown > :last-child { margin-bottom: 0; }"
     ].join("\n");
     (doc.head || doc.documentElement).appendChild(st);
   }
-  appendInlineMarkdown(parent, text) {
-    const str = String(text || "");
-    const re = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)/g;
-    let lastIdx = 0;
-    let m;
-    while ((m = re.exec(str)) !== null) {
-      if (m.index > lastIdx) parent.appendChild(parent.ownerDocument.createTextNode(str.slice(lastIdx, m.index)));
-      const tok = m[0];
-      if (tok.startsWith("`")) {
-        append(parent, $("code", void 0, tok.slice(1, -1)));
-      } else if (tok.startsWith("**")) {
-        append(parent, $("strong", void 0, tok.slice(2, -2)));
-      } else {
-        append(parent, $("em", void 0, tok.slice(1, -1)));
+  createNestedActivityCard(stateKey, item, onHeightNotify) {
+    const activity = $("details.allde-chat-activity");
+    activity.open = AllDeChatToolProgressPart.expandedState.get(stateKey) ?? false;
+    const header2 = append(activity, $("summary.allde-chat-activity-header"));
+    const icon2 = append(header2, $("span.allde-chat-activity-icon"));
+    const labels2 = append(header2, $(".allde-chat-activity-labels"));
+    const titleEl = append(labels2, $("span.allde-chat-activity-title"));
+    const subEl = append(labels2, $("span.allde-chat-activity-subtitle"));
+    const metaEl = append(header2, $("span.allde-chat-activity-meta"));
+    const body = append(activity, $(".allde-chat-activity-body"));
+    const syncExpandedState = () => {
+      header2.setAttribute("aria-expanded", String(activity.open));
+      AllDeChatToolProgressPart.expandedState.set(stateKey, activity.open);
+    };
+    const store = this._register(new DisposableStore());
+    store.add(addDisposableListener(header2, EventType.CLICK, (event) => {
+      event.preventDefault(); event.stopPropagation();
+      activity.open = !activity.open;
+      syncExpandedState();
+      onHeightNotify();
+    }));
+    store.add(addDisposableListener(activity, "toggle", syncExpandedState));
+    syncExpandedState();
+    const card = {
+      el: activity,
+      store,
+      sig: "",
+      bodySig: "",
+      update: (nextItem) => {
+        const isThinking = nextItem.kind === "thinking";
+        const tState = isThinking ? (nextItem.done ? "completed" : "running") : (nextItem.status || "completed");
+        const tKind = isThinking ? "generic" : (nextItem.presentationKind || "generic");
+        const nextTitle = isThinking ? (nextItem.done ? "思考过程" : "思考中…") : (nextItem.title || nextItem.toolName || localize(12329, null));
+        const nextSub = isThinking ? "" : (nextItem.summary && nextItem.summary !== nextTitle ? nextItem.summary : "");
+        const nextMeta = isThinking
+          ? (nextItem.durationMs ? formatDuration(nextItem.durationMs) : (nextItem.done ? "" : localize(12328, null)))
+          : (tState === "running" ? localize(12328, null) : tState === "error" ? localize(12320, null) : formatDuration(nextItem.durationMs) || localize(12319, null));
+        const nextSig = `${isThinking ? 1 : 0}|${tState}|${tKind}|${nextTitle}|${nextSub}|${nextMeta}`;
+        const nextBodySig = isThinking
+          ? `th|${String(nextItem.text || "").length}|${String(nextItem.text || "").slice(-48)}`
+          : `tl|${tKind}|${String(nextItem.input || "").length}|${String(nextItem.output || "").length}|${String(nextItem.output || "").slice(-48)}|${(nextItem.items || []).length}|${(nextItem.diffPreview || []).length}|${(nextItem.metrics || []).length}`;
+        if (card.sig !== nextSig) {
+          card.sig = nextSig;
+          activity.className = `allde-chat-activity state-${tState} kind-${tKind}`;
+          const icoVal = tState === "running"
+            ? ThemeIcon.modify(Codicon.loading, "spin")
+            : tState === "error"
+              ? Codicon.error
+              : (isThinking ? Codicon.lightbulb : presentationIcon(tKind));
+          icon2.className = `allde-chat-activity-icon ${ThemeIcon.asClassNameArray(icoVal).join(" ")}`;
+          if (titleEl.textContent !== nextTitle) titleEl.textContent = nextTitle;
+          if (nextSub) {
+            subEl.style.display = "";
+            if (subEl.textContent !== nextSub) subEl.textContent = nextSub;
+          } else {
+            subEl.style.display = "none";
+            if (subEl.textContent) subEl.textContent = "";
+          }
+          if (metaEl.textContent !== nextMeta) metaEl.textContent = nextMeta;
+        }
+        if (card.bodySig !== nextBodySig) {
+          card.bodySig = nextBodySig;
+          clearNode(body);
+          if (isThinking) {
+            const m = append(body, $(".allde-chat-activity-metrics"));
+            m.style.whiteSpace = "pre-wrap";
+            m.textContent = nextItem.text || "";
+          } else {
+            if (tKind !== "edit") this.renderItems(body, nextItem, tKind);
+            this.renderMiniDiff(body, nextItem);
+            this.renderMetrics(body, nextItem);
+            this.renderCodeSection(body, localize(12321, null), nextItem.input);
+            this.renderCodeSection(body, localize(12327, null), nextItem.output);
+            if (body.childElementCount === 0) {
+              const hint = nextSub || (tState === "running" ? localize(12328, null) : nextTitle);
+              if (hint) append(body, $(".allde-chat-activity-metrics", void 0, hint));
+            }
+          }
+        }
       }
-      lastIdx = re.lastIndex;
-    }
-    if (lastIdx < str.length) parent.appendChild(parent.ownerDocument.createTextNode(str.slice(lastIdx)));
+    };
+    card.update(item);
+    return card;
   }
-  renderCollabMarkdown(parent, rawText) {
-    const text = String(rawText || "").trim();
-    if (!text) return;
-    const box = append(parent, $(".oc-cm-markdown"));
-    const lines = text.split(/\r?\n/);
-    let i = 0;
-    while (i < lines.length) {
-      const line = lines[i];
-      if (!line.trim()) { i++; continue; }
-      if (line.trim().startsWith("```")) {
-        const codeLines = [];
-        i++;
-        while (i < lines.length && !lines[i].trim().startsWith("```")) { codeLines.push(lines[i]); i++; }
-        if (i < lines.length) i++;
-        const pre = append(box, $("pre"));
-        append(pre, $("code", void 0, codeLines.join("\n")));
-        continue;
-      }
-      const hMatch = line.match(/^(#{1,4})\s+(.+)$/);
-      if (hMatch) {
-        const h = append(box, $(`h${hMatch[1].length}`));
-        this.appendInlineMarkdown(h, hMatch[2].trim());
-        i++;
-        continue;
-      }
-      if (/^\s*>\s?/.test(line)) {
-        const qLines = [];
-        while (i < lines.length && /^\s*>\s?/.test(lines[i])) { qLines.push(lines[i].replace(/^\s*>\s?/, "")); i++; }
-        const bq = append(box, $("blockquote"));
-        this.appendInlineMarkdown(bq, qLines.join("\n"));
-        continue;
-      }
-      if (/^\s*[-*+]\s+/.test(line)) {
-        const ul = append(box, $("ul"));
-        while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
-          const li = append(ul, $("li"));
-          this.appendInlineMarkdown(li, lines[i].replace(/^\s*[-*+]\s+/, ""));
-          i++;
-        }
-        continue;
-      }
-      if (/^\s*\d+\.\s+/.test(line)) {
-        const ol = append(box, $("ol"));
-        while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
-          const li = append(ol, $("li"));
-          this.appendInlineMarkdown(li, lines[i].replace(/^\s*\d+\.\s+/, ""));
-          i++;
-        }
-        continue;
-      }
-      const pLines = [];
-      while (i < lines.length && lines[i].trim() && !lines[i].trim().startsWith("```") && !/^(#{1,4})\s+/.test(lines[i]) && !/^\s*>\s?/.test(lines[i]) && !/^\s*[-*+]\s+/.test(lines[i]) && !/^\s*\d+\.\s+/.test(lines[i])) {
-        pLines.push(lines[i]);
-        i++;
-      }
-      const p = append(box, $("p"));
-      for (let k = 0; k < pLines.length; k++) {
-        if (k > 0) append(p, $("br"));
-        this.appendInlineMarkdown(p, pLines[k]);
-      }
+  renderChatMarkdownInto(wrapper, text, prevDisposable) {
+    if (prevDisposable) {
+      try { prevDisposable.dispose(); } catch {}
     }
+    clearNode(wrapper);
+    const mdRenderer = this._previewEvents?.markdownRenderer;
+    if (mdRenderer && typeof mdRenderer.render === "function") {
+      const res = mdRenderer.render(new MarkdownString(text, { supportThemeIcons: true }));
+      wrapper.appendChild(res.element);
+      return res;
+    }
+    const fallback = append(wrapper, $(".rendered-markdown"));
+    const p = append(fallback, $("p"));
+    p.style.whiteSpace = "pre-wrap";
+    p.textContent = text;
+    return null;
   }
   renderCollabMemberStep(toolInvocation, payload, state) {
     const win = (() => { try { return getActiveWindow() || mainWindow; } catch { return mainWindow; } })();
     this.ensureCollabMemberStepStyle(win.document);
     const callId = String(toolInvocation.toolCallId || "");
     const details = $("details.allde-chat-activity.oc-collab-member-step");
-    details.classList.add(`state-${state}`, "kind-generic");
     details.open = AllDeChatToolProgressPart.expandedState.get(callId) ?? false;
     const header = append(details, $("summary.oc-cm-header"));
     const avWrap = append(header, $("span.oc-cm-avatar"));
-    if (payload.avatar && typeof payload.avatar.url === "string" && payload.avatar.url.startsWith("data:image/")) {
-      const img = win.document.createElement("img");
-      img.src = payload.avatar.url;
-      img.alt = payload.memberName || "";
-      avWrap.appendChild(img);
-    } else {
-      const badge = append(avWrap, $("span.oc-cm-avatar-badge"));
-      badge.style.background = (payload.avatar && payload.avatar.color) || "#4f8cff";
-      badge.textContent = (payload.avatar && payload.avatar.initial) || ([...String(payload.memberName || "?").trim()][0] || "?");
-    }
-    if (state === "running") append(avWrap, $("span.oc-cm-avatar-ring"));
+    const avContent = append(avWrap, $("span"));
+    avContent.style.cssText = "display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;";
+    const ringEl = append(avWrap, $("span.oc-cm-avatar-ring"));
     const labels = append(header, $(".oc-cm-labels"));
-    append(labels, $("span.oc-cm-name", void 0, payload.memberName || "成员"));
-    append(labels, $("span.oc-cm-doing", void 0, payload.doing || (state === "running" ? "正在执行…" : state === "error" ? "执行失败" : "已完成")));
-    const subText = [payload.roleName || "", payload.stepCount > 0 ? `${payload.stepCount} 步` : ""].filter(Boolean).join(" · ");
-    if (subText) append(labels, $("span.oc-cm-sub", void 0, subText));
+    const nameEl = append(labels, $("span.oc-cm-name"));
+    const doingEl = append(labels, $("span.oc-cm-doing"));
+    const subEl = append(labels, $("span.oc-cm-sub"));
     const meta = append(header, $("span.oc-cm-meta"));
     const timeEl = append(meta, $("span"));
-    const fmtLive = (ms) => {
-      const s = Math.max(0, ms) / 1e3;
-      return s < 60 ? (s < 10 ? `${s.toFixed(1)}s` : `${Math.floor(s)}s`) : `${Math.floor(s / 60)}m${Math.floor(s % 60)}s`;
-    };
-    if (state === "running") {
-      const startedAt = typeof payload.startedAt === "number" && payload.startedAt > 0 ? payload.startedAt : Date.now();
-      const syncTime = () => { timeEl.textContent = fmtLive(Date.now() - startedAt); };
-      syncTime();
-      const tid = win.setInterval(() => { if (details.isConnected) syncTime(); }, 500);
-      this._register(toDisposable(() => win.clearInterval(tid)));
-    } else if (state === "error") {
-      timeEl.textContent = localize(12320, null);
-    } else {
-      timeEl.textContent = formatDuration(payload.durationMs) || localize(12319, null);
-    }
     const chev = append(meta, $("span.oc-cm-chev"));
     chev.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronRight));
     const syncOuter = () => {
@@ -806,44 +773,102 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     }));
     this._register(addDisposableListener(details, "toggle", syncOuter));
     syncOuter();
-
     const body = append(details, $(".oc-cm-body"));
-    const bindSubDetails = (subDet, subSum, subKey, defaultOpen) => {
-      const fullKey = `${callId}::${subKey}`;
-      subDet.open = AllDeChatToolProgressPart.expandedState.has(fullKey) ? !!AllDeChatToolProgressPart.expandedState.get(fullKey) : defaultOpen;
-      const syncSub = () => {
-        subSum.setAttribute("aria-expanded", String(subDet.open));
-        AllDeChatToolProgressPart.expandedState.set(fullKey, subDet.open);
-      };
-      this._register(addDisposableListener(subSum, EventType.CLICK, (ev) => {
-        ev.preventDefault(); ev.stopPropagation();
-        subDet.open = !subDet.open;
-        syncSub();
-        details.dispatchEvent(new CustomEvent(ChatCollapsibleContentPart.userToggleEvent, { bubbles: true }));
-      }));
-      this._register(addDisposableListener(subDet, "toggle", syncSub));
-      syncSub();
+    this._collab = {
+      callId, win, details, avContent, ringEl, nameEl, doingEl, subEl, timeEl, body,
+      timerId: null, startedAt: 0, avatarKey: "", state: "",
+      segMap: /* @__PURE__ */ new Map(),
+      emptyEl: null,
+      heightChanged: false
     };
-
-    if (payload.taskTitle || payload.taskGoal) {
-      const tDet = append(body, $("details.oc-cm-substep.kind-task"));
-      const tSum = append(tDet, $("summary.oc-cm-substep-hdr"));
-      const tIco = append(tSum, $("span.oc-cm-substep-ico"));
-      tIco.classList.add(...ThemeIcon.asClassNameArray(Codicon.tasklist));
-      append(tSum, $("span.oc-cm-substep-title", void 0, payload.taskTitle ? `指派任务：${payload.taskTitle}` : "指派任务"));
-      const tChev = append(tSum, $("span.oc-cm-sub-chev"));
-      tChev.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronRight));
-      const tBody = append(tDet, $(".oc-cm-substep-body"));
-      append(tBody, $(".oc-cm-task-goal", void 0, payload.taskGoal || payload.taskTitle));
-      bindSubDetails(tDet, tSum, "task", false);
+    this._register(toDisposable(() => {
+      if (this._collab?.timerId) {
+        try { win.clearInterval(this._collab.timerId); } catch {}
+        this._collab.timerId = null;
+      }
+      if (this._collab?.segMap) {
+        for (const seg of this._collab.segMap.values()) {
+          if (seg.mdDisp) { try { seg.mdDisp.dispose(); } catch {} }
+          if (seg.store) { try { seg.store.dispose(); } catch {} }
+        }
+        this._collab.segMap.clear();
+      }
+    }));
+    this.updateCollabMemberStep(payload, state);
+    return details;
+  }
+  updateCollabMemberStep(payload, state) {
+    const c = this._collab;
+    if (!c) return;
+    if (c.state !== state) {
+      c.state = state;
+      c.details.classList.remove("state-running", "state-completed", "state-error");
+      c.details.classList.add(`state-${state}`, "kind-generic");
+      c.ringEl.style.display = state === "running" ? "" : "none";
+    }
+    const avUrl = payload.avatar && typeof payload.avatar.url === "string" && payload.avatar.url.startsWith("data:image/") ? payload.avatar.url : "";
+    const avColor = (payload.avatar && payload.avatar.color) || "#4f8cff";
+    const avInit = (payload.avatar && payload.avatar.initial) || ([...String(payload.memberName || "?").trim()][0] || "?");
+    const avKey = `${avUrl ? avUrl.length + ":" + avUrl.slice(-24) : ""}|${avColor}|${avInit}`;
+    if (c.avatarKey !== avKey) {
+      c.avatarKey = avKey;
+      clearNode(c.avContent);
+      if (avUrl) {
+        const img = c.win.document.createElement("img");
+        img.src = avUrl;
+        img.alt = payload.memberName || "";
+        c.avContent.appendChild(img);
+      } else {
+        const badge = append(c.avContent, $("span.oc-cm-avatar-badge"));
+        badge.style.background = avColor;
+        badge.textContent = avInit;
+      }
+    }
+    const nextName = payload.memberName || "成员";
+    if (c.nameEl.textContent !== nextName) c.nameEl.textContent = nextName;
+    const nextDoing = payload.doing || (state === "running" ? "正在执行…" : state === "error" ? "执行失败" : "已完成");
+    if (c.doingEl.textContent !== nextDoing) c.doingEl.textContent = nextDoing;
+    const nextSub = [payload.roleName || "", payload.stepCount > 0 ? `${payload.stepCount} 步` : ""].filter(Boolean).join(" · ");
+    if (nextSub) {
+      c.subEl.style.display = "";
+      if (c.subEl.textContent !== nextSub) c.subEl.textContent = nextSub;
+    } else {
+      c.subEl.style.display = "none";
+      if (c.subEl.textContent) c.subEl.textContent = "";
+    }
+    const fmtLive = (ms) => {
+      const s = Math.max(0, ms) / 1e3;
+      return s < 60 ? (s < 10 ? `${s.toFixed(1)}s` : `${Math.floor(s)}s`) : `${Math.floor(s / 60)}m${Math.floor(s % 60)}s`;
+    };
+    if (state === "running") {
+      const startedAt = typeof payload.startedAt === "number" && payload.startedAt > 0 ? payload.startedAt : (c.startedAt || Date.now());
+      c.startedAt = startedAt;
+      const syncTime = () => {
+        const txt = fmtLive(Date.now() - c.startedAt);
+        if (c.timeEl.textContent !== txt) c.timeEl.textContent = txt;
+      };
+      syncTime();
+      if (!c.timerId) {
+        c.timerId = c.win.setInterval(() => { if (c.details.isConnected) syncTime(); }, 500);
+      }
+    } else {
+      if (c.timerId) {
+        try { c.win.clearInterval(c.timerId); } catch {}
+        c.timerId = null;
+      }
+      const nextTime = state === "error" ? localize(12320, null) : (formatDuration(payload.durationMs) || localize(12319, null));
+      if (c.timeEl.textContent !== nextTime) c.timeEl.textContent = nextTime;
     }
 
     const timeline = Array.isArray(payload.timeline) ? payload.timeline : [];
-    let segIdx = 0;
+    const segments = [];
+    let grpIdx = 0;
+    let mdIdx = 0;
     let idx = 0;
     while (idx < timeline.length) {
       if (timeline[idx].kind === "markdown") {
-        this.renderCollabMarkdown(body, timeline[idx].text);
+        const text = String(timeline[idx].text || "").trim();
+        if (text) segments.push({ key: `md_${mdIdx++}`, type: "markdown", text });
         idx++;
         continue;
       }
@@ -852,58 +877,148 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
         groupItems.push(timeline[idx]);
         idx++;
       }
-      const curSeg = segIdx++;
-      const grp = append(body, $("details.oc-cm-substeps-group"));
-      const gSum = append(grp, $("summary.oc-cm-substeps-sum"));
-      const gChev = append(gSum, $("span.oc-cm-sub-chev"));
-      gChev.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronRight));
-      const hasRunningSub = groupItems.some((it) => (it.kind === "thinking" && !it.done) || (it.kind === "tool" && it.status === "running"));
-      append(gSum, $("span", void 0, hasRunningSub ? `执行中 · ${groupItems.length} 步` : `已完成 ${groupItems.length} 步`));
-      bindSubDetails(grp, gSum, `grp_${curSeg}`, true);
-      const list = append(grp, $(".oc-cm-substeps-list"));
-      for (const item of groupItems) {
-        const subDet = append(list, $("details.oc-cm-substep"));
-        if (item.kind === "thinking") {
-          subDet.classList.add("kind-thinking", item.done ? "state-completed" : "state-running");
-          const sHdr = append(subDet, $("summary.oc-cm-substep-hdr"));
-          const sIco = append(sHdr, $("span.oc-cm-substep-ico"));
-          sIco.classList.add(...ThemeIcon.asClassNameArray(item.done ? Codicon.lightbulb : ThemeIcon.modify(Codicon.loading, "spin")));
-          append(sHdr, $("span.oc-cm-substep-title", void 0, item.done ? "思考过程" : "思考中…"));
-          if (item.durationMs) append(sHdr, $("span.oc-cm-substep-meta", void 0, formatDuration(item.durationMs)));
-          const sChev = append(sHdr, $("span.oc-cm-sub-chev"));
-          sChev.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronRight));
-          const sBody = append(subDet, $(".oc-cm-substep-body"));
-          append(sBody, $(".oc-cm-thinking-text", void 0, item.text || ""));
-          bindSubDetails(subDet, sHdr, item.id || `th_${curSeg}`, false);
-        } else {
-          const tState = item.status || "completed";
-          const tKind = item.presentationKind || "generic";
-          subDet.classList.add("kind-tool", `state-${tState}`);
-          const sHdr = append(subDet, $("summary.oc-cm-substep-hdr"));
-          const sIco = append(sHdr, $("span.oc-cm-substep-ico"));
-          const icoVal = tState === "running" ? ThemeIcon.modify(Codicon.loading, "spin") : tState === "error" ? Codicon.error : presentationIcon(tKind);
-          sIco.classList.add(...ThemeIcon.asClassNameArray(icoVal));
-          append(sHdr, $("span.oc-cm-substep-title", void 0, item.title || item.toolName || "工具调用"));
-          if (item.summary && item.summary !== item.title) append(sHdr, $("span.oc-cm-substep-sum", void 0, item.summary));
-          const tMeta = tState === "running" ? localize(12328, null) : tState === "error" ? localize(12320, null) : (formatDuration(item.durationMs) || "");
-          if (tMeta) append(sHdr, $("span.oc-cm-substep-meta", void 0, tMeta));
-          const sChev = append(sHdr, $("span.oc-cm-sub-chev"));
-          sChev.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronRight));
-          const sBody = append(subDet, $(".oc-cm-substep-body"));
-          if (tKind !== "edit") this.renderItems(sBody, item, tKind);
-          this.renderMiniDiff(sBody, item);
-          this.renderMetrics(sBody, item);
-          this.renderCodeSection(sBody, localize(12321, null), item.input);
-          this.renderCodeSection(sBody, localize(12327, null), item.output);
-          if (sBody.childElementCount === 0) append(sBody, $(".oc-cm-empty", void 0, item.summary || item.title || ""));
-          bindSubDetails(subDet, sHdr, item.id || `tl_${curSeg}`, false);
-        }
+      if (groupItems.length) segments.push({ key: `grp_${grpIdx++}`, type: "steps", items: groupItems });
+    }
+    const notifyHeight = () => {
+      c.details.dispatchEvent(new CustomEvent(ChatCollapsibleContentPart.userToggleEvent, { bubbles: true }));
+    };
+    const keepKeys = new Set(segments.map((s) => s.key));
+    for (const [k, existing] of Array.from(c.segMap.entries())) {
+      if (!keepKeys.has(k)) {
+        existing.el.remove();
+        if (existing.mdDisp) { try { existing.mdDisp.dispose(); } catch {} }
+        if (existing.store) { try { existing.store.dispose(); } catch {} }
+        c.segMap.delete(k);
       }
     }
-    if (timeline.length === 0) {
-      append(body, $(".oc-cm-empty", void 0, payload.doing || "正在准备执行…"));
+    if (segments.length === 0) {
+      if (!c.emptyEl) c.emptyEl = append(c.body, $(".allde-chat-activity-metrics"));
+      const hint = payload.doing || "正在准备执行…";
+      if (c.emptyEl.textContent !== hint) c.emptyEl.textContent = hint;
+      return;
     }
-    return details;
+    if (c.emptyEl) {
+      c.emptyEl.remove();
+      c.emptyEl = null;
+    }
+    const orderedEls = [];
+    for (let sIdx = 0; sIdx < segments.length; sIdx++) {
+      const seg = segments[sIdx];
+      if (seg.type === "markdown") {
+        let entry = c.segMap.get(seg.key);
+        if (!entry) {
+          const el = $(".chat-markdown-part");
+          entry = { type: "markdown", el, lastText: "", mdDisp: null };
+          c.segMap.set(seg.key, entry);
+        }
+        if (entry.lastText !== seg.text) {
+          entry.lastText = seg.text;
+          entry.mdDisp = this.renderChatMarkdownInto(entry.el, seg.text, entry.mdDisp);
+        }
+        orderedEls.push(entry.el);
+      } else {
+        const hasRunningSub = seg.items.some((it) => (it.kind === "thinking" && !it.done) || (it.kind === "tool" && it.status === "running"));
+        const segDone = state !== "running" || sIdx < segments.length - 1 || !hasRunningSub;
+        let entry = c.segMap.get(seg.key);
+        const fullKey = `${c.callId}::${seg.key}`;
+        if (!entry) {
+          const det = $("details.completed-response-disclosure");
+          const sum = append(det, $("summary.completed-response-summary.chat-used-context-label"));
+          const btn = append(sum, $("span.monaco-button.monaco-text-button.monaco-icon-button"));
+          const lbl = append(btn, $("span.monaco-button-mdlabel"));
+          const chv = append(btn, $("span.chat-collapsible-hover-chevron", { "aria-hidden": "true" }));
+          chv.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronRight));
+          const store = new DisposableStore();
+          const userSaved = AllDeChatToolProgressPart.expandedState.has(fullKey);
+          det.open = userSaved ? !!AllDeChatToolProgressPart.expandedState.get(fullKey) : !segDone;
+          const syncGrp = () => {
+            sum.setAttribute("aria-expanded", String(det.open));
+            chv.classList.toggle("expanded", det.open);
+          };
+          syncGrp();
+          store.add(addDisposableListener(sum, EventType.CLICK, (ev) => {
+            ev.preventDefault(); ev.stopPropagation();
+            det.open = !det.open;
+            AllDeChatToolProgressPart.expandedState.set(fullKey, det.open);
+            syncGrp();
+            notifyHeight();
+          }));
+          store.add(addDisposableListener(det, "toggle", syncGrp));
+          entry = { type: "steps", el: det, lbl, syncGrp, store, segDone, itemMap: /* @__PURE__ */ new Map() };
+          c.segMap.set(seg.key, entry);
+        } else if (entry.segDone !== segDone) {
+          entry.segDone = segDone;
+          if (!AllDeChatToolProgressPart.expandedState.has(fullKey)) {
+            const nextOpen = !segDone;
+            if (entry.el.open !== nextOpen) {
+              entry.el.open = nextOpen;
+              entry.syncGrp();
+            }
+          }
+        }
+        const nextLbl = hasRunningSub ? `执行中 · ${seg.items.length} 步` : `已完成 ${seg.items.length} 步`;
+        if (entry.lbl.textContent !== nextLbl) entry.lbl.textContent = nextLbl;
+        const keepItemKeys = /* @__PURE__ */ new Set();
+        const orderedCards = [];
+        for (let j = 0; j < seg.items.length; j++) {
+          const it = seg.items[j];
+          const iKey = it.id || `${seg.key}_${j}`;
+          keepItemKeys.add(iKey);
+          let card = entry.itemMap.get(iKey);
+          if (!card) {
+            card = this.createNestedActivityCard(`${c.callId}::${iKey}`, it, notifyHeight);
+            entry.itemMap.set(iKey, card);
+          } else {
+            card.update(it);
+          }
+          orderedCards.push(card.el);
+        }
+        for (const [ik, card] of Array.from(entry.itemMap.entries())) {
+          if (!keepItemKeys.has(ik)) {
+            card.el.remove();
+            card.store.dispose();
+            entry.itemMap.delete(ik);
+          }
+        }
+        let iCursor = entry.el.firstElementChild?.nextSibling ?? null;
+        for (const el of orderedCards) {
+          if (el !== iCursor) entry.el.insertBefore(el, iCursor);
+          else iCursor = el.nextSibling;
+        }
+        orderedEls.push(entry.el);
+      }
+    }
+    let cursor = c.body.firstChild;
+    for (const el of orderedEls) {
+      if (el !== cursor) c.body.insertBefore(el, cursor);
+      else cursor = el.nextSibling;
+    }
+  }
+  tryUpdateInPlace(toolInvocation, _message, _subtitle, data) {
+    if (!this._collab || !data || typeof data.output !== "string" || !data.output.startsWith('{"__alldeCollabMember":1')) {
+      return false;
+    }
+    if (String(toolInvocation.toolCallId || "") !== this._collab.callId) return false;
+    try {
+      const payload = JSON.parse(data.output);
+      if (!payload || payload.__alldeCollabMember !== 1) return false;
+      const isComplete = IChatToolInvocation.isComplete(toolInvocation);
+      const isError = data.isError === true;
+      const state = isError ? "error" : isComplete ? "completed" : "running";
+      const beforeH = this._collab.details.offsetHeight;
+      this.updateCollabMemberStep(payload, state);
+      const afterH = this._collab.details.offsetHeight;
+      this._collab.heightChanged = beforeH !== afterH;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  consumeHeightChanged() {
+    if (!this._collab) return false;
+    const changed = !!this._collab.heightChanged;
+    this._collab.heightChanged = false;
+    return changed;
   }
 };
 
