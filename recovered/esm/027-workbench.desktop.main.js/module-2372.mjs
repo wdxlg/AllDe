@@ -6769,6 +6769,7 @@ function ocBatchActivity(node) {
 var ocRunningTasksOpenState = /* @__PURE__ */ new Map();
 function ocIsRunningTaskNode(node) {
   if (!isHTMLElement(node)) return false;
+  if (node.matches(".oc-collab-member-step") || node.querySelector(":scope > .oc-collab-member-step")) return false;
   if (node.querySelector(".chat-confirmation-widget, .chat-question-carousel-container, .oc-qa-receipt, .oc-activity-inline-visual")) return false;
   if (node.matches("details.allde-chat-activity.state-running")) return true;
   return !!node.querySelector(":scope > details.allde-chat-activity.state-running, :scope > .allde-chat-activity-wrap > details.allde-chat-activity.state-running");

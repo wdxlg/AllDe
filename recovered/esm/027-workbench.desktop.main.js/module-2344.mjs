@@ -89,6 +89,15 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       this.domNode = ocMakeInlineProgHost(toolInvocation.toolCallId);
       return;
     }
+    if (typeof data.output === "string" && data.output.startsWith('{"__alldeCollabMember":1')) {
+      try {
+        const collabPayload = JSON.parse(data.output);
+        if (collabPayload && collabPayload.__alldeCollabMember === 1) {
+          this.domNode = this.renderCollabMemberStep(toolInvocation, collabPayload, state);
+          return;
+        }
+      } catch {}
+    }
     const activity = $("details.allde-chat-activity");
     activity.open = AllDeChatToolProgressPart.expandedState.get(toolInvocation.toolCallId) ?? false;
     activity.classList.add(`state-${state}`, `kind-${kind}`);
@@ -610,6 +619,299 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     }
 
     return box.childElementCount > 0 ? box : null;
+  }
+  ensureCollabMemberStepStyle(doc) {
+    if (!doc || doc.getElementById("oc-collab-member-step-style")) return;
+    const st = doc.createElement("style");
+    st.id = "oc-collab-member-step-style";
+    st.textContent = [
+      "details.oc-collab-member-step { margin: 2px 0; border-radius: 6px; }",
+      "details.oc-collab-member-step > summary.oc-cm-header { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 3px 6px; border-radius: 6px; cursor: pointer; list-style: none; user-select: none; transition: background 100ms ease; }",
+      "details.oc-collab-member-step > summary.oc-cm-header::-webkit-details-marker { display: none; }",
+      "details.oc-collab-member-step > summary.oc-cm-header:hover { background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent); }",
+      ".oc-cm-avatar { position: relative; flex: none; width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }",
+      ".oc-cm-avatar img { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; display: block; }",
+      ".oc-cm-avatar-badge { width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: #fff; line-height: 1; }",
+      ".oc-cm-avatar-ring { position: absolute; inset: -2px; border-radius: 50%; border: 1.5px solid transparent; border-top-color: var(--vscode-progressBar-background, #4f8cff); border-right-color: var(--vscode-progressBar-background, #4f8cff); animation: oc-cm-spin 1s linear infinite; pointer-events: none; }",
+      "@keyframes oc-cm-spin { to { transform: rotate(360deg); } }",
+      ".oc-cm-labels { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 6px; overflow: hidden; }",
+      ".oc-cm-name { flex: none; font-size: 12.5px; font-weight: 600; color: var(--vscode-foreground); }",
+      ".oc-cm-doing { flex: 1 1 auto; min-width: 0; font-size: 12.5px; color: var(--vscode-descriptionForeground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
+      "details.oc-collab-member-step.state-error > summary .oc-cm-doing { color: var(--vscode-errorForeground, #f85149); }",
+      ".oc-cm-sub { flex: none; font-size: 11px; color: var(--vscode-descriptionForeground); opacity: 0.78; white-space: nowrap; }",
+      ".oc-cm-meta { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }",
+      ".oc-cm-chev { font-size: 11px !important; opacity: 0.65; transition: transform 120ms ease, opacity 120ms ease; }",
+      "details.oc-collab-member-step[open] > summary .oc-cm-chev { transform: rotate(90deg); opacity: 0.95; }",
+      ".oc-cm-body { margin: 4px 0 8px 15px; padding: 2px 0 2px 12px; border-left: 2px solid color-mix(in srgb, var(--vscode-foreground) 14%, transparent); display: flex; flex-direction: column; gap: 6px; }",
+      "details.oc-cm-substeps-group { margin: 0; }",
+      "details.oc-cm-substeps-group > summary.oc-cm-substeps-sum { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 6px; margin-left: -6px; border-radius: 5px; font-size: 12px; color: var(--vscode-descriptionForeground); cursor: pointer; list-style: none; user-select: none; }",
+      "details.oc-cm-substeps-group > summary.oc-cm-substeps-sum::-webkit-details-marker { display: none; }",
+      "details.oc-cm-substeps-group > summary.oc-cm-substeps-sum:hover { color: var(--vscode-foreground); background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent); }",
+      "details.oc-cm-substeps-group[open] > summary .oc-cm-sub-chev { transform: rotate(90deg); }",
+      ".oc-cm-substeps-list { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; }",
+      "details.oc-cm-substep { margin: 0; border-radius: 5px; }",
+      "details.oc-cm-substep > summary.oc-cm-substep-hdr { display: flex; align-items: center; gap: 6px; min-height: 22px; padding: 2px 6px; border-radius: 5px; font-size: 12px; color: var(--vscode-descriptionForeground); cursor: pointer; list-style: none; user-select: none; }",
+      "details.oc-cm-substep > summary.oc-cm-substep-hdr::-webkit-details-marker { display: none; }",
+      "details.oc-cm-substep > summary.oc-cm-substep-hdr:hover { color: var(--vscode-foreground); background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent); }",
+      "details.oc-cm-substep[open] > summary .oc-cm-sub-chev { transform: rotate(90deg); }",
+      ".oc-cm-substep-ico { flex: none; font-size: 12px !important; opacity: 0.85; }",
+      "details.oc-cm-substep.state-error > summary .oc-cm-substep-ico { color: var(--vscode-errorForeground, #f85149); }",
+      ".oc-cm-substep-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vscode-foreground); opacity: 0.9; }",
+      ".oc-cm-substep-sum { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.72; }",
+      ".oc-cm-substep-meta { flex: none; font-size: 11px; opacity: 0.72; font-variant-numeric: tabular-nums; }",
+      ".oc-cm-sub-chev { flex: none; font-size: 11px !important; opacity: 0.55; transition: transform 120ms ease; }",
+      ".oc-cm-substep-body { margin: 2px 0 4px 10px; padding: 4px 8px 6px 10px; border-left: 1px solid color-mix(in srgb, var(--vscode-foreground) 12%, transparent); display: flex; flex-direction: column; gap: 6px; }",
+      ".oc-cm-thinking-text, .oc-cm-task-goal { font-size: 12px; line-height: 1.55; color: var(--vscode-descriptionForeground); white-space: pre-wrap; word-break: break-word; }",
+      ".oc-cm-markdown { font-size: 13px; line-height: 1.6; color: var(--vscode-foreground); word-break: break-word; }",
+      ".oc-cm-markdown p { margin: 0 0 8px 0; }",
+      ".oc-cm-markdown p:last-child, .oc-cm-markdown ul:last-child, .oc-cm-markdown ol:last-child, .oc-cm-markdown pre:last-child, .oc-cm-markdown blockquote:last-child { margin-bottom: 0; }",
+      ".oc-cm-markdown h1, .oc-cm-markdown h2, .oc-cm-markdown h3, .oc-cm-markdown h4 { margin: 10px 0 6px 0; font-weight: 600; line-height: 1.35; }",
+      ".oc-cm-markdown h1 { font-size: 15px; } .oc-cm-markdown h2 { font-size: 14px; } .oc-cm-markdown h3, .oc-cm-markdown h4 { font-size: 13px; }",
+      ".oc-cm-markdown ul, .oc-cm-markdown ol { margin: 0 0 8px 0; padding-left: 20px; }",
+      ".oc-cm-markdown li { margin: 2px 0; }",
+      ".oc-cm-markdown blockquote { margin: 0 0 8px 0; padding: 4px 10px; border-left: 3px solid color-mix(in srgb, var(--vscode-foreground) 25%, transparent); color: var(--vscode-descriptionForeground); }",
+      ".oc-cm-markdown code { font-family: var(--monaco-monospace-font); font-size: 12px; padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent); }",
+      ".oc-cm-markdown pre { margin: 0 0 8px 0; padding: 8px 10px; border-radius: 6px; background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 70%, var(--vscode-foreground, #fff) 4%); overflow-x: auto; }",
+      ".oc-cm-markdown pre code { padding: 0; background: transparent; white-space: pre; }",
+      ".oc-cm-empty { font-size: 12px; color: var(--vscode-descriptionForeground); opacity: 0.8; }"
+    ].join("\n");
+    (doc.head || doc.documentElement).appendChild(st);
+  }
+  appendInlineMarkdown(parent, text) {
+    const str = String(text || "");
+    const re = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)/g;
+    let lastIdx = 0;
+    let m;
+    while ((m = re.exec(str)) !== null) {
+      if (m.index > lastIdx) parent.appendChild(parent.ownerDocument.createTextNode(str.slice(lastIdx, m.index)));
+      const tok = m[0];
+      if (tok.startsWith("`")) {
+        append(parent, $("code", void 0, tok.slice(1, -1)));
+      } else if (tok.startsWith("**")) {
+        append(parent, $("strong", void 0, tok.slice(2, -2)));
+      } else {
+        append(parent, $("em", void 0, tok.slice(1, -1)));
+      }
+      lastIdx = re.lastIndex;
+    }
+    if (lastIdx < str.length) parent.appendChild(parent.ownerDocument.createTextNode(str.slice(lastIdx)));
+  }
+  renderCollabMarkdown(parent, rawText) {
+    const text = String(rawText || "").trim();
+    if (!text) return;
+    const box = append(parent, $(".oc-cm-markdown"));
+    const lines = text.split(/\r?\n/);
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      if (!line.trim()) { i++; continue; }
+      if (line.trim().startsWith("```")) {
+        const codeLines = [];
+        i++;
+        while (i < lines.length && !lines[i].trim().startsWith("```")) { codeLines.push(lines[i]); i++; }
+        if (i < lines.length) i++;
+        const pre = append(box, $("pre"));
+        append(pre, $("code", void 0, codeLines.join("\n")));
+        continue;
+      }
+      const hMatch = line.match(/^(#{1,4})\s+(.+)$/);
+      if (hMatch) {
+        const h = append(box, $(`h${hMatch[1].length}`));
+        this.appendInlineMarkdown(h, hMatch[2].trim());
+        i++;
+        continue;
+      }
+      if (/^\s*>\s?/.test(line)) {
+        const qLines = [];
+        while (i < lines.length && /^\s*>\s?/.test(lines[i])) { qLines.push(lines[i].replace(/^\s*>\s?/, "")); i++; }
+        const bq = append(box, $("blockquote"));
+        this.appendInlineMarkdown(bq, qLines.join("\n"));
+        continue;
+      }
+      if (/^\s*[-*+]\s+/.test(line)) {
+        const ul = append(box, $("ul"));
+        while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
+          const li = append(ul, $("li"));
+          this.appendInlineMarkdown(li, lines[i].replace(/^\s*[-*+]\s+/, ""));
+          i++;
+        }
+        continue;
+      }
+      if (/^\s*\d+\.\s+/.test(line)) {
+        const ol = append(box, $("ol"));
+        while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+          const li = append(ol, $("li"));
+          this.appendInlineMarkdown(li, lines[i].replace(/^\s*\d+\.\s+/, ""));
+          i++;
+        }
+        continue;
+      }
+      const pLines = [];
+      while (i < lines.length && lines[i].trim() && !lines[i].trim().startsWith("```") && !/^(#{1,4})\s+/.test(lines[i]) && !/^\s*>\s?/.test(lines[i]) && !/^\s*[-*+]\s+/.test(lines[i]) && !/^\s*\d+\.\s+/.test(lines[i])) {
+        pLines.push(lines[i]);
+        i++;
+      }
+      const p = append(box, $("p"));
+      for (let k = 0; k < pLines.length; k++) {
+        if (k > 0) append(p, $("br"));
+        this.appendInlineMarkdown(p, pLines[k]);
+      }
+    }
+  }
+  renderCollabMemberStep(toolInvocation, payload, state) {
+    const win = (() => { try { return getActiveWindow() || mainWindow; } catch { return mainWindow; } })();
+    this.ensureCollabMemberStepStyle(win.document);
+    const callId = String(toolInvocation.toolCallId || "");
+    const details = $("details.allde-chat-activity.oc-collab-member-step");
+    details.classList.add(`state-${state}`, "kind-generic");
+    details.open = AllDeChatToolProgressPart.expandedState.get(callId) ?? false;
+    const header = append(details, $("summary.oc-cm-header"));
+    const avWrap = append(header, $("span.oc-cm-avatar"));
+    if (payload.avatar && typeof payload.avatar.url === "string" && payload.avatar.url.startsWith("data:image/")) {
+      const img = win.document.createElement("img");
+      img.src = payload.avatar.url;
+      img.alt = payload.memberName || "";
+      avWrap.appendChild(img);
+    } else {
+      const badge = append(avWrap, $("span.oc-cm-avatar-badge"));
+      badge.style.background = (payload.avatar && payload.avatar.color) || "#4f8cff";
+      badge.textContent = (payload.avatar && payload.avatar.initial) || ([...String(payload.memberName || "?").trim()][0] || "?");
+    }
+    if (state === "running") append(avWrap, $("span.oc-cm-avatar-ring"));
+    const labels = append(header, $(".oc-cm-labels"));
+    append(labels, $("span.oc-cm-name", void 0, payload.memberName || "成员"));
+    append(labels, $("span.oc-cm-doing", void 0, payload.doing || (state === "running" ? "正在执行…" : state === "error" ? "执行失败" : "已完成")));
+    const subText = [payload.roleName || "", payload.stepCount > 0 ? `${payload.stepCount} 步` : ""].filter(Boolean).join(" · ");
+    if (subText) append(labels, $("span.oc-cm-sub", void 0, subText));
+    const meta = append(header, $("span.oc-cm-meta"));
+    const timeEl = append(meta, $("span"));
+    const fmtLive = (ms) => {
+      const s = Math.max(0, ms) / 1e3;
+      return s < 60 ? (s < 10 ? `${s.toFixed(1)}s` : `${Math.floor(s)}s`) : `${Math.floor(s / 60)}m${Math.floor(s % 60)}s`;
+    };
+    if (state === "running") {
+      const startedAt = typeof payload.startedAt === "number" && payload.startedAt > 0 ? payload.startedAt : Date.now();
+      const syncTime = () => { timeEl.textContent = fmtLive(Date.now() - startedAt); };
+      syncTime();
+      const tid = win.setInterval(() => { if (details.isConnected) syncTime(); }, 500);
+      this._register(toDisposable(() => win.clearInterval(tid)));
+    } else if (state === "error") {
+      timeEl.textContent = localize(12320, null);
+    } else {
+      timeEl.textContent = formatDuration(payload.durationMs) || localize(12319, null);
+    }
+    const chev = append(meta, $("span.oc-cm-chev"));
+    chev.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronRight));
+    const syncOuter = () => {
+      header.setAttribute("aria-expanded", String(details.open));
+      AllDeChatToolProgressPart.expandedState.set(callId, details.open);
+    };
+    this._register(addDisposableListener(header, EventType.CLICK, (event) => {
+      event.preventDefault(); event.stopPropagation();
+      details.dispatchEvent(new CustomEvent(ChatCollapsibleContentPart.userToggleEvent, { bubbles: true }));
+      details.open = !details.open;
+      syncOuter();
+    }));
+    this._register(addDisposableListener(details, "toggle", syncOuter));
+    syncOuter();
+
+    const body = append(details, $(".oc-cm-body"));
+    const bindSubDetails = (subDet, subSum, subKey, defaultOpen) => {
+      const fullKey = `${callId}::${subKey}`;
+      subDet.open = AllDeChatToolProgressPart.expandedState.has(fullKey) ? !!AllDeChatToolProgressPart.expandedState.get(fullKey) : defaultOpen;
+      const syncSub = () => {
+        subSum.setAttribute("aria-expanded", String(subDet.open));
+        AllDeChatToolProgressPart.expandedState.set(fullKey, subDet.open);
+      };
+      this._register(addDisposableListener(subSum, EventType.CLICK, (ev) => {
+        ev.preventDefault(); ev.stopPropagation();
+        subDet.open = !subDet.open;
+        syncSub();
+        details.dispatchEvent(new CustomEvent(ChatCollapsibleContentPart.userToggleEvent, { bubbles: true }));
+      }));
+      this._register(addDisposableListener(subDet, "toggle", syncSub));
+      syncSub();
+    };
+
+    if (payload.taskTitle || payload.taskGoal) {
+      const tDet = append(body, $("details.oc-cm-substep.kind-task"));
+      const tSum = append(tDet, $("summary.oc-cm-substep-hdr"));
+      const tIco = append(tSum, $("span.oc-cm-substep-ico"));
+      tIco.classList.add(...ThemeIcon.asClassNameArray(Codicon.tasklist));
+      append(tSum, $("span.oc-cm-substep-title", void 0, payload.taskTitle ? `指派任务：${payload.taskTitle}` : "指派任务"));
+      const tChev = append(tSum, $("span.oc-cm-sub-chev"));
+      tChev.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronRight));
+      const tBody = append(tDet, $(".oc-cm-substep-body"));
+      append(tBody, $(".oc-cm-task-goal", void 0, payload.taskGoal || payload.taskTitle));
+      bindSubDetails(tDet, tSum, "task", false);
+    }
+
+    const timeline = Array.isArray(payload.timeline) ? payload.timeline : [];
+    let segIdx = 0;
+    let idx = 0;
+    while (idx < timeline.length) {
+      if (timeline[idx].kind === "markdown") {
+        this.renderCollabMarkdown(body, timeline[idx].text);
+        idx++;
+        continue;
+      }
+      const groupItems = [];
+      while (idx < timeline.length && timeline[idx].kind !== "markdown") {
+        groupItems.push(timeline[idx]);
+        idx++;
+      }
+      const curSeg = segIdx++;
+      const grp = append(body, $("details.oc-cm-substeps-group"));
+      const gSum = append(grp, $("summary.oc-cm-substeps-sum"));
+      const gChev = append(gSum, $("span.oc-cm-sub-chev"));
+      gChev.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronRight));
+      const hasRunningSub = groupItems.some((it) => (it.kind === "thinking" && !it.done) || (it.kind === "tool" && it.status === "running"));
+      append(gSum, $("span", void 0, hasRunningSub ? `执行中 · ${groupItems.length} 步` : `已完成 ${groupItems.length} 步`));
+      bindSubDetails(grp, gSum, `grp_${curSeg}`, true);
+      const list = append(grp, $(".oc-cm-substeps-list"));
+      for (const item of groupItems) {
+        const subDet = append(list, $("details.oc-cm-substep"));
+        if (item.kind === "thinking") {
+          subDet.classList.add("kind-thinking", item.done ? "state-completed" : "state-running");
+          const sHdr = append(subDet, $("summary.oc-cm-substep-hdr"));
+          const sIco = append(sHdr, $("span.oc-cm-substep-ico"));
+          sIco.classList.add(...ThemeIcon.asClassNameArray(item.done ? Codicon.lightbulb : ThemeIcon.modify(Codicon.loading, "spin")));
+          append(sHdr, $("span.oc-cm-substep-title", void 0, item.done ? "思考过程" : "思考中…"));
+          if (item.durationMs) append(sHdr, $("span.oc-cm-substep-meta", void 0, formatDuration(item.durationMs)));
+          const sChev = append(sHdr, $("span.oc-cm-sub-chev"));
+          sChev.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronRight));
+          const sBody = append(subDet, $(".oc-cm-substep-body"));
+          append(sBody, $(".oc-cm-thinking-text", void 0, item.text || ""));
+          bindSubDetails(subDet, sHdr, item.id || `th_${curSeg}`, false);
+        } else {
+          const tState = item.status || "completed";
+          const tKind = item.presentationKind || "generic";
+          subDet.classList.add("kind-tool", `state-${tState}`);
+          const sHdr = append(subDet, $("summary.oc-cm-substep-hdr"));
+          const sIco = append(sHdr, $("span.oc-cm-substep-ico"));
+          const icoVal = tState === "running" ? ThemeIcon.modify(Codicon.loading, "spin") : tState === "error" ? Codicon.error : presentationIcon(tKind);
+          sIco.classList.add(...ThemeIcon.asClassNameArray(icoVal));
+          append(sHdr, $("span.oc-cm-substep-title", void 0, item.title || item.toolName || "工具调用"));
+          if (item.summary && item.summary !== item.title) append(sHdr, $("span.oc-cm-substep-sum", void 0, item.summary));
+          const tMeta = tState === "running" ? localize(12328, null) : tState === "error" ? localize(12320, null) : (formatDuration(item.durationMs) || "");
+          if (tMeta) append(sHdr, $("span.oc-cm-substep-meta", void 0, tMeta));
+          const sChev = append(sHdr, $("span.oc-cm-sub-chev"));
+          sChev.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronRight));
+          const sBody = append(subDet, $(".oc-cm-substep-body"));
+          if (tKind !== "edit") this.renderItems(sBody, item, tKind);
+          this.renderMiniDiff(sBody, item);
+          this.renderMetrics(sBody, item);
+          this.renderCodeSection(sBody, localize(12321, null), item.input);
+          this.renderCodeSection(sBody, localize(12327, null), item.output);
+          if (sBody.childElementCount === 0) append(sBody, $(".oc-cm-empty", void 0, item.summary || item.title || ""));
+          bindSubDetails(subDet, sHdr, item.id || `tl_${curSeg}`, false);
+        }
+      }
+    }
+    if (timeline.length === 0) {
+      append(body, $(".oc-cm-empty", void 0, payload.doing || "正在准备执行…"));
+    }
+    return details;
   }
 };
 

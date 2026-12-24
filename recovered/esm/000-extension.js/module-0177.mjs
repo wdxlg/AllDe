@@ -6337,48 +6337,90 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           const useAllDeStyleCollab = vscode19.workspace.getConfiguration("allde").get("chat.bridgeStyleUI", true);
           const batchTs = Date.now();
           const memberRuns = batch.map((b, i) => ({
-            cardId: `allde-card:collab-parallel:${String(b.memberId || i)}:${batchTs}:${i}`,
+            cardId: `allde-card:collab-member:${String(b.memberId || i)}:${batchTs}:${i}`,
             memberName: b.memberName || "成员",
             roleName: b.roleName || "",
+            avatar: b.avatarInfo || null,
             taskTitle: b.assignedTask?.title || "",
             taskGoal: b.assignedTask?.goal || "",
             status: "running",
+            phase: "starting",
             thinking: "",
             text: "",
             answer: "",
-            toolLogs: [],
-            toolLogIndexById: /* @__PURE__ */ new Map(),
+            timeline: [],
+            toolEntryById: /* @__PURE__ */ new Map(),
+            seq: 0,
             lastTool: "",
             err: "",
             startedAt: batchTs,
             durationMs: 0,
             timer: void 0
           }));
+          const closeOpenThinking = (run) => {
+            const last = run.timeline[run.timeline.length - 1];
+            if (last && last.kind === "thinking" && !last.done) {
+              last.done = true;
+              last.durationMs = Math.max(0, Date.now() - (last.startedAt || run.startedAt));
+            }
+          };
+          const computeDoingText = (run) => {
+            if (run.status === "completed") return `已完成${run.taskTitle ? `「${run.taskTitle}」` : ""}`;
+            if (run.status === "error") return `执行失败${run.taskTitle ? `「${run.taskTitle}」` : ""}`;
+            if (run.phase === "tool" && run.lastTool) {
+              const cleaned = run.lastTool.replace(/^正在/, "").trim();
+              return `正在${cleaned}`;
+            }
+            if (run.phase === "writing") return "正在撰写回复…";
+            if (run.phase === "thinking") return "正在思考…";
+            if (run.lastTool) return `正在${run.lastTool.replace(/^正在/, "").trim()}`;
+            if (run.taskTitle) return `正在处理「${run.taskTitle}」…`;
+            return "正在思考…";
+          };
           const pushMemberCard = (run) => {
             try {
-              const who = run.memberName + (run.roleName ? ` · ${run.roleName}` : "");
-              const taskSuffix = run.taskTitle ? ` · ${run.taskTitle}` : "";
-              const title = run.status === "running"
-                ? `${who} 执行中${taskSuffix}`
-                : run.status === "completed"
-                  ? `${who} 已完成${taskSuffix}`
-                  : `${who} 执行失败${taskSuffix}`;
-              const statusText = run.status === "running" ? "执行中" : run.status === "completed" ? "已完成" : "失败";
+              const doing = computeDoingText(run);
+              const title = `${run.memberName} ${doing}`;
+              const stepCount = run.timeline.filter((item) => item.kind === "thinking" || item.kind === "tool").length;
               const summary = [
-                run.memberName,
-                statusText,
-                run.status === "running" && run.lastTool ? run.lastTool : "",
+                run.roleName || "",
+                stepCount > 0 ? `${stepCount} 步` : "",
                 run.status === "error" && run.err ? run.err : ""
               ].filter(Boolean).join(" · ");
-              const input = [
-                who,
-                run.taskTitle ? `任务：${run.taskTitle}` : "",
-                run.taskGoal ? `要求：${run.taskGoal}` : ""
-              ].filter(Boolean).join("\n");
-              const parts = [];
-              if (run.thinking) parts.push(`${run.status === "running" && !run.text ? "[思考中]" : "[思考过程]"}\n${run.thinking}`);
-              if (run.toolLogs.length) parts.push(`[执行步骤]\n${run.toolLogs.join("\n")}`);
-              if (run.text) parts.push(parts.length ? `[回复内容]\n${run.text}` : run.text);
+              const payload = {
+                __alldeCollabMember: 1,
+                memberName: run.memberName,
+                roleName: run.roleName,
+                avatar: run.avatar,
+                taskTitle: run.taskTitle,
+                taskGoal: run.taskGoal,
+                status: run.status,
+                doing,
+                stepCount,
+                startedAt: run.startedAt,
+                durationMs: run.status === "running" ? void 0 : run.durationMs,
+                err: run.err || "",
+                timeline: run.timeline.map((item) => {
+                  if (item.kind === "thinking") return { id: item.id, kind: "thinking", text: item.text, done: !!item.done, durationMs: item.durationMs };
+                  if (item.kind === "markdown") return { id: item.id, kind: "markdown", text: item.text };
+                  return {
+                    id: item.id,
+                    kind: "tool",
+                    toolName: item.toolName,
+                    presentationKind: item.presentationKind,
+                    title: item.title,
+                    summary: item.summary,
+                    status: item.status,
+                    input: item.input,
+                    output: item.output,
+                    items: item.items,
+                    diff: item.diff,
+                    diffPreview: item.diffPreview,
+                    metrics: item.metrics,
+                    durationMs: item.durationMs
+                  };
+                })
+              };
               const part = new vscode19.ChatToolInvocationPart("subagent", run.cardId, run.status === "error" ? (run.err || summary) : void 0);
               part.enablePartialUpdate = true;
               part.isComplete = run.status !== "running";
@@ -6386,14 +6428,14 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
               part.invocationMessage = title;
               if (part.isComplete) part.pastTenseMessage = title;
               part.toolSpecificData = {
-                input,
-                output: parts.join("\n\n"),
+                input: "",
+                output: JSON.stringify(payload),
                 presentationKind: "generic",
                 presentationStyle: useAllDeStyleCollab ? "allde" : void 0,
                 isError: run.status === "error",
                 durationMs: run.status === "running" ? void 0 : run.durationMs,
                 summary,
-                detailsLabel: `${run.memberName} 过程与结果`,
+                detailsLabel: `${run.memberName} 执行过程`,
                 items: []
               };
               baseStream.push(part);
@@ -6416,7 +6458,17 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
               const fn = baseStream[k];
               if (k === "markdown") return (val) => {
                 const chunk = typeof val === "string" ? val : (val?.value ?? "");
-                if (chunk) { memberRuns[i].text += chunk; memberRuns[i].answer += chunk; scheduleMemberCard(i); }
+                if (chunk) {
+                  const run = memberRuns[i];
+                  closeOpenThinking(run);
+                  run.text += chunk;
+                  run.answer += chunk;
+                  run.phase = "writing";
+                  const last = run.timeline[run.timeline.length - 1];
+                  if (last && last.kind === "markdown") last.text += chunk;
+                  else run.timeline.push({ id: `m_${++run.seq}`, kind: "markdown", text: chunk });
+                  scheduleMemberCard(i);
+                }
               };
               if (k === "progress") return (val) => {
                 const msg = typeof val === "string" ? val : (val?.value ?? "");
@@ -6424,31 +6476,59 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
               };
               if (k === "push") return (part) => {
                 if (!part) return;
+                const run = memberRuns[i];
                 if (part instanceof vscode19.ChatResponseThinkingProgressPart || part.kind === "thinking") {
                   const tv = typeof part.value === "string" ? part.value : (part.value?.value ?? "");
-                  if (tv) { memberRuns[i].thinking += tv; scheduleMemberCard(i); }
+                  if (tv) {
+                    run.thinking += tv;
+                    run.phase = "thinking";
+                    const last = run.timeline[run.timeline.length - 1];
+                    if (last && last.kind === "thinking" && !last.done) last.text += tv;
+                    else run.timeline.push({ id: `t_${++run.seq}`, kind: "thinking", text: tv, done: false, startedAt: Date.now() });
+                    scheduleMemberCard(i);
+                  }
                   return;
                 }
                 if (part instanceof vscode19.ChatToolInvocationPart) {
+                  closeOpenThinking(run);
                   const rawMsg = part.isComplete
                     ? (typeof part.pastTenseMessage === "string" ? part.pastTenseMessage : (part.pastTenseMessage?.value ?? (typeof part.invocationMessage === "string" ? part.invocationMessage : (part.invocationMessage?.value ?? part.toolName ?? ""))))
                     : (typeof part.invocationMessage === "string" ? part.invocationMessage : (part.invocationMessage?.value ?? part.toolName ?? ""));
                   const label = String(rawMsg || part.toolName || "工具调用").trim();
                   if (label) {
-                    memberRuns[i].lastTool = label.slice(0, 120);
-                    if (part.isComplete) {
-                      const detail = typeof part.toolSpecificData?.summary === "string" && part.toolSpecificData.summary.trim() && part.toolSpecificData.summary.trim() !== label
-                        ? `（${part.toolSpecificData.summary.trim()}）`
-                        : "";
-                      const line = `• ${label}${detail}`;
-                      const callKey = part.toolCallId ? String(part.toolCallId) : "";
-                      if (callKey && memberRuns[i].toolLogIndexById.has(callKey)) {
-                        memberRuns[i].toolLogs[memberRuns[i].toolLogIndexById.get(callKey)] = line;
-                      } else {
-                        if (callKey) memberRuns[i].toolLogIndexById.set(callKey, memberRuns[i].toolLogs.length);
-                        memberRuns[i].toolLogs.push(line);
-                      }
+                    const tsd = part.toolSpecificData && typeof part.toolSpecificData === "object" ? part.toolSpecificData : {};
+                    const callKey = part.toolCallId ? String(part.toolCallId) : `tool_${++run.seq}`;
+                    const status = (part.isError || tsd.isError) ? "error" : part.isComplete ? "completed" : "running";
+                    const nextEntry = {
+                      id: `tool_${callKey}`,
+                      kind: "tool",
+                      toolName: String(part.toolName || ""),
+                      presentationKind: typeof tsd.presentationKind === "string" ? tsd.presentationKind : "generic",
+                      title: label,
+                      summary: typeof tsd.summary === "string" ? tsd.summary : "",
+                      status,
+                      input: typeof tsd.input === "string" ? tsd.input : (typeof tsd.rawInput === "string" ? tsd.rawInput : ""),
+                      output: typeof tsd.output === "string" ? tsd.output : "",
+                      items: Array.isArray(tsd.items) ? tsd.items.slice(0, 40).map((it) => ({
+                        label: String(it?.label || ""),
+                        description: typeof it?.description === "string" ? it.description : void 0,
+                        added: typeof it?.added === "number" ? it.added : void 0,
+                        removed: typeof it?.removed === "number" ? it.removed : void 0
+                      })).filter((it) => it.label) : [],
+                      diff: typeof tsd.diff === "string" ? tsd.diff : void 0,
+                      diffPreview: Array.isArray(tsd.diffPreview) ? tsd.diffPreview : void 0,
+                      metrics: Array.isArray(tsd.metrics) ? tsd.metrics.filter((m) => m && !String(m.label || "").startsWith("__tp_")) : [],
+                      durationMs: typeof tsd.durationMs === "number" ? tsd.durationMs : void 0
+                    };
+                    const existing = run.toolEntryById.get(callKey);
+                    if (existing) {
+                      Object.assign(existing, nextEntry);
+                    } else {
+                      run.toolEntryById.set(callKey, nextEntry);
+                      run.timeline.push(nextEntry);
                     }
+                    run.lastTool = label.slice(0, 120);
+                    run.phase = part.isComplete ? "thinking" : "tool";
                     scheduleMemberCard(i);
                   }
                   return;
@@ -6475,10 +6555,19 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
             } catch (e) {
               err = e instanceof Error ? e.message : String(e);
             }
-            memberRuns[i].status = err ? "error" : "completed";
-            memberRuns[i].err = err;
-            memberRuns[i].durationMs = Date.now() - memberRuns[i].startedAt;
-            if (err && !memberRuns[i].text) memberRuns[i].text = `回复失败：${err}`;
+            const run = memberRuns[i];
+            closeOpenThinking(run);
+            for (const item of run.timeline) {
+              if (item.kind === "tool" && item.status === "running") item.status = err ? "error" : "completed";
+            }
+            run.status = err ? "error" : "completed";
+            run.phase = run.status;
+            run.err = err;
+            run.durationMs = Date.now() - run.startedAt;
+            if (err && !run.text) {
+              run.text = `回复失败：${err}`;
+              run.timeline.push({ id: `err_${++run.seq}`, kind: "markdown", text: `> 回复失败：${err}` });
+            }
             flushMemberCard(i);
             try { b.onParallelDone?.(); } catch {}
             return { res, err };

@@ -764,6 +764,17 @@ export function registerAutomationWorkbench(context,bridge,output){
       return '!['+ch.replace(/[\[\]]/g,'')+']('+vscode.Uri.file(file).toString()+')';
     }catch{return '';}
   }
+  function collabAvatarInfo(member){
+    try{
+      const base=String(member?.memberId||member?.id||'').split('~')[0];
+      if(!base)return null;
+      const rawUrl=String((teamAvatars()||{})[base]||'');
+      let h=0;for(const c of base)h=(h*31+c.charCodeAt(0))>>>0;
+      const color=COLLAB_AV_PALETTE[h%COLLAB_AV_PALETTE.length];
+      const initial=[...String(member?.baseName||member?.name||'?').trim()][0]||'?';
+      return {url:/^data:image\//.test(rawUrl)&&rawUrl.length<=262144?rawUrl:'',color,initial};
+    }catch{return null;}
+  }
   // collab-config-20261224: 「AI 自动改对话名」按团队存（settings.aiTitle），没设过时沿用全局设置；起名直接调模型，不受全局开关影响
   function collabTeamDefaultCfg(team){
     const s=team?.settings&&typeof team.settings==='object'?team.settings:{};
@@ -922,6 +933,7 @@ export function registerAutomationWorkbench(context,bridge,output){
       isLeader:Boolean(isLeader),
       isDelegatedWorker:Boolean(!dm&&!isLeader&&(opts.assignedTask||opts.coordinatorId)),
       avatarMd:collabAvatarMd(eff),
+      avatarInfo:collabAvatarInfo(eff),
       parallel:!!opts.parallel,
       ownerId:collabNativeOwner(`${tid}|${ch}|${eff.id}`),
       root:wsRoot||void 0,
