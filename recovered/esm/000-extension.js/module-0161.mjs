@@ -1142,12 +1142,23 @@ function ocDpapiBatch(items) {
 // 模型列表取运行中助手的 /v1/models（按各分类密钥，限并发防排队超时），助手未运行时才用它保存的列表；不再把旧路径 / 内置镜像 / 空分类都列出来。
 var OC_ARENA_KINDS = ["conversation", "pool", "external", "chatgpt2api", "antigravity", "gemini", "infinall", "official", "kiro", "workbuddy-cn", "workbuddy-intl", "qoder-cn", "qoder-global", "doubao", "duck", "aws", "lingxi", "cursor", "devin", "sesame", "sesamelite", "hark", "runninghub", "dia", "plugin"];
 var OC_ARENA_LABELS = { conversation: "对话", pool: "模型池", external: "导入的模型", chatgpt2api: "GPT2API", antigravity: "反重力", gemini: "Gemini", infinall: "infinall", official: "官方", kiro: "Kiro", "workbuddy-cn": "WorkBuddy 国内版", "workbuddy-intl": "WorkBuddy 国外", "qoder-cn": "Qoder 国内版", "qoder-global": "Qoder 国外", doubao: "豆包", duck: "Duck", aws: "AWS", lingxi: "灵犀", cursor: "Cursor", devin: "Devin", sesame: "Sesame", sesamelite: "Sesame Lite", hark: "Hark", runninghub: "RunningHub", plugin: "插件", dia: "Dia" /* arena-autodetect-20261206-label */ };
-var OC_ARENA_LEGACY_SKIP = /* @__PURE__ */ new Set(["all", "client", "workbuddy", "qoder"]);
+var OC_ARENA_LEGACY_SKIP = /* @__PURE__ */ new Set(["all", "client", "gemini", "workbuddy", "qoder"]);
 function ocArenaEnabledModels(p) {
   return [...new Set((Array.isArray(p?.Models) ? p.Models : []).filter((m) => m && m.Enabled !== false).map((m) => String(m.ModelId || m.Id || "").trim()).filter(Boolean))];
 }
 function ocArenaIsLoopback(url, ports) {
   try { const u = new URL(url); return /^(127\.0\.0\.1|localhost|\[::1\])$/i.test(u.hostname) && ports.includes(+(u.port || 80)); } catch { return false; }
+}
+function ocArenaIsAnyLoopback(url) {
+  try { const u = new URL(url); return /^(127\.0\.0\.1|localhost|\[::1\])$/i.test(u.hostname); } catch { return false; }
+}
+function ocArenaIsBuiltinProvider(p) {
+  if (!p || typeof p !== "object") return false;
+  const id = String(p.Id || p.id || "").trim().toLowerCase();
+  if (id.startsWith("builtin-")) return true;
+  const preset = String(p.PresetId || p.presetId || "").trim().toLowerCase();
+  if (preset && (OC_ARENA_KINDS.includes(preset) || OC_ARENA_LEGACY_SKIP.has(preset) || preset === "arena")) return true;
+  return false;
 }
 // multi-assistant-import-20261207: 不只认 Arena 模型助手——任何按同一约定构建的模型助手（品牌版如 Dia助手、其他改名版本）都识别：
 // 扫描 %LOCALAPPDATA%\*-配置\data-root.txt，数据目录里有全局 API 配置或第三方模型文件就算；按各自的数据目录分组，互不混淆。
@@ -1194,21 +1205,25 @@ function ocDetectArenaRoot(found, r) {
       const c = ciphers[kind];
       const cipher = typeof c === "string" ? c : c?.encryptedApiKey || c?.cipher || "";
       if (!cipher) continue;
-      const snap = extProviders.find((p) => String(p?.PresetId || "").toLowerCase() === kind && p.Enabled !== false);
+      const snap = extProviders.find((p) => (String(p?.PresetId || "").toLowerCase() === kind || String(p?.Id || "").toLowerCase() === "builtin-" + kind) && p.Enabled !== false);
       targets.push({ name: brand + " · " + (OC_ARENA_LABELS[kind] || kind), baseUrl, arenaKind: kind, arenaLabelGuess: !OC_ARENA_LABELS[kind], saved: snap ? ocArenaEnabledModels(snap) : [] }); jobs.push({ c: cipher, e: "" });
     }
   }
   for (const p of extProviders) {
     const base = String(p?.BaseUrl || p?.baseUrl || "");
     if (!p || p.Enabled === false || !/^https?:\/\//i.test(base)) continue;
-    if (ocArenaIsLoopback(base, ports)) continue;
+    if (ocArenaIsBuiltinProvider(p) || ocArenaIsLoopback(base, ports)) continue;
     const models = ocArenaEnabledModels(p);
     if (!models.length) continue;
     targets.push({ name: brand + " · " + (p.Name || p.ProviderName || "第三方模型"), baseUrl: ocFixBase(base), models, note: "设置 → 模型" });
     jobs.push({ c: p.ProtectedApiKey || p.protectedApiKey || "", e: "ArenaCompanion.ExternalModels.v1" });
   }
   const keys = ocDpapi(jobs.map((j) => j.c ? j : { c: "", e: "" }));
-  targets.forEach((t, i) => found.push({ source, app: "arena", name: t.name, baseUrl: t.baseUrl, models: t.models || [], apiKey: keys[i] || "", note: t.note || "", arenaKind: t.arenaKind, arenaLabelGuess: !!t.arenaLabelGuess, arenaSaved: t.saved, arenaPorts: ports, arenaRoot: r.root, arenaBrand: brand, arenaBrandRaw: r.raw }));
+  targets.forEach((t, i) => {
+    const apiKey = keys[i] || "";
+    if (!t.arenaKind && ocArenaIsAnyLoopback(t.baseUrl) && /^sk-arena-/i.test(apiKey)) return;
+    found.push({ source, app: "arena", name: t.name, baseUrl: t.baseUrl, models: t.models || [], apiKey, note: t.note || "", arenaKind: t.arenaKind, arenaLabelGuess: !!t.arenaLabelGuess, arenaSaved: t.saved, arenaPorts: ports, arenaRoot: r.root, arenaBrand: brand, arenaBrandRaw: r.raw });
+  });
 }
 async function ocArenaGetJson(url, apiKey, ms) {
   const res = await fetch(url, { headers: apiKey ? { Authorization: "Bearer " + apiKey } : {}, signal: AbortSignal.timeout(ms) });
