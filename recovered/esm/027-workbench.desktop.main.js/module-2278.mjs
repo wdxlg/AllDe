@@ -402,15 +402,16 @@ var CodeBlockPart = class extends Disposable {
     } else {
       this.element.classList.add("no-vulns");
     }
-    if (this._isHovered) {
-      this._toolbarElement.classList.add("force-visibility");
-    }
+    this._toolbarElement.classList.toggle("force-visibility", !!(this._isHovered || this._isDropdownVisible));
     this.layout();
     this.editor.renderAsync(true);
   }
   reset() {
     this.clearWidgets();
     this.currentCodeBlockData = void 0;
+    this._isHovered = false;
+    this._isDropdownVisible = false;
+    this._toolbarElement.classList.remove("force-visibility");
   }
   onDidRemount() {
     if (this.currentCodeBlockData) {
