@@ -1191,18 +1191,23 @@ var ActionListWidget = class extends Disposable {
   }
   _measureItemWidths(items) {
     const rows = [];
+    const win = this.domNode.ownerDocument?.defaultView;
     for (let i2 = 0; i2 < items.length; i2++) {
       const element = this._getRowElement(i2);
       if (element) {
-        element.style.width = "auto";
-        rows.push({ element, item: items[i2] });
+        const cs = win ? win.getComputedStyle(element) : null;
+        const insetX = cs ? (Number.parseFloat(cs.left) || 0) + (Number.parseFloat(cs.right) || 0) : 0;
+        element.style.setProperty("right", "auto", "important");
+        element.style.setProperty("width", "max-content", "important");
+        rows.push({ element, item: items[i2], insetX });
       }
     }
     try {
-      return rows.map(({ element, item }) => element.getBoundingClientRect().width + (item.detail ? 0 : this._computeToolbarWidth(item)));
+      return rows.map(({ element, item, insetX }) => Math.ceil(Math.max(element.getBoundingClientRect().width, element.scrollWidth) + insetX) + (item.detail ? 0 : this._computeToolbarWidth(item)));
     } finally {
       for (const { element } of rows) {
-        element.style.width = "";
+        element.style.removeProperty("right");
+        element.style.removeProperty("width");
       }
     }
   }
