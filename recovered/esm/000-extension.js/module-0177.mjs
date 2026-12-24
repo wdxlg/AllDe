@@ -6321,12 +6321,16 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           const batch = [sp];
           while (queue.length && queue[0]?.parallel && !queue[0].noteMessage && ran + batch.length < maxSpeakers) batch.push(queue.shift());
           const batchNames = batch.map((b) => b.memberName || "成员");
+          const batchSummary = batch.map((b) => `**${b.memberName || "成员"}**${b.assignedTask?.title ? `（${b.assignedTask.title}）` : ""}`).join("、");
+          baseStream.markdown(`${ran > 0 ? "\n\n---\n\n" : ""}> ⚡ **并行执行中（${batch.length} 位成员同时开工）**：${batchSummary}\n\n`);
           let doneCount = 0;
+          const doneFlags = batch.map(() => false);
           const reportBatchProgress = (lastDone) => {
             try {
               if (typeof baseStream.progress === "function") {
+                const runningNames = batch.filter((_, idx) => !doneFlags[idx]).map((b) => b.memberName || "成员");
                 const msg = lastDone
-                  ? `并行执行中（已完成 ${doneCount}/${batch.length}，刚完成：${lastDone}）：${batchNames.join("、")}`
+                  ? `并行执行中（已完成 ${doneCount}/${batch.length}，刚完成：${lastDone}${runningNames.length ? `；进行中：${runningNames.join("、")}` : ""}）`
                   : `并行执行中（${batch.length} 位成员同时工作）：${batchNames.join("、")}`;
                 baseStream.progress(msg);
               }
@@ -6381,6 +6385,8 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
               emit(i, "markdown", [`\n\n> **${b.memberName || "成员"} 回复失败**：${err}\n`]);
             }
             doneCount += 1;
+            doneFlags[i] = true;
+            try { b.onParallelDone?.(); } catch {}
             reportBatchProgress(b.memberName || "成员");
             return { res, err };
           });

@@ -78,7 +78,7 @@ const agentOf=id=>agents().find(a=>a.id===id)||null;
 /* member-parallel-unlimited-20261124: 并行上限默认不限（null）；有限值只来自你设的值或实测到的模型并发上限，取两者较小 */const parallelCap=mid=>{const l=data?.team?.limits;if(l&&Object.prototype.hasOwnProperty.call(l,mid))return Number.isInteger(l[mid])&&l[mid]>=1?l[mid]:Infinity;const v=members().find(m=>m.id===mid)?.maxParallel;return Number.isInteger(v)&&v>=1?v:Infinity;};const capText=c=>c===Infinity?'不限':String(c);
 const nodeCount=mid=>nodeKeys().filter(k=>baseOf(k)===mid).length;
 const dmFor=mid=>{const a=agents().find(a=>a.memberId===mid);return 'dm:'+(a?a.id:mid);};
-const busyIs=(b,m)=>!!b&&!b.subId&&(b.nodeId?b.nodeId===m.id:b.memberId===(m.memberId||m.id));
+const busyIs=(b,m)=>!!b&&!b.subId&&(Array.isArray(b.memberIds)?b.memberIds.includes(m.id):(b.nodeId?b.nodeId===m.id:b.memberId===(m.memberId||m.id)));
 const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name||members().find(m=>m.id===baseOf(id))?.name||'已删除成员';
   const avatarUrl=id=>{const u=data?.team?.avatars?.[baseOf(id)];return typeof u==='string'&&u.startsWith('data:image/')?u:'';};
   function speakerName(from){if(String(from).startsWith('ai:'))return String(from).slice(3);if(String(from).startsWith('sub:')){const s=subs().find(x=>'sub:'+x.id===from);return s?`${s.name}`:'已删除子代理';}return memberName(from);}
@@ -1881,7 +1881,11 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
 
   // ===== 成员状态：发言中 / 执行任务 / 子代理工作中 / 空闲 / 已停用 =====
   function memberState(m){const busy=data?.team?.busy;if(!m.enabled)return{k:'off',t:'已停用'};if(m.kind!=='api'&&m.kind!=='chat')return{k:'ext',t:'外部成员'};
-    if(busy&&!busy.subId&&(busy.memberId===m.id||!busy.nodeId&&busy.templateId===m.id))return{k:'speaking',t:busy.channel===channel?'正在回复':'在别处回复'};
+    if(busy&&!busy.subId&&(Array.isArray(busy.memberIds)?busy.memberIds.includes(m.id):(busy.memberId===m.id||!busy.nodeId&&busy.templateId===m.id))){
+      const rec=Array.isArray(busy.members)?busy.members.find(x=>x&&x.id===m.id):null;
+      if(rec&&rec.task)return{k:'working',t:'执行：'+rec.task};
+      return{k:'speaking',t:busy.channel===channel?'正在回复':'在别处回复'};
+    }
     if(busy&&busy.memberId===m.id&&busy.subId)return{k:'working',t:'子代理工作中'};
     const task=(data.tasks||[]).find(t=>t.status==='running'&&taskOwnedBy(t.id,m));if(task)return{k:'working',t:'执行：'+(task.title||'任务')};
     if(subsOf(m.id).some(x=>x.status==='running'||x.status==='queued'))return{k:'working',t:'子代理工作中'};

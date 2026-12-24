@@ -855,7 +855,13 @@ export function registerAutomationWorkbench(context,bridge,output){
       execute:async(args)=>{
         if(!dm&&def.name==='team_assign'){
           const tCur=teamLoad(tid),curAgents=teamAgents(tid,tCur);
-          const target=teamAgentByName(curAgents.filter(a=>a.onBoard||a.kind==='mcp'),String(args?.member||'').replace(/^@/,''));
+          const rawMember=String(args?.member||'').replace(/^@/,'').trim();
+          const pool=curAgents.filter(a=>a.onBoard||a.kind==='mcp');
+          let target=pool.find(a=>a.name===rawMember)||null;
+          if(!target){
+            const sameBase=pool.filter(a=>a.baseName===rawMember&&a.enabled&&a.kind==='api');
+            target=sameBase.find(a=>!turnDelegations.some(d=>d.target.id===a.id))||teamAgentByName(pool,rawMember);
+          }
           if(target&&target.enabled&&target.kind==='api'){
             if(target.id!==eff.id&&!teamToolLeader(tCur,eff)){
               const rNow=teamAgentRelations(tCur,eff);
@@ -889,6 +895,7 @@ export function registerAutomationWorkbench(context,bridge,output){
       memberId:eff.id,
       memberName:eff.name,
       roleName:eff.roleName||'',
+      assignedTask:opts.assignedTask||null,
       avatarMd:collabAvatarMd(eff),
       parallel:!!opts.parallel,
       ownerId:collabNativeOwner(`${tid}|${ch}|${eff.id}`),
@@ -953,8 +960,26 @@ export function registerAutomationWorkbench(context,bridge,output){
         }
         const next=nextCandidates.map(item=>buildCollabSpeakerSpec(tid,ch,item.member,allMembers,latest,false,false,{coordinatorId:coord,relayDepth:opts.relayDepth||0,turnSeen:opts.turnSeen,assignedTask:item.assignedTask}));
         if(opts.turnSeen)for(const s of next)opts.turnSeen.add(s.memberId);
-        if(next[0])setTeamBusyState(tid,{memberId:next[0].memberId,name:next[0].memberName,channel:ch});
-        if(next.length>1)for(const s of next)s.parallel=true;/* collab-parallel-20261224: 同时点名的几位成员并行回复 */
+        if(next.length>1){
+          for(const s of next)s.parallel=true;/* collab-parallel-20261224: 同时点名/指派的几位成员并行执行 */
+          const activeList=next.map(s=>({id:s.memberId,name:s.memberName,task:s.assignedTask?.title||''}));
+          setTeamBusyState(tid,{memberId:next[0].memberId,nodeId:next[0].memberId,memberIds:activeList.map(x=>x.id),members:activeList,name:activeList.map(x=>x.name).join('、'),channel:ch});
+          postAll();
+          for(const s of next){
+            s.onParallelDone=()=>{
+              const cur=teamBusy.get(tid);
+              if(!cur||!Array.isArray(cur.members))return;
+              const rem=cur.members.filter(x=>x.id!==s.memberId);
+              if(rem.length){
+                setTeamBusyState(tid,{...cur,memberId:rem[0].id,nodeId:rem[0].id,memberIds:rem.map(x=>x.id),members:rem,name:rem.map(x=>x.name).join('、')});
+                postAll();
+              }
+            };
+          }
+        }else if(next[0]){
+          setTeamBusyState(tid,{memberId:next[0].memberId,nodeId:next[0].memberId,memberIds:[next[0].memberId],members:[{id:next[0].memberId,name:next[0].memberName,task:next[0].assignedTask?.title||''}],name:next[0].memberName,channel:ch});
+          postAll();
+        }
         if(!coord)return [...next,...chainNext()];
         const pend=collabRelayPending.get(pk)||new Set();
         if(!isLeader)pend.delete(eff.id);
