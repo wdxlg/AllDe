@@ -584,14 +584,14 @@ var AllDeTunnelProxySection = class extends Disposable {
     void this.refresh();
   }
 
-  /** hark-themed-select: 原生下拉弹出的是系统白色列表，和主题不搭；改成按主题绘制的弹出菜单。
-   *  原 <select> 仍是数据和显示本体（value / change 事件不变），只把弹出列表换掉。 */
+  /** 委托给全局统一主题下拉菜单（__ocOpenThemedSelect），不再维护局部重复实现。 */
   enhanceSelect(select, wrap) {
     select.style.appearance = "none";
     select.style.webkitAppearance = "none";
     select.style.cursor = "pointer";
     select.style.paddingRight = "2px";
-    select.style.outline = "none"; // hark-themed-select-v2: 去掉选中框里那个内框，焦点只显示在外框上
+    select.style.outline = "none";
+    select.dataset.ocThemedAnchor = "1";
     if (wrap.parentElement?.classList.contains("oc-tp-selects")) { wrap.style.width = "100%"; select.style.flex = "1 1 auto"; select.style.width = "0"; select.style.minWidth = "0"; select.style.maxWidth = "none"; }
     wrap.style.cursor = "pointer";
     const chevron = append(wrap, codicon(Codicon.chevronDown.id));
@@ -600,70 +600,20 @@ var AllDeTunnelProxySection = class extends Disposable {
     chevron.style.marginRight = "6px";
     chevron.style.pointerEvents = "none";
     chevron.style.flex = "none";
-    const doc = select.ownerDocument ?? document;
-    let menu;
-    const close = () => {
-      if (!menu) return;
-      menu.remove();
-      menu = void 0;
-      doc.removeEventListener("mousedown", onOutside, true);
-      doc.defaultView?.removeEventListener("blur", close);
-      doc.removeEventListener("scroll", close, true);
-      wrap.style.borderColor = "";
-    };
-    const onOutside = (event) => { if (menu && !menu.contains(event.target) && !wrap.contains(event.target)) close(); };
-    const pick = (value) => {
-      close();
-      if (select.value === value) return;
-      select.value = value;
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-    };
-    const open = () => {
-      if (menu) { close(); return; }
-      if (select.disabled) return;
-      const rect = wrap.getBoundingClientRect();
-      menu = doc.createElement("div");
-      menu.setAttribute("role", "listbox");
-      Object.assign(menu.style, {
-        position: "fixed", zIndex: "10000", left: rect.left + "px", minWidth: rect.width + "px", maxHeight: "300px", overflowY: "auto",
-        boxSizing: "border-box", padding: "4px", borderRadius: "6px", fontSize: "12px",
-        background: "var(--vscode-dropdown-background, var(--vscode-editorWidget-background, #252526))",
-        color: "var(--vscode-dropdown-foreground, var(--vscode-foreground, #cccccc))",
-        border: "1px solid var(--vscode-dropdown-border, var(--vscode-widget-border, #454545))",
-        fontFamily: "var(--vscode-font-family)",
-        boxShadow: "0 4px 16px var(--vscode-widget-shadow, rgba(0,0,0,.36))"
-      });
-      for (const option of [...select.options]) {
-        const item = doc.createElement("div");
-        item.setAttribute("role", "option");
-        const selected = option.value === select.value;
-        Object.assign(item.style, { display: "flex", alignItems: "center", gap: "6px", height: "26px", padding: "0 10px 0 6px", borderRadius: "4px", cursor: "pointer", whiteSpace: "nowrap" });
-        const mark = append(item, codicon(Codicon.check.id));
-        mark.style.fontSize = "12px";
-        mark.style.visibility = selected ? "visible" : "hidden";
-        append(item, $("span", void 0, option.textContent ?? ""));
-        if (selected) item.style.color = "var(--vscode-textLink-foreground)";
-        item.addEventListener("mouseenter", () => { item.style.background = "var(--vscode-list-hoverBackground, rgba(255,255,255,.08))"; });
-        item.addEventListener("mouseleave", () => { item.style.background = ""; item.style.color = selected ? "var(--vscode-textLink-foreground)" : ""; });
-        item.addEventListener("mousedown", (event) => { event.preventDefault(); pick(option.value); });
-        menu.appendChild(item);
-      }
-      // hark-themed-select-v2: 主题颜色变量挂在 .monaco-workbench 上，菜单放进去才拿得到（放 body 会透明）。
-      (wrap.closest(".monaco-workbench") ?? doc.body).appendChild(menu);
-      const height = menu.offsetHeight;
-      const viewH = doc.defaultView?.innerHeight ?? 800;
-      menu.style.top = (rect.bottom + 4 + height > viewH && rect.top - 4 - height > 0 ? rect.top - 4 - height : rect.bottom + 4) + "px";
-      wrap.style.borderColor = "var(--vscode-focusBorder)";
-      doc.addEventListener("mousedown", onOutside, true);
-      doc.defaultView?.addEventListener("blur", close);
-      doc.addEventListener("scroll", close, true);
-    };
-    this._register(addDisposableListener(wrap, "mousedown", (event) => { if (event.button !== 0) return; event.preventDefault(); select.focus(); open(); }));
-    this._register(addDisposableListener(select, "keydown", (event) => {
-      if (event.key === "Escape" && menu) { event.preventDefault(); close(); }
-      else if ((event.key === "Enter" || event.key === " " || (event.altKey && event.key === "ArrowDown")) && !menu) { event.preventDefault(); open(); }
+    this._register(addDisposableListener(wrap, "mousedown", (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      select.focus();
+      globalThis.__ocOpenThemedSelect?.(select, wrap);
     }));
-    this._register({ dispose: close });
+    this._register(addDisposableListener(select, "keydown", (event) => {
+      if (event.key === "Enter" || event.key === " " || (event.altKey && event.key === "ArrowDown")) {
+        event.preventDefault();
+        event.stopPropagation();
+        globalThis.__ocOpenThemedSelect?.(select, wrap);
+      }
+    }));
   }
   fillSelect(select, options, value) {
     const key = options.map(([v, l]) => v + "\u0000" + l).join("\u0001");

@@ -1454,6 +1454,257 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
   if (bootState) { try { applyState(bootState); } catch { } }
   vscode.postMessage({ type: 'ready' });
 })();
+
+(function __ocInstallThemedSelect(rootDoc) {
+  const doc = rootDoc || (typeof document !== "undefined" ? document : null);
+  if (!doc || doc.__ocThemedSelectInstalled) return;
+  doc.__ocThemedSelectInstalled = true;
+
+  const ensureStyle = () => {
+    if (doc.getElementById("oc-themed-select-global-style")) return;
+    const st = doc.createElement("style");
+    st.id = "oc-themed-select-global-style";
+    st.textContent = [
+      ".oc-themed-select-menu{position:fixed;z-index:2147483000;box-sizing:border-box;padding:4px;border-radius:6px;font-size:12px;line-height:1.4;max-height:300px;overflow-y:auto;overflow-x:hidden;background:var(--vscode-dropdown-background,var(--vscode-editorWidget-background,#252526));color:var(--vscode-dropdown-foreground,var(--vscode-foreground,#cccccc));border:1px solid var(--vscode-dropdown-border,var(--vscode-widget-border,rgba(128,128,128,.35)));font-family:var(--vscode-font-family,system-ui,sans-serif);box-shadow:0 6px 20px var(--vscode-widget-shadow,rgba(0,0,0,.38));outline:none;user-select:none}",
+      ".oc-themed-select-item{display:flex;align-items:center;gap:6px;min-height:26px;padding:3px 10px 3px 6px;border-radius:4px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background 80ms ease}",
+      ".oc-themed-select-item:hover,.oc-themed-select-item.active{background:var(--vscode-list-hoverBackground,rgba(255,255,255,.08))}",
+      ".oc-themed-select-item.selected{color:var(--vscode-textLink-foreground,#4f8cff);font-weight:500}",
+      ".oc-themed-select-item.disabled{opacity:.45;cursor:default;pointer-events:none}",
+      ".oc-themed-select-check{flex:none;width:12px;height:12px;display:inline-flex;align-items:center;justify-content:center;opacity:0}",
+      ".oc-themed-select-item.selected .oc-themed-select-check{opacity:1}",
+      ".oc-themed-select-label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}",
+      ".oc-themed-select-group{padding:6px 8px 2px;font-size:11px;font-weight:600;color:var(--vscode-descriptionForeground,#8c959f);pointer-events:none}",
+      "select:not(.monaco-select-box):not([multiple]):not([data-oc-native-select='1']):focus{outline:none}"
+    ].join("\\n");
+    (doc.head || doc.documentElement).appendChild(st);
+  };
+
+  let activeMenu = null;
+  let activeSelect = null;
+  let activeAnchor = null;
+  let activeItems = [];
+  let activeIdx = -1;
+
+  const closeMenu = () => {
+    if (!activeMenu) return;
+    activeMenu.remove();
+    if (activeSelect) activeSelect.classList.remove("oc-ts-open");
+    if (activeAnchor && activeAnchor !== activeSelect) activeAnchor.style.borderColor = "";
+    activeMenu = null;
+    activeSelect = null;
+    activeAnchor = null;
+    activeItems = [];
+    activeIdx = -1;
+    doc.removeEventListener("mousedown", onOutsideMouseDown, true);
+    doc.removeEventListener("keydown", onMenuKeyDown, true);
+    doc.removeEventListener("scroll", onOutsideScroll, true);
+    doc.defaultView?.removeEventListener("blur", closeMenu);
+    doc.defaultView?.removeEventListener("resize", closeMenu);
+  };
+
+  const onOutsideMouseDown = (ev) => {
+    if (!activeMenu) return;
+    if (activeMenu.contains(ev.target)) return;
+    if (activeSelect && (ev.target === activeSelect || activeSelect.contains(ev.target))) return;
+    if (activeAnchor && (ev.target === activeAnchor || activeAnchor.contains(ev.target))) return;
+    closeMenu();
+  };
+
+  const onOutsideScroll = (ev) => {
+    if (!activeMenu) return;
+    if (ev.target && activeMenu.contains(ev.target)) return;
+    closeMenu();
+  };
+
+  const setActiveIdx = (nextIdx) => {
+    if (!activeItems.length) return;
+    const len = activeItems.length;
+    let idx = ((nextIdx % len) + len) % len;
+    for (let step = 0; step < len; step++) {
+      if (!activeItems[idx].disabled) break;
+      idx = (idx + 1) % len;
+    }
+    if (activeIdx >= 0 && activeItems[activeIdx]) activeItems[activeIdx].el.classList.remove("active");
+    activeIdx = idx;
+    const cur = activeItems[activeIdx];
+    if (cur) {
+      cur.el.classList.add("active");
+      cur.el.scrollIntoView({ block: "nearest" });
+    }
+  };
+
+  const pickOption = (opt) => {
+    const sel = activeSelect;
+    closeMenu();
+    if (!sel || !opt || opt.disabled) return;
+    const changed = sel.value !== opt.value || sel.selectedIndex !== opt.index;
+    sel.selectedIndex = opt.index;
+    sel.value = opt.value;
+    if (changed) {
+      sel.dispatchEvent(new Event("input", { bubbles: true }));
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  };
+
+  const onMenuKeyDown = (ev) => {
+    if (!activeMenu) return;
+    if (ev.key === "Escape" || ev.key === "Tab") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const sel = activeSelect;
+      closeMenu();
+      sel?.focus();
+    } else if (ev.key === "ArrowDown") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      setActiveIdx(activeIdx + 1);
+    } else if (ev.key === "ArrowUp") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      setActiveIdx(activeIdx - 1);
+    } else if (ev.key === "Home") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      setActiveIdx(0);
+    } else if (ev.key === "End") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      setActiveIdx(activeItems.length - 1);
+    } else if (ev.key === "Enter" || ev.key === " ") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (activeIdx >= 0 && activeItems[activeIdx]) pickOption(activeItems[activeIdx].opt);
+    }
+  };
+
+  const isEligible = (el) => {
+    if (!el || el.tagName !== "SELECT") return false;
+    if (el.disabled || el.multiple || el.size > 1) return false;
+    if (el.classList.contains("monaco-select-box")) return false;
+    if (el.dataset && el.dataset.ocNativeSelect === "1") return false;
+    return true;
+  };
+
+  const openMenu = (select, anchorEl) => {
+    if (!isEligible(select)) return;
+    if (activeMenu && activeSelect === select) {
+      closeMenu();
+      return;
+    }
+    closeMenu();
+    ensureStyle();
+    const anchor = anchorEl || select;
+    const rect = anchor.getBoundingClientRect();
+    const menu = doc.createElement("div");
+    menu.className = "oc-themed-select-menu";
+    menu.setAttribute("role", "listbox");
+
+    const items = [];
+    const addOpt = (opt) => {
+      if (opt.hidden) return;
+      const row = doc.createElement("div");
+      row.className = "oc-themed-select-item";
+      row.setAttribute("role", "option");
+      const isSelected = opt.selected || opt.value === select.value;
+      if (isSelected) {
+        row.classList.add("selected");
+        row.setAttribute("aria-selected", "true");
+      }
+      if (opt.disabled) row.classList.add("disabled");
+      if (opt.title) row.title = opt.title;
+      const chk = doc.createElement("span");
+      chk.className = "oc-themed-select-check";
+      chk.innerHTML = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3 3 7-7"/></svg>';
+      const lbl = doc.createElement("span");
+      lbl.className = "oc-themed-select-label";
+      lbl.textContent = opt.textContent || opt.label || "";
+      row.append(chk, lbl);
+      const itemIdx = items.length;
+      row.addEventListener("mouseenter", () => {
+        if (!opt.disabled) setActiveIdx(itemIdx);
+      });
+      row.addEventListener("mousedown", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (!opt.disabled) pickOption(opt);
+      });
+      menu.appendChild(row);
+      items.push({ el: row, opt, disabled: !!opt.disabled });
+    };
+
+    for (const child of Array.from(select.children)) {
+      if (child.tagName === "OPTGROUP") {
+        if (child.hidden) continue;
+        const grp = doc.createElement("div");
+        grp.className = "oc-themed-select-group";
+        grp.textContent = child.label || "";
+        menu.appendChild(grp);
+        for (const opt of Array.from(child.children)) {
+          if (opt.tagName === "OPTION") addOpt(opt);
+        }
+      } else if (child.tagName === "OPTION") {
+        addOpt(child);
+      }
+    }
+    if (!items.length) return;
+
+    const host = anchor.closest(".monaco-workbench") || doc.body || doc.documentElement;
+    menu.style.minWidth = Math.max(rect.width, 110) + "px";
+    menu.style.maxWidth = Math.min(420, Math.max(220, (doc.defaultView?.innerWidth || 800) - 16)) + "px";
+    host.appendChild(menu);
+
+    const viewW = doc.defaultView?.innerWidth || 800;
+    const viewH = doc.defaultView?.innerHeight || 600;
+    const menuW = menu.offsetWidth;
+    const menuH = menu.offsetHeight;
+    const left = Math.max(6, Math.min(rect.left, viewW - menuW - 6));
+    const top = (rect.bottom + 4 + menuH > viewH && rect.top - 4 - menuH > 6)
+      ? rect.top - 4 - menuH
+      : Math.min(rect.bottom + 4, Math.max(6, viewH - menuH - 6));
+    menu.style.left = left + "px";
+    menu.style.top = top + "px";
+
+    activeMenu = menu;
+    activeSelect = select;
+    activeAnchor = anchor;
+    activeItems = items;
+    select.classList.add("oc-ts-open");
+    if (anchor !== select) anchor.style.borderColor = "var(--vscode-focusBorder)";
+    const selIdx = items.findIndex((x) => x.opt.selected || x.opt.value === select.value);
+    if (selIdx >= 0) setActiveIdx(selIdx);
+
+    doc.addEventListener("mousedown", onOutsideMouseDown, true);
+    doc.addEventListener("keydown", onMenuKeyDown, true);
+    doc.addEventListener("scroll", onOutsideScroll, true);
+    doc.defaultView?.addEventListener("blur", closeMenu);
+    doc.defaultView?.addEventListener("resize", closeMenu);
+  };
+
+  doc.addEventListener("mousedown", (ev) => {
+    if (ev.button !== 0) return;
+    const target = ev.target;
+    if (!isEligible(target)) return;
+    if (target.dataset && target.dataset.ocThemedAnchor === "1") return;
+    ev.preventDefault();
+    target.focus();
+    openMenu(target, target);
+  }, true);
+
+  doc.addEventListener("keydown", (ev) => {
+    if (activeMenu) return;
+    const target = ev.target;
+    if (!isEligible(target)) return;
+    if (target.dataset && target.dataset.ocThemedAnchor === "1") return;
+    if (ev.key === " " || ev.key === "Enter" || (ev.altKey && ev.key === "ArrowDown")) {
+      ev.preventDefault();
+      openMenu(target, target);
+    }
+  }, true);
+
+  if (typeof globalThis !== "undefined") {
+    globalThis.__ocOpenThemedSelect = openMenu;
+  }
+})(typeof document !== "undefined" ? document : void 0);
 </script>
 </body>
 </html>`;
