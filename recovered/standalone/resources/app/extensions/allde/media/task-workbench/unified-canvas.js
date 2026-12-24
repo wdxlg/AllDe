@@ -3,15 +3,14 @@
 
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const NODE_W = 224;
-  const NODE_H = 146;
+  const NODE_H = 90;
   const COMPACT_NODE_H = 62;
-  const TITLE_H = 28;
+  const TITLE_H = 30;
   const NODE_R = 4;
-  const SLOT1 = 43;
-  const SLOT2 = 65;
-  const WID1 = 80;
-  const WID2 = 102;
-  const MORE_Y = 126;
+  const SLOT1 = 47;
+  const SLOT2 = 72;
+  const WID1 = 37;
+  const WID2 = 62;
   const PORT_R = 5;
   const GRID = 22;
   const COL_GAP = 120;
@@ -62,8 +61,8 @@
     xhigh: '很高', max: '最高', disabled: '关闭思考'
   };
   const OUT_PORTS = [
-    { out: 'artifact', label: '产物', y: WID1 + 9 },
-    { out: 'conclusion', label: '结论', y: WID2 + 9 }
+    { out: 'artifact', label: '产物', y: 58 },
+    { out: 'conclusion', label: '结论', y: 82 }
   ];
   const CUSTOM_KEYS = [
     'personaId', 'goal', 'backstory', 'tools', 'writeScope', 'confirm',
@@ -172,7 +171,7 @@
     }
     if (side === 'out') return { x: pos.x + NODE_W, y: pos.y + SLOT1 };
     if (side === 'in') return { x: pos.x, y: pos.y + SLOT1 };
-    const s2 = pos.h && pos.h < 90 ? 53 : SLOT2;
+    const s2 = pos.h && pos.h < 76 ? 50 : SLOT2;
     if (side === 'left') return { x: pos.x, y: pos.y + s2 };
     return { x: pos.x + NODE_W, y: pos.y + s2 };
   }
@@ -232,21 +231,14 @@
       statusTip = '',
       cardTip = '',
       spaceDown = () => false,
-      enabled = true,
-      canToggleEnabled = true,
-      enabledTip = '',
-      onToggleEnabled = null,
       allowSubagents = false,
-      showSubagentToggle = true,
-      canToggleSubagents = true,
-      subagentTip = '',
-      onToggleSubagents = null,
+      readOnly = false,
       primaryWidget = null,
       modelWidget = null,
       customized = false,
       moreOpen = false,
       showMore = true,
-      moreTip = '目标 / 背景、工具与权限、模型参数',
+      moreTip = '成员设置（启用、模型配置、子代理、人设、提示词、只读）',
       onOpenMore = null,
       ports = null,
       outPorts = null,
@@ -310,7 +302,10 @@
       g.append(ic, it);
     }
 
-    const rightReserve = allowSubagents ? 28 : 12;
+    const hasMoreBtn = !compact && showMore && typeof onOpenMore === 'function';
+    let rightCursor = NODE_W - 8;
+    if (hasMoreBtn) rightCursor -= 24;
+    const rightReserve = NODE_W - rightCursor + (allowSubagents ? 16 : 4);
     const stateReserve = statusText ? Math.min(64, statusText.length * 11 + 6) : 0;
     const nameX = 46;
     const nameEl = svg('text', { x: nameX, y: TITLE_H / 2 + 4.5, class: 'tc-node-name' });
@@ -335,7 +330,7 @@
 
     if (allowSubagents) {
       const badge = svg('text', {
-        x: NODE_W - 12,
+        x: rightCursor - 2,
         y: TITLE_H / 2 + 4.5,
         class: 'tc-node-badge',
         'text-anchor': 'end'
@@ -345,6 +340,30 @@
       bt.textContent = '可创建子代理';
       badge.append(bt);
       g.append(badge);
+    }
+
+    if (hasMoreBtn) {
+      const mg = svg('g', {
+        class: 'tc-wmore' + (customized ? ' set' : '') + (moreOpen ? ' open' : '') + (readOnly ? ' ro' : ''),
+        transform: `translate(${NODE_W - 28},${(TITLE_H - 20) / 2})`,
+        'data-w': 'more',
+        role: 'button',
+        'aria-label': '成员设置'
+      });
+      mg.append(
+        svg('rect', { width: 22, height: 20, rx: 4, class: 'tc-wmore-box' }),
+        svg('circle', { cx: 6.5, cy: 10, r: 1.25, class: 'tc-wmore-ico' }),
+        svg('circle', { cx: 11, cy: 10, r: 1.25, class: 'tc-wmore-ico' }),
+        svg('circle', { cx: 15.5, cy: 10, r: 1.25, class: 'tc-wmore-ico' })
+      );
+      if (customized) mg.append(svg('circle', { cx: 18.5, cy: 4, r: 2.2, class: 'tc-wmore-dot' }));
+      const mtt = svg('title');
+      mtt.textContent = moreTip;
+      mg.append(mtt);
+      mg.addEventListener('pointerdown', ev => { if (ev.button === 0 && !spaceDown()) ev.stopPropagation(); });
+      mg.addEventListener('click', ev => { ev.stopPropagation(); onOpenMore(mg, ev); });
+      mg.addEventListener('dblclick', ev => ev.stopPropagation());
+      g.append(mg);
     }
 
     const titleHit = svg('rect', {
@@ -366,73 +385,6 @@
         g.append(desc);
       }
     } else {
-      const addSlotLabel = (sx, sy, txt, anchor) => {
-        const s = svg('text', { x: sx, y: sy + 4, class: 'tc-slot-label', 'text-anchor': anchor });
-        s.textContent = txt;
-        g.append(s);
-      };
-      addSlotLabel(14, SLOT1, '上级', 'start');
-      addSlotLabel(NODE_W - 14, SLOT1, '下级', 'end');
-      addSlotLabel(14, SLOT2, '协作', 'start');
-      addSlotLabel(NODE_W - 14, SLOT2, '协作', 'end');
-
-      const addToggle = (ty, kind, label, on, canToggle, tipText, handler) => {
-        const tw = 64;
-        const tg = svg('g', {
-          class: 'tc-wtoggle' + (on ? ' on' : '') + (canToggle ? '' : ' disabled'),
-          transform: `translate(${(NODE_W - tw) / 2},${ty - 8})`,
-          'data-w': kind,
-          role: 'switch',
-          'aria-checked': String(!!on)
-        });
-        tg.append(
-          svg('rect', { width: tw, height: 16, rx: 8, class: 'tc-wtoggle-box' }),
-          svg('circle', { cx: on ? tw - 9 : 9, cy: 8, r: 4.5, class: 'tc-wtoggle-knob' })
-        );
-        const tx = svg('text', {
-          x: on ? tw / 2 - 4 : tw / 2 + 4,
-          y: 11.5,
-          'text-anchor': 'middle',
-          class: 'tc-wtoggle-text'
-        });
-        tx.textContent = label;
-        tg.append(tx);
-        if (tipText) {
-          const tt = svg('title');
-          tt.textContent = tipText;
-          tg.append(tt);
-        }
-        if (canToggle && handler) {
-          tg.addEventListener('pointerdown', ev => { if (ev.button === 0 && !spaceDown()) ev.stopPropagation(); });
-          tg.addEventListener('click', ev => { ev.stopPropagation(); handler(); });
-          tg.addEventListener('dblclick', ev => ev.stopPropagation());
-        }
-        g.append(tg);
-      };
-
-      if (onToggleEnabled !== false) {
-        addToggle(
-          SLOT1,
-          'enabled',
-          enabled ? '启用' : '停用',
-          enabled,
-          canToggleEnabled && typeof onToggleEnabled === 'function',
-          enabledTip || (enabled ? '已启用：点击停用/跳过' : '已停用：点击恢复启用'),
-          onToggleEnabled
-        );
-      }
-      if (showSubagentToggle) {
-        addToggle(
-          SLOT2,
-          'sub',
-          '子代理',
-          allowSubagents,
-          canToggleSubagents && typeof onToggleSubagents === 'function',
-          subagentTip || (allowSubagents ? '允许创建子代理：点击关闭' : '未开启子代理：点击允许'),
-          onToggleSubagents
-        );
-      }
-
       const addWidget = (wy, wSpec, wKind) => {
         if (!wSpec) return;
         const editable = !!wSpec.editable && typeof wSpec.onClick === 'function';
@@ -441,20 +393,20 @@
           transform: `translate(10,${wy})`,
           'data-w': wKind
         });
-        w.append(svg('rect', { width: NODE_W - 20, height: 18, rx: 4, class: 'tc-widget-box' }));
-        const l = svg('text', { x: 10, y: 12.5, class: 'tc-widget-label' });
+        w.append(svg('rect', { width: NODE_W - 20, height: 20, rx: 4, class: 'tc-widget-box' }));
+        const l = svg('text', { x: 9, y: 13.5, class: 'tc-widget-label' });
         l.textContent = wSpec.label || '';
         const v = svg('text', {
-          x: NODE_W - (editable ? 42 : 30),
-          y: 12.5,
+          x: NODE_W - (editable ? 40 : 28),
+          y: 13.5,
           class: 'tc-widget-value',
           'text-anchor': 'end'
         });
-        v.textContent = fitText(wSpec.value || '', NODE_W - 20 - (editable ? 70 : 58), 11);
+        v.textContent = fitText(wSpec.value || '', NODE_W - 20 - (editable ? 68 : 56), 11);
         w.append(l, v);
         if (editable) {
           w.append(svg('path', {
-            d: `M${NODE_W - 36},7.5 l3.5,3.5 l3.5,-3.5`,
+            d: `M${NODE_W - 34},8.5 l3.5,3.5 l3.5,-3.5`,
             class: 'tc-widget-chev'
           }));
         }
@@ -473,27 +425,6 @@
 
       addWidget(WID1, primaryWidget, 'role');
       addWidget(WID2, modelWidget, 'model');
-
-      if (showMore && typeof onOpenMore === 'function') {
-        const mw = 64;
-        const mg = svg('g', {
-          class: 'tc-wmore' + (customized ? ' set' : '') + (moreOpen ? ' open' : ''),
-          transform: `translate(${(NODE_W - mw) / 2},${MORE_Y})`,
-          'data-w': 'more',
-          role: 'button',
-          'aria-label': '更多设置'
-        });
-        mg.append(svg('rect', { width: mw, height: 16, rx: 8, class: 'tc-wmore-box' }));
-        const mtx = svg('text', { x: mw / 2, y: 11.5, 'text-anchor': 'middle', class: 'tc-wmore-text' });
-        mtx.textContent = (customized ? '● ' : '') + '更多 ▾';
-        const mtt = svg('title');
-        mtt.textContent = moreTip;
-        mg.append(mtx, mtt);
-        mg.addEventListener('pointerdown', ev => { if (ev.button === 0 && !spaceDown()) ev.stopPropagation(); });
-        mg.addEventListener('click', ev => { ev.stopPropagation(); onOpenMore(mg, ev); });
-        mg.addEventListener('dblclick', ev => ev.stopPropagation());
-        g.append(mg);
-      }
     }
 
     // 主关系端口（紧凑模式下仅保留左入 / 右出依赖口，去掉冗余协作口与菱形口）
@@ -734,47 +665,18 @@
   }
 
   /**
-   * 创建共享的「个人设定 + 工具与权限 + 模型参数」表单。
+   * 创建共享的精简节点设置表单（与新版成员内部设置保持一致：人设、职责与提示词、模型思考配置、仅只读模式）。
    */
   function createCustomEditor(node, {
-    catalog,
     personaLibrary = [],
     defaultPersonaLabel = '跟随默认人设',
     effectiveModel = null,
     showReadOnly = false,
     readOnlyLockedReason = '',
-    showMaxParallel = false,
-    onPickModel = null,
     onModelConfig = null,
     onError = null
   } = {}) {
-    const cat = catalog || {
-      tools: [
-        { id: 'read', label: '读取文件', hint: 'read_files、search_files、find_files、list_directory、lsp' },
-        { id: 'write', label: '写入文件', hint: 'apply_patch' },
-        { id: 'command', label: '运行命令', hint: 'run_command' },
-        { id: 'browser', label: '浏览器 / 屏幕查看', hint: 'see_now 与内置浏览器' },
-        { id: 'desktop', label: '桌面控制', hint: 'desktop_* 工具' }
-      ],
-      mcpServers: [],
-      confirm: [
-        { id: 'command', label: '运行命令' },
-        { id: 'delete', label: '删除文件' },
-        { id: 'write', label: '任何文件写入' },
-        { id: 'mcp', label: '调用 MCP 工具' }
-      ],
-      efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'disabled']
-    };
-
     const root = el('div', null, 'tc-cust');
-    const sec = (title, key, openDefault) => {
-      const d = el('details', null, 'tc-more tc-cust-sec');
-      d.dataset.sec = key;
-      d.open = openDefault !== false;
-      d.append(el('summary', title));
-      root.append(d);
-      return d;
-    };
     const field = (parent, label, input, key) => {
       const l = el('label', null, 'tc-field');
       l.append(el('span', label), input);
@@ -790,71 +692,25 @@
       t.spellcheck = false;
       return t;
     };
-    const checks = (parent, title, key) => {
-      const box = el('div', null, 'tc-cust-checks');
-      box.dataset.k = key;
-      parent.append(el('div', title, 'tc-cust-h'), box);
-      return box;
-    };
-    const check = (parent, id, label, on, title) => {
-      const l = el('label', null, 'tc-check');
-      const c = el('input');
-      c.type = 'checkbox';
-      c.value = id;
-      c.checked = !!on;
-      l.append(c, el('span', label));
-      if (title) l.title = title;
-      parent.append(l);
-      return c;
-    };
 
-    const s1 = sec('个人设定', 'prompt', Boolean(node?.personaId || node?.goal || node?.backstory));
     const pSel = el('select');
     pSel.append(new Option(defaultPersonaLabel, ''), new Option('无（不加人设）', '__none__'));
     for (const p of personaLibrary) pSel.append(new Option(p.name, p.id));
     pSel.value = node?.personaId === '__none__'
       ? '__none__'
       : personaLibrary.some(p => p.id === node?.personaId) ? node.personaId : '';
-    field(s1, '人设', pSel, 'personaId');
-    const goal = field(s1, '目标', area('交付物与验收标准', node?.goal), 'goal');
-    const back = field(s1, '背景 / 专长', area('技术栈、风格、禁忌', node?.backstory), 'backstory');
+    field(root, '人设', pSel, 'personaId');
 
-    const curAllowedTools = nodeAllowedTools(node);
-    const s2 = sec('工具与权限', 'tools', Boolean(showReadOnly || curAllowedTools || node?.writeScope || node?.confirm));
-    let roBox = null;
-    if (showReadOnly) {
-      roBox = check(s2, 'readonly', '只读节点（禁止修改文件或运行写操作命令）', Boolean(node?.readOnly || readOnlyLockedReason), readOnlyLockedReason || '仅允许读取分析与提问');
-      if (readOnlyLockedReason) roBox.disabled = true;
-    }
-    const restricted = Array.isArray(curAllowedTools);
-    const tl = checks(s2, '可用工具', 'tools');
-    const toolBoxes = [];
-    for (const t of cat.tools) {
-      const defaultOn = t.id !== 'desktop';
-      toolBoxes.push(check(tl, t.id, t.label, restricted ? curAllowedTools.includes(t.id) : defaultOn, t.hint));
-    }
-    const servers = [...(cat.mcpServers || []).map(x => x.id)];
-    if (restricted) {
-      for (const t of curAllowedTools) {
-        if (t.startsWith('mcp:') && !servers.includes(t.slice(4))) servers.push(t.slice(4));
-      }
-    }
-    for (const sid of servers) {
-      toolBoxes.push(check(tl, 'mcp:' + sid, 'MCP · ' + sid, restricted && curAllowedTools.includes('mcp:' + sid), '允许调用该 MCP 服务器工具'));
-    }
-    const scope = field(s2, '可写范围（每行一个相对路径，留空为整个项目）', area('例如：src/\ndocs/', (node?.writeScope || []).join('\n'), 2), 'writeScope');
-    const cl = checks(s2, '需要我确认', 'confirm');
-    const confBoxes = (cat.confirm || []).map(c => check(cl, c.id, c.label, (node?.confirm || []).includes(c.id)));
+    const mergedPrompt = [node?.goal, node?.backstory].map(s => String(s || '').trim()).filter(Boolean).join('\n\n');
+    const back = field(root, '职责与提示词', area('补充职责边界、技术偏好、验收标准或注意事项', mergedPrompt, 4), 'backstory');
 
-    const s3 = sec('模型参数', 'model', true);
     let mcfg = { ...(node?.modelConfig || (node?.reasoningEffort ? { reasoningEffort: node.reasoningEffort } : {})) };
     let mcfgSummary = typeof node?.modelConfigSummary === 'string' ? node.modelConfigSummary : '';
-    let fallbackRef = node?.fallbackModel || null;
     const curModelRef = effectiveModel || node?.model || null;
 
     const cfgBtn = el('button', '默认', 'tc-mpick-btn');
     cfgBtn.type = 'button';
-    const cfgRow = field(s3, '思考与额外配置', cfgBtn, 'modelConfig').closest('.tc-field');
+    const cfgRow = field(root, '思考与额外配置', cfgBtn, 'modelConfig').closest('.tc-field');
     const paintCfg = info => {
       if (!info || info.visible === false) {
         if (cfgRow) cfgRow.style.display = 'none';
@@ -887,80 +743,44 @@
       cfgRow.style.display = 'none';
     }
 
-    const fbBtn = el('button', fallbackRef ? (fallbackRef.name || fallbackRef.id) : '无（不设后备模型）', 'tc-mpick-btn');
-    fbBtn.type = 'button';
-    const fbRow = field(s3, '后备模型', fbBtn, 'fallbackModel').closest('.tc-field');
-    if (typeof onPickModel === 'function') {
-      fbBtn.onclick = async ev => {
-        ev.preventDefault();
-        try {
-          const r = await onPickModel(fbBtn, {
-            current: fallbackRef || undefined,
-            title: '选择后备模型',
-            extras: [{ key: 'none', label: '无', description: '不设后备模型' }],
-            extraSelected: fallbackRef ? undefined : 'none'
-          });
-          if (!r || !fbBtn.isConnected) return;
-          if (r.extra === 'none') fallbackRef = null;
-          else if (r.vendor && r.id) fallbackRef = { vendor: r.vendor, id: r.id, name: r.name || r.id };
-          fbBtn.textContent = fallbackRef ? (fallbackRef.name || fallbackRef.id) : '无（不设后备模型）';
-        } catch (err) {
-          onError?.(String(err?.message || err));
-        }
-      };
-    } else if (fbRow) {
-      fbRow.style.display = 'none';
-    }
-
-    let parInput = null;
-    if (showMaxParallel) {
-      parInput = el('input');
-      parInput.type = 'number';
-      parInput.min = '1';
-      parInput.step = '1';
-      parInput.placeholder = '不限';
-      parInput.value = node?.maxParallel ?? '';
-      field(s3, '并行上限（节点数）', parInput, 'maxParallel');
-    }
+    const curAllowedTools = nodeAllowedTools(node);
+    const initRo = Boolean(node?.readOnly || readOnlyLockedReason || (Array.isArray(curAllowedTools) && !curAllowedTools.includes('write') && !curAllowedTools.includes('command')));
+    const roLabel = el('label', null, 'tc-check tc-readonly-row');
+    const roCopy = el('span', null, 'tc-readonly-copy');
+    roCopy.append(
+      el('strong', '仅只读模式'),
+      el('small', readOnlyLockedReason || '仅允许阅读代码、分析与规划，禁止修改文件或运行终端命令')
+    );
+    const roBox = el('input', null, 'wk-switch');
+    roBox.type = 'checkbox';
+    roBox.setAttribute('role', 'switch');
+    roBox.checked = initRo;
+    if (readOnlyLockedReason) roBox.disabled = true;
+    roLabel.append(roCopy, roBox);
+    root.append(roLabel);
 
     return {
       root,
       read() {
-        let mp = null;
-        if (parInput) {
-          mp = parInput.value.trim() === '' ? null : Number(parInput.value);
-          if (mp !== null && !(Number.isSafeInteger(mp) && mp >= 1)) {
-            throw new Error('并行上限必须是 ≥1 的整数；留空表示不限。');
-          }
-        }
-        const checkedTools = toolBoxes.filter(b => b.checked).map(b => b.value);
-        const defaultToolIds = cat.tools.filter(x => x.id !== 'desktop').map(x => x.id);
-        const isDefaultTools = defaultToolIds.every(id => checkedTools.includes(id))
-          && !checkedTools.includes('desktop')
-          && !checkedTools.some(v => v.startsWith('mcp:'))
-          && checkedTools.length === defaultToolIds.length;
-        const tools = isDefaultTools ? null : checkedTools;
-        const ws = scope.value.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
-        const conf = confBoxes.filter(b => b.checked).map(b => b.value);
+        const ro = roBox.checked;
         const mc = mcfg && typeof mcfg === 'object'
           ? Object.fromEntries(Object.entries(mcfg).filter(([k, v]) => k && v !== '' && v != null))
           : {};
         const out = {
           personaId: pSel.value || null,
-          goal: goal.value.trim() || null,
+          goal: null,
           backstory: back.value.trim() || null,
-          tools,
-          writeScope: ws.length ? ws : null,
-          confirm: conf.length ? conf : null,
+          tools: ro ? ['read', 'browser'] : null,
+          writeScope: null,
+          confirm: null,
           reasoningEffort: null,
           temperature: null,
           maxOutputTokens: null,
-          fallbackModel: fallbackRef ? { vendor: fallbackRef.vendor, id: fallbackRef.id } : null,
+          fallbackModel: null,
           modelConfig: Object.keys(mc).length ? mc : null,
           modelConfigSummary: Object.keys(mc).length ? (mcfgSummary || null) : null
         };
-        if (parInput) out.maxParallel = mp;
-        if (roBox) out.readOnly = roBox.checked;
+        if (showReadOnly) out.readOnly = ro;
         return out;
       }
     };

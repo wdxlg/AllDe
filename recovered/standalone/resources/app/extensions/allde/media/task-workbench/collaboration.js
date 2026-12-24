@@ -6,10 +6,10 @@
   const panelKey=typeof window.__ALLDE_BOOT__?.panelKey==='string'&&window.__ALLDE_BOOT__.panelKey?window.__ALLDE_BOOT__.panelKey:'allde.collaboration';
   /* collab-restyle-20261125: 原生 Chat / 侧栏风格样式表（与 automation.css 同目录），追加在 automation.css 之后；加载完成前先不显示，避免旧样式闪一下 */
   (()=>{try{if(document.getElementById('oc-native-css')){document.body.classList.add('oc-rd');return;}const base=document.querySelector('link[rel="stylesheet"][href*="automation.css"]');if(!base)return;const l=document.createElement('link');l.id='oc-native-css';l.rel='stylesheet';l.href=base.href.replace(/automation\.css(?=$|[?#])/,'collaboration-native.css');const n=document.querySelector('script[nonce]')?.nonce;if(n)l.nonce=n;const de=document.documentElement;/* collab-redesign-20261125: 新版布局（标题栏分段标签、居中对话列、任务卡等）只在样式表加载后生效 */document.body.classList.add('oc-rd');de.style.visibility='hidden';const show=()=>{de.style.visibility='';};l.onload=show;l.onerror=show;setTimeout(show,1000);document.head.append(l);}catch{}})();
-  const NODE_W=224,NODE_H=146,GAP_X=44,GAP_Y=90,PAD=40,TOP=84,PILL_H=24,PILL_GAP=6,TITLE_H=28,SLOT1=43,SLOT2=65,WID1=80,WID2=102,COL_GAP=120,ROW_GAP=36;
-  // member-custom：成员的个人设定 / 工具与权限 / 模型参数（都可选，空 = 原来的行为）
-  const CUSTOM_KEYS=['personaId','goal','backstory','tools','writeScope','confirm','reasoningEffort','temperature','maxOutputTokens','fallbackModel','maxParallel','modelConfig','modelConfigSummary'],MORE_Y=126;
-  const customOf=m=>Object.fromEntries(CUSTOM_KEYS.map(k=>[k,m?.[k]??null])),customized=m=>CUSTOM_KEYS.some(k=>m?.[k]!=null);
+  const NODE_W=224,NODE_H=90,GAP_X=44,GAP_Y=76,PAD=40,TOP=84,PILL_H=24,PILL_GAP=6,TITLE_H=30,SLOT1=47,SLOT2=72,WID1=37,WID2=62,COL_GAP=120,ROW_GAP=36;
+  // member-custom：与成员页统一的轻量配置项（人设 / 职责与提示词 / 只读模式 / 模型额外配置）
+  const CUSTOM_KEYS=['personaId','goal','backstory','tools','modelConfig','modelConfigSummary'];
+  const customOf=m=>Object.fromEntries(CUSTOM_KEYS.map(k=>[k,m?.[k]??null])),customized=m=>Boolean(m?.personaId||String(m?.goal||'').trim()||String(m?.backstory||'').trim()||isMemberReadOnly(m)||(m?.modelConfig&&Object.keys(m.modelConfig).length));
   const stateLabels={queued:'待开始',running:'进行中',blocked:'受阻',review:'待验收',completed:'已完成',cancelled:'已取消'};
   const subLabels={queued:'排队',running:'工作中',idle:'空闲',error:'出错'};
   const PALETTE=['#4f8cff','#22b8a6','#f0a030','#e0607e','#9b7bf2','#4cbb5e','#e07a3c','#3fa7d6'];
@@ -249,7 +249,8 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       const modelText=m.kind==='chat'?'AllDe Chat（跟随 Chat 的模型和记忆）':m.kind==='mcp'?(m.temporary?'临时 · 外部 MCP':'外部 MCP'):m.model?(modelName(m.model)+(m.modelConfigSummary?' · '+m.modelConfigSummary:'')):'未选模型';
       const nInst=nodeKeysOf(m.memberId).length;
       const cardTip=`${m.name}\n${roleName(m.roleId)} · ${modelText}`+(nInst>1?`\n画布上有 ${nInst} 个「${m.name}」节点：各自独立连线；改名字/岗位/模型/启用会同步到每一个，删除只删这一个`:'');
-      const stTxt=m.enabled&&(speaking||working||queued)?(speaking?'发言中':working?'执行任务':'排队中'):'';
+      const ro=isMemberReadOnly(m);
+      const stTxt=!m.enabled?'已停用':(speaking?'发言中':working?'执行任务':queued?'排队中':ro?'只读':'');
       const tone=!m.enabled?'idle':speaking?'done':working?'running':queued?'queued':'idle';
       const rows=portRows(m.id);
       const g=UC.renderNode({
@@ -271,18 +272,11 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
         working,
         tone,
         statusText:stTxt,
-        statusTip:speaking?'正在发言':working?'正在执行任务':queued?'任务排队中':m.enabled?'空闲':'已停用',
+        statusTip:speaking?'正在发言':working?'正在执行任务':queued?'任务排队中':!m.enabled?'已停用':ro?'仅只读模式':'空闲',
         cardTip,
         spaceDown:()=>spaceDown,
-        enabled:!!m.enabled,
-        canToggleEnabled:editable,
-        enabledTip:m.enabled?'已启用：点一下停用（停用后不接群聊、不派工）':'已停用：点一下启用',
-        onToggleEnabled:editable?()=>saveMemberRec(m.id,{enabled:!m.enabled},m.enabled?'停用成员':'启用成员'):false,
-        allowSubagents:allow,
-        showSubagentToggle:editable&&m.kind==='api',
-        canToggleSubagents:editable&&m.kind==='api',
-        subagentTip:allow?'可以创建子代理：点一下关闭':'不能创建子代理：点一下允许',
-        onToggleSubagents:()=>saveSubRec(m.id,!allow),
+        allowSubagents:editable&&m.kind==='api'&&allow,
+        subagentTip:allow?'已允许使用子代理':'',
         primaryWidget:{
           label:'岗位',
           value:roleName(m.roleId),
@@ -569,101 +563,166 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     try{const before=await putMember(id,patch);record(label,()=>putMember(id,before),()=>putMember(id,patch));}catch{}}
   async function putSub(id,allow){id=baseOf(id);const st=team().settings?.[id]||{},old=st.allowSubagents===true,nextOpts=normalizeSubOptsFront({...(st.subagentOptions||{}),enabled:allow},allow);await act('teamMemberSettings',{memberId:id,allowSubagents:allow,maxSubagents:nextOpts.maxActive,subagentOptions:nextOpts});if(data.team){data.team.settings={...(data.team.settings||{}),[id]:{...st,allowSubagents:allow,maxSubagents:nextOpts.maxActive,subagentOptions:nextOpts}};}if(editing?.id===id){editorSubOpts=nextOpts;paintEditorSubBtn();}drawCanvas();drawMembers();return old;}
   async function saveSubRec(id,allow){id=baseOf(id);try{const old=await putSub(id,allow);record(allow?'允许子代理':'关闭子代理',()=>putSub(id,old),()=>putSub(id,allow));}catch{}}
-  // ---------- member-custom：画布节点「更多」浮动面板（保存走 saveEmployee）----------
+  // ---------- member-custom：画布节点设置浮动面板（与成员页内部设置统一）----------
   const EFFORT_LABEL={minimal:'极低',low:'低',medium:'中',high:'高',xhigh:'很高',max:'最高',disabled:'关闭思考'};
-  const mcat=()=>data?.memberCatalog||{tools:[{id:'read',label:'读取文件'},{id:'write',label:'写入文件'},{id:'command',label:'运行命令'},{id:'browser',label:'浏览器 / 屏幕查看'}],mcpServers:[],confirm:[{id:'command',label:'运行命令'},{id:'delete',label:'删除文件'},{id:'write',label:'任何文件写入'},{id:'mcp',label:'调用 MCP 工具'}],efforts:['minimal','low','medium','high','xhigh','max','disabled']};
   function isMemberReadOnly(m){return Array.isArray(m?.tools)&&!m.tools.includes('write')&&!m.tools.includes('command');}
-  function customEditor(m,opts={}){
-    const root=el('div',null,'tc-cust'),cat=mcat();
-    const sec=(title,key)=>{const d=el('details',null,'tc-more tc-cust-sec');d.dataset.sec=key;d.open=opts.open!==false;const s=el('summary',title);d.append(s);root.append(d);return d;};
-    const field=(parent,label,input,key)=>{const l=el('label',null,'tc-field');l.append(el('span',label),input);input.dataset.k=key;parent.append(l);return input;};
-    const area=(ph,val,rows)=>{const t=el('textarea');t.rows=rows||3;t.placeholder=ph;t.value=val||'';t.spellcheck=false;return t;};
-    const checks=(parent,title,key)=>{const box=el('div',null,'tc-cust-checks');box.dataset.k=key;parent.append(el('div',title,'tc-cust-h'),box);return box;};
-    const check=(parent,id,label,on,title)=>{const l=el('label',null,'tc-check');const c=el('input');c.type='checkbox';c.value=id;c.checked=!!on;l.append(c,el('span',label));if(title)l.title=title;parent.append(l);return c;};
-    const s1=sec('个人设定','prompt');
-    const pSel=el('select');pSel.append(new Option('跟随协作默认',''),new Option('无（不加人设）','__none__'));for(const p of (data?.personaLibrary||[]))pSel.append(new Option(p.name,p.id));pSel.value=m?.personaId==='__none__'?'__none__':(data?.personaLibrary||[]).some(p=>p.id===m?.personaId)?m.personaId:'';field(s1,'人设',pSel,'personaId');
-    const mergedPrompt=[m?.goal,m?.backstory].map(s=>String(s||'').trim()).filter(Boolean).join('\n\n');
-    const back=field(s1,'职责与提示词',area('补充职责边界、技术偏好或验收标准',mergedPrompt,3),'backstory');
-    const s2=sec('工具与权限','tools');
-    const restricted=Array.isArray(m?.tools),tl=checks(s2,'可用工具','tools'),toolBoxes=[];
-    for(const t of cat.tools)toolBoxes.push(check(tl,t.id,t.label,restricted?m.tools.includes(t.id):true,t.hint));
-    const servers=[...(cat.mcpServers||[]).map(x=>x.id)];if(restricted)for(const t of m.tools)if(t.startsWith('mcp:')&&!servers.includes(t.slice(4)))servers.push(t.slice(4));
-    for(const id of servers)toolBoxes.push(check(tl,'mcp:'+id,'MCP · '+id,restricted&&m.tools.includes('mcp:'+id),'该 MCP 服务器的工具'));
-    const cl=checks(s2,'需要我确认','confirm'),confBoxes=cat.confirm.map(c=>check(cl,c.id,c.label,(m?.confirm||[]).includes(c.id)));
-    const scope=field(s2,'可写范围（留空为整个项目）',area('整个项目',(m?.writeScope||[]).join('\n'),2),'writeScope');
-    const s3=sec('模型参数','model');
-    let mcfg={...(m?.modelConfig||(m?.reasoningEffort?{reasoningEffort:m.reasoningEffort}:{}))},mcfgSummary=typeof m?.modelConfigSummary==='string'?m.modelConfigSummary:'',curModelRef=m?.model||null,cfgSeq=0;
-    const num=(min,max,step,val)=>{const i=el('input');i.type='number';i.min=String(min);if(max!=null)i.max=String(max);i.step=String(step);i.placeholder='默认';i.value=val??'';return i;};
-    const par=field(s3,'并行上限（节点数）',num(1,null,1,m?.maxParallel),'maxParallel');par.placeholder='不限';
-    const parRow=par?.closest?.('.tc-field');
-    const dyn=el('div',null,'tc-mparams');s3.append(dyn);
-    const cfgBtn=el('button',null,'tc-mpick-btn');cfgBtn.type='button';
-    const cfgRow=field(dyn,'思考与额外配置',cfgBtn,'modelConfig')?.closest?.('.tc-field')||dyn;
-    const paintCfg=info=>{
-      if(!info||!info.visible){cfgRow.hidden=true;cfgRow.style.display='none';return;}
-      cfgRow.hidden=false;cfgRow.style.display='';
-      cfgBtn.textContent=String(info.summary||info.label||'默认');
-    };
-    cfgBtn.onclick=async e=>{
-      e.preventDefault();
-      if(!curModelRef||!curModelRef.vendor||!curModelRef.id||String(curModelRef.vendor)==='allde-follow-chat'||String(curModelRef.id||'').startsWith('oc-duty:'))return;
-      try{
-        const info=await modelConfigAt(cfgBtn,curModelRef,mcfg,'pick');
-        if(!cfgBtn.isConnected||!info)return;
-        mcfg=info.config&&typeof info.config==='object'?{...info.config}:{};
-        mcfgSummary=Object.keys(mcfg).length?String(info.summary||info.label||''):'';
-        paintCfg(info);
-      }catch(err){notice(String(err?.message||err),true);}
-    };
-    const setModel=(ref,resetCfg=false)=>{
-      const prevKey=curModelRef?`${curModelRef.vendor}/${curModelRef.id}`:'';
-      const nextKey=ref?`${ref.vendor}/${ref.id}`:'';
-      curModelRef=ref||null;
-      if(resetCfg||(prevKey&&nextKey&&prevKey!==nextKey)){mcfg={};mcfgSummary='';}
-      const duty=String(ref?.id||'').startsWith('oc-duty:');
-      if(parRow&&parRow!==s3){parRow.hidden=duty;parRow.style.display=duty?'none':'';}
-      if(duty)par.value='';
-      const seq=++cfgSeq;
-      if(!ref||!ref.vendor||!ref.id||String(ref.vendor)==='allde-follow-chat'||duty){cfgRow.hidden=true;cfgRow.style.display='none';return;}
-      cfgBtn.textContent=mcfgSummary||(mcfg.reasoningEffort?(EFFORT_LABEL[mcfg.reasoningEffort]||mcfg.reasoningEffort):'默认');
-      modelConfigAt(null,ref,mcfg,'inspect').then(info=>{
-        if(seq!==cfgSeq||!cfgBtn.isConnected)return;
-        if(info?.config&&typeof info.config==='object')mcfg={...info.config};
-        if(Object.keys(mCfgKeys(mcfg)).length&&info?.summary)mcfgSummary=String(info.summary);
-        paintCfg(info);
-      }).catch(()=>{});
-    };
-    const mCfgKeys=o=>o&&typeof o==='object'?Object.entries(o).filter(([k,v])=>k&&v!==''&&v!=null):[];
-    setModel(m?.model||null);
-    if(opts.open===false){
-      s1.open=!!(m?.personaId||m?.goal||m?.backstory);
-      s2.open=!!(m?.tools||m?.writeScope||m?.confirm);
-      s3.open=true;
-    }
-    const setKind=kind=>{s3.hidden=kind==='mcp';};
-    setKind(m?.kind||'api');
-    return {root,setKind,setModel,read(){
-      const mp=par.value.trim()===''?null:Number(par.value);if(mp!==null&&!(Number.isSafeInteger(mp)&&mp>=1))throw Error('并行上限必须是 ≥1 的整数；留空表示不限。');
-      const on=toolBoxes.filter(b=>b.checked).map(b=>b.value),tools=cat.tools.every(x=>on.includes(x.id))&&!on.some(v=>v.startsWith('mcp:'))?null:on;
-      const ws=scope.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),conf=confBoxes.filter(b=>b.checked).map(b=>b.value);
-      const mc=Object.fromEntries(mCfgKeys(mcfg));
-      return {personaId:pSel.value||null,goal:null,backstory:back.value.trim()||null,tools,writeScope:ws.length?ws:null,confirm:conf.length?conf:null,reasoningEffort:null,temperature:null,maxOutputTokens:null,fallbackModel:m?.fallbackModel||null,maxParallel:mp,modelConfig:Object.keys(mc).length?mc:null,modelConfigSummary:Object.keys(mc).length?(mcfgSummary||null):null};}};}
   var morePanel=null;
   function closeMorePanel(){if(!morePanel)return;const id=morePanel.id;morePanel.box.remove();morePanel=null;document.querySelector(`#tc-nodes [data-id="${CSS.escape(id)}"] .tc-wmore`)?.classList.remove('open');}
   function placeMorePanel(){if(!morePanel)return;const box=morePanel.box,n=document.querySelector(`#tc-nodes [data-id="${CSS.escape(morePanel.id)}"]`),r=n?n.getBoundingClientRect():{left:80,right:80,top:80},w=box.offsetWidth||340,h=Math.min(560,innerHeight-16);
     let left=r.right+10;if(left+w>innerWidth-8)left=Math.max(8,r.left-w-10);box.style.left=Math.round(left)+'px';box.style.maxHeight=h+'px';box.style.top=Math.round(Math.max(8,Math.min(r.top,innerHeight-8-Math.min(h,box.offsetHeight||h))))+'px';}
   function openMorePanel(id){closeWidgetEdit(true);closeWidgetPop();if(morePanel&&morePanel.id===id){closeMorePanel();return;}closeMorePanel();closeMenus();const m=members().find(x=>x.id===baseOf(id));if(!m||m.temporary)return;
-    const ed=customEditor(m),box=el('div',null,'tc-morepanel tc-wedit');box.dataset.id=id;box.setAttribute('role','dialog');box.setAttribute('aria-label','更多设置');
-    const head=el('div',null,'tc-morepanel-head'),title=el('span','更多设置 · '+m.name,'tc-morepanel-title'),x=el('button','✕','tc-icon-btn');x.type='button';x.title='关闭';x.setAttribute('aria-label','关闭');x.onclick=()=>closeMorePanel();head.append(title,x);
-    const body=el('div',null,'tc-morepanel-body');body.append(ed.root);
+    const box=el('div',null,'tc-morepanel tc-wedit');box.dataset.id=id;box.setAttribute('role','dialog');box.setAttribute('aria-label','成员设置');
+    const head=el('div',null,'tc-morepanel-head'),title=el('span','成员设置 · '+m.name,'tc-morepanel-title'),x=el('button','✕','tc-icon-btn');x.type='button';x.title='关闭';x.setAttribute('aria-label','关闭');x.onclick=()=>closeMorePanel();head.append(title,x);
+    const body=el('div',null,'tc-morepanel-body'),form=el('div',null,'tc-morepanel-form');body.append(form);
+    const mkSwitch=(titleText,subText,checked)=>{
+      const lbl=el('label',null,'tc-morepanel-switch'),txt=el('span',null,'tc-morepanel-switch-text');
+      txt.append(el('span',titleText,'tc-morepanel-switch-title'),el('span',subText,'tc-morepanel-switch-sub'));
+      const inp=el('input');inp.type='checkbox';inp.checked=!!checked;lbl.append(txt,inp);return {lbl,inp};
+    };
+    const enSw=mkSwitch('启用此成员','停用后不参与群聊，也不会被自动派工',m.enabled!==false);
+    form.append(enSw.lbl);
+    // 模型 + 思考/额外配置 + 子代理（与成员页完全一致）
+    let curModelRef=m.model||null,mcfg={...(m.modelConfig||(m.reasoningEffort?{reasoningEffort:m.reasoningEffort}:{}))},mcfgSummary=typeof m.modelConfigSummary==='string'?m.modelConfigSummary:'',cfgSeq=0;
+    const mCfgKeys=o=>o&&typeof o==='object'?Object.entries(o).filter(([k,v])=>k&&v!==''&&v!=null):[];
+    const hasSavedSt=!!(team().settings&&Object.prototype.hasOwnProperty.call(team().settings,m.id));
+    const st0=team().settings?.[m.id]||{};
+    const rawSub=st0.subagentOptions||(hasSavedSt?{maxActive:Number.isSafeInteger(st0.maxSubagents)&&st0.maxSubagents>=0?st0.maxSubagents:0}:(team().draft?.subagents||{}));
+    const initSubEn=hasSavedSt?st0.allowSubagents===true:rawSub.enabled!==false;
+    let subOpts=normalizeSubOptsFront({...rawSub,enabled:initSubEn},initSubEn);
+    const initSubSig=JSON.stringify(subOpts);
+    if(m.kind==='api'){
+      const mField=el('div',null,'tc-field'),bar=el('div',null,'tc-morepanel-bar');
+      mField.append(el('span','模型与子代理'),bar);
+      const mBtn=el('button',null,'tc-mpick-btn');mBtn.type='button';
+      const cfgBtn=el('button',null,'tc-mpick-btn compact');cfgBtn.type='button';cfgBtn.hidden=true;
+      const subBtn=el('button',null,'tc-mpick-btn compact');subBtn.type='button';
+      const paintModel=()=>{
+        const follow=!!curModelRef&&curModelRef.vendor===FOLLOW_CHAT.vendor,hit=curModelRef&&!follow?findModel(curModelRef):null;
+        mBtn.textContent=!curModelRef?'选一个模型':follow?FOLLOW_CHAT.name:hit?(hit.name||hit.id):(curModelRef.name||curModelRef.id);
+        mBtn.title=curModelRef?(follow?FOLLOW_CHAT.name:hit?`${hit.name||hit.id} · ${modelGroup(hit)}`:(curModelRef.name||curModelRef.id)):'选择模型';
+      };
+      const paintCfg=info=>{
+        if(!info||!info.visible){cfgBtn.hidden=true;return;}
+        cfgBtn.hidden=false;
+        cfgBtn.textContent=String(info.summary||info.label||'默认');
+        cfgBtn.title='思考与额外配置：'+cfgBtn.textContent;
+      };
+      const refreshCfg=()=>{
+        const seq=++cfgSeq,ref=curModelRef;
+        const duty=String(ref?.id||'').startsWith('oc-duty:');
+        if(!ref||!ref.vendor||!ref.id||String(ref.vendor)==='allde-follow-chat'||duty){cfgBtn.hidden=true;return;}
+        cfgBtn.textContent=mcfgSummary||(mcfg.reasoningEffort?(EFFORT_LABEL[mcfg.reasoningEffort]||mcfg.reasoningEffort):'默认');
+        modelConfigAt(null,ref,mcfg,'inspect').then(info=>{
+          if(seq!==cfgSeq||!cfgBtn.isConnected)return;
+          if(info?.config&&typeof info.config==='object')mcfg={...info.config};
+          if(mCfgKeys(mcfg).length&&info?.summary)mcfgSummary=String(info.summary);
+          paintCfg(info);
+        }).catch(()=>{});
+      };
+      const paintSub=()=>{
+        subBtn.textContent=subOpts.enabled?'子代理':'子代理 关';
+        subBtn.title=subTooltipText(subOpts,m.name);
+      };
+      mBtn.onclick=e=>{
+        e.stopPropagation();
+        const follow=!!curModelRef&&curModelRef.vendor===FOLLOW_CHAT.vendor;
+        pickModelAt(mBtn,{current:curModelRef&&!follow?curModelRef:undefined,title:'模型',extras:[{key:'follow',label:FOLLOW_CHAT.name,description:'和 Chat 对话框当前选的模型保持一致（Chat 换模型，这位成员跟着换）'}],extraSelected:follow?'follow':undefined}).then(r=>{
+          if(!r||!mBtn.isConnected)return;
+          const next=r.extra==='follow'?JSON.parse(modelValue(FOLLOW_CHAT)):(r.vendor&&r.id?JSON.parse(modelValue(findModel(r)||r)):null);
+          if(!next)return;
+          const prevK=curModelRef?`${curModelRef.vendor}/${curModelRef.id}`:'';
+          const nextK=`${next.vendor}/${next.id}`;
+          curModelRef=next;
+          if(prevK!==nextK){mcfg={};mcfgSummary='';}
+          paintModel();refreshCfg();
+        }).catch(err=>notice(String(err?.message||err),true));
+      };
+      cfgBtn.onclick=async e=>{
+        e.stopPropagation();
+        if(!curModelRef||!curModelRef.vendor||!curModelRef.id||String(curModelRef.vendor)==='allde-follow-chat'||String(curModelRef.id||'').startsWith('oc-duty:'))return;
+        try{
+          const info=await modelConfigAt(cfgBtn,curModelRef,mcfg,'pick');
+          if(!cfgBtn.isConnected||!info)return;
+          mcfg=info.config&&typeof info.config==='object'?{...info.config}:{};
+          mcfgSummary=mCfgKeys(mcfg).length?String(info.summary||info.label||''):'';
+          paintCfg(info);
+        }catch(err){notice(String(err?.message||err),true);}
+      };
+      subBtn.onclick=e=>{
+        e.stopPropagation();
+        if(tcMenuRoot&&subBtn.classList.contains('open')){tcMenuClose();return;}
+        openSubagentMenu(subBtn,{scopeLabel:'当前成员子代理设置',getOptions:()=>subOpts,setOptions:patch=>{subOpts=normalizeSubOptsFront({...subOpts,...patch},subOpts.enabled);paintSub();}});
+      };
+      paintModel();paintSub();refreshCfg();
+      bar.append(mBtn,cfgBtn,subBtn);
+      form.append(mField);
+    }
+    // 职责与提示词 + 人设选择器（与成员页完全一致）
+    let curPersona=m.personaId==='__none__'?'__none__':(data?.personaLibrary||[]).some(p=>p.id===m.personaId)?m.personaId:'';
+    const pField=el('div',null,'tc-field'),pHead=el('div',null,'tc-morepanel-rowhead');
+    const pBtn=el('button',null,'tc-mpick-btn');pBtn.type='button';
+    const paintPersona=()=>{
+      const lib=data?.personaLibrary||[];
+      const name=curPersona==='__none__'?'无':curPersona?(lib.find(p=>p.id===curPersona)?.name||'已指定'):'跟随默认';
+      pBtn.textContent='人设：'+name;
+      pBtn.title=curPersona==='__none__'?'成员独立人设：无（不叠加额外人设）':curPersona?`成员独立人设：${name}`:'成员人设：跟随协作默认人设';
+    };
+    pBtn.onclick=e=>{
+      e.stopPropagation();
+      if(tcMenuRoot&&pBtn.classList.contains('open')){tcMenuClose();return;}
+      const lib=data?.personaLibrary||[];
+      tcMenu(pBtn,[
+        {label:'成员独立人设',disabled:true},'-',
+        {label:'跟随协作默认',checked:!curPersona,run:()=>{curPersona='';paintPersona();}},
+        {label:'无（不加人设）',checked:curPersona==='__none__',run:()=>{curPersona='__none__';paintPersona();}},
+        ...lib.map(p=>({label:p.name,checked:curPersona===p.id,run:()=>{curPersona=p.id;paintPersona();}})),
+        '-',
+        {label:'管理人设…',run:()=>act('teamChatPersona',{channel,manage:true,id:curPersona==='__none__'?'':curPersona}).catch(()=>{})}
+      ],{above:false});
+    };
+    paintPersona();
+    pHead.append(el('span','职责与提示词'),pBtn);
+    const promptInp=el('textarea');promptInp.rows=4;promptInp.spellcheck=false;promptInp.placeholder='补充职责边界、技术偏好或验收标准';
+    promptInp.value=[m.goal,m.backstory].map(s=>String(s||'').trim()).filter(Boolean).join('\n\n');
+    pField.append(pHead,promptInp);
+    form.append(pField);
+    // 仅只读模式（与成员页完全一致）
+    const roSw=mkSwitch('仅只读模式','仅允许读取文件与查看浏览器，禁止修改代码或运行命令',isMemberReadOnly(m));
+    form.append(roSw.lbl);
     const foot=el('div',null,'tc-morepanel-foot'),err=el('span','','tc-morepanel-err'),cancel=el('button','取消','tc-ghost'),save=el('button','保存','tc-primary');cancel.type='button';save.type='button';cancel.onclick=()=>closeMorePanel();
-    save.onclick=async()=>{err.textContent='';let patch;try{patch=ed.read();}catch(e){err.textContent=e.message;return;}const cur=members().find(y=>y.id===baseOf(id));if(!cur){closeMorePanel();return;}
-      if(Object.keys(patch).every(k=>JSON.stringify(cur[k]??null)===JSON.stringify(patch[k]))){closeMorePanel();return;}
-      save.disabled=true;try{const before=await putMember(id,patch);record('更多设置',()=>putMember(id,before),()=>putMember(id,patch));closeMorePanel();}catch(e){err.textContent=e.message;}finally{save.disabled=false;}};
+    if(!standalone){const fullBtn=el('button','完整编辑','tc-ghost');fullBtn.type='button';fullBtn.onclick=()=>{closeMorePanel();editMember(m);};foot.append(fullBtn);}
+    save.onclick=async()=>{
+      err.textContent='';
+      const cur=members().find(y=>y.id===baseOf(id));if(!cur){closeMorePanel();return;}
+      const mc=Object.fromEntries(mCfgKeys(mcfg));
+      const nextTools=roSw.inp.checked?['read','browser']:(isMemberReadOnly(cur)?null:(cur.tools??null));
+      const patch={enabled:enSw.inp.checked,personaId:curPersona||null,goal:null,backstory:promptInp.value.trim()||null,tools:nextTools};
+      if(cur.kind==='api'){
+        patch.model=curModelRef;
+        patch.modelConfig=Object.keys(mc).length?mc:null;
+        patch.modelConfigSummary=Object.keys(mc).length?(mcfgSummary||null):null;
+        patch.reasoningEffort=null;
+      }
+      const memberChanged=Object.keys(patch).some(k=>JSON.stringify(cur[k]??null)!==JSON.stringify(patch[k]??null));
+      const subChanged=cur.kind==='api'&&JSON.stringify(subOpts)!==initSubSig;
+      if(!memberChanged&&!subChanged){closeMorePanel();return;}
+      save.disabled=true;
+      try{
+        if(memberChanged){const before=await putMember(id,patch);record('成员设置',()=>putMember(id,before),()=>putMember(id,patch));}
+        if(subChanged){
+          const baseId=baseOf(id);
+          await act('teamMemberSettings',{memberId:baseId,allowSubagents:subOpts.enabled,maxSubagents:subOpts.maxActive,subagentOptions:subOpts});
+          if(data.team){const oldSt=data.team.settings?.[baseId]||{};data.team.settings={...(data.team.settings||{}),[baseId]:{...oldSt,allowSubagents:subOpts.enabled,maxSubagents:subOpts.maxActive,subagentOptions:subOpts}};}
+          if(editing?.id===baseId){editorSubOpts=subOpts;paintEditorSubBtn();}
+          drawCanvas();drawMembers();
+        }
+        closeMorePanel();
+      }catch(e){err.textContent=e.message;}finally{save.disabled=false;}
+    };
     foot.append(err,el('span',null,'tc-grow'),cancel,save);box.append(head,body,foot);
     for(const t of ['pointerdown','mousedown','click','dblclick','contextmenu','wheel'])box.addEventListener(t,ev=>ev.stopPropagation());
     box.addEventListener('keydown',ev=>{ev.stopPropagation();if(ev.isComposing)return;if(ev.key==='Escape'){ev.preventDefault();closeMorePanel();}else if(ev.key==='Enter'&&(ev.ctrlKey||ev.metaKey)){ev.preventDefault();save.click();}});box.addEventListener('keyup',ev=>ev.stopPropagation());
-    document.body.append(box);morePanel={id,box,editor:ed};placeMorePanel();document.querySelector(`#tc-nodes [data-id="${CSS.escape(id)}"] .tc-wmore`)?.classList.add('open');setTimeout(()=>ed.root.querySelector('textarea')?.focus(),0);}
+    document.body.append(box);morePanel={id,box};placeMorePanel();document.querySelector(`#tc-nodes [data-id="${CSS.escape(id)}"] .tc-wmore`)?.classList.add('open');setTimeout(()=>promptInp.focus(),0);}
   function closeWidgetEdit(commit){const e=wEdit;if(!e)return;wEdit=null;const v=e.input.value.trim();e.box.remove();if(commit&&v&&v!==e.old)saveMemberRec(e.id,{name:v},'改名');}
   function startRename(id){closeWidgetEdit(true);closeWidgetPop();const m=members().find(x=>x.id===baseOf(id)),p=positions(canvasNodes())[id];if(!m||!p||m.temporary)return;
     const box=el('div',null,'tc-wedit tc-wedit-name'),input=el('input');input.type='text';input.value=m.name;input.maxLength=40;input.setAttribute('aria-label','成员名字');input.spellcheck=false;box.append(input);
@@ -737,7 +796,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       {label:'自动排列',run:()=>autoArrange(),disabled:!canvasMembers().length},{label:'适应画布',key:'.',run:fitView},{label:'全选',key:'Ctrl+A',run:()=>{selection=new Set([...canvasNodes().map(m=>m.id),...Object.keys(providersOf())]);selectedEdge=null;updateHint();drawCanvas();},disabled:!canvasMembers().length},'-',
       {label:'撤销'+(hist.undo.length?'：'+hist.undo[hist.undo.length-1].label:''),key:'Ctrl+Z',run:()=>undoStep(true),disabled:!hist.undo.length},{label:'重做'+(hist.redo.length?'：'+hist.redo[hist.redo.length-1].label:''),key:'Ctrl+Y',run:()=>undoStep(false),disabled:!hist.redo.length}]);}
   function nodeMenu(m,event){
-    if(standalone&&!isGroupCh(channel)){selection=new Set([m.id]);selectedEdge=null;updateHint();drawCanvas();const hasAv=!!avatarUrl(m.memberId);showMenu(event.clientX,event.clientY,[{head:m.name},...(m.temporary?[]:[{label:'更多设置…',run:()=>openMorePanel(m.id)},{label:hasAv?'更换头像…':'上传头像…',run:()=>pickAvatar(m.memberId)},...(hasAv?[{label:'去掉头像',run:()=>saveAvatarRec(m.memberId,null)}]:[])]),'-',{label:isCollapsed(m.id)?'展开':'折叠',key:'Alt+C',run:()=>toggleCollapse([m.id])},{label:m.enabled?'跳过（停用）':'恢复（启用）',key:'Ctrl+B',run:()=>toggleBypass([m.id]),disabled:!!m.temporary}]);return;}
+    if(standalone&&!isGroupCh(channel)){selection=new Set([m.id]);selectedEdge=null;updateHint();drawCanvas();const hasAv=!!avatarUrl(m.memberId);showMenu(event.clientX,event.clientY,[{head:m.name},...(m.temporary?[]:[{label:'成员设置…',run:()=>openMorePanel(m.id)},{label:hasAv?'更换头像…':'上传头像…',run:()=>pickAvatar(m.memberId)},...(hasAv?[{label:'去掉头像',run:()=>saveAvatarRec(m.memberId,null)}]:[])]),'-',{label:isCollapsed(m.id)?'展开':'折叠',key:'Alt+C',run:()=>toggleCollapse([m.id])},{label:m.enabled?'跳过（停用）':'恢复（启用）',key:'Ctrl+B',run:()=>toggleBypass([m.id]),disabled:!!m.temporary}]);return;}
     if(selection.has(m.id)&&selection.size>1){const ids=[...selection];showMenu(event.clientX,event.clientY,[{head:`已选 ${ids.length} 位成员`},{label:'断开它们之间的连线',run:()=>dropEdges(nodeEdges().filter(e=>ids.includes(e.from)&&ids.includes(e.to)))},{label:'为它们建分组',key:'Ctrl+G',run:()=>createGroup()},{label:ids.every(isCollapsed)?'全部展开':'全部折叠',key:'Alt+C',run:()=>toggleCollapse(ids)},{label:'跳过 / 恢复',key:'Ctrl+B',run:()=>toggleBypass(ids)},{label:'复制节点',key:'Ctrl+D',run:()=>duplicateNodes(ids)},{label:'移出画布',key:'Del',danger:true,run:()=>removeFromCanvas(ids)}]);return;}
     selection=new Set([m.id]);selectedEdge=null;updateHint();drawCanvas();
     const mine=nodeEdges().filter(e=>e.from===m.id||e.to===m.id),hasAv=!!avatarUrl(m.memberId);
@@ -761,7 +820,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   const PORT_COLORS={persona:'#e0607e',model:'#4f8cff',perm:'#f0a030',tools:'#9b7bf2',workspace:'#22b8a6',knowledge:'#4cbb5e',rules:'#e07a3c',board:'#3fa7d6'};
   const EV_COLORS={dispatch:'#4f8cff',deliver:'#4cbb5e',review:'#9b7bf2',approve:'#4cbb5e',reject:'#e0607e',escalate:'#f0a030',message:'#8a94a6',adhoc:'#f0a030',board:'#3fa7d6',conflict:'#e0607e'};
   const EV_LABELS={dispatch:'派活',deliver:'交付',review:'审查',approve:'通过',reject:'打回',escalate:'上报',message:'点名',adhoc:'临时协作',board:'写看板',conflict:'抢文件'};
-  const OUT_PORTS=[{out:'artifact',label:'产物',y:WID1+9},{out:'conclusion',label:'结论',y:WID2+9}];
+  const OUT_PORTS=[{out:'artifact',label:'产物',y:58},{out:'conclusion',label:'结论',y:82}];
   let selectedFeed=null,fwire=null,pDrag=null,pResize=null,pSizeLocal={},provPanel=null,evSeen=null,evReplay=null;
   const pstate=()=>team().ports||{providers:{},feeds:[],board:{},events:[],ports:{},catalog:{ports:{},order:[],providers:{},outputs:{}}};
   const pcat=()=>pstate().catalog||{ports:{},order:[],providers:{},outputs:{}};
@@ -1107,25 +1166,39 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     if((event.key==='Delete'||event.key==='Backspace')&&selectedFeed){event.preventDefault();event.stopImmediatePropagation();const f=feedsOf().find(x=>x.id===selectedFeed);void unfeed(f?[f]:[]).then(()=>drawCanvas());return;}
     if((event.key==='Delete'||event.key==='Backspace')&&selection.size){const ps=[...selection].filter(id=>providersOf()[id]);if(!ps.length)return;for(const id of ps){selection.delete(id);void deleteProvider(id);}if(!selection.size){event.preventDefault();event.stopImmediatePropagation();}}},true);
   canvasEl.addEventListener('pointerdown',event=>{if(event.button!==0||!selectedFeed)return;if(event.target.closest?.('.tc-pnode,.tc-feed-hit,.tc-prow'))return;selectedFeed=null;lastCanvasSig='';});
-  // ---------- 提供节点的编辑面板（复用成员「更多」的表单） ----------
+  // ---------- 提供节点的编辑面板 ----------
   function closeProviderPanel(){if(!provPanel)return;provPanel.box.remove();provPanel=null;}
   function openProviderPanel(id){const p=providersOf()[id];if(!p)return;closeProviderPanel();closeMorePanel?.();closeMenus();const c=p.config||{},type=p.type;
     const box=el('div',null,'tc-morepanel tc-wedit tc-provpanel'),head=el('div',null,'tc-morepanel-head'),x=el('button','✕','tc-icon-btn');x.type='button';x.onclick=()=>closeProviderPanel();head.append(el('span',(pcat().providers?.[type]?.label||type)+' · 接到成员的「'+(pcat().ports?.[pcat().providers?.[type]?.port]?.label||'')+'」口','tc-morepanel-title'),x);
     const body=el('div',null,'tc-morepanel-body'),name=el('input');name.type='text';name.maxLength=40;name.value=p.name;const nl=el('label',null,'tc-field');nl.append(el('span','名称'),name);body.append(nl);
     let read=()=>({});const area=(label,val,ph,rows=4,max=0)=>{const t=el('textarea');t.rows=rows;t.value=val||'';t.placeholder=ph||'';if(max)t.maxLength=max;t.spellcheck=false;const l=el('label',null,'tc-field');l.append(el('span',label),t);body.append(l);return t;};
-    const fromCustom=(fake,secs,keys)=>{const ed=customEditor(fake,{open:true});for(const d of ed.root.querySelectorAll('[data-sec]'))if(!secs.includes(d.dataset.sec))d.remove();if(type==='perm'){const tb=ed.root.querySelector('[data-k="tools"]');tb?.previousElementSibling?.remove();tb?.remove();}if(type==='tools'){for(const k of ['writeScope','confirm']){const n=ed.root.querySelector(`[data-k="${k}"]`);if(!n)continue;if(n.tagName==='DIV'){n.previousElementSibling?.remove();n.remove();}else n.closest('label')?.remove();}}body.append(ed.root);return ()=>{const all=ed.read();return Object.fromEntries(keys.map(k=>[k,all[k]??null]));};};
-    if(type==='persona')read=fromCustom({goal:c.goal,backstory:c.backstory},['prompt'],['goal','backstory']);
-    else if(type==='perm')read=fromCustom({writeScope:c.writeScope,confirm:c.confirm},['tools'],['writeScope','confirm']);
-    else if(type==='tools'){read=fromCustom({tools:c.tools||[]},['tools'],['tools']);}
+    if(type==='persona'){
+      const t=area('人设与提示词',[c.goal,c.backstory].map(s=>String(s||'').trim()).filter(Boolean).join('\n\n'),'补充职责边界、风格或工作约定…',5);
+      read=()=>({goal:null,backstory:t.value.trim()||null});
+    }
+    else if(type==='perm'){
+      const ws=area('可写范围（留空为整个项目）',(c.writeScope||[]).join('\n'),'每行一个项目内相对路径',3);
+      read=()=>{const list=ws.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);return {writeScope:list.length?list:null,confirm:null};};
+    }
+    else if(type==='tools'){
+      const lbl=el('label',null,'tc-morepanel-switch'),txt=el('span',null,'tc-morepanel-switch-text');
+      txt.append(el('span','仅只读模式','tc-morepanel-switch-title'),el('span','仅允许读取文件与查看浏览器，禁止修改代码或运行命令','tc-morepanel-switch-sub'));
+      const inp=el('input');inp.type='checkbox';inp.checked=isMemberReadOnly(c);lbl.append(txt,inp);body.append(lbl);
+      read=()=>({tools:inp.checked?['read','browser']:null});
+    }
     else if(type==='model'){
       let pref=c.model?.id?c.model:null;const btn=el('button',null,'tc-mpick-btn');btn.type='button';btn.title='点开选择模型（Chat 的模型选择器）';
-      const ed=customEditor({model:pref,modelConfig:c.modelConfig,modelConfigSummary:c.modelConfigSummary,reasoningEffort:c.reasoningEffort,fallbackModel:c.fallbackModel},{open:true});
-      for(const d of ed.root.querySelectorAll('[data-sec]'))if(d.dataset.sec!=='model')d.remove();
-      ed.root.querySelector('[data-k="maxParallel"]')?.closest('label')?.remove();
+      let mcfg={...(c.modelConfig||(c.reasoningEffort?{reasoningEffort:c.reasoningEffort}:{}))},mcfgSummary=typeof c.modelConfigSummary==='string'?c.modelConfigSummary:'',cfgSeq=0;
+      const mCfgKeys=o=>o&&typeof o==='object'?Object.entries(o).filter(([k,v])=>k&&v!==''&&v!=null):[];
+      const cfgBtn=el('button',null,'tc-mpick-btn');cfgBtn.type='button';
+      const cfgField=el('div',null,'tc-field');cfgField.append(el('span','思考与额外配置'),cfgBtn);cfgField.hidden=true;
+      const paintCfg=info=>{if(!info||!info.visible){cfgField.hidden=true;return;}cfgField.hidden=false;cfgBtn.textContent=String(info.summary||info.label||'默认');};
+      const refreshCfg=()=>{const seq=++cfgSeq;const duty=String(pref?.id||'').startsWith('oc-duty:');if(!pref||!pref.vendor||!pref.id||String(pref.vendor)==='allde-follow-chat'||duty){cfgField.hidden=true;return;}cfgBtn.textContent=mcfgSummary||(mcfg.reasoningEffort?(EFFORT_LABEL[mcfg.reasoningEffort]||mcfg.reasoningEffort):'默认');modelConfigAt(null,pref,mcfg,'inspect').then(info=>{if(seq!==cfgSeq||!cfgBtn.isConnected)return;if(info?.config&&typeof info.config==='object')mcfg={...info.config};if(mCfgKeys(mcfg).length&&info?.summary)mcfgSummary=String(info.summary);paintCfg(info);}).catch(()=>{});};
+      cfgBtn.onclick=async e=>{e.preventDefault();if(!pref||!pref.vendor||!pref.id||String(pref.vendor)==='allde-follow-chat'||String(pref.id||'').startsWith('oc-duty:'))return;try{const info=await modelConfigAt(cfgBtn,pref,mcfg,'pick');if(!cfgBtn.isConnected||!info)return;mcfg=info.config&&typeof info.config==='object'?{...info.config}:{};mcfgSummary=mCfgKeys(mcfg).length?String(info.summary||info.label||''):'';paintCfg(info);}catch(err){notice(String(err?.message||err),true);}};
       const paint=()=>{const follow=!!pref&&pref.vendor===FOLLOW_CHAT.vendor,hit=pref&&!follow?findModel(pref):null;btn.textContent=!pref?'（选一个模型）':follow?FOLLOW_CHAT.name+' · Chat':hit?`${hit.name||hit.id} · ${modelGroup(hit)}`:(pref.name||pref.id)+'（不可用）';btn.classList.toggle('placeholder',!pref);};paint();
-      btn.onclick=e=>{e.preventDefault();const follow=!!pref&&pref.vendor===FOLLOW_CHAT.vendor;pickModelAt(btn,{current:pref&&!follow?pref:undefined,title:'模型',extras:[{key:'follow',label:FOLLOW_CHAT.name,description:'和 Chat 对话框当前选的模型保持一致（Chat 换模型，这位成员跟着换）'}],extraSelected:follow?'follow':undefined}).then(r=>{if(!r)return;if(r.extra==='follow')pref=JSON.parse(modelValue(FOLLOW_CHAT));else if(r.vendor&&r.id)pref=JSON.parse(modelValue(findModel(r)||r));else return;paint();ed.setModel(pref,true);}).catch(err=>notice(String(err?.message||err),true));};
-      const l=el('div',null,'tc-field');l.append(el('span','模型'),btn);body.append(l,ed.root);
-      read=()=>{if(!pref)throw Error('先选一个模型。');const all=ed.read();return {model:pref,modelConfig:all.modelConfig??null,modelConfigSummary:all.modelConfigSummary??null,reasoningEffort:null,fallbackModel:all.fallbackModel??null};};
+      btn.onclick=e=>{e.preventDefault();const follow=!!pref&&pref.vendor===FOLLOW_CHAT.vendor;pickModelAt(btn,{current:pref&&!follow?pref:undefined,title:'模型',extras:[{key:'follow',label:FOLLOW_CHAT.name,description:'和 Chat 对话框当前选的模型保持一致（Chat 换模型，这位成员跟着换）'}],extraSelected:follow?'follow':undefined}).then(r=>{if(!r)return;const next=r.extra==='follow'?JSON.parse(modelValue(FOLLOW_CHAT)):(r.vendor&&r.id?JSON.parse(modelValue(findModel(r)||r)):null);if(!next)return;pref=next;mcfg={};mcfgSummary='';paint();refreshCfg();}).catch(err=>notice(String(err?.message||err),true));};
+      const l=el('div',null,'tc-field');l.append(el('span','模型'),btn);body.append(l,cfgField);refreshCfg();
+      read=()=>{if(!pref)throw Error('先选一个模型。');const mc=Object.fromEntries(mCfgKeys(mcfg));return {model:pref,modelConfig:Object.keys(mc).length?mc:null,modelConfigSummary:Object.keys(mc).length?(mcfgSummary||null):null,reasoningEffort:null,fallbackModel:null};};
     }
     else if(type==='workspace'){const t=el('input');t.type='text';t.value=c.dir&&c.dir!=='.'?c.dir:'';t.placeholder='项目内的目录，例如 packages/web；留空 = 项目根目录';const l=el('label',null,'tc-field');l.append(el('span','目录'),t);body.append(l,el('div','接了同一个工作区的成员共用这个目录：一位成员在改的文件，别人 10 分钟内写不进去，会被提示去协调。没接「权限」节点时，写入范围也收窄到这个目录。','tc-provpanel-hint'));read=()=>({dir:t.value.trim()||'.'});}
     else if(type==='doc'){const t=area('共享内容 / 规范',c.text,'接口约定、规范要求、背景说明…',6),ps=area('关联文件（每行一个，项目内相对路径）',(c.paths||[]).join('\n'),'docs/api.md',3);read=()=>({text:t.value,paths:ps.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean)});}

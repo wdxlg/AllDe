@@ -273,54 +273,7 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   cursor: grabbing;
 }
 
-/* 槽位文字、中间胶囊开关、两行参数槽、底栏 */
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-slot-label {
-  fill: var(--uc-muted);
-  font: 400 11px var(--vscode-font-family);
-  stroke: none !important;
-  pointer-events: none;
-}
-
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wtoggle {
-  cursor: pointer;
-  stroke: none;
-}
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wtoggle.disabled {
-  cursor: default;
-  opacity: .5;
-}
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wtoggle-box {
-  fill: color-mix(in srgb, var(--uc-fg) 8%, transparent);
-  stroke: var(--uc-line);
-  stroke-width: 1;
-  transition: fill 100ms ease-out, stroke 100ms ease-out;
-}
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wtoggle-knob {
-  fill: var(--uc-muted);
-  stroke: none;
-  transition: cx 100ms ease-out, fill 100ms ease-out;
-}
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wtoggle-text {
-  font: 400 10px var(--vscode-font-family);
-  fill: var(--uc-muted);
-  stroke: none !important;
-  pointer-events: none;
-}
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wtoggle.on .tc-wtoggle-box {
-  fill: color-mix(in srgb, var(--uc-accent) 22%, transparent);
-  stroke: color-mix(in srgb, var(--uc-accent) 60%, transparent);
-}
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wtoggle.on .tc-wtoggle-knob {
-  fill: var(--uc-accent);
-}
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wtoggle.on .tc-wtoggle-text {
-  fill: var(--uc-fg);
-  stroke: none !important;
-}
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wtoggle:not(.disabled):hover .tc-wtoggle-box {
-  stroke: var(--uc-accent);
-}
-
+/* 两行参数槽（岗位 / 模型）与顶栏更多按钮 */
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-widget {
   pointer-events: none;
   stroke: none;
@@ -360,7 +313,7 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   pointer-events: none;
 }
 
-/* 节点底栏：仅保留居中的「更多 ▾」（与团队协作完全一致） */
+/* 节点顶栏右上角设置按钮（⋯）与子代理小标 */
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-wmore {
   cursor: pointer;
   stroke: none;
@@ -372,17 +325,28 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   transition: fill 100ms ease-out, stroke 100ms ease-out;
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-wmore-text {
-  font: 400 10px var(--vscode-font-family);
+  font: 600 13px var(--vscode-font-family);
   fill: var(--uc-muted);
   stroke: none !important;
   pointer-events: none;
 }
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-wmore-dot {
+  fill: var(--uc-accent);
+  stroke: none;
+  pointer-events: none;
+}
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-wmore:is(:hover, .open) .tc-wmore-box {
-  fill: color-mix(in srgb, var(--uc-fg) 8%, transparent);
-  stroke: var(--uc-accent);
+  fill: color-mix(in srgb, var(--uc-fg) 10%, transparent);
+  stroke: color-mix(in srgb, var(--uc-accent) 65%, transparent);
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-wmore:is(.set, :hover, .open) .tc-wmore-text {
   fill: var(--uc-fg);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-subbadge {
+  font: 500 11px var(--vscode-font-family);
+  fill: var(--uc-accent);
+  stroke: none !important;
+  pointer-events: none;
 }
 
 /* 折叠态 */
@@ -1472,27 +1436,77 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   min-height: 0;
   padding: 6px 12px 12px;
 }
-.tc-morepanel .tc-cust {
+.tc-morepanel .tc-cust,
+.tc-morepanel-form {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
-.tc-morepanel .tc-cust-sec {
-  border-top: 1px solid var(--uc-line-subtle);
-  padding-top: 8px;
+.tc-morepanel-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: var(--ad-radius-s, 6px);
+  background: color-mix(in srgb, var(--uc-fg) 4%, transparent);
+  border: 1px solid var(--uc-line-subtle);
+  cursor: pointer;
+  user-select: none;
+}
+.tc-morepanel-switch-text {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 1px;
+  min-width: 0;
 }
-.tc-morepanel .tc-cust-sec:first-child {
-  border-top: 0;
-  padding-top: 2px;
-}
-.tc-morepanel .tc-cust-sec > summary {
+.tc-morepanel-switch-title {
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--uc-fg);
+}
+.tc-morepanel-switch-sub {
+  font-size: 11px;
+  color: var(--uc-muted);
+  line-height: 1.35;
+}
+.tc-morepanel-switch input[type=checkbox] {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--uc-accent);
   cursor: pointer;
+}
+.tc-morepanel-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tc-morepanel-bar .tc-mpick-btn {
+  width: auto;
+  flex: 1 1 130px;
+  min-width: 0;
+}
+.tc-morepanel-bar .tc-mpick-btn.compact {
+  flex: 0 1 auto;
+}
+.tc-morepanel-rowhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.tc-morepanel-rowhead > span {
+  color: var(--uc-muted);
+  font-size: 12px;
+}
+.tc-morepanel-rowhead .tc-mpick-btn {
+  width: auto;
+  min-height: 24px;
+  padding: 2px 8px;
+  font-size: 11.5px;
 }
 .tc-morepanel .tc-field {
   display: flex;
@@ -1539,24 +1553,6 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
 }
 .tc-morepanel .tc-mpick-btn:hover {
   border-color: var(--uc-accent);
-}
-.tc-morepanel .tc-cust-h {
-  font-size: 11.5px;
-  color: var(--uc-muted);
-  margin-top: 2px;
-}
-.tc-morepanel .tc-cust-checks {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
-  gap: 4px 10px;
-}
-.tc-morepanel .tc-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--uc-fg);
-  cursor: pointer;
 }
 .tc-morepanel-foot {
   display: flex;
@@ -1653,9 +1649,7 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   .tc-feed,
   .tc-port,
   .tc-port-dot,
-  .tc-edge-dot,
-  .tc-wtoggle-box,
-  .tc-wtoggle-knob
+  .tc-edge-dot
 ) {
   transition: none !important;
 }

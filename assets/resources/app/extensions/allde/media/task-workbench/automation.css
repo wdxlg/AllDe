@@ -1441,28 +1441,12 @@ body.tc-body .tc-feedback:empty { display: none !important; }
 .tc-wpop-name { overflow: hidden; text-overflow: ellipsis; }
 .tc-wpop-empty { padding: 6px 8px; color: var(--vscode-descriptionForeground); }
 
-/* member-custom: 成员页「个人设定 / 工具与权限 / 模型参数」三节 + 画布节点「更多」与浮动面板 */
-.tc-custom-host { display: flex; flex-direction: column; gap: 10px; }
-.tc-cust { display: flex; flex-direction: column; gap: 10px; }
-.tc-cust-sec { border-top: 1px solid var(--vscode-widget-border, var(--tc-line, rgba(128,128,128,.25))); padding-top: 8px; }
-.tc-cust-sec > summary { font-size: 12px; font-weight: 600; color: var(--vscode-foreground); margin-bottom: 6px; }
-.tc-cust-sec[open] { gap: 8px; }
+/* 画布节点设置浮动面板基础定位 */
 .tc-cust-h { font-size: 12px; color: var(--vscode-descriptionForeground); margin-top: 2px; }
-.tc-cust-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 4px 12px; }
-.tc-cust-checks .tc-check { font-size: 12px; min-width: 0; }
-.tc-cust-checks .tc-check span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tc-cust textarea { field-sizing: content; min-height: 44px; max-height: 40vh; font: inherit; }
-.tc-cust input[type=number]::placeholder, .tc-cust textarea::placeholder { color: var(--vscode-input-placeholderForeground, var(--vscode-descriptionForeground)); }
-.tc-wmore { cursor: pointer; }
-.tc-wmore-box { fill: transparent; stroke: transparent; stroke-width: 1; }
-.tc-wmore-text { font-size: 10px; fill: var(--vscode-descriptionForeground); pointer-events: none; }
-.tc-wmore:hover .tc-wmore-box, .tc-wmore.open .tc-wmore-box { fill: color-mix(in srgb, var(--vscode-foreground) 8%, transparent); stroke: var(--vscode-focusBorder, var(--tc-accent, #4f8cff)); }
-.tc-wmore.set .tc-wmore-text { fill: var(--vscode-foreground); }
 .tc-morepanel { position: fixed; z-index: 220; width: 340px; max-width: calc(100vw - 16px); display: flex; flex-direction: column; border-radius: 6px; background: var(--vscode-editorWidget-background, var(--vscode-menu-background)); color: var(--vscode-foreground); border: 1px solid var(--vscode-editorWidget-border, var(--vscode-widget-border, var(--tc-line))); box-shadow: 0 6px 20px var(--vscode-widget-shadow, rgba(0,0,0,.4)); font-size: 12px; }
 .tc-morepanel-head { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-bottom: 1px solid var(--vscode-widget-border, var(--tc-line, rgba(128,128,128,.25))); }
 .tc-morepanel-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .tc-morepanel-body { overflow-y: auto; min-height: 0; padding: 4px 12px 10px; }
-.tc-morepanel-body .tc-cust-sec:first-child { border-top: 0; }
 .tc-morepanel-foot { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--vscode-widget-border, var(--tc-line, rgba(128,128,128,.25))); }
 .tc-morepanel-err { color: var(--vscode-errorForeground, #f48771); font-size: 11px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
