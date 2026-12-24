@@ -135,17 +135,29 @@ export function bindOutputs(parent, s, turn, {pick, height, alive, publish, inli
 
 // Keep the decoded favicon in its own slot. Changing state/expansion does not
 // replace the header, and a missing icon never becomes a letter or a globe.
+const verifiedIcons = new Set();
 function icon(slot,tab) {
   slot.title = tab.title;
-  if (slot.site !== tab.host) { slot.replaceChildren(); slot.srcKey = undefined; }
   slot.site = tab.host;
-  if (!tab.icon || slot.srcKey === tab.icon) return;
+  if (!tab.icon) { slot.replaceChildren(); slot.srcKey = undefined; return; }
+  if (slot.srcKey === tab.icon && slot.firstElementChild) return;
   const src = slot.srcKey = tab.icon;
   const img = slot.ownerDocument.createElement('img');
-  img.width = img.height = 16; img.alt = ''; img.style.objectFit = 'contain';
-  img.onload = () => { if (slot.srcKey === src) slot.replaceChildren(img); };
-  img.onerror = () => { if (slot.srcKey === src) slot.srcKey = undefined; };
+  img.width = img.height = 16; img.alt = ''; img.style.objectFit = 'contain'; img.decoding = 'sync';
+  img.onload = () => {
+    if (verifiedIcons.size > 256) verifiedIcons.delete(verifiedIcons.values().next().value);
+    verifiedIcons.add(src);
+    if (slot.srcKey === src && img.parentNode !== slot) slot.replaceChildren(img);
+  };
+  img.onerror = () => {
+    verifiedIcons.delete(src);
+    if (slot.srcKey === src) { slot.srcKey = undefined; if (img.parentNode === slot) slot.replaceChildren(); }
+  };
   img.src = src;
+  if (verifiedIcons.has(src) || (img.complete && img.naturalWidth > 0)) {
+    verifiedIcons.add(src);
+    slot.replaceChildren(img);
+  }
 }
 
 export function browserGroup(head,list,limit,pick) {

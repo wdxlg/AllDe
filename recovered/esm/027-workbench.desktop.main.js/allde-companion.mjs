@@ -12,6 +12,7 @@ const widgets = new Set();
 const rows = new WeakMap();
 const observers = new Set();
 const iconLimit = 4;
+const hostIcons = new Map();
 let selected = '', sequence = 0;
 
 function state(key) {
@@ -99,14 +100,27 @@ function rememberTurn(s, id) {
   if (!s.turns.has(id)) s.turns.set(id, ++sequence);
   return s.turns.get(id);
 }
+function rememberHostIcon(host, icon) {
+  if (!host || !icon) return;
+  hostIcons.delete(host);
+  hostIcons.set(host, icon);
+  if (hostIcons.size > 256) hostIcons.delete(hostIcons.keys().next().value);
+}
 function pageInfo(tab) {
   const model = tab.input.model;
-  let host = '';
-  try { host = new URL(model?.url || tab.input.url).host; } catch {}
-  const icon = String(model?.favicon || tab.input.favicon || '');
-  const fresh = /^data:image\//i.test(icon) && icon.length < 524288;
-  return {title:String(model?.title || host || '网页').slice(0,180),host,
-    icon:fresh ? icon : host === tab.host ? tab.icon : undefined};
+  let parsedHost = '';
+  try { parsedHost = new URL(model?.url || tab.input.url).host; } catch {}
+  const host = parsedHost || tab.host || '';
+  const rawIcon = String(model?.favicon || tab.input.favicon || '');
+  const fresh = /^data:image\//i.test(rawIcon) && rawIcon.length < 524288;
+  if (fresh && host) rememberHostIcon(host, rawIcon);
+  const cached = host ? hostIcons.get(host) : undefined;
+  const keepCurrent = !parsedHost || host === tab.host || !!model?.loading || !!tab.working;
+  return {
+    title: String(model?.title || host || tab.title || '网页').slice(0, 180),
+    host,
+    icon: fresh ? rawIcon : cached || (keepCurrent ? tab.icon : undefined)
+  };
 }
 function refreshBusy(s) {
   // Concurrent subagents can have separate drivers in one conversation.

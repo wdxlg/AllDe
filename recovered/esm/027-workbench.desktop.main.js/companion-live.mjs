@@ -97,8 +97,14 @@ export function createCompanionBar(root) {
     const idleHint = minutes ? `闲置 ${minutes} 分钟后自动关闭` : '';
     title.title = model ? [item.host,item.title,idleHint].filter(Boolean).join(' · ') : name.textContent;
     if (item?.icon && model) {
-      if (icon.getAttribute('src') !== item.icon) { icon.hidden = true; icon.onload = () => { icon.hidden = false; }; icon.src = item.icon; }
-    } else { icon.onload = null; icon.hidden = true; icon.removeAttribute('src'); }
+      if (icon.getAttribute('src') !== item.icon) {
+        const hadVisible = !icon.hidden && icon.complete && icon.naturalWidth > 0;
+        icon.onload = () => { icon.hidden = false; };
+        icon.onerror = () => { icon.hidden = true; };
+        icon.src = item.icon;
+        icon.hidden = !(hadVisible || (icon.complete && icon.naturalWidth > 0));
+      }
+    } else { icon.onload = null; icon.onerror = null; icon.hidden = true; icon.removeAttribute('src'); }
     track.hidden = !(model && (item.working || model.loading));
     if (!model) return;
     if (native) {
