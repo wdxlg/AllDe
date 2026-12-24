@@ -605,6 +605,7 @@ var BridgeManager = class {
       this.output.appendLine(`[bridge] task startup reset warning: ${error.message}`);
     }
     this.mcpTransport = new BridgeMcpTransport({
+      storageDir: context.globalStorageUri?.fsPath || "",
       resolveAssistantSource: request => this.assistantSources.resolveRequest(request, this.ocPublicUrlForRequest(request)),
       isActiveRouteToken: (token, kind) => this.ocIsActiveRouteToken(token, kind),
       recordAssistantConnection: binding => this.assistantSources.recordConnection(binding).catch(() => this.output.appendLine('[bridge] Connection receipt unavailable; no inferred reconnect reminder.')),

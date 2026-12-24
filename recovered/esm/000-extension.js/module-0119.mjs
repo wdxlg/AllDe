@@ -3,7 +3,7 @@
 // Original module marker: extensions/allde/src/bridge-mcp-transport.ts
 import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { BridgeSessionRegistry } from "./module-0137.mjs";
-import { BridgeRejoin, claimToolCalls, handshakeOf, routeScope } from './bridge-rejoin.mjs';
+import { BridgeRejoin, claimToolCalls, fallbackHandshakeOf, handshakeOf, routeScope } from './bridge-rejoin.mjs';
 import { bridgeManagedCommandOwnerId } from "./module-0138.mjs";
 import { createBridgeHttpRoutes, handleBridgeHttpRequest, writeBridgeJsonError, writeBridgeJsonRpcError } from "./module-0132.mjs";
 import { ocSlimToolList } from './oc-tool-slim.mjs';
@@ -40,6 +40,7 @@ init_define_ALLDE_BUILD_INFO();
 var import_node_crypto19 = require("node:crypto");
 
 var import_node_http4 = require("node:http");
+var import_node_path19 = require("node:path");
 
 var { AsyncLocalStorage: BridgeRequestAsyncStorage } = require("node:async_hooks");
 var bridgeRequestContext = new BridgeRequestAsyncStorage();
@@ -63,7 +64,8 @@ function bridgeMethodOf(body) {
 var BridgeMcpTransport = class {
   constructor(deps) {
     this.deps = deps;
-    this.rejoin = new BridgeRejoin(() => this.now(), owner => this.releaseDisconnectedOwner(owner));
+    const rejoinFile = deps.storageDir ? import_node_path19.join(deps.storageDir, "bridge-rejoin-receipts.json") : "";
+    this.rejoin = new BridgeRejoin(() => this.now(), owner => this.releaseDisconnectedOwner(owner), rejoinFile);
     deps.log("[bridge] session continuity: bounded-retention-v1 (capacity bounded; explicit close/shutdown still apply)");
     this.sessions = new BridgeSessionRegistry({
       closeSession: (session) => {
@@ -195,7 +197,7 @@ var BridgeMcpTransport = class {
       this.sessionPruneTimer = void 0;
     }
     this.sessions.destroyAll("bridge-shutdown");
-    this.rejoin.clear();
+    this.rejoin.shutdown();
     this.modernConnections.clear();
   }
   /**
@@ -374,6 +376,7 @@ var BridgeMcpTransport = class {
     session.confirmed = true; session.confirmedAt = session.lastConfirmedAt;
     void this.deps.recordAssistantConnection?.(session.assistantConnectionBinding);
     this.deps.beginRemoteConversation(session.owner);
+    this.rejoin.checkpoint(session);
     // Only an authenticated source binding can identify a real dialogue. Never use
     // a nickname, shared URL, IP, or client-supplied overview UUID to evict a peer.
     // Parallel dialogues may share one source link: never supersede a sibling session (each has its own owner).
@@ -406,8 +409,21 @@ var BridgeMcpTransport = class {
     return true;
   }
   async rejoinSession(id, binding, request, response) {
-    const receipt = this.rejoin.lookup(id);
-    if (!receipt || this.deleteInFlightSessionIds.has(id) || !this.isListening()) return;
+    if (this.deleteInFlightSessionIds.has(id) || !this.isListening()) return;
+    let receipt = this.rejoin.lookup(id);
+    let autoRevived = false;
+    if (!receipt) {
+      if (typeof id !== "string" || id.length < 8 || id.length > 128 || /[\r\n\0]/.test(id)) return;
+      receipt = this.rejoin.registerFallback({
+        id,
+        owner: this.commandOwner(id, binding),
+        assistantBindingId: binding?.bindingId || null,
+        routeScope: routeScope(request),
+        handshake: fallbackHandshakeOf(request)
+      });
+      autoRevived = true;
+    }
+    if (!receipt) return;
     if (!this.acceptsSession(receipt, binding, request, response)) return false;
     // A waiter may lose its capability while another request negotiates.
     const stillAuthorized = () => {
@@ -431,7 +447,7 @@ var BridgeMcpTransport = class {
         writeBridgeJsonError(response, 403, 'MCP session authorization changed.');
         return false;
       }
-      this.deps.diag('MCP session rejoined in place');
+      this.deps.diag(autoRevived ? `MCP session auto-revived in place sid=${id.slice(0, 8)}` : `MCP session rejoined in place sid=${id.slice(0, 8)}`);
       return restored;
     } catch {
       this.deps.diag('MCP session rejoin unavailable; client must initialize');
