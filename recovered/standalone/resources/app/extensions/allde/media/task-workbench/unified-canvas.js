@@ -4049,8 +4049,8 @@
 
   // ---------------- Canvas Visual Artifacts Engine ----------------
   const VISUAL_EXT_MAP = {
-    html: { kind: 'html', badge: 'HTML', label: '交互网页 / 游戏', w: 340, h: 228, editable: true },
-    htm: { kind: 'html', badge: 'HTML', label: '交互网页 / 游戏', w: 340, h: 228, editable: true },
+    html: { kind: 'html', badge: 'HTML', label: '交互网页 / 游戏', w: 416, h: 316, editable: true },
+    htm: { kind: 'html', badge: 'HTML', label: '交互网页 / 游戏', w: 416, h: 316, editable: true },
     mp3: { kind: 'audio', badge: 'AUDIO', label: '音频 / 音效', w: 256, h: 86 },
     wav: { kind: 'audio', badge: 'AUDIO', label: '音频 / 音效', w: 256, h: 86 },
     ogg: { kind: 'audio', badge: 'AUDIO', label: '音频 / 音效', w: 256, h: 86 },
@@ -4178,33 +4178,90 @@
     return Math.round(maxEnd * 1000) + 120;
   }
 
-  function drawSfxWave(canvas, sfxItem, active) {
+  function sfxDurationSec(sfxItem) {
+    const steps = Array.isArray(sfxItem?.steps) ? sfxItem.steps : [];
+    if (!steps.length) return 0.42;
+    let end = 0.14;
+    for (const s of steps) end = Math.max(end, (s.delay || 0) + Math.max(0.04, Math.min(1.4, s.dur || 0.2)));
+    return end;
+  }
+
+  function computeSfxProfile(sfxItem, bars = 26) {
+    const steps = Array.isArray(sfxItem?.steps) ? sfxItem.steps : [];
+    const seed = String(sfxItem?.name || 'sfx').split('').reduce((a, c, idx) => a + c.charCodeAt(0) * (idx + 3), 17);
+    const vals = new Array(bars).fill(0);
+    if (steps.length) {
+      const total = Math.max(0.16, sfxDurationSec(sfxItem));
+      for (let i = 0; i < bars; i++) {
+        const t = (i / (bars - 1)) * total;
+        let energy = 0.08;
+        for (const s of steps) {
+          const t0 = s.delay || 0;
+          const dur = Math.max(0.05, Math.min(1.4, s.dur || 0.2));
+          if (t >= t0 - 0.02 && t <= t0 + dur + 0.02) {
+            const u = Math.max(0, Math.min(1, (t - t0) / dur));
+            const attack = Math.min(1, u / 0.14);
+            const decay = Math.pow(1 - u, s.t === 'noise' ? 0.72 : 1.08);
+            const pitch = s.t === 'noise'
+              ? 0.85 + 0.2 * Math.sin(i * 2.1 + seed)
+              : Math.min(1, 0.35 + ((s.freq || 400) + ((s.slideTo || s.freq || 400) - (s.freq || 400)) * u) / 1100);
+            const weight = Math.min(1.1, ((s.vol || 0.12) / 0.14) * pitch);
+            energy += attack * decay * weight;
+          }
+        }
+        const jitter = 0.84 + 0.16 * Math.abs(Math.sin(i * 1.67 + seed * 0.29));
+        vals[i] = Math.max(0.14, Math.min(0.98, energy * jitter));
+      }
+    } else {
+      for (let i = 0; i < bars; i++) {
+        const u = i / (bars - 1);
+        const env = Math.sin(u * Math.PI);
+        const mod = 0.42 + 0.58 * Math.abs(Math.sin((i + 1) * 0.78 + seed * 0.19));
+        vals[i] = Math.max(0.16, Math.min(0.95, 0.14 + env * mod * 0.82));
+      }
+    }
+    return vals;
+  }
+
+  function drawSfxWave(canvas, profile, progress = -1) {
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const w = canvas.width;
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
-    const bars = 22;
-    const steps = Array.isArray(sfxItem?.steps) ? sfxItem.steps : [];
-    const seed = String(sfxItem?.name || 'sfx').split('').reduce((a, c) => a + c.charCodeAt(0), 0);
-    const bw = Math.max(2, Math.floor((w - (bars - 1) * 2) / bars));
+    const bars = profile.length;
+    const gap = 3;
+    const bw = Math.max(3, (w - (bars - 1) * gap) / bars);
+    const playing = progress >= 0 && progress <= 1;
     for (let i = 0; i < bars; i++) {
       const u = i / (bars - 1);
-      let amp = 0.16;
-      if (steps.length) {
-        const s = steps[i % steps.length];
-        const env = Math.sin(u * Math.PI);
-        const freqFactor = s.t === 'noise' ? 0.85 : Math.min(1, (s.freq || 300) / 900);
-        amp = Math.max(0.18, Math.min(0.95, env * (0.45 + freqFactor * 0.55)));
-      } else {
-        amp = 0.22 + 0.62 * Math.abs(Math.sin((i + 1) * 0.55 + seed * 0.13)) * Math.sin(u * Math.PI + 0.15);
+      let amp = profile[i];
+      if (playing) {
+        const dist = Math.abs(u - progress);
+        if (dist < 0.16) amp = Math.min(1, amp * (1 + 0.34 * Math.cos((dist / 0.16) * Math.PI * 0.5)));
       }
-      const bh = Math.max(3, Math.round(amp * (h - 4)));
-      const x = i * (bw + 2);
+      const bh = Math.max(6, Math.round(amp * (h - 6)));
+      const x = Math.round(i * (bw + gap));
       const y = Math.round((h - bh) / 2);
-      ctx.fillStyle = active ? '#4ade80' : (u < 0.5 ? 'rgba(96,165,250,0.72)' : 'rgba(56,189,248,0.52)');
-      ctx.fillRect(x, y, bw, bh);
+      if (playing) {
+        ctx.fillStyle = u <= progress ? '#4ade80' : 'rgba(148,163,184,0.34)';
+      } else {
+        ctx.fillStyle = u < 0.45 ? 'rgba(96,165,250,0.68)' : 'rgba(56,189,248,0.48)';
+      }
+      const r = Math.min(bw * 0.5, 2.5);
+      if (typeof ctx.roundRect === 'function') {
+        ctx.beginPath();
+        ctx.roundRect(x, y, bw, bh, r);
+        ctx.fill();
+      } else {
+        ctx.fillRect(x, y, bw, bh);
+      }
+    }
+    if (playing) {
+      const px = Math.round(progress * (w - 2)) + 1;
+      ctx.fillStyle = 'rgba(134,239,172,0.92)';
+      ctx.fillRect(px - 1, 2, 2, h - 4);
     }
   }
 
@@ -4212,7 +4269,7 @@
     body.replaceChildren();
     const audio = Array.isArray(item.htmlData?.audio) ? item.htmlData.audio : [];
     const toolbar = el('div', null, 'vc-sub-bar');
-    toolbar.append(el('span', `共 ${audio.length} 个合成/内嵌音效`, 'vc-sub-meta'));
+    toolbar.append(el('span', `${audio.length} 个 WebAudio 音效 · 点击试听`, 'vc-sub-meta'));
     const playAllBtn = el('button', '▶ 全部连播', 'vc-sub-btn');
     playAllBtn.type = 'button';
     toolbar.append(playAllBtn);
@@ -4220,30 +4277,53 @@
 
     const list = el('div', null, 'vc-audio-list');
     const rowControls = [];
+    let seqToken = 0;
     for (const a of audio) {
       const row = el('div', null, 'vc-audio-row');
-      const playBtn = el('button', '▶', 'vc-audio-play');
+      const playBtn = el('button', null, 'vc-audio-play');
       playBtn.type = 'button';
+      playBtn.innerHTML = '<span class="vc-play-ico">▶</span>';
       playBtn.title = `试听 ${a.name}`;
       const meta = el('div', null, 'vc-audio-meta');
-      meta.append(el('div', a.name, 'vc-audio-name'));
+      const nameLine = el('div', null, 'vc-audio-name-row');
+      nameLine.append(el('span', a.name, 'vc-audio-name'));
+      const durSec = sfxDurationSec(a);
+      nameLine.append(el('span', `${durSec.toFixed(2)}s`, 'vc-audio-dur'));
+      meta.append(nameLine);
       if (a.label) meta.append(el('div', a.label, 'vc-audio-desc'));
       const wave = document.createElement('canvas');
       wave.className = 'vc-audio-wave';
-      wave.width = 92;
-      wave.height = 24;
-      drawSfxWave(wave, a, false);
+      wave.width = 184;
+      wave.height = 48;
+      const profile = computeSfxProfile(a, 24);
+      drawSfxWave(wave, profile, -1);
+      let rafId = 0;
       const trigger = () => {
+        if (rafId) cancelAnimationFrame(rafId);
         const ms = playSfxVisual(a, getParentIframe?.());
+        const animMs = Math.max(240, ms - 40);
         row.classList.add('is-playing');
-        drawSfxWave(wave, a, true);
-        setTimeout(() => {
-          row.classList.remove('is-playing');
-          drawSfxWave(wave, a, false);
-        }, ms);
+        const t0 = performance.now();
+        const tick = (now) => {
+          const p = Math.min(1, (now - t0) / animMs);
+          drawSfxWave(wave, profile, p);
+          if (p < 1) {
+            rafId = requestAnimationFrame(tick);
+          } else {
+            rafId = 0;
+            row.classList.remove('is-playing');
+            drawSfxWave(wave, profile, -1);
+          }
+        };
+        rafId = requestAnimationFrame(tick);
         return ms;
       };
       playBtn.addEventListener('click', (ev) => { ev.stopPropagation(); trigger(); });
+      row.addEventListener('click', (ev) => {
+        if (ev.target.closest('button')) return;
+        ev.stopPropagation();
+        trigger();
+      });
       const editBtn = el('button', '✎', 'vc-audio-edit');
       editBtn.type = 'button';
       editBtn.title = `跳转到第 ${a.line || 1} 行编辑音效参数`;
@@ -4254,58 +4334,117 @@
     }
     playAllBtn.addEventListener('click', async (ev) => {
       ev.stopPropagation();
+      if (playAllBtn.classList.contains('is-active')) {
+        seqToken++;
+        playAllBtn.classList.remove('is-active');
+        playAllBtn.textContent = '▶ 全部连播';
+        return;
+      }
+      const myToken = ++seqToken;
+      playAllBtn.classList.add('is-active');
+      playAllBtn.textContent = '■ 停止';
       for (const run of rowControls) {
+        if (seqToken !== myToken) break;
         const ms = run();
-        await new Promise(r => setTimeout(r, Math.min(750, Math.max(260, ms))));
+        await new Promise(r => setTimeout(r, Math.min(720, Math.max(240, ms))));
+      }
+      if (seqToken === myToken) {
+        playAllBtn.classList.remove('is-active');
+        playAllBtn.textContent = '▶ 全部连播';
       }
     });
     body.append(list);
   }
 
-  function toHex6(colorStr) {
-    const m = String(colorStr || '').trim().match(/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/);
-    if (!m) return '#38bdf8';
-    const h = m[1];
-    return h.length === 3 ? '#' + h[0] + h[0] + h[1] + h[1] + h[2] + h[2] : '#' + h;
+  function parseCssColor(colorStr) {
+    const raw = String(colorStr || '').trim();
+    const hm = raw.match(/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/);
+    if (hm) {
+      const h = hm[1];
+      if (h.length === 3) return { hex: '#' + h[0] + h[0] + h[1] + h[1] + h[2] + h[2], alpha: null };
+      if (h.length === 6) return { hex: '#' + h, alpha: null };
+      const a = parseInt(h.slice(6, 8), 16) / 255;
+      return { hex: '#' + h.slice(0, 6), alpha: Number(a.toFixed(2)) };
+    }
+    const rm = raw.match(/^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*([0-9.]+))?\s*\)$/i);
+    if (rm) {
+      const to2 = (n) => Math.max(0, Math.min(255, Number(n) || 0)).toString(16).padStart(2, '0');
+      const hex = `#${to2(rm[1])}${to2(rm[2])}${to2(rm[3])}`;
+      const alpha = rm[4] !== undefined ? Number(rm[4]) : null;
+      return { hex, alpha: Number.isFinite(alpha) && alpha < 1 ? alpha : null };
+    }
+    return { hex: '#38bdf8', alpha: null };
+  }
+
+  function formatColorWithAlpha(hex6, alpha) {
+    if (alpha === null || alpha === undefined || alpha >= 1) return hex6;
+    const h = hex6.replace('#', '');
+    const r = parseInt(h.slice(0, 2), 16);
+    const g = parseInt(h.slice(2, 4), 16);
+    const b = parseInt(h.slice(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
   }
 
   function renderHtmlPaletteBody(body, item, host, refreshParent) {
     body.replaceChildren();
     const palette = Array.isArray(item.htmlData?.palette) ? item.htmlData.palette : [];
     const toolbar = el('div', null, 'vc-sub-bar');
-    toolbar.append(el('span', `点击色块即可直接改色并实时刷新页面`, 'vc-sub-meta'));
+    const statusMeta = el('span', '点色块改色 · 实时写入源码', 'vc-sub-meta');
+    const savedPill = el('span', '已同步 ✓', 'vc-sync-pill');
+    savedPill.hidden = true;
+    toolbar.append(statusMeta, savedPill);
     body.append(toolbar);
+    let pillTimer = 0;
+    const flashSynced = () => {
+      clearTimeout(pillTimer);
+      savedPill.hidden = false;
+      savedPill.classList.remove('is-pop');
+      void savedPill.offsetWidth;
+      savedPill.classList.add('is-pop');
+      pillTimer = setTimeout(() => { savedPill.hidden = true; }, 1800);
+    };
 
     const grid = el('div', null, 'vc-swatch-grid');
     for (const c of palette) {
+      const parsed = parseCssColor(c.value);
       const tile = el('div', null, 'vc-swatch-tile');
       const block = el('label', null, 'vc-swatch-block');
-      block.style.background = c.value;
+      const fill = el('span', null, 'vc-swatch-fill');
+      fill.style.background = c.value;
       block.title = `点击可视化修改 ${c.name}（当前 ${c.value}）`;
       const picker = document.createElement('input');
       picker.type = 'color';
       picker.className = 'vc-swatch-input';
-      picker.value = toHex6(c.value);
+      picker.value = parsed.hex;
       const valEl = el('div', c.value, 'vc-swatch-val');
+      picker.addEventListener('input', (ev) => {
+        ev.stopPropagation();
+        const liveVal = formatColorWithAlpha(picker.value, parsed.alpha);
+        fill.style.background = liveVal;
+        valEl.textContent = liveVal;
+      });
       picker.addEventListener('change', async (ev) => {
         ev.stopPropagation();
-        const nextHex = picker.value;
-        block.style.background = nextHex;
-        valEl.textContent = nextHex;
+        const nextVal = formatColorWithAlpha(picker.value, parsed.alpha);
+        fill.style.background = nextVal;
+        valEl.textContent = nextVal;
         if (!host?.read || !host?.writeText) return;
         try {
           const r = await host.read(item.path, 1536 * 1024);
           const escapedVar = c.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
           const re = new RegExp(`(${escapedVar}\\s*:\\s*)([^;}\\r\\n]+)`);
           if (re.test(r.text)) {
-            const nextText = r.text.replace(re, `$1${nextHex}`);
+            const nextText = r.text.replace(re, `$1${nextVal}`);
             await host.writeText(item.path, nextText);
-            c.value = nextHex;
+            c.value = nextVal;
+            tile.classList.add('is-updated');
+            setTimeout(() => tile.classList.remove('is-updated'), 650);
+            flashSynced();
             refreshParent?.();
           }
         } catch {}
       });
-      block.append(picker);
+      block.append(fill, picker);
       const info = el('div', null, 'vc-swatch-info');
       const nameBtn = el('button', c.name.replace(/^--/, ''), 'vc-swatch-label');
       nameBtn.type = 'button';
@@ -4321,15 +4460,28 @@
   function buildLevelMiniSvg(lv) {
     const s = svg('svg', { viewBox: '0 0 1200 720', class: 'vc-lv-svg' });
     s.append(svg('rect', { x: 0, y: 0, width: 1200, height: 720, fill: '#060b1c', rx: 24 }));
+    const seed = String(lv.name || 'lv').split('').reduce((a, c, idx) => a + c.charCodeAt(0) * (idx + 7), 13);
+    for (let i = 0; i < 14; i++) {
+      const sx = ((seed * (i + 3) * 97) % 1140) + 30;
+      const sy = ((seed * (i + 5) * 61) % 660) + 30;
+      const sr = (i % 3 === 0) ? 4 : 2.5;
+      s.append(svg('circle', { cx: sx, cy: sy, r: sr, fill: '#cbd5e1', 'fill-opacity': 0.22 + (i % 4) * 0.08 }));
+    }
+    if (lv.sling && lv.gate) {
+      const mx = (lv.sling.x + lv.gate.x) * 0.5;
+      const my = Math.min(lv.sling.y, lv.gate.y) - 90;
+      s.append(svg('path', { d: `M${lv.sling.x},${lv.sling.y} Q${mx},${my} ${lv.gate.x},${lv.gate.y}`, fill: 'none', stroke: 'rgba(148,163,184,0.22)', 'stroke-width': 5, 'stroke-dasharray': '14 14' }));
+    }
     for (const b of (lv.bodies || [])) {
-      s.append(svg('circle', { cx: b.x, cy: b.y, r: Math.min(260, b.r * 3.2), fill: 'none', stroke: b.color, 'stroke-opacity': 0.24, 'stroke-width': 6, 'stroke-dasharray': '14 14' }));
+      s.append(svg('circle', { cx: b.x, cy: b.y, r: Math.min(250, b.r * 3.1), fill: b.color, 'fill-opacity': 0.06, stroke: b.color, 'stroke-opacity': 0.28, 'stroke-width': 5, 'stroke-dasharray': '14 14' }));
       s.append(svg('circle', { cx: b.x, cy: b.y, r: b.r, fill: b.kind === 'B' ? '#05070d' : b.color, stroke: b.color, 'stroke-width': b.kind === 'B' ? 12 : 4 }));
     }
     if (lv.sling) {
+      s.append(svg('circle', { cx: lv.sling.x, cy: lv.sling.y, r: 42, fill: '#fbbf24', 'fill-opacity': 0.14 }));
       s.append(svg('circle', { cx: lv.sling.x, cy: lv.sling.y, r: 22, fill: '#fbbf24', stroke: '#fef08a', 'stroke-width': 8 }));
     }
     if (lv.gate) {
-      s.append(svg('circle', { cx: lv.gate.x, cy: lv.gate.y, r: lv.gate.r + 14, fill: 'none', stroke: '#22d3ee', 'stroke-width': 10 }));
+      s.append(svg('circle', { cx: lv.gate.x, cy: lv.gate.y, r: lv.gate.r + 22, fill: '#22d3ee', 'fill-opacity': 0.12, stroke: '#22d3ee', 'stroke-width': 8 }));
       s.append(svg('circle', { cx: lv.gate.x, cy: lv.gate.y, r: lv.gate.r, fill: '#0ea5e9', 'fill-opacity': 0.45 }));
     }
     return s;
@@ -4343,16 +4495,36 @@
     const svgs = visuals.filter(v => v.kind === 'svg' && v.snippet);
     const hasCanvas = visuals.some(v => v.kind === 'canvas');
 
+    const tabs = [];
+    if (levels.length) tabs.push({ id: 'levels', label: `关卡 ${levels.length}` });
+    if (hasCanvas) tabs.push({ id: 'canvas', label: '实时画面' });
+    if (svgs.length) tabs.push({ id: 'svgs', label: `SVG ${svgs.length}` });
+    if (!tabs.length) {
+      body.append(el('div', '未检测到可预览的关卡或图形', 'vc-empty'));
+      return;
+    }
+    let activeTab = tabs[0].id;
+
+    const topBar = el('div', null, 'vc-sub-bar');
+    const seg = el('div', null, 'vc-seg');
+    const rightSlot = el('div', null, 'vc-seg-right');
+    topBar.append(seg, rightSlot);
+    const content = el('div', null, 'vc-seg-body');
+    body.append(topBar, content);
+
+    const panes = {};
+    let triggerCapture = null;
+
     if (hasCanvas) {
       const snapBox = el('div', null, 'vc-snap-box');
-      const snapHead = el('div', null, 'vc-sub-bar');
-      snapHead.append(el('span', '画布实时帧预览', 'vc-sub-meta'));
       const capBtn = el('button', '📷 截取画面', 'vc-sub-btn');
       capBtn.type = 'button';
-      snapHead.append(capBtn);
+      const frameWrap = el('div', null, 'vc-snap-frame');
       const snapImg = document.createElement('img');
       snapImg.className = 'vc-snap-img';
       snapImg.hidden = true;
+      const flash = el('div', null, 'vc-snap-flash');
+      frameWrap.append(snapImg, flash);
       const snapHint = el('div', '点击「截取画面」同步当前渲染帧', 'vc-snap-hint');
       const capture = () => {
         const ifr = getParentIframe?.();
@@ -4365,6 +4537,9 @@
               snapImg.src = ev.data.dataUrl;
               snapImg.hidden = false;
               snapHint.hidden = true;
+              flash.classList.remove('is-shutter');
+              void flash.offsetWidth;
+              flash.classList.add('is-shutter');
             }
           }
         };
@@ -4373,31 +4548,28 @@
         try { ifr.contentWindow.postMessage({ type: 'allde:captureCanvas', id: reqId }, '*'); } catch {}
       };
       capBtn.addEventListener('click', (ev) => { ev.stopPropagation(); capture(); });
-      snapBox.append(snapHead, snapImg, snapHint);
-      body.append(snapBox);
-      setTimeout(capture, 900);
+      snapBox.append(frameWrap, snapHint);
+      panes.canvas = { el: snapBox, rightBtn: capBtn };
+      triggerCapture = capture;
     }
 
     if (levels.length) {
-      const bar = el('div', null, 'vc-sub-bar');
-      bar.append(el('span', `关卡可视化预览（共 ${levels.length} 关，点击定位编辑）`, 'vc-sub-meta'));
-      body.append(bar);
       const grid = el('div', null, 'vc-lv-grid');
       levels.forEach((lv, idx) => {
         const cell = el('button', null, 'vc-lv-card');
         cell.type = 'button';
         cell.title = `第 ${idx + 1} 关：${lv.name}（点击跳转第 ${lv.line} 行编辑）`;
-        cell.append(buildLevelMiniSvg(lv), el('div', `${String(idx + 1).padStart(2, '0')} · ${lv.name}`, 'vc-lv-name'));
+        const num = el('span', String(idx + 1).padStart(2, '0'), 'vc-lv-num');
+        const foot = el('div', null, 'vc-lv-foot');
+        foot.append(num, el('span', lv.name, 'vc-lv-name'));
+        cell.append(buildLevelMiniSvg(lv), foot);
         cell.addEventListener('click', (ev) => { ev.stopPropagation(); host?.open?.(item.path, lv.line); });
         grid.append(cell);
       });
-      body.append(grid);
+      panes.levels = { el: grid };
     }
 
     if (svgs.length) {
-      const bar = el('div', null, 'vc-sub-bar');
-      bar.append(el('span', `内嵌矢量图形（${svgs.length}）`, 'vc-sub-meta'));
-      body.append(bar);
       const grid = el('div', null, 'vc-svg-grid');
       for (const s of svgs) {
         const cell = el('button', null, 'vc-svg-card');
@@ -4409,8 +4581,33 @@
         cell.addEventListener('click', (ev) => { ev.stopPropagation(); host?.open?.(item.path, s.line); });
         grid.append(cell);
       }
-      body.append(grid);
+      panes.svgs = { el: grid };
     }
+
+    const tabBtns = new Map();
+    const switchTab = (id) => {
+      activeTab = id;
+      for (const [tid, b] of tabBtns.entries()) b.classList.toggle('is-active', tid === id);
+      content.replaceChildren();
+      rightSlot.replaceChildren();
+      const pane = panes[id];
+      if (pane) {
+        pane.el.classList.remove('vc-pane-fade');
+        void pane.el.offsetWidth;
+        pane.el.classList.add('vc-pane-fade');
+        content.append(pane.el);
+        if (pane.rightBtn) rightSlot.append(pane.rightBtn);
+      }
+      if (id === 'canvas' && triggerCapture) setTimeout(triggerCapture, 120);
+    };
+    for (const t of tabs) {
+      const b = el('button', t.label, 'vc-seg-btn');
+      b.type = 'button';
+      b.addEventListener('click', (ev) => { ev.stopPropagation(); switchTab(t.id); });
+      seg.append(b);
+      tabBtns.set(t.id, b);
+    }
+    switchTab(activeTab);
   }
 
   let activeVisualModal = null;
@@ -4590,6 +4787,7 @@
       const connLayer = opts.getConnectLayer?.();
       if (!connLayer) return;
       connLayer.replaceChildren();
+      const derivedByParent = new Map();
       for (const entry of entries.values()) {
         if (entry.el.hidden) continue;
         const g = layout.get(entry.key);
@@ -4598,14 +4796,9 @@
           const pg = layout.get(entry.item.parentCardKey);
           const pe = entries.get(entry.item.parentCardKey);
           if (pg && pe && !pe.el.hidden) {
-            const pH = collapsedKeys.has(entry.item.parentCardKey) ? COLLAPSED_H : pg.h;
-            const sx1 = pg.x + pg.w;
-            const sy1 = pg.y + Math.min(36, pH * 0.35);
-            const sx2 = g.x;
-            const sy2 = g.y + 18;
-            const dx = Math.max(24, Math.abs(sx2 - sx1) * 0.42);
-            const d = `M${sx1},${sy1} C${sx1 + dx},${sy1} ${sx2 - dx},${sy2} ${sx2},${sy2}`;
-            connLayer.append(svg('path', { d, class: 'vc-connector is-derived' }));
+            const arr = derivedByParent.get(entry.item.parentCardKey) || [];
+            arr.push({ entry, g, pg });
+            derivedByParent.set(entry.item.parentCardKey, arr);
           }
           continue;
         }
@@ -4613,19 +4806,23 @@
           ? entry.item.nodeIds
           : (entry.item.nodeId ? [entry.item.nodeId] : []);
         const cardH = collapsedKeys.has(entry.key) ? COLLAPSED_H : g.h;
-        for (const nid of ownerIds) {
+        const validOwners = ownerIds.filter(nid => Boolean(lastNodePos[nid]));
+        validOwners.forEach((nid, oi) => {
           const np = lastNodePos[nid];
-          if (!np) continue;
           const nw = np.w || NODE_W;
           const nh = np.h || NODE_H;
           const x1 = np.x + nw * 0.5;
           const y1 = np.y + nh;
-          const x2 = g.x + g.w * 0.5;
+          const spread = validOwners.length > 1 ? (0.28 + (oi / (validOwners.length - 1)) * 0.44) : 0.5;
+          const x2 = g.x + g.w * spread;
           const y2 = g.y;
           if (y2 >= y1 - 8) {
             const dy = Math.max(28, Math.min(110, Math.abs(y2 - y1) * 0.48));
             const d = `M${x1},${y1} C${x1},${y1 + dy} ${x2},${y2 - dy} ${x2},${y2}`;
-            connLayer.append(svg('path', { d, class: 'vc-connector' }));
+            connLayer.append(
+              svg('path', { d, class: 'vc-connector', 'data-vkey': entry.key }),
+              svg('circle', { cx: x2, cy: y2, r: 2.5, class: 'vc-connector-dot', 'data-vkey': entry.key })
+            );
           } else {
             const sx1 = np.x + nw;
             const sy1 = np.y + nh * 0.5;
@@ -4633,9 +4830,53 @@
             const sy2 = g.y + Math.min(20, cardH * 0.5);
             const dx = Math.max(32, Math.abs(sx2 - sx1) * 0.42);
             const d = `M${sx1},${sy1} C${sx1 + dx},${sy1} ${sx2 - dx},${sy2} ${sx2},${sy2}`;
-            connLayer.append(svg('path', { d, class: 'vc-connector' }));
+            connLayer.append(
+              svg('path', { d, class: 'vc-connector', 'data-vkey': entry.key }),
+              svg('circle', { cx: sx2, cy: sy2, r: 2.5, class: 'vc-connector-dot', 'data-vkey': entry.key })
+            );
           }
+        });
+      }
+
+      for (const [pKey, children] of derivedByParent.entries()) {
+        const pg = children[0].pg;
+        const topMin = Math.min(pg.y, ...children.map(c => c.g.y));
+        const railY = topMin - 20;
+        const sx = pg.x + pg.w - 34;
+        const sy = pg.y;
+        for (const { entry, g } of children) {
+          const tx = g.x + g.w * 0.5;
+          const ty = g.y;
+          const r = 12;
+          const dir = tx >= sx ? 1 : -1;
+          const midY = Math.min(railY, ty - 14);
+          const d = Math.abs(tx - sx) > r * 2.4
+            ? `M${sx},${sy} L${sx},${midY + r} Q${sx},${midY} ${sx + dir * r},${midY} L${tx - dir * r},${midY} Q${tx},${midY} ${tx},${midY + r} L${tx},${ty}`
+            : `M${sx},${sy} C${sx},${midY} ${tx},${midY} ${tx},${ty}`;
+          connLayer.append(
+            svg('path', { d, class: 'vc-connector is-derived', 'data-vkey': entry.key, 'data-pkey': pKey }),
+            svg('circle', { cx: tx, cy: ty, r: 2.5, class: 'vc-connector-dot is-derived', 'data-vkey': entry.key, 'data-pkey': pKey })
+          );
         }
+      }
+    }
+
+    function setHoverHighlight(activeKey) {
+      const connLayer = opts.getConnectLayer?.();
+      if (!connLayer) return;
+      const nodes = connLayer.querySelectorAll('.vc-connector, .vc-connector-dot');
+      if (!activeKey) {
+        for (const n of nodes) n.classList.remove('is-hot', 'is-dim');
+        return;
+      }
+      const entry = entries.get(activeKey);
+      const pKey = entry?.item?.parentCardKey || '';
+      for (const n of nodes) {
+        const vk = n.getAttribute('data-vkey') || '';
+        const pk = n.getAttribute('data-pkey') || '';
+        const match = vk === activeKey || pk === activeKey || (pKey && vk === pKey);
+        n.classList.toggle('is-hot', match);
+        n.classList.toggle('is-dim', !match);
       }
     }
 
@@ -4643,7 +4884,13 @@
       const key = item.key;
       const card = el('div', null, 'vc-card is-' + meta.kind);
       card.dataset.vkey = key;
+      card.classList.add('is-entering');
+      const delayMs = Math.min(180, (entries.size % 5) * 45);
+      card.style.setProperty('--vc-enter-delay', `${delayMs}ms`);
+      setTimeout(() => card.classList.remove('is-entering'), 380 + delayMs);
       card.addEventListener('pointerdown', ev => ev.stopPropagation());
+      card.addEventListener('pointerenter', () => setHoverHighlight(key));
+      card.addEventListener('pointerleave', () => setHoverHighlight(''));
       card.addEventListener('wheel', ev => {
         if (!ev.ctrlKey) ev.stopPropagation();
       }, { passive: true });
@@ -4655,25 +4902,36 @@
       const ownerTag = el('span', '', 'vc-card-owners');
       ownerTag.hidden = true;
       const acts = el('div', null, 'vc-card-acts');
-      const btnRefresh = el('button', '↻', 'vc-card-btn');
-      btnRefresh.type = 'button';
-      btnRefresh.title = '刷新预览';
-      const btnExpand = el('button', '⛶', 'vc-card-btn');
-      btnExpand.type = 'button';
-      btnExpand.title = meta.editable ? '大屏预览与快速编辑' : '大屏预览';
-      const btnOpen = el('button', '✎', 'vc-card-btn');
+      const isDerived = Boolean(item.parentCardKey);
+      const btnRefresh = !isDerived ? el('button', '↻', 'vc-card-btn is-subtle') : null;
+      if (btnRefresh) {
+        btnRefresh.type = 'button';
+        btnRefresh.title = '刷新预览';
+      }
+      const btnExpand = !isDerived ? el('button', '⛶', 'vc-card-btn is-subtle') : null;
+      if (btnExpand) {
+        btnExpand.type = 'button';
+        btnExpand.title = meta.editable ? '大屏预览与快速编辑' : '大屏预览';
+      }
+      const btnOpen = el('button', '✎', 'vc-card-btn is-subtle');
       btnOpen.type = 'button';
       btnOpen.title = '在编辑器中打开编辑';
-      const btnReveal = el('button', '⌕', 'vc-card-btn');
-      btnReveal.type = 'button';
-      btnReveal.title = '在文件夹中定位素材';
+      const btnReveal = !isDerived ? el('button', '⌕', 'vc-card-btn is-subtle') : null;
+      if (btnReveal) {
+        btnReveal.type = 'button';
+        btnReveal.title = '在文件夹中定位素材';
+      }
       const btnFold = el('button', '−', 'vc-card-btn');
       btnFold.type = 'button';
       btnFold.title = '折叠 / 展开预览';
       const btnHide = el('button', '✕', 'vc-card-btn');
       btnHide.type = 'button';
       btnHide.title = '暂时收起画布卡片（点节点上的「可视化」可重新展开）';
-      acts.append(btnRefresh, btnExpand, btnOpen, btnReveal, btnFold, btnHide);
+      if (btnRefresh) acts.append(btnRefresh);
+      if (btnExpand) acts.append(btnExpand);
+      acts.append(btnOpen);
+      if (btnReveal) acts.append(btnReveal);
+      acts.append(btnFold, btnHide);
       head.append(badge, title, ownerTag, acts);
 
       const body = el('div', null, 'vc-card-body');
@@ -4683,10 +4941,10 @@
 
       const entry = { key, item, meta, el: card, title, ownerTag, btnFold, body, rev: item.updatedAt || 0 };
 
-      btnRefresh.addEventListener('click', ev => { ev.stopPropagation(); renderCardBody(entry, Date.now()); });
-      btnExpand.addEventListener('click', ev => { ev.stopPropagation(); openVisualModal(entry.item, getHost()); });
+      if (btnRefresh) btnRefresh.addEventListener('click', ev => { ev.stopPropagation(); renderCardBody(entry, Date.now()); });
+      if (btnExpand) btnExpand.addEventListener('click', ev => { ev.stopPropagation(); openVisualModal(entry.item, getHost()); });
       btnOpen.addEventListener('click', ev => { ev.stopPropagation(); getHost()?.open?.(entry.item.path); });
-      btnReveal.addEventListener('click', ev => { ev.stopPropagation(); getHost()?.reveal?.(entry.item.path); });
+      if (btnReveal) btnReveal.addEventListener('click', ev => { ev.stopPropagation(); getHost()?.reveal?.(entry.item.path); });
       btnFold.addEventListener('click', ev => {
         ev.stopPropagation();
         if (collapsedKeys.has(key)) {
@@ -4818,19 +5076,19 @@
         }
         const info = htmlInspectCache.get(normKey)?.info;
         if (!info) continue;
-        const baseName = basenameOf(rec.item.path);
         if (Array.isArray(info.audio) && info.audio.length) {
           derivedList.push({
             item: {
               key: `${normKey}::audio`,
               path: rec.item.path,
-              title: `音效库 · ${baseName}`,
+              title: '音效库',
+              countTag: `${info.audio.length} 项`,
               nodeId: rec.item.nodeId,
               parentCardKey: normKey,
               updatedAt: rev,
               htmlData: info
             },
-            meta: { kind: 'html-audio', badge: 'SFX', label: '音效', w: 320, h: 280, editable: false }
+            meta: { kind: 'html-audio', badge: 'SFX', label: '音效', w: 304, h: 316, editable: false }
           });
         }
         if ((Array.isArray(info.levels) && info.levels.length) || (Array.isArray(info.visuals) && info.visuals.length)) {
@@ -4838,13 +5096,14 @@
             item: {
               key: `${normKey}::visuals`,
               path: rec.item.path,
-              title: info.levels?.length ? `视觉与关卡 · ${baseName}` : `画布与图形 · ${baseName}`,
+              title: info.levels?.length ? '视觉与关卡' : '画布与图形',
+              countTag: info.levels?.length ? `${info.levels.length} 关` : `${info.visuals.length} 项`,
               nodeId: rec.item.nodeId,
               parentCardKey: normKey,
               updatedAt: rev,
               htmlData: info
             },
-            meta: { kind: 'html-visuals', badge: 'VIEW', label: '视觉', w: 340, h: 280, editable: false }
+            meta: { kind: 'html-visuals', badge: 'VIEW', label: '视觉', w: 336, h: 316, editable: false }
           });
         }
         if (Array.isArray(info.palette) && info.palette.length) {
@@ -4852,13 +5111,14 @@
             item: {
               key: `${normKey}::palette`,
               path: rec.item.path,
-              title: `配色主题 · ${baseName}`,
+              title: '配色主题',
+              countTag: `${info.palette.length} 色`,
               nodeId: rec.item.nodeId,
               parentCardKey: normKey,
               updatedAt: rev,
               htmlData: info
             },
-            meta: { kind: 'html-palette', badge: 'THEME', label: '配色', w: 280, h: 250, editable: false }
+            meta: { kind: 'html-palette', badge: 'THEME', label: '配色', w: 272, h: 316, editable: false }
           });
         }
       }
@@ -4872,7 +5132,7 @@
         minNodeX = Math.min(...posVals.map(p => p.x || 0));
         maxNodeBottom = Math.max(...posVals.map(p => (p.y || 0) + (p.h || NODE_H)));
       }
-      const shelfTop = Math.round(maxNodeBottom + 64);
+      const shelfTop = Math.round(maxNodeBottom + 74);
       const GAP_X = 16;
       const GAP_Y = 16;
       const MAX_ROW_W = 1480;
@@ -4920,7 +5180,11 @@
         }
         if (entry.ownerTag) {
           const nNames = normalized.nodeNames || [];
-          if (nNames.length > 1) {
+          if (normalized.countTag) {
+            entry.ownerTag.textContent = normalized.countTag;
+            entry.ownerTag.title = `来自 ${basenameOf(normalized.path)}`;
+            entry.ownerTag.hidden = false;
+          } else if (nNames.length > 1) {
             entry.ownerTag.textContent = `${nNames.length}节点`;
             entry.ownerTag.title = `关联节点：${nNames.join('、')}`;
             entry.ownerTag.hidden = false;
