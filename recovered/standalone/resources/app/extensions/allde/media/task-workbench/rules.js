@@ -71,7 +71,7 @@ function groups(){if(!data)return;const list=$('group-list');{const sig=JSON.str
   row.addEventListener('click',()=>{if(ocMode==='persona'){if(window.__ocPersonaDirty?.()){notice('先保存或放弃当前人设的修改。',true);return;}window.__ocSetMode('rules');groupsSig='';loadScope(g.id);return;}if(dirty&&g.id!==scope){notice('先保存或放弃当前修改。',true);return;}loadScope(g.id);});list.append(row);}
  applyList();}
 function applyList(){const box=$('apply-list');box.replaceChildren();const rows=[{id:'general',name:'通用'},{id:'__chat__',name:'Chat'},...(data.workspaces||[]).map(w=>({id:w.id,name:w.name,root:w.root}))];/* chat-rules-20261210: Chat 行只对 AllDe 自带对话生效 */
- for(const item of rows){const row=element('div',undefined,'rv-item');Object.assign(row.style,{cursor:'default',display:'flex',alignItems:'center',gap:'8px'});row.title=item.id==='__chat__'?'只对 AllDe 自带的 Chat 对话生效；优先级 Chat > 工作区 > 通用。外部 MCP 和协作不受影响。':item.root||'所有工作区';const nm=element('span',item.name,'rv-item-name');Object.assign(nm.style,{flex:'1 1 auto',minWidth:'0',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'});row.append(nm);const sel=document.createElement('select');sel.className='rv-select';Object.assign(sel.style,{flex:'0 0 auto',width:'52%',height:'24px',padding:'0 6px',background:'var(--ad-bg-input, var(--vscode-dropdown-background))',color:'var(--ad-fg-1, var(--vscode-dropdown-foreground))',border:'1px solid var(--ad-line-rest, transparent)',borderRadius:'var(--ad-radius-s, 6px)',fontSize:'inherit',outline:'none'});
+ for(const item of rows){const row=element('div',undefined,'rv-item');Object.assign(row.style,{cursor:'default',display:'flex',alignItems:'center',gap:'6px'});row.title=item.id==='__chat__'?'只对 AllDe 自带的 Chat 对话生效；优先级 Chat > 工作区 > 通用。外部 MCP 和协作不受影响。':item.root||'所有工作区';const nm=element('span',item.name,'rv-item-name');Object.assign(nm.style,{flex:'1 1 auto',minWidth:'0',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'});row.append(nm);const sel=document.createElement('select');sel.className='rv-select';Object.assign(sel.style,{flex:'0 0 auto',width:'54%',height:'22px',padding:'0 5px',background:'var(--ad-bg-input, var(--vscode-dropdown-background))',color:'var(--ad-fg-1, var(--vscode-dropdown-foreground))',border:'1px solid var(--ad-line-rest, transparent)',borderRadius:'var(--ad-radius-s, 6px)',fontSize:'12px',outline:'none'});
   if(item.id!=='general'){const o=document.createElement('option');o.value='';o.textContent='—';sel.append(o);}
   for(const g of data.presets){if(item.id!=='general'&&g.id===data.globalPresetId)continue;const o=document.createElement('option');o.value=g.id;o.textContent=g.name;sel.append(o);}
   const b=data.bindings?.[item.id];sel.value=item.id==='__chat__'?(data.chatPresetId&&data.chatPresetId!==data.globalPresetId&&data.presets.some(p=>p.id===data.chatPresetId)?data.chatPresetId:''):item.id==='general'?data.globalPresetId:(b?.mode==='preset'&&b.presetId!==data.globalPresetId?b.presetId:'');
@@ -93,7 +93,7 @@ function render(next){const previous=data;data=next;if(scope===undefined||scope=
 function syncFoot(){if(typeof ocMode!=='undefined'&&ocMode==='persona'){$('save-group').hidden=$('discard-group').hidden=true;return;}$('save-group').hidden=$('discard-group').hidden=!dirty;document.body.classList.toggle('rv-dirty',!!dirty);}
 $('add-workspace').addEventListener('click',()=>act('addWorkspace',{},$('add-workspace')).catch(()=>{}));
 $('refresh').addEventListener('click',()=>act('refresh',{},$('refresh')).catch(()=>{}));
-$('add-rule').addEventListener('click',()=>{if(draft.length>=128)return;draft.push({name:'新规则 '+(draft.length+1),text:'',enabled:true});markDirty();rules();generalView();});
+$('add-rule').addEventListener('click',()=>{if(draft.length>=128)return;draft.push({name:'新规则 '+(draft.length+1),text:'',enabled:true,scope:'all'});markDirty();rules();generalView();});
 $('discard-group').addEventListener('click',()=>{dirty=false;loadScope(scope);notice('');});
 $('save-group').addEventListener('click',async()=>{if(!data)return;try{if(draft.some(rule=>rule.editingLibrary)){notice('先保存编辑中的库正文，或改名成为独立规则。',true);return;}const name=$('scope-title').value.trim();if(!name){notice('先填规则组名称。',true);return;}
  const g=data.presets.find(p=>p.id===scope);const saved=await act('savePreset',g?{id:g.id,expected_version:groupVersion,name,rules:draft}:{name,rules:draft},$('save-group'));if(saved?.id)scope=saved.id;
@@ -105,9 +105,17 @@ $('export-rules').addEventListener('click',()=>act('exportRules',{},$('export-ru
 const ruleExpanded=new WeakMap();let draggedRule=null,pickerSequence=0;
 function closeRulePickers(){for(const popup of document.querySelectorAll('.rule-name-options'))popup.hidden=true;for(const input of document.querySelectorAll('.rule-name-input')){input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');}}
 document.addEventListener('pointerdown',event=>{if(!event.target.closest('.rule-name-picker'))closeRulePickers();});
+const RULE_SCOPES=[
+  {id:'all',label:'全部',tip:'生效范围：全部（内部对话与外部 MCP 均生效），点击切换'},
+  {id:'internal',label:'仅内部',tip:'生效范围：仅内部（仅 AllDe 原生 Chat / 协作 / 蓝图生效），点击切换'},
+  {id:'external',label:'仅外部',tip:'生效范围：仅外部（仅外部 MCP 客户端生效，不影响内部对话），点击切换'}
+];
+function normScope(v){return v==='internal'||v==='external'?v:'all';}
+function scopeMeta(v){return RULE_SCOPES.find(s=>s.id===normScope(v))||RULE_SCOPES[0];}
 function rules(){
 $('rule-list').replaceChildren();void 0;
 for(const [index,rule]of draft.entries()){
+ rule.scope=normScope(rule.scope);
  const card=element('article',undefined,'rule-entry'),header=element('div',undefined,'rule-entry-header'),body=element('div',undefined,'rule-entry-body');
  const grip=element('span','⠿','rule-drag-handle');grip.draggable=true;grip.title='拖动规则排序';grip.setAttribute('aria-label','拖动排序');header.append(grip);
  grip.addEventListener('dragstart',event=>{draggedRule=rule;closeRulePickers();event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain','allde-rule');card.classList.add('dragging');});
@@ -130,15 +138,38 @@ for(const [index,rule]of draft.entries()){
  name.addEventListener('input',()=>{const previousName=rule.name,previousLibrary=rule.libraryRuleId;rule.name=name.value;const match=(data.ruleLibrary||[]).find(item=>item.name===rule.name.trim());if(match){rule.name=match.name;rule.text=match.text;rule.libraryRuleId=match.id;rule.libraryVersion=match.version;rule.editingLibrary=false;}else{delete rule.libraryRuleId;delete rule.libraryVersion;rule.editingLibrary=false;}refreshBody();if(!match||previousLibrary!==match.id||previousName!==rule.name)expand(true);markDirty();showOptions();});
  name.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();popup.hidden=true;name.setAttribute('aria-expanded','false');name.removeAttribute('aria-activedescendant');return;}if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();if(popup.hidden)showOptions();if(!candidates.length)return;activeOption=event.key==='ArrowDown'?(activeOption+1)%candidates.length:(activeOption<0?candidates.length-1:(activeOption+candidates.length-1)%candidates.length);paintActive();return;}if(event.key==='Enter'&&!popup.hidden&&activeOption>=0&&candidates[activeOption]){event.preventDefault();choose(candidates[activeOption]);}});
  name.addEventListener('blur',()=>{popup.hidden=true;name.setAttribute('aria-expanded','false');name.removeAttribute('aria-activedescendant');});picker.append(name,popup);header.append(picker);
+ const scopeBtn=element('button',undefined,'rule-scope-pill');scopeBtn.type='button';
+ const segBtns=[];
+ function syncScopeUi(){
+   const cur=scopeMeta(rule.scope);
+   scopeBtn.textContent=cur.label;
+   scopeBtn.className='rule-scope-pill is-'+cur.id;
+   scopeBtn.title=cur.tip;
+   scopeBtn.setAttribute('aria-label',cur.tip);
+   for(const b of segBtns){const on=b.dataset.scope===cur.id;b.classList.toggle('is-active',on);b.setAttribute('aria-pressed',String(on));}
+ }
+ scopeBtn.addEventListener('click',event=>{event.stopPropagation();const i=RULE_SCOPES.findIndex(s=>s.id===normScope(rule.scope));rule.scope=RULE_SCOPES[(i+1)%RULE_SCOPES.length].id;syncScopeUi();markDirty();});
+ header.append(scopeBtn);
  const remove=element('button','','rv-icon');remove.dataset.icon='trash';remove.setAttribute('aria-label','删除这条规则');remove.classList.add('rule-del');remove.title='删除这条规则';remove.addEventListener('click',()=>{draft.splice(draft.indexOf(rule),1);markDirty();rules();});header.append(remove);
  const fold=element('button','▸','secondary rule-fold-toggle');fold.type='button';fold.setAttribute('aria-label','展开规则');header.append(fold);
  function expand(value){ruleExpanded.set(rule,value);body.hidden=!value;fold.textContent=value?'▾':'▸';fold.title=value?'折叠规则':'展开规则';fold.setAttribute('aria-label',fold.title);fold.setAttribute('aria-expanded',String(value));card.classList.toggle('collapsed',!value);}
  fold.addEventListener('click',()=>{closeRulePickers();expand(!ruleExpanded.get(rule));});card.append(header,body);
- const text=element('textarea');text.rows=5;text.spellcheck=false;text.value=rule.text;text.readOnly=Boolean(rule.libraryRuleId)&&!rule.editingLibrary;text.setAttribute('aria-label','规则正文 '+rule.name);text.addEventListener('input',()=>{rule.text=text.value;markDirty();});body.append(text);
- const source=element('p',rule.libraryRuleId?'引用库预设：正文随库规则同步':'独立规则：正文只属于当前规则组','hint');body.append(source);const controls=element('div',undefined,'actions');
+ const text=element('textarea');text.rows=2;text.spellcheck=false;text.value=rule.text;text.readOnly=Boolean(rule.libraryRuleId)&&!rule.editingLibrary;text.setAttribute('aria-label','规则正文 '+rule.name);text.addEventListener('input',()=>{rule.text=text.value;markDirty();});body.append(text);
+ const scopeRow=element('div',undefined,'rule-scope-row');
+ scopeRow.append(element('span','生效范围','rule-scope-row-lbl'));
+ const seg=element('div',undefined,'rule-scope-seg');seg.setAttribute('role','group');seg.setAttribute('aria-label','规则生效范围');
+ for(const opt of RULE_SCOPES){
+   const b=element('button',opt.label,'rule-scope-opt');b.type='button';b.dataset.scope=opt.id;b.title=opt.tip;
+   b.addEventListener('click',()=>{if(rule.scope===opt.id)return;rule.scope=opt.id;syncScopeUi();markDirty();});
+   segBtns.push(b);seg.append(b);
+ }
+ scopeRow.append(seg);body.append(scopeRow);
+ syncScopeUi();
+ const foot=element('div',undefined,'rule-entry-foot');
+ const source=element('p',rule.libraryRuleId?'引用库预设：正文随库规则同步':'独立规则：正文只属于当前规则组','hint');foot.append(source);const controls=element('div',undefined,'actions');
  const edit=element('button','编辑库正文','secondary');edit.disabled=!rule.libraryRuleId;edit.addEventListener('click',()=>{if(!rule.libraryRuleId)return;rule.editingLibrary=true;text.readOnly=false;expand(true);text.focus();notice('修改库正文后，使用“保存到规则库”；或改名成为独立规则。');});controls.append(edit);
  const save=element('button','保存到规则库','secondary');save.addEventListener('click',async()=>{try{const preset=data.ruleLibrary.find(item=>item.name===rule.name.trim());const saved=await act('saveLibraryRule',{id:preset?.id,name:rule.name,text:rule.text,expected_version:rule.libraryVersion??preset?.version},save);if(saved){rule.name=saved.name;rule.text=saved.text;rule.libraryRuleId=saved.id;rule.libraryVersion=saved.version;rule.editingLibrary=false;ruleExpanded.set(rule,true);markDirty();rules();await api('refresh');}}catch{}});controls.append(save);
- const removePreset=element('button','从库移除','secondary');removePreset.disabled=!rule.libraryRuleId;removePreset.addEventListener('click',async()=>{if(!rule.libraryRuleId)return;try{await act('deleteLibraryRule',{libraryId:rule.libraryRuleId,expected_version:rule.libraryVersion},removePreset);delete rule.libraryRuleId;delete rule.libraryVersion;rule.editingLibrary=false;ruleExpanded.set(rule,true);markDirty();rules();await api('refresh');}catch{}});controls.append(removePreset);body.append(controls);
+ const removePreset=element('button','从库移除','secondary');removePreset.disabled=!rule.libraryRuleId;removePreset.addEventListener('click',async()=>{if(!rule.libraryRuleId)return;try{await act('deleteLibraryRule',{libraryId:rule.libraryRuleId,expected_version:rule.libraryVersion},removePreset);delete rule.libraryRuleId;delete rule.libraryVersion;rule.editingLibrary=false;ruleExpanded.set(rule,true);markDirty();rules();await api('refresh');}catch{}});controls.append(removePreset);foot.append(controls);body.append(foot);
  function refreshBody(){text.value=rule.text;text.readOnly=Boolean(rule.libraryRuleId)&&!rule.editingLibrary;source.textContent=rule.libraryRuleId?'引用库预设：正文随库规则同步':'独立规则：正文只属于当前规则组';edit.disabled=!rule.libraryRuleId;removePreset.disabled=!rule.libraryRuleId;}
  expand(ruleExpanded.get(rule)===true);$('rule-list').append(card);
 }

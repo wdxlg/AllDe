@@ -1119,31 +1119,31 @@ body.tc-body .cv-proj .tc-project { order: 0; width: auto; max-width: 220px; fle
 
 /* rules-ui-v2 + allde-ui-unify-20261220: 规则中心与人设库对齐主工作台去线化、圆角与 80ms 淡白悬停风格 */
 body.rv { padding: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden; --rv-line: var(--ad-line-subtle, color-mix(in srgb, var(--vscode-foreground) 7%, transparent)); --rv-hover: var(--ad-bg-hover, color-mix(in srgb, var(--vscode-foreground) 6.5%, transparent)); }
-body.rv button { min-height: 0; height: 28px; padding: 0 11px; border-radius: var(--ad-radius-s, 6px); font-size: 12.5px; line-height: 1; display: inline-flex; align-items: center; gap: 5px; animation: none !important; transform: none !important; }
-body.rv :is(input:not([type=checkbox]), select) { min-height: 0; height: 32px; padding: 2px 10px; border-radius: var(--ad-radius-s, 6px); font-size: 13px; }
-body.rv textarea { border-radius: var(--ad-radius-s, 6px); padding: 8px 10px; }
+body.rv button { min-height: 0; height: 24px; padding: 0 9px; border-radius: var(--ad-radius-s, 6px); font-size: 12px; line-height: 1; display: inline-flex; align-items: center; gap: 4px; animation: none !important; transform: none !important; }
+body.rv :is(input:not([type=checkbox]), select) { min-height: 0; height: 26px; padding: 1px 8px; border-radius: var(--ad-radius-s, 6px); font-size: 12.5px; }
+body.rv textarea { border-radius: var(--ad-radius-s, 6px); padding: 5px 8px; }
 body.rv label { font-weight: 400; margin: 0; }
-body.rv .hint { font-size: 12px; margin: 6px 0; }
+body.rv .hint { font-size: 11.5px; margin: 4px 0; }
 body.rv [hidden] { display: none !important; }
 body.rv :is(.rule-entry, .layer-row, .effective-rule) { animation: none !important; }
 
 /* 图标按钮 / 幽灵按钮 / 主按钮 */
-body.rv .rv-ic { display: inline-flex; width: 16px; height: 16px; flex: none; }
-body.rv .rv-ic svg { width: 16px; height: 16px; display: block; }
-body.rv .rv-icon { width: 24px; height: 24px; padding: 0 !important; justify-content: center; color: var(--vscode-icon-foreground, var(--vscode-foreground)) !important; background: transparent !important; border: 1px solid transparent !important; flex: none; }
+body.rv .rv-ic { display: inline-flex; width: 14px; height: 14px; flex: none; }
+body.rv .rv-ic svg { width: 14px; height: 14px; display: block; }
+body.rv .rv-icon { width: 22px; height: 22px; padding: 0 !important; justify-content: center; color: var(--vscode-icon-foreground, var(--vscode-foreground)) !important; background: transparent !important; border: 1px solid transparent !important; flex: none; }
 body.rv .rv-icon:hover:not(:disabled) { background: var(--rv-hover) !important; }
 body.rv .rv-ghost { color: var(--vscode-foreground) !important; background: transparent !important; border: 1px solid transparent !important; padding: 0 6px; }
 body.rv .rv-ghost:hover:not(:disabled) { background: var(--rv-hover) !important; }
-body.rv .rv-ghost .rv-ic, body.rv .rv-ghost .rv-ic svg { width: 14px; height: 14px; }
+body.rv .rv-ghost .rv-ic, body.rv .rv-ghost .rv-ic svg { width: 13px; height: 13px; }
 body.rv .rv-primary { color: var(--vscode-button-foreground) !important; background: var(--vscode-button-background) !important; border: 1px solid transparent !important; }
 body.rv .rv-primary:hover { background: var(--vscode-button-hoverBackground) !important; }
 body.rv button:disabled { opacity: .4; }
 body.rv .rv-grow { flex: 1 1 auto; }
 
 /* 顶栏：标题 + 视图页签 + 工作区 */
-body.rv .rv-bar { flex: none; height: 38px; min-height: 38px; display: flex; align-items: center; gap: 4px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--rv-line); background: var(--ad-bg-0, var(--vscode-editor-background)); }
-body.rv .rv-title { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; letter-spacing: .01em; text-transform: none; color: var(--vscode-foreground); margin-right: 12px; white-space: nowrap; flex: none; }
-body.rv .rv-title svg { width: 15px; height: 15px; color: var(--vscode-icon-foreground, var(--vscode-foreground)); opacity: .9; flex: none; }
+body.rv .rv-bar { flex: none; height: 32px; min-height: 32px; display: flex; align-items: center; gap: 4px; padding: 0 10px 0 12px; border-bottom: 1px solid var(--rv-line); background: var(--ad-bg-0, var(--vscode-editor-background)); }
+body.rv .rv-title { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; letter-spacing: .01em; text-transform: none; color: var(--vscode-foreground); margin-right: 10px; white-space: nowrap; flex: none; }
+body.rv .rv-title svg { width: 14px; height: 14px; color: var(--vscode-icon-foreground, var(--vscode-foreground)); opacity: .9; flex: none; }
 body.rv .rv-vsep { width: 1px; height: 14px; background: color-mix(in srgb, var(--vscode-foreground) 14%, transparent); margin: 0 8px 0 -4px; flex: none; }
 body.rv .rv-vsep:has(+ #usage:empty) { display: none; }
 body.rv .rv-tabs, body.rv .rv-subtabs { display: flex; align-self: stretch; gap: 2px; }
@@ -1159,11 +1159,11 @@ body.rv .rv-page { display: block; overflow: auto; padding: 14px 24px 24px; }
 body.rv .rv-page > * { max-width: 920px; }
 
 /* 侧栏 */
-body.rv .rv-side { width: 236px; flex: none; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--rv-line); background: var(--ad-bg-0, var(--vscode-sideBar-background, var(--vscode-editor-background))); padding: 6px 0; }
-body.rv .rv-side-head { height: 30px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 10px 0 14px; font-size: 11px; font-weight: 500; letter-spacing: .04em; text-transform: none; color: var(--ad-fg-3, var(--oc-muted)); }
-body.rv .rv-list { flex: 1 1 auto; overflow: auto; padding: 2px 8px 10px; }
-body.rv .rv-item { width: 100%; height: 32px; padding: 0 10px; gap: 6px; border: 1px solid transparent !important; border-radius: var(--ad-radius-s, 6px); text-align: left; justify-content: flex-start; font-size: 13px; color: var(--vscode-foreground) !important; background: transparent !important; position: relative; transition: background-color 80ms ease-out; }
-body.rv .rv-item + .rv-item { margin-top: 2px; }
+body.rv .rv-side { width: 196px; flex: none; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--rv-line); background: var(--ad-bg-0, var(--vscode-sideBar-background, var(--vscode-editor-background))); padding: 4px 0; }
+body.rv .rv-side-head { height: 24px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 10px; font-size: 11px; font-weight: 500; letter-spacing: .03em; text-transform: none; color: var(--ad-fg-3, var(--oc-muted)); }
+body.rv .rv-list { flex: 1 1 auto; overflow: auto; padding: 1px 6px 6px; }
+body.rv .rv-item { width: 100%; height: 26px; padding: 0 8px; gap: 4px; border: 1px solid transparent !important; border-radius: var(--ad-radius-s, 6px); text-align: left; justify-content: flex-start; font-size: 12.5px; color: var(--vscode-foreground) !important; background: transparent !important; position: relative; transition: background-color 80ms ease-out; }
+body.rv .rv-item + .rv-item { margin-top: 1px; }
 body.rv .rv-item:hover { background: var(--rv-hover) !important; border-color: transparent !important; }
 body.rv .rv-item.selected { background: var(--ad-bg-selected, var(--rv-hover)) !important; color: var(--vscode-foreground) !important; font-weight: 500; box-shadow: inset 2.5px 0 0 var(--ad-accent, var(--vscode-focusBorder)); }
 body.rv .rv-item.selected:focus-visible, body.rv .rv-item:focus-visible { outline: 1px solid var(--oc-border-hover); outline-offset: -1px; }
@@ -1174,8 +1174,8 @@ body.rv .rv-badge-muted { background: transparent; color: var(--vscode-descripti
 
 /* 编辑区 */
 body.rv .rv-editor { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
-body.rv .rv-editor-head { position: sticky; top: 0; z-index: 2; flex: none; display: flex; align-items: center; gap: 6px; padding: 10px 16px 6px 12px; background: var(--ad-bg-canvas, var(--vscode-editor-background)); }
-body.rv .rv-name { flex: 0 1 auto; field-sizing: content; min-width: 140px; max-width: 420px; height: 30px !important; font-size: 15px !important; font-weight: 600; background: transparent !important; border: 1px solid transparent !important; }
+body.rv .rv-editor-head { position: sticky; top: 0; z-index: 2; flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 12px 4px 10px; background: var(--ad-bg-canvas, var(--vscode-editor-background)); }
+body.rv .rv-name { flex: 0 1 auto; field-sizing: content; min-width: 120px; max-width: 420px; height: 26px !important; padding: 0 6px !important; font-size: 14px !important; font-weight: 600; background: transparent !important; border: 1px solid transparent !important; }
 body.rv .rv-name:hover { border-color: var(--oc-border-hover) !important; }
 body.rv .rv-name:focus { border-color: var(--oc-border-hover) !important; background: var(--ad-bg-input, var(--vscode-input-background)) !important; }
 body.rv .rv-badges { display: inline-flex; gap: 4px; }
@@ -1186,49 +1186,61 @@ body.rv .rv-row.rv-nowrap { flex-wrap: nowrap; }
 body.rv .rv-row > select { flex: 0 1 260px; }
 body.rv .rv-preset-name { flex: 0 1 180px; }
 body.rv .rv-code { display: block; width: 100%; min-height: 360px; font-family: var(--vscode-editor-font-family, monospace); font-size: var(--vscode-editor-font-size, 12px); line-height: 1.55; field-sizing: content; max-height: 70vh; }
-body.rv .rv-editor > .rv-code { width: auto; margin: 4px 16px 12px; flex: 1 1 auto; box-sizing: border-box; }
-body.rv .rv-editor > .hint { margin: 0 16px 12px; }
+body.rv .rv-editor > .rv-code { width: auto; margin: 2px 12px 8px; flex: 1 1 auto; box-sizing: border-box; }
+body.rv .rv-editor > .hint { margin: 0 12px 8px; }
 body.rv .rv-warn:not(:empty) { color: var(--vscode-editorWarning-foreground, var(--vscode-foreground)); }
 body.rv .rv-check { display: flex; align-items: center; gap: 4px; height: 26px; }
 body.rv .rv-add { margin-top: 6px; color: var(--vscode-textLink-foreground) !important; }
 
 /* 规则条目：圆角分层卡片，静止透明边、悬停 80ms 显淡白描边 */
-body.rv #scope-hint { margin: 0 16px 10px; }
-body.rv .rv-add { margin: 2px 16px 12px; align-self: flex-start; }
-body.rv .rule-list { display: flex; flex-direction: column; gap: 10px; margin: 4px 16px 12px; border: 0; border-radius: 0; }
+body.rv #scope-hint { margin: 0 12px 6px; }
+body.rv .rv-add { margin: 0 12px 8px; align-self: flex-start; }
+body.rv .rule-list { display: flex; flex-direction: column; gap: 4px; margin: 2px 12px 8px; border: 0; border-radius: 0; }
 body.rv .rule-entry :is(input:not([type=checkbox]), textarea) { background: var(--oc-inset); }
-body.rv .rule-list > .empty { margin: 0; padding: 14px 16px; color: var(--vscode-descriptionForeground); background: var(--oc-card); border-radius: var(--oc-radius); }
-body.rv .rule-entry { margin: 0; padding: 12px 14px; border: 1px solid var(--oc-border); border-radius: var(--oc-radius); background: var(--oc-card); box-shadow: none; transition: border-color 80ms ease-out; }
+body.rv .rule-list > .empty { margin: 0; padding: 10px 12px; color: var(--vscode-descriptionForeground); background: var(--oc-card); border-radius: var(--ad-radius-s, 6px); }
+body.rv .rule-entry { margin: 0; padding: 4px 8px; border: 1px solid var(--oc-border); border-radius: var(--ad-radius-s, 6px); background: var(--oc-card); box-shadow: none; transition: border-color 80ms ease-out; }
 body.rv .rule-entry:hover { border-color: var(--oc-border-hover); }
 body.rv .rule-entry:last-child { border-bottom: 1px solid var(--oc-border); }
 body.rv .rule-entry:last-child:hover { border-bottom-color: var(--oc-border-hover); }
 body.rv .rule-entry.drop-before { box-shadow: inset 0 2px 0 var(--ad-accent, var(--vscode-focusBorder)); }
 body.rv .rule-entry.drop-after { box-shadow: inset 0 -2px 0 var(--ad-accent, var(--vscode-focusBorder)); }
-body.rv .rule-entry-header { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; margin: 0 0 8px; padding: 0; min-height: 32px; }
+body.rv .rule-entry-header { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; margin: 0 0 5px; padding: 0; min-height: 26px; }
 body.rv .rule-entry-header:hover { background: transparent; }
 body.rv .rule-entry-header .checkbox-label { display: inline-flex; align-items: center; margin: 0; cursor: pointer; flex: none; }
 body.rv .rule-entry-header .checkbox-label span { display: none; }
-body.rv .rule-entry-header .checkbox-label input[type="checkbox"] { appearance: none; -webkit-appearance: none; position: relative; display: inline-block; width: 28px !important; height: 16px !important; min-height: 16px !important; margin: 0 2px; padding: 0 !important; border: 0 !important; border-radius: 999px !important; background: color-mix(in srgb, var(--vscode-foreground) 22%, transparent) !important; cursor: pointer; flex: none; transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1); }
-body.rv .rule-entry-header .checkbox-label input[type="checkbox"]::before { content: ""; position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border: 0; border-radius: 50%; background: #fff; transform: none; transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1); }
+body.rv .rule-entry-header .checkbox-label input[type="checkbox"] { appearance: none; -webkit-appearance: none; position: relative; display: inline-block; width: 26px !important; height: 14px !important; min-height: 14px !important; margin: 0 1px; padding: 0 !important; border: 0 !important; border-radius: 999px !important; background: color-mix(in srgb, var(--vscode-foreground) 22%, transparent) !important; cursor: pointer; flex: none; transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1); }
+body.rv .rule-entry-header .checkbox-label input[type="checkbox"]::before { content: ""; position: absolute; left: 2px; top: 2px; width: 10px; height: 10px; border: 0; border-radius: 50%; background: #fff; transform: none; transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1); }
 body.rv .rule-entry-header .checkbox-label input[type="checkbox"]:checked { background: var(--vscode-button-background, var(--vscode-focusBorder)) !important; }
 body.rv .rule-entry-header .checkbox-label input[type="checkbox"]:checked::before { transform: translateX(12px); }
 body.rv .rule-entry-header .checkbox-label input[type="checkbox"]:focus-visible { outline: 1px solid var(--oc-border-hover) !important; outline-offset: 2px !important; }
-body.rv .rule-drag-handle { width: 14px; text-align: center; opacity: .35; font-size: 12px; }
+body.rv .rule-drag-handle { width: 12px; text-align: center; opacity: .35; font-size: 11px; padding: 0; }
 body.rv .rule-entry-header:hover .rule-drag-handle { opacity: .8; }
 body.rv .rule-name-picker { flex: 1 1 auto; min-width: 0; }
-body.rv .rule-name-input { width: 100%; background: transparent !important; border: 1px solid transparent !important; }
+body.rv .rule-name-input { width: 100%; height: 24px !important; padding: 0 6px !important; font-size: 12.5px !important; background: transparent !important; border: 1px solid transparent !important; }
 body.rv .rule-name-input:focus { background: var(--ad-bg-input, var(--vscode-input-background)) !important; border-color: var(--oc-border-hover) !important; }
-body.rv .rule-entry .rule-fold-toggle { width: 24px; min-width: 24px; height: 24px; padding: 0; justify-content: center; color: var(--vscode-icon-foreground, var(--vscode-foreground)) !important; background: transparent !important; border: 0 !important; }
+body.rv .rule-entry .rule-fold-toggle { width: 22px; min-width: 22px; height: 22px; padding: 0; justify-content: center; color: var(--vscode-icon-foreground, var(--vscode-foreground)) !important; background: transparent !important; border: 0 !important; }
 body.rv .rule-entry .rule-fold-toggle:hover { background: var(--rv-hover) !important; }
 body.rv .rule-entry .rv-icon[data-icon=trash] { opacity: 0; }
 body.rv .rule-entry:is(:hover, :focus-within) .rv-icon[data-icon=trash], body.rv .layer-row .rv-icon[data-icon=trash] { opacity: .8; }
 body.rv .rv-icon[data-icon=trash]:hover { color: var(--vscode-errorForeground) !important; opacity: 1; }
-body.rv .rule-entry-body { padding: 2px 10px 10px 48px; }
-body.rv .rule-entry-body textarea { min-height: 90px; font-family: var(--vscode-editor-font-family, monospace); font-size: var(--vscode-editor-font-size, 12px); }
-body.rv .rule-entry-body .hint { margin: 4px 0; }
-body.rv .rule-entry-body .actions { margin: 2px 0 0; gap: 2px; flex-wrap: wrap; }
-body.rv .rule-entry-body .actions button { height: 22px; padding: 0 6px; color: var(--vscode-textLink-foreground) !important; background: transparent !important; border: 0 !important; flex: none !important; }
+body.rv .rule-entry-body { padding: 0 4px 4px 26px; }
+body.rv .rule-entry-body textarea { field-sizing: content; min-height: 44px; max-height: 260px; line-height: 1.45; font-family: var(--vscode-editor-font-family, monospace); font-size: var(--vscode-editor-font-size, 12px); }
+body.rv .rule-entry-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
+body.rv .rule-entry-body .hint { margin: 0; font-size: 11px; }
+body.rv .rule-entry-body .actions { margin: 0; gap: 2px; flex-wrap: wrap; }
+body.rv .rule-entry-body .actions button { height: 20px; padding: 0 5px; font-size: 11.5px; color: var(--vscode-textLink-foreground) !important; background: transparent !important; border: 0 !important; flex: none !important; }
 body.rv .rule-entry-body .actions button:hover:not(:disabled) { background: var(--rv-hover) !important; }
+body.rv .rule-scope-pill { flex: 0 0 auto; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 11px; line-height: 18px; font-weight: 500; cursor: pointer; border: 1px solid transparent !important; transition: background 120ms ease, border-color 120ms ease, color 120ms ease; white-space: nowrap; }
+body.rv .rule-scope-pill.is-all { background: color-mix(in srgb, var(--vscode-foreground, #cccccc) 7%, transparent) !important; color: var(--vscode-descriptionForeground, #9d9d9d) !important; border-color: color-mix(in srgb, var(--vscode-foreground, #cccccc) 10%, transparent) !important; }
+body.rv .rule-scope-pill.is-internal { background: color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 16%, transparent) !important; color: var(--vscode-textLink-foreground, #4daafc) !important; border-color: color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 28%, transparent) !important; }
+body.rv .rule-scope-pill.is-external { background: color-mix(in srgb, var(--vscode-editorWarning-foreground, #cca700) 16%, transparent) !important; color: var(--vscode-editorWarning-foreground, #e5b84b) !important; border-color: color-mix(in srgb, var(--vscode-editorWarning-foreground, #cca700) 28%, transparent) !important; }
+body.rv .rule-scope-pill:hover { filter: brightness(1.12); }
+body.rv .rule-scope-row { display: flex; align-items: center; gap: 10px; margin: 8px 0 4px; }
+body.rv .rule-scope-row-lbl { font-size: 11.5px; color: var(--vscode-descriptionForeground, #9d9d9d); }
+body.rv .rule-scope-seg { display: inline-flex; padding: 2px; gap: 2px; border-radius: 7px; background: color-mix(in srgb, var(--vscode-foreground, #cccccc) 6%, transparent); border: 1px solid var(--rv-line); }
+body.rv .rule-scope-opt { height: 22px; padding: 0 9px; border-radius: 5px; border: 0 !important; background: transparent !important; color: var(--vscode-descriptionForeground, #9d9d9d) !important; font-size: 11.5px; cursor: pointer; }
+body.rv .rule-scope-opt:hover { color: var(--vscode-foreground, #e6e6e6) !important; }
+body.rv .rule-scope-opt.is-active { background: var(--ad-bg-input, var(--vscode-editor-background)) !important; color: var(--vscode-foreground, #e6e6e6) !important; font-weight: 500; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16); }
 
 /* 生效范围：设置项样式 */
 body.rv .rv-setting { display: grid; grid-template-columns: minmax(180px, 260px) minmax(0, 1fr); gap: 4px 20px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--rv-line); }
@@ -1254,15 +1266,15 @@ body.rv .rv-details pre { max-height: 260px; overflow: auto; white-space: pre-wr
 body.rv .rv-storage code { overflow-wrap: anywhere; }
 
 /* 底栏：状态 + 保存 */
-body.rv .rv-foot { flex: none; height: 32px; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 14px; border-top: 1px solid var(--rv-line); background: var(--vscode-editor-background); }
+body.rv .rv-foot { flex: none; height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 12px; border-top: 1px solid var(--rv-line); background: var(--vscode-editor-background); }
 body.rv .rv-status { flex: 1 1 auto; min-width: 0; margin: 0; padding: 0 !important; border: 0 !important; background: none !important; font-size: 12px; color: var(--vscode-descriptionForeground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 body.rv .rv-status.error { color: var(--vscode-errorForeground) !important; }
 body.rv.rv-dirty .rv-status:not(.error)::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--vscode-editorWarning-foreground, var(--vscode-focusBorder)); vertical-align: 1px; }
-body.rv .rv-foot button { height: 24px; }
+body.rv .rv-foot button { height: 22px; }
 
 @media (max-width: 760px) {
   body.rv .rv-title { display: none; }
-  body.rv .rv-side { width: 170px; }
+  body.rv .rv-side { width: 156px; }
   body.rv .rv-setting { grid-template-columns: 1fr; }
   body.rv .layer-row { grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto 24px; }
 }
