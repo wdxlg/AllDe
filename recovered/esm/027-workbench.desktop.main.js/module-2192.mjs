@@ -53,7 +53,7 @@ function ocPickerGroupLabel(model, groupMap, vendorNames) {
   const meta = model.metadata;
   const vendorName = vendorNames.get(meta.vendor);
   return meta.version === "group" ? "\u6a21\u578b\u7ec4"
-    : meta.version === "duty" || String(meta.id || "").startsWith("oc-duty:") ? "\u4f1a\u8bdd"
+    : meta.version === "duty" || String(meta.id || "").startsWith("oc-duty:") ? "\u503c\u5b88"
     : entry?.groupName && entry.groupName !== vendorName ? entry.groupName
     : meta.vendor === "allde" && meta.version === "configured" && meta.detail ? meta.detail : entry?.groupName || vendorName || meta.vendor || "\u5176\u4ed6";
 }
@@ -64,7 +64,7 @@ function ocPickerModelEntries(languageModelsService, models) {
   return models.filter((m) => m?.metadata && typeof m.metadata.id === "string").map((model) => {
     const meta = model.metadata;
     const duty = String(meta.id || "").startsWith("oc-duty:") || meta.version === "duty";
-    const dutyStatus = duty ? String(meta.infoText?.dutyStatus || (String(meta.detail || "").includes("\u65ad\u7ebf") ? "\u65ad\u7ebf\u7b49\u5f85\u4e2d" : "\u5728\u7ebf")).trim() : "";
+    const dutyStatus = duty ? String(meta.infoText?.dutyStatus || (String(meta.detail || "").includes("\u65ad\u7ebf") ? "\u65ad\u7ebf\u7b49\u5f85\u4e2d" : "\u503c\u5b88\u4e2d")).trim() : "";
     const rateBadge = !duty ? String(meta.infoText?.rateBadge || "").trim() : "";
     const rateFree = !duty && meta.infoText?.rateFree === true;
     return {
@@ -757,7 +757,7 @@ var ModelPickerWidget = class extends Disposable {
         const selected = ocMulti ? ocMultiIds().includes(model.identifier) : model.identifier === this._selectedModel?.identifier;
         const isGoneRow = model === selectedGone;
         const isDutyModel = !isGoneRow && (String(model.metadata?.id || "").startsWith("oc-duty:") || model.metadata?.version === "duty");
-        const rawDutyStatus = isDutyModel ? String(model.metadata?.infoText?.dutyStatus || (String(model.metadata?.detail || "").includes("断线") ? "断线等待中" : "在线")).trim() : "";
+        const rawDutyStatus = isDutyModel ? String(model.metadata?.infoText?.dutyStatus || (String(model.metadata?.detail || "").includes("断线") ? "断线等待中" : "值守中")).trim() : "";
         const dutyInUse = isDutyModel && (rawDutyStatus.startsWith("使用中") || rawDutyStatus.startsWith("断线 · 使用中"));
         const formatDutyShort = (s) => {
           const cps = Array.from(String(s || "").trim());
@@ -871,7 +871,7 @@ var ModelPickerWidget = class extends Disposable {
     let agentsReady=false, agentsFailed=false;
     const agentCount = () => agentsReady ? agents.filter(a=>a.running).length + "/" + agents.length : agentsFailed ? "!" : "…";
     const kindIcons = { agents:Codicon.organization, duty:Codicon.radioTower, models:Codicon.hubot, groups:Codicon.layers };
-    const kinds = { agents:"子代理", duty:"会话", models:"模型", groups:"组" };
+    const kinds = { agents:"子代理", duty:"值守", models:"模型", groups:"组" };
     const refreshFilters = () => {
       if (selectOnly) {
         nav.hidden = filters.hidden = true;
@@ -955,7 +955,7 @@ var ModelPickerWidget = class extends Disposable {
         if (!noMatch) { noMatch = doc.createElement("div"); noMatch.className = "oc-mp-empty"; list.appendChild(noMatch); }
         noMatch.textContent = toolsOnly ? "没有匹配的工具" : q ? "没有匹配的" + kinds[kind] : ({
           agents:!agentsReady?(agentsFailed?"暂时无法读取子代理，正在重试…":"正在读取子代理…"):"尚未创建子代理。主对话或协作成员派出任务后，会在这里显示。",
-          duty:"暂无在线会话", groups:"暂无模型组，可在配置中创建",
+          duty:"暂无值守中的 AI", groups:"暂无模型组，可在配置中创建",
           models:!this._languageModelsService.hasResolvedVendor?.("allde") ? "正在加载模型…" : "暂无可用模型，请先配置提供商"
         })[kind];
         noMatch.classList.remove("oc-mp-hide");

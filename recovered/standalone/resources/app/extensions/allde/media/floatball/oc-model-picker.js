@@ -1,6 +1,6 @@
 /* AllDe model-picker-unify-20261218：Chat 输入框模型选择列表（工作台 module-2192 ModelPickerWidget._showAllDePicker）在独立页面里的同一份实现。
  * 悬浮球面板（media/floatball/oc-model-picker.js）和浏览器里的远程网页（web-remote-ui/oc-model-picker.js）用的是同一个文件（两份逐字相同），
- * 结构、类名、样式、键盘操作与 Chat 的列表一致：顶部「子代理 / 会话 / 模型 / 组」切换、搜索框、按供应商分组（吸顶标题 + 数量）、
+ * 结构、类名、样式、键盘操作与 Chat 的列表一致：顶部「子代理 / 值守 / 模型 / 组」切换、搜索框、按供应商分组（吸顶标题 + 数量）、
  * 当前模型打勾、选完不关（点外部 / Esc 关闭）、底部「配置供应商」。模型条目来自工作台的 ocPickerModelEntries（与 Chat 同一数据源、同一分组规则）。
  * 改 Chat 列表时同步改这里。页面里不要再写别的模型下拉。
  *
@@ -106,8 +106,8 @@
     style.textContent = CSS;
     (doc.head || doc.documentElement).appendChild(style);
   };
-  // 与 module-2192 的规则相同：分组名已经由工作台按 Chat 的规则算好（entry.group）；会话 / 模型组按版本归类
-  const groupLabel = (m) => m.version === "group" ? "模型组" : (m.version === "duty" || String(m.id || "").startsWith("oc-duty:")) ? "会话" : (m.group || m.vendor || "其他");
+  // 与 module-2192 的规则相同：分组名已经由工作台按 Chat 的规则算好（entry.group）；值守 / 模型组按版本归类
+  const groupLabel = (m) => m.version === "group" ? "模型组" : (m.version === "duty" || String(m.id || "").startsWith("oc-duty:")) ? "值守" : (m.group || m.vendor || "其他");
   let current = null;
 
   function open(opts) {
@@ -221,7 +221,7 @@
         const selected = ocMulti ? ocMultiIds().includes(model.identifier) : model.identifier === selectedId;
         const isGoneRow = model === selectedGoneModel;
         const isDutyModel = !isGoneRow && (String(model.id || "").startsWith("oc-duty:") || model.version === "duty");
-        const rawDutyStatus = isDutyModel ? String(model.dutyStatus || (String(model.detail || "").includes("断线") ? "断线等待中" : "在线")).trim() : "";
+        const rawDutyStatus = isDutyModel ? String(model.dutyStatus || (String(model.detail || "").includes("断线") ? "断线等待中" : "值守中")).trim() : "";
         const dutyInUse = isDutyModel && (rawDutyStatus.startsWith("使用中") || rawDutyStatus.startsWith("断线 · 使用中"));
         const formatDutyShort = (s) => { const cps = Array.from(String(s || "").trim()); return cps.length > 26 ? cps.slice(0, 26).join("") + "..." : cps.join(""); };
         row.className = "oc-mp-row" + (selected ? " selected" : "") + (isGoneRow ? " oc-mp-gone" : "") + (dutyInUse ? " oc-mp-in-use" : "");
@@ -317,7 +317,7 @@
     const agentsAvailable = typeof opts.loadAgents === "function";
     const agentCount = () => !agentsAvailable ? "-" : agentsReady ? agents.filter((a) => a.running).length + "/" + agents.length : agentsFailed ? "!" : "…";
     const kindIcons = { agents: "organization", duty: "radioTower", models: "hubot", groups: "layers" };
-    const kinds = { agents: "子代理", duty: "会话", models: "模型", groups: "组" };
+    const kinds = { agents: "子代理", duty: "值守", models: "模型", groups: "组" };
     const refreshFilters = () => {
       nav.replaceChildren();
       for (const [key, label] of Object.entries(kinds)) {
@@ -363,7 +363,7 @@
         if (!noMatch) { noMatch = doc.createElement("div"); noMatch.className = "oc-mp-empty"; list.appendChild(noMatch); }
         noMatch.textContent = q ? "没有匹配的" + kinds[kind] : ({
           agents: !agentsAvailable ? "这个页面不显示子代理会话，请在 AllDe 主窗口查看。" : !agentsReady ? (agentsFailed ? "暂时无法读取子代理，正在重试…" : "正在读取子代理…") : "尚未创建子代理。主对话或协作成员派出任务后，会在这里显示。",
-          duty: "暂无在线会话", groups: "暂无模型组，可在配置中创建",
+          duty: "暂无值守中的 AI", groups: "暂无模型组，可在配置中创建",
           models: opts.loading ? "正在加载模型…" : "暂无可用模型，请先配置提供商"
         })[kind];
         noMatch.classList.remove("oc-mp-hide");
