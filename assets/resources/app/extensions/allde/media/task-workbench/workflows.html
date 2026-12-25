@@ -386,17 +386,23 @@ mark{background:color-mix(in srgb,#f5c518 40%,transparent);color:inherit;border-
       <div id="bp-resizer" class="bp-resizer" role="separator" aria-orientation="vertical" title="拖动调整对话面板宽度" hidden></div>
       <aside id="bp-detail" class="wk-detail-pane" data-mobile-open="true" aria-label="节点详情" hidden>
         <div class="wk-pane-head bp-detail-head">
-          <h2 class="wk-ellipsis" id="bp-name"></h2>
-          <div class="wk-tabs-inline bp-detail-tabs" role="tablist" aria-label="节点内容">
-            <button class="wk-tab" id="bp-chat-tab" role="tab" aria-controls="bp-chat-slot" data-tab="chat" aria-selected="true">对话</button>
-            <button class="wk-tab" id="bp-files-tab" role="tab" aria-controls="bp-log" data-tab="files" aria-selected="false" tabindex="-1">文件<span class="wk-count" id="bp-file-count" hidden></span></button>
-            <button class="wk-tab" id="bp-tools-tab" role="tab" aria-controls="bp-log" data-tab="tools" aria-selected="false" tabindex="-1">活动<span class="wk-count" id="bp-note-count" hidden></span></button>
+          <div class="bp-detail-top">
+            <div class="bp-detail-titlewrap">
+              <h2 class="wk-ellipsis" id="bp-name"></h2>
+              <span class="bp-status-pill" id="bp-status-pill" hidden></span>
+            </div>
+            <div class="bp-detail-actions">
+              <button type="button" class="wk-btn ghost sm" id="bp-ro-badge" title="当前节点为只读（点击切换为可写）" hidden><span class="codicon codicon-lock" aria-hidden="true"></span>只读</button>
+              <button type="button" class="wk-icon-btn" id="bp-edit" title="编辑分工" aria-label="编辑分工"><span class="codicon codicon-edit" aria-hidden="true"></span></button>
+              <button type="button" class="wk-icon-btn" id="bp-reset" title="会话版本与重新开始" aria-label="版本与重置"><span class="codicon codicon-debug-restart" aria-hidden="true"></span></button>
+              <button type="button" class="wk-icon-btn" id="bp-close" aria-label="关闭节点详情" title="关闭 (Esc)"><span class="codicon codicon-close" aria-hidden="true"></span></button>
+            </div>
           </div>
-          <span class="wk-spacer"></span>
-          <button type="button" class="wk-btn ghost sm" id="bp-ro-badge" title="当前节点为只读（点击切换为可写）" hidden><span class="codicon codicon-lock" aria-hidden="true"></span>只读</button>
-          <button type="button" class="wk-icon-btn" id="bp-edit" title="编辑分工" aria-label="编辑分工"><span class="codicon codicon-edit" aria-hidden="true"></span></button>
-          <button type="button" class="wk-icon-btn" id="bp-reset" title="会话版本与重新开始" aria-label="版本与重置"><span class="codicon codicon-debug-restart" aria-hidden="true"></span></button>
-          <button class="wk-icon-btn" id="bp-close" aria-label="关闭节点详情" title="关闭 (Esc)"><span class="codicon codicon-close" aria-hidden="true"></span></button>
+          <div class="wk-tabs-inline bp-detail-tabs" role="tablist" aria-label="节点内容">
+            <button class="wk-tab" id="bp-chat-tab" role="tab" aria-controls="bp-chat-slot" data-tab="chat" aria-selected="true"><span class="codicon codicon-comment" aria-hidden="true"></span><span>对话</span></button>
+            <button class="wk-tab" id="bp-files-tab" role="tab" aria-controls="bp-log" data-tab="files" aria-selected="false" tabindex="-1"><span class="codicon codicon-file" aria-hidden="true"></span><span>文件</span><span class="wk-count" id="bp-file-count" hidden></span></button>
+            <button class="wk-tab" id="bp-tools-tab" role="tab" aria-controls="bp-log" data-tab="tools" aria-selected="false" tabindex="-1"><span class="codicon codicon-tools" aria-hidden="true"></span><span>活动</span><span class="wk-count" id="bp-note-count" hidden></span></button>
+          </div>
         </div>
         <div id="bp-chat-slot" class="bp-chat-slot bp-node-chat-slot" role="tabpanel" aria-labelledby="bp-chat-tab"></div>
         <div id="bp-log" class="wk-scroll" role="tabpanel" tabindex="0" aria-labelledby="bp-files-tab" hidden></div>

@@ -1099,6 +1099,36 @@ window.mountBlueprint = function (api) {
   const detailLog = ui('log');
   const chatSlot = ui('chat-slot');
 
+  function fileIconName(p) {
+    const s = String(p || '').toLowerCase();
+    if (/\.(md|markdown|mdx)$/.test(s)) return 'markdown';
+    if (/\.jsonc?$/.test(s)) return 'json';
+    if (/\.pdf$/.test(s)) return 'file-pdf';
+    if (/\.(png|jpe?g|gif|webp|svg|ico|bmp|mp4|webm|mp3|wav)$/.test(s)) return 'file-media';
+    if (/\.(js|mjs|cjs|ts|tsx|jsx|html?|css|scss|less|py|rs|go|java|c|cpp|h|hpp|sh|ps1|yml|yaml|toml|sql|vue|svelte)$/.test(s)) return 'file-code';
+    if (/\.(txt|log|csv|ini|env)$/.test(s)) return 'file-text';
+    return 'file';
+  }
+  function fileBadgeTone(action) {
+    const a = String(action || '').toLowerCase();
+    if (/新增|新建|创建|add|create|new/.test(a)) return 'is-add';
+    if (/删除|移除|del|remove/.test(a)) return 'is-del';
+    if (/修改|编辑|更新|mod|edit|update|write/.test(a)) return 'is-mod';
+    return '';
+  }
+  function splitRelPath(rel) {
+    const clean = String(rel || '').replace(/\\/g, '/');
+    const idx = clean.lastIndexOf('/');
+    return idx >= 0 ? { name: clean.slice(idx + 1), dir: clean.slice(0, idx) } : { name: clean, dir: '' };
+  }
+  function emptyBlock(iconName, title, sub) {
+    const box = el('div', 'bp-empty');
+    const ic = el('div', 'bp-empty-ic');
+    ic.append(icon(iconName));
+    box.append(ic, el('div', 'bp-empty-title', title), el('div', 'bp-empty-sub', sub));
+    return box;
+  }
+
   function detail() {
     const n = find(selected);
     ui('detail').hidden = !n;
@@ -1115,6 +1145,12 @@ window.mountBlueprint = function (api) {
       n.collabMemberName ? `承接成员：${n.collabMemberName}` : '',
       n.task ? `任务：${fmt(n.task)}` : ''
     ].filter(Boolean).join('\n');
+    if (ui('status-pill')) {
+      const label = status[vState] || '';
+      ui('status-pill').hidden = !label;
+      ui('status-pill').dataset.state = vState;
+      set('status-pill', label);
+    }
 
     const isBusy = busy(n);
 
@@ -1139,69 +1175,152 @@ window.mountBlueprint = function (api) {
       const content = document.createDocumentFragment();
       if (tab === 'files') {
         if (project.root) {
-          const bpBar = el('div', 'wk-row');
+          const rootClean = project.root.replace(/[\\/]+$/, '');
+          const docSec = el('section', 'bp-sec bp-docs-sec');
+          const docHd = el('div', 'bp-sec-hd');
+          const docTitle = el('span', 'bp-sec-title');
+          docTitle.append(icon('book'), el('span', '', '蓝图文档'));
+          docHd.append(docTitle);
+          const docGrid = el('div', 'bp-doc-grid');
+          const makeDocItem = (fileName, sub, targetPath) => {
+            const btn = button('', () => openFile(targetPath), 'bp-doc-item');
+            btn.title = targetPath;
+            const icWrap = el('span', 'bp-doc-ic');
+            icWrap.append(icon('markdown'));
+            const body = el('span', 'bp-doc-body');
+            body.append(el('span', 'bp-doc-name wk-ellipsis', fileName), el('span', 'bp-doc-sub wk-ellipsis', sub));
+            const arr = icon('chevron-right');
+            arr.classList.add('bp-doc-arrow');
+            btn.append(icWrap, body, arr);
+            return btn;
+          };
           if (!isStandaloneNode) {
-            bpBar.append(button('打开 分工表.md', () => openFile(`${project.root.replace(/[\\/]+$/, '')}/.blueprint/分工表.md`), 'wk-btn ghost sm'));
+            docGrid.append(makeDocItem('分工表.md', '整体任务分工', `${rootClean}/.blueprint/分工表.md`));
           }
-          bpBar.append(button(`打开 ${n.number || '节点'}.md`, () => openFile(`${project.root.replace(/[\\/]+$/, '')}/.blueprint/节点/${n.number}.md`), 'wk-btn ghost sm'));
-          content.append(bpBar);
+          docGrid.append(makeDocItem(`${n.number || '节点'}.md`, '当前节点说明', `${rootClean}/.blueprint/节点/${n.number}.md`));
+          docSec.append(docHd, docGrid);
+          content.append(docSec);
         }
-        for (const f of n.files) {
-          const file = button('', () => openFile(f.path), 'fr');
-          file.title = f.path;
-          file.append(icon('file'), el('span', 'wk-ellipsis wk-flex1', f.relPath), el('span', 'wk-muted wk-xs', f.action));
-          content.append(file);
+        if (n.files.length) {
+          const fileSec = el('section', 'bp-sec bp-files-sec');
+          const fileHd = el('div', 'bp-sec-hd');
+          const fileTitle = el('span', 'bp-sec-title');
+          fileTitle.append(icon('go-to-file'), el('span', '', '改动与交付'));
+          fileHd.append(fileTitle, el('span', 'bp-sec-meta', `${n.files.length} 个文件`));
+          const list = el('div', 'bp-file-list');
+          for (const f of n.files) {
+            const row = button('', () => openFile(f.path), 'bp-file-row');
+            row.title = f.path;
+            const icWrap = el('span', 'bp-file-ic');
+            icWrap.append(icon(fileIconName(f.relPath || f.path)));
+            const { name, dir } = splitRelPath(f.relPath || f.path);
+            const main = el('span', 'bp-file-main');
+            main.append(el('span', 'bp-file-name wk-ellipsis', name));
+            if (dir) main.append(el('span', 'bp-file-dir wk-ellipsis', dir));
+            row.append(icWrap, main);
+            if (f.action) {
+              const tone = fileBadgeTone(f.action);
+              row.append(el('span', `bp-file-badge${tone ? ' ' + tone : ''}`, f.action));
+            }
+            list.append(row);
+          }
+          fileSec.append(fileHd, list);
+          content.append(fileSec);
+        } else {
+          content.append(emptyBlock('file', '暂无改动或交付文件', '节点运行过程中修改或产出的文件会自动汇总在这里'));
         }
-        if (!n.files.length) content.append(el('p', 'wk-muted', '暂无改动或交付文件'));
       } else {
+        if (n.card && api.taskProgress) {
+          const progSec = el('section', 'bp-sec bp-progress-sec');
+          const progHd = el('div', 'bp-sec-hd');
+          const progTitle = el('span', 'bp-sec-title');
+          progTitle.append(icon('list-tree'), el('span', '', n.card.title || '任务进度'));
+          progHd.append(progTitle);
+          progSec.append(progHd);
+          if (n.card.todos?.length) progSec.append(api.taskProgress(n.card.todos).box);
+          content.append(progSec);
+        }
         if (n.notes?.length) {
-          const noteSec = el('section', 'bp-sec');
-          noteSec.append(el('div', 'bp-sec-hd', `节点间纸条 (${n.notes.length})`));
+          const noteSec = el('section', 'bp-sec bp-notes-sec');
+          const noteHd = el('div', 'bp-sec-hd');
+          const noteTitle = el('span', 'bp-sec-title');
+          noteTitle.append(icon('comment-discussion'), el('span', '', '节点间纸条'));
+          noteHd.append(noteTitle, el('span', 'bp-sec-meta', `${n.notes.length} 条`));
+          noteSec.append(noteHd);
           for (const nt of [...n.notes].reverse()) {
             const card = el('div', 'bp-note-card');
             const meta = el('div', 'bp-note-meta');
-            const label = nt.direction === 'out'
-              ? `发出 → ${nt.peerNumber} ${nt.peerName}${nt.replyWanted ? '（需回话）' : ''}`
-              : nt.direction === 'reply'
-                ? `纸条回话 ⇄ ${nt.peerNumber} ${nt.peerName}`
-                : `收到 ← ${nt.peerNumber} ${nt.peerName}`;
-            const jumpBtn = button(label, () => {
+            const isOut = nt.direction === 'out';
+            const isReply = nt.direction === 'reply';
+            const dirChip = el('span', `bp-note-dir${isReply ? ' is-reply' : isOut ? '' : ' is-in'}`);
+            dirChip.append(icon(isReply ? 'reply' : isOut ? 'arrow-right' : 'arrow-left'), el('span', '', isReply ? '回话' : isOut ? '发出' : '收到'));
+            const peerLabel = `${nt.peerNumber || ''} ${nt.peerName || ''}`.trim() + (isOut && nt.replyWanted ? ' · 需回话' : '');
+            const jumpBtn = button(peerLabel, () => {
               const peer = find(nt.peerId) || nodes().find(x => x.number === nt.peerNumber);
               if (peer) inspect(peer.id, 'chat');
-            }, 'wk-btn ghost sm');
+            }, 'bp-note-peer wk-ellipsis');
+            jumpBtn.title = `跳转到 ${nt.peerNumber || ''} ${nt.peerName || ''}`.trim();
             const timeStr = nt.at ? new Date(nt.at).toLocaleTimeString('zh-CN', { hour12: false }) : '';
-            meta.append(jumpBtn, el('span', '', timeStr));
+            meta.append(dirChip, jumpBtn);
+            if (timeStr) meta.append(el('span', 'bp-note-time', timeStr));
             card.append(meta, el('div', 'bp-text', nt.text));
             noteSec.append(card);
           }
           content.append(noteSec);
         }
         const fmtDur = api.dur || (ms => (ms ? `${ms}ms` : ''));
-        for (const t of n.tools || []) {
-          const suffix = t.error
-            ? (t.errorMessage ? ` — ${t.errorMessage}` : '（历史会话调用中断）')
-            : '';
-          const line = el('p', t.error ? 'bp-error bp-tool' : 'bp-tool', `${t.error ? '异常' : t.running ? '执行中' : '已返回'} · ${t.name}  ${fmtDur(t.ms)}${suffix}`);
-          if (t.error && !isBusy && t.name === 'propose_nodes') {
-            const row = el('div', 'bp-tool-row');
-            const retryBtn = button('重新生成分工', () => {
-              tab = 'chat';
-              detail();
-              syncInput(true);
-              void send('startNode', { nodeId: n.id, prompt: '请调用 propose_nodes 工具将节点分工方案摆到画布上。' });
-            }, 'wk-btn ghost sm');
-            row.append(line, retryBtn);
-            content.append(row);
-          } else {
-            content.append(line);
+        const toolItems = n.tools || [];
+        if (toolItems.length) {
+          const toolSec = el('section', 'bp-sec bp-tools-sec');
+          const toolHd = el('div', 'bp-sec-hd');
+          const toolTitle = el('span', 'bp-sec-title');
+          toolTitle.append(icon('tools'), el('span', '', '工具调用'));
+          const toolMeta = el('span', 'bp-sec-meta');
+          const errCnt = toolItems.filter(t => t.error).length;
+          const runCnt = toolItems.filter(t => t.running).length;
+          toolMeta.append(el('span', '', `${toolItems.length} 次`));
+          if (runCnt) toolMeta.append(el('span', 'is-run', `· ${runCnt} 进行中`));
+          if (errCnt) toolMeta.append(el('span', 'is-err', `· ${errCnt} 异常`));
+          toolHd.append(toolTitle, toolMeta);
+          const toolList = el('div', 'bp-tool-list');
+          for (const t of toolItems) {
+            const stateCls = t.error ? ' is-err' : t.running ? ' is-run' : '';
+            const item = el('div', `bp-tool-item${stateCls}`);
+            const icWrap = el('span', 'bp-tool-ic');
+            const icEl = icon(t.error ? 'error' : t.running ? 'loading' : 'pass-filled');
+            if (t.running && !t.error) icEl.classList.add('codicon-modifier-spin');
+            icWrap.append(icEl);
+            const main = el('div', 'bp-tool-main');
+            const hd = el('div', 'bp-tool-hd');
+            hd.append(el('span', 'bp-tool-name wk-ellipsis', t.name || 'tool'));
+            if (t.error) hd.append(el('span', 'bp-tool-state is-err', '异常'));
+            else if (t.running) hd.append(el('span', 'bp-tool-state is-run', '执行中'));
+            const durStr = fmtDur(t.ms);
+            if (durStr) hd.append(el('span', 'bp-tool-dur', durStr));
+            main.append(hd);
+            if (t.error) {
+              main.append(el('div', 'bp-tool-err', t.errorMessage || '历史会话调用中断'));
+            }
+            if (t.error && !isBusy && t.name === 'propose_nodes') {
+              const act = el('div', 'bp-tool-act');
+              const retryBtn = button('', () => {
+                tab = 'chat';
+                detail();
+                syncInput(true);
+                void send('startNode', { nodeId: n.id, prompt: '请调用 propose_nodes 工具将节点分工方案摆到画布上。' });
+              }, 'wk-btn ghost sm');
+              retryBtn.append(icon('debug-restart'), el('span', '', '重新生成分工'));
+              act.append(retryBtn);
+              main.append(act);
+            }
+            item.append(icWrap, main);
+            toolList.append(item);
           }
-        }
-        if (n.card && api.taskProgress) {
-          content.append(el('b', '', n.card.title || '任务进度'));
-          if (n.card.todos?.length) content.append(api.taskProgress(n.card.todos).box);
+          toolSec.append(toolHd, toolList);
+          content.append(toolSec);
         }
         if (!(n.tools?.length) && !(n.notes?.length) && !n.card) {
-          content.append(el('p', 'wk-muted', '暂无活动记录'));
+          content.append(emptyBlock('history', '暂无活动记录', '工具调用、节点间纸条与任务进度会实时记录在这里'));
         }
       }
 
