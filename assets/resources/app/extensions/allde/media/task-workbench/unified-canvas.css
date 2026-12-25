@@ -1630,27 +1630,37 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
 }
 
 /* ===== 节点实时工作态条（显示当前正在干什么 + 可视化产物徽章） ===== */
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live-bg {
-  fill: color-mix(in srgb, var(--uc-fg) 4.5%, transparent);
-  stroke: color-mix(in srgb, var(--uc-fg) 8%, transparent);
-  stroke-width: 1;
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live {
+  stroke: none;
 }
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live.is-running .tc-node-live-bg {
-  fill: color-mix(in srgb, var(--uc-accent, #4f8cff) 10%, transparent);
-  stroke: color-mix(in srgb, var(--uc-accent, #4f8cff) 28%, transparent);
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live-box {
+  fill: var(--uc-input-bg);
+  stroke: var(--uc-input-border);
+  stroke-width: 1;
+  rx: 4px;
+  transition: fill 120ms ease-out, stroke 120ms ease-out;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live:is(.is-active, .is-running) .tc-node-live-box {
+  fill: color-mix(in srgb, var(--uc-run) 10%, var(--uc-input-bg));
+  stroke: color-mix(in srgb, var(--uc-run) 48%, var(--uc-input-border));
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live.is-error .tc-node-live-box {
+  fill: color-mix(in srgb, var(--uc-fail) 10%, var(--uc-input-bg));
+  stroke: color-mix(in srgb, var(--uc-fail) 52%, var(--uc-input-border));
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live-dot {
   fill: var(--uc-muted);
+  stroke: none !important;
 }
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live.is-running .tc-node-live-dot {
-  fill: var(--uc-accent, #4f8cff);
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live:is(.is-active, .is-running) .tc-node-live-dot {
+  fill: var(--uc-run);
   animation: tc-live-pulse 1.2s ease-in-out infinite;
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live.is-done .tc-node-live-dot {
-  fill: var(--uc-ok, #4cbb5e);
+  fill: var(--uc-ok);
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live.is-error .tc-node-live-dot {
-  fill: var(--uc-err, #e0607e);
+  fill: var(--uc-fail);
 }
 @keyframes tc-live-pulse {
   0%, 100% { opacity: 1; }
@@ -1658,30 +1668,44 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live-text {
   fill: var(--uc-muted);
-  font-size: 10.5px;
+  font: 400 10.5px var(--vscode-font-family);
+  stroke: none !important;
   pointer-events: none;
   user-select: none;
 }
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live.is-running .tc-node-live-text {
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live:is(.is-active, .is-running) .tc-node-live-text {
   fill: var(--uc-fg);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live.is-error .tc-node-live-text {
+  fill: var(--uc-fail);
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-vizpill {
   cursor: pointer;
+  stroke: none;
 }
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-vizpill rect {
-  fill: color-mix(in srgb, var(--uc-accent, #4f8cff) 16%, transparent);
-  stroke: color-mix(in srgb, var(--uc-accent, #4f8cff) 42%, transparent);
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-vizpill-box {
+  fill: color-mix(in srgb, var(--uc-accent) 18%, var(--uc-card));
+  stroke: color-mix(in srgb, var(--uc-accent) 46%, transparent);
   stroke-width: 1;
+  transition: fill 100ms ease-out, stroke 100ms ease-out;
 }
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-vizpill:hover rect {
-  fill: color-mix(in srgb, var(--uc-accent, #4f8cff) 28%, transparent);
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-vizpill:hover .tc-node-vizpill-box {
+  fill: color-mix(in srgb, var(--uc-accent) 30%, var(--uc-card));
+  stroke: var(--uc-accent);
 }
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-vizpill text {
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-vizpill-text {
   fill: var(--uc-fg);
-  font-size: 9.5px;
-  font-weight: 600;
+  font: 600 9.5px var(--vscode-font-family);
+  stroke: none !important;
   pointer-events: none;
   user-select: none;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .vc-connector {
+  fill: none;
+  stroke: color-mix(in srgb, var(--uc-accent) 55%, var(--uc-line));
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+  pointer-events: none;
 }
 
 /* ===== 画布可视化产物卡片（HTML 游戏 / 音效音频 / 图片 / 视频 / 文档） ===== */
@@ -1690,42 +1714,52 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   pointer-events: auto;
   display: flex;
   flex-direction: column;
-  background: var(--vscode-editorWidget-background, var(--uc-card, #1e1e1e));
-  border: 1px solid color-mix(in srgb, var(--uc-accent, #4f8cff) 34%, var(--uc-line, #444));
-  border-radius: 10px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  background: var(--uc-card);
+  border: 1px solid var(--uc-line);
+  border-radius: 8px;
+  box-shadow: var(--uc-shadow);
   overflow: hidden;
-  color: var(--uc-fg, #ddd);
+  color: var(--uc-fg);
   font-family: var(--vscode-font-family, system-ui, sans-serif);
+  transition: border-color 120ms ease-out, box-shadow 120ms ease-out;
 }
-.vc-card:hover {
-  border-color: var(--uc-accent, #4f8cff);
+.vc-card:hover,
+.vc-card.is-dragging {
+  border-color: var(--uc-accent);
 }
-.vc-head {
+.vc-card.is-flash {
+  animation: vc-card-flash 700ms ease-out;
+}
+@keyframes vc-card-flash {
+  0% { box-shadow: 0 0 0 3px var(--uc-accent), var(--uc-pop-shadow); border-color: var(--uc-accent); }
+  100% { box-shadow: var(--uc-shadow); }
+}
+.vc-card-head {
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 5px 8px;
   background: color-mix(in srgb, var(--uc-fg) 4%, transparent);
-  border-bottom: 1px solid var(--uc-line-subtle, rgba(128, 128, 128, 0.16));
+  border-bottom: 1px solid var(--uc-line-subtle);
   cursor: grab;
   user-select: none;
   min-height: 28px;
 }
-.vc-head:active { cursor: grabbing; }
-.vc-kind {
+.vc-card-head:active { cursor: grabbing; }
+.vc-card-badge {
   font-size: 10px;
   font-weight: 600;
   padding: 1px 6px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--uc-accent, #4f8cff) 18%, transparent);
+  background: color-mix(in srgb, var(--uc-accent) 18%, transparent);
   color: var(--uc-fg);
   flex: none;
 }
-.vc-kind.is-audio { background: color-mix(in srgb, #22b8a6 22%, transparent); }
-.vc-kind.is-image { background: color-mix(in srgb, #9b7bf2 22%, transparent); }
-.vc-kind.is-video { background: color-mix(in srgb, #e07a3c 22%, transparent); }
-.vc-title {
+.vc-card-badge.is-audio { background: color-mix(in srgb, var(--uc-ok) 22%, transparent); }
+.vc-card-badge.is-image { background: color-mix(in srgb, var(--vscode-charts-purple, #9b7bf2) 22%, transparent); }
+.vc-card-badge.is-video { background: color-mix(in srgb, var(--uc-ask) 22%, transparent); }
+.vc-card-badge.is-pdf { background: color-mix(in srgb, var(--uc-fail) 20%, transparent); }
+.vc-card-title {
   flex: 1;
   min-width: 0;
   font-size: 11.5px;
@@ -1734,87 +1768,102 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.vc-owner {
-  font-size: 10px;
-  color: var(--uc-muted);
-  max-width: 84px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  flex: none;
-}
-.vc-acts {
+.vc-card-acts {
   display: inline-flex;
   align-items: center;
   gap: 2px;
   flex: none;
 }
-.vc-btn {
+.vc-card-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
+  min-width: 22px;
   height: 22px;
+  padding: 0 5px;
   border: 0;
   border-radius: 5px;
   background: transparent;
   color: var(--uc-muted);
   cursor: pointer;
-  font-size: 12px;
-  padding: 0;
+  font: 11.5px var(--vscode-font-family);
 }
-.vc-btn:hover {
-  background: color-mix(in srgb, var(--uc-fg) 10%, transparent);
+.vc-card-btn:hover {
+  background: var(--uc-hover);
   color: var(--uc-fg);
 }
-.vc-body {
+.vc-card-body {
   flex: 1;
   min-height: 0;
   position: relative;
-  background: var(--vscode-editor-background, #141414);
+  background: var(--uc-bg);
   display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
+  flex-direction: column;
+  overflow: auto;
 }
-.vc-body iframe {
+.vc-card-body .rx,
+.vc-card-body .rx-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+.vc-card-body iframe,
+.vc-card-body .rx-html {
   width: 100%;
   height: 100%;
   border: 0;
   display: block;
-  background: #0d0f14;
+  background: var(--uc-bg);
 }
-.vc-body img {
+.vc-card-body img {
   width: 100%;
   height: 100%;
   object-fit: contain;
   display: block;
   cursor: zoom-in;
 }
-.vc-body video {
+.vc-card-body video {
   width: 100%;
   height: 100%;
   object-fit: contain;
   display: block;
-  background: #000;
+  background: var(--uc-bg);
 }
-.vc-body.is-audio {
+.vc-card.is-audio .vc-card-body {
   padding: 10px 12px;
-  flex-direction: column;
-  gap: 6px;
-  align-items: stretch;
+  justify-content: center;
 }
-.vc-body.is-audio audio {
+.vc-card.is-audio audio {
   width: 100%;
   height: 36px;
 }
 .vc-empty {
-  padding: 12px;
+  padding: 20px 14px;
   font-size: 11.5px;
   color: var(--uc-muted);
   text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
 }
-.vc-resize {
+.vc-empty-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--uc-fg);
+}
+.vc-empty-sub {
+  font-size: 11.5px;
+  color: var(--uc-muted);
+  max-width: 300px;
+  line-height: 1.5;
+}
+.vc-card-resize {
   position: absolute;
   right: 0;
   bottom: 0;
@@ -1824,7 +1873,7 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   background: linear-gradient(135deg, transparent 50%, color-mix(in srgb, var(--uc-fg) 28%, transparent) 50%);
   opacity: 0.6;
 }
-.vc-resize:hover { opacity: 1; }
+.vc-card-resize:hover { opacity: 1; }
 
 /* ===== 节点详情面板「可视化」工作台 ===== */
 .vc-pane {
@@ -1832,6 +1881,8 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   flex-direction: column;
   gap: 10px;
   padding: 10px 12px 16px;
+  height: 100%;
+  box-sizing: border-box;
 }
 .vc-tabs {
   display: flex;
@@ -1844,7 +1895,7 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   gap: 5px;
   padding: 4px 10px;
   border-radius: 999px;
-  border: 1px solid var(--uc-line, #444);
+  border: 1px solid var(--uc-line);
   background: color-mix(in srgb, var(--uc-fg) 4%, transparent);
   color: var(--uc-fg);
   font-size: 11.5px;
@@ -1852,8 +1903,8 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   max-width: 100%;
 }
 .vc-tab.is-active {
-  border-color: var(--uc-accent, #4f8cff);
-  background: color-mix(in srgb, var(--uc-accent, #4f8cff) 16%, transparent);
+  border-color: var(--uc-accent);
+  background: color-mix(in srgb, var(--uc-accent) 16%, transparent);
   font-weight: 600;
 }
 .vc-tab-name {
@@ -1862,26 +1913,58 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   white-space: nowrap;
   max-width: 180px;
 }
-.vc-stage-box {
+.vc-pane-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.vc-stage {
+  flex: 1;
+  min-height: 360px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  border: 1px solid var(--uc-line);
+  border-radius: 8px;
+  background: var(--uc-bg);
+  overflow: hidden;
 }
-.vc-stage-box .rx-html {
+.vc-stage .rx,
+.vc-stage .rx-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+.vc-stage .rx-html {
+  flex: 1;
   min-height: 380px;
 }
 
 /* ===== 大屏展开浮层（在画布上放大玩游戏 / 听音效 / 看图） ===== */
 .vc-modal {
   position: fixed;
-  inset: 28px;
+  inset: 0;
   z-index: 2500;
+  padding: 28px;
+  background: rgba(0, 0, 0, 0.52);
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  box-sizing: border-box;
+}
+.vc-modal-box {
+  flex: 1;
+  max-width: 1400px;
   display: flex;
   flex-direction: column;
-  background: var(--vscode-editor-background, #181818);
-  border: 1px solid var(--uc-line, #444);
-  border-radius: 12px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+  background: var(--uc-bg);
+  border: 1px solid var(--uc-line);
+  border-radius: 10px;
+  box-shadow: var(--uc-pop-shadow);
   overflow: hidden;
 }
 .vc-modal-head {
@@ -1889,14 +1972,22 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
-  border-bottom: 1px solid var(--uc-line, #333);
-  background: var(--vscode-editorWidget-background, #202020);
+  border-bottom: 1px solid var(--uc-line);
+  background: var(--uc-card);
 }
 .vc-modal-title {
   flex: 1;
   min-width: 0;
   font-size: 13px;
   font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vc-modal-sub {
+  font-size: 11px;
+  color: var(--uc-muted);
+  max-width: 260px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
