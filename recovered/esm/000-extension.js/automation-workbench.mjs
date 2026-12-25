@@ -1673,7 +1673,7 @@ export function registerAutomationWorkbench(context,bridge,output){
     return teamMembers(pid).map(m=>{const mine=chat.filter(x=>x.from===m.id),last=mine.at(-1);return {key:'member:'+m.id,title:m.name||m.id,client:'成员 · '+(typeof m.model==='string'&&m.model?m.model:'API 模型'),running:Boolean(live?.has?.(`${pid}|${m.id}`)||live?.has?.(m.id)),at:last?Date.parse(last.time)||0:0,count:mine.length};}).filter(x=>x.count||x.running);};
   // duty-takeover-20261128: 模型配置页（语言模型管理）里的值守模型「接班」走这个命令
   // duty-stop-20261130: 模型提供商页「断开」值守（弹窗确认在页面所在的扩展端做）
-  try{context.subscriptions.push(vscode.commands.registerCommand('allde.duty.stop',async name=>{const n=String(name||'').trim();if(!n)return false;const ok=await vscode.window.showWarningMessage(`断开值守「${n}」？它手上没做完的单和排队的请求会退回给请求方，原来的 AI 会收到停止通知。`,{modal:true},'断开');if(ok!=='断开')return false;try{const r=canvasConsole.dutyStop('ai:'+n.toLowerCase());vscode.window.showInformationMessage(`已断开值守「${r.name}」。`);return true;}catch(e){vscode.window.showWarningMessage(String(e?.message||e));return false;}}));}catch{}
+  try{context.subscriptions.push(vscode.commands.registerCommand('allde.duty.stop',async name=>{const n=String(name||'').trim();if(!n)return false;const ok=await vscode.window.showWarningMessage(`结束会话「${n}」？它手上没做完的请求和排队的消息会退回给请求方，原来的连接会收到停止通知。`,{modal:true},'断开');if(ok!=='断开')return false;try{const r=canvasConsole.dutyStop('ai:'+n.toLowerCase());vscode.window.showInformationMessage(`已断开值守「${r.name}」。`);return true;}catch(e){vscode.window.showWarningMessage(String(e?.message||e));return false;}}));}catch{}
   try{context.subscriptions.push(vscode.commands.registerCommand('allde.duty.handoff',async name=>{const n=String(name||'').trim();if(!n)return;return canvasAction('dutyHandoff',{ai:'ai:'+n.toLowerCase()});}));}catch{}
   try{context.subscriptions.push(vscode.commands.registerCommand('allde.duty.setSeatModel',async payload=>{try{return canvasConsole.dutySetSeatModel(payload||{});}catch{return {ok:false};}}));}catch{}
   async function canvasAction(action,input,targetPanel,standaloneEntry=null){
@@ -2510,7 +2510,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
             const allM=teamAgents(id),memList=isGroupCh(channel)?allM.filter(m=>m.onBoard):allM;
             const pickM=isGroupCh(channel)?(memList.find(m=>m.enabled&&m.kind==='api'&&!isDutyMember(m))||memList.find(m=>m.enabled&&m.kind==='api')):memList.find(m=>'dm:'+m.id===channel);
             if(!pickM){sysMsg(id,channel,'当前对话没有可压缩上下文的模型成员。');return {ok:true};}
-            if(isDutyMember(pickM)){sysMsg(id,channel,'当前成员使用的是值守模型（外部持久会话，自动按增量续接对话），无需也不会触发上下文压缩。');return {ok:true,slash:'compact'};}
+            if(isDutyMember(pickM)){sysMsg(id,channel,'当前成员使用的是外部持久会话模型（按增量续接对话），无需也不会触发上下文压缩。');return {ok:true,slash:'compact'};}
             const cts=teamStart(id,channel);
             (async()=>{
               try{

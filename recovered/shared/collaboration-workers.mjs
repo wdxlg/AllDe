@@ -109,7 +109,7 @@ function enrichDutyCatalogModel(base) {
   if (hasDutyRegistry && !d) return null;
   const inUse = !!d?.inUse;
   const away = !!d?.away;
-  const status = d?.statusLabel || (inUse ? (away ? '断线 · 使用中' : '使用中') : (away ? '断线等待中' : '值守中'));
+  const status = d?.statusLabel || (inUse ? (away ? '断线 · 使用中' : '使用中') : (away ? '断线等待中' : '在线'));
   const place = String(d?.usingWhere || '');
   const queued = Number(d?.queued) || 0;
   const extra = Number(d?.extraCount) || 0;

@@ -722,12 +722,12 @@ var BridgeToolDispatcher = class {
     let warning = null;
     if (step >= 90) {
       warning = resetRuleActive
-        ? `[⚠️ 值守百步续行确认点提醒 · 估算宿主步 #${step}/100 (MCP顶层调用 #${entry.segmentTopCalls})] 当前段宿主工具步数已达第 ${step} 步（90-99 步窗口）。若仍有未完成工作：① 若宿主原生 ask_user 可用，发起阶段续行确认点（普通业务提问勿带此标签）：id="allde_step_reset_checkpoint"，question 以 "[AUTO_STEP_RESET]" 开头简述进度与剩余步骤，allowCustomResponse=false，options=[{id:"continue",label:"继续",description:"用户确认继续执行剩余工作"},{id:"pause",label:"暂停",description:"先暂停并汇报当前进展"}]，选 continue 后首个调用传 reset_step_counter=true 与 host_step=1；② 若无宿主 ask_user，确保本地状态已落盘（勿调 duty_leave）并在原窗口简报续接，下轮用 --reset-turn 恢复原会话。`
-        : `[⚠️ 值守百步上限提醒 · 估算宿主步 #${step}/100 (MCP顶层调用 #${entry.segmentTopCalls})] 当前段宿主工具调用已达第 ${step} 步，接近单轮上限。请先确保本地状态已落盘（勿调用 duty_leave），并在原宿主窗口简报进度与会话名以便下一轮恢复原会话继续。`;
+        ? `[⚠️ 会话百步续行确认点提醒 · 估算宿主步 #${step}/100 (MCP顶层调用 #${entry.segmentTopCalls})] 当前段宿主工具步数已达第 ${step} 步（90-99 步窗口）。若仍有未完成工作：① 若宿主原生 ask_user 可用，发起阶段续行确认点（普通业务提问勿带此标签）：id="allde_step_reset_checkpoint"，question 以 "[AUTO_STEP_RESET]" 开头简述进度与剩余步骤，allowCustomResponse=false，options=[{id:"continue",label:"继续",description:"用户确认继续执行剩余工作"},{id:"pause",label:"暂停",description:"先暂停并汇报当前进展"}]，选 continue 后首个调用传 reset_step_counter=true 与 host_step=1；② 若无宿主 ask_user，确保本地状态已落盘（勿调 duty_leave）并在原窗口简报续接，下轮用 --reset-turn 恢复原会话。`
+        : `[⚠️ 会话百步上限提醒 · 估算宿主步 #${step}/100 (MCP顶层调用 #${entry.segmentTopCalls})] 当前段宿主工具调用已达第 ${step} 步，接近单轮上限。请先确保本地状态已落盘（勿调用 duty_leave），并在原宿主窗口简报进度与会话名以便下一轮恢复原会话继续。`;
     } else if (step >= 80) {
       warning = resetRuleActive
-        ? `[值守段步数预算提醒 · 估算宿主步 #${step}/100 (MCP顶层调用 #${entry.segmentTopCalls})] 距离第 90 步阶段续行确认点仅剩 ${Math.max(0, 90 - step)} 步，建议用 bridge_batch 合并剩余操作并附带 host_step=<当前宿主步数>；达到第 90-99 步且仍有未完工作时再触发 [AUTO_STEP_RESET] 或落盘续接。`
-        : `[值守段步数预算提醒 · 估算宿主步 #${step}/100 (MCP顶层调用 #${entry.segmentTopCalls})] 当前段距离单轮百步上限仅剩 ${Math.max(0, 100 - step)} 步，请优先用 bridge_batch 合并剩余操作并准备在 90-95 步前安全收尾本轮。`;
+        ? `[会话段步数预算提醒 · 估算宿主步 #${step}/100 (MCP顶层调用 #${entry.segmentTopCalls})] 距离第 90 步阶段续行确认点仅剩 ${Math.max(0, 90 - step)} 步，建议用 bridge_batch 合并剩余操作并附带 host_step=<当前宿主步数>；达到第 90-99 步且仍有未完工作时再触发 [AUTO_STEP_RESET] 或落盘续接。`
+        : `[会话段步数预算提醒 · 估算宿主步 #${step}/100 (MCP顶层调用 #${entry.segmentTopCalls})] 当前段距离单轮百步上限仅剩 ${Math.max(0, 100 - step)} 步，请优先用 bridge_batch 合并剩余操作并准备在 90-95 步前安全收尾本轮。`;
     }
     return {
       segment_mcp_calls: entry.segmentTopCalls,
@@ -1879,7 +1879,7 @@ var BridgeToolDispatcher = class {
             // Persist before waiting. A new HTTP connection can recover the same IDs, even if the first reply was lost.
             if (existing || (saved && saved.signature === signature && (!input.task_id || saved.task_id === input.task_id))) {
               if (!saved || (input.task_id && input.task_id !== saved.task_id) || (input.batch_id && input.batch_id !== saved.batch_id) || (input.question_id && input.question_id !== saved.question_id)) {
-                throw new Error("该回执不属于当前值守请求；不能从其他请求取回答。");
+                throw new Error("该回执不属于当前会话请求；不能从其他请求取回答。");
               }
               if (existing && (input.questions !== undefined || input.question !== undefined || input.options !== undefined)) throw new Error("check 不能再次提交问题。");
               receiptOwner = saved.owner; // only reached after matching the authenticated claim and its exact receipt
