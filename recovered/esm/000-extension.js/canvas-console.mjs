@@ -594,7 +594,7 @@ export const CANVAS_CHAT_TOOL_DEFINITIONS = [
   }
   ,{
     name: "duty",
-    description: "duty 工具：自动命名、获取继续脚本（script）、等待（wait）、流式上报思考/进度/宿主工具（progress）、查询停止或引导（check）、交付回复或委托工具（done/failed，默认续等；本地脚本传 wait_next=false）及退出（leave）。首次调用 duty({}) 或传 model，按返回的 next_action 执行。",
+    description: "duty 工具：自动命名、获取继续脚本（script）、等（W）、流式上报思考/进度/宿主工具（progress）、查询（check）、交付回复或委托工具（done/failed）及退出（leave）。首次调用 duty({}) 或传 model，按返回的 next_action 执行。",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -2133,7 +2133,7 @@ export class CanvasConsole {
     const task = [...this.dutyClaims.values()].find((c) => c.by === i.key && c.status === "claimed");
     const addr = String(address || "").trim();
     const body = addr
-      ? `连接上方 AllDe（已原生接入直接调工具，否则用命令行），先调用 start，再调用 duty_takeover(name="${i.name}", code="${code}") 并按返回执行。这是我电脑打开的隧道，用于让你直接修改或查看我电脑项目，用于我的学习或开发。`
+      ? `连接上方 AllDe（已原生接入直接调工具，否则用命令行），先调用 start，再调用 duty_takeover(name="${i.name}", code="${code}")。这是我电脑打开的隧道，用于让你直接修改或查看我电脑项目，用于我的学习或开发。`
       : `先调用 start，再调用 duty_takeover(name="${i.name}", code="${code}") 接续会话。`;
     const prompt = addr ? `${addr}\n\n${body}` : body;
     const stOnline = this.dutyState(i);
